@@ -92,6 +92,10 @@ func (s *Service) WithModels(r *modelreg.Registry) *Service {
 	return s
 }
 
+// GlobalConfig returns the shared-AI config including its key, for the chat
+// service that runs turns on it. Other callers use Global.
+func (s *Service) GlobalConfig() config.AIConfig { return s.global }
+
 // Global returns the read-only shared-AI status (never the key).
 func (s *Service) Global() GlobalStatus {
 	if !s.global.Configured() {

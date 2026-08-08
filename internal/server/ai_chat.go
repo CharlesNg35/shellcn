@@ -223,7 +223,11 @@ func (s *Server) handleAITurn(w http.ResponseWriter, r *http.Request) {
 	turnID := uuid.NewString()
 	turnCtx, cancel := context.WithCancel(ctx)
 	enc := json.NewEncoder(w)
+	// Turn events and confirmation prompts are written from different goroutines.
+	var writeMu sync.Mutex
 	writeFrame := func(frame any) bool {
+		writeMu.Lock()
+		defer writeMu.Unlock()
 		if err := enc.Encode(frame); err != nil {
 			cancel()
 			return false
@@ -246,7 +250,7 @@ func (s *Server) handleAITurn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	convID, providerID, ok := s.prepareAITurn(turnCtx, user, conn, req, writeFrame)
+	convID, ok := s.prepareAITurn(turnCtx, user, conn, req, writeFrame)
 	if !ok {
 		return
 	}
@@ -255,7 +259,7 @@ func (s *Server) handleAITurn(w http.ResponseWriter, r *http.Request) {
 		ConnectionTitle: conn.Name, AIMode: connectionAIMode(conn),
 		AllowDestructive: conn.AIAllowDestructive,
 		AutoApprove:      conn.AIAutoApprove,
-		Scope:            ai.Scope{ProviderID: providerID},
+		Scope:            ai.Scope{ProviderID: req.ProviderID},
 		ConversationID:   convID,
 		UserMessage:      req.Content,
 		WorkspaceQuery:   cleanWorkspaceQuery(req.WorkspaceContext.Query),
@@ -293,32 +297,33 @@ func cleanWorkspaceQuery(query string) string {
 	return query
 }
 
-func (s *Server) prepareAITurn(ctx context.Context, user models.User, conn models.Connection, req aiTurnRequest, emit func(any) bool) (string, string, bool) {
-	convID := req.ConversationID
-	providerID := req.ProviderID
-	if convID == "" {
-		model, err := s.aiConversationModel(ctx, user.ID, providerID)
+// prepareAITurn resolves the conversation for a turn. The client's provider
+// selection is authoritative; the conversation only records what it last ran with.
+func (s *Server) prepareAITurn(ctx context.Context, user models.User, conn models.Connection, req aiTurnRequest, emit func(any) bool) (string, bool) {
+	fail := func(err error) (string, bool) {
+		emit(engine.StreamEvent{Type: engine.EventError, Err: err.Error()})
+		emit(engine.StreamEvent{Type: engine.EventDone})
+		return "", false
+	}
+
+	model, err := s.aiConversationModel(ctx, user.ID, req.ProviderID)
+	if err != nil {
+		return fail(err)
+	}
+	if req.ConversationID == "" {
+		cv, err := s.chat.Conversations().Create(ctx, user.ID, conn.ID, req.ProviderID, model)
 		if err != nil {
-			emit(engine.StreamEvent{Type: engine.EventError, Err: err.Error()})
-			emit(engine.StreamEvent{Type: engine.EventDone})
-			return "", "", false
-		}
-		cv, err := s.chat.Conversations().Create(ctx, user.ID, conn.ID, providerID, model)
-		if err != nil {
-			emit(engine.StreamEvent{Type: engine.EventError, Err: err.Error()})
-			emit(engine.StreamEvent{Type: engine.EventDone})
-			return "", "", false
+			return fail(err)
 		}
 		emit(aiMetaFrame{Type: "conversation", ConversationID: cv.ID})
-		return cv.ID, providerID, true
+		return cv.ID, true
 	}
-	cv, err := s.chat.Conversations().Get(ctx, user.ID, convID)
+	cv, err := s.chat.Conversations().Get(ctx, user.ID, req.ConversationID)
 	if err != nil || cv.ConnectionID != conn.ID {
-		emit(engine.StreamEvent{Type: engine.EventError, Err: plugin.ErrNotFound.Error()})
-		emit(engine.StreamEvent{Type: engine.EventDone})
-		return "", "", false
+		return fail(plugin.ErrNotFound)
 	}
-	return convID, cv.ProviderID, true
+	s.chat.Conversations().SetProvider(ctx, cv.ID, req.ProviderID, model)
+	return cv.ID, true
 }
 
 func (s *Server) handleAITurnControl(w http.ResponseWriter, r *http.Request) {
@@ -336,20 +341,10 @@ func (s *Server) handleAITurnControl(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// aiConversationModel resolves the model for a provider selection; "" is shared AI.
 func (s *Server) aiConversationModel(ctx context.Context, userID, providerID string) (string, error) {
-	if providerID != "" {
-		if s.deps.AI == nil {
-			return "", plugin.ErrNotFound
-		}
-		return s.deps.AI.ProviderModel(ctx, userID, providerID)
+	if providerID == "" {
+		return s.deps.AI.Global().Model, nil
 	}
-	if s.deps.AI != nil {
-		if g := s.deps.AI.Global(); g.Configured {
-			return g.Model, nil
-		}
-	}
-	if s.deps.AIGlobal.Configured() {
-		return s.deps.AIGlobal.Model, nil
-	}
-	return "", nil
+	return s.deps.AI.ProviderModel(ctx, userID, providerID)
 }

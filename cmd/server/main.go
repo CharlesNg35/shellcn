@@ -360,7 +360,6 @@ func run(logger *slog.Logger, cfg *config.Config, dev bool) error {
 		Recordings:        recordings,
 		RecordingMaxChunk: cfg.Recordings.MaxChunkBytes,
 		AI:                aiConfig,
-		AIGlobal:          cfg.AI,
 		ModelRegistry:     modelRegistry,
 		Audit:             auditWriter,
 		Metrics:           metrics,

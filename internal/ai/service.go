@@ -138,9 +138,7 @@ func (s *Service) Run(ctx context.Context, in RunInput, sink func(engine.StreamE
 		limits.MaxOutputTokens = lk.MaxOutputTokens
 	}
 	toolTokens := budget.MeasureToolTokens(specs)
-	overheadTokens := budget.Estimate(system) + toolTokens
-	historyBudget := budget.HistoryBudget(limits, overheadTokens, 0)
-	maxOut := budget.ResolveOutputTokens(limits, overheadTokens, 0)
+	maxOut := budget.ResolveOutputTokens(limits, budget.Estimate(system)+toolTokens, 0)
 
 	var msgs []engine.Message
 	persist := s.mem != nil && in.ConversationID != ""
@@ -148,25 +146,8 @@ func (s *Service) Run(ctx context.Context, in RunInput, sink func(engine.StreamE
 		if err := s.mem.AppendUser(ctx, in.ConversationID, in.UserMessage); err != nil {
 			return err
 		}
-		summary, history, err := s.mem.History(ctx, in.ConversationID, historyBudget)
-		if err != nil {
+		if system, msgs, maxOut, err = s.assembleHistory(ctx, in.ConversationID, system, limits, toolTokens); err != nil {
 			return err
-		}
-		msgs = history
-		if summary != "" {
-			system += "\n\nConversation memory:\n" + summary
-			overheadTokens = budget.Estimate(system) + toolTokens
-			historyBudget = budget.HistoryBudget(limits, overheadTokens, 0)
-			maxOut = budget.ResolveOutputTokens(limits, overheadTokens, 0)
-			summary, msgs, err = s.mem.History(ctx, in.ConversationID, historyBudget)
-			if err != nil {
-				return err
-			}
-			if summary != "" {
-				system = agent.SystemPrompt(promptInput) + "\n\nConversation memory:\n" + summary
-				overheadTokens = budget.Estimate(system) + toolTokens
-				maxOut = budget.ResolveOutputTokens(limits, overheadTokens, 0)
-			}
 		}
 	} else {
 		msgs = append(append([]engine.Message{}, in.History...), engine.Message{Role: engine.RoleUser, Content: in.UserMessage})
@@ -194,12 +175,50 @@ func (s *Service) Run(ctx context.Context, in RunInput, sink func(engine.StreamE
 		sink(engine.StreamEvent{Type: engine.EventDone})
 	}
 
-	if persist && acc.err == "" {
-		_ = s.mem.AppendAssistant(ctx, in.ConversationID, acc.content.String(), acc.reasoning.String(), acc.calls, acc.truncated)
-		_ = s.mem.RefreshSummary(ctx, in.ConversationID)
-		s.autoTitle(ctx, provider, model, in.User.ID, in.ConversationID)
+	if persist {
+		s.persistTurn(ctx, in.ConversationID, provider, model, in.User.ID, acc)
 	}
 	return nil
+}
+
+// assembleHistory folds compacted memory into the system prompt, reloading
+// history against the budget that summary leaves.
+func (s *Service) assembleHistory(ctx context.Context, convID, base string, limits budget.Limits, toolTokens int) (string, []engine.Message, int, error) {
+	system := base
+	var msgs []engine.Message
+	for range 2 {
+		historyBudget := budget.HistoryBudget(limits, budget.Estimate(system)+toolTokens, 0)
+		summary, history, err := s.mem.History(ctx, convID, historyBudget)
+		if err != nil {
+			return "", nil, 0, err
+		}
+		msgs = history
+		next := base
+		if summary != "" {
+			next = base + "\n\nConversation memory:\n" + summary
+		}
+		if next == system {
+			break
+		}
+		system = next
+	}
+	return system, msgs, budget.ResolveOutputTokens(limits, budget.Estimate(system)+toolTokens, 0), nil
+}
+
+// persistTurn stores what the assistant produced, including a stopped turn's
+// partial answer, whose context is already cancelled.
+func (s *Service) persistTurn(ctx context.Context, convID string, provider engine.Provider, model, ownerID string, acc *accumulator) {
+	if acc.content.Len() == 0 && acc.reasoning.Len() == 0 && len(acc.calls) == 0 {
+		return
+	}
+	ctx = context.WithoutCancel(ctx)
+	if err := s.mem.AppendAssistant(ctx, convID, acc.content.String(), acc.reasoning.String(), acc.calls, acc.truncated); err != nil {
+		return
+	}
+	_ = s.mem.RefreshSummary(ctx, convID)
+	if acc.err == "" {
+		s.autoTitle(ctx, provider, model, ownerID, convID)
+	}
 }
 
 func (s *Service) protocolInfo(protocol string) (string, string) {
@@ -217,11 +236,11 @@ func (s *Service) protocolInfo(protocol string) (string, string) {
 // autoTitle tries to resolve the placeholder title once there is enough context.
 func (s *Service) autoTitle(ctx context.Context, provider engine.Provider, model, ownerID, convID string) {
 	conv, err := s.mem.Get(ctx, ownerID, convID)
-	if err != nil || !memory.CanAutoTitle(conv) || s.mem.MessageCount(ctx, convID) <= 2 {
+	if err != nil || !memory.CanAutoTitle(conv) {
 		return
 	}
 	messages, err := s.mem.Messages(ctx, ownerID, convID)
-	if err != nil {
+	if err != nil || len(messages) <= 2 {
 		return
 	}
 	if title := generateTitle(ctx, provider, model, titleContext(messages)); title != "" {

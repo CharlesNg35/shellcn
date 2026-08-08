@@ -126,12 +126,16 @@ func (s *Store) AppendUser(ctx context.Context, convID, content string) error {
 	})
 }
 
-func (s *Store) MessageCount(ctx context.Context, convID string) int {
-	msgs, err := s.msg.List(ctx, convID)
-	if err != nil {
-		return 0
+// SetProvider records the provider and model a conversation last ran with.
+func (s *Store) SetProvider(ctx context.Context, convID, providerID, model string) {
+	c, err := s.conv.Get(ctx, convID)
+	if err != nil || (c.ProviderID == providerID && c.Model == model) {
+		return
 	}
-	return len(msgs)
+	c.ProviderID = providerID
+	c.Model = model
+	c.UpdatedAt = s.now()
+	_ = s.conv.Update(ctx, &c)
 }
 
 // SetAutoTitle sets a system-generated title, leaving a user-set title untouched.

@@ -437,7 +437,8 @@ func (c *Client) deletePrefix(ctx context.Context, prefix string) error {
 // holds at most one batch of keys in memory. The page size matches the
 // DeleteObjects batch limit, and cancellation is checked between pages.
 func (c *Client) eachKeyPage(ctx context.Context, prefix string, fn func(keys []string) error) error {
-	p := awss3.NewListObjectsV2Paginator(c.s3,
+	p := awss3.NewListObjectsV2Paginator(
+		c.s3,
 		&awss3.ListObjectsV2Input{Bucket: aws.String(c.bucket), Prefix: aws.String(prefix)},
 		func(o *awss3.ListObjectsV2PaginatorOptions) { o.Limit = deleteBatchSize },
 	)

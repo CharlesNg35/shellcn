@@ -157,7 +157,6 @@ export interface AiStreamEvent {
     | "tool_call"
     | "tool_result"
     | "workspace_invalidated"
-    | "step"
     | "error"
     | "done";
   text?: string;
@@ -278,8 +277,9 @@ function drainLines(
 }
 
 export function isAbort(err: unknown): boolean {
-  return (typeof DOMException !== "undefined" && err instanceof DOMException) ||
-    (typeof err === "object" && err !== null && "name" in err)
-    ? (err as { name?: string }).name === "AbortError"
-    : false;
+  return (
+    typeof err === "object" &&
+    err !== null &&
+    (err as { name?: string }).name === "AbortError"
+  );
 }
