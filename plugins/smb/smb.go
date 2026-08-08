@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/hirochachacha/go-smb2"
+	smb2 "github.com/cloudsoda/go-smb2"
 
 	"github.com/charlesng35/shellcn/plugins/shared/filesystem"
 	"github.com/charlesng35/shellcn/sdk/plugin"
@@ -58,7 +58,8 @@ func (p *Plugin) Connect(ctx context.Context, cfg plugin.ConnectConfig) (plugin.
 	if err != nil {
 		return nil, err
 	}
-	conn, err := cfg.Net.DialContext(ctx, "tcp", net.JoinHostPort(opts.Host, strconv.Itoa(opts.Port)))
+	addr := net.JoinHostPort(opts.Host, strconv.Itoa(opts.Port))
+	conn, err := cfg.Net.DialContext(ctx, "tcp", addr)
 	if err != nil {
 		return nil, fmt.Errorf("%w: dial smb target: %v", plugin.ErrUnavailable, err)
 	}
@@ -66,7 +67,7 @@ func (p *Plugin) Connect(ctx context.Context, cfg plugin.ConnectConfig) (plugin.
 		User:     opts.Username,
 		Password: opts.Password,
 		Domain:   opts.Domain,
-	}}).DialContext(ctx, conn)
+	}}).DialConn(ctx, conn, addr)
 	if err != nil {
 		_ = conn.Close()
 		return nil, fmt.Errorf("%w: smb login failed: %v", plugin.ErrUnauthorized, err)
