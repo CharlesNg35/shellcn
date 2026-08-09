@@ -34,7 +34,7 @@ func TestNoGlobalWritePath(t *testing.T) {
 func TestUserProviderCRUDOverHTTP(t *testing.T) {
 	h := newHarness(t)
 
-	body := `{"kind":"openai","name":"Mine","apiKey":"sk-user-secret","models":["gpt-4o"],"model":"gpt-4o"}`
+	body := `{"kind":"openai","name":"Mine","apiKey":"sk-user-secret","model":"gpt-4o"}`
 	resp := h.do(t, http.MethodPost, "/api/me/ai/config", "op", strings.NewReader(body))
 	if resp.Status != http.StatusCreated {
 		t.Fatalf("create: want 201, got %d (%s)", resp.Status, resp.Body)
@@ -48,7 +48,7 @@ func TestUserProviderCRUDOverHTTP(t *testing.T) {
 	}
 	id := createConnID(t, resp) // reuses the {"id":...} extractor
 
-	dup := `{"kind":"openai","name":"mine","apiKey":"sk-user-secret","models":["gpt-4o"],"model":"gpt-4o"}`
+	dup := `{"kind":"openai","name":"mine","apiKey":"sk-user-secret","model":"gpt-4o"}`
 	if resp := h.do(t, http.MethodPost, "/api/me/ai/config", "op", strings.NewReader(dup)); resp.Status != http.StatusConflict {
 		t.Fatalf("duplicate provider name: want 409, got %d (%s)", resp.Status, resp.Body)
 	}

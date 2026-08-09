@@ -19,7 +19,6 @@ type aiProviderRequest struct {
 	Name    string                `json:"name"`
 	BaseURL string                `json:"baseUrl"`
 	APIKey  string                `json:"apiKey"`
-	Models  []string              `json:"models"`
 	Model   string                `json:"model"`
 }
 
@@ -29,7 +28,6 @@ func (r aiProviderRequest) input() aiconfig.Input {
 		Name:    r.Name,
 		BaseURL: r.BaseURL,
 		APIKey:  r.APIKey,
-		Models:  r.Models,
 		Model:   r.Model,
 	}
 }

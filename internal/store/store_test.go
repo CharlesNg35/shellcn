@@ -70,6 +70,7 @@ func TestStoreSuite(t *testing.T) {
 			t.Run("recordings", func(t *testing.T) { testRecordings(t, f.open(t)) })
 			t.Run("pluginStorage", func(t *testing.T) { testPluginStorage(t, f.open(t)) })
 			t.Run("liveStateLeases", func(t *testing.T) { testLiveStateLeases(t, f.open(t)) })
+			t.Run("aiProviders", func(t *testing.T) { testAIProviders(t, f.open(t)) })
 		})
 	}
 }
@@ -843,5 +844,47 @@ func testPolicies(t *testing.T, s *store.Store) {
 	list, _ = s.Policies.List(ctx)
 	if len(list) != 0 {
 		t.Fatalf("delete did not remove policy: %+v", list)
+	}
+}
+
+func testAIProviders(t *testing.T, s *store.Store) {
+	ctx := context.Background()
+	p := &models.AIProviderConfig{
+		ID: "p1", OwnerID: "u1", Kind: models.AIProviderOpenAICompat, Name: "Local",
+		BaseURL: "http://127.0.0.1:11434/v1", Model: "llama3", APIKeyCiphertext: []byte("enc-key"),
+	}
+	if err := s.AIProviders.Create(ctx, p); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	// Update must persist zero values too, so switching to a vendor kind clears
+	// the custom base URL instead of leaving the old one behind.
+	p.Kind = models.AIProviderOpenAI
+	p.Name = "OpenAI"
+	p.BaseURL = ""
+	p.Model = "gpt-4o"
+	p.UpdatedAt = time.Now()
+	if err := s.AIProviders.Update(ctx, p); err != nil {
+		t.Fatalf("update: %v", err)
+	}
+	got, err := s.AIProviders.Get(ctx, "p1")
+	if err != nil {
+		t.Fatalf("get after update: %v", err)
+	}
+	if got.BaseURL != "" || got.Kind != models.AIProviderOpenAI || got.Model != "gpt-4o" || got.Name != "OpenAI" {
+		t.Errorf("after update: %+v", got)
+	}
+	if string(got.APIKeyCiphertext) != "enc-key" {
+		t.Errorf("api key ciphertext changed: %q", got.APIKeyCiphertext)
+	}
+
+	if list, _ := s.AIProviders.ListByOwner(ctx, "u1"); len(list) != 1 {
+		t.Errorf("list by owner: want 1, got %d", len(list))
+	}
+	if err := s.AIProviders.Update(ctx, &models.AIProviderConfig{ID: "missing"}); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("update missing: want ErrNotFound, got %v", err)
+	}
+	if err := s.AIProviders.Delete(ctx, "p1"); err != nil {
+		t.Fatalf("delete: %v", err)
 	}
 }

@@ -722,16 +722,10 @@ func (s *gormAIProviderStore) ListByOwner(ctx context.Context, ownerID string) (
 }
 
 func (s *gormAIProviderStore) Update(ctx context.Context, c *models.AIProviderConfig) error {
+	// Struct update, not a map: map assignments bypass the `models` field's JSON
+	// serializer and bind the slice as a SQL value tuple.
 	res := s.db.WithContext(ctx).Model(&models.AIProviderConfig{}).Where("id = ?", c.ID).
-		Updates(map[string]any{
-			"kind":               c.Kind,
-			"name":               c.Name,
-			"base_url":           c.BaseURL,
-			"models":             c.Models,
-			"model":              c.Model,
-			"api_key_ciphertext": c.APIKeyCiphertext,
-			"updated_at":         c.UpdatedAt,
-		})
+		Select("kind", "name", "base_url", "model", "api_key_ciphertext", "updated_at").Updates(c)
 	return rowsOrNotFound(res)
 }
 

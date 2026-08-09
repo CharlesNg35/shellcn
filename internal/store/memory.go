@@ -291,7 +291,6 @@ func (s *memAIProviderStore) Update(_ context.Context, c *models.AIProviderConfi
 	prev.Kind = c.Kind
 	prev.Name = c.Name
 	prev.BaseURL = c.BaseURL
-	prev.Models = c.Models
 	prev.Model = c.Model
 	prev.APIKeyCiphertext = c.APIKeyCiphertext
 	prev.UpdatedAt = time.Now()

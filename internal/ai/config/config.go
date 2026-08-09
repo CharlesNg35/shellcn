@@ -61,7 +61,6 @@ type Input struct {
 	Name    string
 	BaseURL string
 	APIKey  string
-	Models  []string
 	Model   string
 }
 
@@ -141,7 +140,6 @@ func (s *Service) Create(ctx context.Context, ownerID string, in Input) (models.
 		Kind:      norm.Kind,
 		Name:      norm.Name,
 		BaseURL:   norm.BaseURL,
-		Models:    norm.Models,
 		Model:     norm.Model,
 		CreatedAt: now,
 		UpdatedAt: now,
@@ -175,7 +173,6 @@ func (s *Service) Update(ctx context.Context, ownerID, id string, in Input) (mod
 	row.Kind = norm.Kind
 	row.Name = norm.Name
 	row.BaseURL = norm.BaseURL
-	row.Models = norm.Models
 	row.Model = norm.Model
 	row.UpdatedAt = time.Now()
 	if norm.APIKey != "" {
@@ -215,9 +212,6 @@ func (s *Service) Models(ctx context.Context, ownerID, id string) ([]string, err
 	if err != nil {
 		return nil, err
 	}
-	if len(row.Models) > 0 {
-		return row.Models, nil
-	}
 	if s.models != nil {
 		live, err := s.models.FetchModels(ctx, string(row.Kind), row.BaseURL, key)
 		if err != nil {
@@ -246,9 +240,6 @@ func (s *Service) ModelsForInput(ctx context.Context, in Input) ([]string, error
 			return nil, providerModelFetchError(err)
 		}
 		return modelIDs(live), nil
-	}
-	if len(in.Models) > 0 {
-		return in.Models, nil
 	}
 	if m, ok := vendorModelCatalog[in.Kind]; ok {
 		return m, nil
@@ -365,7 +356,6 @@ func (s *Service) validate(ctx context.Context, ownerID, ignoreID string, in Inp
 		return Input{}, fmt.Errorf("%w: base URL is required for an openai-compatible provider", errInvalid)
 	}
 	if mode == validateCatalog {
-		in.Models = cleanModels(in.Models)
 		return in, nil
 	}
 	if in.Name == "" && in.Kind != models.AIProviderOpenAICompat {
@@ -380,7 +370,6 @@ func (s *Service) validate(ctx context.Context, ownerID, ignoreID string, in Inp
 	if (mode == validateCreate || mode == validateDraftTest) && in.APIKey == "" && in.Kind != models.AIProviderOpenAICompat {
 		return Input{}, fmt.Errorf("%w: api key is required", errInvalid)
 	}
-	in.Models = cleanModels(in.Models)
 	if mode == validateCreate || mode == validateUpdate {
 		if err := s.ensureUniqueName(ctx, ownerID, ignoreID, in.Name); err != nil {
 			return Input{}, err
@@ -391,16 +380,6 @@ func (s *Service) validate(ctx context.Context, ownerID, ignoreID string, in Inp
 
 func requiresAPIKey(kind models.AIProviderKind) bool {
 	return kind != models.AIProviderOpenAICompat
-}
-
-func cleanModels(models []string) []string {
-	cleaned := make([]string, 0, len(models))
-	for _, m := range models {
-		if m = strings.TrimSpace(m); m != "" {
-			cleaned = append(cleaned, m)
-		}
-	}
-	return cleaned
 }
 
 func defaultProviderName(kind models.AIProviderKind) string {

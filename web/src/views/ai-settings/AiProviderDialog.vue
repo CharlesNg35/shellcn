@@ -102,7 +102,7 @@ function reset(): void {
       apiKey: "",
       model: p.model,
     });
-    modelOptions.value = [...p.models];
+    modelOptions.value = [];
   } else {
     Object.assign(form, {
       kind: "openrouter",
@@ -141,16 +141,11 @@ function applyKind(kind: AiProviderKind): void {
 }
 
 function buildInput(): AiProviderInput {
-  const models = [...modelOptions.value];
-  if (form.model && !models.includes(form.model)) {
-    models.unshift(form.model);
-  }
   return {
     kind: form.kind,
     name: form.name.trim(),
     baseUrl: form.baseUrl.trim() || undefined,
     apiKey: form.apiKey.trim() || undefined,
-    models,
     model: form.model.trim(),
   };
 }
