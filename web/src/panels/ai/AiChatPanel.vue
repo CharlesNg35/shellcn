@@ -110,7 +110,7 @@ function currentWorkspaceContext(): { query: string } | undefined {
         </span>
       </div>
       <AiModelSwitcher
-        v-if="store.providers.length || store.global?.configured"
+        v-if="store.providers.length || store.globalUsable"
         class="max-w-34 shrink min-[420px]:max-w-44"
         :providers="store.providers"
         :global="store.global"

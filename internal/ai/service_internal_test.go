@@ -55,8 +55,6 @@ func (internalDemoPlugin) Connect(context.Context, plugin.ConnectConfig) (plugin
 	return nil, plugin.ErrNotSupported
 }
 
-func (p *blockingTitleProvider) Models(context.Context) ([]engine.ModelInfo, error) { return nil, nil }
-
 func (p *blockingTitleProvider) Stream(_ context.Context, req engine.ChatRequest, _ engine.ToolExecutor) (<-chan engine.StreamEvent, error) {
 	out := make(chan engine.StreamEvent, 4)
 	if req.MaxSteps != 1 {

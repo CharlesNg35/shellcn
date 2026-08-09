@@ -30,7 +30,6 @@ const (
 	EventToolCall             EventType = "tool_call"
 	EventToolResult           EventType = "tool_result"
 	EventWorkspaceInvalidated EventType = "workspace_invalidated"
-	EventStep                 EventType = "step"
 	EventError                EventType = "error"
 	EventDone                 EventType = "done"
 )
@@ -137,16 +136,8 @@ type ToolExecutor interface {
 	Execute(ctx context.Context, call ToolCall) (any, error)
 }
 
-// ModelInfo describes a model the provider exposes.
-type ModelInfo struct {
-	ID            string `json:"id"`
-	ContextWindow int    `json:"contextWindow,omitempty"`
-}
-
 // Provider is a configured LLM endpoint capable of streaming a tool-calling turn.
 type Provider interface {
-	// Models lists the provider's available models (for the switcher/validation).
-	Models(ctx context.Context) ([]ModelInfo, error)
 	// Stream runs one turn, invoking exec for tool calls and emitting events on
 	// the returned channel until it closes with a done (or error) event.
 	Stream(ctx context.Context, req ChatRequest, exec ToolExecutor) (<-chan StreamEvent, error)

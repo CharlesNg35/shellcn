@@ -12,8 +12,6 @@ type titleProvider struct {
 	gotMaxOut int
 }
 
-func (p *titleProvider) Models(context.Context) ([]engine.ModelInfo, error) { return nil, nil }
-
 func (p *titleProvider) Stream(_ context.Context, req engine.ChatRequest, _ engine.ToolExecutor) (<-chan engine.StreamEvent, error) {
 	p.gotMaxOut = req.MaxOutTokens
 	out := make(chan engine.StreamEvent, 4)

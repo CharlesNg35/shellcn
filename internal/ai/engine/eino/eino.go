@@ -78,12 +78,6 @@ func NewGoogle(ctx context.Context, cfg Config) (*Provider, error) {
 	return &Provider{cm: cm, model: cfg.Model}, nil
 }
 
-// Models reports the configured model. A live catalogue query is not exposed by
-// the adapter; the model allow-list is managed in provider config.
-func (p *Provider) Models(_ context.Context) ([]engine.ModelInfo, error) {
-	return []engine.ModelInfo{{ID: p.model}}, nil
-}
-
 // Stream runs one turn (with an internal ReAct loop over tool calls) and emits
 // engine.StreamEvents until the channel closes. The caller cancels ctx to stop.
 func (p *Provider) Stream(ctx context.Context, req engine.ChatRequest, exec engine.ToolExecutor) (<-chan engine.StreamEvent, error) {
@@ -166,7 +160,6 @@ func (p *Provider) runTurn(ctx context.Context, cm model.ToolCallingChatModel, r
 			out <- engine.StreamEvent{Type: engine.EventToolResult, ToolID: tc.ID, ToolName: tc.Function.Name, Output: result}
 			msgs = append(msgs, schema.ToolMessage(stringify(result), tc.ID))
 		}
-		out <- engine.StreamEvent{Type: engine.EventStep}
 	}
 
 	// Step budget exhausted with tool calls still pending: report a capped done.

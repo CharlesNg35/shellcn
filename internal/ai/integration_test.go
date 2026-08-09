@@ -26,8 +26,6 @@ type scriptedProvider struct {
 	system   string
 }
 
-func (p *scriptedProvider) Models(context.Context) ([]engine.ModelInfo, error) { return nil, nil }
-
 func (p *scriptedProvider) Stream(ctx context.Context, req engine.ChatRequest, exec engine.ToolExecutor) (<-chan engine.StreamEvent, error) {
 	p.gotTools = req.Tools
 	p.system = req.System
@@ -54,8 +52,6 @@ func errStr(err error) string {
 }
 
 type errorProvider struct{}
-
-func (errorProvider) Models(context.Context) ([]engine.ModelInfo, error) { return nil, nil }
 
 func (errorProvider) Stream(context.Context, engine.ChatRequest, engine.ToolExecutor) (<-chan engine.StreamEvent, error) {
 	out := make(chan engine.StreamEvent, 2)

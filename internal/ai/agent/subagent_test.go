@@ -14,8 +14,6 @@ import (
 // answers with a summary.
 type fakeProvider struct{}
 
-func (fakeProvider) Models(context.Context) ([]engine.ModelInfo, error) { return nil, nil }
-
 func (fakeProvider) Stream(ctx context.Context, req engine.ChatRequest, exec engine.ToolExecutor) (<-chan engine.StreamEvent, error) {
 	out := make(chan engine.StreamEvent, 8)
 	go func() {

@@ -21,13 +21,18 @@ const SHARED = "__shared__";
 const toValue = (id: string): string => (id === "" ? SHARED : id);
 const fromValue = (value: string): string => (value === SHARED ? "" : value);
 
+// A shared provider ShellCN can't run (unsupported kind) is not offered.
+const sharedUsable = computed(
+  () => Boolean(props.global?.configured) && (props.global?.usable ?? true),
+);
+
 const providerChoices = computed(() => {
   const out: ProviderChoice[] = [];
-  if (props.global?.configured) {
+  if (sharedUsable.value) {
     out.push({
-      label: props.global.provider ?? "Shared AI",
+      label: props.global?.provider ?? "Shared AI",
       value: SHARED,
-      model: props.global.model ?? "",
+      model: props.global?.model ?? "",
     });
   }
   for (const p of props.providers) {

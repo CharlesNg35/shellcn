@@ -16,7 +16,6 @@ import (
 	"github.com/charlesng35/shellcn/internal/ai/modelreg"
 	"github.com/charlesng35/shellcn/internal/audit"
 	"github.com/charlesng35/shellcn/internal/auth"
-	"github.com/charlesng35/shellcn/internal/config"
 	"github.com/charlesng35/shellcn/internal/extplugin"
 	"github.com/charlesng35/shellcn/internal/livelease"
 	"github.com/charlesng35/shellcn/internal/pluginmarket"
@@ -63,9 +62,8 @@ type Deps struct {
 	Recordings        *service.RecordingService
 	Recording         *recording.Engine
 	RecordingMaxChunk int64
-	AI                *aiconfig.Service
-	// AIGlobal is the env/config shared-AI provider.
-	AIGlobal config.AIConfig
+	// AI owns user providers and the env/config shared-AI provider.
+	AI *aiconfig.Service
 	// ModelRegistry resolves model context windows and live model lists.
 	ModelRegistry *modelreg.Registry
 	Audit         audit.Sink
@@ -113,7 +111,7 @@ func New(d Deps) *Server {
 		}
 		d.AI.WithModels(reg)
 		mem := memory.New(d.Store.AIConversations, d.Store.AIMessages)
-		s.chat = ai.New(d.AI, d.AIGlobal, d.Plugins, s, mem, reg)
+		s.chat = ai.New(d.AI, d.AI.GlobalConfig(), d.Plugins, s, mem, reg)
 	}
 
 	s.router = s.routes()
