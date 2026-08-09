@@ -30,7 +30,6 @@ function provider(over: Partial<AiProviderSummary> = {}): AiProviderSummary {
     id: "p1",
     kind: "openai",
     name: "OpenAI",
-    models: ["gpt-4o"],
     model: "gpt-4o",
     hasKey: true,
     createdAt: "",
@@ -214,7 +213,6 @@ describe("AiProviderDialog", () => {
         name: "Local",
         baseUrl: "http://127.0.0.1:11434/v1",
         model: "llama3",
-        models: ["llama3"],
       }),
     });
     await flushPromises();
@@ -239,7 +237,6 @@ describe("AiProviderDialog", () => {
         name: "Local",
         baseUrl: "http://127.0.0.1:11434/v1",
         model: "llama3",
-        models: ["llama3"],
       }),
     });
     await flushPromises();
@@ -259,7 +256,6 @@ describe("AiProviderDialog", () => {
         name: "Local",
         baseUrl: "http://127.0.0.1:11434/v1",
         model: "llama3",
-        models: ["llama3"],
       }),
     });
     await flushPromises();

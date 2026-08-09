@@ -8,7 +8,6 @@ function provider(over: Partial<AiProviderSummary> = {}): AiProviderSummary {
     id: "p1",
     kind: "openai",
     name: "My OpenAI",
-    models: ["gpt-4o", "gpt-4o-mini"],
     model: "gpt-4o",
     hasKey: true,
     createdAt: "",
@@ -41,7 +40,6 @@ describe("AiModelSwitcher", () => {
           provider({
             name: "OpenRouter",
             model: "openai/gpt-4o",
-            models: ["openai/gpt-4o"],
           }),
         ],
         global: { configured: false },

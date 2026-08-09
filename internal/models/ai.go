@@ -24,7 +24,6 @@ type AIProviderConfig struct {
 	Kind    AIProviderKind `gorm:"index"`
 	Name    string         `gorm:"uniqueIndex:idx_ai_provider_owner_name"`
 	BaseURL string
-	Models  []string `gorm:"serializer:json"`
 	Model   string
 	// APIKeyCiphertext is opaque ciphertext; the store never sees the plaintext key.
 	APIKeyCiphertext []byte `json:"-"`
@@ -41,7 +40,6 @@ type AIProviderSummary struct {
 	Kind      AIProviderKind `json:"kind"`
 	Name      string         `json:"name"`
 	BaseURL   string         `json:"baseUrl,omitempty"`
-	Models    []string       `json:"models"`
 	Model     string         `json:"model"`
 	HasKey    bool           `json:"hasKey"`
 	CreatedAt time.Time      `json:"createdAt"`
@@ -102,7 +100,6 @@ func (c AIProviderConfig) Summary() AIProviderSummary {
 		Kind:      c.Kind,
 		Name:      c.Name,
 		BaseURL:   c.BaseURL,
-		Models:    c.Models,
 		Model:     c.Model,
 		HasKey:    len(c.APIKeyCiphertext) > 0,
 		CreatedAt: c.CreatedAt,

@@ -29,7 +29,6 @@ func validInput() aiconfig.Input {
 		Kind:   models.AIProviderOpenAI,
 		Name:   "My OpenAI",
 		APIKey: "sk-secret-123",
-		Models: []string{"gpt-4o", "gpt-4o-mini"},
 		Model:  "gpt-4o",
 	}
 }
@@ -138,7 +137,6 @@ func TestProviderNamesAreUniquePerOwner(t *testing.T) {
 	second := validInput()
 	second.Name = "Backup"
 	second.Model = "gpt-4o-mini"
-	second.Models = []string{"gpt-4o-mini"}
 	sum, err := svc.Create(ctx, "user-1", second)
 	if err != nil {
 		t.Fatalf("create second: %v", err)
@@ -170,18 +168,9 @@ func TestModelsPerKind(t *testing.T) {
 	svc, _ := newService(t, config.AIConfig{})
 	ctx := context.Background()
 
-	withList, _ := svc.Create(ctx, "user-1", validInput())
-	got, err := svc.Models(ctx, "user-1", withList.ID)
-	if err != nil {
-		t.Fatalf("models: %v", err)
-	}
-	if len(got) != 2 || got[0] != "gpt-4o" {
-		t.Fatalf("allow-list should win: %v", got)
-	}
-
 	noList := aiconfig.Input{Kind: models.AIProviderAnthropic, Name: "Claude", APIKey: "k", Model: "claude-sonnet-4-5"}
 	sum, _ := svc.Create(ctx, "user-1", noList)
-	got, _ = svc.Models(ctx, "user-1", sum.ID)
+	got, _ := svc.Models(ctx, "user-1", sum.ID)
 	if len(got) == 0 {
 		t.Fatal("anthropic should fall back to static defaults")
 	}

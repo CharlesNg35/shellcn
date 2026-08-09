@@ -24,7 +24,6 @@ export interface AiProviderSummary {
   kind: AiProviderKind;
   name: string;
   baseUrl?: string;
-  models: string[];
   model: string;
   hasKey: boolean;
   createdAt: string;
@@ -44,7 +43,6 @@ export interface AiProviderInput {
   name: string;
   baseUrl?: string;
   apiKey?: string;
-  models: string[];
   model: string;
 }
 

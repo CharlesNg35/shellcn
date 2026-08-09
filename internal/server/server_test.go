@@ -370,7 +370,8 @@ func newHarness(t *testing.T, opts ...func(*server.Deps)) *harness {
 		AI: aiconfig.New(st.AIProviders, vault, config.AIConfig{
 			Kind: "openai", Name: "Shared", APIKey: "sk-global-secret", Model: "gpt-4o",
 		}),
-		ModelRegistry: modelreg.New(modelreg.WithoutRegistryFetch()),
+		ModelRegistry: modelreg.New(modelreg.WithoutRegistryFetch(),
+			modelreg.WithHTTPClient(&http.Client{Transport: stubProviderModels{}})),
 	}
 	for _, o := range opts {
 		o(&deps)
@@ -1573,4 +1574,21 @@ func TestWSTicketSingleUse(t *testing.T) {
 	if _, err := h.dialWS(t, "op", "/api/connections/c-op/x/tester.ws?ticket="+tok); err == nil {
 		t.Error("ticket replay must be rejected")
 	}
+}
+
+// stubProviderModels answers external provider APIs with a canned catalogue so
+// tests never reach the network; loopback requests hit the test's own server.
+type stubProviderModels struct{}
+
+func (stubProviderModels) RoundTrip(req *http.Request) (*http.Response, error) {
+	switch req.URL.Hostname() {
+	case "127.0.0.1", "::1", "localhost":
+		return http.DefaultTransport.RoundTrip(req)
+	}
+	return &http.Response{
+		StatusCode: http.StatusOK,
+		Body:       io.NopCloser(strings.NewReader(`{"data":[{"id":"gpt-4o"},{"id":"gpt-4o-mini"}]}`)),
+		Header:     http.Header{"Content-Type": []string{"application/json"}},
+		Request:    req,
+	}, nil
 }
