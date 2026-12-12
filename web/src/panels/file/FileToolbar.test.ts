@@ -12,6 +12,9 @@ const props = {
   canShowDelete: false,
   mutating: false,
   loading: false,
+  downloadHref: "",
+  multipleUpload: false,
+  uploadFieldName: "files",
 };
 
 function menuItem(label: string): HTMLElement | undefined {

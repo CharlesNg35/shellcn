@@ -283,6 +283,9 @@ async function activateRow(row: KVRow): Promise<void> {
 
 // The raw view is read again after member edits so it never shows stale data.
 let membersChanged = false;
+function onMembersChanged(): void {
+  membersChanged = true;
+}
 watch(valueView, (next) => {
   if (next === "raw" && membersChanged && selected.value) {
     membersChanged = false;
@@ -638,7 +641,7 @@ onUnmounted(() => {
           :key-params="selectedKeyParams"
           :type="detail?.type ?? ''"
           :writable="writable"
-          @changed="membersChanged = true"
+          @changed="onMembersChanged"
         />
         <template v-else>
           <AppAlert v-if="readOnlyReason" tone="warning">
