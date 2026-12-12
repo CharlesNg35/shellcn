@@ -19,22 +19,38 @@ import (
 	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
+// Key names and string values are binary-safe in Redis but JSON strings are not,
+// so anything that is not valid UTF-8 travels base64 encoded and says so.
+const base64Encoding = "base64"
+
 type keyEntry struct {
-	Key  string `json:"key"`
-	Type string `json:"type,omitempty"`
-	TTL  int64  `json:"ttl,omitempty"`
-	Size int64  `json:"size,omitempty"`
+	Key         string `json:"key"`
+	KeyEncoding string `json:"keyEncoding,omitempty"`
+	Label       string `json:"label,omitempty"`
+	Type        string `json:"type,omitempty"`
+	TTL         int64  `json:"ttl,omitempty"`
+	Size        int64  `json:"size,omitempty"`
 }
 
 type keyDetail struct {
-	Key       string `json:"key"`
-	Type      string `json:"type,omitempty"`
-	TTL       int64  `json:"ttl,omitempty"`
-	Size      int64  `json:"size,omitempty"`
-	Encoding  string `json:"encoding,omitempty"`
-	Value     any    `json:"value,omitempty"`
-	Truncated bool   `json:"truncated,omitempty"`
+	Key           string `json:"key"`
+	KeyEncoding   string `json:"keyEncoding,omitempty"`
+	Label         string `json:"label,omitempty"`
+	Type          string `json:"type,omitempty"`
+	TTL           int64  `json:"ttl,omitempty"`
+	Size          int64  `json:"size,omitempty"`
+	Encoding      string `json:"encoding,omitempty"`
+	Value         any    `json:"value,omitempty"`
+	ValueEncoding string `json:"valueEncoding,omitempty"`
+	Truncated     bool   `json:"truncated,omitempty"`
+	ReadOnly      string `json:"readOnly,omitempty"`
 }
+
+var (
+	stringReadLimit int64 = 1 << 20
+	// beforeWriteCommit lets tests change a key between the read and the commit.
+	beforeWriteCommit func()
+)
 
 type actionResult struct {
 	OK bool `json:"ok"`
@@ -403,153 +419,6 @@ func scanKeyPage(ctx context.Context, scan keyScanner, cursor uint64, pattern st
 	return keys, next, nil
 }
 
-// keyEntries resolves type, TTL, and size for a batch of keys using two pipelined
-// round trips (type+TTL, then size) instead of three sequential calls per key,
-// which keeps large key scans responsive.
-func keyEntries(ctx context.Context, client *redisclient.Client, keys []string) ([]keyEntry, error) {
-	if len(keys) == 0 {
-		return []keyEntry{}, nil
-	}
-	metaPipe := client.Pipeline()
-	typeCmds := make([]*redisclient.StatusCmd, len(keys))
-	ttlCmds := make([]*redisclient.DurationCmd, len(keys))
-	for i, key := range keys {
-		typeCmds[i] = metaPipe.Type(ctx, key)
-		ttlCmds[i] = metaPipe.TTL(ctx, key)
-	}
-	// TYPE/TTL never error per key (missing keys report "none"/-2), so a failure
-	// here is connection-level.
-	if _, err := metaPipe.Exec(ctx); err != nil {
-		return nil, redisErr(err)
-	}
-	sizePipe := client.Pipeline()
-	kinds := make([]string, len(keys))
-	sizeCmds := make([]*redisclient.IntCmd, len(keys))
-	for i, key := range keys {
-		kind, err := typeCmds[i].Result()
-		if err != nil {
-			kind = "none"
-		}
-		kinds[i] = kind
-		sizeCmds[i] = queueKeySize(ctx, sizePipe, key, kind)
-	}
-	// Size is best-effort metadata; tolerate per-key WRONGTYPE races from keys that
-	// changed type between the two pipelines.
-	_, _ = sizePipe.Exec(ctx)
-	items := make([]keyEntry, 0, len(keys))
-	for i, key := range keys {
-		if kinds[i] == "none" {
-			continue
-		}
-		ttl, _ := ttlCmds[i].Result()
-		var size int64
-		if sizeCmds[i] != nil {
-			size, _ = sizeCmds[i].Result()
-		}
-		items = append(items, keyEntry{Key: key, Type: kinds[i], TTL: int64(ttl.Seconds()), Size: size})
-	}
-	return items, nil
-}
-
-func queueKeySize(ctx context.Context, pipe redisclient.Pipeliner, key, kind string) *redisclient.IntCmd {
-	switch kind {
-	case "string":
-		return pipe.StrLen(ctx, key)
-	case "hash":
-		return pipe.HLen(ctx, key)
-	case "list":
-		return pipe.LLen(ctx, key)
-	case "set":
-		return pipe.SCard(ctx, key)
-	case "zset":
-		return pipe.ZCard(ctx, key)
-	case "stream":
-		return pipe.XLen(ctx, key)
-	default:
-		return nil
-	}
-}
-
-func readKey(rc *plugin.RequestContext) (any, error) {
-	sr, err := scopedRedisClient(rc)
-	if err != nil {
-		return nil, err
-	}
-	defer sr.Close()
-	key := strings.TrimSpace(rc.Param("key"))
-	if key == "" {
-		return nil, fmt.Errorf("%w: key is required", plugin.ErrInvalidInput)
-	}
-	ctx, cancel := commandContext(rc.Ctx, sr.session)
-	defer cancel()
-	detail, err := keyValue(ctx, sr.session, sr.client, key)
-	if err != nil {
-		return nil, err
-	}
-	return detail, nil
-}
-
-func writeKey(rc *plugin.RequestContext) (any, error) {
-	sr, err := scopedRedisClient(rc)
-	if err != nil {
-		return nil, err
-	}
-	defer sr.Close()
-	s := sr.session
-	if err := ensureWritable(s); err != nil {
-		return nil, err
-	}
-	key := strings.TrimSpace(rc.Param("key"))
-	if key == "" {
-		return nil, fmt.Errorf("%w: key is required", plugin.ErrInvalidInput)
-	}
-	var req struct {
-		Type  string `json:"type"`
-		Value any    `json:"value"`
-	}
-	if err := rc.Bind(&req); err != nil {
-		return nil, err
-	}
-	kind := normalizeType(req.Type)
-	if kind == "" {
-		kind = "string"
-	}
-	ctx, cancel := commandContext(rc.Ctx, s)
-	defer cancel()
-	ttl, _ := sr.client.TTL(ctx, key).Result()
-	if err := replaceValue(ctx, sr.client, key, kind, req.Value); err != nil {
-		return nil, err
-	}
-	if ttl > 0 {
-		if err := sr.client.Expire(ctx, key, ttl).Err(); err != nil {
-			return nil, redisErr(err)
-		}
-	}
-	return actionResult{OK: true}, nil
-}
-
-func deleteKey(rc *plugin.RequestContext) (any, error) {
-	sr, err := scopedRedisClient(rc)
-	if err != nil {
-		return nil, err
-	}
-	defer sr.Close()
-	s := sr.session
-	if err := ensureWritable(s); err != nil {
-		return nil, err
-	}
-	key := strings.TrimSpace(rc.Param("key"))
-	if key == "" {
-		return nil, fmt.Errorf("%w: key is required", plugin.ErrInvalidInput)
-	}
-	ctx, cancel := commandContext(rc.Ctx, s)
-	defer cancel()
-	if err := sr.client.Del(ctx, key).Err(); err != nil {
-		return nil, redisErr(err)
-	}
-	return actionResult{OK: true}, nil
-}
-
 func listClients(rc *plugin.RequestContext) (any, error) {
 	s, err := redisSession(rc)
 	if err != nil {
@@ -810,182 +679,6 @@ func executeCommand(parent context.Context, s *Session, client *redisclient.Clie
 	}, nil
 }
 
-func keyValue(ctx context.Context, s *Session, client *redisclient.Client, key string) (keyDetail, error) {
-	kind, err := client.Type(ctx, key).Result()
-	if err != nil {
-		return keyDetail{}, redisErr(err)
-	}
-	if kind == "none" {
-		return keyDetail{}, plugin.ErrNotFound
-	}
-	ttl, err := client.TTL(ctx, key).Result()
-	if err != nil {
-		return keyDetail{}, redisErr(err)
-	}
-	encoding, _ := client.ObjectEncoding(ctx, key).Result()
-	value, truncated, err := readValue(ctx, s, client, key, kind)
-	if err != nil {
-		return keyDetail{}, err
-	}
-	size, _ := keySize(ctx, client, key, kind)
-	return keyDetail{Key: key, Type: kind, TTL: int64(ttl.Seconds()), Size: size, Encoding: encoding, Value: value, Truncated: truncated}, nil
-}
-
-func readValue(ctx context.Context, s *Session, client *redisclient.Client, key, kind string) (any, bool, error) {
-	limit := int64(s.opts.ValueLimit)
-	switch kind {
-	case "string":
-		value, err := client.Get(ctx, key).Result()
-		return value, false, err
-	case "hash":
-		fields, cursor, err := client.HScan(ctx, key, 0, "", limit).Result()
-		if err != nil {
-			return nil, false, redisErr(err)
-		}
-		out := make(map[string]string, len(fields)/2)
-		for i := 0; i+1 < len(fields); i += 2 {
-			if int64(len(out)) >= limit {
-				return out, true, nil
-			}
-			out[fields[i]] = fields[i+1]
-		}
-		return out, cursor != 0, nil
-	case "list":
-		values, err := client.LRange(ctx, key, 0, limit).Result()
-		if err != nil {
-			return nil, false, redisErr(err)
-		}
-		if int64(len(values)) > limit {
-			return values[:limit], true, nil
-		}
-		return values, false, nil
-	case "set":
-		values, cursor, err := client.SScan(ctx, key, 0, "", limit).Result()
-		if err != nil {
-			return nil, false, redisErr(err)
-		}
-		truncated := cursor != 0
-		if int64(len(values)) > limit {
-			values, truncated = values[:limit], true
-		}
-		sort.Strings(values)
-		return values, truncated, nil
-	case "zset":
-		values, err := client.ZRangeWithScores(ctx, key, 0, limit).Result()
-		if err != nil {
-			return nil, false, redisErr(err)
-		}
-		truncated := false
-		if int64(len(values)) > limit {
-			values, truncated = values[:limit], true
-		}
-		out := make([]map[string]any, 0, len(values))
-		for _, v := range values {
-			out = append(out, map[string]any{"member": fmt.Sprint(v.Member), "score": v.Score})
-		}
-		return out, truncated, nil
-	case "stream":
-		values, err := client.XRangeN(ctx, key, "-", "+", limit+1).Result()
-		if err != nil {
-			return nil, false, redisErr(err)
-		}
-		truncated := false
-		if int64(len(values)) > limit {
-			values, truncated = values[:limit], true
-		}
-		out := make([]map[string]any, 0, len(values))
-		for _, msg := range values {
-			out = append(out, map[string]any{"id": msg.ID, "values": msg.Values})
-		}
-		return out, truncated, nil
-	default:
-		return nil, false, fmt.Errorf("%w: Redis key type %q is not supported by the key browser", plugin.ErrNotSupported, kind)
-	}
-}
-
-func replaceValue(ctx context.Context, client *redisclient.Client, key, kind string, value any) error {
-	switch kind {
-	case "string":
-		if err := client.Set(ctx, key, stringValue(value), 0).Err(); err != nil {
-			return redisErr(err)
-		}
-	case "hash":
-		values, err := stringMapValue(value)
-		if err != nil {
-			return err
-		}
-		if err := client.Del(ctx, key).Err(); err != nil {
-			return redisErr(err)
-		}
-		if len(values) > 0 {
-			if err := client.HSet(ctx, key, values).Err(); err != nil {
-				return redisErr(err)
-			}
-		}
-	case "list":
-		values, err := stringSliceValue(value)
-		if err != nil {
-			return err
-		}
-		if err := client.Del(ctx, key).Err(); err != nil {
-			return redisErr(err)
-		}
-		if len(values) > 0 {
-			if err := client.RPush(ctx, key, values).Err(); err != nil {
-				return redisErr(err)
-			}
-		}
-	case "set":
-		values, err := stringSliceValue(value)
-		if err != nil {
-			return err
-		}
-		if err := client.Del(ctx, key).Err(); err != nil {
-			return redisErr(err)
-		}
-		if len(values) > 0 {
-			if err := client.SAdd(ctx, key, values).Err(); err != nil {
-				return redisErr(err)
-			}
-		}
-	case "zset":
-		values, err := zsetValue(value)
-		if err != nil {
-			return err
-		}
-		if err := client.Del(ctx, key).Err(); err != nil {
-			return redisErr(err)
-		}
-		if len(values) > 0 {
-			if err := client.ZAdd(ctx, key, values...).Err(); err != nil {
-				return redisErr(err)
-			}
-		}
-	default:
-		return fmt.Errorf("%w: Redis key type %q cannot be written from the key browser", plugin.ErrNotSupported, kind)
-	}
-	return nil
-}
-
-func keySize(ctx context.Context, client *redisclient.Client, key, kind string) (int64, error) {
-	switch kind {
-	case "string":
-		return client.StrLen(ctx, key).Result()
-	case "hash":
-		return client.HLen(ctx, key).Result()
-	case "list":
-		return client.LLen(ctx, key).Result()
-	case "set":
-		return client.SCard(ctx, key).Result()
-	case "zset":
-		return client.ZCard(ctx, key).Result()
-	case "stream":
-		return client.XLen(ctx, key).Result()
-	default:
-		return 0, nil
-	}
-}
-
 func commandRows(value any) ([]string, [][]any) {
 	normalized := normalizeRedisValue(value)
 	switch v := normalized.(type) {
@@ -1155,120 +848,6 @@ func formatTerminalValue(value any) string {
 	default:
 		return fmt.Sprint(v)
 	}
-}
-
-func stringValue(value any) string {
-	if s, ok := value.(string); ok {
-		return s
-	}
-	raw, err := json.Marshal(value)
-	if err != nil {
-		return fmt.Sprint(value)
-	}
-	return string(raw)
-}
-
-func stringMapValue(value any) (map[string]string, error) {
-	if s, ok := value.(string); ok {
-		var out map[string]string
-		if err := json.Unmarshal([]byte(s), &out); err == nil {
-			return out, nil
-		}
-		return parseLineMap(s), nil
-	}
-	raw, err := json.Marshal(value)
-	if err != nil {
-		return nil, fmt.Errorf("%w: hash value must be a JSON object", plugin.ErrInvalidInput)
-	}
-	var out map[string]string
-	if err := json.Unmarshal(raw, &out); err != nil {
-		return nil, fmt.Errorf("%w: hash value must be a JSON object", plugin.ErrInvalidInput)
-	}
-	return out, nil
-}
-
-func stringSliceValue(value any) ([]string, error) {
-	if s, ok := value.(string); ok {
-		var out []string
-		if err := json.Unmarshal([]byte(s), &out); err == nil {
-			return out, nil
-		}
-		return splitLines(s), nil
-	}
-	raw, err := json.Marshal(value)
-	if err != nil {
-		return nil, fmt.Errorf("%w: collection value must be a JSON array", plugin.ErrInvalidInput)
-	}
-	var out []string
-	if err := json.Unmarshal(raw, &out); err != nil {
-		return nil, fmt.Errorf("%w: collection value must be a JSON array", plugin.ErrInvalidInput)
-	}
-	return out, nil
-}
-
-func zsetValue(value any) ([]redisclient.Z, error) {
-	if s, ok := value.(string); ok {
-		var entries []struct {
-			Member string  `json:"member"`
-			Score  float64 `json:"score"`
-		}
-		if err := json.Unmarshal([]byte(s), &entries); err == nil {
-			out := make([]redisclient.Z, 0, len(entries))
-			for _, entry := range entries {
-				out = append(out, redisclient.Z{Member: entry.Member, Score: entry.Score})
-			}
-			return out, nil
-		}
-		var mapped map[string]float64
-		if err := json.Unmarshal([]byte(s), &mapped); err == nil {
-			return zsetFromMap(mapped), nil
-		}
-		return nil, fmt.Errorf("%w: sorted set value must be JSON array or object", plugin.ErrInvalidInput)
-	}
-	raw, err := json.Marshal(value)
-	if err != nil {
-		return nil, fmt.Errorf("%w: sorted set value must be JSON", plugin.ErrInvalidInput)
-	}
-	return zsetValue(string(raw))
-}
-
-func zsetFromMap(mapped map[string]float64) []redisclient.Z {
-	keys := make([]string, 0, len(mapped))
-	for key := range mapped {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	out := make([]redisclient.Z, 0, len(keys))
-	for _, key := range keys {
-		out = append(out, redisclient.Z{Member: key, Score: mapped[key]})
-	}
-	return out
-}
-
-func parseLineMap(raw string) map[string]string {
-	out := map[string]string{}
-	for _, line := range splitLines(raw) {
-		key, value, ok := strings.Cut(line, "=")
-		if !ok {
-			key, value, _ = strings.Cut(line, ":")
-		}
-		key = strings.TrimSpace(key)
-		if key != "" {
-			out[key] = strings.TrimSpace(value)
-		}
-	}
-	return out
-}
-
-func splitLines(raw string) []string {
-	lines := strings.FieldsFunc(raw, func(r rune) bool { return r == '\n' || r == '\r' })
-	out := make([]string, 0, len(lines))
-	for _, line := range lines {
-		if line = strings.TrimSpace(line); line != "" {
-			out = append(out, line)
-		}
-	}
-	return out
 }
 
 func parseInfo(raw string) map[string]string {
