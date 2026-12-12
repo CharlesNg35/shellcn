@@ -255,9 +255,9 @@ func run(logger *slog.Logger, cfg *config.Config, dev bool) error {
 			case <-stopCleanup:
 				return
 			case <-t.C:
-				// 24h is a safe backstop: it frees genuinely abandoned captures
-				// without cutting off legitimately long-running sessions.
-				recEngine.ReapStaleChunked(context.Background(), 24*time.Hour)
+				// A live capture uploads a chunk every few seconds, so ten idle
+				// minutes means the browser is gone.
+				recEngine.ReapStaleChunked(context.Background(), 10*time.Minute)
 				if cfg.Recordings.RetentionEnabled() {
 					if n, err := recordings.Cleanup(context.Background(), time.Now()); err != nil {
 						logger.Warn("recording cleanup failed", "err", err)

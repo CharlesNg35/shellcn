@@ -4,8 +4,9 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
-	"hash"
+	"io"
 	"sync"
 	"time"
 
@@ -16,18 +17,25 @@ import (
 	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
+// webmHeadLimit bounds how much of a capture is buffered to patch its header;
+// MediaRecorder writes the Info element within the first few hundred bytes.
+const webmHeadLimit = 1 << 20
+
 // chunkedRec is a recording assembled from client-uploaded chunks (browser
-// desktop capture). Chunks must arrive in order; the blob is appended as they do.
+// desktop capture). Chunks must arrive in order and are appended to a part
+// blob; finalize streams it into the recording's storage key.
 type chunkedRec struct {
 	rec  models.Recording
 	info StreamInfo
+	key  string
 
 	mu        sync.Mutex
 	nextIndex int
-	size      int64
-	hash      hash.Hash
+	lastChunk time.Time
 	done      bool
 }
+
+func (cr *chunkedRec) partKey() string { return cr.rec.StorageKey + ".part" }
 
 // BeginChunked creates a desktop recording fed by client chunk uploads. The
 // caller (HTTP handler) has already authorized the user for the connection.
@@ -64,7 +72,10 @@ func (e *Engine) BeginChunked(ctx context.Context, info StreamInfo, format plugi
 	}
 
 	e.mu.Lock()
-	e.chunked[id] = &chunkedRec{rec: row, info: info, hash: sha256.New()}
+	e.chunked[id] = &chunkedRec{
+		rec: row, info: info, lastChunk: start,
+		key: StreamKey(info.User.ID, info.Connection.ID, info.Route.ID, info.Params),
+	}
 	e.mu.Unlock()
 	e.metrics.RecordingStarted()
 	e.auditChunked(ctx, info, EventStart, models.AuditAllowed)
@@ -97,7 +108,7 @@ func (e *Engine) appendChunk(ctx context.Context, recordingID, userID string, in
 		if index != 0 {
 			return fmt.Errorf("%w: replacement must start at chunk 0", plugin.ErrInvalidInput)
 		}
-		w, err := e.blobs.Create(ctx, cr.rec.StorageKey)
+		w, err := e.blobs.Create(ctx, cr.partKey())
 		if err != nil {
 			return err
 		}
@@ -109,21 +120,18 @@ func (e *Engine) appendChunk(ctx context.Context, recordingID, userID string, in
 			return err
 		}
 		cr.nextIndex = 1
-		cr.size = int64(len(data))
-		cr.hash = sha256.New()
-		_, _ = cr.hash.Write(data)
+		cr.lastChunk = e.now()
 		e.metrics.AddRecordingBytes(len(data))
 		return nil
 	}
 	if index != cr.nextIndex {
 		return fmt.Errorf("%w: chunk %d out of order (expected %d)", plugin.ErrInvalidInput, index, cr.nextIndex)
 	}
-	if err := e.blobs.Append(ctx, cr.rec.StorageKey, data); err != nil {
+	if err := e.blobs.Append(ctx, cr.partKey(), data); err != nil {
 		return err
 	}
 	cr.nextIndex++
-	cr.size += int64(len(data))
-	_, _ = cr.hash.Write(data)
+	cr.lastChunk = e.now()
 	e.metrics.AddRecordingBytes(len(data))
 	return nil
 }
@@ -140,12 +148,17 @@ func (e *Engine) FinalizeChunked(ctx context.Context, recordingID, userID string
 		return models.Recording{}, fmt.Errorf("%w: recording has no chunks", plugin.ErrInvalidInput)
 	}
 	if !cr.done {
-		cr.done = true
 		end := e.now()
+		duration := end.Sub(cr.rec.StartedAt).Milliseconds()
+		size, checksum, err := e.sealWebM(ctx, cr, duration)
+		if err != nil {
+			return models.Recording{}, err
+		}
+		cr.done = true
 		cr.rec.EndedAt = &end
-		cr.rec.DurationMS = end.Sub(cr.rec.StartedAt).Milliseconds()
-		cr.rec.Size = cr.size
-		cr.rec.Checksum = hex.EncodeToString(cr.hash.Sum(nil))
+		cr.rec.DurationMS = duration
+		cr.rec.Size = size
+		cr.rec.Checksum = checksum
 		cr.rec.Status = models.RecordingFinalized
 		if err := e.store.Update(ctx, &cr.rec); err != nil {
 			cr.done = false
@@ -170,7 +183,7 @@ func (e *Engine) AbortChunked(ctx context.Context, recordingID, userID string) e
 	defer cr.mu.Unlock()
 	if !cr.done {
 		cr.done = true
-		_ = e.blobs.Delete(ctx, cr.rec.StorageKey)
+		_ = e.blobs.Delete(ctx, cr.partKey())
 		cr.rec.Status = models.RecordingDiscarded
 		cr.rec.Error = "aborted"
 		if err := e.store.Update(ctx, &cr.rec); err != nil {
@@ -206,15 +219,59 @@ func (e *Engine) auditChunked(ctx context.Context, info StreamInfo, event string
 	})
 }
 
-// ReapStaleChunked aborts chunked recordings older than maxAge, freeing partial
-// blobs left by abandoned browser captures.
-func (e *Engine) ReapStaleChunked(ctx context.Context, maxAge time.Duration) {
+// sealWebM streams the part blob into the recording's storage key with the
+// WebM header's Duration set, then removes the part. Only the header is
+// buffered, so memory stays flat however long the session ran.
+func (e *Engine) sealWebM(ctx context.Context, cr *chunkedRec, durationMS int64) (int64, string, error) {
+	src, err := e.blobs.Open(ctx, cr.partKey())
+	if err != nil {
+		return 0, "", err
+	}
+	defer func() { _ = src.Close() }()
+	head := make([]byte, webmHeadLimit)
+	n, err := io.ReadFull(src, head)
+	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
+		return 0, "", err
+	}
+	head = head[:n]
+	if patched, ok := webmWithDuration(head, durationMS); ok {
+		head = patched
+	}
+	dst, err := e.blobs.Create(ctx, cr.rec.StorageKey)
+	if err != nil {
+		return 0, "", err
+	}
+	sum := sha256.New()
+	out := io.MultiWriter(dst, sum)
+	written, err := out.Write(head)
+	if err == nil {
+		var rest int64
+		rest, err = io.Copy(out, src)
+		written += int(rest)
+	}
+	if cerr := dst.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return 0, "", err
+	}
+	_ = e.blobs.Delete(ctx, cr.partKey())
+	return int64(written), hex.EncodeToString(sum.Sum(nil)), nil
+}
+
+// ReapStaleChunked aborts chunked recordings that received no chunk within
+// maxIdle, freeing partial blobs left by abandoned browser captures. A live
+// capture uploads a chunk every few seconds, so long sessions are never reaped.
+func (e *Engine) ReapStaleChunked(ctx context.Context, maxIdle time.Duration) {
 	now := e.now()
 	type ref struct{ id, userID string }
 	e.mu.Lock()
 	var stale []ref
 	for id, cr := range e.chunked {
-		if now.Sub(cr.rec.StartedAt) > maxAge {
+		cr.mu.Lock()
+		idle := now.Sub(cr.lastChunk)
+		cr.mu.Unlock()
+		if idle > maxIdle {
 			stale = append(stale, ref{id, cr.rec.UserID})
 		}
 	}

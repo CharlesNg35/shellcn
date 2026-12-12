@@ -23,7 +23,6 @@ export interface StreamRef {
 
 interface RecordingRequestOptions {
   keepalive?: boolean;
-  replace?: boolean;
 }
 
 async function postBinary(
@@ -102,9 +101,6 @@ export const recordingsApi = {
     options: RecordingRequestOptions = {},
   ) => {
     const sp = new URLSearchParams({ index: String(index) });
-    if (options.replace) {
-      sp.set("replace", "1");
-    }
     return postBinary(
       `/recordings/${recordingId}/chunks?${sp.toString()}`,
       chunk,

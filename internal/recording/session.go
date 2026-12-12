@@ -23,6 +23,8 @@ type recSession struct {
 	forced     bool
 	tap        *tap
 
+	stopEnforce chan struct{}
+
 	ctx       context.Context
 	rec       *models.Recording
 	recorder  Recorder
