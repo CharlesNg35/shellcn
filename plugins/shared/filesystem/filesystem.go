@@ -95,7 +95,7 @@ type FileEntry struct {
 	Name    string    `json:"name"`
 	Path    string    `json:"path"`
 	IsDir   bool      `json:"isDir"`
-	Size    int64     `json:"size,omitempty"`
+	Size    int64     `json:"size"`
 	MIME    string    `json:"mime,omitempty"`
 	ModTime time.Time `json:"modTime,omitzero"`
 	Mode    string    `json:"mode,omitempty"`
