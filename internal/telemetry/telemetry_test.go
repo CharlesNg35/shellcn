@@ -32,6 +32,7 @@ func TestMetricsExposed(t *testing.T) {
 		"shellcn_authz_failures_total 1",
 		"shellcn_secret_access_total 1",
 		"shellcn_action_duration_seconds",
+		"go_goroutines",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("metrics output missing %q", want)

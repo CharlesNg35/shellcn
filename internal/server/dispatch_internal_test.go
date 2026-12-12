@@ -43,7 +43,9 @@ func TestStreamKindKeepAlivePolicy(t *testing.T) {
 		{name: "canvas", kind: plugin.StreamCanvas, enabled: true},
 		{name: "logs", kind: plugin.StreamLogs, enabled: true, controlReader: true},
 		{name: "query", kind: plugin.StreamQuery, enabled: true},
-		{name: "metrics", kind: plugin.StreamMetrics},
+		{name: "metrics", kind: plugin.StreamMetrics, enabled: true, controlReader: true},
+		{name: "task", kind: plugin.StreamTask, enabled: true, controlReader: true},
+		{name: "resource", kind: plugin.StreamResource, enabled: true, controlReader: true},
 		{name: "unknown", kind: plugin.StreamKind("custom")},
 	}
 	for _, tt := range tests {

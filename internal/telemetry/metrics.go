@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/collectors"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
@@ -47,6 +48,7 @@ func NewMetrics() *Metrics {
 		m.sessionsOpen, m.channelsOpen, m.wsConnections,
 		m.actionLatency, m.authzFailures, m.secretAccess,
 		m.recordingsOpen, m.recordingBytes, m.recordingFailed,
+		collectors.NewGoCollector(),
 	)
 	return m
 }

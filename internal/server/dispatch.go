@@ -739,7 +739,8 @@ func streamKindKeepAlivePolicy(kind plugin.StreamKind) streamKeepAlivePolicy {
 	if streamKindHasContinuousClientReader(kind) {
 		return streamKeepAlivePolicy{enabled: true}
 	}
-	if kind == plugin.StreamLogs || kind == plugin.StreamResource {
+	switch kind {
+	case plugin.StreamLogs, plugin.StreamResource, plugin.StreamMetrics, plugin.StreamTask:
 		return streamKeepAlivePolicy{enabled: true, controlReader: true}
 	}
 	if kind == plugin.StreamQuery {
