@@ -1824,6 +1824,9 @@ func pgErr(err error) error {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return plugin.ErrNotFound
 	}
+	if deniedByServer(err) {
+		return fmt.Errorf("%w: %v", plugin.ErrForbidden, err)
+	}
 	return fmt.Errorf("%w: %v", plugin.ErrUnavailable, err)
 }
 

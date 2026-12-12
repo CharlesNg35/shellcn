@@ -97,13 +97,13 @@ func blockingTableConfig() plugin.TableConfig {
 	return plugin.TableConfig{
 		Columns: []plugin.Column{
 			{Key: "pid", Label: "Blocking PID", Type: plugin.ColumnNumber, Sortable: true, Width: "8rem"},
-			{Key: "waiting_pid", Label: "Waiting PID", Type: plugin.ColumnNumber, Sortable: true, Width: "8rem"},
-			{Key: "waiting_seconds", Label: "Waiting for", Type: plugin.ColumnDuration, Sortable: true, Width: "8rem"},
+			{Key: "waiting", Label: "Waiting", Type: plugin.ColumnNumber, Sortable: true, Width: "7rem"},
+			{Key: "waiting_seconds", Label: "Longest wait", Type: plugin.ColumnDuration, Sortable: true, Width: "8rem"},
 			{Key: "query", Label: "Blocking query", Width: "24rem"},
-			{Key: "waiting_query", Label: "Waiting query", Width: "24rem"},
+			{Key: "waiting_pids", Label: "Waiting PIDs", Width: "10rem"},
+			{Key: "waiting_query", Label: "Longest waiting query", Width: "24rem"},
 			{Key: "state", Label: "Blocking state", Type: plugin.ColumnBadge, Severities: stateSeverities(), Width: "11rem"},
 			{Key: "user", Label: "Blocking user", Sortable: true, Width: "9rem"},
-			{Key: "waiting_user", Label: "Waiting user", Width: "9rem"},
 		},
 		RowActionIDs:      sessionActionIDs(),
 		EmptyText:         "No session is waiting on a lock.",
@@ -203,18 +203,28 @@ func activitySummaryConfig() plugin.ObjectDetailConfig {
 	}
 }
 
-const sessionSelect = `
+var sessionSelect = `
 SELECT a.pid, a.usename AS "user", a.datname AS database, a.application_name AS application,
        CASE WHEN a.client_addr IS NOT NULL THEN host(a.client_addr) || ':' || a.client_port
             WHEN a.client_port = -1 THEN 'local socket' END AS client,
        a.backend_type, a.state,
        CASE WHEN a.wait_event IS NOT NULL THEN a.wait_event_type || ': ' || a.wait_event END AS wait,
-       array_to_string(pg_blocking_pids(a.pid), ', ') AS blocked_by,
+       CASE WHEN a.wait_event_type = 'Lock' THEN array_to_string(pg_blocking_pids(a.pid), ', ') END AS blocked_by,
        CASE WHEN a.state = 'active' THEN EXTRACT(EPOCH FROM clock_timestamp() - a.query_start)::float8 END AS query_seconds,
        EXTRACT(EPOCH FROM clock_timestamp() - a.xact_start)::float8 AS xact_seconds,
        a.backend_start, a.state_change, a.query,
-       a.pid = pg_backend_pid() AS own
+       a.pid = pg_backend_pid() AS own, ` + signalAllowed("a") + ` AS allowed
 FROM pg_stat_activity a`
+
+// signalAllowed is the server's own rule for pg_cancel_backend and
+// pg_terminate_backend: superusers may signal anyone; others only non-superuser
+// backends of a role they belong to, or any with pg_signal_backend.
+func signalAllowed(alias string) string {
+	return `(COALESCE((SELECT r.rolsuper FROM pg_roles r WHERE r.rolname = current_user), false)
+        OR (` + alias + `.usesysid IS NOT NULL
+            AND NOT COALESCE((SELECT t.rolsuper FROM pg_roles t WHERE t.oid = ` + alias + `.usesysid), false)
+            AND (pg_has_role(current_user, ` + alias + `.usesysid, 'MEMBER') OR pg_has_role(current_user, 'pg_signal_backend', 'MEMBER'))))`
+}
 
 func sessionFilter(state string) (string, error) {
 	switch state {
@@ -262,17 +272,18 @@ func sessionDetail(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	rows, err := queryRows(rc.Ctx, pool, s.opts.QueryTimeout, sessionSelect, nil)
+	rows, err := queryRows(rc.Ctx, pool, s.opts.QueryTimeout, `
+SELECT d.*, (SELECT count(*) FROM pg_stat_activity w
+             WHERE w.wait_event_type = 'Lock' AND d.pid = ANY(pg_blocking_pids(w.pid))) AS blocking_count
+FROM (`+sessionSelect+` WHERE a.pid = $1) d`, []any{pid})
 	if err != nil {
 		return nil, err
 	}
-	annotateSessions(rows, s.opts.ReadOnly)
-	for _, r := range rows {
-		if intValue(r["pid"]) == pid {
-			return r, nil
-		}
+	if len(rows) == 0 {
+		return nil, fmt.Errorf("%w: session %d has ended", plugin.ErrNotFound, pid)
 	}
-	return nil, fmt.Errorf("%w: session %d has ended", plugin.ErrNotFound, pid)
+	annotateSessions(rows, s.opts.ReadOnly)
+	return rows[0], nil
 }
 
 func sessionLocks(rc *plugin.RequestContext) (any, error) {
@@ -315,22 +326,27 @@ func listBlocking(rc *plugin.RequestContext) (any, error) {
 	}
 	rows, err := queryRows(rc.Ctx, pool, s.opts.QueryTimeout, `
 SELECT b.pid, b.usename AS "user", b.state, b.query, b.backend_type,
-       w.pid AS waiting_pid, w.usename AS waiting_user, w.query AS waiting_query,
-       EXTRACT(EPOCH FROM clock_timestamp() - w.state_change)::float8 AS waiting_seconds,
-       b.pid = pg_backend_pid() AS own
+       count(*) AS waiting,
+       string_agg(w.pid::text, ', ' ORDER BY w.pid) AS waiting_pids,
+       max(EXTRACT(EPOCH FROM clock_timestamp() - w.state_change))::float8 AS waiting_seconds,
+       (array_agg(w.query ORDER BY w.state_change))[1] AS waiting_query,
+       b.pid = pg_backend_pid() AS own, `+signalAllowed("b")+` AS allowed
 FROM pg_stat_activity w
 CROSS JOIN LATERAL unnest(pg_blocking_pids(w.pid)) AS blocker(pid)
 JOIN pg_stat_activity b ON b.pid = blocker.pid
-ORDER BY waiting_seconds DESC NULLS LAST, b.pid, w.pid`, nil)
+WHERE w.wait_event_type = 'Lock'
+GROUP BY b.pid, b.usename, b.state, b.query, b.backend_type, b.usesysid
+ORDER BY waiting_seconds DESC NULLS LAST, b.pid`, nil)
 	if err != nil {
 		return nil, err
 	}
 	for _, r := range rows {
 		pid := intValue(r["pid"])
-		r["_id"] = fmt.Sprintf("%d>%d", pid, intValue(r["waiting_pid"]))
+		r["_id"] = strconv.FormatInt(pid, 10)
 		r["ref"] = sessionRef(pid)
 		r["canSignal"] = canSignal(r, s.opts.ReadOnly)
 		delete(r, "own")
+		delete(r, "allowed")
 	}
 	return pageRows(rc, rows)
 }
@@ -438,11 +454,16 @@ func annotateSessions(rows []plugin.TableRow, readOnly bool) {
 		r["_id"] = strconv.FormatInt(pid, 10)
 		r["ref"] = sessionRef(pid)
 		r["blocking"] = blocking[pid]
+		if n, ok := r["blocking_count"]; ok {
+			r["blocking"] = intValue(n)
+			delete(r, "blocking_count")
+		}
 		r["canSignal"] = canSignal(r, readOnly)
 		if s, ok := r["blocked_by"].(string); ok && s == "" {
 			r["blocked_by"] = nil
 		}
 		delete(r, "own")
+		delete(r, "allowed")
 	}
 }
 
@@ -451,6 +472,9 @@ func canSignal(r plugin.TableRow, readOnly bool) bool {
 		return false
 	}
 	if own, _ := r["own"].(bool); own {
+		return false
+	}
+	if allowed, ok := r["allowed"]; ok && allowed != true {
 		return false
 	}
 	return signalableBackends[fmt.Sprint(r["backend_type"])]
