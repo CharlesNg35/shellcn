@@ -573,35 +573,53 @@ func TestPluginHTTPProxyServesOneRequestPerConnection(t *testing.T) {
 	}))
 	t.Cleanup(front.Close)
 
-	conn, err := net.Dial("tcp", strings.TrimPrefix(front.URL, "http://"))
-	if err != nil {
-		t.Fatal(err)
+	// An Upgrade header the upstream does not honour must not turn the browser
+	// connection into a raw pipe either.
+	firsts := map[string]string{
+		"plain":        "GET /page HTTP/1.1\r\nHost: x\r\n\r\n",
+		"upgrade only": "GET /page HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\n\r\n",
+		"handshake answered 200": "GET /page HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n" +
+			"Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n",
 	}
-	defer func() { _ = conn.Close() }()
-	_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
-	br := bufio.NewReader(conn)
-	if _, err := io.WriteString(conn, "GET /page HTTP/1.1\r\nHost: x\r\n\r\n"); err != nil {
-		t.Fatal(err)
-	}
-	resp, err := http.ReadResponse(br, nil)
-	if err != nil {
-		t.Fatalf("first response: %v", err)
-	}
-	_, _ = io.Copy(io.Discard, resp.Body)
-	_ = resp.Body.Close()
+	for name, first := range firsts {
+		t.Run(name, func(t *testing.T) {
+			mu.Lock()
+			seen = nil
+			mu.Unlock()
+			conn, err := net.Dial("tcp", strings.TrimPrefix(front.URL, "http://"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = conn.Close() }()
+			_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
+			br := bufio.NewReader(conn)
+			if _, err := io.WriteString(conn, first); err != nil {
+				t.Fatal(err)
+			}
+			resp, err := http.ReadResponse(br, nil)
+			if err != nil {
+				t.Fatalf("first response: %v", err)
+			}
+			body, _ := io.ReadAll(resp.Body)
+			_ = resp.Body.Close()
+			if resp.StatusCode != http.StatusOK || string(body) != "upstream:/page" {
+				t.Fatalf("first response: %d %q", resp.StatusCode, body)
+			}
 
-	_, _ = io.WriteString(conn, "GET /api/auth/session HTTP/1.1\r\nHost: x\r\nCookie: shellcn_session=jwt\r\n\r\n")
-	if resp, err := http.ReadResponse(br, nil); err == nil {
-		_, _ = io.Copy(io.Discard, resp.Body)
-		_ = resp.Body.Close()
-	}
+			_, _ = io.WriteString(conn, "GET /api/auth/session HTTP/1.1\r\nHost: x\r\nCookie: shellcn_session=jwt\r\n\r\n")
+			if resp, err := http.ReadResponse(br, nil); err == nil {
+				_, _ = io.Copy(io.Discard, resp.Body)
+				_ = resp.Body.Close()
+			}
 
-	mu.Lock()
-	defer mu.Unlock()
-	for _, path := range seen {
-		if path == "/api/auth/session" {
-			t.Fatalf("a second request on the proxied connection reached the plugin: %v", seen)
-		}
+			mu.Lock()
+			defer mu.Unlock()
+			for _, path := range seen {
+				if path == "/api/auth/session" {
+					t.Fatalf("a second request on the proxied connection reached the plugin: %v", seen)
+				}
+			}
+		})
 	}
 }
 

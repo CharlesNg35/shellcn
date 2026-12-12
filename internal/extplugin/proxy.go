@@ -1,6 +1,8 @@
 package extplugin
 
 import (
+	"bufio"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -9,9 +11,11 @@ import (
 	"github.com/charlesng35/shellcn/sdk/grpcplugin"
 )
 
-// ServeHTTPProxy reverse-proxies a browser request to the plugin. It hijacks the
-// browser connection and bridges raw bytes to a brokered conn the plugin serves,
-// so redirects, assets, and WebSocket upgrades pass through unchanged.
+// ServeHTTPProxy reverse-proxies one browser request to the plugin over a
+// brokered conn. Only a 101 the plugin actually sends turns the browser
+// connection into a raw pipe; any other response is relayed through w and the
+// plugin conn is closed, so no later request on the browser connection can
+// reach the plugin without the core's authn, authz, audit and stripping.
 func (s *grpcSession) ServeHTTPProxy(w http.ResponseWriter, r *http.Request) {
 	client, broker := s.ref.get()
 	ref, err := client.ServeHTTPProxy(r.Context(), &pluginv1.ProxyRequest{SessionId: s.id, Path: r.URL.Path})
@@ -24,20 +28,62 @@ func (s *grpcSession) ServeHTTPProxy(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "plugin proxy unavailable", http.StatusBadGateway)
 		return
 	}
+	serveOverConn(w, r, conn)
+}
+
+var hopHeaders = []string{"Connection", "Keep-Alive", "Proxy-Connection", "Transfer-Encoding", "Upgrade", "Te", "Trailer"}
+
+func serveOverConn(w http.ResponseWriter, r *http.Request, conn io.ReadWriteCloser) {
 	defer func() { _ = conn.Close() }()
 
-	r.RequestURI = ""
-	// The browser connection is piped raw after this request, so it must end
-	// with it: a keep-alive follow-up would reach the plugin without the core's
-	// authn, authz, audit or credential stripping. An upgrade owns the conn.
+	out := r.Clone(r.Context())
+	out.RequestURI = ""
 	if !strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
-		r.Close = true
+		out.Close = true
 	}
-	if err := r.Write(conn); err != nil {
+	if err := out.Write(conn); err != nil {
 		http.Error(w, "plugin proxy unavailable", http.StatusBadGateway)
 		return
 	}
+	pr := bufio.NewReader(conn)
+	resp, err := http.ReadResponse(pr, out)
+	if err != nil {
+		http.Error(w, "plugin proxy unavailable", http.StatusBadGateway)
+		return
+	}
+	if resp.StatusCode != http.StatusSwitchingProtocols {
+		relayResponse(w, resp)
+		return
+	}
+	pipeUpgrade(w, resp, pr, conn)
+}
 
+func relayResponse(w http.ResponseWriter, resp *http.Response) {
+	defer func() { _ = resp.Body.Close() }()
+	for _, h := range hopHeaders {
+		resp.Header.Del(h)
+	}
+	for k, v := range resp.Header {
+		w.Header()[k] = v
+	}
+	w.WriteHeader(resp.StatusCode)
+	rc := http.NewResponseController(w)
+	buf := make([]byte, 32<<10)
+	for {
+		n, err := resp.Body.Read(buf)
+		if n > 0 {
+			if _, werr := w.Write(buf[:n]); werr != nil {
+				return
+			}
+			_ = rc.Flush()
+		}
+		if err != nil {
+			return
+		}
+	}
+}
+
+func pipeUpgrade(w http.ResponseWriter, resp *http.Response, pr *bufio.Reader, conn io.ReadWriteCloser) {
 	hj, ok := w.(http.Hijacker)
 	if !ok {
 		http.Error(w, "proxy requires a hijackable connection", http.StatusInternalServerError)
@@ -48,11 +94,20 @@ func (s *grpcSession) ServeHTTPProxy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer func() { _ = browser.Close() }()
+	if _, err := fmt.Fprintf(browser, "HTTP/1.1 101 %s\r\n", http.StatusText(http.StatusSwitchingProtocols)); err != nil {
+		return
+	}
+	if err := resp.Header.Write(browser); err != nil {
+		return
+	}
+	if _, err := io.WriteString(browser, "\r\n"); err != nil {
+		return
+	}
 
-	// Pipe raw bytes both ways (brw may hold bytes read past the request line).
+	// brw and pr may hold bytes read past the handshake on either side.
 	done := make(chan struct{}, 2)
 	go func() { _, _ = io.Copy(conn, brw); done <- struct{}{} }()
-	go func() { _, _ = io.Copy(browser, conn); done <- struct{}{} }()
+	go func() { _, _ = io.Copy(browser, pr); done <- struct{}{} }()
 	<-done
 	_ = conn.Close()
 	_ = browser.Close()
