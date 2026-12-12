@@ -70,3 +70,47 @@ func TestAuthenticatedWritesRefuseOtherOrigins(t *testing.T) {
 		t.Fatalf("cross-origin read: %d, want 200", r.Status)
 	}
 }
+
+func TestPrivilegedGetRoutesRefuseOtherOrigins(t *testing.T) {
+	h := newHarness(t)
+	for site, want := range map[string]int{
+		"":            http.StatusOK,
+		"same-origin": http.StatusOK,
+		"none":        http.StatusOK,
+		"same-site":   http.StatusForbidden,
+		"cross-site":  http.StatusForbidden,
+	} {
+		req, _ := http.NewRequest(http.MethodGet, h.ts.URL+"/api/connections/c-op/x/tester.secret.reveal", nil)
+		if site != "" {
+			req.Header.Set("Sec-Fetch-Site", site)
+		}
+		if r := h.doReq(t, req, "op"); r.Status != want {
+			t.Errorf("Sec-Fetch-Site %q: %d (%s), want %d", site, r.Status, r.Body, want)
+		}
+	}
+	req, _ := http.NewRequest(http.MethodGet, h.ts.URL+"/api/connections/c-op/x/tester.list", nil)
+	req.Header.Set("Sec-Fetch-Site", "same-site")
+	if r := h.doReq(t, req, "op"); r.Status != http.StatusOK {
+		t.Fatalf("a safe GET from another origin: %d, want 200", r.Status)
+	}
+}
+
+func TestProxyOriginRefusesWritesFromOtherOrigins(t *testing.T) {
+	h := newHarness(t)
+	resp, client := h.openProxy(t, "op", "c-op", "/services/default/app/80/")
+	if resp.Status != http.StatusOK {
+		t.Fatalf("open proxy: %d %s", resp.Status, resp.Body)
+	}
+	target := h.proxy.URL + "/api/connections/c-op/proxy/services/default/app/80/api/items"
+	for site, want := range map[string]int{
+		"same-origin": http.StatusOK,
+		"same-site":   http.StatusForbidden,
+		"cross-site":  http.StatusForbidden,
+	} {
+		req, _ := http.NewRequest(http.MethodPost, target, nil)
+		req.Header.Set("Sec-Fetch-Site", site)
+		if r := send(t, client, req); r.Status != want {
+			t.Errorf("POST with Sec-Fetch-Site %q: %d, want %d", site, r.Status, want)
+		}
+	}
+}

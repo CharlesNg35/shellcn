@@ -875,8 +875,26 @@ from the app's own origin: Go's `http.CrossOriginProtection` checks
 `Sec-Fetch-Site`, or `Origin` against `Host` when the browser sends no
 `Sec-Fetch-Site`, and answers 403 otherwise. This covers endpoints that need no
 CSRF token, such as login, MFA and invitation acceptance, which also refuse a body
-not declared as `application/json`. Optional MFA/TOTP for local accounts. v1 ships local accounts; the OIDC interface is present from day
-one.
+not declared as `application/json`. A privileged or destructive plugin route that
+answers a GET (such as a volume backup that runs a helper container) must also be
+reached from the app itself or typed by the user (`Sec-Fetch-Site` `same-origin`
+or `none`). Optional MFA/TOTP for local accounts. v1 ships local accounts; the
+OIDC interface is present from day one.
+
+**Behind a reverse proxy.** `Forwarded` and `X-Forwarded-For/Host/Proto` are
+believed only from `server.trusted_proxies` (addresses or CIDRs). The default is
+loopback, private (10/8, 172.16/12, 192.168/16, fc00::/7) and link-local
+networks. That means **any client on those networks is trusted**: it can claim
+another client IP (dodging the per-IP login limit and skewing audit addresses) or
+another host. Narrow the list to your proxy, e.g. `["127.0.0.1/32"]`, when users
+reach ShellCN directly over a LAN. Add your proxy's network when it connects from
+a public or CGNAT address (Cloudflare, cloud load balancers, Tailscale
+`100.64.0.0/10`), or ShellCN will see plain HTTP: the session cookie loses
+`Secure` and `__Host-`, and agent commands and invitation links use `ws://` and
+`http://`. `server.public_url` (e.g. `https://shellcn.example.com`), when set, is
+authoritative for the scheme and host of generated links and for cookie security,
+whatever the request says. Out-of-process plugins receive browser requests only
+over the broker conn, which carries the gateway's view of the client.
 
 ### 9.1.1 Proxied web apps run on their own origin
 
@@ -940,6 +958,11 @@ Deployment settings (`proxy.*`, env `SHELLCN_PROXY_*`):
 - The proxy origin must be **same-site** with the app (a subdomain of the same
   registrable domain, or the same host), or browsers will not send the
   `SameSite=Strict` proxy cookie inside the embedded panel.
+- **Writes between proxied apps.** The proxy origin refuses state-changing
+  requests that do not come from the origin they are sent to, so with wildcard
+  subdomains one connection's page cannot post into another connection's app.
+  A proxied app that expects cross-origin form posts into it (for example an
+  OAuth `form_post` callback) is refused.
 - **Known limits of same-site hosting.** A proxied page can set many large cookies
   on the shared site ("cookie bombing"). It cannot replace or read the app session,
   but it can push requests past a front proxy's header size limit, which then
@@ -1013,9 +1036,10 @@ included); read/delete are audited separately from the stream route.
   by default. Manual send, type and copy work unless the desktop is view only. A
   browser-captured recording is capped per chunk (`recordings.max_chunk_bytes`) and
   in total (`recordings.max_bytes`). The chunk that would pass the total cap is
-  refused with 413; the browser then stops capturing and finalizes, so the
-  recording is kept up to the cap, marked **truncated**, and the user is told how
-  much was saved.
+  not stored, and the upload answers `{"capped": true}` (a normal response, since
+  reaching the cap is the expected end of a long capture). The browser then stops
+  capturing and finalizes, so the recording is kept up to the cap, marked
+  **truncated**, and the user is told how much was saved.
 
 ---
 

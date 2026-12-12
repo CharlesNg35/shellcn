@@ -117,6 +117,7 @@ function deliver(kind: "clipboard" | "typed"): void {
           v-model="autoSync"
           class="mt-0.5 shrink-0"
           :input-id="autoSyncId"
+          :disabled="props.disabled"
         />
       </div>
     </div>

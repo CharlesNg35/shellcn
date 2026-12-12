@@ -40,6 +40,7 @@ func (s *Server) proxyRoutes() chi.Router {
 	if s.deps.AccessLog {
 		r.Use(s.accessLog)
 	}
+	r.Use(crossOriginGuard())
 	r.Get(proxyAuthPath, s.handleProxyAuth)
 	r.With(s.requireProxySession).HandleFunc("/api/connections/{id}/proxy/*", s.handleConnectionProxy)
 	r.NotFound(s.proxyFallback)
@@ -104,7 +105,7 @@ func (s *Server) handleProxyAuth(w http.ResponseWriter, r *http.Request) {
 		s.writeProxyAuthRequired(w)
 		return
 	}
-	auth.SetProxyCookie(w, s.deps.ProxyAuth.IssueSession(grant), connProxyPrefix(connID)+"/", grant.ExpiresAt, isTLS(r))
+	auth.SetProxyCookie(w, s.deps.ProxyAuth.IssueSession(grant), connProxyPrefix(connID)+"/", grant.ExpiresAt, strings.HasPrefix(s.proxyBase(r, connID), "https:"))
 	http.Redirect(w, r, next, http.StatusSeeOther)
 }
 
@@ -176,11 +177,8 @@ func (s *Server) proxyBase(r *http.Request, connID string) string {
 		}
 		return o.Scheme + "://" + host
 	}
-	scheme := "http"
-	if isTLS(r) {
-		scheme = "https"
-	}
-	host := requestHost(r)
+	scheme := s.publicScheme(r, "https", "http")
+	host := s.publicHost(r)
 	if h, _, err := net.SplitHostPort(host); err == nil {
 		host = h
 	}

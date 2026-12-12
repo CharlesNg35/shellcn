@@ -311,6 +311,12 @@ func (s *Server) handleRoute(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusMethodNotAllowed, errorEnvelope{Error: "method not allowed"})
 		return
 	}
+	if !sameOriginNavigation(r) && (res.route.Risk == plugin.RiskPrivileged || res.route.Risk == plugin.RiskDestructive) {
+		err := fmt.Errorf("%w: cross-origin request refused", plugin.ErrForbidden)
+		s.auditEvent(r.Context(), res, models.AuditDenied, err)
+		writeError(w, s.deps.Logger, err)
+		return
+	}
 	s.serveHTTP(w, r, res)
 }
 

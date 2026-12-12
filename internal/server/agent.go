@@ -48,14 +48,13 @@ func (s *Server) canAdminConnection(user models.User, conn models.Connection) bo
 }
 
 func (s *Server) agentConnectURL(r *http.Request) string {
-	scheme := "ws"
-	if isTLS(r) {
-		scheme = "wss"
-	}
-	return scheme + "://" + gatewayConnectHost(r) + "/api/agent/connect"
+	return s.publicScheme(r, "wss", "ws") + "://" + s.gatewayConnectHost(r) + "/api/agent/connect"
 }
 
-func gatewayConnectHost(r *http.Request) string {
+func (s *Server) gatewayConnectHost(r *http.Request) string {
+	if u := s.deps.PublicURL; u != nil {
+		return u.Host
+	}
 	host := requestHost(r)
 	if !isLoopbackRequestHost(host) {
 		return host
@@ -175,13 +174,9 @@ func (s *Server) artifactURLMinter(r *http.Request, connID string) service.Artif
 			RouteID:      artifactTicketRoute,
 			Params:       map[string]string{"enrollmentId": enrollmentID, "kind": kind},
 		})
-		scheme := "http"
-		if isTLS(r) {
-			scheme = "https"
-		}
 		u := url.URL{
-			Scheme:   scheme,
-			Host:     gatewayConnectHost(r),
+			Scheme:   s.publicScheme(r, "https", "http"),
+			Host:     s.gatewayConnectHost(r),
 			Path:     "/api/connections/" + url.PathEscape(connID) + "/agent/enrollments/" + url.PathEscape(enrollmentID) + "/artifacts/" + url.PathEscape(kind),
 			RawQuery: url.Values{"ticket": {ticket}}.Encode(),
 		}

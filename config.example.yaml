@@ -6,6 +6,15 @@ server:
   log_level: info
   # log_file: /var/log/shellcn.log  # default: stdout; rotated by size automatically
   access_log: false
+  # Proxies whose Forwarded / X-Forwarded-* headers are believed, as addresses or
+  # CIDRs. Empty means loopback, private and link-local networks, so every client
+  # on a LAN is trusted; narrow it (e.g. ["127.0.0.1/32"]) when users reach
+  # ShellCN directly, and add your proxy's network when it connects from a public
+  # or CGNAT address (Cloudflare, cloud load balancers, Tailscale 100.64.0.0/10).
+  trusted_proxies: []
+  # The scheme and host browsers use, e.g. https://shellcn.example.com. When set
+  # it decides cookie security and the links ShellCN generates.
+  public_url: ""
 
 # Proxied web apps are served from their own origin, never the app's.
 proxy:

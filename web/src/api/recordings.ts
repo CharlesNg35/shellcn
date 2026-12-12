@@ -25,11 +25,16 @@ interface RecordingRequestOptions {
   keepalive?: boolean;
 }
 
+export interface ChunkResult {
+  // The server refused the chunk because the recording reached its size cap.
+  capped?: boolean;
+}
+
 async function postBinary(
   path: string,
   body: BodyInit,
   options: RecordingRequestOptions = {},
-): Promise<void> {
+): Promise<ChunkResult> {
   const res = await fetch(API_BASE + path, {
     method: "POST",
     headers: { "X-CSRF-Token": getCsrfToken() },
@@ -37,6 +42,7 @@ async function postBinary(
     keepalive: options.keepalive,
   });
   if (!res.ok) throw new ApiError(res.status, res.statusText);
+  return (await res.json().catch(() => ({}))) as ChunkResult;
 }
 
 async function postJSON<T>(

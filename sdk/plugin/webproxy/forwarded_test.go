@@ -2,6 +2,7 @@ package webproxy_test
 
 import (
 	"net/http/httptest"
+	"net/netip"
 	"testing"
 
 	"github.com/charlesng35/shellcn/sdk/plugin/webproxy"
@@ -35,5 +36,28 @@ func TestForwardedHeadersAreBelievedOnlyFromTrustedPeers(t *testing.T) {
 		if got := webproxy.ClientProto(r); got != tc.proto {
 			t.Errorf("peer %q: ClientProto = %q, want %q", tc.peer, got, tc.proto)
 		}
+	}
+}
+
+func TestTrustedProxiesCanBeNarrowedOrWidened(t *testing.T) {
+	t.Cleanup(func() { webproxy.SetTrustedProxies(nil) })
+	peer := func(addr string) bool {
+		r := httptest.NewRequest("GET", "/", nil)
+		r.RemoteAddr = addr
+		return webproxy.TrustedPeer(r)
+	}
+	if !peer("[fe80::1%eth0]:1") || !peer("[::ffff:10.0.0.1]:1") || peer("100.64.0.1:1") {
+		t.Fatal("default trust: want link-local and mapped private trusted, CGNAT untrusted")
+	}
+
+	webproxy.SetTrustedProxies([]netip.Prefix{netip.MustParsePrefix("100.64.0.0/10"), netip.MustParsePrefix("127.0.0.1/32")})
+	if !peer("100.64.0.1:1") || !peer("127.0.0.1:1") {
+		t.Fatal("a configured network is not trusted")
+	}
+	if peer("10.0.0.2:1") || peer("[::1]:1") {
+		t.Fatal("networks outside the configured list are still trusted")
+	}
+	if !peer(webproxy.BrokerPeer) {
+		t.Fatal("the broker conn must stay trusted")
 	}
 }

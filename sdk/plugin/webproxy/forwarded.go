@@ -4,16 +4,49 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strings"
+	"sync/atomic"
 )
 
 // BrokerPeer is the RemoteAddr of a request the gateway relays to a plugin
 // over its broker conn, which nothing but the gateway can reach.
 const BrokerPeer = "broker"
 
+var defaultTrustedProxies = []netip.Prefix{
+	netip.MustParsePrefix("127.0.0.0/8"),
+	netip.MustParsePrefix("::1/128"),
+	netip.MustParsePrefix("10.0.0.0/8"),
+	netip.MustParsePrefix("172.16.0.0/12"),
+	netip.MustParsePrefix("192.168.0.0/16"),
+	netip.MustParsePrefix("fc00::/7"),
+	netip.MustParsePrefix("169.254.0.0/16"),
+	netip.MustParsePrefix("fe80::/10"),
+}
+
+var trustedProxies atomic.Pointer[[]netip.Prefix]
+
+// DefaultTrustedProxies are the networks believed when none are configured:
+// loopback, private and link-local addresses.
+func DefaultTrustedProxies() []netip.Prefix {
+	return slices.Clone(defaultTrustedProxies)
+}
+
+// SetTrustedProxies replaces the networks whose forwarded headers are
+// believed; nil restores DefaultTrustedProxies. The gateway calls it once at
+// startup from its configuration.
+func SetTrustedProxies(prefixes []netip.Prefix) {
+	if prefixes == nil {
+		trustedProxies.Store(nil)
+		return
+	}
+	p := slices.Clone(prefixes)
+	trustedProxies.Store(&p)
+}
+
 // TrustedPeer reports whether r came from a peer whose Forwarded and
-// X-Forwarded-* headers can be believed: the gateway's broker conn, or a
-// loopback, private or link-local address. Anyone else could have written those
+// X-Forwarded-* headers can be believed: the gateway's broker conn, or an
+// address in the trusted proxy networks. Anyone else could have written those
 // headers themselves.
 func TrustedPeer(r *http.Request) bool {
 	if r.RemoteAddr == BrokerPeer {
@@ -27,7 +60,17 @@ func TrustedPeer(r *http.Request) bool {
 	if err != nil {
 		return false
 	}
-	return addr.IsLoopback() || addr.IsPrivate() || addr.IsLinkLocalUnicast()
+	addr = addr.WithZone("").Unmap()
+	prefixes := defaultTrustedProxies
+	if p := trustedProxies.Load(); p != nil {
+		prefixes = *p
+	}
+	for _, prefix := range prefixes {
+		if prefix.Contains(addr) {
+			return true
+		}
+	}
+	return false
 }
 
 // ClientIP is the browser's address: the forwarded one when the peer is

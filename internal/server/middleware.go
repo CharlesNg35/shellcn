@@ -45,7 +45,7 @@ func (s *Server) authenticate(w http.ResponseWriter, r *http.Request) (context.C
 	}
 	if user.Disabled || sess.SessionVersion != user.SessionVersion {
 		s.deps.SessionMgr.Destroy(sess.ID)
-		auth.ClearSessionCookie(w, isTLS(r))
+		auth.ClearSessionCookie(w, s.secureRequest(r))
 		writeAuthRequired(w, s.deps.Logger, plugin.ErrUnauthorized)
 		return nil, false
 	}
@@ -61,7 +61,7 @@ func (s *Server) authenticate(w http.ResponseWriter, r *http.Request) (context.C
 // guessed between, so a tossed cookie can neither log the user out nor swap
 // their identity.
 func (s *Server) sessionFromCookies(r *http.Request) (auth.Session, bool) {
-	name := auth.SessionCookieNameFor(isTLS(r))
+	name := auth.SessionCookieNameFor(s.secureRequest(r))
 	var found auth.Session
 	ok := false
 	for _, c := range r.Cookies() {

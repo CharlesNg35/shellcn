@@ -48,6 +48,14 @@ type ServerConfig struct {
 	LogFile string `mapstructure:"log_file"`
 	// AccessLog logs one line per API request. On by default.
 	AccessLog bool `mapstructure:"access_log"`
+	// TrustedProxies are the addresses or CIDRs whose Forwarded and
+	// X-Forwarded-* headers are believed. Empty means loopback, private and
+	// link-local networks.
+	TrustedProxies []string `mapstructure:"trusted_proxies"`
+	// PublicURL, such as https://shellcn.example.com, is the scheme and host
+	// browsers use. When set it decides cookie security and the links ShellCN
+	// generates, whatever the request says.
+	PublicURL string `mapstructure:"public_url"`
 }
 
 type AuthConfig struct {
@@ -219,6 +227,12 @@ func Load(paths ...string) (*Config, error) {
 	if _, err := cfg.Proxy.ParsedOrigin(); err != nil {
 		return nil, err
 	}
+	if _, err := cfg.Server.ParsedTrustedProxies(); err != nil {
+		return nil, err
+	}
+	if _, err := cfg.Server.ParsedPublicURL(); err != nil {
+		return nil, err
+	}
 	return &cfg, nil
 }
 
@@ -227,6 +241,8 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("server.log_level", "info")
 	v.SetDefault("server.log_file", "")
 	v.SetDefault("server.access_log", false)
+	v.SetDefault("server.trusted_proxies", []string{})
+	v.SetDefault("server.public_url", "")
 	v.SetDefault("proxy.origin", "")
 	v.SetDefault("proxy.addr", "")
 	v.SetDefault("auth.session_ttl", "24h")

@@ -1,0 +1,29 @@
+package server
+
+import "net/http"
+
+// secureRequest reports whether browsers reach the app over HTTPS. A
+// configured public URL is authoritative; otherwise the request decides,
+// believing forwarded headers only from trusted proxies.
+func (s *Server) secureRequest(r *http.Request) bool {
+	if u := s.deps.PublicURL; u != nil {
+		return u.Scheme == "https"
+	}
+	return isTLS(r)
+}
+
+// publicScheme is secure or plain to match secureRequest.
+func (s *Server) publicScheme(r *http.Request, secure, plain string) string {
+	if s.secureRequest(r) {
+		return secure
+	}
+	return plain
+}
+
+// publicHost is the host browsers use for the app in generated links.
+func (s *Server) publicHost(r *http.Request) string {
+	if u := s.deps.PublicURL; u != nil {
+		return u.Host
+	}
+	return requestHost(r)
+}

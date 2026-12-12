@@ -103,6 +103,9 @@ func TestChunkedRecordingKeepsEverythingUpToTheCap(t *testing.T) {
 	if rec.Status != models.RecordingFinalized || !rec.Truncated || rec.Size != 6 {
 		t.Fatalf("capped recording = status %s truncated %v size %d", rec.Status, rec.Truncated, rec.Size)
 	}
+	if stored, err := st.Recordings.Get(ctx, row.ID); err != nil || !stored.Truncated {
+		t.Fatalf("stored recording lost the truncated mark: %+v %v", stored, err)
+	}
 	if rec.DurationMS != (2 * time.Minute).Milliseconds() {
 		t.Fatalf("duration %dms should end where the cap was reached", rec.DurationMS)
 	}

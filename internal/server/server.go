@@ -4,6 +4,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"sync/atomic"
 	"time"
 
@@ -92,6 +93,9 @@ type Deps struct {
 	// ProxyPort of the host the browser used for the app.
 	ProxyOrigin *config.ProxyOrigin
 	ProxyPort   string
+	// PublicURL is the scheme and host browsers use for the app; nil derives
+	// them from each request.
+	PublicURL *url.URL
 }
 
 // Server wires the dependencies into a chi router.
@@ -171,7 +175,9 @@ func (s *Server) routes() chi.Router {
 	}
 
 	r.Route("/api", func(api chi.Router) {
-		api.Use(crossOriginGuard())
+		// Requests relayed from a peer instance carry the proxied app's own
+		// headers; the proxy origin checks those itself.
+		api.Use(crossOriginGuard("/api/connections/{id}/proxy/"))
 		// Login is public and rate-limited per IP.
 		api.With(s.loginRateLimit, requireJSONBody).Post("/auth/login", s.handleLogin)
 		api.With(s.loginRateLimit, requireJSONBody).Post("/auth/login/mfa", s.handleLoginMFA)

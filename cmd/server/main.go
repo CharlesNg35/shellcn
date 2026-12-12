@@ -45,6 +45,7 @@ import (
 	versionpkg "github.com/charlesng35/shellcn/internal/version"
 	"github.com/charlesng35/shellcn/plugins"
 	"github.com/charlesng35/shellcn/sdk/plugin"
+	"github.com/charlesng35/shellcn/sdk/plugin/webproxy"
 	"github.com/charlesng35/shellcn/web"
 )
 
@@ -329,6 +330,15 @@ func run(logger *slog.Logger, cfg *config.Config, dev bool) error {
 	if err != nil {
 		return err
 	}
+	trustedProxies, err := cfg.Server.ParsedTrustedProxies()
+	if err != nil {
+		return err
+	}
+	webproxy.SetTrustedProxies(trustedProxies)
+	publicURL, err := cfg.Server.ParsedPublicURL()
+	if err != nil {
+		return err
+	}
 	if proxyOrigin == nil || !proxyOrigin.Wildcard {
 		logger.Warn("proxied web apps share one origin, so a page from one connection can read another connection's proxied app; set proxy.origin to a wildcard such as https://*.proxy.example.com to isolate them")
 	}
@@ -392,6 +402,7 @@ func run(logger *slog.Logger, cfg *config.Config, dev bool) error {
 		ProxyAuth:         auth.NewProxyAuth(authKey, leases, instance),
 		ProxyOrigin:       proxyOrigin,
 		ProxyPort:         proxyPort,
+		PublicURL:         publicURL,
 	})
 
 	httpServer := &http.Server{

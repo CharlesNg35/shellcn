@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strconv"
@@ -331,6 +332,12 @@ func (s *Server) handleUploadChunk(w http.ResponseWriter, r *http.Request) {
 		err = s.deps.Recording.ReplaceChunk(ctx, chi.URLParam(r, "id"), user.ID, index, data)
 	} else {
 		err = s.deps.Recording.AppendChunk(ctx, chi.URLParam(r, "id"), user.ID, index, data)
+		// Reaching the size cap is the expected end of a long capture, not a
+		// failure: the recorder stops and finalizes what was kept.
+		if errors.Is(err, plugin.ErrTooLarge) {
+			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "capped": true, "index": index})
+			return
+		}
 	}
 	if err != nil {
 		writeError(w, s.deps.Logger, err)

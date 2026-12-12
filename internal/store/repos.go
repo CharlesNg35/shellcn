@@ -652,6 +652,7 @@ func (s *gormRecordingStore) Update(ctx context.Context, r *models.Recording) er
 			"storage_key": r.StorageKey,
 			"error":       r.Error,
 			"expires_at":  r.ExpiresAt,
+			"truncated":   r.Truncated,
 		})
 	return rowsOrNotFound(res)
 }

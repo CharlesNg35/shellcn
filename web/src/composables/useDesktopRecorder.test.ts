@@ -10,7 +10,7 @@ const uploadChunk = vi.fn<
     index: number,
     chunk: Blob,
     options?: { keepalive?: boolean },
-  ) => Promise<void>
+  ) => Promise<{ capped?: boolean } | undefined>
 >(async () => undefined);
 const finalize = vi.fn<(...a: unknown[]) => Promise<{ id: string }>>(
   async () => ({
@@ -161,7 +161,30 @@ describe("useDesktopRecorder", () => {
     rec.dispose();
   });
 
-  it("stops and keeps the recording when the server's size cap is reached", async () => {
+  it("stops and keeps the recording when the server reports the size cap", async () => {
+    uploadChunk
+      .mockResolvedValueOnce({})
+      .mockResolvedValueOnce({ capped: true });
+    const rec = useDesktopRecorder("c1", { routeId: "vnc.screen" });
+    const canvas = document.createElement("canvas") as HTMLCanvasElement & {
+      captureStream(): MediaStream;
+    };
+
+    expect(await rec.start(canvas)).toBe(true);
+    const mr = instances[0];
+    mr.emit(fakeBlob(10));
+    mr.emit(fakeBlob(20));
+    await flushPromises();
+
+    expect(mr.state).toBe("inactive");
+    expect(rec.truncatedAt.value).toBe(10);
+    expect(rec.failed.value).toBe(false);
+    expect(abort).not.toHaveBeenCalled();
+    expect(finalize).toHaveBeenCalledWith("rec1");
+    rec.dispose();
+  });
+
+  it("treats a 413 for a chunk as the size cap too", async () => {
     uploadChunk
       .mockResolvedValueOnce(undefined)
       .mockRejectedValueOnce(new ApiError(413, "Payload Too Large"));

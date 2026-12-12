@@ -208,12 +208,16 @@ export function useDesktopRecorder(
           chain = chain
             .then(async () => {
               if (uploadFailed || capped) return;
-              await recordingsApi.uploadChunk(
+              const result = await recordingsApi.uploadChunk(
                 recordingID,
                 i,
                 e.data,
                 keepalive ? { keepalive: true } : undefined,
               );
+              if (result?.capped) {
+                reachCap();
+                return;
+              }
               uploadedBytes += e.data.size;
             })
             .catch((err: unknown) => {

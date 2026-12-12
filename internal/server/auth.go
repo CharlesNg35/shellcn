@@ -84,7 +84,7 @@ func (s *Server) sessionDTOFor(user models.User, csrf string) *sessionDTO {
 // startSession mints a session cookie for an already-authenticated user.
 func (s *Server) startSession(w http.ResponseWriter, r *http.Request, user models.User) *sessionDTO {
 	sess := s.deps.SessionMgr.Create(user.ID, user.SessionVersion)
-	auth.SetSessionCookie(w, sess, isTLS(r))
+	auth.SetSessionCookie(w, sess, s.secureRequest(r))
 	return s.sessionDTOFor(user, sess.CSRFToken)
 }
 
@@ -161,7 +161,7 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	if sess, ok := sessionFrom(ctx); ok {
 		s.deps.SessionMgr.Destroy(sess.ID)
 	}
-	auth.ClearSessionCookie(w, isTLS(r))
+	auth.ClearSessionCookie(w, s.secureRequest(r))
 	s.auditAuth(ctx, user, logoutEvent, models.AuditAllowed, nil)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
@@ -236,7 +236,7 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sess := s.deps.SessionMgr.Create(updated.ID, updated.SessionVersion)
-	auth.SetSessionCookie(w, sess, isTLS(r))
+	auth.SetSessionCookie(w, sess, s.secureRequest(r))
 	s.auditAccountEvent(ctx, user, "account.password.change", models.AuditAllowed, nil)
 	writeJSON(w, http.StatusOK, sessionDTO{User: toUserDTO(updated), CSRFToken: sess.CSRFToken})
 }

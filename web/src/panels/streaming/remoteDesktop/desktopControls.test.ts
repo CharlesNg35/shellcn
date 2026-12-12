@@ -255,6 +255,19 @@ describe("remote desktop panel toolbar", () => {
     expect(
       w.get('[aria-label="Send special keys"]').attributes("disabled"),
     ).toBeDefined();
+
+    await w.get('[aria-label="Clipboard and paste"]').trigger("click");
+    await flushPromises();
+    const popover = document.body;
+    expect(popover.querySelector("textarea")?.disabled).toBe(true);
+    const paste = [...popover.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("Paste from my clipboard"),
+    );
+    expect(paste?.disabled).toBe(true);
+    const sync = popover.querySelector(
+      '[role="switch"], input[type="checkbox"]',
+    ) as HTMLInputElement | null;
+    expect(sync?.disabled).toBe(true);
     w.unmount();
   });
 
