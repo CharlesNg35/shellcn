@@ -328,8 +328,13 @@ const uploadTitle = computed(() =>
               v-if="item.icon"
               :icon="{ type: 'lucide', value: item.icon as string }"
               :size="14"
+              class="mr-2 shrink-0"
             />
-            <span v-else class="inline-block w-3.5" aria-hidden="true" />
+            <span
+              v-else
+              class="mr-2 inline-block w-3.5 shrink-0"
+              aria-hidden="true"
+            />
           </template>
         </Menu>
 
