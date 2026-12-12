@@ -3,6 +3,8 @@ package ftpfs
 import (
 	"bufio"
 	"context"
+	"errors"
+	"io"
 	"fmt"
 	"net"
 	"net/http"
@@ -61,6 +63,12 @@ func (s *mlstServer) serve(conn net.Conn) {
 		}
 		reply("226 done")
 	}
+	closeData := func() {
+		if data != nil {
+			_ = data.Close()
+			data = nil
+		}
+	}
 	for {
 		line, err := r.ReadString('\n')
 		if err != nil {
@@ -87,6 +95,13 @@ func (s *mlstServer) serve(conn net.Conn) {
 			send("type=dir;size=0;modify=20260101000000; real", "type=dir;size=0;modify=20260101000000; link")
 		case "LIST":
 			send("drwxr-xr-x 2 u g 4096 Jan 01 00:00 real", "lrwxrwxrwx 1 u g 4 Jan 01 00:00 link -> real", "lrwxrwxrwx 1 u g 4 Jan 01 00:00 a -> b -> real")
+		case "STOR":
+			// vsftpd's answer when the folder may not take a new file.
+			closeData()
+			reply("553 Could not create file.")
+		case "RETR":
+			closeData()
+			reply("550 Failed to open file.")
 		case "QUIT":
 			reply("221 bye")
 			return
@@ -155,5 +170,38 @@ func TestLstatFailsClosedWhenTheListingCannotConfirmAFolder(t *testing.T) {
 	}
 	if _, err := c.Lstat(context.Background(), "/ghost"); err == nil {
 		t.Fatal("a folder the listing does not show must not be trusted as a real folder")
+	}
+}
+
+func TestARefusedUploadIsAPermissionErrorWhileAMissingFileStaysNotFound(t *testing.T) {
+	srv := newMLSTServer(t)
+	port := srv.ln.Addr().(*net.TCPAddr).Port
+	sess, err := Connect(context.Background(), plugin.ConnectConfig{
+		Config: map[string]any{"host": "127.0.0.1", "port": port, "username": "u", "password": "p"},
+		Net:    tcpNet{},
+	}, Options{TLSMode: TLSNone})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = sess.Close() }()
+	fs, _ := sess.(*Session).Filesystem()
+	c := fs.(*Client)
+
+	err = c.Write(context.Background(), "/locked/.app.conf.shellcn-tmp", strings.NewReader("x"))
+	if !errors.Is(err, plugin.ErrForbidden) || c.MapError(err) != nil {
+		t.Fatalf("err = %v, want a permission refusal so a save can fall back to writing in place", err)
+	}
+	if !strings.Contains(err.Error(), "Could not create file") {
+		t.Fatalf("err = %v, want the server's reason", err)
+	}
+	_, err = c.Open(context.Background(), "/gone.txt")
+	if err == nil {
+		rc, _ := c.Open(context.Background(), "/gone.txt")
+		if rc != nil {
+			_, err = io.ReadAll(rc)
+		}
+	}
+	if !errors.Is(c.MapError(err), plugin.ErrNotFound) {
+		t.Fatalf("a missing file = %v, want not found", c.MapError(err))
 	}
 }

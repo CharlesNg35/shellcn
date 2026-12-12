@@ -368,7 +368,18 @@ func (c *Client) OpenRange(_ context.Context, p string, offset, _ int64) (io.Rea
 func (c *Client) Write(_ context.Context, p string, r io.Reader) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.conn.Stor(p, r)
+	return storError(c.conn.Stor(p, r))
+}
+
+// storError reports a refused upload as a permission refusal. Servers answer
+// STOR with 550 or 553 when the folder may not take a new file (vsftpd: "553
+// Could not create file."); elsewhere 550 still means not found.
+func storError(err error) error {
+	var protoErr *textproto.Error
+	if errors.As(err, &protoErr) && (protoErr.Code == 550 || protoErr.Code == 553) {
+		return fmt.Errorf("%w: %s", plugin.ErrForbidden, protoErr.Msg)
+	}
+	return err
 }
 
 func (c *Client) Mkdir(_ context.Context, p string) error {
@@ -403,7 +414,7 @@ func (c *Client) CopyFile(ctx context.Context, src, dst string) error {
 				return err
 			}
 			defer func() { _ = r.Close() }()
-			return second.Stor(dst, r)
+			return storError(second.Stor(dst, r))
 		}
 	}
 	return c.copyThroughTempFile(ctx, src, dst)
