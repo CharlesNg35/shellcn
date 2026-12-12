@@ -76,7 +76,7 @@ describe("ResourceTree", () => {
     const row = { ref: { kind: "pod", name: "p", uid: "p1" } };
     dt.vm.$emit("node-select", { key: "p1", leaf: true, data: { row } });
     await w.vm.$nextTick();
-    expect(w.emitted("select-node")?.[0]).toEqual([row, ""]);
+    expect(w.emitted("select-node")?.[0]).toEqual([row, "", undefined]);
   });
 
   it("emits the intermediate ancestor path as the tab qualifier", async () => {
@@ -88,10 +88,19 @@ describe("ResourceTree", () => {
     dt.vm.$emit("node-select", {
       key: "t1",
       leaf: true,
-      data: { row, groupLabel: "Databases", parentPath: ["app", "public"] },
+      data: {
+        row,
+        groupLabel: "Databases",
+        parentPath: ["app", "public"],
+        parentParams: { database: "app", schema: "public" },
+      },
     });
     await w.vm.$nextTick();
-    expect(w.emitted("select-node")?.[0]).toEqual([row, "app / public"]);
+    expect(w.emitted("select-node")?.[0]).toEqual([
+      row,
+      "app / public",
+      { database: "app", schema: "public" },
+    ]);
   });
 
   it("falls back to the root group name for a node directly under it", async () => {
@@ -104,7 +113,11 @@ describe("ResourceTree", () => {
       data: { row, groupLabel: "Containers", parentPath: [] },
     });
     await w.vm.$nextTick();
-    expect(w.emitted("select-node")?.[0]).toEqual([row, "Containers"]);
+    expect(w.emitted("select-node")?.[0]).toEqual([
+      row,
+      "Containers",
+      undefined,
+    ]);
   });
 
   it("keeps the parent category expanded when a child list node is selected", async () => {
@@ -250,5 +263,40 @@ describe("ResourceTree", () => {
     expect(refreshedNamespace.label).toBe("prod-updated");
     expect(refreshedNamespace.children[0]).toBe(pod);
     expect(refreshedNamespace.children[0].label).toBe("api-updated");
+  });
+
+  it("shows a failed expand in place and retries it", async () => {
+    let fail = true;
+    installFetch(() =>
+      fail
+        ? { status: 500, body: { error: "upstream unavailable" } }
+        : {
+            body: {
+              items: [
+                {
+                  key: "pod:api",
+                  label: "api",
+                  ref: { kind: "pod", name: "api", uid: "pod-api" },
+                },
+              ],
+            },
+          },
+    );
+    const w = mountTree();
+    const dt = w.findComponent({ name: "Tree" });
+    const root = dt.props("value")[0];
+
+    dt.vm.$emit("node-expand", root);
+    await flushPromises();
+    expect(root.children).toHaveLength(1);
+    expect(root.children[0].data.isError).toBe(true);
+    expect(w.find('[data-test="tree-load-error"]').text()).toContain("Retry");
+
+    fail = false;
+    dt.vm.$emit("node-select", root.children[0]);
+    await flushPromises();
+    expect(root.children.map((c: { label: string }) => c.label)).toEqual([
+      "api",
+    ]);
   });
 });

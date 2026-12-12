@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { setActivePinia, createPinia } from "pinia";
 import { KEEP_ALIVE_WORKBENCH_TABS_MAX } from "./sessionLimits";
 import {
@@ -8,6 +8,12 @@ import {
   TREE_SIDEBAR_COLLAPSE_THRESHOLD,
   useWorkspaceStore,
 } from "./workspace";
+import { onLifecycleNotice, type LifecycleNotice } from "./lifecycleNotices";
+import {
+  parseWorkspaceSnapshot,
+  snapshotWorkspace,
+} from "./workspacePersistence";
+import { useDockStore } from "./dock";
 
 beforeEach(() => {
   setActivePinia(createPinia());
@@ -214,5 +220,274 @@ describe("workspace store", () => {
       pageSize: 100,
     });
     expect(ws.tableState("c1|deployments", defaults)).toEqual(defaults);
+  });
+});
+
+describe("workspace tab lifecycle", () => {
+  let notices: LifecycleNotice[] = [];
+  let stop: () => void = () => {};
+  beforeEach(() => {
+    notices = [];
+    stop = onLifecycleNotice((n) => notices.push(n));
+  });
+  afterEach(() => stop());
+
+  it("auto-closes the least recently used tab, never a pinned one, and says so", () => {
+    const ws = useWorkspaceStore();
+    for (let i = 0; i < KEEP_ALIVE_WORKBENCH_TABS_MAX; i++)
+      ws.openView("a", detail(`x${i}`));
+    ws.togglePinned("a", "detail:x0");
+    ws.activateView("a", "detail:x1");
+    ws.openView("a", detail("new"));
+
+    const ids = ws.view("a").views.map((v) => v.id);
+    expect(ids).toContain("detail:x0");
+    expect(ids).toContain("detail:x1");
+    expect(ids).not.toContain("detail:x2");
+    expect(notices).toHaveLength(1);
+    expect(notices[0].summary).toContain("x2");
+  });
+
+  it("does not replace a pinned preview tab", () => {
+    const ws = useWorkspaceStore();
+    ws.openPreviewView("a", detail("p1"));
+    ws.togglePinned("a", "detail:p1");
+    ws.openPreviewView("a", detail("p2"));
+    expect(ws.view("a").views.map((v) => v.id)).toEqual([
+      "detail:p1",
+      "detail:p2",
+    ]);
+    expect(ws.view("a").views[0].preview).toBe(false);
+  });
+
+  it("persists open tabs and dock without live row payloads and restores them", () => {
+    const ws = useWorkspaceStore();
+    const dock = useDockStore();
+    ws.openView("a", {
+      ...detail("x1"),
+      row: { ref: detail("x1").ref, secretish: "big payload" },
+    });
+    ws.openView("a", detail("x2"));
+    ws.activateView("a", "detail:x1");
+    dock.open("a", {
+      id: "term",
+      title: "Shell",
+      panel: "terminal",
+      source: { routeId: "x.term", method: "WS" },
+      pinned: true,
+    });
+
+    const raw = JSON.stringify(
+      snapshotWorkspace({
+        views: ws.views,
+        layouts: ws.layouts,
+        dock: dock.states,
+      }),
+    );
+    expect(raw).not.toContain("big payload");
+
+    setActivePinia(createPinia());
+    const snapshot = parseWorkspaceSnapshot(raw)!;
+    const restored = useWorkspaceStore();
+    const restoredDock = useDockStore();
+    restored.hydrate(snapshot.views, snapshot.layouts);
+    restoredDock.hydrate(snapshot.dock);
+
+    expect(restored.view("a").views.map((v) => v.id)).toEqual([
+      "detail:x1",
+      "detail:x2",
+    ]);
+    expect(restored.activeView("a")?.id).toBe("detail:x1");
+    expect(restored.activeView("a")?.row?.ref?.uid).toBe("x1");
+    expect(restoredDock.state("a").items[0]).toMatchObject({
+      id: "term",
+      pinned: true,
+    });
+  });
+
+  it("keeps only the allowlisted gate fields of a detail row and marks it for refetch", () => {
+    const ws = useWorkspaceStore();
+    ws.openView("a", {
+      ...detail("c1"),
+      gateFields: ["state", "restarts", "healthy", "labels", "missing"],
+      row: {
+        ref: detail("c1").ref,
+        state: "running",
+        restarts: 2,
+        healthy: true,
+        password: "hunter2",
+        dsn: "postgres://app:s3cret@db/app",
+        command: "redis-server --requirepass s3cret",
+        url: "https://user:pw@host",
+        labels: { team: "x" },
+      },
+    });
+    const snapshot = parseWorkspaceSnapshot(
+      JSON.stringify(
+        snapshotWorkspace({ views: ws.views, layouts: ws.layouts, dock: {} }),
+      ),
+    )!;
+    const row = snapshot.views.a.views[0].row!;
+    expect(row).toMatchObject({ state: "running", restarts: 2, healthy: true });
+    for (const key of [
+      "password",
+      "dsn",
+      "command",
+      "url",
+      "labels",
+      "missing",
+    ]) {
+      expect(row).not.toHaveProperty(key);
+    }
+    expect(JSON.stringify(snapshot)).not.toContain("s3cret");
+
+    setActivePinia(createPinia());
+    const restored = useWorkspaceStore();
+    restored.hydrate(snapshot.views, snapshot.layouts);
+    expect(restored.activeView("a")?.restored).toBe(true);
+    restored.markRefreshed("a", "detail:c1", {
+      ref: detail("c1").ref,
+      state: "exited",
+    });
+    expect(restored.activeView("a")).toMatchObject({
+      restored: false,
+      row: { state: "exited" },
+    });
+  });
+
+  it("restores dock items by identity and holds confirm-gated or response-derived ones", () => {
+    const dock = useDockStore();
+    const ref = { kind: "container", name: "web", uid: "c-1" };
+    dock.open("a", {
+      id: "logs",
+      title: "Logs",
+      panel: "log_stream",
+      source: { routeId: "docker.logs", method: "WS", params: { id: "c-1" } },
+      resource: ref,
+      record: { ref, name: "web", env: "SECRET=1" },
+    });
+    dock.open("a", {
+      id: "shell",
+      title: "Docker Shell",
+      panel: "terminal",
+      source: { routeId: "docker.engine.shell", method: "WS" },
+      requiresConfirm: true,
+    });
+    dock.open("a", {
+      id: "debug",
+      title: "Debug",
+      panel: "terminal",
+      source: {
+        routeId: "k8s.debug.attach",
+        method: "WS",
+        params: { session: "one-off-token" },
+      },
+      fromResponse: true,
+    });
+
+    const raw = JSON.stringify(
+      snapshotWorkspace({ views: {}, layouts: {}, dock: dock.states }),
+    );
+    expect(raw).not.toContain("SECRET=1");
+    expect(raw).not.toContain("one-off-token");
+
+    setActivePinia(createPinia());
+    const restored = useDockStore();
+    restored.hydrate(parseWorkspaceSnapshot(raw)!.dock);
+    const [logs, shell, debug] = restored.state("a").items;
+    expect(logs).toMatchObject({ held: false, record: { uid: "c-1" } });
+    expect(shell.held).toBe(true);
+    expect(debug.held).toBe(true);
+
+    restored.resume("a", "shell");
+    restored.resume("a", "debug");
+    expect(shell.held).toBe(false);
+    expect(debug.held).toBe(true);
+  });
+
+  it("keeps only the identity of a detail row without gate fields", () => {
+    const ws = useWorkspaceStore();
+    ws.openView("a", {
+      ...detail("c2"),
+      row: { ref: detail("c2").ref, state: "running", dsn: "mysql://u:p@h" },
+    });
+    const raw = JSON.stringify(
+      snapshotWorkspace({ views: ws.views, layouts: ws.layouts, dock: {} }),
+    );
+    expect(raw).not.toContain("running");
+    expect(raw).not.toContain("mysql://");
+  });
+
+  it("saves response-derived dock items without response values and reopens them in place", () => {
+    const dock = useDockStore();
+    const debug = {
+      id: "k8s.debug.attach:debugger-x7k2",
+      title: "Debug debugger-x7k2",
+      restoreTitle: "Debug",
+      panel: "terminal" as const,
+      source: {
+        routeId: "k8s.debug.attach",
+        method: "WS" as const,
+        params: { container: "debugger-x7k2" },
+      },
+      fromResponse: true,
+    };
+    dock.open("a", debug);
+    const raw = JSON.stringify(
+      snapshotWorkspace({ views: {}, layouts: {}, dock: dock.states }),
+    );
+    expect(raw).not.toContain("x7k2");
+
+    setActivePinia(createPinia());
+    const restored = useDockStore();
+    restored.hydrate(parseWorkspaceSnapshot(raw)!.dock);
+    expect(restored.state("a").items[0]).toMatchObject({
+      title: "Debug",
+      held: true,
+    });
+    expect(restored.state("a").activeId).toBe(restored.state("a").items[0].id);
+
+    restored.open("a", debug);
+    const items = restored.state("a").items;
+    expect(items).toHaveLength(1);
+    expect(items[0].id).toBe(debug.id);
+    expect(items[0].held).toBeFalsy();
+    expect(items[0].source.params).toEqual({ container: "debugger-x7k2" });
+  });
+
+  it("replaces a held confirm-gated dock item when its action is confirmed again", () => {
+    const dock = useDockStore();
+    dock.hydrate({
+      a: {
+        items: [
+          {
+            id: "shell",
+            title: "Docker Shell",
+            panel: "terminal",
+            source: { routeId: "docker.engine.shell", method: "WS" },
+            requiresConfirm: true,
+            pinned: true,
+          },
+        ],
+        collapsed: false,
+        height: 280,
+      },
+    });
+    expect(dock.state("a").items[0].held).toBe(true);
+    dock.open("a", {
+      id: "shell",
+      title: "Docker Shell",
+      panel: "terminal",
+      source: { routeId: "docker.engine.shell", method: "WS" },
+      requiresConfirm: true,
+    });
+    expect(dock.state("a").items).toHaveLength(1);
+    expect(dock.state("a").items[0].held).toBeFalsy();
+    expect(dock.state("a").items[0].pinned).toBe(true);
+  });
+
+  it("ignores a corrupt snapshot", () => {
+    expect(parseWorkspaceSnapshot("{not json")).toBeNull();
+    expect(parseWorkspaceSnapshot(null)).toBeNull();
   });
 });

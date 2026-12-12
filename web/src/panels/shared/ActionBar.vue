@@ -242,17 +242,29 @@ function dockItem(action: Action): DockItem {
     config: action.config,
     resource: ref,
     record: target.record,
+    requiresConfirm: action.requiresConfirm || undefined,
   };
+}
+
+function opensPanel(action: Action): boolean {
+  return Boolean(
+    action.panel && (action.open === "dock" || action.open === "dialog"),
+  );
+}
+
+function openPanel(action: Action): void {
+  if (action.open === "dialog") {
+    dock.openDialog(props.connectionId, dockItem(action));
+  } else {
+    dock.open(props.connectionId, dockItem(action));
+  }
 }
 
 function trigger(action: Action): void {
   error.value = null;
-  if (action.panel && action.open === "dock") {
-    dock.open(props.connectionId, dockItem(action));
-    return;
-  }
-  if (action.panel && action.open === "dialog") {
-    dock.openDialog(props.connectionId, dockItem(action));
+  if (opensPanel(action)) {
+    if (action.requiresConfirm) pending.value = action;
+    else openPanel(action);
     return;
   }
   if (
@@ -364,7 +376,10 @@ async function openURL(
 }
 
 function submitPending(action: Action, body?: Record<string, unknown>): void {
-  if (action.open === "url") void openURL(action, body);
+  if (opensPanel(action)) {
+    pending.value = null;
+    openPanel(action);
+  } else if (action.open === "url") void openURL(action, body);
   else void execute(action, body);
 }
 

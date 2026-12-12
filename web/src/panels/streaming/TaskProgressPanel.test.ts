@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 import TaskProgressPanel from "./TaskProgressPanel.vue";
+import { nextAnimationFrame } from "../../test/animationFrame";
 
 const mocks = vi.hoisted(() => ({
   runAction: vi.fn(),
@@ -48,6 +49,7 @@ describe("TaskProgressPanel", () => {
       JSON.stringify({ status: "Running", percent: 42, line: "copying data" }),
     );
     mocks.frame?.("plain output");
+    await nextAnimationFrame();
     await flushPromises();
 
     expect(wrapper.text()).toContain("Backup");

@@ -47,8 +47,12 @@ const effectiveMode = computed<CodeMirrorDiffMode>(() =>
     : props.mode,
 );
 
+let mountRun = 0;
+
 async function mountDiff(): Promise<void> {
+  const run = ++mountRun;
   await nextTick();
+  if (run !== mountRun) return;
   if (!host.value) {
     useFallback.value = true;
     loading.value = false;
@@ -57,6 +61,7 @@ async function mountDiff(): Promise<void> {
   loading.value = true;
   try {
     const helpers = await import("@/codemirror");
+    if (run !== mountRun || !host.value) return;
     diff?.destroy();
     host.value.replaceChildren();
     diff = helpers.createCodeMirrorDiffView(host.value, {
@@ -68,9 +73,9 @@ async function mountDiff(): Promise<void> {
     });
     useFallback.value = false;
   } catch {
-    useFallback.value = true;
+    if (run === mountRun) useFallback.value = true;
   } finally {
-    loading.value = false;
+    if (run === mountRun) loading.value = false;
   }
 }
 
@@ -91,7 +96,9 @@ watch(
 watch(isDark, () => diff?.syncTheme());
 
 onUnmounted(() => {
+  mountRun += 1;
   diff?.destroy();
+  diff = null;
 });
 </script>
 

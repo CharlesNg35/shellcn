@@ -9,7 +9,6 @@ import {
 import Button from "primevue/button";
 import { VueDraggable } from "vue-draggable-plus";
 import { watch as watchResource } from "@/api/dataSource";
-import { KEEP_ALIVE_WORKBENCH_TABS_MAX } from "@/stores/sessionLimits";
 import {
   MAX_TREE_SIDEBAR_WIDTH,
   MIN_TREE_SIDEBAR_WIDTH,
@@ -20,7 +19,12 @@ import { useScopeStore } from "@/stores/scope";
 import ResourceTree from "./ResourceTree.vue";
 import DetailView from "../detail/DetailView.vue";
 import PanelHost from "../core/PanelHost.vue";
+import LiveKeepAlive from "../core/LiveKeepAlive";
+import TabPinButton from "../core/TabPinButton.vue";
 import AppIcon from "@/components/AppIcon.vue";
+import SkeletonList from "@/components/SkeletonList.vue";
+import { refetchDetailRow } from "./detailRowRefresh";
+import { detailGateFields } from "./detailGateFields";
 import { useConnectionInvalidationRefresh } from "../shared/useConnectionInvalidationRefresh";
 import type {
   Action,
@@ -99,10 +103,19 @@ const activeListSource = computed(() => {
     ? { ...res.list, params: { ...res.list.params, ...params } }
     : res.list;
 });
+function viewCacheKey(v: OpenView): string {
+  return v.kind === "detail"
+    ? `${props.connectionId}:${v.id}`
+    : `${props.connectionId}:${v.id}:${scopeKey.value}`;
+}
 const activeListKey = computed(() =>
   activeView.value
-    ? `${props.connectionId}:${activeView.value.id}:${scopeKey.value}`
+    ? viewCacheKey(activeView.value)
     : `${props.connectionId}:list:${scopeKey.value}`,
+);
+const openViewKeys = computed(() => view.value.views.map(viewCacheKey));
+const activeViewKey = computed(() =>
+  activeView.value ? viewCacheKey(activeView.value) : null,
 );
 
 const activeColumnsSource = computed(() => {
@@ -149,21 +162,79 @@ const activeDetailRow = computed(() => {
     : v.row;
 });
 
+const refreshingDetails = ref<Record<string, boolean>>({});
+const activeDetailRefreshing = computed(() => {
+  const v = activeView.value;
+  return v?.kind === "detail" && Boolean(refreshingDetails.value[v.id]);
+});
+
+// A detail restored from a snapshot or URL only has its saved summary row, so
+// its row is refetched before the detail mounts; tabs and actions gated on row
+// fields then match the live resource.
+async function refreshRestoredDetail(v: OpenView): Promise<void> {
+  const resource = v.ref ? resourceByKind.value.get(v.ref.kind) : undefined;
+  if (!v.ref || !resource) {
+    ws.markRefreshed(props.connectionId, v.id);
+    return;
+  }
+  refreshingDetails.value = { ...refreshingDetails.value, [v.id]: true };
+  const row = await refetchDetailRow(
+    props.connectionId,
+    resource,
+    v.ref,
+    v.listParams,
+  );
+  if (row) mergeLiveDetailRow(row);
+  ws.markRefreshed(
+    props.connectionId,
+    v.id,
+    row,
+    detailGateFields(resource, props.actions),
+  );
+  const next = { ...refreshingDetails.value };
+  delete next[v.id];
+  refreshingDetails.value = next;
+}
+
+vueWatch(
+  activeView,
+  (v) => {
+    if (v?.kind === "detail" && v.restored && !refreshingDetails.value[v.id]) {
+      void refreshRestoredDetail(v);
+    }
+  },
+  { immediate: true },
+);
+
 function workbenchTabTitle(v: OpenView): string {
   return v.subtitle ? `${v.title} - ${v.subtitle} ` : v.title;
 }
 
-function openDetail(row: Row, qualifier?: string): void {
-  if (!row.ref || !resourceByKind.value.has(row.ref.kind)) return;
+function openDetail(
+  row: Row,
+  qualifier?: string,
+  parentParams?: Record<string, string>,
+): void {
+  const resource = row.ref ? resourceByKind.value.get(row.ref.kind) : undefined;
+  if (!row.ref || !resource) return;
   mergeLiveDetailRow(row);
+  const from = activeView.value;
+  const id = "detail:" + row.ref.uid;
   ws.openPreviewView(props.connectionId, {
-    id: "detail:" + row.ref.uid,
+    id,
     title: row.ref.name,
     subtitle: qualifier || refSubtitle(row.ref),
     kind: "detail",
     ref: row.ref,
     row,
+    listParams: from?.kind === "list" ? from.params : parentParams,
   });
+  ws.markRefreshed(
+    props.connectionId,
+    id,
+    row,
+    detailGateFields(resource, props.actions),
+  );
 }
 
 function onSelectGroup(key: string): void {
@@ -480,6 +551,11 @@ onBeforeUnmount(() => {
                 </span>
               </span>
             </button>
+            <TabPinButton
+              :pinned="Boolean(v.pinned)"
+              :title="v.title"
+              @toggle="ws.togglePinned(connectionId, v.id)"
+            />
             <Button
               type="button"
               text
@@ -498,15 +574,21 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="min-h-0 flex-1 overflow-hidden">
-        <KeepAlive :max="KEEP_ALIVE_WORKBENCH_TABS_MAX">
+        <LiveKeepAlive :active-key="activeViewKey" :keys="openViewKeys">
+          <SkeletonList
+            v-if="activeDetailRefreshing"
+            data-test="detail-refreshing"
+            :rows="6"
+          />
           <DetailView
-            v-if="
+            v-else-if="
               activeView?.kind === 'detail' &&
               activeDetailResource &&
               activeDetailRow
             "
             :key="`${connectionId}:${activeView.id}`"
             :connection-id="connectionId"
+            :pinned="Boolean(activeView.pinned)"
             :detail="activeDetailResource.detail"
             :detail-action-ids="activeDetailResource.actions?.detail ?? []"
             :row="activeDetailRow"
@@ -517,6 +599,8 @@ onBeforeUnmount(() => {
           <PanelHost
             v-else-if="activeListResource && activeListSource"
             :key="activeListKey"
+            :title="activeView?.title"
+            :pinned="Boolean(activeView?.pinned)"
             panel="table"
             :connection-id="connectionId"
             :source="activeListSource"
@@ -532,7 +616,7 @@ onBeforeUnmount(() => {
             @select="openDetail"
             @action-done="onListActionDone"
           />
-        </KeepAlive>
+        </LiveKeepAlive>
         <div
           v-if="!activeView"
           class="flex h-full items-center justify-center text-sm text-surface-400"

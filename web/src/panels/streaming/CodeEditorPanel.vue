@@ -362,12 +362,14 @@ watch(isDark, () => {
   codeMirror?.syncCodeMirrorTheme(editor);
 });
 onUnmounted(() => {
+  loadRequest += 1;
   stopWatching();
   try {
     editor?.view.destroy();
   } catch {
     /* already disposed */
   }
+  editor = null;
 });
 </script>
 

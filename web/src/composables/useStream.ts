@@ -1,4 +1,4 @@
-import { computed, onMounted, onUnmounted, ref } from "vue";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import {
   channelKey,
   prepareStream,
@@ -7,37 +7,47 @@ import {
 import {
   useStreamChannelsStore,
   type ChannelStatus,
+  type StreamFrame,
 } from "../stores/streamChannels";
 import { useConnectionStatusStore } from "../stores/connectionStatus";
 import type { DataSource } from "../types/projection";
+import { usePanelActive, usePanelLive } from "./panelLifecycle";
 
 export interface UseStreamOptions {
   keySuffix?: string;
+  replayLimit?: number;
 }
 
-// Wires a panel to a store-owned channel. If the channel is already open (e.g.
-// the user switched away and came back), it re-attaches and replays the buffer
-// WITHOUT minting a new ticket or reconnecting. Otherwise it opens once via the
-// resolver. On unmount it only detaches — the channel persists so the stream
-// survives tab switches, pane moves, and navigating between connections.
+export type StreamFrameHandler = (data: string, frame: StreamFrame) => void;
+
+// Wires a panel to a store-owned channel. A channel that is already live (the
+// panel was re-mounted, or a sibling panel shares the source) is re-attached and
+// its buffer replayed without minting a new ticket. The panel holds the channel
+// while mounted, so a KeepAlive-hidden panel keeps its session; unmounting
+// releases it, and the store closes the socket once nobody holds it.
 export function useStream(
   connectionId: string,
   source: DataSource | undefined,
   ctx: ResolveContext,
-  onFrame?: (data: string) => void,
+  onFrame?: StreamFrameHandler,
   options: UseStreamOptions = {},
 ) {
   const store = useStreamChannelsStore();
   const live = useConnectionStatusStore();
+  const panel = usePanelLive();
+  const active = usePanelActive();
+  const holder = Symbol("stream-holder");
   const key = ref<string | null>(null);
   const localError = ref<string | null>(
     source ? null : "No stream route configured.",
   );
   let pendingConnect: Promise<void> | null = null;
-  // Prefer a setup failure (no ticket); otherwise surface the close reason so the
-  // status bar can explain *why* the stream dropped — from the channel, and
-  // falling back to the connection's last failure (the same source the sidebar
-  // dot uses) so a dial/handshake failure is always explained.
+  let unsub: (() => void) | undefined;
+  let release: (() => void) | undefined;
+  let attachedTo: unknown;
+  let connectGeneration = 0;
+  let disposed = false;
+
   const error = computed(
     () =>
       localError.value ??
@@ -45,18 +55,42 @@ export function useStream(
       live.get(connectionId)?.reason ??
       null,
   );
-  let unsub: (() => void) | undefined;
-  let connectGeneration = 0;
 
   function scopedKey(base: string): string {
     return options.keySuffix ? `${base}:${options.keySuffix}` : base;
   }
 
-  function attach(k: string): void {
+  function syncPresence(): void {
+    if (!key.value || !release) return;
+    store.setVisible(key.value, holder, active.value);
+    store.setPinned(key.value, holder, panel.pinned.value);
+  }
+
+  function detach(): void {
     unsub?.();
+    unsub = undefined;
+    if (key.value && release) {
+      store.setVisible(key.value, holder, false);
+      store.setPinned(key.value, holder, false);
+    }
+    release?.();
+    release = undefined;
+    attachedTo = undefined;
+  }
+
+  function attach(k: string): void {
+    if (key.value === k && release && attachedTo === store.token(k)) {
+      syncPresence();
+      return;
+    }
+    detach();
     key.value = k;
-    if (onFrame) for (const frame of store.buffer(k)) onFrame(frame);
-    unsub = store.subscribe(k, (d) => onFrame?.(d));
+    release = store.acquire(k);
+    attachedTo = store.token(k);
+    if (onFrame)
+      for (const frame of store.frames(k)) onFrame(frame.data, frame);
+    unsub = store.subscribe(k, (data, frame) => onFrame?.(data, frame));
+    syncPresence();
   }
 
   async function connect(force = false): Promise<void> {
@@ -71,50 +105,43 @@ export function useStream(
     }
   }
 
-  async function connectOnce(
-    force = false,
-    generation = connectGeneration,
-  ): Promise<void> {
+  async function connectOnce(force: boolean, generation: number) {
     if (!source) {
       localError.value = "No stream route configured.";
       return;
     }
     try {
       localError.value = null;
-      const existing = scopedKey(channelKey(connectionId, source, ctx));
-      if (force) {
-        unsub?.();
-        unsub = undefined;
-        // Close the channel we were attached to (its key may differ from `existing`
-        // when the source params changed) as well as the recomputed one.
-        if (key.value && key.value !== existing) {
-          store.close(key.value);
-        }
-
-        store.close(existing);
-        key.value = null;
-      }
-      if (store.has(existing)) {
-        const current = store.status(existing);
-        if (current === "open" || current === "connecting") {
-          attach(existing); // resume an already-open stream — no new ticket
-          return;
-        }
-        store.close(existing);
+      const target = scopedKey(channelKey(connectionId, source, ctx));
+      if (!force && store.isLive(target)) {
+        attach(target);
+        return;
       }
       const handle = await prepareStream(connectionId, source, ctx);
-      if (generation !== connectGeneration) return;
+      if (disposed || generation !== connectGeneration) return;
       const handleKey = scopedKey(handle.key);
-      store.ensure(handleKey, () => new WebSocket(handle.url) as never);
+      const factory = () => new WebSocket(handle.url) as never;
+      const channelOptions = {
+        title: panel.title.value,
+        bufferLimit: options.replayLimit,
+      };
+      if (force) store.reopen(handleKey, factory, channelOptions);
+      else store.ensure(handleKey, factory, channelOptions);
       attach(handleKey);
     } catch (e) {
-      localError.value = (e as Error).message;
+      if (!disposed) localError.value = (e as Error).message;
     }
   }
 
+  watch([active, panel.pinned], syncPresence);
+
   onMounted(() => void connect());
 
-  onUnmounted(() => unsub?.());
+  onUnmounted(() => {
+    disposed = true;
+    connectGeneration += 1;
+    detach();
+  });
 
   const status = computed<ChannelStatus>(() =>
     key.value
@@ -132,5 +159,5 @@ export function useStream(
     return connect(true);
   }
 
-  return { status, error, send, reconnect };
+  return { status, error, send, reconnect, active };
 }

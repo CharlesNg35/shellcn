@@ -1,9 +1,15 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
 import Button from "primevue/button";
+import InputNumber from "primevue/inputnumber";
 import { useTheme } from "../composables/useTheme";
 import { useAuthStore } from "../stores/auth";
 import { adminSettingsApi } from "../api/admin";
+import { useLiveBudgetStore } from "../stores/liveBudget";
+import {
+  MAX_LIVE_SESSION_BUDGET,
+  MIN_LIVE_SESSION_BUDGET,
+} from "../stores/sessionLimits";
 import RoleGate from "../components/RoleGate.vue";
 import AppIcon from "../components/AppIcon.vue";
 import AppPage from "../components/AppPage.vue";
@@ -11,6 +17,7 @@ import VersionCard from "../components/VersionCard.vue";
 
 const { isDark, toggle } = useTheme();
 const auth = useAuthStore();
+const liveBudget = useLiveBudgetStore();
 
 const emailEnabled = ref<boolean | null>(null);
 
@@ -49,6 +56,42 @@ const linkClass =
       <Button type="button" severity="secondary" outlined @click="toggle">
         {{ isDark ? "Dark" : "Light" }}
       </Button>
+    </div>
+
+    <div
+      class="flex flex-wrap items-center gap-3 rounded-lg border border-surface-200 px-4 py-3 dark:border-surface-800"
+    >
+      <AppIcon
+        :icon="{ type: 'lucide', value: 'activity' }"
+        :size="18"
+        class="text-surface-400"
+      />
+      <div class="min-w-0 flex-1">
+        <label
+          for="live-session-budget"
+          class="font-medium text-surface-800 dark:text-surface-100"
+        >
+          Live sessions kept connected
+        </label>
+        <p
+          id="live-session-budget-help"
+          class="text-xs text-surface-500 dark:text-surface-400"
+        >
+          Hidden tabs stay connected up to this limit; beyond it the least
+          recently used unpinned tab is disconnected. {{ liveBudget.count }}
+          live now.
+        </p>
+      </div>
+      <InputNumber
+        v-model="liveBudget.limit"
+        input-id="live-session-budget"
+        aria-describedby="live-session-budget-help"
+        :min="MIN_LIVE_SESSION_BUDGET"
+        :max="MAX_LIVE_SESSION_BUDGET"
+        :allow-empty="false"
+        show-buttons
+        :pt="{ pcInputText: { root: 'w-20' } }"
+      />
     </div>
 
     <RouterLink :to="{ name: 'profile' }" :class="linkClass">

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { usePanelActive } from "@/composables/panelLifecycle";
 import { computed, onUnmounted, ref, watch } from "vue";
 import Panel from "primevue/panel";
 import Button from "primevue/button";
@@ -72,7 +73,7 @@ const {
   cfg.value.watch,
   { resource: props.resource, record: props.record },
   loadDetail,
-  { initialValue: () => null },
+  { initialValue: () => null, active: usePanelActive() },
 );
 
 function clearCopiedTimer(): void {

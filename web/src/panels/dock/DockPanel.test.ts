@@ -1,4 +1,6 @@
+/* eslint-disable vue/one-component-per-file */
 import { beforeEach, describe, expect, it } from "vitest";
+import { defineComponent, h, nextTick, onMounted, onUnmounted } from "vue";
 import { mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import DockPanel from "./DockPanel.vue";
@@ -38,5 +40,86 @@ describe("DockPanel", () => {
     expect(tab.get("span").classes()).toEqual(
       expect.arrayContaining(["min-w-0", "flex-1", "truncate"]),
     );
+  });
+
+  it("destroys a closed dock tab and starts a reopened one fresh", async () => {
+    const log: string[] = [];
+    const PanelHostStub = defineComponent({
+      props: { title: { type: String, default: "" } },
+      setup(props) {
+        onMounted(() => log.push(`mount:${props.title}`));
+        onUnmounted(() => log.push(`unmount:${props.title}`));
+        return () => h("div", props.title);
+      },
+    });
+    const dock = useDockStore();
+    const item = (id: string) => ({
+      id,
+      title: id,
+      panel: "terminal" as const,
+      source: { routeId: `x.${id}`, method: "WS" as const },
+    });
+    dock.open("c1", item("one"));
+    mount(DockPanel, {
+      props: { connectionId: "c1" },
+      global: { stubs: { AppIcon: true, PanelHost: PanelHostStub } },
+    });
+    dock.open("c1", item("two"));
+    await nextTick();
+    expect(log).toEqual(["mount:one", "mount:two"]);
+
+    dock.close("c1", "one");
+    await nextTick();
+    await nextTick();
+    expect(log).toContain("unmount:one");
+    expect(log).not.toContain("unmount:two");
+
+    dock.open("c1", item("one"));
+    await nextTick();
+    expect(log.filter((e) => e === "mount:one")).toHaveLength(2);
+  });
+
+  it("holds a restored confirm-gated item until the user reconnects it", async () => {
+    const mounted: string[] = [];
+    const PanelHostStub = defineComponent({
+      props: { title: { type: String, default: "" } },
+      setup(props) {
+        onMounted(() => mounted.push(props.title));
+        return () => h("div", props.title);
+      },
+    });
+    const dock = useDockStore();
+    dock.hydrate({
+      c1: {
+        items: [
+          {
+            id: "shell",
+            title: "Docker Shell",
+            panel: "terminal",
+            source: { routeId: "docker.engine.shell", method: "WS" },
+            requiresConfirm: true,
+          },
+        ],
+        activeId: "shell",
+        collapsed: false,
+        height: 280,
+      },
+    });
+    const w = mount(DockPanel, {
+      props: { connectionId: "c1" },
+      global: { stubs: { AppIcon: true, PanelHost: PanelHostStub } },
+    });
+    expect(w.find('[data-test="dock-held"]').text()).toContain(
+      "needs your confirmation",
+    );
+    expect(mounted).toEqual([]);
+
+    await w
+      .findAll("button")
+      .find((b) => b.text() === "Reconnect Docker Shell")!
+      .trigger("click");
+    await nextTick();
+    expect(mounted).toEqual(["Docker Shell"]);
+    expect(w.find('[data-test="dock-held"]').exists()).toBe(false);
   });
 });

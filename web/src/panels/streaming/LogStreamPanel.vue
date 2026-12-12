@@ -89,6 +89,7 @@ const { status, error, reconnect } = useStream(
   streamSource,
   { resource: props.resource, record: props.record },
   append,
+  { replayLimit: MAX },
 );
 
 async function onReconnect(): Promise<void> {
@@ -118,7 +119,7 @@ function restream(): void {
 const visibleLines = computed(() => {
   const q = filterText.value.trim().toLowerCase();
   if (!q) return lines.value;
-  return lines.value.filter((line) => line.text.toLowerCase().includes(q));
+  return lines.value.filter((line) => line.search.includes(q));
 });
 const virtualized = computed(
   () => !wrap.value && visibleLines.value.length > VIRTUAL_THRESHOLD,

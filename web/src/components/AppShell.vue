@@ -9,7 +9,9 @@ import InputText from "primevue/inputtext";
 import { useConnectionsStore } from "../stores/connections";
 import { useAuthStore } from "../stores/auth";
 import { useConnectionSessionsStore } from "../stores/connectionSessions";
-import { KEEP_ALIVE_CONNECTION_WORKSPACES_MAX } from "../stores/sessionLimits";
+import { useWorkspaceStore } from "../stores/workspace";
+import { useLiveSessionLifecycle } from "../composables/useLiveSessionLifecycle";
+import LiveKeepAlive from "../panels/core/LiveKeepAlive";
 import AppIcon from "./AppIcon.vue";
 import AppLogo from "./AppLogo.vue";
 import ThemeToggle from "./ThemeToggle.vue";
@@ -75,6 +77,17 @@ watch(visibility, (state) => (state === "visible" ? resume() : pause()), {
 
 const activeId = computed(() =>
   route.name === "connection" ? String(route.params.id) : null,
+);
+
+const ws = useWorkspaceStore();
+useLiveSessionLifecycle();
+// A connection's workspace stays mounted exactly while its session is live, so
+// hidden terminals and streams survive navigation and a disconnect tears the
+// whole workspace down.
+const liveWorkspacePaths = computed(() =>
+  ws.connectedOrder.map(
+    (id) => router.resolve({ name: "connection", params: { id } }).path,
+  ),
 );
 
 const showCreate = ref(false);
@@ -339,12 +352,13 @@ async function onConnectionSaved(payload: {
     </aside>
 
     <main class="min-w-0 flex-1 overflow-hidden">
-      <!-- Keep each connection's workspace alive (bounded LRU) so terminals,
-           consoles and log streams resume exactly as left when navigating back. -->
       <RouterView v-slot="{ Component }">
-        <KeepAlive :max="KEEP_ALIVE_CONNECTION_WORKSPACES_MAX">
+        <LiveKeepAlive
+          :active-key="Component ? route.path : null"
+          :keys="liveWorkspacePaths"
+        >
           <component :is="Component" :key="route.path" />
-        </KeepAlive>
+        </LiveKeepAlive>
       </RouterView>
     </main>
 

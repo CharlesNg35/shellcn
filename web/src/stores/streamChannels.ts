@@ -1,6 +1,11 @@
 import { defineStore } from "pinia";
-import { reactive, ref } from "vue";
-import { STREAM_CHANNEL_BUFFER_LIMIT } from "./sessionLimits";
+import { reactive } from "vue";
+import { RingBuffer } from "@/lib/ringBuffer";
+import {
+  STREAM_CHANNEL_BUFFER_LIMIT,
+  STREAM_CHANNEL_RELEASE_GRACE_MS,
+} from "./sessionLimits";
+import { useLiveBudgetStore } from "./liveBudget";
 import { registerSessionCleanup } from "./session";
 
 export const ChannelStatus = {
@@ -8,8 +13,11 @@ export const ChannelStatus = {
   Open: "open",
   Closed: "closed",
   Error: "error",
+  Evicted: "evicted",
 } as const;
 export type ChannelStatus = (typeof ChannelStatus)[keyof typeof ChannelStatus];
+
+export const EVICTED_REASON = "Disconnected to save resources.";
 
 export interface SocketLike {
   readyState: number;
@@ -18,11 +26,21 @@ export interface SocketLike {
   addEventListener(type: string, listener: (ev: unknown) => void): void;
 }
 
+export interface StreamFrame {
+  data: string;
+  receivedAt: number;
+}
+
+export interface ChannelOptions {
+  title?: string;
+  bufferLimit?: number;
+}
+
 const WS_OPEN = 1;
 const DEFAULT_SEND_WAIT_ATTEMPTS = 40;
 const DEFAULT_SEND_WAIT_MS = 50;
 
-type Listener = (data: string) => void;
+type Listener = (data: string, frame: StreamFrame) => void;
 
 export interface SendWhenOpenOptions {
   attempts?: number;
@@ -30,9 +48,12 @@ export interface SendWhenOpenOptions {
 }
 
 interface Channel {
-  socket: SocketLike;
+  socket: SocketLike | null;
   listeners: Set<Listener>;
-  buffer: string[];
+  buffer: RingBuffer<StreamFrame>;
+  refs: number;
+  graceTimer?: ReturnType<typeof setTimeout>;
+  title?: string;
 }
 
 function frameText(ev: unknown): string {
@@ -40,44 +61,159 @@ function frameText(ev: unknown): string {
   return typeof data === "string" ? data : String(data ?? "");
 }
 
+function bufferLimit(options: ChannelOptions): number {
+  const n = options.bufferLimit ?? STREAM_CHANNEL_BUFFER_LIMIT;
+  return Number.isInteger(n) && n > 0 ? n : STREAM_CHANNEL_BUFFER_LIMIT;
+}
+
+// Owns every panel stream socket. Panels acquire a channel while mounted (a
+// KeepAlive-hidden panel stays mounted, so its session survives tab switches)
+// and release it on unmount; the socket closes once the last holder has been
+// gone for a short grace period, which lets a panel that is merely re-mounted
+// (pane move, scope re-key) pick the same session back up.
 export const useStreamChannelsStore = defineStore("streamChannels", () => {
   const channels = new Map<string, Channel>();
   const statuses = reactive<Record<string, ChannelStatus>>({});
   const reasons = reactive<Record<string, string>>({});
   const preferredTerminalTargets = reactive<Record<string, string>>({});
-  const generation = ref(0);
+  const budget = useLiveBudgetStore();
 
-  function ensure(key: string, factory: () => SocketLike): void {
-    if (channels.has(key)) return;
-    const socket = factory();
-    const channel: Channel = { socket, listeners: new Set(), buffer: [] };
+  function createChannel(key: string, options: ChannelOptions): Channel {
+    const channel: Channel = {
+      socket: null,
+      listeners: new Set(),
+      buffer: new RingBuffer<StreamFrame>(bufferLimit(options)),
+      refs: 0,
+      title: options.title,
+    };
     channels.set(key, channel);
+    return channel;
+  }
+
+  function isCurrent(key: string, channel: Channel, socket: SocketLike) {
+    return channels.get(key) === channel && channel.socket === socket;
+  }
+
+  function openSocket(
+    key: string,
+    channel: Channel,
+    factory: () => SocketLike,
+  ): void {
+    const previous = channel.socket;
+    channel.socket = null;
+    previous?.close();
+    const socket = factory();
+    channel.socket = socket;
     statuses[key] = ChannelStatus.Connecting;
+    delete reasons[key];
 
     socket.addEventListener("open", () => {
+      if (!isCurrent(key, channel, socket)) return;
       statuses[key] = ChannelStatus.Open;
       delete reasons[key];
     });
     socket.addEventListener("error", () => {
+      if (!isCurrent(key, channel, socket)) return;
       statuses[key] = ChannelStatus.Error;
       reasons[key] = "The stream connection failed.";
+      budget.unregister(key);
     });
     socket.addEventListener("close", (ev) => {
+      if (!isCurrent(key, channel, socket)) return;
       statuses[key] = ChannelStatus.Closed;
-      const reason =
+      reasons[key] =
         (ev as { reason?: string } | undefined)?.reason ||
         "The connection was closed.";
-      reasons[key] = reason;
+      budget.unregister(key);
     });
     socket.addEventListener("message", (ev) => {
-      const text = frameText(ev);
-      channel.buffer.push(text);
-      if (channel.buffer.length > STREAM_CHANNEL_BUFFER_LIMIT) {
-        channel.buffer.shift();
-      }
-      generation.value += 1;
-      for (const fn of channel.listeners) fn(text);
+      if (!isCurrent(key, channel, socket)) return;
+      const frame: StreamFrame = {
+        data: frameText(ev),
+        receivedAt: Date.now(),
+      };
+      channel.buffer.push(frame);
+      for (const fn of channel.listeners) fn(frame.data, frame);
     });
+
+    budget.register(key, { title: channel.title, evict: () => evict(key) });
+  }
+
+  function isLive(key: string): boolean {
+    const channel = channels.get(key);
+    if (!channel?.socket) return false;
+    const current = statuses[key];
+    return (
+      current === ChannelStatus.Open || current === ChannelStatus.Connecting
+    );
+  }
+
+  // Opens the channel's socket unless it is already live; a channel whose
+  // socket died (closed, failed, evicted) is reopened in place so every holder
+  // keeps receiving frames.
+  function ensure(
+    key: string,
+    factory: () => SocketLike,
+    options: ChannelOptions = {},
+  ): void {
+    const channel = channels.get(key) ?? createChannel(key, options);
+    if (options.title) channel.title = options.title;
+    if (isLive(key)) return;
+    channel.buffer.clear();
+    openSocket(key, channel, factory);
+  }
+
+  // Replaces the socket even when it is live (an explicit reconnect). Listeners
+  // and holders are kept, so sibling panels sharing the channel stay wired.
+  function reopen(
+    key: string,
+    factory: () => SocketLike,
+    options: ChannelOptions = {},
+  ): void {
+    const channel = channels.get(key) ?? createChannel(key, options);
+    if (options.title) channel.title = options.title;
+    channel.buffer.clear();
+    openSocket(key, channel, factory);
+  }
+
+  function evict(key: string): void {
+    const channel = channels.get(key);
+    if (!channel?.socket) return;
+    const socket = channel.socket;
+    channel.socket = null;
+    socket.close();
+    statuses[key] = ChannelStatus.Evicted;
+    reasons[key] = EVICTED_REASON;
+  }
+
+  function acquire(key: string): () => void {
+    const channel = channels.get(key);
+    if (!channel) return () => {};
+    channel.refs += 1;
+    if (channel.graceTimer) {
+      clearTimeout(channel.graceTimer);
+      channel.graceTimer = undefined;
+    }
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      if (channels.get(key) !== channel) return;
+      channel.refs -= 1;
+      if (channel.refs > 0) return;
+      channel.graceTimer = setTimeout(() => {
+        channel.graceTimer = undefined;
+        if (channels.get(key) === channel && channel.refs <= 0) close(key);
+      }, STREAM_CHANNEL_RELEASE_GRACE_MS);
+    };
+  }
+
+  function token(key: string): unknown {
+    return channels.get(key);
+  }
+
+  function holders(key: string): number {
+    return channels.get(key)?.refs ?? 0;
   }
 
   function has(key: string): boolean {
@@ -91,10 +227,18 @@ export const useStreamChannelsStore = defineStore("streamChannels", () => {
     return () => channel.listeners.delete(fn);
   }
 
+  function setVisible(key: string, holder: unknown, visible: boolean): void {
+    budget.setVisible(key, holder, visible);
+  }
+
+  function setPinned(key: string, holder: unknown, pinned: boolean): void {
+    budget.setPinned(key, holder, pinned);
+  }
+
   function send(key: string, data: string): boolean {
-    const channel = channels.get(key);
-    if (channel && channel.socket.readyState === WS_OPEN) {
-      channel.socket.send(data);
+    const socket = channels.get(key)?.socket;
+    if (socket && socket.readyState === WS_OPEN) {
+      socket.send(data);
       return true;
     }
     return false;
@@ -109,14 +253,16 @@ export const useStreamChannelsStore = defineStore("streamChannels", () => {
     const intervalMs = options.intervalMs ?? DEFAULT_SEND_WAIT_MS;
 
     for (let i = 0; i <= attempts; i += 1) {
-      const channel = channels.get(key);
-      if (channel?.socket.readyState === WS_OPEN) {
-        channel.socket.send(data);
+      const socket = channels.get(key)?.socket;
+      if (socket?.readyState === WS_OPEN) {
+        socket.send(data);
         return true;
       }
+      const current = statuses[key];
       if (
-        status(key) === ChannelStatus.Error ||
-        status(key) === ChannelStatus.Closed
+        current === ChannelStatus.Error ||
+        current === ChannelStatus.Closed ||
+        current === ChannelStatus.Evicted
       ) {
         return false;
       }
@@ -127,8 +273,12 @@ export const useStreamChannelsStore = defineStore("streamChannels", () => {
     return false;
   }
 
+  function frames(key: string): StreamFrame[] {
+    return channels.get(key)?.buffer.toArray() ?? [];
+  }
+
   function buffer(key: string): string[] {
-    return channels.get(key)?.buffer ?? [];
+    return frames(key).map((frame) => frame.data);
   }
 
   function status(key: string): ChannelStatus | undefined {
@@ -142,11 +292,16 @@ export const useStreamChannelsStore = defineStore("streamChannels", () => {
   function close(key: string): void {
     const channel = channels.get(key);
     if (!channel) return;
-    channel.socket.close();
-    channel.listeners.clear();
+    if (channel.graceTimer) clearTimeout(channel.graceTimer);
     channels.delete(key);
+    const socket = channel.socket;
+    channel.socket = null;
+    socket?.close();
+    channel.listeners.clear();
+    channel.buffer.clear();
     delete statuses[key];
     delete reasons[key];
+    budget.forget(key);
   }
 
   function setPreferredTerminalTarget(baseKey: string, suffix: string): void {
@@ -167,30 +322,42 @@ export const useStreamChannelsStore = defineStore("streamChannels", () => {
     closeWhere((key) => key.startsWith(`${connectionId}:`));
   }
 
+  function keys(): string[] {
+    return [...channels.keys()];
+  }
+
   function reset(): void {
     for (const key of [...channels.keys()]) close(key);
     for (const key of Object.keys(preferredTerminalTargets)) {
       delete preferredTerminalTargets[key];
     }
-    generation.value = 0;
   }
 
   registerSessionCleanup("streamChannels", reset);
 
   return {
     statuses,
-    generation,
     ensure,
+    reopen,
+    evict,
+    isLive,
+    acquire,
+    holders,
+    token,
     has,
     subscribe,
+    setVisible,
+    setPinned,
     send,
     sendWhenOpen,
+    frames,
     buffer,
     status,
     reason,
     close,
     closeWhere,
     closeForConnection,
+    keys,
     setPreferredTerminalTarget,
     preferredTerminalTarget,
     reset,

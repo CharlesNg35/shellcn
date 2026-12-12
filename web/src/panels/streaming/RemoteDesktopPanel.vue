@@ -1,8 +1,19 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref } from "vue";
+import {
+  computed,
+  nextTick,
+  onMounted,
+  onUnmounted,
+  ref,
+  useId,
+  watch,
+} from "vue";
 import Button from "primevue/button";
 import { prepareStream, resolveParams } from "@/api/dataSource";
 import { registerConnectionCleanup } from "@/stores/connectionCleanup";
+import { useLiveBudgetStore } from "@/stores/liveBudget";
+import { EVICTED_REASON } from "@/stores/streamChannels";
+import { usePanelActive, usePanelLive } from "@/composables/panelLifecycle";
 import {
   useDesktopRecorder,
   desktopRecordingSupported,
@@ -32,6 +43,12 @@ const resumeRecording = ref(false);
 let remoteSession: RemoteDesktopSession | null = null;
 let activeRun = 0;
 let unregisterConnectionCleanup: (() => void) | undefined;
+let disposed = false;
+
+const budget = useLiveBudgetStore();
+const panel = usePanelLive();
+const active = usePanelActive();
+const budgetKey = `desktop:${props.connectionId}:${useId()}`;
 
 const remoteConfig = computed(
   () => props.config as Partial<RemoteDesktopPanelConfig> | undefined,
@@ -105,11 +122,46 @@ async function stopDesiredRecording(): Promise<void> {
 
 function disconnectRemote(): void {
   activeRun += 1;
+  budget.unregister(budgetKey);
   void recorder.stop();
   const current = remoteSession;
   remoteSession = null;
   current?.disconnect();
 }
+
+function evictRemote(): void {
+  disconnectRemote();
+  loaded.value = false;
+  status.value = "evicted";
+  error.value = EVICTED_REASON;
+}
+
+// A recording counts as pinned: a background budget must never cut it short.
+function syncPresence(): void {
+  budget.setVisible(budgetKey, budgetKey, active.value);
+  budget.setPinned(
+    budgetKey,
+    budgetKey,
+    panel.pinned.value || recorder.recording.value,
+  );
+}
+
+// Hidden desktops stop requesting frames unless a recording needs them.
+function syncFramePause(): void {
+  remoteSession?.setPaused(!active.value && !recorder.recording.value);
+}
+
+watch([active, panel.pinned], () => {
+  syncPresence();
+  syncFramePause();
+});
+watch(
+  () => recorder.recording.value,
+  () => {
+    syncPresence();
+    syncFramePause();
+  },
+);
 
 async function handleEngineStatus(
   run: number,
@@ -134,6 +186,7 @@ async function handleEngineStatus(
     return;
   }
 
+  if (nextStatus !== "connecting") budget.unregister(budgetKey);
   if (recorder.recording.value) resumeRecording.value = true;
   void recorder.stop();
   loaded.value = false;
@@ -167,7 +220,8 @@ async function connectRemote(): Promise<void> {
       resource: props.resource,
       record: props.record,
     });
-    remoteSession = await connectRemoteDesktop({
+    if (run !== activeRun || disposed) return;
+    const session = await connectRemoteDesktop({
       target: container.value,
       url: stream.url,
       config: remoteConfig.value ?? {},
@@ -181,6 +235,17 @@ async function connectRemote(): Promise<void> {
         },
       },
     });
+    if (run !== activeRun || disposed) {
+      session.disconnect();
+      return;
+    }
+    remoteSession = session;
+    budget.register(budgetKey, {
+      title: panel.title.value ?? "Remote desktop",
+      evict: evictRemote,
+    });
+    syncPresence();
+    syncFramePause();
   } catch (e) {
     if (run !== activeRun) return;
     status.value = "error";
@@ -206,9 +271,11 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  disposed = true;
   unregisterConnectionCleanup?.();
   unregisterConnectionCleanup = undefined;
   disconnectRemote();
+  budget.forget(budgetKey);
   recorder.dispose();
   loaded.value = false;
 });
@@ -307,6 +374,13 @@ onUnmounted(() => {
         role="alert"
       >
         The remote desktop requires credentials that were not provided.
+      </p>
+      <p
+        v-else-if="status === 'evicted'"
+        class="p-4 text-sm text-surface-300"
+        role="status"
+      >
+        Disconnected to save resources. Choose Reconnect to resume this desktop.
       </p>
       <p
         v-else-if="status === 'connection-lost'"

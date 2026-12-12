@@ -171,6 +171,39 @@ describe("ActionBar", () => {
     w.unmount();
   });
 
+  it("asks before opening a confirm-gated dock panel", async () => {
+    const shell: Action = {
+      id: "engine.shell",
+      label: "Docker Shell",
+      routeId: "docker.engine.shell",
+      method: "WS",
+      risk: RiskLevel.Privileged,
+      requiresConfirm: true,
+      confirmText: "Open a Docker shell with access to the Docker daemon?",
+      open: "dock",
+      panel: "terminal",
+    };
+    const w = mount(ActionBar, {
+      attachTo: document.body,
+      props: { connectionId: "c1", actions: [shell] },
+    });
+    const dock = useDockStore();
+    await w.find("button").trigger("click");
+    await flushPromises();
+    expect(document.body.textContent).toContain(
+      "Open a Docker shell with access to the Docker daemon?",
+    );
+    expect(dock.state("c1").items).toHaveLength(0);
+
+    bodyButton("Confirm")!.click();
+    await flushPromises();
+    const items = dock.state("c1").items;
+    expect(items).toHaveLength(1);
+    expect(items[0].requiresConfirm).toBe(true);
+    expect(posted).toHaveLength(0);
+    w.unmount();
+  });
+
   it("routes an open=dialog action into the dock dialog slot", async () => {
     const dialogAction: Action = {
       id: "peek",

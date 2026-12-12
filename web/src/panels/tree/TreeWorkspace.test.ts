@@ -455,6 +455,82 @@ describe("TreeWorkspace", () => {
     expect(stopWatch).toHaveBeenCalled();
   });
 
+  it("refetches a restored detail row before mounting the detail", async () => {
+    const ref = { kind: "container", name: "web", uid: "abc123" };
+    let resolvePage: (rows: Row[]) => void = () => {};
+    const fetchPage = vi.spyOn(dataSource, "fetchPage").mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolvePage = (items) => resolve({ items } as never);
+        }),
+    );
+    const ws = useWorkspaceStore();
+    ws.hydrate(
+      {
+        c1: {
+          activeViewId: "detail:abc123",
+          views: [
+            {
+              id: "detail:abc123",
+              title: "web",
+              kind: "detail",
+              ref,
+              row: { ref, state: "running" },
+              listParams: { all: "true" },
+            },
+          ],
+        },
+      },
+      {},
+    );
+    const wrapper = mount(TreeWorkspace, {
+      props: {
+        connectionId: "c1",
+        tree: [],
+        resources: [
+          {
+            kind: "container",
+            title: "Containers",
+            list: { routeId: "docker.containers.list" },
+            columns: [],
+            detail: { header: { statusField: "state" }, tabs: [] },
+          },
+        ] as never,
+        actions: [],
+      },
+      global: {
+        stubs: {
+          AppIcon: true,
+          Button: { template: "<button><slot /></button>" },
+          ResourceTree: true,
+          VueDraggable: { template: "<div><slot /></div>" },
+          DetailView: {
+            props: ["row"],
+            template: "<div data-test='detail'>{{ row.state }}</div>",
+          },
+        },
+      },
+    });
+    await nextTick();
+    expect(wrapper.find("[data-test='detail-refreshing']").exists()).toBe(true);
+    expect(wrapper.find("[data-test='detail']").exists()).toBe(false);
+    expect(fetchPage).toHaveBeenCalledWith(
+      "c1",
+      { routeId: "docker.containers.list", params: { all: "true" } },
+      { resource: ref },
+      { limit: 200, filter: { q: "web" } },
+    );
+
+    resolvePage([
+      { ref: { ...ref, uid: "other" }, state: "running" },
+      { ref, state: "exited" },
+    ]);
+    await flushPromises();
+    expect(wrapper.get("[data-test='detail']").text()).toBe("exited");
+    expect(ws.activeView("c1")?.restored).toBe(false);
+    wrapper.unmount();
+  });
+
   it("refreshes the resource tree after a list action completes", async () => {
     let treeRefreshKey = "";
     const wrapper = mount(TreeWorkspace, {

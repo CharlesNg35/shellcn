@@ -2,6 +2,7 @@ import type {
   RemoteDesktopConnectOptions,
   RemoteDesktopSession,
 } from "./types";
+import { gateFrameRequests } from "./frameGate";
 
 interface RfbLike {
   scaleViewport: boolean;
@@ -28,6 +29,7 @@ export async function connectNoVNCDesktop({
 
   const socket = new WebSocket(url, ["binary"]);
   socket.binaryType = "arraybuffer";
+  const frameGate = gateFrameRequests(socket);
   socket.addEventListener("close", (ev) => {
     if (ev.reason) hooks.error(ev.reason);
   });
@@ -43,6 +45,7 @@ export async function connectNoVNCDesktop({
   rfb.background = "#000";
 
   rfb.addEventListener("connect", () => {
+    frameGate.arm();
     hooks.status("ready");
     rfb.focus?.();
   });
@@ -61,6 +64,9 @@ export async function connectNoVNCDesktop({
   return {
     disconnect() {
       rfb.disconnect();
+    },
+    setPaused(paused) {
+      frameGate.setPaused(paused);
     },
   };
 }

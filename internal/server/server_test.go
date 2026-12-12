@@ -223,7 +223,11 @@ func (internalPlugin) Manifest() plugin.Manifest {
 			{Key: "items", Label: "Items", Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "internal.list"}},
 			{Key: "echo", Label: "Echo", Type: plugin.PanelTerminal, Source: &plugin.DataSource{RouteID: "internal.echo", Method: plugin.MethodWS}},
 		},
-		Streams: []plugin.Stream{{ID: "internal.echo", Kind: plugin.StreamTerminal, RouteID: "internal.echo"}},
+		Streams: []plugin.Stream{
+			{ID: "internal.echo", Kind: plugin.StreamTerminal, RouteID: "internal.echo"},
+			{ID: "internal.metrics", Kind: plugin.StreamMetrics, RouteID: "internal.metrics"},
+			{ID: "internal.task", Kind: plugin.StreamTask, RouteID: "internal.task"},
+		},
 	}
 }
 
@@ -247,6 +251,36 @@ func (internalPlugin) Routes() []plugin.Route {
 				return nil
 			},
 		},
+		{
+			ID: "internal.metrics", Method: plugin.MethodWS, Permission: "internal.read", Risk: plugin.RiskSafe, AuditEvent: "internal.metrics",
+			Stream: pollUpstream,
+		},
+		{
+			ID: "internal.task", Method: plugin.MethodWS, Permission: "internal.read", Risk: plugin.RiskSafe, AuditEvent: "internal.task",
+			Stream: pollUpstream,
+		},
+	}
+}
+
+// upstreamPollers counts server-push handlers still polling their upstream.
+var upstreamPollers atomic.Int64
+
+// pollUpstream stands in for a metrics/task handler: it samples an upstream on
+// a ticker and pushes each sample, never reading from the client.
+func pollUpstream(rc *plugin.RequestContext, c plugin.ClientStream) error {
+	upstreamPollers.Add(1)
+	defer upstreamPollers.Add(-1)
+	tick := time.NewTicker(10 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		if _, err := c.Write([]byte(`{"cpu":1}`)); err != nil {
+			return nil
+		}
+		select {
+		case <-rc.Ctx.Done():
+			return nil
+		case <-tick.C:
+		}
 	}
 }
 

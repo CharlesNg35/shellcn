@@ -19,6 +19,7 @@ import type {
   TreeNode,
 } from "@/types/projection";
 import AppIcon from "@/components/AppIcon.vue";
+import { useNotify } from "@/composables/useNotify";
 
 // A branch can hold an unbounded number of children: a node takes one page on
 // expand and every further page needs an explicit "Load more…" click, up to a
@@ -36,12 +37,15 @@ const REFRESH_CONCURRENCY = 4;
 interface NodeData {
   isGroup?: boolean;
   isMore?: boolean;
+  isError?: boolean;
   icon?: Icon;
   ref?: ResourceIdentity;
   row?: Row;
   source?: DataSource;
   resourceKind?: string;
   listParams?: Record<string, string>;
+  // The params the node was loaded with; they scope its resource list too.
+  parentParams?: Record<string, string>;
   groupLabel?: string;
   parentPath?: string[];
   nextCursor?: string;
@@ -67,7 +71,11 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{
   "select-group": [key: string];
-  "select-node": [row: Row, qualifier: string];
+  "select-node": [
+    row: Row,
+    qualifier: string,
+    parentParams?: Record<string, string>,
+  ];
   "select-list": [kind: string, params?: Record<string, string>];
 }>();
 
@@ -79,6 +87,8 @@ const active = ref(true);
 // Sentinel key -> owning node, so a "Load more…" click finds its branch without
 // putting a parent back-reference into the reactive node graph.
 const moreParents = new Map<string, PVNode>();
+const errorParents = new Map<string, PVNode>();
+const notify = useNotify();
 const expandSeq = new Map<string, number>();
 let expandCounter = 0;
 // A refresh tick that lands while the tab is KeepAlive-deactivated is replayed
@@ -89,6 +99,7 @@ function toNode(
   n: TreeNode,
   parentPath: string[] = [],
   groupLabel = "",
+  parentParams?: Record<string, string>,
 ): PVNode {
   return {
     key: n.key,
@@ -101,6 +112,7 @@ function toNode(
       source: n.childrenSource,
       resourceKind: n.resourceKind,
       listParams: n.listParams,
+      parentParams,
       groupLabel,
       parentPath,
     },
@@ -121,8 +133,9 @@ function updateNode(
   source: TreeNode,
   parentPath: string[],
   groupLabel: string,
+  parentParams?: Record<string, string>,
 ): PVNode {
-  const next = toNode(source, parentPath, groupLabel);
+  const next = toNode(source, parentPath, groupLabel, parentParams);
   const cursor = (target.data as NodeData | undefined)?.nextCursor;
   target.key = next.key;
   target.label = next.label;
@@ -135,9 +148,27 @@ function updateNode(
 }
 
 function loadedChildren(node: PVNode): PVNode[] {
-  return (node.children ?? []).filter(
-    (child) => !(child.data as NodeData).isMore,
+  return (node.children ?? []).filter((child) => {
+    const data = child.data as NodeData;
+    return !data.isMore && !data.isError;
+  });
+}
+
+function hasLoadFailure(node: PVNode): boolean {
+  return Boolean(
+    node.children?.some((child) => (child.data as NodeData).isError),
   );
+}
+
+function errorNode(node: PVNode, message: string): PVNode {
+  const key = `${String(node.key)}::error`;
+  errorParents.set(key, node);
+  return {
+    key,
+    label: message,
+    leaf: true,
+    data: { isError: true },
+  };
 }
 
 function reconcileChildren(
@@ -151,13 +182,14 @@ function reconcileChildren(
     loadedChildren(node).map((child) => [pvNodeIdentity(child), child]),
   );
   const seen = new Set(keep.map((child) => pvNodeIdentity(child)));
+  const parentParams = (node.data as NodeData | undefined)?.source?.params;
   const added = items
     .filter((item) => !seen.has(treeNodeIdentity(item)))
     .map((item) => {
       const child = existing.get(treeNodeIdentity(item));
       return child
-        ? updateNode(child, item, parentPath, groupLabel)
-        : toNode(item, parentPath, groupLabel);
+        ? updateNode(child, item, parentPath, groupLabel, parentParams)
+        : toNode(item, parentPath, groupLabel, parentParams);
     });
   return [...keep, ...added];
 }
@@ -209,6 +241,7 @@ function findNodeByUid(items: PVNode[], uid: string): PVNode | undefined {
 
 function resetRootNodes(): void {
   moreParents.clear();
+  errorParents.clear();
   nodes.value = props.groups.map((g) => ({
     key: g.key,
     label: g.label,
@@ -229,7 +262,12 @@ async function loadChildren(
 ): Promise<void> {
   const data = node.data as NodeData;
   const showLoading = options.loading ?? true;
-  if ((node.children && !options.force) || !data.source?.routeId) return;
+  if (
+    (node.children && !options.force && !hasLoadFailure(node)) ||
+    !data.source?.routeId
+  ) {
+    return;
+  }
   if (showLoading) node.loading = true;
   try {
     const page = await fetchPage<TreeNode>(
@@ -249,6 +287,12 @@ async function loadChildren(
       reconcileChildren(node, page.items, parentPath, groupLabel),
       page.nextCursor,
     );
+  } catch (e) {
+    // A background refresh keeps what is already shown; a first load shows the
+    // failure in place with a retry.
+    if (!loadedChildren(node).length) {
+      node.children = [errorNode(node, (e as Error).message)];
+    }
   } finally {
     if (showLoading) node.loading = false;
   }
@@ -281,6 +325,8 @@ async function loadMoreChildren(node: PVNode): Promise<void> {
       ),
       page.nextCursor,
     );
+  } catch (e) {
+    notify.error("Could not load more items", (e as Error).message);
   } finally {
     node.loading = false;
   }
@@ -288,7 +334,8 @@ async function loadMoreChildren(node: PVNode): Promise<void> {
 
 function collectExpanded(items: PVNode[], out: PVNode[]): void {
   for (const node of items) {
-    if ((node.data as NodeData).isMore) continue;
+    const data = node.data as NodeData;
+    if (data.isMore || data.isError) continue;
     if (!expandedKeys.value[String(node.key)]) continue;
     out.push(node);
     if (node.children?.length) collectExpanded(node.children, out);
@@ -360,6 +407,11 @@ async function onNodeSelect(node: PVNode): Promise<void> {
     if (parent) await loadMoreChildren(parent);
     return;
   }
+  if (data.isError) {
+    const parent = errorParents.get(String(node.key));
+    if (parent) await loadChildren(parent, { force: true });
+    return;
+  }
   selectionKeys.value = { [String(node.key)]: true };
   if (data.isGroup) {
     if (data.ref && data.row)
@@ -367,7 +419,8 @@ async function onNodeSelect(node: PVNode): Promise<void> {
     else emit("select-group", String(node.key));
   } else if (data.resourceKind)
     emit("select-list", data.resourceKind, data.listParams);
-  else if (data.row) emit("select-node", data.row, nodeQualifier(data));
+  else if (data.row)
+    emit("select-node", data.row, nodeQualifier(data), data.parentParams);
   if (!node.leaf) {
     expandNode(node);
     await loadChildren(node);
@@ -456,6 +509,22 @@ onMounted(loadBadges);
         class="flex w-full cursor-pointer items-center gap-1.5 text-sm font-medium text-primary-600 dark:text-primary-300"
       >
         {{ node.label }}
+      </span>
+      <span
+        v-else-if="(node as PVNode).data?.isError"
+        role="alert"
+        class="flex w-full min-w-0 cursor-pointer items-center gap-1.5 text-sm text-red-600 dark:text-red-400"
+        :title="String(node.label ?? '')"
+        data-test="tree-load-error"
+      >
+        <AppIcon
+          :icon="{ type: 'lucide', value: 'triangle-alert' }"
+          :size="14"
+        />
+        <span class="min-w-0 flex-1 truncate"
+          >Couldn't load. {{ node.label }}</span
+        >
+        <span class="shrink-0 font-medium underline">Retry</span>
       </span>
       <span
         v-else

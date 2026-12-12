@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, onErrorCaptured, provide, ref } from "vue";
 import { usePanelRecordingResolver } from "@/panels/core/recording";
 import PanelError from "@/panels/shared/PanelError.vue";
 import { useScopeStore } from "@/stores/scope";
@@ -14,6 +14,12 @@ import type { RecordingDescriptor } from "@/composables/useRecordingControl";
 import { resolvePanel } from "./registry";
 import FallbackPanel from "./FallbackPanel.vue";
 import { panelConfigError, usePanelConfigSchemas } from "./config";
+import { providePanelLive } from "@/composables/panelLifecycle";
+import {
+  isFatalPanelError,
+  isPanelLoadError,
+  panelRetryKey,
+} from "./panelErrors";
 
 const props = defineProps<{
   panel: PanelType;
@@ -25,6 +31,8 @@ const props = defineProps<{
   record?: Row | null;
   actions?: Action[];
   panelInstanceKey?: string;
+  title?: string;
+  pinned?: boolean;
 }>();
 const emit = defineEmits<{
   actionDone: [action: Action, result?: Record<string, unknown>];
@@ -57,6 +65,29 @@ const panelKey = computed(
     }),
 );
 
+providePanelLive({
+  title: computed(() => props.title),
+  pinned: computed(() => props.pinned ?? false),
+});
+
+const crash = ref<string | null>(null);
+const attempt = ref(0);
+
+function retry(): void {
+  crash.value = null;
+  attempt.value += 1;
+}
+
+provide(panelRetryKey, retry);
+
+onErrorCaptured((err, _instance, info) => {
+  if (isPanelLoadError(info)) return false;
+  if (!isFatalPanelError(info)) return;
+  crash.value =
+    (err instanceof Error && err.message) || "This panel failed to render.";
+  return false;
+});
+
 function onActionDone(action: Action, result?: Record<string, unknown>): void {
   emit("actionDone", action, result);
 }
@@ -68,10 +99,16 @@ function onSelect(row: Row): void {
 
 <template>
   <PanelError v-if="configError" :message="configError" />
+  <PanelError
+    v-else-if="crash"
+    :message="`This panel stopped working: ${crash}`"
+    retryable
+    @retry="retry"
+  />
   <component
     :is="component"
     v-else-if="component"
-    :key="panelKey"
+    :key="`${panelKey}#${attempt}`"
     :connection-id="connectionId"
     :panel-key="panelKey"
     :source="source"

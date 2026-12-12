@@ -2,6 +2,7 @@ import { defineStore } from "pinia";
 import { ref } from "vue";
 import { KEEP_ALIVE_WORKBENCH_TABS_MAX } from "./sessionLimits";
 import { registerSessionCleanup } from "./session";
+import { announceLifecycle } from "./lifecycleNotices";
 import type { Icon, ResourceIdentity, Row } from "../types/projection";
 
 export interface OpenView {
@@ -16,6 +17,15 @@ export interface OpenView {
   groupKey?: string;
   params?: Record<string, string>;
   preview?: boolean;
+  pinned?: boolean;
+  lastActive?: number;
+  // Params of the list the detail was opened from, so its row can be refetched.
+  listParams?: Record<string, string>;
+  // The row came from a saved snapshot or a URL and must be refetched.
+  restored?: boolean;
+  // Row fields the detail gates its tabs and actions on; the only row fields
+  // kept when the tab is saved.
+  gateFields?: string[];
 }
 
 interface ConnectionView {
@@ -51,6 +61,36 @@ export const useWorkspaceStore = defineStore("workspace", () => {
   const tableStates = ref<Record<string, TableViewState>>({});
   const connected = ref<Record<string, boolean>>({});
   const connectedOrder = ref<string[]>([]);
+  let activationClock = 0;
+
+  function touch(v: OpenView | undefined): void {
+    if (!v) return;
+    activationClock += 1;
+    v.lastActive = activationClock;
+  }
+
+  // Closes least recently used tabs beyond the cap; the active and pinned tabs
+  // are never closed, and the user is told which tab went away.
+  function enforceViewLimit(c: ConnectionView): void {
+    while (c.views.length > KEEP_ALIVE_WORKBENCH_TABS_MAX) {
+      let victim = -1;
+      c.views.forEach((candidate, idx) => {
+        if (candidate.id === c.activeViewId || candidate.pinned) return;
+        if (
+          victim < 0 ||
+          (candidate.lastActive ?? 0) < (c.views[victim].lastActive ?? 0)
+        ) {
+          victim = idx;
+        }
+      });
+      if (victim < 0) return;
+      const [closed] = c.views.splice(victim, 1);
+      announceLifecycle({
+        summary: `Closed “${closed.title}”`,
+        detail: `At most ${KEEP_ALIVE_WORKBENCH_TABS_MAX} tabs stay open per connection. Pin a tab to keep it open.`,
+      });
+    }
+  }
 
   function view(id: string): ConnectionView {
     if (!views.value[id]) views.value[id] = { views: [] };
@@ -121,34 +161,37 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     if (!c.views.some((x) => x.id === v.id))
       c.views.push({ ...v, preview: false });
     c.activeViewId = v.id;
-    while (c.views.length > KEEP_ALIVE_WORKBENCH_TABS_MAX) {
-      const idx = c.views.findIndex((x) => x.id !== c.activeViewId);
-      if (idx < 0) break;
-      c.views.splice(idx, 1);
-    }
+    touch(c.views.find((x) => x.id === v.id));
+    enforceViewLimit(c);
   }
 
   function openPreviewView(id: string, v: OpenView): void {
     const c = view(id);
-    if (c.views.some((x) => x.id === v.id)) {
+    const existing = c.views.find((x) => x.id === v.id);
+    if (existing) {
       c.activeViewId = v.id;
+      touch(existing);
       return;
     }
-    const previewIdx = c.views.findIndex((x) => x.preview);
-    const preview = { ...v, preview: true };
+    const previewIdx = c.views.findIndex((x) => x.preview && !x.pinned);
+    const preview: OpenView = { ...v, preview: true };
     if (previewIdx >= 0) c.views.splice(previewIdx, 1, preview);
     else c.views.push(preview);
     c.activeViewId = v.id;
-    while (c.views.length > KEEP_ALIVE_WORKBENCH_TABS_MAX) {
-      const idx = c.views.findIndex((x) => x.id !== c.activeViewId);
-      if (idx < 0) break;
-      c.views.splice(idx, 1);
-    }
+    touch(c.views.find((x) => x.id === v.id));
+    enforceViewLimit(c);
   }
 
   function pinView(id: string, viewId: string): void {
     const tab = view(id).views.find((v) => v.id === viewId);
     if (tab) tab.preview = false;
+  }
+
+  function togglePinned(id: string, viewId: string): void {
+    const tab = view(id).views.find((v) => v.id === viewId);
+    if (!tab) return;
+    tab.pinned = !tab.pinned;
+    if (tab.pinned) tab.preview = false;
   }
 
   function closeView(id: string, viewId: string): void {
@@ -163,7 +206,10 @@ export const useWorkspaceStore = defineStore("workspace", () => {
 
   function activateView(id: string, viewId: string): void {
     const c = view(id);
-    if (c.views.some((v) => v.id === viewId)) c.activeViewId = viewId;
+    const tab = c.views.find((v) => v.id === viewId);
+    if (!tab) return;
+    c.activeViewId = viewId;
+    touch(tab);
   }
 
   function setViews(id: string, next: OpenView[]): void {
@@ -190,6 +236,46 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     tableStates.value[key] = { ...state };
   }
 
+  function hydrate(
+    nextViews: Record<string, ConnectionView>,
+    nextLayouts: Record<string, ConnectionLayout>,
+  ): void {
+    for (const [id, c] of Object.entries(nextViews)) {
+      if (views.value[id]?.views.length) continue;
+      const restored = (c.views ?? [])
+        .filter((v) => v && typeof v.id === "string")
+        .map((v) => (v.kind === "detail" ? { ...v, restored: true } : v));
+      views.value[id] = {
+        activeTab: c.activeTab,
+        views: restored,
+        activeViewId: restored.some((v) => v.id === c.activeViewId)
+          ? c.activeViewId
+          : restored[0]?.id,
+      };
+    }
+    for (const [id, l] of Object.entries(nextLayouts)) {
+      if (layouts.value[id] || typeof l?.treeSidebarWidth !== "number") {
+        continue;
+      }
+      layouts.value[id] = { treeSidebarWidth: l.treeSidebarWidth };
+    }
+  }
+
+  // Replaces a restored detail's saved summary row with the refetched one (or
+  // keeps the summary when the row could not be found) and stops refetching.
+  function markRefreshed(
+    id: string,
+    viewId: string,
+    row?: Row,
+    gateFields?: string[],
+  ): void {
+    const v = views.value[id]?.views.find((x) => x.id === viewId);
+    if (!v) return;
+    if (row) v.row = { ...row, ref: row.ref ?? v.ref };
+    if (gateFields) v.gateFields = gateFields;
+    v.restored = false;
+  }
+
   function reset(): void {
     activeConnectionId.value = null;
     recent.value = [];
@@ -211,6 +297,8 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     connected,
     connectedOrder,
     reset,
+    hydrate,
+    markRefreshed,
     view,
     layout,
     setTreeSidebarWidth,
@@ -222,6 +310,7 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     openView,
     openPreviewView,
     pinView,
+    togglePinned,
     closeView,
     activateView,
     setViews,

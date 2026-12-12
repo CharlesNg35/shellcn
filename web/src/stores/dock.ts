@@ -1,6 +1,7 @@
 import { defineStore } from "pinia";
 import { ref } from "vue";
 import { registerSessionCleanup } from "./session";
+import { fnv1a } from "../lib/hash";
 import type {
   DataSource,
   Icon,
@@ -18,6 +19,16 @@ export interface DockItem {
   config?: Record<string, unknown>;
   resource?: ResourceIdentity | null;
   record?: Row | null;
+  pinned?: boolean;
+  // The opening action asked the user to confirm, so a restored item waits for
+  // the user instead of reconnecting on its own.
+  requiresConfirm?: boolean;
+  // Params were resolved from an action's response and are stale after a reload.
+  fromResponse?: boolean;
+  // A restored item that stays unmounted until the user resumes it.
+  held?: boolean;
+  // A title free of response values, used when a response-derived item is saved.
+  restoreTitle?: string;
 }
 
 interface DockState {
@@ -26,6 +37,12 @@ interface DockState {
   collapsed: boolean;
   height: number;
   dialog?: DockItem | null;
+}
+
+// The id a response-derived item is saved under: a digest, so response values
+// never reach storage, that still matches the item the same action reopens.
+export function savedDockId(item: Pick<DockItem, "id" | "source">): string {
+  return `${item.source.routeId}:r${fnv1a(item.id)}`;
 }
 
 const MIN_HEIGHT = 120;
@@ -48,9 +65,18 @@ export const useDockStore = defineStore("dock", () => {
     return states.value[id];
   }
 
+  // Running the action again for a held item replaces the placeholder, so the
+  // user is not asked twice and stale params are not kept.
   function open(id: string, item: DockItem): void {
     const s = state(id);
-    if (!s.items.some((i) => i.id === item.id)) s.items.push(item);
+    const saved = item.fromResponse ? savedDockId(item) : undefined;
+    const idx = s.items.findIndex(
+      (i) => i.id === item.id || (i.held && i.id === saved),
+    );
+    if (idx < 0) s.items.push(item);
+    else if (s.items[idx].held) {
+      s.items.splice(idx, 1, { ...item, pinned: s.items[idx].pinned });
+    }
     s.activeId = item.id;
     s.collapsed = false;
   }
@@ -73,6 +99,16 @@ export const useDockStore = defineStore("dock", () => {
     }
   }
 
+  function resume(id: string, itemId: string): void {
+    const item = state(id).items.find((i) => i.id === itemId);
+    if (item && !item.fromResponse) item.held = false;
+  }
+
+  function togglePinned(id: string, itemId: string): void {
+    const item = state(id).items.find((i) => i.id === itemId);
+    if (item) item.pinned = !item.pinned;
+  }
+
   function toggleCollapsed(id: string): void {
     const s = state(id);
     s.collapsed = !s.collapsed;
@@ -93,6 +129,31 @@ export const useDockStore = defineStore("dock", () => {
     state(id).dialog = null;
   }
 
+  function hydrate(
+    next: Record<string, Omit<DockState, "dialog"> | undefined>,
+  ): void {
+    for (const [id, d] of Object.entries(next)) {
+      if (!d || states.value[id]?.items.length) continue;
+      const items = (d.items ?? [])
+        .filter((i) => i && typeof i.id === "string")
+        .map((i) => ({
+          ...i,
+          held: Boolean(i.requiresConfirm || i.fromResponse),
+        }));
+      states.value[id] = {
+        items,
+        activeId: items.some((i) => i.id === d.activeId)
+          ? d.activeId
+          : items[0]?.id,
+        collapsed: Boolean(d.collapsed),
+        height: Math.max(
+          MIN_HEIGHT,
+          Math.min(MAX_HEIGHT, Number(d.height) || DEFAULT_HEIGHT),
+        ),
+      };
+    }
+  }
+
   function reset(): void {
     states.value = {};
   }
@@ -105,10 +166,13 @@ export const useDockStore = defineStore("dock", () => {
     open,
     close,
     activate,
+    resume,
+    togglePinned,
     toggleCollapsed,
     setHeight,
     openDialog,
     closeDialog,
+    hydrate,
     reset,
   };
 });

@@ -72,7 +72,7 @@ export function useActionSuccess(runtime: ActionSuccessRuntime) {
         await runTerminalInput(action, effect.terminalInput, result);
         break;
       case ActionEffectType.OpenPanel:
-        runOpenPanel(effect.openPanel, result);
+        runOpenPanel(action, effect.openPanel, result);
         break;
     }
   }
@@ -80,6 +80,7 @@ export function useActionSuccess(runtime: ActionSuccessRuntime) {
   // runOpenPanel opens a dock/dialog panel after the action, resolving the source
   // params against the action result (${response.x}) plus the active context.
   function runOpenPanel(
+    action: Action,
     effect?: OpenPanelEffect,
     result?: Record<string, unknown>,
   ): void {
@@ -99,6 +100,12 @@ export function useActionSuccess(runtime: ActionSuccessRuntime) {
       config: effect.config as Record<string, unknown> | undefined,
       resource: ctx.resource ?? null,
       record: ctx.record ?? null,
+      fromResponse:
+        Object.values(effect.source.params ?? {}).some((v) =>
+          v.includes("${response."),
+        ) || undefined,
+      requiresConfirm: action.requiresConfirm || undefined,
+      restoreTitle: action.label,
     };
     const dock = useDockStore();
     if (effect.open === "dialog") {

@@ -14,6 +14,8 @@ import { useConnectionStatusStore } from "./connectionStatus";
 import { useStreamChannelsStore } from "./streamChannels";
 import { useWorkspaceStore } from "./workspace";
 import { registerSessionCleanup } from "./session";
+import { announceLifecycle } from "./lifecycleNotices";
+import { useConnectionsStore } from "./connections";
 
 export const useConnectionSessionsStore = defineStore(
   "connectionSessions",
@@ -117,13 +119,26 @@ export const useConnectionSessionsStore = defineStore(
       await closeConnectionSession(connectionId);
     }
 
+    function leastRecentlyUsed(keep: string): string | undefined {
+      const candidates = connectedIds().filter(
+        (id) => id !== keep && id !== ws.activeConnectionId,
+      );
+      const rank = (id: string) => {
+        const idx = ws.recent.indexOf(id);
+        return idx < 0 ? Number.MAX_SAFE_INTEGER : idx;
+      };
+      return candidates.reduce<string | undefined>(
+        (oldest, id) =>
+          oldest === undefined || rank(id) > rank(oldest) ? id : oldest,
+        undefined,
+      );
+    }
+
     async function enforceLiveLimit(
       preferredConnectionId: string,
     ): Promise<void> {
       while (connectedIds().length > MAX_LIVE_CONNECTION_SESSIONS) {
-        const victim = connectedIds().find(
-          (id) => id !== preferredConnectionId,
-        );
+        const victim = leastRecentlyUsed(preferredConnectionId);
         if (!victim) return;
         try {
           await closeLiveSession(victim);
@@ -131,6 +146,11 @@ export const useConnectionSessionsStore = defineStore(
           ws.setConnected(victim, false);
           live.clear(victim);
         }
+        const name = useConnectionsStore().byId(victim)?.name ?? victim;
+        announceLifecycle({
+          summary: `Disconnected “${name}”`,
+          detail: `At most ${MAX_LIVE_CONNECTION_SESSIONS} connections stay live at once; the least recently opened one was closed.`,
+        });
       }
       if (connectedIds().length === 0) stopHeartbeat();
     }

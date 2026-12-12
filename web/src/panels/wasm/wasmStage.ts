@@ -1,4 +1,4 @@
-import { computed, markRaw, reactive } from "vue";
+import { computed, markRaw, reactive, toRaw } from "vue";
 import { apiFetch } from "@/api/client";
 import {
   callRoute,
@@ -391,10 +391,19 @@ async function handleStreamOpen(
       method: "WS",
       params: { ...(allowed.params ?? {}), ...(msg.params ?? {}) },
     };
+    const signature = entry.signature;
     const handle = await prepareStream(entry.connectionId, ds, {
       resource: entry.resource,
       record: entry.record,
     });
+    const current = entries.get(entry.key);
+    if (
+      !current ||
+      toRaw(current) !== toRaw(entry) ||
+      current.signature !== signature
+    ) {
+      return;
+    }
     const socket = new WebSocket(handle.url);
     entry.activeStreams.set(msg.id, socket);
     socket.addEventListener("open", () =>

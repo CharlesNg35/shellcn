@@ -122,6 +122,7 @@ export function parseView(
       subtitle: refSubtitle(ref),
       kind: "detail",
       ref,
+      restored: true,
       row: {
         ref,
         name: ref.name,
