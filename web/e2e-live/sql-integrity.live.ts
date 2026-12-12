@@ -1,5 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { live } from "./env";
+import { snap } from "./snap";
 import {
   createConnection,
   expect,
@@ -144,6 +145,65 @@ test.describe("PostgreSQL", () => {
     await runSql(page, "SET application_name = 'live-pinned'");
     await runSql(page, "SELECT current_setting('application_name') AS app");
     await expectSingleValue(page, "live-pinned");
+  });
+
+  test("an open transaction holds its tab and the connection open", async ({
+    page,
+  }) => {
+    await openSqlTab(page, writablePg, table);
+    const main = page.getByRole("main");
+    const openTransaction = main.getByText("Open transaction", { exact: true });
+    await runSql(
+      page,
+      "BEGIN; UPDATE edge_types SET label = 'close-guard' WHERE id = 3",
+      true,
+    );
+    await expect(openTransaction).toBeVisible();
+    await snap(page, "open transaction tag");
+
+    await main.getByRole("button", { name: "Disconnect" }).click();
+    const disconnect = page.getByRole("alertdialog", {
+      name: "Disconnect with an open transaction?",
+    });
+    await expect(disconnect).toBeVisible();
+    await snap(page, "disconnect prompt");
+    await disconnect.getByRole("button", { name: "Keep editing" }).click();
+    await expect(openTransaction).toBeVisible();
+
+    const closeTab = main.getByRole("button", { name: /^Close .*edge_types/ });
+    await closeTab.click();
+    const prompt = page.getByRole("alertdialog", { name: "Close this tab?" });
+    await expect(prompt).toContainText("open transaction");
+    await snap(page, "close tab prompt");
+    await prompt.getByRole("button", { name: "Keep open" }).click();
+    await expect(openTransaction).toBeVisible();
+
+    await closeTab.click();
+    await prompt.getByRole("button", { name: "Close tab" }).click();
+    await expect(
+      page.getByText("Open transaction rolled back", { exact: true }),
+    ).toBeVisible();
+    await snap(page, "rolled back on close");
+
+    await openSqlTab(page, writablePg, table);
+    await runSql(
+      page,
+      "SELECT count(*)::text FROM edge_types WHERE label = 'close-guard'",
+    );
+    await expectSingleValue(page, "0");
+  });
+
+  test("the row limit stops a large read in read-only mode", async ({
+    page,
+  }) => {
+    await openSqlTab(page, readOnlyPg, table);
+    await runSql(
+      page,
+      "SELECT g, repeat('x', 2000) AS pad FROM generate_series(1, 3000000) g",
+    );
+    await expect(
+      page.locator('[data-test="query-result-limited"]'),
+    ).toBeVisible({ timeout: 10_000 });
   });
 
   test("cancel stops the query on the server", async ({ page }) => {
