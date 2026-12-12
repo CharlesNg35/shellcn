@@ -291,7 +291,7 @@ func nodeOverviewDetailConfig() plugin.ObjectDetailConfig {
 				{Key: "availability", Label: "Availability", Type: plugin.ColumnBadge, Severities: availabilitySeverities},
 				{Key: "state", Label: "State", Type: plugin.ColumnBadge, Severities: stateSeverities},
 				{Key: "leader", Label: "Leader", Type: plugin.ColumnBool},
-				{Key: "reachability", Label: "Reachability", Type: plugin.ColumnBadge},
+				{Key: "reachability", Label: "Reachability", Type: plugin.ColumnBadge, Severities: map[string]plugin.Severity{"reachable": plugin.SeveritySuccess, "unreachable": plugin.SeverityDanger, "unknown": plugin.SeverityWarn}},
 				{Key: "address", Label: "Address", Copy: true},
 			}},
 			{Title: "Platform", Fields: []plugin.ObjectDetailField{

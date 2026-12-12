@@ -259,3 +259,36 @@ func requireHidden(t *testing.T, pluginName string, visible map[string]bool, key
 		}
 	}
 }
+
+// The SQL plugins render the same table header: one rename button and the
+// destructive actions behind a "Danger zone" menu.
+func TestSQLTableHeadersShareOneLayout(t *testing.T) {
+	layout := func(name string) []string {
+		p := testProjection(t, name)
+		byID := map[string]plugin.ProjectedAction{}
+		for _, a := range p.Actions {
+			byID[a.ID] = a
+		}
+		for _, r := range p.Resources {
+			if r.Kind != "table" {
+				continue
+			}
+			var out []string
+			for _, id := range r.Actions.Detail {
+				out = append(out, byID[id].Group+"/"+byID[id].Label)
+			}
+			return out
+		}
+		t.Fatalf("%s has no table resource", name)
+		return nil
+	}
+	pg, my := layout("postgresql"), layout("mysql")
+	if len(pg) != len(my) {
+		t.Fatalf("table headers differ: postgresql %v, mysql %v", pg, my)
+	}
+	for i := range pg {
+		if pg[i] != my[i] {
+			t.Fatalf("table headers differ: postgresql %v, mysql %v", pg, my)
+		}
+	}
+}

@@ -2,6 +2,7 @@ package plugins
 
 import (
 	"encoding/json"
+	"regexp"
 	"testing"
 
 	"github.com/charlesng35/shellcn/sdk/plugin"
@@ -34,5 +35,71 @@ func TestAllPluginProjectionsMarshal(t *testing.T) {
 				t.Fatalf("projection does not marshal: %v", err)
 			}
 		})
+	}
+}
+
+var stateLikeKey = regexp.MustCompile(`(?i)(state|status|health|phase|reachab)`)
+
+// A status badge without severities renders every value as the same neutral
+// pill, so "failed" and "running" look alike.
+func TestStatusBadgesDeclareSeverities(t *testing.T) {
+	for _, p := range allTestPlugins(t) {
+		proj := plugintest.Projection(t, p)
+		for _, r := range proj.Resources {
+			for _, c := range r.Columns {
+				if c.Type == plugin.ColumnBadge && stateLikeKey.MatchString(c.Key) && len(c.Severities) == 0 {
+					t.Errorf("%s: %s column %q is a status badge without severities", proj.Name, r.Kind, c.Key)
+				}
+			}
+			for _, tab := range r.Detail.Tabs {
+				eachDetailField(tab, func(f plugin.ObjectDetailField) {
+					if f.Type == plugin.ColumnBadge && stateLikeKey.MatchString(f.Key) && len(f.Severities) == 0 {
+						t.Errorf("%s: %s detail field %q is a status badge without severities", proj.Name, r.Kind, f.Key)
+					}
+				})
+			}
+		}
+	}
+}
+
+// Connection header actions sit in a compact bar next to the scope filters;
+// an unlabelled coloured icon there reads as decoration.
+func TestHeaderActionsShowTheirLabel(t *testing.T) {
+	for _, p := range allTestPlugins(t) {
+		proj := plugintest.Projection(t, p)
+		byID := map[string]plugin.ProjectedAction{}
+		for _, a := range proj.Actions {
+			byID[a.ID] = a
+		}
+		for _, id := range proj.HeaderActions {
+			if a := byID[id]; a.IconOnly || a.Label == "" {
+				t.Errorf("%s: header action %q must show its label", proj.Name, id)
+			}
+		}
+	}
+}
+
+func eachDetailField(p plugin.Panel, fn func(plugin.ObjectDetailField)) {
+	configs := []plugin.PanelConfig{p.Config}
+	for _, v := range p.Variants {
+		configs = append(configs, v.Config)
+	}
+	for _, cfg := range configs {
+		switch c := cfg.(type) {
+		case plugin.ObjectDetailConfig:
+			for _, s := range c.Sections {
+				for _, f := range s.Fields {
+					fn(f)
+				}
+			}
+		case plugin.DashboardConfig:
+			for _, cell := range c.Cells {
+				eachDetailField(cell, fn)
+			}
+		case plugin.SplitConfig:
+			for _, sp := range c.Panels {
+				eachDetailField(sp.Panel, fn)
+			}
+		}
 	}
 }
