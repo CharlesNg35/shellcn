@@ -782,6 +782,43 @@ describe("ActionBar", () => {
     w.unmount();
   });
 
+  it("focuses the typed name, not the input form, for a critical action", async () => {
+    const restore: Action = {
+      id: "restore",
+      label: "Restore database",
+      routeId: "pg.database.restore",
+      method: "POST",
+      risk: RiskLevel.Destructive,
+      critical: true,
+      requiresConfirm: true,
+      input: {
+        groups: [
+          {
+            name: "Restore",
+            fields: [{ key: "snapshot", label: "Snapshot", type: "text" }],
+          },
+        ],
+      },
+    };
+    const w = mount(ActionBar, {
+      attachTo: document.body,
+      props: {
+        connectionId: "c1",
+        actions: [restore],
+        resource: { kind: "database", name: "sales", uid: "sales" },
+      },
+    });
+    await w.find("button").trigger("click");
+    await flushPromises();
+    await vi.waitFor(() => {
+      const label = [
+        ...document.body.querySelectorAll("[role=dialog] label"),
+      ].find((l) => l.textContent?.includes("to confirm")) as HTMLLabelElement;
+      expect(document.activeElement?.id).toBe(label.htmlFor);
+    });
+    w.unmount();
+  });
+
   it("cancels a typed confirmation without asking to discard it", async () => {
     const drop: Action = {
       id: "drop",
