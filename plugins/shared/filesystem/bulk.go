@@ -1,10 +1,8 @@
 package filesystem
 
 import (
-	"archive/zip"
 	"context"
 	"fmt"
-	"io"
 	"io/fs"
 	"path"
 	"strconv"
@@ -26,13 +24,6 @@ type Copier interface {
 type Chmodder interface {
 	Chmod(ctx context.Context, p string, mode fs.FileMode) error
 }
-
-// Bounds for the generic archive walk so a bad selection can't exhaust memory or
-// run unbounded.
-const (
-	archiveMaxEntries = 50000
-	archiveMaxBytes   = int64(2) << 30 // 2 GiB
-)
 
 func errUnsupported(op string) error {
 	return fmt.Errorf("%w: %s is not supported by this backend", plugin.ErrInvalidInput, op)
@@ -212,116 +203,4 @@ func (h handlers) chmod(rc *plugin.RequestContext) (any, error) {
 		}
 	}
 	return map[string]bool{"ok": true}, nil
-}
-
-// archive streams a zip built generically over the base Client (Stat/ReadDir/
-// Open), so it works for any backend without a capability.
-func (h handlers) archive(rc *plugin.RequestContext) (any, error) {
-	c, err := h.resolve(rc)
-	if err != nil {
-		return nil, err
-	}
-	var req pathsRequest
-	if err := rc.Bind(&req); err != nil {
-		return nil, err
-	}
-	paths, err := resolvePaths(req.Paths)
-	if err != nil {
-		return nil, err
-	}
-	pr, pw := io.Pipe()
-	name := archiveName(paths)
-	go func() {
-		zw := zip.NewWriter(pw)
-		w := &archiveWalker{ctx: rc.Ctx, client: c, zw: zw}
-		var werr error
-		for _, p := range paths {
-			if werr = w.add(p, path.Dir(p)); werr != nil {
-				break
-			}
-		}
-		if werr == nil {
-			werr = zw.Close()
-		} else {
-			_ = zw.Close()
-		}
-		_ = pw.CloseWithError(werr)
-	}()
-	return &plugin.Download{
-		Name: name,
-		MIME: "application/zip",
-		Size: -1,
-		Body: pr,
-	}, nil
-}
-
-func archiveName(paths []string) string {
-	if len(paths) == 1 {
-		return path.Base(paths[0]) + ".zip"
-	}
-	return "archive.zip"
-}
-
-type archiveWalker struct {
-	ctx     context.Context
-	client  Client
-	zw      *zip.Writer
-	entries int
-	bytes   int64
-}
-
-// add zips p (a file or directory tree). base is stripped so the zip holds names
-// relative to the selection root.
-func (w *archiveWalker) add(p, base string) error {
-	if err := w.ctx.Err(); err != nil {
-		return err
-	}
-	info, err := w.client.Stat(w.ctx, p)
-	if err != nil {
-		return mapClientError(w.client, err)
-	}
-	rel := zipName(p, base)
-	if rel == "" {
-		return nil
-	}
-	w.entries++
-	if w.entries > archiveMaxEntries {
-		return fmt.Errorf("%w: archive exceeds %d entries", plugin.ErrInvalidInput, archiveMaxEntries)
-	}
-	if info.IsDir() {
-		if _, err := w.zw.Create(rel + "/"); err != nil {
-			return err
-		}
-		children, err := w.client.ReadDir(w.ctx, p)
-		if err != nil {
-			return mapClientError(w.client, err)
-		}
-		for _, child := range children {
-			if err := w.add(joinRemote(p, child.Name()), base); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
-	w.bytes += info.Size()
-	if w.bytes > archiveMaxBytes {
-		return fmt.Errorf("%w: archive exceeds size limit", plugin.ErrInvalidInput)
-	}
-	f, err := w.client.Open(w.ctx, p)
-	if err != nil {
-		return mapClientError(w.client, err)
-	}
-	defer func() { _ = f.Close() }()
-	hw, err := w.zw.CreateHeader(&zip.FileHeader{Name: rel, Method: zip.Deflate, Modified: info.ModTime()})
-	if err != nil {
-		return err
-	}
-	_, err = io.Copy(hw, f)
-	return err
-}
-
-func zipName(p, base string) string {
-	rel := strings.TrimPrefix(p, strings.TrimSuffix(base, "/")+"/")
-	rel = strings.TrimPrefix(rel, "/")
-	return strings.TrimPrefix(rel, "./")
 }

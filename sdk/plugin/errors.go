@@ -13,4 +13,5 @@ var (
 	ErrUnavailable   = errors.New("unavailable")
 	ErrNotSupported  = errors.New("not supported")
 	ErrAlreadyExists = errors.New("already exists")
+	ErrTooLarge      = errors.New("too large")
 )

@@ -32,6 +32,9 @@ import (
 
 // Deps are the server's injected dependencies (wired once in cmd/server).
 type Deps struct {
+	// MaxUploadBytes overrides the per-request upload cap (plugin.MaxUploadBytes).
+	MaxUploadBytes int64
+
 	Plugins    *pluginregistry.Registry
 	Store      *store.Store
 	Sessions   *session.Manager
@@ -259,6 +262,8 @@ func (s *Server) routes() chi.Router {
 			}
 
 			pr.Post("/connections/{id}/tickets", s.handleMintTicket)
+			pr.Post("/connections/{id}/downloads", s.handleMintDownload)
+			pr.Get("/connections/{id}/downloads", s.handleDownload)
 			if s.deps.Enrollments != nil {
 				pr.Post("/connections/{id}/agent/enrollments", s.handleCreateEnrollment)
 				pr.Get("/connections/{id}/agent/state", s.handleAgentState)

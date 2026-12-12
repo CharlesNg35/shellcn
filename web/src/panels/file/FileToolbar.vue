@@ -63,6 +63,7 @@ const emit = defineEmits<{
   rename: [];
   delete: [];
   refresh: [];
+  "cancel-upload": [];
 }>();
 
 const mode = computed({
@@ -84,6 +85,8 @@ const hasContextActions = computed(
 
 const statusText = computed(() => {
   if (!props.uploadProgress) return props.statusLabel ?? "";
+  if (props.uploadProgress.processing)
+    return `${props.statusLabel ?? "Uploading"} · finishing on the server…`;
   if (props.uploadProgress.indeterminate)
     return props.statusLabel ?? "Uploading";
   return `${props.statusLabel ?? "Uploading"} · ${formatBytes(
@@ -93,7 +96,7 @@ const statusText = computed(() => {
 
 const uploadTitle = computed(() =>
   props.maxUploadBytes
-    ? `Upload files up to ${formatBytes(props.maxUploadBytes)} each`
+    ? `Upload files (up to ${formatBytes(props.maxUploadBytes)} per upload)`
     : "Upload files",
 );
 </script>
@@ -300,6 +303,15 @@ const uploadTitle = computed(() =>
         :value="uploadProgress.percent"
         :show-value="false"
         aria-label="Upload progress"
+      />
+      <Button
+        v-if="uploadProgress && !uploadProgress.processing"
+        type="button"
+        size="small"
+        text
+        severity="secondary"
+        label="Cancel upload"
+        @click="emit('cancel-upload')"
       />
     </div>
   </div>

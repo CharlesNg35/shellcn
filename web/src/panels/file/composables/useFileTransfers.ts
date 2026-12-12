@@ -1,6 +1,10 @@
-import { computed, ref } from "vue";
-import { routeURL, uploadFiles, type UploadProgress } from "@/api/dataSource";
-import { apiFetch } from "@/api/client";
+import { computed, onScopeDispose, ref } from "vue";
+import {
+  downloadRoute,
+  UploadCancelledError,
+  uploadFiles,
+  type UploadProgress,
+} from "@/api/dataSource";
 import { formatBytes } from "../fileTypes";
 import type { FileFeedback } from "./useFileFeedback";
 import type { FileRoutes } from "./useFileRoutes";
@@ -44,22 +48,37 @@ export function useFileTransfers(options: FileTransfersOptions) {
   const label = ref("");
   const warning = ref("");
 
+  let controller: AbortController | null = null;
+  onScopeDispose(() => controller?.abort());
+
   function validFiles(files: File[]): File[] | null {
     const maxBytes = maxUploadBytes.value ?? 0;
     if (maxBytes <= 0) return files;
     const oversized = files.filter((file) => file.size > maxBytes);
-    if (!oversized.length) return files;
-    warning.value = uploadSizeWarning(oversized, maxBytes);
-    return null;
+    if (oversized.length) {
+      warning.value = uploadSizeWarning(oversized, maxBytes);
+      return null;
+    }
+    const total = files.reduce((sum, file) => sum + file.size, 0);
+    if (total > maxBytes) {
+      warning.value = `These ${files.length} files add up to ${formatBytes(total)}; one upload can carry at most ${formatBytes(maxBytes)}. Upload them in smaller batches.`;
+      return null;
+    }
+    return files;
   }
 
   async function upload(files: File[]): Promise<void> {
     const routeId = routes.upload.value;
     if (!routeId || files.length === 0) return;
+    if (controller) {
+      warning.value =
+        "An upload is already running. Wait for it to finish or cancel it first.";
+      return;
+    }
     const accepted = validFiles(files);
     if (!accepted) return;
     warning.value = "";
-    const total = files.reduce((sum, file) => sum + file.size, 0);
+    const total = accepted.reduce((sum, file) => sum + file.size, 0);
     label.value =
       accepted.length === 1
         ? (accepted[0]?.name ?? "file")
@@ -70,6 +89,8 @@ export function useFileTransfers(options: FileTransfersOptions) {
       percent: 0,
       indeterminate: total <= 0,
     };
+    const current = new AbortController();
+    controller = current;
     try {
       await feedback.run(
         "upload",
@@ -82,6 +103,7 @@ export function useFileTransfers(options: FileTransfersOptions) {
             routes.params(options.cwd()),
             uploadFieldName.value,
             {
+              signal: current.signal,
               onProgress: (next) => {
                 progress.value = next;
               },
@@ -93,12 +115,20 @@ export function useFileTransfers(options: FileTransfersOptions) {
               ? "Uploaded 1 file."
               : `Uploaded ${accepted.length} files.`,
           after: options.afterUpload,
+          quiet: (e) => e instanceof UploadCancelledError,
         },
       );
     } finally {
+      if (controller === current) controller = null;
       progress.value = null;
       label.value = "";
     }
+  }
+
+  function cancelUpload(): void {
+    if (!controller) return;
+    controller.abort();
+    feedback.notifyInfo("Upload cancelled. Nothing was written.");
   }
 
   async function downloadArchive(paths: string[]): Promise<void> {
@@ -106,30 +136,19 @@ export function useFileTransfers(options: FileTransfersOptions) {
     if (!routeId || paths.length === 0) return;
     await feedback.run(
       "archive",
-      async () => {
-        const url = routeURL(
+      () =>
+        downloadRoute(
           options.connectionId(),
           routeId,
           routes.ctx.value,
           routes.baseParams(),
-        );
-        const res = await apiFetch(url, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ paths }),
-        });
-        const blob = await res.blob();
-        const href = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = href;
-        a.download =
-          paths.length === 1 ? `${baseName(paths[0]!)}.zip` : "archive.zip";
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        URL.revokeObjectURL(href);
+          { paths },
+          { onError: (e) => feedback.notifyError(e) },
+        ),
+      {
+        success:
+          "Preparing the archive. It downloads as soon as the server starts sending it.",
       },
-      { success: "Archive ready." },
     );
   }
 
@@ -141,6 +160,7 @@ export function useFileTransfers(options: FileTransfersOptions) {
     label,
     warning,
     upload,
+    cancelUpload,
     downloadArchive,
   };
 }

@@ -220,6 +220,11 @@ type FileBrowserRoutes struct {
 	Archive  string `json:"archive,omitempty"`
 }
 
+// MaxUploadBytes is the gateway's per-request upload cap. A file browser's
+// upload.maxBytes may lower it but never exceed it; the browser enforces it
+// before sending anything.
+const MaxUploadBytes int64 = 128 << 20
+
 // FileUploadConfig configures browser-to-backend uploads for a file browser.
 type FileUploadConfig struct {
 	RouteID   string `json:"routeId,omitempty"`

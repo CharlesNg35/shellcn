@@ -16,6 +16,8 @@ export type FilePanelOperation =
 export interface RunOptions {
   success?: string;
   after?: () => Promise<void> | void;
+  // Errors the caller already reported (e.g. a user cancel) skip the toast.
+  quiet?: (e: unknown) => boolean;
 }
 
 // Shared busy state + toast feedback so every file operation reports its
@@ -27,6 +29,10 @@ export function useFileFeedback() {
 
   function notifySuccess(detail: string): void {
     toast.add({ severity: "success", summary: "Files", detail, life: 2200 });
+  }
+
+  function notifyInfo(detail: string): void {
+    toast.add({ severity: "info", summary: "Files", detail, life: 3000 });
   }
 
   function notifyError(e: unknown): void {
@@ -51,7 +57,7 @@ export function useFileFeedback() {
       await options.after?.();
       return true;
     } catch (e) {
-      notifyError(e);
+      if (!options.quiet?.(e)) notifyError(e);
       return false;
     } finally {
       mutating.value = false;
@@ -59,7 +65,15 @@ export function useFileFeedback() {
     }
   }
 
-  return { toast, mutating, operation, notifySuccess, notifyError, run };
+  return {
+    toast,
+    mutating,
+    operation,
+    notifySuccess,
+    notifyInfo,
+    notifyError,
+    run,
+  };
 }
 
 export type FileFeedback = ReturnType<typeof useFileFeedback>;

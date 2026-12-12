@@ -353,6 +353,7 @@ watch(
       @rename="renameOpen = true"
       @delete="deleteOpen = true"
       @refresh="guardedLoadList(cwd)"
+      @cancel-upload="transfers.cancelUpload"
     />
 
     <div

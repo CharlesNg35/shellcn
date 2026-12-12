@@ -44,7 +44,7 @@ func ContainerFilesTab(prefix string) plugin.Panel {
 				Rename:   prefix + ".files.rename",
 				Delete:   prefix + ".files.delete",
 			},
-			Upload:   plugin.FileUploadConfig{RouteID: prefix + ".files.upload", FieldName: "files", Multiple: true},
+			Upload:   plugin.FileUploadConfig{RouteID: prefix + ".files.upload", FieldName: "files", Multiple: true, MaxBytes: plugin.MaxUploadBytes},
 			Writable: true,
 		},
 		VisibleWhen: WhenState("running"),

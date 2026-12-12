@@ -35,7 +35,7 @@ func podFilesTab() plugin.Panel {
 				Rename:   "kubernetes.pod.files.rename",
 				Delete:   "kubernetes.pod.files.delete",
 			},
-			Upload:   plugin.FileUploadConfig{RouteID: "kubernetes.pod.files.upload", FieldName: "files", Multiple: true},
+			Upload:   plugin.FileUploadConfig{RouteID: "kubernetes.pod.files.upload", FieldName: "files", Multiple: true, MaxBytes: plugin.MaxUploadBytes},
 			Writable: true,
 			Controls: []plugin.StreamControl{{
 				Param: "container", Label: "Container",

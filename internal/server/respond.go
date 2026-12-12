@@ -54,6 +54,8 @@ func statusFor(err error) int {
 		return http.StatusServiceUnavailable
 	case errors.Is(err, plugin.ErrNotSupported):
 		return http.StatusNotImplemented
+	case errors.Is(err, plugin.ErrTooLarge):
+		return http.StatusRequestEntityTooLarge
 	default:
 		return http.StatusInternalServerError
 	}

@@ -771,6 +771,9 @@ func checkPanelConfigRoutes(
 		checkRouteID(ctx+" routes.download", c.Routes.Download)
 		checkWriteRouteID(ctx+" routes.write", c.Routes.Write)
 		checkMultipartRouteID(ctx+" upload.routeId", c.Upload.RouteID)
+		if c.Upload.RouteID != "" && (c.Upload.MaxBytes <= 0 || c.Upload.MaxBytes > MaxUploadBytes) {
+			add("%s upload.maxBytes must be between 1 and %d", ctx, MaxUploadBytes)
+		}
 		checkWriteRouteID(ctx+" routes.mkdir", c.Routes.Mkdir)
 		checkWriteRouteID(ctx+" routes.rename", c.Routes.Rename)
 		checkWriteRouteID(ctx+" routes.delete", c.Routes.Delete)
