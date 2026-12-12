@@ -276,6 +276,47 @@ INSERT INTO %[1]s VALUES
 		}
 	})
 
+	t.Run("transactions opened without BEGIN are reported", func(t *testing.T) {
+		editor := openEditor(ctx, t, s, "")
+		expect := func(query string, want bool) {
+			t.Helper()
+			if frame := mustRun(t, editor, query); (frame["inTransaction"] == true) != want {
+				t.Fatalf("after %q: inTransaction = %v, want %v", query, frame["inTransaction"], want)
+			}
+		}
+		expect("SET autocommit = 0", false)
+		expect("SELECT COUNT(*) FROM "+table, true)
+		expect("COMMIT", false)
+		expect("SELECT 1", true)
+		expect("SET autocommit = 1", false)
+		expect("SELECT 1", false)
+		expect("XA START 'it_xa'", true)
+		expect("XA END 'it_xa'", true)
+		expect("XA ROLLBACK 'it_xa'", false)
+	})
+
+	t.Run("a deadlock clears the open transaction", func(t *testing.T) {
+		first, second := openEditor(ctx, t, s, ""), openEditor(ctx, t, s, "")
+		ids := []string{"18446744073709551615", "18446744073709551614"}
+		mustRun(t, first, "BEGIN; UPDATE "+table+" SET label = label WHERE id = "+ids[0])
+		mustRun(t, second, "BEGIN; UPDATE "+table+" SET label = label WHERE id = "+ids[1])
+		first.Send(sqldb.QueryRequest{Query: "UPDATE " + table + " SET label = label WHERE id = " + ids[1], RequestID: "wait", Confirm: true})
+		time.Sleep(300 * time.Millisecond)
+		victim := second.Request(sqldb.QueryRequest{Query: "UPDATE " + table + " SET label = label WHERE id = " + ids[0], Confirm: true})
+		waiter := first.Next()
+		if victim["error"] == nil {
+			victim, waiter = waiter, victim
+		}
+		if victim["error"] == nil || !strings.Contains(fmt.Sprint(victim["error"]), "eadlock") {
+			t.Fatalf("no deadlock: %v / %v", victim["error"], waiter["error"])
+		}
+		if victim["inTransaction"] == true {
+			t.Fatalf("the deadlock rolled the transaction back but it is still reported open: %#v", victim)
+		}
+		_ = first.Request(sqldb.QueryRequest{Query: "ROLLBACK"})
+		_ = second.Request(sqldb.QueryRequest{Query: "ROLLBACK"})
+	})
+
 	t.Run("closing the session closes the editor connection", func(t *testing.T) {
 		closing := connectIntegration(ctx, t, cfg, nil)
 		id := firstCell(mustRun(t, openEditor(ctx, t, closing, ""), "SELECT CONNECTION_ID()"))

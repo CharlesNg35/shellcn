@@ -289,6 +289,11 @@ func TestTransactionEffect(t *testing.T) {
 		{MySQLSyntax, "LOCK TABLES t READ", TxEnds},
 		{MySQLSyntax, "SELECT 1", TxNone},
 		{MySQLSyntax, "CREATE TEMPORARY TABLE t (a int)", TxNone},
+		{MySQLSyntax, "XA START 'x'", TxBegins},
+		{MySQLSyntax, "xa begin 'x'", TxBegins},
+		{MySQLSyntax, "XA END 'x'", TxNone},
+		{MySQLSyntax, "XA COMMIT 'x' ONE PHASE", TxEnds},
+		{MySQLSyntax, "XA ROLLBACK 'x'", TxEnds},
 	}
 	for _, tc := range cases {
 		if got := TransactionEffect(tc.syntax, tc.sql); got != tc.want {
