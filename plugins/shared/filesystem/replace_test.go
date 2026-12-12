@@ -2,6 +2,7 @@ package filesystem
 
 import (
 	"context"
+	"io"
 	"io/fs"
 	"os"
 	"path"
@@ -205,5 +206,60 @@ func TestEditorSaveThroughALinkItCannotReadStillKeepsTheLink(t *testing.T) {
 	}
 	if l.links["/app.conf"] != "/real.conf" || string(l.files["/real.conf"]) != "new" {
 		t.Fatalf("links = %v real = %q, want the target edited and the link kept", l.links, l.files["/real.conf"])
+	}
+}
+
+// lockedDirFS is a folder whose files may be rewritten but where no new file
+// may be created, like a 0555 folder holding a 0644 file.
+type lockedDirFS struct {
+	*memFS
+}
+
+func (l lockedDirFS) Filesystem() (Client, error) { return l, nil }
+
+func (l lockedDirFS) Write(ctx context.Context, p string, r io.Reader) error {
+	if _, ok := l.files[p]; !ok {
+		return os.ErrPermission
+	}
+	return l.memFS.Write(ctx, p, r)
+}
+
+func TestSavingInAFolderThatRefusesNewFilesWritesInPlace(t *testing.T) {
+	l := lockedDirFS{newMemFS()}
+	l.files["/app.conf"] = []byte("old")
+	if _, err := op(t, l, "write", map[string]string{"path": "/app.conf"}, map[string]any{"content": "new"}); err != nil {
+		t.Fatalf("editor save: %v", err)
+	}
+	if string(l.files["/app.conf"]) != "new" {
+		t.Fatalf("content = %q", l.files["/app.conf"])
+	}
+	if err := uploadFile(t, l, "/", "app.conf", "upload", true); err != nil {
+		t.Fatalf("overwrite upload: %v", err)
+	}
+	if string(l.files["/app.conf"]) != "upload" {
+		t.Fatalf("content = %q", l.files["/app.conf"])
+	}
+	noTempFiles(t, l.files)
+}
+
+func TestAFailedInPlaceCopyKeepsTheCompleteTempAndNamesIt(t *testing.T) {
+	o := &ownerFS{modeFS: &modeFS{memFS: newMemFS(), modes: map[string]fs.FileMode{}}, owners: map[string][2]int{"/app.conf": {999, 999}}}
+	o.files["/app.conf"] = []byte("old")
+	o.failWrite = func(p string) bool { return p == "/app.conf" }
+	err := uploadFile(t, o, "/", "app.conf", "complete", true)
+	if err == nil {
+		t.Fatal("a failed in-place copy must fail")
+	}
+	var kept string
+	for p, data := range o.files {
+		if strings.Contains(p, ".shellcn-") {
+			kept = p
+			if string(data) != "complete" {
+				t.Fatalf("kept copy = %q", data)
+			}
+		}
+	}
+	if kept == "" || !strings.Contains(err.Error(), path.Base(kept)) {
+		t.Fatalf("err = %v, kept = %q: want the complete copy kept and named", err, kept)
 	}
 }

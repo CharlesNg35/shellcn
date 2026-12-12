@@ -46,13 +46,16 @@ func putFile(ctx context.Context, c Client, dst string, existing os.FileInfo, wr
 	tmp := TempSibling(dst, TempSuffix)
 	if err := write(tmp, true); err != nil {
 		_ = c.Remove(ctx, tmp, false)
+		if errors.Is(mapClientError(c, err), plugin.ErrForbidden) && existing.Mode().IsRegular() && !isLink(existing) {
+			// The folder refuses new files but the file itself may be
+			// writable: rewrite it in place, as an editor does.
+			return write(dst, false)
+		}
 		return err
 	}
 	keepMode(ctx, c, tmp, existing)
 	if !keepOwner(ctx, c, tmp, existing) {
-		err := copyInPlace(ctx, c, tmp, dst)
-		_ = c.Remove(ctx, tmp, false)
-		return err
+		return copyInPlace(ctx, c, tmp, dst)
 	}
 	if err := replaceEntry(ctx, c, tmp, dst); err != nil {
 		_ = c.Remove(ctx, tmp, false)
@@ -82,18 +85,22 @@ func keepOwner(ctx context.Context, c Client, p string, existing os.FileInfo) bo
 	return ch.Chown(ctx, p, uid, gid) == nil
 }
 
-// copyInPlace writes the finished temporary copy over dst itself. The file
-// keeps its owner and inode; the content is already complete, so only a
-// connection lost during this copy can leave it partial.
+// copyInPlace writes the finished temporary copy over dst itself, so the file
+// keeps its owner and inode. A failure part-way (lost connection, full disk,
+// quota) can leave dst partial, so the complete copy is then kept and named.
 func copyInPlace(ctx context.Context, c Client, tmp, dst string) error {
 	src, err := c.Open(ctx, tmp)
 	if err != nil {
+		_ = c.Remove(ctx, tmp, false)
 		return mapClientError(c, err)
 	}
-	defer func() { _ = src.Close() }()
-	if err := c.Write(ctx, dst, src); err != nil {
-		return mapClientError(c, err)
+	err = c.Write(ctx, dst, src)
+	_ = src.Close()
+	if err != nil {
+		return fmt.Errorf("%w: %s could not be rewritten (%v); the complete new content is kept as %s in the same folder",
+			plugin.ErrUnavailable, path.Base(dst), err, path.Base(tmp))
 	}
+	_ = c.Remove(ctx, tmp, false)
 	return nil
 }
 
