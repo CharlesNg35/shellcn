@@ -184,7 +184,13 @@ function setErrors(list: FieldError[]): void {
   errors.value = next;
 }
 
-function onSubmit(): void {
+interface Validated {
+  value: Record<string, unknown>;
+  preserveCredentials: string[];
+  valid: boolean;
+}
+
+function runValidation(): Validated {
   submitted.value = true;
   const preserveCredentials: string[] = [];
   const { value, errors: found } = collectSchema(
@@ -199,7 +205,22 @@ function onSubmit(): void {
   );
   for (const check of checks.values()) found.push(...check());
   setErrors(found);
-  if (found.length) {
+  return {
+    value: value as Record<string, unknown>,
+    preserveCredentials,
+    valid: found.length === 0,
+  };
+}
+
+// validate shows every field error without submitting, so a host form can
+// report its own fields together with the schema's.
+function validate(): boolean {
+  return runValidation().valid;
+}
+
+function onSubmit(): void {
+  const { value, preserveCredentials, valid } = runValidation();
+  if (!valid) {
     void nextTick(() => focusFirstInvalid(formEl.value));
     return;
   }
@@ -226,7 +247,7 @@ function onKeydown(event: KeyboardEvent): void {
   onSubmit();
 }
 
-defineExpose({ submit: onSubmit, showErrors, isDirty, markClean });
+defineExpose({ submit: onSubmit, validate, showErrors, isDirty, markClean });
 </script>
 
 <template>
