@@ -19,6 +19,7 @@ export interface RemoteDesktopConnectOptions {
   url: string;
   config: Partial<RemoteDesktopPanelConfig>;
   hooks: RemoteDesktopHooks;
+  signal?: AbortSignal;
 }
 
 export interface RemoteDesktopSession {

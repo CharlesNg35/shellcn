@@ -42,6 +42,7 @@ const container = ref<HTMLElement | null>(null);
 const resumeRecording = ref(false);
 let remoteSession: RemoteDesktopSession | null = null;
 let activeRun = 0;
+let runAbort: AbortController | null = null;
 let unregisterConnectionCleanup: (() => void) | undefined;
 let disposed = false;
 
@@ -122,6 +123,8 @@ async function stopDesiredRecording(): Promise<void> {
 
 function disconnectRemote(): void {
   activeRun += 1;
+  runAbort?.abort();
+  runAbort = null;
   budget.unregister(budgetKey);
   void recorder.stop();
   const current = remoteSession;
@@ -209,6 +212,8 @@ async function connectRemote(): Promise<void> {
   }
   disconnectRemote();
   const run = ++activeRun;
+  const abort = new AbortController();
+  runAbort = abort;
   status.value = "connecting";
   loaded.value = false;
   try {
@@ -225,6 +230,7 @@ async function connectRemote(): Promise<void> {
       target: container.value,
       url: stream.url,
       config: remoteConfig.value ?? {},
+      signal: abort.signal,
       hooks: {
         status: (nextStatus) => {
           void handleEngineStatus(run, nextStatus);

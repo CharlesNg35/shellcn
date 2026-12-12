@@ -19,6 +19,7 @@ export async function connectNoVNCDesktop({
   url,
   config,
   hooks,
+  signal,
 }: RemoteDesktopConnectOptions): Promise<RemoteDesktopSession> {
   const mod = await import("@novnc/novnc");
   const RFB = mod.default as new (
@@ -26,6 +27,7 @@ export async function connectNoVNCDesktop({
     urlOrSocket: string | WebSocket,
     opts?: Record<string, unknown>,
   ) => RfbLike;
+  signal?.throwIfAborted();
 
   const socket = new WebSocket(url, ["binary"]);
   socket.binaryType = "arraybuffer";
