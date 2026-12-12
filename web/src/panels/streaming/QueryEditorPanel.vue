@@ -16,6 +16,7 @@ import StreamStatusBar from "./StreamStatusBar.vue";
 import { useTheme } from "@/composables/useTheme";
 import type { CodeMirrorCompletion, CodeMirrorEditor } from "@/codemirror";
 import { useDirtyGuard } from "../shared/useDirtyGuard";
+import { useViewDirty } from "@/composables/viewDirty";
 import { useAliveGuard } from "@/composables/panelLifecycle";
 import { instanceStreamSuffix } from "../shared/streamInstance";
 
@@ -198,6 +199,7 @@ const { confirmBeforeDiscard } = useDirtyGuard({
   header: "Discard unsaved query changes?",
   message: "The current query has unsaved changes. Discard them and continue?",
 });
+useViewDirty(queryDirty);
 
 // Export the current result set — only when the plugin opts in via the manifest.
 const exportMenu = ref<{ toggle: (event: Event) => void } | null>(null);

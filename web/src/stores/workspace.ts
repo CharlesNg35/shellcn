@@ -62,6 +62,21 @@ export const useWorkspaceStore = defineStore("workspace", () => {
   const connected = ref<Record<string, boolean>>({});
   const connectedOrder = ref<string[]>([]);
   let activationClock = 0;
+  // Set by the mounted workspace: whether a view holds unsaved changes. Such a
+  // view is never closed implicitly (tab cap, preview replacement).
+  const dirtyChecks = new Map<string, (viewId: string) => boolean>();
+
+  function setDirtyCheck(
+    id: string,
+    check: ((viewId: string) => boolean) | null,
+  ): void {
+    if (check) dirtyChecks.set(id, check);
+    else dirtyChecks.delete(id);
+  }
+
+  function isDirty(id: string, viewId: string): boolean {
+    return dirtyChecks.get(id)?.(viewId) ?? false;
+  }
 
   function touch(v: OpenView | undefined): void {
     if (!v) return;
@@ -69,13 +84,18 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     v.lastActive = activationClock;
   }
 
-  // Closes least recently used tabs beyond the cap; the active and pinned tabs
-  // are never closed, and the user is told which tab went away.
-  function enforceViewLimit(c: ConnectionView): void {
+  // Closes least recently used tabs beyond the cap; the active, pinned and
+  // unsaved tabs are never closed, and the user is told which tab went away.
+  function enforceViewLimit(id: string, c: ConnectionView): void {
     while (c.views.length > KEEP_ALIVE_WORKBENCH_TABS_MAX) {
       let victim = -1;
       c.views.forEach((candidate, idx) => {
-        if (candidate.id === c.activeViewId || candidate.pinned) return;
+        if (
+          candidate.id === c.activeViewId ||
+          candidate.pinned ||
+          isDirty(id, candidate.id)
+        )
+          return;
         if (
           victim < 0 ||
           (candidate.lastActive ?? 0) < (c.views[victim].lastActive ?? 0)
@@ -162,7 +182,7 @@ export const useWorkspaceStore = defineStore("workspace", () => {
       c.views.push({ ...v, preview: false });
     c.activeViewId = v.id;
     touch(c.views.find((x) => x.id === v.id));
-    enforceViewLimit(c);
+    enforceViewLimit(id, c);
   }
 
   function openPreviewView(id: string, v: OpenView): void {
@@ -175,11 +195,14 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     }
     const previewIdx = c.views.findIndex((x) => x.preview && !x.pinned);
     const preview: OpenView = { ...v, preview: true };
-    if (previewIdx >= 0) c.views.splice(previewIdx, 1, preview);
+    if (previewIdx >= 0 && isDirty(id, c.views[previewIdx].id)) {
+      c.views[previewIdx].preview = false;
+      c.views.push(preview);
+    } else if (previewIdx >= 0) c.views.splice(previewIdx, 1, preview);
     else c.views.push(preview);
     c.activeViewId = v.id;
     touch(c.views.find((x) => x.id === v.id));
-    enforceViewLimit(c);
+    enforceViewLimit(id, c);
   }
 
   function pinView(id: string, viewId: string): void {
@@ -312,6 +335,7 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     pinView,
     togglePinned,
     closeView,
+    setDirtyCheck,
     activateView,
     setViews,
     activeView,
