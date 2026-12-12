@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import Button from "primevue/button";
 import FileUpload from "primevue/fileupload";
 import type { FileUploadUploaderEvent } from "primevue/fileupload";
 import IconField from "primevue/iconfield";
 import InputIcon from "primevue/inputicon";
 import InputText from "primevue/inputtext";
+import Menu from "primevue/menu";
+import type { MenuItem } from "primevue/menuitem";
 import ProgressBar from "primevue/progressbar";
 import Select from "primevue/select";
 import SelectButton from "primevue/selectbutton";
@@ -36,6 +38,42 @@ const searchClass = cn(searchInputClass, "h-7 py-1 pl-8 pr-7 text-xs");
 function toggleSortDir(): void {
   sortDir.value = sortDir.value === "asc" ? "desc" : "asc";
 }
+
+// Narrow panels fold sorting and refresh into one menu instead of wrapping
+// the toolbar onto a second row.
+const moreMenu = ref<InstanceType<typeof Menu> | null>(null);
+const moreItems = computed<MenuItem[]>(() => [
+  {
+    label: "Sort by",
+    items: sortOptions.map((o) => ({
+      label: o.label,
+      icon: sortKey.value === o.value ? "check" : "",
+      command: () => (sortKey.value = o.value as FileSortKey),
+    })),
+  },
+  {
+    label: "Order",
+    items: [
+      {
+        label: "Ascending",
+        icon: sortDir.value === "asc" ? "check" : "",
+        command: () => (sortDir.value = "asc"),
+      },
+      {
+        label: "Descending",
+        icon: sortDir.value === "desc" ? "check" : "",
+        command: () => (sortDir.value = "desc"),
+      },
+    ],
+  },
+  { separator: true },
+  {
+    label: "Refresh",
+    icon: "refresh-cw",
+    disabled: props.loading || props.mutating,
+    command: () => emit("refresh"),
+  },
+]);
 
 const props = defineProps<{
   viewMode: "split" | "grid";
@@ -220,7 +258,7 @@ const uploadTitle = computed(() =>
           </Button>
         </IconField>
 
-        <div class="flex items-center gap-1">
+        <div class="flex items-center gap-1 @max-3xl:hidden">
           <div class="w-32 @sm:w-40">
             <Select
               v-model="sortKey"
@@ -255,6 +293,7 @@ const uploadTitle = computed(() =>
           type="button"
           severity="secondary"
           size="small"
+          class="@max-3xl:hidden"
           title="Refresh folder"
           aria-label="Refresh folder"
           :disabled="loading || mutating"
@@ -268,6 +307,34 @@ const uploadTitle = computed(() =>
             />
           </template>
         </Button>
+
+        <Button
+          type="button"
+          severity="secondary"
+          size="small"
+          class="@3xl:hidden"
+          title="Sort and refresh"
+          aria-label="More file actions"
+          aria-haspopup="true"
+          @click="moreMenu?.toggle($event)"
+        >
+          <template #icon>
+            <AppIcon
+              :icon="{ type: 'lucide', value: 'ellipsis' }"
+              :size="15"
+            />
+          </template>
+        </Button>
+        <Menu ref="moreMenu" :model="moreItems" popup>
+          <template #itemicon="{ item }">
+            <AppIcon
+              v-if="item.icon"
+              :icon="{ type: 'lucide', value: item.icon as string }"
+              :size="14"
+            />
+            <span v-else class="inline-block w-3.5" aria-hidden="true" />
+          </template>
+        </Menu>
 
         <SelectButton
           v-model="mode"
