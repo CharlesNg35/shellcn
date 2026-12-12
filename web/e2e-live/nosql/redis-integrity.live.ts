@@ -116,6 +116,9 @@ test("an invalid edit is refused and a valid one keeps the key's TTL", async ({
   page,
 }) => {
   await openKey(page, "live:ttl");
+  await expect(main(page).locator(".cm-content").last()).toContainText(
+    /"a":\s*"1"/,
+  );
   await replaceValue(page, '{"a": "2",}');
   await main(page).getByRole("button", { name: "Save" }).click();
   await expect(main(page).getByText(/not valid JSON/)).toBeVisible();
