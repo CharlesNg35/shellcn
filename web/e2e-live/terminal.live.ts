@@ -9,7 +9,9 @@ import {
 import {
   closeFind,
   expectShellPrints,
+  pasteIntoTerminal,
   terminal,
+  terminalOutputHold,
   terminalFind,
   typeInTerminal,
   waitConnected,
@@ -152,6 +154,36 @@ test("Ctrl+C stops a flood while output is paused", async ({ page }) => {
   await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
   await expectShellPrints(page, "flood-stopped-8");
   expect(control).toContain("resume");
+});
+
+test("takes a paste larger than the input backlog while output is paused", async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  const output = await terminalOutputHold(page);
+  await page.reload();
+  await openConnection(page, name);
+  await waitConnected(page);
+
+  // With output held, the flood stalls the shell before anything reads the
+  // paste; past what SSH and the PTY hold, 8 MiB overfills the server's
+  // 4 MiB input queue. head then counts what actually reached the shell.
+  const bytes = 8 << 20;
+  output.hold();
+  await typeInTerminal(
+    page,
+    `yes flood-before-paste | head -n 100000; head -c ${bytes} > /dev/null; echo pasted-$((6*7))`,
+  );
+  await pasteIntoTerminal(page, bytes, 128);
+  await page.waitForTimeout(3_000);
+  output.release();
+
+  await expect(async () => {
+    await expectShellPrints(page, "pasted-42");
+  }).toPass({ timeout: 180_000 });
+  await expect(page.locator('[data-test="terminal-status"]')).toHaveText(
+    "Connected",
+  );
 });
 
 test("reconnects after the shell exits", async ({ page }) => {

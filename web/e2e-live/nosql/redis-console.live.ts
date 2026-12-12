@@ -1,7 +1,13 @@
 import type { Page } from "@playwright/test";
 import { createLiveConnection } from "../connections";
 import { expect, openConnection, test } from "../fixtures";
-import { closeFind, terminal, waitConnected } from "../terminal-helpers";
+import {
+  closeFind,
+  pasteIntoTerminal,
+  terminal,
+  terminalOutputHold,
+  waitConnected,
+} from "../terminal-helpers";
 
 let name = "";
 
@@ -72,6 +78,33 @@ test("cancels the line on Ctrl+C like a shell and keeps the console open", async
   // The cancelled line stays visible with ^C and was never sent.
   expect(await matchCount(page, "never-run^C")).toBe(1);
   expect(await matchCount(page, "never-run")).toBe(1);
+  await expect(page.locator('[data-test="terminal-status"]')).toHaveText(
+    "Connected",
+  );
+});
+
+test("takes a paste larger than the input backlog", async ({ page }) => {
+  test.setTimeout(240_000);
+  const output = await terminalOutputHold(page);
+  await openConsole(page);
+
+  // With output held, the console stalls mid-reply, so nothing reads the
+  // paste and it overfills the server's input queue; the session must slow
+  // down, not end.
+  output.hold();
+  await page.keyboard.type("HGETALL big:hash");
+  await page.keyboard.press("Enter");
+  await pasteIntoTerminal(page, 5 << 20);
+  await page.keyboard.press("Control+C");
+  await page.waitForTimeout(3_000);
+  output.release();
+
+  // The cancel and this command queue behind the whole paste.
+  await page.keyboard.type("ECHO alive-after-paste");
+  await page.keyboard.press("Enter");
+  await expect
+    .poll(() => matchCount(page, "alive-after-paste"), { timeout: 180_000 })
+    .toBe(2);
   await expect(page.locator('[data-test="terminal-status"]')).toHaveText(
     "Connected",
   );

@@ -30,24 +30,33 @@ test.afterAll(async () => {
   await browser?.close();
 });
 
+interface Copy {
+  text: string;
+  focused: string;
+}
+
 async function insecurePage(): Promise<{
   page: Page;
+  copies: () => Promise<Copy[]>;
   copied: () => Promise<string[]>;
 }> {
   const context = await browser.newContext({
     baseURL: `http://${insecureHost}:${live.serverPort}`,
     viewport: { width: 1440, height: 900 },
   });
+  // Records what a copy hands the clipboard and which element had focus then.
   await context.addInitScript(() => {
-    const copies: string[] = [];
-    (window as unknown as { copies: string[] }).copies = copies;
-    const exec = document.execCommand.bind(document);
-    document.execCommand = (command: string, ...rest: unknown[]) => {
-      if (command === "copy") {
-        const el = document.activeElement as HTMLTextAreaElement | null;
-        copies.push(el?.value ?? "");
+    const copies: { text: string; focused: string }[] = [];
+    (window as unknown as { copies: typeof copies }).copies = copies;
+    const setData = DataTransfer.prototype.setData;
+    DataTransfer.prototype.setData = function (type: string, data: string) {
+      if (type === "text/plain") {
+        copies.push({
+          text: data,
+          focused: document.activeElement?.className ?? "",
+        });
       }
-      return exec(command, ...(rest as [boolean?, string?]));
+      return setData.call(this, type, data);
     };
   });
   const page = await context.newPage();
@@ -59,10 +68,12 @@ async function insecurePage(): Promise<{
   const addConnection = page.getByRole("button", { name: "Add connection" });
   await remindLater.or(addConnection).first().waitFor();
   if (await remindLater.isVisible()) await remindLater.click();
+  const copies = () =>
+    page.evaluate(() => (window as unknown as { copies: Copy[] }).copies);
   return {
     page,
-    copied: () =>
-      page.evaluate(() => (window as unknown as { copies: string[] }).copies),
+    copies,
+    copied: async () => (await copies()).map((c) => c.text),
   };
 }
 
@@ -80,7 +91,7 @@ function including(text: string) {
 }
 
 test("copies terminal text on a plain-HTTP page", async () => {
-  const { page, copied } = await insecurePage();
+  const { page, copies, copied } = await insecurePage();
   expect(await page.evaluate(() => window.isSecureContext)).toBe(false);
   await openConnection(page, name);
   await waitConnected(page);
@@ -95,6 +106,13 @@ test("copies terminal text on a plain-HTTP page", async () => {
     .poll(async () => including("copy-me-42")(await copied()))
     .toBe(true);
   await expect(page.getByText("Copied", { exact: true })).toBeVisible();
+  // Copying must not pull focus off the terminal: apps with focus reporting
+  // (vim, tmux) would see a focus-out and focus-in on every copy.
+  expect((await copies()).map((c) => c.focused)).toEqual(
+    (await copies()).map(() =>
+      expect.stringContaining("xterm-helper-textarea"),
+    ),
+  );
 
   // Toolbar button.
   const before = (await copied()).length;
@@ -123,5 +141,9 @@ test("copies terminal text on a plain-HTTP page", async () => {
       including("picked-81")((await copied()).slice(beforeSelect)),
     )
     .toBe(true);
+  const onSelect = (await copies()).slice(beforeSelect);
+  for (const copy of onSelect) {
+    expect(copy.focused).toContain("xterm-helper-textarea");
+  }
   await page.context().close();
 });
