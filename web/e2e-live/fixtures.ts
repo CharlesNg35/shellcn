@@ -39,14 +39,16 @@ export type FieldValue =
   | { select: string }
   | { toggle: boolean };
 
-async function fieldControl(scope: Locator, key: string): Promise<Locator> {
-  const byId = scope.locator(`#field-${key}`);
-  if (await byId.count()) return byId;
-  // Controls without an id (toggles) are reached through their labelled field.
-  return scope
-    .locator(`label[for="field-${key}"]`)
-    .locator("xpath=..")
-    .getByRole("switch");
+export async function fieldControl(
+  scope: Locator,
+  key: string,
+): Promise<Locator> {
+  const wrapper = scope.locator(`[data-field-path="${key}"]`).first();
+  const id = await wrapper.locator("label[for]").first().getAttribute("for");
+  const byId = id ? scope.locator(`[id="${id}"]`) : null;
+  if (byId && (await byId.count())) return byId;
+  // Toggles render the id on a hidden input; reach them through their role.
+  return wrapper.getByRole("switch");
 }
 
 async function fillField(
