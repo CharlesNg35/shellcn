@@ -34,6 +34,7 @@ import StreamStatusBar from "./StreamStatusBar.vue";
 import DesktopToolbar from "./remoteDesktop/DesktopToolbar.vue";
 import { useDesktopControls } from "./remoteDesktop/useDesktopControls";
 import { ESCAPE_CHORD_LABEL } from "./remoteDesktop/useEscapeChord";
+import { useRecordingFeedback } from "./remoteDesktop/useRecordingFeedback";
 
 const props = defineProps<PanelProps>();
 
@@ -95,7 +96,8 @@ const streamRef = computed(() => ({
   }),
 }));
 
-const recorder = useDesktopRecorder(props.connectionId, streamRef.value);
+const recorder = useDesktopRecorder(props.connectionId, streamRef);
+useRecordingFeedback(recorder.recording, recorder.failed);
 
 function findCanvas():
   | (HTMLCanvasElement & { captureStream(): MediaStream })

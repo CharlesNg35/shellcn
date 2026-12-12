@@ -1,4 +1,4 @@
-import { ref } from "vue";
+import { ref, toValue, type MaybeRefOrGetter } from "vue";
 import { recordingsApi, type StreamRef } from "../api/recordings";
 
 const MIME = "video/webm";
@@ -121,7 +121,10 @@ function startCursorCompositor(
 // useDesktopRecorder captures a remote-desktop canvas to WebM via MediaRecorder
 // and streams it as ordered chunks without retaining them; the server seals the
 // WebM duration at finalize. The result is non-authoritative (browser capture).
-export function useDesktopRecorder(connectionId: string, streamRef: StreamRef) {
+export function useDesktopRecorder(
+  connectionId: string,
+  streamRef: MaybeRefOrGetter<StreamRef>,
+) {
   const recording = ref(false);
   const failed = ref(false);
   let recorder: MediaRecorder | null = null;
@@ -154,10 +157,11 @@ export function useDesktopRecorder(connectionId: string, streamRef: StreamRef) {
       failed.value = true;
       return false;
     }
+    failed.value = false;
     try {
       const rec = await recordingsApi.startDesktop(
         connectionId,
-        streamRef,
+        toValue(streamRef),
         "webm_canvas",
       );
       recordingID = rec.id;
