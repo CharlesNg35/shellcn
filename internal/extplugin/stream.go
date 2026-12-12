@@ -38,6 +38,6 @@ func (g *grpcPlugin) stream(rc *plugin.RequestContext, browser plugin.ClientStre
 		case <-stop:
 		}
 	}()
-	grpcplugin.Bridge(browser, conn)
+	grpcplugin.Bridge(plugin.UnguardLogStream(browser), conn)
 	return nil
 }

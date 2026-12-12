@@ -73,12 +73,7 @@ func LogsStream(rc *plugin.RequestContext, client plugin.ClientStream) error {
 		}
 		return err
 	}
-	var mu sync.Mutex
-	write := func(b []byte) (int, error) {
-		mu.Lock()
-		defer mu.Unlock()
-		return client.Write(b)
-	}
+	out := &sharedLog{client: client}
 	var wg sync.WaitGroup
 	for _, c := range containers {
 		opts := *base
@@ -92,11 +87,11 @@ func LogsStream(rc *plugin.RequestContext, client plugin.ClientStream) error {
 				if base.Previous && previousUnavailable(err) {
 					msg = "no previous logs (container has not restarted)"
 				}
-				_, _ = write(plugin.LogNotice("[%s] %s", container, msg))
+				out.notice("[%s] %s", container, msg)
 				return
 			}
 			defer func() { _ = stream.Close() }()
-			_ = copyPrefixedLog(rc.Ctx, write, stream, "["+container+"] ")
+			_ = copyPrefixedLog(rc.Ctx, out.Write, stream, "["+container+"] ")
 		}(c, opts)
 	}
 	wg.Wait()
@@ -150,12 +145,7 @@ func WorkloadLogsStream(rc *plugin.RequestContext, client plugin.ClientStream) e
 		}
 	}
 
-	var mu sync.Mutex
-	write := func(p []byte) (int, error) {
-		mu.Lock()
-		defer mu.Unlock()
-		return client.Write(p)
-	}
+	out := &sharedLog{client: client}
 
 	var wg sync.WaitGroup
 	for _, target := range targets {
@@ -166,11 +156,11 @@ func WorkloadLogsStream(rc *plugin.RequestContext, client plugin.ClientStream) e
 			defer wg.Done()
 			stream, err := s.Clientset().CoreV1().Pods(o.GetNamespace()).GetLogs(podName, &opts).Stream(rc.Ctx)
 			if err != nil {
-				_, _ = write(plugin.LogNotice("[%s/%s] %s", podName, containerName, apiErr(err)))
+				out.notice("[%s/%s] %s", podName, containerName, apiErr(err))
 				return
 			}
 			defer func() { _ = stream.Close() }()
-			_ = copyPrefixedLog(rc.Ctx, write, stream, "["+podName+"/"+containerName+"] ")
+			_ = copyPrefixedLog(rc.Ctx, out.Write, stream, "["+podName+"/"+containerName+"] ")
 		}(target.pod, target.container, opts)
 	}
 	wg.Wait()
@@ -339,4 +329,22 @@ func copyPrefixedLog(ctx context.Context, write func([]byte) (int, error), src i
 			return err
 		}
 	}
+}
+
+// sharedLog serializes the writes of a stream's fanned-out sources.
+type sharedLog struct {
+	mu     sync.Mutex
+	client plugin.ClientStream
+}
+
+func (l *sharedLog) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.client.Write(p)
+}
+
+func (l *sharedLog) notice(format string, args ...any) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	_ = plugin.WriteLogNotice(l.client, format, args...)
 }

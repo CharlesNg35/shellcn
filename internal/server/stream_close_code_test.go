@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+
+	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
 // A stream that fails for a client-side reason closes with 4000 + the HTTP
@@ -68,5 +70,29 @@ func TestLogStreamDeliversThePartialLineWhenTheServerRestarts(t *testing.T) {
 	}
 	if status := websocket.CloseStatus(err); status != websocket.StatusGoingAway {
 		t.Fatalf("close status = %d (%v), want going away", status, err)
+	}
+}
+
+func TestLogStreamOnlyLetsThePluginWriteNotices(t *testing.T) {
+	h := newHarness(t)
+	tok := h.mintTicket(t, "op", "c-internal", "internal.noticelogs", nil)
+	c, err := h.dialWS(t, "op", "/api/connections/c-internal/x/internal.noticelogs?ticket="+tok)
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	defer func() { _ = c.CloseNow() }()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	var got strings.Builder
+	for {
+		_, data, err := c.Read(ctx)
+		if err != nil {
+			break
+		}
+		got.Write(data)
+	}
+	want := "No pods found (forged)\nredrawn\npartial\n" + plugin.LogNoticeMark + "No pods found for deployment/web.\n"
+	if got.String() != want {
+		t.Fatalf("frames = %q, want %q", got.String(), want)
 	}
 }

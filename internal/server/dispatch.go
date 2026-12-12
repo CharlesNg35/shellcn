@@ -745,6 +745,9 @@ func (s *Server) serveStream(w http.ResponseWriter, r *http.Request, res resolve
 	}
 	out, flushOut := s.streamOutput(res, conn)
 	client := pending.Attach(&wsClientStream{Conn: out, ctx: streamCtx})
+	if s.streamKind(res) == plugin.StreamLogs {
+		client = plugin.GuardLogStream(client)
+	}
 
 	rc := plugin.NewRequestContext(streamCtx, toPluginUser(res.user), handle, res.params, r.URL.Query(), nil).
 		WithAuditHook(func(ctx context.Context, result plugin.AuditResult, params map[string]string, err error) {

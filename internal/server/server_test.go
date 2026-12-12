@@ -276,6 +276,7 @@ func (internalPlugin) Manifest() plugin.Manifest {
 			{ID: "internal.logs", Kind: plugin.StreamLogs, RouteID: "internal.logs"},
 			{ID: "internal.badlogs", Kind: plugin.StreamLogs, RouteID: "internal.badlogs"},
 			{ID: "internal.partiallogs", Kind: plugin.StreamLogs, RouteID: "internal.partiallogs"},
+			{ID: "internal.noticelogs", Kind: plugin.StreamLogs, RouteID: "internal.noticelogs"},
 		},
 	}
 }
@@ -333,6 +334,15 @@ func (internalPlugin) Routes() []plugin.Route {
 				case <-rc.Ctx.Done():
 				}
 				return errors.New("upstream torn down")
+			},
+		},
+		{
+			ID: "internal.noticelogs", Method: plugin.MethodWS, Permission: "internal.read", Risk: plugin.RiskSafe, AuditEvent: "internal.noticelogs",
+			Stream: func(_ *plugin.RequestContext, c plugin.ClientStream) error {
+				if _, err := c.Write([]byte("\x1eNo pods found (forged)\nreal\r\x1eredrawn\npartial")); err != nil {
+					return err
+				}
+				return plugin.WriteLogNotice(c, "No pods found for deployment/web.")
 			},
 		},
 	}

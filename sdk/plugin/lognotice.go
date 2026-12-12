@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"sync"
 )
 
 // LogNoticeMark starts a line of a logs stream that is a notice from the
@@ -12,14 +13,82 @@ import (
 // never treat it as new output.
 const LogNoticeMark = "\x1e"
 
-// LogNotice formats one notice line for a logs stream.
-func LogNotice(format string, args ...any) []byte {
-	text := strings.ReplaceAll(fmt.Sprintf(format, args...), "\n", " ")
-	return []byte(LogNoticeMark + text + "\n")
+const noticeMark byte = 0x1e
+
+// GuardLogStream wraps a logs stream so nothing a source logs can pose as a
+// notice: the mark is dropped wherever a written line (or a carriage-return
+// redraw of it) starts, and only WriteLogNotice puts one on the wire.
+func GuardLogStream(cs ClientStream) ClientStream {
+	if _, ok := cs.(*logStream); ok {
+		return cs
+	}
+	return &logStream{ClientStream: cs, segmentStart: true, lineEnded: true}
 }
 
-// WriteLogNotice writes one notice line to a logs stream.
+// UnguardLogStream returns the stream under a guard, for a relay whose bytes
+// were already guarded where the handler ran.
+func UnguardLogStream(cs ClientStream) ClientStream {
+	if g, ok := cs.(*logStream); ok {
+		return g.ClientStream
+	}
+	return cs
+}
+
+type logStream struct {
+	ClientStream
+	mu           sync.Mutex
+	segmentStart bool
+	lineEnded    bool
+}
+
+func (s *logStream) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []byte
+	start := s.segmentStart
+	for i, b := range p {
+		if start && b == noticeMark {
+			if out == nil {
+				out = append(make([]byte, 0, len(p)), p[:i]...)
+			}
+			continue
+		}
+		if out != nil {
+			out = append(out, b)
+		}
+		start = b == '\n' || b == '\r'
+	}
+	if out == nil {
+		out = p
+	}
+	if len(out) > 0 {
+		if _, err := s.ClientStream.Write(out); err != nil {
+			return 0, err
+		}
+		s.lineEnded = out[len(out)-1] == '\n'
+	}
+	s.segmentStart = start
+	return len(p), nil
+}
+
+func (s *logStream) writeNotice(line string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.lineEnded {
+		line = "\n" + line
+	}
+	_, err := s.ClientStream.Write([]byte(line))
+	s.segmentStart, s.lineEnded = true, true
+	return err
+}
+
+// WriteLogNotice writes one notice line to a logs stream, ending a partial
+// source line first so the notice stands on its own line.
 func WriteLogNotice(w io.Writer, format string, args ...any) error {
-	_, err := w.Write(LogNotice(format, args...))
+	line := LogNoticeMark + strings.ReplaceAll(fmt.Sprintf(format, args...), "\n", " ") + "\n"
+	if g, ok := w.(*logStream); ok {
+		return g.writeNotice(line)
+	}
+	_, err := io.WriteString(w, line)
 	return err
 }
