@@ -1,0 +1,391 @@
+package mongodb
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"strconv"
+	"strings"
+
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
+
+	"github.com/charlesng35/shellcn/plugins/shared/sqldb"
+	"github.com/charlesng35/shellcn/sdk/plugin"
+)
+
+func listDocuments(rc *plugin.RequestContext) (any, error) {
+	database, collection, err := collectionIdent(rc)
+	if err != nil {
+		return nil, err
+	}
+	s, err := mongoSession(rc)
+	if err != nil {
+		return nil, err
+	}
+	req, err := rc.Page()
+	if err != nil {
+		return nil, err
+	}
+	filter, err := filterDocument(req.Search())
+	if err != nil {
+		return nil, err
+	}
+	limit := req.Limit
+	if limit > s.opts.DocumentLimit {
+		limit = s.opts.DocumentLimit
+	}
+	// Without an explicit sort the page walks _id ascending, so following
+	// "load more" is a keyset range instead of an O(offset) skip. A paginator
+	// jump lands on a plain offset and still falls back to a bounded skip.
+	keyset := len(req.Sort) == 0
+	query, offset := filter, 0
+	findOpts := options.Find().SetLimit(int64(limit) + 1)
+	if keyset {
+		findOpts.SetSort(bson.D{{Key: "_id", Value: 1}})
+	} else {
+		dir := int32(1)
+		if req.Sort[0].Desc {
+			dir = -1
+		}
+		findOpts.SetSort(bson.D{{Key: req.Sort[0].Field, Value: dir}})
+	}
+	if keyset && strings.HasPrefix(req.Cursor, documentCursorPrefix) {
+		after, err := decodeDocumentCursor(req.Cursor)
+		if err != nil {
+			return nil, err
+		}
+		query = afterIDFilter(filter, after)
+	} else {
+		if offset, err = offsetCursor(req.Cursor); err != nil {
+			return nil, err
+		}
+		findOpts.SetSkip(int64(offset))
+	}
+	ctx, cancel := commandContext(rc.Ctx, s)
+	defer cancel()
+	coll := s.client.Database(database).Collection(collection)
+	cur, err := coll.Find(ctx, query, findOpts)
+	if err != nil {
+		return nil, mongoErr(err)
+	}
+	var docs []bson.M
+	if err := cur.All(ctx, &docs); err != nil {
+		return nil, mongoErr(err)
+	}
+	more := len(docs) > limit
+	if more {
+		docs = docs[:limit]
+	}
+	rows := make([]plugin.TableRow, 0, len(docs))
+	for _, doc := range docs {
+		item, err := documentRow(database, collection, doc)
+		if err != nil {
+			return nil, err
+		}
+		rows = append(rows, item)
+	}
+	next := ""
+	if more {
+		if keyset {
+			if next, err = encodeDocumentCursor(docs[len(docs)-1]["_id"]); err != nil {
+				return nil, err
+			}
+		} else {
+			next = strconv.Itoa(offset + len(rows))
+		}
+	}
+	total, err := documentTotal(ctx, coll, filter, exactCount(rc))
+	if err != nil {
+		return nil, err
+	}
+	return plugin.Page[plugin.TableRow]{Items: rows, NextCursor: next, Total: total}, nil
+}
+
+// documentTotal keeps the grid poller off full-collection scans: an unfiltered
+// listing reads the O(1) metadata estimate, a filtered one reports no total and
+// lets the client fall back to the row count unless an exact count is asked for.
+func documentTotal(ctx context.Context, coll *mongo.Collection, filter bson.M, exact bool) (*int, error) {
+	if exact {
+		counted, err := coll.CountDocuments(ctx, filter)
+		if err != nil {
+			return nil, mongoErr(err)
+		}
+		total := int(counted)
+		return &total, nil
+	}
+	if len(filter) > 0 {
+		return nil, nil
+	}
+	estimated, err := coll.EstimatedDocumentCount(ctx)
+	if err != nil {
+		return nil, mongoErr(err)
+	}
+	total := int(estimated)
+	return &total, nil
+}
+
+func exactCount(rc *plugin.RequestContext) bool {
+	return strings.EqualFold(strings.TrimSpace(rc.Query().Get("count")), "exact")
+}
+
+func afterIDFilter(filter bson.M, after any) bson.M {
+	page := bson.M{"_id": bson.M{"$gt": after}}
+	if len(filter) == 0 {
+		return page
+	}
+	return bson.M{"$and": []any{filter, page}}
+}
+
+const documentCursorPrefix = "id:"
+
+func encodeDocumentCursor(id any) (string, error) {
+	raw, err := bson.MarshalExtJSON(bson.M{"_id": id}, true, false)
+	if err != nil {
+		return "", err
+	}
+	return documentCursorPrefix + base64.RawURLEncoding.EncodeToString(raw), nil
+}
+
+func decodeDocumentCursor(raw string) (any, error) {
+	invalid := fmt.Errorf("%w: cursor is invalid", plugin.ErrInvalidInput)
+	data, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(raw, documentCursorPrefix))
+	if err != nil {
+		return nil, invalid
+	}
+	doc, err := parseExtJSON(string(data))
+	if err != nil {
+		return nil, invalid
+	}
+	id, ok := doc["_id"]
+	if !ok {
+		return nil, invalid
+	}
+	return id, nil
+}
+
+func readDocument(rc *plugin.RequestContext) (any, error) {
+	database, collection, filter, err := documentFilter(rc.Param("id"))
+	if err != nil {
+		return nil, err
+	}
+	s, err := mongoSession(rc)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := commandContext(rc.Ctx, s)
+	defer cancel()
+	var doc bson.M
+	if err := s.client.Database(database).Collection(collection).FindOne(ctx, filter).Decode(&doc); err != nil {
+		return nil, mongoErr(err)
+	}
+	return bsonDoc(doc)
+}
+
+func createDocument(rc *plugin.RequestContext) (any, error) {
+	database, collection, err := collectionIdent(rc)
+	if err != nil {
+		return nil, err
+	}
+	s, err := mongoSession(rc)
+	if err != nil {
+		return nil, err
+	}
+	if err := ensureWritable(s); err != nil {
+		return nil, err
+	}
+	var req struct {
+		Document any `json:"document" validate:"required"`
+	}
+	if err := rc.Bind(&req); err != nil {
+		return nil, err
+	}
+	doc, err := requestDocument(req.Document)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := commandContext(rc.Ctx, s)
+	defer cancel()
+	res, err := s.client.Database(database).Collection(collection).InsertOne(ctx, doc)
+	if err != nil {
+		return nil, mongoErr(err)
+	}
+	return map[string]any{"ok": true, "id": fmt.Sprint(res.InsertedID)}, nil
+}
+
+func updateDocument(rc *plugin.RequestContext) (any, error) {
+	database, collection, filter, err := documentFilter(rc.Param("id"))
+	if err != nil {
+		return nil, err
+	}
+	s, err := mongoSession(rc)
+	if err != nil {
+		return nil, err
+	}
+	if err := ensureWritable(s); err != nil {
+		return nil, err
+	}
+	var req struct {
+		Content string `json:"content" validate:"required"`
+	}
+	if err := rc.Bind(&req); err != nil {
+		return nil, err
+	}
+	doc, err := parseExtJSON(req.Content)
+	if err != nil {
+		return nil, err
+	}
+	if _, ok := doc["_id"]; !ok {
+		doc["_id"] = filter[0].Value
+	}
+	ctx, cancel := commandContext(rc.Ctx, s)
+	defer cancel()
+	res, err := s.client.Database(database).Collection(collection).ReplaceOne(ctx, filter, doc)
+	if err != nil {
+		return nil, mongoErr(err)
+	}
+	if res.MatchedCount == 0 {
+		return nil, plugin.ErrNotFound
+	}
+	return actionResult{OK: true}, nil
+}
+
+func deleteDocument(rc *plugin.RequestContext) (any, error) {
+	database, collection, filter, err := documentFilter(rc.Param("id"))
+	if err != nil {
+		return nil, err
+	}
+	s, err := mongoSession(rc)
+	if err != nil {
+		return nil, err
+	}
+	if err := ensureWritable(s); err != nil {
+		return nil, err
+	}
+	ctx, cancel := commandContext(rc.Ctx, s)
+	defer cancel()
+	res, err := s.client.Database(database).Collection(collection).DeleteOne(ctx, filter)
+	if err != nil {
+		return nil, mongoErr(err)
+	}
+	if res.DeletedCount == 0 {
+		return nil, plugin.ErrNotFound
+	}
+	return actionResult{OK: true}, nil
+}
+
+func requestDocument(value any) (bson.M, error) {
+	if s, ok := value.(string); ok {
+		return parseExtJSON(s)
+	}
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return nil, fmt.Errorf("%w: document must be JSON", plugin.ErrInvalidInput)
+	}
+	return parseExtJSON(string(raw))
+}
+
+func parseExtJSON(raw string) (bson.M, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil, fmt.Errorf("%w: document is empty", plugin.ErrInvalidInput)
+	}
+	var doc bson.M
+	if err := bson.UnmarshalExtJSON([]byte(raw), false, &doc); err != nil {
+		return nil, fmt.Errorf("%w: invalid MongoDB Extended JSON: %v", plugin.ErrInvalidInput, err)
+	}
+	return doc, nil
+}
+
+func filterDocument(raw string) (bson.M, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return bson.M{}, nil
+	}
+	if strings.HasPrefix(raw, "{") {
+		return parseExtJSON(raw)
+	}
+	if oid, err := bson.ObjectIDFromHex(raw); err == nil {
+		return bson.M{"_id": oid}, nil
+	}
+	return bson.M{}, nil
+}
+
+type documentIdentity struct {
+	Database   string `json:"database"`
+	Collection string `json:"collection"`
+	ID         any    `json:"id"`
+}
+
+func encodeDocumentID(database, collection string, id any) (string, error) {
+	rawID, err := bson.MarshalExtJSON(bson.M{"_id": id}, false, false)
+	if err != nil {
+		return "", err
+	}
+	identity := documentIdentity{Database: database, Collection: collection, ID: json.RawMessage(rawID)}
+	raw, err := json.Marshal(identity)
+	if err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(raw), nil
+}
+
+func documentFilter(encoded string) (string, string, bson.D, error) {
+	raw, err := base64.RawURLEncoding.DecodeString(encoded)
+	if err != nil {
+		return "", "", nil, fmt.Errorf("%w: document id is invalid", plugin.ErrInvalidInput)
+	}
+	var identity struct {
+		Database   string          `json:"database"`
+		Collection string          `json:"collection"`
+		ID         json.RawMessage `json:"id"`
+	}
+	if err := json.Unmarshal(raw, &identity); err != nil {
+		return "", "", nil, fmt.Errorf("%w: document id is invalid", plugin.ErrInvalidInput)
+	}
+	database, err := safeName(identity.Database, "database")
+	if err != nil {
+		return "", "", nil, err
+	}
+	collection, err := safeName(identity.Collection, "collection")
+	if err != nil {
+		return "", "", nil, err
+	}
+	idDoc, err := parseExtJSON(string(identity.ID))
+	if err != nil {
+		return "", "", nil, err
+	}
+	id, ok := idDoc["_id"]
+	if !ok {
+		return "", "", nil, fmt.Errorf("%w: document id is invalid", plugin.ErrInvalidInput)
+	}
+	return database, collection, bson.D{{Key: "_id", Value: id}}, nil
+}
+
+func idLabel(id any) string {
+	switch v := id.(type) {
+	case bson.ObjectID:
+		return v.Hex()
+	case bson.Binary:
+		if display, ok := sqldb.FormatBinaryID("_id", v.Data); ok {
+			return display
+		}
+	case bson.A:
+		if raw, ok := byteSlice([]any(v)); ok {
+			if display, ok := sqldb.FormatBinaryID("_id", raw); ok {
+				return display
+			}
+		}
+	case []any:
+		if raw, ok := byteSlice(v); ok {
+			if display, ok := sqldb.FormatBinaryID("_id", raw); ok {
+				return display
+			}
+		}
+	default:
+		return fmt.Sprint(v)
+	}
+	return fmt.Sprint(id)
+}
