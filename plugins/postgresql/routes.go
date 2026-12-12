@@ -71,9 +71,9 @@ func routes() []plugin.Route {
 
 		// DDL.
 		{ID: "postgresql.database.create", Method: plugin.MethodPost, Path: "/databases", Permission: "postgresql.databases.write", Risk: plugin.RiskWrite, AuditEvent: "postgresql.database.create", Input: databaseCreateSchema(), Handle: createDatabase},
-		{ID: "postgresql.database.drop", Method: plugin.MethodDelete, Path: "/databases/{database}", Permission: "postgresql.databases.delete", Risk: plugin.RiskDestructive, AuditEvent: "postgresql.database.drop", Handle: dropDatabase},
+		{ID: "postgresql.database.drop", Method: plugin.MethodDelete, Path: "/databases/{database}", Permission: "postgresql.databases.delete", Risk: plugin.RiskDestructive, Critical: true, AuditEvent: "postgresql.database.drop", Handle: dropDatabase},
 		{ID: "postgresql.schema.create", Method: plugin.MethodPost, Path: "/schemas", Permission: "postgresql.schemas.write", Risk: plugin.RiskWrite, AuditEvent: "postgresql.schema.create", Input: schemaCreateSchema(), Handle: createSchema},
-		{ID: "postgresql.schema.drop", Method: plugin.MethodDelete, Path: "/schemas/{schema}", Permission: "postgresql.schemas.delete", Risk: plugin.RiskDestructive, AuditEvent: "postgresql.schema.drop", Handle: dropSchema},
+		{ID: "postgresql.schema.drop", Method: plugin.MethodDelete, Path: "/schemas/{schema}", Permission: "postgresql.schemas.delete", Risk: plugin.RiskDestructive, Critical: true, AuditEvent: "postgresql.schema.drop", Handle: dropSchema},
 		{ID: "postgresql.table.create", Method: plugin.MethodPost, Path: "/schemas/{schema}/tables", Permission: "postgresql.tables.write", Risk: plugin.RiskWrite, AuditEvent: "postgresql.table.create", Input: tableCreateSchema(), Handle: createTable},
 		{ID: "postgresql.table.create.in_database", Method: plugin.MethodPost, Path: "/databases/{database}/tables", Permission: "postgresql.tables.write", Risk: plugin.RiskWrite, AuditEvent: "postgresql.table.create", Input: tableCreateInDatabaseSchema(), Handle: createTable},
 		{ID: "postgresql.column.add", Method: plugin.MethodPost, Path: "/tables/{schema}/{table}/columns", Permission: "postgresql.tables.write", Risk: plugin.RiskWrite, AuditEvent: "postgresql.column.add", Input: columnAddSchema(), Handle: addColumn},
@@ -85,8 +85,8 @@ func routes() []plugin.Route {
 		{ID: "postgresql.table.rename", Method: plugin.MethodPost, Path: "/tables/{schema}/{table}/rename", Permission: "postgresql.tables.write", Risk: plugin.RiskWrite, AuditEvent: "postgresql.table.rename", Input: tableRenameSchema(), Handle: renameTable},
 		{ID: "postgresql.index.create", Method: plugin.MethodPost, Path: "/tables/{schema}/{table}/indexes", Permission: "postgresql.tables.write", Risk: plugin.RiskWrite, AuditEvent: "postgresql.index.create", Input: indexCreateSchema(), Handle: createIndex},
 		{ID: "postgresql.index.drop", Method: plugin.MethodPost, Path: "/tables/{schema}/{table}/indexes/drop", Permission: "postgresql.tables.write", Risk: plugin.RiskDestructive, AuditEvent: "postgresql.index.drop", Handle: dropIndex},
-		{ID: "postgresql.table.truncate", Method: plugin.MethodPost, Path: "/tables/{schema}/{table}/truncate", Permission: "postgresql.tables.delete", Risk: plugin.RiskDestructive, AuditEvent: "postgresql.table.truncate", Handle: truncateTable},
-		{ID: "postgresql.table.drop", Method: plugin.MethodDelete, Path: "/tables/{schema}/{table}", Permission: "postgresql.tables.delete", Risk: plugin.RiskDestructive, AuditEvent: "postgresql.table.drop", Handle: dropTable},
+		{ID: "postgresql.table.truncate", Method: plugin.MethodPost, Path: "/tables/{schema}/{table}/truncate", Permission: "postgresql.tables.delete", Risk: plugin.RiskDestructive, Critical: true, AuditEvent: "postgresql.table.truncate", Handle: truncateTable},
+		{ID: "postgresql.table.drop", Method: plugin.MethodDelete, Path: "/tables/{schema}/{table}", Permission: "postgresql.tables.delete", Risk: plugin.RiskDestructive, Critical: true, AuditEvent: "postgresql.table.drop", Handle: dropTable},
 
 		// Query editor (scoped to the active database).
 		{ID: "postgresql.query", Method: plugin.MethodWS, Path: "/query", Permission: "postgresql.query.execute", Risk: plugin.RiskPrivileged, AuditEvent: "postgresql.query", Stream: queryStream},
@@ -219,7 +219,7 @@ func constraintAddSchema() *plugin.Schema {
 			{Label: "Check", Value: constraintCheck},
 			{Label: "Foreign key", Value: constraintForeignKey},
 		}},
-		{Key: "columns", Label: "Columns", Type: plugin.FieldMultiSelect, OptionsSource: &plugin.DataSource{RouteID: "postgresql.table.columns", Params: tableParams()}, Help: "Columns for primary key, unique, or the referencing side of a foreign key.", VisibleWhen: &plugin.Condition{AnyOf: []plugin.Rule{
+		{Key: "columns", Label: "Columns", Type: plugin.FieldMultiSelect, OptionsSource: &plugin.DataSource{RouteID: "postgresql.table.columns", Params: tableParams()}, OptionValue: "name", Help: "Columns for primary key, unique, or the referencing side of a foreign key.", VisibleWhen: &plugin.Condition{AnyOf: []plugin.Rule{
 			{Field: "type", Op: plugin.OpIn, Value: []any{constraintPrimaryKey, constraintUnique, constraintForeignKey}},
 		}}},
 		{Key: "check", Label: "Check expression", Type: plugin.FieldText, Help: "Boolean expression, e.g. price > 0.", VisibleWhen: &plugin.Condition{AllOf: []plugin.Rule{{Field: "type", Op: plugin.OpEq, Value: constraintCheck}}}},
@@ -249,7 +249,7 @@ func foreignKeyActionOptions() []plugin.Option {
 func indexCreateSchema() *plugin.Schema {
 	return &plugin.Schema{Groups: []plugin.Group{{Name: "Index", Fields: []plugin.Field{
 		{Key: "name", Label: "Index name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{{Type: plugin.ValidatorRegex, Value: sqldb.IdentifierPattern}}},
-		{Key: "columns", Label: "Columns", Type: plugin.FieldMultiSelect, Required: true, OptionsSource: &plugin.DataSource{RouteID: "postgresql.table.columns", Params: tableParams()}},
+		{Key: "columns", Label: "Columns", Type: plugin.FieldMultiSelect, Required: true, OptionsSource: &plugin.DataSource{RouteID: "postgresql.table.columns", Params: tableParams()}, OptionValue: "name"},
 		{Key: "unique", Label: "Unique", Type: plugin.FieldToggle},
 	}}}}
 }
