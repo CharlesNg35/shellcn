@@ -174,13 +174,13 @@ func TestActionPanelsCannotEditRedactedSources(t *testing.T) {
 	}
 }
 
-func TestRedactResultLeavesNullValuesAlone(t *testing.T) {
-	got, err := RedactResult(map[string]any{"password": nil, "token": "t"}, []string{"password", "token"})
+func TestRedactResultLeavesUnsetValuesAlone(t *testing.T) {
+	got, err := RedactResult(map[string]any{"password": nil, "secret": "", "token": "t"}, []string{"password", "secret", "token"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	m := got.(map[string]any)
-	if m["password"] != nil || m["token"] != RedactedValue {
-		t.Fatalf("redacted = %#v, want null kept and token masked", m)
+	if m["password"] != nil || m["secret"] != "" || m["token"] != RedactedValue {
+		t.Fatalf("redacted = %#v, want null and empty kept and token masked", m)
 	}
 }
