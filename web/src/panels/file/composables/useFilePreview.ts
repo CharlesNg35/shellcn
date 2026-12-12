@@ -29,6 +29,7 @@ export function useFilePreview(options: FilePreviewOptions) {
       routes.writable.value &&
       Boolean(routes.write.value) &&
       content.value?.encoding === "utf8" &&
+      !content.value.truncated &&
       Boolean(selected.value) &&
       !selected.value?.isDir,
   );

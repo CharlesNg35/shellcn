@@ -9,7 +9,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/moby/moby/api/pkg/stdcopy"
 	dockerclient "github.com/moby/moby/client"
@@ -19,7 +18,7 @@ import (
 	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
-const containerFileReadLimit = 1 << 20 // 1 MiB preview cap
+const containerFileReadLimit = filesystem.InlineEditLimit
 
 // errNoContainerShell mirrors the Kubernetes pod file browser: a container
 // without the coreutils the exec-backed browser needs (e.g. a distroless image)
@@ -127,23 +126,7 @@ func ContainerFileRead(rc *plugin.RequestContext) (any, error) {
 // classifies the result, mirroring the shared filesystem preview contract.
 func containerFileContent(p string, raw []byte) filesystem.FileContent {
 	size, body := splitContainerSizeProbe(raw)
-	truncated := len(body) > containerFileReadLimit
-	if truncated {
-		body = trimContainerPartialRune(body[:containerFileReadLimit])
-	}
-	if size <= 0 {
-		size = int64(len(body))
-	}
-	mimeType := filesystem.DetectMIME(p, body)
-	content := filesystem.FileContent{Path: p, MIME: mimeType, Size: size}
-	if filesystem.IsText(mimeType, body) {
-		content.Encoding = "utf8"
-		content.Content = string(body)
-		content.Truncated = truncated
-	} else {
-		content.Encoding = "binary"
-	}
-	return content
+	return filesystem.PreviewContent(p, size, body)
 }
 
 func splitContainerSizeProbe(raw []byte) (int64, []byte) {
@@ -155,11 +138,18 @@ func splitContainerSizeProbe(raw []byte) (int64, []byte) {
 	return size, body
 }
 
-func trimContainerPartialRune(b []byte) []byte {
-	for i := 0; i < utf8.UTFMax && len(b) > 0 && !utf8.Valid(b); i++ {
-		b = b[:len(b)-1]
+// containerFileSize reports a file's byte size, or -1 when it doesn't exist or
+// can't be probed. The path is a positional arg, never interpolated.
+func containerFileSize(ctx context.Context, s *Session, id, p string) int64 {
+	out, err := s.execCapture(ctx, id, []string{"sh", "-c", `[ -f "$1" ] && { stat -c %s "$1" 2>/dev/null || wc -c < "$1"; }`, "sh", p}, nil)
+	if err != nil {
+		return -1
 	}
-	return b
+	size, err := strconv.ParseInt(strings.TrimSpace(string(out)), 10, 64)
+	if err != nil {
+		return -1
+	}
+	return size
 }
 
 func ContainerFileDownload(rc *plugin.RequestContext) (any, error) {
@@ -197,6 +187,9 @@ func ContainerFileWrite(rc *plugin.RequestContext) (any, error) {
 		Content string `json:"content"`
 	}
 	if err := rc.Bind(&req); err != nil {
+		return nil, err
+	}
+	if err := filesystem.CheckInlineEditable(containerFileSize(rc.Ctx, s, id, p)); err != nil {
 		return nil, err
 	}
 	return containerWriteFile(rc.Ctx, s, id, p, strings.NewReader(req.Content))

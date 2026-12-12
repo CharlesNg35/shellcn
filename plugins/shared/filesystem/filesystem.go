@@ -22,7 +22,9 @@ import (
 	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
-const previewLimit = 1 << 20
+// InlineEditLimit caps a text preview; files beyond it are shown truncated and
+// can never be saved from the inline editor.
+const InlineEditLimit = 1 << 20
 
 type Client interface {
 	Home(ctx context.Context) (string, error)
@@ -350,26 +352,47 @@ func (h handlers) read(rc *plugin.RequestContext) (any, error) {
 		return nil, mapClientError(fs, err)
 	}
 	defer func() { _ = f.Close() }()
-	limit := previewLimit
-	if info.Size() < int64(limit) {
-		limit = int(info.Size())
+	buf, err := io.ReadAll(io.LimitReader(f, InlineEditLimit+1))
+	if err != nil {
+		return nil, mapClientError(fs, err)
 	}
-	buf := make([]byte, limit)
-	n, rerr := io.ReadFull(f, buf)
-	if rerr != nil && !errors.Is(rerr, io.ErrUnexpectedEOF) && !errors.Is(rerr, io.EOF) {
-		return nil, mapClientError(fs, rerr)
+	return PreviewContent(p, info.Size(), buf), nil
+}
+
+// PreviewContent classifies up to InlineEditLimit+1 leading bytes of a file:
+// reading one byte past the limit is what detects truncation, and the cut is
+// moved back to a rune boundary so a large text file still previews as text.
+func PreviewContent(p string, size int64, head []byte) FileContent {
+	truncated := len(head) > InlineEditLimit || size > int64(len(head))
+	if len(head) > InlineEditLimit {
+		head = TrimPartialRune(head[:InlineEditLimit])
 	}
-	buf = buf[:n]
-	mimeType := DetectMIME(p, buf)
-	content := FileContent{Path: p, MIME: mimeType, Size: info.Size()}
-	if IsText(mimeType, buf) {
+	if size < int64(len(head)) {
+		size = int64(len(head))
+	}
+	mimeType := DetectMIME(p, head)
+	content := FileContent{Path: p, MIME: mimeType, Size: size}
+	if IsText(mimeType, head) && utf8.Valid(head) {
 		content.Encoding = "utf8"
-		content.Content = string(buf)
-		content.Truncated = info.Size() > int64(n)
-		return content, nil
+		content.Content = string(head)
+		content.Truncated = truncated
+		return content
 	}
 	content.Encoding = "binary"
-	return content, nil
+	return content
+}
+
+// TrimPartialRune drops an incomplete UTF-8 sequence left at the end of a
+// buffer cut at an arbitrary byte offset.
+func TrimPartialRune(b []byte) []byte {
+	for i := 0; i < utf8.UTFMax-1 && len(b) > 0; i++ {
+		r, size := utf8.DecodeLastRune(b)
+		if r != utf8.RuneError || size != 1 {
+			return b
+		}
+		b = b[:len(b)-1]
+	}
+	return b
 }
 
 func (h handlers) download(rc *plugin.RequestContext) (any, error) {
@@ -471,10 +494,27 @@ func (h handlers) writeFile(rc *plugin.RequestContext) (any, error) {
 	if err := rc.Bind(&req); err != nil {
 		return nil, err
 	}
+	if info, err := fs.Stat(rc.Ctx, p); err == nil {
+		if info.IsDir() {
+			return nil, fmt.Errorf("%w: %s is a folder", plugin.ErrInvalidInput, path.Base(p))
+		}
+		if err := CheckInlineEditable(info.Size()); err != nil {
+			return nil, err
+		}
+	}
 	if err := fs.Write(rc.Ctx, p, strings.NewReader(req.Content)); err != nil {
 		return nil, mapClientError(fs, err)
 	}
 	return map[string]bool{"ok": true}, nil
+}
+
+// CheckInlineEditable refuses an inline save over a file the editor could only
+// ever have loaded partially: writing it back would truncate the file.
+func CheckInlineEditable(size int64) error {
+	if size > InlineEditLimit {
+		return fmt.Errorf("%w: file is too large to edit inline (over %d MiB); download it, edit it locally and upload it instead", plugin.ErrConflict, InlineEditLimit>>20)
+	}
+	return nil
 }
 
 type nameRequest struct {

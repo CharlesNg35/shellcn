@@ -8,7 +8,6 @@ import (
 	"path"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/client-go/tools/remotecommand"
@@ -17,7 +16,7 @@ import (
 	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
-const podFileReadLimit = 1 << 20 // 1 MiB preview cap
+const podFileReadLimit = filesystem.InlineEditLimit
 
 // podFilesTab is a generic file browser over one pod container, backed by exec.
 // The browser merges the panel source params (namespace/name) into every operation
@@ -124,23 +123,7 @@ func PodFileRead(rc *plugin.RequestContext) (any, error) {
 // result, mirroring the shared filesystem preview contract.
 func podFileContent(p string, raw []byte) filesystem.FileContent {
 	size, body := splitSizeProbe(raw)
-	truncated := len(body) > podFileReadLimit
-	if truncated {
-		body = trimPartialRune(body[:podFileReadLimit])
-	}
-	if size <= 0 {
-		size = int64(len(body))
-	}
-	mimeType := filesystem.DetectMIME(p, body)
-	content := filesystem.FileContent{Path: p, MIME: mimeType, Size: size}
-	if filesystem.IsText(mimeType, body) {
-		content.Encoding = "utf8"
-		content.Content = string(body)
-		content.Truncated = truncated
-	} else {
-		content.Encoding = "binary"
-	}
-	return content
+	return filesystem.PreviewContent(p, size, body)
 }
 
 // splitSizeProbe separates the leading size line (always present, possibly empty)
@@ -152,15 +135,6 @@ func splitSizeProbe(raw []byte) (int64, []byte) {
 	}
 	size, _ := strconv.ParseInt(strings.TrimSpace(string(head)), 10, 64)
 	return size, body
-}
-
-// trimPartialRune drops an incomplete trailing UTF-8 rune left by a byte-capped
-// read so a truncated text preview stays valid UTF-8.
-func trimPartialRune(b []byte) []byte {
-	for i := 0; i < utf8.UTFMax && len(b) > 0 && !utf8.Valid(b); i++ {
-		b = b[:len(b)-1]
-	}
-	return b
 }
 
 func PodFileDownload(rc *plugin.RequestContext) (any, error) {
@@ -201,7 +175,24 @@ func PodFileWrite(rc *plugin.RequestContext) (any, error) {
 	if err := rc.Bind(&req); err != nil {
 		return nil, err
 	}
+	if err := filesystem.CheckInlineEditable(podFileSize(rc.Ctx, s, ns, pod, container, p)); err != nil {
+		return nil, err
+	}
 	return podWriteFile(rc.Ctx, s, ns, pod, container, p, strings.NewReader(req.Content))
+}
+
+// podFileSize reports a file's byte size, or -1 when it doesn't exist or can't
+// be probed. The path is a positional arg, never interpolated.
+func podFileSize(ctx context.Context, s *Session, ns, pod, container, p string) int64 {
+	out, err := s.execCapture(ctx, ns, pod, container, []string{"sh", "-c", `[ -f "$1" ] && { stat -c %s "$1" 2>/dev/null || wc -c < "$1"; }`, "sh", p}, nil)
+	if err != nil {
+		return -1
+	}
+	size, err := strconv.ParseInt(strings.TrimSpace(string(out)), 10, 64)
+	if err != nil {
+		return -1
+	}
+	return size
 }
 
 func PodFileUpload(rc *plugin.RequestContext) (any, error) {
