@@ -7,7 +7,7 @@ import {
   CONNECTION_SESSION_HEARTBEAT_MS,
   MAX_LIVE_CONNECTION_SESSIONS,
 } from "./sessionLimits";
-import { useOpenTransactionsStore } from "./openTransactions";
+import { closeScope, useCloseGuardsStore } from "./closeGuards";
 import { useWorkspaceStore } from "./workspace";
 
 let requests: Array<{ url: string; init?: RequestInit }>;
@@ -90,11 +90,15 @@ describe("connection sessions store", () => {
     unregister();
   });
 
-  it("does not evict a session with an open transaction", async () => {
+  it("does not evict a session holding guarded work", async () => {
     const store = useConnectionSessionsStore();
     const ws = useWorkspaceStore();
     store.start();
-    useOpenTransactionsStore().set("c0", "tab-1", true);
+    useCloseGuardsStore().set(
+      closeScope("view", "c0", "tab-1"),
+      "g1",
+      "The query editor has an open transaction that will be rolled back.",
+    );
 
     for (let i = 0; i < MAX_LIVE_CONNECTION_SESSIONS + 1; i += 1) {
       expect(await store.connect(`c${i}`)).toBe(true);

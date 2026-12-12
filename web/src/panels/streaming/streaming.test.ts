@@ -229,8 +229,10 @@ import LogStreamPanel from "./LogStreamPanel.vue";
 import MetricsPanel from "./MetricsPanel.vue";
 import CodeEditorPanel from "./CodeEditorPanel.vue";
 import { STREAM_CHANNEL_RELEASE_GRACE_MS } from "@/stores/sessionLimits";
-import { closeScopeKey, useCloseGuardsStore } from "../core/closeGuard";
-import { useOpenTransactionsStore } from "@/stores/openTransactions";
+import { closeScopeKey } from "../core/closeGuard";
+import { closeScope, useCloseGuardsStore } from "@/stores/closeGuards";
+
+const scopeC1 = closeScope("dock", "c1", "q");
 import QueryEditorPanel from "./QueryEditorPanel.vue";
 import RemoteDesktopPanel from "./RemoteDesktopPanel.vue";
 import StreamStatusBar from "./StreamStatusBar.vue";
@@ -3056,7 +3058,10 @@ describe("query editor results", () => {
 
   it("flags an open transaction and says when it was lost", async () => {
     mockCodeMirror.value = "begin; update t set a = 1";
-    const w = mount(QueryEditorPanel, { props: sqlProps });
+    const w = mount(QueryEditorPanel, {
+      props: sqlProps,
+      global: { provide: { [closeScopeKey as symbol]: () => scopeC1 } },
+    });
     await flushPromises();
     const ws = FakeWS.instances[0];
     ws.emit("open");
@@ -3072,13 +3077,13 @@ describe("query editor results", () => {
     });
     await flushPromises();
     expect(w.find('[data-test="query-open-transaction"]').exists()).toBe(true);
-    expect(useOpenTransactionsStore().has("c1")).toBe(true);
+    expect(useCloseGuardsStore().reasonsForConnection("c1")).toHaveLength(1);
 
     ws.emit("close", { code: 1006 });
     await flushPromises();
     expect(w.find('[data-test="query-open-transaction"]').exists()).toBe(false);
     expect(w.text()).toContain("open transaction was rolled back");
-    expect(useOpenTransactionsStore().has("c1")).toBe(false);
+    expect(useCloseGuardsStore().reasonsForConnection("c1")).toEqual([]);
     w.unmount();
   });
 
@@ -3157,7 +3162,10 @@ describe("query editor results", () => {
 
   it("warns when a tab with an open transaction closes", async () => {
     mockCodeMirror.value = "begin";
-    const w = mount(QueryEditorPanel, { props: sqlProps });
+    const w = mount(QueryEditorPanel, {
+      props: sqlProps,
+      global: { provide: { [closeScopeKey as symbol]: () => scopeC1 } },
+    });
     await flushPromises();
     const ws = FakeWS.instances[0];
     ws.emit("open");
@@ -3184,7 +3192,7 @@ describe("query editor results", () => {
         summary: "Open transaction rolled back",
       }),
     );
-    expect(useOpenTransactionsStore().has("c1")).toBe(false);
+    expect(useCloseGuardsStore().reasonsForConnection("c1")).toEqual([]);
     added.mockRestore();
   });
 });

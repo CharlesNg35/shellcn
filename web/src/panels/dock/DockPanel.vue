@@ -7,6 +7,7 @@ import LiveKeepAlive from "../core/LiveKeepAlive";
 import TabPinButton from "../core/TabPinButton.vue";
 import DockHeldNotice from "./DockHeldNotice.vue";
 import { useCloseConfirm } from "../core/closeGuard";
+import { closeScope } from "@/stores/closeGuards";
 import AppIcon from "@/components/AppIcon.vue";
 import { provideViewDirty } from "@/composables/viewDirty";
 
@@ -15,7 +16,7 @@ const dock = useDockStore();
 const state = computed(() => dock.state(props.connectionId));
 const confirmClose = useCloseConfirm();
 function closeItem(itemId: string): void {
-  confirmClose(`dock:${props.connectionId}:${itemId}`, () =>
+  void confirmClose(closeScope("dock", props.connectionId, itemId), () =>
     dock.close(props.connectionId, itemId),
   );
 }
@@ -155,7 +156,7 @@ onBeforeUnmount(onResizeEnd);
           :key="active.id"
           :title="active.title"
           :pinned="Boolean(active.pinned)"
-          :close-scope="`dock:${connectionId}:${active.id}`"
+          :close-scope="closeScope('dock', connectionId, active.id)"
           :panel="active.panel"
           :connection-id="connectionId"
           :source="active.source"

@@ -3,6 +3,7 @@ import { ref } from "vue";
 import { KEEP_ALIVE_WORKBENCH_TABS_MAX } from "./sessionLimits";
 import { registerSessionCleanup } from "./session";
 import { announceLifecycle } from "./lifecycleNotices";
+import { closeScope, useCloseGuardsStore } from "./closeGuards";
 import type { Icon, ResourceIdentity, Row } from "../types/projection";
 
 export interface OpenView {
@@ -56,6 +57,7 @@ export const TREE_SIDEBAR_COLLAPSE_THRESHOLD = Math.floor(
 export const useWorkspaceStore = defineStore("workspace", () => {
   const activeConnectionId = ref<string | null>(null);
   const recent = ref<string[]>([]);
+  const guards = useCloseGuardsStore();
   const views = ref<Record<string, ConnectionView>>({});
   const layouts = ref<Record<string, ConnectionLayout>>({});
   const tableStates = ref<Record<string, TableViewState>>({});
@@ -84,8 +86,9 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     v.lastActive = activationClock;
   }
 
-  // Closes least recently used tabs beyond the cap; the active, pinned and
-  // unsaved tabs are never closed, and the user is told which tab went away.
+  // Closes least recently used tabs beyond the cap; the active and pinned tabs
+  // and tabs holding guarded work are never closed, and the user is told which
+  // tab went away.
   function enforceViewLimit(id: string, c: ConnectionView): void {
     while (c.views.length > KEEP_ALIVE_WORKBENCH_TABS_MAX) {
       let victim = -1;
@@ -93,7 +96,7 @@ export const useWorkspaceStore = defineStore("workspace", () => {
         if (
           candidate.id === c.activeViewId ||
           candidate.pinned ||
-          isDirty(id, candidate.id)
+          guards.isGuarded(closeScope("view", id, candidate.id))
         )
           return;
         if (
@@ -195,7 +198,10 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     }
     const previewIdx = c.views.findIndex((x) => x.preview && !x.pinned);
     const preview: OpenView = { ...v, preview: true };
-    if (previewIdx >= 0 && isDirty(id, c.views[previewIdx].id)) {
+    if (
+      previewIdx >= 0 &&
+      guards.isGuarded(closeScope("view", id, c.views[previewIdx].id))
+    ) {
       c.views[previewIdx].preview = false;
       c.views.push(preview);
     } else if (previewIdx >= 0) c.views.splice(previewIdx, 1, preview);

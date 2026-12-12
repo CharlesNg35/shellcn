@@ -22,7 +22,6 @@ import { useViewDirty } from "@/composables/viewDirty";
 import { useAliveGuard } from "@/composables/panelLifecycle";
 import { instanceStreamSuffix } from "../shared/streamInstance";
 import { useNotify } from "@/composables/useNotify";
-import { useOpenTransactionsStore } from "@/stores/openTransactions";
 import { useCloseGuard } from "../core/closeGuard";
 import QueryResultGrid from "./QueryResultGrid.vue";
 import {
@@ -84,15 +83,10 @@ const canCancel = computed(() => Boolean(queryConfig.value?.cancelRouteId));
 const activeResult = computed(
   () => results.value?.[activeIndex.value] ?? results.value?.at(-1) ?? null,
 );
-// Each panel owns its stream: two editors on the same database must never see
-// each other's results or share a server session.
-const instanceId = newRequestId();
 const notify = useNotify();
-const openTransactions = useOpenTransactionsStore();
 
 function setInTransaction(open: boolean): void {
   inTransaction.value = open;
-  openTransactions.set(props.connectionId, instanceId, open);
 }
 const baselineQuery = ref(query.value);
 
@@ -196,7 +190,7 @@ function queryDirty(): boolean {
 
 useCloseGuard(() => {
   if (inTransaction.value)
-    return "The query editor has an open transaction; closing the tab rolls it back.";
+    return "The query editor has an open transaction that will be rolled back.";
   return queryDirty() ? "The query editor has unsaved changes." : null;
 });
 

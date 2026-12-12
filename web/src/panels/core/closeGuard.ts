@@ -1,50 +1,19 @@
-import { defineStore } from "pinia";
 import { useConfirm } from "primevue/useconfirm";
 import {
   inject,
   onBeforeUnmount,
   provide,
-  ref,
   watch,
   type InjectionKey,
 } from "vue";
-import { registerSessionCleanup } from "@/stores/session";
+import { scopeConnection, useCloseGuardsStore } from "@/stores/closeGuards";
 
 type ScopeGetter = () => string | null;
 
 export const closeScopeKey: InjectionKey<ScopeGetter> = Symbol("closeScope");
 
-// Reasons a closable tab must not close silently, per tab scope: a panel inside
-// the tab registers one (an open transaction, unsaved edits) and the tab strip
-// asks before closing it.
-export const useCloseGuardsStore = defineStore("closeGuards", () => {
-  const reasons = ref<Record<string, Record<string, string>>>({});
-
-  function set(scope: string, guardId: string, reason: string | null): void {
-    const current = { ...(reasons.value[scope] ?? {}) };
-    if (reason) current[guardId] = reason;
-    else delete current[guardId];
-    const next = { ...reasons.value };
-    if (Object.keys(current).length) next[scope] = current;
-    else delete next[scope];
-    reasons.value = next;
-  }
-
-  function reasonsFor(scope: string): string[] {
-    return [...new Set(Object.values(reasons.value[scope] ?? {}))];
-  }
-
-  function reset(): void {
-    reasons.value = {};
-  }
-
-  registerSessionCleanup("closeGuards", reset);
-
-  return { reasons, set, reasonsFor, reset };
-});
-
-// Marks the panels below as living in the closable tab `scope`; without a
-// scope of its own a host keeps the enclosing tab's.
+// Marks the panels below as living in the closable host `scope`; without a
+// scope of its own a host keeps the enclosing one's.
 export function provideCloseScope(
   scope: () => string | null | undefined,
 ): void {
@@ -52,18 +21,27 @@ export function provideCloseScope(
   provide(closeScopeKey, () => scope() || parent?.() || null);
 }
 
+const DIRTY_REASON = "This tab has unsaved changes.";
+
 let nextGuardId = 0;
 
-// Registers why the enclosing tab should not close silently; `reason` returns
-// null while closing is harmless.
-export function useCloseGuard(reason: () => string | null): void {
+// Registers why the enclosing host should not close silently. `reason` returns
+// a message, true for plain unsaved changes, or a falsy value while closing is
+// harmless. Any panel can call it; outside a closable host it does nothing.
+export function useCloseGuard(
+  reason: () => string | boolean | null | undefined,
+): void {
   const scope = inject(closeScopeKey, null);
   if (!scope) return;
   const store = useCloseGuardsStore();
   nextGuardId += 1;
   const guardId = `guard-${nextGuardId}`;
+  const message = () => {
+    const r = reason();
+    return r === true ? DIRTY_REASON : r || null;
+  };
   watch(
-    () => [scope(), reason()] as const,
+    () => [scope(), message()] as const,
     ([nextScope, nextReason], previous) => {
       const [prevScope] = previous ?? [null];
       if (prevScope && prevScope !== nextScope)
@@ -78,6 +56,13 @@ export function useCloseGuard(reason: () => string | null): void {
   });
 }
 
+export interface CloseConfirmOptions {
+  header?: string;
+  acceptLabel?: string;
+}
+
+// Returns confirmClose(scopes, close): runs close at once when nothing objects,
+// otherwise after the user confirms. Resolves whether it closed.
 export function useCloseConfirm() {
   const store = useCloseGuardsStore();
   let confirm: ReturnType<typeof useConfirm> | null = null;
@@ -87,23 +72,61 @@ export function useCloseConfirm() {
     confirm = null;
   }
 
-  return function confirmClose(scope: string, close: () => void): void {
-    const reasons = store.reasonsFor(scope);
-    if (!reasons.length) {
-      close();
-      return;
+  return function confirmClose(
+    scopes: string | string[],
+    close: () => void | Promise<void>,
+    options: CloseConfirmOptions = {},
+  ): Promise<boolean> {
+    return confirmReasons(store.reasonsFor(scopes), close, options);
+  };
+
+  async function confirmReasons(
+    reasons: string[],
+    close: () => void | Promise<void>,
+    options: CloseConfirmOptions,
+  ): Promise<boolean> {
+    if (reasons.length) {
+      const accepted = await ask(reasons.join(" "), options);
+      if (!accepted) return false;
     }
-    const message = reasons.join(" ");
-    if (!confirm) {
-      if (window.confirm(message)) close();
-      return;
-    }
-    confirm.require({
-      header: "Close this tab?",
-      message,
-      rejectProps: { label: "Keep open", severity: "secondary", text: true },
-      acceptProps: { label: "Close tab", severity: "danger" },
-      accept: close,
+    await close();
+    return true;
+  }
+
+  function ask(message: string, options: CloseConfirmOptions) {
+    if (!confirm) return Promise.resolve(window.confirm(message));
+    const require = confirm.require;
+    return new Promise<boolean>((resolve) => {
+      require({
+        header: options.header ?? "Close this tab?",
+        message,
+        rejectProps: { label: "Keep open", severity: "secondary", text: true },
+        acceptProps: {
+          label: options.acceptLabel ?? "Close tab",
+          severity: "danger",
+        },
+        accept: () => resolve(true),
+        reject: () => resolve(false),
+        onHide: () => resolve(false),
+      });
+    });
+  }
+}
+
+// Confirms before disconnecting a connection whose hosts hold guarded work.
+export function useDisconnectConfirm() {
+  const store = useCloseGuardsStore();
+  const confirmClose = useCloseConfirm();
+  return function confirmDisconnect(
+    connectionId: string,
+    disconnect: () => void | Promise<void>,
+  ): Promise<boolean> {
+    const scopes = Object.keys(store.reasons).filter(
+      (s) => scopeConnection(s) === connectionId,
+    );
+    return confirmClose(scopes, disconnect, {
+      header: "Disconnect with unsaved work?",
+      acceptLabel: "Disconnect",
     });
   };
 }

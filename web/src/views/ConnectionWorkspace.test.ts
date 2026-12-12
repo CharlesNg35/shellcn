@@ -6,7 +6,7 @@ import { createPinia, setActivePinia } from "pinia";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { installFetch } from "../test/fetchMock";
 import { channelKey } from "../api/dataSource";
-import { useOpenTransactionsStore } from "../stores/openTransactions";
+import { closeScope, useCloseGuardsStore } from "../stores/closeGuards";
 import { useWorkspaceStore } from "../stores/workspace";
 import { useConnectionsStore } from "../stores/connections";
 import { useConnectionStatusStore } from "../stores/connectionStatus";
@@ -224,10 +224,14 @@ describe("ConnectionWorkspace", () => {
     expect(opened?.ref?.kind).toBe("container");
   });
 
-  it("asks before disconnecting with an open transaction", async () => {
+  it("asks before disconnecting with guarded work", async () => {
     const ws = useWorkspaceStore();
     ws.setConnected("c1", true);
-    useOpenTransactionsStore().set("c1", "tab-1", true);
+    useCloseGuardsStore().set(
+      closeScope("dock", "c1", "q1"),
+      "g1",
+      "The query editor has an open transaction that will be rolled back.",
+    );
 
     const wrapper = mount(ConnectionWorkspace, {
       props: { id: "c1" },
@@ -259,7 +263,8 @@ describe("ConnectionWorkspace", () => {
 
     expect(prompt).toHaveBeenCalledWith(
       expect.objectContaining({
-        header: "Disconnect with an open transaction?",
+        header: "Disconnect with unsaved work?",
+        message: expect.stringContaining("open transaction"),
       }),
     );
     expect(ws.isConnected("c1")).toBe(true);

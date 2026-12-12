@@ -28,6 +28,7 @@ import { detailGateFields } from "./detailGateFields";
 import { useConnectionInvalidationRefresh } from "../shared/useConnectionInvalidationRefresh";
 import { provideViewDirty } from "@/composables/viewDirty";
 import { useCloseConfirm } from "../core/closeGuard";
+import { closeScope } from "@/stores/closeGuards";
 import type {
   Action,
   ResourceIdentity,
@@ -370,7 +371,7 @@ useConnectionInvalidationRefresh({
 
 const confirmClose = useCloseConfirm();
 function closeViewTab(viewId: string): void {
-  confirmClose(`view:${props.connectionId}:${viewId}`, () =>
+  void confirmClose(closeScope("view", props.connectionId, viewId), () =>
     ws.closeView(props.connectionId, viewId),
   );
 }
@@ -619,7 +620,7 @@ onBeforeUnmount(() => {
               activeDetailRow
             "
             :key="`${connectionId}:${activeView.id}`"
-            :close-scope="`view:${connectionId}:${activeView.id}`"
+            :close-scope="closeScope('view', connectionId, activeView.id)"
             :connection-id="connectionId"
             :pinned="Boolean(activeView.pinned)"
             :detail="activeDetailResource.detail"
@@ -632,6 +633,9 @@ onBeforeUnmount(() => {
           <PanelHost
             v-else-if="activeListResource && activeListSource"
             :key="activeListKey"
+            :close-scope="
+              activeView && closeScope('view', connectionId, activeView.id)
+            "
             :title="activeView?.title"
             :pinned="Boolean(activeView?.pinned)"
             panel="table"

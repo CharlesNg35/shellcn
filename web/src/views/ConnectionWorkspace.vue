@@ -52,9 +52,11 @@ import type {
   Tab as TabDef,
 } from "../types/projection";
 import { dialogRoot } from "../primevue/preset";
-import { useDirtyGuard } from "../panels/shared/useDirtyGuard";
-import { useCloseConfirm } from "../panels/core/closeGuard";
-import { useOpenTransactionsStore } from "../stores/openTransactions";
+import {
+  useCloseConfirm,
+  useDisconnectConfirm,
+} from "../panels/core/closeGuard";
+import { closeScope } from "../stores/closeGuards";
 
 const props = defineProps<{ id: string }>();
 const conns = useConnectionsStore();
@@ -189,17 +191,10 @@ async function connect(): Promise<void> {
   }
 }
 
-const openTransactions = useOpenTransactionsStore();
-const { confirmBeforeDiscard: confirmOpenTransactions } = useDirtyGuard({
-  isDirty: () => openTransactions.has(props.id),
-  header: "Disconnect with an open transaction?",
-  message:
-    "A query tab has a transaction that is not committed. Disconnecting rolls it back.",
-  acceptLabel: "Disconnect",
-});
+const confirmDisconnect = useDisconnectConfirm();
 
 async function disconnect(): Promise<void> {
-  await confirmOpenTransactions(async () => {
+  await confirmDisconnect(props.id, async () => {
     try {
       await connectionSessions.disconnect(props.id);
     } catch (e) {
@@ -445,6 +440,7 @@ async function onActionDone(
                 <PanelHost
                   v-if="activeTab"
                   :key="`${id}:${activeTab.key}`"
+                  :close-scope="closeScope('tab', id, activeTab.key)"
                   :title="`${connection?.name ?? id} · ${activeTab.label}`"
                   :panel="tabPanel(activeTab)"
                   :connection-id="id"
@@ -463,6 +459,7 @@ async function onActionDone(
           >
             <PanelHost
               :key="`${id}:${activeTab.key}`"
+              :close-scope="closeScope('tab', id, activeTab.key)"
               :panel="tabPanel(activeTab)"
               :connection-id="id"
               :source="activeTab.source"
@@ -505,13 +502,16 @@ async function onActionDone(
           }"
           @update:visible="
             (v) =>
-              !v && confirmClose(`dialog:${id}`, () => dock.closeDialog(id))
+              !v &&
+              confirmClose(closeScope('dialog', id, 'dialog'), () =>
+                dock.closeDialog(id),
+              )
           "
         >
           <div class="h-[60vh]">
             <PanelHost
               v-if="dockState.dialog"
-              :close-scope="`dialog:${id}`"
+              :close-scope="closeScope('dialog', id, 'dialog')"
               :panel="dockState.dialog.panel"
               :connection-id="id"
               :source="dockState.dialog.source"
