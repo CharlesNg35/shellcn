@@ -864,6 +864,8 @@
           "type": "string",
           "enum": [
             "grid",
+            "lr",
+            "tb",
             "manual"
           ]
         }

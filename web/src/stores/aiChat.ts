@@ -37,6 +37,13 @@ export interface AiMessage {
   toolCalls: AiToolCall[];
   error?: string;
   truncated?: boolean;
+  stopped?: boolean;
+  workspaceContext?: AiWorkspaceContext;
+}
+
+export interface QueuedMessage {
+  text: string;
+  workspaceContext?: AiWorkspaceContext;
 }
 
 export interface PendingConfirm {
@@ -60,7 +67,7 @@ interface ChatState {
   conversations: AiConversation[];
   activeId: string | null;
   pendingConfirm: PendingConfirm | null;
-  queue: string[];
+  queue: QueuedMessage[];
   hasMore: boolean;
   loadingOlder: boolean;
   loadingConversation: boolean;
@@ -214,7 +221,7 @@ export const useAiChatStore = defineStore("aiChat", () => {
     const st = state(connId);
     ensureProviderSelection(connId, st);
     if (st.runState !== "idle") {
-      st.queue.push(text);
+      st.queue.push({ text, workspaceContext });
       return;
     }
 
@@ -226,6 +233,7 @@ export const useAiChatStore = defineStore("aiChat", () => {
       content: text,
       reasoning: "",
       toolCalls: [],
+      workspaceContext,
     });
     const assistant: AiMessage = {
       id: nextId(),
@@ -250,6 +258,7 @@ export const useAiChatStore = defineStore("aiChat", () => {
     workspaceContext?: AiWorkspaceContext,
   ): Promise<void> {
     const st = state(connId);
+    const live = () => byConn[connId] === st;
     let completed = false;
     try {
       await streamAiTurn(
@@ -262,29 +271,35 @@ export const useAiChatStore = defineStore("aiChat", () => {
         },
         {
           signal: controller.signal,
+          isIdleExpected: () =>
+            st.pendingConfirm !== null ||
+            assistant.toolCalls.some((t) => t.status === "running"),
           onTurnId: (turnId) => {
-            st.turnId = turnId;
+            if (live()) st.turnId = turnId;
           },
           onEvent: (event) => {
+            if (!live()) return;
             if (event.type === "done") completed = true;
-            if (
-              !isTurnMetaEvent(event) &&
-              state(connId).current?.id !== assistant.id
-            )
+            if (!isTurnMetaEvent(event) && st.current?.id !== assistant.id)
               return;
             applyStreamEvent(connId, event);
           },
         },
       );
     } catch (err) {
-      if (!isAbort(err)) {
-        assistant.error =
+      const cur = st.current;
+      if (!isAbort(err) && live() && cur?.id === assistant.id) {
+        cur.error =
           err instanceof Error ? err.message : "Failed to send message";
-        st.error = assistant.error;
+        st.error = cur.error;
       }
     } finally {
       if (st.abort === controller) st.abort = null;
-      if (st.current === assistant && (!completed || st.runState !== "idle")) {
+      if (
+        live() &&
+        st.current?.id === assistant.id &&
+        (!completed || st.runState !== "idle")
+      ) {
         finalize(connId);
       }
     }
@@ -409,6 +424,7 @@ export const useAiChatStore = defineStore("aiChat", () => {
     if (st.runState === "idle") return;
 
     st.runState = "stopping";
+    if (st.current) st.current.stopped = true;
 
     if (st.turnId) {
       void aiApi.turnControl(connId, st.turnId, { type: "stop" });
@@ -454,6 +470,7 @@ export const useAiChatStore = defineStore("aiChat", () => {
       void loadConversations(connId);
       return;
     }
+    if (ev.type === "ping") return;
     if (ev.type === "needs_confirmation") {
       const { type: _type, turnId, ...rest } = ev;
       void _type;
@@ -543,7 +560,19 @@ export const useAiChatStore = defineStore("aiChat", () => {
     if (!flushQueue) return;
 
     const next = st.queue.shift();
-    if (next) send(connId, next);
+    if (next) send(connId, next.text, next.workspaceContext);
+  }
+
+  function retry(connId: string, assistantId: string): void {
+    const st = state(connId);
+    if (st.runState !== "idle") return;
+    const at = st.messages.findIndex((m) => m.id === assistantId);
+    for (let i = at - 1; i >= 0; i--) {
+      if (st.messages[i].role === "user") {
+        send(connId, st.messages[i].content, st.messages[i].workspaceContext);
+        return;
+      }
+    }
   }
 
   function dequeue(connId: string, index: number): void {
@@ -567,8 +596,10 @@ export const useAiChatStore = defineStore("aiChat", () => {
 
   function resetAll(): void {
     for (const connId of Object.keys(byConn)) {
-      byConn[connId].abort?.abort();
+      const st = byConn[connId];
       delete byConn[connId];
+      st.abort?.abort();
+      st.abort = null;
     }
     selectedProviders.value = {};
     lastProvider.value = "";
@@ -701,6 +732,7 @@ export const useAiChatStore = defineStore("aiChat", () => {
     send,
     stop,
     resolveConfirm,
+    retry,
     dequeue,
     reset,
     resetAll,

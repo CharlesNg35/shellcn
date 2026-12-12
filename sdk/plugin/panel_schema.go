@@ -211,7 +211,7 @@ func PanelConfigSchemas() PanelConfigSchemaMap {
 		PanelGraph: {
 			Type: "object",
 			Properties: props(
-				prop("layout", enum("grid", "manual")),
+				prop("layout", enum("grid", "lr", "tb", "manual")),
 				prop("fitView", boolProp()),
 				prop("expandRouteId", stringProp()),
 				prop("expandParam", stringProp()),

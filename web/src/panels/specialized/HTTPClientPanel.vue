@@ -1,182 +1,118 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
+import { useClipboard } from "@vueuse/core";
 import Button from "primevue/button";
 import InputText from "primevue/inputtext";
 import Select from "primevue/select";
-import DataTable from "primevue/datatable";
-import Column from "primevue/column";
-import Tag from "primevue/tag";
-import { useToast } from "primevue/usetoast";
-import { runFormAction } from "@/api/dataSource";
+import Tabs from "primevue/tabs";
+import TabList from "primevue/tablist";
+import Tab from "primevue/tab";
+import TabPanels from "primevue/tabpanels";
+import TabPanel from "primevue/tabpanel";
+import { runAction } from "@/api/dataSource";
 import type { HTTPClientConfig } from "@/types/projection";
 import AppIcon from "@/components/AppIcon.vue";
-import SkeletonList from "@/components/SkeletonList.vue";
+import { useNotify } from "@/composables/useNotify";
+import { inputClass } from "@/primevue/preset";
 import type { PanelProps } from "../core/types";
 import CodeTextEditor from "../shared/CodeTextEditor.vue";
-import PanelError from "../shared/PanelError.vue";
-import { inputClass } from "@/primevue/preset";
-
-interface HeaderRow {
-  key: string;
-  value: string;
-}
-
-interface HTTPResponse {
-  status?: number;
-  statusText?: string;
-  durationMs?: number;
-  headers?: HeaderRow[] | Record<string, string>;
-  body?: unknown;
-}
+import HTTPKeyValueEditor from "./http/HTTPKeyValueEditor.vue";
+import HTTPResponseView from "./http/HTTPResponseView.vue";
+import {
+  activeHeaders,
+  headerValue,
+  languageForContentType,
+  methodAllowsBody,
+  toCurl,
+  type HTTPResponse,
+} from "./http/httpRequestModel";
+import { useHttpExecutor } from "./http/useHttpExecutor";
+import { useHttpRequestDraft } from "./http/useHttpRequestDraft";
 
 const props = defineProps<PanelProps>();
-const toast = useToast();
+const notify = useNotify();
+const { copy, isSupported: canCopy } = useClipboard({ legacy: true });
 
 const config = computed(() => props.config as HTTPClientConfig | undefined);
-const methods = computed(() =>
-  (config.value?.methods?.length
-    ? config.value.methods
-    : ["GET", "POST", "PUT", "PATCH", "DELETE"]
-  ).map((method) => ({
-    label: method,
-    value: method,
-  })),
-);
+const request = useHttpRequestDraft(() => config.value);
+const { method, url, params, headers, body } = request;
+const executor = useHttpExecutor();
+const { result, loading, error, cancelled } = executor;
+const requestTab = ref("params");
+const validation = ref<string | null>(null);
 
-const method = ref(config.value?.defaultMethod ?? "GET");
-const url = ref(config.value?.defaultUrl ?? "");
-const headers = ref<HeaderRow[]>(
-  config.value?.defaultHeaders?.length
-    ? config.value.defaultHeaders.map((h) => ({ ...h }))
-    : [{ key: "Content-Type", value: "application/json" }],
+const methodOptions = computed(() =>
+  request.methods.value.map((m) => ({ label: m, value: m })),
 );
-const body = ref(config.value?.defaultBody ?? "");
-const response = ref<HTTPResponse | null>(null);
-const loading = ref(false);
-const error = ref<string | null>(null);
-let requestSequence = 0;
-
-const responseBody = computed(() => {
-  if (!response.value) return "";
-  return typeof response.value.body === "string"
-    ? response.value.body
-    : JSON.stringify(response.value.body ?? null, null, 2);
-});
+const routeId = computed(
+  () => config.value?.executeRouteId ?? props.source?.routeId,
+);
+const hasBody = computed(() => methodAllowsBody(method.value));
+const enabledParams = computed(
+  () => params.value.filter((p) => p.enabled && p.key).length,
+);
+const enabledHeaders = computed(() => activeHeaders(headers.value).length);
 const requestLanguage = computed(() =>
   languageForContentType(
-    headerValue(headers.value, "content-type"),
+    headerValue(activeHeaders(headers.value), "content-type"),
     body.value,
   ),
 );
-const responseLanguage = computed(() =>
-  languageForContentType(
-    headerValue(responseHeaders.value, "content-type"),
-    responseBody.value,
-  ),
-);
-
-const responseHeaders = computed<HeaderRow[]>(() => {
-  const raw = response.value?.headers;
-  if (!raw) return [];
-  if (Array.isArray(raw)) return raw;
-  return Object.entries(raw).map(([key, value]) => ({ key, value }));
-});
-
-const statusLabel = computed(() => {
-  const r = response.value;
-  if (!r || r.status == null) return "No response";
-  return r.statusText?.trim() || String(r.status);
-});
-
-// Map an HTTP status class to a preset Tag severity; neutral until a response.
-function statusSeverity(status?: number): string {
-  if (status == null) return "secondary";
-  if (status >= 400) return "danger";
-  if (status >= 300) return "warn";
-  if (status >= 200) return "success";
-  return "info";
-}
-
-function addHeader(): void {
-  headers.value = [...headers.value, { key: "", value: "" }];
-}
-
-function removeHeader(index: number): void {
-  headers.value = headers.value.filter((_, i) => i !== index);
-}
-
-function headerValue(rows: HeaderRow[], name: string): string {
-  const needle = name.toLowerCase();
-  return (
-    rows.find((header) => header.key.toLowerCase() === needle)?.value ?? ""
-  );
-}
-
-function languageForContentType(contentType: string, value: string): string {
-  const normalized = contentType.toLowerCase();
-  const trimmed = value.trim();
-  if (
-    normalized.includes("json") ||
-    ((!normalized || normalized.includes("text/plain")) &&
-      (trimmed.startsWith("{") || trimmed.startsWith("[")))
-  ) {
-    return "json";
-  }
-  if (normalized.includes("xml")) return "xml";
-  if (normalized.includes("html")) return "html";
-  if (normalized.includes("yaml") || normalized.includes("yml")) return "yaml";
-  if (normalized.includes("javascript")) return "javascript";
-  if (normalized.includes("css")) return "css";
-  return "plaintext";
-}
+const responseError = computed(() => validation.value ?? error.value);
 
 async function send(): Promise<void> {
-  if (loading.value) return;
-  const routeId = config.value?.executeRouteId ?? props.source?.routeId;
-  if (!routeId) {
-    error.value = "No execute route configured.";
+  validation.value = null;
+  if (!routeId.value) {
+    validation.value = "No execute route configured.";
     return;
   }
   if (!url.value.trim()) {
-    error.value = "Enter a request URL.";
+    validation.value = "Enter a request URL.";
     return;
   }
-  const requestId = ++requestSequence;
-  loading.value = true;
-  error.value = null;
+  const target = routeId.value;
+  const payload = {
+    method: method.value,
+    url: url.value.trim(),
+    headers: activeHeaders(headers.value),
+    body: hasBody.value ? body.value : "",
+  };
+  const outcome = await executor.send(
+    (signal) =>
+      runAction(
+        props.connectionId,
+        target,
+        { resource: props.resource, record: props.record },
+        payload,
+        props.source?.params ?? {},
+        "POST",
+        signal,
+      ) as Promise<HTTPResponse>,
+  );
+  if (outcome === "error") {
+    notify.error("Request failed", error.value ?? undefined);
+  }
+}
+
+async function copyCurl(): Promise<void> {
   try {
-    const nextResponse = (await runFormAction(
-      props.connectionId,
-      routeId,
-      { resource: props.resource, record: props.record },
-      {
-        method: method.value,
-        url: url.value,
-        headers: headers.value.filter((header) => header.key.trim()),
-        body: body.value,
-      },
-      props.source?.params ?? {},
-      "POST",
-    )) as HTTPResponse;
-    if (requestId !== requestSequence) return;
-    response.value = nextResponse;
+    await copy(toCurl(request.draft.value));
+    notify.success("Copied as cURL");
   } catch (e) {
-    if (requestId !== requestSequence) return;
-    error.value = (e as Error).message;
-    toast.add({
-      severity: "error",
-      summary: "Request failed",
-      detail: error.value,
-      life: 4500,
-    });
-  } finally {
-    if (requestId === requestSequence) loading.value = false;
+    notify.error("Copy failed", (e as Error).message);
+  }
+}
+
+function onKeydown(event: KeyboardEvent): void {
+  if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+    event.preventDefault();
+    if (!loading.value) void send();
   }
 }
 </script>
 
 <template>
-  <div class="@container flex h-full min-h-0 flex-col">
+  <div class="@container flex h-full min-h-0 flex-col" @keydown="onKeydown">
     <div
       class="grid grid-cols-1 items-end gap-2 border-b border-surface-200 p-3 @md:grid-cols-[7.5rem_minmax(0,1fr)_auto] dark:border-surface-800"
     >
@@ -188,7 +124,7 @@ async function send(): Promise<void> {
         </span>
         <Select
           v-model="method"
-          :options="methods"
+          :options="methodOptions"
           option-label="label"
           option-value="value"
           class="w-full"
@@ -202,21 +138,42 @@ async function send(): Promise<void> {
           Request URL
         </span>
         <InputText
-          v-model="url"
+          :model-value="url"
           placeholder="/api/health or https://example.com"
           aria-label="Request URL"
+          aria-keyshortcuts="Control+Enter Meta+Enter"
           :class="inputClass"
+          @update:model-value="request.setUrl($event ?? '')"
           @keyup.enter="!loading && send()"
         />
       </label>
-      <Button type="button" class="self-end" :disabled="loading" @click="send">
-        <AppIcon
-          :icon="{ type: 'lucide', value: 'send' }"
-          :size="14"
-          :loading="loading"
-        />
-        Send
-      </Button>
+      <div class="flex items-center gap-2 self-end">
+        <Button
+          v-if="loading"
+          type="button"
+          severity="secondary"
+          @click="executor.cancel()"
+        >
+          <AppIcon :icon="{ type: 'lucide', value: 'square' }" :size="14" />
+          Cancel
+        </Button>
+        <Button v-else type="button" title="Send (Ctrl+Enter)" @click="send">
+          <AppIcon :icon="{ type: 'lucide', value: 'send' }" :size="14" />
+          Send
+        </Button>
+        <Button
+          v-if="canCopy"
+          type="button"
+          severity="secondary"
+          variant="text"
+          aria-label="Copy as cURL"
+          title="Copy as cURL"
+          :disabled="!url.trim()"
+          @click="copyCurl"
+        >
+          <AppIcon :icon="{ type: 'lucide', value: 'terminal' }" :size="14" />
+        </Button>
+      </div>
     </div>
 
     <div class="grid min-h-0 flex-1 grid-cols-1 @3xl:grid-cols-2">
@@ -224,126 +181,62 @@ async function send(): Promise<void> {
         class="flex min-h-0 min-w-0 flex-col border-b border-surface-200 @3xl:border-r @3xl:border-b-0 dark:border-surface-800"
         aria-label="Request"
       >
-        <div class="border-b border-surface-200 p-3 dark:border-surface-800">
-          <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <h2
-              class="text-sm font-medium text-surface-700 dark:text-surface-200"
-            >
-              Headers
-            </h2>
-            <Button
-              type="button"
-              size="small"
-              severity="secondary"
-              @click="addHeader"
-            >
-              Add header
-            </Button>
-          </div>
-          <div class="space-y-2">
-            <div
-              v-for="(header, index) in headers"
-              :key="index"
-              class="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_2.5rem] gap-2"
-            >
-              <InputText
-                v-model="header.key"
-                placeholder="Header"
-                class="min-w-0"
-                :aria-label="`Header ${index + 1} name`"
+        <Tabs
+          :value="requestTab"
+          class="min-h-0 flex-1"
+          @update:value="requestTab = String($event)"
+        >
+          <TabList>
+            <Tab value="params">
+              Params<span v-if="enabledParams"> ({{ enabledParams }})</span>
+            </Tab>
+            <Tab value="headers">
+              Headers<span v-if="enabledHeaders"> ({{ enabledHeaders }})</span>
+            </Tab>
+            <Tab value="body">Body</Tab>
+          </TabList>
+          <TabPanels class="px-3 pb-3">
+            <TabPanel value="params">
+              <HTTPKeyValueEditor
+                :rows="params"
+                noun="param"
+                @update:rows="request.setParams"
               />
-              <InputText
-                v-model="header.value"
-                placeholder="Value"
-                class="min-w-0"
-                :aria-label="`Header ${index + 1} value`"
+            </TabPanel>
+            <TabPanel value="headers">
+              <HTTPKeyValueEditor
+                :rows="headers"
+                noun="header"
+                key-placeholder="Header"
+                @update:rows="request.setHeaders"
               />
-              <Button
-                type="button"
-                text
-                rounded
-                severity="secondary"
-                size="small"
-                aria-label="Remove header"
-                @click="removeHeader(index)"
+            </TabPanel>
+            <TabPanel value="body" class="flex h-full min-h-0 flex-col">
+              <p
+                v-if="!hasBody"
+                class="mb-2 text-xs text-surface-500 dark:text-surface-400"
               >
-                <template #icon>
-                  <AppIcon :icon="{ type: 'lucide', value: 'x' }" :size="14" />
-                </template>
-              </Button>
-            </div>
-          </div>
-        </div>
-        <div class="flex min-h-0 flex-1 flex-col p-3">
-          <label
-            class="mb-2 text-sm font-medium text-surface-700 dark:text-surface-200"
-          >
-            Body
-          </label>
-          <CodeTextEditor
-            v-model:value="body"
-            class="min-h-0 flex-1"
-            :language="requestLanguage"
-            aria-label="Request body"
-          />
-        </div>
+                {{ method }} requests are sent without a body.
+              </p>
+              <CodeTextEditor
+                v-model:value="body"
+                class="min-h-48 flex-1"
+                :language="requestLanguage"
+                :disabled="!hasBody"
+                aria-label="Request body"
+              />
+            </TabPanel>
+          </TabPanels>
+        </Tabs>
       </section>
 
-      <section class="flex min-h-0 min-w-0 flex-col" aria-label="Response">
-        <div
-          class="flex min-h-[2.75rem] items-center gap-2 border-b border-surface-200 px-3 py-2 dark:border-surface-800"
-          aria-live="polite"
-        >
-          <Tag
-            :severity="statusSeverity(response?.status)"
-            :value="statusLabel"
-          />
-          <span
-            v-if="response?.durationMs != null"
-            class="text-xs text-surface-500 dark:text-surface-400"
-          >
-            {{ response.durationMs.toFixed(1) }} ms
-          </span>
-        </div>
-        <SkeletonList v-if="loading" :rows="6" />
-        <PanelError
-          v-else-if="error"
-          :message="error"
-          retryable
-          @retry="send"
-        />
-        <div
-          v-else-if="!response"
-          class="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-6 py-10 text-center"
-        >
-          <span
-            class="flex h-11 w-11 items-center justify-center rounded-full bg-surface-100 text-surface-400 dark:bg-surface-800 dark:text-surface-500"
-          >
-            <AppIcon :icon="{ type: 'lucide', value: 'send' }" :size="20" />
-          </span>
-          <p class="max-w-xs text-sm text-surface-500 dark:text-surface-400">
-            Send a request to see the response here.
-          </p>
-        </div>
-        <template v-else>
-          <DataTable
-            v-if="responseHeaders.length"
-            :value="responseHeaders"
-            scrollable
-            scroll-height="10rem"
-          >
-            <Column field="key" header="Header" />
-            <Column field="value" header="Value" />
-          </DataTable>
-          <CodeTextEditor
-            :value="responseBody"
-            class="min-h-0 flex-1"
-            :language="responseLanguage"
-            readonly
-            aria-label="Response body"
-          />
-        </template>
-      </section>
+      <HTTPResponseView
+        :result="result"
+        :loading="loading"
+        :error="responseError"
+        :cancelled="cancelled"
+        @retry="send"
+      />
     </div>
   </div>
 </template>

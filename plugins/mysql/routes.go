@@ -357,12 +357,18 @@ WHERE REFERENCED_TABLE_NAME IS NOT NULL
   AND (? = '' OR TABLE_SCHEMA = ?)
 ORDER BY CONSTRAINT_NAME, ORDINAL_POSITION`
 
+// COLUMN_KEY also reads PRI for a UNIQUE NOT NULL column on a table without a
+// primary key, so the flag comes from the PRIMARY constraint itself.
 const relationColumnsSQL = `
-SELECT TABLE_SCHEMA AS table_schema, TABLE_NAME AS table_name, COLUMN_NAME AS column_name, COLUMN_TYPE AS data_type
-FROM information_schema.COLUMNS
-WHERE TABLE_SCHEMA NOT IN ('information_schema', 'performance_schema', 'sys', 'mysql')
-  AND (? = '' OR TABLE_SCHEMA = ?)
-ORDER BY TABLE_SCHEMA, TABLE_NAME, ORDINAL_POSITION`
+SELECT c.TABLE_SCHEMA AS table_schema, c.TABLE_NAME AS table_name, c.COLUMN_NAME AS column_name,
+       c.COLUMN_TYPE AS data_type, k.COLUMN_NAME IS NOT NULL AS is_pk
+FROM information_schema.COLUMNS c
+LEFT JOIN information_schema.KEY_COLUMN_USAGE k
+  ON k.TABLE_SCHEMA = c.TABLE_SCHEMA AND k.TABLE_NAME = c.TABLE_NAME
+ AND k.COLUMN_NAME = c.COLUMN_NAME AND k.CONSTRAINT_NAME = 'PRIMARY'
+WHERE c.TABLE_SCHEMA NOT IN ('information_schema', 'performance_schema', 'sys', 'mysql')
+  AND (? = '' OR c.TABLE_SCHEMA = ?)
+ORDER BY c.TABLE_SCHEMA, c.TABLE_NAME, c.ORDINAL_POSITION`
 
 func relationGraph(rc *plugin.RequestContext) (any, error) {
 	s, err := mysqlSession(rc)

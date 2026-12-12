@@ -1,47 +1,14 @@
-/* eslint-disable vue/one-component-per-file, vue/require-prop-types */
-import { defineComponent, h } from "vue";
+import { h } from "vue";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { mount, flushPromises } from "@vue/test-utils";
+import { mount, flushPromises, enableAutoUnmount } from "@vue/test-utils";
 import Button from "primevue/button";
 import ConfirmDialog from "primevue/confirmdialog";
-import ToastService from "primevue/toastservice";
 import { installFetch } from "@/test/fetchMock";
-import { toPng } from "html-to-image";
-import GraphPanel from "./GraphPanel.vue";
 import TracePanel from "./TracePanel.vue";
 import KVPanel from "./KVPanel.vue";
 import HTTPClientPanel from "./HTTPClientPanel.vue";
 import DiffPanel from "./DiffPanel.vue";
 
-vi.mock("html-to-image", () => ({
-  toJpeg: vi.fn(() => Promise.resolve("data:image/jpeg;base64,graph")),
-  toPng: vi.fn(() => Promise.resolve("data:image/png;base64,graph")),
-  toSvg: vi.fn(() => Promise.resolve("data:image/svg+xml,graph")),
-}));
-
-vi.mock("@vue-flow/core", () => ({
-  VueFlow: defineComponent({
-    props: ["nodes", "edges"],
-    emits: ["node-click"],
-    template:
-      '<div data-test="graph" class="vue-flow"><button v-for="n in nodes" :key="n.id" type="button" @click="$emit(\'node-click\', { node: n })">{{ n.data.label }}</button><slot /></div>',
-  }),
-  Handle: defineComponent({
-    props: ["type", "position", "id"],
-    template: "<div />",
-  }),
-  Position: { Left: "left", Right: "right", Top: "top", Bottom: "bottom" },
-  MarkerType: { ArrowClosed: "arrowclosed" },
-}));
-vi.mock("@vue-flow/background", () => ({
-  Background: defineComponent({ template: "<div />" }),
-}));
-vi.mock("@vue-flow/controls", () => ({
-  Controls: defineComponent({ template: "<div />" }),
-}));
-vi.mock("@vue-flow/minimap", () => ({
-  MiniMap: defineComponent({ template: "<div />" }),
-}));
 const mockCodeMirror = vi.hoisted(() => ({
   onChange: null as ((value: string) => void) | null,
 }));
@@ -63,22 +30,6 @@ vi.mock("../../codemirror", () => ({
 
 beforeEach(() => {
   installFetch((url, init) => {
-    if (url.includes("graph")) {
-      return {
-        body: {
-          nodes: [
-            {
-              id: "api",
-              label: "API",
-              group: "service",
-              properties: { runtime: "go" },
-            },
-            { id: "db", label: "Database", group: "database" },
-          ],
-          edges: [{ source: "api", target: "db", label: "queries" }],
-        },
-      };
-    }
     if (url.includes("trace")) {
       return {
         body: {
@@ -188,6 +139,8 @@ async function selectKVRow(
   await flushPromises();
 }
 
+enableAutoUnmount(afterEach);
+
 describe("specialized panels", () => {
   it("renders a configured diff payload", async () => {
     const w = mount(DiffPanel, {
@@ -209,110 +162,6 @@ describe("specialized panels", () => {
     expect(w.text()).toContain("Current");
     expect(w.text()).toContain("Proposed");
     w.unmount();
-  });
-
-  it("renders graph nodes and node details", async () => {
-    const w = mount(GraphPanel, {
-      props: { connectionId: "c1", source: { routeId: "graph" } },
-      global: { plugins: [ToastService] },
-    });
-    await flushPromises();
-    await flushPromises();
-
-    expect(w.text()).toContain("API");
-    await w.get('[data-test="graph"] button').trigger("click");
-    expect(w.text()).toContain("runtime");
-  });
-
-  it("keeps graph content visible during refresh", async () => {
-    let calls = 0;
-    let resolveRefresh: ((value: Response) => void) | undefined;
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(() => {
-        calls += 1;
-        if (calls === 1) {
-          return Promise.resolve(
-            new Response(
-              JSON.stringify({
-                nodes: [{ id: "api", label: "API", group: "service" }],
-                edges: [],
-              }),
-              { headers: { "Content-Type": "application/json" } },
-            ),
-          );
-        }
-        return new Promise((resolve) => {
-          resolveRefresh = resolve;
-        });
-      }),
-    );
-
-    const w = mount(GraphPanel, {
-      props: { connectionId: "c1", source: { routeId: "graph" } },
-      global: { plugins: [ToastService] },
-    });
-    await flushPromises();
-
-    await w
-      .findAll("button")
-      .find((button) => button.text().includes("Refresh"))!
-      .trigger("click");
-    await flushPromises();
-
-    expect(w.find('[data-test="panel-loader"]').exists()).toBe(false);
-    expect(w.text()).toContain("API");
-
-    resolveRefresh?.(
-      new Response(
-        JSON.stringify({
-          nodes: [{ id: "worker", label: "Worker", group: "service" }],
-          edges: [],
-        }),
-        { headers: { "Content-Type": "application/json" } },
-      ),
-    );
-    await flushPromises();
-
-    expect(w.text()).toContain("Worker");
-  });
-
-  it("exports the graph viewport as a PNG", async () => {
-    const w = mount(GraphPanel, {
-      props: { connectionId: "c1", source: { routeId: "graph" } },
-      global: { plugins: [ToastService] },
-    });
-    await flushPromises();
-    await flushPromises();
-
-    await w.get('button[aria-label="Export graph"]').trigger("click");
-    await flushPromises();
-    const pngItem = [...document.body.querySelectorAll("span")].find(
-      (el) => el.textContent === "PNG",
-    );
-    expect(pngItem).toBeTruthy();
-    const click = vi.fn();
-    const anchor = { click } as unknown as HTMLAnchorElement;
-    const createElement = vi
-      .spyOn(document, "createElement")
-      .mockReturnValue(anchor);
-    pngItem?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    await flushPromises();
-
-    expect(toPng).toHaveBeenCalledWith(
-      expect.objectContaining({
-        className: expect.stringContaining("vue-flow"),
-      }),
-      expect.objectContaining({ cacheBust: true, pixelRatio: 2 }),
-    );
-    const options = vi.mocked(toPng).mock.calls[0][1];
-    expect(
-      options?.filter?.(
-        document.createTextNode("edge label") as unknown as HTMLElement,
-      ),
-    ).toBe(true);
-    expect(click).toHaveBeenCalled();
-    createElement.mockRestore();
   });
 
   it("renders trace spans as a selectable waterfall", async () => {

@@ -1,3 +1,4 @@
+import { useResizeObserver } from "@vueuse/core";
 import { computed, watch, type Ref } from "vue";
 import { useStickToBottom } from "vue-stick-to-bottom";
 import type { AiMessage } from "@/stores/aiChat";
@@ -28,11 +29,13 @@ export function useAiMessageScroll(
     void scrollToBottom({ animation: "smooth", ignoreEscapes: true });
   }
 
+  // Prepending older history must not look like new messages arriving.
   watch(
-    () => messages.value.length,
-    (count, prev) => {
-      if (count <= prev) return;
-      const added = messages.value.slice(prev);
+    () => [messages.value.length, lastMessage.value?.id] as const,
+    ([count, lastId], [prev, prevLastId]) => {
+      if (count <= prev || lastId === prevLastId) return;
+      const from = messages.value.findIndex((m) => m.id === prevLastId);
+      const added = messages.value.slice(from + 1);
       // Sending is deliberate intent to see the reply, so it always returns to
       // the bottom (and re-engages the lock); appends only follow when already
       // near the bottom and the user hasn't scrolled away.
@@ -76,7 +79,35 @@ export function useAiMessageScroll(
     },
   );
 
+  // The library follows content growth only; a shrinking viewport (window
+  // resize, composer growing) would otherwise leave the latest line hidden.
+  let lastHeight = 0;
+  useResizeObserver(scrollRef, ([entry]) => {
+    const height = entry.contentRect.height;
+    const shrank = height < lastHeight;
+    lastHeight = height;
+    if (shrank && isAtBottom.value && !escapedFromLock.value) {
+      void scrollToBottom("instant");
+    }
+  });
+
+  // Distance from the bottom, held while older content is inserted above.
+  let held: number | null = null;
+
+  function holdPosition(): void {
+    const el = scrollRef.value;
+    held = el ? el.scrollHeight - el.scrollTop : null;
+  }
+
+  function restorePosition(): void {
+    const el = scrollRef.value;
+    if (el && held !== null) el.scrollTop = el.scrollHeight - held;
+    held = null;
+  }
+
   return {
+    holdPosition,
+    restorePosition,
     scrollRef,
     contentRef,
     showScrollToLatest,

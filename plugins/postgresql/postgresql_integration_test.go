@@ -163,6 +163,9 @@ INSERT INTO public.shellcn_people (name, password) VALUES ('alice', 'secret-pass
 	if !hasEdge(payload, "public.shellcn_orders", "public.shellcn_people") {
 		t.Fatalf("expected FK edge orders -> people, got %#v", payload)
 	}
+	if key := graphFieldKey(payload, "public.shellcn_people", "id"); key != "pk" {
+		t.Fatalf("people.id key = %q, want pk", key)
+	}
 
 	// Cover the table structure + catalog routes the UI drives.
 	structRoutes := map[string]func(*plugin.RequestContext) (any, error){
@@ -550,4 +553,18 @@ func hasEdge(g sqldb.GraphPayload, source, target string) bool {
 		}
 	}
 	return false
+}
+
+func graphFieldKey(g sqldb.GraphPayload, node, field string) string {
+	for _, n := range g.Nodes {
+		if n.ID != node {
+			continue
+		}
+		for _, f := range n.Fields {
+			if f.Name == field {
+				return f.Key
+			}
+		}
+	}
+	return "<missing>"
 }

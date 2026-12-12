@@ -501,10 +501,16 @@ type MetricsConfig struct {
 	History int            `json:"history,omitempty"`
 }
 
+// GraphLayout picks the initial arrangement. Grid lays out each connected
+// component on its own and packs the components (and unlinked nodes) into rows;
+// LR and TB run one layered layout in that direction; Manual starts from Grid and
+// remembers the positions the user drags nodes to.
 type GraphLayout string
 
 const (
 	GraphLayoutGrid   GraphLayout = "grid"
+	GraphLayoutLR     GraphLayout = "lr"
+	GraphLayoutTB     GraphLayout = "tb"
 	GraphLayoutManual GraphLayout = "manual"
 )
 

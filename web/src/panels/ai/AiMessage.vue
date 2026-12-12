@@ -8,7 +8,12 @@ import Button from "primevue/button";
 import Message from "primevue/message";
 import type { AiMessage } from "@/stores/aiChat";
 
-const props = defineProps<{ message: AiMessage; streaming: boolean }>();
+const props = defineProps<{
+  message: AiMessage;
+  streaming: boolean;
+  canRetry?: boolean;
+}>();
+const emit = defineEmits<{ retry: [] }>();
 const isUser = () => props.message.role === "user";
 
 const copied = ref(false);
@@ -50,7 +55,11 @@ async function copy(): Promise<void> {
       <template v-else>
         <AiReasoning v-if="message.reasoning" :reasoning="message.reasoning" />
         <AiToolBadges :calls="message.toolCalls" />
-        <AiMarkdown v-if="message.content" :source="message.content" />
+        <AiMarkdown
+          v-if="message.content"
+          :source="message.content"
+          :streaming="streaming"
+        />
         <span
           v-if="streaming && !message.content"
           class="inline-flex items-center gap-1 text-xs text-surface-400"
@@ -67,6 +76,21 @@ async function copy(): Promise<void> {
         >
           Response was capped at the output limit.
         </p>
+        <p
+          v-if="message.stopped && !streaming"
+          class="mt-1 flex items-center gap-2 text-xs text-surface-500 dark:text-surface-400"
+        >
+          Stopped before the answer finished.
+          <Button
+            v-if="canRetry"
+            type="button"
+            size="small"
+            variant="link"
+            label="Retry"
+            class="p-0 text-xs"
+            @click="emit('retry')"
+          />
+        </p>
         <Message
           v-if="message.error"
           severity="error"
@@ -74,7 +98,18 @@ async function copy(): Promise<void> {
           size="small"
           class="mt-1"
         >
-          {{ message.error }}
+          <span class="flex flex-wrap items-center gap-2">
+            {{ message.error }}
+            <Button
+              v-if="canRetry && !streaming"
+              type="button"
+              size="small"
+              variant="link"
+              label="Retry"
+              class="p-0"
+              @click="emit('retry')"
+            />
+          </span>
         </Message>
         <Button
           v-if="message.content && !streaming"

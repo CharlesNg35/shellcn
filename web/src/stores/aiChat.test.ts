@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { setActivePinia, createPinia } from "pinia";
-import { nextTick } from "vue";
+import { computed, nextTick } from "vue";
 import type {
   AiGlobalStatus,
   AiTurnRequest,
@@ -490,6 +490,29 @@ describe("aiChat store", () => {
     expect(st.loadingConversation).toBe(false);
   });
 
+  it("keeps the workspace context for queued messages and retries", () => {
+    const store = useAiChatStore();
+    const st = store.state(CONN);
+    const first = { query: "select 1" };
+    const second = { query: "select 2" };
+
+    store.send(CONN, "first", first);
+    store.send(CONN, "second", second);
+    store.apply(CONN, { type: "error", err: "boom" });
+    store.apply(CONN, { type: "done" });
+    expect(streamCalls[1].body).toMatchObject({
+      content: "second",
+      workspaceContext: second,
+    });
+
+    store.apply(CONN, { type: "done" });
+    store.retry(CONN, st.messages[1].id);
+    expect(streamCalls.at(-1)?.body).toMatchObject({
+      content: "first",
+      workspaceContext: first,
+    });
+  });
+
   it("queues messages typed mid-stream and flushes on completion", () => {
     const store = useAiChatStore();
     const st = store.state(CONN);
@@ -498,12 +521,12 @@ describe("aiChat store", () => {
     expect(st.runState).toBe("starting");
     store.send(CONN, "second"); // queued (turn in flight)
     store.send(CONN, "third");
-    expect(st.queue).toEqual(["second", "third"]);
+    expect(st.queue.map((q) => q.text)).toEqual(["second", "third"]);
 
     // Completing the turn auto-sends the next queued message.
     store.apply(CONN, { type: "text_delta", text: "ok" });
     store.apply(CONN, { type: "done" });
-    expect(st.queue).toEqual(["third"]);
+    expect(st.queue.map((q) => q.text)).toEqual(["third"]);
     expect(st.runState).toBe("starting");
     expect(streamCalls[1].body.content).toBe("second");
   });
@@ -550,6 +573,7 @@ describe("aiChat store", () => {
     expect(st.messages[1]).toMatchObject({
       role: "assistant",
       content: "partial",
+      stopped: true,
     });
   });
 
@@ -577,7 +601,7 @@ describe("aiChat store", () => {
     store.stop(CONN);
 
     expect(st.runState).toBe("idle");
-    expect(st.queue).toEqual(["second"]);
+    expect(st.queue.map((q) => q.text)).toEqual(["second"]);
     expect(streamCalls).toHaveLength(1);
   });
 
@@ -760,5 +784,63 @@ describe("aiChat store", () => {
     expect(deleteConversation).not.toHaveBeenCalled();
     expect(renameConversation).not.toHaveBeenCalled();
     expect(store.state(CONN).error).toBe("Conversation title is required.");
+  });
+  it("surfaces a stalled stream as a retryable error and returns to idle", async () => {
+    const store = useAiChatStore();
+    store.send(CONN, "slow question");
+    const st = store.state(CONN);
+    streamCalls[0].options.onEvent({ type: "text_delta", text: "half" });
+    const shownError = computed(() => st.messages[1]?.error);
+    expect(shownError.value).toBeUndefined();
+    streamCalls[0].reject(new Error("The assistant stopped responding."));
+    await vi.waitFor(() => expect(st.runState).toBe("idle"));
+    expect(shownError.value).toBe("The assistant stopped responding.");
+    expect(st.messages[1]).toMatchObject({
+      content: "half",
+      error: "The assistant stopped responding.",
+    });
+    expect(st.abort).toBeNull();
+
+    store.retry(CONN, st.messages[1].id);
+    expect(streamCalls).toHaveLength(2);
+    expect(streamCalls[1].body.content).toBe("slow question");
+  });
+
+  it("expects silence while a tool runs or a confirmation is pending", () => {
+    const store = useAiChatStore();
+    store.send(CONN, "go");
+    const { options } = streamCalls[0];
+    expect(options.isIdleExpected?.()).toBe(false);
+    options.onEvent({ type: "tool_call", toolId: "t1", toolName: "list" });
+    expect(options.isIdleExpected?.()).toBe(true);
+    options.onEvent({ type: "tool_result", toolId: "t1" });
+    expect(options.isIdleExpected?.()).toBe(false);
+    options.onEvent({
+      type: "needs_confirmation",
+      turnId: "turn-1",
+      toolId: "t2",
+      toolName: "delete",
+      routeId: "r",
+      risk: "destructive",
+      destructive: true,
+      params: {},
+      body: {},
+    });
+    expect(options.isIdleExpected?.()).toBe(true);
+  });
+
+  it("drops a turn that settles after a session reset", async () => {
+    const store = useAiChatStore();
+    store.send(CONN, "go");
+    const { options, reject } = streamCalls[0];
+    store.resetAll();
+    expect(options.signal.aborted).toBe(true);
+    expect(store.byConn[CONN]).toBeUndefined();
+
+    options.onEvent({ type: "text_delta", text: "late" });
+    reject(new DOMException("aborted", "AbortError"));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(store.byConn[CONN]).toBeUndefined();
   });
 });

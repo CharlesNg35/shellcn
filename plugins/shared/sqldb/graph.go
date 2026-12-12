@@ -22,7 +22,7 @@ type GraphNode struct {
 }
 
 // GraphField is one column rendered inside an ERD table node. Key marks special
-// columns ("fk" for a foreign key) so the panel can badge them.
+// columns ("pk", "fk", or "pk,fk") so the panel can badge them.
 type GraphField struct {
 	Name string `json:"name"`
 	Type string `json:"type,omitempty"`
@@ -52,10 +52,11 @@ type ForeignKey struct {
 
 // TableColumn is one column of a table, used to build ERD table nodes.
 type TableColumn struct {
-	Schema string
-	Table  string
-	Name   string
-	Type   string
+	Schema     string
+	Table      string
+	Name       string
+	Type       string
+	PrimaryKey bool
 }
 
 // ForeignKeyFromRow reads a foreign key from an introspection row whose columns
@@ -73,13 +74,14 @@ func ForeignKeyFromRow(r map[string]any) ForeignKey {
 }
 
 // TableColumnFromRow reads a column from an introspection row aliased to the
-// standard names (table_schema, table_name, column_name, data_type).
+// standard names (table_schema, table_name, column_name, data_type, is_pk).
 func TableColumnFromRow(r map[string]any) TableColumn {
 	return TableColumn{
-		Schema: rowString(r, "table_schema"),
-		Table:  rowString(r, "table_name"),
-		Name:   rowString(r, "column_name"),
-		Type:   rowString(r, "data_type"),
+		Schema:     rowString(r, "table_schema"),
+		Table:      rowString(r, "table_name"),
+		Name:       rowString(r, "column_name"),
+		Type:       rowString(r, "data_type"),
+		PrimaryKey: rowBool(r, "is_pk"),
 	}
 }
 
@@ -118,7 +120,11 @@ func RelationGraph(columns []TableColumn, fks []ForeignKey) GraphPayload {
 
 	for _, c := range columns {
 		n := ensure(c.Schema, c.Table)
-		n.Fields = append(n.Fields, GraphField{Name: c.Name, Type: c.Type})
+		f := GraphField{Name: c.Name, Type: c.Type}
+		if c.PrimaryKey {
+			f.Key = "pk"
+		}
+		n.Fields = append(n.Fields, f)
 	}
 
 	edges := []GraphEdge{}
@@ -146,8 +152,14 @@ func RelationGraph(columns []TableColumn, fks []ForeignKey) GraphPayload {
 
 	for id, cols := range fkColumns {
 		for i := range index[id].Fields {
-			if _, ok := cols[index[id].Fields[i].Name]; ok {
-				index[id].Fields[i].Key = "fk"
+			f := &index[id].Fields[i]
+			if _, ok := cols[f.Name]; !ok {
+				continue
+			}
+			if f.Key == "" {
+				f.Key = "fk"
+			} else {
+				f.Key += ",fk"
 			}
 		}
 	}
@@ -164,6 +176,22 @@ func tableID(schema, table string) string {
 		return table
 	}
 	return schema + "." + table
+}
+
+func rowBool(r map[string]any, key string) bool {
+	switch v := r[key].(type) {
+	case bool:
+		return v
+	case int64:
+		return v != 0
+	case int:
+		return v != 0
+	case string:
+		return v == "1" || strings.EqualFold(v, "t") || strings.EqualFold(v, "true")
+	case []byte:
+		return string(v) == "1"
+	}
+	return false
 }
 
 func rowString(r map[string]any, key string) string {

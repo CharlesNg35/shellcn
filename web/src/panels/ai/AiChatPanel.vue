@@ -172,6 +172,7 @@ function currentWorkspaceContext(): { query: string } | undefined {
           :disabled="composerDisabled"
           @quick-start="send"
           @load-older="store.loadOlder(connectionId)"
+          @retry="(id) => store.retry(connectionId, id)"
         >
           <template #footer>
             <div
@@ -188,7 +189,7 @@ function currentWorkspaceContext(): { query: string } | undefined {
                 @reject="store.resolveConfirm(connectionId, false)"
               />
               <AiQueuedMessages
-                :messages="st.queue"
+                :messages="st.queue.map((queued) => queued.text)"
                 @remove="(index) => store.dequeue(connectionId, index)"
               />
             </div>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, markRaw, ref, watch } from "vue";
 import Button from "primevue/button";
 import DataTable from "primevue/datatable";
 import Column from "primevue/column";
@@ -11,29 +11,17 @@ import PanelError from "../shared/PanelError.vue";
 import SkeletonList from "@/components/SkeletonList.vue";
 import AppIcon from "@/components/AppIcon.vue";
 import { useRefreshableSource } from "../shared/useRefreshableSource";
-
-interface TraceSpan {
-  id: string;
-  parentId?: string;
-  name: string;
-  service?: string;
-  startTime?: string | number;
-  startMs?: number;
-  durationMs: number;
-  status?: string;
-  tags?: Record<string, unknown>;
-}
-
-interface TracePayload {
-  traceId?: string;
-  spans?: TraceSpan[];
-}
-
-type SpanRow = TraceSpan & {
-  depth: number;
-  offset: number;
-  width: number;
-};
+import TraceSpanDetail from "./trace/TraceSpanDetail.vue";
+import { formatSpanMs } from "./trace/traceFormat";
+import {
+  buildTraceTree,
+  filterRows,
+  isErrorSpan,
+  serviceColor,
+  visibleTreeRows,
+  type SpanRow,
+  type TracePayload,
+} from "./trace/traceTree";
 
 const props = defineProps<PanelProps>();
 
@@ -44,19 +32,24 @@ const VIRTUAL_THRESHOLD = 100;
 // Two stacked lines (text-sm 20px + text-xs 16px) inside the preset `bodyCell`
 // (py-2 = 16px) plus its 1px bottom border.
 const ROW_HEIGHT = 53;
+const MAX_INDENT_DEPTH = 24;
+const INDENT_PX = 14;
+const MAX_LEGEND = 10;
 
 const filterText = ref("");
-const selected = ref<SpanRow | null>(null);
+const selectedKey = ref<string | null>(null);
+const collapsed = ref<Set<string>>(new Set());
 const traceConfig = computed(
   () => props.config as TracePanelConfig | undefined,
 );
 
 async function loadTrace(): Promise<TracePayload> {
   if (!props.source) return {};
-  return fetchDoc<TracePayload>(props.connectionId, props.source, {
+  const doc = await fetchDoc<TracePayload>(props.connectionId, props.source, {
     resource: props.resource,
     record: props.record,
   });
+  return markRaw(doc ?? {});
 }
 
 const {
@@ -72,63 +65,33 @@ const {
   connectionId: () => props.connectionId,
 });
 
-function spanStart(span: TraceSpan): number {
-  if (typeof span.startMs === "number") return span.startMs;
-  if (typeof span.startTime === "number") return span.startTime;
-  if (typeof span.startTime === "string") {
-    const parsed = Date.parse(span.startTime);
-    return Number.isFinite(parsed) ? parsed : 0;
-  }
-  return 0;
+const tree = computed(() =>
+  buildTraceTree(Array.isArray(payload.value.spans) ? payload.value.spans : []),
+);
+const totalSpans = computed(() => tree.value.rows.length);
+const traceDuration = computed(() => tree.value.end - tree.value.start);
+
+function spanService(row: SpanRow): string {
+  const field = traceConfig.value?.serviceField;
+  const value = field ? row.span[field] : row.span.service;
+  return String(value ?? row.span.service ?? "unknown");
 }
 
-const allRows = computed<SpanRow[]>(() => {
-  const spans = payload.value.spans ?? [];
-  const byParent = new Map<string, TraceSpan[]>();
-  for (const span of spans) {
-    const key = span.parentId ?? "";
-    const group = byParent.get(key);
-    if (group) group.push(span);
-    else byParent.set(key, [span]);
+const services = computed(() => {
+  const seen = new Set<string>();
+  for (const row of tree.value.rows) {
+    seen.add(spanService(row));
+    if (seen.size > MAX_LEGEND) break;
   }
-  for (const group of byParent.values()) {
-    group.sort((a, b) => spanStart(a) - spanStart(b));
-  }
-  const start = spans.length ? Math.min(...spans.map(spanStart)) : 0;
-  const end = spans.length
-    ? Math.max(...spans.map((span) => spanStart(span) + span.durationMs))
-    : 1;
-  const total = Math.max(end - start, 1);
-  const out: SpanRow[] = [];
-  const visit = (span: TraceSpan, depth: number): void => {
-    out.push({
-      ...span,
-      depth,
-      offset: ((spanStart(span) - start) / total) * 100,
-      width: Math.max((span.durationMs / total) * 100, 0.5),
-    });
-    for (const child of byParent.get(span.id) ?? []) visit(child, depth + 1);
-  };
-  const spanIds = new Set(spans.map((span) => span.id));
-  const roots = spans.filter(
-    (span) => !span.parentId || !spanIds.has(span.parentId),
-  );
-  for (const root of roots) visit(root, 0);
-  return out;
+  return [...seen];
 });
 
-const filteredRows = computed(() => {
-  const q = filterText.value.trim().toLowerCase();
-  if (!q) return allRows.value;
-  return allRows.value.filter((span) =>
-    [span.name, span.service, span.status].some((value) =>
-      String(value ?? "")
-        .toLowerCase()
-        .includes(q),
-    ),
-  );
-});
-
+const filtering = computed(() => filterText.value.trim().length > 0);
+const filteredRows = computed(() =>
+  filtering.value
+    ? filterRows(tree.value.rows, filterText.value, spanService)
+    : visibleTreeRows(tree.value.rows, collapsed.value),
+);
 const truncated = computed(() => filteredRows.value.length > MAX_SPANS);
 const visibleRows = computed(() =>
   truncated.value ? filteredRows.value.slice(0, MAX_SPANS) : filteredRows.value,
@@ -139,31 +102,48 @@ const rowVirtualScroller = computed(() =>
     : undefined,
 );
 
-const tags = computed(() =>
-  selected.value?.tags
-    ? Object.entries(selected.value.tags).map(([key, value]) => ({
-        key,
-        value,
-      }))
-    : [],
-);
+const selected = computed<SpanRow | null>(() => {
+  const key = selectedKey.value;
+  if (key == null) return null;
+  return tree.value.rows.find((row) => row.key === key) ?? null;
+});
 
-function spanService(row: SpanRow): string {
-  const field = traceConfig.value?.serviceField;
-  const value = field
-    ? (row as unknown as Record<string, unknown>)[field]
-    : row.service;
-  return String(value ?? row.service ?? "unknown");
+function indent(row: SpanRow): string {
+  return `${Math.min(row.depth, MAX_INDENT_DEPTH) * INDENT_PX}px`;
+}
+
+function barColor(row: SpanRow): string {
+  return isErrorSpan(row.span) ? "#f43f5e" : serviceColor(spanService(row));
+}
+
+function toggleCollapse(row: SpanRow): void {
+  const next = new Set(collapsed.value);
+  if (next.has(row.key)) next.delete(row.key);
+  else next.add(row.key);
+  collapsed.value = next;
+}
+
+function collapseAll(): void {
+  collapsed.value = new Set(
+    tree.value.rows.filter((row) => row.childCount).map((row) => row.key),
+  );
+}
+
+function expandAll(): void {
+  collapsed.value = new Set();
 }
 
 async function refreshTrace(): Promise<void> {
   const next = await load();
-  if (next) selected.value = null;
+  if (next) {
+    selectedKey.value = null;
+    collapsed.value = new Set();
+  }
 }
 
 function selectRow(event: { data: unknown }): void {
   const row = event.data as SpanRow;
-  selected.value = selected.value?.id === row.id ? null : row;
+  selectedKey.value = selectedKey.value === row.key ? null : row.key;
 }
 
 watch(
@@ -175,7 +155,8 @@ watch(
     JSON.stringify(props.record ?? {}),
   ],
   () => {
-    selected.value = null;
+    selectedKey.value = null;
+    collapsed.value = new Set();
     reset();
     void refreshTrace();
   },
@@ -196,30 +177,77 @@ watch(
         aria-label="Filter spans"
         class="w-56"
       />
-      <span class="text-xs text-surface-400">{{ allRows.length }} spans</span>
+      <span class="text-xs text-surface-400" data-test="trace-count">
+        {{ totalSpans }} spans
+        <template v-if="totalSpans">
+          · {{ formatSpanMs(traceDuration) }}</template
+        >
+      </span>
       <span
         v-if="truncated"
         data-test="trace-truncated"
         class="text-xs text-amber-600 dark:text-amber-400"
+        role="status"
       >
-        Showing the first {{ MAX_SPANS }} of {{ filteredRows.length }} — filter
-        to narrow the trace.
+        Showing {{ MAX_SPANS }} of {{ filteredRows.length }} spans. Filter or
+        collapse to narrow the trace.
       </span>
-      <Button
-        type="button"
-        severity="secondary"
-        class="ml-auto"
-        :disabled="refreshing"
-        @click="refreshTrace"
-      >
-        <AppIcon
-          :icon="{ type: 'lucide', value: 'refresh-cw' }"
-          :size="14"
-          :loading="refreshing"
-        />
-        Refresh
-      </Button>
+      <div class="ml-auto flex items-center gap-1">
+        <Button
+          type="button"
+          severity="secondary"
+          variant="text"
+          size="small"
+          :disabled="filtering || !totalSpans"
+          @click="expandAll"
+        >
+          Expand all
+        </Button>
+        <Button
+          type="button"
+          severity="secondary"
+          variant="text"
+          size="small"
+          :disabled="filtering || !totalSpans"
+          @click="collapseAll"
+        >
+          Collapse all
+        </Button>
+        <Button
+          type="button"
+          severity="secondary"
+          :disabled="refreshing"
+          @click="refreshTrace"
+        >
+          <AppIcon
+            :icon="{ type: 'lucide', value: 'refresh-cw' }"
+            :size="14"
+            :loading="refreshing"
+          />
+          Refresh
+        </Button>
+      </div>
     </div>
+
+    <ul
+      v-if="services.length > 1"
+      class="flex shrink-0 flex-wrap items-center gap-3 border-b border-surface-200 px-3 py-1.5 text-xs text-surface-500 dark:border-surface-800"
+      aria-label="Services"
+      data-test="trace-legend"
+    >
+      <li
+        v-for="service in services.slice(0, MAX_LEGEND)"
+        :key="service"
+        class="flex items-center gap-1.5"
+      >
+        <span
+          class="h-2 w-2 rounded-full"
+          :style="{ backgroundColor: serviceColor(service) }"
+        />
+        {{ service }}
+      </li>
+      <li v-if="services.length > MAX_LEGEND">and more</li>
+    </ul>
 
     <div
       class="grid min-h-0 flex-1"
@@ -238,7 +266,7 @@ watch(
         <DataTable
           v-else
           :value="visibleRows"
-          data-key="id"
+          data-key="key"
           scrollable
           scroll-height="flex"
           selection-mode="single"
@@ -248,23 +276,56 @@ watch(
           <template v-if="error" #header>
             <PanelError :message="error" retryable @retry="refreshTrace" />
           </template>
-          <template #empty>No spans.</template>
+          <template #empty>
+            {{ filtering ? "No spans match the filter." : "No spans." }}
+          </template>
           <Column header="Span">
             <template #body="{ data }">
               <div
-                class="truncate text-sm"
-                :style="{ paddingLeft: `${(data as SpanRow).depth * 14}px` }"
+                class="flex min-w-0 items-center gap-1"
+                :style="{ paddingLeft: indent(data as SpanRow) }"
               >
-                {{ (data as SpanRow).name }}
-              </div>
-              <div class="truncate text-xs text-surface-400">
-                {{ spanService(data as SpanRow) }}
+                <Button
+                  v-if="(data as SpanRow).childCount && !filtering"
+                  type="button"
+                  severity="secondary"
+                  variant="text"
+                  size="small"
+                  class="shrink-0 !p-0.5"
+                  :aria-label="`${collapsed.has((data as SpanRow).key) ? 'Expand' : 'Collapse'} ${(data as SpanRow).span.name}`"
+                  :aria-expanded="!collapsed.has((data as SpanRow).key)"
+                  @click.stop="toggleCollapse(data as SpanRow)"
+                >
+                  <AppIcon
+                    :icon="{
+                      type: 'lucide',
+                      value: collapsed.has((data as SpanRow).key)
+                        ? 'chevron-right'
+                        : 'chevron-down',
+                    }"
+                    :size="12"
+                  />
+                </Button>
+                <span v-else class="w-4 shrink-0" />
+                <div class="min-w-0">
+                  <div class="truncate text-sm">
+                    {{ (data as SpanRow).span.name }}
+                  </div>
+                  <div class="truncate text-xs text-surface-400">
+                    {{ spanService(data as SpanRow) }}
+                    <template
+                      v-if="collapsed.has((data as SpanRow).key) && !filtering"
+                    >
+                      · {{ (data as SpanRow).childCount }} hidden
+                    </template>
+                  </div>
+                </div>
               </div>
             </template>
           </Column>
           <Column header="Duration" style="width: 7rem">
             <template #body="{ data }">
-              {{ (data as SpanRow).durationMs.toFixed(1) }} ms
+              {{ formatSpanMs((data as SpanRow).duration) }}
             </template>
           </Column>
           <Column header="Timeline" style="width: 45%">
@@ -273,13 +334,12 @@ watch(
                 class="relative h-6 rounded bg-surface-100 dark:bg-surface-800"
               >
                 <div
-                  class="absolute top-1 h-4 rounded bg-primary-500"
-                  :class="
-                    (data as SpanRow).status === 'error' ? 'bg-rose-400' : ''
-                  "
+                  class="absolute top-1 h-4 rounded"
+                  :data-error="isErrorSpan((data as SpanRow).span) || undefined"
                   :style="{
                     left: `${(data as SpanRow).offset}%`,
                     width: `${(data as SpanRow).width}%`,
+                    backgroundColor: barColor(data as SpanRow),
                   }"
                 />
               </div>
@@ -288,59 +348,13 @@ watch(
         </DataTable>
       </div>
 
-      <aside
+      <TraceSpanDetail
         v-if="selected"
-        class="min-h-0 overflow-auto border-l border-surface-200 p-4 dark:border-surface-800"
-      >
-        <div class="flex items-start justify-between gap-2">
-          <p class="text-xs text-surface-400 uppercase">
-            {{ spanService(selected) }}
-          </p>
-          <Button
-            type="button"
-            severity="secondary"
-            variant="text"
-            size="small"
-            aria-label="Close span details"
-            @click="selected = null"
-          >
-            <AppIcon :icon="{ type: 'lucide', value: 'x' }" :size="14" />
-          </Button>
-        </div>
-        <h3 class="mt-1 font-semibold text-surface-900 dark:text-surface-0">
-          {{ selected.name }}
-        </h3>
-        <dl class="mt-4 space-y-2 text-sm">
-          <div>
-            <dt class="text-surface-400">Span ID</dt>
-            <dd class="font-mono text-xs wrap-break-word">{{ selected.id }}</dd>
-          </div>
-          <div v-if="selected.parentId">
-            <dt class="text-surface-400">Parent</dt>
-            <dd class="font-mono text-xs wrap-break-word">
-              {{ selected.parentId }}
-            </dd>
-          </div>
-          <div>
-            <dt class="text-surface-400">Duration</dt>
-            <dd>{{ selected.durationMs.toFixed(1) }} ms</dd>
-          </div>
-        </dl>
-        <DataTable
-          v-if="tags.length"
-          :value="tags"
-          class="mt-4"
-          scrollable
-          scroll-height="16rem"
-        >
-          <Column field="key" header="Tag" style="width: 40%" />
-          <Column header="Value">
-            <template #body="{ data }">
-              <span class="wrap-break-word">{{ String(data.value) }}</span>
-            </template>
-          </Column>
-        </DataTable>
-      </aside>
+        :row="selected"
+        :service="spanService(selected)"
+        :trace-start="tree.start"
+        @close="selectedKey = null"
+      />
     </div>
   </div>
 </template>

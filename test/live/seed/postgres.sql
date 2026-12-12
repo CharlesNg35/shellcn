@@ -78,5 +78,36 @@ BEGIN
 END;
 $$;
 
+-- ER-diagram scale: FK-linked table clusters, a shared lookup, a composite
+-- key, and FK-less tables that must not stack into one tall column.
+CREATE SCHEMA erd;
+CREATE TABLE erd.currencies (code char(3) PRIMARY KEY, name text NOT NULL);
+DO $$
+DECLARE k int; j int;
+BEGIN
+  FOR k IN 1..13 LOOP
+    FOR j IN 1..10 LOOP
+      EXECUTE format(
+        'CREATE TABLE erd.c%s_t%s (id bigint PRIMARY KEY, name text, amount numeric(12,2), currency char(3), parent_id bigint, sibling_id bigint, created_at timestamptz DEFAULT now())',
+        k, j);
+      IF j > 1 THEN
+        EXECUTE format('ALTER TABLE erd.c%s_t%s ADD CONSTRAINT c%s_t%s_parent FOREIGN KEY (parent_id) REFERENCES erd.c%s_t%s(id)', k, j, k, j, k, j / 2);
+      END IF;
+      IF j > 2 AND j % 3 = 0 THEN
+        EXECUTE format('ALTER TABLE erd.c%s_t%s ADD CONSTRAINT c%s_t%s_sibling FOREIGN KEY (sibling_id) REFERENCES erd.c%s_t%s(id)', k, j, k, j, k, j - 1);
+      END IF;
+    END LOOP;
+    IF k <= 3 THEN
+      EXECUTE format('ALTER TABLE erd.c%s_t1 ADD CONSTRAINT c%s_t1_currency FOREIGN KEY (currency) REFERENCES erd.currencies(code)', k, k);
+    END IF;
+  END LOOP;
+  FOR j IN 1..28 LOOP
+    EXECUTE format('CREATE TABLE erd.lookup_%s (id int PRIMARY KEY, label text NOT NULL)', j);
+  END LOOP;
+END $$;
+CREATE TABLE erd.shipments (region text, seq int, note text, PRIMARY KEY (region, seq));
+CREATE TABLE erd.shipment_events (id bigserial PRIMARY KEY, region text, seq int,
+  FOREIGN KEY (region, seq) REFERENCES erd.shipments(region, seq));
+
 CREATE TABLE live_seed_done (ok boolean);
 INSERT INTO live_seed_done VALUES (true);

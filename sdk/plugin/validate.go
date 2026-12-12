@@ -835,6 +835,15 @@ func checkPanelConfigRoutes(
 		if (c.ScaleMode == CanvasScaleFit || c.ScaleMode == CanvasScaleScroll) && (c.Width <= 0 || c.Height <= 0) {
 			add("%s scaleMode %s requires positive width and height", ctx, c.ScaleMode)
 		}
+	case GraphConfig:
+		switch c.Layout {
+		case "", GraphLayoutGrid, GraphLayoutLR, GraphLayoutTB, GraphLayoutManual:
+		default:
+			add("%s layout %q is not supported", ctx, c.Layout)
+		}
+		if c.ExpandRouteID != "" {
+			checkReadSource(ctx+" expandRouteId", DataSource{RouteID: c.ExpandRouteID})
+		}
 	case KVConfig:
 		checkWriteRouteID(ctx+" createRouteId", c.CreateRouteID)
 		checkRouteID(ctx+" readRouteId", c.ReadRouteID)
