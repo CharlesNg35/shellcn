@@ -158,4 +158,57 @@ func TestMongoDBEditorIntegrity(t *testing.T) {
 			t.Fatalf("forced save: %v", err)
 		}
 	})
+
+	t.Run("concurrent field additions and type changes are conflicts", func(t *testing.T) {
+		coll := db.Collection("concurrent")
+		load := func(id int32, doc bson.D) (string, map[string]string) {
+			t.Helper()
+			if _, err := coll.InsertOne(ctx, append(bson.D{{Key: "_id", Value: id}}, doc...)); err != nil {
+				t.Fatal(err)
+			}
+			encoded, err := encodeDocumentID(dbName, "concurrent", id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			params := map[string]string{"id": encoded}
+			source, err := readDocumentSource(plugin.NewRequestContext(ctx, plugin.User{}, s, params, nil, nil))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return source.(string), params
+		}
+		save := func(params map[string]string, content, original string) error {
+			body, _ := json.Marshal(map[string]any{"content": content, "original": original})
+			_, err := updateDocument(plugin.NewRequestContext(ctx, plugin.User{}, s, params, nil, body))
+			return err
+		}
+
+		added, params := load(1, bson.D{{Key: "a", Value: int32(1)}})
+		if _, err := coll.UpdateOne(ctx, bson.D{{Key: "_id", Value: int32(1)}}, bson.D{{Key: "$set", Value: bson.D{{Key: "c", Value: int32(2)}}}}); err != nil {
+			t.Fatal(err)
+		}
+		if err := save(params, strings.Replace(added, `"a": 1`, `"a": 5`, 1), added); !errors.Is(err, plugin.ErrConflict) {
+			t.Fatalf("save over an added field: err = %v, want conflict", err)
+		}
+		var kept bson.M
+		if err := coll.FindOne(ctx, bson.D{{Key: "_id", Value: int32(1)}}).Decode(&kept); err != nil || kept["c"] != int32(2) {
+			t.Fatalf("the concurrently added field was lost: %v %v", kept, err)
+		}
+
+		retyped, params := load(2, bson.D{{Key: "n", Value: int32(1)}})
+		if _, err := coll.UpdateOne(ctx, bson.D{{Key: "_id", Value: int32(2)}}, bson.D{{Key: "$set", Value: bson.D{{Key: "n", Value: 1.0}}}}); err != nil {
+			t.Fatal(err)
+		}
+		if err := save(params, retyped, retyped); !errors.Is(err, plugin.ErrConflict) {
+			t.Fatalf("save over a type change: err = %v, want conflict", err)
+		}
+
+		dollar, params := load(3, bson.D{{Key: "path", Value: "$where"}})
+		if err := save(params, strings.Replace(dollar, `"$where"`, `"$other"`, 1), dollar); err != nil {
+			t.Fatalf("a string value starting with $ must compare literally: %v", err)
+		}
+		if err := save(params, dollar, `{"$where": "true"}`); !errors.Is(err, plugin.ErrInvalidInput) {
+			t.Fatalf("operator in original: err = %v, want invalid input", err)
+		}
+	})
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -270,29 +271,80 @@ func updateDocument(rc *plugin.RequestContext) (any, error) {
 	if lookup(doc, "_id") == nil {
 		doc = append(bson.D{{Key: "_id", Value: filter[0].Value}}, doc...)
 	}
-	// Matching the whole loaded document makes the replace conditional: a
-	// document someone changed since it was loaded no longer matches.
-	match := filter
-	if req.Original != "" && !req.Force {
-		if match, err = parseDocument(req.Original); err != nil {
-			return nil, err
-		}
-		match = append(bson.D{{Key: "_id", Value: filter[0].Value}}, withoutID(match)...)
-	}
 	ctx, cancel := commandContext(rc.Ctx, s)
 	defer cancel()
 	coll := s.client.Database(database).Collection(collection)
+	match := filter
+	if req.Original != "" && !req.Force {
+		original, err := parseDocument(req.Original)
+		if err != nil {
+			return nil, err
+		}
+		original = append(bson.D{{Key: "_id", Value: filter[0].Value}}, withoutID(original)...)
+		if err := rejectOperators(original); err != nil {
+			return nil, err
+		}
+		if changed, err := changedSinceLoad(ctx, coll, filter, original); err != nil || changed {
+			return nil, err
+		}
+		match = unchangedFilter(filter, original)
+	}
 	res, err := coll.ReplaceOne(ctx, match, doc)
 	if err != nil {
 		return nil, mongoErr(err)
 	}
 	if res.MatchedCount == 0 {
 		if n, err := coll.CountDocuments(ctx, filter); err == nil && n > 0 {
-			return nil, fmt.Errorf("%w: the document changed on the server since it was loaded; reload it, compare, or overwrite", plugin.ErrConflict)
+			return nil, errDocumentChanged
 		}
 		return nil, plugin.ErrNotFound
 	}
 	return actionResult{OK: true}, nil
+}
+
+var errDocumentChanged = fmt.Errorf("%w: the document changed on the server since it was loaded; reload it, compare, or overwrite", plugin.ErrConflict)
+
+// changedSinceLoad compares the stored document with the loaded one as
+// canonical Extended JSON, which tells numeric types apart (1 vs 1.0 vs
+// NumberLong(1)) and sees added or removed fields.
+func changedSinceLoad(ctx context.Context, coll *mongo.Collection, filter, original bson.D) (bool, error) {
+	var live bson.D
+	if err := coll.FindOne(ctx, filter).Decode(&live); err != nil {
+		if errors.Is(err, mongo.ErrNoDocuments) {
+			return false, plugin.ErrNotFound
+		}
+		return false, mongoErr(err)
+	}
+	liveJSON, err := bson.MarshalExtJSON(live, true, false)
+	if err != nil {
+		return false, err
+	}
+	originalJSON, err := bson.MarshalExtJSON(original, true, false)
+	if err != nil {
+		return false, err
+	}
+	if string(liveJSON) != string(originalJSON) {
+		return true, errDocumentChanged
+	}
+	return false, nil
+}
+
+// unchangedFilter matches the document only while it still equals the loaded
+// one as a whole, so a change between the check and the replace is caught too.
+// $literal keeps string values such as "$x" from being read as field paths.
+func unchangedFilter(filter, original bson.D) bson.D {
+	return append(filter[:len(filter):len(filter)], bson.E{Key: "$expr", Value: bson.D{{Key: "$eq", Value: bson.A{"$$ROOT", bson.D{{Key: "$literal", Value: original}}}}}})
+}
+
+// rejectOperators refuses query operators in the loaded document; it is
+// compared as data and must never act as a filter.
+func rejectOperators(doc bson.D) error {
+	for _, e := range doc {
+		if strings.HasPrefix(e.Key, "$") {
+			return fmt.Errorf("%w: original document field %q is not allowed", plugin.ErrInvalidInput, e.Key)
+		}
+	}
+	return nil
 }
 
 func withoutID(doc bson.D) bson.D {
