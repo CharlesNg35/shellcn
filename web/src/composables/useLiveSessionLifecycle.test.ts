@@ -98,6 +98,18 @@ describe("workspace snapshot lifecycle", () => {
     expect(localStorage.getItem(workspaceStorageKey("u1"))).toBe(saved);
   });
 
+  it("removes a workspace left by another user's expired session after a reload", async () => {
+    localStorage.setItem(workspaceStorageKey("u1"), saved);
+    localStorage.setItem(workspaceStorageKey("u2"), saved);
+    localStorage.setItem("unrelated", "kept");
+    mountLifecycle();
+    signIn("u2");
+    await flushPromises();
+    expect(localStorage.getItem(workspaceStorageKey("u1"))).toBeNull();
+    expect(localStorage.getItem(workspaceStorageKey("u2"))).not.toBeNull();
+    expect(localStorage.getItem("unrelated")).toBe("kept");
+  });
+
   it("removes the previous user's workspace when another user signs in", async () => {
     localStorage.setItem(workspaceStorageKey("u1"), saved);
     mountLifecycle();

@@ -6,6 +6,7 @@ import { onLifecycleNotice } from "../stores/lifecycleNotices";
 import { registerSessionCleanup } from "../stores/session";
 import { useWorkspaceStore } from "../stores/workspace";
 import {
+  WORKSPACE_STORAGE_PREFIX,
   parseWorkspaceSnapshot,
   snapshotWorkspace,
   workspaceStorageKey,
@@ -19,6 +20,26 @@ function storage(): Storage | null {
     return window.localStorage;
   } catch {
     return null;
+  }
+}
+
+// A browser keeps at most the signed-in user's workspace: one left by another
+// user (e.g. after their session expired) is removed when someone signs in.
+function forgetOtherUsers(userId: string): void {
+  const store = storage();
+  if (!store) return;
+  const own = workspaceStorageKey(userId);
+  try {
+    const stale: string[] = [];
+    for (let i = 0; i < store.length; i += 1) {
+      const key = store.key(i);
+      if (key?.startsWith(WORKSPACE_STORAGE_PREFIX) && key !== own) {
+        stale.push(key);
+      }
+    }
+    for (const key of stale) store.removeItem(key);
+  } catch {
+    /* storage unavailable: nothing was saved */
   }
 }
 
@@ -54,7 +75,7 @@ export function useLiveSessionLifecycle(): void {
     () => auth.user?.id,
     (userId) => {
       if (!userId) return;
-      if (lastUserId && lastUserId !== userId) forget(lastUserId);
+      forgetOtherUsers(userId);
       lastUserId = userId;
       const snapshot = parseWorkspaceSnapshot(
         storage()?.getItem(workspaceStorageKey(userId)) ?? null,
