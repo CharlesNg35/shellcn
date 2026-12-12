@@ -89,13 +89,26 @@ const timeFormat = new Intl.DateTimeFormat(undefined, {
   hourCycle: "h23",
 });
 
+// Keeps an idle byte axis from collapsing into repeated "0 B/s" ticks.
+function suggestedMax(unit: string | undefined): { suggestedMax?: number } {
+  switch (unitKind(unit)) {
+    case "percent":
+      return { suggestedMax: 100 };
+    case "bytes":
+    case "rate":
+      return { suggestedMax: 1024 };
+    default:
+      return {};
+  }
+}
+
 function axis(unit: string | undefined, position: "left" | "right") {
   const ax = axisStyle(isDark.value);
   return {
     type: "linear" as const,
     position,
     beginAtZero: true,
-    ...(unitKind(unit) === "percent" ? { suggestedMax: 100 } : {}),
+    ...suggestedMax(unit),
     ticks: {
       color: ax.tick,
       maxTicksLimit: 6,
