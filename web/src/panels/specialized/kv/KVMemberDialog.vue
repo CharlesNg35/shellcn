@@ -2,11 +2,10 @@
 import { computed, ref, watch } from "vue";
 import Button from "primevue/button";
 import Dialog from "primevue/dialog";
-import InputNumber from "primevue/inputnumber";
 import InputText from "primevue/inputtext";
 import Textarea from "primevue/textarea";
 import { dialogRoot } from "@/primevue/preset";
-import type { KVMember } from "./types";
+import type { KVMember, KVScore } from "./types";
 import type { KVMemberEdit } from "./useKVMembers";
 
 const props = defineProps<{
@@ -20,7 +19,7 @@ const emit = defineEmits<{ save: [edit: KVMemberEdit] }>();
 
 const name = ref("");
 const value = ref("");
-const score = ref<number | null>(0);
+const score = ref("0");
 
 const isList = computed(() => props.type === "list");
 const hasValue = computed(() => props.type === "hash");
@@ -35,21 +34,31 @@ const header = computed(() => {
 const valid = computed(
   () =>
     (isList.value || name.value !== "") &&
-    (!hasScore.value || Number.isFinite(score.value)),
+    (!hasScore.value || parseScore(score.value) !== null),
 );
+
+// Redis accepts ±inf as a score; anything else must be a finite number.
+function parseScore(text: string): KVScore | null {
+  const t = text.trim().toLowerCase();
+  if (t === "inf" || t === "+inf") return "inf";
+  if (t === "-inf") return "-inf";
+  if (t === "") return null;
+  const n = Number(t);
+  return Number.isFinite(n) ? n : null;
+}
 
 watch(visible, (open) => {
   if (!open) return;
   name.value = props.member?.member ?? "";
   value.value = props.member?.value ?? "";
-  score.value = props.member?.score ?? 0;
+  score.value = String(props.member?.score ?? 0);
 });
 
 function submit(): void {
   if (!valid.value) return;
   const edit: KVMemberEdit = { member: name.value };
   if (hasValue.value) edit.value = value.value;
-  if (hasScore.value) edit.score = score.value ?? 0;
+  if (hasScore.value) edit.score = parseScore(score.value) ?? 0;
   emit("save", edit);
 }
 </script>
@@ -94,12 +103,16 @@ function submit(): void {
       </div>
       <div v-if="hasScore" class="w-44">
         <label class="mb-1 block text-xs text-surface-400">Score</label>
-        <InputNumber
+        <InputText
           v-model="score"
-          :max-fraction-digits="10"
-          :use-grouping="false"
+          class="w-full font-mono text-sm"
+          inputmode="decimal"
           aria-label="Score"
+          aria-describedby="kv-score-hint"
         />
+        <small id="kv-score-hint" class="mt-1 block text-xs text-surface-400"
+          >A number, inf or -inf</small
+        >
       </div>
     </form>
     <template #footer>

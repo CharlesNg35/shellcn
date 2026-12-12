@@ -1,6 +1,13 @@
-import { computed, ref, shallowRef, watch, type Ref } from "vue";
+import {
+  computed,
+  onScopeDispose,
+  ref,
+  shallowRef,
+  watch,
+  type Ref,
+} from "vue";
 import { fetchDoc, runFormAction, type ResolveContext } from "@/api/dataSource";
-import type { KVMember, KVMemberPage } from "./types";
+import type { KVMember, KVMemberPage, KVScore } from "./types";
 
 const PAGE_SIZE = 100;
 const MATCH_DELAY_MS = 250;
@@ -14,7 +21,7 @@ export interface KVMemberRoutes {
 export interface KVMemberEdit {
   member: string;
   value?: string;
-  score?: number;
+  score?: KVScore;
 }
 
 interface Options {
@@ -38,6 +45,7 @@ export function useKVMembers(options: Options) {
   const match = ref("");
   let request = 0;
   let matchTimer: ReturnType<typeof setTimeout> | undefined;
+  onScopeDispose(() => clearTimeout(matchTimer));
 
   const hasMore = computed(() => cursor.value !== "");
   const countLabel = computed(() =>

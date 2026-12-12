@@ -19,7 +19,7 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-function install(): void {
+function install(kind: "hash" | "zset" = "hash"): void {
   calls.length = 0;
   installFetch((raw, init) => {
     const url = new URL(raw, "http://h");
@@ -31,7 +31,28 @@ function install(): void {
     calls.push({ method, url, body });
     if (raw.includes("kv.list"))
       return {
-        body: { items: [{ key: "big", type: "hash" }], nextCursor: "" },
+        body: { items: [{ key: "big", type: kind }], nextCursor: "" },
+      };
+    if (kind === "zset" && raw.includes("kv.read"))
+      return {
+        body: {
+          key: "big",
+          type: "zset",
+          value: [{ member: "top", score: "inf" }],
+          truncated: true,
+          readOnly: "Showing the first 1 of 2 items.",
+        },
+      };
+    if (kind === "zset" && raw.includes("kv.members") && method === "GET")
+      return {
+        body: {
+          type: "zset",
+          total: 2,
+          items: [
+            { member: "top", score: "inf" },
+            { member: "mid", score: 1.5 },
+          ],
+        },
       };
     if (raw.includes("kv.read"))
       return {
@@ -222,5 +243,33 @@ describe("KVPanel members", () => {
     const read = calls.filter((c) => c.url.href.includes("kv.read")).at(-1);
     expect(read?.url.searchParams.get("p.key")).toBe("user:42");
     expect(w.text()).toContain("user:42");
+  });
+
+  it("shows and edits infinite scores", async () => {
+    install("zset");
+    const w = mountPanel();
+    await flushPromises();
+    expect(w.text()).toContain("inf");
+    bodyButton("Edit top").click();
+    await flushPromises();
+    expect(input("Score").value).toBe("inf");
+    await type("Score", "abc");
+    expect(bodyButton("Save member").disabled).toBe(true);
+    await type("Score", "-inf");
+    bodyButton("Save member").click();
+    await flushPromises();
+    const put = calls.find((c) => c.url.href.includes("kv.member.write"));
+    expect(put?.body).toMatchObject({ member: "top", score: "-inf" });
+  });
+
+  it("drops a pending member search when the panel closes", async () => {
+    install();
+    const w = mountPanel();
+    await flushPromises();
+    await type("Filter members", "need*");
+    w.unmount();
+    mounted.splice(0);
+    await new Promise((r) => setTimeout(r, 300));
+    expect(calls.some((c) => c.url.searchParams.get("p.match"))).toBe(false);
   });
 });

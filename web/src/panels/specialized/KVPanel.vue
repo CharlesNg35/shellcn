@@ -289,16 +289,19 @@ async function activateRow(row: KVRow): Promise<void> {
   tree.toggle(row);
 }
 
-// The raw view is read again after member edits so it never shows stale data.
+// The raw view is read again after member edits so it never shows stale data;
+// an unsaved raw draft is only replaced once the user agrees.
 let membersChanged = false;
 function onMembersChanged(): void {
   membersChanged = true;
 }
 watch(valueView, (next) => {
-  if (next === "raw" && membersChanged && selected.value) {
+  const entry = selected.value;
+  if (next !== "raw" || !membersChanged || !entry) return;
+  void confirmBeforeDiscard(() => {
     membersChanged = false;
-    void loadDetail(selected.value);
-  }
+    return loadDetail(entry);
+  });
 });
 
 function restoreSelection(): void {
