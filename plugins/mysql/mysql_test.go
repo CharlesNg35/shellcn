@@ -76,8 +76,11 @@ func TestMySQLDDLColumnValidation(t *testing.T) {
 	if col != "`id` bigint unsigned auto_increment NOT NULL PRIMARY KEY" {
 		t.Fatalf("unexpected column: %q", col)
 	}
-	if _, err := ddlColumn(sqldb.ColumnSpec{Name: "bad-name", Type: "text"}); err == nil {
-		t.Fatal("invalid identifier accepted")
+	if col, err := ddlColumn(sqldb.ColumnSpec{Name: "odd`name", Type: "text", Nullable: true}); err != nil || col != "`odd``name` text" {
+		t.Fatalf("backtick identifier column = %q, %v", col, err)
+	}
+	if _, err := ddlColumn(sqldb.ColumnSpec{Name: "", Type: "text"}); err == nil {
+		t.Fatal("empty identifier accepted")
 	}
 	if _, err := ddlColumn(sqldb.ColumnSpec{Name: "name", Type: "text; drop table users"}); err == nil {
 		t.Fatal("unsafe type accepted")
@@ -99,8 +102,8 @@ func TestAlterColumnSQL(t *testing.T) {
 	if change != "ALTER TABLE `app`.`people` CHANGE COLUMN `name` `full_name` varchar(255) DEFAULT ''" {
 		t.Fatalf("unexpected change SQL: %q", change)
 	}
-	if _, err := alterColumnSQL("`app`.`people`", "name", "bad-name", sqldb.ColumnSpec{Type: "text"}); err == nil {
-		t.Fatal("invalid rename identifier accepted")
+	if got, err := alterColumnSQL("`app`.`people`", "name", "Full Name", sqldb.ColumnSpec{Type: "text", Nullable: true}); err != nil || got != "ALTER TABLE `app`.`people` CHANGE COLUMN `name` `Full Name` text" {
+		t.Fatalf("rename to a spaced identifier = %q, %v", got, err)
 	}
 	if _, err := alterColumnSQL("`app`.`people`", "name", "", sqldb.ColumnSpec{Type: "text; drop table x"}); err == nil {
 		t.Fatal("unsafe type accepted")
@@ -389,9 +392,9 @@ func TestGrantClause(t *testing.T) {
 	if _, err := grantClause([]string{"SUPER"}, "*.*"); err == nil {
 		t.Fatal("non-allowlisted privilege accepted")
 	}
-	// Scope identifiers are validated; injection in the scope is rejected.
-	if _, err := grantClause([]string{"SELECT"}, "app`; DROP--.*"); err == nil {
-		t.Fatal("unsafe scope identifier accepted")
+	// Scope identifiers are quoted, so an injection attempt stays inside the name.
+	if clause, err := grantClause([]string{"SELECT"}, "app`; DROP--.*"); err != nil || clause != "SELECT ON `app``; DROP--`.*" {
+		t.Fatalf("hostile scope clause = %q, %v", clause, err)
 	}
 	if _, err := grantClause([]string{"SELECT"}, "noseparator"); err == nil {
 		t.Fatal("scope without database.object separator accepted")

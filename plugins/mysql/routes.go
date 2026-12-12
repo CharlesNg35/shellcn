@@ -837,13 +837,13 @@ func createDatabase(rc *plugin.RequestContext) (any, error) {
 	}
 	stmt := prefix + quoteIdent(name)
 	if charset := strings.TrimSpace(req.Charset); charset != "" {
-		if _, err := sqldb.SafeIdentifier(charset); err != nil {
+		if _, err := sqldb.SafeKeyword(charset); err != nil {
 			return nil, err
 		}
 		stmt += " CHARACTER SET " + charset
 	}
 	if collation := strings.TrimSpace(req.Collation); collation != "" {
-		if _, err := sqldb.SafeIdentifier(collation); err != nil {
+		if _, err := sqldb.SafeKeyword(collation); err != nil {
 			return nil, err
 		}
 		stmt += " COLLATE " + collation

@@ -85,6 +85,20 @@ export async function expectRow(
   ).toBeVisible({ timeout: 20_000 });
 }
 
+// Opens a table whose identifiers need quoting and checks the Data and
+// Columns tabs load its rows and column names.
+export async function expectQuotedTable(
+  page: Page,
+  table: string,
+  row: string,
+  column: string,
+): Promise<void> {
+  await openTreeItem(page, table);
+  await expectRow(page, row);
+  await main(page).getByRole("tab", { name: "Columns" }).click();
+  await expectRow(page, column);
+}
+
 // The seeded file tree shared by every file-server target.
 export async function expectSeededFiles(page: Page): Promise<void> {
   const files = main(page);

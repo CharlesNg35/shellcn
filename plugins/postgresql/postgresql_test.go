@@ -336,11 +336,12 @@ func TestRenameTableSQL(t *testing.T) {
 	if got != want {
 		t.Fatalf("rename table SQL\n got: %s\nwant: %s", got, want)
 	}
-	if _, err := renameTableSQL("public", "people", "bad name"); !errors.Is(err, plugin.ErrInvalidInput) {
-		t.Fatalf("expected invalid identifier rejection, got %v", err)
+	if got, err := renameTableSQL("Mixed Schema", "Mixed Case Table", `x"; DROP TABLE y;--`); err != nil ||
+		got != `ALTER TABLE "Mixed Schema"."Mixed Case Table" RENAME TO "x""; DROP TABLE y;--"` {
+		t.Fatalf("hostile rename must stay quoted, got %q, %v", got, err)
 	}
-	if _, err := renameTableSQL("public", "people", `x"; DROP TABLE y;--`); !errors.Is(err, plugin.ErrInvalidInput) {
-		t.Fatalf("expected injection rejection, got %v", err)
+	if _, err := renameTableSQL("public", "people", " "); !errors.Is(err, plugin.ErrInvalidInput) {
+		t.Fatalf("expected blank identifier rejection, got %v", err)
 	}
 }
 
@@ -353,11 +354,12 @@ func TestRenameColumnSQL(t *testing.T) {
 	if got != want {
 		t.Fatalf("rename column SQL\n got: %s\nwant: %s", got, want)
 	}
-	if _, err := renameColumnSQL("public", "people", "name", "bad name"); !errors.Is(err, plugin.ErrInvalidInput) {
-		t.Fatalf("expected invalid new name rejection, got %v", err)
+	if got, err := renameColumnSQL("public", "people", `n"ame`, "full name"); err != nil ||
+		got != `ALTER TABLE "public"."people" RENAME COLUMN "n""ame" TO "full name"` {
+		t.Fatalf("quoted rename column, got %q, %v", got, err)
 	}
-	if _, err := renameColumnSQL("public", "people", `n"ame`, "x"); !errors.Is(err, plugin.ErrInvalidInput) {
-		t.Fatalf("expected invalid source column rejection, got %v", err)
+	if _, err := renameColumnSQL("public", "people", "name", ""); !errors.Is(err, plugin.ErrInvalidInput) {
+		t.Fatalf("expected empty new name rejection, got %v", err)
 	}
 }
 
@@ -384,8 +386,12 @@ func TestAlterColumnTypeSQL(t *testing.T) {
 	if _, err := alterColumnTypeSQL("public", "people", "age", "integer", "age::int; DROP TABLE x"); !errors.Is(err, plugin.ErrInvalidInput) {
 		t.Fatalf("expected unsafe USING rejection, got %v", err)
 	}
-	if _, err := alterColumnTypeSQL("public", "people", `a"ge`, "integer", ""); !errors.Is(err, plugin.ErrInvalidInput) {
-		t.Fatalf("expected invalid column rejection, got %v", err)
+	if got, err := alterColumnTypeSQL("public", "people", `a"ge`, "integer", ""); err != nil ||
+		got != `ALTER TABLE "public"."people" ALTER COLUMN "a""ge" TYPE integer` {
+		t.Fatalf("quoted alter column, got %q, %v", got, err)
+	}
+	if _, err := alterColumnTypeSQL("public", "people", "", "integer", ""); !errors.Is(err, plugin.ErrInvalidInput) {
+		t.Fatalf("expected empty column rejection, got %v", err)
 	}
 }
 
@@ -398,8 +404,12 @@ func TestDropConstraintSQL(t *testing.T) {
 	if got != want {
 		t.Fatalf("drop constraint SQL\n got: %s\nwant: %s", got, want)
 	}
-	if _, err := dropConstraintSQL("public", "people", "bad name"); !errors.Is(err, plugin.ErrInvalidInput) {
-		t.Fatalf("expected invalid constraint name rejection, got %v", err)
+	if got, err := dropConstraintSQL("public", "people", "odd name"); err != nil ||
+		got != `ALTER TABLE "public"."people" DROP CONSTRAINT "odd name"` {
+		t.Fatalf("quoted drop constraint, got %q, %v", got, err)
+	}
+	if _, err := dropConstraintSQL("public", "people", ""); !errors.Is(err, plugin.ErrInvalidInput) {
+		t.Fatalf("expected empty constraint name rejection, got %v", err)
 	}
 }
 
@@ -434,6 +444,11 @@ func TestAddConstraintSQL(t *testing.T) {
 			req:  constraintRequest{Name: "fk_org", Type: constraintForeignKey, Columns: []any{"org_id"}, RefTable: "public.orgs", RefColumns: "id", OnDelete: "cascade"},
 			want: `ALTER TABLE "public"."people" ADD CONSTRAINT "fk_org" FOREIGN KEY ("org_id") REFERENCES "public"."orgs" ("id") ON DELETE CASCADE`,
 		},
+		{
+			name: "quoted identifiers",
+			req:  constraintRequest{Name: "odd name", Type: constraintForeignKey, Columns: []any{`i"d`, "org id"}, RefTable: "or gs", RefColumns: "id"},
+			want: `ALTER TABLE "public"."people" ADD CONSTRAINT "odd name" FOREIGN KEY ("i""d", "org id") REFERENCES "or gs" ("id")`,
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -451,12 +466,12 @@ func TestAddConstraintSQL(t *testing.T) {
 		name string
 		req  constraintRequest
 	}{
-		{"bad name", constraintRequest{Name: "bad name", Type: constraintPrimaryKey, Columns: []any{"id"}}},
-		{"bad column", constraintRequest{Name: "c", Type: constraintPrimaryKey, Columns: []any{`i"d`}}},
+		{"blank name", constraintRequest{Name: " ", Type: constraintPrimaryKey, Columns: []any{"id"}}},
+		{"empty column", constraintRequest{Name: "c", Type: constraintPrimaryKey, Columns: []any{""}}},
 		{"unsafe check", constraintRequest{Name: "c", Type: constraintCheck, Check: "1=1; DROP TABLE x"}},
 		{"empty check", constraintRequest{Name: "c", Type: constraintCheck}},
-		{"fk bad ref table", constraintRequest{Name: "c", Type: constraintForeignKey, Columns: []any{"org_id"}, RefTable: "or gs", RefColumns: "id"}},
-		{"fk bad ref column", constraintRequest{Name: "c", Type: constraintForeignKey, Columns: []any{"org_id"}, RefTable: "orgs", RefColumns: `i"d`}},
+		{"fk missing ref table", constraintRequest{Name: "c", Type: constraintForeignKey, Columns: []any{"org_id"}, RefColumns: "id"}},
+		{"fk missing ref column", constraintRequest{Name: "c", Type: constraintForeignKey, Columns: []any{"org_id"}, RefTable: "orgs"}},
 		{"fk bad on delete", constraintRequest{Name: "c", Type: constraintForeignKey, Columns: []any{"org_id"}, RefTable: "orgs", RefColumns: "id", OnDelete: "explode"}},
 		{"unknown type", constraintRequest{Name: "c", Type: "wat", Columns: []any{"id"}}},
 	}

@@ -179,20 +179,38 @@ type QueryAudit struct {
 	CommandTag     string
 }
 
+// MaxIdentifierLength is the longest identifier any supported engine allows
+// (MySQL: 64 characters; PostgreSQL: 63 bytes).
+const MaxIdentifierLength = 64
+
+// SafeIdentifier accepts any name a quoted identifier can hold (spaces, quotes,
+// unicode) and rejects what no engine stores. The result must only reach SQL
+// through a dialect quoter or as a bind parameter.
 func SafeIdentifier(raw string) (string, error) {
-	raw = strings.TrimSpace(raw)
-	if !identifierRE.MatchString(raw) {
+	if strings.TrimSpace(raw) == "" ||
+		!utf8.ValidString(raw) ||
+		strings.ContainsRune(raw, 0) ||
+		utf8.RuneCountInString(raw) > MaxIdentifierLength {
 		return "", fmt.Errorf("%w: invalid identifier %q", plugin.ErrInvalidInput, raw)
 	}
 	return raw, nil
 }
 
 func OptionalIdentifier(raw string) (string, error) {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
+	if strings.TrimSpace(raw) == "" {
 		return "", nil
 	}
 	return SafeIdentifier(raw)
+}
+
+// SafeKeyword validates a bare word spliced into SQL unquoted (a charset or
+// collation name), so it stays restricted to plain identifier characters.
+func SafeKeyword(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if !identifierRE.MatchString(raw) {
+		return "", fmt.Errorf("%w: invalid name %q", plugin.ErrInvalidInput, raw)
+	}
+	return raw, nil
 }
 
 func QuoteIdent(s string) string {
@@ -628,6 +646,12 @@ func IdentifierList(raw string, quote func(string) string) ([]string, error) {
 	parts := strings.FieldsFunc(raw, func(r rune) bool {
 		return r == ',' || r == '\n' || r == '\r' || r == '\t' || r == ' '
 	})
+	return quoteIdentifiers(parts, quote)
+}
+
+// quoteIdentifiers validates and quotes each name verbatim, so list items may
+// contain separators such as spaces or commas.
+func quoteIdentifiers(parts []string, quote func(string) string) ([]string, error) {
 	out := make([]string, 0, len(parts))
 	for _, part := range parts {
 		id, err := SafeIdentifier(part)
@@ -653,13 +677,13 @@ func IdentifierListValue(v any, quote func(string) string) ([]string, error) {
 	case string:
 		return IdentifierList(t, quote)
 	case []string:
-		return IdentifierList(strings.Join(t, ","), quote)
+		return quoteIdentifiers(t, quote)
 	case []any:
 		parts := make([]string, 0, len(t))
 		for _, item := range t {
 			parts = append(parts, fmt.Sprint(item))
 		}
-		return IdentifierList(strings.Join(parts, ","), quote)
+		return quoteIdentifiers(parts, quote)
 	default:
 		return nil, fmt.Errorf("%w: columns must be a list of column names", plugin.ErrInvalidInput)
 	}

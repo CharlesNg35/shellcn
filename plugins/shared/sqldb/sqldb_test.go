@@ -2,6 +2,7 @@ package sqldb
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/charlesng35/shellcn/sdk/plugin"
@@ -52,9 +53,43 @@ func TestDialectDeleteRequiresKey(t *testing.T) {
 	}
 }
 
-func TestDialectRejectsUnsafeColumnNames(t *testing.T) {
-	if _, _, err := pgDialect().Insert(`"t"`, map[string]any{"id; drop table users": 1}); err == nil {
-		t.Fatal("unsafe column identifier accepted")
+func TestDialectQuotesHostileColumnNames(t *testing.T) {
+	stmt, _, err := pgDialect().Insert(`"t"`, map[string]any{`id"; drop table users; --`: 1})
+	if err != nil {
+		t.Fatalf("insert: %v", err)
+	}
+	if stmt != `INSERT INTO "t" ("id""; drop table users; --") VALUES ($1)` {
+		t.Fatalf("column not quoted safely: %q", stmt)
+	}
+	if _, _, err := pgDialect().Insert(`"t"`, map[string]any{"": 1}); err == nil {
+		t.Fatal("empty column identifier accepted")
+	}
+}
+
+func TestSafeIdentifier(t *testing.T) {
+	for _, ok := range []string{"users", "Mixed Case Table", `quo"te`, "back`tick", "é表", strings.Repeat("a", MaxIdentifierLength)} {
+		if got, err := SafeIdentifier(ok); err != nil || got != ok {
+			t.Errorf("SafeIdentifier(%q) = %q, %v", ok, got, err)
+		}
+	}
+	for _, bad := range []string{"", "   ", "nul\x00byte", "\xff\xfe", strings.Repeat("a", MaxIdentifierLength+1)} {
+		if _, err := SafeIdentifier(bad); err == nil {
+			t.Errorf("SafeIdentifier(%q) accepted", bad)
+		}
+	}
+	if got := QuoteIdent(`Mixed "Case" Table`); got != `"Mixed ""Case"" Table"` {
+		t.Errorf("QuoteIdent = %s", got)
+	}
+}
+
+func TestSafeKeywordStaysStrict(t *testing.T) {
+	if _, err := SafeKeyword("utf8mb4_unicode_ci"); err != nil {
+		t.Fatalf("valid keyword rejected: %v", err)
+	}
+	for _, bad := range []string{"utf8 ; drop", "a b", `x"`} {
+		if _, err := SafeKeyword(bad); err == nil {
+			t.Errorf("SafeKeyword(%q) accepted", bad)
+		}
 	}
 }
 
@@ -141,8 +176,11 @@ func TestDDLColumnValidation(t *testing.T) {
 	if _, err := DDLColumn(ColumnSpec{Name: "name", Type: "text", Nullable: true}); err != nil {
 		t.Fatalf("valid column rejected: %v", err)
 	}
-	if _, err := DDLColumn(ColumnSpec{Name: "bad-name", Type: "text", Nullable: true}); err == nil {
-		t.Fatal("invalid identifier accepted")
+	if col, err := DDLColumn(ColumnSpec{Name: `odd "name"`, Type: "text", Nullable: true}); err != nil || col != `"odd ""name""" text` {
+		t.Fatalf("quoted identifier column = %q, %v", col, err)
+	}
+	if _, err := DDLColumn(ColumnSpec{Name: "", Type: "text", Nullable: true}); err == nil {
+		t.Fatal("empty identifier accepted")
 	}
 	if _, err := DDLColumn(ColumnSpec{Name: "name", Type: "text; drop table users", Nullable: true}); err == nil {
 		t.Fatal("unsafe type accepted")
@@ -177,8 +215,11 @@ func TestIdentifierListValueAcceptsArrayAndString(t *testing.T) {
 			t.Fatalf("%s: got %#v", name, got)
 		}
 	}
-	if _, err := IdentifierListValue([]any{"bad-name"}, QuoteIdent); err == nil {
-		t.Fatal("invalid identifier accepted")
+	if got, err := IdentifierListValue([]any{"Mixed Case"}, QuoteIdent); err != nil || got[0] != `"Mixed Case"` {
+		t.Fatalf("identifier with a space: %#v, %v", got, err)
+	}
+	if _, err := IdentifierListValue([]any{""}, QuoteIdent); err == nil {
+		t.Fatal("empty identifier accepted")
 	}
 	if _, err := IdentifierListValue(42, QuoteIdent); err == nil {
 		t.Fatal("non-list value accepted")
