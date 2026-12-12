@@ -313,15 +313,22 @@ INSERT INTO %[1]s VALUES
 		expect("SELECT 1", true)
 		expect("SET autocommit = 1", false)
 		expect("SELECT 1", false)
-		expect("XA START 'it_xa'", true)
-		expect("XA END 'it_xa'", true)
-		expect("XA ROLLBACK 'it_xa'", false)
-		expect("XA START 'it_xa2'", true)
-		expect("XA END 'it_xa2'", true)
-		if frame := mustRun(t, editor, "XA PREPARE 'it_xa2'"); frame["inTransaction"] != true || frame["transactionPrepared"] != true {
+		xa, prepared := "'it_xa_"+suffix+"'", "'it_xa_prep_"+suffix+"'"
+		// A prepared XA transaction outlives its session, so a failed run must
+		// not leave it behind for the next one.
+		t.Cleanup(func() {
+			_, _ = s.db.ExecContext(context.Background(), "XA ROLLBACK "+xa)
+			_, _ = s.db.ExecContext(context.Background(), "XA ROLLBACK "+prepared)
+		})
+		expect("XA START "+xa, true)
+		expect("XA END "+xa, true)
+		expect("XA ROLLBACK "+xa, false)
+		expect("XA START "+prepared, true)
+		expect("XA END "+prepared, true)
+		if frame := mustRun(t, editor, "XA PREPARE "+prepared); frame["inTransaction"] != true || frame["transactionPrepared"] != true {
 			t.Fatalf("after XA PREPARE: %#v", frame)
 		}
-		if frame := mustRun(t, editor, "XA ROLLBACK 'it_xa2'"); frame["transactionPrepared"] != nil {
+		if frame := mustRun(t, editor, "XA ROLLBACK "+prepared); frame["transactionPrepared"] != nil {
 			t.Fatalf("after XA ROLLBACK: %#v", frame)
 		}
 	})
