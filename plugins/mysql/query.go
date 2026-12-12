@@ -123,6 +123,7 @@ type queryConn struct {
 	// no @@in_transaction, so the state follows the statements that ran and
 	// the session's autocommit setting.
 	inTx       bool
+	prepared   bool
 	autocommit bool
 	// readOnly sessions are the only ones a row-limit KILL QUERY may stop:
 	// elsewhere a procedure could have writes left to run.
@@ -130,6 +131,8 @@ type queryConn struct {
 }
 
 func (c *queryConn) InTransaction() bool { return c.inTx }
+
+func (c *queryConn) TransactionPrepared() bool { return c.prepared }
 
 func (s *Session) openQueryConn(ctx context.Context, database string) (*queryConn, error) {
 	cfg, err := driverConfig(s.opts, s.net)
@@ -295,9 +298,11 @@ func (c *queryConn) Run(ctx context.Context, statement string, limit int) (sqldb
 func (c *queryConn) trackSuccess(ctx context.Context, statement string) {
 	switch sqldb.TransactionEffect(sqldb.MySQLSyntax, statement) {
 	case sqldb.TxBegins:
-		c.inTx = true
+		c.inTx, c.prepared = true, false
 	case sqldb.TxEnds:
-		c.inTx = false
+		c.inTx, c.prepared = false, false
+	case sqldb.TxPrepares:
+		c.inTx, c.prepared = true, true
 	default:
 		if !c.autocommit {
 			c.inTx = true
@@ -310,7 +315,7 @@ func (c *queryConn) trackSuccess(ctx context.Context, statement string) {
 	if err := c.conn.QueryRowContext(ctx, "SELECT @@autocommit").Scan(&c.autocommit); err != nil {
 		return
 	}
-	if c.autocommit && !was {
+	if c.autocommit && !was && !c.prepared {
 		c.inTx = false
 	}
 }
@@ -319,7 +324,7 @@ func (c *queryConn) trackSuccess(ctx context.Context, statement string) {
 func (c *queryConn) trackFailure(err error) {
 	var me *mysqldriver.MySQLError
 	if errors.As(err, &me) && me.Number == 1213 {
-		c.inTx = false
+		c.inTx, c.prepared = false, false
 	}
 }
 

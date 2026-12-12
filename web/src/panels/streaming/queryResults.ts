@@ -18,6 +18,7 @@ export interface QueryFrame extends Partial<StatementResult> {
   statementIndex?: number;
   statements?: StatementResult[];
   inTransaction?: boolean;
+  transactionPrepared?: boolean;
 }
 
 export function newRequestId(): string {

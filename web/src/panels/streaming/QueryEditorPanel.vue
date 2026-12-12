@@ -52,6 +52,7 @@ const results = ref<StatementResult[] | null>(null);
 const activeIndex = ref(0);
 const pendingRequest = ref<string | null>(null);
 const inTransaction = ref(false);
+const transactionPrepared = ref(false);
 const cancelling = ref(false);
 const history = ref<string[]>([]);
 const running = ref(false);
@@ -85,8 +86,9 @@ const activeResult = computed(
 );
 const notify = useNotify();
 
-function setInTransaction(open: boolean): void {
+function setInTransaction(open: boolean, prepared = false): void {
   inTransaction.value = open;
+  transactionPrepared.value = open && prepared;
 }
 const baselineQuery = ref(query.value);
 
@@ -188,10 +190,14 @@ function queryDirty(): boolean {
   return query.value !== baselineQuery.value;
 }
 
+// Unsaved query text alone does not hold the tab: only work that closing
+// would lose or leave behind on the server does.
 useCloseGuard(() => {
+  if (transactionPrepared.value)
+    return "The query editor has a prepared transaction; it stays on the server until it is committed or rolled back.";
   if (inTransaction.value)
     return "The query editor has an open transaction that will be rolled back.";
-  return queryDirty() ? "The query editor has unsaved changes." : null;
+  return null;
 });
 
 const { confirmBeforeDiscard } = useDirtyGuard({
@@ -234,7 +240,10 @@ function onFrame(raw: string): void {
   pendingRequest.value = null;
   running.value = false;
   cancelling.value = false;
-  setInTransaction(frame.inTransaction === true);
+  setInTransaction(
+    frame.inTransaction === true,
+    frame.transactionPrepared === true,
+  );
   if (frame.error) {
     const index = frame.statementIndex;
     error.value =
@@ -277,13 +286,16 @@ watch(status, (next) => {
     return;
   }
   const lostTransaction = inTransaction.value;
+  const lostPrepared = transactionPrepared.value;
   pendingRequest.value = null;
   running.value = false;
   cancelling.value = false;
   setInTransaction(false);
-  error.value = lostTransaction
-    ? "The connection to the database was lost; the open transaction was rolled back."
-    : "The connection to the database was lost before the query finished.";
+  error.value = lostPrepared
+    ? "The connection to the database was lost; the prepared transaction stays on the server until it is committed or rolled back."
+    : lostTransaction
+      ? "The connection to the database was lost; the open transaction was rolled back."
+      : "The connection to the database was lost before the query finished.";
 });
 
 async function onReconnect(): Promise<void> {
@@ -446,7 +458,12 @@ watch(
 );
 
 onUnmounted(() => {
-  if (inTransaction.value) {
+  if (transactionPrepared.value) {
+    notify.warn(
+      "Prepared transaction left on the server",
+      "The query tab was closed; commit or roll the prepared transaction back with XA COMMIT or XA ROLLBACK.",
+    );
+  } else if (inTransaction.value) {
     notify.warn(
       "Open transaction rolled back",
       "The query tab was closed while a transaction was open.",

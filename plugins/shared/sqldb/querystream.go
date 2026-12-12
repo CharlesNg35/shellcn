@@ -32,6 +32,12 @@ type TransactionState interface {
 	InTransaction() bool
 }
 
+// PreparedState is implemented by connections that can leave a prepared
+// transaction which outlives the session instead of being rolled back.
+type PreparedState interface {
+	TransactionPrepared() bool
+}
+
 // ReadOnlyScope is implemented by connections that can run a statement inside
 // a read-only transaction. In read-only mode every statement is wrapped in its
 // own, so a write the classifier misses still fails on the server, the
@@ -45,6 +51,11 @@ type ReadOnlyScope interface {
 func inTransaction(conn QueryConn) bool {
 	state, ok := conn.(TransactionState)
 	return ok && state.InTransaction()
+}
+
+func transactionPrepared(conn QueryConn) bool {
+	state, ok := conn.(PreparedState)
+	return ok && state.TransactionPrepared()
 }
 
 // QueryStream serves a query-editor WebSocket: each frame is a QueryRequest,
@@ -70,6 +81,7 @@ type QueryErrorFrame struct {
 	StatementIndex       *int              `json:"statementIndex,omitempty"`
 	Statements           []StatementResult `json:"statements,omitempty"`
 	InTransaction        bool              `json:"inTransaction,omitempty"`
+	TransactionPrepared  bool              `json:"transactionPrepared,omitempty"`
 }
 
 type queryError struct {
@@ -164,12 +176,14 @@ func (q QueryStream) Serve(rc *plugin.RequestContext, client plugin.ClientStream
 		if err != nil {
 			frame := q.errorFrame(req.RequestID, err)
 			frame.InTransaction = conn != nil && inTransaction(conn)
+			frame.TransactionPrepared = conn != nil && transactionPrepared(conn)
 			if err := enc.Encode(frame); err != nil {
 				return err
 			}
 			continue
 		}
 		result.InTransaction = inTransaction(conn)
+		result.TransactionPrepared = transactionPrepared(conn)
 		if err := enc.Encode(result); err != nil {
 			return err
 		}

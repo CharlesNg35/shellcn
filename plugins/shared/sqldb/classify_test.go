@@ -313,6 +313,7 @@ func TestTransactionEffect(t *testing.T) {
 		{MySQLSyntax, "XA END 'x'", TxNone},
 		{MySQLSyntax, "XA COMMIT 'x' ONE PHASE", TxEnds},
 		{MySQLSyntax, "XA ROLLBACK 'x'", TxEnds},
+		{MySQLSyntax, "XA PREPARE 'x'", TxPrepares},
 	}
 	for _, tc := range cases {
 		if got := TransactionEffect(tc.syntax, tc.sql); got != tc.want {

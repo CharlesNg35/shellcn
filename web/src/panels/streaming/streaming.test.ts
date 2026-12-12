@@ -3087,6 +3087,51 @@ describe("query editor results", () => {
     w.unmount();
   });
 
+  it("says a prepared transaction stays on the server", async () => {
+    mockCodeMirror.value = "xa prepare 'x'";
+    const w = mount(QueryEditorPanel, {
+      props: sqlProps,
+      global: { provide: { [closeScopeKey as symbol]: () => scopeC1 } },
+    });
+    await flushPromises();
+    const ws = FakeWS.instances[0];
+    ws.emit("open");
+    const { requestId } = await runQuery(w, ws);
+    ws.emit("message", {
+      data: JSON.stringify({
+        requestId,
+        columns: [],
+        rows: [],
+        inTransaction: true,
+        transactionPrepared: true,
+      }),
+    });
+    await flushPromises();
+    const [reason] = useCloseGuardsStore().reasonsForConnection("c1");
+    expect(reason).toContain("prepared");
+    expect(reason).not.toContain("will be rolled back");
+
+    ws.emit("close", { code: 1006 });
+    await flushPromises();
+    expect(w.text()).toContain("prepared transaction stays on the server");
+    w.unmount();
+  });
+
+  it("does not hold its tab open for unsaved query text alone", async () => {
+    mockCodeMirror.value = "select 1";
+    const w = mount(QueryEditorPanel, {
+      props: sqlProps,
+      global: { provide: { [closeScopeKey as symbol]: () => scopeC1 } },
+    });
+    await flushPromises();
+    const ws = FakeWS.instances[0];
+    ws.emit("open");
+    mockCodeMirror.onChange?.("select 2 -- edited");
+    await flushPromises();
+    expect(useCloseGuardsStore().reasonsForConnection("c1")).toEqual([]);
+    w.unmount();
+  });
+
   it("is never evicted by the live budget while a transaction is open", async () => {
     const shown = ref(true);
     const Other = defineComponent({ render: () => h("p", "other") });

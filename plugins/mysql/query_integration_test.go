@@ -316,6 +316,14 @@ INSERT INTO %[1]s VALUES
 		expect("XA START 'it_xa'", true)
 		expect("XA END 'it_xa'", true)
 		expect("XA ROLLBACK 'it_xa'", false)
+		expect("XA START 'it_xa2'", true)
+		expect("XA END 'it_xa2'", true)
+		if frame := mustRun(t, editor, "XA PREPARE 'it_xa2'"); frame["inTransaction"] != true || frame["transactionPrepared"] != true {
+			t.Fatalf("after XA PREPARE: %#v", frame)
+		}
+		if frame := mustRun(t, editor, "XA ROLLBACK 'it_xa2'"); frame["transactionPrepared"] != nil {
+			t.Fatalf("after XA ROLLBACK: %#v", frame)
+		}
 	})
 
 	t.Run("a deadlock clears the open transaction", func(t *testing.T) {

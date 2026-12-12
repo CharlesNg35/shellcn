@@ -425,6 +425,9 @@ const (
 	TxNone TxEffect = iota
 	TxBegins
 	TxEnds
+	// TxPrepares marks MySQL XA PREPARE: the transaction stays open and
+	// survives the session.
+	TxPrepares
 )
 
 // mysqlImplicitCommits end the open transaction in MySQL as a side effect.
@@ -455,6 +458,8 @@ func TransactionEffect(syntax Syntax, statement string) TxEffect {
 		return TxBegins
 	case syntax == MySQLSyntax && lead == "XA" && (second == "COMMIT" || second == "ROLLBACK"):
 		return TxEnds
+	case syntax == MySQLSyntax && lead == "XA" && second == "PREPARE":
+		return TxPrepares
 	case lead == "ROLLBACK" && (second == "TO" || hasWordText(words, "CHAIN")),
 		lead == "COMMIT" && hasWordText(words, "CHAIN"):
 		return TxNone

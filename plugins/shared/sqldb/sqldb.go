@@ -46,6 +46,9 @@ type QueryResult struct {
 	Statements  []StatementResult `json:"statements,omitempty"`
 	// InTransaction reports a transaction left open on the tab's connection.
 	InTransaction bool `json:"inTransaction,omitempty"`
+	// TransactionPrepared reports that the open transaction is prepared and
+	// stays on the server when the tab closes.
+	TransactionPrepared bool `json:"transactionPrepared,omitempty"`
 }
 
 type StatementResult struct {
