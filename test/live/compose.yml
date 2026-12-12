@@ -1,0 +1,54 @@
+name: shellcn-live-${LIVE_SLOT:-0}
+
+x-target: &target
+  restart: "no"
+  networks: [live]
+
+services:
+  ssh:
+    <<: *target
+    profiles: [shell]
+    image: lscr.io/linuxserver/openssh-server:latest
+    environment:
+      PUID: "1000"
+      PGID: "1000"
+      USER_NAME: tester
+      USER_PASSWORD: tester-pass
+      PASSWORD_ACCESS: "true"
+    ports: ["127.0.0.1:${LIVE_SSH_PORT:-22222}:2222"]
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 2222"]
+      interval: 2s
+      retries: 30
+
+  postgres:
+    <<: *target
+    profiles: [sql]
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_PASSWORD: pg-pass
+      POSTGRES_DB: shop
+    ports: ["127.0.0.1:${LIVE_PG_PORT:-55432}:5432"]
+    volumes: ["./seed/postgres.sql:/docker-entrypoint-initdb.d/10-seed.sql:ro"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d shop && psql -U postgres -d shop -tAc 'select 1 from live_seed_done'"]
+      interval: 2s
+      retries: 60
+
+  mysql:
+    <<: *target
+    profiles: [sql]
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: my-pass
+      MYSQL_DATABASE: shop
+    ports: ["127.0.0.1:${LIVE_MYSQL_PORT:-53306}:3306"]
+    volumes: ["./seed/mysql.sql:/docker-entrypoint-initdb.d/10-seed.sql:ro"]
+    healthcheck:
+      test: ["CMD-SHELL", "mysql -uroot -pmy-pass -e 'select 1 from shop.live_seed_done' >/dev/null 2>&1"]
+      interval: 2s
+      retries: 90
+
+networks:
+  live:
+    name: shellcn-live-${LIVE_SLOT:-0}-net

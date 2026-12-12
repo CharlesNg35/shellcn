@@ -27,3 +27,5 @@ playwright/.cache
 *.njsproj
 *.sln
 *.sw?
+e2e-live/.auth/
+test-results-live/

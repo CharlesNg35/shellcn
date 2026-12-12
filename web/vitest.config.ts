@@ -8,7 +8,7 @@ export default mergeConfig(
     test: {
       environment: "jsdom",
       include: ["src/**/*.{test,spec}.ts"],
-      exclude: ["e2e/**", "node_modules/**"],
+      exclude: ["e2e/**", "e2e-live/**", "node_modules/**"],
       setupFiles: ["src/test/setup.ts"],
       root: fileURLToPath(new URL("./", import.meta.url)),
     },
