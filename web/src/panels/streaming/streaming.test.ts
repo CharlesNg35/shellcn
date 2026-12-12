@@ -1918,6 +1918,26 @@ describe("streaming stub panels", () => {
     }
   });
 
+  it("keeps one polite live region and points screen reader users at the setting", async () => {
+    const w = mount(TerminalPanel, { props });
+    await flushPromises();
+    streamSockets()[0].emit("open");
+    await flushPromises();
+    useStreamChannelsStore().closeForConnection("c1");
+    await flushPromises();
+    expect(w.find('[data-test="terminal-connection-notice"]').exists()).toBe(
+      true,
+    );
+    expect(
+      w.findAll('[aria-live], [role="alert"], [role="status"]'),
+    ).toHaveLength(1);
+
+    const host = w.get('[role="application"]');
+    const hint = w.get(`#${host.attributes("aria-describedby")}`);
+    expect(hint.text()).toContain("Terminal settings");
+    w.unmount();
+  });
+
   it("leaves Ctrl+F to the shell and opens search on Ctrl+Shift+F", async () => {
     const w = mount(TerminalPanel, {
       props: { ...props, config: { search: true } },

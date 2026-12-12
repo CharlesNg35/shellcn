@@ -12,6 +12,12 @@ defineProps<{
   busy?: boolean;
 }>();
 const emit = defineEmits<{ reconnect: []; cancel: [] }>();
+
+// The toolbar's status region already announces the phase; a second, assertive
+// region here would repeat it.
+const noLiveRegion = {
+  root: { role: undefined, "aria-live": undefined, "aria-atomic": undefined },
+};
 </script>
 
 <template>
@@ -19,6 +25,7 @@ const emit = defineEmits<{ reconnect: []; cancel: [] }>();
     :severity="state.tone === 'down' ? 'error' : 'warn'"
     class="pointer-events-auto max-w-[min(32rem,calc(100%-1.5rem))] shadow-lg"
     data-test="terminal-connection-notice"
+    :pt="noLiveRegion"
   >
     <div class="flex min-w-0 flex-col gap-2">
       <div class="flex items-center gap-2">
@@ -29,7 +36,7 @@ const emit = defineEmits<{ reconnect: []; cancel: [] }>();
           }"
           :size="15"
         />
-        <span class="font-medium" role="alert">{{ state.label }}</span>
+        <span class="font-medium">{{ state.label }}</span>
       </div>
       <p v-if="reason" class="text-xs break-words opacity-80">{{ reason }}</p>
       <div class="flex flex-wrap gap-2">

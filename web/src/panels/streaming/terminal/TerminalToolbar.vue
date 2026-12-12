@@ -51,15 +51,17 @@ function tip(label: string, command?: TerminalCommand) {
     <div
       class="flex min-w-0 items-center gap-1.5 pr-1 text-xs text-surface-600 dark:text-surface-300"
       :title="reason ?? undefined"
-      data-test="terminal-status"
     >
       <span
         class="h-2 w-2 shrink-0 rounded-full"
         :class="toneClass[state.tone]"
         aria-hidden="true"
       />
-      <span class="truncate" role="status" aria-live="polite">{{
+      <span class="truncate" aria-hidden="true" data-test="terminal-status">{{
         state.label
+      }}</span>
+      <span class="sr-only" role="status" aria-live="polite">{{
+        state.announcement
       }}</span>
     </div>
     <Button

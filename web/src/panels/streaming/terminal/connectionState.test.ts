@@ -50,4 +50,18 @@ describe("connectionState", () => {
       connectionState({ ...base, status: "closed", phase: "exhausted" }).tone,
     ).toBe("down");
   });
+
+  it("announces phase changes, never the per-second countdown", () => {
+    const waiting = {
+      ...base,
+      status: "closed" as const,
+      phase: "waiting" as const,
+    };
+    const at4 = connectionState({ ...waiting, secondsLeft: 4 });
+    const at3 = connectionState({ ...waiting, secondsLeft: 3 });
+    expect(at4.label).not.toBe(at3.label);
+    expect(at4.announcement).toBe(at3.announcement);
+    expect(at4.announcement).not.toMatch(/\d/);
+    expect(connectionState(base).announcement).toBe("Connected");
+  });
 });

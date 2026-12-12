@@ -5,6 +5,8 @@ export type ConnectionTone = "ok" | "pending" | "down";
 
 export interface ConnectionState {
   label: string;
+  // What assistive tech hears: changes only with the phase, never per second.
+  announcement: string;
   tone: ConnectionTone;
   // A blocking state shows the overlay with Reconnect over the terminal.
   blocking: boolean;
@@ -20,44 +22,49 @@ export interface ConnectionInput {
 
 export function connectionState(input: ConnectionInput): ConnectionState {
   const { status, phase } = input;
-  if (status === "open")
-    return { label: "Connected", tone: "ok", blocking: false };
+  if (status === "open") return state("Connected", "ok", false);
   if (
     phase === "reconnecting" ||
     (phase === "idle" && status === "connecting")
   ) {
-    return {
-      label: phase === "reconnecting" ? "Reconnecting…" : "Connecting…",
-      tone: "pending",
-      blocking: false,
-    };
+    return phase === "reconnecting"
+      ? state("Reconnecting…", "pending", false, "Reconnecting")
+      : state("Connecting…", "pending", false, "Connecting");
   }
   if (phase === "waiting") {
     if (!input.online) {
-      return {
-        label: "Offline — waiting for network",
-        tone: "pending",
-        blocking: true,
-      };
+      return state(
+        "Offline — waiting for network",
+        "pending",
+        true,
+        "Offline, waiting for the network to reconnect",
+      );
     }
-    return {
-      label:
-        input.secondsLeft > 0
-          ? `Reconnecting in ${input.secondsLeft}s`
-          : "Reconnecting…",
-      tone: "pending",
-      blocking: true,
-    };
+    return state(
+      input.secondsLeft > 0
+        ? `Reconnecting in ${input.secondsLeft}s`
+        : "Reconnecting…",
+      "pending",
+      true,
+      "Connection lost, retrying",
+    );
   }
-  if (phase === "exhausted") {
-    return { label: "Connection lost", tone: "down", blocking: true };
-  }
+  if (phase === "exhausted") return state("Connection lost", "down", true);
   if (status === "closed") {
-    return {
-      label: input.closeCode === 1000 ? "Session ended" : "Disconnected",
-      tone: "down",
-      blocking: true,
-    };
+    return state(
+      input.closeCode === 1000 ? "Session ended" : "Disconnected",
+      "down",
+      true,
+    );
   }
-  return { label: "Connection lost", tone: "down", blocking: true };
+  return state("Connection lost", "down", true);
+}
+
+function state(
+  label: string,
+  tone: ConnectionTone,
+  blocking: boolean,
+  announcement = label,
+): ConnectionState {
+  return { label, announcement, tone, blocking };
 }

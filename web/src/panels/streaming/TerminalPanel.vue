@@ -6,6 +6,7 @@ import {
   onMounted,
   reactive,
   ref,
+  useId,
   watch,
 } from "vue";
 import Button from "primevue/button";
@@ -63,6 +64,7 @@ const emit = defineEmits<{
 const { isDark, theme } = useTheme();
 const mac = isMacPlatform();
 const prefs = useTerminalPreferences();
+const readerHintId = useId();
 const screenReaderMode = computed(
   () => prefs.preferences.value.screenReaderMode,
 );
@@ -404,9 +406,14 @@ defineExpose({ focus: () => term.value?.focus() });
         role="application"
         aria-label="Terminal session"
         aria-roledescription="terminal"
+        :aria-describedby="screenReaderMode ? undefined : readerHintId"
         class="xterm-host absolute inset-0 overflow-hidden py-1 pl-2"
         @contextmenu="onContextMenu"
       />
+      <p v-if="!screenReaderMode" :id="readerHintId" class="sr-only">
+        Screen reader mode is off, so terminal output is not read aloud. Turn it
+        on in Terminal settings.
+      </p>
       <TerminalSearchBar
         v-if="search.open.value"
         ref="searchBar"
