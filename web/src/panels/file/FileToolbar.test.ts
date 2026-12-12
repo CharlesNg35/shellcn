@@ -15,8 +15,9 @@ const props = {
 };
 
 function menuItem(label: string): HTMLElement | undefined {
-  return [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')]
-    .find((el) => el.textContent?.includes(label));
+  return [
+    ...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+  ].find((el) => el.textContent?.includes(label));
 }
 
 describe("FileToolbar overflow menu", () => {

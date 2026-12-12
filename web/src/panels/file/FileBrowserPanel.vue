@@ -1,10 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import {
-  useDropZone,
-  useElementSize,
-  useLocalStorage,
-} from "@vueuse/core";
+import { useDropZone, useElementSize, useLocalStorage } from "@vueuse/core";
 import Dialog from "primevue/dialog";
 import type { FileUploadUploaderEvent } from "primevue/fileupload";
 import Select from "primevue/select";
@@ -484,10 +480,10 @@ watch(
           :selectable="routes.selectable.value"
           :selected-paths="selection.paths.value"
           :has-more="listing.canLoadMore.value"
+          :can-upload="routes.canUpload.value"
           @select="selectEntry"
           @open="openEntry"
           @retry="guardedLoadList(cwd)"
-          :can-upload="routes.canUpload.value"
           @toggle="selection.toggle"
           @load-more="listing.loadMore"
           @up="goUp"
@@ -506,32 +502,28 @@ watch(
           :min-size="15"
           class="bg-surface-50/40 dark:bg-surface-950/30"
         >
-            <FileEntryList
-              ref="entryList"
-              :entries="view.filtered.value"
-              :selected-path="selected?.path"
-              :loading="listing.loading.value"
-              :error="listing.error.value"
-              :empty-text="view.emptyText.value"
-              :selectable="routes.selectable.value"
-              :selected-paths="selection.paths.value"
-              :has-more="listing.canLoadMore.value"
-              @select="selectEntry"
-              @open="openEntry"
-              @retry="guardedLoadList(cwd)"
-              :can-upload="routes.canUpload.value"
-              @toggle="selection.toggle"
-              @load-more="listing.loadMore"
-              @up="goUp"
-              @select-range="selectRange"
-              @select-all="selectAllVisible"
-            />
+          <FileEntryList
+            ref="entryList"
+            :entries="view.filtered.value"
+            :selected-path="selected?.path"
+            :loading="listing.loading.value"
+            :error="listing.error.value"
+            :empty-text="view.emptyText.value"
+            :selectable="routes.selectable.value"
+            :selected-paths="selection.paths.value"
+            :has-more="listing.canLoadMore.value"
+            :can-upload="routes.canUpload.value"
+            @select="selectEntry"
+            @open="openEntry"
+            @retry="guardedLoadList(cwd)"
+            @toggle="selection.toggle"
+            @load-more="listing.loadMore"
+            @up="goUp"
+            @select-range="selectRange"
+            @select-all="selectAllVisible"
+          />
         </SplitterPanel>
-        <SplitterPanel
-          :size="splitSizes[1]"
-          :min-size="30"
-          class="min-w-0"
-        >
+        <SplitterPanel :size="splitSizes[1]" :min-size="30" class="min-w-0">
           <FilePane
             v-model:edit-content="preview.editContent.value"
             :selected="selected"

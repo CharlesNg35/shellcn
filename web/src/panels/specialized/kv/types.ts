@@ -41,3 +41,19 @@ export interface KVNewKey {
   type: string;
   value: string;
 }
+
+export interface KVMember {
+  member: string;
+  memberEncoding?: string;
+  value?: string;
+  valueEncoding?: string;
+  score?: number;
+  index?: number;
+}
+
+export interface KVMemberPage {
+  type: string;
+  total: number;
+  items: KVMember[];
+  cursor?: string;
+}

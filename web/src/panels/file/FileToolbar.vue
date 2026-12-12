@@ -319,10 +319,7 @@ const uploadTitle = computed(() =>
           @click="moreMenu?.toggle($event)"
         >
           <template #icon>
-            <AppIcon
-              :icon="{ type: 'lucide', value: 'ellipsis' }"
-              :size="15"
-            />
+            <AppIcon :icon="{ type: 'lucide', value: 'ellipsis' }" :size="15" />
           </template>
         </Button>
         <Menu ref="moreMenu" :model="moreItems" popup>

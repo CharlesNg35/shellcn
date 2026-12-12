@@ -404,9 +404,7 @@ describe("FileBrowserPanel", () => {
     await flushPromises();
     await nextTick();
     expect(w.text()).toContain("README.md");
-    expect(document.activeElement?.getAttribute("aria-label")).toBe(
-      "Open etc",
-    );
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Open etc");
     w.unmount();
   });
 

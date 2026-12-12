@@ -16,7 +16,10 @@ defineProps<{ text: string; canUpload?: boolean }>();
     "
   >
     <AppIcon
-      :icon="{ type: 'lucide', value: canUpload ? 'upload-cloud' : 'folder-open' }"
+      :icon="{
+        type: 'lucide',
+        value: canUpload ? 'upload-cloud' : 'folder-open',
+      }"
       :size="28"
       class="text-surface-300 dark:text-surface-600"
     />
