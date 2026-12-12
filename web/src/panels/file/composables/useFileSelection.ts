@@ -1,19 +1,26 @@
-import { computed, ref, type Ref } from "vue";
+import { computed, ref, watch, type Ref } from "vue";
 import type { FileEntry } from "@/types/projection";
 
+// Selection only ever holds visible entries: filtering or refreshing drops the
+// rest, so the count always matches what a bulk action will touch.
 export function useFileSelection(visible: Ref<FileEntry[]>) {
   const paths = ref<Set<string>>(new Set());
 
-  const count = computed(() => paths.value.size);
-  const hasSelection = computed(() => count.value > 0);
   const entries = computed(() =>
     visible.value.filter((e) => paths.value.has(e.path)),
   );
+  const count = computed(() => entries.value.length);
+  const hasSelection = computed(() => count.value > 0);
   const allSelected = computed(
-    () =>
-      visible.value.length > 0 &&
-      visible.value.every((e) => paths.value.has(e.path)),
+    () => visible.value.length > 0 && count.value === visible.value.length,
   );
+
+  watch(visible, (list) => {
+    if (paths.value.size === 0) return;
+    const shown = new Set(list.map((e) => e.path));
+    const kept = [...paths.value].filter((p) => shown.has(p));
+    if (kept.length !== paths.value.size) paths.value = new Set(kept);
+  });
 
   function toggle(entry: FileEntry): void {
     const next = new Set(paths.value);
@@ -28,6 +35,10 @@ export function useFileSelection(visible: Ref<FileEntry[]>) {
       : new Set(visible.value.map((e) => e.path));
   }
 
+  function select(list: string[]): void {
+    paths.value = new Set(list);
+  }
+
   function clear(): void {
     paths.value = new Set();
   }
@@ -40,6 +51,7 @@ export function useFileSelection(visible: Ref<FileEntry[]>) {
     allSelected,
     toggle,
     toggleAll,
+    select,
     clear,
   };
 }

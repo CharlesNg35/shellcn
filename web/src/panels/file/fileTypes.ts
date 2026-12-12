@@ -256,6 +256,12 @@ export function formatDate(iso?: string): string {
 
 export type FileSortKey = "name" | "size" | "modified";
 
+// Natural order, as file managers show it: file2 before file10, case folded.
+const nameCollator = new Intl.Collator(undefined, {
+  numeric: true,
+  sensitivity: "base",
+});
+
 // Sorts entries with directories grouped first (always), then by the chosen key
 // and direction; ties fall back to name so ordering is stable.
 export function sortEntries(
@@ -269,8 +275,8 @@ export function sortEntries(
     let cmp: number;
     if (key === "size") cmp = (a.size ?? 0) - (b.size ?? 0);
     else if (key === "modified") cmp = dateMs(a.modTime) - dateMs(b.modTime);
-    else cmp = a.name.localeCompare(b.name);
-    if (cmp === 0) cmp = a.name.localeCompare(b.name);
+    else cmp = nameCollator.compare(a.name, b.name);
+    if (cmp === 0) cmp = nameCollator.compare(a.name, b.name);
     return cmp * sign;
   });
 }
@@ -286,4 +292,22 @@ export function formatBytes(bytes?: number): string {
     i++;
   }
   return `${v.toFixed(1)} ${units[i]}`;
+}
+
+// octalMode turns a permission string (ls style "drwxr-x---" or Go's FileMode
+// form) into a 4-digit octal mode, or null when it can't be read.
+export function octalMode(mode?: string): string | null {
+  const perms = mode?.slice(-9);
+  if (!perms || !/^[r-][w-][xsS-][r-][w-][xsS-][r-][w-][xtT-]$/.test(perms))
+    return null;
+  let bits = 0;
+  for (let i = 0; i < 9; i++) {
+    if (!"-ST".includes(perms[i]!)) bits |= 1 << (8 - i);
+  }
+  const prefix = mode!.slice(0, -9);
+  let special = 0;
+  if ("sS".includes(perms[2]!) || prefix.includes("u")) special |= 4;
+  if ("sS".includes(perms[5]!) || prefix.includes("g")) special |= 2;
+  if ("tT".includes(perms[8]!) || prefix.includes("t")) special |= 1;
+  return `${special}${bits.toString(8).padStart(3, "0")}`;
 }

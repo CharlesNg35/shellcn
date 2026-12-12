@@ -11,6 +11,8 @@ import {
   type FileEntry,
 } from "@/types/projection";
 import AppIcon from "@/components/AppIcon.vue";
+import { ApiError } from "@/api/client";
+import { describeFileError } from "./composables/useFileFeedback";
 
 // A directory can hold far more subfolders than the picker can render: each
 // level takes one page and a "Load more folders…" row pulls the next.
@@ -52,6 +54,8 @@ const destination = ref(props.defaultDestination ?? "");
 const active = ref(false);
 const finished = ref(false);
 const failed = ref(false);
+// Set when the destination already holds items of the same name.
+const conflict = ref(false);
 const statusText = ref("");
 const folderNodes = ref<FolderNode[]>([]);
 const folderRoot = ref("");
@@ -104,15 +108,17 @@ function reset(): void {
   statusText.value = "";
 }
 
-async function runOperation(): Promise<void> {
+async function runOperation(overwrite = false): Promise<void> {
   if (!canStart.value) return;
   reset();
+  conflict.value = false;
   active.value = true;
   statusText.value = `${operationLabel.value} started`;
   try {
     await runAction(props.connectionId, props.routeId, props.ctx, {
       paths: props.paths,
       destination: destination.value.trim(),
+      overwrite,
     });
     active.value = false;
     finished.value = true;
@@ -121,8 +127,8 @@ async function runOperation(): Promise<void> {
   } catch (e) {
     active.value = false;
     failed.value = true;
-    statusText.value =
-      e instanceof Error ? e.message : `${operationLabel.value} failed`;
+    conflict.value = e instanceof ApiError && e.status === 409 && !overwrite;
+    statusText.value = describeFileError(e);
   }
 }
 
@@ -443,10 +449,19 @@ watch(
           @click="visible = false"
         />
         <Button
+          v-if="conflict"
+          type="button"
+          label="Replace existing"
+          severity="danger"
+          outlined
+          :disabled="active"
+          @click="runOperation(true)"
+        />
+        <Button
           type="button"
           :disabled="!canStart"
           :loading="active"
-          @click="runOperation"
+          @click="runOperation()"
         >
           <AppIcon :icon="{ type: 'lucide', value: 'play' }" :size="15" />
           {{ operationLabel }}

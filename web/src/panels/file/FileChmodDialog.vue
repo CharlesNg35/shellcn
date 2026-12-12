@@ -4,14 +4,17 @@ import Button from "primevue/button";
 import Dialog from "primevue/dialog";
 import InputText from "primevue/inputtext";
 import Select from "primevue/select";
+import AppAlert from "@/components/AppAlert.vue";
 
 const props = withDefaults(
   defineProps<{
     count: number;
+    // Empty when the selected items currently differ.
     initialMode?: string;
+    hasFolders?: boolean;
     busy?: boolean;
   }>(),
-  { initialMode: "0644", busy: false },
+  { initialMode: "0644", hasFolders: false, busy: false },
 );
 const visible = defineModel<boolean>("visible", { default: false });
 const emit = defineEmits<{ apply: [mode: string] }>();
@@ -32,6 +35,12 @@ watch(visible, (open) => {
 });
 const valid = computed(() => /^[0-7]{3,4}$/.test(mode.value.trim()));
 const invalid = computed(() => Boolean(mode.value.trim()) && !valid.value);
+// Without the owner execute bit nobody (not even the owner) can open a folder.
+const locksFolders = computed(() => {
+  if (!props.hasFolders || !valid.value) return false;
+  const owner = Number(mode.value.trim().slice(-3, -2));
+  return (owner & 1) === 0;
+});
 
 function submit(): void {
   if (valid.value && !props.busy) emit("apply", mode.value.trim());
@@ -46,7 +55,11 @@ function submit(): void {
           {{ count }} {{ count === 1 ? "item" : "items" }}
         </p>
         <p class="text-sm text-surface-600 dark:text-surface-300">
-          Choose a common permission set or enter an octal mode.
+          {{
+            initialMode
+              ? "Choose a common permission set or enter an octal mode."
+              : "The selected items have different permissions. Choose the mode to apply to all of them."
+          }}
         </p>
         <slot />
       </div>
@@ -86,6 +99,10 @@ function submit(): void {
       <small v-if="invalid" class="text-danger-500">
         Enter a 3 or 4 digit octal mode (e.g. 0644).
       </small>
+      <AppAlert v-if="locksFolders" tone="warning">
+        This mode removes the owner's execute bit, so the selected folders
+        could no longer be opened. Folders usually need 0755 or 0750.
+      </AppAlert>
       <div class="flex justify-end gap-2">
         <Button
           type="button"

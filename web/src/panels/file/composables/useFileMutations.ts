@@ -1,7 +1,17 @@
 import { runAction } from "@/api/dataSource";
 import type { FileEntry } from "@/types/projection";
-import type { FileFeedback } from "./useFileFeedback";
+import { describeFileError, type FileFeedback } from "./useFileFeedback";
 import type { FileRoutes } from "./useFileRoutes";
+
+export interface BulkDeleteFailure {
+  entry: FileEntry;
+  message: string;
+}
+
+export interface BulkDeleteResult {
+  deleted: number;
+  failed: BulkDeleteFailure[];
+}
 
 export interface FileMutationsOptions {
   connectionId: () => string;
@@ -50,38 +60,51 @@ export function useFileMutations(options: FileMutationsOptions) {
     );
   }
 
+  // Folders are only ever deleted with their contents after the dialog said
+  // so; the backend refuses a non-empty folder without this flag.
+  function deleteEntry(routeId: string, entry: FileEntry) {
+    const params = routes.params(entry.path);
+    if (entry.isDir) params.recursive = "1";
+    return action(routeId, { path: entry.path }, params, "DELETE");
+  }
+
   function remove(entry: FileEntry): Promise<boolean> {
     const routeId = routes.remove.value;
     if (!routeId) return Promise.resolve(false);
-    return feedback.run(
-      "delete",
-      () =>
-        action(
-          routeId,
-          { path: entry.path },
-          routes.params(entry.path),
-          "DELETE",
-        ),
-      { success: "Deleted.", after: options.refresh },
-    );
+    return feedback.run("delete", () => deleteEntry(routeId, entry), {
+      success: "Deleted.",
+      after: options.refresh,
+    });
   }
 
-  function removeMany(paths: string[]): Promise<boolean> {
+  // Deletes every entry it can and reports the rest, so one failure neither
+  // hides the others nor leaves the listing stale.
+  async function removeMany(
+    list: FileEntry[],
+  ): Promise<BulkDeleteResult | null> {
     const routeId = routes.remove.value;
-    if (!routeId || paths.length === 0) return Promise.resolve(false);
-    return feedback.run(
+    if (!routeId || list.length === 0) return null;
+    const failed: BulkDeleteFailure[] = [];
+    await feedback.run(
       "delete",
       async () => {
-        for (const path of paths) {
-          await action(routeId, { path }, routes.params(path), "DELETE");
+        for (const entry of list) {
+          try {
+            await deleteEntry(routeId, entry);
+          } catch (e) {
+            failed.push({ entry, message: describeFileError(e) });
+          }
         }
       },
-      {
-        success:
-          paths.length === 1 ? "Deleted." : `Deleted ${paths.length} items.`,
-        after: options.refresh,
-      },
+      { after: options.refresh },
     );
+    const deleted = list.length - failed.length;
+    if (failed.length === 0) {
+      feedback.notifySuccess(
+        deleted === 1 ? "Deleted." : `Deleted ${deleted} items.`,
+      );
+    }
+    return { deleted, failed };
   }
 
   function chmod(paths: string[], mode: string): Promise<boolean> {

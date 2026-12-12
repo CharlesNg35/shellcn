@@ -5,8 +5,9 @@ import {
   uploadFiles,
   type UploadProgress,
 } from "@/api/dataSource";
+import { ApiError } from "@/api/client";
 import { formatBytes } from "../fileTypes";
-import type { FileFeedback } from "./useFileFeedback";
+import { describeFileError, type FileFeedback } from "./useFileFeedback";
 import type { FileRoutes } from "./useFileRoutes";
 
 export interface FileTransfersOptions {
@@ -47,6 +48,8 @@ export function useFileTransfers(options: FileTransfersOptions) {
   const progress = ref<UploadProgress | null>(null);
   const label = ref("");
   const warning = ref("");
+  // A refused upload that would replace existing files, waiting for consent.
+  const conflict = ref<{ files: File[]; message: string } | null>(null);
 
   let controller: AbortController | null = null;
   onScopeDispose(() => controller?.abort());
@@ -67,7 +70,7 @@ export function useFileTransfers(options: FileTransfersOptions) {
     return files;
   }
 
-  async function upload(files: File[]): Promise<void> {
+  async function upload(files: File[], overwrite = false): Promise<void> {
     const routeId = routes.upload.value;
     if (!routeId || files.length === 0) return;
     if (controller) {
@@ -100,7 +103,9 @@ export function useFileTransfers(options: FileTransfersOptions) {
             routeId,
             routes.ctx.value,
             accepted,
-            routes.params(options.cwd()),
+            overwrite
+              ? { ...routes.params(options.cwd()), overwrite: "1" }
+              : routes.params(options.cwd()),
             uploadFieldName.value,
             {
               signal: current.signal,
@@ -115,7 +120,16 @@ export function useFileTransfers(options: FileTransfersOptions) {
               ? "Uploaded 1 file."
               : `Uploaded ${accepted.length} files.`,
           after: options.afterUpload,
-          quiet: (e) => e instanceof UploadCancelledError,
+          quiet: (e) => {
+            if (e instanceof ApiError && e.status === 409 && !overwrite) {
+              conflict.value = {
+                files: accepted,
+                message: describeFileError(e),
+              };
+              return true;
+            }
+            return e instanceof UploadCancelledError;
+          },
         },
       );
     } finally {
@@ -123,6 +137,12 @@ export function useFileTransfers(options: FileTransfersOptions) {
       progress.value = null;
       label.value = "";
     }
+  }
+
+  function replaceExisting(): Promise<void> {
+    const pending = conflict.value;
+    conflict.value = null;
+    return pending ? upload(pending.files, true) : Promise.resolve();
   }
 
   function cancelUpload(): void {
@@ -159,7 +179,9 @@ export function useFileTransfers(options: FileTransfersOptions) {
     progress,
     label,
     warning,
+    conflict,
     upload,
+    replaceExisting,
     cancelUpload,
     downloadArchive,
   };

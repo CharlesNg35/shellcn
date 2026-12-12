@@ -24,7 +24,10 @@ export class SlowXHR {
   static reset(): void {
     SlowXHR.instances = [];
   }
-  open(): void {}
+  url = "";
+  open(_method: string, url: string): void {
+    this.url = url;
+  }
   setRequestHeader(): void {}
   getResponseHeader(): string | null {
     return null;
@@ -44,7 +47,9 @@ export class SlowXHR {
   finishSending(): void {
     this.upload.onload?.();
   }
-  respond(): void {
+  respond(status = 200, body: unknown = { ok: true }): void {
+    this.status = status;
+    this.responseText = JSON.stringify(body);
     this.onload?.();
     this.onloadend?.();
   }

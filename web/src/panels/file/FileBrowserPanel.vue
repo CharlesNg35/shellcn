@@ -33,12 +33,16 @@ import {
   type FileListPage,
 } from "./composables/useDirectoryListing";
 import { useFileFeedback } from "./composables/useFileFeedback";
-import { useFileMutations } from "./composables/useFileMutations";
+import {
+  useFileMutations,
+  type BulkDeleteFailure,
+} from "./composables/useFileMutations";
 import { useFilePreview } from "./composables/useFilePreview";
 import { useFileRoutes } from "./composables/useFileRoutes";
 import { useFileSelection } from "./composables/useFileSelection";
 import { useFileTransfers } from "./composables/useFileTransfers";
 import { useFileView } from "./composables/useFileView";
+import { octalMode } from "./fileTypes";
 
 const props = defineProps<PanelProps>();
 
@@ -98,8 +102,13 @@ const { cwd, entries } = listing;
 const view = useFileView(entries);
 const selection = useFileSelection(view.filtered);
 
-function refresh(): Promise<void> {
-  return loadList(cwd.value);
+// Reloads the current folder after an operation, keeping filter, selection
+// and scroll; the preview closes only if its file is gone.
+async function refresh(): Promise<void> {
+  if (!props.source) return;
+  await listing.load(cwd.value, true);
+  const open = selected.value;
+  if (open && !entries.value.some((e) => e.path === open.path)) preview.reset();
 }
 
 async function loadList(path: string): Promise<void> {
@@ -133,6 +142,21 @@ const fileOperation = ref<FileOperation>(FileOperation.Copy);
 const fileOperationRouteId = ref("");
 const destPath = ref("");
 const viewMode = ref<"split" | "grid">("split");
+const deleteFailures = ref<BulkDeleteFailure[]>([]);
+const deleteAttempted = ref(0);
+
+const chmodInitialMode = computed(() => {
+  const modes = new Set(selection.entries.value.map((e) => octalMode(e.mode)));
+  if (modes.size === 1) {
+    const [only] = modes;
+    if (only) return only;
+  }
+  if (modes.size > 1) return "";
+  return selection.entries.value.some((e) => e.isDir) ? "0755" : "0644";
+});
+const selectionFolders = computed(
+  () => selection.entries.value.filter((e) => e.isDir).length,
+);
 
 const canRename = computed(
   () =>
@@ -185,6 +209,12 @@ async function guardedSelectEntry(entry: FileEntry): Promise<void> {
   await confirmBeforeDiscard(() => preview.select(entry));
 }
 
+// With the preview pane collapsed a plain selection would show nothing, so
+// it opens the preview dialog instead.
+function selectEntry(entry: FileEntry): Promise<void> {
+  return splitPreviewHidden.value ? openEntry(entry) : guardedSelectEntry(entry);
+}
+
 async function guardedLoadList(path: string): Promise<void> {
   await confirmBeforeDiscard(() => loadList(path));
 }
@@ -235,19 +265,18 @@ async function deleteSelected(): Promise<void> {
 }
 
 async function bulkDelete(): Promise<void> {
-  const paths = selection.entries.value.map((e) => e.path);
-  if (await mutations.removeMany(paths)) {
-    bulkDeleteOpen.value = false;
-    selection.clear();
-  }
+  const list = selection.entries.value;
+  const result = await mutations.removeMany(list);
+  if (!result) return;
+  bulkDeleteOpen.value = false;
+  deleteAttempted.value = list.length;
+  deleteFailures.value = result.failed;
+  selection.select(result.failed.map((f) => f.entry.path));
 }
 
 async function bulkChmod(mode: string): Promise<void> {
   const paths = selection.entries.value.map((e) => e.path);
-  if (await mutations.chmod(paths, mode)) {
-    chmodOpen.value = false;
-    selection.clear();
-  }
+  if (await mutations.chmod(paths, mode)) chmodOpen.value = false;
 }
 
 function beginFileOperation(
@@ -266,7 +295,6 @@ function archiveSelected(): void {
 }
 
 function onFileOperationComplete(): void {
-  selection.clear();
   void refresh();
 }
 
@@ -370,6 +398,26 @@ watch(
       </AppAlert>
     </div>
 
+    <div
+      v-if="deleteFailures.length"
+      class="shrink-0 border-b border-surface-200 px-3 py-2 dark:border-surface-800"
+    >
+      <AppAlert
+        tone="danger"
+        :title="`Deleted ${deleteAttempted - deleteFailures.length} of ${deleteAttempted}`"
+        closable
+        @close="deleteFailures = []"
+      >
+        <p>The items that could not be deleted are still selected.</p>
+        <ul class="mt-1 list-disc pl-5">
+          <li v-for="failure in deleteFailures" :key="failure.entry.path">
+            <span class="font-medium">{{ failure.entry.name }}</span>:
+            {{ failure.message }}
+          </li>
+        </ul>
+      </AppAlert>
+    </div>
+
     <FileSelectionBar
       v-if="routes.selectable.value && selection.hasSelection.value"
       :count="selection.count.value"
@@ -403,7 +451,7 @@ watch(
           :selectable="routes.selectable.value"
           :selected-paths="selection.paths.value"
           :has-more="listing.canLoadMore.value"
-          @select="guardedSelectEntry"
+          @select="selectEntry"
           @open="openEntry"
           @retry="guardedLoadList(cwd)"
           @toggle="selection.toggle"
@@ -514,12 +562,20 @@ watch(
       :busy="operation === 'delete'"
       @confirm="deleteSelected"
     >
-      Delete {{ selected?.name }}?
+      <template v-if="selected?.isDir">
+        Delete the folder <strong>{{ selected.name }}</strong> and everything
+        inside it? This cannot be undone.
+      </template>
+      <template v-else>
+        Delete <strong>{{ selected?.name }}</strong>? This cannot be undone.
+      </template>
     </FileConfirmDialog>
 
     <FileChmodDialog
       v-model:visible="chmodOpen"
       :count="selection.count.value"
+      :initial-mode="chmodInitialMode"
+      :has-folders="selectionFolders > 0"
       :busy="operation === 'chmod'"
       @apply="bulkChmod"
     />
@@ -531,8 +587,26 @@ watch(
       @confirm="bulkDelete"
     >
       Delete {{ selection.count.value }}
-      {{ selection.count.value === 1 ? "item" : "items" }}? This cannot be
-      undone.
+      {{ selection.count.value === 1 ? "item" : "items" }}?
+      <template v-if="selectionFolders">
+        {{
+          selectionFolders === 1
+            ? "The selected folder is deleted with everything inside it."
+            : `The ${selectionFolders} selected folders are deleted with everything inside them.`
+        }}
+      </template>
+      This cannot be undone.
+    </FileConfirmDialog>
+
+    <FileConfirmDialog
+      :visible="Boolean(transfers.conflict.value)"
+      header="Replace existing files?"
+      confirm-label="Replace"
+      @update:visible="(open) => !open && (transfers.conflict.value = null)"
+      @confirm="transfers.replaceExisting"
+    >
+      {{ transfers.conflict.value?.message }}. Uploading replaces the existing
+      {{ transfers.conflict.value?.files.length === 1 ? "file" : "files" }}.
     </FileConfirmDialog>
 
     <FileOperationDialog

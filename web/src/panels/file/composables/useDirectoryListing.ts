@@ -50,12 +50,14 @@ export function useDirectoryListing(options: DirectoryListingOptions) {
       : `${count} ${noun}`;
   });
 
-  async function load(path: string): Promise<void> {
+  // keepState reloads the same folder after an operation without dropping the
+  // user's filter, selection or open preview.
+  async function load(path: string, keepState = false): Promise<void> {
     const current = ++request;
-    loading.value = true;
+    loading.value = !keepState;
     error.value = null;
     cursor.value = undefined;
-    options.onReset?.();
+    if (!keepState) options.onReset?.();
     try {
       const page = await options.fetchPage(path);
       if (current !== request) return;

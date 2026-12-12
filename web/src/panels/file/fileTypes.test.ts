@@ -6,6 +6,7 @@ import {
   iconFor,
   isPreviewable,
   languageFor,
+  octalMode,
   sortEntries,
   viewerFor,
 } from "./fileTypes";
@@ -106,5 +107,32 @@ describe("file type mapping", () => {
       .filter((x) => !x.isDir)
       .map((x) => x.name);
     expect(byModifiedAsc).toEqual(["b.txt", "a.txt"]); // Jan before Mar
+  });
+});
+
+describe("octalMode", () => {
+  it("reads ls and Go permission strings", () => {
+    expect(octalMode("drwxr-x---")).toBe("0750");
+    expect(octalMode("-rw-r--r--")).toBe("0644");
+    expect(octalMode("-rwsr-xr-x")).toBe("4755");
+    expect(octalMode("drwxrwxrwt")).toBe("1777");
+    expect(octalMode("dtrwxrwxrwx")).toBe("1777");
+    expect(octalMode(undefined)).toBeNull();
+    expect(octalMode("weird")).toBeNull();
+  });
+});
+
+describe("natural name order", () => {
+  it("sorts numbered names the way people count", () => {
+    const names = ["file10", "File2", "file1"].map((name) => ({
+      name,
+      path: `/${name}`,
+      isDir: false,
+    }));
+    expect(sortEntries(names, "name", "asc").map((e) => e.name)).toEqual([
+      "file1",
+      "File2",
+      "file10",
+    ]);
   });
 });
