@@ -20,21 +20,29 @@ type ProbeInput struct {
 }
 
 // Probe runs a plugin's field probe (e.g. fetching an SSH host key) through the
-// transport the connection would use.
-func (c *Connector) Probe(ctx context.Context, in ProbeInput) (plugin.ProbeResult, error) {
+// transport the connection would use. The returned target holds the probe's
+// declared endpoint fields for the audit log, also when the probe fails.
+func (c *Connector) Probe(ctx context.Context, in ProbeInput) (plugin.ProbeResult, map[string]string, error) {
 	plg, ok := c.plugins.Get(in.Protocol)
 	if !ok {
-		return plugin.ProbeResult{}, fmt.Errorf("%w: protocol %q", plugin.ErrNotFound, in.Protocol)
+		return plugin.ProbeResult{}, nil, fmt.Errorf("%w: protocol %q", plugin.ErrNotFound, in.Protocol)
 	}
 	manifest, _ := c.plugins.Manifest(in.Protocol)
 	prober, ok := plg.(plugin.ConfigProber)
-	if !ok || !hasProbe(manifest.Config, in.Field) {
-		return plugin.ProbeResult{}, fmt.Errorf("%w: field %q cannot be probed", plugin.ErrInvalidInput, in.Field)
+	probe := fieldProbe(manifest.Config, in.Field)
+	if !ok || probe == nil {
+		return plugin.ProbeResult{}, nil, fmt.Errorf("%w: field %q cannot be probed", plugin.ErrInvalidInput, in.Field)
 	}
 	schemaCtx := connectionSchemaContext(in.Protocol, in.Transport)
 	cfg := manifest.Config.VisibleValues(manifest.Config.ValuesWithDefaults(in.Config), schemaCtx)
 	for _, key := range secretKeys(manifest.Config) {
 		delete(cfg, key)
+	}
+	target := map[string]string{}
+	for _, key := range probe.Target {
+		if v, ok := cfg[key]; ok && v != nil {
+			target[key] = fmt.Sprint(v)
+		}
 	}
 	var agentMode plugin.AgentMode
 	if manifest.Agent != nil {
@@ -44,18 +52,19 @@ func (c *Connector) Probe(ctx context.Context, in ProbeInput) (plugin.ProbeResul
 		ID: in.ConnectionID, Protocol: in.Protocol, Transport: in.Transport, Config: cfg,
 	}, c.tunnels, agentMode)
 	if err != nil {
-		return plugin.ProbeResult{}, err
+		return plugin.ProbeResult{}, target, err
 	}
-	return prober.ProbeConfig(ctx, plugin.ProbeRequest{Field: in.Field, Config: cfg, Net: net})
+	res, err := prober.ProbeConfig(ctx, plugin.ProbeRequest{Field: in.Field, Config: cfg, Net: net})
+	return res, target, err
 }
 
-func hasProbe(schema plugin.Schema, key string) bool {
+func fieldProbe(schema plugin.Schema, key string) *plugin.FieldProbe {
 	for _, g := range schema.Groups {
 		for _, f := range g.Fields {
 			if f.Key == key {
-				return f.Probe != nil
+				return f.Probe
 			}
 		}
 	}
-	return false
+	return nil
 }

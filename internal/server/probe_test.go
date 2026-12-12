@@ -1,11 +1,14 @@
 package server_test
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
 
+	"github.com/charlesng35/shellcn/internal/store"
 	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
@@ -57,5 +60,72 @@ func TestProbeConfigAuthorizationAndValidation(t *testing.T) {
 	}
 	if resp := probe("op", `{"field":"host_key","config":{"host":"127.0.0.1","port":1}}`); resp.Status != http.StatusServiceUnavailable {
 		t.Fatalf("unreachable: want 503, got %d (%s)", resp.Status, resp.Body)
+	}
+}
+
+func TestProbeConfigRejectsOtherUsersAndMismatchedConnections(t *testing.T) {
+	h := newHarness(t)
+	probe := func(body string) apiResp {
+		return h.do(t, http.MethodPost, "/api/plugins/ssh/config/probe", "op", strings.NewReader(body))
+	}
+	if resp := probe(`{"field":"host_key","connectionId":"c-ssh-view","config":{"host":"127.0.0.1"}}`); resp.Status != http.StatusForbidden {
+		t.Fatalf("someone else's connection: want 403, got %d (%s)", resp.Status, resp.Body)
+	}
+	if resp := probe(`{"field":"host_key","connectionId":"c-op","config":{"host":"127.0.0.1"}}`); resp.Status != http.StatusForbidden {
+		t.Fatalf("protocol mismatch: want 403, got %d (%s)", resp.Status, resp.Body)
+	}
+}
+
+func TestProbeConfigHidesDialErrorsAndAuditsTarget(t *testing.T) {
+	h := newHarness(t)
+	resp := h.do(t, http.MethodPost, "/api/plugins/ssh/config/probe", "op",
+		strings.NewReader(`{"field":"host_key","config":{"host":"127.0.0.1","port":1,"password":"pw"}}`))
+	if resp.Status != http.StatusServiceUnavailable {
+		t.Fatalf("unreachable: want 503, got %d (%s)", resp.Status, resp.Body)
+	}
+	body := string(resp.Body)
+	for _, leak := range []string{"127.0.0.1", "refused", "dial", ":1"} {
+		if strings.Contains(body, leak) {
+			t.Fatalf("probe error leaks %q: %s", leak, body)
+		}
+	}
+	rows, err := h.store.Audit.List(context.Background(), store.AuditFilter{Event: "connection.config.probe"})
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("probe audit rows = %d (%v)", len(rows), err)
+	}
+	params := rows[0].Params
+	if params["host"] != "127.0.0.1" || params["port"] != "1" || params["field"] != "host_key" {
+		t.Fatalf("audit params = %#v", params)
+	}
+	if _, ok := params["password"]; ok {
+		t.Fatalf("audit params include a secret: %#v", params)
+	}
+}
+
+func TestProbeConfigIsRateLimitedPerUser(t *testing.T) {
+	h := newHarness(t)
+	limited := 0
+	for i := range 15 {
+		resp := h.do(t, http.MethodPost, "/api/plugins/ssh/config/probe", "op",
+			strings.NewReader(fmt.Sprintf(`{"field":"host_key","config":{"host":"127.0.0.1","port":%d}}`, i+1)))
+		if resp.Status == http.StatusTooManyRequests {
+			limited++
+		}
+	}
+	if limited == 0 {
+		t.Fatal("15 rapid probes were never rate limited")
+	}
+	if resp := h.do(t, http.MethodPost, "/api/plugins/ssh/config/probe", "op2",
+		strings.NewReader(`{"field":"host_key","config":{}}`)); resp.Status == http.StatusTooManyRequests {
+		t.Fatal("another user shares the probe budget")
+	}
+}
+
+func TestProbeConfigRejectsOversizedBodies(t *testing.T) {
+	h := newHarness(t)
+	big := `{"field":"host_key","config":{"host":"` + strings.Repeat("a", 128<<10) + `"}}`
+	resp := h.do(t, http.MethodPost, "/api/plugins/ssh/config/probe", "op", strings.NewReader(big))
+	if resp.Status != http.StatusBadRequest && resp.Status != http.StatusRequestEntityTooLarge {
+		t.Fatalf("oversized probe: want 400/413, got %d", resp.Status)
 	}
 }

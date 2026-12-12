@@ -457,6 +457,7 @@ func newHarness(t *testing.T, opts ...func(*server.Deps)) *harness {
 	_ = st.Connections.Create(ctx, &models.Connection{ID: "c-boom", Name: "boom", Protocol: "boom", OwnerID: "op", Transport: "direct"})
 	_ = st.Connections.Create(ctx, &models.Connection{ID: "c-view", Name: "v", Protocol: "tester", OwnerID: "viewer", Transport: "direct"})
 	_ = st.Connections.Create(ctx, &models.Connection{ID: "c-internal", Name: "internal", Protocol: "internal", OwnerID: "op", Transport: "direct"})
+	_ = st.Connections.Create(ctx, &models.Connection{ID: "c-ssh-view", Name: "ssh-v", Protocol: "ssh", OwnerID: "viewer", Transport: "direct"})
 	return h
 }
 
