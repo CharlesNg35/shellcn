@@ -273,7 +273,11 @@ func (c *Client) Lstat(ctx context.Context, p string) (os.FileInfo, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: could not check whether %s is a link: %v", plugin.ErrUnavailable, path.Base(p), err)
 	}
-	return listedEntry(entries, path.Base(p), info), nil
+	listed, ok := listedEntry(entries, path.Base(p))
+	if !ok {
+		return nil, fmt.Errorf("%w: could not confirm that %s is a folder and not a link", plugin.ErrUnavailable, path.Base(p))
+	}
+	return listed, nil
 }
 
 func (c *Client) listWithLinks(ctx context.Context, dir string) ([]*ftplib.Entry, error) {
@@ -313,13 +317,27 @@ func (c *Client) closeLister() {
 	}
 }
 
-func listedEntry(entries []*ftplib.Entry, name string, fallback os.FileInfo) os.FileInfo {
+// listedEntry finds name in a LIST. Link lines read "name -> target" and the
+// parser splits them at the first arrow, so a link whose own name holds an
+// arrow is matched on the whole line; any link that could be the entry wins.
+// Not finding it at all is reported, never guessed.
+func listedEntry(entries []*ftplib.Entry, name string) (os.FileInfo, bool) {
+	var exact *ftplib.Entry
 	for _, entry := range entries {
+		if entry.Type == ftplib.EntryTypeLink {
+			if entry.Name == name || strings.HasPrefix(entry.Name+" -> "+entry.Target, name+" -> ") {
+				return ftpInfo{entry: entry}, true
+			}
+			continue
+		}
 		if entry.Name == name {
-			return ftpInfo{entry: entry}
+			exact = entry
 		}
 	}
-	return fallback
+	if exact == nil {
+		return nil, false
+	}
+	return ftpInfo{entry: exact}, true
 }
 
 func (c *Client) Open(_ context.Context, p string) (io.ReadCloser, error) {

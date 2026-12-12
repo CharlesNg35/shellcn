@@ -10,17 +10,16 @@ import (
 )
 
 func TestListedEntryKeepsALinkThatMLSTReportedAsAFolder(t *testing.T) {
-	followed := ftpInfo{entry: &ftplib.Entry{Name: "to-dir", Type: ftplib.EntryTypeFolder}}
 	listing := []*ftplib.Entry{
 		{Name: "real", Type: ftplib.EntryTypeFolder},
 		{Name: "to-dir", Type: ftplib.EntryTypeLink, Target: "real"},
 	}
-	info := listedEntry(listing, "to-dir", followed)
-	if info.Mode()&os.ModeSymlink == 0 || info.IsDir() {
+	info, ok := listedEntry(listing, "to-dir")
+	if !ok || info.Mode()&os.ModeSymlink == 0 || info.IsDir() {
 		t.Fatalf("mode = %v, want the link as listed", info.Mode())
 	}
-	if got := listedEntry(listing, "gone", followed); got != followed {
-		t.Fatal("an entry missing from the listing keeps the direct stat")
+	if _, ok := listedEntry(listing, "gone"); ok {
+		t.Fatal("an entry missing from the listing is not found")
 	}
 	var _ filesystem.Lstater = (*Client)(nil)
 }

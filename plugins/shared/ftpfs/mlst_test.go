@@ -86,7 +86,7 @@ func (s *mlstServer) serve(conn net.Conn) {
 		case "MLSD":
 			send("type=dir;size=0;modify=20260101000000; real", "type=dir;size=0;modify=20260101000000; link")
 		case "LIST":
-			send("drwxr-xr-x 2 u g 4096 Jan 01 00:00 real", "lrwxrwxrwx 1 u g 4 Jan 01 00:00 link -> real")
+			send("drwxr-xr-x 2 u g 4096 Jan 01 00:00 real", "lrwxrwxrwx 1 u g 4 Jan 01 00:00 link -> real", "lrwxrwxrwx 1 u g 4 Jan 01 00:00 a -> b -> real")
 		case "QUIT":
 			reply("221 bye")
 			return
@@ -129,5 +129,31 @@ func TestLstatSeesLinksOnServersWhoseMachineListingsFollowThem(t *testing.T) {
 	folder, err := c.Lstat(context.Background(), "/real")
 	if err != nil || !folder.IsDir() {
 		t.Fatalf("a real folder stays a folder: %v %v", folder, err)
+	}
+}
+
+func TestLstatFailsClosedWhenTheListingCannotConfirmAFolder(t *testing.T) {
+	srv := newMLSTServer(t)
+	port := srv.ln.Addr().(*net.TCPAddr).Port
+	sess, err := Connect(context.Background(), plugin.ConnectConfig{
+		Config: map[string]any{"host": "127.0.0.1", "port": port, "username": "u", "password": "p"},
+		Net:    tcpNet{},
+	}, Options{TLSMode: TLSNone})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = sess.Close() }()
+	fs, _ := sess.(*Session).Filesystem()
+	c := fs.(*Client)
+
+	info, err := c.Lstat(context.Background(), "/a -> b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("a link whose name holds an arrow must still be seen as a link, got %v", info.Mode())
+	}
+	if _, err := c.Lstat(context.Background(), "/ghost"); err == nil {
+		t.Fatal("a folder the listing does not show must not be trusted as a real folder")
 	}
 }
