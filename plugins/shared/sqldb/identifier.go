@@ -36,12 +36,12 @@ type Identifiers struct {
 	MaxBytes int
 }
 
-var (
-	// PostgreSQL silently truncates names past NAMEDATALEN-1 bytes, which
-	// would let a long name act on a different object.
-	PostgresIdentifiers = Identifiers{MaxBytes: 63}
-	MySQLIdentifiers    = Identifiers{MaxRunes: 64}
-)
+// PostgresIdentifiers caps names at 63 bytes: PostgreSQL silently truncates
+// longer ones, which would let a long name act on a different object.
+var PostgresIdentifiers = Identifiers{MaxBytes: 63}
+
+// MySQLIdentifiers caps names at 64 characters.
+var MySQLIdentifiers = Identifiers{MaxRunes: 64}
 
 // Existing validates the name of an object that already exists. It is kept
 // verbatim: surrounding whitespace is part of the name.
