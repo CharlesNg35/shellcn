@@ -8,7 +8,7 @@ import (
 
 // literalQuoter renders values as single-quoted string literals for one
 // session's sql_mode. A literal quoted for NO_BACKSLASH_ESCAPES and parsed with
-// backslash escapes on can end early, so only execWithLiterals creates one: it
+// backslash escapes on can end early, so only withLiterals creates one: it
 // reads the mode on the connection that then runs the statement.
 type literalQuoter struct{ noBackslashEscapes bool }
 

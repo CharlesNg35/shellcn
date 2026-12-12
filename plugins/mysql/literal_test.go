@@ -8,8 +8,8 @@ import (
 )
 
 // A literal quoted for one sql_mode and parsed under another can end early, so
-// the quoter may only be built where the mode was read: execWithLiterals.
-func TestLiteralQuoterOnlyBuiltByExecWithLiterals(t *testing.T) {
+// the quoter may only be built where the mode was read: withLiterals.
+func TestLiteralQuoterOnlyBuiltByWithLiterals(t *testing.T) {
 	files, err := filepath.Glob("*.go")
 	if err != nil {
 		t.Fatal(err)
@@ -28,7 +28,7 @@ func TestLiteralQuoterOnlyBuiltByExecWithLiterals(t *testing.T) {
 			want = 1
 		}
 		if uses != want {
-			t.Errorf("%s builds literalQuoter %d times, want %d (only execWithLiterals may)", file, uses, want)
+			t.Errorf("%s builds literalQuoter %d times, want %d (only withLiterals may)", file, uses, want)
 		}
 	}
 }
