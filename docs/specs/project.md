@@ -465,6 +465,39 @@ tables declare column types/empty states; etc.) — errors block release.
 **Specialized & sandboxed panels:** `code_editor`/`diff`/`query_editor`/`form`/
 `graph`/`trace`/`kv`/`http_client` all stay route-bound with generic payloads (the
 frontend never branches on plugin name); see their `*Config` in `sdk/plugin/ui.go`.
+
+*Concurrent edits in `code_editor`.* A save route that sets
+`CodeEditorConfig.originalKey` gets, next to the edited content, the text the
+editor loaded under that body key. The contract between the route and the editor:
+
+- The route compares the loaded text with the current server state, using the same
+  rendering the editor shows. If the object changed, the route returns `409`
+  (`plugin.ErrConflict`) and writes nothing.
+- A conflict shows a banner with Compare (server vs. yours), Reload (it asks before
+  discarding edits) and Overwrite. Overwrite sends the save again with
+  `force: true`. The route must accept that hard-coded `force` body key and skip the
+  check when it is set.
+- A loaded text that the route cannot parse is invalid input (`400`), never a reason
+  to skip the check.
+- Create and template editors (no `source`) leave `originalKey` empty. They save
+  last-write-wins.
+
+Kubernetes YAML compares the cleaned manifest, which ignores `status` and
+`resourceVersion`, so routine status updates are not conflicts. MongoDB compares
+canonical Extended JSON, so added fields and numeric type changes count as changes,
+and it replaces only while the whole document still equals the loaded one.
+
+*Query editor sessions.* Each `query_editor` tab pins one database connection.
+These connections belong to the plugin session: `Session.Close` closes them all and
+refuses new ones, which ends the tab's stream. This covers disconnect, a config or
+credential change, and a read-only toggle. Result and error frames carry
+`inTransaction` when the tab left a transaction open. The editor then shows an
+"Open transaction" tag, asks before disconnecting, warns when the tab closes or its
+stream drops (the server rolls the transaction back), and never auto-evicts that
+connection session. In read-only mode, PostgreSQL runs each request inside
+`BEGIN READ ONLY … ROLLBACK` and rejects transaction-control statements. Cancel
+routes need the `requestId` of the request to stop.
+
 `canvas` uses a JSON wire protocol via typed SDK structs (`sdk/plugin/canvas`) with
 `ScaleMode` (`resize`/`fit`/`scroll`). `PanelWasm` declares `WasmConfig` (not
 `Source`): read-only route-backed `Assets`, an `Entry`, and a `Bridge` naming

@@ -579,7 +579,9 @@ type CodeEditorConfig struct {
 	// this key set true and the returned content is diffed against the live baseline.
 	DryRunKey string `json:"dryRunKey,omitempty"`
 	// OriginalKey, when set, sends the content the editor loaded under this
-	// body key, so the save route can refuse to overwrite a concurrent change.
+	// body key, so the save route can refuse to overwrite a concurrent change:
+	// the route answers ErrConflict (409) and skips the check when the body's
+	// "force" is true (the editor's Overwrite).
 	OriginalKey string `json:"originalKey,omitempty"`
 	// SaveToast is success feedback shown after a save; SaveDismiss closes the host
 	// dialog on success. Both are generic and apply to any save-capable panel.
