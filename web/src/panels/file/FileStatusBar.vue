@@ -1,0 +1,34 @@
+<script setup lang="ts">
+import Button from "primevue/button";
+
+defineProps<{
+  label: string;
+  capped: boolean;
+  hasMore: boolean;
+  canLoadMore: boolean;
+  loadingMore: boolean;
+}>();
+const emit = defineEmits<{ "load-more": [] }>();
+</script>
+
+<template>
+  <div
+    class="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-t border-surface-200 px-3 py-1.5 text-xs text-surface-400 dark:border-surface-800"
+  >
+    <span class="tabular-nums">{{ label }}</span>
+    <slot />
+    <span v-if="capped && hasMore" class="min-w-0 truncate">
+      listing paused — refine your filter
+    </span>
+    <Button
+      v-else-if="canLoadMore"
+      type="button"
+      text
+      size="small"
+      class="ml-auto"
+      :label="loadingMore ? 'Loading…' : 'Load more'"
+      :disabled="loadingMore"
+      @click="emit('load-more')"
+    />
+  </div>
+</template>

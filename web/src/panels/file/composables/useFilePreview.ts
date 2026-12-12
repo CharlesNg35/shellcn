@@ -1,0 +1,149 @@
+import { computed, ref, shallowRef } from "vue";
+import { fetchDoc, routeURL, runAction } from "@/api/dataSource";
+import type { FileContent, FileEntry } from "@/types/projection";
+import { useDirtyGuard } from "../../shared/useDirtyGuard";
+import { languageFor, viewerFor } from "../fileTypes";
+import type { FileFeedback } from "./useFileFeedback";
+import type { FileRoutes } from "./useFileRoutes";
+
+export interface FilePreviewOptions {
+  connectionId: () => string;
+  routes: FileRoutes;
+  feedback: FileFeedback;
+  afterSave: (entry: FileEntry) => Promise<void>;
+}
+
+const STREAMED_VIEWERS = new Set(["image", "pdf", "audio", "video"]);
+
+export function useFilePreview(options: FilePreviewOptions) {
+  const { routes, feedback } = options;
+  const selected = shallowRef<FileEntry | null>(null);
+  const content = shallowRef<FileContent | null>(null);
+  const editContent = ref("");
+  const loading = ref(false);
+  const error = ref<string | null>(null);
+  let request = 0;
+
+  const canEdit = computed(
+    () =>
+      routes.writable.value &&
+      Boolean(routes.write.value) &&
+      content.value?.encoding === "utf8" &&
+      Boolean(selected.value) &&
+      !selected.value?.isDir,
+  );
+  const dirty = computed(
+    () => canEdit.value && editContent.value !== (content.value?.content ?? ""),
+  );
+  const language = computed(() => languageFor(selected.value?.name ?? ""));
+
+  const { confirmBeforeDiscard } = useDirtyGuard({
+    isDirty: () => dirty.value,
+    header: "Discard unsaved file changes?",
+    message: "This file has unsaved changes. Discard them and continue?",
+  });
+
+  function entryURL(entry: FileEntry, extra: Record<string, string> = {}) {
+    return routeURL(
+      options.connectionId(),
+      routes.download.value!,
+      routes.ctx.value,
+      { ...routes.params(entry.path), ...extra },
+    );
+  }
+
+  const downloadHref = computed(() => {
+    const entry = selected.value;
+    if (!routes.download.value || !entry || entry.isDir) return "";
+    return entryURL(entry);
+  });
+  const streamSrc = computed(() => {
+    const entry = selected.value;
+    if (!routes.download.value || !entry || entry.isDir) return "";
+    return entryURL(entry, { inline: "1" });
+  });
+
+  function reset(): void {
+    request += 1;
+    selected.value = null;
+    content.value = null;
+    loading.value = false;
+    error.value = null;
+  }
+
+  async function select(entry: FileEntry): Promise<void> {
+    const current = ++request;
+    selected.value = entry;
+    content.value = null;
+    loading.value = false;
+    error.value = null;
+    editContent.value = "";
+    if (entry.isDir) return;
+    if (STREAMED_VIEWERS.has(viewerFor(entry.name, entry.mime))) {
+      content.value = { path: entry.path, mime: entry.mime, size: entry.size };
+      return;
+    }
+    if (!routes.read.value) return;
+    loading.value = true;
+    try {
+      const loaded = await fetchDoc<FileContent>(
+        options.connectionId(),
+        { routeId: routes.read.value, params: routes.params(entry.path) },
+        routes.ctx.value,
+      );
+      if (current !== request || selected.value?.path !== entry.path) return;
+      content.value = loaded;
+      editContent.value = loaded.content ?? "";
+    } catch (e) {
+      if (current !== request || selected.value?.path !== entry.path) return;
+      error.value = (e as Error).message;
+    } finally {
+      if (current === request) loading.value = false;
+    }
+  }
+
+  async function save(): Promise<void> {
+    const routeId = routes.write.value;
+    const entry = selected.value;
+    if (!routeId || !entry || !dirty.value) return;
+    await feedback.run(
+      "save",
+      async () => {
+        await runAction(
+          options.connectionId(),
+          routeId,
+          routes.ctx.value,
+          { content: editContent.value },
+          routes.params(entry.path),
+          "PUT",
+        );
+        if (content.value) {
+          content.value = {
+            ...content.value,
+            content: editContent.value,
+            size: editContent.value.length,
+            truncated: false,
+          };
+        }
+      },
+      { success: "Saved.", after: () => options.afterSave(entry) },
+    );
+  }
+
+  return {
+    selected,
+    content,
+    editContent,
+    loading,
+    error,
+    canEdit,
+    dirty,
+    language,
+    downloadHref,
+    streamSrc,
+    confirmBeforeDiscard,
+    reset,
+    select,
+    save,
+  };
+}
