@@ -18,6 +18,14 @@ describe("exportData", () => {
     expect(lines[3]).toBe('3,"line\nbreak"');
   });
 
+  it("neutralizes spreadsheet formulas but keeps signed numbers", () => {
+    const csv = toCSV(
+      ["a", "b", "c", "d"],
+      [["=1+1", "@SUM(A1)", "-5", "-1.5e3"]],
+    );
+    expect(csv.split("\r\n")[1]).toBe("'=1+1,'@SUM(A1),-5,-1.5e3");
+  });
+
   it("renders objects and nulls predictably in CSV", () => {
     const csv = toCSV(["a", "b"], [[null, { x: 1 }]]);
     expect(csv.split("\r\n")[1]).toBe(',"{""x"":1}"');

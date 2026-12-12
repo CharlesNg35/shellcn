@@ -32,7 +32,10 @@ function textValue(value: unknown): string {
   return JSON.stringify(value, null, 2);
 }
 
+let loadRequest = 0;
+
 async function load(): Promise<void> {
+  const request = ++loadRequest;
   if (!props.source) {
     error.value = "Diff panel is missing a source.";
     loading.value = false;
@@ -45,6 +48,7 @@ async function load(): Promise<void> {
       resource: props.resource,
       record: props.record,
     });
+    if (request !== loadRequest) return;
     const payload = asRecord(doc);
     if (!payload) {
       throw new Error("Diff route must return an object.");
@@ -52,9 +56,9 @@ async function load(): Promise<void> {
     original.value = textValue(payload[originalField.value]);
     modified.value = textValue(payload[modifiedField.value]);
   } catch (e) {
-    error.value = (e as Error).message;
+    if (request === loadRequest) error.value = (e as Error).message;
   } finally {
-    loading.value = false;
+    if (request === loadRequest) loading.value = false;
   }
 }
 

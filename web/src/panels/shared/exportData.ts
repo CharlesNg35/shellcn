@@ -10,8 +10,17 @@ function cell(value: unknown): string {
   return String(value);
 }
 
+const FORMULA_START = /^[=+\-@\t\r]/;
+const PLAIN_NUMBER = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
+
+// Spreadsheets run a cell starting with = + - @ as a formula; a leading quote
+// makes it text. Plain numbers (exact decimals arrive as strings) are kept.
+function neutralizeFormula(s: string): string {
+  return FORMULA_START.test(s) && !PLAIN_NUMBER.test(s) ? `'${s}` : s;
+}
+
 function csvField(value: unknown): string {
-  const s = cell(value);
+  const s = neutralizeFormula(cell(value));
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
@@ -57,7 +66,7 @@ export function exportMatrix(
   if (format === "json") {
     download(`${base}.json`, "application/json", toJSON(columns, rows));
   } else {
-    download(`${base}.csv`, "text/csv", toCSV(columns, rows));
+    download(`${base}.csv`, "text/csv", `\uFEFF${toCSV(columns, rows)}`);
   }
 }
 

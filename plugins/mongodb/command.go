@@ -38,7 +38,7 @@ func commandStream(rc *plugin.RequestContext, client plugin.ClientStream) error 
 		result, err := executeCommandRequest(client.Context(), s, database, req)
 		rc.Audit(commandAuditResult(err), commandAuditParams(req.Query, result, err), err)
 		if err != nil {
-			payload := map[string]any{"error": err.Error()}
+			payload := map[string]any{"error": err.Error(), "requestId": req.RequestID}
 			var confirmErr confirmationError
 			if errors.As(err, &confirmErr) {
 				payload["requiresConfirmation"] = true
@@ -97,14 +97,36 @@ func executeCommandRequest(parent context.Context, s *Session, database string, 
 		return sqldb.QueryResult{}, mongoErr(err)
 	}
 	columns, rows := commandRows(out)
-	return sqldb.QueryResult{
+	result := sqldb.QueryResult{
+		RequestID:  req.RequestID,
 		Columns:    columns,
 		Rows:       rows,
 		RowCount:   int64(len(rows)),
 		ElapsedMS:  time.Since(start).Milliseconds(),
 		Statement:  req.Query,
 		CommandTag: name,
-	}, nil
+	}
+	if cursorHasMore(out) {
+		result.Truncated = true
+		result.RowLimit = len(rows)
+	}
+	return result, nil
+}
+
+// cursorHasMore reports a cursor the server kept open: only the first batch
+// was returned and the rest needs getMore.
+func cursorHasMore(doc bson.M) bool {
+	cursor, ok := doc["cursor"].(bson.D)
+	if !ok {
+		return false
+	}
+	switch id := lookup(cursor, "id").(type) {
+	case int64:
+		return id != 0
+	case int32:
+		return id != 0
+	}
+	return false
 }
 
 func commandRows(doc bson.M) ([]string, [][]any) {
