@@ -97,7 +97,7 @@ func (c *pipeClient) Close() error {
 	_ = c.w.Close()
 	return c.in.Close()
 }
-func (c *pipeClient) Context() context.Context    { return c.ctx }
+func (c *pipeClient) Context() context.Context { return c.ctx }
 
 func serveFake(t *testing.T, q QueryStream) (*fakeConn, *io.PipeWriter, *bufio.Scanner, *int) {
 	t.Helper()
@@ -324,9 +324,9 @@ func TestQueryStreamReportsOpenTransactions(t *testing.T) {
 // database connections are not safe for concurrent use.
 type ownedConn struct {
 	fakeConn
-	running   atomic.Bool
+	running    atomic.Bool
 	concurrent atomic.Bool
-	started   chan struct{}
+	started    chan struct{}
 }
 
 func (c *ownedConn) Run(ctx context.Context, statement string, limit int) (StatementResult, error) {
