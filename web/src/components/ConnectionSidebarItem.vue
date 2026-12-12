@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, useId } from "vue";
 import AppIcon from "./AppIcon.vue";
 import { useWorkspaceStore } from "../stores/workspace";
 import {
@@ -57,6 +57,7 @@ const dotClass = computed(() => {
   }
 });
 
+const statusId = useId();
 const dotTitle = computed(() => {
   switch (dotState.value) {
     case DotState.Connected:
@@ -116,6 +117,7 @@ function shareTitle(c: ConnectionSummary): string {
       ]"
       v-tooltip.right="connection.name"
       :aria-label="`Open ${connection.name}`"
+      :aria-describedby="statusId"
       :aria-current="active ? 'page' : undefined"
       @click="emit('open', connection)"
     >
@@ -124,7 +126,9 @@ function shareTitle(c: ConnectionSummary): string {
         class="absolute right-0 bottom-0 h-2 w-2 rounded-full ring-2 ring-surface-50 dark:ring-surface-900"
         :class="dotClass"
         :title="dotTitle"
+        aria-hidden="true"
       />
+      <span :id="statusId" class="sr-only">{{ dotTitle }}</span>
     </button>
 
     <template v-else>
@@ -136,6 +140,7 @@ function shareTitle(c: ConnectionSummary): string {
         class="flex min-w-0 flex-1 flex-col overflow-hidden text-left"
         :title="connection.name"
         :aria-label="`Open ${connection.name}`"
+        :aria-describedby="statusId"
         @click="emit('open', connection)"
       >
         <span
@@ -165,7 +170,9 @@ function shareTitle(c: ConnectionSummary): string {
         class="h-2 w-2 shrink-0 rounded-full"
         :class="dotClass"
         :title="dotTitle"
+        aria-hidden="true"
       />
+      <span :id="statusId" class="sr-only">{{ dotTitle }}</span>
     </template>
   </div>
 </template>

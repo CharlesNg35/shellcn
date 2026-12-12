@@ -213,6 +213,8 @@ function onEnd(event: unknown): void {
               class="flex min-w-0 flex-1 flex-col overflow-hidden text-left font-medium text-surface-800 dark:text-surface-100"
               :title="item.name"
               :aria-label="`${isExpanded(item) ? 'Collapse' : 'Expand'} ${item.name}`"
+              :aria-expanded="isExpanded(item)"
+              :aria-controls="`folder-children-${item.id}`"
               @click="emit('toggle-folder', item.id)"
             >
               <span class="block max-w-full truncate" :title="item.name">
@@ -223,7 +225,10 @@ function onEnd(event: unknown): void {
               </span>
             </button>
 
-            <span class="min-w-5 shrink-0 text-right text-xs text-surface-400">
+            <span
+              class="min-w-5 shrink-0 text-right text-xs text-surface-400"
+              aria-hidden="true"
+            >
               {{ totalConnections(item) }}
             </span>
 
@@ -248,7 +253,10 @@ function onEnd(event: unknown): void {
 
           <ConnectionFolderBranch
             v-if="!collapsed && isExpanded(item)"
+            :id="`folder-children-${item.id}`"
             v-model="item.children"
+            role="group"
+            :aria-label="`${item.name} (${totalConnections(item)} connections)`"
             :active-id="activeId"
             :expanded="expanded"
             :disabled="disabled"

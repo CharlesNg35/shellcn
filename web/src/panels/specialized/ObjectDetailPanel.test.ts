@@ -99,9 +99,38 @@ describe("ObjectDetailPanel", () => {
     expect(fetchDoc).toHaveBeenLastCalledWith(
       "c1",
       { routeId: "x.token.reveal", params: { id: "${resource.uid}" } },
-      expect.objectContaining({ resource: expect.objectContaining({ uid: "u1" }) }),
+      expect.objectContaining({
+        resource: expect.objectContaining({ uid: "u1" }),
+      }),
     );
     expect(wrapper.text()).toContain("s3cr3t");
+  });
+
+  it("copies a value and announces it to screen readers", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(window.navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+    fetchDoc.mockResolvedValue({ name: "api" });
+    const wrapper = mount(ObjectDetailPanel, {
+      props: {
+        connectionId: "c1",
+        source: { routeId: "x.object" },
+        config: {
+          sections: [{ fields: [{ key: "name", label: "Name", copy: true }] }],
+        },
+      },
+      global: { stubs: { CodeTextEditor: true, AppIcon: true } },
+    });
+    await flushPromises();
+    await wrapper.get('button[aria-label="Copy Name"]').trigger("click");
+    await flushPromises();
+    expect(writeText).toHaveBeenCalledWith("api");
+    expect(wrapper.get('[aria-live="polite"]').text()).toBe(
+      "Copied to clipboard",
+    );
+    Reflect.deleteProperty(window.navigator, "clipboard");
   });
 
   it("renders generic usage fields with used and total values", async () => {
