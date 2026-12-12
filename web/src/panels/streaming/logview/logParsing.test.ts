@@ -6,6 +6,7 @@ import {
   LINE_DISPLAY_MAX,
   parseLogLine,
   splitFrame,
+  systemLine,
 } from "./logLine";
 import { buildMatcher, highlight } from "./logMatcher";
 import { logFileName, logFileText } from "./logDownload";
@@ -160,6 +161,16 @@ describe("buildMatcher", () => {
     });
     expect(m.error).toBeTruthy();
     expect(lines.filter(m.test)).toHaveLength(0);
+  });
+
+  it("keeps viewer notices in every filtered view", () => {
+    const m = buildMatcher({
+      text: "nothing matches this",
+      regex: false,
+      caseSensitive: true,
+      levels: ["error"],
+    });
+    expect(m.test(systemLine(9, "stream resumed"))).toBe(true);
   });
 
   it("filters by level", () => {

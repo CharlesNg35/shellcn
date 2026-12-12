@@ -171,7 +171,7 @@ test.describe("container logs", () => {
     await shot(page, "logs-range-pickers");
   });
 
-  test("an exited container shows its log once and stops resuming", async ({
+  test("an exited container shows its log once and waits, bounded, for a restart", async ({
     page,
     connectLive,
   }) => {
@@ -202,14 +202,40 @@ test.describe("container logs", () => {
     await openContainerTab(page, "live-done", "Logs");
     await expect(logCount(page)).toHaveText("50 lines", { timeout: 20_000 });
     const before = opened.length;
+    await expect(
+      main(page).locator('[data-test="stream-status-label"]'),
+    ).toHaveText("Log ended — waiting for the source to restart", {
+      timeout: 20_000,
+    });
     await page.waitForTimeout(20_000);
     await expect(logCount(page)).toHaveText("50 lines");
     await expect(
       logViewport(page).locator('[data-test="log-system"]'),
     ).toHaveCount(0);
-    expect(opened.length - before).toBeLessThanOrEqual(1);
-    await shot(page, "logs-exited-container-final");
+    // One resume, then restart polls at 2, 5 and 10 s: no loop.
+    expect(opened.length - before).toBeLessThanOrEqual(5);
+    await shot(page, "logs-exited-container-waiting");
     docker("exec", engine, "docker", "rm", "-f", "live-done");
+  });
+
+  test("a crash-looping container stays followed across restarts", async ({
+    page,
+    connectLive,
+  }) => {
+    await connectLive("docker");
+    await openContainerTab(page, "live-flappy", "Logs");
+    await expect(logCount(page)).toContainText(/lines/, { timeout: 20_000 });
+    // Viewer notices pass every filter, so this leaves only the resume marks.
+    await main(page)
+      .locator('[data-test="log-filter"]:visible')
+      .fill("no line has this text");
+    await expect(
+      logViewport(page).locator('[data-test="log-system"]').first(),
+    ).toBeVisible({ timeout: 120_000 });
+    await expect(
+      main(page).locator('[data-test="stream-status-label"]'),
+    ).toHaveCount(0, { timeout: 60_000 });
+    await shot(page, "logs-crash-loop-followed");
   });
 
   test("keyboard only: filter, follow, wrap and scroll", async ({

@@ -85,7 +85,7 @@ describe("LogStreamPanel", () => {
       mocks.closeCode!.value = code;
       mocks.status!.value = "closed";
       await flushPromises();
-      await vi.advanceTimersByTimeAsync(30_000);
+      await vi.advanceTimersByTimeAsync(60_000);
     } finally {
       vi.useRealTimers();
     }
@@ -126,15 +126,83 @@ describe("LogStreamPanel", () => {
     ).toBe(false);
   });
 
-  it("stops resuming a stream whose source has exited", async () => {
+  function statusLabel(): string | undefined {
+    return document.body
+      .querySelector('[data-test="stream-status-label"]')
+      ?.textContent?.trim();
+  }
+
+  it("waits for an exited source to restart, then says the log ended", async () => {
     const w = mountPanel({ since: true, tail: true });
     await send("2026-12-12T10:00:05Z INFO bye\n");
     await endStream();
     expect(mocks.reconnect).toHaveBeenCalledTimes(1);
     await send("2026-12-12T10:00:05Z INFO bye\n");
-    for (let i = 0; i < 5; i += 1) await endStream();
-    expect(mocks.reconnect).toHaveBeenCalledTimes(1);
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    try {
+      mocks.closeCode!.value = 1000;
+      mocks.status!.value = "closed";
+      await flushPromises();
+      expect(statusLabel()).toBe(
+        "Log ended — waiting for the source to restart",
+      );
+      expect(w.text()).toContain("Reconnect now");
+      await vi.advanceTimersByTimeAsync(60_000);
+    } finally {
+      vi.useRealTimers();
+    }
+    mocks.status!.value = "open";
+    await flushPromises();
+    for (let i = 0; i < 12; i += 1) await endStream();
+    expect(mocks.reconnect).toHaveBeenCalledTimes(10);
+    expect(statusLabel()).toBe("Log ended");
     expect(shown(w)).toEqual(["INFO bye"]);
+  });
+
+  it("follows a source that restarts while it is being waited on", async () => {
+    const w = mountPanel({ since: true, tail: true });
+    await send("2026-12-12T10:00:05Z INFO run 1\n");
+    await endStream();
+    await endStream();
+    expect(statusLabel()).toBe("Log ended — waiting for the source to restart");
+    await send(
+      "2026-12-12T10:00:05Z INFO run 1\n2026-12-12T10:00:20Z INFO run 2\n",
+    );
+    expect(statusLabel()).toBeUndefined();
+    expect(shown(w)).toEqual([
+      "INFO run 1",
+      "──stream resumed──",
+      "INFO run 2",
+    ]);
+  });
+
+  it("does not auto-resume a backlog it cannot resume without repeats; Reconnect reloads it", async () => {
+    const w = mountPanel({ tail: true });
+    await send("no timestamp here\n");
+    await endStream();
+    expect(mocks.reconnect).not.toHaveBeenCalled();
+    expect(statusLabel()).toBe("Log ended");
+    await w
+      .findAll("button")
+      .find((b) => b.text() === "Reconnect")!
+      .trigger("click");
+    await flushPromises();
+    expect(mocks.reconnect).toHaveBeenCalledTimes(1);
+    expect(shown(w)).toEqual([]);
+  });
+
+  it("does not filter a resumed live feed that has no `since`", async () => {
+    const w = mountPanel();
+    await send("2026-12-12T10:00:05Z INFO before failover\n");
+    await endStream(1006);
+    expect(mocks.reconnect).toHaveBeenCalledTimes(1);
+    expect(mocks.source?.params?.since).toBeUndefined();
+    await send("2026-12-12T10:00:04Z INFO replica clock is behind\n");
+    expect(shown(w)).toEqual([
+      "INFO before failover",
+      "──stream resumed──",
+      "INFO replica clock is behind",
+    ]);
   });
 
   it("does not retry a stream the server refused", async () => {

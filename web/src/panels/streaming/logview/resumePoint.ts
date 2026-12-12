@@ -1,9 +1,5 @@
 import type { LogLine } from "./logLine";
 
-// How far back the boundary is reconstructed; one source rarely logs more
-// lines than this under a single timestamp.
-const LOOKBACK = 5000;
-
 const UTC = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})(?:[.,](\d{1,9}))?Z$/;
 
 // A key that sorts like the instant it names, at nanosecond precision when the
@@ -37,8 +33,8 @@ export interface ResumePoint {
 export function resumePoint(lines: readonly LogLine[]): ResumePoint | null {
   const cursors = new Map<string, Cursor>();
   const settled = new Set<string>();
-  const floor = Math.max(0, lines.length - LOOKBACK);
-  for (let i = lines.length - 1; i >= floor; i -= 1) {
+  // The whole buffer: a source quiet for most of it still needs its cursor.
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
     const line = lines[i];
     if (line.system || line.tsText === undefined || line.ts === undefined) {
       continue;

@@ -75,6 +75,24 @@ describe("resumePoint", () => {
     ).toEqual(["[pod/b] b3", "[pod/a] a7"]);
   });
 
+  it("keeps a cursor for a source that has been quiet for most of the buffer", () => {
+    const shown = [
+      "[pod/quiet] 2026-12-12T10:00:00Z q1",
+      ...Array.from(
+        { length: 9000 },
+        (_, i) =>
+          `[pod/busy] 2026-12-12T10:00:${String(1 + Math.floor(i / 200)).padStart(2, "0")}Z b${i}`,
+      ),
+      "",
+    ].join("\n");
+    expect(
+      kept(
+        shown,
+        "[pod/quiet] 2026-12-12T10:00:00Z q1\n[pod/quiet] 2026-12-12T10:00:50Z q2\n",
+      ),
+    ).toEqual(["[pod/quiet] q2"]);
+  });
+
   it("ignores viewer notices and lines without a timestamp", () => {
     expect(resumePoint([systemLine(0, "stream resumed")])).toBeNull();
     expect(resumePoint(parse("no time\n"))).toBeNull();

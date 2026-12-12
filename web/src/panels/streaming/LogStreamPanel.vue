@@ -14,7 +14,7 @@ import { useLogBuffer } from "./useLogBuffer";
 import { buildMatcher } from "./logview/logMatcher";
 import type { LogLevel } from "./logview/logLevel";
 import { useLogView } from "./logview/useLogView";
-import { useLogResume } from "./logview/useLogResume";
+import { MAX_DROPS, useLogResume } from "./logview/useLogResume";
 import { resumePoint, type ResumePoint } from "./logview/resumePoint";
 import type { LogLine } from "./logview/logLine";
 import LogLineDialog from "./logview/LogLineDialog.vue";
@@ -27,6 +27,9 @@ const props = defineProps<PanelProps>();
 
 const MAX_LINES = 10_000;
 const REPLAY_FRAMES = 256;
+// One budget for the tab: parsed lines plus the frames kept for re-attaching.
+const LINE_BYTES = 40 * 1024 * 1024;
+const REPLAY_BYTES = 8 * 1024 * 1024;
 
 const notify = useNotify();
 const following = ref(true);
@@ -72,7 +75,7 @@ const {
   appendSystem,
   snapshot,
   clear: clearBuffer,
-} = useLogBuffer(MAX_LINES);
+} = useLogBuffer(MAX_LINES, { maxBytes: LINE_BYTES });
 const sawTimestamp = ref(false);
 const expanded = ref<LogLine | null>(null);
 
@@ -99,22 +102,30 @@ const { status, error, closeCode, failureStatus, reconnect } = useStream(
   streamSource,
   { resource: props.resource, record: props.record },
   onFrame,
-  { replayLimit: REPLAY_FRAMES },
+  { replayLimit: REPLAY_FRAMES, replayBytes: REPLAY_BYTES },
 );
 
-// Resumes from the last shown line's time when the source honors `since`;
-// the boundary drops whatever the runtime replays at or before it, so the
-// view neither repeats nor skips lines. The tail stays bounded because some
-// runtimes (podman's k8s-file) scan the whole log for `since` alone, and
-// nothing past the buffer would be kept anyway.
+// A source that sends its backlog on every (re)open repeats lines unless it
+// honors `since` and the view has a timestamped line to resume from; one
+// without a backlog (a live feed) only ever sends new lines.
+function canResume(): boolean {
+  if (!cfg.value?.since && !cfg.value?.tail) return true;
+  return Boolean(cfg.value?.since) && resumePoint(snapshot()) !== null;
+}
+
+// Resumes from the last shown line's time; the boundary drops whatever the
+// runtime replays at or before it, so the view neither repeats nor skips
+// lines. The tail stays bounded because some runtimes (podman's k8s-file)
+// scan the whole log for `since` alone, and nothing past the buffer would be
+// kept anyway.
 async function resume(): Promise<void> {
   if (!props.source) return;
-  boundary = resumePoint(snapshot());
-  if (boundary && cfg.value?.since) {
+  boundary = cfg.value?.since ? resumePoint(snapshot()) : null;
+  if (boundary) {
     liveSource.params = {
       ...liveSource.params,
       since: boundary.since,
-      ...(cfg.value.tail ? { tail: String(MAX_LINES) } : {}),
+      ...(cfg.value?.tail ? { tail: String(MAX_LINES) } : {}),
     };
   }
   announceResume = true;
@@ -126,10 +137,36 @@ const autoResume = useLogResume({
   closeCode,
   failureStatus,
   enabled: () => Boolean(props.source) && liveSource.params?.follow !== "false",
+  canResume,
   resume,
 });
 markProgress = autoResume.progressed;
-const resumeWaiting = autoResume.waiting;
+const resumePhase = autoResume.phase;
+const resumeWaiting = computed(
+  () => autoResume.waiting.value && resumePhase.value === "retrying",
+);
+
+// The source stopped rather than the path failing: say so plainly.
+const settled = computed(() =>
+  ["restarting", "ended", "exhausted"].includes(resumePhase.value),
+);
+const statusNote = computed(() => {
+  switch (resumePhase.value) {
+    case "restarting":
+      return "Log ended — waiting for the source to restart";
+    case "ended":
+      return "Log ended";
+    case "exhausted":
+      return `Stopped after ${MAX_DROPS} attempts`;
+    default:
+      return undefined;
+  }
+});
+// A resumed stream that only replays known lines opens briefly while the
+// source is down; keep the ended state on screen instead of flickering.
+const barStatus = computed(() =>
+  settled.value && status.value === "open" ? "closed" : status.value,
+);
 
 function clearLines(): void {
   boundary = null;
@@ -157,6 +194,10 @@ watch(lines, (all) => {
 });
 
 async function manualReconnect(): Promise<void> {
+  if (!canResume()) {
+    restream();
+    return;
+  }
   autoResume.reset();
   await resume();
 }
@@ -222,9 +263,14 @@ void loadControls();
 <template>
   <div class="flex h-full flex-col bg-surface-0 dark:bg-surface-950">
     <StreamStatusBar
-      :status="status"
+      :status="barStatus"
       :error="error"
       :reconnecting="reconnecting || resumeWaiting"
+      :note="statusNote"
+      :settled="settled"
+      :reconnect-label="
+        resumePhase === 'restarting' ? 'Reconnect now' : 'Reconnect'
+      "
       can-reconnect
       @reconnect="manualReconnect"
     />

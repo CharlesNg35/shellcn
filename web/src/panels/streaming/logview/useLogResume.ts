@@ -1,32 +1,52 @@
-import { onScopeDispose, ref, watch, type Ref } from "vue";
+import { computed, onScopeDispose, ref, watch, type Ref } from "vue";
 import {
   isFinalCloseCode,
   isFinalHttpFailure,
 } from "@/composables/streamFailure";
 
-const DELAYS_MS = [1000, 2000, 4000, 8000, 15000, 30000];
-const MAX_ATTEMPTS = 8;
+export type ResumePhase =
+  | "live"
+  // The path dropped; reconnecting with backoff.
+  | "retrying"
+  // The source stopped; polling in case it restarts.
+  | "restarting"
+  // The source stopped and did not come back, or cannot be resumed safely.
+  | "ended"
+  // Reconnecting gave up after repeated drops.
+  | "exhausted"
+  // The server refused the stream; retrying would fail the same way.
+  | "refused";
+
+const DROP_DELAYS_MS = [1000, 2000, 4000, 8000, 15000, 30000];
+export const MAX_DROPS = 8;
+// About five minutes in all, past the kubelet's longest crash-loop back-off.
+const RESTART_DELAYS_MS = [
+  2000, 5000, 10000, 20000, 30000, 60000, 60000, 60000, 60000,
+];
 const NORMAL_CLOSE = 1000;
 
-// A followed log stream ends when its source restarts or the path drops.
-// Resume it with backoff, but only while that can bring new lines:
-// - a stream that ends normally without a single new line since it (re)opened
-//   is final, since its source has stopped (an exited container, a completed
-//   pod) and resuming would only replay the end of its log;
-// - a failure the server marks as client-side (invalid input, forbidden, not
-//   found) would repeat, so it is not retried;
-// - drops are retried a bounded number of times, reset once lines flow again.
+// A followed log stream ends when its source stops or the path drops; resume
+// it only while that can bring new lines, and never in a loop:
+// - a drop is retried with backoff, at most MAX_DROPS times;
+// - a stream that ends normally without a single new line since it opened
+//   means the source stopped (an exited container, a crash-looping pod), so
+//   it is polled on a slow schedule to follow a restart, then given up;
+// - a failure the server marks as client-side would repeat, and a source the
+//   viewer cannot resume without replaying lines (`canResume`) is not
+//   resumed at all.
+// Only lines the viewer did not have yet (`progressed`) reset the budgets.
 export function useLogResume(opts: {
   status: Ref<string>;
   closeCode: Ref<number | undefined>;
   failureStatus?: Ref<number | undefined>;
   enabled: () => boolean;
+  canResume: () => boolean;
   resume: () => Promise<void>;
 }) {
+  const phase = ref<ResumePhase>("live");
   const waiting = ref(false);
-  const exhausted = ref(false);
-  const ended = ref(false);
-  let attempts = 0;
+  let drops = 0;
+  let restarts = 0;
   let quietSinceOpen = true;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -36,26 +56,14 @@ export function useLogResume(opts: {
     waiting.value = false;
   }
 
-  function isFinal(): boolean {
+  function refused(): boolean {
     if (opts.status.value === "error") {
       return isFinalHttpFailure(opts.failureStatus?.value);
     }
-    const code = opts.closeCode.value;
-    return isFinalCloseCode(code) || (code === NORMAL_CLOSE && quietSinceOpen);
+    return isFinalCloseCode(opts.closeCode.value);
   }
 
-  function schedule(): void {
-    if (timer || !opts.enabled()) return;
-    if (isFinal()) {
-      ended.value = true;
-      return;
-    }
-    if (attempts >= MAX_ATTEMPTS) {
-      exhausted.value = true;
-      return;
-    }
-    const delay = DELAYS_MS[Math.min(attempts, DELAYS_MS.length - 1)];
-    attempts += 1;
+  function wait(delay: number): void {
     waiting.value = true;
     timer = setTimeout(() => {
       timer = undefined;
@@ -65,20 +73,52 @@ export function useLogResume(opts: {
     }, delay);
   }
 
+  function schedule(): void {
+    if (timer || !opts.enabled()) return;
+    if (refused()) {
+      phase.value = "refused";
+      return;
+    }
+    const normal =
+      opts.status.value !== "error" && opts.closeCode.value === NORMAL_CLOSE;
+    if (!opts.canResume()) {
+      // A drop keeps the plain disconnected state; either way the user
+      // reconnects, which reloads the log.
+      if (normal) phase.value = "ended";
+      return;
+    }
+    const stopped = normal && quietSinceOpen;
+    if (stopped) {
+      if (restarts >= RESTART_DELAYS_MS.length) {
+        phase.value = "ended";
+        return;
+      }
+      phase.value = "restarting";
+      wait(RESTART_DELAYS_MS[restarts++]);
+      return;
+    }
+    if (drops >= MAX_DROPS) {
+      phase.value = "exhausted";
+      return;
+    }
+    phase.value = "retrying";
+    wait(DROP_DELAYS_MS[Math.min(drops++, DROP_DELAYS_MS.length - 1)]);
+  }
+
   // Call for every line the stream adds that the viewer did not have yet.
   function progressed(): void {
-    attempts = 0;
+    drops = 0;
+    restarts = 0;
     quietSinceOpen = false;
-    exhausted.value = false;
-    ended.value = false;
+    phase.value = "live";
   }
 
   function reset(): void {
     cancel();
-    attempts = 0;
+    drops = 0;
+    restarts = 0;
     quietSinceOpen = true;
-    exhausted.value = false;
-    ended.value = false;
+    phase.value = "live";
   }
 
   watch(opts.status, (next, prev) => {
@@ -87,5 +127,13 @@ export function useLogResume(opts: {
 
   onScopeDispose(cancel);
 
-  return { waiting, exhausted, ended, progressed, reset, cancel };
+  return {
+    phase,
+    waiting,
+    ended: computed(() => phase.value === "ended"),
+    exhausted: computed(() => phase.value === "exhausted"),
+    progressed,
+    reset,
+    cancel,
+  };
 }

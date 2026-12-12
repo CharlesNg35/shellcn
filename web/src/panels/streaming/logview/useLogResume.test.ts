@@ -5,7 +5,7 @@ import { useLogResume } from "./useLogResume";
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
-function setup(enabled = true) {
+function setup(enabled = true, canResume = true) {
   const status = ref("open");
   const closeCode = ref<number | undefined>();
   const failureStatus = ref<number | undefined>();
@@ -17,6 +17,7 @@ function setup(enabled = true) {
       closeCode,
       failureStatus,
       enabled: () => enabled,
+      canResume: () => canResume,
       resume,
     }),
   )!;
@@ -52,24 +53,59 @@ describe("useLogResume", () => {
     expect(t.resume).toHaveBeenCalledTimes(2);
   });
 
-  it("stops when a resumed stream ends again without a new line (exited container)", async () => {
+  it("follows a stopped source on a slow schedule, then ends without looping (exited container)", async () => {
     const t = setup();
     t.api.progressed();
-    for (let i = 0; i < 60; i += 1) {
-      await t.end();
-      await vi.advanceTimersByTimeAsync(30_000);
-      await t.reopen();
-    }
+    await t.end();
+    await vi.advanceTimersByTimeAsync(1000);
     expect(t.resume).toHaveBeenCalledTimes(1);
-    expect(t.api.ended.value).toBe(true);
+    for (let i = 0; i < 30; i += 1) {
+      await t.reopen();
+      await t.end();
+      expect(t.api.phase.value).toMatch(/restarting|ended/);
+      await vi.advanceTimersByTimeAsync(60_000);
+    }
+    expect(t.resume).toHaveBeenCalledTimes(10);
+    expect(t.api.phase.value).toBe("ended");
   });
 
-  it("does not resume a stream that ended normally without ever delivering a line", async () => {
+  it("keeps following a crash-looping source as long as each run logs something new", async () => {
+    const t = setup();
+    t.api.progressed();
+    for (let run = 0; run < 20; run += 1) {
+      await t.end();
+      await vi.advanceTimersByTimeAsync(1000);
+      await t.reopen();
+      await t.end();
+      expect(t.api.phase.value).toBe("restarting");
+      await vi.advanceTimersByTimeAsync(10_000);
+      await t.reopen();
+      t.api.progressed();
+    }
+    expect(t.resume).toHaveBeenCalledTimes(40);
+    expect(t.api.phase.value).toBe("live");
+  });
+
+  it("waits for a restart when the stream ended normally before delivering a line", async () => {
     const t = setup();
     await t.end();
-    await vi.advanceTimersByTimeAsync(30_000);
+    expect(t.api.phase.value).toBe("restarting");
+    await vi.advanceTimersByTimeAsync(1999);
     expect(t.resume).not.toHaveBeenCalled();
-    expect(t.api.ended.value).toBe(true);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(t.resume).toHaveBeenCalledTimes(1);
+  });
+
+  it("never resumes a source it cannot resume without replaying lines", async () => {
+    const t = setup(true, false);
+    t.api.progressed();
+    await t.end();
+    await vi.advanceTimersByTimeAsync(60_000);
+    await t.reopen();
+    await t.end(1006);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(t.resume).not.toHaveBeenCalled();
+    expect(t.api.phase.value).toBe("ended");
   });
 
   it("gives up after repeated drops and starts over once lines flow", async () => {
@@ -95,6 +131,7 @@ describe("useLogResume", () => {
     await t.end(4400);
     await vi.advanceTimersByTimeAsync(30_000);
     expect(t.resume).not.toHaveBeenCalled();
+    expect(t.api.phase.value).toBe("refused");
 
     const u = setup();
     u.api.progressed();
