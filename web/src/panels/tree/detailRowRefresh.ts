@@ -1,0 +1,50 @@
+import { fetchPage } from "@/api/dataSource";
+import type { ResourceIdentity, ResourceType, Row } from "@/types/projection";
+
+export const DETAIL_REFRESH_LIMIT = 200;
+export const DETAIL_REFRESH_TIMEOUT_MS = 8_000;
+
+function sameResource(row: Row, ref: ResourceIdentity): boolean {
+  return (
+    row.ref?.uid === ref.uid && (!row.ref.kind || row.ref.kind === ref.kind)
+  );
+}
+
+function withTimeout<T>(work: Promise<T>, ms: number): Promise<T | undefined> {
+  return Promise.race([
+    work,
+    new Promise<undefined>((resolve) =>
+      setTimeout(() => resolve(undefined), ms),
+    ),
+  ]);
+}
+
+// Resources declare no single-row route, so a restored detail looks its row up
+// in the resource list it came from: first narrowed by the free-text filter,
+// then the plain first page for plugins that ignore the filter.
+export async function refetchDetailRow(
+  connectionId: string,
+  resource: ResourceType,
+  ref: ResourceIdentity,
+  listParams?: Record<string, string>,
+): Promise<Row | undefined> {
+  const source = {
+    ...resource.list,
+    params: { ...resource.list.params, ...listParams },
+  };
+  const lookup = async (filter?: Record<string, string>) => {
+    const page = await fetchPage<Row>(
+      connectionId,
+      source,
+      { resource: ref },
+      { limit: DETAIL_REFRESH_LIMIT, filter },
+    );
+    return page.items.find((row) => sameResource(row, ref));
+  };
+  const run = async () => (await lookup({ q: ref.name })) ?? (await lookup());
+  try {
+    return await withTimeout(run(), DETAIL_REFRESH_TIMEOUT_MS);
+  } catch {
+    return undefined;
+  }
+}

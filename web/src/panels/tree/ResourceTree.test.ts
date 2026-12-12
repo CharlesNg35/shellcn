@@ -76,7 +76,7 @@ describe("ResourceTree", () => {
     const row = { ref: { kind: "pod", name: "p", uid: "p1" } };
     dt.vm.$emit("node-select", { key: "p1", leaf: true, data: { row } });
     await w.vm.$nextTick();
-    expect(w.emitted("select-node")?.[0]).toEqual([row, ""]);
+    expect(w.emitted("select-node")?.[0]).toEqual([row, "", undefined]);
   });
 
   it("emits the intermediate ancestor path as the tab qualifier", async () => {
@@ -88,10 +88,19 @@ describe("ResourceTree", () => {
     dt.vm.$emit("node-select", {
       key: "t1",
       leaf: true,
-      data: { row, groupLabel: "Databases", parentPath: ["app", "public"] },
+      data: {
+        row,
+        groupLabel: "Databases",
+        parentPath: ["app", "public"],
+        parentParams: { database: "app", schema: "public" },
+      },
     });
     await w.vm.$nextTick();
-    expect(w.emitted("select-node")?.[0]).toEqual([row, "app / public"]);
+    expect(w.emitted("select-node")?.[0]).toEqual([
+      row,
+      "app / public",
+      { database: "app", schema: "public" },
+    ]);
   });
 
   it("falls back to the root group name for a node directly under it", async () => {
@@ -104,7 +113,11 @@ describe("ResourceTree", () => {
       data: { row, groupLabel: "Containers", parentPath: [] },
     });
     await w.vm.$nextTick();
-    expect(w.emitted("select-node")?.[0]).toEqual([row, "Containers"]);
+    expect(w.emitted("select-node")?.[0]).toEqual([
+      row,
+      "Containers",
+      undefined,
+    ]);
   });
 
   it("keeps the parent category expanded when a child list node is selected", async () => {

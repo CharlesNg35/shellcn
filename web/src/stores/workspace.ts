@@ -19,6 +19,10 @@ export interface OpenView {
   preview?: boolean;
   pinned?: boolean;
   lastActive?: number;
+  // Params of the list the detail was opened from, so its row can be refetched.
+  listParams?: Record<string, string>;
+  // The row came from a saved snapshot or a URL and must be refetched.
+  restored?: boolean;
 }
 
 interface ConnectionView {
@@ -235,9 +239,9 @@ export const useWorkspaceStore = defineStore("workspace", () => {
   ): void {
     for (const [id, c] of Object.entries(nextViews)) {
       if (views.value[id]?.views.length) continue;
-      const restored = (c.views ?? []).filter(
-        (v) => v && typeof v.id === "string",
-      );
+      const restored = (c.views ?? [])
+        .filter((v) => v && typeof v.id === "string")
+        .map((v) => (v.kind === "detail" ? { ...v, restored: true } : v));
       views.value[id] = {
         activeTab: c.activeTab,
         views: restored,
@@ -252,6 +256,15 @@ export const useWorkspaceStore = defineStore("workspace", () => {
       }
       layouts.value[id] = { treeSidebarWidth: l.treeSidebarWidth };
     }
+  }
+
+  // Replaces a restored detail's saved summary row with the refetched one (or
+  // keeps the summary when the row could not be found) and stops refetching.
+  function markRefreshed(id: string, viewId: string, row?: Row): void {
+    const v = views.value[id]?.views.find((x) => x.id === viewId);
+    if (!v) return;
+    if (row) v.row = { ...row, ref: row.ref ?? v.ref };
+    v.restored = false;
   }
 
   function reset(): void {
@@ -276,6 +289,7 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     connectedOrder,
     reset,
     hydrate,
+    markRefreshed,
     view,
     layout,
     setTreeSidebarWidth,

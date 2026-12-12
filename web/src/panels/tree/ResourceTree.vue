@@ -44,6 +44,8 @@ interface NodeData {
   source?: DataSource;
   resourceKind?: string;
   listParams?: Record<string, string>;
+  // The params the node was loaded with; they scope its resource list too.
+  parentParams?: Record<string, string>;
   groupLabel?: string;
   parentPath?: string[];
   nextCursor?: string;
@@ -69,7 +71,11 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{
   "select-group": [key: string];
-  "select-node": [row: Row, qualifier: string];
+  "select-node": [
+    row: Row,
+    qualifier: string,
+    parentParams?: Record<string, string>,
+  ];
   "select-list": [kind: string, params?: Record<string, string>];
 }>();
 
@@ -93,6 +99,7 @@ function toNode(
   n: TreeNode,
   parentPath: string[] = [],
   groupLabel = "",
+  parentParams?: Record<string, string>,
 ): PVNode {
   return {
     key: n.key,
@@ -105,6 +112,7 @@ function toNode(
       source: n.childrenSource,
       resourceKind: n.resourceKind,
       listParams: n.listParams,
+      parentParams,
       groupLabel,
       parentPath,
     },
@@ -125,8 +133,9 @@ function updateNode(
   source: TreeNode,
   parentPath: string[],
   groupLabel: string,
+  parentParams?: Record<string, string>,
 ): PVNode {
-  const next = toNode(source, parentPath, groupLabel);
+  const next = toNode(source, parentPath, groupLabel, parentParams);
   const cursor = (target.data as NodeData | undefined)?.nextCursor;
   target.key = next.key;
   target.label = next.label;
@@ -173,13 +182,14 @@ function reconcileChildren(
     loadedChildren(node).map((child) => [pvNodeIdentity(child), child]),
   );
   const seen = new Set(keep.map((child) => pvNodeIdentity(child)));
+  const parentParams = (node.data as NodeData | undefined)?.source?.params;
   const added = items
     .filter((item) => !seen.has(treeNodeIdentity(item)))
     .map((item) => {
       const child = existing.get(treeNodeIdentity(item));
       return child
-        ? updateNode(child, item, parentPath, groupLabel)
-        : toNode(item, parentPath, groupLabel);
+        ? updateNode(child, item, parentPath, groupLabel, parentParams)
+        : toNode(item, parentPath, groupLabel, parentParams);
     });
   return [...keep, ...added];
 }
@@ -409,7 +419,8 @@ async function onNodeSelect(node: PVNode): Promise<void> {
     else emit("select-group", String(node.key));
   } else if (data.resourceKind)
     emit("select-list", data.resourceKind, data.listParams);
-  else if (data.row) emit("select-node", data.row, nodeQualifier(data));
+  else if (data.row)
+    emit("select-node", data.row, nodeQualifier(data), data.parentParams);
   if (!node.leaf) {
     expandNode(node);
     await loadChildren(node);

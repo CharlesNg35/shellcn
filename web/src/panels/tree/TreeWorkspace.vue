@@ -22,6 +22,8 @@ import PanelHost from "../core/PanelHost.vue";
 import LiveKeepAlive from "../core/LiveKeepAlive";
 import TabPinButton from "../core/TabPinButton.vue";
 import AppIcon from "@/components/AppIcon.vue";
+import SkeletonList from "@/components/SkeletonList.vue";
+import { refetchDetailRow } from "./detailRowRefresh";
 import { useConnectionInvalidationRefresh } from "../shared/useConnectionInvalidationRefresh";
 import type {
   Action,
@@ -159,21 +161,68 @@ const activeDetailRow = computed(() => {
     : v.row;
 });
 
+const refreshingDetails = ref<Record<string, boolean>>({});
+const activeDetailRefreshing = computed(() => {
+  const v = activeView.value;
+  return v?.kind === "detail" && Boolean(refreshingDetails.value[v.id]);
+});
+
+// A detail restored from a snapshot or URL only has its saved summary row, so
+// its row is refetched before the detail mounts; tabs and actions gated on row
+// fields then match the live resource.
+async function refreshRestoredDetail(v: OpenView): Promise<void> {
+  const resource = v.ref ? resourceByKind.value.get(v.ref.kind) : undefined;
+  if (!v.ref || !resource) {
+    ws.markRefreshed(props.connectionId, v.id);
+    return;
+  }
+  refreshingDetails.value = { ...refreshingDetails.value, [v.id]: true };
+  const row = await refetchDetailRow(
+    props.connectionId,
+    resource,
+    v.ref,
+    v.listParams,
+  );
+  if (row) mergeLiveDetailRow(row);
+  ws.markRefreshed(props.connectionId, v.id, row);
+  const next = { ...refreshingDetails.value };
+  delete next[v.id];
+  refreshingDetails.value = next;
+}
+
+vueWatch(
+  activeView,
+  (v) => {
+    if (v?.kind === "detail" && v.restored && !refreshingDetails.value[v.id]) {
+      void refreshRestoredDetail(v);
+    }
+  },
+  { immediate: true },
+);
+
 function workbenchTabTitle(v: OpenView): string {
   return v.subtitle ? `${v.title} - ${v.subtitle} ` : v.title;
 }
 
-function openDetail(row: Row, qualifier?: string): void {
+function openDetail(
+  row: Row,
+  qualifier?: string,
+  parentParams?: Record<string, string>,
+): void {
   if (!row.ref || !resourceByKind.value.has(row.ref.kind)) return;
   mergeLiveDetailRow(row);
+  const from = activeView.value;
+  const id = "detail:" + row.ref.uid;
   ws.openPreviewView(props.connectionId, {
-    id: "detail:" + row.ref.uid,
+    id,
     title: row.ref.name,
     subtitle: qualifier || refSubtitle(row.ref),
     kind: "detail",
     ref: row.ref,
     row,
+    listParams: from?.kind === "list" ? from.params : parentParams,
   });
+  ws.markRefreshed(props.connectionId, id, row);
 }
 
 function onSelectGroup(key: string): void {
@@ -514,8 +563,13 @@ onBeforeUnmount(() => {
 
       <div class="min-h-0 flex-1 overflow-hidden">
         <LiveKeepAlive :active-key="activeViewKey" :keys="openViewKeys">
+          <SkeletonList
+            v-if="activeDetailRefreshing"
+            data-test="detail-refreshing"
+            :rows="6"
+          />
           <DetailView
-            v-if="
+            v-else-if="
               activeView?.kind === 'detail' &&
               activeDetailResource &&
               activeDetailRow
