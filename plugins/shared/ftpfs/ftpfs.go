@@ -96,15 +96,26 @@ func (c ftpControlConn) Write(b []byte) (int, error) {
 	return c.Conn.Write(b)
 }
 
+// clientTLSConfig shares one session cache between the control connection and
+// every data connection: servers such as vsftpd (require_ssl_reuse) refuse a
+// data channel that does not resume the control channel's TLS session.
+func clientTLSConfig(opts Options) *tls.Config {
+	if opts.TLSMode == TLSNone {
+		return nil
+	}
+	return &tls.Config{
+		ServerName:         opts.Host,
+		InsecureSkipVerify: !opts.VerifyTLS,
+		ClientSessionCache: tls.NewLRUClientSessionCache(8),
+	}
+}
+
 func Connect(ctx context.Context, cfg plugin.ConnectConfig, opts Options) (plugin.Session, error) {
 	if err := normalizeOptions(cfg, &opts); err != nil {
 		return nil, err
 	}
 	addr := net.JoinHostPort(opts.Host, strconv.Itoa(opts.Port))
-	var tlsConfig *tls.Config
-	if opts.TLSMode != TLSNone {
-		tlsConfig = &tls.Config{ServerName: opts.Host, InsecureSkipVerify: !opts.VerifyTLS}
-	}
+	tlsConfig := clientTLSConfig(opts)
 	dial := func(network, address string) (net.Conn, error) {
 		dialCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 		defer cancel()
