@@ -67,6 +67,10 @@ func Open(cfg Config) (*Store, error) {
 		return nil, fmt.Errorf("open %s: %w", cfg.Driver, err)
 	}
 
+	if err := configurePool(db, cfg.Driver); err != nil {
+		return nil, err
+	}
+
 	if err := db.AutoMigrate(allModels()...); err != nil {
 		return nil, fmt.Errorf("auto-migrate: %w", err)
 	}
@@ -94,7 +98,7 @@ func dialector(cfg Config) (gorm.Dialector, error) {
 		if dsn == "" {
 			dsn = app.DefaultDatabaseDSN
 		}
-		return sqlite.Open(dsn), nil
+		return sqlite.Open(sqliteDSN(dsn)), nil
 	case DriverPostgres:
 		return postgres.Open(cfg.DSN), nil
 	case DriverMySQL:

@@ -26,6 +26,10 @@ const (
 // or scope mismatch) — deliberately undifferentiated so it leaks nothing.
 var ErrTicketInvalid = errors.New("auth: invalid ticket")
 
+// ErrTicketUnavailable means a valid ticket could not be consumed because the
+// lease store failed; the caller may retry with a fresh ticket.
+var ErrTicketUnavailable = errors.New("auth: ticket store unavailable")
+
 // TicketScope binds a ticket to exactly one resource + acting user. Binding the
 // params means a ticket minted for one stream scope cannot be replayed against
 // another.
@@ -125,8 +129,11 @@ func (s *TicketStore) Redeem(tokenString string, want TicketScope) error {
 		return ErrTicketInvalid
 	}
 	lease, err := s.leases.Claim(context.Background(), "ticket:"+claims.ID, s.instance, livelease.ClaimOptions{Mode: livelease.ClaimExclusive, TTL: ttl})
-	if err != nil {
+	if errors.Is(err, livelease.ErrLeaseHeld) {
 		return ErrTicketInvalid
+	}
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrTicketUnavailable, err)
 	}
 	time.AfterFunc(ttl, func() { _ = lease.Release(context.Background()) })
 	return nil

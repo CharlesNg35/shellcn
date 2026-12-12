@@ -203,7 +203,7 @@ func (s *Server) handleFetchArtifact(w http.ResponseWriter, r *http.Request) {
 		Params:       map[string]string{"enrollmentId": enrollmentID, "kind": kind},
 	}
 	if err := s.deps.ArtifactTickets.Redeem(r.URL.Query().Get("ticket"), scope); err != nil {
-		writeError(w, s.deps.Logger, plugin.ErrUnauthorized)
+		s.rejectTicket(w, err, nil)
 		return
 	}
 
