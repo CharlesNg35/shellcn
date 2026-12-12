@@ -113,9 +113,8 @@ func metricFrame(status plugin.TableRow) map[string]any {
 	}
 }
 
-// vmConsole splices the authenticated upstream RFB stream to the browser's noVNC
-// client: gateway-side Security-None handshake, the upstream ServerInit, then a
-// raw byte pipe both ways.
+// vmConsole bridges the browser's noVNC client to the VM's authenticated RFB
+// console.
 func vmConsole(rc *plugin.RequestContext, client plugin.ClientStream) error {
 	ch, err := rc.Session.OpenChannel(rc.Ctx, plugin.ChannelRequest{
 		Kind:   plugin.StreamDesktop,
@@ -130,13 +129,7 @@ func vmConsole(rc *plugin.RequestContext, client plugin.ClientStream) error {
 	if !ok {
 		return fmt.Errorf("%w: console channel missing server init", plugin.ErrUnavailable)
 	}
-	if err := rfb.ServerHandshakeNone(client); err != nil {
-		return err
-	}
-	if _, err := client.Write(si.ServerInit()); err != nil {
-		return err
-	}
-	return splice(client, ch)
+	return rfb.BridgeDesktop(client.Context(), client, ch, si.ServerInit())
 }
 
 // terminalConsole bridges an xterm panel to an LXC or node shell over termproxy.
@@ -153,17 +146,5 @@ func terminalConsole(kind string) plugin.StreamHandler {
 		defer func() { _ = ch.Close() }()
 
 		return plugin.ServeTerminal(client, ch)
-	}
-}
-
-func splice(client plugin.ClientStream, ch plugin.Channel) error {
-	errc := make(chan error, 2)
-	go func() { _, err := io.Copy(client, ch); errc <- err }()
-	go func() { _, err := io.Copy(ch, client); errc <- err }()
-	select {
-	case <-client.Context().Done():
-		return nil
-	case err := <-errc:
-		return ignoreEOF(err)
 	}
 }

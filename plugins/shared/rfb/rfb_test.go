@@ -3,6 +3,7 @@ package rfb
 import (
 	"bytes"
 	"compress/zlib"
+	"context"
 	"encoding/binary"
 	"io"
 	"net"
@@ -77,7 +78,7 @@ func TestDialVNCNoAuth(t *testing.T) {
 		_, _ = srv.Write(want)
 	}()
 
-	got, err := DialVNC(cli, "")
+	got, err := DialVNC(context.Background(), cli, "")
 	if err != nil {
 		t.Fatalf("DialVNC: %v", err)
 	}

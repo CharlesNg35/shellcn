@@ -1,65 +1,97 @@
 package rfb
 
 import (
+	"context"
 	"crypto/des" //nolint:gosec // VNC authentication is defined in terms of DES.
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"slices"
+	"time"
 )
 
-// DialVNC performs the client-side RFB 3.8 handshake and authentication against
-// an upstream VNC server reachable over conn. On success conn is positioned
+const (
+	// HandshakeTimeout bounds the upstream handshake, so a port that accepts TCP
+	// but never speaks RFB fails instead of hanging the connect.
+	HandshakeTimeout = 10 * time.Second
+
+	maxReasonLength = 64 << 10
+	maxNameLength   = 64 << 10
+)
+
+var errVersion = errors.New("upstream is not an RFB server")
+
+type deadliner interface {
+	SetDeadline(t time.Time) error
+}
+
+// DialVNC performs the client-side RFB handshake and authentication against an
+// upstream VNC server reachable over conn, bounded by HandshakeTimeout or the
+// ctx deadline when conn supports deadlines. On success conn is positioned
 // immediately after ServerInit, and the returned bytes are the ServerInit
-// message to forward to the browser verbatim. Only the count-prefixed security
-// list of RFB 3.7+/3.8 is supported.
-func DialVNC(conn io.ReadWriter, password string) ([]byte, error) {
-	if _, err := io.ReadFull(conn, make([]byte, 12)); err != nil {
+// message to forward to the browser verbatim.
+func DialVNC(ctx context.Context, conn io.ReadWriter, password string) ([]byte, error) {
+	if d, ok := conn.(deadliner); ok {
+		deadline := time.Now().Add(HandshakeTimeout)
+		if ctxDeadline, ok := ctx.Deadline(); ok && ctxDeadline.Before(deadline) {
+			deadline = ctxDeadline
+		}
+		_ = d.SetDeadline(deadline)
+		defer func() { _ = d.SetDeadline(time.Time{}) }()
+		stop := context.AfterFunc(ctx, func() { _ = d.SetDeadline(time.Unix(1, 0)) })
+		defer stop()
+	}
+	si, err := dialVNC(conn, password)
+	if err != nil && ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	return si, err
+}
+
+func dialVNC(conn io.ReadWriter, password string) ([]byte, error) {
+	version := make([]byte, 12)
+	if _, err := io.ReadFull(conn, version); err != nil {
 		return nil, fmt.Errorf("read server version: %w", err)
 	}
-	if _, err := io.WriteString(conn, protocolVersion); err != nil {
-		return nil, fmt.Errorf("write client version: %w", err)
-	}
-
-	count := make([]byte, 1)
-	if _, err := io.ReadFull(conn, count); err != nil {
-		return nil, fmt.Errorf("read security count: %w", err)
-	}
-	if count[0] == 0 {
-		return nil, fmt.Errorf("vnc server rejected connection: %s", readReason(conn))
-	}
-	types := make([]byte, count[0])
-	if _, err := io.ReadFull(conn, types); err != nil {
-		return nil, fmt.Errorf("read security types: %w", err)
-	}
-	chosen, err := chooseSecurity(types, password)
+	minor, err := parseVersion(version)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := conn.Write([]byte{chosen}); err != nil {
-		return nil, fmt.Errorf("write security choice: %w", err)
+	clientVersion := protocolVersion
+	switch {
+	case minor < 7:
+		clientVersion, minor = "RFB 003.003\n", 3
+	case minor == 7:
+		clientVersion = "RFB 003.007\n"
+	default:
+		minor = 8
+	}
+	if _, err := io.WriteString(conn, clientVersion); err != nil {
+		return nil, fmt.Errorf("write client version: %w", err)
 	}
 
+	chosen, err := negotiateSecurity(conn, minor, password)
+	if err != nil {
+		return nil, err
+	}
 	if chosen == secVNCAuth {
-		challenge := make([]byte, 16)
-		if _, err := io.ReadFull(conn, challenge); err != nil {
-			return nil, fmt.Errorf("read vnc challenge: %w", err)
-		}
-		resp, err := vncAuthResponse(password, challenge)
-		if err != nil {
+		if err := vncAuth(conn, password); err != nil {
 			return nil, err
 		}
-		if _, err := conn.Write(resp); err != nil {
-			return nil, fmt.Errorf("write vnc response: %w", err)
+	}
+	if chosen != secNone || minor >= 8 {
+		result := make([]byte, 4)
+		if _, err := io.ReadFull(conn, result); err != nil {
+			return nil, fmt.Errorf("read security result: %w", err)
 		}
-	}
-
-	result := make([]byte, 4)
-	if _, err := io.ReadFull(conn, result); err != nil {
-		return nil, fmt.Errorf("read security result: %w", err)
-	}
-	if binary.BigEndian.Uint32(result) != 0 {
-		return nil, fmt.Errorf("vnc authentication failed: %s", readReason(conn))
+		if binary.BigEndian.Uint32(result) != 0 {
+			reason := "invalid password"
+			if minor >= 8 {
+				reason = readReason(conn)
+			}
+			return nil, fmt.Errorf("vnc authentication failed: %s", reason)
+		}
 	}
 
 	// ClientInit: shared flag set so other viewers stay connected.
@@ -72,11 +104,79 @@ func DialVNC(conn io.ReadWriter, password string) ([]byte, error) {
 	if _, err := io.ReadFull(conn, head); err != nil {
 		return nil, fmt.Errorf("read server init: %w", err)
 	}
-	name := make([]byte, binary.BigEndian.Uint32(head[20:24]))
+	nameLen := binary.BigEndian.Uint32(head[20:24])
+	if nameLen > maxNameLength {
+		return nil, fmt.Errorf("vnc server name is %d bytes, more than the %d allowed", nameLen, maxNameLength)
+	}
+	name := make([]byte, nameLen)
 	if _, err := io.ReadFull(conn, name); err != nil {
 		return nil, fmt.Errorf("read server name: %w", err)
 	}
 	return append(head, name...), nil
+}
+
+func parseVersion(v []byte) (int, error) {
+	var major, minor int
+	if _, err := fmt.Sscanf(string(v), "RFB %03d.%03d\n", &major, &minor); err != nil || major != 3 {
+		return 0, errVersion
+	}
+	return minor, nil
+}
+
+// negotiateSecurity picks the security type. RFB 3.3 has the server dictate a
+// single type; 3.7+ offers a list the client chooses from.
+func negotiateSecurity(conn io.ReadWriter, minor int, password string) (byte, error) {
+	if minor == 3 {
+		head := make([]byte, 4)
+		if _, err := io.ReadFull(conn, head); err != nil {
+			return 0, fmt.Errorf("read security type: %w", err)
+		}
+		switch t := binary.BigEndian.Uint32(head); t {
+		case 0:
+			return 0, fmt.Errorf("vnc server rejected connection: %s", readReason(conn))
+		case secNone, secVNCAuth:
+			if t == secVNCAuth && password == "" {
+				return 0, fmt.Errorf("vnc server requires a password")
+			}
+			return byte(t), nil
+		default:
+			return 0, fmt.Errorf("vnc server requires unsupported security type %d", t)
+		}
+	}
+	count := make([]byte, 1)
+	if _, err := io.ReadFull(conn, count); err != nil {
+		return 0, fmt.Errorf("read security count: %w", err)
+	}
+	if count[0] == 0 {
+		return 0, fmt.Errorf("vnc server rejected connection: %s", readReason(conn))
+	}
+	types := make([]byte, count[0])
+	if _, err := io.ReadFull(conn, types); err != nil {
+		return 0, fmt.Errorf("read security types: %w", err)
+	}
+	chosen, err := chooseSecurity(types, password)
+	if err != nil {
+		return 0, err
+	}
+	if _, err := conn.Write([]byte{chosen}); err != nil {
+		return 0, fmt.Errorf("write security choice: %w", err)
+	}
+	return chosen, nil
+}
+
+func vncAuth(conn io.ReadWriter, password string) error {
+	challenge := make([]byte, 16)
+	if _, err := io.ReadFull(conn, challenge); err != nil {
+		return fmt.Errorf("read vnc challenge: %w", err)
+	}
+	resp, err := vncAuthResponse(password, challenge)
+	if err != nil {
+		return err
+	}
+	if _, err := conn.Write(resp); err != nil {
+		return fmt.Errorf("write vnc response: %w", err)
+	}
+	return nil
 }
 
 func chooseSecurity(types []byte, password string) (byte, error) {
@@ -90,16 +190,19 @@ func chooseSecurity(types []byte, password string) (byte, error) {
 	if has(secVNCAuth) {
 		return 0, fmt.Errorf("vnc server requires a password")
 	}
-	return 0, fmt.Errorf("vnc server offered no supported security type")
+	return 0, fmt.Errorf("vnc server offered no supported security type (offered %v; supported: None, VNC password)", types)
 }
 
+// readReason reads a length-prefixed failure reason, keeping at most
+// maxReasonLength bytes of an untrusted length.
 func readReason(conn io.Reader) string {
 	length := make([]byte, 4)
 	if _, err := io.ReadFull(conn, length); err != nil {
 		return "unknown"
 	}
-	msg := make([]byte, binary.BigEndian.Uint32(length))
-	if _, err := io.ReadFull(conn, msg); err != nil {
+	n := int64(binary.BigEndian.Uint32(length))
+	msg, err := io.ReadAll(io.LimitReader(conn, min(n, maxReasonLength)))
+	if err != nil {
 		return "unknown"
 	}
 	return string(msg)
