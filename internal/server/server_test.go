@@ -112,6 +112,18 @@ func (testPlugin) Routes() []plugin.Route {
 			},
 		},
 		{
+			ID: "tester.secret.reveal", Method: plugin.MethodGet, Path: "/secret/token", Permission: "tester.read", Risk: plugin.RiskPrivileged, AuditEvent: "tester.secret.reveal",
+			RevealsSecret: true,
+			Handle:        func(*plugin.RequestContext) (any, error) { return map[string]any{"value": "s3cr3t"}, nil },
+		},
+		{
+			ID: "tester.secret.save", Method: plugin.MethodPost, Path: "/secret", Permission: "tester.write", Risk: plugin.RiskWrite, AuditEvent: "tester.secret.save",
+			Handle: func(*plugin.RequestContext) (any, error) {
+				secretSaves.Add(1)
+				return map[string]any{"ok": true}, nil
+			},
+		},
+		{
 			ID: "tester.unauth", Method: plugin.MethodGet, Permission: "tester.read", Risk: plugin.RiskSafe, AuditEvent: "tester.unauth",
 			Handle: func(*plugin.RequestContext) (any, error) { return nil, plugin.ErrUnauthorized },
 		},

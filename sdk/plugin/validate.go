@@ -247,6 +247,7 @@ func validateRoutes(pluginName string, routes []Route, add func(string, ...any))
 		if rt.Critical && rt.Risk != RiskDestructive {
 			add("route %q is critical but its risk is %q; only destructive routes can be critical", rt.ID, rt.Risk)
 		}
+		validateRedaction(rt, add)
 		if rt.Method == MethodWS {
 			if rt.Stream == nil {
 				add("WS route %q is missing a Stream handler", rt.ID)
@@ -620,6 +621,10 @@ func validateLayout(m Manifest, routes map[string]Route, actionIDs map[string]bo
 		checkPanelSource(ctx+" source", p.Type, p.Source)
 		checkConfig(ctx, p.Config)
 		checkRedactedFields(ctx, p, routes, add)
+		checkRedactedSource(ctx, p.Type, p.Config, p.Source, routes, add)
+		for i, variant := range p.Variants {
+			checkRedactedSource(fmt.Sprintf("%s variants[%d]", ctx, i), variant.Type, variant.Config, p.Source, routes, add)
+		}
 		for i, variant := range p.Variants {
 			checkPanelSource(fmt.Sprintf("%s variants[%d] source", ctx, i), variant.Type, p.Source)
 			checkConfig(fmt.Sprintf("%s variants[%d]", ctx, i), variant.Config)
@@ -710,8 +715,8 @@ func checkRedactedFields(ctx string, p Panel, routes map[string]Route, add func(
 	for _, section := range cfg.Sections {
 		for _, f := range section.Fields {
 			if f.Reveal != "" {
-				if rt, ok := routes[f.Reveal]; !ok || rt.Method != MethodGet {
-					add("%s field %q reveal must reference a GET route", ctx, f.Key)
+				if rt, ok := routes[f.Reveal]; !ok || !rt.RevealsSecret {
+					add("%s field %q reveal must reference a route marked RevealsSecret", ctx, f.Key)
 				}
 			}
 			if !f.Redacted {
