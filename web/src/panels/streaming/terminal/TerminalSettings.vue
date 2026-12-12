@@ -20,6 +20,7 @@ const props = withDefaults(
     mac: boolean;
     buttonClass: string;
     columns?: number;
+    paneCommands?: boolean;
   }>(),
   { columns: 120 },
 );
@@ -71,7 +72,21 @@ const shortcuts = computed(() => [
     label: "Reset zoom",
     keys: shortcutLabel(TerminalCommand.ZoomReset, props.mac),
   },
+  ...(props.paneCommands ? paneShortcuts.value : []),
 ]);
+const paneShortcuts = computed(() =>
+  [
+    ["Split right", TerminalCommand.SplitRight],
+    ["Split down", TerminalCommand.SplitDown],
+    ["Close pane", TerminalCommand.ClosePane],
+    ["Next pane", TerminalCommand.NextPane],
+    ["Previous pane", TerminalCommand.PreviousPane],
+    ["Broadcast input", TerminalCommand.Broadcast],
+  ].map(([label, command]) => ({
+    label,
+    keys: shortcutLabel(command as TerminalCommand, props.mac),
+  })),
+);
 </script>
 
 <template>

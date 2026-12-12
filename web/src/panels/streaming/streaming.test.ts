@@ -25,6 +25,7 @@ const mockSearch = vi.hoisted(() => ({
 const mockTerminal = vi.hoisted(() => ({
   options: [] as Array<Record<string, unknown>>,
   keyHandlers: [] as Array<(e: KeyboardEvent) => boolean>,
+  dataHandlers: [] as Array<(data: string) => void>,
   writes: [] as string[],
   failOpen: false,
   disposed: 0,
@@ -63,7 +64,8 @@ vi.mock("@xterm/xterm", () => ({
       mockTerminal.writes.push(data);
       cb?.();
     }
-    onData() {
+    onData(fn: (data: string) => void) {
+      mockTerminal.dataHandlers.push(fn);
       return { dispose() {} };
     }
     onResize() {
@@ -359,6 +361,7 @@ beforeEach(() => {
   mockTerminal.options = [];
   mockTerminal.instances = [];
   mockTerminal.keyHandlers = [];
+  mockTerminal.dataHandlers = [];
   mockTerminal.writes = [];
   mockTerminal.failOpen = false;
   mockTerminal.disposed = 0;
@@ -1333,6 +1336,102 @@ describe("streaming stub panels", () => {
 
     expect(w.findAll("[data-terminal-grid-pane]")).toHaveLength(1);
     expect(streamSockets().filter((ws) => ws.closed)).toHaveLength(1);
+    w.unmount();
+  });
+
+  it("splits, closes and cycles grid panes from the keyboard", async () => {
+    const w = mount(TerminalGridPanel, {
+      props: { ...props, config: { maxPanes: 3 } },
+      attachTo: document.body,
+    });
+    await flushPromises();
+    const press = (code: string, key: string) =>
+      !mockTerminal.keyHandlers.at(-1)!(
+        new KeyboardEvent("keydown", {
+          code,
+          key,
+          ctrlKey: true,
+          shiftKey: true,
+        }),
+      );
+    const panes = () => w.findAll("[data-terminal-grid-pane]");
+    const active = () =>
+      panes().findIndex((pane) =>
+        pane.attributes("aria-label")?.endsWith("(active)"),
+      );
+
+    expect(press("KeyD", "D")).toBe(true);
+    await flushPromises();
+    expect(panes()).toHaveLength(2);
+    expect(w.get("[data-terminal-grid-split]").attributes()).toMatchObject({
+      "data-terminal-grid-split": "horizontal",
+    });
+    expect(active()).toBe(1);
+
+    expect(press("KeyE", "E")).toBe(true);
+    await flushPromises();
+    expect(panes()).toHaveLength(3);
+    expect(active()).toBe(2);
+
+    expect(press("BracketRight", "}")).toBe(true);
+    await flushPromises();
+    expect(active()).toBe(0);
+    expect(press("BracketLeft", "{")).toBe(true);
+    await flushPromises();
+    expect(active()).toBe(2);
+
+    expect(press("KeyX", "X")).toBe(true);
+    await flushPromises();
+    expect(panes()).toHaveLength(2);
+    w.unmount();
+  });
+
+  it("leaves pane shortcuts to the shell outside a grid", async () => {
+    const w = mount(TerminalPanel, { props });
+    await flushPromises();
+    const passed = mockTerminal.keyHandlers.at(-1)!(
+      new KeyboardEvent("keydown", {
+        code: "KeyD",
+        key: "D",
+        ctrlKey: true,
+        shiftKey: true,
+      }),
+    );
+    expect(passed).toBe(true);
+    w.unmount();
+  });
+
+  it("broadcasts typed input to every open pane while broadcast is on", async () => {
+    const w = mount(TerminalGridPanel, {
+      props: { ...props, config: { maxPanes: 3 } },
+    });
+    await flushPromises();
+    await w
+      .get('button[aria-label="Split active pane right"]')
+      .trigger("click");
+    await flushPromises();
+    for (const socket of streamSockets()) socket.emit("open");
+    await flushPromises();
+    const [first, second] = streamSockets();
+    const typeInFirst = (data: string) => mockTerminal.dataHandlers[0](data);
+    const typed = (socket: FakeWS) =>
+      socket.sent.filter((msg) => !msg.startsWith("\0"));
+
+    typeInFirst("a");
+    expect(typed(first)).toEqual(["a"]);
+    expect(typed(second)).toEqual([]);
+
+    const toggle = w.get('button[aria-label="Broadcast input to all panes"]');
+    await toggle.trigger("click");
+    expect(toggle.attributes("aria-pressed")).toBe("true");
+    expect(w.text()).toContain("Broadcasting to 2 panes");
+    typeInFirst("ls\r");
+    expect(typed(first)).toEqual(["a", "ls\r"]);
+    expect(typed(second)).toEqual(["ls\r"]);
+
+    await toggle.trigger("click");
+    typeInFirst("b");
+    expect(typed(second)).toEqual(["ls\r"]);
     w.unmount();
   });
 

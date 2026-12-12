@@ -17,6 +17,7 @@ const props = defineProps<{
   mac: boolean;
   canPaste: boolean;
   columns?: number;
+  paneCommands?: boolean;
 }>();
 const emit = defineEmits<{
   command: [command: TerminalCommand];
@@ -192,6 +193,7 @@ function tip(label: string, command?: TerminalCommand) {
         :mac="mac"
         :button-class="iconButton"
         :columns="columns"
+        :pane-commands="paneCommands"
       />
     </div>
   </div>

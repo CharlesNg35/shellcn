@@ -106,6 +106,36 @@ describe("terminalShortcut", () => {
     expect(terminalShortcut(key("KeyF", { ctrlKey: true }), true)).toBeNull();
   });
 
+  it("binds grid pane commands, with ⇧ on macOS where ⌘X would cut", () => {
+    const ctrlShift = { ctrlKey: true, shiftKey: true };
+    expect(
+      terminalShortcut({ ...key("KeyD", ctrlShift), key: "D" }, false),
+    ).toBe(TerminalCommand.SplitRight);
+    expect(
+      terminalShortcut({ ...key("KeyE", ctrlShift), key: "E" }, false),
+    ).toBe(TerminalCommand.SplitDown);
+    expect(
+      terminalShortcut({ ...key("BracketRight", ctrlShift), key: "}" }, false),
+    ).toBe(TerminalCommand.NextPane);
+    expect(
+      terminalShortcut({ ...key("BracketLeft", ctrlShift), key: "{" }, false),
+    ).toBe(TerminalCommand.PreviousPane);
+    expect(
+      terminalShortcut({ ...key("KeyB", ctrlShift), key: "B" }, false),
+    ).toBe(TerminalCommand.Broadcast);
+    expect(
+      terminalShortcut({ ...key("KeyX", { metaKey: true }), key: "x" }, true),
+    ).toBeNull();
+    expect(
+      terminalShortcut(
+        { ...key("KeyX", { metaKey: true, shiftKey: true }), key: "X" },
+        true,
+      ),
+    ).toBe(TerminalCommand.ClosePane);
+    expect(shortcutLabel(TerminalCommand.ClosePane, true)).toBe("⇧⌘X");
+    expect(shortcutLabel(TerminalCommand.NextPane, false)).toBe("Ctrl+Shift+]");
+  });
+
   it("ignores keyup, Alt chords and unbound keys", () => {
     const ctrlShift = { ctrlKey: true, shiftKey: true };
     expect(terminalShortcut(key("KeyF", ctrlShift, "keyup"), false)).toBeNull();

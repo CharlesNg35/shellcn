@@ -8,9 +8,26 @@ export const TerminalCommand = {
   ZoomReset: "zoomReset",
   // Tab belongs to the shell, so keyboard users need another way out.
   FocusToolbar: "focusToolbar",
+  SplitRight: "splitRight",
+  SplitDown: "splitDown",
+  ClosePane: "closePane",
+  NextPane: "nextPane",
+  PreviousPane: "previousPane",
+  Broadcast: "broadcast",
 } as const;
 export type TerminalCommand =
   (typeof TerminalCommand)[keyof typeof TerminalCommand];
+
+// Only a terminal inside a split grid claims these; elsewhere the keys reach
+// the shell untouched.
+export const PANE_COMMANDS: ReadonlySet<TerminalCommand> = new Set([
+  TerminalCommand.SplitRight,
+  TerminalCommand.SplitDown,
+  TerminalCommand.ClosePane,
+  TerminalCommand.NextPane,
+  TerminalCommand.PreviousPane,
+  TerminalCommand.Broadcast,
+]);
 
 type KeyLike = Pick<
   KeyboardEvent,
@@ -23,6 +40,10 @@ const byLetter: Record<string, TerminalCommand> = {
   v: TerminalCommand.Paste,
   k: TerminalCommand.Clear,
   l: TerminalCommand.FocusToolbar,
+  d: TerminalCommand.SplitRight,
+  e: TerminalCommand.SplitDown,
+  x: TerminalCommand.ClosePane,
+  b: TerminalCommand.Broadcast,
 };
 
 // Physical keys: the fallback for layouts without Latin letters, and the only
@@ -33,6 +54,12 @@ const byCode: Record<string, TerminalCommand> = {
   KeyV: TerminalCommand.Paste,
   KeyK: TerminalCommand.Clear,
   KeyL: TerminalCommand.FocusToolbar,
+  KeyD: TerminalCommand.SplitRight,
+  KeyE: TerminalCommand.SplitDown,
+  KeyX: TerminalCommand.ClosePane,
+  KeyB: TerminalCommand.Broadcast,
+  BracketRight: TerminalCommand.NextPane,
+  BracketLeft: TerminalCommand.PreviousPane,
   Equal: TerminalCommand.ZoomIn,
   NumpadAdd: TerminalCommand.ZoomIn,
   Minus: TerminalCommand.ZoomOut,
@@ -48,8 +75,11 @@ const nativeOnMac = new Set<TerminalCommand>([
   TerminalCommand.Paste,
 ]);
 
-// ⌘L focuses the browser's address bar, so on macOS this one takes ⇧ too.
-const shiftOnMac = new Set<TerminalCommand>([TerminalCommand.FocusToolbar]);
+// ⌘L focuses the browser's address bar and ⌘X cuts, so on macOS these take ⇧.
+const shiftOnMac = new Set<TerminalCommand>([
+  TerminalCommand.FocusToolbar,
+  TerminalCommand.ClosePane,
+]);
 
 export function isMacPlatform(
   nav:
@@ -97,6 +127,12 @@ const labels: Record<TerminalCommand, string> = {
   zoomOut: "-",
   zoomReset: "0",
   focusToolbar: "L",
+  splitRight: "D",
+  splitDown: "E",
+  closePane: "X",
+  nextPane: "]",
+  previousPane: "[",
+  broadcast: "B",
 };
 
 export function shortcutLabel(command: TerminalCommand, mac: boolean): string {

@@ -1,6 +1,14 @@
 <script setup lang="ts">
-import { computed, ref, shallowReactive, watch } from "vue";
+import {
+  computed,
+  nextTick,
+  ref,
+  shallowReactive,
+  watch,
+  type ComponentPublicInstance,
+} from "vue";
 import Button from "primevue/button";
+import Tag from "primevue/tag";
 import Tooltip from "primevue/tooltip";
 import AppIcon from "@/components/AppIcon.vue";
 import RecordingControls from "@/components/recordings/RecordingControls.vue";
@@ -18,6 +26,11 @@ import { RecordingPolicy as RecordingPolicyEnum } from "@/types/projection";
 import { useConfirmAction } from "@/composables/useConfirmAction";
 import TerminalGridNode from "./TerminalGridNode.vue";
 import TerminalPanel from "./TerminalPanel.vue";
+import {
+  isMacPlatform,
+  shortcutLabel,
+  TerminalCommand,
+} from "./terminal/keymap";
 import {
   leafNode,
   paneIds as collectPaneIds,
@@ -82,6 +95,17 @@ const paneStatuses = ref<Record<string, ChannelStatus>>({});
 const recordingActive = ref(false);
 const root = ref<HTMLElement | null>(null);
 const hosts = shallowReactive<Record<string, HTMLElement>>({});
+const terminals: Record<string, { focus(): void } | undefined> = {};
+const broadcast = ref(false);
+const mac = isMacPlatform();
+
+function registerTerminal(
+  paneId: string,
+  el: Element | ComponentPublicInstance | null,
+): void {
+  if (el && "focus" in el) terminals[paneId] = el as { focus(): void };
+  else delete terminals[paneId];
+}
 
 function registerHost(paneId: string, el: HTMLElement | null): void {
   if (el) hosts[paneId] = el;
@@ -172,9 +196,67 @@ function closePane(paneId = activePaneId.value): void {
   if (!next) return;
   layout.value = next;
   if (!panes.value.includes(activePaneId.value)) {
-    activePaneId.value = panes.value[0] ?? "";
+    focusPane(panes.value[0] ?? "");
   }
 }
+
+function focusPane(paneId: string): void {
+  activePaneId.value = paneId;
+  void nextTick(() => terminals[paneId]?.focus());
+}
+
+function cyclePane(step: number): void {
+  const list = panes.value;
+  const index = list.indexOf(activePaneId.value);
+  focusPane(list[(index + step + list.length) % list.length]);
+}
+
+function onPaneCommand(command: TerminalCommand): void {
+  switch (command) {
+    case TerminalCommand.SplitRight:
+      splitPane(activePaneId.value, TerminalGridDirection.Horizontal);
+      return;
+    case TerminalCommand.SplitDown:
+      splitPane(activePaneId.value, TerminalGridDirection.Vertical);
+      return;
+    case TerminalCommand.ClosePane:
+      closePane(activePaneId.value);
+      return;
+    case TerminalCommand.NextPane:
+      cyclePane(1);
+      return;
+    case TerminalCommand.PreviousPane:
+      cyclePane(-1);
+      return;
+    case TerminalCommand.Broadcast:
+      toggleBroadcast();
+  }
+}
+
+function toggleBroadcast(): void {
+  broadcast.value = !broadcast.value && !singlePane.value;
+}
+
+// Keys typed in one pane are mirrored raw into every other open pane, as with
+// iTerm's "broadcast input": each pane's own shell decides what they mean.
+function onPaneInput(paneId: string, data: string): void {
+  const base = terminalBaseKey.value;
+  if (!broadcast.value || !base) return;
+  for (const other of panes.value) {
+    if (other !== paneId) streams.send(`${base}:${other}`, data);
+  }
+}
+
+watch(singlePane, (single) => {
+  if (single) broadcast.value = false;
+});
+
+const keys = {
+  splitRight: shortcutLabel(TerminalCommand.SplitRight, mac),
+  splitDown: shortcutLabel(TerminalCommand.SplitDown, mac),
+  closePane: shortcutLabel(TerminalCommand.ClosePane, mac),
+};
+const broadcastLabel = `Broadcast input (${shortcutLabel(TerminalCommand.Broadcast, mac)})`;
 
 function requestReset(): void {
   if (recordingBlocksLayout.value) return;
@@ -279,6 +361,14 @@ watch(
         >
           {{ paneCount }} / {{ maxPanes }} panes
         </div>
+        <Tag
+          v-if="broadcast"
+          severity="warn"
+          class="shrink-0 text-[11px]"
+          data-test="terminal-broadcast"
+        >
+          Broadcasting to {{ paneCount }} panes
+        </Tag>
       </div>
       <div class="flex shrink-0 items-center gap-0.5">
         <RecordingControls
@@ -297,7 +387,9 @@ watch(
           aria-hidden="true"
         />
         <Button
-          v-tooltip.bottom="tooltip('Split right', splitBlocked)"
+          v-tooltip.bottom="
+            tooltip(`Split right (${keys.splitRight})`, splitBlocked)
+          "
           type="button"
           size="small"
           severity="secondary"
@@ -315,7 +407,9 @@ watch(
           <span class="sr-only">Split right</span>
         </Button>
         <Button
-          v-tooltip.bottom="tooltip('Split down', splitBlocked)"
+          v-tooltip.bottom="
+            tooltip(`Split down (${keys.splitDown})`, splitBlocked)
+          "
           type="button"
           size="small"
           severity="secondary"
@@ -351,7 +445,7 @@ watch(
           <span class="sr-only">Auto split</span>
         </Button>
         <Button
-          v-tooltip.bottom="tooltip('Close pane')"
+          v-tooltip.bottom="tooltip(`Close pane (${keys.closePane})`)"
           type="button"
           size="small"
           severity="secondary"
@@ -364,6 +458,24 @@ watch(
         >
           <AppIcon :icon="{ type: 'lucide', value: 'x' }" :size="14" />
           <span class="sr-only">Close pane</span>
+        </Button>
+        <Button
+          v-tooltip.bottom="broadcastLabel"
+          type="button"
+          size="small"
+          :severity="broadcast ? 'warn' : 'secondary'"
+          text
+          rounded
+          class="h-7 w-7 px-0 py-0"
+          aria-label="Broadcast input to all panes"
+          :aria-pressed="broadcast"
+          :disabled="singlePane"
+          @click="toggleBroadcast"
+        >
+          <AppIcon
+            :icon="{ type: 'lucide', value: 'radio-tower' }"
+            :size="14"
+          />
         </Button>
         <Button
           v-tooltip.bottom="tooltip('Reset layout', layoutBlocked)"
@@ -390,6 +502,7 @@ watch(
         :split-sizes="splitSizes"
         :pane-titles="paneTitles"
         :register-host="registerHost"
+        :broadcast="broadcast"
         @focus="activePaneId = $event"
         @resize="onResize"
       />
@@ -398,6 +511,7 @@ watch(
       <template v-for="paneId in panes" :key="paneId">
         <Teleport :to="hosts[paneId] ?? 'body'" :disabled="!hosts[paneId]">
           <TerminalPanel
+            :ref="(el) => registerTerminal(paneId, el)"
             :connection-id="connectionId"
             :source="source"
             :resource="resource"
@@ -407,6 +521,9 @@ watch(
             :recording-enabled="false"
             :stream-key-suffix="paneId"
             :autofocus="paneId === activePaneId"
+            pane-commands
+            @pane-command="onPaneCommand"
+            @input="onPaneInput(paneId, $event)"
             @stream-status-change="onPaneStatusChange(paneId, $event)"
           />
         </Teleport>

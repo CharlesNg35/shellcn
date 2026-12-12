@@ -31,6 +31,7 @@ import TerminalConnectionNotice from "./terminal/TerminalConnectionNotice.vue";
 import { TerminalOutput, type FlowSignal } from "./terminal/flowControl";
 import {
   isMacPlatform,
+  PANE_COMMANDS,
   shortcutLabel,
   TerminalCommand,
   terminalShortcut,
@@ -51,6 +52,7 @@ const props = withDefaults(
       recordingEnabled?: boolean;
       recordingDisabledReason?: string | null;
       autofocus?: boolean;
+      paneCommands?: boolean;
     }
   >(),
   {
@@ -58,11 +60,14 @@ const props = withDefaults(
     recordingEnabled: true,
     recordingDisabledReason: null,
     autofocus: true,
+    paneCommands: false,
   },
 );
 const emit = defineEmits<{
   recordingChange: [recording: boolean];
   streamStatusChange: [status: ChannelStatus];
+  paneCommand: [command: TerminalCommand];
+  input: [data: string];
 }>();
 
 const { isDark, theme } = useTheme();
@@ -130,7 +135,10 @@ const xterm = useXterm({
   display: prefs.display,
   dark: isDark,
   screenReaderMode,
-  onData: input.write,
+  onData: (data) => {
+    input.write(data);
+    emit("input", data);
+  },
   onKey: handleKey,
   onResize: (cols) => {
     columns.value = cols;
@@ -248,6 +256,7 @@ watch(
 watch(theme, () => sendResize());
 
 function commandEnabled(command: TerminalCommand): boolean {
+  if (PANE_COMMANDS.has(command)) return props.paneCommands;
   if (command === TerminalCommand.Find) return searchEnabled.value;
   if (
     command === TerminalCommand.ZoomIn ||
@@ -271,6 +280,10 @@ function handleKey(event: KeyboardEvent): boolean {
 }
 
 async function runCommand(command: TerminalCommand): Promise<void> {
+  if (PANE_COMMANDS.has(command)) {
+    emit("paneCommand", command);
+    return;
+  }
   switch (command) {
     case TerminalCommand.Find:
       if (search.open.value) await searchBar.value?.focus();
@@ -389,6 +402,7 @@ defineExpose({ focus: () => term.value?.focus() });
       :mac="mac"
       :can-paste="clipboard.canRead.value"
       :columns="columns"
+      :pane-commands="paneCommands"
       @command="runCommand"
       @reconnect="onReconnect"
     >
