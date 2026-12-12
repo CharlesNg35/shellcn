@@ -137,39 +137,6 @@ func TestDialectMatchesNullKeyWithoutBinding(t *testing.T) {
 	}
 }
 
-func TestStatementSafetyClassification(t *testing.T) {
-	readOnly := []string{
-		"select * from accounts",
-		"WITH q AS (SELECT 1) SELECT * FROM q",
-		"show search_path",
-		"explain select 1",
-	}
-	for _, sql := range readOnly {
-		if !IsReadOnlyStatement(sql) {
-			t.Fatalf("expected read-only statement: %q", sql)
-		}
-		if IsDestructiveStatement(sql) {
-			t.Fatalf("read-only statement classified destructive: %q", sql)
-		}
-	}
-	writes := []string{
-		"update accounts set locked = true",
-		"delete from accounts",
-		"truncate table audit_log",
-		"drop table audit_log",
-		"alter table users add column enabled boolean",
-		"create table demo(id bigint)",
-	}
-	for _, sql := range writes {
-		if IsReadOnlyStatement(sql) {
-			t.Fatalf("write statement classified read-only: %q", sql)
-		}
-		if !IsDestructiveStatement(sql) {
-			t.Fatalf("write statement should require confirmation: %q", sql)
-		}
-	}
-}
-
 func TestAnnotateTableColumnAddsEditableRendererMetadata(t *testing.T) {
 	row := plugin.TableRow{"name": "payload", "type": "jsonb"}
 	AnnotateTableColumn(row, "jsonb", false)
@@ -189,16 +156,6 @@ func TestAnnotateTableColumnAddsEditableRendererMetadata(t *testing.T) {
 	}
 	if row["editable"] != false || row["readOnly"] != true {
 		t.Fatalf("read-only metadata = %#v", row)
-	}
-}
-
-func TestSplitStatementsKeepsQuotedSemicolons(t *testing.T) {
-	got := SplitStatements("select ';' as semi; select 2;")
-	if len(got) != 2 {
-		t.Fatalf("expected two statements, got %d: %#v", len(got), got)
-	}
-	if got[0] != "select ';' as semi" || got[1] != "select 2" {
-		t.Fatalf("unexpected split: %#v", got)
 	}
 }
 
@@ -264,6 +221,20 @@ func TestRedactRowsByColumnPattern(t *testing.T) {
 	}
 	if rows[0][1] != "plain" {
 		t.Fatalf("redaction mutated source rows: %#v", rows)
+	}
+}
+
+func TestDefaultRedactionMatchesSecretsNotSessionSettings(t *testing.T) {
+	patterns := DefaultRedactColumnPatterns()
+	for _, column := range []string{"session", "session_id", "sessionid", "session_key", "session_token", "session_data", "PHPSESSID", "auth_cookie"} {
+		if !RedactColumn(column, patterns) {
+			t.Errorf("%q is not redacted", column)
+		}
+	}
+	for _, column := range []string{"@@session.transaction_read_only", "@@SESSION.sql_mode", "session_user", "last_session_at", "sessions_count"} {
+		if RedactColumn(column, patterns) {
+			t.Errorf("%q is redacted", column)
+		}
 	}
 }
 

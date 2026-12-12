@@ -7,6 +7,7 @@ import { ApiError } from "@/api/client";
 import { fetchDoc, resolveBody, runFormAction } from "@/api/dataSource";
 import type { Action, ResourceIdentity, Row } from "@/types/projection";
 import AppIcon from "@/components/AppIcon.vue";
+import { useDialogOpener } from "../core/closeGuard";
 import { useDockStore, type DockItem } from "@/stores/dock";
 import ActionConfirmDialog from "./ActionConfirmDialog.vue";
 import {
@@ -19,6 +20,7 @@ import {
 import { runBulk } from "./runBulk";
 
 const dock = useDockStore();
+const openDialog = useDialogOpener();
 
 const props = withDefaults(
   defineProps<{
@@ -224,7 +226,7 @@ function opensPanel(action: Action): boolean {
 
 function openPanel(action: Action): void {
   if (action.open === "dialog") {
-    dock.openDialog(props.connectionId, dockItem(action));
+    void openDialog(props.connectionId, dockItem(action));
   } else {
     dock.open(props.connectionId, dockItem(action));
   }

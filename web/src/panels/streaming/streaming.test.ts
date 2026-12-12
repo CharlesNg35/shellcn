@@ -1,6 +1,6 @@
 /* eslint-disable vue/one-component-per-file */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { defineComponent, nextTick, ref } from "vue";
+import { defineComponent, h, KeepAlive, nextTick, ref } from "vue";
 import { mount, flushPromises, enableAutoUnmount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import PrimeVue from "primevue/config";
@@ -10,6 +10,7 @@ import { useConnectionStatusStore } from "@/stores/connectionStatus";
 import { primeVuePassthrough } from "@/primevue/preset";
 import { cleanupConnection } from "@/stores/connectionCleanup";
 import { useStreamChannelsStore } from "@/stores/streamChannels";
+import { useLiveBudgetStore } from "@/stores/liveBudget";
 import { useStream } from "@/composables/useStream";
 import { useTerminalGridStore } from "./terminal/gridState";
 import { useTerminalPreferences } from "./terminal/preferences";
@@ -227,6 +228,11 @@ import TerminalPanel from "./TerminalPanel.vue";
 import LogStreamPanel from "./LogStreamPanel.vue";
 import MetricsPanel from "./MetricsPanel.vue";
 import CodeEditorPanel from "./CodeEditorPanel.vue";
+import { STREAM_CHANNEL_RELEASE_GRACE_MS } from "@/stores/sessionLimits";
+import { closeScopeKey } from "../core/closeGuard";
+import { closeScope, useCloseGuardsStore } from "@/stores/closeGuards";
+
+const scopeC1 = closeScope("dock", "c1", "q");
 import QueryEditorPanel from "./QueryEditorPanel.vue";
 import RemoteDesktopPanel from "./RemoteDesktopPanel.vue";
 import StreamStatusBar from "./StreamStatusBar.vue";
@@ -2456,6 +2462,151 @@ describe("streaming stub panels", () => {
     w.unmount();
   });
 
+  it("offers reload, compare and overwrite when a save conflicts", async () => {
+    const posts: unknown[] = [];
+    vi.unstubAllGlobals();
+    vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+    let server = "name: theirs\n";
+    installFetch((_url, init) => {
+      if (init?.method === "POST") {
+        const body = JSON.parse(init.body as string);
+        posts.push(body);
+        if (!body.force) {
+          return { status: 409, body: { error: "conflict: changed" } };
+        }
+        return { body: { ok: true, content: body.content } };
+      }
+      return { body: server };
+    });
+    mockCodeMirror.value = "name: mine\n";
+    const w = mount(CodeEditorPanel, {
+      props: {
+        connectionId: "c1",
+        source: { routeId: "kubernetes.resource.yaml" },
+        config: {
+          language: "yaml",
+          saveRouteId: "kubernetes.resource.apply",
+          saveMethod: "POST",
+          refreshField: "content",
+          originalKey: "original",
+        },
+      },
+    });
+    await flushPromises();
+    mockCodeMirror.onChange?.("name: mine\n");
+    await flushPromises();
+    server = "name: theirs-v2\n";
+    const button = (label: string) =>
+      w.findAll("button").find((b) => b.text().includes(label))!;
+    await button("Save").trigger("click");
+    await flushPromises();
+
+    const banner = w.find('[data-test="save-conflict"]');
+    expect(banner.exists()).toBe(true);
+    expect(banner.text()).toContain("changed on the server");
+
+    await button("Compare").trigger("click");
+    await flushPromises();
+    expect(JSON.stringify(mockCodeMirror.diffOptions)).toContain("theirs-v2");
+
+    await button("Overwrite").trigger("click");
+    await flushPromises();
+    expect(posts).toEqual([
+      { content: "name: mine\n", original: "name: theirs\n" },
+      { content: "name: mine\n", original: "name: theirs\n", force: true },
+    ]);
+    expect(w.find('[data-test="save-conflict"]').exists()).toBe(false);
+    w.unmount();
+  });
+
+  it("asks before Reload in the conflict bar discards edits", async () => {
+    vi.unstubAllGlobals();
+    vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+    let loads = 0;
+    installFetch((_url, init) => {
+      if (init?.method === "POST") {
+        return { status: 409, body: { error: "conflict: changed" } };
+      }
+      loads += 1;
+      return { body: "name: theirs\n" };
+    });
+    mockCodeMirror.value = "name: mine\n";
+    const w = mount(CodeEditorPanel, {
+      props: {
+        connectionId: "c1",
+        source: { routeId: "kubernetes.resource.yaml" },
+        config: {
+          language: "yaml",
+          saveRouteId: "kubernetes.resource.apply",
+          saveMethod: "POST",
+          originalKey: "original",
+        },
+      },
+    });
+    await flushPromises();
+    mockCodeMirror.onChange?.("name: mine\n");
+    await flushPromises();
+    const button = (label: string) =>
+      w.findAll("button").find((b) => b.text().includes(label))!;
+    await button("Save").trigger("click");
+    await flushPromises();
+    const confirmService = (
+      w.vm as unknown as {
+        $confirm: { require: (options: { reject?: () => void }) => void };
+      }
+    ).$confirm;
+    const prompt = vi
+      .spyOn(confirmService, "require")
+      .mockImplementation((options) => options.reject?.());
+
+    await button("Reload").trigger("click");
+    await flushPromises();
+
+    expect(prompt).toHaveBeenCalledOnce();
+    expect(loads).toBe(1);
+    expect(w.find('[data-test="save-conflict"]').exists()).toBe(true);
+    prompt.mockRestore();
+    w.unmount();
+  });
+
+  it("keeps unsaved edits when the same resource's row refreshes", async () => {
+    vi.unstubAllGlobals();
+    vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+    let loads = 0;
+    installFetch(() => {
+      loads += 1;
+      return { body: "name: app\n" };
+    });
+    const resource = { uid: "secret/db", kind: "Secret", name: "db" };
+    const w = mount(CodeEditorPanel, {
+      props: {
+        connectionId: "c1",
+        source: { routeId: "kubernetes.resource.yaml" },
+        resource,
+        record: { name: "db", resourceVersion: "1" },
+        config: { language: "yaml", saveRouteId: "kubernetes.resource.apply" },
+      },
+    });
+    await flushPromises();
+    mockCodeMirror.onChange?.("name: edited\n");
+    await flushPromises();
+    const confirmService = (
+      w.vm as unknown as { $confirm: { require: (options: unknown) => void } }
+    ).$confirm;
+    const prompt = vi.spyOn(confirmService, "require");
+
+    await w.setProps({
+      resource: { ...resource },
+      record: { name: "db", resourceVersion: "2" },
+    });
+    await flushPromises();
+
+    expect(prompt).not.toHaveBeenCalled();
+    expect(loads).toBe(1);
+    prompt.mockRestore();
+    w.unmount();
+  });
+
   it("emits close after a successful save when saveDismiss is set", async () => {
     vi.unstubAllGlobals();
     vi.stubGlobal("ResizeObserver", FakeResizeObserver);
@@ -2739,5 +2890,421 @@ describe("streaming stub panels", () => {
 
     expect(w.text()).not.toContain("context a failed");
     w.unmount();
+  });
+});
+
+describe("query editor results", () => {
+  const sqlProps = {
+    connectionId: "c1",
+    source: {
+      routeId: "postgresql.query",
+      method: "WS" as const,
+      params: { database: "shop" },
+    },
+    config: { cancelRouteId: "postgresql.query.cancel" },
+  };
+
+  async function runQuery(w: ReturnType<typeof mount>, ws: FakeWS) {
+    await flushPromises();
+    await w
+      .findAll("button")
+      .find((button) => button.text().includes("Execute"))!
+      .trigger("click");
+    await flushPromises();
+    return JSON.parse(ws.sent.at(-1)!) as { requestId: string };
+  }
+
+  it("shows the kept rows while the rest of a result is discarded, then the final result", async () => {
+    mockCodeMirror.value = "select * from big";
+    const w = mount(QueryEditorPanel, { props: sqlProps });
+    await flushPromises();
+    const ws = FakeWS.instances[0];
+    ws.emit("open");
+    const { requestId } = await runQuery(w, ws);
+    const kept = {
+      columns: ["n"],
+      rows: [[1], [2]],
+      truncated: true,
+      rowLimit: 2,
+    };
+    ws.emit("message", {
+      data: JSON.stringify({
+        requestId,
+        progress: true,
+        statements: [kept],
+        rowsRead: 12345,
+      }),
+    });
+    await flushPromises();
+    const status = w.find('[data-test="query-draining"]');
+    expect(status.exists()).toBe(true);
+    expect(status.text()).toContain("Showing 2 rows");
+    expect(status.text()).toContain("12,345 read");
+    expect(status.attributes("role")).toBe("status");
+    expect(w.text()).toContain("Cancel");
+    expect(w.findAll("tbody tr").length).toBeGreaterThanOrEqual(2);
+
+    ws.emit("message", {
+      data: JSON.stringify({ requestId, ...kept, rowCount: 2 }),
+    });
+    await flushPromises();
+    expect(w.find('[data-test="query-draining"]').exists()).toBe(false);
+    w.unmount();
+  });
+
+  it("keeps the first rows when reading past the limit times out", async () => {
+    mockCodeMirror.value = "select * from big";
+    const w = mount(QueryEditorPanel, { props: sqlProps });
+    await flushPromises();
+    const ws = FakeWS.instances[0];
+    ws.emit("open");
+    const { requestId } = await runQuery(w, ws);
+    const kept = {
+      columns: ["n"],
+      rows: [[1], [2]],
+      truncated: true,
+      rowLimit: 2,
+    };
+    ws.emit("message", {
+      data: JSON.stringify({
+        requestId,
+        error:
+          "query timed out after 2s while reading past the row limit; the statement did not complete, the first 2 rows are shown",
+        statementIndex: 0,
+        statements: [kept],
+      }),
+    });
+    await flushPromises();
+    expect(w.text()).toContain("the first 2 rows are shown");
+    expect(w.find('[data-test="query-draining"]').exists()).toBe(false);
+    expect(w.findAll("tbody tr").length).toBeGreaterThanOrEqual(2);
+    w.unmount();
+  });
+
+  it("gives each editor its own stream and closes it after unmount", async () => {
+    const a = mount(QueryEditorPanel, { props: sqlProps });
+    const b = mount(QueryEditorPanel, { props: sqlProps });
+    await flushPromises();
+    expect(FakeWS.instances).toHaveLength(2);
+    vi.useFakeTimers();
+    try {
+      a.unmount();
+      vi.advanceTimersByTime(STREAM_CHANNEL_RELEASE_GRACE_MS);
+      expect(FakeWS.instances[0].closed).toBe(true);
+      expect(FakeWS.instances[1].closed).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+    b.unmount();
+  });
+
+  it("correlates frames by requestId and cancels only its own request", async () => {
+    const posts: unknown[] = [];
+    installFetch((url, init) => {
+      if (url.includes("/tickets"))
+        return { status: 201, body: { ticket: "t1" } };
+      if (init?.method === "POST") posts.push(JSON.parse(init.body as string));
+      return { body: { ok: true } };
+    });
+    mockCodeMirror.value = "select pg_sleep(10)";
+    const w = mount(QueryEditorPanel, { props: sqlProps });
+    await flushPromises();
+    const ws = FakeWS.instances[0];
+    ws.emit("open");
+    const { requestId } = await runQuery(w, ws);
+    expect(requestId).toBeTruthy();
+
+    ws.emit("message", {
+      data: JSON.stringify({
+        requestId: "someone-else",
+        columns: ["x"],
+        rows: [["stale"]],
+      }),
+    });
+    await flushPromises();
+    expect(w.text()).not.toContain("stale");
+
+    await w
+      .findAll("button")
+      .find((button) => button.text().includes("Cancel"))!
+      .trigger("click");
+    await flushPromises();
+    expect(posts).toContainEqual({ requestId });
+
+    ws.emit("message", {
+      data: JSON.stringify({
+        requestId,
+        error: "query cancelled",
+        statementIndex: 0,
+      }),
+    });
+    await flushPromises();
+    expect(w.text()).toContain("Statement 1: query cancelled");
+    w.unmount();
+  });
+
+  it("hides Cancel when the stream has no cancel route", async () => {
+    mockCodeMirror.value = '{"ping":1}';
+    const w = mount(QueryEditorPanel, {
+      props: { ...sqlProps, config: {} },
+    });
+    await flushPromises();
+    FakeWS.instances[0].emit("open");
+    await runQuery(w, FakeWS.instances[0]);
+    expect(
+      w.findAll("button").some((button) => button.text().includes("Cancel")),
+    ).toBe(false);
+    w.unmount();
+  });
+
+  it("shows types, NULL, truncation and every statement result", async () => {
+    mockCodeMirror.value = "select 1; select 2";
+    const w = mount(QueryEditorPanel, { props: sqlProps });
+    await flushPromises();
+    const ws = FakeWS.instances[0];
+    ws.emit("open");
+    const { requestId } = await runQuery(w, ws);
+    ws.emit("message", {
+      data: JSON.stringify({
+        requestId,
+        statements: [
+          {
+            statement: "update t",
+            columns: [],
+            rows: [],
+            commandTag: "UPDATE 2",
+          },
+          {
+            statement: "select",
+            columns: ["id", "note", "word"],
+            columnTypes: ["int8", "text", "text"],
+            rows: [
+              ["9007199254740993", null, "NULL"],
+              ["2", "", "x"],
+            ],
+            truncated: true,
+            rowLimit: 2,
+          },
+        ],
+      }),
+    });
+    await flushPromises();
+
+    expect(w.findAll('[data-test="query-statement-tab"]')).toHaveLength(2);
+    expect(w.find('[data-test="query-result-limited"]').text()).toContain(
+      "first 2 rows",
+    );
+    expect(
+      w.findAll('[data-test="query-column-type"]').map((t) => t.text()),
+    ).toEqual(["int8", "text", "text"]);
+    expect(w.findAll('[data-test="query-cell-null"]')).toHaveLength(1);
+    expect(w.text()).toContain("9007199254740993");
+    w.unmount();
+  });
+
+  it("stops running when the stream drops before the answer", async () => {
+    mockCodeMirror.value = "select pg_sleep(10)";
+    const w = mount(QueryEditorPanel, { props: sqlProps });
+    await flushPromises();
+    const ws = FakeWS.instances[0];
+    ws.emit("open");
+    await runQuery(w, ws);
+    expect(w.findAll("button").some((b) => b.text().includes("Cancel"))).toBe(
+      true,
+    );
+
+    ws.emit("close", { code: 1006 });
+    await flushPromises();
+
+    expect(w.findAll("button").some((b) => b.text().includes("Cancel"))).toBe(
+      false,
+    );
+    expect(w.text()).toContain("connection to the database was lost");
+    w.unmount();
+  });
+
+  it("flags an open transaction and says when it was lost", async () => {
+    mockCodeMirror.value = "begin; update t set a = 1";
+    const w = mount(QueryEditorPanel, {
+      props: sqlProps,
+      global: { provide: { [closeScopeKey as symbol]: () => scopeC1 } },
+    });
+    await flushPromises();
+    const ws = FakeWS.instances[0];
+    ws.emit("open");
+    const { requestId } = await runQuery(w, ws);
+    ws.emit("message", {
+      data: JSON.stringify({
+        requestId,
+        columns: [],
+        rows: [],
+        commandTag: "UPDATE 1",
+        inTransaction: true,
+      }),
+    });
+    await flushPromises();
+    expect(w.find('[data-test="query-open-transaction"]').exists()).toBe(true);
+    expect(useCloseGuardsStore().reasonsForConnection("c1")).toHaveLength(1);
+
+    ws.emit("close", { code: 1006 });
+    await flushPromises();
+    expect(w.find('[data-test="query-open-transaction"]').exists()).toBe(false);
+    expect(w.text()).toContain("open transaction was rolled back");
+    expect(useCloseGuardsStore().reasonsForConnection("c1")).toEqual([]);
+    w.unmount();
+  });
+
+  it("says a prepared transaction stays on the server", async () => {
+    mockCodeMirror.value = "xa prepare 'x'";
+    const w = mount(QueryEditorPanel, {
+      props: sqlProps,
+      global: { provide: { [closeScopeKey as symbol]: () => scopeC1 } },
+    });
+    await flushPromises();
+    const ws = FakeWS.instances[0];
+    ws.emit("open");
+    const { requestId } = await runQuery(w, ws);
+    ws.emit("message", {
+      data: JSON.stringify({
+        requestId,
+        columns: [],
+        rows: [],
+        inTransaction: true,
+        transactionPrepared: true,
+      }),
+    });
+    await flushPromises();
+    const [reason] = useCloseGuardsStore().reasonsForConnection("c1");
+    expect(reason).toContain("prepared");
+    expect(reason).not.toContain("will be rolled back");
+
+    ws.emit("close", { code: 1006 });
+    await flushPromises();
+    expect(w.text()).toContain("prepared transaction stays on the server");
+    w.unmount();
+  });
+
+  it("does not hold its tab open for unsaved query text alone", async () => {
+    mockCodeMirror.value = "select 1";
+    const w = mount(QueryEditorPanel, {
+      props: sqlProps,
+      global: { provide: { [closeScopeKey as symbol]: () => scopeC1 } },
+    });
+    await flushPromises();
+    const ws = FakeWS.instances[0];
+    ws.emit("open");
+    mockCodeMirror.onChange?.("select 2 -- edited");
+    await flushPromises();
+    expect(useCloseGuardsStore().reasonsForConnection("c1")).toEqual([]);
+    w.unmount();
+  });
+
+  it("is never evicted by the live budget while a transaction is open", async () => {
+    const shown = ref(true);
+    const Other = defineComponent({ render: () => h("p", "other") });
+    const Host = defineComponent({
+      setup: () => () =>
+        h(KeepAlive, null, {
+          default: () =>
+            shown.value ? h(QueryEditorPanel, sqlProps) : h(Other),
+        }),
+    });
+    mockCodeMirror.value = "begin";
+    const w = mount(Host);
+    await flushPromises();
+    const ws = FakeWS.instances[0];
+    ws.emit("open");
+    const frame = async (inTransaction: boolean) => {
+      shown.value = true;
+      await nextTick();
+      const { requestId } = await runQuery(w, ws);
+      ws.emit("message", {
+        data: JSON.stringify({
+          requestId,
+          columns: [],
+          rows: [],
+          inTransaction,
+        }),
+      });
+      await flushPromises();
+      shown.value = false;
+      await nextTick();
+    };
+    const budget = useLiveBudgetStore();
+    budget.limit = 2;
+
+    await frame(true);
+    budget.register("a", { title: "A", evict: vi.fn() });
+    budget.register("b", { title: "B", evict: vi.fn() });
+    expect(ws.closed).toBe(false);
+
+    await frame(false);
+    budget.register("c", { title: "C", evict: vi.fn() });
+    budget.register("d", { title: "D", evict: vi.fn() });
+    expect(ws.closed).toBe(true);
+  });
+
+  it("asks before its tab closes while a transaction is open", async () => {
+    mockCodeMirror.value = "begin";
+    const w = mount(QueryEditorPanel, {
+      props: sqlProps,
+      global: { provide: { [closeScopeKey as symbol]: () => "dock:c1:q" } },
+    });
+    await flushPromises();
+    const guards = useCloseGuardsStore();
+    expect(guards.reasonsFor("dock:c1:q")).toEqual([]);
+    const ws = FakeWS.instances[0];
+    ws.emit("open");
+    const { requestId } = await runQuery(w, ws);
+    ws.emit("message", {
+      data: JSON.stringify({
+        requestId,
+        columns: [],
+        rows: [],
+        inTransaction: true,
+      }),
+    });
+    await flushPromises();
+    expect(guards.reasonsFor("dock:c1:q").join(" ")).toContain(
+      "open transaction",
+    );
+    w.unmount();
+    expect(guards.reasonsFor("dock:c1:q")).toEqual([]);
+  });
+
+  it("warns when a tab with an open transaction closes", async () => {
+    mockCodeMirror.value = "begin";
+    const w = mount(QueryEditorPanel, {
+      props: sqlProps,
+      global: { provide: { [closeScopeKey as symbol]: () => scopeC1 } },
+    });
+    await flushPromises();
+    const ws = FakeWS.instances[0];
+    ws.emit("open");
+    const { requestId } = await runQuery(w, ws);
+    ws.emit("message", {
+      data: JSON.stringify({
+        requestId,
+        columns: [],
+        rows: [],
+        inTransaction: true,
+      }),
+    });
+    await flushPromises();
+    const toast = (
+      w.vm as unknown as { $toast: { add: (message: unknown) => void } }
+    ).$toast;
+    const added = vi.spyOn(toast, "add");
+
+    w.unmount();
+
+    expect(added).toHaveBeenCalledWith(
+      expect.objectContaining({
+        severity: "warn",
+        summary: "Open transaction rolled back",
+      }),
+    );
+    expect(useCloseGuardsStore().reasonsForConnection("c1")).toEqual([]);
+    added.mockRestore();
   });
 });

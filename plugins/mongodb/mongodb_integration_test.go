@@ -327,7 +327,13 @@ func integrationConfig(ctx context.Context, t *testing.T) map[string]any {
 		if err != nil {
 			t.Fatalf("parse MongoDB port: %v", err)
 		}
-		return map[string]any{"host": host, "port": port, "database": "admin", "tls_mode": "disable", "read_only": false}
+		cfg := map[string]any{"host": host, "port": port, "database": "admin", "tls_mode": "disable", "read_only": false}
+		if user := os.Getenv("SHELLCN_MONGODB_USER"); user != "" {
+			cfg["auth"] = authPassword
+			cfg["username"] = user
+			cfg["password"] = os.Getenv("SHELLCN_MONGODB_PASSWORD")
+		}
+		return cfg
 	}
 	if _, err := exec.LookPath("docker"); err != nil {
 		t.Skip("docker CLI unavailable and SHELLCN_MONGODB_ADDR is not set")

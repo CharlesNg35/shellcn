@@ -84,13 +84,7 @@ func WatchObjectYAML(rc *plugin.RequestContext, client plugin.ClientStream) erro
 		return err
 	}
 	return streamObject(rc, client, s, k, name, func(o obj) any {
-		u := &unstructured.Unstructured{Object: o}
-		cleanForEdit(u)
-		if k.redact {
-			unstructured.RemoveNestedField(u.Object, "data")
-			unstructured.RemoveNestedField(u.Object, "stringData")
-		}
-		content, err := toYAML(u)
+		content, err := editableYAML(&unstructured.Unstructured{Object: o}, k.redact)
 		if err != nil {
 			return ""
 		}

@@ -52,11 +52,17 @@ import type {
   Tab as TabDef,
 } from "../types/projection";
 import { dialogRoot } from "../primevue/preset";
+import {
+  useCloseConfirm,
+  useDisconnectConfirm,
+} from "../panels/core/closeGuard";
+import { closeScope } from "../stores/closeGuards";
 
 const props = defineProps<{ id: string }>();
 const conns = useConnectionsStore();
 const ws = useWorkspaceStore();
 const dock = useDockStore();
+const confirmClose = useCloseConfirm();
 const scope = useScopeStore();
 const dockState = computed(() => dock.state(props.id));
 const connectionSessions = useConnectionSessionsStore();
@@ -185,12 +191,16 @@ async function connect(): Promise<void> {
   }
 }
 
+const confirmDisconnect = useDisconnectConfirm();
+
 async function disconnect(): Promise<void> {
-  try {
-    await connectionSessions.disconnect(props.id);
-  } catch (e) {
-    notify.error("Could not close session", (e as Error).message);
-  }
+  await confirmDisconnect(props.id, async () => {
+    try {
+      await connectionSessions.disconnect(props.id);
+    } catch (e) {
+      notify.error("Could not close session", (e as Error).message);
+    }
+  });
 }
 
 const visibleTabs = computed(() =>
@@ -430,6 +440,7 @@ async function onActionDone(
                 <PanelHost
                   v-if="activeTab"
                   :key="`${id}:${activeTab.key}`"
+                  :close-scope="closeScope('tab', id, activeTab.key)"
                   :title="`${connection?.name ?? id} · ${activeTab.label}`"
                   :panel="tabPanel(activeTab)"
                   :connection-id="id"
@@ -448,6 +459,7 @@ async function onActionDone(
           >
             <PanelHost
               :key="`${id}:${activeTab.key}`"
+              :close-scope="closeScope('tab', id, activeTab.key)"
               :panel="tabPanel(activeTab)"
               :connection-id="id"
               :source="activeTab.source"
@@ -488,11 +500,18 @@ async function onActionDone(
             root: dialogRoot('max-w-4xl'),
             content: 'min-h-0 overflow-hidden p-0',
           }"
-          @update:visible="(v) => !v && dock.closeDialog(id)"
+          @update:visible="
+            (v) =>
+              !v &&
+              confirmClose(closeScope('dialog', id, 'dialog'), () =>
+                dock.closeDialog(id),
+              )
+          "
         >
           <div class="h-[60vh]">
             <PanelHost
               v-if="dockState.dialog"
+              :close-scope="closeScope('dialog', id, 'dialog')"
               :panel="dockState.dialog.panel"
               :connection-id="id"
               :source="dockState.dialog.source"

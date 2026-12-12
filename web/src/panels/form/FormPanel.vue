@@ -8,7 +8,7 @@ import PanelError from "../shared/PanelError.vue";
 import SkeletonList from "@/components/SkeletonList.vue";
 import SchemaForm from "./SchemaForm.vue";
 import { useUnsavedChangesWarning } from "@/composables/useUnsavedChangesWarning";
-import { useViewDirty } from "@/composables/viewDirty";
+import { useCloseGuard } from "@/panels/core/closeGuard";
 import type { FieldError } from "./collect";
 import { ApiError } from "@/api/client";
 
@@ -29,7 +29,7 @@ const formRef = ref<{
 
 const isDirty = () => formRef.value?.isDirty() ?? false;
 useUnsavedChangesWarning(isDirty);
-useViewDirty(isDirty);
+useCloseGuard(() => (isDirty() ? "The form has unsaved changes." : null));
 
 async function load(): Promise<void> {
   if (!props.source) {

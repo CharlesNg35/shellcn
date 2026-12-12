@@ -2,10 +2,12 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { useStorage } from "@vueuse/core";
 import Button from "primevue/button";
-import Column from "primevue/column";
-import DataTable from "primevue/datatable";
 import Dialog from "primevue/dialog";
 import Menu from "primevue/menu";
+import Tab from "primevue/tab";
+import TabList from "primevue/tablist";
+import Tabs from "primevue/tabs";
+import Tag from "primevue/tag";
 import { fetchDoc, interpolate, runAction } from "@/api/dataSource";
 import { exportMatrix, type ExportFormat } from "../shared/exportData";
 import type { QueryEditorConfig } from "@/types/projection";
@@ -16,25 +18,24 @@ import StreamStatusBar from "./StreamStatusBar.vue";
 import { useTheme } from "@/composables/useTheme";
 import type { CodeMirrorCompletion, CodeMirrorEditor } from "@/codemirror";
 import { useDirtyGuard } from "../shared/useDirtyGuard";
-import { useViewDirty } from "@/composables/viewDirty";
 import { useAliveGuard } from "@/composables/panelLifecycle";
 import { instanceStreamSuffix } from "../shared/streamInstance";
+import { useNotify } from "@/composables/useNotify";
+import { useCloseGuard } from "../core/closeGuard";
+import QueryResultGrid from "./QueryResultGrid.vue";
+import {
+  answersRequest,
+  newRequestId,
+  resultSummary,
+  statementResults,
+  type QueryFrame,
+  type StatementResult,
+} from "./queryResults";
 
 const props = defineProps<PanelProps>();
 const queryConfig = computed(
   () => props.config as QueryEditorConfig | undefined,
 );
-
-interface Results {
-  columns: string[];
-  rows: unknown[][];
-  rowCount?: number;
-  elapsedMs?: number;
-  commandTag?: string;
-  error?: string;
-  requiresConfirmation?: boolean;
-  confirmMessage?: string;
-}
 
 function initialQuery(): string {
   const raw = queryConfig.value?.initialQuery ?? "";
@@ -46,9 +47,20 @@ function initialQuery(): string {
 }
 
 const query = ref(initialQuery());
-const results = ref<Results | null>(null);
+const results = ref<StatementResult[] | null>(null);
+const activeIndex = ref(0);
+const pendingRequest = ref<string | null>(null);
+const inTransaction = ref(false);
+const transactionPrepared = ref(false);
+const cancelling = ref(false);
 const history = ref<string[]>([]);
 const running = ref(false);
+const drainedRows = ref<number | null>(null);
+const drainStatus = computed(() => {
+  if (drainedRows.value === null) return "";
+  const kept = results.value?.at(-1)?.rows.length ?? 0;
+  return `Showing ${kept.toLocaleString()} rows · discarding the rest… (${drainedRows.value.toLocaleString()} read)`;
+});
 const error = ref<string | null>(null);
 const container = ref<HTMLElement | null>(null);
 const editorLoading = ref(true);
@@ -73,28 +85,17 @@ const emptyText = computed(
   () => queryConfig.value?.emptyText ?? "Execute to see results.",
 );
 const canExport = computed(() => queryConfig.value?.exportable === true);
+const canCancel = computed(() => Boolean(queryConfig.value?.cancelRouteId));
+const activeResult = computed(
+  () => results.value?.[activeIndex.value] ?? results.value?.at(-1) ?? null,
+);
+const notify = useNotify();
+
+function setInTransaction(open: boolean, prepared = false): void {
+  inTransaction.value = open;
+  transactionPrepared.value = open && prepared;
+}
 const baselineQuery = ref(query.value);
-
-// A plugin that forgets its own row cap must not be able to take the grid down,
-// so the panel renders at most this many rows and says so; export still writes
-// the full result set.
-const MAX_RESULT_ROWS = 5000;
-const VIRTUAL_THRESHOLD = 100;
-// Matches the passthrough preset's body cell: py-2 + text-sm line height + border.
-const ROW_HEIGHT = 37;
-
-const resultRows = computed(() => results.value?.rows ?? []);
-const truncated = computed(() => resultRows.value.length > MAX_RESULT_ROWS);
-const displayRows = computed(() =>
-  truncated.value
-    ? resultRows.value.slice(0, MAX_RESULT_ROWS)
-    : resultRows.value,
-);
-const resultVirtualScroller = computed(() =>
-  displayRows.value.length > VIRTUAL_THRESHOLD
-    ? { itemSize: ROW_HEIGHT }
-    : undefined,
-);
 
 // The editor keeps a compact default (~5 lines) so results own most of the
 // panel; the drag handle below it stores the preferred height per browser.
@@ -194,21 +195,31 @@ function queryDirty(): boolean {
   return query.value !== baselineQuery.value;
 }
 
+// Unsaved query text alone does not hold the tab: only work that closing
+// would lose or leave behind on the server does.
+useCloseGuard(() => {
+  if (transactionPrepared.value)
+    return "The query editor has a prepared transaction; it stays on the server until it is committed or rolled back.";
+  if (inTransaction.value)
+    return "The query editor has an open transaction that will be rolled back.";
+  return null;
+});
+
 const { confirmBeforeDiscard } = useDirtyGuard({
   isDirty: queryDirty,
   header: "Discard unsaved query changes?",
   message: "The current query has unsaved changes. Discard them and continue?",
 });
-useViewDirty(queryDirty);
 
 // Export the current result set — only when the plugin opts in via the manifest.
 const exportMenu = ref<{ toggle: (event: Event) => void } | null>(null);
 function runExport(format: ExportFormat): void {
-  if (!results.value) return;
+  const result = activeResult.value;
+  if (!result) return;
   exportMatrix(
     props.source?.routeId ?? "query",
-    results.value.columns,
-    results.value.rows,
+    result.columns,
+    result.rows,
     format,
   );
 }
@@ -217,25 +228,47 @@ const exportItems = [
   { label: "Export JSON", command: () => runExport("json") },
 ];
 
-function onFrame(frame: string): void {
+function showResults(list: StatementResult[]): void {
+  results.value = list.length ? list : null;
+  activeIndex.value = Math.max(0, list.length - 1);
+}
+
+function onFrame(raw: string): void {
+  let frame: QueryFrame;
   try {
-    const payload = JSON.parse(frame) as Results;
-    if (payload.error) {
-      error.value = payload.error;
-      pendingConfirmation.value = payload.requiresConfirmation === true;
-      confirmationMessage.value =
-        payload.confirmMessage ??
-        "This operation requires confirmation before it can run.";
-    } else {
-      results.value = { ...payload, rows: payload.rows ?? [] };
-      error.value = null;
-      pendingConfirmation.value = false;
-      confirmationMessage.value = "";
-    }
-    running.value = false;
+    frame = JSON.parse(raw) as QueryFrame;
   } catch {
-    /* ignore */
+    return;
   }
+  if (!answersRequest(frame, pendingRequest.value)) return;
+  if (frame.progress) {
+    showResults(statementResults(frame));
+    drainedRows.value = frame.rowsRead ?? 0;
+    return;
+  }
+  drainedRows.value = null;
+  pendingRequest.value = null;
+  running.value = false;
+  cancelling.value = false;
+  setInTransaction(
+    frame.inTransaction === true,
+    frame.transactionPrepared === true,
+  );
+  if (frame.error) {
+    const index = frame.statementIndex;
+    error.value =
+      index != null ? `Statement ${index + 1}: ${frame.error}` : frame.error;
+    if (frame.statements?.length) showResults(frame.statements);
+    pendingConfirmation.value = frame.requiresConfirmation === true;
+    confirmationMessage.value =
+      frame.confirmMessage ??
+      "This operation requires confirmation before it can run.";
+    return;
+  }
+  showResults(statementResults(frame));
+  error.value = null;
+  pendingConfirmation.value = false;
+  confirmationMessage.value = "";
 }
 
 const {
@@ -248,9 +281,33 @@ const {
   props.source,
   { resource: props.resource, record: props.record },
   onFrame,
-  { keySuffix: instanceStreamSuffix(props.panelKey), replayLimit: 1 },
+  {
+    keySuffix: instanceStreamSuffix(props.panelKey),
+    replayLimit: 1,
+    keepLive: () => inTransaction.value,
+  },
 );
 const { alive } = useAliveGuard();
+
+// A dropped stream takes its pinned database connection with it: the pending
+// request gets no answer and an open transaction is rolled back by the server.
+watch(status, (next) => {
+  if (next === "open" || (!pendingRequest.value && !inTransaction.value)) {
+    return;
+  }
+  drainedRows.value = null;
+  const lostTransaction = inTransaction.value;
+  const lostPrepared = transactionPrepared.value;
+  pendingRequest.value = null;
+  running.value = false;
+  cancelling.value = false;
+  setInTransaction(false);
+  error.value = lostPrepared
+    ? "The connection to the database was lost; the prepared transaction stays on the server until it is committed or rolled back."
+    : lostTransaction
+      ? "The connection to the database was lost; the open transaction was rolled back."
+      : "The connection to the database was lost before the query finished.";
+});
 
 async function onReconnect(): Promise<void> {
   reconnecting.value = true;
@@ -274,29 +331,37 @@ function run(confirm = false): void {
     0,
     8,
   );
+  const requestId = newRequestId();
+  pendingRequest.value = requestId;
   running.value = true;
+  drainedRows.value = null;
   error.value = null;
   pendingConfirmation.value = false;
-  if (!send(JSON.stringify({ query: query.value, confirm }))) {
+  if (!send(JSON.stringify({ query: query.value, confirm, requestId }))) {
+    pendingRequest.value = null;
     running.value = false;
     error.value = "The query stream is not ready. Reconnect and try again.";
   }
 }
 
+// The server answers a cancelled request with its own error frame, which is
+// what ends the running state.
 async function cancel(): Promise<void> {
   const routeId = queryConfig.value?.cancelRouteId;
-  running.value = false;
-  if (!routeId) return;
+  const requestId = pendingRequest.value;
+  if (!routeId || !requestId) return;
+  cancelling.value = true;
   try {
     await runAction(
       props.connectionId,
       routeId,
       { resource: props.resource, record: props.record },
-      {},
+      { requestId },
       queryConfig.value?.cancelParams ?? props.source?.params ?? {},
       "POST",
     );
   } catch (e) {
+    cancelling.value = false;
     error.value = (e as Error).message;
   }
 }
@@ -370,7 +435,7 @@ onMounted(async () => {
   } finally {
     if (alive()) editorLoading.value = false;
   }
-  if (alive()) void refreshCompletions();
+  if (alive() && !useFallback.value) void refreshCompletions();
 });
 
 watch(isDark, () => {
@@ -394,6 +459,7 @@ watch(
       applyQuery(initialQuery());
       codeMirror?.setEditorLanguage(editor, editorLanguage.value);
       results.value = null;
+      pendingRequest.value = null;
       running.value = false;
       error.value = null;
       pendingConfirmation.value = false;
@@ -404,6 +470,18 @@ watch(
 );
 
 onUnmounted(() => {
+  if (transactionPrepared.value) {
+    notify.warn(
+      "Prepared transaction left on the server",
+      "The query tab was closed; commit or roll the prepared transaction back with XA COMMIT or XA ROLLBACK.",
+    );
+  } else if (inTransaction.value) {
+    notify.warn(
+      "Open transaction rolled back",
+      "The query tab was closed while a transaction was open.",
+    );
+  }
+  setInTransaction(false);
   stopResize();
   completionRequest += 1;
   try {
@@ -431,21 +509,39 @@ onUnmounted(() => {
         editorLabel
       }}</span>
       <div class="flex min-w-0 flex-1 items-center justify-end gap-2">
+        <Tag
+          v-if="inTransaction"
+          severity="warn"
+          value="Open transaction"
+          title="Changes are not committed yet. COMMIT or ROLLBACK before closing this tab."
+          data-test="query-open-transaction"
+          class="shrink-0"
+        />
         <span
           v-if="error"
-          role="alert"
-          aria-live="assertive"
+          role="status"
+          aria-live="polite"
           class="min-w-0 flex-1 truncate text-xs text-red-500"
           :title="error"
           >{{ error }}</span
         >
+        <span
+          v-else-if="running && drainStatus"
+          role="status"
+          aria-live="polite"
+          data-test="query-draining"
+          class="min-w-0 flex-1 truncate text-xs text-surface-500"
+          :title="drainStatus"
+          >{{ drainStatus }}</span
+        >
         <Button
-          v-if="running"
+          v-if="running && canCancel"
           type="button"
           size="small"
           severity="secondary"
           outlined
           class="shrink-0"
+          :loading="cancelling"
           @click="cancel"
         >
           {{ cancelLabel }}
@@ -523,11 +619,11 @@ onUnmounted(() => {
     </div>
 
     <div
-      v-if="results"
+      v-if="activeResult"
       data-test="query-result-toolbar"
       class="flex shrink-0 items-center gap-2 border-b border-surface-200 px-3 py-2 text-xs text-surface-500 dark:border-surface-800"
     >
-      <template v-if="canExport && results.rows.length">
+      <template v-if="canExport && activeResult.rows.length">
         <Button
           type="button"
           text
@@ -541,50 +637,40 @@ onUnmounted(() => {
         <Menu ref="exportMenu" :model="exportItems" popup />
       </template>
       <span>
-        {{
-          results.commandTag ||
-          `${results.rowCount ?? results.rows.length} rows`
-        }}
-        <span v-if="results.elapsedMs != null">
-          · {{ results.elapsedMs }} ms</span
+        {{ resultSummary(activeResult) }}
+        <span v-if="activeResult.elapsedMs != null">
+          · {{ activeResult.elapsedMs }} ms</span
         >
-      </span>
-      <span v-if="truncated" data-test="query-result-truncated" class="ml-auto">
-        Showing the first {{ MAX_RESULT_ROWS }} of {{ resultRows.length }} rows
-        — refine the query or export.
       </span>
     </div>
 
-    <div class="flex min-h-0 flex-1 flex-col overflow-hidden">
-      <DataTable
-        v-if="results"
-        :value="displayRows"
-        size="small"
-        scrollable
-        scroll-height="flex"
-        :virtual-scroller-options="resultVirtualScroller"
-        class="min-h-0 flex-1 text-xs"
-      >
-        <Column
-          v-for="(c, j) in results.columns"
-          :key="`${c}-${j}`"
-          :header="c"
+    <Tabs
+      v-if="results && results.length > 1"
+      :value="activeIndex"
+      scrollable
+      class="shrink-0"
+      @update:value="activeIndex = Number($event)"
+    >
+      <TabList>
+        <Tab
+          v-for="(r, i) in results"
+          :key="i"
+          :value="i"
+          :title="r.statement"
+          data-test="query-statement-tab"
         >
-          <template #body="{ data }">
-            <span
-              class="block max-w-96 truncate"
-              :title="
-                (data as unknown[])[j] == null
-                  ? 'NULL'
-                  : String((data as unknown[])[j])
-              "
-            >
-              {{ (data as unknown[])[j] ?? "NULL" }}
-            </span>
-          </template>
-        </Column>
-        <template #empty>No rows.</template>
-      </DataTable>
+          <span class="text-xs">{{ i + 1 }} · {{ resultSummary(r) }}</span>
+        </Tab>
+      </TabList>
+    </Tabs>
+
+    <div class="flex min-h-0 flex-1 flex-col overflow-hidden">
+      <QueryResultGrid
+        v-if="activeResult"
+        :key="activeIndex"
+        :result="activeResult"
+        :label="`${editorLabel} results`"
+      />
       <p v-else class="p-4 text-sm text-surface-400">{{ emptyText }}</p>
     </div>
 
@@ -592,7 +678,6 @@ onUnmounted(() => {
       :visible="pendingConfirmation"
       modal
       header="Confirm execution"
-      :dismissable-mask="true"
       @update:visible="(v) => !v && (pendingConfirmation = false)"
     >
       <p class="mb-4 text-sm text-surface-500" role="alert">

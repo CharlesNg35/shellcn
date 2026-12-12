@@ -218,12 +218,13 @@ FROM pg_stat_activity a`
 
 // signalAllowed is the server's own rule for pg_cancel_backend and
 // pg_terminate_backend: superusers may signal anyone; others only non-superuser
-// backends of a role they belong to, or any with pg_signal_backend.
+// backends of a role whose privileges they inherit, or any with
+// pg_signal_backend.
 func signalAllowed(alias string) string {
 	return `(COALESCE((SELECT r.rolsuper FROM pg_roles r WHERE r.rolname = current_user), false)
         OR (` + alias + `.usesysid IS NOT NULL
             AND NOT COALESCE((SELECT t.rolsuper FROM pg_roles t WHERE t.oid = ` + alias + `.usesysid), false)
-            AND (pg_has_role(current_user, ` + alias + `.usesysid, 'MEMBER') OR pg_has_role(current_user, 'pg_signal_backend', 'MEMBER'))))`
+            AND (pg_has_role(current_user, ` + alias + `.usesysid, 'USAGE') OR pg_has_role(current_user, 'pg_signal_backend', 'USAGE'))))`
 }
 
 func sessionFilter(state string) (string, error) {
@@ -332,7 +333,7 @@ SELECT b.pid, b.usename AS "user", b.state, b.query, b.backend_type,
        (array_agg(w.query ORDER BY w.state_change))[1] AS waiting_query,
        b.pid = pg_backend_pid() AS own, `+signalAllowed("b")+` AS allowed
 FROM pg_stat_activity w
-CROSS JOIN LATERAL unnest(pg_blocking_pids(w.pid)) AS blocker(pid)
+CROSS JOIN LATERAL (SELECT DISTINCT unnest(pg_blocking_pids(w.pid)) AS pid) AS blocker
 JOIN pg_stat_activity b ON b.pid = blocker.pid
 WHERE w.wait_event_type = 'Lock'
 GROUP BY b.pid, b.usename, b.state, b.query, b.backend_type, b.usesysid

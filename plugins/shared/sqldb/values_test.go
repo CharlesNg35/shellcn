@@ -1,0 +1,86 @@
+package sqldb
+
+import (
+	"encoding/json"
+	"math"
+	"reflect"
+	"testing"
+
+	"github.com/charlesng35/shellcn/sdk/plugin"
+)
+
+func TestDisplayValueKeepsFloat32Precision(t *testing.T) {
+	for _, tc := range []struct {
+		in   float32
+		want string
+	}{{0.1, "0.1"}, {3.14, "3.14"}, {-2.5e-7, "-2.5e-7"}} {
+		out, err := json.Marshal(DisplayValue("ratio", tc.in))
+		if err != nil || string(out) != tc.want {
+			t.Fatalf("float32 %v encoded as %s (%v), want %s", tc.in, out, err, tc.want)
+		}
+	}
+	if got := DisplayValue("ratio", float32(math.NaN())); got != "NaN" {
+		t.Fatalf("float32 NaN = %#v", got)
+	}
+}
+
+func TestDisplayValueKeepsIntegersExactForJavaScript(t *testing.T) {
+	cases := map[string]struct {
+		in   any
+		want any
+	}{
+		"beyond 2^53":    {int64(9007199254740993), "9007199254740993"},
+		"min int64":      {int64(-9223372036854775808), "-9223372036854775808"},
+		"max uint64":     {uint64(18446744073709551615), "18446744073709551615"},
+		"safe int stays": {int64(9007199254740991), int64(9007199254740991)},
+		"NaN":            {math.NaN(), "NaN"},
+		"infinity":       {math.Inf(-1), "-Infinity"},
+	}
+	for name, tc := range cases {
+		if got := DisplayValue("v", tc.in); got != tc.want {
+			t.Errorf("%s: DisplayValue(%v) = %#v, want %#v", name, tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestRowMutationBindsNumbersExactly(t *testing.T) {
+	var m RowMutation
+	if err := json.Unmarshal([]byte(`{"key":{"id":9007199254740993},"values":{"amount":12345678901234567890.0123456789,"n":7}}`), &m); err != nil {
+		t.Fatal(err)
+	}
+	_, args, err := (Dialect{Placeholder: DollarPlaceholder}).Update("t", m.Key, m.Values)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []any{"12345678901234567890.0123456789", int64(7), int64(9007199254740993)}
+	if !reflect.DeepEqual(args, want) {
+		t.Fatalf("args = %#v, want %#v", args, want)
+	}
+}
+
+func TestTableColumnTypeUsesExactFamilies(t *testing.T) {
+	cases := map[string]plugin.ColumnType{
+		"bigint":                   plugin.ColumnNumber,
+		"bigint unsigned":          plugin.ColumnNumber,
+		"decimal(30,10)":           plugin.ColumnNumber,
+		"interval":                 plugin.ColumnText,
+		"point":                    plugin.ColumnText,
+		"int4range":                plugin.ColumnText,
+		"time without time zone":   plugin.ColumnText,
+		"timestamp with time zone": plugin.ColumnDateTime,
+		"date":                     plugin.ColumnDateTime,
+		"jsonb":                    plugin.ColumnJSON,
+		"boolean":                  plugin.ColumnBool,
+		"character varying":        plugin.ColumnText,
+	}
+	for in, want := range cases {
+		if got := TableColumnType(in); got != want {
+			t.Errorf("TableColumnType(%q) = %q, want %q", in, got, want)
+		}
+	}
+	row := plugin.TableRow{}
+	AnnotateTableColumn(row, "bytea", false)
+	if row["readOnly"] != true || row["editable"] != false {
+		t.Fatalf("binary column must be read-only: %#v", row)
+	}
+}

@@ -1,0 +1,497 @@
+package sqldb
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/charlesng35/shellcn/sdk/plugin"
+)
+
+// QueryConn is one database connection pinned to a query-editor stream, so
+// transactions, SET/USE and temporary tables persist between runs of a tab.
+type QueryConn interface {
+	// Run executes one statement and returns at most limit rows; a larger
+	// result is cut off server-side and reported as truncated. Cancelling ctx
+	// must stop the statement on the server and keep the connection usable.
+	Run(ctx context.Context, statement string, limit int) (StatementResult, error)
+	// Broken reports a connection that can no longer run statements.
+	Broken() bool
+	Close() error
+}
+
+// TransactionState is implemented by connections that know whether a
+// transaction is open, so the editor can warn before it is lost.
+type TransactionState interface {
+	InTransaction() bool
+}
+
+// PreparedState is implemented by connections that can leave a prepared
+// transaction which outlives the session instead of being rolled back.
+type PreparedState interface {
+	TransactionPrepared() bool
+}
+
+// ReadOnlyScope is implemented by connections that can run a statement inside
+// a read-only transaction. In read-only mode every statement is wrapped in its
+// own, so a write the classifier misses still fails on the server, the
+// session's read-only defaults cannot be switched off for later statements,
+// and the row limit can still stop the statement on the server.
+type ReadOnlyScope interface {
+	BeginReadOnly(ctx context.Context) error
+	EndReadOnly() error
+}
+
+func inTransaction(conn QueryConn) bool {
+	state, ok := conn.(TransactionState)
+	return ok && state.InTransaction()
+}
+
+func transactionPrepared(conn QueryConn) bool {
+	state, ok := conn.(PreparedState)
+	return ok && state.TransactionPrepared()
+}
+
+// QueryStream serves a query-editor WebSocket: each frame is a QueryRequest,
+// answered by one result or error frame carrying the same requestId.
+type QueryStream struct {
+	Syntax         Syntax
+	ReadOnly       bool
+	RequireConfirm bool
+	ConfirmMessage string
+	Timeout        time.Duration
+	RowLimit       int
+	RedactPatterns []string
+	Requests       *RequestRegistry
+	Open           func(ctx context.Context) (QueryConn, error)
+}
+
+// QueryErrorFrame is sent when a request fails or needs confirmation.
+type QueryErrorFrame struct {
+	RequestID            string            `json:"requestId,omitempty"`
+	Error                string            `json:"error"`
+	RequiresConfirmation bool              `json:"requiresConfirmation,omitempty"`
+	ConfirmMessage       string            `json:"confirmMessage,omitempty"`
+	StatementIndex       *int              `json:"statementIndex,omitempty"`
+	Statements           []StatementResult `json:"statements,omitempty"`
+	InTransaction        bool              `json:"inTransaction,omitempty"`
+	TransactionPrepared  bool              `json:"transactionPrepared,omitempty"`
+}
+
+// QueryProgressFrame is sent while a statement is read past the row limit:
+// the statements so far, the last one holding the rows kept, and how many
+// rows were read in total.
+type QueryProgressFrame struct {
+	RequestID  string            `json:"requestId,omitempty"`
+	Progress   bool              `json:"progress"`
+	Statements []StatementResult `json:"statements"`
+	RowsRead   int64             `json:"rowsRead"`
+}
+
+type queryError struct {
+	err       error
+	index     int
+	completed []StatementResult
+}
+
+func (e *queryError) Error() string { return e.err.Error() }
+func (e *queryError) Unwrap() error { return e.err }
+
+// ErrNeedsConfirmation marks a request held back until the user confirms it.
+var ErrNeedsConfirmation = errors.New("statement requires confirmation")
+
+// Serve owns its pinned connection: only this goroutine runs statements on it
+// and closes it, since database connections are not safe for concurrent use.
+// A closing session cancels the running request and closes the client, and
+// Serve closes the connection on its way out.
+func (q QueryStream) Serve(rc *plugin.RequestContext, client plugin.ClientStream) error {
+	var conn QueryConn
+	release := func() {
+		if conn != nil {
+			_ = conn.Close()
+			conn = nil
+		}
+	}
+	defer release()
+	sessionDone := q.Requests.done()
+	// Closing the client unblocks a write to a peer that stopped reading, so
+	// the connection and its transaction locks are released promptly.
+	go func() {
+		select {
+		case <-sessionDone:
+			_ = client.Close()
+		case <-client.Context().Done():
+		}
+	}()
+	enc := json.NewEncoder(client)
+	requests := readRequests(client)
+	for {
+		var req QueryRequest
+		select {
+		case <-sessionDone:
+			_ = client.Close()
+			return nil
+		case <-client.Context().Done():
+			return nil
+		case next, ok := <-requests:
+			if !ok {
+				return nil
+			}
+			if next.err != nil {
+				if err := enc.Encode(QueryErrorFrame{Error: "Invalid query request."}); err != nil || next.fatal {
+					return err
+				}
+				continue
+			}
+			req = next.req
+		}
+		if req.RequestID == "" {
+			req.RequestID = uuid.NewString()
+		}
+		statements := SplitStatements(q.Syntax, req.Query)
+		if conn != nil && conn.Broken() {
+			release()
+		}
+		if conn == nil && len(statements) > 0 && q.Open != nil {
+			opened, err := q.open(client.Context())
+			if err != nil {
+				if err := enc.Encode(QueryErrorFrame{RequestID: req.RequestID, Error: err.Error()}); err != nil {
+					return err
+				}
+				continue
+			}
+			conn = opened
+		}
+		progress := func(frame QueryProgressFrame) { _ = enc.Encode(frame) }
+		result, err := q.execute(client.Context(), conn, req, statements, progress)
+		if isClosed(sessionDone) {
+			_ = client.Close()
+			return nil
+		}
+		rc.Audit(queryAuditResult(err), AuditParams(QueryAudit{
+			Query:          req.Query,
+			Statements:     statements,
+			Confirmed:      req.Confirm,
+			ReadOnlyMode:   q.ReadOnly,
+			RequiresReview: StatementsNeedConfirmation(q.Syntax, statements),
+			RowCount:       result.RowCount,
+			ElapsedMS:      result.ElapsedMS,
+			CommandTag:     result.CommandTag,
+		}), err)
+		if err != nil {
+			frame := q.errorFrame(req.RequestID, err)
+			frame.InTransaction = conn != nil && inTransaction(conn)
+			frame.TransactionPrepared = conn != nil && transactionPrepared(conn)
+			if err := enc.Encode(frame); err != nil {
+				return err
+			}
+			continue
+		}
+		result.InTransaction = inTransaction(conn)
+		result.TransactionPrepared = transactionPrepared(conn)
+		if err := enc.Encode(result); err != nil {
+			return err
+		}
+	}
+}
+
+type decodedRequest struct {
+	req QueryRequest
+	err error
+	// fatal marks invalid JSON, after which the decoder cannot resynchronise;
+	// a well-formed frame of the wrong shape is only skipped.
+	fatal bool
+}
+
+// readRequests decodes request frames on its own goroutine, so Serve can stop
+// waiting for the next frame when the session closes.
+func readRequests(client plugin.ClientStream) <-chan decodedRequest {
+	out := make(chan decodedRequest)
+	go func() {
+		defer close(out)
+		dec := json.NewDecoder(client)
+		for {
+			var raw json.RawMessage
+			err := dec.Decode(&raw)
+			if err != nil && (errors.Is(err, io.EOF) || client.Context().Err() != nil) {
+				return
+			}
+			next := decodedRequest{err: err, fatal: err != nil}
+			if err == nil {
+				next.err = json.Unmarshal(raw, &next.req)
+			}
+			select {
+			case out <- next:
+			case <-client.Context().Done():
+				return
+			}
+			if next.fatal {
+				return
+			}
+		}
+	}()
+	return out
+}
+
+// open connects unless the session has closed.
+func (q QueryStream) open(ctx context.Context) (QueryConn, error) {
+	if q.Requests.isClosed() {
+		return nil, errSessionClosed
+	}
+	conn, err := q.Open(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if q.Requests.isClosed() {
+		_ = conn.Close()
+		return nil, errSessionClosed
+	}
+	return conn, nil
+}
+
+var errSessionClosed = fmt.Errorf("%w: the connection was closed; reconnect to run queries", plugin.ErrUnavailable)
+
+func isClosed(ch <-chan struct{}) bool {
+	select {
+	case <-ch:
+		return true
+	default:
+		return false
+	}
+}
+
+func (q QueryStream) errorFrame(requestID string, err error) QueryErrorFrame {
+	frame := QueryErrorFrame{RequestID: requestID, Error: err.Error()}
+	if errors.Is(err, ErrNeedsConfirmation) {
+		frame.RequiresConfirmation = true
+		frame.ConfirmMessage = q.ConfirmMessage
+	}
+	var qe *queryError
+	if errors.As(err, &qe) {
+		index := qe.index
+		frame.StatementIndex = &index
+		frame.Statements = qe.completed
+	}
+	return frame
+}
+
+func (q QueryStream) execute(parent context.Context, conn QueryConn, req QueryRequest, statements []string, progress func(QueryProgressFrame)) (QueryResult, error) {
+	if len(statements) == 0 {
+		return QueryResult{}, fmt.Errorf("%w: query is empty", plugin.ErrInvalidInput)
+	}
+	if q.ReadOnly && !StatementsReadOnly(q.Syntax, statements) {
+		return QueryResult{}, fmt.Errorf("%w: read-only mode blocks write statements", plugin.ErrForbidden)
+	}
+	scope, scoped := conn.(ReadOnlyScope)
+	scoped = scoped && q.ReadOnly
+	if scoped {
+		for _, st := range statements {
+			if IsTransactionControl(q.Syntax, st) {
+				return QueryResult{}, fmt.Errorf("%w: read-only mode runs each statement in its own read-only transaction; transaction control is not available", plugin.ErrForbidden)
+			}
+		}
+	}
+	if q.RequireConfirm && !req.Confirm && StatementsNeedConfirmation(q.Syntax, statements) {
+		return QueryResult{}, ErrNeedsConfirmation
+	}
+	timeout := q.Timeout
+	if timeout <= 0 {
+		timeout = 30 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(parent, timeout)
+	defer cancel()
+	cancelled := false
+	var mu sync.Mutex
+	stop := func() {
+		mu.Lock()
+		cancelled = true
+		mu.Unlock()
+		cancel()
+	}
+	if q.Requests != nil {
+		q.Requests.Track(req.RequestID, stop)
+		defer q.Requests.Untrack(req.RequestID)
+	}
+	run := func(st string) (StatementResult, error) {
+		if !scoped {
+			return conn.Run(ctx, st, q.RowLimit)
+		}
+		if err := scope.BeginReadOnly(ctx); err != nil {
+			return StatementResult{}, err
+		}
+		res, err := conn.Run(ctx, st, q.RowLimit)
+		if endErr := scope.EndReadOnly(); err == nil {
+			err = endErr
+		}
+		return res, err
+	}
+	results := make([]StatementResult, 0, len(statements))
+	if progress != nil {
+		ctx = WithDrainReporter(ctx, func(kept StatementResult, rowsRead int64) {
+			kept.Rows = RedactRows(kept.Columns, kept.Rows, q.RedactPatterns)
+			progress(QueryProgressFrame{
+				RequestID:  req.RequestID,
+				Progress:   true,
+				Statements: append(append([]StatementResult(nil), results...), kept),
+				RowsRead:   rowsRead,
+			})
+		})
+	}
+	for i, st := range statements {
+		res, err := run(st)
+		if err != nil {
+			mu.Lock()
+			wasCancelled := cancelled
+			mu.Unlock()
+			// A statement stopped while it was read past the row limit did not
+			// complete, but the rows already kept are still shown.
+			partial := res.Truncated && len(res.Rows) > 0
+			tail := ""
+			if partial {
+				res.Rows = RedactRows(res.Columns, res.Rows, q.RedactPatterns)
+				results = append(results, res)
+				tail = fmt.Sprintf(" while reading past the row limit; the statement did not complete, the first %d rows are shown", len(res.Rows))
+			}
+			switch {
+			case wasCancelled:
+				err = fmt.Errorf("%w: query cancelled%s", plugin.ErrUnavailable, tail)
+			case errors.Is(ctx.Err(), context.DeadlineExceeded):
+				err = fmt.Errorf("%w: query timed out after %s%s", plugin.ErrUnavailable, timeout, tail)
+			}
+			return QueryResult{RequestID: req.RequestID}, &queryError{err: err, index: i, completed: results}
+		}
+		res.Rows = RedactRows(res.Columns, res.Rows, q.RedactPatterns)
+		results = append(results, res)
+	}
+	out := QueryResult{RequestID: req.RequestID, Statements: results}
+	last := results[len(results)-1]
+	out.Columns = last.Columns
+	out.ColumnTypes = last.ColumnTypes
+	out.Rows = last.Rows
+	out.RowCount = last.RowCount
+	out.ElapsedMS = last.ElapsedMS
+	out.Statement = last.Statement
+	out.CommandTag = last.CommandTag
+	out.Truncated = last.Truncated
+	out.RowLimit = last.RowLimit
+	return out, nil
+}
+
+func queryAuditResult(err error) plugin.AuditResult {
+	switch {
+	case err == nil:
+		return plugin.AuditAllowed
+	case errors.Is(err, ErrNeedsConfirmation), errors.Is(err, plugin.ErrForbidden):
+		return plugin.AuditDenied
+	default:
+		return plugin.AuditError
+	}
+}
+
+// RequestRegistry is a session's view of its query editors: it tracks running
+// requests, so a cancel can target one request instead of every query of the
+// connection, and ends every editor stream when the session closes.
+type RequestRegistry struct {
+	mu      sync.Mutex
+	running map[string]func()
+	closed  chan struct{}
+}
+
+func NewRequestRegistry() *RequestRegistry {
+	return &RequestRegistry{running: map[string]func(){}, closed: make(chan struct{})}
+}
+
+// Close cancels every running request, ends every editor stream (each closes
+// its own connection) and refuses new connections. A session calls it from
+// its own Close.
+func (r *RequestRegistry) Close() {
+	r.mu.Lock()
+	if isClosed(r.closed) {
+		r.mu.Unlock()
+		return
+	}
+	close(r.closed)
+	fns := make([]func(), 0, len(r.running))
+	for id, fn := range r.running {
+		fns = append(fns, fn)
+		delete(r.running, id)
+	}
+	r.mu.Unlock()
+	for _, fn := range fns {
+		fn()
+	}
+}
+
+func (r *RequestRegistry) done() <-chan struct{} {
+	if r == nil {
+		return nil
+	}
+	return r.closed
+}
+
+func (r *RequestRegistry) isClosed() bool {
+	return r != nil && isClosed(r.closed)
+}
+
+// Track registers a running request. On a closed session it is cancelled at
+// once.
+func (r *RequestRegistry) Track(id string, cancel func()) {
+	r.mu.Lock()
+	if isClosed(r.closed) {
+		r.mu.Unlock()
+		cancel()
+		return
+	}
+	r.running[id] = cancel
+	r.mu.Unlock()
+}
+
+func (r *RequestRegistry) Untrack(id string) {
+	r.mu.Lock()
+	delete(r.running, id)
+	r.mu.Unlock()
+}
+
+// Cancel stops the identified request. An empty id matches nothing.
+func (r *RequestRegistry) Cancel(id string) bool {
+	if id == "" {
+		return false
+	}
+	r.mu.Lock()
+	fn, ok := r.running[id]
+	delete(r.running, id)
+	r.mu.Unlock()
+	if ok {
+		fn()
+	}
+	return ok
+}
+
+// CancelRequest is the body of a query cancel route.
+type CancelRequest struct {
+	RequestID string `json:"requestId"`
+}
+
+// CancelHandler builds the cancel route handler for a plugin's registry.
+func CancelHandler(registry func(*plugin.RequestContext) (*RequestRegistry, error)) func(*plugin.RequestContext) (any, error) {
+	return func(rc *plugin.RequestContext) (any, error) {
+		reg, err := registry(rc)
+		if err != nil {
+			return nil, err
+		}
+		var body CancelRequest
+		if err := rc.Bind(&body); err != nil {
+			return nil, err
+		}
+		if body.RequestID == "" {
+			return nil, fmt.Errorf("%w: requestId is required", plugin.ErrInvalidInput)
+		}
+		return map[string]bool{"ok": reg.Cancel(body.RequestID)}, nil
+	}
+}

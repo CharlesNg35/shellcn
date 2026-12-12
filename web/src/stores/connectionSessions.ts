@@ -11,6 +11,7 @@ import {
 } from "./sessionLimits";
 import { cleanupConnection } from "./connectionCleanup";
 import { useConnectionStatusStore } from "./connectionStatus";
+import { useCloseGuardsStore } from "./closeGuards";
 import { useStreamChannelsStore } from "./streamChannels";
 import { useWorkspaceStore } from "./workspace";
 import { registerSessionCleanup } from "./session";
@@ -120,8 +121,14 @@ export const useConnectionSessionsStore = defineStore(
     }
 
     function leastRecentlyUsed(keep: string): string | undefined {
+      // A session holding guarded work (an open transaction, unsaved edits) is
+      // never evicted: closing it would silently lose that work.
+      const guards = useCloseGuardsStore();
       const candidates = connectedIds().filter(
-        (id) => id !== keep && id !== ws.activeConnectionId,
+        (id) =>
+          id !== keep &&
+          id !== ws.activeConnectionId &&
+          !guards.reasonsForConnection(id).length,
       );
       const rank = (id: string) => {
         const idx = ws.recent.indexOf(id);

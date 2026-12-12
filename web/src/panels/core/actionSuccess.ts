@@ -7,6 +7,7 @@ import {
 } from "@/api/dataSource";
 import { useNotify } from "@/composables/useNotify";
 import { useDockStore } from "@/stores/dock";
+import { useDialogOpener } from "./closeGuard";
 import { useStreamChannelsStore } from "@/stores/streamChannels";
 import {
   ActionEffectType,
@@ -43,6 +44,7 @@ function resolveTitle(
 
 export function useActionSuccess(runtime: ActionSuccessRuntime) {
   const notify = useNotify();
+  const openDialog = useDialogOpener();
 
   async function run(
     action: Action,
@@ -72,18 +74,18 @@ export function useActionSuccess(runtime: ActionSuccessRuntime) {
         await runTerminalInput(action, effect.terminalInput, result);
         break;
       case ActionEffectType.OpenPanel:
-        runOpenPanel(action, effect.openPanel, result);
+        await runOpenPanel(action, effect.openPanel, result);
         break;
     }
   }
 
   // runOpenPanel opens a dock/dialog panel after the action, resolving the source
   // params against the action result (${response.x}) plus the active context.
-  function runOpenPanel(
+  async function runOpenPanel(
     action: Action,
     effect?: OpenPanelEffect,
     result?: Record<string, unknown>,
-  ): void {
+  ): Promise<void> {
     if (!effect?.source) return;
     const ctx: ResolveContext = {
       ...(runtime.context?.() ?? {}),
@@ -110,7 +112,7 @@ export function useActionSuccess(runtime: ActionSuccessRuntime) {
     };
     const dock = useDockStore();
     if (effect.open === "dialog") {
-      dock.openDialog(runtime.connectionId(), item);
+      await openDialog(runtime.connectionId(), item);
     } else {
       dock.open(runtime.connectionId(), item);
     }

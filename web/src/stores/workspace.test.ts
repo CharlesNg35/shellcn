@@ -14,6 +14,7 @@ import {
   snapshotWorkspace,
 } from "./workspacePersistence";
 import { useDockStore } from "./dock";
+import { closeScope, useCloseGuardsStore } from "./closeGuards";
 
 beforeEach(() => {
   setActivePinia(createPinia());
@@ -125,30 +126,6 @@ describe("workspace store", () => {
       `detail:x${KEEP_ALIVE_WORKBENCH_TABS_MAX + 2}`,
     );
     expect(c.views.some((v) => v.id === "detail:x0")).toBe(false);
-  });
-
-  it("never closes a tab with unsaved changes to make room", () => {
-    const ws = useWorkspaceStore();
-    ws.setDirtyCheck("a", (viewId) => viewId === "detail:x0");
-    for (let i = 0; i < KEEP_ALIVE_WORKBENCH_TABS_MAX + 3; i++)
-      ws.openView("a", detail(`x${i}`));
-    const ids = ws.view("a").views.map((v) => v.id);
-    expect(ids).toContain("detail:x0");
-    expect(ids).not.toContain("detail:x1");
-    expect(ids).toHaveLength(KEEP_ALIVE_WORKBENCH_TABS_MAX);
-  });
-
-  it("keeps a preview tab with unsaved changes instead of replacing it", () => {
-    const ws = useWorkspaceStore();
-    ws.setDirtyCheck("a", (viewId) => viewId === "detail:x1");
-    ws.openPreviewView("a", detail("x1"));
-    ws.openPreviewView("a", detail("x2"));
-    expect(ws.view("a").views.map((v) => v.id)).toEqual([
-      "detail:x1",
-      "detail:x2",
-    ]);
-    expect(ws.view("a").views[0].preview).toBe(false);
-    expect(ws.activeView("a")?.preview).toBe(true);
   });
 
   it("accepts a reordered view list (drag-to-reorder via v-model)", () => {
@@ -270,6 +247,37 @@ describe("workspace tab lifecycle", () => {
     expect(ids).not.toContain("detail:x2");
     expect(notices).toHaveLength(1);
     expect(notices[0].summary).toContain("x2");
+  });
+
+  it("never auto-closes a tab holding guarded work", () => {
+    const ws = useWorkspaceStore();
+    for (let i = 0; i < KEEP_ALIVE_WORKBENCH_TABS_MAX; i++)
+      ws.openView("a", detail(`x${i}`));
+    useCloseGuardsStore().set(
+      closeScope("view", "a", "detail:x0"),
+      "g1",
+      "This tab has unsaved changes.",
+    );
+    ws.openView("a", detail("new"));
+
+    const ids = ws.view("a").views.map((v) => v.id);
+    expect(ids).toContain("detail:x0");
+    expect(ids).not.toContain("detail:x1");
+  });
+
+  it("keeps a guarded preview tab and opens the next preview beside it", () => {
+    const ws = useWorkspaceStore();
+    ws.openPreviewView("a", detail("p1"));
+    useCloseGuardsStore().set(
+      closeScope("view", "a", "detail:p1"),
+      "g1",
+      "This tab has unsaved changes.",
+    );
+    ws.openPreviewView("a", detail("p2"));
+    const views = ws.view("a").views;
+    expect(views.map((v) => v.id)).toEqual(["detail:p1", "detail:p2"]);
+    expect(views[0].preview).toBe(false);
+    expect(views[1].preview).toBe(true);
   });
 
   it("does not replace a pinned preview tab", () => {

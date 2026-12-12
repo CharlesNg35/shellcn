@@ -1,0 +1,209 @@
+import type { Page } from "@playwright/test";
+import { docker, targetContainer } from "./docker";
+import { live } from "./env";
+import {
+  createConnection,
+  expect,
+  openConnection,
+  test,
+  uniqueName,
+} from "./fixtures";
+
+test.describe.configure({ mode: "serial" });
+
+const mongo = live.targets.mongo;
+const readOnly = uniqueName("live-mongo-ro");
+const writable = uniqueName("live-mongo-rw");
+const LABEL = "  leading and trailing  ";
+
+function mongosh(script: string): string {
+  return docker(
+    "exec",
+    targetContainer("mongo"),
+    "mongosh",
+    "--quiet",
+    "-u",
+    mongo.user,
+    "-p",
+    mongo.password,
+    "--authenticationDatabase",
+    "admin",
+    mongo.database,
+    "--eval",
+    script,
+  ).trim();
+}
+
+async function openCollection(page: Page, connection: string, name: string) {
+  await openConnection(page, connection);
+  const tree = page.getByRole("tree");
+  for (const label of ["Databases", "shop"]) {
+    const item = tree.getByRole("treeitem", { name: label, exact: true });
+    await item.first().waitFor();
+    if ((await item.first().getAttribute("aria-expanded")) !== "true") {
+      await item.first().locator("button").first().click();
+    }
+  }
+  await tree.getByRole("treeitem", { name, exact: true }).first().click();
+}
+
+async function runCommand(page: Page, command: string, confirm = false) {
+  const main = page.getByRole("main");
+  await main.getByRole("tab", { name: "Console" }).click();
+  await main.getByRole("textbox", { name: "MongoDB command editor" }).click();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.insertText(command);
+  await main.getByRole("button", { name: "Run command" }).click();
+  if (confirm) {
+    const dialog = page.getByRole("dialog", { name: "Confirm execution" });
+    await dialog.getByRole("button", { name: "Run command" }).click();
+    await expect(dialog).toBeHidden();
+  }
+}
+
+test.beforeAll(async ({ browser }) => {
+  const page = await browser.newPage();
+  const base = {
+    host: mongo.host,
+    port: mongo.port,
+    database: mongo.database,
+    username: mongo.user,
+    password: mongo.password,
+  };
+  await createConnection(page, "MongoDB", readOnly, base);
+  await createConnection(page, "MongoDB", writable, {
+    ...base,
+    read_only: { toggle: false },
+  });
+  await page.close();
+});
+
+test("read-only mode blocks an aggregate that writes with $out", async ({
+  page,
+}) => {
+  await openCollection(page, readOnly, "edge_types");
+  await runCommand(
+    page,
+    '{"aggregate":"edge_types","pipeline":[{"$out":"live_leak"}],"cursor":{}}',
+  );
+  await expect(page.getByRole("main").getByRole("status")).toContainText(
+    "read-only",
+  );
+  await runCommand(page, '{"listCollections":1,"filter":{"name":"live_leak"}}');
+  await expect(page.getByRole("main").getByText("No rows.")).toBeVisible();
+});
+
+test("a find that leaves a cursor open says it is partial", async ({
+  page,
+}) => {
+  await openCollection(page, readOnly, "orders");
+  await runCommand(page, '{"find":"orders"}');
+  await expect(
+    page.locator('[data-test="query-result-limited"]'),
+  ).toContainText("first 101 rows");
+});
+
+test("saving a document from the editor keeps every BSON type", async ({
+  page,
+}) => {
+  await openCollection(page, writable, "edge_types");
+  const main = page.getByRole("main");
+  await main.getByRole("cell", { name: "9007199254740993" }).click();
+  await main.getByRole("tab", { name: "Editor" }).click();
+  const editor = main.getByRole("textbox", { name: "Code editor" });
+  await expect(editor).toContainText('"$numberLong": "9007199254740993"');
+  await expect(editor).toContainText('"ratio": 5.0');
+  await expect(editor).toContainText('"$numberLong": "7"');
+
+  await editor.getByText("trailing", { exact: false }).first().dblclick();
+  await page.keyboard.insertText("edited");
+  await main.getByRole("button", { name: "Save" }).click();
+  await expect(main.getByText("Saved")).toBeVisible();
+  await page
+    .getByRole("tree")
+    .getByRole("treeitem", { name: "edge_types", exact: true })
+    .first()
+    .click();
+
+  await runCommand(
+    page,
+    JSON.stringify({
+      aggregate: "edge_types",
+      pipeline: [
+        { $match: { _id: 1 } },
+        {
+          $project: {
+            _id: 0,
+            big: { $type: "$big" },
+            small: { $type: "$small" },
+            ratio: { $type: "$ratio" },
+            count: { $type: "$count" },
+            price: { $type: "$price" },
+            at: { $type: "$at" },
+            ref: { $type: "$ref" },
+            exact: { $toString: "$big" },
+            text: "$label",
+          },
+        },
+      ],
+      cursor: {},
+    }),
+  );
+  const row = main.getByRole("table").last().getByRole("row").nth(1);
+  await expect(row).toHaveText(
+    /date.*long.*int.*9007199254740993.*decimal.*double.*objectId.*long.*edited/,
+  );
+
+  await runCommand(
+    page,
+    JSON.stringify({
+      update: "edge_types",
+      updates: [{ q: { _id: 1 }, u: { $set: { label: LABEL } } }],
+    }),
+    true,
+  );
+  await expect(
+    page.locator('[data-test="query-result-toolbar"]'),
+  ).toContainText("update");
+});
+
+test("saving over a field someone else added is a conflict", async ({
+  page,
+  issues,
+}) => {
+  issues.allow(/status of 409 \(Conflict\)/);
+  await openCollection(page, writable, "edge_types");
+  const main = page.getByRole("main");
+  await main.getByRole("cell", { name: "9007199254740993" }).click();
+  await main.getByRole("tab", { name: "Editor" }).click();
+  const editor = main.getByRole("textbox", { name: "Code editor" });
+  await expect(editor).toContainText('"$numberLong": "9007199254740993"');
+
+  mongosh("db.edge_types.updateOne({ _id: 1 }, { $set: { added_live: 1 } })");
+  try {
+    await editor.getByText("trailing", { exact: false }).first().dblclick();
+    await page.keyboard.insertText("mine");
+    await main.getByRole("button", { name: "Save" }).click();
+    const conflict = main.locator('[data-test="save-conflict"]');
+    await expect(conflict).toContainText("changed on the server");
+    expect(
+      JSON.parse(
+        mongosh(
+          "const d = db.edge_types.findOne({ _id: 1 }); print(JSON.stringify([d.added_live, d.label]))",
+        ),
+      ),
+    ).toEqual([1, LABEL]);
+
+    await conflict.getByRole("button", { name: "Reload" }).click();
+    await page
+      .getByRole("alertdialog")
+      .getByRole("button", { name: "Discard changes" })
+      .click();
+    await expect(conflict).toBeHidden();
+    await expect(editor).toContainText('"label": "  leading and trailing  "');
+  } finally {
+    mongosh(
+      "db.edge_types.updateOne({ _id: 1 }, { $unset: { added_live: '' } })",
+    );
+  }
+});

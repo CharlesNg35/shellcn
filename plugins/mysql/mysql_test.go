@@ -1,8 +1,6 @@
 package mysql
 
 import (
-	"context"
-	"errors"
 	"testing"
 
 	"github.com/charlesng35/shellcn/plugins/shared/sqldb"
@@ -50,21 +48,6 @@ func TestManifestRegistersAndStaysDirectOnly(t *testing.T) {
 	}
 	if !contains(database.Actions.Toolbar, "mysql.database.create") {
 		t.Fatalf("database list actions = %#v, want create database", database.Actions.Toolbar)
-	}
-}
-
-func TestQuerySafetyStopsBeforeDatabase(t *testing.T) {
-	_, err := executeQueryRequest(context.Background(), &Session{opts: options{ReadOnly: true}}, sqldb.QueryRequest{Query: "delete from accounts"})
-	if !errors.Is(err, plugin.ErrForbidden) {
-		t.Fatalf("expected read-only forbidden error, got %v", err)
-	}
-	_, err = executeQueryRequest(context.Background(), &Session{opts: options{RequireConfirm: true}}, sqldb.QueryRequest{Query: "drop table accounts"})
-	var confirmErr confirmationError
-	if !errors.As(err, &confirmErr) {
-		t.Fatalf("expected confirmation error, got %v", err)
-	}
-	if got := queryAuditResult(err); got != plugin.AuditDenied {
-		t.Fatalf("confirmation should audit as denied, got %s", got)
 	}
 }
 

@@ -465,6 +465,79 @@ tables declare column types/empty states; etc.) — errors block release.
 **Specialized & sandboxed panels:** `code_editor`/`diff`/`query_editor`/`form`/
 `graph`/`trace`/`kv`/`http_client` all stay route-bound with generic payloads (the
 frontend never branches on plugin name); see their `*Config` in `sdk/plugin/ui.go`.
+
+*Concurrent edits in `code_editor`.* A save route that sets
+`CodeEditorConfig.originalKey` gets, next to the edited content, the text the
+editor loaded under that body key. The contract between the route and the editor:
+
+- The route compares the loaded text with the current server state, using the same
+  rendering the editor shows. If the object changed, the route returns `409`
+  (`plugin.ErrConflict`) and writes nothing.
+- A conflict shows a banner with Compare (server vs. yours), Reload (it asks before
+  discarding edits) and Overwrite. Overwrite sends the save again with
+  `force: true`. The route must accept that hard-coded `force` body key and skip the
+  check when it is set.
+- A loaded text that the route cannot parse is invalid input (`400`), never a reason
+  to skip the check.
+- Create and template editors (no `source`) leave `originalKey` empty. They save
+  last-write-wins.
+
+Kubernetes YAML compares the cleaned manifest, which ignores `status` and
+`resourceVersion`, so routine status updates are not conflicts. MongoDB compares
+canonical Extended JSON, so added fields and numeric type changes count as changes,
+and it replaces only while the whole document still equals the loaded one.
+
+*Query editor sessions.* Each `query_editor` tab pins one database connection,
+used and closed only by the tab's own stream, since database connections are not
+safe for concurrent use. `Session.Close` cancels the running request and ends every
+editor stream, and each stream then closes its connection. A closed session refuses
+new connections. This covers disconnect, a config or credential change, and a
+read-only toggle. Result and error frames carry `inTransaction` when the tab left a
+transaction open; MySQL also counts statements run with autocommit off and XA
+transactions, and clears the flag after a deadlock rollback. After `XA PREPARE`
+frames also carry `transactionPrepared`: that transaction survives the session, and
+the editor says so instead of promising a rollback. The editor then shows
+an "Open transaction" tag and registers a close guard (below). It also warns when
+its stream drops (the server rolls the transaction back), and its stream is pinned
+in the live budget while the transaction is open. In read-only mode, PostgreSQL runs each statement inside its own
+`BEGIN READ ONLY … ROLLBACK`, then releases session advisory locks, and rejects
+transaction-control statements. The read-only deny-list of side-effect functions
+(including functions that run a query given as a string, such as `query_to_xml`) is
+best effort: a database role without those privileges is the real guarantee. The
+row limit stops a statement on the server only where the server guarantees that it
+wrote nothing: PostgreSQL's per-statement read-only transaction and a MySQL session
+in read-only mode. Elsewhere the remaining rows are drained and discarded, because a
+function or procedure the statement calls may still write. While that drain runs the
+stream sends `progress` frames: the rows kept so far and `rowsRead`. The editor shows
+those rows with a live "discarding the rest" count, and Cancel stays available. If
+the drain is cancelled or times out, the error frame still carries the kept rows and
+says the statement did not complete. A malformed request
+frame is answered with an error frame. Closing the session closes the client, so a
+stream blocked writing to a stalled peer ends promptly. Cancel routes need the
+`requestId` of the request to stop.
+
+*Close guards.* Every closable host of a connection carries a close scope: a
+workbench view, dock item, dock dialog or top-level tab. Any panel inside can call
+`useCloseGuard(() => reason)`, where the reason is a message, `true` for plain
+unsaved changes, or nothing while closing is harmless. It is the only close guard:
+forms, the code and file editors, the KV editor, staged table edits and the query
+editor (an open transaction only; unsaved query text does not hold its tab) all
+register through it. Every close path consults the guards:
+- Closing a tab or dialog asks first ("Close this tab?"). `useCloseConfirm` resolves
+  whether it closed.
+- Disconnecting asks first ("Disconnect with unsaved work?") and lists the reasons
+  of every host of the connection.
+- Signing out asks first ("Sign out with unsaved work?") and lists the reasons
+  across all connections.
+- Opening a dock dialog over a guarded one asks first.
+- An action that navigates from a detail view back to its list asks first.
+- The workbench tab cap never closes a guarded view, and a guarded preview tab is
+  kept as a regular tab instead of being replaced.
+- The live-session LRU never evicts a connection session that holds a guard.
+
+A panel whose stream must also survive live-budget eviction passes `keepLive` to
+`useStream`.
+
 `canvas` uses a JSON wire protocol via typed SDK structs (`sdk/plugin/canvas`) with
 `ScaleMode` (`resize`/`fit`/`scroll`). `PanelWasm` declares `WasmConfig` (not
 `Source`): read-only route-backed `Assets`, an `Entry`, and a `Bridge` naming

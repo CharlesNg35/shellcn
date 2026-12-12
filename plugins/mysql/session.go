@@ -4,20 +4,20 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"sync"
 	"time"
 
 	mysqldriver "github.com/go-sql-driver/mysql"
+
+	"github.com/charlesng35/shellcn/plugins/shared/sqldb"
 
 	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
 type Session struct {
-	db   *sql.DB
-	opts options
-
-	mu      sync.Mutex
-	running map[string]context.CancelFunc
+	db       *sql.DB
+	opts     options
+	net      plugin.NetTransport
+	requests *sqldb.RequestRegistry
 }
 
 func connect(ctx context.Context, cfg plugin.ConnectConfig) (plugin.Session, error) {
@@ -38,7 +38,7 @@ func connect(ctx context.Context, cfg plugin.ConnectConfig) (plugin.Session, err
 	db.SetMaxIdleConns(opts.MaxConns)
 	db.SetConnMaxIdleTime(5 * time.Minute)
 	db.SetConnMaxLifetime(30 * time.Minute)
-	s := &Session{db: db, opts: opts, running: map[string]context.CancelFunc{}}
+	s := &Session{db: db, opts: opts, net: cfg.Net, requests: sqldb.NewRequestRegistry()}
 	if err := s.HealthCheck(ctx); err != nil {
 		_ = s.Close()
 		return nil, err
@@ -71,39 +71,10 @@ func (s *Session) HealthCheck(ctx context.Context) error {
 }
 
 func (s *Session) Close() error {
-	s.mu.Lock()
-	for id, cancel := range s.running {
-		cancel()
-		delete(s.running, id)
-	}
-	s.mu.Unlock()
+	s.requests.Close()
 	return s.db.Close()
 }
 
 func (s *Session) OpenChannel(context.Context, plugin.ChannelRequest) (plugin.Channel, error) {
 	return nil, plugin.ErrNotSupported
-}
-
-func (s *Session) track(id string, cancel context.CancelFunc) {
-	s.mu.Lock()
-	s.running[id] = cancel
-	s.mu.Unlock()
-}
-
-func (s *Session) untrack(id string) {
-	s.mu.Lock()
-	delete(s.running, id)
-	s.mu.Unlock()
-}
-
-func (s *Session) cancelAll() bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	cancelled := false
-	for id, cancel := range s.running {
-		cancel()
-		delete(s.running, id)
-		cancelled = true
-	}
-	return cancelled
 }

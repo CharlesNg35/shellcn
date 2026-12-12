@@ -17,6 +17,7 @@ import { resolvedPanelConfig, resolvedPanelType } from "../core/variants";
 import ActionBar from "../shared/ActionBar.vue";
 import { badgeClassFor } from "../shared/severity";
 import { isVisible } from "../form/condition";
+import { provideCloseScope } from "../core/closeGuard";
 
 const props = defineProps<{
   connectionId: string;
@@ -26,7 +27,9 @@ const props = defineProps<{
   row: Row;
   actions: Action[];
   pinned?: boolean;
+  closeScope?: string;
 }>();
+provideCloseScope(() => props.closeScope);
 const emit = defineEmits<{
   actionDone: [action: Action, result?: Record<string, unknown>];
   select: [row: Row];

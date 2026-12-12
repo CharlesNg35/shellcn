@@ -45,22 +45,32 @@ async function settle(page: Page): Promise<void> {
 // Saves full-page screenshots of the current state in both themes to
 // tmp/screens/<workstream>/<test>/<name>.<theme>.png, then restores the theme.
 export async function snap(page: Page, name: string): Promise<void> {
-  const info = test.info();
-  const dir = resolve(
-    live.root,
-    "tmp/screens",
-    slug(process.env.LIVE_WORKSTREAM ?? "default"),
-    slug(info.titlePath.slice(1).join(" ")),
-  );
   const original = await currentTheme(page);
   await settle(page);
   for (const theme of ["light", "dark"] as const) {
     await setTheme(page, theme);
-    await page.screenshot({
-      path: resolve(dir, `${slug(name)}.${theme}.png`),
-      fullPage: true,
-      animations: "disabled",
-    });
+    await shoot(page, name, theme);
   }
   await setTheme(page, original);
+}
+
+// Saves the current state in the current theme only, for states such as an
+// open modal that cover the theme toggle.
+export async function snapCurrent(page: Page, name: string): Promise<void> {
+  await settle(page);
+  await shoot(page, name, await currentTheme(page));
+}
+
+async function shoot(page: Page, name: string, theme: Theme): Promise<void> {
+  const dir = resolve(
+    live.root,
+    "tmp/screens",
+    slug(process.env.LIVE_WORKSTREAM ?? "default"),
+    slug(test.info().titlePath.slice(1).join(" ")),
+  );
+  await page.screenshot({
+    path: resolve(dir, `${slug(name)}.${theme}.png`),
+    fullPage: true,
+    animations: "disabled",
+  });
 }
