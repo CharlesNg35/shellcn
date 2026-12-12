@@ -228,6 +228,16 @@ services:
       <<: *health
       test: ["CMD-SHELL", "nc -z 127.0.0.1 3389"]
 
+  rdp-nla:
+    <<: *target
+    profiles: [desktop]
+    build: ./desktop/rdp-nla
+    image: shellcn-live-rdp-nla:latest
+    ports: ["127.0.0.1:${LIVE_RDP_NLA_PORT:-3390}:3389"]
+    healthcheck:
+      <<: *health
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 3389"]
+
   k3s:
     <<: *target
     profiles: [k8s]

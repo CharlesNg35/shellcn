@@ -119,11 +119,12 @@ export const connectionSpecs = {
   },
   rdp: {
     plugin: "rdp",
-    fields: () => ({
+    fields: (m) => ({
       host: t.rdp.host,
       port: t.rdp.port,
       username: t.rdp.user,
       password: t.rdp.password,
+      tls_verification: option(m, "tls_verification", "insecure"),
     }),
   },
   kubernetes: {

@@ -24,6 +24,7 @@ export LIVE_S3_PORT=$((base + 90))
 export LIVE_WEBDAV_PORT=$((base + 91))
 export LIVE_VNC_PORT=$((base + 59))
 export LIVE_RDP_PORT=$((base + 89))
+export LIVE_RDP_NLA_PORT=$((base + 88))
 export LIVE_K8S_PORT=$((base + 43))
 export LIVE_LDAP_PORT=$((base + 38))
 
