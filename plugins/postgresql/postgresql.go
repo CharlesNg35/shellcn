@@ -26,16 +26,18 @@ func (p *Plugin) Manifest() plugin.Manifest {
 		Capabilities:        []plugin.Capability{"sql", "schema", "tables", "data_grid", "query_editor"},
 		SupportedTransports: []plugin.Transport{plugin.TransportDirect},
 		Layout:              plugin.LayoutSidebarTree,
-		Tree:                tree(),
-		Resources:           resources(),
-		Actions:             actions(),
+		Tree:                append(tree(), activityTree()...),
+		Resources:           append(resources(), activityResources()...),
+		Actions:             append(actions(), activityActions()...),
 		Streams: []plugin.Stream{
 			{ID: "postgresql.query", Kind: plugin.StreamQuery, RouteID: "postgresql.query"},
 		},
 	}
 }
 
-func (p *Plugin) Routes() []plugin.Route { return routes() }
+func (p *Plugin) Routes() []plugin.Route {
+	return append(append(routes(), activityRoutes()...), roleRoutes()...)
+}
 
 func (p *Plugin) Connect(ctx context.Context, cfg plugin.ConnectConfig) (plugin.Session, error) {
 	return connect(ctx, cfg)

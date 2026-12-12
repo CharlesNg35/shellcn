@@ -1,0 +1,477 @@
+package postgresql
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+
+	"github.com/charlesng35/shellcn/sdk/plugin"
+)
+
+const (
+	activityKind = "activity"
+	sessionKind  = "session"
+
+	activityRefreshMs = 5000
+)
+
+// signalableBackends are the backend types an operator may cancel or
+// terminate; server processes (checkpointer, walwriter, …) are never offered.
+var signalableBackends = map[string]bool{"client backend": true, "autovacuum worker": true}
+
+func activityRoutes() []plugin.Route {
+	return []plugin.Route{
+		{ID: "postgresql.activity.summary", Method: plugin.MethodGet, Path: "/activity/summary", Permission: "postgresql.activity.read", Risk: plugin.RiskSafe, AuditEvent: "postgresql.activity.summary", Handle: activitySummary},
+		{ID: "postgresql.activity.sessions", Method: plugin.MethodGet, Path: "/activity/sessions", Permission: "postgresql.activity.read", Risk: plugin.RiskSafe, AuditEvent: "postgresql.activity.sessions", Handle: listSessions},
+		{ID: "postgresql.activity.session", Method: plugin.MethodGet, Path: "/activity/sessions/{pid}", Permission: "postgresql.activity.read", Risk: plugin.RiskSafe, AuditEvent: "postgresql.activity.session", Handle: sessionDetail},
+		{ID: "postgresql.activity.session.locks", Method: plugin.MethodGet, Path: "/activity/sessions/{pid}/locks", Permission: "postgresql.activity.read", Risk: plugin.RiskSafe, AuditEvent: "postgresql.activity.session.locks", Handle: sessionLocks},
+		{ID: "postgresql.activity.blocking", Method: plugin.MethodGet, Path: "/activity/blocking", Permission: "postgresql.activity.read", Risk: plugin.RiskSafe, AuditEvent: "postgresql.activity.blocking", Handle: listBlocking},
+		{ID: "postgresql.session.cancel", Method: plugin.MethodPost, Path: "/activity/sessions/{pid}/cancel", Permission: "postgresql.activity.signal", Risk: plugin.RiskDestructive, AuditEvent: "postgresql.session.cancel", Handle: cancelSession},
+		{ID: "postgresql.session.terminate", Method: plugin.MethodPost, Path: "/activity/sessions/{pid}/terminate", Permission: "postgresql.activity.signal", Risk: plugin.RiskPrivileged, AuditEvent: "postgresql.session.terminate", Handle: terminateSession},
+	}
+}
+
+func activityTree() []plugin.TreeGroup {
+	return []plugin.TreeGroup{
+		{Key: "activity", Label: "Server activity", Icon: icon("activity"), Ref: &plugin.ResourceIdentity{Kind: activityKind, Name: "Server activity", UID: activityKind}},
+		{Key: "roles", Label: "Roles", Icon: icon("users"), ResourceKind: roleKind},
+	}
+}
+
+func activityActions() []plugin.Action {
+	canSignal := &plugin.Condition{AllOf: []plugin.Rule{{Field: "canSignal", Op: plugin.OpEq, Value: true}}}
+	params := map[string]string{"pid": "${resource.uid}"}
+	return []plugin.Action{
+		{ID: "postgresql.session.cancel", Label: "Cancel query", Icon: icon("circle-stop"), RouteID: "postgresql.session.cancel", Params: params, Confirm: true, ConfirmText: "Cancel the running query of the selected session(s)? Its transaction is rolled back; the session stays connected.", VisibleWhen: canSignal, Bulk: true},
+		{ID: "postgresql.session.terminate", Label: "Terminate session", Icon: icon("unplug"), RouteID: "postgresql.session.terminate", Params: params, Confirm: true, ConfirmText: "Terminate the selected session(s)? The backend is killed, its transaction is rolled back and the client is disconnected.", VisibleWhen: canSignal, OnSuccess: &plugin.ActionSuccess{Navigate: plugin.NavigateList}, Bulk: true},
+	}
+}
+
+func activityResources() []plugin.ResourceType {
+	return []plugin.ResourceType{activityResource(), sessionResource(), roleResource()}
+}
+
+func sessionActionIDs() []string {
+	return []string{"postgresql.session.cancel", "postgresql.session.terminate"}
+}
+
+func activityResource() plugin.ResourceType {
+	return plugin.ResourceType{
+		Kind: activityKind, Title: "Server activity",
+		List:    plugin.DataSource{RouteID: "postgresql.activity.sessions"},
+		Columns: sessionColumns(),
+		Detail: plugin.DetailView{
+			Header: plugin.HeaderSpec{Title: "Server activity"},
+			Tabs: []plugin.Panel{
+				{Key: "active", Label: "Active sessions", Icon: icon("activity"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "postgresql.activity.sessions", Params: map[string]string{"state": "active"}}, Config: sessionsTableConfig("No active sessions. Idle connections are listed under All sessions.")},
+				{Key: "sessions", Label: "All sessions", Icon: icon("list"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "postgresql.activity.sessions"}, Config: sessionsTableConfig("No sessions visible.")},
+				{Key: "blocking", Label: "Blocking", Icon: icon("lock"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "postgresql.activity.blocking"}, Config: blockingTableConfig()},
+				{Key: "summary", Label: "Summary", Icon: icon("gauge"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "postgresql.activity.summary"}, Config: activitySummaryConfig()},
+			},
+		},
+	}
+}
+
+func sessionResource() plugin.ResourceType {
+	pid := map[string]string{"pid": "${resource.uid}"}
+	return plugin.ResourceType{
+		Kind: sessionKind, Title: "Sessions",
+		List:    plugin.DataSource{RouteID: "postgresql.activity.sessions"},
+		Columns: sessionColumns(),
+		Actions: plugin.ResourceActions{Row: sessionActionIDs(), Detail: sessionActionIDs()},
+		Detail: plugin.DetailView{
+			Header: plugin.HeaderSpec{Title: "Session ${resource.name}"},
+			Tabs: []plugin.Panel{
+				{Key: "overview", Label: "Overview", Icon: icon("info"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "postgresql.activity.session", Params: pid}, Config: sessionDetailConfig()},
+				{Key: "locks", Label: "Locks", Icon: icon("lock"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "postgresql.activity.session.locks", Params: pid}, Config: plugin.TableConfig{Columns: lockColumns(), EmptyText: "This session holds or waits on no locks.", Exportable: true, RefreshIntervalMs: activityRefreshMs}},
+			},
+		},
+	}
+}
+
+func sessionsTableConfig(empty string) plugin.TableConfig {
+	return plugin.TableConfig{Columns: sessionColumns(), RowActionIDs: sessionActionIDs(), EmptyText: empty, Exportable: true, RefreshIntervalMs: activityRefreshMs}
+}
+
+func blockingTableConfig() plugin.TableConfig {
+	return plugin.TableConfig{
+		Columns: []plugin.Column{
+			{Key: "pid", Label: "Blocking PID", Type: plugin.ColumnNumber, Sortable: true},
+			{Key: "user", Label: "Blocking user", Sortable: true},
+			{Key: "state", Label: "Blocking state", Type: plugin.ColumnBadge, Severities: stateSeverities()},
+			{Key: "query", Label: "Blocking query"},
+			{Key: "waiting_pid", Label: "Waiting PID", Type: plugin.ColumnNumber, Sortable: true},
+			{Key: "waiting_user", Label: "Waiting user"},
+			{Key: "waiting_seconds", Label: "Waiting for", Type: plugin.ColumnDuration, Sortable: true},
+			{Key: "waiting_query", Label: "Waiting query"},
+		},
+		RowActionIDs:      sessionActionIDs(),
+		EmptyText:         "No session is waiting on a lock.",
+		Exportable:        true,
+		RefreshIntervalMs: activityRefreshMs,
+	}
+}
+
+func stateSeverities() map[string]plugin.Severity {
+	return map[string]plugin.Severity{
+		"active":                        plugin.SeveritySuccess,
+		"idle":                          plugin.SeveritySecondary,
+		"idle in transaction":           plugin.SeverityWarn,
+		"idle in transaction (aborted)": plugin.SeverityDanger,
+		"fastpath function call":        plugin.SeverityInfo,
+		"disabled":                      plugin.SeverityInfo,
+	}
+}
+
+func sessionColumns() []plugin.Column {
+	return []plugin.Column{
+		{Key: "pid", Label: "PID", Type: plugin.ColumnNumber, Sortable: true},
+		{Key: "user", Label: "User", Sortable: true},
+		{Key: "database", Label: "Database", Sortable: true},
+		{Key: "state", Label: "State", Type: plugin.ColumnBadge, Sortable: true, Severities: stateSeverities()},
+		{Key: "query_seconds", Label: "Running for", Type: plugin.ColumnDuration, Sortable: true},
+		{Key: "xact_seconds", Label: "Transaction age", Type: plugin.ColumnDuration, Sortable: true},
+		{Key: "wait", Label: "Waiting on", Sortable: true},
+		{Key: "blocked_by", Label: "Blocked by"},
+		{Key: "blocking", Label: "Blocking", Type: plugin.ColumnNumber, Sortable: true},
+		{Key: "query", Label: "Query"},
+		{Key: "application", Label: "Application", Sortable: true},
+		{Key: "client", Label: "Client", Sortable: true},
+		{Key: "backend_type", Label: "Backend", Sortable: true},
+		{Key: "backend_start", Label: "Connected", Type: plugin.ColumnRelativeTime, Sortable: true},
+	}
+}
+
+func lockColumns() []plugin.Column {
+	return []plugin.Column{
+		{Key: "locktype", Label: "Lock type", Sortable: true},
+		{Key: "mode", Label: "Mode", Sortable: true},
+		{Key: "granted", Label: "Granted", Type: plugin.ColumnBool},
+		{Key: "relation", Label: "Relation", Sortable: true},
+		{Key: "database", Label: "Database"},
+		{Key: "transaction", Label: "Transaction"},
+		{Key: "waitstart", Label: "Waiting since", Type: plugin.ColumnRelativeTime},
+	}
+}
+
+func sessionDetailConfig() plugin.ObjectDetailConfig {
+	return plugin.ObjectDetailConfig{
+		RawToggle: true,
+		Sections: []plugin.ObjectDetailSection{
+			{Title: "Session", Fields: []plugin.ObjectDetailField{
+				{Key: "pid", Label: "PID", Copy: true},
+				{Key: "user", Label: "User"},
+				{Key: "database", Label: "Database"},
+				{Key: "application", Label: "Application"},
+				{Key: "client", Label: "Client", Copy: true},
+				{Key: "backend_type", Label: "Backend"},
+				{Key: "backend_start", Label: "Connected", Type: plugin.ColumnDateTime},
+			}},
+			{Title: "Activity", Fields: []plugin.ObjectDetailField{
+				{Key: "state", Label: "State", Type: plugin.ColumnBadge},
+				{Key: "query_seconds", Label: "Running for", Type: plugin.ColumnDuration},
+				{Key: "xact_seconds", Label: "Transaction age", Type: plugin.ColumnDuration},
+				{Key: "state_change", Label: "State changed", Type: plugin.ColumnDateTime},
+				{Key: "wait", Label: "Waiting on"},
+				{Key: "blocked_by", Label: "Blocked by"},
+				{Key: "blocking", Label: "Blocking", Type: plugin.ColumnNumber},
+			}},
+			{Title: "Query", Fields: []plugin.ObjectDetailField{
+				{Key: "query", Label: "Query", Copy: true},
+			}},
+		},
+	}
+}
+
+func activitySummaryConfig() plugin.ObjectDetailConfig {
+	return plugin.ObjectDetailConfig{
+		Sections: []plugin.ObjectDetailSection{
+			{Title: "Connections", Fields: []plugin.ObjectDetailField{
+				{Key: "total", Label: "Client sessions", Type: plugin.ColumnNumber},
+				{Key: "max_connections", Label: "Max connections", Type: plugin.ColumnNumber},
+				{Key: "usage", Label: "Usage", Type: plugin.ColumnPercent},
+				{Key: "active", Label: "Active", Type: plugin.ColumnNumber},
+				{Key: "idle", Label: "Idle", Type: plugin.ColumnNumber},
+				{Key: "idle_in_transaction", Label: "Idle in transaction", Type: plugin.ColumnNumber},
+				{Key: "waiting_on_locks", Label: "Waiting on locks", Type: plugin.ColumnNumber},
+			}},
+			{Title: "Longest running", Fields: []plugin.ObjectDetailField{
+				{Key: "longest_query_seconds", Label: "Query", Type: plugin.ColumnDuration},
+				{Key: "longest_xact_seconds", Label: "Transaction", Type: plugin.ColumnDuration},
+			}},
+		},
+	}
+}
+
+const sessionSelect = `
+SELECT a.pid, a.usename AS "user", a.datname AS database, a.application_name AS application,
+       CASE WHEN a.client_addr IS NOT NULL THEN host(a.client_addr) || ':' || a.client_port
+            WHEN a.client_port = -1 THEN 'local socket' END AS client,
+       a.backend_type, a.state,
+       CASE WHEN a.wait_event IS NOT NULL THEN a.wait_event_type || ': ' || a.wait_event END AS wait,
+       array_to_string(pg_blocking_pids(a.pid), ', ') AS blocked_by,
+       CASE WHEN a.state = 'active' THEN EXTRACT(EPOCH FROM clock_timestamp() - a.query_start)::float8 END AS query_seconds,
+       EXTRACT(EPOCH FROM clock_timestamp() - a.xact_start)::float8 AS xact_seconds,
+       a.backend_start, a.state_change, a.query,
+       a.pid = pg_backend_pid() AS own
+FROM pg_stat_activity a`
+
+func sessionFilter(state string) (string, error) {
+	switch state {
+	case "":
+		return "", nil
+	case "active":
+		return ` WHERE a.backend_type = 'client backend' AND a.state IS DISTINCT FROM 'idle' AND a.pid <> pg_backend_pid()`, nil
+	default:
+		return "", fmt.Errorf("%w: state must be empty or active", plugin.ErrInvalidInput)
+	}
+}
+
+func listSessions(rc *plugin.RequestContext) (any, error) {
+	where, err := sessionFilter(paramOf(rc, "state"))
+	if err != nil {
+		return nil, err
+	}
+	s, err := pgSession(rc)
+	if err != nil {
+		return nil, err
+	}
+	pool, err := s.poolFor(rc.Ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	rows, err := queryRows(rc.Ctx, pool, s.opts.QueryTimeout, sessionSelect+where+`
+ORDER BY (a.state = 'active') DESC NULLS LAST, a.query_start NULLS LAST, a.pid`, nil)
+	if err != nil {
+		return nil, err
+	}
+	annotateSessions(rows, s.opts.ReadOnly)
+	return pageRows(rc, rows)
+}
+
+func sessionDetail(rc *plugin.RequestContext) (any, error) {
+	pid, err := pidParam(rc)
+	if err != nil {
+		return nil, err
+	}
+	s, err := pgSession(rc)
+	if err != nil {
+		return nil, err
+	}
+	pool, err := s.poolFor(rc.Ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	rows, err := queryRows(rc.Ctx, pool, s.opts.QueryTimeout, sessionSelect, nil)
+	if err != nil {
+		return nil, err
+	}
+	annotateSessions(rows, s.opts.ReadOnly)
+	for _, r := range rows {
+		if intValue(r["pid"]) == pid {
+			return r, nil
+		}
+	}
+	return nil, fmt.Errorf("%w: session %d has ended", plugin.ErrNotFound, pid)
+}
+
+func sessionLocks(rc *plugin.RequestContext) (any, error) {
+	pid, err := pidParam(rc)
+	if err != nil {
+		return nil, err
+	}
+	s, pool, err := dbPool(rc)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := queryRows(rc.Ctx, pool, s.opts.QueryTimeout, `
+SELECT l.locktype, l.mode, l.granted,
+       COALESCE(c.relname, l.relation::text) AS relation,
+       d.datname AS database,
+       COALESCE(l.transactionid::text, l.virtualxid) AS transaction,
+       l.waitstart
+FROM pg_locks l
+LEFT JOIN pg_class c ON c.oid = l.relation
+LEFT JOIN pg_database d ON d.oid = l.database
+WHERE l.pid = $1
+ORDER BY l.granted, l.locktype, l.mode`, []any{pid})
+	if err != nil {
+		return nil, err
+	}
+	for i, r := range rows {
+		r["_id"] = strconv.Itoa(i)
+	}
+	return pageRows(rc, rows)
+}
+
+func listBlocking(rc *plugin.RequestContext) (any, error) {
+	s, err := pgSession(rc)
+	if err != nil {
+		return nil, err
+	}
+	pool, err := s.poolFor(rc.Ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	rows, err := queryRows(rc.Ctx, pool, s.opts.QueryTimeout, `
+SELECT b.pid, b.usename AS "user", b.state, b.query, b.backend_type,
+       w.pid AS waiting_pid, w.usename AS waiting_user, w.query AS waiting_query,
+       EXTRACT(EPOCH FROM clock_timestamp() - w.state_change)::float8 AS waiting_seconds,
+       b.pid = pg_backend_pid() AS own
+FROM pg_stat_activity w
+CROSS JOIN LATERAL unnest(pg_blocking_pids(w.pid)) AS blocker(pid)
+JOIN pg_stat_activity b ON b.pid = blocker.pid
+ORDER BY waiting_seconds DESC NULLS LAST, b.pid, w.pid`, nil)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range rows {
+		pid := intValue(r["pid"])
+		r["_id"] = fmt.Sprintf("%d>%d", pid, intValue(r["waiting_pid"]))
+		r["ref"] = sessionRef(pid)
+		r["canSignal"] = canSignal(r, s.opts.ReadOnly)
+		delete(r, "own")
+	}
+	return pageRows(rc, rows)
+}
+
+func activitySummary(rc *plugin.RequestContext) (any, error) {
+	s, err := pgSession(rc)
+	if err != nil {
+		return nil, err
+	}
+	pool, err := s.poolFor(rc.Ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	rows, err := queryRows(rc.Ctx, pool, s.opts.QueryTimeout, `
+SELECT count(*) AS total,
+       current_setting('max_connections')::int AS max_connections,
+       round(100.0 * count(*) / current_setting('max_connections')::int, 1)::float8 AS usage,
+       count(*) FILTER (WHERE a.state = 'active') AS active,
+       count(*) FILTER (WHERE a.state = 'idle') AS idle,
+       count(*) FILTER (WHERE a.state LIKE 'idle in transaction%') AS idle_in_transaction,
+       count(*) FILTER (WHERE a.wait_event_type = 'Lock') AS waiting_on_locks,
+       EXTRACT(EPOCH FROM max(clock_timestamp() - a.query_start) FILTER (WHERE a.state = 'active' AND a.pid <> pg_backend_pid()))::float8 AS longest_query_seconds,
+       EXTRACT(EPOCH FROM max(clock_timestamp() - a.xact_start) FILTER (WHERE a.pid <> pg_backend_pid()))::float8 AS longest_xact_seconds
+FROM pg_stat_activity a
+WHERE a.backend_type = 'client backend'`, nil)
+	if err != nil {
+		return nil, err
+	}
+	if len(rows) == 0 {
+		return nil, plugin.ErrNotFound
+	}
+	return rows[0], nil
+}
+
+func cancelSession(rc *plugin.RequestContext) (any, error) {
+	return signalSession(rc, "pg_cancel_backend")
+}
+
+func terminateSession(rc *plugin.RequestContext) (any, error) {
+	return signalSession(rc, "pg_terminate_backend")
+}
+
+// signalSession runs a fixed backend-signal function; fn is never user input.
+func signalSession(rc *plugin.RequestContext, fn string) (any, error) {
+	s, err := pgSession(rc)
+	if err != nil {
+		return nil, err
+	}
+	if err := ensureWritable(s); err != nil {
+		return nil, err
+	}
+	pid, err := pidParam(rc)
+	if err != nil {
+		return nil, err
+	}
+	pool, err := s.poolFor(rc.Ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	rows, err := queryRows(rc.Ctx, pool, s.opts.QueryTimeout, `
+SELECT `+fn+`(a.pid) AS signalled
+FROM pg_stat_activity a
+WHERE a.pid = $1 AND a.backend_type = ANY($2) AND a.pid <> pg_backend_pid()`, []any{pid, signalableBackendList()})
+	if err != nil {
+		return nil, err
+	}
+	if len(rows) == 0 {
+		return nil, fmt.Errorf("%w: session %d has ended or cannot be signalled", plugin.ErrNotFound, pid)
+	}
+	if ok, _ := rows[0]["signalled"].(bool); !ok {
+		return nil, fmt.Errorf("%w: the server refused to signal session %d", plugin.ErrForbidden, pid)
+	}
+	return actionResult{OK: true}, nil
+}
+
+func signalableBackendList() []string {
+	out := make([]string, 0, len(signalableBackends))
+	for k := range signalableBackends {
+		out = append(out, k)
+	}
+	return out
+}
+
+func pidParam(rc *plugin.RequestContext) (int64, error) {
+	pid, err := strconv.ParseInt(strings.TrimSpace(paramOf(rc, "pid")), 10, 32)
+	if err != nil || pid <= 0 {
+		return 0, fmt.Errorf("%w: pid must be a positive backend process id", plugin.ErrInvalidInput)
+	}
+	return pid, nil
+}
+
+// annotateSessions adds identity, navigation and gating fields, and counts how
+// many sessions each backend blocks so a lock pile-up's root stands out.
+func annotateSessions(rows []plugin.TableRow, readOnly bool) {
+	blocking := map[int64]int{}
+	for _, r := range rows {
+		for _, part := range strings.Split(fmt.Sprint(r["blocked_by"]), ",") {
+			if pid, err := strconv.ParseInt(strings.TrimSpace(part), 10, 64); err == nil {
+				blocking[pid]++
+			}
+		}
+	}
+	for _, r := range rows {
+		pid := intValue(r["pid"])
+		r["_id"] = strconv.FormatInt(pid, 10)
+		r["ref"] = sessionRef(pid)
+		r["blocking"] = blocking[pid]
+		r["canSignal"] = canSignal(r, readOnly)
+		if s, ok := r["blocked_by"].(string); ok && s == "" {
+			r["blocked_by"] = nil
+		}
+		delete(r, "own")
+	}
+}
+
+func canSignal(r plugin.TableRow, readOnly bool) bool {
+	if readOnly {
+		return false
+	}
+	if own, _ := r["own"].(bool); own {
+		return false
+	}
+	return signalableBackends[fmt.Sprint(r["backend_type"])]
+}
+
+func sessionRef(pid int64) plugin.ResourceIdentity {
+	id := strconv.FormatInt(pid, 10)
+	return plugin.ResourceIdentity{Kind: sessionKind, Name: id, UID: id}
+}
+
+func intValue(v any) int64 {
+	switch n := v.(type) {
+	case int:
+		return int64(n)
+	case int32:
+		return int64(n)
+	case int64:
+		return n
+	case float64:
+		return int64(n)
+	}
+	i, _ := strconv.ParseInt(fmt.Sprint(v), 10, 64)
+	return i
+}
