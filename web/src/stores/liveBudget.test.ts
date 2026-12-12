@@ -86,6 +86,35 @@ describe("live session budget", () => {
     await nextTick();
     expect(evicted).toEqual(["k0", "k1", "k2"]);
     expect(localStorage.getItem("shellcn:live-session-budget")).toBe("2");
+    expect(notices).toHaveLength(1);
+    expect(notices[0].summary).toBe(
+      "Disconnected 3 live sessions to save resources",
+    );
+    expect(notices[0].detail).toContain("“Tab 0”, “Tab 1”, “Tab 2”");
+  });
+
+  it("keeps every holder's protection when a session reconnects", () => {
+    const evicted: string[] = [];
+    const budget = useLiveBudgetStore();
+    budget.limit = 2;
+    const evict = (key: string) => () => evicted.push(key);
+    budget.register("shared", { title: "Shared", evict: evict("shared") });
+    budget.setVisible("shared", "a", true);
+    budget.setPinned("shared", "b", true);
+
+    budget.unregister("shared");
+    budget.register("shared", { title: "Shared", evict: evict("shared") });
+    budget.setVisible("shared", "a", false);
+
+    budget.register("x", { title: "X", evict: evict("x") });
+    budget.register("y", { title: "Y", evict: evict("y") });
+    expect(evicted).toEqual(["x"]);
+
+    budget.forget("shared");
+    budget.register("shared", { title: "Shared", evict: evict("shared") });
+    budget.register("z", { title: "Z", evict: evict("z") });
+    budget.register("w", { title: "W", evict: evict("w") });
+    expect(evicted).toEqual(["x", "y", "shared"]);
   });
 
   it("forgets unregistered sessions", () => {

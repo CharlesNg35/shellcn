@@ -301,7 +301,7 @@ export const useStreamChannelsStore = defineStore("streamChannels", () => {
     channel.buffer.clear();
     delete statuses[key];
     delete reasons[key];
-    budget.unregister(key);
+    budget.forget(key);
   }
 
   function setPreferredTerminalTarget(baseKey: string, suffix: string): void {

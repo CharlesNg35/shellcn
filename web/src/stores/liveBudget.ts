@@ -14,12 +14,15 @@ export interface LiveEntryOptions {
   evict: () => void;
 }
 
+interface Presence {
+  visible: Set<unknown>;
+  pinned: Set<unknown>;
+}
+
 interface LiveEntry {
   title: string;
   evict: () => void;
   lastUsed: number;
-  visible: Set<unknown>;
-  pinned: Set<unknown>;
 }
 
 export function clampLiveBudget(value: unknown): number {
@@ -47,6 +50,9 @@ export const useLiveBudgetStore = defineStore("liveBudget", () => {
     },
   });
   const entries = new Map<string, LiveEntry>();
+  // Presence outlives a registration: a socket that drops and reconnects keeps
+  // every holder's visible/pinned protection, not just the reconnecting one's.
+  const presence = new Map<string, Presence>();
   const count = ref(0);
   let clock = 0;
 
@@ -70,8 +76,6 @@ export const useLiveBudgetStore = defineStore("liveBudget", () => {
         title: options.title || "Live session",
         evict: options.evict,
         lastUsed: tick(),
-        visible: new Set(),
-        pinned: new Set(),
       });
     }
     sync();
@@ -82,23 +86,46 @@ export const useLiveBudgetStore = defineStore("liveBudget", () => {
     if (entries.delete(key)) sync();
   }
 
+  function forget(key: string): void {
+    unregister(key);
+    presence.delete(key);
+  }
+
+  function presenceOf(key: string): Presence {
+    let p = presence.get(key);
+    if (!p) {
+      p = { visible: new Set(), pinned: new Set() };
+      presence.set(key, p);
+    }
+    return p;
+  }
+
+  function prune(key: string): void {
+    const p = presence.get(key);
+    if (p && !p.visible.size && !p.pinned.size) presence.delete(key);
+  }
+
+  function isProtected(key: string): boolean {
+    const p = presence.get(key);
+    return Boolean(p && (p.visible.size || p.pinned.size));
+  }
+
   function has(key: string): boolean {
     return entries.has(key);
   }
 
   function setVisible(key: string, holder: unknown, visible: boolean): void {
+    if (visible) presenceOf(key).visible.add(holder);
+    else presence.get(key)?.visible.delete(holder);
+    prune(key);
     const entry = entries.get(key);
-    if (!entry) return;
-    if (visible) entry.visible.add(holder);
-    else entry.visible.delete(holder);
-    entry.lastUsed = tick();
+    if (entry) entry.lastUsed = tick();
   }
 
   function setPinned(key: string, holder: unknown, pinned: boolean): void {
-    const entry = entries.get(key);
-    if (!entry) return;
-    if (pinned) entry.pinned.add(holder);
-    else entry.pinned.delete(holder);
+    if (pinned) presenceOf(key).pinned.add(holder);
+    else presence.get(key)?.pinned.delete(holder);
+    prune(key);
   }
 
   function setTitle(key: string, title: string | undefined): void {
@@ -110,34 +137,47 @@ export const useLiveBudgetStore = defineStore("liveBudget", () => {
     let best: [string, LiveEntry] | undefined;
     for (const candidate of entries) {
       const [key, entry] = candidate;
-      if (key === protect || entry.visible.size || entry.pinned.size) continue;
+      if (key === protect || isProtected(key)) continue;
       if (!best || entry.lastUsed < best[1].lastUsed) best = candidate;
     }
     return best;
   }
 
   function enforce(protect?: string): void {
-    while (entries.size > limit.value) {
-      const next = victim(protect);
-      if (!next) return;
-      const [key, entry] = next;
-      entries.delete(key);
-      sync();
-      try {
+    const evicted: string[] = [];
+    try {
+      while (entries.size > limit.value) {
+        const next = victim(protect);
+        if (!next) return;
+        const [key, entry] = next;
+        entries.delete(key);
+        sync();
+        evicted.push(entry.title);
         entry.evict();
-      } finally {
-        announceLifecycle({
-          summary: `Disconnected “${entry.title}” to save resources`,
-          detail: `At most ${limit.value} live sessions stay connected. Open the tab and choose Reconnect to resume it.`,
-        });
       }
+    } finally {
+      announceEvictions(evicted);
     }
+  }
+
+  function announceEvictions(titles: string[]): void {
+    if (!titles.length) return;
+    const detail = `At most ${limit.value} live sessions stay connected. Open the tab and choose Reconnect to resume it.`;
+    announceLifecycle(
+      titles.length === 1
+        ? { summary: `Disconnected “${titles[0]}” to save resources`, detail }
+        : {
+            summary: `Disconnected ${titles.length} live sessions to save resources`,
+            detail: `${titles.map((t) => `“${t}”`).join(", ")}. ${detail}`,
+          },
+    );
   }
 
   watch(limit, () => enforce());
 
   function reset(): void {
     entries.clear();
+    presence.clear();
     sync();
   }
 
@@ -148,6 +188,7 @@ export const useLiveBudgetStore = defineStore("liveBudget", () => {
     count,
     register,
     unregister,
+    forget,
     has,
     setVisible,
     setPinned,

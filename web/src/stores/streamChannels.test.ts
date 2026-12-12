@@ -254,4 +254,26 @@ describe("stream channel lifecycle", () => {
     store.ensure("c:b", () => again);
     expect(store.status("c:b")).toBe("connecting");
   });
+
+  it("keeps sibling holders' protection across an error and reconnect", () => {
+    const budget = useLiveBudgetStore();
+    budget.limit = 2;
+    const store = useStreamChannelsStore();
+    const shared = new FakeSocket();
+    store.ensure("c:shared", () => shared, { title: "Shared" });
+    store.setVisible("c:shared", "dashboard", true);
+    store.setVisible("c:shared", "detail", true);
+
+    shared.emit("error");
+    const reopened = new FakeSocket();
+    store.reopen("c:shared", () => reopened);
+    store.setVisible("c:shared", "detail", false);
+
+    const others = [new FakeSocket(), new FakeSocket()];
+    store.ensure("c:x", () => others[0], { title: "X" });
+    store.ensure("c:y", () => others[1], { title: "Y" });
+
+    expect(reopened.closed).toBe(false);
+    expect(store.status("c:x")).toBe("evicted");
+  });
 });
