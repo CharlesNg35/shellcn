@@ -224,6 +224,20 @@ func TestRedactRowsByColumnPattern(t *testing.T) {
 	}
 }
 
+func TestDefaultRedactionMatchesSecretsNotSessionSettings(t *testing.T) {
+	patterns := DefaultRedactColumnPatterns()
+	for _, column := range []string{"session", "session_id", "sessionid", "session_key", "session_token", "session_data", "PHPSESSID", "auth_cookie"} {
+		if !RedactColumn(column, patterns) {
+			t.Errorf("%q is not redacted", column)
+		}
+	}
+	for _, column := range []string{"@@session.transaction_read_only", "@@SESSION.sql_mode", "session_user", "last_session_at", "sessions_count"} {
+		if RedactColumn(column, patterns) {
+			t.Errorf("%q is redacted", column)
+		}
+	}
+}
+
 func TestDisplayValueFormatsBinaryIDs(t *testing.T) {
 	raw := []byte{32, 90, 17, 95, 100, 227, 74, 220, 141, 56, 74, 239, 117, 197, 139, 249}
 	if got := DisplayValue("id", raw); got != "205a115f-64e3-4adc-8d38-4aef75c58bf9" {
