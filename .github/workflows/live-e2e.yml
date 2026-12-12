@@ -38,7 +38,8 @@ jobs:
 
   live:
     needs: build
-    runs-on: ubuntu-latest
+    # Playwright has no browser builds for the ubuntu-latest (26.04) image yet.
+    runs-on: ubuntu-24.04
     timeout-minutes: ${{ (matrix.profile == 'k8s' || matrix.profile == 'desktop' || matrix.profile == 'containers') && 45 || 30 }}
     strategy:
       fail-fast: false
