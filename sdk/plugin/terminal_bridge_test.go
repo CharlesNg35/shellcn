@@ -2,6 +2,7 @@ package plugin_test
 
 import (
 	"context"
+	"errors"
 	"io"
 	"strings"
 	"testing"
@@ -68,6 +69,16 @@ func (p *pipeClient) send(t *testing.T, s string) {
 	t.Helper()
 	if _, err := p.inW.Write([]byte(s)); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// sendAll writes frames without a test handle, for use from a goroutine when
+// the bridge may stop reading.
+func (p *pipeClient) sendAll(frames ...string) {
+	for _, f := range frames {
+		if _, err := p.inW.Write([]byte(f)); err != nil {
+			return
+		}
 	}
 }
 
@@ -168,5 +179,96 @@ func TestServeTerminalReturnsNilOnUpstreamEOF(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("ServeTerminal did not return on upstream EOF")
+	}
+}
+
+// echoUpstream behaves like a line editor: every keystroke it accepts is echoed
+// through the bridge's output, so it blocks while output is paused.
+type echoUpstream struct {
+	out  io.Writer
+	seen chan string
+}
+
+func (e echoUpstream) Write(p []byte) (int, error) {
+	if _, err := e.out.Write(p); err != nil {
+		return 0, err
+	}
+	e.seen <- string(p)
+	return len(p), nil
+}
+
+func TestTerminalBridgeReadsControlsWhileUpstreamBlocks(t *testing.T) {
+	client := newPipeClient()
+	defer client.cancel()
+	bridge := plugin.NewTerminalBridge(client, nil)
+	upstream := echoUpstream{out: bridge.Output(), seen: make(chan string, 4)}
+	go func() { _ = bridge.CopyInput(upstream) }()
+
+	go client.sendAll("\x00{\"type\":\"pause\"}", "a", "b", "\x00{\"type\":\"resume\"}")
+	for _, want := range []string{"a", "b"} {
+		select {
+		case got := <-upstream.seen:
+			if got != want {
+				t.Fatalf("keystroke = %q, want %q", got, want)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatalf("resume was never read while the upstream was blocked on %q", want)
+		}
+	}
+}
+
+func TestTerminalBridgeResizeDoesNotBlockInput(t *testing.T) {
+	client := newPipeClient()
+	defer client.cancel()
+	unblock := make(chan struct{})
+	defer close(unblock)
+	bridge := plugin.NewTerminalBridge(client, func(int, int) { <-unblock })
+	input := make(keystrokes, 1)
+	go func() { _ = bridge.CopyInput(input) }()
+
+	go client.sendAll(
+		"\x00{\"type\":\"resize\",\"cols\":80,\"rows\":24}",
+		"\x00{\"type\":\"resize\",\"cols\":90,\"rows\":24}",
+		"k",
+	)
+	select {
+	case got := <-input:
+		if got != "k" {
+			t.Fatalf("keystroke = %q", got)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("a slow resize blocked keystrokes")
+	}
+}
+
+type stuckUpstream struct{ release chan struct{} }
+
+func (s stuckUpstream) Write(p []byte) (int, error) {
+	<-s.release
+	return len(p), nil
+}
+
+func TestTerminalBridgeBoundsInputBacklog(t *testing.T) {
+	client := newPipeClient()
+	defer client.cancel()
+	upstream := stuckUpstream{release: make(chan struct{})}
+	defer close(upstream.release)
+	bridge := plugin.NewTerminalBridge(client, nil)
+	done := make(chan error, 1)
+	go func() { done <- bridge.CopyInput(upstream) }()
+
+	chunk := strings.Repeat("x", 32<<10)
+	go func() {
+		for i := 0; i < plugin.MaxTerminalInputBacklog/len(chunk)+2; i++ {
+			client.sendAll(chunk)
+		}
+	}()
+	select {
+	case err := <-done:
+		if !errors.Is(err, plugin.ErrTerminalInputBacklog) {
+			t.Fatalf("CopyInput = %v, want ErrTerminalInputBacklog", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("input buffered without bound")
 	}
 }

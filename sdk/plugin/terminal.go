@@ -58,10 +58,21 @@ func ParseResizeControl(frame []byte) (cols, rows int, ok bool) {
 	return msg.Size()
 }
 
+// MaxTerminalInputBacklog bounds keystrokes the bridge holds while the upstream
+// is not accepting input. A client that exceeds it ends the stream with
+// ErrTerminalInputBacklog rather than growing memory without limit.
+const MaxTerminalInputBacklog = 4 << 20
+
+var ErrTerminalInputBacklog = errors.New("terminal input backlog exceeded")
+
 // TerminalBridge is the browser side of an interactive terminal: it splits
 // keystrokes from control frames and applies the panel's flow control, pausing
 // output while the browser's terminal is still rendering a backlog. A paused
 // Output blocks, so the upstream read stalls and backpressure reaches the PTY.
+//
+// Control frames are applied as soon as they arrive, never queued behind a
+// keystroke: an upstream that echoes input (a line editor, a PTY) blocks on the
+// paused output, and "resume" must still get through.
 type TerminalBridge struct {
 	client ClientStream
 	resize func(cols, rows int)
@@ -69,7 +80,9 @@ type TerminalBridge struct {
 }
 
 // NewTerminalBridge wires client to an upstream; resize may be nil when the
-// upstream has no adjustable size.
+// upstream has no adjustable size. resize runs on its own goroutine and only
+// the latest size is kept, so it may block (for example on a lock held by a
+// paused writer) without stalling input.
 func NewTerminalBridge(client ClientStream, resize func(cols, rows int)) *TerminalBridge {
 	return &TerminalBridge{client: client, resize: resize}
 }
@@ -78,18 +91,62 @@ func NewTerminalBridge(client ClientStream, resize func(cols, rows int)) *Termin
 func (b *TerminalBridge) Output() io.Writer { return bridgeOutput{b} }
 
 // CopyInput forwards keystrokes to w until the client closes, returning the
-// read or write error that ended it.
+// read or write error that ended it. On a clean client EOF, keystrokes already
+// read are delivered before it returns, unless the client's context ends first.
 func (b *TerminalBridge) CopyInput(w io.Writer) error {
-	defer b.gate.release()
+	queue := newInputQueue(MaxTerminalInputBacklog)
+	written := make(chan error, 1)
+	go func() { written <- queue.drainTo(w) }()
+	sizes := newLatestSize()
+	if b.resize != nil {
+		go sizes.run(b.resize)
+	} else {
+		close(sizes.stopped)
+	}
+	read := make(chan error, 1)
+	go func() { read <- b.readFrames(queue, sizes) }()
+
+	select {
+	case err := <-written:
+		queue.close()
+		b.gate.close()
+		sizes.close()
+		return err
+	case err := <-read:
+		// The client is gone, so nothing will resume output; let blocked
+		// writers finish and deliver what was already typed.
+		b.gate.close()
+		queue.close()
+		sizes.close()
+		if !errors.Is(err, io.EOF) {
+			return err
+		}
+		select {
+		case werr := <-written:
+			if werr != nil {
+				return werr
+			}
+		case <-b.client.Context().Done():
+			return err
+		}
+		select {
+		case <-sizes.stopped:
+		case <-b.client.Context().Done():
+		}
+		return err
+	}
+}
+
+func (b *TerminalBridge) readFrames(queue *inputQueue, sizes *latestSize) error {
 	buf := make([]byte, 32<<10)
 	for {
 		n, err := b.client.Read(buf)
 		if n > 0 {
 			frame := buf[:n]
 			if len(frame) > 1 && frame[0] == 0 {
-				b.control(frame[1:])
-			} else if _, werr := w.Write(frame); werr != nil {
-				return werr
+				b.control(frame[1:], sizes)
+			} else if qerr := queue.push(frame); qerr != nil {
+				return qerr
 			}
 		}
 		if err != nil {
@@ -98,7 +155,7 @@ func (b *TerminalBridge) CopyInput(w io.Writer) error {
 	}
 }
 
-func (b *TerminalBridge) control(frame []byte) {
+func (b *TerminalBridge) control(frame []byte, sizes *latestSize) {
 	msg, ok := ParseTerminalControl(frame)
 	if !ok {
 		return
@@ -110,7 +167,7 @@ func (b *TerminalBridge) control(frame []byte) {
 		b.gate.release()
 	case TerminalControlResize:
 		if cols, rows, ok := msg.Size(); ok && b.resize != nil {
-			b.resize(cols, rows)
+			sizes.set(cols, rows)
 		}
 	}
 }
@@ -124,15 +181,123 @@ func (o bridgeOutput) Write(p []byte) (int, error) {
 	return o.b.client.Write(p)
 }
 
+// inputQueue hands keystrokes from the frame reader to the upstream writer.
+type inputQueue struct {
+	mu     sync.Mutex
+	ready  *sync.Cond
+	frames [][]byte
+	bytes  int
+	limit  int
+	closed bool
+}
+
+func newInputQueue(limit int) *inputQueue {
+	q := &inputQueue{limit: limit}
+	q.ready = sync.NewCond(&q.mu)
+	return q
+}
+
+func (q *inputQueue) push(p []byte) error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.bytes+len(p) > q.limit {
+		return ErrTerminalInputBacklog
+	}
+	q.frames = append(q.frames, append([]byte(nil), p...))
+	q.bytes += len(p)
+	q.ready.Signal()
+	return nil
+}
+
+func (q *inputQueue) close() {
+	q.mu.Lock()
+	q.closed = true
+	q.mu.Unlock()
+	q.ready.Broadcast()
+}
+
+// drainTo writes queued keystrokes in order until the queue is closed and
+// empty, or a write fails.
+func (q *inputQueue) drainTo(w io.Writer) error {
+	for {
+		q.mu.Lock()
+		for len(q.frames) == 0 && !q.closed {
+			q.ready.Wait()
+		}
+		if len(q.frames) == 0 {
+			q.mu.Unlock()
+			return nil
+		}
+		frame := q.frames[0]
+		q.frames[0] = nil
+		q.frames = q.frames[1:]
+		q.bytes -= len(frame)
+		q.mu.Unlock()
+		if _, err := w.Write(frame); err != nil {
+			return err
+		}
+	}
+}
+
+// latestSize keeps only the newest requested size for a resize worker.
+type latestSize struct {
+	pending chan [2]int
+	done    chan struct{}
+	stopped chan struct{}
+}
+
+func newLatestSize() *latestSize {
+	return &latestSize{
+		pending: make(chan [2]int, 1),
+		done:    make(chan struct{}),
+		stopped: make(chan struct{}),
+	}
+}
+
+func (l *latestSize) set(cols, rows int) {
+	for {
+		select {
+		case l.pending <- [2]int{cols, rows}:
+			return
+		default:
+		}
+		select {
+		case <-l.pending:
+		default:
+		}
+	}
+}
+
+// run applies sizes until close, then applies the last one still pending.
+func (l *latestSize) run(apply func(cols, rows int)) {
+	defer close(l.stopped)
+	for {
+		select {
+		case size := <-l.pending:
+			apply(size[0], size[1])
+		case <-l.done:
+			select {
+			case size := <-l.pending:
+				apply(size[0], size[1])
+			default:
+			}
+			return
+		}
+	}
+}
+
+func (l *latestSize) close() { close(l.done) }
+
 type flowGate struct {
 	mu      sync.Mutex
 	resumed chan struct{}
+	closed  bool
 }
 
 func (g *flowGate) pause() {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if g.resumed == nil {
+	if g.resumed == nil && !g.closed {
 		g.resumed = make(chan struct{})
 	}
 }
@@ -144,6 +309,14 @@ func (g *flowGate) release() {
 		close(g.resumed)
 		g.resumed = nil
 	}
+}
+
+// close releases the gate for good: once input has ended no resume can follow.
+func (g *flowGate) close() {
+	g.mu.Lock()
+	g.closed = true
+	g.mu.Unlock()
+	g.release()
 }
 
 func (g *flowGate) wait(ctx context.Context) error {
