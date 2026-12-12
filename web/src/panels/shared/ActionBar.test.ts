@@ -122,6 +122,29 @@ describe("ActionBar", () => {
     w.unmount();
   });
 
+  it("submits an action form on Enter in its text input", async () => {
+    const w = mount(ActionBar, {
+      attachTo: document.body,
+      props: { connectionId: "c1", actions: [snapshot] },
+    });
+    await w.find("button").trigger("click");
+    await flushPromises();
+    const input = document.body.querySelector(
+      '[role="dialog"] input',
+    ) as HTMLInputElement;
+    input.value = "nightly";
+    input.dispatchEvent(new Event("input"));
+    await flushPromises();
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+    );
+    await flushPromises();
+    expect(posted).toHaveLength(1);
+    expect(posted[0].body).toEqual({ name: "nightly" });
+    expect(input.hasAttribute("autofocus")).toBe(true);
+    w.unmount();
+  });
+
   it("renders an input form for an action with input and submits the body", async () => {
     const w = mount(ActionBar, {
       attachTo: document.body,
@@ -816,6 +839,9 @@ describe("ActionBar", () => {
       ].find((l) => l.textContent?.includes("to confirm")) as HTMLLabelElement;
       expect(document.activeElement?.id).toBe(label.htmlFor);
     });
+    // The Dialog refocuses its [autofocus] element once the enter transition
+    // ends, so the chosen target must carry it.
+    expect(document.activeElement?.hasAttribute("autofocus")).toBe(true);
     w.unmount();
   });
 

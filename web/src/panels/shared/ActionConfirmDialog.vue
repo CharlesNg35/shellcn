@@ -104,6 +104,11 @@ async function onShow(): Promise<void> {
     : contentEl.value?.querySelector<HTMLElement>(
         "input:not([type=hidden]), textarea, [role=combobox]",
       );
+  // The Dialog refocuses its [autofocus] element after the enter transition.
+  contentEl.value
+    ?.querySelectorAll("[autofocus]")
+    .forEach((el) => el.removeAttribute("autofocus"));
+  target?.setAttribute("autofocus", "");
   target?.focus();
 }
 
