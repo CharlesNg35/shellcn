@@ -87,3 +87,38 @@ func TestRelationGraphQualifiesLabelsAcrossSchemas(t *testing.T) {
 		}
 	}
 }
+
+func TestRelationGraphMarksPrimaryAndForeignKeys(t *testing.T) {
+	cols := []TableColumn{
+		{Schema: "s", Table: "parent", Name: "id", Type: "bigint", PrimaryKey: true},
+		{Schema: "s", Table: "child", Name: "parent_id", Type: "bigint", PrimaryKey: true},
+		{Schema: "s", Table: "child", Name: "seq", Type: "int", PrimaryKey: true},
+		{Schema: "s", Table: "child", Name: "note", Type: "text"},
+	}
+	fks := []ForeignKey{{Constraint: "fk", ChildSchema: "s", ChildTable: "child", ChildColumn: "parent_id", ParentSchema: "s", ParentTable: "parent", ParentColumn: "id"}}
+	g := RelationGraph(cols, fks)
+	want := map[string]map[string]string{
+		"s.parent": {"id": "pk"},
+		"s.child":  {"parent_id": "pk,fk", "seq": "pk", "note": ""},
+	}
+	for _, n := range g.Nodes {
+		for name, key := range want[n.ID] {
+			if got := fieldKey(n, name); got != key {
+				t.Fatalf("%s.%s key = %q, want %q", n.ID, name, got, key)
+			}
+		}
+	}
+}
+
+func TestTableColumnFromRowReadsPrimaryKeyFlag(t *testing.T) {
+	for _, v := range []any{true, int64(1), "1", "t", []byte("1")} {
+		if !TableColumnFromRow(map[string]any{"is_pk": v}).PrimaryKey {
+			t.Fatalf("is_pk %#v should mark a primary key", v)
+		}
+	}
+	for _, v := range []any{false, int64(0), "0", nil} {
+		if TableColumnFromRow(map[string]any{"is_pk": v}).PrimaryKey {
+			t.Fatalf("is_pk %#v should not mark a primary key", v)
+		}
+	}
+}

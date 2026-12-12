@@ -457,11 +457,17 @@ WHERE con.contype = 'f' AND cn.nspname !~ '^pg_' AND cn.nspname <> 'information_
 ORDER BY con.conname, ck.ord`
 
 const relationColumnsSQL = `
-SELECT table_schema, table_name, column_name, data_type
-FROM information_schema.columns
-WHERE table_schema !~ '^pg_' AND table_schema <> 'information_schema'
-  AND ($1::text = '' OR table_schema = $1)
-ORDER BY table_schema, table_name, ordinal_position`
+SELECT n.nspname AS table_schema, c.relname AS table_name, a.attname AS column_name,
+       format_type(a.atttypid, a.atttypmod) AS data_type,
+       COALESCE(a.attnum = ANY(i.indkey), false) AS is_pk
+FROM pg_class c
+JOIN pg_namespace n ON n.oid = c.relnamespace
+JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+LEFT JOIN pg_index i ON i.indrelid = c.oid AND i.indisprimary
+WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f')
+  AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+  AND ($1::text = '' OR n.nspname = $1)
+ORDER BY n.nspname, c.relname, a.attnum`
 
 func relationGraph(rc *plugin.RequestContext) (any, error) {
 	s, pool, err := dbPool(rc)
