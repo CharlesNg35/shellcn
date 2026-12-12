@@ -2,7 +2,9 @@ package sshsftp
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -46,7 +48,10 @@ func pinnedHostKey(raw string) (ssh.PublicKey, string, error) {
 	if raw == "" {
 		return nil, "", fmt.Errorf("%w: ssh host key is required", plugin.ErrInvalidInput)
 	}
-	if strings.HasPrefix(raw, "SHA256:") {
+	if digest, ok := strings.CutPrefix(raw, "SHA256:"); ok {
+		if sum, err := base64.RawStdEncoding.DecodeString(digest); err != nil || len(sum) != sha256.Size {
+			return nil, "", fmt.Errorf("%w: a SHA256 host key fingerprint needs 43 base64 characters after the SHA256: prefix", plugin.ErrInvalidInput)
+		}
 		return nil, raw, nil
 	}
 	if marker, _, key, _, _, err := ssh.ParseKnownHosts([]byte(raw)); err == nil {
@@ -58,12 +63,30 @@ func pinnedHostKey(raw string) (ssh.PublicKey, string, error) {
 		if key, _, _, _, err := ssh.ParseAuthorizedKey([]byte(raw)); err == nil {
 			return key, ssh.FingerprintSHA256(key), nil
 		}
-		return nil, "", fmt.Errorf("%w: parse ssh host key: %v", plugin.ErrInvalidInput, err)
+		return nil, "", errUnrecognizedHostKey
 	}
 	if key, _, _, _, err := ssh.ParseAuthorizedKey([]byte(raw)); err == nil {
 		return key, ssh.FingerprintSHA256(key), nil
 	}
-	return nil, "", fmt.Errorf("%w: ssh host key must be an OpenSSH public key, known_hosts line, or SHA256 fingerprint", plugin.ErrInvalidInput)
+	return nil, "", errUnrecognizedHostKey
+}
+
+var errUnrecognizedHostKey = fmt.Errorf("%w: the host key must be an OpenSSH public key, a known_hosts line or a SHA256 fingerprint", plugin.ErrInvalidInput)
+
+// CheckHostKeyConfig reports an unusable pinned host key as a field error, so
+// the form shows it on save instead of the connection failing later. An empty
+// pin is left to the schema's required check.
+func CheckHostKeyConfig(config map[string]any) []plugin.FieldError {
+	raw, _ := config[hostKeyField].(string)
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	if _, err := parseHostKeyPin(raw); err != nil {
+		message := strings.TrimPrefix(err.Error(), plugin.ErrInvalidInput.Error()+": ")
+		message = strings.ToUpper(message[:1]) + message[1:] + "."
+		return []plugin.FieldError{{Field: hostKeyField, Path: hostKeyField, Message: message}}
+	}
+	return nil
 }
 
 func parseHostKeyPin(raw string) (hostKeyPin, error) {

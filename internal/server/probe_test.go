@@ -129,3 +129,25 @@ func TestProbeConfigRejectsOversizedBodies(t *testing.T) {
 		t.Fatalf("oversized probe: want 400/413, got %d", resp.Status)
 	}
 }
+
+func TestConnectionSaveRejectsAnUnusableHostKeyPin(t *testing.T) {
+	h := newHarness(t)
+	create := func(pin string) apiResp {
+		body, _ := json.Marshal(map[string]any{"name": "pin", "protocol": "ssh", "config": map[string]any{
+			"host": "127.0.0.1", "user": "u", "auth": "password", "password": "p", "host_key": pin,
+		}})
+		return h.do(t, http.MethodPost, "/api/connections", "op", strings.NewReader(string(body)))
+	}
+	for _, pin := range []string{"not a key", "@revoked * ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl", "SHA256:short"} {
+		resp := create(pin)
+		if resp.Status != http.StatusBadRequest {
+			t.Fatalf("%q: status = %d (%s)", pin, resp.Status, resp.Body)
+		}
+		if body := decodeFieldErrors(t, resp); len(body.Fields) != 1 || body.Fields[0].Field != "host_key" || body.Fields[0].Message == "" {
+			t.Fatalf("%q: fields = %#v (%s)", pin, body.Fields, resp.Body)
+		}
+	}
+	if resp := create("SHA256:" + strings.Repeat("A", 43)); resp.Status != http.StatusCreated {
+		t.Fatalf("valid fingerprint: status = %d (%s)", resp.Status, resp.Body)
+	}
+}
