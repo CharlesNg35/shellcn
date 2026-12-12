@@ -162,3 +162,19 @@ func TestFingerprintPinRemembersTheMatchedKey(t *testing.T) {
 		t.Fatalf("second connect handshakes = %d, want 1 more using the remembered key", got-3)
 	}
 }
+
+func TestCheckHostKeyConfig(t *testing.T) {
+	_, keys := multiKeyServer(t)
+	ok := []string{"", string(ssh.MarshalAuthorizedKey(keys["ed25519"])), ssh.FingerprintSHA256(keys["rsa"])}
+	for _, pin := range ok {
+		if errs := CheckHostKeyConfig(map[string]any{hostKeyField: pin}); len(errs) != 0 {
+			t.Fatalf("%q: errors = %#v", pin, errs)
+		}
+	}
+	for _, pin := range []string{"garbage", "SHA256:AAAA", "@cert-authority * " + string(ssh.MarshalAuthorizedKey(keys["ed25519"]))} {
+		errs := CheckHostKeyConfig(map[string]any{hostKeyField: pin})
+		if len(errs) != 1 || errs[0].Field != hostKeyField || !strings.HasSuffix(errs[0].Message, ".") || strings.Contains(errs[0].Message, "invalid input") {
+			t.Fatalf("%q: errors = %#v", pin, errs)
+		}
+	}
+}
