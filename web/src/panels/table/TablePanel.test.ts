@@ -554,6 +554,62 @@ describe("TablePanel", () => {
     w.unmount();
   });
 
+  it("keeps NULL, empty string, false and big integers distinct", async () => {
+    vi.unstubAllGlobals();
+    installFetch((url) => {
+      if (url.includes("db.table.columns")) {
+        return {
+          body: {
+            items: [
+              { name: "id", columnType: "number", nullable: false },
+              { name: "note", columnType: "text", nullable: true },
+              { name: "other", columnType: "text", nullable: true },
+              { name: "flag", columnType: "bool", nullable: true },
+              { name: "d", columnType: "datetime", nullable: true },
+            ],
+            nextCursor: "",
+            total: 5,
+          },
+        };
+      }
+      return {
+        body: {
+          items: [
+            {
+              id: "9007199254740993",
+              note: null,
+              other: "",
+              flag: false,
+              d: "2024-03-01",
+            },
+          ],
+          nextCursor: "",
+          total: 1,
+        },
+      };
+    });
+    const w = mount(TablePanel, {
+      attachTo: document.body,
+      props: {
+        connectionId: "c1",
+        source: { routeId: "db.table.rows" },
+        config: { columnsSource: { routeId: "db.table.columns" } },
+      },
+    });
+    await flushPromises();
+    const cells = w
+      .findAll('[data-test="table-cell-value"]')
+      .map((c) => [c.text(), c.attributes("title")]);
+    expect(cells).toEqual([
+      ["9007199254740993", "9007199254740993"],
+      ["NULL", "NULL"],
+      ["", "Empty string"],
+      ["false", "false"],
+      ["2024-03-01", "2024-03-01"],
+    ]);
+    w.unmount();
+  });
+
   it("confirms direct row deletes with the app dialog", async () => {
     const nativeConfirm = vi.fn();
     const calls: { url: string; method: string; body: unknown }[] = [];

@@ -20,7 +20,6 @@ import Column from "primevue/column";
 import Dialog from "primevue/dialog";
 import Button from "primevue/button";
 import InputText from "primevue/inputtext";
-import InputNumber from "primevue/inputnumber";
 import Textarea from "primevue/textarea";
 import Select from "primevue/select";
 import Menu from "primevue/menu";
@@ -75,6 +74,7 @@ import {
   structuredSummary,
   writableColumns,
 } from "./cellEditing";
+import { formatDateTimeCell, isSqlNull, nullCellText } from "./cellDisplay";
 import { useNavigableKinds } from "../core/navigable";
 import { useWorkspaceStore } from "@/stores/workspace";
 import SkeletonList from "@/components/SkeletonList.vue";
@@ -108,17 +108,6 @@ const RESERVED = new Set([
   "badge",
   ...INTERNAL,
 ]);
-
-// One formatter for every datetime cell; `toLocaleString()` builds a new
-// Intl.DateTimeFormat on each call and these run per cell per render.
-const DATE_FMT = new Intl.DateTimeFormat(undefined, {
-  year: "numeric",
-  month: "numeric",
-  day: "numeric",
-  hour: "numeric",
-  minute: "numeric",
-  second: "numeric",
-});
 
 const RID = "__rid";
 let ridSeq = 0;
@@ -873,7 +862,9 @@ function formatRelativeTime(v: string): string {
 
 function display(row: Row, col: ColumnSpec): string {
   const v = row[col.key];
-  if (v === undefined || v === null || v === "") return "—";
+  if (v === null) return nullCellText(col);
+  if (v === "" && col.nullable !== undefined) return "";
+  if (v === undefined || v === "") return "—";
   if (col.type === ColumnType.Icon) {
     if (typeof v === "string") return v;
     if (typeof v === "object" && "value" in v) return String(v.value);
@@ -892,17 +883,21 @@ function display(row: Row, col: ColumnSpec): string {
     return formatNumber(v, col);
   if (col.type === ColumnType.RelativeTime && typeof v === "string")
     return formatRelativeTime(v);
-  if (col.type === ColumnType.DateTime && typeof v === "string") {
-    const at = new Date(v);
-    return Number.isNaN(at.getTime()) ? v : DATE_FMT.format(at);
-  }
+  if (col.type === ColumnType.DateTime && typeof v === "string")
+    return formatDateTimeCell(v);
   if (isStructuredValue(v)) return structuredSummary(v);
   return String(v);
 }
 
 function displayTitle(row: Row, col: ColumnSpec): string {
   const v = row[col.key];
-  if (v === undefined || v === null || v === "") return "—";
+  if (v === null) return nullCellText(col);
+  if (v === "" && col.nullable !== undefined) return "Empty string";
+  if (v === undefined || v === "") return "—";
+  if (col.type === ColumnType.DateTime && typeof v === "string") {
+    const shown = display(row, col);
+    return shown === v ? v : `${shown} (${v})`;
+  }
   return isStructuredValue(v) ? fullCellText(v) : display(row, col);
 }
 
@@ -955,6 +950,8 @@ function cellClass(row: Row, col: ColumnSpec): string {
       "bg-amber-100 font-medium text-amber-900 dark:bg-amber-500/20 dark:text-amber-100",
     );
   }
+  if (isSqlNull(col, row[col.key]))
+    return cn(base, "text-xs text-surface-400 italic dark:text-surface-500");
   return base;
 }
 
@@ -1774,40 +1771,58 @@ onUnmounted(() => {
             </span>
           </template>
           <template v-if="canInlineEditCell(col)" #editor="{ data, field }">
-            <Select
-              v-if="col.editor === ColumnEditor.Select"
-              v-model="data[field]"
-              :options="col.options ?? []"
-              option-label="label"
-              option-value="value"
-              class="w-full"
-            />
-            <div
-              v-else-if="col.editor === ColumnEditor.Toggle"
-              class="flex w-full items-center"
-            >
-              <ToggleSwitch v-model="data[field]" />
+            <div class="flex w-full items-center">
+              <Select
+                v-if="col.editor === ColumnEditor.Select"
+                v-model="data[field]"
+                :options="col.options ?? []"
+                option-label="label"
+                option-value="value"
+                class="w-full"
+              />
+              <div
+                v-else-if="col.editor === ColumnEditor.Toggle"
+                class="flex w-full items-center"
+              >
+                <ToggleSwitch v-model="data[field]" />
+              </div>
+              <InputText
+                v-else-if="col.editor === ColumnEditor.Number"
+                v-model="data[field]"
+                inputmode="decimal"
+                :class="inputClass"
+                :placeholder="data[field] === null ? 'NULL' : undefined"
+                autofocus
+              />
+              <Textarea
+                v-else-if="col.editor === ColumnEditor.Textarea"
+                v-model="data[field]"
+                rows="3"
+                class="w-full"
+                autofocus
+              />
+              <InputText
+                v-else
+                v-model="data[field]"
+                :class="inputClass"
+                :placeholder="data[field] === null ? 'NULL' : undefined"
+                autofocus
+              />
+              <Button
+                v-if="col.nullable && data[field] !== null"
+                type="button"
+                size="small"
+                text
+                severity="secondary"
+                label="NULL"
+                title="Set NULL"
+                aria-label="Set NULL"
+                data-test="cell-set-null"
+                class="ml-1 shrink-0"
+                @mousedown.prevent
+                @click="data[field] = null"
+              />
             </div>
-            <InputNumber
-              v-else-if="col.editor === ColumnEditor.Number"
-              v-model="data[field]"
-              :use-grouping="false"
-              class="w-full"
-              autofocus
-            />
-            <Textarea
-              v-else-if="col.editor === ColumnEditor.Textarea"
-              v-model="data[field]"
-              rows="3"
-              class="w-full"
-              autofocus
-            />
-            <InputText
-              v-else
-              v-model="data[field]"
-              :class="inputClass"
-              autofocus
-            />
           </template>
         </Column>
         <Column
