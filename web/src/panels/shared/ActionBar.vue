@@ -1,18 +1,22 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import Dialog from "primevue/dialog";
 import Button from "primevue/button";
 import Menu from "primevue/menu";
 import { useToast } from "primevue/usetoast";
+import { ApiError } from "@/api/client";
 import { fetchDoc, resolveBody, runFormAction } from "@/api/dataSource";
 import type { Action, ResourceIdentity, Row } from "@/types/projection";
-import { RiskLevel } from "@/types/projection";
 import AppIcon from "@/components/AppIcon.vue";
-import SchemaForm from "../form/SchemaForm.vue";
-import { isVisible, resolveField } from "../form/condition";
 import { useDockStore, type DockItem } from "@/stores/dock";
-import { dialogRoot } from "@/primevue/preset";
-import { cn } from "@/utils/cn";
+import ActionConfirmDialog from "./ActionConfirmDialog.vue";
+import {
+  isActionEnabled,
+  isActionShown,
+  needsConfirmation,
+  riskButton,
+  riskMenuClass,
+} from "./actionRules";
+import { runBulk } from "./runBulk";
 
 const dock = useDockStore();
 
@@ -76,48 +80,13 @@ function targetContext(target: ActionTarget) {
   return { resource: target.resource, record: target.record };
 }
 
-function recordMatches(
-  cond: NonNullable<Action["enabledWhen"]>,
-  rec: Row,
-): boolean {
-  const r = rec as Record<string, unknown>;
-  const rules = [...(cond.allOf ?? []), ...(cond.anyOf ?? [])];
-  if (
-    rules.some(
-      (x) =>
-        resolveField(r, x.field) === undefined &&
-        x.op !== "empty" &&
-        x.op !== "notEmpty",
-    )
-  ) {
-    return true;
-  }
-  return isVisible(cond, r);
-}
-
+const ruleRecords = computed<Row[]>(() =>
+  props.records?.length ? props.records : props.record ? [props.record] : [],
+);
 function isEnabled(action: Action): boolean {
-  const cond = action.enabledWhen;
-  if (!cond) return true;
-  const recs = props.records?.length
-    ? props.records
-    : props.record
-      ? [props.record]
-      : [];
-  return recs.every((rec) => recordMatches(cond, rec));
+  return isActionEnabled(action, ruleRecords.value);
 }
 
-function isActionVisible(action: Action): boolean {
-  if (actionTargets().length > 1 && !action.bulk) return false;
-  const cond = action.visibleWhen;
-  if (!cond) return true;
-  const recs = props.records?.length
-    ? props.records
-    : props.record
-      ? [props.record]
-      : [];
-  if (recs.length === 0) return true;
-  return recs.every((rec) => recordMatches(cond, rec));
-}
 const emit = defineEmits<{
   done: [action: Action, result?: Record<string, unknown>];
 }>();
@@ -127,18 +96,9 @@ const pending = ref<Action | null>(null);
 const busy = ref(false);
 const busyAction = ref<string | null>(null);
 const error = ref<string | null>(null);
-
-const riskClass: Record<RiskLevel, string> = {
-  [RiskLevel.Safe]:
-    "border border-surface-300 text-surface-700 hover:bg-surface-100 dark:border-surface-700 dark:text-surface-200 dark:hover:bg-surface-800",
-  [RiskLevel.Write]: "bg-primary-600 text-white hover:bg-primary-700",
-  [RiskLevel.Destructive]: "bg-rose-600 text-white hover:bg-rose-700",
-  [RiskLevel.Privileged]: "bg-amber-600 text-white hover:bg-amber-700",
-};
-
-const triggerClass =
-  "inline-flex min-w-0 items-center justify-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors " +
-  riskClass.safe;
+const confirmDialog = ref<{
+  showErrors: (fields: ApiError["fields"]) => void;
+} | null>(null);
 
 type RenderUnit =
   | { kind: "button"; action: Action }
@@ -147,7 +107,9 @@ type RenderUnit =
 const renderUnits = computed<RenderUnit[]>(() => {
   const groups = new Map<string, Extract<RenderUnit, { kind: "menu" }>>();
   const units: RenderUnit[] = [];
-  for (const action of props.actions.filter(isActionVisible)) {
+  const count = actionTargets().length;
+  for (const action of props.actions) {
+    if (!isActionShown(action, count, ruleRecords.value)) continue;
     if (action.group) {
       let unit = groups.get(action.group);
       if (!unit) {
@@ -199,12 +161,6 @@ function menuModel(actions: Action[]) {
   }));
 }
 
-function menuItemClass(action: Action): string {
-  return action.risk === RiskLevel.Destructive
-    ? "text-rose-600 dark:text-rose-400"
-    : "text-surface-700 dark:text-surface-200";
-}
-
 const menus = ref(new Map<string, { toggle: (event: Event) => void }>());
 function setMenu(key: string, el: unknown): void {
   if (el) menus.value.set(key, el as { toggle: (event: Event) => void });
@@ -214,10 +170,23 @@ function toggleMenu(key: string, event: Event): void {
   menus.value.get(key)?.toggle(event);
 }
 
+// recordIdentity prefers fields that stay the same while a live record's other
+// values change, so re-opening an action reuses its dock tab.
+function recordIdentity(record: Row): string | null {
+  if (record.ref?.uid) return record.ref.uid;
+  if (record._key) return JSON.stringify(record._key);
+  for (const key of ["id", "uid", "_id", "name", "key"]) {
+    const v = record[key];
+    if (typeof v === "string" || typeof v === "number") return String(v);
+  }
+  return null;
+}
+
 function dockKey(action: Action): string {
   const target = firstTarget();
   if (target.resource?.uid) return target.resource.uid;
-  if (target.record) return JSON.stringify(target.record);
+  const identity = target.record ? recordIdentity(target.record) : null;
+  if (identity) return identity;
   const params = actionParams(action, target);
   const sig = Object.keys(params)
     .sort()
@@ -242,7 +211,7 @@ function dockItem(action: Action): DockItem {
     config: action.config,
     resource: ref,
     record: target.record,
-    requiresConfirm: action.requiresConfirm || undefined,
+    requiresConfirm: action.requiresConfirm || action.critical || undefined,
   };
 }
 
@@ -263,16 +232,11 @@ function openPanel(action: Action): void {
 function trigger(action: Action): void {
   error.value = null;
   if (opensPanel(action)) {
-    if (action.requiresConfirm) pending.value = action;
+    if (action.requiresConfirm || action.critical) pending.value = action;
     else openPanel(action);
     return;
   }
-  if (
-    action.requiresConfirm ||
-    action.input ||
-    action.risk === RiskLevel.Destructive ||
-    action.risk === RiskLevel.Privileged
-  ) {
+  if (action.input || needsConfirmation(action)) {
     pending.value = action;
     return;
   }
@@ -328,6 +292,28 @@ function formParams(body?: Record<string, unknown>): Record<string, string> {
   return params;
 }
 
+function targetLabel(target: ActionTarget): string {
+  return (
+    target.resource?.name ||
+    (target.record ? recordIdentity(target.record) : null) ||
+    "item"
+  );
+}
+
+function fail(action: Action, e: unknown): void {
+  const message = (e as Error).message;
+  error.value = message;
+  if (e instanceof ApiError && e.fields.length) {
+    confirmDialog.value?.showErrors(e.fields);
+  }
+  toast.add({
+    severity: "error",
+    summary: `${action.label} failed`,
+    detail: message,
+    life: 6000,
+  });
+}
+
 async function openURL(
   action: Action,
   body?: Record<string, unknown>,
@@ -362,25 +348,70 @@ async function openURL(
     }
     pending.value = null;
   } catch (e) {
-    error.value = (e as Error).message;
-    toast.add({
-      severity: "error",
-      summary: `${action.label} failed`,
-      detail: (e as Error).message,
-      life: 6000,
-    });
+    fail(action, e);
   } finally {
     busy.value = false;
     busyAction.value = null;
   }
 }
 
-function submitPending(action: Action, body?: Record<string, unknown>): void {
+function submitPending(body?: Record<string, unknown>): void {
+  const action = pending.value;
+  if (!action) return;
   if (opensPanel(action)) {
     pending.value = null;
     openPanel(action);
   } else if (action.open === "url") void openURL(action, body);
   else void execute(action, body);
+}
+
+function runOne(
+  action: Action,
+  target: ActionTarget,
+  body?: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  return runFormAction(
+    props.connectionId,
+    action.routeId,
+    targetContext(target),
+    actionBody(action, target, body),
+    actionParams(action, target),
+    action.method ?? "POST",
+  ) as Promise<Record<string, unknown>>;
+}
+
+async function executeBulk(
+  action: Action,
+  targets: ActionTarget[],
+  body?: Record<string, unknown>,
+): Promise<void> {
+  const { succeeded, failed } = await runBulk(targets, (t) =>
+    runOne(action, t, body),
+  );
+  const total = targets.length;
+  if (failed.length === 0) {
+    pending.value = null;
+    toast.add({
+      severity: "success",
+      summary: `${action.label}: ${total} items succeeded.`,
+      life: 4000,
+    });
+  } else {
+    const names = failed
+      .slice(0, 3)
+      .map((f) => `${targetLabel(f.target)}: ${f.error.message}`)
+      .join("\n");
+    const more = failed.length > 3 ? `\n…and ${failed.length - 3} more` : "";
+    error.value = `${failed.length} of ${total} failed.`;
+    toast.add({
+      severity: succeeded.length ? "warn" : "error",
+      summary: `${action.label}: ${succeeded.length} of ${total} succeeded`,
+      detail: names + more,
+      life: 8000,
+    });
+    if (succeeded.length) pending.value = null;
+  }
+  if (succeeded.length) emit("done", action);
 }
 
 async function execute(
@@ -393,61 +424,35 @@ async function execute(
   const targets = actionTargets();
   try {
     if (targets.length > 1) {
-      for (const target of targets) {
-        await runFormAction(
-          props.connectionId,
-          action.routeId,
-          targetContext(target),
-          actionBody(action, target, body),
-          actionParams(action, target),
-          action.method ?? "POST",
-        );
-      }
-      pending.value = null;
-      toast.add({
-        severity: "success",
-        summary: `${action.label}: ${targets.length} items`,
-        life: 4000,
-      });
-      emit("done", action);
-    } else {
-      const target = targets[0] ?? firstTarget();
-      const result = await runFormAction(
-        props.connectionId,
-        action.routeId,
-        targetContext(target),
-        actionBody(action, target, body),
-        actionParams(action, target),
-        action.method ?? "POST",
-      );
-      pending.value = null;
-      toast.add({
-        severity: "success",
-        summary: `${action.label} succeeded.`,
-        life: 4000,
-      });
-      emit("done", action, result);
+      await executeBulk(action, targets, body);
+      return;
     }
-  } catch (e) {
-    error.value = (e as Error).message;
+    const result = await runOne(action, targets[0] ?? firstTarget(), body);
+    pending.value = null;
     toast.add({
-      severity: "error",
-      summary: `${action.label} failed`,
-      detail: (e as Error).message,
-      life: 6000,
+      severity: "success",
+      summary: `${action.label} succeeded.`,
+      life: 4000,
     });
+    emit("done", action, result);
+  } catch (e) {
+    fail(action, e);
   } finally {
     busy.value = false;
     busyAction.value = null;
   }
 }
 
-function onVisible(visible: boolean): void {
-  if (!visible) {
-    pending.value = null;
-    error.value = null;
-  }
+function cancelPending(): void {
+  pending.value = null;
+  error.value = null;
 }
+
+const pendingTarget = computed(() => firstTarget());
+const pendingTargetName = computed(() => {
+  const t = pendingTarget.value;
+  return t.resource?.name || (t.record ? recordIdentity(t.record) : null) || "";
+});
 </script>
 
 <template>
@@ -459,35 +464,33 @@ function onVisible(visible: boolean): void {
       <Button
         v-if="unit.kind === 'button'"
         type="button"
+        size="small"
+        :severity="riskButton(unit.action.risk).severity"
+        :variant="riskButton(unit.action.risk).variant"
         :disabled="!isEnabled(unit.action) || busyAction === unit.action.id"
         :title="unit.action.label"
         :aria-label="unit.action.label"
-        size="small"
-        :pt="{
-          root: cn(
-            'inline-flex min-w-0 items-center justify-center gap-1.5 rounded-md text-xs font-medium transition-colors disabled:pointer-events-none disabled:opacity-40',
-            unit.action.iconOnly ? 'p-1.5' : 'px-2.5 py-1',
-            riskClass[unit.action.risk],
-          ),
-        }"
+        :label="unit.action.iconOnly ? undefined : unit.action.label"
         @click="isEnabled(unit.action) && trigger(unit.action)"
       >
-        <AppIcon
-          :icon="unit.action.icon"
-          :size="unit.action.iconOnly ? 16 : 15"
-          :loading="busyAction === unit.action.id"
-        />
-        <span v-if="!unit.action.iconOnly">{{ unit.action.label }}</span>
+        <template v-if="unit.action.icon" #icon>
+          <AppIcon
+            :icon="unit.action.icon"
+            :size="unit.action.iconOnly ? 16 : 15"
+            :loading="busyAction === unit.action.id"
+          />
+        </template>
       </Button>
 
       <template v-else>
         <Button
           type="button"
+          size="small"
+          severity="secondary"
+          variant="outlined"
           :title="unit.label"
           :aria-label="unit.label"
           aria-haspopup="true"
-          size="small"
-          :pt="{ root: cn(triggerClass) }"
           @click="toggleMenu(unit.key, $event)"
         >
           <span>{{ unit.label }}</span>
@@ -506,7 +509,7 @@ function onVisible(visible: boolean): void {
               v-bind="ip.action"
               class="flex items-center gap-2 px-3 py-1.5 text-xs"
               :class="[
-                menuItemClass(item.action),
+                riskMenuClass(item.action.risk),
                 item.disabled ? 'pointer-events-none opacity-40' : '',
               ]"
             >
@@ -525,11 +528,12 @@ function onVisible(visible: boolean): void {
     <template v-if="layout.overflow.length">
       <Button
         type="button"
+        size="small"
+        severity="secondary"
+        variant="outlined"
         title="More"
         aria-label="More actions"
         aria-haspopup="true"
-        size="small"
-        :pt="{ root: cn(triggerClass) }"
         @click="toggleMenu('__more__', $event)"
       >
         <AppIcon :icon="{ type: 'lucide', value: 'ellipsis' }" :size="16" />
@@ -545,7 +549,7 @@ function onVisible(visible: boolean): void {
             v-bind="ip.action"
             class="flex items-center gap-2 px-3 py-1.5 text-xs"
             :class="[
-              menuItemClass(item.action),
+              riskMenuClass(item.action.risk),
               item.disabled ? 'pointer-events-none opacity-40' : '',
             ]"
           >
@@ -560,61 +564,18 @@ function onVisible(visible: boolean): void {
       </Menu>
     </template>
 
-    <Dialog
-      :visible="!!pending"
-      modal
-      :header="pending?.label"
-      :dismissable-mask="true"
-      :pt="{ root: dialogRoot('max-w-2xl') }"
-      @update:visible="onVisible"
-    >
-      <template v-if="pending">
-        <p v-if="pending.confirmText" class="mb-4 text-sm text-surface-500">
-          {{ pending.confirmText }}
-        </p>
-        <p v-if="error" class="mb-3 text-sm text-red-500">{{ error }}</p>
-
-        <SchemaForm
-          v-if="pending.input"
-          :schema="pending.input"
-          :submit-label="pending.label"
-          :busy="busy"
-          :connection-id="connectionId"
-          :resource="firstTarget().resource"
-          :record="firstTarget().record"
-          @submit="submitPending(pending, $event)"
-        />
-
-        <template v-else>
-          <div class="flex justify-end gap-2">
-            <Button
-              type="button"
-              :pt="{
-                root: 'rounded-md border border-surface-300 px-3 py-1.5 text-sm dark:border-surface-700',
-              }"
-              @click="onVisible(false)"
-            >
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              label="Confirm"
-              :loading="busy"
-              :disabled="busy"
-              autofocus
-              :pt="{
-                root: cn(
-                  'inline-flex min-w-0 items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50',
-                  pending.risk === RiskLevel.Destructive
-                    ? 'bg-rose-600'
-                    : 'bg-primary-500',
-                ),
-              }"
-              @click="submitPending(pending)"
-            />
-          </div>
-        </template>
-      </template>
-    </Dialog>
+    <ActionConfirmDialog
+      ref="confirmDialog"
+      :action="pending"
+      :busy="busy"
+      :error="error"
+      :connection-id="connectionId"
+      :resource="pendingTarget.resource"
+      :record="pendingTarget.record"
+      :target-count="actionTargets().length"
+      :target-name="pendingTargetName"
+      @submit="submitPending"
+      @cancel="cancelPending"
+    />
   </div>
 </template>
