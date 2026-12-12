@@ -54,7 +54,7 @@ func TestRedactedObjectDetailFieldNeedsRouteRedaction(t *testing.T) {
 		}
 	}
 	var got []string
-	add := func(format string, args ...any) { got = append(got, format) }
+	add := func(format string, _ ...any) { got = append(got, format) }
 	checkRedactedFields("t", panel("p.get", ""), routes, add)
 	if len(got) != 1 || !strings.Contains(got[0], "Redact") {
 		t.Fatalf("unmasked source findings = %v", got)
