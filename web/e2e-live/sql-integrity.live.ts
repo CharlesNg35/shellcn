@@ -2,6 +2,10 @@ import type { Locator, Page } from "@playwright/test";
 import { live } from "./env";
 import { snap } from "./snap";
 import {
+  activateWorkbenchTab,
+  openSqlTab as openWorkbenchSqlTab,
+} from "./lifecycle-helpers";
+import {
   createConnection,
   expect,
   openConnection,
@@ -191,6 +195,44 @@ test.describe("PostgreSQL", () => {
       "SELECT count(*)::text FROM edge_types WHERE label = 'close-guard'",
     );
     await expectSingleValue(page, "0");
+  });
+
+  test("a tab with an open transaction is never disconnected to save resources", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    await page.getByRole("link", { name: "Settings" }).click();
+    const budget = page.getByLabel("Live sessions kept connected");
+    await budget.fill("2");
+    await budget.press("Tab");
+    await expect(budget).toHaveValue("2");
+
+    await openSqlTab(page, writablePg, table);
+    await openWorkbenchSqlTab(page, "edge_types");
+    const main = page.getByRole("main");
+    const openTransaction = main.getByText("Open transaction", { exact: true });
+    await runSql(
+      page,
+      "BEGIN; UPDATE edge_types SET label = 'budget-hold' WHERE id = 3",
+      true,
+    );
+    await expect(openTransaction).toBeVisible();
+
+    for (const other of ["customers", "orders", "wide_table"]) {
+      await openWorkbenchSqlTab(page, other);
+    }
+    await expect(page.getByText(/to save resources/).first()).toBeVisible();
+    await expect(
+      page.getByText(/edge_types · SQL” to save resources/),
+    ).toHaveCount(0);
+
+    await activateWorkbenchTab(page, "edge_types");
+    await expect(openTransaction).toBeVisible();
+    await snap(page, "kept live past the budget");
+    await runSql(page, "SELECT label FROM edge_types WHERE id = 3");
+    await expectSingleValue(page, "budget-hold");
+    await runSql(page, "ROLLBACK");
+    await expect(openTransaction).toBeHidden();
   });
 
   test("the row limit stops a large read in read-only mode", async ({
