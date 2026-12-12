@@ -809,7 +809,7 @@ func LogsStream(rc *plugin.RequestContext, client plugin.ClientStream) error {
 	}
 	defer func() { _ = ch.Close() }()
 	_, err = io.Copy(client, ch)
-	if err == io.EOF {
+	if err == io.EOF || rc.Ctx.Err() != nil || client.Context().Err() != nil {
 		return nil
 	}
 	return err
