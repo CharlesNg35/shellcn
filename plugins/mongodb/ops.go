@@ -303,23 +303,6 @@ func strValue(value any) string {
 	return strings.TrimSpace(fmt.Sprint(value))
 }
 
-func floatValue(value any) (float64, bool) {
-	switch n := value.(type) {
-	case int:
-		return float64(n), true
-	case int32:
-		return float64(n), true
-	case int64:
-		return float64(n), true
-	case float32:
-		return float64(n), true
-	case float64:
-		return n, true
-	default:
-		return 0, false
-	}
-}
-
 func intPtr(v int) *int {
 	return &v
 }
