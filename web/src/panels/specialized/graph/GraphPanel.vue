@@ -18,6 +18,8 @@ import "@vue-flow/core/dist/theme-default.css";
 import "@vue-flow/controls/dist/style.css";
 import "@vue-flow/minimap/dist/style.css";
 import { useNotify } from "@/composables/useNotify";
+import { useTheme } from "@/composables/useTheme";
+import { graphPositionsKey } from "@/stores/graphPositions";
 import PanelLoader from "@/components/PanelLoader.vue";
 import type { PanelProps } from "../../core/types";
 import PanelError from "../../shared/PanelError.vue";
@@ -36,6 +38,7 @@ import {
   toFlowNodes,
 } from "./model";
 import { DEFAULT_ASPECT } from "./layout";
+import type { LayoutResult } from "./layoutRunner";
 import type { GraphLayoutMode, GraphView } from "./types";
 import { useGraphExport, type GraphExportFormat } from "./useGraphExport";
 import { useGraphHighlight } from "./useGraphHighlight";
@@ -52,7 +55,6 @@ const notify = useNotify();
 const flowId = `graph-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
 const {
   findNode,
-  getNodes,
   getEdges,
   addSelectedNodes,
   setViewport,
@@ -61,6 +63,7 @@ const {
 } = useVueFlow(flowId);
 
 const source = useGraphSource(props, {
+  prepare: (next) => layout.prepare(next),
   onSlice,
   onExpandError: (message) => notify.error("Couldn't expand node", message),
   onExpandLimit: () =>
@@ -79,14 +82,17 @@ const layout = useGraphLayout(
   slice,
   configuredLayout.value,
   () =>
-    `${props.connectionId}:${props.source?.routeId ?? ""}:${props.resource?.uid ?? ""}`,
+    graphPositionsKey(
+      props.connectionId,
+      props.source?.routeId ?? "",
+      props.resource?.uid ?? "",
+    ),
   frameAspect,
 );
 
 const view = ref<GraphView>("diagram");
 const selectedId = ref<string | null>(null);
 const hidden = ref<ReadonlySet<string>>(new Set());
-const renderAll = ref(false);
 const graphFrame = ref<HTMLElement | null>(null);
 const panelRoot = ref<HTMLElement | null>(null);
 const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
@@ -115,22 +121,16 @@ const flowNodes = computed(() =>
     slice.value.nodes,
     slice.value.edges,
     layout.positions.value,
-    layout.mode.value === "tb",
+    layout.vertical.value,
   ),
 );
 const flowEdges = computed(() =>
   toFlowEdges(slice.value.nodes, slice.value.edges, hiddenAtBuild),
 );
-const highlight = useGraphHighlight(
-  flowId,
-  flowEdges,
-  hidden,
-  selectedId,
-  renderAll,
-);
+const highlight = useGraphHighlight(flowId, flowEdges, hidden, selectedId);
 provide(
   GRAPH_COMPACT,
-  computed(() => !renderAll.value && viewport.value.zoom < COMPACT_BELOW_ZOOM),
+  computed(() => viewport.value.zoom < COMPACT_BELOW_ZOOM),
 );
 
 const edgeLabels = computed(() => {
@@ -155,15 +155,29 @@ const canExpand = computed(() => Boolean(config.value?.expandRouteId));
 const fitOnLoad = computed(() => config.value?.fitView ?? true);
 const hasNodes = computed(() => slice.value.nodes.length > 0);
 const remaining = computed(() => slice.value.total - slice.value.nodes.length);
-const nextStep = computed(() => Math.min(INITIAL_NODE_LIMIT, remaining.value));
+const atCeiling = computed(() => slice.value.nodes.length >= MAX_GRAPH_NODES);
+const nextStep = computed(() =>
+  Math.min(
+    INITIAL_NODE_LIMIT,
+    remaining.value,
+    MAX_GRAPH_NODES - slice.value.nodes.length,
+  ),
+);
 const canShowAll = computed(() => slice.value.total <= MAX_GRAPH_NODES);
 
+const { isDark } = useTheme();
 const { exporting, exportGraph } = useGraphExport({
-  frame: graphFrame,
-  nodes: () => getNodes.value,
-  renderAll,
+  input: () => ({
+    nodes: slice.value.nodes,
+    edges: slice.value.edges,
+    positions: layout.positions.value,
+    hidden: hidden.value,
+    vertical: layout.vertical.value,
+    dark: isDark.value,
+  }),
   fileName,
-  onSuccess: (name) => notify.success("Graph exported", name),
+  onSuccess: (name, note) =>
+    notify.success("Graph exported", note ? `${name}. ${note}` : name),
   onError: (message) => notify.error("Graph export failed", message),
 });
 
@@ -187,12 +201,13 @@ function fileName(format: GraphExportFormat): string {
   return `${safe || "graph"}.${format === "jpeg" ? "jpg" : format}`;
 }
 
-function onSlice(change: SliceChange): void {
-  if (change.kind === "expand") {
-    layout.placeAdded(change.anchor, change.added);
+function onSlice(change: SliceChange, positions: LayoutResult | null): void {
+  if (change.kind === "expand" || !positions) {
+    if (change.kind === "expand")
+      layout.placeAdded(change.anchor, change.added);
     return;
   }
-  layout.compute();
+  layout.apply(positions);
   if (change.kind === "more") {
     void fitAll(true);
     return;
@@ -207,17 +222,15 @@ async function reload(): Promise<void> {
 }
 
 function showMore(all: boolean): void {
-  source.showMore(all);
+  void source.showMore(all);
 }
 
-function setLayout(mode: GraphLayoutMode): void {
-  layout.setMode(mode);
-  void fitAll(true);
+async function setLayout(mode: GraphLayoutMode): Promise<void> {
+  if (await layout.setMode(mode)) void fitAll(true);
 }
 
-function relayout(): void {
-  layout.relayout();
-  void fitAll(true);
+async function relayout(): Promise<void> {
+  if (await layout.relayout()) void fitAll(true);
 }
 
 function setView(next: GraphView): void {
@@ -396,11 +409,15 @@ useConnectionInvalidationRefresh({
         >Showing {{ slice.nodes.length }} of {{ slice.total }} nodes, most
         connected first.</span
       >
-      <Button size="small" variant="link" @click="showMore(false)"
+      <span v-if="atCeiling" data-test="graph-ceiling"
+        >Display limit of {{ MAX_GRAPH_NODES }} nodes reached. Search or use the
+        list view to find the rest.</span
+      >
+      <Button v-else size="small" variant="link" @click="showMore(false)"
         >Show {{ nextStep }} more</Button
       >
       <Button
-        v-if="canShowAll"
+        v-if="canShowAll && !atCeiling"
         size="small"
         variant="link"
         @click="showMore(true)"
@@ -416,6 +433,18 @@ useConnectionInvalidationRefresh({
     />
 
     <div ref="graphFrame" class="relative min-h-0 flex-1">
+      <div
+        v-if="layout.computing.value"
+        class="absolute inset-x-0 top-0 z-10 flex items-center gap-2 border-b border-surface-200 bg-surface-0/90 px-3 py-1.5 text-xs text-surface-600 dark:border-surface-800 dark:bg-surface-900/90 dark:text-surface-300"
+        role="status"
+        data-test="graph-laying-out"
+      >
+        <span
+          class="h-1.5 w-1.5 animate-pulse rounded-full bg-primary-500 motion-reduce:animate-none"
+          aria-hidden="true"
+        />
+        <span>Laying out the graph…</span>
+      </div>
       <PanelLoader
         v-if="source.refreshing.value && !source.loadedOnce.value"
         label="Loading graph"
@@ -448,7 +477,7 @@ useConnectionInvalidationRefresh({
         :max-zoom="2"
         :nodes-connectable="false"
         :edges-focusable="false"
-        :only-render-visible-elements="!renderAll"
+        only-render-visible-elements
         class="graph-canvas h-full bg-surface-50 dark:bg-surface-950"
         @node-click="onNodeClick"
         @node-double-click="expandNode($event.node.id)"

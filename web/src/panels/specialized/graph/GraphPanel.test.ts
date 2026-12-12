@@ -3,7 +3,6 @@ import { defineComponent } from "vue";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 import ToastService from "primevue/toastservice";
-import { toPng } from "html-to-image";
 import { installFetch } from "@/test/fetchMock";
 import GraphPanel from "./GraphPanel.vue";
 
@@ -18,11 +17,6 @@ const flow = vi.hoisted(() => ({
 }));
 
 vi.mock("@/composables/useNotify", () => ({ useNotify: () => notify }));
-vi.mock("html-to-image", () => ({
-  toJpeg: vi.fn(() => Promise.resolve("data:image/jpeg;base64,graph")),
-  toPng: vi.fn(() => Promise.resolve("data:image/png;base64,graph")),
-  toSvg: vi.fn(() => Promise.resolve("data:image/svg+xml,graph")),
-}));
 vi.mock("@vue-flow/core", async () => {
   const { defineComponent: define, ref: vueRef, watch } = await import("vue");
   return {
@@ -51,7 +45,7 @@ vi.mock("@vue-flow/core", async () => {
       dimensions: vueRef({ width: 800, height: 600 }),
       viewport: vueRef({ x: 0, y: 0, zoom: 1 }),
     }),
-    getRectOfNodes: () => ({ x: 0, y: 0, width: 100, height: 100 }),
+    getSmoothStepPath: () => ["M0 0 L10 10", 5, 5, 0, 0],
     getTransformForBounds: () => ({ x: 0, y: 0, zoom: 1 }),
   };
 });
@@ -191,6 +185,29 @@ describe("GraphPanel", () => {
     w.unmount();
   });
 
+  it("replaces Show more with a limit notice at the display ceiling", async () => {
+    const nodes = Array.from({ length: 1700 }, (_, i) => ({ id: `n${i}` }));
+    installFetch(() => ({ body: { nodes, edges: [] } }));
+    const w = mountPanel();
+    await flushPromises();
+    const cap = () => w.get('[data-test="graph-cap"]');
+    expect(cap().text()).not.toContain("Show all");
+    for (let i = 0; i < 9; i++) {
+      await cap()
+        .findAll("button")
+        .find((b) => b.text().startsWith("Show"))!
+        .trigger("click");
+      await flushPromises();
+    }
+    expect(w.findAll("[data-node]")).toHaveLength(1500);
+    expect(cap().text()).toContain("Showing 1500 of 1700 nodes");
+    expect(cap().find('[data-test="graph-ceiling"]').text()).toContain(
+      "Display limit of 1500 nodes reached",
+    );
+    expect(cap().findAll("button")).toHaveLength(0);
+    w.unmount();
+  }, 30_000);
+
   it("filters edges without re-laying out nodes", async () => {
     const w = mountPanel();
     await flushPromises();
@@ -256,28 +273,33 @@ describe("GraphPanel", () => {
     w.unmount();
   });
 
-  it("exports the whole graph", async () => {
+  it("exports the whole graph as SVG built from the model", async () => {
     const w = mountPanel();
     await flushPromises();
     await w.get('button[aria-label="Export graph"]').trigger("click");
     await flushPromises();
-    const pngItem = [...document.body.querySelectorAll("span")].find(
-      (el) => el.textContent === "PNG",
+    const svgItem = [...document.body.querySelectorAll("span")].find(
+      (el) => el.textContent === "SVG",
     );
+    let saved: Blob | undefined;
+    const createObjectURL = vi.fn((blob: Blob) => {
+      saved = blob;
+      return "blob:graph";
+    });
+    vi.stubGlobal("URL", { createObjectURL, revokeObjectURL: vi.fn() });
     const click = vi.fn();
     const createElement = vi
       .spyOn(document, "createElement")
       .mockReturnValue({ click } as unknown as HTMLAnchorElement);
-    pngItem?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    svgItem?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     await vi.waitFor(() => expect(click).toHaveBeenCalled());
     createElement.mockRestore();
-    expect(toPng).toHaveBeenCalledWith(
-      expect.objectContaining({
-        className: expect.stringContaining("vue-flow"),
-      }),
-      expect.objectContaining({ cacheBust: true }),
-    );
-    expect(notify.success).toHaveBeenCalledWith("Graph exported", "graph.png");
+    vi.unstubAllGlobals();
+    expect(saved?.type).toBe("image/svg+xml");
+    const svg = await saved!.text();
+    expect(svg).toContain(">API<");
+    expect(svg).toContain(">Database<");
+    expect(notify.success).toHaveBeenCalledWith("Graph exported", "graph.svg");
     w.unmount();
   });
 
