@@ -1,0 +1,294 @@
+import { spawn, type ChildProcess } from "node:child_process";
+import type { Page } from "@playwright/test";
+import { docker, targetContainer } from "../docker";
+import { live } from "../env";
+import { snap } from "../snap";
+import { expect, grid, main, openTreeItem, test } from "../smoke";
+
+interface Victim {
+  proc: ChildProcess;
+  output: () => string;
+  exited: Promise<number | null>;
+}
+
+// Runs a long statement inside the target container so the kill is proven on
+// the server side: the client process reports what the server did to it.
+function victim(service: string, args: string[]): Victim {
+  const proc = spawn("docker", ["exec", targetContainer(service), ...args]);
+  let out = "";
+  proc.stdout.on("data", (d) => (out += d));
+  proc.stderr.on("data", (d) => (out += d));
+  const exited = new Promise<number | null>((resolve) =>
+    proc.on("exit", (code) => resolve(code)),
+  );
+  return { proc, output: () => out, exited };
+}
+
+function pgSleep(marker: string): Victim {
+  return victim("postgres", [
+    "psql",
+    "-U",
+    "postgres",
+    "-d",
+    "shop",
+    "-c",
+    `SELECT pg_sleep(300) /* ${marker} */`,
+  ]);
+}
+
+function mysqlSleep(marker: string): Victim {
+  return victim("mysql", [
+    "mysql",
+    "-uroot",
+    "-pmy-pass",
+    "-e",
+    `SELECT SLEEP(300) /* ${marker} */`,
+  ]);
+}
+
+function row(page: Page, text: string) {
+  return grid(page).getByRole("row").filter({ hasText: text }).first();
+}
+
+async function runSelectionAction(
+  page: Page,
+  text: string,
+  action: string,
+): Promise<void> {
+  await row(page, text).getByRole("checkbox").check();
+  await main(page).getByRole("button", { name: action }).click();
+  const dialog = page.getByRole("dialog", { name: action });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Confirm" }).click();
+  await expect(dialog).toBeHidden({ timeout: 15_000 });
+}
+
+async function openActivity(page: Page, tab: string): Promise<void> {
+  await openTreeItem(page, "Server activity");
+  await main(page).getByRole("tab", { name: tab }).click();
+}
+
+// Killing the docker exec client leaves its statement running server-side, so
+// leftovers are ended on the server; only statements tagged "/* live-" match.
+function reapServerSide(): void {
+  docker(
+    "exec",
+    targetContainer("postgres"),
+    "psql",
+    "-U",
+    "postgres",
+    "-d",
+    "shop",
+    "-tAc",
+    "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE query LIKE '%/* live-%' AND pid <> pg_backend_pid()",
+  );
+  const ids = docker(
+    "exec",
+    targetContainer("mysql"),
+    "mysql",
+    "-uroot",
+    "-pmy-pass",
+    "-N",
+    "-e",
+    "SELECT ID FROM information_schema.PROCESSLIST WHERE INFO LIKE '%/* live-%' AND ID <> CONNECTION_ID()",
+  )
+    .split("\n")
+    .filter((id) => /^\d+$/.test(id.trim()));
+  for (const id of ids) {
+    try {
+      docker(
+        "exec",
+        targetContainer("mysql"),
+        "mysql",
+        "-uroot",
+        "-pmy-pass",
+        "-e",
+        `KILL ${id.trim()}`,
+      );
+    } catch {
+      // Already gone.
+    }
+  }
+}
+
+test.afterEach(() => {
+  for (const p of running.splice(0)) p.proc.kill();
+  reapServerSide();
+});
+const running: Victim[] = [];
+
+test("postgresql activity: cancel and terminate reach the server", async ({
+  page,
+  connectLive,
+}) => {
+  const cancelMe = pgSleep("live-cancel-me");
+  const killMe = pgSleep("live-terminate-me");
+  running.push(cancelMe, killMe);
+  await connectLive("postgresql-writable");
+  await openActivity(page, "Active sessions");
+  await expect(row(page, "live-cancel-me")).toBeVisible({ timeout: 20_000 });
+  await expect(row(page, "live-terminate-me")).toBeVisible();
+  await snap(page, "pg-active-sessions");
+
+  await runSelectionAction(page, "live-cancel-me", "Cancel query");
+  expect(await cancelMe.exited).not.toBe(0);
+  expect(cancelMe.output()).toContain(
+    "canceling statement due to user request",
+  );
+
+  await row(page, "live-terminate-me").click();
+  await expect(main(page).getByRole("tab", { name: "Overview" })).toBeVisible();
+  await expect(main(page).getByText("live-terminate-me").first()).toBeVisible();
+  await snap(page, "pg-session-detail");
+  await main(page).getByRole("button", { name: "Terminate session" }).click();
+  const dialog = page.getByRole("dialog", { name: "Terminate session" });
+  await expect(dialog).toBeVisible();
+  await page.screenshot({
+    path: `${live.root}/tmp/screens/plugin-depth/pg-terminate-confirm.png`,
+  });
+  await dialog.getByRole("button", { name: "Confirm" }).click();
+  expect(await killMe.exited).not.toBe(0);
+  expect(killMe.output()).toMatch(
+    /terminating connection due to administrator command|server closed the connection/,
+  );
+
+  await openActivity(page, "Summary");
+  await expect(main(page).getByText("Max connections")).toBeVisible();
+  await snap(page, "pg-activity-summary");
+
+  await openTreeItem(page, "Roles");
+  await expect(row(page, "postgres")).toBeVisible();
+  await snap(page, "pg-roles");
+  await row(page, "postgres").click();
+  await expect(main(page).getByText("Superuser").first()).toBeVisible();
+  await main(page).getByRole("tab", { name: "Database privileges" }).click();
+  await expect(row(page, "shop")).toBeVisible();
+  await snap(page, "pg-role-database-privileges");
+});
+
+test("postgresql activity: blocking chain names the blocker", async ({
+  page,
+  connectLive,
+}) => {
+  const holder = victim("postgres", [
+    "psql",
+    "-U",
+    "postgres",
+    "-d",
+    "shop",
+    "-c",
+    "BEGIN; LOCK TABLE customers IN ACCESS EXCLUSIVE MODE; SELECT pg_sleep(300) /* live-holder */;",
+  ]);
+  await expect
+    .poll(() =>
+      docker(
+        "exec",
+        targetContainer("postgres"),
+        "psql",
+        "-U",
+        "postgres",
+        "-d",
+        "shop",
+        "-tAc",
+        "SELECT count(*) FROM pg_stat_activity WHERE query LIKE '%live-holder%' AND state = 'active' AND pid <> pg_backend_pid()",
+      ),
+    )
+    .toBe("1");
+  const waiter = victim("postgres", [
+    "psql",
+    "-U",
+    "postgres",
+    "-d",
+    "shop",
+    "-c",
+    "SELECT count(*) /* live-waiter */ FROM customers",
+  ]);
+  running.push(holder, waiter);
+  await connectLive("postgresql-writable");
+  await openActivity(page, "Blocking");
+  await expect(row(page, "live-waiter")).toBeVisible({ timeout: 20_000 });
+  await expect(row(page, "live-waiter")).toContainText("live-holder");
+  await snap(page, "pg-blocking");
+  await runSelectionAction(page, "live-waiter", "Terminate session");
+  expect(await holder.exited).not.toBe(0);
+  expect(await waiter.exited).toBe(0);
+});
+
+test("postgresql activity: a read-only connection offers no signals", async ({
+  page,
+  connectLive,
+}) => {
+  const sleeper = pgSleep("live-read-only");
+  running.push(sleeper);
+  await connectLive("postgresql");
+  await openActivity(page, "Active sessions");
+  await row(page, "live-read-only").getByRole("checkbox").check();
+  await expect(main(page).getByText("1 selected")).toBeVisible();
+  await expect(
+    main(page).getByRole("button", { name: "Cancel query" }),
+  ).toHaveCount(0);
+  await expect(
+    main(page).getByRole("button", { name: "Terminate session" }),
+  ).toHaveCount(0);
+  await snap(page, "pg-read-only-selection");
+  expect(sleeper.proc.exitCode).toBeNull();
+});
+
+test("mysql activity: kill query and kill connection reach the server", async ({
+  page,
+  connectLive,
+}) => {
+  const queryVictim = mysqlSleep("live-kill-query");
+  const connVictim = mysqlSleep("live-kill-conn");
+  running.push(queryVictim, connVictim);
+  await connectLive("mysql-writable");
+  await openActivity(page, "Active threads");
+  await expect(row(page, "live-kill-query")).toBeVisible({ timeout: 20_000 });
+  await expect(row(page, "live-kill-conn")).toBeVisible();
+  await snap(page, "mysql-active-threads");
+
+  await runSelectionAction(page, "live-kill-query", "Kill query");
+  expect(await queryVictim.exited).toBe(0);
+  expect(queryVictim.output()).toMatch(/\b1\b/);
+
+  await runSelectionAction(page, "live-kill-conn", "Kill connection");
+  expect(await connVictim.exited).not.toBe(0);
+  expect(connVictim.output()).toMatch(/Lost connection|server has gone away/);
+
+  await main(page).getByRole("tab", { name: "Processlist" }).click();
+  await expect(
+    grid(page)
+      .getByRole("row")
+      .filter({ hasText: /Sleep|Daemon/ })
+      .first(),
+  ).toBeVisible();
+  await snap(page, "mysql-processlist");
+  await main(page).getByRole("tab", { name: "Summary" }).click();
+  await expect(main(page).getByText("Max connections")).toBeVisible();
+  await snap(page, "mysql-activity-summary");
+
+  await openTreeItem(page, "Users");
+  await row(page, "root").click();
+  await main(page).getByRole("tab", { name: "Grants" }).click();
+  await expect(row(page, "GRANT")).toBeVisible();
+  await snap(page, "mysql-user-grants");
+});
+
+test("mysql activity: a read-only connection offers no kills", async ({
+  page,
+  connectLive,
+}) => {
+  const sleeper = mysqlSleep("live-mysql-read-only");
+  running.push(sleeper);
+  await connectLive("mysql");
+  await openActivity(page, "Active threads");
+  await row(page, "live-mysql-read-only").getByRole("checkbox").check();
+  await expect(main(page).getByText("1 selected")).toBeVisible();
+  await expect(
+    main(page).getByRole("button", { name: "Kill query" }),
+  ).toHaveCount(0);
+  await expect(
+    main(page).getByRole("button", { name: "Kill connection" }),
+  ).toHaveCount(0);
+  expect(sleeper.proc.exitCode).toBeNull();
+});
