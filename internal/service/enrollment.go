@@ -59,11 +59,11 @@ type Enrollment struct {
 	DownloadURL string `json:"downloadUrl"`
 }
 
-// AgentState is the polled status the UI shows in the enroll panel.
 // AgentStateUnenrolled reports a connection that has never had an agent, as
 // distinct from one whose agent went offline.
 const AgentStateUnenrolled = "unenrolled"
 
+// AgentState is the polled status the UI shows in the enroll panel.
 type AgentState struct {
 	Status  string `json:"status"`
 	Message string `json:"message,omitempty"`

@@ -26,9 +26,11 @@ func TestClientTLSConfigResumesSessionOnDataConnections(t *testing.T) {
 	if _, err := control.Write([]byte("GET / HTTP/1.1\r\nHost: x\r\n\r\n")); err != nil {
 		t.Fatalf("control write: %v", err)
 	}
-	if _, err := http.ReadResponse(bufio.NewReader(control), nil); err != nil {
+	resp, err := http.ReadResponse(bufio.NewReader(control), nil)
+	if err != nil {
 		t.Fatalf("control read: %v", err)
 	}
+	_ = resp.Body.Close()
 
 	data, err := tls.Dial("tcp", addr, cfg)
 	if err != nil {

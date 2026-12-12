@@ -26,7 +26,11 @@ describe("FormField accessibility", () => {
   });
 
   it("keeps popup ARIA off a password input without a feedback panel", () => {
-    const w = mountField({ key: "password", label: "Password", type: "password" });
+    const w = mountField({
+      key: "password",
+      label: "Password",
+      type: "password",
+    });
     const input = w.find("#field-password");
     expect(input.exists()).toBe(true);
     expect(input.attributes("aria-expanded")).toBeUndefined();
