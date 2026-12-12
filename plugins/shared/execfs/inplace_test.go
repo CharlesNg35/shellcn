@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestWritingInAFolderThatRefusesNewFilesUsesTheTempFolder(t *testing.T) {
@@ -60,8 +61,8 @@ func withFailingInPlaceCopy(t *testing.T) Exec {
 	}
 	bin := t.TempDir()
 	for name, body := range map[string]string{
-		"chown": "#!/bin/sh\nexit 1\n",
-		"cat":   "#!/bin/sh\nif [ \"$1\" = -- ]; then echo 'No space left on device' >&2; exit 1; fi\nexec " + realCat + " \"$@\"\n",
+		"chown": "#!/bin/sh\ntouch " + bin + "/chowned\nexit 1\n",
+		"cat":   "#!/bin/sh\nif [ -e " + bin + "/chowned ]; then echo 'No space left on device' >&2; exit 1; fi\nexec " + realCat + " \"$@\"\n",
 	} {
 		if err := os.WriteFile(filepath.Join(bin, name), []byte(body), 0o755); err != nil {
 			t.Fatal(err)
@@ -89,5 +90,68 @@ func TestAFailedInPlaceWriteKeepsTheCompleteCopyAndNamesIt(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "No space left on device") {
 		t.Fatalf("err = %v, want the reason", err)
+	}
+}
+
+func TestTheTempFileIsPrivateWhileContentStreamsIn(t *testing.T) {
+	run, root := localSh(t), tree(t)
+	p := filepath.Join(root, "a.txt")
+	pr, pw := io.Pipe()
+	modes := make(chan os.FileMode, 1)
+	go func() {
+		_, _ = pw.Write([]byte("par"))
+		var seen os.FileMode = 0o777
+		for range 100 {
+			entries, _ := os.ReadDir(root)
+			for _, e := range entries {
+				if strings.Contains(e.Name(), ".shellcn-") {
+					if info, err := e.Info(); err == nil {
+						seen = info.Mode().Perm()
+					}
+				}
+			}
+			if seen != 0o777 {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		modes <- seen
+		_, _ = pw.Write([]byte("tial"))
+		_ = pw.Close()
+	}()
+	if err := Write(context.Background(), run, p, pr, 7); err != nil {
+		t.Fatal(err)
+	}
+	if mode := <-modes; mode&0o077 != 0 {
+		t.Fatalf("temp mode while streaming = %v, want owner-only", mode)
+	}
+}
+
+func TestAnUnusableTempFolderIsNamed(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores folder permissions")
+	}
+	run, root, tmp := localSh(t), t.TempDir(), t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	locked := filepath.Join(root, "locked")
+	if err := os.Mkdir(locked, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(locked, "app.conf")
+	if err := os.WriteFile(p, []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{locked, tmp} {
+		if err := os.Chmod(dir, 0o555); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+	}
+	err := Save(context.Background(), run, p, strings.NewReader("new"), 3)
+	if err == nil || !strings.Contains(err.Error(), tmp) || !strings.Contains(err.Error(), "unchanged") {
+		t.Fatalf("err = %v, want it to name the temp folder %s and say the file is unchanged", err, tmp)
+	}
+	if b, _ := os.ReadFile(p); string(b) != "old" {
+		t.Fatalf("content = %q", b)
 	}
 }

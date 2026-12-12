@@ -31,6 +31,7 @@ const (
 	listDivider  = "SHELLCN:FOLLOW"
 	markShort    = "SHELLCN:SHORT"
 	markKept     = "SHELLCN:KEPT:"
+	markBuffer   = "SHELLCN:BUFFER:"
 )
 
 func sh(script string, args ...string) []string {
@@ -49,15 +50,19 @@ if [ -d "$dst" ]; then echo ` + markIsDir + `; exit 1; fi
 tmp="$(dirname -- "$dst")/.shellcn-$2` + filesystem.TempSuffix + `"
 inplace=
 trap 'rm -f -- "$tmp"' EXIT
-if ! true 2>/dev/null > "$tmp"; then
-  if [ -f "$dst" ] && [ ! -L "$dst" ] && [ -w "$dst" ]; then
-    tmp=$(mktemp "${TMPDIR:-/tmp}/.shellcn-$2.XXXXXX") || exit 1
+if ! ( umask 077; true > "$tmp" ) 2>/dev/null; then
+  if [ -f "$dst" ] && [ ! -L "$dst" ] && ( : >> "$dst" ) 2>/dev/null; then
+    buf=${TMPDIR:-/tmp}
+    tmp=$(mktemp "$buf/.shellcn-$2.XXXXXX") || { echo ` + markBuffer + `"$buf"; exit 1; }
     inplace=1
   else
     true > "$tmp" || exit 1
   fi
 fi
-cat > "$tmp" || exit 1
+if ! cat > "$tmp"; then
+  [ -n "$inplace" ] && echo ` + markBuffer + `"$buf"
+  exit 1
+fi
 if [ "$(wc -c < "$tmp" | tr -d ' ')" != "$3" ]; then echo ` + markShort + `; exit 1; fi
 if [ -z "$inplace" ] && [ -f "$dst" ] && [ ! -L "$dst" ]; then
   mode=$(stat -c %a -- "$dst" 2>/dev/null) && chmod "$mode" "$tmp" 2>/dev/null
@@ -65,13 +70,15 @@ if [ -z "$inplace" ] && [ -f "$dst" ] && [ ! -L "$dst" ]; then
   if [ -z "$own" ] || ! chown "$own" "$tmp" 2>/dev/null; then inplace=1; fi
 fi
 if [ -n "$inplace" ]; then
-  if ! cat -- "$tmp" > "$dst"; then
+  exec 3< "$tmp" || exit 1
+  if ! cat <&3 > "$dst"; then
     trap - EXIT
     echo ` + markKept + `"$tmp"
     exit 1
   fi
   exit 0
 fi
+if [ ! -e "$dst" ]; then chmod 644 "$tmp" 2>/dev/null; fi
 mv -f -- "$tmp" "$dst" || exit 1`
 
 const cleanupScript = `dst=$1
@@ -108,7 +115,10 @@ func write(ctx context.Context, run Exec, p string, r io.Reader, size int64, lin
 	case strings.Contains(string(out), markShort):
 		return fmt.Errorf("%w: %s was not written completely; the original is unchanged", plugin.ErrUnavailable, path.Base(p))
 	}
-	if kept := keptCopy(out); kept != "" {
+	if buf := markedLine(out, markBuffer); buf != "" {
+		return fmt.Errorf("%w: the new content could not be held in the temporary folder %s (%v); %s is unchanged", plugin.ErrUnavailable, buf, err, path.Base(p))
+	}
+	if kept := markedLine(out, markKept); kept != "" {
 		return fmt.Errorf("%w: %s could not be rewritten (%v); the complete new content is kept at %s", plugin.ErrUnavailable, path.Base(p), err, kept)
 	}
 	return err
@@ -282,10 +292,10 @@ done`
 	return fmt.Errorf("%w: %d files already exist in %s: %s", plugin.ErrConflict, len(taken), dir, strings.Join(taken, ", "))
 }
 
-func keptCopy(out []byte) string {
+func markedLine(out []byte, mark string) string {
 	for _, line := range strings.Split(string(out), "\n") {
-		if kept, ok := strings.CutPrefix(line, markKept); ok {
-			return kept
+		if rest, ok := strings.CutPrefix(line, mark); ok {
+			return rest
 		}
 	}
 	return ""
