@@ -59,7 +59,7 @@ async function runSelectionAction(
   await main(page).getByRole("button", { name: action }).click();
   const dialog = page.getByRole("dialog", { name: action });
   await expect(dialog).toBeVisible();
-  await dialog.getByRole("button", { name: "Confirm" }).click();
+  await dialog.getByRole("button", { name: action, exact: true }).click();
   await expect(dialog).toBeHidden({ timeout: 15_000 });
 }
 
@@ -146,7 +146,9 @@ test("postgresql activity: cancel and terminate reach the server", async ({
   await page.screenshot({
     path: `${live.root}/tmp/screens/plugin-depth/pg-terminate-confirm.png`,
   });
-  await dialog.getByRole("button", { name: "Confirm" }).click();
+  await dialog
+    .getByRole("button", { name: "Terminate session", exact: true })
+    .click();
   expect(await killMe.exited).not.toBe(0);
   expect(killMe.output()).toMatch(
     /terminating connection due to administrator command|server closed the connection/,
@@ -203,15 +205,28 @@ test("postgresql activity: blocking chain names the blocker", async ({
     "-c",
     "SELECT count(*) /* live-waiter */ FROM customers",
   ]);
-  running.push(holder, waiter);
+  const secondWaiter = victim("postgres", [
+    "psql",
+    "-U",
+    "postgres",
+    "-d",
+    "shop",
+    "-c",
+    "SELECT count(*) /* live-second-waiter */ FROM customers",
+  ]);
+  running.push(holder, waiter, secondWaiter);
   await connectLive("postgresql-writable");
   await openActivity(page, "Blocking");
-  await expect(row(page, "live-waiter")).toBeVisible({ timeout: 20_000 });
-  await expect(row(page, "live-waiter")).toContainText("live-holder");
+  const blocker = grid(page)
+    .getByRole("row")
+    .filter({ hasText: "live-holder" });
+  await expect(blocker).toHaveCount(1, { timeout: 20_000 });
+  await expect(blocker).toContainText(/\d+, \d+/, { timeout: 20_000 });
   await snap(page, "pg-blocking");
-  await runSelectionAction(page, "live-waiter", "Terminate session");
+  await runSelectionAction(page, "live-holder", "Terminate session");
   expect(await holder.exited).not.toBe(0);
   expect(await waiter.exited).toBe(0);
+  expect(await secondWaiter.exited).toBe(0);
 });
 
 test("postgresql activity: a read-only connection offers no signals", async ({
