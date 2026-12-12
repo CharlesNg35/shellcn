@@ -127,19 +127,28 @@ function notifyError(summary: string, e: unknown): void {
   });
 }
 
-async function load(): Promise<void> {
+// How a key list reload treats the value open in the editor: "reload" reads it
+// again, "keepEdits" does unless it was edited while the list loaded, and
+// "keep" leaves it alone while its key is still listed.
+type OpenValue = "reload" | "keepEdits" | "keep";
+
+async function load(open: OpenValue = "reload"): Promise<void> {
   if (!props.source) {
     loading.value = false;
     return;
   }
   filterPending = false;
-  const selectedKey = selected.value?.key;
   await keys.load(async () => {
-    const next =
-      entries.value.find((entry) => entry.key === selectedKey) ??
-      entries.value[0] ??
-      null;
-    activateEntry(next);
+    if (open !== "reload" && dirty.value) return;
+    const current = selected.value;
+    const listed = current
+      ? entries.value.find((entry) => entry.key === current.key)
+      : undefined;
+    if (listed && open === "keep") {
+      activateEntry(listed);
+      return;
+    }
+    activateEntry(listed ?? entries.value[0] ?? null);
     if (selected.value) await loadDetail(selected.value);
   });
 }
@@ -151,7 +160,7 @@ function loadMore(): Promise<void> {
 
 useConnectionInvalidationRefresh({
   connectionId: () => props.connectionId,
-  refresh: load,
+  refresh: () => load("keepEdits"),
   canRefresh: () => !dirty.value && !saving.value && !createOpen.value,
 });
 
@@ -185,7 +194,7 @@ async function loadDetail(entry: KVEntry): Promise<void> {
 }
 
 async function guardedLoad(): Promise<void> {
-  await confirmBeforeDiscard(load);
+  await confirmBeforeDiscard(() => load());
 }
 
 // A new filter is a new scan: paging restarts from the server with the pattern
@@ -197,7 +206,7 @@ function queueFilterLoad(): void {
   filterLoadHandle = setTimeout(() => {
     filterLoadHandle = undefined;
     filterPending = dirty.value;
-    if (!filterPending) void load();
+    if (!filterPending) void load("keep");
   }, 250);
 }
 
@@ -321,9 +330,13 @@ watch(hasTree, (has) => (view.value = has ? "tree" : "list"), {
   immediate: true,
 });
 
-watch(() => [props.connectionId, props.resource?.uid], load, {
-  immediate: true,
-});
+watch(
+  () => [props.connectionId, props.resource?.uid],
+  () => load(),
+  {
+    immediate: true,
+  },
+);
 
 watch(filterText, queueFilterLoad);
 
@@ -331,7 +344,7 @@ watch(filterText, queueFilterLoad);
 watch(dirty, (isDirty) => {
   if (isDirty || !filterPending) return;
   filterPending = false;
-  void load();
+  void load("keep");
 });
 
 onUnmounted(() => {
