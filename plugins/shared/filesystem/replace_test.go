@@ -1,6 +1,7 @@
 package filesystem
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"io/fs"
@@ -262,4 +263,47 @@ func TestAFailedInPlaceCopyKeepsTheCompleteTempAndNamesIt(t *testing.T) {
 	if kept == "" || !strings.Contains(err.Error(), path.Base(kept)) {
 		t.Fatalf("err = %v, kept = %q: want the complete copy kept and named", err, kept)
 	}
+}
+
+// streamWatchFS records the temp file's permissions while content streams in.
+type streamWatchFS struct {
+	*modeFS
+	modeWhileStreaming map[string]fs.FileMode
+}
+
+func (s *streamWatchFS) Filesystem() (Client, error) { return s, nil }
+
+func (s *streamWatchFS) Write(ctx context.Context, p string, r io.Reader) error {
+	data, err := io.ReadAll(r)
+	if err != nil {
+		return err
+	}
+	if len(data) > 0 && strings.Contains(p, ".shellcn-") {
+		mode, ok := s.modes[p]
+		if !ok {
+			mode = 0o644
+		}
+		s.modeWhileStreaming[p] = mode
+	}
+	return s.modeFS.Write(ctx, p, bytes.NewReader(data))
+}
+
+func TestNewContentIsPrivateWhileItStreamsIntoTheTempFile(t *testing.T) {
+	s := &streamWatchFS{modeFS: &modeFS{memFS: newMemFS(), modes: map[string]fs.FileMode{"/secret.conf": 0o640}}, modeWhileStreaming: map[string]fs.FileMode{}}
+	s.files["/secret.conf"] = []byte("old")
+	if _, err := op(t, s, "write", map[string]string{"path": "/secret.conf"}, map[string]any{"content": "new"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(s.modeWhileStreaming) != 1 {
+		t.Fatalf("streamed into %v, want one temp file", s.modeWhileStreaming)
+	}
+	for p, mode := range s.modeWhileStreaming {
+		if mode&0o077 != 0 {
+			t.Fatalf("%s was %v while the content streamed in, want it private", p, mode)
+		}
+	}
+	if s.modes["/secret.conf"] != 0o640 || string(s.files["/secret.conf"]) != "new" {
+		t.Fatalf("mode %v content %q, want the original mode and the new content", s.modes["/secret.conf"], s.files["/secret.conf"])
+	}
+	noTempFiles(t, s.files)
 }

@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/charlesng35/shellcn/sdk/plugin"
@@ -44,9 +45,14 @@ func putFile(ctx context.Context, c Client, dst string, existing os.FileInfo, wr
 		return write(dst, false)
 	}
 	tmp := TempSibling(dst, TempSuffix)
-	if err := write(tmp, true); err != nil {
+	regular := existing.Mode().IsRegular() && !isLink(existing)
+	err := createPrivate(ctx, c, tmp, regular)
+	if err == nil {
+		err = write(tmp, false)
+	}
+	if err != nil {
 		_ = c.Remove(ctx, tmp, false)
-		if errors.Is(mapClientError(c, err), plugin.ErrForbidden) && existing.Mode().IsRegular() && !isLink(existing) {
+		if regular && errors.Is(mapClientError(c, err), plugin.ErrForbidden) {
 			// The folder refuses new files but the file itself may be
 			// writable: rewrite it in place, as an editor does.
 			return write(dst, false)
@@ -60,6 +66,19 @@ func putFile(ctx context.Context, c Client, dst string, existing os.FileInfo, wr
 	if err := replaceEntry(ctx, c, tmp, dst); err != nil {
 		_ = c.Remove(ctx, tmp, false)
 		return err
+	}
+	return nil
+}
+
+// createPrivate creates the empty temp file and, where the backend has
+// permissions, makes it owner-only before any content streams in, so the
+// new content of a private file is never readable by others on the way.
+func createPrivate(ctx context.Context, c Client, tmp string, regular bool) error {
+	if err := writeTo(ctx, c, tmp, strings.NewReader(""), true); err != nil {
+		return err
+	}
+	if ch, ok := c.(Chmodder); ok && regular {
+		_ = ch.Chmod(ctx, tmp, 0o600)
 	}
 	return nil
 }
