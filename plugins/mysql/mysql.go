@@ -26,16 +26,16 @@ func (p *Plugin) Manifest() plugin.Manifest {
 		Capabilities:        []plugin.Capability{"sql", "schema", "tables", "query_editor", "users"},
 		SupportedTransports: []plugin.Transport{plugin.TransportDirect},
 		Layout:              plugin.LayoutSidebarTree,
-		Tree:                tree(),
-		Resources:           resources(),
-		Actions:             actions(),
+		Tree:                append(tree(), activityTree()...),
+		Resources:           append(resources(), activityResources()...),
+		Actions:             append(actions(), activityActions()...),
 		Streams: []plugin.Stream{
 			{ID: "mysql.query", Kind: plugin.StreamQuery, RouteID: "mysql.query"},
 		},
 	}
 }
 
-func (p *Plugin) Routes() []plugin.Route { return routes() }
+func (p *Plugin) Routes() []plugin.Route { return append(routes(), activityRoutes()...) }
 
 func (p *Plugin) Connect(ctx context.Context, cfg plugin.ConnectConfig) (plugin.Session, error) {
 	return connect(ctx, cfg)
@@ -180,6 +180,7 @@ func userResource() plugin.ResourceType {
 		},
 		Detail: plugin.DetailView{Header: plugin.HeaderSpec{Title: "${resource.name}"}, Tabs: []plugin.Panel{
 			{Key: "overview", Label: "Overview", Icon: icon("info"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "mysql.user.overview", Params: map[string]string{"user": "${resource.name}", "host": "${resource.namespace}"}}, Config: userOverviewDetailConfig()},
+			{Key: "grants", Label: "Grants", Icon: icon("key-round"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mysql.user.grants", Params: map[string]string{"user": "${resource.name}", "host": "${resource.namespace}"}}, Config: plugin.TableConfig{Columns: []plugin.Column{{Key: "grant", Label: "Grant"}}, EmptyText: "No grants.", Exportable: true}},
 		}},
 	}
 }
