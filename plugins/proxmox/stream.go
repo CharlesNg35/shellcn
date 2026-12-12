@@ -37,7 +37,7 @@ func overviewMetrics(rc *plugin.RequestContext, client plugin.ClientStream) erro
 	if err != nil {
 		return err
 	}
-	return plugin.ServeMetrics(rc, client, metricsInterval, func(ctx context.Context, at time.Time) (map[string]any, error) {
+	return plugin.ServeMetrics(rc, client, metricsInterval, func(ctx context.Context, _ time.Time) (map[string]any, error) {
 		return overviewFrame(ctx, s)
 	})
 }
