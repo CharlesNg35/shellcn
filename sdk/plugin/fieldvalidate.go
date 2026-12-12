@@ -1,0 +1,366 @@
+package plugin
+
+import (
+	"errors"
+	"fmt"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+)
+
+// FieldError locates one invalid value. Path is the field key, extended with
+// ".sub" for object fields, "[i]" for array items and "[\"key\"]" for map
+// entries; Field is the top-level key the path starts from.
+type FieldError struct {
+	Field   string `json:"field"`
+	Path    string `json:"path"`
+	Message string `json:"message"`
+}
+
+// ValidationError carries every field error found in one input. It unwraps to
+// ErrInvalidInput so the boundary maps it to 400.
+type ValidationError struct {
+	Fields []FieldError
+}
+
+func (e *ValidationError) Error() string {
+	parts := make([]string, 0, len(e.Fields))
+	for _, f := range e.Fields {
+		parts = append(parts, f.Path+": "+f.Message)
+	}
+	return ErrInvalidInput.Error() + ": " + strings.Join(parts, "; ")
+}
+
+func (e *ValidationError) Unwrap() error { return ErrInvalidInput }
+
+// ValidateValues checks a decoded value map against the schema: per-field
+// visibility, required-ness, type, options, validators, and composite
+// (object/array/map) contents. File fields are satisfied by the caller-supplied
+// uploaded set. It is the shared validator behind the route wrapper
+// (ValidateSchema) and the control-plane connection-config check.
+func (s Schema) ValidateValues(values map[string]any, uploaded map[string]bool) error {
+	return s.ValidateValuesWithContext(values, uploaded, nil)
+}
+
+func (s Schema) ValidateValuesWithContext(values map[string]any, uploaded map[string]bool, context map[string]any) error {
+	conditionValues := mergedConditionValues(values, context)
+	v := &fieldValidator{}
+	known := map[string]bool{}
+	for _, group := range s.Groups {
+		for _, field := range group.Fields {
+			known[field.Key] = true
+			if !visible(field.VisibleWhen, conditionValues) {
+				continue
+			}
+			value := values[field.Key]
+			if field.Type == FieldFile {
+				if field.Required && !uploaded[field.Key] && emptyValue(value) {
+					v.add(field.Key, field.Key, requiredMessage(field))
+				}
+				continue
+			}
+			v.field(field.Key, field, value, field.Key)
+		}
+	}
+	for _, key := range sortedKeys(values) {
+		if !known[key] {
+			return fmt.Errorf("%w: unknown field %q", ErrInvalidInput, key)
+		}
+	}
+	for key := range uploaded {
+		if !known[key] {
+			return fmt.Errorf("%w: unknown upload field %q", ErrInvalidInput, key)
+		}
+	}
+	return v.err()
+}
+
+type fieldValidator struct {
+	errs []FieldError
+}
+
+func (v *fieldValidator) add(top, path, msg string) {
+	v.errs = append(v.errs, FieldError{Field: top, Path: path, Message: msg})
+}
+
+func (v *fieldValidator) err() error {
+	if len(v.errs) == 0 {
+		return nil
+	}
+	return &ValidationError{Fields: v.errs}
+}
+
+func (v *fieldValidator) field(top string, field Field, value any, path string) {
+	switch field.Type {
+	case FieldObject:
+		v.object(top, field, value, path, true)
+	case FieldArray:
+		v.array(top, field, value, path)
+	case FieldMap:
+		v.mapField(top, field, value, path)
+	default:
+		if emptyValue(value) {
+			if field.Required {
+				v.add(top, path, requiredMessage(field))
+			}
+			return
+		}
+		if msg := scalarError(field, value); msg != "" {
+			v.add(top, path, msg)
+		}
+	}
+}
+
+// item is how array and map entries are checked: an entry exists, so an
+// object entry is validated even when blank.
+func (v *fieldValidator) item(top string, field Field, value any, path string) {
+	if field.Type == FieldObject {
+		v.object(top, field, value, path, false)
+		return
+	}
+	v.field(top, field, value, path)
+}
+
+func (v *fieldValidator) object(top string, field Field, value any, path string, omitBlank bool) {
+	if value == nil {
+		value = map[string]any{}
+	}
+	obj, ok := value.(map[string]any)
+	if !ok {
+		v.add(top, path, "Must be an object.")
+		return
+	}
+	if omitBlank && blankObject(field, obj) {
+		if field.Required {
+			v.add(top, path, requiredMessage(field))
+		}
+		return
+	}
+	known := make(map[string]bool, len(field.Fields))
+	for _, sub := range field.Fields {
+		known[sub.Key] = true
+		if !visible(sub.VisibleWhen, obj) {
+			continue
+		}
+		v.field(top, sub, obj[sub.Key], path+"."+sub.Key)
+	}
+	for _, key := range sortedKeys(obj) {
+		if !known[key] {
+			v.add(top, path+"."+key, "Unknown field.")
+		}
+	}
+}
+
+func (v *fieldValidator) array(top string, field Field, value any, path string) {
+	if value == nil {
+		value = []any{}
+	}
+	list, ok := value.([]any)
+	if !ok {
+		v.add(top, path, "Must be a list.")
+		return
+	}
+	if len(list) == 0 {
+		if field.Required {
+			v.add(top, path, requiredMessage(field))
+		}
+		return
+	}
+	if field.MinItems > 0 && len(list) < field.MinItems {
+		v.add(top, path, fmt.Sprintf("Add at least %d.", field.MinItems))
+	}
+	if field.MaxItems > 0 && len(list) > field.MaxItems {
+		v.add(top, path, fmt.Sprintf("At most %d allowed.", field.MaxItems))
+	}
+	if field.Item == nil {
+		return
+	}
+	for i, item := range list {
+		v.item(top, *field.Item, item, path+"["+strconv.Itoa(i)+"]")
+	}
+}
+
+func (v *fieldValidator) mapField(top string, field Field, value any, path string) {
+	if value == nil {
+		value = map[string]any{}
+	}
+	m, ok := value.(map[string]any)
+	if !ok {
+		v.add(top, path, "Must be a map.")
+		return
+	}
+	if len(m) == 0 {
+		if field.Required {
+			v.add(top, path, requiredMessage(field))
+		}
+		return
+	}
+	for _, key := range sortedKeys(m) {
+		if strings.TrimSpace(key) == "" {
+			v.add(top, path, "Keys cannot be blank.")
+			continue
+		}
+		if field.Item != nil {
+			v.item(top, *field.Item, m[key], path+"["+strconv.Quote(key)+"]")
+		}
+	}
+}
+
+// blankObject reports whether every visible sub-field of an object is empty, so
+// an untouched optional object is omitted instead of failing its sub-fields.
+func blankObject(field Field, obj map[string]any) bool {
+	for _, sub := range field.Fields {
+		if !visible(sub.VisibleWhen, obj) {
+			continue
+		}
+		val := obj[sub.Key]
+		if sub.Type == FieldObject {
+			if m, ok := val.(map[string]any); ok && blankObject(sub, m) {
+				continue
+			}
+		}
+		if !emptyValue(val) {
+			return false
+		}
+	}
+	return true
+}
+
+func requiredMessage(field Field) string {
+	label := field.Label
+	if label == "" {
+		label = field.Key
+	}
+	return label + " is required."
+}
+
+func scalarError(field Field, value any) string {
+	if msg := typeError(field, value); msg != "" {
+		return msg
+	}
+	if len(field.Options) > 0 && (field.Type == FieldSelect || field.Type == FieldMultiSelect || field.Type == FieldRadio) {
+		if !optionsAllow(field, value) {
+			return "Invalid choice."
+		}
+	}
+	for _, rule := range field.Validators {
+		if msg := validatorError(rule, value); msg != "" {
+			if rule.Message != "" {
+				return rule.Message
+			}
+			return msg
+		}
+	}
+	return ""
+}
+
+func typeError(field Field, value any) string {
+	switch field.Type {
+	case FieldText, FieldEmail, FieldURL, FieldTel, FieldPassword, FieldTextarea, FieldDuration, FieldCredentialRef, FieldAutocomplete:
+		if _, ok := value.(string); !ok {
+			return "Must be text."
+		}
+	case FieldNumber, FieldStepper, FieldSlider:
+		if _, ok := numberValue(value); !ok {
+			return "Must be a number."
+		}
+	case FieldToggle:
+		if _, ok := value.(bool); !ok {
+			return "Must be true or false."
+		}
+	case FieldMultiSelect:
+		if _, ok := value.([]any); !ok {
+			return "Must be a list."
+		}
+	}
+	return ""
+}
+
+func optionsAllow(field Field, value any) bool {
+	allowed := func(item any) bool {
+		for _, option := range field.Options {
+			if looseEqual(option.Value, item) {
+				return true
+			}
+		}
+		return false
+	}
+	if field.Type == FieldMultiSelect {
+		items, _ := value.([]any)
+		for _, item := range items {
+			if !allowed(item) {
+				return false
+			}
+		}
+		return true
+	}
+	return allowed(value)
+}
+
+func validatorError(rule Validator, value any) string {
+	switch rule.Type {
+	case ValidatorMin, ValidatorMax:
+		return boundError(rule, value)
+	case ValidatorRegex:
+		pattern, ok := rule.Value.(string)
+		if !ok {
+			return ""
+		}
+		re, err := regexp.Compile(pattern)
+		if err != nil {
+			return ""
+		}
+		if s, ok := value.(string); ok && !re.MatchString(s) {
+			return "Invalid format."
+		}
+	case ValidatorOneOf:
+		if !inList(value, rule.Value) {
+			return "Invalid choice."
+		}
+	}
+	return ""
+}
+
+// boundError checks numbers by value and strings by character (code point)
+// count, matching what a user perceives as length.
+func boundError(rule Validator, value any) string {
+	limit, ok := numberValue(rule.Value)
+	if !ok {
+		return ""
+	}
+	isMin := rule.Type == ValidatorMin
+	word := "most"
+	if isMin {
+		word = "least"
+	}
+	bound := scalarString(rule.Value)
+	out := func(n float64) bool { return (isMin && n < limit) || (!isMin && n > limit) }
+	if n, ok := numberValue(value); ok && out(n) {
+		return fmt.Sprintf("Must be at %s %s.", word, bound)
+	}
+	if s, ok := value.(string); ok && out(float64(utf8.RuneCountInString(s))) {
+		return fmt.Sprintf("Must be at %s %s characters.", word, bound)
+	}
+	return ""
+}
+
+func sortedKeys[V any](m map[string]V) []string {
+	keys := make([]string, 0, len(m))
+	for key := range m {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+// FieldErrorsFrom extracts per-field errors from err, or nil when err carries
+// none.
+func FieldErrorsFrom(err error) []FieldError {
+	var ve *ValidationError
+	if !errors.As(err, &ve) {
+		return nil
+	}
+	return ve.Fields
+}

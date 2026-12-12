@@ -39,8 +39,12 @@ type Route struct {
 	Path       string    `json:"path"`
 	Permission string    `json:"permission"`
 	Risk       RiskLevel `json:"risk"`
-	AuditEvent string    `json:"auditEvent"`
-	Input      *Schema   `json:"input,omitempty"`
+	// Critical marks a destructive operation with a wide blast radius (drop a
+	// database, delete a namespace); the UI asks the user to type the target's
+	// name before running it.
+	Critical   bool    `json:"critical,omitempty"`
+	AuditEvent string  `json:"auditEvent"`
+	Input      *Schema `json:"input,omitempty"`
 
 	Timeout time.Duration `json:"timeout,omitempty"`
 

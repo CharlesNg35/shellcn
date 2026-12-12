@@ -20,7 +20,8 @@ import (
 const statusClientClosedRequest = 499
 
 type errorEnvelope struct {
-	Error string `json:"error"`
+	Error  string              `json:"error"`
+	Fields []plugin.FieldError `json:"fields,omitempty"`
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -84,7 +85,11 @@ func writeError(w http.ResponseWriter, log *slog.Logger, err error) {
 		}
 		msg = http.StatusText(status)
 	}
-	writeJSON(w, status, errorEnvelope{Error: msg})
+	env := errorEnvelope{Error: msg}
+	if status == http.StatusBadRequest {
+		env.Fields = plugin.FieldErrorsFrom(err)
+	}
+	writeJSON(w, status, env)
 }
 
 func writeAuthRequired(w http.ResponseWriter, log *slog.Logger, err error) {
