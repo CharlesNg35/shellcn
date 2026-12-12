@@ -367,3 +367,74 @@ func TestSessionCloseNeverClosesAConnectionMidStatement(t *testing.T) {
 		}
 	}
 }
+
+// stalledClient never accepts a write until it is closed, like a peer that
+// stopped reading.
+type stalledClient struct {
+	*io.PipeReader
+	ctx    context.Context
+	cancel func()
+	once   sync.Once
+	closed chan struct{}
+	wrote  chan struct{}
+}
+
+func (c *stalledClient) Write([]byte) (int, error) {
+	select {
+	case c.wrote <- struct{}{}:
+	default:
+	}
+	<-c.closed
+	return 0, errors.New("closed")
+}
+
+func (c *stalledClient) Close() error {
+	c.once.Do(func() { close(c.closed); c.cancel(); _ = c.PipeReader.Close() })
+	return nil
+}
+
+func (c *stalledClient) Context() context.Context { return c.ctx }
+
+func TestSessionCloseEndsAStreamBlockedOnAStalledClient(t *testing.T) {
+	reg := NewRequestRegistry()
+	conn := &fakeConn{}
+	r, w := io.Pipe()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	client := &stalledClient{PipeReader: r, ctx: ctx, cancel: cancel, closed: make(chan struct{}), wrote: make(chan struct{}, 1)}
+	q := QueryStream{Syntax: PostgresSyntax, Requests: reg, Timeout: time.Minute}
+	q.Open = func(context.Context) (QueryConn, error) { return conn, nil }
+	rc := plugin.NewRequestContext(context.Background(), plugin.User{}, nil, nil, nil, nil)
+	done := make(chan struct{})
+	go func() { _ = q.Serve(rc, client); close(done) }()
+	raw, _ := json.Marshal(QueryRequest{Query: "SELECT 1", RequestID: "a"})
+	go func() { _, _ = w.Write(append(raw, '\n')) }()
+	<-client.wrote
+	reg.Close()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		_ = client.Close()
+		<-done
+		t.Fatal("the stream stayed blocked on a stalled client after the session closed")
+	}
+	if !conn.isClosed() {
+		t.Fatal("pinned connection outlived the session")
+	}
+}
+
+func TestQueryStreamAnswersAMalformedRequestAndKeepsServing(t *testing.T) {
+	_, in, out, _ := serveFake(t, QueryStream{Syntax: PostgresSyntax})
+	if _, err := in.Write([]byte(`{"query": 5}` + "\n")); err != nil {
+		t.Fatal(err)
+	}
+	if !out.Scan() {
+		t.Fatal("no response frame")
+	}
+	if !strings.Contains(out.Text(), "Invalid query request") {
+		t.Fatalf("frame = %s", out.Text())
+	}
+	if frame := send(t, in, out, QueryRequest{Query: "SELECT 1", RequestID: "b"}); frame["error"] != nil {
+		t.Fatalf("stream did not keep serving: %#v", frame)
+	}
+}

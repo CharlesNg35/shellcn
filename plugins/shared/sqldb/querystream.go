@@ -98,6 +98,15 @@ func (q QueryStream) Serve(rc *plugin.RequestContext, client plugin.ClientStream
 	}
 	defer release()
 	sessionDone := q.Requests.done()
+	// Closing the client unblocks a write to a peer that stopped reading, so
+	// the connection and its transaction locks are released promptly.
+	go func() {
+		select {
+		case <-sessionDone:
+			_ = client.Close()
+		case <-client.Context().Done():
+		}
+	}()
 	enc := json.NewEncoder(client)
 	requests := readRequests(client)
 	for {
@@ -113,7 +122,10 @@ func (q QueryStream) Serve(rc *plugin.RequestContext, client plugin.ClientStream
 				return nil
 			}
 			if next.err != nil {
-				return enc.Encode(QueryErrorFrame{Error: "Invalid query request."})
+				if err := enc.Encode(QueryErrorFrame{Error: "Invalid query request."}); err != nil || next.fatal {
+					return err
+				}
+				continue
 			}
 			req = next.req
 		}
@@ -167,28 +179,34 @@ func (q QueryStream) Serve(rc *plugin.RequestContext, client plugin.ClientStream
 type decodedRequest struct {
 	req QueryRequest
 	err error
+	// fatal marks invalid JSON, after which the decoder cannot resynchronise;
+	// a well-formed frame of the wrong shape is only skipped.
+	fatal bool
 }
 
 // readRequests decodes request frames on its own goroutine, so Serve can stop
-// waiting for the next frame when the session closes. A malformed frame ends
-// the stream: the decoder cannot resynchronise after it.
+// waiting for the next frame when the session closes.
 func readRequests(client plugin.ClientStream) <-chan decodedRequest {
 	out := make(chan decodedRequest)
 	go func() {
 		defer close(out)
 		dec := json.NewDecoder(client)
 		for {
-			var req QueryRequest
-			err := dec.Decode(&req)
+			var raw json.RawMessage
+			err := dec.Decode(&raw)
 			if err != nil && (errors.Is(err, io.EOF) || client.Context().Err() != nil) {
 				return
 			}
+			next := decodedRequest{err: err, fatal: err != nil}
+			if err == nil {
+				next.err = json.Unmarshal(raw, &next.req)
+			}
 			select {
-			case out <- decodedRequest{req: req, err: err}:
+			case out <- next:
 			case <-client.Context().Done():
 				return
 			}
-			if err != nil {
+			if next.fatal {
 				return
 			}
 		}
