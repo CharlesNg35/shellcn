@@ -222,8 +222,11 @@ func (c *queryConn) Run(ctx context.Context, statement string, limit int) (sqldb
 		out.Rows = append(out.Rows, values)
 	}
 	closeErr := rows.Close()
-	if err := errors.Join(rows.Err(), closeErr); err != nil && !(limitStop && ctx.Err() == nil && queryInterrupted(err)) {
-		return sqldb.StatementResult{}, c.fail(err)
+	if err := errors.Join(rows.Err(), closeErr); err != nil {
+		stoppedAtLimit := limitStop && ctx.Err() == nil && queryInterrupted(err)
+		if !stoppedAtLimit {
+			return sqldb.StatementResult{}, c.fail(err)
+		}
 	}
 	if ctx.Err() != nil {
 		// A killed SLEEP() or a partially read result still ends without an
