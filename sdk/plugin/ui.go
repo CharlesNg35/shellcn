@@ -563,6 +563,9 @@ type CodeEditorConfig struct {
 	// DryRunKey, with RefreshField, enables a Preview: the save body is sent with
 	// this key set true and the returned content is diffed against the live baseline.
 	DryRunKey string `json:"dryRunKey,omitempty"`
+	// OriginalKey, when set, sends the content the editor loaded under this
+	// body key, so the save route can refuse to overwrite a concurrent change.
+	OriginalKey string `json:"originalKey,omitempty"`
 	// SaveToast is success feedback shown after a save; SaveDismiss closes the host
 	// dialog on success. Both are generic and apply to any save-capable panel.
 	SaveToast   *SaveToast  `json:"saveToast,omitempty"`

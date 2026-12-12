@@ -256,7 +256,9 @@ func updateDocument(rc *plugin.RequestContext) (any, error) {
 		return nil, err
 	}
 	var req struct {
-		Content string `json:"content" validate:"required"`
+		Content  string `json:"content" validate:"required"`
+		Original string `json:"original"`
+		Force    bool   `json:"force"`
 	}
 	if err := rc.Bind(&req); err != nil {
 		return nil, err
@@ -268,16 +270,39 @@ func updateDocument(rc *plugin.RequestContext) (any, error) {
 	if lookup(doc, "_id") == nil {
 		doc = append(bson.D{{Key: "_id", Value: filter[0].Value}}, doc...)
 	}
+	// Matching the whole loaded document makes the replace conditional: a
+	// document someone changed since it was loaded no longer matches.
+	match := filter
+	if req.Original != "" && !req.Force {
+		if match, err = parseDocument(req.Original); err != nil {
+			return nil, err
+		}
+		match = append(bson.D{{Key: "_id", Value: filter[0].Value}}, withoutID(match)...)
+	}
 	ctx, cancel := commandContext(rc.Ctx, s)
 	defer cancel()
-	res, err := s.client.Database(database).Collection(collection).ReplaceOne(ctx, filter, doc)
+	coll := s.client.Database(database).Collection(collection)
+	res, err := coll.ReplaceOne(ctx, match, doc)
 	if err != nil {
 		return nil, mongoErr(err)
 	}
 	if res.MatchedCount == 0 {
+		if n, err := coll.CountDocuments(ctx, filter); err == nil && n > 0 {
+			return nil, fmt.Errorf("%w: the document changed on the server since it was loaded; reload it, compare, or overwrite", plugin.ErrConflict)
+		}
 		return nil, plugin.ErrNotFound
 	}
 	return actionResult{OK: true}, nil
+}
+
+func withoutID(doc bson.D) bson.D {
+	out := make(bson.D, 0, len(doc))
+	for _, e := range doc {
+		if e.Key != "_id" {
+			out = append(out, e)
+		}
+	}
+	return out
 }
 
 func deleteDocument(rc *plugin.RequestContext) (any, error) {

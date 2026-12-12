@@ -190,6 +190,7 @@ export interface CodeEditorConfig {
   watch?: DataSource;
   refreshField?: string;
   dryRunKey?: string;
+  originalKey?: string;
   saveToast?: SaveToast;
   saveDismiss?: SaveDismiss;
 }

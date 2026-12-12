@@ -41,12 +41,9 @@ func TestGetYAML(t *testing.T) {
 	if !strings.Contains(yamlStr, "kind: ConfigMap") || !strings.Contains(yamlStr, "name: cfg") {
 		t.Fatalf("yaml = %q", yamlStr)
 	}
-	// Server-managed fields are stripped; resourceVersion stays as the save's
-	// optimistic-concurrency token.
-	if !strings.Contains(yamlStr, `resourceVersion: "100"`) {
-		t.Fatalf("resourceVersion must be kept for conflict detection: %q", yamlStr)
-	}
-	for _, banned := range []string{"managedFields", "status:", "uid:", "generation:", "creationTimestamp", "last-applied-configuration"} {
+	// Server-managed fields are stripped; status updates bump resourceVersion, so
+	// concurrency is checked against the loaded content instead.
+	for _, banned := range []string{"resourceVersion", "managedFields", "status:", "uid:", "generation:", "creationTimestamp", "last-applied-configuration"} {
 		if strings.Contains(yamlStr, banned) {
 			t.Fatalf("%q should be stripped for edit: %q", banned, yamlStr)
 		}

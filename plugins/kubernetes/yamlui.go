@@ -13,6 +13,7 @@ func yamlEditorConfig(watch *plugin.DataSource) plugin.CodeEditorConfig {
 		SaveMethod:   plugin.MethodPost,
 		RefreshField: "content",
 		DryRunKey:    "dryRun",
+		OriginalKey:  "original",
 		Watch:        watch,
 		SaveToast:    &plugin.SaveToast{Summary: "Applied"},
 	}
@@ -92,6 +93,7 @@ func eventTimelineConfig(watch *plugin.DataSource) plugin.TimelineConfig {
 // dialog; saving applies it. One per kind so the list's "Create" knows its kind.
 func createAction(k kind) plugin.Action {
 	cfg := yamlEditorConfig(nil)
+	cfg.OriginalKey = ""
 	cfg.SaveToast = &plugin.SaveToast{Summary: "Created " + k.title}
 	cfg.SaveDismiss = plugin.SaveDismissClose
 	return plugin.Action{
@@ -108,6 +110,7 @@ func createAction(k kind) plugin.Action {
 // schema like any other kind.
 func createCustomResourceAction() plugin.Action {
 	cfg := yamlEditorConfig(nil)
+	cfg.OriginalKey = ""
 	cfg.SaveToast = &plugin.SaveToast{Summary: "Created"}
 	cfg.SaveDismiss = plugin.SaveDismissClose
 	return plugin.Action{

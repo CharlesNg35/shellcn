@@ -84,8 +84,8 @@ func loadSecretYAML(t *testing.T, sess plugin.Session) string {
 	return out.(string)
 }
 
-func applyYAML(sess plugin.Session, content string, force bool) (map[string]any, error) {
-	body, _ := json.Marshal(map[string]any{"content": content, "force": force})
+func applyYAML(sess plugin.Session, content, original string, force bool) (map[string]any, error) {
+	body, _ := json.Marshal(map[string]any{"content": content, "original": original, "force": force})
 	res, err := ApplyYAML(plugin.NewRequestContext(context.Background(), plugin.User{ID: "u1"}, sess, nil, nil, body))
 	if err != nil {
 		return nil, err
@@ -106,8 +106,9 @@ func TestSecretYAMLMasksValuesButKeepsKeys(t *testing.T) {
 
 func TestSecretYAMLSaveKeepsStoredData(t *testing.T) {
 	f, sess := newFakeSecret(t)
-	edited := strings.Replace(loadSecretYAML(t, sess), "app: db", "app: db2", 1)
-	res, err := applyYAML(sess, edited, false)
+	loaded := loadSecretYAML(t, sess)
+	edited := strings.Replace(loaded, "app: db", "app: db2", 1)
+	res, err := applyYAML(sess, edited, loaded, false)
 	if err != nil {
 		t.Fatalf("apply: %v", err)
 	}
@@ -117,21 +118,22 @@ func TestSecretYAMLSaveKeepsStoredData(t *testing.T) {
 	if f.labels["app"] != "db2" {
 		t.Fatalf("label edit not applied: %#v", f.labels)
 	}
-	if c := res["content"].(string); strings.Contains(c, "c2VjcmV0") || !strings.Contains(c, "resourceVersion: \"11\"") {
-		t.Fatalf("apply response must stay masked and carry the new resourceVersion: %q", c)
+	if c := res["content"].(string); strings.Contains(c, "c2VjcmV0") || !strings.Contains(c, "password: <redacted>") {
+		t.Fatalf("apply response must stay masked: %q", c)
 	}
 
 	withoutData := "apiVersion: v1\nkind: Secret\nmetadata:\n  name: db\n  namespace: default\n  labels:\n    app: db3\n"
-	if _, err := applyYAML(sess, withoutData, false); err != nil {
+	if _, err := applyYAML(sess, withoutData, "", false); err != nil {
 		t.Fatalf("apply without data: %v", err)
 	}
 	if len(f.data) != 2 {
 		t.Fatalf("a manifest without data wiped the secret: %#v", f.data)
 	}
 
-	changed := strings.Replace(loadSecretYAML(t, sess), "user: <redacted>", "user: cm9vdA==", 1)
+	current := loadSecretYAML(t, sess)
+	changed := strings.Replace(current, "user: <redacted>", "user: cm9vdA==", 1)
 	changed = strings.Replace(changed, "  password: <redacted>\n", "", 1)
-	if _, err := applyYAML(sess, changed, false); err != nil {
+	if _, err := applyYAML(sess, changed, current, false); err != nil {
 		t.Fatalf("apply changed data: %v", err)
 	}
 	if f.data["user"] != "cm9vdA==" || f.data["password"] != nil {
@@ -141,20 +143,27 @@ func TestSecretYAMLSaveKeepsStoredData(t *testing.T) {
 
 func TestYAMLSaveConflictsWhenObjectChanged(t *testing.T) {
 	f, sess := newFakeSecret(t)
-	stale := strings.Replace(loadSecretYAML(t, sess), "app: db", "app: mine", 1)
+	loaded := loadSecretYAML(t, sess)
+	mine := strings.Replace(loaded, "app: db", "app: mine", 1)
+
 	f.mu.Lock()
 	f.rv = 11
+	f.mu.Unlock()
+	if _, err := applyYAML(sess, mine, loaded, false); err != nil {
+		t.Fatalf("a resourceVersion bump without a content change must not conflict: %v", err)
+	}
+
+	f.mu.Lock()
 	f.labels = map[string]any{"app": "theirs"}
 	f.mu.Unlock()
-
-	_, err := applyYAML(sess, stale, false)
+	_, err := applyYAML(sess, strings.Replace(loaded, "app: db", "app: again", 1), loaded, false)
 	if !errors.Is(err, plugin.ErrConflict) {
 		t.Fatalf("stale save err = %v, want conflict", err)
 	}
 	if f.labels["app"] != "theirs" {
 		t.Fatalf("stale save overwrote a newer change: %#v", f.labels)
 	}
-	if _, err := applyYAML(sess, stale, true); err != nil {
+	if _, err := applyYAML(sess, mine, loaded, true); err != nil {
 		t.Fatalf("forced save: %v", err)
 	}
 	if f.labels["app"] != "mine" || len(f.data) != 2 {

@@ -255,6 +255,7 @@ func PanelConfigSchemas() PanelConfigSchemaMap {
 				prop("watch", dataSource()),
 				prop("refreshField", stringProp()),
 				prop("dryRunKey", stringProp()),
+				prop("originalKey", stringProp()),
 				prop("saveToast", saveToast()),
 				prop("saveDismiss", enum("close")),
 			),

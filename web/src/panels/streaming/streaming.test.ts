@@ -4,6 +4,7 @@ import { defineComponent, nextTick, ref } from "vue";
 import { mount, flushPromises, enableAutoUnmount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import PrimeVue from "primevue/config";
+import ConfirmationEventBus from "primevue/confirmationeventbus";
 import Dialog from "primevue/dialog";
 import { installFetch } from "@/test/fetchMock";
 import { primeVuePassthrough } from "@/primevue/preset";
@@ -2025,6 +2026,7 @@ describe("streaming stub panels", () => {
           saveRouteId: "kubernetes.resource.apply",
           saveMethod: "POST",
           refreshField: "content",
+          originalKey: "original",
         },
       },
     });
@@ -2048,10 +2050,47 @@ describe("streaming stub panels", () => {
     await button("Overwrite").trigger("click");
     await flushPromises();
     expect(posts).toEqual([
-      { content: "name: mine\n" },
-      { content: "name: mine\n", force: true },
+      { content: "name: mine\n", original: "name: theirs\n" },
+      { content: "name: mine\n", original: "name: theirs\n", force: true },
     ]);
     expect(w.find('[data-test="save-conflict"]').exists()).toBe(false);
+    w.unmount();
+  });
+
+  it("keeps unsaved edits when the same resource's row refreshes", async () => {
+    vi.unstubAllGlobals();
+    vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+    let loads = 0;
+    installFetch(() => {
+      loads += 1;
+      return { body: "name: app\n" };
+    });
+    const prompts: unknown[] = [];
+    const onConfirm = (options: unknown) => prompts.push(options);
+    ConfirmationEventBus.on("confirm", onConfirm);
+    const resource = { uid: "secret/db", kind: "Secret", name: "db" };
+    const w = mount(CodeEditorPanel, {
+      props: {
+        connectionId: "c1",
+        source: { routeId: "kubernetes.resource.yaml" },
+        resource,
+        record: { name: "db", resourceVersion: "1" },
+        config: { language: "yaml", saveRouteId: "kubernetes.resource.apply" },
+      },
+    });
+    await flushPromises();
+    mockCodeMirror.onChange?.("name: edited\n");
+    await flushPromises();
+
+    await w.setProps({
+      resource: { ...resource },
+      record: { name: "db", resourceVersion: "2" },
+    });
+    await flushPromises();
+
+    expect(prompts).toEqual([]);
+    expect(loads).toBe(1);
+    ConfirmationEventBus.off("confirm", onConfirm);
     w.unmount();
   });
 

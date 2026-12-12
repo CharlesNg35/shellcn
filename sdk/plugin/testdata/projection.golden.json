@@ -419,6 +419,9 @@
         "language": {
           "type": "string"
         },
+        "originalKey": {
+          "type": "string"
+        },
         "refreshField": {
           "type": "string"
         },
