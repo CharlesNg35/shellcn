@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"mime/multipart"
 	"net"
@@ -271,6 +272,7 @@ func (internalPlugin) Manifest() plugin.Manifest {
 			{ID: "internal.echo", Kind: plugin.StreamTerminal, RouteID: "internal.echo"},
 			{ID: "internal.metrics", Kind: plugin.StreamMetrics, RouteID: "internal.metrics"},
 			{ID: "internal.task", Kind: plugin.StreamTask, RouteID: "internal.task"},
+			{ID: "internal.logs", Kind: plugin.StreamLogs, RouteID: "internal.logs"},
 		},
 	}
 }
@@ -303,6 +305,10 @@ func (internalPlugin) Routes() []plugin.Route {
 			ID: "internal.task", Method: plugin.MethodWS, Permission: "internal.read", Risk: plugin.RiskSafe, AuditEvent: "internal.task",
 			Stream: pollUpstream,
 		},
+		{
+			ID: "internal.logs", Method: plugin.MethodWS, Permission: "internal.read", Risk: plugin.RiskSafe, AuditEvent: "internal.logs",
+			Stream: followLogs,
+		},
 	}
 }
 
@@ -318,6 +324,25 @@ func pollUpstream(rc *plugin.RequestContext, c plugin.ClientStream) error {
 	defer tick.Stop()
 	for {
 		if _, err := c.Write([]byte(`{"cpu":1}`)); err != nil {
+			return nil
+		}
+		select {
+		case <-rc.Ctx.Done():
+			return nil
+		case <-tick.C:
+		}
+	}
+}
+
+// followLogs stands in for a followed log stream: it writes lines forever in
+// small, line-splitting chunks and never reads from the client.
+func followLogs(rc *plugin.RequestContext, c plugin.ClientStream) error {
+	upstreamPollers.Add(1)
+	defer upstreamPollers.Add(-1)
+	tick := time.NewTicker(time.Millisecond)
+	defer tick.Stop()
+	for i := 0; ; i++ {
+		if _, err := fmt.Fprintf(c, "log line %d\nhalf ", i); err != nil {
 			return nil
 		}
 		select {

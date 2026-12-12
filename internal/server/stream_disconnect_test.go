@@ -2,7 +2,9 @@ package server_test
 
 import (
 	"context"
+	"regexp"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -26,7 +28,7 @@ func waitUntil(t *testing.T, within time.Duration, cond func() bool) bool {
 // frame and stop the handler (and its upstream polling) at once, not when a
 // later write finally fails.
 func TestServerPushStreamsStopWhenClientCloses(t *testing.T) {
-	for _, route := range []string{"internal.metrics", "internal.task"} {
+	for _, route := range []string{"internal.metrics", "internal.task", "internal.logs"} {
 		t.Run(route, func(t *testing.T) {
 			h := newHarness(t)
 			if !waitUntil(t, time.Second, func() bool { return upstreamPollers.Load() == 0 }) {
@@ -62,5 +64,38 @@ func TestServerPushStreamsStopWhenClientCloses(t *testing.T) {
 				t.Fatalf("goroutines = %d after close, baseline %d", runtime.NumGoroutine(), baseline)
 			}
 		})
+	}
+}
+
+func TestLogStreamFramesCarryWholeLines(t *testing.T) {
+	h := newHarness(t)
+	tok := h.mintTicket(t, "op", "c-internal", "internal.logs", nil)
+	c, err := h.dialWS(t, "op", "/api/connections/c-internal/x/internal.logs?ticket="+tok)
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	defer func() { _ = c.CloseNow() }()
+	line := regexp.MustCompile(`^(half )?log line \d+$`)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	lines := 0
+	for frames := 0; frames < 5; frames++ {
+		_, data, err := c.Read(ctx)
+		if err != nil {
+			t.Fatalf("frame %d: %v", frames, err)
+		}
+		text := string(data)
+		if !strings.HasSuffix(text, "\n") {
+			t.Fatalf("frame %q splits a line", text)
+		}
+		for _, l := range strings.Split(strings.TrimSuffix(text, "\n"), "\n") {
+			if !line.MatchString(l) {
+				t.Fatalf("line %q was split or merged", l)
+			}
+			lines++
+		}
+	}
+	if lines <= 5 {
+		t.Fatalf("5 frames carried %d lines; writes were not batched", lines)
 	}
 }

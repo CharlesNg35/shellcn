@@ -743,15 +743,20 @@ func (s *Server) serveStream(w http.ResponseWriter, r *http.Request, res resolve
 			}
 		}()
 	}
-	client := pending.Attach(&wsClientStream{Conn: conn, ctx: streamCtx})
+	out, flushOut := s.streamOutput(res, conn)
+	client := pending.Attach(&wsClientStream{Conn: out, ctx: streamCtx})
 
 	rc := plugin.NewRequestContext(streamCtx, toPluginUser(res.user), handle, res.params, r.URL.Query(), nil).
 		WithAuditHook(func(ctx context.Context, result plugin.AuditResult, params map[string]string, err error) {
 			s.auditEventParams(ctx, res, models.AuditResult(result), params, err)
 		}).
 		WithProxyPrefix(connProxyPrefix(res.conn.ID))
-	code, reason := streamEndStatus(res.route.Stream(rc, client), s.shuttingDown.Load())
+	err = res.route.Stream(rc, client)
+	// The line framer's partial line goes out through the UTF-8 wire before
+	// the wire itself is flushed and the stream is closed.
+	flushOut()
 	flushStreamWire(wire)
+	code, reason := streamEndStatus(err, s.shuttingDown.Load())
 	_ = c.Close(code, reason)
 }
 
@@ -770,21 +775,38 @@ func streamEndStatus(err error, shuttingDown bool) (websocket.StatusCode, string
 	}
 }
 
+// streamOutput frames log streams into whole lines; other kinds pass through.
+func (s *Server) streamOutput(res resolved, conn net.Conn) (net.Conn, func()) {
+	if s.streamKind(res) != plugin.StreamLogs {
+		return conn, func() {}
+	}
+	lines := newLineFrameConn(conn)
+	return lines, func() { _ = lines.Flush() }
+}
+
 type streamKeepAlivePolicy struct {
 	enabled       bool
 	controlReader bool
 }
 
 func (s *Server) streamKeepAlivePolicy(res resolved) streamKeepAlivePolicy {
+	kind := s.streamKind(res)
+	if kind == "" {
+		return streamKeepAlivePolicy{}
+	}
+	return streamKindKeepAlivePolicy(kind)
+}
+
+func (s *Server) streamKind(res resolved) plugin.StreamKind {
 	m, ok := s.deps.Plugins.Manifest(res.conn.Protocol)
 	if !ok {
-		return streamKeepAlivePolicy{}
+		return ""
 	}
 	stream, ok := m.StreamByRoute(res.route.ID)
 	if !ok {
-		return streamKeepAlivePolicy{}
+		return ""
 	}
-	return streamKindKeepAlivePolicy(stream.Kind)
+	return stream.Kind
 }
 
 func streamKindHasContinuousClientReader(kind plugin.StreamKind) bool {
