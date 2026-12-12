@@ -32,9 +32,19 @@ describe("useIncrementalMarkdown", () => {
     source.value = "first token more\n\n```\ncode";
     streaming.value = false;
     await nextTick();
-    expect(blocks.value).toHaveLength(1);
-    expect(blocks.value[0].html).toBe(renderMarkdown(source.value));
+    expect(html(blocks.value)).toBe(renderMarkdown(source.value));
+    expect(blocks.value).toHaveLength(2);
 
+    scope.stop();
+  });
+
+  it("renders a message that never streamed in one pass", () => {
+    const scope = effectScope();
+    const { blocks } = scope.run(() =>
+      useIncrementalMarkdown(ref("a\n\nb\n\nc"), ref(false)),
+    )!;
+    expect(blocks.value).toHaveLength(1);
+    expect(blocks.value[0].html).toBe(renderMarkdown("a\n\nb\n\nc"));
     scope.stop();
   });
 
