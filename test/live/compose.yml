@@ -4,6 +4,11 @@ x-target: &target
   restart: "no"
   networks: [live]
 
+x-health: &health
+  interval: 2s
+  timeout: 10s
+  retries: 150
+
 services:
   ssh:
     <<: *target
@@ -17,9 +22,8 @@ services:
       PASSWORD_ACCESS: "true"
     ports: ["127.0.0.1:${LIVE_SSH_PORT:-22222}:2222"]
     healthcheck:
+      <<: *health
       test: ["CMD-SHELL", "nc -z 127.0.0.1 2222"]
-      interval: 2s
-      retries: 30
 
   postgres:
     <<: *target
@@ -31,9 +35,8 @@ services:
     ports: ["127.0.0.1:${LIVE_PG_PORT:-55432}:5432"]
     volumes: ["./seed/postgres.sql:/docker-entrypoint-initdb.d/10-seed.sql:ro"]
     healthcheck:
+      <<: *health
       test: ["CMD-SHELL", "pg_isready -U postgres -d shop && psql -U postgres -d shop -tAc 'select 1 from live_seed_done'"]
-      interval: 2s
-      retries: 60
 
   mysql:
     <<: *target
@@ -45,9 +48,232 @@ services:
     ports: ["127.0.0.1:${LIVE_MYSQL_PORT:-53306}:3306"]
     volumes: ["./seed/mysql.sql:/docker-entrypoint-initdb.d/10-seed.sql:ro"]
     healthcheck:
+      <<: *health
       test: ["CMD-SHELL", "mysql -uroot -pmy-pass -e 'select 1 from shop.live_seed_done' >/dev/null 2>&1"]
-      interval: 2s
-      retries: 90
+
+  mongo:
+    <<: *target
+    profiles: [nosql]
+    image: mongo:7
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: mongo-pass
+    ports: ["127.0.0.1:${LIVE_MONGO_PORT:-27017}:27017"]
+    volumes: ["./seed/mongo.js:/docker-entrypoint-initdb.d/10-seed.js:ro"]
+    healthcheck:
+      <<: *health
+      test: ["CMD-SHELL", "mongosh -u root -p mongo-pass --quiet --eval 'quit(db.getSiblingDB(\"shop\").live_seed_done.countDocuments() ? 0 : 1)'"]
+
+  redis:
+    <<: *target
+    profiles: [nosql]
+    image: redis:7-alpine
+    command:
+      - sh
+      - -c
+      - |
+        redis-server --save '' --appendonly no &
+        until redis-cli ping >/dev/null 2>&1; do sleep 0.2; done
+        redis-cli --eval /seed/redis.lua
+        wait
+    ports: ["127.0.0.1:${LIVE_REDIS_PORT:-6379}:6379"]
+    volumes: ["./seed/redis.lua:/seed/redis.lua:ro"]
+    healthcheck:
+      <<: *health
+      test: ["CMD-SHELL", "[ \"$(redis-cli exists live:seed:done)\" = 1 ]"]
+
+  sftp:
+    <<: *target
+    profiles: [files]
+    image: atmoz/sftp:alpine
+    command: tester:tester-pass:1000:1000:data
+    ports: ["127.0.0.1:${LIVE_SFTP_PORT:-2223}:22"]
+    volumes:
+      - ./seed/files.sh:/seed/files.sh:ro
+      - ./seed/sftp-init.sh:/etc/sftp.d/10-seed.sh:ro
+    healthcheck:
+      <<: *health
+      test: ["CMD-SHELL", "test -f /tmp/live-seed-done && nc -z 127.0.0.1 22"]
+
+  ftp:
+    <<: *target
+    profiles: [files]
+    image: delfer/alpine-ftp-server:latest
+    entrypoint: ["/sbin/tini", "--", "sh", "-c", "/seed/files.sh /ftp/tester 1000:1000 && exec /bin/start_vsftpd.sh"]
+    environment: &ftp-env
+      USERS: tester|tester-pass|/ftp/tester|1000
+      ADDRESS: 127.0.0.1
+      MIN_PORT: ${LIVE_FTP_PASV_MIN:-21050}
+      MAX_PORT: ${LIVE_FTP_PASV_MAX:-21054}
+      CONF_chroot_local_user: "YES"
+      CONF_allow_writeable_chroot: "YES"
+      CONF_pasv_addr_resolve: "NO"
+    ports:
+      - "127.0.0.1:${LIVE_FTP_PORT:-2121}:21"
+      - "127.0.0.1:${LIVE_FTP_PASV_MIN:-21050}-${LIVE_FTP_PASV_MAX:-21054}:${LIVE_FTP_PASV_MIN:-21050}-${LIVE_FTP_PASV_MAX:-21054}"
+    volumes: ["./seed/files.sh:/seed/files.sh:ro"]
+    healthcheck:
+      <<: *health
+      test: ["CMD-SHELL", "test -f /tmp/live-seed-done && nc -z 127.0.0.1 21"]
+
+  ftps:
+    <<: *target
+    profiles: [files]
+    image: delfer/alpine-ftp-server:latest
+    entrypoint: ["/sbin/tini", "--", "sh", "-c", "/seed/files.sh /ftp/tester 1000:1000 && exec /bin/start_vsftpd.sh"]
+    environment:
+      <<: *ftp-env
+      MIN_PORT: ${LIVE_FTPS_PASV_MIN:-21060}
+      MAX_PORT: ${LIVE_FTPS_PASV_MAX:-21064}
+      TLS_CERT: /tls/server.crt
+      TLS_KEY: /tls/server.key
+    ports:
+      - "127.0.0.1:${LIVE_FTPS_PORT:-2124}:21"
+      - "127.0.0.1:${LIVE_FTPS_PASV_MIN:-21060}-${LIVE_FTPS_PASV_MAX:-21064}:${LIVE_FTPS_PASV_MIN:-21060}-${LIVE_FTPS_PASV_MAX:-21064}"
+    volumes:
+      - ./seed/files.sh:/seed/files.sh:ro
+      - ${LIVE_STATE_DIR:-../../tmp/live/slot-0}/tls:/tls:ro
+    healthcheck:
+      <<: *health
+      test: ["CMD-SHELL", "test -f /tmp/live-seed-done && nc -z 127.0.0.1 21"]
+
+  smb:
+    <<: *target
+    profiles: [files]
+    image: dockurr/samba:latest
+    entrypoint: ["/sbin/tini", "--", "sh", "-c", "/seed/files.sh /storage 1000:1000 && exec /usr/bin/samba.sh"]
+    environment:
+      NAME: data
+      USER: tester
+      PASS: tester-pass
+      UID: "1000"
+      GID: "1000"
+    ports: ["127.0.0.1:${LIVE_SMB_PORT:-4445}:445"]
+    volumes: ["./seed/files.sh:/seed/files.sh:ro"]
+    healthcheck:
+      <<: *health
+      test: ["CMD-SHELL", "test -f /tmp/live-seed-done && smbclient -L 127.0.0.1 -U tester%tester-pass >/dev/null 2>&1"]
+
+  s3:
+    <<: *target
+    profiles: [files]
+    image: rclone/rclone:latest
+    entrypoint: ["sh", "-c", "/seed/files.sh /data/live-bucket '' --no-symlinks && mkdir -p /data/empty-bucket && exec rclone serve s3 /data --addr :9000 --auth-key live-access-key,live-secret-key"]
+    ports: ["127.0.0.1:${LIVE_S3_PORT:-9000}:9000"]
+    volumes: ["./seed/files.sh:/seed/files.sh:ro"]
+    healthcheck:
+      <<: *health
+      test: ["CMD-SHELL", "test -f /tmp/live-seed-done && nc -z 127.0.0.1 9000"]
+
+  webdav:
+    <<: *target
+    profiles: [files]
+    image: rclone/rclone:latest
+    entrypoint: ["sh", "-c", "/seed/files.sh /data && exec rclone serve webdav /data --addr :8080 --user tester --pass tester-pass"]
+    ports: ["127.0.0.1:${LIVE_WEBDAV_PORT:-8080}:8080"]
+    volumes: ["./seed/files.sh:/seed/files.sh:ro"]
+    healthcheck:
+      <<: *health
+      test: ["CMD-SHELL", "test -f /tmp/live-seed-done && nc -z 127.0.0.1 8080"]
+
+  docker:
+    <<: *target
+    profiles: [containers]
+    image: docker:28-dind
+    privileged: true
+    entrypoint: ["/seed/containers.sh", "docker"]
+    environment:
+      DOCKER_TLS_CERTDIR: ""
+    volumes:
+      - ./seed/containers.sh:/seed/containers.sh:ro
+      - docker-run:/var/run
+    healthcheck:
+      <<: *health
+      test: ["CMD-SHELL", "test -f /var/lib/live-seed-done && docker info >/dev/null"]
+
+  podman:
+    <<: *target
+    profiles: [containers]
+    image: quay.io/podman/stable:latest
+    privileged: true
+    entrypoint: ["/seed/containers.sh", "podman"]
+    volumes:
+      - ./seed/containers.sh:/seed/containers.sh:ro
+      - podman-run:/run/podman
+    healthcheck:
+      <<: *health
+      test: ["CMD-SHELL", "test -f /var/lib/live-seed-done && podman info >/dev/null"]
+
+  vnc:
+    <<: *target
+    profiles: [desktop]
+    build: ./desktop/vnc
+    image: shellcn-live-vnc:latest
+    ports: ["127.0.0.1:${LIVE_VNC_PORT:-5900}:5900"]
+    healthcheck:
+      <<: *health
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 5900"]
+
+  rdp:
+    <<: *target
+    profiles: [desktop]
+    build: ./desktop/rdp
+    image: shellcn-live-rdp:latest
+    ports: ["127.0.0.1:${LIVE_RDP_PORT:-3389}:3389"]
+    healthcheck:
+      <<: *health
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 3389"]
+
+  k3s:
+    <<: *target
+    profiles: [k8s]
+    image: rancher/k3s:v1.31.5-k3s1
+    privileged: true
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        [ -e /dev/kmsg ] || ln -s /dev/null /dev/kmsg
+        if [ -f /sys/fs/cgroup/cgroup.controllers ]; then
+          mkdir -p /sys/fs/cgroup/init
+          xargs -rn1 < /sys/fs/cgroup/cgroup.procs > /sys/fs/cgroup/init/cgroup.procs || :
+          sed -e 's/ / +/g' -e 's/^/+/' < /sys/fs/cgroup/cgroup.controllers > /sys/fs/cgroup/cgroup.subtree_control
+        fi
+        exec /bin/k3s server --disable=traefik --tls-san=127.0.0.1 --write-kubeconfig-mode=644 \
+          --kubelet-arg=feature-gates=KubeletInUserNamespace=true
+    environment:
+      K3S_KUBECONFIG_OUTPUT: /output/kubeconfig.yaml
+    tmpfs: ["/run", "/var/run"]
+    ports: ["127.0.0.1:${LIVE_K8S_PORT:-6443}:6443"]
+    volumes:
+      - ${LIVE_STATE_DIR:-../../tmp/live/slot-0}/k3s:/output
+      - ./seed/k8s.yaml:/var/lib/rancher/k3s/server/manifests/live-seed.yaml:ro
+    healthcheck:
+      <<: *health
+      test: ["CMD-SHELL", "kubectl -n live rollout status deploy/live-web --timeout=2s && kubectl -n live rollout status deploy/live-logger --timeout=2s"]
+
+  ldap:
+    <<: *target
+    profiles: [directory]
+    image: osixia/openldap:1.5.0
+    # slapd sizes per-fd tables from the nofile limit; CI hosts default to ~1M.
+    ulimits:
+      nofile: { soft: 1024, hard: 1024 }
+    entrypoint: ["/seed/ldap.sh"]
+    environment:
+      LDAP_ORGANISATION: Live
+      LDAP_DOMAIN: live.test
+      LDAP_ADMIN_PASSWORD: ldap-pass
+      LDAP_TLS: "false"
+    ports: ["127.0.0.1:${LIVE_LDAP_PORT:-1389}:389"]
+    volumes: ["./seed/ldap.sh:/seed/ldap.sh:ro"]
+    healthcheck:
+      <<: *health
+      test: ["CMD-SHELL", "ldapsearch -x -H ldap://127.0.0.1 -b dc=live,dc=test -D cn=admin,dc=live,dc=test -w ldap-pass '(uid=user1200)' uid | grep -q 'uid: user1200'"]
+
+volumes:
+  docker-run:
+  podman-run:
 
 networks:
   live:
