@@ -341,6 +341,10 @@ describe("SchemaForm", () => {
       true,
     );
     expect(w.find('input[role="switch"]').attributes("checked")).toBeDefined();
+    expect(w.find("label").attributes("for")).toBe("field-read_only");
+    expect(w.find('input[role="switch"]').attributes("id")).toBe(
+      "field-read_only",
+    );
     expect(w.find('[data-pc-section="slider"]').classes()).toContain(
       "data-[p~=checked]:bg-primary-500",
     );
