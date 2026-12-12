@@ -115,6 +115,7 @@ const { confirmBeforeDiscard } = useDirtyGuard({
 function activateEntry(entry: KVEntry | null): void {
   selected.value = entry;
   tableSelection.value = entry;
+  if (entry) tree.reveal(entry);
 }
 
 function notifyError(summary: string, e: unknown): void {

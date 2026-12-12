@@ -105,6 +105,22 @@ export function useKVTree(options: KVTreeOptions) {
     };
   }
 
+  // Opens the folders above a key, so the selected key is never hidden inside
+  // a collapsed branch.
+  function reveal(entry: KVEntry): void {
+    if (!hasTree.value) return;
+    const delim = delimiter.value;
+    let segments = keyLabel(entry).split(delim);
+    if (segments.length > 1 && segments[0] === "") segments = segments.slice(1);
+    const opened = { ...expandedKeys.value };
+    let prefix = "";
+    for (let i = 0; i < segments.length - 1; i++) {
+      prefix = i === 0 ? segments[i] : `${prefix}${delim}${segments[i]}`;
+      opened[`folder:${prefix}`] = true;
+    }
+    expandedKeys.value = opened;
+  }
+
   // Only expanded branches are flattened, so a collapsed keyspace stays a
   // handful of rows no matter how many keys are in memory.
   const rows = computed<KVRow[]>(() => {
@@ -141,5 +157,14 @@ export function useKVTree(options: KVTreeOptions) {
   // turning the filter on or off collapses back to the default.
   watch(filterActive, () => (expandedKeys.value = {}));
 
-  return { hasTree, rows, isExpanded, toggle, insert, reset, rebuild };
+  return {
+    hasTree,
+    rows,
+    isExpanded,
+    toggle,
+    reveal,
+    insert,
+    reset,
+    rebuild,
+  };
 }

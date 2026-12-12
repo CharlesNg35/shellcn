@@ -130,12 +130,13 @@ describe("KVPanel", () => {
     const w = mountPanel({ delimiter: ":" });
     await flushPromises();
 
-    expect(rowLabels(w)).toEqual(["user2"]);
+    // The first key is selected, so its folder opens.
+    expect(rowLabels(w)).toEqual(["user2", "1", "2"]);
 
     await loadMore(w)!.trigger("click");
     await flushPromises();
 
-    expect(rowLabels(w)).toEqual(["job1", "user3"]);
+    expect(rowLabels(w)).toEqual(["job1", "user3", "1", "2", "3"]);
     expect(w.text()).toContain("4 keys");
     w.unmount();
   });
@@ -282,17 +283,28 @@ describe("KVPanel", () => {
 
     const scroller = w.findComponent({ name: "VirtualScroller" });
     expect(scroller.props("disabled")).toBe(true);
-    expect(rowLabels(w)).toEqual(["job1", "user2", "standalonestring"]);
-    expect(w.text()).toContain("4 keys");
-
-    await w.findAll('[data-test="kv-row"]')[1].trigger("click");
-    await flushPromises();
-
+    // The first key is selected, so its folder opens.
     expect(rowLabels(w)).toEqual([
       "job1",
       "user2",
       "1string",
       "2hash",
+      "standalonestring",
+    ]);
+    expect(w.text()).toContain("4 keys");
+
+    await w.findAll('[data-test="kv-row"]')[1].trigger("click");
+    await flushPromises();
+
+    expect(rowLabels(w)).toEqual(["job1", "user2", "standalonestring"]);
+
+    await w.findAll('[data-test="kv-row"]')[0].trigger("click");
+    await flushPromises();
+
+    expect(rowLabels(w)).toEqual([
+      "job1",
+      "queuelist",
+      "user2",
       "standalonestring",
     ]);
     w.unmount();
