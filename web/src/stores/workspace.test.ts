@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { setActivePinia, createPinia } from "pinia";
 import { KEEP_ALIVE_WORKBENCH_TABS_MAX } from "./sessionLimits";
 import {
@@ -8,6 +8,12 @@ import {
   TREE_SIDEBAR_COLLAPSE_THRESHOLD,
   useWorkspaceStore,
 } from "./workspace";
+import { onLifecycleNotice, type LifecycleNotice } from "./lifecycleNotices";
+import {
+  parseWorkspaceSnapshot,
+  snapshotWorkspace,
+} from "./workspacePersistence";
+import { useDockStore } from "./dock";
 
 beforeEach(() => {
   setActivePinia(createPinia());
@@ -214,5 +220,93 @@ describe("workspace store", () => {
       pageSize: 100,
     });
     expect(ws.tableState("c1|deployments", defaults)).toEqual(defaults);
+  });
+});
+
+describe("workspace tab lifecycle", () => {
+  let notices: LifecycleNotice[] = [];
+  let stop: () => void = () => {};
+  beforeEach(() => {
+    notices = [];
+    stop = onLifecycleNotice((n) => notices.push(n));
+  });
+  afterEach(() => stop());
+
+  it("auto-closes the least recently used tab, never a pinned one, and says so", () => {
+    const ws = useWorkspaceStore();
+    for (let i = 0; i < KEEP_ALIVE_WORKBENCH_TABS_MAX; i++)
+      ws.openView("a", detail(`x${i}`));
+    ws.togglePinned("a", "detail:x0");
+    ws.activateView("a", "detail:x1");
+    ws.openView("a", detail("new"));
+
+    const ids = ws.view("a").views.map((v) => v.id);
+    expect(ids).toContain("detail:x0");
+    expect(ids).toContain("detail:x1");
+    expect(ids).not.toContain("detail:x2");
+    expect(notices).toHaveLength(1);
+    expect(notices[0].summary).toContain("x2");
+  });
+
+  it("does not replace a pinned preview tab", () => {
+    const ws = useWorkspaceStore();
+    ws.openPreviewView("a", detail("p1"));
+    ws.togglePinned("a", "detail:p1");
+    ws.openPreviewView("a", detail("p2"));
+    expect(ws.view("a").views.map((v) => v.id)).toEqual([
+      "detail:p1",
+      "detail:p2",
+    ]);
+    expect(ws.view("a").views[0].preview).toBe(false);
+  });
+
+  it("persists open tabs and dock without live row payloads and restores them", () => {
+    const ws = useWorkspaceStore();
+    const dock = useDockStore();
+    ws.openView("a", {
+      ...detail("x1"),
+      row: { ref: detail("x1").ref, secretish: "big payload" },
+    });
+    ws.openView("a", detail("x2"));
+    ws.activateView("a", "detail:x1");
+    dock.open("a", {
+      id: "term",
+      title: "Shell",
+      panel: "terminal",
+      source: { routeId: "x.term", method: "WS" },
+      pinned: true,
+    });
+
+    const raw = JSON.stringify(
+      snapshotWorkspace({
+        views: ws.views,
+        layouts: ws.layouts,
+        dock: dock.states,
+      }),
+    );
+    expect(raw).not.toContain("big payload");
+
+    setActivePinia(createPinia());
+    const snapshot = parseWorkspaceSnapshot(raw)!;
+    const restored = useWorkspaceStore();
+    const restoredDock = useDockStore();
+    restored.hydrate(snapshot.views, snapshot.layouts);
+    restoredDock.hydrate(snapshot.dock);
+
+    expect(restored.view("a").views.map((v) => v.id)).toEqual([
+      "detail:x1",
+      "detail:x2",
+    ]);
+    expect(restored.activeView("a")?.id).toBe("detail:x1");
+    expect(restored.activeView("a")?.row?.ref?.uid).toBe("x1");
+    expect(restoredDock.state("a").items[0]).toMatchObject({
+      id: "term",
+      pinned: true,
+    });
+  });
+
+  it("ignores a corrupt snapshot", () => {
+    expect(parseWorkspaceSnapshot("{not json")).toBeNull();
+    expect(parseWorkspaceSnapshot(null)).toBeNull();
   });
 });

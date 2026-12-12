@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { defineComponent, h, nextTick, onMounted, onUnmounted } from "vue";
 import { mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import DockPanel from "./DockPanel.vue";
@@ -38,5 +39,42 @@ describe("DockPanel", () => {
     expect(tab.get("span").classes()).toEqual(
       expect.arrayContaining(["min-w-0", "flex-1", "truncate"]),
     );
+  });
+
+  it("destroys a closed dock tab and starts a reopened one fresh", async () => {
+    const log: string[] = [];
+    const PanelHostStub = defineComponent({
+      props: { title: { type: String, default: "" } },
+      setup(props) {
+        onMounted(() => log.push(`mount:${props.title}`));
+        onUnmounted(() => log.push(`unmount:${props.title}`));
+        return () => h("div", props.title);
+      },
+    });
+    const dock = useDockStore();
+    const item = (id: string) => ({
+      id,
+      title: id,
+      panel: "terminal" as const,
+      source: { routeId: `x.${id}`, method: "WS" as const },
+    });
+    dock.open("c1", item("one"));
+    mount(DockPanel, {
+      props: { connectionId: "c1" },
+      global: { stubs: { AppIcon: true, PanelHost: PanelHostStub } },
+    });
+    dock.open("c1", item("two"));
+    await nextTick();
+    expect(log).toEqual(["mount:one", "mount:two"]);
+
+    dock.close("c1", "one");
+    await nextTick();
+    await nextTick();
+    expect(log).toContain("unmount:one");
+    expect(log).not.toContain("unmount:two");
+
+    dock.open("c1", item("one"));
+    await nextTick();
+    expect(log.filter((e) => e === "mount:one")).toHaveLength(2);
   });
 });

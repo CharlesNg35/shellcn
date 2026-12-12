@@ -4,7 +4,6 @@ import Tabs from "primevue/tabs";
 import TabList from "primevue/tablist";
 import Tab from "primevue/tab";
 import { interpolate } from "@/api/dataSource";
-import { KEEP_ALIVE_DETAIL_PANELS_MAX } from "@/stores/sessionLimits";
 import type {
   Action,
   DetailView as DetailViewSpec,
@@ -12,6 +11,7 @@ import type {
 } from "@/types/projection";
 import AppIcon from "@/components/AppIcon.vue";
 import PanelHost from "../core/PanelHost.vue";
+import LiveKeepAlive from "../core/LiveKeepAlive";
 import { useActionSuccess } from "../core/actionSuccess";
 import { resolvedPanelConfig, resolvedPanelType } from "../core/variants";
 import ActionBar from "../shared/ActionBar.vue";
@@ -25,6 +25,7 @@ const props = defineProps<{
   detailActionIds?: string[];
   row: Row;
   actions: Action[];
+  pinned?: boolean;
 }>();
 const emit = defineEmits<{
   actionDone: [action: Action, result?: Record<string, unknown>];
@@ -83,6 +84,16 @@ const statusClass = computed(() =>
 
 const current = computed(() =>
   visibleTabs.value.find((t) => t.key === activeTab.value),
+);
+
+function tabCacheKey(tabKey: string): string {
+  return `${props.connectionId}:${props.row.ref?.uid}:${tabKey}`;
+}
+const tabCacheKeys = computed(() =>
+  visibleTabs.value.map((tab) => tabCacheKey(tab.key)),
+);
+const activeTabCacheKey = computed(() =>
+  current.value ? tabCacheKey(current.value.key) : null,
 );
 
 const currentPanel = computed(() =>
@@ -168,11 +179,13 @@ async function onActionDone(
     <!-- KeepAlive (not lazy TabPanels) so a resource's console/logs stay alive
          when switching between its detail tabs. -->
     <div class="min-h-0 flex-1 overflow-hidden">
-      <KeepAlive :max="KEEP_ALIVE_DETAIL_PANELS_MAX">
+      <LiveKeepAlive :active-key="activeTabCacheKey" :keys="tabCacheKeys">
         <PanelHost
-          v-if="current"
-          :key="`${connectionId}:${row.ref?.uid}:${current.key}`"
-          :panel-instance-key="`${connectionId}:${row.ref?.uid}:${current.key}`"
+          v-if="current && activeTabCacheKey"
+          :key="activeTabCacheKey"
+          :panel-instance-key="activeTabCacheKey"
+          :title="`${title} · ${current.label}`"
+          :pinned="pinned"
           :panel="currentPanel ?? current.panel"
           :connection-id="connectionId"
           :source="current.source"
@@ -183,7 +196,7 @@ async function onActionDone(
           @action-done="onActionDone"
           @select="emit('select', $event)"
         />
-      </KeepAlive>
+      </LiveKeepAlive>
     </div>
   </div>
 </template>

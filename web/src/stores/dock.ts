@@ -18,6 +18,7 @@ export interface DockItem {
   config?: Record<string, unknown>;
   resource?: ResourceIdentity | null;
   record?: Row | null;
+  pinned?: boolean;
 }
 
 interface DockState {
@@ -73,6 +74,11 @@ export const useDockStore = defineStore("dock", () => {
     }
   }
 
+  function togglePinned(id: string, itemId: string): void {
+    const item = state(id).items.find((i) => i.id === itemId);
+    if (item) item.pinned = !item.pinned;
+  }
+
   function toggleCollapsed(id: string): void {
     const s = state(id);
     s.collapsed = !s.collapsed;
@@ -93,6 +99,28 @@ export const useDockStore = defineStore("dock", () => {
     state(id).dialog = null;
   }
 
+  function hydrate(
+    next: Record<string, Omit<DockState, "dialog"> | undefined>,
+  ): void {
+    for (const [id, d] of Object.entries(next)) {
+      if (!d || states.value[id]?.items.length) continue;
+      const items = (d.items ?? []).filter(
+        (i) => i && typeof i.id === "string",
+      );
+      states.value[id] = {
+        items,
+        activeId: items.some((i) => i.id === d.activeId)
+          ? d.activeId
+          : items[0]?.id,
+        collapsed: Boolean(d.collapsed),
+        height: Math.max(
+          MIN_HEIGHT,
+          Math.min(MAX_HEIGHT, Number(d.height) || DEFAULT_HEIGHT),
+        ),
+      };
+    }
+  }
+
   function reset(): void {
     states.value = {};
   }
@@ -105,10 +133,12 @@ export const useDockStore = defineStore("dock", () => {
     open,
     close,
     activate,
+    togglePinned,
     toggleCollapsed,
     setHeight,
     openDialog,
     closeDialog,
+    hydrate,
     reset,
   };
 });

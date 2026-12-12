@@ -9,7 +9,6 @@ import {
 import Button from "primevue/button";
 import { VueDraggable } from "vue-draggable-plus";
 import { watch as watchResource } from "@/api/dataSource";
-import { KEEP_ALIVE_WORKBENCH_TABS_MAX } from "@/stores/sessionLimits";
 import {
   MAX_TREE_SIDEBAR_WIDTH,
   MIN_TREE_SIDEBAR_WIDTH,
@@ -20,6 +19,8 @@ import { useScopeStore } from "@/stores/scope";
 import ResourceTree from "./ResourceTree.vue";
 import DetailView from "../detail/DetailView.vue";
 import PanelHost from "../core/PanelHost.vue";
+import LiveKeepAlive from "../core/LiveKeepAlive";
+import TabPinButton from "../core/TabPinButton.vue";
 import AppIcon from "@/components/AppIcon.vue";
 import { useConnectionInvalidationRefresh } from "../shared/useConnectionInvalidationRefresh";
 import type {
@@ -99,10 +100,19 @@ const activeListSource = computed(() => {
     ? { ...res.list, params: { ...res.list.params, ...params } }
     : res.list;
 });
+function viewCacheKey(v: OpenView): string {
+  return v.kind === "detail"
+    ? `${props.connectionId}:${v.id}`
+    : `${props.connectionId}:${v.id}:${scopeKey.value}`;
+}
 const activeListKey = computed(() =>
   activeView.value
-    ? `${props.connectionId}:${activeView.value.id}:${scopeKey.value}`
+    ? viewCacheKey(activeView.value)
     : `${props.connectionId}:list:${scopeKey.value}`,
+);
+const openViewKeys = computed(() => view.value.views.map(viewCacheKey));
+const activeViewKey = computed(() =>
+  activeView.value ? viewCacheKey(activeView.value) : null,
 );
 
 const activeColumnsSource = computed(() => {
@@ -480,6 +490,11 @@ onBeforeUnmount(() => {
                 </span>
               </span>
             </button>
+            <TabPinButton
+              :pinned="Boolean(v.pinned)"
+              :title="v.title"
+              @toggle="ws.togglePinned(connectionId, v.id)"
+            />
             <Button
               type="button"
               text
@@ -498,7 +513,7 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="min-h-0 flex-1 overflow-hidden">
-        <KeepAlive :max="KEEP_ALIVE_WORKBENCH_TABS_MAX">
+        <LiveKeepAlive :active-key="activeViewKey" :keys="openViewKeys">
           <DetailView
             v-if="
               activeView?.kind === 'detail' &&
@@ -507,6 +522,7 @@ onBeforeUnmount(() => {
             "
             :key="`${connectionId}:${activeView.id}`"
             :connection-id="connectionId"
+            :pinned="Boolean(activeView.pinned)"
             :detail="activeDetailResource.detail"
             :detail-action-ids="activeDetailResource.actions?.detail ?? []"
             :row="activeDetailRow"
@@ -517,6 +533,8 @@ onBeforeUnmount(() => {
           <PanelHost
             v-else-if="activeListResource && activeListSource"
             :key="activeListKey"
+            :title="activeView?.title"
+            :pinned="Boolean(activeView?.pinned)"
             panel="table"
             :connection-id="connectionId"
             :source="activeListSource"
@@ -532,7 +550,7 @@ onBeforeUnmount(() => {
             @select="openDetail"
             @action-done="onListActionDone"
           />
-        </KeepAlive>
+        </LiveKeepAlive>
         <div
           v-if="!activeView"
           class="flex h-full items-center justify-center text-sm text-surface-400"

@@ -12,13 +12,13 @@ import { useWorkspaceStore } from "../stores/workspace";
 import { useConnectionSessionsStore } from "../stores/connectionSessions";
 import { useConnectionStatusStore } from "../stores/connectionStatus";
 import { useScopeStore } from "../stores/scope";
-import { KEEP_ALIVE_TOP_LEVEL_PANELS_MAX } from "../stores/sessionLimits";
 import { useNotify } from "../composables/useNotify";
 import { useWorkspaceUrlSync } from "../composables/useWorkspaceUrlSync";
 import AppIcon from "../components/AppIcon.vue";
 import RoleGate from "../components/RoleGate.vue";
 import PluginUpdateBadge from "../components/PluginUpdateBadge.vue";
 import PanelHost from "../panels/core/PanelHost.vue";
+import LiveKeepAlive from "../panels/core/LiveKeepAlive";
 import ActionBar from "../panels/shared/ActionBar.vue";
 import ScopeBar from "../panels/shared/ScopeBar.vue";
 import { provideNavigableKinds } from "../panels/core/navigable";
@@ -199,6 +199,9 @@ const visibleTabs = computed(() =>
 
 const activeTab = computed(() =>
   visibleTabs.value.find((t) => t.key === view.value.activeTab),
+);
+const tabCacheKeys = computed(() =>
+  visibleTabs.value.map((t) => `${props.id}:${t.key}`),
 );
 
 const resourceKinds = computed(
@@ -418,10 +421,14 @@ async function onActionDone(
               </TabList>
             </Tabs>
             <div class="min-h-0 flex-1 overflow-hidden">
-              <KeepAlive :max="KEEP_ALIVE_TOP_LEVEL_PANELS_MAX">
+              <LiveKeepAlive
+                :active-key="activeTab ? `${id}:${activeTab.key}` : null"
+                :keys="tabCacheKeys"
+              >
                 <PanelHost
                   v-if="activeTab"
                   :key="`${id}:${activeTab.key}`"
+                  :title="`${connection?.name ?? id} · ${activeTab.label}`"
                   :panel="tabPanel(activeTab)"
                   :connection-id="id"
                   :source="activeTab.source"
@@ -429,7 +436,7 @@ async function onActionDone(
                   :actions="projection.actions ?? []"
                   @action-done="onActionDone"
                 />
-              </KeepAlive>
+              </LiveKeepAlive>
             </div>
           </div>
 

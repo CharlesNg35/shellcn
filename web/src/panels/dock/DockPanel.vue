@@ -2,8 +2,9 @@
 import { computed, onBeforeUnmount } from "vue";
 import Button from "primevue/button";
 import { useDockStore } from "@/stores/dock";
-import { KEEP_ALIVE_DOCK_PANELS_MAX } from "@/stores/sessionLimits";
 import PanelHost from "../core/PanelHost.vue";
+import LiveKeepAlive from "../core/LiveKeepAlive";
+import TabPinButton from "../core/TabPinButton.vue";
 import AppIcon from "@/components/AppIcon.vue";
 
 const props = defineProps<{ connectionId: string }>();
@@ -12,6 +13,7 @@ const state = computed(() => dock.state(props.connectionId));
 const active = computed(() =>
   state.value.items.find((i) => i.id === state.value.activeId),
 );
+const openIds = computed(() => state.value.items.map((i) => i.id));
 
 let startY = 0;
 let startHeight = 0;
@@ -85,6 +87,11 @@ onBeforeUnmount(onResizeEnd);
             <AppIcon v-if="item.icon" :icon="item.icon" :size="13" />
             <span class="min-w-0 flex-1 truncate">{{ item.title }}</span>
           </button>
+          <TabPinButton
+            :pinned="Boolean(item.pinned)"
+            :title="item.title"
+            @toggle="dock.togglePinned(connectionId, item.id)"
+          />
           <Button
             type="button"
             text
@@ -119,10 +126,12 @@ onBeforeUnmount(onResizeEnd);
       </Button>
     </div>
     <div v-show="!state.collapsed" class="min-h-0 flex-1 overflow-hidden">
-      <KeepAlive :max="KEEP_ALIVE_DOCK_PANELS_MAX">
+      <LiveKeepAlive :active-key="active?.id ?? null" :keys="openIds">
         <PanelHost
           v-if="active"
           :key="active.id"
+          :title="active.title"
+          :pinned="Boolean(active.pinned)"
           :panel="active.panel"
           :connection-id="connectionId"
           :source="active.source"
@@ -130,7 +139,7 @@ onBeforeUnmount(onResizeEnd);
           :resource="active.resource"
           :record="active.record"
         />
-      </KeepAlive>
+      </LiveKeepAlive>
     </div>
   </div>
 </template>
