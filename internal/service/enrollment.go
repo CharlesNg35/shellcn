@@ -60,6 +60,10 @@ type Enrollment struct {
 }
 
 // AgentState is the polled status the UI shows in the enroll panel.
+// AgentStateUnenrolled reports a connection that has never had an agent, as
+// distinct from one whose agent went offline.
+const AgentStateUnenrolled = "unenrolled"
+
 type AgentState struct {
 	Status  string `json:"status"`
 	Message string `json:"message,omitempty"`
@@ -402,8 +406,11 @@ func (s *EnrollmentService) MarkOffline(ctx context.Context, connectionID string
 // State returns the latest agent status for a connection (for the enroll panel).
 func (s *EnrollmentService) State(ctx context.Context, connectionID string) AgentState {
 	enrollments, err := s.store.ListByConnection(ctx, connectionID)
-	if err != nil || len(enrollments) == 0 {
-		return AgentState{Status: string(models.EnrollmentOffline), Message: "No agent enrolled yet."}
+	if err != nil {
+		return AgentState{Status: "error", Message: "Agent status is unavailable."}
+	}
+	if len(enrollments) == 0 {
+		return AgentState{Status: AgentStateUnenrolled, Message: "No agent enrolled yet."}
 	}
 	latest := enrollments[0]
 	for _, e := range enrollments[1:] {

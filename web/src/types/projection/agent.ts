@@ -15,6 +15,7 @@ export interface Enrollment {
 }
 
 export const AgentStatus = {
+  Unenrolled: "unenrolled",
   Pending: "pending",
   Online: "online",
   Offline: "offline",

@@ -44,8 +44,10 @@ const statusTone = computed(() => {
     case AgentStatus.Offline:
     case AgentStatus.Error:
       return "bg-rose-400";
+    case AgentStatus.Unenrolled:
+      return "bg-surface-400 dark:bg-surface-500";
     default:
-      return "animate-pulse bg-amber-400";
+      return "bg-amber-400 motion-safe:animate-pulse";
   }
 });
 
@@ -195,9 +197,9 @@ onUnmounted(clearCopiedTimer);
       @click="enroll"
     >
       {{
-        status === "pending"
-          ? "Generate install command"
-          : "Generate new install command"
+        status === AgentStatus.Offline || status === AgentStatus.Error
+          ? "Generate new install command"
+          : "Generate install command"
       }}
     </Button>
 

@@ -37,6 +37,8 @@ const agentTone = computed(() => {
       return "bg-emerald-400";
     case "pending":
       return "bg-amber-400 motion-safe:animate-pulse";
+    case "unenrolled":
+      return "bg-surface-400 dark:bg-surface-500";
     default:
       return "bg-rose-400";
   }
@@ -48,6 +50,8 @@ const agentLabel = computed(() => {
       return "Agent connected";
     case "pending":
       return "Waiting for agent";
+    case "unenrolled":
+      return "Agent not set up";
     case "error":
       return "Agent error";
     default:
