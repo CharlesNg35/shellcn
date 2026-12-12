@@ -73,6 +73,7 @@ describe("FileOperationDialog", () => {
     expect(JSON.parse(String(calls[0]?.init?.body))).toEqual({
       paths: ["/README.md"],
       destination: "/archive",
+      overwrite: false,
     });
     expect(w.emitted("complete")).toHaveLength(1);
   });

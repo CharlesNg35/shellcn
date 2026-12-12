@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import Button from "primevue/button";
+import AppAlert from "@/components/AppAlert.vue";
 import SkeletonList from "@/components/SkeletonList.vue";
 import type { FileContent } from "@/types/projection";
 import CodeTextEditor from "../shared/CodeTextEditor.vue";
@@ -12,18 +13,22 @@ const props = withDefaults(
     name: string;
     content: FileContent | null;
     streamSrc?: string;
+    downloadHref?: string;
     loading?: boolean;
     error?: string | null;
   }>(),
-  { streamSrc: "", loading: false, error: null },
+  { streamSrc: "", downloadHref: "", loading: false, error: null },
 );
 
 const emit = defineEmits<{ retry: [] }>();
 
 const viewer = computed(() => viewerFor(props.name, props.content?.mime));
 const codeLanguage = computed(() => languageFor(props.name));
-const showTruncatedNotice = computed(
+const truncated = computed(
   () => props.content?.truncated === true && viewer.value === "code",
+);
+const shownBytes = computed(
+  () => new TextEncoder().encode(props.content?.content ?? "").length,
 );
 
 const src = computed(() => props.streamSrc || props.content?.url || "");
@@ -40,8 +45,27 @@ const src = computed(() => props.streamSrc || props.content?.url || "");
     />
 
     <template v-else-if="content">
+      <AppAlert v-if="truncated" tone="warning" class="m-2 shrink-0">
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <span class="min-w-0 flex-1">
+            Showing the first {{ formatBytes(shownBytes) }} of
+            {{ formatBytes(content.size) }}. This file is too large to edit
+            inline; download it to view or edit the full file.
+          </span>
+          <Button
+            v-if="downloadHref"
+            as="a"
+            size="small"
+            severity="secondary"
+            :href="downloadHref"
+            :download="name"
+            label="Download full file"
+          />
+        </div>
+      </AppAlert>
       <CodeTextEditor
         v-if="viewer === 'code'"
+        class="min-h-0 flex-1"
         :value="content.content ?? ''"
         :language="codeLanguage"
         readonly
@@ -94,18 +118,11 @@ const src = computed(() => props.streamSrc || props.content?.url || "");
         <Button
           v-if="src"
           as="a"
-          :href="src"
+          :href="downloadHref || src"
           :download="name"
           label="Download"
         />
       </div>
-
-      <p
-        v-if="showTruncatedNotice"
-        class="border-t border-surface-200 px-4 py-1.5 text-xs text-amber-500 dark:border-surface-800"
-      >
-        Preview truncated. Download for the full file.
-      </p>
     </template>
 
     <div

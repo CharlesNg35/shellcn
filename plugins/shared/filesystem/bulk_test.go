@@ -117,16 +117,10 @@ func TestBulkRoutesDeclareActionableInputSchemas(t *testing.T) {
 }
 
 func TestBulkUnsupportedReturnsCleanError(t *testing.T) {
-	m := newMemFS() // no Copy/Chmod capabilities
+	m := newMemFS() // no Chmod capability
 	routes := bulkRoutes(t)
 
-	_, err := handle(t, routes["test.files.copy"], m, mustJSON(t, map[string]any{
-		"paths": []string{"/x"}, "destination": "/d",
-	}))
-	if !errors.Is(err, plugin.ErrInvalidInput) {
-		t.Fatalf("copy: expected ErrInvalidInput for unsupported backend, got %v", err)
-	}
-	_, err = handle(t, routes["test.files.chmod"], m, mustJSON(t, map[string]any{"paths": []string{"/x"}, "mode": "0644"}))
+	_, err := handle(t, routes["test.files.chmod"], m, mustJSON(t, map[string]any{"paths": []string{"/x"}, "mode": "0644"}))
 	if !errors.Is(err, plugin.ErrInvalidInput) {
 		t.Fatalf("chmod: expected ErrInvalidInput, got %v", err)
 	}

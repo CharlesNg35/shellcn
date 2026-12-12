@@ -1,11 +1,10 @@
 package filesystem
 
 import (
-	"archive/zip"
 	"context"
 	"fmt"
-	"io"
 	"io/fs"
+	"os"
 	"path"
 	"strconv"
 	"strings"
@@ -17,7 +16,8 @@ import (
 // backend keeps working; handlers type-assert these and report a clean
 // unsupported error when a backend doesn't implement one.
 
-// Copier duplicates a path within the backend.
+// Copier copies a file or a whole folder server-side in one call (WebDAV COPY,
+// an object-store prefix copy). Backends without one get the generic tree walk.
 type Copier interface {
 	Copy(ctx context.Context, src, dst string) error
 }
@@ -26,13 +26,6 @@ type Copier interface {
 type Chmodder interface {
 	Chmod(ctx context.Context, p string, mode fs.FileMode) error
 }
-
-// Bounds for the generic archive walk so a bad selection can't exhaust memory or
-// run unbounded.
-const (
-	archiveMaxEntries = 50000
-	archiveMaxBytes   = int64(2) << 30 // 2 GiB
-)
 
 func errUnsupported(op string) error {
 	return fmt.Errorf("%w: %s is not supported by this backend", plugin.ErrInvalidInput, op)
@@ -45,6 +38,7 @@ type pathsRequest struct {
 type fileOperationRequest struct {
 	Paths       []string `json:"paths"`
 	Destination string   `json:"destination"`
+	Overwrite   bool     `json:"overwrite"`
 }
 
 type chmodRequest struct {
@@ -70,6 +64,7 @@ func fileOperationSchema(groupName string) *plugin.Schema {
 			Item: &plugin.Field{Type: plugin.FieldText, Required: true, Placeholder: "/path/to/item"},
 		},
 		{Key: "destination", Label: "Destination folder", Type: plugin.FieldText, Required: true, Placeholder: "/target/folder"},
+		{Key: "overwrite", Label: "Replace existing items", Type: plugin.FieldToggle},
 	}}}}
 }
 
@@ -127,8 +122,8 @@ func parseMode(raw string) (fs.FileMode, error) {
 	return fs.FileMode(v), nil
 }
 
-func moveEntries(rc *plugin.RequestContext) (any, error) {
-	c, err := fsSession(rc)
+func (h handlers) moveEntries(rc *plugin.RequestContext) (any, error) {
+	c, err := h.resolve(rc)
 	if err != nil {
 		return nil, err
 	}
@@ -140,22 +135,33 @@ func moveEntries(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	for _, src := range paths {
-		if err := c.Rename(rc.Ctx, src, joinRemote(dest, path.Base(src))); err != nil {
-			return nil, mapClientError(c, err)
+	existing, err := checkTargets(rc.Ctx, c, paths, dest, req.Overwrite)
+	if err != nil {
+		return nil, err
+	}
+	for i, src := range paths {
+		target := joinRemote(dest, path.Base(src))
+		if prior := existing[i]; prior != nil && prior.IsDir() && !isLink(prior) {
+			return nil, partial("moved", i, len(paths), "", false, fmt.Errorf("%w: a folder named %s already exists in %s; rename or delete it first", plugin.ErrConflict, path.Base(target), dest))
+		}
+		if existing[i] != nil {
+			err = replaceEntry(rc.Ctx, c, src, target)
+		} else {
+			err = mapClientError(c, c.Rename(rc.Ctx, src, target))
+		}
+		if err != nil {
+			return nil, partial("moved", i, len(paths), "", false, err)
 		}
 	}
 	return map[string]bool{"ok": true}, nil
 }
 
-func copyEntries(rc *plugin.RequestContext) (any, error) {
-	c, err := fsSession(rc)
+// copyEntries copies with a server-side Copier when the backend has one, and
+// otherwise walks the tree generically.
+func (h handlers) copyEntries(rc *plugin.RequestContext) (any, error) {
+	c, err := h.resolve(rc)
 	if err != nil {
 		return nil, err
-	}
-	copier, ok := c.(Copier)
-	if !ok {
-		return nil, errUnsupported("copy")
 	}
 	var req fileOperationRequest
 	if err := rc.Bind(&req); err != nil {
@@ -165,12 +171,39 @@ func copyEntries(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	for _, src := range paths {
-		if err := copier.Copy(rc.Ctx, src, joinRemote(dest, path.Base(src))); err != nil {
-			return nil, mapClientError(c, err)
+	existing, err := checkTargets(rc.Ctx, c, paths, dest, req.Overwrite)
+	if err != nil {
+		return nil, err
+	}
+	copier, native := c.(Copier)
+	walker := &treeCopy{ctx: rc.Ctx, client: c}
+	for i, src := range paths {
+		target := joinRemote(dest, path.Base(src))
+		walker.written = 0
+		if native {
+			err = mapClientError(c, copier.Copy(rc.Ctx, src, target))
+		} else {
+			err = walker.copy(src, target, 0, existing[i])
+		}
+		if err != nil {
+			return nil, partial("copied", i, len(paths), path.Base(src), walker.written > 0, err)
 		}
 	}
 	return map[string]bool{"ok": true}, nil
+}
+
+// checkTargets validates every item before anything changes, so a conflict
+// never leaves a batch half done.
+func checkTargets(ctx context.Context, c Client, paths []string, dest string, overwrite bool) ([]os.FileInfo, error) {
+	existing := make([]os.FileInfo, len(paths))
+	for i, src := range paths {
+		info, err := checkTarget(ctx, c, src, joinRemote(dest, path.Base(src)), overwrite)
+		if err != nil {
+			return nil, err
+		}
+		existing[i] = info
+	}
+	return existing, nil
 }
 
 func resolveFileOperation(req fileOperationRequest) ([]string, string, error) {
@@ -185,8 +218,8 @@ func resolveFileOperation(req fileOperationRequest) ([]string, string, error) {
 	return paths, dest, nil
 }
 
-func chmod(rc *plugin.RequestContext) (any, error) {
-	c, err := fsSession(rc)
+func (h handlers) chmod(rc *plugin.RequestContext) (any, error) {
+	c, err := h.resolve(rc)
 	if err != nil {
 		return nil, err
 	}
@@ -212,116 +245,4 @@ func chmod(rc *plugin.RequestContext) (any, error) {
 		}
 	}
 	return map[string]bool{"ok": true}, nil
-}
-
-// archive streams a zip built generically over the base Client (Stat/ReadDir/
-// Open), so it works for any backend without a capability.
-func archive(rc *plugin.RequestContext) (any, error) {
-	c, err := fsSession(rc)
-	if err != nil {
-		return nil, err
-	}
-	var req pathsRequest
-	if err := rc.Bind(&req); err != nil {
-		return nil, err
-	}
-	paths, err := resolvePaths(req.Paths)
-	if err != nil {
-		return nil, err
-	}
-	pr, pw := io.Pipe()
-	name := archiveName(paths)
-	go func() {
-		zw := zip.NewWriter(pw)
-		w := &archiveWalker{ctx: rc.Ctx, client: c, zw: zw}
-		var werr error
-		for _, p := range paths {
-			if werr = w.add(p, path.Dir(p)); werr != nil {
-				break
-			}
-		}
-		if werr == nil {
-			werr = zw.Close()
-		} else {
-			_ = zw.Close()
-		}
-		_ = pw.CloseWithError(werr)
-	}()
-	return &plugin.Download{
-		Name: name,
-		MIME: "application/zip",
-		Size: -1,
-		Body: pr,
-	}, nil
-}
-
-func archiveName(paths []string) string {
-	if len(paths) == 1 {
-		return path.Base(paths[0]) + ".zip"
-	}
-	return "archive.zip"
-}
-
-type archiveWalker struct {
-	ctx     context.Context
-	client  Client
-	zw      *zip.Writer
-	entries int
-	bytes   int64
-}
-
-// add zips p (a file or directory tree). base is stripped so the zip holds names
-// relative to the selection root.
-func (w *archiveWalker) add(p, base string) error {
-	if err := w.ctx.Err(); err != nil {
-		return err
-	}
-	info, err := w.client.Stat(w.ctx, p)
-	if err != nil {
-		return mapClientError(w.client, err)
-	}
-	rel := zipName(p, base)
-	if rel == "" {
-		return nil
-	}
-	w.entries++
-	if w.entries > archiveMaxEntries {
-		return fmt.Errorf("%w: archive exceeds %d entries", plugin.ErrInvalidInput, archiveMaxEntries)
-	}
-	if info.IsDir() {
-		if _, err := w.zw.Create(rel + "/"); err != nil {
-			return err
-		}
-		children, err := w.client.ReadDir(w.ctx, p)
-		if err != nil {
-			return mapClientError(w.client, err)
-		}
-		for _, child := range children {
-			if err := w.add(joinRemote(p, child.Name()), base); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
-	w.bytes += info.Size()
-	if w.bytes > archiveMaxBytes {
-		return fmt.Errorf("%w: archive exceeds size limit", plugin.ErrInvalidInput)
-	}
-	f, err := w.client.Open(w.ctx, p)
-	if err != nil {
-		return mapClientError(w.client, err)
-	}
-	defer func() { _ = f.Close() }()
-	hw, err := w.zw.CreateHeader(&zip.FileHeader{Name: rel, Method: zip.Deflate, Modified: info.ModTime()})
-	if err != nil {
-		return err
-	}
-	_, err = io.Copy(hw, f)
-	return err
-}
-
-func zipName(p, base string) string {
-	rel := strings.TrimPrefix(p, strings.TrimSuffix(base, "/")+"/")
-	rel = strings.TrimPrefix(rel, "/")
-	return strings.TrimPrefix(rel, "./")
 }

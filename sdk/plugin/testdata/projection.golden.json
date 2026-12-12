@@ -142,7 +142,8 @@
         },
         "upload": {
           "routeId": "sample.files.upload",
-          "multiple": true
+          "multiple": true,
+          "maxBytes": 67108864
         },
         "writable": true
       }

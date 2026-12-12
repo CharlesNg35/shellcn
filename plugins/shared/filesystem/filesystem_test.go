@@ -21,6 +21,14 @@ import (
 type memFS struct {
 	files map[string][]byte
 	dirs  map[string]bool
+	// openErr makes Open fail for a path that still stats, like a file that
+	// becomes unreadable after it was listed.
+	openErr map[string]error
+	// renameErr makes Rename of a source path fail.
+	renameErr map[string]error
+	// failWrite makes Write drop the connection halfway through a matching path.
+	failWrite func(p string) bool
+	home      string
 }
 
 func newMemFS() *memFS {
@@ -35,7 +43,12 @@ func (m *memFS) OpenChannel(context.Context, plugin.ChannelRequest) (plugin.Chan
 }
 func (m *memFS) Close() error { return nil }
 
-func (m *memFS) Home(context.Context) (string, error) { return "/", nil }
+func (m *memFS) Home(context.Context) (string, error) {
+	if m.home != "" {
+		return m.home, nil
+	}
+	return "/", nil
+}
 
 func (m *memFS) ReadDir(_ context.Context, p string) ([]os.FileInfo, error) {
 	if !m.dirs[p] {
@@ -74,6 +87,9 @@ func (m *memFS) Stat(_ context.Context, p string) (os.FileInfo, error) {
 }
 
 func (m *memFS) Open(_ context.Context, p string) (io.ReadCloser, error) {
+	if err := m.openErr[p]; err != nil {
+		return nil, err
+	}
 	data, ok := m.files[p]
 	if !ok {
 		return nil, os.ErrNotExist
@@ -81,13 +97,16 @@ func (m *memFS) Open(_ context.Context, p string) (io.ReadCloser, error) {
 	return io.NopCloser(bytes.NewReader(data)), nil
 }
 
+// Write truncates first and keeps whatever arrived before a failure, like a
+// real remote write.
 func (m *memFS) Write(_ context.Context, p string, r io.Reader) error {
+	m.files[p] = nil
 	data, err := io.ReadAll(r)
-	if err != nil {
-		return err
+	if err == nil && m.failWrite != nil && m.failWrite(p) {
+		data, err = data[:len(data)/2], io.ErrUnexpectedEOF
 	}
 	m.files[p] = data
-	return nil
+	return err
 }
 
 func (m *memFS) Mkdir(_ context.Context, p string) error {
@@ -96,6 +115,9 @@ func (m *memFS) Mkdir(_ context.Context, p string) error {
 }
 
 func (m *memFS) Rename(_ context.Context, from, to string) error {
+	if err := m.renameErr[from]; err != nil {
+		return err
+	}
 	if data, ok := m.files[from]; ok {
 		m.files[to] = data
 		delete(m.files, from)
@@ -130,11 +152,15 @@ type memInfo struct {
 	name string
 	size int64
 	dir  bool
+	link bool
 }
 
 func (i memInfo) Name() string { return i.name }
 func (i memInfo) Size() int64  { return i.size }
 func (i memInfo) Mode() os.FileMode {
+	if i.link {
+		return os.ModeSymlink | 0o777
+	}
 	if i.dir {
 		return os.ModeDir | 0o755
 	}
@@ -192,7 +218,7 @@ func TestFilesystemHandlersRoundTrip(t *testing.T) {
 		t.Fatal("delete did not remove the file")
 	}
 
-	run("test.files.delete", map[string]string{"path": "/docs"}, nil)
+	run("test.files.delete", map[string]string{"path": "/docs", "recursive": "1"}, nil)
 	if fs.dirs["/docs"] {
 		t.Fatal("delete did not remove the directory")
 	}

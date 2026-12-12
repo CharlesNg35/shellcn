@@ -16,8 +16,6 @@ import (
 	"testing"
 
 	dockerclient "github.com/moby/moby/client"
-
-	"github.com/charlesng35/shellcn/plugins/shared/filesystem"
 )
 
 func TestContainerFilePathCanonicalizes(t *testing.T) {
@@ -46,34 +44,6 @@ func TestCleanContainerFileNameRejectsTraversal(t *testing.T) {
 	}
 	if got, err := cleanContainerFileName("  app.log  "); err != nil || got != "app.log" {
 		t.Fatalf("cleanContainerFileName trimmed name = %q, %v", got, err)
-	}
-}
-
-func TestParseContainerLsHandlesDirsSymlinksAndSizes(t *testing.T) {
-	out := strings.Join([]string{
-		"total 12",
-		"drwxr-xr-x 2 root root 4096 Jan  1 00:00 .",
-		"drwxr-xr-x 3 root root 4096 Jan  1 00:00 ..",
-		"-rw-r--r-- 1 root root 1234 Jan  1 00:00 app.log",
-		"drwxr-xr-x 2 root root 4096 Jan  1 00:00 data",
-		"lrwxrwxrwx 1 root root    7 Jan  1 00:00 link -> app.log",
-	}, "\n")
-	items := parseContainerLs("/srv", out)
-	if len(items) != 3 {
-		t.Fatalf("parsed %d entries, want 3: %+v", len(items), items)
-	}
-	byName := map[string]filesystem.FileEntry{}
-	for _, e := range items {
-		byName[e.Name] = e
-	}
-	if f := byName["app.log"]; f.IsDir || f.Size != 1234 || f.Path != "/srv/app.log" {
-		t.Fatalf("app.log entry = %+v", f)
-	}
-	if d := byName["data"]; !d.IsDir {
-		t.Fatalf("data should be a directory: %+v", d)
-	}
-	if l := byName["link"]; l.Symlink != "app.log" {
-		t.Fatalf("link symlink = %q, want app.log", l.Symlink)
 	}
 }
 

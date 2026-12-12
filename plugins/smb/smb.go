@@ -236,6 +236,15 @@ func (c *Client) Stat(_ context.Context, p string) (os.FileInfo, error) {
 	return c.share.Stat(smbPath(p))
 }
 
+// Lstat reports a link as a link when the server exposes it as a reparse point.
+func (c *Client) Lstat(_ context.Context, p string) (os.FileInfo, error) {
+	return c.share.Lstat(smbPath(p))
+}
+
+// MayHideLinks is true because Samba follows links by default and shows a link
+// to a folder as the folder itself; the client cannot tell them apart.
+func (c *Client) MayHideLinks() bool { return true }
+
 func (c *Client) Open(_ context.Context, p string) (io.ReadCloser, error) {
 	return c.share.Open(smbPath(p))
 }
@@ -248,8 +257,24 @@ func (c *Client) OpenSeeker(_ context.Context, p string) (io.ReadSeekCloser, err
 	return f, nil
 }
 
+// Write opens the target read-write because a reader that is itself an SMB file
+// is copied server-side (copy chunk), which needs read access on the target.
 func (c *Client) Write(_ context.Context, p string, r io.Reader) error {
-	f, err := c.share.OpenFile(smbPath(p), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	return c.write(p, r, os.O_CREATE|os.O_RDWR|os.O_TRUNC)
+}
+
+// WriteNew refuses to replace a file created since the existence check.
+func (c *Client) WriteNew(_ context.Context, p string, r io.Reader) error {
+	return c.write(p, r, os.O_CREATE|os.O_RDWR|os.O_EXCL)
+}
+
+// Replace renames over the destination in one step (ReplaceIfExists).
+func (c *Client) Replace(_ context.Context, from, to string) error {
+	return c.share.Rename(smbPath(from), smbPath(to))
+}
+
+func (c *Client) write(p string, r io.Reader, flags int) error {
+	f, err := c.share.OpenFile(smbPath(p), flags, 0o644)
 	if err != nil {
 		return err
 	}
@@ -275,15 +300,6 @@ func (c *Client) Remove(_ context.Context, p string, _ bool) error {
 
 func (c *Client) Move(_ context.Context, src, dst string) error {
 	return c.share.Rename(smbPath(src), smbPath(dst))
-}
-
-func (c *Client) Copy(ctx context.Context, src, dst string) error {
-	r, err := c.Open(ctx, src)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = r.Close() }()
-	return c.Write(ctx, dst, r)
 }
 
 func (c *Client) Chmod(_ context.Context, p string, mode os.FileMode) error {

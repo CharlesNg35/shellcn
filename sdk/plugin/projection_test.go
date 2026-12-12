@@ -63,7 +63,7 @@ func sampleManifest() (plugin.Manifest, []plugin.Route) {
 					Rename:   "sample.files.rename",
 					Delete:   "sample.files.delete",
 				},
-				Upload:   plugin.FileUploadConfig{RouteID: "sample.files.upload", Multiple: true},
+				Upload:   plugin.FileUploadConfig{RouteID: "sample.files.upload", Multiple: true, MaxBytes: 64 << 20},
 				Writable: true,
 			},
 		}},

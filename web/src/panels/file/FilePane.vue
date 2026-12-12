@@ -101,6 +101,7 @@ const emit = defineEmits<{ save: []; retry: [] }>();
         :name="selected?.name ?? ''"
         :content="content"
         :stream-src="streamSrc"
+        :download-href="downloadHref"
         :loading="loading"
         :error="error"
         @retry="emit('retry')"

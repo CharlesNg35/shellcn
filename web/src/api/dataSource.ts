@@ -224,10 +224,20 @@ export interface UploadProgress {
   total: number;
   percent: number;
   indeterminate: boolean;
+  // Every byte reached the gateway; it is now writing to the backend.
+  processing?: boolean;
 }
 
 export interface UploadFilesOptions {
   onProgress?: (progress: UploadProgress) => void;
+  signal?: AbortSignal;
+}
+
+export class UploadCancelledError extends Error {
+  constructor() {
+    super("Upload cancelled.");
+    this.name = "UploadCancelledError";
+  }
 }
 
 export async function runAction(
@@ -346,10 +356,22 @@ export async function uploadFiles(
   for (const file of files) body.append(fieldName, file, file.name);
   const url = routeURL(connectionId, routeId, ctx, params);
   if (options.onProgress) {
-    return track(connectionId, uploadForm(url, body, options.onProgress));
+    return track(
+      connectionId,
+      uploadForm(url, body, options.onProgress, options.signal),
+    );
   }
-  const res = await apiFetch(url, { method: "POST", body });
-  return (await res.json()) as ActionResult;
+  try {
+    const res = await apiFetch(url, {
+      method: "POST",
+      body,
+      signal: options.signal,
+    });
+    return (await res.json()) as ActionResult;
+  } catch (e) {
+    if (options.signal?.aborted) throw new UploadCancelledError();
+    throw e;
+  }
 }
 
 function progress(
@@ -372,14 +394,23 @@ function parseActionResult(body: string): ActionResult {
   return JSON.parse(body) as ActionResult;
 }
 
+// XHR rather than fetch: fetch still has no upload progress events.
 function uploadForm(
   url: string,
   body: FormData,
   onProgress: (progress: UploadProgress) => void,
+  signal?: AbortSignal,
 ): Promise<ActionResult> {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new UploadCancelledError());
+      return;
+    }
     const xhr = new XMLHttpRequest();
     let lastTotal = 0;
+    const abort = () => xhr.abort();
+    signal?.addEventListener("abort", abort, { once: true });
+    const settle = () => signal?.removeEventListener("abort", abort);
     xhr.open("POST", url, true);
     const csrf = getCsrfToken();
     if (csrf) xhr.setRequestHeader("X-CSRF-Token", csrf);
@@ -393,6 +424,17 @@ function uploadForm(
         ),
       );
     };
+    xhr.upload.onload = () => {
+      onProgress({
+        ...progress(lastTotal, lastTotal, true),
+        processing: true,
+      });
+    };
+    xhr.onabort = () => {
+      settle();
+      reject(new UploadCancelledError());
+    };
+    xhr.onloadend = settle;
     xhr.onload = () => {
       const authRequired =
         xhr.getResponseHeader("X-ShellCN-Auth") === "required";
@@ -423,6 +465,59 @@ function uploadForm(
     };
     xhr.send(body);
   });
+}
+
+// How long a hidden download frame keeps listening for an error page. A large
+// selection can take a while to plan before the server answers.
+const DOWNLOAD_FRAME_TTL = 10 * 60_000;
+
+export interface RouteDownloadOptions {
+  onError?: (error: ApiError) => void;
+}
+
+/**
+ * Downloads a route's file result through the browser's download manager, so
+ * nothing is buffered in the tab. The route invocation (params and body) is
+ * captured in a single-use ticket and replayed as a GET in a hidden frame; a
+ * frame only loads a document when the server answered with an error instead
+ * of an attachment.
+ */
+export async function downloadRoute(
+  connectionId: string,
+  routeId: string,
+  ctx: ResolveContext = {},
+  params: Record<string, string> = {},
+  body?: unknown,
+  options: RouteDownloadOptions = {},
+): Promise<void> {
+  const resolved = withScope(connectionId, resolveParams(params, ctx));
+  const res = await track(
+    connectionId,
+    apiFetch(`${API_BASE}/connections/${connectionId}/downloads`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ routeId, params: resolved, body }),
+    }),
+  );
+  const { ticket } = (await res.json()) as { ticket: string };
+  const frame = document.createElement("iframe");
+  frame.hidden = true;
+  frame.setAttribute("aria-hidden", "true");
+  const cleanup = () => frame.remove();
+  const timer = window.setTimeout(cleanup, DOWNLOAD_FRAME_TTL);
+  frame.addEventListener("load", () => {
+    window.clearTimeout(timer);
+    let text = "";
+    try {
+      text = frame.contentDocument?.body?.textContent ?? "";
+    } catch {
+      // A cross-origin error page is unreadable; report it generically.
+    }
+    cleanup();
+    options.onError?.(apiErrorFromResponse(400, "Download failed", text));
+  });
+  frame.src = `${API_BASE}/connections/${connectionId}/downloads?ticket=${encodeURIComponent(ticket)}`;
+  document.body.appendChild(frame);
 }
 
 async function requestTicket(

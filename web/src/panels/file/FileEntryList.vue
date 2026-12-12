@@ -139,6 +139,7 @@ function moveFocus(event: KeyboardEvent, dir: 1 | -1): void {
               :title="entry.path"
               @click="entry.isDir ? emit('open', entry) : emit('select', entry)"
               @dblclick="emit('open', entry)"
+              @keydown.enter.prevent="emit('open', entry)"
               @keydown.down="moveFocus($event, 1)"
               @keydown.up="moveFocus($event, -1)"
             >

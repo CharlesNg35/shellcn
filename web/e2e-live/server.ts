@@ -5,6 +5,7 @@ import { live } from "./env";
 export interface ServerProbe {
   pid: number;
   rssBytes: number;
+  peakRssBytes: number;
   threads: number;
   openFds: number;
   metrics: Record<string, number>;
@@ -24,6 +25,10 @@ function procStatus(pid: number): Record<string, string> {
         return [line.slice(0, at), line.slice(at + 1).trim()];
       }),
   );
+}
+
+function kib(field: string | undefined): number {
+  return Number(field?.replace(/\s*kB$/, "") ?? 0);
 }
 
 function openFds(pid: number): number {
@@ -53,7 +58,8 @@ export async function probeServer(): Promise<ServerProbe> {
   const res = await fetch(`http://127.0.0.1:${live.serverPort}/metrics`);
   return {
     pid,
-    rssBytes: Number(status.VmRSS?.replace(/\s*kB$/, "") ?? 0) * 1024,
+    rssBytes: kib(status.VmRSS) * 1024,
+    peakRssBytes: kib(status.VmHWM) * 1024,
     threads: Number(status.Threads ?? 0),
     openFds: openFds(pid),
     metrics: parseMetrics(await res.text()),

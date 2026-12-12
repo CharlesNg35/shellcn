@@ -265,6 +265,7 @@ function updateFiles(event: FileUploadSelectEvent): void {
 
     <ToggleSwitch
       v-else-if="field.type === FieldType.Toggle"
+      :input-id="controlId"
       :model-value="Boolean(modelValue)"
       @update:model-value="update"
     />

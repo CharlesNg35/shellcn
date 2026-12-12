@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/coder/websocket"
@@ -167,6 +168,25 @@ func (testPlugin) Routes() []plugin.Route {
 					return nil, plugin.ErrInvalidInput
 				}
 				return map[string]any{"name": body.Name, "filename": files[0].Filename, "size": files[0].Size}, nil
+			},
+		},
+		{
+			ID: "tester.export", Method: plugin.MethodPost, Permission: "tester.read", Risk: plugin.RiskSafe, AuditEvent: "tester.export",
+			Handle: func(rc *plugin.RequestContext) (any, error) {
+				var body struct {
+					Name string `json:"name"`
+					Fail bool   `json:"fail"`
+				}
+				if err := rc.Bind(&body); err != nil {
+					return nil, err
+				}
+				var src io.Reader = strings.NewReader("part-one;")
+				if body.Fail {
+					src = io.MultiReader(src, iotest.ErrReader(errors.New("backend dropped")))
+				} else {
+					src = io.MultiReader(src, strings.NewReader("part-two"))
+				}
+				return &plugin.Download{Name: body.Name, MIME: "application/zip", Size: -1, Body: io.NopCloser(src)}, nil
 			},
 		},
 		{
@@ -695,6 +715,114 @@ func TestMultipartRouteBinding(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Errorf("upload response missing %s: %s", want, got)
 		}
+	}
+}
+
+func TestOversizedUploadIsRejectedWith413(t *testing.T) {
+	h := newHarness(t, func(d *server.Deps) { d.MaxUploadBytes = 1 << 10 })
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	_ = mw.WriteField("name", "release")
+	fw, err := mw.CreateFormFile("files", "big.bin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fw.Write(bytes.Repeat([]byte("x"), 4<<20)); err != nil {
+		t.Fatal(err)
+	}
+	_ = mw.Close()
+
+	req, err := http.NewRequest(http.MethodPost, h.ts.URL+"/api/connections/c-op/x/tester.upload", &body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	resp := h.doReq(t, req, "op")
+	if resp.Status != http.StatusRequestEntityTooLarge {
+		t.Fatalf("oversized upload: want 413, got %d (%s)", resp.Status, resp.Body)
+	}
+	if !strings.Contains(string(resp.Body), "upload limit") {
+		t.Fatalf("413 should name the limit: %s", resp.Body)
+	}
+}
+
+func TestStreamedDownloadThatFailsMidwayIsNotDeliveredAsComplete(t *testing.T) {
+	h := newHarness(t)
+	req, err := http.NewRequest(http.MethodPost, h.ts.URL+"/api/connections/c-op/x/tester.export", strings.NewReader(`{"name":"a.zip","fail":true}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: h.sessions["op"].ID})
+	req.Header.Set(auth.CSRFHeader, h.sessions["op"].CSRFToken)
+	resp, err := h.ts.Client().Do(req)
+	if err != nil {
+		return // aborted before the headers were flushed: still a failed download
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if _, err := io.ReadAll(resp.Body); err == nil {
+		t.Fatal("a download whose source failed mid-stream must end with a broken connection, not a clean EOF")
+	}
+}
+
+func mintDownload(t *testing.T, h *harness, userID, body string) string {
+	t.Helper()
+	resp := h.do(t, http.MethodPost, "/api/connections/c-op/downloads", userID, strings.NewReader(body))
+	if resp.Status != http.StatusCreated {
+		t.Fatalf("mint download: want 201, got %d (%s)", resp.Status, resp.Body)
+	}
+	var out struct {
+		Ticket string `json:"ticket"`
+	}
+	if err := json.Unmarshal(resp.Body, &out); err != nil || out.Ticket == "" {
+		t.Fatalf("mint download response: %s", resp.Body)
+	}
+	return out.Ticket
+}
+
+func TestTicketedDownloadReplaysAPostRouteAsAGet(t *testing.T) {
+	h := newHarness(t)
+	ticket := mintDownload(t, h, "op", `{"routeId":"tester.export","body":{"name":"bundle.zip"}}`)
+
+	url := "/api/connections/c-op/downloads?ticket=" + ticket
+	resp := h.do(t, http.MethodGet, url, "op", nil)
+	if resp.Status != http.StatusOK || string(resp.Body) != "part-one;part-two" {
+		t.Fatalf("download: got %d %q", resp.Status, resp.Body)
+	}
+	if got := resp.Header.Get("Content-Disposition"); !strings.Contains(got, "attachment") || !strings.Contains(got, "bundle.zip") {
+		t.Fatalf("download disposition = %q", got)
+	}
+	if resp := h.do(t, http.MethodGet, url, "op", nil); resp.Status != http.StatusUnauthorized {
+		t.Fatalf("a download ticket is single use: want 401, got %d", resp.Status)
+	}
+}
+
+func TestTicketedDownloadIsBoundToItsUser(t *testing.T) {
+	h := newHarness(t)
+	ticket := mintDownload(t, h, "op", `{"routeId":"tester.export","body":{"name":"bundle.zip"}}`)
+	if resp := h.do(t, http.MethodGet, "/api/connections/c-op/downloads?ticket="+ticket, "op2", nil); resp.Status != http.StatusUnauthorized {
+		t.Fatalf("another user replaying the ticket: want 401, got %d (%s)", resp.Status, resp.Body)
+	}
+}
+
+func TestTicketedDownloadRequiresRoutePermission(t *testing.T) {
+	h := newHarness(t)
+	if resp := h.do(t, http.MethodPost, "/api/connections/c-op/downloads", "op", strings.NewReader(`{"routeId":"tester.ws"}`)); resp.Status != http.StatusBadRequest {
+		t.Fatalf("stream routes cannot be downloads: want 400, got %d", resp.Status)
+	}
+	if resp := h.do(t, http.MethodPost, "/api/connections/c-op/downloads", "viewer", strings.NewReader(`{"routeId":"tester.export"}`)); resp.Status < 400 {
+		t.Fatalf("a user without access to the connection must not mint a download: got %d", resp.Status)
+	}
+}
+
+func TestTicketedDownloadReportsRouteErrorsBeforeStreaming(t *testing.T) {
+	h := newHarness(t)
+	ticket := mintDownload(t, h, "op", `{"routeId":"tester.export","body":"not-an-object"}`)
+	resp := h.do(t, http.MethodGet, "/api/connections/c-op/downloads?ticket="+ticket, "op", nil)
+	if resp.Status != http.StatusBadRequest {
+		t.Fatalf("want 400, got %d", resp.Status)
+	}
+	if got := resp.Header.Get("Content-Disposition"); got != "" {
+		t.Fatalf("an error response must not be saved as a file, got disposition %q", got)
 	}
 }
 

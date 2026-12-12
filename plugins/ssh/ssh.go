@@ -197,6 +197,7 @@ func filesTab(prefix string) plugin.Panel {
 				RouteID:   prefix + ".sftp.upload",
 				FieldName: "files",
 				Multiple:  true,
+				MaxBytes:  plugin.MaxUploadBytes,
 			},
 			Writable: true,
 		},

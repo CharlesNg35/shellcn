@@ -34,9 +34,18 @@ import (
 
 const (
 	maxJSONBody        = 8 << 20
-	maxMultipartBody   = 128 << 20
 	maxMultipartMemory = 32 << 20
+	// multipartOverhead leaves room for boundaries and part headers, so a batch
+	// whose files add up to exactly the upload cap still fits.
+	multipartOverhead = 1 << 20
 )
+
+func (s *Server) uploadLimit() int64 {
+	if s.deps.MaxUploadBytes > 0 {
+		return s.deps.MaxUploadBytes
+	}
+	return plugin.MaxUploadBytes
+}
 
 // pParams extracts renderer-supplied route params and scoped context values.
 func pParams(r *http.Request) map[string]string {
@@ -430,6 +439,9 @@ func (s *Server) writeDownload(w http.ResponseWriter, r *http.Request, dl *plugi
 		}
 		body, err := dl.OpenRange(off, n)
 		if err != nil {
+			for _, k := range []string{"Content-Disposition", "Content-Type", "Accept-Ranges", "Last-Modified", "Content-Security-Policy"} {
+				h.Del(k)
+			}
 			writeError(w, s.deps.Logger, err)
 			return
 		}
@@ -498,10 +510,19 @@ func resolveRange(header string, size int64) (start, length int64, status int) {
 	return begin, end - begin + 1, http.StatusPartialContent
 }
 
+// streamBody copies a download after its headers are sent. A failure past that
+// point can't become an error status, so the connection is aborted instead:
+// ending the response normally would hand the browser a truncated file that
+// looks complete.
 func (s *Server) streamBody(src io.Reader, w http.ResponseWriter) {
-	if _, err := io.Copy(w, src); err != nil && !isBenignStreamError(err) && s.deps.Logger != nil {
+	_, err := io.Copy(w, src)
+	if err == nil || isBenignStreamError(err) {
+		return
+	}
+	if s.deps.Logger != nil {
 		s.deps.Logger.Warn("download stream failed", "err", err)
 	}
+	panic(http.ErrAbortHandler)
 }
 
 func isBenignStreamError(err error) bool {
@@ -516,8 +537,13 @@ func (s *Server) bindRequest(w http.ResponseWriter, r *http.Request, res resolve
 		if res.route.Input == nil || !res.route.Input.HasFileField() {
 			return nil, func() {}, plugin.ErrInvalidInput
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, maxMultipartBody)
+		limit := s.uploadLimit()
+		r.Body = http.MaxBytesReader(w, r.Body, limit+multipartOverhead)
 		if err := r.ParseMultipartForm(maxMultipartMemory); err != nil {
+			var tooLarge *http.MaxBytesError
+			if errors.As(err, &tooLarge) {
+				return nil, func() {}, fmt.Errorf("%w: the upload limit is %d MiB per request", plugin.ErrTooLarge, limit>>20)
+			}
 			return nil, func() {}, plugin.ErrInvalidInput
 		}
 		cleanup := func() {

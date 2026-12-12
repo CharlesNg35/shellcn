@@ -1,0 +1,115 @@
+package sshsftp
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+
+	"github.com/pkg/sftp"
+
+	"github.com/charlesng35/shellcn/plugins/shared/filesystem"
+	"github.com/charlesng35/shellcn/sdk/plugin"
+)
+
+// sftpFS adapts an SFTP client to the shared file browser handlers.
+type sftpFS struct {
+	c *sftp.Client
+}
+
+func resolveFS(rc *plugin.RequestContext) (filesystem.Client, error) {
+	c, err := fsSession(rc)
+	if err != nil {
+		return nil, err
+	}
+	return sftpFS{c: c}, nil
+}
+
+func (f sftpFS) Home(context.Context) (string, error) {
+	if home, err := f.c.RealPath("."); err == nil && home != "" {
+		return home, nil
+	}
+	if home, err := f.c.Getwd(); err == nil && home != "" {
+		return home, nil
+	}
+	return "", fmt.Errorf("%w: resolve home directory", plugin.ErrUnavailable)
+}
+
+func (f sftpFS) ReadDir(ctx context.Context, p string) ([]os.FileInfo, error) {
+	return f.c.ReadDirContext(ctx, p)
+}
+
+func (f sftpFS) Stat(_ context.Context, p string) (os.FileInfo, error) {
+	return f.c.Stat(p)
+}
+
+func (f sftpFS) Lstat(_ context.Context, p string) (os.FileInfo, error) {
+	return f.c.Lstat(p)
+}
+
+func (f sftpFS) ReadLink(_ context.Context, p string) (string, error) {
+	return f.c.ReadLink(p)
+}
+
+func (f sftpFS) Open(_ context.Context, p string) (io.ReadCloser, error) {
+	return f.c.Open(p)
+}
+
+func (f sftpFS) OpenSeeker(_ context.Context, p string) (io.ReadSeekCloser, error) {
+	return f.c.Open(p)
+}
+
+func (f sftpFS) Write(_ context.Context, p string, r io.Reader) error {
+	return f.write(p, r, os.O_WRONLY|os.O_CREATE|os.O_TRUNC)
+}
+
+// WriteNew refuses to replace a file created since the existence check.
+func (f sftpFS) WriteNew(_ context.Context, p string, r io.Reader) error {
+	return f.write(p, r, os.O_WRONLY|os.O_CREATE|os.O_EXCL)
+}
+
+// Replace renames over the destination atomically when the server offers
+// posix-rename; plain SFTP rename refuses an existing target.
+func (f sftpFS) Replace(_ context.Context, from, to string) error {
+	if _, ok := f.c.HasExtension("posix-rename@openssh.com"); !ok {
+		return plugin.ErrNotSupported
+	}
+	return f.c.PosixRename(from, to)
+}
+
+func (f sftpFS) write(p string, r io.Reader, flags int) error {
+	dst, err := f.c.OpenFile(p, flags)
+	if err != nil {
+		return err
+	}
+	_, copyErr := io.Copy(dst, r)
+	closeErr := dst.Close()
+	if copyErr != nil {
+		return copyErr
+	}
+	return closeErr
+}
+
+func (f sftpFS) Mkdir(_ context.Context, p string) error {
+	return f.c.Mkdir(p)
+}
+
+func (f sftpFS) Rename(_ context.Context, from, to string) error {
+	return f.c.Rename(from, to)
+}
+
+func (f sftpFS) Remove(_ context.Context, p string, isDir bool) error {
+	if isDir {
+		return f.c.RemoveDirectory(p)
+	}
+	return f.c.Remove(p)
+}
+
+func (f sftpFS) Chmod(_ context.Context, p string, mode fs.FileMode) error {
+	return f.c.Chmod(p, mode)
+}
+
+func (f sftpFS) Symlink(_ context.Context, target, link string) error {
+	return f.c.Symlink(target, link)
+}

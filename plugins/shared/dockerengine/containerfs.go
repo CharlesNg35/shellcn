@@ -9,17 +9,17 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/moby/moby/api/pkg/stdcopy"
 	dockerclient "github.com/moby/moby/client"
 
+	"github.com/charlesng35/shellcn/plugins/shared/execfs"
 	"github.com/charlesng35/shellcn/plugins/shared/filesystem"
 	"github.com/charlesng35/shellcn/plugins/shared/termshell"
 	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
-const containerFileReadLimit = 1 << 20 // 1 MiB preview cap
+const containerFileReadLimit = filesystem.InlineEditLimit
 
 // errNoContainerShell mirrors the Kubernetes pod file browser: a container
 // without the coreutils the exec-backed browser needs (e.g. a distroless image)
@@ -45,7 +45,7 @@ func ContainerFilesTab(prefix string) plugin.Panel {
 				Rename:   prefix + ".files.rename",
 				Delete:   prefix + ".files.delete",
 			},
-			Upload:   plugin.FileUploadConfig{RouteID: prefix + ".files.upload", FieldName: "files", Multiple: true},
+			Upload:   plugin.FileUploadConfig{RouteID: prefix + ".files.upload", FieldName: "files", Multiple: true, MaxBytes: plugin.MaxUploadBytes},
 			Writable: true,
 		},
 		VisibleWhen: WhenState("running"),
@@ -99,11 +99,11 @@ func ContainerFilesList(rc *plugin.RequestContext) (any, error) {
 		return nil, err
 	}
 	dir := containerFilePath(rc.Param("path"))
-	out, err := s.execCapture(rc.Ctx, id, []string{"ls", "-la", "--", dir}, nil)
+	items, err := execfs.List(rc.Ctx, s.execFor(id), dir)
 	if err != nil {
 		return nil, err
 	}
-	return filesystem.FilePage{Items: parseContainerLs(dir, string(out)), Path: dir}, nil
+	return filesystem.FilePage{Items: items, Path: dir}, nil
 }
 
 func ContainerFileRead(rc *plugin.RequestContext) (any, error) {
@@ -127,23 +127,7 @@ func ContainerFileRead(rc *plugin.RequestContext) (any, error) {
 // classifies the result, mirroring the shared filesystem preview contract.
 func containerFileContent(p string, raw []byte) filesystem.FileContent {
 	size, body := splitContainerSizeProbe(raw)
-	truncated := len(body) > containerFileReadLimit
-	if truncated {
-		body = trimContainerPartialRune(body[:containerFileReadLimit])
-	}
-	if size <= 0 {
-		size = int64(len(body))
-	}
-	mimeType := filesystem.DetectMIME(p, body)
-	content := filesystem.FileContent{Path: p, MIME: mimeType, Size: size}
-	if filesystem.IsText(mimeType, body) {
-		content.Encoding = "utf8"
-		content.Content = string(body)
-		content.Truncated = truncated
-	} else {
-		content.Encoding = "binary"
-	}
-	return content
+	return filesystem.PreviewContent(p, size, body)
 }
 
 func splitContainerSizeProbe(raw []byte) (int64, []byte) {
@@ -155,11 +139,18 @@ func splitContainerSizeProbe(raw []byte) (int64, []byte) {
 	return size, body
 }
 
-func trimContainerPartialRune(b []byte) []byte {
-	for i := 0; i < utf8.UTFMax && len(b) > 0 && !utf8.Valid(b); i++ {
-		b = b[:len(b)-1]
+// containerFileSize reports a file's byte size, or -1 when it doesn't exist or
+// can't be probed. The path is a positional arg, never interpolated.
+func containerFileSize(ctx context.Context, s *Session, id, p string) int64 {
+	out, err := s.execCapture(ctx, id, []string{"sh", "-c", `[ -f "$1" ] && { stat -c %s "$1" 2>/dev/null || wc -c < "$1"; }`, "sh", p}, nil)
+	if err != nil {
+		return -1
 	}
-	return b
+	size, err := strconv.ParseInt(strings.TrimSpace(string(out)), 10, 64)
+	if err != nil {
+		return -1
+	}
+	return size
 }
 
 func ContainerFileDownload(rc *plugin.RequestContext) (any, error) {
@@ -172,7 +163,7 @@ func ContainerFileDownload(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return containerDownload(p, rc.Param("inline") == "1", body), nil
+	return containerDownload(p, filesystem.Flag(rc.Param("inline")), body), nil
 }
 
 // containerDownload builds the streamed download response. Size is -1 because the
@@ -199,6 +190,9 @@ func ContainerFileWrite(rc *plugin.RequestContext) (any, error) {
 	if err := rc.Bind(&req); err != nil {
 		return nil, err
 	}
+	if err := filesystem.CheckInlineEditable(containerFileSize(rc.Ctx, s, id, p)); err != nil {
+		return nil, err
+	}
 	return containerWriteFile(rc.Ctx, s, id, p, strings.NewReader(req.Content))
 }
 
@@ -212,16 +206,21 @@ func ContainerFileUpload(rc *plugin.RequestContext) (any, error) {
 	if len(files) == 0 {
 		return nil, fmt.Errorf("%w: no files uploaded", plugin.ErrInvalidInput)
 	}
-	for _, file := range files {
-		name, err := cleanContainerFileName(file.Filename)
-		if err != nil {
+	names := make([]string, len(files))
+	for i, file := range files {
+		if names[i], err = cleanContainerFileName(file.Filename); err != nil {
 			return nil, err
 		}
+	}
+	if err := execfs.CheckUpload(rc.Ctx, s.execFor(id), dir, names, filesystem.Flag(rc.Param("overwrite"))); err != nil {
+		return nil, err
+	}
+	for i, file := range files {
 		src, err := file.Open()
 		if err != nil {
 			return nil, DockerErr(err)
 		}
-		_, err = containerWriteFile(rc.Ctx, s, id, path.Join(dir, name), src)
+		_, err = containerWriteFile(rc.Ctx, s, id, path.Join(dir, names[i]), src)
 		_ = src.Close()
 		if err != nil {
 			return nil, err
@@ -246,7 +245,7 @@ func ContainerFileMkdir(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := s.execCapture(rc.Ctx, id, []string{"mkdir", "-p", "--", path.Join(dir, name)}, nil); err != nil {
+	if err := execfs.Mkdir(rc.Ctx, s.execFor(id), path.Join(dir, name)); err != nil {
 		return nil, err
 	}
 	return ActionResult{OK: true}, nil
@@ -271,10 +270,7 @@ func ContainerFileRename(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	// src/dst are separate argv elements, never interpolated, so a name can't
-	// inject shell; the cleaned name keeps the entry in its own directory.
-	dst := path.Join(path.Dir(p), name)
-	if _, err := s.execCapture(rc.Ctx, id, []string{"mv", "--", p, dst}, nil); err != nil {
+	if err := execfs.Rename(rc.Ctx, s.execFor(id), p, path.Join(path.Dir(p), name)); err != nil {
 		return nil, err
 	}
 	return ActionResult{OK: true}, nil
@@ -285,11 +281,11 @@ func ContainerFileDelete(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	p := containerFilePath(rc.Param("path"))
-	if p == "/" {
-		return nil, fmt.Errorf("%w: refusing to delete the root directory", plugin.ErrInvalidInput)
+	p, err := execfs.DeletePath(rc.Param("path"))
+	if err != nil {
+		return nil, err
 	}
-	if _, err := s.execCapture(rc.Ctx, id, []string{"rm", "-rf", "--", p}, nil); err != nil {
+	if err := execfs.Delete(rc.Ctx, s.execFor(id), p, filesystem.Flag(rc.Param("recursive"))); err != nil {
 		return nil, err
 	}
 	return ActionResult{OK: true}, nil
@@ -304,47 +300,11 @@ func containerWriteFile(ctx context.Context, s *Session, id, p string, src io.Re
 	return ActionResult{OK: true}, nil
 }
 
-// parseContainerLs parses `ls -la` defensively (size, mode, dir flag, name).
-// Names with embedded whitespace collapse and times are skipped — acceptable for
-// a portable browser across busybox and coreutils userlands.
-func parseContainerLs(dir, out string) []filesystem.FileEntry {
-	items := make([]filesystem.FileEntry, 0)
-	for _, line := range strings.Split(out, "\n") {
-		line = strings.TrimRight(line, "\r")
-		if line == "" || strings.HasPrefix(line, "total ") {
-			continue
-		}
-		fields := strings.Fields(line)
-		if len(fields) < 9 {
-			continue
-		}
-		name := strings.Join(fields[8:], " ")
-		symlink := ""
-		if strings.HasPrefix(fields[0], "l") {
-			if i := strings.Index(name, " -> "); i >= 0 {
-				symlink = name[i+len(" -> "):]
-				name = name[:i]
-			}
-		}
-		if name == "." || name == ".." {
-			continue
-		}
-		isDir := strings.HasPrefix(fields[0], "d")
-		size, _ := strconv.ParseInt(fields[4], 10, 64)
-		entry := filesystem.FileEntry{
-			Name:    name,
-			Path:    path.Join(dir, name),
-			IsDir:   isDir,
-			Size:    size,
-			Mode:    fields[0],
-			Symlink: symlink,
-		}
-		if !isDir {
-			entry.MIME = filesystem.MimeFor(entry.Path)
-		}
-		items = append(items, entry)
+// execFor binds execCapture to one container for the shared exec file helpers.
+func (s *Session) execFor(id string) execfs.Exec {
+	return func(ctx context.Context, argv []string, stdin io.Reader) ([]byte, error) {
+		return s.execCapture(ctx, id, argv, stdin)
 	}
-	return items
 }
 
 // execCapture runs a non-interactive command in a container over exec and
