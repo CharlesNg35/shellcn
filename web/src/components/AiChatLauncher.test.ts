@@ -79,7 +79,7 @@ describe("AiChatLauncher", () => {
     const st = chat.state(CONN);
     st.runState = "streaming";
     st.turnId = "turn-1";
-    st.queue = ["next"];
+    st.queue = [{ text: "next" }];
 
     cleanupConnection(CONN);
     await nextTick();

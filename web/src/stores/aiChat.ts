@@ -38,6 +38,12 @@ export interface AiMessage {
   error?: string;
   truncated?: boolean;
   stopped?: boolean;
+  workspaceContext?: AiWorkspaceContext;
+}
+
+export interface QueuedMessage {
+  text: string;
+  workspaceContext?: AiWorkspaceContext;
 }
 
 export interface PendingConfirm {
@@ -61,7 +67,7 @@ interface ChatState {
   conversations: AiConversation[];
   activeId: string | null;
   pendingConfirm: PendingConfirm | null;
-  queue: string[];
+  queue: QueuedMessage[];
   hasMore: boolean;
   loadingOlder: boolean;
   loadingConversation: boolean;
@@ -215,7 +221,7 @@ export const useAiChatStore = defineStore("aiChat", () => {
     const st = state(connId);
     ensureProviderSelection(connId, st);
     if (st.runState !== "idle") {
-      st.queue.push(text);
+      st.queue.push({ text, workspaceContext });
       return;
     }
 
@@ -227,6 +233,7 @@ export const useAiChatStore = defineStore("aiChat", () => {
       content: text,
       reasoning: "",
       toolCalls: [],
+      workspaceContext,
     });
     const assistant: AiMessage = {
       id: nextId(),
@@ -463,6 +470,7 @@ export const useAiChatStore = defineStore("aiChat", () => {
       void loadConversations(connId);
       return;
     }
+    if (ev.type === "ping") return;
     if (ev.type === "needs_confirmation") {
       const { type: _type, turnId, ...rest } = ev;
       void _type;
@@ -552,7 +560,7 @@ export const useAiChatStore = defineStore("aiChat", () => {
     if (!flushQueue) return;
 
     const next = st.queue.shift();
-    if (next) send(connId, next);
+    if (next) send(connId, next.text, next.workspaceContext);
   }
 
   function retry(connId: string, assistantId: string): void {
@@ -561,7 +569,7 @@ export const useAiChatStore = defineStore("aiChat", () => {
     const at = st.messages.findIndex((m) => m.id === assistantId);
     for (let i = at - 1; i >= 0; i--) {
       if (st.messages[i].role === "user") {
-        send(connId, st.messages[i].content);
+        send(connId, st.messages[i].content, st.messages[i].workspaceContext);
         return;
       }
     }

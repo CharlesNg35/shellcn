@@ -490,6 +490,29 @@ describe("aiChat store", () => {
     expect(st.loadingConversation).toBe(false);
   });
 
+  it("keeps the workspace context for queued messages and retries", () => {
+    const store = useAiChatStore();
+    const st = store.state(CONN);
+    const first = { query: "select 1" };
+    const second = { query: "select 2" };
+
+    store.send(CONN, "first", first);
+    store.send(CONN, "second", second);
+    store.apply(CONN, { type: "error", err: "boom" });
+    store.apply(CONN, { type: "done" });
+    expect(streamCalls[1].body).toMatchObject({
+      content: "second",
+      workspaceContext: second,
+    });
+
+    store.apply(CONN, { type: "done" });
+    store.retry(CONN, st.messages[1].id);
+    expect(streamCalls.at(-1)?.body).toMatchObject({
+      content: "first",
+      workspaceContext: first,
+    });
+  });
+
   it("queues messages typed mid-stream and flushes on completion", () => {
     const store = useAiChatStore();
     const st = store.state(CONN);
@@ -498,12 +521,12 @@ describe("aiChat store", () => {
     expect(st.runState).toBe("starting");
     store.send(CONN, "second"); // queued (turn in flight)
     store.send(CONN, "third");
-    expect(st.queue).toEqual(["second", "third"]);
+    expect(st.queue.map((q) => q.text)).toEqual(["second", "third"]);
 
     // Completing the turn auto-sends the next queued message.
     store.apply(CONN, { type: "text_delta", text: "ok" });
     store.apply(CONN, { type: "done" });
-    expect(st.queue).toEqual(["third"]);
+    expect(st.queue.map((q) => q.text)).toEqual(["third"]);
     expect(st.runState).toBe("starting");
     expect(streamCalls[1].body.content).toBe("second");
   });
@@ -578,7 +601,7 @@ describe("aiChat store", () => {
     store.stop(CONN);
 
     expect(st.runState).toBe("idle");
-    expect(st.queue).toEqual(["second"]);
+    expect(st.queue.map((q) => q.text)).toEqual(["second"]);
     expect(streamCalls).toHaveLength(1);
   });
 
