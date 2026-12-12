@@ -1,8 +1,21 @@
 import type { ButtonPassThroughMethodOptions } from "primevue/button";
 import { cn } from "../utils/cn";
 
-export const fieldSurface =
-  "rounded-md border border-surface-300 bg-surface-0 hover:border-surface-400 dark:border-surface-700 dark:bg-surface-950 dark:hover:border-surface-500";
+const invalidSurface =
+  "aria-invalid:border-rose-500 aria-invalid:hover:border-rose-600 aria-invalid:focus:ring-rose-500/30 has-[[aria-invalid=true]]:border-rose-500 dark:aria-invalid:border-rose-500 dark:has-[[aria-invalid=true]]:border-rose-500";
+
+export const fieldSurface = cn(
+  "rounded-md border border-surface-300 bg-surface-0 hover:border-surface-400 dark:border-surface-700 dark:bg-surface-950 dark:hover:border-surface-500",
+  invalidSurface,
+);
+
+// Form typography shared by every schema-driven and hand-built form.
+export const fieldLabel =
+  "text-sm font-medium wrap-break-word text-surface-700 dark:text-surface-200";
+export const fieldHelp =
+  "text-xs leading-relaxed wrap-break-word text-surface-500 dark:text-surface-400";
+export const fieldError =
+  "flex items-start gap-1 text-xs wrap-break-word text-rose-600 dark:text-rose-400";
 const focusRing =
   "focus:border-primary-500 focus:ring-2 focus:ring-primary-500/30";
 const focusWithinRing =

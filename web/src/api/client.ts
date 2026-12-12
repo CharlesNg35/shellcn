@@ -1,13 +1,27 @@
 export const API_BASE = "/api";
 
+// ApiFieldError locates one invalid input value reported by the server.
+export interface ApiFieldError {
+  field: string;
+  path: string;
+  message: string;
+}
+
 export class ApiError extends Error {
   readonly status: number;
   readonly authRequired: boolean;
+  readonly fields: ApiFieldError[];
 
-  constructor(status: number, message: string, authRequired = false) {
+  constructor(
+    status: number,
+    message: string,
+    authRequired = false,
+    fields: ApiFieldError[] = [],
+  ) {
     super(message);
     this.status = status;
     this.authRequired = authRequired;
+    this.fields = fields;
     this.name = "ApiError";
   }
 }
@@ -39,13 +53,18 @@ export function apiErrorFromResponse(
   authRequired = false,
 ): ApiError {
   let message = statusText;
+  let fields: ApiFieldError[] = [];
   try {
-    const parsed = JSON.parse(body) as { error?: string };
+    const parsed = JSON.parse(body) as {
+      error?: string;
+      fields?: ApiFieldError[];
+    };
     if (parsed.error) message = parsed.error;
+    if (Array.isArray(parsed.fields)) fields = parsed.fields;
   } catch {
     if (body) message = body;
   }
-  return new ApiError(status, message, authRequired);
+  return new ApiError(status, message, authRequired, fields);
 }
 
 async function responseError(res: Response): Promise<ApiError> {
