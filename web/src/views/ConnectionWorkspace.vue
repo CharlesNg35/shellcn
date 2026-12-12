@@ -15,6 +15,7 @@ import { useConnectionStatusStore } from "../stores/connectionStatus";
 import { useScopeStore } from "../stores/scope";
 import { useNotify } from "../composables/useNotify";
 import { useWorkspaceUrlSync } from "../composables/useWorkspaceUrlSync";
+import { useFoldingBar } from "../composables/useFoldingBar";
 import AppIcon from "../components/AppIcon.vue";
 import RoleGate from "../components/RoleGate.vue";
 import PluginUpdateBadge from "../components/PluginUpdateBadge.vue";
@@ -259,6 +260,14 @@ const headerActions = computed<Action[]>(() => {
   return ids.map((id) => byId.get(id)).filter((a): a is Action => Boolean(a));
 });
 
+const titleEl = ref<HTMLElement | null>(null);
+const headerBarEl = ref<HTMLElement | null>(null);
+const { folded: headerFolded, remeasure: remeasureHeader } = useFoldingBar(
+  titleEl,
+  headerBarEl,
+);
+watch([headerActions, scopeFilters], remeasureHeader);
+
 watch(
   visibleTabs,
   (tabs) => {
@@ -283,13 +292,17 @@ async function onActionDone(
     <header
       class="flex items-center gap-3 border-b border-surface-200 px-5 py-3 dark:border-surface-800"
     >
-      <div class="flex min-w-0 flex-1 items-center gap-3">
+      <div
+        ref="titleEl"
+        data-test="connection-title"
+        class="flex min-w-0 flex-1 items-center gap-3"
+      >
         <AppIcon
           :icon="connection?.icon ?? projection?.icon"
           :size="20"
-          class="text-surface-500"
+          class="shrink-0 text-surface-500"
         />
-        <div class="min-w-0 @4xl:min-w-40">
+        <div class="min-w-0">
           <h1
             class="truncate font-semibold text-surface-900 dark:text-surface-0"
             :title="connection?.name ?? id"
@@ -312,7 +325,9 @@ async function onActionDone(
 
       <div
         v-if="connected && (scopeFilters.length || headerActions.length)"
-        class="flex min-w-0 items-center gap-3 rounded-lg border border-surface-200 bg-surface-50 px-2 py-1 shadow-sm dark:border-surface-700 dark:bg-surface-800/60"
+        ref="headerBarEl"
+        data-test="connection-header-bar"
+        class="flex shrink-0 items-center gap-3 rounded-lg border border-surface-200 bg-surface-50 px-2 py-1 shadow-sm dark:border-surface-700 dark:bg-surface-800/60"
       >
         <ScopeBar
           v-if="scopeFilters.length"
@@ -327,11 +342,13 @@ async function onActionDone(
           v-if="headerActions.length"
           :connection-id="id"
           :actions="headerActions"
+          :folded="headerFolded"
+          class="flex-nowrap!"
           @done="onActionDone"
         />
       </div>
 
-      <div class="flex shrink-0 grow items-center justify-end gap-1">
+      <div class="flex shrink-0 items-center justify-end gap-1">
         <Button
           v-if="connected"
           severity="secondary"

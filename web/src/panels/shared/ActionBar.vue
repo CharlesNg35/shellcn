@@ -17,6 +17,7 @@ import { useDockStore, type DockItem } from "@/stores/dock";
 import ActionConfirmDialog from "./ActionConfirmDialog.vue";
 import {
   actionTone,
+  confirmTone,
   isActionEnabled,
   isActionShown,
   isDangerous,
@@ -50,9 +51,13 @@ const props = withDefaults(
     // primary promotes the bar's first write action to the one solid button
     // (a list toolbar's "New"); detail headers and selection bars stay quiet.
     primary?: boolean;
+    // folded shows labelled actions as icons (label kept as tooltip and
+    // accessible name) when the host is short of room.
+    folded?: boolean;
   }>(),
   {
     primary: false,
+    folded: false,
     resource: null,
     record: null,
     resources: null,
@@ -130,6 +135,10 @@ const shownActions = computed(() => {
 const primaryId = computed(() =>
   props.primary ? primaryActionId(shownActions.value) : null,
 );
+
+function iconOnly(action: Action): boolean {
+  return Boolean(action.iconOnly || (props.folded && action.icon));
+}
 
 function toneFor(action: Action) {
   return actionTone(action, action.id === primaryId.value);
@@ -481,10 +490,12 @@ const pendingConfirm = computed(() => {
   const action = pending.value;
   if (!action) return null;
   const targets = actionTargets();
+  const phrase = confirmPhrase(action, targets);
   return {
     header: confirmHeader(action, targets),
     message: confirmMessage(action, targets),
-    phrase: confirmPhrase(action, targets),
+    phrase,
+    tone: confirmTone(action, phrase),
     targets:
       targets.length > 1
         ? targets.map((t) => targetLabel(action, t)).filter(Boolean)
@@ -502,20 +513,20 @@ const pendingConfirm = computed(() => {
     >
       <Button
         v-if="unit.kind === 'button'"
-        v-tooltip.bottom="unit.action.iconOnly ? unit.action.label : undefined"
+        v-tooltip.bottom="iconOnly(unit.action) ? unit.action.label : undefined"
         type="button"
         size="small"
         :severity="toneFor(unit.action).severity"
         :variant="toneFor(unit.action).variant"
         :disabled="!isEnabled(unit.action) || busyAction === unit.action.id"
         :aria-label="unit.action.label"
-        :label="unit.action.iconOnly ? undefined : unit.action.label"
+        :label="iconOnly(unit.action) ? undefined : unit.action.label"
         @click="isEnabled(unit.action) && trigger(unit.action)"
       >
         <template v-if="unit.action.icon" #icon>
           <AppIcon
             :icon="unit.action.icon"
-            :size="unit.action.iconOnly ? 16 : 15"
+            :size="iconOnly(unit.action) ? 16 : 15"
             :loading="busyAction === unit.action.id"
           />
         </template>

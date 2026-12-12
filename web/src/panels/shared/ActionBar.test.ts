@@ -991,6 +991,21 @@ describe("ActionBar hierarchy", () => {
     ]);
   });
 
+  it("folds labelled actions with icons to icon buttons that keep their name", () => {
+    const icon = { type: "lucide", value: "terminal" } as Action["icon"];
+    const w = mount(ActionBar, {
+      props: {
+        connectionId: "c1",
+        folded: true,
+        actions: [write("Shell", { icon }), write("Plain")],
+      },
+    });
+    const [shell, plain] = w.findAll("button");
+    expect(shell.attributes("aria-label")).toBe("Shell");
+    expect(shell.text()).toBe("");
+    expect(plain.text()).toBe("Plain");
+  });
+
   it("keeps a detail header free of solid buttons", () => {
     const debug: Action = {
       id: "Debug",
