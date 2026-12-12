@@ -167,15 +167,13 @@ func (s *Server) handleConnectionProxy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Proxying can reach internal services, so it is privileged.
-	route := plugin.Route{ID: "connection.proxy", Permission: "connection.proxy", Risk: plugin.RiskPrivileged, AuditEvent: "connection.proxy"}
-	res := resolved{user: user, conn: conn, route: route}
-	if err := s.authorize(ctx, user, conn, route); err != nil {
+	res := resolved{user: user, conn: conn, route: proxyRoute}
+	if err := s.authorize(ctx, user, conn, proxyRoute); err != nil {
 		s.auditEvent(ctx, res, models.AuditDenied, err)
 		s.incAuthzFailure(err)
 		writeError(w, s.deps.Logger, err)
 		return
 	}
-	setProxyIsolation(w, r, connProxyPrefix(conn.ID))
 	if s.proxyIfRemoteLeaseHolder(w, r, conn, user.ID) {
 		return
 	}

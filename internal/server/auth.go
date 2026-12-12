@@ -161,7 +161,7 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	if sess, ok := sessionFrom(ctx); ok {
 		s.deps.SessionMgr.Destroy(sess.ID)
 	}
-	auth.ClearSessionCookie(w)
+	auth.ClearSessionCookie(w, isTLS(r))
 	s.auditAuth(ctx, user, logoutEvent, models.AuditAllowed, nil)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }

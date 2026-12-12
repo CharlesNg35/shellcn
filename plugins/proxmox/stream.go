@@ -128,7 +128,7 @@ func vmConsole(rc *plugin.RequestContext, client plugin.ClientStream) error {
 	if !ok {
 		return fmt.Errorf("%w: console channel missing server init", plugin.ErrUnavailable)
 	}
-	return rfb.BridgeDesktop(client.Context(), client, ch, si.ServerInit())
+	return rfb.BridgeDesktop(client.Context(), client, ch, si.ServerInit(), false)
 }
 
 // terminalConsole bridges an xterm panel to an LXC or node shell over termproxy.

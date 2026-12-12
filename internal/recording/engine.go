@@ -41,6 +41,8 @@ type Options struct {
 	// CaptureGrace bounds how long a forced browser-captured desktop stream
 	// may run without recording uploads before it is closed.
 	CaptureGrace time.Duration
+	// MaxChunkedBytes caps the total size of one uploaded desktop recording.
+	MaxChunkedBytes int64
 }
 
 // Engine decides whether a stream is recorded and owns recording lifecycle.
@@ -53,6 +55,7 @@ type Engine struct {
 	bufEvents    int
 	retention    int
 	captureGrace time.Duration
+	maxChunked   int64
 	factories    map[plugin.RecordingFormat]RecorderFactory
 
 	mu      sync.Mutex
@@ -71,6 +74,7 @@ func NewEngine(opts Options) *Engine {
 		bufEvents:    opts.BufferEvents,
 		retention:    opts.DefaultRetentionDays,
 		captureGrace: opts.CaptureGrace,
+		maxChunked:   opts.MaxChunkedBytes,
 		factories:    map[plugin.RecordingFormat]RecorderFactory{},
 		active:       map[string]*recSession{},
 		chunked:      map[string]*chunkedRec{},
@@ -89,6 +93,9 @@ func NewEngine(opts Options) *Engine {
 	}
 	if e.bufEvents <= 0 {
 		e.bufEvents = defaultBufferEvents
+	}
+	if e.maxChunked <= 0 {
+		e.maxChunked = DefaultMaxChunkedBytes
 	}
 	return e
 }

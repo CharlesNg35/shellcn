@@ -40,6 +40,38 @@ func newChunkEngine(t *testing.T) (*Engine, *store.Store, BlobStore) {
 	return NewEngine(Options{Store: st.Recordings, Blobs: blobs}), st, blobs
 }
 
+func TestChunkedRecordingSizeIsCapped(t *testing.T) {
+	st := store.NewMemory()
+	blobs, err := NewLocalBlobStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := NewEngine(Options{Store: st.Recordings, Blobs: blobs, MaxChunkedBytes: 8})
+	ctx := context.Background()
+	row, err := e.BeginChunked(ctx, desktopInfo(), plugin.FormatWebMCanvas)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.AppendChunk(ctx, row.ID, "u1", 0, []byte("12345")); err != nil {
+		t.Fatalf("chunk 0: %v", err)
+	}
+	if err := e.AppendChunk(ctx, row.ID, "u1", 1, []byte("6789")); !errors.Is(err, plugin.ErrTooLarge) {
+		t.Fatalf("over the cap: want too large, got %v", err)
+	}
+	if err := e.AppendChunk(ctx, row.ID, "u1", 1, []byte("678")); err != nil {
+		t.Fatalf("up to the cap: %v", err)
+	}
+	if err := e.ReplaceChunk(ctx, row.ID, "u1", 0, []byte("123456789")); !errors.Is(err, plugin.ErrTooLarge) {
+		t.Fatalf("oversized replacement: want too large, got %v", err)
+	}
+	if err := e.ReplaceChunk(ctx, row.ID, "u1", 0, []byte("12")); err != nil {
+		t.Fatalf("replacement resets the size: %v", err)
+	}
+	if err := e.AppendChunk(ctx, row.ID, "u1", 1, []byte("345678")); err != nil {
+		t.Fatalf("after reset: %v", err)
+	}
+}
+
 func TestChunkedLifecycle(t *testing.T) {
 	e, st, blobs := newChunkEngine(t)
 	ctx := context.Background()

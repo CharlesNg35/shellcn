@@ -15,6 +15,7 @@ type Session struct {
 	net      plugin.NetTransport
 	addr     string
 	password string
+	viewOnly bool
 }
 
 func (s *Session) HealthCheck(ctx context.Context) error {
@@ -42,7 +43,7 @@ func (s *Session) OpenChannel(ctx context.Context, req plugin.ChannelRequest) (p
 		_ = conn.Close()
 		return nil, fmt.Errorf("%w: %v", plugin.ErrUnavailable, err)
 	}
-	return &desktopChannel{conn: conn, serverInit: serverInit}, nil
+	return &desktopChannel{conn: conn, serverInit: serverInit, viewOnly: s.viewOnly}, nil
 }
 
 func (s *Session) Close() error { return nil }
@@ -51,6 +52,7 @@ func (s *Session) Close() error { return nil }
 type desktopChannel struct {
 	conn       io.ReadWriteCloser
 	serverInit []byte
+	viewOnly   bool
 }
 
 func (c *desktopChannel) Kind() plugin.StreamKind     { return plugin.StreamDesktop }
@@ -58,6 +60,7 @@ func (c *desktopChannel) Read(p []byte) (int, error)  { return c.conn.Read(p) }
 func (c *desktopChannel) Write(p []byte) (int, error) { return c.conn.Write(p) }
 func (c *desktopChannel) Close() error                { return c.conn.Close() }
 func (c *desktopChannel) ServerInit() []byte          { return c.serverInit }
+func (c *desktopChannel) ViewOnly() bool              { return c.viewOnly }
 
 // desktopStream bridges the browser's noVNC client to the authenticated
 // upstream RFB session.
@@ -72,5 +75,6 @@ func desktopStream(rc *plugin.RequestContext, client plugin.ClientStream) error 
 	if !ok {
 		return fmt.Errorf("%w: desktop channel missing server init", plugin.ErrUnavailable)
 	}
-	return rfb.BridgeDesktop(client.Context(), client, ch, si.ServerInit())
+	vo, _ := ch.(interface{ ViewOnly() bool })
+	return rfb.BridgeDesktop(client.Context(), client, ch, si.ServerInit(), vo != nil && vo.ViewOnly())
 }

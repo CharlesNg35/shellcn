@@ -266,7 +266,7 @@ func TestSessionCookieAttributes(t *testing.T) {
 		t.Fatalf("want 1 cookie, got %d", len(cookies))
 	}
 	c := cookies[0]
-	if c.Name != auth.SessionCookieName || !c.HttpOnly || !c.Secure || c.SameSite != http.SameSiteLaxMode {
+	if c.Name != "__Host-"+auth.SessionCookieName || c.Path != "/" || c.Domain != "" || !c.HttpOnly || !c.Secure || c.SameSite != http.SameSiteStrictMode {
 		t.Errorf("cookie attributes wrong: %+v", c)
 	}
 }

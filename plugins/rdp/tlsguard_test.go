@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/x90skysn3k/grdp/core"
+
 	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
@@ -121,6 +123,30 @@ func TestCertGuardCAModeRejectsSelfSigned(t *testing.T) {
 func TestCertGuardInsecureAcceptsAnything(t *testing.T) {
 	if _, err := handshake(t, selfSigned(t), tlsPolicy{mode: tlsModeInsecure}); err != nil {
 		t.Fatalf("insecure handshake: %v", err)
+	}
+}
+
+// The certificate guard reads the server Certificate in the clear, which only
+// TLS 1.2 sends. If grdp ever negotiates TLS 1.3 the guard would see nothing
+// and the handshake would complete unverified, so this must fail first.
+func TestGRDPNegotiatesAtMostTLS12(t *testing.T) {
+	cert := selfSigned(t)
+	client, server := net.Pipe()
+	defer func() { _ = server.Close() }()
+	defer func() { _ = client.Close() }()
+	srv := tls.Server(server, &tls.Config{Certificates: []tls.Certificate{cert}, MaxVersion: tls.VersionTLS13})
+	done := make(chan error, 1)
+	go func() { done <- srv.Handshake() }()
+
+	layer := core.NewSocketLayer(client)
+	if err := layer.StartTLS(); err != nil {
+		t.Fatalf("grdp StartTLS: %v", err)
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("server handshake: %v", err)
+	}
+	if v := srv.ConnectionState().Version; v != tls.VersionTLS12 {
+		t.Fatalf("grdp negotiated %s; the certificate guard requires TLS 1.2", tls.VersionName(v))
 	}
 }
 

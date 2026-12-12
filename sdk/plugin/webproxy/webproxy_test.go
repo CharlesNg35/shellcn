@@ -881,3 +881,21 @@ func TestServeBelievesForwardedHeadersOnlyFromTrustedPeers(t *testing.T) {
 		}
 	}
 }
+
+func TestServeRefusesAmbiguousRedirects(t *testing.T) {
+	for _, loc := range []string{"http:/api/auth/me", "javascript:alert(1)", "/x/%2e%2e/%2e%2e/api"} {
+		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Location", loc)
+			w.WriteHeader(http.StatusFound)
+		}))
+		base, _ := url.Parse(upstream.URL)
+		rec := httptest.NewRecorder()
+		webproxy.Serve(rec, httptest.NewRequest(http.MethodGet, "/", nil), webproxy.Options{
+			Base: base, Transport: http.DefaultTransport, UpstreamPath: "/", PublicPrefix: "/proxy/x",
+		})
+		upstream.Close()
+		if rec.Code != http.StatusBadGateway || rec.Header().Get("Location") != "" {
+			t.Errorf("Location %q: got %d %q, want 502 with no Location", loc, rec.Code, rec.Header().Get("Location"))
+		}
+	}
+}

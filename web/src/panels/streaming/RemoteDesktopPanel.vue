@@ -62,6 +62,7 @@ const remoteConfig = computed(
   () => props.config as Partial<RemoteDesktopPanelConfig> | undefined,
 );
 const controls = useDesktopControls({
+  connectionId: () => props.connectionId,
   root,
   viewport: container,
   config: remoteConfig,
@@ -73,7 +74,7 @@ const controls = useDesktopControls({
 // The viewport is the tab stop, but noVNC only reads keys on its own canvas.
 function onViewportFocus(event: FocusEvent): void {
   if (event.target === container.value) remoteSession?.focus();
-  if (controls.syncsClipboard.value) void controls.clipboard.syncOnFocus();
+  void controls.clipboard.syncOnFocus();
 }
 
 const descriptor = computed(() => props.recording ?? null);
@@ -322,6 +323,7 @@ onUnmounted(() => {
       v-model:quality="controls.quality.value"
       v-model:view-only="controls.viewOnly.value"
       v-model:clipboard-text="controls.clipboardText.value"
+      v-model:auto-sync-clipboard="controls.autoSyncClipboard.value"
       :ready="loaded"
       :can-resize="controls.canResize.value"
       :syncs-clipboard="controls.syncsClipboard.value"

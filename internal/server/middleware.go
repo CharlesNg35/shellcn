@@ -34,12 +34,7 @@ func sessionFrom(ctx context.Context) (auth.Session, bool) {
 // carrying the user + session. It writes the error response and reports false on
 // any failure. It does not enforce CSRF — that is the caller's choice.
 func (s *Server) authenticate(w http.ResponseWriter, r *http.Request) (context.Context, bool) {
-	cookie, err := r.Cookie(auth.SessionCookieName)
-	if err != nil {
-		writeAuthRequired(w, s.deps.Logger, plugin.ErrUnauthorized)
-		return nil, false
-	}
-	sess, ok := s.deps.SessionMgr.Get(cookie.Value)
+	sess, ok := s.sessionFromCookies(r)
 	if !ok {
 		writeAuthRequired(w, s.deps.Logger, plugin.ErrUnauthorized)
 		return nil, false
@@ -51,13 +46,41 @@ func (s *Server) authenticate(w http.ResponseWriter, r *http.Request) (context.C
 	}
 	if user.Disabled || sess.SessionVersion != user.SessionVersion {
 		s.deps.SessionMgr.Destroy(sess.ID)
-		auth.ClearSessionCookie(w)
+		auth.ClearSessionCookie(w, isTLS(r))
 		writeAuthRequired(w, s.deps.Logger, plugin.ErrUnauthorized)
 		return nil, false
 	}
 	ctx := context.WithValue(r.Context(), ctxUser, user)
 	ctx = context.WithValue(ctx, ctxSession, sess)
 	return ctx, true
+}
+
+// sessionFromCookies picks the session among every cookie carrying the session
+// name. A sibling origin on the same host (the proxy origin shares cookies
+// across ports) can toss extra copies with narrower paths; junk copies are
+// skipped, and two valid sessions for different users are refused rather than
+// guessed between, so a tossed cookie can neither log the user out nor swap
+// their identity.
+func (s *Server) sessionFromCookies(r *http.Request) (auth.Session, bool) {
+	name := auth.SessionCookieNameFor(isTLS(r))
+	var found auth.Session
+	ok := false
+	for _, c := range r.Cookies() {
+		if c.Name != name {
+			continue
+		}
+		sess, valid := s.deps.SessionMgr.Get(c.Value)
+		if !valid {
+			continue
+		}
+		if ok && sess.UserID != found.UserID {
+			return auth.Session{}, false
+		}
+		if !ok {
+			found, ok = sess, true
+		}
+	}
+	return found, ok
 }
 
 // requireAuth authenticates the session and enforces CSRF on state-changing
@@ -73,20 +96,6 @@ func (s *Server) requireAuth(next http.Handler) http.Handler {
 				writeError(w, s.deps.Logger, plugin.ErrForbidden)
 				return
 			}
-		}
-		next.ServeHTTP(w, r.WithContext(ctx))
-	})
-}
-
-// requireSession authenticates the session without the CSRF-token check. It backs
-// the connection web proxy, where a proxied third-party app cannot carry our
-// token; cross-site forgery is still blocked by the SameSite=Lax session cookie,
-// and the route itself authorizes the connection.
-func (s *Server) requireSession(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx, ok := s.authenticate(w, r)
-		if !ok {
-			return
 		}
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})

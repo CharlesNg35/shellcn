@@ -17,6 +17,7 @@ import (
 	"github.com/charlesng35/shellcn/internal/ai/modelreg"
 	"github.com/charlesng35/shellcn/internal/audit"
 	"github.com/charlesng35/shellcn/internal/auth"
+	"github.com/charlesng35/shellcn/internal/config"
 	"github.com/charlesng35/shellcn/internal/extplugin"
 	"github.com/charlesng35/shellcn/internal/livelease"
 	"github.com/charlesng35/shellcn/internal/pluginmarket"
@@ -84,12 +85,20 @@ type Deps struct {
 	AccessLog bool
 	// AllowedOrigins are extra WS origins beyond same-site (usually empty).
 	AllowedOrigins []string
+
+	// ProxyAuth signs the proxy origin's one-time codes and sessions.
+	ProxyAuth *auth.ProxyAuth
+	// ProxyOrigin is the configured origin for proxied apps; nil serves them on
+	// ProxyPort of the host the browser used for the app.
+	ProxyOrigin *config.ProxyOrigin
+	ProxyPort   string
 }
 
 // Server wires the dependencies into a chi router.
 type Server struct {
 	deps         Deps
 	router       chi.Router
+	proxyRouter  chi.Router
 	loginLimiter *rateLimiter
 	probeLimiter *rateLimiter
 	chat         *ai.Service
@@ -126,11 +135,21 @@ func New(d Deps) *Server {
 	}
 
 	s.router = s.routes()
+	s.proxyRouter = s.proxyRoutes()
 	return s
 }
 
-// Handler returns the root HTTP handler.
-func (s *Server) Handler() http.Handler { return s.router }
+// Handler returns the app's HTTP handler. When the proxy origin shares this
+// listener, requests for its host go to the proxy handler.
+func (s *Server) Handler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.isProxyOriginHost(r) {
+			s.proxyRouter.ServeHTTP(w, r)
+			return
+		}
+		s.router.ServeHTTP(w, r)
+	})
+}
 
 func (s *Server) routes() chi.Router {
 	r := chi.NewRouter()
@@ -309,15 +328,10 @@ func (s *Server) routes() chi.Router {
 				})
 			}
 			pr.HandleFunc("/connections/{id}/x/{routeID}", s.handleRoute)
+			pr.Post("/connections/{id}/proxy-session", s.handleProxySession)
 		})
 
-		// The connection web proxy is cookie-authenticated but CSRF-exempt: a
-		// proxied third-party app cannot send our CSRF token, and SameSite=Lax
-		// already blocks cross-site cookie use on non-GET requests.
-		api.Group(func(xr chi.Router) {
-			xr.Use(s.requireSession)
-			xr.HandleFunc("/connections/{id}/proxy/*", s.handleConnectionProxy)
-		})
+		api.With(requireLeaseForward, s.requireProxySession).HandleFunc("/connections/{id}/proxy/*", s.handleConnectionProxy)
 	})
 
 	// SPA: serve the embedded UI with history fallback (API already matched above).

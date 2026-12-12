@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"math"
 	"sort"
 	"strconv"
@@ -222,13 +221,6 @@ func asNumber(v any) (float64, bool) {
 	default:
 		return 0, false
 	}
-}
-
-func ignoreEOF(err error) error {
-	if err == nil || err == io.EOF || err == io.ErrUnexpectedEOF {
-		return nil
-	}
-	return err
 }
 
 func ptr[T any](v T) *T { return &v }

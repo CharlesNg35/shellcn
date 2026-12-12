@@ -1,4 +1,5 @@
 import { computed, ref, watch, type Ref } from "vue";
+import { useLocalStorage } from "@vueuse/core";
 import type { RemoteDesktopPanelConfig } from "@/types/projection";
 import type { KeyCombo } from "./keys";
 import type { RemoteDesktopSession } from "./types";
@@ -9,6 +10,7 @@ import { useEscapeChord } from "./useEscapeChord";
 import { useRemoteClipboard } from "./useRemoteClipboard";
 
 interface Options {
+  connectionId: () => string;
   root: Ref<HTMLElement | null>;
   viewport: Ref<HTMLElement | null>;
   config: Ref<Partial<RemoteDesktopPanelConfig> | undefined>;
@@ -24,7 +26,24 @@ export function useDesktopControls(opts: Options) {
   const canResize = computed(() => Boolean(opts.config.value?.resize));
   const syncsClipboard = computed(() => Boolean(opts.config.value?.clipboard));
   const prefs = useDesktopPreferences(canResize);
-  const clipboard = useRemoteClipboard(opts.session);
+  const clipboardSync = useLocalStorage<Record<string, boolean>>(
+    "shellcn.desktop.clipboard-sync",
+    {},
+  );
+  const autoSyncClipboard = computed<boolean>({
+    get: () =>
+      syncsClipboard.value && clipboardSync.value[opts.connectionId()] === true,
+    set(on) {
+      const next = { ...clipboardSync.value };
+      if (on) next[opts.connectionId()] = true;
+      else delete next[opts.connectionId()];
+      clipboardSync.value = next;
+    },
+  });
+  const clipboard = useRemoteClipboard(
+    opts.session,
+    () => autoSyncClipboard.value,
+  );
   const clipboardText = ref("");
   const fullscreen = useDesktopFullscreen(opts.root);
   const rate = useConnectionRate(
@@ -63,6 +82,7 @@ export function useDesktopControls(opts: Options) {
     ...prefs,
     canResize,
     syncsClipboard,
+    autoSyncClipboard,
     clipboard,
     clipboardText,
     fullscreen,

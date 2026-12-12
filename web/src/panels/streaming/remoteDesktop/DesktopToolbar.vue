@@ -34,6 +34,9 @@ const scaleMode = defineModel<ScaleMode>("scaleMode", { required: true });
 const quality = defineModel<QualityPreset>("quality", { required: true });
 const viewOnly = defineModel<boolean>("viewOnly", { required: true });
 const clipboardText = defineModel<string>("clipboardText", { default: "" });
+const autoSyncClipboard = defineModel<boolean>("autoSyncClipboard", {
+  default: false,
+});
 
 const keysMenu = ref<InstanceType<typeof Menu> | null>(null);
 const clipboardPopover = ref<InstanceType<typeof Popover> | null>(null);
@@ -140,6 +143,7 @@ function focusFirst(): void {
         <Popover ref="clipboardPopover">
           <DesktopClipboardPanel
             v-model="clipboardText"
+            v-model:auto-sync="autoSyncClipboard"
             :syncs-clipboard="syncsClipboard"
             :remote-text="remoteText"
             :error="clipboardError"

@@ -68,6 +68,7 @@ func configSchema(protocol string) plugin.Schema {
 				{Label: "1366 x 768", Value: "1366x768"},
 				{Label: "1024 x 768", Value: "1024x768"},
 			}},
+			{Key: "view_only", Label: "View only", Type: plugin.FieldToggle, Default: false, Help: "The gateway drops keyboard, mouse, clipboard and resize input, so nobody can act on this desktop through ShellCN."},
 		}},
 	}}
 }
@@ -81,6 +82,7 @@ type connectOptions struct {
 	Width    int
 	Height   int
 	TLS      tlsPolicy
+	ViewOnly bool
 }
 
 // parseResolution turns "1920x1080" into width/height, falling back to the
@@ -126,6 +128,7 @@ func parseConnectOptions(cfg plugin.ConnectConfig) (connectOptions, error) {
 		Width:    w,
 		Height:   h,
 		TLS:      policy,
+		ViewOnly: cfg.Bool("view_only"),
 	}
 	if auth == "credential" {
 		if secret := cfg.CredentialValueFor(plugin.CredentialRefField, "password"); secret != "" {
@@ -171,5 +174,6 @@ func connect(cfg plugin.ConnectConfig) (plugin.Session, error) {
 		height:   opts.Height,
 		tls:      opts.TLS,
 		dial:     dial,
+		viewOnly: opts.ViewOnly,
 	}}, nil
 }

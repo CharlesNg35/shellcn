@@ -35,6 +35,12 @@ func (c ConnectConfig) String(key string) string {
 	return ""
 }
 
+// Bool returns a toggle's value, false if absent or not a boolean.
+func (c ConnectConfig) Bool(key string) bool {
+	v, _ := c.Config[key].(bool)
+	return v
+}
+
 // Int returns a typed config value; JSON numbers decode to float64, handled here.
 func (c ConnectConfig) Int(key string) (int, bool) {
 	switch v := c.Config[key].(type) {

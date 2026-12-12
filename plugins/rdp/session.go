@@ -91,7 +91,11 @@ func desktopStream(rc *plugin.RequestContext, client plugin.ClientStream) error 
 	defer g.Close()
 
 	served := make(chan error, 1)
-	go func() { served <- fb.Serve(&bridge{out: g}) }()
+	var sink rfb.InputSink = &bridge{out: g}
+	if sess.opts.viewOnly {
+		sink = nil
+	}
+	go func() { served <- fb.Serve(sink) }()
 
 	select {
 	case <-client.Context().Done():

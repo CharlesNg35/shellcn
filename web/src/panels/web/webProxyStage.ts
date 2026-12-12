@@ -1,4 +1,5 @@
 import { computed, reactive } from "vue";
+import { openProxySession } from "@/api/proxy";
 import { KEEP_ALIVE_WEB_PROXY_PANELS_MAX } from "@/stores/sessionLimits";
 import { registerSessionCleanup } from "@/stores/session";
 import type {
@@ -26,6 +27,7 @@ export interface WebProxyStageEntry extends WebProxyPanelHandle {
   reloadToken: number;
   lastUsed: number;
   signature: string;
+  generation: number;
 }
 
 const entries = reactive(new Map<string, WebProxyStageEntry>());
@@ -63,6 +65,7 @@ export function registerWebProxyPanel(handle: WebProxyPanelHandle): void {
     reloadToken: 0,
     lastUsed: nextStamp(),
     signature,
+    generation: 0,
   });
   entries.set(handle.key, entry);
   rebuild(entry);
@@ -110,10 +113,9 @@ export function markWebProxyPanelLoaded(key: string): void {
 
 export function reloadWebProxyPanel(key: string): void {
   const entry = entries.get(key);
-  if (!entry || entry.error) return;
-  entry.loaded = false;
-  entry.reloadToken += 1;
+  if (!entry) return;
   entry.lastUsed = nextStamp();
+  rebuild(entry);
 }
 
 export function disposeWebProxyStage(): void {
@@ -146,8 +148,15 @@ export function webProxyStageEntryStyle(
   };
 }
 
+// The proxied app is served from its own origin, so it keeps that origin
+// (modules, fetch, storage and service workers work) without reaching the app.
 export function webProxySandboxPolicy(config: WebProxyPanelConfig): string {
-  const tokens = ["allow-scripts", "allow-forms", "allow-modals"];
+  const tokens = [
+    "allow-scripts",
+    "allow-same-origin",
+    "allow-forms",
+    "allow-modals",
+  ];
   if (hasCapability(config, "downloads")) tokens.push("allow-downloads");
   if (hasCapability(config, "popups"))
     tokens.push("allow-popups", "allow-popups-to-escape-sandbox");
@@ -168,13 +177,14 @@ export function webProxyAriaLabel(config: WebProxyPanelConfig): string {
   return config.ariaLabel?.trim() || "Proxied web surface";
 }
 
+/** Opens a fresh proxy-origin link for the panel; each link works once. */
 export function webProxyFrameURL(
   connectionId: string,
   config: WebProxyPanelConfig,
-): string | null {
+): Promise<string> | null {
   const path = normalizeProxyPath(config.path);
   if (!path) return null;
-  return `/api/connections/${encodeURIComponent(connectionId)}/proxy${path}`;
+  return openProxySession(connectionId, path);
 }
 
 export function normalizeProxyPath(path?: string): string | null {
@@ -194,13 +204,27 @@ export function normalizeProxyPath(path?: string): string | null {
 function rebuild(entry: WebProxyStageEntry): void {
   entry.loaded = false;
   entry.error = null;
-  const src = webProxyFrameURL(entry.connectionId, entry.config);
-  if (!src) {
-    entry.src = "";
+  entry.src = "";
+  const generation = ++entry.generation;
+  const pending = webProxyFrameURL(entry.connectionId, entry.config);
+  if (!pending) {
     entry.error = "This panel declares an invalid proxy path.";
     return;
   }
-  entry.src = src;
+  pending.then(
+    (src) => {
+      if (entry.generation !== generation) return;
+      entry.src = src;
+      entry.reloadToken += 1;
+    },
+    (e: unknown) => {
+      if (entry.generation !== generation) return;
+      entry.error =
+        e instanceof Error && e.message
+          ? `Could not open this app: ${e.message}`
+          : "Could not open this app.";
+    },
+  );
 }
 
 function hasCapability(

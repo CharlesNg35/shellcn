@@ -5,6 +5,7 @@ import Menu from "primevue/menu";
 import { useToast } from "primevue/usetoast";
 import { ApiError } from "@/api/client";
 import { fetchDoc, resolveBody, runFormAction } from "@/api/dataSource";
+import { resolveBrowserURL } from "@/api/proxy";
 import {
   RiskLevel,
   type Action,
@@ -378,7 +379,11 @@ async function openURL(
         ? (result as Record<string, unknown>).url
         : undefined;
     if (typeof raw === "string" && raw) {
-      window.open(raw, "_blank", "noopener,noreferrer");
+      window.open(
+        await resolveBrowserURL(raw),
+        "_blank",
+        "noopener,noreferrer",
+      );
     }
     pending.value = null;
   } catch (e) {

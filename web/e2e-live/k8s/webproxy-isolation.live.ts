@@ -1,8 +1,13 @@
-import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { docker, targetContainer } from "../docker";
 import { expect, test } from "../smoke";
+import {
+  connectionId,
+  deployNginx,
+  embedLikePanel,
+  mintProxyLink,
+  removeNginx,
+} from "./proxy";
 
 const probe = readFileSync(
   fileURLToPath(new URL("./webproxy-probe.html", import.meta.url)),
@@ -10,99 +15,95 @@ const probe = readFileSync(
 );
 const name = "shellcn-live-proxy-probe";
 
-function kubectl(input: string | null, ...args: string[]): string {
-  return execFileSync(
-    "docker",
-    ["exec", "-i", targetContainer("k3s"), "kubectl", ...args],
-    { input: input ?? undefined, encoding: "utf8", timeout: 180_000 },
-  );
-}
+const conf = String.raw`server {
+  listen 80;
+  absolute_redirect off;
+  root /usr/share/nginx/html;
+  location = /r/scheme-only { return 302 "http:/api/auth/me"; }
+  location = /r/script { return 302 "javascript:alert(1)"; }
+  location = /r/tab { return 302 "/\tapi/auth/me"; }
+  location = /r/escape { return 302 "/../../../../../../api/auth/me"; }
+  location = /evil-sw.js {
+    default_type application/javascript;
+    return 200 "self.addEventListener('fetch', e => e.respondWith(new Response('<h1>owned</h1>', { headers: { 'content-type': 'text/html' } })));";
+  }
+}`;
 
-function deployProbe(): void {
-  const page = probe
-    .split("\n")
-    .map((line) => `    ${line}`)
-    .join("\n");
-  kubectl(
-    `apiVersion: v1
-kind: ConfigMap
-metadata: { name: ${name}, namespace: live }
-data:
-  index.html: |
-${page}
----
-apiVersion: v1
-kind: Pod
-metadata: { name: ${name}, namespace: live }
-spec:
-  containers:
-    - name: web
-      image: nginx:1.27-alpine
-      ports: [{ containerPort: 80 }]
-      volumeMounts: [{ name: page, mountPath: /usr/share/nginx/html }]
-  volumes: [{ name: page, configMap: { name: ${name} } }]
-`,
-    "apply",
-    "-f",
-    "-",
-  );
-  kubectl(
-    null,
-    "-n",
-    "live",
-    "wait",
-    "--for=condition=Ready",
-    `pod/${name}`,
-    "--timeout=150s",
-  );
-}
+test.afterAll(() => removeNginx(name));
 
-test.afterAll(() => {
-  docker(
-    "exec",
-    targetContainer("k3s"),
-    "kubectl",
-    "-n",
-    "live",
-    "delete",
-    "pod,configmap",
-    name,
-    "--ignore-not-found",
-    "--wait=false",
-  );
-});
-
-test("proxied workload pages cannot use the ShellCN session", async ({
+test("a hostile proxied workload cannot act as the user on the app", async ({
   page,
   connectLive,
+  issues,
 }) => {
-  test.setTimeout(240_000);
-  deployProbe();
+  test.setTimeout(300_000);
+  // The probe's own failed attacks are logged by the browser.
+  issues.allow(/blocked by CORS policy/);
+  issues.allow(/in a sandboxed frame whose 'allow-popups'/);
+  issues.allow(/Failed to load resource: net::ERR_FAILED/);
+  issues.allow(/status of 404 \(Not Found\)/);
+  issues.allow(/status of 502 \(Bad Gateway\)/);
+  deployNginx(name, { "index.html": probe }, conf);
   const conn = await connectLive("kubernetes");
-  const listed = await page.request.get("/api/connections");
-  const body = (await listed.json()) as
-    | Array<{ id: string; name: string }>
-    | { items: Array<{ id: string; name: string }> };
-  const id = (Array.isArray(body) ? body : body.items).find(
-    (c) => c.name === conn.name,
-  )?.id;
-  expect(id).toBeTruthy();
+  const id = await connectionId(page, conn.name);
+  const appOrigin = new URL(page.url()).origin;
+  const path = `/pods/live/${name}/80/`;
 
-  const upstream = await page.context().newPage();
-  await upstream.goto(`/api/connections/${id}/proxy/pods/live/${name}/80/`);
+  // The app origin never serves proxied content.
+  expect(
+    (await page.request.get(`/api/connections/${id}/proxy${path}`)).status(),
+  ).toBe(404);
+
+  await page.evaluate(() =>
+    localStorage.setItem("shellcn-live-secret", "app-only"),
+  );
+  const link = await mintProxyLink(
+    page,
+    id,
+    `${path}?app=${encodeURIComponent(appOrigin)}`,
+  );
+  expect(new URL(link).origin).not.toBe(appOrigin);
+
+  await embedLikePanel(page, link);
+  const frame = page.frameLocator("#live-proxy-frame");
   await expect(
-    upstream.getByRole("heading", { name: "upstream app" }),
-  ).toBeVisible();
+    frame.getByRole("heading", { name: "upstream app" }),
+  ).toBeVisible({ timeout: 30_000 });
+  const results = frame.locator("#results");
+  await expect(results).not.toHaveText("pending", { timeout: 60_000 });
+  const got = JSON.parse((await results.textContent()) ?? "{}") as Record<
+    string,
+    string | number
+  >;
+  console.log("PROBE", JSON.stringify(got));
 
-  await expect(upstream.locator("pre", { hasText: "pending" })).toHaveCount(0, {
-    timeout: 20_000,
-  });
-  console.log("PROBE", await upstream.locator("pre").allTextContents());
-  for (const vector of ["fetch", "frame", "popup"]) {
-    const out = upstream.locator(`#${vector}`);
-    await expect(out, `${vector} must not reach the API`).toContainText(
-      "blocked",
-    );
+  // Reading the user through the app, the proxy origin, frames or popups.
+  for (const key of ["appFetch", "ownOriginApi", "appFrame", "appPopup"]) {
+    expect(String(got[key]), key).toMatch(/^blocked/);
   }
-  await upstream.close();
+  expect(got.appStorage, "the app's storage is not visible").toBe("null");
+  // Redirects that a browser would read differently than a URL parser.
+  expect(got.redirectSchemeOnly).toBe(502);
+  expect(got.redirectScript).toBe(502);
+  expect(String(got.redirectTab)).toMatch(/^blocked/);
+  expect(String(got.redirectEscape)).toMatch(/^blocked/);
+  // A service worker can only ever control the proxy origin.
+  expect(String(got.serviceWorker)).toContain(new URL(link).origin);
+  expect(
+    await page.evaluate(
+      async () => (await navigator.serviceWorker.getRegistrations()).length,
+    ),
+  ).toBe(0);
+
+  // Tossed cookies neither log the user out nor reach the proxy session.
+  expect(got.tossed).toBe("yes");
+  expect((await page.request.get("/api/auth/me")).status()).toBe(200);
+  await page.reload();
+  await expect(page).not.toHaveURL(/\/login/);
+  expect((await page.request.get("/api/auth/me")).status()).toBe(200);
+  expect(await page.evaluate(() => localStorage.getItem("probe"))).toBeNull();
+
+  // A replayed link is refused.
+  const replay = await page.request.get(link, { maxRedirects: 0 });
+  expect(replay.status()).toBe(401);
 });

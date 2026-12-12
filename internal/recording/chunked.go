@@ -21,6 +21,10 @@ import (
 // MediaRecorder writes the Info element within the first few hundred bytes.
 const webmHeadLimit = 1 << 20
 
+// DefaultMaxChunkedBytes caps one uploaded desktop recording when no limit is
+// configured.
+const DefaultMaxChunkedBytes int64 = 4 << 30
+
 // chunkedRec is a recording assembled from client-uploaded chunks (browser
 // desktop capture). Chunks must arrive in order and are appended to a part
 // blob; finalize streams it into the recording's storage key.
@@ -31,6 +35,7 @@ type chunkedRec struct {
 
 	mu        sync.Mutex
 	nextIndex int
+	size      int64
 	lastChunk time.Time
 	done      bool
 }
@@ -108,6 +113,9 @@ func (e *Engine) appendChunk(ctx context.Context, recordingID, userID string, in
 		if index != 0 {
 			return fmt.Errorf("%w: replacement must start at chunk 0", plugin.ErrInvalidInput)
 		}
+		if int64(len(data)) > e.maxChunked {
+			return fmt.Errorf("%w: recording exceeds %d bytes", plugin.ErrTooLarge, e.maxChunked)
+		}
 		w, err := e.blobs.Create(ctx, cr.partKey())
 		if err != nil {
 			return err
@@ -120,6 +128,7 @@ func (e *Engine) appendChunk(ctx context.Context, recordingID, userID string, in
 			return err
 		}
 		cr.nextIndex = 1
+		cr.size = int64(len(data))
 		cr.lastChunk = e.now()
 		e.metrics.AddRecordingBytes(len(data))
 		return nil
@@ -127,9 +136,13 @@ func (e *Engine) appendChunk(ctx context.Context, recordingID, userID string, in
 	if index != cr.nextIndex {
 		return fmt.Errorf("%w: chunk %d out of order (expected %d)", plugin.ErrInvalidInput, index, cr.nextIndex)
 	}
+	if cr.size+int64(len(data)) > e.maxChunked {
+		return fmt.Errorf("%w: recording exceeds %d bytes", plugin.ErrTooLarge, e.maxChunked)
+	}
 	if err := e.blobs.Append(ctx, cr.partKey(), data); err != nil {
 		return err
 	}
+	cr.size += int64(len(data))
 	cr.nextIndex++
 	cr.lastChunk = e.now()
 	e.metrics.AddRecordingBytes(len(data))

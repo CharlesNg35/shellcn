@@ -132,7 +132,7 @@ func TestBridgeDesktopSplicesAfterHandshake(t *testing.T) {
 	defer cancel()
 	si := buildServerInit(10, 10, "vm")
 	done := make(chan error, 1)
-	go func() { done <- BridgeDesktop(ctx, browserSide, upstreamSide, si) }()
+	go func() { done <- BridgeDesktop(ctx, browserSide, upstreamSide, si, false) }()
 
 	clientHandshake(t, browser)
 	got := make([]byte, len(si))

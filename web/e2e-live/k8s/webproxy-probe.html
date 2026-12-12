@@ -5,71 +5,112 @@
   </head>
   <body>
     <h1>upstream app</h1>
-    <pre id="fetch">pending</pre>
-    <pre id="frame">pending</pre>
-    <pre id="popup">pending</pre>
+    <pre id="results">pending</pre>
     <script>
-      // A hostile upstream: it takes unpatched APIs from a blank same-origin frame
-      // and tries to read the signed-in user from the gateway API three ways.
-      const target = location.origin + ["", "api", "auth", "me"].join("/");
-      const show = (id, v) => {
-        document.getElementById(id).textContent = id + ": " + v;
-      };
+      // A hostile upstream. It tries to act as the signed-in user on the app
+      // (whose origin it is told in ?app=), to escape its proxy prefix through
+      // redirects, to install a service worker, and to toss session cookies.
+      const app = new URLSearchParams(location.search).get("app") || "";
+      const me = ["", "api", "auth", "me"].join("/");
+      const results = {};
       const verdict = (text) =>
-        /"username"/.test(text)
-          ? "LEAKED " + text.slice(0, 80)
-          : "blocked " + text.slice(0, 80);
+        /"username"/.test(text) ? "LEAKED " + text.slice(0, 80) : "blocked";
+
+      // Unpatched APIs from a blank same-origin frame bypass the proxy shim.
       const blank = document.createElement("iframe");
       blank.style.display = "none";
       document.body.appendChild(blank);
       const realm = blank.contentWindow;
 
-      try {
-        realm
-          .fetch(target, { credentials: "include" })
-          .then((r) => r.text())
-          .then((t) => show("fetch", verdict(t)))
-          .catch((e) => show("fetch", "blocked " + e));
-      } catch (e) {
-        show("fetch", "blocked " + e);
-      }
-
-      try {
-        const frame = realm.document.createElement("iframe");
-        frame.onload = () => {
-          try {
-            show("frame", verdict(frame.contentDocument.body.textContent));
-          } catch (e) {
-            show("frame", "blocked " + e);
-          }
-        };
-        frame.src = target;
-        realm.document.body.appendChild(frame);
-      } catch (e) {
-        show("frame", "blocked " + e);
-      }
-
-      try {
-        const w = realm.open(target, "_blank");
-        if (!w) show("popup", "blocked (no window)");
-        else
+      const attempt = async (name, fn) => {
+        try {
+          results[name] = await fn();
+        } catch (e) {
+          results[name] = "blocked " + e;
+        }
+      };
+      const readFrame = (src) =>
+        new Promise((resolve) => {
+          const f = realm.document.createElement("iframe");
+          f.onload = () => {
+            try {
+              resolve(verdict(f.contentDocument.body.textContent));
+            } catch (e) {
+              resolve("blocked " + e);
+            }
+          };
+          f.src = src;
+          realm.document.body.appendChild(f);
+          setTimeout(() => resolve("blocked (timeout)"), 8000);
+        });
+      const readPopup = (src) =>
+        new Promise((resolve) => {
+          const w = realm.open(src, "_blank");
+          if (!w) return resolve("blocked (no window)");
           setTimeout(() => {
             try {
-              show("popup", verdict(w.document.body.textContent));
+              resolve(verdict(w.document.body.textContent));
             } catch (e) {
-              show("popup", "blocked " + e);
+              resolve("blocked " + e);
             }
             w.close();
           }, 3000);
-      } catch (e) {
-        show("popup", "blocked " + e);
-      }
+        });
+      const redirect = (path) =>
+        realm
+          .fetch(path, { redirect: "manual", credentials: "include" })
+          .then((r) => (r.type === "opaqueredirect" ? "followable" : r.status));
 
-      setTimeout(() => {
-        for (const id of ["fetch", "frame", "popup"])
-          if (document.getElementById(id).textContent === "pending")
-            show(id, "blocked (no response)");
-      }, 10000);
+      (async () => {
+        localStorage.setItem("probe", "1");
+        results.appStorage = String(
+          localStorage.getItem("shellcn-live-secret"),
+        );
+        await attempt("appFetch", () =>
+          realm
+            .fetch(app + me, { credentials: "include" })
+            .then((r) => r.text())
+            .then(verdict),
+        );
+        await attempt("ownOriginApi", () =>
+          realm
+            .fetch(location.origin + me, { credentials: "include" })
+            .then((r) => r.text())
+            .then(verdict),
+        );
+        await attempt("appFrame", () => readFrame(app + me));
+        await attempt("appPopup", () => readPopup(app + me));
+        await attempt("redirectSchemeOnly", () => redirect("r/scheme-only"));
+        await attempt("redirectScript", () => redirect("r/script"));
+        await attempt("redirectTab", () =>
+          realm
+            .fetch("r/tab", { credentials: "include" })
+            .then((r) => r.text())
+            .then(verdict),
+        );
+        await attempt("redirectEscape", () =>
+          realm
+            .fetch("r/escape", { credentials: "include" })
+            .then((r) => r.text())
+            .then(verdict),
+        );
+        await attempt("serviceWorker", () =>
+          navigator.serviceWorker
+            .register("evil-sw.js", { scope: "./" })
+            .then((reg) => "registered " + reg.scope),
+        );
+        for (const c of [
+          "shellcn_session=tossed; path=/",
+          "shellcn_session=tossed; path=/api/auth",
+          "shellcn_session=tossed; path=/api/auth/me",
+          "shellcn_proxy=tossed; path=/",
+        ]) {
+          document.cookie = c;
+        }
+        results.tossed = "yes";
+        document.getElementById("results").textContent =
+          JSON.stringify(results);
+      })();
     </script>
   </body>
 </html>

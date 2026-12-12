@@ -15,7 +15,8 @@ import (
 )
 
 const (
-	// SessionCookieName carries the signed stateless browser session JWT.
+	// SessionCookieName carries the signed stateless browser session JWT on
+	// plain HTTP; over HTTPS the __Host- form is used (see SessionCookieNameFor).
 	SessionCookieName = "shellcn_session"
 	// CSRFHeader is where state-changing HTTP requests echo the CSRF token.
 	CSRFHeader = "X-CSRF-Token"
@@ -191,23 +192,28 @@ func (m *SessionManager) Destroy(tokenString string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.pruneRevokedLocked(time.Now())
-	m.revoked[tokenString] = time.Now().Add(m.ttl)
+	m.revoked[SessionDigest(tokenString)] = time.Now().Add(m.ttl)
 }
 
-func (m *SessionManager) isRevoked(tokenString string) bool {
+// RevokedDigest reports whether the session with this digest was destroyed.
+func (m *SessionManager) RevokedDigest(digest string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	now := time.Now()
-	exp, ok := m.revoked[tokenString]
+	exp, ok := m.revoked[digest]
 	if !ok {
 		m.pruneRevokedLocked(now)
 		return false
 	}
 	if now.After(exp) {
-		delete(m.revoked, tokenString)
+		delete(m.revoked, digest)
 		return false
 	}
 	return true
+}
+
+func (m *SessionManager) isRevoked(tokenString string) bool {
+	return m.RevokedDigest(SessionDigest(tokenString))
 }
 
 func (m *SessionManager) pruneRevokedLocked(now time.Time) {
@@ -227,28 +233,39 @@ func (s Session) ValidateCSRF(r *http.Request) bool {
 	return subtle.ConstantTimeCompare([]byte(got), []byte(s.CSRFToken)) == 1
 }
 
-// SetSessionCookie writes the HttpOnly, SameSite=Lax session cookie. Secure is
-// set when the request is served over TLS.
+// SessionCookieNameFor names the session cookie. Over HTTPS the __Host- prefix
+// makes browsers refuse a copy set with a Domain or a narrower Path, so a
+// sibling origin cannot shadow it.
+func SessionCookieNameFor(secure bool) string {
+	if secure {
+		return "__Host-" + SessionCookieName
+	}
+	return SessionCookieName
+}
+
+// SetSessionCookie writes the HttpOnly, SameSite=Strict session cookie. Secure
+// (and the __Host- name) is used when the request is served over TLS.
 func SetSessionCookie(w http.ResponseWriter, s Session, secure bool) {
 	http.SetCookie(w, &http.Cookie{
-		Name:     SessionCookieName,
+		Name:     SessionCookieNameFor(secure),
 		Value:    s.ID,
 		Path:     "/",
 		HttpOnly: true,
 		Secure:   secure,
-		SameSite: http.SameSiteLaxMode,
+		SameSite: http.SameSiteStrictMode,
 		Expires:  s.ExpiresAt,
 	})
 }
 
 // ClearSessionCookie expires the session cookie on logout.
-func ClearSessionCookie(w http.ResponseWriter) {
+func ClearSessionCookie(w http.ResponseWriter, secure bool) {
 	http.SetCookie(w, &http.Cookie{
-		Name:     SessionCookieName,
+		Name:     SessionCookieNameFor(secure),
 		Value:    "",
 		Path:     "/",
 		HttpOnly: true,
-		SameSite: http.SameSiteLaxMode,
+		Secure:   secure,
+		SameSite: http.SameSiteStrictMode,
 		MaxAge:   -1,
 	})
 }

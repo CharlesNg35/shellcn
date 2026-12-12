@@ -6,7 +6,9 @@ package webproxy
 
 import (
 	"compress/gzip"
+	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -147,6 +149,8 @@ var (
 	importScriptsCall = regexp.MustCompile(`\bimportScripts\s*\(`)
 )
 
+var errUnsafeLocation = errors.New("webproxy: upstream redirect target is ambiguous")
+
 // rewriteResponse maps an upstream response back under prefix: Location, Set-Cookie,
 // framing/CSP headers, and HTML/CSS bodies.
 func rewriteResponse(base *url.URL, sourcePrefix, prefix, publicHost, prefixMarker string) func(*http.Response) error {
@@ -157,7 +161,15 @@ func rewriteResponse(base *url.URL, sourcePrefix, prefix, publicHost, prefixMark
 	}
 	return func(resp *http.Response) error {
 		if loc := resp.Header.Get("Location"); loc != "" {
-			resp.Header.Set("Location", mapLocation(loc, prefix, publicHost, upstreamHost, sourcePrefix))
+			var reqURL *url.URL
+			if resp.Request != nil {
+				reqURL = resp.Request.URL
+			}
+			mapped, ok := mapLocation(loc, reqURL, prefix, publicHost, upstreamHost, sourcePrefix)
+			if !ok {
+				return errUnsafeLocation
+			}
+			resp.Header.Set("Location", mapped)
 		}
 		if refresh := resp.Header.Get("Refresh"); refresh != "" {
 			resp.Header.Set("Refresh", rewriteRefreshHeader(refresh, prefix))
@@ -241,37 +253,90 @@ func isServiceWorkerScriptResponse(resp *http.Response) bool {
 // mapLocation rewrites a redirect Location to stay under prefix. It maps targets on
 // the app itself (root-relative, upstream/public host, or protocol-relative) and
 // leaves external redirects untouched; idempotent if already prefixed.
-func mapLocation(loc, prefix, publicHost, upstreamHost, sourcePrefix string) string {
-	if loc == "" {
-		return loc
-	}
-	if sourcePrefix != "" && strings.HasPrefix(loc, sourcePrefix) {
-		return prefix + strings.TrimPrefix(loc, sourcePrefix)
-	}
-	u, err := url.Parse(loc)
-	if err != nil {
-		return loc
-	}
-	if u.Host != "" {
-		if !sameHost(u.Host, publicHost) && !sameHost(u.Host, upstreamHost) {
-			return loc
+// mapLocation maps a redirect target under prefix. A target on the public or
+// upstream host is confined to the prefix; another host is left alone. The
+// target is read the way a browser reads it (tabs and newlines dropped, "\\"
+// as "/"), and anything that cannot be read unambiguously is refused.
+func mapLocation(loc string, reqURL *url.URL, prefix, publicHost, upstreamHost, sourcePrefix string) (string, bool) {
+	clean := strings.Map(func(r rune) rune {
+		switch r {
+		case '\t', '\r', '\n':
+			return -1
+		case '\\':
+			return '/'
 		}
-		u.Scheme, u.Opaque, u.Host, u.User = "", "", "", nil
-	} else if u.Path == "" || u.Path[0] != '/' {
-		return loc
+		return r
+	}, strings.Trim(loc, "\x00\x01\x02\x03\x04\x05\x06\x07\x08\x0b\x0c\x0e\x0f\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1a\x1b\x1c\x1d\x1e\x1f "))
+	if clean == "" {
+		return "", loc == ""
+	}
+	u, err := url.Parse(clean)
+	if err != nil || u.Opaque != "" || u.User != nil {
+		return "", false
+	}
+	switch {
+	case u.Scheme != "" && u.Scheme != "http" && u.Scheme != "https":
+		return "", false
+	case u.Scheme != "" && u.Host == "":
+		return "", false
+	case u.Host != "":
+		if !sameHost(u.Host, publicHost, u.Scheme) && !sameHost(u.Host, upstreamHost, u.Scheme) {
+			return clean, true
+		}
+	case !strings.HasPrefix(u.Path, "/"):
+		if reqURL == nil {
+			return "", false
+		}
+		u = reqURL.ResolveReference(u)
+	}
+	u = (&url.URL{Path: "/"}).ResolveReference(&url.URL{Path: u.Path, RawPath: u.RawPath, RawQuery: u.RawQuery, Fragment: u.Fragment, RawFragment: u.RawFragment})
+	if hasDotSegment(u.Path) {
+		return "", false
+	}
+	if sourcePrefix != "" && (u.Path == sourcePrefix || strings.HasPrefix(u.Path, strings.TrimSuffix(sourcePrefix, "/")+"/")) {
+		u.Path = strings.TrimPrefix(u.Path, strings.TrimSuffix(sourcePrefix, "/"))
+		u.RawPath = ""
+		if u.Path == "" {
+			u.Path = prefix
+			return u.String(), true
+		}
 	}
 	if u.Path == prefix || strings.HasPrefix(u.Path, prefix+"/") {
-		return u.String()
-	}
-	if u.Path == "" {
-		u.Path = "/"
+		return u.String(), true
 	}
 	u.Path = prefix + u.Path
 	u.RawPath = ""
-	return u.String()
+	return u.String(), true
 }
 
-func sameHost(a, b string) bool { return b != "" && strings.EqualFold(a, b) }
+func hasDotSegment(p string) bool {
+	for _, seg := range strings.Split(p, "/") {
+		if seg == "." || seg == ".." {
+			return true
+		}
+	}
+	return false
+}
+
+// sameHost compares hosts the way browsers compare origins, so an explicit
+// default port is the same host.
+func sameHost(a, b, scheme string) bool {
+	if b == "" {
+		return false
+	}
+	return strings.EqualFold(withoutDefaultPort(a, scheme), withoutDefaultPort(b, scheme))
+}
+
+func withoutDefaultPort(host, scheme string) string {
+	h, port, err := net.SplitHostPort(host)
+	if err != nil {
+		return host
+	}
+	if (port == "80" && scheme != "https") || (port == "443" && scheme != "http") {
+		return h
+	}
+	return host
+}
 
 // stripOrigins maps each origin to prefix, skipping occurrences already followed by
 // prefix so it never double-prefixes.
@@ -584,8 +649,8 @@ var sa=Element.prototype.setAttribute;Element.prototype.setAttribute=function(n,
 try{var lh=Object.getOwnPropertyDescriptor(Location.prototype,"href");if(lh&&lh.set)Object.defineProperty(location,"href",{configurable:true,get:function(){return lh.get.call(location);},set:function(v){lh.set.call(location,fix(v));}});}catch(e){}
 document.addEventListener("click",function(e){var t=e.target;var a=t&&t.closest?t.closest("a[href],area[href]"):null;if(!a)return;var raw=a.getAttribute("href");if(!raw)return;var g=fix(raw);if(g!==raw)a.setAttribute("href",g);},true);
 document.addEventListener("submit",function(e){var f=e.target;if(!f||f.tagName!=="FORM")return;var raw=f.getAttribute("action");if(!raw)return;var g=fix(raw);if(g!==raw)f.setAttribute("action",g);},true);
-if(navigator.serviceWorker&&navigator.serviceWorker.register){try{var swc=navigator.serviceWorker;var oswr=swc.register.bind(swc);var swr=function(u,o){try{u=fixu(u);if(o&&typeof o.scope==="string"){var n={};for(var k in o)n[k]=o[k];n.scope=fix(o.scope);o=n;}else if(o&&o.scope&&typeof o.scope.href==="string"){var n2={};for(var k2 in o)n2[k2]=o[k2];n2.scope=fixu(o.scope);o=n2;}}catch(e){}return oswr(u,o);};try{swc.register=swr;}catch(e){}try{Object.defineProperty(swc,"register",{configurable:true,value:swr});}catch(e){}}catch(e){}}
-if(navigator.serviceWorker){try{navigator.serviceWorker.register(p+"/` + SWFile + `").then(function(){if(!navigator.serviceWorker.controller){var k="scnsw:"+p;if(!sessionStorage.getItem(k)){sessionStorage.setItem(k,"1");navigator.serviceWorker.ready.then(function(){location.reload();});}}});}catch(e){}}
+try{if(navigator.serviceWorker&&navigator.serviceWorker.register){try{var swc=navigator.serviceWorker;var oswr=swc.register.bind(swc);var swr=function(u,o){try{u=fixu(u);if(o&&typeof o.scope==="string"){var n={};for(var k in o)n[k]=o[k];n.scope=fix(o.scope);o=n;}else if(o&&o.scope&&typeof o.scope.href==="string"){var n2={};for(var k2 in o)n2[k2]=o[k2];n2.scope=fixu(o.scope);o=n2;}}catch(e){}return oswr(u,o);};try{swc.register=swr;}catch(e){}try{Object.defineProperty(swc,"register",{configurable:true,value:swr});}catch(e){}}catch(e){}}}catch(e){}
+try{if(navigator.serviceWorker){try{navigator.serviceWorker.register(p+"/` + SWFile + `").then(function(){if(!navigator.serviceWorker.controller){var k="scnsw:"+p;if(!sessionStorage.getItem(k)){sessionStorage.setItem(k,"1");navigator.serviceWorker.ready.then(function(){location.reload();});}}}).catch(function(){});}catch(e){}}}catch(e){}
 })();</script>`
 	if i := headInsertIndex(html); i >= 0 {
 		return html[:i] + shim + html[i:]

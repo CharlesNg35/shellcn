@@ -11,6 +11,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -211,6 +212,7 @@ func run(logger *slog.Logger, cfg *config.Config, dev bool) error {
 	recEngine := recording.NewEngine(recording.Options{
 		Store: st.Recordings, Blobs: recBlobs, Audit: auditWriter,
 		Metrics: metrics, DefaultRetentionDays: cfg.Recordings.RetentionDays,
+		MaxChunkedBytes: cfg.Recordings.MaxBytes,
 	})
 	recEngine.Register(plugin.FormatAsciicastV2, recording.NewAsciicastRecorder)
 
@@ -323,6 +325,22 @@ func run(logger *slog.Logger, cfg *config.Config, dev bool) error {
 
 	// HTTP server.
 	authKey := cfg.Auth.JWTSigningKey(masterKey)
+	proxyOrigin, err := cfg.Proxy.ParsedOrigin()
+	if err != nil {
+		return err
+	}
+	proxyAddr, err := cfg.Proxy.ListenAddr(cfg.Server.Addr)
+	if err != nil {
+		return err
+	}
+	_, proxyPort, err := net.SplitHostPort(proxyAddr)
+	if err != nil {
+		return fmt.Errorf("proxy.addr %q: %w", proxyAddr, err)
+	}
+	proxyListener, err := net.Listen("tcp", proxyAddr)
+	if err != nil {
+		return fmt.Errorf("listen proxy origin %s: %w", proxyAddr, err)
+	}
 	srv := server.New(server.Deps{
 		Plugins:    reg,
 		Store:      st,
@@ -368,6 +386,9 @@ func run(logger *slog.Logger, cfg *config.Config, dev bool) error {
 		StaticFS:          staticFS,
 		Dev:               dev,
 		AccessLog:         cfg.Server.AccessLog,
+		ProxyAuth:         auth.NewProxyAuth(authKey, leases, instance),
+		ProxyOrigin:       proxyOrigin,
+		ProxyPort:         proxyPort,
 	})
 
 	httpServer := &http.Server{
@@ -376,6 +397,16 @@ func run(logger *slog.Logger, cfg *config.Config, dev bool) error {
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	httpServer.RegisterOnShutdown(srv.BeginShutdown)
+	proxyServer := &http.Server{
+		Handler:           srv.ProxyHandler(),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+	go func() {
+		logger.Info("serving proxied apps", "addr", proxyListener.Addr().String())
+		if err := proxyServer.Serve(proxyListener); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			logger.Error("proxy listen", "err", err)
+		}
+	}()
 
 	go func() {
 		mode := "embedded UI"
@@ -395,7 +426,8 @@ func run(logger *slog.Logger, cfg *config.Config, dev bool) error {
 	logger.Info("shutting down")
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	return httpServer.Shutdown(ctx)
+	proxyErr := proxyServer.Shutdown(ctx)
+	return errors.Join(httpServer.Shutdown(ctx), proxyErr)
 }
 
 func liveStateLeaseCleanupEvery(leaseTTL time.Duration) time.Duration {

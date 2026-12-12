@@ -865,9 +865,71 @@ Every layer is a core module (`internal/auth`, `internal/policy`,
 ### 9.1 Authentication
 
 OIDC/OAuth2-ready (Authentik-friendly) **and** local accounts. Platform session via
-a secure `HttpOnly`, `SameSite` cookie + CSRF token for state-changing HTTP; WS uses
-signed tickets (§7.4). Optional MFA/TOTP for local accounts. v1 ships local
-accounts; the OIDC interface is present from day one.
+an `HttpOnly`, `SameSite=Strict` cookie + CSRF token for state-changing HTTP; WS uses
+signed tickets (§7.4). Over HTTPS the cookie is `__Host-shellcn_session` (Secure,
+`Path=/`, no `Domain`), so a sibling host cannot plant a copy the browser would
+prefer. Every copy of the session cookie on a request is checked: junk copies are
+ignored, and two valid sessions for different users are refused. Optional MFA/TOTP
+for local accounts. v1 ships local accounts; the OIDC interface is present from day
+one.
+
+### 9.1.1 Proxied web apps run on their own origin
+
+A connection's web proxy (`/api/connections/{id}/proxy/*`) serves arbitrary
+third-party HTML and scripts. It is **never** served from the app origin: there a
+hostile page could read the app's storage, register a service worker, rewrite its
+own redirects, or toss cookies at the app. Proxied apps are served by a separate
+**proxy origin**, and the app origin answers 404 for proxy paths (except a request
+relayed by a peer instance, §8.5).
+
+- **Crossing over.** The app mints a short-lived (30 s), single-use code bound to the
+  user, the app session and one connection
+  (`POST /api/connections/{id}/proxy-session` → `{url}`, authenticated + CSRF). The
+  browser follows `https://<proxy origin>/__shellcn/proxy-auth?code=…&next=…`. The
+  proxy origin redeems the code and sets `shellcn_proxy`: `HttpOnly`,
+  `SameSite=Strict`, `Secure` over HTTPS, and scoped to
+  `Path=/api/connections/{id}/proxy/`. It then redirects (303) to `next`, which must
+  be a plain path under that connection's proxy prefix.
+- **Proxy session.** This is a signed token for one user and one connection. It never
+  outlives the app session (12 h cap). Every request re-checks that the app session
+  is not logged out or revoked, the user is enabled and the session version is
+  unchanged, and then re-authorizes `connection.proxy`. The app session cookie is
+  never accepted on the proxy origin, and gateway cookies and the CSRF header are
+  stripped before any plugin sees the request.
+- **The proxied app runs normally.** The panel iframe keeps `allow-same-origin`, so
+  module scripts, `fetch`, storage and service workers work, all scoped to the proxy
+  origin.
+- **Redirects.** An upstream `Location` is read the way a browser reads it: tabs and
+  newlines are dropped, `\` is treated as `/`, default ports are ignored, and dot
+  segments are resolved. A target on the public or upstream host is confined to the
+  connection prefix; any other host passes through. Anything ambiguous
+  (non-http schemes, `http:/path`, credentials, encoded dot segments that remain)
+  is answered 502.
+
+Deployment settings (`proxy.*`, env `SHELLCN_PROXY_*`):
+
+| Setting        | Default                 | Meaning                                                                                                                                                                                                                                                                |
+| -------------- | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `proxy.origin` | empty                   | Public origin for proxied apps. `https://*.proxy.example.com` gives every connection its own subdomain (`c<hash>.proxy.example.com`) and is the **recommended** setting. `https://proxy.example.com` gives one shared proxy origin. Empty means port mode (see below). |
+| `proxy.addr`   | `server.addr` port + 1  | Listener for the proxy origin. The app listener also serves the configured `proxy.origin` host(s), so a reverse proxy may send both hosts to either port.                                                                                                                |
+
+- **Wildcard subdomains.** Each connection gets its own origin. Proxied apps are
+  isolated from the app and from each other. The host must match the connection in
+  the path, otherwise the request gets 404. This needs a wildcard DNS record and a
+  wildcard TLS certificate.
+- **Single proxy origin.** Proxied apps are isolated from the app, but not from
+  each other: every proxied app runs as the same user, so one proxied page can
+  request another connection's proxy paths.
+- **Port mode** (no `proxy.origin`). Links use the host the browser used for the app
+  and `proxy.addr`'s port, e.g. `https://shellcn.example.com:8082`. A different port
+  is a different origin, so storage, service workers and scripts are isolated.
+  However, it is the **same site**: cookies are shared across ports. The defences
+  above (`__Host-`, checking every cookie copy, CSRF tokens, the exact-host
+  WebSocket origin check, single-use tickets) are what keep it safe. Use it for
+  single-host or development setups, and expose the extra port.
+- The proxy origin must be **same-site** with the app (a subdomain of the same
+  registrable domain, or the same host), or browsers will not send the
+  `SameSite=Strict` proxy cookie inside the embedded panel.
 
 ### 9.2 Authorization & action risk
 
@@ -920,6 +982,16 @@ included); read/delete are audited separately from the stream route.
   detection (`UPDATE/DELETE/TRUNCATE/DROP`), confirmation/approval hook, every query
   audited with redacted statement metadata, configurable result redaction by column
   pattern.
+- **Remote desktops (RDP/VNC):** RDP verifies the server certificate (pinned by
+  default) via a guard that reads the TLS 1.2 Certificate. A test fails if the RDP
+  library ever negotiates TLS 1.3, because 1.3 would hide the certificate from the
+  guard. A connection's **View only** setting is enforced by the gateway, which
+  drops key, pointer, clipboard, scancode, power and resize messages before they
+  reach the target. The toolbar's view-only toggle is only a convenience. Clipboard
+  auto-sync (remote copies written to the local clipboard, the local clipboard sent
+  on focus) is a per-connection browser setting and is **off** by default. Manual
+  send, type and copy always work. A browser-captured recording is capped per chunk
+  (`recordings.max_chunk_bytes`) and in total (`recordings.max_bytes`, 413 beyond it).
 
 ---
 

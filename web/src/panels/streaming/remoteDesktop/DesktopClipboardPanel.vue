@@ -2,6 +2,7 @@
 import { ref, useId } from "vue";
 import Button from "primevue/button";
 import Textarea from "primevue/textarea";
+import ToggleSwitch from "primevue/toggleswitch";
 import { useClipboard } from "@vueuse/core";
 
 const props = defineProps<{
@@ -17,7 +18,9 @@ const emit = defineEmits<{
 }>();
 
 const text = defineModel<string>({ default: "" });
+const autoSync = defineModel<boolean>("autoSync", { default: false });
 const inputId = useId();
+const autoSyncId = useId();
 const { copy, copied } = useClipboard({ legacy: true });
 const sent = ref<"clipboard" | "typed" | null>(null);
 
@@ -102,6 +105,20 @@ function deliver(kind: "clipboard" | "typed"): void {
         data-testid="remote-clipboard"
         >{{ props.remoteText || "Nothing copied on the remote side yet." }}</pre
       >
+      <div class="mt-1 flex items-start justify-between gap-3">
+        <label :for="autoSyncId" class="text-surface-700 dark:text-surface-200">
+          Sync clipboard automatically
+          <span class="block text-xs text-surface-500 dark:text-surface-400">
+            Remote copies go straight to this computer's clipboard, and yours is
+            sent when you return to the desktop. Only for desktops you trust.
+          </span>
+        </label>
+        <ToggleSwitch
+          v-model="autoSync"
+          class="mt-0.5 shrink-0"
+          :input-id="autoSyncId"
+        />
+      </div>
     </div>
   </div>
 </template>

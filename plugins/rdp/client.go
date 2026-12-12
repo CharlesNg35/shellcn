@@ -49,6 +49,7 @@ type rdpOptions struct {
 	tls      tlsPolicy
 	dial     dialer
 	timeout  time.Duration
+	viewOnly bool
 }
 
 // rdpHandlers receive grdp's asynchronous session events. They are registered
