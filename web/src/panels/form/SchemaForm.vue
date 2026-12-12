@@ -172,7 +172,7 @@ defineExpose({ submit: onSubmit });
       class="flex min-w-0 flex-col gap-4"
     >
       <legend
-        class="text-xs font-semibold tracking-wide text-surface-400 uppercase"
+        class="text-xs font-semibold tracking-wide text-surface-500 uppercase dark:text-surface-400"
       >
         {{ group.name }}
       </legend>

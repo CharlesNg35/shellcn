@@ -267,6 +267,8 @@ function updateFiles(event: FileUploadSelectEvent): void {
       v-else-if="field.type === FieldType.Toggle"
       :input-id="controlId"
       :model-value="Boolean(modelValue)"
+      :invalid="Boolean(error)"
+      :pt="{ input: { 'aria-describedby': describedBy } }"
       @update:model-value="update"
     />
 
@@ -312,6 +314,8 @@ function updateFiles(event: FileUploadSelectEvent): void {
       toggle-mask
       :input-props="{
         autocomplete: 'new-password',
+        'aria-expanded': undefined,
+        'aria-haspopup': undefined,
         'aria-invalid': ariaInvalid,
         'aria-describedby': describedBy,
       }"
@@ -465,7 +469,10 @@ function updateFiles(event: FileUploadSelectEvent): void {
       @update:model-value="update"
     />
 
-    <p v-if="field.help" class="text-xs wrap-break-word text-surface-400">
+    <p
+      v-if="field.help"
+      class="text-xs wrap-break-word text-surface-500 dark:text-surface-400"
+    >
       {{ field.help }}
     </p>
     <p
