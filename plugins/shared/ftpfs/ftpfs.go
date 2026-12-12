@@ -69,6 +69,7 @@ func (s *Session) OpenChannel(context.Context, plugin.ChannelRequest) (plugin.Ch
 }
 
 func (s *Session) Close() error {
+	s.client.closeLister()
 	s.client.mu.Lock()
 	defer s.client.mu.Unlock()
 	return s.client.conn.Quit()
@@ -80,7 +81,11 @@ type Client struct {
 	root string
 	// dial opens an extra logged-in session for transfers that cannot share
 	// the main control connection.
-	dial func(context.Context) (*ftplib.ServerConn, error)
+	dial func(context.Context, ...ftplib.DialOption) (*ftplib.ServerConn, error)
+	// lister is a second session that lists with LIST -a, opened on first use
+	// on servers whose machine listings (MLSD) follow links.
+	listerMu sync.Mutex
+	lister   *ftplib.ServerConn
 }
 
 type ftpControlConn struct {
@@ -131,7 +136,7 @@ func Connect(ctx context.Context, cfg plugin.ConnectConfig, opts Options) (plugi
 		}
 		return conn, nil
 	}
-	login := func(ctx context.Context) (*ftplib.ServerConn, error) {
+	login := func(ctx context.Context, extra ...ftplib.DialOption) (*ftplib.ServerConn, error) {
 		ftpOpts := []ftplib.DialOption{
 			ftplib.DialWithContext(ctx),
 			ftplib.DialWithDialFunc(dial),
@@ -143,7 +148,7 @@ func Connect(ctx context.Context, cfg plugin.ConnectConfig, opts Options) (plugi
 		} else if opts.TLSMode != TLSNone {
 			ftpOpts = append(ftpOpts, ftplib.DialWithExplicitTLS(tlsConfig))
 		}
-		conn, err := ftplib.Dial(addr, ftpOpts...)
+		conn, err := ftplib.Dial(addr, append(ftpOpts, extra...)...)
 		if err != nil {
 			return nil, fmt.Errorf("%w: dial ftp target: %v", plugin.ErrUnavailable, err)
 		}
@@ -257,20 +262,55 @@ func (c *Client) Stat(_ context.Context, p string) (os.FileInfo, error) {
 	return nil, os.ErrNotExist
 }
 
-// Lstat confirms a folder against its parent listing: MLST follows links on
-// some servers, while LIST shows the link itself.
+// Lstat confirms a folder against a LIST of its parent: MLST and MLSD follow
+// links on some servers, while LIST shows the link itself.
 func (c *Client) Lstat(ctx context.Context, p string) (os.FileInfo, error) {
 	info, err := c.Stat(ctx, p)
 	if err != nil || !info.IsDir() || path.Dir(p) == p {
 		return info, err
 	}
-	c.mu.Lock()
-	entries, err := c.conn.List(path.Dir(p))
-	c.mu.Unlock()
+	entries, err := c.listWithLinks(ctx, path.Dir(p))
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: could not check whether %s is a link: %v", plugin.ErrUnavailable, path.Base(p), err)
 	}
 	return listedEntry(entries, path.Base(p), info), nil
+}
+
+func (c *Client) listWithLinks(ctx context.Context, dir string) ([]*ftplib.Entry, error) {
+	c.mu.Lock()
+	machine := c.conn.IsTimePreciseInList()
+	if !machine {
+		defer c.mu.Unlock()
+		return c.conn.List(dir)
+	}
+	c.mu.Unlock()
+	c.listerMu.Lock()
+	defer c.listerMu.Unlock()
+	if c.lister == nil {
+		if c.dial == nil {
+			return nil, plugin.ErrNotSupported
+		}
+		lister, err := c.dial(ctx, ftplib.DialWithForceListHidden(true))
+		if err != nil {
+			return nil, err
+		}
+		c.lister = lister
+	}
+	entries, err := c.lister.List(dir)
+	if err != nil {
+		_ = c.lister.Quit()
+		c.lister = nil
+	}
+	return entries, err
+}
+
+func (c *Client) closeLister() {
+	c.listerMu.Lock()
+	defer c.listerMu.Unlock()
+	if c.lister != nil {
+		_ = c.lister.Quit()
+		c.lister = nil
+	}
 }
 
 func listedEntry(entries []*ftplib.Entry, name string, fallback os.FileInfo) os.FileInfo {
