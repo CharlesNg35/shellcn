@@ -9,8 +9,17 @@ import {
 } from "@codemirror/autocomplete";
 import { json } from "@codemirror/lang-json";
 import {
+  Cassandra,
+  MariaSQL,
+  MSSQL,
+  MySQL,
+  PLSQL,
+  PostgreSQL,
+  keywordCompletionSource,
   schemaCompletionSource,
   sql,
+  SQLite,
+  type SQLDialect,
   type SQLNamespace,
 } from "@codemirror/lang-sql";
 import { yaml } from "@codemirror/lang-yaml";
@@ -425,6 +434,18 @@ export function currentCodeMirrorTheme(): Extension {
   return isDark() ? [darkTheme, darkHighlight] : [lightTheme, lightHighlight];
 }
 
+// Dialects lex dollar quotes, backticks and `::` casts correctly.
+const SQL_DIALECTS: Record<string, SQLDialect> = {
+  postgres: PostgreSQL,
+  postgresql: PostgreSQL,
+  mysql: MySQL,
+  mariadb: MariaSQL,
+  sqlite: SQLite,
+  mssql: MSSQL,
+  oracle: PLSQL,
+  cql: Cassandra,
+};
+
 export function languageExtension(language?: string): Extension {
   const normalized = (language ?? "plaintext").toLowerCase().trim();
   switch (normalized) {
@@ -435,7 +456,6 @@ export function languageExtension(language?: string): Extension {
     case "yaml":
     case "yml":
       return yaml();
-    case "sql":
     case "postgres":
     case "postgresql":
     case "mysql":
@@ -444,6 +464,8 @@ export function languageExtension(language?: string): Extension {
     case "mssql":
     case "oracle":
     case "cql":
+      return sql({ dialect: SQL_DIALECTS[normalized] });
+    case "sql":
     case "cypher":
     case "promql":
     case "metricsql":
@@ -564,6 +586,8 @@ function completionExtension(
       (i) => i.type !== "table" && i.type !== "view" && i.type !== "property",
     );
     if (extras.length) sources.push(completionSource(extras.map(toCompletion)));
+    const dialect = SQL_DIALECTS[language];
+    if (dialect) sources.push(keywordCompletionSource(dialect, true));
   } else {
     sources.push(completionSource(items.map(toCompletion)));
   }

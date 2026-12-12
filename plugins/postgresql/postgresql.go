@@ -303,7 +303,7 @@ func constraintsTableConfig(actions, rowActions []string) plugin.TableConfig {
 
 func queryConfig(initial string, params map[string]string) plugin.QueryEditorConfig {
 	cfg := plugin.QueryEditorConfig{
-		Language:          "sql",
+		Language:          "postgresql",
 		Label:             "SQL",
 		ExecuteLabel:      "Run query",
 		CancelLabel:       "Cancel query",

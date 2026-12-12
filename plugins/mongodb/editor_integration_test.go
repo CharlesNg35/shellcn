@@ -67,6 +67,30 @@ func TestMongoDBEditorIntegrity(t *testing.T) {
 		}
 	})
 
+	t.Run("a find that leaves a cursor open reports truncation", func(t *testing.T) {
+		docs := make([]any, 150)
+		for i := range docs {
+			docs[i] = bson.D{{Key: "n", Value: i}}
+		}
+		if _, err := db.Collection("many").InsertMany(ctx, docs); err != nil {
+			t.Fatal(err)
+		}
+		res, err := executeCommandRequest(ctx, s, dbName, sqldb.QueryRequest{Query: `{"find":"many"}`, RequestID: "r1"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !res.Truncated || res.RowLimit != len(res.Rows) || len(res.Rows) >= 150 || res.RequestID != "r1" {
+			t.Fatalf("result truncated=%v limit=%d rows=%d id=%q", res.Truncated, res.RowLimit, len(res.Rows), res.RequestID)
+		}
+		res, err = executeCommandRequest(ctx, s, dbName, sqldb.QueryRequest{Query: `{"find":"many","limit":5}`})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Truncated || len(res.Rows) != 5 {
+			t.Fatalf("limited find truncated=%v rows=%d", res.Truncated, len(res.Rows))
+		}
+	})
+
 	t.Run("saving the editor text unchanged keeps every BSON type", func(t *testing.T) {
 		dec, _ := bson.ParseDecimal128("12345678901234567890.0123456789")
 		original := bson.D{

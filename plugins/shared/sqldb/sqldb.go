@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -546,12 +547,27 @@ func RedactRows(columns []string, rows [][]any, patterns []string) [][]any {
 
 func RedactColumn(column string, patterns []string) bool {
 	for _, pattern := range patterns {
-		re, err := regexp.Compile(pattern)
-		if err == nil && re.MatchString(column) {
+		if re := compiledPattern(pattern); re != nil && re.MatchString(column) {
 			return true
 		}
 	}
 	return false
+}
+
+// Redaction runs per cell of every grid page, so patterns compile once.
+var patternCache sync.Map
+
+func compiledPattern(pattern string) *regexp.Regexp {
+	if cached, ok := patternCache.Load(pattern); ok {
+		return cached.(*regexp.Regexp)
+	}
+	re, err := regexp.Compile(pattern)
+	if err != nil {
+		patternCache.Store(pattern, (*regexp.Regexp)(nil))
+		return nil
+	}
+	patternCache.Store(pattern, re)
+	return re
 }
 
 func AuditParams(in QueryAudit) map[string]string {

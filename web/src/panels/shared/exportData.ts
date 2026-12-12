@@ -11,7 +11,7 @@ function cell(value: unknown): string {
 }
 
 const FORMULA_START = /^[=+\-@\t\r]/;
-const PLAIN_NUMBER = /^[+-]?\d+(\.\d+)?([eE][+-]?\d+)?$/;
+const PLAIN_NUMBER = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
 
 // Spreadsheets execute a cell that starts like a formula, so exported data
 // (which may come from anyone) is prefixed with a quote to stay text. Plain
@@ -66,7 +66,7 @@ export function exportMatrix(
   if (format === "json") {
     download(`${base}.json`, "application/json", toJSON(columns, rows));
   } else {
-    download(`${base}.csv`, "text/csv", toCSV(columns, rows));
+    download(`${base}.csv`, "text/csv", `\uFEFF${toCSV(columns, rows)}`);
   }
 }
 
