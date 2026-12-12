@@ -110,42 +110,35 @@ test("takes a paste larger than the input backlog", async ({ page }) => {
   );
 });
 
-test("stays responsive when typing during a reply that pauses output", async ({
+test("stays responsive when typing and resizing while output is paused", async ({
   page,
 }) => {
   test.setTimeout(120_000);
-  const control: string[] = [];
-  page.on("websocket", (ws) =>
-    ws.on("framesent", ({ payload }) => {
-      const text = String(payload);
-      if (text.startsWith("\0")) control.push(JSON.parse(text.slice(1)).type);
-    }),
-  );
+  const output = await terminalOutputHold(page);
   await openConsole(page);
+  output.forwarded.length = 0;
 
-  // The seeded 20,000-field hash replies with about 800 KiB; a throttled client
-  // falls behind and the panel pauses output.
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send("Emulation.setCPUThrottlingRate", { rate: 20 });
+  // With output held, the console's echo of the first key blocks on the paused
+  // bridge, so its line editor stays locked while more keys and a resize keep
+  // arriving. A resize that waited on that lock used to stop the frame reader,
+  // so the resume below was never read and the console wedged for good.
+  output.hold();
   await page.keyboard.type("HGETALL big:hash");
   await page.keyboard.press("Enter");
-  await expect
-    .poll(() => control.includes("pause"), { timeout: 30_000 })
-    .toBe(true);
-  // Keystrokes and a resize while paused used to wedge the console for good.
   await page.keyboard.type("ab");
   await page.keyboard.press("Control+C");
   await page.setViewportSize({ width: 1300, height: 860 });
-  await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
-
+  // The resize is debounced in the page; it must reach the server while held.
   await expect
-    .poll(() => control.includes("resume"), { timeout: 30_000 })
+    .poll(() => output.forwarded.some((frame) => frame.includes('"resize"')))
     .toBe(true);
+  output.release();
+
   await terminal(page).click();
   await page.keyboard.type("ECHO alive-after-flood");
   await page.keyboard.press("Enter");
   await expect
-    .poll(() => matchCount(page, "alive-after-flood"), { timeout: 30_000 })
+    .poll(() => matchCount(page, "alive-after-flood"), { timeout: 60_000 })
     .toBe(2);
   await expect(page.locator('[data-test="terminal-status"]')).toHaveText(
     "Connected",

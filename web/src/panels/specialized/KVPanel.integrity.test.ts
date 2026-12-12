@@ -220,6 +220,38 @@ describe("KVPanel data safety", () => {
     expect(w.text()).toContain("z");
   });
 
+  it("keeps the open value, and an edit made meanwhile, through a filter reload", async () => {
+    install(
+      { "": { items: [{ key: "a" }, { key: "b" }], nextCursor: "" } },
+      { a: { key: "a", type: "string", value: "v" } },
+    );
+    const respond = globalThis.fetch;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    vi.stubGlobal(
+      "fetch",
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input).includes("filter=a")) await held;
+        return respond(input, init);
+      },
+    );
+    const w = mountPanel();
+    await flushPromises();
+    const reads = () => calls.filter((c) => c.url.href.includes("kv.read"));
+    expect(reads()).toHaveLength(1);
+
+    await w.get('input[aria-label="Filter keys"]').setValue("a");
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    editor(w).vm.$emit("update:value", "edited");
+    await flushPromises();
+    release();
+    await flushPromises();
+
+    expect(calls.at(-1)!.url.searchParams.get("filter")).toBe("a");
+    expect(editor(w).props("value")).toBe("edited");
+    expect(reads()).toHaveLength(1);
+  });
+
   it("addresses binary keys by their encoded form and shows a readable label", async () => {
     const encoded = btoa("\xffkey");
     install(

@@ -2,11 +2,14 @@ package redis
 
 import (
 	"context"
+	"errors"
 	"io"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"golang.org/x/term"
 )
 
 type consoleClient struct {
@@ -112,6 +115,22 @@ func TestConsoleSkipsControlFramesAndRunsPastedLines(t *testing.T) {
 	}
 	if !strings.HasSuffix(out, "Bye.\r\n") {
 		t.Fatalf("Ctrl+D should close with Bye: %q", out)
+	}
+}
+
+func TestLineSizeIgnoresResizesAfterTheConsoleEnds(t *testing.T) {
+	var out strings.Builder
+	line := term.NewTerminal(consoleIO{Reader: strings.NewReader(""), Writer: &out}, "redis:0> ")
+	size := &lineSize{}
+	size.attach(line)
+	if _, err := line.ReadLine(); !errors.Is(err, io.EOF) {
+		t.Fatalf("ReadLine: %v", err)
+	}
+	out.Reset()
+	size.stop()
+	size.set(40, 30)
+	if out.Len() != 0 {
+		t.Fatalf("a resize after the console ended repainted: %q", out.String())
 	}
 }
 

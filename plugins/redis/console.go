@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"strings"
+	"sync"
 
 	"golang.org/x/term"
 
@@ -26,11 +27,13 @@ type consoleCommand func(command string) string
 func runConsole(client plugin.ClientStream, banner, prompt string, run consoleCommand) error {
 	stdin, stdinW := io.Pipe()
 	defer func() { _ = stdin.Close() }()
-	var line *term.Terminal
-	bridge := plugin.NewTerminalBridge(client, func(cols, rows int) { _ = line.SetSize(cols, rows) })
+	size := &lineSize{}
+	bridge := plugin.NewTerminalBridge(client, size.set)
 	out := bridge.Output()
 	keys := &interrupts{r: stdin}
-	line = term.NewTerminal(consoleIO{Reader: keys, Writer: out}, prompt)
+	line := term.NewTerminal(consoleIO{Reader: keys, Writer: out}, prompt)
+	size.attach(line)
+	defer size.stop()
 	line.History = skipCancelled{History: line.History, keys: keys}
 	go func() { _ = stdinW.CloseWithError(bridge.CopyInput(stdinW)) }()
 
@@ -47,6 +50,7 @@ func runConsole(client plugin.ClientStream, banner, prompt string, run consoleCo
 				return nil
 			}
 			if errors.Is(err, io.EOF) {
+				size.stop()
 				return writeConsole(out, "\nBye.\n")
 			}
 			return err
@@ -56,6 +60,7 @@ func runConsole(client plugin.ClientStream, banner, prompt string, run consoleCo
 		}
 		command := strings.TrimSpace(text)
 		if strings.EqualFold(command, "exit") || strings.EqualFold(command, "quit") {
+			size.stop()
 			return writeConsole(out, "Bye.\n")
 		}
 		if command == "" {
@@ -65,6 +70,35 @@ func runConsole(client plugin.ClientStream, banner, prompt string, run consoleCo
 			return err
 		}
 	}
+}
+
+// lineSize applies the panel's resizes to the line editor until the console
+// ends. Resizes arrive on the bridge's own goroutine, and a late one would
+// repaint the prompt after the farewell.
+type lineSize struct {
+	mu    sync.Mutex
+	line  *term.Terminal
+	ended bool
+}
+
+func (s *lineSize) attach(line *term.Terminal) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.line = line
+}
+
+func (s *lineSize) set(cols, rows int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.line != nil && !s.ended {
+		_ = s.line.SetSize(cols, rows)
+	}
+}
+
+func (s *lineSize) stop() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ended = true
 }
 
 type consoleIO struct {
