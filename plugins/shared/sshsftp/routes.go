@@ -2,7 +2,6 @@ package sshsftp
 
 import (
 	"encoding/base64"
-	"io"
 	"net/url"
 	"strconv"
 	"strings"
