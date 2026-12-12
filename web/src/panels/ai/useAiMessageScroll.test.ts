@@ -13,6 +13,17 @@ const stick = vi.hoisted(() => ({
   stopScroll: vi.fn(),
 }));
 
+const resize = vi.hoisted(() => ({
+  cb: null as null | ((entries: { contentRect: { height: number } }[]) => void),
+}));
+
+vi.mock("@vueuse/core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@vueuse/core")>()),
+  useResizeObserver: (_el: unknown, cb: typeof resize.cb) => {
+    resize.cb = cb;
+  },
+}));
+
 vi.mock("vue-stick-to-bottom", () => ({
   useStickToBottom: () => stick,
 }));
@@ -117,6 +128,21 @@ describe("useAiMessageScroll", () => {
     ];
     await flushScrollWatchers();
 
+    expect(stick.scrollToBottom).not.toHaveBeenCalled();
+  });
+
+  it("stays pinned to the bottom when the viewport shrinks", () => {
+    setup(ref([message()]));
+    stick.isAtBottom.value = true;
+    stick.escapedFromLock.value = false;
+    resize.cb!([{ contentRect: { height: 600 } }]);
+    stick.scrollToBottom.mockClear();
+    resize.cb!([{ contentRect: { height: 400 } }]);
+    expect(stick.scrollToBottom).toHaveBeenCalledWith("instant");
+
+    stick.scrollToBottom.mockClear();
+    stick.escapedFromLock.value = true;
+    resize.cb!([{ contentRect: { height: 300 } }]);
     expect(stick.scrollToBottom).not.toHaveBeenCalled();
   });
 
