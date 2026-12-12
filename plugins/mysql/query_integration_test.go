@@ -263,6 +263,19 @@ INSERT INTO %[1]s VALUES
 		}
 	})
 
+	t.Run("frames report an open transaction", func(t *testing.T) {
+		editor := openEditor(ctx, t, s, "")
+		if frame := mustRun(t, editor, "BEGIN; SELECT 1"); frame["inTransaction"] != true {
+			t.Fatalf("after BEGIN: %#v", frame)
+		}
+		if frame := mustRun(t, editor, "SELECT 2"); frame["inTransaction"] != true {
+			t.Fatalf("inside the transaction: %#v", frame)
+		}
+		if frame := mustRun(t, editor, "ROLLBACK"); frame["inTransaction"] != nil {
+			t.Fatalf("after ROLLBACK: %#v", frame)
+		}
+	})
+
 	t.Run("closing the session closes the editor connection", func(t *testing.T) {
 		closing := connectIntegration(ctx, t, cfg, nil)
 		id := firstCell(mustRun(t, openEditor(ctx, t, closing, ""), "SELECT CONNECTION_ID()"))

@@ -279,3 +279,38 @@ func TestCancelRequiresARequestID(t *testing.T) {
 		t.Fatalf("cancel without id: err = %v cancelled = %v", err, cancelled)
 	}
 }
+
+// txConn reports an open transaction the way a driver would.
+type txConn struct {
+	fakeConn
+	inTx bool
+}
+
+func (c *txConn) Run(ctx context.Context, statement string, limit int) (StatementResult, error) {
+	res, err := c.fakeConn.Run(ctx, statement, limit)
+	if err == nil {
+		switch TransactionEffect(PostgresSyntax, statement) {
+		case TxBegins:
+			c.inTx = true
+		case TxEnds:
+			c.inTx = false
+		}
+	}
+	return res, err
+}
+
+func (c *txConn) InTransaction() bool { return c.inTx }
+
+func TestQueryStreamReportsOpenTransactions(t *testing.T) {
+	conn := &txConn{}
+	in, out, _, _ := serveConn(t, QueryStream{Syntax: PostgresSyntax}, conn)
+	if frame := send(t, in, out, QueryRequest{Query: "BEGIN; SELECT 1", RequestID: "a"}); frame["inTransaction"] != true {
+		t.Fatalf("after BEGIN: %#v", frame)
+	}
+	if frame := send(t, in, out, QueryRequest{Query: "SELECT boom", RequestID: "b"}); frame["inTransaction"] != true || frame["error"] == nil {
+		t.Fatalf("error inside a transaction: %#v", frame)
+	}
+	if frame := send(t, in, out, QueryRequest{Query: "ROLLBACK", RequestID: "c"}); frame["inTransaction"] != nil {
+		t.Fatalf("after ROLLBACK: %#v", frame)
+	}
+}

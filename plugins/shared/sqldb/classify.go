@@ -325,3 +325,57 @@ func StatementsNeedConfirmation(syntax Syntax, statements []string) bool {
 	}
 	return false
 }
+
+// TxEffect is how a statement changes the transaction state of its session.
+type TxEffect int
+
+const (
+	TxNone TxEffect = iota
+	TxBegins
+	TxEnds
+)
+
+// mysqlImplicitCommits end the open transaction in MySQL as a side effect.
+var mysqlImplicitCommits = map[string]bool{
+	"CREATE": true, "ALTER": true, "DROP": true, "TRUNCATE": true, "RENAME": true,
+	"GRANT": true, "REVOKE": true, "LOCK": true, "UNLOCK": true,
+}
+
+// TransactionEffect reports whether a statement that ran successfully opened
+// or closed a transaction, for drivers that do not expose the session state.
+func TransactionEffect(syntax Syntax, statement string) TxEffect {
+	var words []string
+	for _, t := range tokenize(syntax, statement) {
+		if t.kind == tokWord {
+			words = append(words, t.upper())
+		}
+	}
+	if len(words) == 0 {
+		return TxNone
+	}
+	second := ""
+	if len(words) > 1 {
+		second = words[1]
+	}
+	switch lead := words[0]; {
+	case lead == "BEGIN" || (lead == "START" && second == "TRANSACTION"):
+		return TxBegins
+	case lead == "ROLLBACK" && (second == "TO" || hasWordText(words, "CHAIN")),
+		lead == "COMMIT" && hasWordText(words, "CHAIN"):
+		return TxNone
+	case lead == "COMMIT" || lead == "ROLLBACK" || lead == "END" || lead == "ABORT":
+		return TxEnds
+	case syntax == MySQLSyntax && mysqlImplicitCommits[lead] && second != "TEMPORARY":
+		return TxEnds
+	}
+	return TxNone
+}
+
+func hasWordText(words []string, want string) bool {
+	for _, w := range words {
+		if w == want {
+			return true
+		}
+	}
+	return false
+}

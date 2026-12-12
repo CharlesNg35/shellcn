@@ -48,6 +48,8 @@ type QueryResult struct {
 	Truncated   bool              `json:"truncated,omitempty"`
 	RowLimit    int               `json:"rowLimit,omitempty"`
 	Statements  []StatementResult `json:"statements,omitempty"`
+	// InTransaction reports a transaction left open on the tab's connection.
+	InTransaction bool `json:"inTransaction,omitempty"`
 }
 
 type StatementResult struct {
