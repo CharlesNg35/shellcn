@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, toRef, type VNodeRef } from "vue";
+import { computed, onMounted, ref, toRef, watch, type VNodeRef } from "vue";
 import Button from "primevue/button";
 import AiMessageItem from "./AiMessage.vue";
 import AiMessageSkeleton from "./AiMessageSkeleton.vue";
@@ -16,10 +16,23 @@ const props = defineProps<{
   loading?: boolean;
   disabled?: boolean;
 }>();
-const emit = defineEmits<{ quickStart: [prompt: string]; loadOlder: [] }>();
+const emit = defineEmits<{
+  quickStart: [prompt: string];
+  loadOlder: [];
+  retry: [messageId: string];
+}>();
 
-const { scrollRef, contentRef, showScrollToLatest, jumpToBottom } =
-  useAiMessageScroll(toRef(props, "messages"), toRef(props, "streaming"));
+const RENDER_WINDOW = 60;
+const REVEAL_STEP = 40;
+
+const {
+  scrollRef,
+  contentRef,
+  showScrollToLatest,
+  jumpToBottom,
+  holdPosition,
+  restorePosition,
+} = useAiMessageScroll(toRef(props, "messages"), toRef(props, "streaming"));
 
 const setScrollRef: VNodeRef = (el) => {
   scrollRef.value = el instanceof HTMLElement ? el : null;
@@ -28,6 +41,43 @@ const setScrollRef: VNodeRef = (el) => {
 const setContentRef: VNodeRef = (el) => {
   contentRef.value = el instanceof HTMLElement ? el : null;
 };
+
+const renderLimit = ref(RENDER_WINDOW);
+const visible = computed(() =>
+  props.messages.length > renderLimit.value
+    ? props.messages.slice(-renderLimit.value)
+    : props.messages,
+);
+const hiddenCount = computed(
+  () => props.messages.length - visible.value.length,
+);
+const lastId = computed(() => props.messages.at(-1)?.id ?? null);
+
+watch(
+  () => [props.messages.length, props.messages[0]?.id] as const,
+  ([count, firstId], [prev, prevFirstId]) => {
+    if (count > prev && firstId !== prevFirstId) {
+      renderLimit.value += count - prev;
+    }
+  },
+);
+watch(() => visible.value[0]?.id, restorePosition, { flush: "post" });
+watch(
+  () => props.loadingOlder,
+  (loading) => {
+    if (!loading) restorePosition();
+  },
+  { flush: "post" },
+);
+
+function showEarlier(): void {
+  holdPosition();
+  if (hiddenCount.value > 0) {
+    renderLimit.value += REVEAL_STEP;
+    return;
+  }
+  emit("loadOlder");
+}
 
 onMounted(() => {
   // Pin to the bottom synchronously (before first paint) so a freshly loaded
@@ -94,16 +144,16 @@ const quickStarts = [
         aria-label="Conversation"
       >
         <Button
-          v-if="hasMore"
+          v-if="hiddenCount > 0 || hasMore"
           type="button"
           text
           severity="secondary"
           size="small"
           class="mx-auto rounded-md px-3 py-1 text-xs text-surface-500 hover:bg-surface-100 disabled:opacity-50 dark:text-surface-400 dark:hover:bg-surface-800"
           :disabled="loadingOlder"
-          @click="emit('loadOlder')"
+          @click="showEarlier"
         >
-          {{ loadingOlder ? "Loading..." : "Load earlier messages" }}
+          {{ loadingOlder ? "Loading..." : "Show earlier messages" }}
         </Button>
         <TransitionGroup
           name="ai-chat-message"
@@ -111,10 +161,12 @@ const quickStarts = [
           class="flex flex-col gap-3"
         >
           <AiMessageItem
-            v-for="m in messages"
+            v-for="m in visible"
             :key="m.id"
             :message="m"
             :streaming="streaming && m.id === currentId"
+            :can-retry="!streaming && m.id === lastId"
+            @retry="emit('retry', m.id)"
           />
         </TransitionGroup>
         <!-- Footer (confirm/queue) lives inside the scroll content so it grows

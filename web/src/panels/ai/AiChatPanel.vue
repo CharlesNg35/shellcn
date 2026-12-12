@@ -172,6 +172,7 @@ function currentWorkspaceContext(): { query: string } | undefined {
           :disabled="composerDisabled"
           @quick-start="send"
           @load-older="store.loadOlder(connectionId)"
+          @retry="(id) => store.retry(connectionId, id)"
         >
           <template #footer>
             <div

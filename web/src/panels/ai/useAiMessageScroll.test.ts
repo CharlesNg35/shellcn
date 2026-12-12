@@ -100,4 +100,37 @@ describe("useAiMessageScroll", () => {
 
     expect(stick.scrollToBottom).not.toHaveBeenCalled();
   });
+  it("does not jump to the bottom when older history is prepended", async () => {
+    const messages = ref([
+      message({ id: "u2", role: "user", content: "recent" }),
+      message({ id: "a2", role: "assistant", content: "reply" }),
+    ]);
+    setup(messages);
+    await flushScrollWatchers();
+    stick.scrollToBottom.mockClear();
+    stick.escapedFromLock.value = true;
+
+    messages.value = [
+      message({ id: "u1", role: "user", content: "old" }),
+      message({ id: "a1", role: "assistant", content: "old reply" }),
+      ...messages.value,
+    ];
+    await flushScrollWatchers();
+
+    expect(stick.scrollToBottom).not.toHaveBeenCalled();
+  });
+
+  it("restores the distance from the bottom after content grows above", () => {
+    const scroll = useAiMessageScroll(ref([]), ref(false));
+    const el = { scrollHeight: 1000, scrollTop: 0 } as HTMLElement;
+    scroll.scrollRef.value = el;
+
+    scroll.holdPosition();
+    (el as { scrollHeight: number }).scrollHeight = 1600;
+    scroll.restorePosition();
+    expect(el.scrollTop).toBe(600);
+
+    scroll.restorePosition();
+    expect(el.scrollTop).toBe(600);
+  });
 });
