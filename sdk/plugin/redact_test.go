@@ -1,6 +1,7 @@
 package plugin
 
 import (
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -150,5 +151,36 @@ func TestRedactingRouteCannotFeedEditablePanels(t *testing.T) {
 		if tc.ok != (len(got) == 0) {
 			t.Errorf("%s: findings = %v", name, got)
 		}
+	}
+}
+
+func TestActionPanelsCannotEditRedactedSources(t *testing.T) {
+	routes := map[string]Route{
+		"p.masked": {ID: "p.masked", Method: MethodGet, Redact: []string{"token"}},
+		"p.plain":  {ID: "p.plain", Method: MethodPost},
+	}
+	actions := []Action{
+		{ID: "edit", RouteID: "p.masked", Open: OpenDock, Panel: PanelForm},
+		{ID: "view", RouteID: "p.masked", Open: OpenDialog, Panel: PanelObjectDetail},
+		{ID: "then", RouteID: "p.plain", OnSuccess: &ActionSuccess{Effects: []ActionEffect{{
+			Type:      ActionEffectOpenPanel,
+			OpenPanel: &OpenPanelEffect{Open: OpenDock, Panel: PanelCodeEditor, Source: &DataSource{RouteID: "p.masked"}},
+		}}}},
+	}
+	var got []string
+	checkActionRedaction(actions, routes, func(format string, args ...any) { got = append(got, fmt.Sprintf(format, args...)) })
+	if len(got) != 2 || !strings.Contains(got[0], `"edit"`) || !strings.Contains(got[1], `"then"`) {
+		t.Fatalf("findings = %v, want the editable dock panel and the onSuccess panel", got)
+	}
+}
+
+func TestRedactResultLeavesNullValuesAlone(t *testing.T) {
+	got, err := RedactResult(map[string]any{"password": nil, "token": "t"}, []string{"password", "token"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := got.(map[string]any)
+	if m["password"] != nil || m["token"] != RedactedValue {
+		t.Fatalf("redacted = %#v, want null kept and token masked", m)
 	}
 }
