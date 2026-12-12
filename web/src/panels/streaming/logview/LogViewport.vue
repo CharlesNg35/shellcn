@@ -12,6 +12,8 @@ const props = defineProps<{
   timestamps: boolean;
   pattern: RegExp | null;
   newLines: number;
+  // Past this many new lines the oldest have already rolled out of the buffer.
+  newLinesLimit?: number;
 }>();
 const following = defineModel<boolean>("following", { required: true });
 
@@ -93,6 +95,15 @@ watch(following, (on) => {
   if (on) stickToBottom();
 });
 
+const jumpLabel = computed(() => {
+  const n = props.newLines;
+  if (n <= 0) return "Jump to latest";
+  const limit = props.newLinesLimit;
+  const count =
+    limit && n > limit ? `${limit.toLocaleString()}+` : n.toLocaleString();
+  return `${count} new line${n === 1 ? "" : "s"} — jump to latest`;
+});
+
 defineExpose({ scrollToBottom, jumpToLatest });
 </script>
 
@@ -156,11 +167,7 @@ defineExpose({ scrollToBottom, jumpToLatest });
           size="small"
           rounded
           data-test="log-jump-latest"
-          :label="
-            newLines > 0
-              ? `${newLines.toLocaleString()} new line${newLines === 1 ? '' : 's'} — jump to latest`
-              : 'Jump to latest'
-          "
+          :label="jumpLabel"
           @click="jumpToLatest"
         >
           <template #icon>

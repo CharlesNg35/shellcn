@@ -75,8 +75,17 @@ describe("ansi", () => {
   it("renders SGR colors and decorations as styled segments", () => {
     const segments = ansiSegments("\u001b[1;31mred\u001b[0m plain");
     expect(segments[0]).toMatchObject({ text: "red", bold: true });
-    expect(segments[0].fg).toMatch(/^rgb\(/);
+    expect(segments[0].fgClass).toContain("text-red-600");
+    expect(segments[0].fgClass).toContain("dark:text-red-400");
     expect(segments[1]).toEqual({ text: " plain" });
+  });
+
+  it("renders 256-color and true-color codes as exact colors", () => {
+    const [pal, tc] = ansiSegments(
+      "\u001b[38;5;196mA\u001b[0m\u001b[38;2;1;2;3mB\u001b[0m",
+    );
+    expect(pal).toMatchObject({ text: "A", fg: "rgb(255, 0, 0)" });
+    expect(tc).toMatchObject({ text: "B", fg: "rgb(1, 2, 3)" });
   });
 
   it("drops non-color escape sequences", () => {

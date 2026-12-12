@@ -14,6 +14,7 @@ import { useLogBuffer } from "./useLogBuffer";
 import { buildMatcher } from "./logview/logMatcher";
 import type { LogLevel } from "./logview/logLevel";
 import { useLogView } from "./logview/useLogView";
+import { useLogResume } from "./logview/useLogResume";
 import { logFileName, logFileText, saveText } from "./logview/logDownload";
 import LogToolbar from "./logview/LogToolbar.vue";
 import LogViewport from "./logview/LogViewport.vue";
@@ -58,7 +59,7 @@ const liveSource = reactive<DataSource>({
   params: { ...(props.source?.params ?? {}) },
 });
 const streamSource = props.source ? liveSource : undefined;
-const since = ref(liveSource.params?.since ?? "");
+const since = ref(liveSource.params?.since || "all");
 const tail = ref(liveSource.params?.tail ?? "");
 
 const {
@@ -68,22 +69,11 @@ const {
 } = useLogBuffer(MAX_LINES);
 const sawTimestamp = ref(false);
 
-// Producers that predate line framing send one `{ts, line}` object per frame.
-function legacyFrame(frame: string): string | null {
-  if (!frame.startsWith('{"')) return null;
-  try {
-    const parsed = JSON.parse(frame) as { ts?: unknown; line?: unknown };
-    if (typeof parsed.line !== "string") return null;
-    return typeof parsed.ts === "string" && parsed.ts
-      ? `${parsed.ts} ${parsed.line}`
-      : parsed.line;
-  } catch {
-    return null;
-  }
-}
-
+// Assigned once the stream status exists; frames can only arrive after that.
+let markProgress = (): void => {};
 function onFrame(frame: string): void {
-  appendLines(legacyFrame(frame) ?? frame);
+  appendLines(frame);
+  markProgress();
 }
 
 const { status, error, reconnect } = useStream(
@@ -93,6 +83,30 @@ const { status, error, reconnect } = useStream(
   onFrame,
   { replayLimit: REPLAY_FRAMES },
 );
+
+// Picks up where the stream stopped: from the last server timestamp when the
+// source honors `since`, so a resumed stream neither repeats nor skips lines.
+async function resume(): Promise<void> {
+  if (!props.source) return;
+  const last = lines.value[lines.value.length - 1];
+  if (cfg.value?.since && last?.tsText) {
+    liveSource.params = {
+      ...liveSource.params,
+      since: last.tsText,
+      ...(cfg.value.tail ? { tail: "all" } : {}),
+    };
+  }
+  appendLines("[shellcn] ── stream ended, resumed ──");
+  await onReconnect();
+}
+
+const autoResume = useLogResume({
+  status,
+  enabled: () => Boolean(props.source) && liveSource.params?.follow !== "false",
+  resume,
+});
+markProgress = autoResume.progressed;
+const resumeWaiting = autoResume.waiting;
 
 const matcher = computed(() =>
   buildMatcher({
@@ -113,6 +127,11 @@ watch(lines, (all) => {
   }
 });
 
+async function manualReconnect(): Promise<void> {
+  autoResume.reset();
+  await onReconnect();
+}
+
 async function onReconnect(): Promise<void> {
   reconnecting.value = true;
   try {
@@ -131,11 +150,12 @@ function restream(): void {
   if (cfg.value?.allowPrevious)
     params.previous = previous.value ? "true" : "false";
   if (cfg.value?.since) {
-    if (since.value) params.since = since.value;
+    if (since.value && since.value !== "all") params.since = since.value;
     else delete params.since;
   }
   if (cfg.value?.tail && tail.value) params.tail = tail.value;
   liveSource.params = params;
+  autoResume.reset();
   clearLines();
   following.value = true;
   void onReconnect();
@@ -175,9 +195,9 @@ void loadControls();
     <StreamStatusBar
       :status="status"
       :error="error"
-      :reconnecting="reconnecting"
+      :reconnecting="reconnecting || resumeWaiting"
       can-reconnect
-      @reconnect="onReconnect"
+      @reconnect="manualReconnect"
     />
     <LogToolbar
       v-model:text="query.text"
@@ -241,6 +261,7 @@ void loadControls();
       :timestamps="timestamps"
       :pattern="matcher.pattern"
       :new-lines="newLines"
+      :new-lines-limit="MAX_LINES"
     >
       <PanelLoader v-if="showInitialLoader" />
       <div v-else-if="!hasLines" class="px-3 text-surface-500">

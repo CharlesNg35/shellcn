@@ -8,7 +8,7 @@ const tail = defineModel<string>("tail", { required: true });
 const emit = defineEmits<{ change: [] }>();
 
 const sinceOptions = [
-  { label: "All time", value: "" },
+  { label: "All time", value: "all" },
   { label: "Last 5 min", value: "5m" },
   { label: "Last 15 min", value: "15m" },
   { label: "Last hour", value: "1h" },

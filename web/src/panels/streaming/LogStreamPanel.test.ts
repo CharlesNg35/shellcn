@@ -80,9 +80,9 @@ describe("LogStreamPanel", () => {
     expect(rows).toHaveLength(2);
     expect(rows[0].find("[data-level]").attributes("data-level")).toBe("error");
     expect(rows[0].find('[data-test="log-time"]').exists()).toBe(true);
-    expect(rows[0].find('[data-test="log-text"] span[style]').text()).toBe(
-      "ERROR",
-    );
+    expect(
+      rows[0].find('[data-test="log-text"] span.text-red-600').text(),
+    ).toBe("ERROR");
     expect(w.get('[data-test="log-count"]').text()).toBe("2 lines");
 
     await w.get('[data-test="log-timestamps"]').trigger("click");
@@ -179,13 +179,6 @@ describe("LogStreamPanel", () => {
     const w = mountPanel();
     expect(w.find('[data-test="log-since"]').exists()).toBe(false);
     expect(w.find('[data-test="log-tail"]').exists()).toBe(false);
-  });
-
-  it("still understands legacy one-object-per-frame producers", async () => {
-    const w = mountPanel();
-    await send(JSON.stringify({ ts: "2026-12-12T10:00:00Z", line: "GET k" }));
-    expect(w.get('[data-test="log-text"]').text()).toBe("GET k");
-    expect(w.find('[data-test="log-time"]').exists()).toBe(true);
   });
 
   it("keeps up with 10k lines a second without rendering every line", async () => {

@@ -90,7 +90,11 @@ describe("MetricsPanel", () => {
           StatCard: true,
           GaugeChart: true,
           SeriesChart: defineComponent({
-            props: ["series", "from", "to"],
+            props: {
+              series: { type: Array, default: () => [] },
+              from: { type: Number, default: 0 },
+              to: { type: Number, default: 0 },
+            },
             setup(props) {
               return () => {
                 received = props.series as ChartSeries[];

@@ -41,6 +41,8 @@ function segmentStyle(
 
 function segmentClass(segment: AnsiSegment): string[] {
   const out: string[] = [];
+  if (segment.fgClass) out.push(segment.fgClass);
+  if (segment.bgClass) out.push(segment.bgClass);
   if (segment.bold) out.push("font-bold");
   if (segment.dim) out.push("opacity-70");
   if (segment.italic) out.push("italic");
