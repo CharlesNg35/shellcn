@@ -1,6 +1,18 @@
-import { defineConfig, devices } from "@playwright/test";
+import {
+  defineConfig,
+  devices,
+  type ReporterDescription,
+} from "@playwright/test";
 
 const baseURL = process.env.LIVE_BASE_URL ?? "http://127.0.0.1:20081";
+
+// Sharded CI jobs emit uniquely named blob reports that a later job merges.
+function reporter(): ReporterDescription[] | "list" {
+  const blob = process.env.LIVE_BLOB_NAME;
+  if (blob) return [["list"], ["blob", { fileName: `report-${blob}.zip` }]];
+  if (process.env.CI) return [["list"], ["html", { open: "never" }]];
+  return "list";
+}
 
 export default defineConfig({
   testDir: "./e2e-live",
@@ -11,7 +23,7 @@ export default defineConfig({
   retries: 0,
   timeout: 120_000,
   expect: { timeout: 10_000 },
-  reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
+  reporter: reporter(),
   outputDir: "test-results-live",
   use: {
     baseURL,

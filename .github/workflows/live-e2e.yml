@@ -38,16 +38,34 @@ jobs:
 
   live:
     needs: build
+    name: live (${{ matrix.profile }} ${{ matrix.shard }}/${{ matrix.shards }})
     # Playwright has no browser builds for the ubuntu-latest (26.04) image yet.
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ (matrix.profile == 'k8s' || matrix.profile == 'desktop' || matrix.profile == 'containers') && 45 || 30 }}
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        profile: [shell, sql, nosql, files, containers, desktop, k8s, directory]
+        include:
+          - { profile: shell, shard: 1, shards: 2 }
+          - { profile: shell, shard: 2, shards: 2 }
+          - { profile: sql, shard: 1, shards: 2 }
+          - { profile: sql, shard: 2, shards: 2 }
+          - { profile: nosql, shard: 1, shards: 2 }
+          - { profile: nosql, shard: 2, shards: 2 }
+          - { profile: files, shard: 1, shards: 3 }
+          - { profile: files, shard: 2, shards: 3 }
+          - { profile: files, shard: 3, shards: 3 }
+          - { profile: containers, shard: 1, shards: 3 }
+          - { profile: containers, shard: 2, shards: 3 }
+          - { profile: containers, shard: 3, shards: 3 }
+          - { profile: desktop, shard: 1, shards: 2 }
+          - { profile: desktop, shard: 2, shards: 2 }
+          - { profile: k8s, shard: 1, shards: 1 }
+          - { profile: directory, shard: 1, shards: 1 }
     env:
       LIVE_WAIT_TIMEOUT: "900"
       LIVE_KEEP: "1"
+      LIVE_BLOB_NAME: ${{ matrix.profile }}-${{ matrix.shard }}
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v6
@@ -59,14 +77,19 @@ jobs:
           cache: pnpm
           cache-dependency-path: web/pnpm-lock.yaml
       - run: pnpm -C web install --frozen-lockfile
-      - run: pnpm -C web exec playwright install --with-deps chromium
+      - name: Install browser and pull target images in parallel
+        run: |
+          docker compose -f test/live/compose.yml --profile "${{ matrix.profile }}" pull --ignore-buildable --quiet &
+          pull=$!
+          pnpm -C web exec playwright install --with-deps chromium
+          wait "$pull"
       - uses: actions/download-artifact@v5
         with:
           name: live-binaries
           path: bin/
       - run: chmod +x bin/*
-      - name: Run live e2e (${{ matrix.profile }})
-        run: test/live/run.sh 0 "${{ matrix.profile }}"
+      - name: Run live e2e (${{ matrix.profile }} ${{ matrix.shard }}/${{ matrix.shards }})
+        run: test/live/run.sh 0 "${{ matrix.profile }}" --shard=${{ matrix.shard }}/${{ matrix.shards }} --pass-with-no-tests
       - name: Collect target logs
         if: failure()
         run: |
@@ -76,11 +99,44 @@ jobs:
             docker logs "$c" > "web/live-logs/$(docker inspect -f '{{.Name}}' "$c" | tr -d /).log" 2>&1 || true
           done
       - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: blob-report-${{ matrix.profile }}-${{ matrix.shard }}
+          path: web/blob-report/
+          retention-days: 3
+      - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: live-report-${{ matrix.profile }}
+          name: live-debug-${{ matrix.profile }}-${{ matrix.shard }}
           path: |
-            web/playwright-report/
             web/test-results-live/
             web/live-logs/
           retention-days: 7
+
+  report:
+    needs: live
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10.33.2
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: pnpm -C web install --frozen-lockfile
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: blob-report-*
+          path: all-blob-reports
+          merge-multiple: true
+      - run: pnpm -C web exec playwright merge-reports --reporter html ../all-blob-reports
+      - uses: actions/upload-artifact@v4
+        with:
+          name: live-e2e-report
+          path: web/playwright-report/
+          retention-days: 14

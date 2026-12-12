@@ -18,7 +18,7 @@ help:
 	@echo "  build-web   Build the frontend (web/dist)"
 	@echo "  build-go    Build the Go binary (embeds web/dist)"
 	@echo "  test        Run frontend + Go tests"
-	@echo "  live-e2e    Real-backend e2e on a docker slot (SLOT=9 PROFILES=\"shell sql\"|all)"
+	@echo "  live-e2e    Real-backend e2e on a docker slot (SLOT=9 PROFILES=\"shell sql\"|all SHARD=1/2)"
 	@echo "  lint        Lint frontend + Go"
 	@echo "  fmt         Format frontend + Go"
 	@echo "  format      Alias for fmt"
@@ -72,9 +72,10 @@ test-e2e:
 
 SLOT ?= 9
 PROFILES ?= shell sql
+SHARD ?=
 
 live-e2e: build build-agent
-	@test/live/run.sh $(SLOT) "$(PROFILES)"
+	@test/live/run.sh $(SLOT) "$(PROFILES)" $(if $(SHARD),--shard=$(SHARD))
 
 test-cover:
 	@go test -coverprofile=coverage.out $(PKG)
