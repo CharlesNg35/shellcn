@@ -39,6 +39,8 @@ func podDetailTabs() []plugin.Panel {
 					OptionsSource: &plugin.DataSource{RouteID: "kubernetes.pod.containers", Params: podRefParams(map[string]string{"merge": "true"})},
 				}},
 				AllowPrevious: true,
+				Since:         true,
+				Tail:          true,
 			},
 		},
 		{

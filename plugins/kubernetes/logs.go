@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -39,7 +40,10 @@ func LogsStream(rc *plugin.RequestContext, client plugin.ClientStream) error {
 	if err := validateName(pod); err != nil {
 		return err
 	}
-	base := podLogOptions(rc)
+	base, err := podLogOptions(rc)
+	if err != nil {
+		return err
+	}
 	filter := strings.TrimSpace(base.Container)
 	base.Container = ""
 	p, err := s.Clientset().CoreV1().Pods(ns).Get(rc.Ctx, pod, metav1.GetOptions{})
@@ -129,12 +133,15 @@ func WorkloadLogsStream(rc *plugin.RequestContext, client plugin.ClientStream) e
 		return err
 	}
 
-	opts := podLogOptions(rc)
+	opts, err := podLogOptions(rc)
+	if err != nil {
+		return err
+	}
 	containerFilter := strings.TrimSpace(opts.Container)
 	opts.Container = ""
 	// A merged workload view replays every pod's history at once, so cap the
-	// backlog unless the caller asked for a specific depth.
-	if opts.TailLines == nil {
+	// backlog unless the caller asked for a specific depth (or all of it).
+	if opts.TailLines == nil && param(rc, "tail") != "all" {
 		tail := int64(workloadTailLines)
 		opts.TailLines = &tail
 	}
@@ -207,7 +214,7 @@ func logTargets(pods []corev1.Pod, filter string) (targets []logTarget, streamed
 	return targets, streamed, false
 }
 
-func podLogOptions(rc *plugin.RequestContext) *corev1.PodLogOptions {
+func podLogOptions(rc *plugin.RequestContext) (*corev1.PodLogOptions, error) {
 	opts := &corev1.PodLogOptions{
 		Container:  param(rc, "container"),
 		Follow:     boolParam(rc, "follow", true),
@@ -218,7 +225,28 @@ func podLogOptions(rc *plugin.RequestContext) *corev1.PodLogOptions {
 		t := int64(tail)
 		opts.TailLines = &t
 	}
-	return opts
+	if err := applyLogSince(opts, strings.TrimSpace(param(rc, "since"))); err != nil {
+		return nil, err
+	}
+	return opts, nil
+}
+
+// applyLogSince accepts a relative duration ("15m", "1h30m") or an RFC 3339
+// time, matching what the Docker-family log routes accept.
+func applyLogSince(opts *corev1.PodLogOptions, since string) error {
+	if since == "" {
+		return nil
+	}
+	if d, err := time.ParseDuration(since); err == nil && d > 0 {
+		secs := int64(d.Seconds())
+		opts.SinceSeconds = &secs
+		return nil
+	}
+	if t, err := time.Parse(time.RFC3339Nano, since); err == nil {
+		opts.SinceTime = &metav1.Time{Time: t}
+		return nil
+	}
+	return fmt.Errorf("%w: since must be a duration such as 15m or an RFC 3339 time", plugin.ErrInvalidInput)
 }
 
 // PodContainers lists a pod's containers (init then app) as options for a stream
@@ -273,21 +301,44 @@ func logContainers(pod corev1.Pod, filter string) []string {
 	return containers
 }
 
+// maxLogLineBytes bounds one merged log line; the rest of a longer line is
+// dropped with a marker so the container's stream keeps going.
+const maxLogLineBytes = 1 << 20
+
 func copyPrefixedLog(ctx context.Context, write func([]byte) (int, error), src io.Reader, prefix string) error {
-	scanner := bufio.NewScanner(src)
-	scanner.Buffer(make([]byte, 64*1024), 1024*1024)
-	for scanner.Scan() {
+	r := bufio.NewReaderSize(src, 64*1024)
+	line := []byte(prefix)
+	dropped := 0
+	for {
+		chunk, err := r.ReadSlice('\n')
+		complete := len(chunk) > 0 && chunk[len(chunk)-1] == '\n'
+		if complete {
+			chunk = chunk[:len(chunk)-1]
+		}
+		room := max(len(prefix)+maxLogLineBytes-len(line), 0)
+		if len(chunk) > room {
+			dropped += len(chunk) - room
+			chunk = chunk[:room]
+		}
+		line = append(line, chunk...)
+		if complete || (errors.Is(err, io.EOF) && len(line) > len(prefix)) {
+			if dropped > 0 {
+				line = fmt.Appendf(line, " … [truncated %d bytes]", dropped)
+			}
+			if _, werr := write(append(line, '\n')); werr != nil {
+				return werr
+			}
+			line, dropped = line[:len(prefix)], 0
+		}
 		if ctx.Err() != nil {
 			return nil
 		}
-		if _, err := write([]byte(prefix + scanner.Text() + "\n")); err != nil {
+		switch {
+		case err == nil, errors.Is(err, bufio.ErrBufferFull):
+		case errors.Is(err, io.EOF), errors.Is(err, context.Canceled):
+			return nil
+		default:
 			return err
 		}
 	}
-	if err := scanner.Err(); errors.Is(err, io.EOF) || errors.Is(err, context.Canceled) {
-		return nil
-	} else if err != nil {
-		return err
-	}
-	return nil
 }
