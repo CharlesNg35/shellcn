@@ -76,23 +76,7 @@ func shell(rc *plugin.RequestContext, client plugin.ClientStream) error {
 	}
 	defer func() { _ = ch.Close() }()
 
-	errc := make(chan error, 2)
-	go func() {
-		_, err := io.Copy(client, ch)
-		errc <- err
-	}()
-	go func() {
-		errc <- plugin.CopyTerminalInput(ch, client)
-	}()
-	select {
-	case <-client.Context().Done():
-		return nil
-	case err := <-errc:
-		if err == io.EOF {
-			return nil
-		}
-		return err
-	}
+	return plugin.ServeTerminal(client, ch)
 }
 
 func terminalParams(q url.Values) map[string]string {

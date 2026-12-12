@@ -152,15 +152,7 @@ func terminalConsole(kind string) plugin.StreamHandler {
 		}
 		defer func() { _ = ch.Close() }()
 
-		errc := make(chan error, 2)
-		go func() { _, err := io.Copy(client, ch); errc <- err }()
-		go func() { errc <- plugin.CopyTerminalInput(ch, client) }()
-		select {
-		case <-client.Context().Done():
-			return nil
-		case err := <-errc:
-			return ignoreEOF(err)
-		}
+		return plugin.ServeTerminal(client, ch)
 	}
 }
 
