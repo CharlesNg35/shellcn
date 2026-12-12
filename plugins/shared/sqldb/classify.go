@@ -441,8 +441,11 @@ func TransactionEffect(syntax Syntax, statement string) TxEffect {
 		second = words[1]
 	}
 	switch lead := words[0]; {
-	case lead == "BEGIN" || (lead == "START" && second == "TRANSACTION"):
+	case lead == "BEGIN" || (lead == "START" && second == "TRANSACTION"),
+		syntax == MySQLSyntax && lead == "XA" && (second == "START" || second == "BEGIN"):
 		return TxBegins
+	case syntax == MySQLSyntax && lead == "XA" && (second == "COMMIT" || second == "ROLLBACK"):
+		return TxEnds
 	case lead == "ROLLBACK" && (second == "TO" || hasWordText(words, "CHAIN")),
 		lead == "COMMIT" && hasWordText(words, "CHAIN"):
 		return TxNone
