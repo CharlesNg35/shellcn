@@ -48,8 +48,9 @@ func redactPath(node any, parts []string) {
 			return
 		}
 		if len(parts) == 1 {
-			// A null stays null, so the client does not show a secret as set.
-			if value != nil {
+			// An unset value (null or "") stays as is, so the client does not
+			// show a secret as set.
+			if value != nil && value != "" {
 				v[parts[0]] = RedactedValue
 			}
 			return
