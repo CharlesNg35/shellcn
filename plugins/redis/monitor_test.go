@@ -18,6 +18,23 @@ import (
 	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
+func TestSplitMonitorTimeUsesServerEpoch(t *testing.T) {
+	fallback := time.Unix(1, 0)
+	at, text := splitMonitorTime(`1700000000.123456 [0 127.0.0.1:5000] "GET" "k"`, fallback)
+	if !at.Equal(time.Unix(1700000000, 123456000)) {
+		t.Fatalf("time = %v", at)
+	}
+	if text != `[0 127.0.0.1:5000] "GET" "k"` {
+		t.Fatalf("text = %q", text)
+	}
+	for _, line := range []string{"OK", "not-a-time [0 x] GET", "-5 x"} {
+		at, text := splitMonitorTime(line, fallback)
+		if !at.Equal(fallback) || text != line {
+			t.Fatalf("%q: got %v %q", line, at, text)
+		}
+	}
+}
+
 func TestMonitorQueueDropsAndCountsOverflow(t *testing.T) {
 	q := newMonitorQueue(3)
 	for i := range 5 {

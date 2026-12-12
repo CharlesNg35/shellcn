@@ -556,7 +556,8 @@ func drainMonitorFeed(feed <-chan string, queue *monitorQueue, stop <-chan struc
 		select {
 		case line := <-feed:
 			if line != "" && line != "OK" {
-				queue.push(monitorLine(time.Now(), line))
+				at, text := splitMonitorTime(line, time.Now())
+				queue.push(monitorLine(at, text))
 			}
 		case <-stop:
 			for {
@@ -602,6 +603,27 @@ func (q *monitorQueue) take() ([]string, int) {
 	lines, dropped := q.lines, q.dropped
 	q.lines, q.dropped = nil, 0
 	return lines, dropped
+}
+
+// MONITOR prefixes each command with the server's epoch time
+// ("1700000000.123456 [0 127.0.0.1:5000] ..."); it becomes the line timestamp.
+func splitMonitorTime(line string, fallback time.Time) (time.Time, string) {
+	head, rest, ok := strings.Cut(line, " ")
+	if !ok {
+		return fallback, line
+	}
+	sec, frac, _ := strings.Cut(head, ".")
+	s, err := strconv.ParseInt(sec, 10, 64)
+	if err != nil || s <= 0 {
+		return fallback, line
+	}
+	var ns int64
+	if frac != "" {
+		if ns, err = strconv.ParseInt((frac + "000000000")[:9], 10, 64); err != nil {
+			return fallback, line
+		}
+	}
+	return time.Unix(s, ns), rest
 }
 
 func monitorLine(at time.Time, line string) string {
