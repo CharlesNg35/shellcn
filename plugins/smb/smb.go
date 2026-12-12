@@ -236,6 +236,15 @@ func (c *Client) Stat(_ context.Context, p string) (os.FileInfo, error) {
 	return c.share.Stat(smbPath(p))
 }
 
+// Lstat reports a link as a link when the server exposes it as a reparse point.
+func (c *Client) Lstat(_ context.Context, p string) (os.FileInfo, error) {
+	return c.share.Lstat(smbPath(p))
+}
+
+// MayHideLinks is true because Samba follows links by default and shows a link
+// to a folder as the folder itself; the client cannot tell them apart.
+func (c *Client) MayHideLinks() bool { return true }
+
 func (c *Client) Open(_ context.Context, p string) (io.ReadCloser, error) {
 	return c.share.Open(smbPath(p))
 }

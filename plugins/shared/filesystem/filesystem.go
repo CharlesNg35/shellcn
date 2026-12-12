@@ -68,6 +68,14 @@ type Lstater interface {
 	Lstat(ctx context.Context, p string) (os.FileInfo, error)
 }
 
+// LinkHider is implemented by backends whose server may present a symbolic
+// link as an ordinary folder (Samba follows links by default). A recursive
+// delete there could empty the linked folder, so only empty folders are
+// deleted.
+type LinkHider interface {
+	MayHideLinks() bool
+}
+
 // Linker is an optional Client capability that resolves a symlink's target.
 type Linker interface {
 	ReadLink(ctx context.Context, p string) (string, error)
@@ -649,12 +657,17 @@ func (h handlers) deleteEntry(rc *plugin.RequestContext) (any, error) {
 		}
 		return map[string]bool{"ok": true}, nil
 	}
-	if Flag(rc.Param("recursive")) {
+	hider, ok := fs.(LinkHider)
+	linksHidden := ok && hider.MayHideLinks()
+	if Flag(rc.Param("recursive")) && !linksHidden {
 		return map[string]bool{"ok": true}, removeTree(rc.Ctx, fs, p)
 	}
 	children, err := fs.ReadDir(rc.Ctx, p)
 	if err != nil {
 		return nil, mapClientError(fs, err)
+	}
+	if len(children) > 0 && linksHidden {
+		return nil, fmt.Errorf("%w: %s is not empty, and this server can show a symbolic link as an ordinary folder, so deleting its contents could empty the folder it points to; empty it first", plugin.ErrConflict, path.Base(p))
 	}
 	if len(children) > 0 {
 		return nil, fmt.Errorf("%w: %s is not empty; confirm a recursive delete to remove it and everything in it", plugin.ErrConflict, path.Base(p))

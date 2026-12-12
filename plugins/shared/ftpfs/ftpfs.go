@@ -246,6 +246,31 @@ func (c *Client) Stat(_ context.Context, p string) (os.FileInfo, error) {
 	return nil, os.ErrNotExist
 }
 
+// Lstat confirms a folder against its parent listing: MLST follows links on
+// some servers, while LIST shows the link itself.
+func (c *Client) Lstat(ctx context.Context, p string) (os.FileInfo, error) {
+	info, err := c.Stat(ctx, p)
+	if err != nil || !info.IsDir() || path.Dir(p) == p {
+		return info, err
+	}
+	c.mu.Lock()
+	entries, err := c.conn.List(path.Dir(p))
+	c.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	return listedEntry(entries, path.Base(p), info), nil
+}
+
+func listedEntry(entries []*ftplib.Entry, name string, fallback os.FileInfo) os.FileInfo {
+	for _, entry := range entries {
+		if entry.Name == name {
+			return ftpInfo{entry: entry}
+		}
+	}
+	return fallback
+}
+
 func (c *Client) Open(_ context.Context, p string) (io.ReadCloser, error) {
 	c.mu.Lock()
 	r, err := c.conn.Retr(p)

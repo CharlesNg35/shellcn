@@ -2,6 +2,7 @@ package filesystem
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/charlesng35/shellcn/sdk/plugin"
@@ -48,5 +49,36 @@ func TestFlagParsesTheSameValuesEverywhere(t *testing.T) {
 		if got := Flag(v); got != want {
 			t.Fatalf("Flag(%q) = %v, want %v", v, got, want)
 		}
+	}
+}
+
+// hidingFS is a server that shows a link to a folder as the folder itself, as
+// Samba does by default.
+type hidingFS struct{ *memFS }
+
+func (h hidingFS) Filesystem() (Client, error) { return h, nil }
+func (hidingFS) MayHideLinks() bool          { return true }
+
+func TestRecursiveDeleteOnlyRemovesEmptyFoldersWhereLinksMayBeHidden(t *testing.T) {
+	h := hidingFS{newMemFS()}
+	h.dirs["/maybe-link"] = true
+	h.files["/maybe-link/keep.txt"] = []byte("k")
+	h.dirs["/empty"] = true
+	h.files["/f.txt"] = []byte("f")
+
+	_, err := op(t, h, "delete", map[string]string{"path": "/maybe-link", "recursive": "1"}, nil)
+	if !errors.Is(err, plugin.ErrConflict) || !strings.Contains(err.Error(), "empty it first") {
+		t.Fatalf("err = %v, want a refusal that explains why", err)
+	}
+	if h.files["/maybe-link/keep.txt"] == nil {
+		t.Fatal("a folder that may be a link was emptied")
+	}
+	for _, p := range []string{"/empty", "/f.txt"} {
+		if _, err := op(t, h, "delete", map[string]string{"path": p, "recursive": "1"}, nil); err != nil {
+			t.Fatalf("delete %s: %v", p, err)
+		}
+	}
+	if h.dirs["/empty"] || h.files["/f.txt"] != nil {
+		t.Fatal("empty folders and files must still delete")
 	}
 }
