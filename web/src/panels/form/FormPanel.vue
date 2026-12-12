@@ -7,6 +7,9 @@ import type { PanelProps } from "../core/types";
 import PanelError from "../shared/PanelError.vue";
 import SkeletonList from "@/components/SkeletonList.vue";
 import SchemaForm from "./SchemaForm.vue";
+import { useUnsavedChangesWarning } from "@/composables/useUnsavedChangesWarning";
+import type { FieldError } from "./collect";
+import { ApiError } from "@/api/client";
 
 const props = defineProps<PanelProps>();
 const emit = defineEmits<{ close: [] }>();
@@ -17,6 +20,13 @@ const schema = ref<Schema | null>(null);
 const loading = ref(true);
 const submitting = ref(false);
 const error = ref<string | null>(null);
+const formRef = ref<{
+  isDirty: () => boolean;
+  markClean: () => void;
+  showErrors: (errors: FieldError[]) => void;
+} | null>(null);
+
+useUnsavedChangesWarning(() => formRef.value?.isDirty() ?? false);
 
 async function load(): Promise<void> {
   if (!props.source) {
@@ -50,6 +60,7 @@ async function submit(value: Record<string, unknown>): Promise<void> {
       formConfig.value?.params ?? props.source?.params ?? {},
       formConfig.value?.submitMethod ?? "PATCH",
     );
+    formRef.value?.markClean();
     const feedback = formConfig.value?.saveToast;
     toast.add({
       severity: feedback?.severity ?? "success",
@@ -61,6 +72,9 @@ async function submit(value: Record<string, unknown>): Promise<void> {
       emit("close");
     }
   } catch (e) {
+    if (e instanceof ApiError && e.fields?.length) {
+      formRef.value?.showErrors(e.fields);
+    }
     toast.add({
       severity: "error",
       summary: "Save failed",
@@ -83,6 +97,7 @@ watch(() => [props.connectionId, props.resource?.uid], load, {
     <PanelError v-else-if="error" :message="error" retryable @retry="load" />
     <SchemaForm
       v-else-if="schema"
+      ref="formRef"
       :schema="schema"
       :submit-label="
         formConfig?.submitLabel ??

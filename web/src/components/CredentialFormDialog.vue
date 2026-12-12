@@ -10,6 +10,7 @@ import { useConnectionsStore } from "../stores/connections";
 import { useNotify } from "../composables/useNotify";
 import { dialogRoot, btnPrimary, btnGhost } from "../primevue/preset";
 import FormField from "../panels/form/FormField.vue";
+import { collectField } from "../panels/form/collect";
 import CredentialProtocolBadges from "./CredentialProtocolBadges.vue";
 import ShareDialog from "./ShareDialog.vue";
 import type {
@@ -163,9 +164,8 @@ function validate(): boolean {
     if (field.secret && secretSet(field) && isBlank(values.value[field.key])) {
       continue;
     }
-    if (field.required && isBlank(values.value[field.key])) {
-      next[field.key] = `${field.label} is required.`;
-    }
+    const [first] = collectField(field, values.value[field.key]).errors;
+    if (first) next[field.key] = first.message;
   }
   errors.value = next;
   return Object.keys(next).length === 0;
@@ -197,9 +197,15 @@ async function save(): Promise<void> {
     }
     emit("update:visible", false);
   } catch (e) {
-    if (e instanceof ApiError && e.status === 400) {
-      notify.error("Could not save credential", e.message);
+    if (e instanceof ApiError && e.fields.length) {
+      errors.value = Object.fromEntries(
+        e.fields.map((f) => [f.field, f.message]),
+      );
     }
+    notify.error(
+      "Could not save credential",
+      e instanceof Error ? e.message : String(e),
+    );
   } finally {
     busy.value = false;
   }
