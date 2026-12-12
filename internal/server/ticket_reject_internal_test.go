@@ -14,8 +14,8 @@ import (
 
 func TestRejectTicketStatus(t *testing.T) {
 	cases := []struct {
-		name string
-		err  error
+		name    string
+		err     error
 		want    int
 		outcome models.AuditResult
 	}{
