@@ -306,6 +306,15 @@ func (c *Client) Chmod(_ context.Context, p string, mode os.FileMode) error {
 	return c.share.Chmod(smbPath(p), mode)
 }
 
+// CheckPath refuses backslashes: the server reads them as separators, so a
+// path ending in a dot and a backslash would reach the share root.
+func (c *Client) CheckPath(p string) error {
+	if strings.ContainsRune(p, '\\') {
+		return fmt.Errorf("%w: SMB paths cannot contain a backslash", plugin.ErrInvalidInput)
+	}
+	return nil
+}
+
 func smbPath(p string) string {
 	p = strings.TrimPrefix(p, "/")
 	if p == "" {

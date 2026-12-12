@@ -1,9 +1,11 @@
 package smb
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/charlesng35/shellcn/plugins/shared/filesystem"
+	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
 func TestClientNeverDeletesThroughAHiddenLink(t *testing.T) {
@@ -21,4 +23,17 @@ func TestClientNeverDeletesThroughAHiddenLink(t *testing.T) {
 	if _, ok := c.(filesystem.ExclusiveWriter); !ok {
 		t.Fatal("SMB creates new files exclusively")
 	}
+}
+
+func TestBackslashPathsAreRefused(t *testing.T) {
+	c := &Client{}
+	for _, p := range []string{"/.\\", "/a\\b"} {
+		if err := c.CheckPath(p); !errors.Is(err, plugin.ErrInvalidInput) {
+			t.Fatalf("CheckPath(%q) = %v", p, err)
+		}
+	}
+	if err := c.CheckPath("/a/b"); err != nil {
+		t.Fatal(err)
+	}
+	var _ filesystem.PathChecker = c
 }

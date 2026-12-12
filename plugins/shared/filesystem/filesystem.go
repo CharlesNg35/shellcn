@@ -76,6 +76,12 @@ type LinkHider interface {
 	MayHideLinks() bool
 }
 
+// PathChecker rejects paths the backend would read differently from the
+// gateway, such as a backslash an SMB server treats as a separator.
+type PathChecker interface {
+	CheckPath(p string) error
+}
+
 // Linker is an optional Client capability that resolves a symlink's target.
 type Linker interface {
 	ReadLink(ctx context.Context, p string) (string, error)
@@ -745,6 +751,11 @@ func deleteTarget(ctx context.Context, fs Client, raw string) (string, error) {
 	p, err := resolveRemotePath(ctx, fs, raw)
 	if err != nil {
 		return "", err
+	}
+	if checker, ok := fs.(PathChecker); ok {
+		if err := checker.CheckPath(p); err != nil {
+			return "", err
+		}
 	}
 	if p == "/" {
 		return "", fmt.Errorf("%w: refusing to delete the root folder", plugin.ErrInvalidInput)
