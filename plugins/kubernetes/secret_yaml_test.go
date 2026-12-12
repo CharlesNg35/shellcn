@@ -141,6 +141,20 @@ func TestSecretYAMLSaveKeepsStoredData(t *testing.T) {
 	}
 }
 
+func TestYAMLSaveRejectsMalformedOriginal(t *testing.T) {
+	f, sess := newFakeSecret(t)
+	mine := strings.Replace(loadSecretYAML(t, sess), "app: db", "app: mine", 1)
+	f.mu.Lock()
+	f.labels = map[string]any{"app": "theirs"}
+	f.mu.Unlock()
+	if _, err := applyYAML(sess, mine, "kind: [unclosed", false); !errors.Is(err, plugin.ErrInvalidInput) {
+		t.Fatalf("malformed original: err = %v, want invalid input", err)
+	}
+	if f.labels["app"] != "theirs" {
+		t.Fatalf("a malformed original skipped the conflict check: %#v", f.labels)
+	}
+}
+
 func TestYAMLSaveConflictsWhenObjectChanged(t *testing.T) {
 	f, sess := newFakeSecret(t)
 	loaded := loadSecretYAML(t, sess)

@@ -195,9 +195,11 @@ func ApplyYAML(rc *plugin.RequestContext) (any, error) {
 		return nil, fmt.Errorf("%w: no manifests found", plugin.ErrInvalidInput)
 	}
 
-	originals, err := decodeManifests(req.Original)
-	if err != nil || req.Force {
-		originals = nil
+	var originals []map[string]any
+	if req.Original != "" && !req.Force {
+		if originals, err = decodeManifests(req.Original); err != nil {
+			return nil, fmt.Errorf("%w: the loaded manifest could not be read: %v", plugin.ErrInvalidInput, err)
+		}
 	}
 	results := make([]map[string]any, 0, len(docs))
 	for _, doc := range docs {
