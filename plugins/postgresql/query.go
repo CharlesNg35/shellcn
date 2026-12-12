@@ -179,7 +179,8 @@ func (c *queryConn) Run(ctx context.Context, statement string, limit int) (sqldb
 			return sqldb.StatementResult{}, pgErr(err)
 		}
 	}
-	if err != nil && !(stopped && ctx.Err() == nil && cancelledByUs(err)) {
+	stoppedAtLimit := stopped && ctx.Err() == nil && cancelledByUs(err)
+	if err != nil && !stoppedAtLimit {
 		return sqldb.StatementResult{}, pgErr(err)
 	}
 	res.ElapsedMS = time.Since(start).Milliseconds()
