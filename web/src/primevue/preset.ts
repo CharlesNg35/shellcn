@@ -628,6 +628,18 @@ export const primeVuePassthrough = {
     separator: "my-1 border-t border-surface-200 dark:border-surface-800",
   },
 
+  contextmenu: {
+    root: cn(overlay, "z-[1100] mt-0 min-w-44"),
+    rootList: "flex flex-col gap-0.5 outline-none",
+    item: "group",
+    itemContent:
+      "flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-surface-700 transition-colors hover:bg-surface-100 group-data-[p-focused=true]:bg-surface-100 dark:text-surface-200 dark:hover:bg-surface-800 dark:group-data-[p-focused=true]:bg-surface-800",
+    itemLink: "flex min-w-0 flex-1 items-center gap-2",
+    itemIcon: "h-3.5 w-3.5 shrink-0 text-surface-500",
+    itemLabel: "min-w-0 flex-1 truncate",
+    separator: "my-1 border-t border-surface-200 dark:border-surface-800",
+  },
+
   selectbutton: {
     // overflow-hidden clips a checked option's background to the rounded border so
     // it can't bleed past the control's edge.

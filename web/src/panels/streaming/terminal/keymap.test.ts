@@ -1,0 +1,90 @@
+import { describe, expect, it } from "vitest";
+import {
+  isMacPlatform,
+  shortcutLabel,
+  TerminalCommand,
+  terminalShortcut,
+} from "./keymap";
+
+function key(
+  code: string,
+  mods: Partial<
+    Record<"ctrlKey" | "shiftKey" | "altKey" | "metaKey", boolean>
+  > = {},
+  type = "keydown",
+) {
+  return {
+    type,
+    code,
+    ctrlKey: false,
+    shiftKey: false,
+    altKey: false,
+    metaKey: false,
+    ...mods,
+  };
+}
+
+describe("terminalShortcut", () => {
+  it("leaves bare Ctrl chords to the shell", () => {
+    for (const code of ["KeyF", "KeyC", "KeyV", "KeyK", "Minus", "Equal"]) {
+      expect(terminalShortcut(key(code, { ctrlKey: true }), false)).toBeNull();
+    }
+  });
+
+  it("claims Ctrl+Shift chords on Linux and Windows", () => {
+    const ctrlShift = { ctrlKey: true, shiftKey: true };
+    expect(terminalShortcut(key("KeyF", ctrlShift), false)).toBe(
+      TerminalCommand.Find,
+    );
+    expect(terminalShortcut(key("KeyC", ctrlShift), false)).toBe(
+      TerminalCommand.Copy,
+    );
+    expect(terminalShortcut(key("KeyV", ctrlShift), false)).toBe(
+      TerminalCommand.Paste,
+    );
+    expect(terminalShortcut(key("Equal", ctrlShift), false)).toBe(
+      TerminalCommand.ZoomIn,
+    );
+    expect(terminalShortcut(key("Minus", ctrlShift), false)).toBe(
+      TerminalCommand.ZoomOut,
+    );
+    expect(terminalShortcut(key("Digit0", ctrlShift), false)).toBe(
+      TerminalCommand.ZoomReset,
+    );
+  });
+
+  it("uses Cmd on macOS and leaves native copy/paste alone", () => {
+    expect(terminalShortcut(key("KeyF", { metaKey: true }), true)).toBe(
+      TerminalCommand.Find,
+    );
+    expect(terminalShortcut(key("KeyK", { metaKey: true }), true)).toBe(
+      TerminalCommand.Clear,
+    );
+    expect(terminalShortcut(key("KeyC", { metaKey: true }), true)).toBeNull();
+    expect(terminalShortcut(key("KeyV", { metaKey: true }), true)).toBeNull();
+    expect(terminalShortcut(key("KeyF", { ctrlKey: true }), true)).toBeNull();
+  });
+
+  it("ignores keyup, Alt chords and unbound keys", () => {
+    const ctrlShift = { ctrlKey: true, shiftKey: true };
+    expect(terminalShortcut(key("KeyF", ctrlShift, "keyup"), false)).toBeNull();
+    expect(
+      terminalShortcut(key("KeyF", { ...ctrlShift, altKey: true }), false),
+    ).toBeNull();
+    expect(terminalShortcut(key("KeyQ", ctrlShift), false)).toBeNull();
+  });
+});
+
+describe("shortcut labels and platform", () => {
+  it("formats per platform", () => {
+    expect(shortcutLabel(TerminalCommand.Find, false)).toBe("Ctrl+Shift+F");
+    expect(shortcutLabel(TerminalCommand.Find, true)).toBe("⌘F");
+  });
+
+  it("detects macOS", () => {
+    expect(isMacPlatform({ platform: "MacIntel", userAgent: "" })).toBe(true);
+    expect(isMacPlatform({ platform: "Linux x86_64", userAgent: "" })).toBe(
+      false,
+    );
+  });
+});

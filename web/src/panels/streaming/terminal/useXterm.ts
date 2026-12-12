@@ -1,0 +1,182 @@
+import {
+  onActivated,
+  onBeforeUnmount,
+  onDeactivated,
+  ref,
+  shallowRef,
+  watch,
+  type Ref,
+} from "vue";
+import { useDebounceFn, useResizeObserver } from "@vueuse/core";
+import type { IDisposable, Terminal } from "@xterm/xterm";
+import type { FitAddon } from "@xterm/addon-fit";
+import type { TerminalOutput } from "./flowControl";
+import { terminalLogger } from "./logger";
+import { TERMINAL_FONT_FAMILY, terminalTheme } from "./themes";
+import { acquireWebglContext, releaseWebglContext } from "./webglBudget";
+
+export const TERMINAL_SCROLLBACK = 10_000;
+
+export interface XtermOptions {
+  container: Ref<HTMLElement | null>;
+  output: TerminalOutput;
+  fontSize: Ref<number>;
+  dark: Ref<boolean>;
+  screenReaderMode: Ref<boolean>;
+  onData: (data: string) => void;
+  // Return false to keep a key event from the terminal (and the remote shell).
+  onKey: (event: KeyboardEvent) => boolean;
+  onResize: (cols: number, rows: number) => void;
+  onSelection?: (text: string) => void;
+}
+
+// useXterm owns one xterm instance for a component: lazy engine load, a guard
+// against unmounting mid-load, fit-to-container, theme/font/a11y options, and a
+// WebGL renderer granted only while the terminal is active.
+export function useXterm(options: XtermOptions) {
+  const term = shallowRef<Terminal | null>(null);
+  const loading = ref(true);
+  const failed = ref(false);
+  let fit: FitAddon | null = null;
+  let webgl: IDisposable | null = null;
+  let webglLoading = false;
+  let alive = true;
+  let active = true;
+  const subscriptions: IDisposable[] = [];
+
+  function measurable(): boolean {
+    const el = options.container.value;
+    return !!el && el.clientWidth > 0 && el.clientHeight > 0;
+  }
+
+  function fitNow(): void {
+    if (!fit || !term.value || !measurable()) return;
+    try {
+      fit.fit();
+    } catch {
+      /* renderer not ready to measure yet */
+    }
+  }
+  const scheduleFit = useDebounceFn(fitNow, 80);
+  useResizeObserver(options.container, () => void scheduleFit());
+
+  async function enableWebgl(): Promise<void> {
+    if (!alive || !active || webgl || webglLoading || !term.value) return;
+    if (!acquireWebglContext()) return;
+    webglLoading = true;
+    try {
+      const { WebglAddon } = await import("@xterm/addon-webgl");
+      if (!alive || !active || !term.value) {
+        releaseWebglContext();
+        return;
+      }
+      const addon = new WebglAddon();
+      addon.onContextLoss(() => disableWebgl());
+      term.value.loadAddon(addon);
+      webgl = addon;
+    } catch {
+      releaseWebglContext();
+    } finally {
+      webglLoading = false;
+    }
+  }
+
+  function disableWebgl(): void {
+    if (!webgl) return;
+    const addon = webgl;
+    webgl = null;
+    try {
+      addon.dispose();
+    } catch {
+      /* already disposed by a context loss */
+    }
+    releaseWebglContext();
+  }
+
+  async function mount(): Promise<void> {
+    failed.value = false;
+    loading.value = true;
+    try {
+      const [{ Terminal }, { FitAddon }, { WebLinksAddon }] = await Promise.all(
+        [
+          import("@xterm/xterm"),
+          import("@xterm/addon-fit"),
+          import("@xterm/addon-web-links"),
+          import("@xterm/xterm/css/xterm.css"),
+        ],
+      );
+      const el = options.container.value;
+      if (!alive || !el) return;
+      const t = new Terminal({
+        allowProposedApi: true,
+        cursorBlink: true,
+        fontFamily: TERMINAL_FONT_FAMILY,
+        fontSize: options.fontSize.value,
+        logger: terminalLogger,
+        scrollback: TERMINAL_SCROLLBACK,
+        screenReaderMode: options.screenReaderMode.value,
+        theme: terminalTheme(options.dark.value),
+      });
+      const fitAddon = new FitAddon();
+      t.loadAddon(fitAddon);
+      t.loadAddon(new WebLinksAddon());
+      t.attachCustomKeyEventHandler(options.onKey);
+      subscriptions.push(
+        t.onData(options.onData),
+        t.onResize(({ cols, rows }) => options.onResize(cols, rows)),
+        t.onSelectionChange(() => options.onSelection?.(t.getSelection())),
+      );
+      t.open(el);
+      term.value = t;
+      fit = fitAddon;
+      fitNow();
+      options.output.attach(t);
+      void enableWebgl();
+    } catch {
+      teardown();
+      failed.value = true;
+    } finally {
+      loading.value = false;
+    }
+  }
+
+  function teardown(): void {
+    for (const sub of subscriptions.splice(0)) sub.dispose();
+    disableWebgl();
+    try {
+      term.value?.dispose();
+    } catch {
+      /* already disposed */
+    }
+    term.value = null;
+    fit = null;
+  }
+
+  watch(options.fontSize, (size) => {
+    if (!term.value) return;
+    term.value.options.fontSize = size;
+    fitNow();
+  });
+  watch(options.dark, (dark) => {
+    if (term.value) term.value.options.theme = terminalTheme(dark);
+  });
+  watch(options.screenReaderMode, (enabled) => {
+    if (term.value) term.value.options.screenReaderMode = enabled;
+  });
+
+  onActivated(() => {
+    active = true;
+    void enableWebgl();
+    fitNow();
+  });
+  onDeactivated(() => {
+    active = false;
+    disableWebgl();
+  });
+  onBeforeUnmount(() => {
+    alive = false;
+    teardown();
+  });
+
+  return { term, loading, failed, mount, fit: fitNow };
+}
