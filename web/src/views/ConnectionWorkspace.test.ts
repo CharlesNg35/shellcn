@@ -3,7 +3,15 @@ import { defineComponent, nextTick } from "vue";
 import { mount, flushPromises } from "@vue/test-utils";
 import { createMemoryHistory, createRouter } from "vue-router";
 import { createPinia, setActivePinia } from "pinia";
-import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import {
+  describe,
+  it,
+  expect,
+  beforeEach,
+  afterEach,
+  afterAll,
+  vi,
+} from "vitest";
 import { installFetch } from "../test/fetchMock";
 import { channelKey } from "../api/dataSource";
 import { closeScope, useCloseGuardsStore } from "../stores/closeGuards";
@@ -147,6 +155,10 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
 });
+
+// PrimeVue TabList measures its ink bar 150 ms after mounting; let that timer
+// run while the DOM environment still exists.
+afterAll(() => new Promise((resolve) => setTimeout(resolve, 200)));
 
 describe("ConnectionWorkspace", () => {
   it("centers the workspace loading state", async () => {
