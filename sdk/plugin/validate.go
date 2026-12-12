@@ -996,7 +996,7 @@ func validateWebProxyConfig(ctx string, c WebProxyConfig, add func(string, ...an
 	seen := map[WebProxyCapability]bool{}
 	for i, capability := range c.Capabilities {
 		switch capability {
-		case WebProxyCapabilityClipboard, WebProxyCapabilityDownloads, WebProxyCapabilityFullscreen, WebProxyCapabilityPopups, WebProxyCapabilitySameOrigin:
+		case WebProxyCapabilityClipboard, WebProxyCapabilityDownloads, WebProxyCapabilityFullscreen, WebProxyCapabilityPopups:
 		default:
 			add("%s capabilities[%d] %q is not supported", ctx, i, capability)
 			continue

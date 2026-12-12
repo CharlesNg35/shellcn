@@ -175,6 +175,7 @@ func (s *Server) handleConnectionProxy(w http.ResponseWriter, r *http.Request) {
 		writeError(w, s.deps.Logger, err)
 		return
 	}
+	setProxyIsolation(w, r, connProxyPrefix(conn.ID))
 	if s.proxyIfRemoteLeaseHolder(w, r, conn, user.ID) {
 		return
 	}

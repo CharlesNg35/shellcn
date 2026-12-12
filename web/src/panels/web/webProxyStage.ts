@@ -151,7 +151,6 @@ export function webProxySandboxPolicy(config: WebProxyPanelConfig): string {
   if (hasCapability(config, "downloads")) tokens.push("allow-downloads");
   if (hasCapability(config, "popups"))
     tokens.push("allow-popups", "allow-popups-to-escape-sandbox");
-  if (hasCapability(config, "same_origin")) tokens.push("allow-same-origin");
   return tokens.join(" ");
 }
 

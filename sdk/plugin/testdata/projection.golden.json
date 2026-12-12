@@ -2137,8 +2137,7 @@
               "clipboard",
               "downloads",
               "fullscreen",
-              "popups",
-              "same_origin"
+              "popups"
             ]
           }
         },

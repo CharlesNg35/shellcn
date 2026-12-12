@@ -457,9 +457,6 @@ const (
 	WebProxyCapabilityDownloads  WebProxyCapability = "downloads"
 	WebProxyCapabilityFullscreen WebProxyCapability = "fullscreen"
 	WebProxyCapabilityPopups     WebProxyCapability = "popups"
-	// WebProxyCapabilitySameOrigin lets the embedded page keep a non-opaque
-	// origin. Only enable it for trusted, connection-owned surfaces.
-	WebProxyCapabilitySameOrigin WebProxyCapability = "same_origin"
 )
 
 // WebProxyConfig embeds the connection-scoped HTTP proxy as a panel.

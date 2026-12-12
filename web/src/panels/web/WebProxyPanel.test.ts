@@ -68,7 +68,6 @@ describe("WebProxyPanel", () => {
         "downloads",
         "fullscreen",
         "popups",
-        "same_origin",
       ],
       ariaLabel: "Workspace",
     });
@@ -77,7 +76,7 @@ describe("WebProxyPanel", () => {
     const iframe = document.body.querySelector("iframe");
     expect(iframe?.getAttribute("sandbox")).toContain("allow-downloads");
     expect(iframe?.getAttribute("sandbox")).toContain("allow-popups");
-    expect(iframe?.getAttribute("sandbox")).toContain("allow-same-origin");
+    expect(iframe?.getAttribute("sandbox")).not.toContain("allow-same-origin");
     expect(iframe?.getAttribute("allow")).toBe(
       "clipboard-read; clipboard-write; fullscreen",
     );

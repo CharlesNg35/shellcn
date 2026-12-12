@@ -505,7 +505,6 @@ export const WebProxyCapability = {
   Downloads: "downloads",
   Fullscreen: "fullscreen",
   Popups: "popups",
-  SameOrigin: "same_origin",
 } as const;
 export type WebProxyCapability =
   (typeof WebProxyCapability)[keyof typeof WebProxyCapability];

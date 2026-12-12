@@ -386,7 +386,7 @@ func PanelConfigSchemas() PanelConfigSchemaMap {
 			Type: "object",
 			Properties: props(
 				prop("path", stringProp()),
-				prop("capabilities", array(enum("clipboard", "downloads", "fullscreen", "popups", "same_origin"))),
+				prop("capabilities", array(enum("clipboard", "downloads", "fullscreen", "popups"))),
 				prop("openExternal", boolProp()),
 				prop("inlineToolbar", boolProp()),
 				prop("ariaLabel", stringProp()),
