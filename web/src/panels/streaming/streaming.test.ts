@@ -2797,3 +2797,140 @@ describe("streaming stub panels", () => {
     w.unmount();
   });
 });
+
+describe("query editor results", () => {
+  const sqlProps = {
+    connectionId: "c1",
+    source: {
+      routeId: "postgresql.query",
+      method: "WS" as const,
+      params: { database: "shop" },
+    },
+    config: { cancelRouteId: "postgresql.query.cancel" },
+  };
+
+  async function runQuery(w: ReturnType<typeof mount>, ws: FakeWS) {
+    await flushPromises();
+    await w
+      .findAll("button")
+      .find((button) => button.text().includes("Execute"))!
+      .trigger("click");
+    await flushPromises();
+    return JSON.parse(ws.sent.at(-1)!) as { requestId: string };
+  }
+
+  it("gives each editor its own stream and closes it on unmount", async () => {
+    const a = mount(QueryEditorPanel, { props: sqlProps });
+    const b = mount(QueryEditorPanel, { props: sqlProps });
+    await flushPromises();
+    expect(FakeWS.instances).toHaveLength(2);
+    a.unmount();
+    expect(FakeWS.instances[0].closed).toBe(true);
+    expect(FakeWS.instances[1].closed).toBe(false);
+    b.unmount();
+  });
+
+  it("correlates frames by requestId and cancels only its own request", async () => {
+    const posts: unknown[] = [];
+    installFetch((url, init) => {
+      if (url.includes("/tickets"))
+        return { status: 201, body: { ticket: "t1" } };
+      if (init?.method === "POST") posts.push(JSON.parse(init.body as string));
+      return { body: { ok: true } };
+    });
+    mockCodeMirror.value = "select pg_sleep(10)";
+    const w = mount(QueryEditorPanel, { props: sqlProps });
+    await flushPromises();
+    const ws = FakeWS.instances[0];
+    ws.emit("open");
+    const { requestId } = await runQuery(w, ws);
+    expect(requestId).toBeTruthy();
+
+    ws.emit("message", {
+      data: JSON.stringify({
+        requestId: "someone-else",
+        columns: ["x"],
+        rows: [["stale"]],
+      }),
+    });
+    await flushPromises();
+    expect(w.text()).not.toContain("stale");
+
+    await w
+      .findAll("button")
+      .find((button) => button.text().includes("Cancel"))!
+      .trigger("click");
+    await flushPromises();
+    expect(posts).toContainEqual({ requestId });
+
+    ws.emit("message", {
+      data: JSON.stringify({
+        requestId,
+        error: "query cancelled",
+        statementIndex: 0,
+      }),
+    });
+    await flushPromises();
+    expect(w.text()).toContain("Statement 1: query cancelled");
+    w.unmount();
+  });
+
+  it("hides Cancel when the stream has no cancel route", async () => {
+    mockCodeMirror.value = '{"ping":1}';
+    const w = mount(QueryEditorPanel, {
+      props: { ...sqlProps, config: {} },
+    });
+    await flushPromises();
+    FakeWS.instances[0].emit("open");
+    await runQuery(w, FakeWS.instances[0]);
+    expect(
+      w.findAll("button").some((button) => button.text().includes("Cancel")),
+    ).toBe(false);
+    w.unmount();
+  });
+
+  it("shows types, NULL, truncation and every statement result", async () => {
+    mockCodeMirror.value = "select 1; select 2";
+    const w = mount(QueryEditorPanel, { props: sqlProps });
+    await flushPromises();
+    const ws = FakeWS.instances[0];
+    ws.emit("open");
+    const { requestId } = await runQuery(w, ws);
+    ws.emit("message", {
+      data: JSON.stringify({
+        requestId,
+        statements: [
+          {
+            statement: "update t",
+            columns: [],
+            rows: [],
+            commandTag: "UPDATE 2",
+          },
+          {
+            statement: "select",
+            columns: ["id", "note", "word"],
+            columnTypes: ["int8", "text", "text"],
+            rows: [
+              ["9007199254740993", null, "NULL"],
+              ["2", "", "x"],
+            ],
+            truncated: true,
+            rowLimit: 2,
+          },
+        ],
+      }),
+    });
+    await flushPromises();
+
+    expect(w.findAll('[data-test="query-statement-tab"]')).toHaveLength(2);
+    expect(w.find('[data-test="query-result-limited"]').text()).toContain(
+      "first 2 rows",
+    );
+    expect(
+      w.findAll('[data-test="query-column-type"]').map((t) => t.text()),
+    ).toEqual(["int8", "text", "text"]);
+    expect(w.findAll('[data-test="query-cell-null"]')).toHaveLength(1);
+    expect(w.text()).toContain("9007199254740993");
+    w.unmount();
+  });
+});
