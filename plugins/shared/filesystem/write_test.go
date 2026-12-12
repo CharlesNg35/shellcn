@@ -208,3 +208,41 @@ func TestRecursiveDeleteHasNoEntryCap(t *testing.T) {
 		t.Fatalf("left %v", fileNames(m.files))
 	}
 }
+
+// foldFS is a case-insensitive share: any spelling of a name finds the entry.
+type foldFS struct{ *memFS }
+
+func (f foldFS) Filesystem() (Client, error) { return f, nil }
+
+func (f foldFS) Stat(ctx context.Context, p string) (os.FileInfo, error) {
+	for name := range f.files {
+		if strings.EqualFold(name, p) {
+			return f.memFS.Stat(ctx, name)
+		}
+	}
+	return f.memFS.Stat(ctx, p)
+}
+
+func TestCaseOnlyRenameNeverReplacesADifferentFile(t *testing.T) {
+	m := newMemFS()
+	m.files["/a"] = []byte("lower")
+	m.files["/A"] = []byte("upper")
+	_, err := op(t, m, "rename", map[string]string{"path": "/a"}, map[string]any{"name": "A"})
+	if !errors.Is(err, plugin.ErrConflict) {
+		t.Fatalf("err = %v, want a conflict", err)
+	}
+	if string(m.files["/A"]) != "upper" || string(m.files["/a"]) != "lower" {
+		t.Fatal("a case-only rename replaced another file")
+	}
+}
+
+func TestCaseOnlyRenameWorksOnCaseInsensitiveShares(t *testing.T) {
+	f := foldFS{newMemFS()}
+	f.files["/report.txt"] = []byte("r")
+	if _, err := op(t, f, "rename", map[string]string{"path": "/report.txt"}, map[string]any{"name": "Report.txt"}); err != nil {
+		t.Fatal(err)
+	}
+	if string(f.files["/Report.txt"]) != "r" {
+		t.Fatalf("files = %v", fileNames(f.files))
+	}
+}

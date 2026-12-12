@@ -629,18 +629,41 @@ func (h handlers) renameEntry(rc *plugin.RequestContext) (any, error) {
 		return nil, err
 	}
 	target := joinRemote(path.Dir(p), name)
-	// A case-only rename finds the source itself on case-insensitive shares.
-	if !strings.EqualFold(name, path.Base(p)) {
-		if existing, err := lookup(rc.Ctx, fs, target); err != nil {
-			return nil, err
-		} else if existing != nil {
-			return nil, fmt.Errorf("%w: %s already exists in %s", plugin.ErrConflict, name, path.Dir(p))
-		}
+	taken, err := renameTargetTaken(rc.Ctx, fs, p, name)
+	if err != nil {
+		return nil, err
+	}
+	if taken {
+		return nil, fmt.Errorf("%w: %s already exists in %s", plugin.ErrConflict, name, path.Dir(p))
 	}
 	if err := fs.Rename(rc.Ctx, p, target); err != nil {
 		return nil, mapClientError(fs, err)
 	}
 	return map[string]bool{"ok": true}, nil
+}
+
+// renameTargetTaken reports whether another entry already holds name. On a
+// case-insensitive share a case-only rename finds the source itself, so those
+// look for the exact spelling in the parent listing instead.
+func renameTargetTaken(ctx context.Context, fs Client, src, name string) (bool, error) {
+	dir, base := path.Dir(src), path.Base(src)
+	if name == base {
+		return false, nil
+	}
+	if !strings.EqualFold(name, base) {
+		existing, err := lookup(ctx, fs, joinRemote(dir, name))
+		return existing != nil, err
+	}
+	entries, err := fs.ReadDir(ctx, dir)
+	if err != nil {
+		return false, mapClientError(fs, err)
+	}
+	for _, entry := range entries {
+		if entry.Name() == name {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func (h handlers) deleteEntry(rc *plugin.RequestContext) (any, error) {
