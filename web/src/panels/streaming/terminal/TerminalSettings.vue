@@ -49,15 +49,14 @@ const shortcuts = computed(() => [
     keys: props.mac ? "⌘V" : shortcutLabel(TerminalCommand.Paste, props.mac),
   },
   { label: "Clear", keys: shortcutLabel(TerminalCommand.Clear, props.mac) },
+  { label: "Zoom in", keys: shortcutLabel(TerminalCommand.ZoomIn, props.mac) },
   {
-    label: "Zoom in / out / reset",
-    keys: [
-      TerminalCommand.ZoomIn,
-      TerminalCommand.ZoomOut,
-      TerminalCommand.ZoomReset,
-    ]
-      .map((c) => shortcutLabel(c, props.mac))
-      .join("  "),
+    label: "Zoom out",
+    keys: shortcutLabel(TerminalCommand.ZoomOut, props.mac),
+  },
+  {
+    label: "Reset zoom",
+    keys: shortcutLabel(TerminalCommand.ZoomReset, props.mac),
   },
 ]);
 </script>

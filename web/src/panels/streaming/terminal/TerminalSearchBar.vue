@@ -66,7 +66,7 @@ defineExpose({ focus });
     />
     <span
       :class="[
-        'min-w-16 px-1 text-center text-[11px] tabular-nums',
+        'w-24 shrink-0 truncate px-1 text-center text-[11px] tabular-nums',
         invalid
           ? 'text-red-600 dark:text-red-400'
           : 'text-surface-500 dark:text-surface-400',

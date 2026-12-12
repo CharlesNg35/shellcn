@@ -28,6 +28,7 @@ const mockTerminal = vi.hoisted(() => ({
   writes: [] as string[],
   failOpen: false,
   disposed: 0,
+  clearedSelections: 0,
   instances: [] as Array<{
     unicode: { activeVersion: string };
     addons: unknown[];
@@ -76,6 +77,9 @@ vi.mock("@xterm/xterm", () => ({
     }
     focus() {}
     clear() {}
+    clearSelection() {
+      mockTerminal.clearedSelections += 1;
+    }
     reset() {}
     dispose() {
       mockTerminal.disposed += 1;
@@ -2170,7 +2174,9 @@ describe("streaming stub panels", () => {
     ).toBe("true");
 
     await w.get('button[aria-label="Use regular expression"]').trigger("click");
+    const cleared = mockTerminal.clearedSelections;
     await w.get('[aria-label="Find in terminal"]').setValue("err(or");
+    expect(mockTerminal.clearedSelections).toBeGreaterThan(cleared);
     expect(search.findNext).not.toHaveBeenCalledWith(
       "err(or",
       expect.anything(),

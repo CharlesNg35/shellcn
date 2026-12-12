@@ -74,6 +74,8 @@ export function useTerminalSearch(
     if (!addon) return;
     if (!query.value || invalid.value) {
       addon.clearDecorations();
+      // The last match stays selected otherwise, as if it still matched.
+      term.value?.clearSelection();
       matches.value = { current: 0, total: 0 };
       return;
     }
