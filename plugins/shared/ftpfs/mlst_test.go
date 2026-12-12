@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"context"
 	"errors"
-	"io"
 	"fmt"
 	"net"
 	"net/http"
@@ -195,12 +194,6 @@ func TestARefusedUploadIsAPermissionErrorWhileAMissingFileStaysNotFound(t *testi
 		t.Fatalf("err = %v, want the server's reason", err)
 	}
 	_, err = c.Open(context.Background(), "/gone.txt")
-	if err == nil {
-		rc, _ := c.Open(context.Background(), "/gone.txt")
-		if rc != nil {
-			_, err = io.ReadAll(rc)
-		}
-	}
 	if !errors.Is(c.MapError(err), plugin.ErrNotFound) {
 		t.Fatalf("a missing file = %v, want not found", c.MapError(err))
 	}
