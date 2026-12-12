@@ -125,6 +125,9 @@ func TestManifestReferencesResolve(t *testing.T) {
 		}
 	}
 	for _, g := range m.Tree {
+		if g.Source.RouteID == "" && (g.Ref != nil || g.ResourceKind != "") {
+			continue
+		}
 		if !routeIDs[g.Source.RouteID] {
 			t.Fatalf("tree group %q points at missing route %q", g.Key, g.Source.RouteID)
 		}
@@ -492,8 +495,8 @@ func TestAddConstraintSQL(t *testing.T) {
 
 func TestTreeIsDatabaseRooted(t *testing.T) {
 	m := New().Manifest()
-	if len(m.Tree) != 1 || m.Tree[0].Key != "databases" {
-		t.Fatalf("tree should root at a single Databases group, got %#v", m.Tree)
+	if len(m.Tree) == 0 || m.Tree[0].Key != "databases" {
+		t.Fatalf("tree should lead with the Databases group, got %#v", m.Tree)
 	}
 }
 

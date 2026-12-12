@@ -229,7 +229,7 @@ func overview(rc *plugin.RequestContext) (any, error) {
 	defer sr.Close()
 	ctx, cancel := commandContext(rc.Ctx, sr.session)
 	defer cancel()
-	info, err := sr.client.Info(ctx, "server", "clients", "memory", "stats", "keyspace").Result()
+	info, err := sr.client.Info(ctx, "server", "replication", "clients", "memory", "stats", "keyspace").Result()
 	if err != nil {
 		return nil, redisErr(err)
 	}

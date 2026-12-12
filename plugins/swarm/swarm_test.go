@@ -137,6 +137,14 @@ func TestRoutesAgainstFakeSwarmDaemon(t *testing.T) {
 		t.Fatalf("service row unexpected: %+v", svc.Items)
 	}
 
+	overview, err := serviceOverview(rc(map[string]string{"id": "svc1"}))
+	if err != nil {
+		t.Fatalf("service overview: %v", err)
+	}
+	if got := overview.(dockerengine.Row)["replicas"]; got != "2/3" {
+		t.Fatalf("service overview replicas = %v, want the live 2/3 the list shows", got)
+	}
+
 	nodes, err := listNodes(rc(nil))
 	if err != nil {
 		t.Fatalf("list nodes: %v", err)
@@ -327,18 +335,13 @@ func fakeSwarmDaemon(t *testing.T) *httptest.Server {
 			w.Header().Set("Api-Version", "1.54")
 			_, _ = w.Write([]byte("OK"))
 		case "/services":
-			_ = json.NewEncoder(w).Encode([]map[string]any{{
-				"ID":        "svc1",
-				"CreatedAt": "2024-01-01T00:00:00Z",
-				"Spec": map[string]any{
-					"Name":         "web",
-					"Labels":       map[string]string{"com.docker.stack.namespace": "demo"},
-					"Mode":         map[string]any{"Replicated": map[string]any{"Replicas": 3}},
-					"TaskTemplate": map[string]any{"ContainerSpec": map[string]any{"Image": "nginx:latest@sha256:abc"}},
-				},
-				"Endpoint":      map[string]any{"Ports": []map[string]any{{"Protocol": "tcp", "TargetPort": 80, "PublishedPort": 8080}}},
-				"ServiceStatus": map[string]any{"RunningTasks": 2, "DesiredTasks": 3},
-			}})
+			svc := fakeService()
+			if r.URL.Query().Get("status") == "1" || r.URL.Query().Get("status") == "true" {
+				svc["ServiceStatus"] = map[string]any{"RunningTasks": 2, "DesiredTasks": 3}
+			}
+			_ = json.NewEncoder(w).Encode([]map[string]any{svc})
+		case "/services/svc1":
+			_ = json.NewEncoder(w).Encode(fakeService())
 		case "/nodes":
 			_ = json.NewEncoder(w).Encode([]map[string]any{{
 				"ID":        "node1",
@@ -370,6 +373,22 @@ func fakeSwarmDaemon(t *testing.T) *httptest.Server {
 		}
 	})
 	return httptest.NewServer(h)
+}
+
+// fakeService mirrors the daemon: inspect never carries ServiceStatus, only
+// a list with status=true does.
+func fakeService() map[string]any {
+	return map[string]any{
+		"ID":        "svc1",
+		"CreatedAt": "2024-01-01T00:00:00Z",
+		"Spec": map[string]any{
+			"Name":         "web",
+			"Labels":       map[string]string{"com.docker.stack.namespace": "demo"},
+			"Mode":         map[string]any{"Replicated": map[string]any{"Replicas": 3}},
+			"TaskTemplate": map[string]any{"ContainerSpec": map[string]any{"Image": "nginx:latest@sha256:abc"}},
+		},
+		"Endpoint": map[string]any{"Ports": []map[string]any{{"Protocol": "tcp", "TargetPort": 80, "PublishedPort": 8080}}},
+	}
 }
 
 type directNet struct{}
