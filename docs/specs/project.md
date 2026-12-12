@@ -487,16 +487,23 @@ Kubernetes YAML compares the cleaned manifest, which ignores `status` and
 canonical Extended JSON, so added fields and numeric type changes count as changes,
 and it replaces only while the whole document still equals the loaded one.
 
-*Query editor sessions.* Each `query_editor` tab pins one database connection.
-These connections belong to the plugin session: `Session.Close` closes them all and
-refuses new ones, which ends the tab's stream. This covers disconnect, a config or
-credential change, and a read-only toggle. Result and error frames carry
-`inTransaction` when the tab left a transaction open. The editor then shows an
-"Open transaction" tag, asks before disconnecting, warns when the tab closes or its
-stream drops (the server rolls the transaction back), and never auto-evicts that
-connection session. In read-only mode, PostgreSQL runs each request inside
-`BEGIN READ ONLY … ROLLBACK` and rejects transaction-control statements. Cancel
-routes need the `requestId` of the request to stop.
+*Query editor sessions.* Each `query_editor` tab pins one database connection,
+used and closed only by the tab's own stream, since database connections are not
+safe for concurrent use. `Session.Close` cancels the running request and ends every
+editor stream, and each stream then closes its connection. A closed session refuses
+new connections. This covers disconnect, a config or credential change, and a
+read-only toggle. Result and error frames carry `inTransaction` when the tab left a
+transaction open; MySQL also counts statements run with autocommit off and XA
+transactions, and clears the flag after a deadlock rollback. The editor then shows
+an "Open transaction" tag, asks before disconnecting or closing its tab, warns when
+its stream drops (the server rolls the transaction back), and never auto-evicts
+that connection session. Any panel can hold its tab open the same way with
+`useCloseGuard`. In read-only mode, PostgreSQL runs each statement inside its own
+`BEGIN READ ONLY … ROLLBACK`, then releases session advisory locks, and rejects
+transaction-control statements. The row limit stops a read on the server: inside
+the tab's own read-only transaction directly, and inside a user transaction under
+a savepoint. A writing statement is never stopped. Cancel routes need the
+`requestId` of the request to stop.
 
 `canvas` uses a JSON wire protocol via typed SDK structs (`sdk/plugin/canvas`) with
 `ScaleMode` (`resize`/`fit`/`scroll`). `PanelWasm` declares `WasmConfig` (not
