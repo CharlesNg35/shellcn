@@ -124,6 +124,9 @@ type queryConn struct {
 	// the session's autocommit setting.
 	inTx       bool
 	autocommit bool
+	// readOnly sessions are the only ones a row-limit KILL QUERY may stop:
+	// elsewhere a procedure could have writes left to run.
+	readOnly bool
 }
 
 func (c *queryConn) InTransaction() bool { return c.inTx }
@@ -151,7 +154,7 @@ func (s *Session) openQueryConn(ctx context.Context, database string) (*queryCon
 		_ = db.Close()
 		return nil, mysqlErr(err)
 	}
-	c := &queryConn{db: db, conn: conn, connector: connector}
+	c := &queryConn{db: db, conn: conn, connector: connector, readOnly: s.opts.ReadOnly}
 	setup := []string{}
 	if s.opts.ReadOnly {
 		setup = append(setup, "SET SESSION TRANSACTION READ ONLY")
@@ -244,8 +247,10 @@ func (c *queryConn) Run(ctx context.Context, statement string, limit int) (sqldb
 	for rows.Next() {
 		if len(out.Rows) >= limit {
 			out.Truncated = true
-			limitStop = true
-			stop()
+			if c.readOnly {
+				limitStop = true
+				stop()
+			}
 			break
 		}
 		values, err := scanTypedValues(rows, columns, out.ColumnTypes)

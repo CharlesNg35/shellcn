@@ -101,7 +101,7 @@ func queryStream(rc *plugin.RequestContext, client plugin.ClientStream) error {
 type queryConn struct {
 	conn *pgx.Conn
 	// ownTx is set while a statement runs in the read-only transaction this
-	// connection opened itself, which a row-limit cancel may abort.
+	// connection opened itself, the only place a row-limit cancel is safe.
 	ownTx bool
 }
 
@@ -150,35 +150,15 @@ func (c *queryConn) Close() error {
 	return c.conn.Close(ctx)
 }
 
-const limitSavepoint = "shellcn_row_limit"
-
-// Run streams at most limit rows. Past the limit a read-only statement is
-// cancelled server-side instead of draining the rest. Inside the user's own
-// transaction it runs under a savepoint, so the cancel only rolls back to it.
-// A writing statement is never cancelled: that would undo its changes.
+// Run streams at most limit rows. Past the limit, a statement in the
+// connection's own read-only transaction is cancelled server-side: the server
+// guarantees it wrote nothing. Any other statement is drained, because a
+// function it calls may write and a cancel would undo that.
 func (c *queryConn) Run(ctx context.Context, statement string, limit int) (sqldb.StatementResult, error) {
 	start := time.Now()
 	stmtCtx, stop := context.WithCancel(ctx)
 	defer stop()
-	canStop := sqldb.Classify(sqldb.PostgresSyntax, statement).ReadOnly
-	savepoint := canStop && !c.ownTx && c.conn.PgConn().TxStatus() == 'T' && !sqldb.IsTransactionControl(sqldb.PostgresSyntax, statement)
-	if savepoint {
-		if _, err := c.conn.Exec(ctx, "SAVEPOINT "+limitSavepoint); err != nil {
-			return sqldb.StatementResult{}, pgErr(err)
-		}
-	}
-	canStop = canStop && (c.ownTx || savepoint || c.conn.PgConn().TxStatus() == 'I')
-	res, stopped, err := c.read(stmtCtx, stop, statement, limit, canStop)
-	if savepoint && (err == nil || stopped) {
-		if stopped {
-			if _, err := c.conn.Exec(ctx, "ROLLBACK TO SAVEPOINT "+limitSavepoint); err != nil {
-				return sqldb.StatementResult{}, pgErr(err)
-			}
-		}
-		if _, err := c.conn.Exec(ctx, "RELEASE SAVEPOINT "+limitSavepoint); err != nil {
-			return sqldb.StatementResult{}, pgErr(err)
-		}
-	}
+	res, stopped, err := c.read(stmtCtx, stop, statement, limit, c.ownTx)
 	stoppedAtLimit := stopped && ctx.Err() == nil && cancelledByUs(err)
 	if err != nil && !stoppedAtLimit {
 		return sqldb.StatementResult{}, pgErr(err)

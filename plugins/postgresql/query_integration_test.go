@@ -219,14 +219,10 @@ INSERT INTO public.%[1]s VALUES
 		waitNoActive(ctx, t, s, "it-timeout")
 	})
 
-	t.Run("row limit stops the transfer", func(t *testing.T) {
-		start := time.Now()
-		frame := runEditorQuery(ctx, t, s, "", "SELECT g, repeat('x', 2000), pg_sleep(0.01) FROM generate_series(1, 100000) g /* it-limit */")
+	t.Run("row limit caps the rows sent", func(t *testing.T) {
+		frame := runEditorQuery(ctx, t, s, "", "SELECT g, repeat('x', 2000) FROM generate_series(1, 20000) g /* it-limit */")
 		if frame["truncated"] != true || len(frame["rows"].([]any)) != 50 || frame["rowLimit"] != float64(50) {
 			t.Fatalf("truncated=%v rows=%d rowLimit=%v", frame["truncated"], len(frame["rows"].([]any)), frame["rowLimit"])
-		}
-		if elapsed := time.Since(start); elapsed > 10*time.Second {
-			t.Fatalf("row limit drained the result: %s", elapsed)
 		}
 		waitNoActive(ctx, t, s, "it-limit")
 	})
@@ -312,18 +308,50 @@ CREATE FUNCTION public.%s() RETURNS bigint LANGUAGE sql AS $$ WITH d AS (DELETE 
 		}
 	})
 
-	t.Run("the row limit inside a transaction rolls back only to a savepoint", func(t *testing.T) {
+	t.Run("writes by a function past the row limit are kept", func(t *testing.T) {
+		logTable, fn := "it_fnlog_"+suffix, "it_fnwrite_"+suffix
+		mustRun(t, openEditor(ctx, t, s), fmt.Sprintf(`CREATE TABLE public.%s (n int);
+CREATE FUNCTION public.%s() RETURNS SETOF int LANGUAGE plpgsql AS $$ BEGIN INSERT INTO public.%[1]s SELECT g FROM generate_series(1, 500) g; RETURN QUERY SELECT g FROM generate_series(1, 20000) g; END $$;`, logTable, fn))
+		t.Cleanup(func() {
+			pool, _ := s.poolFor(context.Background(), "")
+			_, _ = pool.Exec(context.Background(), fmt.Sprintf("DROP FUNCTION IF EXISTS public.%s(); DROP TABLE IF EXISTS public.%s", fn, logTable))
+		})
+		count := func() string {
+			return fmt.Sprint(firstCell(mustRun(t, openEditor(ctx, t, s), "SELECT count(*) FROM public."+logTable)))
+		}
+		if frame := mustRun(t, openEditor(ctx, t, s), "SELECT * FROM public."+fn+"()"); frame["truncated"] != true {
+			t.Fatalf("frame = %#v", frame["truncated"])
+		}
+		if n := count(); n != "500" {
+			t.Fatalf("autocommit: rows written by the function = %s, want 500", n)
+		}
+		mustRun(t, openEditor(ctx, t, s), "TRUNCATE public."+logTable)
 		editor := openEditor(ctx, t, s)
 		mustRun(t, editor, "BEGIN")
-		started := time.Now()
-		frame := mustRun(t, editor, "SELECT g, repeat('x', 2000), pg_sleep(0.01) FROM generate_series(1, 100000) g")
-		if frame["truncated"] != true || time.Since(started) > 4*time.Second {
-			t.Fatalf("limit inside a transaction: truncated=%v after %s", frame["truncated"], time.Since(started))
+		mustRun(t, editor, "SELECT * FROM public."+fn+"()")
+		mustRun(t, editor, "COMMIT")
+		if n := count(); n != "500" {
+			t.Fatalf("in a transaction: rows written by the function = %s, want 500", n)
 		}
-		if frame := mustRun(t, editor, "SELECT 1"); frame["inTransaction"] != true {
-			t.Fatalf("the user's transaction did not survive the limit: %#v", frame)
-		}
+	})
+
+	t.Run("row locks taken past the row limit are kept", func(t *testing.T) {
+		locked := "it_share_" + suffix
+		mustRun(t, openEditor(ctx, t, s), fmt.Sprintf("CREATE TABLE public.%s AS SELECT g FROM generate_series(1, 200) g", locked))
+		t.Cleanup(func() {
+			pool, _ := s.poolFor(context.Background(), "")
+			_, _ = pool.Exec(context.Background(), "DROP TABLE IF EXISTS public."+locked)
+		})
+		editor := openEditor(ctx, t, s)
+		mustRun(t, editor, "BEGIN")
+		mustRun(t, editor, "SELECT * FROM public."+locked+" FOR SHARE")
+		other := openEditor(ctx, t, s)
+		mustRun(t, other, "SET lock_timeout = '500ms'")
+		frame := other.Request(sqldb.QueryRequest{Query: "UPDATE public." + locked + " SET g = g WHERE g = 150", Confirm: true})
 		mustRun(t, editor, "ROLLBACK")
+		if !strings.Contains(fmt.Sprint(frame["error"]), "lock") {
+			t.Fatalf("a row selected FOR SHARE past the limit was not locked: %#v", frame["error"])
+		}
 	})
 
 	t.Run("a write past the row limit is not undone", func(t *testing.T) {

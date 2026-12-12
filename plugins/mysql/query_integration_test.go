@@ -234,15 +234,38 @@ INSERT INTO %[1]s VALUES
 		for i := 0; i < 16; i++ {
 			mustRun(t, editor, "INSERT INTO "+nums+" SELECT n FROM "+nums)
 		}
-		start := time.Now()
-		frame := mustRun(t, editor, "SELECT n, SLEEP(0.002) FROM "+nums+" /* it-limit */")
+		frame := mustRun(t, editor, "SELECT n FROM "+nums+" /* it-limit */")
 		if frame["truncated"] != true || len(frame["rows"].([]any)) != 50 {
 			t.Fatalf("truncated=%v rows=%d", frame["truncated"], len(frame["rows"].([]any)))
 		}
-		if elapsed := time.Since(start); elapsed > 10*time.Second {
-			t.Fatalf("row limit drained the result: %s", elapsed)
+
+		ro := connectIntegration(ctx, t, cfg, map[string]any{"read_only": true, "row_limit": 50})
+		start := time.Now()
+		frame = mustRun(t, openEditor(ctx, t, ro, ""), "SELECT n, SLEEP(0.002) FROM `"+base+"`."+nums+" /* it-ro-limit */")
+		if frame["truncated"] != true || len(frame["rows"].([]any)) != 50 {
+			t.Fatalf("read-only: truncated=%v rows=%d", frame["truncated"], len(frame["rows"].([]any)))
 		}
-		waitNotRunning(ctx, t, s, "it-limit")
+		if elapsed := time.Since(start); elapsed > 10*time.Second {
+			t.Fatalf("read-only row limit drained the result: %s", elapsed)
+		}
+		waitNotRunning(ctx, t, ro, "it-ro-limit")
+	})
+
+	t.Run("a procedure past the row limit runs to the end", func(t *testing.T) {
+		logTable, proc := "it_proclog_"+suffix, "it_proc_"+suffix
+		t.Cleanup(func() {
+			_, _ = s.db.ExecContext(context.Background(), "DROP PROCEDURE IF EXISTS `"+base+"`."+proc)
+			_, _ = s.db.ExecContext(context.Background(), "DROP TABLE IF EXISTS `"+base+"`."+logTable)
+		})
+		editor := openEditor(ctx, t, s, "")
+		mustRun(t, editor, "CREATE TABLE "+logTable+" (n INT)")
+		mustRun(t, editor, "CREATE PROCEDURE "+proc+"() BEGIN INSERT INTO "+logTable+" VALUES (1); SELECT a.help_topic_id, REPEAT('x', 200) FROM mysql.help_topic a, mysql.help_topic b LIMIT 200000; INSERT INTO "+logTable+" VALUES (2); END")
+		if frame := mustRun(t, editor, "CALL "+proc+"()"); frame["truncated"] != true {
+			t.Fatalf("frame = %#v", frame["truncated"])
+		}
+		if n := firstCell(mustRun(t, openEditor(ctx, t, s, ""), "SELECT COUNT(*) FROM "+logTable)); fmt.Sprint(n) != "2" {
+			t.Fatalf("procedure rows written = %v, want 2", n)
+		}
 	})
 
 	t.Run("read-only mode blocks disguised writes", func(t *testing.T) {
