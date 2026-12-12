@@ -313,9 +313,11 @@ async function compareWithServer(): Promise<void> {
 }
 
 async function reloadAfterConflict(): Promise<void> {
-  conflict.value = false;
-  saveError.value = null;
-  await load();
+  await confirmBeforeDiscard(async () => {
+    conflict.value = false;
+    saveError.value = null;
+    await load();
+  });
 }
 
 async function save(force = false): Promise<void> {

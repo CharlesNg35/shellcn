@@ -7,6 +7,7 @@ import {
   CONNECTION_SESSION_HEARTBEAT_MS,
   MAX_LIVE_CONNECTION_SESSIONS,
 } from "./sessionLimits";
+import { useOpenTransactionsStore } from "./openTransactions";
 import { useWorkspaceStore } from "./workspace";
 
 let requests: Array<{ url: string; init?: RequestInit }>;
@@ -87,6 +88,20 @@ describe("connection sessions store", () => {
 
     expect(cleanup).toHaveBeenCalledWith("c1");
     unregister();
+  });
+
+  it("does not evict a session with an open transaction", async () => {
+    const store = useConnectionSessionsStore();
+    const ws = useWorkspaceStore();
+    store.start();
+    useOpenTransactionsStore().set("c0", "tab-1", true);
+
+    for (let i = 0; i < MAX_LIVE_CONNECTION_SESSIONS + 1; i += 1) {
+      expect(await store.connect(`c${i}`)).toBe(true);
+    }
+
+    expect(ws.isConnected("c0")).toBe(true);
+    expect(ws.isConnected("c1")).toBe(false);
   });
 
   it("caps frontend live connection sessions and closes the oldest extras", async () => {

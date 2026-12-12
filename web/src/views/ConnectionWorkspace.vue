@@ -51,6 +51,8 @@ import type {
   Tab as TabDef,
 } from "../types/projection";
 import { dialogRoot } from "../primevue/preset";
+import { useDirtyGuard } from "../panels/shared/useDirtyGuard";
+import { useOpenTransactionsStore } from "../stores/openTransactions";
 
 const props = defineProps<{ id: string }>();
 const conns = useConnectionsStore();
@@ -183,12 +185,23 @@ async function connect(): Promise<void> {
   }
 }
 
+const openTransactions = useOpenTransactionsStore();
+const { confirmBeforeDiscard: confirmOpenTransactions } = useDirtyGuard({
+  isDirty: () => openTransactions.has(props.id),
+  header: "Disconnect with an open transaction?",
+  message:
+    "A query tab has a transaction that is not committed. Disconnecting rolls it back.",
+  acceptLabel: "Disconnect",
+});
+
 async function disconnect(): Promise<void> {
-  try {
-    await connectionSessions.disconnect(props.id);
-  } catch (e) {
-    notify.error("Could not close session", (e as Error).message);
-  }
+  await confirmOpenTransactions(async () => {
+    try {
+      await connectionSessions.disconnect(props.id);
+    } catch (e) {
+      notify.error("Could not close session", (e as Error).message);
+    }
+  });
 }
 
 const visibleTabs = computed(() =>

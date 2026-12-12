@@ -7,6 +7,7 @@ import Menu from "primevue/menu";
 import Tab from "primevue/tab";
 import TabList from "primevue/tablist";
 import Tabs from "primevue/tabs";
+import Tag from "primevue/tag";
 import { fetchDoc, interpolate, runAction } from "@/api/dataSource";
 import { exportMatrix, type ExportFormat } from "../shared/exportData";
 import type { QueryEditorConfig } from "@/types/projection";
@@ -19,6 +20,8 @@ import type { CodeMirrorCompletion, CodeMirrorEditor } from "@/codemirror";
 import { useDirtyGuard } from "../shared/useDirtyGuard";
 import { useAliveGuard } from "@/composables/panelLifecycle";
 import { instanceStreamSuffix } from "../shared/streamInstance";
+import { useNotify } from "@/composables/useNotify";
+import { useOpenTransactionsStore } from "@/stores/openTransactions";
 import QueryResultGrid from "./QueryResultGrid.vue";
 import {
   answersRequest,
@@ -47,6 +50,7 @@ const query = ref(initialQuery());
 const results = ref<StatementResult[] | null>(null);
 const activeIndex = ref(0);
 const pendingRequest = ref<string | null>(null);
+const inTransaction = ref(false);
 const cancelling = ref(false);
 const history = ref<string[]>([]);
 const running = ref(false);
@@ -81,6 +85,13 @@ const activeResult = computed(
 // Each panel owns its stream: two editors on the same database must never see
 // each other's results or share a server session.
 const instanceId = newRequestId();
+const notify = useNotify();
+const openTransactions = useOpenTransactionsStore();
+
+function setInTransaction(open: boolean): void {
+  inTransaction.value = open;
+  openTransactions.set(props.connectionId, instanceId, open);
+}
 const baselineQuery = ref(query.value);
 
 // The editor keeps a compact default (~5 lines) so results own most of the
@@ -220,6 +231,7 @@ function onFrame(raw: string): void {
   pendingRequest.value = null;
   running.value = false;
   cancelling.value = false;
+  setInTransaction(frame.inTransaction === true);
   if (frame.error) {
     const index = frame.statementIndex;
     error.value =
@@ -250,6 +262,22 @@ const {
   { keySuffix: instanceStreamSuffix(props.panelKey), replayLimit: 1 },
 );
 const { alive } = useAliveGuard();
+
+// A dropped stream takes its pinned database connection with it: the pending
+// request gets no answer and an open transaction is rolled back by the server.
+watch(status, (next) => {
+  if (next === "open" || (!pendingRequest.value && !inTransaction.value)) {
+    return;
+  }
+  const lostTransaction = inTransaction.value;
+  pendingRequest.value = null;
+  running.value = false;
+  cancelling.value = false;
+  setInTransaction(false);
+  error.value = lostTransaction
+    ? "The connection to the database was lost; the open transaction was rolled back."
+    : "The connection to the database was lost before the query finished.";
+});
 
 async function onReconnect(): Promise<void> {
   reconnecting.value = true;
@@ -411,6 +439,13 @@ watch(
 );
 
 onUnmounted(() => {
+  if (inTransaction.value) {
+    notify.warn(
+      "Open transaction rolled back",
+      "The query tab was closed while a transaction was open.",
+    );
+  }
+  setInTransaction(false);
   stopResize();
   completionRequest += 1;
   try {
@@ -438,6 +473,14 @@ onUnmounted(() => {
         editorLabel
       }}</span>
       <div class="flex min-w-0 flex-1 items-center justify-end gap-2">
+        <Tag
+          v-if="inTransaction"
+          severity="warn"
+          value="Open transaction"
+          title="Changes are not committed yet. COMMIT or ROLLBACK before closing this tab."
+          data-test="query-open-transaction"
+          class="shrink-0"
+        />
         <span
           v-if="error"
           role="status"
