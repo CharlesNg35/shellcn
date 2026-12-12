@@ -8,6 +8,7 @@ import {
   type PanelType as ProjectionPanelType,
 } from "@/types/projection";
 import PanelLoader from "@/components/PanelLoader.vue";
+import PanelLoadError from "./PanelLoadError.vue";
 import TablePanel from "../table/TablePanel.vue";
 import FormPanel from "../form/FormPanel.vue";
 import EnrollPanel from "../enroll/EnrollPanel.vue";
@@ -15,8 +16,15 @@ import FileBrowserPanel from "../file/FileBrowserPanel.vue";
 import DocumentPanel from "../document/DocumentPanel.vue";
 import DashboardPanel from "../dashboard/DashboardPanel.vue";
 
+export const PANEL_LOAD_TIMEOUT_MS = 30_000;
+
 const lazy = (loader: AsyncComponentLoader): Component =>
-  defineAsyncComponent({ loader, loadingComponent: PanelLoader });
+  defineAsyncComponent({
+    loader,
+    loadingComponent: PanelLoader,
+    errorComponent: PanelLoadError,
+    timeout: PANEL_LOAD_TIMEOUT_MS,
+  });
 
 // Lightweight declarative panels are bundled up front; heavy panel engines are
 // dynamically imported on first use so first paint stays constant regardless of

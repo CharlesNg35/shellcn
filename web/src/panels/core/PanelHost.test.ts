@@ -12,27 +12,39 @@ import type { PanelConfigSchemas } from "./config";
 const lifecycle = vi.hoisted(() => ({
   mounts: 0,
   unmounts: 0,
+  failSetup: 0,
 }));
 
 vi.mock("./registry", () => ({
   resolvePanel: (type: string) =>
-    type === "test_panel"
+    type === "crashing_panel"
       ? {
-          name: "TestPanel",
-          props: {
-            connectionId: { type: String, required: true },
-            recording: { type: Object, default: null },
+          name: "CrashingPanel",
+          setup() {
+            if (lifecycle.failSetup > 0) {
+              lifecycle.failSetup -= 1;
+              throw new Error("boom");
+            }
+            return () => "recovered panel";
           },
-          mounted() {
-            lifecycle.mounts += 1;
-          },
-          unmounted() {
-            lifecycle.unmounts += 1;
-          },
-          template:
-            '<div>panel {{ connectionId }} <span v-if="recording">{{ recording.policy }}</span></div>',
         }
-      : undefined,
+      : type === "test_panel"
+        ? {
+            name: "TestPanel",
+            props: {
+              connectionId: { type: String, required: true },
+              recording: { type: Object, default: null },
+            },
+            mounted() {
+              lifecycle.mounts += 1;
+            },
+            unmounted() {
+              lifecycle.unmounts += 1;
+            },
+            template:
+              '<div>panel {{ connectionId }} <span v-if="recording">{{ recording.policy }}</span></div>',
+          }
+        : undefined,
 }));
 
 const testSchemas: PanelConfigSchemas = {
@@ -105,6 +117,18 @@ describe("PanelHost", () => {
     setActivePinia(createPinia());
     lifecycle.mounts = 0;
     lifecycle.unmounts = 0;
+    lifecycle.failSetup = 0;
+  });
+
+  it("contains a crashing panel behind a retryable error", async () => {
+    lifecycle.failSetup = 1;
+    const w = mountPanelHost({ panel: "crashing_panel", connectionId: "c1" });
+    await nextTick();
+    expect(w.text()).toContain("This panel stopped working: boom");
+
+    await w.get("button").trigger("click");
+    await nextTick();
+    expect(w.text()).toContain("recovered panel");
   });
 
   it("renders a graceful fallback for an unknown panel type", () => {
