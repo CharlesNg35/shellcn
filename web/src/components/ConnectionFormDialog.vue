@@ -71,6 +71,7 @@ const aiProviders = useAiProvidersStore();
 const aiConfigured = computed(() => aiProviders.available);
 const formRef = ref<{
   submit: () => void;
+  validate: () => boolean;
   showErrors: (fields: ApiError["fields"]) => void;
   isDirty: () => boolean;
 } | null>(null);
@@ -219,6 +220,7 @@ async function openMarketplace(): Promise<void> {
 function requestSubmit(): void {
   nameError.value = name.value.trim() ? null : "Name is required.";
   if (nameError.value) {
+    formRef.value?.validate();
     nameInput.value?.$el?.focus();
     return;
   }
