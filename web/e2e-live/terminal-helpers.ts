@@ -56,13 +56,17 @@ export async function expectShellPrints(
 
 // Proxies the page's stream sockets so a test can hold the server's output
 // paused for as long as it likes: hold() sends "pause" and swallows the
-// page's own "resume" frames until release(). Call it before the stream opens.
+// page's own "resume" frames until release(). `forwarded` lists the page's
+// control frames that did reach the server, so a test can wait for one before
+// releasing. Call it before the stream opens.
 export async function terminalOutputHold(page: Page): Promise<{
+  forwarded: string[];
   hold: () => void;
   release: () => void;
 }> {
   let server: WebSocketRoute | undefined;
   let holding = false;
+  const forwarded: string[] = [];
   await page.routeWebSocket(/\/api\/connections\/.+\/x\//, (ws) => {
     const upstream = ws.connectToServer();
     server = upstream;
@@ -71,10 +75,12 @@ export async function terminalOutputHold(page: Page): Promise<{
       if (holding && text.startsWith("\0") && text.includes('"resume"')) {
         return;
       }
+      if (text.startsWith("\0")) forwarded.push(text);
       upstream.send(message);
     });
   });
   return {
+    forwarded,
     hold: () => {
       if (!server) throw new Error("no terminal stream to hold");
       holding = true;
