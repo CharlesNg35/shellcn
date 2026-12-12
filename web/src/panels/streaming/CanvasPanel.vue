@@ -8,6 +8,7 @@ import {
   ref,
   watch,
 } from "vue";
+import { useDebounceFn } from "@vueuse/core";
 import { useStream } from "@/composables/useStream";
 import { useTheme } from "@/composables/useTheme";
 import PanelLoader from "@/components/PanelLoader.vue";
@@ -21,6 +22,7 @@ import type { PanelProps } from "../core/types";
 import { parseCanvasFrame } from "./canvas/parser";
 import {
   Canvas2DRenderer,
+  type CanvasRendererSize,
   type CanvasResizeOptions,
 } from "./canvas/renderer2d";
 import type { CanvasModifierState, CanvasOutgoingEvent } from "./canvas/types";
@@ -125,9 +127,17 @@ function resizeCanvas(): void {
     cfg.value?.hidpi !== false,
     canvasResizeOptions(),
   );
-  if (resizeEvents.value)
-    sendEvent({ type: "resize", ...size, theme: theme.value });
+  if (resizeEvents.value) void sendResize(size);
 }
+
+// Layout changes arrive in bursts while a split or window is dragged; the
+// canvas follows every one locally, the plugin only needs the settled size.
+const sendResize = useDebounceFn(
+  (size: CanvasRendererSize) =>
+    sendEvent({ type: "resize", ...size, theme: theme.value }),
+  100,
+  { maxWait: 500 },
+);
 
 function canvasResizeOptions(): CanvasResizeOptions {
   return {

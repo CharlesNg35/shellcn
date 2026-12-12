@@ -743,6 +743,37 @@ describe("streaming stub panels", () => {
     ).toHaveLength(0);
   });
 
+  it("sends one canvas resize event per burst of layout changes", async () => {
+    const observers: ResizeObserverCallback[] = [];
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(cb: ResizeObserverCallback) {
+          observers.push(cb);
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    const w = mount(CanvasPanel, {
+      props: { ...props, config: { interactive: true } },
+      global: { plugins: [pinia] },
+    });
+    await flushPromises();
+    const socket = streamSockets()[0];
+    socket.emit("open");
+    await flushPromises();
+    vi.useFakeTimers();
+    const before = socket.sent.filter((m) => m.includes('"type":"resize"'));
+    for (let i = 0; i < 5; i++) observers[0]?.([], {} as ResizeObserver);
+    vi.advanceTimersByTime(500);
+    const after = socket.sent.filter((m) => m.includes('"type":"resize"'));
+    expect(after.length - before.length).toBe(1);
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    w.unmount();
+  });
+
   it("treats non-interactive canvas panels as visualizations", async () => {
     const w = mount(CanvasPanel, {
       props: {
