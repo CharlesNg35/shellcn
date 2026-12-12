@@ -179,6 +179,8 @@ func PanelConfigSchemas() PanelConfigSchemaMap {
 			Properties: props(
 				prop("controls", array(streamControl())),
 				prop("allowPrevious", boolProp()),
+				prop("since", boolProp()),
+				prop("tail", boolProp()),
 			),
 		},
 		PanelDocument: {Type: "object", Properties: props()},
@@ -201,10 +203,10 @@ func PanelConfigSchemas() PanelConfigSchemaMap {
 		PanelMetrics: {
 			Type: "object",
 			Properties: props(
-				prop("stats", array(metricItem(false))),
-				prop("gauges", array(metricItem(true))),
+				prop("stats", array(metricItem(false, false))),
+				prop("gauges", array(metricItem(true, true))),
 				prop("usage", array(objectDetailField())),
-				prop("series", array(metricItem(false))),
+				prop("series", array(metricItem(false, true))),
 				prop("history", number()),
 			),
 		},
@@ -632,7 +634,7 @@ func headerDefault() PanelConfigProperty {
 	}
 }
 
-func metricItem(withMax bool) PanelConfigProperty {
+func metricItem(withMax, withThresholds bool) PanelConfigProperty {
 	properties := props(
 		prop("key", stringProp()),
 		prop("label", stringProp()),
@@ -640,6 +642,10 @@ func metricItem(withMax bool) PanelConfigProperty {
 	)
 	if withMax {
 		properties["max"] = number()
+	}
+	if withThresholds {
+		properties["warnAt"] = number()
+		properties["criticalAt"] = number()
 	}
 	return PanelConfigProperty{Type: "object", Properties: properties, Required: []string{"key"}}
 }

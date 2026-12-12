@@ -999,6 +999,12 @@
               "param"
             ]
           }
+        },
+        "since": {
+          "type": "boolean"
+        },
+        "tail": {
+          "type": "boolean"
         }
       }
     },
@@ -1010,6 +1016,9 @@
           "items": {
             "type": "object",
             "properties": {
+              "criticalAt": {
+                "type": "number"
+              },
               "key": {
                 "type": "string"
               },
@@ -1021,6 +1030,9 @@
               },
               "unit": {
                 "type": "string"
+              },
+              "warnAt": {
+                "type": "number"
               }
             },
             "required": [
@@ -1036,6 +1048,9 @@
           "items": {
             "type": "object",
             "properties": {
+              "criticalAt": {
+                "type": "number"
+              },
               "key": {
                 "type": "string"
               },
@@ -1044,6 +1059,9 @@
               },
               "unit": {
                 "type": "string"
+              },
+              "warnAt": {
+                "type": "number"
               }
             },
             "required": [

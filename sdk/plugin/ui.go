@@ -479,17 +479,22 @@ type MetricStat struct {
 // MetricGauge is one radial/doughnut gauge (current value vs Max; Max 0 = 100,
 // i.e. a percentage).
 type MetricGauge struct {
-	Key   string  `json:"key"`
-	Label string  `json:"label,omitempty"`
-	Unit  string  `json:"unit,omitempty"`
-	Max   float64 `json:"max,omitempty"`
+	Key        string  `json:"key"`
+	Label      string  `json:"label,omitempty"`
+	Unit       string  `json:"unit,omitempty"`
+	Max        float64 `json:"max,omitempty"`
+	WarnAt     float64 `json:"warnAt,omitempty"`
+	CriticalAt float64 `json:"criticalAt,omitempty"`
 }
 
-// MetricSeries is one line in the metrics time-series chart.
+// MetricSeries is one line in the metrics time-series chart. WarnAt and
+// CriticalAt draw threshold lines in the series' own unit.
 type MetricSeries struct {
-	Key   string `json:"key"`
-	Label string `json:"label,omitempty"`
-	Unit  string `json:"unit,omitempty"`
+	Key        string  `json:"key"`
+	Label      string  `json:"label,omitempty"`
+	Unit       string  `json:"unit,omitempty"`
+	WarnAt     float64 `json:"warnAt,omitempty"`
+	CriticalAt float64 `json:"criticalAt,omitempty"`
 }
 
 // MetricsConfig selects the stat, usage, gauge, and series keys rendered from
@@ -612,10 +617,15 @@ type StreamControl struct {
 }
 
 // LogStreamConfig configures the log viewer: stream controls that re-parameterize
-// the source and an optional "previous (crashed) logs" toggle.
+// the source and an optional "previous (crashed) logs" toggle. Since and Tail
+// declare that the source honors the "since" (a duration such as "15m" or an
+// RFC 3339 time) and "tail" (a line count or "all") params, so the viewer
+// offers pickers for them.
 type LogStreamConfig struct {
 	Controls      []StreamControl `json:"controls,omitempty"`
 	AllowPrevious bool            `json:"allowPrevious,omitempty"`
+	Since         bool            `json:"since,omitempty"`
+	Tail          bool            `json:"tail,omitempty"`
 }
 
 type DiffMode string
