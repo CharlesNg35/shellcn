@@ -212,7 +212,9 @@ async function guardedSelectEntry(entry: FileEntry): Promise<void> {
 // With the preview pane collapsed a plain selection would show nothing, so
 // it opens the preview dialog instead.
 function selectEntry(entry: FileEntry): Promise<void> {
-  return splitPreviewHidden.value ? openEntry(entry) : guardedSelectEntry(entry);
+  return splitPreviewHidden.value
+    ? openEntry(entry)
+    : guardedSelectEntry(entry);
 }
 
 async function guardedLoadList(path: string): Promise<void> {
@@ -411,7 +413,8 @@ watch(
         <p>The items that could not be deleted are still selected.</p>
         <ul class="mt-1 list-disc pl-5">
           <li v-for="failure in deleteFailures" :key="failure.entry.path">
-            <span class="font-medium">{{ failure.entry.name }}</span>:
+            <span class="font-medium">{{ failure.entry.name }}</span
+            >:
             {{ failure.message }}
           </li>
         </ul>
@@ -567,7 +570,8 @@ watch(
         inside it? This cannot be undone.
       </template>
       <template v-else>
-        Delete <strong>{{ selected?.name }}</strong>? This cannot be undone.
+        Delete <strong>{{ selected?.name }}</strong
+        >? This cannot be undone.
       </template>
     </FileConfirmDialog>
 

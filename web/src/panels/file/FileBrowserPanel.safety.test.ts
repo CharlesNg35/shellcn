@@ -208,7 +208,10 @@ describe("FileBrowserPanel safety", () => {
       const body = JSON.parse(String(init?.body));
       return body.overwrite
         ? { body: { ok: true } }
-        : { status: 409, body: { error: "conflict: notes.txt already exists" } };
+        : {
+            status: 409,
+            body: { error: "conflict: notes.txt already exists" },
+          };
     });
     await check(w, "notes.txt");
     await clickPanel(w, "Copy");

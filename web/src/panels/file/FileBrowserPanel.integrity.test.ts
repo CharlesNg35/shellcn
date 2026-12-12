@@ -89,8 +89,8 @@ describe("FileBrowserPanel data integrity", () => {
     expect(w.text()).toContain("50.0 MB");
     const download = w.find('a[download="big.log"]');
     expect(download.exists()).toBe(true);
-    expect(calls.mock.calls.some(([u]) => String(u).includes("files.write"))).toBe(
-      false,
-    );
+    expect(
+      calls.mock.calls.some(([u]) => String(u).includes("files.write")),
+    ).toBe(false);
   });
 });

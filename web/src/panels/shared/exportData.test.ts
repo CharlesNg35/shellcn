@@ -27,7 +27,7 @@ describe("exportData", () => {
     const csv = toCSV(
       ["v"],
       [
-        ["=HYPERLINK(\"http://x\")"],
+        ['=HYPERLINK("http://x")'],
         ["+1+1"],
         ["-2+3"],
         ["@SUM(A1)"],

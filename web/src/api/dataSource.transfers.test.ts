@@ -70,9 +70,15 @@ describe("downloadRoute", () => {
       body: { ticket: "tk/1" },
     }));
 
-    await downloadRoute("conn", "x.archive", {}, { root: "/srv" }, {
-      paths: ["/a", "/b"],
-    });
+    await downloadRoute(
+      "conn",
+      "x.archive",
+      {},
+      { root: "/srv" },
+      {
+        paths: ["/a", "/b"],
+      },
+    );
 
     const [url, init] = fetchMock.mock.calls[0]!;
     expect(url).toBe("/api/connections/conn/downloads");

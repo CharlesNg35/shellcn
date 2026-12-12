@@ -100,8 +100,8 @@ function submit(): void {
         Enter a 3 or 4 digit octal mode (e.g. 0644).
       </small>
       <AppAlert v-if="locksFolders" tone="warning">
-        This mode removes the owner's execute bit, so the selected folders
-        could no longer be opened. Folders usually need 0755 or 0750.
+        This mode removes the owner's execute bit, so the selected folders could
+        no longer be opened. Folders usually need 0755 or 0750.
       </AppAlert>
       <div class="flex justify-end gap-2">
         <Button
