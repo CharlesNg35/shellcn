@@ -864,6 +864,38 @@ describe("TablePanel staged edits", () => {
     w.unmount();
   });
 
+  it("shows numeric flags in bool columns as true or false", async () => {
+    installFetch(() => ({
+      body: {
+        items: [
+          { name: "a", nullable: 1 },
+          { name: "b", nullable: 0 },
+          { name: "c", nullable: true },
+        ],
+        nextCursor: "",
+        total: 3,
+      },
+    }));
+    const w = mount(TablePanel, {
+      props: {
+        connectionId: "c1",
+        source: { routeId: "mysql.columns.list" },
+        config: {
+          columns: [
+            { key: "name", label: "Name" },
+            { key: "nullable", label: "Nullable", type: "bool" },
+          ],
+        },
+      },
+    });
+    await flushPromises();
+    const cells = w
+      .findAll("tbody tr")
+      .map((r) => r.findAll("td").at(-1)?.text());
+    expect(cells).toEqual(["true", "false", "true"]);
+    w.unmount();
+  });
+
   it("formats duration columns from seconds", async () => {
     installFetch(() => ({
       body: {
