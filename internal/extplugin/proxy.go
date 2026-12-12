@@ -61,13 +61,17 @@ func serveOverConn(w http.ResponseWriter, r *http.Request, dial func(context.Con
 			pr.Out.URL.Scheme = "http"
 			pr.Out.URL.Host = "plugin.invalid"
 			pr.Out.Host = pr.In.Host
-			// The plugin builds public URLs from these, as it did when it
-			// received the browser's request verbatim.
-			for _, h := range []string{"Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto"} {
-				if v, ok := pr.In.Header[h]; ok {
-					pr.Out.Header[h] = v
-				}
+			// ReverseProxy drops query parameters url.ParseQuery rejects
+			// (";", bad escapes); the app expects them exactly as sent.
+			pr.Out.URL.RawQuery = pr.In.URL.RawQuery
+			for _, h := range []string{"X-Real-Ip", "X-Forwarded-Prefix", "X-Forwarded-Uri"} {
+				pr.Out.Header.Del(h)
 			}
+			if ip := webproxy.ClientIP(pr.In); ip != "" {
+				pr.Out.Header.Set("X-Forwarded-For", ip)
+			}
+			pr.Out.Header.Set("X-Forwarded-Host", webproxy.ClientHost(pr.In))
+			pr.Out.Header.Set("X-Forwarded-Proto", webproxy.ClientProto(pr.In))
 		},
 		Transport:     transport,
 		FlushInterval: -1,
@@ -79,5 +83,16 @@ func serveOverConn(w http.ResponseWriter, r *http.Request, dial func(context.Con
 			http.Error(w, "plugin proxy unavailable", http.StatusBadGateway)
 		},
 	}
-	proxy.ServeHTTP(w, r)
+	proxy.ServeHTTP(cookieFilterWriter{w}, r)
 }
+
+// cookieFilterWriter drops gateway cookies from every header block written,
+// including 1xx responses, which ModifyResponse never sees.
+type cookieFilterWriter struct{ http.ResponseWriter }
+
+func (w cookieFilterWriter) WriteHeader(code int) {
+	webproxy.DropGatewaySetCookies(w.Header())
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w cookieFilterWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }

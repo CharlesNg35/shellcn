@@ -277,3 +277,110 @@ func TestServeOverConnReleasesPluginWhenTheClientLeaves(t *testing.T) {
 		t.Fatal("plugin conn still open after the client disconnected")
 	}
 }
+
+// recordingPlugin answers 204 and hands the request it received to seen.
+func recordingPlugin(seen chan<- *http.Request) func(net.Conn) {
+	return func(c net.Conn) {
+		defer func() { _ = c.Close() }()
+		req, err := http.ReadRequest(bufio.NewReader(c))
+		if err != nil {
+			return
+		}
+		seen <- req
+		_, _ = io.WriteString(c, "HTTP/1.1 204 No Content\r\n\r\n")
+	}
+}
+
+func TestServeOverConnKeepsTheRawQuery(t *testing.T) {
+	seen := make(chan *http.Request, 1)
+	conn, br := dialFront(t, frontWith(t, recordingPlugin(seen)))
+	_, _ = io.WriteString(conn, "GET /page?a=1;b=2&c=%zz&d=4 HTTP/1.1\r\nHost: x\r\n\r\n")
+	resp, err := http.ReadResponse(br, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if got := (<-seen).RequestURI; got != "/page?a=1;b=2&c=%zz&d=4" {
+		t.Fatalf("plugin got %q", got)
+	}
+}
+
+func TestServeOverConnDropsGatewayCookiesOnEarlyHints(t *testing.T) {
+	addr := frontWith(t, func(c net.Conn) {
+		defer func() { _ = c.Close() }()
+		if _, err := http.ReadRequest(bufio.NewReader(c)); err != nil {
+			return
+		}
+		_, _ = io.WriteString(c, "HTTP/1.1 103 Early Hints\r\nLink: </a.css>; rel=preload\r\n"+
+			"Set-Cookie: shellcn_session=evil; Path=/\r\nSet-Cookie: __HOST-shellcn_session=evil\r\nSet-Cookie: app=1\r\n\r\n"+
+			"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+	})
+	conn, br := dialFront(t, addr)
+	_, _ = io.WriteString(conn, "GET /page HTTP/1.1\r\nHost: x\r\n\r\n")
+	hints, err := http.ReadResponse(br, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = hints.Body.Close()
+	if hints.StatusCode != http.StatusEarlyHints {
+		t.Fatalf("first response %d, want 103", hints.StatusCode)
+	}
+	if got := hints.Header.Values("Set-Cookie"); len(got) != 1 || got[0] != "app=1" {
+		t.Fatalf("103 Set-Cookie = %q", got)
+	}
+	final, err := http.ReadResponse(br, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = final.Body.Close()
+	if final.StatusCode != http.StatusOK {
+		t.Fatalf("final status %d", final.StatusCode)
+	}
+}
+
+func TestServeOverConnSetsForwardedHeadersFromTrustedPeersOnly(t *testing.T) {
+	spoofed := http.Header{
+		"X-Forwarded-For":    {"198.51.100.7"},
+		"X-Forwarded-Host":   {"public.example"},
+		"X-Forwarded-Proto":  {"https"},
+		"Forwarded":          {"for=198.51.100.7;host=public.example;proto=https"},
+		"X-Real-Ip":          {"198.51.100.8"},
+		"X-Forwarded-Prefix": {"/x"},
+		"X-Forwarded-Uri":    {"/x/y"},
+	}
+	for name, tc := range map[string]struct {
+		peer, wantFor, wantHost, wantProto string
+	}{
+		"internet peer": {"203.0.113.5:4000", "203.0.113.5", "gw.example", "http"},
+		"reverse proxy": {"10.0.0.2:4000", "198.51.100.7", "public.example", "https"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			seen := make(chan *http.Request, 1)
+			r := httptest.NewRequest(http.MethodGet, "http://gw.example/page", nil)
+			r.RemoteAddr = tc.peer
+			for k, v := range spoofed {
+				r.Header[k] = v
+			}
+			serveOverConn(httptest.NewRecorder(), r, func(context.Context) (net.Conn, error) {
+				core, plugin := net.Pipe()
+				go recordingPlugin(seen)(plugin)
+				return core, nil
+			})
+			got := (<-seen).Header
+			if v := got.Values("X-Forwarded-For"); len(v) != 1 || v[0] != tc.wantFor {
+				t.Errorf("X-Forwarded-For = %q, want %q", v, tc.wantFor)
+			}
+			if v := got.Get("X-Forwarded-Host"); v != tc.wantHost {
+				t.Errorf("X-Forwarded-Host = %q, want %q", v, tc.wantHost)
+			}
+			if v := got.Get("X-Forwarded-Proto"); v != tc.wantProto {
+				t.Errorf("X-Forwarded-Proto = %q, want %q", v, tc.wantProto)
+			}
+			for _, h := range []string{"Forwarded", "X-Real-Ip", "X-Forwarded-Prefix", "X-Forwarded-Uri"} {
+				if v := got.Get(h); v != "" {
+					t.Errorf("%s relayed from the browser: %q", h, v)
+				}
+			}
+		})
+	}
+}

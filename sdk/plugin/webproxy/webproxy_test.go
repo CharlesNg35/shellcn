@@ -851,3 +851,33 @@ func TestServeWorkerScope(t *testing.T) {
 		t.Fatalf("worker must forward the request body: %s", body)
 	}
 }
+
+func TestServeBelievesForwardedHeadersOnlyFromTrustedPeers(t *testing.T) {
+	for peer, want := range map[string]struct{ forwarded, proto string }{
+		"192.0.2.10:51234": {`for="192.0.2.10"`, "http"},
+		"10.1.2.3:51234":   {`for="198.51.100.7"`, "https"},
+		"broker":           {`for="198.51.100.7"`, "https"},
+	} {
+		seen := make(chan http.Header, 1)
+		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			seen <- r.Header.Clone()
+			w.WriteHeader(http.StatusNoContent)
+		}))
+		base, _ := url.Parse(upstream.URL)
+		req := httptest.NewRequest(http.MethodGet, "http://gateway.local/proxy/x/app", nil)
+		req.RemoteAddr = peer
+		req.Header.Set("X-Forwarded-For", "198.51.100.7")
+		req.Header.Set("X-Forwarded-Proto", "https")
+		webproxy.Serve(httptest.NewRecorder(), req, webproxy.Options{
+			Base: base, Transport: http.DefaultTransport, UpstreamPath: "/app", PublicPrefix: "/proxy/x",
+		})
+		h := <-seen
+		upstream.Close()
+		if got := h.Get("Forwarded"); !strings.Contains(got, want.forwarded) {
+			t.Errorf("peer %s: Forwarded = %q, want %s", peer, got, want.forwarded)
+		}
+		if got := h.Get("X-Forwarded-Proto"); got != want.proto {
+			t.Errorf("peer %s: X-Forwarded-Proto = %q, want %s", peer, got, want.proto)
+		}
+	}
+}

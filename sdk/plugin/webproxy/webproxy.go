@@ -7,7 +7,6 @@ package webproxy
 import (
 	"compress/gzip"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -91,7 +90,7 @@ func Serve(w http.ResponseWriter, r *http.Request, o Options) {
 			req.Header.Set("Accept-Encoding", "identity")
 			req.Header.Set("X-Forwarded-Host", r.Host)
 			req.Header.Set("X-Forwarded-Prefix", o.PublicPrefix)
-			req.Header.Set("X-Forwarded-Proto", forwardedProto(r))
+			req.Header.Set("X-Forwarded-Proto", ClientProto(r))
 			req.Header.Set("X-Forwarded-Uri", r.URL.RequestURI())
 			req.Header.Set("Forwarded", forwardedHeader(r))
 			applyWebSocketOptions(req, o.WebSocket)
@@ -609,32 +608,12 @@ func headInsertIndex(html string) int {
 
 func jsString(s string) string { return strconv.Quote(s) }
 
-func forwardedProto(r *http.Request) string {
-	if r.TLS != nil {
-		return "https"
-	}
-	if proto := strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")); proto != "" {
-		return strings.Split(proto, ",")[0]
-	}
-	return "http"
-}
-
 func forwardedHeader(r *http.Request) string {
-	parts := []string{"host=" + quoteForwardedValue(r.Host), "proto=" + quoteForwardedValue(forwardedProto(r))}
-	if ip := clientIP(r); ip != "" {
+	parts := []string{"host=" + quoteForwardedValue(r.Host), "proto=" + quoteForwardedValue(ClientProto(r))}
+	if ip := ClientIP(r); ip != "" {
 		parts = append(parts, "for="+quoteForwardedValue(ip))
 	}
 	return strings.Join(parts, ";")
-}
-
-func clientIP(r *http.Request) string {
-	if prior := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); prior != "" {
-		return strings.TrimSpace(strings.Split(prior, ",")[0])
-	}
-	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
-		return host
-	}
-	return r.RemoteAddr
 }
 
 func quoteForwardedValue(v string) string {
