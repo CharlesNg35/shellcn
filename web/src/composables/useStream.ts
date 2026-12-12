@@ -16,6 +16,9 @@ import { usePanelActive, usePanelLive } from "./panelLifecycle";
 export interface UseStreamOptions {
   keySuffix?: string;
   replayLimit?: number;
+  // Holds the session like a user pin while true, e.g. while closing it would
+  // roll back an open transaction; the live budget never evicts it.
+  keepLive?: () => boolean;
 }
 
 export type StreamFrameHandler = (data: string, frame: StreamFrame) => void;
@@ -56,6 +59,10 @@ export function useStream(
       null,
   );
 
+  const pinned = computed(
+    () => panel.pinned.value || (options.keepLive?.() ?? false),
+  );
+
   function scopedKey(base: string): string {
     return options.keySuffix ? `${base}:${options.keySuffix}` : base;
   }
@@ -63,7 +70,7 @@ export function useStream(
   function syncPresence(): void {
     if (!key.value || !release) return;
     store.setVisible(key.value, holder, active.value);
-    store.setPinned(key.value, holder, panel.pinned.value);
+    store.setPinned(key.value, holder, pinned.value);
   }
 
   function detach(): void {
@@ -133,7 +140,7 @@ export function useStream(
     }
   }
 
-  watch([active, panel.pinned], syncPresence);
+  watch([active, pinned], syncPresence);
 
   onMounted(() => void connect());
 

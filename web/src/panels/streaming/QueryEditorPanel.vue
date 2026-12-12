@@ -266,7 +266,11 @@ const {
   props.source,
   { resource: props.resource, record: props.record },
   onFrame,
-  { keySuffix: instanceStreamSuffix(props.panelKey), replayLimit: 1 },
+  {
+    keySuffix: instanceStreamSuffix(props.panelKey),
+    replayLimit: 1,
+    keepLive: () => inTransaction.value,
+  },
 );
 const { alive } = useAliveGuard();
 
