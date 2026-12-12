@@ -31,6 +31,9 @@ import {
   type RemoteDesktopStatus,
 } from "./remoteDesktop/connect";
 import StreamStatusBar from "./StreamStatusBar.vue";
+import DesktopToolbar from "./remoteDesktop/DesktopToolbar.vue";
+import { useDesktopControls } from "./remoteDesktop/useDesktopControls";
+import { ESCAPE_CHORD_LABEL } from "./remoteDesktop/useEscapeChord";
 
 const props = defineProps<PanelProps>();
 
@@ -39,6 +42,9 @@ const status = ref("connecting");
 const error = ref<string | null>(null);
 const reconnecting = ref(false);
 const container = ref<HTMLElement | null>(null);
+const root = ref<HTMLElement | null>(null);
+const toolbar = ref<InstanceType<typeof DesktopToolbar> | null>(null);
+const instructionsId = useId();
 const resumeRecording = ref(false);
 let remoteSession: RemoteDesktopSession | null = null;
 let activeRun = 0;
@@ -54,6 +60,15 @@ const budgetKey = `desktop:${props.connectionId}:${useId()}`;
 const remoteConfig = computed(
   () => props.config as Partial<RemoteDesktopPanelConfig> | undefined,
 );
+const controls = useDesktopControls({
+  root,
+  viewport: container,
+  config: remoteConfig,
+  session: () => remoteSession,
+  ready: loaded,
+  onEscape: () => toolbar.value?.focusFirst(),
+});
+
 const descriptor = computed(() => props.recording ?? null);
 const recordable = computed(
   () =>
@@ -172,6 +187,7 @@ async function handleEngineStatus(
 ): Promise<void> {
   if (run !== activeRun) return;
   if (nextStatus === "ready") {
+    controls.apply();
     status.value = "ready";
     loaded.value = true;
     error.value = null;
@@ -239,6 +255,9 @@ async function connectRemote(): Promise<void> {
           if (run !== activeRun) return;
           error.value = message;
         },
+        clipboard: (text) => {
+          if (run === activeRun) void controls.clipboard.onRemoteCopy(text);
+        },
       },
     });
     if (run !== activeRun || disposed) {
@@ -288,50 +307,70 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="flex h-full flex-col bg-black">
-    <div
-      v-if="recordable"
-      class="flex items-center justify-end gap-2 border-b border-white/5 px-3 py-1.5 text-xs"
+  <div ref="root" class="flex h-full flex-col bg-black">
+    <DesktopToolbar
+      ref="toolbar"
+      v-model:scale-mode="controls.scaleMode.value"
+      v-model:quality="controls.quality.value"
+      v-model:view-only="controls.viewOnly.value"
+      v-model:clipboard-text="controls.clipboardText.value"
+      :ready="loaded"
+      :can-resize="controls.canResize.value"
+      :syncs-clipboard="controls.syncsClipboard.value"
+      :rate="controls.rate.value"
+      :remote-text="controls.clipboard.remoteText.value"
+      :clipboard-error="controls.clipboard.lastError.value"
+      :fullscreen="controls.fullscreen.isFullscreen.value"
+      @combo="controls.sendCombo"
+      @toggle-fullscreen="controls.fullscreen.toggle"
+      @send-clipboard="controls.clipboard.send"
+      @type-text="controls.clipboard.type"
+      @read-local="controls.pasteLocal"
     >
-      <span
-        v-if="recorder.recording.value"
-        class="inline-flex items-center gap-1.5 rounded-full bg-rose-500/10 px-2 py-0.5 font-medium text-rose-300"
-        role="status"
-        aria-label="Recording this desktop session"
+      <div
+        v-if="recordable"
+        class="flex items-center justify-end gap-2 text-xs"
       >
         <span
-          class="h-2 w-2 rounded-full bg-rose-400 motion-safe:animate-pulse"
-          aria-hidden="true"
-        />
-        REC
-      </span>
-      <Button
-        v-if="!forced && !recorder.recording.value"
-        type="button"
-        :disabled="unsupported || !loaded"
-        size="small"
-        severity="secondary"
-        outlined
-        @click="startDesiredRecording"
-      >
-        <span class="h-2 w-2 rounded-full bg-rose-400" aria-hidden="true" />
-        Record
-      </Button>
-      <Button
-        v-if="!forced && recorder.recording.value"
-        type="button"
-        size="small"
-        severity="secondary"
-        outlined
-        @click="stopDesiredRecording"
-      >
-        <AppIcon :icon="{ type: 'lucide', value: 'square' }" :size="12" />
-        Stop
-      </Button>
-      <span v-if="unsupported" class="text-amber-400">
-        Recording unavailable in this browser
-      </span>
-    </div>
+          v-if="recorder.recording.value"
+          class="inline-flex items-center gap-1.5 rounded-full bg-rose-500/10 px-2 py-0.5 font-medium text-rose-300"
+          role="status"
+          aria-label="Recording this desktop session"
+        >
+          <span
+            class="h-2 w-2 rounded-full bg-rose-400 motion-safe:animate-pulse"
+            aria-hidden="true"
+          />
+          REC
+        </span>
+        <Button
+          v-if="!forced && !recorder.recording.value"
+          type="button"
+          :disabled="unsupported || !loaded"
+          size="small"
+          severity="secondary"
+          outlined
+          @click="startDesiredRecording"
+        >
+          <span class="h-2 w-2 rounded-full bg-rose-400" aria-hidden="true" />
+          Record
+        </Button>
+        <Button
+          v-if="!forced && recorder.recording.value"
+          type="button"
+          size="small"
+          severity="secondary"
+          outlined
+          @click="stopDesiredRecording"
+        >
+          <AppIcon :icon="{ type: 'lucide', value: 'square' }" :size="12" />
+          Stop
+        </Button>
+        <span v-if="unsupported" class="text-amber-400">
+          Recording unavailable in this browser
+        </span>
+      </div>
+    </DesktopToolbar>
 
     <StreamStatusBar
       :status="loaded ? 'ready' : status"
@@ -346,7 +385,15 @@ onUnmounted(() => {
       role="application"
       tabindex="0"
       aria-label="Remote desktop viewport"
+      :aria-describedby="instructionsId"
+      @focusin="
+        controls.syncsClipboard.value && controls.clipboard.syncOnFocus()
+      "
     >
+      <p :id="instructionsId" class="sr-only">
+        Keys typed here go to the remote machine. Press {{ ESCAPE_CHORD_LABEL }}
+        together to return focus to the page.
+      </p>
       <PanelLoader
         v-if="!loaded && status === 'connecting'"
         label="Connecting"

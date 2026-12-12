@@ -1,0 +1,235 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { flushPromises, mount } from "@vue/test-utils";
+import { createPinia, setActivePinia } from "pinia";
+import { KEY_COMBOS, keysymFor } from "./keys";
+import { connectNoVNCDesktop } from "./novncClient";
+import type { RemoteDesktopHooks } from "./types";
+
+const rfbs: FakeRFB[] = [];
+
+class FakeRFB {
+  scaleViewport = false;
+  clipViewport = false;
+  resizeSession = false;
+  viewOnly = false;
+  qualityLevel = 6;
+  compressionLevel = 2;
+  background = "";
+  keys: Array<[number, string | null, boolean | undefined]> = [];
+  pasted: string[] = [];
+  focused = 0;
+  blurred = 0;
+  listeners = new Map<string, Array<(e: CustomEvent) => void>>();
+  constructor() {
+    rfbs.push(this);
+  }
+  addEventListener(type: string, fn: (e: CustomEvent) => void) {
+    this.listeners.set(type, [...(this.listeners.get(type) ?? []), fn]);
+  }
+  emit(type: string, detail?: unknown) {
+    for (const fn of this.listeners.get(type) ?? [])
+      fn(new CustomEvent(type, { detail }));
+  }
+  sendKey(keysym: number, code: string | null, down?: boolean) {
+    if (!this.viewOnly) this.keys.push([keysym, code, down]);
+  }
+  clipboardPasteFrom(text: string) {
+    this.pasted.push(text);
+  }
+  focus() {
+    this.focused += 1;
+  }
+  blur() {
+    this.blurred += 1;
+  }
+  disconnect() {}
+}
+
+vi.mock("@novnc/novnc", () => ({ default: FakeRFB }));
+
+class FakeSocket extends EventTarget {
+  binaryType = "blob";
+  send() {}
+  close() {}
+}
+
+beforeEach(() => {
+  rfbs.length = 0;
+  vi.stubGlobal("WebSocket", FakeSocket);
+});
+afterEach(() => vi.unstubAllGlobals());
+
+function hooks(): RemoteDesktopHooks & { clips: string[] } {
+  const clips: string[] = [];
+  return { status: () => {}, error: () => {}, clipboard: (t) => clips.push(t), clips };
+}
+
+async function connect(config = {}) {
+  const h = hooks();
+  const session = await connectNoVNCDesktop({
+    target: document.createElement("div"),
+    url: "ws://x",
+    config,
+    hooks: h,
+  });
+  return { session, rfb: rfbs.at(-1)!, hooks: h };
+}
+
+describe("remote desktop keys", () => {
+  it("maps typed characters to keysyms", () => {
+    expect(keysymFor("a")).toBe(0x61);
+    expect(keysymFor("é")).toBe(0xe9);
+    expect(keysymFor("€")).toBe(0x010020ac);
+    expect(keysymFor("\n")).toBe(0xff0d);
+    expect(keysymFor("\u0007")).toBeNull();
+  });
+
+  it("offers Ctrl+Alt+Del with physical key codes", () => {
+    const cad = KEY_COMBOS.find((c) => c.id === "cad")!;
+    expect(cad.keys.map((k) => k.code)).toEqual([
+      "ControlLeft",
+      "AltLeft",
+      "Delete",
+    ]);
+  });
+});
+
+describe("noVNC adapter", () => {
+  it("presses a combination in order and releases it in reverse", async () => {
+    const { session, rfb } = await connect();
+    session.sendCombo(KEY_COMBOS.find((c) => c.id === "cad")!.keys);
+    expect(rfb.keys).toEqual([
+      [0xffe3, "ControlLeft", true],
+      [0xffe9, "AltLeft", true],
+      [0xffff, "Delete", true],
+      [0xffff, "Delete", false],
+      [0xffe9, "AltLeft", false],
+      [0xffe3, "ControlLeft", false],
+    ]);
+  });
+
+  it("switches scaling modes and only resizes the remote when allowed", async () => {
+    const fixed = await connect({ resize: false });
+    fixed.session.setScaleMode("actual");
+    expect(fixed.rfb.scaleViewport).toBe(false);
+    fixed.session.setScaleMode("remote");
+    expect(fixed.rfb.resizeSession).toBe(false);
+    expect(fixed.rfb.scaleViewport).toBe(true);
+
+    const resizable = await connect({ resize: true });
+    resizable.session.setScaleMode("remote");
+    expect(resizable.rfb.resizeSession).toBe(true);
+    resizable.session.setScaleMode("fit");
+    expect(resizable.rfb.resizeSession).toBe(false);
+  });
+
+  it("maps quality presets to RFB levels", async () => {
+    const { session, rfb } = await connect();
+    session.setQuality("low");
+    expect([rfb.qualityLevel, rfb.compressionLevel]).toEqual([2, 9]);
+    session.setQuality("high");
+    expect([rfb.qualityLevel, rfb.compressionLevel]).toEqual([9, 1]);
+  });
+
+  it("types text as keysyms and normalises line endings", async () => {
+    const { session, rfb } = await connect();
+    session.typeText("Hé\r\n");
+    expect(rfb.keys.map(([keysym]) => keysym)).toEqual([0x48, 0xe9, 0xff0d]);
+  });
+
+  it("syncs the clipboard only when the protocol declares it", async () => {
+    const plain = await connect({ clipboard: false });
+    plain.session.sendClipboard("x");
+    plain.rfb.emit("clipboard", { text: "remote" });
+    expect(plain.rfb.pasted).toEqual([]);
+    expect(plain.hooks.clips).toEqual([]);
+
+    const synced = await connect({ clipboard: true });
+    synced.session.sendClipboard("local");
+    synced.rfb.emit("clipboard", { text: "remote" });
+    expect(synced.rfb.pasted).toEqual(["local"]);
+    expect(synced.hooks.clips).toEqual(["remote"]);
+  });
+
+  it("blocks input in view-only mode", async () => {
+    const { session, rfb } = await connect({ clipboard: true });
+    session.setViewOnly(true);
+    expect(rfb.viewOnly).toBe(true);
+    session.sendCombo(KEY_COMBOS[0].keys);
+    session.typeText("x");
+    session.sendClipboard("x");
+    expect(rfb.keys).toEqual([]);
+    expect(rfb.pasted).toEqual([]);
+  });
+});
+
+describe("remote desktop panel toolbar", () => {
+  async function mountPanel(config = {}) {
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify({ url: "/ws", ticket: "t" }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+      ),
+    );
+    const { default: RemoteDesktopPanel } = await import(
+      "../RemoteDesktopPanel.vue"
+    );
+    const w = mount(RemoteDesktopPanel, {
+      attachTo: document.body,
+      props: {
+        connectionId: "c1",
+        source: { routeId: "vnc.desktop", method: "ws" },
+        config,
+      },
+      global: { plugins: [pinia] },
+    });
+    await flushPromises();
+    const rfb = rfbs.at(-1)!;
+    rfb.emit("connect");
+    await flushPromises();
+    return { w, rfb };
+  }
+
+  it("applies saved preferences when the desktop connects and toggles view-only", async () => {
+    localStorage.setItem("shellcn.desktop.scale", "actual");
+    const { w, rfb } = await mountPanel();
+    expect(rfb.scaleViewport).toBe(false);
+
+    const viewOnly = w.get('[aria-label="View only"]');
+    await viewOnly.trigger("click");
+    await flushPromises();
+    expect(rfb.viewOnly).toBe(true);
+    expect(viewOnly.attributes("aria-pressed")).toBe("true");
+    w.unmount();
+    localStorage.clear();
+  });
+
+  it("releases keyboard focus to the toolbar on Ctrl+Alt+Shift", async () => {
+    const { w, rfb } = await mountPanel();
+    const viewport = w.get('[role="application"]');
+    expect(viewport.attributes("aria-describedby")).toBeTruthy();
+    viewport.element.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Shift",
+        ctrlKey: true,
+        altKey: true,
+        shiftKey: true,
+        bubbles: true,
+      }),
+    );
+    await flushPromises();
+    expect(rfb.blurred).toBe(1);
+    expect(
+      w.get('[aria-label="Remote desktop controls"]').element.contains(
+        document.activeElement,
+      ),
+    ).toBe(true);
+    w.unmount();
+  });
+});
