@@ -49,7 +49,7 @@ func TestServeMetricsSurvivesFailedSamplesAndStampsTime(t *testing.T) {
 	client := &frameClient{ctx: ctx}
 	rc := plugin.NewRequestContext(ctx, plugin.User{ID: "u1"}, nil, nil, nil, nil)
 	var calls int
-	sample := func(context.Context) (map[string]any, error) {
+	sample := func(context.Context, time.Time) (map[string]any, error) {
 		calls++
 		if calls == 2 || calls == 3 {
 			return nil, errors.New("agent hiccup")
@@ -84,11 +84,36 @@ func TestServeMetricsSurvivesFailedSamplesAndStampsTime(t *testing.T) {
 	}
 }
 
+func TestServeMetricsStampsTheTimeTheSampleStarted(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	client := &frameClient{ctx: ctx}
+	rc := plugin.NewRequestContext(ctx, plugin.User{ID: "u1"}, nil, nil, nil, nil)
+	started := make(chan time.Time, 1)
+	sample := func(_ context.Context, at time.Time) (map[string]any, error) {
+		started <- at
+		time.Sleep(40 * time.Millisecond)
+		return map[string]any{"cpu": 1.0}, nil
+	}
+	done := make(chan error, 1)
+	go func() { done <- plugin.ServeMetrics(rc, client, time.Hour, sample) }()
+	at := <-started
+	deadline := time.Now().Add(2 * time.Second)
+	for len(client.snapshot()) == 0 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	cancel()
+	<-done
+	frames := client.snapshot()
+	if len(frames) != 1 || frames[0]["ts"] != float64(at.UnixMilli()) {
+		t.Fatalf("frames = %v, want ts %d (when sampling started)", frames, at.UnixMilli())
+	}
+}
+
 func TestServeMetricsKeepsSamplerTimestamp(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	client := &frameClient{ctx: ctx}
 	rc := plugin.NewRequestContext(ctx, plugin.User{ID: "u1"}, nil, nil, nil, nil)
-	sample := func(context.Context) (map[string]any, error) {
+	sample := func(context.Context, time.Time) (map[string]any, error) {
 		cancel()
 		return map[string]any{"ts": float64(42)}, nil
 	}

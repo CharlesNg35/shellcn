@@ -8,13 +8,14 @@ import (
 
 // MetricsSampler takes one metrics sample. An error marks the sample as
 // unavailable; the stream keeps going and retries.
-type MetricsSampler func(ctx context.Context) (map[string]any, error)
+type MetricsSampler func(ctx context.Context, at time.Time) (map[string]any, error)
 
 // MaxMetricsBackoff caps the retry delay after consecutive failed samples.
 const MaxMetricsBackoff = 30 * time.Second
 
 // ServeMetrics streams one JSON frame per interval until the client leaves.
-// Every frame carries "ts" (unix milliseconds) unless the sampler set its own.
+// Every frame carries "ts" (unix milliseconds of when sampling started) unless
+// the sampler set its own; samplers deriving rates should use the same `at`.
 // A failed sample sends {"metricsAvailable": false, "message": ...} and backs
 // off (doubling up to MaxMetricsBackoff) instead of ending the stream; the
 // first good sample restores the interval.
@@ -31,7 +32,8 @@ func ServeMetrics(rc *RequestContext, client ClientStream, interval time.Duratio
 			return nil
 		case <-timer.C:
 		}
-		frame, err := sample(rc.Ctx)
+		at := time.Now()
+		frame, err := sample(rc.Ctx, at)
 		if rc.Ctx.Err() != nil || client.Context().Err() != nil {
 			return nil
 		}
@@ -45,7 +47,7 @@ func ServeMetrics(rc *RequestContext, client ClientStream, interval time.Duratio
 			}
 		}
 		if _, ok := frame["ts"]; !ok {
-			frame["ts"] = time.Now().UnixMilli()
+			frame["ts"] = at.UnixMilli()
 		}
 		if err := enc.Encode(frame); err != nil {
 			if client.Context().Err() != nil || rc.Ctx.Err() != nil {

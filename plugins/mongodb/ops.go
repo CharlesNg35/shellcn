@@ -18,7 +18,7 @@ func serverList(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	doc, err := serverStatusDoc(rc, s)
+	doc, err := serverStatusDoc(rc.Ctx, s)
 	if err != nil {
 		return nil, err
 	}
@@ -32,7 +32,7 @@ func serverStatus(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	doc, err := serverStatusDoc(rc, s)
+	doc, err := serverStatusDoc(rc.Ctx, s)
 	if err != nil {
 		return nil, err
 	}
@@ -45,13 +45,13 @@ func serverMetrics(rc *plugin.RequestContext, client plugin.ClientStream) error 
 		return err
 	}
 	var rates plugin.CounterRates
-	return plugin.ServeMetrics(rc, client, mongoMetricsInterval, func(context.Context) (map[string]any, error) {
-		doc, err := serverStatusDoc(rc, s)
+	return plugin.ServeMetrics(rc, client, mongoMetricsInterval, func(ctx context.Context, at time.Time) (map[string]any, error) {
+		doc, err := serverStatusDoc(ctx, s)
 		if err != nil {
 			return nil, err
 		}
 		frame := serverMetricsFrame(doc)
-		rates.Apply(frame, time.Now(), mongoRates...)
+		rates.Apply(frame, at, mongoRates...)
 		return frame, nil
 	})
 }
@@ -74,7 +74,7 @@ func healthList(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	status, err := serverStatusDoc(rc, s)
+	status, err := serverStatusDoc(rc.Ctx, s)
 	if err != nil {
 		return nil, err
 	}
@@ -110,8 +110,8 @@ func listCurrentOps(rc *plugin.RequestContext) (any, error) {
 	return pageRows(rc, rows)
 }
 
-func serverStatusDoc(rc *plugin.RequestContext, s *Session) (bson.M, error) {
-	ctx, cancel := commandContext(rc.Ctx, s)
+func serverStatusDoc(ctx context.Context, s *Session) (bson.M, error) {
+	ctx, cancel := commandContext(ctx, s)
 	defer cancel()
 	var doc bson.M
 	if err := s.client.Database("admin").RunCommand(ctx, bson.D{{Key: "serverStatus", Value: 1}}).Decode(&doc); err != nil {

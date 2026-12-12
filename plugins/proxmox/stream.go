@@ -37,7 +37,7 @@ func overviewMetrics(rc *plugin.RequestContext, client plugin.ClientStream) erro
 	if err != nil {
 		return err
 	}
-	return plugin.ServeMetrics(rc, client, metricsInterval, func(ctx context.Context) (map[string]any, error) {
+	return plugin.ServeMetrics(rc, client, metricsInterval, func(ctx context.Context, at time.Time) (map[string]any, error) {
 		return overviewFrame(ctx, s)
 	})
 }
@@ -56,13 +56,13 @@ func metricsLoop(rc *plugin.RequestContext, client plugin.ClientStream, statusPa
 		return err
 	}
 	var rates plugin.CounterRates
-	return plugin.ServeMetrics(rc, client, metricsInterval, func(ctx context.Context) (map[string]any, error) {
+	return plugin.ServeMetrics(rc, client, metricsInterval, func(ctx context.Context, at time.Time) (map[string]any, error) {
 		status, err := s.object(ctx, statusPath)
 		if err != nil {
 			return nil, err
 		}
 		frame := metricFrame(status)
-		rates.Apply(frame, time.Now(), guestRates...)
+		rates.Apply(frame, at, guestRates...)
 		return frame, nil
 	})
 }

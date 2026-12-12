@@ -28,7 +28,7 @@ func OverviewList(_ *plugin.RequestContext) (any, error) {
 // MetricsLoop streams frames on a fixed cadence until the client or request
 // context closes. A frame builder that can't reach its data returns what it has.
 func MetricsLoop(rc *plugin.RequestContext, stream plugin.ClientStream, frame func(context.Context) map[string]any) error {
-	return plugin.ServeMetrics(rc, stream, overviewInterval, func(ctx context.Context) (map[string]any, error) {
+	return plugin.ServeMetrics(rc, stream, overviewInterval, func(ctx context.Context, _ time.Time) (map[string]any, error) {
 		return frame(ctx), nil
 	})
 }

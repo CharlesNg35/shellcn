@@ -92,12 +92,12 @@ func Metrics(rc *plugin.RequestContext, client plugin.ClientStream) error {
 		return err
 	}
 	var rates plugin.CounterRates
-	return plugin.ServeMetrics(rc, client, s.interval, func(ctx context.Context) (map[string]any, error) {
+	return plugin.ServeMetrics(rc, client, s.interval, func(ctx context.Context, at time.Time) (map[string]any, error) {
 		frame, err := s.backend.Metrics(ctx)
 		if err != nil {
 			return nil, err
 		}
-		rates.Apply(frame, time.Now(), metricRates...)
+		rates.Apply(frame, at, metricRates...)
 		return frame, nil
 	})
 }

@@ -50,7 +50,7 @@ func PodMetrics(rc *plugin.RequestContext, client plugin.ClientStream) error {
 }
 
 func metricsLoop(rc *plugin.RequestContext, client plugin.ClientStream, frame func(context.Context) map[string]any) error {
-	return plugin.ServeMetrics(rc, client, metricsInterval, func(ctx context.Context) (map[string]any, error) {
+	return plugin.ServeMetrics(rc, client, metricsInterval, func(ctx context.Context, _ time.Time) (map[string]any, error) {
 		return frame(ctx), nil
 	})
 }
