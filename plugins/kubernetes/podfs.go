@@ -179,7 +179,10 @@ func PodFileWrite(rc *plugin.RequestContext) (any, error) {
 	if err := filesystem.CheckInlineEditable(podFileSize(rc.Ctx, s, ns, pod, container, p)); err != nil {
 		return nil, err
 	}
-	return podWriteFile(rc.Ctx, s, ns, pod, container, p, strings.NewReader(req.Content), int64(len(req.Content)))
+	if err := execfs.Save(rc.Ctx, s.execFor(ns, pod, container), p, strings.NewReader(req.Content), int64(len(req.Content))); err != nil {
+		return nil, err
+	}
+	return map[string]bool{"ok": true}, nil
 }
 
 // podFileSize reports a file's byte size, or -1 when it doesn't exist or can't

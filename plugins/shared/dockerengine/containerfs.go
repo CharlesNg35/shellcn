@@ -193,7 +193,10 @@ func ContainerFileWrite(rc *plugin.RequestContext) (any, error) {
 	if err := filesystem.CheckInlineEditable(containerFileSize(rc.Ctx, s, id, p)); err != nil {
 		return nil, err
 	}
-	return containerWriteFile(rc.Ctx, s, id, p, strings.NewReader(req.Content), int64(len(req.Content)))
+	if err := execfs.Save(rc.Ctx, s.execFor(id), p, strings.NewReader(req.Content), int64(len(req.Content))); err != nil {
+		return nil, err
+	}
+	return ActionResult{OK: true}, nil
 }
 
 func ContainerFileUpload(rc *plugin.RequestContext) (any, error) {

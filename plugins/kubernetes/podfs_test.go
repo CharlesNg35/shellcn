@@ -63,9 +63,9 @@ func TestPodWriteFileDeliversFullStdin(t *testing.T) {
 	if len(gotStdin) != len(payload) || !bytes.Equal(gotStdin, payload) {
 		t.Fatalf("stdin truncated: delivered %d of %d bytes", len(gotStdin), len(payload))
 	}
-	if len(gotCommand) != 7 || gotCommand[0] != "sh" || gotCommand[4] != "/tmp/x.zip" ||
-		!strings.HasPrefix(gotCommand[5], "/tmp/.x.zip.") || gotCommand[6] != strconv.Itoa(len(payload)) {
-		t.Fatalf("command = %v, want the path, a hidden sibling and the size as arguments", gotCommand)
+	if len(gotCommand) != 8 || gotCommand[0] != "sh" || gotCommand[4] != "/tmp/x.zip" ||
+		gotCommand[6] != strconv.Itoa(len(payload)) || gotCommand[7] != "replace" {
+		t.Fatalf("command = %v, want the path, a temp id, the size and the link mode as arguments", gotCommand)
 	}
 }
 

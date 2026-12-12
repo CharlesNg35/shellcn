@@ -6,11 +6,14 @@ package execfs
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"path"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/charlesng35/shellcn/plugins/shared/filesystem"
 	"github.com/charlesng35/shellcn/sdk/plugin"
@@ -33,23 +36,60 @@ func sh(script string, args ...string) []string {
 	return append([]string{"sh", "-c", script, "sh"}, args...)
 }
 
-// Write stores size bytes from r at p. The data lands in a hidden sibling
-// first and replaces p only once all of it arrived, so a dropped stream never
-// truncates the file and a link at p is replaced rather than written through.
-// A replaced regular file keeps its permissions.
-func Write(ctx context.Context, run Exec, p string, r io.Reader, size int64) error {
-	script := `tmp=$2
-if cat > "$tmp" && [ "$(wc -c < "$tmp" | tr -d ' ')" = "$3" ]; then
-  if [ -f "$1" ] && [ ! -L "$1" ]; then
-    mode=$(stat -c %a -- "$1" 2>/dev/null) && chmod "$mode" "$tmp" 2>/dev/null
+// The script lands the data in a hidden sibling and only then puts it in
+// place, so a dropped stream never truncates the file. A replaced regular file
+// keeps its mode and owner; when the owner cannot be given to the new file
+// (another user's file), the finished copy is written over the original in
+// place instead, which keeps owner and inode.
+const writeScript = `dst=$1
+if [ "$4" = follow ] && [ -L "$dst" ]; then dst=$(readlink -f -- "$dst") || exit 1; fi
+if [ -d "$dst" ]; then echo ` + markIsDir + `; exit 1; fi
+tmp="$(dirname -- "$dst")/.shellcn-$2` + filesystem.TempSuffix + `"
+trap 'rm -f -- "$tmp"' EXIT
+cat > "$tmp" || exit 1
+if [ "$(wc -c < "$tmp" | tr -d ' ')" != "$3" ]; then echo ` + markShort + `; exit 1; fi
+if [ -f "$dst" ] && [ ! -L "$dst" ]; then
+  mode=$(stat -c %a -- "$dst" 2>/dev/null) && chmod "$mode" "$tmp" 2>/dev/null
+  own=$(stat -c %u:%g -- "$dst" 2>/dev/null)
+  if [ -z "$own" ] || ! chown "$own" "$tmp" 2>/dev/null; then
+    cat -- "$tmp" > "$dst" || exit 1
+    exit 0
   fi
-  mv -f -- "$tmp" "$1" && exit 0
 fi
-rm -f -- "$tmp"
-echo ` + markShort + `
-exit 1`
-	out, err := run(ctx, sh(script, p, filesystem.TempSibling(p, filesystem.TempSuffix), strconv.FormatInt(size, 10)), r)
-	if strings.Contains(string(out), markShort) {
+mv -f -- "$tmp" "$dst" || exit 1`
+
+const cleanupScript = `dst=$1
+if [ "$3" = follow ] && [ -L "$dst" ]; then dst=$(readlink -f -- "$dst"); fi
+rm -f -- "$(dirname -- "$dst")/.shellcn-$2` + filesystem.TempSuffix + `"`
+
+// Write stores size bytes from r at p for an upload: a link at p is replaced
+// by the file, never written through.
+func Write(ctx context.Context, run Exec, p string, r io.Reader, size int64) error {
+	return write(ctx, run, p, r, size, "replace")
+}
+
+// Save stores an edited file: a link at p is followed, so the file it points
+// to changes and the link stays.
+func Save(ctx context.Context, run Exec, p string, r io.Reader, size int64) error {
+	return write(ctx, run, p, r, size, "follow")
+}
+
+func write(ctx context.Context, run Exec, p string, r io.Reader, size int64, links string) error {
+	var b [6]byte
+	_, _ = rand.Read(b[:])
+	id := hex.EncodeToString(b[:])
+	out, err := run(ctx, sh(writeScript, p, id, strconv.FormatInt(size, 10), links), r)
+	if ctx.Err() != nil {
+		// A cancelled exec kills the shell before its trap runs.
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		_, _ = run(cleanup, sh(cleanupScript, p, id, links), nil)
+		return ctx.Err()
+	}
+	switch {
+	case strings.Contains(string(out), markIsDir):
+		return fmt.Errorf("%w: %s is a directory", plugin.ErrInvalidInput, path.Base(p))
+	case strings.Contains(string(out), markShort):
 		return fmt.Errorf("%w: %s was not written completely; the original is unchanged", plugin.ErrUnavailable, path.Base(p))
 	}
 	return err
