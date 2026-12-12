@@ -1,5 +1,5 @@
 import { config } from "@vue/test-utils";
-import { vi } from "vitest";
+import { afterAll, vi } from "vitest";
 import PrimeVue from "primevue/config";
 import ToastService from "primevue/toastservice";
 import ConfirmationService from "primevue/confirmationservice";
@@ -66,6 +66,38 @@ config.global.plugins = [
   ToastService,
   ConfirmationService,
 ];
+
+// Widgets start timers on mount that they never cancel (PrimeVue TabList's ink
+// bar runs 150 ms later). One still pending when a file ends fires after jsdom
+// is torn down and fails the run on a missing HTMLElement, so whatever is left
+// once a file's tests are done is dropped.
+const pendingTimers = new Set<ReturnType<typeof setTimeout>>();
+const realSetTimeout = globalThis.setTimeout;
+const realClearTimeout = globalThis.clearTimeout;
+globalThis.setTimeout = ((
+  handler: TimerHandler,
+  delay?: number,
+  ...args: unknown[]
+) => {
+  const id = realSetTimeout(
+    (...callArgs: unknown[]) => {
+      pendingTimers.delete(id);
+      if (typeof handler === "function") handler(...callArgs);
+    },
+    delay,
+    ...args,
+  );
+  pendingTimers.add(id);
+  return id;
+}) as typeof setTimeout;
+globalThis.clearTimeout = ((id?: ReturnType<typeof setTimeout>) => {
+  if (id !== undefined) pendingTimers.delete(id);
+  realClearTimeout(id);
+}) as typeof clearTimeout;
+afterAll(() => {
+  for (const id of pendingTimers) realClearTimeout(id);
+  pendingTimers.clear();
+});
 
 // Render RouterLink as a plain anchor when no router is installed in a unit test.
 config.global.stubs = {
