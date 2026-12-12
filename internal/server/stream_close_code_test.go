@@ -2,6 +2,7 @@ package server_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -27,5 +28,39 @@ func TestStreamFailureCloseCodeCarriesTheClientErrorStatus(t *testing.T) {
 	}
 	if got := websocket.CloseStatus(err); got != 4400 {
 		t.Fatalf("close status = %d (%v), want 4400", got, err)
+	}
+}
+
+// A log stream cut by a server restart still delivers its unfinished line, as
+// a whole line, before the going-away close.
+func TestLogStreamDeliversThePartialLineWhenTheServerRestarts(t *testing.T) {
+	h := newHarness(t)
+	tok := h.mintTicket(t, "op", "c-internal", "internal.partiallogs", nil)
+	c, err := h.dialWS(t, "op", "/api/connections/c-internal/x/internal.partiallogs?ticket="+tok)
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	defer func() { _ = c.CloseNow() }()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	var got strings.Builder
+	read := func() error {
+		_, data, err := c.Read(ctx)
+		got.Write(data)
+		return err
+	}
+	if err := read(); err != nil {
+		t.Fatalf("first frame: %v", err)
+	}
+	h.srv.BeginShutdown()
+	close(partialLogsRelease)
+	for err == nil {
+		err = read()
+	}
+	if got.String() != "starting\nhalf a li\n" {
+		t.Fatalf("frames = %q, want the partial line delivered as a whole line", got.String())
+	}
+	if status := websocket.CloseStatus(err); status != websocket.StatusGoingAway {
+		t.Fatalf("close status = %d (%v), want going away", status, err)
 	}
 }

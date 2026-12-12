@@ -274,6 +274,7 @@ func (internalPlugin) Manifest() plugin.Manifest {
 			{ID: "internal.task", Kind: plugin.StreamTask, RouteID: "internal.task"},
 			{ID: "internal.logs", Kind: plugin.StreamLogs, RouteID: "internal.logs"},
 			{ID: "internal.badlogs", Kind: plugin.StreamLogs, RouteID: "internal.badlogs"},
+			{ID: "internal.partiallogs", Kind: plugin.StreamLogs, RouteID: "internal.partiallogs"},
 		},
 	}
 }
@@ -316,8 +317,25 @@ func (internalPlugin) Routes() []plugin.Route {
 				return fmt.Errorf("%w: since must be a duration or RFC3339 time", plugin.ErrInvalidInput)
 			},
 		},
+		{
+			ID: "internal.partiallogs", Method: plugin.MethodWS, Permission: "internal.read", Risk: plugin.RiskSafe, AuditEvent: "internal.partiallogs",
+			Stream: func(rc *plugin.RequestContext, c plugin.ClientStream) error {
+				if _, err := c.Write([]byte("starting\nhalf a li")); err != nil {
+					return err
+				}
+				select {
+				case <-partialLogsRelease:
+				case <-rc.Ctx.Done():
+				}
+				return errors.New("upstream torn down")
+			},
+		},
 	}
 }
+
+// partialLogsRelease ends the internal.partiallogs handler, standing in for
+// its upstream being torn down.
+var partialLogsRelease = make(chan struct{})
 
 // upstreamPollers counts server-push handlers still polling their upstream.
 var upstreamPollers atomic.Int64
