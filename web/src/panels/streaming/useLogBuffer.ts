@@ -1,43 +1,44 @@
 import { shallowRef, type Ref } from "vue";
-import { RingBuffer } from "@/lib/ringBuffer";
 import { useRenderGate } from "@/composables/panelLifecycle";
+import { parseLogLine, splitFrame, type LogLine } from "./logview/logLine";
 
-export interface LogLine {
-  id: number;
-  text: string;
-  search: string;
-}
+export type { LogLine } from "./logview/logLine";
 
-// Lines land in a bounded ring and are published at most once per animation
-// frame, so a burst of thousands of frames costs one render; nothing is
-// rendered while the panel is hidden. Lines carry a stable id so rolling the cap
-// patches the two ends of the list instead of rediffing every row.
+// Frames are split into lines and parsed once on arrival; the capped list is
+// published at most once per animation frame (never while the panel is
+// hidden), so a burst of frames costs one render. Ids only grow, which lets
+// views process just the lines added since their last look.
 export function useLogBuffer(
   max: number,
   onFlush?: () => void,
 ): {
   lines: Ref<LogLine[]>;
-  append: (text: string) => void;
+  append: (frame: string) => void;
   clear: () => void;
 } {
   const lines = shallowRef<LogLine[]>([]);
-  const ring = new RingBuffer<LogLine>(max);
+  // Trimming in slack-sized steps keeps the per-line cost O(1) amortized.
+  const slack = Math.max(64, Math.floor(max / 4));
+  let store: LogLine[] = [];
   let seq = 0;
 
-  // A fresh array each time: PrimeVue's VirtualScroller only recomputes its
-  // scroll extent when it sees a new items reference.
   const gate = useRenderGate(() => {
-    lines.value = ring.toArray();
+    if (store.length > max) store = store.slice(store.length - max);
+    // A fresh array each time, so consumers see a new reference.
+    lines.value = store.slice();
     onFlush?.();
   });
 
-  function append(text: string): void {
-    ring.push({ id: seq++, text, search: text.toLowerCase() });
+  function append(frame: string): void {
+    for (const raw of splitFrame(frame)) {
+      store.push(parseLogLine(seq++, raw));
+    }
+    if (store.length > max + slack) store = store.slice(store.length - max);
     gate.schedule();
   }
 
   function clear(): void {
-    ring.clear();
+    store = [];
     lines.value = [];
   }
 

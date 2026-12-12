@@ -55,6 +55,32 @@ describe("useLogBuffer", () => {
     expect(api().lines.value.map((l) => l.text)).toEqual(["l7", "l8", "l9"]);
   });
 
+  it("splits a batched frame into whole lines and parses each once", async () => {
+    const { api, flushes } = harness(10);
+    api().append(
+      "2026-12-12T10:00:00.123456789Z ERROR boom\r\n[web] 2026-12-12T10:00:01Z \u001b[32mok\u001b[0m\n",
+    );
+    await nextAnimationFrame();
+    expect(flushes()).toBe(1);
+    const [first, second] = api().lines.value;
+    expect(api().lines.value).toHaveLength(2);
+    expect(first).toMatchObject({
+      text: "ERROR boom",
+      level: "error",
+      ts: Date.parse("2026-12-12T10:00:00.123Z"),
+    });
+    expect(second).toMatchObject({ source: "web", text: "ok", ansi: true });
+    expect(second.id).toBeGreaterThan(first.id);
+  });
+
+  it("caps a single huge frame to the newest lines", async () => {
+    const { api } = harness(100);
+    api().append(Array.from({ length: 5000 }, (_, i) => `l${i}`).join("\n"));
+    await nextAnimationFrame();
+    expect(api().lines.value).toHaveLength(100);
+    expect(api().lines.value.at(-1)?.text).toBe("l4999");
+  });
+
   it("clears pending and published lines", async () => {
     const { api } = harness(10);
     api().append("a");

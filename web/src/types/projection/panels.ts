@@ -204,6 +204,8 @@ export interface StreamControl {
 export interface LogStreamConfig {
   controls?: StreamControl[];
   allowPrevious?: boolean;
+  since?: boolean;
+  tail?: boolean;
 }
 
 export const DiffMode = {
@@ -266,12 +268,16 @@ export interface MetricGauge {
   label?: string;
   unit?: string;
   max?: number;
+  warnAt?: number;
+  criticalAt?: number;
 }
 
 export interface MetricSeries {
   key: string;
   label?: string;
   unit?: string;
+  warnAt?: number;
+  criticalAt?: number;
 }
 
 export interface MetricsPanelConfig {
