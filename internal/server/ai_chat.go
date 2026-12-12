@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -153,6 +154,44 @@ type aiTurnFrame struct {
 	TurnID string `json:"turnId"`
 }
 
+// aiTurnHeartbeat keeps a turn's stream visibly alive while the model or a tool
+// is silent, so the client watchdog only trips on a dead connection.
+var aiTurnHeartbeat = 15 * time.Second
+
+type aiPingFrame struct {
+	Type string `json:"type"`
+}
+
+// startAITurnHeartbeat writes a ping frame every interval until ctx ends or the
+// returned stop runs; stop waits for the writer so nothing is written after the
+// handler returns.
+func startAITurnHeartbeat(ctx context.Context, interval time.Duration, write func(any) bool) (stop func()) {
+	done := make(chan struct{})
+	exited := make(chan struct{})
+	go func() {
+		defer close(exited)
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-done:
+				return
+			case <-ticker.C:
+				if !write(aiPingFrame{Type: "ping"}) {
+					return
+				}
+			}
+		}
+	}()
+	var once sync.Once
+	return func() {
+		once.Do(func() { close(done) })
+		<-exited
+	}
+}
+
 type aiMetaFrame struct {
 	Type           string `json:"type"`
 	ConversationID string `json:"conversationId"`
@@ -249,6 +288,8 @@ func (s *Server) handleAITurn(w http.ResponseWriter, r *http.Request) {
 	if !writeFrame(aiTurnFrame{Type: "turn", TurnID: turnID}) {
 		return
 	}
+	stopHeartbeat := startAITurnHeartbeat(turnCtx, aiTurnHeartbeat, writeFrame)
+	defer stopHeartbeat()
 
 	convID, ok := s.prepareAITurn(turnCtx, user, conn, req, writeFrame)
 	if !ok {

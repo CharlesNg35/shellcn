@@ -182,6 +182,7 @@ export interface AiWorkspaceInvalidation {
 export type AiTurnStreamEvent =
   | AiStreamEvent
   | { type: "turn"; turnId: string }
+  | { type: "ping" }
   | { type: "conversation"; conversationId: string; title?: string }
   | ({ type: "needs_confirmation"; turnId: string } & AiPendingConfirm);
 
@@ -195,7 +196,9 @@ export interface AiPendingConfirm {
   body: Record<string, unknown>;
 }
 
-export const AI_STREAM_STALL_MS = 120_000;
+// The server pings every 15 s while a turn is alive, so this only trips once
+// several heartbeats in a row are missing.
+export const AI_STREAM_STALL_MS = 60_000;
 
 export interface StreamAiTurnOptions {
   signal: AbortSignal;
@@ -243,7 +246,10 @@ export async function streamAiTurn(
   const turnId = response.headers.get("X-ShellCN-AI-Turn-ID") ?? "";
   if (turnId) options.onTurnId?.(turnId);
   if (!response.body) throw new Error("Streaming response is not available.");
-  await readNDJSON<AiTurnStreamEvent>(response.body, options.onEvent, {
+  const onEvent = (event: AiTurnStreamEvent) => {
+    if (event.type !== "ping") options.onEvent(event);
+  };
+  await readNDJSON<AiTurnStreamEvent>(response.body, onEvent, {
     stallTimeoutMs: options.stallTimeoutMs ?? AI_STREAM_STALL_MS,
     isIdleExpected: options.isIdleExpected,
     stalledMessage:
