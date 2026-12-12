@@ -517,15 +517,9 @@ func (s *FramebufferServer) takeCursorLocked(pf PixelFormat) []byte {
 	return encodeCursorRect(pf)
 }
 
-// snapshotUpdateLocked copies dirty native framebuffer rows while holding the
-// mutex. The slower client-format packing and socket write happen after unlock.
-func (s *FramebufferServer) snapshotUpdateLocked(rects []Rect) []rectSnapshot {
-	out, _ := s.snapshotInto(nil, rects)
-	return out
-}
-
-// snapshotInto is snapshotUpdateLocked reusing arena for the pixel copies; the
-// write pump owns the arena and reuses it once the previous update is written.
+// snapshotInto copies dirty native framebuffer rows into arena while holding
+// the mutex; the slower client-format packing and socket write happen after
+// unlock. The write pump owns the arena and reuses it once the update is sent.
 func (s *FramebufferServer) snapshotInto(arena []byte, rects []Rect) ([]rectSnapshot, []byte) {
 	size := 0
 	for i, rc := range rects {

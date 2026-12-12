@@ -51,7 +51,7 @@ func (c chunkedConn) Write(p []byte) (int, error) {
 
 // handshake runs a TLS 1.2 handshake through a certGuard enforcing policy and
 // reports the client's error plus the guard's verdict.
-func handshake(t *testing.T, cert tls.Certificate, policy tlsPolicy) (error, *certGuard) {
+func handshake(t *testing.T, cert tls.Certificate, policy tlsPolicy) (*certGuard, error) {
 	t.Helper()
 	srv, cli := net.Pipe()
 	defer func() { _ = srv.Close(); _ = cli.Close() }()
@@ -63,12 +63,13 @@ func handshake(t *testing.T, cert tls.Certificate, policy tlsPolicy) (error, *ce
 	guard := newCertGuard(cli, policy.verifier("rdp-test"))
 	c := tls.Client(guard, &tls.Config{InsecureSkipVerify: true, MaxVersion: tls.VersionTLS12}) //nolint:gosec // the guard is the verifier under test
 	_ = c.SetDeadline(time.Now().Add(5 * time.Second))
-	return c.Handshake(), guard
+	err := c.Handshake()
+	return guard, err
 }
 
 func TestCertGuardTrustsPinnedFingerprint(t *testing.T) {
 	cert := selfSigned(t)
-	err, guard := handshake(t, cert, tlsPolicy{mode: tlsModePinned, pin: certFingerprint(cert.Leaf)})
+	guard, err := handshake(t, cert, tlsPolicy{mode: tlsModePinned, pin: certFingerprint(cert.Leaf)})
 	if err != nil || guard.Err() != nil {
 		t.Fatalf("handshake = %v, guard = %v; want a trusted handshake", err, guard.Err())
 	}
@@ -77,14 +78,14 @@ func TestCertGuardTrustsPinnedFingerprint(t *testing.T) {
 func TestCertGuardAcceptsBareHexPin(t *testing.T) {
 	cert := selfSigned(t)
 	pin := normalizeFingerprint(certFingerprint(cert.Leaf))
-	if err, _ := handshake(t, cert, tlsPolicy{mode: tlsModePinned, pin: pin}); err != nil {
+	if _, err := handshake(t, cert, tlsPolicy{mode: tlsModePinned, pin: pin}); err != nil {
 		t.Fatalf("handshake with bare hex pin: %v", err)
 	}
 }
 
 func TestCertGuardChallengesUnpinnedCertificate(t *testing.T) {
 	cert := selfSigned(t)
-	err, guard := handshake(t, cert, tlsPolicy{mode: tlsModePinned})
+	guard, err := handshake(t, cert, tlsPolicy{mode: tlsModePinned})
 	if err == nil {
 		t.Fatal("handshake succeeded without a pin")
 	}
@@ -103,7 +104,7 @@ func TestCertGuardChallengesUnpinnedCertificate(t *testing.T) {
 
 func TestCertGuardRejectsChangedCertificate(t *testing.T) {
 	pinned := selfSigned(t)
-	err, guard := handshake(t, selfSigned(t), tlsPolicy{mode: tlsModePinned, pin: certFingerprint(pinned.Leaf)})
+	guard, err := handshake(t, selfSigned(t), tlsPolicy{mode: tlsModePinned, pin: certFingerprint(pinned.Leaf)})
 	var untrusted *plugin.UntrustedError
 	if err == nil || !errors.As(guard.Err(), &untrusted) || !untrusted.Challenge.Mismatch {
 		t.Fatalf("handshake = %v, guard = %v; want a mismatch challenge", err, guard.Err())
@@ -111,14 +112,14 @@ func TestCertGuardRejectsChangedCertificate(t *testing.T) {
 }
 
 func TestCertGuardCAModeRejectsSelfSigned(t *testing.T) {
-	err, guard := handshake(t, selfSigned(t), tlsPolicy{mode: tlsModeCA})
+	guard, err := handshake(t, selfSigned(t), tlsPolicy{mode: tlsModeCA})
 	if err == nil || !errors.Is(guard.Err(), plugin.ErrUnauthorized) {
 		t.Fatalf("handshake = %v, guard = %v; want a CA verification failure", err, guard.Err())
 	}
 }
 
 func TestCertGuardInsecureAcceptsAnything(t *testing.T) {
-	if err, _ := handshake(t, selfSigned(t), tlsPolicy{mode: tlsModeInsecure}); err != nil {
+	if _, err := handshake(t, selfSigned(t), tlsPolicy{mode: tlsModeInsecure}); err != nil {
 		t.Fatalf("insecure handshake: %v", err)
 	}
 }
