@@ -9,6 +9,7 @@ import {
   sliceGraph,
   type GraphSlice,
 } from "./model";
+import type { LayoutResult } from "./layoutRunner";
 import type { GraphEdge, GraphNode, GraphPayload } from "./types";
 
 const EMPTY: GraphSlice = { nodes: [], edges: [], total: 0 };
@@ -36,9 +37,11 @@ export type SliceChange =
   | { kind: "expand"; anchor: string; added: string[] };
 
 interface Options {
-  // Runs in the same tick as the slice update, so positions are ready before
-  // Vue renders the new nodes.
-  onSlice: (change: SliceChange) => void;
+  // Lays out a slice before it is shown; null means a newer layout won.
+  prepare: (next: GraphSlice) => LayoutResult | Promise<LayoutResult | null>;
+  // Runs in the same tick as the slice update, so positions land with the
+  // nodes in one render. `positions` is null for expansions.
+  onSlice: (change: SliceChange, positions: LayoutResult | null) => void;
   onExpandError: (message: string) => void;
   onExpandLimit: () => void;
 }
@@ -52,9 +55,24 @@ export function useGraphSource(props: PanelProps, options: Options) {
   const expanding = ref(false);
   const error = ref<string | null>(null);
   let generation = 0;
+  let commits = 0;
 
   const config = computed(() => props.config as GraphPanelConfig | undefined);
   const capped = computed(() => slice.value.nodes.length < slice.value.total);
+
+  async function commit(
+    next: GraphSlice,
+    change: SliceChange,
+    gen: number,
+  ): Promise<boolean> {
+    const token = ++commits;
+    const positions = await options.prepare(next);
+    if (gen !== generation || token !== commits || !positions) return false;
+    slice.value = next;
+    options.onSlice(change, positions);
+    loadedOnce.value = true;
+    return true;
+  }
 
   async function load(): Promise<boolean> {
     if (!props.source) {
@@ -73,10 +91,7 @@ export function useGraphSource(props: PanelProps, options: Options) {
       );
       if (gen !== generation) return false;
       payload.value = next;
-      slice.value = sliceGraph(next, limit.value);
-      options.onSlice({ kind: "load" });
-      loadedOnce.value = true;
-      return true;
+      return await commit(sliceGraph(next, limit.value), { kind: "load" }, gen);
     } catch (e) {
       if (gen === generation) error.value = (e as Error).message;
       return false;
@@ -87,6 +102,7 @@ export function useGraphSource(props: PanelProps, options: Options) {
 
   function reset(): void {
     generation += 1;
+    commits += 1;
     payload.value = {};
     slice.value = EMPTY;
     limit.value = INITIAL_NODE_LIMIT;
@@ -96,14 +112,19 @@ export function useGraphSource(props: PanelProps, options: Options) {
     error.value = null;
   }
 
-  function showMore(all = false): void {
+  async function showMore(all = false): Promise<void> {
     const total = payload.value.nodes?.length ?? 0;
-    limit.value = Math.min(
+    const target = Math.min(
       MAX_GRAPH_NODES,
       all ? total : limit.value + INITIAL_NODE_LIMIT,
     );
-    slice.value = sliceGraph(payload.value, limit.value);
-    options.onSlice({ kind: "more" });
+    if (target <= slice.value.nodes.length) return;
+    limit.value = target;
+    await commit(
+      sliceGraph(payload.value, target),
+      { kind: "more" },
+      generation,
+    );
   }
 
   async function expand(nodeId: string): Promise<void> {
@@ -130,11 +151,15 @@ export function useGraphSource(props: PanelProps, options: Options) {
         edges: shown.edges,
         total: full.nodes.length,
       };
-      options.onSlice({
-        kind: "expand",
-        anchor: nodeId,
-        added: shown.nodes.filter((n) => !before.has(n.id)).map((n) => n.id),
-      });
+      commits += 1;
+      options.onSlice(
+        {
+          kind: "expand",
+          anchor: nodeId,
+          added: shown.nodes.filter((n) => !before.has(n.id)).map((n) => n.id),
+        },
+        null,
+      );
       limit.value = Math.max(limit.value, shown.nodes.length);
       if (shown.truncated) options.onExpandLimit();
     } catch (e) {

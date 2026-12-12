@@ -33,14 +33,13 @@ export function useGraphHighlight(
   edges: Ref<Edge[]>,
   hidden: Ref<ReadonlySet<string>>,
   selectedId: Ref<string | null>,
-  paused: Ref<boolean>,
 ) {
   const hoveredId = ref<string | null>(null);
   const focusId = computed(() => hoveredId.value ?? selectedId.value);
 
   const css = computed(() => {
     const id = focusId.value;
-    if (!id || paused.value) return "";
+    if (!id) return "";
     const related = relatedOf(edges.value, id, hidden.value);
     const nodeSel = [...related.nodes].map((n) => `[data-id=${attr(n)}]`);
     const edgeSel = related.edges.map((e) => `[data-id=${attr(e)}]`);
