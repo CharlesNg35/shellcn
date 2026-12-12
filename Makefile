@@ -1,4 +1,4 @@
-.PHONY: help install build build-go build-web ensure-web-dist test test-web test-e2e test-cover lint lint-go lint-web fmt format fmt-go fmt-web tidy run dev dev-web dev-site dev-api dev-server clean tools proto
+.PHONY: help install build build-go build-agent build-web ensure-web-dist test test-web test-e2e live-e2e test-cover lint lint-go lint-web fmt format fmt-go fmt-web tidy run dev dev-web dev-site dev-api dev-server clean tools proto
 
 BIN_DIR ?= bin
 APP_NAME ?= shellcn
@@ -18,6 +18,7 @@ help:
 	@echo "  build-web   Build the frontend (web/dist)"
 	@echo "  build-go    Build the Go binary (embeds web/dist)"
 	@echo "  test        Run frontend + Go tests"
+	@echo "  live-e2e    Real-backend e2e on a docker slot (SLOT=9 PROFILES=\"shell sql\"|all SHARD=1/2)"
 	@echo "  lint        Lint frontend + Go"
 	@echo "  fmt         Format frontend + Go"
 	@echo "  format      Alias for fmt"
@@ -51,18 +52,30 @@ build-go:
 	@CGO_ENABLED=0 go build -ldflags "$(GO_LDFLAGS)" -o $(BIN_DIR)/$(APP_NAME) ./cmd/server
 	@echo "✓ Binary at $(BIN_DIR)/$(APP_NAME)"
 
+build-agent:
+	@mkdir -p $(BIN_DIR)
+	@CGO_ENABLED=0 go build -ldflags "$(GO_LDFLAGS)" -o $(BIN_DIR)/$(APP_NAME)-agent ./cmd/agent
+	@echo "✓ Agent at $(BIN_DIR)/$(APP_NAME)-agent"
+
 test: test-web test-e2e ensure-web-dist
 	@echo "Running Go tests..."
 	@go test -race $(PKG)
 	@cd $(SDK_DIR) && go test -race ./...
 
 test-web:
-	@echo "Running frontend unit tests..."
-	@cd $(WEB_DIR) && pnpm test:unit
+	@echo "Running frontend type-check and unit tests..."
+	@cd $(WEB_DIR) && pnpm type-check && pnpm test:unit
 
 test-e2e:
 	@echo "Running frontend e2e tests..."
 	@cd $(WEB_DIR) && pnpm test:e2e
+
+SLOT ?= 9
+PROFILES ?= shell sql
+SHARD ?=
+
+live-e2e: build build-agent
+	@test/live/run.sh $(SLOT) "$(PROFILES)" $(if $(SHARD),--shard=$(SHARD))
 
 test-cover:
 	@go test -coverprofile=coverage.out $(PKG)
