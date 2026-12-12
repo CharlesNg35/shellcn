@@ -42,33 +42,50 @@ export function isActionShown(
   return records.every((rec) => recordMatches(cond, rec));
 }
 
-export function needsConfirmation(action: Action): boolean {
+export function isDangerous(action: Action): boolean {
   return (
-    action.requiresConfirm ||
     Boolean(action.critical) ||
     action.risk === RiskLevel.Destructive ||
     action.risk === RiskLevel.Privileged
   );
 }
 
+export function needsConfirmation(action: Action): boolean {
+  return action.requiresConfirm || isDangerous(action);
+}
+
 type ButtonSeverity = "secondary" | "danger" | "warn" | undefined;
 
-// riskButton maps a route's risk to the preset's button tone: read-only actions
-// stay quiet, writes are primary, destructive is danger, privileged is warn.
-export function riskButton(risk: RiskLevel): {
+export interface ButtonTone {
   severity: ButtonSeverity;
   variant: "outlined" | undefined;
-} {
-  switch (risk) {
-    case RiskLevel.Safe:
-      return { severity: "secondary", variant: "outlined" };
+}
+
+// actionTone keeps an action bar to one solid button, the bar's primary write
+// action. Everything else is outlined and tinted by risk, so destructive and
+// privileged actions stand out without competing with the primary.
+export function actionTone(action: Action, primary = false): ButtonTone {
+  switch (action.risk) {
     case RiskLevel.Destructive:
-      return { severity: "danger", variant: undefined };
+      return { severity: "danger", variant: "outlined" };
     case RiskLevel.Privileged:
-      return { severity: "warn", variant: undefined };
+      return { severity: "warn", variant: "outlined" };
+    case RiskLevel.Write:
+      if (primary) return { severity: undefined, variant: undefined };
+      return { severity: "secondary", variant: "outlined" };
     default:
-      return { severity: undefined, variant: undefined };
+      return { severity: "secondary", variant: "outlined" };
   }
+}
+
+export function primaryActionId(actions: Action[]): string | null {
+  return (
+    actions.find((a) => !a.group && a.risk === RiskLevel.Write)?.id ?? null
+  );
+}
+
+export function confirmTone(action: Action): "danger" | undefined {
+  return isDangerous(action) ? "danger" : undefined;
 }
 
 export function riskMenuClass(risk: RiskLevel): string {

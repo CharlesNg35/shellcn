@@ -1,0 +1,110 @@
+import { interpolate } from "@/api/dataSource";
+import { isDangerous } from "./actionRules";
+import {
+  OpenTarget,
+  RiskLevel,
+  type Action,
+  type ResourceIdentity,
+  type Row,
+} from "@/types/projection";
+
+export interface ActionTarget {
+  resource: ResourceIdentity | null;
+  record: Row | null;
+}
+
+// recordIdentity prefers fields that stay the same while a live record's other
+// values change, so re-opening an action reuses its dock tab.
+export function recordIdentity(record: Row): string | null {
+  if (record.ref?.uid) return record.ref.uid;
+  if (record._key) return JSON.stringify(record._key);
+  for (const key of ["id", "uid", "_id", "name", "key"]) {
+    const v = record[key];
+    if (typeof v === "string" || typeof v === "number") return String(v);
+  }
+  return null;
+}
+
+function fill(template: string | undefined, target: ActionTarget): string {
+  if (!template) return "";
+  try {
+    return interpolate(template, target);
+  } catch {
+    return "";
+  }
+}
+
+function fallbackName(target: ActionTarget): string {
+  return (
+    target.resource?.name ||
+    target.record?.ref?.name ||
+    (target.record ? recordIdentity(target.record) : null) ||
+    ""
+  );
+}
+
+export function targetLabel(action: Action, target: ActionTarget): string {
+  return fill(action.target, target) || fallbackName(target);
+}
+
+function opensPanel(action: Action): boolean {
+  return Boolean(
+    action.panel &&
+    (action.open === OpenTarget.Dock || action.open === OpenTarget.Dialog),
+  );
+}
+
+// Privileged mutations (kill a session, debug a pod, grant privileges) are as
+// irreversible as a critical drop, so both ask the user to type the target.
+// Privileged panels and downloads only open something; their confirm suffices.
+export function needsTypedConfirm(action: Action): boolean {
+  if (action.critical) return true;
+  return (
+    action.risk === RiskLevel.Privileged &&
+    !opensPanel(action) &&
+    action.open !== OpenTarget.Url
+  );
+}
+
+export function confirmPhrase(action: Action, targets: ActionTarget[]): string {
+  if (!needsTypedConfirm(action)) return "";
+  if (targets.length > 1) return String(targets.length);
+  const target = targets[0];
+  const phrase = target
+    ? fill(action.confirmPhrase, target) || fallbackName(target)
+    : "";
+  if (phrase) return phrase;
+  return action.critical ? action.label : "";
+}
+
+export function confirmHeader(action: Action, targets: ActionTarget[]): string {
+  if (targets.length > 1) return `${action.label}: ${targets.length} items`;
+  const target = targets[0];
+  // A toolbar's resource is the list's parent, so only a dangerous action is
+  // titled with it by default; a declared target always names the row.
+  const named = target
+    ? fill(action.target, target) ||
+      (isDangerous(action) ? target.resource?.name : "") ||
+      ""
+    : "";
+  return named ? `${action.label} ${named}` : action.label;
+}
+
+export function confirmMessage(
+  action: Action,
+  targets: ActionTarget[],
+): string {
+  const templated = action.confirmText?.includes("${");
+  if (action.confirmText && !templated) return action.confirmText;
+  if (targets.length > 1) {
+    return `Run "${action.label}" on ${targets.length} selected items?`;
+  }
+  const target = targets[0];
+  if (action.confirmText) {
+    const text = target ? fill(action.confirmText, target) : "";
+    if (text) return text;
+  }
+  if (action.input && !action.confirmText) return "";
+  const name = target ? targetLabel(action, target) : "";
+  return name ? `Run "${action.label}" on ${name}?` : `Run "${action.label}"?`;
+}

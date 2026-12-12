@@ -589,6 +589,8 @@ export interface Action {
   critical?: boolean;
   requiresConfirm: boolean;
   confirmText?: string;
+  target?: string;
+  confirmPhrase?: string;
   input?: Schema;
   onSuccess?: ActionSuccess;
   open?: OpenTarget;

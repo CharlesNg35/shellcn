@@ -289,7 +289,7 @@ async function onActionDone(
           :size="20"
           class="text-surface-500"
         />
-        <div class="min-w-0">
+        <div class="min-w-0 @4xl:min-w-40">
           <h1
             class="truncate font-semibold text-surface-900 dark:text-surface-0"
             :title="connection?.name ?? id"

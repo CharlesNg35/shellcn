@@ -3,6 +3,7 @@ import { afterAll, vi } from "vitest";
 import PrimeVue from "primevue/config";
 import ToastService from "primevue/toastservice";
 import ConfirmationService from "primevue/confirmationservice";
+import Tooltip from "primevue/tooltip";
 import { primeVuePassthrough } from "../primevue/preset";
 
 if (!globalThis.HTMLElement) {
@@ -100,6 +101,8 @@ afterAll(() => {
 });
 
 // Render RouterLink as a plain anchor when no router is installed in a unit test.
+config.global.directives = { tooltip: Tooltip };
+
 config.global.stubs = {
   RouterLink: { props: ["to"], template: "<a><slot /></a>" },
 };

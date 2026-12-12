@@ -435,6 +435,12 @@ describe("TablePanel", () => {
       .find((b) => b.text() === "Run")!
       .trigger("click");
     await flushPromises();
+    const typed = document.body.querySelector(
+      '[role="dialog"] input',
+    ) as HTMLInputElement;
+    typed.value = "disk usage";
+    typed.dispatchEvent(new Event("input"));
+    await flushPromises();
     (
       [...document.body.querySelectorAll('[role="dialog"] button')].find(
         (b) => b.textContent?.trim() === "Run",
