@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { live } from "./env";
-import { snap } from "./snap";
+import { snap, snapCurrent } from "./snap";
 import {
   activateWorkbenchTab,
   openSqlTab as openWorkbenchSqlTab,
@@ -170,7 +170,7 @@ test.describe("PostgreSQL", () => {
       name: "Disconnect with an open transaction?",
     });
     await expect(disconnect).toBeVisible();
-    await snap(page, "disconnect prompt");
+    await snapCurrent(page, "disconnect prompt");
     await disconnect.getByRole("button", { name: "Keep editing" }).click();
     await expect(openTransaction).toBeVisible();
 
@@ -178,7 +178,7 @@ test.describe("PostgreSQL", () => {
     await closeTab.click();
     const prompt = page.getByRole("alertdialog", { name: "Close this tab?" });
     await expect(prompt).toContainText("open transaction");
-    await snap(page, "close tab prompt");
+    await snapCurrent(page, "close tab prompt");
     await prompt.getByRole("button", { name: "Keep open" }).click();
     await expect(openTransaction).toBeVisible();
 
