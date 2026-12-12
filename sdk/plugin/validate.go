@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -618,6 +619,7 @@ func validateLayout(m Manifest, routes map[string]Route, actionIDs map[string]bo
 	checkPanel := func(ctx string, p Panel) {
 		checkPanelSource(ctx+" source", p.Type, p.Source)
 		checkConfig(ctx, p.Config)
+		checkRedactedFields(ctx, p, routes, add)
 		for i, variant := range p.Variants {
 			checkPanelSource(fmt.Sprintf("%s variants[%d] source", ctx, i), variant.Type, p.Source)
 			checkConfig(fmt.Sprintf("%s variants[%d]", ctx, i), variant.Config)
@@ -694,6 +696,34 @@ func validateLayout(m Manifest, routes map[string]Route, actionIDs map[string]bo
 			}
 		}
 		checkTabs(fmt.Sprintf("resource %q detail", rt.Kind), rt.Detail.Tabs)
+	}
+}
+
+// checkRedactedFields requires every redacted object-detail field to be
+// masked by its source route, so the value never reaches the browser, and its
+// reveal route to be a GET route.
+func checkRedactedFields(ctx string, p Panel, routes map[string]Route, add func(string, ...any)) {
+	cfg, ok := p.Config.(ObjectDetailConfig)
+	if !ok {
+		return
+	}
+	for _, section := range cfg.Sections {
+		for _, f := range section.Fields {
+			if f.Reveal != "" {
+				if rt, ok := routes[f.Reveal]; !ok || rt.Method != MethodGet {
+					add("%s field %q reveal must reference a GET route", ctx, f.Key)
+				}
+			}
+			if !f.Redacted {
+				continue
+			}
+			if cfg.Watch != nil {
+				add("%s field %q is redacted but the panel watches a stream, which cannot be redacted", ctx, f.Key)
+			}
+			if p.Source == nil || !slices.Contains(routes[p.Source.RouteID].Redact, f.Key) {
+				add("%s field %q is redacted but its source route does not list it in Redact", ctx, f.Key)
+			}
+		}
 	}
 }
 

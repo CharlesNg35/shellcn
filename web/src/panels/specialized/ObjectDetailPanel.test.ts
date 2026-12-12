@@ -64,6 +64,46 @@ describe("ObjectDetailPanel", () => {
     expect(wrapper.text()).not.toContain("secret");
   });
 
+  it("reveals a redacted value only through its reveal route", async () => {
+    fetchDoc.mockImplementation(async (_c: string, ds: { routeId: string }) =>
+      ds.routeId === "x.token.reveal"
+        ? { value: "s3cr3t" }
+        : { name: "api", token: "********" },
+    );
+    const wrapper = mount(ObjectDetailPanel, {
+      props: {
+        connectionId: "c1",
+        source: { routeId: "x.object", params: { id: "${resource.uid}" } },
+        resource: { kind: "k", name: "api", uid: "u1" },
+        config: {
+          sections: [
+            {
+              fields: [
+                {
+                  key: "token",
+                  label: "Token",
+                  redacted: true,
+                  reveal: "x.token.reveal",
+                },
+              ],
+            },
+          ],
+        },
+      },
+      global: { stubs: { CodeTextEditor: true, AppIcon: true } },
+    });
+    await flushPromises();
+    expect(wrapper.text()).not.toContain("s3cr3t");
+    await wrapper.get('button[aria-label="Reveal Token"]').trigger("click");
+    await flushPromises();
+    expect(fetchDoc).toHaveBeenLastCalledWith(
+      "c1",
+      { routeId: "x.token.reveal", params: { id: "${resource.uid}" } },
+      expect.objectContaining({ resource: expect.objectContaining({ uid: "u1" }) }),
+    );
+    expect(wrapper.text()).toContain("s3cr3t");
+  });
+
   it("renders generic usage fields with used and total values", async () => {
     fetchDoc.mockResolvedValue({
       memPct: 14.72,

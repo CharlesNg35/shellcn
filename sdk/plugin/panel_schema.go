@@ -663,6 +663,7 @@ func objectDetailField() PanelConfigProperty {
 			prop("usage", objectDetailUsage()),
 			prop("copy", boolProp()),
 			prop("redacted", boolProp()),
+			prop("reveal", stringProp()),
 			prop("severities", stringMap()),
 		),
 		Required: []string{"key"},

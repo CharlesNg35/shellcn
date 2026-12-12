@@ -105,6 +105,13 @@ func (testPlugin) Routes() []plugin.Route {
 			Handle: func(*plugin.RequestContext) (any, error) { return plugin.Page[string]{Items: []string{"a", "b"}}, nil },
 		},
 		{
+			ID: "tester.secret", Method: plugin.MethodGet, Path: "/secret", Permission: "tester.read", Risk: plugin.RiskSafe, AuditEvent: "tester.secret",
+			Redact: []string{"token"},
+			Handle: func(*plugin.RequestContext) (any, error) {
+				return map[string]any{"name": "api", "token": "s3cr3t"}, nil
+			},
+		},
+		{
 			ID: "tester.unauth", Method: plugin.MethodGet, Permission: "tester.read", Risk: plugin.RiskSafe, AuditEvent: "tester.unauth",
 			Handle: func(*plugin.RequestContext) (any, error) { return nil, plugin.ErrUnauthorized },
 		},

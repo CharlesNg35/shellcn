@@ -18,6 +18,7 @@ import CodeTextEditor from "../shared/CodeTextEditor.vue";
 import ObjectDetailFieldRow from "./ObjectDetailFieldRow.vue";
 import { formatValue, humanize, valueFor } from "./objectDetailFormat";
 import { useLiveObject } from "../shared/useLiveObject";
+import { useToast } from "primevue/usetoast";
 
 const props = defineProps<PanelProps>();
 
@@ -25,6 +26,9 @@ const cfg = computed(
   () => (props.config as ObjectDetailPanelConfig | undefined) ?? {},
 );
 const copiedKey = ref<string | null>(null);
+const revealed = ref<Record<string, string>>({});
+const revealing = ref<string | null>(null);
+const toast = useToast();
 const mode = ref<"fields" | "raw">("fields");
 let copiedTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -111,6 +115,33 @@ function redactedRawValue(): unknown {
 
 const pretty = computed(() => JSON.stringify(redactedRawValue(), null, 2));
 
+// Reveal goes through its own audited route; the value lives only in memory
+// and is dropped whenever the object reloads.
+async function reveal(field: ObjectDetailField): Promise<void> {
+  if (!field.reveal) return;
+  revealing.value = field.key;
+  try {
+    const res = await fetchDoc<{ value?: unknown }>(
+      props.connectionId,
+      { routeId: field.reveal, params: props.source?.params },
+      { resource: props.resource, record: props.record },
+    );
+    revealed.value = {
+      ...revealed.value,
+      [field.key]: formatValue(res?.value, field.type),
+    };
+  } catch (err) {
+    toast.add({
+      severity: "error",
+      summary: `Could not reveal ${field.label ?? humanize(field.key)}`,
+      detail: err instanceof Error ? err.message : String(err),
+      life: 5000,
+    });
+  } finally {
+    revealing.value = null;
+  }
+}
+
 async function copy(field: ObjectDetailField): Promise<void> {
   const value = formatValue(valueFor(record(), field), field.type);
   if (!navigator.clipboard || value === "—") return;
@@ -125,6 +156,7 @@ async function copy(field: ObjectDetailField): Promise<void> {
 watch(
   loadKey,
   () => {
+    revealed.value = {};
     reset();
     void load();
   },
@@ -207,7 +239,10 @@ onUnmounted(clearCopiedTimer);
                 :field="field"
                 :record="record()"
                 :copied="copiedKey === field.key"
+                :revealed="revealed[field.key]"
+                :revealing="revealing === field.key"
                 @copy="copy"
+                @reveal="reveal"
               />
             </dl>
           </Panel>

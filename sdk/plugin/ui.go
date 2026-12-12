@@ -248,12 +248,16 @@ type DashboardConfig struct {
 }
 
 type ObjectDetailField struct {
-	Key        string              `json:"key"`
-	Label      string              `json:"label,omitempty"`
-	Type       ColumnType          `json:"type,omitempty"`
-	Usage      *UsageSpec          `json:"usage,omitempty"`
-	Copy       bool                `json:"copy,omitempty"`
+	Key   string     `json:"key"`
+	Label string     `json:"label,omitempty"`
+	Type  ColumnType `json:"type,omitempty"`
+	Usage *UsageSpec `json:"usage,omitempty"`
+	Copy  bool       `json:"copy,omitempty"`
+	// Redacted fields are masked by the core: the panel's source route must list
+	// the key in Route.Redact. Reveal optionally names a GET route returning
+	// {"value": ...} so the user can show the value through an audited call.
 	Redacted   bool                `json:"redacted,omitempty"`
+	Reveal     string              `json:"reveal,omitempty"`
 	Severities map[string]Severity `json:"severities,omitempty"`
 }
 

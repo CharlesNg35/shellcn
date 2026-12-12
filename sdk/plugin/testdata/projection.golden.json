@@ -1083,6 +1083,9 @@
               "redacted": {
                 "type": "boolean"
               },
+              "reveal": {
+                "type": "string"
+              },
               "severities": {
                 "type": "object",
                 "properties": {
@@ -1161,6 +1164,9 @@
                     },
                     "redacted": {
                       "type": "boolean"
+                    },
+                    "reveal": {
+                      "type": "string"
                     },
                     "severities": {
                       "type": "object",
