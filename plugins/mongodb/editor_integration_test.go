@@ -207,8 +207,17 @@ func TestMongoDBEditorIntegrity(t *testing.T) {
 		if err := save(params, strings.Replace(dollar, `"$where"`, `"$other"`, 1), dollar); err != nil {
 			t.Fatalf("a string value starting with $ must compare literally: %v", err)
 		}
-		if err := save(params, dollar, `{"$where": "true"}`); !errors.Is(err, plugin.ErrInvalidInput) {
-			t.Fatalf("operator in original: err = %v, want invalid input", err)
+		if err := save(params, dollar, `{"$where": "true"}`); !errors.Is(err, plugin.ErrConflict) {
+			t.Fatalf("an operator in the original must compare as data: err = %v, want conflict", err)
+		}
+
+		priced, params := load(4, bson.D{{Key: "$price", Value: int32(1)}})
+		if err := save(params, strings.Replace(priced, `"$price": 1`, `"$price": 2`, 1), priced); err != nil {
+			t.Fatalf("a $-prefixed field name must save without force: %v", err)
+		}
+		var stored bson.M
+		if err := coll.FindOne(ctx, bson.D{{Key: "_id", Value: int32(4)}}).Decode(&stored); err != nil || stored["$price"] != int32(2) {
+			t.Fatalf("stored = %v %v", stored, err)
 		}
 	})
 }

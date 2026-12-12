@@ -281,15 +281,12 @@ func updateDocument(rc *plugin.RequestContext) (any, error) {
 			return nil, err
 		}
 		original = append(bson.D{{Key: "_id", Value: filter[0].Value}}, withoutID(original)...)
-		if err := rejectOperators(original); err != nil {
-			return nil, err
-		}
 		if changed, err := changedSinceLoad(ctx, coll, filter, original); err != nil || changed {
 			return nil, err
 		}
 		match = unchangedFilter(filter, original)
 	}
-	res, err := coll.ReplaceOne(ctx, match, doc)
+	res, err := replaceDocument(ctx, coll, match, doc)
 	if err != nil {
 		return nil, mongoErr(err)
 	}
@@ -300,6 +297,18 @@ func updateDocument(rc *plugin.RequestContext) (any, error) {
 		return nil, plugin.ErrNotFound
 	}
 	return actionResult{OK: true}, nil
+}
+
+// replaceDocument replaces the matched document. A replacement cannot carry
+// $-prefixed top-level fields, so a document with one is written through an
+// update pipeline, where $literal keeps the names as data.
+func replaceDocument(ctx context.Context, coll *mongo.Collection, match, doc bson.D) (*mongo.UpdateResult, error) {
+	for _, e := range doc {
+		if strings.HasPrefix(e.Key, "$") {
+			return coll.UpdateOne(ctx, match, mongo.Pipeline{{{Key: "$replaceWith", Value: bson.D{{Key: "$literal", Value: doc}}}}})
+		}
+	}
+	return coll.ReplaceOne(ctx, match, doc)
 }
 
 var errDocumentChanged = fmt.Errorf("%w: the document changed on the server since it was loaded; reload it, compare, or overwrite", plugin.ErrConflict)
@@ -334,17 +343,6 @@ func changedSinceLoad(ctx context.Context, coll *mongo.Collection, filter, origi
 // $literal keeps string values such as "$x" from being read as field paths.
 func unchangedFilter(filter, original bson.D) bson.D {
 	return append(filter[:len(filter):len(filter)], bson.E{Key: "$expr", Value: bson.D{{Key: "$eq", Value: bson.A{"$$ROOT", bson.D{{Key: "$literal", Value: original}}}}}})
-}
-
-// rejectOperators refuses query operators in the loaded document; it is
-// compared as data and must never act as a filter.
-func rejectOperators(doc bson.D) error {
-	for _, e := range doc {
-		if strings.HasPrefix(e.Key, "$") {
-			return fmt.Errorf("%w: original document field %q is not allowed", plugin.ErrInvalidInput, e.Key)
-		}
-	}
-	return nil
 }
 
 func withoutID(doc bson.D) bson.D {
