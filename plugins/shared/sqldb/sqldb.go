@@ -318,7 +318,12 @@ func DisplayValue(column string, value any) any {
 	case float64:
 		return finiteFloat(v)
 	case float32:
-		return finiteFloat(float64(v))
+		// Kept as float32 so JSON prints its shortest float32 form (0.1, not
+		// 0.10000000149011612).
+		if f := float64(v); math.IsNaN(f) || math.IsInf(f, 0) {
+			return finiteFloat(f)
+		}
+		return v
 	}
 	if raw, ok := byteArray(value); ok {
 		return DisplayBytes(column, raw)
