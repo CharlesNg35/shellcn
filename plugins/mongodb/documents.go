@@ -177,11 +177,31 @@ func readDocument(rc *plugin.RequestContext) (any, error) {
 	}
 	ctx, cancel := commandContext(rc.Ctx, s)
 	defer cancel()
-	var doc bson.M
+	var doc bson.D
 	if err := s.client.Database(database).Collection(collection).FindOne(ctx, filter).Decode(&doc); err != nil {
 		return nil, mongoErr(err)
 	}
-	return bsonDoc(doc)
+	return displayDocument(doc)
+}
+
+// readDocumentSource returns the document as type-preserving Extended JSON
+// text for the editor, so saving it back never changes a field's BSON type.
+func readDocumentSource(rc *plugin.RequestContext) (any, error) {
+	database, collection, filter, err := documentFilter(rc.Param("id"))
+	if err != nil {
+		return nil, err
+	}
+	s, err := mongoSession(rc)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := commandContext(rc.Ctx, s)
+	defer cancel()
+	var doc bson.D
+	if err := s.client.Database(database).Collection(collection).FindOne(ctx, filter).Decode(&doc); err != nil {
+		return nil, mongoErr(err)
+	}
+	return editableExtJSON(doc)
 }
 
 func createDocument(rc *plugin.RequestContext) (any, error) {
@@ -202,7 +222,15 @@ func createDocument(rc *plugin.RequestContext) (any, error) {
 	if err := rc.Bind(&req); err != nil {
 		return nil, err
 	}
-	doc, err := requestDocument(req.Document)
+	text, ok := req.Document.(string)
+	if !ok {
+		raw, err := json.Marshal(req.Document)
+		if err != nil {
+			return nil, fmt.Errorf("%w: document must be JSON", plugin.ErrInvalidInput)
+		}
+		text = string(raw)
+	}
+	doc, err := parseDocument(text)
 	if err != nil {
 		return nil, err
 	}
@@ -233,12 +261,12 @@ func updateDocument(rc *plugin.RequestContext) (any, error) {
 	if err := rc.Bind(&req); err != nil {
 		return nil, err
 	}
-	doc, err := parseExtJSON(req.Content)
+	doc, err := parseDocument(req.Content)
 	if err != nil {
 		return nil, err
 	}
-	if _, ok := doc["_id"]; !ok {
-		doc["_id"] = filter[0].Value
+	if lookup(doc, "_id") == nil {
+		doc = append(bson.D{{Key: "_id", Value: filter[0].Value}}, doc...)
 	}
 	ctx, cancel := commandContext(rc.Ctx, s)
 	defer cancel()

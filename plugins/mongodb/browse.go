@@ -111,7 +111,7 @@ func databaseOverview(rc *plugin.RequestContext) (any, error) {
 	if err := s.client.Database(database).RunCommand(ctx, bson.D{{Key: "dbStats", Value: 1}}).Decode(&stats); err != nil {
 		return nil, mongoErr(err)
 	}
-	return bsonDoc(stats)
+	return displayDocument(stats)
 }
 
 func listCollections(rc *plugin.RequestContext) (any, error) {
@@ -268,7 +268,7 @@ func collectionStats(rc *plugin.RequestContext) (any, error) {
 	if err := s.client.Database(database).RunCommand(ctx, bson.D{{Key: "collStats", Value: collection}}).Decode(&stats); err != nil {
 		return nil, mongoErr(err)
 	}
-	return bsonDoc(stats)
+	return displayDocument(stats)
 }
 
 func collectionValidation(rc *plugin.RequestContext) (any, error) {
@@ -304,7 +304,7 @@ func collectionValidation(rc *plugin.RequestContext) (any, error) {
 			out[key] = value
 		}
 	}
-	return bsonDoc(out)
+	return displayDocument(out)
 }
 
 func createDatabase(rc *plugin.RequestContext) (any, error) {

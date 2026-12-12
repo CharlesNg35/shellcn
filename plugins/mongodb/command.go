@@ -75,7 +75,7 @@ func completionRoute(*plugin.RequestContext) (any, error) {
 }
 
 func executeCommandRequest(parent context.Context, s *Session, database string, req sqldb.QueryRequest) (sqldb.QueryResult, error) {
-	command, err := parseExtJSON(req.Query)
+	command, err := parseDocument(req.Query)
 	if err != nil {
 		return sqldb.QueryResult{}, err
 	}
@@ -83,17 +83,17 @@ func executeCommandRequest(parent context.Context, s *Session, database string, 
 	if name == "" {
 		return sqldb.QueryResult{}, fmt.Errorf("%w: command document is empty", plugin.ErrInvalidInput)
 	}
-	if s.opts.ReadOnly && !isReadOnlyCommand(name, command) {
+	if s.opts.ReadOnly && !isReadOnlyCommand(command) {
 		return sqldb.QueryResult{}, fmt.Errorf("%w: read-only mode blocks write commands", plugin.ErrForbidden)
 	}
-	if s.opts.RequireConfirm && !req.Confirm && !isReadOnlyCommand(name, command) {
+	if s.opts.RequireConfirm && !req.Confirm && !isReadOnlyCommand(command) {
 		return sqldb.QueryResult{}, confirmationError{message: "command requires confirmation"}
 	}
 	ctx, cancel := commandContext(parent, s)
 	defer cancel()
 	start := time.Now()
 	var out bson.M
-	if err := s.client.Database(database).RunCommand(ctx, orderedCommand(command)).Decode(&out); err != nil {
+	if err := s.client.Database(database).RunCommand(ctx, command).Decode(&out); err != nil {
 		return sqldb.QueryResult{}, mongoErr(err)
 	}
 	columns, rows := commandRows(out)
@@ -168,69 +168,62 @@ func docRows(doc bson.M) ([]string, [][]any) {
 	return []string{"key", "value"}, rows
 }
 
-func orderedCommand(in bson.M) bson.D {
-	keys := make([]string, 0, len(in))
-	for key := range in {
-		keys = append(keys, key)
+// commandName is the command document's first key: MongoDB dispatches on it,
+// and keeping the author's order makes it deterministic.
+func commandName(command bson.D) string {
+	if len(command) == 0 {
+		return ""
 	}
-	if len(keys) == 0 {
-		return bson.D{}
-	}
-	first := keys[0]
-	for _, candidate := range []string{"find", "aggregate", "count", "distinct", "listCollections", "listIndexes", "dbStats", "collStats", "serverStatus", "currentOp", "buildInfo", "ping"} {
-		if _, ok := in[candidate]; ok {
-			first = candidate
-			break
-		}
-	}
-	out := bson.D{{Key: first, Value: in[first]}}
-	sort.Strings(keys)
-	for _, key := range keys {
-		if key != first {
-			out = append(out, bson.E{Key: key, Value: in[key]})
-		}
-	}
-	return out
+	return command[0].Key
 }
 
-func commandName(command bson.M) string {
-	for _, key := range []string{"find", "aggregate", "count", "distinct", "listCollections", "listIndexes", "dbStats", "collStats", "serverStatus", "currentOp", "buildInfo", "ping", "insert", "update", "delete", "drop", "dropDatabase", "create"} {
-		if _, ok := command[key]; ok {
-			return key
+var readOnlyCommands = map[string]bool{
+	"find": true, "count": true, "distinct": true, "listCollections": true, "listIndexes": true,
+	"listDatabases": true, "dbStats": true, "collStats": true, "serverStatus": true,
+	"currentOp": true, "buildInfo": true, "ping": true, "hello": true, "isMaster": true,
+	"connectionStatus": true, "hostInfo": true,
+}
+
+func isReadOnlyCommand(command bson.D) bool {
+	name := commandName(command)
+	if name == "aggregate" {
+		return !pipelineWrites(lookup(command, "pipeline"))
+	}
+	return readOnlyCommands[name]
+}
+
+func lookup(doc bson.D, key string) any {
+	for _, e := range doc {
+		if e.Key == key {
+			return e.Value
 		}
 	}
-	for key := range command {
-		return key
-	}
-	return ""
+	return nil
 }
 
-func isReadOnlyCommand(name string, command bson.M) bool {
-	switch name {
-	case "find", "count", "distinct", "listCollections", "listIndexes", "dbStats", "collStats", "serverStatus", "currentOp", "buildInfo", "ping":
-		return true
-	case "aggregate":
-		return !pipelineWrites(command["pipeline"])
-	default:
-		return false
-	}
-}
-
+// pipelineWrites reports a $out or $merge stage. Decoded stages are bson.D,
+// so both document shapes are checked.
 func pipelineWrites(value any) bool {
 	pipeline, ok := value.(bson.A)
 	if !ok {
 		return false
 	}
 	for _, stage := range pipeline {
-		doc, ok := stage.(bson.M)
-		if !ok {
-			continue
+		var keys []string
+		switch doc := stage.(type) {
+		case bson.D:
+			for _, e := range doc {
+				keys = append(keys, e.Key)
+			}
+		case bson.M:
+			for k := range doc {
+				keys = append(keys, k)
+			}
 		}
-		if _, ok := doc["$out"]; ok {
-			return true
-		}
-		if _, ok := doc["$merge"]; ok {
-			return true
+		for _, k := range keys {
+			if k == "$out" || k == "$merge" {
+				return true
+			}
 		}
 	}
 	return false
@@ -259,7 +252,7 @@ func commandAuditParams(command string, result sqldb.QueryResult, err error) map
 }
 
 func commandNameForAudit(raw string) string {
-	doc, err := parseExtJSON(raw)
+	doc, err := parseDocument(raw)
 	if err != nil {
 		return ""
 	}

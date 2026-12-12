@@ -29,20 +29,8 @@ func documentRow(database, collection string, doc bson.M) (plugin.TableRow, erro
 	return out, nil
 }
 
-func bsonDoc(doc any) (map[string]any, error) {
-	raw, err := bson.MarshalExtJSON(doc, false, false)
-	if err != nil {
-		return nil, err
-	}
-	var out map[string]any
-	if err := json.Unmarshal(raw, &out); err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
 func bsonMap(doc bson.M) map[string]any {
-	out, err := bsonDoc(doc)
+	out, err := displayDocument(doc)
 	if err != nil {
 		return map[string]any{}
 	}
