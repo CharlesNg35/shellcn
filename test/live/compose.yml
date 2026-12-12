@@ -62,7 +62,7 @@ services:
     volumes: ["./seed/mongo.js:/docker-entrypoint-initdb.d/10-seed.js:ro"]
     healthcheck:
       <<: *health
-      test: ["CMD-SHELL", "mongosh -u root -p mongo-pass --quiet --eval 'quit(db.adminCommand({getCmdLineOpts: 1}).parsed.net.bindIpAll && db.getSiblingDB(\"shop\").live_seed_done.countDocuments() ? 0 : 1)'"]
+      test: ["CMD-SHELL", "mongosh -u root -p mongo-pass --quiet --eval 'quit(db.adminCommand({getCmdLineOpts: 1}).parsed.net.bindIp != \"127.0.0.1\" && db.getSiblingDB(\"shop\").live_seed_done.countDocuments() ? 0 : 1)'"]
 
   redis:
     <<: *target
