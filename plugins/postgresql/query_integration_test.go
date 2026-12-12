@@ -279,6 +279,27 @@ CREATE FUNCTION public.%s() RETURNS bigint LANGUAGE sql AS $$ WITH d AS (DELETE 
 		}
 	})
 
+	t.Run("read-only statements leave no advisory lock behind", func(t *testing.T) {
+		lock := "it_lock_" + suffix
+		mustRun(t, openEditor(ctx, t, s), fmt.Sprintf("CREATE FUNCTION public.%s() RETURNS void LANGUAGE sql AS $$ SELECT pg_advisory_lock(918273) $$", lock))
+		t.Cleanup(func() {
+			pool, _ := s.poolFor(context.Background(), "")
+			_, _ = pool.Exec(context.Background(), fmt.Sprintf("DROP FUNCTION IF EXISTS public.%s()", lock))
+		})
+		ro := connectIntegration(ctx, t, cfg, map[string]any{"read_only": true})
+		editor := openEditor(ctx, t, ro)
+		for _, q := range []string{`SELECT U&"!0070g_advisory_lock" UESCAPE '!' (918273)`, `SELECT pg_try_advisory_lock(918273)`} {
+			if frame := editor.Request(sqldb.QueryRequest{Query: q}); frame["error"] == nil {
+				t.Fatalf("%s ran in read-only mode", q)
+			}
+		}
+		mustRun(t, editor, fmt.Sprintf("SELECT public.%s()", lock))
+		held := firstCell(mustRun(t, openEditor(ctx, t, s), "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND objid = 918273"))
+		if fmt.Sprint(held) != "0" {
+			t.Fatalf("%v advisory locks still held after the read-only statement", held)
+		}
+	})
+
 	t.Run("the row limit stops a slow read in read-only mode", func(t *testing.T) {
 		ro := connectIntegration(ctx, t, cfg, map[string]any{"read_only": true, "row_limit": 50, "query_timeout": "8s"})
 		started := time.Now()

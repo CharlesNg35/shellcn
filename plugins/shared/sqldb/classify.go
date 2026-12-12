@@ -1,6 +1,10 @@
 package sqldb
 
-import "strings"
+import (
+	"strconv"
+	"strings"
+	"unicode/utf8"
+)
 
 // SplitStatements splits a script into statements on top-level terminators,
 // ignoring semicolons inside strings, quoted identifiers, comments,
@@ -191,12 +195,27 @@ var sideEffectFunctions = map[string]bool{
 	"NEXTVAL": true, "SETVAL": true, "SET_CONFIG": true, "PG_TERMINATE_BACKEND": true,
 	"PG_CANCEL_BACKEND": true, "PG_RELOAD_CONF": true, "PG_ROTATE_LOGFILE": true,
 	"LO_IMPORT": true, "LO_EXPORT": true, "LO_UNLINK": true, "LO_CREATE": true,
-	"LO_PUT": true, "LO_FROM_BYTEA": true, "DBLINK_EXEC": true, "DBLINK": true,
-	"PG_ADVISORY_LOCK": true, "PG_ADVISORY_XACT_LOCK": true, "PG_FILE_WRITE": true,
+	"LO_PUT": true, "LO_FROM_BYTEA": true, "PG_FILE_WRITE": true,
 	"PG_READ_FILE": true, "PG_READ_BINARY_FILE": true, "PG_SWITCH_WAL": true,
 	"PG_CREATE_RESTORE_POINT": true, "PG_CREATE_LOGICAL_REPLICATION_SLOT": true,
 	"PG_DROP_REPLICATION_SLOT": true, "TXID_CURRENT": true, "PG_CURRENT_XACT_ID": true,
+	"PG_LOGICAL_EMIT_MESSAGE": true, "PG_PROMOTE": true, "PG_LOG_BACKEND_MEMORY_CONTEXTS": true,
 	"GET_LOCK": true, "RELEASE_LOCK": true, "RELEASE_ALL_LOCKS": true, "LOAD_FILE": true,
+}
+
+// sideEffectPrefixes name whole function families with side effects.
+var sideEffectPrefixes = []string{"PG_ADVISORY_", "PG_TRY_ADVISORY_", "DBLINK", "PG_STAT_RESET", "PG_REPLICATION_ORIGIN_"}
+
+func hasSideEffect(name string) bool {
+	if sideEffectFunctions[name] {
+		return true
+	}
+	for _, p := range sideEffectPrefixes {
+		if strings.HasPrefix(name, p) {
+			return true
+		}
+	}
+	return false
 }
 
 // Classify reports whether a statement is read-only and whether it needs
@@ -250,7 +269,7 @@ func classifyTokens(tokens []token) StatementClass {
 	class := StatementClass{Keyword: lead}
 	writes := false
 	for i, t := range all {
-		if t.kind == tokQuotedIdent && sideEffectFunctions[unquotedUpper(t.text)] && isFunctionCall(all, i) {
+		if t.kind == tokQuotedIdent && quotedSideEffectCall(all, i) {
 			writes = true
 		}
 		if t.kind != tokWord {
@@ -260,7 +279,7 @@ func classifyTokens(tokens []token) StatementClass {
 		if writeWords[w] && !isFunctionCall(all, i) {
 			writes = true
 		}
-		if sideEffectFunctions[w] && isFunctionCall(all, i) {
+		if hasSideEffect(w) && isFunctionCall(all, i) {
 			writes = true
 		}
 		if (w == "GLOBAL" || w == "PERSIST" || w == "PERSIST_ONLY" || w == "PASSWORD") && sessionLeads[lead] {
@@ -285,12 +304,76 @@ func classifyTokens(tokens []token) StatementClass {
 // unquotedUpper compares quoted names case-insensitively on purpose: a
 // differently cased side-effect name is blocked rather than trusted.
 func unquotedUpper(quoted string) string {
+	return strings.ToUpper(unquoted(quoted))
+}
+
+// quotedSideEffectCall reports a call of a side-effect function through a
+// quoted name, including PostgreSQL U&"..." names with escapes and UESCAPE. A
+// U& name that does not decode is treated as a side effect.
+func quotedSideEffectCall(tokens []token, i int) bool {
+	next := i + 1
+	unicode := i >= 2 && tokens[i-1].text == "&" && tokens[i-2].upper() == "U" &&
+		tokens[i-2].end == tokens[i-1].start && tokens[i-1].end == tokens[i].start
+	escape, escapeOK := '\\', true
+	if unicode && next+1 < len(tokens) && tokens[next].upper() == "UESCAPE" && tokens[next+1].kind == tokString {
+		esc := []rune(unquoted(tokens[next+1].text))
+		escape, escapeOK = 0, len(esc) == 1
+		if escapeOK {
+			escape = esc[0]
+		}
+		next += 2
+	}
+	if next >= len(tokens) || tokens[next].kind != tokPunct || tokens[next].text != "(" {
+		return false
+	}
+	if hasSideEffect(unquotedUpper(tokens[i].text)) {
+		return true
+	}
+	if !unicode {
+		return false
+	}
+	decoded, ok := decodeUnicodeEscapes(unquoted(tokens[i].text), escape)
+	return !escapeOK || !ok || hasSideEffect(strings.ToUpper(decoded))
+}
+
+func unquoted(quoted string) string {
 	if len(quoted) < 2 {
-		return strings.ToUpper(quoted)
+		return quoted
 	}
 	q := quoted[:1]
-	inner := quoted[1 : len(quoted)-1]
-	return strings.ToUpper(strings.ReplaceAll(inner, q+q, q))
+	return strings.ReplaceAll(quoted[1:len(quoted)-1], q+q, q)
+}
+
+// decodeUnicodeEscapes decodes PostgreSQL's U& escapes: esc followed by four
+// hex digits, esc and + followed by six, or a doubled esc.
+func decodeUnicodeEscapes(s string, esc rune) (string, bool) {
+	var b strings.Builder
+	runes := []rune(s)
+	for i := 0; i < len(runes); i++ {
+		if runes[i] != esc {
+			b.WriteRune(runes[i])
+			continue
+		}
+		if i+1 < len(runes) && runes[i+1] == esc {
+			b.WriteRune(esc)
+			i++
+			continue
+		}
+		start, digits := i+1, 4
+		if start < len(runes) && runes[start] == '+' {
+			start, digits = start+1, 6
+		}
+		if start+digits > len(runes) {
+			return "", false
+		}
+		code, err := strconv.ParseUint(string(runes[start:start+digits]), 16, 32)
+		if err != nil || !utf8.ValidRune(rune(code)) {
+			return "", false
+		}
+		b.WriteRune(rune(code))
+		i = start + digits - 1
+	}
+	return b.String(), true
 }
 
 func isFunctionCall(tokens []token, i int) bool {
