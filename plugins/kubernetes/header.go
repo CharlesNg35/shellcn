@@ -17,7 +17,6 @@ func clusterShellAction() plugin.Action {
 		Config:      plugin.TerminalConfig{Zoom: true, Search: true},
 		Confirm:     true,
 		ConfirmText: "Open a cluster shell with elevated in-cluster permissions?",
-		IconOnly:    true,
 	}
 }
 
@@ -36,7 +35,6 @@ func applyYAMLAction() plugin.Action {
 			SaveToast:      &plugin.SaveToast{Summary: "Applied to cluster"},
 			SaveDismiss:    plugin.SaveDismissClose,
 		},
-		IconOnly: true,
 	}
 }
 
