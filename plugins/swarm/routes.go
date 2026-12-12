@@ -172,6 +172,9 @@ func serviceOverview(rc *plugin.RequestContext) (any, error) {
 		return nil, dockerengine.DockerErr(err)
 	}
 	s := res.Service
+	if s.ServiceStatus == nil {
+		s.ServiceStatus = liveServiceStatus(rc, cli, s.ID)
+	}
 	mode, replicas := serviceMode(s)
 	out := dockerengine.Row{
 		"id":        s.ID,
@@ -189,6 +192,24 @@ func serviceOverview(rc *plugin.RequestContext) (any, error) {
 		out["updateMessage"] = s.UpdateStatus.Message
 	}
 	return out, nil
+}
+
+// liveServiceStatus fetches running/desired task counts, which the daemon
+// only computes for a service list with status=true, never for an inspect.
+func liveServiceStatus(rc *plugin.RequestContext, cli *dockerclient.Client, id string) *swarm.ServiceStatus {
+	res, err := cli.ServiceList(rc.Ctx, dockerclient.ServiceListOptions{
+		Status:  true,
+		Filters: make(dockerclient.Filters).Add("id", id),
+	})
+	if err != nil {
+		return nil
+	}
+	for _, svc := range res.Items {
+		if svc.ID == id {
+			return svc.ServiceStatus
+		}
+	}
+	return nil
 }
 
 func inspectService(rc *plugin.RequestContext) (any, error) {
