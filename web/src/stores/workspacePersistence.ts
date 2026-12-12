@@ -3,7 +3,10 @@ import type { DockItem } from "./dock";
 import type { OpenView } from "./workspace";
 
 export const WORKSPACE_STORAGE_PREFIX = "shellcn:workspace:v1:";
-const MAX_PERSISTED_RECORD_BYTES = 4096;
+const MAX_SUMMARY_VALUE_LENGTH = 128;
+const MAX_SUMMARY_FIELDS = 24;
+const SENSITIVE_FIELD =
+  /pass|secret|token|key|credential|cert|auth|cookie|session|env|private|data|value|body|content/i;
 
 export interface PersistedConnectionView {
   activeTab?: string;
@@ -40,24 +43,46 @@ function identityRow(ref: ResourceIdentity): Row {
   };
 }
 
-// Rows are live data: only the identity is kept, and the detail view refetches
-// the rest when it is shown again.
+// Short scalar status fields (state, phase, type) gate detail tabs and actions
+// until the restored view refetches its row. Anything that may hold a secret or
+// bulk data never reaches localStorage.
+function summaryRow(row: Row | undefined, ref: ResourceIdentity): Row {
+  const out: Row = identityRow(ref);
+  if (!row) return out;
+  let kept = 0;
+  for (const [key, value] of Object.entries(row)) {
+    if (kept >= MAX_SUMMARY_FIELDS) break;
+    if (key in out || SENSITIVE_FIELD.test(key)) continue;
+    const scalar =
+      typeof value === "boolean" ||
+      typeof value === "number" ||
+      (typeof value === "string" && value.length <= MAX_SUMMARY_VALUE_LENGTH);
+    if (!scalar) continue;
+    out[key] = value;
+    kept += 1;
+  }
+  return out;
+}
+
 function persistView(view: OpenView): OpenView {
   const out: OpenView = { ...view };
   delete out.lastActive;
-  if (view.ref) out.row = identityRow(view.ref);
+  delete out.restored;
+  if (view.ref) out.row = summaryRow(view.row, view.ref);
   else delete out.row;
   return out;
 }
 
+// Dock records are arbitrary rows, so only the resource identity is kept.
+// Params derived from an action response are stale after a reload and may be
+// one-off tokens, so they are dropped; the item restores as a placeholder.
 function persistDockItem(item: DockItem): DockItem {
-  const out: DockItem = { ...item };
-  if (item.record) {
-    const size = JSON.stringify(item.record).length;
-    if (size > MAX_PERSISTED_RECORD_BYTES) {
-      out.record = item.resource ? identityRow(item.resource) : null;
-    }
-  }
+  const out: DockItem = {
+    ...item,
+    record: item.resource ? identityRow(item.resource) : null,
+  };
+  delete out.held;
+  if (item.fromResponse) out.source = { ...item.source, params: {} };
   return out;
 }
 

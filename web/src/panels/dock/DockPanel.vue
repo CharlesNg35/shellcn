@@ -5,6 +5,7 @@ import { useDockStore } from "@/stores/dock";
 import PanelHost from "../core/PanelHost.vue";
 import LiveKeepAlive from "../core/LiveKeepAlive";
 import TabPinButton from "../core/TabPinButton.vue";
+import DockHeldNotice from "./DockHeldNotice.vue";
 import AppIcon from "@/components/AppIcon.vue";
 
 const props = defineProps<{ connectionId: string }>();
@@ -13,7 +14,9 @@ const state = computed(() => dock.state(props.connectionId));
 const active = computed(() =>
   state.value.items.find((i) => i.id === state.value.activeId),
 );
-const openIds = computed(() => state.value.items.map((i) => i.id));
+const liveIds = computed(() =>
+  state.value.items.filter((i) => !i.held).map((i) => i.id),
+);
 
 let startY = 0;
 let startHeight = 0;
@@ -126,9 +129,16 @@ onBeforeUnmount(onResizeEnd);
       </Button>
     </div>
     <div v-show="!state.collapsed" class="min-h-0 flex-1 overflow-hidden">
-      <LiveKeepAlive :active-key="active?.id ?? null" :keys="openIds">
+      <LiveKeepAlive :active-key="active?.id ?? null" :keys="liveIds">
+        <DockHeldNotice
+          v-if="active?.held"
+          :key="`held:${active.id}`"
+          :item="active"
+          @resume="dock.resume(connectionId, active.id)"
+          @close="dock.close(connectionId, active.id)"
+        />
         <PanelHost
-          v-if="active"
+          v-else-if="active"
           :key="active.id"
           :title="active.title"
           :pinned="Boolean(active.pinned)"

@@ -1,8 +1,9 @@
 import { onScopeDispose, watch } from "vue";
-import { watchDebounced } from "@vueuse/core";
+import { useEventListener, watchDebounced } from "@vueuse/core";
 import { useAuthStore } from "../stores/auth";
 import { useDockStore } from "../stores/dock";
 import { onLifecycleNotice } from "../stores/lifecycleNotices";
+import { registerSessionCleanup } from "../stores/session";
 import { useWorkspaceStore } from "../stores/workspace";
 import {
   parseWorkspaceSnapshot,
@@ -21,9 +22,20 @@ function storage(): Storage | null {
   }
 }
 
+function forget(userId: string | undefined): void {
+  if (!userId) return;
+  try {
+    storage()?.removeItem(workspaceStorageKey(userId));
+  } catch {
+    /* storage unavailable: nothing was saved */
+  }
+}
+
 // App-shell wiring for the live-panel lifecycle: lifecycle notices (evicted
 // sessions, auto-closed tabs) become toasts, and the open tabs and dock survive
 // a reload. Restored tabs are only mounted, and so only reconnect, once shown.
+// The saved workspace is removed on sign-out and when another user signs in on
+// the same browser; an expired session keeps it for the same user's return.
 export function useLiveSessionLifecycle(): void {
   const auth = useAuthStore();
   const ws = useWorkspaceStore();
@@ -35,10 +47,15 @@ export function useLiveSessionLifecycle(): void {
   );
   onScopeDispose(stop);
 
+  let lastUserId: string | undefined;
+  registerSessionCleanup("workspaceSnapshot", () => forget(lastUserId));
+
   watch(
     () => auth.user?.id,
     (userId) => {
       if (!userId) return;
+      if (lastUserId && lastUserId !== userId) forget(lastUserId);
+      lastUserId = userId;
       const snapshot = parseWorkspaceSnapshot(
         storage()?.getItem(workspaceStorageKey(userId)) ?? null,
       );
@@ -49,25 +66,25 @@ export function useLiveSessionLifecycle(): void {
     { immediate: true },
   );
 
-  watchDebounced(
-    () => [ws.views, ws.layouts, dock.states],
-    () => {
-      const userId = auth.user?.id;
-      if (!userId) return;
-      const snapshot = snapshotWorkspace({
-        views: ws.views,
-        layouts: ws.layouts,
-        dock: dock.states,
-      });
-      try {
-        storage()?.setItem(
-          workspaceStorageKey(userId),
-          JSON.stringify(snapshot),
-        );
-      } catch {
-        /* storage full or unavailable: restore is best effort */
-      }
-    },
-    { deep: true, debounce: SAVE_DEBOUNCE_MS },
-  );
+  function save(): void {
+    const userId = auth.user?.id;
+    if (!userId) return;
+    const snapshot = snapshotWorkspace({
+      views: ws.views,
+      layouts: ws.layouts,
+      dock: dock.states,
+    });
+    try {
+      storage()?.setItem(workspaceStorageKey(userId), JSON.stringify(snapshot));
+    } catch {
+      /* storage full or unavailable: restore is best effort */
+    }
+  }
+
+  watchDebounced(() => [ws.views, ws.layouts, dock.states], save, {
+    deep: true,
+    debounce: SAVE_DEBOUNCE_MS,
+  });
+  // A reload inside the debounce window must not lose the latest tabs.
+  useEventListener(window, "pagehide", save);
 }

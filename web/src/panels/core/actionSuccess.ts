@@ -99,6 +99,10 @@ export function useActionSuccess(runtime: ActionSuccessRuntime) {
       config: effect.config as Record<string, unknown> | undefined,
       resource: ctx.resource ?? null,
       record: ctx.record ?? null,
+      fromResponse:
+        Object.values(effect.source.params ?? {}).some((v) =>
+          v.includes("${response."),
+        ) || undefined,
     };
     const dock = useDockStore();
     if (effect.open === "dialog") {

@@ -19,6 +19,13 @@ export interface DockItem {
   resource?: ResourceIdentity | null;
   record?: Row | null;
   pinned?: boolean;
+  // The opening action asked the user to confirm, so a restored item waits for
+  // the user instead of reconnecting on its own.
+  requiresConfirm?: boolean;
+  // Params were resolved from an action's response and are stale after a reload.
+  fromResponse?: boolean;
+  // A restored item that stays unmounted until the user resumes it.
+  held?: boolean;
 }
 
 interface DockState {
@@ -74,6 +81,11 @@ export const useDockStore = defineStore("dock", () => {
     }
   }
 
+  function resume(id: string, itemId: string): void {
+    const item = state(id).items.find((i) => i.id === itemId);
+    if (item && !item.fromResponse) item.held = false;
+  }
+
   function togglePinned(id: string, itemId: string): void {
     const item = state(id).items.find((i) => i.id === itemId);
     if (item) item.pinned = !item.pinned;
@@ -104,9 +116,12 @@ export const useDockStore = defineStore("dock", () => {
   ): void {
     for (const [id, d] of Object.entries(next)) {
       if (!d || states.value[id]?.items.length) continue;
-      const items = (d.items ?? []).filter(
-        (i) => i && typeof i.id === "string",
-      );
+      const items = (d.items ?? [])
+        .filter((i) => i && typeof i.id === "string")
+        .map((i) => ({
+          ...i,
+          held: Boolean(i.requiresConfirm || i.fromResponse),
+        }));
       states.value[id] = {
         items,
         activeId: items.some((i) => i.id === d.activeId)
@@ -133,6 +148,7 @@ export const useDockStore = defineStore("dock", () => {
     open,
     close,
     activate,
+    resume,
     togglePinned,
     toggleCollapsed,
     setHeight,
