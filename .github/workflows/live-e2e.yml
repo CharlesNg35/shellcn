@@ -2,9 +2,23 @@ name: Live e2e
 
 on:
   pull_request:
+    paths:
+      - "web/**"
+      - "internal/**"
+      - "plugins/**"
+      - "sdk/**"
+      - "cmd/**"
+      - "test/live/**"
+      - "go.mod"
+      - "go.sum"
+      - "Makefile"
+      - ".github/workflows/live-e2e.yml"
   workflow_dispatch:
   schedule:
     - cron: "17 3 * * *"
+
+permissions:
+  contents: read
 
 concurrency:
   group: live-e2e-${{ github.head_ref || github.ref }}
@@ -79,7 +93,8 @@ jobs:
       - run: pnpm -C web install --frozen-lockfile
       - name: Install browser and pull target images in parallel
         run: |
-          docker compose -f test/live/compose.yml --profile "${{ matrix.profile }}" pull --ignore-buildable --quiet &
+          (docker compose -f test/live/compose.yml --profile "${{ matrix.profile }}" pull --ignore-buildable --quiet &&
+            docker pull --quiet alpine:3.20) &
           pull=$!
           pnpm -C web exec playwright install --with-deps chromium
           wait "$pull"
@@ -89,7 +104,7 @@ jobs:
           path: bin/
       - run: chmod +x bin/*
       - name: Run live e2e (${{ matrix.profile }} ${{ matrix.shard }}/${{ matrix.shards }})
-        run: test/live/run.sh 0 "${{ matrix.profile }}" --shard=${{ matrix.shard }}/${{ matrix.shards }} --pass-with-no-tests
+        run: test/live/run.sh 0 "${{ matrix.profile }}" --shard=${{ matrix.shard }}/${{ matrix.shards }}
       - name: Collect target logs
         if: failure()
         run: |
@@ -114,8 +129,8 @@ jobs:
           retention-days: 7
 
   report:
-    needs: live
-    if: ${{ !cancelled() }}
+    needs: [build, live]
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:

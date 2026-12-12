@@ -25,8 +25,15 @@ chmod 666 /var/run/docker.sock /run/podman/podman.sock 2>/dev/null || true
 # Alpine minirootfs over plain HTTPS yields the same base image.
 import_alpine() {
   arch=$(uname -m)
-  curl -sfL "https://dl-cdn.alpinelinux.org/alpine/v3.20/releases/$arch/alpine-minirootfs-3.20.3-$arch.tar.gz" |
-    $engine import -q - "$image" >/dev/null
+  case $arch in
+    x86_64) sum=d4e6fd67dcf75e40c451560ac7265166c2b72a0f38ddc9aae756a7de3d1efa0c ;;
+    aarch64) sum=041fa34a81788242df9e78fa69b97ab45b8ec47ddbf88864755610414a7bf3de ;;
+    *) return 1 ;;
+  esac
+  rootfs=/tmp/alpine-minirootfs.tar.gz
+  curl -sfL -o "$rootfs" "https://dl-cdn.alpinelinux.org/alpine/v3.20/releases/$arch/alpine-minirootfs-3.20.3-$arch.tar.gz" &&
+    echo "$sum  $rootfs" | sha256sum -c >/dev/null &&
+    $engine import -q "$rootfs" "$image" >/dev/null
 }
 
 pull_base() {

@@ -12,16 +12,17 @@ for bin in shellcn shellcn-agent; do
   [[ -x $root/bin/$bin ]] || { echo "missing bin/$bin; run make build build-agent" >&2; exit 1; }
 done
 
+specs=()
+for p in $profiles; do
+  compgen -G "$root/web/e2e-live/$p/*.live.ts" >/dev/null || { echo "no specs for profile $p" >&2; exit 1; }
+  specs+=("e2e-live/$p/")
+done
+
 cleanup() { [[ ${LIVE_KEEP:-0} == 1 ]] || "$slotctl" "$slot" down >/dev/null 2>&1 || true; }
 trap cleanup EXIT
 
 "$slotctl" "$slot" up "$profiles"
 while IFS='=' read -r key value; do export "$key=$value"; done < <("$slotctl" "$slot" env)
 
-specs=()
-for p in $profiles; do
-  specs+=("e2e-live/$p/")
-  [[ $p == shell ]] && specs+=("e2e-live/terminal.live.ts")
-done
 cd "$root/web"
 pnpm exec playwright test -c playwright.live.config.ts "${specs[@]}" "$@"

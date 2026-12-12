@@ -29,7 +29,7 @@ export LIVE_LDAP_PORT=$((base + 38))
 
 dir=${LIVE_DIR:-$root/tmp/live/slot-$slot}
 export LIVE_STATE_DIR=$dir
-mkdir -p "$dir/data" "$dir/tls" "$dir/k3s"
+mkdir -p "$dir/data" "$dir/tls"
 envfile=$dir/.env
 if [[ ! -f $envfile ]]; then
   (
@@ -71,11 +71,30 @@ stop_pids() {
   for pid in "$@"; do kill -9 "$pid" 2>/dev/null || true; done
 }
 
-# Stops the recorded server and anything else still listening on the slot port.
+# True when pid runs a shellcn server binary (a rebuilt binary reads "(deleted)").
+is_server() {
+  local exe
+  [[ $1 =~ ^[0-9]+$ ]] || return 1
+  exe=$(readlink "/proc/$1/exe" 2>/dev/null) || return 1
+  [[ $(basename "${exe% (deleted)}") == shellcn ]]
+}
+
+# Stops the recorded server and any stale shellcn server on the slot port;
+# refuses to touch any other process holding the port.
 stop_server() {
-  local pids=()
-  [[ -f $dir/server.pid ]] && pids+=("$(cat "$dir/server.pid")")
-  mapfile -t -O "${#pids[@]}" pids < <(port_pids)
+  local pids=() pid
+  if [[ -f $dir/server.pid ]]; then
+    pid=$(<"$dir/server.pid")
+    is_server "$pid" && pids+=("$pid")
+  fi
+  for pid in $(port_pids); do
+    if is_server "$pid"; then
+      pids+=("$pid")
+    else
+      echo "port $LIVE_SERVER_PORT is held by a non-shellcn process (pid $pid); not killing it" >&2
+      return 1
+    fi
+  done
   ((${#pids[@]})) && stop_pids "${pids[@]}"
   rm -f "$dir/server.pid"
   for _ in $(seq 1 50); do [[ -z $(port_pids) ]] && return 0; sleep 0.1; done
