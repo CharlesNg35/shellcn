@@ -631,6 +631,19 @@ stream/health UI, so "disconnected" is never reasonless.
   as idle. `Handle.OpenChannel` wraps plugin channels to enforce limits and
   preserve optional capabilities (`ResizableChannel`, `ServerInitChannel`) that
   terminal/desktop handlers discover by type assertion.
+- **Text stream framing:** terminal, log, query and other text streams ride
+  WebSocket text frames, which browsers reject (and close the socket on) when a
+  frame is not valid UTF-8. The core writer holds back a rune split across upstream
+  reads until the next write and replaces genuinely invalid bytes with U+FFFD, so
+  plugins can copy raw PTY/pipe bytes. Binary protocols (RFB) negotiate the
+  `binary` subprotocol instead.
+- **Terminal wire protocol:** browser→server frames are keystrokes, except a frame
+  that starts with `0x00` and carries JSON control: `resize` (`cols`, `rows`,
+  `theme`; clamped to 1..1000), `pause` and `resume`. The panel sends `pause` when
+  xterm has more than ~512 KiB of unparsed output and `resume` once it drains, and
+  `plugin.ServeTerminal`/`plugin.TerminalBridge` stop reading the upstream while
+  paused, so a flood back-pressures the PTY instead of the browser heap. Terminal
+  handlers should use these helpers rather than hand-rolled copy loops.
 - **Concurrency:** plugin structs are stateless singletons; all mutable
   per-connection state lives in the `Session`, and lazily-opened sub-clients (SFTP
   over an existing SSH client) are mutex-guarded.
