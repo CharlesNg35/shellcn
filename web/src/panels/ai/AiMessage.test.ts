@@ -32,6 +32,34 @@ function bubbleClasses(content: string): string[] {
 }
 
 describe("AiMessage", () => {
+  it("marks a stopped answer and offers retry", async () => {
+    const wrapper = mount(AiMessage, {
+      props: {
+        message: { ...message("partial"), stopped: true },
+        streaming: false,
+        canRetry: true,
+      },
+      global: {
+        stubs: {
+          AiMarkdown: true,
+          AiReasoning: true,
+          AiToolBadges: true,
+          AppIcon: true,
+          Message: true,
+          Button: {
+            props: ["label"],
+            emits: ["click"],
+            template: "<button @click=\"$emit('click')\">{{ label }}</button>",
+          },
+        },
+      },
+    });
+    expect(wrapper.text()).toContain("Stopped before the answer finished.");
+    const retry = wrapper.findAll("button").find((b) => b.text() === "Retry");
+    await retry!.trigger("click");
+    expect(wrapper.emitted("retry")).toHaveLength(1);
+  });
+
   it("caps assistant width but lets bubbles hug their content", () => {
     const tableClasses = bubbleClasses(
       [

@@ -76,6 +76,21 @@ async function copy(): Promise<void> {
         >
           Response was capped at the output limit.
         </p>
+        <p
+          v-if="message.stopped && !streaming"
+          class="mt-1 flex items-center gap-2 text-xs text-surface-500 dark:text-surface-400"
+        >
+          Stopped before the answer finished.
+          <Button
+            v-if="canRetry"
+            type="button"
+            size="small"
+            variant="link"
+            label="Retry"
+            class="p-0 text-xs"
+            @click="emit('retry')"
+          />
+        </p>
         <Message
           v-if="message.error"
           severity="error"

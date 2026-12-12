@@ -37,6 +37,7 @@ export interface AiMessage {
   toolCalls: AiToolCall[];
   error?: string;
   truncated?: boolean;
+  stopped?: boolean;
 }
 
 export interface PendingConfirm {
@@ -416,6 +417,7 @@ export const useAiChatStore = defineStore("aiChat", () => {
     if (st.runState === "idle") return;
 
     st.runState = "stopping";
+    if (st.current) st.current.stopped = true;
 
     if (st.turnId) {
       void aiApi.turnControl(connId, st.turnId, { type: "stop" });

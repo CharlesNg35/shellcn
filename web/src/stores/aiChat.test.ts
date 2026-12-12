@@ -550,6 +550,7 @@ describe("aiChat store", () => {
     expect(st.messages[1]).toMatchObject({
       role: "assistant",
       content: "partial",
+      stopped: true,
     });
   });
 
