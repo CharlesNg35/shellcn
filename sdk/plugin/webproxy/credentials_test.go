@@ -52,3 +52,33 @@ func TestStripGatewayCookiesKeepsNamedAndDropsEmptyHeader(t *testing.T) {
 		t.Errorf("an emptied Cookie header must be removed, got %q", h.Values("Cookie"))
 	}
 }
+
+// An upstream must not plant gateway cookies on the gateway origin (cookie
+// tossing): they are dropped, the app's own cookies stay.
+func TestServeDropsUpstreamGatewayCookies(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Add("Set-Cookie", "shellcn_session=evil; Path=/api/auth")
+		w.Header().Add("Set-Cookie", "__Host-shellcn_session=evil; Path=/; Secure")
+		w.Header().Add("Set-Cookie", webproxy.PrefixCookieName+"=evil; Path=/")
+		w.Header().Add("Set-Cookie", "app_sid=ok; Path=/")
+	}))
+	defer upstream.Close()
+	base, _ := url.Parse(upstream.URL)
+
+	rec := httptest.NewRecorder()
+	webproxy.Serve(rec, httptest.NewRequest(http.MethodGet, "/", nil), webproxy.Options{
+		Base: base, Transport: http.DefaultTransport, UpstreamPath: "/", PublicPrefix: "/proxy/x",
+	})
+	var app bool
+	for _, c := range rec.Result().Cookies() {
+		if c.Value == "evil" {
+			t.Errorf("upstream planted gateway cookie %s", c.Name)
+		}
+		if c.Name == "app_sid" && c.Path == "/proxy/x" {
+			app = true
+		}
+	}
+	if !app {
+		t.Errorf("the app's own cookie was lost: %q", rec.Header().Values("Set-Cookie"))
+	}
+}

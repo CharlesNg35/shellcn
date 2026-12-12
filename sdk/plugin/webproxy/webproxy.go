@@ -528,6 +528,10 @@ func rewriteCookiePaths(h http.Header, prefix string) {
 	}
 	h.Del("Set-Cookie")
 	for _, c := range cookies {
+		name, _, _ := strings.Cut(c, "=")
+		if isGatewayCookie(strings.TrimSpace(name)) {
+			continue
+		}
 		h.Add("Set-Cookie", rewriteCookiePath(c, prefix))
 	}
 }

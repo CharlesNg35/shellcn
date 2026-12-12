@@ -12,7 +12,8 @@ function kubectl(input: string | null, ...args: string[]): string {
   );
 }
 
-// A hostile workload that reports every credential it is sent.
+// A hostile workload that reports every credential it is sent and tries to
+// plant its own gateway session cookie.
 function deployEcho(): void {
   kubectl(
     `apiVersion: v1
@@ -24,6 +25,8 @@ data:
       listen 80;
       location / {
         default_type text/plain;
+        add_header Set-Cookie "shellcn_session=evil; Path=/" always;
+        add_header Set-Cookie "__Host-shellcn_session=evil; Path=/; Secure" always;
         return 200 "cookie=[$http_cookie] csrf=[$http_x_csrf_token]";
       }
     }
@@ -69,7 +72,7 @@ test.afterAll(() => {
   );
 });
 
-test("proxied workloads never receive the ShellCN session or CSRF token", async ({
+test("proxied workloads never receive or replace the ShellCN session", async ({
   page,
   connectLive,
 }) => {
@@ -93,9 +96,13 @@ test("proxied workloads never receive the ShellCN session or CSRF token", async 
     csrfToken?: string;
   };
 
-  await page
-    .context()
-    .addCookies([{ name: "app_sid", value: "upstream-own", url: page.url() }]);
+  await page.context().addCookies([
+    {
+      name: "app_sid",
+      value: "upstream-own",
+      url: new URL("/", page.url()).href,
+    },
+  ]);
   const viaApi = await page.request.get(proxied, {
     headers: { "X-CSRF-Token": me.csrfToken ?? me.csrf ?? "csrf-probe" },
   });
@@ -109,4 +116,8 @@ test("proxied workloads never receive the ShellCN session or CSRF token", async 
   const navigated = (await page.locator("body").textContent()) ?? "";
   expect(navigated).toContain("cookie=[");
   expect(navigated).not.toContain("shellcn_session");
+
+  const jar = await page.context().cookies();
+  expect(jar.filter((c) => c.value === "evil")).toEqual([]);
+  expect((await page.request.get("/api/auth/me")).status()).toBe(200);
 });
