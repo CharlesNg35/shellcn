@@ -329,7 +329,7 @@ type ownedConn struct {
 	started    chan struct{}
 }
 
-func (c *ownedConn) Run(ctx context.Context, statement string, limit int) (StatementResult, error) {
+func (c *ownedConn) Run(ctx context.Context, _ string, _ int) (StatementResult, error) {
 	c.running.Store(true)
 	defer c.running.Store(false)
 	close(c.started)
