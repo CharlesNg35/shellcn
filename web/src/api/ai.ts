@@ -6,6 +6,7 @@ import {
   getCsrfToken,
   reportApiError,
 } from "./client";
+import { readNDJSON } from "./ndjson";
 
 function conversationPath(connectionId: string, cid: string): string {
   if (!cid) throw new Error("Conversation id is required");
@@ -194,10 +195,14 @@ export interface AiPendingConfirm {
   body: Record<string, unknown>;
 }
 
+export const AI_STREAM_STALL_MS = 120_000;
+
 export interface StreamAiTurnOptions {
   signal: AbortSignal;
   onTurnId?: (turnId: string) => void;
   onEvent: (event: AiTurnStreamEvent) => void;
+  stallTimeoutMs?: number;
+  isIdleExpected?: () => boolean;
 }
 
 export async function streamAiTurn(
@@ -237,41 +242,13 @@ export async function streamAiTurn(
 
   const turnId = response.headers.get("X-ShellCN-AI-Turn-ID") ?? "";
   if (turnId) options.onTurnId?.(turnId);
-  await readNDJSON(response, options.onEvent);
-}
-
-async function readNDJSON(
-  response: Response,
-  onEvent: (event: AiTurnStreamEvent) => void,
-): Promise<void> {
-  const reader = response.body?.getReader();
-  if (!reader) throw new Error("Streaming response is not available.");
-
-  const decoder = new TextDecoder();
-  let buffer = "";
-  for (;;) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    buffer = drainLines(buffer, onEvent);
-  }
-  buffer += decoder.decode();
-  drainLines(buffer, onEvent, true);
-}
-
-function drainLines(
-  input: string,
-  onEvent: (event: AiTurnStreamEvent) => void,
-  final = false,
-): string {
-  const lines = input.split(/\r?\n/);
-  const rest = final ? "" : (lines.pop() ?? "");
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (!trimmed) continue;
-    onEvent(JSON.parse(trimmed) as AiTurnStreamEvent);
-  }
-  return rest;
+  if (!response.body) throw new Error("Streaming response is not available.");
+  await readNDJSON<AiTurnStreamEvent>(response.body, options.onEvent, {
+    stallTimeoutMs: options.stallTimeoutMs ?? AI_STREAM_STALL_MS,
+    isIdleExpected: options.isIdleExpected,
+    stalledMessage:
+      "The assistant stopped responding. Check the provider and send the message again.",
+  });
 }
 
 export function isAbort(err: unknown): boolean {
