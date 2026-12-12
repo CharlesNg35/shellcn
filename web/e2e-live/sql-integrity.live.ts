@@ -1,0 +1,243 @@
+import type { Locator, Page } from "@playwright/test";
+import { live } from "./env";
+import {
+  createConnection,
+  expect,
+  openConnection,
+  test,
+  uniqueName,
+} from "./fixtures";
+
+// A zone west of UTC makes any browser-side date shift visible.
+test.use({ timezoneId: "America/New_York" });
+test.describe.configure({ mode: "serial" });
+
+const pg = live.targets.postgres;
+const my = live.targets.mysql;
+const readOnlyPg = uniqueName("live-pg-ro");
+const writablePg = uniqueName("live-pg-rw");
+const writableMy = uniqueName("live-my-rw");
+const EXACT_ID = "9007199254740993";
+const LABEL = "  leading and trailing  ";
+
+async function openTreeItem(page: Page, path: string[]): Promise<void> {
+  const tree = page.getByRole("tree");
+  for (const label of path.slice(0, -1)) {
+    const item = tree.getByRole("treeitem", { name: label, exact: true });
+    await item.first().waitFor();
+    if ((await item.first().getAttribute("aria-expanded")) !== "true") {
+      await item.first().locator("button").first().click();
+    }
+  }
+  await tree
+    .getByRole("treeitem", { name: path.at(-1)!, exact: true })
+    .first()
+    .click();
+}
+
+async function runSql(page: Page, sql: string, confirm = false) {
+  const main = page.getByRole("main");
+  await main.getByRole("textbox", { name: "SQL editor" }).click();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.insertText(sql);
+  await main.getByRole("button", { name: "Run query" }).click();
+  if (confirm) {
+    const dialog = page.getByRole("dialog", { name: "Confirm execution" });
+    await dialog.getByRole("button", { name: "Run query" }).click();
+    await expect(dialog).toBeHidden();
+  }
+}
+
+function results(page: Page): Locator {
+  return page.getByRole("main").getByRole("table").last();
+}
+
+async function expectSingleValue(page: Page, value: string): Promise<void> {
+  await expect(
+    results(page).getByRole("cell", { name: value, exact: true }),
+  ).toBeVisible();
+}
+
+async function openSqlTab(page: Page, connection: string, path: string[]) {
+  await openConnection(page, connection);
+  await openTreeItem(page, path);
+  await page.getByRole("main").getByRole("tab", { name: "SQL" }).click();
+  await expect(
+    page.getByRole("main").getByRole("textbox", { name: "SQL editor" }),
+  ).toBeVisible();
+}
+
+test.beforeAll(async ({ browser }) => {
+  const page = await browser.newPage();
+  const base = {
+    host: pg.host,
+    port: pg.port,
+    database: pg.database,
+    username: pg.user,
+    password: pg.password,
+  };
+  await createConnection(page, "PostgreSQL", readOnlyPg, base);
+  await createConnection(page, "PostgreSQL", writablePg, {
+    ...base,
+    read_only: { toggle: false },
+    row_limit: 50,
+  });
+  await createConnection(page, "MySQL / MariaDB", writableMy, {
+    host: my.host,
+    port: my.port,
+    database: "mysql",
+    username: my.user,
+    password: my.password,
+    read_only: { toggle: false },
+  });
+  await page.close();
+});
+
+test.describe("PostgreSQL", () => {
+  const table = ["Databases", "shop", "public", "edge_types"];
+
+  test("read-only mode blocks writes hidden inside reads", async ({ page }) => {
+    await openSqlTab(page, readOnlyPg, table);
+    for (const sql of [
+      "WITH d AS (DELETE FROM edge_types RETURNING 1) SELECT * FROM d",
+      "SELECT setval('wide_table_id_seq', 1)",
+      "/* note */ SELECT 1; DELETE FROM edge_types",
+    ]) {
+      await runSql(page, sql);
+      await expect(page.getByRole("main").getByRole("status")).toContainText(
+        "read-only",
+      );
+    }
+    await runSql(page, "SELECT count(*)::text AS n FROM edge_types");
+    await expectSingleValue(page, "4");
+  });
+
+  test("statements of one tab share a session and a transaction", async ({
+    page,
+  }) => {
+    await openSqlTab(page, writablePg, table);
+    await runSql(
+      page,
+      "BEGIN; UPDATE edge_types SET label = 'tx-leak' WHERE id = 3; ROLLBACK;",
+      true,
+    );
+    await expect(
+      page.getByRole("main").getByRole("tab", { name: /^3 · / }),
+    ).toBeVisible();
+    await runSql(
+      page,
+      "SELECT count(*)::text FROM edge_types WHERE label = 'tx-leak'",
+    );
+    await expectSingleValue(page, "0");
+    await runSql(page, "SET application_name = 'live-pinned'");
+    await runSql(page, "SELECT current_setting('application_name') AS app");
+    await expectSingleValue(page, "live-pinned");
+  });
+
+  test("cancel stops the query on the server", async ({ page }) => {
+    await openSqlTab(page, writablePg, table);
+    await runSql(page, "SELECT pg_sleep(30)");
+    const cancel = page.getByRole("button", { name: "Cancel query" });
+    await expect(cancel).toBeVisible();
+    await cancel.click();
+    await expect(page.getByRole("main").getByRole("status")).toContainText(
+      "query cancelled",
+      { timeout: 5_000 },
+    );
+    await runSql(
+      page,
+      "SELECT count(*)::text FROM pg_stat_activity WHERE query = 'SELECT pg_sleep(30)' AND state = 'active'",
+    );
+    await expectSingleValue(page, "0");
+  });
+
+  test("the row limit stops the transfer and says so", async ({ page }) => {
+    await openSqlTab(page, writablePg, table);
+    await runSql(page, "SELECT g FROM generate_series(1, 1000000) g");
+    await expect(
+      page.locator('[data-test="query-result-limited"]'),
+    ).toContainText("first 50 rows");
+  });
+
+  test("results keep exact values, types and NULL", async ({ page }) => {
+    await openSqlTab(page, writablePg, table);
+    await runSql(
+      page,
+      `SELECT id, exact, flag, span, uid, day, label FROM edge_types WHERE id = ${EXACT_ID}`,
+    );
+    const grid = results(page);
+    for (const value of [
+      EXACT_ID,
+      "12345678901234567890.0123456789",
+      "1 day 02:03:04",
+      "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11",
+      "2026-01-01",
+    ]) {
+      await expect(
+        grid.getByRole("cell", { name: value, exact: true }),
+      ).toBeVisible();
+    }
+    await expect(grid.locator('[data-test="query-cell-null"]')).toHaveCount(1);
+    await expect(
+      page.locator('[data-test="query-column-type"]').first(),
+    ).toHaveText("int8");
+  });
+
+  test("grid edits target the exact bigint row and keep NULL and dates", async ({
+    page,
+  }) => {
+    await openConnection(page, writablePg);
+    await openTreeItem(page, table);
+    const grid = page.getByRole("main").getByRole("table");
+    const row = grid.getByRole("row").filter({ hasText: EXACT_ID });
+    await expect(row.getByRole("cell", { name: "2026-01-01" })).toBeVisible();
+
+    const flag = row.getByRole("cell").nth(4);
+    await expect(flag).toHaveText("NULL");
+    await flag.click();
+    await page.getByRole("main").getByRole("heading").first().click();
+    await expect(flag).toHaveText("NULL");
+    await expect(page.getByText(/\d+ unsaved/)).toHaveCount(0);
+
+    await row.getByRole("cell", { name: LABEL.trim() }).click();
+    const input = row.getByRole("textbox");
+    await input.fill("edited-exact");
+    await input.press("Enter");
+    const commit = page.getByRole("button", { name: "Commit" });
+    if (await commit.isVisible().catch(() => false)) await commit.click();
+    await expect(row.getByRole("cell", { name: "edited-exact" })).toBeVisible();
+
+    await page.getByRole("main").getByRole("tab", { name: "SQL" }).click();
+    await runSql(
+      page,
+      "SELECT id::text FROM edge_types WHERE label = 'edited-exact'",
+    );
+    await expectSingleValue(page, EXACT_ID);
+    await runSql(
+      page,
+      `UPDATE edge_types SET label = '${LABEL}' WHERE id = ${EXACT_ID}`,
+      true,
+    );
+    await expect(
+      page.locator('[data-test="query-result-toolbar"]'),
+    ).toContainText("UPDATE 1");
+  });
+});
+
+test.describe("MySQL", () => {
+  test("a database-scoped tab runs in its database", async ({ page }) => {
+    await openConnection(page, writableMy);
+    await openTreeItem(page, ["Databases", "shop", "edge_types"]);
+    await page.getByRole("main").getByRole("tab", { name: "SQL" }).click();
+    await runSql(page, "SELECT COUNT(*) AS n FROM edge_types");
+    await expectSingleValue(page, "4");
+    await runSql(page, "(SELECT 7 AS seven)");
+    await expectSingleValue(page, "7");
+    await runSql(
+      page,
+      "SELECT id, exact FROM edge_types ORDER BY id DESC LIMIT 1",
+    );
+    await expectSingleValue(page, "18446744073709551615");
+    await expectSingleValue(page, "12345678901234567890.0123456789");
+  });
+});
