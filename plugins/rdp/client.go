@@ -197,7 +197,7 @@ func (c *rdpClient) classify(err error) error {
 	if errors.As(err, &rerr) {
 		switch rerr.Kind {
 		case core.ErrKindAuth:
-			return fmt.Errorf("%w: rdp authentication failed: %v", plugin.ErrUnauthorized, err)
+			return fmt.Errorf("%w: the RDP server rejected the username or password", plugin.ErrUnauthorized)
 		case core.ErrKindTimeout:
 			return fmt.Errorf("%w: rdp login timed out: %v", plugin.ErrUnavailable, err)
 		}
