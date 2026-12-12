@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, useId } from "vue";
 import Button from "primevue/button";
 import Menu from "primevue/menu";
 import Popover from "primevue/popover";
@@ -38,6 +38,10 @@ const clipboardText = defineModel<string>("clipboardText", { default: "" });
 const keysMenu = ref<InstanceType<typeof Menu> | null>(null);
 const clipboardPopover = ref<InstanceType<typeof Popover> | null>(null);
 const helpPopover = ref<InstanceType<typeof Popover> | null>(null);
+const displayPopover = ref<InstanceType<typeof Popover> | null>(null);
+
+const scaleLabelId = useId();
+const qualityId = useId();
 
 const keyItems = computed(() =>
   KEY_COMBOS.map((combo) => ({
@@ -48,9 +52,9 @@ const keyItems = computed(() =>
 
 const scaleOptions = computed(() =>
   [
-    { value: "fit", label: "Fit to panel", icon: "scaling" },
-    { value: "actual", label: "Actual size", icon: "scan" },
-    { value: "remote", label: "Resize remote desktop", icon: "monitor-cog" },
+    { value: "fit", label: "Fit to panel" },
+    { value: "actual", label: "Actual size" },
+    { value: "remote", label: "Match panel size" },
   ].filter((o) => o.value !== "remote" || props.canResize),
 );
 
@@ -82,9 +86,9 @@ function focusFirst(): void {
   <div ref="root">
     <Toolbar
       :pt="{
-        root: 'flex flex-wrap items-center justify-between gap-2 border-b border-white/5 bg-surface-950 px-2 py-1 text-xs text-surface-300',
-        start: 'flex min-w-0 items-center gap-2',
-        end: 'flex flex-wrap items-center justify-end gap-1',
+        root: 'flex min-h-9 flex-nowrap items-center justify-between gap-2 border-b border-white/5 bg-surface-950 px-2 py-0.5 text-xs text-surface-300',
+        start: 'flex min-w-0 shrink items-center gap-2 overflow-hidden',
+        end: 'flex shrink-0 items-center justify-end gap-0.5',
       }"
       :pt-options="{ mergeProps: false, mergeSections: true }"
       aria-label="Remote desktop controls"
@@ -92,7 +96,7 @@ function focusFirst(): void {
       <template #start>
         <span
           v-if="readout"
-          class="font-mono text-[11px] text-surface-400 tabular-nums"
+          class="truncate font-mono text-[11px] text-surface-400 tabular-nums"
           data-testid="desktop-readout"
           >{{ readout }}</span
         >
@@ -164,33 +168,54 @@ function focusFirst(): void {
           />
         </Button>
 
-        <SelectButton
-          v-model="scaleMode"
-          :options="scaleOptions"
-          option-label="label"
-          option-value="value"
-          :allow-empty="false"
-          aria-label="Scaling"
-        >
-          <template #option="{ option }">
-            <AppIcon
-              :icon="{ type: 'lucide', value: option.icon }"
-              :size="14"
-              :title="option.label"
-            />
-            <span class="sr-only">{{ option.label }}</span>
-          </template>
-        </SelectButton>
-
-        <Select
-          v-model="quality"
-          :options="qualityOptions"
-          option-label="label"
-          option-value="value"
+        <Button
           size="small"
-          aria-label="Picture quality"
-          class="w-36"
-        />
+          variant="text"
+          severity="secondary"
+          aria-haspopup="dialog"
+          aria-label="Display settings"
+          @click="displayPopover?.toggle($event)"
+        >
+          <AppIcon
+            :icon="{ type: 'lucide', value: 'monitor-cog' }"
+            :size="15"
+          />
+          <span class="hidden md:inline">Display</span>
+        </Button>
+        <Popover ref="displayPopover">
+          <div class="flex w-72 flex-col gap-3 text-sm">
+            <div class="flex flex-col gap-1.5">
+              <span :id="scaleLabelId" class="font-medium">Scaling</span>
+              <SelectButton
+                v-model="scaleMode"
+                :options="scaleOptions"
+                option-label="label"
+                option-value="value"
+                :allow-empty="false"
+                size="small"
+                :aria-labelledby="scaleLabelId"
+              />
+              <p v-if="!canResize" class="text-xs text-surface-500">
+                This protocol keeps the remote screen size fixed.
+              </p>
+            </div>
+            <div class="flex flex-col gap-1.5">
+              <label :for="qualityId" class="font-medium"
+                >Picture quality</label
+              >
+              <Select
+                v-model="quality"
+                :input-id="qualityId"
+                append-to="self"
+                :options="qualityOptions"
+                option-label="label"
+                option-value="value"
+                size="small"
+                aria-label="Picture quality"
+              />
+            </div>
+          </div>
+        </Popover>
 
         <slot />
 

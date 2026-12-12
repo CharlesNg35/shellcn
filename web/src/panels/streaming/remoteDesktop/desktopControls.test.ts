@@ -42,7 +42,10 @@ class FakeRFB {
   blur() {
     this.blurred += 1;
   }
-  disconnect() {}
+  disconnects = 0;
+  disconnect() {
+    this.disconnects += 1;
+  }
 }
 
 vi.mock("@novnc/novnc", () => ({ default: FakeRFB }));
@@ -61,7 +64,12 @@ afterEach(() => vi.unstubAllGlobals());
 
 function hooks(): RemoteDesktopHooks & { clips: string[] } {
   const clips: string[] = [];
-  return { status: () => {}, error: () => {}, clipboard: (t) => clips.push(t), clips };
+  return {
+    status: () => {},
+    error: () => {},
+    clipboard: (t) => clips.push(t),
+    clips,
+  };
 }
 
 async function connect(config = {}) {
@@ -151,6 +159,18 @@ describe("noVNC adapter", () => {
     expect(synced.hooks.clips).toEqual(["remote"]);
   });
 
+  it("does not disconnect a session the server already ended", async () => {
+    const { session, rfb } = await connect();
+    rfb.emit("disconnect", { clean: false });
+    session.disconnect();
+    expect(rfb.disconnects).toBe(0);
+
+    const live = await connect();
+    live.session.disconnect();
+    live.session.disconnect();
+    expect(live.rfb.disconnects).toBe(1);
+  });
+
   it("blocks input in view-only mode", async () => {
     const { session, rfb } = await connect({ clipboard: true });
     session.setViewOnly(true);
@@ -177,9 +197,8 @@ describe("remote desktop panel toolbar", () => {
           }),
       ),
     );
-    const { default: RemoteDesktopPanel } = await import(
-      "../RemoteDesktopPanel.vue"
-    );
+    const { default: RemoteDesktopPanel } =
+      await import("../RemoteDesktopPanel.vue");
     const w = mount(RemoteDesktopPanel, {
       attachTo: document.body,
       props: {
@@ -210,6 +229,14 @@ describe("remote desktop panel toolbar", () => {
     localStorage.clear();
   });
 
+  it("hands keyboard focus to the remote session when the viewport is tabbed to", async () => {
+    const { w, rfb } = await mountPanel();
+    const before = rfb.focused;
+    (w.get('[role="application"]').element as HTMLElement).focus();
+    expect(rfb.focused).toBe(before + 1);
+    w.unmount();
+  });
+
   it("releases keyboard focus to the toolbar on Ctrl+Alt+Shift", async () => {
     const { w, rfb } = await mountPanel();
     const viewport = w.get('[role="application"]');
@@ -226,9 +253,9 @@ describe("remote desktop panel toolbar", () => {
     await flushPromises();
     expect(rfb.blurred).toBe(1);
     expect(
-      w.get('[aria-label="Remote desktop controls"]').element.contains(
-        document.activeElement,
-      ),
+      w
+        .get('[aria-label="Remote desktop controls"]')
+        .element.contains(document.activeElement),
     ).toBe(true);
     w.unmount();
   });

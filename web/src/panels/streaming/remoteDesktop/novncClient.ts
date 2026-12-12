@@ -63,7 +63,9 @@ export async function connectNoVNCDesktop({
     hooks.status("ready");
     rfb.focus?.();
   });
+  let ended = false;
   rfb.addEventListener("disconnect", (event) => {
+    ended = true;
     hooks.status(event.detail?.clean ? "disconnected" : "connection-lost");
   });
   rfb.addEventListener("securityfailure", (event) => {
@@ -87,7 +89,9 @@ export async function connectNoVNCDesktop({
 
   return {
     disconnect() {
-      rfb.disconnect();
+      // noVNC logs an error when a finished session is disconnected again.
+      if (!ended) rfb.disconnect();
+      ended = true;
     },
     setPaused(paused) {
       frameGate.setPaused(paused);

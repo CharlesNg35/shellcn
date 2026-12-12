@@ -69,6 +69,12 @@ const controls = useDesktopControls({
   onEscape: () => toolbar.value?.focusFirst(),
 });
 
+// The viewport is the tab stop, but noVNC only reads keys on its own canvas.
+function onViewportFocus(event: FocusEvent): void {
+  if (event.target === container.value) remoteSession?.focus();
+  if (controls.syncsClipboard.value) void controls.clipboard.syncOnFocus();
+}
+
 const descriptor = computed(() => props.recording ?? null);
 const recordable = computed(
   () =>
@@ -386,9 +392,7 @@ onUnmounted(() => {
       tabindex="0"
       aria-label="Remote desktop viewport"
       :aria-describedby="instructionsId"
-      @focusin="
-        controls.syncsClipboard.value && controls.clipboard.syncOnFocus()
-      "
+      @focusin="onViewportFocus"
     >
       <p :id="instructionsId" class="sr-only">
         Keys typed here go to the remote machine. Press {{ ESCAPE_CHORD_LABEL }}
@@ -443,7 +447,14 @@ onUnmounted(() => {
         Connection to the remote desktop was lost.
       </p>
       <p
-        v-else-if="!loaded && status !== 'connecting'"
+        v-else-if="status === 'disconnected'"
+        class="p-4 text-sm text-surface-300"
+        role="status"
+      >
+        The remote desktop ended the session. Choose Reconnect to open it again.
+      </p>
+      <p
+        v-else-if="status === 'missing-route'"
         class="p-4 text-sm text-surface-400"
       >
         Remote desktop session is waiting for a stream route.
