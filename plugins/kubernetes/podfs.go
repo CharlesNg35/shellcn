@@ -179,7 +179,7 @@ func PodFileWrite(rc *plugin.RequestContext) (any, error) {
 	if err := filesystem.CheckInlineEditable(podFileSize(rc.Ctx, s, ns, pod, container, p)); err != nil {
 		return nil, err
 	}
-	return podWriteFile(rc.Ctx, s, ns, pod, container, p, strings.NewReader(req.Content))
+	return podWriteFile(rc.Ctx, s, ns, pod, container, p, strings.NewReader(req.Content), int64(len(req.Content)))
 }
 
 // podFileSize reports a file's byte size, or -1 when it doesn't exist or can't
@@ -220,7 +220,7 @@ func PodFileUpload(rc *plugin.RequestContext) (any, error) {
 		if err != nil {
 			return nil, apiErr(err)
 		}
-		_, err = podWriteFile(rc.Ctx, s, ns, pod, container, path.Join(dir, names[i]), src)
+		_, err = podWriteFile(rc.Ctx, s, ns, pod, container, path.Join(dir, names[i]), src, file.Size)
 		_ = src.Close()
 		if err != nil {
 			return nil, err
@@ -291,10 +291,8 @@ func PodFileDelete(rc *plugin.RequestContext) (any, error) {
 	return map[string]bool{"ok": true}, nil
 }
 
-func podWriteFile(ctx context.Context, s *Session, ns, pod, container, p string, src io.Reader) (any, error) {
-	// Path is passed as a positional arg ($1), never interpolated into the script,
-	// so an arbitrary file name can't inject shell.
-	if _, err := s.execCapture(ctx, ns, pod, container, []string{"sh", "-c", `cat > "$1"`, "sh", p}, src); err != nil {
+func podWriteFile(ctx context.Context, s *Session, ns, pod, container, p string, src io.Reader, size int64) (any, error) {
+	if err := execfs.Write(ctx, s.execFor(ns, pod, container), p, src, size); err != nil {
 		return nil, err
 	}
 	return map[string]bool{"ok": true}, nil

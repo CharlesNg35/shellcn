@@ -12,8 +12,8 @@ import (
 
 func TestTempNamesStayWithinTheNameLimit(t *testing.T) {
 	long := strings.Repeat("é", 120) + ".txt"
-	for _, suffix := range []string{tempSuffix, backupSuffix} {
-		name := path.Base(tempSibling("/dir/"+long, suffix))
+	for _, suffix := range []string{TempSuffix, backupSuffix} {
+		name := path.Base(TempSibling("/dir/"+long, suffix))
 		if len(name) > 255 || !utf8.ValidString(name) || !strings.HasSuffix(name, suffix) {
 			t.Fatalf("temp name %q (%d bytes)", name, len(name))
 		}

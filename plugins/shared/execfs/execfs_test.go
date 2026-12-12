@@ -203,3 +203,51 @@ func TestCheckUploadAsksBeforeReplacing(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func leftovers(t *testing.T, dir string) {
+	t.Helper()
+	entries, _ := os.ReadDir(dir)
+	for _, e := range entries {
+		if strings.Contains(e.Name(), ".shellcn-") {
+			t.Fatalf("temporary file left behind: %s", e.Name())
+		}
+	}
+}
+
+func TestWriteReplacesALinkInsteadOfWritingThroughIt(t *testing.T) {
+	run, root := localSh(t), tree(t)
+	link := filepath.Join(root, "to-file")
+	if err := Write(context.Background(), run, link, strings.NewReader("new"), 3); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(root, "a.txt")); string(b) != "a" {
+		t.Fatal("the write went through the link")
+	}
+	if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink != 0 {
+		t.Fatal("the link was not replaced by the file")
+	}
+	leftovers(t, root)
+}
+
+func TestWriteKeepsPermissionsAndNeverTruncatesOnAShortStream(t *testing.T) {
+	run, root := localSh(t), tree(t)
+	script := filepath.Join(root, "run.sh")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\necho old\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := Write(context.Background(), run, script, strings.NewReader("echo new\n"), 9); err != nil {
+		t.Fatal(err)
+	}
+	if info, _ := os.Stat(script); info.Mode().Perm() != 0o755 {
+		t.Fatalf("mode = %v, want 0755 kept", info.Mode().Perm())
+	}
+	// A stream that ends early (a dropped upload) must not replace the file.
+	err := Write(context.Background(), run, script, strings.NewReader("ech"), 9)
+	if err == nil {
+		t.Fatal("a short stream must fail")
+	}
+	if b, _ := os.ReadFile(script); string(b) != "echo new\n" {
+		t.Fatalf("file = %q, want it untouched", b)
+	}
+	leftovers(t, root)
+}

@@ -26,10 +26,33 @@ const (
 	markIsDir    = "SHELLCN:ISDIR"
 	markNotEmpty = "SHELLCN:NOTEMPTY"
 	listDivider  = "SHELLCN:FOLLOW"
+	markShort    = "SHELLCN:SHORT"
 )
 
 func sh(script string, args ...string) []string {
 	return append([]string{"sh", "-c", script, "sh"}, args...)
+}
+
+// Write stores size bytes from r at p. The data lands in a hidden sibling
+// first and replaces p only once all of it arrived, so a dropped stream never
+// truncates the file and a link at p is replaced rather than written through.
+// A replaced regular file keeps its permissions.
+func Write(ctx context.Context, run Exec, p string, r io.Reader, size int64) error {
+	script := `tmp=$2
+if cat > "$tmp" && [ "$(wc -c < "$tmp" | tr -d ' ')" = "$3" ]; then
+  if [ -f "$1" ] && [ ! -L "$1" ]; then
+    mode=$(stat -c %a -- "$1" 2>/dev/null) && chmod "$mode" "$tmp" 2>/dev/null
+  fi
+  mv -f -- "$tmp" "$1" && exit 0
+fi
+rm -f -- "$tmp"
+echo ` + markShort + `
+exit 1`
+	out, err := run(ctx, sh(script, p, filesystem.TempSibling(p, filesystem.TempSuffix), strconv.FormatInt(size, 10)), r)
+	if strings.Contains(string(out), markShort) {
+		return fmt.Errorf("%w: %s was not written completely; the original is unchanged", plugin.ErrUnavailable, path.Base(p))
+	}
+	return err
 }
 
 // List reads a directory. The second listing follows links, which tells a

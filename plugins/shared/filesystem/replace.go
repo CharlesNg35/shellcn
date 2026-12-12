@@ -43,7 +43,7 @@ func putFile(ctx context.Context, c Client, dst string, existing os.FileInfo, wr
 	if a, ok := c.(AtomicWriter); ok && a.WritesAtomically() && !isLink(existing) {
 		return write(dst, false)
 	}
-	tmp := tempSibling(dst, tempSuffix)
+	tmp := TempSibling(dst, TempSuffix)
 	if err := write(tmp, true); err != nil {
 		_ = c.Remove(ctx, tmp, false)
 		return err
@@ -73,7 +73,7 @@ func replaceEntry(ctx context.Context, c Client, from, to string) error {
 			return mapClientError(c, err)
 		}
 	}
-	backup := tempSibling(to, backupSuffix)
+	backup := TempSibling(to, backupSuffix)
 	if err := c.Rename(ctx, to, backup); err != nil {
 		return mapClientError(c, err)
 	}
@@ -96,14 +96,16 @@ func writeTo(ctx context.Context, c Client, p string, r io.Reader, fresh bool) e
 }
 
 const (
-	tempSuffix   = ".shellcn-tmp"
+	TempSuffix   = ".shellcn-tmp"
 	backupSuffix = ".shellcn-backup"
 	// Leaves room for the dot, the random part and the suffix under the usual
 	// 255-byte name limit.
 	tempBaseLimit = 200
 )
 
-func tempSibling(p, suffix string) string {
+// TempSibling names a hidden file next to p for content that is not in place
+// yet; suffix is TempSuffix or the backup suffix.
+func TempSibling(p, suffix string) string {
 	var b [6]byte
 	_, _ = rand.Read(b[:])
 	base := path.Base(p)
