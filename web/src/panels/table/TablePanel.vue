@@ -84,7 +84,7 @@ import PanelError from "../shared/PanelError.vue";
 import FormField from "../form/FormField.vue";
 import AppIcon from "@/components/AppIcon.vue";
 import { useDirtyGuard } from "../shared/useDirtyGuard";
-import { useViewDirty } from "@/composables/viewDirty";
+import { useCloseGuard } from "@/panels/core/closeGuard";
 import { useConnectionInvalidationRefresh } from "../shared/useConnectionInvalidationRefresh";
 
 const props = defineProps<PanelProps>();
@@ -331,7 +331,9 @@ const { confirmBeforeDiscard } = useDirtyGuard({
   header: "Discard table changes?",
   message: "This table has unsaved changes. Discard them and continue?",
 });
-useViewDirty(() => pendingCount.value > 0);
+useCloseGuard(() =>
+  pendingCount.value > 0 ? "The table has unsaved row changes." : null,
+);
 
 function isInserted(row: Row): boolean {
   return insertedRows.has(rid(row));

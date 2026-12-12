@@ -1,7 +1,10 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { mount, flushPromises } from "@vue/test-utils";
 import { installFetch } from "@/test/fetchMock";
+import { createPinia, setActivePinia } from "pinia";
 import FormPanel from "./FormPanel.vue";
+import { closeScopeKey } from "../core/closeGuard";
+import { closeScope, useCloseGuardsStore } from "@/stores/closeGuards";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -106,5 +109,37 @@ describe("FormPanel", () => {
     expect(w.text()).toContain("Name is taken.");
     expect(w.get("input").attributes("aria-invalid")).toBe("true");
     w.unmount();
+  });
+
+  it("holds its tab open while edits are unsaved", async () => {
+    setActivePinia(createPinia());
+    installFetch(() => ({
+      body: {
+        groups: [
+          {
+            name: "Basic",
+            fields: [{ key: "name", label: "Name", type: "text" }],
+          },
+        ],
+      },
+    }));
+    const scope = closeScope("dock", "c1", "form");
+    const w = mount(FormPanel, {
+      props: {
+        connectionId: "c1",
+        source: { routeId: "x.config" },
+        config: { submitRouteId: "x.config.update" },
+      },
+      global: { provide: { [closeScopeKey as symbol]: () => scope } },
+    });
+    await flushPromises();
+    const guards = useCloseGuardsStore();
+    expect(guards.isGuarded(scope)).toBe(false);
+
+    await w.get("input").setValue("api");
+    await flushPromises();
+    expect(guards.reasonsFor(scope)).toEqual(["The form has unsaved changes."]);
+    w.unmount();
+    expect(guards.isGuarded(scope)).toBe(false);
   });
 });

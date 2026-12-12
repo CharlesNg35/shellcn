@@ -13,6 +13,9 @@ import {
 } from "@/stores/workspace";
 import { useScopeStore } from "@/stores/scope";
 import type { ResourceEvent, Row } from "@/types/projection";
+import ConfirmationEventBus from "primevue/confirmationeventbus";
+import type { ConfirmationOptions } from "primevue/confirmationoptions";
+import { closeScope, useCloseGuardsStore } from "@/stores/closeGuards";
 
 vi.mock("@/api/dataSource", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/api/dataSource")>();
@@ -586,6 +589,75 @@ describe("TreeWorkspace", () => {
     await nextTick();
 
     expect(treeRefreshKey).toBe("1");
+    wrapper.unmount();
+  });
+
+  it("asks before closing a guarded tab or leaving it for the list", async () => {
+    const wrapper = mount(TreeWorkspace, {
+      props: {
+        connectionId: "c1",
+        tree: [],
+        resources: [
+          {
+            kind: "database",
+            title: "Databases",
+            list: { routeId: "x.databases.list" },
+            columns: [],
+            detail: { header: { title: "Database" }, tabs: [] },
+          },
+        ] as never,
+        actions: [],
+      },
+      global: {
+        stubs: {
+          AppIcon: true,
+          Button: { template: "<button><slot /></button>" },
+          ResourceTree: true,
+          VueDraggable: { template: "<div><slot /></div>" },
+          DetailView: {
+            emits: ["actionDone"],
+            template:
+              "<button data-test='done' @click=\"$emit('actionDone', { id: 'x.drop', label: 'Drop', onSuccess: { navigate: 'list' } })\">done</button>",
+          },
+        },
+      },
+    });
+    const ws = useWorkspaceStore();
+    const ref = { kind: "database", name: "shop", uid: "shop" };
+    ws.openView("c1", {
+      id: "detail:shop",
+      title: "shop",
+      kind: "detail",
+      ref,
+      row: { ref },
+    });
+    await nextTick();
+    await flushPromises();
+    useCloseGuardsStore().set(
+      closeScope("view", "c1", "detail:shop"),
+      "g1",
+      "The form has unsaved changes.",
+    );
+    const asked: ConfirmationOptions[] = [];
+    const onConfirm = (o: ConfirmationOptions) => void asked.push(o);
+    ConfirmationEventBus.on("confirm", onConfirm);
+
+    await wrapper.get('button[aria-label="Close shop"]').trigger("click");
+    await nextTick();
+    expect(asked).toHaveLength(1);
+    expect(asked[0].message).toContain("unsaved changes");
+    asked[0].reject?.();
+    await flushPromises();
+    expect(ws.activeView("c1")?.id).toBe("detail:shop");
+
+    await wrapper.get("[data-test='done']").trigger("click");
+    await nextTick();
+    expect(asked).toHaveLength(2);
+    asked[1].accept?.();
+    await flushPromises();
+    ConfirmationEventBus.off("confirm", onConfirm);
+    expect(ws.view("c1").views.map((v) => v.id)).not.toContain("detail:shop");
+    expect(ws.activeView("c1")?.id).toBe("list:database");
     wrapper.unmount();
   });
 

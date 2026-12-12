@@ -7,7 +7,7 @@ import DockPanel from "./DockPanel.vue";
 import { useDockStore } from "@/stores/dock";
 import ConfirmationEventBus from "primevue/confirmationeventbus";
 import type { ConfirmationOptions } from "primevue/confirmationoptions";
-import { useViewDirty } from "@/composables/viewDirty";
+import { provideCloseScope, useCloseGuard } from "@/panels/core/closeGuard";
 
 describe("DockPanel", () => {
   beforeEach(() => {
@@ -16,11 +16,21 @@ describe("DockPanel", () => {
 
   it("asks before closing a dock tab whose form has unsaved changes", async () => {
     const dirty: Record<string, boolean> = { form: true, clean: false };
-    const PanelHostStub = defineComponent({
+    const Form = defineComponent({
       props: { title: { type: String, default: "" } },
       setup(props) {
-        useViewDirty(() => dirty[props.title] ?? false);
+        useCloseGuard(() => dirty[props.title] ?? false);
         return () => h("div", props.title);
+      },
+    });
+    const PanelHostStub = defineComponent({
+      props: {
+        title: { type: String, default: "" },
+        closeScope: { type: String, default: "" },
+      },
+      setup(props) {
+        provideCloseScope(() => props.closeScope);
+        return () => h(Form, { title: props.title });
       },
     });
     const dock = useDockStore();

@@ -64,22 +64,6 @@ export const useWorkspaceStore = defineStore("workspace", () => {
   const connected = ref<Record<string, boolean>>({});
   const connectedOrder = ref<string[]>([]);
   let activationClock = 0;
-  // Set by the mounted workspace: whether a view holds unsaved changes. Such a
-  // view is never closed implicitly (tab cap, preview replacement).
-  const dirtyChecks = new Map<string, (viewId: string) => boolean>();
-
-  function setDirtyCheck(
-    id: string,
-    check: ((viewId: string) => boolean) | null,
-  ): void {
-    if (check) dirtyChecks.set(id, check);
-    else dirtyChecks.delete(id);
-  }
-
-  function isDirty(id: string, viewId: string): boolean {
-    return dirtyChecks.get(id)?.(viewId) ?? false;
-  }
-
   function touch(v: OpenView | undefined): void {
     if (!v) return;
     activationClock += 1;
@@ -341,7 +325,6 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     pinView,
     togglePinned,
     closeView,
-    setDirtyCheck,
     activateView,
     setViews,
     activeView,

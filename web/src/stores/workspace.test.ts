@@ -128,30 +128,6 @@ describe("workspace store", () => {
     expect(c.views.some((v) => v.id === "detail:x0")).toBe(false);
   });
 
-  it("never closes a tab with unsaved changes to make room", () => {
-    const ws = useWorkspaceStore();
-    ws.setDirtyCheck("a", (viewId) => viewId === "detail:x0");
-    for (let i = 0; i < KEEP_ALIVE_WORKBENCH_TABS_MAX + 3; i++)
-      ws.openView("a", detail(`x${i}`));
-    const ids = ws.view("a").views.map((v) => v.id);
-    expect(ids).toContain("detail:x0");
-    expect(ids).not.toContain("detail:x1");
-    expect(ids).toHaveLength(KEEP_ALIVE_WORKBENCH_TABS_MAX);
-  });
-
-  it("keeps a preview tab with unsaved changes instead of replacing it", () => {
-    const ws = useWorkspaceStore();
-    ws.setDirtyCheck("a", (viewId) => viewId === "detail:x1");
-    ws.openPreviewView("a", detail("x1"));
-    ws.openPreviewView("a", detail("x2"));
-    expect(ws.view("a").views.map((v) => v.id)).toEqual([
-      "detail:x1",
-      "detail:x2",
-    ]);
-    expect(ws.view("a").views[0].preview).toBe(false);
-    expect(ws.activeView("a")?.preview).toBe(true);
-  });
-
   it("accepts a reordered view list (drag-to-reorder via v-model)", () => {
     const ws = useWorkspaceStore();
     ws.openView("a", detail("x1"));

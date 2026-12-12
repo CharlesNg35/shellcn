@@ -26,7 +26,6 @@ import SkeletonList from "@/components/SkeletonList.vue";
 import { refetchDetailRow } from "./detailRowRefresh";
 import { detailGateFields } from "./detailGateFields";
 import { useConnectionInvalidationRefresh } from "../shared/useConnectionInvalidationRefresh";
-import { provideViewDirty } from "@/composables/viewDirty";
 import { useCloseConfirm } from "../core/closeGuard";
 import { closeScope } from "@/stores/closeGuards";
 import type {
@@ -120,28 +119,6 @@ const openViewKeys = computed(() => view.value.views.map(viewCacheKey));
 const activeViewKey = computed(() =>
   activeView.value ? viewCacheKey(activeView.value) : null,
 );
-const { closeGuarded, isDirty: isViewDirty } = provideViewDirty(
-  () => activeViewKey.value,
-);
-vueWatch(
-  () => props.connectionId,
-  (id, previous) => {
-    if (previous) ws.setDirtyCheck(previous, null);
-    ws.setDirtyCheck(id, (viewId) => {
-      const v = view.value.views.find((x) => x.id === viewId);
-      return v ? isViewDirty(viewCacheKey(v)) : false;
-    });
-  },
-  { immediate: true },
-);
-onBeforeUnmount(() => ws.setDirtyCheck(props.connectionId, null));
-
-function closeTab(v: OpenView): void {
-  void closeGuarded(viewCacheKey(v), () =>
-    ws.closeView(props.connectionId, v.id),
-  );
-}
-
 const activeColumnsSource = computed(() => {
   const res = activeListResource.value;
   if (!res?.columnsSource) return undefined;
@@ -386,7 +363,7 @@ function onDetailActionDone(action: Action): void {
   const v = activeView.value;
   if (v?.kind !== "detail" || !v.ref) return;
   const kind = v.ref.kind;
-  void closeGuarded(viewCacheKey(v), () => {
+  void confirmClose(closeScope("view", props.connectionId, v.id), () => {
     ws.closeView(props.connectionId, v.id);
     if (resourceByKind.value.has(kind)) onSelectList(kind);
   });
@@ -597,7 +574,7 @@ onBeforeUnmount(() => {
               size="small"
               :aria-label="`Close ${v.title}`"
               :pt="{ root: 'h-4 w-4 p-0 opacity-60 hover:opacity-100' }"
-              @click.stop="closeTab(v)"
+              @click.stop="closeViewTab(v.id)"
               @dblclick.stop
             >
               <AppIcon :icon="{ type: 'lucide', value: 'x' }" :size="12" />
