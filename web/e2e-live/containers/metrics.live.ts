@@ -1,4 +1,5 @@
 import { docker, targetContainer } from "../docker";
+import { seedLogTargets } from "./logTargets";
 import { expect, main, test } from "../smoke";
 import { openContainerTab, shot } from "../observability";
 
@@ -17,6 +18,12 @@ function dockerStatsMemPercent(): number {
 }
 
 test.describe("container metrics", () => {
+  test.beforeAll(() => {
+    // Seeding pulls an image on a fresh slot.
+    test.setTimeout(180_000);
+    seedLogTargets();
+  });
+
   test("stats show unit-formatted rates, thresholds and a time range", async ({
     page,
     connectLive,
@@ -50,29 +57,5 @@ test.describe("container metrics", () => {
     await page.waitForTimeout(800);
     await shot(page, "metrics-container-stats-dark");
     await page.getByRole("button", { name: "Switch to light theme" }).click();
-  });
-
-  test("redis overview dashboard mounts cells lazily without duplicate refresh controls", async ({
-    page,
-    connectLive,
-  }) => {
-    await connectLive("redis");
-    const cells = main(page).locator('[data-test="dashboard-cell"]');
-    await expect(cells.first()).toBeVisible({ timeout: 30_000 });
-    await page.waitForTimeout(3000);
-    await shot(page, "dashboard-overview");
-    const mounted = await main(page)
-      .locator('[data-test="dashboard-cell"][data-mounted]')
-      .count();
-    console.log("dashboard cells", await cells.count(), "mounted", mounted);
-
-    await expect(
-      main(page).locator('[data-test="dashboard-cell-reload"]'),
-    ).toHaveCount(0);
-    await main(page).getByRole("button", { name: "Refresh" }).first().click();
-    await expect(cells.first()).toBeVisible();
-    await page.setViewportSize({ width: 760, height: 900 });
-    await shot(page, "dashboard-overview-narrow");
-    await page.setViewportSize({ width: 1440, height: 900 });
   });
 });

@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { seedLogTargets } from "./logTargets";
 import { copyFileSync, mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { live } from "../env";
@@ -19,6 +20,12 @@ const firstLine = (page: Parameters<typeof main>[0]) =>
 test.use({ video: { mode: "on", size: { width: 1280, height: 720 } } });
 
 test.describe("log scenarios", () => {
+  test.beforeAll(() => {
+    // Seeding pulls an image on a fresh slot.
+    test.setTimeout(180_000);
+    seedLogTargets();
+  });
+
   test("records high-rate follow, scroll-up and jump", async ({
     page,
     connectLive,

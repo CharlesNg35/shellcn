@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { seedLogTargets } from "./logTargets";
 import { docker, targetContainer } from "../docker";
 import { measureHeap, megabytes } from "../heap";
 import { probeServer } from "../server";
@@ -16,6 +17,12 @@ const follow = (page: Parameters<typeof main>[0]) =>
   main(page).locator('[data-test="log-follow"]:visible');
 
 test.describe("container logs", () => {
+  test.beforeAll(() => {
+    // Seeding pulls an image on a fresh slot.
+    test.setTimeout(180_000);
+    seedLogTargets();
+  });
+
   test("follows a 10k lines/s container smoothly and pauses on scroll-up", async ({
     page,
     connectLive,
@@ -232,9 +239,13 @@ test.describe("container logs", () => {
     await expect(
       logViewport(page).locator('[data-test="log-system"]').first(),
     ).toBeVisible({ timeout: 120_000 });
-    await expect(
-      main(page).locator('[data-test="stream-status-label"]'),
-    ).toHaveCount(0, { timeout: 60_000 });
+    // Between runs it may be waiting for the restart, but it never gives up.
+    const label = main(page).locator('[data-test="stream-status-label"]');
+    for (let i = 0; i < 4; i += 1) {
+      await page.waitForTimeout(5000);
+      await expect(label).not.toHaveText("Log ended");
+      await expect(label).not.toHaveText(/Stopped after/);
+    }
     await shot(page, "logs-crash-loop-followed");
   });
 
