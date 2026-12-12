@@ -121,6 +121,18 @@ export function targetUp(service: string, port: number): string {
   }
 }
 
+// Starts a target from a clean X session; desktop servers keep keyboard state
+// injected by earlier sessions.
+export async function restartTarget(
+  service: string,
+  port: number,
+): Promise<void> {
+  docker("restart", "-t", "1", targetContainer(service));
+  await expect
+    .poll(() => targetUp(service, port), { timeout: 30_000 })
+    .toBe("up");
+}
+
 export async function typeThroughToolbar(
   page: Page,
   text: string,

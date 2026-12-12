@@ -7,6 +7,7 @@ import {
   expectTargetExists,
   expectTargetFile,
   onTarget,
+  restartTarget,
   shot,
   toolbar,
   typeThroughToolbar,
@@ -60,6 +61,7 @@ test("rdp: extended keys, unicode text, shortcuts and the wheel reach the remote
   page,
 }) => {
   test.setTimeout(180_000);
+  await restartTarget("rdp-nla", 3389);
   onTarget("rdp-nla", "rm -f /tmp/live-*");
   const conn = await createLiveConnection(page, "rdpNla");
   await openConnection(page, conn.name);

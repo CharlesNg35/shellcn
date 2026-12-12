@@ -8,6 +8,7 @@ import {
   canvasHash,
   clickRemote,
   expectTargetFile,
+  restartTarget,
   onTarget,
   openClipboard,
   openDisplay,
@@ -35,12 +36,7 @@ test("vnc: toolbar keys, clipboard both ways, view-only, scaling and keyboard es
   page,
 }) => {
   test.setTimeout(180_000);
-  execFileSync("docker", ["restart", "-t", "1", targetContainer("vnc")], {
-    timeout: 60_000,
-  });
-  await expect
-    .poll(() => targetUp("vnc", 5900), { timeout: 30_000 })
-    .toBe("up");
+  await restartTarget("vnc", 5900);
   await connectVNC(page, "dark");
   await shot(page, "vnc-dark-connected");
 
