@@ -2042,7 +2042,7 @@ func mysqlErr(err error) error {
 		return plugin.ErrNotFound
 	}
 	var me *mysqldriver.MySQLError
-	if errors.As(err, &me) && me.Number == 1142 {
+	if errors.As(err, &me) && deniedByServer(me.Number) {
 		return fmt.Errorf("%w: %v", plugin.ErrForbidden, err)
 	}
 	return fmt.Errorf("%w: %v", plugin.ErrUnavailable, err)

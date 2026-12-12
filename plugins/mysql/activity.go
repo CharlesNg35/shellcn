@@ -117,7 +117,7 @@ func processColumns() []plugin.Column {
 		{Key: "seconds", Label: "Time", Type: plugin.ColumnDuration, Sortable: true, Width: "7rem"},
 		{Key: "query", Label: "Query", Width: "28rem"},
 		{Key: "state", Label: "State", Sortable: true, Width: "12rem"},
-		{Key: "trx_state", Label: "Transaction", Type: plugin.ColumnBadge, Severities: map[string]plugin.Severity{"running": plugin.SeverityInfo, "lock wait": plugin.SeverityWarn, "rolling back": plugin.SeverityDanger}, Width: "9rem"},
+		{Key: "trx_state", Label: "Transaction", Type: plugin.ColumnBadge, Severities: map[string]plugin.Severity{"running": plugin.SeverityInfo, "lock wait": plugin.SeverityWarn, "rolling back": plugin.SeverityDanger, trxNeedsProcess: plugin.SeveritySecondary}, Width: "9rem"},
 		{Key: "trx_seconds", Label: "Transaction age", Type: plugin.ColumnDuration, Sortable: true, Width: "9rem"},
 		{Key: "user", Label: "User", Sortable: true, Width: "9rem"},
 		{Key: "host", Label: "Host", Sortable: true},
@@ -129,10 +129,11 @@ func lockWaitsTableConfig() plugin.TableConfig {
 	return plugin.TableConfig{
 		Columns: []plugin.Column{
 			{Key: "id", Label: "Blocking ID", Type: plugin.ColumnNumber, Sortable: true, Width: "8rem"},
-			{Key: "waiting_id", Label: "Waiting ID", Type: plugin.ColumnNumber, Sortable: true, Width: "8rem"},
-			{Key: "waiting_seconds", Label: "Waiting for", Type: plugin.ColumnDuration, Sortable: true, Width: "8rem"},
+			{Key: "waiting", Label: "Waiting", Type: plugin.ColumnNumber, Sortable: true, Width: "7rem"},
+			{Key: "waiting_seconds", Label: "Longest wait", Type: plugin.ColumnDuration, Sortable: true, Width: "8rem"},
 			{Key: "query", Label: "Blocking query", Width: "24rem"},
-			{Key: "waiting_query", Label: "Waiting query", Width: "24rem"},
+			{Key: "waiting_ids", Label: "Waiting IDs", Width: "10rem"},
+			{Key: "waiting_query", Label: "A waiting query", Width: "24rem"},
 			{Key: "locked_table", Label: "Locked table", Sortable: true},
 			{Key: "lock_mode", Label: "Lock mode", Width: "9rem"},
 			{Key: "trx_seconds", Label: "Blocking transaction age", Type: plugin.ColumnDuration, Sortable: true},
@@ -191,15 +192,6 @@ func activitySummaryConfig() plugin.ObjectDetailConfig {
 	}
 }
 
-const processSelect = `
-SELECT p.ID AS id, p.USER AS ` + "`user`" + `, p.HOST AS host, p.DB AS db, p.COMMAND AS command,
-       p.TIME AS seconds, p.STATE AS state, p.INFO AS query,
-       t.trx_state, TIMESTAMPDIFF(SECOND, t.trx_started, NOW()) AS trx_seconds,
-       t.trx_rows_locked, t.trx_rows_modified,
-       p.ID = CONNECTION_ID() AS own
-FROM information_schema.PROCESSLIST p
-LEFT JOIN information_schema.INNODB_TRX t ON t.trx_mysql_thread_id = p.ID`
-
 func processFilter(state string) (string, error) {
 	switch state {
 	case "":
@@ -220,7 +212,9 @@ func listProcesses(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	rows, err := queryRows(rc.Ctx, s, processSelect+where+`
+	ctx, cancel := context.WithTimeout(rc.Ctx, s.opts.QueryTimeout)
+	defer cancel()
+	rows, err := queryProcesses(ctx, s.db, where, `
 ORDER BY p.COMMAND = 'Sleep', p.TIME DESC, p.ID`, nil)
 	if err != nil {
 		return nil, err
@@ -238,7 +232,9 @@ func threadDetail(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	rows, err := queryRows(rc.Ctx, s, processSelect+` WHERE p.ID = ?`, []any{id})
+	ctx, cancel := context.WithTimeout(rc.Ctx, s.opts.QueryTimeout)
+	defer cancel()
+	rows, err := queryProcesses(ctx, s.db, ` WHERE p.ID = ?`, "", []any{id})
 	if err != nil {
 		return nil, err
 	}
@@ -250,27 +246,38 @@ func threadDetail(rc *plugin.RequestContext) (any, error) {
 }
 
 // lockWaitQueries cover MySQL 8 (performance_schema) and MariaDB, which still
-// ships information_schema.INNODB_LOCK_WAITS.
+// ships information_schema.INNODB_LOCK_WAITS. Rows aggregate per blocking
+// thread so selecting rows never targets the same connection twice.
 var lockWaitQueries = []string{`
-SELECT b.trx_mysql_thread_id AS id, b.trx_query AS query, TIMESTAMPDIFF(SECOND, b.trx_started, NOW()) AS trx_seconds,
-       r.trx_mysql_thread_id AS waiting_id, r.trx_query AS waiting_query,
-       TIMESTAMPDIFF(SECOND, r.trx_wait_started, NOW()) AS waiting_seconds,
-       CONCAT(l.OBJECT_SCHEMA, '.', l.OBJECT_NAME) AS locked_table, l.LOCK_MODE AS lock_mode,
-       b.trx_mysql_thread_id = CONNECTION_ID() AS own
+SELECT b.trx_mysql_thread_id AS id, MAX(b.trx_query) AS query,
+       MAX(TIMESTAMPDIFF(SECOND, b.trx_started, NOW())) AS trx_seconds,
+       COUNT(DISTINCT r.trx_mysql_thread_id) AS waiting,
+       GROUP_CONCAT(DISTINCT r.trx_mysql_thread_id ORDER BY r.trx_mysql_thread_id SEPARATOR ', ') AS waiting_ids,
+       MAX(TIMESTAMPDIFF(SECOND, r.trx_wait_started, NOW())) AS waiting_seconds,
+       MAX(r.trx_query) AS waiting_query,
+       GROUP_CONCAT(DISTINCT CONCAT(l.OBJECT_SCHEMA, '.', l.OBJECT_NAME) SEPARATOR ', ') AS locked_table,
+       GROUP_CONCAT(DISTINCT l.LOCK_MODE SEPARATOR ', ') AS lock_mode,
+       MAX(b.trx_mysql_thread_id = CONNECTION_ID()) AS own
 FROM performance_schema.data_lock_waits w
 JOIN information_schema.INNODB_TRX b ON b.trx_id = w.BLOCKING_ENGINE_TRANSACTION_ID
 JOIN information_schema.INNODB_TRX r ON r.trx_id = w.REQUESTING_ENGINE_TRANSACTION_ID
 JOIN performance_schema.data_locks l ON l.ENGINE_LOCK_ID = w.REQUESTING_ENGINE_LOCK_ID
+GROUP BY b.trx_mysql_thread_id
 ORDER BY waiting_seconds DESC`, `
-SELECT b.trx_mysql_thread_id AS id, b.trx_query AS query, TIMESTAMPDIFF(SECOND, b.trx_started, NOW()) AS trx_seconds,
-       r.trx_mysql_thread_id AS waiting_id, r.trx_query AS waiting_query,
-       TIMESTAMPDIFF(SECOND, r.trx_wait_started, NOW()) AS waiting_seconds,
-       l.lock_table AS locked_table, l.lock_mode AS lock_mode,
-       b.trx_mysql_thread_id = CONNECTION_ID() AS own
+SELECT b.trx_mysql_thread_id AS id, MAX(b.trx_query) AS query,
+       MAX(TIMESTAMPDIFF(SECOND, b.trx_started, NOW())) AS trx_seconds,
+       COUNT(DISTINCT r.trx_mysql_thread_id) AS waiting,
+       GROUP_CONCAT(DISTINCT r.trx_mysql_thread_id ORDER BY r.trx_mysql_thread_id SEPARATOR ', ') AS waiting_ids,
+       MAX(TIMESTAMPDIFF(SECOND, r.trx_wait_started, NOW())) AS waiting_seconds,
+       MAX(r.trx_query) AS waiting_query,
+       GROUP_CONCAT(DISTINCT l.lock_table SEPARATOR ', ') AS locked_table,
+       GROUP_CONCAT(DISTINCT l.lock_mode SEPARATOR ', ') AS lock_mode,
+       MAX(b.trx_mysql_thread_id = CONNECTION_ID()) AS own
 FROM information_schema.INNODB_LOCK_WAITS w
 JOIN information_schema.INNODB_TRX b ON b.trx_id = w.blocking_trx_id
 JOIN information_schema.INNODB_TRX r ON r.trx_id = w.requesting_trx_id
 JOIN information_schema.INNODB_LOCKS l ON l.lock_id = w.requested_lock_id
+GROUP BY b.trx_mysql_thread_id
 ORDER BY waiting_seconds DESC`}
 
 func listLockWaits(rc *plugin.RequestContext) (any, error) {
@@ -278,23 +285,40 @@ func listLockWaits(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	var rows []plugin.TableRow
-	for _, q := range lockWaitQueries {
-		if rows, err = queryRows(rc.Ctx, s, q, nil); err == nil {
-			break
-		}
-	}
+	rows, err := queryLockWaits(rc.Ctx, s)
 	if err != nil {
 		return nil, err
 	}
 	for _, r := range rows {
 		id := intValue(r["id"])
-		r["_id"] = fmt.Sprintf("%d>%d", id, intValue(r["waiting_id"]))
+		r["_id"] = strconv.FormatInt(id, 10)
 		r["ref"] = threadRef(id)
 		r["canKill"] = !s.opts.ReadOnly && !truthy(r["own"])
 		delete(r, "own")
 	}
 	return pageRows(rc, rows)
+}
+
+// queryLockWaits tries each server flavour's lock tables. Only a missing
+// table moves on to the next flavour; any other failure (a privilege the
+// account lacks) is the real answer and is reported as is.
+func queryLockWaits(ctx context.Context, s *Session) ([]plugin.TableRow, error) {
+	ctx, cancel := context.WithTimeout(ctx, s.opts.QueryTimeout)
+	defer cancel()
+	var firstErr error
+	for _, q := range lockWaitQueries {
+		rows, err := rawRows(ctx, s.db, q, nil)
+		if err == nil {
+			return rows, nil
+		}
+		if !missingTable(err) {
+			return nil, mysqlErr(err)
+		}
+		if firstErr == nil {
+			firstErr = err
+		}
+	}
+	return nil, mysqlErr(firstErr)
 }
 
 var summaryStatus = map[string]string{
@@ -368,15 +392,14 @@ func killThread(rc *plugin.RequestContext, verb string) (any, error) {
 		return nil, mysqlErr(err)
 	}
 	defer func() { _ = conn.Close() }()
-	var user, command string
-	err = conn.QueryRowContext(ctx, `SELECT USER, COMMAND FROM information_schema.PROCESSLIST WHERE ID = ? AND ID <> CONNECTION_ID()`, id).Scan(&user, &command)
+	rows, err := queryProcesses(ctx, conn, ` WHERE p.ID = ? AND p.ID <> CONNECTION_ID()`, "", []any{id})
 	if err != nil {
-		if errors.Is(mysqlErr(err), plugin.ErrNotFound) {
-			return nil, fmt.Errorf("%w: connection %d has ended or cannot be killed", plugin.ErrNotFound, id)
-		}
-		return nil, mysqlErr(err)
+		return nil, err
 	}
-	if unsignalableUsers[user] || unsignalableCommands[command] {
+	if len(rows) == 0 {
+		return nil, fmt.Errorf("%w: connection %d has ended or cannot be killed", plugin.ErrNotFound, id)
+	}
+	if unsignalableUsers[fmt.Sprint(rows[0]["user"])] || unsignalableCommands[fmt.Sprint(rows[0]["command"])] {
 		return nil, fmt.Errorf("%w: connection %d is a server thread", plugin.ErrForbidden, id)
 	}
 	if _, err := conn.ExecContext(ctx, verb+strconv.FormatUint(id, 10)); err != nil {
