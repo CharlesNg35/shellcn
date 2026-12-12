@@ -1,6 +1,7 @@
 package sshsftp
 
 import (
+	"context"
 	"crypto/subtle"
 	"errors"
 	"fmt"
@@ -106,7 +107,49 @@ func (e *hostKeyChangedError) Error() string {
 func (e *hostKeyChangedError) Unwrap() error { return plugin.ErrUnauthorized }
 
 func noCommonHostKeyAlgorithm(err error) bool {
-	return err != nil && strings.Contains(err.Error(), "no common algorithm for host key")
+	var negotiation *ssh.AlgorithmNegotiationError
+	return errors.As(err, &negotiation) && negotiation.What == "host key"
+}
+
+// withPreferredFamily moves the key family containing key's type to the front,
+// so a fingerprint pin whose key was seen before needs one handshake.
+func withPreferredFamily(sets [][]string, key ssh.PublicKey) [][]string {
+	i := slices.IndexFunc(sets, func(set []string) bool { return slices.Contains(set, key.Type()) })
+	if i <= 0 {
+		return sets
+	}
+	out := append([][]string{sets[i]}, sets[:i]...)
+	return append(out, sets[i+1:]...)
+}
+
+var hostKeyStorage = plugin.ConnectionStorage("ssh_host_key")
+
+// rememberedHostKey returns the full key last matched for a fingerprint pin
+// on this connection, if it still matches the pin.
+func rememberedHostKey(ctx context.Context, storage plugin.Storage, pin hostKeyPin) ssh.PublicKey {
+	if storage == nil || pin.key != nil {
+		return nil
+	}
+	item, err := storage.Get(ctx, hostKeyStorage, pin.fingerprint)
+	if err != nil {
+		return nil
+	}
+	key, _, _, _, err := ssh.ParseAuthorizedKey(item.Value)
+	if err != nil || !pin.matches(key) {
+		return nil
+	}
+	return key
+}
+
+func rememberHostKey(ctx context.Context, storage plugin.Storage, pin hostKeyPin, key ssh.PublicKey) {
+	if storage == nil || pin.key != nil || key == nil {
+		return
+	}
+	_, _ = storage.Put(ctx, hostKeyStorage.Collection, plugin.StorageItem{
+		Key:         pin.fingerprint,
+		Value:       ssh.MarshalAuthorizedKey(key),
+		ContentType: "text/plain",
+	})
 }
 
 // matchPinnedHostKeys reports how the pin relates to the keys the server

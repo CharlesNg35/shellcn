@@ -8,6 +8,7 @@ import (
 	"net"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/pkg/sftp"
@@ -23,6 +24,7 @@ type sshTestServer struct {
 	serverConfig *ssh.ServerConfig
 	done         chan struct{}
 	once         sync.Once
+	handshakes   atomic.Int64
 }
 
 func newSSHServer(t *testing.T, extraHostKeys ...ssh.Signer) *sshTestServer {
@@ -78,6 +80,7 @@ func (s *sshTestServer) serve() {
 }
 
 func (s *sshTestServer) handleConn(conn net.Conn) {
+	s.handshakes.Add(1)
 	sc, chans, reqs, err := ssh.NewServerConn(conn, s.serverConfig)
 	if err != nil {
 		_ = conn.Close()
