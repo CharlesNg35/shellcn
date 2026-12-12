@@ -25,6 +25,25 @@ function key(
 }
 
 describe("terminalShortcut", () => {
+  it("follows the letter the layout prints, not the physical key", () => {
+    const ctrlShift = { ctrlKey: true, shiftKey: true };
+    // Dvorak: the key labelled C sits where QWERTY has I, and KeyC prints J.
+    expect(
+      terminalShortcut({ ...key("KeyI", ctrlShift), key: "C" }, false),
+    ).toBe(TerminalCommand.Copy);
+    expect(
+      terminalShortcut({ ...key("KeyC", ctrlShift), key: "J" }, false),
+    ).toBeNull();
+    // Non-Latin layouts print no Latin letter, so the physical key decides.
+    expect(
+      terminalShortcut({ ...key("KeyF", ctrlShift), key: "А" }, false),
+    ).toBe(TerminalCommand.Find);
+    // Shift changes punctuation, so zoom keys stay positional.
+    expect(
+      terminalShortcut({ ...key("Equal", ctrlShift), key: "+" }, false),
+    ).toBe(TerminalCommand.ZoomIn);
+  });
+
   it("leaves bare Ctrl chords to the shell", () => {
     for (const code of ["KeyF", "KeyC", "KeyV", "KeyK", "Minus", "Equal"]) {
       expect(terminalShortcut(key(code, { ctrlKey: true }), false)).toBeNull();

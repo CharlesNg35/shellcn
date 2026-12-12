@@ -13,8 +13,17 @@ export type TerminalCommand =
 type KeyLike = Pick<
   KeyboardEvent,
   "type" | "code" | "ctrlKey" | "shiftKey" | "altKey" | "metaKey"
->;
+> & { key?: string };
 
+const byLetter: Record<string, TerminalCommand> = {
+  f: TerminalCommand.Find,
+  c: TerminalCommand.Copy,
+  v: TerminalCommand.Paste,
+  k: TerminalCommand.Clear,
+};
+
+// Physical keys: the fallback for layouts without Latin letters, and the only
+// match for zoom, whose printed character changes with Shift.
 const byCode: Record<string, TerminalCommand> = {
   KeyF: TerminalCommand.Find,
   KeyC: TerminalCommand.Copy,
@@ -53,7 +62,7 @@ export function terminalShortcut(
   mac: boolean,
 ): TerminalCommand | null {
   if (e.type !== "keydown" || e.altKey) return null;
-  const command = byCode[e.code];
+  const command = commandFor(e);
   if (!command) return null;
   if (mac) {
     if (!e.metaKey || e.ctrlKey || nativeOnMac.has(command)) return null;
@@ -61,6 +70,14 @@ export function terminalShortcut(
   }
   if (!e.ctrlKey || !e.shiftKey || e.metaKey) return null;
   return command;
+}
+
+// Letters follow the layout (Ctrl+Shift+C is the key that prints C on Dvorak
+// too, matching the label shown); non-Latin layouts fall back to the position.
+function commandFor(e: KeyLike): TerminalCommand | null {
+  const letter = e.key?.length === 1 ? e.key.toLowerCase() : "";
+  if (/^[a-z]$/.test(letter)) return byLetter[letter] ?? null;
+  return byCode[e.code] ?? null;
 }
 
 const labels: Record<TerminalCommand, string> = {
