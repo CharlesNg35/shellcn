@@ -40,6 +40,7 @@ import (
 	"github.com/charlesng35/shellcn/internal/transport"
 	shellssh "github.com/charlesng35/shellcn/plugins/ssh"
 	"github.com/charlesng35/shellcn/sdk/plugin"
+	"github.com/charlesng35/shellcn/sdk/plugin/webproxy"
 )
 
 // --- test plugins -----------------------------------------------------------
@@ -52,6 +53,10 @@ func (fakeSess) OpenChannel(context.Context, plugin.ChannelRequest) (plugin.Chan
 }
 func (fakeSess) Close() error { return nil }
 func (fakeSess) ServeHTTPProxy(w http.ResponseWriter, r *http.Request) {
+	if strings.HasSuffix(r.URL.Path, "/echo-credentials") {
+		_, _ = w.Write([]byte("cookie=" + r.Header.Get("Cookie") + "|csrf=" + r.Header.Get(auth.CSRFHeader)))
+		return
+	}
 	_, _ = w.Write([]byte("proxied:" + r.URL.Path))
 }
 
@@ -682,6 +687,32 @@ func TestConnectionProxyExemptFromCSRF(t *testing.T) {
 	b, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("proxy POST without CSRF: want 200, got %d (%s)", resp.StatusCode, b)
+	}
+}
+
+// A proxy plugin must never see the gateway session or CSRF token: whatever it
+// forwards upstream would hand the workload a replayable ShellCN session.
+func TestConnectionProxyHidesGatewayCredentialsFromPlugin(t *testing.T) {
+	h := newHarness(t)
+	req, err := http.NewRequest(http.MethodGet, h.ts.URL+"/api/connections/c-op/proxy/echo-credentials", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: h.sessions["op"].ID})
+	req.AddCookie(&http.Cookie{Name: "app_sid", Value: "upstream"})
+	req.AddCookie(&http.Cookie{Name: webproxy.PrefixCookieName, Value: "marker"})
+	req.Header.Set(auth.CSRFHeader, h.sessions["op"].CSRFToken)
+	resp, err := h.ts.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	b, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("want 200, got %d (%s)", resp.StatusCode, b)
+	}
+	if got, want := string(b), "cookie=app_sid=upstream|csrf="; got != want {
+		t.Fatalf("plugin saw %q, want %q", got, want)
 	}
 }
 
