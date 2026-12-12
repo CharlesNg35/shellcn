@@ -43,7 +43,7 @@ func activityActions() []plugin.Action {
 	params := map[string]string{"pid": "${resource.uid}"}
 	return []plugin.Action{
 		{ID: "postgresql.session.cancel", Label: "Cancel query", Icon: icon("circle-stop"), RouteID: "postgresql.session.cancel", Params: params, Confirm: true, ConfirmText: "Cancel the running query of the selected session(s)? Its transaction is rolled back; the session stays connected.", VisibleWhen: canSignal, Bulk: true},
-		{ID: "postgresql.session.terminate", Label: "Terminate session", Icon: icon("unplug"), RouteID: "postgresql.session.terminate", Params: params, Confirm: true, ConfirmText: "Terminate the selected session(s)? The backend is killed, its transaction is rolled back and the client is disconnected.", VisibleWhen: canSignal, OnSuccess: &plugin.ActionSuccess{Navigate: plugin.NavigateList}, Bulk: true},
+		{ID: "postgresql.session.terminate", Label: "Terminate session", Icon: icon("unplug"), RouteID: "postgresql.session.terminate", Params: params, Confirm: true, ConfirmText: "Terminate the selected session(s)? The backend is killed, its transaction is rolled back and the client is disconnected.", VisibleWhen: canSignal, Bulk: true},
 	}
 }
 
@@ -96,14 +96,14 @@ func sessionsTableConfig(empty string) plugin.TableConfig {
 func blockingTableConfig() plugin.TableConfig {
 	return plugin.TableConfig{
 		Columns: []plugin.Column{
-			{Key: "pid", Label: "Blocking PID", Type: plugin.ColumnNumber, Sortable: true},
-			{Key: "user", Label: "Blocking user", Sortable: true},
-			{Key: "state", Label: "Blocking state", Type: plugin.ColumnBadge, Severities: stateSeverities()},
-			{Key: "query", Label: "Blocking query"},
-			{Key: "waiting_pid", Label: "Waiting PID", Type: plugin.ColumnNumber, Sortable: true},
-			{Key: "waiting_user", Label: "Waiting user"},
-			{Key: "waiting_seconds", Label: "Waiting for", Type: plugin.ColumnDuration, Sortable: true},
-			{Key: "waiting_query", Label: "Waiting query"},
+			{Key: "pid", Label: "Blocking PID", Type: plugin.ColumnNumber, Sortable: true, Width: "8rem"},
+			{Key: "waiting_pid", Label: "Waiting PID", Type: plugin.ColumnNumber, Sortable: true, Width: "8rem"},
+			{Key: "waiting_seconds", Label: "Waiting for", Type: plugin.ColumnDuration, Sortable: true, Width: "8rem"},
+			{Key: "query", Label: "Blocking query", Width: "24rem"},
+			{Key: "waiting_query", Label: "Waiting query", Width: "24rem"},
+			{Key: "state", Label: "Blocking state", Type: plugin.ColumnBadge, Severities: stateSeverities(), Width: "11rem"},
+			{Key: "user", Label: "Blocking user", Sortable: true, Width: "9rem"},
+			{Key: "waiting_user", Label: "Waiting user", Width: "9rem"},
 		},
 		RowActionIDs:      sessionActionIDs(),
 		EmptyText:         "No session is waiting on a lock.",
@@ -125,16 +125,16 @@ func stateSeverities() map[string]plugin.Severity {
 
 func sessionColumns() []plugin.Column {
 	return []plugin.Column{
-		{Key: "pid", Label: "PID", Type: plugin.ColumnNumber, Sortable: true},
-		{Key: "user", Label: "User", Sortable: true},
-		{Key: "database", Label: "Database", Sortable: true},
-		{Key: "state", Label: "State", Type: plugin.ColumnBadge, Sortable: true, Severities: stateSeverities()},
-		{Key: "query_seconds", Label: "Running for", Type: plugin.ColumnDuration, Sortable: true},
-		{Key: "xact_seconds", Label: "Transaction age", Type: plugin.ColumnDuration, Sortable: true},
-		{Key: "wait", Label: "Waiting on", Sortable: true},
-		{Key: "blocked_by", Label: "Blocked by"},
-		{Key: "blocking", Label: "Blocking", Type: plugin.ColumnNumber, Sortable: true},
-		{Key: "query", Label: "Query"},
+		{Key: "pid", Label: "PID", Type: plugin.ColumnNumber, Sortable: true, Width: "6rem"},
+		{Key: "state", Label: "State", Type: plugin.ColumnBadge, Sortable: true, Severities: stateSeverities(), Width: "11rem"},
+		{Key: "query_seconds", Label: "Running for", Type: plugin.ColumnDuration, Sortable: true, Width: "8rem"},
+		{Key: "query", Label: "Query", Width: "28rem"},
+		{Key: "wait", Label: "Waiting on", Sortable: true, Width: "12rem"},
+		{Key: "blocked_by", Label: "Blocked by", Width: "8rem"},
+		{Key: "blocking", Label: "Blocking", Type: plugin.ColumnNumber, Sortable: true, Width: "7rem"},
+		{Key: "xact_seconds", Label: "Transaction age", Type: plugin.ColumnDuration, Sortable: true, Width: "9rem"},
+		{Key: "user", Label: "User", Sortable: true, Width: "9rem"},
+		{Key: "database", Label: "Database", Sortable: true, Width: "9rem"},
 		{Key: "application", Label: "Application", Sortable: true},
 		{Key: "client", Label: "Client", Sortable: true},
 		{Key: "backend_type", Label: "Backend", Sortable: true},

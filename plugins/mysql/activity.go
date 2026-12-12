@@ -55,7 +55,7 @@ func activityActions() []plugin.Action {
 	params := map[string]string{"id": "${resource.uid}"}
 	return []plugin.Action{
 		{ID: "mysql.thread.kill_query", Label: "Kill query", Icon: icon("circle-stop"), RouteID: "mysql.thread.kill_query", Params: params, Confirm: true, ConfirmText: "Kill the running statement of the selected connection(s)? The statement is aborted; the connection stays open.", VisibleWhen: canKill, Bulk: true},
-		{ID: "mysql.thread.kill_connection", Label: "Kill connection", Icon: icon("unplug"), RouteID: "mysql.thread.kill_connection", Params: params, Confirm: true, ConfirmText: "Kill the selected connection(s)? Open transactions are rolled back and the client is disconnected.", VisibleWhen: canKill, OnSuccess: &plugin.ActionSuccess{Navigate: plugin.NavigateList}, Bulk: true},
+		{ID: "mysql.thread.kill_connection", Label: "Kill connection", Icon: icon("unplug"), RouteID: "mysql.thread.kill_connection", Params: params, Confirm: true, ConfirmText: "Kill the selected connection(s)? Open transactions are rolled back and the client is disconnected.", VisibleWhen: canKill, Bulk: true},
 	}
 }
 
@@ -112,30 +112,30 @@ func commandSeverities() map[string]plugin.Severity {
 
 func processColumns() []plugin.Column {
 	return []plugin.Column{
-		{Key: "id", Label: "ID", Type: plugin.ColumnNumber, Sortable: true},
-		{Key: "user", Label: "User", Sortable: true},
+		{Key: "id", Label: "ID", Type: plugin.ColumnNumber, Sortable: true, Width: "6rem"},
+		{Key: "command", Label: "Command", Type: plugin.ColumnBadge, Sortable: true, Severities: commandSeverities(), Width: "8rem"},
+		{Key: "seconds", Label: "Time", Type: plugin.ColumnDuration, Sortable: true, Width: "7rem"},
+		{Key: "query", Label: "Query", Width: "28rem"},
+		{Key: "state", Label: "State", Sortable: true, Width: "12rem"},
+		{Key: "trx_state", Label: "Transaction", Type: plugin.ColumnBadge, Severities: map[string]plugin.Severity{"running": plugin.SeverityInfo, "lock wait": plugin.SeverityWarn, "rolling back": plugin.SeverityDanger}, Width: "9rem"},
+		{Key: "trx_seconds", Label: "Transaction age", Type: plugin.ColumnDuration, Sortable: true, Width: "9rem"},
+		{Key: "user", Label: "User", Sortable: true, Width: "9rem"},
 		{Key: "host", Label: "Host", Sortable: true},
-		{Key: "db", Label: "Database", Sortable: true},
-		{Key: "command", Label: "Command", Type: plugin.ColumnBadge, Sortable: true, Severities: commandSeverities()},
-		{Key: "seconds", Label: "Time", Type: plugin.ColumnDuration, Sortable: true},
-		{Key: "state", Label: "State", Sortable: true},
-		{Key: "trx_seconds", Label: "Transaction age", Type: plugin.ColumnDuration, Sortable: true},
-		{Key: "trx_state", Label: "Transaction", Type: plugin.ColumnBadge, Severities: map[string]plugin.Severity{"running": plugin.SeverityInfo, "lock wait": plugin.SeverityWarn, "rolling back": plugin.SeverityDanger}},
-		{Key: "query", Label: "Query"},
+		{Key: "db", Label: "Database", Sortable: true, Width: "9rem"},
 	}
 }
 
 func lockWaitsTableConfig() plugin.TableConfig {
 	return plugin.TableConfig{
 		Columns: []plugin.Column{
-			{Key: "id", Label: "Blocking ID", Type: plugin.ColumnNumber, Sortable: true},
-			{Key: "query", Label: "Blocking query"},
-			{Key: "trx_seconds", Label: "Blocking transaction age", Type: plugin.ColumnDuration, Sortable: true},
-			{Key: "waiting_id", Label: "Waiting ID", Type: plugin.ColumnNumber, Sortable: true},
-			{Key: "waiting_seconds", Label: "Waiting for", Type: plugin.ColumnDuration, Sortable: true},
-			{Key: "waiting_query", Label: "Waiting query"},
+			{Key: "id", Label: "Blocking ID", Type: plugin.ColumnNumber, Sortable: true, Width: "8rem"},
+			{Key: "waiting_id", Label: "Waiting ID", Type: plugin.ColumnNumber, Sortable: true, Width: "8rem"},
+			{Key: "waiting_seconds", Label: "Waiting for", Type: plugin.ColumnDuration, Sortable: true, Width: "8rem"},
+			{Key: "query", Label: "Blocking query", Width: "24rem"},
+			{Key: "waiting_query", Label: "Waiting query", Width: "24rem"},
 			{Key: "locked_table", Label: "Locked table", Sortable: true},
-			{Key: "lock_mode", Label: "Lock mode"},
+			{Key: "lock_mode", Label: "Lock mode", Width: "9rem"},
+			{Key: "trx_seconds", Label: "Blocking transaction age", Type: plugin.ColumnDuration, Sortable: true},
 		},
 		RowActionIDs:      threadActionIDs(),
 		EmptyText:         "No transaction is waiting on a row lock.",

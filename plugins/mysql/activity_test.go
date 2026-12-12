@@ -54,6 +54,9 @@ func TestKillActionsConfirmAndHideWhenNotKillable(t *testing.T) {
 		if a.VisibleWhen == nil || len(a.VisibleWhen.AllOf) != 1 || a.VisibleWhen.AllOf[0].Field != "canKill" {
 			t.Fatalf("action %s must be gated on canKill: %+v", id, a.VisibleWhen)
 		}
+		if a.OnSuccess != nil && a.OnSuccess.Navigate != "" {
+			t.Fatalf("action %s runs from the activity tables and must not navigate away: %+v", id, a.OnSuccess)
+		}
 	}
 }
 

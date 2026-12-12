@@ -180,7 +180,7 @@ func userResource() plugin.ResourceType {
 		},
 		Detail: plugin.DetailView{Header: plugin.HeaderSpec{Title: "${resource.name}"}, Tabs: []plugin.Panel{
 			{Key: "overview", Label: "Overview", Icon: icon("info"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "mysql.user.overview", Params: map[string]string{"user": "${resource.name}", "host": "${resource.namespace}"}}, Config: userOverviewDetailConfig()},
-			{Key: "grants", Label: "Grants", Icon: icon("key-round"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mysql.user.grants", Params: map[string]string{"user": "${resource.name}", "host": "${resource.namespace}"}}, Config: plugin.TableConfig{Columns: []plugin.Column{{Key: "grant", Label: "Grant"}}, EmptyText: "No grants.", Exportable: true}},
+			{Key: "grants", Label: "Grants", Icon: icon("key-round"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mysql.user.grants", Params: map[string]string{"user": "${resource.name}", "host": "${resource.namespace}"}}, Config: plugin.TableConfig{Columns: []plugin.Column{{Key: "grant", Label: "Grant", Width: "60rem"}}, EmptyText: "No grants.", Exportable: true}},
 		}},
 	}
 }
