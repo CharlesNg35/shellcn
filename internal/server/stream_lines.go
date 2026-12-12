@@ -14,6 +14,7 @@ const (
 	logBatchBytes    = 64 << 10
 	logBatchDelay    = 50 * time.Millisecond
 	logPartialIdle   = time.Second
+	logPartialMaxAge = 2 * time.Second
 	logMaxLineBytes  = 1 << 20
 	logRetainBufSize = 4 * logBatchBytes
 )
@@ -28,25 +29,30 @@ type lineFrameConn struct {
 	batchBytes  int
 	batchDelay  time.Duration
 	partialIdle time.Duration
-	maxLine     int
+	// partialMaxAge bounds how long a partial line that keeps growing (a
+	// progress bar redrawn with \r) waits before it is shown anyway.
+	partialMaxAge time.Duration
+	maxLine       int
 
-	mu       sync.Mutex
-	buf      []byte
-	partial  []byte
-	dropped  int
-	batch    *time.Timer
-	idle     *time.Timer
-	err      error
-	finished bool
+	mu           sync.Mutex
+	buf          []byte
+	partial      []byte
+	partialSince time.Time
+	dropped      int
+	batch        *time.Timer
+	idle         *time.Timer
+	err          error
+	finished     bool
 }
 
 func newLineFrameConn(conn net.Conn) *lineFrameConn {
 	return &lineFrameConn{
-		Conn:        conn,
-		batchBytes:  logBatchBytes,
-		batchDelay:  logBatchDelay,
-		partialIdle: logPartialIdle,
-		maxLine:     logMaxLineBytes,
+		Conn:          conn,
+		batchBytes:    logBatchBytes,
+		batchDelay:    logBatchDelay,
+		partialIdle:   logPartialIdle,
+		partialMaxAge: logPartialMaxAge,
+		maxLine:       logMaxLineBytes,
 	}
 }
 
@@ -69,10 +75,14 @@ func (c *lineFrameConn) Write(p []byte) (int, error) {
 		c.appendPartial(p[:i])
 		c.endLine()
 		p = p[i+1:]
+		if len(c.buf) >= c.batchBytes {
+			c.flushLocked()
+			if c.err != nil {
+				return 0, c.err
+			}
+		}
 	}
-	if len(c.buf) >= c.batchBytes {
-		c.flushLocked()
-	} else if len(c.buf) > 0 && c.batch == nil {
+	if len(c.buf) > 0 && c.batch == nil {
 		c.batch = time.AfterFunc(c.batchDelay, c.onBatchTimer)
 	}
 	c.armIdle()
@@ -83,6 +93,9 @@ func (c *lineFrameConn) Write(p []byte) (int, error) {
 }
 
 func (c *lineFrameConn) appendPartial(p []byte) {
+	if len(p) > 0 && len(c.partial) == 0 && c.dropped == 0 {
+		c.partialSince = time.Now()
+	}
 	if c.dropped > 0 {
 		c.dropped += len(p)
 		return
@@ -100,21 +113,17 @@ func (c *lineFrameConn) appendPartial(p []byte) {
 // trimSplitRune moves the bytes of a rune cut by the truncation point into the
 // dropped count, so the kept prefix stays valid UTF-8.
 func (c *lineFrameConn) trimSplitRune() {
-	for i := 1; i < utf8.UTFMax && i <= len(c.partial); i++ {
-		b := c.partial[len(c.partial)-i]
-		if !utf8.RuneStart(b) {
-			continue
-		}
-		if !utf8.FullRune(c.partial[len(c.partial)-i:]) {
-			c.dropped += i
-			c.partial = c.partial[:len(c.partial)-i]
-		}
-		return
-	}
+	cut := incompleteRuneTail(c.partial)
+	c.dropped += cut
+	c.partial = c.partial[:len(c.partial)-cut]
 }
 
 func (c *lineFrameConn) endLine() {
 	line := bytes.TrimSuffix(c.partial, []byte{'\r'})
+	// Like a terminal, a carriage return redraws the line: keep its last state.
+	if i := bytes.LastIndexByte(line, '\r'); i >= 0 {
+		line = line[i+1:]
+	}
 	if utf8.Valid(line) {
 		c.buf = append(c.buf, line...)
 	} else {
@@ -135,11 +144,17 @@ func (c *lineFrameConn) armIdle() {
 		}
 		return
 	}
+	delay := c.partialIdle
+	if c.partialMaxAge > 0 {
+		if left := c.partialMaxAge - time.Since(c.partialSince); left < delay {
+			delay = max(left, 0)
+		}
+	}
 	if c.idle == nil {
-		c.idle = time.AfterFunc(c.partialIdle, c.onIdleTimer)
+		c.idle = time.AfterFunc(delay, c.onIdleTimer)
 		return
 	}
-	c.idle.Reset(c.partialIdle)
+	c.idle.Reset(delay)
 }
 
 func (c *lineFrameConn) onBatchTimer() {
@@ -157,8 +172,35 @@ func (c *lineFrameConn) onIdleTimer() {
 	if c.finished || c.err != nil || (len(c.partial) == 0 && c.dropped == 0) {
 		return
 	}
+	// A rune cut by the write boundary stays in the partial line, so neither
+	// half turns into U+FFFD.
+	cut := incompleteRuneTail(c.partial)
+	if cut == len(c.partial) && c.dropped == 0 {
+		return
+	}
+	tail := append([]byte(nil), c.partial[len(c.partial)-cut:]...)
+	c.partial = c.partial[:len(c.partial)-cut]
 	c.endLine()
 	c.flushLocked()
+	if len(tail) > 0 {
+		c.partial = append(c.partial, tail...)
+		c.partialSince = time.Now()
+	}
+}
+
+// incompleteRuneTail is how many trailing bytes of b start a UTF-8 rune that
+// has not been fully written yet.
+func incompleteRuneTail(b []byte) int {
+	for i := 1; i < utf8.UTFMax && i <= len(b); i++ {
+		if !utf8.RuneStart(b[len(b)-i]) {
+			continue
+		}
+		if utf8.FullRune(b[len(b)-i:]) {
+			return 0
+		}
+		return i
+	}
+	return 0
 }
 
 func (c *lineFrameConn) flushLocked() {
