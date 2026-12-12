@@ -1,6 +1,6 @@
 import type { AnsiSegment } from "./ansi";
 import type { LogLevel } from "./logLevel";
-import type { LogLine } from "./logLine";
+import { fullText, type LogLine } from "./logLine";
 
 export interface LogQuery {
   text: string;
@@ -38,22 +38,21 @@ export function buildMatcher(query: LogQuery): LogMatcher {
       error = err instanceof Error ? err.message : "Invalid pattern";
     }
   }
-  const lowered = needle.toLowerCase();
-  const plainInsensitive = !query.regex && !query.caseSensitive;
   const textTest = (line: LogLine): boolean => {
     if (!needle) return true;
     if (error || !pattern) return false;
-    if (plainInsensitive) return line.search.includes(lowered);
     pattern.lastIndex = 0;
-    return pattern.test(line.text);
+    return pattern.test(fullText(line));
   };
   return {
     active: Boolean(needle) || levelFilter,
     error,
     pattern: error ? null : pattern,
+    // Viewer notices mark gaps in the stream, so they stay in every view.
     test: (line) =>
-      (!levelFilter || (line.level !== undefined && levels.has(line.level))) &&
-      textTest(line),
+      line.system === true ||
+      ((!levelFilter || (line.level !== undefined && levels.has(line.level))) &&
+        textTest(line)),
   };
 }
 

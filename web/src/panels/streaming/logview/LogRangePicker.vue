@@ -2,7 +2,12 @@
 import { computed } from "vue";
 import Select from "primevue/select";
 
-const props = defineProps<{ showSince: boolean; showTail: boolean }>();
+const props = defineProps<{
+  showSince: boolean;
+  showTail: boolean;
+  // The viewer keeps at most this many lines, whatever the server sends.
+  keep: number;
+}>();
 const since = defineModel<string>("since", { required: true });
 const tail = defineModel<string>("tail", { required: true });
 const emit = defineEmits<{ change: [] }>();
@@ -28,7 +33,10 @@ const tailOptions = computed(() => {
         label: `Last ${Number(value).toLocaleString()} lines`,
         value,
       })),
-    { label: "All lines", value: "all" },
+    {
+      label: `All lines (keeps the latest ${props.keep.toLocaleString()})`,
+      value: "all",
+    },
   ];
 });
 </script>

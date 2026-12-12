@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   source: undefined as { params?: Record<string, string> } | undefined,
   reconnect: vi.fn(),
   status: undefined as { value: string } | undefined,
+  closeCode: undefined as { value: number | undefined } | undefined,
   saved: [] as { name: string; text: string }[],
 }));
 
@@ -25,9 +26,13 @@ vi.mock("@/composables/useStream", () => ({
     mocks.source = source;
     const status = ref("open");
     mocks.status = status;
+    const closeCode = ref<number | undefined>();
+    mocks.closeCode = closeCode;
     return {
       status,
       error: ref(null),
+      closeCode,
+      failureStatus: ref<number | undefined>(),
       reconnect: mocks.reconnect,
     };
   },
@@ -74,25 +79,80 @@ async function send(frame: string): Promise<void> {
 }
 
 describe("LogStreamPanel", () => {
-  it("resumes an ended follow stream from the last timestamp with a bounded tail", async () => {
-    const w = mountPanel({ since: true, tail: true });
-    await send("2026-12-12T10:00:05.123456789Z INFO last\n");
+  async function endStream(code = 1000): Promise<void> {
     vi.useFakeTimers({ toFake: ["setTimeout"] });
     try {
+      mocks.closeCode!.value = code;
       mocks.status!.value = "closed";
       await flushPromises();
-      await vi.advanceTimersByTimeAsync(1000);
+      await vi.advanceTimersByTimeAsync(30_000);
     } finally {
       vi.useRealTimers();
     }
+    mocks.closeCode!.value = undefined;
+    mocks.status!.value = "open";
+    await flushPromises();
+  }
+
+  function shown(w: ReturnType<typeof mountPanel>): string[] {
+    return w
+      .findAll('[data-test="log-text"], [data-test="log-system"]')
+      .map((n) => n.text().replace(/\s+/g, " ").trim());
+  }
+
+  it("resumes an ended follow stream from the last timestamp without repeating lines", async () => {
+    const w = mountPanel({ since: true, tail: true });
+    await send(
+      "2026-12-12T10:00:05.000000000Z INFO first\n2026-12-12T10:00:05.123456789Z INFO last\n",
+    );
+    await endStream();
     expect(mocks.reconnect).toHaveBeenCalledTimes(1);
     expect(mocks.source?.params).toMatchObject({
       since: "2026-12-12T10:00:05.123456789Z",
       tail: "10000",
     });
-    await nextAnimationFrame();
+
+    await send("2026-12-12T10:00:05.123456789Z INFO last\n");
+    expect(shown(w)).toEqual(["INFO first", "INFO last"]);
+    await send("2026-12-12T10:00:06Z INFO next\n");
+    expect(shown(w)).toEqual([
+      "INFO first",
+      "INFO last",
+      "──stream resumed──",
+      "INFO next",
+    ]);
+    expect(
+      w.find('[data-test="log-system"] [data-test="log-source"]').exists(),
+    ).toBe(false);
+  });
+
+  it("stops resuming a stream whose source has exited", async () => {
+    const w = mountPanel({ since: true, tail: true });
+    await send("2026-12-12T10:00:05Z INFO bye\n");
+    await endStream();
+    expect(mocks.reconnect).toHaveBeenCalledTimes(1);
+    await send("2026-12-12T10:00:05Z INFO bye\n");
+    for (let i = 0; i < 5; i += 1) await endStream();
+    expect(mocks.reconnect).toHaveBeenCalledTimes(1);
+    expect(shown(w)).toEqual(["INFO bye"]);
+  });
+
+  it("does not retry a stream the server refused", async () => {
+    mountPanel({ since: true, tail: true });
+    await send("2026-12-12T10:00:05Z INFO x\n");
+    await endStream(4404);
+    expect(mocks.reconnect).not.toHaveBeenCalled();
+  });
+
+  it("shows a huge line cut, with the whole line one click away", async () => {
+    const w = mountPanel();
+    await send(`${"z".repeat(20_000)}\n`);
+    const expand = w.get('[data-test="log-expand"]');
+    expect(expand.text()).toContain("3,616 more characters");
+    await expand.trigger("click");
     await flushPromises();
-    expect(w.text()).toContain("stream ended, resumed");
+    const full = document.body.querySelector('[data-test="log-full-line"]');
+    expect(full?.textContent).toHaveLength(20_000);
   });
 
   it("renders batched lines with level, timestamp and ANSI colors", async () => {

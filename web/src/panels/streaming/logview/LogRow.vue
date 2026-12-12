@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import Button from "primevue/button";
 import { ansiSegments, type AnsiSegment } from "./ansi";
 import { highlight } from "./logMatcher";
 import type { LogLine } from "./logLine";
@@ -17,13 +18,19 @@ const props = defineProps<{
   timestamps: boolean;
   pattern: RegExp | null;
 }>();
+const emit = defineEmits<{ expand: [line: LogLine] }>();
 
 const segments = computed(() => {
-  const base: AnsiSegment[] = props.line.ansi
-    ? ansiSegments(props.line.body)
-    : [{ text: props.line.text }];
+  const base: AnsiSegment[] =
+    props.line.ansi && props.line.body
+      ? ansiSegments(props.line.body)
+      : [{ text: props.line.text }];
   return highlight(base, props.pattern);
 });
+
+const hidden = computed(() =>
+  props.line.full ? props.line.full.length - props.line.text.length : 0,
+);
 
 const time = computed(() =>
   props.line.ts !== undefined ? formatLogTime(props.line.ts) : "",
@@ -53,6 +60,16 @@ function segmentClass(segment: AnsiSegment): string[] {
 
 <template>
   <div
+    v-if="line.system"
+    class="flex items-center gap-2 px-2 text-surface-500 italic select-none dark:text-surface-400"
+    data-test="log-system"
+    role="note"
+  >
+    <span aria-hidden="true">──</span>{{ line.text
+    }}<span aria-hidden="true">──</span>
+  </div>
+  <div
+    v-else
     class="flex gap-2 border-l-2 border-l-transparent px-2"
     :class="[
       line.level ? levelRowClass[line.level] : '',
@@ -96,7 +113,16 @@ function segmentClass(segment: AnsiSegment): string[] {
           :style="segmentStyle(segment)"
           >{{ segment.text }}</span
         ><template v-else>{{ segment.text }}</template></template
-      ></span
-    >
+      ><Button
+        v-if="hidden"
+        type="button"
+        variant="link"
+        size="small"
+        class="ml-1 !p-0 align-baseline"
+        :label="`… ${hidden.toLocaleString()} more characters`"
+        title="Show the full line"
+        data-test="log-expand"
+        @click="emit('expand', line)"
+    /></span>
   </div>
 </template>

@@ -16,6 +16,7 @@ const props = defineProps<{
   newLinesLimit?: number;
 }>();
 const following = defineModel<boolean>("following", { required: true });
+const emit = defineEmits<{ expand: [line: LogLine] }>();
 
 const ROW_HEIGHT = 18;
 const BOTTOM_SLOP = 24;
@@ -146,6 +147,7 @@ defineExpose({ scrollToBottom, jumpToLatest });
               :wrap="wrap"
               :timestamps="timestamps"
               :pattern="pattern"
+              @expand="emit('expand', $event)"
             />
           </div>
         </div>

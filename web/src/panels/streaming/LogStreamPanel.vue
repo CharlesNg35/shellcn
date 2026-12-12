@@ -15,6 +15,9 @@ import { buildMatcher } from "./logview/logMatcher";
 import type { LogLevel } from "./logview/logLevel";
 import { useLogView } from "./logview/useLogView";
 import { useLogResume } from "./logview/useLogResume";
+import { resumePoint, type ResumePoint } from "./logview/resumePoint";
+import type { LogLine } from "./logview/logLine";
+import LogLineDialog from "./logview/LogLineDialog.vue";
 import { logFileName, logFileText, saveText } from "./logview/logDownload";
 import LogToolbar from "./logview/LogToolbar.vue";
 import LogViewport from "./logview/LogViewport.vue";
@@ -64,19 +67,34 @@ const tail = ref(liveSource.params?.tail ?? "");
 
 const {
   lines,
-  append: appendLines,
-  clear: clearLines,
+  parse,
+  push,
+  appendSystem,
+  snapshot,
+  clear: clearBuffer,
 } = useLogBuffer(MAX_LINES);
 const sawTimestamp = ref(false);
+const expanded = ref<LogLine | null>(null);
 
+// Set while a resumed stream may replay lines the viewer already has.
+let boundary: ResumePoint | null = null;
+let announceResume = false;
 // Assigned once the stream status exists; frames can only arrive after that.
 let markProgress = (): void => {};
+
 function onFrame(frame: string): void {
-  appendLines(frame);
+  let parsed = parse(frame);
+  if (boundary) parsed = parsed.filter(boundary.accept);
+  if (!parsed.length) return;
+  if (announceResume) {
+    announceResume = false;
+    appendSystem("stream resumed");
+  }
+  push(parsed);
   markProgress();
 }
 
-const { status, error, reconnect } = useStream(
+const { status, error, closeCode, failureStatus, reconnect } = useStream(
   props.connectionId,
   streamSource,
   { resource: props.resource, record: props.record },
@@ -84,31 +102,40 @@ const { status, error, reconnect } = useStream(
   { replayLimit: REPLAY_FRAMES },
 );
 
-// Picks up where the stream stopped: from the last server timestamp when the
-// source honors `since`, so a resumed stream neither repeats nor skips lines.
-// The tail stays bounded because some runtimes (podman's k8s-file) scan the
-// whole log for `since` alone; nothing past the buffer would be kept anyway.
+// Resumes from the last shown line's time when the source honors `since`;
+// the boundary drops whatever the runtime replays at or before it, so the
+// view neither repeats nor skips lines. The tail stays bounded because some
+// runtimes (podman's k8s-file) scan the whole log for `since` alone, and
+// nothing past the buffer would be kept anyway.
 async function resume(): Promise<void> {
   if (!props.source) return;
-  const last = lines.value[lines.value.length - 1];
-  if (cfg.value?.since && last?.tsText) {
+  boundary = resumePoint(snapshot());
+  if (boundary && cfg.value?.since) {
     liveSource.params = {
       ...liveSource.params,
-      since: last.tsText,
+      since: boundary.since,
       ...(cfg.value.tail ? { tail: String(MAX_LINES) } : {}),
     };
   }
-  appendLines("[shellcn] ── stream ended, resumed ──");
+  announceResume = true;
   await onReconnect();
 }
 
 const autoResume = useLogResume({
   status,
+  closeCode,
+  failureStatus,
   enabled: () => Boolean(props.source) && liveSource.params?.follow !== "false",
   resume,
 });
 markProgress = autoResume.progressed;
 const resumeWaiting = autoResume.waiting;
+
+function clearLines(): void {
+  boundary = null;
+  announceResume = false;
+  clearBuffer();
+}
 
 const matcher = computed(() =>
   buildMatcher({
@@ -131,7 +158,7 @@ watch(lines, (all) => {
 
 async function manualReconnect(): Promise<void> {
   autoResume.reset();
-  await onReconnect();
+  await resume();
 }
 
 async function onReconnect(): Promise<void> {
@@ -242,6 +269,7 @@ void loadControls();
           v-model:tail="tail"
           :show-since="Boolean(cfg?.since)"
           :show-tail="Boolean(cfg?.tail)"
+          :keep="MAX_LINES"
           @change="restream"
         />
         <Button
@@ -264,6 +292,7 @@ void loadControls();
       :pattern="matcher.pattern"
       :new-lines="newLines"
       :new-lines-limit="MAX_LINES"
+      @expand="expanded = $event"
     >
       <PanelLoader v-if="showInitialLoader" />
       <div v-else-if="!hasLines" class="px-3 text-surface-500">
@@ -273,5 +302,6 @@ void loadControls();
         No matching log lines.
       </div>
     </LogViewport>
+    <LogLineDialog :line="expanded" @close="expanded = null" />
   </div>
 </template>

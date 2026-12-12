@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { ansiSegments, stripAnsi } from "./ansi";
 import { detectLevel } from "./logLevel";
-import { exportText, parseLogLine, splitFrame } from "./logLine";
+import {
+  exportText,
+  LINE_DISPLAY_MAX,
+  parseLogLine,
+  splitFrame,
+} from "./logLine";
 import { buildMatcher, highlight } from "./logMatcher";
 import { logFileName, logFileText } from "./logDownload";
 import { formatLogTime } from "./logFormat";
@@ -58,9 +63,26 @@ describe("parseLogLine", () => {
   it("strips escape codes for search but keeps them for rendering", () => {
     const line = parseLogLine(3, "\u001b[31mERROR\u001b[0m Ünïcødé ✓");
     expect(line.text).toBe("ERROR Ünïcødé ✓");
-    expect(line.search).toBe("error ünïcødé ✓");
+    expect(line.body).toBe("\u001b[31mERROR\u001b[0m Ünïcødé ✓");
+    expect(parseLogLine(4, "plain").body).toBeUndefined();
     expect(line.level).toBe("error");
     expect(line.ansi).toBe(true);
+  });
+
+  it("cuts a huge line for display and keeps the whole text for search and export", () => {
+    const huge = `${"a".repeat(LINE_DISPLAY_MAX)}needle`;
+    const line = parseLogLine(5, huge);
+    expect(line.text).toHaveLength(LINE_DISPLAY_MAX);
+    expect(line.full).toBe(huge);
+    expect(exportText(line, false)).toBe(huge);
+    expect(
+      buildMatcher({
+        text: "NEEDLE",
+        regex: false,
+        caseSensitive: false,
+        levels: [],
+      }).test(line),
+    ).toBe(true);
   });
 
   it("splits frames on newlines without inventing an empty last line", () => {
