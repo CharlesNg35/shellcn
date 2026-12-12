@@ -21,6 +21,9 @@ import (
 type memFS struct {
 	files map[string][]byte
 	dirs  map[string]bool
+	// openErr makes Open fail for a path that still stats, like a file that
+	// becomes unreadable after it was listed.
+	openErr map[string]error
 }
 
 func newMemFS() *memFS {
@@ -74,6 +77,9 @@ func (m *memFS) Stat(_ context.Context, p string) (os.FileInfo, error) {
 }
 
 func (m *memFS) Open(_ context.Context, p string) (io.ReadCloser, error) {
+	if err := m.openErr[p]; err != nil {
+		return nil, err
+	}
 	data, ok := m.files[p]
 	if !ok {
 		return nil, os.ErrNotExist

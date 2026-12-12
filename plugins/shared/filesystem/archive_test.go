@@ -3,6 +3,7 @@ package filesystem
 import (
 	"errors"
 	"io"
+	"os"
 	"testing"
 
 	"github.com/charlesng35/shellcn/sdk/plugin"
@@ -44,12 +45,12 @@ func TestArchiveStreamFailsWhenAFileCannotBeRead(t *testing.T) {
 	m := newMemFS()
 	m.files["/a.txt"] = []byte("alpha")
 	m.files["/b.txt"] = []byte("beta")
+	m.openErr = map[string]error{"/b.txt": os.ErrPermission}
 
 	out, err := handle(t, bulkRoutes(t)["test.files.archive"], m, mustJSON(t, map[string]any{"paths": []string{"/a.txt", "/b.txt"}}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	delete(m.files, "/b.txt")
 	if _, err := io.ReadAll(out.(*plugin.Download).Body); err == nil {
 		t.Fatal("a file that vanished mid-archive must fail the stream, not end it cleanly")
 	}
