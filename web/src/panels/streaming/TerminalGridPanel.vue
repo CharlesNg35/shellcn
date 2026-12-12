@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, ref, shallowReactive, watch } from "vue";
 import Button from "primevue/button";
 import Tooltip from "primevue/tooltip";
 import AppIcon from "@/components/AppIcon.vue";
@@ -16,16 +16,29 @@ import type {
 } from "@/types/projection";
 import { RecordingPolicy as RecordingPolicyEnum } from "@/types/projection";
 import { useConfirmAction } from "@/composables/useConfirmAction";
-import TerminalGridNode, {
+import TerminalGridNode from "./TerminalGridNode.vue";
+import TerminalPanel from "./TerminalPanel.vue";
+import {
+  leafNode,
+  paneIds as collectPaneIds,
+  removeLeaf,
+  splitSpecs,
+  splitTree,
+  squarestDirection,
   TerminalGridDirection,
-  type TerminalGridDirection as TerminalGridDirectionValue,
   type TerminalGridLayoutNode,
-} from "./TerminalGridNode.vue";
+} from "./terminal/gridLayout";
+import {
+  freshGridState,
+  useTerminalGridStore,
+  type TerminalGridState,
+} from "./terminal/gridState";
 
 const TerminalGridAutoDirection = "auto" as const;
 
 const props = defineProps<PanelProps>();
 const streams = useStreamChannelsStore();
+const gridStore = useTerminalGridStore();
 const { confirmDanger } = useConfirmAction();
 const vTooltip = Tooltip;
 
@@ -48,14 +61,6 @@ const terminalConfig = computed<Record<string, unknown> & TerminalPanelConfig>(
   }),
 );
 
-let seq = 0;
-const layout = ref<TerminalGridLayoutNode>(leaf());
-const activePaneId = ref(layout.value.id);
-const splitSizes = ref<Record<string, number[]>>({});
-const paneStatuses = ref<Record<string, ChannelStatus>>({});
-const recordingActive = ref(false);
-const root = ref<HTMLElement | null>(null);
-const initialized = ref(false);
 const terminalBaseKey = computed(() =>
   props.source
     ? channelKey(props.connectionId, props.source, {
@@ -65,32 +70,36 @@ const terminalBaseKey = computed(() =>
     : null,
 );
 
-function leaf(): TerminalGridLayoutNode {
+const restored = terminalBaseKey.value
+  ? gridStore.get(terminalBaseKey.value)
+  : undefined;
+const initial = restored ?? freshGridState();
+let seq = initial.seq;
+const layout = ref<TerminalGridLayoutNode>(initial.layout);
+const activePaneId = ref(initial.activePaneId);
+const splitSizes = ref<Record<string, number[]>>(initial.splitSizes);
+const paneStatuses = ref<Record<string, ChannelStatus>>({});
+const recordingActive = ref(false);
+const root = ref<HTMLElement | null>(null);
+const hosts = shallowReactive<Record<string, HTMLElement>>({});
+
+function registerHost(paneId: string, el: HTMLElement | null): void {
+  if (el) hosts[paneId] = el;
+  else if (hosts[paneId] && !hosts[paneId].isConnected) delete hosts[paneId];
+}
+
+function nextLeaf(): TerminalGridLayoutNode {
   seq += 1;
-  return { type: "leaf", id: `pane-${seq}` };
+  return leafNode(seq);
 }
 
-function paneIds(node: TerminalGridLayoutNode = layout.value): string[] {
-  if (node.type === "leaf") return [node.id];
-  return node.children.flatMap((child) => paneIds(child));
-}
-
-function splitSpecs(
-  node: TerminalGridLayoutNode = layout.value,
-): Record<string, number> {
-  if (node.type === "leaf") return {};
-  return Object.assign(
-    { [node.id]: node.children.length },
-    ...node.children.map((child) => splitSpecs(child)),
-  );
-}
-
-const paneCount = computed(() => paneIds().length);
+const panes = computed(() => collectPaneIds(layout.value));
+const paneCount = computed(() => panes.value.length);
 const singlePane = computed(() => paneCount.value === 1);
 const canClose = computed(() => paneCount.value > 1);
 const paneTitles = computed(() =>
   Object.fromEntries(
-    paneIds().map((id, index) => [id, `Terminal ${index + 1}`]),
+    panes.value.map((id, index) => [id, `Terminal ${index + 1}`]),
   ),
 );
 const activePaneLabel = computed(
@@ -119,127 +128,41 @@ const activeStreamStatus = computed(
   () => paneStatuses.value[activePaneId.value],
 );
 
-function buttonTooltip(value: string): { value: string; showDelay: number } {
-  return { value, showDelay: 300 };
-}
-
-function splitButtonTooltip(value: string): {
-  value: string;
-  showDelay: number;
-} {
+function tooltip(value: string, blockedReason?: string) {
   return {
-    value: recordingBlocksLayout.value
-      ? "Stop recording before splitting terminal panes."
-      : value,
+    value: blockedReason && recordingBlocksLayout.value ? blockedReason : value,
     showDelay: 300,
   };
 }
+const splitBlocked = "Stop recording before splitting terminal panes.";
+const layoutBlocked = "Stop recording before changing terminal layout.";
 
-function layoutButtonTooltip(value: string): {
-  value: string;
-  showDelay: number;
-} {
-  return {
-    value: recordingBlocksLayout.value
-      ? "Stop recording before changing terminal layout."
-      : value,
-    showDelay: 300,
-  };
-}
-
-function splitTree(
-  node: TerminalGridLayoutNode,
-  paneId: string,
-  direction: TerminalGridDirectionValue,
-): TerminalGridLayoutNode {
-  if (node.type === "leaf") {
-    if (node.id !== paneId) return node;
-    const next = leaf();
-    activePaneId.value = next.id;
-    return {
-      type: "split",
-      id: `split-${next.id}`,
-      direction,
-      children: [node, next],
-    };
-  }
-  return normalizeSplit({
-    ...node,
-    children: node.children.map((child) => splitTree(child, paneId, direction)),
-  });
-}
-
-function normalizeSplit(node: TerminalGridLayoutNode): TerminalGridLayoutNode {
-  if (node.type === "leaf") return node;
-  const children = node.children
-    .map((child) => normalizeSplit(child))
-    .flatMap((child) =>
-      child.type === "split" && child.direction === node.direction
-        ? child.children
-        : [child],
-    );
-  if (children.length === 1) return children[0];
-  return { ...node, children };
-}
-
-function removeLeaf(
-  node: TerminalGridLayoutNode,
-  paneId: string,
-): TerminalGridLayoutNode | null {
-  if (node.type === "leaf") return node.id === paneId ? null : node;
-  const children = node.children.flatMap((child) => {
-    const next = removeLeaf(child, paneId);
-    return next ? [next] : [];
-  });
-  if (children.length === 0) return null;
-  if (children.length === 1) return children[0];
-  return normalizeSplit({ ...node, children });
-}
-
-function paneDirection(paneId: string): TerminalGridDirectionValue {
+function paneDirection(paneId: string) {
   const el = root.value?.querySelector<HTMLElement>(
     `[data-pane-id="${paneId}"]`,
   );
   if (!el) return TerminalGridDirection.Horizontal;
   const rect = el.getBoundingClientRect();
-  if (rect.width <= 0 || rect.height <= 0)
-    return TerminalGridDirection.Horizontal;
-  const horizontalRatio = aspectRatio(rect.width / 2, rect.height);
-  const verticalRatio = aspectRatio(rect.width, rect.height / 2);
-  return horizontalRatio <= verticalRatio
-    ? TerminalGridDirection.Horizontal
-    : TerminalGridDirection.Vertical;
-}
-
-function aspectRatio(width: number, height: number): number {
-  const min = Math.max(1, Math.min(width, height));
-  return Math.max(width, height) / min;
+  return squarestDirection(rect.width, rect.height);
 }
 
 function closePaneStream(paneId: string): void {
-  if (!props.source) return;
-  streams.close(
-    `${channelKey(props.connectionId, props.source, {
-      resource: props.resource,
-      record: props.record,
-    })}:${paneId}`,
-  );
-}
-
-function closeAllPaneStreams(): void {
-  for (const paneId of paneIds()) closePaneStream(paneId);
+  if (!terminalBaseKey.value) return;
+  streams.close(`${terminalBaseKey.value}:${paneId}`);
 }
 
 function splitPane(
   paneId = activePaneId.value,
   direction:
-    | TerminalGridDirectionValue
+    | TerminalGridDirection
     | typeof TerminalGridAutoDirection = TerminalGridAutoDirection,
 ): void {
   if (!props.source || !canSplit.value) return;
   const resolved =
     direction === TerminalGridAutoDirection ? paneDirection(paneId) : direction;
-  layout.value = splitTree(layout.value, paneId, resolved);
+  const next = nextLeaf();
+  layout.value = splitTree(layout.value, paneId, resolved, next);
+  activePaneId.value = next.id;
 }
 
 function closePane(paneId = activePaneId.value): void {
@@ -248,8 +171,8 @@ function closePane(paneId = activePaneId.value): void {
   const next = removeLeaf(layout.value, paneId);
   if (!next) return;
   layout.value = next;
-  if (!paneIds().includes(activePaneId.value)) {
-    activePaneId.value = paneIds()[0] ?? "";
+  if (!panes.value.includes(activePaneId.value)) {
+    activePaneId.value = panes.value[0] ?? "";
   }
 }
 
@@ -267,14 +190,7 @@ function requestReset(): void {
   });
 }
 
-function resetLayout(force = false): void {
-  if (!force && recordingBlocksLayout.value) return;
-  if (initialized.value) closeAllPaneStreams();
-  splitSizes.value = {};
-  paneStatuses.value = {};
-  seq = 0;
-  layout.value = leaf();
-  activePaneId.value = layout.value.id;
+function applyDefaultPanes(): void {
   for (let i = 1; i < defaultPanes.value; i += 1) {
     splitPane(
       activePaneId.value,
@@ -285,6 +201,20 @@ function resetLayout(force = false): void {
   }
 }
 
+function resetLayout(): void {
+  if (recordingBlocksLayout.value) return;
+  for (const paneId of panes.value) closePaneStream(paneId);
+  const fresh = freshGridState();
+  seq = fresh.seq;
+  splitSizes.value = {};
+  paneStatuses.value = {};
+  layout.value = fresh.layout;
+  activePaneId.value = fresh.activePaneId;
+  applyDefaultPanes();
+}
+
+if (!restored) applyDefaultPanes();
+
 function onResize(splitId: string, sizes: number[]): void {
   splitSizes.value = { ...splitSizes.value, [splitId]: sizes };
 }
@@ -293,15 +223,10 @@ function onPaneStatusChange(paneId: string, status: ChannelStatus): void {
   paneStatuses.value = { ...paneStatuses.value, [paneId]: status };
 }
 
-onMounted(() => {
-  resetLayout(true);
-  initialized.value = true;
-});
-
 watch(
   layout,
   () => {
-    const specs = splitSpecs();
+    const specs = splitSpecs(layout.value);
     splitSizes.value = Object.fromEntries(
       Object.entries(splitSizes.value).filter(
         ([splitId, sizes]) => specs[splitId] === sizes.length,
@@ -309,6 +234,21 @@ watch(
     );
   },
   { deep: true },
+);
+
+watch(
+  [layout, activePaneId, splitSizes],
+  () => {
+    if (!terminalBaseKey.value) return;
+    const state: TerminalGridState = {
+      layout: layout.value,
+      seq,
+      activePaneId: activePaneId.value,
+      splitSizes: splitSizes.value,
+    };
+    gridStore.save(terminalBaseKey.value, state);
+  },
+  { immediate: true, deep: true },
 );
 
 watch(
@@ -357,7 +297,7 @@ watch(
           aria-hidden="true"
         />
         <Button
-          v-tooltip.bottom="splitButtonTooltip('Split right')"
+          v-tooltip.bottom="tooltip('Split right', splitBlocked)"
           type="button"
           size="small"
           severity="secondary"
@@ -375,7 +315,7 @@ watch(
           <span class="sr-only">Split right</span>
         </Button>
         <Button
-          v-tooltip.bottom="splitButtonTooltip('Split down')"
+          v-tooltip.bottom="tooltip('Split down', splitBlocked)"
           type="button"
           size="small"
           severity="secondary"
@@ -393,7 +333,7 @@ watch(
           <span class="sr-only">Split down</span>
         </Button>
         <Button
-          v-tooltip.bottom="splitButtonTooltip('Auto split')"
+          v-tooltip.bottom="tooltip('Auto split', splitBlocked)"
           type="button"
           size="small"
           severity="secondary"
@@ -411,7 +351,7 @@ watch(
           <span class="sr-only">Auto split</span>
         </Button>
         <Button
-          v-tooltip.bottom="buttonTooltip('Close pane')"
+          v-tooltip.bottom="tooltip('Close pane')"
           type="button"
           size="small"
           severity="secondary"
@@ -426,7 +366,7 @@ watch(
           <span class="sr-only">Close pane</span>
         </Button>
         <Button
-          v-tooltip.bottom="layoutButtonTooltip('Reset layout')"
+          v-tooltip.bottom="tooltip('Reset layout', layoutBlocked)"
           type="button"
           size="small"
           severity="secondary"
@@ -445,20 +385,32 @@ watch(
 
     <div class="min-h-0 flex-1 bg-surface-200 p-1 dark:bg-surface-900">
       <TerminalGridNode
-        v-if="initialized"
         :node="layout"
         :active-pane-id="activePaneId"
-        :connection-id="connectionId"
-        :source="source"
-        :resource="resource"
-        :record="record"
-        :terminal-config="terminalConfig"
         :split-sizes="splitSizes"
         :pane-titles="paneTitles"
+        :register-host="registerHost"
         @focus="activePaneId = $event"
         @resize="onResize"
-        @stream-status-change="onPaneStatusChange"
       />
+    </div>
+    <div class="hidden" aria-hidden="true">
+      <template v-for="paneId in panes" :key="paneId">
+        <Teleport :to="hosts[paneId] ?? 'body'" :disabled="!hosts[paneId]">
+          <TerminalPanel
+            :connection-id="connectionId"
+            :source="source"
+            :resource="resource"
+            :record="record"
+            :config="terminalConfig"
+            :recording="null"
+            :recording-enabled="false"
+            :stream-key-suffix="paneId"
+            :autofocus="paneId === activePaneId"
+            @stream-status-change="onPaneStatusChange(paneId, $event)"
+          />
+        </Teleport>
+      </template>
     </div>
   </div>
 </template>

@@ -10,6 +10,7 @@ import { primeVuePassthrough } from "@/primevue/preset";
 import { cleanupConnection } from "@/stores/connectionCleanup";
 import { useStreamChannelsStore } from "@/stores/streamChannels";
 import { useStream } from "@/composables/useStream";
+import { useTerminalGridStore } from "./terminal/gridState";
 
 const mockSearch = vi.hoisted(() => ({
   instances: [] as Array<{
@@ -21,6 +22,8 @@ const mockSearch = vi.hoisted(() => ({
 }));
 const mockTerminal = vi.hoisted(() => ({
   options: [] as Array<Record<string, unknown>>,
+  keyHandlers: [] as Array<(e: KeyboardEvent) => boolean>,
+  writes: [] as string[],
 }));
 
 vi.mock("@xterm/xterm", () => ({
@@ -33,12 +36,30 @@ vi.mock("@xterm/xterm", () => ({
       mockTerminal.options.push(options);
     }
     open() {}
-    write() {}
-    onData() {}
+    write(data: string, cb?: () => void) {
+      mockTerminal.writes.push(data);
+      cb?.();
+    }
+    onData() {
+      return { dispose() {} };
+    }
+    onResize() {
+      return { dispose() {} };
+    }
+    onSelectionChange() {
+      return { dispose() {} };
+    }
+    getSelection() {
+      return "";
+    }
     loadAddon() {}
     focus() {}
+    clear() {}
+    reset() {}
     dispose() {}
-    attachCustomKeyEventHandler() {}
+    attachCustomKeyEventHandler(fn: (e: KeyboardEvent) => boolean) {
+      mockTerminal.keyHandlers.push(fn);
+    }
   },
 }));
 vi.mock("@xterm/xterm/css/xterm.css", () => ({}));
@@ -301,6 +322,8 @@ beforeEach(() => {
   mockNoVnc.instances = [];
   mockSearch.instances = [];
   mockTerminal.options = [];
+  mockTerminal.keyHandlers = [];
+  mockTerminal.writes = [];
 });
 afterEach(() => {
   useStreamChannelsStore().closeForConnection("c1");
@@ -1275,6 +1298,50 @@ describe("streaming stub panels", () => {
     w.unmount();
   });
 
+  it("keeps running terminals mounted when the grid splits and closes", async () => {
+    const w = mount(TerminalGridPanel, {
+      props: { ...props, config: { maxPanes: 3 } },
+    });
+    await flushPromises();
+    expect(mockTerminal.options).toHaveLength(1);
+
+    const splitRight = w.get('button[aria-label="Split active pane right"]');
+    await splitRight.trigger("click");
+    await flushPromises();
+    await w.get('button[aria-label="Split active pane down"]').trigger("click");
+    await flushPromises();
+    expect(mockTerminal.options).toHaveLength(3);
+    expect(w.findAll("[data-terminal-grid-pane] .xterm-host")).toHaveLength(3);
+
+    await w.get('button[aria-label="Close active pane"]').trigger("click");
+    await flushPromises();
+    expect(mockTerminal.options).toHaveLength(3);
+    expect(w.findAll("[data-terminal-grid-pane] .xterm-host")).toHaveLength(2);
+    w.unmount();
+  });
+
+  it("restores grid panes and re-attaches their channels after a remount", async () => {
+    const first = mount(TerminalGridPanel, {
+      props: { ...props, config: { maxPanes: 3 } },
+    });
+    await flushPromises();
+    await first
+      .get('button[aria-label="Split active pane right"]')
+      .trigger("click");
+    await flushPromises();
+    expect(streamSockets()).toHaveLength(2);
+    first.unmount();
+
+    const second = mount(TerminalGridPanel, {
+      props: { ...props, config: { maxPanes: 3 } },
+    });
+    await flushPromises();
+    expect(second.findAll("[data-terminal-grid-pane]")).toHaveLength(2);
+    expect(streamSockets()).toHaveLength(2);
+    expect(streamSockets().some((ws) => ws.closed)).toBe(false);
+    second.unmount();
+  });
+
   it("shows one terminal and disables split controls when terminal recording is mandatory", async () => {
     const w = mount(TerminalGridPanel, {
       props: {
@@ -1335,6 +1402,7 @@ describe("streaming stub panels", () => {
         .attributes("data-terminal-grid-split"),
     ).toBe("horizontal");
     w.unmount();
+    useTerminalGridStore().reset();
 
     const tall = mount(TerminalGridPanel, {
       props: { ...props, config: { maxPanes: 3 } },
@@ -1396,6 +1464,7 @@ describe("streaming stub panels", () => {
         .map((panel) => panel.attributes("data-terminal-grid-panel-size")),
     ).toEqual(["33.3333", "33.3333", "33.3334"]);
     horizontal.unmount();
+    useTerminalGridStore().reset();
 
     const vertical = mount(TerminalGridPanel, {
       props: { ...props, config: { maxPanes: 4 } },
@@ -1712,6 +1781,60 @@ describe("streaming stub panels", () => {
     w.unmount();
   });
 
+  it("does not create a terminal when unmounted while the engine loads", async () => {
+    const w = mount(TerminalPanel, { props });
+    w.unmount();
+    await flushPromises();
+    expect(mockTerminal.options).toHaveLength(0);
+  });
+
+  it("drops frames that arrive after the panel unmounts", async () => {
+    const w = mount(TerminalPanel, { props });
+    await flushPromises();
+    const socket = streamSockets()[0];
+    socket.emit("open");
+    socket.emit("message", { data: "before" });
+    w.unmount();
+    socket.emit("message", { data: "after" });
+    expect(mockTerminal.writes).toContain("before");
+    expect(mockTerminal.writes).not.toContain("after");
+  });
+
+  it("offers Reconnect when the channel is closed under a mounted panel", async () => {
+    const w = mount(TerminalPanel, { props });
+    await flushPromises();
+    streamSockets()[0].emit("open");
+    await flushPromises();
+    useStreamChannelsStore().closeForConnection("c1");
+    await flushPromises();
+    expect(w.get('[data-test="terminal-status"]').text()).toBe("Disconnected");
+    await w
+      .get('[data-test="terminal-connection-notice"] button')
+      .trigger("click");
+    await flushPromises();
+    expect(streamSockets()).toHaveLength(2);
+    w.unmount();
+  });
+
+  it("leaves Ctrl+F to the shell and opens search on Ctrl+Shift+F", async () => {
+    const w = mount(TerminalPanel, {
+      props: { ...props, config: { search: true } },
+    });
+    await flushPromises();
+    const handler = mockTerminal.keyHandlers.at(-1)!;
+    const key = (init: KeyboardEventInit) =>
+      new KeyboardEvent("keydown", { code: "KeyF", key: "f", ...init });
+
+    expect(handler(key({ ctrlKey: true }))).toBe(true);
+    await flushPromises();
+    expect(w.find('[aria-label="Find in terminal"]').exists()).toBe(false);
+
+    expect(handler(key({ ctrlKey: true, shiftKey: true }))).toBe(false);
+    await flushPromises();
+    expect(w.find('[aria-label="Find in terminal"]').exists()).toBe(true);
+    w.unmount();
+  });
+
   it("shows zoom and search controls only when the manifest enables them", async () => {
     const plain = mount(TerminalPanel, { props });
     await flushPromises();
@@ -1723,13 +1846,11 @@ describe("streaming stub panels", () => {
       props: { ...props, config: { zoom: true, search: true } },
     });
     await flushPromises();
-    // Controls start collapsed behind the chevron; expand to reveal them.
-    expect(w.find('[aria-label="Zoom in"]').exists()).toBe(false);
-    await w.find('[aria-label="Show terminal controls"]').trigger("click");
     expect(w.find('[aria-label="Zoom in"]').exists()).toBe(true);
     expect(w.find('[aria-label="Search terminal"]').exists()).toBe(true);
 
     await w.find('[aria-label="Search terminal"]').trigger("click");
+    await flushPromises();
     expect(w.find('[aria-label="Find in terminal"]').exists()).toBe(true);
     w.unmount();
   });
@@ -1743,7 +1864,6 @@ describe("streaming stub panels", () => {
       allowProposedApi: true,
     });
 
-    await w.find('[aria-label="Show terminal controls"]').trigger("click");
     await w.find('[aria-label="Search terminal"]').trigger("click");
     await flushPromises();
     await w.get('[aria-label="Find in terminal"]').setValue("nginx");
@@ -1773,7 +1893,6 @@ describe("streaming stub panels", () => {
     await flushPromises();
     expect(mockSearch.instances).toHaveLength(1);
 
-    await w.find('[aria-label="Show terminal controls"]').trigger("click");
     await w.find('[aria-label="Search terminal"]').trigger("click");
     await flushPromises();
     await w.get('[aria-label="Find in terminal"]').setValue("docker");

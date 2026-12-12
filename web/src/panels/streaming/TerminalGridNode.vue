@@ -1,21 +1,3 @@
-<script lang="ts">
-export const TerminalGridDirection = {
-  Horizontal: "horizontal",
-  Vertical: "vertical",
-} as const;
-export type TerminalGridDirection =
-  (typeof TerminalGridDirection)[keyof typeof TerminalGridDirection];
-
-export type TerminalGridLayoutNode =
-  | { type: "leaf"; id: string }
-  | {
-      type: "split";
-      id: string;
-      direction: TerminalGridDirection;
-      children: TerminalGridLayoutNode[];
-    };
-</script>
-
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import type { ComponentPublicInstance } from "vue";
@@ -23,28 +5,24 @@ import { useElementSize } from "@vueuse/core";
 import Splitter from "primevue/splitter";
 import type { SplitterResizeEndEvent } from "primevue/splitter";
 import SplitterPanel from "primevue/splitterpanel";
-import type { DataSource, ResourceIdentity, Row } from "@/types/projection";
-import type { ChannelStatus } from "@/stores/streamChannels";
-import TerminalPanel from "./TerminalPanel.vue";
+import type { TerminalGridLayoutNode } from "./terminal/gridLayout";
 
 defineOptions({ name: "TerminalGridNode" });
 
+// Renders only the split structure and an empty host per pane. The terminals
+// themselves live flat in the grid panel and are teleported into these hosts, so
+// re-shaping the tree never remounts a running terminal.
 const props = defineProps<{
   node: TerminalGridLayoutNode;
   activePaneId: string;
-  connectionId: string;
-  source: DataSource;
-  resource?: ResourceIdentity | null;
-  record?: Row | null;
-  terminalConfig: Record<string, unknown>;
   splitSizes: Record<string, number[]>;
   paneTitles: Record<string, string>;
+  registerHost: (paneId: string, el: HTMLElement | null) => void;
 }>();
 
 const emit = defineEmits<{
   focus: [paneId: string];
   resize: [splitId: string, sizes: number[]];
-  streamStatusChange: [paneId: string, status: ChannelStatus];
 }>();
 
 function evenSizes(count: number): number[] {
@@ -73,8 +51,8 @@ function resizeSizes(event: SplitterResizeEndEvent, count: number): number[] {
 const splitter = ref<ComponentPublicInstance | null>(null);
 const { width, height } = useElementSize(splitter);
 
-// `min-size` is a percentage, so a fixed floor (20rem across, 10rem down) has to be
-// re-expressed against the measured splitter; without it panes shrink to a few
+// `min-size` is a percentage, so a fixed floor (20rem across, 10rem down) has to
+// be re-expressed against the measured splitter; without it panes shrink to a few
 // unusable terminal columns. The per-pane cap keeps every child satisfiable.
 const minPaneSize = computed(() => {
   if (props.node.type !== "split") return 12;
@@ -89,6 +67,10 @@ const minPaneSize = computed(() => {
 function structureKey(node: TerminalGridLayoutNode): string {
   if (node.type === "leaf") return node.id;
   return `${node.id}:${node.children.map((child) => structureKey(child)).join("|")}`;
+}
+
+function hostRef(el: Element | ComponentPublicInstance | null): void {
+  props.registerHost(props.node.id, el instanceof HTMLElement ? el : null);
 }
 </script>
 
@@ -117,24 +99,18 @@ function structureKey(node: TerminalGridLayoutNode): string {
       <TerminalGridNode
         :node="child"
         :active-pane-id="activePaneId"
-        :connection-id="connectionId"
-        :source="source"
-        :resource="resource"
-        :record="record"
-        :terminal-config="terminalConfig"
         :split-sizes="splitSizes"
         :pane-titles="paneTitles"
+        :register-host="registerHost"
         @focus="emit('focus', $event)"
         @resize="(splitId, sizes) => emit('resize', splitId, sizes)"
-        @stream-status-change="
-          (paneId, status) => emit('streamStatusChange', paneId, status)
-        "
       />
     </SplitterPanel>
   </Splitter>
 
   <section
     v-else
+    :ref="hostRef"
     data-terminal-grid-pane
     :data-pane-id="node.id"
     role="region"
@@ -149,17 +125,5 @@ function structureKey(node: TerminalGridLayoutNode): string {
     "
     @focusin="emit('focus', node.id)"
     @pointerdown="emit('focus', node.id)"
-  >
-    <TerminalPanel
-      :connection-id="connectionId"
-      :source="source"
-      :resource="resource"
-      :record="record"
-      :config="terminalConfig"
-      :recording="null"
-      :recording-enabled="false"
-      :stream-key-suffix="node.id"
-      @stream-status-change="emit('streamStatusChange', node.id, $event)"
-    />
-  </section>
+  />
 </template>
