@@ -15,12 +15,6 @@ type actionResult struct {
 	OK bool `json:"ok"`
 }
 
-type confirmationError struct {
-	message string
-}
-
-func (e confirmationError) Error() string { return e.message }
-
 var (
 	pgIdent = sqldb.PostgresIdentifiers
 	dialect = sqldb.Dialect{QuoteIdent: sqldb.QuoteIdent, Placeholder: sqldb.DollarPlaceholder, Identifiers: pgIdent}

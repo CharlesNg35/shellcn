@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgconn/ctxwatch"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/charlesng35/shellcn/plugins/shared/dbcred"
@@ -20,6 +22,7 @@ const (
 	defaultRowLimit   = 500
 	defaultTimeout    = 30 * time.Second
 	defaultMaxConns   = 4
+	cancelGracePeriod = 5 * time.Second
 	protocolName      = "postgresql"
 	credentialIDField = "credential_id"
 	authCertField     = "auth_client_cert_id"
@@ -194,6 +197,17 @@ func poolConfig(opts options, netTransport plugin.NetTransport) (*pgxpool.Config
 		return nil, err
 	}
 	pc.ConnConfig.TLSConfig = tlsConfig
+	// A cancelled or timed-out context sends a CancelRequest so the server
+	// stops the statement, instead of only dropping the socket while the
+	// backend keeps running.
+	pc.ConnConfig.BuildContextWatcherHandler = func(conn *pgconn.PgConn) ctxwatch.Handler {
+		return &pgconn.CancelRequestContextWatcherHandler{Conn: conn, DeadlineDelay: cancelGracePeriod}
+	}
+	// Read-only mode is enforced by the server as well as by the statement
+	// classifier, so anything the classifier misses still cannot write.
+	if opts.ReadOnly {
+		pc.ConnConfig.RuntimeParams["default_transaction_read_only"] = "on"
+	}
 	pc.MaxConns = int32(opts.MaxConns)
 	pc.MinConns = 0
 	pc.HealthCheckPeriod = 30 * time.Second

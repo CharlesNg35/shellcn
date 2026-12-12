@@ -1,0 +1,265 @@
+package mysql
+
+import (
+	"context"
+	"fmt"
+	"net/url"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/charlesng35/shellcn/plugins/shared/sqldb"
+	"github.com/charlesng35/shellcn/sdk/plugin"
+	"github.com/charlesng35/shellcn/sdk/plugintest"
+)
+
+func connectIntegration(ctx context.Context, t *testing.T, cfg map[string]any, overrides map[string]any) *Session {
+	t.Helper()
+	merged := map[string]any{}
+	for k, v := range cfg {
+		merged[k] = v
+	}
+	for k, v := range overrides {
+		merged[k] = v
+	}
+	sess, err := connect(ctx, plugin.ConnectConfig{Config: merged, Net: plugintest.DirectTransport()})
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	t.Cleanup(func() { _ = sess.Close() })
+	return sess.(*Session)
+}
+
+func openEditor(ctx context.Context, t *testing.T, s *Session, database string) *plugintest.StreamClient {
+	t.Helper()
+	query := url.Values{}
+	if database != "" {
+		query.Set("p.database", database)
+	}
+	rc := plugin.NewRequestContext(ctx, plugin.User{ID: "u1"}, s, nil, query, nil)
+	return plugintest.OpenStream(t, rc, queryStream)
+}
+
+func runEditorQuery(ctx context.Context, t *testing.T, s *Session, query string) map[string]any {
+	t.Helper()
+	return mustRun(t, openEditor(ctx, t, s, ""), query)
+}
+
+func mustRun(t *testing.T, editor *plugintest.StreamClient, query string) map[string]any {
+	t.Helper()
+	frame := editor.Request(sqldb.QueryRequest{Query: query, Confirm: true})
+	if frame["error"] != nil {
+		t.Fatalf("query %q: %v", query, frame["error"])
+	}
+	return frame
+}
+
+func firstCell(frame map[string]any) any {
+	return frame["rows"].([]any)[0].([]any)[0]
+}
+
+func runningQueries(ctx context.Context, t *testing.T, s *Session, marker string) int {
+	t.Helper()
+	var n int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE COMMAND = 'Query' AND INFO LIKE CONCAT('%', ?, '%') AND ID <> CONNECTION_ID()`, marker).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func waitNotRunning(ctx context.Context, t *testing.T, s *Session, marker string) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for runningQueries(ctx, t, s, marker) > 0 {
+		if time.Now().After(deadline) {
+			t.Fatalf("query %q is still running on the server", marker)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+func TestMySQLQueryEditorIntegration(t *testing.T) {
+	if os.Getenv("SHELLCN_MYSQL_INTEGRATION") != "1" {
+		t.Skip("set SHELLCN_MYSQL_INTEGRATION=1 to run against MySQL or MariaDB")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	cfg := integrationConfig(ctx, t)
+	s := connectIntegration(ctx, t, cfg, map[string]any{"read_only": false, "require_destructive_confirmation": true, "row_limit": 50, "query_timeout": "20s"})
+	suffix := fmt.Sprint(time.Now().UnixNano())
+	scoped := "it_scope_" + suffix
+	table := "it_edge_" + suffix
+	base := fmt.Sprint(cfg["database"])
+	mustRun(t, openEditor(ctx, t, s, ""), fmt.Sprintf("CREATE DATABASE `%s`; CREATE TABLE `%[1]s`.only_here (v INT); INSERT INTO `%[1]s`.only_here VALUES (42)", scoped))
+	mustRun(t, openEditor(ctx, t, s, ""), fmt.Sprintf(`CREATE TABLE %s (id BIGINT UNSIGNED PRIMARY KEY, exact DECIMAL(30,10), flag TINYINT(1), raw VARBINARY(8), doc JSON, day DATE, at DATETIME, span TIME, label VARCHAR(64));
+INSERT INTO %[1]s VALUES
+ (18446744073709551615, 12345678901234567890.0123456789, NULL, UNHEX('DEADBEEF'), '{"n": 9007199254740993}', '2026-01-01', '2026-03-29 01:30:00', '-838:59:59', 'target'),
+ (18446744073709551614, 1, 0, '', NULL, '1000-01-01', NULL, '00:00:00', 'neighbour')`, table))
+	t.Cleanup(func() {
+		_, _ = s.db.ExecContext(context.Background(), "DROP DATABASE IF EXISTS `"+scoped+"`")
+		_, _ = s.db.ExecContext(context.Background(), "DROP TABLE IF EXISTS `"+base+"`.`"+table+"`")
+	})
+
+	t.Run("database param scopes the tab", func(t *testing.T) {
+		frame := mustRun(t, openEditor(ctx, t, s, scoped), "SELECT v FROM only_here")
+		if firstCell(frame) != float64(42) {
+			t.Fatalf("frame = %#v", frame)
+		}
+	})
+
+	t.Run("rows come from the result set, not the first keyword", func(t *testing.T) {
+		editor := openEditor(ctx, t, s, "")
+		for _, q := range []string{"(SELECT 7)", "/* c */ SELECT 7", "TABLE " + table} {
+			if frame := mustRun(t, editor, q); len(frame["rows"].([]any)) == 0 {
+				t.Fatalf("%q returned no rows: %#v", q, frame)
+			}
+		}
+		frame := mustRun(t, editor, "UPDATE "+table+" SET label = label")
+		if frame["commandTag"] != "UPDATE 0" {
+			t.Fatalf("update tag = %#v", frame["commandTag"])
+		}
+	})
+
+	t.Run("exact values and column types", func(t *testing.T) {
+		frame := runEditorQuery(ctx, t, s, "SELECT * FROM "+table+" ORDER BY id DESC")
+		rows := frame["rows"].([]any)
+		row := rows[0].([]any)
+		want := []any{"18446744073709551615", "12345678901234567890.0123456789", nil, "0xdeadbeef", nil, "2026-01-01", "2026-03-29 01:30:00", "-838:59:59", "target"}
+		for i, w := range want {
+			if w != nil && row[i] != w {
+				t.Errorf("column %d = %#v, want %#v", i, row[i], w)
+			}
+		}
+		if row[2] != nil {
+			t.Errorf("NULL tinyint = %#v", row[2])
+		}
+		if doc := row[4].(map[string]any); fmt.Sprint(doc["n"]) == "" {
+			t.Errorf("json = %#v", row[4])
+		}
+		if zero := rows[1].([]any)[5]; zero != "1000-01-01" {
+			t.Errorf("early date = %#v", zero)
+		}
+		if types := fmt.Sprint(frame["columnTypes"]); !strings.Contains(types, "unsigned bigint") || !strings.Contains(types, "decimal") {
+			t.Errorf("columnTypes = %s", types)
+		}
+	})
+
+	t.Run("grid row key targets the exact unsigned bigint row", func(t *testing.T) {
+		params := map[string]string{"database": base, "table": table}
+		res, err := tableRows(plugin.NewRequestContext(ctx, plugin.User{}, s, params, nil, nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var key map[string]any
+		for _, r := range res.(plugin.Page[plugin.TableRow]).Items {
+			if r["label"] == "target" {
+				key = r["_key"].(map[string]any)
+			}
+		}
+		if key["id"] != "18446744073709551615" {
+			t.Fatalf("_key = %#v", key)
+		}
+		if _, err := updateRow(rowMutationRC(ctx, s, params, map[string]any{"key": key, "values": map[string]any{"label": "edited"}})); err != nil {
+			t.Fatalf("update: %v", err)
+		}
+		got := fmt.Sprint(runEditorQuery(ctx, t, s, "SELECT CAST(id AS CHAR), label FROM "+table+" ORDER BY id")["rows"])
+		if got != "[[18446744073709551614 neighbour] [18446744073709551615 edited]]" {
+			t.Fatalf("rows after edit = %s", got)
+		}
+	})
+
+	t.Run("one tab keeps one connection", func(t *testing.T) {
+		editor := openEditor(ctx, t, s, "")
+		id := firstCell(mustRun(t, editor, "SELECT CONNECTION_ID()"))
+		mustRun(t, editor, "CREATE TEMPORARY TABLE it_tmp (a INT); INSERT INTO it_tmp VALUES (1)")
+		if got := firstCell(mustRun(t, editor, "SELECT COUNT(*) FROM it_tmp")); got != float64(1) {
+			t.Fatalf("temp table not visible: %v", got)
+		}
+		mustRun(t, editor, "START TRANSACTION; UPDATE "+table+" SET label = 'in-tx'")
+		if got := fmt.Sprint(runEditorQuery(ctx, t, s, "SELECT label FROM "+table)["rows"]); strings.Contains(got, "in-tx") {
+			t.Fatal("uncommitted update leaked into another tab")
+		}
+		mustRun(t, editor, "ROLLBACK")
+		if got := fmt.Sprint(mustRun(t, editor, "SELECT label FROM "+table)["rows"]); strings.Contains(got, "in-tx") {
+			t.Fatal("ROLLBACK did not undo the update")
+		}
+		mustRun(t, editor, "USE `"+scoped+"`")
+		if got := firstCell(mustRun(t, editor, "SELECT v FROM only_here")); got != float64(42) {
+			t.Fatalf("USE did not persist: %v", got)
+		}
+		if got := firstCell(mustRun(t, editor, "SELECT CONNECTION_ID()")); got != id {
+			t.Fatalf("tab moved from connection %v to %v", id, got)
+		}
+	})
+
+	t.Run("cancel kills the statement on the server", func(t *testing.T) {
+		editor := openEditor(ctx, t, s, "")
+		id := firstCell(mustRun(t, editor, "SELECT CONNECTION_ID()"))
+		editor.Send(sqldb.QueryRequest{Query: "SELECT SLEEP(60) /* it-cancel */", RequestID: "r-cancel"})
+		deadline := time.Now().Add(5 * time.Second)
+		for runningQueries(ctx, t, s, "it-cancel") == 0 {
+			if time.Now().After(deadline) {
+				t.Fatal("query never started")
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		if !s.requests.Cancel("r-cancel") {
+			t.Fatal("request not tracked")
+		}
+		frame := editor.Next()
+		if frame["requestId"] != "r-cancel" || !strings.Contains(fmt.Sprint(frame["error"]), "cancelled") {
+			t.Fatalf("frame = %#v", frame)
+		}
+		waitNotRunning(ctx, t, s, "it-cancel")
+		if got := firstCell(mustRun(t, editor, "SELECT CONNECTION_ID()")); got != id {
+			t.Fatalf("cancel dropped the tab connection: %v -> %v", id, got)
+		}
+	})
+
+	t.Run("timeout kills the statement on the server", func(t *testing.T) {
+		short := connectIntegration(ctx, t, cfg, map[string]any{"read_only": false, "query_timeout": "1s"})
+		frame := openEditor(ctx, t, short, "").Request(sqldb.QueryRequest{Query: "SELECT SLEEP(60) /* it-timeout */"})
+		if !strings.Contains(fmt.Sprint(frame["error"]), "timed out") {
+			t.Fatalf("frame = %#v", frame)
+		}
+		waitNotRunning(ctx, t, s, "it-timeout")
+	})
+
+	t.Run("row limit stops the transfer", func(t *testing.T) {
+		editor := openEditor(ctx, t, s, "")
+		nums := "it_nums_" + suffix
+		t.Cleanup(func() { _, _ = s.db.ExecContext(context.Background(), "DROP TABLE IF EXISTS `"+base+"`."+nums) })
+		mustRun(t, editor, "CREATE TABLE "+nums+" (n INT); INSERT INTO "+nums+" VALUES (1)")
+		for i := 0; i < 16; i++ {
+			mustRun(t, editor, "INSERT INTO "+nums+" SELECT n FROM "+nums)
+		}
+		start := time.Now()
+		frame := mustRun(t, editor, "SELECT n, SLEEP(0.002) FROM "+nums+" /* it-limit */")
+		if frame["truncated"] != true || len(frame["rows"].([]any)) != 50 {
+			t.Fatalf("truncated=%v rows=%d", frame["truncated"], len(frame["rows"].([]any)))
+		}
+		if elapsed := time.Since(start); elapsed > 10*time.Second {
+			t.Fatalf("row limit drained the result: %s", elapsed)
+		}
+		waitNotRunning(ctx, t, s, "it-limit")
+	})
+
+	t.Run("read-only mode blocks disguised writes", func(t *testing.T) {
+		ro := connectIntegration(ctx, t, cfg, map[string]any{"read_only": true})
+		for _, q := range []string{"SELECT * FROM " + table + " INTO OUTFILE '/tmp/x'", "/*!50000 DELETE FROM " + table + " */"} {
+			frame := openEditor(ctx, t, ro, "").Request(sqldb.QueryRequest{Query: q})
+			if !strings.Contains(fmt.Sprint(frame["error"]), "read-only") {
+				t.Fatalf("%q: frame = %#v", q, frame)
+			}
+		}
+		conn, err := ro.openQueryConn(ctx, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = conn.Close() }()
+		if _, err := conn.Run(ctx, "DELETE FROM `"+base+"`.`"+table+"`", 10); err == nil {
+			t.Fatal("server accepted a write in read-only mode")
+		}
+	})
+}

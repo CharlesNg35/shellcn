@@ -1,7 +1,6 @@
 package postgresql
 
 import (
-	"context"
 	"errors"
 	"slices"
 	"strings"
@@ -27,22 +26,6 @@ func TestManifestRegistersAndStaysDirectOnly(t *testing.T) {
 	}
 	if !plugintest.CredentialKindSupported(m.Config, plugin.CredentialKindTLSClientCert) {
 		t.Fatal("TLS client certificate credential should support PostgreSQL")
-	}
-}
-
-func TestQuerySafetyStopsBeforeDatabase(t *testing.T) {
-	// Safety gates return before the pool is touched, so a nil pool is fine here.
-	_, err := executeQueryRequest(context.Background(), &Session{opts: options{ReadOnly: true}}, nil, sqldb.QueryRequest{Query: "delete from accounts"})
-	if !errors.Is(err, plugin.ErrForbidden) {
-		t.Fatalf("expected read-only forbidden error, got %v", err)
-	}
-	_, err = executeQueryRequest(context.Background(), &Session{opts: options{RequireConfirm: true}}, nil, sqldb.QueryRequest{Query: "drop table accounts"})
-	var confirmErr confirmationError
-	if !errors.As(err, &confirmErr) {
-		t.Fatalf("expected confirmation error, got %v", err)
-	}
-	if got := queryAuditResult(err); got != plugin.AuditDenied {
-		t.Fatalf("confirmation should audit as denied, got %s", got)
 	}
 }
 

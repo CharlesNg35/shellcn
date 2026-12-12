@@ -19,6 +19,7 @@ const (
 	defaultPort       = 3306
 	defaultRowLimit   = 500
 	defaultTimeout    = 30 * time.Second
+	cancelGracePeriod = 5 * time.Second
 	defaultMaxConns   = 4
 	protocolName      = "mysql"
 	credentialIDField = "credential_id"
@@ -153,7 +154,9 @@ func driverConfig(opts options, netTransport plugin.NetTransport) (*mysqldriver.
 	cfg.Net = "tcp"
 	cfg.Addr = net.JoinHostPort(opts.Host, strconv.Itoa(opts.Port))
 	cfg.DBName = opts.Database
-	cfg.ParseTime = true
+	// Dates and times stay MySQL's own text, so a DATE is never shifted into a
+	// UTC instant and zero dates survive.
+	cfg.ParseTime = false
 	cfg.MultiStatements = false
 	cfg.AllowNativePasswords = true
 	cfg.CheckConnLiveness = true

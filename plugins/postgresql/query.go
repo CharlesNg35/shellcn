@@ -2,26 +2,24 @@ package postgresql
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"time"
 
-	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/charlesng35/shellcn/plugins/shared/sqldb"
 	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
-func cancelQuery(rc *plugin.RequestContext) (any, error) {
+var cancelQuery = sqldb.CancelHandler(func(rc *plugin.RequestContext) (*sqldb.RequestRegistry, error) {
 	s, err := pgSession(rc)
 	if err != nil {
 		return nil, err
 	}
-	return actionResult{OK: s.cancelAll()}, nil
-}
+	return s.requests, nil
+})
 
 func completionRoute(rc *plugin.RequestContext) (any, error) {
 	s, pool, err := dbPool(rc)
@@ -78,152 +76,102 @@ LIMIT 2000`, nil)
 }
 
 func queryStream(rc *plugin.RequestContext, client plugin.ClientStream) error {
-	s, pool, err := dbPool(rc)
+	s, err := pgSession(rc)
 	if err != nil {
 		return err
 	}
-	dec := json.NewDecoder(client)
-	enc := json.NewEncoder(client)
-	for {
-		var req sqldb.QueryRequest
-		if err := dec.Decode(&req); err != nil {
-			if client.Context().Err() != nil || errors.Is(err, io.EOF) {
-				return nil
-			}
-			if err := enc.Encode(map[string]any{"error": "Invalid query request."}); err != nil {
-				return err
-			}
-			continue
-		}
-		statements := sqldb.SplitStatements(req.Query)
-		result, err := executeQueryRequest(client.Context(), s, pool, req)
-		rc.Audit(queryAuditResult(err), sqldb.AuditParams(sqldb.QueryAudit{
-			Query:          req.Query,
-			Statements:     statements,
-			Confirmed:      req.Confirm,
-			ReadOnlyMode:   s.opts.ReadOnly,
-			RequiresReview: statementsRequireReview(statements),
-			RowCount:       result.RowCount,
-			ElapsedMS:      result.ElapsedMS,
-			CommandTag:     result.CommandTag,
-		}), err)
-		if err != nil {
-			payload := map[string]any{"error": err.Error()}
-			var confirmErr confirmationError
-			if errors.As(err, &confirmErr) {
-				payload["requiresConfirmation"] = true
-				payload["confirmMessage"] = "This PostgreSQL statement can change data or schema. Review it before running."
-			}
-			if err := enc.Encode(payload); err != nil {
-				return err
-			}
-			continue
-		}
-		if err := enc.Encode(result); err != nil {
-			return err
-		}
-	}
+	database := paramOf(rc, "database")
+	return sqldb.QueryStream{
+		Syntax:         sqldb.PostgresSyntax,
+		ReadOnly:       s.opts.ReadOnly,
+		RequireConfirm: s.opts.RequireConfirm,
+		ConfirmMessage: "This PostgreSQL statement can change data or schema. Review it before running.",
+		Timeout:        s.opts.QueryTimeout,
+		RowLimit:       s.opts.RowLimit,
+		RedactPatterns: s.opts.RedactPatterns,
+		Requests:       s.requests,
+		Open: func(ctx context.Context) (sqldb.QueryConn, error) {
+			return s.openQueryConn(ctx, database)
+		},
+	}.Serve(rc, client)
 }
 
-func executeQueryRequest(parent context.Context, s *Session, pool *pgxpool.Pool, req sqldb.QueryRequest) (sqldb.QueryResult, error) {
-	statements := sqldb.SplitStatements(req.Query)
-	if len(statements) == 0 {
-		return sqldb.QueryResult{}, fmt.Errorf("%w: query is empty", plugin.ErrInvalidInput)
-	}
-	if s.opts.ReadOnly {
-		for _, st := range statements {
-			if !sqldb.IsReadOnlyStatement(st) {
-				return sqldb.QueryResult{}, fmt.Errorf("%w: read-only mode blocks write statements", plugin.ErrForbidden)
-			}
-		}
-	}
-	if s.opts.RequireConfirm && !req.Confirm {
-		for _, st := range statements {
-			if sqldb.IsDestructiveStatement(st) {
-				return sqldb.QueryResult{}, confirmationError{message: "statement requires confirmation"}
-			}
-		}
-	}
-	ctx, cancel := context.WithTimeout(parent, s.opts.QueryTimeout)
-	id := req.RequestID
-	if id == "" {
-		id = uuid.NewString()
-	}
-	s.track(id, cancel)
-	defer func() {
-		cancel()
-		s.untrack(id)
-	}()
-	results := make([]sqldb.StatementResult, 0, len(statements))
-	for _, st := range statements {
-		res, err := executeStatement(ctx, s, pool, st)
-		if err != nil {
-			return sqldb.QueryResult{}, err
-		}
-		results = append(results, res)
-	}
-	out := sqldb.QueryResult{Statements: results}
-	if len(results) > 0 {
-		last := results[len(results)-1]
-		out.Columns = last.Columns
-		out.Rows = last.Rows
-		out.RowCount = last.RowCount
-		out.ElapsedMS = last.ElapsedMS
-		out.Statement = last.Statement
-		out.CommandTag = last.CommandTag
-	}
-	return out, nil
+// queryConn is a dedicated connection outside the browse pools, so a tab's
+// transaction or session settings never leak into other tabs or grid reads.
+type queryConn struct {
+	conn *pgx.Conn
 }
 
-func executeStatement(ctx context.Context, s *Session, pool *pgxpool.Pool, statement string) (sqldb.StatementResult, error) {
+func (s *Session) openQueryConn(ctx context.Context, database string) (*queryConn, error) {
+	cfg, err := s.connConfig(database)
+	if err != nil {
+		return nil, err
+	}
+	conn, err := pgx.ConnectConfig(ctx, cfg)
+	if err != nil {
+		return nil, fmt.Errorf("%w: open PostgreSQL query connection: %v", plugin.ErrUnavailable, err)
+	}
+	return &queryConn{conn: conn}, nil
+}
+
+func (c *queryConn) Broken() bool { return c.conn.IsClosed() }
+
+func (c *queryConn) Close() error {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	return c.conn.Close(ctx)
+}
+
+// Run streams at most limit rows. Past the limit it cancels the statement
+// server-side instead of draining the rest, unless a transaction is open:
+// a cancel would abort the user's transaction, so the remainder is skipped.
+func (c *queryConn) Run(ctx context.Context, statement string, limit int) (sqldb.StatementResult, error) {
 	start := time.Now()
-	rows, err := pool.Query(ctx, statement)
+	stmtCtx, stop := context.WithCancel(ctx)
+	defer stop()
+	rows, err := c.conn.Query(stmtCtx, statement, pgx.QueryExecModeDescribeExec, textResultFormats)
 	if err != nil {
 		return sqldb.StatementResult{}, pgErr(err)
 	}
 	defer rows.Close()
-	out := sqldb.StatementResult{Statement: statement, Columns: fieldNames(rows.FieldDescriptions())}
+	out := sqldb.StatementResult{
+		Statement:   statement,
+		Columns:     fieldNames(rows.FieldDescriptions()),
+		ColumnTypes: columnTypes(c.conn.TypeMap(), rows),
+		RowLimit:    limit,
+	}
+	stopped := false
 	for rows.Next() {
-		values, err := rows.Values()
+		if len(out.Rows) >= limit {
+			out.Truncated = true
+			if c.conn.PgConn().TxStatus() == 'I' {
+				stopped = true
+				stop()
+			}
+			break
+		}
+		values, err := rowValues(rows)
 		if err != nil {
 			return sqldb.StatementResult{}, pgErr(err)
 		}
-		out.Rows = append(out.Rows, sqldb.DisplayValues(out.Columns, values))
-		if len(out.Rows) >= s.opts.RowLimit {
-			break
-		}
+		out.Rows = append(out.Rows, values)
 	}
 	rows.Close()
-	if err := rows.Err(); err != nil {
+	if err := rows.Err(); err != nil && (!stopped || ctx.Err() != nil || !cancelledByUs(err)) {
 		return sqldb.StatementResult{}, pgErr(err)
 	}
 	tag := rows.CommandTag()
 	out.CommandTag = tag.String()
 	out.RowCount = tag.RowsAffected()
-	if out.RowCount == 0 && len(out.Rows) > 0 {
+	if out.Truncated || (out.RowCount == 0 && len(out.Rows) > 0) {
 		out.RowCount = int64(len(out.Rows))
+		out.CommandTag = ""
 	}
-	out.Rows = sqldb.RedactRows(out.Columns, out.Rows, s.opts.RedactPatterns)
 	out.ElapsedMS = time.Since(start).Milliseconds()
 	return out, nil
 }
 
-func queryAuditResult(err error) plugin.AuditResult {
-	if err == nil {
-		return plugin.AuditAllowed
-	}
-	var confirmErr confirmationError
-	if errors.As(err, &confirmErr) {
-		return plugin.AuditDenied
-	}
-	return plugin.AuditError
-}
-
-func statementsRequireReview(statements []string) bool {
-	for _, st := range statements {
-		if sqldb.IsDestructiveStatement(st) {
-			return true
-		}
-	}
-	return false
+func cancelledByUs(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.Is(err, context.Canceled) || (errors.As(err, &pgErr) && pgErr.Code == "57014")
 }

@@ -17,7 +17,7 @@ import (
 func queryRows(ctx context.Context, pool *pgxpool.Pool, timeout time.Duration, sqlText string, args []any) ([]plugin.TableRow, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	rows, err := pool.Query(ctx, sqlText, args...)
+	rows, err := pool.Query(ctx, sqlText, append([]any{textResultFormats}, args...)...)
 	if err != nil {
 		return nil, pgErr(err)
 	}
@@ -25,14 +25,14 @@ func queryRows(ctx context.Context, pool *pgxpool.Pool, timeout time.Duration, s
 	names := fieldNames(rows.FieldDescriptions())
 	out := []plugin.TableRow{}
 	for rows.Next() {
-		values, err := rows.Values()
+		values, err := rowValues(rows)
 		if err != nil {
 			return nil, pgErr(err)
 		}
 		r := plugin.TableRow{}
 		for i, name := range names {
 			if i < len(values) {
-				r[name] = sqldb.DisplayValue(name, values[i])
+				r[name] = values[i]
 			}
 		}
 		out = append(out, r)

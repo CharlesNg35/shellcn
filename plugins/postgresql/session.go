@@ -6,8 +6,10 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/charlesng35/shellcn/plugins/shared/sqldb"
 	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
@@ -19,9 +21,9 @@ type Session struct {
 	net    plugin.NetTransport
 	baseDB string
 
-	mu      sync.Mutex
-	pools   map[string]*pgxpool.Pool
-	running map[string]context.CancelFunc
+	mu       sync.Mutex
+	pools    map[string]*pgxpool.Pool
+	requests *sqldb.RequestRegistry
 }
 
 func connect(ctx context.Context, cfg plugin.ConnectConfig) (plugin.Session, error) {
@@ -30,11 +32,11 @@ func connect(ctx context.Context, cfg plugin.ConnectConfig) (plugin.Session, err
 		return nil, err
 	}
 	s := &Session{
-		opts:    opts,
-		net:     cfg.Net,
-		baseDB:  opts.Database,
-		pools:   map[string]*pgxpool.Pool{},
-		running: map[string]context.CancelFunc{},
+		opts:     opts,
+		net:      cfg.Net,
+		baseDB:   opts.Database,
+		pools:    map[string]*pgxpool.Pool{},
+		requests: sqldb.NewRequestRegistry(),
 	}
 	if _, err := s.poolFor(ctx, opts.Database); err != nil {
 		return nil, err
@@ -123,12 +125,23 @@ func (s *Session) HealthCheck(ctx context.Context) error {
 	return nil
 }
 
-func (s *Session) Close() error {
-	s.mu.Lock()
-	for id, cancel := range s.running {
-		cancel()
-		delete(s.running, id)
+// connConfig is the configuration of a standalone connection to database
+// (empty means the configured one), used for pinned query-editor connections.
+func (s *Session) connConfig(database string) (*pgx.ConnConfig, error) {
+	pc, err := poolConfig(s.opts, s.net)
+	if err != nil {
+		return nil, err
 	}
+	cfg := pc.ConnConfig.Copy()
+	if database = strings.TrimSpace(database); database != "" {
+		cfg.Database = database
+	}
+	return cfg, nil
+}
+
+func (s *Session) Close() error {
+	s.requests.Cancel("")
+	s.mu.Lock()
 	pools := s.pools
 	s.pools = map[string]*pgxpool.Pool{}
 	s.mu.Unlock()
@@ -140,28 +153,4 @@ func (s *Session) Close() error {
 
 func (s *Session) OpenChannel(context.Context, plugin.ChannelRequest) (plugin.Channel, error) {
 	return nil, plugin.ErrNotSupported
-}
-
-func (s *Session) track(id string, cancel context.CancelFunc) {
-	s.mu.Lock()
-	s.running[id] = cancel
-	s.mu.Unlock()
-}
-
-func (s *Session) untrack(id string) {
-	s.mu.Lock()
-	delete(s.running, id)
-	s.mu.Unlock()
-}
-
-func (s *Session) cancelAll() bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	cancelled := false
-	for id, cancel := range s.running {
-		cancel()
-		delete(s.running, id)
-		cancelled = true
-	}
-	return cancelled
 }

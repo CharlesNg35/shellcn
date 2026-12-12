@@ -16,12 +16,6 @@ type actionResult struct {
 	OK bool `json:"ok"`
 }
 
-type confirmationError struct {
-	message string
-}
-
-func (e confirmationError) Error() string { return e.message }
-
 var (
 	myIdent = sqldb.MySQLIdentifiers
 	dialect = sqldb.Dialect{QuoteIdent: quoteIdent, Placeholder: sqldb.QuestionPlaceholder, Identifiers: myIdent}
