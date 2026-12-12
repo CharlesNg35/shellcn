@@ -40,6 +40,8 @@ async function runSql(page: Page, sql: string, confirm = false) {
   await main.getByRole("textbox", { name: "SQL editor" }).click();
   await page.keyboard.press("ControlOrMeta+a");
   await page.keyboard.insertText(sql);
+  // Close the keyword completion popup so it never covers the editor.
+  await page.keyboard.press("Escape");
   await main.getByRole("button", { name: "Run query" }).click();
   if (confirm) {
     const dialog = page.getByRole("dialog", { name: "Confirm execution" });
@@ -102,6 +104,9 @@ test.describe("PostgreSQL", () => {
       "WITH d AS (DELETE FROM edge_types RETURNING 1) SELECT * FROM d",
       "SELECT setval('wide_table_id_seq', 1)",
       "/* note */ SELECT 1; DELETE FROM edge_types",
+      `SELECT "set_config"('default_transaction_read_only', 'off', false)`,
+      `SELECT pg_catalog."pg_terminate_backend"(0)`,
+      "BEGIN",
     ]) {
       await runSql(page, sql);
       await expect(page.getByRole("main").getByRole("status")).toContainText(
@@ -116,6 +121,13 @@ test.describe("PostgreSQL", () => {
     page,
   }) => {
     await openSqlTab(page, writablePg, table);
+    const openTransaction = page
+      .getByRole("main")
+      .getByText("Open transaction", { exact: true });
+    await runSql(page, "BEGIN; SELECT 1");
+    await expect(openTransaction).toBeVisible();
+    await runSql(page, "ROLLBACK");
+    await expect(openTransaction).toBeHidden();
     await runSql(
       page,
       "BEGIN; UPDATE edge_types SET label = 'tx-leak' WHERE id = 3; ROLLBACK;",
