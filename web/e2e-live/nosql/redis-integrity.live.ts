@@ -58,6 +58,7 @@ test.beforeAll(async ({ browser }) => {
     "SET live:padded plain",
     'SET live:bin "\\xff\\x00AB"',
     'SET "live:\\xffkey" v',
+    `ZADD live:scores ${Array.from({ length: 600 }, (_, i) => `${i} m${i}`).join(" ")} +inf top -inf bottom`,
     "HSET live:ttl a 1",
     "PEXPIRE live:ttl 600000",
   );
@@ -127,6 +128,39 @@ test("one member of a large hash is found, edited, added and deleted without tou
   expect(redisCli("HEXISTS live:big f598")).toBe("0");
   expect(redisCli("HLEN live:big")).toBe("600");
   expect(Number(redisCli("PTTL live:big"))).toBeGreaterThan(0);
+});
+
+test("infinite scores show and save, and an edit of a member removed elsewhere is refused", async ({
+  page,
+  issues,
+}) => {
+  issues.allow(/status of 409 \(Conflict\)/);
+  await openKey(page, "live:scores");
+  const filter = main(page).getByRole("textbox", { name: "Filter members" });
+  await filter.fill("top");
+  await expect(
+    main(page).getByRole("cell", { name: "inf", exact: true }),
+  ).toBeVisible();
+  await main(page).getByRole("button", { name: "Edit top" }).click();
+  const dialog = page.getByRole("dialog", { name: "Edit member" });
+  await expect(dialog.getByRole("textbox", { name: "Score" })).toHaveValue(
+    "inf",
+  );
+  await dialog.getByRole("textbox", { name: "Score" }).fill("-inf");
+  await dialog.getByRole("button", { name: "Save member" }).click();
+  await expect(dialog).toBeHidden();
+  expect(redisCli("ZSCORE live:scores top")).toBe("-inf");
+
+  await filter.fill("m42");
+  await main(page)
+    .getByRole("button", { name: "Edit m42", exact: true })
+    .click();
+  redisCli("ZREM live:scores m42");
+  await dialog.getByRole("textbox", { name: "Member" }).fill("m42-renamed");
+  await dialog.getByRole("button", { name: "Save member" }).click();
+  await expect(page.getByText(/removed by someone else/)).toBeVisible();
+  expect(redisCli("ZSCORE live:scores m42-renamed")).toBe("");
+  expect(redisCli("ZCARD live:scores")).toBe("601");
 });
 
 test("a key with surrounding spaces is read and deleted as itself", async ({
