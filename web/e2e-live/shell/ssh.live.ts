@@ -18,7 +18,14 @@ test("ssh smoke: terminal runs a command and files list the home", async ({
   connectLive,
 }) => {
   await connectLive("ssh");
-  await page.getByRole("application", { name: "Terminal session" }).click();
+  const terminal = page.getByRole("application", { name: "Terminal session" });
+  await expect(
+    terminal
+      .getByRole("listitem")
+      .filter({ hasText: /\$\s*$/ })
+      .first(),
+  ).toBeVisible({ timeout: 30_000 });
+  await terminal.click();
   await page.keyboard.type("echo smoke-$((6*7))");
   await page.keyboard.press("Enter");
   await terminalShows(page, "smoke-42");
