@@ -12,6 +12,7 @@ import { useConnectionSessionsStore } from "../stores/connectionSessions";
 import { useWorkspaceStore } from "../stores/workspace";
 import { useLiveSessionLifecycle } from "../composables/useLiveSessionLifecycle";
 import LiveKeepAlive from "../panels/core/LiveKeepAlive";
+import { useSignOutConfirm } from "../panels/core/closeGuard";
 import AppIcon from "./AppIcon.vue";
 import AppLogo from "./AppLogo.vue";
 import ThemeToggle from "./ThemeToggle.vue";
@@ -34,15 +35,19 @@ const userLabel = computed(
 );
 
 const loggingOut = ref(false);
+const confirmSignOut = useSignOutConfirm();
+
 async function onLogout(): Promise<void> {
   if (loggingOut.value) return;
-  loggingOut.value = true;
-  try {
-    await auth.logout();
-    await router.push({ name: "login" });
-  } finally {
-    loggingOut.value = false;
-  }
+  await confirmSignOut(async () => {
+    loggingOut.value = true;
+    try {
+      await auth.logout();
+      await router.push({ name: "login" });
+    } finally {
+      loggingOut.value = false;
+    }
+  });
 }
 
 const query = ref("");

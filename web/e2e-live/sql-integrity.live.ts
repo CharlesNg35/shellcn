@@ -197,6 +197,38 @@ test.describe("PostgreSQL", () => {
     await expectSingleValue(page, "0");
   });
 
+  test("a preview tab with an open transaction is kept when another table opens", async ({
+    page,
+  }) => {
+    await openSqlTab(page, writablePg, table);
+    const main = page.getByRole("main");
+    const openTransaction = main.getByText("Open transaction", { exact: true });
+    await expect(main.locator('[data-preview-tab="true"]')).toHaveCount(1);
+    await runSql(
+      page,
+      "BEGIN; UPDATE edge_types SET label = 'preview-guard' WHERE id = 3",
+      true,
+    );
+    await expect(openTransaction).toBeVisible();
+
+    await openTreeItem(page, ["Databases", "shop", "public", "customers"]);
+    await expect(
+      main.getByRole("button", { name: /^Close .*customers/ }),
+    ).toBeVisible();
+    await expect(
+      main.getByRole("button", { name: /^Close .*edge_types/ }),
+    ).toBeVisible();
+    await expect(
+      page.getByText("Open transaction rolled back", { exact: true }),
+    ).toHaveCount(0);
+    await snap(page, "guarded preview kept");
+
+    await activateWorkbenchTab(page, "edge_types");
+    await expect(openTransaction).toBeVisible();
+    await runSql(page, "ROLLBACK");
+    await expect(openTransaction).toBeHidden();
+  });
+
   test("a tab with an open transaction is never disconnected to save resources", async ({
     page,
   }) => {

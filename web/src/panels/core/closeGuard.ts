@@ -6,7 +6,12 @@ import {
   watch,
   type InjectionKey,
 } from "vue";
-import { scopeConnection, useCloseGuardsStore } from "@/stores/closeGuards";
+import {
+  closeScope,
+  scopeConnection,
+  useCloseGuardsStore,
+} from "@/stores/closeGuards";
+import { useDockStore, type DockItem } from "@/stores/dock";
 
 type ScopeGetter = () => string | null;
 
@@ -64,7 +69,6 @@ export interface CloseConfirmOptions {
 // Returns confirmClose(scopes, close): runs close at once when nothing objects,
 // otherwise after the user confirms. Resolves whether it closed.
 export function useCloseConfirm() {
-  const store = useCloseGuardsStore();
   let confirm: ReturnType<typeof useConfirm> | null = null;
   try {
     confirm = useConfirm();
@@ -77,7 +81,11 @@ export function useCloseConfirm() {
     close: () => void | Promise<void>,
     options: CloseConfirmOptions = {},
   ): Promise<boolean> {
-    return confirmReasons(store.reasonsFor(scopes), close, options);
+    return confirmReasons(
+      useCloseGuardsStore().reasonsFor(scopes),
+      close,
+      options,
+    );
   };
 
   async function confirmReasons(
@@ -128,5 +136,37 @@ export function useDisconnectConfirm() {
       header: "Disconnect with unsaved work?",
       acceptLabel: "Disconnect",
     });
+  };
+}
+
+// Confirms before signing out while any connection holds guarded work.
+export function useSignOutConfirm() {
+  const store = useCloseGuardsStore();
+  const confirmClose = useCloseConfirm();
+  return function confirmSignOut(
+    signOut: () => void | Promise<void>,
+  ): Promise<boolean> {
+    return confirmClose(Object.keys(store.reasons), signOut, {
+      header: "Sign out with unsaved work?",
+      acceptLabel: "Sign out",
+    });
+  };
+}
+
+// Opens a dock dialog, asking first when it would replace a guarded one.
+export function useDialogOpener() {
+  const confirmClose = useCloseConfirm();
+  return function openDialog(
+    connectionId: string,
+    item: DockItem,
+  ): Promise<boolean> {
+    const dock = useDockStore();
+    if (!dock.state(connectionId).dialog) {
+      dock.openDialog(connectionId, item);
+      return Promise.resolve(true);
+    }
+    return confirmClose(closeScope("dialog", connectionId, "dialog"), () =>
+      dock.openDialog(connectionId, item),
+    );
   };
 }
