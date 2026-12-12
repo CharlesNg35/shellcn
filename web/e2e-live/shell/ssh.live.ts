@@ -42,3 +42,45 @@ test("ssh: keystrokes typed while the terminal is connecting reach the shell", a
   release();
   await terminalShows(page, "early-25");
 });
+
+test("ssh: an oversized paste while connecting is discarded whole", async ({
+  page,
+  connectLive,
+}) => {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/api/connections/*/tickets", async (route) => {
+    await held;
+    await route.continue();
+  });
+  await connectLive("ssh");
+  const terminal = page.getByRole("application", { name: "Terminal session" });
+  await expect(terminal).toBeVisible({ timeout: 30_000 });
+  await terminal.click();
+  await page.keyboard.type("echo spliced-");
+  await terminal
+    .locator("textarea")
+    .evaluate((el, text) => {
+      const data = new DataTransfer();
+      data.setData("text/plain", text);
+      el.dispatchEvent(
+        new ClipboardEvent("paste", {
+          clipboardData: data,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    }, "x".repeat(5000));
+  await page.keyboard.type("$((6*6))");
+  await page.keyboard.press("Enter");
+  const notice = page.getByRole("alert").filter({
+    hasText: "Input discarded while connecting",
+  });
+  await expect(notice).toBeVisible();
+  release();
+  await expect(notice).toBeHidden({ timeout: 30_000 });
+  await terminal.click();
+  await page.keyboard.type("echo after-$((3+4))");
+  await page.keyboard.press("Enter");
+  await terminalShows(page, "after-7");
+});
