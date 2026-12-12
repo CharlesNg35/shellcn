@@ -41,3 +41,20 @@ it("announces recording start, save and failure", async () => {
   );
   expect(notify.success).toHaveBeenCalledTimes(1);
 });
+
+it("says how much was kept when the size cap ended the recording", async () => {
+  const recording = ref(true);
+  const failed = ref(false);
+  const truncatedAt = ref<number | null>(null);
+  useRecordingFeedback(recording, failed, truncatedAt);
+  notify.success.mockClear();
+
+  truncatedAt.value = 3 * 1024 * 1024 * 1024;
+  recording.value = false;
+  await nextTick();
+  expect(notify.warn).toHaveBeenCalledWith(
+    "Recording limit reached",
+    expect.stringContaining("Saved up to 3.0 GB"),
+  );
+  expect(notify.success).not.toHaveBeenCalled();
+});

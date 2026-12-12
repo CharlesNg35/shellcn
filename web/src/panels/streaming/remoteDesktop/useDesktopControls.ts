@@ -16,6 +16,8 @@ interface Options {
   config: Ref<Partial<RemoteDesktopPanelConfig> | undefined>;
   session: () => RemoteDesktopSession | null;
   ready: Ref<boolean>;
+  // The connection is view only at the gateway; the toggle cannot lift it.
+  enforcedViewOnly: () => boolean;
   onEscape: () => void;
 }
 
@@ -26,6 +28,13 @@ export function useDesktopControls(opts: Options) {
   const canResize = computed(() => Boolean(opts.config.value?.resize));
   const syncsClipboard = computed(() => Boolean(opts.config.value?.clipboard));
   const prefs = useDesktopPreferences(canResize);
+  const viewOnlyLocked = computed(() => opts.enforcedViewOnly());
+  const viewOnly = computed<boolean>({
+    get: () => viewOnlyLocked.value || prefs.viewOnly.value,
+    set(on) {
+      if (!viewOnlyLocked.value) prefs.viewOnly.value = on;
+    },
+  });
   const clipboardSync = useLocalStorage<Record<string, boolean>>(
     "shellcn.desktop.clipboard-sync",
     {},
@@ -55,10 +64,10 @@ export function useDesktopControls(opts: Options) {
     if (!session) return;
     session.setScaleMode(prefs.scaleMode.value);
     session.setQuality(prefs.quality.value);
-    session.setViewOnly(prefs.viewOnly.value);
+    session.setViewOnly(viewOnly.value);
   }
 
-  watch([prefs.scaleMode, prefs.quality, prefs.viewOnly], () => apply(), {
+  watch([prefs.scaleMode, prefs.quality, viewOnly], () => apply(), {
     flush: "post",
   });
 
@@ -80,6 +89,8 @@ export function useDesktopControls(opts: Options) {
 
   return {
     ...prefs,
+    viewOnly,
+    viewOnlyLocked,
     canResize,
     syncsClipboard,
     autoSyncClipboard,

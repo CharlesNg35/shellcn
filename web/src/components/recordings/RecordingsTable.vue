@@ -3,6 +3,7 @@ import { computed, ref } from "vue";
 import DataTable from "primevue/datatable";
 import Column from "primevue/column";
 import Button from "primevue/button";
+import Tag from "primevue/tag";
 import { ApiError } from "@/api/client";
 import { recordingsApi } from "@/api/recordings";
 import { useAuthStore } from "@/stores/auth";
@@ -167,6 +168,13 @@ function formatTime(iso: string): string {
           :class="statusSeverity[(data as RecordingSummary).status]"
           >{{ (data as RecordingSummary).status }}</span
         >
+        <Tag
+          v-if="(data as RecordingSummary).truncated"
+          class="ml-2"
+          value="Truncated"
+          severity="warn"
+          aria-label="Truncated: saved up to the recording size limit"
+        />
       </template>
     </Column>
     <Column header="" :pt="{ bodyCell: 'text-right' }">

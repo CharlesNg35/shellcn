@@ -869,8 +869,13 @@ an `HttpOnly`, `SameSite=Strict` cookie + CSRF token for state-changing HTTP; WS
 signed tickets (§7.4). Over HTTPS the cookie is `__Host-shellcn_session` (Secure,
 `Path=/`, no `Domain`), so a sibling host cannot plant a copy the browser would
 prefer. Every copy of the session cookie on a request is checked: junk copies are
-ignored, and two valid sessions for different users are refused. Optional MFA/TOTP
-for local accounts. v1 ships local accounts; the OIDC interface is present from day
+ignored, and two valid sessions for different users are refused. Every
+state-changing request to `/api` (any method but GET, HEAD and OPTIONS) must come
+from the app's own origin: Go's `http.CrossOriginProtection` checks
+`Sec-Fetch-Site`, or `Origin` against `Host` when the browser sends no
+`Sec-Fetch-Site`, and answers 403 otherwise. This covers endpoints that need no
+CSRF token, such as login, MFA and invitation acceptance, which also refuse a body
+not declared as `application/json`. Optional MFA/TOTP for local accounts. v1 ships local accounts; the OIDC interface is present from day
 one.
 
 ### 9.1.1 Proxied web apps run on their own origin
@@ -917,19 +922,32 @@ Deployment settings (`proxy.*`, env `SHELLCN_PROXY_*`):
   isolated from the app and from each other. The host must match the connection in
   the path, otherwise the request gets 404. This needs a wildcard DNS record and a
   wildcard TLS certificate.
-- **Single proxy origin.** Proxied apps are isolated from the app, but not from
-  each other: every proxied app runs as the same user, so one proxied page can
-  request another connection's proxy paths.
+- **Single proxy origin.** Proxied apps are isolated from the app, but **not from
+  each other**: a page from one connection can fetch or frame another connection's
+  proxied app, because the browser sends that connection's path-scoped proxy
+  cookie for any same-origin request.
 - **Port mode** (no `proxy.origin`). Links use the host the browser used for the app
   and `proxy.addr`'s port, e.g. `https://shellcn.example.com:8082`. A different port
   is a different origin, so storage, service workers and scripts are isolated.
   However, it is the **same site**: cookies are shared across ports. The defences
-  above (`__Host-`, checking every cookie copy, CSRF tokens, the exact-host
-  WebSocket origin check, single-use tickets) are what keep it safe. Use it for
-  single-host or development setups, and expose the extra port.
+  above (`__Host-`, checking every cookie copy, CSRF tokens, the cross-origin check
+  on every state-changing request, the exact-host WebSocket origin check,
+  single-use tickets) keep a proxied page away from the app. Like a single proxy
+  origin, port mode gives **no isolation between connections**: every proxied app
+  shares one origin. Use it for single-host or development setups, and expose the
+  extra port. The server logs a warning at startup unless `proxy.origin` is a
+  wildcard.
 - The proxy origin must be **same-site** with the app (a subdomain of the same
   registrable domain, or the same host), or browsers will not send the
   `SameSite=Strict` proxy cookie inside the embedded panel.
+- **Known limits of same-site hosting.** A proxied page can set many large cookies
+  on the shared site ("cookie bombing"). It cannot replace or read the app session,
+  but it can push requests past a front proxy's header size limit, which then
+  answers 400 until the user clears the site's cookies. A ShellCN user who can open
+  a connection can also hand another user of that same connection a
+  `proxy-auth` link minted by themselves; following it swaps that connection's
+  proxy session to the sender's identity. Both users already reach the same
+  proxied app, and the app session is untouched.
 
 ### 9.2 Authorization & action risk
 
@@ -987,11 +1005,17 @@ included); read/delete are audited separately from the stream route.
   library ever negotiates TLS 1.3, because 1.3 would hide the certificate from the
   guard. A connection's **View only** setting is enforced by the gateway, which
   drops key, pointer, clipboard, scancode, power and resize messages before they
-  reach the target. The toolbar's view-only toggle is only a convenience. Clipboard
-  auto-sync (remote copies written to the local clipboard, the local clipboard sent
-  on focus) is a per-connection browser setting and is **off** by default. Manual
-  send, type and copy always work. A browser-captured recording is capped per chunk
-  (`recordings.max_chunk_bytes`) and in total (`recordings.max_bytes`, 413 beyond it).
+  reach the target. The plugin names that setting in its panel config
+  (`viewOnlyField`), so the toolbar shows a locked **View only** state and disables
+  keys, send and type. Otherwise the toolbar's view-only toggle is a local
+  convenience. Clipboard auto-sync (remote copies written to the local clipboard, the
+  local clipboard sent on focus) is a per-connection browser setting and is **off**
+  by default. Manual send, type and copy work unless the desktop is view only. A
+  browser-captured recording is capped per chunk (`recordings.max_chunk_bytes`) and
+  in total (`recordings.max_bytes`). The chunk that would pass the total cap is
+  refused with 413; the browser then stops capturing and finalizes, so the
+  recording is kept up to the cap, marked **truncated**, and the user is told how
+  much was saved.
 
 ---
 

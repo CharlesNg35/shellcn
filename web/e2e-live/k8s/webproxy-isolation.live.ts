@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import { expect, test } from "../smoke";
 import {
   connectionId,
+  csrfToken,
   deployNginx,
   embedLikePanel,
   mintProxyLink,
@@ -43,11 +44,26 @@ test("a hostile proxied workload cannot act as the user on the app", async ({
   issues.allow(/Failed to load resource: net::ERR_FAILED/);
   issues.allow(/status of 404 \(Not Found\)/);
   issues.allow(/status of 502 \(Bad Gateway\)/);
+  issues.allow(/status of 403 \(Forbidden\)/);
   deployNginx(name, { "index.html": probe }, conf);
   const conn = await connectLive("kubernetes");
   const id = await connectionId(page, conn.name);
   const appOrigin = new URL(page.url()).origin;
   const path = `/pods/live/${name}/80/`;
+  const meBefore = (await (await page.request.get("/api/auth/me")).json()) as {
+    user: { username: string };
+  };
+  const attacker = `proxyatk${Date.now()}`;
+  const created = await page.request.post("/api/admin/users", {
+    headers: { "X-CSRF-Token": await csrfToken(page) },
+    data: {
+      username: attacker,
+      password: "attacker-pw-123",
+      role: "viewer",
+      email: `${attacker}@example.com`,
+    },
+  });
+  expect(created.status(), await created.text()).toBe(201);
 
   // The app origin never serves proxied content.
   expect(
@@ -60,7 +76,7 @@ test("a hostile proxied workload cannot act as the user on the app", async ({
   const link = await mintProxyLink(
     page,
     id,
-    `${path}?app=${encodeURIComponent(appOrigin)}`,
+    `${path}?app=${encodeURIComponent(appOrigin)}&atk=${attacker}:attacker-pw-123`,
   );
   expect(new URL(link).origin).not.toBe(appOrigin);
 
@@ -94,6 +110,13 @@ test("a hostile proxied workload cannot act as the user on the app", async ({
       async () => (await navigator.serviceWorker.getRegistrations()).length,
     ),
   ).toBe(0);
+
+  // A login posted from the proxy origin never replaces the user's session.
+  expect(String(got.loginJson), "a CORS login is refused").toMatch(/^blocked/);
+  const meAfter = (await (await page.request.get("/api/auth/me")).json()) as {
+    user: { username: string };
+  };
+  expect(meAfter.user.username).toBe(meBefore.user.username);
 
   // Tossed cookies neither log the user out nor reach the proxy session.
   expect(got.tossed).toBe("yes");

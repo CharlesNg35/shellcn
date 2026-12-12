@@ -10,8 +10,9 @@ server:
 # Proxied web apps are served from their own origin, never the app's.
 proxy:
   # "https://*.proxy.example.com" gives each connection its own subdomain
-  # (recommended); "https://proxy.example.com" one shared origin. Empty serves
-  # them on proxy.addr's port of the host the browser used for the app.
+  # (recommended). "https://proxy.example.com" gives one shared origin, and empty
+  # serves them on proxy.addr's port of the host the browser used for the app.
+  # Both of those isolate proxied apps from ShellCN but not from each other.
   origin: ""
   # Listener for proxied apps; default is server.addr's port + 1.
   addr: ""

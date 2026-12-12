@@ -38,6 +38,16 @@ type chunkedRec struct {
 	size      int64
 	lastChunk time.Time
 	done      bool
+	// cappedAt is when a chunk first outgrew the size cap; the recording ends
+	// there and keeps everything before it.
+	cappedAt *time.Time
+}
+
+func (cr *chunkedRec) capReached(now time.Time, limit int64) error {
+	if cr.cappedAt == nil {
+		cr.cappedAt = &now
+	}
+	return fmt.Errorf("%w: recording exceeds %d bytes", plugin.ErrTooLarge, limit)
 }
 
 func (cr *chunkedRec) partKey() string { return cr.rec.StorageKey + ".part" }
@@ -114,7 +124,7 @@ func (e *Engine) appendChunk(ctx context.Context, recordingID, userID string, in
 			return fmt.Errorf("%w: replacement must start at chunk 0", plugin.ErrInvalidInput)
 		}
 		if int64(len(data)) > e.maxChunked {
-			return fmt.Errorf("%w: recording exceeds %d bytes", plugin.ErrTooLarge, e.maxChunked)
+			return cr.capReached(e.now(), e.maxChunked)
 		}
 		w, err := e.blobs.Create(ctx, cr.partKey())
 		if err != nil {
@@ -129,6 +139,7 @@ func (e *Engine) appendChunk(ctx context.Context, recordingID, userID string, in
 		}
 		cr.nextIndex = 1
 		cr.size = int64(len(data))
+		cr.cappedAt = nil
 		cr.lastChunk = e.now()
 		e.metrics.AddRecordingBytes(len(data))
 		return nil
@@ -136,8 +147,8 @@ func (e *Engine) appendChunk(ctx context.Context, recordingID, userID string, in
 	if index != cr.nextIndex {
 		return fmt.Errorf("%w: chunk %d out of order (expected %d)", plugin.ErrInvalidInput, index, cr.nextIndex)
 	}
-	if cr.size+int64(len(data)) > e.maxChunked {
-		return fmt.Errorf("%w: recording exceeds %d bytes", plugin.ErrTooLarge, e.maxChunked)
+	if cr.cappedAt != nil || cr.size+int64(len(data)) > e.maxChunked {
+		return cr.capReached(e.now(), e.maxChunked)
 	}
 	if err := e.blobs.Append(ctx, cr.partKey(), data); err != nil {
 		return err
@@ -162,6 +173,10 @@ func (e *Engine) FinalizeChunked(ctx context.Context, recordingID, userID string
 	}
 	if !cr.done {
 		end := e.now()
+		if cr.cappedAt != nil {
+			end = *cr.cappedAt
+			cr.rec.Truncated = true
+		}
 		duration := end.Sub(cr.rec.StartedAt).Milliseconds()
 		size, checksum, err := e.sealWebM(ctx, cr, duration)
 		if err != nil {

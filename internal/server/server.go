@@ -171,9 +171,10 @@ func (s *Server) routes() chi.Router {
 	}
 
 	r.Route("/api", func(api chi.Router) {
+		api.Use(crossOriginGuard())
 		// Login is public and rate-limited per IP.
-		api.With(s.loginRateLimit).Post("/auth/login", s.handleLogin)
-		api.With(s.loginRateLimit).Post("/auth/login/mfa", s.handleLoginMFA)
+		api.With(s.loginRateLimit, requireJSONBody).Post("/auth/login", s.handleLogin)
+		api.With(s.loginRateLimit, requireJSONBody).Post("/auth/login/mfa", s.handleLoginMFA)
 
 		// Agent connect authenticates with its enrollment token.
 		if s.deps.Enrollments != nil && s.deps.Tunnels != nil {
@@ -187,7 +188,7 @@ func (s *Server) routes() chi.Router {
 		// Invitation acceptance is public (the invitee has no session yet).
 		if s.deps.Invitations != nil {
 			api.Get("/invitations/{token}", s.handleInvitationLookup)
-			api.Post("/invitations/{token}/accept", s.handleAcceptInvitation)
+			api.With(requireJSONBody).Post("/invitations/{token}/accept", s.handleAcceptInvitation)
 		}
 
 		api.Group(func(pr chi.Router) {

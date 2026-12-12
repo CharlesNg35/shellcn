@@ -34,6 +34,7 @@ vi.mock("../api/recordings", () => ({
   },
 }));
 
+import { ApiError } from "../api/client";
 import {
   useDesktopRecorder,
   desktopRecordingSupported,
@@ -157,6 +158,34 @@ describe("useDesktopRecorder", () => {
     });
     expect(finalize).toHaveBeenCalledWith("rec1", { keepalive: true });
     expect(rec.recording.value).toBe(false);
+    rec.dispose();
+  });
+
+  it("stops and keeps the recording when the server's size cap is reached", async () => {
+    uploadChunk
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new ApiError(413, "Payload Too Large"));
+    const rec = useDesktopRecorder("c1", { routeId: "vnc.screen" });
+    const canvas = document.createElement("canvas") as HTMLCanvasElement & {
+      captureStream(): MediaStream;
+    };
+
+    expect(await rec.start(canvas)).toBe(true);
+    const mr = instances[0];
+    mr.emit(fakeBlob(10));
+    mr.emit(fakeBlob(20));
+    await flushPromises();
+
+    expect(mr.state).toBe("inactive");
+    expect(rec.recording.value).toBe(false);
+    expect(rec.truncatedAt.value).toBe(10);
+    expect(rec.failed.value).toBe(false);
+    expect(abort).not.toHaveBeenCalled();
+    expect(finalize).toHaveBeenCalledWith("rec1");
+
+    mr.emit(fakeBlob(30));
+    await flushPromises();
+    expect(uploadChunk).toHaveBeenCalledTimes(2);
     rec.dispose();
   });
 });

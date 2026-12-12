@@ -317,6 +317,8 @@ export interface RemoteDesktopPanelConfig {
   resize?: boolean;
   clipboard?: boolean;
   repeaterID?: string;
+  // Boolean connection config field that makes the gateway drop all input.
+  viewOnlyField?: string;
 }
 
 export interface ObjectDetailField {

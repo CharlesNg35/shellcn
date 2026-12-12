@@ -53,6 +53,8 @@ export interface RecordingSummary {
   endedAt?: string;
   durationMs: number;
   size: number;
+  // The capture outgrew the server's size cap and was kept up to it.
+  truncated?: boolean;
 }
 
 export interface RecordingFilters {

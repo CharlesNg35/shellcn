@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"testing"
+	"time"
 
 	"github.com/charlesng35/shellcn/internal/models"
 	"github.com/charlesng35/shellcn/internal/store"
@@ -58,8 +59,9 @@ func TestChunkedRecordingSizeIsCapped(t *testing.T) {
 	if err := e.AppendChunk(ctx, row.ID, "u1", 1, []byte("6789")); !errors.Is(err, plugin.ErrTooLarge) {
 		t.Fatalf("over the cap: want too large, got %v", err)
 	}
-	if err := e.AppendChunk(ctx, row.ID, "u1", 1, []byte("678")); err != nil {
-		t.Fatalf("up to the cap: %v", err)
+	// A later chunk would follow a gap in the stream, so the cap is final.
+	if err := e.AppendChunk(ctx, row.ID, "u1", 1, []byte("6")); !errors.Is(err, plugin.ErrTooLarge) {
+		t.Fatalf("after the cap: want too large, got %v", err)
 	}
 	if err := e.ReplaceChunk(ctx, row.ID, "u1", 0, []byte("123456789")); !errors.Is(err, plugin.ErrTooLarge) {
 		t.Fatalf("oversized replacement: want too large, got %v", err)
@@ -69,6 +71,48 @@ func TestChunkedRecordingSizeIsCapped(t *testing.T) {
 	}
 	if err := e.AppendChunk(ctx, row.ID, "u1", 1, []byte("345678")); err != nil {
 		t.Fatalf("after reset: %v", err)
+	}
+}
+
+func TestChunkedRecordingKeepsEverythingUpToTheCap(t *testing.T) {
+	st := store.NewMemory()
+	blobs, err := NewLocalBlobStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	clock := time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC)
+	e := NewEngine(Options{Store: st.Recordings, Blobs: blobs, MaxChunkedBytes: 8, Now: func() time.Time { return clock }})
+	ctx := context.Background()
+	row, err := e.BeginChunked(ctx, desktopInfo(), plugin.FormatWebMCanvas)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clock = clock.Add(time.Minute)
+	if err := e.AppendChunk(ctx, row.ID, "u1", 0, []byte("AAAAAA")); err != nil {
+		t.Fatal(err)
+	}
+	clock = clock.Add(time.Minute)
+	if err := e.AppendChunk(ctx, row.ID, "u1", 1, []byte("BBBB")); !errors.Is(err, plugin.ErrTooLarge) {
+		t.Fatalf("over the cap: %v", err)
+	}
+	clock = clock.Add(time.Hour)
+	rec, err := e.FinalizeChunked(ctx, row.ID, "u1")
+	if err != nil {
+		t.Fatalf("finalize after the cap: %v", err)
+	}
+	if rec.Status != models.RecordingFinalized || !rec.Truncated || rec.Size != 6 {
+		t.Fatalf("capped recording = status %s truncated %v size %d", rec.Status, rec.Truncated, rec.Size)
+	}
+	if rec.DurationMS != (2 * time.Minute).Milliseconds() {
+		t.Fatalf("duration %dms should end where the cap was reached", rec.DurationMS)
+	}
+	r, err := blobs.Open(ctx, rec.StorageKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = r.Close() }()
+	if b, _ := io.ReadAll(r); string(b) != "AAAAAA" {
+		t.Fatalf("kept %q", b)
 	}
 }
 

@@ -306,6 +306,7 @@ func PanelConfigSchemas() PanelConfigSchemaMap {
 				prop("resize", boolProp()),
 				prop("clipboard", boolProp()),
 				prop("repeaterID", stringProp()),
+				prop("viewOnlyField", stringProp()),
 			),
 		},
 		PanelObjectDetail: {

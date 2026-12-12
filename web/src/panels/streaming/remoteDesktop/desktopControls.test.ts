@@ -184,9 +184,22 @@ describe("noVNC adapter", () => {
 });
 
 describe("remote desktop panel toolbar", () => {
-  async function mountPanel(config = {}) {
+  async function mountPanel(
+    config = {},
+    connectionConfig: Record<string, unknown> = {},
+  ) {
     const pinia = createPinia();
     setActivePinia(pinia);
+    const { useConnectionsStore } = await import("@/stores/connections");
+    useConnectionsStore().connections = [
+      {
+        id: "c1",
+        name: "desk",
+        protocol: "vnc",
+        transport: "direct",
+        config: connectionConfig,
+      } as never,
+    ];
     vi.stubGlobal(
       "fetch",
       vi.fn(
@@ -227,6 +240,22 @@ describe("remote desktop panel toolbar", () => {
     expect(viewOnly.attributes("aria-pressed")).toBe("true");
     w.unmount();
     localStorage.clear();
+  });
+
+  it("locks view-only on when the connection is view only at the gateway", async () => {
+    const { w, rfb } = await mountPanel(
+      { clipboard: true, viewOnlyField: "view_only" },
+      { view_only: true },
+    );
+    expect(rfb.viewOnly).toBe(true);
+    const toggle = w.get('[aria-label="View only, set by the connection"]');
+    expect(toggle.attributes("disabled")).toBeDefined();
+    expect(toggle.attributes("aria-pressed")).toBe("true");
+    expect(w.text()).toContain("View only");
+    expect(
+      w.get('[aria-label="Send special keys"]').attributes("disabled"),
+    ).toBeDefined();
+    w.unmount();
   });
 
   it("hands keyboard focus to the remote session when the viewport is tabbed to", async () => {

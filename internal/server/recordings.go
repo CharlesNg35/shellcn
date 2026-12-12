@@ -40,6 +40,7 @@ type recordingDTO struct {
 	EndedAt        *time.Time `json:"endedAt,omitempty"`
 	DurationMS     int64      `json:"durationMs"`
 	Size           int64      `json:"size"`
+	Truncated      bool       `json:"truncated,omitempty"`
 }
 
 func toRecordingDTO(r models.Recording) recordingDTO {
@@ -48,6 +49,7 @@ func toRecordingDTO(r models.Recording) recordingDTO {
 		ConnectionID: r.ConnectionID, ConnectionName: r.ConnectionName, Protocol: r.Protocol,
 		Class: r.Class, Format: r.Format, Authoritative: r.Authoritative, Status: string(r.Status),
 		Title: r.Title, StartedAt: r.StartedAt, EndedAt: r.EndedAt, DurationMS: r.DurationMS, Size: r.Size,
+		Truncated: r.Truncated,
 	}
 }
 

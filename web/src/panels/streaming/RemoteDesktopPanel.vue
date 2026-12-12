@@ -12,6 +12,7 @@ import Button from "primevue/button";
 import { prepareStream, resolveParams } from "@/api/dataSource";
 import { registerConnectionCleanup } from "@/stores/connectionCleanup";
 import { useLiveBudgetStore } from "@/stores/liveBudget";
+import { useConnectionsStore } from "@/stores/connections";
 import { EVICTED_REASON } from "@/stores/streamChannels";
 import { usePanelActive, usePanelLive } from "@/composables/panelLifecycle";
 import {
@@ -61,6 +62,12 @@ const budgetKey = `desktop:${props.connectionId}:${useId()}`;
 const remoteConfig = computed(
   () => props.config as Partial<RemoteDesktopPanelConfig> | undefined,
 );
+const connections = useConnectionsStore();
+const enforcedViewOnly = computed(() => {
+  const field = remoteConfig.value?.viewOnlyField;
+  if (!field) return false;
+  return connections.byId(props.connectionId)?.config?.[field] === true;
+});
 const controls = useDesktopControls({
   connectionId: () => props.connectionId,
   root,
@@ -68,6 +75,7 @@ const controls = useDesktopControls({
   config: remoteConfig,
   session: () => remoteSession,
   ready: loaded,
+  enforcedViewOnly: () => enforcedViewOnly.value,
   onEscape: () => toolbar.value?.focusFirst(),
 });
 
@@ -98,7 +106,7 @@ const streamRef = computed(() => ({
 }));
 
 const recorder = useDesktopRecorder(props.connectionId, streamRef);
-useRecordingFeedback(recorder.recording, recorder.failed);
+useRecordingFeedback(recorder.recording, recorder.failed, recorder.truncatedAt);
 
 function findCanvas():
   | (HTMLCanvasElement & { captureStream(): MediaStream })
@@ -324,6 +332,7 @@ onUnmounted(() => {
       v-model:view-only="controls.viewOnly.value"
       v-model:clipboard-text="controls.clipboardText.value"
       v-model:auto-sync-clipboard="controls.autoSyncClipboard.value"
+      :view-only-locked="controls.viewOnlyLocked.value"
       :ready="loaded"
       :can-resize="controls.canResize.value"
       :syncs-clipboard="controls.syncsClipboard.value"

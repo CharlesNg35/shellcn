@@ -90,7 +90,7 @@ func Serve(w http.ResponseWriter, r *http.Request, o Options) {
 			req.Host = o.Base.Host
 			StripGatewayCookies(req.Header)
 			req.Header.Set("Accept-Encoding", "identity")
-			req.Header.Set("X-Forwarded-Host", r.Host)
+			req.Header.Set("X-Forwarded-Host", ClientHost(r))
 			req.Header.Set("X-Forwarded-Prefix", o.PublicPrefix)
 			req.Header.Set("X-Forwarded-Proto", ClientProto(r))
 			req.Header.Set("X-Forwarded-Uri", r.URL.RequestURI())
@@ -674,7 +674,7 @@ func headInsertIndex(html string) int {
 func jsString(s string) string { return strconv.Quote(s) }
 
 func forwardedHeader(r *http.Request) string {
-	parts := []string{"host=" + quoteForwardedValue(r.Host), "proto=" + quoteForwardedValue(ClientProto(r))}
+	parts := []string{"host=" + quoteForwardedValue(ClientHost(r)), "proto=" + quoteForwardedValue(ClientProto(r))}
 	if ip := ClientIP(r); ip != "" {
 		parts = append(parts, "for="+quoteForwardedValue(ip))
 	}

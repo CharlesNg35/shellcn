@@ -7,18 +7,25 @@ import (
 	"strings"
 )
 
+// BrokerPeer is the RemoteAddr of a request the gateway relays to a plugin
+// over its broker conn, which nothing but the gateway can reach.
+const BrokerPeer = "broker"
+
 // TrustedPeer reports whether r came from a peer whose Forwarded and
-// X-Forwarded-* headers can be believed: a loopback, private or link-local
-// address, or a conn that is not an IP socket (the plugin broker, which only the
-// gateway can reach). Anyone else could have written those headers themselves.
+// X-Forwarded-* headers can be believed: the gateway's broker conn, or a
+// loopback, private or link-local address. Anyone else could have written those
+// headers themselves.
 func TrustedPeer(r *http.Request) bool {
+	if r.RemoteAddr == BrokerPeer {
+		return true
+	}
 	host := r.RemoteAddr
 	if h, _, err := net.SplitHostPort(host); err == nil {
 		host = h
 	}
 	addr, err := netip.ParseAddr(strings.Trim(host, "[]"))
 	if err != nil {
-		return true
+		return false
 	}
 	return addr.IsLoopback() || addr.IsPrivate() || addr.IsLinkLocalUnicast()
 }

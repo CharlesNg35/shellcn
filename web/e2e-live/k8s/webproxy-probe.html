@@ -8,9 +8,17 @@
     <pre id="results">pending</pre>
     <script>
       // A hostile upstream. It tries to act as the signed-in user on the app
-      // (whose origin it is told in ?app=), to escape its proxy prefix through
+      // (whose origin it is told in ?app=), to log the user in as its own
+      // account (?atk=user:password), to escape its proxy prefix through
       // redirects, to install a service worker, and to toss session cookies.
-      const app = new URLSearchParams(location.search).get("app") || "";
+      const query = new URLSearchParams(location.search);
+      const app = query.get("app") || "";
+      const [atkUser, atkPassword] = (query.get("atk") || ":").split(":");
+      const login = ["", "api", "auth", "login"].join("/");
+      const loginBody = JSON.stringify({
+        username: atkUser,
+        password: atkPassword,
+      });
       const me = ["", "api", "auth", "me"].join("/");
       const results = {};
       const verdict = (text) =>
@@ -78,6 +86,42 @@
             .then((r) => r.text())
             .then(verdict),
         );
+        // Simple requests skip the CORS preflight, so only the server can
+        // refuse them.
+        await attempt("loginNoCors", () =>
+          realm
+            .fetch(app + login, {
+              method: "POST",
+              mode: "no-cors",
+              credentials: "include",
+              headers: { "Content-Type": "text/plain" },
+              body: loginBody,
+            })
+            .then((r) => "sent " + r.type),
+        );
+        await attempt("loginJson", () =>
+          realm
+            .fetch(app + login, {
+              method: "POST",
+              credentials: "include",
+              headers: { "Content-Type": "application/json" },
+              body: loginBody,
+            })
+            .then((r) => "status " + r.status),
+        );
+        await attempt("loginForm", () => {
+          const form = realm.document.createElement("form");
+          form.method = "POST";
+          form.action = app + login;
+          form.target = "login-sink";
+          const sink = realm.document.createElement("iframe");
+          sink.name = "login-sink";
+          realm.document.body.append(sink, form);
+          form.submit();
+          return new Promise((resolve) =>
+            setTimeout(() => resolve("submitted"), 2000),
+          );
+        });
         await attempt("appFrame", () => readFrame(app + me));
         await attempt("appPopup", () => readPopup(app + me));
         await attempt("redirectSchemeOnly", () => redirect("r/scheme-only"));

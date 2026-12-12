@@ -329,6 +329,9 @@ func run(logger *slog.Logger, cfg *config.Config, dev bool) error {
 	if err != nil {
 		return err
 	}
+	if proxyOrigin == nil || !proxyOrigin.Wildcard {
+		logger.Warn("proxied web apps share one origin, so a page from one connection can read another connection's proxied app; set proxy.origin to a wildcard such as https://*.proxy.example.com to isolate them")
+	}
 	proxyAddr, err := cfg.Proxy.ListenAddr(cfg.Server.Addr)
 	if err != nil {
 		return err

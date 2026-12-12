@@ -498,6 +498,9 @@ func (h *harness) do(t *testing.T, method, path, userID string, body io.Reader) 
 	if err != nil {
 		t.Fatal(err)
 	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
 	if userID != "" {
 		sess := h.sessions[userID]
 		req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: sess.ID})

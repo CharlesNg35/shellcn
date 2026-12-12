@@ -1,4 +1,5 @@
 import { ref, toValue, type MaybeRefOrGetter } from "vue";
+import { ApiError } from "../api/client";
 import { recordingsApi, type StreamRef } from "../api/recordings";
 
 const MIME = "video/webm";
@@ -127,6 +128,9 @@ export function useDesktopRecorder(
 ) {
   const recording = ref(false);
   const failed = ref(false);
+  // Bytes kept when the server's size cap ended the recording early; null
+  // while the recording is within the cap.
+  const truncatedAt = ref<number | null>(null);
   let recorder: MediaRecorder | null = null;
   let stream: MediaStream | null = null;
   let compositorStop: (() => void) | null = null;
@@ -136,7 +140,19 @@ export function useDesktopRecorder(
   let stopped: Promise<void> = Promise.resolve();
   let resolveStopped: (() => void) | null = null;
   let uploadFailed = false;
+  let capped = false;
+  let uploadedBytes = 0;
   let keepalive = false;
+
+  // The server refuses chunks past its size cap. Everything before that chunk
+  // is a playable WebM, so stop capturing and finalize it instead of
+  // discarding the whole recording.
+  function reachCap(): void {
+    if (capped) return;
+    capped = true;
+    truncatedAt.value = uploadedBytes;
+    if (recorder && recorder.state !== "inactive") recorder.stop();
+  }
 
   // Release the captured stream so the browser stops the capture track and the
   // compositor loop; MediaRecorder.stop() alone leaves both live.
@@ -171,6 +187,9 @@ export function useDesktopRecorder(
         resolveStopped = resolve;
       });
       uploadFailed = false;
+      capped = false;
+      uploadedBytes = 0;
+      truncatedAt.value = null;
       keepalive = false;
       // The compositor's draw loop forces a frame per tick, so an idle desktop
       // still produces chunks.
@@ -183,19 +202,25 @@ export function useDesktopRecorder(
       }
       recorder = new MediaRecorder(stream, { mimeType: MIME });
       recorder.ondataavailable = (e: BlobEvent) => {
-        if (uploadFailed) return;
+        if (uploadFailed || capped) return;
         if (e.data && e.data.size > 0) {
           const i = index++;
           chain = chain
             .then(async () => {
+              if (uploadFailed || capped) return;
               await recordingsApi.uploadChunk(
                 recordingID,
                 i,
                 e.data,
                 keepalive ? { keepalive: true } : undefined,
               );
+              uploadedBytes += e.data.size;
             })
-            .catch(() => {
+            .catch((err: unknown) => {
+              if (err instanceof ApiError && err.status === 413) {
+                reachCap();
+                return;
+              }
               uploadFailed = true;
               failed.value = true;
             });
@@ -283,5 +308,5 @@ export function useDesktopRecorder(
     void stop();
   }
 
-  return { recording, failed, start, stop, dispose };
+  return { recording, failed, truncatedAt, start, stop, dispose };
 }

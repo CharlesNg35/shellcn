@@ -21,6 +21,7 @@ const props = defineProps<{
   remoteText: string;
   clipboardError: string | null;
   fullscreen: boolean;
+  viewOnlyLocked?: boolean;
 }>();
 const emit = defineEmits<{
   combo: [combo: KeyCombo];
@@ -159,8 +160,15 @@ function focusFirst(): void {
           variant="text"
           :severity="viewOnly ? 'warn' : 'secondary'"
           :aria-pressed="viewOnly"
-          :disabled="!ready"
-          aria-label="View only"
+          :disabled="!ready || viewOnlyLocked"
+          :aria-label="
+            viewOnlyLocked ? 'View only, set by the connection' : 'View only'
+          "
+          :title="
+            viewOnlyLocked
+              ? 'This connection is view only: the gateway drops all input.'
+              : undefined
+          "
           @click="viewOnly = !viewOnly"
         >
           <AppIcon
