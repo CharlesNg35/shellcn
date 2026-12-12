@@ -2103,6 +2103,46 @@ describe("streaming stub panels", () => {
     w.unmount();
   });
 
+  it("searches by whole word or regex and flags an invalid pattern", async () => {
+    const w = mount(TerminalPanel, {
+      props: { ...props, config: { search: true } },
+    });
+    await flushPromises();
+    await w.find('[aria-label="Search terminal"]').trigger("click");
+    await flushPromises();
+    const search = mockSearch.instances[0];
+
+    await w.get('button[aria-label="Match whole word"]').trigger("click");
+    await w.get('[aria-label="Find in terminal"]').setValue("err");
+    expect(search.findNext).toHaveBeenLastCalledWith(
+      "err",
+      expect.objectContaining({ wholeWord: true, regex: false }),
+    );
+    expect(
+      w.get('button[aria-label="Match whole word"]').attributes("aria-pressed"),
+    ).toBe("true");
+
+    await w.get('button[aria-label="Use regular expression"]').trigger("click");
+    await w.get('[aria-label="Find in terminal"]').setValue("err(or");
+    expect(search.findNext).not.toHaveBeenCalledWith(
+      "err(or",
+      expect.anything(),
+    );
+    expect(w.get('[data-test="terminal-search-count"]').text()).toBe(
+      "Invalid pattern",
+    );
+    expect(
+      w.get('[aria-label="Find in terminal"]').attributes("aria-invalid"),
+    ).toBe("true");
+
+    await w.get('[aria-label="Find in terminal"]').setValue("err(or)?");
+    expect(search.findNext).toHaveBeenLastCalledWith(
+      "err(or)?",
+      expect.objectContaining({ wholeWord: true, regex: true }),
+    );
+    w.unmount();
+  });
+
   it("uses CodeMirror instead of the textarea fallback when the loader succeeds", async () => {
     const w = mount(QueryEditorPanel, { props });
     await flushPromises();

@@ -4,19 +4,28 @@ import Button from "primevue/button";
 import InputText from "primevue/inputtext";
 import Tooltip from "primevue/tooltip";
 import AppIcon from "@/components/AppIcon.vue";
-import type { SearchMatches } from "./useTerminalSearch";
+import type { SearchMatches, SearchOptions } from "./useTerminalSearch";
 
 const query = defineModel<string>("query", { required: true });
-const caseSensitive = defineModel<boolean>("caseSensitive", {
-  required: true,
-});
-const props = defineProps<{ matches: SearchMatches }>();
+const options = defineModel<SearchOptions>("options", { required: true });
+const props = defineProps<{ matches: SearchMatches; invalid: boolean }>();
 const emit = defineEmits<{ next: []; previous: []; close: [] }>();
 const vTooltip = Tooltip;
 
 const input = ref<{ $el: HTMLElement } | null>(null);
+const toggles: { key: keyof SearchOptions; label: string; icon: string }[] = [
+  { key: "caseSensitive", label: "Match case", icon: "case-sensitive" },
+  { key: "wholeWord", label: "Match whole word", icon: "whole-word" },
+  { key: "regex", label: "Use regular expression", icon: "regex" },
+];
+
+function toggle(key: keyof SearchOptions): void {
+  options.value = { ...options.value, [key]: !options.value[key] };
+}
+
 const summary = computed(() => {
   if (!query.value) return "";
+  if (props.invalid) return "Invalid pattern";
   const { current, total } = props.matches;
   return total ? `${current} of ${total}` : "No results";
 });
@@ -48,36 +57,45 @@ defineExpose({ focus });
       v-model="query"
       placeholder="Find"
       aria-label="Find in terminal"
+      :invalid="invalid"
+      :aria-invalid="invalid || undefined"
       :pt="{ root: 'h-7 w-44 max-w-full min-w-0 text-xs' }"
       @keydown.enter.exact.prevent="emit('next')"
       @keydown.shift.enter.prevent="emit('previous')"
       @keydown.esc.prevent="emit('close')"
     />
     <span
-      class="min-w-16 px-1 text-center text-[11px] text-surface-500 tabular-nums dark:text-surface-400"
+      :class="[
+        'min-w-16 px-1 text-center text-[11px] tabular-nums',
+        invalid
+          ? 'text-red-600 dark:text-red-400'
+          : 'text-surface-500 dark:text-surface-400',
+      ]"
       role="status"
       aria-live="polite"
       data-test="terminal-search-count"
       >{{ summary }}</span
     >
     <Button
-      v-tooltip.bottom="'Match case'"
+      v-for="option in toggles"
+      :key="option.key"
+      v-tooltip.bottom="option.label"
       type="button"
       text
       severity="secondary"
-      aria-label="Match case"
-      :aria-pressed="caseSensitive"
+      :aria-label="option.label"
+      :aria-pressed="options[option.key]"
       :pt="{
         root: [
           iconButton,
-          caseSensitive
+          options[option.key]
             ? 'bg-primary-100 text-primary-700 dark:bg-primary-900/50 dark:text-primary-200'
             : '',
         ],
       }"
-      @click="caseSensitive = !caseSensitive"
+      @click="toggle(option.key)"
     >
-      <AppIcon :icon="{ type: 'lucide', value: 'case-sensitive' }" :size="15" />
+      <AppIcon :icon="{ type: 'lucide', value: option.icon }" :size="15" />
     </Button>
     <Button
       v-tooltip.bottom="'Previous match (Shift+Enter)'"

@@ -1,4 +1,11 @@
-import { onBeforeUnmount, ref, watch, type Ref, type ShallowRef } from "vue";
+import {
+  computed,
+  onBeforeUnmount,
+  ref,
+  watch,
+  type Ref,
+  type ShallowRef,
+} from "vue";
 import type { IDisposable, Terminal } from "@xterm/xterm";
 import type { SearchAddon } from "@xterm/addon-search";
 import { searchDecorations } from "./themes";
@@ -6,6 +13,21 @@ import { searchDecorations } from "./themes";
 export interface SearchMatches {
   current: number;
   total: number;
+}
+
+export interface SearchOptions {
+  caseSensitive: boolean;
+  wholeWord: boolean;
+  regex: boolean;
+}
+
+function isValidPattern(query: string): boolean {
+  try {
+    new RegExp(query);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 // Scrollback search over xterm's SearchAddon, loaded on first use. Results are
@@ -16,7 +38,14 @@ export function useTerminalSearch(
 ) {
   const open = ref(false);
   const query = ref("");
-  const caseSensitive = ref(false);
+  const options = ref<SearchOptions>({
+    caseSensitive: false,
+    wholeWord: false,
+    regex: false,
+  });
+  const invalid = computed(
+    () => options.value.regex && !!query.value && !isValidPattern(query.value),
+  );
   const matches = ref<SearchMatches>({ current: 0, total: 0 });
   let addon: SearchAddon | null = null;
   let owner: Terminal | null = null;
@@ -43,14 +72,14 @@ export function useTerminalSearch(
 
   function find(forward: boolean, incremental = false): void {
     if (!addon) return;
-    if (!query.value) {
+    if (!query.value || invalid.value) {
       addon.clearDecorations();
       matches.value = { current: 0, total: 0 };
       return;
     }
     const opts = {
+      ...options.value,
       decorations: searchDecorations(dark.value),
-      caseSensitive: caseSensitive.value,
       incremental,
     };
     if (forward) addon.findNext(query.value, opts);
@@ -72,7 +101,7 @@ export function useTerminalSearch(
     matches.value = { current: 0, total: 0 };
   }
 
-  watch([query, caseSensitive], () => {
+  watch([query, options], () => {
     if (open.value) find(true, true);
   });
   watch(dark, () => {
@@ -88,7 +117,8 @@ export function useTerminalSearch(
   return {
     open,
     query,
-    caseSensitive,
+    options,
+    invalid,
     matches,
     show,
     hide,
