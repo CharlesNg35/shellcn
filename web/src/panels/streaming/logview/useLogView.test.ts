@@ -6,7 +6,9 @@ import { parseLogLine, type LogLine } from "./logLine";
 
 function setup(initial: string[] = []) {
   let seq = 0;
-  const lines = shallowRef<LogLine[]>(initial.map((t) => parseLogLine(seq++, t)));
+  const lines = shallowRef<LogLine[]>(
+    initial.map((t) => parseLogLine(seq++, t)),
+  );
   const matcher = shallowRef(
     buildMatcher({ text: "", regex: false, caseSensitive: false, levels: [] }),
   );
@@ -18,7 +20,10 @@ function setup(initial: string[] = []) {
     following,
     view,
     push(...texts: string[]) {
-      lines.value = [...lines.value, ...texts.map((t) => parseLogLine(seq++, t))];
+      lines.value = [
+        ...lines.value,
+        ...texts.map((t) => parseLogLine(seq++, t)),
+      ];
     },
     roll(keep: number) {
       lines.value = lines.value.slice(-keep);

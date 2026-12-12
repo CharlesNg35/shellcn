@@ -63,7 +63,6 @@ const status = computed(() => {
   if (!props.filtering) return `${props.totalCount.toLocaleString()} lines`;
   return `${props.matchCount.toLocaleString()} of ${props.totalCount.toLocaleString()} lines`;
 });
-
 </script>
 
 <template>
@@ -97,7 +96,10 @@ const status = computed(() => {
         @click="caseSensitive = !caseSensitive"
       >
         <template #icon>
-          <AppIcon :icon="{ type: 'lucide', value: 'case-sensitive' }" :size="15" />
+          <AppIcon
+            :icon="{ type: 'lucide', value: 'case-sensitive' }"
+            :size="15"
+          />
         </template>
       </Button>
       <Button
@@ -123,7 +125,11 @@ const status = computed(() => {
       option-value="value"
       multiple
       aria-label="Filter by level"
-      :pt="{ pcToggleButton: { root: { class: 'w-auto px-1.5 text-[11px] font-semibold' } } }"
+      :pt="{
+        pcToggleButton: {
+          root: { class: 'w-auto px-1.5 text-[11px] font-semibold' },
+        },
+      }"
     >
       <template #option="{ option }">
         <span :title="option.title">{{ option.label }}</span>
@@ -216,12 +222,7 @@ const status = computed(() => {
           <AppIcon :icon="{ type: 'lucide', value: 'download' }" :size="15" />
         </template>
       </Button>
-      <Menu
-        :id="menuId"
-        ref="downloadMenu"
-        :model="downloadItems"
-        popup
-      />
+      <Menu :id="menuId" ref="downloadMenu" :model="downloadItems" popup />
     </div>
   </div>
 </template>

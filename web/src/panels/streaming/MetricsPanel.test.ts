@@ -1,7 +1,10 @@
 import { describe, it, expect, beforeEach } from "vitest";
-import { mount } from "@vue/test-utils";
+import { flushPromises, mount } from "@vue/test-utils";
+import { h } from "vue";
 import { createPinia, setActivePinia } from "pinia";
 import MetricsPanel from "./MetricsPanel.vue";
+import type { ChartSeries } from "./metrics/seriesBuffer";
+import { nextAnimationFrame } from "@/test/animationFrame";
 
 beforeEach(() => setActivePinia(createPinia()));
 
@@ -69,11 +72,17 @@ describe("MetricsPanel", () => {
     expect(w.text()).not.toContain("No metrics configured.");
   });
 
-  it("passes series units into chart labels", async () => {
+  it("aligns series on sample time with gaps for missing values", async () => {
+    let received: ChartSeries[] = [];
     const w = mount(MetricsPanel, {
       props: {
         connectionId: "c1",
-        config: { series: [{ key: "net", label: "Net in", unit: "bytes/s" }] },
+        config: {
+          series: [
+            { key: "rx", label: "Net in", unit: "bytes/s", warnAt: 1e6 },
+            { key: "cpu", label: "CPU", unit: "%" },
+          ],
+        },
       },
       global: {
         stubs: {
@@ -81,17 +90,38 @@ describe("MetricsPanel", () => {
           StatCard: true,
           GaugeChart: true,
           SeriesChart: {
-            props: ["series"],
-            template: '<div class="series">{{ series[0].label }}</div>',
+            props: ["series", "from", "to"],
+            setup(props: { series: ChartSeries[] }) {
+              return () => {
+                received = props.series;
+                return h("div", { class: "series" });
+              };
+            },
           },
         },
       },
     });
 
     const vm = w.vm as unknown as { onFrame: (raw: string) => void };
-    vm.onFrame('{"net":2048}');
-    await w.vm.$nextTick();
+    vm.onFrame('{"ts":1765000001000,"rx":2048}');
+    vm.onFrame('{"ts":1765000002000,"rx":4096,"cpu":12}');
+    vm.onFrame('{"ts":1765000002000,"rx":1,"cpu":1}');
+    vm.onFrame(
+      '{"ts":1765000003000,"metricsAvailable":false,"message":"agent down"}',
+    );
+    await nextAnimationFrame();
+    await flushPromises();
 
-    expect(w.text()).toContain("Net in (bytes/s)");
+    expect(received.map((s) => [s.label, s.unit, s.warnAt])).toEqual([
+      ["Net in", "bytes/s", 1e6],
+      ["CPU", "%", undefined],
+    ]);
+    expect(received[0].data).toEqual([
+      { x: 1765000001000, y: 2048 },
+      { x: 1765000002000, y: 4096 },
+      { x: 1765000003000, y: null },
+    ]);
+    expect(received[1].data.map((p) => p.y)).toEqual([null, 12, null]);
+    expect(w.text()).toContain("agent down");
   });
 });

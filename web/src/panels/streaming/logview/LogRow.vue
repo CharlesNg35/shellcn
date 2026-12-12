@@ -29,7 +29,9 @@ const time = computed(() =>
   props.line.ts !== undefined ? formatLogTime(props.line.ts) : "",
 );
 
-function segmentStyle(segment: AnsiSegment): Record<string, string> | undefined {
+function segmentStyle(
+  segment: AnsiSegment,
+): Record<string, string> | undefined {
   if (!segment.fg && !segment.bg) return undefined;
   const style: Record<string, string> = {};
   if (segment.fg) style.color = segment.fg;

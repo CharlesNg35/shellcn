@@ -80,7 +80,9 @@ describe("ansi", () => {
   });
 
   it("drops non-color escape sequences", () => {
-    expect(stripAnsi("\u001b[2K\u001b[1Gdone\u001b]0;title\u0007")).toBe("done");
+    expect(stripAnsi("\u001b[2K\u001b[1Gdone\u001b]0;title\u0007")).toBe(
+      "done",
+    );
   });
 });
 
@@ -182,7 +184,9 @@ describe("highlight", () => {
 describe("download helpers", () => {
   it("names the file after the resource and the time", () => {
     const at = new Date(2026, 11, 12, 9, 5, 7);
-    expect(logFileName("my app/web 1", at)).toBe("my-app-web-1-20261212-090507.log");
+    expect(logFileName("my app/web 1", at)).toBe(
+      "my-app-web-1-20261212-090507.log",
+    );
     expect(logFileName(undefined, at)).toBe("logs-20261212-090507.log");
   });
 
@@ -198,9 +202,15 @@ describe("download helpers", () => {
 describe("formatLogTime", () => {
   it("shows only the time today and adds the date otherwise", () => {
     const now = new Date(2026, 11, 12, 12, 0, 0);
-    const today = formatLogTime(new Date(2026, 11, 12, 9, 5, 7, 42).getTime(), now);
+    const today = formatLogTime(
+      new Date(2026, 11, 12, 9, 5, 7, 42).getTime(),
+      now,
+    );
     expect(today).toMatch(/09.05.07.042/);
-    const earlier = formatLogTime(new Date(2026, 11, 10, 9, 5, 7).getTime(), now);
+    const earlier = formatLogTime(
+      new Date(2026, 11, 10, 9, 5, 7).getTime(),
+      now,
+    );
     expect(earlier.length).toBeGreaterThan(today.length);
   });
 });

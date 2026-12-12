@@ -75,7 +75,8 @@ let lastTop = 0;
 function onScroll(): void {
   const el = scrollEl.value;
   if (!el) return;
-  const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight <= BOTTOM_SLOP;
+  const atBottom =
+    el.scrollHeight - el.scrollTop - el.clientHeight <= BOTTOM_SLOP;
   const movedUp = el.scrollTop < lastTop;
   lastTop = el.scrollTop;
   if (performance.now() > userScrollUntil) return;

@@ -1,9 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import {
-  formatBytes,
-  formatDurationSeconds,
-} from "../../specialized/objectDetailFormat";
+import { formatMetric } from "./units";
 
 const props = defineProps<{
   label: string;
@@ -11,24 +8,7 @@ const props = defineProps<{
   unit?: string;
 }>();
 
-function formatNumber(value: number): string {
-  if (Number.isInteger(value)) return String(value);
-  if (Math.abs(value) < 1)
-    return value.toFixed(3).replace(/0+$/, "").replace(/\.$/, "");
-  return value.toFixed(1).replace(/\.0$/, "");
-}
-
-const display = computed(() => {
-  if (props.value === null) return { value: "—", unit: "" };
-  if (props.unit === "bytes" || props.unit === "B")
-    return { value: formatBytes(props.value), unit: "" };
-  if (props.unit === "bytes/s" || props.unit === "B/s") {
-    return { value: `${formatBytes(props.value)}/s`, unit: "" };
-  }
-  if (props.unit === "seconds" || props.unit === "s")
-    return { value: formatDurationSeconds(props.value), unit: "" };
-  return { value: formatNumber(props.value), unit: props.unit ?? "" };
-});
+const display = computed(() => formatMetric(props.value, props.unit));
 </script>
 
 <template>

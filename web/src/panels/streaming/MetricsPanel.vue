@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from "vue";
+import { useLocalStorage } from "@vueuse/core";
+import SelectButton from "primevue/selectbutton";
 import { useStream } from "@/composables/useStream";
 import { useRenderGate } from "@/composables/panelLifecycle";
-import { RingBuffer } from "@/lib/ringBuffer";
 import type { StreamFrame } from "@/stores/streamChannels";
-import { sampleTimeLabel } from "./metrics/sampleTime";
+import { sampleTime } from "./metrics/sampleTime";
+import { SeriesBuffer, type ChartSeries } from "./metrics/seriesBuffer";
 import type { PanelProps } from "../core/types";
 import type {
   MetricGauge,
@@ -52,42 +54,53 @@ const hasMetrics = computed(
       series.value.length >
     0,
 );
-const historyLimit = computed(() =>
-  cfg.value.history && cfg.value.history > 0 ? cfg.value.history : 60,
-);
+const RANGES = [
+  { label: "1m", value: 60_000, title: "Last minute" },
+  { label: "5m", value: 300_000, title: "Last 5 minutes" },
+  { label: "15m", value: 900_000, title: "Last 15 minutes" },
+  { label: "1h", value: 3_600_000, title: "Last hour" },
+];
+// Enough points for the widest range at one sample a second.
+const SERIES_CAPACITY = 3600;
+const range = useLocalStorage("shellcn.metrics.range", 300_000);
 
 const latest = shallowRef<Record<string, number>>({});
-const histories = shallowRef<Record<string, number[]>>({});
-const labels = shallowRef<string[]>([]);
+const chartSeries = shallowRef<ChartSeries[]>([]);
+const windowEnd = ref(Date.now());
 const reconnecting = ref(false);
 const receivedSample = ref(false);
 const availabilityMessage = ref<string | null>(null);
 
 const latestRaw: Record<string, number> = {};
-let labelRing = new RingBuffer<string>(historyLimit.value);
-let historyRings = new Map<string, RingBuffer<number>>();
-
-watch(historyLimit, (limit) => {
-  labelRing = new RingBuffer<string>(limit);
-  historyRings = new Map();
+let buffer = new SeriesBuffer(
+  series.value.map((s) => s.key),
+  SERIES_CAPACITY,
+);
+watch(series, (next) => {
+  buffer = new SeriesBuffer(
+    next.map((s) => s.key),
+    SERIES_CAPACITY,
+  );
 });
 
-function historyRing(key: string): RingBuffer<number> {
-  let ring = historyRings.get(key);
-  if (!ring) {
-    ring = new RingBuffer<number>(historyLimit.value);
-    historyRings.set(key, ring);
-  }
-  return ring;
+function publishSeries(): void {
+  const end = buffer.latest ?? Date.now();
+  windowEnd.value = end;
+  const from = end - range.value;
+  chartSeries.value = series.value.map((s) => ({
+    label: s.label ?? s.key,
+    unit: s.unit,
+    warnAt: s.warnAt,
+    criticalAt: s.criticalAt,
+    data: buffer.window(s.key, from),
+  }));
 }
 
 const gate = useRenderGate(() => {
   latest.value = { ...latestRaw };
-  labels.value = labelRing.toArray();
-  const next: Record<string, number[]> = {};
-  for (const [key, ring] of historyRings) next[key] = ring.toArray();
-  histories.value = next;
+  publishSeries();
 });
+watch(range, () => gate.schedule());
 
 function onFrame(raw: string, meta?: StreamFrame): void {
   let frame: Record<string, unknown>;
@@ -113,30 +126,21 @@ function onFrame(raw: string, meta?: StreamFrame): void {
       : "Live metrics are unavailable."
     : null;
   if (changed) receivedSample.value = true;
-  if (!unavailable && changed) {
-    labelRing.push(sampleTimeLabel(frame.ts, meta?.receivedAt));
-    for (const s of series.value) {
-      if (latestRaw[s.key] == null) continue;
-      historyRing(s.key).push(latestRaw[s.key]);
-    }
-  }
+  const ts = sampleTime(frame.ts, meta?.receivedAt).getTime();
+  // An unavailable sample still advances time, as a gap in every series.
+  buffer.push(ts, unavailable ? {} : frame);
   gate.schedule();
 }
 
-const seriesData = computed(() =>
-  series.value.map((s) => ({
-    label: s.unit ? `${s.label ?? s.key} (${s.unit})` : (s.label ?? s.key),
-    data: histories.value[s.key] ?? [],
-  })),
-);
 const latestRow = computed<Row>(() => ({ ...latest.value }));
+const windowStart = computed(() => windowEnd.value - range.value);
 
 const { status, error, reconnect } = useStream(
   props.connectionId,
   props.source,
   { resource: props.resource, record: props.record },
   onFrame,
-  { replayLimit: historyLimit.value },
+  { replayLimit: SERIES_CAPACITY },
 );
 
 async function onReconnect(): Promise<void> {
@@ -185,6 +189,8 @@ async function onReconnect(): Promise<void> {
           :value="latest[g.key] ?? null"
           :max="g.max ?? 100"
           :unit="g.unit"
+          :warn-at="g.warnAt"
+          :critical-at="g.criticalAt"
           :color-index="i"
         />
       </div>
@@ -193,11 +199,42 @@ async function onReconnect(): Promise<void> {
         :fields="usage"
         :values="latestRow"
       />
-      <SeriesChart
-        v-if="series.length && !availabilityMessage && receivedSample"
-        :labels="labels"
-        :series="seriesData"
-      />
+      <section
+        v-if="series.length && receivedSample"
+        class="space-y-2"
+        aria-label="Metric history"
+      >
+        <div class="flex items-center justify-between gap-2">
+          <h3
+            class="text-xs font-medium tracking-wide text-surface-500 uppercase"
+          >
+            History
+          </h3>
+          <SelectButton
+            v-model="range"
+            :options="RANGES"
+            option-label="label"
+            option-value="value"
+            :allow-empty="false"
+            aria-label="Time range"
+            data-test="metrics-range"
+            :pt="{
+              pcToggleButton: {
+                root: { class: 'w-auto px-2 text-xs font-medium' },
+              },
+            }"
+          >
+            <template #option="{ option }">
+              <span :title="option.title">{{ option.label }}</span>
+            </template>
+          </SelectButton>
+        </div>
+        <SeriesChart
+          :series="chartSeries"
+          :from="windowStart"
+          :to="windowEnd"
+        />
+      </section>
       <div
         v-if="!hasMetrics"
         class="flex h-full items-center justify-center text-sm text-surface-400"

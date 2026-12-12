@@ -52,7 +52,9 @@ export function useLogView(
       if (m.test(src[i])) added.push(src[i]);
     }
     if (drop || added.length) {
-      visible.value = drop ? prev.slice(drop).concat(added) : prev.concat(added);
+      visible.value = drop
+        ? prev.slice(drop).concat(added)
+        : prev.concat(added);
     }
     if (src.length) lastId = src[src.length - 1].id;
     if (!src.length) visible.value = [];

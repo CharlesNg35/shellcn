@@ -99,7 +99,8 @@ export function highlight(
       if (mEnd <= segEnd) r += 1;
       else break;
     }
-    if (cursor < segEnd) out.push({ ...segment, text: full.slice(cursor, segEnd) });
+    if (cursor < segEnd)
+      out.push({ ...segment, text: full.slice(cursor, segEnd) });
     offset = segEnd;
   }
   return out;

@@ -24,7 +24,10 @@ const tailOptions = computed(() => {
   return [
     ...[...values]
       .sort((a, b) => Number(a) - Number(b))
-      .map((value) => ({ label: `Last ${Number(value).toLocaleString()} lines`, value })),
+      .map((value) => ({
+        label: `Last ${Number(value).toLocaleString()} lines`,
+        value,
+      })),
     { label: "All lines", value: "all" },
   ];
 });
