@@ -167,11 +167,11 @@ test.describe("PostgreSQL", () => {
 
     await main.getByRole("button", { name: "Disconnect" }).click();
     const disconnect = page.getByRole("alertdialog", {
-      name: "Disconnect with an open transaction?",
+      name: "Disconnect with unsaved work?",
     });
-    await expect(disconnect).toBeVisible();
+    await expect(disconnect).toContainText("open transaction");
     await snapCurrent(page, "disconnect prompt");
-    await disconnect.getByRole("button", { name: "Keep editing" }).click();
+    await disconnect.getByRole("button", { name: "Keep open" }).click();
     await expect(openTransaction).toBeVisible();
 
     const closeTab = main.getByRole("button", { name: /^Close .*edge_types/ });

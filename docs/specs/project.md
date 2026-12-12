@@ -495,15 +495,30 @@ new connections. This covers disconnect, a config or credential change, and a
 read-only toggle. Result and error frames carry `inTransaction` when the tab left a
 transaction open; MySQL also counts statements run with autocommit off and XA
 transactions, and clears the flag after a deadlock rollback. The editor then shows
-an "Open transaction" tag, asks before disconnecting or closing its tab, warns when
-its stream drops (the server rolls the transaction back), and never auto-evicts
-that connection session. Any panel can hold its tab open the same way with
-`useCloseGuard`. In read-only mode, PostgreSQL runs each statement inside its own
+an "Open transaction" tag and registers a close guard (below). It also warns when
+its stream drops (the server rolls the transaction back), and its stream is pinned
+in the live budget while the transaction is open. In read-only mode, PostgreSQL runs each statement inside its own
 `BEGIN READ ONLY … ROLLBACK`, then releases session advisory locks, and rejects
 transaction-control statements. The row limit stops a read on the server: inside
 the tab's own read-only transaction directly, and inside a user transaction under
 a savepoint. A writing statement is never stopped. Cancel routes need the
 `requestId` of the request to stop.
+
+*Close guards.* Every closable host of a connection carries a close scope: a
+workbench view, dock item, dock dialog or top-level tab. Any panel inside can call
+`useCloseGuard(() => reason)`, where the reason is a message, `true` for plain
+unsaved changes, or nothing while closing is harmless. Every close path consults
+the guards:
+- Closing a tab or dialog asks first ("Close this tab?"). `useCloseConfirm` resolves
+  whether it closed.
+- Disconnecting asks first ("Disconnect with unsaved work?") and lists the reasons
+  of every host of the connection.
+- The workbench tab cap never closes a guarded view, and a guarded preview tab is
+  kept as a regular tab instead of being replaced.
+- The live-session LRU never evicts a connection session that holds a guard.
+
+A panel whose stream must also survive live-budget eviction passes `keepLive` to
+`useStream`.
 
 `canvas` uses a JSON wire protocol via typed SDK structs (`sdk/plugin/canvas`) with
 `ScaleMode` (`resize`/`fit`/`scroll`). `PanelWasm` declares `WasmConfig` (not
