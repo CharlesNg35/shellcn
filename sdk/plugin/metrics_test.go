@@ -1,0 +1,127 @@
+package plugin_test
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/charlesng35/shellcn/sdk/plugin"
+)
+
+type frameClient struct {
+	ctx    context.Context
+	mu     sync.Mutex
+	frames []map[string]any
+}
+
+func (c *frameClient) Read([]byte) (int, error) { <-c.ctx.Done(); return 0, io.EOF }
+func (c *frameClient) Close() error             { return nil }
+func (c *frameClient) Context() context.Context { return c.ctx }
+func (c *frameClient) Write(p []byte) (int, error) {
+	sc := bufio.NewScanner(bytes.NewReader(p))
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for sc.Scan() {
+		var f map[string]any
+		if err := json.Unmarshal(sc.Bytes(), &f); err != nil {
+			return 0, err
+		}
+		c.frames = append(c.frames, f)
+	}
+	return len(p), nil
+}
+
+func (c *frameClient) snapshot() []map[string]any {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]map[string]any(nil), c.frames...)
+}
+
+func TestServeMetricsSurvivesFailedSamplesAndStampsTime(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	client := &frameClient{ctx: ctx}
+	rc := plugin.NewRequestContext(ctx, plugin.User{ID: "u1"}, nil, nil, nil, nil)
+	var calls int
+	sample := func(context.Context) (map[string]any, error) {
+		calls++
+		if calls == 2 || calls == 3 {
+			return nil, errors.New("agent hiccup")
+		}
+		return map[string]any{"cpu": float64(calls)}, nil
+	}
+	done := make(chan error, 1)
+	go func() { done <- plugin.ServeMetrics(rc, client, 5*time.Millisecond, sample) }()
+
+	deadline := time.Now().Add(3 * time.Second)
+	for len(client.snapshot()) < 5 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("ServeMetrics = %v", err)
+	}
+	frames := client.snapshot()
+	if len(frames) < 5 {
+		t.Fatalf("got %d frames, want the stream to keep going after failures", len(frames))
+	}
+	for i, f := range frames {
+		if ts, ok := f["ts"].(float64); !ok || ts <= 0 {
+			t.Fatalf("frame %d has no ts: %v", i, f)
+		}
+	}
+	if frames[1]["metricsAvailable"] != false || frames[1]["message"] != "agent hiccup" {
+		t.Fatalf("failed sample frame = %v", frames[1])
+	}
+	if frames[3]["cpu"] != float64(4) || frames[3]["metricsAvailable"] != nil {
+		t.Fatalf("recovered frame = %v", frames[3])
+	}
+}
+
+func TestServeMetricsKeepsSamplerTimestamp(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	client := &frameClient{ctx: ctx}
+	rc := plugin.NewRequestContext(ctx, plugin.User{ID: "u1"}, nil, nil, nil, nil)
+	sample := func(context.Context) (map[string]any, error) {
+		cancel()
+		return map[string]any{"ts": float64(42)}, nil
+	}
+	_ = plugin.ServeMetrics(rc, client, time.Hour, sample)
+	for _, f := range client.snapshot() {
+		if f["ts"] != float64(42) {
+			t.Fatalf("ts overwritten: %v", f)
+		}
+	}
+}
+
+func TestCounterRates(t *testing.T) {
+	var r plugin.CounterRates
+	pairs := []plugin.RatePair{{Counter: "rx", Rate: "rxRate"}}
+	t0 := time.Unix(100, 0)
+	first := map[string]any{"rx": uint64(1000)}
+	r.Apply(first, t0, pairs...)
+	if _, ok := first["rxRate"]; ok {
+		t.Fatal("rate on the first sample")
+	}
+	second := map[string]any{"rx": uint64(3000)}
+	r.Apply(second, t0.Add(2*time.Second), pairs...)
+	if second["rxRate"] != float64(1000) {
+		t.Fatalf("rate = %v, want 1000", second["rxRate"])
+	}
+	reset := map[string]any{"rx": uint64(10)}
+	r.Apply(reset, t0.Add(3*time.Second), pairs...)
+	if _, ok := reset["rxRate"]; ok {
+		t.Fatal("rate across a counter reset")
+	}
+	after := map[string]any{"rx": uint64(110)}
+	r.Apply(after, t0.Add(4*time.Second), pairs...)
+	if after["rxRate"] != float64(100) {
+		t.Fatalf("rate after reset = %v, want 100", after["rxRate"])
+	}
+}
