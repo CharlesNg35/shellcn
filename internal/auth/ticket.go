@@ -27,7 +27,8 @@ const (
 var ErrTicketInvalid = errors.New("auth: invalid ticket")
 
 // ErrTicketUnavailable means a valid ticket could not be consumed because the
-// lease store failed; the caller may retry with a fresh ticket.
+// lease store failed. The ticket stays unspent, so the caller may retry with it
+// until it expires.
 var ErrTicketUnavailable = errors.New("auth: ticket store unavailable")
 
 // TicketScope binds a ticket to exactly one resource + acting user. Binding the
