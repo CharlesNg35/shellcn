@@ -165,6 +165,27 @@ func TestDeleteNeedsConsentForNonEmptyFoldersAndNeverFollowsLinks(t *testing.T) 
 	}
 }
 
+func TestDeletePathNeedsAnExplicitPathBelowRoot(t *testing.T) {
+	for _, raw := range []string{"", " ", ".", "~", "~/", "/", "//", "/.", "/a/.."} {
+		if _, err := DeletePath(raw); !errors.Is(err, plugin.ErrInvalidInput) {
+			t.Fatalf("DeletePath(%q) err = %v, want a refusal", raw, err)
+		}
+	}
+	for raw, want := range map[string]string{"/tmp/x": "/tmp/x", "tmp/x/": "/tmp/x", "/a/../b": "/b"} {
+		if got, err := DeletePath(raw); err != nil || got != want {
+			t.Fatalf("DeletePath(%q) = %q, %v; want %q", raw, got, err, want)
+		}
+	}
+}
+
+func TestDeleteRefusesTheRootEvenWhenCalledDirectly(t *testing.T) {
+	ran := false
+	run := func(context.Context, []string, io.Reader) ([]byte, error) { ran = true; return nil, nil }
+	if err := Delete(context.Background(), run, "/", true); !errors.Is(err, plugin.ErrInvalidInput) || ran {
+		t.Fatalf("Delete(/) err = %v ran = %v", err, ran)
+	}
+}
+
 func TestCheckUploadAsksBeforeReplacing(t *testing.T) {
 	run, root := localSh(t), tree(t)
 	ctx := context.Background()

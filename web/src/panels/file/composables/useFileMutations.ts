@@ -21,6 +21,19 @@ export interface FileMutationsOptions {
   refresh: () => Promise<void>;
 }
 
+function trimSlashes(path: string): string {
+  return path.trim().replace(/\/+$/, "");
+}
+
+// An empty or shorthand path resolves to the home folder on the server, and the
+// open folder or anything above it would take the view with it.
+function deletable(path: string, cwd: string): boolean {
+  const target = trimSlashes(path);
+  if (target === "" || target === "." || target === "~") return false;
+  const current = trimSlashes(cwd);
+  return current !== target && !current.startsWith(`${target}/`);
+}
+
 export function useFileMutations(options: FileMutationsOptions) {
   const { routes, feedback } = options;
 
@@ -63,6 +76,11 @@ export function useFileMutations(options: FileMutationsOptions) {
   // Folders are only ever deleted with their contents after the dialog said
   // so; the backend refuses a non-empty folder without this flag.
   function deleteEntry(routeId: string, entry: FileEntry) {
+    if (!deletable(entry.path, options.cwd())) {
+      return Promise.reject(
+        new Error(`Can't delete ${entry.path.trim() || "an unnamed entry"} from here.`),
+      );
+    }
     const params = routes.params(entry.path);
     if (entry.isDir) params.recursive = "1";
     return action(routeId, { path: entry.path }, params, "DELETE");

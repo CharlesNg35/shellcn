@@ -148,7 +148,7 @@ func PodFileDownload(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return podDownload(p, rc.Param("inline") == "1", body), nil
+	return podDownload(p, filesystem.Flag(rc.Param("inline")), body), nil
 }
 
 // podDownload builds the streamed download response. Size is -1 because the byte
@@ -212,7 +212,7 @@ func PodFileUpload(rc *plugin.RequestContext) (any, error) {
 			return nil, err
 		}
 	}
-	if err := execfs.CheckUpload(rc.Ctx, s.execFor(ns, pod, container), dir, names, rc.Param("overwrite") == "1"); err != nil {
+	if err := execfs.CheckUpload(rc.Ctx, s.execFor(ns, pod, container), dir, names, filesystem.Flag(rc.Param("overwrite"))); err != nil {
 		return nil, err
 	}
 	for i, file := range files {
@@ -281,11 +281,11 @@ func PodFileDelete(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	p := podPath(rc.Param("path"))
-	if p == "/" {
-		return nil, fmt.Errorf("%w: refusing to delete the root directory", plugin.ErrInvalidInput)
+	p, err := execfs.DeletePath(rc.Param("path"))
+	if err != nil {
+		return nil, err
 	}
-	if err := execfs.Delete(rc.Ctx, s.execFor(ns, pod, container), p, rc.Param("recursive") == "1"); err != nil {
+	if err := execfs.Delete(rc.Ctx, s.execFor(ns, pod, container), p, filesystem.Flag(rc.Param("recursive"))); err != nil {
 		return nil, err
 	}
 	return map[string]bool{"ok": true}, nil

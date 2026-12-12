@@ -423,7 +423,7 @@ func (h handlers) download(rc *plugin.RequestContext) (any, error) {
 		MIME:    MimeFor(p),
 		Size:    info.Size(),
 		ModTime: info.ModTime(),
-		Inline:  rc.Param("inline") == "1",
+		Inline:  Flag(rc.Param("inline")),
 	}
 	switch fsc := fs.(type) {
 	case Seekable:
@@ -472,7 +472,7 @@ func (h handlers) upload(rc *plugin.RequestContext) (any, error) {
 			return nil, err
 		}
 	}
-	if err := checkUploadTargets(rc.Ctx, fs, dir, names, flag(rc.Param("overwrite"))); err != nil {
+	if err := checkUploadTargets(rc.Ctx, fs, dir, names, Flag(rc.Param("overwrite"))); err != nil {
 		return nil, err
 	}
 	for i, file := range files {
@@ -555,7 +555,15 @@ func checkUploadTargets(ctx context.Context, fs Client, dir string, names []stri
 	return fmt.Errorf("%w: %d files already exist in %s: %s", plugin.ErrConflict, len(taken), dir, strings.Join(taken, ", "))
 }
 
-func flag(v string) bool { return v == "1" || v == "true" }
+// Flag reads a boolean query parameter. Every file route, shared or exec based,
+// accepts the same spellings.
+func Flag(v string) bool {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "1", "true":
+		return true
+	}
+	return false
+}
 
 type nameRequest struct {
 	Name string `json:"name" validate:"required"`
@@ -627,7 +635,7 @@ func (h handlers) deleteEntry(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	p, err := resolveRemotePath(rc.Ctx, fs, rc.Param("path"))
+	p, err := deleteTarget(rc.Ctx, fs, rc.Param("path"))
 	if err != nil {
 		return nil, err
 	}
@@ -641,7 +649,7 @@ func (h handlers) deleteEntry(rc *plugin.RequestContext) (any, error) {
 		}
 		return map[string]bool{"ok": true}, nil
 	}
-	if flag(rc.Param("recursive")) {
+	if Flag(rc.Param("recursive")) {
 		return map[string]bool{"ok": true}, removeTree(rc.Ctx, fs, p)
 	}
 	children, err := fs.ReadDir(rc.Ctx, p)
@@ -655,6 +663,31 @@ func (h handlers) deleteEntry(rc *plugin.RequestContext) (any, error) {
 		return nil, mapClientError(fs, err)
 	}
 	return map[string]bool{"ok": true}, nil
+}
+
+// deleteTarget insists on an explicit path and refuses the root, the home folder
+// and anything above it, so an empty or shorthand path can never wipe the
+// account.
+func deleteTarget(ctx context.Context, fs Client, raw string) (string, error) {
+	switch strings.TrimSpace(raw) {
+	case "", ".", "~", "~/":
+		return "", fmt.Errorf("%w: choose a file or folder to delete", plugin.ErrInvalidInput)
+	}
+	p, err := resolveRemotePath(ctx, fs, raw)
+	if err != nil {
+		return "", err
+	}
+	if p == "/" {
+		return "", fmt.Errorf("%w: refusing to delete the root folder", plugin.ErrInvalidInput)
+	}
+	home, err := homePath(ctx, fs)
+	if err != nil {
+		return "", err
+	}
+	if p == home || strings.HasPrefix(home, p+"/") {
+		return "", fmt.Errorf("%w: refusing to delete %s, which holds the home folder", plugin.ErrInvalidInput, p)
+	}
+	return p, nil
 }
 
 func lstat(ctx context.Context, fs Client, p string) (os.FileInfo, error) {

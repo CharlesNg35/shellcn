@@ -24,6 +24,7 @@ type memFS struct {
 	// openErr makes Open fail for a path that still stats, like a file that
 	// becomes unreadable after it was listed.
 	openErr map[string]error
+	home    string
 }
 
 func newMemFS() *memFS {
@@ -38,7 +39,12 @@ func (m *memFS) OpenChannel(context.Context, plugin.ChannelRequest) (plugin.Chan
 }
 func (m *memFS) Close() error { return nil }
 
-func (m *memFS) Home(context.Context) (string, error) { return "/", nil }
+func (m *memFS) Home(context.Context) (string, error) {
+	if m.home != "" {
+		return m.home, nil
+	}
+	return "/", nil
+}
 
 func (m *memFS) ReadDir(_ context.Context, p string) ([]os.FileInfo, error) {
 	if !m.dirs[p] {
