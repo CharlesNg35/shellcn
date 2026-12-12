@@ -212,6 +212,7 @@ function dockItem(action: Action): DockItem {
     resource: ref,
     record: target.record,
     requiresConfirm: action.requiresConfirm || action.critical || undefined,
+    critical: action.critical || undefined,
   };
 }
 
