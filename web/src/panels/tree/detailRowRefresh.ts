@@ -10,13 +10,21 @@ function sameResource(row: Row, ref: ResourceIdentity): boolean {
   );
 }
 
-function withTimeout<T>(work: Promise<T>, ms: number): Promise<T | undefined> {
-  return Promise.race([
-    work,
-    new Promise<undefined>((resolve) =>
-      setTimeout(() => resolve(undefined), ms),
-    ),
-  ]);
+async function withTimeout<T>(
+  work: Promise<T>,
+  ms: number,
+): Promise<T | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      work,
+      new Promise<undefined>((resolve) => {
+        timer = setTimeout(() => resolve(undefined), ms);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 // Resources declare no single-row route, so a restored detail looks its row up
