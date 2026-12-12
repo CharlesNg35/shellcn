@@ -67,4 +67,26 @@ shop.createCollection("empty_collection");
 shop.createView("vip_customers", "customers", [{ $match: { vip: true } }]);
 
 db.getSiblingDB("analytics").events.insertOne({ kind: "seed", at: new Date() });
+shop.edge_types.insertMany([
+  {
+    _id: 1,
+    big: NumberLong("9007199254740993"),
+    small: NumberLong("7"),
+    ratio: Double(5),
+    count: NumberInt(3),
+    price: NumberDecimal("12345678901234567890.0123456789"),
+    at: ISODate("2026-03-29T01:30:00Z"),
+    ref: ObjectId("64b7f0c2a1b2c3d4e5f60718"),
+    uid: UUID("a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11"),
+    flag: null,
+    label: "  leading and trailing  ",
+    nested: { arr: [1, NumberLong("2"), { deep: 1.5 }] },
+  },
+  {
+    _id: ObjectId("64b7f0c2a1b2c3d4e5f60719"),
+    label: "héllo wörld — 日本語 — 🚀🔥 — مرحبا",
+    ref: "shadow",
+  },
+]);
+
 shop.live_seed_done.insertOne({ done: true });
