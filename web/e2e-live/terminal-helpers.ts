@@ -76,8 +76,9 @@ export async function terminalOutputHold(page: Page): Promise<{
   });
   return {
     hold: () => {
+      if (!server) throw new Error("no terminal stream to hold");
       holding = true;
-      server?.send('\0{"type":"pause"}');
+      server.send('\0{"type":"pause"}');
     },
     release: () => {
       holding = false;

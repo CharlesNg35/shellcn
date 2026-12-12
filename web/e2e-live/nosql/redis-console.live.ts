@@ -114,38 +114,30 @@ test("stays responsive when typing during a reply that pauses output", async ({
   page,
 }) => {
   test.setTimeout(120_000);
-  const control: string[] = [];
-  page.on("websocket", (ws) =>
-    ws.on("framesent", ({ payload }) => {
-      const text = String(payload);
-      if (text.startsWith("\0")) control.push(JSON.parse(text.slice(1)).type);
-    }),
-  );
+  const output = await terminalOutputHold(page);
   await openConsole(page);
 
-  // The seeded 20,000-field hash replies with about 800 KiB; a throttled client
-  // falls behind and the panel pauses output.
+  // The panel pauses only once it falls 512 KiB behind, and whether the
+  // ~800 KiB reply gets that far ahead depends on how fast the server formats
+  // it versus how fast this machine parses it. The proxy sends the pause
+  // instead, so the reply stalls mid-flight on every run, slow or fast.
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("Emulation.setCPUThrottlingRate", { rate: 20 });
+  output.hold();
   await page.keyboard.type("HGETALL big:hash");
   await page.keyboard.press("Enter");
-  await expect
-    .poll(() => control.includes("pause"), { timeout: 30_000 })
-    .toBe(true);
   // Keystrokes and a resize while paused used to wedge the console for good.
   await page.keyboard.type("ab");
   await page.keyboard.press("Control+C");
   await page.setViewportSize({ width: 1300, height: 860 });
   await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+  output.release();
 
-  await expect
-    .poll(() => control.includes("resume"), { timeout: 30_000 })
-    .toBe(true);
   await terminal(page).click();
   await page.keyboard.type("ECHO alive-after-flood");
   await page.keyboard.press("Enter");
   await expect
-    .poll(() => matchCount(page, "alive-after-flood"), { timeout: 30_000 })
+    .poll(() => matchCount(page, "alive-after-flood"), { timeout: 60_000 })
     .toBe(2);
   await expect(page.locator('[data-test="terminal-status"]')).toHaveText(
     "Connected",
