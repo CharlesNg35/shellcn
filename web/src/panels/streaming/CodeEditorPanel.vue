@@ -15,6 +15,7 @@ import CodeDiffView from "../shared/CodeDiffView.vue";
 import { dialogRoot } from "@/primevue/preset";
 import { useDirtyGuard } from "../shared/useDirtyGuard";
 import { useViewDirty } from "@/composables/viewDirty";
+import { useCloseGuard } from "../core/closeGuard";
 import { useNotify } from "@/composables/useNotify";
 import { useConnectionInvalidationRefresh } from "../shared/useConnectionInvalidationRefresh";
 
@@ -78,6 +79,10 @@ const requiresChange = computed(
     props.source != null &&
     editorConfig.value?.initialContent === undefined,
 );
+useCloseGuard(() =>
+  editable.value && changed.value ? "The editor has unsaved changes." : null,
+);
+
 const { confirmBeforeDiscard } = useDirtyGuard({
   isDirty: () => editable.value && changed.value,
   header: "Discard unsaved editor changes?",

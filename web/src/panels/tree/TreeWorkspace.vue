@@ -27,6 +27,7 @@ import { refetchDetailRow } from "./detailRowRefresh";
 import { detailGateFields } from "./detailGateFields";
 import { useConnectionInvalidationRefresh } from "../shared/useConnectionInvalidationRefresh";
 import { provideViewDirty } from "@/composables/viewDirty";
+import { useCloseConfirm } from "../core/closeGuard";
 import type {
   Action,
   ResourceIdentity,
@@ -367,6 +368,13 @@ useConnectionInvalidationRefresh({
   refresh: refreshTree,
 });
 
+const confirmClose = useCloseConfirm();
+function closeViewTab(viewId: string): void {
+  confirmClose(`view:${props.connectionId}:${viewId}`, () =>
+    ws.closeView(props.connectionId, viewId),
+  );
+}
+
 function onListActionDone(): void {
   refreshTree();
 }
@@ -611,6 +619,7 @@ onBeforeUnmount(() => {
               activeDetailRow
             "
             :key="`${connectionId}:${activeView.id}`"
+            :close-scope="`view:${connectionId}:${activeView.id}`"
             :connection-id="connectionId"
             :pinned="Boolean(activeView.pinned)"
             :detail="activeDetailResource.detail"

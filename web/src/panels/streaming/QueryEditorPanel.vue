@@ -23,6 +23,7 @@ import { useAliveGuard } from "@/composables/panelLifecycle";
 import { instanceStreamSuffix } from "../shared/streamInstance";
 import { useNotify } from "@/composables/useNotify";
 import { useOpenTransactionsStore } from "@/stores/openTransactions";
+import { useCloseGuard } from "../core/closeGuard";
 import QueryResultGrid from "./QueryResultGrid.vue";
 import {
   answersRequest,
@@ -192,6 +193,12 @@ function syncQueryFromEditor(): void {
 function queryDirty(): boolean {
   return query.value !== baselineQuery.value;
 }
+
+useCloseGuard(() => {
+  if (inTransaction.value)
+    return "The query editor has an open transaction; closing the tab rolls it back.";
+  return queryDirty() ? "The query editor has unsaved changes." : null;
+});
 
 const { confirmBeforeDiscard } = useDirtyGuard({
   isDirty: queryDirty,
