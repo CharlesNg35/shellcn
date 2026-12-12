@@ -149,6 +149,14 @@ function confirm(): void {
       <template #footer>
         <div class="flex justify-end gap-2">
           <Button
+            v-if="comparison === 'match'"
+            type="button"
+            label="Done"
+            autofocus
+            @click="result = null"
+          />
+          <Button
+            v-if="comparison !== 'match'"
             type="button"
             severity="secondary"
             variant="text"
@@ -157,6 +165,7 @@ function confirm(): void {
             @click="result = null"
           />
           <Button
+            v-if="comparison !== 'match'"
             type="button"
             :severity="comparison === 'changed' ? 'danger' : undefined"
             :label="

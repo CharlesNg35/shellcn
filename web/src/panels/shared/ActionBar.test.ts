@@ -779,6 +779,44 @@ describe("ActionBar", () => {
     w.unmount();
   });
 
+  it("cancels a typed confirmation without asking to discard it", async () => {
+    const drop: Action = {
+      id: "drop",
+      label: "Drop database",
+      routeId: "pg.database.drop",
+      method: "DELETE",
+      risk: RiskLevel.Destructive,
+      critical: true,
+      requiresConfirm: true,
+    };
+    const w = mount(ActionBar, {
+      attachTo: document.body,
+      props: {
+        connectionId: "c1",
+        actions: [drop],
+        resource: { kind: "database", name: "sales", uid: "sales" },
+      },
+    });
+    await w.find("button").trigger("click");
+    await flushPromises();
+    const typed = document.body.querySelector(
+      '[role="dialog"] input',
+    ) as HTMLInputElement;
+    typed.value = "sal";
+    typed.dispatchEvent(new Event("input"));
+    await flushPromises();
+    const ask = vi.spyOn(window, "confirm").mockReturnValue(false);
+    dialogButton("Cancel")!.click();
+    await flushPromises();
+    expect(ask).not.toHaveBeenCalled();
+    expect(
+      w.findComponent({ name: "ActionConfirmDialog" }).props("action"),
+    ).toBeNull();
+    expect(posted).toHaveLength(0);
+    ask.mockRestore();
+    w.unmount();
+  });
+
   it("reports partial bulk failure and still refreshes", async () => {
     installFetch((url, init) => {
       const body = init?.body ? JSON.parse(init.body as string) : {};
