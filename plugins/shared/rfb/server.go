@@ -106,6 +106,7 @@ type FramebufferServer struct {
 	full       bool
 	closed     bool
 	useZlib    bool
+	useZRLE    bool // ZRLE precedes Zlib in the client's preference order
 	zlibLevel  int
 	wantCursor bool // client advertised the Cursor pseudo-encoding
 	cursorSent bool
@@ -251,6 +252,7 @@ func (s *FramebufferServer) readSetEncodings() error {
 	}
 	s.mu.Lock()
 	s.useZlib = false
+	s.useZRLE = false
 	for i := 0; i < n; i++ {
 		enc := int32(binary.BigEndian.Uint32(body[i*4:]))
 		switch {
@@ -260,6 +262,8 @@ func (s *FramebufferServer) readSetEncodings() error {
 			s.useZlib = true
 		case enc >= pseudoEncodingCompressLevel0 && enc <= pseudoEncodingCompressLevel9:
 			s.zlibLevel = int(enc - pseudoEncodingCompressLevel0)
+		case enc == encZRLE:
+			s.useZRLE = !s.useZlib
 		}
 	}
 	s.mu.Unlock()
@@ -345,6 +349,7 @@ func (s *FramebufferServer) writePump(done chan<- struct{}) {
 		s.requested = false
 		pf := s.clientPF
 		useZlib := s.useZlib
+		enc.useZRLE = s.useZRLE
 		zlibLevel := s.zlibLevel
 		cursor := s.takeCursorLocked(pf)
 		update := s.snapshotUpdateLocked(rects)
@@ -395,6 +400,8 @@ type updateEncoder struct {
 	zlibBuf    bytes.Buffer
 	zlibWriter *zlib.Writer
 	zlibLevel  int
+	useZRLE    bool
+	zrle       zrleEncoder
 }
 
 func newUpdateEncoder() *updateEncoder {
@@ -422,6 +429,12 @@ func (e *updateEncoder) encode(rects []rectSnapshot, pf PixelFormat, cursor []by
 	out = append(out, count[:]...)
 	out = append(out, cursor...)
 	for _, rc := range rects {
+		if e.useZRLE && isNativePixelFormat(pf) {
+			if zrle, err := e.zrle.appendRect(appendRectHeader(out, rc.Rect, encZRLE), rc, zlibLevel); err == nil {
+				out = zrle
+				continue
+			}
+		}
 		if useZlib && isNativePixelFormat(pf) && len(rc.Pixels) >= 1024 {
 			if compressed, ok := e.compress(rc.Pixels, zlibLevel); ok {
 				out = appendRectHeader(out, rc.Rect, encZlib)
