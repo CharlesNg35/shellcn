@@ -23,6 +23,36 @@ describe("exportData", () => {
     expect(csv.split("\r\n")[1]).toBe(',"{""x"":1}"');
   });
 
+  it("neutralizes cells a spreadsheet would run as a formula", () => {
+    const csv = toCSV(
+      ["v"],
+      [
+        ["=HYPERLINK(\"http://x\")"],
+        ["+1+1"],
+        ["-2+3"],
+        ["@SUM(A1)"],
+        ["\tcmd"],
+        ["\r=1"],
+        [-5],
+        ["-5"],
+        ["3.5"],
+        ["a=b"],
+      ],
+    );
+    expect(csv.split("\r\n").slice(1)).toEqual([
+      `"'=HYPERLINK(""http://x"")"`,
+      `"'+1+1"`,
+      `"'-2+3"`,
+      `"'@SUM(A1)"`,
+      `"'\tcmd"`,
+      `"'\r=1"`,
+      "-5",
+      "-5",
+      "3.5",
+      "a=b",
+    ]);
+  });
+
   it("maps matrix rows to keyed JSON objects", () => {
     const json = JSON.parse(toJSON(["id", "name"], [[1, "alice"]]));
     expect(json).toEqual([{ id: 1, name: "alice" }]);

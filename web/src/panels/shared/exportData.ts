@@ -10,9 +10,18 @@ function cell(value: unknown): string {
   return String(value);
 }
 
+const FORMULA_START = /^[=+\-@\t\r]/;
+const PLAIN_NUMBER = /^[+-]?\d+(\.\d+)?([eE][+-]?\d+)?$/;
+
+// Spreadsheets execute a cell that starts like a formula, so exported data
+// (which may come from anyone) is prefixed with a quote to stay text. Plain
+// numbers such as -5 cannot be formulas and are left as numbers.
 function csvField(value: unknown): string {
-  const s = cell(value);
-  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  let s = cell(value);
+  if (FORMULA_START.test(s) && !PLAIN_NUMBER.test(s)) s = `'${s}`;
+  return /[",\n\r\t]/.test(s) || s.startsWith("'")
+    ? `"${s.replace(/"/g, '""')}"`
+    : s;
 }
 
 export function toCSV(columns: string[], rows: unknown[][]): string {
