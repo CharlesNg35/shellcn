@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { computed, defineComponent, h, nextTick } from "vue";
-import { mount } from "@vue/test-utils";
+import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import PanelHost from "./PanelHost.vue";
 import PanelLoader from "@/components/PanelLoader.vue";
@@ -13,39 +13,58 @@ const lifecycle = vi.hoisted(() => ({
   mounts: 0,
   unmounts: 0,
   failSetup: 0,
+  failLoad: 0,
 }));
 
-vi.mock("./registry", () => ({
-  resolvePanel: (type: string) =>
-    type === "crashing_panel"
-      ? {
-          name: "CrashingPanel",
-          setup() {
-            if (lifecycle.failSetup > 0) {
-              lifecycle.failSetup -= 1;
-              throw new Error("boom");
-            }
-            return () => "recovered panel";
-          },
-        }
-      : type === "test_panel"
-        ? {
-            name: "TestPanel",
-            props: {
-              connectionId: { type: String, required: true },
-              recording: { type: Object, default: null },
-            },
-            mounted() {
-              lifecycle.mounts += 1;
-            },
-            unmounted() {
-              lifecycle.unmounts += 1;
-            },
-            template:
-              '<div>panel {{ connectionId }} <span v-if="recording">{{ recording.policy }}</span></div>',
+vi.mock("./registry", async () => {
+  const { defineAsyncComponent } = await import("vue");
+  const PanelLoadError = (await import("./PanelLoadError.vue")).default;
+  const lazyPanel = defineAsyncComponent({
+    loader: async () => {
+      if (lifecycle.failLoad > 0) {
+        lifecycle.failLoad -= 1;
+        throw new Error("Failed to fetch dynamically imported module");
+      }
+      return { name: "LazyPanel", render: () => "lazy panel ready" };
+    },
+    errorComponent: PanelLoadError,
+  });
+  return {
+    resolvePanel: (type: string) =>
+      type === "lazy_panel" ? lazyPanel : basePanel(type),
+  };
+});
+
+function basePanel(type: string) {
+  return type === "crashing_panel"
+    ? {
+        name: "CrashingPanel",
+        setup() {
+          if (lifecycle.failSetup > 0) {
+            lifecycle.failSetup -= 1;
+            throw new Error("boom");
           }
-        : undefined,
-}));
+          return () => "recovered panel";
+        },
+      }
+    : type === "test_panel"
+      ? {
+          name: "TestPanel",
+          props: {
+            connectionId: { type: String, required: true },
+            recording: { type: Object, default: null },
+          },
+          mounted() {
+            lifecycle.mounts += 1;
+          },
+          unmounted() {
+            lifecycle.unmounts += 1;
+          },
+          template:
+            '<div>panel {{ connectionId }} <span v-if="recording">{{ recording.policy }}</span></div>',
+        }
+      : undefined;
+}
 
 const testSchemas: PanelConfigSchemas = {
   test_panel: {
@@ -118,6 +137,19 @@ describe("PanelHost", () => {
     lifecycle.mounts = 0;
     lifecycle.unmounts = 0;
     lifecycle.failSetup = 0;
+    lifecycle.failLoad = 0;
+  });
+
+  it("shows the load error for a failed panel chunk and retries the load", async () => {
+    lifecycle.failLoad = 1;
+    const w = mountPanelHost({ panel: "lazy_panel", connectionId: "c1" });
+    await flushPromises();
+    expect(w.text()).toContain("This panel could not be loaded");
+    expect(w.text()).not.toContain("stopped working");
+
+    await w.get("button").trigger("click");
+    await flushPromises();
+    expect(w.text()).toContain("lazy panel ready");
   });
 
   it("contains a crashing panel behind a retryable error", async () => {

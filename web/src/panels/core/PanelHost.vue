@@ -15,7 +15,11 @@ import { resolvePanel } from "./registry";
 import FallbackPanel from "./FallbackPanel.vue";
 import { panelConfigError, usePanelConfigSchemas } from "./config";
 import { providePanelLive } from "@/composables/panelLifecycle";
-import { isFatalPanelError, panelRetryKey } from "./panelErrors";
+import {
+  isFatalPanelError,
+  isPanelLoadError,
+  panelRetryKey,
+} from "./panelErrors";
 
 const props = defineProps<{
   panel: PanelType;
@@ -77,6 +81,7 @@ function retry(): void {
 provide(panelRetryKey, retry);
 
 onErrorCaptured((err, _instance, info) => {
+  if (isPanelLoadError(info)) return false;
   if (!isFatalPanelError(info)) return;
   crash.value =
     (err instanceof Error && err.message) || "This panel failed to render.";
