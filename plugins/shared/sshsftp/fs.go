@@ -1,0 +1,97 @@
+package sshsftp
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+
+	"github.com/pkg/sftp"
+
+	"github.com/charlesng35/shellcn/plugins/shared/filesystem"
+	"github.com/charlesng35/shellcn/sdk/plugin"
+)
+
+// sftpFS adapts an SFTP client to the shared file browser handlers.
+type sftpFS struct {
+	c *sftp.Client
+}
+
+func resolveFS(rc *plugin.RequestContext) (filesystem.Client, error) {
+	c, err := fsSession(rc)
+	if err != nil {
+		return nil, err
+	}
+	return sftpFS{c: c}, nil
+}
+
+func (f sftpFS) Home(context.Context) (string, error) {
+	if home, err := f.c.RealPath("."); err == nil && home != "" {
+		return home, nil
+	}
+	if home, err := f.c.Getwd(); err == nil && home != "" {
+		return home, nil
+	}
+	return "", fmt.Errorf("%w: resolve home directory", plugin.ErrUnavailable)
+}
+
+func (f sftpFS) ReadDir(ctx context.Context, p string) ([]os.FileInfo, error) {
+	return f.c.ReadDirContext(ctx, p)
+}
+
+func (f sftpFS) Stat(_ context.Context, p string) (os.FileInfo, error) {
+	return f.c.Stat(p)
+}
+
+func (f sftpFS) Lstat(_ context.Context, p string) (os.FileInfo, error) {
+	return f.c.Lstat(p)
+}
+
+func (f sftpFS) ReadLink(_ context.Context, p string) (string, error) {
+	return f.c.ReadLink(p)
+}
+
+func (f sftpFS) Open(_ context.Context, p string) (io.ReadCloser, error) {
+	return f.c.Open(p)
+}
+
+func (f sftpFS) OpenSeeker(_ context.Context, p string) (io.ReadSeekCloser, error) {
+	return f.c.Open(p)
+}
+
+func (f sftpFS) Write(_ context.Context, p string, r io.Reader) error {
+	dst, err := f.c.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_TRUNC)
+	if err != nil {
+		return err
+	}
+	_, copyErr := io.Copy(dst, r)
+	closeErr := dst.Close()
+	if copyErr != nil {
+		return copyErr
+	}
+	return closeErr
+}
+
+func (f sftpFS) Mkdir(_ context.Context, p string) error {
+	return f.c.Mkdir(p)
+}
+
+func (f sftpFS) Rename(_ context.Context, from, to string) error {
+	return f.c.Rename(from, to)
+}
+
+func (f sftpFS) Remove(_ context.Context, p string, isDir bool) error {
+	if isDir {
+		return f.c.RemoveDirectory(p)
+	}
+	return f.c.Remove(p)
+}
+
+func (f sftpFS) Chmod(_ context.Context, p string, mode fs.FileMode) error {
+	return f.c.Chmod(p, mode)
+}
+
+func (f sftpFS) Copy(ctx context.Context, src, dst string) error {
+	return copyTree(ctx, f.c, src, dst)
+}

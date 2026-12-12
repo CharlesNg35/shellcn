@@ -60,6 +60,17 @@ type DirPager interface {
 	ReadDirPage(ctx context.Context, p string, cursor string, limit int) ([]os.FileInfo, string, error)
 }
 
+// Lstater is an optional Client capability for backends with symlinks: it
+// stats a path without following a final symlink.
+type Lstater interface {
+	Lstat(ctx context.Context, p string) (os.FileInfo, error)
+}
+
+// Linker is an optional Client capability that resolves a symlink's target.
+type Linker interface {
+	ReadLink(ctx context.Context, p string) (string, error)
+}
+
 type Session interface {
 	Filesystem() (Client, error)
 }
@@ -95,22 +106,55 @@ type FilePage struct {
 	Truncated  bool        `json:"truncated,omitempty"`
 }
 
+// Spec names a file route set: Prefix and Group form the route IDs
+// (prefix.group.op) and paths (/group/op), Protocol scopes permissions and
+// audit events, and Resolve opens the backend client for a request (defaults
+// to a session implementing Session).
+type Spec struct {
+	Prefix   string
+	Group    string
+	Protocol string
+	Resolve  func(*plugin.RequestContext) (Client, error)
+}
+
 func Routes(prefix, protocol string) []plugin.Route {
-	return []plugin.Route{
-		{ID: prefix + ".files.list", Method: plugin.MethodGet, Path: "/files/list/{path}", Permission: protocol + ".files.read", Risk: plugin.RiskSafe, AuditEvent: protocol + ".files.list", Handle: list},
-		{ID: prefix + ".files.read", Method: plugin.MethodGet, Path: "/files/read/{path}", Permission: protocol + ".files.read", Risk: plugin.RiskSafe, AuditEvent: protocol + ".files.read", Handle: read},
-		{ID: prefix + ".files.download", Method: plugin.MethodGet, Path: "/files/download/{path}", Permission: protocol + ".files.read", Risk: plugin.RiskSafe, AuditEvent: protocol + ".files.download", Handle: download},
-		{ID: prefix + ".files.stat", Method: plugin.MethodGet, Path: "/files/stat/{path}", Permission: protocol + ".files.read", Risk: plugin.RiskSafe, AuditEvent: protocol + ".files.stat", Handle: stat},
-		{ID: prefix + ".files.write", Method: plugin.MethodPut, Path: "/files/write/{path}", Permission: protocol + ".files.write", Risk: plugin.RiskWrite, AuditEvent: protocol + ".files.write", Input: writeSchema(), Handle: writeFile},
-		{ID: prefix + ".files.upload", Method: plugin.MethodPost, Path: "/files/upload/{path}", Permission: protocol + ".files.write", Risk: plugin.RiskWrite, AuditEvent: protocol + ".files.upload", Input: uploadSchema(), Handle: upload},
-		{ID: prefix + ".files.mkdir", Method: plugin.MethodPost, Path: "/files/mkdir/{path}", Permission: protocol + ".files.write", Risk: plugin.RiskWrite, AuditEvent: protocol + ".files.mkdir", Input: nameSchema("Folder"), Handle: mkdir},
-		{ID: prefix + ".files.rename", Method: plugin.MethodPatch, Path: "/files/rename/{path}", Permission: protocol + ".files.write", Risk: plugin.RiskWrite, AuditEvent: protocol + ".files.rename", Input: nameSchema("Name"), Handle: renameEntry},
-		{ID: prefix + ".files.delete", Method: plugin.MethodDelete, Path: "/files/delete/{path}", Permission: protocol + ".files.write", Risk: plugin.RiskDestructive, AuditEvent: protocol + ".files.delete", Handle: deleteEntry},
-		{ID: prefix + ".files.move", Method: plugin.MethodPost, Path: "/files/move", Permission: protocol + ".files.write", Risk: plugin.RiskWrite, AuditEvent: protocol + ".files.move", Input: fileOperationSchema("Move"), Handle: moveEntries},
-		{ID: prefix + ".files.copy", Method: plugin.MethodPost, Path: "/files/copy", Permission: protocol + ".files.write", Risk: plugin.RiskWrite, AuditEvent: protocol + ".files.copy", Input: fileOperationSchema("Copy"), Handle: copyEntries},
-		{ID: prefix + ".files.chmod", Method: plugin.MethodPost, Path: "/files/chmod", Permission: protocol + ".files.write", Risk: plugin.RiskWrite, AuditEvent: protocol + ".files.chmod", Input: chmodSchema(), Handle: chmod},
-		{ID: prefix + ".files.archive", Method: plugin.MethodPost, Path: "/files/archive", Permission: protocol + ".files.read", Risk: plugin.RiskSafe, AuditEvent: protocol + ".files.archive", Input: pathsSchema("Archive"), Handle: archive},
+	return RoutesFor(Spec{Prefix: prefix, Group: "files", Protocol: protocol})
+}
+
+func RoutesFor(spec Spec) []plugin.Route {
+	if spec.Group == "" {
+		spec.Group = "files"
 	}
+	h := handlers{resolve: spec.Resolve}
+	if h.resolve == nil {
+		h.resolve = fsSession
+	}
+	route := func(op string, method plugin.Method, pathTail, perm string, risk plugin.RiskLevel, input *plugin.Schema, handle plugin.Handler) plugin.Route {
+		return plugin.Route{
+			ID: spec.Prefix + "." + spec.Group + "." + op, Method: method, Path: "/" + spec.Group + "/" + op + pathTail,
+			Permission: spec.Protocol + ".files." + perm, Risk: risk,
+			AuditEvent: spec.Protocol + "." + spec.Group + "." + op, Input: input, Handle: handle,
+		}
+	}
+	return []plugin.Route{
+		route("list", plugin.MethodGet, "/{path}", "read", plugin.RiskSafe, nil, h.list),
+		route("read", plugin.MethodGet, "/{path}", "read", plugin.RiskSafe, nil, h.read),
+		route("download", plugin.MethodGet, "/{path}", "read", plugin.RiskSafe, nil, h.download),
+		route("stat", plugin.MethodGet, "/{path}", "read", plugin.RiskSafe, nil, h.stat),
+		route("write", plugin.MethodPut, "/{path}", "write", plugin.RiskWrite, writeSchema(), h.writeFile),
+		route("upload", plugin.MethodPost, "/{path}", "write", plugin.RiskWrite, uploadSchema(), h.upload),
+		route("mkdir", plugin.MethodPost, "/{path}", "write", plugin.RiskWrite, nameSchema("Folder"), h.mkdir),
+		route("rename", plugin.MethodPatch, "/{path}", "write", plugin.RiskWrite, nameSchema("Name"), h.renameEntry),
+		route("delete", plugin.MethodDelete, "/{path}", "write", plugin.RiskDestructive, nil, h.deleteEntry),
+		route("move", plugin.MethodPost, "", "write", plugin.RiskWrite, fileOperationSchema("Move"), h.moveEntries),
+		route("copy", plugin.MethodPost, "", "write", plugin.RiskWrite, fileOperationSchema("Copy"), h.copyEntries),
+		route("chmod", plugin.MethodPost, "", "write", plugin.RiskWrite, chmodSchema(), h.chmod),
+		route("archive", plugin.MethodPost, "", "read", plugin.RiskSafe, pathsSchema("Archive"), h.archive),
+	}
+}
+
+type handlers struct {
+	resolve func(*plugin.RequestContext) (Client, error)
 }
 
 func Streams(_ string) []plugin.Stream {
@@ -204,8 +248,8 @@ func fsSession(rc *plugin.RequestContext) (Client, error) {
 	return s.Filesystem()
 }
 
-func list(rc *plugin.RequestContext) (any, error) {
-	fs, err := fsSession(rc)
+func (h handlers) list(rc *plugin.RequestContext) (any, error) {
+	fs, err := h.resolve(rc)
 	if err != nil {
 		return nil, err
 	}
@@ -224,7 +268,7 @@ func list(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, mapClientError(fs, err)
 	}
-	entries := dirEntries(p, infos)
+	entries := dirEntries(rc.Ctx, fs, p, infos)
 	return pageEntries(p, entries, req), nil
 }
 
@@ -235,13 +279,20 @@ func listPage(ctx context.Context, fs Client, pager DirPager, p string, req plug
 	if err != nil {
 		return nil, mapClientError(fs, err)
 	}
-	return FilePage{Items: dirEntries(p, infos), NextCursor: next, Path: p, Truncated: next != ""}, nil
+	return FilePage{Items: dirEntries(ctx, fs, p, infos), NextCursor: next, Path: p, Truncated: next != ""}, nil
 }
 
-func dirEntries(dir string, infos []os.FileInfo) []FileEntry {
+func dirEntries(ctx context.Context, fs Client, dir string, infos []os.FileInfo) []FileEntry {
+	linker, _ := fs.(Linker)
 	entries := make([]FileEntry, 0, len(infos))
 	for _, info := range infos {
-		entries = append(entries, fileEntry(joinRemote(dir, info.Name()), info))
+		entry := fileEntry(joinRemote(dir, info.Name()), info)
+		if linker != nil && info.Mode()&os.ModeSymlink != 0 {
+			if target, err := linker.ReadLink(ctx, entry.Path); err == nil {
+				entry.Symlink = target
+			}
+		}
+		entries = append(entries, entry)
 	}
 	sort.Slice(entries, func(i, j int) bool {
 		if entries[i].IsDir != entries[j].IsDir {
@@ -262,8 +313,8 @@ func pageLimit(limit int) int {
 	return limit
 }
 
-func stat(rc *plugin.RequestContext) (any, error) {
-	fs, err := fsSession(rc)
+func (h handlers) stat(rc *plugin.RequestContext) (any, error) {
+	fs, err := h.resolve(rc)
 	if err != nil {
 		return nil, err
 	}
@@ -278,8 +329,8 @@ func stat(rc *plugin.RequestContext) (any, error) {
 	return fileEntry(p, info), nil
 }
 
-func read(rc *plugin.RequestContext) (any, error) {
-	fs, err := fsSession(rc)
+func (h handlers) read(rc *plugin.RequestContext) (any, error) {
+	fs, err := h.resolve(rc)
 	if err != nil {
 		return nil, err
 	}
@@ -321,8 +372,8 @@ func read(rc *plugin.RequestContext) (any, error) {
 	return content, nil
 }
 
-func download(rc *plugin.RequestContext) (any, error) {
-	fs, err := fsSession(rc)
+func (h handlers) download(rc *plugin.RequestContext) (any, error) {
+	fs, err := h.resolve(rc)
 	if err != nil {
 		return nil, err
 	}
@@ -372,8 +423,8 @@ func download(rc *plugin.RequestContext) (any, error) {
 	return dl, nil
 }
 
-func upload(rc *plugin.RequestContext) (any, error) {
-	fs, err := fsSession(rc)
+func (h handlers) upload(rc *plugin.RequestContext) (any, error) {
+	fs, err := h.resolve(rc)
 	if err != nil {
 		return nil, err
 	}
@@ -407,8 +458,8 @@ type writeRequest struct {
 	Content string `json:"content"`
 }
 
-func writeFile(rc *plugin.RequestContext) (any, error) {
-	fs, err := fsSession(rc)
+func (h handlers) writeFile(rc *plugin.RequestContext) (any, error) {
+	fs, err := h.resolve(rc)
 	if err != nil {
 		return nil, err
 	}
@@ -430,8 +481,8 @@ type nameRequest struct {
 	Name string `json:"name" validate:"required"`
 }
 
-func mkdir(rc *plugin.RequestContext) (any, error) {
-	fs, err := fsSession(rc)
+func (h handlers) mkdir(rc *plugin.RequestContext) (any, error) {
+	fs, err := h.resolve(rc)
 	if err != nil {
 		return nil, err
 	}
@@ -453,8 +504,8 @@ func mkdir(rc *plugin.RequestContext) (any, error) {
 	return map[string]bool{"ok": true}, nil
 }
 
-func renameEntry(rc *plugin.RequestContext) (any, error) {
-	fs, err := fsSession(rc)
+func (h handlers) renameEntry(rc *plugin.RequestContext) (any, error) {
+	fs, err := h.resolve(rc)
 	if err != nil {
 		return nil, err
 	}
@@ -476,8 +527,8 @@ func renameEntry(rc *plugin.RequestContext) (any, error) {
 	return map[string]bool{"ok": true}, nil
 }
 
-func deleteEntry(rc *plugin.RequestContext) (any, error) {
-	fs, err := fsSession(rc)
+func (h handlers) deleteEntry(rc *plugin.RequestContext) (any, error) {
+	fs, err := h.resolve(rc)
 	if err != nil {
 		return nil, err
 	}
@@ -485,7 +536,7 @@ func deleteEntry(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	info, err := fs.Stat(rc.Ctx, p)
+	info, err := lstat(rc.Ctx, fs, p)
 	if err != nil {
 		return nil, mapClientError(fs, err)
 	}
@@ -493,6 +544,13 @@ func deleteEntry(rc *plugin.RequestContext) (any, error) {
 		return nil, mapClientError(fs, err)
 	}
 	return map[string]bool{"ok": true}, nil
+}
+
+func lstat(ctx context.Context, fs Client, p string) (os.FileInfo, error) {
+	if l, ok := fs.(Lstater); ok {
+		return l.Lstat(ctx, p)
+	}
+	return fs.Stat(ctx, p)
 }
 
 func resolveRemotePath(ctx context.Context, fs Client, raw string) (string, error) {

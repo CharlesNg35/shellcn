@@ -127,8 +127,8 @@ func parseMode(raw string) (fs.FileMode, error) {
 	return fs.FileMode(v), nil
 }
 
-func moveEntries(rc *plugin.RequestContext) (any, error) {
-	c, err := fsSession(rc)
+func (h handlers) moveEntries(rc *plugin.RequestContext) (any, error) {
+	c, err := h.resolve(rc)
 	if err != nil {
 		return nil, err
 	}
@@ -148,8 +148,8 @@ func moveEntries(rc *plugin.RequestContext) (any, error) {
 	return map[string]bool{"ok": true}, nil
 }
 
-func copyEntries(rc *plugin.RequestContext) (any, error) {
-	c, err := fsSession(rc)
+func (h handlers) copyEntries(rc *plugin.RequestContext) (any, error) {
+	c, err := h.resolve(rc)
 	if err != nil {
 		return nil, err
 	}
@@ -185,8 +185,8 @@ func resolveFileOperation(req fileOperationRequest) ([]string, string, error) {
 	return paths, dest, nil
 }
 
-func chmod(rc *plugin.RequestContext) (any, error) {
-	c, err := fsSession(rc)
+func (h handlers) chmod(rc *plugin.RequestContext) (any, error) {
+	c, err := h.resolve(rc)
 	if err != nil {
 		return nil, err
 	}
@@ -216,8 +216,8 @@ func chmod(rc *plugin.RequestContext) (any, error) {
 
 // archive streams a zip built generically over the base Client (Stat/ReadDir/
 // Open), so it works for any backend without a capability.
-func archive(rc *plugin.RequestContext) (any, error) {
-	c, err := fsSession(rc)
+func (h handlers) archive(rc *plugin.RequestContext) (any, error) {
+	c, err := h.resolve(rc)
 	if err != nil {
 		return nil, err
 	}

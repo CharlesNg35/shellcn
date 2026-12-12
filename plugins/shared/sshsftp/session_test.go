@@ -97,7 +97,7 @@ func TestResolveRemotePathUsesSFTPHome(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Filesystem: %v", err)
 	}
-	got, err := resolveRemotePath(fs, ".")
+	got, err := sftpFS{c: fs}.Home(context.Background())
 	if err != nil {
 		t.Fatalf("resolve home path: %v", err)
 	}
