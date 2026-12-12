@@ -19,6 +19,10 @@ export interface QueryFrame extends Partial<StatementResult> {
   statements?: StatementResult[];
   inTransaction?: boolean;
   transactionPrepared?: boolean;
+  // Interim frame while the rest of a result past the row limit is read and
+  // discarded: the rows kept so far and how many rows were read in total.
+  progress?: boolean;
+  rowsRead?: number;
 }
 
 export function newRequestId(): string {

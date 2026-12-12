@@ -55,6 +55,12 @@ const transactionPrepared = ref(false);
 const cancelling = ref(false);
 const history = ref<string[]>([]);
 const running = ref(false);
+const drainedRows = ref<number | null>(null);
+const drainStatus = computed(() => {
+  if (drainedRows.value === null) return "";
+  const kept = results.value?.at(-1)?.rows.length ?? 0;
+  return `Showing ${kept.toLocaleString()} rows · discarding the rest… (${drainedRows.value.toLocaleString()} read)`;
+});
 const error = ref<string | null>(null);
 const container = ref<HTMLElement | null>(null);
 const editorLoading = ref(true);
@@ -235,6 +241,12 @@ function onFrame(raw: string): void {
     return;
   }
   if (!answersRequest(frame, pendingRequest.value)) return;
+  if (frame.progress) {
+    showResults(statementResults(frame));
+    drainedRows.value = frame.rowsRead ?? 0;
+    return;
+  }
+  drainedRows.value = null;
   pendingRequest.value = null;
   running.value = false;
   cancelling.value = false;
@@ -283,6 +295,7 @@ watch(status, (next) => {
   if (next === "open" || (!pendingRequest.value && !inTransaction.value)) {
     return;
   }
+  drainedRows.value = null;
   const lostTransaction = inTransaction.value;
   const lostPrepared = transactionPrepared.value;
   pendingRequest.value = null;
@@ -321,6 +334,7 @@ function run(confirm = false): void {
   const requestId = newRequestId();
   pendingRequest.value = requestId;
   running.value = true;
+  drainedRows.value = null;
   error.value = null;
   pendingConfirmation.value = false;
   if (!send(JSON.stringify({ query: query.value, confirm, requestId }))) {
@@ -510,6 +524,15 @@ onUnmounted(() => {
           class="min-w-0 flex-1 truncate text-xs text-red-500"
           :title="error"
           >{{ error }}</span
+        >
+        <span
+          v-else-if="running && drainStatus"
+          role="status"
+          aria-live="polite"
+          data-test="query-draining"
+          class="min-w-0 flex-1 truncate text-xs text-surface-500"
+          :title="drainStatus"
+          >{{ drainStatus }}</span
         >
         <Button
           v-if="running && canCancel"

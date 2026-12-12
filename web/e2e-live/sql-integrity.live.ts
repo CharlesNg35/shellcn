@@ -305,6 +305,30 @@ test.describe("PostgreSQL", () => {
     ).toContainText("first 50 rows");
   });
 
+  test("a writable read past the row limit shows its first rows while the rest is discarded", async ({
+    page,
+  }) => {
+    await openSqlTab(page, writablePg, table);
+    await runSql(
+      page,
+      "SELECT g, pg_sleep(0.0005) FROM generate_series(1, 12000) g",
+    );
+    const draining = page.locator('[data-test="query-draining"]');
+    await expect(draining).toContainText("Showing 50 rows");
+    await expect(draining).toContainText("discarding the rest");
+    await expect(
+      results(page).getByRole("cell", { name: "50", exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Cancel query" }),
+    ).toBeVisible();
+    await snap(page, "draining past the row limit");
+    await expect(draining).toBeHidden({ timeout: 30_000 });
+    await expect(
+      page.locator('[data-test="query-result-limited"]'),
+    ).toContainText("first 50 rows");
+  });
+
   test("results keep exact values, types and NULL", async ({ page }) => {
     await openSqlTab(page, writablePg, table);
     await runSql(

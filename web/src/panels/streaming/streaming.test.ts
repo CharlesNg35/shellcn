@@ -2914,6 +2914,73 @@ describe("query editor results", () => {
     return JSON.parse(ws.sent.at(-1)!) as { requestId: string };
   }
 
+  it("shows the kept rows while the rest of a result is discarded, then the final result", async () => {
+    mockCodeMirror.value = "select * from big";
+    const w = mount(QueryEditorPanel, { props: sqlProps });
+    await flushPromises();
+    const ws = FakeWS.instances[0];
+    ws.emit("open");
+    const { requestId } = await runQuery(w, ws);
+    const kept = {
+      columns: ["n"],
+      rows: [[1], [2]],
+      truncated: true,
+      rowLimit: 2,
+    };
+    ws.emit("message", {
+      data: JSON.stringify({
+        requestId,
+        progress: true,
+        statements: [kept],
+        rowsRead: 12345,
+      }),
+    });
+    await flushPromises();
+    const status = w.find('[data-test="query-draining"]');
+    expect(status.exists()).toBe(true);
+    expect(status.text()).toContain("Showing 2 rows");
+    expect(status.text()).toContain("12,345 read");
+    expect(status.attributes("role")).toBe("status");
+    expect(w.text()).toContain("Cancel");
+    expect(w.findAll("tbody tr").length).toBeGreaterThanOrEqual(2);
+
+    ws.emit("message", {
+      data: JSON.stringify({ requestId, ...kept, rowCount: 2 }),
+    });
+    await flushPromises();
+    expect(w.find('[data-test="query-draining"]').exists()).toBe(false);
+    w.unmount();
+  });
+
+  it("keeps the first rows when reading past the limit times out", async () => {
+    mockCodeMirror.value = "select * from big";
+    const w = mount(QueryEditorPanel, { props: sqlProps });
+    await flushPromises();
+    const ws = FakeWS.instances[0];
+    ws.emit("open");
+    const { requestId } = await runQuery(w, ws);
+    const kept = {
+      columns: ["n"],
+      rows: [[1], [2]],
+      truncated: true,
+      rowLimit: 2,
+    };
+    ws.emit("message", {
+      data: JSON.stringify({
+        requestId,
+        error:
+          "query timed out after 2s while reading past the row limit; the statement did not complete, the first 2 rows are shown",
+        statementIndex: 0,
+        statements: [kept],
+      }),
+    });
+    await flushPromises();
+    expect(w.text()).toContain("the first 2 rows are shown");
+    expect(w.find('[data-test="query-draining"]').exists()).toBe(false);
+    expect(w.findAll("tbody tr").length).toBeGreaterThanOrEqual(2);
+    w.unmount();
+  });
+
   it("gives each editor its own stream and closes it after unmount", async () => {
     const a = mount(QueryEditorPanel, { props: sqlProps });
     const b = mount(QueryEditorPanel, { props: sqlProps });
