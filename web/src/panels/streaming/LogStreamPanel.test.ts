@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   frame: undefined as ((data: string) => void) | undefined,
   source: undefined as { params?: Record<string, string> } | undefined,
   reconnect: vi.fn(),
+  status: undefined as { value: string } | undefined,
   saved: [] as { name: string; text: string }[],
 }));
 
@@ -22,8 +23,10 @@ vi.mock("@/composables/useStream", () => ({
   ) => {
     mocks.frame = onFrame;
     mocks.source = source;
+    const status = ref("open");
+    mocks.status = status;
     return {
-      status: ref("open"),
+      status,
       error: ref(null),
       reconnect: mocks.reconnect,
     };
@@ -71,6 +74,27 @@ async function send(frame: string): Promise<void> {
 }
 
 describe("LogStreamPanel", () => {
+  it("resumes an ended follow stream from the last timestamp with a bounded tail", async () => {
+    const w = mountPanel({ since: true, tail: true });
+    await send("2026-12-12T10:00:05.123456789Z INFO last\n");
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    try {
+      mocks.status!.value = "closed";
+      await flushPromises();
+      await vi.advanceTimersByTimeAsync(1000);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(mocks.reconnect).toHaveBeenCalledTimes(1);
+    expect(mocks.source?.params).toMatchObject({
+      since: "2026-12-12T10:00:05.123456789Z",
+      tail: "10000",
+    });
+    await nextAnimationFrame();
+    await flushPromises();
+    expect(w.text()).toContain("stream ended, resumed");
+  });
+
   it("renders batched lines with level, timestamp and ANSI colors", async () => {
     const w = mountPanel();
     await send(

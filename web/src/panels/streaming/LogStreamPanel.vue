@@ -86,6 +86,8 @@ const { status, error, reconnect } = useStream(
 
 // Picks up where the stream stopped: from the last server timestamp when the
 // source honors `since`, so a resumed stream neither repeats nor skips lines.
+// The tail stays bounded because some runtimes (podman's k8s-file) scan the
+// whole log for `since` alone; nothing past the buffer would be kept anyway.
 async function resume(): Promise<void> {
   if (!props.source) return;
   const last = lines.value[lines.value.length - 1];
@@ -93,7 +95,7 @@ async function resume(): Promise<void> {
     liveSource.params = {
       ...liveSource.params,
       since: last.tsText,
-      ...(cfg.value.tail ? { tail: "all" } : {}),
+      ...(cfg.value.tail ? { tail: String(MAX_LINES) } : {}),
     };
   }
   appendLines("[shellcn] ── stream ended, resumed ──");
