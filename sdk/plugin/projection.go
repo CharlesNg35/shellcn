@@ -29,6 +29,8 @@ type ProjectedAction struct {
 	Critical        bool              `json:"critical,omitempty"`
 	RequiresConfirm bool              `json:"requiresConfirm"`
 	ConfirmText     string            `json:"confirmText,omitempty"`
+	Target          string            `json:"target,omitempty"`
+	ConfirmPhrase   string            `json:"confirmPhrase,omitempty"`
 	Input           *Schema           `json:"input,omitempty"`
 	OnSuccess       *ActionSuccess    `json:"onSuccess,omitempty"`
 	Open            OpenTarget        `json:"open,omitempty"`
@@ -96,7 +98,7 @@ func BuildProjection(m Manifest, routes map[string]Route) Projection {
 		Layout:              m.Layout,
 		Tabs:                m.Tabs,
 		Tree:                m.Tree,
-		Resources:           m.Resources,
+		Resources:           inheritSeverities(m.Resources),
 		HeaderActions:       m.HeaderActions,
 		Scope:               m.Scope,
 		Streams:             m.Streams,
@@ -134,6 +136,8 @@ func BuildProjection(m Manifest, routes map[string]Route) Projection {
 				Body:            a.Body,
 				RequiresConfirm: a.Confirm,
 				ConfirmText:     a.ConfirmText,
+				Target:          a.Target,
+				ConfirmPhrase:   a.ConfirmPhrase,
 				OnSuccess:       a.OnSuccess,
 				Open:            a.Open,
 				Panel:           a.Panel,
