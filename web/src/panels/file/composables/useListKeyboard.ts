@@ -9,6 +9,8 @@ export type ListKeyAction =
   | { kind: "open"; index: number }
   | { kind: "toggle"; index: number }
   | { kind: "range"; index: number; paths: string[] }
+  | { kind: "rename"; index: number }
+  | { kind: "delete"; index: number }
   | { kind: "all" }
   | { kind: "up" };
 
@@ -43,6 +45,11 @@ export function useListKeyboard(entries: Ref<FileEntry[]>) {
     return current;
   }
 
+  // While a name is being typed, Space is part of it.
+  function typing(): boolean {
+    return typed !== "" && Date.now() - typedAt <= TYPE_AHEAD_RESET_MS;
+  }
+
   function move(event: KeyboardEvent, index: number): ListKeyAction {
     if (event.shiftKey) {
       anchor ??= Math.min(Math.max(index, 0), entries.value.length - 1);
@@ -74,7 +81,12 @@ export function useListKeyboard(entries: Ref<FileEntry[]>) {
         return { kind: "open", index: current };
       case "Backspace":
         return { kind: "up" };
+      case "F2":
+        return { kind: "rename", index: current };
+      case "Delete":
+        return { kind: "delete", index: current };
       case " ":
+        if (typing()) break;
         anchor = current;
         return { kind: "toggle", index: current };
     }

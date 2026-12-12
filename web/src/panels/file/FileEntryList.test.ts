@@ -61,4 +61,36 @@ describe("FileEntryList keyboard", () => {
     expect(w.text()).toContain("Drop files here");
     w.unmount();
   });
+
+  it("is one tab stop with no buttons nested in options", async () => {
+    const w = render();
+    expect(w.find('[role="option"]').exists()).toBe(false);
+    const stops = () =>
+      w
+        .findAll("button[data-row]")
+        .filter((b) => b.attributes("tabindex") === "0");
+    expect(stops()).toHaveLength(1);
+    expect(
+      w
+        .findAll("[data-check] input")
+        .every((c) => c.attributes("tabindex") === "-1"),
+    ).toBe(true);
+    const rows = w.findAll("button[data-row]");
+    (rows[0].element as HTMLElement).focus();
+    await rows[0].trigger("keydown", { key: "ArrowDown" });
+    await nextTick();
+    expect(stops()).toHaveLength(1);
+    expect(stops()[0].attributes("data-row")).toBe("1");
+    w.unmount();
+  });
+
+  it("renames with F2 and deletes with Delete", async () => {
+    const w = render();
+    const rows = w.findAll("button[data-row]");
+    await rows[1].trigger("keydown", { key: "F2" });
+    expect(w.emitted("rename")?.[0]).toEqual([entries[1]]);
+    await rows[1].trigger("keydown", { key: "Delete" });
+    expect(w.emitted("delete")?.[0]).toEqual([entries[1]]);
+    w.unmount();
+  });
 });

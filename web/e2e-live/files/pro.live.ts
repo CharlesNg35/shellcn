@@ -94,8 +94,12 @@ test("files: narrow panels fold sorting into a menu and the split remembers its 
   await page.getByRole("menuitem", { name: "Size" }).click();
   await main(page).getByRole("button", { name: "More file actions" }).click();
   await page.getByRole("menuitem", { name: "Descending" }).click();
-  await expect(main(page).getByRole("option").first()).toContainText("empty");
-  await expect(main(page).getByRole("option").nth(3)).toContainText("d.txt");
+  await expect(main(page).locator("button[data-row]").first()).toContainText(
+    "empty",
+  );
+  await expect(main(page).locator("button[data-row]").nth(3)).toContainText(
+    "d.txt",
+  );
 
   await openFolder(page, "empty");
   await expect(main(page).getByText("Drop files here")).toBeVisible();

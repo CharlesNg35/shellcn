@@ -75,4 +75,23 @@ describe("useListKeyboard", () => {
     expect(kb.handle(key("r", { ctrlKey: true }), 0)).toBeNull();
     expect(kb.handle(key("F5"), 0)).toBeNull();
   });
+
+  it("types names with spaces once a prefix is being typed", () => {
+    const list = ref<FileEntry[]>([
+      { name: "my docs", path: "/my docs", isDir: true },
+      { name: "my music", path: "/my music", isDir: true },
+      { name: "zed", path: "/zed", isDir: true },
+    ]);
+    const kb = useListKeyboard(list);
+    kb.handle(key("m"), 2);
+    kb.handle(key("y"), 0);
+    expect(kb.handle(key(" "), 0)).toEqual({ kind: "focus", index: 0 });
+    expect(kb.handle(key("m"), 0)).toEqual({ kind: "focus", index: 1 });
+  });
+
+  it("maps F2 to rename and Delete to delete", () => {
+    const { kb } = setup();
+    expect(kb.handle(key("F2"), 1)).toEqual({ kind: "rename", index: 1 });
+    expect(kb.handle(key("Delete"), 1)).toEqual({ kind: "delete", index: 1 });
+  });
 });

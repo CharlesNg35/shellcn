@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, toRef } from "vue";
+import { computed, nextTick, ref, toRef, watch } from "vue";
 import Checkbox from "primevue/checkbox";
 import VirtualScroller from "primevue/virtualscroller";
 import AppIcon from "@/components/AppIcon.vue";
@@ -46,6 +46,8 @@ const emit = defineEmits<{
   up: [];
   "select-range": [paths: string[]];
   "select-all": [];
+  rename: [entry: FileEntry];
+  delete: [entry: FileEntry];
 }>();
 
 const virtualized = computed(() => props.entries.length > VIRTUAL_THRESHOLD);
@@ -66,6 +68,21 @@ const root = ref<HTMLElement | null>(null);
 const scroller = ref<InstanceType<typeof VirtualScroller> | null>(null);
 const keyboard = useListKeyboard(toRef(props, "entries"));
 
+// Roving tab stop: Tab enters the list once, on the row last focused (or the
+// selected one), and arrows move within it.
+const active = ref(0);
+watch(
+  () => [props.entries, props.selectedPath] as const,
+  () => {
+    const selected = props.selectedPath
+      ? indexOf.value.get(props.selectedPath)
+      : undefined;
+    active.value =
+      selected ?? Math.min(active.value, Math.max(props.entries.length - 1, 0));
+  },
+  { immediate: true },
+);
+
 function rowButton(index: number): HTMLElement | null | undefined {
   return root.value?.querySelector<HTMLElement>(`button[data-row="${index}"]`);
 }
@@ -77,6 +94,7 @@ async function focusRow(index: number): Promise<void> {
     scroller.value?.scrollToIndex(index);
     await nextTick();
   }
+  active.value = index;
   rowButton(index)?.focus();
 }
 
@@ -105,6 +123,12 @@ function onKeydown(event: KeyboardEvent, index: number): void {
       break;
     case "up":
       emit("up");
+      break;
+    case "rename":
+      emit("rename", props.entries[action.index]);
+      break;
+    case "delete":
+      emit("delete", props.entries[action.index]);
       break;
   }
 }
@@ -163,14 +187,11 @@ function onCheckClick(event: MouseEvent, index: number): void {
             'divide-y divide-surface-100 dark:divide-surface-800/70',
           ]"
           :style="contentStyle"
-          role="listbox"
           aria-label="Files"
         >
           <li
             v-for="entry in rows as FileEntry[]"
             :key="entry.path"
-            role="option"
-            :aria-selected="selectedPath === entry.path"
             class="group flex items-center transition-colors hover:bg-surface-100 dark:hover:bg-surface-800"
             :class="
               selectedPath === entry.path
@@ -189,6 +210,7 @@ function onCheckClick(event: MouseEvent, index: number): void {
               <Checkbox
                 :model-value="selectedPaths.has(entry.path)"
                 binary
+                :tabindex="-1"
                 :aria-label="`Select ${entry.name}`"
                 @update:model-value="emit('toggle', entry)"
               />
@@ -196,6 +218,8 @@ function onCheckClick(event: MouseEvent, index: number): void {
             <button
               type="button"
               :data-row="rowIndex(entry)"
+              :tabindex="rowIndex(entry) === active ? 0 : -1"
+              :aria-current="selectedPath === entry.path ? 'true' : undefined"
               class="flex w-full min-w-0 items-center gap-2 px-3 py-2 text-left text-sm transition-colors focus-visible:ring-2 focus-visible:ring-primary-500/35 focus-visible:outline-none focus-visible:ring-inset"
               :class="
                 selectedPath === entry.path
@@ -208,6 +232,7 @@ function onCheckClick(event: MouseEvent, index: number): void {
               :title="entry.path"
               @click="entry.isDir ? emit('open', entry) : emit('select', entry)"
               @dblclick="emit('open', entry)"
+              @focus="active = rowIndex(entry)"
               @keydown="onKeydown($event, rowIndex(entry))"
             >
               <AppIcon

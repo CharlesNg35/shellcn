@@ -290,6 +290,28 @@ async function deleteSelected(): Promise<void> {
   if (entry && (await mutations.remove(entry))) deleteOpen.value = false;
 }
 
+// F2 and Delete in the list act on the focused row, or on the whole checked
+// selection when that row is part of it.
+async function renameFromList(entry: FileEntry): Promise<void> {
+  if (selected.value?.path !== entry.path) await guardedSelectEntry(entry);
+  if (selected.value?.path === entry.path && canRename.value)
+    renameOpen.value = true;
+}
+
+async function deleteFromList(entry: FileEntry): Promise<void> {
+  if (
+    selection.paths.value.size > 1 &&
+    selection.paths.value.has(entry.path) &&
+    routes.canBulkDelete.value
+  ) {
+    bulkDeleteOpen.value = true;
+    return;
+  }
+  if (selected.value?.path !== entry.path) await guardedSelectEntry(entry);
+  if (selected.value?.path === entry.path && canDelete.value)
+    deleteOpen.value = true;
+}
+
 async function bulkDelete(): Promise<void> {
   const list = selection.entries.value;
   const result = await mutations.removeMany(list);
@@ -489,6 +511,8 @@ watch(
           @up="goUp"
           @select-range="selectRange"
           @select-all="selectAllVisible"
+          @rename="renameFromList"
+          @delete="deleteFromList"
         />
       </div>
       <Splitter
@@ -521,6 +545,8 @@ watch(
             @up="goUp"
             @select-range="selectRange"
             @select-all="selectAllVisible"
+            @rename="renameFromList"
+            @delete="deleteFromList"
           />
         </SplitterPanel>
         <SplitterPanel :size="splitSizes[1]" :min-size="30" class="min-w-0">
