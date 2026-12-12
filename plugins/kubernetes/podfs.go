@@ -12,6 +12,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/client-go/tools/remotecommand"
 
+	"github.com/charlesng35/shellcn/plugins/shared/execfs"
 	"github.com/charlesng35/shellcn/plugins/shared/filesystem"
 	"github.com/charlesng35/shellcn/sdk/plugin"
 )
@@ -95,11 +96,11 @@ func PodFilesList(rc *plugin.RequestContext) (any, error) {
 		return nil, err
 	}
 	dir := podPath(rc.Param("path"))
-	out, err := s.execCapture(rc.Ctx, ns, pod, container, []string{"ls", "-la", "--", dir}, nil)
+	items, err := execfs.List(rc.Ctx, s.execFor(ns, pod, container), dir)
 	if err != nil {
 		return nil, err
 	}
-	return filesystem.FilePage{Items: parseLsOutput(dir, string(out)), Path: dir}, nil
+	return filesystem.FilePage{Items: items, Path: dir}, nil
 }
 
 func PodFileRead(rc *plugin.RequestContext) (any, error) {
@@ -205,16 +206,21 @@ func PodFileUpload(rc *plugin.RequestContext) (any, error) {
 	if len(files) == 0 {
 		return nil, fmt.Errorf("%w: no files uploaded", plugin.ErrInvalidInput)
 	}
-	for _, file := range files {
-		name, err := cleanFileName(file.Filename)
-		if err != nil {
+	names := make([]string, len(files))
+	for i, file := range files {
+		if names[i], err = cleanFileName(file.Filename); err != nil {
 			return nil, err
 		}
+	}
+	if err := execfs.CheckUpload(rc.Ctx, s.execFor(ns, pod, container), dir, names, rc.Param("overwrite") == "1"); err != nil {
+		return nil, err
+	}
+	for i, file := range files {
 		src, err := file.Open()
 		if err != nil {
 			return nil, apiErr(err)
 		}
-		_, err = podWriteFile(rc.Ctx, s, ns, pod, container, path.Join(dir, name), src)
+		_, err = podWriteFile(rc.Ctx, s, ns, pod, container, path.Join(dir, names[i]), src)
 		_ = src.Close()
 		if err != nil {
 			return nil, err
@@ -239,7 +245,7 @@ func PodFileMkdir(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := s.execCapture(rc.Ctx, ns, pod, container, []string{"mkdir", "-p", "--", path.Join(dir, name)}, nil); err != nil {
+	if err := execfs.Mkdir(rc.Ctx, s.execFor(ns, pod, container), path.Join(dir, name)); err != nil {
 		return nil, err
 	}
 	return map[string]bool{"ok": true}, nil
@@ -264,10 +270,7 @@ func PodFileRename(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	// src/dst are passed as separate argv elements, never interpolated, so a name
-	// can't inject shell; the cleaned name keeps the entry in its own directory.
-	dst := path.Join(path.Dir(p), name)
-	if _, err := s.execCapture(rc.Ctx, ns, pod, container, []string{"mv", "--", p, dst}, nil); err != nil {
+	if err := execfs.Rename(rc.Ctx, s.execFor(ns, pod, container), p, path.Join(path.Dir(p), name)); err != nil {
 		return nil, err
 	}
 	return map[string]bool{"ok": true}, nil
@@ -282,7 +285,7 @@ func PodFileDelete(rc *plugin.RequestContext) (any, error) {
 	if p == "/" {
 		return nil, fmt.Errorf("%w: refusing to delete the root directory", plugin.ErrInvalidInput)
 	}
-	if _, err := s.execCapture(rc.Ctx, ns, pod, container, []string{"rm", "-rf", "--", p}, nil); err != nil {
+	if err := execfs.Delete(rc.Ctx, s.execFor(ns, pod, container), p, rc.Param("recursive") == "1"); err != nil {
 		return nil, err
 	}
 	return map[string]bool{"ok": true}, nil
@@ -297,51 +300,15 @@ func podWriteFile(ctx context.Context, s *Session, ns, pod, container, p string,
 	return map[string]bool{"ok": true}, nil
 }
 
-// parseLsOutput parses `ls -la` defensively (size, mode, dir flag, name). Names
-// with embedded whitespace collapse and times are skipped — acceptable for a
-// portable browser across busybox and coreutils userlands.
-func parseLsOutput(dir, out string) []filesystem.FileEntry {
-	items := make([]filesystem.FileEntry, 0)
-	for _, line := range strings.Split(out, "\n") {
-		line = strings.TrimRight(line, "\r")
-		if line == "" || strings.HasPrefix(line, "total ") {
-			continue
-		}
-		fields := strings.Fields(line)
-		if len(fields) < 9 {
-			continue
-		}
-		name := strings.Join(fields[8:], " ")
-		symlink := ""
-		if strings.HasPrefix(fields[0], "l") {
-			if i := strings.Index(name, " -> "); i >= 0 {
-				symlink = name[i+len(" -> "):]
-				name = name[:i]
-			}
-		}
-		if name == "." || name == ".." {
-			continue
-		}
-		isDir := strings.HasPrefix(fields[0], "d")
-		size, _ := strconv.ParseInt(fields[4], 10, 64)
-		entry := filesystem.FileEntry{
-			Name:    name,
-			Path:    path.Join(dir, name),
-			IsDir:   isDir,
-			Size:    size,
-			Mode:    fields[0],
-			Symlink: symlink,
-		}
-		if !isDir {
-			entry.MIME = filesystem.MimeFor(entry.Path)
-		}
-		items = append(items, entry)
-	}
-	return items
-}
-
 // execCapture runs a non-interactive command in a pod container and returns its
 // stdout, surfacing stderr on a non-zero exit.
+// execFor binds execCapture to one container for the shared exec file helpers.
+func (s *Session) execFor(ns, pod, container string) execfs.Exec {
+	return func(ctx context.Context, argv []string, stdin io.Reader) ([]byte, error) {
+		return s.execCapture(ctx, ns, pod, container, argv, stdin)
+	}
+}
+
 func (s *Session) execCapture(ctx context.Context, ns, pod, container string, command []string, stdin io.Reader) ([]byte, error) {
 	opts := &corev1.PodExecOptions{
 		Container: container,

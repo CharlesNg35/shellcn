@@ -92,6 +92,6 @@ func (f sftpFS) Chmod(_ context.Context, p string, mode fs.FileMode) error {
 	return f.c.Chmod(p, mode)
 }
 
-func (f sftpFS) Copy(ctx context.Context, src, dst string) error {
-	return copyTree(ctx, f.c, src, dst)
+func (f sftpFS) Symlink(_ context.Context, target, link string) error {
+	return f.c.Symlink(target, link)
 }

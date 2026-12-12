@@ -2,7 +2,6 @@
 package ftpfs
 
 import (
-	"bytes"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -79,6 +78,9 @@ type Client struct {
 	mu   sync.Mutex
 	conn *ftplib.ServerConn
 	root string
+	// dial opens an extra logged-in session for transfers that cannot share
+	// the main control connection.
+	dial func(context.Context) (*ftplib.ServerConn, error)
 }
 
 type ftpControlConn struct {
@@ -118,28 +120,33 @@ func Connect(ctx context.Context, cfg plugin.ConnectConfig, opts Options) (plugi
 		}
 		return conn, nil
 	}
-	ftpOpts := []ftplib.DialOption{
-		ftplib.DialWithContext(ctx),
-		ftplib.DialWithDialFunc(dial),
-		ftplib.DialWithTimeout(15 * time.Second),
-		ftplib.DialWithShutTimeout(10 * time.Second),
-	}
-	if opts.TLSMode != TLSNone {
+	login := func(ctx context.Context) (*ftplib.ServerConn, error) {
+		ftpOpts := []ftplib.DialOption{
+			ftplib.DialWithContext(ctx),
+			ftplib.DialWithDialFunc(dial),
+			ftplib.DialWithTimeout(15 * time.Second),
+			ftplib.DialWithShutTimeout(10 * time.Second),
+		}
 		if opts.TLSMode == TLSImplicit {
 			ftpOpts = append(ftpOpts, ftplib.DialWithTLS(tlsConfig))
-		} else {
+		} else if opts.TLSMode != TLSNone {
 			ftpOpts = append(ftpOpts, ftplib.DialWithExplicitTLS(tlsConfig))
 		}
+		conn, err := ftplib.Dial(addr, ftpOpts...)
+		if err != nil {
+			return nil, fmt.Errorf("%w: dial ftp target: %v", plugin.ErrUnavailable, err)
+		}
+		if err := conn.Login(opts.Username, opts.Password); err != nil {
+			_ = conn.Quit()
+			return nil, fmt.Errorf("%w: ftp login failed: %v", plugin.ErrUnauthorized, err)
+		}
+		return conn, nil
 	}
-	conn, err := ftplib.Dial(addr, ftpOpts...)
+	conn, err := login(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("%w: dial ftp target: %v", plugin.ErrUnavailable, err)
+		return nil, err
 	}
-	if err := conn.Login(opts.Username, opts.Password); err != nil {
-		_ = conn.Quit()
-		return nil, fmt.Errorf("%w: ftp login failed: %v", plugin.ErrUnauthorized, err)
-	}
-	return NewSession(&Client{conn: conn, root: opts.RootPath}), nil
+	return NewSession(&Client{conn: conn, root: opts.RootPath, dial: login}), nil
 }
 
 func normalizeOptions(cfg plugin.ConnectConfig, opts *Options) error {
@@ -289,25 +296,50 @@ func (c *Client) Move(_ context.Context, src, dst string) error {
 	return c.conn.Rename(src, dst)
 }
 
-// Copy duplicates src to dst. A single FTP control connection allows only one
-// active data transfer, so the source is fully drained (and its data connection
-// closed) before the upload begins.
-func (c *Client) Copy(_ context.Context, src, dst string) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	r, err := c.conn.Retr(src)
+// CopyFile streams src to dst. One FTP control connection carries one data
+// transfer at a time, so the upload runs on a second login; when the server
+// refuses another session the file is spooled to a temporary file on disk
+// rather than held in memory.
+func (c *Client) CopyFile(ctx context.Context, src, dst string) error {
+	if c.dial != nil {
+		if second, err := c.dial(ctx); err == nil {
+			defer func() { _ = second.Quit() }()
+			r, err := c.Open(ctx, src)
+			if err != nil {
+				return err
+			}
+			defer func() { _ = r.Close() }()
+			return second.Stor(dst, r)
+		}
+	}
+	return c.copyThroughTempFile(ctx, src, dst)
+}
+
+func (c *Client) copyThroughTempFile(ctx context.Context, src, dst string) error {
+	tmp, err := os.CreateTemp("", "shellcn-ftp-copy-*")
 	if err != nil {
 		return err
 	}
-	data, readErr := io.ReadAll(r)
+	defer func() {
+		_ = tmp.Close()
+		_ = os.Remove(tmp.Name())
+	}()
+	r, err := c.Open(ctx, src)
+	if err != nil {
+		return err
+	}
+	_, copyErr := io.Copy(tmp, r)
 	closeErr := r.Close()
-	if readErr != nil {
-		return readErr
+	if copyErr != nil {
+		return copyErr
 	}
 	if closeErr != nil {
 		return closeErr
 	}
-	return c.conn.Stor(dst, bytes.NewReader(data))
+	if _, err := tmp.Seek(0, io.SeekStart); err != nil {
+		return err
+	}
+	return c.Write(ctx, dst, tmp)
 }
 
 func (c *Client) Remove(_ context.Context, p string, isDir bool) error {

@@ -130,11 +130,15 @@ type memInfo struct {
 	name string
 	size int64
 	dir  bool
+	link bool
 }
 
 func (i memInfo) Name() string { return i.name }
 func (i memInfo) Size() int64  { return i.size }
 func (i memInfo) Mode() os.FileMode {
+	if i.link {
+		return os.ModeSymlink | 0o777
+	}
 	if i.dir {
 		return os.ModeDir | 0o755
 	}
@@ -192,7 +196,7 @@ func TestFilesystemHandlersRoundTrip(t *testing.T) {
 		t.Fatal("delete did not remove the file")
 	}
 
-	run("test.files.delete", map[string]string{"path": "/docs"}, nil)
+	run("test.files.delete", map[string]string{"path": "/docs", "recursive": "1"}, nil)
 	if fs.dirs["/docs"] {
 		t.Fatal("delete did not remove the directory")
 	}

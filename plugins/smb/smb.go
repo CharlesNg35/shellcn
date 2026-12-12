@@ -277,15 +277,6 @@ func (c *Client) Move(_ context.Context, src, dst string) error {
 	return c.share.Rename(smbPath(src), smbPath(dst))
 }
 
-func (c *Client) Copy(ctx context.Context, src, dst string) error {
-	r, err := c.Open(ctx, src)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = r.Close() }()
-	return c.Write(ctx, dst, r)
-}
-
 func (c *Client) Chmod(_ context.Context, p string, mode os.FileMode) error {
 	return c.share.Chmod(smbPath(p), mode)
 }

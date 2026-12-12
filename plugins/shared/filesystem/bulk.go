@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io/fs"
+	"os"
 	"path"
 	"strconv"
 	"strings"
@@ -15,7 +16,8 @@ import (
 // backend keeps working; handlers type-assert these and report a clean
 // unsupported error when a backend doesn't implement one.
 
-// Copier duplicates a path within the backend.
+// Copier copies a file or a whole folder server-side in one call (WebDAV COPY,
+// an object-store prefix copy). Backends without one get the generic tree walk.
 type Copier interface {
 	Copy(ctx context.Context, src, dst string) error
 }
@@ -36,6 +38,7 @@ type pathsRequest struct {
 type fileOperationRequest struct {
 	Paths       []string `json:"paths"`
 	Destination string   `json:"destination"`
+	Overwrite   bool     `json:"overwrite"`
 }
 
 type chmodRequest struct {
@@ -61,6 +64,7 @@ func fileOperationSchema(groupName string) *plugin.Schema {
 			Item: &plugin.Field{Type: plugin.FieldText, Required: true, Placeholder: "/path/to/item"},
 		},
 		{Key: "destination", Label: "Destination folder", Type: plugin.FieldText, Required: true, Placeholder: "/target/folder"},
+		{Key: "overwrite", Label: "Replace existing items", Type: plugin.FieldToggle},
 	}}}}
 }
 
@@ -131,22 +135,33 @@ func (h handlers) moveEntries(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	for _, src := range paths {
-		if err := c.Rename(rc.Ctx, src, joinRemote(dest, path.Base(src))); err != nil {
+	existing, err := checkTargets(rc.Ctx, c, paths, dest, req.Overwrite)
+	if err != nil {
+		return nil, err
+	}
+	for i, src := range paths {
+		target := joinRemote(dest, path.Base(src))
+		if prior := existing[i]; prior != nil {
+			if prior.IsDir() && !isLink(prior) {
+				return nil, fmt.Errorf("%w: a folder named %s already exists in %s; rename or delete it first", plugin.ErrConflict, path.Base(target), dest)
+			}
+			if err := c.Remove(rc.Ctx, target, false); err != nil {
+				return nil, mapClientError(c, err)
+			}
+		}
+		if err := c.Rename(rc.Ctx, src, target); err != nil {
 			return nil, mapClientError(c, err)
 		}
 	}
 	return map[string]bool{"ok": true}, nil
 }
 
+// copyEntries copies with a server-side Copier when the backend has one, and
+// otherwise walks the tree generically.
 func (h handlers) copyEntries(rc *plugin.RequestContext) (any, error) {
 	c, err := h.resolve(rc)
 	if err != nil {
 		return nil, err
-	}
-	copier, ok := c.(Copier)
-	if !ok {
-		return nil, errUnsupported("copy")
 	}
 	var req fileOperationRequest
 	if err := rc.Bind(&req); err != nil {
@@ -156,12 +171,37 @@ func (h handlers) copyEntries(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if _, err := checkTargets(rc.Ctx, c, paths, dest, req.Overwrite); err != nil {
+		return nil, err
+	}
+	copier, native := c.(Copier)
+	walker := &treeCopy{ctx: rc.Ctx, client: c}
 	for _, src := range paths {
-		if err := copier.Copy(rc.Ctx, src, joinRemote(dest, path.Base(src))); err != nil {
-			return nil, mapClientError(c, err)
+		target := joinRemote(dest, path.Base(src))
+		if native {
+			err = mapClientError(c, copier.Copy(rc.Ctx, src, target))
+		} else {
+			err = walker.copy(src, target, 0)
+		}
+		if err != nil {
+			return nil, err
 		}
 	}
 	return map[string]bool{"ok": true}, nil
+}
+
+// checkTargets validates every item before anything changes, so a conflict
+// never leaves a batch half done.
+func checkTargets(ctx context.Context, c Client, paths []string, dest string, overwrite bool) ([]os.FileInfo, error) {
+	existing := make([]os.FileInfo, len(paths))
+	for i, src := range paths {
+		info, err := checkTarget(ctx, c, src, joinRemote(dest, path.Base(src)), overwrite)
+		if err != nil {
+			return nil, err
+		}
+		existing[i] = info
+	}
+	return existing, nil
 }
 
 func resolveFileOperation(req fileOperationRequest) ([]string, string, error) {

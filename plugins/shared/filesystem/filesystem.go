@@ -290,9 +290,15 @@ func dirEntries(ctx context.Context, fs Client, dir string, infos []os.FileInfo)
 	entries := make([]FileEntry, 0, len(infos))
 	for _, info := range infos {
 		entry := fileEntry(joinRemote(dir, info.Name()), info)
-		if linker != nil && info.Mode()&os.ModeSymlink != 0 {
-			if target, err := linker.ReadLink(ctx, entry.Path); err == nil {
-				entry.Symlink = target
+		if isLink(info) {
+			if linker != nil {
+				if target, err := linker.ReadLink(ctx, entry.Path); err == nil {
+					entry.Symlink = target
+				}
+			}
+			// A link to a folder opens like a folder; delete still acts on the link.
+			if target, err := fs.Stat(ctx, entry.Path); err == nil && target.IsDir() {
+				entry.IsDir = true
 			}
 		}
 		entries = append(entries, entry)
@@ -460,16 +466,21 @@ func (h handlers) upload(rc *plugin.RequestContext) (any, error) {
 	if len(files) == 0 {
 		return nil, fmt.Errorf("%w: no files uploaded", plugin.ErrInvalidInput)
 	}
-	for _, file := range files {
-		name, err := cleanName(file.Filename)
-		if err != nil {
+	names := make([]string, len(files))
+	for i, file := range files {
+		if names[i], err = cleanName(file.Filename); err != nil {
 			return nil, err
 		}
+	}
+	if err := checkUploadTargets(rc.Ctx, fs, dir, names, flag(rc.Param("overwrite"))); err != nil {
+		return nil, err
+	}
+	for i, file := range files {
 		src, err := file.Open()
 		if err != nil {
 			return nil, mapClientError(fs, err)
 		}
-		err = fs.Write(rc.Ctx, joinRemote(dir, name), src)
+		err = fs.Write(rc.Ctx, joinRemote(dir, names[i]), src)
 		_ = src.Close()
 		if err != nil {
 			return nil, mapClientError(fs, err)
@@ -518,6 +529,34 @@ func CheckInlineEditable(size int64) error {
 	return nil
 }
 
+// checkUploadTargets refuses to replace existing files unless the user agreed,
+// and never replaces a folder with a file.
+func checkUploadTargets(ctx context.Context, fs Client, dir string, names []string, overwrite bool) error {
+	var taken []string
+	for _, name := range names {
+		info, err := lookup(ctx, fs, joinRemote(dir, name))
+		if err != nil {
+			return err
+		}
+		if info == nil {
+			continue
+		}
+		if info.IsDir() {
+			return fmt.Errorf("%w: a folder named %s already exists in %s", plugin.ErrConflict, name, dir)
+		}
+		taken = append(taken, name)
+	}
+	if len(taken) == 0 || overwrite {
+		return nil
+	}
+	if len(taken) == 1 {
+		return fmt.Errorf("%w: %s already exists in %s", plugin.ErrConflict, taken[0], dir)
+	}
+	return fmt.Errorf("%w: %d files already exist in %s: %s", plugin.ErrConflict, len(taken), dir, strings.Join(taken, ", "))
+}
+
+func flag(v string) bool { return v == "1" || v == "true" }
+
 type nameRequest struct {
 	Name string `json:"name" validate:"required"`
 }
@@ -539,7 +578,13 @@ func (h handlers) mkdir(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := fs.Mkdir(rc.Ctx, joinRemote(dir, name)); err != nil {
+	target := joinRemote(dir, name)
+	if existing, err := lookup(rc.Ctx, fs, target); err != nil {
+		return nil, err
+	} else if existing != nil {
+		return nil, fmt.Errorf("%w: %s already exists in %s", plugin.ErrConflict, name, dir)
+	}
+	if err := fs.Mkdir(rc.Ctx, target); err != nil {
 		return nil, mapClientError(fs, err)
 	}
 	return map[string]bool{"ok": true}, nil
@@ -562,7 +607,16 @@ func (h handlers) renameEntry(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := fs.Rename(rc.Ctx, p, joinRemote(path.Dir(p), name)); err != nil {
+	target := joinRemote(path.Dir(p), name)
+	// A case-only rename finds the source itself on case-insensitive shares.
+	if !strings.EqualFold(name, path.Base(p)) {
+		if existing, err := lookup(rc.Ctx, fs, target); err != nil {
+			return nil, err
+		} else if existing != nil {
+			return nil, fmt.Errorf("%w: %s already exists in %s", plugin.ErrConflict, name, path.Dir(p))
+		}
+	}
+	if err := fs.Rename(rc.Ctx, p, target); err != nil {
 		return nil, mapClientError(fs, err)
 	}
 	return map[string]bool{"ok": true}, nil
@@ -581,7 +635,23 @@ func (h handlers) deleteEntry(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, mapClientError(fs, err)
 	}
-	if err := fs.Remove(rc.Ctx, p, info.IsDir()); err != nil {
+	if !info.IsDir() || isLink(info) {
+		if err := fs.Remove(rc.Ctx, p, false); err != nil {
+			return nil, mapClientError(fs, err)
+		}
+		return map[string]bool{"ok": true}, nil
+	}
+	if flag(rc.Param("recursive")) {
+		return map[string]bool{"ok": true}, removeTree(rc.Ctx, fs, p)
+	}
+	children, err := fs.ReadDir(rc.Ctx, p)
+	if err != nil {
+		return nil, mapClientError(fs, err)
+	}
+	if len(children) > 0 {
+		return nil, fmt.Errorf("%w: %s is not empty; confirm a recursive delete to remove it and everything in it", plugin.ErrConflict, path.Base(p))
+	}
+	if err := fs.Remove(rc.Ctx, p, true); err != nil {
 		return nil, mapClientError(fs, err)
 	}
 	return map[string]bool{"ok": true}, nil

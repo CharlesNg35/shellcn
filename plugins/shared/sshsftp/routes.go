@@ -2,11 +2,8 @@ package sshsftp
 
 import (
 	"encoding/base64"
-	"fmt"
 	"io"
 	"net/url"
-	"os"
-	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -238,24 +235,4 @@ func cursorOffset(cursor string) int {
 		return 0
 	}
 	return n
-}
-
-func mapFileError(err error) error {
-	if err == nil {
-		return nil
-	}
-	if os.IsNotExist(err) {
-		return plugin.ErrNotFound
-	}
-	if os.IsPermission(err) {
-		return plugin.ErrForbidden
-	}
-	return fmt.Errorf("%w: %v", plugin.ErrUnavailable, err)
-}
-
-func joinRemote(dir, name string) string {
-	if dir == "/" {
-		return "/" + name
-	}
-	return path.Join(dir, name)
 }
