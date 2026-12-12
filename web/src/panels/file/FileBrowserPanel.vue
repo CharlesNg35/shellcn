@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import { useDropZone, useElementSize, useLocalStorage } from "@vueuse/core";
 import Dialog from "primevue/dialog";
 import type { FileUploadUploaderEvent } from "primevue/fileupload";
@@ -291,11 +291,25 @@ async function deleteSelected(): Promise<void> {
 }
 
 // F2 and Delete in the list act on the focused row, or on the whole checked
-// selection when that row is part of it.
+// selection when that row is part of it. Once the dialog closes, focus goes
+// back to the list (the next row when the focused one was deleted).
+let refocusList = false;
+watch(
+  () => renameOpen.value || deleteOpen.value || bulkDeleteOpen.value,
+  async (open) => {
+    if (open || !refocusList) return;
+    refocusList = false;
+    await nextTick();
+    entryList.value?.focusActive();
+  },
+);
+
 async function renameFromList(entry: FileEntry): Promise<void> {
   if (selected.value?.path !== entry.path) await guardedSelectEntry(entry);
-  if (selected.value?.path === entry.path && canRename.value)
+  if (selected.value?.path === entry.path && canRename.value) {
+    refocusList = true;
     renameOpen.value = true;
+  }
 }
 
 async function deleteFromList(entry: FileEntry): Promise<void> {
@@ -304,12 +318,15 @@ async function deleteFromList(entry: FileEntry): Promise<void> {
     selection.paths.value.has(entry.path) &&
     routes.canBulkDelete.value
   ) {
+    refocusList = true;
     bulkDeleteOpen.value = true;
     return;
   }
   if (selected.value?.path !== entry.path) await guardedSelectEntry(entry);
-  if (selected.value?.path === entry.path && canDelete.value)
+  if (selected.value?.path === entry.path && canDelete.value) {
+    refocusList = true;
     deleteOpen.value = true;
+  }
 }
 
 async function bulkDelete(): Promise<void> {

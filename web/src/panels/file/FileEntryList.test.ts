@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { mount } from "@vue/test-utils";
-import { nextTick } from "vue";
+import { defineComponent, h, nextTick } from "vue";
 import type { FileEntry } from "@/types/projection";
 import FileEntryList from "./FileEntryList.vue";
 
@@ -91,6 +91,70 @@ describe("FileEntryList keyboard", () => {
     expect(w.emitted("rename")?.[0]).toEqual([entries[1]]);
     await rows[1].trigger("keydown", { key: "Delete" });
     expect(w.emitted("delete")?.[0]).toEqual([entries[1]]);
+    w.unmount();
+  });
+
+  it("keeps the tab stop on the same entry across refreshes and focuses the next row after a delete", async () => {
+    const w = render();
+    const stop = () =>
+      w
+        .findAll("button[data-row]")
+        .filter((b) => b.attributes("tabindex") === "0");
+    const rows = w.findAll("button[data-row]");
+    (rows[0].element as HTMLElement).focus();
+    await rows[0].trigger("keydown", { key: "ArrowDown" });
+    await rows[1].trigger("keydown", { key: "ArrowDown" });
+    await nextTick();
+    await w.setProps({
+      entries: [{ name: "aaa", path: "/aaa", isDir: true }, ...entries],
+    });
+    expect(stop().map((b) => b.attributes("aria-label"))).toEqual([
+      "Select b.txt",
+    ]);
+    await w.setProps({ entries: entries.slice(0, 2) });
+    (document.activeElement as HTMLElement | null)?.blur();
+    (w.vm as unknown as { focusActive: () => void }).focusActive();
+    await nextTick();
+    expect(document.activeElement?.getAttribute("aria-label")).toBe(
+      "Select a.txt",
+    );
+    expect(stop()).toHaveLength(1);
+    w.unmount();
+  });
+
+  it("keeps a tab stop when the active row is outside the rendered window", async () => {
+    const many: FileEntry[] = Array.from({ length: 300 }, (_, i) => ({
+      name: `f${String(i).padStart(3, "0")}`,
+      path: `/f${i}`,
+      isDir: false,
+    }));
+    // jsdom has no layout, so a stub renders a fixed window like the scroller.
+    const WindowedScroller = defineComponent({
+      props: { items: { type: Array, default: () => [] } },
+      setup(props, { slots, expose }) {
+        expose({ scrollToIndex: () => {} });
+        return () =>
+          h("div", [
+            slots.content?.({
+              items: props.items.slice(0, 20),
+              styleClass: "",
+              contentRef: () => {},
+              contentStyle: {},
+            }),
+          ]);
+      },
+    });
+    const w = mount(FileEntryList, {
+      attachTo: document.body,
+      props: { entries: many, loading: false, selectedPath: "/f250" },
+      global: { stubs: { VirtualScroller: WindowedScroller } },
+    });
+    await nextTick();
+    const rendered = w.findAll("button[data-row]");
+    expect(rendered.length).toBeLessThan(300);
+    expect(
+      rendered.filter((b) => b.attributes("tabindex") === "0"),
+    ).toHaveLength(1);
     w.unmount();
   });
 });

@@ -408,6 +408,48 @@ describe("FileBrowserPanel", () => {
     w.unmount();
   });
 
+  it("deletes the focused row with the Delete key and puts focus on the next row", async () => {
+    let deleted = false;
+    vi.unstubAllGlobals();
+    installFetch((_url, init) => {
+      if (init?.method === "DELETE") {
+        deleted = true;
+        return { body: { ok: true } };
+      }
+      const items = [
+        ...rootEntries,
+        { name: "zz.txt", path: "/zz.txt", isDir: false, size: 1 },
+      ];
+      return {
+        body: {
+          items: deleted ? items.filter((e) => e.path !== "/README.md") : items,
+          nextCursor: "",
+        },
+      };
+    });
+    const w = mount(FileBrowserPanel, {
+      attachTo: document.body,
+      props: {
+        connectionId: "c1",
+        source: { routeId: "ssh.sftp.list", params: { path: "/" } },
+        config: writableConfig(),
+      },
+    });
+    await flushPromises();
+    const readme = w.get('button[aria-label="Select README.md"]');
+    (readme.element as HTMLElement).focus();
+    await readme.trigger("keydown", { key: "Delete" });
+    await flushPromises();
+    bodyButton("Delete")!.click();
+    await flushPromises();
+    await vi.waitFor(() =>
+      expect(document.activeElement?.getAttribute("aria-label")).toBe(
+        "Select zz.txt",
+      ),
+    );
+    w.unmount();
+  });
+
   it("keeps editing when directory navigation is canceled with unsaved file changes", async () => {
     const w = mountFileBrowserWithConfirm({
       connectionId: "c1",

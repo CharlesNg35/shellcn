@@ -69,19 +69,50 @@ const scroller = ref<InstanceType<typeof VirtualScroller> | null>(null);
 const keyboard = useListKeyboard(toRef(props, "entries"));
 
 // Roving tab stop: Tab enters the list once, on the row last focused (or the
-// selected one), and arrows move within it.
+// selected one), and arrows move within it. The stop follows its entry across
+// refreshes; when that entry is gone it stays at the same position, so after a
+// delete it lands on the next row.
 const active = ref(0);
+let activePath: string | undefined;
+
+function setActive(index: number): void {
+  active.value = index;
+  activePath = props.entries[index]?.path;
+}
+
 watch(
-  () => [props.entries, props.selectedPath] as const,
-  () => {
-    const selected = props.selectedPath
-      ? indexOf.value.get(props.selectedPath)
-      : undefined;
-    active.value =
-      selected ?? Math.min(active.value, Math.max(props.entries.length - 1, 0));
+  () => props.entries,
+  async () => {
+    const kept = activePath ? indexOf.value.get(activePath) : undefined;
+    setActive(
+      kept ?? Math.min(active.value, Math.max(props.entries.length - 1, 0)),
+    );
+    // A refresh that removes the focused row keeps focus in the list.
+    const hadFocus = Boolean(root.value?.contains(document.activeElement));
+    await nextTick();
+    if (
+      hadFocus &&
+      props.entries.length &&
+      !root.value?.contains(document.activeElement)
+    )
+      void focusRow(active.value);
+  },
+);
+watch(
+  () => props.selectedPath,
+  (path) => {
+    const selected = path ? indexOf.value.get(path) : undefined;
+    if (selected !== undefined) setActive(selected);
   },
   { immediate: true },
 );
+
+// A virtualised list renders only a window; when the active row is outside
+// it, the first rendered row holds the stop so Tab still reaches the list.
+function tabStop(rows: FileEntry[]): number {
+  if (rows.some((e) => rowIndex(e) === active.value)) return active.value;
+  return rows.length ? rowIndex(rows[0]!) : active.value;
+}
 
 function rowButton(index: number): HTMLElement | null | undefined {
   return root.value?.querySelector<HTMLElement>(`button[data-row="${index}"]`);
@@ -94,7 +125,7 @@ async function focusRow(index: number): Promise<void> {
     scroller.value?.scrollToIndex(index);
     await nextTick();
   }
-  active.value = index;
+  setActive(index);
   rowButton(index)?.focus();
 }
 
@@ -139,7 +170,13 @@ function focusEntry(path?: string): void {
   void focusRow(path ? (indexOf.value.get(path) ?? 0) : 0);
 }
 
-defineExpose({ focusEntry });
+// After a dialog opened from the list closes, focus returns to the active row
+// (the next one when the row it was opened on is gone).
+function focusActive(): void {
+  if (props.entries.length) void focusRow(active.value);
+}
+
+defineExpose({ focusEntry, focusActive });
 
 // Shift-click on a checkbox selects everything from the last one clicked.
 function onCheckClick(event: MouseEvent, index: number): void {
@@ -218,7 +255,9 @@ function onCheckClick(event: MouseEvent, index: number): void {
             <button
               type="button"
               :data-row="rowIndex(entry)"
-              :tabindex="rowIndex(entry) === active ? 0 : -1"
+              :tabindex="
+                rowIndex(entry) === tabStop(rows as FileEntry[]) ? 0 : -1
+              "
               :aria-current="selectedPath === entry.path ? 'true' : undefined"
               class="flex w-full min-w-0 items-center gap-2 px-3 py-2 text-left text-sm transition-colors focus-visible:ring-2 focus-visible:ring-primary-500/35 focus-visible:outline-none focus-visible:ring-inset"
               :class="
@@ -232,7 +271,7 @@ function onCheckClick(event: MouseEvent, index: number): void {
               :title="entry.path"
               @click="entry.isDir ? emit('open', entry) : emit('select', entry)"
               @dblclick="emit('open', entry)"
-              @focus="active = rowIndex(entry)"
+              @focus="setActive(rowIndex(entry))"
               @keydown="onKeydown($event, rowIndex(entry))"
             >
               <AppIcon
