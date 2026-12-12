@@ -33,6 +33,25 @@ export function logViewport(page: Page): Locator {
   return main(page).locator('[data-test="log-viewport"]:visible').first();
 }
 
+// Passes once the newest line keeps changing, i.e. the stream is flowing again.
+export async function expectLinesFlowing(
+  page: Page,
+  timeout = 60_000,
+): Promise<void> {
+  const newest = logViewport(page).locator('[data-test="log-text"]').last();
+  await expect
+    .poll(
+      async () => {
+        const a = await newest.textContent().catch(() => null);
+        await page.waitForTimeout(2000);
+        const b = await newest.textContent().catch(() => null);
+        return a !== null && b !== null && a !== b;
+      },
+      { timeout, intervals: [500] },
+    )
+    .toBe(true);
+}
+
 export function logCount(page: Page): Locator {
   return main(page).locator('[data-test="log-count"]:visible').first();
 }

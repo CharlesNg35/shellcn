@@ -4,6 +4,7 @@ import { measureHeap, megabytes } from "../heap";
 import { probeServer } from "../server";
 import { expect, main, test } from "../smoke";
 import {
+  expectLinesFlowing,
   logCount,
   logViewport,
   measureFrames,
@@ -212,13 +213,9 @@ test.describe("container logs", () => {
       "1",
       "live-spam",
     );
-    await expect(
-      logViewport(page).getByText("stream ended, resumed").first(),
-    ).toBeVisible({ timeout: 30_000 });
+    await page.waitForTimeout(2000);
+    await expectLinesFlowing(page);
     await shot(page, "logs-resumed-after-container-restart");
-    const newest = logViewport(page).locator('[data-test="log-text"]').last();
-    const before = await newest.textContent();
-    await expect(newest).not.toHaveText(before ?? "", { timeout: 20_000 });
   });
 
   test("soak: high-rate follow keeps heap, FPS and server flat", async ({

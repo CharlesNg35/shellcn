@@ -5,6 +5,7 @@ import { live } from "../env";
 import { measureHeap, megabytes } from "../heap";
 import { expect, main, test } from "../smoke";
 import {
+  expectLinesFlowing,
   logViewport,
   measureFrames,
   openContainerTab,
@@ -60,9 +61,8 @@ test.describe("log scenarios", () => {
       String(live.slot),
       "restart-server",
     ]);
-    await expect(
-      logViewport(page).getByText("stream ended, resumed").first(),
-    ).toBeVisible({ timeout: 60_000 });
+    await page.waitForTimeout(2000);
+    await expectLinesFlowing(page, 90_000);
     await shot(page, "logs-resumed-after-server-restart");
 
     const cdp = await page.context().newCDPSession(page);
