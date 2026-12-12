@@ -17,6 +17,9 @@ const (
 	msgKeyEvent                 = 4
 	msgPointerEvent             = 5
 	msgClientCutText            = 6
+	msgQEMU                     = 255
+
+	qemuExtendedKeyEvent = 0
 )
 
 const (
@@ -25,6 +28,15 @@ const (
 
 	pseudoEncodingCompressLevel9 = -247
 	pseudoEncodingCompressLevel0 = -256
+	pseudoEncodingQEMUKeyEvent   = -258
+)
+
+const (
+	// maxCutText caps the browser's clipboard text; longer text is discarded.
+	maxCutText = 1 << 20
+	// maxDirtyRects bounds pending damage while the client is slow; beyond it
+	// the regions collapse into their bounding box.
+	maxDirtyRects = 256
 )
 
 // InputSink receives the browser's input events, translated by the consuming
@@ -32,6 +44,18 @@ const (
 type InputSink interface {
 	KeyEvent(down bool, keysym uint32)
 	PointerEvent(buttonMask uint8, x, y int)
+}
+
+// ScancodeSink is an InputSink that also accepts physical keys. When the sink
+// implements it the server advertises the QEMU extended key event, and noVNC
+// sends XT scancodes (bit 7 marks an 0xE0-prefixed key) alongside keysyms.
+type ScancodeSink interface {
+	ScancodeEvent(down bool, keysym, keycode uint32)
+}
+
+// ClipboardSink receives text the browser places on the remote clipboard.
+type ClipboardSink interface {
+	ClientCutText(text string)
 }
 
 // Rect is a framebuffer region in pixels.
@@ -110,6 +134,8 @@ type FramebufferServer struct {
 	zlibLevel  int
 	wantCursor bool // client advertised the Cursor pseudo-encoding
 	cursorSent bool
+	wantQEMU   bool // client advertised the QEMU extended key event
+	qemuSent   bool
 }
 
 // NewFramebufferServer creates a server for a width×height desktop writing to rw.
@@ -127,7 +153,9 @@ func NewFramebufferServer(rw io.ReadWriter, width, height int) *FramebufferServe
 // Serve performs the gateway handshake, sends ServerInit, then runs the read and
 // write pumps until the client disconnects or an error occurs.
 func (s *FramebufferServer) Serve(sink InputSink) error {
+	s.mu.Lock()
 	s.sink = sink
+	s.mu.Unlock()
 	if err := ServerHandshakeNone(s.rw); err != nil {
 		return err
 	}
@@ -163,37 +191,98 @@ func (s *FramebufferServer) writeServerInit() error {
 // already emit top-down rows — they un-flip RDP's bottom-up wire format during
 // decode — so a source row maps straight to the destination row.
 func (s *FramebufferServer) PushBitmap(x, y, w, h, srcBytesPerPixel int, data []byte) {
-	if w <= 0 || h <= 0 {
+	s.PushPixels(x, y, w, h, w, srcBytesPerPixel, data)
+}
+
+// PushPixels is PushBitmap for a source whose rows are stride pixels wide, of
+// which only the first w are visible (RDP pads bitmap widths).
+func (s *FramebufferServer) PushPixels(x, y, w, h, stride, srcBytesPerPixel int, data []byte) {
+	if w <= 0 || h <= 0 || stride < w || srcBytesPerPixel <= 0 {
 		return
 	}
 	rc, ok := clipRect(Rect{X: x, Y: y, W: w, H: h}, s.width, s.height)
 	if !ok {
 		return
 	}
+	convert := pixelConverter(srcBytesPerPixel)
+	srcRow := stride * srcBytesPerPixel
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for dy := rc.Y; dy < rc.Y+rc.H; dy++ {
-		row := dy - y
-		for dx := rc.X; dx < rc.X+rc.W; dx++ {
-			col := dx - x
-			si := (row*w + col) * srcBytesPerPixel
-			if si+srcBytesPerPixel > len(data) {
-				continue
+		si := (dy-y)*srcRow + (rc.X-x)*srcBytesPerPixel
+		n := rc.W
+		if avail := (len(data) - si) / srcBytesPerPixel; avail < n {
+			if avail <= 0 {
+				break
 			}
-			di := (dy*s.width + dx) * 4
-			switch srcBytesPerPixel {
-			case 4, 3: // BGR(A/X)
-				s.fb[di], s.fb[di+1], s.fb[di+2], s.fb[di+3] = data[si+2], data[si+1], data[si], 0
-			case 2: // RGB565, little-endian
-				v := binary.LittleEndian.Uint16(data[si:])
-				s.fb[di], s.fb[di+1], s.fb[di+2], s.fb[di+3] = uint8((v>>11)&0x1f)<<3, uint8((v>>5)&0x3f)<<2, uint8(v&0x1f)<<3, 0
-			default:
-				s.fb[di], s.fb[di+1], s.fb[di+2], s.fb[di+3] = data[si], data[si], data[si], 0
+			n = avail
+		}
+		di := (dy*s.width + rc.X) * 4
+		convert(s.fb[di:di+n*4], data[si:si+n*srcBytesPerPixel])
+	}
+	s.markDirtyLocked(rc)
+}
+
+func (s *FramebufferServer) markDirtyLocked(rc Rect) {
+	if len(s.dirty) >= maxDirtyRects {
+		box := boundingBox(s.dirty)
+		s.dirty = append(s.dirty[:0], boundingBox([]Rect{box, rc}))
+	} else {
+		s.dirty = append(s.dirty, rc)
+	}
+	s.cond.Signal()
+}
+
+// pixelConverter returns a row converter from the source format to the native
+// RGBX32 framebuffer layout.
+func pixelConverter(bpp int) func(dst, src []byte) {
+	switch bpp {
+	case 4:
+		return convertBGRX32
+	case 3:
+		return convertBGR24
+	case 2:
+		return convertRGB565
+	default:
+		return func(dst, src []byte) {
+			for i := 0; i < len(dst)/4 && i*bpp < len(src); i++ {
+				v := src[i*bpp]
+				dst[i*4], dst[i*4+1], dst[i*4+2], dst[i*4+3] = v, v, v, 0
 			}
 		}
 	}
-	s.dirty = append(s.dirty, rc)
-	s.cond.Signal()
+}
+
+// convertBGRX32 swaps red and blue two pixels at a time.
+func convertBGRX32(dst, src []byte) {
+	n := min(len(dst), len(src)) / 4
+	dst, src = dst[:n*4], src[:n*4]
+	i := 0
+	for ; i+8 <= len(src); i += 8 {
+		v := binary.LittleEndian.Uint64(src[i:])
+		binary.LittleEndian.PutUint64(dst[i:], (v>>16)&0x000000ff000000ff|v&0x0000ff000000ff00|(v&0x000000ff000000ff)<<16)
+	}
+	if i < len(src) {
+		v := binary.LittleEndian.Uint32(src[i:])
+		binary.LittleEndian.PutUint32(dst[i:], (v>>16)&0xff|v&0xff00|(v&0xff)<<16)
+	}
+}
+
+func convertBGR24(dst, src []byte) {
+	n := min(len(dst)/4, len(src)/3)
+	for i := 0; i < n; i++ {
+		d, s := dst[i*4:i*4+4], src[i*3:i*3+3]
+		d[0], d[1], d[2], d[3] = s[2], s[1], s[0], 0
+	}
+}
+
+func convertRGB565(dst, src []byte) {
+	n := min(len(dst)/4, len(src)/2)
+	for i := 0; i < n; i++ {
+		v := binary.LittleEndian.Uint16(src[i*2:])
+		d := dst[i*4 : i*4+4]
+		d[0], d[1], d[2], d[3] = uint8((v>>11)&0x1f)<<3, uint8((v>>5)&0x3f)<<2, uint8(v&0x1f)<<3, 0
+	}
 }
 
 func (s *FramebufferServer) readLoop() error {
@@ -216,6 +305,8 @@ func (s *FramebufferServer) readLoop() error {
 			err = s.readPointerEvent()
 		case msgClientCutText:
 			err = s.readClientCutText()
+		case msgQEMU:
+			err = s.readQEMUMessage()
 		default:
 			err = fmt.Errorf("unknown rfb client message %d", header[0])
 		}
@@ -258,6 +349,8 @@ func (s *FramebufferServer) readSetEncodings() error {
 		switch {
 		case enc == encCursor:
 			s.wantCursor = true
+		case enc == pseudoEncodingQEMUKeyEvent:
+			_, s.wantQEMU = s.sink.(ScancodeSink)
 		case enc == encZlib:
 			s.useZlib = true
 		case enc >= pseudoEncodingCompressLevel0 && enc <= pseudoEncodingCompressLevel9:
@@ -313,11 +406,49 @@ func (s *FramebufferServer) readClientCutText() error {
 	if _, err := io.ReadFull(s.rw, head); err != nil {
 		return err
 	}
-	n := int(binary.BigEndian.Uint32(head[3:]))
-	if n > 0 {
-		if _, err := io.ReadFull(s.rw, make([]byte, n)); err != nil {
-			return err
-		}
+	n := int64(binary.BigEndian.Uint32(head[3:]))
+	if n > maxCutText {
+		_, err := io.CopyN(io.Discard, s.rw, n)
+		return err
+	}
+	text := make([]byte, n)
+	if _, err := io.ReadFull(s.rw, text); err != nil {
+		return err
+	}
+	if cb, ok := s.sink.(ClipboardSink); ok && n > 0 {
+		cb.ClientCutText(latin1(text))
+	}
+	return nil
+}
+
+// latin1 decodes RFB cut text, which the protocol defines as ISO 8859-1.
+func latin1(b []byte) string {
+	runes := make([]rune, len(b))
+	for i, c := range b {
+		runes[i] = rune(c)
+	}
+	return string(runes)
+}
+
+func (s *FramebufferServer) readQEMUMessage() error {
+	sub := make([]byte, 1)
+	if _, err := io.ReadFull(s.rw, sub); err != nil {
+		return err
+	}
+	if sub[0] != qemuExtendedKeyEvent {
+		return fmt.Errorf("unsupported qemu client message %d", sub[0])
+	}
+	buf := make([]byte, 10) // 2 down-flag + 4 keysym + 4 keycode
+	if _, err := io.ReadFull(s.rw, buf); err != nil {
+		return err
+	}
+	down := binary.BigEndian.Uint16(buf[0:]) != 0
+	keysym := binary.BigEndian.Uint32(buf[2:])
+	keycode := binary.BigEndian.Uint32(buf[6:])
+	if sc, ok := s.sink.(ScancodeSink); ok {
+		sc.ScancodeEvent(down, keysym, keycode)
+	} else if s.sink != nil {
+		s.sink.KeyEvent(down, keysym)
 	}
 	return nil
 }
@@ -325,6 +456,7 @@ func (s *FramebufferServer) readClientCutText() error {
 func (s *FramebufferServer) writePump(done chan<- struct{}) {
 	defer close(done)
 	enc := newUpdateEncoder()
+	var arena []byte
 	for {
 		s.mu.Lock()
 		for {
@@ -352,9 +484,18 @@ func (s *FramebufferServer) writePump(done chan<- struct{}) {
 		enc.useZRLE = s.useZRLE
 		zlibLevel := s.zlibLevel
 		cursor := s.takeCursorLocked(pf)
-		update := s.snapshotUpdateLocked(rects)
+		announceQEMU := s.wantQEMU && !s.qemuSent
+		s.qemuSent = s.qemuSent || announceQEMU
+		var update []rectSnapshot
+		update, arena = s.snapshotInto(arena, rects)
 		s.mu.Unlock()
 
+		if announceQEMU {
+			if _, err := s.rw.Write(qemuKeyEventUpdate()); err != nil {
+				s.close()
+				return
+			}
+		}
 		payload := enc.encode(update, pf, cursor, useZlib, zlibLevel)
 		if _, err := s.rw.Write(payload); err != nil {
 			s.close()
@@ -379,24 +520,52 @@ func (s *FramebufferServer) takeCursorLocked(pf PixelFormat) []byte {
 // snapshotUpdateLocked copies dirty native framebuffer rows while holding the
 // mutex. The slower client-format packing and socket write happen after unlock.
 func (s *FramebufferServer) snapshotUpdateLocked(rects []Rect) []rectSnapshot {
-	out := make([]rectSnapshot, 0, len(rects))
-	for _, rc := range rects {
-		clipped, ok := clipRect(rc, s.width, s.height)
-		if !ok {
-			continue
-		}
-		pixels := make([]byte, clipped.W*clipped.H*4)
-		for row := 0; row < clipped.H; row++ {
-			src := ((clipped.Y+row)*s.width + clipped.X) * 4
-			dst := row * clipped.W * 4
-			copy(pixels[dst:dst+clipped.W*4], s.fb[src:src+clipped.W*4])
-		}
-		out = append(out, rectSnapshot{Rect: clipped, Pixels: pixels})
-	}
+	out, _ := s.snapshotInto(nil, rects)
 	return out
 }
 
+// snapshotInto is snapshotUpdateLocked reusing arena for the pixel copies; the
+// write pump owns the arena and reuses it once the previous update is written.
+func (s *FramebufferServer) snapshotInto(arena []byte, rects []Rect) ([]rectSnapshot, []byte) {
+	size := 0
+	for i, rc := range rects {
+		clipped, ok := clipRect(rc, s.width, s.height)
+		if !ok {
+			rects[i] = Rect{}
+			continue
+		}
+		rects[i] = clipped
+		size += clipped.W * clipped.H * 4
+	}
+	if cap(arena) < size {
+		arena = make([]byte, size)
+	}
+	arena = arena[:size]
+	out := make([]rectSnapshot, 0, len(rects))
+	off := 0
+	for _, rc := range rects {
+		if rc.W == 0 || rc.H == 0 {
+			continue
+		}
+		pixels := arena[off : off+rc.W*rc.H*4]
+		off += len(pixels)
+		for row := 0; row < rc.H; row++ {
+			src := ((rc.Y+row)*s.width + rc.X) * 4
+			copy(pixels[row*rc.W*4:(row+1)*rc.W*4], s.fb[src:src+rc.W*4])
+		}
+		out = append(out, rectSnapshot{Rect: rc, Pixels: pixels})
+	}
+	return out, arena
+}
+
+// qemuKeyEventUpdate is a FramebufferUpdate holding only the pseudo-rectangle
+// that tells noVNC the server accepts QEMU extended key events.
+func qemuKeyEventUpdate() []byte {
+	return appendRectHeader([]byte{0, 0, 0, 1}, Rect{}, pseudoEncodingQEMUKeyEvent)
+}
+
 type updateEncoder struct {
+	out        []byte
 	zlibBuf    bytes.Buffer
 	zlibWriter *zlib.Writer
 	zlibLevel  int
@@ -422,7 +591,7 @@ func (e *updateEncoder) encode(rects []rectSnapshot, pf PixelFormat, cursor []by
 	if len(cursor) > 0 {
 		extra = 1
 	}
-	out := make([]byte, 0, updatePayloadSize(rects, bpp, len(cursor)))
+	out := slicesGrow(e.out[:0], updatePayloadSize(rects, bpp, len(cursor)))
 	out = append(out, 0, 0) // message-type 0 + padding
 	var count [2]byte
 	binary.BigEndian.PutUint16(count[:], uint16(len(rects)+extra))
@@ -454,7 +623,15 @@ func (e *updateEncoder) encode(rects []rectSnapshot, pf PixelFormat, cursor []by
 			out = appendPixel(out, pf, [3]uint8{rc.Pixels[i], rc.Pixels[i+1], rc.Pixels[i+2]}, bpp)
 		}
 	}
+	e.out = out
 	return out
+}
+
+func slicesGrow(b []byte, n int) []byte {
+	if cap(b) < n {
+		return make([]byte, 0, n)
+	}
+	return b
 }
 
 func (e *updateEncoder) compress(pixels []byte, level int) ([]byte, bool) {
@@ -497,6 +674,16 @@ func updatePayloadSize(rects []rectSnapshot, bpp, cursorLen int) int {
 		size += 12 + rc.W*rc.H*bpp
 	}
 	return size
+}
+
+func boundingBox(rects []Rect) Rect {
+	minX, minY := rects[0].X, rects[0].Y
+	maxX, maxY := rects[0].X+rects[0].W, rects[0].Y+rects[0].H
+	for _, rc := range rects[1:] {
+		minX, minY = min(minX, rc.X), min(minY, rc.Y)
+		maxX, maxY = max(maxX, rc.X+rc.W), max(maxY, rc.Y+rc.H)
+	}
+	return Rect{X: minX, Y: minY, W: maxX - minX, H: maxY - minY}
 }
 
 func coalesceRects(rects []Rect, width, height int) []Rect {
