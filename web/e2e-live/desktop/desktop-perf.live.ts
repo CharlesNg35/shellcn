@@ -138,7 +138,7 @@ async function soak(
   const latencyMs = await inputLatency(page, 10);
   onTarget(
     service,
-    "DISPLAY=:0 nohup xterm -geometry 110x45+0+0 -e sh -c 'while :; do ls -lR /usr; done' >/dev/null 2>&1 &",
+    "DISPLAY=:0 nohup xterm -geometry 110x45+0+0 -e sh -c 'while :; do ls -lR /usr; done' >/dev/null 2>&1 & echo $! > /tmp/live-soak.pid",
   );
   await page.waitForTimeout(2000);
   const pid = serverPid();
@@ -161,7 +161,7 @@ async function soak(
   const heap = await measureHeap(page);
   onTarget(
     service,
-    "pkill -f '[l]s -lR'; pkill -f '[x]term -geometry 110x45'; true",
+    "kill $(cat /tmp/live-soak.pid) 2>/dev/null; rm -f /tmp/live-soak.pid; true",
   );
   const totalBytes = bytes() - startBytes;
   const result = {
