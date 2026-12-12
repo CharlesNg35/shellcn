@@ -122,6 +122,7 @@ function sendFlowSignal(signal: FlowSignal): boolean {
 }
 
 const container = ref<HTMLElement | null>(null);
+const columns = ref<number | undefined>();
 const xterm = useXterm({
   container,
   output,
@@ -131,7 +132,10 @@ const xterm = useXterm({
   screenReaderMode,
   onData: input.write,
   onKey: handleKey,
-  onResize: () => sendResize(),
+  onResize: (cols) => {
+    columns.value = cols;
+    sendResize();
+  },
 });
 const term = xterm.term;
 const search = useTerminalSearch(term, isDark);
@@ -344,6 +348,7 @@ function onContextMenu(event: MouseEvent): void {
 onMounted(() => {
   void loadControls();
   void xterm.mount().then(() => {
+    columns.value = term.value?.cols;
     if (props.autofocus) term.value?.focus();
     if (searchEnabled.value) void search.preload();
   });
@@ -383,6 +388,7 @@ defineExpose({ focus: () => term.value?.focus() });
       :search-open="search.open.value"
       :mac="mac"
       :can-paste="clipboard.canRead.value"
+      :columns="columns"
       @command="runCommand"
       @reconnect="onReconnect"
     >

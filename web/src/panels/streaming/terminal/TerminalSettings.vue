@@ -10,14 +10,19 @@ import AppIcon from "@/components/AppIcon.vue";
 import { shortcutLabel, TerminalCommand } from "./keymap";
 import {
   SCROLLBACK_CHOICES,
+  scrollbackMemoryHint,
   useTerminalPreferences,
   type CursorStyle,
 } from "./preferences";
 
-const props = defineProps<{
-  mac: boolean;
-  buttonClass: string;
-}>();
+const props = withDefaults(
+  defineProps<{
+    mac: boolean;
+    buttonClass: string;
+    columns?: number;
+  }>(),
+  { columns: 120 },
+);
 const vTooltip = Tooltip;
 const prefs = useTerminalPreferences();
 const current = prefs.preferences;
@@ -27,6 +32,10 @@ const readerId = useId();
 const cursorLabelId = useId();
 const blinkId = useId();
 const scrollbackId = useId();
+const scrollbackHintId = useId();
+const scrollbackHint = computed(() =>
+  scrollbackMemoryHint(current.value.scrollback, props.columns),
+);
 
 const cursorOptions: { value: CursorStyle; label: string; icon: string }[] = [
   { value: "block", label: "Block cursor", icon: "square" },
@@ -140,22 +149,32 @@ const shortcuts = computed(() => [
           @update:model-value="prefs.toggle('cursorBlink')"
         />
       </div>
-      <div class="flex items-center justify-between gap-3">
-        <label
-          :for="scrollbackId"
-          class="text-surface-700 dark:text-surface-200"
-          >Scrollback</label
+      <div>
+        <div class="flex items-center justify-between gap-3">
+          <label
+            :for="scrollbackId"
+            class="text-surface-700 dark:text-surface-200"
+            >Scrollback</label
+          >
+          <Select
+            :input-id="scrollbackId"
+            :model-value="current.scrollback"
+            :options="scrollbackOptions"
+            option-label="label"
+            option-value="value"
+            size="small"
+            class="w-36"
+            :aria-describedby="scrollbackHintId"
+            @update:model-value="prefs.update({ scrollback: $event })"
+          />
+        </div>
+        <p
+          :id="scrollbackHintId"
+          class="mt-1 text-xs text-surface-500 dark:text-surface-400"
+          data-test="scrollback-memory"
         >
-        <Select
-          :input-id="scrollbackId"
-          :model-value="current.scrollback"
-          :options="scrollbackOptions"
-          option-label="label"
-          option-value="value"
-          size="small"
-          class="w-36"
-          @update:model-value="prefs.update({ scrollback: $event })"
-        />
+          {{ scrollbackHint }}
+        </p>
       </div>
       <div
         class="border-t border-surface-200 pt-3 dark:border-surface-700"

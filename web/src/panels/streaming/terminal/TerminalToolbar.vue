@@ -16,6 +16,7 @@ const props = defineProps<{
   searchOpen: boolean;
   mac: boolean;
   canPaste: boolean;
+  columns?: number;
 }>();
 const emit = defineEmits<{
   command: [command: TerminalCommand];
@@ -187,7 +188,11 @@ function tip(label: string, command?: TerminalCommand) {
           <AppIcon :icon="{ type: 'lucide', value: 'plus' }" :size="14" />
         </Button>
       </div>
-      <TerminalSettings :mac="mac" :button-class="iconButton" />
+      <TerminalSettings
+        :mac="mac"
+        :button-class="iconButton"
+        :columns="columns"
+      />
     </div>
   </div>
 </template>
