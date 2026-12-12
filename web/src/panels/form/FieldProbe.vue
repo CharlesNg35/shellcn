@@ -9,7 +9,7 @@ import { probeField, type ProbeResult } from "@/api/probe";
 import AppIcon from "@/components/AppIcon.vue";
 import { dialogRoot, fieldError } from "@/primevue/preset";
 import type { Field } from "@/types/projection";
-import { isEmpty, scalarString } from "./condition";
+import { isEmpty } from "./condition";
 import type { ProbeContext } from "./formContext";
 
 const props = defineProps<{
@@ -29,14 +29,17 @@ const missing = computed(() =>
     .filter((key) => isEmpty(props.context.values[key]))
     .map((key) => props.context.labels[key] ?? key),
 );
-const current = computed(() =>
-  scalarString(props.context.values[props.field.key]),
-);
+// The plugin compares by identity (e.g. a fingerprint pin matches the full
+// key); text comparison here would raise false "changed" alarms.
 const comparison = computed<"match" | "changed" | "new">(() => {
-  if (!result.value || current.value.trim() === "") return "new";
-  return current.value.trim() === scalarString(result.value.value).trim()
-    ? "match"
-    : "changed";
+  switch (result.value?.match) {
+    case "same":
+      return "match";
+    case "changed":
+      return "changed";
+    default:
+      return "new";
+  }
 });
 
 async function run(): Promise<void> {

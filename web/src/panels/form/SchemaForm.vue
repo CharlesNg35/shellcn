@@ -85,7 +85,11 @@ const probeContext = computed<ProbeContext | undefined>(() => {
   const labels: Record<string, string> = {};
   for (const field of allFields.value) {
     labels[field.key] = field.label;
-    if (!field.secret && field.type !== "credential_ref") {
+    if (
+      !field.secret &&
+      field.type !== "password" &&
+      field.type !== "credential_ref"
+    ) {
       plain[field.key] = values[field.key];
     }
   }

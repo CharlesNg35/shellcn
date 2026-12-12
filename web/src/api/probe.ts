@@ -4,6 +4,7 @@ export interface ProbeResult {
   value: unknown;
   summary?: string;
   details?: { label: string; value: string }[];
+  match?: "new" | "same" | "changed";
 }
 
 export interface ProbeRequest {

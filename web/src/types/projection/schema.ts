@@ -120,6 +120,7 @@ export interface FieldProbe {
   label: string;
   confirmLabel?: string;
   requires?: string[];
+  target?: string[];
 }
 
 export interface Group {
