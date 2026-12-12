@@ -331,34 +331,41 @@ func TestTableDataGridIsEditable(t *testing.T) {
 }
 
 func TestQuoteLiteralEscapes(t *testing.T) {
-	cases := map[string]string{
-		`alice`:      `'alice'`,
-		`o'brien`:    `'o\'brien'`,
-		`a\b`:        `'a\\b'`,
-		`x'; DROP--`: `'x\'; DROP--'`,
+	cases := []struct {
+		in, backslashEscapes, noBackslashEscapes string
+	}{
+		{`alice`, `'alice'`, `'alice'`},
+		{`o'brien`, `'o''brien'`, `'o''brien'`},
+		{`a\b`, `'a\\b'`, `'a\b'`},
+		{`x'; DROP--`, `'x''; DROP--'`, `'x''; DROP--'`},
+		{`end\`, `'end\\'`, `'end\'`},
+		{`\'; DROP--`, `'\\''; DROP--'`, `'\''; DROP--'`},
 	}
-	for in, want := range cases {
-		if got := quoteLiteral(in); got != want {
-			t.Fatalf("quoteLiteral(%q) = %q, want %q", in, got, want)
+	for _, tc := range cases {
+		if got := quoteLiteral(tc.in, false); got != tc.backslashEscapes {
+			t.Errorf("quoteLiteral(%q, default mode) = %q, want %q", tc.in, got, tc.backslashEscapes)
+		}
+		if got := quoteLiteral(tc.in, true); got != tc.noBackslashEscapes {
+			t.Errorf("quoteLiteral(%q, NO_BACKSLASH_ESCAPES) = %q, want %q", tc.in, got, tc.noBackslashEscapes)
 		}
 	}
 }
 
 func TestUserSpecQuotesAndDefaultsHost(t *testing.T) {
-	account, err := userSpec("alice", "")
+	account, err := userSpec("alice", "", quoteDefault)
 	if err != nil || account != `'alice'@'%'` {
 		t.Fatalf("userSpec default host = %q err=%v", account, err)
 	}
-	account, err = userSpec("svc", "10.0.0.1")
+	account, err = userSpec("svc", "10.0.0.1", quoteDefault)
 	if err != nil || account != `'svc'@'10.0.0.1'` {
 		t.Fatalf("userSpec = %q err=%v", account, err)
 	}
 	// A username carrying a quote must be escaped, not allowed to break out.
-	account, err = userSpec("ev'il", "%")
-	if err != nil || account != `'ev\'il'@'%'` {
+	account, err = userSpec("ev'il", "%", quoteDefault)
+	if err != nil || account != `'ev''il'@'%'` {
 		t.Fatalf("userSpec malicious = %q err=%v", account, err)
 	}
-	if _, err := userSpec("", "%"); err == nil {
+	if _, err := userSpec("", "%", quoteDefault); err == nil {
 		t.Fatal("empty username accepted")
 	}
 }
@@ -606,3 +613,5 @@ func requireRouteField(t *testing.T, schema *plugin.Schema, key string) plugin.F
 	t.Fatalf("schema missing %q field", key)
 	return plugin.Field{}
 }
+
+func quoteDefault(v string) string { return quoteLiteral(v, false) }

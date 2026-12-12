@@ -9,7 +9,7 @@ import (
 )
 
 func pgDialect() Dialect {
-	return Dialect{QuoteIdent: QuoteIdent, Placeholder: DollarPlaceholder}
+	return Dialect{QuoteIdent: QuoteIdent, Placeholder: DollarPlaceholder, Identifiers: PostgresIdentifiers}
 }
 
 func TestDialectInsertIsDeterministicAndParameterized(t *testing.T) {
@@ -66,16 +66,46 @@ func TestDialectQuotesHostileColumnNames(t *testing.T) {
 	}
 }
 
-func TestSafeIdentifier(t *testing.T) {
-	for _, ok := range []string{"users", "Mixed Case Table", `quo"te`, "back`tick", "é表", strings.Repeat("a", MaxIdentifierLength)} {
-		if got, err := SafeIdentifier(ok); err != nil || got != ok {
-			t.Errorf("SafeIdentifier(%q) = %q, %v", ok, got, err)
+func TestIdentifiers(t *testing.T) {
+	common := []string{"users", "Mixed Case Table", `quo"te`, "back`tick", "é表"}
+	for _, ok := range append(common, " padded ") {
+		for name, ids := range map[string]Identifiers{"pg": PostgresIdentifiers, "mysql": MySQLIdentifiers} {
+			if got, err := ids.Existing(ok); err != nil || got != ok {
+				t.Errorf("%s Existing(%q) = %q, %v", name, ok, got, err)
+			}
 		}
 	}
-	for _, bad := range []string{"", "   ", "nul\x00byte", "\xff\xfe", strings.Repeat("a", MaxIdentifierLength+1)} {
-		if _, err := SafeIdentifier(bad); err == nil {
-			t.Errorf("SafeIdentifier(%q) accepted", bad)
+	for _, bad := range []string{"", "   ", "nul\x00byte", "\xff\xfe"} {
+		if _, err := MySQLIdentifiers.Existing(bad); err == nil {
+			t.Errorf("Existing(%q) accepted", bad)
 		}
+	}
+	for _, ok := range common {
+		if _, err := PostgresIdentifiers.New(ok); err != nil {
+			t.Errorf("New(%q) rejected: %v", ok, err)
+		}
+	}
+	for _, bad := range []string{" lead", "trail ", "\ttab", ""} {
+		if _, err := PostgresIdentifiers.New(bad); err == nil {
+			t.Errorf("New(%q) accepted surrounding whitespace", bad)
+		}
+	}
+
+	if _, err := PostgresIdentifiers.Existing(strings.Repeat("a", 63)); err != nil {
+		t.Errorf("63-byte PG name rejected: %v", err)
+	}
+	if _, err := PostgresIdentifiers.Existing(strings.Repeat("a", 64)); err == nil {
+		t.Error("64-byte PG name accepted; PostgreSQL would truncate it")
+	}
+	multibyte := strings.Repeat("é", 32)
+	if _, err := PostgresIdentifiers.Existing(multibyte); err == nil {
+		t.Error("64-byte multibyte PG name accepted")
+	}
+	if _, err := MySQLIdentifiers.Existing(strings.Repeat("é", 64)); err != nil {
+		t.Errorf("64-character MySQL name rejected: %v", err)
+	}
+	if _, err := MySQLIdentifiers.Existing(strings.Repeat("a", 65)); err == nil {
+		t.Error("65-character MySQL name accepted")
 	}
 	if got := QuoteIdent(`Mixed "Case" Table`); got != `"Mixed ""Case"" Table"` {
 		t.Errorf("QuoteIdent = %s", got)
@@ -207,7 +237,7 @@ func TestIdentifierListValueAcceptsArrayAndString(t *testing.T) {
 		"any slice":    []any{"a", "b"},
 		"string slice": []string{"a", "b"},
 	} {
-		got, err := IdentifierListValue(in, QuoteIdent)
+		got, err := PostgresIdentifiers.ListValue(in, QuoteIdent)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
@@ -215,13 +245,13 @@ func TestIdentifierListValueAcceptsArrayAndString(t *testing.T) {
 			t.Fatalf("%s: got %#v", name, got)
 		}
 	}
-	if got, err := IdentifierListValue([]any{"Mixed Case"}, QuoteIdent); err != nil || got[0] != `"Mixed Case"` {
+	if got, err := PostgresIdentifiers.ListValue([]any{"Mixed Case"}, QuoteIdent); err != nil || got[0] != `"Mixed Case"` {
 		t.Fatalf("identifier with a space: %#v, %v", got, err)
 	}
-	if _, err := IdentifierListValue([]any{""}, QuoteIdent); err == nil {
+	if _, err := PostgresIdentifiers.ListValue([]any{""}, QuoteIdent); err == nil {
 		t.Fatal("empty identifier accepted")
 	}
-	if _, err := IdentifierListValue(42, QuoteIdent); err == nil {
+	if _, err := PostgresIdentifiers.ListValue(42, QuoteIdent); err == nil {
 		t.Fatal("non-list value accepted")
 	}
 }

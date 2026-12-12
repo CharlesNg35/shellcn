@@ -31,7 +31,10 @@ type confirmationError struct {
 
 func (e confirmationError) Error() string { return e.message }
 
-var dialect = sqldb.Dialect{QuoteIdent: sqldb.QuoteIdent, Placeholder: sqldb.DollarPlaceholder}
+var (
+	pgIdent = sqldb.PostgresIdentifiers
+	dialect = sqldb.Dialect{QuoteIdent: sqldb.QuoteIdent, Placeholder: sqldb.DollarPlaceholder, Identifiers: pgIdent}
+)
 
 func routes() []plugin.Route {
 	return []plugin.Route{
@@ -405,7 +408,7 @@ ORDER BY n.nspname`, nil)
 }
 
 func schemaOverview(rc *plugin.RequestContext) (any, error) {
-	schema, err := sqldb.SafeIdentifier(paramOf(rc, "schema"))
+	schema, err := pgIdent.Existing(paramOf(rc, "schema"))
 	if err != nil {
 		return nil, err
 	}
@@ -465,7 +468,7 @@ func relationGraph(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	schema, err := sqldb.OptionalIdentifier(paramOf(rc, "schema"))
+	schema, err := pgIdent.Optional(paramOf(rc, "schema"))
 	if err != nil {
 		return nil, err
 	}
@@ -498,7 +501,7 @@ func relationList(rc *plugin.RequestContext, kinds []string, refKind string) (an
 	if err != nil {
 		return nil, err
 	}
-	schema, err := sqldb.OptionalIdentifier(paramOf(rc, "schema"))
+	schema, err := pgIdent.Optional(paramOf(rc, "schema"))
 	if err != nil {
 		return nil, err
 	}
@@ -527,7 +530,7 @@ func listFunctions(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	schema, err := sqldb.OptionalIdentifier(paramOf(rc, "schema"))
+	schema, err := pgIdent.Optional(paramOf(rc, "schema"))
 	if err != nil {
 		return nil, err
 	}
@@ -558,7 +561,7 @@ func listSequences(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	schema, err := sqldb.OptionalIdentifier(paramOf(rc, "schema"))
+	schema, err := pgIdent.Optional(paramOf(rc, "schema"))
 	if err != nil {
 		return nil, err
 	}
@@ -624,7 +627,7 @@ func tableRows(rc *plugin.RequestContext) (any, error) {
 	}
 	orderBy := ""
 	if len(req.Sort) > 0 {
-		col, err := sqldb.SafeIdentifier(req.Sort[0].Field)
+		col, err := pgIdent.Existing(req.Sort[0].Field)
 		if err != nil {
 			return nil, err
 		}
@@ -1032,13 +1035,13 @@ func createDatabase(rc *plugin.RequestContext) (any, error) {
 	if err := rc.Bind(&req); err != nil {
 		return nil, err
 	}
-	name, err := sqldb.SafeIdentifier(req.Name)
+	name, err := pgIdent.New(req.Name)
 	if err != nil {
 		return nil, err
 	}
 	stmt := "CREATE DATABASE " + sqldb.QuoteIdent(name)
 	if owner := strings.TrimSpace(req.Owner); owner != "" {
-		ownerID, err := sqldb.SafeIdentifier(owner)
+		ownerID, err := pgIdent.Existing(owner)
 		if err != nil {
 			return nil, err
 		}
@@ -1058,7 +1061,7 @@ func dropDatabase(rc *plugin.RequestContext) (any, error) {
 	if err := ensureWritable(s); err != nil {
 		return nil, err
 	}
-	name, err := sqldb.SafeIdentifier(paramOf(rc, "database"))
+	name, err := pgIdent.Existing(paramOf(rc, "database"))
 	if err != nil {
 		return nil, err
 	}
@@ -1092,7 +1095,7 @@ func createSchema(rc *plugin.RequestContext) (any, error) {
 	if err := rc.Bind(&req); err != nil {
 		return nil, err
 	}
-	name, err := sqldb.SafeIdentifier(req.Name)
+	name, err := pgIdent.New(req.Name)
 	if err != nil {
 		return nil, err
 	}
@@ -1110,7 +1113,7 @@ func dropSchema(rc *plugin.RequestContext) (any, error) {
 	if err := ensureWritable(s); err != nil {
 		return nil, err
 	}
-	name, err := sqldb.SafeIdentifier(paramOf(rc, "schema"))
+	name, err := pgIdent.Existing(paramOf(rc, "schema"))
 	if err != nil {
 		return nil, err
 	}
@@ -1143,11 +1146,11 @@ func createTable(rc *plugin.RequestContext) (any, error) {
 	if schemaName == "" {
 		schemaName = req.Schema
 	}
-	schema, err := sqldb.SafeIdentifier(schemaName)
+	schema, err := pgIdent.Existing(schemaName)
 	if err != nil {
 		return nil, err
 	}
-	table, err := sqldb.SafeIdentifier(req.Name)
+	table, err := pgIdent.New(req.Name)
 	if err != nil {
 		return nil, err
 	}
@@ -1209,7 +1212,7 @@ func dropColumn(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	column, err := sqldb.SafeIdentifier(rc.Param("name"))
+	column, err := pgIdent.Existing(rc.Param("name"))
 	if err != nil {
 		return nil, err
 	}
@@ -1372,11 +1375,11 @@ func createIndex(rc *plugin.RequestContext) (any, error) {
 	if err := rc.Bind(&req); err != nil {
 		return nil, err
 	}
-	name, err := sqldb.SafeIdentifier(req.Name)
+	name, err := pgIdent.New(req.Name)
 	if err != nil {
 		return nil, err
 	}
-	cols, err := sqldb.IdentifierListValue(req.Columns, sqldb.QuoteIdent)
+	cols, err := pgIdent.ListValue(req.Columns, sqldb.QuoteIdent)
 	if err != nil {
 		return nil, err
 	}
@@ -1403,7 +1406,7 @@ func dropIndex(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	name, err := sqldb.SafeIdentifier(rc.Param("name"))
+	name, err := pgIdent.Existing(rc.Param("name"))
 	if err != nil {
 		return nil, err
 	}
@@ -1430,11 +1433,11 @@ func dropTable(rc *plugin.RequestContext) (any, error) {
 }
 
 func dropView(rc *plugin.RequestContext) (any, error) {
-	schema, err := sqldb.SafeIdentifier(paramOf(rc, "schema"))
+	schema, err := pgIdent.Existing(paramOf(rc, "schema"))
 	if err != nil {
 		return nil, err
 	}
-	view, err := sqldb.SafeIdentifier(paramOf(rc, "view"))
+	view, err := pgIdent.Existing(paramOf(rc, "view"))
 	if err != nil {
 		return nil, err
 	}
@@ -1816,11 +1819,11 @@ func pgErr(err error) error {
 }
 
 func tableIdent(rc *plugin.RequestContext) (string, string, error) {
-	schema, err := sqldb.SafeIdentifier(paramOf(rc, "schema"))
+	schema, err := pgIdent.Existing(paramOf(rc, "schema"))
 	if err != nil {
 		return "", "", err
 	}
-	table, err := sqldb.SafeIdentifier(paramOf(rc, "table"))
+	table, err := pgIdent.Existing(paramOf(rc, "table"))
 	if err != nil {
 		return "", "", err
 	}

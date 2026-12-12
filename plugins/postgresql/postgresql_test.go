@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/charlesng35/shellcn/plugins/shared/sqldb"
@@ -340,8 +341,13 @@ func TestRenameTableSQL(t *testing.T) {
 		got != `ALTER TABLE "Mixed Schema"."Mixed Case Table" RENAME TO "x""; DROP TABLE y;--"` {
 		t.Fatalf("hostile rename must stay quoted, got %q, %v", got, err)
 	}
-	if _, err := renameTableSQL("public", "people", " "); !errors.Is(err, plugin.ErrInvalidInput) {
-		t.Fatalf("expected blank identifier rejection, got %v", err)
+	for _, bad := range []string{" ", " persons", "persons ", strings.Repeat("é", 32)} {
+		if _, err := renameTableSQL("public", "people", bad); !errors.Is(err, plugin.ErrInvalidInput) {
+			t.Fatalf("rename to %q: expected rejection, got %v", bad, err)
+		}
+	}
+	if got, err := renameTableSQL("public", " padded ", "persons"); err != nil || got != `ALTER TABLE "public"." padded " RENAME TO "persons"` {
+		t.Fatalf("existing name must be kept verbatim, got %q, %v", got, err)
 	}
 }
 

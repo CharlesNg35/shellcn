@@ -27,7 +27,7 @@ var validOnDelete = map[string]bool{
 // validated and quoted (the new name is bare — RENAME TO cannot target another
 // schema).
 func renameTableSQL(schema, table, newName string) (string, error) {
-	to, err := sqldb.SafeIdentifier(newName)
+	to, err := pgIdent.New(newName)
 	if err != nil {
 		return "", err
 	}
@@ -35,11 +35,11 @@ func renameTableSQL(schema, table, newName string) (string, error) {
 }
 
 func renameColumnSQL(schema, table, column, newName string) (string, error) {
-	col, err := sqldb.SafeIdentifier(column)
+	col, err := pgIdent.Existing(column)
 	if err != nil {
 		return "", err
 	}
-	to, err := sqldb.SafeIdentifier(newName)
+	to, err := pgIdent.New(newName)
 	if err != nil {
 		return "", err
 	}
@@ -47,7 +47,7 @@ func renameColumnSQL(schema, table, column, newName string) (string, error) {
 }
 
 func alterColumnTypeSQL(schema, table, column, newType, using string) (string, error) {
-	col, err := sqldb.SafeIdentifier(column)
+	col, err := pgIdent.Existing(column)
 	if err != nil {
 		return "", err
 	}
@@ -66,7 +66,7 @@ func alterColumnTypeSQL(schema, table, column, newType, using string) (string, e
 }
 
 func dropConstraintSQL(schema, table, name string) (string, error) {
-	con, err := sqldb.SafeIdentifier(name)
+	con, err := pgIdent.Existing(name)
 	if err != nil {
 		return "", err
 	}
@@ -88,14 +88,14 @@ type constraintRequest struct {
 // Identifiers are validated and quoted; the CHECK expression is value-free and
 // passes the same conservative safety gate as a column default.
 func addConstraintSQL(schema, table string, req constraintRequest) (string, error) {
-	name, err := sqldb.SafeIdentifier(req.Name)
+	name, err := pgIdent.New(req.Name)
 	if err != nil {
 		return "", err
 	}
 	prefix := "ALTER TABLE " + sqldb.Qualified(schema, table) + " ADD CONSTRAINT " + sqldb.QuoteIdent(name) + " "
 	switch req.Type {
 	case constraintPrimaryKey, constraintUnique:
-		cols, err := sqldb.IdentifierListValue(req.Columns, sqldb.QuoteIdent)
+		cols, err := pgIdent.ListValue(req.Columns, sqldb.QuoteIdent)
 		if err != nil {
 			return "", err
 		}
@@ -114,7 +114,7 @@ func addConstraintSQL(schema, table string, req constraintRequest) (string, erro
 		}
 		return prefix + "CHECK (" + expr + ")", nil
 	case constraintForeignKey:
-		cols, err := sqldb.IdentifierListValue(req.Columns, sqldb.QuoteIdent)
+		cols, err := pgIdent.ListValue(req.Columns, sqldb.QuoteIdent)
 		if err != nil {
 			return "", err
 		}
@@ -122,7 +122,7 @@ func addConstraintSQL(schema, table string, req constraintRequest) (string, erro
 		if err != nil {
 			return "", err
 		}
-		refCols, err := sqldb.IdentifierList(req.RefColumns, sqldb.QuoteIdent)
+		refCols, err := pgIdent.List(req.RefColumns, sqldb.QuoteIdent)
 		if err != nil {
 			return "", err
 		}
@@ -153,17 +153,17 @@ func qualifiedRef(raw string) (string, error) {
 		return "", fmt.Errorf("%w: referenced table is required", plugin.ErrInvalidInput)
 	}
 	if schema, table, ok := strings.Cut(raw, "."); ok {
-		s, err := sqldb.SafeIdentifier(schema)
+		s, err := pgIdent.Existing(schema)
 		if err != nil {
 			return "", err
 		}
-		t, err := sqldb.SafeIdentifier(table)
+		t, err := pgIdent.Existing(table)
 		if err != nil {
 			return "", err
 		}
 		return sqldb.Qualified(s, t), nil
 	}
-	t, err := sqldb.SafeIdentifier(raw)
+	t, err := pgIdent.Existing(raw)
 	if err != nil {
 		return "", err
 	}
