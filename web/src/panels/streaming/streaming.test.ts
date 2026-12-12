@@ -2624,7 +2624,12 @@ describe("query editor results", () => {
     ws.emit("open");
     const { requestId } = await runQuery(w, ws);
     ws.emit("message", {
-      data: JSON.stringify({ requestId, columns: [], rows: [], inTransaction: true }),
+      data: JSON.stringify({
+        requestId,
+        columns: [],
+        rows: [],
+        inTransaction: true,
+      }),
     });
     await flushPromises();
     const toast = (

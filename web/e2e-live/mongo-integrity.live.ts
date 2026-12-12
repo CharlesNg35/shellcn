@@ -202,6 +202,8 @@ test("saving over a field someone else added is a conflict", async ({
     await expect(conflict).toBeHidden();
     await expect(editor).toContainText('"label": "  leading and trailing  "');
   } finally {
-    mongosh("db.edge_types.updateOne({ _id: 1 }, { $unset: { added_live: '' } })");
+    mongosh(
+      "db.edge_types.updateOne({ _id: 1 }, { $unset: { added_live: '' } })",
+    );
   }
 });
