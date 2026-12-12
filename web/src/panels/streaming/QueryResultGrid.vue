@@ -36,8 +36,8 @@ function value(row: unknown, j: number): unknown {
       data-test="query-result-limited"
       class="shrink-0 border-b border-amber-300 bg-amber-50 px-3 py-1.5 text-xs text-amber-800 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200"
     >
-      Showing the first {{ result.rowLimit ?? rows.length }} rows. The rest was
-      not fetched — add a LIMIT or a narrower filter to see other rows.
+      Showing the first {{ result.rowLimit ?? rows.length }} rows. The rest is
+      not shown — add a LIMIT or a narrower filter to see other rows.
     </p>
     <p
       v-else-if="capped"

@@ -394,6 +394,54 @@ test.describe("PostgreSQL", () => {
   });
 });
 
+test.describe("unsaved edits", () => {
+  test("staged grid edits hold their tab like an open transaction", async ({
+    page,
+  }) => {
+    const staged = uniqueName("live-pg-staged");
+    await createConnection(page, "PostgreSQL", staged, {
+      host: pg.host,
+      port: pg.port,
+      database: pg.database,
+      username: pg.user,
+      password: pg.password,
+      read_only: { toggle: false },
+    });
+    await openConnection(page, staged);
+    await openTreeItem(page, ["Databases", "shop", "public", "edge_types"]);
+    const main = page.getByRole("main");
+    const row = main
+      .getByRole("table")
+      .getByRole("row")
+      .filter({ hasText: EXACT_ID });
+    await row.getByRole("cell", { name: LABEL.trim() }).click();
+    const input = row.getByRole("textbox");
+    await input.fill("staged-only");
+    await input.press("Enter");
+    await expect(page.getByText(/\d+ unsaved/)).toBeVisible();
+
+    await openTreeItem(page, ["Databases", "shop", "public", "customers"]);
+    await expect(
+      main.getByRole("button", { name: /^Close .*edge_types/ }),
+    ).toBeVisible();
+
+    await main.getByRole("button", { name: /^Close .*edge_types/ }).click();
+    const prompt = page.getByRole("alertdialog", { name: "Close this tab?" });
+    await expect(prompt).toContainText("unsaved row changes");
+    await snapCurrent(page, "staged edits close prompt");
+    await prompt.getByRole("button", { name: "Keep open" }).click();
+    await expect(
+      main.getByRole("button", { name: /^Close .*edge_types/ }),
+    ).toBeVisible();
+
+    await main.getByRole("button", { name: /^Close .*edge_types/ }).click();
+    await prompt.getByRole("button", { name: "Close tab" }).click();
+    await expect(
+      main.getByRole("button", { name: /^Close .*edge_types/ }),
+    ).toHaveCount(0);
+  });
+});
+
 test.describe("MySQL", () => {
   test("a database-scoped tab runs in its database", async ({ page }) => {
     await openConnection(page, writableMy);
