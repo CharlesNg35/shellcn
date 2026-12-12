@@ -362,7 +362,10 @@ func (s *Server) invoke(ctx context.Context, res resolved, rc *plugin.RequestCon
 		return nil, herr
 	}
 	s.auditEvent(ctx, res, models.AuditAllowed, nil)
-	return result, nil
+	if _, isDownload := result.(*plugin.Download); isDownload {
+		return result, nil
+	}
+	return plugin.RedactResult(result, res.route.Redact)
 }
 
 // InvokeRoute runs one non-streaming plugin route as the given user through the

@@ -326,6 +326,7 @@ export interface ObjectDetailField {
   usage?: UsageSpec;
   copy?: boolean;
   redacted?: boolean;
+  reveal?: string;
   severities?: Record<string, Severity>;
 }
 

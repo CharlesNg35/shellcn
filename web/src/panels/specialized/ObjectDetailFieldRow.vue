@@ -26,10 +26,13 @@ defineProps<{
   field: ObjectDetailField;
   record: Row;
   copied?: boolean;
+  revealed?: string;
+  revealing?: boolean;
 }>();
 
 const emit = defineEmits<{
   copy: [field: ObjectDetailField];
+  reveal: [field: ObjectDetailField];
 }>();
 </script>
 
@@ -65,9 +68,25 @@ const emit = defineEmits<{
     </dd>
 
     <dd v-else :class="[opsDetailValue, 'col-start-1 @md:col-auto']">
-      <span v-if="field.redacted" class="font-mono text-surface-400"
-        >********</span
+      <span
+        v-if="field.redacted && revealed !== undefined"
+        class="font-mono break-all"
+        >{{ revealed }}</span
       >
+      <span
+        v-else-if="field.redacted"
+        class="inline-flex items-center gap-2 font-mono text-surface-400"
+        ><span aria-label="Hidden value">********</span>
+        <Button
+          v-if="field.reveal"
+          type="button"
+          variant="text"
+          size="small"
+          label="Reveal"
+          :loading="revealing"
+          :aria-label="`Reveal ${field.label ?? humanize(field.key)}`"
+          @click="emit('reveal', field)"
+      /></span>
       <span
         v-else-if="field.type === 'badge'"
         class="inline-block max-w-full truncate rounded-full px-2 py-0.5 align-bottom text-xs"

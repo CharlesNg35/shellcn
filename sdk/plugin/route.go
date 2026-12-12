@@ -45,6 +45,10 @@ type Route struct {
 	Critical   bool    `json:"critical,omitempty"`
 	AuditEvent string  `json:"auditEvent"`
 	Input      *Schema `json:"input,omitempty"`
+	// Redact lists response keys (dotted paths allowed) the core replaces with
+	// RedactedValue before the response leaves the server. A separate, audited
+	// reveal route returns the value when the user explicitly asks for it.
+	Redact []string `json:"redact,omitempty"`
 
 	Timeout time.Duration `json:"timeout,omitempty"`
 
