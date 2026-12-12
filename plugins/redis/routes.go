@@ -50,6 +50,9 @@ var (
 	stringReadLimit int64 = 1 << 20
 	// beforeWriteCommit lets tests change a key between the read and the commit.
 	beforeWriteCommit func()
+	// expireTimeCommand reads a key's absolute expiry; tests rename it to play
+	// a server older than Redis 7.
+	expireTimeCommand = "PEXPIRETIME"
 )
 
 type actionResult struct {

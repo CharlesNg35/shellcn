@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	redisclient "github.com/redis/go-redis/v9"
@@ -398,18 +399,16 @@ func writeValue(ctx context.Context, s *Session, client *redisclient.Client, key
 		if err := ensureFullyLoaded(ctx, s, tx, key); err != nil {
 			return err
 		}
-		ttl, err := tx.PTTL(ctx, key).Result()
+		expiry, err := readExpiry(ctx, tx, key)
 		if err != nil {
-			return redisErr(err)
+			return err
 		}
 		if beforeWriteCommit != nil {
 			beforeWriteCommit()
 		}
 		_, err = tx.TxPipelined(ctx, func(pipe redisclient.Pipeliner) error {
 			queueWrite(ctx, pipe, key, kind, value)
-			if kind != "string" && ttl > 0 {
-				pipe.PExpire(ctx, key, ttl)
-			}
+			expiry.restore(ctx, pipe, key)
 			return nil
 		})
 		return err
@@ -423,6 +422,39 @@ func writeValue(ctx context.Context, s *Session, client *redisclient.Client, key
 		return err
 	default:
 		return redisErr(err)
+	}
+}
+
+// keyExpiry restores a key's expiry after it is rewritten: from its absolute
+// time on Redis 7 and later, which is exact, or from the remaining TTL on older
+// servers, which lengthens it by the time between reading it and the commit.
+type keyExpiry struct {
+	at  int64
+	ttl time.Duration
+}
+
+func readExpiry(ctx context.Context, tx *redisclient.Tx, key string) (keyExpiry, error) {
+	at, err := tx.Do(ctx, expireTimeCommand, key).Int64()
+	if err == nil {
+		return keyExpiry{at: at}, nil
+	}
+	var unsupported redisclient.Error
+	if !errors.As(err, &unsupported) {
+		return keyExpiry{}, redisErr(err)
+	}
+	ttl, err := tx.PTTL(ctx, key).Result()
+	if err != nil {
+		return keyExpiry{}, redisErr(err)
+	}
+	return keyExpiry{ttl: ttl}, nil
+}
+
+func (e keyExpiry) restore(ctx context.Context, pipe redisclient.Pipeliner, key string) {
+	switch {
+	case e.at > 0:
+		pipe.PExpireAt(ctx, key, time.UnixMilli(e.at))
+	case e.ttl > 0:
+		pipe.PExpire(ctx, key, e.ttl)
 	}
 }
 
@@ -451,7 +483,7 @@ func ensureFullyLoaded(ctx context.Context, s *Session, tx *redisclient.Tx, key 
 
 func queueWrite(ctx context.Context, pipe redisclient.Pipeliner, key, kind string, value any) {
 	if kind == "string" {
-		pipe.SetArgs(ctx, key, value, redisclient.SetArgs{KeepTTL: true})
+		pipe.Set(ctx, key, value, 0)
 		return
 	}
 	pipe.Del(ctx, key)

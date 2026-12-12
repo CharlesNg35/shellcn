@@ -193,26 +193,47 @@ func TestBinaryCollectionMembersAreReadOnly(t *testing.T) {
 	}
 }
 
-func TestWritesKeepTheMillisecondTTL(t *testing.T) {
-	s, m := memorySession(t, 100)
-	_ = m.Set("s", "v")
-	m.SetTTL("s", 90500*time.Millisecond)
-	m.HSet("h", "a", "1")
-	m.SetTTL("h", 90500*time.Millisecond)
+func TestWritesKeepTheTTLOnEveryServerVersion(t *testing.T) {
+	for name, command := range map[string]string{
+		"redis 7 and later": expireTimeCommand,
+		"before redis 7":    "NO-SUCH-COMMAND",
+	} {
+		t.Run(name, func(t *testing.T) {
+			prev := expireTimeCommand
+			expireTimeCommand = command
+			t.Cleanup(func() { expireTimeCommand = prev })
+			s, m := memorySession(t, 100)
+			m.SetTime(time.UnixMilli(time.Now().UnixMilli()))
+			_ = m.Set("s", "v")
+			m.SetTTL("s", 90500*time.Millisecond)
+			m.HSet("h", "a", "1")
+			m.SetTTL("h", 90500*time.Millisecond)
+			_ = m.Set("plain", "v")
 
-	if _, err := callRoute(s, writeKey, map[string]string{"key": "s"}, map[string]any{"type": "string", "value": "w"}); err != nil {
-		t.Fatalf("write string: %v", err)
-	}
-	if _, err := callRoute(s, writeKey, map[string]string{"key": "h"}, map[string]any{"type": "hash", "value": `{"b":"2"}`}); err != nil {
-		t.Fatalf("write hash: %v", err)
-	}
-	for _, key := range []string{"s", "h"} {
-		if got := m.TTL(key); got != 90500*time.Millisecond {
-			t.Fatalf("%s TTL = %v, want 90.5s kept exactly", key, got)
-		}
-	}
-	if got := m.HGet("h", "b"); got != "2" || m.HGet("h", "a") != "" {
-		t.Fatalf("hash not replaced: b=%q a=%q", m.HGet("h", "b"), m.HGet("h", "a"))
+			for key, body := range map[string]map[string]any{
+				"s":     {"type": "string", "value": "w"},
+				"h":     {"type": "hash", "value": `{"b":"2"}`},
+				"plain": {"type": "string", "value": "w"},
+			} {
+				if _, err := callRoute(s, writeKey, map[string]string{"key": key}, body); err != nil {
+					t.Fatalf("write %s: %v", key, err)
+				}
+			}
+			for _, key := range []string{"s", "h"} {
+				if got := m.TTL(key); got != 90500*time.Millisecond {
+					t.Fatalf("%s TTL = %v, want 90.5s kept", key, got)
+				}
+			}
+			if got := m.TTL("plain"); got != 0 {
+				t.Fatalf("a key without a TTL gained one: %v", got)
+			}
+			if got, _ := m.Get("s"); got != "w" {
+				t.Fatalf("string not replaced: %q", got)
+			}
+			if got := m.HGet("h", "b"); got != "2" || m.HGet("h", "a") != "" {
+				t.Fatalf("hash not replaced: b=%q a=%q", m.HGet("h", "b"), m.HGet("h", "a"))
+			}
+		})
 	}
 }
 
