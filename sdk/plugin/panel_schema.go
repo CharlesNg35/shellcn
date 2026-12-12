@@ -159,6 +159,7 @@ func PanelConfigSchemas() PanelConfigSchemaMap {
 				prop("delete", dataSource()),
 				prop("emptyText", stringProp()),
 				prop("stagedEdits", boolProp()),
+				prop("sqlCopy", PanelConfigProperty{Type: "object", Properties: props(prop("quote", enum("double", "backtick")), prop("table", array(stringProp())))}),
 				prop("hiddenColumns", array(stringProp())),
 				prop("exportable", boolProp()),
 				prop("rowClick", enum("navigate", "detail", "select", "none")),

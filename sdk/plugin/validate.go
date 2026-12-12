@@ -1042,6 +1042,14 @@ func validateTableConfig(ctx string, c TableConfig, add func(string, ...any)) {
 	for _, col := range c.Columns {
 		validateTableColumn(ctx, col, add)
 	}
+	if c.SQLCopy != nil {
+		if c.SQLCopy.Quote != SQLQuoteDouble && c.SQLCopy.Quote != SQLQuoteBacktick {
+			add("%s sqlCopy has invalid quote %q", ctx, c.SQLCopy.Quote)
+		}
+		if len(c.SQLCopy.Table) == 0 {
+			add("%s sqlCopy must name a table", ctx)
+		}
+	}
 }
 
 func validateTableColumn(ctx string, col Column, add func(string, ...any)) {

@@ -262,6 +262,7 @@ func dataGridConfig() plugin.TableConfig {
 		Update:        &plugin.DataSource{RouteID: "postgresql.table.row.update", Method: plugin.MethodPatch, Params: tableParams()},
 		Delete:        &plugin.DataSource{RouteID: "postgresql.table.row.delete", Method: plugin.MethodDelete, Params: tableParams()},
 		ColumnsSource: &plugin.DataSource{RouteID: "postgresql.table.columns", Params: tableParams()},
+		SQLCopy:       &plugin.SQLCopy{Quote: plugin.SQLQuoteDouble, Table: []string{"${resource.namespace}", "${resource.name}"}},
 	}
 }
 

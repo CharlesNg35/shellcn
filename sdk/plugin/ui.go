@@ -154,6 +154,21 @@ type Column struct {
 	ForeignKey string `json:"foreignKey,omitempty"`
 }
 
+// SQLQuote selects how SQLCopy quotes identifiers.
+type SQLQuote string
+
+const (
+	SQLQuoteDouble   SQLQuote = "double"   // "name" (ANSI, PostgreSQL)
+	SQLQuoteBacktick SQLQuote = "backtick" // `name` (MySQL)
+)
+
+// SQLCopy names the table an INSERT copy targets. Table holds the qualified
+// name's parts, templated like route params (e.g. "${resource.name}").
+type SQLCopy struct {
+	Quote SQLQuote `json:"quote"`
+	Table []string `json:"table"`
+}
+
 // RowClickAction declares what a click on a table row's body does.
 type RowClickAction string
 
@@ -193,6 +208,9 @@ type TableConfig struct {
 
 	// StagedEdits batches local row edits until the user commits or discards them.
 	StagedEdits bool `json:"stagedEdits,omitempty"`
+
+	// SQLCopy lets the grid copy rows as INSERT statements.
+	SQLCopy *SQLCopy `json:"sqlCopy,omitempty"`
 
 	// HiddenColumns omits helper fields when columns are inferred from row data.
 	HiddenColumns []string `json:"hiddenColumns,omitempty"`

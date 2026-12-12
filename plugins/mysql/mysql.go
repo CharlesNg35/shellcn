@@ -240,6 +240,7 @@ func dataGridConfig() plugin.TableConfig {
 		Update:        &plugin.DataSource{RouteID: "mysql.table.row.update", Method: plugin.MethodPatch, Params: tableParams()},
 		Delete:        &plugin.DataSource{RouteID: "mysql.table.row.delete", Method: plugin.MethodDelete, Params: tableParams()},
 		ColumnsSource: &plugin.DataSource{RouteID: "mysql.table.columns", Params: tableParams()},
+		SQLCopy:       &plugin.SQLCopy{Quote: plugin.SQLQuoteBacktick, Table: []string{"${resource.namespace}", "${resource.name}"}},
 	}
 }
 
