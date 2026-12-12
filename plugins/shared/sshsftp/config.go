@@ -3,10 +3,7 @@ package sshsftp
 
 import (
 	"context"
-	"crypto/subtle"
-	"errors"
 	"fmt"
-	"io"
 	"net"
 	"strconv"
 	"strings"
@@ -150,32 +147,6 @@ func parseConnectOptions(cfg plugin.ConnectConfig) (connectOptions, error) {
 		return connectOptions{}, fmt.Errorf("%w: user is required", plugin.ErrInvalidInput)
 	}
 	return opts, nil
-}
-
-func hostKeyCallback(raw string) (ssh.HostKeyCallback, error) {
-	if raw == "" {
-		return ssh.InsecureIgnoreHostKey(), nil
-	}
-	if strings.HasPrefix(raw, "SHA256:") {
-		return func(_ string, _ net.Addr, key ssh.PublicKey) error {
-			if subtle.ConstantTimeCompare([]byte(ssh.FingerprintSHA256(key)), []byte(raw)) != 1 {
-				return fmt.Errorf("%w: ssh host key fingerprint mismatch", plugin.ErrUnauthorized)
-			}
-			return nil
-		}, nil
-	}
-	if _, _, pubKey, _, _, err := ssh.ParseKnownHosts([]byte(raw)); err == nil {
-		return ssh.FixedHostKey(pubKey), nil
-	} else if !errors.Is(err, io.EOF) {
-		if pubKey, _, _, _, err := ssh.ParseAuthorizedKey([]byte(raw)); err == nil {
-			return ssh.FixedHostKey(pubKey), nil
-		}
-		return nil, fmt.Errorf("%w: parse ssh host key: %v", plugin.ErrInvalidInput, err)
-	}
-	if pubKey, _, _, _, err := ssh.ParseAuthorizedKey([]byte(raw)); err == nil {
-		return ssh.FixedHostKey(pubKey), nil
-	}
-	return nil, fmt.Errorf("%w: ssh host key must be an OpenSSH public key, known_hosts line, or SHA256 fingerprint", plugin.ErrInvalidInput)
 }
 
 func authMethods(opts connectOptions) ([]ssh.AuthMethod, error) {

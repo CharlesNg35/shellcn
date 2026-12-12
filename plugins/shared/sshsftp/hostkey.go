@@ -35,7 +35,10 @@ func HostKeyFields() []plugin.Field {
 			Placeholder: "ssh-ed25519 AAAA… or SHA256:…",
 			Help:        "Fetch the key from the server and compare its fingerprint with the one your administrator published, or paste an OpenSSH public key, known_hosts line, or SHA256 fingerprint.",
 			VisibleWhen: pinned,
-			Probe:       &plugin.FieldProbe{Label: "Fetch host key", ConfirmLabel: "Trust and pin", Requires: []string{"host"}},
+			Probe: &plugin.FieldProbe{
+				Label: "Fetch host key", ConfirmLabel: "Trust and pin",
+				Requires: []string{"host"}, Target: []string{"host", "port"},
+			},
 		},
 	}
 }
@@ -84,7 +87,9 @@ func ProbeHostKey(ctx context.Context, req plugin.ProbeRequest) (plugin.ProbeRes
 	if key == nil {
 		return plugin.ProbeResult{}, fmt.Errorf("%w: %s did not complete an SSH handshake: %v", plugin.ErrUnavailable, addr, err)
 	}
+	pinned, _ := req.Config[hostKeyField].(string)
 	return plugin.ProbeResult{
+		Match:   matchPinnedHostKey(pinned, key),
 		Value:   strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key))),
 		Summary: fmt.Sprintf("%s presented a %s host key.", addr, key.Type()),
 		Details: []plugin.ProbeDetail{
