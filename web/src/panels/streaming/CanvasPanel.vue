@@ -281,7 +281,9 @@ onActivated(() => resizeCanvas());
 
 onUnmounted(() => {
   resizeObserver?.disconnect();
-  flushPointerMove();
+  if (pointerMoveFrame) cancelAnimationFrame(pointerMoveFrame);
+  pointerMoveFrame = 0;
+  pendingPointerMove = undefined;
 });
 
 watch(status, (next) => {

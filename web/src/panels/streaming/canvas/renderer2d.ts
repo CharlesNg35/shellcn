@@ -889,7 +889,16 @@ export class Canvas2DRenderer {
   private isPointInPath(d: string, point: CanvasPoint): boolean {
     if (!this.ctx) return false;
     const path = this.pathFromData(d);
-    return path ? this.ctx.isPointInPath(path, point.x, point.y) : false;
+    if (!path) return false;
+    // Regions are in canvas units, so test against the untransformed path
+    // rather than whatever HiDPI scale the last paint left on the context.
+    this.ctx.save();
+    this.ctx.setTransform(1, 0, 0, 1, 0, 0);
+    try {
+      return this.ctx.isPointInPath(path, point.x, point.y);
+    } finally {
+      this.ctx.restore();
+    }
   }
 
   private pathFromData(d: string): Path2D | undefined {
