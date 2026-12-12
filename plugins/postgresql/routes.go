@@ -454,6 +454,8 @@ JOIN pg_attribute ca ON ca.attrelid = con.conrelid AND ca.attnum = ck.attnum
 JOIN pg_attribute pa ON pa.attrelid = con.confrelid AND pa.attnum = pk.attnum
 WHERE con.contype = 'f' AND cn.nspname !~ '^pg_' AND cn.nspname <> 'information_schema'
   AND ($1::text = '' OR cn.nspname = $1)
+  AND (has_table_privilege(cc.oid, 'SELECT') OR has_any_column_privilege(cc.oid, 'SELECT'))
+  AND (has_table_privilege(pc.oid, 'SELECT') OR has_any_column_privilege(pc.oid, 'SELECT'))
 ORDER BY con.conname, ck.ord`
 
 const relationColumnsSQL = `
@@ -467,6 +469,7 @@ LEFT JOIN pg_index i ON i.indrelid = c.oid AND i.indisprimary
 WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f')
   AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
   AND ($1::text = '' OR n.nspname = $1)
+  AND (has_table_privilege(c.oid, 'SELECT') OR has_any_column_privilege(c.oid, 'SELECT'))
 ORDER BY n.nspname, c.relname, a.attnum`
 
 func relationGraph(rc *plugin.RequestContext) (any, error) {
