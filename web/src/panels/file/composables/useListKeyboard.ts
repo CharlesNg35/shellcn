@@ -45,9 +45,13 @@ export function useListKeyboard(entries: Ref<FileEntry[]>) {
     return current;
   }
 
-  // While a name is being typed, Space is part of it.
+  // While a name is being typed, Space continues it if some name goes on with
+  // a space; otherwise it toggles the row as usual.
   function typing(): boolean {
-    return typed !== "" && Date.now() - typedAt <= TYPE_AHEAD_RESET_MS;
+    if (typed === "" || Date.now() - typedAt > TYPE_AHEAD_RESET_MS)
+      return false;
+    const prefix = `${typed} `.toLowerCase();
+    return entries.value.some((e) => e.name.toLowerCase().startsWith(prefix));
   }
 
   function move(event: KeyboardEvent, index: number): ListKeyAction {

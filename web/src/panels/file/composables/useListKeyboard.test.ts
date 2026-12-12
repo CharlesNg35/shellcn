@@ -87,6 +87,8 @@ describe("useListKeyboard", () => {
     kb.handle(key("y"), 0);
     expect(kb.handle(key(" "), 0)).toEqual({ kind: "focus", index: 0 });
     expect(kb.handle(key("m"), 0)).toEqual({ kind: "focus", index: 1 });
+    kb.handle(key("z"), 1);
+    expect(kb.handle(key(" "), 2)).toEqual({ kind: "toggle", index: 2 });
   });
 
   it("maps F2 to rename and Delete to delete", () => {
