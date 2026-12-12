@@ -27,6 +27,7 @@ describe("useActionSuccess open_panel effect", () => {
       id: "debug",
       label: "Debug",
       routeId: "x",
+      requiresConfirm: true,
       onSuccess: {
         effects: [
           {
@@ -60,5 +61,10 @@ describe("useActionSuccess open_panel effect", () => {
     expect(items[0].source.params?.container).toBe("debugger-abc");
     expect(items[0].source.params?.name).toBe("web");
     expect(items[0].title).toBe("Debug · web"); // title interpolates ${response.name}
+    expect(items[0]).toMatchObject({
+      fromResponse: true,
+      requiresConfirm: true,
+      restoreTitle: "Debug",
+    });
   });
 });

@@ -23,6 +23,9 @@ export interface OpenView {
   listParams?: Record<string, string>;
   // The row came from a saved snapshot or a URL and must be refetched.
   restored?: boolean;
+  // Row fields the detail gates its tabs and actions on; the only row fields
+  // kept when the tab is saved.
+  gateFields?: string[];
 }
 
 interface ConnectionView {
@@ -260,10 +263,16 @@ export const useWorkspaceStore = defineStore("workspace", () => {
 
   // Replaces a restored detail's saved summary row with the refetched one (or
   // keeps the summary when the row could not be found) and stops refetching.
-  function markRefreshed(id: string, viewId: string, row?: Row): void {
+  function markRefreshed(
+    id: string,
+    viewId: string,
+    row?: Row,
+    gateFields?: string[],
+  ): void {
     const v = views.value[id]?.views.find((x) => x.id === viewId);
     if (!v) return;
     if (row) v.row = { ...row, ref: row.ref ?? v.ref };
+    if (gateFields) v.gateFields = gateFields;
     v.restored = false;
   }
 

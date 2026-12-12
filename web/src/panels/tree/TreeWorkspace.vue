@@ -24,6 +24,7 @@ import TabPinButton from "../core/TabPinButton.vue";
 import AppIcon from "@/components/AppIcon.vue";
 import SkeletonList from "@/components/SkeletonList.vue";
 import { refetchDetailRow } from "./detailRowRefresh";
+import { detailGateFields } from "./detailGateFields";
 import { useConnectionInvalidationRefresh } from "../shared/useConnectionInvalidationRefresh";
 import type {
   Action,
@@ -184,7 +185,12 @@ async function refreshRestoredDetail(v: OpenView): Promise<void> {
     v.listParams,
   );
   if (row) mergeLiveDetailRow(row);
-  ws.markRefreshed(props.connectionId, v.id, row);
+  ws.markRefreshed(
+    props.connectionId,
+    v.id,
+    row,
+    detailGateFields(resource, props.actions),
+  );
   const next = { ...refreshingDetails.value };
   delete next[v.id];
   refreshingDetails.value = next;
@@ -209,7 +215,8 @@ function openDetail(
   qualifier?: string,
   parentParams?: Record<string, string>,
 ): void {
-  if (!row.ref || !resourceByKind.value.has(row.ref.kind)) return;
+  const resource = row.ref ? resourceByKind.value.get(row.ref.kind) : undefined;
+  if (!row.ref || !resource) return;
   mergeLiveDetailRow(row);
   const from = activeView.value;
   const id = "detail:" + row.ref.uid;
@@ -222,7 +229,12 @@ function openDetail(
     row,
     listParams: from?.kind === "list" ? from.params : parentParams,
   });
-  ws.markRefreshed(props.connectionId, id, row);
+  ws.markRefreshed(
+    props.connectionId,
+    id,
+    row,
+    detailGateFields(resource, props.actions),
+  );
 }
 
 function onSelectGroup(key: string): void {

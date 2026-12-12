@@ -1,3 +1,5 @@
+import { fnv1a } from "@/lib/hash";
+
 let anonymous = 0;
 
 // A stable, short channel-key suffix for a panel instance, so request/response
@@ -9,10 +11,5 @@ export function instanceStreamSuffix(panelKey: string | undefined): string {
     anonymous += 1;
     return `i${anonymous.toString(36)}`;
   }
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < panelKey.length; i += 1) {
-    hash ^= panelKey.charCodeAt(i);
-    hash = Math.imul(hash, 0x01000193);
-  }
-  return `p${(hash >>> 0).toString(36)}`;
+  return `p${fnv1a(panelKey)}`;
 }

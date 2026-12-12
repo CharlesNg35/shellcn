@@ -1,12 +1,9 @@
 import type { ResourceIdentity, Row } from "../types/projection";
-import type { DockItem } from "./dock";
+import { savedDockId, type DockItem } from "./dock";
 import type { OpenView } from "./workspace";
 
 export const WORKSPACE_STORAGE_PREFIX = "shellcn:workspace:v1:";
 const MAX_SUMMARY_VALUE_LENGTH = 128;
-const MAX_SUMMARY_FIELDS = 24;
-const SENSITIVE_FIELD =
-  /pass|secret|token|key|credential|cert|auth|cookie|session|env|private|data|value|body|content/i;
 
 export interface PersistedConnectionView {
   activeTab?: string;
@@ -43,23 +40,26 @@ function identityRow(ref: ResourceIdentity): Row {
   };
 }
 
-// Short scalar status fields (state, phase, type) gate detail tabs and actions
-// until the restored view refetches its row. Anything that may hold a secret or
-// bulk data never reaches localStorage.
-function summaryRow(row: Row | undefined, ref: ResourceIdentity): Row {
+// Only the identity and the allowlisted fields the detail gates its tabs and
+// actions on (its status field and condition fields, recorded on the view when
+// it was opened) are kept until the restored view refetches its row. Any other
+// row field could hold a command line, URL or secret and never reaches
+// localStorage.
+function summaryRow(
+  row: Row | undefined,
+  ref: ResourceIdentity,
+  gateFields: string[] = [],
+): Row {
   const out: Row = identityRow(ref);
   if (!row) return out;
-  let kept = 0;
-  for (const [key, value] of Object.entries(row)) {
-    if (kept >= MAX_SUMMARY_FIELDS) break;
-    if (key in out || SENSITIVE_FIELD.test(key)) continue;
+  for (const key of gateFields) {
+    if (key in out || !Object.hasOwn(row, key)) continue;
+    const value = row[key];
     const scalar =
       typeof value === "boolean" ||
       typeof value === "number" ||
       (typeof value === "string" && value.length <= MAX_SUMMARY_VALUE_LENGTH);
-    if (!scalar) continue;
-    out[key] = value;
-    kept += 1;
+    if (scalar) out[key] = value;
   }
   return out;
 }
@@ -68,22 +68,36 @@ function persistView(view: OpenView): OpenView {
   const out: OpenView = { ...view };
   delete out.lastActive;
   delete out.restored;
-  if (view.ref) out.row = summaryRow(view.row, view.ref);
+  if (view.ref) out.row = summaryRow(view.row, view.ref, view.gateFields);
   else delete out.row;
   return out;
 }
 
 // Dock records are arbitrary rows, so only the resource identity is kept.
-// Params derived from an action response are stale after a reload and may be
-// one-off tokens, so they are dropped; the item restores as a placeholder.
+// Values derived from an action response are stale after a reload and may be
+// one-off tokens, so they never reach storage: params are dropped, the id keeps
+// only a digest and the title falls back to the action's label. The item
+// restores as a placeholder.
 function persistDockItem(item: DockItem): DockItem {
   const out: DockItem = {
     ...item,
     record: item.resource ? identityRow(item.resource) : null,
   };
   delete out.held;
-  if (item.fromResponse) out.source = { ...item.source, params: {} };
+  if (item.fromResponse) {
+    out.id = savedDockId(item);
+    out.title = item.restoreTitle ?? "Closed session";
+    out.source = { ...item.source, params: {} };
+  }
   return out;
+}
+
+function savedActiveId(
+  items: DockItem[],
+  activeId: string | undefined,
+): string | undefined {
+  const active = items.find((i) => i.id === activeId);
+  return active?.fromResponse ? savedDockId(active) : activeId;
 }
 
 export function snapshotWorkspace(source: SnapshotSource): WorkspaceSnapshot {
@@ -101,7 +115,7 @@ export function snapshotWorkspace(source: SnapshotSource): WorkspaceSnapshot {
     if (!d.items.length) continue;
     dock[id] = {
       items: d.items.map(persistDockItem),
-      activeId: d.activeId,
+      activeId: savedActiveId(d.items, d.activeId),
       collapsed: d.collapsed,
       height: d.height,
     };

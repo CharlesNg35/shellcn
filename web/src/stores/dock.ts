@@ -1,6 +1,7 @@
 import { defineStore } from "pinia";
 import { ref } from "vue";
 import { registerSessionCleanup } from "./session";
+import { fnv1a } from "../lib/hash";
 import type {
   DataSource,
   Icon,
@@ -26,6 +27,8 @@ export interface DockItem {
   fromResponse?: boolean;
   // A restored item that stays unmounted until the user resumes it.
   held?: boolean;
+  // A title free of response values, used when a response-derived item is saved.
+  restoreTitle?: string;
 }
 
 interface DockState {
@@ -34,6 +37,12 @@ interface DockState {
   collapsed: boolean;
   height: number;
   dialog?: DockItem | null;
+}
+
+// The id a response-derived item is saved under: a digest, so response values
+// never reach storage, that still matches the item the same action reopens.
+export function savedDockId(item: Pick<DockItem, "id" | "source">): string {
+  return `${item.source.routeId}:r${fnv1a(item.id)}`;
 }
 
 const MIN_HEIGHT = 120;
@@ -56,9 +65,18 @@ export const useDockStore = defineStore("dock", () => {
     return states.value[id];
   }
 
+  // Running the action again for a held item replaces the placeholder, so the
+  // user is not asked twice and stale params are not kept.
   function open(id: string, item: DockItem): void {
     const s = state(id);
-    if (!s.items.some((i) => i.id === item.id)) s.items.push(item);
+    const saved = item.fromResponse ? savedDockId(item) : undefined;
+    const idx = s.items.findIndex(
+      (i) => i.id === item.id || (i.held && i.id === saved),
+    );
+    if (idx < 0) s.items.push(item);
+    else if (s.items[idx].held) {
+      s.items.splice(idx, 1, { ...item, pinned: s.items[idx].pinned });
+    }
     s.activeId = item.id;
     s.collapsed = false;
   }

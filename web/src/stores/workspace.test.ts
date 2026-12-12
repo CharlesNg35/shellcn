@@ -305,20 +305,21 @@ describe("workspace tab lifecycle", () => {
     });
   });
 
-  it("keeps only short status fields of a detail row and marks it for refetch", () => {
+  it("keeps only the allowlisted gate fields of a detail row and marks it for refetch", () => {
     const ws = useWorkspaceStore();
     ws.openView("a", {
       ...detail("c1"),
+      gateFields: ["state", "restarts", "healthy", "labels", "missing"],
       row: {
         ref: detail("c1").ref,
         state: "running",
         restarts: 2,
         healthy: true,
         password: "hunter2",
-        api_token: "t0k",
-        env: "A=1",
+        dsn: "postgres://app:s3cret@db/app",
+        command: "redis-server --requirepass s3cret",
+        url: "https://user:pw@host",
         labels: { team: "x" },
-        command: "x".repeat(500),
       },
     });
     const snapshot = parseWorkspaceSnapshot(
@@ -328,9 +329,17 @@ describe("workspace tab lifecycle", () => {
     )!;
     const row = snapshot.views.a.views[0].row!;
     expect(row).toMatchObject({ state: "running", restarts: 2, healthy: true });
-    for (const key of ["password", "api_token", "env", "labels", "command"]) {
+    for (const key of [
+      "password",
+      "dsn",
+      "command",
+      "url",
+      "labels",
+      "missing",
+    ]) {
       expect(row).not.toHaveProperty(key);
     }
+    expect(JSON.stringify(snapshot)).not.toContain("s3cret");
 
     setActivePinia(createPinia());
     const restored = useWorkspaceStore();
@@ -394,6 +403,87 @@ describe("workspace tab lifecycle", () => {
     restored.resume("a", "debug");
     expect(shell.held).toBe(false);
     expect(debug.held).toBe(true);
+  });
+
+  it("keeps only the identity of a detail row without gate fields", () => {
+    const ws = useWorkspaceStore();
+    ws.openView("a", {
+      ...detail("c2"),
+      row: { ref: detail("c2").ref, state: "running", dsn: "mysql://u:p@h" },
+    });
+    const raw = JSON.stringify(
+      snapshotWorkspace({ views: ws.views, layouts: ws.layouts, dock: {} }),
+    );
+    expect(raw).not.toContain("running");
+    expect(raw).not.toContain("mysql://");
+  });
+
+  it("saves response-derived dock items without response values and reopens them in place", () => {
+    const dock = useDockStore();
+    const debug = {
+      id: "k8s.debug.attach:debugger-x7k2",
+      title: "Debug debugger-x7k2",
+      restoreTitle: "Debug",
+      panel: "terminal" as const,
+      source: {
+        routeId: "k8s.debug.attach",
+        method: "WS" as const,
+        params: { container: "debugger-x7k2" },
+      },
+      fromResponse: true,
+    };
+    dock.open("a", debug);
+    const raw = JSON.stringify(
+      snapshotWorkspace({ views: {}, layouts: {}, dock: dock.states }),
+    );
+    expect(raw).not.toContain("x7k2");
+
+    setActivePinia(createPinia());
+    const restored = useDockStore();
+    restored.hydrate(parseWorkspaceSnapshot(raw)!.dock);
+    expect(restored.state("a").items[0]).toMatchObject({
+      title: "Debug",
+      held: true,
+    });
+    expect(restored.state("a").activeId).toBe(restored.state("a").items[0].id);
+
+    restored.open("a", debug);
+    const items = restored.state("a").items;
+    expect(items).toHaveLength(1);
+    expect(items[0].id).toBe(debug.id);
+    expect(items[0].held).toBeFalsy();
+    expect(items[0].source.params).toEqual({ container: "debugger-x7k2" });
+  });
+
+  it("replaces a held confirm-gated dock item when its action is confirmed again", () => {
+    const dock = useDockStore();
+    dock.hydrate({
+      a: {
+        items: [
+          {
+            id: "shell",
+            title: "Docker Shell",
+            panel: "terminal",
+            source: { routeId: "docker.engine.shell", method: "WS" },
+            requiresConfirm: true,
+            pinned: true,
+          },
+        ],
+        collapsed: false,
+        height: 280,
+      },
+    });
+    expect(dock.state("a").items[0].held).toBe(true);
+    dock.open("a", {
+      id: "shell",
+      title: "Docker Shell",
+      panel: "terminal",
+      source: { routeId: "docker.engine.shell", method: "WS" },
+      requiresConfirm: true,
+    });
+    expect(dock.state("a").items).toHaveLength(1);
+    expect(dock.state("a").items[0].held).toBeFalsy();
+    expect(dock.state("a").items[0].pinned).toBe(true);
   });
 
   it("ignores a corrupt snapshot", () => {
