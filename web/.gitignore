@@ -29,3 +29,4 @@ playwright/.cache
 *.sw?
 e2e-live/.auth/
 test-results-live/
+blob-report/
