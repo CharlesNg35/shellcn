@@ -281,6 +281,7 @@ const contextItems = computed<MenuItem[]>(() => [
   {
     label: "Paste",
     icon: "clipboard-paste",
+    visible: clipboard.canRead.value,
     command: () => void runCommand(TerminalCommand.Paste),
   },
   {
@@ -301,8 +302,11 @@ const contextItems = computed<MenuItem[]>(() => [
     command: () => void runCommand(TerminalCommand.Clear),
   },
 ]);
+// Without a secure context the async clipboard API is missing, so the browser's
+// own menu (whose Copy and Paste act on xterm's selection textarea) stays.
 function onContextMenu(event: MouseEvent): void {
-  if (!term.value) return;
+  if (!term.value || globalThis.isSecureContext !== true) return;
+  event.preventDefault();
   contextMenu.value?.show(event);
 }
 
@@ -336,6 +340,7 @@ defineExpose({ focus: () => term.value?.focus() });
       :mac="mac"
       :copy-on-select="copyOnSelect"
       :screen-reader-mode="screenReaderMode"
+      :can-paste="clipboard.canRead.value"
       @command="runCommand"
       @reconnect="onReconnect"
       @toggle="prefs.toggle"
@@ -398,7 +403,7 @@ defineExpose({ focus: () => term.value?.focus() });
         aria-label="Terminal session"
         aria-roledescription="terminal"
         class="xterm-host absolute inset-0 overflow-hidden py-1 pl-2"
-        @contextmenu.prevent="onContextMenu"
+        @contextmenu="onContextMenu"
       />
       <TerminalSearchBar
         v-if="search.open.value"

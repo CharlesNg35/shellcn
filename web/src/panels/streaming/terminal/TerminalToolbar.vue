@@ -16,6 +16,7 @@ const props = defineProps<{
   mac: boolean;
   copyOnSelect: boolean;
   screenReaderMode: boolean;
+  canPaste: boolean;
 }>();
 const emit = defineEmits<{
   command: [command: TerminalCommand];
@@ -107,6 +108,7 @@ function tip(label: string, command?: TerminalCommand) {
           <AppIcon :icon="{ type: 'lucide', value: 'copy' }" :size="15" />
         </Button>
         <Button
+          v-if="canPaste"
           v-tooltip.bottom="
             tip('Paste', mac ? undefined : TerminalCommand.Paste)
           "

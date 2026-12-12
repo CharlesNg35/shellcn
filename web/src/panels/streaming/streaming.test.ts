@@ -1816,6 +1816,41 @@ describe("streaming stub panels", () => {
     w.unmount();
   });
 
+  it("keeps the browser's own context menu and hides Paste on plain-HTTP pages", async () => {
+    vi.stubGlobal("isSecureContext", false);
+    try {
+      const w = mount(TerminalPanel, { props });
+      await flushPromises();
+      const menu = new MouseEvent("contextmenu", {
+        bubbles: true,
+        cancelable: true,
+      });
+      w.get(".xterm-host").element.dispatchEvent(menu);
+      expect(menu.defaultPrevented).toBe(false);
+      expect(w.find('[aria-label="Paste"]').exists()).toBe(false);
+      w.unmount();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("replaces the context menu with terminal actions on secure pages", async () => {
+    vi.stubGlobal("isSecureContext", true);
+    try {
+      const w = mount(TerminalPanel, { props });
+      await flushPromises();
+      const menu = new MouseEvent("contextmenu", {
+        bubbles: true,
+        cancelable: true,
+      });
+      w.get(".xterm-host").element.dispatchEvent(menu);
+      expect(menu.defaultPrevented).toBe(true);
+      w.unmount();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("leaves Ctrl+F to the shell and opens search on Ctrl+Shift+F", async () => {
     const w = mount(TerminalPanel, {
       props: { ...props, config: { search: true } },
