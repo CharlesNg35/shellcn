@@ -503,8 +503,9 @@ func TestQueryStreamKeepsTheFirstRowsWhenADrainTimesOut(t *testing.T) {
 	if _, err := in.Write(append(raw, '\n')); err != nil {
 		t.Fatal(err)
 	}
-	var frame map[string]any
-	for frame = readFrame(t, out); frame["progress"] == true; frame = readFrame(t, out) {
+	frame := readFrame(t, out)
+	for frame["progress"] == true {
+		frame = readFrame(t, out)
 	}
 	msg := fmt.Sprint(frame["error"])
 	if !strings.Contains(msg, "timed out") || !strings.Contains(msg, "did not complete") || !strings.Contains(msg, "first 2 rows") {
