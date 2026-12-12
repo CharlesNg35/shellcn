@@ -1,0 +1,66 @@
+import { resolve } from "node:path";
+import { expect, test, type Page } from "@playwright/test";
+import { live } from "./env";
+
+type Theme = "light" | "dark";
+
+function slug(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+}
+
+async function currentTheme(page: Page): Promise<Theme> {
+  const dark = await page.evaluate(() =>
+    document.documentElement.classList.contains("dark"),
+  );
+  return dark ? "dark" : "light";
+}
+
+// Flips the theme through the real toggle, as a user would.
+export async function setTheme(page: Page, theme: Theme): Promise<void> {
+  if ((await currentTheme(page)) === theme) return;
+  await page
+    .getByRole("button", { name: `Switch to ${theme} theme` })
+    .first()
+    .click();
+  await expect(page.locator("html")).toHaveClass(
+    theme === "dark" ? /\bdark\b/ : /^(?!.*\bdark\b)/,
+  );
+  await settle(page);
+}
+
+// Moves the pointer off any hover target and waits for finite transitions
+// (spinners and pulses loop forever, so they are ignored).
+async function settle(page: Page): Promise<void> {
+  await page.mouse.move(0, 0);
+  await page.waitForFunction(() =>
+    document
+      .getAnimations()
+      .every((a) => a.effect?.getComputedTiming().endTime === Infinity),
+  );
+}
+
+// Saves full-page screenshots of the current state in both themes to
+// tmp/screens/<workstream>/<test>/<name>.<theme>.png, then restores the theme.
+export async function snap(page: Page, name: string): Promise<void> {
+  const info = test.info();
+  const dir = resolve(
+    live.root,
+    "tmp/screens",
+    slug(process.env.LIVE_WORKSTREAM ?? "default"),
+    slug(info.titlePath.slice(1).join(" ")),
+  );
+  const original = await currentTheme(page);
+  await settle(page);
+  for (const theme of ["light", "dark"] as const) {
+    await setTheme(page, theme);
+    await page.screenshot({
+      path: resolve(dir, `${slug(name)}.${theme}.png`),
+      fullPage: true,
+      animations: "disabled",
+    });
+  }
+  await setTheme(page, original);
+}

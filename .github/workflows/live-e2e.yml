@@ -126,6 +126,7 @@ jobs:
           path: |
             web/test-results-live/
             web/live-logs/
+            tmp/screens/
           retention-days: 7
 
   report:

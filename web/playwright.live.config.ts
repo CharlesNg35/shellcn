@@ -29,9 +29,17 @@ export default defineConfig({
   use: {
     baseURL,
     storageState: "e2e-live/.auth/admin.json",
-    trace: "retain-on-failure",
+    trace: process.env.CI ? "on-first-retry" : "retain-on-failure",
+    video: process.env.LIVE_VIDEO === "on" ? "on" : "retain-on-failure",
     screenshot: "only-on-failure",
-    viewport: { width: 1440, height: 900 },
   },
-  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
+  projects: [
+    {
+      name: "chromium",
+      use: {
+        ...devices["Desktop Chrome"],
+        viewport: { width: 1440, height: 900 },
+      },
+    },
+  ],
 });

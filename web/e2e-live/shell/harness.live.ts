@@ -2,7 +2,10 @@ import { a11yViolations } from "../a11y";
 import { disconnectNetwork, reconnectNetwork, waitHealthy } from "../faults";
 import { openConnection } from "../fixtures";
 import { measureHeap, megabytes } from "../heap";
+import { fast3g, throttle } from "../network";
+import { startPerf } from "../perf";
 import { probeServer } from "../server";
+import { snap } from "../snap";
 import {
   expect,
   main,
@@ -29,12 +32,27 @@ test("harness: heap, server and a11y probes return live readings", async ({
   expect(Object.keys(server.metrics)).toContain("shellcn_sessions_open");
 
   const violations = await a11yViolations(page, { include: "main" });
+
+  const restoreNetwork = await throttle(page, fast3g);
+  await page.reload();
+  await expect(
+    page.getByRole("button", { name: "Add connection" }),
+  ).toBeVisible({ timeout: 60_000 });
+  await restoreNetwork();
+  const stopPerf = await startPerf(page);
+  await snap(page, "home");
+  await page.waitForTimeout(1_500);
+  const perf = await stopPerf();
+  expect(perf.fpsAvg).toBeGreaterThan(0);
+  expect(perf.heapUsedBytes).toBeGreaterThan(0);
+
   test
     .info()
     .annotations.push(
       { type: "heap", description: `${megabytes(heap.usedBytes)} MB` },
       { type: "server-rss", description: `${megabytes(server.rssBytes)} MB` },
       { type: "a11y", description: JSON.stringify(violations) },
+      { type: "perf", description: JSON.stringify(perf) },
     );
 });
 
