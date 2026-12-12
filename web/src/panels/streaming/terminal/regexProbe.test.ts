@@ -57,6 +57,15 @@ describe("regex probe", () => {
     ).resolves.toBe(RegexVerdict.Ok);
   });
 
+  it("kills the scan at once when a newer search supersedes it", async () => {
+    const worker = fakeWorker("hang");
+    const controller = new AbortController();
+    const verdict = probeRegex(scan, 500, () => worker, controller.signal);
+    controller.abort();
+    await expect(verdict).resolves.toBe(RegexVerdict.Cancelled);
+    expect(worker.terminated).toBe(true);
+  });
+
   it("scans every match and steps past empty ones", () => {
     expect(scanLines({ pattern: "x*", flags: "g", lines: ["axxb", ""] })).toBe(
       5,
