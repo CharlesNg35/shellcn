@@ -27,5 +27,6 @@ test("mysql: opens a table whose name needs quoting", async ({
     "Mixed Case Table",
     "quoted identifiers",
     "Weird Column",
+    "mysql",
   );
 });
