@@ -25,6 +25,8 @@ const mockTerminal = vi.hoisted(() => ({
   options: [] as Array<Record<string, unknown>>,
   keyHandlers: [] as Array<(e: KeyboardEvent) => boolean>,
   writes: [] as string[],
+  failOpen: false,
+  disposed: 0,
 }));
 
 vi.mock("@xterm/xterm", () => ({
@@ -36,7 +38,12 @@ vi.mock("@xterm/xterm", () => ({
       this.options = options;
       mockTerminal.options.push(options);
     }
-    open() {}
+    open() {
+      if (mockTerminal.failOpen) {
+        mockTerminal.failOpen = false;
+        throw new Error("no rendering context");
+      }
+    }
     write(data: string, cb?: () => void) {
       mockTerminal.writes.push(data);
       cb?.();
@@ -57,7 +64,9 @@ vi.mock("@xterm/xterm", () => ({
     focus() {}
     clear() {}
     reset() {}
-    dispose() {}
+    dispose() {
+      mockTerminal.disposed += 1;
+    }
     attachCustomKeyEventHandler(fn: (e: KeyboardEvent) => boolean) {
       mockTerminal.keyHandlers.push(fn);
     }
@@ -325,6 +334,8 @@ beforeEach(() => {
   mockTerminal.options = [];
   mockTerminal.keyHandlers = [];
   mockTerminal.writes = [];
+  mockTerminal.failOpen = false;
+  mockTerminal.disposed = 0;
 });
 afterEach(() => {
   useStreamChannelsStore().closeForConnection("c1");
@@ -1845,6 +1856,15 @@ describe("streaming stub panels", () => {
     } else {
       delete (HTMLElement.prototype as { scrollHeight?: number }).scrollHeight;
     }
+    w.unmount();
+  });
+
+  it("disposes a terminal whose mount throws and offers Retry", async () => {
+    mockTerminal.failOpen = true;
+    const w = mount(TerminalPanel, { props });
+    await flushPromises();
+    expect(w.text()).toContain("The terminal failed to load.");
+    expect(mockTerminal.disposed).toBe(1);
     w.unmount();
   });
 

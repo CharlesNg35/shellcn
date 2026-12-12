@@ -96,6 +96,7 @@ export function useXterm(options: XtermOptions) {
   async function mount(): Promise<void> {
     failed.value = false;
     loading.value = true;
+    let created: Terminal | null = null;
     try {
       const [{ Terminal }, { FitAddon }, { WebLinksAddon }] = await Promise.all(
         [
@@ -117,6 +118,7 @@ export function useXterm(options: XtermOptions) {
         screenReaderMode: options.screenReaderMode.value,
         theme: terminalTheme(options.dark.value),
       });
+      created = t;
       const fitAddon = new FitAddon();
       t.loadAddon(fitAddon);
       t.loadAddon(new WebLinksAddon());
@@ -134,6 +136,14 @@ export function useXterm(options: XtermOptions) {
       void enableWebgl();
     } catch {
       teardown();
+      // term is only set once open succeeds, so teardown cannot see this one.
+      if (created && created !== term.value) {
+        try {
+          created.dispose();
+        } catch {
+          /* half-initialised; nothing more to release */
+        }
+      }
       failed.value = true;
     } finally {
       loading.value = false;
