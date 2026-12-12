@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from "vue";
+import { computed, ref, toRef, useId } from "vue";
 import InputText from "primevue/inputtext";
 import InputNumber from "primevue/inputnumber";
 import Slider from "primevue/slider";
@@ -16,23 +16,26 @@ import type { FileUploadSelectEvent } from "primevue/fileupload";
 import type {
   CredentialRefState,
   Field,
-  Option,
   ResourceIdentity,
   Row,
   ValidatorType as ValidatorTypeValue,
 } from "@/types/projection";
 import { FieldType, ValidatorType } from "@/types/projection";
-import { fetchPage } from "@/api/dataSource";
 import AppIcon from "@/components/AppIcon.vue";
+import { fieldError, fieldHelp, fieldLabel } from "@/primevue/preset";
 import CredentialSelect from "./CredentialSelect.vue";
 import CodeTextEditor from "../shared/CodeTextEditor.vue";
 import ObjectField from "./ObjectField.vue";
 import ArrayField from "./ArrayField.vue";
 import MapField from "./MapField.vue";
+import FieldProbe from "./FieldProbe.vue";
+import { controlIdFor, useFormContext, type ProbeContext } from "./formContext";
+import { OPTION_PAGE_LIMIT, useFieldOptions } from "./useFieldOptions";
 
 const props = defineProps<{
   field: Field;
   modelValue: unknown;
+  path?: string;
   error?: string | null;
   secretSet?: boolean;
   credentialState?: CredentialRefState;
@@ -41,87 +44,56 @@ const props = defineProps<{
   resource?: ResourceIdentity | null;
   record?: Row | null;
   hideLabel?: boolean;
+  probe?: ProbeContext;
 }>();
 const emit = defineEmits<{ "update:modelValue": [value: unknown] }>();
 
-// A route-sourced option set is bounded to one page; once truncated the control
-// stops pretending the list is complete and searches the server instead.
-const OPTION_PAGE_LIMIT = 500;
-const SEARCH_DEBOUNCE_MS = 250;
-const VIRTUAL_THRESHOLD = 100;
-const OPTION_HEIGHT = 32;
-
-const fetchedOptions = ref<Option[] | null>(null);
-const optionsTruncated = ref(false);
-const options = computed<Option[]>(
-  () => fetchedOptions.value ?? props.field.options ?? [],
+const form = useFormContext();
+const localId = useId();
+const fieldPath = computed(() => props.path ?? props.field.key);
+const controlId = computed(() =>
+  controlIdFor(form?.id ?? localId, fieldPath.value),
 );
-const optionScroller = computed(() =>
-  options.value.length > VIRTUAL_THRESHOLD
-    ? { itemSize: OPTION_HEIGHT }
-    : undefined,
+const labelId = computed(() => `${controlId.value}-label`);
+const helpId = computed(() => `${controlId.value}-help`);
+const errorId = computed(() => `${controlId.value}-error`);
+const shownError = computed(
+  () => props.error ?? form?.errorFor(fieldPath.value) ?? null,
 );
-let optionsRequest = 0;
-let searchHandle: ReturnType<typeof setTimeout> | undefined;
-
-function rowOption(row: Row): Option {
-  const r = row as Record<string, unknown>;
-  const raw = r.value ?? r.name ?? r.column_name ?? r.column ?? r.key ?? "";
-  const value =
-    typeof raw === "number" || typeof raw === "boolean" ? raw : String(raw);
-  return { value, label: String(r.label ?? r.name ?? value) };
-}
-
-async function loadOptions(query = ""): Promise<void> {
-  const src = props.field.optionsSource;
-  if (!src || !props.connectionId) return;
-  const request = ++optionsRequest;
-  try {
-    const page = await fetchPage<Row>(
-      props.connectionId,
-      src,
-      { resource: props.resource ?? null, record: props.record ?? null },
-      {
-        limit: OPTION_PAGE_LIMIT,
-        filter: query ? { q: query } : undefined,
-      },
-    );
-    if (request !== optionsRequest) return;
-    fetchedOptions.value = page.items.map(rowOption);
-    if (!query) optionsTruncated.value = Boolean(page.nextCursor);
-  } catch {
-    if (request !== optionsRequest) return;
-    fetchedOptions.value = [];
-  }
-}
-
-// Only a truncated option set needs the server; a complete one is already
-// loaded and PrimeVue's own filter handles it without a round trip.
-function searchOptions(query: string): void {
-  if (!optionsTruncated.value) return;
-  if (searchHandle) clearTimeout(searchHandle);
-  searchHandle = setTimeout(
-    () => void loadOptions(query.trim()),
-    SEARCH_DEBOUNCE_MS,
-  );
-}
-
-watch(
-  () => [
-    props.field.optionsSource,
-    props.connectionId,
-    props.resource?.uid,
-    props.record,
-  ],
-  () => {
-    optionsTruncated.value = false;
-    void loadOptions();
-  },
-  { immediate: true },
+const describedBy = computed(
+  () =>
+    [
+      props.field.help ? helpId.value : "",
+      shownError.value ? errorId.value : "",
+    ]
+      .filter(Boolean)
+      .join(" ") || undefined,
+);
+const ariaInvalid = computed(() => (shownError.value ? true : undefined));
+const ariaRequired = computed(() => (props.field.required ? true : undefined));
+const a11y = computed(() => ({
+  "aria-invalid": ariaInvalid.value,
+  "aria-describedby": describedBy.value,
+  "aria-required": ariaRequired.value,
+}));
+const isComposite = computed(
+  () =>
+    props.field.type === FieldType.Object ||
+    props.field.type === FieldType.Array ||
+    props.field.type === FieldType.Map,
 );
 
-onUnmounted(() => {
-  if (searchHandle) clearTimeout(searchHandle);
+const {
+  options,
+  truncated: optionsTruncated,
+  loading: optionsLoading,
+  scroller: optionScroller,
+  search: searchOptions,
+} = useFieldOptions({
+  field: toRef(props, "field"),
+  connectionId: toRef(props, "connectionId"),
+  resource: toRef(props, "resource"),
+  record: toRef(props, "record"),
 });
 
 const editingSecret = ref(false);
@@ -140,10 +112,6 @@ const step = computed(() => props.field.step ?? 1);
 const sliderValue = computed(() =>
   typeof props.modelValue === "number" ? props.modelValue : (min.value ?? 0),
 );
-const controlId = computed(() => `field-${props.field.key}`);
-const errorId = computed(() => `${controlId.value}-error`);
-const describedBy = computed(() => (props.error ? errorId.value : undefined));
-const ariaInvalid = computed(() => (props.error ? true : undefined));
 
 const TEXT_INPUT_TYPES: Partial<Record<Field["type"], string>> = {
   [FieldType.Email]: "email",
@@ -153,6 +121,7 @@ const TEXT_INPUT_TYPES: Partial<Record<Field["type"], string>> = {
 const inputType = computed(() => TEXT_INPUT_TYPES[props.field.type] ?? "text");
 
 function update(value: unknown): void {
+  form?.clearError(fieldPath.value);
   emit("update:modelValue", value);
 }
 
@@ -186,14 +155,21 @@ function updateFiles(event: FileUploadSelectEvent): void {
 </script>
 
 <template>
-  <div class="flex min-w-0 flex-col gap-1">
+  <div
+    class="flex min-w-0 flex-col gap-1.5"
+    :data-field-path="fieldPath"
+    :data-invalid="shownError ? 'true' : undefined"
+  >
     <label
       v-if="!hideLabel"
-      :for="controlId"
-      class="text-sm font-medium wrap-break-word text-surface-700 dark:text-surface-200"
+      :id="labelId"
+      :for="isComposite ? undefined : controlId"
+      :class="fieldLabel"
     >
       {{ field.label }}
-      <span v-if="field.required" class="text-red-500">*</span>
+      <span v-if="field.required" class="text-rose-500" aria-hidden="true"
+        >*</span
+      >
     </label>
 
     <CredentialSelect
@@ -202,20 +178,32 @@ function updateFiles(event: FileUploadSelectEvent): void {
       :protocol="protocol"
       :model-value="(modelValue as string) ?? ''"
       :state="credentialState"
+      :input-id="controlId"
+      :invalid="Boolean(shownError)"
+      :described-by="describedBy"
       @update:model-value="update"
     />
 
-    <Button
+    <div
       v-else-if="field.secret && !showSecretValue"
-      type="button"
-      :pt="{
-        root: 'flex w-full items-center justify-between rounded-md border border-surface-300 px-2.5 py-1.5 text-sm text-surface-500 dark:border-surface-700',
-      }"
-      @click="startReplace"
+      class="flex items-center justify-between gap-3 rounded-md border border-surface-300 px-3 py-1.5 text-sm dark:border-surface-700"
     >
-      <span>•••••••• Set</span>
-      <span class="text-xs text-primary-500">Replace</span>
-    </Button>
+      <span
+        class="flex min-w-0 items-center gap-2 text-surface-600 dark:text-surface-300"
+      >
+        <AppIcon :icon="{ type: 'lucide', value: 'lock' }" :size="14" />
+        <span class="truncate">Set · hidden</span>
+      </span>
+      <Button
+        :id="controlId"
+        type="button"
+        size="small"
+        variant="text"
+        label="Replace"
+        :aria-label="`Replace ${field.label}`"
+        @click="startReplace"
+      />
+    </div>
 
     <Select
       v-else-if="field.type === FieldType.Select"
@@ -224,10 +212,12 @@ function updateFiles(event: FileUploadSelectEvent): void {
       :options="options"
       option-label="label"
       option-value="value"
-      :filter="optionsTruncated"
+      :filter="optionsTruncated || options.length > 8"
+      :loading="optionsLoading"
       :virtual-scroller-options="optionScroller"
       :placeholder="field.placeholder ?? 'Select…'"
-      :aria-invalid="ariaInvalid"
+      :invalid="Boolean(shownError)"
+      :aria-labelledby="labelId"
       :aria-describedby="describedBy"
       @filter="searchOptions(String($event.value ?? ''))"
       @update:model-value="update"
@@ -248,10 +238,12 @@ function updateFiles(event: FileUploadSelectEvent): void {
       option-value="value"
       display="chip"
       filter
+      :loading="optionsLoading"
       :virtual-scroller-options="optionScroller"
       :max-selected-labels="3"
       :placeholder="field.placeholder ?? 'Select…'"
-      :aria-invalid="ariaInvalid"
+      :invalid="Boolean(shownError)"
+      :aria-labelledby="labelId"
       :aria-describedby="describedBy"
       @filter="searchOptions(String($event.value ?? ''))"
       @update:model-value="update"
@@ -267,6 +259,8 @@ function updateFiles(event: FileUploadSelectEvent): void {
       v-else-if="field.type === FieldType.Toggle"
       :input-id="controlId"
       :model-value="Boolean(modelValue)"
+      :invalid="Boolean(shownError)"
+      :aria-describedby="describedBy"
       @update:model-value="update"
     />
 
@@ -276,14 +270,17 @@ function updateFiles(event: FileUploadSelectEvent): void {
       custom-upload
       :multiple="true"
       :choose-label="field.placeholder ?? 'Choose file'"
-      :pt="{ root: { 'aria-label': field.label } }"
-      :invalid="Boolean(error)"
+      :pt="{
+        root: { 'aria-labelledby': labelId, 'aria-describedby': describedBy },
+      }"
+      :invalid="Boolean(shownError)"
       @select="updateFiles"
     />
 
     <div
       v-else-if="field.type === FieldType.Json"
       class="h-56 overflow-hidden rounded-md border border-surface-300 dark:border-surface-700"
+      :class="shownError ? 'border-rose-500 dark:border-rose-500' : ''"
     >
       <CodeTextEditor
         :value="jsonText"
@@ -299,8 +296,8 @@ function updateFiles(event: FileUploadSelectEvent): void {
       :model-value="(modelValue as string) ?? ''"
       rows="4"
       :placeholder="field.placeholder"
-      :aria-invalid="ariaInvalid"
-      :aria-describedby="describedBy"
+      :invalid="Boolean(shownError)"
+      v-bind="a11y"
       @update:model-value="update"
     />
 
@@ -310,11 +307,8 @@ function updateFiles(event: FileUploadSelectEvent): void {
       :model-value="(modelValue as string) ?? ''"
       :feedback="false"
       toggle-mask
-      :input-props="{
-        autocomplete: 'new-password',
-        'aria-invalid': ariaInvalid,
-        'aria-describedby': describedBy,
-      }"
+      :invalid="Boolean(shownError)"
+      :input-props="{ autocomplete: 'new-password', ...a11y }"
       @update:model-value="update"
     />
 
@@ -326,10 +320,8 @@ function updateFiles(event: FileUploadSelectEvent): void {
       :min="min"
       :max="max"
       :step="step"
-      :input-props="{
-        'aria-invalid': ariaInvalid,
-        'aria-describedby': describedBy,
-      }"
+      :invalid="Boolean(shownError)"
+      :input-props="a11y"
       @update:model-value="update"
     />
 
@@ -343,10 +335,8 @@ function updateFiles(event: FileUploadSelectEvent): void {
       :min="min"
       :max="max"
       :step="step"
-      :input-props="{
-        'aria-invalid': ariaInvalid,
-        'aria-describedby': describedBy,
-      }"
+      :invalid="Boolean(shownError)"
+      :input-props="a11y"
       @update:model-value="update"
     >
       <template #incrementicon>
@@ -367,7 +357,7 @@ function updateFiles(event: FileUploadSelectEvent): void {
         :max="max ?? 100"
         :step="step"
         class="min-w-0 flex-1"
-        :aria-label="field.label"
+        :aria-labelledby="labelId"
         :aria-invalid="ariaInvalid"
         :aria-describedby="describedBy"
         @update:model-value="update"
@@ -379,27 +369,28 @@ function updateFiles(event: FileUploadSelectEvent): void {
       >
     </div>
 
-    <fieldset
+    <div
       v-else-if="field.type === FieldType.Radio"
+      role="radiogroup"
       class="flex min-w-0 flex-col gap-2 pt-1"
+      :aria-labelledby="labelId"
       :aria-invalid="ariaInvalid"
       :aria-describedby="describedBy"
     >
-      <legend class="sr-only">{{ field.label }}</legend>
       <label
-        v-for="opt in options"
+        v-for="(opt, i) in options"
         :key="String(opt.value)"
         class="flex items-center gap-2 text-sm text-surface-700 dark:text-surface-200"
       >
         <RadioButton
           :model-value="modelValue"
           :value="opt.value"
-          :input-id="`${field.key}-${opt.value}`"
+          :input-id="`${controlId}-${i}`"
           @update:model-value="update"
         />
         <span class="min-w-0 wrap-break-word">{{ opt.label }}</span>
       </label>
-    </fieldset>
+    </div>
 
     <AutoComplete
       v-else-if="field.type === FieldType.AutoComplete"
@@ -408,7 +399,7 @@ function updateFiles(event: FileUploadSelectEvent): void {
       :suggestions="suggestions"
       dropdown
       :placeholder="field.placeholder"
-      :aria-invalid="ariaInvalid"
+      :invalid="Boolean(shownError)"
       :aria-describedby="describedBy"
       @complete="onComplete"
       @update:model-value="update"
@@ -417,30 +408,36 @@ function updateFiles(event: FileUploadSelectEvent): void {
     <ObjectField
       v-else-if="field.type === FieldType.Object"
       :field="field"
+      :path="fieldPath"
       :model-value="modelValue"
       :connection-id="connectionId"
       :resource="resource"
       :record="record"
+      :labelled-by="labelId"
       @update:model-value="update"
     />
 
     <ArrayField
       v-else-if="field.type === FieldType.Array"
       :field="field"
+      :path="fieldPath"
       :model-value="modelValue"
       :connection-id="connectionId"
       :resource="resource"
       :record="record"
+      :labelled-by="labelId"
       @update:model-value="update"
     />
 
     <MapField
       v-else-if="field.type === FieldType.Map"
       :field="field"
+      :path="fieldPath"
       :model-value="modelValue"
       :connection-id="connectionId"
       :resource="resource"
       :record="record"
+      :labelled-by="labelId"
       @update:model-value="update"
     />
 
@@ -449,8 +446,8 @@ function updateFiles(event: FileUploadSelectEvent): void {
       :id="controlId"
       :model-value="(modelValue as string) ?? ''"
       :placeholder="field.placeholder ?? '30s, 5m, 1h'"
-      :aria-invalid="ariaInvalid"
-      :aria-describedby="describedBy"
+      :invalid="Boolean(shownError)"
+      v-bind="a11y"
       @update:model-value="update"
     />
 
@@ -460,21 +457,28 @@ function updateFiles(event: FileUploadSelectEvent): void {
       :type="inputType"
       :model-value="(modelValue as string) ?? ''"
       :placeholder="field.placeholder"
-      :aria-invalid="ariaInvalid"
-      :aria-describedby="describedBy"
+      :invalid="Boolean(shownError)"
+      v-bind="a11y"
       @update:model-value="update"
     />
 
-    <p v-if="field.help" class="text-xs wrap-break-word text-surface-400">
+    <FieldProbe
+      v-if="field.probe && probe"
+      :field="field"
+      :context="probe"
+      @apply="update"
+    />
+
+    <p v-if="field.help" :id="helpId" :class="fieldHelp">
       {{ field.help }}
     </p>
-    <p
-      v-if="error"
-      :id="errorId"
-      role="alert"
-      class="text-xs wrap-break-word text-red-500"
-    >
-      {{ error }}
+    <p v-if="shownError" :id="errorId" :class="fieldError">
+      <AppIcon
+        :icon="{ type: 'lucide', value: 'circle-alert' }"
+        :size="13"
+        class="mt-px shrink-0"
+      />
+      <span>{{ shownError }}</span>
     </p>
   </div>
 </template>

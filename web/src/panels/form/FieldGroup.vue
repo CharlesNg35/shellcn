@@ -3,10 +3,12 @@ import { computed } from "vue";
 import type { Field, ResourceIdentity, Row } from "@/types/projection";
 import FormField from "./FormField.vue";
 import { isVisible } from "./condition";
+import { childPath } from "./formContext";
 
 const props = defineProps<{
   fields: Field[];
   values: Record<string, unknown>;
+  path: string;
   connectionId?: string;
   resource?: ResourceIdentity | null;
   record?: Row | null;
@@ -24,6 +26,7 @@ const visible = computed(() =>
       v-for="field in visible"
       :key="field.key"
       :field="field"
+      :path="childPath(path, field.key)"
       :model-value="values[field.key]"
       :connection-id="connectionId"
       :resource="resource"

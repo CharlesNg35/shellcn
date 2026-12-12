@@ -6,35 +6,39 @@ import FieldGroup from "./FieldGroup.vue";
 const props = defineProps<{
   field: Field;
   modelValue: unknown;
+  path: string;
   connectionId?: string;
   resource?: ResourceIdentity | null;
   record?: Row | null;
+  labelledBy?: string;
 }>();
 const emit = defineEmits<{
   "update:modelValue": [value: Record<string, unknown>];
 }>();
 
-const record = computed(
+const objectValue = computed(
   () => (props.modelValue ?? {}) as Record<string, unknown>,
 );
 
 function set(key: string, value: unknown): void {
-  emit("update:modelValue", { ...record.value, [key]: value });
+  emit("update:modelValue", { ...objectValue.value, [key]: value });
 }
 </script>
 
 <template>
-  <fieldset
+  <div
+    role="group"
+    :aria-labelledby="labelledBy"
     class="flex min-w-0 flex-col gap-4 rounded-md border border-surface-200 p-3 dark:border-surface-800"
   >
-    <legend v-if="field.label" class="sr-only">{{ field.label }}</legend>
     <FieldGroup
       :fields="field.fields ?? []"
-      :values="record"
+      :values="objectValue"
+      :path="path"
       :connection-id="connectionId"
       :resource="resource"
       :record="record"
       @update="set"
     />
-  </fieldset>
+  </div>
 </template>

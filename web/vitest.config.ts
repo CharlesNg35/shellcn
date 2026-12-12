@@ -5,6 +5,15 @@ import viteConfig from "./vite.config";
 export default mergeConfig(
   viteConfig({ command: "serve", mode: "test" }),
   defineConfig({
+    // Shared Go/TS test vectors live in the SDK, outside the web root.
+    server: {
+      fs: {
+        allow: [
+          fileURLToPath(new URL("./", import.meta.url)),
+          fileURLToPath(new URL("../sdk/plugin/testdata", import.meta.url)),
+        ],
+      },
+    },
     test: {
       environment: "jsdom",
       include: ["src/**/*.{test,spec}.ts"],

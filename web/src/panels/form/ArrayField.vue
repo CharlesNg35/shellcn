@@ -6,19 +6,24 @@ import FieldGroup from "./FieldGroup.vue";
 import FormField from "./FormField.vue";
 import AppIcon from "@/components/AppIcon.vue";
 import { defaultForField } from "./defaults";
+import { itemPath } from "./formContext";
+import { useRowKeys } from "./useRowKeys";
 
 const props = defineProps<{
   field: Field;
   modelValue: unknown;
+  path: string;
   connectionId?: string;
   resource?: ResourceIdentity | null;
   record?: Row | null;
+  labelledBy?: string;
 }>();
 const emit = defineEmits<{ "update:modelValue": [value: unknown[]] }>();
 
 const items = computed(() =>
   Array.isArray(props.modelValue) ? props.modelValue : [],
 );
+const rows = useRowKeys(computed(() => items.value.length));
 const item = computed(() => props.field.item);
 const isObjectItem = computed(() => item.value?.type === "object");
 const rowLabel = computed(() => props.field.itemLabel ?? "Item");
@@ -31,6 +36,7 @@ const atMin = computed(() => items.value.length <= (props.field.minItems ?? 0));
 
 function add(): void {
   if (!item.value || atMax.value) return;
+  rows.append();
   emit("update:modelValue", [
     ...items.value,
     defaultForField(item.value, {
@@ -40,6 +46,7 @@ function add(): void {
   ]);
 }
 function removeAt(index: number): void {
+  rows.removeAt(index);
   emit(
     "update:modelValue",
     items.value.filter((_, i) => i !== index),
@@ -61,14 +68,18 @@ function setScalar(index: number, value: unknown): void {
 </script>
 
 <template>
-  <div class="@container flex min-w-0 flex-col gap-2">
-    <p v-if="!items.length" class="text-xs text-surface-400">
+  <div
+    role="group"
+    :aria-labelledby="labelledBy"
+    class="@container flex min-w-0 flex-col gap-2"
+  >
+    <p v-if="!items.length" class="text-xs text-surface-500">
       No {{ rowLabel.toLowerCase() }}s yet.
     </p>
 
     <div
       v-for="(row, index) in items"
-      :key="index"
+      :key="rows.keys.value[index]"
       class="flex min-w-0 items-start gap-2 rounded-md border border-surface-200 p-2 motion-safe:transition-colors @md:p-3 dark:border-surface-800"
     >
       <div
@@ -80,6 +91,7 @@ function setScalar(index: number, value: unknown): void {
           v-if="isObjectItem && item"
           :fields="item.fields ?? []"
           :values="(row ?? {}) as Record<string, unknown>"
+          :path="itemPath(path, index)"
           :connection-id="connectionId"
           :resource="resource"
           :record="record"
@@ -88,6 +100,7 @@ function setScalar(index: number, value: unknown): void {
         <FormField
           v-else-if="item"
           :field="{ ...item, label: `${rowLabel} ${index + 1}` }"
+          :path="itemPath(path, index)"
           :model-value="row"
           :connection-id="connectionId"
           :resource="resource"
@@ -99,13 +112,15 @@ function setScalar(index: number, value: unknown): void {
       <Button
         type="button"
         severity="danger"
-        text
+        variant="text"
         class="shrink-0"
         :disabled="atMin"
         :aria-label="`Remove ${rowLabel} ${index + 1}`"
         @click="removeAt(index)"
       >
-        <AppIcon :icon="{ type: 'lucide', value: 'trash-2' }" :size="15" />
+        <template #icon>
+          <AppIcon :icon="{ type: 'lucide', value: 'trash-2' }" :size="15" />
+        </template>
       </Button>
     </div>
 
@@ -116,11 +131,12 @@ function setScalar(index: number, value: unknown): void {
         size="small"
         class="max-w-full whitespace-normal!"
         :disabled="atMax"
-        :aria-label="field.addLabel ?? `Add ${rowLabel}`"
+        :label="field.addLabel ?? `Add ${rowLabel}`"
         @click="add"
       >
-        <AppIcon :icon="{ type: 'lucide', value: 'plus' }" :size="14" />
-        {{ field.addLabel ?? `Add ${rowLabel}` }}
+        <template #icon>
+          <AppIcon :icon="{ type: 'lucide', value: 'plus' }" :size="14" />
+        </template>
       </Button>
     </div>
   </div>

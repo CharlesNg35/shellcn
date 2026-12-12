@@ -18,7 +18,11 @@ function addBtn(w: ReturnType<typeof mount>) {
 describe("MapField", () => {
   it("renders existing entries from the object value", () => {
     const w = mount(MapField, {
-      props: { field: configField, modelValue: { "retention.ms": "1000" } },
+      props: {
+        path: "f",
+        field: configField,
+        modelValue: { "retention.ms": "1000" },
+      },
     });
     const inputs = w.findAll("input");
     expect((inputs[0].element as HTMLInputElement).value).toBe("retention.ms");
@@ -27,7 +31,7 @@ describe("MapField", () => {
 
   it("adds a row and emits an object once key and value are set", async () => {
     const w = mount(MapField, {
-      props: { field: configField, modelValue: {} },
+      props: { path: "f", field: configField, modelValue: {} },
     });
     await addBtn(w)!.trigger("click");
     const inputs = w.findAll("input");
@@ -40,7 +44,7 @@ describe("MapField", () => {
 
   it("removes an entry", async () => {
     const w = mount(MapField, {
-      props: { field: configField, modelValue: { a: "1", b: "2" } },
+      props: { path: "f", field: configField, modelValue: { a: "1", b: "2" } },
     });
     const remove = w
       .findAll("button")
