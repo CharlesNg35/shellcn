@@ -5,6 +5,8 @@ import (
 	"net"
 	"sync"
 	"unicode/utf8"
+
+	"github.com/coder/websocket"
 )
 
 var replacementChar = []byte(string(utf8.RuneError))
@@ -44,6 +46,35 @@ func (c *utf8FrameConn) Write(p []byte) (int, error) {
 		return 0, err
 	}
 	return len(p), nil
+}
+
+// Flush emits a rune the stream ended in the middle of as U+FFFD, which is what
+// a decoder would have shown for it, instead of dropping it silently.
+func (c *utf8FrameConn) Flush() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.carry) == 0 {
+		return nil
+	}
+	c.carry = c.carry[:0]
+	_, err := c.Conn.Write(replacementChar)
+	return err
+}
+
+// streamWire picks the frame type for a stream socket: noVNC streams raw RFB
+// bytes over the negotiated "binary" subprotocol, every other stream rides text
+// frames, which must stay valid UTF-8.
+func streamWire(subprotocol string, open func(websocket.MessageType) net.Conn) net.Conn {
+	if subprotocol == "binary" {
+		return open(websocket.MessageBinary)
+	}
+	return newUTF8FrameConn(open(websocket.MessageText))
+}
+
+func flushStreamWire(wire net.Conn) {
+	if f, ok := wire.(interface{ Flush() error }); ok {
+		_ = f.Flush()
+	}
 }
 
 // incompleteRuneSuffix returns how many trailing bytes start a rune that a later

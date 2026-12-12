@@ -6,6 +6,8 @@ import (
 	"net"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/coder/websocket"
 )
 
 type frameRecorder struct {
@@ -126,5 +128,36 @@ func TestIncompleteRuneSuffix(t *testing.T) {
 		if got := incompleteRuneSuffix([]byte(tc.in)); got != tc.want {
 			t.Errorf("incompleteRuneSuffix(%q) = %d, want %d", tc.in, got, tc.want)
 		}
+	}
+}
+
+func TestUTF8FrameConnFlushesDanglingRuneAsReplacement(t *testing.T) {
+	rec := &frameRecorder{}
+	conn := newUTF8FrameConn(rec)
+	_, _ = conn.Write([]byte("ok \xe6\xbc"))
+	flushStreamWire(conn)
+	if got := string(bytes.Join(rec.frames, nil)); got != "ok \uFFFD" {
+		t.Fatalf("frames = %q, want the cut rune flushed as U+FFFD", got)
+	}
+	flushStreamWire(conn)
+	if n := len(rec.frames); n != 2 {
+		t.Fatalf("a second flush wrote again: %d frames", n)
+	}
+}
+
+func TestStreamWireWrapsOnlyTextStreams(t *testing.T) {
+	var opened []websocket.MessageType
+	open := func(typ websocket.MessageType) net.Conn {
+		opened = append(opened, typ)
+		return &frameRecorder{}
+	}
+	if _, ok := streamWire("binary", open).(*utf8FrameConn); ok {
+		t.Fatal("binary (RFB) streams must not be re-framed as UTF-8")
+	}
+	if _, ok := streamWire("", open).(*utf8FrameConn); !ok {
+		t.Fatal("text streams must be kept valid UTF-8")
+	}
+	if len(opened) != 2 || opened[0] != websocket.MessageBinary || opened[1] != websocket.MessageText {
+		t.Fatalf("message types = %v", opened)
 	}
 }
