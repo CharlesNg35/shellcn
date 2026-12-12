@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
-import { h } from "vue";
+import { defineComponent, h } from "vue";
 import { createPinia, setActivePinia } from "pinia";
 import MetricsPanel from "./MetricsPanel.vue";
 import type { ChartSeries } from "./metrics/seriesBuffer";
@@ -89,15 +89,15 @@ describe("MetricsPanel", () => {
           StreamStatusBar: true,
           StatCard: true,
           GaugeChart: true,
-          SeriesChart: {
+          SeriesChart: defineComponent({
             props: ["series", "from", "to"],
-            setup(props: { series: ChartSeries[] }) {
+            setup(props) {
               return () => {
-                received = props.series;
+                received = props.series as ChartSeries[];
                 return h("div", { class: "series" });
               };
             },
-          },
+          }),
         },
       },
     });

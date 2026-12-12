@@ -7,7 +7,9 @@ import type { DashboardCell } from "@/types/projection";
 const observers: FakeObserver[] = [];
 class FakeObserver {
   targets: Element[] = [];
-  constructor(readonly callback: IntersectionObserverCallback) {
+  readonly callback: IntersectionObserverCallback;
+  constructor(callback: IntersectionObserverCallback) {
+    this.callback = callback;
     observers.push(this);
   }
   observe(el: Element) {
