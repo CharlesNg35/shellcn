@@ -507,7 +507,11 @@ best effort: a database role without those privileges is the real guarantee. The
 row limit stops a statement on the server only where the server guarantees that it
 wrote nothing: PostgreSQL's per-statement read-only transaction and a MySQL session
 in read-only mode. Elsewhere the remaining rows are drained and discarded, because a
-function or procedure the statement calls may still write. A malformed request
+function or procedure the statement calls may still write. While that drain runs the
+stream sends `progress` frames: the rows kept so far and `rowsRead`. The editor shows
+those rows with a live "discarding the rest" count, and Cancel stays available. If
+the drain is cancelled or times out, the error frame still carries the kept rows and
+says the statement did not complete. A malformed request
 frame is answered with an error frame. Closing the session closes the client, so a
 stream blocked writing to a stalled peer ends promptly. Cancel routes need the
 `requestId` of the request to stop.
@@ -515,9 +519,10 @@ stream blocked writing to a stalled peer ends promptly. Cancel routes need the
 *Close guards.* Every closable host of a connection carries a close scope: a
 workbench view, dock item, dock dialog or top-level tab. Any panel inside can call
 `useCloseGuard(() => reason)`, where the reason is a message, `true` for plain
-unsaved changes, or nothing while closing is harmless. The query editor registers
-only an open transaction; unsaved query text does not hold its tab. Every close
-path consults the guards:
+unsaved changes, or nothing while closing is harmless. It is the only close guard:
+forms, the code and file editors, the KV editor, staged table edits and the query
+editor (an open transaction only; unsaved query text does not hold its tab) all
+register through it. Every close path consults the guards:
 - Closing a tab or dialog asks first ("Close this tab?"). `useCloseConfirm` resolves
   whether it closed.
 - Disconnecting asks first ("Disconnect with unsaved work?") and lists the reasons
@@ -525,6 +530,7 @@ path consults the guards:
 - Signing out asks first ("Sign out with unsaved work?") and lists the reasons
   across all connections.
 - Opening a dock dialog over a guarded one asks first.
+- An action that navigates from a detail view back to its list asks first.
 - The workbench tab cap never closes a guarded view, and a guarded preview tab is
   kept as a regular tab instead of being replaced.
 - The live-session LRU never evicts a connection session that holds a guard.
