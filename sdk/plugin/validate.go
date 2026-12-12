@@ -794,6 +794,15 @@ func checkPanelConfigRoutes(
 			checkStreamSource(ctx+" watch", c.Watch)
 		}
 		checkSaveFeedback(ctx, c.SaveToast, c.SaveDismiss, add)
+		if c.OriginalKey != "" {
+			contentKey := c.SaveBodyKey
+			if contentKey == "" {
+				contentKey = "content"
+			}
+			if c.OriginalKey == contentKey || c.OriginalKey == "force" || c.OriginalKey == c.DryRunKey {
+				add("%s originalKey %q collides with another save body key", ctx, c.OriginalKey)
+			}
+		}
 	case LogStreamConfig:
 		for i, ctrl := range c.Controls {
 			if ctrl.OptionsSource != nil {
