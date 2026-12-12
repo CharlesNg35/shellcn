@@ -2,24 +2,41 @@
 import { computed, ref, useId } from "vue";
 import Button from "primevue/button";
 import Popover from "primevue/popover";
+import Select from "primevue/select";
+import SelectButton from "primevue/selectbutton";
 import ToggleSwitch from "primevue/toggleswitch";
 import Tooltip from "primevue/tooltip";
 import AppIcon from "@/components/AppIcon.vue";
 import { shortcutLabel, TerminalCommand } from "./keymap";
+import {
+  SCROLLBACK_CHOICES,
+  useTerminalPreferences,
+  type CursorStyle,
+} from "./preferences";
 
 const props = defineProps<{
   mac: boolean;
-  copyOnSelect: boolean;
-  screenReaderMode: boolean;
   buttonClass: string;
 }>();
-const emit = defineEmits<{
-  toggle: [key: "copyOnSelect" | "screenReaderMode"];
-}>();
 const vTooltip = Tooltip;
+const prefs = useTerminalPreferences();
+const current = prefs.preferences;
 const popover = ref<InstanceType<typeof Popover> | null>(null);
 const copyId = useId();
 const readerId = useId();
+const cursorLabelId = useId();
+const blinkId = useId();
+const scrollbackId = useId();
+
+const cursorOptions: { value: CursorStyle; label: string; icon: string }[] = [
+  { value: "block", label: "Block cursor", icon: "square" },
+  { value: "bar", label: "Bar cursor", icon: "text-cursor" },
+  { value: "underline", label: "Underline cursor", icon: "underline" },
+];
+const scrollbackOptions = SCROLLBACK_CHOICES.map((lines) => ({
+  value: lines,
+  label: `${lines.toLocaleString()} lines`,
+}));
 
 const shortcuts = computed(() => [
   { label: "Find", keys: shortcutLabel(TerminalCommand.Find, props.mac) },
@@ -67,8 +84,8 @@ const shortcuts = computed(() => [
         <ToggleSwitch
           class="shrink-0"
           :input-id="copyId"
-          :model-value="copyOnSelect"
-          @update:model-value="emit('toggle', 'copyOnSelect')"
+          :model-value="current.copyOnSelect"
+          @update:model-value="prefs.toggle('copyOnSelect')"
         />
       </div>
       <div class="flex items-start justify-between gap-3">
@@ -82,8 +99,59 @@ const shortcuts = computed(() => [
         <ToggleSwitch
           class="mt-0.5 shrink-0"
           :input-id="readerId"
-          :model-value="screenReaderMode"
-          @update:model-value="emit('toggle', 'screenReaderMode')"
+          :model-value="current.screenReaderMode"
+          @update:model-value="prefs.toggle('screenReaderMode')"
+        />
+      </div>
+      <div class="flex items-center justify-between gap-3">
+        <span :id="cursorLabelId" class="text-surface-700 dark:text-surface-200"
+          >Cursor</span
+        >
+        <SelectButton
+          :model-value="current.cursorStyle"
+          :options="cursorOptions"
+          option-label="label"
+          option-value="value"
+          :allow-empty="false"
+          :aria-labelledby="cursorLabelId"
+          @update:model-value="prefs.update({ cursorStyle: $event })"
+        >
+          <template #option="{ option }">
+            <AppIcon
+              :icon="{ type: 'lucide', value: option.icon }"
+              :size="14"
+              :title="option.label"
+            />
+            <span class="sr-only">{{ option.label }}</span>
+          </template>
+        </SelectButton>
+      </div>
+      <div class="flex items-center justify-between gap-3">
+        <label :for="blinkId" class="text-surface-700 dark:text-surface-200"
+          >Blinking cursor</label
+        >
+        <ToggleSwitch
+          class="shrink-0"
+          :input-id="blinkId"
+          :model-value="current.cursorBlink"
+          @update:model-value="prefs.toggle('cursorBlink')"
+        />
+      </div>
+      <div class="flex items-center justify-between gap-3">
+        <label
+          :for="scrollbackId"
+          class="text-surface-700 dark:text-surface-200"
+          >Scrollback</label
+        >
+        <Select
+          :input-id="scrollbackId"
+          :model-value="current.scrollback"
+          :options="scrollbackOptions"
+          option-label="label"
+          option-value="value"
+          size="small"
+          class="w-36"
+          @update:model-value="prefs.update({ scrollback: $event })"
         />
       </div>
       <div

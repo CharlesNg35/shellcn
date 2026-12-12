@@ -5,6 +5,11 @@ export const MIN_FONT_SIZE = 8;
 export const MAX_FONT_SIZE = 28;
 export const DEFAULT_FONT_SIZE = 14;
 
+export const CURSOR_STYLES = ["block", "bar", "underline"] as const;
+export type CursorStyle = (typeof CURSOR_STYLES)[number];
+
+export const SCROLLBACK_CHOICES = [1_000, 10_000, 50_000, 100_000] as const;
+
 export interface TerminalPreferences {
   fontSize: number;
   copyOnSelect: boolean;
@@ -12,17 +17,51 @@ export interface TerminalPreferences {
   // key press (emoji pickers, mobile keyboards, dictation) and re-sends IME
   // compositions, so only users who need it should opt in.
   screenReaderMode: boolean;
+  cursorStyle: CursorStyle;
+  cursorBlink: boolean;
+  scrollback: number;
+}
+
+export type TerminalToggle =
+  | "copyOnSelect"
+  | "screenReaderMode"
+  | "cursorBlink";
+
+export interface TerminalDisplay {
+  cursorStyle: CursorStyle;
+  cursorBlink: boolean;
+  scrollback: number;
 }
 
 const defaults: TerminalPreferences = {
   fontSize: DEFAULT_FONT_SIZE,
   copyOnSelect: false,
   screenReaderMode: false,
+  cursorStyle: "block",
+  cursorBlink: true,
+  scrollback: 10_000,
 };
 
 function clampFont(size: number): number {
   if (!Number.isFinite(size)) return DEFAULT_FONT_SIZE;
   return Math.max(MIN_FONT_SIZE, Math.min(MAX_FONT_SIZE, Math.round(size)));
+}
+
+// Values come from localStorage, so anything outside the offered choices falls
+// back to the default.
+function sanitize(prefs: TerminalPreferences): TerminalPreferences {
+  return {
+    ...prefs,
+    fontSize: clampFont(prefs.fontSize),
+    cursorStyle: CURSOR_STYLES.includes(prefs.cursorStyle)
+      ? prefs.cursorStyle
+      : defaults.cursorStyle,
+    scrollback: (SCROLLBACK_CHOICES as readonly number[]).includes(
+      prefs.scrollback,
+    )
+      ? prefs.scrollback
+      : defaults.scrollback,
+  };
 }
 
 // One preference set shared by every terminal (and persisted per browser), so a
@@ -33,27 +72,37 @@ export const useTerminalPreferences = createGlobalState(() => {
     { ...defaults },
     { mergeDefaults: true },
   );
+  const preferences = computed(() => sanitize(stored.value));
 
-  const fontSize = computed({
-    get: () => clampFont(stored.value.fontSize),
-    set: (size: number) => {
-      stored.value = { ...stored.value, fontSize: clampFont(size) };
-    },
-  });
-
-  function toggle(key: "copyOnSelect" | "screenReaderMode"): void {
-    stored.value = { ...stored.value, [key]: !stored.value[key] };
+  function update(patch: Partial<TerminalPreferences>): void {
+    stored.value = sanitize({ ...preferences.value, ...patch });
   }
 
+  const fontSize = computed({
+    get: () => preferences.value.fontSize,
+    set: (size: number) => update({ fontSize: size }),
+  });
+
+  const display = computed<TerminalDisplay>(() => ({
+    cursorStyle: preferences.value.cursorStyle,
+    cursorBlink: preferences.value.cursorBlink,
+    scrollback: preferences.value.scrollback,
+  }));
+
   return {
-    preferences: stored,
+    preferences,
     fontSize,
+    display,
+    update,
+    toggle: (key: TerminalToggle) => update({ [key]: !preferences.value[key] }),
     zoomBy: (delta: number) => {
       fontSize.value = fontSize.value + delta;
     },
     resetZoom: () => {
       fontSize.value = DEFAULT_FONT_SIZE;
     },
-    toggle,
+    reset: () => {
+      stored.value = { ...defaults };
+    },
   };
 });

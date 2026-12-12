@@ -121,6 +121,7 @@ const xterm = useXterm({
   container,
   output,
   fontSize: prefs.fontSize,
+  display: prefs.display,
   dark: isDark,
   screenReaderMode,
   onData: (data) => {
@@ -354,12 +355,9 @@ defineExpose({ focus: () => term.value?.focus() });
       :search-enabled="searchEnabled"
       :search-open="search.open.value"
       :mac="mac"
-      :copy-on-select="copyOnSelect"
-      :screen-reader-mode="screenReaderMode"
       :can-paste="clipboard.canRead.value"
       @command="runCommand"
       @reconnect="onReconnect"
-      @toggle="prefs.toggle"
     >
       <template #controls>
         <template v-for="ctrl in streamControls" :key="ctrl.param">

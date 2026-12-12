@@ -12,15 +12,15 @@ import type { IDisposable, Terminal } from "@xterm/xterm";
 import type { FitAddon } from "@xterm/addon-fit";
 import type { TerminalOutput } from "./flowControl";
 import { terminalLogger } from "./logger";
+import type { TerminalDisplay } from "./preferences";
 import { TERMINAL_FONT_FAMILY, terminalTheme } from "./themes";
 import { acquireWebglContext, releaseWebglContext } from "./webglBudget";
-
-export const TERMINAL_SCROLLBACK = 10_000;
 
 export interface XtermOptions {
   container: Ref<HTMLElement | null>;
   output: TerminalOutput;
   fontSize: Ref<number>;
+  display: Ref<TerminalDisplay>;
   dark: Ref<boolean>;
   screenReaderMode: Ref<boolean>;
   onData: (data: string) => void;
@@ -109,12 +109,11 @@ export function useXterm(options: XtermOptions) {
       const el = options.container.value;
       if (!alive || !el) return;
       const t = new Terminal({
+        ...options.display.value,
         allowProposedApi: true,
-        cursorBlink: true,
         fontFamily: TERMINAL_FONT_FAMILY,
         fontSize: options.fontSize.value,
         logger: terminalLogger,
-        scrollback: TERMINAL_SCROLLBACK,
         screenReaderMode: options.screenReaderMode.value,
         theme: terminalTheme(options.dark.value),
       });
@@ -166,6 +165,9 @@ export function useXterm(options: XtermOptions) {
     if (!term.value) return;
     term.value.options.fontSize = size;
     fitNow();
+  });
+  watch(options.display, (display) => {
+    if (term.value) Object.assign(term.value.options, display);
   });
   watch(options.dark, (dark) => {
     if (term.value) term.value.options.theme = terminalTheme(dark);

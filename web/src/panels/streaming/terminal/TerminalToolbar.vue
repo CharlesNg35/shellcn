@@ -14,14 +14,11 @@ const props = defineProps<{
   searchEnabled: boolean;
   searchOpen: boolean;
   mac: boolean;
-  copyOnSelect: boolean;
-  screenReaderMode: boolean;
   canPaste: boolean;
 }>();
 const emit = defineEmits<{
   command: [command: TerminalCommand];
   reconnect: [];
-  toggle: [key: "copyOnSelect" | "screenReaderMode"];
 }>();
 const vTooltip = Tooltip;
 
@@ -180,13 +177,7 @@ function tip(label: string, command?: TerminalCommand) {
           <AppIcon :icon="{ type: 'lucide', value: 'plus' }" :size="14" />
         </Button>
       </div>
-      <TerminalSettings
-        :mac="mac"
-        :copy-on-select="copyOnSelect"
-        :screen-reader-mode="screenReaderMode"
-        :button-class="iconButton"
-        @toggle="emit('toggle', $event)"
-      />
+      <TerminalSettings :mac="mac" :button-class="iconButton" />
     </div>
   </div>
 </template>

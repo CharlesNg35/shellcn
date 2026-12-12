@@ -2103,6 +2103,32 @@ describe("streaming stub panels", () => {
     w.unmount();
   });
 
+  it("applies cursor and scrollback preferences to open terminals", async () => {
+    const prefs = useTerminalPreferences();
+    const w = mount(TerminalPanel, { props });
+    await flushPromises();
+    const options = mockTerminal.options.at(-1)!;
+    expect(options).toMatchObject({
+      cursorStyle: "block",
+      cursorBlink: true,
+      scrollback: 10_000,
+    });
+
+    prefs.update({
+      cursorStyle: "bar",
+      cursorBlink: false,
+      scrollback: 50_000,
+    });
+    await flushPromises();
+    expect(options).toMatchObject({
+      cursorStyle: "bar",
+      cursorBlink: false,
+      scrollback: 50_000,
+    });
+    prefs.reset();
+    w.unmount();
+  });
+
   it("searches by whole word or regex and flags an invalid pattern", async () => {
     const w = mount(TerminalPanel, {
       props: { ...props, config: { search: true } },
