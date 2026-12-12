@@ -358,7 +358,7 @@ func (c *Client) Rename(ctx context.Context, from, to string) error {
 	_, err = c.s3.CopyObject(ctx, &awss3.CopyObjectInput{
 		Bucket:     aws.String(c.bucket),
 		Key:        aws.String(toKey),
-		CopySource: aws.String(url.PathEscape(c.bucket + "/" + fromKey)),
+		CopySource: aws.String(copySource(c.bucket, fromKey)),
 	})
 	if err != nil {
 		return err
@@ -418,11 +418,21 @@ func (c *Client) copyPrefix(ctx context.Context, fromPrefix, toPrefix string) er
 	})
 }
 
+// copySource encodes each key segment but keeps the slashes: stores other than
+// AWS (rclone, gofakes3) cannot split an escaped "%2F" back into bucket and key.
+func copySource(bucket, key string) string {
+	segments := strings.Split(key, "/")
+	for i, segment := range segments {
+		segments[i] = url.PathEscape(segment)
+	}
+	return bucket + "/" + strings.Join(segments, "/")
+}
+
 func (c *Client) copyObject(ctx context.Context, fromKey, toKey string) error {
 	_, err := c.s3.CopyObject(ctx, &awss3.CopyObjectInput{
 		Bucket:     aws.String(c.bucket),
 		Key:        aws.String(toKey),
-		CopySource: aws.String(url.PathEscape(c.bucket + "/" + fromKey)),
+		CopySource: aws.String(copySource(c.bucket, fromKey)),
 	})
 	return err
 }
