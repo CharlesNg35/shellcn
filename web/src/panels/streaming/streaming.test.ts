@@ -2121,6 +2121,29 @@ describe("streaming stub panels", () => {
     }
   });
 
+  it("names the scrollback choice and states its memory cost", async () => {
+    const w = mount(TerminalPanel, { props, attachTo: document.body });
+    await flushPromises();
+    await w.get('button[aria-label="Terminal settings"]').trigger("click");
+    await flushPromises();
+    const combo = document.querySelector<HTMLElement>(
+      '[role="combobox"][aria-describedby]',
+    )!;
+    const name = combo
+      .getAttribute("aria-labelledby")
+      ?.split(" ")
+      .map((id) => document.getElementById(id)?.textContent?.trim())
+      .join(" ");
+    expect(name).toBe("Scrollback");
+    const hint = document.getElementById(
+      combo.getAttribute("aria-describedby")!,
+    );
+    expect(hint?.textContent).toMatch(
+      /^\s*About \d+ MB per terminal at 80 columns/,
+    );
+    w.unmount();
+  });
+
   it("saves the terminal output as a text file", async () => {
     const blobs: Blob[] = [];
     const names: string[] = [];

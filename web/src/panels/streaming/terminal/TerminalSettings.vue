@@ -170,20 +170,22 @@ const paneShortcuts = computed(() =>
       </div>
       <div>
         <div class="flex items-center justify-between gap-3">
-          <label
-            :for="scrollbackId"
+          <span
+            :id="scrollbackId"
             class="text-surface-700 dark:text-surface-200"
-            >Scrollback</label
+            >Scrollback</span
           >
+          <!-- Select's combobox is a span, which a <label for> cannot name. -->
           <Select
-            :input-id="scrollbackId"
             :model-value="current.scrollback"
             :options="scrollbackOptions"
             option-label="label"
             option-value="value"
             size="small"
             class="w-36"
-            :aria-describedby="scrollbackHintId"
+            :aria-labelledby="scrollbackId"
+            :pt="{ label: { 'aria-describedby': scrollbackHintId } }"
+            :pt-options="{ mergeProps: true }"
             @update:model-value="prefs.update({ scrollback: $event })"
           />
         </div>
