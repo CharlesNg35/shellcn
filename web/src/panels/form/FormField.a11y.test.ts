@@ -25,6 +25,43 @@ describe("FormField accessibility", () => {
     w.unmount();
   });
 
+  it("gives nested fields unique ids so each label names its own control", () => {
+    const w = mount(
+      {
+        components: { FormField },
+        template: `<div>
+          <FormField :field="name" model-value="" />
+          <FormField :field="columns" :model-value="[{ name: '' }, { name: '' }]" />
+        </div>`,
+        data: () => ({
+          name: { key: "name", label: "Table name", type: "text" },
+          columns: {
+            key: "columns",
+            label: "Columns",
+            type: "array",
+            itemLabel: "Column",
+            item: {
+              key: "column",
+              type: "object",
+              fields: [{ key: "name", label: "Name", type: "text" }],
+            },
+          },
+        }),
+      },
+      { attachTo: document.body },
+    );
+    const ids = w.findAll("input").map((i) => i.attributes("id"));
+    expect(ids).toEqual([
+      "field-name",
+      "field-columns-0-name",
+      "field-columns-1-name",
+    ]);
+    for (const id of ids) {
+      expect(w.findAll(`label[for="${id}"]`)).toHaveLength(1);
+    }
+    w.unmount();
+  });
+
   it("keeps popup ARIA off a password input without a feedback panel", () => {
     const w = mountField({
       key: "password",

@@ -10,6 +10,7 @@ const props = defineProps<{
   connectionId?: string;
   resource?: ResourceIdentity | null;
   record?: Row | null;
+  idPrefix?: string;
 }>();
 const emit = defineEmits<{ update: [key: string, value: unknown] }>();
 
@@ -28,6 +29,7 @@ const visible = computed(() =>
       :connection-id="connectionId"
       :resource="resource"
       :record="record"
+      :id-prefix="idPrefix"
       @update:model-value="emit('update', field.key, $event)"
     />
   </div>
