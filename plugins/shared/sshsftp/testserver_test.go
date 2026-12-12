@@ -25,7 +25,7 @@ type sshTestServer struct {
 	once         sync.Once
 }
 
-func newSSHServer(t *testing.T) *sshTestServer {
+func newSSHServer(t *testing.T, extraHostKeys ...ssh.Signer) *sshTestServer {
 	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
@@ -44,6 +44,9 @@ func newSSHServer(t *testing.T) *sshTestServer {
 		},
 	}
 	cfg.AddHostKey(signer)
+	for _, extra := range extraHostKeys {
+		cfg.AddHostKey(extra)
+	}
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import type { Locator, Page } from "@playwright/test";
 import { live } from "../env";
 import { fieldControl, openConnection, uniqueName } from "../fixtures";
@@ -43,7 +44,7 @@ test("ssh form reports invalid input, pins the host key on first use and connect
   await dialog.getByRole("button", { name: "Fetch host key" }).click();
   const review = page.getByRole("dialog", { name: /Review host key/i });
   await expect(review).toBeVisible({ timeout: 20_000 });
-  await expect(review.getByText(/^SHA256:/)).toBeVisible();
+  await expect(review.getByText(/^SHA256:/).first()).toBeVisible();
   await expect(review.getByRole("button", { name: "Cancel" })).toBeFocused();
   await review.getByRole("button", { name: "Trust and pin" }).click();
   await expect(review).toBeHidden();
@@ -52,6 +53,56 @@ test("ssh form reports invalid input, pins the host key on first use and connect
   );
 
   await create.click();
+  await expect(dialog).toBeHidden();
+  await openConnection(page, name);
+  await expect(
+    main(page).getByRole("button", { name: "Disconnect" }),
+  ).toBeVisible({ timeout: 30_000 });
+});
+
+// The server's Ed25519 fingerprint as `ssh` shows it, read independently of
+// the app with ssh-keyscan.
+function ed25519Fingerprint(): string {
+  const line = execFileSync(
+    "ssh-keyscan",
+    ["-t", "ed25519", "-p", String(ssh.port), ssh.host],
+    { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
+  );
+  const out = execFileSync("ssh-keygen", ["-l", "-E", "sha256", "-f", "-"], {
+    input: line,
+    encoding: "utf8",
+  });
+  const fingerprint = out.split(/\s+/)[1];
+  if (!fingerprint?.startsWith("SHA256:")) {
+    throw new Error(`no ed25519 fingerprint in: ${out}`);
+  }
+  return fingerprint;
+}
+
+test("a pasted Ed25519 fingerprint of a multi-key server connects and reviews as the same key", async ({
+  page,
+}) => {
+  const fingerprint = ed25519Fingerprint();
+  const name = uniqueName("forms-ed25519");
+  const dialog = await openAddConnection(page, "SSH");
+  await dialog.locator("#conn-name").fill(name);
+  await (await fieldControl(dialog, "host")).fill(ssh.host);
+  await (await fieldControl(dialog, "port")).fill(String(ssh.port));
+  await (await fieldControl(dialog, "user")).fill(ssh.user);
+  await (await fieldControl(dialog, "password")).fill(ssh.password);
+  await (await fieldControl(dialog, "host_key")).fill(fingerprint);
+
+  await dialog.getByRole("button", { name: "Fetch host key" }).click();
+  const review = page.getByRole("dialog", { name: /Review host key/i });
+  await expect(review.getByText(/matches the key already pinned/)).toBeVisible({
+    timeout: 20_000,
+  });
+  await expect(review.getByText(fingerprint)).toBeVisible();
+  await expect(review.getByText(/intercepting/)).toHaveCount(0);
+  await review.getByRole("button", { name: "Done" }).click();
+  await expect(await fieldControl(dialog, "host_key")).toHaveValue(fingerprint);
+
+  await dialog.getByRole("button", { name: "Create connection" }).click();
   await expect(dialog).toBeHidden();
   await openConnection(page, name);
   await expect(
