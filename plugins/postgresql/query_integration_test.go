@@ -221,7 +221,7 @@ INSERT INTO public.%[1]s VALUES
 
 	t.Run("row limit stops the transfer", func(t *testing.T) {
 		start := time.Now()
-		frame := runEditorQuery(ctx, t, s, "", "SELECT g, pg_sleep(0.01) FROM generate_series(1, 100000) g /* it-limit */")
+		frame := runEditorQuery(ctx, t, s, "", "SELECT g, repeat('x', 2000), pg_sleep(0.01) FROM generate_series(1, 100000) g /* it-limit */")
 		if frame["truncated"] != true || len(frame["rows"].([]any)) != 50 || frame["rowLimit"] != float64(50) {
 			t.Fatalf("truncated=%v rows=%d rowLimit=%v", frame["truncated"], len(frame["rows"].([]any)), frame["rowLimit"])
 		}
@@ -276,6 +276,62 @@ CREATE FUNCTION public.%s() RETURNS bigint LANGUAGE sql AS $$ WITH d AS (DELETE 
 		}
 		if n := firstCell(mustRun(t, openEditor(ctx, t, s), "SELECT count(*) FROM public."+table)); fmt.Sprint(n) != before {
 			t.Fatalf("rows left = %v, want %s", n, before)
+		}
+	})
+
+	t.Run("the row limit stops a slow read in read-only mode", func(t *testing.T) {
+		ro := connectIntegration(ctx, t, cfg, map[string]any{"read_only": true, "row_limit": 50, "query_timeout": "8s"})
+		started := time.Now()
+		frame := openEditor(ctx, t, ro).Request(sqldb.QueryRequest{Query: "SELECT g, repeat('x', 2000), pg_sleep(0.01) FROM generate_series(1, 100000) g"})
+		if frame["error"] != nil || frame["truncated"] != true || len(frame["rows"].([]any)) != 50 {
+			t.Fatalf("frame = %v", frame["error"])
+		}
+		if elapsed := time.Since(started); elapsed > 4*time.Second {
+			t.Fatalf("read-only limit took %s: the rest of the result was drained", elapsed)
+		}
+	})
+
+	t.Run("the row limit inside a transaction rolls back only to a savepoint", func(t *testing.T) {
+		editor := openEditor(ctx, t, s)
+		mustRun(t, editor, "BEGIN")
+		started := time.Now()
+		frame := mustRun(t, editor, "SELECT g, repeat('x', 2000), pg_sleep(0.01) FROM generate_series(1, 100000) g")
+		if frame["truncated"] != true || time.Since(started) > 4*time.Second {
+			t.Fatalf("limit inside a transaction: truncated=%v after %s", frame["truncated"], time.Since(started))
+		}
+		if frame := mustRun(t, editor, "SELECT 1"); frame["inTransaction"] != true {
+			t.Fatalf("the user's transaction did not survive the limit: %#v", frame)
+		}
+		mustRun(t, editor, "ROLLBACK")
+	})
+
+	t.Run("a write past the row limit is not undone", func(t *testing.T) {
+		editor := openEditor(ctx, t, s)
+		mustRun(t, editor, "CREATE TEMP TABLE lim AS SELECT g FROM generate_series(1, 200) g")
+		if frame := mustRun(t, editor, "UPDATE lim SET g = -g RETURNING g"); frame["truncated"] != true {
+			t.Fatalf("frame = %#v", frame["truncated"])
+		}
+		if n := firstCell(mustRun(t, editor, "SELECT count(*) FROM lim WHERE g < 0")); fmt.Sprint(n) != "200" {
+			t.Fatalf("updated rows = %v, want 200", n)
+		}
+	})
+
+	t.Run("closing the session mid-query is safe", func(t *testing.T) {
+		for _, readOnly := range []bool{false, true} {
+			closing := connectIntegration(ctx, t, cfg, map[string]any{"read_only": readOnly})
+			editor := openEditor(ctx, t, closing)
+			editor.Send(sqldb.QueryRequest{Query: "SELECT pg_sleep(3)", RequestID: "sleep"})
+			deadline := time.Now().Add(3 * time.Second)
+			for activeQueries(ctx, t, s, "pg_sleep(3)") == 0 {
+				if time.Now().After(deadline) {
+					t.Fatal("the sleep never started")
+				}
+				time.Sleep(50 * time.Millisecond)
+			}
+			if err := closing.Close(); err != nil {
+				t.Fatal(err)
+			}
+			waitNoActive(ctx, t, s, "pg_sleep(3)")
 		}
 	})
 

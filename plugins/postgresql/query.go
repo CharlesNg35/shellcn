@@ -100,6 +100,9 @@ func queryStream(rc *plugin.RequestContext, client plugin.ClientStream) error {
 // transaction or session settings never leak into other tabs or grid reads.
 type queryConn struct {
 	conn *pgx.Conn
+	// ownTx is set while a statement runs in the read-only transaction this
+	// connection opened itself, which a row-limit cancel may abort.
+	ownTx bool
 }
 
 func (s *Session) openQueryConn(ctx context.Context, database string) (*queryConn, error) {
@@ -118,19 +121,26 @@ func (c *queryConn) Broken() bool { return c.conn.IsClosed() }
 
 func (c *queryConn) InTransaction() bool { return c.conn.PgConn().TxStatus() != 'I' }
 
-// BeginReadOnly opens the read-only transaction a read-only request runs in;
-// inside it transaction_read_only cannot be switched off.
+// BeginReadOnly opens the read-only transaction a read-only statement runs
+// in; inside it transaction_read_only cannot be switched off.
 func (c *queryConn) BeginReadOnly(ctx context.Context) error {
 	if _, err := c.conn.Exec(ctx, "BEGIN TRANSACTION READ ONLY"); err != nil {
 		return pgErr(err)
 	}
+	c.ownTx = true
 	return nil
 }
 
+// EndReadOnly rolls the statement's transaction back and drops any
+// session-level advisory lock, which a rollback keeps.
 func (c *queryConn) EndReadOnly() error {
+	c.ownTx = false
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	_, err := c.conn.Exec(ctx, "ROLLBACK")
+	if _, err := c.conn.Exec(ctx, "ROLLBACK"); err != nil {
+		return err
+	}
+	_, err := c.conn.Exec(ctx, "SELECT pg_advisory_unlock_all()")
 	return err
 }
 
@@ -140,16 +150,48 @@ func (c *queryConn) Close() error {
 	return c.conn.Close(ctx)
 }
 
-// Run streams at most limit rows. Past the limit it cancels the statement
-// server-side instead of draining the rest, unless a transaction is open:
-// a cancel would abort the user's transaction, so the remainder is skipped.
+const limitSavepoint = "shellcn_row_limit"
+
+// Run streams at most limit rows. Past the limit a read-only statement is
+// cancelled server-side instead of draining the rest. Inside the user's own
+// transaction it runs under a savepoint, so the cancel only rolls back to it.
+// A writing statement is never cancelled: that would undo its changes.
 func (c *queryConn) Run(ctx context.Context, statement string, limit int) (sqldb.StatementResult, error) {
 	start := time.Now()
 	stmtCtx, stop := context.WithCancel(ctx)
 	defer stop()
-	rows, err := c.conn.Query(stmtCtx, statement, pgx.QueryExecModeDescribeExec, textResultFormats)
-	if err != nil {
+	canStop := sqldb.Classify(sqldb.PostgresSyntax, statement).ReadOnly
+	savepoint := canStop && !c.ownTx && c.conn.PgConn().TxStatus() == 'T' && !sqldb.IsTransactionControl(sqldb.PostgresSyntax, statement)
+	if savepoint {
+		if _, err := c.conn.Exec(ctx, "SAVEPOINT "+limitSavepoint); err != nil {
+			return sqldb.StatementResult{}, pgErr(err)
+		}
+	}
+	canStop = canStop && (c.ownTx || savepoint || c.conn.PgConn().TxStatus() == 'I')
+	res, stopped, err := c.read(stmtCtx, stop, statement, limit, canStop)
+	if savepoint && (err == nil || stopped) {
+		if stopped {
+			if _, err := c.conn.Exec(ctx, "ROLLBACK TO SAVEPOINT "+limitSavepoint); err != nil {
+				return sqldb.StatementResult{}, pgErr(err)
+			}
+		}
+		if _, err := c.conn.Exec(ctx, "RELEASE SAVEPOINT "+limitSavepoint); err != nil {
+			return sqldb.StatementResult{}, pgErr(err)
+		}
+	}
+	if err != nil && !(stopped && ctx.Err() == nil && cancelledByUs(err)) {
 		return sqldb.StatementResult{}, pgErr(err)
+	}
+	res.ElapsedMS = time.Since(start).Milliseconds()
+	return res, nil
+}
+
+// read collects up to limit rows; past it, it calls stop when canStop and
+// otherwise drains the remainder.
+func (c *queryConn) read(ctx context.Context, stop context.CancelFunc, statement string, limit int, canStop bool) (sqldb.StatementResult, bool, error) {
+	rows, err := c.conn.Query(ctx, statement, pgx.QueryExecModeDescribeExec, textResultFormats)
+	if err != nil {
+		return sqldb.StatementResult{}, false, err
 	}
 	defer rows.Close()
 	out := sqldb.StatementResult{
@@ -162,7 +204,7 @@ func (c *queryConn) Run(ctx context.Context, statement string, limit int) (sqldb
 	for rows.Next() {
 		if len(out.Rows) >= limit {
 			out.Truncated = true
-			if c.conn.PgConn().TxStatus() == 'I' {
+			if canStop {
 				stopped = true
 				stop()
 			}
@@ -170,13 +212,13 @@ func (c *queryConn) Run(ctx context.Context, statement string, limit int) (sqldb
 		}
 		values, err := rowValues(rows)
 		if err != nil {
-			return sqldb.StatementResult{}, pgErr(err)
+			return sqldb.StatementResult{}, false, err
 		}
 		out.Rows = append(out.Rows, values)
 	}
 	rows.Close()
-	if err := rows.Err(); err != nil && (!stopped || ctx.Err() != nil || !cancelledByUs(err)) {
-		return sqldb.StatementResult{}, pgErr(err)
+	if err := rows.Err(); err != nil {
+		return out, stopped, err
 	}
 	tag := rows.CommandTag()
 	out.CommandTag = tag.String()
@@ -185,8 +227,7 @@ func (c *queryConn) Run(ctx context.Context, statement string, limit int) (sqldb
 		out.RowCount = int64(len(out.Rows))
 		out.CommandTag = ""
 	}
-	out.ElapsedMS = time.Since(start).Milliseconds()
-	return out, nil
+	return out, stopped, nil
 }
 
 func cancelledByUs(err error) bool {
