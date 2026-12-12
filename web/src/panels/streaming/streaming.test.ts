@@ -1,6 +1,6 @@
 /* eslint-disable vue/one-component-per-file */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { defineComponent, nextTick, ref } from "vue";
+import { defineComponent, h, KeepAlive, nextTick, ref } from "vue";
 import { mount, flushPromises, enableAutoUnmount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import PrimeVue from "primevue/config";
@@ -10,6 +10,7 @@ import { useConnectionStatusStore } from "@/stores/connectionStatus";
 import { primeVuePassthrough } from "@/primevue/preset";
 import { cleanupConnection } from "@/stores/connectionCleanup";
 import { useStreamChannelsStore } from "@/stores/streamChannels";
+import { useLiveBudgetStore } from "@/stores/liveBudget";
 import { useStream } from "@/composables/useStream";
 import { useTerminalGridStore } from "./terminal/gridState";
 import { useTerminalPreferences } from "./terminal/preferences";
@@ -3079,6 +3080,51 @@ describe("query editor results", () => {
     expect(w.text()).toContain("open transaction was rolled back");
     expect(useOpenTransactionsStore().has("c1")).toBe(false);
     w.unmount();
+  });
+
+  it("is never evicted by the live budget while a transaction is open", async () => {
+    const shown = ref(true);
+    const Other = defineComponent({ render: () => h("p", "other") });
+    const Host = defineComponent({
+      setup: () => () =>
+        h(KeepAlive, null, {
+          default: () =>
+            shown.value ? h(QueryEditorPanel, sqlProps) : h(Other),
+        }),
+    });
+    mockCodeMirror.value = "begin";
+    const w = mount(Host);
+    await flushPromises();
+    const ws = FakeWS.instances[0];
+    ws.emit("open");
+    const frame = async (inTransaction: boolean) => {
+      shown.value = true;
+      await nextTick();
+      const { requestId } = await runQuery(w, ws);
+      ws.emit("message", {
+        data: JSON.stringify({
+          requestId,
+          columns: [],
+          rows: [],
+          inTransaction,
+        }),
+      });
+      await flushPromises();
+      shown.value = false;
+      await nextTick();
+    };
+    const budget = useLiveBudgetStore();
+    budget.limit = 2;
+
+    await frame(true);
+    budget.register("a", { title: "A", evict: vi.fn() });
+    budget.register("b", { title: "B", evict: vi.fn() });
+    expect(ws.closed).toBe(false);
+
+    await frame(false);
+    budget.register("c", { title: "C", evict: vi.fn() });
+    budget.register("d", { title: "D", evict: vi.fn() });
+    expect(ws.closed).toBe(true);
   });
 
   it("asks before its tab closes while a transaction is open", async () => {
