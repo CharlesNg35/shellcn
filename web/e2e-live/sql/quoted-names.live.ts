@@ -64,7 +64,9 @@ for (const [engine, target] of Object.entries(targets)) {
     await dialog.getByText("Create table", { exact: true }).first().click();
     await dialog.getByRole("button", { name: "Create table" }).click();
     await expect(
-      dialog.getByText("Names cannot start or end with a space."),
+      dialog.getByText(
+        /^Names cannot start or end with a space and are limited to 6[34] /,
+      ),
     ).toBeVisible();
     await liveShot(page, `${engine}-create-leading-space`);
 

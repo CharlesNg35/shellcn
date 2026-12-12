@@ -342,11 +342,11 @@ func TestQuoteLiteralEscapes(t *testing.T) {
 		{`\'; DROP--`, `'\\''; DROP--'`, `'\''; DROP--'`},
 	}
 	for _, tc := range cases {
-		if got := quoteLiteral(tc.in, false); got != tc.backslashEscapes {
-			t.Errorf("quoteLiteral(%q, default mode) = %q, want %q", tc.in, got, tc.backslashEscapes)
+		if got := (literalQuoter{}).quote(tc.in); got != tc.backslashEscapes {
+			t.Errorf("quote(%q) with backslash escapes = %q, want %q", tc.in, got, tc.backslashEscapes)
 		}
-		if got := quoteLiteral(tc.in, true); got != tc.noBackslashEscapes {
-			t.Errorf("quoteLiteral(%q, NO_BACKSLASH_ESCAPES) = %q, want %q", tc.in, got, tc.noBackslashEscapes)
+		if got := (literalQuoter{noBackslashEscapes: true}).quote(tc.in); got != tc.noBackslashEscapes {
+			t.Errorf("quote(%q) under NO_BACKSLASH_ESCAPES = %q, want %q", tc.in, got, tc.noBackslashEscapes)
 		}
 	}
 }
@@ -614,4 +614,4 @@ func requireRouteField(t *testing.T, schema *plugin.Schema, key string) plugin.F
 	return plugin.Field{}
 }
 
-func quoteDefault(v string) string { return quoteLiteral(v, false) }
+func quoteDefault(v string) string { return literalQuoter{}.quote(v) }

@@ -105,6 +105,8 @@ func AnnotateTableColumn(row plugin.TableRow, databaseType string, readOnly bool
 // ColumnsField describes which ColumnSpec attributes a dialect's DDL builder
 // honours, so a plugin only exposes sub-fields its handler actually applies.
 type ColumnsField struct {
+	// Identifiers is the engine rule the column-name field enforces.
+	Identifiers     Identifiers
 	TypePlaceholder string
 	// TypeSuggestions are the dialect's common column types; the type field
 	// becomes a free-text autocomplete offering them (custom types stay typable).
@@ -126,7 +128,7 @@ func ColumnsArrayField(opts ColumnsField) plugin.Field {
 		}
 	}
 	sub := []plugin.Field{
-		{Key: "name", Label: "Name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{IdentifierValidator}},
+		{Key: "name", Label: "Name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{opts.Identifiers.Validator()}},
 		typeField,
 		{Key: "nullable", Label: "Nullable", Type: plugin.FieldToggle},
 	}

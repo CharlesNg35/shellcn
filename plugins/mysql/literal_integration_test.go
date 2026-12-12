@@ -39,7 +39,7 @@ func TestMySQLQuoteLiteralRoundTripsInBothModesIntegration(t *testing.T) {
 		}
 		for _, v := range values {
 			var got string
-			if err := conn.QueryRowContext(ctx, "SELECT "+quoteLiteral(v, noBackslashEscapes)).Scan(&got); err != nil {
+			if err := conn.QueryRowContext(ctx, "SELECT "+literalQuoter{noBackslashEscapes: noBackslashEscapes}.quote(v)).Scan(&got); err != nil {
 				t.Fatalf("noBackslashEscapes=%v select %q: %v", noBackslashEscapes, v, err)
 			}
 			if got != v {

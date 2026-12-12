@@ -126,21 +126,21 @@ func dbPool(rc *plugin.RequestContext) (*Session, *pgxpool.Pool, error) {
 
 func databaseCreateSchema() *plugin.Schema {
 	return &plugin.Schema{Groups: []plugin.Group{{Name: "Database", Fields: []plugin.Field{
-		{Key: "name", Label: "Database name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{sqldb.IdentifierValidator}},
+		{Key: "name", Label: "Database name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{pgIdent.Validator()}},
 		{Key: "owner", Label: "Owner", Type: plugin.FieldText, Help: "Optional role that owns the new database."},
 	}}}}
 }
 
 func schemaCreateSchema() *plugin.Schema {
 	return &plugin.Schema{Groups: []plugin.Group{{Name: "Schema", Fields: []plugin.Field{
-		{Key: "name", Label: "Schema name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{sqldb.IdentifierValidator}},
+		{Key: "name", Label: "Schema name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{pgIdent.Validator()}},
 	}}}}
 }
 
 func tableCreateSchema() *plugin.Schema {
 	return &plugin.Schema{Groups: []plugin.Group{{Name: "Table", Fields: []plugin.Field{
-		{Key: "name", Label: "Table name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{sqldb.IdentifierValidator}},
-		sqldb.ColumnsArrayField(sqldb.ColumnsField{TypePlaceholder: "bigserial", TypeSuggestions: postgresqlColumnTypeSuggestions(), Default: true, Primary: true, Unique: true}),
+		{Key: "name", Label: "Table name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{pgIdent.Validator()}},
+		sqldb.ColumnsArrayField(sqldb.ColumnsField{Identifiers: pgIdent, TypePlaceholder: "bigserial", TypeSuggestions: postgresqlColumnTypeSuggestions(), Default: true, Primary: true, Unique: true}),
 		{Key: "if_not_exists", Label: "If not exists", Type: plugin.FieldToggle, Default: true},
 	}}}}
 }
@@ -156,7 +156,7 @@ func tableCreateInDatabaseSchema() *plugin.Schema {
 
 func columnAddSchema() *plugin.Schema {
 	return &plugin.Schema{Groups: []plugin.Group{{Name: "Column", Fields: []plugin.Field{
-		{Key: "name", Label: "Column name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{sqldb.IdentifierValidator}},
+		{Key: "name", Label: "Column name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{pgIdent.Validator()}},
 		postgresqlColumnTypeField("Type", "text"),
 		{Key: "nullable", Label: "Nullable", Type: plugin.FieldToggle, Default: true},
 		{Key: "default", Label: "Default expression", Type: plugin.FieldText},
@@ -165,7 +165,7 @@ func columnAddSchema() *plugin.Schema {
 
 func columnRenameSchema() *plugin.Schema {
 	return &plugin.Schema{Groups: []plugin.Group{{Name: "Rename column", Fields: []plugin.Field{
-		{Key: "newName", Label: "New name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{sqldb.IdentifierValidator}},
+		{Key: "newName", Label: "New name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{pgIdent.Validator()}},
 	}}}}
 }
 
@@ -208,14 +208,14 @@ func postgresqlColumnTypeOptions() []plugin.Option {
 
 func tableRenameSchema() *plugin.Schema {
 	return &plugin.Schema{Groups: []plugin.Group{{Name: "Rename table", Fields: []plugin.Field{
-		{Key: "newName", Label: "New name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{sqldb.IdentifierValidator}},
+		{Key: "newName", Label: "New name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{pgIdent.Validator()}},
 	}}}}
 }
 
 func constraintAddSchema() *plugin.Schema {
 	fkOnly := &plugin.Condition{AllOf: []plugin.Rule{{Field: "type", Op: plugin.OpEq, Value: constraintForeignKey}}}
 	return &plugin.Schema{Groups: []plugin.Group{{Name: "Constraint", Fields: []plugin.Field{
-		{Key: "name", Label: "Constraint name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{sqldb.IdentifierValidator}},
+		{Key: "name", Label: "Constraint name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{pgIdent.Validator()}},
 		{Key: "type", Label: "Type", Type: plugin.FieldSelect, Required: true, Default: constraintPrimaryKey, Options: []plugin.Option{
 			{Label: "Primary key", Value: constraintPrimaryKey},
 			{Label: "Unique", Value: constraintUnique},
@@ -251,7 +251,7 @@ func foreignKeyActionOptions() []plugin.Option {
 
 func indexCreateSchema() *plugin.Schema {
 	return &plugin.Schema{Groups: []plugin.Group{{Name: "Index", Fields: []plugin.Field{
-		{Key: "name", Label: "Index name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{sqldb.IdentifierValidator}},
+		{Key: "name", Label: "Index name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{pgIdent.Validator()}},
 		{Key: "columns", Label: "Columns", Type: plugin.FieldMultiSelect, Required: true, OptionsSource: &plugin.DataSource{RouteID: "postgresql.table.columns", Params: tableParams()}},
 		{Key: "unique", Label: "Unique", Type: plugin.FieldToggle},
 	}}}}
@@ -1040,8 +1040,8 @@ func createDatabase(rc *plugin.RequestContext) (any, error) {
 		return nil, err
 	}
 	stmt := "CREATE DATABASE " + sqldb.QuoteIdent(name)
-	if owner := strings.TrimSpace(req.Owner); owner != "" {
-		ownerID, err := pgIdent.Existing(owner)
+	if strings.TrimSpace(req.Owner) != "" {
+		ownerID, err := pgIdent.Existing(req.Owner)
 		if err != nil {
 			return nil, err
 		}

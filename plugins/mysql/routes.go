@@ -87,7 +87,7 @@ func mysqlSession(rc *plugin.RequestContext) (*Session, error) {
 
 func databaseCreateSchema() *plugin.Schema {
 	return &plugin.Schema{Groups: []plugin.Group{{Name: "Database", Fields: []plugin.Field{
-		{Key: "name", Label: "Database name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{sqldb.IdentifierValidator}},
+		{Key: "name", Label: "Database name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{myIdent.Validator()}},
 		{Key: "charset", Label: "Charset", Type: plugin.FieldAutocomplete, Default: "utf8mb4", Options: mysqlCharsetOptions()},
 		{Key: "collation", Label: "Collation", Type: plugin.FieldAutocomplete, Options: mysqlCollationOptions()},
 		{Key: "if_not_exists", Label: "If not exists", Type: plugin.FieldToggle, Default: true},
@@ -96,8 +96,8 @@ func databaseCreateSchema() *plugin.Schema {
 
 func tableCreateSchema() *plugin.Schema {
 	return &plugin.Schema{Groups: []plugin.Group{{Name: "Table", Fields: []plugin.Field{
-		{Key: "name", Label: "Table name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{sqldb.IdentifierValidator}},
-		sqldb.ColumnsArrayField(sqldb.ColumnsField{TypePlaceholder: "bigint unsigned auto_increment", TypeSuggestions: mysqlColumnTypeSuggestions(), Default: true, Primary: true, Unique: true}),
+		{Key: "name", Label: "Table name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{myIdent.Validator()}},
+		sqldb.ColumnsArrayField(sqldb.ColumnsField{Identifiers: myIdent, TypePlaceholder: "bigint unsigned auto_increment", TypeSuggestions: mysqlColumnTypeSuggestions(), Default: true, Primary: true, Unique: true}),
 		{Key: "if_not_exists", Label: "If not exists", Type: plugin.FieldToggle, Default: true},
 		{Key: "engine", Label: "Engine", Type: plugin.FieldAutocomplete, Default: "InnoDB", Options: mysqlEngineOptions()},
 	}}}}
@@ -105,7 +105,7 @@ func tableCreateSchema() *plugin.Schema {
 
 func columnAddSchema() *plugin.Schema {
 	return &plugin.Schema{Groups: []plugin.Group{{Name: "Column", Fields: []plugin.Field{
-		{Key: "name", Label: "Column name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{sqldb.IdentifierValidator}},
+		{Key: "name", Label: "Column name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{myIdent.Validator()}},
 		mysqlColumnTypeField("Type", "varchar(255)"),
 		{Key: "nullable", Label: "Nullable", Type: plugin.FieldToggle, Default: true},
 		{Key: "default", Label: "Default expression", Type: plugin.FieldText},
@@ -114,7 +114,7 @@ func columnAddSchema() *plugin.Schema {
 
 func indexCreateSchema() *plugin.Schema {
 	return &plugin.Schema{Groups: []plugin.Group{{Name: "Index", Fields: []plugin.Field{
-		{Key: "name", Label: "Index name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{sqldb.IdentifierValidator}},
+		{Key: "name", Label: "Index name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{myIdent.Validator()}},
 		{Key: "columns", Label: "Columns", Type: plugin.FieldMultiSelect, Required: true, OptionsSource: &plugin.DataSource{RouteID: "mysql.table.columns", Params: tableParams()}},
 		{Key: "type", Label: "Type", Type: plugin.FieldSelect, Default: "BTREE", Options: mysqlIndexTypeOptions()},
 		{Key: "unique", Label: "Unique", Type: plugin.FieldToggle},
@@ -123,13 +123,13 @@ func indexCreateSchema() *plugin.Schema {
 
 func tableRenameSchema() *plugin.Schema {
 	return &plugin.Schema{Groups: []plugin.Group{{Name: "Rename", Fields: []plugin.Field{
-		{Key: "name", Label: "New table name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{sqldb.IdentifierValidator}},
+		{Key: "name", Label: "New table name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{myIdent.Validator()}},
 	}}}}
 }
 
 func columnAlterSchema() *plugin.Schema {
 	return &plugin.Schema{Groups: []plugin.Group{{Name: "Column", Fields: []plugin.Field{
-		{Key: "new_name", Label: "Rename to", Type: plugin.FieldText, Help: "Leave blank to keep the current name.", Validators: []plugin.Validator{sqldb.IdentifierValidator}},
+		{Key: "new_name", Label: "Rename to", Type: plugin.FieldText, Help: "Leave blank to keep the current name.", Validators: []plugin.Validator{myIdent.Validator()}},
 		mysqlColumnTypeField("Type", "varchar(255)"),
 		{Key: "nullable", Label: "Nullable", Type: plugin.FieldToggle, Default: true},
 		{Key: "default", Label: "Default expression", Type: plugin.FieldText},
@@ -187,10 +187,10 @@ func constraintAddSchema() *plugin.Schema {
 			{Label: "Foreign key", Value: "FOREIGN KEY"},
 			{Label: "Check", Value: "CHECK"},
 		}},
-		{Key: "name", Label: "Constraint name", Type: plugin.FieldText, Help: "Required for unique, foreign key, and check; ignored for primary key.", Validators: []plugin.Validator{sqldb.IdentifierValidator}},
+		{Key: "name", Label: "Constraint name", Type: plugin.FieldText, Help: "Required for unique, foreign key, and check; ignored for primary key.", Validators: []plugin.Validator{myIdent.Validator()}},
 		{Key: "columns", Label: "Columns", Type: plugin.FieldMultiSelect, OptionsSource: &plugin.DataSource{RouteID: "mysql.table.columns", Params: tableParams()}, Help: "Constrained columns (primary/unique/foreign key)."},
-		{Key: "ref_database", Label: "Referenced database", Type: plugin.FieldAutocomplete, Help: "Foreign key only; defaults to this database.", OptionsSource: &plugin.DataSource{RouteID: "mysql.databases.list"}, Validators: []plugin.Validator{sqldb.IdentifierValidator}, VisibleWhen: fkOnly},
-		{Key: "ref_table", Label: "Referenced table", Type: plugin.FieldAutocomplete, Help: "Foreign key only.", OptionsSource: &plugin.DataSource{RouteID: "mysql.tables.list", Params: map[string]string{"database": "${resource.namespace}"}}, Validators: []plugin.Validator{sqldb.IdentifierValidator}, VisibleWhen: fkOnly},
+		{Key: "ref_database", Label: "Referenced database", Type: plugin.FieldAutocomplete, Help: "Foreign key only; defaults to this database.", OptionsSource: &plugin.DataSource{RouteID: "mysql.databases.list"}, VisibleWhen: fkOnly},
+		{Key: "ref_table", Label: "Referenced table", Type: plugin.FieldAutocomplete, Help: "Foreign key only.", OptionsSource: &plugin.DataSource{RouteID: "mysql.tables.list", Params: map[string]string{"database": "${resource.namespace}"}}, VisibleWhen: fkOnly},
 		{Key: "ref_columns", Label: "Referenced columns", Type: plugin.FieldText, Help: "Foreign key only; comma-separated, matching the column order.", VisibleWhen: fkOnly},
 		{Key: "on_delete", Label: "On delete", Type: plugin.FieldSelect, Options: mysqlForeignKeyActionOptions(), VisibleWhen: fkOnly},
 		{Key: "on_update", Label: "On update", Type: plugin.FieldSelect, Options: mysqlForeignKeyActionOptions(), VisibleWhen: fkOnly},
@@ -998,8 +998,8 @@ func alterColumn(rc *plugin.RequestContext) (any, error) {
 func alterColumnSQL(qualifiedTable, column, newName string, spec sqldb.ColumnSpec) (string, error) {
 	target := column
 	verb := "MODIFY"
-	if trimmed := strings.TrimSpace(newName); trimmed != "" && trimmed != column {
-		renamed, err := myIdent.New(trimmed)
+	if strings.TrimSpace(newName) != "" && newName != column {
+		renamed, err := myIdent.New(newName)
 		if err != nil {
 			return "", err
 		}
@@ -1090,8 +1090,8 @@ type constraintAddRequest struct {
 func constraintAddClause(defaultDatabase string, req constraintAddRequest) (string, error) {
 	kind := strings.ToUpper(strings.TrimSpace(req.Kind))
 	named := ""
-	if name := strings.TrimSpace(req.Name); name != "" {
-		safe, err := myIdent.New(name)
+	if strings.TrimSpace(req.Name) != "" {
+		safe, err := myIdent.New(req.Name)
 		if err != nil {
 			return "", err
 		}
@@ -1119,8 +1119,8 @@ func constraintAddClause(defaultDatabase string, req constraintAddRequest) (stri
 		if err != nil {
 			return "", fmt.Errorf("%w: a referenced table is required for a foreign key", plugin.ErrInvalidInput)
 		}
-		refDatabase := strings.TrimSpace(req.RefDatabase)
-		if refDatabase == "" {
+		refDatabase := req.RefDatabase
+		if strings.TrimSpace(refDatabase) == "" {
 			refDatabase = defaultDatabase
 		}
 		refDatabaseSafe, err := myIdent.Existing(refDatabase)
@@ -1503,40 +1503,6 @@ func normalizeStringList(v any) []string {
 		}
 	}
 	return out
-}
-
-// quoteLiteral renders a value as a MySQL single-quoted string literal for
-// account names, hosts and passwords, which MySQL does not accept as bind
-// parameters. Quotes are doubled; a backslash is an escape character unless the
-// session runs with NO_BACKSLASH_ESCAPES, so it is escaped only then.
-func quoteLiteral(s string, noBackslashEscapes bool) string {
-	if !noBackslashEscapes {
-		s = strings.ReplaceAll(s, `\`, `\\`)
-	}
-	return "'" + strings.ReplaceAll(s, `'`, `''`) + "'"
-}
-
-// execWithLiterals builds and runs a statement with quoted literals on one
-// connection, so the sql_mode it was quoted for is the one that parses it.
-func execWithLiterals(ctx context.Context, db *sql.DB, build func(quote func(string) string) (string, error)) error {
-	conn, err := db.Conn(ctx)
-	if err != nil {
-		return mysqlErr(err)
-	}
-	defer func() { _ = conn.Close() }()
-	var mode string
-	if err := conn.QueryRowContext(ctx, "SELECT @@SESSION.sql_mode").Scan(&mode); err != nil {
-		return mysqlErr(err)
-	}
-	noBackslashEscapes := strings.Contains(strings.ToUpper(mode), "NO_BACKSLASH_ESCAPES")
-	stmt, err := build(func(v string) string { return quoteLiteral(v, noBackslashEscapes) })
-	if err != nil {
-		return err
-	}
-	if _, err := conn.ExecContext(ctx, stmt); err != nil {
-		return mysqlErr(err)
-	}
-	return nil
 }
 
 // userSpec parses and validates a user/host pair into quoted literals plus the

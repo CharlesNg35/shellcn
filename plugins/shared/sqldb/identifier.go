@@ -10,19 +10,6 @@ import (
 	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
-// IdentifierPattern validates a name typed into a create or rename form: any
-// quotable name without surrounding whitespace. Handlers re-check it with
-// Identifiers.New, which also enforces the engine's length limit.
-const IdentifierPattern = `^\S(?:.{0,62}\S)?$`
-
-// IdentifierValidator is the form validator for a new name, with a message
-// that says what to change.
-var IdentifierValidator = plugin.Validator{
-	Type:    plugin.ValidatorRegex,
-	Value:   IdentifierPattern,
-	Message: "Names cannot start or end with a space.",
-}
-
 // KeywordPattern restricts a bare word spliced into SQL unquoted.
 const KeywordPattern = `^[A-Za-z_][A-Za-z0-9_]{0,62}$`
 
@@ -43,15 +30,44 @@ var PostgresIdentifiers = Identifiers{MaxBytes: 63}
 // MySQLIdentifiers caps names at 64 characters.
 var MySQLIdentifiers = Identifiers{MaxRunes: 64}
 
+// notSpace spells out the ASCII whitespace class: \s and \S match Unicode
+// spaces in browsers but only ASCII ones in Go, so manifest regexes avoid them.
+const notSpace = `[^ \t\n\r\f\v]`
+
+// Validator is the form rule for a new name: no surrounding whitespace and at
+// most the engine's limit in characters. New re-checks it on the server,
+// including the byte limit a regex cannot express.
+func (r Identifiers) Validator() plugin.Validator {
+	return plugin.Validator{
+		Type:    plugin.ValidatorRegex,
+		Value:   fmt.Sprintf(`^%s(?:.{0,%d}%s)?$`, notSpace, r.maxChars()-2, notSpace),
+		Message: fmt.Sprintf("Names cannot start or end with a space and are limited to %s.", r.limit()),
+	}
+}
+
+func (r Identifiers) maxChars() int {
+	if r.MaxRunes > 0 {
+		return r.MaxRunes
+	}
+	return r.MaxBytes
+}
+
+func (r Identifiers) limit() string {
+	if r.MaxBytes > 0 {
+		return fmt.Sprintf("%d bytes", r.MaxBytes)
+	}
+	return fmt.Sprintf("%d characters", r.MaxRunes)
+}
+
 // Existing validates the name of an object that already exists. It is kept
 // verbatim: surrounding whitespace is part of the name.
 func (r Identifiers) Existing(raw string) (string, error) {
-	if strings.TrimSpace(raw) == "" ||
-		!utf8.ValidString(raw) ||
-		strings.ContainsRune(raw, 0) ||
-		(r.MaxRunes > 0 && utf8.RuneCountInString(raw) > r.MaxRunes) ||
-		(r.MaxBytes > 0 && len(raw) > r.MaxBytes) {
+	if strings.TrimSpace(raw) == "" || !utf8.ValidString(raw) || strings.ContainsRune(raw, 0) {
 		return "", fmt.Errorf("%w: invalid identifier %q", plugin.ErrInvalidInput, raw)
+	}
+	if (r.MaxRunes > 0 && utf8.RuneCountInString(raw) > r.MaxRunes) ||
+		(r.MaxBytes > 0 && len(raw) > r.MaxBytes) {
+		return "", fmt.Errorf("%w: name %q is too long: names are limited to %s", plugin.ErrInvalidInput, raw, r.limit())
 	}
 	return raw, nil
 }
