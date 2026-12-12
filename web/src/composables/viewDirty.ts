@@ -14,6 +14,7 @@ const viewDirtyKey: InjectionKey<ViewDirtyRegistry> = Symbol("viewDirty");
 // a check registers under the key that is active at that moment.
 export function provideViewDirty(activeKey: () => string | null | undefined): {
   closeGuarded: (key: string, close: () => void) => Promise<boolean>;
+  isDirty: (key: string) => boolean;
 } {
   const checks = new Map<string, Set<DirtyCheck>>();
   provide(viewDirtyKey, {
@@ -30,10 +31,12 @@ export function provideViewDirty(activeKey: () => string | null | undefined): {
     },
   });
 
+  const isDirty = (key: string) =>
+    [...(checks.get(key) ?? [])].some((c) => c());
+
   let closing: string | null = null;
   const { confirmBeforeDiscard } = useDirtyGuard({
-    isDirty: () =>
-      closing !== null && [...(checks.get(closing) ?? [])].some((c) => c()),
+    isDirty: () => closing !== null && isDirty(closing),
     header: "Close this tab?",
     message: "It has unsaved changes that will be lost.",
     acceptLabel: "Close and discard",
@@ -47,7 +50,7 @@ export function provideViewDirty(activeKey: () => string | null | undefined): {
       closing = null;
     }
   }
-  return { closeGuarded };
+  return { closeGuarded, isDirty };
 }
 
 export function useViewDirty(check: DirtyCheck): void {

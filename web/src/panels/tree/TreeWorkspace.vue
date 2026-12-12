@@ -118,7 +118,21 @@ const openViewKeys = computed(() => view.value.views.map(viewCacheKey));
 const activeViewKey = computed(() =>
   activeView.value ? viewCacheKey(activeView.value) : null,
 );
-const { closeGuarded } = provideViewDirty(() => activeViewKey.value);
+const { closeGuarded, isDirty: isViewDirty } = provideViewDirty(
+  () => activeViewKey.value,
+);
+vueWatch(
+  () => props.connectionId,
+  (id, previous) => {
+    if (previous) ws.setDirtyCheck(previous, null);
+    ws.setDirtyCheck(id, (viewId) => {
+      const v = view.value.views.find((x) => x.id === viewId);
+      return v ? isViewDirty(viewCacheKey(v)) : false;
+    });
+  },
+  { immediate: true },
+);
+onBeforeUnmount(() => ws.setDirtyCheck(props.connectionId, null));
 
 function closeTab(v: OpenView): void {
   void closeGuarded(viewCacheKey(v), () =>
@@ -363,8 +377,10 @@ function onDetailActionDone(action: Action): void {
   const v = activeView.value;
   if (v?.kind !== "detail" || !v.ref) return;
   const kind = v.ref.kind;
-  ws.closeView(props.connectionId, v.id);
-  if (resourceByKind.value.has(kind)) onSelectList(kind);
+  void closeGuarded(viewCacheKey(v), () => {
+    ws.closeView(props.connectionId, v.id);
+    if (resourceByKind.value.has(kind)) onSelectList(kind);
+  });
 }
 
 function onSelectList(kind: string, params?: Record<string, string>): void {

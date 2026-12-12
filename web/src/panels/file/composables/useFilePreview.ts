@@ -2,6 +2,7 @@ import { computed, ref, shallowRef } from "vue";
 import { fetchDoc, routeURL, runAction } from "@/api/dataSource";
 import type { FileContent, FileEntry } from "@/types/projection";
 import { useDirtyGuard } from "../../shared/useDirtyGuard";
+import { useViewDirty } from "@/composables/viewDirty";
 import { languageFor, viewerFor } from "../fileTypes";
 import type { FileFeedback } from "./useFileFeedback";
 import type { FileRoutes } from "./useFileRoutes";
@@ -43,6 +44,7 @@ export function useFilePreview(options: FilePreviewOptions) {
     header: "Discard unsaved file changes?",
     message: "This file has unsaved changes. Discard them and continue?",
   });
+  useViewDirty(() => dirty.value);
 
   function entryURL(entry: FileEntry, extra: Record<string, string> = {}) {
     return routeURL(

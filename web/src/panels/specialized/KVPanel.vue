@@ -17,6 +17,7 @@ import SkeletonList from "@/components/SkeletonList.vue";
 import AppIcon from "@/components/AppIcon.vue";
 import AppAlert from "@/components/AppAlert.vue";
 import { useDirtyGuard } from "../shared/useDirtyGuard";
+import { useViewDirty } from "@/composables/viewDirty";
 import { useConnectionInvalidationRefresh } from "../shared/useConnectionInvalidationRefresh";
 import { useConfirmAction } from "@/composables/useConfirmAction";
 import { keyLabel, keyParams, structuredValueError } from "./kvValue";
@@ -111,6 +112,7 @@ const { confirmBeforeDiscard } = useDirtyGuard({
   header: "Discard unsaved key changes?",
   message: "This key has unsaved changes. Discard them and continue?",
 });
+useViewDirty(() => dirty.value);
 
 function activateEntry(entry: KVEntry | null): void {
   selected.value = entry;

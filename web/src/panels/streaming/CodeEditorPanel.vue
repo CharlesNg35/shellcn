@@ -13,6 +13,7 @@ import AppIcon from "@/components/AppIcon.vue";
 import CodeDiffView from "../shared/CodeDiffView.vue";
 import { dialogRoot } from "@/primevue/preset";
 import { useDirtyGuard } from "../shared/useDirtyGuard";
+import { useViewDirty } from "@/composables/viewDirty";
 import { useNotify } from "@/composables/useNotify";
 import { useConnectionInvalidationRefresh } from "../shared/useConnectionInvalidationRefresh";
 
@@ -80,6 +81,7 @@ const { confirmBeforeDiscard } = useDirtyGuard({
   header: "Discard unsaved editor changes?",
   message: "This editor has unsaved changes. Discard them and reload?",
 });
+useViewDirty(() => editable.value && changed.value);
 const diffDialogStyle = { width: "88vw" };
 const diffDialogBreakpoints = { "1199px": "94vw", "575px": "100vw" };
 const diffDialogPt = {
