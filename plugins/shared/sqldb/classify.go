@@ -203,8 +203,17 @@ var sideEffectFunctions = map[string]bool{
 	"GET_LOCK": true, "RELEASE_LOCK": true, "RELEASE_ALL_LOCKS": true, "LOAD_FILE": true,
 }
 
-// sideEffectPrefixes name whole function families with side effects.
-var sideEffectPrefixes = []string{"PG_ADVISORY_", "PG_TRY_ADVISORY_", "DBLINK", "PG_STAT_RESET", "PG_REPLICATION_ORIGIN_"}
+// sideEffectPrefixes name whole function families with side effects. Functions
+// that run a query given as a string (QUERY_TO_XML, CURSOR_TO_XML, TS_STAT,
+// TS_REWRITE) count too: the string is never classified. The list is best
+// effort; a database role without these privileges is the real guarantee.
+var sideEffectPrefixes = []string{
+	"PG_ADVISORY_", "PG_TRY_ADVISORY_", "DBLINK", "PG_STAT_RESET", "PG_REPLICATION_ORIGIN_",
+	"QUERY_TO_XML", "CURSOR_TO_XML", "TS_STAT", "TS_REWRITE",
+	"PG_CREATE_", "PG_COPY_", "PG_DROP_", "PG_REPLICATION_SLOT_", "PG_LOGICAL_SLOT_",
+	"PG_WAL_REPLAY_", "PG_BACKUP_", "PG_START_BACKUP", "PG_STOP_BACKUP", "PG_FILE_",
+	"PG_LS_", "PG_READ_", "PG_STAT_FILE", "PG_STAT_STATEMENTS_RESET", "LO_",
+}
 
 func hasSideEffect(name string) bool {
 	if sideEffectFunctions[name] {

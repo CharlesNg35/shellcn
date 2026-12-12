@@ -257,6 +257,8 @@ CREATE FUNCTION public.%s() RETURNS bigint LANGUAGE sql AS $$ WITH d AS (DELETE 
 		for _, quoted := range []string{
 			`SELECT "set_config"('default_transaction_read_only', 'off', false)`,
 			`SELECT pg_catalog."pg_terminate_backend"(0)`,
+			`SELECT query_to_xml('SELECT pg_terminate_backend(0)', true, true, '')`,
+			`SELECT * FROM ts_stat('SELECT to_tsvector(pg_stat_reset()::text)')`,
 		} {
 			if frame := editor.Request(sqldb.QueryRequest{Query: quoted}); !strings.Contains(fmt.Sprint(frame["error"]), "read-only") {
 				t.Fatalf("%s: frame = %#v", quoted, frame)
