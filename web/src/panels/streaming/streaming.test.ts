@@ -29,6 +29,8 @@ const mockTerminal = vi.hoisted(() => ({
   failOpen: false,
   disposed: 0,
   clearedSelections: 0,
+  selection: "",
+  selectionHandlers: [] as Array<() => void>,
   instances: [] as Array<{
     unicode: { activeVersion: string };
     addons: unknown[];
@@ -67,11 +69,15 @@ vi.mock("@xterm/xterm", () => ({
     onResize() {
       return { dispose() {} };
     }
-    onSelectionChange() {
+    onSelectionChange(fn: () => void) {
+      mockTerminal.selectionHandlers.push(fn);
       return { dispose() {} };
     }
     getSelection() {
-      return "";
+      return mockTerminal.selection;
+    }
+    hasSelection() {
+      return mockTerminal.selection !== "";
     }
     loadAddon(addon: unknown) {
       this.addons.push(addon);
@@ -1958,6 +1964,47 @@ describe("streaming stub panels", () => {
     await flushPromises();
     expect(streamSockets()).toHaveLength(2);
     w.unmount();
+  });
+
+  it("copies on select only what the mouse selected, never a Find hit", async () => {
+    const writeText = vi.fn(async () => {});
+    vi.stubGlobal("isSecureContext", true);
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    const prefs = useTerminalPreferences();
+    prefs.update({ copyOnSelect: true });
+    mockTerminal.selection = "";
+    mockTerminal.selectionHandlers = [];
+    try {
+      const w = mount(TerminalPanel, {
+        props: { ...props, config: { search: true } },
+      });
+      await flushPromises();
+
+      mockTerminal.selection = "find hit";
+      for (const fn of mockTerminal.selectionHandlers) fn();
+      await flushPromises();
+      expect(writeText).not.toHaveBeenCalled();
+
+      const host = w.get(".xterm-host").element;
+      host.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+      mockTerminal.selection = "picked";
+      for (const fn of mockTerminal.selectionHandlers) fn();
+      window.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+      await flushPromises();
+      expect(writeText).toHaveBeenCalledTimes(1);
+      expect(writeText).toHaveBeenCalledWith("picked");
+
+      host.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+      mockTerminal.selection = "";
+      window.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+      await flushPromises();
+      expect(writeText).toHaveBeenCalledTimes(1);
+      w.unmount();
+    } finally {
+      mockTerminal.selection = "";
+      prefs.reset();
+      vi.unstubAllGlobals();
+    }
   });
 
   it("keeps the browser's own context menu and hides Paste on plain-HTTP pages", async () => {

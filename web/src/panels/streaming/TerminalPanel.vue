@@ -39,6 +39,7 @@ import { useTerminalPreferences } from "./terminal/preferences";
 import { useXterm } from "./terminal/useXterm";
 import { useTerminalSearch } from "./terminal/useTerminalSearch";
 import { useTerminalClipboard } from "./terminal/useTerminalClipboard";
+import { useCopyOnSelect } from "./terminal/useCopyOnSelect";
 import { useAutoReconnect } from "./terminal/useAutoReconnect";
 import { connectionState } from "./terminal/connectionState";
 import { usePendingInput } from "./pendingInput";
@@ -131,15 +132,15 @@ const xterm = useXterm({
   onData: input.write,
   onKey: handleKey,
   onResize: () => sendResize(),
-  onSelection: (text) => {
-    if (copyOnSelect.value) void clipboard.copySilently(text);
-  },
 });
 const term = xterm.term;
 const search = useTerminalSearch(term, isDark);
 const clipboard = useTerminalClipboard(term, () =>
   mac ? "⌘V" : shortcutLabel(TerminalCommand.Paste, false),
 );
+useCopyOnSelect(container, term, copyOnSelect, (text) => {
+  void clipboard.copySilently(text);
+});
 const searchBar = ref<InstanceType<typeof TerminalSearchBar> | null>(null);
 const toolbar = ref<InstanceType<typeof TerminalToolbar> | null>(null);
 const leaveShortcut = shortcutLabel(TerminalCommand.FocusToolbar, mac);
