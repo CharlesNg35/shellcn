@@ -46,7 +46,15 @@ spec:
     "-f",
     "-",
   );
-  kubectl(null, "-n", "live", "wait", "--for=condition=Ready", `pod/${name}`, "--timeout=150s");
+  kubectl(
+    null,
+    "-n",
+    "live",
+    "wait",
+    "--for=condition=Ready",
+    `pod/${name}`,
+    "--timeout=150s",
+  );
 }
 
 test.afterAll(() => {

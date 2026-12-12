@@ -186,7 +186,10 @@ async function trustAndConnect(value: string): Promise<void> {
   trusting.value = true;
   try {
     await trustConnectionIdentity(props.id, value);
-    notify.success("Server identity trusted", "Connecting with the pinned identity.");
+    notify.success(
+      "Server identity trusted",
+      "Connecting with the pinned identity.",
+    );
     await connect();
   } catch (e) {
     notify.error("Could not trust the server", (e as Error).message);

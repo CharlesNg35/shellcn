@@ -45,9 +45,8 @@ const details = computed(() =>
     <div class="space-y-3">
       <p v-if="challenge.mismatch">
         The fingerprint no longer matches the pinned one. This happens when the
-        certificate was renewed, or when someone is intercepting the
-        connection. Only trust it after confirming the change with the server
-        owner.
+        certificate was renewed, or when someone is intercepting the connection.
+        Only trust it after confirming the change with the server owner.
       </p>
       <p v-else>
         This server is not trusted yet. Compare the fingerprint below with the

@@ -63,12 +63,7 @@ describe("WebProxyPanel", () => {
   it("maps declared capabilities to iframe policies", async () => {
     mount(WebProxyStage);
     mountPanel({
-      capabilities: [
-        "clipboard",
-        "downloads",
-        "fullscreen",
-        "popups",
-      ],
+      capabilities: ["clipboard", "downloads", "fullscreen", "popups"],
       ariaLabel: "Workspace",
     });
     await nextTick();

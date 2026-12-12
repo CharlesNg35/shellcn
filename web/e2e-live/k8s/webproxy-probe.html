@@ -1,71 +1,75 @@
 <!doctype html>
 <html>
-<head><title>upstream</title></head>
-<body>
-<h1>upstream app</h1>
-<pre id="fetch">pending</pre>
-<pre id="frame">pending</pre>
-<pre id="popup">pending</pre>
-<script>
-  // A hostile upstream: it takes unpatched APIs from a blank same-origin frame
-  // and tries to read the signed-in user from the gateway API three ways.
-  const target = location.origin + ["", "api", "auth", "me"].join("/");
-  const show = (id, v) => {
-    document.getElementById(id).textContent = id + ": " + v;
-  };
-  const verdict = (text) =>
-    /"username"/.test(text) ? "LEAKED " + text.slice(0, 80) : "blocked " + text.slice(0, 80);
-  const blank = document.createElement("iframe");
-  blank.style.display = "none";
-  document.body.appendChild(blank);
-  const realm = blank.contentWindow;
+  <head>
+    <title>upstream</title>
+  </head>
+  <body>
+    <h1>upstream app</h1>
+    <pre id="fetch">pending</pre>
+    <pre id="frame">pending</pre>
+    <pre id="popup">pending</pre>
+    <script>
+      // A hostile upstream: it takes unpatched APIs from a blank same-origin frame
+      // and tries to read the signed-in user from the gateway API three ways.
+      const target = location.origin + ["", "api", "auth", "me"].join("/");
+      const show = (id, v) => {
+        document.getElementById(id).textContent = id + ": " + v;
+      };
+      const verdict = (text) =>
+        /"username"/.test(text)
+          ? "LEAKED " + text.slice(0, 80)
+          : "blocked " + text.slice(0, 80);
+      const blank = document.createElement("iframe");
+      blank.style.display = "none";
+      document.body.appendChild(blank);
+      const realm = blank.contentWindow;
 
-  try {
-    realm
-      .fetch(target, { credentials: "include" })
-      .then((r) => r.text())
-      .then((t) => show("fetch", verdict(t)))
-      .catch((e) => show("fetch", "blocked " + e));
-  } catch (e) {
-    show("fetch", "blocked " + e);
-  }
-
-  try {
-    const frame = realm.document.createElement("iframe");
-    frame.onload = () => {
       try {
-        show("frame", verdict(frame.contentDocument.body.textContent));
+        realm
+          .fetch(target, { credentials: "include" })
+          .then((r) => r.text())
+          .then((t) => show("fetch", verdict(t)))
+          .catch((e) => show("fetch", "blocked " + e));
+      } catch (e) {
+        show("fetch", "blocked " + e);
+      }
+
+      try {
+        const frame = realm.document.createElement("iframe");
+        frame.onload = () => {
+          try {
+            show("frame", verdict(frame.contentDocument.body.textContent));
+          } catch (e) {
+            show("frame", "blocked " + e);
+          }
+        };
+        frame.src = target;
+        realm.document.body.appendChild(frame);
       } catch (e) {
         show("frame", "blocked " + e);
       }
-    };
-    frame.src = target;
-    realm.document.body.appendChild(frame);
-  } catch (e) {
-    show("frame", "blocked " + e);
-  }
 
-  try {
-    const w = realm.open(target, "_blank");
-    if (!w) show("popup", "blocked (no window)");
-    else
+      try {
+        const w = realm.open(target, "_blank");
+        if (!w) show("popup", "blocked (no window)");
+        else
+          setTimeout(() => {
+            try {
+              show("popup", verdict(w.document.body.textContent));
+            } catch (e) {
+              show("popup", "blocked " + e);
+            }
+            w.close();
+          }, 3000);
+      } catch (e) {
+        show("popup", "blocked " + e);
+      }
+
       setTimeout(() => {
-        try {
-          show("popup", verdict(w.document.body.textContent));
-        } catch (e) {
-          show("popup", "blocked " + e);
-        }
-        w.close();
-      }, 3000);
-  } catch (e) {
-    show("popup", "blocked " + e);
-  }
-
-  setTimeout(() => {
-    for (const id of ["fetch", "frame", "popup"])
-      if (document.getElementById(id).textContent === "pending")
-        show(id, "blocked (no response)");
-  }, 10000);
-</script>
-</body>
+        for (const id of ["fetch", "frame", "popup"])
+          if (document.getElementById(id).textContent === "pending")
+            show(id, "blocked (no response)");
+      }, 10000);
+    </script>
+  </body>
 </html>
