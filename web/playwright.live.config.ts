@@ -20,7 +20,7 @@ export default defineConfig({
   globalSetup: "./e2e-live/global-setup.ts",
   fullyParallel: false,
   workers: 1,
-  retries: 0,
+  retries: process.env.CI ? 1 : 0,
   timeout: 120_000,
   expect: { timeout: 10_000 },
   reporter: reporter(),
