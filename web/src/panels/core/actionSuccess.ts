@@ -104,7 +104,8 @@ export function useActionSuccess(runtime: ActionSuccessRuntime) {
         Object.values(effect.source.params ?? {}).some((v) =>
           v.includes("${response."),
         ) || undefined,
-      requiresConfirm: action.requiresConfirm || undefined,
+      requiresConfirm: action.requiresConfirm || action.critical || undefined,
+      critical: action.critical || undefined,
       restoreTitle: action.label,
     };
     const dock = useDockStore();

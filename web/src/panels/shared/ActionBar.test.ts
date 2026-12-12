@@ -245,6 +245,7 @@ describe("ActionBar", () => {
     const items = dock.state("c1").items;
     expect(items).toHaveLength(1);
     expect(items[0].requiresConfirm).toBe(true);
+    expect(items[0].critical).toBe(true);
     expect(document.body.querySelectorAll('[role="dialog"]')).toHaveLength(1);
     w.unmount();
   });

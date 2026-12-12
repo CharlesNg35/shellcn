@@ -23,6 +23,8 @@ export interface DockItem {
   // The opening action asked the user to confirm, so a restored item waits for
   // the user instead of reconnecting on its own.
   requiresConfirm?: boolean;
+  // The opening action is critical: resuming it needs the typed target name.
+  critical?: boolean;
   // Params were resolved from an action's response and are stale after a reload.
   fromResponse?: boolean;
   // A restored item that stays unmounted until the user resumes it.
