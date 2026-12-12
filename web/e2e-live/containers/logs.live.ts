@@ -171,6 +171,47 @@ test.describe("container logs", () => {
     await shot(page, "logs-range-pickers");
   });
 
+  test("an exited container shows its log once and stops resuming", async ({
+    page,
+    connectLive,
+  }) => {
+    const engine = targetContainer("docker");
+    try {
+      docker("exec", engine, "docker", "rm", "-f", "live-done");
+    } catch {
+      // Not there from an earlier run.
+    }
+    docker(
+      "exec",
+      engine,
+      "docker",
+      "run",
+      "-d",
+      "--name",
+      "live-done",
+      "docker.io/library/alpine:3.20",
+      "sh",
+      "-c",
+      "for i in $(seq 1 50); do echo done-line-$i; done",
+    );
+    const opened: string[] = [];
+    page.on("websocket", (ws) => {
+      if (ws.url().includes("logs")) opened.push(ws.url());
+    });
+    await connectLive("docker");
+    await openContainerTab(page, "live-done", "Logs");
+    await expect(logCount(page)).toHaveText("50 lines", { timeout: 20_000 });
+    const before = opened.length;
+    await page.waitForTimeout(20_000);
+    await expect(logCount(page)).toHaveText("50 lines");
+    await expect(
+      logViewport(page).locator('[data-test="log-system"]'),
+    ).toHaveCount(0);
+    expect(opened.length - before).toBeLessThanOrEqual(1);
+    await shot(page, "logs-exited-container-final");
+    docker("exec", engine, "docker", "rm", "-f", "live-done");
+  });
+
   test("keyboard only: filter, follow, wrap and scroll", async ({
     page,
     connectLive,
