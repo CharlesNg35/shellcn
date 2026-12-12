@@ -7,6 +7,7 @@ import Tab from "primevue/tab";
 import Button from "primevue/button";
 import { ApiError } from "../api/client";
 import { connectionsApi } from "../api/connections";
+import { clearGraphPositions } from "../stores/graphPositions";
 import { useConnectionsStore } from "../stores/connections";
 import { useWorkspaceStore } from "../stores/workspace";
 import { useConnectionSessionsStore } from "../stores/connectionSessions";
@@ -81,6 +82,7 @@ function askDelete(): void {
 async function onDelete(): Promise<void> {
   try {
     await connectionsApi.remove(props.id);
+    clearGraphPositions(props.id);
     await conns.refresh();
     notify.success("Connection deleted");
     await router.push({ name: "home" });

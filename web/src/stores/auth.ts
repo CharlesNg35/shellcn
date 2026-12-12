@@ -3,6 +3,7 @@ import { computed, ref } from "vue";
 import { setCsrfToken } from "../api/client";
 import { authApi, type AuthUser, type SessionDTO } from "../api/auth";
 import { Role } from "../constants/roles";
+import "./graphPositions";
 import { resetSession } from "./session";
 
 export type { AuthUser };
