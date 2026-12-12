@@ -3,9 +3,11 @@ package mysql
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"sort"
 	"strconv"
+	"strings"
 
 	"github.com/charlesng35/shellcn/plugins/shared/sqldb"
 	"github.com/charlesng35/shellcn/sdk/plugin"
@@ -23,9 +25,10 @@ func queryRows(ctx context.Context, s *Session, sqlText string, args []any) ([]p
 	if err != nil {
 		return nil, mysqlErr(err)
 	}
+	types := databaseTypes(rows)
 	out := []plugin.TableRow{}
 	for rows.Next() {
-		values, err := scanValues(rows, columns)
+		values, err := scanTypedValues(rows, columns, types)
 		if err != nil {
 			return nil, mysqlErr(err)
 		}
@@ -43,7 +46,22 @@ func queryRows(ctx context.Context, s *Session, sqlText string, args []any) ([]p
 	return out, nil
 }
 
-func scanValues(rows *sql.Rows, columns []string) ([]any, error) {
+func databaseTypes(rows *sql.Rows) []string {
+	types, err := rows.ColumnTypes()
+	if err != nil {
+		return nil
+	}
+	out := make([]string, len(types))
+	for i, t := range types {
+		out[i] = strings.ToLower(t.DatabaseTypeName())
+	}
+	return out
+}
+
+// scanTypedValues reads a row as JSON-safe display values. Text, decimal and
+// temporal columns keep MySQL's exact text; only binary columns are shown as
+// hex when they are not printable.
+func scanTypedValues(rows *sql.Rows, columns, types []string) ([]any, error) {
 	values := make([]any, len(columns))
 	ptrs := make([]any, len(columns))
 	for i := range values {
@@ -52,7 +70,23 @@ func scanValues(rows *sql.Rows, columns []string) ([]any, error) {
 	if err := rows.Scan(ptrs...); err != nil {
 		return nil, err
 	}
-	values = sqldb.DisplayValues(columns, values)
+	for i, v := range values {
+		typ := ""
+		if i < len(types) {
+			typ = types[i]
+		}
+		raw, isBytes := v.([]byte)
+		switch {
+		case !isBytes:
+			values[i] = sqldb.DisplayValue(columns[i], v)
+		case typ == "json" && json.Valid(raw):
+			values[i] = json.RawMessage(append([]byte(nil), raw...))
+		case sqldb.BinaryColumnType(typ) || typ == "":
+			values[i] = sqldb.DisplayBytes(columns[i], raw)
+		default:
+			values[i] = string(raw)
+		}
+	}
 	return values, nil
 }
 

@@ -15,12 +15,6 @@ type actionResult struct {
 	OK bool `json:"ok"`
 }
 
-type confirmationError struct {
-	message string
-}
-
-func (e confirmationError) Error() string { return e.message }
-
 var dialect = sqldb.Dialect{QuoteIdent: sqldb.QuoteIdent, Placeholder: sqldb.DollarPlaceholder}
 
 func routes() []plugin.Route {

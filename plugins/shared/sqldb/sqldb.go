@@ -3,6 +3,7 @@
 package sqldb
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
@@ -35,22 +36,31 @@ type QueryRequest struct {
 }
 
 type QueryResult struct {
-	Columns    []string          `json:"columns"`
-	Rows       [][]any           `json:"rows"`
-	RowCount   int64             `json:"rowCount,omitempty"`
-	ElapsedMS  int64             `json:"elapsedMs"`
-	Statement  string            `json:"statement,omitempty"`
-	CommandTag string            `json:"commandTag,omitempty"`
-	Statements []StatementResult `json:"statements,omitempty"`
+	RequestID   string            `json:"requestId,omitempty"`
+	Columns     []string          `json:"columns"`
+	ColumnTypes []string          `json:"columnTypes,omitempty"`
+	Rows        [][]any           `json:"rows"`
+	RowCount    int64             `json:"rowCount,omitempty"`
+	ElapsedMS   int64             `json:"elapsedMs"`
+	Statement   string            `json:"statement,omitempty"`
+	CommandTag  string            `json:"commandTag,omitempty"`
+	Truncated   bool              `json:"truncated,omitempty"`
+	RowLimit    int               `json:"rowLimit,omitempty"`
+	Statements  []StatementResult `json:"statements,omitempty"`
 }
 
 type StatementResult struct {
-	Columns    []string `json:"columns"`
-	Rows       [][]any  `json:"rows"`
-	RowCount   int64    `json:"rowCount,omitempty"`
-	ElapsedMS  int64    `json:"elapsedMs"`
-	Statement  string   `json:"statement"`
-	CommandTag string   `json:"commandTag,omitempty"`
+	Columns     []string `json:"columns"`
+	ColumnTypes []string `json:"columnTypes,omitempty"`
+	Rows        [][]any  `json:"rows"`
+	RowCount    int64    `json:"rowCount,omitempty"`
+	ElapsedMS   int64    `json:"elapsedMs"`
+	Statement   string   `json:"statement"`
+	CommandTag  string   `json:"commandTag,omitempty"`
+	// Truncated reports that the result had more than RowLimit rows and the
+	// rest was never transferred.
+	Truncated bool `json:"truncated,omitempty"`
+	RowLimit  int  `json:"rowLimit,omitempty"`
 }
 
 type ColumnSpec struct {
@@ -62,28 +72,50 @@ type ColumnSpec struct {
 	Unique   bool   `json:"unique"`
 }
 
+// TableColumnType maps a database type name to a grid renderer by exact type
+// family, so interval, point or int4range are never mistaken for numbers.
 func TableColumnType(databaseType string) plugin.ColumnType {
-	t := strings.ToLower(databaseType)
+	t := typeFamily(databaseType)
 	switch {
-	case strings.Contains(t, "bool"):
+	case t == "bool" || t == "boolean":
 		return plugin.ColumnBool
-	case strings.Contains(t, "json"):
+	case t == "json" || t == "jsonb":
 		return plugin.ColumnJSON
-	case strings.Contains(t, "int"),
-		strings.Contains(t, "serial"),
-		strings.Contains(t, "numeric"),
-		strings.Contains(t, "decimal"),
-		strings.Contains(t, "real"),
-		strings.Contains(t, "double"),
-		strings.Contains(t, "float"),
-		strings.Contains(t, "money"),
-		strings.Contains(t, "number"):
+	case numericTypes[t]:
 		return plugin.ColumnNumber
-	case strings.Contains(t, "date"), strings.Contains(t, "time"):
+	case t == "date" || t == "datetime" || strings.HasPrefix(t, "timestamp"):
 		return plugin.ColumnDateTime
 	default:
 		return plugin.ColumnText
 	}
+}
+
+var numericTypes = map[string]bool{
+	"smallint": true, "integer": true, "int": true, "int2": true, "int4": true, "int8": true,
+	"bigint": true, "tinyint": true, "mediumint": true, "serial": true, "bigserial": true,
+	"smallserial": true, "numeric": true, "decimal": true, "real": true, "double precision": true,
+	"double": true, "float": true, "float4": true, "float8": true, "number": true, "dec": true,
+}
+
+var binaryTypes = map[string]bool{
+	"bytea": true, "blob": true, "tinyblob": true, "mediumblob": true, "longblob": true,
+	"binary": true, "varbinary": true, "bit": true, "bit varying": true, "varbit": true,
+	"geometry": true, "point": true, "linestring": true, "polygon": true, "multipoint": true,
+	"multilinestring": true, "multipolygon": true, "geometrycollection": true,
+}
+
+// BinaryColumnType reports types the grid can show but not edit as text.
+func BinaryColumnType(databaseType string) bool {
+	return binaryTypes[typeFamily(databaseType)]
+}
+
+func typeFamily(databaseType string) string {
+	t := strings.ToLower(strings.TrimSpace(databaseType))
+	if i := strings.IndexByte(t, '('); i >= 0 {
+		t = strings.TrimSpace(t[:i])
+	}
+	t = strings.TrimSpace(strings.TrimSuffix(strings.TrimSuffix(t, "zerofill"), "unsigned"))
+	return strings.TrimSpace(strings.TrimSuffix(t, "unsigned"))
 }
 
 func TableColumnEditor(databaseType string) plugin.ColumnEditor {
@@ -100,6 +132,7 @@ func TableColumnEditor(databaseType string) plugin.ColumnEditor {
 }
 
 func AnnotateTableColumn(row plugin.TableRow, databaseType string, readOnly bool) {
+	readOnly = readOnly || BinaryColumnType(databaseType)
 	row["columnType"] = TableColumnType(databaseType)
 	row["editor"] = TableColumnEditor(databaseType)
 	row["editable"] = !readOnly
@@ -254,19 +287,61 @@ func DisplayValues(columns []string, values []any) []any {
 	return out
 }
 
+// MaxSafeInteger is the largest integer a JavaScript number holds exactly.
+const MaxSafeInteger = 1<<53 - 1
+
+// DisplayValue converts a driver value into a JSON-safe value that survives
+// JavaScript parsing unchanged: integers beyond ±2^53 and non-finite floats are
+// sent as exact strings, bytes as text or hex.
 func DisplayValue(column string, value any) any {
 	switch v := value.(type) {
 	case nil:
 		return nil
 	case []byte:
 		return DisplayBytes(column, v)
+	case json.RawMessage:
+		return v
 	case time.Time:
 		return v.Format(time.RFC3339Nano)
+	case int64:
+		return exactInt(v)
+	case int:
+		return exactInt(int64(v))
+	case uint64:
+		if v > MaxSafeInteger {
+			return strconv.FormatUint(v, 10)
+		}
+		return v
+	case uint:
+		return DisplayValue(column, uint64(v))
+	case float64:
+		return finiteFloat(v)
+	case float32:
+		return finiteFloat(float64(v))
 	}
 	if raw, ok := byteArray(value); ok {
 		return DisplayBytes(column, raw)
 	}
 	return value
+}
+
+func exactInt(v int64) any {
+	if v > MaxSafeInteger || v < -MaxSafeInteger {
+		return strconv.FormatInt(v, 10)
+	}
+	return v
+}
+
+func finiteFloat(v float64) any {
+	switch {
+	case math.IsNaN(v):
+		return "NaN"
+	case math.IsInf(v, 1):
+		return "Infinity"
+	case math.IsInf(v, -1):
+		return "-Infinity"
+	}
+	return v
 }
 
 func DisplayBytes(column string, raw []byte) string {
@@ -371,71 +446,10 @@ func SafeDefault(s string) bool {
 	return !strings.Contains(s, ";") && !strings.Contains(s, "--") && !strings.Contains(s, "/*") && !strings.Contains(s, "*/")
 }
 
-func SplitStatements(sqlText string) []string {
-	var out []string
-	var b strings.Builder
-	var quote rune
-	escaped := false
-	for _, r := range sqlText {
-		if quote != 0 {
-			b.WriteRune(r)
-			if r == quote && !escaped {
-				quote = 0
-			}
-			escaped = r == '\\' && !escaped
-			continue
-		}
-		switch r {
-		case '\'', '"':
-			quote = r
-			b.WriteRune(r)
-		case ';':
-			if st := strings.TrimSpace(b.String()); st != "" {
-				out = append(out, st)
-			}
-			b.Reset()
-		default:
-			b.WriteRune(r)
-		}
-	}
-	if st := strings.TrimSpace(b.String()); st != "" {
-		out = append(out, st)
-	}
-	return out
-}
-
+// FirstKeyword returns the statement's leading keyword, ignoring comments and
+// opening parentheses.
 func FirstKeyword(statement string) string {
-	statement = strings.TrimSpace(statement)
-	for strings.HasPrefix(statement, "--") {
-		if i := strings.IndexByte(statement, '\n'); i >= 0 {
-			statement = strings.TrimSpace(statement[i+1:])
-		} else {
-			return ""
-		}
-	}
-	fields := strings.Fields(statement)
-	if len(fields) == 0 {
-		return ""
-	}
-	return strings.ToUpper(fields[0])
-}
-
-func IsReadOnlyStatement(statement string) bool {
-	switch FirstKeyword(statement) {
-	case "SELECT", "SHOW", "EXPLAIN", "WITH", "VALUES", "DESCRIBE", "DESC":
-		return true
-	default:
-		return false
-	}
-}
-
-func IsDestructiveStatement(statement string) bool {
-	switch FirstKeyword(statement) {
-	case "DELETE", "DROP", "TRUNCATE", "ALTER", "UPDATE", "INSERT", "CREATE", "REINDEX", "VACUUM", "GRANT", "REVOKE", "OPTIMIZE", "ANALYZE", "LOCK", "UNLOCK", "CALL":
-		return true
-	default:
-		return false
-	}
+	return Classify(PostgresSyntax, statement).Keyword
 }
 
 func BoolValue(v any, def bool) bool {
@@ -603,6 +617,22 @@ func QueryHash(query string) string {
 type RowMutation struct {
 	Key    map[string]any `json:"key,omitempty"`
 	Values map[string]any `json:"values,omitempty"`
+}
+
+// UnmarshalJSON keeps numbers as json.Number so big integers and decimals
+// reach the database without passing through float64.
+func (m *RowMutation) UnmarshalJSON(data []byte) error {
+	var raw struct {
+		Key    map[string]any `json:"key"`
+		Values map[string]any `json:"values"`
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	if err := dec.Decode(&raw); err != nil {
+		return err
+	}
+	m.Key, m.Values = raw.Key, raw.Values
+	return nil
 }
 
 // Placeholder formats a bind placeholder for the 1-based argument position so
@@ -847,11 +877,20 @@ func sortedKeys(m map[string]any) []string {
 	return out
 }
 
-// normalizeArg coerces integral JSON numbers (always float64 after decoding)
-// back to int64 so integer/bigint columns and key comparisons bind cleanly.
+// normalizeArg binds JSON numbers exactly: integers as int64, anything else
+// (decimals, integers beyond int64) as their literal text, which every driver
+// casts to the column type without a float round-trip.
 func normalizeArg(v any) any {
-	if f, ok := v.(float64); ok && !math.IsInf(f, 0) && !math.IsNaN(f) && f == math.Trunc(f) && math.Abs(f) < 9.2e18 {
-		return int64(f)
+	switch n := v.(type) {
+	case json.Number:
+		if i, err := n.Int64(); err == nil {
+			return i
+		}
+		return n.String()
+	case float64:
+		if !math.IsInf(n, 0) && !math.IsNaN(n) && n == math.Trunc(n) && math.Abs(n) < 9.2e18 {
+			return int64(n)
+		}
 	}
 	return v
 }

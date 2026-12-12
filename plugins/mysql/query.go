@@ -2,14 +2,15 @@ package mysql
 
 import (
 	"context"
-	"encoding/json"
+	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"fmt"
-	"io"
 	"strconv"
+	"sync"
 	"time"
 
-	"github.com/google/uuid"
+	mysqldriver "github.com/go-sql-driver/mysql"
 
 	"github.com/charlesng35/shellcn/plugins/shared/sqldb"
 	"github.com/charlesng35/shellcn/sdk/plugin"
@@ -17,6 +18,10 @@ import (
 
 func completionRoute(rc *plugin.RequestContext) (any, error) {
 	s, err := mysqlSession(rc)
+	if err != nil {
+		return nil, err
+	}
+	database, err := sqldb.OptionalIdentifier(rc.Query().Get("p.database"))
 	if err != nil {
 		return nil, err
 	}
@@ -37,9 +42,9 @@ func completionRoute(rc *plugin.RequestContext) (any, error) {
 SELECT TABLE_SCHEMA AS database_name, TABLE_NAME AS relation_name, TABLE_TYPE AS relation_type, COLUMN_NAME AS column_name
 FROM information_schema.COLUMNS c
 JOIN information_schema.TABLES t USING (TABLE_SCHEMA, TABLE_NAME)
-WHERE TABLE_SCHEMA NOT IN ('information_schema', 'performance_schema', 'sys')
+WHERE TABLE_SCHEMA NOT IN ('information_schema', 'performance_schema', 'sys') AND (? = '' OR TABLE_SCHEMA = ?)
 ORDER BY TABLE_SCHEMA, TABLE_NAME, ORDINAL_POSITION
-LIMIT 2500`, nil)
+LIMIT 2500`, []any{database, database})
 	if err != nil {
 		return nil, err
 	}
@@ -69,189 +74,186 @@ LIMIT 2500`, nil)
 	return items, nil
 }
 
-func cancelQuery(rc *plugin.RequestContext) (any, error) {
+var cancelQuery = sqldb.CancelHandler(func(rc *plugin.RequestContext) (*sqldb.RequestRegistry, error) {
 	s, err := mysqlSession(rc)
 	if err != nil {
 		return nil, err
 	}
-	return actionResult{OK: s.cancelAll()}, nil
-}
+	return s.requests, nil
+})
 
 func queryStream(rc *plugin.RequestContext, client plugin.ClientStream) error {
 	s, err := mysqlSession(rc)
 	if err != nil {
 		return err
 	}
-	dec := json.NewDecoder(client)
-	enc := json.NewEncoder(client)
-	for {
-		var req sqldb.QueryRequest
-		if err := dec.Decode(&req); err != nil {
-			if client.Context().Err() != nil {
-				return nil
-			}
-			if errors.Is(err, io.EOF) {
-				return nil
-			}
-			if err := enc.Encode(map[string]any{"error": "Invalid query request."}); err != nil {
-				return err
-			}
-			continue
-		}
-		statements := sqldb.SplitStatements(req.Query)
-		result, err := executeQueryRequest(client.Context(), s, req)
-		rc.Audit(queryAuditResult(err), sqldb.AuditParams(sqldb.QueryAudit{
-			Query:          req.Query,
-			Statements:     statements,
-			Confirmed:      req.Confirm,
-			ReadOnlyMode:   s.opts.ReadOnly,
-			RequiresReview: statementsRequireReview(statements),
-			RowCount:       result.RowCount,
-			ElapsedMS:      result.ElapsedMS,
-			CommandTag:     result.CommandTag,
-		}), err)
-		if err != nil {
-			payload := map[string]any{"error": err.Error()}
-			var confirmErr confirmationError
-			if errors.As(err, &confirmErr) {
-				payload["requiresConfirmation"] = true
-				payload["confirmMessage"] = "This MySQL statement can change data, schema, or privileges. Review it before running."
-			}
-			if err := enc.Encode(payload); err != nil {
-				return err
-			}
-			continue
-		}
-		if err := enc.Encode(result); err != nil {
-			return err
-		}
-	}
-}
-
-func executeQueryRequest(parent context.Context, s *Session, req sqldb.QueryRequest) (sqldb.QueryResult, error) {
-	statements := sqldb.SplitStatements(req.Query)
-	if len(statements) == 0 {
-		return sqldb.QueryResult{}, fmt.Errorf("%w: query is empty", plugin.ErrInvalidInput)
-	}
-	if s.opts.ReadOnly {
-		for _, st := range statements {
-			if !sqldb.IsReadOnlyStatement(st) {
-				return sqldb.QueryResult{}, fmt.Errorf("%w: read-only mode blocks write statements", plugin.ErrForbidden)
-			}
-		}
-	}
-	if s.opts.RequireConfirm && !req.Confirm {
-		for _, st := range statements {
-			if sqldb.IsDestructiveStatement(st) {
-				return sqldb.QueryResult{}, confirmationError{message: "statement requires confirmation"}
-			}
-		}
-	}
-	ctx, cancel := context.WithTimeout(parent, s.opts.QueryTimeout)
-	id := req.RequestID
-	if id == "" {
-		id = uuid.NewString()
-	}
-	s.track(id, cancel)
-	defer func() {
-		cancel()
-		s.untrack(id)
-	}()
-	results := make([]sqldb.StatementResult, 0, len(statements))
-	for _, st := range statements {
-		res, err := executeStatement(ctx, s, st)
-		if err != nil {
-			return sqldb.QueryResult{}, err
-		}
-		results = append(results, res)
-	}
-	out := sqldb.QueryResult{Statements: results}
-	if len(results) > 0 {
-		last := results[len(results)-1]
-		out.Columns = last.Columns
-		out.Rows = last.Rows
-		out.RowCount = last.RowCount
-		out.ElapsedMS = last.ElapsedMS
-		out.Statement = last.Statement
-		out.CommandTag = last.CommandTag
-	}
-	return out, nil
-}
-
-func executeStatement(ctx context.Context, s *Session, statement string) (sqldb.StatementResult, error) {
-	start := time.Now()
-	if !statementReturnsRows(statement) {
-		res, err := s.db.ExecContext(ctx, statement)
-		if err != nil {
-			return sqldb.StatementResult{}, mysqlErr(err)
-		}
-		affected, _ := res.RowsAffected()
-		out := sqldb.StatementResult{Statement: statement, RowCount: affected, ElapsedMS: time.Since(start).Milliseconds()}
-		out.CommandTag = sqldb.FirstKeyword(statement)
-		if affected >= 0 {
-			out.CommandTag += " " + strconv.FormatInt(affected, 10)
-		}
-		return out, nil
-	}
-	rows, err := s.db.QueryContext(ctx, statement)
+	database, err := sqldb.OptionalIdentifier(rc.Query().Get("p.database"))
 	if err != nil {
-		return sqldb.StatementResult{}, mysqlErr(err)
+		return err
 	}
+	return sqldb.QueryStream{
+		Syntax:         sqldb.MySQLSyntax,
+		ReadOnly:       s.opts.ReadOnly,
+		RequireConfirm: s.opts.RequireConfirm,
+		ConfirmMessage: "This MySQL statement can change data, schema, or privileges. Review it before running.",
+		Timeout:        s.opts.QueryTimeout,
+		RowLimit:       s.opts.RowLimit,
+		RedactPatterns: s.opts.RedactPatterns,
+		Requests:       s.requests,
+		Open: func(ctx context.Context) (sqldb.QueryConn, error) {
+			return s.openQueryConn(ctx, database)
+		},
+	}.Serve(rc, client)
+}
+
+// queryConn is a dedicated connection pinned to one editor tab, so
+// transactions, USE and session variables persist between runs and never leak
+// into the shared pool.
+type queryConn struct {
+	db     *sql.DB
+	conn   *sql.Conn
+	id     int64
+	admin  *sql.DB
+	broken bool
+}
+
+func (s *Session) openQueryConn(ctx context.Context, database string) (*queryConn, error) {
+	cfg, err := driverConfig(s.opts, s.net)
+	if err != nil {
+		return nil, err
+	}
+	// Cancellation is done with KILL QUERY, which keeps the connection; the
+	// driver's own context handling would close it. The read deadline only
+	// backs that up if the server cannot be reached.
+	cfg.ReadTimeout = s.opts.QueryTimeout + cancelGracePeriod
+	if database != "" {
+		cfg.DBName = database
+	}
+	connector, err := mysqldriver.NewConnector(cfg)
+	if err != nil {
+		return nil, fmt.Errorf("%w: invalid MySQL connection config: %v", plugin.ErrInvalidInput, err)
+	}
+	db := sql.OpenDB(connector)
+	db.SetMaxOpenConns(1)
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		_ = db.Close()
+		return nil, mysqlErr(err)
+	}
+	c := &queryConn{db: db, conn: conn, admin: s.db}
+	setup := []string{}
+	if s.opts.ReadOnly {
+		setup = append(setup, "SET SESSION TRANSACTION READ ONLY")
+	}
+	for _, stmt := range setup {
+		if _, err := conn.ExecContext(ctx, stmt); err != nil {
+			_ = c.Close()
+			return nil, mysqlErr(err)
+		}
+	}
+	if err := conn.QueryRowContext(ctx, "SELECT CONNECTION_ID()").Scan(&c.id); err != nil {
+		_ = c.Close()
+		return nil, mysqlErr(err)
+	}
+	return c, nil
+}
+
+func (c *queryConn) Broken() bool { return c.broken }
+
+func (c *queryConn) Close() error {
+	_ = c.conn.Close()
+	return c.db.Close()
+}
+
+func (c *queryConn) kill() {
+	ctx, cancel := context.WithTimeout(context.Background(), cancelGracePeriod)
+	defer cancel()
+	_, _ = c.admin.ExecContext(ctx, "KILL QUERY "+strconv.FormatInt(c.id, 10))
+}
+
+// Run always uses the query path: whether a statement returns rows is decided
+// by the server's result set, not guessed from its first keyword, so CALL,
+// TABLE and parenthesised SELECTs show their rows.
+func (c *queryConn) Run(ctx context.Context, statement string, limit int) (sqldb.StatementResult, error) {
+	start := time.Now()
+	done := make(chan struct{})
+	killed := make(chan struct{})
+	var once sync.Once
+	stop := func() {
+		once.Do(func() {
+			c.kill()
+			close(killed)
+		})
+	}
+	go func() {
+		select {
+		case <-ctx.Done():
+			stop()
+		case <-done:
+		}
+	}()
+	defer close(done)
+
+	rows, err := c.conn.QueryContext(context.WithoutCancel(ctx), statement)
+	if err != nil {
+		return sqldb.StatementResult{}, c.fail(err)
+	}
+	out := sqldb.StatementResult{Statement: statement, RowLimit: limit}
 	columns, err := rows.Columns()
 	if err != nil {
 		_ = rows.Close()
-		return sqldb.StatementResult{}, mysqlErr(err)
+		return sqldb.StatementResult{}, c.fail(err)
 	}
-	out := sqldb.StatementResult{Statement: statement, Columns: columns}
+	out.Columns = columns
+	out.ColumnTypes = databaseTypes(rows)
+	limitStop := false
 	for rows.Next() {
-		values, err := scanValues(rows, columns)
-		if err != nil {
-			_ = rows.Close()
-			return sqldb.StatementResult{}, mysqlErr(err)
-		}
-		out.Rows = append(out.Rows, values)
-		if len(out.Rows) >= s.opts.RowLimit {
+		if len(out.Rows) >= limit {
+			out.Truncated = true
+			limitStop = true
+			stop()
 			break
 		}
+		values, err := scanTypedValues(rows, columns, out.ColumnTypes)
+		if err != nil {
+			_ = rows.Close()
+			return sqldb.StatementResult{}, c.fail(err)
+		}
+		out.Rows = append(out.Rows, values)
 	}
-	if err := rows.Close(); err != nil {
-		return sqldb.StatementResult{}, mysqlErr(err)
+	closeErr := rows.Close()
+	if err := errors.Join(rows.Err(), closeErr); err != nil && !(limitStop && ctx.Err() == nil && queryInterrupted(err)) {
+		return sqldb.StatementResult{}, c.fail(err)
 	}
-	if err := rows.Err(); err != nil {
-		return sqldb.StatementResult{}, mysqlErr(err)
+	if ctx.Err() != nil {
+		// A killed SLEEP() or a partially read result still ends without an
+		// error; the statement was stopped, so report that.
+		return sqldb.StatementResult{}, ctx.Err()
 	}
-	out.RowCount = int64(len(out.Rows))
-	out.CommandTag = sqldb.FirstKeyword(statement)
-	out.Rows = sqldb.RedactRows(out.Columns, out.Rows, s.opts.RedactPatterns)
+	if len(columns) == 0 {
+		var affected int64
+		if err := c.conn.QueryRowContext(ctx, "SELECT ROW_COUNT()").Scan(&affected); err == nil && affected >= 0 {
+			out.RowCount = affected
+			out.CommandTag = sqldb.FirstKeyword(statement) + " " + strconv.FormatInt(affected, 10)
+		} else {
+			out.CommandTag = sqldb.FirstKeyword(statement)
+		}
+	} else {
+		out.RowCount = int64(len(out.Rows))
+	}
 	out.ElapsedMS = time.Since(start).Milliseconds()
 	return out, nil
 }
 
-func statementReturnsRows(statement string) bool {
-	switch sqldb.FirstKeyword(statement) {
-	case "SELECT", "SHOW", "EXPLAIN", "WITH", "VALUES", "DESCRIBE", "DESC":
-		return true
-	default:
-		return false
+func (c *queryConn) fail(err error) error {
+	if errors.Is(err, driver.ErrBadConn) || errors.Is(err, mysqldriver.ErrInvalidConn) {
+		c.broken = true
 	}
+	return mysqlErr(err)
 }
 
-func queryAuditResult(err error) plugin.AuditResult {
-	if err == nil {
-		return plugin.AuditAllowed
-	}
-	var confirmErr confirmationError
-	if errors.As(err, &confirmErr) {
-		return plugin.AuditDenied
-	}
-	return plugin.AuditError
-}
-
-func statementsRequireReview(statements []string) bool {
-	for _, st := range statements {
-		if sqldb.IsDestructiveStatement(st) {
-			return true
-		}
-	}
-	return false
+// queryInterrupted matches the error MySQL returns for a KILL QUERY.
+func queryInterrupted(err error) bool {
+	var me *mysqldriver.MySQLError
+	return errors.As(err, &me) && me.Number == 1317
 }

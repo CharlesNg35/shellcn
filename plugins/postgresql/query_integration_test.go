@@ -1,0 +1,249 @@
+package postgresql
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/charlesng35/shellcn/plugins/shared/sqldb"
+	"github.com/charlesng35/shellcn/sdk/plugin"
+	"github.com/charlesng35/shellcn/sdk/plugintest"
+)
+
+func connectIntegration(ctx context.Context, t *testing.T, cfg map[string]any, overrides map[string]any) *Session {
+	t.Helper()
+	merged := map[string]any{}
+	for k, v := range cfg {
+		merged[k] = v
+	}
+	for k, v := range overrides {
+		merged[k] = v
+	}
+	sess, err := connect(ctx, plugin.ConnectConfig{Config: merged, Net: plugintest.DirectTransport()})
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	t.Cleanup(func() { _ = sess.Close() })
+	return sess.(*Session)
+}
+
+func openEditor(ctx context.Context, t *testing.T, s *Session) *plugintest.StreamClient {
+	t.Helper()
+	rc := plugin.NewRequestContext(ctx, plugin.User{ID: "u1"}, s, nil, nil, nil)
+	return plugintest.OpenStream(t, rc, queryStream)
+}
+
+func runEditorQuery(ctx context.Context, t *testing.T, s *Session, requestID, query string) map[string]any {
+	t.Helper()
+	frame := openEditor(ctx, t, s).Request(sqldb.QueryRequest{Query: query, RequestID: requestID, Confirm: true})
+	if frame["error"] != nil {
+		t.Fatalf("query %q: %v", query, frame["error"])
+	}
+	return frame
+}
+
+func mustRun(t *testing.T, editor *plugintest.StreamClient, query string) map[string]any {
+	t.Helper()
+	frame := editor.Request(sqldb.QueryRequest{Query: query, Confirm: true})
+	if frame["error"] != nil {
+		t.Fatalf("query %q: %v", query, frame["error"])
+	}
+	return frame
+}
+
+func firstCell(frame map[string]any) any {
+	return frame["rows"].([]any)[0].([]any)[0]
+}
+
+func activeQueries(ctx context.Context, t *testing.T, s *Session, marker string) int {
+	t.Helper()
+	pool, err := s.poolFor(ctx, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity WHERE state = 'active' AND query LIKE '%' || $1 || '%' AND pid <> pg_backend_pid()`, marker).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func waitNoActive(ctx context.Context, t *testing.T, s *Session, marker string) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for activeQueries(ctx, t, s, marker) > 0 {
+		if time.Now().After(deadline) {
+			t.Fatalf("query %q is still running on the server", marker)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+func TestPostgreSQLQueryEditorIntegration(t *testing.T) {
+	if os.Getenv("SHELLCN_POSTGRESQL_INTEGRATION") != "1" {
+		t.Skip("set SHELLCN_POSTGRESQL_INTEGRATION=1 to run against PostgreSQL")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	cfg := integrationConfig(ctx, t)
+	s := connectIntegration(ctx, t, cfg, map[string]any{"read_only": false, "require_destructive_confirmation": true, "row_limit": 50, "query_timeout": "20s"})
+	suffix := fmt.Sprint(time.Now().UnixNano())
+	table := "it_edge_" + suffix
+	mustRun(t, openEditor(ctx, t, s), fmt.Sprintf(`CREATE TABLE public.%s (id bigint PRIMARY KEY, exact numeric(30,10), span interval, pt point, uid uuid, day date, at timestamptz, flag boolean, doc jsonb, label text);
+INSERT INTO public.%[1]s VALUES
+ (9007199254740993, 12345678901234567890.0123456789, '1 day 02:03:04', '(1.5,-2.25)', 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11', '2026-01-01', '2026-03-29 01:30:00+00', NULL, '{"n": 9007199254740993}', 'target'),
+ (9007199254740992, 1, '0', '(0,0)', NULL, 'infinity', NULL, false, NULL, 'neighbour');`, table))
+	t.Cleanup(func() {
+		pool, _ := s.poolFor(context.Background(), "")
+		_, _ = pool.Exec(context.Background(), "DROP TABLE IF EXISTS public."+table)
+	})
+
+	t.Run("exact values and column types", func(t *testing.T) {
+		frame := runEditorQuery(ctx, t, s, "", "SELECT * FROM public."+table+" ORDER BY id DESC")
+		row := frame["rows"].([]any)[0].([]any)
+		want := []any{"9007199254740993", "12345678901234567890.0123456789", "1 day 02:03:04", "(1.5,-2.25)", "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11", "2026-01-01", nil, nil, nil, "target"}
+		for i, w := range want {
+			if w != nil && row[i] != w {
+				t.Errorf("column %d = %#v, want %#v", i, row[i], w)
+			}
+		}
+		if row[7] != nil {
+			t.Errorf("NULL boolean = %#v, want null", row[7])
+		}
+		if at, _ := row[6].(string); !strings.HasPrefix(at, "2026-03-29 01:30:00") || !strings.Contains(at, "+") {
+			t.Errorf("timestamptz = %#v, want server text with offset", row[6])
+		}
+		types := fmt.Sprint(frame["columnTypes"])
+		for _, typ := range []string{"int8", "numeric", "interval", "point", "uuid", "date", "timestamptz", "bool", "jsonb", "text"} {
+			if !strings.Contains(types, typ) {
+				t.Errorf("columnTypes %s missing %s", types, typ)
+			}
+		}
+	})
+
+	t.Run("grid row key targets the exact bigint row", func(t *testing.T) {
+		params := map[string]string{"schema": "public", "table": table}
+		res, err := tableRows(plugin.NewRequestContext(ctx, plugin.User{}, s, params, nil, nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var key map[string]any
+		for _, r := range res.(plugin.Page[plugin.TableRow]).Items {
+			if r["label"] == "target" {
+				key = r["_key"].(map[string]any)
+				if r["day"] != "2026-01-01" || r["exact"] != "12345678901234567890.0123456789" {
+					t.Fatalf("grid values are not exact: %#v", r)
+				}
+			}
+		}
+		if key["id"] != "9007199254740993" {
+			t.Fatalf("_key = %#v, want exact string id", key)
+		}
+		if _, err := updateRow(rowMutationRC(ctx, s, params, map[string]any{"key": key, "values": map[string]any{"label": "edited", "exact": "0.0000000001"}})); err != nil {
+			t.Fatalf("update: %v", err)
+		}
+		frame := runEditorQuery(ctx, t, s, "", "SELECT id::text, label, exact::text FROM public."+table+" ORDER BY id")
+		rows := fmt.Sprint(frame["rows"])
+		if rows != "[[9007199254740992 neighbour 1.0000000000] [9007199254740993 edited 0.0000000001]]" {
+			t.Fatalf("rows after edit = %s", rows)
+		}
+		if _, err := deleteRow(rowMutationRC(ctx, s, params, map[string]any{"key": key})); err != nil {
+			t.Fatalf("delete: %v", err)
+		}
+		if got := fmt.Sprint(runEditorQuery(ctx, t, s, "", "SELECT id::text FROM public."+table)["rows"]); got != "[[9007199254740992]]" {
+			t.Fatalf("rows after delete = %s", got)
+		}
+	})
+
+	t.Run("one tab keeps one connection", func(t *testing.T) {
+		editor := openEditor(ctx, t, s)
+		pid := firstCell(mustRun(t, editor, "SELECT pg_backend_pid()"))
+		mustRun(t, editor, "CREATE TEMP TABLE it_tmp(a int); INSERT INTO it_tmp VALUES (1)")
+		if got := firstCell(mustRun(t, editor, "SELECT count(*) FROM it_tmp")); got != float64(1) {
+			t.Fatalf("temp table not visible on the same tab: %v", got)
+		}
+		mustRun(t, editor, "SET application_name = 'tab-a'")
+		if got := firstCell(mustRun(t, editor, "SHOW application_name")); got != "tab-a" {
+			t.Fatalf("SET did not persist: %v", got)
+		}
+		mustRun(t, editor, "BEGIN; UPDATE public."+table+" SET label = 'in-tx'")
+		if got := firstCell(runEditorQuery(ctx, t, s, "", "SELECT label FROM public."+table+" LIMIT 1")); got == "in-tx" {
+			t.Fatal("uncommitted update leaked to another tab")
+		}
+		mustRun(t, editor, "ROLLBACK")
+		if got := firstCell(mustRun(t, editor, "SELECT label FROM public."+table+" LIMIT 1")); got == "in-tx" {
+			t.Fatal("ROLLBACK did not undo the update")
+		}
+		if got := firstCell(mustRun(t, editor, "SELECT pg_backend_pid()")); got != pid {
+			t.Fatalf("tab moved from backend %v to %v", pid, got)
+		}
+		other := openEditor(ctx, t, s)
+		if got := firstCell(mustRun(t, other, "SHOW application_name")); got == "tab-a" {
+			t.Fatal("session setting leaked into another tab")
+		}
+	})
+
+	t.Run("cancel stops the statement on the server", func(t *testing.T) {
+		editor := openEditor(ctx, t, s)
+		pid := firstCell(mustRun(t, editor, "SELECT pg_backend_pid()"))
+		editor.Send(sqldb.QueryRequest{Query: "SELECT pg_sleep(60) /* it-cancel */", RequestID: "r-cancel"})
+		deadline := time.Now().Add(5 * time.Second)
+		for activeQueries(ctx, t, s, "it-cancel") == 0 {
+			if time.Now().After(deadline) {
+				t.Fatal("query never started")
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		if !s.requests.Cancel("r-cancel") {
+			t.Fatal("request not tracked")
+		}
+		frame := editor.Next()
+		if frame["requestId"] != "r-cancel" || !strings.Contains(fmt.Sprint(frame["error"]), "cancelled") {
+			t.Fatalf("frame = %#v", frame)
+		}
+		waitNoActive(ctx, t, s, "it-cancel")
+		if got := firstCell(mustRun(t, editor, "SELECT pg_backend_pid()")); got != pid {
+			t.Fatalf("cancel dropped the tab connection: %v -> %v", pid, got)
+		}
+	})
+
+	t.Run("timeout stops the statement on the server", func(t *testing.T) {
+		short := connectIntegration(ctx, t, cfg, map[string]any{"read_only": false, "query_timeout": "1s"})
+		frame := openEditor(ctx, t, short).Request(sqldb.QueryRequest{Query: "SELECT pg_sleep(60) /* it-timeout */"})
+		if !strings.Contains(fmt.Sprint(frame["error"]), "timed out") {
+			t.Fatalf("frame = %#v", frame)
+		}
+		waitNoActive(ctx, t, s, "it-timeout")
+	})
+
+	t.Run("row limit stops the transfer", func(t *testing.T) {
+		start := time.Now()
+		frame := runEditorQuery(ctx, t, s, "", "SELECT g, pg_sleep(0.01) FROM generate_series(1, 100000) g /* it-limit */")
+		if frame["truncated"] != true || len(frame["rows"].([]any)) != 50 || frame["rowLimit"] != float64(50) {
+			t.Fatalf("truncated=%v rows=%d rowLimit=%v", frame["truncated"], len(frame["rows"].([]any)), frame["rowLimit"])
+		}
+		if elapsed := time.Since(start); elapsed > 10*time.Second {
+			t.Fatalf("row limit drained the result: %s", elapsed)
+		}
+		waitNoActive(ctx, t, s, "it-limit")
+	})
+
+	t.Run("read-only mode is enforced by the server too", func(t *testing.T) {
+		ro := connectIntegration(ctx, t, cfg, map[string]any{"read_only": true})
+		frame := openEditor(ctx, t, ro).Request(sqldb.QueryRequest{Query: "WITH d AS (DELETE FROM public." + table + " RETURNING *) SELECT * FROM d"})
+		if !strings.Contains(fmt.Sprint(frame["error"]), "read-only") {
+			t.Fatalf("frame = %#v", frame)
+		}
+		conn, err := ro.openQueryConn(ctx, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = conn.Close() }()
+		if _, err := conn.Run(ctx, "DELETE FROM public."+table, 10); err == nil || !strings.Contains(err.Error(), "read-only transaction") {
+			t.Fatalf("server accepted a write in read-only mode: %v", err)
+		}
+	})
+}

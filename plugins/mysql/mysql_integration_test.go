@@ -126,12 +126,9 @@ CREATE TABLE IF NOT EXISTS shellcn_people (
 		t.Fatalf("filter 'zzz-nomatch' should match 0 rows, got %#v", missed.(plugin.Page[plugin.TableRow]).Items)
 	}
 
-	result, err := executeQueryRequest(ctx, s, sqldb.QueryRequest{Query: `SELECT name, access_token FROM shellcn_people`})
-	if err != nil {
-		t.Fatalf("query: %v", err)
-	}
-	if len(result.Rows) != 1 || result.Rows[0][1] != sqldb.RedactedValue {
-		t.Fatalf("expected redacted query result, got %#v", result.Rows)
+	result := runEditorQuery(ctx, t, s, `SELECT name, access_token FROM shellcn_people`)
+	if len(result["rows"].([]any)) != 1 || result["rows"].([]any)[0].([]any)[1] != sqldb.RedactedValue {
+		t.Fatalf("expected redacted query result, got %#v", result["rows"])
 	}
 
 	// Editable data grid: rows carry _key from the primary key.

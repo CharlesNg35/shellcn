@@ -97,12 +97,9 @@ INSERT INTO public.shellcn_people (name, password) VALUES ('alice', 'secret-pass
 		t.Fatalf("expected redacted table data, got %#v", page.Items)
 	}
 
-	result, err := executeQueryRequest(ctx, s, pool, sqldb.QueryRequest{Query: `SELECT name, password FROM public.shellcn_people`})
-	if err != nil {
-		t.Fatalf("query: %v", err)
-	}
-	if len(result.Rows) != 1 || result.Rows[0][1] != sqldb.RedactedValue {
-		t.Fatalf("expected redacted query result, got %#v", result.Rows)
+	result := runEditorQuery(ctx, t, s, "", `SELECT name, password FROM public.shellcn_people`)
+	if len(result["rows"].([]any)) != 1 || result["rows"].([]any)[0].([]any)[1] != sqldb.RedactedValue {
+		t.Fatalf("expected redacted query result, got %#v", result["rows"])
 	}
 
 	// Editable data grid: rows carry _key from the primary key.

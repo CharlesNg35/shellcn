@@ -1,0 +1,267 @@
+package sqldb
+
+import "strings"
+
+// SplitStatements splits a script into statements on top-level terminators,
+// ignoring semicolons inside strings, quoted identifiers, comments,
+// PostgreSQL dollar-quoted bodies and MySQL BEGIN…END compound bodies. MySQL
+// DELIMITER lines are honoured the way the mysql client does.
+// Comment-only fragments are dropped.
+func SplitStatements(syntax Syntax, script string) []string {
+	tokens := tokenize(syntax, script)
+	var out []string
+	delimiter := ";"
+	start := 0
+	var stmt []token
+	depth := 0
+	flush := func(end int) {
+		if hasSignificant(stmt) {
+			out = append(out, strings.TrimSpace(script[start:end]))
+		}
+		stmt = stmt[:0]
+		depth = 0
+	}
+	for i := 0; i < len(tokens); i++ {
+		tok := tokens[i]
+		if syntax == MySQLSyntax && tok.kind == tokWord && tok.upper() == "DELIMITER" && !hasSignificant(stmt) {
+			lineEnd := strings.IndexByte(script[tok.end:], '\n')
+			if lineEnd < 0 {
+				lineEnd = len(script) - tok.end
+			}
+			if d := strings.TrimSpace(script[tok.end : tok.end+lineEnd]); d != "" {
+				delimiter = d
+			}
+			stop := tok.end + lineEnd
+			for i+1 < len(tokens) && tokens[i+1].start < stop {
+				i++
+			}
+			start = stop
+			stmt = stmt[:0]
+			continue
+		}
+		if !tok.significant() {
+			stmt = append(stmt, tok)
+			continue
+		}
+		if delimiter != ";" && strings.HasPrefix(script[tok.start:], delimiter) {
+			flush(tok.start)
+			stop := tok.start + len(delimiter)
+			for i+1 < len(tokens) && tokens[i+1].start < stop {
+				i++
+			}
+			start = stop
+			continue
+		}
+		if delimiter == ";" && tok.kind == tokPunct && tok.text == ";" && depth == 0 {
+			flush(tok.start)
+			start = tok.end
+			continue
+		}
+		if syntax == MySQLSyntax && delimiter == ";" && tok.kind == tokWord {
+			depth = compoundDepth(stmt, tokens[i+1:], tok, depth)
+		}
+		stmt = append(stmt, tok)
+	}
+	flush(len(script))
+	return out
+}
+
+var compoundOpeners = map[string]bool{"IF": true, "LOOP": true, "WHILE": true, "REPEAT": true, "CASE": true}
+
+// compoundDepth tracks BEGIN…END nesting inside MySQL stored-program bodies so
+// their inner semicolons do not end the CREATE statement.
+func compoundDepth(stmt, rest []token, tok token, depth int) int {
+	if !definesStoredProgram(stmt) {
+		return depth
+	}
+	word := tok.upper()
+	prev := lastSignificant(stmt)
+	next := firstSignificant(rest)
+	switch {
+	case word == "BEGIN":
+		if next.upper() != "WORK" && next.text != ";" {
+			return depth + 1
+		}
+	case word == "END" && depth > 0:
+		return depth - 1
+	case depth > 0 && compoundOpeners[word] && prev.upper() != "END" && next.text != "(":
+		return depth + 1
+	}
+	return depth
+}
+
+func definesStoredProgram(stmt []token) bool {
+	words := 0
+	for _, t := range stmt {
+		if !t.significant() {
+			continue
+		}
+		w := t.upper()
+		if words == 0 && w != "CREATE" {
+			return false
+		}
+		switch w {
+		case "PROCEDURE", "FUNCTION", "TRIGGER", "EVENT":
+			return true
+		}
+		if words++; words > 8 {
+			return false
+		}
+	}
+	return false
+}
+
+func hasSignificant(tokens []token) bool {
+	for _, t := range tokens {
+		if t.significant() {
+			return true
+		}
+	}
+	return false
+}
+
+func lastSignificant(tokens []token) token {
+	for i := len(tokens) - 1; i >= 0; i-- {
+		if tokens[i].significant() {
+			return tokens[i]
+		}
+	}
+	return token{}
+}
+
+func firstSignificant(tokens []token) token {
+	for _, t := range tokens {
+		if t.significant() {
+			return t
+		}
+	}
+	return token{}
+}
+
+// StatementClass is the safety classification of one statement.
+//
+// ReadOnly statements may run in read-only mode. Destructive statements need an
+// explicit confirmation before they run. Anything not recognised is treated as
+// a write that needs confirmation.
+type StatementClass struct {
+	Keyword     string
+	ReadOnly    bool
+	Destructive bool
+}
+
+var readOnlyLeads = map[string]bool{
+	"SELECT": true, "SHOW": true, "EXPLAIN": true, "WITH": true, "VALUES": true,
+	"TABLE": true, "DESCRIBE": true, "DESC": true,
+}
+
+var transactionLeads = map[string]bool{
+	"BEGIN": true, "START": true, "COMMIT": true, "END": true, "ROLLBACK": true,
+	"SAVEPOINT": true, "RELEASE": true, "ABORT": true,
+}
+
+var sessionLeads = map[string]bool{"SET": true, "RESET": true, "USE": true, "DISCARD": true}
+
+// writeWords make any statement a write, wherever they appear outside strings
+// and comments (CTE bodies, EXPLAIN ANALYZE targets, SELECT … INTO).
+var writeWords = map[string]bool{
+	"INSERT": true, "UPDATE": true, "DELETE": true, "MERGE": true, "UPSERT": true,
+	"TRUNCATE": true, "DROP": true, "ALTER": true, "CREATE": true, "GRANT": true,
+	"REVOKE": true, "INTO": true, "OUTFILE": true, "DUMPFILE": true,
+}
+
+// sideEffectFunctions change state even when called from a SELECT.
+var sideEffectFunctions = map[string]bool{
+	"NEXTVAL": true, "SETVAL": true, "SET_CONFIG": true, "PG_TERMINATE_BACKEND": true,
+	"PG_CANCEL_BACKEND": true, "PG_RELOAD_CONF": true, "PG_ROTATE_LOGFILE": true,
+	"LO_IMPORT": true, "LO_EXPORT": true, "LO_UNLINK": true, "LO_CREATE": true,
+	"LO_PUT": true, "LO_FROM_BYTEA": true, "DBLINK_EXEC": true, "DBLINK": true,
+	"PG_ADVISORY_LOCK": true, "PG_ADVISORY_XACT_LOCK": true, "PG_FILE_WRITE": true,
+	"PG_READ_FILE": true, "PG_READ_BINARY_FILE": true, "PG_SWITCH_WAL": true,
+	"PG_CREATE_RESTORE_POINT": true, "PG_CREATE_LOGICAL_REPLICATION_SLOT": true,
+	"PG_DROP_REPLICATION_SLOT": true, "TXID_CURRENT": true, "PG_CURRENT_XACT_ID": true,
+	"GET_LOCK": true, "RELEASE_LOCK": true, "RELEASE_ALL_LOCKS": true, "LOAD_FILE": true,
+}
+
+// Classify reports whether a statement is read-only and whether it needs
+// confirmation. It works on tokens, so comments, string contents and quoted
+// identifiers never influence the result, and every keyword of the statement
+// is inspected, not only the first.
+func Classify(syntax Syntax, statement string) StatementClass {
+	var words []token
+	var all []token
+	for _, t := range tokenize(syntax, statement) {
+		if t.significant() {
+			all = append(all, t)
+			if t.kind == tokWord {
+				words = append(words, t)
+			}
+		}
+	}
+	if len(words) == 0 {
+		return StatementClass{ReadOnly: len(all) == 0}
+	}
+	lead := words[0].upper()
+	class := StatementClass{Keyword: lead}
+	writes := false
+	for i, t := range all {
+		if t.kind != tokWord {
+			continue
+		}
+		w := t.upper()
+		if writeWords[w] && !isFunctionCall(all, i) {
+			writes = true
+		}
+		if sideEffectFunctions[w] && isFunctionCall(all, i) {
+			writes = true
+		}
+		if (w == "GLOBAL" || w == "PERSIST" || w == "PERSIST_ONLY" || w == "PASSWORD") && sessionLeads[lead] {
+			writes = true
+		}
+	}
+	switch {
+	case readOnlyLeads[lead]:
+		class.ReadOnly = !writes
+		class.Destructive = writes
+	case transactionLeads[lead]:
+		class.ReadOnly = !writes && !hasWord(words, "WRITE")
+		class.Destructive = writes
+	case sessionLeads[lead]:
+		class.Destructive = writes
+	default:
+		class.Destructive = true
+	}
+	return class
+}
+
+func isFunctionCall(tokens []token, i int) bool {
+	return i+1 < len(tokens) && tokens[i+1].kind == tokPunct && tokens[i+1].text == "("
+}
+
+func hasWord(words []token, want string) bool {
+	for _, w := range words {
+		if w.upper() == want {
+			return true
+		}
+	}
+	return false
+}
+
+// StatementsReadOnly reports whether every statement may run in read-only mode.
+func StatementsReadOnly(syntax Syntax, statements []string) bool {
+	for _, st := range statements {
+		if !Classify(syntax, st).ReadOnly {
+			return false
+		}
+	}
+	return true
+}
+
+// StatementsNeedConfirmation reports whether any statement is destructive.
+func StatementsNeedConfirmation(syntax Syntax, statements []string) bool {
+	for _, st := range statements {
+		if Classify(syntax, st).Destructive {
+			return true
+		}
+	}
+	return false
+}
