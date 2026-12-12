@@ -164,6 +164,7 @@ export function useTerminalSearch(
     slow.value = false;
     if (options.value.regex && query.value && !invalid.value) {
       generation += 1;
+      probing.value = true;
       void findAfterTyping();
       return;
     }

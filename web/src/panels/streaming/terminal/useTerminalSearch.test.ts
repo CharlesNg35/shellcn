@@ -96,6 +96,8 @@ describe("terminal search", () => {
       await vi.advanceTimersByTimeAsync(50);
     }
     expect(probe).not.toHaveBeenCalled();
+    // The last count no longer applies while the search waits.
+    expect(search.probing.value).toBe(true);
 
     await vi.advanceTimersByTimeAsync(400);
     await flushPromises();
