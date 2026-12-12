@@ -13,7 +13,20 @@ type FieldProbe struct {
 	ConfirmLabel string `json:"confirmLabel,omitempty"`
 	// Requires lists the config keys that must be filled before probing.
 	Requires []string `json:"requires,omitempty"`
+	// Target lists the non-secret config keys naming the probed endpoint (e.g.
+	// host and port). The core records them in the audit log of every probe.
+	Target []string `json:"target,omitempty"`
 }
+
+// ProbeMatch is the plugin's verdict on how the probed value relates to the
+// value the field currently holds, compared by identity rather than text.
+type ProbeMatch string
+
+const (
+	ProbeMatchNew     ProbeMatch = "new"
+	ProbeMatchSame    ProbeMatch = "same"
+	ProbeMatchChanged ProbeMatch = "changed"
+)
 
 // ProbeDetail is one labeled fact shown to the user for review.
 type ProbeDetail struct {
@@ -27,9 +40,11 @@ type ProbeResult struct {
 	Value   any           `json:"value"`
 	Summary string        `json:"summary,omitempty"`
 	Details []ProbeDetail `json:"details,omitempty"`
+	Match   ProbeMatch    `json:"match,omitempty"`
 }
 
-// ProbeRequest carries the non-secret config the user has entered so far and
+// ProbeRequest carries the non-secret config the user has entered so far
+// (including the field's current value, so the plugin can report Match) and
 // the core-built transport for the chosen mode.
 type ProbeRequest struct {
 	Field  string

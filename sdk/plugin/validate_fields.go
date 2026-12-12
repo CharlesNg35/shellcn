@@ -75,10 +75,10 @@ func portablePattern(pattern string) error {
 // validateProbes checks that every probe's prerequisites are declared config
 // fields; whether the plugin implements ConfigProber is checked at registration.
 func validateProbes(schema Schema, add func(string, ...any)) {
-	keys := map[string]bool{}
+	keys := map[string]Field{}
 	for _, g := range schema.Groups {
 		for _, f := range g.Fields {
-			keys[f.Key] = true
+			keys[f.Key] = f
 		}
 	}
 	for _, g := range schema.Groups {
@@ -87,8 +87,20 @@ func validateProbes(schema Schema, add func(string, ...any)) {
 				continue
 			}
 			for _, req := range f.Probe.Requires {
-				if !keys[req] {
+				if _, ok := keys[req]; !ok {
 					add("config: field %q probe requires unknown field %q", f.Key, req)
+				}
+			}
+			if len(f.Probe.Target) == 0 {
+				add("config: field %q probe must declare the target fields to audit", f.Key)
+			}
+			for _, key := range f.Probe.Target {
+				target, ok := keys[key]
+				switch {
+				case !ok:
+					add("config: field %q probe target references unknown field %q", f.Key, key)
+				case target.Secret || target.Type == FieldPassword || target.Type == FieldCredentialRef:
+					add("config: field %q probe target %q is secret and cannot be audited", f.Key, key)
 				}
 			}
 		}

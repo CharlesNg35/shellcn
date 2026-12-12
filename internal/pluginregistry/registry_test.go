@@ -383,7 +383,7 @@ func TestRegisterRequiresProberForFieldProbe(t *testing.T) {
 	m, routes := sampleManifest()
 	m.Config.Groups = append(m.Config.Groups, plugin.Group{Name: "Probe", Fields: []plugin.Field{{
 		Key: "fingerprint", Label: "Fingerprint", Type: plugin.FieldText,
-		Probe: &plugin.FieldProbe{Label: "Fetch"},
+		Probe: &plugin.FieldProbe{Label: "Fetch", Target: []string{"fingerprint"}},
 	}}})
 	err := New().Register(&stubPlugin{manifest: m, routes: routes})
 	if err == nil || !contains(err.Error(), "ConfigProber") {

@@ -91,6 +91,7 @@ type Server struct {
 	deps         Deps
 	router       chi.Router
 	loginLimiter *rateLimiter
+	probeLimiter *rateLimiter
 	chat         *ai.Service
 	aiTurns      *aiTurnRegistry
 	shuttingDown atomic.Bool
@@ -111,7 +112,7 @@ func New(d Deps) *Server {
 	}
 	// ~5 login attempts/min per IP with a small burst — generous for humans,
 	// punishing for online password guessing.
-	s := &Server{deps: d, loginLimiter: newRateLimiter(rate.Every(12*time.Second), 5), aiTurns: newAITurnRegistry()}
+	s := &Server{deps: d, loginLimiter: newRateLimiter(rate.Every(12*time.Second), 5), probeLimiter: newRateLimiter(rate.Every(6*time.Second), 10), aiTurns: newAITurnRegistry()}
 
 	// Build chat here because it calls back into the server route invoker.
 	if d.AI != nil {
