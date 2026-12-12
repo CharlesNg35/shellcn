@@ -435,7 +435,11 @@ describe("TablePanel", () => {
       .find((b) => b.text() === "Run")!
       .trigger("click");
     await flushPromises();
-    bodyButton("Confirm")!.click();
+    (
+      [...document.body.querySelectorAll('[role="dialog"] button')].find(
+        (b) => b.textContent?.trim() === "Run",
+      ) as HTMLButtonElement
+    ).click();
     await flushPromises();
 
     expect(calls.some((url) => url.includes("p.id=s1"))).toBe(true);
