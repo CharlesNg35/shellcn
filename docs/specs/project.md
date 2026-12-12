@@ -494,25 +494,37 @@ editor stream, and each stream then closes its connection. A closed session refu
 new connections. This covers disconnect, a config or credential change, and a
 read-only toggle. Result and error frames carry `inTransaction` when the tab left a
 transaction open; MySQL also counts statements run with autocommit off and XA
-transactions, and clears the flag after a deadlock rollback. The editor then shows
+transactions, and clears the flag after a deadlock rollback. After `XA PREPARE`
+frames also carry `transactionPrepared`: that transaction survives the session, and
+the editor says so instead of promising a rollback. The editor then shows
 an "Open transaction" tag and registers a close guard (below). It also warns when
 its stream drops (the server rolls the transaction back), and its stream is pinned
 in the live budget while the transaction is open. In read-only mode, PostgreSQL runs each statement inside its own
 `BEGIN READ ONLY … ROLLBACK`, then releases session advisory locks, and rejects
-transaction-control statements. The row limit stops a read on the server: inside
-the tab's own read-only transaction directly, and inside a user transaction under
-a savepoint. A writing statement is never stopped. Cancel routes need the
+transaction-control statements. The read-only deny-list of side-effect functions
+(including functions that run a query given as a string, such as `query_to_xml`) is
+best effort: a database role without those privileges is the real guarantee. The
+row limit stops a statement on the server only where the server guarantees that it
+wrote nothing: PostgreSQL's per-statement read-only transaction and a MySQL session
+in read-only mode. Elsewhere the remaining rows are drained and discarded, because a
+function or procedure the statement calls may still write. A malformed request
+frame is answered with an error frame. Closing the session closes the client, so a
+stream blocked writing to a stalled peer ends promptly. Cancel routes need the
 `requestId` of the request to stop.
 
 *Close guards.* Every closable host of a connection carries a close scope: a
 workbench view, dock item, dock dialog or top-level tab. Any panel inside can call
 `useCloseGuard(() => reason)`, where the reason is a message, `true` for plain
-unsaved changes, or nothing while closing is harmless. Every close path consults
-the guards:
+unsaved changes, or nothing while closing is harmless. The query editor registers
+only an open transaction; unsaved query text does not hold its tab. Every close
+path consults the guards:
 - Closing a tab or dialog asks first ("Close this tab?"). `useCloseConfirm` resolves
   whether it closed.
 - Disconnecting asks first ("Disconnect with unsaved work?") and lists the reasons
   of every host of the connection.
+- Signing out asks first ("Sign out with unsaved work?") and lists the reasons
+  across all connections.
+- Opening a dock dialog over a guarded one asks first.
 - The workbench tab cap never closes a guarded view, and a guarded preview tab is
   kept as a regular tab instead of being replaced.
 - The live-session LRU never evicts a connection session that holds a guard.
