@@ -57,7 +57,7 @@ func TestFlagParsesTheSameValuesEverywhere(t *testing.T) {
 type hidingFS struct{ *memFS }
 
 func (h hidingFS) Filesystem() (Client, error) { return h, nil }
-func (hidingFS) MayHideLinks() bool          { return true }
+func (hidingFS) MayHideLinks() bool            { return true }
 
 func TestRecursiveDeleteOnlyRemovesEmptyFoldersWhereLinksMayBeHidden(t *testing.T) {
 	h := hidingFS{newMemFS()}

@@ -78,7 +78,9 @@ export function useFileMutations(options: FileMutationsOptions) {
   function deleteEntry(routeId: string, entry: FileEntry) {
     if (!deletable(entry.path, options.cwd())) {
       return Promise.reject(
-        new Error(`Can't delete ${entry.path.trim() || "an unnamed entry"} from here.`),
+        new Error(
+          `Can't delete ${entry.path.trim() || "an unnamed entry"} from here.`,
+        ),
       );
     }
     const params = routes.params(entry.path);
