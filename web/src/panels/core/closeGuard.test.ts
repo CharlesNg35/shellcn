@@ -3,7 +3,7 @@ import { defineComponent, h, nextTick, ref } from "vue";
 import { enableAutoUnmount, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import {
-  provideCloseScope,
+  closeScopeKey,
   useCloseConfirm,
   useCloseGuard,
   useCloseGuardsStore,
@@ -16,19 +16,24 @@ const reason = ref<string | null>(null);
 const Guarded = defineComponent({
   setup() {
     useCloseGuard(() => reason.value);
-    return () => h("div");
+    const confirmClose = useCloseConfirm();
+    return { confirmClose };
   },
+  render: () => h("div"),
 });
 
-function host(scope: string, show = true) {
-  return defineComponent({
-    setup() {
-      provideCloseScope(() => scope);
-      const confirmClose = useCloseConfirm();
-      return { confirmClose };
-    },
-    render: () => (show ? h(Guarded) : h("div")),
+type ConfirmClose = (scope: string, close: () => void) => void;
+
+function mountIn(scope: string | null) {
+  return mount(Guarded, {
+    global: scope
+      ? { provide: { [closeScopeKey as symbol]: () => scope } }
+      : {},
   });
+}
+
+function confirmCloseOf(w: ReturnType<typeof mountIn>): ConfirmClose {
+  return (w.vm as unknown as { confirmClose: ConfirmClose }).confirmClose;
 }
 
 enableAutoUnmount(afterEach);
@@ -41,26 +46,21 @@ describe("close guards", () => {
   });
 
   it("closes at once when nothing in the tab objects", () => {
-    const w = mount(host("dock:c1:a"));
     const close = vi.fn();
-    (
-      w.vm as unknown as { confirmClose: (s: string, f: () => void) => void }
-    ).confirmClose("dock:c1:a", close);
+    confirmCloseOf(mountIn("dock:c1:a"))("dock:c1:a", close);
     expect(close).toHaveBeenCalled();
     expect(require).not.toHaveBeenCalled();
   });
 
   it("asks before closing a tab whose panel objects, and only then closes", async () => {
-    const w = mount(host("dock:c1:a"));
+    const w = mountIn("dock:c1:a");
     reason.value = "An open transaction is rolled back.";
     await nextTick();
     expect(useCloseGuardsStore().reasonsFor("dock:c1:a")).toEqual([
       "An open transaction is rolled back.",
     ]);
     const close = vi.fn();
-    (
-      w.vm as unknown as { confirmClose: (s: string, f: () => void) => void }
-    ).confirmClose("dock:c1:a", close);
+    confirmCloseOf(w)("dock:c1:a", close);
     expect(close).not.toHaveBeenCalled();
     expect(require).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -71,9 +71,9 @@ describe("close guards", () => {
     expect(close).toHaveBeenCalled();
   });
 
-  it("drops a panel's objection when it unmounts or no longer objects", async () => {
+  it("drops a panel's objection when it no longer objects or unmounts", async () => {
     reason.value = "Unsaved changes.";
-    const w = mount(host("view:c1:x"));
+    const w = mountIn("view:c1:x");
     await nextTick();
     const store = useCloseGuardsStore();
     expect(store.reasonsFor("view:c1:x")).toHaveLength(1);
@@ -88,7 +88,7 @@ describe("close guards", () => {
 
   it("is inert outside a closable tab", async () => {
     reason.value = "Unsaved changes.";
-    mount(Guarded);
+    mountIn(null);
     await nextTick();
     expect(useCloseGuardsStore().reasons).toEqual({});
   });
