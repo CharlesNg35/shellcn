@@ -119,6 +119,11 @@ jobs:
           name: blob-report-${{ matrix.profile }}-${{ matrix.shard }}
           path: web/blob-report/
           retention-days: 3
+          # The blob report is already a zip. Deflating it again can copy its
+          # data descriptor through verbatim at an offset matching its size,
+          # which the report job's streaming unzip takes for the outer
+          # archive's own descriptor and cuts the download short.
+          compression-level: 0
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

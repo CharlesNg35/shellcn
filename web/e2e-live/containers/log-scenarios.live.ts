@@ -17,7 +17,10 @@ import {
 const firstLine = (page: Parameters<typeof main>[0]) =>
   logViewport(page).locator('[data-test="log-line"]').first();
 
-test.use({ video: { mode: "on", size: { width: 1280, height: 720 } } });
+// Recordings are for reviewing a run by eye; CI keeps only failures' videos.
+if (process.env.LIVE_VIDEO === "on") {
+  test.use({ video: { mode: "on", size: { width: 1280, height: 720 } } });
+}
 
 test.describe("log scenarios", () => {
   test.beforeAll(() => {
