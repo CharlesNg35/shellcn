@@ -78,3 +78,53 @@ test("splitting keeps running panes and closing a pane ends only its shell", asy
     remaining.locator('[data-test="terminal-search-count"]'),
   ).toHaveText(/^1 of 1$/);
 });
+
+test("splits from the keyboard and broadcasts typed input to every pane", async ({
+  page,
+}) => {
+  await openConnection(page, name);
+  const panes = page.locator("[data-terminal-grid-pane]");
+  const status = page.locator('[data-test="terminal-status"]');
+  await expect(status.first()).toHaveText("Connected", { timeout: 20_000 });
+  if ((await panes.count()) > 1) {
+    await page
+      .getByRole("button", { name: "Reset terminal workspace" })
+      .click();
+    await page.getByRole("button", { name: "Reset", exact: true }).click();
+  }
+  await expect(panes).toHaveCount(1);
+
+  await panes.first().getByRole("application").click();
+  await page.keyboard.press("Control+Shift+D");
+  await expect(panes).toHaveCount(2);
+  await expect(status).toHaveText(["Connected", "Connected"], {
+    timeout: 20_000,
+  });
+  await page.keyboard.press("Control+Shift+BracketRight");
+  await expect(panes.first()).toHaveAttribute("aria-label", /\(active\)$/);
+
+  await page.keyboard.press("Control+Shift+B");
+  await expect(page.locator('[data-test="terminal-broadcast"]')).toHaveText(
+    "Broadcasting to 2 panes",
+  );
+  await page.keyboard.type("echo broadcast-$((5*5))");
+  await page.keyboard.press("Enter");
+  for (const pane of [panes.first(), panes.last()]) {
+    await pane.getByRole("button", { name: "Search terminal" }).click();
+    await pane
+      .getByRole("textbox", { name: "Find in terminal", exact: true })
+      .fill("broadcast-25");
+    await expect(
+      pane.locator('[data-test="terminal-search-count"]'),
+    ).toHaveText(/^1 of 1$/);
+    await pane.getByRole("button", { name: "Close search" }).click();
+  }
+
+  await page
+    .getByRole("button", { name: "Broadcast input to all panes" })
+    .click();
+  await expect(page.locator('[data-test="terminal-broadcast"]')).toHaveCount(0);
+  await panes.last().getByRole("application").click();
+  await page.keyboard.press("Control+Shift+X");
+  await expect(panes).toHaveCount(1);
+});
