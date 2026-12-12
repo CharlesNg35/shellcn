@@ -45,16 +45,20 @@ export async function heapUsedAfterGC(page: Page): Promise<number> {
   return (await measureHeap(page)).usedBytes;
 }
 
-export function sshSessionsOnTarget(): number {
-  return Number(
-    docker(
-      "exec",
-      targetContainer("ssh"),
-      "sh",
-      "-c",
-      "ps -eo args | grep -c '^sshd.*tester' || true",
-    ),
+// PIDs of the per-session sshd processes (one "tester@tty" each) on the target.
+export function sshSessionPids(): Set<number> {
+  const out = docker(
+    "exec",
+    targetContainer("ssh"),
+    "sh",
+    "-c",
+    "ps -eo pid,args | awk '$2 ~ /^sshd/ && /tester@/ {print $1}'",
   );
+  return new Set(out.split(/\s+/).filter(Boolean).map(Number));
+}
+
+export function newPids(now: Set<number>, before: Set<number>): number[] {
+  return [...now].filter((pid) => !before.has(pid));
 }
 
 export async function openWorkspace(page: Page, name: string): Promise<void> {

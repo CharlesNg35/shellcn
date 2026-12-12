@@ -10,7 +10,8 @@ import {
   openWorkspace,
   serverStats,
   sqlRunButton,
-  sshSessionsOnTarget,
+  newPids,
+  sshSessionPids,
   trackWebSockets,
 } from "./lifecycle-helpers";
 
@@ -99,7 +100,7 @@ test("closing 30+ live terminal and SQL tabs returns browser and server to basel
   const baseline = {
     browser: sockets.live(),
     server: await serverStats(request),
-    ssh: sshSessionsOnTarget(),
+    ssh: sshSessionPids(),
     heap: await heapUsedAfterGC(page),
   };
 
@@ -128,9 +129,19 @@ test("closing 30+ live terminal and SQL tabs returns browser and server to basel
   await expect
     .poll(async () => (await serverStats(request)).ws, { timeout: 20_000 })
     .toBe(baseline.server.ws + opened);
-  // Sessions left by earlier runs may still be winding down on the shared
-  // target, so the open count is a peak, and closing must remove our two.
-  const peakSsh = sshSessionsOnTarget();
+  // Our sessions are the sshd processes that appeared after the baseline;
+  // sessions left by earlier runs may still be winding down, so they are
+  // tracked by PID rather than by count.
+  let ours: number[] = [];
+  await expect
+    .poll(
+      () => {
+        ours = newPids(sshSessionPids(), baseline.ssh);
+        return ours.length;
+      },
+      { timeout: 20_000 },
+    )
+    .toBeGreaterThanOrEqual(2);
 
   for (const name of [pgA, pgB, my]) {
     await openWorkspace(page, name);
@@ -151,8 +162,14 @@ test("closing 30+ live terminal and SQL tabs returns browser and server to basel
     .poll(async () => (await serverStats(request)).ws, { timeout: 20_000 })
     .toBe(baseline.server.ws);
   await expect
-    .poll(() => sshSessionsOnTarget(), { timeout: 20_000 })
-    .toBeLessThanOrEqual(Math.min(baseline.ssh, peakSsh - 2));
+    .poll(
+      () => {
+        const alive = sshSessionPids();
+        return ours.filter((pid) => alive.has(pid));
+      },
+      { timeout: 20_000 },
+    )
+    .toEqual([]);
   await expect
     .poll(async () => (await serverStats(request)).goroutines, {
       timeout: 30_000,
