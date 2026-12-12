@@ -695,7 +695,7 @@ func (h handlers) deleteEntry(rc *plugin.RequestContext) (any, error) {
 		return nil, mapClientError(fs, err)
 	}
 	if len(children) > 0 && linksHidden {
-		return nil, fmt.Errorf("%w: %s is not empty, and this server can show a symbolic link as an ordinary folder, so deleting its contents could empty the folder it points to; empty it first", plugin.ErrConflict, path.Base(p))
+		return nil, fmt.Errorf("%w: the folder is not empty, and this server shows symbolic links as ordinary folders, so only empty folders are deleted here; empty it first", plugin.ErrConflict)
 	}
 	if len(children) > 0 {
 		return nil, fmt.Errorf("%w: %s is not empty; confirm a recursive delete to remove it and everything in it", plugin.ErrConflict, path.Base(p))
