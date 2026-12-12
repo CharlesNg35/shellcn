@@ -3,7 +3,6 @@ package proxmox
 import (
 	"encoding/json"
 	"fmt"
-	"io"
 	"time"
 
 	"github.com/charlesng35/shellcn/plugins/shared/rfb"
