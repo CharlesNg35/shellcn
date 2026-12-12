@@ -126,8 +126,8 @@ func TestLstatSeesLinksOnServersWhoseMachineListingsFollowThem(t *testing.T) {
 	if info.Mode()&os.ModeSymlink == 0 || info.IsDir() {
 		t.Fatalf("mode = %v: a link MLST reports as a folder must come back as a link", info.Mode())
 	}
-	real, err := c.Lstat(context.Background(), "/real")
-	if err != nil || !real.IsDir() {
-		t.Fatalf("a real folder stays a folder: %v %v", real, err)
+	folder, err := c.Lstat(context.Background(), "/real")
+	if err != nil || !folder.IsDir() {
+		t.Fatalf("a real folder stays a folder: %v %v", folder, err)
 	}
 }

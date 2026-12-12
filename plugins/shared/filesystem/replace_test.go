@@ -39,7 +39,7 @@ func TestAFailedRestoreNamesTheBackup(t *testing.T) {
 	m.dirs["/src"] = true
 	m.files["/src/a.txt"] = []byte("new")
 	m.files["/a.txt"] = []byte("old")
-	m.renameHook = func(from, to string) error {
+	m.renameHook = func(from, _ string) error {
 		if from == "/src/a.txt" || strings.HasSuffix(from, backupSuffix) {
 			return os.ErrPermission
 		}
