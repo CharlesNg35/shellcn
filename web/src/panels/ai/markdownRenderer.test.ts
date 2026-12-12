@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { createIncrementalMarkdown, renderMarkdown } from "./markdownRenderer";
+import {
+  createIncrementalMarkdown,
+  hasLinkReferences,
+  renderMarkdown,
+} from "./markdownRenderer";
 
 const DOC = [
   "# Overview",
@@ -63,6 +67,14 @@ function streamIn(doc: string, step: number): void {
     );
   }
 }
+
+describe("hasLinkReferences", () => {
+  it("detects reference definitions but not inline links or code", () => {
+    expect(hasLinkReferences("See [a][1].\n\n[1]: https://x.test")).toBe(true);
+    expect(hasLinkReferences("See [a](https://x.test).")).toBe(false);
+    expect(hasLinkReferences("```\n[1]: https://x.test\n```")).toBe(false);
+  });
+});
 
 describe("incremental markdown", () => {
   it("matches a full render at every prefix, char by char", () => {

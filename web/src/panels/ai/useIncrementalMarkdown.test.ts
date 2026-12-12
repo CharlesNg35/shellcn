@@ -11,6 +11,24 @@ describe("useIncrementalMarkdown", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
+  it("resolves reference-style links once the streamed answer completes", async () => {
+    const source = ref("See [docs][1].");
+    const streaming = ref(true);
+    const scope = effectScope();
+    const { blocks } = scope.run(() =>
+      useIncrementalMarkdown(source, streaming, 50),
+    )!;
+    source.value = "See [docs][1].\n\nMore text\n\n";
+    vi.advanceTimersByTime(50);
+    source.value += "[1]: https://example.com";
+    vi.advanceTimersByTime(50);
+    streaming.value = false;
+    await nextTick();
+    expect(html(blocks.value)).toBe(renderMarkdown(source.value));
+    expect(html(blocks.value)).toContain('href="https://example.com"');
+    scope.stop();
+  });
+
   it("throttles renders while streaming and renders fully when done", async () => {
     const source = ref("first");
     const streaming = ref(true);

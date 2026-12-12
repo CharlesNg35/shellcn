@@ -60,6 +60,17 @@ export function renderMarkdown(source: string): string {
   return sanitize(md.render(source || ""));
 }
 
+const REFERENCE_DEFINITION = /^ {0,3}\[[^\]\n]+\]:[ \t]*\S/m;
+
+// Reference definitions apply to the whole document, so blocks rendered before
+// the definition streamed in need one full render to resolve their links.
+export function hasLinkReferences(source: string): boolean {
+  if (!REFERENCE_DEFINITION.test(source)) return false;
+  const env: { references?: Record<string, unknown> } = {};
+  md.parse(source, env);
+  return Object.keys(env.references ?? {}).length > 0;
+}
+
 export interface MarkdownBlock {
   key: number;
   html: string;

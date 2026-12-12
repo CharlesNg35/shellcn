@@ -1,6 +1,7 @@
 import { onScopeDispose, shallowRef, watch, type Ref } from "vue";
 import {
   createIncrementalMarkdown,
+  hasLinkReferences,
   renderMarkdown,
   type MarkdownBlock,
 } from "./markdownRenderer";
@@ -35,7 +36,7 @@ export function useIncrementalMarkdown(
   function renderFinal(): void {
     cancel();
     const text = source.value || "";
-    if (streamed) {
+    if (streamed && !hasLinkReferences(text)) {
       blocks.value = incremental.update(text);
       return;
     }
