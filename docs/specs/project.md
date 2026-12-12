@@ -870,6 +870,22 @@ metadata, preferences) — **not** the database _plugins_, which manage remote D
   changes are never automatic; the `internal/store` boundary preserves the option
   of versioned migrations later. Secrets are encrypted in the service layer (§9.3);
   the store only ever persists ciphertext.
+- **SQLite runtime settings.** The store opens a SQLite file in WAL mode with a
+  10 s `busy_timeout`, `synchronous=NORMAL`, `BEGIN IMMEDIATE` transactions and a
+  pool of 4 connections, so concurrent writers (ticket leases, audit) queue
+  instead of failing with `SQLITE_BUSY`. Any `_pragma`/`_txlock` set in the DSN
+  wins; `_time_format` is rejected because the driver then ignores `_txlock`.
+  In-memory DSNs (`:memory:`, `mode=memory`) use a single connection that never
+  expires, since the database lives only as long as a connection holds it.
+- **Backing up SQLite.** In WAL mode recent commits live in `shellcn.db-wal`
+  next to `shellcn.db` until a checkpoint, so copying only `shellcn.db` from a
+  running server can lose data. Either stop the server and copy `shellcn.db`,
+  `shellcn.db-wal` and `shellcn.db-shm` together, or take a consistent online
+  copy with `sqlite3 shellcn.db ".backup shellcn-backup.db"` (or `VACUUM INTO
+  'shellcn-backup.db'`). Keep the database on a local disk or a local Docker
+  volume: WAL's shared-memory file does not work over NFS/SMB network shares. A
+  deployment that must sit on a network filesystem should use PostgreSQL or
+  MySQL, or opt out of WAL with `?_pragma=journal_mode(DELETE)`.
 
 **Caveats:** RDP is pure-Go via GPL `grdp` (decoded server-side, bridged to noVNC
 as synthetic RFB) — adopting it makes ShellCN GPL-3.0. SPICE stays out of scope
