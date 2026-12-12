@@ -37,11 +37,11 @@ func TestMySQLQuotedIdentifiersIntegration(t *testing.T) {
 			t.Fatalf("seed %q: %v", stmt, err)
 		}
 	}
-	t.Cleanup(func() {
+	defer func() {
 		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cleanupCancel()
 		_, _ = s.db.ExecContext(cleanupCtx, "DROP DATABASE IF EXISTS "+quoteIdent(database))
-	})
+	}()
 
 	params := map[string]string{"database": database, "table": table}
 	cols, err := tableColumnsRoute(plugin.NewRequestContext(ctx, plugin.User{}, s, params, nil, nil))

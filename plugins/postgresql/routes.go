@@ -863,7 +863,7 @@ func viewDefinition(rc *plugin.RequestContext) (any, error) {
 		return nil, err
 	}
 	var def sql.NullString
-	if err := pool.QueryRow(rc.Ctx, `SELECT pg_get_viewdef(($1 || '.' || $2)::regclass, true)`, schema, table).Scan(&def); err != nil {
+	if err := pool.QueryRow(rc.Ctx, `SELECT pg_get_viewdef(format('%I.%I', $1::text, $2::text)::regclass, true)`, schema, table).Scan(&def); err != nil {
 		return nil, pgErr(err)
 	}
 	return plugin.TableRow{"schema": schema, "name": table, "definition": def.String}, nil
