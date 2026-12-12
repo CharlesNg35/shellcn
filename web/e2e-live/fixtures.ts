@@ -1,4 +1,9 @@
-import { test as base, expect, type Page } from "@playwright/test";
+import {
+  test as base,
+  expect,
+  type Locator,
+  type Page,
+} from "@playwright/test";
 
 const IGNORED_CONSOLE = [/Download the Vue Devtools/];
 
@@ -28,7 +33,38 @@ export const test = base.extend<{ issues: BrowserIssues }>({
 
 export { expect };
 
-export type FieldValue = string | number | { select: string };
+export type FieldValue =
+  | string
+  | number
+  | { select: string }
+  | { toggle: boolean };
+
+async function fieldControl(scope: Locator, key: string): Promise<Locator> {
+  const byId = scope.locator(`#field-${key}`);
+  if (await byId.count()) return byId;
+  // Controls without an id (toggles) are reached through their labelled field.
+  return scope
+    .locator(`label[for="field-${key}"]`)
+    .locator("xpath=..")
+    .getByRole("switch");
+}
+
+async function fillField(
+  page: Page,
+  scope: Locator,
+  key: string,
+  value: FieldValue,
+): Promise<void> {
+  const control = await fieldControl(scope, key);
+  if (typeof value !== "object") {
+    await control.fill(String(value));
+  } else if ("toggle" in value) {
+    await control.setChecked(value.toggle);
+  } else {
+    await control.click();
+    await page.getByRole("option", { name: value.select, exact: true }).click();
+  }
+}
 
 export async function createConnection(
   page: Page,
@@ -42,23 +78,22 @@ export async function createConnection(
   await dialog.getByText(protocol, { exact: true }).first().click();
   await dialog.locator("#conn-name").fill(name);
   for (const [key, value] of Object.entries(fields)) {
-    const control = dialog.locator(`#field-${key}`);
-    if (typeof value === "object") {
-      await control.click();
-      await page
-        .getByRole("option", { name: value.select, exact: true })
-        .click();
-    } else {
-      await control.fill(String(value));
-    }
+    await fillField(page, dialog, key, value);
   }
   await dialog.getByRole("button", { name: "Create connection" }).click();
   await expect(dialog).toBeHidden();
 }
 
-export async function openConnection(page: Page, name: string): Promise<void> {
+export async function selectConnection(
+  page: Page,
+  name: string,
+): Promise<void> {
   await page.goto("/");
   await page.getByRole("button", { name }).first().click();
+}
+
+export async function openConnection(page: Page, name: string): Promise<void> {
+  await selectConnection(page, name);
   const connect = page
     .getByRole("main")
     .getByRole("button", { name: "Connect", exact: true });

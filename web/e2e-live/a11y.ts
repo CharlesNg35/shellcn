@@ -1,0 +1,40 @@
+import { AxeBuilder } from "@axe-core/playwright";
+import type { Page } from "@playwright/test";
+
+export interface A11yOptions {
+  include?: string | string[];
+  exclude?: string | string[];
+  disableRules?: string[];
+  impact?: ("minor" | "moderate" | "serious" | "critical")[];
+}
+
+export interface A11yViolation {
+  id: string;
+  impact: string | null | undefined;
+  help: string;
+  targets: string[];
+}
+
+const WCAG_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
+
+export async function a11yViolations(
+  page: Page,
+  options: A11yOptions = {},
+): Promise<A11yViolation[]> {
+  let builder = new AxeBuilder({ page }).withTags(WCAG_TAGS);
+  if (options.include) builder = builder.include(options.include);
+  if (options.exclude) builder = builder.exclude(options.exclude);
+  if (options.disableRules?.length) {
+    builder = builder.disableRules(options.disableRules);
+  }
+  const impacts = options.impact ?? ["serious", "critical"];
+  const results = await builder.analyze();
+  return results.violations
+    .filter((v) => impacts.includes(v.impact as (typeof impacts)[number]))
+    .map((v) => ({
+      id: v.id,
+      impact: v.impact,
+      help: v.help,
+      targets: v.nodes.map((n) => n.target.join(" ")),
+    }));
+}

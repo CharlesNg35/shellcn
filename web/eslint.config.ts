@@ -6,7 +6,13 @@ import typescriptEslint from "typescript-eslint";
 
 export default typescriptEslint.config(
   {
-    ignores: ["dist", "coverage", "playwright-report", "test-results"],
+    ignores: [
+      "dist",
+      "coverage",
+      "playwright-report",
+      "test-results",
+      "test-results-live",
+    ],
   },
   {
     extends: [
