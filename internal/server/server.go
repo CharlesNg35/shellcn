@@ -4,6 +4,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"sync/atomic"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -92,7 +93,13 @@ type Server struct {
 	loginLimiter *rateLimiter
 	chat         *ai.Service
 	aiTurns      *aiTurnRegistry
+	shuttingDown atomic.Bool
 }
+
+// BeginShutdown marks the server as going away, so streams that end while the
+// process stops tell browsers to reconnect rather than reporting a failure.
+// Register it with http.Server.RegisterOnShutdown.
+func (s *Server) BeginShutdown() { s.shuttingDown.Store(true) }
 
 // New builds the server and its routes.
 func New(d Deps) *Server {

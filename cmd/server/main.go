@@ -375,6 +375,7 @@ func run(logger *slog.Logger, cfg *config.Config, dev bool) error {
 		Handler:           srv.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
+	httpServer.RegisterOnShutdown(srv.BeginShutdown)
 
 	go func() {
 		mode := "embedded UI"
