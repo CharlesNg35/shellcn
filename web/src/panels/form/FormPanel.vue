@@ -8,6 +8,7 @@ import PanelError from "../shared/PanelError.vue";
 import SkeletonList from "@/components/SkeletonList.vue";
 import SchemaForm from "./SchemaForm.vue";
 import { useUnsavedChangesWarning } from "@/composables/useUnsavedChangesWarning";
+import { useViewDirty } from "@/composables/viewDirty";
 import type { FieldError } from "./collect";
 import { ApiError } from "@/api/client";
 
@@ -26,7 +27,9 @@ const formRef = ref<{
   showErrors: (errors: FieldError[]) => void;
 } | null>(null);
 
-useUnsavedChangesWarning(() => formRef.value?.isDirty() ?? false);
+const isDirty = () => formRef.value?.isDirty() ?? false;
+useUnsavedChangesWarning(isDirty);
+useViewDirty(isDirty);
 
 async function load(): Promise<void> {
   if (!props.source) {

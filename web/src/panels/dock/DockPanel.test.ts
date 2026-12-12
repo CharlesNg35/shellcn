@@ -5,10 +5,61 @@ import { mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import DockPanel from "./DockPanel.vue";
 import { useDockStore } from "@/stores/dock";
+import ConfirmationEventBus from "primevue/confirmationeventbus";
+import type { ConfirmationOptions } from "primevue/confirmationoptions";
+import { useViewDirty } from "@/composables/viewDirty";
 
 describe("DockPanel", () => {
   beforeEach(() => {
     setActivePinia(createPinia());
+  });
+
+  it("asks before closing a dock tab whose form has unsaved changes", async () => {
+    const dirty: Record<string, boolean> = { form: true, clean: false };
+    const PanelHostStub = defineComponent({
+      props: { title: { type: String, default: "" } },
+      setup(props) {
+        useViewDirty(() => dirty[props.title] ?? false);
+        return () => h("div", props.title);
+      },
+    });
+    const dock = useDockStore();
+    const item = (id: string) => ({
+      id,
+      title: id,
+      panel: "form" as const,
+      source: { routeId: `x.${id}`, method: "GET" as const },
+    });
+    dock.open("c1", item("clean"));
+    const wrapper = mount(DockPanel, {
+      props: { connectionId: "c1" },
+      global: { stubs: { AppIcon: true, PanelHost: PanelHostStub } },
+    });
+    dock.open("c1", item("form"));
+    await nextTick();
+
+    const asked: ConfirmationOptions[] = [];
+    const onConfirm = (o: ConfirmationOptions) => void asked.push(o);
+    ConfirmationEventBus.on("confirm", onConfirm);
+    await wrapper.get('button[aria-label="Close form"]').trigger("click");
+    await nextTick();
+    expect(asked).toHaveLength(1);
+    expect(asked[0].header).toBe("Close this tab?");
+    asked[0].reject?.();
+    await nextTick();
+    expect(dock.state("c1").items.map((i) => i.id)).toContain("form");
+
+    await wrapper.get('button[aria-label="Close form"]').trigger("click");
+    await nextTick();
+    asked[1].accept?.();
+    await nextTick();
+    expect(dock.state("c1").items.map((i) => i.id)).not.toContain("form");
+
+    await wrapper.get('button[aria-label="Close clean"]').trigger("click");
+    await nextTick();
+    ConfirmationEventBus.off("confirm", onConfirm);
+    expect(asked).toHaveLength(2);
+    expect(dock.state("c1").items).toHaveLength(0);
   });
 
   it("bounds long dock tab labels with a full title", () => {

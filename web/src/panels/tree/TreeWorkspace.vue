@@ -26,6 +26,7 @@ import SkeletonList from "@/components/SkeletonList.vue";
 import { refetchDetailRow } from "./detailRowRefresh";
 import { detailGateFields } from "./detailGateFields";
 import { useConnectionInvalidationRefresh } from "../shared/useConnectionInvalidationRefresh";
+import { provideViewDirty } from "@/composables/viewDirty";
 import type {
   Action,
   ResourceIdentity,
@@ -117,6 +118,13 @@ const openViewKeys = computed(() => view.value.views.map(viewCacheKey));
 const activeViewKey = computed(() =>
   activeView.value ? viewCacheKey(activeView.value) : null,
 );
+const { closeGuarded } = provideViewDirty(() => activeViewKey.value);
+
+function closeTab(v: OpenView): void {
+  void closeGuarded(viewCacheKey(v), () =>
+    ws.closeView(props.connectionId, v.id),
+  );
+}
 
 const activeColumnsSource = computed(() => {
   const res = activeListResource.value;
@@ -564,7 +572,7 @@ onBeforeUnmount(() => {
               size="small"
               :aria-label="`Close ${v.title}`"
               :pt="{ root: 'h-4 w-4 p-0 opacity-60 hover:opacity-100' }"
-              @click.stop="ws.closeView(connectionId, v.id)"
+              @click.stop="closeTab(v)"
               @dblclick.stop
             >
               <AppIcon :icon="{ type: 'lucide', value: 'x' }" :size="12" />

@@ -1,4 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import ConfirmationEventBus from "primevue/confirmationeventbus";
+import type { ConfirmationOptions } from "primevue/confirmationoptions";
 import { mount, flushPromises } from "@vue/test-utils";
 import { setActivePinia, createPinia } from "pinia";
 import Dialog from "primevue/dialog";
@@ -805,15 +807,17 @@ describe("ActionBar", () => {
     typed.value = "sal";
     typed.dispatchEvent(new Event("input"));
     await flushPromises();
-    const ask = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const asked: ConfirmationOptions[] = [];
+    const onConfirm = (o: ConfirmationOptions) => void asked.push(o);
+    ConfirmationEventBus.on("confirm", onConfirm);
     dialogButton("Cancel")!.click();
     await flushPromises();
-    expect(ask).not.toHaveBeenCalled();
+    ConfirmationEventBus.off("confirm", onConfirm);
+    expect(asked).toHaveLength(0);
     expect(
       w.findComponent({ name: "ActionConfirmDialog" }).props("action"),
     ).toBeNull();
     expect(posted).toHaveLength(0);
-    ask.mockRestore();
     w.unmount();
   });
 
