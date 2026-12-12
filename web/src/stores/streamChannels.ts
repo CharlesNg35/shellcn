@@ -75,6 +75,7 @@ export const useStreamChannelsStore = defineStore("streamChannels", () => {
   const channels = new Map<string, Channel>();
   const statuses = reactive<Record<string, ChannelStatus>>({});
   const reasons = reactive<Record<string, string>>({});
+  const closeCodes = reactive<Record<string, number>>({});
   const preferredTerminalTargets = reactive<Record<string, string>>({});
   const budget = useLiveBudgetStore();
 
@@ -106,6 +107,7 @@ export const useStreamChannelsStore = defineStore("streamChannels", () => {
     channel.socket = socket;
     statuses[key] = ChannelStatus.Connecting;
     delete reasons[key];
+    delete closeCodes[key];
 
     socket.addEventListener("open", () => {
       if (!isCurrent(key, channel, socket)) return;
@@ -121,6 +123,7 @@ export const useStreamChannelsStore = defineStore("streamChannels", () => {
     socket.addEventListener("close", (ev) => {
       if (!isCurrent(key, channel, socket)) return;
       statuses[key] = ChannelStatus.Closed;
+      closeCodes[key] = (ev as { code?: number } | undefined)?.code ?? 1005;
       reasons[key] =
         (ev as { reason?: string } | undefined)?.reason ||
         "The connection was closed.";
@@ -289,6 +292,10 @@ export const useStreamChannelsStore = defineStore("streamChannels", () => {
     return reasons[key];
   }
 
+  function closeCode(key: string): number | undefined {
+    return closeCodes[key];
+  }
+
   function close(key: string): void {
     const channel = channels.get(key);
     if (!channel) return;
@@ -301,6 +308,7 @@ export const useStreamChannelsStore = defineStore("streamChannels", () => {
     channel.buffer.clear();
     delete statuses[key];
     delete reasons[key];
+    delete closeCodes[key];
     budget.forget(key);
   }
 
@@ -354,6 +362,7 @@ export const useStreamChannelsStore = defineStore("streamChannels", () => {
     buffer,
     status,
     reason,
+    closeCode,
     close,
     closeWhere,
     closeForConnection,

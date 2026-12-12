@@ -143,9 +143,11 @@ export function useStream(
     detach();
   });
 
+  // A key whose channel was closed underneath us (scope change, session close)
+  // has no status any more: that is a closed stream, not a pending one.
   const status = computed<ChannelStatus>(() =>
     key.value
-      ? (store.status(key.value) ?? "connecting")
+      ? (store.status(key.value) ?? "closed")
       : error.value
         ? "error"
         : "connecting",
@@ -159,5 +161,9 @@ export function useStream(
     return connect(true);
   }
 
-  return { status, error, send, reconnect, active };
+  const closeCode = computed(() =>
+    key.value ? store.closeCode(key.value) : undefined,
+  );
+
+  return { status, error, closeCode, send, reconnect, active };
 }
