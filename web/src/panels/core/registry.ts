@@ -63,7 +63,7 @@ export const panelRegistry: Record<string, Component> = {
   [PanelType.RemoteDesktop]: lazy(
     () => import("../streaming/RemoteDesktopPanel.vue"),
   ),
-  [PanelType.Graph]: lazy(() => import("../specialized/GraphPanel.vue")),
+  [PanelType.Graph]: lazy(() => import("../specialized/graph/GraphPanel.vue")),
   [PanelType.Trace]: lazy(() => import("../specialized/TracePanel.vue")),
   [PanelType.KV]: lazy(() => import("../specialized/KVPanel.vue")),
   [PanelType.HTTPClient]: lazy(
