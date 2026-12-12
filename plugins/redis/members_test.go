@@ -192,3 +192,17 @@ func TestMemberWritesRespectReadOnlyAndType(t *testing.T) {
 		t.Fatalf("a missing key must not be created by a member write, got %v", err)
 	}
 }
+
+func TestAMatchScansOnUntilItFindsSomething(t *testing.T) {
+	s, m := memorySession(t, 10)
+	for i := range 600 {
+		m.HSet("h", fmt.Sprintf("f%03d", i), "v")
+	}
+	res, err := callRoute(s, listMembers, map[string]string{"key": "h", "count": "7", "match": "f599"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page := res.(memberPage); len(page.Items) != 1 || page.Items[0].Member != "f599" {
+		t.Fatalf("one request must reach the match, got %+v", page)
+	}
+}

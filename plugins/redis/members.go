@@ -124,34 +124,46 @@ func readMembers(ctx context.Context, c *redisclient.Client, key, kind, cursor s
 	}
 	switch kind {
 	case "hash":
-		fields, n, err := c.HScan(ctx, key, from, match, count).Result()
+		n, err := scanUntil(from, count, match, func(cur uint64) ([]string, uint64, error) {
+			return c.HScan(ctx, key, cur, match, count).Result()
+		}, func(batch []string) int {
+			for i := 0; i+1 < len(batch); i += 2 {
+				page.Items = append(page.Items, newItem(batch[i]).withValue(batch[i+1]))
+			}
+			return len(page.Items)
+		})
 		if err != nil {
-			return page, redisErr(err)
-		}
-		for i := 0; i+1 < len(fields); i += 2 {
-			page.Items = append(page.Items, newItem(fields[i]).withValue(fields[i+1]))
+			return page, err
 		}
 		next(n)
 	case "set":
-		members, n, err := c.SScan(ctx, key, from, match, count).Result()
+		n, err := scanUntil(from, count, match, func(cur uint64) ([]string, uint64, error) {
+			return c.SScan(ctx, key, cur, match, count).Result()
+		}, func(batch []string) int {
+			for _, m := range batch {
+				page.Items = append(page.Items, newItem(m))
+			}
+			return len(page.Items)
+		})
 		if err != nil {
-			return page, redisErr(err)
-		}
-		for _, m := range members {
-			page.Items = append(page.Items, newItem(m))
+			return page, err
 		}
 		next(n)
 	case "zset":
 		if match != "" {
-			pairs, n, err := c.ZScan(ctx, key, from, match, count).Result()
+			n, err := scanUntil(from, count, match, func(cur uint64) ([]string, uint64, error) {
+				return c.ZScan(ctx, key, cur, match, count).Result()
+			}, func(batch []string) int {
+				for i := 0; i+1 < len(batch); i += 2 {
+					score, _ := strconv.ParseFloat(batch[i+1], 64)
+					it := newItem(batch[i])
+					it.Score = &score
+					page.Items = append(page.Items, it)
+				}
+				return len(page.Items)
+			})
 			if err != nil {
-				return page, redisErr(err)
-			}
-			for i := 0; i+1 < len(pairs); i += 2 {
-				score, _ := strconv.ParseFloat(pairs[i+1], 64)
-				it := newItem(pairs[i])
-				it.Score = &score
-				page.Items = append(page.Items, it)
+				return page, err
 			}
 			next(n)
 			break
@@ -187,6 +199,27 @@ func readMembers(ctx context.Context, c *redisclient.Client, key, kind, cursor s
 		return page, fmt.Errorf("%w: %s values have no members to page through", plugin.ErrInvalidInput, kind)
 	}
 	return page, nil
+}
+
+// maxScanRounds bounds one request: a pattern matching nothing in a huge
+// collection returns an empty page with a cursor instead of scanning it all.
+const maxScanRounds = 50
+
+// scanUntil keeps scanning while a pattern filters out most members, since
+// SCAN's COUNT is how many it looks at, not how many it returns.
+func scanUntil(from uint64, count int64, match string, scan func(uint64) ([]string, uint64, error), add func([]string) int) (uint64, error) {
+	cur := from
+	for round := 0; ; round++ {
+		batch, n, err := scan(cur)
+		if err != nil {
+			return 0, redisErr(err)
+		}
+		cur = n
+		got := add(batch)
+		if cur == 0 || match == "" || int64(got) >= count || round+1 >= maxScanRounds {
+			return cur, nil
+		}
+	}
 }
 
 type memberRequest struct {
