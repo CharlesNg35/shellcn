@@ -4,35 +4,47 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"sync/atomic"
 
-	gclient "github.com/x90skysn3k/grdp/client"
-	"github.com/x90skysn3k/grdp/glog"
+	"github.com/x90skysn3k/grdp/core"
+	"github.com/x90skysn3k/grdp/protocol/pdu"
 
 	"github.com/charlesng35/shellcn/plugins/shared/rfb"
 	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
-// Session holds the per-connection RDP dial parameters. grdp opens its own TCP
-// connection, so RDP supports direct transport only.
+// Session holds the per-connection RDP dial parameters; each desktop stream
+// opens its own RDP connection.
 type Session struct {
-	addr     string
-	user     string
-	password string
-	width    int
-	height   int
+	opts     rdpOptions
+	verified atomic.Bool
 }
 
+// HealthCheck logs in fully the first time, so a wrong password or untrusted
+// certificate fails the connection; later checks only probe reachability,
+// because every RDP login starts a remote logon session.
 func (s *Session) HealthCheck(ctx context.Context) error {
-	setting := gclient.NewSetting()
-	setting.Width = s.width
-	setting.Height = s.height
-	setting.LogLevel = glog.NONE
-	g := gclient.NewClient(s.addr, s.user, s.password, gclient.TC_RDP, setting)
-	defer g.Close()
-	if err := g.LoginContext(ctx); err != nil {
-		return fmt.Errorf("%w: rdp login failed: %v", plugin.ErrUnauthorized, err)
+	if s.verified.Load() {
+		conn, err := s.dial()(ctx, "tcp", s.opts.addr)
+		if err != nil {
+			return fmt.Errorf("%w: rdp host unreachable: %v", plugin.ErrUnavailable, err)
+		}
+		return conn.Close()
 	}
+	c, err := dialRDP(context.WithoutCancel(ctx), s.opts, rdpHandlers{})
+	if err != nil {
+		return err
+	}
+	c.Close()
+	s.verified.Store(true)
 	return nil
+}
+
+func (s *Session) dial() dialer {
+	if s.opts.dial != nil {
+		return s.opts.dial
+	}
+	return defaultDial
 }
 
 func (s *Session) OpenChannel(context.Context, plugin.ChannelRequest) (plugin.Channel, error) {
@@ -55,82 +67,31 @@ func rdpSession(sess plugin.Session) (*Session, error) {
 	return nil, fmt.Errorf("%w: rdp session unavailable", plugin.ErrUnavailable)
 }
 
-// bridge translates the browser's RFB input into grdp input events. Its methods
-// are only called from the framebuffer server's single read loop, so the
-// button-mask state needs no locking.
-type bridge struct {
-	client   *gclient.Client
-	prevMask uint8
-}
-
-func (b *bridge) KeyEvent(down bool, keysym uint32) {
-	sc, ok := keysymToScancode[keysym]
-	if !ok {
-		return
-	}
-	if down {
-		b.client.KeyDown(sc, "")
-	} else {
-		b.client.KeyUp(sc, "")
-	}
-}
-
-func (b *bridge) PointerEvent(mask uint8, x, y int) {
-	b.client.MouseMove(x, y)
-	transition := func(bit uint8, button int) {
-		was := b.prevMask&bit != 0
-		now := mask&bit != 0
-		switch {
-		case now && !was:
-			b.client.MouseDown(button, x, y)
-		case !now && was:
-			b.client.MouseUp(button, x, y)
-		}
-	}
-	transition(0x1, 0) // left
-	transition(0x2, 1) // middle
-	transition(0x4, 2) // right
-	if mask&0x8 != 0 {
-		b.client.MouseWheel(-120, x, y) // wheel up
-	}
-	if mask&0x10 != 0 {
-		b.client.MouseWheel(120, x, y) // wheel down
-	}
-	b.prevMask = mask & 0x7
-}
-
-// desktopStream connects to the RDP host via grdp (credentials stay server-side)
-// and bridges its decoded framebuffer to the browser's noVNC client as a
-// synthetic RFB session.
+// desktopStream connects to the RDP host (credentials stay server-side) and
+// bridges its decoded framebuffer to the browser's noVNC client as a synthetic
+// RFB session.
 func desktopStream(rc *plugin.RequestContext, client plugin.ClientStream) error {
 	sess, err := rdpSession(rc.Session)
 	if err != nil {
 		return err
 	}
-
-	setting := gclient.NewSetting()
-	setting.Width = sess.width
-	setting.Height = sess.height
-	setting.LogLevel = glog.NONE
-	g := gclient.NewClient(sess.addr, sess.user, sess.password, gclient.TC_RDP, setting)
-
-	if err := g.LoginContext(rc.Ctx); err != nil {
-		return fmt.Errorf("%w: rdp login failed: %v", plugin.ErrUnauthorized, err)
+	fb := rfb.NewFramebufferServer(client, sess.opts.width, sess.opts.height)
+	upstream := make(chan error, 1)
+	g, err := dialRDP(client.Context(), sess.opts, rdpHandlers{
+		bitmap: func(rects []pdu.BitmapData) {
+			for i := range rects {
+				pushBitmap(fb, &rects[i])
+			}
+		},
+		closed: func(e error) { trySend(upstream, e) },
+	})
+	if err != nil {
+		return err
 	}
 	defer g.Close()
 
-	fb := rfb.NewFramebufferServer(client, sess.width, sess.height)
-	upstream := make(chan error, 1)
-	g.OnError(func(e error) { trySend(upstream, e) })
-	g.OnClose(func() { trySend(upstream, io.EOF) })
-	g.OnBitmap(func(bitmaps []gclient.Bitmap) {
-		for _, bm := range bitmaps {
-			fb.PushBitmap(bm.DestLeft, bm.DestTop, bm.Width, bm.Height, bm.BitsPerPixel, bm.Data)
-		}
-	})
-
 	served := make(chan error, 1)
-	go func() { served <- fb.Serve(&bridge{client: g}) }()
+	go func() { served <- fb.Serve(&bridge{out: g}) }()
 
 	select {
 	case <-client.Context().Done():
@@ -143,6 +104,15 @@ func desktopStream(rc *plugin.RequestContext, client plugin.ClientStream) error 
 		}
 		return err
 	}
+}
+
+func pushBitmap(fb *rfb.FramebufferServer, bm *pdu.BitmapData) {
+	bpp := int(bm.BitsPerPixel) / 8
+	data := bm.BitmapDataStream
+	if bm.IsCompress() {
+		data = core.Decompress(bm.BitmapDataStream, int(bm.Width), int(bm.Height), bpp)
+	}
+	fb.PushBitmap(int(bm.DestLeft), int(bm.DestTop), int(bm.Width), int(bm.Height), bpp, data)
 }
 
 func trySend(ch chan error, err error) {
