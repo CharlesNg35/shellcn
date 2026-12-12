@@ -39,14 +39,15 @@ afterEach(() => {
 
 describe("HTTPClientPanel", () => {
   it("sends the composed request with params and enabled headers", async () => {
-    const fetchMock = vi.fn(
-      async (_url: RequestInfo | URL, _init?: RequestInit) =>
-        jsonResponse({
-          status: 200,
-          statusText: "OK",
-          headers: { "content-type": "application/json" },
-          body: '{"ok":true}',
-        }),
+    const fetchMock = vi.fn<
+      (url: RequestInfo | URL, init?: RequestInit) => Promise<Response>
+    >(async () =>
+      jsonResponse({
+        status: 200,
+        statusText: "OK",
+        headers: { "content-type": "application/json" },
+        body: '{"ok":true}',
+      }),
     );
     vi.stubGlobal("fetch", fetchMock);
     const w = mountPanel({ defaultUrl: "/health", defaultMethod: "GET" });
