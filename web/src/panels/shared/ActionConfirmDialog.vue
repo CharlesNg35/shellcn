@@ -16,6 +16,7 @@ export interface ConfirmView {
   phrase: string;
   targets: string[];
   dangerous: boolean;
+  tone: "danger" | "warn" | undefined;
 }
 
 const LISTED_TARGETS = 5;
@@ -46,8 +47,11 @@ const typedId = useId();
 
 const dangerous = computed(() => Boolean(props.view?.dangerous));
 const phrase = computed(() => props.view?.phrase ?? "");
+// Both sides are trimmed and NFC-normalized so a name with edge spaces or a
+// decomposed accent can still be typed.
+const canonical = (s: string) => s.trim().normalize("NFC");
 const phraseMatches = computed(
-  () => !phrase.value || typed.value.trim() === phrase.value,
+  () => !phrase.value || canonical(typed.value) === canonical(phrase.value),
 );
 const listedTargets = computed(() =>
   (props.view?.targets ?? []).slice(0, LISTED_TARGETS),
@@ -206,7 +210,7 @@ defineExpose({
         <Button
           type="button"
           :label="confirmLabel"
-          :severity="dangerous ? 'danger' : undefined"
+          :severity="view?.tone"
           :loading="busy"
           :disabled="busy || !phraseMatches"
           :autofocus="!dangerous && !action?.input"

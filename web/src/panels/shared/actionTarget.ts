@@ -55,8 +55,8 @@ function opensPanel(action: Action): boolean {
   );
 }
 
-// The route only returns text that is typed into a terminal the user is
-// watching (a snippet); the user, not the action, runs it there.
+// The route only returns text (a snippet) that is typed into a terminal the
+// user is watching; nothing runs anywhere the user cannot see.
 function typesIntoTerminal(action: Action): boolean {
   return Boolean(
     action.onSuccess?.effects?.some(

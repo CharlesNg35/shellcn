@@ -84,8 +84,17 @@ export function primaryActionId(actions: Action[]): string | null {
   );
 }
 
-export function confirmTone(action: Action): "danger" | undefined {
-  return isDangerous(action) ? "danger" : undefined;
+// A privileged action aimed at a named target (kill, debug, grant) is as final
+// as a delete; one without a target (create a user) is elevated but
+// constructive, so it confirms in warn.
+export function confirmTone(
+  action: Action,
+  typedPhrase = "",
+): "danger" | "warn" | undefined {
+  if (action.critical || action.risk === RiskLevel.Destructive) return "danger";
+  if (action.risk === RiskLevel.Privileged)
+    return typedPhrase ? "danger" : "warn";
+  return undefined;
 }
 
 export function riskMenuClass(risk: RiskLevel): string {

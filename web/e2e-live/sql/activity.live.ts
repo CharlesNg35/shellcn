@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { docker, targetContainer } from "../docker";
 import { live } from "../env";
 import { snap } from "../snap";
@@ -59,8 +59,20 @@ async function runSelectionAction(
   await main(page).getByRole("button", { name: action }).click();
   const dialog = page.getByRole("dialog", { name: action });
   await expect(dialog).toBeVisible();
+  await typeConfirmation(dialog);
   await dialog.getByRole("button", { name: action, exact: true }).click();
   await expect(dialog).toBeHidden({ timeout: 15_000 });
+}
+
+// Privileged signals ask for the target's id; type exactly what the dialog
+// names, as a user would.
+async function typeConfirmation(dialog: Locator): Promise<void> {
+  const phrase = dialog.locator("label strong");
+  if (!(await phrase.count())) return;
+  await dialog
+    .getByRole("textbox")
+    .last()
+    .fill(await phrase.innerText());
 }
 
 async function openActivity(page: Page, tab: string): Promise<void> {
@@ -146,6 +158,10 @@ test("postgresql activity: cancel and terminate reach the server", async ({
   await page.screenshot({
     path: `${live.root}/tmp/screens/plugin-depth/pg-terminate-confirm.png`,
   });
+  await expect(
+    dialog.getByRole("button", { name: "Terminate session", exact: true }),
+  ).toBeDisabled();
+  await typeConfirmation(dialog);
   await dialog
     .getByRole("button", { name: "Terminate session", exact: true })
     .click();

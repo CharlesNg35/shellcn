@@ -44,8 +44,9 @@ describe("action hierarchy", () => {
     expect(primaryActionId([act("x", RiskLevel.Safe)])).toBeNull();
   });
 
-  it("confirms privileged, destructive and critical actions in danger", () => {
-    expect(confirmTone(act("a", RiskLevel.Privileged))).toBe("danger");
+  it("confirms destructive, critical and targeted privileged actions in danger", () => {
+    expect(confirmTone(act("a", RiskLevel.Privileged), "web-1")).toBe("danger");
+    expect(confirmTone(act("a", RiskLevel.Privileged))).toBe("warn");
     expect(confirmTone(act("a", RiskLevel.Destructive))).toBe("danger");
     expect(confirmTone(act("a", RiskLevel.Write, { critical: true }))).toBe(
       "danger",

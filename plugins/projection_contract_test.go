@@ -79,6 +79,23 @@ func TestHeaderActionsShowTheirLabel(t *testing.T) {
 	}
 }
 
+// A privileged bulk action kills or reconfigures rows the user picked from a
+// list (sessions, threads); its confirmation must name each one and ask for
+// something typed that identifies it.
+func TestPrivilegedRowActionsNameTheirTarget(t *testing.T) {
+	for _, p := range allTestPlugins(t) {
+		proj := plugintest.Projection(t, p)
+		for _, a := range proj.Actions {
+			if !a.Bulk || a.Risk != plugin.RiskPrivileged {
+				continue
+			}
+			if a.Target == "" || a.ConfirmPhrase == "" {
+				t.Errorf("%s: privileged row action %q needs Target and ConfirmPhrase", proj.Name, a.ID)
+			}
+		}
+	}
+}
+
 func eachDetailField(p plugin.Panel, fn func(plugin.ObjectDetailField)) {
 	configs := []plugin.PanelConfig{p.Config}
 	for _, v := range p.Variants {
