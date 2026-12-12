@@ -32,32 +32,17 @@ type TransactionState interface {
 	InTransaction() bool
 }
 
-// ReadOnlyScope is implemented by connections that can run a request inside a
-// read-only transaction. In read-only mode every request is wrapped in one, so
-// a write the classifier misses still fails on the server, and the session's
-// read-only defaults cannot be switched off for later requests.
+// ReadOnlyScope is implemented by connections that can run a statement inside
+// a read-only transaction. In read-only mode every statement is wrapped in its
+// own, so a write the classifier misses still fails on the server, the
+// session's read-only defaults cannot be switched off for later statements,
+// and the row limit can still stop the statement on the server.
 type ReadOnlyScope interface {
 	BeginReadOnly(ctx context.Context) error
 	EndReadOnly() error
 }
 
-// onceConn makes Close idempotent: the stream and a closing session may both
-// close the same pinned connection.
-type onceConn struct {
-	QueryConn
-	once sync.Once
-	err  error
-}
-
-func (c *onceConn) Close() error {
-	c.once.Do(func() { c.err = c.QueryConn.Close() })
-	return c.err
-}
-
 func inTransaction(conn QueryConn) bool {
-	if inner, ok := conn.(*onceConn); ok {
-		conn = inner.QueryConn
-	}
 	state, ok := conn.(TransactionState)
 	return ok && state.InTransaction()
 }
@@ -99,36 +84,38 @@ func (e *queryError) Unwrap() error { return e.err }
 // ErrNeedsConfirmation marks a request held back until the user confirms it.
 var ErrNeedsConfirmation = errors.New("statement requires confirmation")
 
+// Serve owns its pinned connection: only this goroutine runs statements on it
+// and closes it, since database connections are not safe for concurrent use.
+// A closing session cancels the running request and closes the client, and
+// Serve closes the connection on its way out.
 func (q QueryStream) Serve(rc *plugin.RequestContext, client plugin.ClientStream) error {
 	var conn QueryConn
 	release := func() {
 		if conn != nil {
-			q.Requests.detach(conn)
 			_ = conn.Close()
 			conn = nil
 		}
 	}
 	defer release()
 	sessionDone := q.Requests.done()
-	go func() {
+	enc := json.NewEncoder(client)
+	requests := readRequests(client)
+	for {
+		var req QueryRequest
 		select {
 		case <-sessionDone:
 			_ = client.Close()
+			return nil
 		case <-client.Context().Done():
-		}
-	}()
-	dec := json.NewDecoder(client)
-	enc := json.NewEncoder(client)
-	for {
-		var req QueryRequest
-		if err := dec.Decode(&req); err != nil {
-			if client.Context().Err() != nil || errors.Is(err, io.EOF) || isClosed(sessionDone) {
+			return nil
+		case next, ok := <-requests:
+			if !ok {
 				return nil
 			}
-			if err := enc.Encode(QueryErrorFrame{Error: "Invalid query request."}); err != nil {
-				return err
+			if next.err != nil {
+				return enc.Encode(QueryErrorFrame{Error: "Invalid query request."})
 			}
-			continue
+			req = next.req
 		}
 		if req.RequestID == "" {
 			req.RequestID = uuid.NewString()
@@ -148,6 +135,10 @@ func (q QueryStream) Serve(rc *plugin.RequestContext, client plugin.ClientStream
 			conn = opened
 		}
 		result, err := q.execute(client.Context(), conn, req, statements)
+		if isClosed(sessionDone) {
+			_ = client.Close()
+			return nil
+		}
 		rc.Audit(queryAuditResult(err), AuditParams(QueryAudit{
 			Query:          req.Query,
 			Statements:     statements,
@@ -173,20 +164,50 @@ func (q QueryStream) Serve(rc *plugin.RequestContext, client plugin.ClientStream
 	}
 }
 
-// open connects and registers the connection with the session, which closes
-// it when the session ends; a closed session refuses new connections.
+type decodedRequest struct {
+	req QueryRequest
+	err error
+}
+
+// readRequests decodes request frames on its own goroutine, so Serve can stop
+// waiting for the next frame when the session closes. A malformed frame ends
+// the stream: the decoder cannot resynchronise after it.
+func readRequests(client plugin.ClientStream) <-chan decodedRequest {
+	out := make(chan decodedRequest)
+	go func() {
+		defer close(out)
+		dec := json.NewDecoder(client)
+		for {
+			var req QueryRequest
+			err := dec.Decode(&req)
+			if err != nil && (errors.Is(err, io.EOF) || client.Context().Err() != nil) {
+				return
+			}
+			select {
+			case out <- decodedRequest{req: req, err: err}:
+			case <-client.Context().Done():
+				return
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
+	return out
+}
+
+// open connects unless the session has closed.
 func (q QueryStream) open(ctx context.Context) (QueryConn, error) {
 	if q.Requests.isClosed() {
 		return nil, errSessionClosed
 	}
-	opened, err := q.Open(ctx)
+	conn, err := q.Open(ctx)
 	if err != nil {
 		return nil, err
 	}
-	conn := &onceConn{QueryConn: opened}
-	if err := q.Requests.attach(conn); err != nil {
+	if q.Requests.isClosed() {
 		_ = conn.Close()
-		return nil, err
+		return nil, errSessionClosed
 	}
 	return conn, nil
 }
@@ -225,14 +246,11 @@ func (q QueryStream) execute(parent context.Context, conn QueryConn, req QueryRe
 		return QueryResult{}, fmt.Errorf("%w: read-only mode blocks write statements", plugin.ErrForbidden)
 	}
 	scope, scoped := conn.(ReadOnlyScope)
-	if inner, ok := conn.(*onceConn); ok {
-		scope, scoped = inner.QueryConn.(ReadOnlyScope)
-	}
 	scoped = scoped && q.ReadOnly
 	if scoped {
 		for _, st := range statements {
 			if IsTransactionControl(q.Syntax, st) {
-				return QueryResult{}, fmt.Errorf("%w: read-only mode runs each request in its own read-only transaction; transaction control is not available", plugin.ErrForbidden)
+				return QueryResult{}, fmt.Errorf("%w: read-only mode runs each statement in its own read-only transaction; transaction control is not available", plugin.ErrForbidden)
 			}
 		}
 	}
@@ -257,15 +275,22 @@ func (q QueryStream) execute(parent context.Context, conn QueryConn, req QueryRe
 		q.Requests.Track(req.RequestID, stop)
 		defer q.Requests.Untrack(req.RequestID)
 	}
-	if scoped {
-		if err := scope.BeginReadOnly(ctx); err != nil {
-			return QueryResult{RequestID: req.RequestID}, err
+	run := func(st string) (StatementResult, error) {
+		if !scoped {
+			return conn.Run(ctx, st, q.RowLimit)
 		}
-		defer func() { _ = scope.EndReadOnly() }()
+		if err := scope.BeginReadOnly(ctx); err != nil {
+			return StatementResult{}, err
+		}
+		res, err := conn.Run(ctx, st, q.RowLimit)
+		if endErr := scope.EndReadOnly(); err == nil {
+			err = endErr
+		}
+		return res, err
 	}
 	results := make([]StatementResult, 0, len(statements))
 	for i, st := range statements {
-		res, err := conn.Run(ctx, st, q.RowLimit)
+		res, err := run(st)
 		if err != nil {
 			mu.Lock()
 			wasCancelled := cancelled
@@ -308,20 +333,20 @@ func queryAuditResult(err error) plugin.AuditResult {
 
 // RequestRegistry is a session's view of its query editors: it tracks running
 // requests, so a cancel can target one request instead of every query of the
-// connection, and the pinned connections, so closing the session ends them.
+// connection, and ends every editor stream when the session closes.
 type RequestRegistry struct {
 	mu      sync.Mutex
 	running map[string]func()
-	conns   map[QueryConn]struct{}
 	closed  chan struct{}
 }
 
 func NewRequestRegistry() *RequestRegistry {
-	return &RequestRegistry{running: map[string]func(){}, conns: map[QueryConn]struct{}{}, closed: make(chan struct{})}
+	return &RequestRegistry{running: map[string]func(){}, closed: make(chan struct{})}
 }
 
-// Close cancels every running request, closes every pinned connection and
-// refuses new ones. A session calls it from its own Close.
+// Close cancels every running request, ends every editor stream (each closes
+// its own connection) and refuses new connections. A session calls it from
+// its own Close.
 func (r *RequestRegistry) Close() {
 	r.mu.Lock()
 	if isClosed(r.closed) {
@@ -334,17 +359,9 @@ func (r *RequestRegistry) Close() {
 		fns = append(fns, fn)
 		delete(r.running, id)
 	}
-	conns := make([]QueryConn, 0, len(r.conns))
-	for c := range r.conns {
-		conns = append(conns, c)
-		delete(r.conns, c)
-	}
 	r.mu.Unlock()
 	for _, fn := range fns {
 		fn()
-	}
-	for _, c := range conns {
-		_ = c.Close()
 	}
 }
 
@@ -359,30 +376,15 @@ func (r *RequestRegistry) isClosed() bool {
 	return r != nil && isClosed(r.closed)
 }
 
-func (r *RequestRegistry) attach(c QueryConn) error {
-	if r == nil {
-		return nil
-	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if isClosed(r.closed) {
-		return errSessionClosed
-	}
-	r.conns[c] = struct{}{}
-	return nil
-}
-
-func (r *RequestRegistry) detach(c QueryConn) {
-	if r == nil {
-		return
-	}
-	r.mu.Lock()
-	delete(r.conns, c)
-	r.mu.Unlock()
-}
-
+// Track registers a running request. On a closed session it is cancelled at
+// once.
 func (r *RequestRegistry) Track(id string, cancel func()) {
 	r.mu.Lock()
+	if isClosed(r.closed) {
+		r.mu.Unlock()
+		cancel()
+		return
+	}
 	r.running[id] = cancel
 	r.mu.Unlock()
 }
