@@ -9,6 +9,7 @@ import (
 	"io"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -91,7 +92,11 @@ func newPipeClient(t *testing.T) (*pipeClient, *io.PipeWriter, *bufio.Scanner) {
 }
 
 func (c *pipeClient) Write(p []byte) (int, error) { return c.w.Write(p) }
-func (c *pipeClient) Close() error                { c.closer(); return c.in.Close() }
+func (c *pipeClient) Close() error {
+	c.closer()
+	_ = c.w.Close()
+	return c.in.Close()
+}
 func (c *pipeClient) Context() context.Context    { return c.ctx }
 
 func serveFake(t *testing.T, q QueryStream) (*fakeConn, *io.PipeWriter, *bufio.Scanner, *int) {
@@ -216,7 +221,7 @@ func TestQueryStreamRunsReadOnlyRequestsInAReadOnlyTransaction(t *testing.T) {
 	if !strings.Contains(fmt.Sprint(frame["error"]), "transaction") {
 		t.Fatalf("transaction control in read-only mode: frame = %#v", frame)
 	}
-	want := "BEGIN READ ONLY|SELECT 1|SELECT 2|ROLLBACK|BEGIN READ ONLY|SELECT boom|ROLLBACK"
+	want := "BEGIN READ ONLY|SELECT 1|ROLLBACK|BEGIN READ ONLY|SELECT 2|ROLLBACK|BEGIN READ ONLY|SELECT boom|ROLLBACK"
 	if got := strings.Join(conn.ran, "|"); got != want {
 		t.Fatalf("ran %q\nwant %q", got, want)
 	}
@@ -312,5 +317,53 @@ func TestQueryStreamReportsOpenTransactions(t *testing.T) {
 	}
 	if frame := send(t, in, out, QueryRequest{Query: "ROLLBACK", RequestID: "c"}); frame["inTransaction"] != nil {
 		t.Fatalf("after ROLLBACK: %#v", frame)
+	}
+}
+
+// ownedConn fails the test when Close runs while a statement is running:
+// database connections are not safe for concurrent use.
+type ownedConn struct {
+	fakeConn
+	running   atomic.Bool
+	concurrent atomic.Bool
+	started   chan struct{}
+}
+
+func (c *ownedConn) Run(ctx context.Context, statement string, limit int) (StatementResult, error) {
+	c.running.Store(true)
+	defer c.running.Store(false)
+	close(c.started)
+	<-ctx.Done()
+	time.Sleep(20 * time.Millisecond)
+	return StatementResult{}, ctx.Err()
+}
+
+func (c *ownedConn) Close() error {
+	if c.running.Load() {
+		c.concurrent.Store(true)
+	}
+	return c.fakeConn.Close()
+}
+
+func TestSessionCloseNeverClosesAConnectionMidStatement(t *testing.T) {
+	for _, readOnly := range []bool{false, true} {
+		reg := NewRequestRegistry()
+		conn := &ownedConn{started: make(chan struct{})}
+		in, _, _, done := serveConn(t, QueryStream{Syntax: PostgresSyntax, ReadOnly: readOnly, Requests: reg, Timeout: time.Minute}, conn)
+		raw, _ := json.Marshal(QueryRequest{Query: "SELECT pg_sleep(3)", RequestID: "a"})
+		go func() { _, _ = in.Write(append(raw, '\n')) }()
+		<-conn.started
+		reg.Close()
+		select {
+		case <-done:
+		case <-time.After(2 * time.Second):
+			t.Fatalf("read-only=%v: stream kept running after the session closed", readOnly)
+		}
+		if conn.concurrent.Load() {
+			t.Fatalf("read-only=%v: the connection was closed while a statement was running on it", readOnly)
+		}
+		if !conn.isClosed() {
+			t.Fatalf("read-only=%v: the connection outlived the session", readOnly)
+		}
 	}
 }
