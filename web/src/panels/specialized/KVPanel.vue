@@ -20,9 +20,17 @@ import AppIcon from "@/components/AppIcon.vue";
 import { dialogRoot } from "@/primevue/preset";
 import { useDirtyGuard } from "../shared/useDirtyGuard";
 import { useConnectionInvalidationRefresh } from "../shared/useConnectionInvalidationRefresh";
+import AppAlert from "@/components/AppAlert.vue";
+import { useConfirmAction } from "@/composables/useConfirmAction";
+import {
+  hexDump,
+  keyLabel,
+  keyParams,
+  structuredValueError,
+  type KVKeyRef,
+} from "./kvValue";
 
-interface KVEntry {
-  key: string;
+interface KVEntry extends KVKeyRef {
   type?: string;
   ttl?: number;
   size?: number;
@@ -31,6 +39,9 @@ interface KVEntry {
 
 interface KVDetail extends KVEntry {
   encoding?: string;
+  valueEncoding?: string;
+  truncated?: boolean;
+  readOnly?: string;
 }
 
 interface RowSelectEvent {
@@ -79,11 +90,16 @@ const TABLE_ROW_HEIGHT = 37;
 
 const props = defineProps<PanelProps>();
 const toast = useToast();
+const { confirmDanger } = useConfirmAction();
 
 const entries = shallowRef<KVEntry[]>([]);
 const selected = ref<KVEntry | null>(null);
 const tableSelection = ref<KVEntry | null>(null);
-const detail = ref<KVDetail | null>(null);
+// A value can be large, so it is held shallowly and compared against the text
+// it loaded as rather than re-serialized on every keystroke.
+const detail = shallowRef<KVDetail | null>(null);
+const original = ref("");
+const valueError = ref<string | null>(null);
 const editor = ref("");
 const type = ref("string");
 const filterText = ref("");
@@ -129,21 +145,27 @@ const typeOptions = computed(() =>
   (config.value?.valueTypes ?? []).map((value) => ({ label: value, value })),
 );
 const hasTypes = computed(() => typeOptions.value.length > 0);
+const binary = computed(() => detail.value?.valueEncoding === "base64");
+const readOnlyReason = computed(() => {
+  if (detail.value?.readOnly) return detail.value.readOnly;
+  if (binary.value)
+    return "This value is binary data, shown as a hex dump and read-only here.";
+  return "";
+});
+const editable = computed(
+  () => writable.value && !!detail.value && !readOnlyReason.value,
+);
 const editorLanguage = computed(() =>
-  type.value === "json" ||
-  editor.value.trim().startsWith("{") ||
-  editor.value.trim().startsWith("[")
+  !binary.value && (type.value !== "string" || /^\s*[[{]/.test(original.value))
     ? "json"
     : "plaintext",
 );
 const dirty = computed(() => {
-  if (!writable.value || !detail.value) {
+  if (!editable.value || !detail.value) {
     return false;
   }
   const currentType = detail.value.type ?? selected.value?.type ?? "string";
-  return (
-    editor.value !== stringify(detail.value.value) || type.value !== currentType
-  );
+  return editor.value !== original.value || type.value !== currentType;
 });
 const { confirmBeforeDiscard } = useDirtyGuard({
   isDirty: () => dirty.value,
@@ -195,7 +217,7 @@ function childFolder(
 // Folder counts are the number of leaf keys anywhere beneath them.
 function insertKey(entry: KVEntry): void {
   const delim = delimiter.value;
-  let segments = entry.key.split(delim);
+  let segments = keyLabel(entry).split(delim);
   // A leading delimiter (e.g. "/a/b") is the root, not an empty folder.
   if (segments.length > 1 && segments[0] === "") segments = segments.slice(1);
   let folder = treeRoot.value;
@@ -278,6 +300,52 @@ function resetKeys(): void {
   seenKeys.clear();
   cursor.value = undefined;
   treeRoot.value = newFolder("", "");
+}
+
+function rebuildTree(): void {
+  treeRoot.value = newFolder("", "");
+  if (hasTree.value) {
+    for (const entry of entries.value) insertKey(entry);
+  }
+  triggerRef(treeRoot);
+}
+
+// A mutation patches the keys in memory instead of rescanning from the first
+// page, so a key found deep in the keyspace stays where the user left it.
+function upsertEntry(entry: KVEntry): void {
+  const at = entries.value.findIndex((e) => e.key === entry.key);
+  if (at >= 0) {
+    const next = entries.value.slice();
+    next[at] = { ...next[at], ...entry };
+    entries.value = next;
+    return;
+  }
+  seenKeys.add(entry.key);
+  entries.value = [entry, ...entries.value];
+  if (hasTree.value) {
+    insertKey(entry);
+    triggerRef(treeRoot);
+  }
+}
+
+function removeEntry(key: string): KVEntry | null {
+  const at = entries.value.findIndex((e) => e.key === key);
+  if (at < 0) return null;
+  entries.value = entries.value.filter((e) => e.key !== key);
+  seenKeys.delete(key);
+  rebuildTree();
+  return entries.value[Math.min(at, entries.value.length - 1)] ?? null;
+}
+
+function showDetail(loaded: KVDetail | null): void {
+  detail.value = loaded;
+  valueError.value = null;
+  original.value = !loaded
+    ? ""
+    : loaded.valueEncoding === "base64"
+      ? hexDump(String(loaded.value ?? ""))
+      : stringify(loaded.value);
+  editor.value = original.value;
 }
 
 function fetchKeyPage(from: string | undefined): Promise<Page<KVEntry>> {
@@ -393,31 +461,26 @@ useConnectionInvalidationRefresh({
 async function loadDetail(entry: KVEntry): Promise<void> {
   const request = ++detailRequest;
   activateEntry(entry);
-  detail.value = null;
-  editor.value = "";
+  showDetail(null);
   type.value = entry.type ?? "string";
   const routeId = config.value?.readRouteId;
   if (!routeId) {
-    detail.value = entry;
-    editor.value = stringify(entry.value);
-    type.value = entry.type ?? "string";
+    showDetail(entry);
     return;
   }
   loadingDetail.value = true;
   try {
     const loaded = await fetchDoc<KVDetail>(
       props.connectionId,
-      { routeId, params: { [keyParam.value]: entry.key } },
+      { routeId, params: keyParams(keyParam.value, entry) },
       { resource: props.resource, record: props.record },
     );
     if (request !== detailRequest) return;
-    detail.value = loaded;
-    editor.value = stringify(detail.value.value);
-    type.value = detail.value.type ?? entry.type ?? "string";
+    showDetail(loaded);
+    type.value = loaded.type ?? entry.type ?? "string";
   } catch (e) {
     if (request !== detailRequest) return;
-    detail.value = null;
-    editor.value = "";
+    showDetail(null);
     toast.add({
       severity: "error",
       summary: "Could not load key",
@@ -477,18 +540,23 @@ function restoreSelection(): void {
 }
 
 async function save(): Promise<void> {
-  if (!selected.value || !detail.value || !config.value?.writeRouteId) return;
+  const entry = selected.value;
+  if (!entry || !editable.value || !config.value?.writeRouteId) return;
+  valueError.value = structuredValueError(type.value, editor.value);
+  if (valueError.value) return;
   saving.value = true;
   try {
     await runFormAction(
       props.connectionId,
       config.value.writeRouteId,
       { resource: props.resource, record: props.record },
-      { key: selected.value.key, type: type.value, value: editor.value },
-      { [keyParam.value]: selected.value.key },
+      { key: entry.key, type: type.value, value: editor.value },
+      keyParams(keyParam.value, entry),
       "PUT",
     );
-    await load();
+    toast.add({ severity: "success", summary: "Key saved", life: 2200 });
+    upsertEntry({ ...entry, type: type.value });
+    await loadDetail(entries.value.find((e) => e.key === entry.key) ?? entry);
   } catch (e) {
     toast.add({
       severity: "error",
@@ -503,8 +571,18 @@ async function save(): Promise<void> {
 
 async function createKey(): Promise<void> {
   if (!config.value?.createRouteId) return;
-  const key = createKeyName.value.trim();
+  const key = createKeyName.value;
   if (!key) return;
+  const invalid = structuredValueError(createType.value, createValue.value);
+  if (invalid) {
+    toast.add({
+      severity: "error",
+      summary: "Create failed",
+      detail: invalid,
+      life: 4000,
+    });
+    return;
+  }
   saving.value = true;
   try {
     await runFormAction(
@@ -519,9 +597,9 @@ async function createKey(): Promise<void> {
     createOpen.value = false;
     createKeyName.value = "";
     createValue.value = "";
-    await load();
-    const created = entries.value.find((entry) => entry.key === key);
-    if (created) await loadDetail(created);
+    const created: KVEntry = { key, type: createType.value };
+    upsertEntry(created);
+    await loadDetail(entries.value.find((e) => e.key === key) ?? created);
   } catch (e) {
     toast.add({
       severity: "error",
@@ -534,8 +612,18 @@ async function createKey(): Promise<void> {
   }
 }
 
-async function remove(): Promise<void> {
-  if (!selected.value || !config.value?.deleteRouteId) return;
+function confirmRemove(): void {
+  const entry = selected.value;
+  if (!entry || !config.value?.deleteRouteId) return;
+  confirmDanger({
+    header: "Delete key?",
+    message: `Delete "${keyLabel(entry)}"? This cannot be undone.`,
+    accept: () => remove(entry),
+  });
+}
+
+async function remove(entry: KVEntry): Promise<void> {
+  if (!config.value?.deleteRouteId) return;
   saving.value = true;
   try {
     await runFormAction(
@@ -543,13 +631,14 @@ async function remove(): Promise<void> {
       config.value.deleteRouteId,
       { resource: props.resource, record: props.record },
       {},
-      { [keyParam.value]: selected.value.key },
+      keyParams(keyParam.value, entry),
       "DELETE",
     );
     toast.add({ severity: "success", summary: "Key deleted", life: 2200 });
-    detail.value = null;
+    const next = removeEntry(entry.key);
+    showDetail(null);
     activateEntry(null);
-    await load();
+    if (next) await loadDetail(next);
   } catch (e) {
     toast.add({
       severity: "error",
@@ -568,19 +657,15 @@ watch(hasTree, (has) => (view.value = has ? "tree" : "list"), {
 
 // The tree is spliced together as pages land, so a delimiter that arrives (or
 // changes) after the fact has to rebuild it from the keys already in memory.
-watch(delimiter, () => {
-  treeRoot.value = newFolder("", "");
-  if (hasTree.value) {
-    for (const entry of entries.value) insertKey(entry);
-  }
-  triggerRef(treeRoot);
-});
+watch(delimiter, rebuildTree);
 
 watch(() => [props.connectionId, props.resource?.uid], load, {
   immediate: true,
 });
 
 watch(filterText, queueFilterLoad);
+
+watch(editor, () => (valueError.value = null));
 
 // Toggles made under one filter state say nothing about the next one, so
 // turning the filter on or off collapses back to the default.
@@ -706,7 +791,11 @@ onUnmounted(() => {
                   :aria-level="row.depth + 1"
                   :aria-expanded="row.folder ? isExpanded(row) : undefined"
                   :aria-selected="row.entry ? isSelected(row) : undefined"
-                  :title="row.folder ? row.folder.prefix : row.entry?.key"
+                  :title="
+                    row.folder
+                      ? row.folder.prefix
+                      : row.entry && keyLabel(row.entry)
+                  "
                   class="flex w-full cursor-pointer items-center gap-1.5 rounded-md pr-2 text-left transition-colors hover:bg-surface-100 dark:hover:bg-surface-800"
                   :class="
                     isSelected(row)
@@ -770,7 +859,9 @@ onUnmounted(() => {
           @row-select="selectRow"
           @row-unselect="restoreSelection"
         >
-          <Column field="key" header="Key" />
+          <Column field="key" header="Key">
+            <template #body="{ data }">{{ keyLabel(data) }}</template>
+          </Column>
           <Column field="type" header="Type" style="width: 6rem" />
           <template #empty>No keys.</template>
         </DataTable>
@@ -783,15 +874,16 @@ onUnmounted(() => {
           <span v-if="capped && hasMore" class="min-w-0 truncate"
             >scanning paused — filter to narrow</span
           >
-          <button
+          <Button
             v-else-if="canLoadMore"
             type="button"
-            class="ml-auto rounded px-1.5 py-0.5 font-medium text-primary-600 transition-colors hover:bg-primary-50 disabled:opacity-60 dark:text-primary-300 dark:hover:bg-primary-500/10"
+            text
+            size="small"
+            class="ml-auto"
+            :label="loadingMore ? 'Loading…' : 'Load more'"
             :disabled="loadingMore || loading"
             @click="loadMore"
-          >
-            {{ loadingMore ? "Loading…" : "Load more" }}
-          </button>
+          />
         </div>
       </template>
     </div>
@@ -802,7 +894,7 @@ onUnmounted(() => {
       >
         <div class="min-w-0 flex-1">
           <p class="truncate font-medium text-surface-900 dark:text-surface-0">
-            {{ selected?.key ?? "No key selected" }}
+            {{ selected ? keyLabel(selected) : "No key selected" }}
           </p>
           <p v-if="detail" class="text-xs text-surface-400">
             {{ detail.type || "string" }}
@@ -826,10 +918,10 @@ onUnmounted(() => {
             severity="danger"
             outlined
             :disabled="saving"
-            @click="remove"
+            @click="confirmRemove"
           />
           <Button
-            v-if="config?.writeRouteId"
+            v-if="config?.writeRouteId && !readOnlyReason"
             type="button"
             label="Save"
             :loading="saving"
@@ -850,15 +942,19 @@ onUnmounted(() => {
             :options="typeOptions"
             option-label="label"
             option-value="value"
-            :disabled="!writable"
+            :disabled="!editable"
             aria-label="Type"
           />
         </div>
+        <AppAlert v-if="readOnlyReason" tone="warning">
+          {{ readOnlyReason }}
+        </AppAlert>
+        <AppAlert v-if="valueError" tone="danger">{{ valueError }}</AppAlert>
         <CodeTextEditor
           v-model:value="editor"
           class="min-h-0 flex-1"
           :language="editorLanguage"
-          :readonly="!writable"
+          :readonly="!editable"
           :disabled="loadingDetail"
           aria-label="Key value"
         />
@@ -919,7 +1015,7 @@ onUnmounted(() => {
           type="button"
           label="Create"
           :loading="saving"
-          :disabled="saving || !createKeyName.trim()"
+          :disabled="saving || !createKeyName"
           @click="createKey"
         />
       </template>
