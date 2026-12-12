@@ -24,7 +24,11 @@ type memFS struct {
 	// openErr makes Open fail for a path that still stats, like a file that
 	// becomes unreadable after it was listed.
 	openErr map[string]error
-	home    string
+	// renameErr makes Rename of a source path fail.
+	renameErr map[string]error
+	// failWrite makes Write drop the connection halfway through a matching path.
+	failWrite func(p string) bool
+	home      string
 }
 
 func newMemFS() *memFS {
@@ -93,13 +97,16 @@ func (m *memFS) Open(_ context.Context, p string) (io.ReadCloser, error) {
 	return io.NopCloser(bytes.NewReader(data)), nil
 }
 
+// Write truncates first and keeps whatever arrived before a failure, like a
+// real remote write.
 func (m *memFS) Write(_ context.Context, p string, r io.Reader) error {
+	m.files[p] = nil
 	data, err := io.ReadAll(r)
-	if err != nil {
-		return err
+	if err == nil && m.failWrite != nil && m.failWrite(p) {
+		data, err = data[:len(data)/2], io.ErrUnexpectedEOF
 	}
 	m.files[p] = data
-	return nil
+	return err
 }
 
 func (m *memFS) Mkdir(_ context.Context, p string) error {
@@ -108,6 +115,9 @@ func (m *memFS) Mkdir(_ context.Context, p string) error {
 }
 
 func (m *memFS) Rename(_ context.Context, from, to string) error {
+	if err := m.renameErr[from]; err != nil {
+		return err
+	}
 	if data, ok := m.files[from]; ok {
 		m.files[to] = data
 		delete(m.files, from)

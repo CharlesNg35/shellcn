@@ -87,8 +87,22 @@ func (l *linkFS) Open(ctx context.Context, p string) (io.ReadCloser, error) {
 	return l.memFS.Open(ctx, l.resolve(p))
 }
 
+// Write follows a final link, like open(2) with O_TRUNC.
 func (l *linkFS) Write(ctx context.Context, p string, r io.Reader) error {
-	return l.memFS.Write(ctx, l.parentResolved(p), r)
+	return l.memFS.Write(ctx, l.resolve(p), r)
+}
+
+// Rename replaces whatever entry is at the destination, a link included.
+func (l *linkFS) Rename(ctx context.Context, from, to string) error {
+	from, to = l.parentResolved(from), l.parentResolved(to)
+	if target, ok := l.links[from]; ok {
+		delete(l.links, from)
+		delete(l.files, to)
+		l.links[to] = target
+		return nil
+	}
+	delete(l.links, to)
+	return l.memFS.Rename(ctx, from, to)
 }
 
 func (l *linkFS) Mkdir(ctx context.Context, p string) error {

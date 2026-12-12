@@ -61,7 +61,25 @@ func (f sftpFS) OpenSeeker(_ context.Context, p string) (io.ReadSeekCloser, erro
 }
 
 func (f sftpFS) Write(_ context.Context, p string, r io.Reader) error {
-	dst, err := f.c.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_TRUNC)
+	return f.write(p, r, os.O_WRONLY|os.O_CREATE|os.O_TRUNC)
+}
+
+// WriteNew refuses to replace a file created since the existence check.
+func (f sftpFS) WriteNew(_ context.Context, p string, r io.Reader) error {
+	return f.write(p, r, os.O_WRONLY|os.O_CREATE|os.O_EXCL)
+}
+
+// Replace renames over the destination atomically when the server offers
+// posix-rename; plain SFTP rename refuses an existing target.
+func (f sftpFS) Replace(_ context.Context, from, to string) error {
+	if _, ok := f.c.HasExtension("posix-rename@openssh.com"); !ok {
+		return plugin.ErrNotSupported
+	}
+	return f.c.PosixRename(from, to)
+}
+
+func (f sftpFS) write(p string, r io.Reader, flags int) error {
+	dst, err := f.c.OpenFile(p, flags)
 	if err != nil {
 		return err
 	}

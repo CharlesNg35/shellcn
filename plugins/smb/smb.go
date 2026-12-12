@@ -260,7 +260,21 @@ func (c *Client) OpenSeeker(_ context.Context, p string) (io.ReadSeekCloser, err
 // Write opens the target read-write because a reader that is itself an SMB file
 // is copied server-side (copy chunk), which needs read access on the target.
 func (c *Client) Write(_ context.Context, p string, r io.Reader) error {
-	f, err := c.share.OpenFile(smbPath(p), os.O_CREATE|os.O_RDWR|os.O_TRUNC, 0o644)
+	return c.write(p, r, os.O_CREATE|os.O_RDWR|os.O_TRUNC)
+}
+
+// WriteNew refuses to replace a file created since the existence check.
+func (c *Client) WriteNew(_ context.Context, p string, r io.Reader) error {
+	return c.write(p, r, os.O_CREATE|os.O_RDWR|os.O_EXCL)
+}
+
+// Replace renames over the destination in one step (ReplaceIfExists).
+func (c *Client) Replace(_ context.Context, from, to string) error {
+	return c.share.Rename(smbPath(from), smbPath(to))
+}
+
+func (c *Client) write(p string, r io.Reader, flags int) error {
+	f, err := c.share.OpenFile(smbPath(p), flags, 0o644)
 	if err != nil {
 		return err
 	}

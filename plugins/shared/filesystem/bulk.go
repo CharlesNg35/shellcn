@@ -141,16 +141,16 @@ func (h handlers) moveEntries(rc *plugin.RequestContext) (any, error) {
 	}
 	for i, src := range paths {
 		target := joinRemote(dest, path.Base(src))
-		if prior := existing[i]; prior != nil {
-			if prior.IsDir() && !isLink(prior) {
-				return nil, fmt.Errorf("%w: a folder named %s already exists in %s; rename or delete it first", plugin.ErrConflict, path.Base(target), dest)
-			}
-			if err := c.Remove(rc.Ctx, target, false); err != nil {
-				return nil, mapClientError(c, err)
-			}
+		if prior := existing[i]; prior != nil && prior.IsDir() && !isLink(prior) {
+			return nil, partial("moved", i, len(paths), "", false, fmt.Errorf("%w: a folder named %s already exists in %s; rename or delete it first", plugin.ErrConflict, path.Base(target), dest))
 		}
-		if err := c.Rename(rc.Ctx, src, target); err != nil {
-			return nil, mapClientError(c, err)
+		if existing[i] != nil {
+			err = replaceEntry(rc.Ctx, c, src, target)
+		} else {
+			err = mapClientError(c, c.Rename(rc.Ctx, src, target))
+		}
+		if err != nil {
+			return nil, partial("moved", i, len(paths), "", false, err)
 		}
 	}
 	return map[string]bool{"ok": true}, nil
@@ -171,20 +171,22 @@ func (h handlers) copyEntries(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := checkTargets(rc.Ctx, c, paths, dest, req.Overwrite); err != nil {
+	existing, err := checkTargets(rc.Ctx, c, paths, dest, req.Overwrite)
+	if err != nil {
 		return nil, err
 	}
 	copier, native := c.(Copier)
 	walker := &treeCopy{ctx: rc.Ctx, client: c}
-	for _, src := range paths {
+	for i, src := range paths {
 		target := joinRemote(dest, path.Base(src))
+		walker.written = 0
 		if native {
 			err = mapClientError(c, copier.Copy(rc.Ctx, src, target))
 		} else {
-			err = walker.copy(src, target, 0)
+			err = walker.copy(src, target, 0, existing[i])
 		}
 		if err != nil {
-			return nil, err
+			return nil, partial("copied", i, len(paths), path.Base(src), walker.written > 0, err)
 		}
 	}
 	return map[string]bool{"ok": true}, nil

@@ -480,18 +480,21 @@ func (h handlers) upload(rc *plugin.RequestContext) (any, error) {
 			return nil, err
 		}
 	}
-	if err := checkUploadTargets(rc.Ctx, fs, dir, names, Flag(rc.Param("overwrite"))); err != nil {
+	existing, err := checkUploadTargets(rc.Ctx, fs, dir, names, Flag(rc.Param("overwrite")))
+	if err != nil {
 		return nil, err
 	}
 	for i, file := range files {
-		src, err := file.Open()
+		err := putFile(rc.Ctx, fs, joinRemote(dir, names[i]), existing[i], func(p string, fresh bool) error {
+			src, err := file.Open()
+			if err != nil {
+				return err
+			}
+			defer func() { _ = src.Close() }()
+			return writeTo(rc.Ctx, fs, p, src, fresh)
+		})
 		if err != nil {
-			return nil, mapClientError(fs, err)
-		}
-		err = fs.Write(rc.Ctx, joinRemote(dir, names[i]), src)
-		_ = src.Close()
-		if err != nil {
-			return nil, mapClientError(fs, err)
+			return nil, partial("uploaded", i, len(files), "", false, mapClientError(fs, err))
 		}
 	}
 	return map[string]bool{"ok": true}, nil
@@ -539,28 +542,30 @@ func CheckInlineEditable(size int64) error {
 
 // checkUploadTargets refuses to replace existing files unless the user agreed,
 // and never replaces a folder with a file.
-func checkUploadTargets(ctx context.Context, fs Client, dir string, names []string, overwrite bool) error {
+func checkUploadTargets(ctx context.Context, fs Client, dir string, names []string, overwrite bool) ([]os.FileInfo, error) {
+	existing := make([]os.FileInfo, len(names))
 	var taken []string
-	for _, name := range names {
+	for i, name := range names {
 		info, err := lookup(ctx, fs, joinRemote(dir, name))
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if info == nil {
 			continue
 		}
 		if info.IsDir() {
-			return fmt.Errorf("%w: a folder named %s already exists in %s", plugin.ErrConflict, name, dir)
+			return nil, fmt.Errorf("%w: a folder named %s already exists in %s", plugin.ErrConflict, name, dir)
 		}
+		existing[i] = info
 		taken = append(taken, name)
 	}
 	if len(taken) == 0 || overwrite {
-		return nil
+		return existing, nil
 	}
 	if len(taken) == 1 {
-		return fmt.Errorf("%w: %s already exists in %s", plugin.ErrConflict, taken[0], dir)
+		return nil, fmt.Errorf("%w: %s already exists in %s", plugin.ErrConflict, taken[0], dir)
 	}
-	return fmt.Errorf("%w: %d files already exist in %s: %s", plugin.ErrConflict, len(taken), dir, strings.Join(taken, ", "))
+	return nil, fmt.Errorf("%w: %d files already exist in %s: %s", plugin.ErrConflict, len(taken), dir, strings.Join(taken, ", "))
 }
 
 // Flag reads a boolean query parameter. Every file route, shared or exec based,
@@ -858,8 +863,13 @@ func mapClientError(fs Client, err error) error {
 			return mapped
 		}
 	}
-	if errors.Is(err, plugin.ErrNotFound) || errors.Is(err, plugin.ErrForbidden) || errors.Is(err, plugin.ErrInvalidInput) {
-		return err
+	for _, known := range []error{plugin.ErrNotFound, plugin.ErrForbidden, plugin.ErrInvalidInput, plugin.ErrConflict, plugin.ErrTooLarge, plugin.ErrUnavailable, plugin.ErrNotSupported} {
+		if errors.Is(err, known) {
+			return err
+		}
+	}
+	if errors.Is(err, os.ErrExist) {
+		return fmt.Errorf("%w: %v", plugin.ErrConflict, err)
 	}
 	if os.IsNotExist(err) {
 		return plugin.ErrNotFound

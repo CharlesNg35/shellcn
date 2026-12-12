@@ -15,4 +15,10 @@ func TestClientNeverDeletesThroughAHiddenLink(t *testing.T) {
 	if _, ok := c.(filesystem.Lstater); !ok {
 		t.Fatal("SMB must stat without following reparse-point links")
 	}
+	if _, ok := c.(filesystem.Replacer); !ok {
+		t.Fatal("SMB replaces files by renaming over them")
+	}
+	if _, ok := c.(filesystem.ExclusiveWriter); !ok {
+		t.Fatal("SMB creates new files exclusively")
+	}
 }

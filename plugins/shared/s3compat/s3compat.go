@@ -336,6 +336,10 @@ func (c *Client) Write(ctx context.Context, p string, r io.Reader) error {
 	return err
 }
 
+// WritesAtomically is true: an object is replaced only when its upload
+// completes.
+func (c *Client) WritesAtomically() bool { return true }
+
 func (c *Client) Mkdir(ctx context.Context, p string) error {
 	_, err := c.s3.PutObject(ctx, &awss3.PutObjectInput{
 		Bucket: aws.String(c.bucket),

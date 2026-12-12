@@ -25,8 +25,8 @@ type Symlinker interface {
 	Symlink(ctx context.Context, target, link string) error
 }
 
-// Bounds for recursive copy and delete: a hostile or looping tree must not run
-// forever.
+// Bounds for a recursive copy, so a hostile or looping tree cannot run
+// forever. Deletes never follow links, so only their depth is bounded.
 var (
 	copyMaxDepth   = 64
 	copyMaxEntries = 100000
@@ -69,9 +69,11 @@ type treeCopy struct {
 	ctx     context.Context
 	client  Client
 	entries int
+	written int
 }
 
-func (t *treeCopy) copy(src, dst string, depth int) error {
+// copy copies src to dst; existing is what dst already holds, nil for nothing.
+func (t *treeCopy) copy(src, dst string, depth int, existing os.FileInfo) error {
 	if err := t.ctx.Err(); err != nil {
 		return err
 	}
@@ -87,32 +89,44 @@ func (t *treeCopy) copy(src, dst string, depth int) error {
 	}
 	switch {
 	case isLink(info):
-		return t.copyLink(src, dst)
+		err = t.copyLink(src, dst, existing)
 	case info.IsDir():
-		return t.copyDir(src, dst, depth)
+		return t.copyDir(src, dst, depth, existing)
 	default:
-		return t.copyFile(src, dst)
+		err = t.copyFile(src, dst, existing)
 	}
+	if err == nil {
+		t.written++
+	}
+	return err
 }
 
-func (t *treeCopy) copyDir(src, dst string, depth int) error {
-	existing, err := lookup(t.ctx, t.client, dst)
-	if err != nil {
-		return err
-	}
-	if existing == nil {
+func (t *treeCopy) copyDir(src, dst string, depth int, existing os.FileInfo) error {
+	present := map[string]os.FileInfo{}
+	switch {
+	case existing == nil:
 		if err := t.client.Mkdir(t.ctx, dst); err != nil {
 			return mapClientError(t.client, err)
 		}
-	} else if !existing.IsDir() {
+		t.written++
+	case !existing.IsDir() || isLink(existing):
 		return fmt.Errorf("%w: %s exists and is not a folder", plugin.ErrConflict, dst)
+	default:
+		infos, err := t.client.ReadDir(t.ctx, dst)
+		if err != nil {
+			return mapClientError(t.client, err)
+		}
+		for _, info := range infos {
+			present[info.Name()] = info
+		}
 	}
 	children, err := t.client.ReadDir(t.ctx, src)
 	if err != nil {
 		return mapClientError(t.client, err)
 	}
 	for _, child := range children {
-		if err := t.copy(joinRemote(src, child.Name()), joinRemote(dst, child.Name()), depth+1); err != nil {
+		name := child.Name()
+		if err := t.copy(joinRemote(src, name), joinRemote(dst, name), depth+1, present[name]); err != nil {
 			return err
 		}
 	}
@@ -121,7 +135,7 @@ func (t *treeCopy) copyDir(src, dst string, depth int) error {
 
 // copyLink keeps a link a link. Without link support a link to a file copies
 // the file and a link to a folder is skipped, which is what keeps loops out.
-func (t *treeCopy) copyLink(src, dst string) error {
+func (t *treeCopy) copyLink(src, dst string, existing os.FileInfo) error {
 	linker, canRead := t.client.(Linker)
 	symlinker, canCreate := t.client.(Symlinker)
 	if canRead && canCreate {
@@ -129,9 +143,7 @@ func (t *treeCopy) copyLink(src, dst string) error {
 		if err != nil {
 			return mapClientError(t.client, err)
 		}
-		if existing, err := lookup(t.ctx, t.client, dst); err != nil {
-			return err
-		} else if existing != nil && !existing.IsDir() {
+		if existing != nil && (!existing.IsDir() || isLink(existing)) {
 			if err := t.client.Remove(t.ctx, dst, false); err != nil {
 				return mapClientError(t.client, err)
 			}
@@ -142,25 +154,31 @@ func (t *treeCopy) copyLink(src, dst string) error {
 	if err != nil || info.IsDir() {
 		return nil
 	}
-	return t.copyFile(src, dst)
+	return t.copyFile(src, dst, existing)
 }
 
-func (t *treeCopy) copyFile(src, dst string) error {
-	if fc, ok := t.client.(FileCopier); ok {
-		return mapClientError(t.client, fc.CopyFile(t.ctx, src, dst))
+func (t *treeCopy) copyFile(src, dst string, existing os.FileInfo) error {
+	if existing != nil && existing.IsDir() && !isLink(existing) {
+		return fmt.Errorf("%w: a folder named %s already exists in %s", plugin.ErrConflict, path.Base(dst), path.Dir(dst))
 	}
-	r, err := t.client.Open(t.ctx, src)
-	if err != nil {
-		return mapClientError(t.client, err)
-	}
-	defer func() { _ = r.Close() }()
-	return mapClientError(t.client, t.client.Write(t.ctx, dst, r))
+	return putFile(t.ctx, t.client, dst, existing, func(p string, fresh bool) error {
+		if fc, ok := t.client.(FileCopier); ok {
+			return mapClientError(t.client, fc.CopyFile(t.ctx, src, p))
+		}
+		r, err := t.client.Open(t.ctx, src)
+		if err != nil {
+			return mapClientError(t.client, err)
+		}
+		defer func() { _ = r.Close() }()
+		return mapClientError(t.client, writeTo(t.ctx, t.client, p, r, fresh))
+	})
 }
 
 // removeTree deletes p and everything below it. Links are removed, never
-// followed, so a link to a folder elsewhere leaves that folder untouched.
+// followed, so a link to a folder elsewhere leaves that folder untouched, and
+// with no loop possible only the depth is bounded.
 func removeTree(ctx context.Context, c Client, p string) error {
-	count := 0
+	removed := 0
 	var walk func(p string, depth int) error
 	walk = func(p string, depth int) error {
 		if err := ctx.Err(); err != nil {
@@ -174,9 +192,6 @@ func removeTree(ctx context.Context, c Client, p string) error {
 			return mapClientError(c, err)
 		}
 		for _, child := range children {
-			if count++; count > copyMaxEntries {
-				return fmt.Errorf("%w: more than %d entries to delete", plugin.ErrTooLarge, copyMaxEntries)
-			}
 			cp := joinRemote(p, child.Name())
 			dir := child.IsDir() && !isLink(child)
 			if dir {
@@ -187,11 +202,16 @@ func removeTree(ctx context.Context, c Client, p string) error {
 			if err := c.Remove(ctx, cp, dir); err != nil {
 				return mapClientError(c, err)
 			}
+			removed++
 		}
 		return nil
 	}
-	if err := walk(p, 0); err != nil {
-		return err
+	err := walk(p, 0)
+	if err == nil {
+		err = mapClientError(c, c.Remove(ctx, p, true))
 	}
-	return mapClientError(c, c.Remove(ctx, p, true))
+	if err != nil && removed > 0 {
+		return fmt.Errorf("%w (partially deleted: %d items inside %s were removed; delete it again to remove the rest)", err, removed, path.Base(p))
+	}
+	return err
 }

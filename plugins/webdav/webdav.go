@@ -212,7 +212,14 @@ func (c *Client) Mkdir(_ context.Context, p string) error {
 	return c.client.Mkdir(p, 0o755)
 }
 
+// Rename never overwrites, so a case-only rename on a case-sensitive server
+// cannot replace a different file.
 func (c *Client) Rename(_ context.Context, from, to string) error {
+	return c.client.Rename(from, to, false)
+}
+
+// Replace moves over an existing destination once the new content is in place.
+func (c *Client) Replace(_ context.Context, from, to string) error {
 	return c.client.Rename(from, to, true)
 }
 
@@ -231,6 +238,9 @@ func (c *Client) Copy(_ context.Context, src, dst string) error {
 func (c *Client) MapError(err error) error {
 	if gowebdav.IsErrNotFound(err) {
 		return plugin.ErrNotFound
+	}
+	if gowebdav.IsErrCode(err, http.StatusPreconditionFailed) {
+		return fmt.Errorf("%w: the destination already exists", plugin.ErrConflict)
 	}
 	return nil
 }
