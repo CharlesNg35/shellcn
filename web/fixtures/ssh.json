@@ -297,7 +297,19 @@
       "risk": "privileged",
       "requiresConfirm": true,
       "confirmText": "Run this snippet on the SSH host?",
-      "onSuccess": { "selectTab": "terminal" }
+      "onSuccess": {
+        "selectTab": "terminal",
+        "effects": [
+          {
+            "type": "terminal_input",
+            "terminalInput": {
+              "tab": "terminal",
+              "resultField": "command",
+              "appendNewline": true
+            }
+          }
+        ]
+      }
     },
     {
       "id": "ssh.snippet.delete",

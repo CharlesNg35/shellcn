@@ -1,6 +1,7 @@
 import { interpolate } from "@/api/dataSource";
 import { isDangerous } from "./actionRules";
 import {
+  ActionEffectType,
   OpenTarget,
   RiskLevel,
   type Action,
@@ -54,6 +55,16 @@ function opensPanel(action: Action): boolean {
   );
 }
 
+// The route only returns text that is typed into a terminal the user is
+// watching (a snippet); the user, not the action, runs it there.
+function typesIntoTerminal(action: Action): boolean {
+  return Boolean(
+    action.onSuccess?.effects?.some(
+      (e) => e.type === ActionEffectType.TerminalInput,
+    ),
+  );
+}
+
 // Privileged mutations (kill a session, debug a pod, grant privileges) are as
 // irreversible as a critical drop, so both ask the user to type the target.
 // Privileged panels and downloads only open something; their confirm suffices.
@@ -62,7 +73,8 @@ export function needsTypedConfirm(action: Action): boolean {
   return (
     action.risk === RiskLevel.Privileged &&
     !opensPanel(action) &&
-    action.open !== OpenTarget.Url
+    action.open !== OpenTarget.Url &&
+    !typesIntoTerminal(action)
   );
 }
 

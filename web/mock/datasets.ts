@@ -629,6 +629,7 @@ export function actionData(
     return {
       ok: true,
       output: sn ? `$ ${sn.body}\nmock command completed\n` : "",
+      command: sn?.body ?? "",
     };
   }
   if (routeId === "ssh.snippet.delete") {

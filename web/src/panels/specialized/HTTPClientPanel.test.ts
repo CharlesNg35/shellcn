@@ -17,8 +17,10 @@ function jsonResponse(body: unknown): Response {
   });
 }
 
+const mounted: { unmount(): void }[] = [];
+
 function mountPanel(config: Record<string, unknown> = {}) {
-  return mount(HTTPClientPanel, {
+  const w = mount(HTTPClientPanel, {
     props: {
       connectionId: "c1",
       source: { routeId: "http.exec" },
@@ -26,6 +28,8 @@ function mountPanel(config: Record<string, unknown> = {}) {
     },
     attachTo: document.body,
   });
+  mounted.push(w);
+  return w;
 }
 
 function button(w: ReturnType<typeof mountPanel>, text: string) {
@@ -33,6 +37,7 @@ function button(w: ReturnType<typeof mountPanel>, text: string) {
 }
 
 afterEach(() => {
+  mounted.splice(0).forEach((w) => w.unmount());
   vi.unstubAllGlobals();
   document.body.innerHTML = "";
 });

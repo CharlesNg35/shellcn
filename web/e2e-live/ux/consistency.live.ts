@@ -79,8 +79,9 @@ test("docker: one primary per toolbar, quiet detail header, dense overview with 
   await expect(fields.filter({ hasText: "live-logger" }).first()).toBeVisible({
     timeout: 20_000,
   });
-  const health = fields
-    .filter({ has: page.getByText("Health", { exact: true }) });
+  const health = fields.filter({
+    has: page.getByText("Health", { exact: true }),
+  });
   await expect(health.locator("dd")).toHaveText("—");
   const started = main(page)
     .locator("[data-field]")
@@ -170,7 +171,9 @@ for (const protocol of ["postgresql", "mysql"] as const) {
       header.getByRole("button", { name: "Danger zone" }),
     ).toHaveAttribute("data-p-severity", "danger");
     await header.getByRole("button", { name: "Danger zone" }).click();
-    await expect(page.getByRole("menuitem", { name: "Drop table" })).toBeVisible();
+    await expect(
+      page.getByRole("menuitem", { name: "Drop table" }),
+    ).toBeVisible();
     await shots(page, `${protocol}-table-header`);
     await page.keyboard.press("Escape");
   });

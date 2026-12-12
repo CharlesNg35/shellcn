@@ -116,6 +116,19 @@ describe("action targets", () => {
       target: undefined,
     };
     expect(confirmPhrase(createUser, [])).toBe("");
+    const snippet: Action = {
+      ...terminate,
+      confirmPhrase: undefined,
+      onSuccess: { effects: [{ type: "terminal_input" }] },
+    };
+    expect(
+      confirmPhrase(snippet, [
+        {
+          resource: { kind: "snippet", name: "disk usage", uid: "s" },
+          record: null,
+        },
+      ]),
+    ).toBe("");
   });
 
   it("keeps a critical action's typed name even without a target", () => {
