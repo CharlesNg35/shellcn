@@ -77,6 +77,20 @@ describe("EnrollPanel", () => {
     w.unmount();
   });
 
+  it("explains a status error without blaming the agent", async () => {
+    installFetch((url) =>
+      url.includes("/agent/state")
+        ? { body: { status: "error", message: "Agent status is unavailable." } }
+        : { body: {} },
+    );
+    const w = mount(EnrollPanel, { props: { connectionId: "edge" } });
+    await flushPromises();
+    expect(w.find("h2").text()).toBe("Agent status unavailable");
+    expect(w.text()).not.toContain("disconnected");
+    expect(w.text()).not.toContain("Restart the installed agent");
+    w.unmount();
+  });
+
   it("exposes a copy button per artifact", async () => {
     const w = mount(EnrollPanel, { props: { connectionId: "edge" } });
     await flushPromises();
