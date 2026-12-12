@@ -1,0 +1,125 @@
+package mongodb
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"go.mongodb.org/mongo-driver/v2/bson"
+
+	"github.com/charlesng35/shellcn/plugins/shared/sqldb"
+	"github.com/charlesng35/shellcn/sdk/plugin"
+	"github.com/charlesng35/shellcn/sdk/plugintest"
+)
+
+func TestMongoDBEditorIntegrity(t *testing.T) {
+	if os.Getenv("SHELLCN_MONGODB_INTEGRATION") != "1" {
+		t.Skip("set SHELLCN_MONGODB_INTEGRATION=1 to run against MongoDB")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	cfg := integrationConfig(ctx, t)
+	connectWith := func(readOnly bool) *Session {
+		c := map[string]any{}
+		for k, v := range cfg {
+			c[k] = v
+		}
+		c["read_only"] = readOnly
+		c["require_write_confirmation"] = true
+		sess, err := connect(ctx, plugin.ConnectConfig{Config: c, Net: plugintest.DirectTransport()})
+		if err != nil {
+			t.Fatalf("connect: %v", err)
+		}
+		t.Cleanup(func() { _ = sess.Close() })
+		return sess.(*Session)
+	}
+	s := connectWith(false)
+	dbName := fmt.Sprintf("it_integrity_%d", time.Now().UnixNano())
+	db := s.client.Database(dbName)
+	t.Cleanup(func() { _ = db.Drop(context.Background()) })
+
+	t.Run("aggregate $out is blocked in read-only mode and needs confirmation", func(t *testing.T) {
+		if _, err := db.Collection("src").InsertOne(ctx, bson.D{{Key: "a", Value: 1}}); err != nil {
+			t.Fatal(err)
+		}
+		cmd := `{"aggregate":"src","pipeline":[{"$out":"leaked"}],"cursor":{}}`
+		for _, ro := range []bool{true, false} {
+			sess := connectWith(ro)
+			rc := plugin.NewRequestContext(ctx, plugin.User{ID: "u1"}, sess, map[string]string{"database": dbName}, nil, nil)
+			frame := plugintest.OpenStream(t, rc, commandStream).Request(sqldb.QueryRequest{Query: cmd})
+			if ro && !strings.Contains(fmt.Sprint(frame["error"]), "read-only") {
+				t.Fatalf("read-only frame = %#v", frame)
+			}
+			if !ro && frame["requiresConfirmation"] != true {
+				t.Fatalf("write-mode frame = %#v", frame)
+			}
+		}
+		names, err := db.ListCollectionNames(ctx, bson.D{{Key: "name", Value: "leaked"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(names) != 0 {
+			t.Fatal("$out wrote a collection without confirmation")
+		}
+	})
+
+	t.Run("saving the editor text unchanged keeps every BSON type", func(t *testing.T) {
+		dec, _ := bson.ParseDecimal128("12345678901234567890.0123456789")
+		original := bson.D{
+			{Key: "_id", Value: int32(1)},
+			{Key: "big", Value: int64(9007199254740993)},
+			{Key: "small", Value: int64(7)},
+			{Key: "ratio", Value: 5.0},
+			{Key: "count", Value: int32(3)},
+			{Key: "price", Value: dec},
+			{Key: "at", Value: bson.NewDateTimeFromTime(time.Date(2026, 3, 29, 1, 30, 0, 0, time.UTC))},
+			{Key: "ref", Value: bson.NewObjectID()},
+			{Key: "label", Value: "before"},
+		}
+		coll := db.Collection("docs")
+		if _, err := coll.InsertOne(ctx, original); err != nil {
+			t.Fatal(err)
+		}
+		id, err := encodeDocumentID(dbName, "docs", int32(1))
+		if err != nil {
+			t.Fatal(err)
+		}
+		params := map[string]string{"id": id}
+		source, err := readDocumentSource(plugin.NewRequestContext(ctx, plugin.User{}, s, params, nil, nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		edited := strings.Replace(source.(string), `"before"`, `"after"`, 1)
+		body, _ := json.Marshal(map[string]string{"content": edited})
+		if _, err := updateDocument(plugin.NewRequestContext(ctx, plugin.User{}, s, params, nil, body)); err != nil {
+			t.Fatalf("save: %v", err)
+		}
+		var stored bson.Raw
+		if err := coll.FindOne(ctx, bson.D{{Key: "_id", Value: int32(1)}}).Decode(&stored); err != nil {
+			t.Fatal(err)
+		}
+		want := map[string]bson.Type{
+			"big": bson.TypeInt64, "small": bson.TypeInt64, "ratio": bson.TypeDouble, "count": bson.TypeInt32,
+			"price": bson.TypeDecimal128, "at": bson.TypeDateTime, "ref": bson.TypeObjectID,
+		}
+		for key, typ := range want {
+			if got := stored.Lookup(key).Type; got != typ {
+				t.Errorf("%s stored as %v, want %v", key, got, typ)
+			}
+		}
+		if got := stored.Lookup("big").Int64(); got != 9007199254740993 {
+			t.Errorf("big = %d", got)
+		}
+		if got := stored.Lookup("label").StringValue(); got != "after" {
+			t.Errorf("label = %q", got)
+		}
+		elems, _ := stored.Elements()
+		if elems[1].Key() != "big" || elems[len(elems)-1].Key() != "label" {
+			t.Errorf("field order changed: %v", stored)
+		}
+	})
+}
