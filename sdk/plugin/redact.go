@@ -10,9 +10,10 @@ import (
 // server.
 const RedactedValue = "********"
 
-// RedactResult returns result with the given keys (dotted paths allowed)
-// replaced by RedactedValue, in the object itself and in each element of a
-// page's "items". A result that is not a JSON object is returned unchanged.
+// RedactResult returns result with the given keys replaced by RedactedValue.
+// Keys are dotted object paths applied to the result itself and to each
+// element of a top-level list or a page's "items"; a list met along a path is
+// traversed element by element.
 func RedactResult(result any, keys []string) (any, error) {
 	if len(keys) == 0 || result == nil {
 		return result, nil
@@ -25,48 +26,31 @@ func RedactResult(result any, keys []string) (any, error) {
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		return nil, fmt.Errorf("redact: %w", err)
 	}
-	obj, ok := doc.(map[string]any)
-	if !ok {
-		if list, isList := doc.([]any); isList {
-			redactList(list, keys)
-		}
-		return doc, nil
-	}
-	redactObject(obj, keys)
-	if items, ok := obj["items"].([]any); ok {
-		redactList(items, keys)
-	}
-	return obj, nil
-}
-
-func redactList(list []any, keys []string) {
-	for _, item := range list {
-		if m, ok := item.(map[string]any); ok {
-			redactObject(m, keys)
-		}
-	}
-}
-
-func redactObject(obj map[string]any, keys []string) {
 	for _, key := range keys {
-		if _, ok := obj[key]; ok {
-			obj[key] = RedactedValue
-			continue
-		}
 		parts := strings.Split(key, ".")
-		cur := obj
-		for i, part := range parts {
-			if i == len(parts)-1 {
-				if _, ok := cur[part]; ok {
-					cur[part] = RedactedValue
-				}
-				break
-			}
-			next, ok := cur[part].(map[string]any)
-			if !ok {
-				break
-			}
-			cur = next
+		redactPath(doc, parts)
+		if obj, ok := doc.(map[string]any); ok {
+			redactPath(obj["items"], parts)
 		}
+	}
+	return doc, nil
+}
+
+func redactPath(node any, parts []string) {
+	switch v := node.(type) {
+	case []any:
+		for _, item := range v {
+			redactPath(item, parts)
+		}
+	case map[string]any:
+		value, ok := v[parts[0]]
+		if !ok {
+			return
+		}
+		if len(parts) == 1 {
+			v[parts[0]] = RedactedValue
+			return
+		}
+		redactPath(value, parts[1:])
 	}
 }

@@ -337,12 +337,20 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request, res resolved)
 		s.writeDownload(w, r, dl)
 		return
 	}
+	if res.route.RevealsSecret || len(res.route.Redact) > 0 {
+		w.Header().Set("Cache-Control", "no-store")
+	}
 	writeJSON(w, http.StatusOK, result)
 }
 
 // invoke is the shared validation, handler, metrics, and audit core.
 func (s *Server) invoke(ctx context.Context, res resolved, rc *plugin.RequestContext) (any, error) {
 	if err := rc.ValidateSchema(res.route.Input); err != nil {
+		s.auditEvent(ctx, res, models.AuditError, err)
+		return nil, err
+	}
+	if res.route.Method != plugin.MethodGet && plugin.EchoesRedactedValue(rc.Body(), plugin.RedactedKeys(res.plg.Routes())) {
+		err := fmt.Errorf("%w: a hidden value cannot be saved; enter the new value or leave the field unchanged", plugin.ErrInvalidInput)
 		s.auditEvent(ctx, res, models.AuditError, err)
 		return nil, err
 	}
