@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { docker, targetContainer } from "./docker";
 import { live } from "./env";
 import {
   createConnection,
@@ -14,6 +15,24 @@ const mongo = live.targets.mongo;
 const readOnly = uniqueName("live-mongo-ro");
 const writable = uniqueName("live-mongo-rw");
 const LABEL = "  leading and trailing  ";
+
+function mongosh(script: string): string {
+  return docker(
+    "exec",
+    targetContainer("mongo"),
+    "mongosh",
+    "--quiet",
+    "-u",
+    mongo.user,
+    "-p",
+    mongo.password,
+    "--authenticationDatabase",
+    "admin",
+    mongo.database,
+    "--eval",
+    script,
+  ).trim();
+}
 
 async function openCollection(page: Page, connection: string, name: string) {
   await openConnection(page, connection);
@@ -146,4 +165,43 @@ test("saving a document from the editor keeps every BSON type", async ({
   await expect(
     page.locator('[data-test="query-result-toolbar"]'),
   ).toContainText("update");
+});
+
+test("saving over a field someone else added is a conflict", async ({
+  page,
+  issues,
+}) => {
+  issues.allow(/status of 409 \(Conflict\)/);
+  await openCollection(page, writable, "edge_types");
+  const main = page.getByRole("main");
+  await main.getByRole("cell", { name: "9007199254740993" }).click();
+  await main.getByRole("tab", { name: "Editor" }).click();
+  const editor = main.getByRole("textbox", { name: "Code editor" });
+  await expect(editor).toContainText('"$numberLong": "9007199254740993"');
+
+  mongosh("db.edge_types.updateOne({ _id: 1 }, { $set: { added_live: 1 } })");
+  try {
+    await editor.getByText("trailing", { exact: false }).first().dblclick();
+    await page.keyboard.insertText("mine");
+    await main.getByRole("button", { name: "Save" }).click();
+    const conflict = main.locator('[data-test="save-conflict"]');
+    await expect(conflict).toContainText("changed on the server");
+    expect(
+      JSON.parse(
+        mongosh(
+          "const d = db.edge_types.findOne({ _id: 1 }); print(JSON.stringify([d.added_live, d.label]))",
+        ),
+      ),
+    ).toEqual([1, LABEL]);
+
+    await conflict.getByRole("button", { name: "Reload" }).click();
+    await page
+      .getByRole("alertdialog")
+      .getByRole("button", { name: "Discard changes" })
+      .click();
+    await expect(conflict).toBeHidden();
+    await expect(editor).toContainText('"label": "  leading and trailing  "');
+  } finally {
+    mongosh("db.edge_types.updateOne({ _id: 1 }, { $unset: { added_live: '' } })");
+  }
 });
