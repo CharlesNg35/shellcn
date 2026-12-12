@@ -23,6 +23,17 @@ func TestSplitStatementsPostgres(t *testing.T) {
 		{"escape string", `SELECT E'a\'; b'; SELECT 2`, []string{`SELECT E'a\'; b'`, "SELECT 2"}},
 		{"quoted identifier", `SELECT 1 AS "a;b"; SELECT 2`, []string{`SELECT 1 AS "a;b"`, "SELECT 2"}},
 		{"empty statements", " ; ;; SELECT 1 ;", []string{"SELECT 1"}},
+		{
+			"begin atomic body",
+			"CREATE FUNCTION f() RETURNS int LANGUAGE sql BEGIN ATOMIC SELECT 1; SELECT 2; END; SELECT 3",
+			[]string{"CREATE FUNCTION f() RETURNS int LANGUAGE sql BEGIN ATOMIC SELECT 1; SELECT 2; END", "SELECT 3"},
+		},
+		{
+			"begin atomic with case end",
+			"CREATE PROCEDURE p() BEGIN ATOMIC SELECT CASE WHEN true THEN 1 END; END; SELECT 4",
+			[]string{"CREATE PROCEDURE p() BEGIN ATOMIC SELECT CASE WHEN true THEN 1 END; END", "SELECT 4"},
+		},
+		{"plain begin still splits", "BEGIN; SELECT 1; COMMIT", []string{"BEGIN", "SELECT 1", "COMMIT"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -99,6 +110,15 @@ func TestClassifyBlocksDisguisedWrites(t *testing.T) {
 			"SELECT setval('s', 1)",
 			"SELECT set_config('default_transaction_read_only', 'off', false)",
 			"SELECT pg_terminate_backend(42)",
+			`SELECT "set_config"('default_transaction_read_only','off',false)`,
+			`SELECT pg_catalog."pg_terminate_backend"(123)`,
+			`SELECT pg_catalog.pg_cancel_backend(123)`,
+			`SELECT "nextval"('s')`,
+			`SELECT "pg_catalog"."setval"('s', 1)`,
+			`SELECT "SET_CONFIG"('a', 'b', false)`,
+			`SELECT "lo_unlink"(1)`,
+			`SELECT public."dblink_exec"('x', 'y')`,
+			`SELECT pg_advisory_lock(1)`,
 			"/* c */ DROP TABLE t",
 			"-- c\nDROP TABLE t",
 			"(DELETE FROM t)",
@@ -124,6 +144,10 @@ func TestClassifyBlocksDisguisedWrites(t *testing.T) {
 			"KILL 12",
 			"FLUSH PRIVILEGES",
 			"HANDLER t OPEN",
+			// Under NO_BACKSLASH_ESCAPES the string ends at the backslash.
+			`SELECT '\' INTO OUTFILE '/tmp/x' -- '`,
+			`SELECT "\" INTO DUMPFILE '/tmp/x' -- "`,
+			"SELECT `get_lock`('a', 1)",
 		},
 	}
 	for syntax, list := range cases {
@@ -174,6 +198,35 @@ func TestClassifySessionStatements(t *testing.T) {
 	for _, sql := range []string{"SET search_path = app", "USE shop", "START TRANSACTION READ WRITE"} {
 		if c := Classify(MySQLSyntax, sql); c.ReadOnly {
 			t.Errorf("%q must not be allowed in read-only mode: %+v", sql, c)
+		}
+	}
+}
+
+func TestClassifyQuotedIdentifiersThatAreNotCalls(t *testing.T) {
+	for _, sql := range []string{
+		`SELECT "nextval" FROM t`,
+		`SELECT "set_config" AS c, "delete" FROM t`,
+		`SELECT * FROM "insert"`,
+	} {
+		if c := Classify(PostgresSyntax, sql); !c.ReadOnly {
+			t.Errorf("%q classified %+v, want read-only", sql, c)
+		}
+	}
+}
+
+func TestIsTransactionControl(t *testing.T) {
+	for sql, want := range map[string]bool{
+		"BEGIN":                      true,
+		"start transaction":          true,
+		"/* x */ COMMIT":             true,
+		"ROLLBACK TO SAVEPOINT a":    true,
+		"END":                        true,
+		"SELECT 1":                   false,
+		"SELECT 'commit'":            false,
+		"set transaction read write": true,
+	} {
+		if got := IsTransactionControl(PostgresSyntax, sql); got != want {
+			t.Errorf("IsTransactionControl(%q) = %v, want %v", sql, got, want)
 		}
 	}
 }

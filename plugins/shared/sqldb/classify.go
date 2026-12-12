@@ -60,6 +60,9 @@ func SplitStatements(syntax Syntax, script string) []string {
 		if syntax == MySQLSyntax && delimiter == ";" && tok.kind == tokWord {
 			depth = compoundDepth(stmt, tokens[i+1:], tok, depth)
 		}
+		if syntax == PostgresSyntax && tok.kind == tokWord {
+			depth = atomicDepth(tokens[i+1:], tok, depth)
+		}
 		stmt = append(stmt, tok)
 	}
 	flush(len(script))
@@ -86,6 +89,20 @@ func compoundDepth(stmt, rest []token, tok token, depth int) int {
 		return depth - 1
 	case depth > 0 && compoundOpeners[word] && prev.upper() != "END" && next.text != "(":
 		return depth + 1
+	}
+	return depth
+}
+
+// atomicDepth tracks PostgreSQL BEGIN ATOMIC … END function bodies, whose
+// statements end in semicolons; CASE … END nests inside them.
+func atomicDepth(rest []token, tok token, depth int) int {
+	switch word := tok.upper(); {
+	case word == "BEGIN" && firstSignificant(rest).upper() == "ATOMIC":
+		return depth + 1
+	case depth > 0 && word == "CASE":
+		return depth + 1
+	case depth > 0 && word == "END":
+		return depth - 1
 	}
 	return depth
 }
@@ -183,13 +200,42 @@ var sideEffectFunctions = map[string]bool{
 }
 
 // Classify reports whether a statement is read-only and whether it needs
-// confirmation. It works on tokens, so comments, string contents and quoted
-// identifiers never influence the result, and every keyword of the statement
-// is inspected, not only the first.
+// confirmation. It works on tokens, so comments and string contents never
+// influence the result, and every keyword of the statement is inspected, not
+// only the first. MySQL statements are classified under both backslash-escape
+// modes, since the server's sql_mode decides where a string ends.
 func Classify(syntax Syntax, statement string) StatementClass {
+	class := classifyTokens(tokenize(syntax, statement))
+	if syntax == MySQLSyntax {
+		other := classifyTokens(tokenizeMode(syntax, statement, true))
+		class.ReadOnly = class.ReadOnly && other.ReadOnly
+		class.Destructive = class.Destructive || other.Destructive
+	}
+	return class
+}
+
+// IsTransactionControl reports a statement that begins, ends or changes the
+// mode of a transaction.
+func IsTransactionControl(syntax Syntax, statement string) bool {
+	var words []string
+	for _, t := range tokenize(syntax, statement) {
+		if t.kind == tokWord {
+			words = append(words, t.upper())
+			if len(words) == 2 {
+				break
+			}
+		}
+	}
+	if len(words) == 0 {
+		return false
+	}
+	return transactionLeads[words[0]] || (words[0] == "SET" && len(words) > 1 && words[1] == "TRANSACTION")
+}
+
+func classifyTokens(tokens []token) StatementClass {
 	var words []token
 	var all []token
-	for _, t := range tokenize(syntax, statement) {
+	for _, t := range tokens {
 		if t.significant() {
 			all = append(all, t)
 			if t.kind == tokWord {
@@ -204,6 +250,9 @@ func Classify(syntax Syntax, statement string) StatementClass {
 	class := StatementClass{Keyword: lead}
 	writes := false
 	for i, t := range all {
+		if t.kind == tokQuotedIdent && sideEffectFunctions[unquotedUpper(t.text)] && isFunctionCall(all, i) {
+			writes = true
+		}
 		if t.kind != tokWord {
 			continue
 		}
@@ -231,6 +280,17 @@ func Classify(syntax Syntax, statement string) StatementClass {
 		class.Destructive = true
 	}
 	return class
+}
+
+// unquotedUpper compares quoted names case-insensitively on purpose: a
+// differently cased side-effect name is blocked rather than trusted.
+func unquotedUpper(quoted string) string {
+	if len(quoted) < 2 {
+		return strings.ToUpper(quoted)
+	}
+	q := quoted[:1]
+	inner := quoted[1 : len(quoted)-1]
+	return strings.ToUpper(strings.ReplaceAll(inner, q+q, q))
 }
 
 func isFunctionCall(tokens []token, i int) bool {

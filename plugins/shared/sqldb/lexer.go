@@ -52,10 +52,17 @@ type lexer struct {
 	pos    int
 	// MySQL executes the body of /*! ... */ comments, so they are lexed as code.
 	inExecComment bool
+	// noBackslashEscapes lexes MySQL strings as under sql_mode
+	// NO_BACKSLASH_ESCAPES, where a backslash is an ordinary character.
+	noBackslashEscapes bool
 }
 
 func tokenize(syntax Syntax, src string) []token {
-	lx := &lexer{syntax: syntax, src: src}
+	return tokenizeMode(syntax, src, false)
+}
+
+func tokenizeMode(syntax Syntax, src string, noBackslashEscapes bool) []token {
+	lx := &lexer{syntax: syntax, src: src, noBackslashEscapes: noBackslashEscapes}
 	var out []token
 	for lx.pos < len(src) {
 		start := lx.pos
@@ -102,10 +109,10 @@ func (lx *lexer) next() tokenKind {
 		lx.inExecComment = false
 		return tokSpace
 	case c == '\'':
-		lx.skipQuoted('\'', lx.syntax == MySQLSyntax)
+		lx.skipQuoted('\'', lx.mysqlEscapes())
 		return tokString
 	case c == '"':
-		lx.skipQuoted('"', lx.syntax == MySQLSyntax)
+		lx.skipQuoted('"', lx.mysqlEscapes())
 		if lx.syntax == MySQLSyntax {
 			return tokString
 		}
@@ -147,6 +154,10 @@ func (lx *lexer) next() tokenKind {
 	}
 	lx.pos += size
 	return tokPunct
+}
+
+func (lx *lexer) mysqlEscapes() bool {
+	return lx.syntax == MySQLSyntax && !lx.noBackslashEscapes
 }
 
 // lineCommentAllowed applies MySQL's rule that "--" opens a comment only when
