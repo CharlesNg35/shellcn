@@ -83,10 +83,18 @@ func TestConsoleBackspaceRemovesWholeRune(t *testing.T) {
 	}
 }
 
-func TestConsoleCtrlCClearsLineWithoutExiting(t *testing.T) {
-	ran, _ := runScript(t, "FLUSHALL", "\x03", "PING\r", "exit\r")
-	if len(ran) != 1 || ran[0] != "PING" {
-		t.Fatalf("commands = %q, want [PING]", ran)
+func TestConsoleCtrlCCancelsLineLikeAShell(t *testing.T) {
+	ran, out := runScript(t,
+		"FLUSHALL", "\x1b[D\x1b[D", "\x03",
+		"PING\r",
+		"\x1b[A", "\x1b[A", "\r",
+		"exit\r",
+	)
+	if strings.Join(ran, "|") != "PING|PING" {
+		t.Fatalf("commands = %q, want the cancelled line neither run nor kept in history", ran)
+	}
+	if !strings.Contains(out, "FLUSHALL") || !strings.Contains(out, "^C\r\nredis:0> PING") {
+		t.Fatalf("Ctrl+C should echo ^C after the line and show a new prompt: %q", out)
 	}
 }
 
@@ -107,11 +115,28 @@ func TestConsoleSkipsControlFramesAndRunsPastedLines(t *testing.T) {
 	}
 }
 
-func TestInterruptAsKillExpandsInPlace(t *testing.T) {
-	r := interruptAsKill{r: strings.NewReader("a\x03b\x03")}
+func TestInterruptsExpandInPlace(t *testing.T) {
+	r := &interrupts{r: strings.NewReader("a\x03b\x03")}
 	buf := make([]byte, 64)
 	n, _ := r.Read(buf)
-	if got := string(buf[:n]); got != "a\x0b\x15b\x0b\x15" {
+	if got := string(buf[:n]); got != "a"+cancelLine+"b"+cancelLine {
 		t.Fatalf("got %q", got)
+	}
+	if r.pending != 2 {
+		t.Fatalf("pending = %d, want 2", r.pending)
+	}
+}
+
+func TestConsoleKeepsReadingControlsWhileOutputIsPaused(t *testing.T) {
+	ran, _ := runScript(t,
+		"\x00{\"type\":\"pause\"}",
+		"a",
+		"b",
+		"\x00{\"type\":\"resume\"}",
+		"\r",
+		"exit\r",
+	)
+	if strings.Join(ran, "|") != "ab" {
+		t.Fatalf("commands = %q, want [ab]", ran)
 	}
 }

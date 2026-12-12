@@ -10,11 +10,12 @@ import (
 	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
-const (
-	keyInterrupt   = 0x03
-	keyKillToEnd   = 0x0b
-	keyKillToStart = 0x15
-)
+const keyInterrupt = 0x03
+
+// cancelLine is what Ctrl+C becomes for x/term, which would otherwise treat it
+// as end of input: jump to the end of the line, show ^C, and submit it, so the
+// abandoned line stays visible and a fresh prompt follows, as in a shell.
+const cancelLine = "\x1b[F^C\r"
 
 // consoleCommand runs one console line and returns the text to print.
 type consoleCommand func(command string) string
@@ -28,7 +29,9 @@ func runConsole(client plugin.ClientStream, banner, prompt string, run consoleCo
 	var line *term.Terminal
 	bridge := plugin.NewTerminalBridge(client, func(cols, rows int) { _ = line.SetSize(cols, rows) })
 	out := bridge.Output()
-	line = term.NewTerminal(consoleIO{Reader: interruptAsKill{r: stdin}, Writer: out}, prompt)
+	keys := &interrupts{r: stdin}
+	line = term.NewTerminal(consoleIO{Reader: keys, Writer: out}, prompt)
+	line.History = skipCancelled{History: line.History, keys: keys}
 	go func() { _ = stdinW.CloseWithError(bridge.CopyInput(stdinW)) }()
 
 	if err := writeConsole(out, banner); err != nil {
@@ -48,6 +51,9 @@ func runConsole(client plugin.ClientStream, banner, prompt string, run consoleCo
 			}
 			return err
 		}
+		if keys.cancelled(text) {
+			continue
+		}
 		command := strings.TrimSpace(text)
 		if strings.EqualFold(command, "exit") || strings.EqualFold(command, "quit") {
 			return writeConsole(out, "Bye.\n")
@@ -66,36 +72,64 @@ type consoleIO struct {
 	io.Writer
 }
 
-// interruptAsKill turns Ctrl+C into "kill the whole line": x/term would treat
-// it as end of input and close the console.
-type interruptAsKill struct{ r io.Reader }
+// interrupts expands each Ctrl+C into cancelLine and counts the lines it
+// cancels. x/term reads it from the ReadLine goroutine, which is also the only
+// caller of cancelled and of the history hook, so it needs no locking.
+type interrupts struct {
+	r       io.Reader
+	pending int
+}
 
-func (k interruptAsKill) Read(p []byte) (int, error) {
-	if len(p) < 2 {
+func (k *interrupts) Read(p []byte) (int, error) {
+	grow := len(cancelLine)
+	if len(p) < grow {
 		return k.r.Read(p)
 	}
-	half := p[:len(p)/2]
-	n, err := k.r.Read(half)
-	interrupts := 0
-	for _, b := range half[:n] {
+	head := p[:len(p)/grow]
+	n, err := k.r.Read(head)
+	count := 0
+	for _, b := range head[:n] {
 		if b == keyInterrupt {
-			interrupts++
+			count++
 		}
 	}
-	if interrupts == 0 {
+	if count == 0 {
 		return n, err
 	}
-	end := n + interrupts
-	for i, w := n-1, end-1; i >= 0; i-- {
-		if half[i] == keyInterrupt {
-			p[w-1], p[w] = keyKillToEnd, keyKillToStart
-			w -= 2
+	k.pending += count
+	end := n + count*(grow-1)
+	for i, w := n-1, end; i >= 0; i-- {
+		if head[i] == keyInterrupt {
+			w -= grow
+			copy(p[w:], cancelLine)
 			continue
 		}
-		p[w] = half[i]
 		w--
+		p[w] = head[i]
 	}
 	return end, err
+}
+
+// cancelled reports whether line was ended by Ctrl+C rather than Enter.
+func (k *interrupts) cancelled(line string) bool {
+	if k.pending == 0 || !strings.HasSuffix(line, "^C") {
+		return false
+	}
+	k.pending--
+	return true
+}
+
+// skipCancelled keeps Ctrl+C-cancelled lines out of the history.
+type skipCancelled struct {
+	term.History
+	keys *interrupts
+}
+
+func (h skipCancelled) Add(entry string) {
+	if h.keys.pending > 0 && strings.HasSuffix(entry, "^C") {
+		return
+	}
+	h.History.Add(entry)
 }
 
 // writeConsole prints text with CRLF line endings, since the panel renders raw
