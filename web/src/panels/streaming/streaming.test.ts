@@ -1724,6 +1724,43 @@ describe("streaming stub panels", () => {
     w.unmount();
   });
 
+  it("opens no socket when unmounted before its ticket arrives", async () => {
+    const ticketResolvers: ((ticket: string) => void)[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = typeof input === "string" ? input : input.toString();
+        if (url.includes("/tickets")) {
+          const ticket = await new Promise<string>((resolve) =>
+            ticketResolvers.push(resolve),
+          );
+          return new Response(JSON.stringify({ ticket }), {
+            status: 201,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        return new Response(JSON.stringify({}), {
+          headers: { "Content-Type": "application/json" },
+        });
+      }),
+    );
+    const Host = defineComponent({
+      setup() {
+        const stream = useStream("c1", props.source, {});
+        return { status: stream.status };
+      },
+      template: "<p>{{ status }}</p>",
+    });
+    const w = mount(Host, { global: { plugins: [pinia] } });
+    await nextTick();
+    expect(ticketResolvers).toHaveLength(1);
+    w.unmount();
+
+    ticketResolvers[0]("late");
+    await flushPromises();
+    expect(streamSockets()).toHaveLength(0);
+  });
+
   it("ignores a stale pending ticket when reconnect is forced", async () => {
     const ticketResolvers: ((ticket: string) => void)[] = [];
     vi.stubGlobal(
