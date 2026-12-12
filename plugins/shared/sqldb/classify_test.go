@@ -243,3 +243,35 @@ func TestClassifyKeyword(t *testing.T) {
 		}
 	}
 }
+
+func TestTransactionEffect(t *testing.T) {
+	cases := []struct {
+		syntax Syntax
+		sql    string
+		want   TxEffect
+	}{
+		{PostgresSyntax, "BEGIN", TxBegins},
+		{PostgresSyntax, "start transaction read only", TxBegins},
+		{PostgresSyntax, "COMMIT", TxEnds},
+		{PostgresSyntax, "END", TxEnds},
+		{PostgresSyntax, "ABORT", TxEnds},
+		{PostgresSyntax, "ROLLBACK", TxEnds},
+		{PostgresSyntax, "ROLLBACK TO SAVEPOINT a", TxNone},
+		{PostgresSyntax, "ROLLBACK AND CHAIN", TxNone},
+		{PostgresSyntax, "CREATE TABLE t (a int)", TxNone},
+		{MySQLSyntax, "BEGIN WORK", TxBegins},
+		{MySQLSyntax, "START TRANSACTION", TxBegins},
+		{MySQLSyntax, "rollback work", TxEnds},
+		{MySQLSyntax, "ROLLBACK TO a", TxNone},
+		{MySQLSyntax, "CREATE TABLE t (a int)", TxEnds},
+		{MySQLSyntax, "ALTER TABLE t ADD b int", TxEnds},
+		{MySQLSyntax, "LOCK TABLES t READ", TxEnds},
+		{MySQLSyntax, "SELECT 1", TxNone},
+		{MySQLSyntax, "CREATE TEMPORARY TABLE t (a int)", TxNone},
+	}
+	for _, tc := range cases {
+		if got := TransactionEffect(tc.syntax, tc.sql); got != tc.want {
+			t.Errorf("%v %q = %v, want %v", tc.syntax, tc.sql, got, tc.want)
+		}
+	}
+}

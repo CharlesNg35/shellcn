@@ -116,6 +116,8 @@ func (s *Session) openQueryConn(ctx context.Context, database string) (*queryCon
 
 func (c *queryConn) Broken() bool { return c.conn.IsClosed() }
 
+func (c *queryConn) InTransaction() bool { return c.conn.PgConn().TxStatus() != 'I' }
+
 // BeginReadOnly opens the read-only transaction a read-only request runs in;
 // inside it transaction_read_only cannot be switched off.
 func (c *queryConn) BeginReadOnly(ctx context.Context) error {

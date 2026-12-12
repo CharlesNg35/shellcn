@@ -119,7 +119,12 @@ type queryConn struct {
 	// can never land on the next statement of this connection.
 	killMu  sync.Mutex
 	running bool
+	// The driver does not expose the server's transaction flag and MySQL has
+	// no @@in_transaction, so the state follows the statements that ran.
+	inTx bool
 }
+
+func (c *queryConn) InTransaction() bool { return c.inTx }
 
 func (s *Session) openQueryConn(ctx context.Context, database string) (*queryConn, error) {
 	cfg, err := driverConfig(s.opts, s.net)
@@ -271,6 +276,12 @@ func (c *queryConn) Run(ctx context.Context, statement string, limit int) (sqldb
 		out.RowCount = int64(len(out.Rows))
 	}
 	out.ElapsedMS = time.Since(start).Milliseconds()
+	switch sqldb.TransactionEffect(sqldb.MySQLSyntax, statement) {
+	case sqldb.TxBegins:
+		c.inTx = true
+	case sqldb.TxEnds:
+		c.inTx = false
+	}
 	return out, nil
 }
 
