@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -241,34 +242,96 @@ func TestTerminalBridgeResizeDoesNotBlockInput(t *testing.T) {
 	}
 }
 
-type stuckUpstream struct{ release chan struct{} }
+type gatedUpstream struct {
+	open     chan struct{}
+	received *atomic.Int64
+}
 
-func (s stuckUpstream) Write(p []byte) (int, error) {
-	<-s.release
+func (g gatedUpstream) Write(p []byte) (int, error) {
+	<-g.open
+	g.received.Add(int64(len(p)))
 	return len(p), nil
 }
 
-func TestTerminalBridgeBoundsInputBacklog(t *testing.T) {
+const pasteSize = 10 << 20
+
+func sendPaste(client *pipeClient, sent chan<- struct{}) {
+	chunk := strings.Repeat("x", 32<<10)
+	for i := 0; i < pasteSize/len(chunk); i++ {
+		client.sendAll(chunk)
+	}
+	close(sent)
+	_ = client.inW.Close()
+}
+
+func TestTerminalBridgeBackpressuresALargePaste(t *testing.T) {
 	client := newPipeClient()
 	defer client.cancel()
-	upstream := stuckUpstream{release: make(chan struct{})}
-	defer close(upstream.release)
+	upstream := gatedUpstream{open: make(chan struct{}), received: new(atomic.Int64)}
 	bridge := plugin.NewTerminalBridge(client, nil)
 	done := make(chan error, 1)
 	go func() { done <- bridge.CopyInput(upstream) }()
 
-	chunk := strings.Repeat("x", 32<<10)
-	go func() {
-		for i := 0; i < plugin.MaxTerminalInputBacklog/len(chunk)+2; i++ {
-			client.sendAll(chunk)
-		}
-	}()
+	sent := make(chan struct{})
+	go sendPaste(client, sent)
+	select {
+	case <-sent:
+		t.Fatal("the whole paste was buffered while the upstream accepted nothing")
+	case err := <-done:
+		t.Fatalf("CopyInput ended while the upstream was busy: %v", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+
+	close(upstream.open)
 	select {
 	case err := <-done:
-		if !errors.Is(err, plugin.ErrTerminalInputBacklog) {
-			t.Fatalf("CopyInput = %v, want ErrTerminalInputBacklog", err)
+		if !errors.Is(err, io.EOF) {
+			t.Fatalf("CopyInput = %v, want a clean EOF", err)
 		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("input buffered without bound")
+	case <-time.After(10 * time.Second):
+		t.Fatal("paste never finished")
+	}
+	if got := upstream.received.Load(); got != pasteSize {
+		t.Fatalf("upstream received %d bytes, want %d", got, pasteSize)
+	}
+}
+
+type countingEcho struct {
+	out      io.Writer
+	received *atomic.Int64
+}
+
+func (e countingEcho) Write(p []byte) (int, error) {
+	if _, err := e.out.Write(p); err != nil {
+		return 0, err
+	}
+	e.received.Add(int64(len(p)))
+	return len(p), nil
+}
+
+func TestTerminalBridgeLetsAPasteThroughWhileOutputIsPaused(t *testing.T) {
+	client := newPipeClient()
+	defer client.cancel()
+	go func() {
+		for range client.out {
+		}
+	}()
+	bridge := plugin.NewTerminalBridge(client, nil)
+	upstream := countingEcho{out: bridge.Output(), received: new(atomic.Int64)}
+	done := make(chan error, 1)
+	go func() { done <- bridge.CopyInput(upstream) }()
+
+	client.send(t, "\x00{\"type\":\"pause\"}")
+	go sendPaste(client, make(chan struct{}))
+	select {
+	case err := <-done:
+		if !errors.Is(err, io.EOF) {
+			t.Fatalf("CopyInput = %v, want a clean EOF", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("a paste larger than the input backlog deadlocked against paused output")
+	}
+	if got := upstream.received.Load(); got != pasteSize {
+		t.Fatalf("upstream received %d bytes, want %d", got, pasteSize)
 	}
 }

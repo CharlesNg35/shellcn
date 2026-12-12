@@ -644,9 +644,12 @@ stream/health UI, so "disconnected" is never reasonless.
   `plugin.ServeTerminal`/`plugin.TerminalBridge` stop reading the upstream while
   paused, so a flood back-pressures the PTY instead of the browser heap. Control
   frames are applied the moment they are read; keystrokes go to the upstream
-  through a separate writer with a bounded queue (4 MiB, beyond which the stream
-  ends), and resizes run on their own goroutine with only the latest size kept. An
-  upstream that echoes input therefore cannot block a `resume` behind a keystroke.
+  through a separate writer with a bounded queue, and resizes run on their own
+  goroutine with only the latest size kept. An upstream that echoes input
+  therefore cannot block a `resume` behind a keystroke. When the queue holds 4 MiB
+  the bridge stops reading the socket, so a large paste is back-pressured to the
+  upstream's pace; it first lifts any pause ("input wins"), because an echoing
+  upstream could not drain the queue while its output is held.
   Terminal handlers should use these helpers rather than hand-rolled copy loops.
   The panel never pauses before its terminal is attached, and a stream that ends
   mid-rune is flushed as U+FFFD.

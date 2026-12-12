@@ -59,11 +59,11 @@ func ParseResizeControl(frame []byte) (cols, rows int, ok bool) {
 }
 
 // MaxTerminalInputBacklog bounds keystrokes the bridge holds while the upstream
-// is not accepting input. A client that exceeds it ends the stream with
-// ErrTerminalInputBacklog rather than growing memory without limit.
+// is not accepting input. Past it the bridge stops reading from the client, so
+// a large paste is slowed down to the upstream's pace instead of buffered.
 const MaxTerminalInputBacklog = 4 << 20
 
-var ErrTerminalInputBacklog = errors.New("terminal input backlog exceeded")
+var errInputClosed = errors.New("terminal input closed")
 
 // TerminalBridge is the browser side of an interactive terminal: it splits
 // keystrokes from control frames and applies the panel's flow control, pausing
@@ -94,7 +94,11 @@ func (b *TerminalBridge) Output() io.Writer { return bridgeOutput{b} }
 // read or write error that ended it. On a clean client EOF, keystrokes already
 // read are delivered before it returns, unless the client's context ends first.
 func (b *TerminalBridge) CopyInput(w io.Writer) error {
-	queue := newInputQueue(MaxTerminalInputBacklog)
+	// An upstream that echoes input blocks on paused output, so a reader waiting
+	// for room in the queue must lift the pause or neither side moves again.
+	queue := newInputQueue(MaxTerminalInputBacklog, b.gate.release)
+	stop := context.AfterFunc(b.client.Context(), queue.close)
+	defer stop()
 	written := make(chan error, 1)
 	go func() { written <- queue.drainTo(w) }()
 	sizes := newLatestSize()
@@ -185,23 +189,33 @@ func (o bridgeOutput) Write(p []byte) (int, error) {
 type inputQueue struct {
 	mu     sync.Mutex
 	ready  *sync.Cond
+	room   *sync.Cond
 	frames [][]byte
 	bytes  int
 	limit  int
 	closed bool
+	onFull func()
 }
 
-func newInputQueue(limit int) *inputQueue {
-	q := &inputQueue{limit: limit}
+func newInputQueue(limit int, onFull func()) *inputQueue {
+	q := &inputQueue{limit: limit, onFull: onFull}
 	q.ready = sync.NewCond(&q.mu)
+	q.room = sync.NewCond(&q.mu)
 	return q
 }
 
+// push blocks while the queue is full, calling onFull once before it waits.
 func (q *inputQueue) push(p []byte) error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	if q.bytes+len(p) > q.limit {
-		return ErrTerminalInputBacklog
+	if q.full(len(p)) && !q.closed {
+		q.onFull()
+		for q.full(len(p)) && !q.closed {
+			q.room.Wait()
+		}
+	}
+	if q.closed {
+		return errInputClosed
 	}
 	q.frames = append(q.frames, append([]byte(nil), p...))
 	q.bytes += len(p)
@@ -209,11 +223,17 @@ func (q *inputQueue) push(p []byte) error {
 	return nil
 }
 
+// full lets a single oversized frame through an empty queue.
+func (q *inputQueue) full(n int) bool {
+	return q.bytes > 0 && q.bytes+n > q.limit
+}
+
 func (q *inputQueue) close() {
 	q.mu.Lock()
 	q.closed = true
 	q.mu.Unlock()
 	q.ready.Broadcast()
+	q.room.Broadcast()
 }
 
 // drainTo writes queued keystrokes in order until the queue is closed and
@@ -232,6 +252,7 @@ func (q *inputQueue) drainTo(w io.Writer) error {
 		q.frames[0] = nil
 		q.frames = q.frames[1:]
 		q.bytes -= len(frame)
+		q.room.Signal()
 		q.mu.Unlock()
 		if _, err := w.Write(frame); err != nil {
 			return err
