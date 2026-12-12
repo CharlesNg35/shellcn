@@ -34,6 +34,32 @@ func TestCopyPrefixedLogTruncatesOverlongLineAndContinues(t *testing.T) {
 	}
 }
 
+type failAfter struct {
+	r   io.Reader
+	err error
+}
+
+func (f *failAfter) Read(p []byte) (int, error) {
+	n, err := f.r.Read(p)
+	if errors.Is(err, io.EOF) {
+		return n, f.err
+	}
+	return n, err
+}
+
+func TestCopyPrefixedLogDeliversThePartialLineWhenTheStreamBreaks(t *testing.T) {
+	src := &failAfter{r: strings.NewReader("whole\nhalf a li"), err: io.ErrUnexpectedEOF}
+	var out strings.Builder
+	write := func(b []byte) (int, error) { return out.Write(b) }
+	err := copyPrefixedLog(context.Background(), write, src, "[app] ")
+	if !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Fatalf("err = %v, want the read error", err)
+	}
+	if got, want := out.String(), "[app] whole\n[app] half a li\n"; got != want {
+		t.Fatalf("output = %q, want %q", got, want)
+	}
+}
+
 func TestPodLogOptionsSinceAndTail(t *testing.T) {
 	cases := []struct {
 		params      map[string]string

@@ -321,7 +321,8 @@ func copyPrefixedLog(ctx context.Context, write func([]byte) (int, error), src i
 			chunk = chunk[:room]
 		}
 		line = append(line, chunk...)
-		if complete || (errors.Is(err, io.EOF) && len(line) > len(prefix)) {
+		ended := err != nil && !errors.Is(err, bufio.ErrBufferFull)
+		if complete || (ended && len(line) > len(prefix)) {
 			if dropped > 0 {
 				line = fmt.Appendf(line, " … [truncated %d bytes]", dropped)
 			}
