@@ -43,6 +43,21 @@ describe("frame request gate", () => {
     expect(sent).toHaveLength(2);
   });
 
+  it("keeps a held full refresh and the union of held rectangles", () => {
+    const { s, sent } = socket();
+    const gate = gateFrameRequests(s);
+    gate.arm();
+    gate.setPaused(true);
+    s.send(new Uint8Array([3, 0, 0, 0, 0, 0, 4, 0, 3, 0]));
+    s.send(new Uint8Array([3, 1, 0, 10, 0, 20, 0, 5, 0, 5]));
+    s.send(new Uint8Array([3, 1, 5, 0, 0, 0, 0, 1, 0, 1]));
+    expect(sent).toHaveLength(0);
+
+    gate.setPaused(false);
+    expect(sent).toHaveLength(1);
+    expect([...sent[0]]).toEqual([3, 0, 0, 0, 0, 0, 5, 1, 3, 0]);
+  });
+
   it("does not hold other ten-byte messages", () => {
     const { s, sent } = socket();
     const gate = gateFrameRequests(s);
