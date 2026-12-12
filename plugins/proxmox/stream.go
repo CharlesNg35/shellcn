@@ -1,7 +1,7 @@
 package proxmox
 
 import (
-	"encoding/json"
+	"context"
 	"fmt"
 	"time"
 
@@ -9,7 +9,7 @@ import (
 	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
-const metricsInterval = 2 * time.Second
+var metricsInterval = 2 * time.Second
 
 // guestMetrics streams live CPU/memory for a VM or container by polling its
 // status endpoint.
@@ -37,23 +37,17 @@ func overviewMetrics(rc *plugin.RequestContext, client plugin.ClientStream) erro
 	if err != nil {
 		return err
 	}
-	enc := json.NewEncoder(client)
-	ticker := time.NewTicker(metricsInterval)
-	defer ticker.Stop()
-	for {
-		frame, err := overviewFrame(rc.Ctx, s)
-		if err != nil {
-			return err
-		}
-		if err := enc.Encode(frame); err != nil {
-			return err
-		}
-		select {
-		case <-client.Context().Done():
-			return nil
-		case <-ticker.C:
-		}
-	}
+	return plugin.ServeMetrics(rc, client, metricsInterval, func(ctx context.Context) (map[string]any, error) {
+		return overviewFrame(ctx, s)
+	})
+}
+
+// guestRates derives live throughput from a guest's cumulative IO counters.
+var guestRates = []plugin.RatePair{
+	{Counter: "netIn", Rate: "netInRate"},
+	{Counter: "netOut", Rate: "netOutRate"},
+	{Counter: "diskRead", Rate: "diskReadRate"},
+	{Counter: "diskWrite", Rate: "diskWriteRate"},
 }
 
 func metricsLoop(rc *plugin.RequestContext, client plugin.ClientStream, statusPath string) error {
@@ -61,23 +55,16 @@ func metricsLoop(rc *plugin.RequestContext, client plugin.ClientStream, statusPa
 	if err != nil {
 		return err
 	}
-	enc := json.NewEncoder(client)
-	ticker := time.NewTicker(metricsInterval)
-	defer ticker.Stop()
-	for {
-		status, err := s.object(rc.Ctx, statusPath)
+	var rates plugin.CounterRates
+	return plugin.ServeMetrics(rc, client, metricsInterval, func(ctx context.Context) (map[string]any, error) {
+		status, err := s.object(ctx, statusPath)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		if err := enc.Encode(metricFrame(status)); err != nil {
-			return err
-		}
-		select {
-		case <-client.Context().Done():
-			return nil
-		case <-ticker.C:
-		}
-	}
+		frame := metricFrame(status)
+		rates.Apply(frame, time.Now(), guestRates...)
+		return frame, nil
+	})
 }
 
 func metricFrame(status plugin.TableRow) map[string]any {

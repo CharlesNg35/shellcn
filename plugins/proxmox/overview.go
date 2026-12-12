@@ -32,9 +32,9 @@ func overviewMetricsConfig() plugin.MetricsConfig {
 			{Key: "storage", Label: "Storage usage", Type: plugin.ColumnPercent, Usage: &plugin.UsageSpec{PercentKey: "storage", UsedKey: "storageUsed", TotalKey: "storageTotal", UsedType: plugin.ColumnBytes, TotalType: plugin.ColumnBytes, WarnAt: 80, CriticalAt: 90}},
 		},
 		Series: []plugin.MetricSeries{
-			{Key: "cpu", Label: "CPU", Unit: "%"},
-			{Key: "mem", Label: "Memory", Unit: "%"},
-			{Key: "storage", Label: "Storage", Unit: "%"},
+			{Key: "cpu", Label: "CPU", Unit: "%", WarnAt: 75, CriticalAt: 90},
+			{Key: "mem", Label: "Memory", Unit: "%", WarnAt: 80, CriticalAt: 95},
+			{Key: "storage", Label: "Storage", Unit: "%", WarnAt: 80, CriticalAt: 90},
 		},
 		History: 60,
 	}

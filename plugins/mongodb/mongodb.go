@@ -368,7 +368,7 @@ func serverMetricsConfig() plugin.MetricsConfig {
 			{Key: "networkRequests", Label: "Requests"},
 		},
 		Gauges: []plugin.MetricGauge{
-			{Key: "connectionsPct", Label: "Connections", Unit: "%", Max: 100},
+			{Key: "connectionsPct", Label: "Connections", Unit: "%", Max: 100, WarnAt: 80, CriticalAt: 90},
 		},
 		Series: []plugin.MetricSeries{
 			{Key: "ops_queryRate", Label: "Queries/s"},

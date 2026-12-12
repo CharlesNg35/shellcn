@@ -154,8 +154,8 @@ func systemDetailConfig() plugin.ObjectDetailConfig {
 func cpuMemConfig() plugin.MetricsConfig {
 	return plugin.MetricsConfig{
 		Series: []plugin.MetricSeries{
-			{Key: "cpuPct", Label: "CPU", Unit: "%"},
-			{Key: "memPct", Label: "Memory", Unit: "%"},
+			{Key: "cpuPct", Label: "CPU", Unit: "%", WarnAt: 75, CriticalAt: 90},
+			{Key: "memPct", Label: "Memory", Unit: "%", WarnAt: 80, CriticalAt: 95},
 		},
 		History: 120,
 	}

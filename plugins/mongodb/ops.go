@@ -1,7 +1,7 @@
 package mongodb
 
 import (
-	"encoding/json"
+	"context"
 	"fmt"
 	"strings"
 	"time"
@@ -44,40 +44,30 @@ func serverMetrics(rc *plugin.RequestContext, client plugin.ClientStream) error 
 	if err != nil {
 		return err
 	}
-	enc := json.NewEncoder(client)
-	ticker := time.NewTicker(mongoMetricsInterval)
-	defer ticker.Stop()
-
-	var prev plugin.TableRow
-	var prevAt time.Time
-	for {
+	var rates plugin.CounterRates
+	return plugin.ServeMetrics(rc, client, mongoMetricsInterval, func(context.Context) (map[string]any, error) {
 		doc, err := serverStatusDoc(rc, s)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		frame := serverMetricsFrame(doc)
-		now := time.Now()
-		if prev != nil {
-			dt := now.Sub(prevAt).Seconds()
-			addMongoRate(frame, prev, "networkBytesIn", "networkInRate", dt)
-			addMongoRate(frame, prev, "networkBytesOut", "networkOutRate", dt)
-			for _, key := range []string{"insert", "query", "update", "delete", "getmore", "command"} {
-				addMongoRate(frame, prev, "ops_"+key, "ops_"+key+"Rate", dt)
-			}
-		}
-		prev, prevAt = frame, now
-		if err := enc.Encode(frame); err != nil {
-			return nil
-		}
-		select {
-		case <-client.Context().Done():
-			return nil
-		case <-rc.Ctx.Done():
-			return nil
-		case <-ticker.C:
-		}
-	}
+		rates.Apply(frame, time.Now(), mongoRates...)
+		return frame, nil
+	})
 }
+
+// mongoRates derives per-second traffic and operation rates from serverStatus
+// counters.
+var mongoRates = func() []plugin.RatePair {
+	pairs := []plugin.RatePair{
+		{Counter: "networkBytesIn", Rate: "networkInRate"},
+		{Counter: "networkBytesOut", Rate: "networkOutRate"},
+	}
+	for _, key := range []string{"insert", "query", "update", "delete", "getmore", "command"} {
+		pairs = append(pairs, plugin.RatePair{Counter: "ops_" + key, Rate: "ops_" + key + "Rate"})
+	}
+	return pairs
+}()
 
 func healthList(rc *plugin.RequestContext) (any, error) {
 	s, err := mongoSession(rc)
@@ -274,17 +264,6 @@ func nonPrimaryIndexCount(rows []plugin.TableRow) int {
 		}
 	}
 	return count
-}
-
-func addMongoRate(frame, prev plugin.TableRow, cumKey, rateKey string, dt float64) {
-	if dt <= 0 {
-		return
-	}
-	cur, ok1 := floatValue(frame[cumKey])
-	old, ok2 := floatValue(prev[cumKey])
-	if ok1 && ok2 && cur >= old {
-		frame[rateKey] = (cur - old) / dt
-	}
 }
 
 func mapValue(value any) map[string]any {

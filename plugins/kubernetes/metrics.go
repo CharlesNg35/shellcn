@@ -2,7 +2,6 @@ package kubernetes
 
 import (
 	"context"
-	"encoding/json"
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -51,21 +50,9 @@ func PodMetrics(rc *plugin.RequestContext, client plugin.ClientStream) error {
 }
 
 func metricsLoop(rc *plugin.RequestContext, client plugin.ClientStream, frame func(context.Context) map[string]any) error {
-	enc := json.NewEncoder(client)
-	ticker := time.NewTicker(metricsInterval)
-	defer ticker.Stop()
-	for {
-		if err := enc.Encode(frame(rc.Ctx)); err != nil {
-			return nil
-		}
-		select {
-		case <-client.Context().Done():
-			return nil
-		case <-rc.Ctx.Done():
-			return nil
-		case <-ticker.C:
-		}
-	}
+	return plugin.ServeMetrics(rc, client, metricsInterval, func(ctx context.Context) (map[string]any, error) {
+		return frame(ctx), nil
+	})
 }
 
 func (s *Session) clusterFrame(ctx context.Context) map[string]any {
