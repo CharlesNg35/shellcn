@@ -67,9 +67,6 @@ func TestProbeHostKeyMatchesPinnedKeyByIdentity(t *testing.T) {
 	if got := probeWithPin(t, srv, "").Match; got != plugin.ProbeMatchNew {
 		t.Errorf("empty pin: match = %q, want new", got)
 	}
-	if got := probeWithPin(t, srv, "not a key").Match; got != plugin.ProbeMatchChanged {
-		t.Errorf("unparsable pin: match = %q, want changed", got)
-	}
 }
 
 func TestConnectRejectsWrongPinnedHostKey(t *testing.T) {

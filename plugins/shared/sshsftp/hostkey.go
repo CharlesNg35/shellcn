@@ -57,35 +57,71 @@ func ProbeHostKey(ctx context.Context, req plugin.ProbeRequest) (plugin.ProbeRes
 	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
 	addr := net.JoinHostPort(host, strconv.Itoa(port))
-	conn, err := req.Net.DialContext(ctx, "tcp", addr)
+	keys, err := presentedHostKeys(ctx, req.Net, addr)
 	if err != nil {
-		return plugin.ProbeResult{}, fmt.Errorf("%w: could not reach %s: %v", plugin.ErrUnavailable, addr, err)
+		return plugin.ProbeResult{}, err
+	}
+	pinned, _ := req.Config[hostKeyField].(string)
+	match, offered := matchPinnedHostKeys(pinned, keys)
+	offeredFingerprint := ssh.FingerprintSHA256(offered)
+	details := []plugin.ProbeDetail{{Label: offered.Type(), Value: offeredFingerprint}}
+	for _, k := range keys {
+		if fp := ssh.FingerprintSHA256(k); fp != offeredFingerprint {
+			details = append(details, plugin.ProbeDetail{Label: k.Type(), Value: fp})
+		}
+	}
+	summary := fmt.Sprintf("%s presented a %s host key.", addr, offered.Type())
+	if len(keys) > 1 {
+		summary = fmt.Sprintf("%s presented %d host keys. The %s key will be pinned; any of them can be compared with a trusted source.", addr, len(keys), offered.Type())
+	}
+	return plugin.ProbeResult{
+		Match:   match,
+		Value:   strings.TrimSpace(string(ssh.MarshalAuthorizedKey(offered))),
+		Summary: summary,
+		Details: details,
+	}, nil
+}
+
+// presentedHostKeys reads every host key the server holds, one handshake per
+// key family, without authenticating.
+func presentedHostKeys(ctx context.Context, dialer plugin.NetTransport, addr string) ([]ssh.PublicKey, error) {
+	var keys []ssh.PublicKey
+	var lastErr error
+	for _, algorithms := range hostKeyFamilies {
+		key, err := presentedHostKey(ctx, dialer, addr, algorithms)
+		if key != nil {
+			keys = append(keys, key)
+			continue
+		}
+		if errors.Is(err, plugin.ErrUnavailable) {
+			return nil, err
+		}
+		lastErr = err
+	}
+	if len(keys) == 0 {
+		return nil, fmt.Errorf("%w: %s did not complete an SSH handshake: %v", plugin.ErrUnavailable, addr, lastErr)
+	}
+	return keys, nil
+}
+
+func presentedHostKey(ctx context.Context, dialer plugin.NetTransport, addr string, algorithms []string) (ssh.PublicKey, error) {
+	conn, err := dialer.DialContext(ctx, "tcp", addr)
+	if err != nil {
+		return nil, fmt.Errorf("%w: could not reach %s: %v", plugin.ErrUnavailable, addr, err)
 	}
 	defer func() { _ = conn.Close() }()
 	if deadline, ok := ctx.Deadline(); ok {
 		_ = conn.SetDeadline(deadline)
 	}
 	var key ssh.PublicKey
-	cfg := &ssh.ClientConfig{
-		User: "shellcn-probe",
+	_, _, _, err = ssh.NewClientConn(conn, addr, &ssh.ClientConfig{
+		User:              "shellcn-probe",
+		HostKeyAlgorithms: algorithms,
 		HostKeyCallback: func(_ string, _ net.Addr, k ssh.PublicKey) error {
 			key = k
 			return errHostKeySeen
 		},
 		Timeout: probeTimeout,
-	}
-	_, _, _, err = ssh.NewClientConn(conn, addr, cfg)
-	if key == nil {
-		return plugin.ProbeResult{}, fmt.Errorf("%w: %s did not complete an SSH handshake: %v", plugin.ErrUnavailable, addr, err)
-	}
-	pinned, _ := req.Config[hostKeyField].(string)
-	return plugin.ProbeResult{
-		Match:   matchPinnedHostKey(pinned, key),
-		Value:   strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key))),
-		Summary: fmt.Sprintf("%s presented a %s host key.", addr, key.Type()),
-		Details: []plugin.ProbeDetail{
-			{Label: "Fingerprint", Value: ssh.FingerprintSHA256(key)},
-			{Label: "Key type", Value: key.Type()},
-		},
-	}, nil
+	})
+	return key, err
 }

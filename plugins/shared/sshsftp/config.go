@@ -3,6 +3,7 @@ package sshsftp
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"strconv"
@@ -42,28 +43,52 @@ func Connect(ctx context.Context, cfg plugin.ConnectConfig) (plugin.Session, err
 	if err != nil {
 		return nil, err
 	}
-	hostKeyCallback, err := hostKeyCallback(opts.HostKey)
+	pin, err := parseHostKeyPin(opts.HostKey)
 	if err != nil {
 		return nil, err
 	}
-
 	addr := net.JoinHostPort(opts.Host, strconv.Itoa(opts.Port))
-	conn, err := cfg.Net.DialContext(ctx, "tcp", addr)
+	changed := &hostKeyChangedError{expected: pin.fingerprint}
+	for _, algorithms := range pin.algorithmSets() {
+		client, err := dialSSH(ctx, cfg.Net, addr, &ssh.ClientConfig{
+			User:              opts.User,
+			Auth:              auth,
+			HostKeyAlgorithms: algorithms,
+			HostKeyCallback: func(_ string, _ net.Addr, presented ssh.PublicKey) error {
+				return pin.check(presented)
+			},
+			Timeout: 15 * time.Second,
+		})
+		if err == nil {
+			return NewSession(client), nil
+		}
+		var mismatch *hostKeyChangedError
+		switch {
+		case errors.As(err, &mismatch):
+			changed = mismatch
+		case !noCommonHostKeyAlgorithm(err):
+			return nil, err
+		}
+	}
+	return nil, changed
+}
+
+// dialSSH opens one connection and completes the handshake and auth.
+func dialSSH(ctx context.Context, dialer plugin.NetTransport, addr string, cfg *ssh.ClientConfig) (*ssh.Client, error) {
+	conn, err := dialer.DialContext(ctx, "tcp", addr)
 	if err != nil {
 		return nil, fmt.Errorf("%w: dial ssh target: %v", plugin.ErrUnavailable, err)
 	}
-	sshCfg := &ssh.ClientConfig{
-		User:            opts.User,
-		Auth:            auth,
-		HostKeyCallback: hostKeyCallback,
-		Timeout:         15 * time.Second,
-	}
-	cc, chans, reqs, err := ssh.NewClientConn(conn, addr, sshCfg)
+	cc, chans, reqs, err := ssh.NewClientConn(conn, addr, cfg)
 	if err != nil {
 		_ = conn.Close()
-		return nil, fmt.Errorf("%w: ssh handshake failed: %v", plugin.ErrUnauthorized, err)
+		var mismatch *hostKeyChangedError
+		if errors.As(err, &mismatch) {
+			return nil, mismatch
+		}
+		return nil, fmt.Errorf("%w: ssh handshake failed: %w", plugin.ErrUnauthorized, err)
 	}
-	return NewSession(ssh.NewClient(cc, chans, reqs)), nil
+	return ssh.NewClient(cc, chans, reqs), nil
 }
 
 func parseConnectOptions(cfg plugin.ConnectConfig) (connectOptions, error) {

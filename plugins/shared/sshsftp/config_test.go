@@ -72,8 +72,8 @@ func TestConnectRequiresAPinnedHostKey(t *testing.T) {
 			t.Errorf("%s: err = %v, want ErrInvalidInput", name, err)
 		}
 	}
-	if _, err := hostKeyCallback(""); !errors.Is(err, plugin.ErrInvalidInput) {
-		t.Fatalf("empty pin callback err = %v, want ErrInvalidInput", err)
+	if _, err := parseHostKeyPin(""); !errors.Is(err, plugin.ErrInvalidInput) {
+		t.Fatalf("empty pin err = %v, want ErrInvalidInput", err)
 	}
 }
 
@@ -88,7 +88,7 @@ func mergeConfig(base, extra map[string]any) map[string]any {
 	return out
 }
 
-func TestHostKeyCallbackParsesOpenSSHKeys(t *testing.T) {
+func TestHostKeyPinParsesOpenSSHKeys(t *testing.T) {
 	srv := newSSHServer(t)
 	defer srv.Close()
 
@@ -97,17 +97,17 @@ func TestHostKeyCallbackParsesOpenSSHKeys(t *testing.T) {
 		"known hosts": srv.Host + " " + strings.TrimSpace(string(ssh.MarshalAuthorizedKey(srv.PublicKey))),
 	} {
 		t.Run(name, func(t *testing.T) {
-			cb, err := hostKeyCallback(hostKey)
+			pin, err := parseHostKeyPin(hostKey)
 			if err != nil {
-				t.Fatalf("hostKeyCallback: %v", err)
+				t.Fatalf("parseHostKeyPin: %v", err)
 			}
-			if err := cb(srv.Host, nil, srv.PublicKey); err != nil {
-				t.Fatalf("callback rejected matching key: %v", err)
+			if err := pin.check(srv.PublicKey); err != nil {
+				t.Fatalf("pin rejected matching key: %v", err)
 			}
 		})
 	}
 
-	if _, err := hostKeyCallback("not-a-key"); !errors.Is(err, plugin.ErrInvalidInput) {
+	if _, err := parseHostKeyPin("not-a-key"); !errors.Is(err, plugin.ErrInvalidInput) {
 		t.Fatalf("invalid host key error = %v, want ErrInvalidInput", err)
 	}
 }
