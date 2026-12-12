@@ -21,9 +21,9 @@ describe("StatusBadge", () => {
   it("renders an empty value as a plain dash, not an empty pill", () => {
     for (const value of ["", null, undefined]) {
       const w = mount(StatusBadge, { props: { value } });
-      expect(w.text()).toBe("—");
+      expect(w.get("[aria-hidden]").text()).toBe("—");
+      expect(w.get(".sr-only").text()).toBe("No value");
       expect(w.classes()).not.toContain("rounded-full");
-      expect(w.attributes("aria-label")).toBe("No value");
     }
   });
 

@@ -6,7 +6,12 @@ import { setActivePinia, createPinia } from "pinia";
 import ConfirmDialog from "primevue/confirmdialog";
 import { installFetch } from "@/test/fetchMock";
 import TablePanel from "./TablePanel.vue";
-import { RiskLevel, type Action, type Column } from "@/types/projection";
+import {
+  ColumnType,
+  RiskLevel,
+  type Action,
+  type Column,
+} from "@/types/projection";
 import CodeTextEditor from "../shared/CodeTextEditor.vue";
 
 const columns: Column[] = [
@@ -162,6 +167,34 @@ describe("TablePanel", () => {
     expect(cell.attributes("style")).toContain("max-width: 12rem");
     expect(w.get("thead th").attributes("style")).toContain("width: 12rem");
     expect(w.get("thead th").attributes("style")).toContain("min-width: 12rem");
+  });
+
+  it("shows an engine zero time as a dash", async () => {
+    vi.unstubAllGlobals();
+    installFetch(() => ({
+      body: {
+        items: [
+          { ...row("c", "web"), finished: "0001-01-01T00:00:00Z" },
+          { ...row("d", "db"), finished: "1970-01-01T00:00:00Z" },
+        ],
+        nextCursor: "",
+        total: 2,
+      },
+    }));
+    const w = mount(TablePanel, {
+      props: {
+        connectionId: "c1",
+        source: { routeId: "docker.container.list" },
+        config: {
+          columns: [
+            { key: "finished", label: "Finished", type: ColumnType.DateTime },
+          ],
+        },
+      },
+    });
+    await flushPromises();
+    const cells = w.findAll('[data-test="table-cell-value"]');
+    expect(cells.map((c) => c.text())).toEqual(["—", "—"]);
   });
 
   it("renders icon columns with compact cells", async () => {

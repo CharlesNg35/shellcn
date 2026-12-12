@@ -9,6 +9,7 @@ import type {
   Row,
 } from "@/types/projection";
 import StatusBadge from "../shared/StatusBadge.vue";
+import EmptyValue from "../shared/EmptyValue.vue";
 import { isEmptyValue } from "../shared/severity";
 import {
   opsDetailLabel,
@@ -134,9 +135,7 @@ const wide = computed(() => isWideField(props.field, value.value));
         type="button"
         variant="link"
         :aria-label="`Open ${text}`"
-        :pt="{
-          root: 'inline-flex min-w-0 max-w-full items-center gap-1 p-0 text-left text-primary-600 hover:underline dark:text-primary-400',
-        }"
+        class="max-w-full justify-start text-left whitespace-normal!"
         @click="emit('open', link)"
       >
         <span class="break-all">{{ text }}</span>
@@ -145,9 +144,7 @@ const wide = computed(() => isWideField(props.field, value.value));
           :size="12"
         />
       </Button>
-      <span v-else-if="unset" class="text-surface-400 dark:text-surface-500"
-        >—</span
-      >
+      <EmptyValue v-else-if="unset" />
       <time
         v-else-if="time"
         :datetime="String(value)"

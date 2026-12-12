@@ -80,6 +80,7 @@ import { useWorkspaceStore } from "@/stores/workspace";
 import SkeletonList from "@/components/SkeletonList.vue";
 import ActionBar from "../shared/ActionBar.vue";
 import StatusBadge from "../shared/StatusBadge.vue";
+import { isUnsetTime } from "../shared/timeFormat";
 import { badgeClassFor } from "../shared/severity";
 import PanelError from "../shared/PanelError.vue";
 import FormField from "../form/FormField.vue";
@@ -884,6 +885,12 @@ function display(row: Row, col: ColumnSpec): string {
     typeof v === "number"
   )
     return formatNumber(v, col);
+  if (
+    (col.type === ColumnType.RelativeTime ||
+      col.type === ColumnType.DateTime) &&
+    isUnsetTime(v)
+  )
+    return "—";
   if (col.type === ColumnType.RelativeTime && typeof v === "string")
     return formatRelativeTime(v);
   if (col.type === ColumnType.DateTime && typeof v === "string")

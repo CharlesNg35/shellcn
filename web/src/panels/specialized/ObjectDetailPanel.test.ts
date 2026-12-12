@@ -392,7 +392,7 @@ describe("ObjectDetailPanel density and detail", () => {
       { key: "health", label: "Health", type: "badge" },
     ]);
     expect(row(w, "Health").find(".rounded-full").exists()).toBe(false);
-    expect(row(w, "Health").get("dd").text()).toBe("—");
+    expect(row(w, "Health").get("dd [aria-hidden]").text()).toBe("—");
     expect(row(w, "State").get(".rounded-full").classes().join(" ")).toContain(
       "bg-emerald-100",
     );
@@ -414,7 +414,7 @@ describe("ObjectDetailPanel density and detail", () => {
     const w = await mountWith({ finishedAt: "0001-01-01T00:00:00Z" }, [
       { key: "finishedAt", label: "Finished", type: "datetime" },
     ]);
-    expect(row(w, "Finished").get("dd").text()).toBe("—");
+    expect(row(w, "Finished").get("dd [aria-hidden]").text()).toBe("—");
     expect(row(w, "Finished").find("time").exists()).toBe(false);
   });
 

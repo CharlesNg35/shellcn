@@ -1,4 +1,4 @@
-import { formatTimeAgo } from "@vueuse/core";
+export { isUnsetTime, parseTime, relativeTime } from "../shared/timeFormat";
 import {
   ColumnType,
   type ColumnType as ColumnTypeValue,
@@ -163,22 +163,6 @@ export function isTimeField(field: ObjectDetailField): boolean {
   return (
     field.type === ColumnType.DateTime || field.type === ColumnType.RelativeTime
   );
-}
-
-export function parseTime(value: unknown): Date | null {
-  if (typeof value !== "string" && typeof value !== "number") return null;
-  const at = new Date(value);
-  return Number.isNaN(at.getTime()) ? null : at;
-}
-
-// Engines report "never" as a zero time (Go's 0001-01-01, or the Unix epoch).
-export function isUnsetTime(value: unknown): boolean {
-  const at = parseTime(value);
-  return at !== null && at.getUTCFullYear() < 1971;
-}
-
-export function relativeTime(at: Date, now: Date): string {
-  return formatTimeAgo(at, {}, now);
 }
 
 const WIDE_TEXT = 48;

@@ -100,9 +100,9 @@ afterAll(() => {
   pendingTimers.clear();
 });
 
-// Render RouterLink as a plain anchor when no router is installed in a unit test.
 config.global.directives = { tooltip: Tooltip };
 
+// Render RouterLink as a plain anchor when no router is installed in a unit test.
 config.global.stubs = {
   RouterLink: { props: ["to"], template: "<a><slot /></a>" },
 };

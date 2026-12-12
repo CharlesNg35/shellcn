@@ -261,15 +261,21 @@ Design points the code must honor:
   `More ▾`), `privileged` ones outlined in warn; a group made only of
   destructive actions (a "Danger zone") gets a danger trigger. Every action
   needs a `Label`: an `IconOnly` button shows it as a tooltip and accessible
-  name. Connection `HeaderActions` always show their label.
-- **Confirmation scales with risk:** `destructive`, `privileged` and `Critical`
-  actions confirm with a danger-styled button. `Critical` actions and
-  `privileged` mutations (not panel openers or downloads) also require typing
-  the target. `Target` names the row in the dialog title and result toast
-  (`"${record.pid} (${record.usename})"` → "Terminate session 1234 (alice)"),
+  name. Connection `HeaderActions` are never `IconOnly`; the header folds them.
+- **Confirmation scales with risk:** `destructive` and `Critical` actions
+  confirm with a danger-styled button. `Critical` actions and `privileged`
+  mutations aimed at a target (not panel openers, downloads or text typed into
+  a visible terminal) also require typing the target and confirm in danger; a
+  privileged action without a target (create a user) confirms in warn.
+  `Target` names the row in the dialog title and result toast
+  (`"${record.pid} (${record.user})"` → "Terminate session 1234 (alice)"),
   `ConfirmPhrase` is what to type (default: the resource name), and
   `ConfirmText` may interpolate the same `${record.*}`/`${resource.*}` tokens;
-  bulk confirmations list the selected targets and type their count.
+  bulk confirmations list the selected targets and type their count. A
+  privileged bulk action must declare both `Target` and `ConfirmPhrase`.
+- **Connection header** keeps the title readable: when showing the header
+  actions' labels would squeeze the title, they fold to icons (label kept as
+  tooltip and accessible name); the title truncates with an ellipsis.
 - **`StreamResource`** is a server-push watch of resource state (list deltas or
   object snapshots). Panels opt in with a `Watch *DataSource`; the renderer keeps
   them fresh without polling. Treated like a log stream for keepalive.
