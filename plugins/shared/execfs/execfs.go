@@ -127,8 +127,6 @@ func Rename(ctx context.Context, run Exec, src, dst string) error {
 	return nil
 }
 
-// Delete removes a file or link. A folder with content goes only when the user
-// confirmed a recursive delete; rm never follows links inside it.
 // DeletePath insists on an explicit path and refuses the root, so an empty or
 // shorthand path can never wipe the container.
 func DeletePath(raw string) (string, error) {
@@ -144,6 +142,8 @@ func DeletePath(raw string) (string, error) {
 	return p, nil
 }
 
+// Delete removes a file or link. A folder with content goes only when the user
+// confirmed a recursive delete; rm never follows links inside it.
 func Delete(ctx context.Context, run Exec, p string, recursive bool) error {
 	if path.Clean("/"+p) == "/" {
 		return fmt.Errorf("%w: refusing to delete the root directory", plugin.ErrInvalidInput)
