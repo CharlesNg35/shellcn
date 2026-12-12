@@ -3,6 +3,7 @@ import { reactive } from "vue";
 import {
   ConnectionSessionState,
   type ConnectionSession,
+  type TrustChallenge,
 } from "../api/connectionSession";
 import { registerSessionCleanup } from "./session";
 
@@ -16,6 +17,7 @@ export type ConnLiveState = (typeof ConnLiveState)[keyof typeof ConnLiveState];
 export interface ConnLive {
   state: ConnLiveState;
   reason?: string;
+  trust?: TrustChallenge;
 }
 
 // The live health of connections the user has opened. The workspace keepalive is
@@ -34,10 +36,11 @@ export const useConnectionStatusStore = defineStore("connectionStatus", () => {
     live[id] = { state: ConnLiveState.Connected };
   }
 
-  function failed(id: string, reason?: string): void {
+  function failed(id: string, reason?: string, trust?: TrustChallenge): void {
     live[id] = {
       state: ConnLiveState.Error,
       reason: reason || live[id]?.reason,
+      trust,
     };
   }
 
@@ -50,7 +53,7 @@ export const useConnectionStatusStore = defineStore("connectionStatus", () => {
         connecting(id);
         return;
       case ConnectionSessionState.Error:
-        failed(id, session.reason);
+        failed(id, session.reason, session.trust);
         return;
       default:
         clear(id);

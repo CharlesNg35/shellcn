@@ -219,4 +219,51 @@ describe("ConnectPanel", () => {
 
     w.unmount();
   });
+
+  it("shows a pending trust challenge and emits the fingerprint the user saw", async () => {
+    const trust = {
+      field: "tls_fingerprint",
+      value: "SHA256:AB:CD",
+      kind: "certificate",
+      subject: "CN=rdp",
+    };
+    const w = mount(ConnectPanel, {
+      props: {
+        connectionId: "c1",
+        connection: { ...direct, canManage: true },
+        errorMessage: "server certificate is not trusted yet",
+        trust,
+      },
+    });
+    await flushPromises();
+    expect(w.text()).toContain("Verify the server certificate");
+    expect(w.find("[data-testid=trust-fingerprint]").text()).toBe(trust.value);
+    expect(w.text()).not.toContain("Could not connect");
+    const button = w
+      .findAllComponents(Button)
+      .find((b) => b.text().includes("Trust and connect"));
+    await button?.trigger("click");
+    expect(w.emitted("trust")).toEqual([[trust.value]]);
+  });
+
+  it("warns loudly when a pinned identity changed and hides trust from non-owners", async () => {
+    const w = mount(ConnectPanel, {
+      props: {
+        connectionId: "c1",
+        connection: { ...direct, canManage: false },
+        trust: {
+          field: "tls_fingerprint",
+          value: "SHA256:EF",
+          kind: "certificate",
+          mismatch: true,
+        },
+      },
+    });
+    await flushPromises();
+    expect(w.text()).toContain("The server certificate changed");
+    expect(w.text()).toContain("Ask the connection owner");
+    expect(
+      w.findAllComponents(Button).some((b) => b.text().includes("Trust")),
+    ).toBe(false);
+  });
 });

@@ -10,9 +10,22 @@ export const ConnectionSessionState = {
 export type ConnectionSessionState =
   (typeof ConnectionSessionState)[keyof typeof ConnectionSessionState];
 
+// A server identity the user must verify before the connection may proceed.
+export interface TrustChallenge {
+  field: string;
+  value: string;
+  kind: string;
+  subject?: string;
+  issuer?: string;
+  notAfter?: string;
+  mismatch?: boolean;
+  description?: string;
+}
+
 export interface ConnectionSession {
   state: ConnectionSessionState;
   reason?: string;
+  trust?: TrustChallenge;
   channels: number;
   streams: number;
   lastSeen?: string;
@@ -25,6 +38,16 @@ export function keepaliveConnectionSession(
 ): Promise<ConnectionSession> {
   return api.post<ConnectionSession>(
     `/connections/${encodeURIComponent(connectionId)}/session`,
+  );
+}
+
+export function trustConnectionIdentity(
+  connectionId: string,
+  value: string,
+): Promise<unknown> {
+  return api.post(
+    `/connections/${encodeURIComponent(connectionId)}/session/trust`,
+    { value },
   );
 }
 
