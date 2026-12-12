@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
 func TestTempNamesStayWithinTheNameLimit(t *testing.T) {
@@ -182,4 +184,26 @@ func TestEditorSaveThroughALinkEditsTheTargetAndKeepsTheLink(t *testing.T) {
 		t.Fatalf("links = %v files = %v", l.links, fileNames(l.files))
 	}
 	noTempFiles(t, l.files)
+}
+
+// blindLinkFS sees links but cannot read where they point, like FTP or SMB.
+type blindLinkFS struct {
+	Client
+	Lstater
+	plugin.Session
+}
+
+func (b blindLinkFS) Filesystem() (Client, error) { return b, nil }
+
+func TestEditorSaveThroughALinkItCannotReadStillKeepsTheLink(t *testing.T) {
+	l := newLinkFS()
+	l.files["/real.conf"] = []byte("old")
+	l.links["/app.conf"] = "/real.conf"
+	b := blindLinkFS{Client: l, Lstater: l, Session: l}
+	if _, err := op(t, b, "write", map[string]string{"path": "/app.conf"}, map[string]any{"content": "new"}); err != nil {
+		t.Fatal(err)
+	}
+	if l.links["/app.conf"] != "/real.conf" || string(l.files["/real.conf"]) != "new" {
+		t.Fatalf("links = %v real = %q, want the target edited and the link kept", l.links, l.files["/real.conf"])
+	}
 }

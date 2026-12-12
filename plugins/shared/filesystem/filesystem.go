@@ -527,6 +527,23 @@ func (h handlers) writeFile(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if info != nil && isLink(info) {
+		// The backend cannot say where the link points, so the server follows
+		// it: the target is edited in place and the link stays.
+		if info, err = fs.Stat(rc.Ctx, p); err != nil {
+			return nil, mapClientError(fs, err)
+		}
+		if info.IsDir() {
+			return nil, fmt.Errorf("%w: %s is a folder", plugin.ErrInvalidInput, path.Base(p))
+		}
+		if err := CheckInlineEditable(info.Size()); err != nil {
+			return nil, err
+		}
+		if err := fs.Write(rc.Ctx, p, strings.NewReader(req.Content)); err != nil {
+			return nil, mapClientError(fs, err)
+		}
+		return map[string]bool{"ok": true}, nil
+	}
 	if info != nil {
 		if info.IsDir() {
 			return nil, fmt.Errorf("%w: %s is a folder", plugin.ErrInvalidInput, path.Base(p))
