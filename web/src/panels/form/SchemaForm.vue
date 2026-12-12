@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from "vue";
+import { computed, onMounted, reactive, ref, useTemplateRef, watch } from "vue";
 import Button from "primevue/button";
 import type {
   CredentialRefState,
@@ -26,6 +26,8 @@ const props = defineProps<{
   connectionId?: string;
   resource?: ResourceIdentity | null;
   record?: Row | null;
+  // Marks the first control so a host Dialog moves focus into the form.
+  autofocus?: boolean;
 }>();
 const emit = defineEmits<{
   "update:modelValue": [value: Record<string, unknown>];
@@ -34,6 +36,16 @@ const emit = defineEmits<{
     meta: { preserveCredentials: string[] },
   ];
 }>();
+
+const formEl = useTemplateRef<HTMLFormElement>("form");
+const firstControl =
+  'input:not([type="hidden"]):not([disabled]), textarea:not([disabled]), [role="combobox"]';
+
+onMounted(() => {
+  if (props.autofocus) {
+    formEl.value?.querySelector(firstControl)?.setAttribute("autofocus", "");
+  }
+});
 
 const values = reactive<Record<string, unknown>>({});
 const errors = ref<Record<string, string>>({});
@@ -165,7 +177,11 @@ defineExpose({ submit: onSubmit });
 </script>
 
 <template>
-  <form class="flex min-w-0 flex-col gap-6" @submit.prevent="onSubmit">
+  <form
+    ref="form"
+    class="flex min-w-0 flex-col gap-6"
+    @submit.prevent="onSubmit"
+  >
     <fieldset
       v-for="group in visibleGroups"
       :key="group.name"
