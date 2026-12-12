@@ -30,6 +30,7 @@ const (
 	markNotEmpty = "SHELLCN:NOTEMPTY"
 	listDivider  = "SHELLCN:FOLLOW"
 	markShort    = "SHELLCN:SHORT"
+	markKept     = "SHELLCN:KEPT:"
 )
 
 func sh(script string, args ...string) []string {
@@ -38,29 +39,44 @@ func sh(script string, args ...string) []string {
 
 // The script lands the data in a hidden sibling and only then puts it in
 // place, so a dropped stream never truncates the file. A replaced regular file
-// keeps its mode and owner; when the owner cannot be given to the new file
-// (another user's file), the finished copy is written over the original in
-// place instead, which keeps owner and inode.
+// keeps its mode and owner. The finished copy is written over the original in
+// place instead when the owner cannot be given to a new file, or when the
+// folder refuses new files (the copy is then buffered in the temp folder). If
+// that in-place write fails, the complete copy is kept and named.
 const writeScript = `dst=$1
 if [ "$4" = follow ] && [ -L "$dst" ]; then dst=$(readlink -f -- "$dst") || exit 1; fi
 if [ -d "$dst" ]; then echo ` + markIsDir + `; exit 1; fi
 tmp="$(dirname -- "$dst")/.shellcn-$2` + filesystem.TempSuffix + `"
+inplace=
 trap 'rm -f -- "$tmp"' EXIT
+if ! true 2>/dev/null > "$tmp"; then
+  if [ -f "$dst" ] && [ ! -L "$dst" ] && [ -w "$dst" ]; then
+    tmp=$(mktemp "${TMPDIR:-/tmp}/.shellcn-$2.XXXXXX") || exit 1
+    inplace=1
+  else
+    true > "$tmp" || exit 1
+  fi
+fi
 cat > "$tmp" || exit 1
 if [ "$(wc -c < "$tmp" | tr -d ' ')" != "$3" ]; then echo ` + markShort + `; exit 1; fi
-if [ -f "$dst" ] && [ ! -L "$dst" ]; then
+if [ -z "$inplace" ] && [ -f "$dst" ] && [ ! -L "$dst" ]; then
   mode=$(stat -c %a -- "$dst" 2>/dev/null) && chmod "$mode" "$tmp" 2>/dev/null
   own=$(stat -c %u:%g -- "$dst" 2>/dev/null)
-  if [ -z "$own" ] || ! chown "$own" "$tmp" 2>/dev/null; then
-    cat -- "$tmp" > "$dst" || exit 1
-    exit 0
+  if [ -z "$own" ] || ! chown "$own" "$tmp" 2>/dev/null; then inplace=1; fi
+fi
+if [ -n "$inplace" ]; then
+  if ! cat -- "$tmp" > "$dst"; then
+    trap - EXIT
+    echo ` + markKept + `"$tmp"
+    exit 1
   fi
+  exit 0
 fi
 mv -f -- "$tmp" "$dst" || exit 1`
 
 const cleanupScript = `dst=$1
 if [ "$3" = follow ] && [ -L "$dst" ]; then dst=$(readlink -f -- "$dst"); fi
-rm -f -- "$(dirname -- "$dst")/.shellcn-$2` + filesystem.TempSuffix + `"`
+rm -f -- "$(dirname -- "$dst")/.shellcn-$2` + filesystem.TempSuffix + `" "${TMPDIR:-/tmp}/.shellcn-$2".*`
 
 // Write stores size bytes from r at p for an upload: a link at p is replaced
 // by the file, never written through.
@@ -91,6 +107,9 @@ func write(ctx context.Context, run Exec, p string, r io.Reader, size int64, lin
 		return fmt.Errorf("%w: %s is a directory", plugin.ErrInvalidInput, path.Base(p))
 	case strings.Contains(string(out), markShort):
 		return fmt.Errorf("%w: %s was not written completely; the original is unchanged", plugin.ErrUnavailable, path.Base(p))
+	}
+	if kept := keptCopy(out); kept != "" {
+		return fmt.Errorf("%w: %s could not be rewritten (%v); the complete new content is kept at %s", plugin.ErrUnavailable, path.Base(p), err, kept)
 	}
 	return err
 }
@@ -261,4 +280,13 @@ done`
 		return fmt.Errorf("%w: %s already exists in %s", plugin.ErrConflict, taken[0], dir)
 	}
 	return fmt.Errorf("%w: %d files already exist in %s: %s", plugin.ErrConflict, len(taken), dir, strings.Join(taken, ", "))
+}
+
+func keptCopy(out []byte) string {
+	for _, line := range strings.Split(string(out), "\n") {
+		if kept, ok := strings.CutPrefix(line, markKept); ok {
+			return kept
+		}
+	}
+	return ""
 }
