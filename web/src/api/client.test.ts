@@ -77,6 +77,20 @@ describe("api client", () => {
     });
   });
 
+  it("rethrows a caller abort without reporting a network error", async () => {
+    const handler = vi.fn();
+    setApiErrorHandler(handler);
+    const reason = new Error("stop");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => Promise.reject(new DOMException("aborted", "AbortError"))),
+    );
+    const ctrl = new AbortController();
+    ctrl.abort(reason);
+    await expect(apiFetch("/x", { signal: ctrl.signal })).rejects.toBe(reason);
+    expect(handler).not.toHaveBeenCalled();
+  });
+
   it("surfaces a network failure as status 0", async () => {
     vi.stubGlobal(
       "fetch",

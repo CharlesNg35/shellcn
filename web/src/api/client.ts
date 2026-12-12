@@ -74,7 +74,8 @@ export async function apiFetch(
   let res: Response;
   try {
     res = await fetch(input, { ...init, method, headers, body });
-  } catch {
+  } catch (e) {
+    if (init.signal?.aborted) throw init.signal.reason ?? e;
     const err = new ApiError(0, "Network error. Is the gateway reachable?");
     reportApiError(err);
     throw err;

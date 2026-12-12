@@ -247,6 +247,7 @@ export async function runAction(
   body?: unknown,
   params: Record<string, string> = {},
   method = "POST",
+  signal?: AbortSignal,
 ): Promise<ActionResult> {
   const resolved = withScope(connectionId, resolveParams(params, ctx));
   const url = withQuery(
@@ -259,6 +260,7 @@ export async function runAction(
       method,
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body ?? {}),
+      signal,
     }).then((res) => res.json() as Promise<ActionResult>),
   );
 }
