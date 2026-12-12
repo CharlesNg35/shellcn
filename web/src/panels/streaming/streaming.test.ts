@@ -2118,6 +2118,29 @@ describe("streaming stub panels", () => {
     w.unmount();
   });
 
+  it("shows an opening notice only when the first connect is slow", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const w = mount(TerminalPanel, { props });
+      await flushPromises();
+      const notice = () => w.find('[data-test="terminal-opening"]');
+      vi.advanceTimersByTime(300);
+      await nextTick();
+      expect(notice().exists()).toBe(false);
+
+      vi.advanceTimersByTime(300);
+      await nextTick();
+      expect(notice().text()).toContain("Opening session");
+
+      streamSockets()[0].emit("open");
+      await flushPromises();
+      await vi.waitFor(() => expect(notice().exists()).toBe(false));
+      w.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("measures emoji and CJK with Unicode 11 widths", async () => {
     const w = mount(TerminalPanel, { props });
     await flushPromises();

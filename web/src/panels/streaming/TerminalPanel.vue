@@ -10,6 +10,7 @@ import {
   watch,
 } from "vue";
 import Button from "primevue/button";
+import { useTimeoutFn } from "@vueuse/core";
 import ContextMenu from "primevue/contextmenu";
 import Message from "primevue/message";
 import Select from "primevue/select";
@@ -176,6 +177,24 @@ const state = computed(() =>
   }),
 );
 const hadSession = ref(false);
+// A quick first connect should not flash a notice; a slow one gets feedback
+// inside the terminal rather than only in the toolbar.
+const slowOpen = ref(false);
+const openingTimer = useTimeoutFn(() => (slowOpen.value = true), 500, {
+  immediate: false,
+});
+watch(
+  () => status.value === "connecting" && !hadSession.value,
+  (waiting) => {
+    if (waiting) {
+      openingTimer.start();
+      return;
+    }
+    openingTimer.stop();
+    slowOpen.value = false;
+  },
+  { immediate: true },
+);
 
 async function reconnectStream(): Promise<void> {
   output.reset();
@@ -394,6 +413,28 @@ defineExpose({ focus: () => term.value?.focus() });
         label="Loading terminal"
         class="absolute inset-0"
       />
+      <Transition
+        enter-active-class="motion-safe:transition-opacity motion-safe:duration-200"
+        enter-from-class="opacity-0"
+        leave-active-class="motion-safe:transition-opacity motion-safe:duration-150"
+        leave-to-class="opacity-0"
+      >
+        <div
+          v-if="slowOpen && !xterm.loading.value"
+          class="pointer-events-none absolute inset-x-0 top-6 z-10 flex justify-center"
+          data-test="terminal-opening"
+          aria-hidden="true"
+        >
+          <span
+            class="flex items-center gap-2 rounded-full border border-surface-200 bg-surface-0/90 px-3 py-1 text-xs text-surface-600 shadow-sm dark:border-surface-700 dark:bg-surface-900/90 dark:text-surface-300"
+          >
+            <span
+              class="h-1.5 w-1.5 rounded-full bg-amber-400 motion-safe:animate-pulse"
+            />
+            Opening session…
+          </span>
+        </div>
+      </Transition>
       <div
         v-if="xterm.failed.value"
         class="absolute inset-0 z-10 flex items-center justify-center p-4"
