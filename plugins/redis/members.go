@@ -4,9 +4,9 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
-	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"unicode/utf8"
 
 	redisclient "github.com/redis/go-redis/v9"
@@ -26,7 +26,7 @@ type memberItem struct {
 	MemberEncoding string   `json:"memberEncoding,omitempty"`
 	Value          *string  `json:"value,omitempty"`
 	ValueEncoding  string   `json:"valueEncoding,omitempty"`
-	Score          *float64 `json:"score,omitempty"`
+	Score          *zscore  `json:"score,omitempty"`
 	Index          *int64   `json:"index,omitempty"`
 }
 
@@ -155,7 +155,8 @@ func readMembers(ctx context.Context, c *redisclient.Client, key, kind, cursor s
 				return c.ZScan(ctx, key, cur, match, count).Result()
 			}, func(batch []string) int {
 				for i := 0; i+1 < len(batch); i += 2 {
-					score, _ := strconv.ParseFloat(batch[i+1], 64)
+					parsed, _ := parseScore(batch[i+1])
+					score := zscore(parsed)
 					it := newItem(batch[i])
 					it.Score = &score
 					page.Items = append(page.Items, it)
@@ -174,7 +175,7 @@ func readMembers(ctx context.Context, c *redisclient.Client, key, kind, cursor s
 		}
 		for _, z := range zs {
 			it := newItem(fmt.Sprint(z.Member))
-			score := z.Score
+			score := zscore(z.Score)
 			it.Score = &score
 			page.Items = append(page.Items, it)
 		}
@@ -230,7 +231,7 @@ type memberRequest struct {
 	ValueEncoding    string   `json:"valueEncoding"`
 	Previous         *string  `json:"previous"`
 	PreviousEncoding string   `json:"previousEncoding"`
-	Score            *float64 `json:"score"`
+	Score            *zscore  `json:"score"`
 	Index            *int64   `json:"index"`
 }
 
@@ -279,25 +280,86 @@ func bindMember(rc *plugin.RequestContext) (*scopedRedis, string, memberOp, erro
 		op.previous = &prev
 	}
 	if req.Score != nil {
-		op.score = *req.Score
+		op.score = float64(*req.Score)
 	}
 	return sr, key, op, nil
 }
 
-// checkKind refuses a member write to a missing key or one of another type,
-// so a member edit never creates or clobbers a key.
-func checkKind(ctx context.Context, c *redisclient.Client, key, want string) error {
-	kind, err := c.Type(ctx, key).Result()
+// The member scripts run each check and the change as one step, so another
+// client cannot slip in between: a missing key is never created, a key of
+// another type is never touched, a member someone else removed is not brought
+// back, and a rename never overwrites an existing member. A rename adds the
+// new member before removing the old one, so the key and its TTL survive.
+var (
+	memberWriteScript = redisclient.NewScript(`
+local key, kind, member, value, score, hasPrev, prev, index =
+  KEYS[1], ARGV[1], ARGV[2], ARGV[3], ARGV[4], ARGV[5], ARGV[6], ARGV[7]
+local t = redis.call('TYPE', key)
+if type(t) == 'table' then t = t.ok end
+if t == 'none' then return 'missing' end
+if t ~= kind then return 'type:' .. t end
+if kind == 'list' then
+  if index == '' then redis.call('RPUSH', key, member) return 'ok' end
+  if redis.call('LINDEX', key, index) ~= prev then return 'moved' end
+  redis.call('LSET', key, index, member)
+  return 'ok'
+end
+local function has(m)
+  if kind == 'hash' then return redis.call('HEXISTS', key, m) == 1 end
+  if kind == 'set' then return redis.call('SISMEMBER', key, m) == 1 end
+  return redis.call('ZSCORE', key, m) ~= false
+end
+if hasPrev == '1' then
+  if not has(prev) then return 'gone' end
+  if prev ~= member and has(member) then return 'taken' end
+elseif has(member) then
+  return 'taken'
+end
+if kind == 'hash' then redis.call('HSET', key, member, value)
+elseif kind == 'set' then redis.call('SADD', key, member)
+else redis.call('ZADD', key, score, member) end
+if hasPrev == '1' and prev ~= member then
+  if kind == 'hash' then redis.call('HDEL', key, prev)
+  elseif kind == 'set' then redis.call('SREM', key, prev)
+  else redis.call('ZREM', key, prev) end
+end
+return 'ok'`)
+	memberDeleteScript = redisclient.NewScript(`
+local key, kind, member, index, marker = KEYS[1], ARGV[1], ARGV[2], ARGV[3], ARGV[4]
+local t = redis.call('TYPE', key)
+if type(t) == 'table' then t = t.ok end
+if t == 'none' then return 'missing' end
+if t ~= kind then return 'type:' .. t end
+if kind == 'list' then
+  if redis.call('LINDEX', key, index) ~= member then return 'moved' end
+  redis.call('LSET', key, index, marker)
+  redis.call('LREM', key, 1, marker)
+elseif kind == 'hash' then redis.call('HDEL', key, member)
+elseif kind == 'set' then redis.call('SREM', key, member)
+else redis.call('ZREM', key, member) end
+return 'ok'`)
+)
+
+func memberResult(status any, err error, op memberOp) error {
 	if err != nil {
 		return redisErr(err)
 	}
-	if kind == "none" {
+	text, _ := status.(string)
+	switch {
+	case text == "ok":
+		return nil
+	case text == "missing":
 		return fmt.Errorf("%w: the key no longer exists", plugin.ErrNotFound)
+	case strings.HasPrefix(text, "type:"):
+		return fmt.Errorf("%w: the key is now a %s, not a %s", plugin.ErrConflict, strings.TrimPrefix(text, "type:"), op.kind)
+	case text == "moved":
+		return fmt.Errorf("%w: the list changed since it was loaded; reload it and try again", plugin.ErrConflict)
+	case text == "gone":
+		return fmt.Errorf("%w: the member was removed by someone else; reload and try again", plugin.ErrConflict)
+	case text == "taken":
+		return fmt.Errorf("%w: %q already exists", plugin.ErrConflict, op.member)
 	}
-	if kind != want {
-		return fmt.Errorf("%w: the key is now a %s, not a %s", plugin.ErrConflict, kind, want)
-	}
-	return nil
+	return fmt.Errorf("%w: unexpected reply %v", plugin.ErrUnavailable, status)
 }
 
 func writeMemberRoute(rc *plugin.RequestContext) (any, error) {
@@ -308,38 +370,22 @@ func writeMemberRoute(rc *plugin.RequestContext) (any, error) {
 	defer sr.Close()
 	ctx, cancel := commandContext(rc.Ctx, sr.session)
 	defer cancel()
-	c := sr.client
-	if err := checkKind(ctx, c, key, op.kind); err != nil {
+	if op.kind == "list" && op.index != nil && op.previous == nil {
+		return nil, fmt.Errorf("%w: previous is required to edit a list item", plugin.ErrInvalidInput)
+	}
+	hasPrev, prev, index := "0", "", ""
+	if op.previous != nil {
+		hasPrev, prev = "1", *op.previous
+	}
+	if op.index != nil {
+		index = strconv.FormatInt(*op.index, 10)
+	}
+	status, err := memberWriteScript.Run(ctx, sr.client, []string{key},
+		op.kind, op.member, op.value, redisScore(op.score), hasPrev, prev, index).Result()
+	if err := memberResult(status, err, op); err != nil {
 		return nil, err
 	}
-	if op.kind == "list" {
-		return actionResult{OK: true}, setListItem(ctx, c, key, op)
-	}
-	renamed := op.previous != nil && *op.previous != op.member
-	if renamed {
-		taken, err := memberExists(ctx, c, key, op)
-		if err != nil {
-			return nil, err
-		}
-		if taken {
-			return nil, fmt.Errorf("%w: %q already exists", plugin.ErrConflict, op.member)
-		}
-	}
-	_, err = c.TxPipelined(ctx, func(p redisclient.Pipeliner) error {
-		if renamed {
-			removeMember(ctx, p, key, op.kind, *op.previous)
-		}
-		switch op.kind {
-		case "hash":
-			p.HSet(ctx, key, op.member, op.value)
-		case "set":
-			p.SAdd(ctx, key, op.member)
-		case "zset":
-			p.ZAdd(ctx, key, redisclient.Z{Score: op.score, Member: op.member})
-		}
-		return nil
-	})
-	return actionResult{OK: true}, redisErr(err)
+	return actionResult{OK: true}, nil
 }
 
 func deleteMemberRoute(rc *plugin.RequestContext) (any, error) {
@@ -350,97 +396,19 @@ func deleteMemberRoute(rc *plugin.RequestContext) (any, error) {
 	defer sr.Close()
 	ctx, cancel := commandContext(rc.Ctx, sr.session)
 	defer cancel()
-	c := sr.client
-	if err := checkKind(ctx, c, key, op.kind); err != nil {
-		return nil, err
-	}
+	index := ""
 	if op.kind == "list" {
-		return actionResult{OK: true}, removeListItem(ctx, c, key, op)
-	}
-	_, err = c.TxPipelined(ctx, func(p redisclient.Pipeliner) error {
-		removeMember(ctx, p, key, op.kind, op.member)
-		return nil
-	})
-	return actionResult{OK: true}, redisErr(err)
-}
-
-func memberExists(ctx context.Context, c *redisclient.Client, key string, op memberOp) (bool, error) {
-	var (
-		ok  bool
-		err error
-	)
-	switch op.kind {
-	case "hash":
-		ok, err = c.HExists(ctx, key, op.member).Result()
-	case "set":
-		ok, err = c.SIsMember(ctx, key, op.member).Result()
-	case "zset":
-		_, err = c.ZScore(ctx, key, op.member).Result()
-		ok = err == nil
-		if errors.Is(err, redisclient.Nil) {
-			err = nil
+		if op.index == nil {
+			return nil, fmt.Errorf("%w: index is required to delete a list item", plugin.ErrInvalidInput)
 		}
-	}
-	return ok, redisErr(err)
-}
-
-func removeMember(ctx context.Context, p redisclient.Pipeliner, key, kind, member string) {
-	switch kind {
-	case "hash":
-		p.HDel(ctx, key, member)
-	case "set":
-		p.SRem(ctx, key, member)
-	case "zset":
-		p.ZRem(ctx, key, member)
-	}
-}
-
-// List items are addressed by position, so an edit or delete first checks the
-// item there is still the one the user saw; otherwise another client moved it.
-var (
-	setListItemScript = redisclient.NewScript(`
-if redis.call('LINDEX', KEYS[1], ARGV[1]) ~= ARGV[2] then return 0 end
-redis.call('LSET', KEYS[1], ARGV[1], ARGV[3])
-return 1`)
-	removeListItemScript = redisclient.NewScript(`
-if redis.call('LINDEX', KEYS[1], ARGV[1]) ~= ARGV[2] then return 0 end
-redis.call('LSET', KEYS[1], ARGV[1], ARGV[3])
-redis.call('LREM', KEYS[1], 1, ARGV[3])
-return 1`)
-)
-
-const listMovedMessage = "%w: the list changed since it was loaded; reload it and try again"
-
-func setListItem(ctx context.Context, c *redisclient.Client, key string, op memberOp) error {
-	if op.index == nil {
-		return redisErr(c.RPush(ctx, key, op.member).Err())
-	}
-	if op.previous == nil {
-		return fmt.Errorf("%w: previous is required to edit a list item", plugin.ErrInvalidInput)
-	}
-	n, err := setListItemScript.Run(ctx, c, []string{key}, *op.index, *op.previous, op.member).Int()
-	if err != nil {
-		return redisErr(err)
-	}
-	if n == 0 {
-		return fmt.Errorf(listMovedMessage, plugin.ErrConflict)
-	}
-	return nil
-}
-
-func removeListItem(ctx context.Context, c *redisclient.Client, key string, op memberOp) error {
-	if op.index == nil {
-		return fmt.Errorf("%w: index is required to delete a list item", plugin.ErrInvalidInput)
+		index = strconv.FormatInt(*op.index, 10)
 	}
 	var b [12]byte
 	_, _ = rand.Read(b[:])
 	marker := "\x00shellcn-delete-" + base64.StdEncoding.EncodeToString(b[:])
-	n, err := removeListItemScript.Run(ctx, c, []string{key}, *op.index, op.member, marker).Int()
-	if err != nil {
-		return redisErr(err)
+	status, err := memberDeleteScript.Run(ctx, sr.client, []string{key}, op.kind, op.member, index, marker).Result()
+	if err := memberResult(status, err, op); err != nil {
+		return nil, err
 	}
-	if n == 0 {
-		return fmt.Errorf(listMovedMessage, plugin.ErrConflict)
-	}
-	return nil
+	return actionResult{OK: true}, nil
 }

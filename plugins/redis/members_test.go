@@ -79,7 +79,7 @@ func TestMemberEditsChangeOnlyThatMemberAndKeepTheTTL(t *testing.T) {
 	}
 	m.SetTTL("h", time.Hour)
 
-	if err := writeMember(s, "h", map[string]any{"type": "hash", "member": "f01", "value": "edited"}); err != nil {
+	if err := writeMember(s, "h", map[string]any{"type": "hash", "member": "f01", "previous": "f01", "value": "edited"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := writeMember(s, "h", map[string]any{"type": "hash", "member": "renamed", "previous": "f02", "value": "v2"}); err != nil {
@@ -118,7 +118,7 @@ func TestSetAndSortedSetMembers(t *testing.T) {
 	if ok, _ := m.IsMember("s", "c"); !ok {
 		t.Fatal("the new member is there")
 	}
-	if err := writeMember(s, "z", map[string]any{"type": "zset", "member": "a", "score": 7.5}); err != nil {
+	if err := writeMember(s, "z", map[string]any{"type": "zset", "member": "a", "previous": "a", "score": 7.5}); err != nil {
 		t.Fatal(err)
 	}
 	if score, _ := m.ZScore("z", "a"); score != 7.5 {
@@ -167,6 +167,7 @@ func TestBinaryMembersRoundTrip(t *testing.T) {
 	b64 := base64.StdEncoding.EncodeToString
 	err := writeMember(s, "h", map[string]any{
 		"type": "hash", "member": b64([]byte(raw)), "memberEncoding": base64Encoding,
+		"previous": b64([]byte(raw)), "previousEncoding": base64Encoding,
 		"value": b64([]byte("\x03")), "valueEncoding": base64Encoding,
 	})
 	if err != nil {

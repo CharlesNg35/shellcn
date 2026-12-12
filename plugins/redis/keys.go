@@ -340,7 +340,7 @@ func readValue(ctx context.Context, s *Session, client *redisclient.Client, key,
 		}
 		out := make([]map[string]any, 0, len(values))
 		for _, v := range values {
-			out = append(out, map[string]any{"member": fmt.Sprint(v.Member), "score": v.Score})
+			out = append(out, map[string]any{"member": fmt.Sprint(v.Member), "score": zscore(v.Score)})
 		}
 		return out, truncated, nil
 	case "stream":
@@ -643,24 +643,24 @@ func zsetValue(value any) ([]redisclient.Z, error) {
 		return nil, fmt.Errorf("%w: sorted set value must be JSON", plugin.ErrInvalidInput)
 	}
 	var entries []struct {
-		Member string  `json:"member"`
-		Score  float64 `json:"score"`
+		Member string `json:"member"`
+		Score  zscore `json:"score"`
 	}
 	if err := json.Unmarshal(raw, &entries); err == nil {
 		out := make([]redisclient.Z, 0, len(entries))
 		for _, entry := range entries {
-			out = append(out, redisclient.Z{Member: entry.Member, Score: entry.Score})
+			out = append(out, redisclient.Z{Member: entry.Member, Score: float64(entry.Score)})
 		}
 		return out, nil
 	}
-	var mapped map[string]float64
+	var mapped map[string]zscore
 	if err := json.Unmarshal(raw, &mapped); err == nil {
 		return zsetFromMap(mapped), nil
 	}
 	return nil, fmt.Errorf("%w: a sorted set value must be a JSON array of {member, score} or an object of member to score", plugin.ErrInvalidInput)
 }
 
-func zsetFromMap(mapped map[string]float64) []redisclient.Z {
+func zsetFromMap(mapped map[string]zscore) []redisclient.Z {
 	keys := make([]string, 0, len(mapped))
 	for key := range mapped {
 		keys = append(keys, key)
@@ -668,7 +668,7 @@ func zsetFromMap(mapped map[string]float64) []redisclient.Z {
 	sort.Strings(keys)
 	out := make([]redisclient.Z, 0, len(keys))
 	for _, key := range keys {
-		out = append(out, redisclient.Z{Member: key, Score: mapped[key]})
+		out = append(out, redisclient.Z{Member: key, Score: float64(mapped[key])})
 	}
 	return out
 }
