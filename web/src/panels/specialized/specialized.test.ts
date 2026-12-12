@@ -1,6 +1,6 @@
 import { h } from "vue";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { mount, flushPromises } from "@vue/test-utils";
+import { mount, flushPromises, enableAutoUnmount } from "@vue/test-utils";
 import Button from "primevue/button";
 import ConfirmDialog from "primevue/confirmdialog";
 import { installFetch } from "@/test/fetchMock";
@@ -138,6 +138,8 @@ async function selectKVRow(
   table.vm.$emit("row-select", { data: entry });
   await flushPromises();
 }
+
+enableAutoUnmount(afterEach);
 
 describe("specialized panels", () => {
   it("renders a configured diff payload", async () => {
