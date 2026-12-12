@@ -227,6 +227,7 @@ import TerminalPanel from "./TerminalPanel.vue";
 import LogStreamPanel from "./LogStreamPanel.vue";
 import MetricsPanel from "./MetricsPanel.vue";
 import CodeEditorPanel from "./CodeEditorPanel.vue";
+import { STREAM_CHANNEL_RELEASE_GRACE_MS } from "@/stores/sessionLimits";
 import { closeScopeKey, useCloseGuardsStore } from "../core/closeGuard";
 import { useOpenTransactionsStore } from "@/stores/openTransactions";
 import QueryEditorPanel from "./QueryEditorPanel.vue";
@@ -2910,14 +2911,20 @@ describe("query editor results", () => {
     return JSON.parse(ws.sent.at(-1)!) as { requestId: string };
   }
 
-  it("gives each editor its own stream and closes it on unmount", async () => {
+  it("gives each editor its own stream and closes it after unmount", async () => {
     const a = mount(QueryEditorPanel, { props: sqlProps });
     const b = mount(QueryEditorPanel, { props: sqlProps });
     await flushPromises();
     expect(FakeWS.instances).toHaveLength(2);
-    a.unmount();
-    expect(FakeWS.instances[0].closed).toBe(true);
-    expect(FakeWS.instances[1].closed).toBe(false);
+    vi.useFakeTimers();
+    try {
+      a.unmount();
+      vi.advanceTimersByTime(STREAM_CHANNEL_RELEASE_GRACE_MS);
+      expect(FakeWS.instances[0].closed).toBe(true);
+      expect(FakeWS.instances[1].closed).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
     b.unmount();
   });
 
