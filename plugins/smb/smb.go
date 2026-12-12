@@ -248,8 +248,10 @@ func (c *Client) OpenSeeker(_ context.Context, p string) (io.ReadSeekCloser, err
 	return f, nil
 }
 
+// Write opens the target read-write because a reader that is itself an SMB file
+// is copied server-side (copy chunk), which needs read access on the target.
 func (c *Client) Write(_ context.Context, p string, r io.Reader) error {
-	f, err := c.share.OpenFile(smbPath(p), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	f, err := c.share.OpenFile(smbPath(p), os.O_CREATE|os.O_RDWR|os.O_TRUNC, 0o644)
 	if err != nil {
 		return err
 	}
