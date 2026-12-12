@@ -250,3 +250,41 @@ test("open tabs are restored after a reload and reconnect only when shown", asyn
   await expect(sqlRunButton(page)).toBeEnabled();
   expect(sockets.opened(/postgresql\.query/)).toBe(2);
 });
+
+test("a restored table detail refetches its row and keeps its tabs and actions", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await openWorkspace(page, pgB);
+  await expandDatabase(page, "public");
+  await clickTreeItem(page, "edge_types");
+  const main = page.getByRole("main");
+  await expect(main.getByText("public.edge_types").first()).toBeVisible();
+
+  const refetch = page.waitForResponse(
+    (res) =>
+      res.url().includes("/x/postgresql.tables.list") &&
+      res.url().includes("p.database=shop") &&
+      res.url().includes("p.schema=public"),
+  );
+  await page.reload();
+  await openWorkspace(page, pgB);
+  expect((await refetch).status()).toBe(200);
+
+  await expect(main.getByText("public.edge_types").first()).toBeVisible();
+  for (const tab of [
+    "Data",
+    "Columns",
+    "Indexes",
+    "Constraints",
+    "DDL",
+    "SQL",
+  ]) {
+    await expect(
+      main.getByRole("tab", { name: tab, exact: true }),
+    ).toBeVisible();
+  }
+  for (const action of ["Rename table", "Truncate", "Drop table"]) {
+    await expect(main.getByRole("button", { name: action })).toBeVisible();
+  }
+});
