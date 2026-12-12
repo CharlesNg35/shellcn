@@ -191,7 +191,7 @@ func (c *queryConn) kill() {
 	ctx, cancel := context.WithTimeout(context.Background(), cancelGracePeriod)
 	defer cancel()
 	admin := sql.OpenDB(c.connector)
-	defer admin.Close()
+	defer func() { _ = admin.Close() }()
 	_, _ = admin.ExecContext(ctx, "KILL QUERY "+strconv.FormatInt(c.id, 10))
 }
 
