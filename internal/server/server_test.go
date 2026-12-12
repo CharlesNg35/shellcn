@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/iotest"
@@ -323,8 +324,12 @@ func (internalPlugin) Routes() []plugin.Route {
 				if _, err := c.Write([]byte("starting\nhalf a li")); err != nil {
 					return err
 				}
+				var release <-chan struct{}
+				if ch, ok := partialLogsReleases.Load(rc.Param("run")); ok {
+					release = ch.(chan struct{})
+				}
 				select {
-				case <-partialLogsRelease:
+				case <-release:
 				case <-rc.Ctx.Done():
 				}
 				return errors.New("upstream torn down")
@@ -333,9 +338,10 @@ func (internalPlugin) Routes() []plugin.Route {
 	}
 }
 
-// partialLogsRelease ends the internal.partiallogs handler, standing in for
-// its upstream being torn down.
-var partialLogsRelease = make(chan struct{})
+// partialLogsReleases holds, per test run (the "run" param), the channel whose
+// close ends the internal.partiallogs handler, standing in for its upstream
+// being torn down.
+var partialLogsReleases sync.Map
 
 // upstreamPollers counts server-push handlers still polling their upstream.
 var upstreamPollers atomic.Int64

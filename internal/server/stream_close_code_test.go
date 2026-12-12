@@ -2,6 +2,8 @@ package server_test
 
 import (
 	"context"
+	"fmt"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -35,8 +37,12 @@ func TestStreamFailureCloseCodeCarriesTheClientErrorStatus(t *testing.T) {
 // a whole line, before the going-away close.
 func TestLogStreamDeliversThePartialLineWhenTheServerRestarts(t *testing.T) {
 	h := newHarness(t)
-	tok := h.mintTicket(t, "op", "c-internal", "internal.partiallogs", nil)
-	c, err := h.dialWS(t, "op", "/api/connections/c-internal/x/internal.partiallogs?ticket="+tok)
+	run := fmt.Sprintf("%s-%d", t.Name(), time.Now().UnixNano())
+	release := make(chan struct{})
+	partialLogsReleases.Store(run, release)
+	t.Cleanup(func() { partialLogsReleases.Delete(run) })
+	tok := h.mintTicket(t, "op", "c-internal", "internal.partiallogs", map[string]string{"run": run})
+	c, err := h.dialWS(t, "op", "/api/connections/c-internal/x/internal.partiallogs?p.run="+url.QueryEscape(run)+"&ticket="+tok)
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}
@@ -53,7 +59,7 @@ func TestLogStreamDeliversThePartialLineWhenTheServerRestarts(t *testing.T) {
 		t.Fatalf("first frame: %v", err)
 	}
 	h.srv.BeginShutdown()
-	close(partialLogsRelease)
+	close(release)
 	for err == nil {
 		err = read()
 	}
