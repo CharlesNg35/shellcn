@@ -49,17 +49,27 @@ func Connect(ctx context.Context, cfg plugin.ConnectConfig) (plugin.Session, err
 	}
 	addr := net.JoinHostPort(opts.Host, strconv.Itoa(opts.Port))
 	changed := &hostKeyChangedError{expected: pin.fingerprint}
-	for _, algorithms := range pin.algorithmSets() {
+	sets := pin.algorithmSets()
+	if known := rememberedHostKey(ctx, cfg.Storage, pin); known != nil {
+		sets = withPreferredFamily(sets, known)
+	}
+	for _, algorithms := range sets {
+		var matched ssh.PublicKey
 		client, err := dialSSH(ctx, cfg.Net, addr, &ssh.ClientConfig{
 			User:              opts.User,
 			Auth:              auth,
 			HostKeyAlgorithms: algorithms,
 			HostKeyCallback: func(_ string, _ net.Addr, presented ssh.PublicKey) error {
-				return pin.check(presented)
+				if err := pin.check(presented); err != nil {
+					return err
+				}
+				matched = presented
+				return nil
 			},
 			Timeout: 15 * time.Second,
 		})
 		if err == nil {
+			rememberHostKey(ctx, cfg.Storage, pin, matched)
 			return NewSession(client), nil
 		}
 		var mismatch *hostKeyChangedError

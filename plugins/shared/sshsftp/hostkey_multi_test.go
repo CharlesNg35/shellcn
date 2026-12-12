@@ -137,3 +137,28 @@ func TestPinRejectsKnownHostsMarkerLines(t *testing.T) {
 		}
 	}
 }
+
+func TestFingerprintPinRemembersTheMatchedKey(t *testing.T) {
+	srv, keys := multiKeyServer(t)
+	defer srv.Close()
+	storage := newTestPluginStorage()
+	connect := func() {
+		t.Helper()
+		cfg := srv.config()
+		cfg[hostKeyField] = ssh.FingerprintSHA256(keys["rsa"])
+		sess, err := Connect(context.Background(), plugin.ConnectConfig{Config: cfg, Net: pluginNet{}, Storage: storage})
+		if err != nil {
+			t.Fatalf("connect: %v", err)
+		}
+		_ = sess.Close()
+	}
+
+	connect()
+	if got := srv.handshakes.Load(); got != 3 {
+		t.Fatalf("first connect handshakes = %d, want 3 (ed25519, ecdsa, rsa)", got)
+	}
+	connect()
+	if got := srv.handshakes.Load(); got != 4 {
+		t.Fatalf("second connect handshakes = %d, want 1 more using the remembered key", got-3)
+	}
+}
