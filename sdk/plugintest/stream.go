@@ -1,0 +1,90 @@
+package plugintest
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"io"
+	"testing"
+
+	"github.com/charlesng35/shellcn/sdk/plugin"
+)
+
+// StreamClient drives a WS stream route in-process: Send writes a JSON frame
+// to the handler and Next reads the handler's next JSON frame.
+type StreamClient struct {
+	t      testing.TB
+	in     *io.PipeWriter
+	out    *bufio.Scanner
+	cancel context.CancelFunc
+	done   chan error
+}
+
+type pipeStream struct {
+	io.Reader
+	w   *io.PipeWriter
+	ctx context.Context
+}
+
+func (p *pipeStream) Write(b []byte) (int, error) { return p.w.Write(b) }
+func (p *pipeStream) Close() error                { return p.w.Close() }
+func (p *pipeStream) Context() context.Context    { return p.ctx }
+
+// OpenStream starts handler on rc and closes it when the test ends.
+func OpenStream(t testing.TB, rc *plugin.RequestContext, handler func(*plugin.RequestContext, plugin.ClientStream) error) *StreamClient {
+	t.Helper()
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	ctx, cancel := context.WithCancel(rc.Ctx)
+	c := &StreamClient{t: t, in: inW, out: bufio.NewScanner(outR), cancel: cancel, done: make(chan error, 1)}
+	c.out.Buffer(make([]byte, 0, 64*1024), 64<<20)
+	go func() {
+		err := handler(rc, &pipeStream{Reader: inR, w: outW, ctx: ctx})
+		_ = outW.Close()
+		c.done <- err
+	}()
+	t.Cleanup(c.Close)
+	return c
+}
+
+func (c *StreamClient) Send(frame any) {
+	c.t.Helper()
+	raw, err := json.Marshal(frame)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	if _, err := c.in.Write(append(raw, '\n')); err != nil {
+		c.t.Fatalf("stream send: %v", err)
+	}
+}
+
+func (c *StreamClient) Next() map[string]any {
+	c.t.Helper()
+	if !c.out.Scan() {
+		c.t.Fatalf("stream closed without a frame: %v", c.out.Err())
+	}
+	var frame map[string]any
+	if err := json.Unmarshal(c.out.Bytes(), &frame); err != nil {
+		c.t.Fatalf("stream frame is not JSON: %v", err)
+	}
+	return frame
+}
+
+// Request sends one frame and returns the reply.
+func (c *StreamClient) Request(frame any) map[string]any {
+	c.t.Helper()
+	c.Send(frame)
+	return c.Next()
+}
+
+// Close ends the stream the way a client disconnect does and waits for the
+// handler to return.
+func (c *StreamClient) Close() {
+	if c.cancel == nil {
+		return
+	}
+	_ = c.in.Close()
+	c.cancel()
+	c.cancel = nil
+	<-c.done
+}
