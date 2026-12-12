@@ -6,6 +6,15 @@ import (
 	"testing"
 )
 
+// The shared browser/server vectors carry this pattern literally; keep them in
+// step when the rule changes.
+func TestMySQLIdentifierPatternMatchesSharedVectors(t *testing.T) {
+	want := `^[^ \t\n\r\f\v](?:.{0,62}[^ \t\n\r\f\v])?$`
+	if got := MySQLIdentifiers.Validator().Value; got != want {
+		t.Fatalf("pattern = %q, update sdk/plugin/testdata/conditions.json to match", got)
+	}
+}
+
 func TestIdentifierValidatorAgreesWithNew(t *testing.T) {
 	cases := []struct {
 		name  string

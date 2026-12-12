@@ -157,6 +157,24 @@
       "errors": []
     },
     {
+      "name": "mysql identifier of 40 emoji is within 64 characters",
+      "fields": [{ "key": "name", "label": "Name", "type": "text", "validators": [{ "type": "regex", "value": "^[^ \\t\\n\\r\\f\\v](?:.{0,62}[^ \\t\\n\\r\\f\\v])?$", "message": "Names cannot start or end with a space and are limited to 64 characters." }] }],
+      "values": { "name": "🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬" },
+      "errors": []
+    },
+    {
+      "name": "mysql identifier of 64 emoji is within 64 characters",
+      "fields": [{ "key": "name", "label": "Name", "type": "text", "validators": [{ "type": "regex", "value": "^[^ \\t\\n\\r\\f\\v](?:.{0,62}[^ \\t\\n\\r\\f\\v])?$", "message": "Names cannot start or end with a space and are limited to 64 characters." }] }],
+      "values": { "name": "🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬" },
+      "errors": []
+    },
+    {
+      "name": "mysql identifier of 65 emoji is too long",
+      "fields": [{ "key": "name", "label": "Name", "type": "text", "validators": [{ "type": "regex", "value": "^[^ \\t\\n\\r\\f\\v](?:.{0,62}[^ \\t\\n\\r\\f\\v])?$", "message": "Names cannot start or end with a space and are limited to 64 characters." }] }],
+      "values": { "name": "🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬" },
+      "errors": [{ "field": "name", "path": "name", "message": "Names cannot start or end with a space and are limited to 64 characters." }]
+    },
+    {
       "name": "regex checks a number by its text",
       "fields": [{ "key": "code", "label": "Code", "type": "number", "validators": [{ "type": "regex", "value": "^[0-9]{2}$" }] }],
       "values": { "code": 5 },
