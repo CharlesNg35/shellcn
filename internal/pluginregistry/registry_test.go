@@ -372,3 +372,24 @@ func protocolCredentialManifest(name string, kinds []plugin.CredentialKind) (plu
 func contains(s, sub string) bool {
 	return strings.Contains(s, sub)
 }
+
+type proberPlugin struct{ stubPlugin }
+
+func (p *proberPlugin) ProbeConfig(context.Context, plugin.ProbeRequest) (plugin.ProbeResult, error) {
+	return plugin.ProbeResult{}, nil
+}
+
+func TestRegisterRequiresProberForFieldProbe(t *testing.T) {
+	m, routes := sampleManifest()
+	m.Config.Groups = append(m.Config.Groups, plugin.Group{Name: "Probe", Fields: []plugin.Field{{
+		Key: "fingerprint", Label: "Fingerprint", Type: plugin.FieldText,
+		Probe: &plugin.FieldProbe{Label: "Fetch"},
+	}}})
+	err := New().Register(&stubPlugin{manifest: m, routes: routes})
+	if err == nil || !contains(err.Error(), "ConfigProber") {
+		t.Fatalf("register without prober = %v", err)
+	}
+	if err := New().Register(&proberPlugin{stubPlugin{manifest: m, routes: routes}}); err != nil {
+		t.Fatalf("register with prober: %v", err)
+	}
+}

@@ -38,19 +38,19 @@ func (p *Plugin) Connect(ctx context.Context, cfg plugin.ConnectConfig) (plugin.
 	return sshsftp.Connect(ctx, cfg)
 }
 
+// ProbeConfig fetches the server host key for trust-on-first-use pinning.
+func (p *Plugin) ProbeConfig(ctx context.Context, req plugin.ProbeRequest) (plugin.ProbeResult, error) {
+	return sshsftp.ProbeHostKey(ctx, req)
+}
+
 func configSchema() plugin.Schema {
 	inlineAuth := plugin.Condition{AnyOf: []plugin.Rule{{Field: "auth", Op: plugin.OpEq, Value: "password"}, {Field: "auth", Op: plugin.OpEq, Value: "private_key"}}}
 	return plugin.Schema{Groups: []plugin.Group{
-		{Name: "Basic", Fields: []plugin.Field{
+		{Name: "Basic", Fields: append([]plugin.Field{
 			{Key: "host", Label: "Host", Type: plugin.FieldText, Required: true, Placeholder: "10.0.0.1"},
 			{Key: "port", Label: "Port", Type: plugin.FieldNumber, Default: 22, Validators: []plugin.Validator{{Type: plugin.ValidatorMin, Value: 1}, {Type: plugin.ValidatorMax, Value: 65535}}},
 			{Key: "user", Label: "Username", Type: plugin.FieldText, Required: true, Default: "root", VisibleWhen: &inlineAuth},
-			{Key: "host_key_verification", Label: "Host key verification", Type: plugin.FieldSelect, Required: true, Default: "pinned", Options: []plugin.Option{
-				{Label: "Verify pinned host key", Value: "pinned"},
-				{Label: "Do not verify (unsafe)", Value: "insecure"},
-			}, Help: "Use a pinned OpenSSH public key, known_hosts line, or SHA256 fingerprint. Disable verification only for disposable or already isolated hosts."},
-			{Key: "host_key", Label: "Pinned host key", Type: plugin.FieldTextarea, Required: true, Placeholder: "SHA256:...", Help: "Paste the server public host key, a known_hosts line, or its SHA256 fingerprint.", VisibleWhen: &plugin.Condition{AllOf: []plugin.Rule{{Field: "host_key_verification", Op: plugin.OpEq, Value: "pinned"}}}},
-		}},
+		}, sshsftp.HostKeyFields()...)},
 		{Name: "Auth", Fields: []plugin.Field{
 			{Key: "auth", Label: "Authentication", Type: plugin.FieldSelect, Required: true, Default: "password", Options: []plugin.Option{
 				{Label: "Password", Value: "password"},
