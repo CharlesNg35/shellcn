@@ -4,7 +4,6 @@ import { defineComponent, nextTick, ref } from "vue";
 import { mount, flushPromises, enableAutoUnmount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import PrimeVue from "primevue/config";
-import ConfirmationEventBus from "primevue/confirmationeventbus";
 import Dialog from "primevue/dialog";
 import { installFetch } from "@/test/fetchMock";
 import { useConnectionStatusStore } from "@/stores/connectionStatus";
@@ -2522,9 +2521,6 @@ describe("streaming stub panels", () => {
       loads += 1;
       return { body: "name: app\n" };
     });
-    const prompts: unknown[] = [];
-    const onConfirm = (options: unknown) => prompts.push(options);
-    ConfirmationEventBus.on("confirm", onConfirm);
     const resource = { uid: "secret/db", kind: "Secret", name: "db" };
     const w = mount(CodeEditorPanel, {
       props: {
@@ -2538,6 +2534,10 @@ describe("streaming stub panels", () => {
     await flushPromises();
     mockCodeMirror.onChange?.("name: edited\n");
     await flushPromises();
+    const confirmService = (
+      w.vm as unknown as { $confirm: { require: (options: unknown) => void } }
+    ).$confirm;
+    const prompt = vi.spyOn(confirmService, "require");
 
     await w.setProps({
       resource: { ...resource },
@@ -2545,9 +2545,9 @@ describe("streaming stub panels", () => {
     });
     await flushPromises();
 
-    expect(prompts).toEqual([]);
+    expect(prompt).not.toHaveBeenCalled();
     expect(loads).toBe(1);
-    ConfirmationEventBus.off("confirm", onConfirm);
+    prompt.mockRestore();
     w.unmount();
   });
 
