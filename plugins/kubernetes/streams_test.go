@@ -183,6 +183,32 @@ func TestWorkloadLogsStreamAggregatesSelectedPods(t *testing.T) {
 	}
 }
 
+func TestWorkloadLogsStreamReportsNoPodsAsANotice(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/apis/apps/v1/namespaces/default/deployments/web", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, obj{
+			"apiVersion": "apps/v1",
+			"kind":       "Deployment",
+			"metadata":   obj{"name": "web", "namespace": "default"},
+			"spec":       obj{"selector": obj{"matchLabels": obj{"app": "web"}}},
+		})
+	})
+	mux.HandleFunc("/api/v1/namespaces/default/pods", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, obj{"apiVersion": "v1", "kind": "PodList", "items": []obj{}})
+	})
+	sess := connectTo(t, mux)
+
+	cc := &captureClient{ctx: context.Background()}
+	rcx := plugin.NewRequestContext(context.Background(), plugin.User{ID: "u1"}, sess,
+		map[string]string{"kind": "deployment", "namespace": "default", "name": "web"}, nil, nil)
+	if err := WorkloadLogsStream(rcx, cc); err != nil {
+		t.Fatalf("workload logs: %v", err)
+	}
+	if got, want := cc.out.String(), plugin.LogNoticeMark+"No pods found for deployment/web.\n"; got != want {
+		t.Fatalf("workload logs = %q, want the notice %q", got, want)
+	}
+}
+
 func TestLogTargetsCapsFanOut(t *testing.T) {
 	pods := make([]corev1.Pod, 0, maxLogPods*3)
 	for i := range cap(pods) {

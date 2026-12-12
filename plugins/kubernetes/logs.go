@@ -62,8 +62,7 @@ func LogsStream(rc *plugin.RequestContext, client plugin.ClientStream) error {
 		stream, err := s.Clientset().CoreV1().Pods(ns).GetLogs(pod, &opts).Stream(rc.Ctx)
 		if err != nil {
 			if base.Previous && previousUnavailable(err) {
-				_, werr := io.WriteString(client, "No previous logs: this container has not restarted.\n")
-				return werr
+				return plugin.WriteLogNotice(client, "No previous logs: this container has not restarted.")
 			}
 			return apiErr(err)
 		}
@@ -93,7 +92,7 @@ func LogsStream(rc *plugin.RequestContext, client plugin.ClientStream) error {
 				if base.Previous && previousUnavailable(err) {
 					msg = "no previous logs (container has not restarted)"
 				}
-				_, _ = write(fmt.Appendf(nil, "[%s] %s\n", container, msg))
+				_, _ = write(plugin.LogNotice("[%s] %s", container, msg))
 				return
 			}
 			defer func() { _ = stream.Close() }()
@@ -115,8 +114,7 @@ func WorkloadLogsStream(rc *plugin.RequestContext, client plugin.ClientStream) e
 	}
 	selector := workloadSelector(k, o.Object)
 	if selector == "" {
-		_, err = fmt.Fprintf(client, "No pod selector found for %s/%s.\n", k.name, name)
-		return err
+		return plugin.WriteLogNotice(client, "No pod selector found for %s/%s.", k.name, name)
 	}
 	// Every pod × container becomes its own long-lived apiserver stream, so a
 	// DaemonSet on a large cluster would otherwise open hundreds from one panel.
@@ -129,8 +127,7 @@ func WorkloadLogsStream(rc *plugin.RequestContext, client plugin.ClientStream) e
 		return apiErr(err)
 	}
 	if len(pods.Items) == 0 {
-		_, err = fmt.Fprintf(client, "No pods found for %s/%s.\n", k.name, name)
-		return err
+		return plugin.WriteLogNotice(client, "No pods found for %s/%s.", k.name, name)
 	}
 
 	opts, err := podLogOptions(rc)
@@ -148,7 +145,7 @@ func WorkloadLogsStream(rc *plugin.RequestContext, client plugin.ClientStream) e
 
 	targets, streamed, truncated := logTargets(pods.Items, containerFilter)
 	if truncated {
-		if _, err := fmt.Fprintf(client, "Showing %d pods of %s/%s — more matched; open a single pod for its full logs.\n", streamed, k.name, name); err != nil {
+		if err := plugin.WriteLogNotice(client, "Showing %d pods of %s/%s — more matched; open a single pod for its full logs.", streamed, k.name, name); err != nil {
 			return err
 		}
 	}
@@ -169,7 +166,7 @@ func WorkloadLogsStream(rc *plugin.RequestContext, client plugin.ClientStream) e
 			defer wg.Done()
 			stream, err := s.Clientset().CoreV1().Pods(o.GetNamespace()).GetLogs(podName, &opts).Stream(rc.Ctx)
 			if err != nil {
-				_, _ = write([]byte(fmt.Sprintf("[%s/%s] %s\n", podName, containerName, apiErr(err))))
+				_, _ = write(plugin.LogNotice("[%s/%s] %s", podName, containerName, apiErr(err)))
 				return
 			}
 			defer func() { _ = stream.Close() }()
