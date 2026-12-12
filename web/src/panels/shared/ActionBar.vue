@@ -578,6 +578,7 @@ function onVisible(visible: boolean): void {
           v-if="pending.input"
           :schema="pending.input"
           :submit-label="pending.label"
+          autofocus
           :busy="busy"
           :connection-id="connectionId"
           :resource="firstTarget().resource"

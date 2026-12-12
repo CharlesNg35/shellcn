@@ -13,6 +13,7 @@ const props = defineProps<{
   connectionId?: string;
   resource?: ResourceIdentity | null;
   record?: Row | null;
+  idPrefix?: string;
 }>();
 const emit = defineEmits<{ "update:modelValue": [value: unknown[]] }>();
 
@@ -83,6 +84,7 @@ function setScalar(index: number, value: unknown): void {
           :connection-id="connectionId"
           :resource="resource"
           :record="record"
+          :id-prefix="`${idPrefix ?? 'field'}-${index}`"
           @update="(key, value) => setObject(index, key, value)"
         />
         <FormField
@@ -92,6 +94,7 @@ function setScalar(index: number, value: unknown): void {
           :connection-id="connectionId"
           :resource="resource"
           :record="record"
+          :id-prefix="`${idPrefix ?? 'field'}-${index}`"
           hide-label
           @update:model-value="(value) => setScalar(index, value)"
         />

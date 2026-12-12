@@ -655,8 +655,7 @@ func (s *Server) serveStream(w http.ResponseWriter, r *http.Request, res resolve
 	// single-use ticket is mandatory; the origin is checked too.
 	scope := auth.TicketScope{ConnectionID: res.conn.ID, RouteID: res.route.ID, Params: res.params, UserID: res.user.ID}
 	if err := s.deps.Tickets.Redeem(r.URL.Query().Get("ticket"), scope); err != nil {
-		s.auditEvent(ctx, res, models.AuditDenied, err)
-		writeError(w, s.deps.Logger, plugin.ErrUnauthorized)
+		s.rejectTicket(w, err, func(outcome models.AuditResult, err error) { s.auditEvent(ctx, res, outcome, err) })
 		return
 	}
 	if !auth.CheckWSOrigin(r, s.deps.AllowedOrigins) {

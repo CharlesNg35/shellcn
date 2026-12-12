@@ -9,6 +9,7 @@ const props = defineProps<{
   connectionId?: string;
   resource?: ResourceIdentity | null;
   record?: Row | null;
+  idPrefix?: string;
 }>();
 const emit = defineEmits<{
   "update:modelValue": [value: Record<string, unknown>];
@@ -34,6 +35,7 @@ function set(key: string, value: unknown): void {
       :connection-id="connectionId"
       :resource="resource"
       :record="record"
+      :id-prefix="idPrefix"
       @update="set"
     />
   </fieldset>

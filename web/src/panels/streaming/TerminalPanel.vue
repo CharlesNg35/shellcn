@@ -20,6 +20,7 @@ import { useTheme } from "@/composables/useTheme";
 import AppIcon from "@/components/AppIcon.vue";
 import RecordingControls from "@/components/recordings/RecordingControls.vue";
 import PanelLoader from "@/components/PanelLoader.vue";
+import AppAlert from "@/components/AppAlert.vue";
 import type { PanelProps } from "../core/types";
 import type { DataSource, TerminalPanelConfig } from "@/types/projection";
 import type { ChannelStatus } from "@/stores/streamChannels";
@@ -40,6 +41,7 @@ import { useTerminalSearch } from "./terminal/useTerminalSearch";
 import { useTerminalClipboard } from "./terminal/useTerminalClipboard";
 import { useAutoReconnect } from "./terminal/useAutoReconnect";
 import { connectionState } from "./terminal/connectionState";
+import { usePendingInput } from "./pendingInput";
 
 const props = withDefaults(
   defineProps<
@@ -109,6 +111,7 @@ const { status, error, closeCode, failureStatus, send, reconnect } = useStream(
   (frame) => output.write(frame),
   { keySuffix: props.streamKeySuffix },
 );
+const input = usePendingInput(status, send);
 
 function sendControl(payload: Record<string, unknown>): boolean {
   return send(`\0${JSON.stringify(payload)}`);
@@ -125,9 +128,7 @@ const xterm = useXterm({
   display: prefs.display,
   dark: isDark,
   screenReaderMode,
-  onData: (data) => {
-    if (status.value === "open") send(data);
-  },
+  onData: input.write,
   onKey: handleKey,
   onResize: () => sendResize(),
   onSelection: (text) => {
@@ -412,6 +413,16 @@ defineExpose({ focus: () => term.value?.focus() });
         />
       </template>
     </TerminalToolbar>
+
+    <AppAlert
+      v-if="input.discarding.value"
+      tone="warning"
+      class="rounded-none"
+      title="Input discarded while connecting"
+    >
+      Too much was typed before the session opened. Type again once it is
+      connected.
+    </AppAlert>
 
     <div class="relative min-h-0 flex-1">
       <PanelLoader

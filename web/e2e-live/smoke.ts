@@ -1,5 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { enrollAgent, removeAgent } from "./agent";
+import { liveShot } from "./screens";
 import {
   createLiveConnection,
   type LiveConnection,
@@ -83,6 +84,23 @@ export async function expectRow(
   await expect(
     grid(page).getByRole("row").filter({ hasText: text }).first(),
   ).toBeVisible({ timeout: 20_000 });
+}
+
+// Opens a table whose identifiers need quoting and checks the Data and
+// Columns tabs load its rows and column names.
+export async function expectQuotedTable(
+  page: Page,
+  table: string,
+  row: string,
+  column: string,
+  shotPrefix: string,
+): Promise<void> {
+  await openTreeItem(page, table);
+  await expectRow(page, row);
+  await liveShot(page, `${shotPrefix}-quoted-table-data`);
+  await main(page).getByRole("tab", { name: "Columns" }).click();
+  await expectRow(page, column);
+  await liveShot(page, `${shotPrefix}-quoted-table-columns`);
 }
 
 // The seeded file tree shared by every file-server target.

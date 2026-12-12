@@ -87,6 +87,10 @@ func TestEnrollmentArtifactsAndRedeem(t *testing.T) {
 	}
 	svc := service.NewEnrollmentService(st.Enrollments, st.Connections, reg)
 
+	if state := svc.State(ctx, "agent-conn"); state.Status != service.AgentStateUnenrolled {
+		t.Fatalf("state before any enrollment = %+v, want %q", state, service.AgentStateUnenrolled)
+	}
+
 	enr, err := svc.Create(ctx, "agent-conn", "wss://shellcn.test/api/agent/connect", nil)
 	if err != nil {
 		t.Fatalf("create enrollment: %v", err)

@@ -41,6 +41,7 @@ const props = defineProps<{
   resource?: ResourceIdentity | null;
   record?: Row | null;
   hideLabel?: boolean;
+  idPrefix?: string;
 }>();
 const emit = defineEmits<{ "update:modelValue": [value: unknown] }>();
 
@@ -140,7 +141,11 @@ const step = computed(() => props.field.step ?? 1);
 const sliderValue = computed(() =>
   typeof props.modelValue === "number" ? props.modelValue : (min.value ?? 0),
 );
-const controlId = computed(() => `field-${props.field.key}`);
+// Nested fields extend their parent's id so a repeated key (a column "name"
+// inside a table form that also has a "name") never shares an id or label.
+const controlId = computed(
+  () => `${props.idPrefix ?? "field"}-${props.field.key}`,
+);
 const errorId = computed(() => `${controlId.value}-error`);
 const describedBy = computed(() => (props.error ? errorId.value : undefined));
 const ariaInvalid = computed(() => (props.error ? true : undefined));
@@ -267,6 +272,8 @@ function updateFiles(event: FileUploadSelectEvent): void {
       v-else-if="field.type === FieldType.Toggle"
       :input-id="controlId"
       :model-value="Boolean(modelValue)"
+      :invalid="Boolean(error)"
+      :pt="{ input: { 'aria-describedby': describedBy } }"
       @update:model-value="update"
     />
 
@@ -312,6 +319,8 @@ function updateFiles(event: FileUploadSelectEvent): void {
       toggle-mask
       :input-props="{
         autocomplete: 'new-password',
+        'aria-expanded': undefined,
+        'aria-haspopup': undefined,
         'aria-invalid': ariaInvalid,
         'aria-describedby': describedBy,
       }"
@@ -417,6 +426,7 @@ function updateFiles(event: FileUploadSelectEvent): void {
     <ObjectField
       v-else-if="field.type === FieldType.Object"
       :field="field"
+      :id-prefix="controlId"
       :model-value="modelValue"
       :connection-id="connectionId"
       :resource="resource"
@@ -427,6 +437,7 @@ function updateFiles(event: FileUploadSelectEvent): void {
     <ArrayField
       v-else-if="field.type === FieldType.Array"
       :field="field"
+      :id-prefix="controlId"
       :model-value="modelValue"
       :connection-id="connectionId"
       :resource="resource"
@@ -437,6 +448,7 @@ function updateFiles(event: FileUploadSelectEvent): void {
     <MapField
       v-else-if="field.type === FieldType.Map"
       :field="field"
+      :id-prefix="controlId"
       :model-value="modelValue"
       :connection-id="connectionId"
       :resource="resource"
@@ -465,7 +477,10 @@ function updateFiles(event: FileUploadSelectEvent): void {
       @update:model-value="update"
     />
 
-    <p v-if="field.help" class="text-xs wrap-break-word text-surface-400">
+    <p
+      v-if="field.help"
+      class="text-xs wrap-break-word text-surface-500 dark:text-surface-400"
+    >
       {{ field.help }}
     </p>
     <p

@@ -31,7 +31,10 @@ type confirmationError struct {
 
 func (e confirmationError) Error() string { return e.message }
 
-var dialect = sqldb.Dialect{QuoteIdent: sqldb.QuoteIdent, Placeholder: sqldb.DollarPlaceholder}
+var (
+	pgIdent = sqldb.PostgresIdentifiers
+	dialect = sqldb.Dialect{QuoteIdent: sqldb.QuoteIdent, Placeholder: sqldb.DollarPlaceholder, Identifiers: pgIdent}
+)
 
 func routes() []plugin.Route {
 	return []plugin.Route{
@@ -123,21 +126,21 @@ func dbPool(rc *plugin.RequestContext) (*Session, *pgxpool.Pool, error) {
 
 func databaseCreateSchema() *plugin.Schema {
 	return &plugin.Schema{Groups: []plugin.Group{{Name: "Database", Fields: []plugin.Field{
-		{Key: "name", Label: "Database name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{{Type: plugin.ValidatorRegex, Value: sqldb.IdentifierPattern}}},
+		{Key: "name", Label: "Database name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{pgIdent.Validator()}},
 		{Key: "owner", Label: "Owner", Type: plugin.FieldText, Help: "Optional role that owns the new database."},
 	}}}}
 }
 
 func schemaCreateSchema() *plugin.Schema {
 	return &plugin.Schema{Groups: []plugin.Group{{Name: "Schema", Fields: []plugin.Field{
-		{Key: "name", Label: "Schema name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{{Type: plugin.ValidatorRegex, Value: sqldb.IdentifierPattern}}},
+		{Key: "name", Label: "Schema name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{pgIdent.Validator()}},
 	}}}}
 }
 
 func tableCreateSchema() *plugin.Schema {
 	return &plugin.Schema{Groups: []plugin.Group{{Name: "Table", Fields: []plugin.Field{
-		{Key: "name", Label: "Table name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{{Type: plugin.ValidatorRegex, Value: sqldb.IdentifierPattern}}},
-		sqldb.ColumnsArrayField(sqldb.ColumnsField{TypePlaceholder: "bigserial", TypeSuggestions: postgresqlColumnTypeSuggestions(), Default: true, Primary: true, Unique: true}),
+		{Key: "name", Label: "Table name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{pgIdent.Validator()}},
+		sqldb.ColumnsArrayField(sqldb.ColumnsField{Identifiers: pgIdent, TypePlaceholder: "bigserial", TypeSuggestions: postgresqlColumnTypeSuggestions(), Default: true, Primary: true, Unique: true}),
 		{Key: "if_not_exists", Label: "If not exists", Type: plugin.FieldToggle, Default: true},
 	}}}}
 }
@@ -153,7 +156,7 @@ func tableCreateInDatabaseSchema() *plugin.Schema {
 
 func columnAddSchema() *plugin.Schema {
 	return &plugin.Schema{Groups: []plugin.Group{{Name: "Column", Fields: []plugin.Field{
-		{Key: "name", Label: "Column name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{{Type: plugin.ValidatorRegex, Value: sqldb.IdentifierPattern}}},
+		{Key: "name", Label: "Column name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{pgIdent.Validator()}},
 		postgresqlColumnTypeField("Type", "text"),
 		{Key: "nullable", Label: "Nullable", Type: plugin.FieldToggle, Default: true},
 		{Key: "default", Label: "Default expression", Type: plugin.FieldText},
@@ -162,7 +165,7 @@ func columnAddSchema() *plugin.Schema {
 
 func columnRenameSchema() *plugin.Schema {
 	return &plugin.Schema{Groups: []plugin.Group{{Name: "Rename column", Fields: []plugin.Field{
-		{Key: "newName", Label: "New name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{{Type: plugin.ValidatorRegex, Value: sqldb.IdentifierPattern}}},
+		{Key: "newName", Label: "New name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{pgIdent.Validator()}},
 	}}}}
 }
 
@@ -205,14 +208,14 @@ func postgresqlColumnTypeOptions() []plugin.Option {
 
 func tableRenameSchema() *plugin.Schema {
 	return &plugin.Schema{Groups: []plugin.Group{{Name: "Rename table", Fields: []plugin.Field{
-		{Key: "newName", Label: "New name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{{Type: plugin.ValidatorRegex, Value: sqldb.IdentifierPattern}}},
+		{Key: "newName", Label: "New name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{pgIdent.Validator()}},
 	}}}}
 }
 
 func constraintAddSchema() *plugin.Schema {
 	fkOnly := &plugin.Condition{AllOf: []plugin.Rule{{Field: "type", Op: plugin.OpEq, Value: constraintForeignKey}}}
 	return &plugin.Schema{Groups: []plugin.Group{{Name: "Constraint", Fields: []plugin.Field{
-		{Key: "name", Label: "Constraint name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{{Type: plugin.ValidatorRegex, Value: sqldb.IdentifierPattern}}},
+		{Key: "name", Label: "Constraint name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{pgIdent.Validator()}},
 		{Key: "type", Label: "Type", Type: plugin.FieldSelect, Required: true, Default: constraintPrimaryKey, Options: []plugin.Option{
 			{Label: "Primary key", Value: constraintPrimaryKey},
 			{Label: "Unique", Value: constraintUnique},
@@ -248,7 +251,7 @@ func foreignKeyActionOptions() []plugin.Option {
 
 func indexCreateSchema() *plugin.Schema {
 	return &plugin.Schema{Groups: []plugin.Group{{Name: "Index", Fields: []plugin.Field{
-		{Key: "name", Label: "Index name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{{Type: plugin.ValidatorRegex, Value: sqldb.IdentifierPattern}}},
+		{Key: "name", Label: "Index name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{pgIdent.Validator()}},
 		{Key: "columns", Label: "Columns", Type: plugin.FieldMultiSelect, Required: true, OptionsSource: &plugin.DataSource{RouteID: "postgresql.table.columns", Params: tableParams()}},
 		{Key: "unique", Label: "Unique", Type: plugin.FieldToggle},
 	}}}}
@@ -405,7 +408,7 @@ ORDER BY n.nspname`, nil)
 }
 
 func schemaOverview(rc *plugin.RequestContext) (any, error) {
-	schema, err := sqldb.SafeIdentifier(paramOf(rc, "schema"))
+	schema, err := pgIdent.Existing(paramOf(rc, "schema"))
 	if err != nil {
 		return nil, err
 	}
@@ -465,7 +468,7 @@ func relationGraph(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	schema, err := sqldb.OptionalIdentifier(paramOf(rc, "schema"))
+	schema, err := pgIdent.Optional(paramOf(rc, "schema"))
 	if err != nil {
 		return nil, err
 	}
@@ -498,13 +501,13 @@ func relationList(rc *plugin.RequestContext, kinds []string, refKind string) (an
 	if err != nil {
 		return nil, err
 	}
-	schema, err := sqldb.OptionalIdentifier(paramOf(rc, "schema"))
+	schema, err := pgIdent.Optional(paramOf(rc, "schema"))
 	if err != nil {
 		return nil, err
 	}
 	rows, err := queryRows(rc.Ctx, pool, s.opts.QueryTimeout, `
 SELECT c.relname AS name, n.nspname AS schema, pg_get_userbyid(c.relowner) AS owner,
-       c.reltuples::bigint AS rows, pg_total_relation_size(c.oid) AS size,
+       NULLIF(c.reltuples, -1)::bigint AS rows, pg_total_relation_size(c.oid) AS size,
        CASE WHEN c.relkind IN ('v','m') THEN false ELSE NULL END AS updatable
 FROM pg_class c
 JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -527,7 +530,7 @@ func listFunctions(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	schema, err := sqldb.OptionalIdentifier(paramOf(rc, "schema"))
+	schema, err := pgIdent.Optional(paramOf(rc, "schema"))
 	if err != nil {
 		return nil, err
 	}
@@ -558,7 +561,7 @@ func listSequences(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	schema, err := sqldb.OptionalIdentifier(paramOf(rc, "schema"))
+	schema, err := pgIdent.Optional(paramOf(rc, "schema"))
 	if err != nil {
 		return nil, err
 	}
@@ -624,7 +627,7 @@ func tableRows(rc *plugin.RequestContext) (any, error) {
 	}
 	orderBy := ""
 	if len(req.Sort) > 0 {
-		col, err := sqldb.SafeIdentifier(req.Sort[0].Field)
+		col, err := pgIdent.Existing(req.Sort[0].Field)
 		if err != nil {
 			return nil, err
 		}
@@ -863,7 +866,7 @@ func viewDefinition(rc *plugin.RequestContext) (any, error) {
 		return nil, err
 	}
 	var def sql.NullString
-	if err := pool.QueryRow(rc.Ctx, `SELECT pg_get_viewdef(($1 || '.' || $2)::regclass, true)`, schema, table).Scan(&def); err != nil {
+	if err := pool.QueryRow(rc.Ctx, `SELECT pg_get_viewdef(format('%I.%I', $1::text, $2::text)::regclass, true)`, schema, table).Scan(&def); err != nil {
 		return nil, pgErr(err)
 	}
 	return plugin.TableRow{"schema": schema, "name": table, "definition": def.String}, nil
@@ -1032,13 +1035,13 @@ func createDatabase(rc *plugin.RequestContext) (any, error) {
 	if err := rc.Bind(&req); err != nil {
 		return nil, err
 	}
-	name, err := sqldb.SafeIdentifier(req.Name)
+	name, err := pgIdent.New(req.Name)
 	if err != nil {
 		return nil, err
 	}
 	stmt := "CREATE DATABASE " + sqldb.QuoteIdent(name)
-	if owner := strings.TrimSpace(req.Owner); owner != "" {
-		ownerID, err := sqldb.SafeIdentifier(owner)
+	if strings.TrimSpace(req.Owner) != "" {
+		ownerID, err := pgIdent.Existing(req.Owner)
 		if err != nil {
 			return nil, err
 		}
@@ -1058,7 +1061,7 @@ func dropDatabase(rc *plugin.RequestContext) (any, error) {
 	if err := ensureWritable(s); err != nil {
 		return nil, err
 	}
-	name, err := sqldb.SafeIdentifier(paramOf(rc, "database"))
+	name, err := pgIdent.Existing(paramOf(rc, "database"))
 	if err != nil {
 		return nil, err
 	}
@@ -1092,7 +1095,7 @@ func createSchema(rc *plugin.RequestContext) (any, error) {
 	if err := rc.Bind(&req); err != nil {
 		return nil, err
 	}
-	name, err := sqldb.SafeIdentifier(req.Name)
+	name, err := pgIdent.New(req.Name)
 	if err != nil {
 		return nil, err
 	}
@@ -1110,7 +1113,7 @@ func dropSchema(rc *plugin.RequestContext) (any, error) {
 	if err := ensureWritable(s); err != nil {
 		return nil, err
 	}
-	name, err := sqldb.SafeIdentifier(paramOf(rc, "schema"))
+	name, err := pgIdent.Existing(paramOf(rc, "schema"))
 	if err != nil {
 		return nil, err
 	}
@@ -1143,11 +1146,11 @@ func createTable(rc *plugin.RequestContext) (any, error) {
 	if schemaName == "" {
 		schemaName = req.Schema
 	}
-	schema, err := sqldb.SafeIdentifier(schemaName)
+	schema, err := pgIdent.Existing(schemaName)
 	if err != nil {
 		return nil, err
 	}
-	table, err := sqldb.SafeIdentifier(req.Name)
+	table, err := pgIdent.New(req.Name)
 	if err != nil {
 		return nil, err
 	}
@@ -1209,7 +1212,7 @@ func dropColumn(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	column, err := sqldb.SafeIdentifier(rc.Param("name"))
+	column, err := pgIdent.Existing(rc.Param("name"))
 	if err != nil {
 		return nil, err
 	}
@@ -1372,11 +1375,11 @@ func createIndex(rc *plugin.RequestContext) (any, error) {
 	if err := rc.Bind(&req); err != nil {
 		return nil, err
 	}
-	name, err := sqldb.SafeIdentifier(req.Name)
+	name, err := pgIdent.New(req.Name)
 	if err != nil {
 		return nil, err
 	}
-	cols, err := sqldb.IdentifierListValue(req.Columns, sqldb.QuoteIdent)
+	cols, err := pgIdent.ListValue(req.Columns, sqldb.QuoteIdent)
 	if err != nil {
 		return nil, err
 	}
@@ -1403,7 +1406,7 @@ func dropIndex(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	name, err := sqldb.SafeIdentifier(rc.Param("name"))
+	name, err := pgIdent.Existing(rc.Param("name"))
 	if err != nil {
 		return nil, err
 	}
@@ -1430,11 +1433,11 @@ func dropTable(rc *plugin.RequestContext) (any, error) {
 }
 
 func dropView(rc *plugin.RequestContext) (any, error) {
-	schema, err := sqldb.SafeIdentifier(paramOf(rc, "schema"))
+	schema, err := pgIdent.Existing(paramOf(rc, "schema"))
 	if err != nil {
 		return nil, err
 	}
-	view, err := sqldb.SafeIdentifier(paramOf(rc, "view"))
+	view, err := pgIdent.Existing(paramOf(rc, "view"))
 	if err != nil {
 		return nil, err
 	}
@@ -1816,11 +1819,11 @@ func pgErr(err error) error {
 }
 
 func tableIdent(rc *plugin.RequestContext) (string, string, error) {
-	schema, err := sqldb.SafeIdentifier(paramOf(rc, "schema"))
+	schema, err := pgIdent.Existing(paramOf(rc, "schema"))
 	if err != nil {
 		return "", "", err
 	}
-	table, err := sqldb.SafeIdentifier(paramOf(rc, "table"))
+	table, err := pgIdent.Existing(paramOf(rc, "table"))
 	if err != nil {
 		return "", "", err
 	}

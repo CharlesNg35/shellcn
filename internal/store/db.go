@@ -67,6 +67,12 @@ func Open(cfg Config) (*Store, error) {
 		return nil, fmt.Errorf("open %s: %w", cfg.Driver, err)
 	}
 
+	if cfg.Driver == DriverSQLite || cfg.Driver == "" {
+		if err := configureSQLitePool(db, sqlitePath(cfg)); err != nil {
+			return nil, err
+		}
+	}
+
 	if err := db.AutoMigrate(allModels()...); err != nil {
 		return nil, fmt.Errorf("auto-migrate: %w", err)
 	}
@@ -87,12 +93,19 @@ func gormLoggerWithWriter(w logger.Writer, level logger.LogLevel) logger.Interfa
 	})
 }
 
+func sqlitePath(cfg Config) string {
+	if cfg.DSN == "" {
+		return app.DefaultDatabaseDSN
+	}
+	return cfg.DSN
+}
+
 func dialector(cfg Config) (gorm.Dialector, error) {
 	switch cfg.Driver {
 	case DriverSQLite, "":
-		dsn := cfg.DSN
-		if dsn == "" {
-			dsn = app.DefaultDatabaseDSN
+		dsn, err := sqliteDSN(sqlitePath(cfg))
+		if err != nil {
+			return nil, err
 		}
 		return sqlite.Open(dsn), nil
 	case DriverPostgres:

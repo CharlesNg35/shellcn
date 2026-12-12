@@ -292,7 +292,7 @@ CREATE TABLE IF NOT EXISTS shellcn_people (
 	t.Cleanup(func() {
 		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cleanupCancel()
-		_, _ = s.db.ExecContext(cleanupCtx, "DROP USER IF EXISTS "+quoteLiteral(itUser)+"@"+quoteLiteral("%"))
+		_, _ = s.db.ExecContext(cleanupCtx, "DROP USER IF EXISTS "+quoteDefault(itUser)+"@"+quoteDefault("%"))
 	})
 	if _, err := createUser(rowMutationRC(ctx, s, nil, map[string]any{"username": itUser, "host": "%", "password": "Sh3llcn!pw"})); err != nil {
 		t.Fatalf("create user: %v", err)
@@ -315,7 +315,7 @@ CREATE TABLE IF NOT EXISTS shellcn_people (
 	if _, err := grantUser(rowMutationRC(ctx, s, userParams, map[string]any{"privileges": []any{"SELECT", "INSERT"}, "scope": database + ".*"})); err != nil {
 		t.Fatalf("grant user: %v", err)
 	}
-	grants, err := s.db.QueryContext(ctx, "SHOW GRANTS FOR "+quoteLiteral(itUser)+"@"+quoteLiteral("%"))
+	grants, err := s.db.QueryContext(ctx, "SHOW GRANTS FOR "+quoteDefault(itUser)+"@"+quoteDefault("%"))
 	if err != nil {
 		t.Fatalf("show grants: %v", err)
 	}

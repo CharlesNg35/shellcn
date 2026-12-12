@@ -17,6 +17,7 @@ const props = defineProps<{
   connectionId?: string;
   resource?: ResourceIdentity | null;
   record?: ProjectionRow | null;
+  idPrefix?: string;
 }>();
 const emit = defineEmits<{
   "update:modelValue": [value: Record<string, unknown>];
@@ -118,6 +119,7 @@ function removeAt(index: number): void {
           :connection-id="connectionId"
           :resource="resource"
           :record="record"
+          :id-prefix="`${idPrefix ?? 'field'}-${index}`"
           hide-label
           @update:model-value="(value) => setValue(index, value)"
         />

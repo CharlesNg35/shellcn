@@ -70,13 +70,14 @@ async function typeInTerminal(page: Page, line: string): Promise<void> {
 }
 
 async function terminalFind(page: Page, text: string): Promise<void> {
-  const find = page.getByLabel("Find in terminal");
+  const find = page.getByRole("textbox", { name: "Find in terminal" });
   if (!(await find.isVisible().catch(() => false))) {
-    await page.getByRole("button", { name: "Show terminal controls" }).click();
     await page.getByRole("button", { name: "Search terminal" }).click();
   }
   await find.fill(text);
-  await expect(page.getByText(/^[1-9]\d*\/\d+$/)).toBeVisible();
+  await expect(
+    page.getByRole("status").filter({ hasText: /^[1-9]\d* of \d+$/ }),
+  ).toBeVisible();
 }
 
 test("closing 30+ live terminal and SQL tabs returns browser and server to baseline", async ({

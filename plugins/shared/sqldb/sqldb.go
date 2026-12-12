@@ -22,10 +22,6 @@ import (
 	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
-const IdentifierPattern = `^[A-Za-z_][A-Za-z0-9_]{0,62}$`
-
-var identifierRE = regexp.MustCompile(IdentifierPattern)
-
 const RedactedValue = "***"
 
 type QueryRequest struct {
@@ -109,6 +105,8 @@ func AnnotateTableColumn(row plugin.TableRow, databaseType string, readOnly bool
 // ColumnsField describes which ColumnSpec attributes a dialect's DDL builder
 // honours, so a plugin only exposes sub-fields its handler actually applies.
 type ColumnsField struct {
+	// Identifiers is the engine rule the column-name field enforces.
+	Identifiers     Identifiers
 	TypePlaceholder string
 	// TypeSuggestions are the dialect's common column types; the type field
 	// becomes a free-text autocomplete offering them (custom types stay typable).
@@ -130,7 +128,7 @@ func ColumnsArrayField(opts ColumnsField) plugin.Field {
 		}
 	}
 	sub := []plugin.Field{
-		{Key: "name", Label: "Name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{{Type: plugin.ValidatorRegex, Value: IdentifierPattern}}},
+		{Key: "name", Label: "Name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{opts.Identifiers.Validator()}},
 		typeField,
 		{Key: "nullable", Label: "Nullable", Type: plugin.FieldToggle},
 	}
@@ -177,30 +175,6 @@ type QueryAudit struct {
 	RowCount       int64
 	ElapsedMS      int64
 	CommandTag     string
-}
-
-func SafeIdentifier(raw string) (string, error) {
-	raw = strings.TrimSpace(raw)
-	if !identifierRE.MatchString(raw) {
-		return "", fmt.Errorf("%w: invalid identifier %q", plugin.ErrInvalidInput, raw)
-	}
-	return raw, nil
-}
-
-func OptionalIdentifier(raw string) (string, error) {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return "", nil
-	}
-	return SafeIdentifier(raw)
-}
-
-func QuoteIdent(s string) string {
-	return `"` + strings.ReplaceAll(s, `"`, `""`) + `"`
-}
-
-func Qualified(schema, name string) string {
-	return QuoteIdent(schema) + "." + QuoteIdent(name)
 }
 
 func ParseDDLColumns(value any) ([]string, error) {
@@ -328,7 +302,7 @@ func printableUTF8(raw []byte) bool {
 }
 
 func DDLColumn(spec ColumnSpec) (string, error) {
-	name, err := SafeIdentifier(spec.Name)
+	name, err := PostgresIdentifiers.New(spec.Name)
 	if err != nil {
 		return "", err
 	}
@@ -621,50 +595,6 @@ func ColonPlaceholder(n int) string { return ":" + strconv.Itoa(n) }
 // AtPlaceholder formats @p1, @p2, … (SQL Server).
 func AtPlaceholder(n int) string { return "@p" + strconv.Itoa(n) }
 
-// IdentifierList parses a comma/whitespace separated list of column identifiers,
-// validates each against the safe-identifier rule, and returns them quoted by
-// the supplied quoter (used to build index column lists across dialects).
-func IdentifierList(raw string, quote func(string) string) ([]string, error) {
-	parts := strings.FieldsFunc(raw, func(r rune) bool {
-		return r == ',' || r == '\n' || r == '\r' || r == '\t' || r == ' '
-	})
-	out := make([]string, 0, len(parts))
-	for _, part := range parts {
-		id, err := SafeIdentifier(part)
-		if err != nil {
-			return nil, err
-		}
-		if quote != nil {
-			id = quote(id)
-		}
-		out = append(out, id)
-	}
-	if len(out) == 0 {
-		return nil, fmt.Errorf("%w: at least one column is required", plugin.ErrInvalidInput)
-	}
-	return out, nil
-}
-
-// IdentifierListValue parses a column list supplied either as a multiselect array
-// (the route-sourced options path) or a comma-separated string (free text), so a
-// handler accepts both without caring how the form rendered the field.
-func IdentifierListValue(v any, quote func(string) string) ([]string, error) {
-	switch t := v.(type) {
-	case string:
-		return IdentifierList(t, quote)
-	case []string:
-		return IdentifierList(strings.Join(t, ","), quote)
-	case []any:
-		parts := make([]string, 0, len(t))
-		for _, item := range t {
-			parts = append(parts, fmt.Sprint(item))
-		}
-		return IdentifierList(strings.Join(parts, ","), quote)
-	default:
-		return nil, fmt.Errorf("%w: columns must be a list of column names", plugin.ErrInvalidInput)
-	}
-}
-
 // ValidateRowKey ensures a client-supplied key is exactly the table's primary
 // key — same columns, no more, no fewer — so a row mutation can only ever target
 // one identified row and a caller cannot turn an arbitrary column into a WHERE
@@ -702,6 +632,7 @@ func AnyColumnRedacted(columns, patterns []string) bool {
 type Dialect struct {
 	QuoteIdent  func(string) string
 	Placeholder Placeholder
+	Identifiers Identifiers
 }
 
 // Insert builds an INSERT for the given column values. Column order is stable
@@ -715,7 +646,7 @@ func (d Dialect) Insert(table string, values map[string]any) (string, []any, err
 	placeholders := make([]string, len(cols))
 	args := make([]any, len(cols))
 	for i, c := range cols {
-		col, err := SafeIdentifier(c)
+		col, err := d.Identifiers.Existing(c)
 		if err != nil {
 			return "", nil, err
 		}
@@ -741,7 +672,7 @@ func (d Dialect) Update(table string, key, values map[string]any) (string, []any
 	set := make([]string, len(setCols))
 	n := 0
 	for i, c := range setCols {
-		col, err := SafeIdentifier(c)
+		col, err := d.Identifiers.Existing(c)
 		if err != nil {
 			return "", nil, err
 		}
@@ -777,7 +708,7 @@ func (d Dialect) matchClause(key map[string]any, n *int) (string, []any, error) 
 	parts := make([]string, len(cols))
 	args := make([]any, len(cols))
 	for i, c := range cols {
-		col, err := SafeIdentifier(c)
+		col, err := d.Identifiers.Existing(c)
 		if err != nil {
 			return "", nil, err
 		}
@@ -817,7 +748,7 @@ func (d Dialect) SearchClause(textType string, cols []string, term string, start
 	args := make([]any, 0, len(cols))
 	n := start
 	for _, c := range cols {
-		col, err := SafeIdentifier(c)
+		col, err := d.Identifiers.Existing(c)
 		if err != nil {
 			continue
 		}

@@ -29,7 +29,10 @@ type confirmationError struct {
 
 func (e confirmationError) Error() string { return e.message }
 
-var dialect = sqldb.Dialect{QuoteIdent: quoteIdent, Placeholder: sqldb.QuestionPlaceholder}
+var (
+	myIdent = sqldb.MySQLIdentifiers
+	dialect = sqldb.Dialect{QuoteIdent: quoteIdent, Placeholder: sqldb.QuestionPlaceholder, Identifiers: myIdent}
+)
 
 func routes() []plugin.Route {
 	return []plugin.Route{
@@ -84,7 +87,7 @@ func mysqlSession(rc *plugin.RequestContext) (*Session, error) {
 
 func databaseCreateSchema() *plugin.Schema {
 	return &plugin.Schema{Groups: []plugin.Group{{Name: "Database", Fields: []plugin.Field{
-		{Key: "name", Label: "Database name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{{Type: plugin.ValidatorRegex, Value: sqldb.IdentifierPattern}}},
+		{Key: "name", Label: "Database name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{myIdent.Validator()}},
 		{Key: "charset", Label: "Charset", Type: plugin.FieldAutocomplete, Default: "utf8mb4", Options: mysqlCharsetOptions()},
 		{Key: "collation", Label: "Collation", Type: plugin.FieldAutocomplete, Options: mysqlCollationOptions()},
 		{Key: "if_not_exists", Label: "If not exists", Type: plugin.FieldToggle, Default: true},
@@ -93,8 +96,8 @@ func databaseCreateSchema() *plugin.Schema {
 
 func tableCreateSchema() *plugin.Schema {
 	return &plugin.Schema{Groups: []plugin.Group{{Name: "Table", Fields: []plugin.Field{
-		{Key: "name", Label: "Table name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{{Type: plugin.ValidatorRegex, Value: sqldb.IdentifierPattern}}},
-		sqldb.ColumnsArrayField(sqldb.ColumnsField{TypePlaceholder: "bigint unsigned auto_increment", TypeSuggestions: mysqlColumnTypeSuggestions(), Default: true, Primary: true, Unique: true}),
+		{Key: "name", Label: "Table name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{myIdent.Validator()}},
+		sqldb.ColumnsArrayField(sqldb.ColumnsField{Identifiers: myIdent, TypePlaceholder: "bigint unsigned auto_increment", TypeSuggestions: mysqlColumnTypeSuggestions(), Default: true, Primary: true, Unique: true}),
 		{Key: "if_not_exists", Label: "If not exists", Type: plugin.FieldToggle, Default: true},
 		{Key: "engine", Label: "Engine", Type: plugin.FieldAutocomplete, Default: "InnoDB", Options: mysqlEngineOptions()},
 	}}}}
@@ -102,7 +105,7 @@ func tableCreateSchema() *plugin.Schema {
 
 func columnAddSchema() *plugin.Schema {
 	return &plugin.Schema{Groups: []plugin.Group{{Name: "Column", Fields: []plugin.Field{
-		{Key: "name", Label: "Column name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{{Type: plugin.ValidatorRegex, Value: sqldb.IdentifierPattern}}},
+		{Key: "name", Label: "Column name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{myIdent.Validator()}},
 		mysqlColumnTypeField("Type", "varchar(255)"),
 		{Key: "nullable", Label: "Nullable", Type: plugin.FieldToggle, Default: true},
 		{Key: "default", Label: "Default expression", Type: plugin.FieldText},
@@ -111,7 +114,7 @@ func columnAddSchema() *plugin.Schema {
 
 func indexCreateSchema() *plugin.Schema {
 	return &plugin.Schema{Groups: []plugin.Group{{Name: "Index", Fields: []plugin.Field{
-		{Key: "name", Label: "Index name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{{Type: plugin.ValidatorRegex, Value: sqldb.IdentifierPattern}}},
+		{Key: "name", Label: "Index name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{myIdent.Validator()}},
 		{Key: "columns", Label: "Columns", Type: plugin.FieldMultiSelect, Required: true, OptionsSource: &plugin.DataSource{RouteID: "mysql.table.columns", Params: tableParams()}},
 		{Key: "type", Label: "Type", Type: plugin.FieldSelect, Default: "BTREE", Options: mysqlIndexTypeOptions()},
 		{Key: "unique", Label: "Unique", Type: plugin.FieldToggle},
@@ -120,13 +123,13 @@ func indexCreateSchema() *plugin.Schema {
 
 func tableRenameSchema() *plugin.Schema {
 	return &plugin.Schema{Groups: []plugin.Group{{Name: "Rename", Fields: []plugin.Field{
-		{Key: "name", Label: "New table name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{{Type: plugin.ValidatorRegex, Value: sqldb.IdentifierPattern}}},
+		{Key: "name", Label: "New table name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{myIdent.Validator()}},
 	}}}}
 }
 
 func columnAlterSchema() *plugin.Schema {
 	return &plugin.Schema{Groups: []plugin.Group{{Name: "Column", Fields: []plugin.Field{
-		{Key: "new_name", Label: "Rename to", Type: plugin.FieldText, Help: "Leave blank to keep the current name.", Validators: []plugin.Validator{{Type: plugin.ValidatorRegex, Value: sqldb.IdentifierPattern}}},
+		{Key: "new_name", Label: "Rename to", Type: plugin.FieldText, Help: "Leave blank to keep the current name.", Validators: []plugin.Validator{myIdent.Validator()}},
 		mysqlColumnTypeField("Type", "varchar(255)"),
 		{Key: "nullable", Label: "Nullable", Type: plugin.FieldToggle, Default: true},
 		{Key: "default", Label: "Default expression", Type: plugin.FieldText},
@@ -184,10 +187,10 @@ func constraintAddSchema() *plugin.Schema {
 			{Label: "Foreign key", Value: "FOREIGN KEY"},
 			{Label: "Check", Value: "CHECK"},
 		}},
-		{Key: "name", Label: "Constraint name", Type: plugin.FieldText, Help: "Required for unique, foreign key, and check; ignored for primary key.", Validators: []plugin.Validator{{Type: plugin.ValidatorRegex, Value: sqldb.IdentifierPattern}}},
+		{Key: "name", Label: "Constraint name", Type: plugin.FieldText, Help: "Required for unique, foreign key, and check; ignored for primary key.", Validators: []plugin.Validator{myIdent.Validator()}},
 		{Key: "columns", Label: "Columns", Type: plugin.FieldMultiSelect, OptionsSource: &plugin.DataSource{RouteID: "mysql.table.columns", Params: tableParams()}, Help: "Constrained columns (primary/unique/foreign key)."},
-		{Key: "ref_database", Label: "Referenced database", Type: plugin.FieldAutocomplete, Help: "Foreign key only; defaults to this database.", OptionsSource: &plugin.DataSource{RouteID: "mysql.databases.list"}, Validators: []plugin.Validator{{Type: plugin.ValidatorRegex, Value: sqldb.IdentifierPattern}}, VisibleWhen: fkOnly},
-		{Key: "ref_table", Label: "Referenced table", Type: plugin.FieldAutocomplete, Help: "Foreign key only.", OptionsSource: &plugin.DataSource{RouteID: "mysql.tables.list", Params: map[string]string{"database": "${resource.namespace}"}}, Validators: []plugin.Validator{{Type: plugin.ValidatorRegex, Value: sqldb.IdentifierPattern}}, VisibleWhen: fkOnly},
+		{Key: "ref_database", Label: "Referenced database", Type: plugin.FieldAutocomplete, Help: "Foreign key only; defaults to this database.", OptionsSource: &plugin.DataSource{RouteID: "mysql.databases.list"}, VisibleWhen: fkOnly},
+		{Key: "ref_table", Label: "Referenced table", Type: plugin.FieldAutocomplete, Help: "Foreign key only.", OptionsSource: &plugin.DataSource{RouteID: "mysql.tables.list", Params: map[string]string{"database": "${resource.namespace}"}}, VisibleWhen: fkOnly},
 		{Key: "ref_columns", Label: "Referenced columns", Type: plugin.FieldText, Help: "Foreign key only; comma-separated, matching the column order.", VisibleWhen: fkOnly},
 		{Key: "on_delete", Label: "On delete", Type: plugin.FieldSelect, Options: mysqlForeignKeyActionOptions(), VisibleWhen: fkOnly},
 		{Key: "on_update", Label: "On update", Type: plugin.FieldSelect, Options: mysqlForeignKeyActionOptions(), VisibleWhen: fkOnly},
@@ -313,7 +316,7 @@ ORDER BY s.SCHEMA_NAME`, nil)
 }
 
 func databaseOverview(rc *plugin.RequestContext) (any, error) {
-	database, err := sqldb.SafeIdentifier(rc.Param("database"))
+	database, err := myIdent.Existing(rc.Param("database"))
 	if err != nil {
 		return nil, err
 	}
@@ -366,7 +369,7 @@ func relationGraph(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	database, err := sqldb.OptionalIdentifier(rc.Query().Get("p.database"))
+	database, err := myIdent.Optional(rc.Query().Get("p.database"))
 	if err != nil {
 		return nil, err
 	}
@@ -398,7 +401,7 @@ func relationList(rc *plugin.RequestContext, tableType string, refKind string) (
 	if err != nil {
 		return nil, err
 	}
-	database, err := sqldb.OptionalIdentifier(rc.Query().Get("p.database"))
+	database, err := myIdent.Optional(rc.Query().Get("p.database"))
 	if err != nil {
 		return nil, err
 	}
@@ -438,7 +441,7 @@ func listRoutines(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	database, err := sqldb.OptionalIdentifier(rc.Query().Get("p.database"))
+	database, err := myIdent.Optional(rc.Query().Get("p.database"))
 	if err != nil {
 		return nil, err
 	}
@@ -544,7 +547,7 @@ func tableRows(rc *plugin.RequestContext) (any, error) {
 	}
 	orderBy := ""
 	if len(req.Sort) > 0 {
-		col, err := sqldb.SafeIdentifier(req.Sort[0].Field)
+		col, err := myIdent.Existing(req.Sort[0].Field)
 		if err != nil {
 			return nil, err
 		}
@@ -827,7 +830,7 @@ func createDatabase(rc *plugin.RequestContext) (any, error) {
 	if err := rc.Bind(&req); err != nil {
 		return nil, err
 	}
-	name, err := sqldb.SafeIdentifier(req.Name)
+	name, err := myIdent.New(req.Name)
 	if err != nil {
 		return nil, err
 	}
@@ -837,13 +840,13 @@ func createDatabase(rc *plugin.RequestContext) (any, error) {
 	}
 	stmt := prefix + quoteIdent(name)
 	if charset := strings.TrimSpace(req.Charset); charset != "" {
-		if _, err := sqldb.SafeIdentifier(charset); err != nil {
+		if _, err := sqldb.SafeKeyword(charset); err != nil {
 			return nil, err
 		}
 		stmt += " CHARACTER SET " + charset
 	}
 	if collation := strings.TrimSpace(req.Collation); collation != "" {
-		if _, err := sqldb.SafeIdentifier(collation); err != nil {
+		if _, err := sqldb.SafeKeyword(collation); err != nil {
 			return nil, err
 		}
 		stmt += " COLLATE " + collation
@@ -862,7 +865,7 @@ func createTable(rc *plugin.RequestContext) (any, error) {
 	if err := ensureWritable(s); err != nil {
 		return nil, err
 	}
-	database, err := sqldb.SafeIdentifier(rc.Param("database"))
+	database, err := myIdent.Existing(rc.Param("database"))
 	if err != nil {
 		return nil, err
 	}
@@ -875,7 +878,7 @@ func createTable(rc *plugin.RequestContext) (any, error) {
 	if err := rc.Bind(&req); err != nil {
 		return nil, err
 	}
-	table, err := sqldb.SafeIdentifier(req.Name)
+	table, err := myIdent.New(req.Name)
 	if err != nil {
 		return nil, err
 	}
@@ -944,7 +947,7 @@ func dropColumn(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	column, err := sqldb.SafeIdentifier(rc.Param("name"))
+	column, err := myIdent.Existing(rc.Param("name"))
 	if err != nil {
 		return nil, err
 	}
@@ -966,7 +969,7 @@ func alterColumn(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	column, err := sqldb.SafeIdentifier(rc.Param("name"))
+	column, err := myIdent.Existing(rc.Param("name"))
 	if err != nil {
 		return nil, err
 	}
@@ -995,8 +998,8 @@ func alterColumn(rc *plugin.RequestContext) (any, error) {
 func alterColumnSQL(qualifiedTable, column, newName string, spec sqldb.ColumnSpec) (string, error) {
 	target := column
 	verb := "MODIFY"
-	if trimmed := strings.TrimSpace(newName); trimmed != "" && trimmed != column {
-		renamed, err := sqldb.SafeIdentifier(trimmed)
+	if strings.TrimSpace(newName) != "" && newName != column {
+		renamed, err := myIdent.New(newName)
 		if err != nil {
 			return "", err
 		}
@@ -1032,7 +1035,7 @@ func renameTable(rc *plugin.RequestContext) (any, error) {
 	if err := rc.Bind(&req); err != nil {
 		return nil, err
 	}
-	target, err := sqldb.SafeIdentifier(req.Name)
+	target, err := myIdent.New(req.Name)
 	if err != nil {
 		return nil, err
 	}
@@ -1087,8 +1090,8 @@ type constraintAddRequest struct {
 func constraintAddClause(defaultDatabase string, req constraintAddRequest) (string, error) {
 	kind := strings.ToUpper(strings.TrimSpace(req.Kind))
 	named := ""
-	if name := strings.TrimSpace(req.Name); name != "" {
-		safe, err := sqldb.SafeIdentifier(name)
+	if strings.TrimSpace(req.Name) != "" {
+		safe, err := myIdent.New(req.Name)
 		if err != nil {
 			return "", err
 		}
@@ -1096,35 +1099,35 @@ func constraintAddClause(defaultDatabase string, req constraintAddRequest) (stri
 	}
 	switch kind {
 	case "PRIMARY KEY":
-		cols, err := sqldb.IdentifierListValue(req.Columns, quoteIdent)
+		cols, err := myIdent.ListValue(req.Columns, quoteIdent)
 		if err != nil {
 			return "", err
 		}
 		return "PRIMARY KEY (" + strings.Join(cols, ", ") + ")", nil
 	case "UNIQUE":
-		cols, err := sqldb.IdentifierListValue(req.Columns, quoteIdent)
+		cols, err := myIdent.ListValue(req.Columns, quoteIdent)
 		if err != nil {
 			return "", err
 		}
 		return named + "UNIQUE (" + strings.Join(cols, ", ") + ")", nil
 	case "FOREIGN KEY":
-		cols, err := sqldb.IdentifierListValue(req.Columns, quoteIdent)
+		cols, err := myIdent.ListValue(req.Columns, quoteIdent)
 		if err != nil {
 			return "", err
 		}
-		refTable, err := sqldb.SafeIdentifier(req.RefTable)
+		refTable, err := myIdent.Existing(req.RefTable)
 		if err != nil {
 			return "", fmt.Errorf("%w: a referenced table is required for a foreign key", plugin.ErrInvalidInput)
 		}
-		refDatabase := strings.TrimSpace(req.RefDatabase)
-		if refDatabase == "" {
+		refDatabase := req.RefDatabase
+		if strings.TrimSpace(refDatabase) == "" {
 			refDatabase = defaultDatabase
 		}
-		refDatabaseSafe, err := sqldb.SafeIdentifier(refDatabase)
+		refDatabaseSafe, err := myIdent.Existing(refDatabase)
 		if err != nil {
 			return "", err
 		}
-		refCols, err := sqldb.IdentifierList(req.RefColumns, quoteIdent)
+		refCols, err := myIdent.List(req.RefColumns, quoteIdent)
 		if err != nil {
 			return "", err
 		}
@@ -1174,7 +1177,7 @@ func dropConstraint(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	name, err := sqldb.SafeIdentifier(rc.Param("name"))
+	name, err := myIdent.Existing(rc.Param("name"))
 	if err != nil {
 		return nil, err
 	}
@@ -1214,7 +1217,7 @@ func dropDatabase(rc *plugin.RequestContext) (any, error) {
 	if err := ensureWritable(s); err != nil {
 		return nil, err
 	}
-	name, err := sqldb.SafeIdentifier(rc.Param("database"))
+	name, err := myIdent.Existing(rc.Param("database"))
 	if err != nil {
 		return nil, err
 	}
@@ -1245,11 +1248,11 @@ func createIndex(rc *plugin.RequestContext) (any, error) {
 	if err := rc.Bind(&req); err != nil {
 		return nil, err
 	}
-	name, err := sqldb.SafeIdentifier(req.Name)
+	name, err := myIdent.New(req.Name)
 	if err != nil {
 		return nil, err
 	}
-	cols, err := sqldb.IdentifierListValue(req.Columns, quoteIdent)
+	cols, err := myIdent.ListValue(req.Columns, quoteIdent)
 	if err != nil {
 		return nil, err
 	}
@@ -1282,7 +1285,7 @@ func dropIndex(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	name, err := sqldb.SafeIdentifier(rc.Param("name"))
+	name, err := myIdent.Existing(rc.Param("name"))
 	if err != nil {
 		return nil, err
 	}
@@ -1502,18 +1505,9 @@ func normalizeStringList(v any) []string {
 	return out
 }
 
-// quoteLiteral renders a value as a MySQL single-quoted string literal, escaping
-// the backslash and single-quote that could otherwise break out of the quotes.
-// Used for account names, hosts, and passwords, which are literals (not idents).
-func quoteLiteral(s string) string {
-	s = strings.ReplaceAll(s, `\`, `\\`)
-	s = strings.ReplaceAll(s, `'`, `\'`)
-	return "'" + s + "'"
-}
-
 // userSpec parses and validates a user/host pair into quoted literals plus the
 // 'user'@'host' account reference MySQL expects.
-func userSpec(user, host string) (account string, err error) {
+func userSpec(user, host string, quote func(string) string) (account string, err error) {
 	user = strings.TrimSpace(user)
 	if user == "" {
 		return "", fmt.Errorf("%w: a username is required", plugin.ErrInvalidInput)
@@ -1522,7 +1516,7 @@ func userSpec(user, host string) (account string, err error) {
 	if host == "" {
 		host = "%"
 	}
-	return quoteLiteral(user) + "@" + quoteLiteral(host), nil
+	return quote(user) + "@" + quote(host), nil
 }
 
 // grantClause validates a privilege list against the allowlist and a scope of
@@ -1568,7 +1562,7 @@ func grantScope(scope string) (string, error) {
 	}
 	dbPart := "*"
 	if database != "*" {
-		safe, err := sqldb.SafeIdentifier(database)
+		safe, err := myIdent.Existing(database)
 		if err != nil {
 			return "", err
 		}
@@ -1576,7 +1570,7 @@ func grantScope(scope string) (string, error) {
 	}
 	objPart := "*"
 	if object != "*" {
-		safe, err := sqldb.SafeIdentifier(object)
+		safe, err := myIdent.Existing(object)
 		if err != nil {
 			return "", err
 		}
@@ -1601,16 +1595,19 @@ func createUser(rc *plugin.RequestContext) (any, error) {
 	if err := rc.Bind(&req); err != nil {
 		return nil, err
 	}
-	account, err := userSpec(req.Username, req.Host)
+	err = execWithLiterals(rc.Ctx, s.db, func(quote func(string) string) (string, error) {
+		account, err := userSpec(req.Username, req.Host, quote)
+		if err != nil {
+			return "", err
+		}
+		stmt := "CREATE USER " + account
+		if pw := req.Password; pw != "" {
+			stmt += " IDENTIFIED BY " + quote(pw)
+		}
+		return stmt, nil
+	})
 	if err != nil {
 		return nil, err
-	}
-	stmt := "CREATE USER " + account
-	if pw := req.Password; pw != "" {
-		stmt += " IDENTIFIED BY " + quoteLiteral(pw)
-	}
-	if _, err := s.db.ExecContext(rc.Ctx, stmt); err != nil {
-		return nil, mysqlErr(err)
 	}
 	return actionResult{OK: true}, nil
 }
@@ -1621,10 +1618,6 @@ func grantUser(rc *plugin.RequestContext) (any, error) {
 		return nil, err
 	}
 	if err := ensureWritable(s); err != nil {
-		return nil, err
-	}
-	account, err := userSpec(rc.Param("user"), rc.Param("host"))
-	if err != nil {
 		return nil, err
 	}
 	var req struct {
@@ -1638,8 +1631,15 @@ func grantUser(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := s.db.ExecContext(rc.Ctx, "GRANT "+clause+" TO "+account); err != nil {
-		return nil, mysqlErr(err)
+	err = execWithLiterals(rc.Ctx, s.db, func(quote func(string) string) (string, error) {
+		account, err := userSpec(rc.Param("user"), rc.Param("host"), quote)
+		if err != nil {
+			return "", err
+		}
+		return "GRANT " + clause + " TO " + account, nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	return actionResult{OK: true}, nil
 }
@@ -1652,22 +1652,25 @@ func dropUser(rc *plugin.RequestContext) (any, error) {
 	if err := ensureWritable(s); err != nil {
 		return nil, err
 	}
-	account, err := userSpec(rc.Param("user"), rc.Param("host"))
+	err = execWithLiterals(rc.Ctx, s.db, func(quote func(string) string) (string, error) {
+		account, err := userSpec(rc.Param("user"), rc.Param("host"), quote)
+		if err != nil {
+			return "", err
+		}
+		return "DROP USER " + account, nil
+	})
 	if err != nil {
 		return nil, err
-	}
-	if _, err := s.db.ExecContext(rc.Ctx, "DROP USER "+account); err != nil {
-		return nil, mysqlErr(err)
 	}
 	return actionResult{OK: true}, nil
 }
 
 func dropView(rc *plugin.RequestContext) (any, error) {
-	database, err := sqldb.SafeIdentifier(rc.Param("database"))
+	database, err := myIdent.Existing(rc.Param("database"))
 	if err != nil {
 		return nil, err
 	}
-	view, err := sqldb.SafeIdentifier(rc.Param("view"))
+	view, err := myIdent.Existing(rc.Param("view"))
 	if err != nil {
 		return nil, err
 	}
@@ -2040,11 +2043,11 @@ func mysqlErr(err error) error {
 }
 
 func tableIdent(rc *plugin.RequestContext) (string, string, error) {
-	database, err := sqldb.SafeIdentifier(rc.Param("database"))
+	database, err := myIdent.Existing(rc.Param("database"))
 	if err != nil {
 		return "", "", err
 	}
-	table, err := sqldb.SafeIdentifier(rc.Param("table"))
+	table, err := myIdent.Existing(rc.Param("table"))
 	if err != nil {
 		return "", "", err
 	}
@@ -2064,7 +2067,7 @@ func parseRoutineID(id string) (string, string, string, error) {
 	if len(parts) != 3 {
 		return "", "", "", fmt.Errorf("%w: routine id is invalid", plugin.ErrInvalidInput)
 	}
-	database, err := sqldb.SafeIdentifier(parts[0])
+	database, err := myIdent.Existing(parts[0])
 	if err != nil {
 		return "", "", "", err
 	}
@@ -2072,7 +2075,7 @@ func parseRoutineID(id string) (string, string, string, error) {
 	if routineType != "FUNCTION" && routineType != "PROCEDURE" {
 		return "", "", "", fmt.Errorf("%w: routine type is invalid", plugin.ErrInvalidInput)
 	}
-	routine, err := sqldb.SafeIdentifier(parts[2])
+	routine, err := myIdent.Existing(parts[2])
 	if err != nil {
 		return "", "", "", err
 	}
@@ -2104,7 +2107,7 @@ func parseDDLColumns(value any) ([]string, error) {
 }
 
 func ddlColumn(spec sqldb.ColumnSpec) (string, error) {
-	name, err := sqldb.SafeIdentifier(spec.Name)
+	name, err := myIdent.New(spec.Name)
 	if err != nil {
 		return "", err
 	}

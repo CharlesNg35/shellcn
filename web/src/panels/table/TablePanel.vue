@@ -877,6 +877,8 @@ function display(row: Row, col: ColumnSpec): string {
     if (typeof v === "object" && "value" in v) return String(v.value);
     return "—";
   }
+  if (col.type === ColumnType.Bool && typeof v === "number")
+    return String(v !== 0);
   if (col.type === ColumnType.Bytes && typeof v === "number")
     return formatBytes(v);
   if (col.type === ColumnType.Duration && typeof v === "number")

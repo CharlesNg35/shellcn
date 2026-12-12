@@ -59,6 +59,38 @@ describe("EnrollPanel", () => {
     expect(w.text()).toContain("Agent online");
   });
 
+  it("shows setup guidance, not a disconnect, before any enrollment", async () => {
+    installFetch((url) =>
+      url.includes("/agent/state")
+        ? { body: { status: "unenrolled", message: "No agent enrolled yet." } }
+        : { body: {} },
+    );
+    const w = mount(EnrollPanel, { props: { connectionId: "edge" } });
+    await flushPromises();
+    expect(w.find("h2").text()).toBe("Connect the agent");
+    expect(w.text()).not.toContain("disconnected");
+    expect(w.text()).toContain("Run the command on the target host");
+    const generate = w
+      .findAll("button")
+      .find((b) => b.text().includes("install command"));
+    expect(generate?.text()).toBe("Generate install command");
+    w.unmount();
+  });
+
+  it("explains a status error without blaming the agent", async () => {
+    installFetch((url) =>
+      url.includes("/agent/state")
+        ? { body: { status: "error", message: "Agent status is unavailable." } }
+        : { body: {} },
+    );
+    const w = mount(EnrollPanel, { props: { connectionId: "edge" } });
+    await flushPromises();
+    expect(w.find("h2").text()).toBe("Agent status unavailable");
+    expect(w.text()).not.toContain("disconnected");
+    expect(w.text()).not.toContain("Restart the installed agent");
+    w.unmount();
+  });
+
   it("exposes a copy button per artifact", async () => {
     const w = mount(EnrollPanel, { props: { connectionId: "edge" } });
     await flushPromises();

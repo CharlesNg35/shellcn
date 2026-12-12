@@ -44,8 +44,10 @@ const statusTone = computed(() => {
     case AgentStatus.Offline:
     case AgentStatus.Error:
       return "bg-rose-400";
+    case AgentStatus.Unenrolled:
+      return "bg-surface-400 dark:bg-surface-500";
     default:
-      return "animate-pulse bg-amber-400";
+      return "bg-amber-400 motion-safe:animate-pulse";
   }
 });
 
@@ -54,8 +56,9 @@ const heading = computed(() => {
     case AgentStatus.Online:
       return "Agent online";
     case AgentStatus.Offline:
-    case AgentStatus.Error:
       return "Agent disconnected";
+    case AgentStatus.Error:
+      return "Agent status unavailable";
     default:
       return "Connect the agent";
   }
@@ -87,8 +90,9 @@ const showAgentDownload = computed(
 const guidance = computed(() => {
   switch (status.value) {
     case AgentStatus.Offline:
-    case AgentStatus.Error:
       return "Restart the installed agent on the target host. Generate a new command only if the previous install command was lost or intentionally rotated.";
+    case AgentStatus.Error:
+      return "ShellCN could not read this agent's state. This page keeps retrying; nothing needs to change on the target host.";
     case AgentStatus.Online:
       return "";
     default:
@@ -195,9 +199,9 @@ onUnmounted(clearCopiedTimer);
       @click="enroll"
     >
       {{
-        status === "pending"
-          ? "Generate install command"
-          : "Generate new install command"
+        status === AgentStatus.Offline
+          ? "Generate new install command"
+          : "Generate install command"
       }}
     </Button>
 

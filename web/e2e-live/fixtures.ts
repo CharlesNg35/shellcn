@@ -39,14 +39,8 @@ export type FieldValue =
   | { select: string }
   | { toggle: boolean };
 
-async function fieldControl(scope: Locator, key: string): Promise<Locator> {
-  const byId = scope.locator(`#field-${key}`);
-  if (await byId.count()) return byId;
-  // Controls without an id (toggles) are reached through their labelled field.
-  return scope
-    .locator(`label[for="field-${key}"]`)
-    .locator("xpath=..")
-    .getByRole("switch");
+function fieldControl(scope: Locator, key: string): Locator {
+  return scope.locator(`#field-${key}`);
 }
 
 async function fillField(
@@ -55,7 +49,7 @@ async function fillField(
   key: string,
   value: FieldValue,
 ): Promise<void> {
-  const control = await fieldControl(scope, key);
+  const control = fieldControl(scope, key);
   if (typeof value !== "object") {
     await control.fill(String(value));
   } else if ("toggle" in value) {

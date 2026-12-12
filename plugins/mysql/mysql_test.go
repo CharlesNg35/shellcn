@@ -76,8 +76,11 @@ func TestMySQLDDLColumnValidation(t *testing.T) {
 	if col != "`id` bigint unsigned auto_increment NOT NULL PRIMARY KEY" {
 		t.Fatalf("unexpected column: %q", col)
 	}
-	if _, err := ddlColumn(sqldb.ColumnSpec{Name: "bad-name", Type: "text"}); err == nil {
-		t.Fatal("invalid identifier accepted")
+	if col, err := ddlColumn(sqldb.ColumnSpec{Name: "odd`name", Type: "text", Nullable: true}); err != nil || col != "`odd``name` text" {
+		t.Fatalf("backtick identifier column = %q, %v", col, err)
+	}
+	if _, err := ddlColumn(sqldb.ColumnSpec{Name: "", Type: "text"}); err == nil {
+		t.Fatal("empty identifier accepted")
 	}
 	if _, err := ddlColumn(sqldb.ColumnSpec{Name: "name", Type: "text; drop table users"}); err == nil {
 		t.Fatal("unsafe type accepted")
@@ -99,8 +102,8 @@ func TestAlterColumnSQL(t *testing.T) {
 	if change != "ALTER TABLE `app`.`people` CHANGE COLUMN `name` `full_name` varchar(255) DEFAULT ''" {
 		t.Fatalf("unexpected change SQL: %q", change)
 	}
-	if _, err := alterColumnSQL("`app`.`people`", "name", "bad-name", sqldb.ColumnSpec{Type: "text"}); err == nil {
-		t.Fatal("invalid rename identifier accepted")
+	if got, err := alterColumnSQL("`app`.`people`", "name", "Full Name", sqldb.ColumnSpec{Type: "text", Nullable: true}); err != nil || got != "ALTER TABLE `app`.`people` CHANGE COLUMN `name` `Full Name` text" {
+		t.Fatalf("rename to a spaced identifier = %q, %v", got, err)
 	}
 	if _, err := alterColumnSQL("`app`.`people`", "name", "", sqldb.ColumnSpec{Type: "text; drop table x"}); err == nil {
 		t.Fatal("unsafe type accepted")
@@ -328,34 +331,41 @@ func TestTableDataGridIsEditable(t *testing.T) {
 }
 
 func TestQuoteLiteralEscapes(t *testing.T) {
-	cases := map[string]string{
-		`alice`:      `'alice'`,
-		`o'brien`:    `'o\'brien'`,
-		`a\b`:        `'a\\b'`,
-		`x'; DROP--`: `'x\'; DROP--'`,
+	cases := []struct {
+		in, backslashEscapes, noBackslashEscapes string
+	}{
+		{`alice`, `'alice'`, `'alice'`},
+		{`o'brien`, `'o''brien'`, `'o''brien'`},
+		{`a\b`, `'a\\b'`, `'a\b'`},
+		{`x'; DROP--`, `'x''; DROP--'`, `'x''; DROP--'`},
+		{`end\`, `'end\\'`, `'end\'`},
+		{`\'; DROP--`, `'\\''; DROP--'`, `'\''; DROP--'`},
 	}
-	for in, want := range cases {
-		if got := quoteLiteral(in); got != want {
-			t.Fatalf("quoteLiteral(%q) = %q, want %q", in, got, want)
+	for _, tc := range cases {
+		if got := (literalQuoter{}).quote(tc.in); got != tc.backslashEscapes {
+			t.Errorf("quote(%q) with backslash escapes = %q, want %q", tc.in, got, tc.backslashEscapes)
+		}
+		if got := (literalQuoter{noBackslashEscapes: true}).quote(tc.in); got != tc.noBackslashEscapes {
+			t.Errorf("quote(%q) under NO_BACKSLASH_ESCAPES = %q, want %q", tc.in, got, tc.noBackslashEscapes)
 		}
 	}
 }
 
 func TestUserSpecQuotesAndDefaultsHost(t *testing.T) {
-	account, err := userSpec("alice", "")
+	account, err := userSpec("alice", "", quoteDefault)
 	if err != nil || account != `'alice'@'%'` {
 		t.Fatalf("userSpec default host = %q err=%v", account, err)
 	}
-	account, err = userSpec("svc", "10.0.0.1")
+	account, err = userSpec("svc", "10.0.0.1", quoteDefault)
 	if err != nil || account != `'svc'@'10.0.0.1'` {
 		t.Fatalf("userSpec = %q err=%v", account, err)
 	}
 	// A username carrying a quote must be escaped, not allowed to break out.
-	account, err = userSpec("ev'il", "%")
-	if err != nil || account != `'ev\'il'@'%'` {
+	account, err = userSpec("ev'il", "%", quoteDefault)
+	if err != nil || account != `'ev''il'@'%'` {
 		t.Fatalf("userSpec malicious = %q err=%v", account, err)
 	}
-	if _, err := userSpec("", "%"); err == nil {
+	if _, err := userSpec("", "%", quoteDefault); err == nil {
 		t.Fatal("empty username accepted")
 	}
 }
@@ -389,9 +399,9 @@ func TestGrantClause(t *testing.T) {
 	if _, err := grantClause([]string{"SUPER"}, "*.*"); err == nil {
 		t.Fatal("non-allowlisted privilege accepted")
 	}
-	// Scope identifiers are validated; injection in the scope is rejected.
-	if _, err := grantClause([]string{"SELECT"}, "app`; DROP--.*"); err == nil {
-		t.Fatal("unsafe scope identifier accepted")
+	// Scope identifiers are quoted, so an injection attempt stays inside the name.
+	if clause, err := grantClause([]string{"SELECT"}, "app`; DROP--.*"); err != nil || clause != "SELECT ON `app``; DROP--`.*" {
+		t.Fatalf("hostile scope clause = %q, %v", clause, err)
 	}
 	if _, err := grantClause([]string{"SELECT"}, "noseparator"); err == nil {
 		t.Fatal("scope without database.object separator accepted")
@@ -603,3 +613,5 @@ func requireRouteField(t *testing.T, schema *plugin.Schema, key string) plugin.F
 	t.Fatalf("schema missing %q field", key)
 	return plugin.Field{}
 }
+
+func quoteDefault(v string) string { return literalQuoter{}.quote(v) }
