@@ -65,10 +65,10 @@ watch(
   },
 );
 
+// The typed confirmation phrase is not user data: backing out of a dangerous
+// action must never ask for a second confirmation.
 const { confirmBeforeDiscard } = useDirtyGuard({
-  isDirty: () =>
-    !props.busy &&
-    (Boolean(formRef.value?.isDirty()) || typed.value.trim() !== ""),
+  isDirty: () => !props.busy && Boolean(formRef.value?.isDirty()),
   header: "Discard this action?",
   message: "The values you entered will be lost.",
 });

@@ -387,7 +387,12 @@ async function onConfig(
             @keydown.enter.prevent="requestSubmit"
           />
           <p v-if="nameError" id="conn-name-error" :class="fieldError">
-            {{ nameError }}
+            <AppIcon
+              :icon="{ type: 'lucide', value: 'circle-alert' }"
+              :size="13"
+              class="mt-px shrink-0"
+            />
+            <span>{{ nameError }}</span>
           </p>
         </div>
 

@@ -41,7 +41,11 @@ function dialogButton(text: string): HTMLButtonElement | undefined {
 async function runProbe(
   match: string | undefined,
   pinned: string,
-): Promise<{ bodies: Record<string, unknown>[]; text: string }> {
+): Promise<{
+  bodies: Record<string, unknown>[];
+  text: string;
+  buttons: string[];
+}> {
   const bodies: Record<string, unknown>[] = [];
   installFetch((_url, init) => {
     bodies.push(JSON.parse(String(init?.body)));
@@ -76,8 +80,11 @@ async function runProbe(
   await flushPromises();
   const text =
     document.body.querySelector('[role="dialog"]')?.textContent ?? "";
+  const buttons = [
+    ...document.body.querySelectorAll('[role="dialog"] button'),
+  ].map((b) => b.textContent?.trim() ?? "");
   w.unmount();
-  return { bodies, text };
+  return { bodies, text, buttons };
 }
 
 describe("FieldProbe", () => {
@@ -97,9 +104,11 @@ describe("FieldProbe", () => {
   });
 
   it("shows the server's same-key verdict even when the pin is written differently", async () => {
-    const { text } = await runProbe("same", "SHA256:abc");
+    const { text, buttons } = await runProbe("same", "SHA256:abc");
     expect(text).toContain("matches the key already pinned");
     expect(text).not.toContain("intercepting");
+    expect(buttons).toContain("Done");
+    expect(buttons).not.toContain("Trust and pin");
   });
 
   it("warns about a changed key only when the server says it changed", async () => {
