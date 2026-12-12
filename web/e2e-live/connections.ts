@@ -3,7 +3,12 @@ import type { AgentHost } from "./agent";
 import { docker, targetContainer } from "./docker";
 import { live } from "./env";
 import { createConnection, uniqueName, type FieldValue } from "./fixtures";
-import { optionLabel, pluginManifest, type PluginManifest } from "./manifest";
+import {
+  optionLabel,
+  pluginManifest,
+  probeValue,
+  type PluginManifest,
+} from "./manifest";
 
 type Fields = (m: PluginManifest) => Record<string, FieldValue>;
 
@@ -37,8 +42,8 @@ const sshFields =
     host: target.host,
     port: target.port,
     user: target.user,
-    host_key_verification: option(m, "host_key_verification", "insecure"),
     password: target.password,
+    host_key: probeValue(m, "host_key"),
   });
 
 export const connectionSpecs = {

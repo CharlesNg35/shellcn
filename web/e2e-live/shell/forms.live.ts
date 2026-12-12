@@ -41,7 +41,7 @@ test("ssh form reports invalid input, pins the host key on first use and connect
   await expect(hostKey).toBeFocused();
 
   await dialog.getByRole("button", { name: "Fetch host key" }).click();
-  const review = page.getByRole("dialog", { name: /Review pinned host key/i });
+  const review = page.getByRole("dialog", { name: /Review host key/i });
   await expect(review).toBeVisible({ timeout: 20_000 });
   await expect(review.getByText(/^SHA256:/)).toBeVisible();
   await expect(review.getByRole("button", { name: "Cancel" })).toBeFocused();
@@ -96,7 +96,6 @@ test("the connection API returns field-located validation errors", async ({
         user: ssh.user,
         auth: "password",
         password: ssh.password,
-        host_key_verification: "insecure",
       },
       preserveCredentials: [],
       recording: {},

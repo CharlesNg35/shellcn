@@ -22,15 +22,14 @@ const (
 )
 
 type connectOptions struct {
-	Host        string
-	Port        int
-	User        string
-	Auth        string
-	Password    string
-	PrivateKey  string
-	Passphrase  string
-	HostKey     string
-	HostKeyMode string
+	Host       string
+	Port       int
+	User       string
+	Auth       string
+	Password   string
+	PrivateKey string
+	Passphrase string
+	HostKey    string
 }
 
 // Connect opens one SSH client for either the SSH or SFTP plugin.
@@ -77,15 +76,14 @@ func parseConnectOptions(cfg plugin.ConnectConfig) (connectOptions, error) {
 		user = strings.TrimSpace(cfg.String("username"))
 	}
 	opts := connectOptions{
-		Host:        strings.TrimSpace(cfg.String("host")),
-		Port:        port,
-		User:        user,
-		Auth:        strings.TrimSpace(cfg.String("auth")),
-		Password:    cfg.String("password"),
-		PrivateKey:  cfg.String("private_key"),
-		Passphrase:  cfg.String("passphrase"),
-		HostKey:     strings.TrimSpace(cfg.String("host_key")),
-		HostKeyMode: strings.TrimSpace(cfg.String("host_key_verification")),
+		Host:       strings.TrimSpace(cfg.String("host")),
+		Port:       port,
+		User:       user,
+		Auth:       strings.TrimSpace(cfg.String("auth")),
+		Password:   cfg.String("password"),
+		PrivateKey: cfg.String("private_key"),
+		Passphrase: cfg.String("passphrase"),
+		HostKey:    strings.TrimSpace(cfg.String("host_key")),
 	}
 	if opts.Auth == "" {
 		opts.Auth = "password"
@@ -96,21 +94,8 @@ func parseConnectOptions(cfg plugin.ConnectConfig) (connectOptions, error) {
 	if opts.Port < 1 || opts.Port > 65535 {
 		return connectOptions{}, fmt.Errorf("%w: port must be between 1 and 65535", plugin.ErrInvalidInput)
 	}
-	switch opts.HostKeyMode {
-	case "":
-		if opts.HostKey != "" {
-			opts.HostKeyMode = "pinned"
-		} else {
-			opts.HostKeyMode = "insecure"
-		}
-	case "pinned":
-		if opts.HostKey == "" {
-			return connectOptions{}, fmt.Errorf("%w: pinned host key is required", plugin.ErrInvalidInput)
-		}
-	case "insecure":
-		opts.HostKey = ""
-	default:
-		return connectOptions{}, fmt.Errorf("%w: unsupported host key verification %q", plugin.ErrInvalidInput, opts.HostKeyMode)
+	if opts.HostKey == "" {
+		return connectOptions{}, fmt.Errorf("%w: the server's host key must be pinned; fetch and trust it in the connection settings", plugin.ErrInvalidInput)
 	}
 	switch opts.Auth {
 	case "stored_password":

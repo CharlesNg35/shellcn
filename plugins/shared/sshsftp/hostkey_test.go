@@ -29,7 +29,6 @@ func TestProbeHostKeyReturnsPinnableKey(t *testing.T) {
 	}
 
 	cfg := srv.config()
-	cfg["host_key_verification"] = "pinned"
 	cfg["host_key"] = res.Value
 	sess, err := Connect(context.Background(), plugin.ConnectConfig{Config: cfg, Net: pluginNet{}})
 	if err != nil {

@@ -15,30 +15,21 @@ import (
 )
 
 const (
-	hostKeyField     = "host_key"
-	hostKeyModeField = "host_key_verification"
-	probeTimeout     = 10 * time.Second
+	hostKeyField = "host_key"
+	probeTimeout = 10 * time.Second
 )
 
-// HostKeyFields declares host key verification with a trust-on-first-use
-// probe: the form fetches the server key, shows its fingerprint, and pins it
-// once the user confirms.
-func HostKeyFields() []plugin.Field {
-	pinned := &plugin.Condition{AllOf: []plugin.Rule{{Field: hostKeyModeField, Op: plugin.OpEq, Value: "pinned"}}}
-	return []plugin.Field{
-		{Key: hostKeyModeField, Label: "Host key verification", Type: plugin.FieldSelect, Required: true, Default: "pinned", Options: []plugin.Option{
-			{Label: "Verify pinned host key", Value: "pinned"},
-			{Label: "Do not verify (unsafe)", Value: "insecure"},
-		}, Help: "Pin the server's host key so a changed or spoofed server is refused. Disable verification only for disposable or already isolated hosts."},
-		{
-			Key: hostKeyField, Label: "Pinned host key", Type: plugin.FieldTextarea, Required: true,
-			Placeholder: "ssh-ed25519 AAAA… or SHA256:…",
-			Help:        "Fetch the key from the server and compare its fingerprint with the one your administrator published, or paste an OpenSSH public key, known_hosts line, or SHA256 fingerprint.",
-			VisibleWhen: pinned,
-			Probe: &plugin.FieldProbe{
-				Label: "Fetch host key", ConfirmLabel: "Trust and pin",
-				Requires: []string{"host"}, Target: []string{"host", "port"},
-			},
+// HostKeyField declares the always-required pinned host key with a
+// trust-on-first-use probe: the form fetches the server key, shows its
+// fingerprint, and pins it once the user confirms.
+func HostKeyField() plugin.Field {
+	return plugin.Field{
+		Key: hostKeyField, Label: "Host key", Type: plugin.FieldTextarea, Required: true,
+		Placeholder: "ssh-ed25519 AAAA… or SHA256:…",
+		Help:        "The server's key is pinned so a changed or spoofed server is refused. Fetch it and compare the fingerprint with one from a trusted source, or paste an OpenSSH public key, known_hosts line, or SHA256 fingerprint.",
+		Probe: &plugin.FieldProbe{
+			Label: "Fetch host key", ConfirmLabel: "Trust and pin",
+			Requires: []string{"host"}, Target: []string{"host", "port"},
 		},
 	}
 }
