@@ -163,6 +163,16 @@ describe("buildMatcher", () => {
     expect(lines.filter(m.test)).toHaveLength(0);
   });
 
+  it("parses a server notice as a typed viewer line, never as a source", () => {
+    const line = parseLogLine(7, "\u001e[pod/c] container is waiting to start");
+    expect(line).toMatchObject({
+      text: "[pod/c] container is waiting to start",
+      system: true,
+      notice: true,
+    });
+    expect(line.source).toBeUndefined();
+  });
+
   it("keeps viewer notices in every filtered view", () => {
     const m = buildMatcher({
       text: "nothing matches this",

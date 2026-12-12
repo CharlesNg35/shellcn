@@ -205,6 +205,57 @@ describe("LogStreamPanel", () => {
     ]);
   });
 
+  it("a completed job whose every open repeats a notice stops polling and shows the notice once", async () => {
+    const text =
+      "Showing 10 pods of jobs/batch — more matched; open a single pod for its full logs.";
+    // As a plain line it is shown each time but never counts as news; as a
+    // typed notice it is shown once.
+    for (const [notice, copies] of [
+      [text, 11],
+      [`\u001e${text}`, 1],
+    ] as const) {
+      mocks.reconnect.mockReset();
+      const w = mountPanel({ since: true, tail: true });
+      const replay = `${notice}\n[p1/c] 2026-12-12T10:00:05Z INFO done\n`;
+      await send(replay);
+      for (let i = 0; i < 40; i += 1) {
+        await endStream();
+        await send(replay);
+      }
+      expect(
+        mocks.reconnect.mock.calls.length,
+        `reconnects with ${copies === 1 ? "a typed" : "a plain"} notice`,
+      ).toBeLessThanOrEqual(10);
+      expect(statusLabel()).toBe("Log ended");
+      expect(
+        shown(w).filter((t) => t.includes("Showing 10 pods")),
+      ).toHaveLength(copies);
+      w.unmount();
+    }
+  });
+
+  it("a workload scaled to zero stops polling instead of reconnecting every second", async () => {
+    const w = mountPanel({ since: true, tail: true });
+    await send("[p1/c] 2026-12-12T10:00:05Z INFO running\n");
+    for (let i = 0; i < 40; i += 1) {
+      await endStream();
+      await send("\u001eNo pods found for deployment/web.\n");
+    }
+    expect(mocks.reconnect.mock.calls.length).toBeLessThanOrEqual(10);
+    expect(statusLabel()).toBe("Log ended");
+    expect(shown(w)).toEqual([
+      "INFO running",
+      "──No pods found for deployment/web.──",
+    ]);
+  });
+
+  it("waits for a stopped source that has not logged anything yet", async () => {
+    mountPanel({ since: true, tail: true });
+    await endStream();
+    expect(statusLabel()).toBe("Log ended — waiting for the source to restart");
+    expect(mocks.reconnect).toHaveBeenCalledTimes(1);
+  });
+
   it("does not retry a stream the server refused", async () => {
     mountPanel({ since: true, tail: true });
     await send("2026-12-12T10:00:05Z INFO x\n");

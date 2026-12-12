@@ -21,7 +21,12 @@ export interface LogLine {
   level?: LogLevel;
   // A notice from the viewer itself, never parsed as a log line.
   system?: boolean;
+  // A system line the server sent about the stream ("No pods found").
+  notice?: boolean;
 }
+
+// Starts a notice line from the server; it mirrors the SDK's LogNoticeMark.
+const NOTICE_MARK = "\u001e";
 
 const SOURCE = /^\[([^\]\s][^\]]{0,252})\] /;
 const TIMESTAMP =
@@ -50,6 +55,9 @@ function displayCut(text: string): string {
 }
 
 export function parseLogLine(id: number, raw: string): LogLine {
+  if (raw.startsWith(NOTICE_MARK)) {
+    return { ...systemLine(id, stripAnsi(raw.slice(1))), notice: true };
+  }
   let rest = raw;
   let source: string | undefined;
   const src = SOURCE.exec(rest);

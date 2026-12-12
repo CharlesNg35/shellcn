@@ -26,15 +26,28 @@ function stderrOf(err: unknown): string {
   return typeof out === "string" ? out : String(err);
 }
 
-// Starts a container in the slot's engine unless it already exists, so
-// parallel workers and reruns share one set of targets.
+// Starts a container in the slot's engine, or restarts it when it exists but
+// stopped, so parallel workers and reruns share one set of running targets.
 function ensure(engine: Engine, name: string, args: string[]): void {
   const target = targetContainer(engine);
+  let state: string | undefined;
   try {
-    docker("exec", target, engine, "inspect", "--format", "{{.Id}}", name);
-    return;
+    state = docker(
+      "exec",
+      target,
+      engine,
+      "inspect",
+      "--format",
+      "{{if or .State.Running .State.Restarting}}up{{else}}down{{end}}",
+      name,
+    );
   } catch {
     // Not created yet.
+  }
+  if (state === "up") return;
+  if (state !== undefined) {
+    docker("exec", target, engine, "start", name);
+    return;
   }
   try {
     docker("exec", target, engine, "run", "-d", "--name", name, ...args);

@@ -15,7 +15,8 @@ import { buildMatcher } from "./logview/logMatcher";
 import type { LogLevel } from "./logview/logLevel";
 import { useLogView } from "./logview/useLogView";
 import { MAX_DROPS, useLogResume } from "./logview/useLogResume";
-import { resumePoint, type ResumePoint } from "./logview/resumePoint";
+import { resumePoint } from "./logview/resumePoint";
+import { createFrameIntake } from "./logview/frameIntake";
 import type { LogLine } from "./logview/logLine";
 import LogLineDialog from "./logview/LogLineDialog.vue";
 import { logFileName, logFileText, saveText } from "./logview/logDownload";
@@ -72,7 +73,6 @@ const {
   lines,
   parse,
   push,
-  appendSystem,
   snapshot,
   clear: clearBuffer,
 } = useLogBuffer(MAX_LINES, { maxBytes: LINE_BYTES });
@@ -80,21 +80,14 @@ const sawTimestamp = ref(false);
 const expanded = ref<LogLine | null>(null);
 
 // Set while a resumed stream may replay lines the viewer already has.
-let boundary: ResumePoint | null = null;
-let announceResume = false;
+const intake = createFrameIntake();
 // Assigned once the stream status exists; frames can only arrive after that.
 let markProgress = (): void => {};
 
 function onFrame(frame: string): void {
-  let parsed = parse(frame);
-  if (boundary) parsed = parsed.filter(boundary.accept);
-  if (!parsed.length) return;
-  if (announceResume) {
-    announceResume = false;
-    appendSystem("stream resumed");
-  }
-  push(parsed);
-  markProgress();
+  const { lines: admitted, progressed } = intake.admit(parse(frame));
+  push(admitted);
+  if (progressed) markProgress();
 }
 
 const { status, error, closeCode, failureStatus, reconnect } = useStream(
@@ -110,7 +103,10 @@ const { status, error, closeCode, failureStatus, reconnect } = useStream(
 // without a backlog (a live feed) only ever sends new lines.
 function canResume(): boolean {
   if (!cfg.value?.since && !cfg.value?.tail) return true;
-  return Boolean(cfg.value?.since) && resumePoint(snapshot()) !== null;
+  if (!cfg.value?.since) return false;
+  // With nothing logged yet there is nothing to repeat: keep waiting.
+  const shown = snapshot();
+  return resumePoint(shown) !== null || shown.every((line) => line.system);
 }
 
 // Resumes from the last shown line's time; the boundary drops whatever the
@@ -120,7 +116,11 @@ function canResume(): boolean {
 // kept anyway.
 async function resume(): Promise<void> {
   if (!props.source) return;
-  boundary = cfg.value?.since ? resumePoint(snapshot()) : null;
+  const boundary = cfg.value?.since ? resumePoint(snapshot()) : null;
+  intake.resumeFrom(
+    boundary,
+    snapshot().some((line) => !line.system),
+  );
   if (boundary) {
     liveSource.params = {
       ...liveSource.params,
@@ -128,9 +128,17 @@ async function resume(): Promise<void> {
       ...(cfg.value?.tail ? { tail: String(MAX_LINES) } : {}),
     };
   }
-  announceResume = true;
   await onReconnect();
 }
+
+// Synchronous, so the boundary is current before the first replayed frame.
+watch(
+  status,
+  (next) => {
+    if (next === "open") intake.reopened(() => resumePoint(snapshot()));
+  },
+  { flush: "sync" },
+);
 
 const autoResume = useLogResume({
   status,
@@ -169,8 +177,7 @@ const barStatus = computed(() =>
 );
 
 function clearLines(): void {
-  boundary = null;
-  announceResume = false;
+  intake.reset();
   clearBuffer();
 }
 
