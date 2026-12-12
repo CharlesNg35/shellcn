@@ -1,8 +1,16 @@
 import { a11yViolations } from "../a11y";
 import { disconnectNetwork, reconnectNetwork, waitHealthy } from "../faults";
+import { openConnection } from "../fixtures";
 import { measureHeap, megabytes } from "../heap";
 import { probeServer } from "../server";
-import { expect, main, test } from "../smoke";
+import {
+  expect,
+  main,
+  terminalShows,
+  test,
+  typeInTerminal,
+  waitForPrompt,
+} from "../smoke";
 
 test("harness: heap, server and a11y probes return live readings", async ({
   page,
@@ -36,16 +44,29 @@ test("harness: a dropped target network surfaces and recovers", async ({
   issues,
 }) => {
   issues.allow(/Failed to load resource/);
-  await connectLive("ssh");
+  const conn = await connectLive("ssh");
+  await waitForPrompt(page);
+
   disconnectNetwork("ssh");
   try {
-    await expect(
-      page.getByRole("application", { name: "Terminal session" }),
-    ).toBeVisible();
+    const lost = main(page)
+      .getByRole("alert")
+      .filter({ hasText: /^(Disconnected|Connection lost)$/ });
+    const connectAgain = main(page).getByRole("button", {
+      name: "Connect",
+      exact: true,
+    });
+    await expect(lost.or(connectAgain).first()).toBeVisible({
+      timeout: 90_000,
+    });
   } finally {
     reconnectNetwork("ssh");
     await waitHealthy("ssh");
   }
+
   await page.reload();
-  await expect(main(page)).toBeVisible();
+  await openConnection(page, conn.name);
+  await waitForPrompt(page);
+  await typeInTerminal(page, "echo recovered-$((7*6))");
+  await terminalShows(page, "recovered-42");
 });

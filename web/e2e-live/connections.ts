@@ -1,6 +1,6 @@
-import { existsSync, readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 import type { AgentHost } from "./agent";
+import { docker, targetContainer } from "./docker";
 import { live } from "./env";
 import { createConnection, uniqueName, type FieldValue } from "./fixtures";
 import { optionLabel, pluginManifest, type PluginManifest } from "./manifest";
@@ -20,12 +20,12 @@ function option(m: PluginManifest, key: string, value: unknown): FieldValue {
 }
 
 function kubeconfig(): string {
-  if (!existsSync(t.k8s.kubeconfig)) {
-    throw new Error(
-      `kubeconfig missing at ${t.k8s.kubeconfig}; is the k8s profile up?`,
-    );
-  }
-  return readFileSync(t.k8s.kubeconfig, "utf8").replace(
+  return docker(
+    "exec",
+    targetContainer("k3s"),
+    "cat",
+    "/etc/rancher/k3s/k3s.yaml",
+  ).replace(
     /server: https:\/\/[^\s]+/,
     `server: https://127.0.0.1:${t.k8s.port}`,
   );

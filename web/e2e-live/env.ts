@@ -120,10 +120,7 @@ export const live = {
       user: "tester",
       password: "tester-pass",
     },
-    k8s: {
-      port: port("LIVE_K8S_PORT", 43),
-      kubeconfig: resolve(stateDir, "k3s/kubeconfig.yaml"),
-    },
+    k8s: { port: port("LIVE_K8S_PORT", 43) },
     ldap: {
       host,
       port: port("LIVE_LDAP_PORT", 38),

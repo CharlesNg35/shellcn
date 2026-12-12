@@ -54,13 +54,16 @@ function runAgent(host: AgentHost, token: string, tag: string): string {
 
 // Enrolls through the real install-command UI, then runs the agent with the
 // issued token. The selected connection must be an agent-transport one.
+// `started` receives the container before the online wait so callers can
+// always remove it.
 export async function enrollAgent(
   page: Page,
   host: AgentHost,
   tag: string,
-): Promise<string> {
+  started: (container: string) => void,
+): Promise<void> {
   const token = await installCommandToken(page);
-  const container = runAgent(host, token, tag);
+  started(runAgent(host, token, tag));
   const main = page.getByRole("main");
   await expect(main.getByText(/Agent (online|connected)/).first()).toBeVisible({
     timeout: 30_000,
@@ -68,7 +71,6 @@ export async function enrollAgent(
   await expect(
     main.getByRole("button", { name: "Connect", exact: true }),
   ).toBeEnabled();
-  return container;
 }
 
 export function removeAgent(container: string): void {
