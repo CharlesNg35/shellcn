@@ -1,0 +1,102 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { defineComponent, h } from "vue";
+import { flushPromises, mount } from "@vue/test-utils";
+import DashboardGrid from "./DashboardGrid.vue";
+import type { DashboardCell } from "@/types/projection";
+
+const observers: FakeObserver[] = [];
+class FakeObserver {
+  targets: Element[] = [];
+  constructor(readonly callback: IntersectionObserverCallback) {
+    observers.push(this);
+  }
+  observe(el: Element) {
+    this.targets.push(el);
+  }
+  unobserve() {}
+  disconnect() {
+    this.targets = [];
+  }
+  takeRecords() {
+    return [];
+  }
+}
+
+function reveal(index: number): void {
+  for (const observer of observers) {
+    const target = observer.targets[0];
+    if (!target) continue;
+    const cells = document.querySelectorAll('[data-test="dashboard-cell"]');
+    if (cells[index] !== target) continue;
+    observer.callback(
+      [
+        {
+          isIntersecting: true,
+          target,
+        } as unknown as IntersectionObserverEntry,
+      ],
+      observer as unknown as IntersectionObserver,
+    );
+  }
+}
+
+let mounts = 0;
+const PanelHostStub = defineComponent({
+  props: { panel: { type: String, default: "" } },
+  setup(props) {
+    mounts += 1;
+    return () => h("div", { class: "panel-host" }, props.panel);
+  },
+});
+
+const cells: DashboardCell[] = [
+  { key: "a", label: "Alpha", panel: "metrics" },
+  { key: "b", label: "Beta", panel: "table" },
+  { key: "c", label: "Gamma", panel: "timeline" },
+];
+
+beforeEach(() => {
+  observers.length = 0;
+  mounts = 0;
+  vi.stubGlobal("IntersectionObserver", FakeObserver);
+});
+afterEach(() => vi.unstubAllGlobals());
+
+function mountGrid() {
+  return mount(DashboardGrid, {
+    props: { connectionId: "c1", cells },
+    global: { stubs: { AppIcon: true, PanelHost: PanelHostStub } },
+    attachTo: document.body,
+  });
+}
+
+describe("DashboardGrid lazy cells", () => {
+  it("mounts a cell only once it nears the viewport", async () => {
+    const w = mountGrid();
+    await flushPromises();
+    expect(w.findAll(".panel-host")).toHaveLength(0);
+    expect(w.findAll('[aria-busy="true"]')).toHaveLength(3);
+
+    reveal(1);
+    await flushPromises();
+    expect(w.findAll(".panel-host").map((n) => n.text())).toEqual(["table"]);
+    expect(mounts).toBe(1);
+    w.unmount();
+  });
+
+  it("reloads a single cell without touching the others", async () => {
+    const w = mountGrid();
+    await flushPromises();
+    reveal(0);
+    reveal(2);
+    await flushPromises();
+    expect(mounts).toBe(2);
+    const reloads = w.findAll('[data-test="dashboard-cell-reload"]');
+    expect(reloads).toHaveLength(2);
+    await reloads[0].trigger("click");
+    await flushPromises();
+    expect(mounts).toBe(3);
+    expect(w.findAll(".panel-host")).toHaveLength(2);
+    w.unmount();
+  });
+});

@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import AppIcon from "@/components/AppIcon.vue";
-import PanelHost from "../core/PanelHost.vue";
+import DashboardCellCard from "./DashboardCell.vue";
 import { resolvedPanelConfig, resolvedPanelType } from "../core/variants";
 import { isVisible } from "../form/condition";
 import type {
@@ -12,7 +11,8 @@ import type {
   Row,
 } from "@/types/projection";
 
-// Presentational, layout-only: a responsive grid of panel cards rendered at once.
+// Presentational, layout-only: a responsive grid of panel cards, each mounted
+// lazily when it nears the viewport.
 // Shared by the connection-level `dashboard` layout and the `dashboard` panel
 // type so the grid lives in exactly one place.
 const props = withDefaults(
@@ -78,32 +78,20 @@ function onCardAction(action: Action, result?: Record<string, unknown>): void {
       v-if="visibleCells.length"
       class="grid grid-cols-1 gap-4 @3xl:grid-cols-2"
     >
-      <section
+      <DashboardCellCard
         v-for="cell in visibleCells"
         :key="cell.key"
         :class="spanClass(cell)"
-        class="flex flex-col overflow-hidden rounded-xl border border-surface-200 bg-surface-0 dark:border-surface-800 dark:bg-surface-900"
-      >
-        <header
-          class="flex items-center gap-2 border-b border-surface-200 px-3 py-2 text-sm font-medium text-surface-700 dark:border-surface-800 dark:text-surface-200"
-        >
-          <AppIcon v-if="cell.icon" :icon="cell.icon" :size="15" />
-          <span class="min-w-0 flex-1 truncate">{{ cell.label }}</span>
-        </header>
-        <div class="min-h-0 flex-1" style="min-height: 20rem">
-          <PanelHost
-            :panel="cellPanel(cell)"
-            :connection-id="props.connectionId"
-            :source="cell.source"
-            :config="cellConfig(cell)"
-            :resource="props.resource"
-            :record="props.record"
-            :actions="props.actions"
-            @action-done="onCardAction"
-            @select="(row) => emit('select', row)"
-          />
-        </div>
-      </section>
+        :connection-id="props.connectionId"
+        :cell="cell"
+        :panel="cellPanel(cell)"
+        :config="cellConfig(cell)"
+        :resource="props.resource"
+        :record="props.record"
+        :actions="props.actions"
+        @action-done="onCardAction"
+        @select="(row) => emit('select', row)"
+      />
     </div>
     <div
       v-else

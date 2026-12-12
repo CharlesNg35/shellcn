@@ -1,0 +1,102 @@
+<script setup lang="ts">
+import { ref } from "vue";
+import { useIntersectionObserver } from "@vueuse/core";
+import Button from "primevue/button";
+import Skeleton from "primevue/skeleton";
+import AppIcon from "@/components/AppIcon.vue";
+import PanelHost from "../core/PanelHost.vue";
+import type {
+  Action,
+  DashboardCell,
+  PanelType,
+  ResourceIdentity,
+  Row,
+} from "@/types/projection";
+
+defineProps<{
+  connectionId: string;
+  cell: DashboardCell;
+  panel: PanelType;
+  config: Record<string, unknown>;
+  actions: Action[];
+  resource: ResourceIdentity | null;
+  record: Row | null;
+}>();
+const emit = defineEmits<{
+  actionDone: [action: Action, result?: Record<string, unknown>];
+  select: [row: Row];
+}>();
+
+// A cell mounts its panel (and opens its streams and fetches) only once it
+// comes near the viewport, then stays mounted so scrolling back is instant.
+const root = ref<HTMLElement | null>(null);
+const mounted = ref(typeof IntersectionObserver === "undefined");
+const { stop } = useIntersectionObserver(
+  root,
+  ([entry]) => {
+    if (!entry?.isIntersecting) return;
+    mounted.value = true;
+    stop();
+  },
+  { rootMargin: "200px" },
+);
+
+const generation = ref(0);
+function reload(): void {
+  generation.value += 1;
+}
+</script>
+
+<template>
+  <section
+    ref="root"
+    class="flex flex-col overflow-hidden rounded-xl border border-surface-200 bg-surface-0 dark:border-surface-800 dark:bg-surface-900"
+    :aria-label="cell.label ?? cell.key"
+    data-test="dashboard-cell"
+    :data-mounted="mounted || undefined"
+  >
+    <header
+      class="flex items-center gap-2 border-b border-surface-200 py-1 pr-1 pl-3 text-sm font-medium text-surface-700 dark:border-surface-800 dark:text-surface-200"
+    >
+      <AppIcon v-if="cell.icon" :icon="cell.icon" :size="15" />
+      <h2 class="min-w-0 flex-1 truncate text-sm font-medium">
+        {{ cell.label }}
+      </h2>
+      <Button
+        v-if="mounted"
+        type="button"
+        size="small"
+        severity="secondary"
+        text
+        :aria-label="`Reload ${cell.label ?? 'panel'}`"
+        title="Reload"
+        data-test="dashboard-cell-reload"
+        @click="reload"
+      >
+        <template #icon>
+          <AppIcon :icon="{ type: 'lucide', value: 'rotate-cw' }" :size="14" />
+        </template>
+      </Button>
+    </header>
+    <div class="min-h-80 min-w-0 flex-1">
+      <PanelHost
+        v-if="mounted"
+        :key="generation"
+        :panel="panel"
+        :connection-id="connectionId"
+        :source="cell.source"
+        :config="config"
+        :resource="resource"
+        :record="record"
+        :actions="actions"
+        @action-done="(action, result) => emit('actionDone', action, result)"
+        @select="(row) => emit('select', row)"
+      />
+      <div v-else class="space-y-3 p-4" aria-busy="true">
+        <Skeleton height="1.25rem" width="40%" />
+        <Skeleton height="8rem" />
+        <Skeleton height="1.25rem" width="70%" />
+      </div>
+    </div>
+  </section>
+</template>
