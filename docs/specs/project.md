@@ -642,8 +642,14 @@ stream/health UI, so "disconnected" is never reasonless.
   `theme`; clamped to 1..1000), `pause` and `resume`. The panel sends `pause` when
   xterm has more than ~512 KiB of unparsed output and `resume` once it drains, and
   `plugin.ServeTerminal`/`plugin.TerminalBridge` stop reading the upstream while
-  paused, so a flood back-pressures the PTY instead of the browser heap. Terminal
-  handlers should use these helpers rather than hand-rolled copy loops.
+  paused, so a flood back-pressures the PTY instead of the browser heap. Control
+  frames are applied the moment they are read; keystrokes go to the upstream
+  through a separate writer with a bounded queue (4 MiB, beyond which the stream
+  ends), and resizes run on their own goroutine with only the latest size kept. An
+  upstream that echoes input therefore cannot block a `resume` behind a keystroke.
+  Terminal handlers should use these helpers rather than hand-rolled copy loops.
+  The panel never pauses before its terminal is attached, and a stream that ends
+  mid-rune is flushed as U+FFFD.
 - **Concurrency:** plugin structs are stateless singletons; all mutable
   per-connection state lives in the `Session`, and lazily-opened sub-clients (SFTP
   over an existing SSH client) are mutex-guarded.
