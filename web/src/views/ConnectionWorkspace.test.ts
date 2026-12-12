@@ -6,6 +6,7 @@ import { createPinia, setActivePinia } from "pinia";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { installFetch } from "../test/fetchMock";
 import { channelKey } from "../api/dataSource";
+import { useOpenTransactionsStore } from "../stores/openTransactions";
 import { useWorkspaceStore } from "../stores/workspace";
 import { useConnectionsStore } from "../stores/connections";
 import { useConnectionStatusStore } from "../stores/connectionStatus";
@@ -221,6 +222,48 @@ describe("ConnectionWorkspace", () => {
     await wrapper.get('[data-test="known"]').trigger("click");
     const opened = ws.view("c1").views.find((v) => v.kind === "detail");
     expect(opened?.ref?.kind).toBe("container");
+  });
+
+  it("asks before disconnecting with an open transaction", async () => {
+    const ws = useWorkspaceStore();
+    ws.setConnected("c1", true);
+    useOpenTransactionsStore().set("c1", "tab-1", true);
+
+    const wrapper = mount(ConnectionWorkspace, {
+      props: { id: "c1" },
+      global: {
+        plugins: [router()],
+        stubs: {
+          AppIcon: true,
+          DetailView: true,
+          ResourceTree: true,
+          TablePanel: TablePanelStub,
+        },
+      },
+    });
+    await flushPromises();
+    const confirm = (
+      wrapper.vm as unknown as {
+        $confirm: { require: (options: { reject?: () => void }) => void };
+      }
+    ).$confirm;
+    const prompt = vi
+      .spyOn(confirm, "require")
+      .mockImplementation((options) => options.reject?.());
+
+    await wrapper
+      .findAll("button")
+      .find((candidate) => candidate.text().includes("Disconnect"))!
+      .trigger("click");
+    await flushPromises();
+
+    expect(prompt).toHaveBeenCalledWith(
+      expect.objectContaining({
+        header: "Disconnect with an open transaction?",
+      }),
+    );
+    expect(ws.isConnected("c1")).toBe(true);
+    prompt.mockRestore();
   });
 
   it("closes the backend plugin session when disconnecting", async () => {

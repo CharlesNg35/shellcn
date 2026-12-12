@@ -227,6 +227,7 @@ import TerminalPanel from "./TerminalPanel.vue";
 import LogStreamPanel from "./LogStreamPanel.vue";
 import MetricsPanel from "./MetricsPanel.vue";
 import CodeEditorPanel from "./CodeEditorPanel.vue";
+import { useOpenTransactionsStore } from "@/stores/openTransactions";
 import QueryEditorPanel from "./QueryEditorPanel.vue";
 import RemoteDesktopPanel from "./RemoteDesktopPanel.vue";
 import StreamStatusBar from "./StreamStatusBar.vue";
@@ -2513,6 +2514,56 @@ describe("streaming stub panels", () => {
     w.unmount();
   });
 
+  it("asks before Reload in the conflict bar discards edits", async () => {
+    vi.unstubAllGlobals();
+    vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+    let loads = 0;
+    installFetch((_url, init) => {
+      if (init?.method === "POST") {
+        return { status: 409, body: { error: "conflict: changed" } };
+      }
+      loads += 1;
+      return { body: "name: theirs\n" };
+    });
+    mockCodeMirror.value = "name: mine\n";
+    const w = mount(CodeEditorPanel, {
+      props: {
+        connectionId: "c1",
+        source: { routeId: "kubernetes.resource.yaml" },
+        config: {
+          language: "yaml",
+          saveRouteId: "kubernetes.resource.apply",
+          saveMethod: "POST",
+          originalKey: "original",
+        },
+      },
+    });
+    await flushPromises();
+    mockCodeMirror.onChange?.("name: mine\n");
+    await flushPromises();
+    const button = (label: string) =>
+      w.findAll("button").find((b) => b.text().includes(label))!;
+    await button("Save").trigger("click");
+    await flushPromises();
+    const confirmService = (
+      w.vm as unknown as {
+        $confirm: { require: (options: { reject?: () => void }) => void };
+      }
+    ).$confirm;
+    const prompt = vi
+      .spyOn(confirmService, "require")
+      .mockImplementation((options) => options.reject?.());
+
+    await button("Reload").trigger("click");
+    await flushPromises();
+
+    expect(prompt).toHaveBeenCalledOnce();
+    expect(loads).toBe(1);
+    expect(w.find('[data-test="save-conflict"]').exists()).toBe(true);
+    prompt.mockRestore();
+    w.unmount();
+  });
+
   it("keeps unsaved edits when the same resource's row refreshes", async () => {
     vi.unstubAllGlobals();
     vi.stubGlobal("ResizeObserver", FakeResizeObserver);
@@ -2971,5 +3022,82 @@ describe("query editor results", () => {
     expect(w.findAll('[data-test="query-cell-null"]')).toHaveLength(1);
     expect(w.text()).toContain("9007199254740993");
     w.unmount();
+  });
+
+  it("stops running when the stream drops before the answer", async () => {
+    mockCodeMirror.value = "select pg_sleep(10)";
+    const w = mount(QueryEditorPanel, { props: sqlProps });
+    await flushPromises();
+    const ws = FakeWS.instances[0];
+    ws.emit("open");
+    await runQuery(w, ws);
+    expect(w.findAll("button").some((b) => b.text().includes("Cancel"))).toBe(
+      true,
+    );
+
+    ws.emit("close", { code: 1006 });
+    await flushPromises();
+
+    expect(w.findAll("button").some((b) => b.text().includes("Cancel"))).toBe(
+      false,
+    );
+    expect(w.text()).toContain("connection to the database was lost");
+    w.unmount();
+  });
+
+  it("flags an open transaction and says when it was lost", async () => {
+    mockCodeMirror.value = "begin; update t set a = 1";
+    const w = mount(QueryEditorPanel, { props: sqlProps });
+    await flushPromises();
+    const ws = FakeWS.instances[0];
+    ws.emit("open");
+    const { requestId } = await runQuery(w, ws);
+    ws.emit("message", {
+      data: JSON.stringify({
+        requestId,
+        columns: [],
+        rows: [],
+        commandTag: "UPDATE 1",
+        inTransaction: true,
+      }),
+    });
+    await flushPromises();
+    expect(w.find('[data-test="query-open-transaction"]').exists()).toBe(true);
+    expect(useOpenTransactionsStore().has("c1")).toBe(true);
+
+    ws.emit("close", { code: 1006 });
+    await flushPromises();
+    expect(w.find('[data-test="query-open-transaction"]').exists()).toBe(false);
+    expect(w.text()).toContain("open transaction was rolled back");
+    expect(useOpenTransactionsStore().has("c1")).toBe(false);
+    w.unmount();
+  });
+
+  it("warns when a tab with an open transaction closes", async () => {
+    mockCodeMirror.value = "begin";
+    const w = mount(QueryEditorPanel, { props: sqlProps });
+    await flushPromises();
+    const ws = FakeWS.instances[0];
+    ws.emit("open");
+    const { requestId } = await runQuery(w, ws);
+    ws.emit("message", {
+      data: JSON.stringify({ requestId, columns: [], rows: [], inTransaction: true }),
+    });
+    await flushPromises();
+    const toast = (
+      w.vm as unknown as { $toast: { add: (message: unknown) => void } }
+    ).$toast;
+    const added = vi.spyOn(toast, "add");
+
+    w.unmount();
+
+    expect(added).toHaveBeenCalledWith(
+      expect.objectContaining({
+        severity: "warn",
+        summary: "Open transaction rolled back",
+      }),
+    );
+    expect(useOpenTransactionsStore().has("c1")).toBe(false);
+    added.mockRestore();
   });
 });
