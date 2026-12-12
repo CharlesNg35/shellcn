@@ -262,4 +262,26 @@ INSERT INTO %[1]s VALUES
 			t.Fatal("server accepted a write in read-only mode")
 		}
 	})
+
+	t.Run("closing the session closes the editor connection", func(t *testing.T) {
+		closing := connectIntegration(ctx, t, cfg, nil)
+		id := firstCell(mustRun(t, openEditor(ctx, t, closing, ""), "SELECT CONNECTION_ID()"))
+		if err := closing.Close(); err != nil {
+			t.Fatal(err)
+		}
+		deadline := time.Now().Add(3 * time.Second)
+		for {
+			var n int
+			if err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE ID = ?", fmt.Sprint(id)).Scan(&n); err != nil {
+				t.Fatal(err)
+			}
+			if n == 0 {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("editor connection %v outlived its session", id)
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+	})
 }

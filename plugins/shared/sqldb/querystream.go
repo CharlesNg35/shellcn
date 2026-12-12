@@ -26,6 +26,28 @@ type QueryConn interface {
 	Close() error
 }
 
+// ReadOnlyScope is implemented by connections that can run a request inside a
+// read-only transaction. In read-only mode every request is wrapped in one, so
+// a write the classifier misses still fails on the server, and the session's
+// read-only defaults cannot be switched off for later requests.
+type ReadOnlyScope interface {
+	BeginReadOnly(ctx context.Context) error
+	EndReadOnly() error
+}
+
+// onceConn makes Close idempotent: the stream and a closing session may both
+// close the same pinned connection.
+type onceConn struct {
+	QueryConn
+	once sync.Once
+	err  error
+}
+
+func (c *onceConn) Close() error {
+	c.once.Do(func() { c.err = c.QueryConn.Close() })
+	return c.err
+}
+
 // QueryStream serves a query-editor WebSocket: each frame is a QueryRequest,
 // answered by one result or error frame carrying the same requestId.
 type QueryStream struct {
@@ -64,9 +86,20 @@ var ErrNeedsConfirmation = errors.New("statement requires confirmation")
 
 func (q QueryStream) Serve(rc *plugin.RequestContext, client plugin.ClientStream) error {
 	var conn QueryConn
-	defer func() {
+	release := func() {
 		if conn != nil {
+			q.Requests.detach(conn)
 			_ = conn.Close()
+			conn = nil
+		}
+	}
+	defer release()
+	sessionDone := q.Requests.done()
+	go func() {
+		select {
+		case <-sessionDone:
+			_ = client.Close()
+		case <-client.Context().Done():
 		}
 	}()
 	dec := json.NewDecoder(client)
@@ -74,7 +107,7 @@ func (q QueryStream) Serve(rc *plugin.RequestContext, client plugin.ClientStream
 	for {
 		var req QueryRequest
 		if err := dec.Decode(&req); err != nil {
-			if client.Context().Err() != nil || errors.Is(err, io.EOF) {
+			if client.Context().Err() != nil || errors.Is(err, io.EOF) || isClosed(sessionDone) {
 				return nil
 			}
 			if err := enc.Encode(QueryErrorFrame{Error: "Invalid query request."}); err != nil {
@@ -87,11 +120,10 @@ func (q QueryStream) Serve(rc *plugin.RequestContext, client plugin.ClientStream
 		}
 		statements := SplitStatements(q.Syntax, req.Query)
 		if conn != nil && conn.Broken() {
-			_ = conn.Close()
-			conn = nil
+			release()
 		}
 		if conn == nil && len(statements) > 0 && q.Open != nil {
-			opened, err := q.Open(client.Context())
+			opened, err := q.open(client.Context())
 			if err != nil {
 				if err := enc.Encode(QueryErrorFrame{RequestID: req.RequestID, Error: err.Error()}); err != nil {
 					return err
@@ -123,6 +155,35 @@ func (q QueryStream) Serve(rc *plugin.RequestContext, client plugin.ClientStream
 	}
 }
 
+// open connects and registers the connection with the session, which closes
+// it when the session ends; a closed session refuses new connections.
+func (q QueryStream) open(ctx context.Context) (QueryConn, error) {
+	if q.Requests.isClosed() {
+		return nil, errSessionClosed
+	}
+	opened, err := q.Open(ctx)
+	if err != nil {
+		return nil, err
+	}
+	conn := &onceConn{QueryConn: opened}
+	if err := q.Requests.attach(conn); err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+	return conn, nil
+}
+
+var errSessionClosed = fmt.Errorf("%w: the connection was closed; reconnect to run queries", plugin.ErrUnavailable)
+
+func isClosed(ch <-chan struct{}) bool {
+	select {
+	case <-ch:
+		return true
+	default:
+		return false
+	}
+}
+
 func (q QueryStream) errorFrame(requestID string, err error) QueryErrorFrame {
 	frame := QueryErrorFrame{RequestID: requestID, Error: err.Error()}
 	if errors.Is(err, ErrNeedsConfirmation) {
@@ -145,6 +206,18 @@ func (q QueryStream) execute(parent context.Context, conn QueryConn, req QueryRe
 	if q.ReadOnly && !StatementsReadOnly(q.Syntax, statements) {
 		return QueryResult{}, fmt.Errorf("%w: read-only mode blocks write statements", plugin.ErrForbidden)
 	}
+	scope, scoped := conn.(ReadOnlyScope)
+	if inner, ok := conn.(*onceConn); ok {
+		scope, scoped = inner.QueryConn.(ReadOnlyScope)
+	}
+	scoped = scoped && q.ReadOnly
+	if scoped {
+		for _, st := range statements {
+			if IsTransactionControl(q.Syntax, st) {
+				return QueryResult{}, fmt.Errorf("%w: read-only mode runs each request in its own read-only transaction; transaction control is not available", plugin.ErrForbidden)
+			}
+		}
+	}
 	if q.RequireConfirm && !req.Confirm && StatementsNeedConfirmation(q.Syntax, statements) {
 		return QueryResult{}, ErrNeedsConfirmation
 	}
@@ -165,6 +238,12 @@ func (q QueryStream) execute(parent context.Context, conn QueryConn, req QueryRe
 	if q.Requests != nil {
 		q.Requests.Track(req.RequestID, stop)
 		defer q.Requests.Untrack(req.RequestID)
+	}
+	if scoped {
+		if err := scope.BeginReadOnly(ctx); err != nil {
+			return QueryResult{RequestID: req.RequestID}, err
+		}
+		defer func() { _ = scope.EndReadOnly() }()
 	}
 	results := make([]StatementResult, 0, len(statements))
 	for i, st := range statements {
@@ -209,15 +288,79 @@ func queryAuditResult(err error) plugin.AuditResult {
 	}
 }
 
-// RequestRegistry tracks running query requests so a cancel can target one
-// request instead of every query of the connection.
+// RequestRegistry is a session's view of its query editors: it tracks running
+// requests, so a cancel can target one request instead of every query of the
+// connection, and the pinned connections, so closing the session ends them.
 type RequestRegistry struct {
 	mu      sync.Mutex
 	running map[string]func()
+	conns   map[QueryConn]struct{}
+	closed  chan struct{}
 }
 
 func NewRequestRegistry() *RequestRegistry {
-	return &RequestRegistry{running: map[string]func(){}}
+	return &RequestRegistry{running: map[string]func(){}, conns: map[QueryConn]struct{}{}, closed: make(chan struct{})}
+}
+
+// Close cancels every running request, closes every pinned connection and
+// refuses new ones. A session calls it from its own Close.
+func (r *RequestRegistry) Close() {
+	r.mu.Lock()
+	if isClosed(r.closed) {
+		r.mu.Unlock()
+		return
+	}
+	close(r.closed)
+	fns := make([]func(), 0, len(r.running))
+	for id, fn := range r.running {
+		fns = append(fns, fn)
+		delete(r.running, id)
+	}
+	conns := make([]QueryConn, 0, len(r.conns))
+	for c := range r.conns {
+		conns = append(conns, c)
+		delete(r.conns, c)
+	}
+	r.mu.Unlock()
+	for _, fn := range fns {
+		fn()
+	}
+	for _, c := range conns {
+		_ = c.Close()
+	}
+}
+
+func (r *RequestRegistry) done() <-chan struct{} {
+	if r == nil {
+		return nil
+	}
+	return r.closed
+}
+
+func (r *RequestRegistry) isClosed() bool {
+	return r != nil && isClosed(r.closed)
+}
+
+func (r *RequestRegistry) attach(c QueryConn) error {
+	if r == nil {
+		return nil
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if isClosed(r.closed) {
+		return errSessionClosed
+	}
+	r.conns[c] = struct{}{}
+	return nil
+}
+
+func (r *RequestRegistry) detach(c QueryConn) {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	delete(r.conns, c)
+	r.mu.Unlock()
 }
 
 func (r *RequestRegistry) Track(id string, cancel func()) {
@@ -232,24 +375,19 @@ func (r *RequestRegistry) Untrack(id string) {
 	r.mu.Unlock()
 }
 
-// Cancel stops the identified request, or every request when id is empty.
+// Cancel stops the identified request. An empty id matches nothing.
 func (r *RequestRegistry) Cancel(id string) bool {
-	r.mu.Lock()
-	var fns []func()
 	if id == "" {
-		for key, fn := range r.running {
-			fns = append(fns, fn)
-			delete(r.running, key)
-		}
-	} else if fn, ok := r.running[id]; ok {
-		fns = append(fns, fn)
-		delete(r.running, id)
+		return false
 	}
+	r.mu.Lock()
+	fn, ok := r.running[id]
+	delete(r.running, id)
 	r.mu.Unlock()
-	for _, fn := range fns {
+	if ok {
 		fn()
 	}
-	return len(fns) > 0
+	return ok
 }
 
 // CancelRequest is the body of a query cancel route.
@@ -267,6 +405,9 @@ func CancelHandler(registry func(*plugin.RequestContext) (*RequestRegistry, erro
 		var body CancelRequest
 		if err := rc.Bind(&body); err != nil {
 			return nil, err
+		}
+		if body.RequestID == "" {
+			return nil, fmt.Errorf("%w: requestId is required", plugin.ErrInvalidInput)
 		}
 		return map[string]bool{"ok": reg.Cancel(body.RequestID)}, nil
 	}

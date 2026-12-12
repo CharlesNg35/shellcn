@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"strings"
 	"sync"
@@ -38,11 +39,41 @@ func (c *fakeConn) Run(ctx context.Context, statement string, limit int) (Statem
 }
 
 func (c *fakeConn) Broken() bool { return false }
-func (c *fakeConn) Close() error { c.closed = true; return nil }
+
+func (c *fakeConn) Close() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.closed = true
+	return nil
+}
+
+func (c *fakeConn) isClosed() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.closed
+}
+
+// scopedConn supports read-only request scopes, like the PostgreSQL conn.
+type scopedConn struct{ fakeConn }
+
+func (c *scopedConn) BeginReadOnly(context.Context) error {
+	c.mu.Lock()
+	c.ran = append(c.ran, "BEGIN READ ONLY")
+	c.mu.Unlock()
+	return nil
+}
+
+func (c *scopedConn) EndReadOnly() error {
+	c.mu.Lock()
+	c.ran = append(c.ran, "ROLLBACK")
+	c.mu.Unlock()
+	return nil
+}
 
 // pipeClient feeds request frames to the stream and collects response frames.
 type pipeClient struct {
 	io.Reader
+	in     *io.PipeReader
 	w      *io.PipeWriter
 	out    *io.PipeReader
 	ctx    context.Context
@@ -55,17 +86,23 @@ func newPipeClient(t *testing.T) (*pipeClient, *io.PipeWriter, *bufio.Scanner) {
 	outR, outW := io.Pipe()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	c := &pipeClient{Reader: inR, w: outW, out: outR, ctx: ctx, closer: cancel}
+	c := &pipeClient{Reader: inR, in: inR, w: outW, out: outR, ctx: ctx, closer: cancel}
 	return c, inW, bufio.NewScanner(outR)
 }
 
 func (c *pipeClient) Write(p []byte) (int, error) { return c.w.Write(p) }
-func (c *pipeClient) Close() error                { c.closer(); return nil }
+func (c *pipeClient) Close() error                { c.closer(); return c.in.Close() }
 func (c *pipeClient) Context() context.Context    { return c.ctx }
 
 func serveFake(t *testing.T, q QueryStream) (*fakeConn, *io.PipeWriter, *bufio.Scanner, *int) {
 	t.Helper()
 	conn := &fakeConn{}
+	in, out, opens, _ := serveConn(t, q, conn)
+	return conn, in, out, opens
+}
+
+func serveConn(t *testing.T, q QueryStream, conn QueryConn) (*io.PipeWriter, *bufio.Scanner, *int, <-chan struct{}) {
+	t.Helper()
 	opens := 0
 	q.Open = func(context.Context) (QueryConn, error) { opens++; return conn, nil }
 	client, in, out := newPipeClient(t)
@@ -73,7 +110,7 @@ func serveFake(t *testing.T, q QueryStream) (*fakeConn, *io.PipeWriter, *bufio.S
 	done := make(chan struct{})
 	go func() { _ = q.Serve(rc, client); close(done) }()
 	t.Cleanup(func() { _ = in.Close(); <-done })
-	return conn, in, out, &opens
+	return in, out, &opens, done
 }
 
 func send(t *testing.T, in *io.PipeWriter, out *bufio.Scanner, req QueryRequest) map[string]any {
@@ -161,5 +198,84 @@ func TestQueryStreamCancelsOnlyTheIdentifiedRequest(t *testing.T) {
 	}
 	if other {
 		t.Fatal("cancel leaked into another tab's request")
+	}
+}
+
+func TestQueryStreamRunsReadOnlyRequestsInAReadOnlyTransaction(t *testing.T) {
+	conn := &scopedConn{}
+	in, out, _, _ := serveConn(t, QueryStream{Syntax: PostgresSyntax, ReadOnly: true}, conn)
+	frame := send(t, in, out, QueryRequest{Query: "SELECT 1; SELECT 2", RequestID: "a"})
+	if frame["error"] != nil {
+		t.Fatalf("frame = %#v", frame)
+	}
+	frame = send(t, in, out, QueryRequest{Query: "SELECT boom", RequestID: "b"})
+	if frame["error"] == nil {
+		t.Fatalf("frame = %#v", frame)
+	}
+	frame = send(t, in, out, QueryRequest{Query: "COMMIT; SELECT 3", RequestID: "c"})
+	if !strings.Contains(fmt.Sprint(frame["error"]), "transaction") {
+		t.Fatalf("transaction control in read-only mode: frame = %#v", frame)
+	}
+	want := "BEGIN READ ONLY|SELECT 1|SELECT 2|ROLLBACK|BEGIN READ ONLY|SELECT boom|ROLLBACK"
+	if got := strings.Join(conn.ran, "|"); got != want {
+		t.Fatalf("ran %q\nwant %q", got, want)
+	}
+}
+
+func TestQueryStreamWritableModeHasNoReadOnlyScope(t *testing.T) {
+	conn := &scopedConn{}
+	in, out, _, _ := serveConn(t, QueryStream{Syntax: PostgresSyntax}, conn)
+	send(t, in, out, QueryRequest{Query: "BEGIN; SELECT 1", RequestID: "a"})
+	if got := strings.Join(conn.ran, "|"); got != "BEGIN|SELECT 1" {
+		t.Fatalf("ran %q", got)
+	}
+}
+
+func TestSessionCloseEndsPinnedConnectionsAndStreams(t *testing.T) {
+	reg := NewRequestRegistry()
+	conn := &fakeConn{}
+	in, out, _, done := serveConn(t, QueryStream{Syntax: PostgresSyntax, Requests: reg}, conn)
+	send(t, in, out, QueryRequest{Query: "SELECT 1", RequestID: "a"})
+	reg.Close()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("query stream kept running after the session closed")
+	}
+	if !conn.isClosed() {
+		t.Fatal("pinned connection outlived the session")
+	}
+}
+
+func TestClosedSessionRefusesNewPinnedConnections(t *testing.T) {
+	reg := NewRequestRegistry()
+	reg.Close()
+	conn := &fakeConn{}
+	in, out, _, _ := serveConn(t, QueryStream{Syntax: PostgresSyntax, Requests: reg}, conn)
+	raw, _ := json.Marshal(QueryRequest{Query: "SELECT 1", RequestID: "a"})
+	_, _ = in.Write(append(raw, '\n'))
+	if out.Scan() {
+		var frame map[string]any
+		_ = json.Unmarshal(out.Bytes(), &frame)
+		if frame["error"] == nil {
+			t.Fatalf("closed session ran a query: %#v", frame)
+		}
+	}
+	if len(conn.ran) != 0 {
+		t.Fatalf("closed session ran %v", conn.ran)
+	}
+}
+
+func TestCancelRequiresARequestID(t *testing.T) {
+	reg := NewRequestRegistry()
+	cancelled := false
+	reg.Track("a", func() { cancelled = true })
+	if reg.Cancel("") || cancelled {
+		t.Fatal("an empty request id cancelled running requests")
+	}
+	handler := CancelHandler(func(*plugin.RequestContext) (*RequestRegistry, error) { return reg, nil })
+	rc := plugin.NewRequestContext(context.Background(), plugin.User{}, nil, nil, nil, []byte(`{}`))
+	if _, err := handler(rc); !errors.Is(err, plugin.ErrInvalidInput) || cancelled {
+		t.Fatalf("cancel without id: err = %v cancelled = %v", err, cancelled)
 	}
 }

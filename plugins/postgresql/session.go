@@ -140,7 +140,7 @@ func (s *Session) connConfig(database string) (*pgx.ConnConfig, error) {
 }
 
 func (s *Session) Close() error {
-	s.requests.Cancel("")
+	s.requests.Close()
 	s.mu.Lock()
 	pools := s.pools
 	s.pools = map[string]*pgxpool.Pool{}

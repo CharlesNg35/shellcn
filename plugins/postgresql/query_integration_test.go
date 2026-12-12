@@ -246,4 +246,62 @@ INSERT INTO public.%[1]s VALUES
 			t.Fatalf("server accepted a write in read-only mode: %v", err)
 		}
 	})
+
+	t.Run("read-only mode cannot be switched off from inside the session", func(t *testing.T) {
+		flip, purge := "it_flip_"+suffix, "it_purge_"+suffix
+		mustRun(t, openEditor(ctx, t, s), fmt.Sprintf(`CREATE FUNCTION public.%s() RETURNS text LANGUAGE sql AS $$ SELECT set_config('default_transaction_read_only', 'off', false) $$;
+CREATE FUNCTION public.%s() RETURNS bigint LANGUAGE sql AS $$ WITH d AS (DELETE FROM public.%s RETURNING 1) SELECT count(*) FROM d $$;`, flip, purge, table))
+		t.Cleanup(func() {
+			pool, _ := s.poolFor(context.Background(), "")
+			_, _ = pool.Exec(context.Background(), fmt.Sprintf("DROP FUNCTION IF EXISTS public.%s(); DROP FUNCTION IF EXISTS public.%s()", flip, purge))
+		})
+		before := fmt.Sprint(firstCell(mustRun(t, openEditor(ctx, t, s), "SELECT count(*) FROM public."+table)))
+		ro := connectIntegration(ctx, t, cfg, map[string]any{"read_only": true})
+		editor := openEditor(ctx, t, ro)
+		for _, quoted := range []string{
+			`SELECT "set_config"('default_transaction_read_only', 'off', false)`,
+			`SELECT pg_catalog."pg_terminate_backend"(0)`,
+		} {
+			if frame := editor.Request(sqldb.QueryRequest{Query: quoted}); !strings.Contains(fmt.Sprint(frame["error"]), "read-only") {
+				t.Fatalf("%s: frame = %#v", quoted, frame)
+			}
+		}
+		editor.Request(sqldb.QueryRequest{Query: "SELECT public." + flip + "()"})
+		frame := editor.Request(sqldb.QueryRequest{Query: "SELECT public." + purge + "()"})
+		if !strings.Contains(fmt.Sprint(frame["error"]), "read-only transaction") {
+			t.Fatalf("a function wrote after flipping the session default: %#v", frame)
+		}
+		if frame := editor.Request(sqldb.QueryRequest{Query: "BEGIN"}); !strings.Contains(fmt.Sprint(frame["error"]), "transaction control") {
+			t.Fatalf("BEGIN in read-only mode: %#v", frame)
+		}
+		if n := firstCell(mustRun(t, openEditor(ctx, t, s), "SELECT count(*) FROM public."+table)); fmt.Sprint(n) != before {
+			t.Fatalf("rows left = %v, want %s", n, before)
+		}
+	})
+
+	t.Run("closing the session closes the editor connection", func(t *testing.T) {
+		closing := connectIntegration(ctx, t, cfg, nil)
+		pid := firstCell(mustRun(t, openEditor(ctx, t, closing), "SELECT pg_backend_pid()"))
+		if err := closing.Close(); err != nil {
+			t.Fatal(err)
+		}
+		pool, err := s.poolFor(ctx, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		deadline := time.Now().Add(3 * time.Second)
+		for {
+			var n int
+			if err := pool.QueryRow(ctx, "SELECT count(*) FROM pg_stat_activity WHERE pid = $1", pid).Scan(&n); err != nil {
+				t.Fatal(err)
+			}
+			if n == 0 {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("editor connection %v outlived its session", pid)
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+	})
 }
