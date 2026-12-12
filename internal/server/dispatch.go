@@ -709,12 +709,14 @@ func (s *Server) serveStream(w http.ResponseWriter, r *http.Request, res resolve
 	streamCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	// noVNC streams raw RFB bytes over the negotiated "binary" subprotocol;
-	// terminal/log/query streams stay on text frames.
-	msgType := websocket.MessageText
+	// terminal/log/query streams stay on text frames, which must be valid UTF-8.
+	var wire net.Conn
 	if c.Subprotocol() == "binary" {
-		msgType = websocket.MessageBinary
+		wire = websocket.NetConn(streamCtx, c, websocket.MessageBinary)
+	} else {
+		wire = newUTF8FrameConn(websocket.NetConn(streamCtx, c, websocket.MessageText))
 	}
-	conn := newActiveConn(websocket.NetConn(streamCtx, c, msgType))
+	conn := newActiveConn(wire)
 	if keepAlive := s.streamKeepAlivePolicy(res); keepAlive.enabled {
 		if keepAlive.controlReader {
 			go discardWebSocketReads(streamCtx, c, cancel)
