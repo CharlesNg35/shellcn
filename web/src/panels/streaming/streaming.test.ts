@@ -6,6 +6,7 @@ import { createPinia, setActivePinia } from "pinia";
 import PrimeVue from "primevue/config";
 import Dialog from "primevue/dialog";
 import { installFetch } from "@/test/fetchMock";
+import { useConnectionStatusStore } from "@/stores/connectionStatus";
 import { primeVuePassthrough } from "@/primevue/preset";
 import { cleanupConnection } from "@/stores/connectionCleanup";
 import { useStreamChannelsStore } from "@/stores/streamChannels";
@@ -1643,6 +1644,72 @@ describe("streaming stub panels", () => {
 
     expect(streamSockets()).toHaveLength(2);
     expect(streamSockets()[0].closed).toBe(true);
+    w.unmount();
+  });
+
+  it("stays connecting during a forced reconnect despite an old connection failure", async () => {
+    const ticketResolvers: ((ticket: string) => void)[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = typeof input === "string" ? input : input.toString();
+        if (url.includes("/tickets")) {
+          const ticket = await new Promise<string>((resolve) =>
+            ticketResolvers.push(resolve),
+          );
+          return new Response(JSON.stringify({ ticket }), {
+            status: 201,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        return new Response(JSON.stringify({}), {
+          headers: { "Content-Type": "application/json" },
+        });
+      }),
+    );
+    const Host = defineComponent({
+      setup() {
+        const stream = useStream("c1", props.source, {});
+        return { reconnect: stream.reconnect, status: stream.status };
+      },
+      template:
+        '<button type="button" @click="reconnect">{{ status }}</button>',
+    });
+    const w = mount(Host, { global: { plugins: [pinia] } });
+    await nextTick();
+    ticketResolvers[0]("t1");
+    await flushPromises();
+    useConnectionStatusStore().failed("c1", "earlier dial failure");
+
+    await w.get("button").trigger("click");
+    await nextTick();
+    expect(w.get("button").text()).toBe("connecting");
+    ticketResolvers[1]("t2");
+    await flushPromises();
+    w.unmount();
+  });
+
+  it("reports the HTTP status of a refused ticket", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify({ error: "forbidden" }), {
+            status: 403,
+            headers: { "Content-Type": "application/json" },
+          }),
+      ),
+    );
+    const Host = defineComponent({
+      setup() {
+        const stream = useStream("c1", props.source, {});
+        return { status: stream.status, failure: stream.failureStatus };
+      },
+      template: "<p>{{ status }} {{ failure }}</p>",
+    });
+    const w = mount(Host, { global: { plugins: [pinia] } });
+    await flushPromises();
+    expect(w.get("p").text()).toBe("error 403");
     w.unmount();
   });
 

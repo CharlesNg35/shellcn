@@ -18,11 +18,24 @@ export function reconnectDelay(attempt: number, random = Math.random): number {
   return Math.round(base * (0.8 + random() * 0.4));
 }
 
+// A refused ticket (401, 403, 404, 422…) fails the same way on every retry; only
+// timeouts, rate limits, server errors and network failures may clear up.
+function isFinalHttpFailure(http: number | undefined): boolean {
+  return (
+    http !== undefined &&
+    http >= 400 &&
+    http < 500 &&
+    http !== 408 &&
+    http !== 429
+  );
+}
+
 export function isRetryableDrop(
   status: ChannelStatus,
   closeCode: number | undefined,
+  failureStatus?: number,
 ): boolean {
-  if (status === "error") return true;
+  if (status === "error") return !isFinalHttpFailure(failureStatus);
   return (
     status === "closed" &&
     closeCode !== undefined &&
@@ -35,6 +48,10 @@ export interface AutoReconnectOptions {
   closeCode: Ref<number | undefined>;
   reconnect: () => Promise<void>;
   enabled?: Ref<boolean>;
+  // HTTP status of the last failed ticket request, if that is why it failed.
+  failureStatus?: Ref<number | undefined>;
+  // True while the user's own reconnect runs; its transient states are not drops.
+  busy?: Ref<boolean>;
 }
 
 // Reconnects a dropped stream with exponential backoff and jitter. It waits
@@ -79,7 +96,12 @@ export function useAutoReconnect(options: AutoReconnectOptions) {
     } catch {
       /* treated like any failed attempt below */
     }
-    if (phase.value === "reconnecting" && isSettledFailure()) schedule();
+    if (phase.value === "reconnecting" && isSettledFailure()) retryOrStop();
+  }
+
+  function retryOrStop(): void {
+    if (isFinalHttpFailure(options.failureStatus?.value)) cancel();
+    else schedule();
   }
 
   function isSettledFailure(): boolean {
@@ -115,17 +137,21 @@ export function useAutoReconnect(options: AutoReconnectOptions) {
       cancel();
       return;
     }
-    if (status === "connecting") return;
+    if (status === "connecting" || options.busy?.value) return;
     // Once retrying, any failure backs off again: the server may still be
     // restarting and answer with an error close before it is back.
     if (phase.value === "reconnecting") {
-      schedule();
+      retryOrStop();
       return;
     }
     if (
       everOpen &&
       phase.value === "idle" &&
-      isRetryableDrop(status, options.closeCode.value)
+      isRetryableDrop(
+        status,
+        options.closeCode.value,
+        options.failureStatus?.value,
+      )
     ) {
       schedule();
     }

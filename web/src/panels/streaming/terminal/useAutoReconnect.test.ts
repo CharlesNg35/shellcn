@@ -12,14 +12,16 @@ import {
 function harness() {
   const status = ref<ChannelStatus>("connecting");
   const closeCode = ref<number | undefined>(undefined);
+  const failureStatus = ref<number | undefined>(undefined);
+  const busy = ref(false);
   const reconnect = vi.fn(async () => {
     status.value = "connecting";
   });
   const scope = effectScope();
   const api = scope.run(() =>
-    useAutoReconnect({ status, closeCode, reconnect }),
+    useAutoReconnect({ status, closeCode, failureStatus, busy, reconnect }),
   )!;
-  return { status, closeCode, reconnect, api, scope };
+  return { status, closeCode, failureStatus, busy, reconnect, api, scope };
 }
 
 async function drop(
@@ -53,6 +55,15 @@ describe("reconnect policy", () => {
     expect(isRetryableDrop("closed", 1000)).toBe(false);
     expect(isRetryableDrop("closed", 1011)).toBe(false);
     expect(isRetryableDrop("closed", undefined)).toBe(false);
+  });
+
+  it("gives up on ticket failures that a retry cannot fix", () => {
+    for (const http of [400, 401, 403, 404, 422]) {
+      expect(isRetryableDrop("error", undefined, http)).toBe(false);
+    }
+    for (const http of [0, 408, 429, 502, 503]) {
+      expect(isRetryableDrop("error", undefined, http)).toBe(true);
+    }
   });
 });
 
@@ -115,5 +126,43 @@ describe("useAutoReconnect", () => {
     h.scope.stop();
     await vi.advanceTimersByTimeAsync(60_000);
     expect(h.reconnect).not.toHaveBeenCalled();
+  });
+});
+
+describe("useAutoReconnect final failures", () => {
+  it("stops retrying when the ticket is refused", async () => {
+    const h = harness();
+    h.status.value = "open";
+    await nextTick();
+    await drop(h, 1006);
+    h.reconnect.mockImplementationOnce(async () => {
+      h.failureStatus.value = 403;
+      h.status.value = "error";
+    });
+    await vi.advanceTimersByTimeAsync(1000);
+    await nextTick();
+    expect(h.reconnect).toHaveBeenCalledTimes(1);
+    expect(h.api.phase.value).toBe("idle");
+    expect(h.api.secondsLeft.value).toBe(0);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(h.reconnect).toHaveBeenCalledTimes(1);
+    h.scope.stop();
+  });
+
+  it("shows no countdown while the user's own reconnect is in flight", async () => {
+    const h = harness();
+    h.status.value = "open";
+    await nextTick();
+    h.busy.value = true;
+    h.status.value = "error";
+    await nextTick();
+    expect(h.api.phase.value).toBe("idle");
+    h.status.value = "connecting";
+    await nextTick();
+    h.busy.value = false;
+    await nextTick();
+    expect(h.api.phase.value).toBe("idle");
+    expect(h.reconnect).not.toHaveBeenCalled();
+    h.scope.stop();
   });
 });

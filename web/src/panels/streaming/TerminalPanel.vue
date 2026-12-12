@@ -99,7 +99,7 @@ const showRecording = computed(
 );
 
 const output = new TerminalOutput(sendFlowSignal);
-const { status, error, closeCode, send, reconnect } = useStream(
+const { status, error, closeCode, failureStatus, send, reconnect } = useStream(
   props.connectionId,
   streamSource,
   { resource: props.resource, record: props.record },
@@ -159,6 +159,8 @@ const userReconnecting = ref(false);
 const auto = useAutoReconnect({
   status,
   closeCode,
+  failureStatus,
+  busy: userReconnecting,
   reconnect: reconnectStream,
 });
 const state = computed(() =>
