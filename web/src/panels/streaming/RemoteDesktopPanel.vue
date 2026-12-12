@@ -136,10 +136,14 @@ function evictRemote(): void {
   error.value = EVICTED_REASON;
 }
 
+// A recording counts as pinned: a background budget must never cut it short.
 function syncPresence(): void {
-  if (!budget.has(budgetKey)) return;
   budget.setVisible(budgetKey, budgetKey, active.value);
-  budget.setPinned(budgetKey, budgetKey, panel.pinned.value);
+  budget.setPinned(
+    budgetKey,
+    budgetKey,
+    panel.pinned.value || recorder.recording.value,
+  );
 }
 
 // Hidden desktops stop requesting frames unless a recording needs them.
@@ -151,7 +155,13 @@ watch([active, panel.pinned], () => {
   syncPresence();
   syncFramePause();
 });
-watch(() => recorder.recording.value, syncFramePause);
+watch(
+  () => recorder.recording.value,
+  () => {
+    syncPresence();
+    syncFramePause();
+  },
+);
 
 async function handleEngineStatus(
   run: number,
@@ -265,6 +275,7 @@ onUnmounted(() => {
   unregisterConnectionCleanup?.();
   unregisterConnectionCleanup = undefined;
   disconnectRemote();
+  budget.forget(budgetKey);
   recorder.dispose();
   loaded.value = false;
 });
