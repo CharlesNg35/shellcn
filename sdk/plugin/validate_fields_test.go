@@ -22,7 +22,7 @@ func TestPortablePattern(t *testing.T) {
 
 func TestValidateFieldRules(t *testing.T) {
 	var got []string
-	add := func(format string, args ...any) { got = append(got, format) }
+	add := func(format string, _ ...any) { got = append(got, format) }
 	validateFieldRules("config", "x", Field{Key: "x", Validators: []Validator{{Type: ValidatorRegex, Value: `(?i)x`}}}, add)
 	validateFieldRules("config", "y", Field{Key: "y", Validators: []Validator{{Type: ValidatorRegex, Value: 5}}}, add)
 	validateFieldRules("config", "z", Field{Key: "z", OptionValue: "id"}, add)
@@ -34,7 +34,7 @@ func TestValidateFieldRules(t *testing.T) {
 
 func TestValidateRejectsNonDestructiveCriticalRoute(t *testing.T) {
 	var got []string
-	add := func(format string, args ...any) { got = append(got, format) }
+	add := func(format string, _ ...any) { got = append(got, format) }
 	validateRoutes("p", []Route{{
 		ID: "p.x", Method: MethodPost, Permission: "p.x", Risk: RiskWrite, Critical: true,
 		Handle: func(*RequestContext) (any, error) { return nil, nil },
