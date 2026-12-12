@@ -1,15 +1,35 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
+import { ref } from "vue";
 import TaskProgressPanel from "./TaskProgressPanel.vue";
 import { nextAnimationFrame } from "../../test/animationFrame";
+import { phaseOf } from "./taskState";
+import { useVirtualLayout } from "@/test/virtualLayout";
+
+useVirtualLayout("log-viewport", 300);
 
 const mocks = vi.hoisted(() => ({
   runAction: vi.fn(),
+  reconnect: vi.fn(),
+  toast: vi.fn(),
   frame: undefined as ((data: string) => void) | undefined,
+  status: undefined as { value: string } | undefined,
 }));
 
 vi.mock("../../api/dataSource", () => ({
   runAction: mocks.runAction,
+}));
+
+vi.mock("../../composables/useConfirmAction", () => ({
+  useConfirmAction: () => ({
+    confirmDanger: (options: { accept: () => unknown }) => {
+      if (window.confirm("confirm")) void options.accept();
+    },
+  }),
+}));
+
+vi.mock("primevue/usetoast", () => ({
+  useToast: () => ({ add: mocks.toast }),
 }));
 
 vi.mock("../../composables/useStream", () => ({
@@ -20,60 +40,163 @@ vi.mock("../../composables/useStream", () => ({
     onFrame?: (data: string) => void,
   ) => {
     mocks.frame = onFrame;
-    return {
-      status: { value: "open" },
-      error: { value: null },
-      reconnect: vi.fn(),
-    };
+    const status = ref("open");
+    mocks.status = status;
+    return { status, error: ref(null), reconnect: mocks.reconnect };
   },
 }));
 
-describe("TaskProgressPanel", () => {
-  it("renders task frames and calls cancel/retry routes", async () => {
-    mocks.runAction.mockResolvedValue({});
-    const wrapper = mount(TaskProgressPanel, {
-      props: {
-        connectionId: "c1",
-        source: { routeId: "x.task", method: "WS" },
-        config: {
-          title: "Backup",
-          cancelRouteId: "x.task.cancel",
-          retryRouteId: "x.task.retry",
-        },
-        resource: { kind: "job", name: "backup", uid: "job/backup" },
+const resource = { kind: "job", name: "backup", uid: "job/backup" };
+
+function mountPanel() {
+  return mount(TaskProgressPanel, {
+    props: {
+      connectionId: "c1",
+      source: { routeId: "x.task", method: "WS" },
+      config: {
+        title: "Backup",
+        cancelRouteId: "x.task.cancel",
+        retryRouteId: "x.task.retry",
       },
-      global: { stubs: { AppIcon: true, StreamStatusBar: true } },
-    });
+      resource,
+    },
+    global: { stubs: { StreamStatusBar: true } },
+  });
+}
 
-    mocks.frame?.(
-      JSON.stringify({ status: "Running", percent: 42, line: "copying data" }),
+async function send(...frames: unknown[]): Promise<void> {
+  for (const frame of frames) {
+    mocks.frame?.(typeof frame === "string" ? frame : JSON.stringify(frame));
+  }
+  await nextAnimationFrame();
+  await flushPromises();
+}
+
+function toasts(): { severity: string; summary: string; detail?: string }[] {
+  return mocks.toast.mock.calls.map((call) => call[0]);
+}
+
+beforeEach(() => {
+  mocks.runAction.mockReset();
+  mocks.reconnect.mockReset();
+  mocks.toast.mockReset();
+  vi.stubGlobal(
+    "confirm",
+    vi.fn(() => true),
+  );
+});
+
+describe("TaskProgressPanel", () => {
+  it("renders status, determinate progress and output lines", async () => {
+    const w = mountPanel();
+    await send(
+      { status: "Copying", percent: 42, line: "copying data" },
+      "plain output",
     );
-    mocks.frame?.("plain output");
-    await nextAnimationFrame();
+    expect(w.get('[data-test="task-status"]').text()).toBe("Copying");
+    expect(w.text()).toContain("42%");
+    expect(w.text()).toContain("copying data");
+    expect(w.text()).toContain("plain output");
+    expect(w.find('[data-test="task-retry"]').exists()).toBe(false);
+    expect(w.find('[data-test="task-cancel"]').exists()).toBe(true);
+  });
+
+  it("confirms before cancelling and reports the outcome", async () => {
+    mocks.runAction.mockResolvedValue({});
+    const w = mountPanel();
+    await send({ status: "Running", progress: 10 });
+    await w.get('[data-test="task-cancel"]').trigger("click");
     await flushPromises();
-
-    expect(wrapper.text()).toContain("Backup");
-    expect(wrapper.text()).toContain("Running");
-    expect(wrapper.text()).toContain("copying data");
-    expect(wrapper.text()).toContain("plain output");
-
-    await wrapper.get("button").trigger("click");
-    await wrapper.findAll("button")[1].trigger("click");
-    expect(mocks.runAction).toHaveBeenCalledWith(
-      "c1",
-      "x.task.retry",
-      { resource: { kind: "job", name: "backup", uid: "job/backup" } },
-      {},
-      {},
-      "POST",
-    );
+    expect(window.confirm).toHaveBeenCalled();
     expect(mocks.runAction).toHaveBeenCalledWith(
       "c1",
       "x.task.cancel",
-      { resource: { kind: "job", name: "backup", uid: "job/backup" } },
+      { resource },
       {},
       {},
       "POST",
     );
+    expect(toasts().map((t) => t.summary)).toContain("Cancellation requested");
+  });
+
+  it("does nothing when the cancel confirmation is declined", async () => {
+    vi.stubGlobal(
+      "confirm",
+      vi.fn(() => false),
+    );
+    const w = mountPanel();
+    await w.get('[data-test="task-cancel"]').trigger("click");
+    await flushPromises();
+    expect(mocks.runAction).not.toHaveBeenCalled();
+  });
+
+  it("toasts a failed cancel instead of throwing", async () => {
+    mocks.runAction.mockRejectedValue(new Error("task already finished"));
+    const w = mountPanel();
+    await w.get('[data-test="task-cancel"]').trigger("click");
+    await flushPromises();
+    expect(toasts()).toContainEqual(
+      expect.objectContaining({
+        severity: "error",
+        summary: "Could not cancel the task",
+        detail: "task already finished",
+      }),
+    );
+  });
+
+  it("finishes on a success status: full bar, no cancel, one toast", async () => {
+    const w = mountPanel();
+    await send({ status: "running", percent: 90 }, { status: "done" });
+    await send({ line: "late line" });
+    expect(w.get('[data-test="task-status"]').text()).toBe("Completed");
+    expect(w.get('[data-test="task-outcome"]').text()).toContain("completed");
+    expect(w.text()).toContain("100%");
+    expect(w.find('[data-test="task-cancel"]').exists()).toBe(false);
+    expect(w.find('[data-test="task-retry"]').exists()).toBe(false);
+    expect(toasts().filter((t) => t.severity === "success")).toHaveLength(1);
+  });
+
+  it("shows a failure with its error and offers retry, which restarts the stream", async () => {
+    mocks.runAction.mockResolvedValue({});
+    const w = mountPanel();
+    await send({ error: "disk full" });
+    expect(w.get('[data-test="task-status"]').text()).toBe("Failed");
+    expect(w.get('[data-test="task-outcome"]').text()).toContain("disk full");
+    expect(toasts()).toContainEqual(
+      expect.objectContaining({ severity: "error", summary: "Backup failed" }),
+    );
+
+    await w.get('[data-test="task-retry"]').trigger("click");
+    await flushPromises();
+    expect(mocks.runAction).toHaveBeenCalledWith(
+      "c1",
+      "x.task.retry",
+      { resource },
+      {},
+      {},
+      "POST",
+    );
+    expect(mocks.reconnect).toHaveBeenCalledTimes(1);
+    expect(w.get('[data-test="task-status"]').text()).toBe("Running");
+    expect(w.find('[data-test="task-outcome"]').exists()).toBe(false);
+  });
+
+  it("marks a stream that closes without a final status as ended", async () => {
+    const w = mountPanel();
+    await send({ status: "running" });
+    mocks.status!.value = "closed";
+    await flushPromises();
+    expect(w.get('[data-test="task-status"]').text()).toBe("Stream ended");
+    expect(w.find('[data-test="task-cancel"]').exists()).toBe(false);
+    expect(w.find('[data-test="task-retry"]').exists()).toBe(true);
+  });
+
+  it.each([
+    ["Succeeded", "succeeded"],
+    ["CANCELED", "cancelled"],
+    ["error", "failed"],
+    ["Pulling layers", "running"],
+  ])("maps status %s to %s", (status, phase) => {
+    expect(phaseOf(status)).toBe(phase);
   });
 });

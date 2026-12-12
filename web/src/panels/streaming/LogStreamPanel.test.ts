@@ -1,15 +1,7 @@
-import {
-  afterAll,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils";
-import { afterEach } from "vitest";
 import LogStreamPanel from "./LogStreamPanel.vue";
+import { useVirtualLayout } from "@/test/virtualLayout";
 import { nextAnimationFrame } from "@/test/animationFrame";
 
 import { ref } from "vue";
@@ -47,43 +39,7 @@ vi.mock("./logview/logDownload", async (importOriginal) => {
 });
 
 const VIEW_HEIGHT = 180;
-const rect = (height: number) =>
-  ({
-    width: 800,
-    height,
-    top: 0,
-    left: 0,
-    right: 800,
-    bottom: height,
-    x: 0,
-    y: 0,
-    toJSON() {},
-  }) as DOMRect;
-let restore: (() => void)[] = [];
-beforeAll(() => {
-  const spy = vi
-    .spyOn(HTMLElement.prototype, "getBoundingClientRect")
-    .mockImplementation(function (this: HTMLElement) {
-      return rect(this.dataset.test === "log-viewport" ? VIEW_HEIGHT : 18);
-    });
-  const height = function (this: HTMLElement) {
-    return this.dataset.test === "log-viewport" ? VIEW_HEIGHT : 18;
-  };
-  const saved = (["clientHeight", "offsetHeight"] as const).map((prop) => {
-    const original = Object.getOwnPropertyDescriptor(
-      HTMLElement.prototype,
-      prop,
-    );
-    Object.defineProperty(HTMLElement.prototype, prop, {
-      configurable: true,
-      get: height,
-    });
-    return () =>
-      original && Object.defineProperty(HTMLElement.prototype, prop, original);
-  });
-  restore = [() => spy.mockRestore(), ...saved];
-});
-afterAll(() => restore.forEach((fn) => fn()));
+useVirtualLayout("log-viewport", VIEW_HEIGHT);
 
 enableAutoUnmount(afterEach);
 beforeEach(() => {

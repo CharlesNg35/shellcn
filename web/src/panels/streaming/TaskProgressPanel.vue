@@ -1,82 +1,147 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
+import { useLocalStorage } from "@vueuse/core";
 import Button from "primevue/button";
+import Message from "primevue/message";
 import ProgressBar from "primevue/progressbar";
-import VirtualScroller from "primevue/virtualscroller";
 import { runAction } from "@/api/dataSource";
 import { useStream } from "@/composables/useStream";
+import { useConfirmAction } from "@/composables/useConfirmAction";
+import { useNotify } from "@/composables/useNotify";
 import type { PanelProps } from "../core/types";
 import type { TaskProgressPanelConfig } from "@/types/projection";
 import StreamStatusBar from "./StreamStatusBar.vue";
 import AppIcon from "@/components/AppIcon.vue";
 import PanelLoader from "@/components/PanelLoader.vue";
-import { useLogBuffer, type LogLine } from "./useLogBuffer";
+import { useLogBuffer } from "./useLogBuffer";
+import LogViewport from "./logview/LogViewport.vue";
+import {
+  framePercent,
+  isTerminal,
+  parseTaskFrame,
+  phaseLabel,
+  phaseOf,
+  type TaskPhase,
+} from "./taskState";
 
 const props = defineProps<PanelProps>();
 
-const MAX = 1000;
-// Wrapped lines have no fixed height, so virtualization past this threshold
-// only applies to the single-line mode.
-const VIRTUAL_THRESHOLD = 200;
-const LINE_HEIGHT = 18;
-const wrap = ref(true);
+const MAX_LINES = 5000;
 
 const cfg = computed(
   () => (props.config as TaskProgressPanelConfig | undefined) ?? {},
 );
-const { lines, append: appendLine } = useLogBuffer(MAX);
-const taskStatus = ref("Running");
+const notify = useNotify();
+const { confirmDanger } = useConfirmAction();
+const {
+  lines,
+  append: appendLines,
+  clear: clearLines,
+} = useLogBuffer(MAX_LINES);
+const wrap = useLocalStorage("shellcn.logs.wrap", false);
+const following = ref(true);
+const statusText = ref<string | null>(null);
+const phase = ref<TaskPhase>("running");
+const failure = ref<string | null>(null);
 const percent = ref<number | null>(null);
-const busy = ref(false);
+const busy = ref<"retry" | "cancel" | null>(null);
 const reconnecting = ref(false);
 
-function append(frame: string): void {
-  try {
-    const parsed = JSON.parse(frame) as {
-      status?: string;
-      message?: string;
-      line?: string;
-      progress?: number;
-      percent?: number;
-      error?: string;
-    };
-    if (parsed.status) taskStatus.value = parsed.status;
-    if (typeof parsed.percent === "number") percent.value = parsed.percent;
-    else if (typeof parsed.progress === "number")
-      percent.value = parsed.progress;
-    const line = parsed.line ?? parsed.message ?? parsed.error;
-    if (line) appendLine(line);
-  } catch {
-    appendLine(frame);
+function onFrame(frame: string): void {
+  const parsed = parseTaskFrame(frame);
+  if (!parsed) {
+    appendLines(frame);
+    return;
   }
+  if (parsed.status) {
+    statusText.value = parsed.status;
+    phase.value = phaseOf(parsed.status);
+  }
+  if (parsed.error) {
+    failure.value = parsed.error;
+    if (!parsed.status) phase.value = "failed";
+  }
+  const pct = framePercent(parsed);
+  if (pct !== null) percent.value = pct;
+  const line = parsed.line ?? parsed.message ?? parsed.error;
+  if (line) appendLines(line);
 }
 
 const { status, error, reconnect } = useStream(
   props.connectionId,
   props.source,
   { resource: props.resource, record: props.record },
-  append,
+  onFrame,
 );
 
+const sawOpen = ref(false);
+watch(
+  status,
+  (next) => {
+    if (next === "open") sawOpen.value = true;
+    if (next === "closed" && sawOpen.value && phase.value === "running") {
+      phase.value = "ended";
+    }
+  },
+  { immediate: true },
+);
+
+watch(phase, (next, prev) => {
+  if (prev !== "running" || !isTerminal(next)) return;
+  const title = cfg.value.title || "Task";
+  if (next === "succeeded") notify.success(`${title} completed`);
+  else if (next === "failed")
+    notify.error(`${title} failed`, failure.value ?? undefined);
+  else if (next === "cancelled") notify.info(`${title} cancelled`);
+});
+
+const terminal = computed(() => isTerminal(phase.value));
+const shownPercent = computed(() =>
+  phase.value === "succeeded" ? 100 : percent.value,
+);
 const progressMode = computed(() =>
-  percent.value == null ? "indeterminate" : "determinate",
+  shownPercent.value == null && !terminal.value
+    ? "indeterminate"
+    : "determinate",
 );
-const progressValue = computed(() =>
-  percent.value == null ? undefined : Math.max(0, Math.min(100, percent.value)),
+const label = computed(() =>
+  phase.value === "running" && statusText.value
+    ? statusText.value
+    : phaseLabel[phase.value],
 );
-const showInitialLoader = computed(
-  () => !lines.value.length && status.value === "connecting",
+const canCancel = computed(
+  () => Boolean(cfg.value.cancelRouteId) && !terminal.value,
 );
-const virtualized = computed(
-  () => !wrap.value && lines.value.length > VIRTUAL_THRESHOLD,
+const canRetry = computed(
+  () =>
+    Boolean(cfg.value.retryRouteId) &&
+    (phase.value === "failed" ||
+      phase.value === "cancelled" ||
+      phase.value === "ended"),
 );
-const emptyText = computed(() =>
-  status.value === "open" ? "No task output yet." : "No task output received.",
-);
+const outcome = computed(() => {
+  switch (phase.value) {
+    case "succeeded":
+      return { severity: "success", text: "Task completed." };
+    case "failed":
+      return { severity: "error", text: failure.value ?? "Task failed." };
+    case "cancelled":
+      return { severity: "warn", text: "Task was cancelled." };
+    case "ended":
+      return {
+        severity: "secondary",
+        text: "The task stream ended before reporting a final status.",
+      };
+    default:
+      return null;
+  }
+});
 
-async function runRoute(routeId: string | undefined): Promise<void> {
-  if (!routeId) return;
-  busy.value = true;
+async function run(
+  kind: "retry" | "cancel",
+  routeId: string,
+): Promise<boolean> {
+  busy.value = kind;
   try {
     await runAction(
       props.connectionId,
@@ -86,9 +151,45 @@ async function runRoute(routeId: string | undefined): Promise<void> {
       {},
       "POST",
     );
+    return true;
+  } catch (e) {
+    notify.error(
+      kind === "retry"
+        ? "Could not retry the task"
+        : "Could not cancel the task",
+      (e as Error).message,
+    );
+    return false;
   } finally {
-    busy.value = false;
+    busy.value = null;
   }
+}
+
+function cancel(): void {
+  const routeId = cfg.value.cancelRouteId;
+  if (!routeId) return;
+  confirmDanger({
+    header: "Cancel task",
+    message: `Cancel ${cfg.value.title || "this task"}? Work in progress may be lost.`,
+    acceptLabel: "Cancel task",
+    accept: async () => {
+      if (await run("cancel", routeId)) notify.info("Cancellation requested");
+    },
+  });
+}
+
+async function retry(): Promise<void> {
+  const routeId = cfg.value.retryRouteId;
+  if (!routeId || !(await run("retry", routeId))) return;
+  notify.success("Task restarted");
+  phase.value = "running";
+  statusText.value = null;
+  failure.value = null;
+  percent.value = null;
+  sawOpen.value = false;
+  clearLines();
+  following.value = true;
+  await onReconnect();
 }
 
 async function onReconnect(): Promise<void> {
@@ -99,6 +200,13 @@ async function onReconnect(): Promise<void> {
     reconnecting.value = false;
   }
 }
+
+const showInitialLoader = computed(
+  () => !lines.value.length && status.value === "connecting",
+);
+const emptyText = computed(() =>
+  status.value === "open" ? "No task output yet." : "No task output received.",
+);
 </script>
 
 <template>
@@ -121,87 +229,101 @@ async function onReconnect(): Promise<void> {
           >
             {{ cfg.title || "Task progress" }}
           </h2>
-          <p class="text-xs text-surface-500 dark:text-surface-400">
-            {{ taskStatus }}
+          <p
+            class="text-xs text-surface-500 dark:text-surface-400"
+            role="status"
+            aria-live="polite"
+            data-test="task-status"
+          >
+            {{ label }}
           </p>
         </div>
         <div class="flex shrink-0 items-center gap-2">
           <Button
-            v-if="cfg.retryRouteId"
+            v-if="canRetry"
             type="button"
+            size="small"
             severity="secondary"
-            :disabled="busy"
-            @click="runRoute(cfg.retryRouteId)"
+            label="Retry"
+            :loading="busy === 'retry'"
+            :disabled="busy !== null"
+            data-test="task-retry"
+            @click="retry"
           >
-            <AppIcon
-              :icon="{ type: 'lucide', value: 'rotate-cw' }"
-              :size="14"
-            />
-            Retry
+            <template #icon>
+              <AppIcon
+                :icon="{ type: 'lucide', value: 'rotate-cw' }"
+                :size="14"
+              />
+            </template>
           </Button>
           <Button
-            v-if="cfg.cancelRouteId"
+            v-if="canCancel"
             type="button"
+            size="small"
             severity="danger"
-            :disabled="busy"
-            @click="runRoute(cfg.cancelRouteId)"
+            outlined
+            label="Cancel"
+            :loading="busy === 'cancel'"
+            :disabled="busy !== null"
+            data-test="task-cancel"
+            @click="cancel"
           >
-            <AppIcon :icon="{ type: 'lucide', value: 'square' }" :size="14" />
-            Cancel
+            <template #icon>
+              <AppIcon :icon="{ type: 'lucide', value: 'square' }" :size="14" />
+            </template>
           </Button>
           <Button
             type="button"
-            severity="secondary"
-            :label="wrap ? 'Wrap' : 'No wrap'"
+            size="small"
+            text
+            :severity="wrap ? 'primary' : 'secondary'"
             :aria-pressed="wrap"
+            aria-label="Wrap lines"
+            title="Wrap lines"
             @click="wrap = !wrap"
-          />
+          >
+            <template #icon>
+              <AppIcon
+                :icon="{ type: 'lucide', value: 'wrap-text' }"
+                :size="15"
+              />
+            </template>
+          </Button>
         </div>
       </div>
       <ProgressBar
         class="h-2"
         :mode="progressMode"
-        :value="progressValue"
-        :show-value="percent != null"
+        :value="shownPercent ?? 0"
+        :show-value="shownPercent != null"
         :aria-label="
-          progressValue == null
+          shownPercent == null
             ? 'Task in progress'
-            : `Task progress ${progressValue}%`
+            : `Task progress ${Math.round(shownPercent)}%`
         "
       />
+      <Message
+        v-if="outcome"
+        :severity="outcome.severity"
+        :closable="false"
+        data-test="task-outcome"
+        >{{ outcome.text }}</Message
+      >
     </div>
 
-    <div
-      class="min-h-0 flex-1 p-3 font-mono text-xs leading-relaxed text-surface-700 dark:text-surface-200"
-      :class="virtualized ? 'overflow-hidden' : 'overflow-auto'"
+    <LogViewport
+      v-model:following="following"
+      :lines="lines"
+      :wrap="wrap"
+      :timestamps="true"
+      :pattern="null"
+      :new-lines="0"
     >
-      <VirtualScroller
-        :key="virtualized ? 'virtual' : 'plain'"
-        :items="lines"
-        :item-size="LINE_HEIGHT"
-        :disabled="!virtualized"
-        scroll-height="100%"
-        class="h-full"
-      >
-        <template #content="{ items, styleClass, contentRef, contentStyle }">
-          <div :ref="contentRef" :class="styleClass" :style="contentStyle">
-            <div
-              v-for="line in items as LogLine[]"
-              :key="line.id"
-              :class="
-                wrap ? 'wrap-break-word whitespace-pre-wrap' : 'whitespace-pre'
-              "
-              :style="virtualized ? { height: `${LINE_HEIGHT}px` } : undefined"
-            >
-              {{ line.text }}
-            </div>
-          </div>
-        </template>
-      </VirtualScroller>
       <PanelLoader v-if="showInitialLoader" />
-      <div v-else-if="!lines.length" class="text-surface-500">
+      <div v-else-if="!lines.length" class="px-3 text-surface-500">
         {{ emptyText }}
       </div>
-    </div>
+    </LogViewport>
   </div>
 </template>
