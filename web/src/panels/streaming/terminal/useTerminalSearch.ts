@@ -9,6 +9,7 @@ import {
 import { useDebounceFn } from "@vueuse/core";
 import type { IDisposable, Terminal } from "@xterm/xterm";
 import type { SearchAddon } from "@xterm/addon-search";
+import { bufferLines } from "./bufferText";
 import { probeRegex, RegexVerdict } from "./regexProbe";
 import type { RegexScan } from "./regexScan";
 import { searchDecorations } from "./themes";
@@ -37,20 +38,6 @@ function isValidPattern(query: string): boolean {
   } catch {
     return false;
   }
-}
-
-// Wrapped rows are joined, as the addon matches across a soft wrap.
-function bufferLines(t: Terminal): string[] {
-  const buffer = t.buffer.active;
-  const lines: string[] = [];
-  for (let i = 0; i < buffer.length; i += 1) {
-    const line = buffer.getLine(i);
-    if (!line) continue;
-    const text = line.translateToString(true);
-    if (line.isWrapped && lines.length) lines[lines.length - 1] += text;
-    else lines.push(text);
-  }
-  return lines;
 }
 
 // Scrollback search over xterm's SearchAddon, loaded on first use. Results are

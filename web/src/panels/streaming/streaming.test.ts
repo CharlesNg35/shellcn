@@ -31,6 +31,7 @@ const mockTerminal = vi.hoisted(() => ({
   disposed: 0,
   clearedSelections: 0,
   selection: "",
+  rows: [] as string[],
   selectionHandlers: [] as Array<() => void>,
   instances: [] as Array<{
     unicode: { activeVersion: string };
@@ -45,7 +46,20 @@ vi.mock("@xterm/xterm", () => ({
     options = {};
     textarea: HTMLTextAreaElement | undefined;
     unicode = { activeVersion: "6" };
-    buffer = { active: { length: 0, getLine: () => undefined } };
+    buffer = {
+      active: {
+        get length() {
+          return mockTerminal.rows.length;
+        },
+        getLine: (i: number) =>
+          i < mockTerminal.rows.length
+            ? {
+                isWrapped: false,
+                translateToString: () => mockTerminal.rows[i],
+              }
+            : undefined,
+      },
+    };
     addons: unknown[] = [];
     constructor(options: Record<string, unknown>) {
       this.options = options;
@@ -362,6 +376,7 @@ beforeEach(() => {
   mockTerminal.instances = [];
   mockTerminal.keyHandlers = [];
   mockTerminal.dataHandlers = [];
+  mockTerminal.rows = [];
   mockTerminal.writes = [];
   mockTerminal.failOpen = false;
   mockTerminal.disposed = 0;
@@ -2102,6 +2117,39 @@ describe("streaming stub panels", () => {
     } finally {
       mockTerminal.selection = "";
       prefs.reset();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("saves the terminal output as a text file", async () => {
+    const blobs: Blob[] = [];
+    const names: string[] = [];
+    vi.stubGlobal("URL", {
+      ...URL,
+      createObjectURL: (blob: Blob) => {
+        blobs.push(blob);
+        return "blob:transcript";
+      },
+      revokeObjectURL: () => {},
+    });
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(function (this: HTMLAnchorElement) {
+        names.push(this.download);
+      });
+    try {
+      const w = mount(TerminalPanel, { props });
+      await flushPromises();
+      await w.get('button[aria-label="Save output"]').trigger("click");
+      expect(blobs).toHaveLength(0);
+
+      mockTerminal.rows = ["$ uptime", " up 3 days", "", ""];
+      await w.get('button[aria-label="Save output"]').trigger("click");
+      expect(names).toEqual([expect.stringMatching(/^terminal-.*\.txt$/)]);
+      expect(await blobs[0].text()).toBe("$ uptime\n up 3 days\n");
+      w.unmount();
+    } finally {
+      click.mockRestore();
       vi.unstubAllGlobals();
     }
   });

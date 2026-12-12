@@ -30,10 +30,11 @@ function fakeTerminal(rows: Array<{ text: string; wrapped?: boolean }>) {
     buffer: {
       active: {
         length: rows.length,
-        getLine: (i: number) => ({
-          isWrapped: rows[i].wrapped ?? false,
-          translateToString: () => rows[i].text,
-        }),
+        getLine: (i: number) =>
+          rows[i] && {
+            isWrapped: rows[i].wrapped ?? false,
+            translateToString: () => rows[i].text,
+          },
       },
     },
   } as unknown as Terminal;

@@ -14,6 +14,7 @@ export const TerminalCommand = {
   NextPane: "nextPane",
   PreviousPane: "previousPane",
   Broadcast: "broadcast",
+  SaveOutput: "saveOutput",
 } as const;
 export type TerminalCommand =
   (typeof TerminalCommand)[keyof typeof TerminalCommand];
@@ -44,6 +45,7 @@ const byLetter: Record<string, TerminalCommand> = {
   e: TerminalCommand.SplitDown,
   x: TerminalCommand.ClosePane,
   b: TerminalCommand.Broadcast,
+  s: TerminalCommand.SaveOutput,
 };
 
 // Physical keys: the fallback for layouts without Latin letters, and the only
@@ -58,6 +60,7 @@ const byCode: Record<string, TerminalCommand> = {
   KeyE: TerminalCommand.SplitDown,
   KeyX: TerminalCommand.ClosePane,
   KeyB: TerminalCommand.Broadcast,
+  KeyS: TerminalCommand.SaveOutput,
   BracketRight: TerminalCommand.NextPane,
   BracketLeft: TerminalCommand.PreviousPane,
   Equal: TerminalCommand.ZoomIn,
@@ -133,6 +136,7 @@ const labels: Record<TerminalCommand, string> = {
   nextPane: "]",
   previousPane: "[",
   broadcast: "B",
+  saveOutput: "S",
 };
 
 export function shortcutLabel(command: TerminalCommand, mac: boolean): string {

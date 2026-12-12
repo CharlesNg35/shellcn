@@ -146,6 +146,17 @@ function tip(label: string, command?: TerminalCommand) {
         >
           <AppIcon :icon="{ type: 'lucide', value: 'eraser' }" :size="15" />
         </Button>
+        <Button
+          v-tooltip.bottom="tip('Save output', TerminalCommand.SaveOutput)"
+          type="button"
+          text
+          severity="secondary"
+          aria-label="Save output"
+          :pt="{ root: iconButton }"
+          @click="emit('command', TerminalCommand.SaveOutput)"
+        >
+          <AppIcon :icon="{ type: 'lucide', value: 'file-down' }" :size="15" />
+        </Button>
       </div>
       <div v-if="zoomEnabled" class="hidden items-center gap-0.5 @[34rem]:flex">
         <span

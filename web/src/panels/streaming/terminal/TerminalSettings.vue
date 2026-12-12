@@ -60,6 +60,10 @@ const shortcuts = computed(() => [
   },
   { label: "Clear", keys: shortcutLabel(TerminalCommand.Clear, props.mac) },
   {
+    label: "Save output",
+    keys: shortcutLabel(TerminalCommand.SaveOutput, props.mac),
+  },
+  {
     label: "Leave terminal",
     keys: shortcutLabel(TerminalCommand.FocusToolbar, props.mac),
   },

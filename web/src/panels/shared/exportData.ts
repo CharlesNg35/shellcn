@@ -55,6 +55,10 @@ function download(filename: string, mime: string, content: string): void {
   URL.revokeObjectURL(url);
 }
 
+export function exportText(name: string, text: string): void {
+  download(`${name || "export"}-${timestamp()}.txt`, "text/plain", text);
+}
+
 // exportMatrix downloads column-aligned rows (query results: rows are arrays).
 export function exportMatrix(
   name: string,

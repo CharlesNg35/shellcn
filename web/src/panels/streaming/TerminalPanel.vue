@@ -41,6 +41,10 @@ import { useXterm } from "./terminal/useXterm";
 import { useTerminalSearch } from "./terminal/useTerminalSearch";
 import { useTerminalClipboard } from "./terminal/useTerminalClipboard";
 import { useCopyOnSelect } from "./terminal/useCopyOnSelect";
+import { terminalTranscript } from "./terminal/bufferText";
+import { exportText } from "../shared/exportData";
+import { usePanelLive } from "@/composables/panelLifecycle";
+import { useToast } from "primevue/usetoast";
 import { useAutoReconnect } from "./terminal/useAutoReconnect";
 import { connectionState } from "./terminal/connectionState";
 import { usePendingInput } from "./pendingInput";
@@ -71,6 +75,7 @@ const emit = defineEmits<{
 }>();
 
 const { isDark, theme } = useTheme();
+const toast = useToast();
 const mac = isMacPlatform();
 const prefs = useTerminalPreferences();
 const readerHintId = useId();
@@ -298,6 +303,9 @@ async function runCommand(command: TerminalCommand): Promise<void> {
     case TerminalCommand.Clear:
       term.value?.clear();
       break;
+    case TerminalCommand.SaveOutput:
+      saveOutput();
+      break;
     case TerminalCommand.ZoomIn:
       prefs.zoomBy(1);
       break;
@@ -312,6 +320,21 @@ async function runCommand(command: TerminalCommand): Promise<void> {
       return;
   }
   term.value?.focus();
+}
+
+const panelLive = usePanelLive();
+function saveOutput(): void {
+  const text = term.value ? terminalTranscript(term.value) : "";
+  if (!text) {
+    toast.add({
+      severity: "info",
+      summary: "Nothing to save",
+      detail: "The terminal has no output yet.",
+      life: 2500,
+    });
+    return;
+  }
+  exportText(panelLive.title.value || "terminal", text);
 }
 
 function closeSearch(): void {
@@ -348,6 +371,11 @@ const contextItems = computed<MenuItem[]>(() => [
     label: "Clear",
     icon: "eraser",
     command: () => void runCommand(TerminalCommand.Clear),
+  },
+  {
+    label: "Save output",
+    icon: "file-down",
+    command: () => void runCommand(TerminalCommand.SaveOutput),
   },
 ]);
 // Without a secure context the async clipboard API is missing, so the browser's
