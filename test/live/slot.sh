@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Isolated live-test instance per slot: own targets, ports, data dir and server.
-# Usage: test/live/slot.sh <slot> up|down|restart-server|stop-server|env [profiles...]
+# Usage: test/live/slot.sh <slot> up|down|restart-server|stop-server|status|env [profiles...]
 # Profiles: shell sql nosql files containers desktop k8s directory (or "all").
 set -euo pipefail
 slot=${1:?slot number}; cmd=${2:?command}; shift 2
@@ -55,14 +55,32 @@ requested=${*:-shell sql}
 profiles=()
 for p in $requested; do profiles+=(--profile "$p"); done
 
+port_pids() {
+  ss -ltnpH "sport = :$LIVE_SERVER_PORT" 2>/dev/null | grep -o 'pid=[0-9]*' | cut -d= -f2 | sort -u || true
+}
+
+stop_pids() {
+  local pid
+  for pid in "$@"; do kill "$pid" 2>/dev/null || true; done
+  for _ in $(seq 1 50); do
+    local alive=0
+    for pid in "$@"; do kill -0 "$pid" 2>/dev/null && alive=1; done
+    [[ $alive == 0 ]] && return 0
+    sleep 0.1
+  done
+  for pid in "$@"; do kill -9 "$pid" 2>/dev/null || true; done
+}
+
+# Stops the recorded server and anything else still listening on the slot port.
 stop_server() {
-  if [[ -f $dir/server.pid ]]; then
-    local pid
-    pid=$(cat "$dir/server.pid")
-    kill "$pid" 2>/dev/null || true
-    for _ in $(seq 1 50); do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
-    rm -f "$dir/server.pid"
-  fi
+  local pids=()
+  [[ -f $dir/server.pid ]] && pids+=("$(cat "$dir/server.pid")")
+  mapfile -t -O "${#pids[@]}" pids < <(port_pids)
+  ((${#pids[@]})) && stop_pids "${pids[@]}"
+  rm -f "$dir/server.pid"
+  for _ in $(seq 1 50); do [[ -z $(port_pids) ]] && return 0; sleep 0.1; done
+  echo "port $LIVE_SERVER_PORT is still in use by pid(s) $(port_pids | xargs)" >&2
+  return 1
 }
 
 start_server() {
@@ -72,13 +90,30 @@ start_server() {
     cd "$dir"
     exec setsid "$root/bin/shellcn" --addr "127.0.0.1:$LIVE_SERVER_PORT" --db "$dir/data/shellcn.db"
   ) </dev/null >"$dir/server.log" 2>&1 &
-  echo $! > "$dir/server.pid"
+  local pid=$!
+  echo "$pid" > "$dir/server.pid"
   for _ in $(seq 1 100); do
-    curl -sf "http://127.0.0.1:$LIVE_SERVER_PORT/healthz" >/dev/null && return 0
+    if [[ $(port_pids) == "$pid" ]] && curl -sf "http://127.0.0.1:$LIVE_SERVER_PORT/healthz" >/dev/null; then
+      return 0
+    fi
+    kill -0 "$pid" 2>/dev/null || break
     sleep 0.2
   done
-  echo "server did not become healthy; see $dir/server.log" >&2
+  echo "server pid $pid did not become healthy on :$LIVE_SERVER_PORT; see $dir/server.log" >&2
   return 1
+}
+
+print_status() {
+  local pid owner
+  pid=$(cat "$dir/server.pid" 2>/dev/null || echo none)
+  owner=$(port_pids | xargs)
+  echo "pid=$pid port=$LIVE_SERVER_PORT listener=${owner:-none}"
+  echo "binary=$root/bin/shellcn mtime=$(date -r "$root/bin/shellcn" '+%F %T' 2>/dev/null || echo missing)"
+  if [[ $pid != none && $owner == "$pid" ]] && curl -sf "http://127.0.0.1:$LIVE_SERVER_PORT/healthz" >/dev/null; then
+    echo "health=ok"
+  else
+    echo "health=down"
+  fi
 }
 
 remove_agents() {
@@ -105,6 +140,7 @@ case $cmd in
     "${compose[@]}" --profile '*' down -v --remove-orphans ;;
   restart-server) start_server ;;
   stop-server) stop_server ;;
+  status) print_status ;;
   env) print_env ;;
   *) echo "unknown command $cmd" >&2; exit 2 ;;
 esac
