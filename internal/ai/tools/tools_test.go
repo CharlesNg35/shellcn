@@ -114,7 +114,7 @@ func (demoPlugin) Routes() []plugin.Route {
 	return []plugin.Route{
 		{
 			ID: "demo.purge", Method: plugin.MethodDelete, Risk: plugin.RiskDestructive, Critical: true, Permission: "demo.delete", AuditEvent: "demo.purge",
-			Path:   "/purge",
+			Path:   "/purge/{name}",
 			Handle: func(*plugin.RequestContext) (any, error) { return nil, nil },
 		},
 		{
@@ -767,7 +767,7 @@ func TestCriticalRoutesAlwaysAskEvenWithAutoApprove(t *testing.T) {
 	all := map[plugin.RiskLevel]bool{plugin.RiskSafe: true, plugin.RiskWrite: true, plugin.RiskDestructive: true}
 	inv := &recordingInvoker{result: map[string]any{"ok": true}}
 	ts := mustBuild(t, reg, all, inv).WithAutoApprove()
-	if _, err := ts.Execute(context.Background(), engine.ToolCall{ID: "tc1", Name: "demo_purge"}); err == nil {
+	if _, err := ts.Execute(context.Background(), engine.ToolCall{ID: "tc1", Name: "demo_purge", Input: map[string]any{"name": "prod-db"}}); err == nil {
 		t.Fatal("auto-approve ran a critical route without asking")
 	}
 	if inv.lastRoute == "demo.purge" {
@@ -776,10 +776,13 @@ func TestCriticalRoutesAlwaysAskEvenWithAutoApprove(t *testing.T) {
 
 	cf := &recordingConfirmer{approve: true}
 	ts = mustBuild(t, reg, all, inv).WithAutoApprove().WithConfirmer(cf)
-	if _, err := ts.Execute(context.Background(), engine.ToolCall{ID: "tc2", Name: "demo_purge"}); err != nil {
+	if _, err := ts.Execute(context.Background(), engine.ToolCall{ID: "tc2", Name: "demo_purge", Input: map[string]any{"name": "prod-db"}}); err != nil {
 		t.Fatalf("confirmed critical: %v", err)
 	}
 	if len(cf.calls) != 1 || !cf.calls[0].Critical {
 		t.Fatalf("confirm requests = %#v, want one marked critical", cf.calls)
+	}
+	if cf.calls[0].Target != "prod-db" {
+		t.Fatalf("confirm target = %q, want the route's target name", cf.calls[0].Target)
 	}
 }
