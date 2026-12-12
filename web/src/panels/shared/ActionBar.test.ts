@@ -136,7 +136,11 @@ describe("ActionBar", () => {
     input.dispatchEvent(new Event("input"));
     await flushPromises();
     input.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+      new KeyboardEvent("keydown", {
+        key: "Enter",
+        bubbles: true,
+        cancelable: true,
+      }),
     );
     await flushPromises();
     expect(posted).toHaveLength(1);
