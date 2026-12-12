@@ -923,6 +923,9 @@ func checkPanelConfigRoutes(
 		checkRouteID(ctx+" readRouteId", c.ReadRouteID)
 		checkWriteRouteID(ctx+" writeRouteId", c.WriteRouteID)
 		checkWriteRouteID(ctx+" deleteRouteId", c.DeleteRouteID)
+		checkRouteID(ctx+" membersRouteId", c.MembersRouteID)
+		checkWriteRouteID(ctx+" memberWriteRouteId", c.MemberWriteRouteID)
+		checkWriteRouteID(ctx+" memberDeleteRouteId", c.MemberDeleteRouteID)
 	case HTTPClientConfig:
 		checkWriteRouteID(ctx+" executeRouteId", c.ExecuteRouteID)
 	case TaskProgressConfig:

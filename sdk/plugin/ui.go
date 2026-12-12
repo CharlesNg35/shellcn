@@ -546,6 +546,11 @@ type KVConfig struct {
 	// Delimiter groups keys into a namespace tree (e.g. ":"); empty offers only
 	// the flat list.
 	Delimiter string `json:"delimiter,omitempty"`
+	// Member routes page through a collection value and change one member at a
+	// time, so values too large to edit whole stay editable.
+	MembersRouteID      string `json:"membersRouteId,omitempty"`
+	MemberWriteRouteID  string `json:"memberWriteRouteId,omitempty"`
+	MemberDeleteRouteID string `json:"memberDeleteRouteId,omitempty"`
 }
 
 // TerminalConfig opts a terminal panel into extra controls. Off by default so a

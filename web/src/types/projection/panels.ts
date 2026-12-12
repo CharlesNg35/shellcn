@@ -308,6 +308,9 @@ export interface KVPanelConfig {
   writable?: boolean;
   valueTypes?: string[];
   delimiter?: string;
+  membersRouteId?: string;
+  memberWriteRouteId?: string;
+  memberDeleteRouteId?: string;
 }
 
 export interface HTTPClientConfig {

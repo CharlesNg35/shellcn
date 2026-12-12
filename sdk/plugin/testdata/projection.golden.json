@@ -930,6 +930,15 @@
         "keyParam": {
           "type": "string"
         },
+        "memberDeleteRouteId": {
+          "type": "string"
+        },
+        "memberWriteRouteId": {
+          "type": "string"
+        },
+        "membersRouteId": {
+          "type": "string"
+        },
         "readRouteId": {
           "type": "string"
         },
