@@ -207,6 +207,7 @@ func (s *Server) routes() chi.Router {
 				pr.Get("/connections/{id}/session", s.handleConnectionSessionStatus)
 				pr.Post("/connections/{id}/session", s.handleKeepaliveConnectionSession)
 				pr.Delete("/connections/{id}/session", s.handleDisconnectConnectionSession)
+				pr.Post("/connections/{id}/session/trust", s.handleTrustConnectionIdentity)
 				pr.Post("/connection-folders", s.handleCreateConnectionFolder)
 				pr.Put("/connection-folders/{folderId}", s.handleUpdateConnectionFolder)
 				pr.Delete("/connection-folders/{folderId}", s.handleDeleteConnectionFolder)
