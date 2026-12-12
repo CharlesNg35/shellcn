@@ -4,6 +4,7 @@ import { useElementSize } from "@vueuse/core";
 import Checkbox from "primevue/checkbox";
 import VirtualScroller from "primevue/virtualscroller";
 import AppIcon from "@/components/AppIcon.vue";
+import FileEmptyState from "./FileEmptyState.vue";
 import SkeletonList from "@/components/SkeletonList.vue";
 import PanelError from "../shared/PanelError.vue";
 import type { FileEntry } from "@/types/projection";
@@ -33,6 +34,7 @@ const props = withDefaults(
     selectable?: boolean;
     selectedPaths?: Set<string>;
     hasMore?: boolean;
+    canUpload?: boolean;
   }>(),
   {
     selectedPath: undefined,
@@ -41,6 +43,7 @@ const props = withDefaults(
     selectable: false,
     selectedPaths: () => new Set<string>(),
     hasMore: false,
+    canUpload: false,
   },
 );
 const emit = defineEmits<{
@@ -129,14 +132,11 @@ function activate(entry: FileEntry): void {
       retryable
       @retry="emit('retry')"
     />
-    <p
+    <FileEmptyState
       v-else-if="!entries.length"
-      role="status"
-      aria-live="polite"
-      class="py-12 text-center text-sm text-surface-400"
-    >
-      {{ emptyText }}
-    </p>
+      :text="emptyText"
+      :can-upload="canUpload"
+    />
     <VirtualScroller
       v-else
       :items="rows"

@@ -385,6 +385,31 @@ describe("FileBrowserPanel", () => {
     expect(w.text()).toContain("hosts");
   });
 
+  it("goes back up with Backspace and lands on the folder it left", async () => {
+    const w = mount(FileBrowserPanel, {
+      attachTo: document.body,
+      props: {
+        connectionId: "c1",
+        source: { routeId: "ssh.sftp.list", params: { path: "/" } },
+        config: { pathParam: "path", routes: { read: "ssh.sftp.read" } },
+      },
+    });
+    await flushPromises();
+    await w.get('[aria-label="Open etc"]').trigger("keydown", { key: "Enter" });
+    await flushPromises();
+    expect(w.text()).toContain("hosts");
+    await w.get('[aria-label="Select hosts"]').trigger("keydown", {
+      key: "Backspace",
+    });
+    await flushPromises();
+    await nextTick();
+    expect(w.text()).toContain("README.md");
+    expect(document.activeElement?.getAttribute("aria-label")).toBe(
+      "Open etc",
+    );
+    w.unmount();
+  });
+
   it("keeps editing when directory navigation is canceled with unsaved file changes", async () => {
     const w = mountFileBrowserWithConfirm({
       connectionId: "c1",
