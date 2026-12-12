@@ -145,6 +145,28 @@ export const connectionSpecs = {
       password: t.mysql.password,
     }),
   },
+  "postgresql-writable": {
+    plugin: "postgresql",
+    fields: () => ({
+      host: t.postgres.host,
+      port: t.postgres.port,
+      database: t.postgres.database,
+      username: t.postgres.user,
+      password: t.postgres.password,
+      read_only: { toggle: false },
+    }),
+  },
+  "mysql-writable": {
+    plugin: "mysql",
+    fields: () => ({
+      host: t.mysql.host,
+      port: t.mysql.port,
+      database: t.mysql.database,
+      username: t.mysql.user,
+      password: t.mysql.password,
+      read_only: { toggle: false },
+    }),
+  },
   redis: {
     plugin: "redis",
     fields: () => ({ host: t.redis.host, port: t.redis.port }),
