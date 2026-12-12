@@ -84,6 +84,16 @@ type QueryErrorFrame struct {
 	TransactionPrepared  bool              `json:"transactionPrepared,omitempty"`
 }
 
+// QueryProgressFrame is sent while a statement is read past the row limit:
+// the statements so far, the last one holding the rows kept, and how many
+// rows were read in total.
+type QueryProgressFrame struct {
+	RequestID  string            `json:"requestId,omitempty"`
+	Progress   bool              `json:"progress"`
+	Statements []StatementResult `json:"statements"`
+	RowsRead   int64             `json:"rowsRead"`
+}
+
 type queryError struct {
 	err       error
 	index     int
@@ -158,7 +168,8 @@ func (q QueryStream) Serve(rc *plugin.RequestContext, client plugin.ClientStream
 			}
 			conn = opened
 		}
-		result, err := q.execute(client.Context(), conn, req, statements)
+		progress := func(frame QueryProgressFrame) { _ = enc.Encode(frame) }
+		result, err := q.execute(client.Context(), conn, req, statements, progress)
 		if isClosed(sessionDone) {
 			_ = client.Close()
 			return nil
@@ -270,7 +281,7 @@ func (q QueryStream) errorFrame(requestID string, err error) QueryErrorFrame {
 	return frame
 }
 
-func (q QueryStream) execute(parent context.Context, conn QueryConn, req QueryRequest, statements []string) (QueryResult, error) {
+func (q QueryStream) execute(parent context.Context, conn QueryConn, req QueryRequest, statements []string, progress func(QueryProgressFrame)) (QueryResult, error) {
 	if len(statements) == 0 {
 		return QueryResult{}, fmt.Errorf("%w: query is empty", plugin.ErrInvalidInput)
 	}
@@ -321,17 +332,37 @@ func (q QueryStream) execute(parent context.Context, conn QueryConn, req QueryRe
 		return res, err
 	}
 	results := make([]StatementResult, 0, len(statements))
+	if progress != nil {
+		ctx = WithDrainReporter(ctx, func(kept StatementResult, rowsRead int64) {
+			kept.Rows = RedactRows(kept.Columns, kept.Rows, q.RedactPatterns)
+			progress(QueryProgressFrame{
+				RequestID:  req.RequestID,
+				Progress:   true,
+				Statements: append(append([]StatementResult(nil), results...), kept),
+				RowsRead:   rowsRead,
+			})
+		})
+	}
 	for i, st := range statements {
 		res, err := run(st)
 		if err != nil {
 			mu.Lock()
 			wasCancelled := cancelled
 			mu.Unlock()
+			// A statement stopped while it was read past the row limit did not
+			// complete, but the rows already kept are still shown.
+			partial := res.Truncated && len(res.Rows) > 0
+			tail := ""
+			if partial {
+				res.Rows = RedactRows(res.Columns, res.Rows, q.RedactPatterns)
+				results = append(results, res)
+				tail = fmt.Sprintf(" while reading past the row limit; the statement did not complete, the first %d rows are shown", len(res.Rows))
+			}
 			switch {
 			case wasCancelled:
-				err = fmt.Errorf("%w: query cancelled", plugin.ErrUnavailable)
+				err = fmt.Errorf("%w: query cancelled%s", plugin.ErrUnavailable, tail)
 			case errors.Is(ctx.Err(), context.DeadlineExceeded):
-				err = fmt.Errorf("%w: query timed out after %s", plugin.ErrUnavailable, timeout)
+				err = fmt.Errorf("%w: query timed out after %s%s", plugin.ErrUnavailable, timeout, tail)
 			}
 			return QueryResult{RequestID: req.RequestID}, &queryError{err: err, index: i, completed: results}
 		}

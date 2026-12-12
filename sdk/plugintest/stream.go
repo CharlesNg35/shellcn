@@ -70,11 +70,17 @@ func (c *StreamClient) Next() map[string]any {
 	return frame
 }
 
-// Request sends one frame and returns the reply.
+// Request sends one frame and returns the reply, skipping interim frames
+// marked "progress".
 func (c *StreamClient) Request(frame any) map[string]any {
 	c.t.Helper()
 	c.Send(frame)
-	return c.Next()
+	for {
+		reply := c.Next()
+		if reply["progress"] != true {
+			return reply
+		}
+	}
 }
 
 // Close ends the stream the way a client disconnect does and waits for the

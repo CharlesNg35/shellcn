@@ -438,3 +438,80 @@ func TestQueryStreamAnswersAMalformedRequestAndKeepsServing(t *testing.T) {
 		t.Fatalf("stream did not keep serving: %#v", frame)
 	}
 }
+
+// drainingConn reads past the row limit the way a writable connection does:
+// it keeps the first rows, reports the drain, and on "slow" never finishes.
+type drainingConn struct{ fakeConn }
+
+func (c *drainingConn) Run(ctx context.Context, statement string, limit int) (StatementResult, error) {
+	kept := StatementResult{Statement: statement, Columns: []string{"password", "n"}, Rows: [][]any{{"secret", 1}, {"secret", 2}}, Truncated: true, RowLimit: limit}
+	drain := StartDrain(ctx, kept)
+	for range 1000 {
+		drain.Row()
+	}
+	if strings.Contains(statement, "slow") {
+		<-ctx.Done()
+		return kept, ctx.Err()
+	}
+	kept.RowCount = 2
+	return kept, nil
+}
+
+func readFrame(t *testing.T, out *bufio.Scanner) map[string]any {
+	t.Helper()
+	if !out.Scan() {
+		t.Fatal("no frame")
+	}
+	var frame map[string]any
+	if err := json.Unmarshal(out.Bytes(), &frame); err != nil {
+		t.Fatal(err)
+	}
+	return frame
+}
+
+func TestQueryStreamShowsKeptRowsWhileDrainingPastTheLimit(t *testing.T) {
+	in, out, _, _ := serveConn(t, QueryStream{Syntax: PostgresSyntax, RowLimit: 2, RedactPatterns: DefaultRedactColumnPatterns()}, &drainingConn{})
+	raw, _ := json.Marshal(QueryRequest{Query: "SELECT * FROM big", RequestID: "a"})
+	if _, err := in.Write(append(raw, '\n')); err != nil {
+		t.Fatal(err)
+	}
+	progress := readFrame(t, out)
+	statements, _ := progress["statements"].([]any)
+	if progress["progress"] != true || progress["requestId"] != "a" || len(statements) != 1 {
+		t.Fatalf("progress frame = %#v", progress)
+	}
+	kept := statements[0].(map[string]any)
+	rows := kept["rows"].([]any)
+	if len(rows) != 2 || rows[0].([]any)[0] != RedactedValue || progress["rowsRead"] != float64(2) {
+		t.Fatalf("kept rows = %#v, rowsRead = %v", rows, progress["rowsRead"])
+	}
+	for {
+		frame := readFrame(t, out)
+		if frame["progress"] == true {
+			continue
+		}
+		if frame["error"] != nil || frame["truncated"] != true {
+			t.Fatalf("final frame = %#v", frame)
+		}
+		break
+	}
+}
+
+func TestQueryStreamKeepsTheFirstRowsWhenADrainTimesOut(t *testing.T) {
+	in, out, _, _ := serveConn(t, QueryStream{Syntax: PostgresSyntax, RowLimit: 2, Timeout: 100 * time.Millisecond}, &drainingConn{})
+	raw, _ := json.Marshal(QueryRequest{Query: "SELECT * FROM slow", RequestID: "a"})
+	if _, err := in.Write(append(raw, '\n')); err != nil {
+		t.Fatal(err)
+	}
+	var frame map[string]any
+	for frame = readFrame(t, out); frame["progress"] == true; frame = readFrame(t, out) {
+	}
+	msg := fmt.Sprint(frame["error"])
+	if !strings.Contains(msg, "timed out") || !strings.Contains(msg, "did not complete") || !strings.Contains(msg, "first 2 rows") {
+		t.Fatalf("error = %q", msg)
+	}
+	statements, _ := frame["statements"].([]any)
+	if len(statements) != 1 || len(statements[0].(map[string]any)["rows"].([]any)) != 2 {
+		t.Fatalf("statements = %#v", frame["statements"])
+	}
+}

@@ -247,14 +247,20 @@ func (c *queryConn) Run(ctx context.Context, statement string, limit int) (sqldb
 	out.Columns = columns
 	out.ColumnTypes = databaseTypes(rows)
 	limitStop := false
+	var drain *sqldb.Drain
 	for rows.Next() {
 		if len(out.Rows) >= limit {
 			out.Truncated = true
 			if c.readOnly {
 				limitStop = true
 				stop()
+				break
 			}
-			break
+			if drain == nil {
+				drain = sqldb.StartDrain(ctx, out)
+			}
+			drain.Row()
+			continue
 		}
 		values, err := scanTypedValues(rows, columns, out.ColumnTypes)
 		if err != nil {
@@ -268,13 +274,13 @@ func (c *queryConn) Run(ctx context.Context, statement string, limit int) (sqldb
 		stoppedAtLimit := limitStop && ctx.Err() == nil && queryInterrupted(err)
 		if !stoppedAtLimit {
 			c.trackFailure(err)
-			return sqldb.StatementResult{}, c.fail(err)
+			return kept(out, start), c.fail(err)
 		}
 	}
 	if ctx.Err() != nil {
 		// A killed SLEEP() or a partially read result still ends without an
 		// error; the statement was stopped, so report that.
-		return sqldb.StatementResult{}, ctx.Err()
+		return kept(out, start), ctx.Err()
 	}
 	if len(columns) == 0 {
 		var affected int64
@@ -341,4 +347,15 @@ func (c *queryConn) fail(err error) error {
 func queryInterrupted(err error) bool {
 	var me *mysqldriver.MySQLError
 	return errors.As(err, &me) && me.Number == 1317
+}
+
+// kept returns the rows read before a statement past the row limit was
+// stopped, so they can still be shown; any other failed statement has none.
+func kept(out sqldb.StatementResult, start time.Time) sqldb.StatementResult {
+	if !out.Truncated {
+		return sqldb.StatementResult{}
+	}
+	out.RowCount = int64(len(out.Rows))
+	out.ElapsedMS = time.Since(start).Milliseconds()
+	return out
 }

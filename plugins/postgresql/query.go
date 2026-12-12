@@ -161,6 +161,10 @@ func (c *queryConn) Run(ctx context.Context, statement string, limit int) (sqldb
 	res, stopped, err := c.read(stmtCtx, stop, statement, limit, c.ownTx)
 	stoppedAtLimit := stopped && ctx.Err() == nil && cancelledByUs(err)
 	if err != nil && !stoppedAtLimit {
+		if res.Truncated {
+			res.ElapsedMS = time.Since(start).Milliseconds()
+			return res, pgErr(err)
+		}
 		return sqldb.StatementResult{}, pgErr(err)
 	}
 	res.ElapsedMS = time.Since(start).Milliseconds()
@@ -182,14 +186,21 @@ func (c *queryConn) read(ctx context.Context, stop context.CancelFunc, statement
 		RowLimit:    limit,
 	}
 	stopped := false
+	var drain *sqldb.Drain
 	for rows.Next() {
 		if len(out.Rows) >= limit {
-			out.Truncated = true
 			if canStop {
+				out.Truncated = true
 				stopped = true
 				stop()
+				break
 			}
-			break
+			if drain == nil {
+				out.Truncated = true
+				drain = sqldb.StartDrain(ctx, out)
+			}
+			drain.Row()
+			continue
 		}
 		values, err := rowValues(rows)
 		if err != nil {

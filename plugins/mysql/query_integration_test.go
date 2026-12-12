@@ -249,6 +249,16 @@ INSERT INTO %[1]s VALUES
 			t.Fatalf("read-only row limit drained the result: %s", elapsed)
 		}
 		waitNotRunning(ctx, t, ro, "it-ro-limit")
+
+		short := connectIntegration(ctx, t, cfg, map[string]any{"read_only": false, "row_limit": 50, "query_timeout": "2s"})
+		frame = openEditor(ctx, t, short, "").Request(sqldb.QueryRequest{Query: "SELECT n, SLEEP(0.001) FROM `" + base + "`." + nums + " /* it-drain-timeout */"})
+		if msg := fmt.Sprint(frame["error"]); !strings.Contains(msg, "timed out") || !strings.Contains(msg, "first 50 rows") {
+			t.Fatalf("drain timeout: error = %q", msg)
+		}
+		if statements, _ := frame["statements"].([]any); len(statements) != 1 || len(statements[0].(map[string]any)["rows"].([]any)) != 50 {
+			t.Fatalf("drain timeout: statements = %#v", frame["statements"])
+		}
+		waitNotRunning(ctx, t, short, "it-drain-timeout")
 	})
 
 	t.Run("a procedure past the row limit runs to the end", func(t *testing.T) {

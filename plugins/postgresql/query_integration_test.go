@@ -310,6 +310,20 @@ CREATE FUNCTION public.%s() RETURNS bigint LANGUAGE sql AS $$ WITH d AS (DELETE 
 		}
 	})
 
+	t.Run("a drain stopped by the timeout keeps the first rows", func(t *testing.T) {
+		short := connectIntegration(ctx, t, cfg, map[string]any{"read_only": false, "row_limit": 50, "query_timeout": "2s"})
+		frame := openEditor(ctx, t, short).Request(sqldb.QueryRequest{Query: "SELECT g, pg_sleep(0.0005) FROM generate_series(1, 1000000) g /* it-drain-timeout */"})
+		msg := fmt.Sprint(frame["error"])
+		if !strings.Contains(msg, "timed out") || !strings.Contains(msg, "first 50 rows") {
+			t.Fatalf("error = %q", msg)
+		}
+		statements, _ := frame["statements"].([]any)
+		if len(statements) != 1 || len(statements[0].(map[string]any)["rows"].([]any)) != 50 {
+			t.Fatalf("statements = %d", len(statements))
+		}
+		waitNoActive(ctx, t, s, "it-drain-timeout")
+	})
+
 	t.Run("writes by a function past the row limit are kept", func(t *testing.T) {
 		logTable, fn := "it_fnlog_"+suffix, "it_fnwrite_"+suffix
 		mustRun(t, openEditor(ctx, t, s), fmt.Sprintf(`CREATE TABLE public.%s (n int);
