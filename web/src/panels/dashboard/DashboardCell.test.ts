@@ -86,7 +86,7 @@ describe("DashboardGrid lazy cells", () => {
     w.unmount();
   });
 
-  it("reloads a single cell without touching the others", async () => {
+  it("reloads a single cell without touching the others and skips panels with their own refresh", async () => {
     const w = mountGrid();
     await flushPromises();
     reveal(0);
@@ -94,7 +94,13 @@ describe("DashboardGrid lazy cells", () => {
     await flushPromises();
     expect(mounts).toBe(2);
     const reloads = w.findAll('[data-test="dashboard-cell-reload"]');
-    expect(reloads).toHaveLength(2);
+    expect(reloads).toHaveLength(1);
+    expect(
+      w
+        .findAll('[data-test="dashboard-cell"]')[2]
+        .find('[data-test="dashboard-cell-reload"]')
+        .exists(),
+    ).toBe(false);
     await reloads[0].trigger("click");
     await flushPromises();
     expect(mounts).toBe(3);

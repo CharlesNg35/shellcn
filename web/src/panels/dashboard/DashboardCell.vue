@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import { useIntersectionObserver } from "@vueuse/core";
 import Button from "primevue/button";
 import Skeleton from "primevue/skeleton";
@@ -13,7 +13,7 @@ import type {
   Row,
 } from "@/types/projection";
 
-defineProps<{
+const props = defineProps<{
   connectionId: string;
   cell: DashboardCell;
   panel: PanelType;
@@ -41,6 +41,20 @@ const { stop } = useIntersectionObserver(
   { rootMargin: "200px" },
 );
 
+// These panels carry their own refresh control; a second one in the cell
+// header would just duplicate it.
+const SELF_REFRESHING = new Set<PanelType>([
+  "table",
+  "object_detail",
+  "file_browser",
+  "timeline",
+  "graph",
+  "trace",
+  "kv",
+  "document",
+]);
+const reloadable = computed(() => !SELF_REFRESHING.has(props.panel));
+
 const generation = ref(0);
 function reload(): void {
   generation.value += 1;
@@ -63,7 +77,7 @@ function reload(): void {
         {{ cell.label }}
       </h2>
       <Button
-        v-if="mounted"
+        v-if="mounted && reloadable"
         type="button"
         size="small"
         severity="secondary"
