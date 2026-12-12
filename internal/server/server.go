@@ -198,6 +198,7 @@ func (s *Server) routes() chi.Router {
 
 			if s.deps.Connections != nil {
 				pr.Post("/connections", s.handleCreateConnection)
+				pr.Post("/plugins/{name}/config/probe", s.handleProbeConfig)
 				pr.Put("/connections/layout", s.handleSaveConnectionLayout)
 				pr.Get("/connections/{id}", s.handleConnectionDetail)
 				pr.Put("/connections/{id}", s.handleUpdateConnection)
