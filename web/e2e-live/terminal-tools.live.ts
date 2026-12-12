@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
-import { live } from "./env";
+import { connectionSpecs } from "./connections";
+import { pluginManifest } from "./manifest";
 import {
   createConnection,
   expect,
@@ -18,13 +19,9 @@ const name = uniqueName("live-ssh-tools");
 
 test.beforeAll(async ({ browser }) => {
   const page = await browser.newPage();
-  const { ssh } = live.targets;
-  await createConnection(page, "SSH", name, {
-    host: ssh.host,
-    port: ssh.port,
-    user: ssh.user,
-    host_key_verification: { select: "Do not verify (unsafe)" },
-    password: ssh.password,
+  const manifest = await pluginManifest(page.request, "ssh");
+  await createConnection(page, manifest.title, name, {
+    ...connectionSpecs.ssh.fields(manifest),
   });
   await page.close();
 });
