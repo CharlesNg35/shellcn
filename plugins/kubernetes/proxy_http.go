@@ -18,7 +18,8 @@ import (
 // ServeHTTPProxy reverse-proxies a browser request to a Service or Pod port. It
 // reaches the workload through the pod port-forward subresource — an L4 tunnel —
 // so the app's own Authorization/cookies pass through to the backend, which the
-// API server's HTTP proxy would otherwise strip. The incoming path is
+// API server's HTTP proxy would otherwise strip. The gateway's own session and
+// CSRF credentials never do. The incoming path is
 // `/{services|pods}/{ns}/{name}/{port}/{rest...}`; generic HTML/redirect/cookie
 // rewriting and the service worker live in the shared webproxy package.
 func (s *Session) ServeHTTPProxy(w http.ResponseWriter, r *http.Request) {

@@ -87,6 +87,7 @@ func Serve(w http.ResponseWriter, r *http.Request, o Options) {
 			req.URL.Path = o.UpstreamPath
 			req.URL.RawPath = o.UpstreamRawPath
 			req.Host = o.Base.Host
+			StripGatewayCookies(req.Header)
 			req.Header.Set("Accept-Encoding", "identity")
 			req.Header.Set("X-Forwarded-Host", r.Host)
 			req.Header.Set("X-Forwarded-Prefix", o.PublicPrefix)
