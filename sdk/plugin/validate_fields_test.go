@@ -6,13 +6,13 @@ import (
 )
 
 func TestPortablePattern(t *testing.T) {
-	ok := []string{`^[a-z]+$`, `^\d{1,3}(\.\d{1,3}){3}$`, `(?:ab)+`, `(?<name>x)`, `\bword\b`, `^[A-Za-z_][A-Za-z0-9_$]*$`, `\x41`}
+	ok := []string{`^[a-z]+$`, `^\d{1,3}(\.\d{1,3}){3}$`, `(?:ab)+`, `(?<name>x)`, `\bword\b`, `^[A-Za-z_][A-Za-z0-9_$]*$`, `\x41`, `^[A-Za-z0-9][A-Za-z0-9_.-]*$`, `^[^ \t\r\n\f\v/]+$`, `[\-a]`, `a\/b`, `^\w+\.\w+$`}
 	for _, p := range ok {
 		if err := portablePattern(p); err != nil {
 			t.Errorf("%q rejected: %v", p, err)
 		}
 	}
-	bad := []string{`(?i)abc`, `(?P<n>x)`, `\Aabc\z`, `\pL+`, `[[:alpha:]]`, `\x{41}`, `\Qa.b\E`, `(?<=a)b`, `(a)\1`, `([`}
+	bad := []string{`(?i)abc`, `(?P<n>x)`, `\Aabc\z`, `\pL+`, `[[:alpha:]]`, `[a[:digit:]]`, `[^a[:space:]]`, `\x{41}`, `\Qa.b\E`, `(?<=a)b`, `(a)\1`, `([`, `^[^\s/]+$`, `\S+`, `a\-b`, `\a`, `\%`}
 	for _, p := range bad {
 		if err := portablePattern(p); err == nil {
 			t.Errorf("%q accepted", p)

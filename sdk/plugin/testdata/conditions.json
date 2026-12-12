@@ -151,6 +151,24 @@
       "errors": [{ "field": "slug", "path": "slug", "message": "Lowercase letters only." }]
     },
     {
+      "name": "regex counts an emoji as one character",
+      "fields": [{ "key": "tag", "label": "Tag", "type": "text", "validators": [{ "type": "regex", "value": "^.{2}$" }] }],
+      "values": { "tag": "a\ud83d\ude00" },
+      "errors": []
+    },
+    {
+      "name": "regex checks a number by its text",
+      "fields": [{ "key": "code", "label": "Code", "type": "number", "validators": [{ "type": "regex", "value": "^[0-9]{2}$" }] }],
+      "values": { "code": 5 },
+      "errors": [{ "field": "code", "path": "code", "message": "Invalid format." }]
+    },
+    {
+      "name": "regex explicit whitespace class treats a non-breaking space alike",
+      "fields": [{ "key": "host", "label": "Host", "type": "text", "validators": [{ "type": "regex", "value": "^[^ \\t\\r\\n\\f\\v/]+$" }] }],
+      "values": { "host": "db\u00a0prod" },
+      "errors": []
+    },
+    {
       "name": "regex match",
       "fields": [{ "key": "slug", "label": "Slug", "type": "text", "validators": [{ "type": "regex", "value": "^[a-z]+(-[a-z]+)*$" }] }],
       "values": { "slug": "ab-cd" },

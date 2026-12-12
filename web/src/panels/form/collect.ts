@@ -301,7 +301,7 @@ function scalarError(field: Field, value: unknown): string | null {
 export function compilePattern(pattern: unknown): RegExp | null {
   if (typeof pattern !== "string") return null;
   try {
-    return new RegExp(pattern);
+    return new RegExp(pattern, "u");
   } catch {
     return null;
   }
@@ -314,9 +314,13 @@ function validatorError(v: Validator, value: unknown): string | null {
       return boundError(v, value);
     case ValidatorType.Regex: {
       const re = compilePattern(v.value);
-      return re && typeof value === "string" && !re.test(value)
-        ? "Invalid format."
-        : null;
+      const text =
+        typeof value === "string" ||
+        typeof value === "number" ||
+        typeof value === "boolean"
+          ? scalarString(value)
+          : null;
+      return re && text !== null && !re.test(text) ? "Invalid format." : null;
     }
     case ValidatorType.OneOf:
       return inList(value, v.value) ? null : "Invalid choice.";
