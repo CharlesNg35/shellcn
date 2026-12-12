@@ -346,6 +346,9 @@ CREATE TABLE IF NOT EXISTS shellcn_people (
 	if _, err := s.db.ExecContext(ctx, `CREATE TABLE shellcn_orders (id bigint unsigned AUTO_INCREMENT PRIMARY KEY, person_id bigint unsigned, FOREIGN KEY (person_id) REFERENCES shellcn_people(id))`); err != nil {
 		t.Fatalf("create child table: %v", err)
 	}
+	t.Cleanup(func() {
+		_, _ = s.db.ExecContext(context.Background(), `DROP TABLE IF EXISTS shellcn_orders`)
+	})
 	if _, err := s.db.ExecContext(ctx, `INSERT INTO shellcn_orders (person_id) VALUES (1)`); err != nil {
 		t.Fatalf("seed child row: %v", err)
 	}
@@ -357,6 +360,15 @@ CREATE TABLE IF NOT EXISTS shellcn_people (
 		t.Fatalf("expected _links[person_id] -> shellcn_people, got %#v", orderRows.(plugin.Page[plugin.TableRow]).Items[0]["_links"])
 	}
 
+	// MySQL reports COLUMN_KEY=PRI for a UNIQUE NOT NULL column when a table has
+	// no primary key; the graph must not call it one.
+	if _, err := s.db.ExecContext(ctx, `CREATE TABLE shellcn_nopk (code varchar(20) NOT NULL UNIQUE, note text)`); err != nil {
+		t.Fatalf("create table without primary key: %v", err)
+	}
+	t.Cleanup(func() {
+		_, _ = s.db.ExecContext(context.Background(), `DROP TABLE IF EXISTS shellcn_nopk`)
+	})
+
 	// Foreign-key relationship graph (ERD) over the FK created above.
 	graph, err := relationGraph(plugin.NewRequestContext(ctx, plugin.User{}, s, nil, url.Values{"p.database": {database}}, nil))
 	if err != nil {
@@ -367,6 +379,9 @@ CREATE TABLE IF NOT EXISTS shellcn_people (
 	}
 	if key := graphFieldKey(graph.(sqldb.GraphPayload), database+".shellcn_people", "id"); key != "pk" {
 		t.Fatalf("people.id key = %q, want pk", key)
+	}
+	if key := graphFieldKey(graph.(sqldb.GraphPayload), database+".shellcn_nopk", "code"); key != "" {
+		t.Fatalf("nopk.code key = %q, want none", key)
 	}
 }
 
