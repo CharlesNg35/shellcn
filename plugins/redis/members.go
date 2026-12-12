@@ -22,12 +22,12 @@ const (
 // memberItem is one field, member or list item of a collection. Binary text
 // travels as base64 so an edit writes back exactly the bytes that were read.
 type memberItem struct {
-	Member         string   `json:"member"`
-	MemberEncoding string   `json:"memberEncoding,omitempty"`
-	Value          *string  `json:"value,omitempty"`
-	ValueEncoding  string   `json:"valueEncoding,omitempty"`
-	Score          *zscore  `json:"score,omitempty"`
-	Index          *int64   `json:"index,omitempty"`
+	Member         string  `json:"member"`
+	MemberEncoding string  `json:"memberEncoding,omitempty"`
+	Value          *string `json:"value,omitempty"`
+	ValueEncoding  string  `json:"valueEncoding,omitempty"`
+	Score          *zscore `json:"score,omitempty"`
+	Index          *int64  `json:"index,omitempty"`
 }
 
 type memberPage struct {
@@ -224,15 +224,15 @@ func scanUntil(from uint64, count int64, match string, scan func(uint64) ([]stri
 }
 
 type memberRequest struct {
-	Type             string   `json:"type"`
-	Member           string   `json:"member"`
-	MemberEncoding   string   `json:"memberEncoding"`
-	Value            string   `json:"value"`
-	ValueEncoding    string   `json:"valueEncoding"`
-	Previous         *string  `json:"previous"`
-	PreviousEncoding string   `json:"previousEncoding"`
-	Score            *zscore  `json:"score"`
-	Index            *int64   `json:"index"`
+	Type             string  `json:"type"`
+	Member           string  `json:"member"`
+	MemberEncoding   string  `json:"memberEncoding"`
+	Value            string  `json:"value"`
+	ValueEncoding    string  `json:"valueEncoding"`
+	Previous         *string `json:"previous"`
+	PreviousEncoding string  `json:"previousEncoding"`
+	Score            *zscore `json:"score"`
+	Index            *int64  `json:"index"`
 }
 
 type memberOp struct {
