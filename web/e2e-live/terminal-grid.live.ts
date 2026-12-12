@@ -61,4 +61,20 @@ test("splitting keeps running panes and closing a pane ends only its shell", asy
 
   await page.getByRole("button", { name: "Close active pane" }).click();
   await expect(panes).toHaveCount(1);
+
+  // The remaining pane is still a live shell.
+  const remaining = panes.first();
+  await expect(remaining.locator('[data-test="terminal-status"]')).toHaveText(
+    "Connected",
+  );
+  await remaining.getByRole("application").click();
+  await page.keyboard.type("echo still-alive-$((3+4))");
+  await page.keyboard.press("Enter");
+  await remaining.getByRole("button", { name: "Search terminal" }).click();
+  await remaining
+    .getByRole("textbox", { name: "Find in terminal", exact: true })
+    .fill("still-alive-7");
+  await expect(
+    remaining.locator('[data-test="terminal-search-count"]'),
+  ).toHaveText(/^1 of 1$/);
 });

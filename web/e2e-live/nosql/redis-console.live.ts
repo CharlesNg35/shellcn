@@ -60,7 +60,7 @@ test("edits lines with arrows, history and multibyte backspace", async ({
   expect(await matchCount(page, "[A")).toBe(0);
 });
 
-test("keeps the console open on Ctrl+C and clears the line", async ({
+test("cancels the line on Ctrl+C like a shell and keeps the console open", async ({
   page,
 }) => {
   await openConsole(page);
@@ -69,7 +69,51 @@ test("keeps the console open on Ctrl+C and clears the line", async ({
   await page.keyboard.type("ECHO after-interrupt");
   await page.keyboard.press("Enter");
   await expect.poll(() => matchCount(page, "after-interrupt")).toBe(2);
-  expect(await matchCount(page, "never-runECHO")).toBe(0);
+  // The cancelled line stays visible with ^C and was never sent.
+  expect(await matchCount(page, "never-run^C")).toBe(1);
+  expect(await matchCount(page, "never-run")).toBe(1);
+  await expect(page.locator('[data-test="terminal-status"]')).toHaveText(
+    "Connected",
+  );
+});
+
+test("stays responsive when typing during a reply that pauses output", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const control: string[] = [];
+  page.on("websocket", (ws) =>
+    ws.on("framesent", ({ payload }) => {
+      const text = String(payload);
+      if (text.startsWith("\0")) control.push(JSON.parse(text.slice(1)).type);
+    }),
+  );
+  await openConsole(page);
+
+  // The seeded 20,000-field hash replies with about 800 KiB; a throttled client
+  // falls behind and the panel pauses output.
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Emulation.setCPUThrottlingRate", { rate: 20 });
+  await page.keyboard.type("HGETALL big:hash");
+  await page.keyboard.press("Enter");
+  await expect
+    .poll(() => control.includes("pause"), { timeout: 30_000 })
+    .toBe(true);
+  // Keystrokes and a resize while paused used to wedge the console for good.
+  await page.keyboard.type("ab");
+  await page.keyboard.press("Control+C");
+  await page.setViewportSize({ width: 1300, height: 860 });
+  await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+
+  await expect
+    .poll(() => control.includes("resume"), { timeout: 30_000 })
+    .toBe(true);
+  await terminal(page).click();
+  await page.keyboard.type("ECHO alive-after-flood");
+  await page.keyboard.press("Enter");
+  await expect
+    .poll(() => matchCount(page, "alive-after-flood"), { timeout: 30_000 })
+    .toBe(2);
   await expect(page.locator('[data-test="terminal-status"]')).toHaveText(
     "Connected",
   );

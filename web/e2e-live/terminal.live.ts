@@ -126,9 +126,7 @@ test("renders a bare line feed as a PTY does", async ({ page }) => {
   await terminalFind(page, "  wk");
 });
 
-test("a flood pauses and resumes the upstream and Ctrl+C still works", async ({
-  page,
-}) => {
+test("Ctrl+C stops a flood while output is paused", async ({ page }) => {
   const control: string[] = [];
   page.on("websocket", (ws) =>
     ws.on("framesent", ({ payload }) => {
@@ -148,9 +146,10 @@ test("a flood pauses and resumes the upstream and Ctrl+C still works", async ({
   await expect
     .poll(() => control.includes("pause"), { timeout: 20_000 })
     .toBe(true);
-  await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+  // Interrupt while the server is still holding output back.
   await page.keyboard.press("Control+C");
   await typeInTerminal(page, "echo flood-stopped-$((4+4))");
+  await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
   await expectShellPrints(page, "flood-stopped-8");
   expect(control).toContain("resume");
 });

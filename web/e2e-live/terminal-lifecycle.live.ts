@@ -90,8 +90,16 @@ test("open/close cycles release browser memory and server goroutines", async ({
   expect(goroutines).toBeLessThanOrEqual(baselineGoroutines + 3);
 });
 
-test("reconnects on its own after the server restarts", async ({ page }) => {
+test("reconnects on its own after the server restarts", async ({
+  page,
+  issues,
+}) => {
   test.setTimeout(120_000);
+  // Retries that land while the server is still coming up are refused; the
+  // browser logs each one, and riding them out is what is under test.
+  issues.allow(
+    /Error during WebSocket handshake: Unexpected response code: 50[23]/,
+  );
   await openConnection(page, name);
   await waitConnected(page);
   await typeInTerminal(page, "echo before-restart-$((6*7))");
