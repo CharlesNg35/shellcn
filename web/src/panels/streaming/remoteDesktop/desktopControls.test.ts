@@ -184,7 +184,7 @@ describe("remote desktop panel toolbar", () => {
       attachTo: document.body,
       props: {
         connectionId: "c1",
-        source: { routeId: "vnc.desktop", method: "ws" },
+        source: { routeId: "vnc.desktop", method: "WS" },
         config,
       },
       global: { plugins: [pinia] },
