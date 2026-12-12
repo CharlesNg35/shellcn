@@ -59,6 +59,41 @@ test("a catastrophic regex is refused without freezing the tab", async ({
   await closeFind(page);
 });
 
+test("output arriving under an open regex search is probed before it is searched", async ({
+  page,
+}) => {
+  await typeInTerminal(page, "clear");
+  await page.getByRole("button", { name: "Search terminal" }).click();
+  await page.getByRole("button", { name: "Use regular expression" }).click();
+  const find = page.getByRole("textbox", {
+    name: "Find in terminal",
+    exact: true,
+  });
+  await find.fill("(a+)+$");
+  const count = page.locator('[data-test="terminal-search-count"]');
+  await expect(count).toHaveText("No results");
+  await page.evaluate(() => {
+    const store = window as unknown as { longTasks: number[] };
+    store.longTasks = [];
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) {
+        store.longTasks.push(entry.duration);
+      }
+    }).observe({ type: "longtask" });
+  });
+
+  // Find stays open while the shell prints a line the pattern backtracks on.
+  await page.locator(".xterm-screen").click();
+  await page.keyboard.type("sleep 1; printf 'a%.0s' $(seq 30); echo '!'");
+  await page.keyboard.press("Enter");
+  await expect(count).toHaveText("Pattern too slow", { timeout: 10_000 });
+  const longest = await page.evaluate(() =>
+    Math.max(0, ...(window as unknown as { longTasks: number[] }).longTasks),
+  );
+  expect(longest).toBeLessThan(500);
+  await closeFind(page);
+});
+
 test("saves the terminal output as a text file", async ({ page }) => {
   await typeInTerminal(page, "echo saved-$((8*8))");
   await expectShellPrints(page, "saved-64");
