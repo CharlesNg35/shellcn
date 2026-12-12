@@ -534,6 +534,77 @@ func TestPluginHTTPProxyRequestBody(t *testing.T) {
 	}
 }
 
+// Only the request the core authorized may reach an external plugin: a second
+// request on the same browser connection must not be piped through unchecked.
+func TestPluginHTTPProxyServesOneRequestPerConnection(t *testing.T) {
+	var mu sync.Mutex
+	var seen []string
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		seen = append(seen, r.URL.Path)
+		mu.Unlock()
+		_, _ = io.WriteString(w, "upstream:"+r.URL.Path)
+	}))
+	t.Cleanup(upstream.Close)
+
+	reg := pluginregistry.New()
+	m := extplugin.NewManager(buildDemo(t))
+	t.Cleanup(m.Close)
+	if err := m.LoadAll(context.Background(), reg); err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	p, _ := reg.Get("demo")
+	sess, err := p.Connect(context.Background(), plugin.ConnectConfig{
+		ConnectionID: "c1", Transport: plugin.TransportDirect,
+		Config: map[string]any{"upstream": upstream.URL},
+		Net:    plugintest.DirectTransport(),
+	})
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	defer func() { _ = sess.Close() }()
+	proxier := sess.(plugin.HTTPProxy)
+	front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/page" {
+			http.Error(w, "core handled", http.StatusForbidden)
+			return
+		}
+		proxier.ServeHTTPProxy(w, r)
+	}))
+	t.Cleanup(front.Close)
+
+	conn, err := net.Dial("tcp", strings.TrimPrefix(front.URL, "http://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
+	br := bufio.NewReader(conn)
+	if _, err := io.WriteString(conn, "GET /page HTTP/1.1\r\nHost: x\r\n\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.ReadResponse(br, nil)
+	if err != nil {
+		t.Fatalf("first response: %v", err)
+	}
+	_, _ = io.Copy(io.Discard, resp.Body)
+	_ = resp.Body.Close()
+
+	_, _ = io.WriteString(conn, "GET /api/auth/session HTTP/1.1\r\nHost: x\r\nCookie: shellcn_session=jwt\r\n\r\n")
+	if resp, err := http.ReadResponse(br, nil); err == nil {
+		_, _ = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	for _, path := range seen {
+		if path == "/api/auth/session" {
+			t.Fatalf("a second request on the proxied connection reached the plugin: %v", seen)
+		}
+	}
+}
+
 func TestPluginHTTPProxyUpgrade(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		hj, ok := w.(http.Hijacker)

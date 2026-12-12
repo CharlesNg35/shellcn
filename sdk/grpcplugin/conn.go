@@ -38,6 +38,7 @@ type streamConn struct {
 	writeUntil time.Time
 	readWake   chan struct{}
 	wmu        sync.Mutex
+	wclosed    bool
 }
 
 func newStreamConn(stream chunkStream, onClose func()) *streamConn {
@@ -141,6 +142,9 @@ func (c *streamConn) fill() error {
 func (c *streamConn) Write(p []byte) (int, error) {
 	c.wmu.Lock()
 	defer c.wmu.Unlock()
+	if c.wclosed {
+		return 0, net.ErrClosed
+	}
 	if deadline, ok := c.writeDeadline(); ok && !deadline.After(time.Now()) {
 		return 0, timeoutError{}
 	}
@@ -152,8 +156,14 @@ func (c *streamConn) Write(p []byte) (int, error) {
 
 func (c *streamConn) Close() error {
 	c.closeOnce.Do(func() {
-		if cs, ok := c.stream.(interface{ CloseSend() error }); ok {
-			_ = cs.CloseSend()
+		// gRPC forbids CloseSend concurrently with Send. A Write blocked in Send
+		// is released by onClose cancelling the stream instead.
+		if c.wmu.TryLock() {
+			c.wclosed = true
+			if cs, ok := c.stream.(interface{ CloseSend() error }); ok {
+				_ = cs.CloseSend()
+			}
+			c.wmu.Unlock()
 		}
 		if c.onClose != nil {
 			c.onClose()

@@ -201,7 +201,10 @@ func (s *Server) handleConnectionProxy(w http.ResponseWriter, r *http.Request) {
 		rp.URL.RawPath = "/" + r.URL.EscapedPath()[i+len(mark):]
 	}
 	rp.Header.Set(plugin.ProxyPrefixHeader, connProxyPrefix(conn.ID))
-	webproxy.StripGatewayCookies(rp.Header, webproxy.PrefixCookieName)
+	if c, err := r.Cookie(webproxy.PrefixCookieName); err == nil {
+		rp = rp.WithContext(webproxy.WithPrefixMarker(rp.Context(), c.Value))
+	}
+	webproxy.StripGatewayCookies(rp.Header)
 	s.auditEvent(ctx, res, models.AuditAllowed, nil)
 	proxier.ServeHTTPProxy(w, rp)
 }

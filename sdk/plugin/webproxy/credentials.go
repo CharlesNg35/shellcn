@@ -1,6 +1,7 @@
 package webproxy
 
 import (
+	"context"
 	"net/http"
 	"slices"
 	"strings"
@@ -43,6 +44,36 @@ func StripGatewayCookies(h http.Header, keep ...string) {
 }
 
 func isGatewayCookie(name string) bool {
-	bare := strings.TrimPrefix(strings.TrimPrefix(name, "__Host-"), "__Secure-")
-	return strings.HasPrefix(strings.ToLower(bare), gatewayCookiePrefix)
+	lower := strings.ToLower(name)
+	bare := strings.TrimPrefix(strings.TrimPrefix(lower, "__host-"), "__secure-")
+	return strings.HasPrefix(bare, gatewayCookiePrefix)
+}
+
+// isForbiddenUpstreamCookie reports whether an upstream Set-Cookie must be
+// dropped: gateway names, and nameless cookies, which browsers send back as a
+// bare value that can read as "shellcn_session=...".
+func isForbiddenUpstreamCookie(setCookie string) bool {
+	pair, _, _ := strings.Cut(setCookie, ";")
+	name, _, hasEq := strings.Cut(pair, "=")
+	name = strings.TrimSpace(name)
+	return !hasEq || name == "" || isGatewayCookie(name)
+}
+
+type prefixMarkerKey struct{}
+
+// WithPrefixMarker hands the prefix-marker cookie value to an in-process proxy
+// through the request context, so the cookie itself can be stripped before a
+// request reaches any plugin.
+func WithPrefixMarker(ctx context.Context, marker string) context.Context {
+	return context.WithValue(ctx, prefixMarkerKey{}, marker)
+}
+
+func prefixMarkerFrom(r *http.Request) string {
+	if v, ok := r.Context().Value(prefixMarkerKey{}).(string); ok {
+		return v
+	}
+	if c, err := r.Cookie(PrefixCookieName); err == nil {
+		return c.Value
+	}
+	return ""
 }

@@ -711,7 +711,7 @@ func TestConnectionProxyHidesGatewayCredentialsFromPlugin(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("want 200, got %d (%s)", resp.StatusCode, b)
 	}
-	if got, want := string(b), "cookie=app_sid=upstream; "+webproxy.PrefixCookieName+"=marker|csrf="; got != want {
+	if got, want := string(b), "cookie=app_sid=upstream|csrf="; got != want {
 		t.Fatalf("plugin saw %q, want %q", got, want)
 	}
 }

@@ -465,8 +465,8 @@ func rewriteRefreshHeader(refresh, prefix string) string {
 
 func proxyPrefixMarker(r *http.Request, prefix string) string {
 	prefixes := []string{prefix}
-	if cookie, err := r.Cookie(PrefixCookieName); err == nil {
-		for _, existing := range parsePrefixMarker(cookie.Value) {
+	if marker := prefixMarkerFrom(r); marker != "" {
+		for _, existing := range parsePrefixMarker(marker) {
 			if existing != prefix {
 				prefixes = append(prefixes, existing)
 			}
@@ -528,8 +528,7 @@ func rewriteCookiePaths(h http.Header, prefix string) {
 	}
 	h.Del("Set-Cookie")
 	for _, c := range cookies {
-		name, _, _ := strings.Cut(c, "=")
-		if isGatewayCookie(strings.TrimSpace(name)) {
+		if isForbiddenUpstreamCookie(c) {
 			continue
 		}
 		h.Add("Set-Cookie", rewriteCookiePath(c, prefix))

@@ -3,6 +3,7 @@ package extplugin
 import (
 	"io"
 	"net/http"
+	"strings"
 
 	"github.com/charlesng35/shellcn/sdk/gen/pluginv1"
 	"github.com/charlesng35/shellcn/sdk/grpcplugin"
@@ -26,6 +27,12 @@ func (s *grpcSession) ServeHTTPProxy(w http.ResponseWriter, r *http.Request) {
 	defer func() { _ = conn.Close() }()
 
 	r.RequestURI = ""
+	// The browser connection is piped raw after this request, so it must end
+	// with it: a keep-alive follow-up would reach the plugin without the core's
+	// authn, authz, audit or credential stripping. An upgrade owns the conn.
+	if !strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
+		r.Close = true
+	}
 	if err := r.Write(conn); err != nil {
 		http.Error(w, "plugin proxy unavailable", http.StatusBadGateway)
 		return
