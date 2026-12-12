@@ -42,6 +42,7 @@ vi.mock("@xterm/xterm", () => ({
     options = {};
     textarea: HTMLTextAreaElement | undefined;
     unicode = { activeVersion: "6" };
+    buffer = { active: { length: 0, getLine: () => undefined } };
     addons: unknown[] = [];
     constructor(options: Record<string, unknown>) {
       this.options = options;
@@ -2235,9 +2236,11 @@ describe("streaming stub panels", () => {
     ).toBe("true");
 
     await w.get('[aria-label="Find in terminal"]').setValue("err(or)?");
-    expect(search.findNext).toHaveBeenLastCalledWith(
-      "err(or)?",
-      expect.objectContaining({ wholeWord: true, regex: true }),
+    await vi.waitFor(() =>
+      expect(search.findNext).toHaveBeenLastCalledWith(
+        "err(or)?",
+        expect.objectContaining({ wholeWord: true, regex: true }),
+      ),
     );
     w.unmount();
   });

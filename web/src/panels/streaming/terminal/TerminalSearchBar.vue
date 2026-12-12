@@ -8,7 +8,11 @@ import type { SearchMatches, SearchOptions } from "./useTerminalSearch";
 
 const query = defineModel<string>("query", { required: true });
 const options = defineModel<SearchOptions>("options", { required: true });
-const props = defineProps<{ matches: SearchMatches; invalid: boolean }>();
+const props = defineProps<{
+  matches: SearchMatches;
+  error: string | null;
+  busy: boolean;
+}>();
 const emit = defineEmits<{ next: []; previous: []; close: [] }>();
 const vTooltip = Tooltip;
 
@@ -25,7 +29,8 @@ function toggle(key: keyof SearchOptions): void {
 
 const summary = computed(() => {
   if (!query.value) return "";
-  if (props.invalid) return "Invalid pattern";
+  if (props.error) return props.error;
+  if (props.busy) return "Searching…";
   const { current, total } = props.matches;
   return total ? `${current} of ${total}` : "No results";
 });
@@ -57,8 +62,8 @@ defineExpose({ focus });
       v-model="query"
       placeholder="Find"
       aria-label="Find in terminal"
-      :invalid="invalid"
-      :aria-invalid="invalid || undefined"
+      :invalid="!!error"
+      :aria-invalid="!!error || undefined"
       :pt="{ root: 'h-7 w-44 max-w-full min-w-0 text-xs' }"
       @keydown.enter.exact.prevent="emit('next')"
       @keydown.shift.enter.prevent="emit('previous')"
@@ -67,7 +72,7 @@ defineExpose({ focus });
     <span
       :class="[
         'w-24 shrink-0 truncate px-1 text-center text-[11px] tabular-nums',
-        invalid
+        error
           ? 'text-red-600 dark:text-red-400'
           : 'text-surface-500 dark:text-surface-400',
       ]"
