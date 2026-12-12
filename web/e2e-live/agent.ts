@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { expect, type Page } from "@playwright/test";
 import { docker, slotLabel } from "./docker";
 import { live } from "./env";
+import { liveShot } from "./screens";
 
 // Where an enrolled agent runs: next to a seeded engine socket, or as a plain
 // host monitor inside its own container.
@@ -23,6 +24,7 @@ async function installCommandToken(page: Page): Promise<string> {
     main.getByRole("heading", { name: "Connect the agent" }),
   ).toBeVisible();
   await expect(main.getByText(/disconnected/i)).toHaveCount(0);
+  await liveShot(page, "agent-setup");
   await main.getByRole("button", { name: "Generate install command" }).click();
   const command = main.locator("pre").first();
   await expect(command).toContainText("SHELLCN_ENROLL_TOKEN");

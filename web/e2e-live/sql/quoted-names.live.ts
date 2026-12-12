@@ -85,9 +85,10 @@ for (const [engine, target] of Object.entries(targets)) {
       .first()
       .click();
     const rename = page.getByRole("dialog", { name: "Rename table" });
-    await rename.getByRole("textbox").fill(renamed);
+    await expect(rename.getByRole("textbox")).toBeFocused();
+    await page.keyboard.type(renamed);
     await liveShot(page, `${engine}-rename-filled`);
-    await rename.getByRole("button", { name: "Rename table" }).click();
+    await page.keyboard.press("Enter");
     await expect(rename).toBeHidden();
     await expandTree(page, target.path);
     await expect(

@@ -4,16 +4,24 @@ import type { Page } from "@playwright/test";
 import { live } from "./env";
 
 // Screenshots for visual review land in LIVE_SCREENS_DIR (default
-// tmp/screens/live); unset LIVE_SCREENS to skip them in CI runs.
+// tmp/screens/live); set LIVE_SCREENS=0 to skip them.
 const dir =
   process.env.LIVE_SCREENS_DIR ?? resolve(live.root, "tmp/screens/live");
 const enabled = process.env.LIVE_SCREENS !== "0";
 
-// Flips the theme class directly: the header toggle is unreachable behind a
-// modal mask, and the shot must not change app state.
+// Uses the real header toggle so JS-themed surfaces (terminal, editor) follow;
+// behind a modal mask it can't be clicked, so the class is flipped instead.
 async function toggleTheme(page: Page): Promise<void> {
-  await page.evaluate(() => document.documentElement.classList.toggle("dark"));
-  await page.waitForTimeout(150);
+  if (await page.locator("[data-pc-section='mask']").count()) {
+    await page.evaluate(() =>
+      document.documentElement.classList.toggle("dark"),
+    );
+  } else {
+    await page
+      .getByRole("button", { name: /^Switch to (dark|light) theme$/ })
+      .click();
+  }
+  await page.waitForTimeout(200);
 }
 
 // Captures the page in both themes and leaves the theme as it was.

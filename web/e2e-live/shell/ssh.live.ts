@@ -1,3 +1,4 @@
+import { liveShot } from "../screens";
 import {
   expect,
   main,
@@ -75,6 +76,7 @@ test("ssh: an oversized paste while connecting is discarded whole", async ({
     hasText: "Input discarded while connecting",
   });
   await expect(notice).toBeVisible();
+  await liveShot(page, "terminal-input-discarded");
   release();
   await expect(notice).toBeHidden({ timeout: 30_000 });
   await terminal.click();
