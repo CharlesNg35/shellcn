@@ -216,13 +216,17 @@ function isDirty(): boolean {
   return JSON.stringify(values) !== snapshot.value;
 }
 
+function markClean(): void {
+  snapshot.value = JSON.stringify(values);
+}
+
 function onKeydown(event: KeyboardEvent): void {
   if (!isImplicitSubmit(event)) return;
   event.preventDefault();
   onSubmit();
 }
 
-defineExpose({ submit: onSubmit, showErrors, isDirty });
+defineExpose({ submit: onSubmit, showErrors, isDirty, markClean });
 </script>
 
 <template>
