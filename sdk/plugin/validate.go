@@ -111,9 +111,15 @@ func ValidateWithCredentialKinds(m Manifest, routes []Route, existing Credential
 	}
 
 	validateSchemaShape("config", m.Config, add)
+	validateProbes(m.Config, add)
 	for _, rt := range routes {
 		if rt.Input != nil {
 			validateSchemaShape("route "+rt.ID+" input", *rt.Input, add)
+			forEachField(*rt.Input, func(where string, f Field) {
+				if f.Probe != nil {
+					add("route %q input: field %q declares a probe; probes are only supported on connection config", rt.ID, where)
+				}
+			})
 		}
 	}
 
@@ -177,6 +183,7 @@ func validateSchemaShape(ctx string, schema Schema, add func(string, ...any)) {
 				add("%s: duplicate field key %q", ctx, where)
 			}
 			seen[f.Key] = true
+			validateFieldRules(ctx, where, f, add)
 			switch f.Type {
 			case FieldObject:
 				if len(f.Fields) == 0 {
@@ -235,6 +242,9 @@ func validateRoutes(pluginName string, routes []Route, add func(string, ...any))
 		}
 		if !validRisks[rt.Risk] {
 			add("route %q has invalid risk %q", rt.ID, rt.Risk)
+		}
+		if rt.Critical && rt.Risk != RiskDestructive {
+			add("route %q is critical but its risk is %q; only destructive routes can be critical", rt.ID, rt.Risk)
 		}
 		if rt.Method == MethodWS {
 			if rt.Stream == nil {
