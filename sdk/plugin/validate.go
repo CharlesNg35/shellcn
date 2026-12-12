@@ -637,6 +637,7 @@ func validateLayout(m Manifest, routes map[string]Route, actionIDs map[string]bo
 	}
 
 	checkTabs("connection", m.Tabs)
+	checkActionRedaction(m.Actions, routes, add)
 	for _, action := range m.Actions {
 		for i, effect := range action.OnSuccess.effects() {
 			if effect.Type != ActionEffectOpenPanel || effect.OpenPanel == nil {

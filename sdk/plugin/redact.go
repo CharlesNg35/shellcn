@@ -48,7 +48,10 @@ func redactPath(node any, parts []string) {
 			return
 		}
 		if len(parts) == 1 {
-			v[parts[0]] = RedactedValue
+			// A null stays null, so the client does not show a secret as set.
+			if value != nil {
+				v[parts[0]] = RedactedValue
+			}
 			return
 		}
 		redactPath(value, parts[1:])

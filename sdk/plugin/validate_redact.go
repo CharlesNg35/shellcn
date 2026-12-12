@@ -1,6 +1,7 @@
 package plugin
 
 import (
+	"fmt"
 	"regexp"
 	"strings"
 )
@@ -50,4 +51,25 @@ func readOnlyPanel(typ PanelType, config PanelConfig) bool {
 		return !c.Editable && !c.StagedEdits && c.Insert == nil && c.Update == nil
 	}
 	return false
+}
+
+// checkActionRedaction applies the same rule to panels opened by actions: a
+// dock or dialog panel fed by its own redacting route, and panels opened by an
+// onSuccess effect.
+func checkActionRedaction(actions []Action, routes map[string]Route, add func(string, ...any)) {
+	for _, action := range actions {
+		if action.Panel != "" && (action.Open == OpenDock || action.Open == OpenDialog) {
+			checkRedactedSource(fmt.Sprintf("action %q panel", action.ID), action.Panel, action.Config, &DataSource{RouteID: action.RouteID}, routes, add)
+		}
+		if action.OnSuccess == nil {
+			continue
+		}
+		for i, effect := range action.OnSuccess.effects() {
+			if effect.Type != ActionEffectOpenPanel || effect.OpenPanel == nil {
+				continue
+			}
+			op := effect.OpenPanel
+			checkRedactedSource(fmt.Sprintf("action %q onSuccess.effects[%d].openPanel", action.ID, i), op.Panel, op.Config, op.Source, routes, add)
+		}
+	}
 }
