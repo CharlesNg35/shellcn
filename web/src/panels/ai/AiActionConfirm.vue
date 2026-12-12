@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, useId } from "vue";
 import Button from "primevue/button";
 import Checkbox from "primevue/checkbox";
+import InputText from "primevue/inputtext";
 import AppIcon from "@/components/AppIcon.vue";
-import { btnGhost } from "@/primevue/preset";
+import { btnGhost, fieldLabel } from "@/primevue/preset";
 import type { PendingConfirm } from "@/stores/aiChat";
 import { RiskLevel } from "@/types/projection";
 
@@ -13,7 +14,18 @@ const emit = defineEmits<{ approve: [remember: boolean]; reject: [] }>();
 const remember = ref(false);
 const showDetails = ref(false);
 const canRemember = computed(
-  () => !props.pending.destructive && props.pending.risk === RiskLevel.Write,
+  () =>
+    !props.pending.destructive &&
+    !props.pending.critical &&
+    props.pending.risk === RiskLevel.Write,
+);
+const typed = ref("");
+const typedId = useId();
+const phrase = computed(() =>
+  props.pending.critical ? props.pending.target || props.pending.toolName : "",
+);
+const phraseMatches = computed(
+  () => !phrase.value || typed.value.trim() === phrase.value,
 );
 
 const rows = computed(() => {
@@ -39,6 +51,7 @@ function formatValue(value: unknown): string {
 }
 
 function approve(): void {
+  if (!phraseMatches.value) return;
   emit("approve", canRemember.value && remember.value);
 }
 </script>
@@ -128,6 +141,24 @@ function approve(): void {
       </dl>
 
       <div
+        v-if="phrase"
+        class="flex flex-col gap-1.5 border-t border-rose-200/70 px-3 py-2 dark:border-rose-900/50"
+      >
+        <label :for="typedId" :class="fieldLabel">
+          Type <strong class="font-mono select-all">{{ phrase }}</strong> to
+          allow this
+        </label>
+        <InputText
+          :id="typedId"
+          v-model="typed"
+          size="small"
+          autocomplete="off"
+          spellcheck="false"
+          @keydown.enter.prevent="approve"
+        />
+      </div>
+
+      <div
         class="flex flex-wrap items-center gap-x-3 gap-y-2 border-t px-3 py-2"
         :class="
           pending.destructive
@@ -149,7 +180,8 @@ function approve(): void {
           <Button
             size="small"
             :severity="pending.destructive ? 'danger' : 'primary'"
-            autofocus
+            :autofocus="!phrase"
+            :disabled="!phraseMatches"
             @click="approve"
           >
             {{ approveLabel }}

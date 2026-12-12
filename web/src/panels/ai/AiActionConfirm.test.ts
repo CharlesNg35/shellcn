@@ -70,4 +70,22 @@ describe("AiActionConfirm", () => {
     expect(wrapper.emitted("reject")).toBeTruthy();
     expect(wrapper.emitted("approve")).toEqual([[true]]);
   });
+
+  it("needs the typed target name before running a critical action", async () => {
+    const wrapper = mount(AiActionConfirm, {
+      props: { pending: pending({ critical: true, target: "prod-db" }) },
+      global,
+    });
+    expect(wrapper.text()).toContain("prod-db");
+    const run = () => findButton(wrapper, "Run anyway")!;
+    expect(run().attributes("disabled")).toBeDefined();
+    const input = wrapper.get('input[type="text"], input:not([type])');
+    await input.setValue("prod");
+    await run().trigger("click");
+    expect(wrapper.emitted("approve")).toBeUndefined();
+    await input.setValue("prod-db");
+    expect(run().attributes("disabled")).toBeUndefined();
+    await run().trigger("click");
+    expect(wrapper.emitted("approve")).toEqual([[false]]);
+  });
 });

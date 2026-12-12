@@ -108,6 +108,7 @@ func (cf *aiTurnConfirmer) Confirm(ctx context.Context, req tools.ConfirmRequest
 		Type: "needs_confirmation", TurnID: cf.turnID,
 		ToolID: req.ToolCallID, ToolName: req.ToolName,
 		RouteID: req.RouteID, Risk: string(req.Risk), Destructive: req.Destructive,
+		Critical: req.Critical, Target: req.Target,
 		Params: req.Params, Body: req.Body,
 	}) {
 		return false, context.Canceled
@@ -167,6 +168,8 @@ type aiConfirmFrame struct {
 	RouteID     string            `json:"routeId"`
 	Risk        string            `json:"risk"`
 	Destructive bool              `json:"destructive"`
+	Critical    bool              `json:"critical,omitempty"`
+	Target      string            `json:"target,omitempty"`
 	Params      map[string]string `json:"params,omitempty"`
 	Body        map[string]any    `json:"body,omitempty"`
 }

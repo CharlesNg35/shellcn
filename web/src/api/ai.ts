@@ -190,6 +190,8 @@ export interface AiPendingConfirm {
   routeId: string;
   risk: string;
   destructive: boolean;
+  critical?: boolean;
+  target?: string;
   params: Record<string, string>;
   body: Record<string, unknown>;
 }

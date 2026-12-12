@@ -44,8 +44,10 @@ type ConfirmRequest struct {
 	Risk        plugin.RiskLevel
 	Destructive bool
 	// Critical routes have a wide blast radius; they are confirmed even when
-	// the user enabled auto-approve.
+	// the user enabled auto-approve, by typing Target (the route's last path
+	// parameter, e.g. the table name) when there is one.
 	Critical bool
+	Target   string
 	Params   map[string]string
 	Body     map[string]any
 }
@@ -66,6 +68,7 @@ type binding struct {
 	routeID          string
 	risk             plugin.RiskLevel
 	critical         bool
+	targetParam      string
 	params           map[string]bool
 	bodyDefaults     map[string]any
 	structuredFields map[string]string
@@ -155,6 +158,7 @@ func Build(src RouteSource, protocol string, allowed map[plugin.RiskLevel]bool, 
 			routeID:          r.ID,
 			risk:             r.Risk,
 			critical:         r.Critical,
+			targetParam:      lastParam(params),
 			params:           paramsSet,
 			bodyDefaults:     contracts.bodyDefaults[r.ID],
 			structuredFields: structuredFields(schema, paramsSet),
@@ -221,6 +225,7 @@ func (ts *ToolSet) Execute(ctx context.Context, call engine.ToolCall) (any, erro
 			Risk:        b.risk,
 			Destructive: b.risk == plugin.RiskDestructive,
 			Critical:    b.critical,
+			Target:      params[b.targetParam],
 			Params:      params,
 			Body:        body,
 		})
@@ -838,4 +843,11 @@ func templateParamNames(path string) []string {
 		}
 		path = path[end+1:]
 	}
+}
+
+func lastParam(names []string) string {
+	if len(names) == 0 {
+		return ""
+	}
+	return names[len(names)-1]
 }
