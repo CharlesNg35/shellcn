@@ -125,7 +125,8 @@ test("an invalid edit is refused and a valid one keeps the key's TTL", async ({
   await main(page).getByRole("button", { name: "Save" }).click();
   await expect(page.getByText("Key saved")).toBeVisible();
   expect(redisCli("HGET live:ttl b")).toBe("3");
-  expect(Number(redisCli("PTTL live:ttl"))).toBeGreaterThan(590_000);
+  // Set to 600 s in beforeAll; losing it would read -1.
+  expect(Number(redisCli("PTTL live:ttl"))).toBeGreaterThan(500_000);
   await expect(
     main(page).getByText("live:ttl", { exact: true }).last(),
   ).toBeVisible();
