@@ -1,6 +1,7 @@
 package sqldb
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 
@@ -18,6 +19,31 @@ const CountExact = "exact"
 // ExactCountRequested reports whether the request opted into the exact row count.
 func ExactCountRequested(p plugin.PageRequest) bool {
 	return strings.EqualFold(strings.TrimSpace(p.Filter[CountFilterKey]), CountExact)
+}
+
+// CheckViewColumns rejects sorting or filtering on a redacted column: either
+// would let a reader probe the hidden value one comparison at a time.
+func CheckViewColumns(p plugin.PageRequest, patterns []string) error {
+	for _, k := range p.Sort {
+		if RedactColumn(k.Field, patterns) {
+			return fmt.Errorf("%w: column %q is redacted and cannot be sorted", plugin.ErrInvalidInput, k.Field)
+		}
+	}
+	for _, f := range p.Where {
+		if RedactColumn(f.Field, patterns) {
+			return fmt.Errorf("%w: column %q is redacted and cannot be filtered", plugin.ErrInvalidInput, f.Field)
+		}
+	}
+	return nil
+}
+
+// TieBreak is the key columns a paged query appends to its ORDER BY, so rows
+// never repeat or vanish between offset pages; none when a key is redacted.
+func TieBreak(pk, patterns []string) []string {
+	if AnyColumnRedacted(pk, patterns) {
+		return nil
+	}
+	return pk
 }
 
 // PageLimit clamps a requested page size to the plugin's row limit, falling back

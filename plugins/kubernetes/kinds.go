@@ -67,7 +67,7 @@ func listPageSize(k kind, want int) int64 {
 var subgroupLabels = map[string]string{"admissionpolicies": "Admission Policies"}
 
 func col(key, label string, opts ...func(*plugin.Column)) plugin.Column {
-	c := plugin.Column{Key: key, Label: label, Sortable: true}
+	c := plugin.Column{Key: key, Label: label, Sortable: true, Filterable: true}
 	for _, o := range opts {
 		o(&c)
 	}
@@ -122,7 +122,7 @@ var (
 func nameCol() plugin.Column { return col("name", "Name") }
 func nsCol() plugin.Column   { return col("namespace", "Namespace") }
 func ageCol() plugin.Column {
-	return col("age", "Age", func(c *plugin.Column) { c.Type = plugin.ColumnRelativeTime })
+	return col("age", "Age", func(c *plugin.Column) { c.Type = plugin.ColumnRelativeTime; c.Filterable = false })
 }
 
 // Action sets referenced by kinds.

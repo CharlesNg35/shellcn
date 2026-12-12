@@ -327,7 +327,7 @@ func taskLog(rc *plugin.RequestContext) (any, error) {
 	for _, l := range lines {
 		rows = append(rows, plugin.TableRow{"n": numInt(l["n"]), "t": str(l["t"])})
 	}
-	return pageRows(rc, rows)
+	return plugin.PageRows(rc, rows, plugin.SortKey{Field: "name"})
 }
 
 // --- Input schemas --------------------------------------------------------

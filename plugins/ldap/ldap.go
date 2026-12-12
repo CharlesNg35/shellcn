@@ -120,22 +120,22 @@ func attributeGridConfig(dnParams map[string]string) plugin.TableConfig {
 func entryColumns() []plugin.Column {
 	return []plugin.Column{
 		{Key: "icon", Label: "", Type: plugin.ColumnIcon, Width: "3rem"},
-		{Key: "name", Label: "RDN", Sortable: true},
-		{Key: "dn", Label: "DN", Sortable: true},
-		{Key: "parent", Label: "Parent DN", Sortable: true},
-		{Key: "entryType", Label: "Type", Type: plugin.ColumnBadge, Sortable: true, Severities: map[string]plugin.Severity{
+		{Key: "name", Label: "RDN", Sortable: true, Filterable: true},
+		{Key: "dn", Label: "DN", Sortable: true, Filterable: true},
+		{Key: "parent", Label: "Parent DN", Sortable: true, Filterable: true},
+		{Key: "entryType", Label: "Type", Type: plugin.ColumnBadge, Sortable: true, Filterable: true, Severities: map[string]plugin.Severity{
 			"domain": plugin.SeverityInfo, "container": plugin.SeverityInfo,
 			"group": plugin.SeveritySuccess, "person": plugin.SeveritySecondary,
 			"computer": plugin.SeverityWarn, "entry": plugin.SeveritySecondary,
 		}},
-		{Key: "hasChildren", Label: "Children", Type: plugin.ColumnBool, Sortable: true},
+		{Key: "hasChildren", Label: "Children", Type: plugin.ColumnBool, Sortable: true, Filterable: true},
 		{Key: "objectClass", Label: "Object class"},
 	}
 }
 
 func attributeColumns() []plugin.Column {
 	return []plugin.Column{
-		{Key: "attribute", Label: "Attribute", Sortable: true, ReadOnly: true},
+		{Key: "attribute", Label: "Attribute", Sortable: true, Filterable: true, ReadOnly: true},
 		{Key: "value", Label: "Value", Editable: true, Editor: plugin.ColumnEditorText},
 	}
 }

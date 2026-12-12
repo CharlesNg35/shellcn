@@ -15,7 +15,7 @@ func overviewList(rc *plugin.RequestContext) (any, error) {
 		"name": "Overview",
 		"ref":  plugin.ResourceIdentity{Kind: "overview", Name: "Overview", UID: "overview"},
 	}
-	return pageRows(rc, []plugin.TableRow{row})
+	return plugin.PageRows(rc, []plugin.TableRow{row}, plugin.SortKey{Field: "name"})
 }
 
 func overviewMetricsConfig() plugin.MetricsConfig {
@@ -108,9 +108,9 @@ func overviewFrame(ctx context.Context, s *Session) (plugin.TableRow, error) {
 
 func healthColumns() []plugin.Column {
 	return []plugin.Column{
-		{Key: "severity", Label: "Severity", Type: plugin.ColumnBadge, Sortable: true, Severities: map[string]plugin.Severity{"critical": plugin.SeverityDanger, "warning": plugin.SeverityWarn, "info": plugin.SeverityInfo}},
-		{Key: "title", Label: "Finding", Sortable: true},
-		{Key: "resource", Label: "Resource", Sortable: true},
+		{Key: "severity", Label: "Severity", Type: plugin.ColumnBadge, Sortable: true, Filterable: true, Severities: map[string]plugin.Severity{"critical": plugin.SeverityDanger, "warning": plugin.SeverityWarn, "info": plugin.SeverityInfo}},
+		{Key: "title", Label: "Finding", Sortable: true, Filterable: true},
+		{Key: "resource", Label: "Resource", Sortable: true, Filterable: true},
 		{Key: "detail", Label: "Detail"},
 		{Key: "recommendation", Label: "Recommendation"},
 	}
@@ -146,7 +146,7 @@ func healthList(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return pageRows(rc, rows)
+	return plugin.PageRows(rc, rows, plugin.SortKey{Field: "name"})
 }
 
 func healthRows(ctx context.Context, s *Session) ([]plugin.TableRow, error) {
@@ -256,7 +256,7 @@ func taskTimeline(rc *plugin.RequestContext) (any, error) {
 		rows = append(rows, taskTimelineRow(task))
 	}
 	sortTimeline(rows)
-	return pageRows(rc, rows)
+	return plugin.PageRows(rc, rows, plugin.SortKey{Field: "name"})
 }
 
 func taskTimelineRow(task plugin.TableRow) plugin.TableRow {

@@ -87,9 +87,9 @@ func databaseResource() plugin.ResourceType {
 		List:  plugin.DataSource{RouteID: "mongodb.databases.list"},
 		Watch: resourceWatch("database", nil),
 		Columns: []plugin.Column{
-			{Key: "name", Label: "Database", Sortable: true},
-			{Key: "size", Label: "Size", Type: plugin.ColumnBytes, Sortable: true},
-			{Key: "empty", Label: "Empty", Type: plugin.ColumnBool, Sortable: true},
+			{Key: "name", Label: "Database", Sortable: true, Filterable: true},
+			{Key: "size", Label: "Size", Type: plugin.ColumnBytes, Sortable: true, Filterable: true},
+			{Key: "empty", Label: "Empty", Type: plugin.ColumnBool, Sortable: true, Filterable: true},
 		},
 		Actions: plugin.ResourceActions{
 			Toolbar: []string{"mongodb.database.create"},
@@ -267,7 +267,7 @@ func collectionsTableConfig(actions, rowActions []string, database string) plugi
 }
 
 func documentsTableConfig() plugin.TableConfig {
-	return plugin.TableConfig{Exportable: true, ActionIDs: []string{"mongodb.document.create"}, RowActionIDs: []string{"mongodb.document.delete"}, EmptyText: "No matching documents.", RefreshIntervalMs: 5000}
+	return plugin.TableConfig{ColumnsSource: &plugin.DataSource{RouteID: "mongodb.documents.columns", Params: collectionParams()}, Exportable: true, ActionIDs: []string{"mongodb.document.create"}, RowActionIDs: []string{"mongodb.document.delete"}, EmptyText: "No matching documents.", RefreshIntervalMs: 5000}
 }
 
 func indexesTableConfig() plugin.TableConfig {
@@ -307,51 +307,51 @@ func commandConfig(initial, database string) plugin.QueryEditorConfig {
 
 func collectionColumns() []plugin.Column {
 	return []plugin.Column{
-		{Key: "name", Label: "Collection", Sortable: true},
-		{Key: "database", Label: "Database", Sortable: true},
-		{Key: "type", Label: "Type", Sortable: true},
-		{Key: "status", Label: "Status", Type: plugin.ColumnBadge, Sortable: true, Severities: statusSeverities()},
-		{Key: "count", Label: "Documents", Type: plugin.ColumnNumber, Sortable: true},
-		{Key: "size", Label: "Size", Type: plugin.ColumnBytes, Sortable: true},
+		{Key: "name", Label: "Collection", Sortable: true, Filterable: true},
+		{Key: "database", Label: "Database", Sortable: true, Filterable: true},
+		{Key: "type", Label: "Type", Sortable: true, Filterable: true},
+		{Key: "status", Label: "Status", Type: plugin.ColumnBadge, Sortable: true, Filterable: true, Severities: statusSeverities()},
+		{Key: "count", Label: "Documents", Type: plugin.ColumnNumber, Sortable: true, Filterable: true},
+		{Key: "size", Label: "Size", Type: plugin.ColumnBytes, Sortable: true, Filterable: true},
 	}
 }
 
 func databaseColumns() []plugin.Column {
 	return []plugin.Column{
-		{Key: "name", Label: "Database", Sortable: true},
-		{Key: "size", Label: "Size", Type: plugin.ColumnBytes, Sortable: true},
-		{Key: "empty", Label: "Empty", Type: plugin.ColumnBool, Sortable: true},
+		{Key: "name", Label: "Database", Sortable: true, Filterable: true},
+		{Key: "size", Label: "Size", Type: plugin.ColumnBytes, Sortable: true, Filterable: true},
+		{Key: "empty", Label: "Empty", Type: plugin.ColumnBool, Sortable: true, Filterable: true},
 	}
 }
 
 func serverColumns() []plugin.Column {
 	return []plugin.Column{
-		{Key: "host", Label: "Host", Sortable: true},
-		{Key: "status", Label: "Status", Type: plugin.ColumnBadge, Sortable: true, Severities: statusSeverities()},
-		{Key: "version", Label: "Version", Sortable: true},
-		{Key: "connectionsCurrent", Label: "Connections", Type: plugin.ColumnNumber, Sortable: true},
-		{Key: "uptimeSeconds", Label: "Uptime", Type: plugin.ColumnDuration, Sortable: true},
+		{Key: "host", Label: "Host", Sortable: true, Filterable: true},
+		{Key: "status", Label: "Status", Type: plugin.ColumnBadge, Sortable: true, Filterable: true, Severities: statusSeverities()},
+		{Key: "version", Label: "Version", Sortable: true, Filterable: true},
+		{Key: "connectionsCurrent", Label: "Connections", Type: plugin.ColumnNumber, Sortable: true, Filterable: true},
+		{Key: "uptimeSeconds", Label: "Uptime", Type: plugin.ColumnDuration, Sortable: true, Filterable: true},
 	}
 }
 
 func indexColumns() []plugin.Column {
 	return []plugin.Column{
-		{Key: "name", Label: "Index", Sortable: true},
+		{Key: "name", Label: "Index", Sortable: true, Filterable: true},
 		{Key: "keys", Label: "Keys"},
-		{Key: "type", Label: "Type", Sortable: true},
+		{Key: "type", Label: "Type", Sortable: true, Filterable: true},
 		{Key: "unique", Label: "Unique", Type: plugin.ColumnBool},
 		{Key: "sparse", Label: "Sparse", Type: plugin.ColumnBool},
 		{Key: "hidden", Label: "Hidden", Type: plugin.ColumnBool},
 		{Key: "ttl", Label: "TTL", Type: plugin.ColumnNumber},
-		{Key: "status", Label: "Status", Type: plugin.ColumnBadge, Sortable: true, Severities: statusSeverities()},
+		{Key: "status", Label: "Status", Type: plugin.ColumnBadge, Sortable: true, Filterable: true, Severities: statusSeverities()},
 		{Key: "properties", Label: "Properties"},
 	}
 }
 
 func healthColumns() []plugin.Column {
 	return []plugin.Column{
-		{Key: "status", Label: "Status", Type: plugin.ColumnBadge, Sortable: true, Severities: statusSeverities()},
-		{Key: "target", Label: "Target", Sortable: true},
+		{Key: "status", Label: "Status", Type: plugin.ColumnBadge, Sortable: true, Filterable: true, Severities: statusSeverities()},
+		{Key: "target", Label: "Target", Sortable: true, Filterable: true},
 		{Key: "message", Label: "Finding"},
 		{Key: "recommendation", Label: "Recommendation"},
 	}
@@ -359,14 +359,14 @@ func healthColumns() []plugin.Column {
 
 func currentOpColumns() []plugin.Column {
 	return []plugin.Column{
-		{Key: "opid", Label: "Operation", Sortable: true},
-		{Key: "active", Label: "Active", Type: plugin.ColumnBool, Sortable: true},
-		{Key: "secsRunning", Label: "Seconds", Type: plugin.ColumnNumber, Sortable: true},
-		{Key: "op", Label: "Op", Type: plugin.ColumnBadge, Sortable: true},
-		{Key: "namespace", Label: "Namespace", Sortable: true},
-		{Key: "client", Label: "Client", Sortable: true},
-		{Key: "appName", Label: "App", Sortable: true},
-		{Key: "waitingForLock", Label: "Waiting lock", Type: plugin.ColumnBool, Sortable: true},
+		{Key: "opid", Label: "Operation", Sortable: true, Filterable: true},
+		{Key: "active", Label: "Active", Type: plugin.ColumnBool, Sortable: true, Filterable: true},
+		{Key: "secsRunning", Label: "Seconds", Type: plugin.ColumnNumber, Sortable: true, Filterable: true},
+		{Key: "op", Label: "Op", Type: plugin.ColumnBadge, Sortable: true, Filterable: true},
+		{Key: "namespace", Label: "Namespace", Sortable: true, Filterable: true},
+		{Key: "client", Label: "Client", Sortable: true, Filterable: true},
+		{Key: "appName", Label: "App", Sortable: true, Filterable: true},
+		{Key: "waitingForLock", Label: "Waiting lock", Type: plugin.ColumnBool, Sortable: true, Filterable: true},
 	}
 }
 

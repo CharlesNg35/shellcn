@@ -104,10 +104,12 @@ func ListResource(rc *plugin.RequestContext) (any, error) {
 		}
 		return pageWindow(rc, rows, continueCursor(next))
 	}
-	// Newest-first kinds order across their whole window, so they fetch the kind's
-	// ceiling once and page that in memory; the rest page on the continue token.
+	// Newest-first kinds, and any view the grid sorts or filters, must order
+	// across the whole collection, so they fetch the kind's ceiling once and page
+	// that in memory; plain views page on the continue token.
+	inMemory := k.recentFirst || len(page.Sort) > 0 || len(page.Where) > 0 || page.Search() != ""
 	opts := metav1.ListOptions{Limit: listPageSize(k, page.Limit), Continue: continueToken(page.Cursor)}
-	if k.recentFirst {
+	if inMemory {
 		opts = metav1.ListOptions{Limit: listCap(k)}
 	}
 	ri := s.Dynamic().Resource(k.gvr)
@@ -121,8 +123,10 @@ func ListResource(rc *plugin.RequestContext) (any, error) {
 		return nil, apiErr(err)
 	}
 	rows := mapList(k, list)
-	if k.recentFirst {
-		sortRecentFirst(rows)
+	if inMemory {
+		if k.recentFirst {
+			sortRecentFirst(rows)
+		}
 		return pageSlice(rc, rows, list.GetContinue() == "")
 	}
 	return pageWindow(rc, rows, continueCursor(list.GetContinue()))

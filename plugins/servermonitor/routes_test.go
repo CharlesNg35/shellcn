@@ -20,7 +20,7 @@ func sampleRows() []hostmonitor.Row {
 func pageWith(t *testing.T, q url.Values, rows []hostmonitor.Row) plugin.Page[hostmonitor.Row] {
 	t.Helper()
 	rc := plugin.NewRequestContext(context.Background(), plugin.User{ID: "u1"}, nil, nil, q, nil)
-	page, err := pageRows(rc, rows)
+	page, err := plugin.PageRows(rc, rows)
 	if err != nil {
 		t.Fatalf("pageRows: %v", err)
 	}
@@ -91,7 +91,7 @@ func TestPageRowsFilterMatchesValuesNotMapWrapper(t *testing.T) {
 
 func TestPageRowsRejectsBadCursor(t *testing.T) {
 	rc := plugin.NewRequestContext(context.Background(), plugin.User{ID: "u1"}, nil, nil, url.Values{"cursor": {"abc"}}, nil)
-	if _, err := pageRows(rc, sampleRows()); err == nil {
+	if _, err := plugin.PageRows(rc, sampleRows()); err == nil {
 		t.Fatal("expected error for non-offset cursor")
 	}
 }

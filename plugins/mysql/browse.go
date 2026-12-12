@@ -91,7 +91,7 @@ ORDER BY s.SCHEMA_NAME`, nil)
 		name := fmt.Sprint(r["name"])
 		r["ref"] = plugin.ResourceIdentity{Kind: "database", Name: name, UID: name}
 	}
-	return pageRows(rc, rows)
+	return plugin.PageRows(rc, rows)
 }
 
 func databaseOverview(rc *plugin.RequestContext) (any, error) {
@@ -218,7 +218,7 @@ ORDER BY t.TABLE_SCHEMA, t.TABLE_NAME`
 		name, database := fmt.Sprint(r["name"]), fmt.Sprint(r["database"])
 		r["ref"] = plugin.ResourceIdentity{Kind: refKind, Namespace: database, Name: name, UID: database + "." + name}
 	}
-	return pageRows(rc, rows)
+	return plugin.PageRows(rc, rows)
 }
 
 func listRoutines(rc *plugin.RequestContext) (any, error) {
@@ -244,7 +244,7 @@ ORDER BY ROUTINE_SCHEMA, ROUTINE_NAME`, []any{database, database})
 		name, database, routineType := fmt.Sprint(r["name"]), fmt.Sprint(r["database"]), strings.ToUpper(fmt.Sprint(r["type"]))
 		r["ref"] = plugin.ResourceIdentity{Kind: "routine", Namespace: database, Name: name, UID: routineID(database, routineType, name)}
 	}
-	return pageRows(rc, rows)
+	return plugin.PageRows(rc, rows)
 }
 
 func listUsers(rc *plugin.RequestContext) (any, error) {
@@ -263,7 +263,7 @@ ORDER BY User, Host`, nil)
 		user, host := fmt.Sprint(r["user"]), fmt.Sprint(r["host"])
 		r["ref"] = plugin.ResourceIdentity{Kind: "user", Namespace: host, Name: user, UID: user + "@" + host}
 	}
-	return pageRows(rc, rows)
+	return plugin.PageRows(rc, rows)
 }
 
 func userOverview(rc *plugin.RequestContext) (any, error) {
@@ -315,7 +315,7 @@ ORDER BY ORDINAL_POSITION`, []any{database, table})
 			strings.Contains(strings.ToLower(fmt.Sprint(rows[i]["extra"])), "generated")
 		sqldb.AnnotateTableColumn(rows[i], dbType, readOnly)
 	}
-	return pageRows(rc, rows)
+	return plugin.PageRows(rc, rows)
 }
 
 func tableIndexes(rc *plugin.RequestContext) (any, error) {
@@ -340,7 +340,7 @@ ORDER BY INDEX_NAME, SEQ_IN_INDEX`, []any{database, table})
 		rows[i]["database"] = database
 		rows[i]["table"] = table
 	}
-	return pageRows(rc, rows)
+	return plugin.PageRows(rc, rows)
 }
 
 func tableConstraints(rc *plugin.RequestContext) (any, error) {
@@ -371,7 +371,7 @@ ORDER BY tc.CONSTRAINT_NAME`, []any{database, table})
 		rows[i]["table"] = table
 		rows[i]["type"] = strings.ToUpper(fmt.Sprint(rows[i]["type"]))
 	}
-	return pageRows(rc, rows)
+	return plugin.PageRows(rc, rows)
 }
 
 func treeFromPage(rc *plugin.RequestContext, kind string, iconName string, labelKey string, load func(*plugin.RequestContext) (any, error)) (any, error) {

@@ -3,6 +3,7 @@ package postgresql
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -25,62 +26,60 @@ func tableRows(rc *plugin.RequestContext) (any, error) {
 		return nil, err
 	}
 	limit := sqldb.PageLimit(req.Limit, s.opts.RowLimit)
-	offset, err := cursorOffset(req.Cursor)
+	offset, err := plugin.OffsetCursor(req.Cursor)
 	if err != nil {
 		return nil, err
 	}
+	if err := sqldb.CheckViewColumns(req, s.opts.RedactPatterns); err != nil {
+		return nil, err
+	}
 	qualified := sqldb.Qualified(schema, table)
+	conds := []string{}
+	args := []any{}
 	// Free-text search (the grid's filter box): match the whole row's text form,
 	// so any column containing the term matches without naming columns.
-	filter := req.Search()
+	if filter := req.Search(); filter != "" {
+		conds = append(conds, "t::text ILIKE $1")
+		args = append(args, "%"+filter+"%")
+	}
+	colWhere, colArgs, next, err := dialect.WhereClause("TEXT", req.Where, len(args)+1)
+	if err != nil {
+		return nil, err
+	}
+	if colWhere != "" {
+		conds = append(conds, colWhere)
+		args = append(args, colArgs...)
+	}
 	where := ""
-	if filter != "" {
-		where = " WHERE t::text ILIKE "
+	if len(conds) > 0 {
+		where = " WHERE " + strings.Join(conds, " AND ")
 	}
 	// COUNT(*) is a full sequential scan in PostgreSQL, so the total is only
 	// computed on request; otherwise an over-fetched row answers "is there more".
 	var total *int
 	if sqldb.ExactCountRequested(req) {
-		countArgs := []any{}
-		countSQL := "SELECT COUNT(*) FROM " + qualified + " AS t"
-		if filter != "" {
-			countSQL += where + "$1"
-			countArgs = append(countArgs, "%"+filter+"%")
-		}
 		var n int
-		if err := pool.QueryRow(rc.Ctx, countSQL, countArgs...).Scan(&n); err != nil {
+		if err := pool.QueryRow(rc.Ctx, "SELECT COUNT(*) FROM "+qualified+" AS t"+where, args...).Scan(&n); err != nil {
 			return nil, pgErr(err)
 		}
 		total = &n
 	}
-	orderBy := ""
-	if len(req.Sort) > 0 {
-		col, err := pgIdent.Existing(req.Sort[0].Field)
-		if err != nil {
-			return nil, err
-		}
-		dir := "ASC"
-		if req.Sort[0].Desc {
-			dir = "DESC"
-		}
-		orderBy = " ORDER BY " + sqldb.QuoteIdent(col) + " " + dir
+	pk, err := primaryKeyColumns(rc.Ctx, pool, s.opts.QueryTimeout, schema, table)
+	if err != nil {
+		return nil, err
 	}
-	dataArgs := []any{sqldb.OverFetch(limit), offset}
-	dataWhere := ""
-	if filter != "" {
-		dataWhere = where + "$3"
-		dataArgs = append(dataArgs, "%"+filter+"%")
+	orderBy, err := dialect.OrderBy(req.Sort, sqldb.TieBreak(pk, s.opts.RedactPatterns))
+	if err != nil {
+		return nil, err
 	}
-	sqlText := "SELECT * FROM " + qualified + " AS t" + dataWhere + orderBy + " LIMIT $1 OFFSET $2"
+	dataArgs := append(args, sqldb.OverFetch(limit), offset)
+	sqlText := "SELECT * FROM " + qualified + " AS t" + where + orderBy +
+		" LIMIT " + sqldb.DollarPlaceholder(next) + " OFFSET " + sqldb.DollarPlaceholder(next+1)
 	fetched, err := queryRows(rc.Ctx, pool, s.opts.QueryTimeout, sqlText, dataArgs)
 	if err != nil {
 		return nil, err
 	}
 	rows, more := sqldb.TrimOverFetch(fetched, limit)
-	pk, err := primaryKeyColumns(rc.Ctx, pool, s.opts.QueryTimeout, schema, table)
-	if err != nil {
-		return nil, err
-	}
 	attachRowKeys(rows, pk, s.opts.RedactPatterns)
 	fks, err := foreignKeys(rc.Ctx, pool, s.opts.QueryTimeout, paramOf(rc, "database"), schema, table)
 	if err != nil {

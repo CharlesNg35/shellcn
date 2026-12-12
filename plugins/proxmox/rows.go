@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -154,61 +153,6 @@ func numFloat(v any) float64 {
 func numInt(v any) int64 { return int64(numFloat(v)) }
 
 func round1(f float64) float64 { return math.Round(f*10) / 10 }
-
-// pageRows applies filter/sort/cursor pagination to in-memory rows, mirroring the
-// Docker plugin's list contract so the generic table panel behaves identically.
-func pageRows(rc *plugin.RequestContext, rows []plugin.TableRow) (plugin.Page[plugin.TableRow], error) {
-	req, err := rc.Page()
-	if err != nil {
-		return plugin.Page[plugin.TableRow]{}, err
-	}
-	rows = filterRows(rows, req.Search())
-	sortRows(rows, req.Sort)
-	total := len(rows)
-	start := 0
-	if req.Cursor != "" {
-		start, err = strconv.Atoi(req.Cursor)
-		if err != nil || start < 0 {
-			return plugin.Page[plugin.TableRow]{}, fmt.Errorf("%w: cursor must be an offset", plugin.ErrInvalidInput)
-		}
-	}
-	if start > len(rows) {
-		start = len(rows)
-	}
-	end := min(start+req.Limit, len(rows))
-	next := ""
-	if end < len(rows) {
-		next = strconv.Itoa(end)
-	}
-	return plugin.Page[plugin.TableRow]{Items: rows[start:end], NextCursor: next, Total: &total}, nil
-}
-
-func filterRows(rows []plugin.TableRow, q string) []plugin.TableRow {
-	return plugin.FilterRows(rows, q)
-}
-
-func sortRows(rows []plugin.TableRow, keys []plugin.SortKey) {
-	if len(keys) == 0 {
-		keys = []plugin.SortKey{{Field: "name"}}
-	}
-	key := keys[0]
-	sort.SliceStable(rows, func(i, j int) bool {
-		a, b := rows[i][key.Field], rows[j][key.Field]
-		if af, aok := asNumber(a); aok {
-			if bf, bok := asNumber(b); bok {
-				if key.Desc {
-					return af > bf
-				}
-				return af < bf
-			}
-		}
-		as, bs := fmt.Sprint(a), fmt.Sprint(b)
-		if key.Desc {
-			return as > bs
-		}
-		return as < bs
-	})
-}
 
 func asNumber(v any) (float64, bool) {
 	switch t := v.(type) {

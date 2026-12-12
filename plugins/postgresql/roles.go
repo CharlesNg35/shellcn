@@ -37,14 +37,14 @@ func roleResource() plugin.ResourceType {
 
 func roleColumns() []plugin.Column {
 	return []plugin.Column{
-		{Key: "name", Label: "Role", Sortable: true},
-		{Key: "login", Label: "Can log in", Type: plugin.ColumnBool, Sortable: true},
-		{Key: "superuser", Label: "Superuser", Type: plugin.ColumnBool, Sortable: true},
+		{Key: "name", Label: "Role", Sortable: true, Filterable: true},
+		{Key: "login", Label: "Can log in", Type: plugin.ColumnBool, Sortable: true, Filterable: true},
+		{Key: "superuser", Label: "Superuser", Type: plugin.ColumnBool, Sortable: true, Filterable: true},
 		{Key: "createdb", Label: "Create DB", Type: plugin.ColumnBool},
 		{Key: "createrole", Label: "Create role", Type: plugin.ColumnBool},
 		{Key: "replication", Label: "Replication", Type: plugin.ColumnBool},
 		{Key: "member_of", Label: "Member of"},
-		{Key: "sessions", Label: "Sessions", Type: plugin.ColumnNumber, Sortable: true},
+		{Key: "sessions", Label: "Sessions", Type: plugin.ColumnNumber, Sortable: true, Filterable: true},
 		{Key: "connection_limit", Label: "Connection limit"},
 		{Key: "valid_until", Label: "Password expires", Type: plugin.ColumnDateTime},
 	}
@@ -52,8 +52,8 @@ func roleColumns() []plugin.Column {
 
 func membershipColumns() []plugin.Column {
 	return []plugin.Column{
-		{Key: "relation", Label: "Relation", Type: plugin.ColumnBadge, Sortable: true},
-		{Key: "role", Label: "Role", Sortable: true},
+		{Key: "relation", Label: "Relation", Type: plugin.ColumnBadge, Sortable: true, Filterable: true},
+		{Key: "role", Label: "Role", Sortable: true, Filterable: true},
 		{Key: "admin_option", Label: "Admin option", Type: plugin.ColumnBool},
 		{Key: "grantor", Label: "Granted by"},
 	}
@@ -61,7 +61,7 @@ func membershipColumns() []plugin.Column {
 
 func roleDatabaseColumns() []plugin.Column {
 	return []plugin.Column{
-		{Key: "database", Label: "Database", Sortable: true},
+		{Key: "database", Label: "Database", Sortable: true, Filterable: true},
 		{Key: "owner", Label: "Owner", Type: plugin.ColumnBool},
 		{Key: "connect", Label: "Connect", Type: plugin.ColumnBool},
 		{Key: "create", Label: "Create schemas", Type: plugin.ColumnBool},
@@ -130,7 +130,7 @@ ORDER BY r.rolname`, nil)
 		name := fmt.Sprint(r["name"])
 		r["ref"] = plugin.ResourceIdentity{Kind: roleKind, Name: name, UID: name}
 	}
-	return pageRows(rc, rows)
+	return plugin.PageRows(rc, rows)
 }
 
 func roleOverview(rc *plugin.RequestContext) (any, error) {
@@ -193,7 +193,7 @@ ORDER BY 1 DESC, 2`, []any{role})
 		r["_id"] = fmt.Sprint(r["relation"]) + ":" + name
 		r["ref"] = plugin.ResourceIdentity{Kind: roleKind, Name: name, UID: name}
 	}
-	return pageRows(rc, rows)
+	return plugin.PageRows(rc, rows)
 }
 
 func roleDatabases(rc *plugin.RequestContext) (any, error) {
@@ -227,7 +227,7 @@ ORDER BY d.datname`, []any{role})
 		r["_id"] = name
 		r["ref"] = plugin.ResourceIdentity{Kind: "database", Name: name, UID: name}
 	}
-	return pageRows(rc, rows)
+	return plugin.PageRows(rc, rows)
 }
 
 func roleParam(rc *plugin.RequestContext) (string, error) {

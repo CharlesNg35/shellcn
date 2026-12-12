@@ -3,6 +3,7 @@ package mysql
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/charlesng35/shellcn/plugins/shared/sqldb"
 	"github.com/charlesng35/shellcn/sdk/plugin"
@@ -22,7 +23,7 @@ func tableRows(rc *plugin.RequestContext) (any, error) {
 		return nil, err
 	}
 	limit := sqldb.PageLimit(req.Limit, s.opts.RowLimit)
-	offset, err := cursorOffset(req.Cursor)
+	offset, err := plugin.OffsetCursor(req.Cursor)
 	if err != nil {
 		return nil, err
 	}
@@ -34,43 +35,49 @@ func tableRows(rc *plugin.RequestContext) (any, error) {
 			return nil, err
 		}
 	}
+	if err := sqldb.CheckViewColumns(req, s.opts.RedactPatterns); err != nil {
+		return nil, err
+	}
 	searchClause, searchArgs := dialect.SearchClause("CHAR", cols, filter, 1)
+	colWhere, colArgs, _, err := dialect.WhereClause("CHAR", req.Where, 1)
+	if err != nil {
+		return nil, err
+	}
+	conds := []string{}
+	for _, c := range []string{searchClause, colWhere} {
+		if c != "" {
+			conds = append(conds, c)
+		}
+	}
+	args := append(append([]any{}, searchArgs...), colArgs...)
 	where := ""
-	if searchClause != "" {
-		where = " WHERE " + searchClause
+	if len(conds) > 0 {
+		where = " WHERE " + strings.Join(conds, " AND ")
 	}
 	// COUNT(*) is a full index scan on InnoDB — and casts every column of every row
 	// when the search clause is set — so the total is only computed on request.
 	var total *int
 	if sqldb.ExactCountRequested(req) {
 		var n int
-		if err := s.db.QueryRowContext(rc.Ctx, "SELECT COUNT(*) FROM "+qualified(database, table)+where, searchArgs...).Scan(&n); err != nil {
+		if err := s.db.QueryRowContext(rc.Ctx, "SELECT COUNT(*) FROM "+qualified(database, table)+where, args...).Scan(&n); err != nil {
 			return nil, mysqlErr(err)
 		}
 		total = &n
 	}
-	orderBy := ""
-	if len(req.Sort) > 0 {
-		col, err := myIdent.Existing(req.Sort[0].Field)
-		if err != nil {
-			return nil, err
-		}
-		dir := "ASC"
-		if req.Sort[0].Desc {
-			dir = "DESC"
-		}
-		orderBy = " ORDER BY " + quoteIdent(col) + " " + dir
+	pk, err := primaryKeyColumns(rc.Ctx, s, database, table)
+	if err != nil {
+		return nil, err
 	}
-	dataArgs := append(append([]any{}, searchArgs...), sqldb.OverFetch(limit), offset)
+	orderBy, err := dialect.OrderBy(req.Sort, sqldb.TieBreak(pk, s.opts.RedactPatterns))
+	if err != nil {
+		return nil, err
+	}
+	dataArgs := append(args, sqldb.OverFetch(limit), offset)
 	fetched, err := queryRows(rc.Ctx, s, fmt.Sprintf("SELECT * FROM %s%s%s LIMIT ? OFFSET ?", qualified(database, table), where, orderBy), dataArgs)
 	if err != nil {
 		return nil, err
 	}
 	rows, more := sqldb.TrimOverFetch(fetched, limit)
-	pk, err := primaryKeyColumns(rc.Ctx, s, database, table)
-	if err != nil {
-		return nil, err
-	}
 	attachRowKeys(rows, pk, s.opts.RedactPatterns)
 	fks, err := foreignKeys(rc.Ctx, s, database, table)
 	if err != nil {

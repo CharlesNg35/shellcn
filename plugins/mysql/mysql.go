@@ -84,11 +84,11 @@ func serverResource() plugin.ResourceType {
 
 func databaseColumns() []plugin.Column {
 	return []plugin.Column{
-		{Key: "name", Label: "Database", Sortable: true},
+		{Key: "name", Label: "Database", Sortable: true, Filterable: true},
 		{Key: "charset", Label: "Charset"},
 		{Key: "collation", Label: "Collation"},
-		{Key: "tables", Label: "Tables", Type: plugin.ColumnNumber, Sortable: true},
-		{Key: "views", Label: "Views", Type: plugin.ColumnNumber, Sortable: true},
+		{Key: "tables", Label: "Tables", Type: plugin.ColumnNumber, Sortable: true, Filterable: true},
+		{Key: "views", Label: "Views", Type: plugin.ColumnNumber, Sortable: true, Filterable: true},
 	}
 }
 
@@ -170,8 +170,8 @@ func userResource() plugin.ResourceType {
 		Kind: "user", Title: "Users",
 		List: plugin.DataSource{RouteID: "mysql.users.list"},
 		Columns: []plugin.Column{
-			{Key: "user", Label: "User", Sortable: true},
-			{Key: "host", Label: "Host", Sortable: true},
+			{Key: "user", Label: "User", Sortable: true, Filterable: true},
+			{Key: "host", Label: "Host", Sortable: true, Filterable: true},
 			{Key: "plugin", Label: "Auth plugin"},
 			{Key: "locked", Label: "Locked", Type: plugin.ColumnBool},
 		},
@@ -295,27 +295,27 @@ func constraintsTableConfig(actions, rowActions []string) plugin.TableConfig {
 }
 
 func tableColumns() []plugin.Column {
-	return []plugin.Column{{Key: "name", Label: "Table", Sortable: true}, {Key: "database", Label: "Database", Sortable: true}, {Key: "engine", Label: "Engine"}, {Key: "rows", Label: "Rows", Type: plugin.ColumnNumber, Sortable: true}, {Key: "size", Label: "Size", Type: plugin.ColumnBytes, Sortable: true}, {Key: "collation", Label: "Collation"}}
+	return []plugin.Column{{Key: "name", Label: "Table", Sortable: true, Filterable: true}, {Key: "database", Label: "Database", Sortable: true, Filterable: true}, {Key: "engine", Label: "Engine"}, {Key: "rows", Label: "Rows", Type: plugin.ColumnNumber, Sortable: true, Filterable: true}, {Key: "size", Label: "Size", Type: plugin.ColumnBytes, Sortable: true, Filterable: true}, {Key: "collation", Label: "Collation"}}
 }
 
 func viewColumns() []plugin.Column {
-	return []plugin.Column{{Key: "name", Label: "View", Sortable: true}, {Key: "database", Label: "Database", Sortable: true}, {Key: "definer", Label: "Definer"}, {Key: "updatable", Label: "Updatable", Type: plugin.ColumnBool}}
+	return []plugin.Column{{Key: "name", Label: "View", Sortable: true, Filterable: true}, {Key: "database", Label: "Database", Sortable: true, Filterable: true}, {Key: "definer", Label: "Definer"}, {Key: "updatable", Label: "Updatable", Type: plugin.ColumnBool}}
 }
 
 func routineColumns() []plugin.Column {
-	return []plugin.Column{{Key: "name", Label: "Routine", Sortable: true}, {Key: "database", Label: "Database", Sortable: true}, {Key: "type", Label: "Type", Sortable: true}, {Key: "returns", Label: "Returns"}, {Key: "definer", Label: "Definer"}, {Key: "modified", Label: "Modified"}}
+	return []plugin.Column{{Key: "name", Label: "Routine", Sortable: true, Filterable: true}, {Key: "database", Label: "Database", Sortable: true, Filterable: true}, {Key: "type", Label: "Type", Sortable: true, Filterable: true}, {Key: "returns", Label: "Returns"}, {Key: "definer", Label: "Definer"}, {Key: "modified", Label: "Modified"}}
 }
 
 func columnColumns() []plugin.Column {
-	return []plugin.Column{{Key: "name", Label: "Column", Sortable: true}, {Key: "type", Label: "Type"}, {Key: "nullable", Label: "Nullable", Type: plugin.ColumnBool}, {Key: "default", Label: "Default"}, {Key: "extra", Label: "Extra"}, {Key: "position", Label: "Position", Type: plugin.ColumnNumber, Sortable: true}}
+	return []plugin.Column{{Key: "name", Label: "Column", Sortable: true, Filterable: true}, {Key: "type", Label: "Type"}, {Key: "nullable", Label: "Nullable", Type: plugin.ColumnBool}, {Key: "default", Label: "Default"}, {Key: "extra", Label: "Extra"}, {Key: "position", Label: "Position", Type: plugin.ColumnNumber, Sortable: true, Filterable: true}}
 }
 
 func indexColumns() []plugin.Column {
-	return []plugin.Column{{Key: "name", Label: "Index", Sortable: true}, {Key: "column", Label: "Column"}, {Key: "unique", Label: "Unique", Type: plugin.ColumnBool}, {Key: "type", Label: "Type"}, {Key: "sequence", Label: "Seq", Type: plugin.ColumnNumber}}
+	return []plugin.Column{{Key: "name", Label: "Index", Sortable: true, Filterable: true}, {Key: "column", Label: "Column"}, {Key: "unique", Label: "Unique", Type: plugin.ColumnBool}, {Key: "type", Label: "Type"}, {Key: "sequence", Label: "Seq", Type: plugin.ColumnNumber}}
 }
 
 func constraintColumns() []plugin.Column {
-	return []plugin.Column{{Key: "name", Label: "Constraint", Sortable: true}, {Key: "type", Label: "Type", Sortable: true}, {Key: "column", Label: "Column"}, {Key: "referenced", Label: "Referenced"}}
+	return []plugin.Column{{Key: "name", Label: "Constraint", Sortable: true, Filterable: true}, {Key: "type", Label: "Type", Sortable: true, Filterable: true}, {Key: "column", Label: "Column"}, {Key: "referenced", Label: "Referenced"}}
 }
 
 func actions() []plugin.Action {

@@ -3,8 +3,6 @@ package servermonitor
 import (
 	"context"
 	"fmt"
-	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -83,7 +81,7 @@ func rowsPage(rc *plugin.RequestContext, fetch func(context.Context, hostmonitor
 	if err != nil {
 		return nil, err
 	}
-	return pageRows(rc, rows)
+	return plugin.PageRows(rc, rows)
 }
 
 func Metrics(rc *plugin.RequestContext, client plugin.ClientStream) error {
@@ -108,53 +106,6 @@ var metricRates = []plugin.RatePair{
 	{Counter: "netBytesSent", Rate: "netSentRate"},
 	{Counter: "diskReadBytes", Rate: "diskReadRate"},
 	{Counter: "diskWriteBytes", Rate: "diskWriteRate"},
-}
-
-func pageRows(rc *plugin.RequestContext, rows []hostmonitor.Row) (plugin.Page[hostmonitor.Row], error) {
-	req, err := rc.Page()
-	if err != nil {
-		return plugin.Page[hostmonitor.Row]{}, err
-	}
-	rows = filterRows(rows, req.Search())
-	sortRows(rows, req.Sort)
-	start := 0
-	if req.Cursor != "" {
-		start, err = strconv.Atoi(req.Cursor)
-		if err != nil || start < 0 {
-			return plugin.Page[hostmonitor.Row]{}, fmt.Errorf("%w: cursor must be an offset", plugin.ErrInvalidInput)
-		}
-	}
-	total := len(rows)
-	if start > total {
-		start = total
-	}
-	end := start + req.Limit
-	if end > total {
-		end = total
-	}
-	next := ""
-	if end < total {
-		next = strconv.Itoa(end)
-	}
-	return plugin.Page[hostmonitor.Row]{Items: rows[start:end], NextCursor: next, Total: &total}, nil
-}
-
-func filterRows(rows []hostmonitor.Row, q string) []hostmonitor.Row {
-	return plugin.FilterRows(rows, q)
-}
-
-func sortRows(rows []hostmonitor.Row, keys []plugin.SortKey) {
-	if len(keys) == 0 {
-		return
-	}
-	key := keys[0]
-	sort.SliceStable(rows, func(i, j int) bool {
-		cmp := compare(rows[i][key.Field], rows[j][key.Field])
-		if key.Desc {
-			return cmp > 0
-		}
-		return cmp < 0
-	})
 }
 
 func compare(a, b any) int {

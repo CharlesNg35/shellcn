@@ -97,14 +97,14 @@ func sessionsTableConfig(empty string) plugin.TableConfig {
 func blockingTableConfig() plugin.TableConfig {
 	return plugin.TableConfig{
 		Columns: []plugin.Column{
-			{Key: "pid", Label: "Blocking PID", Type: plugin.ColumnNumber, Sortable: true, Width: "8rem"},
-			{Key: "waiting", Label: "Waiting", Type: plugin.ColumnNumber, Sortable: true, Width: "7rem"},
-			{Key: "waiting_seconds", Label: "Longest wait", Type: plugin.ColumnDuration, Sortable: true, Width: "8rem"},
+			{Key: "pid", Label: "Blocking PID", Type: plugin.ColumnNumber, Sortable: true, Filterable: true, Width: "8rem"},
+			{Key: "waiting", Label: "Waiting", Type: plugin.ColumnNumber, Sortable: true, Filterable: true, Width: "7rem"},
+			{Key: "waiting_seconds", Label: "Longest wait", Type: plugin.ColumnDuration, Sortable: true, Filterable: true, Width: "8rem"},
 			{Key: "query", Label: "Blocking query", Width: "24rem"},
 			{Key: "waiting_pids", Label: "Waiting PIDs", Width: "10rem"},
 			{Key: "waiting_query", Label: "Longest waiting query", Width: "24rem"},
 			{Key: "state", Label: "Blocking state", Type: plugin.ColumnBadge, Severities: stateSeverities(), Width: "11rem"},
-			{Key: "user", Label: "Blocking user", Sortable: true, Width: "9rem"},
+			{Key: "user", Label: "Blocking user", Sortable: true, Filterable: true, Width: "9rem"},
 		},
 		RowActionIDs:      sessionActionIDs(),
 		EmptyText:         "No session is waiting on a lock.",
@@ -126,29 +126,29 @@ func stateSeverities() map[string]plugin.Severity {
 
 func sessionColumns() []plugin.Column {
 	return []plugin.Column{
-		{Key: "pid", Label: "PID", Type: plugin.ColumnNumber, Sortable: true, Width: "6rem"},
-		{Key: "state", Label: "State", Type: plugin.ColumnBadge, Sortable: true, Severities: stateSeverities(), Width: "11rem"},
-		{Key: "query_seconds", Label: "Running for", Type: plugin.ColumnDuration, Sortable: true, Width: "8rem"},
+		{Key: "pid", Label: "PID", Type: plugin.ColumnNumber, Sortable: true, Filterable: true, Width: "6rem"},
+		{Key: "state", Label: "State", Type: plugin.ColumnBadge, Sortable: true, Filterable: true, Severities: stateSeverities(), Width: "11rem"},
+		{Key: "query_seconds", Label: "Running for", Type: plugin.ColumnDuration, Sortable: true, Filterable: true, Width: "8rem"},
 		{Key: "query", Label: "Query", Width: "28rem"},
-		{Key: "wait", Label: "Waiting on", Sortable: true, Width: "12rem"},
+		{Key: "wait", Label: "Waiting on", Sortable: true, Filterable: true, Width: "12rem"},
 		{Key: "blocked_by", Label: "Blocked by", Width: "8rem"},
-		{Key: "blocking", Label: "Blocking", Type: plugin.ColumnNumber, Sortable: true, Width: "7rem"},
-		{Key: "xact_seconds", Label: "Transaction age", Type: plugin.ColumnDuration, Sortable: true, Width: "9rem"},
-		{Key: "user", Label: "User", Sortable: true, Width: "9rem"},
-		{Key: "database", Label: "Database", Sortable: true, Width: "9rem"},
-		{Key: "application", Label: "Application", Sortable: true},
-		{Key: "client", Label: "Client", Sortable: true},
-		{Key: "backend_type", Label: "Backend", Sortable: true},
-		{Key: "backend_start", Label: "Connected", Type: plugin.ColumnRelativeTime, Sortable: true},
+		{Key: "blocking", Label: "Blocking", Type: plugin.ColumnNumber, Sortable: true, Filterable: true, Width: "7rem"},
+		{Key: "xact_seconds", Label: "Transaction age", Type: plugin.ColumnDuration, Sortable: true, Filterable: true, Width: "9rem"},
+		{Key: "user", Label: "User", Sortable: true, Filterable: true, Width: "9rem"},
+		{Key: "database", Label: "Database", Sortable: true, Filterable: true, Width: "9rem"},
+		{Key: "application", Label: "Application", Sortable: true, Filterable: true},
+		{Key: "client", Label: "Client", Sortable: true, Filterable: true},
+		{Key: "backend_type", Label: "Backend", Sortable: true, Filterable: true},
+		{Key: "backend_start", Label: "Connected", Type: plugin.ColumnRelativeTime, Sortable: true, Filterable: true},
 	}
 }
 
 func lockColumns() []plugin.Column {
 	return []plugin.Column{
-		{Key: "locktype", Label: "Lock type", Sortable: true},
-		{Key: "mode", Label: "Mode", Sortable: true},
+		{Key: "locktype", Label: "Lock type", Sortable: true, Filterable: true},
+		{Key: "mode", Label: "Mode", Sortable: true, Filterable: true},
 		{Key: "granted", Label: "Granted", Type: plugin.ColumnBool},
-		{Key: "relation", Label: "Relation", Sortable: true},
+		{Key: "relation", Label: "Relation", Sortable: true, Filterable: true},
 		{Key: "database", Label: "Database"},
 		{Key: "transaction", Label: "Transaction"},
 		{Key: "waitstart", Label: "Waiting since", Type: plugin.ColumnRelativeTime},
@@ -258,7 +258,7 @@ ORDER BY (a.state = 'active') DESC NULLS LAST, a.query_start NULLS LAST, a.pid`,
 		return nil, err
 	}
 	annotateSessions(rows, s.opts.ReadOnly)
-	return pageRows(rc, rows)
+	return plugin.PageRows(rc, rows)
 }
 
 func sessionDetail(rc *plugin.RequestContext) (any, error) {
@@ -314,7 +314,7 @@ ORDER BY l.granted, l.locktype, l.mode`, []any{pid})
 	for i, r := range rows {
 		r["_id"] = strconv.Itoa(i)
 	}
-	return pageRows(rc, rows)
+	return plugin.PageRows(rc, rows)
 }
 
 func listBlocking(rc *plugin.RequestContext) (any, error) {
@@ -350,7 +350,7 @@ ORDER BY waiting_seconds DESC NULLS LAST, b.pid`, nil)
 		delete(r, "own")
 		delete(r, "allowed")
 	}
-	return pageRows(rc, rows)
+	return plugin.PageRows(rc, rows)
 }
 
 func activitySummary(rc *plugin.RequestContext) (any, error) {

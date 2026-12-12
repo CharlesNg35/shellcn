@@ -215,115 +215,115 @@ func prec(n int) *int { return &n }
 
 func processColumns() []plugin.Column {
 	return []plugin.Column{
-		{Key: "pid", Label: "PID", Type: plugin.ColumnNumber, Sortable: true},
-		{Key: "name", Label: "Name", Sortable: true},
-		{Key: "status", Label: "Status", Type: plugin.ColumnBadge, Sortable: true},
-		{Key: "user", Label: "User", Sortable: true},
-		{Key: "cpuPct", Label: "CPU", Type: plugin.ColumnPercent, Precision: prec(1), Sortable: true},
-		{Key: "memPct", Label: "Mem", Type: plugin.ColumnPercent, Precision: prec(1), Sortable: true},
-		{Key: "rss", Label: "RSS", Type: plugin.ColumnBytes, Sortable: true},
-		{Key: "threads", Label: "Threads", Type: plugin.ColumnNumber, Sortable: true},
-		{Key: "createdAt", Label: "Started", Type: plugin.ColumnDateTime, Sortable: true},
+		{Key: "pid", Label: "PID", Type: plugin.ColumnNumber, Sortable: true, Filterable: true},
+		{Key: "name", Label: "Name", Sortable: true, Filterable: true},
+		{Key: "status", Label: "Status", Type: plugin.ColumnBadge, Sortable: true, Filterable: true},
+		{Key: "user", Label: "User", Sortable: true, Filterable: true},
+		{Key: "cpuPct", Label: "CPU", Type: plugin.ColumnPercent, Precision: prec(1), Sortable: true, Filterable: true},
+		{Key: "memPct", Label: "Mem", Type: plugin.ColumnPercent, Precision: prec(1), Sortable: true, Filterable: true},
+		{Key: "rss", Label: "RSS", Type: plugin.ColumnBytes, Sortable: true, Filterable: true},
+		{Key: "threads", Label: "Threads", Type: plugin.ColumnNumber, Sortable: true, Filterable: true},
+		{Key: "createdAt", Label: "Started", Type: plugin.ColumnDateTime, Sortable: true, Filterable: true},
 		{Key: "cmdline", Label: "Command"},
 	}
 }
 
 func serviceColumns() []plugin.Column {
 	return []plugin.Column{
-		{Key: "unit", Label: "Unit", Sortable: true},
-		{Key: "active", Label: "Active", Type: plugin.ColumnBadge, Sortable: true, Severities: map[string]plugin.Severity{
+		{Key: "unit", Label: "Unit", Sortable: true, Filterable: true},
+		{Key: "active", Label: "Active", Type: plugin.ColumnBadge, Sortable: true, Filterable: true, Severities: map[string]plugin.Severity{
 			"running": plugin.SeveritySuccess, "active": plugin.SeveritySuccess,
 			"stopped": plugin.SeveritySecondary, "inactive": plugin.SeveritySecondary,
 			"failed": plugin.SeverityDanger,
 		}},
-		{Key: "sub", Label: "State", Sortable: true},
-		{Key: "load", Label: "Load", Sortable: true},
+		{Key: "sub", Label: "State", Sortable: true, Filterable: true},
+		{Key: "load", Label: "Load", Sortable: true, Filterable: true},
 		{Key: "description", Label: "Description"},
 	}
 }
 
 func diskColumns() []plugin.Column {
 	return []plugin.Column{
-		{Key: "device", Label: "Device", Sortable: true},
-		{Key: "mountpoint", Label: "Mount", Sortable: true},
-		{Key: "fstype", Label: "FS", Sortable: true},
-		{Key: "usedPct", Label: "Used", Type: plugin.ColumnPercent, Precision: prec(1), Sortable: true},
-		{Key: "total", Label: "Total", Type: plugin.ColumnBytes, Sortable: true},
-		{Key: "used", Label: "Used", Type: plugin.ColumnBytes, Sortable: true},
-		{Key: "free", Label: "Free", Type: plugin.ColumnBytes, Sortable: true},
-		{Key: "inodesUsedPct", Label: "Inodes", Type: plugin.ColumnPercent, Precision: prec(1), Sortable: true},
+		{Key: "device", Label: "Device", Sortable: true, Filterable: true},
+		{Key: "mountpoint", Label: "Mount", Sortable: true, Filterable: true},
+		{Key: "fstype", Label: "FS", Sortable: true, Filterable: true},
+		{Key: "usedPct", Label: "Used", Type: plugin.ColumnPercent, Precision: prec(1), Sortable: true, Filterable: true},
+		{Key: "total", Label: "Total", Type: plugin.ColumnBytes, Sortable: true, Filterable: true},
+		{Key: "used", Label: "Used", Type: plugin.ColumnBytes, Sortable: true, Filterable: true},
+		{Key: "free", Label: "Free", Type: plugin.ColumnBytes, Sortable: true, Filterable: true},
+		{Key: "inodesUsedPct", Label: "Inodes", Type: plugin.ColumnPercent, Precision: prec(1), Sortable: true, Filterable: true},
 	}
 }
 
 func diskIOColumns() []plugin.Column {
 	return []plugin.Column{
-		{Key: "name", Label: "Device", Sortable: true},
-		{Key: "readBytes", Label: "Read", Type: plugin.ColumnBytes, Sortable: true},
-		{Key: "writeBytes", Label: "Written", Type: plugin.ColumnBytes, Sortable: true},
-		{Key: "readCount", Label: "Reads", Type: plugin.ColumnNumber, Sortable: true},
-		{Key: "writeCount", Label: "Writes", Type: plugin.ColumnNumber, Sortable: true},
-		{Key: "readTime", Label: "Read time", Type: plugin.ColumnNumber, Sortable: true},
-		{Key: "writeTime", Label: "Write time", Type: plugin.ColumnNumber, Sortable: true},
-		{Key: "ioTime", Label: "IO time", Type: plugin.ColumnNumber, Sortable: true},
+		{Key: "name", Label: "Device", Sortable: true, Filterable: true},
+		{Key: "readBytes", Label: "Read", Type: plugin.ColumnBytes, Sortable: true, Filterable: true},
+		{Key: "writeBytes", Label: "Written", Type: plugin.ColumnBytes, Sortable: true, Filterable: true},
+		{Key: "readCount", Label: "Reads", Type: plugin.ColumnNumber, Sortable: true, Filterable: true},
+		{Key: "writeCount", Label: "Writes", Type: plugin.ColumnNumber, Sortable: true, Filterable: true},
+		{Key: "readTime", Label: "Read time", Type: plugin.ColumnNumber, Sortable: true, Filterable: true},
+		{Key: "writeTime", Label: "Write time", Type: plugin.ColumnNumber, Sortable: true, Filterable: true},
+		{Key: "ioTime", Label: "IO time", Type: plugin.ColumnNumber, Sortable: true, Filterable: true},
 	}
 }
 
 func networkColumns() []plugin.Column {
 	return []plugin.Column{
-		{Key: "name", Label: "Name", Sortable: true},
+		{Key: "name", Label: "Name", Sortable: true, Filterable: true},
 		{Key: "addresses", Label: "Addresses"},
-		{Key: "mtu", Label: "MTU", Type: plugin.ColumnNumber, Sortable: true},
-		{Key: "bytesRecv", Label: "In", Type: plugin.ColumnBytes, Sortable: true},
-		{Key: "bytesSent", Label: "Out", Type: plugin.ColumnBytes, Sortable: true},
-		{Key: "packetsRecv", Label: "Packets in", Type: plugin.ColumnNumber, Sortable: true},
-		{Key: "packetsSent", Label: "Packets out", Type: plugin.ColumnNumber, Sortable: true},
+		{Key: "mtu", Label: "MTU", Type: plugin.ColumnNumber, Sortable: true, Filterable: true},
+		{Key: "bytesRecv", Label: "In", Type: plugin.ColumnBytes, Sortable: true, Filterable: true},
+		{Key: "bytesSent", Label: "Out", Type: plugin.ColumnBytes, Sortable: true, Filterable: true},
+		{Key: "packetsRecv", Label: "Packets in", Type: plugin.ColumnNumber, Sortable: true, Filterable: true},
+		{Key: "packetsSent", Label: "Packets out", Type: plugin.ColumnNumber, Sortable: true, Filterable: true},
 		{Key: "flags", Label: "Flags"},
 	}
 }
 
 func connectionColumns() []plugin.Column {
 	return []plugin.Column{
-		{Key: "pid", Label: "PID", Type: plugin.ColumnNumber, Sortable: true},
-		{Key: "localAddr", Label: "Local", Sortable: true},
-		{Key: "remoteAddr", Label: "Remote", Sortable: true},
-		{Key: "status", Label: "Status", Type: plugin.ColumnBadge, Sortable: true, Severities: map[string]plugin.Severity{
+		{Key: "pid", Label: "PID", Type: plugin.ColumnNumber, Sortable: true, Filterable: true},
+		{Key: "localAddr", Label: "Local", Sortable: true, Filterable: true},
+		{Key: "remoteAddr", Label: "Remote", Sortable: true, Filterable: true},
+		{Key: "status", Label: "Status", Type: plugin.ColumnBadge, Sortable: true, Filterable: true, Severities: map[string]plugin.Severity{
 			"established": plugin.SeveritySuccess,
 			"listen":      plugin.SeverityInfo,
 			"time_wait":   plugin.SeveritySecondary,
 			"close_wait":  plugin.SeverityWarn,
 		}},
-		{Key: "family", Label: "Family", Type: plugin.ColumnNumber, Sortable: true},
-		{Key: "type", Label: "Type", Type: plugin.ColumnNumber, Sortable: true},
+		{Key: "family", Label: "Family", Type: plugin.ColumnNumber, Sortable: true, Filterable: true},
+		{Key: "type", Label: "Type", Type: plugin.ColumnNumber, Sortable: true, Filterable: true},
 		{Key: "uids", Label: "UIDs"},
 	}
 }
 
 func userColumns() []plugin.Column {
 	return []plugin.Column{
-		{Key: "user", Label: "User", Sortable: true},
-		{Key: "terminal", Label: "Terminal", Sortable: true},
-		{Key: "host", Label: "Host", Sortable: true},
-		{Key: "startedAt", Label: "Started", Type: plugin.ColumnDateTime, Sortable: true},
+		{Key: "user", Label: "User", Sortable: true, Filterable: true},
+		{Key: "terminal", Label: "Terminal", Sortable: true, Filterable: true},
+		{Key: "host", Label: "Host", Sortable: true, Filterable: true},
+		{Key: "startedAt", Label: "Started", Type: plugin.ColumnDateTime, Sortable: true, Filterable: true},
 	}
 }
 
 func sensorColumns() []plugin.Column {
 	return []plugin.Column{
-		{Key: "sensor", Label: "Sensor", Sortable: true},
-		{Key: "temperature", Label: "Temp °C", Type: plugin.ColumnNumber, Precision: prec(1), Sortable: true},
-		{Key: "high", Label: "High", Type: plugin.ColumnNumber, Precision: prec(1), Sortable: true},
-		{Key: "critical", Label: "Critical", Type: plugin.ColumnNumber, Precision: prec(1), Sortable: true},
+		{Key: "sensor", Label: "Sensor", Sortable: true, Filterable: true},
+		{Key: "temperature", Label: "Temp °C", Type: plugin.ColumnNumber, Precision: prec(1), Sortable: true, Filterable: true},
+		{Key: "high", Label: "High", Type: plugin.ColumnNumber, Precision: prec(1), Sortable: true, Filterable: true},
+		{Key: "critical", Label: "Critical", Type: plugin.ColumnNumber, Precision: prec(1), Sortable: true, Filterable: true},
 	}
 }
 
 func cpuColumns() []plugin.Column {
 	return []plugin.Column{
-		{Key: "cpu", Label: "CPU", Type: plugin.ColumnNumber, Sortable: true},
-		{Key: "modelName", Label: "Model", Sortable: true},
-		{Key: "vendor", Label: "Vendor", Sortable: true},
-		{Key: "mhz", Label: "MHz", Type: plugin.ColumnNumber, Sortable: true},
-		{Key: "cores", Label: "Cores", Type: plugin.ColumnNumber, Sortable: true},
-		{Key: "cacheSize", Label: "Cache", Type: plugin.ColumnNumber, Sortable: true},
+		{Key: "cpu", Label: "CPU", Type: plugin.ColumnNumber, Sortable: true, Filterable: true},
+		{Key: "modelName", Label: "Model", Sortable: true, Filterable: true},
+		{Key: "vendor", Label: "Vendor", Sortable: true, Filterable: true},
+		{Key: "mhz", Label: "MHz", Type: plugin.ColumnNumber, Sortable: true, Filterable: true},
+		{Key: "cores", Label: "Cores", Type: plugin.ColumnNumber, Sortable: true, Filterable: true},
+		{Key: "cacheSize", Label: "Cache", Type: plugin.ColumnNumber, Sortable: true, Filterable: true},
 		{Key: "flags", Label: "Flags"},
 	}
 }

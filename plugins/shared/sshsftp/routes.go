@@ -1,9 +1,7 @@
 package sshsftp
 
 import (
-	"encoding/base64"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 
@@ -106,11 +104,7 @@ func snippetList() plugin.Handler {
 		if err != nil {
 			return nil, err
 		}
-		req, err := rc.Page()
-		if err != nil {
-			return nil, err
-		}
-		return pageSnippets(rows, req), nil
+		return pageSnippets(rc, rows)
 	}
 }
 
@@ -176,46 +170,20 @@ func ownedSnippet(rc *plugin.RequestContext) (storedSnippet, error) {
 	return snippets.Get(rc.Ctx, rc.Param("id"))
 }
 
-func pageSnippets(rows []storedSnippet, req plugin.PageRequest) plugin.Page[snippet] {
-	offset := cursorOffset(req.Cursor)
-	if offset < 0 || offset > len(rows) {
-		offset = 0
+// pageSnippets serves the snippet list through the shared in-memory list
+// contract, so the grid's search, column filters and sort all apply.
+func pageSnippets(rc *plugin.RequestContext, stored []storedSnippet) (plugin.Page[plugin.TableRow], error) {
+	rows := make([]plugin.TableRow, 0, len(stored))
+	for _, sn := range stored {
+		rows = append(rows, plugin.TableRow{
+			"id": sn.ID, "name": sn.Name, "body": sn.Body,
+			"createdAt": sn.CreatedAt.UTC().Format(time.RFC3339Nano),
+			"updatedAt": sn.UpdatedAt.UTC().Format(time.RFC3339Nano),
+		})
 	}
-	limit := req.Limit
-	if limit <= 0 {
-		limit = plugin.DefaultPageLimit
-	}
-	end := offset + limit
-	if end > len(rows) {
-		end = len(rows)
-	}
-	next := ""
-	if end < len(rows) {
-		next = base64.RawURLEncoding.EncodeToString([]byte(strconv.Itoa(end)))
-	}
-	items := make([]snippet, 0, end-offset)
-	for _, row := range rows[offset:end] {
-		items = append(items, snippetFromModel(row))
-	}
-	total := len(rows)
-	return plugin.Page[snippet]{Items: items, NextCursor: next, Total: &total}
+	return plugin.PageRows(rc, rows, plugin.SortKey{Field: "name"})
 }
 
 func snippetFromModel(sn storedSnippet) snippet {
 	return snippet(sn)
-}
-
-func cursorOffset(cursor string) int {
-	if cursor == "" {
-		return 0
-	}
-	raw, err := base64.RawURLEncoding.DecodeString(cursor)
-	if err != nil {
-		return 0
-	}
-	n, err := strconv.Atoi(string(raw))
-	if err != nil {
-		return 0
-	}
-	return n
 }

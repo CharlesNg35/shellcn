@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
-	"strconv"
 	"strings"
 
 	ldapv3 "github.com/go-ldap/ldap/v3"
@@ -213,7 +212,7 @@ func childEntries(rc *plugin.RequestContext) (any, error) {
 	for _, entry := range entries {
 		rows = append(rows, entryRow(entry, s.opts.ReadOnly))
 	}
-	return pageRows(rc, rows)
+	return plugin.PageRows(rc, rows)
 }
 
 func entryOptions(rc *plugin.RequestContext) (any, error) {
@@ -272,7 +271,7 @@ func entryAttributes(rc *plugin.RequestContext) (any, error) {
 	sort.SliceStable(rows, func(i, j int) bool {
 		return fmt.Sprint(rows[i]["attribute"]) < fmt.Sprint(rows[j]["attribute"])
 	})
-	return pageRows(rc, rows)
+	return plugin.PageRows(rc, rows)
 }
 
 func entryOverview(rc *plugin.RequestContext) (any, error) {
@@ -835,60 +834,13 @@ func ldapErr(err error) error {
 
 // --- paging -------------------------------------------------------------
 
+// paginate pages rows the directory already matched against the search term, so
+// only column filters and sort apply here.
 func paginate(rc *plugin.RequestContext, rows []plugin.TableRow) (plugin.Page[plugin.TableRow], error) {
 	req, err := rc.Page()
 	if err != nil {
 		return plugin.Page[plugin.TableRow]{}, err
 	}
-	sortRows(rows, req.Sort)
-	return sliceRows(rows, req)
-}
-
-func pageRows(rc *plugin.RequestContext, rows []plugin.TableRow) (plugin.Page[plugin.TableRow], error) {
-	req, err := rc.Page()
-	if err != nil {
-		return plugin.Page[plugin.TableRow]{}, err
-	}
-	rows = filterRows(rows, req.Search())
-	sortRows(rows, req.Sort)
-	return sliceRows(rows, req)
-}
-
-func sliceRows(rows []plugin.TableRow, req plugin.PageRequest) (plugin.Page[plugin.TableRow], error) {
-	total := len(rows)
-	start := 0
-	if req.Cursor != "" {
-		n, err := strconv.Atoi(req.Cursor)
-		if err != nil || n < 0 {
-			return plugin.Page[plugin.TableRow]{}, fmt.Errorf("%w: cursor must be an offset", plugin.ErrInvalidInput)
-		}
-		start = n
-	}
-	if start > total {
-		start = total
-	}
-	end := min(start+req.Limit, total)
-	next := ""
-	if end < total {
-		next = strconv.Itoa(end)
-	}
-	return plugin.Page[plugin.TableRow]{Items: rows[start:end], NextCursor: next, Total: &total}, nil
-}
-
-func filterRows(rows []plugin.TableRow, q string) []plugin.TableRow {
-	return plugin.FilterRows(rows, q)
-}
-
-func sortRows(rows []plugin.TableRow, keys []plugin.SortKey) {
-	if len(keys) == 0 {
-		return
-	}
-	key := keys[0]
-	sort.SliceStable(rows, func(i, j int) bool {
-		a, b := fmt.Sprint(rows[i][key.Field]), fmt.Sprint(rows[j][key.Field])
-		if key.Desc {
-			return a > b
-		}
-		return a < b
-	})
+	rows = plugin.SortRows(plugin.WhereRows(rows, req.Where), req.Sort)
+	return plugin.SliceRows(rows, req)
 }

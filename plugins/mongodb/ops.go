@@ -95,7 +95,7 @@ func healthList(rc *plugin.RequestContext) (any, error) {
 			rows = append(rows, healthRow("warn", database+"."+name, "Collection has documents but only the primary _id index.", "Add query-specific indexes for common filters and sort keys.", plugin.ResourceIdentity{Kind: "collection", Namespace: database, Name: name, UID: database + "." + name}))
 		}
 	}
-	return pageRows(rc, rows)
+	return plugin.PageRows(rc, rows)
 }
 
 func listCurrentOps(rc *plugin.RequestContext) (any, error) {
@@ -107,7 +107,7 @@ func listCurrentOps(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return pageRows(rc, rows)
+	return plugin.PageRows(rc, rows)
 }
 
 func serverStatusDoc(ctx context.Context, s *Session) (bson.M, error) {

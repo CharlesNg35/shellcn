@@ -262,7 +262,7 @@ func listGuests(kind string) plugin.Handler {
 		if err != nil {
 			return nil, err
 		}
-		return pageRows(rc, rows)
+		return plugin.PageRows(rc, rows, plugin.SortKey{Field: "name"})
 	}
 }
 
@@ -338,7 +338,7 @@ func listNodes(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return pageRows(rc, rows)
+	return plugin.PageRows(rc, rows, plugin.SortKey{Field: "name"})
 }
 
 func nodeRows(ctx context.Context, s *Session) ([]plugin.TableRow, error) {
@@ -389,7 +389,7 @@ func nodeOptions(rc *plugin.RequestContext) (any, error) {
 			"status": str(n["status"]),
 		})
 	}
-	return pageRows(rc, rows)
+	return plugin.PageRows(rc, rows, plugin.SortKey{Field: "name"})
 }
 
 func backupStorageOptions(rc *plugin.RequestContext) (any, error) {
@@ -436,7 +436,7 @@ func storageOptions(rc *plugin.RequestContext, requiredContent string) (any, err
 			"value": storage,
 		})
 	}
-	return pageRows(rc, rows)
+	return plugin.PageRows(rc, rows, plugin.SortKey{Field: "name"})
 }
 
 func storageSupportsContent(st plugin.TableRow, content string) bool {
@@ -457,7 +457,7 @@ func listStorage(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return pageRows(rc, rows)
+	return plugin.PageRows(rc, rows, plugin.SortKey{Field: "name"})
 }
 
 func listNodeStorage(rc *plugin.RequestContext) (any, error) {
@@ -473,7 +473,7 @@ func listNodeStorage(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return pageRows(rc, rows)
+	return plugin.PageRows(rc, rows, plugin.SortKey{Field: "name"})
 }
 
 func storageRows(ctx context.Context, s *Session, node string) ([]plugin.TableRow, error) {
@@ -591,7 +591,7 @@ func listStorageContent(rc *plugin.RequestContext) (any, error) {
 	items, err := s.list(rc.Ctx, pvePath("nodes", node, "storage", storage, "content"))
 	if err != nil {
 		if storageActivationFailed(err) {
-			return pageRows(rc, []plugin.TableRow{})
+			return plugin.PageRows(rc, []plugin.TableRow{}, plugin.SortKey{Field: "name"})
 		}
 		return nil, err
 	}
@@ -611,7 +611,7 @@ func listStorageContent(rc *plugin.RequestContext) (any, error) {
 			"ref":       refForVolume("volume", node, storage, volid),
 		})
 	}
-	return pageRows(rc, rows)
+	return plugin.PageRows(rc, rows, plugin.SortKey{Field: "name"})
 }
 
 func listTasks(rc *plugin.RequestContext) (any, error) {
@@ -634,7 +634,7 @@ func listTasks(rc *plugin.RequestContext) (any, error) {
 		}
 		itemsWithNode = append(itemsWithNode, t)
 	}
-	return pageRows(rc, taskRows(itemsWithNode))
+	return plugin.PageRows(rc, taskRows(itemsWithNode), plugin.SortKey{Field: "name"})
 }
 
 func listClusterTasks(rc *plugin.RequestContext) (any, error) {
@@ -646,7 +646,7 @@ func listClusterTasks(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return pageRows(rc, taskRows(items))
+	return plugin.PageRows(rc, taskRows(items), plugin.SortKey{Field: "name"})
 }
 
 func taskRows(items []plugin.TableRow) []plugin.TableRow {
@@ -700,7 +700,7 @@ func listSnapshots(kind string) plugin.Handler {
 				"ref":         plugin.ResourceIdentity{Kind: "snapshot", Namespace: node, Name: vmid, UID: name},
 			})
 		}
-		return pageRows(rc, rows)
+		return plugin.PageRows(rc, rows, plugin.SortKey{Field: "name"})
 	}
 }
 
@@ -750,7 +750,7 @@ func listBackups(rc *plugin.RequestContext) (any, error) {
 			})
 		}
 	}
-	return pageRows(rc, rows)
+	return plugin.PageRows(rc, rows, plugin.SortKey{Field: "name"})
 }
 
 // --- Documents ------------------------------------------------------------
@@ -850,7 +850,7 @@ func guestNetwork(kind string) plugin.Handler {
 		if err != nil {
 			return nil, err
 		}
-		return pageRows(rc, guestInterfaces(rc.Ctx, s, kind, node, vmid))
+		return plugin.PageRows(rc, guestInterfaces(rc.Ctx, s, kind, node, vmid), plugin.SortKey{Field: "name"})
 	}
 }
 

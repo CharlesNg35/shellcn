@@ -33,7 +33,7 @@ func pageSlice(rc *plugin.RequestContext, rows []Row, complete bool) (plugin.Pag
 	if err != nil {
 		return plugin.Page[Row]{}, err
 	}
-	rows = filterRows(rows, page.Search())
+	rows = plugin.WhereRows(filterRows(rows, page.Search()), page.Where)
 	rows = plugin.SortRows(rows, sortKeys(page.Sort))
 	if len(rows) > maxMaterializedRows {
 		rows, complete = rows[:maxMaterializedRows], false
@@ -72,7 +72,7 @@ func pageWindow(rc *plugin.RequestContext, rows []Row, next string) (plugin.Page
 	if err != nil {
 		return plugin.Page[Row]{}, err
 	}
-	rows = filterRows(rows, page.Search())
+	rows = plugin.WhereRows(filterRows(rows, page.Search()), page.Where)
 	rows = plugin.SortRows(rows, sortKeys(page.Sort))
 	if rows == nil {
 		rows = []Row{}
