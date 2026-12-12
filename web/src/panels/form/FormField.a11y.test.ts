@@ -16,11 +16,10 @@ describe("FormField accessibility", () => {
       { key: "verify_tls", label: "Verify TLS", type: "toggle" },
       "required",
     );
-    const label = w.find('label[for="field-verify_tls"]');
     const input = w.find('input[role="switch"]');
-    expect(label.exists()).toBe(true);
-    expect(input.attributes("id")).toBe("field-verify_tls");
-    expect(input.attributes("aria-describedby")).toBe("field-verify_tls-error");
+    const id = input.attributes("id")!;
+    expect(w.find(`label[for="${id}"]`).exists()).toBe(true);
+    expect(input.attributes("aria-describedby")).toBe(`${id}-error`);
     expect(input.attributes("aria-invalid")).toBe("true");
     w.unmount();
   });
@@ -50,12 +49,9 @@ describe("FormField accessibility", () => {
       },
       { attachTo: document.body },
     );
-    const ids = w.findAll("input").map((i) => i.attributes("id"));
-    expect(ids).toEqual([
-      "field-name",
-      "field-columns-0-name",
-      "field-columns-1-name",
-    ]);
+    const ids = w.findAll("input").map((i) => i.attributes("id")!);
+    expect(ids).toHaveLength(3);
+    expect(new Set(ids).size).toBe(3);
     for (const id of ids) {
       expect(w.findAll(`label[for="${id}"]`)).toHaveLength(1);
     }
@@ -68,7 +64,7 @@ describe("FormField accessibility", () => {
       label: "Password",
       type: "password",
     });
-    const input = w.find("#field-password");
+    const input = w.find('input[type="password"]');
     expect(input.exists()).toBe(true);
     expect(input.attributes("aria-expanded")).toBeUndefined();
     expect(input.attributes("aria-haspopup")).toBeUndefined();

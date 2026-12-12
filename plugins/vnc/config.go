@@ -27,7 +27,7 @@ func credentialKinds() []plugin.CredentialKindInfo {
 }
 
 func configSchema(protocol string) plugin.Schema {
-	hostValidators := []plugin.Validator{{Type: plugin.ValidatorRegex, Value: `^[^\s/]+$`, Message: "Enter a host name or IP address, not a URL."}}
+	hostValidators := []plugin.Validator{{Type: plugin.ValidatorRegex, Value: `^[^ \t\r\n\f\v/]+$`, Message: "Enter a host name or IP address, not a URL."}}
 	return plugin.Schema{Groups: []plugin.Group{
 		{Name: "Basic", Fields: []plugin.Field{
 			{Key: "host", Label: "Host name or IP", Type: plugin.FieldText, Required: true, Placeholder: "10.0.0.1", Validators: hostValidators},

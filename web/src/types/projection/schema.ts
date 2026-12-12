@@ -99,6 +99,9 @@ export interface Field {
   help?: string;
   options?: Option[];
   optionsSource?: DataSource;
+  optionValue?: string;
+  optionLabel?: string;
+  probe?: FieldProbe;
   credential?: CredentialSelector;
   visibleWhen?: Condition;
   validators?: Validator[];
@@ -111,6 +114,13 @@ export interface Field {
   addLabel?: string;
   keyLabel?: string;
   keyPlaceholder?: string;
+}
+
+export interface FieldProbe {
+  label: string;
+  confirmLabel?: string;
+  requires?: string[];
+  target?: string[];
 }
 
 export interface Group {

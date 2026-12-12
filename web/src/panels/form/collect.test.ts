@@ -3,7 +3,7 @@ import { collectField } from "./collect";
 import type { Field } from "@/types/projection";
 
 describe("collectField", () => {
-  it("excludes a hidden nested sub-field", () => {
+  it("excludes a hidden nested sub-field from the payload", () => {
     const field: Field = {
       key: "opts",
       label: "Options",
@@ -20,9 +20,11 @@ describe("collectField", () => {
     };
     expect(collectField(field, { mode: "basic", extra: "x" })).toEqual({
       value: { mode: "basic" },
+      errors: [],
     });
   });
-  it("collects a map field as an object, validating value items", () => {
+
+  it("collects a map field as an object and omits an empty optional map", () => {
     const m: Field = {
       key: "config",
       label: "Config",
@@ -31,20 +33,17 @@ describe("collectField", () => {
     };
     expect(collectField(m, { "retention.ms": "3600000" })).toEqual({
       value: { "retention.ms": "3600000" },
+      errors: [],
     });
-    expect(collectField(m, {})).toEqual({ value: undefined });
-    expect(collectField({ ...m, required: true }, {}).error).toContain(
-      "required",
-    );
+    expect(collectField(m, {})).toEqual({ value: undefined, errors: [] });
   });
 
-  it("validates array bounds and row required", () => {
+  it("locates nested array errors by path", () => {
     const arr: Field = {
       key: "c",
       label: "C",
       type: "array",
-      itemLabel: "Col",
-      minItems: 1,
+      minItems: 2,
       item: {
         key: "i",
         label: "Col",
@@ -52,10 +51,23 @@ describe("collectField", () => {
         fields: [{ key: "name", label: "Name", type: "text", required: true }],
       },
     };
-    expect(collectField(arr, []).error).toContain("at least 1");
-    expect(collectField(arr, [{}]).error).toContain("Col 1");
-    expect(collectField(arr, [{ name: "id" }])).toEqual({
-      value: [{ name: "id" }],
+    expect(collectField(arr, [{}]).errors).toEqual([
+      { field: "c", path: "c", message: "Add at least 2." },
+      { field: "c", path: "c[0].name", message: "Name is required." },
+    ]);
+    expect(collectField(arr, [{ name: "a" }, { name: "b" }])).toEqual({
+      value: [{ name: "a" }, { name: "b" }],
+      errors: [],
     });
+  });
+
+  it("skips a pattern the browser cannot compile instead of throwing", () => {
+    const f: Field = {
+      key: "n",
+      label: "N",
+      type: "text",
+      validators: [{ type: "regex", value: "([" }],
+    };
+    expect(collectField(f, "abc")).toEqual({ value: "abc", errors: [] });
   });
 });

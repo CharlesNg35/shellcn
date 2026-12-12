@@ -39,8 +39,22 @@ type Route struct {
 	Path       string    `json:"path"`
 	Permission string    `json:"permission"`
 	Risk       RiskLevel `json:"risk"`
-	AuditEvent string    `json:"auditEvent"`
-	Input      *Schema   `json:"input,omitempty"`
+	// Critical marks a destructive operation with a wide blast radius (drop a
+	// database, delete a namespace); the UI asks the user to type the target's
+	// name before running it.
+	Critical   bool    `json:"critical,omitempty"`
+	AuditEvent string  `json:"auditEvent"`
+	Input      *Schema `json:"input,omitempty"`
+	// Redact lists response keys the core replaces with RedactedValue before
+	// the response leaves the server. A dotted path descends into objects and
+	// applies to every element of a list on the way. Only non-stream routes
+	// feeding read-only panels may redact (a masked value must never be edited
+	// and saved back).
+	Redact []string `json:"redact,omitempty"`
+	// RevealsSecret marks a GET route returning a redacted value on explicit
+	// request. It must be privileged; the core never offers it to the AI and
+	// sends its response with Cache-Control: no-store.
+	RevealsSecret bool `json:"revealsSecret,omitempty"`
 
 	Timeout time.Duration `json:"timeout,omitempty"`
 

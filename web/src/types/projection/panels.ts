@@ -326,6 +326,7 @@ export interface ObjectDetailField {
   usage?: UsageSpec;
   copy?: boolean;
   redacted?: boolean;
+  reveal?: string;
   severities?: Record<string, Severity>;
 }
 
@@ -584,6 +585,7 @@ export interface Action {
   params?: Record<string, string>;
   body?: Record<string, unknown>;
   risk: RiskLevel;
+  critical?: boolean;
   requiresConfirm: boolean;
   confirmText?: string;
   input?: Schema;

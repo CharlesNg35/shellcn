@@ -58,4 +58,53 @@ describe("FormPanel", () => {
     expect(submit.init?.method).toBe("PATCH");
     expect(JSON.parse(String(submit.init?.body))).toEqual({ name: "api" });
   });
+
+  it("places server field errors and warns before unloading unsaved edits", async () => {
+    installFetch((_url, init) => {
+      if (init?.method && init.method !== "GET")
+        return {
+          status: 400,
+          body: {
+            error: "invalid input",
+            fields: [
+              { field: "name", path: "name", message: "Name is taken." },
+            ],
+          },
+        };
+      return {
+        body: {
+          groups: [
+            {
+              name: "Basic",
+              fields: [{ key: "name", label: "Name", type: "text" }],
+            },
+          ],
+        },
+      };
+    });
+    const w = mount(FormPanel, {
+      attachTo: document.body,
+      props: {
+        connectionId: "c1",
+        source: { routeId: "x.config" },
+        config: { submitRouteId: "x.config.update" },
+      },
+    });
+    await flushPromises();
+
+    const clean = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(clean);
+    expect(clean.defaultPrevented).toBe(false);
+
+    await w.get("input").setValue("api");
+    const dirty = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(dirty);
+    expect(dirty.defaultPrevented).toBe(true);
+
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    expect(w.text()).toContain("Name is taken.");
+    expect(w.get("input").attributes("aria-invalid")).toBe("true");
+    w.unmount();
+  });
 });

@@ -50,7 +50,10 @@ test("SSH (tabs): terminal stream, home files, snippets", async ({ page }) => {
     page.getByRole("button", { name: "Run", exact: true }),
   ).toBeVisible();
   await page.getByRole("button", { name: "Run", exact: true }).click();
-  await page.getByRole("button", { name: "Confirm", exact: true }).click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Run", exact: true })
+    .click();
   await expect(
     page.getByRole("application", { name: "Terminal session" }),
   ).toBeVisible();

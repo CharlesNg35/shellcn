@@ -7,6 +7,7 @@ import LiveKeepAlive from "../core/LiveKeepAlive";
 import TabPinButton from "../core/TabPinButton.vue";
 import DockHeldNotice from "./DockHeldNotice.vue";
 import AppIcon from "@/components/AppIcon.vue";
+import { provideViewDirty } from "@/composables/viewDirty";
 
 const props = defineProps<{ connectionId: string }>();
 const dock = useDockStore();
@@ -17,6 +18,11 @@ const active = computed(() =>
 const liveIds = computed(() =>
   state.value.items.filter((i) => !i.held).map((i) => i.id),
 );
+const { closeGuarded } = provideViewDirty(() => active.value?.id);
+
+function closeItem(itemId: string): void {
+  void closeGuarded(itemId, () => dock.close(props.connectionId, itemId));
+}
 
 let startY = 0;
 let startHeight = 0;
@@ -103,7 +109,7 @@ onBeforeUnmount(onResizeEnd);
             size="small"
             :aria-label="`Close ${item.title}`"
             :pt="{ root: 'h-4 w-4 p-0 opacity-60 hover:opacity-100' }"
-            @click.stop="dock.close(connectionId, item.id)"
+            @click.stop="closeItem(item.id)"
           >
             <AppIcon :icon="{ type: 'lucide', value: 'x' }" :size="12" />
           </Button>

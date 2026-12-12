@@ -48,6 +48,9 @@ func (r *Registry) Register(p plugin.Plugin) error {
 	if err := validateUX(m, routes); err != nil {
 		return fmt.Errorf("plugin %q: %w", m.Name, err)
 	}
+	if err := validateProber(p, m); err != nil {
+		return fmt.Errorf("plugin %q: %w", m.Name, err)
+	}
 
 	r.byName[m.Name] = &entry{plugin: p, manifest: m, routes: routeMap(routes)}
 	return nil
@@ -74,6 +77,9 @@ func (r *Registry) Replace(p plugin.Plugin) error {
 	if err := validateUX(m, routes); err != nil {
 		return fmt.Errorf("plugin %q: %w", m.Name, err)
 	}
+	if err := validateProber(p, m); err != nil {
+		return fmt.Errorf("plugin %q: %w", m.Name, err)
+	}
 
 	r.byName[m.Name] = &entry{plugin: p, manifest: m, routes: routeMap(routes)}
 	return nil
@@ -93,6 +99,18 @@ func (r *Registry) MustRegister(p plugin.Plugin) {
 	if err := r.Register(p); err != nil {
 		panic(err)
 	}
+}
+
+// validateProber rejects a manifest whose config declares a field probe when
+// the plugin cannot answer it.
+func validateProber(p plugin.Plugin, m plugin.Manifest) error {
+	if !m.Config.HasProbes() {
+		return nil
+	}
+	if _, ok := p.(plugin.ConfigProber); !ok {
+		return fmt.Errorf("config declares a field probe but the plugin does not implement ConfigProber")
+	}
+	return nil
 }
 
 func validateUX(m plugin.Manifest, routes []plugin.Route) error {

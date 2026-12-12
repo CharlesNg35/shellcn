@@ -37,10 +37,19 @@ export type FieldValue =
   | string
   | number
   | { select: string }
-  | { toggle: boolean };
+  | { toggle: boolean }
+  | { probe: { label: string; confirm: string } };
 
-function fieldControl(scope: Locator, key: string): Locator {
-  return scope.locator(`#field-${key}`);
+export async function fieldControl(
+  scope: Locator,
+  key: string,
+): Promise<Locator> {
+  const wrapper = scope.locator(`[data-field-path="${key}"]`).first();
+  const id = await wrapper.locator("label[for]").first().getAttribute("for");
+  const byId = id ? scope.locator(`[id="${id}"]`) : null;
+  if (byId && (await byId.count())) return byId;
+  // Toggles render the id on a hidden input; reach them through their role.
+  return wrapper.getByRole("switch");
 }
 
 async function fillField(
@@ -49,7 +58,17 @@ async function fillField(
   key: string,
   value: FieldValue,
 ): Promise<void> {
-  const control = fieldControl(scope, key);
+  if (typeof value === "object" && "probe" in value) {
+    await scope
+      .locator(`[data-field-path="${key}"]`)
+      .getByRole("button", { name: value.probe.label })
+      .click();
+    const review = page.getByRole("dialog", { name: /^Review / });
+    await review.getByRole("button", { name: value.probe.confirm }).click();
+    await expect(review).toBeHidden();
+    return;
+  }
+  const control = await fieldControl(scope, key);
   if (typeof value !== "object") {
     await control.fill(String(value));
   } else if ("toggle" in value) {

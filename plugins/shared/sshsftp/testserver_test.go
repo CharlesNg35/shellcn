@@ -8,6 +8,7 @@ import (
 	"net"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/pkg/sftp"
@@ -23,9 +24,10 @@ type sshTestServer struct {
 	serverConfig *ssh.ServerConfig
 	done         chan struct{}
 	once         sync.Once
+	handshakes   atomic.Int64
 }
 
-func newSSHServer(t *testing.T) *sshTestServer {
+func newSSHServer(t *testing.T, extraHostKeys ...ssh.Signer) *sshTestServer {
 	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
@@ -44,6 +46,9 @@ func newSSHServer(t *testing.T) *sshTestServer {
 		},
 	}
 	cfg.AddHostKey(signer)
+	for _, extra := range extraHostKeys {
+		cfg.AddHostKey(extra)
+	}
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -75,6 +80,7 @@ func (s *sshTestServer) serve() {
 }
 
 func (s *sshTestServer) handleConn(conn net.Conn) {
+	s.handshakes.Add(1)
 	sc, chans, reqs, err := ssh.NewServerConn(conn, s.serverConfig)
 	if err != nil {
 		_ = conn.Close()
@@ -140,5 +146,8 @@ func (s *sshTestServer) handleSession(ch ssh.Channel, reqs <-chan *ssh.Request) 
 
 func (s *sshTestServer) config() map[string]any {
 	port, _ := strconv.Atoi(s.Port)
-	return map[string]any{"host": s.Host, "port": port, "user": "u", "auth": "password", "password": "p"}
+	return map[string]any{
+		"host": s.Host, "port": port, "user": "u", "auth": "password", "password": "p",
+		"host_key": ssh.FingerprintSHA256(s.PublicKey),
+	}
 }

@@ -26,7 +26,7 @@ function addBtn(w: ReturnType<typeof mount>) {
 describe("ArrayField", () => {
   it("appends a default-seeded row on add", async () => {
     const w = mount(ArrayField, {
-      props: { field: objectItem, modelValue: [] },
+      props: { path: "f", field: objectItem, modelValue: [] },
     });
     await addBtn(w)!.trigger("click");
     const emitted = w.emitted("update:modelValue")?.at(-1)?.[0];
@@ -35,7 +35,11 @@ describe("ArrayField", () => {
 
   it("removes a row by index", async () => {
     const w = mount(ArrayField, {
-      props: { field: objectItem, modelValue: [{ name: "a" }, { name: "b" }] },
+      props: {
+        path: "f",
+        field: objectItem,
+        modelValue: [{ name: "a" }, { name: "b" }],
+      },
     });
     const remove = w
       .findAll("button")
@@ -49,7 +53,11 @@ describe("ArrayField", () => {
   it("disables remove at minItems and add at maxItems", async () => {
     const bounded: Field = { ...objectItem, minItems: 1, maxItems: 2 };
     const w = mount(ArrayField, {
-      props: { field: bounded, modelValue: [{ name: "a" }, { name: "b" }] },
+      props: {
+        path: "f",
+        field: bounded,
+        modelValue: [{ name: "a" }, { name: "b" }],
+      },
     });
     expect((addBtn(w)!.element as HTMLButtonElement).disabled).toBe(true);
     const remove = w
@@ -60,7 +68,7 @@ describe("ArrayField", () => {
 
   it("updates a row's sub-field value", async () => {
     const w = mount(ArrayField, {
-      props: { field: objectItem, modelValue: [{ name: "" }] },
+      props: { path: "f", field: objectItem, modelValue: [{ name: "" }] },
     });
     await w.find('input[type="text"]').setValue("id");
     expect(w.emitted("update:modelValue")?.at(-1)?.[0]).toEqual([

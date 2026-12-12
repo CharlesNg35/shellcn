@@ -55,50 +55,40 @@ func TestConnectVerifiesPinnedHostKey(t *testing.T) {
 	}
 }
 
-func TestParseConnectOptionsHostKeyVerification(t *testing.T) {
-	opts, err := parseConnectOptions(plugin.ConnectConfig{Config: map[string]any{
-		"host":                  "example.test",
-		"user":                  "root",
-		"auth":                  "password",
-		"password":              "pw",
-		"host_key_verification": "pinned",
-		"host_key":              "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
-	}})
-	if err != nil {
-		t.Fatalf("parse pinned host key: %v", err)
+func TestConnectRequiresAPinnedHostKey(t *testing.T) {
+	base := map[string]any{"host": "example.test", "user": "root", "auth": "password", "password": "pw"}
+	opts, err := parseConnectOptions(plugin.ConnectConfig{Config: mergeConfig(base, map[string]any{
+		"host_key": "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+	})})
+	if err != nil || opts.HostKey == "" {
+		t.Fatalf("pinned host key: opts=%+v err=%v", opts, err)
 	}
-	if opts.HostKeyMode != "pinned" || opts.HostKey == "" {
-		t.Fatalf("host key policy not preserved: %+v", opts)
+	for name, extra := range map[string]map[string]any{
+		"missing":    {},
+		"blank":      {"host_key": "   "},
+		"legacy off": {"host_key_verification": "insecure"},
+	} {
+		if _, err := parseConnectOptions(plugin.ConnectConfig{Config: mergeConfig(base, extra)}); !errors.Is(err, plugin.ErrInvalidInput) {
+			t.Errorf("%s: err = %v, want ErrInvalidInput", name, err)
+		}
 	}
-
-	_, err = parseConnectOptions(plugin.ConnectConfig{Config: map[string]any{
-		"host":                  "example.test",
-		"user":                  "root",
-		"auth":                  "password",
-		"password":              "pw",
-		"host_key_verification": "pinned",
-	}})
-	if !errors.Is(err, plugin.ErrInvalidInput) {
-		t.Fatalf("missing pinned host key err = %v, want ErrInvalidInput", err)
-	}
-
-	opts, err = parseConnectOptions(plugin.ConnectConfig{Config: map[string]any{
-		"host":                  "example.test",
-		"user":                  "root",
-		"auth":                  "password",
-		"password":              "pw",
-		"host_key_verification": "insecure",
-		"host_key":              "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
-	}})
-	if err != nil {
-		t.Fatalf("parse insecure host key policy: %v", err)
-	}
-	if opts.HostKeyMode != "insecure" || opts.HostKey != "" {
-		t.Fatalf("insecure policy should ignore pinned key: %+v", opts)
+	if _, err := parseHostKeyPin(""); !errors.Is(err, plugin.ErrInvalidInput) {
+		t.Fatalf("empty pin err = %v, want ErrInvalidInput", err)
 	}
 }
 
-func TestHostKeyCallbackParsesOpenSSHKeys(t *testing.T) {
+func mergeConfig(base, extra map[string]any) map[string]any {
+	out := map[string]any{}
+	for k, v := range base {
+		out[k] = v
+	}
+	for k, v := range extra {
+		out[k] = v
+	}
+	return out
+}
+
+func TestHostKeyPinParsesOpenSSHKeys(t *testing.T) {
 	srv := newSSHServer(t)
 	defer srv.Close()
 
@@ -107,17 +97,17 @@ func TestHostKeyCallbackParsesOpenSSHKeys(t *testing.T) {
 		"known hosts": srv.Host + " " + strings.TrimSpace(string(ssh.MarshalAuthorizedKey(srv.PublicKey))),
 	} {
 		t.Run(name, func(t *testing.T) {
-			cb, err := hostKeyCallback(hostKey)
+			pin, err := parseHostKeyPin(hostKey)
 			if err != nil {
-				t.Fatalf("hostKeyCallback: %v", err)
+				t.Fatalf("parseHostKeyPin: %v", err)
 			}
-			if err := cb(srv.Host, nil, srv.PublicKey); err != nil {
-				t.Fatalf("callback rejected matching key: %v", err)
+			if err := pin.check(srv.PublicKey); err != nil {
+				t.Fatalf("pin rejected matching key: %v", err)
 			}
 		})
 	}
 
-	if _, err := hostKeyCallback("not-a-key"); !errors.Is(err, plugin.ErrInvalidInput) {
+	if _, err := parseHostKeyPin("not-a-key"); !errors.Is(err, plugin.ErrInvalidInput) {
 		t.Fatalf("invalid host key error = %v, want ErrInvalidInput", err)
 	}
 }
@@ -139,9 +129,10 @@ func TestConnectRejectsUnsupportedAgentAuth(t *testing.T) {
 
 func TestCredentialIdentityOverridesConnectionUser(t *testing.T) {
 	opts, err := parseConnectOptions(plugin.ConnectConfig{Config: map[string]any{
-		"host": "example.test",
-		"user": "root",
-		"auth": "stored_password",
+		"host":     "example.test",
+		"user":     "root",
+		"auth":     "stored_password",
+		"host_key": "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
 	}, Credentials: plugin.NewResolvedCredentials(plugin.CredentialBinding{
 		Field: CredentialPasswordField,
 		Credential: plugin.ResolvedCredential{Kind: CredentialKindSSHPassword, Values: map[string]string{

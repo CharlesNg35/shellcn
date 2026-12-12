@@ -105,6 +105,25 @@ func (testPlugin) Routes() []plugin.Route {
 			Handle: func(*plugin.RequestContext) (any, error) { return plugin.Page[string]{Items: []string{"a", "b"}}, nil },
 		},
 		{
+			ID: "tester.secret", Method: plugin.MethodGet, Path: "/secret", Permission: "tester.read", Risk: plugin.RiskSafe, AuditEvent: "tester.secret",
+			Redact: []string{"token"},
+			Handle: func(*plugin.RequestContext) (any, error) {
+				return map[string]any{"name": "api", "token": "s3cr3t"}, nil
+			},
+		},
+		{
+			ID: "tester.secret.reveal", Method: plugin.MethodGet, Path: "/secret/token", Permission: "tester.read", Risk: plugin.RiskPrivileged, AuditEvent: "tester.secret.reveal",
+			RevealsSecret: true,
+			Handle:        func(*plugin.RequestContext) (any, error) { return map[string]any{"value": "s3cr3t"}, nil },
+		},
+		{
+			ID: "tester.secret.save", Method: plugin.MethodPost, Path: "/secret", Permission: "tester.write", Risk: plugin.RiskWrite, AuditEvent: "tester.secret.save",
+			Handle: func(*plugin.RequestContext) (any, error) {
+				secretSaves.Add(1)
+				return map[string]any{"ok": true}, nil
+			},
+		},
+		{
 			ID: "tester.unauth", Method: plugin.MethodGet, Permission: "tester.read", Risk: plugin.RiskSafe, AuditEvent: "tester.unauth",
 			Handle: func(*plugin.RequestContext) (any, error) { return nil, plugin.ErrUnauthorized },
 		},
@@ -450,6 +469,7 @@ func newHarness(t *testing.T, opts ...func(*server.Deps)) *harness {
 	_ = st.Connections.Create(ctx, &models.Connection{ID: "c-boom", Name: "boom", Protocol: "boom", OwnerID: "op", Transport: "direct"})
 	_ = st.Connections.Create(ctx, &models.Connection{ID: "c-view", Name: "v", Protocol: "tester", OwnerID: "viewer", Transport: "direct"})
 	_ = st.Connections.Create(ctx, &models.Connection{ID: "c-internal", Name: "internal", Protocol: "internal", OwnerID: "op", Transport: "direct"})
+	_ = st.Connections.Create(ctx, &models.Connection{ID: "c-ssh-view", Name: "ssh-v", Protocol: "ssh", OwnerID: "viewer", Transport: "direct"})
 	return h
 }
 

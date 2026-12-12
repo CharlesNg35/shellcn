@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import type { LiveProtocol } from "../connections";
 import { liveShot } from "../screens";
+import { fieldControl } from "../fixtures";
 import {
   expandTree,
   expect,
@@ -58,10 +59,10 @@ for (const [engine, target] of Object.entries(targets)) {
     await expandTree(page, target.path);
 
     const dialog = await openCreateTable(page, target);
-    await dialog.locator("#field-name").fill(` ${table}`);
-    await dialog.locator("#field-columns-0-name").fill(column);
-    await dialog.getByRole("combobox", { name: "Type *" }).fill("text");
-    await dialog.getByText("Create table", { exact: true }).first().click();
+    await (await fieldControl(dialog, "name")).fill(` ${table}`);
+    await (await fieldControl(dialog, "columns[0].name")).fill(column);
+    await (await fieldControl(dialog, "columns[0].type")).fill("text");
+    await page.getByRole("option", { name: "text", exact: true }).click();
     await dialog.getByRole("button", { name: "Create table" }).click();
     await expect(
       dialog.getByText(
@@ -70,7 +71,7 @@ for (const [engine, target] of Object.entries(targets)) {
     ).toBeVisible();
     await liveShot(page, `${engine}-create-leading-space`);
 
-    await dialog.locator("#field-name").fill(table);
+    await (await fieldControl(dialog, "name")).fill(table);
     await liveShot(page, `${engine}-create-filled`);
     await dialog.getByRole("button", { name: "Create table" }).click();
     await expect(dialog).toBeHidden();

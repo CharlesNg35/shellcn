@@ -240,7 +240,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div
-    class="shell-toaster fixed right-4 bottom-4 z-[100] w-89 max-w-[calc(100vw-2rem)]"
+    class="shell-toaster fixed right-4 bottom-4 z-[1200] w-89 max-w-[calc(100vw-2rem)]"
     :class="items.length ? 'pointer-events-auto' : 'pointer-events-none'"
     :style="containerStyle"
     @pointerenter="onExpand"

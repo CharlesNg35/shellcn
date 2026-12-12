@@ -3,10 +3,8 @@ package sshsftp
 
 import (
 	"context"
-	"crypto/subtle"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"strconv"
 	"strings"
@@ -25,15 +23,14 @@ const (
 )
 
 type connectOptions struct {
-	Host        string
-	Port        int
-	User        string
-	Auth        string
-	Password    string
-	PrivateKey  string
-	Passphrase  string
-	HostKey     string
-	HostKeyMode string
+	Host       string
+	Port       int
+	User       string
+	Auth       string
+	Password   string
+	PrivateKey string
+	Passphrase string
+	HostKey    string
 }
 
 // Connect opens one SSH client for either the SSH or SFTP plugin.
@@ -46,28 +43,62 @@ func Connect(ctx context.Context, cfg plugin.ConnectConfig) (plugin.Session, err
 	if err != nil {
 		return nil, err
 	}
-	hostKeyCallback, err := hostKeyCallback(opts.HostKey)
+	pin, err := parseHostKeyPin(opts.HostKey)
 	if err != nil {
 		return nil, err
 	}
-
 	addr := net.JoinHostPort(opts.Host, strconv.Itoa(opts.Port))
-	conn, err := cfg.Net.DialContext(ctx, "tcp", addr)
+	changed := &hostKeyChangedError{expected: pin.fingerprint}
+	sets := pin.algorithmSets()
+	if known := rememberedHostKey(ctx, cfg.Storage, pin); known != nil {
+		sets = withPreferredFamily(sets, known)
+	}
+	for _, algorithms := range sets {
+		var matched ssh.PublicKey
+		client, err := dialSSH(ctx, cfg.Net, addr, &ssh.ClientConfig{
+			User:              opts.User,
+			Auth:              auth,
+			HostKeyAlgorithms: algorithms,
+			HostKeyCallback: func(_ string, _ net.Addr, presented ssh.PublicKey) error {
+				if err := pin.check(presented); err != nil {
+					return err
+				}
+				matched = presented
+				return nil
+			},
+			Timeout: 15 * time.Second,
+		})
+		if err == nil {
+			rememberHostKey(ctx, cfg.Storage, pin, matched)
+			return NewSession(client), nil
+		}
+		var mismatch *hostKeyChangedError
+		switch {
+		case errors.As(err, &mismatch):
+			changed = mismatch
+		case !noCommonHostKeyAlgorithm(err):
+			return nil, err
+		}
+	}
+	return nil, changed
+}
+
+// dialSSH opens one connection and completes the handshake and auth.
+func dialSSH(ctx context.Context, dialer plugin.NetTransport, addr string, cfg *ssh.ClientConfig) (*ssh.Client, error) {
+	conn, err := dialer.DialContext(ctx, "tcp", addr)
 	if err != nil {
 		return nil, fmt.Errorf("%w: dial ssh target: %v", plugin.ErrUnavailable, err)
 	}
-	sshCfg := &ssh.ClientConfig{
-		User:            opts.User,
-		Auth:            auth,
-		HostKeyCallback: hostKeyCallback,
-		Timeout:         15 * time.Second,
-	}
-	cc, chans, reqs, err := ssh.NewClientConn(conn, addr, sshCfg)
+	cc, chans, reqs, err := ssh.NewClientConn(conn, addr, cfg)
 	if err != nil {
 		_ = conn.Close()
-		return nil, fmt.Errorf("%w: ssh handshake failed: %v", plugin.ErrUnauthorized, err)
+		var mismatch *hostKeyChangedError
+		if errors.As(err, &mismatch) {
+			return nil, mismatch
+		}
+		return nil, fmt.Errorf("%w: ssh handshake failed: %w", plugin.ErrUnauthorized, err)
 	}
-	return NewSession(ssh.NewClient(cc, chans, reqs)), nil
+	return ssh.NewClient(cc, chans, reqs), nil
 }
 
 func parseConnectOptions(cfg plugin.ConnectConfig) (connectOptions, error) {
@@ -80,15 +111,14 @@ func parseConnectOptions(cfg plugin.ConnectConfig) (connectOptions, error) {
 		user = strings.TrimSpace(cfg.String("username"))
 	}
 	opts := connectOptions{
-		Host:        strings.TrimSpace(cfg.String("host")),
-		Port:        port,
-		User:        user,
-		Auth:        strings.TrimSpace(cfg.String("auth")),
-		Password:    cfg.String("password"),
-		PrivateKey:  cfg.String("private_key"),
-		Passphrase:  cfg.String("passphrase"),
-		HostKey:     strings.TrimSpace(cfg.String("host_key")),
-		HostKeyMode: strings.TrimSpace(cfg.String("host_key_verification")),
+		Host:       strings.TrimSpace(cfg.String("host")),
+		Port:       port,
+		User:       user,
+		Auth:       strings.TrimSpace(cfg.String("auth")),
+		Password:   cfg.String("password"),
+		PrivateKey: cfg.String("private_key"),
+		Passphrase: cfg.String("passphrase"),
+		HostKey:    strings.TrimSpace(cfg.String("host_key")),
 	}
 	if opts.Auth == "" {
 		opts.Auth = "password"
@@ -99,21 +129,8 @@ func parseConnectOptions(cfg plugin.ConnectConfig) (connectOptions, error) {
 	if opts.Port < 1 || opts.Port > 65535 {
 		return connectOptions{}, fmt.Errorf("%w: port must be between 1 and 65535", plugin.ErrInvalidInput)
 	}
-	switch opts.HostKeyMode {
-	case "":
-		if opts.HostKey != "" {
-			opts.HostKeyMode = "pinned"
-		} else {
-			opts.HostKeyMode = "insecure"
-		}
-	case "pinned":
-		if opts.HostKey == "" {
-			return connectOptions{}, fmt.Errorf("%w: pinned host key is required", plugin.ErrInvalidInput)
-		}
-	case "insecure":
-		opts.HostKey = ""
-	default:
-		return connectOptions{}, fmt.Errorf("%w: unsupported host key verification %q", plugin.ErrInvalidInput, opts.HostKeyMode)
+	if opts.HostKey == "" {
+		return connectOptions{}, fmt.Errorf("%w: the server's host key must be pinned; fetch and trust it in the connection settings", plugin.ErrInvalidInput)
 	}
 	switch opts.Auth {
 	case "stored_password":
@@ -150,32 +167,6 @@ func parseConnectOptions(cfg plugin.ConnectConfig) (connectOptions, error) {
 		return connectOptions{}, fmt.Errorf("%w: user is required", plugin.ErrInvalidInput)
 	}
 	return opts, nil
-}
-
-func hostKeyCallback(raw string) (ssh.HostKeyCallback, error) {
-	if raw == "" {
-		return ssh.InsecureIgnoreHostKey(), nil
-	}
-	if strings.HasPrefix(raw, "SHA256:") {
-		return func(_ string, _ net.Addr, key ssh.PublicKey) error {
-			if subtle.ConstantTimeCompare([]byte(ssh.FingerprintSHA256(key)), []byte(raw)) != 1 {
-				return fmt.Errorf("%w: ssh host key fingerprint mismatch", plugin.ErrUnauthorized)
-			}
-			return nil
-		}, nil
-	}
-	if _, _, pubKey, _, _, err := ssh.ParseKnownHosts([]byte(raw)); err == nil {
-		return ssh.FixedHostKey(pubKey), nil
-	} else if !errors.Is(err, io.EOF) {
-		if pubKey, _, _, _, err := ssh.ParseAuthorizedKey([]byte(raw)); err == nil {
-			return ssh.FixedHostKey(pubKey), nil
-		}
-		return nil, fmt.Errorf("%w: parse ssh host key: %v", plugin.ErrInvalidInput, err)
-	}
-	if pubKey, _, _, _, err := ssh.ParseAuthorizedKey([]byte(raw)); err == nil {
-		return ssh.FixedHostKey(pubKey), nil
-	}
-	return nil, fmt.Errorf("%w: ssh host key must be an OpenSSH public key, known_hosts line, or SHA256 fingerprint", plugin.ErrInvalidInput)
 }
 
 func authMethods(opts connectOptions) ([]ssh.AuthMethod, error) {

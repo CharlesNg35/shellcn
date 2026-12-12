@@ -128,10 +128,15 @@ type Field struct {
 	Help        string   `json:"help,omitempty"`
 	Options     []Option `json:"options,omitempty"`
 	// OptionsSource populates choices from a route at form-open time.
-	OptionsSource *DataSource         `json:"optionsSource,omitempty"`
-	Credential    *CredentialSelector `json:"credential,omitempty"`
-	VisibleWhen   *Condition          `json:"visibleWhen,omitempty"`
-	Validators    []Validator         `json:"validators,omitempty"`
+	OptionsSource *DataSource `json:"optionsSource,omitempty"`
+	// OptionValue/OptionLabel name the source row keys used as an option's
+	// value and label; they default to value|name|key and label|name.
+	OptionValue string              `json:"optionValue,omitempty"`
+	OptionLabel string              `json:"optionLabel,omitempty"`
+	Probe       *FieldProbe         `json:"probe,omitempty"`
+	Credential  *CredentialSelector `json:"credential,omitempty"`
+	VisibleWhen *Condition          `json:"visibleWhen,omitempty"`
+	Validators  []Validator         `json:"validators,omitempty"`
 	// Step is the increment for number/slider inputs.
 	Step any `json:"step,omitempty"`
 

@@ -26,6 +26,7 @@ type ProjectedAction struct {
 	Params          map[string]string `json:"params,omitempty"`
 	Body            map[string]any    `json:"body,omitempty"`
 	Risk            RiskLevel         `json:"risk"`
+	Critical        bool              `json:"critical,omitempty"`
 	RequiresConfirm bool              `json:"requiresConfirm"`
 	ConfirmText     string            `json:"confirmText,omitempty"`
 	Input           *Schema           `json:"input,omitempty"`
@@ -146,6 +147,7 @@ func BuildProjection(m Manifest, routes map[string]Route) Projection {
 			if rt, ok := routes[a.RouteID]; ok {
 				pa.Method = rt.Method
 				pa.Risk = rt.Risk
+				pa.Critical = rt.Critical
 				pa.Input = rt.Input
 			}
 			p.Actions = append(p.Actions, pa)

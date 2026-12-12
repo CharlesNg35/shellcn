@@ -26,3 +26,14 @@ declare module "primevue/toasteventbus" {
   const bus: ToastEventBus;
   export default bus;
 }
+
+declare module "primevue/confirmationeventbus" {
+  import type { ConfirmationOptions } from "primevue/confirmationoptions";
+  type ConfirmHandler = (options: ConfirmationOptions) => void;
+  interface ConfirmationEventBus {
+    on(event: "confirm", handler: ConfirmHandler): void;
+    off(event: "confirm", handler: ConfirmHandler): void;
+  }
+  const bus: ConfirmationEventBus;
+  export default bus;
+}

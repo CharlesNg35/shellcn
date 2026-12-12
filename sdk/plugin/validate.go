@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -111,9 +112,15 @@ func ValidateWithCredentialKinds(m Manifest, routes []Route, existing Credential
 	}
 
 	validateSchemaShape("config", m.Config, add)
+	validateProbes(m.Config, add)
 	for _, rt := range routes {
 		if rt.Input != nil {
 			validateSchemaShape("route "+rt.ID+" input", *rt.Input, add)
+			forEachField(*rt.Input, func(where string, f Field) {
+				if f.Probe != nil {
+					add("route %q input: field %q declares a probe; probes are only supported on connection config", rt.ID, where)
+				}
+			})
 		}
 	}
 
@@ -177,6 +184,7 @@ func validateSchemaShape(ctx string, schema Schema, add func(string, ...any)) {
 				add("%s: duplicate field key %q", ctx, where)
 			}
 			seen[f.Key] = true
+			validateFieldRules(ctx, where, f, add)
 			switch f.Type {
 			case FieldObject:
 				if len(f.Fields) == 0 {
@@ -236,6 +244,10 @@ func validateRoutes(pluginName string, routes []Route, add func(string, ...any))
 		if !validRisks[rt.Risk] {
 			add("route %q has invalid risk %q", rt.ID, rt.Risk)
 		}
+		if rt.Critical && rt.Risk != RiskDestructive {
+			add("route %q is critical but its risk is %q; only destructive routes can be critical", rt.ID, rt.Risk)
+		}
+		validateRedaction(rt, add)
 		if rt.Method == MethodWS {
 			if rt.Stream == nil {
 				add("WS route %q is missing a Stream handler", rt.ID)
@@ -608,6 +620,11 @@ func validateLayout(m Manifest, routes map[string]Route, actionIDs map[string]bo
 	checkPanel := func(ctx string, p Panel) {
 		checkPanelSource(ctx+" source", p.Type, p.Source)
 		checkConfig(ctx, p.Config)
+		checkRedactedFields(ctx, p, routes, add)
+		checkRedactedSource(ctx, p.Type, p.Config, p.Source, routes, add)
+		for i, variant := range p.Variants {
+			checkRedactedSource(fmt.Sprintf("%s variants[%d]", ctx, i), variant.Type, variant.Config, p.Source, routes, add)
+		}
 		for i, variant := range p.Variants {
 			checkPanelSource(fmt.Sprintf("%s variants[%d] source", ctx, i), variant.Type, p.Source)
 			checkConfig(fmt.Sprintf("%s variants[%d]", ctx, i), variant.Config)
@@ -620,6 +637,7 @@ func validateLayout(m Manifest, routes map[string]Route, actionIDs map[string]bo
 	}
 
 	checkTabs("connection", m.Tabs)
+	checkActionRedaction(m.Actions, routes, add)
 	for _, action := range m.Actions {
 		for i, effect := range action.OnSuccess.effects() {
 			if effect.Type != ActionEffectOpenPanel || effect.OpenPanel == nil {
@@ -684,6 +702,34 @@ func validateLayout(m Manifest, routes map[string]Route, actionIDs map[string]bo
 			}
 		}
 		checkTabs(fmt.Sprintf("resource %q detail", rt.Kind), rt.Detail.Tabs)
+	}
+}
+
+// checkRedactedFields requires every redacted object-detail field to be
+// masked by its source route, so the value never reaches the browser, and its
+// reveal route to be a GET route.
+func checkRedactedFields(ctx string, p Panel, routes map[string]Route, add func(string, ...any)) {
+	cfg, ok := p.Config.(ObjectDetailConfig)
+	if !ok {
+		return
+	}
+	for _, section := range cfg.Sections {
+		for _, f := range section.Fields {
+			if f.Reveal != "" {
+				if rt, ok := routes[f.Reveal]; !ok || !rt.RevealsSecret {
+					add("%s field %q reveal must reference a route marked RevealsSecret", ctx, f.Key)
+				}
+			}
+			if !f.Redacted {
+				continue
+			}
+			if cfg.Watch != nil {
+				add("%s field %q is redacted but the panel watches a stream, which cannot be redacted", ctx, f.Key)
+			}
+			if p.Source == nil || !slices.Contains(routes[p.Source.RouteID].Redact, f.Key) {
+				add("%s field %q is redacted but its source route does not list it in Redact", ctx, f.Key)
+			}
+		}
 	}
 }
 

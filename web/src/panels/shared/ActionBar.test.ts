@@ -1,4 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import ConfirmationEventBus from "primevue/confirmationeventbus";
+import type { ConfirmationOptions } from "primevue/confirmationoptions";
 import { mount, flushPromises } from "@vue/test-utils";
 import { setActivePinia, createPinia } from "pinia";
 import Dialog from "primevue/dialog";
@@ -54,6 +56,12 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
+function dialogButton(text: string): HTMLButtonElement | undefined {
+  return [...document.body.querySelectorAll('[role="dialog"] button')].find(
+    (b) => b.textContent?.trim() === text,
+  ) as HTMLButtonElement | undefined;
+}
+
 function bodyButton(text: string): HTMLButtonElement | undefined {
   return [...document.body.querySelectorAll("button")].find(
     (b) => b.textContent?.trim() === text,
@@ -61,7 +69,7 @@ function bodyButton(text: string): HTMLButtonElement | undefined {
 }
 
 describe("ActionBar", () => {
-  it("keeps action buttons visually small when overriding risk classes", () => {
+  it("renders action buttons with the preset's small size and risk tone", () => {
     const w = mount(ActionBar, {
       props: {
         connectionId: "c1",
@@ -72,10 +80,7 @@ describe("ActionBar", () => {
     const button = w.get("button");
     expect(button.classes()).toContain("text-xs");
     expect(button.classes()).toContain("px-2.5");
-    expect(button.classes()).toContain("py-1");
-    expect(button.classes()).not.toContain("text-sm");
-    expect(button.classes()).not.toContain("px-3");
-    expect(button.classes()).not.toContain("py-1.5");
+    expect(button.attributes("data-p-severity")).toBe("danger");
   });
 
   it("uses the bounded dialog root for action forms", () => {
@@ -107,13 +112,40 @@ describe("ActionBar", () => {
     expect(document.body.textContent).toContain("Really stop it?");
     expect(posted).toHaveLength(0); // not yet run
 
-    bodyButton("Confirm")!.click();
+    dialogButton("Stop")!.click();
     await flushPromises();
     expect(posted).toHaveLength(1);
     const url = new URL(posted[0].url, "http://localhost");
     expect(url.searchParams.get("p.uid")).toBe("c-1");
     expect(url.searchParams.get("p.name")).toBe("x");
     expect(w.emitted("done")).toBeTruthy();
+    w.unmount();
+  });
+
+  it("submits an action form on Enter in its text input", async () => {
+    const w = mount(ActionBar, {
+      attachTo: document.body,
+      props: { connectionId: "c1", actions: [snapshot] },
+    });
+    await w.find("button").trigger("click");
+    await flushPromises();
+    const input = document.body.querySelector(
+      '[role="dialog"] input',
+    ) as HTMLInputElement;
+    input.value = "nightly";
+    input.dispatchEvent(new Event("input"));
+    await flushPromises();
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Enter",
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    await flushPromises();
+    expect(posted).toHaveLength(1);
+    expect(posted[0].body).toEqual({ name: "nightly" });
+    expect(input.hasAttribute("autofocus")).toBe(true);
     w.unmount();
   });
 
@@ -195,12 +227,53 @@ describe("ActionBar", () => {
     );
     expect(dock.state("c1").items).toHaveLength(0);
 
-    bodyButton("Confirm")!.click();
+    dialogButton("Docker Shell")!.click();
     await flushPromises();
     const items = dock.state("c1").items;
     expect(items).toHaveLength(1);
     expect(items[0].requiresConfirm).toBe(true);
     expect(posted).toHaveLength(0);
+    w.unmount();
+  });
+
+  it("needs the typed name once before opening a critical panel", async () => {
+    const rootConsole: Action = {
+      id: "vm.console",
+      label: "Root console",
+      routeId: "pve.vm.console",
+      method: "WS",
+      risk: RiskLevel.Destructive,
+      critical: true,
+      requiresConfirm: false,
+      open: "dock",
+      panel: "terminal",
+    };
+    const w = mount(ActionBar, {
+      attachTo: document.body,
+      props: {
+        connectionId: "c1",
+        actions: [rootConsole],
+        resource: { kind: "vm", name: "db01", uid: "101" },
+      },
+    });
+    const dock = useDockStore();
+    await w.find("button").trigger("click");
+    await flushPromises();
+    expect(dock.state("c1").items).toHaveLength(0);
+    expect(dialogButton("Root console")!.disabled).toBe(true);
+    const typed = document.body.querySelector(
+      '[role="dialog"] input',
+    ) as HTMLInputElement;
+    typed.value = "db01";
+    typed.dispatchEvent(new Event("input"));
+    await flushPromises();
+    dialogButton("Root console")!.click();
+    await flushPromises();
+    const items = dock.state("c1").items;
+    expect(items).toHaveLength(1);
+    expect(items[0].requiresConfirm).toBe(true);
+    expect(items[0].critical).toBe(true);
+    expect(document.body.querySelectorAll('[role="dialog"]')).toHaveLength(1);
     w.unmount();
   });
 
@@ -490,7 +563,7 @@ describe("ActionBar", () => {
     await w.find("button").trigger("click");
     await flushPromises();
 
-    bodyButton("Confirm")!.click();
+    dialogButton("Delete row")!.click();
     await flushPromises();
 
     const url = new URL(posted[0].url, "http://localhost");
@@ -540,7 +613,7 @@ describe("ActionBar", () => {
     await w.find("button").trigger("click");
     await flushPromises();
 
-    bodyButton("Confirm")!.click();
+    dialogButton("Delete 2 items")!.click();
     await flushPromises();
 
     expect(posted).toHaveLength(2);
@@ -663,5 +736,217 @@ describe("ActionBar", () => {
     expect(url.searchParams.get("p.port")).toBe("https:8443");
     expect(opened).toEqual(["/proxy/opened/"]);
     w.unmount();
+  });
+
+  it("focuses Cancel, not the destructive confirm, so Enter cannot run it", async () => {
+    const w = mount(ActionBar, {
+      attachTo: document.body,
+      props: {
+        connectionId: "c1",
+        actions: [stop],
+        resource: { kind: "container", name: "x", uid: "c-1" },
+      },
+    });
+    await w.find("button").trigger("click");
+    await flushPromises();
+    expect(dialogButton("Cancel")!.hasAttribute("autofocus")).toBe(true);
+    expect(dialogButton("Stop")!.hasAttribute("autofocus")).toBe(false);
+    expect(dialogButton("Stop")!.getAttribute("data-p-severity")).toBe(
+      "danger",
+    );
+    w.unmount();
+  });
+
+  it("styles privileged actions with the warn tone", () => {
+    const exec: Action = {
+      id: "exec",
+      label: "Exec",
+      routeId: "x.exec",
+      risk: RiskLevel.Privileged,
+      requiresConfirm: false,
+    };
+    const w = mount(ActionBar, {
+      props: { connectionId: "c1", actions: [exec] },
+    });
+    expect(w.get("button").attributes("data-p-severity")).toBe("warn");
+  });
+
+  it("requires typing the target name for a critical action", async () => {
+    const drop: Action = {
+      id: "drop",
+      label: "Drop database",
+      routeId: "pg.database.drop",
+      method: "DELETE",
+      risk: RiskLevel.Destructive,
+      critical: true,
+      requiresConfirm: true,
+    };
+    const w = mount(ActionBar, {
+      attachTo: document.body,
+      props: {
+        connectionId: "c1",
+        actions: [drop],
+        resource: { kind: "database", name: "sales", uid: "sales" },
+      },
+    });
+    await w.find("button").trigger("click");
+    await flushPromises();
+    const confirm = dialogButton("Drop database")!;
+    expect(confirm.disabled).toBe(true);
+    const typed = document.body.querySelector(
+      '[role="dialog"] input',
+    ) as HTMLInputElement;
+    typed.value = "sale";
+    typed.dispatchEvent(new Event("input"));
+    await flushPromises();
+    expect(dialogButton("Drop database")!.disabled).toBe(true);
+    typed.value = "sales";
+    typed.dispatchEvent(new Event("input"));
+    await flushPromises();
+    dialogButton("Drop database")!.click();
+    await flushPromises();
+    expect(posted).toHaveLength(1);
+    w.unmount();
+  });
+
+  it("focuses the typed name, not the input form, for a critical action", async () => {
+    const restore: Action = {
+      id: "restore",
+      label: "Restore database",
+      routeId: "pg.database.restore",
+      method: "POST",
+      risk: RiskLevel.Destructive,
+      critical: true,
+      requiresConfirm: true,
+      input: {
+        groups: [
+          {
+            name: "Restore",
+            fields: [{ key: "snapshot", label: "Snapshot", type: "text" }],
+          },
+        ],
+      },
+    };
+    const w = mount(ActionBar, {
+      attachTo: document.body,
+      props: {
+        connectionId: "c1",
+        actions: [restore],
+        resource: { kind: "database", name: "sales", uid: "sales" },
+      },
+    });
+    await w.find("button").trigger("click");
+    await flushPromises();
+    await vi.waitFor(() => {
+      const label = [
+        ...document.body.querySelectorAll("[role=dialog] label"),
+      ].find((l) => l.textContent?.includes("to confirm")) as HTMLLabelElement;
+      expect(document.activeElement?.id).toBe(label.htmlFor);
+    });
+    // The Dialog refocuses its [autofocus] element once the enter transition
+    // ends, so the chosen target must carry it.
+    expect(document.activeElement?.hasAttribute("autofocus")).toBe(true);
+    w.unmount();
+  });
+
+  it("cancels a typed confirmation without asking to discard it", async () => {
+    const drop: Action = {
+      id: "drop",
+      label: "Drop database",
+      routeId: "pg.database.drop",
+      method: "DELETE",
+      risk: RiskLevel.Destructive,
+      critical: true,
+      requiresConfirm: true,
+    };
+    const w = mount(ActionBar, {
+      attachTo: document.body,
+      props: {
+        connectionId: "c1",
+        actions: [drop],
+        resource: { kind: "database", name: "sales", uid: "sales" },
+      },
+    });
+    await w.find("button").trigger("click");
+    await flushPromises();
+    const typed = document.body.querySelector(
+      '[role="dialog"] input',
+    ) as HTMLInputElement;
+    typed.value = "sal";
+    typed.dispatchEvent(new Event("input"));
+    await flushPromises();
+    const asked: ConfirmationOptions[] = [];
+    const onConfirm = (o: ConfirmationOptions) => void asked.push(o);
+    ConfirmationEventBus.on("confirm", onConfirm);
+    dialogButton("Cancel")!.click();
+    await flushPromises();
+    ConfirmationEventBus.off("confirm", onConfirm);
+    expect(asked).toHaveLength(0);
+    expect(
+      w.findComponent({ name: "ActionConfirmDialog" }).props("action"),
+    ).toBeNull();
+    expect(posted).toHaveLength(0);
+    w.unmount();
+  });
+
+  it("reports partial bulk failure and still refreshes", async () => {
+    installFetch((url, init) => {
+      const body = init?.body ? JSON.parse(init.body as string) : {};
+      posted.push({ url, body });
+      return body.key?.id === 2
+        ? { status: 500, body: { error: "locked" } }
+        : { body: { ok: true } };
+    });
+    const del: Action = {
+      id: "del",
+      label: "Delete",
+      routeId: "t.row.delete",
+      method: "DELETE",
+      risk: RiskLevel.Write,
+      requiresConfirm: false,
+      body: { key: "${record._key}" },
+      bulk: true,
+    };
+    const w = mount(ActionBar, {
+      attachTo: document.body,
+      props: {
+        connectionId: "c1",
+        actions: [del],
+        records: [
+          { name: "a", _key: { id: 1 } },
+          { name: "b", _key: { id: 2 } },
+          { name: "c", _key: { id: 3 } },
+        ],
+      },
+    });
+    await w.find("button").trigger("click");
+    await flushPromises();
+    expect(posted).toHaveLength(3);
+    expect(w.emitted("done")).toHaveLength(1);
+    w.unmount();
+  });
+
+  it("keeps one dock tab per record identity while the record updates", async () => {
+    const logs: Action = {
+      id: "logs",
+      label: "Logs",
+      routeId: "x.logs",
+      risk: RiskLevel.Safe,
+      requiresConfirm: false,
+      open: "dock",
+      panel: "log_stream",
+    };
+    const w = mount(ActionBar, {
+      props: {
+        connectionId: "c1",
+        actions: [logs],
+        record: { id: "p1", cpu: 1 },
+      },
+    });
+    await w.find("button").trigger("click");
+    await w.setProps({ record: { id: "p1", cpu: 2 } });
+    await w.find("button").trigger("click");
+    const dockStore = useDockStore();
+    expect(dockStore.state("c1").items.map((i) => i.id)).toEqual(["logs:p1"]);
   });
 });

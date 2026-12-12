@@ -16,9 +16,17 @@ import SchemaForm from "../panels/form/SchemaForm.vue";
 import { mergeSchemaDefaults } from "../panels/form/defaults";
 import ProtocolPicker from "./ProtocolPicker.vue";
 import AppIcon from "./AppIcon.vue";
+import SkeletonList from "./SkeletonList.vue";
 import ConnectionAiSettings from "./ConnectionAiSettings.vue";
 import RoleGate from "./RoleGate.vue";
-import { dialogRoot, btnPrimary, btnGhost } from "../primevue/preset";
+import { useDirtyGuard } from "../panels/shared/useDirtyGuard";
+import {
+  dialogRoot,
+  btnPrimary,
+  btnGhost,
+  fieldError,
+  fieldLabel,
+} from "../primevue/preset";
 import { RecordingFormat, TRANSPORT_DIRECT } from "../types/projection";
 import type {
   ConnectionDetail,
@@ -61,7 +69,22 @@ const busy = ref(false);
 // when the dialog opens) instead of a per-instance fetch on every mount.
 const aiProviders = useAiProvidersStore();
 const aiConfigured = computed(() => aiProviders.available);
-const formRef = ref<{ submit: () => void } | null>(null);
+const formRef = ref<{
+  submit: () => void;
+  validate: () => boolean;
+  showErrors: (fields: ApiError["fields"]) => void;
+  isDirty: () => boolean;
+} | null>(null);
+const nameInput = ref<{ $el: HTMLInputElement } | null>(null);
+const initialName = ref("");
+
+const { confirmBeforeDiscard } = useDirtyGuard({
+  isDirty: () =>
+    !busy.value &&
+    (name.value !== initialName.value || Boolean(formRef.value?.isDirty())),
+  header: "Discard this connection?",
+  message: "Your changes to this connection have not been saved.",
+});
 
 const transportChoices = computed(() =>
   (projection.value?.supportedTransports ?? [TRANSPORT_DIRECT]).map((t) => ({
@@ -105,6 +128,7 @@ function setPolicy(c: RecordingClass, value: string): void {
 }
 
 function reset(): void {
+  initialName.value = "";
   protocol.value = "";
   projection.value = null;
   name.value = "";
@@ -144,6 +168,7 @@ async function loadForEdit(id: string): Promise<void> {
   try {
     const detail = await connectionsApi.get(id);
     name.value = detail.name;
+    initialName.value = detail.name;
     transport.value = detail.transport;
     secretsSet.value = Object.fromEntries(
       Object.entries(detail.secrets ?? {}).map(([k, v]) => [k, v === "set"]),
@@ -179,14 +204,26 @@ function close(): void {
   emit("update:visible", false);
 }
 
+function requestClose(): void {
+  void confirmBeforeDiscard(close);
+}
+
+function onVisibleChange(open: boolean): void {
+  if (!open) requestClose();
+}
+
 async function openMarketplace(): Promise<void> {
   close();
   await router.push({ name: "protocols", query: { tab: "market" } });
 }
 
 function requestSubmit(): void {
-  nameError.value = name.value.trim() ? null : "A name is required.";
-  if (nameError.value) return;
+  nameError.value = name.value.trim() ? null : "Name is required.";
+  if (nameError.value) {
+    formRef.value?.validate();
+    nameInput.value?.$el?.focus();
+    return;
+  }
   formRef.value?.submit();
 }
 
@@ -227,7 +264,13 @@ async function onConfig(
     close();
   } catch (e) {
     if (e instanceof ApiError && (e.status === 400 || e.status === 409)) {
-      notify.error("Could not save connection", e.message);
+      if (e.fields.length) formRef.value?.showErrors(e.fields);
+      notify.error(
+        "Could not save connection",
+        e.fields.length
+          ? "Fix the highlighted fields and try again."
+          : e.message,
+      );
     }
   } finally {
     busy.value = false;
@@ -241,15 +284,16 @@ async function onConfig(
     modal
     :header="isEdit ? 'Edit connection' : 'Add connection'"
     :closable="!busy"
+    :close-on-escape="!busy"
     :pt="{
       root: dialogRoot('max-w-lg'),
       content: 'min-h-0 max-h-[70vh] overflow-auto p-5',
     }"
-    @update:visible="emit('update:visible', $event)"
+    @update:visible="onVisibleChange"
   >
-    <p v-if="loading" class="py-8 text-center text-sm text-surface-400">
-      Loading…
-    </p>
+    <div v-if="loading" role="status" aria-label="Loading connection">
+      <SkeletonList :rows="7" />
+    </div>
 
     <div v-else class="flex min-w-0 flex-col gap-5">
       <div v-if="!isEdit && !protocol" class="flex min-w-0 flex-col gap-1.5">
@@ -286,14 +330,10 @@ async function onConfig(
 
       <div
         v-else-if="!projection"
-        class="flex items-center justify-center gap-2 py-12 text-sm text-surface-400"
+        role="status"
+        aria-label="Loading configuration"
       >
-        <span
-          class="h-4 w-4 animate-spin rounded-full border-2 border-surface-200 border-t-primary-500 dark:border-surface-800 dark:border-t-primary-500"
-          role="status"
-          aria-label="Loading"
-        />
-        Loading configuration…
+        <SkeletonList :rows="7" />
       </div>
 
       <template v-if="projection">
@@ -330,19 +370,30 @@ async function onConfig(
         </nav>
 
         <div class="flex min-w-0 flex-col gap-1.5">
-          <label
-            for="conn-name"
-            class="text-sm font-medium text-surface-700 dark:text-surface-200"
-          >
-            Name <span class="text-red-500">*</span>
+          <label for="conn-name" :class="fieldLabel">
+            Name <span class="text-rose-500" aria-hidden="true">*</span>
           </label>
           <InputText
             id="conn-name"
+            ref="nameInput"
             :model-value="name"
             placeholder="e.g. prod-web-01"
-            @update:model-value="name = $event ?? ''"
+            aria-required="true"
+            :invalid="Boolean(nameError)"
+            :aria-describedby="nameError ? 'conn-name-error' : undefined"
+            @update:model-value="
+              ((name = $event ?? ''), nameError && (nameError = null))
+            "
+            @keydown.enter.prevent="requestSubmit"
           />
-          <p v-if="nameError" class="text-xs text-red-500">{{ nameError }}</p>
+          <p v-if="nameError" id="conn-name-error" :class="fieldError">
+            <AppIcon
+              :icon="{ type: 'lucide', value: 'circle-alert' }"
+              :size="13"
+              class="mt-px shrink-0"
+            />
+            <span>{{ nameError }}</span>
+          </p>
         </div>
 
         <div
@@ -371,6 +422,8 @@ async function onConfig(
           :credential-states="credentialStates"
           :context="schemaContext"
           :protocol="protocol"
+          :probe-transport="transport"
+          :probe-connection-id="connectionId"
           @update:model-value="configModel = $event"
           @submit="onConfig"
         />
@@ -435,7 +488,7 @@ async function onConfig(
           type="button"
           :disabled="busy"
           :pt="{ root: btnGhost }"
-          @click="close"
+          @click="requestClose"
         >
           Cancel
         </Button>

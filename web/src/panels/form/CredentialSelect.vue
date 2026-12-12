@@ -17,6 +17,9 @@ const props = defineProps<{
   protocol?: string;
   modelValue?: string;
   state?: CredentialRefState;
+  inputId?: string;
+  invalid?: boolean;
+  describedBy?: string;
 }>();
 const emit = defineEmits<{ "update:modelValue": [value: string] }>();
 
@@ -101,13 +104,21 @@ watch(() => [props.selector, requestProtocol.value], load, { immediate: true });
         <AppIcon :icon="{ type: 'lucide', value: 'lock' }" :size="14" />
         <span class="truncate">Credential configured</span>
       </span>
-      <Button link class="shrink-0 text-xs!" @click="replaceHidden">
+      <Button
+        :id="inputId"
+        link
+        class="shrink-0 text-xs!"
+        @click="replaceHidden"
+      >
         Replace
       </Button>
     </div>
 
     <Select
       v-else
+      :input-id="inputId"
+      :invalid="invalid"
+      :aria-describedby="describedBy"
       :model-value="modelValue"
       :options="choices"
       option-label="label"

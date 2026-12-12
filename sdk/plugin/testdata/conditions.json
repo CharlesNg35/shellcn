@@ -1,0 +1,393 @@
+{
+  "rules": [
+    { "name": "eq number against numeric string", "rule": { "field": "port", "op": "eq", "value": "22" }, "values": { "port": 22 }, "expected": true },
+    { "name": "eq numeric string against number", "rule": { "field": "port", "op": "eq", "value": 22 }, "values": { "port": "22" }, "expected": true },
+    { "name": "eq bool against string", "rule": { "field": "tls", "op": "eq", "value": "true" }, "values": { "tls": true }, "expected": true },
+    { "name": "eq string against bool", "rule": { "field": "tls", "op": "eq", "value": false }, "values": { "tls": "false" }, "expected": true },
+    { "name": "eq missing against empty string", "rule": { "field": "mode", "op": "eq", "value": "" }, "values": {}, "expected": true },
+    { "name": "eq differing strings", "rule": { "field": "mode", "op": "eq", "value": "a" }, "values": { "mode": "b" }, "expected": false },
+    { "name": "neq number against numeric string", "rule": { "field": "port", "op": "neq", "value": "22" }, "values": { "port": 22 }, "expected": false },
+    { "name": "neq missing against value", "rule": { "field": "mode", "op": "neq", "value": "a" }, "values": {}, "expected": true },
+    { "name": "in mixed types", "rule": { "field": "port", "op": "in", "value": ["22", "80"] }, "values": { "port": 80 }, "expected": true },
+    { "name": "in miss", "rule": { "field": "port", "op": "in", "value": [22, 80] }, "values": { "port": 443 }, "expected": false },
+    { "name": "in scalar rule value", "rule": { "field": "mode", "op": "in", "value": "a" }, "values": { "mode": "a" }, "expected": true },
+    { "name": "nin mixed types", "rule": { "field": "port", "op": "nin", "value": ["22"] }, "values": { "port": 22 }, "expected": false },
+    { "name": "nin miss", "rule": { "field": "port", "op": "nin", "value": ["22"] }, "values": { "port": 23 }, "expected": true },
+    { "name": "unknown operator is false", "rule": { "field": "mode", "op": "bogus", "value": "a" }, "values": { "mode": "a" }, "expected": false },
+    { "name": "empty whitespace string", "rule": { "field": "name", "op": "empty" }, "values": { "name": "   " }, "expected": true },
+    { "name": "empty missing", "rule": { "field": "name", "op": "empty" }, "values": {}, "expected": true },
+    { "name": "empty null", "rule": { "field": "name", "op": "empty" }, "values": { "name": null }, "expected": true },
+    { "name": "empty list", "rule": { "field": "tags", "op": "empty" }, "values": { "tags": [] }, "expected": true },
+    { "name": "empty object", "rule": { "field": "labels", "op": "empty" }, "values": { "labels": {} }, "expected": true },
+    { "name": "empty zero is not empty", "rule": { "field": "n", "op": "empty" }, "values": { "n": 0 }, "expected": false },
+    { "name": "empty false is not empty", "rule": { "field": "b", "op": "empty" }, "values": { "b": false }, "expected": false },
+    { "name": "notEmpty whitespace", "rule": { "field": "name", "op": "notEmpty" }, "values": { "name": " " }, "expected": false },
+    { "name": "notEmpty value", "rule": { "field": "name", "op": "notEmpty" }, "values": { "name": "x" }, "expected": true },
+    { "name": "gt numeric string", "rule": { "field": "n", "op": "gt", "value": 5 }, "values": { "n": "10" }, "expected": true },
+    { "name": "gt padded numeric string", "rule": { "field": "n", "op": "gt", "value": "5" }, "values": { "n": " 10 " }, "expected": true },
+    { "name": "gt trailing garbage is not a number", "rule": { "field": "n", "op": "gt", "value": 5 }, "values": { "n": "12abc" }, "expected": false },
+    { "name": "gt blank string is not a number", "rule": { "field": "n", "op": "gt", "value": -1 }, "values": { "n": "" }, "expected": false },
+    { "name": "gt missing", "rule": { "field": "n", "op": "gt", "value": -1 }, "values": {}, "expected": false },
+    { "name": "gt bool is not a number", "rule": { "field": "n", "op": "gt", "value": 0 }, "values": { "n": true }, "expected": false },
+    { "name": "gte equal", "rule": { "field": "n", "op": "gte", "value": 5 }, "values": { "n": 5 }, "expected": true },
+    { "name": "lt", "rule": { "field": "n", "op": "lt", "value": 5 }, "values": { "n": 4.5 }, "expected": true },
+    { "name": "lte", "rule": { "field": "n", "op": "lte", "value": 5 }, "values": { "n": 6 }, "expected": false },
+    { "name": "contains list string", "rule": { "field": "tags", "op": "contains", "value": "b" }, "values": { "tags": ["a", "b"] }, "expected": true },
+    { "name": "contains list number against string", "rule": { "field": "tags", "op": "contains", "value": "2" }, "values": { "tags": [1, 2] }, "expected": true },
+    { "name": "contains list miss", "rule": { "field": "tags", "op": "contains", "value": "c" }, "values": { "tags": ["a"] }, "expected": false },
+    { "name": "contains substring", "rule": { "field": "name", "op": "contains", "value": "ell" }, "values": { "name": "hello" }, "expected": true },
+    { "name": "contains number substring", "rule": { "field": "n", "op": "contains", "value": 2 }, "values": { "n": 123 }, "expected": true },
+    { "name": "contains on missing", "rule": { "field": "name", "op": "contains", "value": "x" }, "values": {}, "expected": false },
+    { "name": "dotted path", "rule": { "field": "can.delete", "op": "eq", "value": true }, "values": { "can": { "delete": true } }, "expected": true },
+    { "name": "dotted path through scalar", "rule": { "field": "can.delete", "op": "empty" }, "values": { "can": "x" }, "expected": true },
+    { "name": "exact key wins over path", "rule": { "field": "a.b", "op": "eq", "value": 1 }, "values": { "a.b": 1, "a": { "b": 2 } }, "expected": true },
+    { "name": "eq float", "rule": { "field": "n", "op": "eq", "value": "0.5" }, "values": { "n": 0.5 }, "expected": true },
+    { "name": "eq integral float", "rule": { "field": "n", "op": "eq", "value": "3" }, "values": { "n": 3.0 }, "expected": true }
+  ],
+  "conditions": [
+    { "name": "no rules", "condition": {}, "values": {}, "expected": true },
+    { "name": "allOf all match", "condition": { "allOf": [{ "field": "a", "op": "eq", "value": 1 }, { "field": "b", "op": "eq", "value": 2 }] }, "values": { "a": 1, "b": "2" }, "expected": true },
+    { "name": "allOf one fails", "condition": { "allOf": [{ "field": "a", "op": "eq", "value": 1 }, { "field": "b", "op": "eq", "value": 2 }] }, "values": { "a": 1, "b": 3 }, "expected": false },
+    { "name": "anyOf one matches", "condition": { "anyOf": [{ "field": "a", "op": "eq", "value": 1 }, { "field": "a", "op": "eq", "value": 2 }] }, "values": { "a": 2 }, "expected": true },
+    { "name": "anyOf none match", "condition": { "anyOf": [{ "field": "a", "op": "eq", "value": 1 }] }, "values": { "a": 3 }, "expected": false },
+    { "name": "empty anyOf holds", "condition": { "anyOf": [] }, "values": {}, "expected": true },
+    { "name": "anyOf with unknown operator only", "condition": { "anyOf": [{ "field": "a", "op": "nope", "value": 1 }] }, "values": { "a": 1 }, "expected": false },
+    { "name": "nested all", "condition": { "all": [{ "allOf": [{ "field": "a", "op": "eq", "value": 1 }] }, { "anyOf": [{ "field": "b", "op": "notEmpty" }] }] }, "values": { "a": 1, "b": "x" }, "expected": true },
+    { "name": "nested any", "condition": { "any": [{ "allOf": [{ "field": "a", "op": "eq", "value": 9 }] }, { "allOf": [{ "field": "b", "op": "eq", "value": "x" }] }] }, "values": { "a": 1, "b": "x" }, "expected": true },
+    { "name": "nested any none", "condition": { "any": [{ "allOf": [{ "field": "a", "op": "eq", "value": 9 }] }] }, "values": { "a": 1 }, "expected": false },
+    { "name": "not", "condition": { "not": { "allOf": [{ "field": "a", "op": "eq", "value": 1 }] } }, "values": { "a": 1 }, "expected": false },
+    { "name": "not negated miss", "condition": { "not": { "allOf": [{ "field": "a", "op": "eq", "value": 1 }] } }, "values": { "a": 2 }, "expected": true }
+  ],
+  "validation": [
+    {
+      "name": "required whitespace is empty",
+      "fields": [{ "key": "name", "label": "Name", "type": "text", "required": true }],
+      "values": { "name": "   " },
+      "errors": [{ "field": "name", "path": "name", "message": "Name is required." }]
+    },
+    {
+      "name": "required missing number",
+      "fields": [{ "key": "port", "label": "Port", "type": "number", "required": true }],
+      "values": { "port": null },
+      "errors": [{ "field": "port", "path": "port", "message": "Port is required." }]
+    },
+    {
+      "name": "hidden required field is never required",
+      "fields": [
+        { "key": "auth", "label": "Auth", "type": "select", "options": [{ "label": "Password", "value": "password" }, { "label": "Key", "value": "key" }] },
+        { "key": "key", "label": "Key", "type": "textarea", "required": true, "visibleWhen": { "allOf": [{ "field": "auth", "op": "eq", "value": "key" }] } }
+      ],
+      "values": { "auth": "password" },
+      "errors": []
+    },
+    {
+      "name": "visibility compares numbers loosely",
+      "fields": [
+        { "key": "port", "label": "Port", "type": "number" },
+        { "key": "banner", "label": "Banner", "type": "text", "required": true, "visibleWhen": { "allOf": [{ "field": "port", "op": "eq", "value": "22" }] } }
+      ],
+      "values": { "port": 22 },
+      "errors": [{ "field": "banner", "path": "banner", "message": "Banner is required." }]
+    },
+    {
+      "name": "visibility reads context values",
+      "fields": [{ "key": "agent", "label": "Agent", "type": "text", "required": true, "visibleWhen": { "allOf": [{ "field": "$transport", "op": "eq", "value": "agent" }] } }],
+      "values": {},
+      "context": { "$transport": "agent" },
+      "errors": [{ "field": "agent", "path": "agent", "message": "Agent is required." }]
+    },
+    {
+      "name": "every invalid field is reported in order",
+      "fields": [
+        { "key": "host", "label": "Host", "type": "text", "required": true },
+        { "key": "user", "label": "User", "type": "text", "required": true }
+      ],
+      "values": {},
+      "errors": [
+        { "field": "host", "path": "host", "message": "Host is required." },
+        { "field": "user", "path": "user", "message": "User is required." }
+      ]
+    },
+    {
+      "name": "max length counts characters not bytes",
+      "fields": [{ "key": "code", "label": "Code", "type": "text", "validators": [{ "type": "max", "value": 3 }] }],
+      "values": { "code": "héé" },
+      "errors": []
+    },
+    {
+      "name": "max length over",
+      "fields": [{ "key": "code", "label": "Code", "type": "text", "validators": [{ "type": "max", "value": 3 }] }],
+      "values": { "code": "日本語x" },
+      "errors": [{ "field": "code", "path": "code", "message": "Must be at most 3 characters." }]
+    },
+    {
+      "name": "min length counts astral characters once",
+      "fields": [{ "key": "code", "label": "Code", "type": "text", "validators": [{ "type": "min", "value": 2 }] }],
+      "values": { "code": "😀" },
+      "errors": [{ "field": "code", "path": "code", "message": "Must be at least 2 characters." }]
+    },
+    {
+      "name": "min number",
+      "fields": [{ "key": "port", "label": "Port", "type": "number", "validators": [{ "type": "min", "value": 1 }, { "type": "max", "value": 65535 }] }],
+      "values": { "port": 0 },
+      "errors": [{ "field": "port", "path": "port", "message": "Must be at least 1." }]
+    },
+    {
+      "name": "max number",
+      "fields": [{ "key": "port", "label": "Port", "type": "number", "validators": [{ "type": "min", "value": 1 }, { "type": "max", "value": 65535 }] }],
+      "values": { "port": 70000 },
+      "errors": [{ "field": "port", "path": "port", "message": "Must be at most 65535." }]
+    },
+    {
+      "name": "regex mismatch",
+      "fields": [{ "key": "slug", "label": "Slug", "type": "text", "validators": [{ "type": "regex", "value": "^[a-z]+$" }] }],
+      "values": { "slug": "ABC" },
+      "errors": [{ "field": "slug", "path": "slug", "message": "Invalid format." }]
+    },
+    {
+      "name": "regex custom message",
+      "fields": [{ "key": "slug", "label": "Slug", "type": "text", "validators": [{ "type": "regex", "value": "^[a-z]+$", "message": "Lowercase letters only." }] }],
+      "values": { "slug": "a1" },
+      "errors": [{ "field": "slug", "path": "slug", "message": "Lowercase letters only." }]
+    },
+    {
+      "name": "regex counts an emoji as one character",
+      "fields": [{ "key": "tag", "label": "Tag", "type": "text", "validators": [{ "type": "regex", "value": "^.{2}$" }] }],
+      "values": { "tag": "a\ud83d\ude00" },
+      "errors": []
+    },
+    {
+      "name": "mysql identifier of 40 emoji is within 64 characters",
+      "fields": [{ "key": "name", "label": "Name", "type": "text", "validators": [{ "type": "regex", "value": "^[^ \\t\\n\\r\\f\\v](?:.{0,62}[^ \\t\\n\\r\\f\\v])?$", "message": "Names cannot start or end with a space and are limited to 64 characters." }] }],
+      "values": { "name": "🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬" },
+      "errors": []
+    },
+    {
+      "name": "mysql identifier of 64 emoji is within 64 characters",
+      "fields": [{ "key": "name", "label": "Name", "type": "text", "validators": [{ "type": "regex", "value": "^[^ \\t\\n\\r\\f\\v](?:.{0,62}[^ \\t\\n\\r\\f\\v])?$", "message": "Names cannot start or end with a space and are limited to 64 characters." }] }],
+      "values": { "name": "🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬" },
+      "errors": []
+    },
+    {
+      "name": "mysql identifier of 65 emoji is too long",
+      "fields": [{ "key": "name", "label": "Name", "type": "text", "validators": [{ "type": "regex", "value": "^[^ \\t\\n\\r\\f\\v](?:.{0,62}[^ \\t\\n\\r\\f\\v])?$", "message": "Names cannot start or end with a space and are limited to 64 characters." }] }],
+      "values": { "name": "🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬🐬" },
+      "errors": [{ "field": "name", "path": "name", "message": "Names cannot start or end with a space and are limited to 64 characters." }]
+    },
+    {
+      "name": "regex checks a number by its text",
+      "fields": [{ "key": "code", "label": "Code", "type": "number", "validators": [{ "type": "regex", "value": "^[0-9]{2}$" }] }],
+      "values": { "code": 5 },
+      "errors": [{ "field": "code", "path": "code", "message": "Invalid format." }]
+    },
+    {
+      "name": "regex explicit whitespace class treats a non-breaking space alike",
+      "fields": [{ "key": "host", "label": "Host", "type": "text", "validators": [{ "type": "regex", "value": "^[^ \\t\\r\\n\\f\\v/]+$" }] }],
+      "values": { "host": "db\u00a0prod" },
+      "errors": []
+    },
+    {
+      "name": "regex match",
+      "fields": [{ "key": "slug", "label": "Slug", "type": "text", "validators": [{ "type": "regex", "value": "^[a-z]+(-[a-z]+)*$" }] }],
+      "values": { "slug": "ab-cd" },
+      "errors": []
+    },
+    {
+      "name": "oneOf compares loosely",
+      "fields": [{ "key": "n", "label": "N", "type": "number", "validators": [{ "type": "oneOf", "value": ["1", "2"] }] }],
+      "values": { "n": 2 },
+      "errors": []
+    },
+    {
+      "name": "oneOf miss",
+      "fields": [{ "key": "n", "label": "N", "type": "text", "validators": [{ "type": "oneOf", "value": ["a", "b"] }] }],
+      "values": { "n": "c" },
+      "errors": [{ "field": "n", "path": "n", "message": "Invalid choice." }]
+    },
+    {
+      "name": "select outside static options",
+      "fields": [{ "key": "mode", "label": "Mode", "type": "select", "options": [{ "label": "A", "value": "a" }] }],
+      "values": { "mode": "z" },
+      "errors": [{ "field": "mode", "path": "mode", "message": "Invalid choice." }]
+    },
+    {
+      "name": "select numeric option compares loosely",
+      "fields": [{ "key": "size", "label": "Size", "type": "select", "options": [{ "label": "One", "value": 1 }] }],
+      "values": { "size": "1" },
+      "errors": []
+    },
+    {
+      "name": "multiselect outside static options",
+      "fields": [{ "key": "modes", "label": "Modes", "type": "multiselect", "options": [{ "label": "A", "value": "a" }, { "label": "B", "value": "b" }] }],
+      "values": { "modes": ["a", "z"] },
+      "errors": [{ "field": "modes", "path": "modes", "message": "Invalid choice." }]
+    },
+    {
+      "name": "number type",
+      "fields": [{ "key": "port", "label": "Port", "type": "number" }],
+      "values": { "port": "abc" },
+      "errors": [{ "field": "port", "path": "port", "message": "Must be a number." }]
+    },
+    {
+      "name": "toggle type",
+      "fields": [{ "key": "tls", "label": "TLS", "type": "toggle" }],
+      "values": { "tls": "true" },
+      "errors": [{ "field": "tls", "path": "tls", "message": "Must be true or false." }]
+    },
+    {
+      "name": "text type",
+      "fields": [{ "key": "host", "label": "Host", "type": "text" }],
+      "values": { "host": 5 },
+      "errors": [{ "field": "host", "path": "host", "message": "Must be text." }]
+    },
+    {
+      "name": "object nested required",
+      "fields": [{ "key": "db", "label": "Database", "type": "object", "fields": [
+        { "key": "host", "label": "Host", "type": "text", "required": true },
+        { "key": "port", "label": "Port", "type": "number" }
+      ] }],
+      "values": { "db": { "port": 5432 } },
+      "errors": [{ "field": "db", "path": "db.host", "message": "Host is required." }]
+    },
+    {
+      "name": "optional blank object is omitted",
+      "fields": [{ "key": "db", "label": "Database", "type": "object", "fields": [
+        { "key": "host", "label": "Host", "type": "text", "required": true },
+        { "key": "port", "label": "Port", "type": "number" }
+      ] }],
+      "values": { "db": { "host": " " } },
+      "errors": []
+    },
+    {
+      "name": "required blank object",
+      "fields": [{ "key": "db", "label": "Database", "type": "object", "required": true, "fields": [
+        { "key": "host", "label": "Host", "type": "text", "required": true }
+      ] }],
+      "values": { "db": {} },
+      "errors": [{ "field": "db", "path": "db", "message": "Database is required." }]
+    },
+    {
+      "name": "object sub-field visibility uses siblings",
+      "fields": [{ "key": "tls", "label": "TLS", "type": "object", "fields": [
+        { "key": "mode", "label": "Mode", "type": "select", "options": [{ "label": "Off", "value": "off" }, { "label": "Custom", "value": "custom" }] },
+        { "key": "ca", "label": "CA", "type": "textarea", "required": true, "visibleWhen": { "allOf": [{ "field": "mode", "op": "eq", "value": "custom" }] } }
+      ] }],
+      "values": { "tls": { "mode": "custom" } },
+      "errors": [{ "field": "tls", "path": "tls.ca", "message": "CA is required." }]
+    },
+    {
+      "name": "object hidden sub-field skipped",
+      "fields": [{ "key": "tls", "label": "TLS", "type": "object", "fields": [
+        { "key": "mode", "label": "Mode", "type": "select", "options": [{ "label": "Off", "value": "off" }, { "label": "Custom", "value": "custom" }] },
+        { "key": "ca", "label": "CA", "type": "textarea", "required": true, "visibleWhen": { "allOf": [{ "field": "mode", "op": "eq", "value": "custom" }] } }
+      ] }],
+      "values": { "tls": { "mode": "off" } },
+      "errors": []
+    },
+    {
+      "name": "object unknown sub-field",
+      "fields": [{ "key": "db", "label": "Database", "type": "object", "fields": [{ "key": "host", "label": "Host", "type": "text" }] }],
+      "values": { "db": { "host": "x", "extra": 1 } },
+      "errors": [{ "field": "db", "path": "db.extra", "message": "Unknown field." }]
+    },
+    {
+      "name": "array min items",
+      "fields": [{ "key": "hosts", "label": "Hosts", "type": "array", "minItems": 2, "item": { "key": "host", "label": "Host", "type": "text" } }],
+      "values": { "hosts": ["a"] },
+      "errors": [{ "field": "hosts", "path": "hosts", "message": "Add at least 2." }]
+    },
+    {
+      "name": "array max items",
+      "fields": [{ "key": "hosts", "label": "Hosts", "type": "array", "maxItems": 1, "item": { "key": "host", "label": "Host", "type": "text" } }],
+      "values": { "hosts": ["a", "b"] },
+      "errors": [{ "field": "hosts", "path": "hosts", "message": "At most 1 allowed." }]
+    },
+    {
+      "name": "optional empty array skips min items",
+      "fields": [{ "key": "hosts", "label": "Hosts", "type": "array", "minItems": 2, "item": { "key": "host", "label": "Host", "type": "text" } }],
+      "values": { "hosts": [] },
+      "errors": []
+    },
+    {
+      "name": "required empty array",
+      "fields": [{ "key": "hosts", "label": "Hosts", "type": "array", "required": true, "item": { "key": "host", "label": "Host", "type": "text" } }],
+      "values": { "hosts": [] },
+      "errors": [{ "field": "hosts", "path": "hosts", "message": "Hosts is required." }]
+    },
+    {
+      "name": "array item validators",
+      "fields": [{ "key": "ports", "label": "Ports", "type": "array", "item": { "key": "port", "label": "Port", "type": "number", "validators": [{ "type": "max", "value": 10 }] } }],
+      "values": { "ports": [1, 20, 30] },
+      "errors": [
+        { "field": "ports", "path": "ports[1]", "message": "Must be at most 10." },
+        { "field": "ports", "path": "ports[2]", "message": "Must be at most 10." }
+      ]
+    },
+    {
+      "name": "array of objects nested required",
+      "fields": [{ "key": "rules", "label": "Rules", "type": "array", "item": { "key": "rule", "label": "Rule", "type": "object", "fields": [
+        { "key": "name", "label": "Name", "type": "text", "required": true },
+        { "key": "port", "label": "Port", "type": "number" }
+      ] } }],
+      "values": { "rules": [{ "name": "a", "port": 1 }, { "port": 2 }] },
+      "errors": [{ "field": "rules", "path": "rules[1].name", "message": "Name is required." }]
+    },
+    {
+      "name": "array blank object entry is validated",
+      "fields": [{ "key": "rules", "label": "Rules", "type": "array", "item": { "key": "rule", "label": "Rule", "type": "object", "fields": [
+        { "key": "name", "label": "Name", "type": "text", "required": true }
+      ] } }],
+      "values": { "rules": [{}] },
+      "errors": [{ "field": "rules", "path": "rules[0].name", "message": "Name is required." }]
+    },
+    {
+      "name": "array of blank scalars is allowed",
+      "fields": [{ "key": "tags", "label": "Tags", "type": "array", "item": { "key": "tag", "label": "Tag", "type": "text" } }],
+      "values": { "tags": [""] },
+      "errors": []
+    },
+    {
+      "name": "array required scalar entry",
+      "fields": [{ "key": "tags", "label": "Tags", "type": "array", "item": { "key": "tag", "label": "Tag", "type": "text", "required": true } }],
+      "values": { "tags": ["a", " "] },
+      "errors": [{ "field": "tags", "path": "tags[1]", "message": "Tag is required." }]
+    },
+    {
+      "name": "map blank key",
+      "fields": [{ "key": "labels", "label": "Labels", "type": "map", "item": { "key": "value", "label": "Value", "type": "text" } }],
+      "values": { "labels": { " ": "x" } },
+      "errors": [{ "field": "labels", "path": "labels", "message": "Keys cannot be blank." }]
+    },
+    {
+      "name": "map item validator",
+      "fields": [{ "key": "labels", "label": "Labels", "type": "map", "item": { "key": "value", "label": "Value", "type": "text", "validators": [{ "type": "regex", "value": "^[a-z]*$" }] } }],
+      "values": { "labels": { "app": "BAD", "tier": "web" } },
+      "errors": [{ "field": "labels", "path": "labels[\"app\"]", "message": "Invalid format." }]
+    },
+    {
+      "name": "required empty map",
+      "fields": [{ "key": "labels", "label": "Labels", "type": "map", "required": true, "item": { "key": "value", "label": "Value", "type": "text" } }],
+      "values": { "labels": {} },
+      "errors": [{ "field": "labels", "path": "labels", "message": "Labels is required." }]
+    },
+    {
+      "name": "map of objects validates blank entries",
+      "fields": [{ "key": "envs", "label": "Environments", "type": "map", "item": { "key": "env", "label": "Environment", "type": "object", "fields": [
+        { "key": "url", "label": "URL", "type": "url", "required": true }
+      ] } }],
+      "values": { "envs": { "prod": { "url": "" }, "dev": { "url": "http://x" } } },
+      "errors": [{ "field": "envs", "path": "envs[\"prod\"].url", "message": "URL is required." }]
+    },
+    {
+      "name": "array inside object",
+      "fields": [{ "key": "net", "label": "Network", "type": "object", "fields": [
+        { "key": "dns", "label": "DNS", "type": "array", "minItems": 2, "item": { "key": "ip", "label": "IP", "type": "text", "validators": [{ "type": "regex", "value": "^[0-9.]+$" }] } }
+      ] }],
+      "values": { "net": { "dns": ["x"] } },
+      "errors": [
+        { "field": "net", "path": "net.dns", "message": "Add at least 2." },
+        { "field": "net", "path": "net.dns[0]", "message": "Invalid format." }
+      ]
+    }
+  ]
+}

@@ -52,6 +52,8 @@ export interface PendingConfirm {
   routeId: string;
   risk: string;
   destructive: boolean;
+  critical?: boolean;
+  target?: string;
   params: Record<string, string>;
   body: Record<string, unknown>;
 }
@@ -689,7 +691,11 @@ export const useAiChatStore = defineStore("aiChat", () => {
   }
 
   function canRememberConfirmation(pending: PendingConfirm): boolean {
-    return !pending.destructive && pending.risk === RiskLevel.Write;
+    return (
+      !pending.destructive &&
+      !pending.critical &&
+      pending.risk === RiskLevel.Write
+    );
   }
 
   function activeConversationKey(st: ChatState): string {

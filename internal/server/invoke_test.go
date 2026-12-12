@@ -64,6 +64,18 @@ func TestInvokeRouteAllowedRecordsAudit(t *testing.T) {
 	}
 }
 
+func TestInvokeRouteRedactsDeclaredKeys(t *testing.T) {
+	h := newHarness(t)
+	result, err := h.srv.InvokeRoute(context.Background(), h.user(t, "op"), "c-op", "tester.secret", nil, nil)
+	if err != nil {
+		t.Fatalf("invoke tester.secret: %v", err)
+	}
+	doc, ok := result.(map[string]any)
+	if !ok || doc["token"] != plugin.RedactedValue || doc["name"] != "api" {
+		t.Fatalf("result = %#v, want token redacted", result)
+	}
+}
+
 func TestInvokeRouteDeniedForStranger(t *testing.T) {
 	h := newHarness(t)
 	// viewer is neither owner nor grantee of c-op → forbidden, audited denied.

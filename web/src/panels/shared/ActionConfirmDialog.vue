@@ -1,0 +1,215 @@
+<script setup lang="ts">
+import { computed, nextTick, ref, useId, watch } from "vue";
+import Dialog from "primevue/dialog";
+import Button from "primevue/button";
+import InputText from "primevue/inputtext";
+import Message from "primevue/message";
+import type { ApiFieldError } from "@/api/client";
+import type { Action, ResourceIdentity, Row } from "@/types/projection";
+import { RiskLevel } from "@/types/projection";
+import { dialogRoot, fieldHelp, fieldLabel } from "@/primevue/preset";
+import SchemaForm from "../form/SchemaForm.vue";
+import { useDirtyGuard } from "./useDirtyGuard";
+import { riskButton } from "./actionRules";
+
+const props = defineProps<{
+  action: Action | null;
+  busy: boolean;
+  error: string | null;
+  connectionId: string;
+  resource: ResourceIdentity | null;
+  record: Row | null;
+  targetCount: number;
+  targetName: string;
+}>();
+const emit = defineEmits<{
+  submit: [body?: Record<string, unknown>];
+  cancel: [];
+}>();
+
+const formRef = ref<{
+  submit: () => void;
+  showErrors: (fields: ApiFieldError[]) => void;
+  isDirty: () => boolean;
+} | null>(null);
+const contentEl = ref<HTMLElement | null>(null);
+const typed = ref("");
+const typedId = useId();
+
+const dangerous = computed(
+  () =>
+    props.action?.risk === RiskLevel.Destructive ||
+    props.action?.risk === RiskLevel.Privileged ||
+    Boolean(props.action?.critical),
+);
+const phrase = computed(() => {
+  if (!props.action?.critical) return "";
+  if (props.targetCount > 1) return String(props.targetCount);
+  return props.targetName || props.action.label;
+});
+const phraseMatches = computed(
+  () => !phrase.value || typed.value.trim() === phrase.value,
+);
+const confirmTone = computed(() =>
+  riskButton(props.action?.risk ?? RiskLevel.Write),
+);
+const confirmLabel = computed(() => {
+  const label = props.action?.label ?? "Confirm";
+  return props.targetCount > 1 ? `${label} ${props.targetCount} items` : label;
+});
+
+watch(
+  () => props.action,
+  () => {
+    typed.value = "";
+  },
+);
+
+// The typed confirmation phrase is not user data: backing out of a dangerous
+// action must never ask for a second confirmation.
+const { confirmBeforeDiscard } = useDirtyGuard({
+  isDirty: () => !props.busy && Boolean(formRef.value?.isDirty()),
+  header: "Discard this action?",
+  message: "The values you entered will be lost.",
+});
+
+function requestCancel(): void {
+  if (props.busy) return;
+  void confirmBeforeDiscard(() => emit("cancel"));
+}
+
+function onVisible(open: boolean): void {
+  if (!open) requestCancel();
+}
+
+function confirm(): void {
+  if (props.busy || !phraseMatches.value) return;
+  if (props.action?.input) formRef.value?.submit();
+  else emit("submit");
+}
+
+function onFormSubmit(body: Record<string, unknown>): void {
+  if (!phraseMatches.value) return;
+  emit("submit", body);
+}
+
+// The typed name takes focus over the input form, so the user reads what
+// they are about to destroy first; a bare destructive confirm focuses Cancel
+// (via autofocus) so Enter never runs it by accident.
+async function onShow(): Promise<void> {
+  await nextTick();
+  if (!props.action?.input && !phrase.value) return;
+  const target = phrase.value
+    ? document.getElementById(typedId)
+    : contentEl.value?.querySelector<HTMLElement>(
+        "input:not([type=hidden]), textarea, [role=combobox]",
+      );
+  // The Dialog refocuses its [autofocus] element after the enter transition.
+  contentEl.value
+    ?.querySelectorAll("[autofocus]")
+    .forEach((el) => el.removeAttribute("autofocus"));
+  target?.setAttribute("autofocus", "");
+  target?.focus();
+}
+
+defineExpose({
+  showErrors: (fields: ApiFieldError[]) => formRef.value?.showErrors(fields),
+});
+</script>
+
+<template>
+  <Dialog
+    :visible="!!action"
+    modal
+    :header="action?.label"
+    :closable="!busy"
+    :close-on-escape="!busy"
+    :dismissable-mask="false"
+    :pt="{ root: dialogRoot('max-w-2xl') }"
+    @update:visible="onVisible"
+    @show="onShow"
+  >
+    <div v-if="action" ref="contentEl" class="flex min-w-0 flex-col gap-4">
+      <p
+        v-if="action.confirmText"
+        class="text-sm text-surface-600 dark:text-surface-300"
+      >
+        {{ action.confirmText }}
+      </p>
+      <p
+        v-else-if="!action.input"
+        class="text-sm text-surface-600 dark:text-surface-300"
+      >
+        {{
+          targetCount > 1
+            ? `Run "${action.label}" on ${targetCount} selected items?`
+            : targetName
+              ? `Run "${action.label}" on ${targetName}?`
+              : `Run "${action.label}"?`
+        }}
+      </p>
+      <Message v-if="error" severity="error">{{ error }}</Message>
+
+      <SchemaForm
+        v-if="action.input"
+        ref="formRef"
+        :schema="action.input"
+        :busy="busy"
+        :connection-id="connectionId"
+        :resource="resource"
+        :record="record"
+        @submit="onFormSubmit"
+      />
+
+      <div v-if="phrase" class="flex min-w-0 flex-col gap-1.5">
+        <Message severity="error"> This cannot be undone. </Message>
+        <label :for="typedId" :class="fieldLabel">
+          Type <strong class="font-mono select-all">{{ phrase }}</strong> to
+          confirm
+        </label>
+        <InputText
+          :id="typedId"
+          v-model="typed"
+          autocomplete="off"
+          spellcheck="false"
+          :aria-describedby="`${typedId}-help`"
+          @keydown.enter.prevent="confirm"
+        />
+        <p :id="`${typedId}-help`" :class="fieldHelp">
+          {{
+            targetCount > 1
+              ? "Enter the number of selected items."
+              : "Enter the exact name of the target."
+          }}
+        </p>
+      </div>
+    </div>
+
+    <template #footer>
+      <div class="flex justify-end gap-2">
+        <Button
+          type="button"
+          severity="secondary"
+          variant="text"
+          label="Cancel"
+          :disabled="busy"
+          :autofocus="dangerous && !action?.input && !phrase"
+          @click="requestCancel"
+        />
+        <Button
+          type="button"
+          :label="confirmLabel"
+          :severity="
+            confirmTone.severity === 'secondary'
+              ? undefined
+              : confirmTone.severity
+          "
+          :loading="busy"
+          :disabled="busy || !phraseMatches"
+          :autofocus="!dangerous && !action?.input"
+          @click="confirm"
+        />
+      </div>
+    </template>
+  </Dialog>
+</template>

@@ -1,21 +1,22 @@
-import {
-  Operator,
-  ValidatorType,
-  type Condition,
-  type Field,
-  type Rule,
-  type Validator,
-} from "@/types/projection";
+import { Operator, type Condition, type Rule } from "@/types/projection";
+
+// These semantics mirror the server (sdk/plugin/condition.go) and are pinned by
+// the shared vectors in sdk/plugin/testdata/conditions.json.
 
 type Values = Record<string, unknown>;
 
-function isEmpty(v: unknown): boolean {
-  return (
-    v === undefined ||
-    v === null ||
-    v === "" ||
-    (Array.isArray(v) && v.length === 0)
-  );
+export function isPlainObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+// isEmpty treats nullish, whitespace-only strings, and empty lists or objects
+// as empty.
+export function isEmpty(v: unknown): boolean {
+  if (v === undefined || v === null) return true;
+  if (typeof v === "string") return v.trim() === "";
+  if (Array.isArray(v)) return v.length === 0;
+  if (isPlainObject(v)) return Object.keys(v).length === 0;
+  return false;
 }
 
 // resolveField reads a rule field, supporting dotted paths (e.g. "can.delete").
@@ -24,47 +25,91 @@ export function resolveField(values: Values, path: string): unknown {
   if (path in values) return values[path];
   let cur: unknown = values;
   for (const seg of path.split(".")) {
-    if (!cur || typeof cur !== "object") return undefined;
-    cur = (cur as Record<string, unknown>)[seg];
+    if (!isPlainObject(cur)) return undefined;
+    cur = cur[seg];
   }
   return cur;
 }
 
-function num(v: unknown): number {
-  if (typeof v === "number") return v;
-  if (typeof v === "string") return parseFloat(v);
-  return NaN;
+// scalarString is the canonical text of a value, so 22 equals "22" and true
+// equals "true" exactly as on the server.
+export function scalarString(v: unknown): string {
+  if (v === undefined || v === null) return "";
+  if (typeof v === "string") return v;
+  if (typeof v === "boolean") return v ? "true" : "false";
+  if (typeof v === "number") return Object.is(v, -0) ? "0" : String(v);
+  try {
+    return JSON.stringify(v) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+export function looseEqual(a: unknown, b: unknown): boolean {
+  return scalarString(a) === scalarString(b);
+}
+
+function asList(v: unknown): unknown[] {
+  return Array.isArray(v) ? v : [v];
+}
+
+export function inList(value: unknown, list: unknown): boolean {
+  return asList(list).some((item) => looseEqual(value, item));
+}
+
+export function toNumber(v: unknown): number | null {
+  if (typeof v === "number") return Number.isFinite(v) ? v : null;
+  if (typeof v !== "string") return null;
+  const s = v.trim();
+  if (s === "") return null;
+  const n = Number(s);
+  return Number.isFinite(n) ? n : null;
+}
+
+function compare(op: Rule["op"], a: unknown, b: unknown): boolean {
+  const x = toNumber(a);
+  const y = toNumber(b);
+  if (x === null || y === null) return false;
+  switch (op) {
+    case Operator.Gt:
+      return x > y;
+    case Operator.Lt:
+      return x < y;
+    case Operator.Gte:
+      return x >= y;
+    case Operator.Lte:
+      return x <= y;
+    default:
+      return false;
+  }
 }
 
 export function evalRule(rule: Rule, values: Values): boolean {
   const v = resolveField(values, rule.field);
   switch (rule.op) {
     case Operator.Eq:
-      return v === rule.value;
+      return looseEqual(v, rule.value);
     case Operator.Neq:
-      return v !== rule.value;
+      return !looseEqual(v, rule.value);
     case Operator.In:
-      return Array.isArray(rule.value) && rule.value.includes(v);
+      return inList(v, rule.value);
     case Operator.Nin:
-      return Array.isArray(rule.value) && !rule.value.includes(v);
+      return !inList(v, rule.value);
     case Operator.Empty:
       return isEmpty(v);
     case Operator.NotEmpty:
       return !isEmpty(v);
     case Operator.Gt:
-      return num(v) > num(rule.value);
     case Operator.Lt:
-      return num(v) < num(rule.value);
     case Operator.Gte:
-      return num(v) >= num(rule.value);
     case Operator.Lte:
-      return num(v) <= num(rule.value);
+      return compare(rule.op, v, rule.value);
     case Operator.Contains:
       return Array.isArray(v)
-        ? v.map(String).includes(String(rule.value))
-        : String(v ?? "").includes(String(rule.value));
+        ? inList(rule.value, v)
+        : scalarString(v).includes(scalarString(rule.value));
     default:
-      return true;
+      return false;
   }
 }
 
@@ -74,60 +119,12 @@ export function isVisible(
 ): boolean {
   if (!cond) return true;
   if (cond.allOf && !cond.allOf.every((r) => evalRule(r, values))) return false;
-  if (
-    cond.anyOf &&
-    cond.anyOf.length > 0 &&
-    !cond.anyOf.some((r) => evalRule(r, values))
-  ) {
+  if (cond.anyOf?.length && !cond.anyOf.some((r) => evalRule(r, values))) {
     return false;
   }
   if (cond.all && !cond.all.every((c) => isVisible(c, values))) return false;
-  if (
-    cond.any &&
-    cond.any.length > 0 &&
-    !cond.any.some((c) => isVisible(c, values))
-  ) {
+  if (cond.any?.length && !cond.any.some((c) => isVisible(c, values))) {
     return false;
   }
-  if (cond.not && isVisible(cond.not, values)) return false;
-  return true;
-}
-
-function runValidator(v: Validator, value: unknown): string | null {
-  const n = Number(v.value);
-  switch (v.type) {
-    case ValidatorType.Min:
-      if (typeof value === "number" && value < n)
-        return `Must be at least ${v.value}.`;
-      if (typeof value === "string" && value.length < n)
-        return `Must be at least ${v.value} characters.`;
-      return null;
-    case ValidatorType.Max:
-      if (typeof value === "number" && value > n)
-        return `Must be at most ${v.value}.`;
-      if (typeof value === "string" && value.length > n)
-        return `Must be at most ${v.value} characters.`;
-      return null;
-    case ValidatorType.Regex:
-      return typeof value === "string" &&
-        !new RegExp(String(v.value)).test(value)
-        ? "Invalid format."
-        : null;
-    case ValidatorType.OneOf:
-      return Array.isArray(v.value) && !v.value.includes(value)
-        ? "Invalid choice."
-        : null;
-    default:
-      return null;
-  }
-}
-
-export function validateField(field: Field, value: unknown): string | null {
-  if (field.required && isEmpty(value)) return `${field.label} is required.`;
-  if (isEmpty(value)) return null;
-  for (const validator of field.validators ?? []) {
-    const msg = runValidator(validator, value);
-    if (msg) return validator.message ?? msg;
-  }
-  return null;
+  return !(cond.not && isVisible(cond.not, values));
 }
