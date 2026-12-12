@@ -1,9 +1,9 @@
 /* eslint-disable vue/one-component-per-file */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { defineComponent, h, KeepAlive, nextTick, ref } from "vue";
+import { defineComponent, h, KeepAlive, nextTick, provide, ref } from "vue";
 import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
-import { useStream } from "./useStream";
+import { STREAM_RELOAD, useStream } from "./useStream";
 import { useStreamChannelsStore } from "@/stores/streamChannels";
 import { useLiveBudgetStore } from "@/stores/liveBudget";
 import { STREAM_CHANNEL_RELEASE_GRACE_MS } from "@/stores/sessionLimits";
@@ -134,6 +134,30 @@ describe("useStream lifecycle", () => {
     expect(FakeWS.instances).toHaveLength(1);
     expect(open()).toHaveLength(1);
     expect(tickets.minted).toBe(1);
+    w.unmount();
+  });
+
+  it("a panel remounted by a reload opens a fresh channel instead of reattaching", async () => {
+    const Panel = streamPanel("logs");
+    const generation = ref(0);
+    const shown = ref(true);
+    const Host = defineComponent({
+      setup() {
+        provide(STREAM_RELOAD, generation);
+        return () =>
+          shown.value ? h(Panel, { key: generation.value }) : h("div");
+      },
+    });
+    const w = mount(Host);
+    await flushPromises();
+    expect(tickets.minted).toBe(1);
+    FakeWS.instances[0].emit("open");
+
+    generation.value += 1;
+    await flushPromises();
+    expect(tickets.minted).toBe(2);
+    expect(FakeWS.instances[0].closed).toBe(true);
+    expect(open()).toHaveLength(1);
     w.unmount();
   });
 

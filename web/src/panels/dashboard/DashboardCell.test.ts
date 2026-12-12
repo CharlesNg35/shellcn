@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { defineComponent, h } from "vue";
+import { defineComponent, h, inject } from "vue";
+import { STREAM_RELOAD } from "@/composables/useStream";
 import { flushPromises, mount } from "@vue/test-utils";
 import DashboardGrid from "./DashboardGrid.vue";
 import type { DashboardCell } from "@/types/projection";
@@ -43,10 +44,12 @@ function reveal(index: number): void {
 }
 
 let mounts = 0;
+let reloadsSeen: number[] = [];
 const PanelHostStub = defineComponent({
   props: { panel: { type: String, default: "" } },
   setup(props) {
     mounts += 1;
+    reloadsSeen.push(inject(STREAM_RELOAD, null)?.value ?? -1);
     return () => h("div", { class: "panel-host" }, props.panel);
   },
 });
@@ -60,6 +63,7 @@ const cells: DashboardCell[] = [
 beforeEach(() => {
   observers.length = 0;
   mounts = 0;
+  reloadsSeen = [];
   vi.stubGlobal("IntersectionObserver", FakeObserver);
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -105,6 +109,8 @@ describe("DashboardGrid lazy cells", () => {
     await flushPromises();
     expect(mounts).toBe(3);
     expect(w.findAll(".panel-host")).toHaveLength(2);
+    // The remounted panel is told to open a fresh stream, not reattach.
+    expect(reloadsSeen).toEqual([0, 0, 1]);
     w.unmount();
   });
 });

@@ -1,4 +1,13 @@
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import {
+  computed,
+  inject,
+  onMounted,
+  onUnmounted,
+  ref,
+  watch,
+  type InjectionKey,
+  type Ref,
+} from "vue";
 import { ApiError } from "../api/client";
 import {
   channelKey,
@@ -13,6 +22,12 @@ import {
 import { useConnectionStatusStore } from "../stores/connectionStatus";
 import type { DataSource } from "../types/projection";
 import { usePanelActive, usePanelLive } from "./panelLifecycle";
+
+// Provided by a container that can reload its panel (a dashboard cell): a
+// panel mounted after a reload opens a fresh channel instead of re-attaching
+// the live one and replaying its buffer.
+export const STREAM_RELOAD: InjectionKey<Readonly<Ref<number>>> =
+  Symbol("stream-reload");
 
 export interface UseStreamOptions {
   keySuffix?: string;
@@ -154,7 +169,8 @@ export function useStream(
 
   watch([active, pinned], syncPresence);
 
-  onMounted(() => void connect());
+  const reloads = inject(STREAM_RELOAD, null);
+  onMounted(() => void connect((reloads?.value ?? 0) > 0));
 
   onUnmounted(() => {
     disposed = true;

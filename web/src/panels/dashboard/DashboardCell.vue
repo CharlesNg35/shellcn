@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, provide, ref } from "vue";
+import { STREAM_RELOAD } from "@/composables/useStream";
 import { useIntersectionObserver } from "@vueuse/core";
 import Button from "primevue/button";
 import Skeleton from "primevue/skeleton";
@@ -56,6 +57,7 @@ const SELF_REFRESHING = new Set<PanelType>([
 const reloadable = computed(() => !SELF_REFRESHING.has(props.panel));
 
 const generation = ref(0);
+provide(STREAM_RELOAD, generation);
 function reload(): void {
   generation.value += 1;
 }
