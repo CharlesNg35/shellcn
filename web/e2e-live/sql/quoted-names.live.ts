@@ -61,7 +61,7 @@ for (const [engine, target] of Object.entries(targets)) {
     const dialog = await openCreateTable(page, target);
     await (await fieldControl(dialog, "name")).fill(` ${table}`);
     await (await fieldControl(dialog, "columns[0].name")).fill(column);
-    await dialog.getByRole("combobox", { name: "Type *" }).fill("text");
+    await (await fieldControl(dialog, "columns[0].type")).fill("text");
     await dialog.getByText("Create table", { exact: true }).first().click();
     await dialog.getByRole("button", { name: "Create table" }).click();
     await expect(

@@ -36,13 +36,13 @@ test("postgresql table form validates nested columns and drop needs the typed na
   await expect(form.locator('[aria-invalid="true"]').first()).toBeFocused();
 
   const nameControl = await fieldControl(form, "columns[0].name");
-  await nameControl.fill("1bad");
+  await nameControl.fill(" id");
   await form.getByRole("button", { name: "Create table", exact: true }).click();
   await expect(nameControl).toHaveAttribute("aria-invalid", "true");
   await expect(
     form
       .locator('[data-field-path="columns[0].name"]')
-      .getByText("Invalid format."),
+      .getByText(/^Names cannot start or end with a space/),
   ).toBeVisible();
   await nameControl.fill("id");
   const typeControl = await fieldControl(form, "columns[0].type");
