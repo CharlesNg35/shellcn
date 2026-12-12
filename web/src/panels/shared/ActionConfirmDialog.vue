@@ -93,15 +93,18 @@ function onFormSubmit(body: Record<string, unknown>): void {
   emit("submit", body);
 }
 
-// Typed confirmation and input forms take focus; a bare destructive confirm
-// focuses Cancel (via autofocus) so Enter never runs it by accident.
+// The typed name takes focus over the input form, so the user reads what
+// they are about to destroy first; a bare destructive confirm focuses Cancel
+// (via autofocus) so Enter never runs it by accident.
 async function onShow(): Promise<void> {
   await nextTick();
   if (!props.action?.input && !phrase.value) return;
-  const first = contentEl.value?.querySelector<HTMLElement>(
-    "input:not([type=hidden]), textarea, [role=combobox]",
-  );
-  first?.focus();
+  const target = phrase.value
+    ? document.getElementById(typedId)
+    : contentEl.value?.querySelector<HTMLElement>(
+        "input:not([type=hidden]), textarea, [role=combobox]",
+      );
+  target?.focus();
 }
 
 defineExpose({
