@@ -15,6 +15,14 @@ import (
 // Identifiers.New, which also enforces the engine's length limit.
 const IdentifierPattern = `^\S(?:.{0,62}\S)?$`
 
+// IdentifierValidator is the form validator for a new name, with a message
+// that says what to change.
+var IdentifierValidator = plugin.Validator{
+	Type:    plugin.ValidatorRegex,
+	Value:   IdentifierPattern,
+	Message: "Names cannot start or end with a space.",
+}
+
 // KeywordPattern restricts a bare word spliced into SQL unquoted.
 const KeywordPattern = `^[A-Za-z_][A-Za-z0-9_]{0,62}$`
 

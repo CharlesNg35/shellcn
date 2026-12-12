@@ -126,7 +126,7 @@ func ColumnsArrayField(opts ColumnsField) plugin.Field {
 		}
 	}
 	sub := []plugin.Field{
-		{Key: "name", Label: "Name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{{Type: plugin.ValidatorRegex, Value: IdentifierPattern}}},
+		{Key: "name", Label: "Name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{IdentifierValidator}},
 		typeField,
 		{Key: "nullable", Label: "Nullable", Type: plugin.FieldToggle},
 	}

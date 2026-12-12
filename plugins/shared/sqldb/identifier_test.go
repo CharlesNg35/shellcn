@@ -22,3 +22,9 @@ func TestIdentifierPatternMatchesNewNames(t *testing.T) {
 		}
 	}
 }
+
+func TestIdentifierValidatorExplainsItself(t *testing.T) {
+	if IdentifierValidator.Value != IdentifierPattern || IdentifierValidator.Message == "" {
+		t.Fatalf("validator = %+v", IdentifierValidator)
+	}
+}

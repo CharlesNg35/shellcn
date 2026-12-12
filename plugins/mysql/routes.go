@@ -87,7 +87,7 @@ func mysqlSession(rc *plugin.RequestContext) (*Session, error) {
 
 func databaseCreateSchema() *plugin.Schema {
 	return &plugin.Schema{Groups: []plugin.Group{{Name: "Database", Fields: []plugin.Field{
-		{Key: "name", Label: "Database name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{{Type: plugin.ValidatorRegex, Value: sqldb.IdentifierPattern}}},
+		{Key: "name", Label: "Database name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{sqldb.IdentifierValidator}},
 		{Key: "charset", Label: "Charset", Type: plugin.FieldAutocomplete, Default: "utf8mb4", Options: mysqlCharsetOptions()},
 		{Key: "collation", Label: "Collation", Type: plugin.FieldAutocomplete, Options: mysqlCollationOptions()},
 		{Key: "if_not_exists", Label: "If not exists", Type: plugin.FieldToggle, Default: true},
@@ -96,7 +96,7 @@ func databaseCreateSchema() *plugin.Schema {
 
 func tableCreateSchema() *plugin.Schema {
 	return &plugin.Schema{Groups: []plugin.Group{{Name: "Table", Fields: []plugin.Field{
-		{Key: "name", Label: "Table name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{{Type: plugin.ValidatorRegex, Value: sqldb.IdentifierPattern}}},
+		{Key: "name", Label: "Table name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{sqldb.IdentifierValidator}},
 		sqldb.ColumnsArrayField(sqldb.ColumnsField{TypePlaceholder: "bigint unsigned auto_increment", TypeSuggestions: mysqlColumnTypeSuggestions(), Default: true, Primary: true, Unique: true}),
 		{Key: "if_not_exists", Label: "If not exists", Type: plugin.FieldToggle, Default: true},
 		{Key: "engine", Label: "Engine", Type: plugin.FieldAutocomplete, Default: "InnoDB", Options: mysqlEngineOptions()},
@@ -105,7 +105,7 @@ func tableCreateSchema() *plugin.Schema {
 
 func columnAddSchema() *plugin.Schema {
 	return &plugin.Schema{Groups: []plugin.Group{{Name: "Column", Fields: []plugin.Field{
-		{Key: "name", Label: "Column name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{{Type: plugin.ValidatorRegex, Value: sqldb.IdentifierPattern}}},
+		{Key: "name", Label: "Column name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{sqldb.IdentifierValidator}},
 		mysqlColumnTypeField("Type", "varchar(255)"),
 		{Key: "nullable", Label: "Nullable", Type: plugin.FieldToggle, Default: true},
 		{Key: "default", Label: "Default expression", Type: plugin.FieldText},
@@ -114,7 +114,7 @@ func columnAddSchema() *plugin.Schema {
 
 func indexCreateSchema() *plugin.Schema {
 	return &plugin.Schema{Groups: []plugin.Group{{Name: "Index", Fields: []plugin.Field{
-		{Key: "name", Label: "Index name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{{Type: plugin.ValidatorRegex, Value: sqldb.IdentifierPattern}}},
+		{Key: "name", Label: "Index name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{sqldb.IdentifierValidator}},
 		{Key: "columns", Label: "Columns", Type: plugin.FieldMultiSelect, Required: true, OptionsSource: &plugin.DataSource{RouteID: "mysql.table.columns", Params: tableParams()}},
 		{Key: "type", Label: "Type", Type: plugin.FieldSelect, Default: "BTREE", Options: mysqlIndexTypeOptions()},
 		{Key: "unique", Label: "Unique", Type: plugin.FieldToggle},
@@ -123,13 +123,13 @@ func indexCreateSchema() *plugin.Schema {
 
 func tableRenameSchema() *plugin.Schema {
 	return &plugin.Schema{Groups: []plugin.Group{{Name: "Rename", Fields: []plugin.Field{
-		{Key: "name", Label: "New table name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{{Type: plugin.ValidatorRegex, Value: sqldb.IdentifierPattern}}},
+		{Key: "name", Label: "New table name", Type: plugin.FieldText, Required: true, Validators: []plugin.Validator{sqldb.IdentifierValidator}},
 	}}}}
 }
 
 func columnAlterSchema() *plugin.Schema {
 	return &plugin.Schema{Groups: []plugin.Group{{Name: "Column", Fields: []plugin.Field{
-		{Key: "new_name", Label: "Rename to", Type: plugin.FieldText, Help: "Leave blank to keep the current name.", Validators: []plugin.Validator{{Type: plugin.ValidatorRegex, Value: sqldb.IdentifierPattern}}},
+		{Key: "new_name", Label: "Rename to", Type: plugin.FieldText, Help: "Leave blank to keep the current name.", Validators: []plugin.Validator{sqldb.IdentifierValidator}},
 		mysqlColumnTypeField("Type", "varchar(255)"),
 		{Key: "nullable", Label: "Nullable", Type: plugin.FieldToggle, Default: true},
 		{Key: "default", Label: "Default expression", Type: plugin.FieldText},
@@ -187,10 +187,10 @@ func constraintAddSchema() *plugin.Schema {
 			{Label: "Foreign key", Value: "FOREIGN KEY"},
 			{Label: "Check", Value: "CHECK"},
 		}},
-		{Key: "name", Label: "Constraint name", Type: plugin.FieldText, Help: "Required for unique, foreign key, and check; ignored for primary key.", Validators: []plugin.Validator{{Type: plugin.ValidatorRegex, Value: sqldb.IdentifierPattern}}},
+		{Key: "name", Label: "Constraint name", Type: plugin.FieldText, Help: "Required for unique, foreign key, and check; ignored for primary key.", Validators: []plugin.Validator{sqldb.IdentifierValidator}},
 		{Key: "columns", Label: "Columns", Type: plugin.FieldMultiSelect, OptionsSource: &plugin.DataSource{RouteID: "mysql.table.columns", Params: tableParams()}, Help: "Constrained columns (primary/unique/foreign key)."},
-		{Key: "ref_database", Label: "Referenced database", Type: plugin.FieldAutocomplete, Help: "Foreign key only; defaults to this database.", OptionsSource: &plugin.DataSource{RouteID: "mysql.databases.list"}, Validators: []plugin.Validator{{Type: plugin.ValidatorRegex, Value: sqldb.IdentifierPattern}}, VisibleWhen: fkOnly},
-		{Key: "ref_table", Label: "Referenced table", Type: plugin.FieldAutocomplete, Help: "Foreign key only.", OptionsSource: &plugin.DataSource{RouteID: "mysql.tables.list", Params: map[string]string{"database": "${resource.namespace}"}}, Validators: []plugin.Validator{{Type: plugin.ValidatorRegex, Value: sqldb.IdentifierPattern}}, VisibleWhen: fkOnly},
+		{Key: "ref_database", Label: "Referenced database", Type: plugin.FieldAutocomplete, Help: "Foreign key only; defaults to this database.", OptionsSource: &plugin.DataSource{RouteID: "mysql.databases.list"}, Validators: []plugin.Validator{sqldb.IdentifierValidator}, VisibleWhen: fkOnly},
+		{Key: "ref_table", Label: "Referenced table", Type: plugin.FieldAutocomplete, Help: "Foreign key only.", OptionsSource: &plugin.DataSource{RouteID: "mysql.tables.list", Params: map[string]string{"database": "${resource.namespace}"}}, Validators: []plugin.Validator{sqldb.IdentifierValidator}, VisibleWhen: fkOnly},
 		{Key: "ref_columns", Label: "Referenced columns", Type: plugin.FieldText, Help: "Foreign key only; comma-separated, matching the column order.", VisibleWhen: fkOnly},
 		{Key: "on_delete", Label: "On delete", Type: plugin.FieldSelect, Options: mysqlForeignKeyActionOptions(), VisibleWhen: fkOnly},
 		{Key: "on_update", Label: "On update", Type: plugin.FieldSelect, Options: mysqlForeignKeyActionOptions(), VisibleWhen: fkOnly},
