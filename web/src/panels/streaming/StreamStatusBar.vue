@@ -51,6 +51,8 @@ function label(status: string): string {
       return "Recording failed";
     case "missing-route":
       return "Missing stream route";
+    case "evicted":
+      return "Disconnected to save resources";
     default:
       return status;
   }
@@ -63,17 +65,26 @@ function tone(status: string): string {
   if (status === "connecting") {
     return "bg-amber-400";
   }
+  if (status === "evicted") {
+    return "bg-surface-400";
+  }
   return "bg-rose-400";
 }
 
 function reconnectable(status: string): boolean {
-  return ["closed", "disconnected", "error", "connection-lost"].includes(
-    status,
-  );
+  return [
+    "closed",
+    "disconnected",
+    "error",
+    "connection-lost",
+    "evicted",
+  ].includes(status);
 }
 
 function liveTone(status: string): "assertive" | "polite" {
-  return status === "connecting" ? "polite" : "assertive";
+  return status === "connecting" || status === "evicted"
+    ? "polite"
+    : "assertive";
 }
 </script>
 
@@ -95,7 +106,9 @@ function liveTone(status: string): "assertive" | "polite" {
       />
       <span
         class="font-medium"
-        :role="status === 'connecting' ? 'status' : 'alert'"
+        :role="
+          status === 'connecting' || status === 'evicted' ? 'status' : 'alert'
+        "
         :aria-live="liveTone(status)"
         >{{ label(status) }}</span
       >
