@@ -79,6 +79,7 @@ import { useNavigableKinds } from "../core/navigable";
 import { useWorkspaceStore } from "@/stores/workspace";
 import SkeletonList from "@/components/SkeletonList.vue";
 import ActionBar from "../shared/ActionBar.vue";
+import StatusBadge from "../shared/StatusBadge.vue";
 import { badgeClassFor } from "../shared/severity";
 import PanelError from "../shared/PanelError.vue";
 import FormField from "../form/FormField.vue";
@@ -896,6 +897,9 @@ function displayTitle(row: Row, col: ColumnSpec): string {
   if (v === null) return nullCellText(col);
   if (v === "" && col.nullable !== undefined) return "Empty string";
   if (v === undefined || v === "") return "—";
+  if (col.type === ColumnType.RelativeTime && typeof v === "string") {
+    return formatDateTimeCell(v);
+  }
   if (col.type === ColumnType.DateTime && typeof v === "string") {
     const shown = display(row, col);
     return shown === v ? v : `${shown} (${v})`;
@@ -1547,6 +1551,7 @@ onUnmounted(() => {
       </Button>
       <ActionBar
         v-if="globalActions.length"
+        primary
         :connection-id="connectionId"
         :actions="globalActions"
         :resource="resource"
@@ -1731,12 +1736,12 @@ onUnmounted(() => {
                   :size="12"
                 />
               </Button>
-              <span
+              <StatusBadge
                 v-else-if="col.type === 'badge'"
-                class="max-w-full min-w-0 truncate rounded-full px-2 py-0.5 align-bottom text-xs"
-                :class="badgeClass(data as Row, col)"
-                >{{ display(data as Row, col) }}</span
-              >
+                :value="(data as Row)[col.key]"
+                :text="display(data as Row, col)"
+                :severities="col.severities"
+              />
               <AppIcon
                 v-else-if="col.type === 'icon' && iconCell(data as Row, col)"
                 :icon="iconCell(data as Row, col)"

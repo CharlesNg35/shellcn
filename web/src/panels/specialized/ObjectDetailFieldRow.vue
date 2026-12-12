@@ -1,9 +1,15 @@
 <script setup lang="ts">
+import { computed } from "vue";
 import Button from "primevue/button";
 import ProgressBar from "primevue/progressbar";
 import AppIcon from "@/components/AppIcon.vue";
-import type { ObjectDetailField, Row } from "@/types/projection";
-import { badgeClassFor } from "../shared/severity";
+import type {
+  ObjectDetailField,
+  ResourceIdentity,
+  Row,
+} from "@/types/projection";
+import StatusBadge from "../shared/StatusBadge.vue";
+import { isEmptyValue } from "../shared/severity";
 import {
   opsDetailLabel,
   opsDetailRow,
@@ -15,6 +21,11 @@ import {
 import {
   formatValue,
   humanize,
+  isTimeField,
+  isUnsetTime,
+  isWideField,
+  parseTime,
+  relativeTime,
   usageCaption,
   usageMainText,
   usagePercent,
@@ -22,9 +33,10 @@ import {
   valueFor,
 } from "./objectDetailFormat";
 
-defineProps<{
+const props = defineProps<{
   field: ObjectDetailField;
   record: Row;
+  now?: Date;
   copied?: boolean;
   revealed?: string;
   revealing?: boolean;
@@ -33,13 +45,37 @@ defineProps<{
 const emit = defineEmits<{
   copy: [field: ObjectDetailField];
   reveal: [field: ObjectDetailField];
+  open: [ref: ResourceIdentity];
 }>();
+
+const label = computed(() => props.field.label ?? humanize(props.field.key));
+const value = computed(() => valueFor(props.record, props.field));
+const text = computed(() => formatValue(value.value, props.field.type));
+const unset = computed(
+  () =>
+    isEmptyValue(value.value) ||
+    (isTimeField(props.field) && isUnsetTime(value.value)),
+);
+const time = computed(() =>
+  isTimeField(props.field) && !unset.value ? parseTime(value.value) : null,
+);
+const link = computed(() =>
+  isEmptyValue(value.value) ? null : props.record._links?.[props.field.key],
+);
+const wide = computed(() => isWideField(props.field, value.value));
 </script>
 
 <template>
-  <div :class="field.usage ? opsUsageRow : opsDetailRow">
+  <div
+    data-field
+    class="border-b border-surface-100 last:border-b-0 dark:border-surface-800"
+    :class="[
+      field.usage ? opsUsageRow : opsDetailRow,
+      { '@4xl:col-span-2': wide },
+    ]"
+  >
     <dt :class="[opsDetailLabel, 'col-start-1 @md:col-auto']">
-      {{ field.label ?? humanize(field.key) }}
+      {{ label }}
     </dt>
 
     <dd v-if="field.usage" class="col-start-1 min-w-0 @md:col-auto">
@@ -54,7 +90,7 @@ const emit = defineEmits<{
         <ProgressBar
           :value="usagePercent(record, field) ?? 0"
           :show-value="false"
-          :aria-label="field.label ?? humanize(field.key)"
+          :aria-label="label"
           :pt="{ value: usageToneClass(record, field) }"
           class="h-2 w-full"
         />
@@ -84,17 +120,42 @@ const emit = defineEmits<{
           size="small"
           label="Reveal"
           :loading="revealing"
-          :aria-label="`Reveal ${field.label ?? humanize(field.key)}`"
+          :aria-label="`Reveal ${label}`"
           @click="emit('reveal', field)"
       /></span>
-      <span
+      <StatusBadge
         v-else-if="field.type === 'badge'"
-        class="inline-block max-w-full truncate rounded-full px-2 py-0.5 align-bottom text-xs"
-        :class="badgeClassFor(field.severities, valueFor(record, field))"
-        :title="formatValue(valueFor(record, field), field.type)"
-        >{{ formatValue(valueFor(record, field), field.type) }}</span
+        :value="value"
+        :text="text"
+        :severities="field.severities"
+      />
+      <Button
+        v-else-if="link"
+        type="button"
+        variant="link"
+        :aria-label="`Open ${text}`"
+        :pt="{
+          root: 'inline-flex min-w-0 max-w-full items-center gap-1 p-0 text-left text-primary-600 hover:underline dark:text-primary-400',
+        }"
+        @click="emit('open', link)"
       >
-      <span v-else>{{ formatValue(valueFor(record, field), field.type) }}</span>
+        <span class="break-all">{{ text }}</span>
+        <AppIcon
+          :icon="{ type: 'lucide', value: 'arrow-up-right' }"
+          :size="12"
+        />
+      </Button>
+      <span v-else-if="unset" class="text-surface-400 dark:text-surface-500"
+        >—</span
+      >
+      <time
+        v-else-if="time"
+        :datetime="String(value)"
+        :title="time.toLocaleString()"
+        class="tabular-nums"
+        >{{ relativeTime(time, now ?? new Date()) }}</time
+      >
+      <span v-else>{{ text }}</span>
     </dd>
 
     <Button
@@ -105,7 +166,7 @@ const emit = defineEmits<{
       rounded
       severity="secondary"
       size="small"
-      :aria-label="`Copy ${field.label ?? humanize(field.key)}`"
+      :aria-label="`Copy ${label}`"
       @click="emit('copy', field)"
     >
       <AppIcon
