@@ -35,6 +35,8 @@ export interface UseStreamOptions {
   // Holds the session like a user pin while true, e.g. while closing it would
   // roll back an open transaction; the live budget never evicts it.
   keepLive?: () => boolean;
+  // Caps the replayed frames by approximate heap size too.
+  replayBytes?: number;
 }
 
 export type StreamFrameHandler = (data: string, frame: StreamFrame) => void;
@@ -156,6 +158,7 @@ export function useStream(
       const channelOptions = {
         title: panel.title.value,
         bufferLimit: options.replayLimit,
+        bufferBytes: options.replayBytes,
       };
       if (force) store.reopen(handleKey, factory, channelOptions);
       else store.ensure(handleKey, factory, channelOptions);

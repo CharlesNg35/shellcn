@@ -17,14 +17,26 @@ export class RingBuffer<T> {
     return this.count;
   }
 
-  push(item: T): void {
+  // Returns the oldest item when the push overwrote it.
+  push(item: T): T | undefined {
     const end = (this.start + this.count) % this.capacity;
+    const evicted = this.count === this.capacity ? this.items[end] : undefined;
     this.items[end] = item;
     if (this.count < this.capacity) {
       this.count += 1;
     } else {
       this.start = (this.start + 1) % this.capacity;
     }
+    return evicted;
+  }
+
+  shift(): T | undefined {
+    if (!this.count) return undefined;
+    const item = this.items[this.start];
+    this.items[this.start] = undefined;
+    this.start = (this.start + 1) % this.capacity;
+    this.count -= 1;
+    return item;
   }
 
   toArray(): T[] {
