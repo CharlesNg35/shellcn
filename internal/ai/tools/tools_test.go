@@ -113,6 +113,16 @@ func (demoPlugin) Manifest() plugin.Manifest {
 func (demoPlugin) Routes() []plugin.Route {
 	return []plugin.Route{
 		{
+			ID: "demo.purge", Method: plugin.MethodDelete, Risk: plugin.RiskDestructive, Critical: true, Permission: "demo.delete", AuditEvent: "demo.purge",
+			Path:   "/purge",
+			Handle: func(*plugin.RequestContext) (any, error) { return nil, nil },
+		},
+		{
+			ID: "demo.token.reveal", Method: plugin.MethodGet, Risk: plugin.RiskPrivileged, Permission: "demo.read", AuditEvent: "demo.token.reveal",
+			Path: "/token", RevealsSecret: true,
+			Handle: func(*plugin.RequestContext) (any, error) { return map[string]any{"value": "s3cret"}, nil },
+		},
+		{
 			ID: "demo.list", Method: plugin.MethodGet, Risk: plugin.RiskSafe, Permission: "demo.read", AuditEvent: "demo.list",
 			Handle: func(*plugin.RequestContext) (any, error) { return nil, nil },
 		},
@@ -737,5 +747,39 @@ func TestExecuteTruncatesLargeResult(t *testing.T) {
 	}
 	if preview, ok := m["preview"].(string); ok && !utf8.ValidString(preview) {
 		t.Fatalf("preview must be valid utf8: %q", preview)
+	}
+}
+
+func TestBuildNeverExposesSecretRevealRoutes(t *testing.T) {
+	reg := registry(t)
+	all := map[plugin.RiskLevel]bool{plugin.RiskSafe: true, plugin.RiskWrite: true, plugin.RiskDestructive: true, plugin.RiskPrivileged: true}
+	ts, err := tools.Build(reg, "demo", all, &recordingInvoker{}, models.User{ID: "u"}, "c1")
+	if err != nil {
+		t.Fatalf("build: %v", err)
+	}
+	if ts.Has("demo_token_reveal") {
+		t.Fatal("a route that reveals a secret must never become an AI tool")
+	}
+}
+
+func TestCriticalRoutesAlwaysAskEvenWithAutoApprove(t *testing.T) {
+	reg := registry(t)
+	all := map[plugin.RiskLevel]bool{plugin.RiskSafe: true, plugin.RiskWrite: true, plugin.RiskDestructive: true}
+	inv := &recordingInvoker{result: map[string]any{"ok": true}}
+	ts := mustBuild(t, reg, all, inv).WithAutoApprove()
+	if _, err := ts.Execute(context.Background(), engine.ToolCall{ID: "tc1", Name: "demo_purge"}); err == nil {
+		t.Fatal("auto-approve ran a critical route without asking")
+	}
+	if inv.lastRoute == "demo.purge" {
+		t.Fatal("critical route was invoked")
+	}
+
+	cf := &recordingConfirmer{approve: true}
+	ts = mustBuild(t, reg, all, inv).WithAutoApprove().WithConfirmer(cf)
+	if _, err := ts.Execute(context.Background(), engine.ToolCall{ID: "tc2", Name: "demo_purge"}); err != nil {
+		t.Fatalf("confirmed critical: %v", err)
+	}
+	if len(cf.calls) != 1 || !cf.calls[0].Critical {
+		t.Fatalf("confirm requests = %#v, want one marked critical", cf.calls)
 	}
 }
