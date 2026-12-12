@@ -45,9 +45,12 @@ import { terminalTranscript } from "./terminal/bufferText";
 import { exportText } from "../shared/exportData";
 import { usePanelLive } from "@/composables/panelLifecycle";
 import { useToast } from "primevue/usetoast";
+import { useEventListener } from "@vueuse/core";
+import { useConfirmAction } from "@/composables/useConfirmAction";
 import { useAutoReconnect } from "./terminal/useAutoReconnect";
 import { connectionState } from "./terminal/connectionState";
 import { usePendingInput } from "./pendingInput";
+import { useUserInput } from "./terminal/useUserInput";
 
 const props = withDefaults(
   defineProps<
@@ -57,7 +60,7 @@ const props = withDefaults(
       recordingDisabledReason?: string | null;
       autofocus?: boolean;
       paneCommands?: boolean;
-      broadcasting?: boolean;
+      broadcastPanes?: number;
     }
   >(),
   {
@@ -66,7 +69,7 @@ const props = withDefaults(
     recordingDisabledReason: null,
     autofocus: true,
     paneCommands: false,
-    broadcasting: false,
+    broadcastPanes: 0,
   },
 );
 const emit = defineEmits<{
@@ -144,7 +147,7 @@ const xterm = useXterm({
   screenReaderMode,
   onData: (data) => {
     input.write(data);
-    emit("input", data);
+    if (userInput.isUser(data)) emit("input", data);
   },
   onKey: handleKey,
   onResize: (cols) => {
@@ -153,9 +156,47 @@ const xterm = useXterm({
   },
 });
 const term = xterm.term;
+const userInput = useUserInput(container, term);
+const { confirmDanger } = useConfirmAction();
 const search = useTerminalSearch(term, isDark);
-const clipboard = useTerminalClipboard(term, () =>
-  mac ? "⌘V" : shortcutLabel(TerminalCommand.Paste, false),
+const clipboard = useTerminalClipboard(
+  term,
+  () => (mac ? "⌘V" : shortcutLabel(TerminalCommand.Paste, false)),
+  pasteText,
+);
+
+// Every paste goes through here, so it is known to be the user's and a
+// multi-line one is confirmed before it runs in several shells at once.
+function pasteText(text: string): void {
+  if (!text) return;
+  const panes = props.broadcastPanes;
+  const lines = text.replace(/\r\n?/g, "\n").replace(/\n$/, "").split("\n");
+  if (panes < 2 || !/[\r\n]/.test(text)) {
+    userInput.paste(text);
+    return;
+  }
+  confirmDanger({
+    header: "Paste into every pane?",
+    message: `Broadcast is on, so ${lines.length === 1 ? "this line" : `these ${lines.length} lines`} will be pasted into all ${panes} panes, where each may run as a command.`,
+    acceptLabel: "Paste",
+    accept: () => {
+      userInput.paste(text);
+      term.value?.focus();
+    },
+  });
+}
+
+useEventListener(
+  container,
+  "paste",
+  (event: ClipboardEvent) => {
+    const text = event.clipboardData?.getData("text/plain");
+    if (text === undefined) return;
+    event.preventDefault();
+    event.stopPropagation();
+    pasteText(text);
+  },
+  { capture: true },
 );
 useCopyOnSelect(container, term, copyOnSelect, (text) => {
   void clipboard.copySilently(text);
@@ -414,7 +455,10 @@ watch(searchEnabled, (enabled) => {
 });
 onBeforeUnmount(() => output.dispose());
 
-defineExpose({ focus: () => term.value?.focus() });
+defineExpose({
+  focus: () => term.value?.focus(),
+  sendInput: (data: string) => input.write(data),
+});
 </script>
 
 <template>
@@ -433,7 +477,7 @@ defineExpose({ focus: () => term.value?.focus() });
       :can-paste="clipboard.canRead.value"
       :columns="columns"
       :pane-commands="paneCommands"
-      :broadcasting="broadcasting"
+      :broadcasting="broadcastPanes > 0"
       @command="runCommand"
       @reconnect="onReconnect"
     >

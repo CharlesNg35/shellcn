@@ -5,6 +5,7 @@ import { mount, flushPromises, enableAutoUnmount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import PrimeVue from "primevue/config";
 import Dialog from "primevue/dialog";
+import ConfirmDialog from "primevue/confirmdialog";
 import { installFetch } from "@/test/fetchMock";
 import { useConnectionStatusStore } from "@/stores/connectionStatus";
 import { primeVuePassthrough } from "@/primevue/preset";
@@ -36,6 +37,8 @@ const mockTerminal = vi.hoisted(() => ({
   instances: [] as Array<{
     unicode: { activeVersion: string };
     addons: unknown[];
+    userTypes(data: string): void;
+    answers(data: string): void;
   }>,
 }));
 
@@ -66,13 +69,40 @@ vi.mock("@xterm/xterm", () => ({
       mockTerminal.options.push(options);
       mockTerminal.instances.push(this);
     }
+    dataFns: Array<(data: string) => void> = [];
+    keyFns: Array<(event: { key: string }) => void> = [];
     open(parent: HTMLElement) {
       if (mockTerminal.failOpen) {
         mockTerminal.failOpen = false;
         throw new Error("no rendering context");
       }
+      const screen = document.createElement("div");
+      screen.className = "xterm-screen";
+      parent.appendChild(screen);
+      const scrollbar = document.createElement("div");
+      scrollbar.className = "scrollbar";
+      parent.appendChild(scrollbar);
       this.textarea = document.createElement("textarea");
       parent.appendChild(this.textarea);
+    }
+    // A keystroke: xterm announces the key, then sends it.
+    userTypes(data: string) {
+      for (const fn of this.keyFns) fn({ key: data });
+      for (const fn of this.dataFns) fn(data);
+    }
+    // A report the terminal sends by itself, such as a DA1 reply.
+    answers(data: string) {
+      for (const fn of this.dataFns) fn(data);
+    }
+    paste(text: string) {
+      for (const fn of this.dataFns) fn(text);
+    }
+    onKey(fn: (event: { key: string }) => void) {
+      this.keyFns.push(fn);
+      return { dispose() {} };
+    }
+    onWriteParsed() {
+      return { dispose() {} };
     }
     write(data: string, cb?: () => void) {
       mockTerminal.writes.push(data);
@@ -80,6 +110,7 @@ vi.mock("@xterm/xterm", () => ({
     }
     onData(fn: (data: string) => void) {
       mockTerminal.dataHandlers.push(fn);
+      this.dataFns.push(fn);
       return { dispose() {} };
     }
     onResize() {
@@ -1416,38 +1447,142 @@ describe("streaming stub panels", () => {
     w.unmount();
   });
 
-  it("broadcasts typed input to every open pane while broadcast is on", async () => {
+  const typed = (socket: FakeWS) =>
+    socket.sent.filter((msg) => !msg.startsWith("\0"));
+
+  async function splitGrid(open = true) {
     const w = mount(TerminalGridPanel, {
       props: { ...props, config: { maxPanes: 3 } },
+      attachTo: document.body,
     });
     await flushPromises();
     await w
       .get('button[aria-label="Split active pane right"]')
       .trigger("click");
     await flushPromises();
-    for (const socket of streamSockets()) socket.emit("open");
+    if (open) for (const socket of streamSockets()) socket.emit("open");
     await flushPromises();
-    const [first, second] = streamSockets();
-    const typeInFirst = (data: string) => mockTerminal.dataHandlers[0](data);
-    const typed = (socket: FakeWS) =>
-      socket.sent.filter((msg) => !msg.startsWith("\0"));
-
-    typeInFirst("a");
-    expect(typed(first)).toEqual(["a"]);
-    expect(typed(second)).toEqual([]);
-
     const toggle = w.get('button[aria-label="Broadcast input to all panes"]');
+    // The split leaves the new, second pane active.
+    const [left, right] = mockTerminal.instances.slice(-2);
+    return { w, toggle, left, right };
+  }
+
+  it("broadcasts what the user types in the active pane while broadcast is on", async () => {
+    const { w, toggle, right } = await splitGrid();
+    const [first, second] = streamSockets();
+
+    right.userTypes("a");
+    expect(typed(second)).toEqual(["a"]);
+    expect(typed(first)).toEqual([]);
+
     await toggle.trigger("click");
     expect(toggle.attributes("aria-pressed")).toBe("true");
     expect(w.text()).toContain("Broadcasting to 2 panes");
     expect(w.findAll('[data-test="terminal-broadcasting"]')).toHaveLength(2);
-    typeInFirst("ls\r");
-    expect(typed(first)).toEqual(["a", "ls\r"]);
-    expect(typed(second)).toEqual(["ls\r"]);
+    expect(w.get('[role="status"][aria-live="assertive"]').text()).toBe(
+      "Broadcast on: typing goes to all 2 panes",
+    );
+    right.userTypes("ls\r");
+    expect(typed(second)).toEqual(["a", "ls\r"]);
+    expect(typed(first)).toEqual(["ls\r"]);
 
     await toggle.trigger("click");
-    typeInFirst("b");
-    expect(typed(second)).toEqual(["ls\r"]);
+    expect(w.get('[role="status"][aria-live="assertive"]').text()).toBe(
+      "Broadcast off",
+    );
+    right.userTypes("b");
+    expect(typed(first)).toEqual(["ls\r"]);
+    w.unmount();
+  });
+
+  it("never broadcasts terminal replies or input from a pane the user is not in", async () => {
+    const { w, toggle, left, right } = await splitGrid();
+    const [first, second] = streamSockets();
+    await toggle.trigger("click");
+
+    right.answers("\x1b[?1;2c");
+    right.answers("\x1b[O");
+    expect(typed(second)).toEqual(["\x1b[?1;2c", "\x1b[O"]);
+    expect(typed(first)).toEqual([]);
+
+    left.userTypes("x");
+    left.answers("\x1b[12;1R");
+    expect(typed(first)).toEqual(["x", "\x1b[12;1R"]);
+    expect(typed(second)).toEqual(["\x1b[?1;2c", "\x1b[O"]);
+    w.unmount();
+  });
+
+  it("holds broadcast input for a pane still connecting and delivers all of it", async () => {
+    const { w, toggle, right } = await splitGrid(false);
+    const [first, second] = streamSockets();
+    second.emit("open");
+    await flushPromises();
+    await toggle.trigger("click");
+
+    right.userTypes("echo hi\r");
+    expect(typed(first)).toEqual([]);
+    first.emit("open");
+    await flushPromises();
+    expect(typed(first)).toEqual(["echo hi\r"]);
+    w.unmount();
+  });
+
+  it("asks once before a multi-line paste runs in every broadcast pane", async () => {
+    const { w, toggle, right } = await splitGrid();
+    const confirm = mount(ConfirmDialog, { attachTo: document.body });
+    const [first, second] = streamSockets();
+    await toggle.trigger("click");
+    const host = w.findAll(".xterm-host").at(-1)!.element;
+    const paste = (text: string) => {
+      const event = new Event("paste", { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "clipboardData", {
+        value: { getData: () => text },
+      });
+      host.querySelector("textarea")!.dispatchEvent(event);
+    };
+
+    paste("pwd");
+    expect(typed(second)).toEqual(["pwd"]);
+    expect(typed(first)).toEqual(["pwd"]);
+
+    paste("rm a\nrm b\n");
+    await flushPromises();
+    expect(typed(second)).toEqual(["pwd"]);
+    expect(document.body.textContent).toContain(
+      "these 2 lines will be pasted into all 2 panes",
+    );
+    const accept = [...document.body.querySelectorAll("button")].find(
+      (button) => button.textContent?.trim() === "Paste",
+    )!;
+    accept.click();
+    await flushPromises();
+    expect(typed(second)).toEqual(["pwd", "rm a\nrm b\n"]);
+    expect(typed(first)).toEqual(["pwd", "rm a\nrm b\n"]);
+    expect(right).toBeDefined();
+    confirm.unmount();
+    w.unmount();
+  });
+
+  it("starts a reset workspace on a fresh pane with its own live stream", async () => {
+    const w = mount(TerminalGridPanel, {
+      props: { ...props, config: { maxPanes: 3 } },
+    });
+    await flushPromises();
+    const [before] = streamSockets();
+    before.emit("open");
+    await flushPromises();
+
+    await w
+      .get('button[aria-label="Reset terminal workspace"]')
+      .trigger("click");
+    await flushPromises();
+
+    expect(before.closed).toBe(true);
+    const fresh = streamSockets().filter((ws) => !ws.closed);
+    expect(fresh).toHaveLength(1);
+    expect(fresh[0]).not.toBe(before);
+    expect(w.findAll("[data-terminal-grid-pane]")).toHaveLength(1);
     w.unmount();
   });
 
@@ -2101,7 +2236,8 @@ describe("streaming stub panels", () => {
       expect(writeText).not.toHaveBeenCalled();
 
       const host = w.get(".xterm-host").element;
-      host.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+      const text = host.querySelector(".xterm-screen")!;
+      text.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
       mockTerminal.selection = "picked";
       for (const fn of mockTerminal.selectionHandlers) fn();
       window.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
@@ -2109,8 +2245,16 @@ describe("streaming stub panels", () => {
       expect(writeText).toHaveBeenCalledTimes(1);
       expect(writeText).toHaveBeenCalledWith("picked");
 
-      host.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+      text.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
       mockTerminal.selection = "";
+      window.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+      await flushPromises();
+      expect(writeText).toHaveBeenCalledTimes(1);
+
+      mockTerminal.selection = "find hit";
+      host
+        .querySelector(".scrollbar")!
+        .dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
       window.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
       await flushPromises();
       expect(writeText).toHaveBeenCalledTimes(1);

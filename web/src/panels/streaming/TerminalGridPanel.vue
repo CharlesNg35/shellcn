@@ -95,15 +95,21 @@ const paneStatuses = ref<Record<string, ChannelStatus>>({});
 const recordingActive = ref(false);
 const root = ref<HTMLElement | null>(null);
 const hosts = shallowReactive<Record<string, HTMLElement>>({});
-const terminals: Record<string, { focus(): void } | undefined> = {};
+interface PaneTerminal {
+  focus(): void;
+  sendInput(data: string): void;
+}
+const terminals: Record<string, PaneTerminal | undefined> = {};
 const broadcast = ref(false);
+const broadcastAnnouncement = ref("");
 const mac = isMacPlatform();
 
 function registerTerminal(
   paneId: string,
   el: Element | ComponentPublicInstance | null,
 ): void {
-  if (el && "focus" in el) terminals[paneId] = el as { focus(): void };
+  if (el && "sendInput" in el)
+    terminals[paneId] = el as unknown as PaneTerminal;
   else delete terminals[paneId];
 }
 
@@ -191,12 +197,14 @@ function splitPane(
 
 function closePane(paneId = activePaneId.value): void {
   if (!canClose.value) return;
+  const index = panes.value.indexOf(paneId);
   closePaneStream(paneId);
   const next = removeLeaf(layout.value, paneId);
   if (!next) return;
   layout.value = next;
   if (!panes.value.includes(activePaneId.value)) {
-    focusPane(panes.value[0] ?? "");
+    const list = panes.value;
+    focusPane(list[Math.min(Math.max(index, 0), list.length - 1)] ?? "");
   }
 }
 
@@ -237,18 +245,24 @@ function toggleBroadcast(): void {
   broadcast.value = !broadcast.value && !singlePane.value;
 }
 
-// Keys typed in one pane are mirrored raw into every other open pane, as with
-// iTerm's "broadcast input": each pane's own shell decides what they mean.
+// What the user types in the active pane is mirrored raw into every other pane,
+// as with iTerm's "broadcast input": each pane's own shell decides what it
+// means. It goes through each pane's input queue, so a pane still connecting
+// gets all of it once open rather than whatever arrives after.
 function onPaneInput(paneId: string, data: string): void {
-  const base = terminalBaseKey.value;
-  if (!broadcast.value || !base) return;
+  if (!broadcast.value || paneId !== activePaneId.value) return;
   for (const other of panes.value) {
-    if (other !== paneId) streams.send(`${base}:${other}`, data);
+    if (other !== paneId) terminals[other]?.sendInput(data);
   }
 }
 
 watch(singlePane, (single) => {
   if (single) broadcast.value = false;
+});
+watch(broadcast, (on) => {
+  broadcastAnnouncement.value = on
+    ? `Broadcast on: typing goes to all ${paneCount.value} panes`
+    : "Broadcast off";
 });
 
 const keys = {
@@ -286,12 +300,12 @@ function applyDefaultPanes(): void {
 function resetLayout(): void {
   if (recordingBlocksLayout.value) return;
   for (const paneId of panes.value) closePaneStream(paneId);
-  const fresh = freshGridState();
-  seq = fresh.seq;
+  // A fresh id, so no pane of the old layout is reused with its closed stream.
+  const first = nextLeaf();
   splitSizes.value = {};
   paneStatuses.value = {};
-  layout.value = fresh.layout;
-  activePaneId.value = fresh.activePaneId;
+  layout.value = first;
+  activePaneId.value = first.id;
   applyDefaultPanes();
 }
 
@@ -361,6 +375,9 @@ watch(
         >
           {{ paneCount }} / {{ maxPanes }} panes
         </div>
+        <span class="sr-only" role="status" aria-live="assertive">{{
+          broadcastAnnouncement
+        }}</span>
         <Tag
           v-if="broadcast"
           severity="warn"
@@ -521,7 +538,7 @@ watch(
             :stream-key-suffix="paneId"
             :autofocus="paneId === activePaneId"
             pane-commands
-            :broadcasting="broadcast"
+            :broadcast-panes="broadcast ? paneCount : 0"
             @pane-command="onPaneCommand"
             @input="onPaneInput(paneId, $event)"
             @stream-status-change="onPaneStatusChange(paneId, $event)"

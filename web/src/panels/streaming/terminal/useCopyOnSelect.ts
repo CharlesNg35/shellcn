@@ -17,7 +17,10 @@ export function useCopyOnSelect(
     host,
     "mousedown",
     (event: MouseEvent) => {
-      selecting = event.button === 0;
+      // Only a press on the text starts a selection; one on the scrollbar
+      // leaves whatever is selected, such as a Find hit, as it was.
+      const target = event.target as Element | null;
+      selecting = event.button === 0 && !!target?.closest?.(".xterm-screen");
     },
     { capture: true },
   );

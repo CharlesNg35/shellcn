@@ -8,6 +8,7 @@ import { writeClipboardText } from "./clipboardWrite";
 export function useTerminalClipboard(
   term: ShallowRef<Terminal | null>,
   pasteHint: () => string,
+  insert: (text: string) => void = (text) => term.value?.paste(text),
 ) {
   const toast = useToast();
   const canRead = computed(
@@ -47,7 +48,7 @@ export function useTerminalClipboard(
     if (!t) return;
     try {
       const text = await navigator.clipboard.readText();
-      if (text) t.paste(text);
+      if (text) insert(text);
       t.focus();
     } catch {
       toast.add({
