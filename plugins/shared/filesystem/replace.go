@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path"
+	"unicode/utf8"
 
 	"github.com/charlesng35/shellcn/sdk/plugin"
 )
@@ -42,11 +43,12 @@ func putFile(ctx context.Context, c Client, dst string, existing os.FileInfo, wr
 	if a, ok := c.(AtomicWriter); ok && a.WritesAtomically() && !isLink(existing) {
 		return write(dst, false)
 	}
-	tmp := tempSibling(dst)
+	tmp := tempSibling(dst, tempSuffix)
 	if err := write(tmp, true); err != nil {
 		_ = c.Remove(ctx, tmp, false)
 		return err
 	}
+	keepMode(ctx, c, tmp, existing)
 	if err := replaceEntry(ctx, c, tmp, dst); err != nil {
 		_ = c.Remove(ctx, tmp, false)
 		return err
@@ -54,21 +56,33 @@ func putFile(ctx context.Context, c Client, dst string, existing os.FileInfo, wr
 	return nil
 }
 
+// keepMode gives a replacement the permissions of the file it replaces, so
+// saving a script does not drop its execute bit.
+func keepMode(ctx context.Context, c Client, p string, existing os.FileInfo) {
+	if ch, ok := c.(Chmodder); ok && !isLink(existing) && existing.Mode().IsRegular() {
+		_ = ch.Chmod(ctx, p, existing.Mode().Perm())
+	}
+}
+
 // replaceEntry renames from over to. Without an atomic rename the old entry is
-// set aside first and put back when the rename fails, so nothing is lost.
+// set aside under a backup name first and put back when the rename fails, so
+// nothing is lost; if even that fails the error names the backup.
 func replaceEntry(ctx context.Context, c Client, from, to string) error {
 	if r, ok := c.(Replacer); ok {
 		if err := r.Replace(ctx, from, to); !errors.Is(err, plugin.ErrNotSupported) {
 			return mapClientError(c, err)
 		}
 	}
-	backup := tempSibling(to)
+	backup := tempSibling(to, backupSuffix)
 	if err := c.Rename(ctx, to, backup); err != nil {
 		return mapClientError(c, err)
 	}
 	if err := c.Rename(ctx, from, to); err != nil {
-		_ = c.Rename(ctx, backup, to)
-		return mapClientError(c, err)
+		mapped := mapClientError(c, err)
+		if restoreErr := c.Rename(ctx, backup, to); restoreErr != nil {
+			return fmt.Errorf("%w (the original %s is kept as %s)", mapped, path.Base(to), path.Base(backup))
+		}
+		return mapped
 	}
 	_ = c.Remove(ctx, backup, false)
 	return nil
@@ -81,10 +95,25 @@ func writeTo(ctx context.Context, c Client, p string, r io.Reader, fresh bool) e
 	return c.Write(ctx, p, r)
 }
 
-func tempSibling(p string) string {
+const (
+	tempSuffix   = ".shellcn-tmp"
+	backupSuffix = ".shellcn-backup"
+	// Leaves room for the dot, the random part and the suffix under the usual
+	// 255-byte name limit.
+	tempBaseLimit = 200
+)
+
+func tempSibling(p, suffix string) string {
 	var b [6]byte
 	_, _ = rand.Read(b[:])
-	return joinRemote(path.Dir(p), "."+path.Base(p)+".shellcn-"+hex.EncodeToString(b[:])+".tmp")
+	base := path.Base(p)
+	if len(base) > tempBaseLimit {
+		base = base[:tempBaseLimit]
+		for !utf8.ValidString(base) {
+			base = base[:len(base)-1]
+		}
+	}
+	return joinRemote(path.Dir(p), "."+base+"."+hex.EncodeToString(b[:])+suffix)
 }
 
 // partial keeps the cause of a failed batch and says how far it got, so the

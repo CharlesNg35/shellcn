@@ -517,7 +517,11 @@ func (h handlers) writeFile(rc *plugin.RequestContext) (any, error) {
 	if err := rc.Bind(&req); err != nil {
 		return nil, err
 	}
-	if info, err := fs.Stat(rc.Ctx, p); err == nil {
+	target, info, err := editTarget(rc.Ctx, fs, p)
+	if err != nil {
+		return nil, err
+	}
+	if info != nil {
 		if info.IsDir() {
 			return nil, fmt.Errorf("%w: %s is a folder", plugin.ErrInvalidInput, path.Base(p))
 		}
@@ -525,10 +529,34 @@ func (h handlers) writeFile(rc *plugin.RequestContext) (any, error) {
 			return nil, err
 		}
 	}
-	if err := fs.Write(rc.Ctx, p, strings.NewReader(req.Content)); err != nil {
+	err = putFile(rc.Ctx, fs, target, info, func(q string, fresh bool) error {
+		return writeTo(rc.Ctx, fs, q, strings.NewReader(req.Content), fresh)
+	})
+	if err != nil {
 		return nil, mapClientError(fs, err)
 	}
 	return map[string]bool{"ok": true}, nil
+}
+
+// editTarget follows links from p to the file they name, so saving an edited
+// link updates the file it points to and the link itself stays.
+func editTarget(ctx context.Context, fs Client, p string) (string, os.FileInfo, error) {
+	linker, canRead := fs.(Linker)
+	for range 8 {
+		info, err := lookup(ctx, fs, p)
+		if err != nil || info == nil || !isLink(info) || !canRead {
+			return p, info, err
+		}
+		target, err := linker.ReadLink(ctx, p)
+		if err != nil {
+			return "", nil, mapClientError(fs, err)
+		}
+		if !strings.HasPrefix(target, "/") {
+			target = path.Join(path.Dir(p), target)
+		}
+		p = path.Clean(target)
+	}
+	return "", nil, fmt.Errorf("%w: too many levels of links at %s", plugin.ErrInvalidInput, p)
 }
 
 // CheckInlineEditable refuses an inline save over a file the editor could only

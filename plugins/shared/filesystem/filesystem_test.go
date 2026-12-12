@@ -26,6 +26,8 @@ type memFS struct {
 	openErr map[string]error
 	// renameErr makes Rename of a source path fail.
 	renameErr map[string]error
+	// renameHook can fail a rename before it happens.
+	renameHook func(from, to string) error
 	// failWrite makes Write drop the connection halfway through a matching path.
 	failWrite func(p string) bool
 	home      string
@@ -118,6 +120,11 @@ func (m *memFS) Rename(_ context.Context, from, to string) error {
 	if err := m.renameErr[from]; err != nil {
 		return err
 	}
+	if m.renameHook != nil {
+		if err := m.renameHook(from, to); err != nil {
+			return err
+		}
+	}
 	if data, ok := m.files[from]; ok {
 		m.files[to] = data
 		delete(m.files, from)
@@ -153,6 +160,7 @@ type memInfo struct {
 	size int64
 	dir  bool
 	link bool
+	mode os.FileMode
 }
 
 func (i memInfo) Name() string { return i.name }
@@ -163,6 +171,9 @@ func (i memInfo) Mode() os.FileMode {
 	}
 	if i.dir {
 		return os.ModeDir | 0o755
+	}
+	if i.mode != 0 {
+		return i.mode
 	}
 	return 0o644
 }
