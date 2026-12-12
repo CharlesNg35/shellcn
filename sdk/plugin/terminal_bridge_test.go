@@ -44,11 +44,12 @@ func TestCopyTerminalInputKeepsLoneNUL(t *testing.T) {
 }
 
 type pipeClient struct {
-	in     *io.PipeReader
-	inW    *io.PipeWriter
-	out    chan []byte
-	ctx    context.Context
-	cancel context.CancelFunc
+	in      *io.PipeReader
+	inW     *io.PipeWriter
+	out     chan []byte
+	discard bool
+	ctx     context.Context
+	cancel  context.CancelFunc
 }
 
 func newPipeClient() *pipeClient {
@@ -60,6 +61,9 @@ func newPipeClient() *pipeClient {
 func (p *pipeClient) Read(b []byte) (int, error) { return p.in.Read(b) }
 
 func (p *pipeClient) Write(b []byte) (int, error) {
+	if p.discard {
+		return len(b), nil
+	}
 	p.out <- append([]byte(nil), b...)
 	return len(b), nil
 }
@@ -311,11 +315,8 @@ func (e countingEcho) Write(p []byte) (int, error) {
 
 func TestTerminalBridgeLetsAPasteThroughWhileOutputIsPaused(t *testing.T) {
 	client := newPipeClient()
+	client.discard = true
 	defer client.cancel()
-	go func() {
-		for range client.out {
-		}
-	}()
 	bridge := plugin.NewTerminalBridge(client, nil)
 	upstream := countingEcho{out: bridge.Output(), received: new(atomic.Int64)}
 	done := make(chan error, 1)
