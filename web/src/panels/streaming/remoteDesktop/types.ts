@@ -23,4 +23,5 @@ export interface RemoteDesktopConnectOptions {
 
 export interface RemoteDesktopSession {
   disconnect(): void;
+  setPaused(paused: boolean): void;
 }

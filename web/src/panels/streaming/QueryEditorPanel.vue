@@ -16,6 +16,8 @@ import StreamStatusBar from "./StreamStatusBar.vue";
 import { useTheme } from "@/composables/useTheme";
 import type { CodeMirrorCompletion, CodeMirrorEditor } from "@/codemirror";
 import { useDirtyGuard } from "../shared/useDirtyGuard";
+import { useAliveGuard } from "@/composables/panelLifecycle";
+import { instanceStreamSuffix } from "../shared/streamInstance";
 
 const props = defineProps<PanelProps>();
 const queryConfig = computed(
@@ -244,7 +246,9 @@ const {
   props.source,
   { resource: props.resource, record: props.record },
   onFrame,
+  { keySuffix: instanceStreamSuffix(props.panelKey), replayLimit: 1 },
 );
+const { alive } = useAliveGuard();
 
 async function onReconnect(): Promise<void> {
   reconnecting.value = true;
@@ -316,7 +320,7 @@ async function loadCompletions(): Promise<CodeMirrorCompletion[]> {
 async function refreshCompletions(): Promise<void> {
   const request = ++completionRequest;
   const items = await loadCompletions();
-  if (request !== completionRequest) return;
+  if (request !== completionRequest || !alive()) return;
   completionItems.value = items;
   codeMirror?.setEditorCompletions(editor, items, editorLanguage.value);
 }
@@ -338,6 +342,7 @@ function confirmExecution(): void {
 
 onMounted(async () => {
   await nextTick();
+  if (!alive()) return;
   if (!container.value) {
     useFallback.value = true;
     editorLoading.value = false;
@@ -346,8 +351,8 @@ onMounted(async () => {
   editorLoading.value = true;
   try {
     const helpers = await import("@/codemirror");
+    if (!alive() || !container.value) return;
     codeMirror = helpers;
-    await refreshCompletions();
     editor = helpers.createCodeMirrorEditor(container.value, {
       value: query.value,
       language: editorLanguage.value,
@@ -359,10 +364,11 @@ onMounted(async () => {
     });
     editor.view.requestMeasure();
   } catch {
-    useFallback.value = true;
+    if (alive()) useFallback.value = true;
   } finally {
-    editorLoading.value = false;
+    if (alive()) editorLoading.value = false;
   }
+  if (alive()) void refreshCompletions();
 });
 
 watch(isDark, () => {
@@ -397,11 +403,13 @@ watch(
 
 onUnmounted(() => {
   stopResize();
+  completionRequest += 1;
   try {
     editor?.view.destroy();
   } catch {
     /* already disposed */
   }
+  editor = null;
 });
 </script>
 

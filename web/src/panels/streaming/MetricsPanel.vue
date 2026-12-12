@@ -1,6 +1,10 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from "vue";
+import { computed, ref, shallowRef, watch } from "vue";
 import { useStream } from "@/composables/useStream";
+import { useRenderGate } from "@/composables/panelLifecycle";
+import { RingBuffer } from "@/lib/ringBuffer";
+import type { StreamFrame } from "@/stores/streamChannels";
+import { sampleTimeLabel } from "./metrics/sampleTime";
 import type { PanelProps } from "../core/types";
 import type {
   MetricGauge,
@@ -52,14 +56,40 @@ const historyLimit = computed(() =>
   cfg.value.history && cfg.value.history > 0 ? cfg.value.history : 60,
 );
 
-const latest = reactive<Record<string, number>>({});
-const histories = reactive<Record<string, number[]>>({});
-const labels = ref<string[]>([]);
+const latest = shallowRef<Record<string, number>>({});
+const histories = shallowRef<Record<string, number[]>>({});
+const labels = shallowRef<string[]>([]);
 const reconnecting = ref(false);
 const receivedSample = ref(false);
 const availabilityMessage = ref<string | null>(null);
 
-function onFrame(raw: string): void {
+const latestRaw: Record<string, number> = {};
+let labelRing = new RingBuffer<string>(historyLimit.value);
+let historyRings = new Map<string, RingBuffer<number>>();
+
+watch(historyLimit, (limit) => {
+  labelRing = new RingBuffer<string>(limit);
+  historyRings = new Map();
+});
+
+function historyRing(key: string): RingBuffer<number> {
+  let ring = historyRings.get(key);
+  if (!ring) {
+    ring = new RingBuffer<number>(historyLimit.value);
+    historyRings.set(key, ring);
+  }
+  return ring;
+}
+
+const gate = useRenderGate(() => {
+  latest.value = { ...latestRaw };
+  labels.value = labelRing.toArray();
+  const next: Record<string, number[]> = {};
+  for (const [key, ring] of historyRings) next[key] = ring.toArray();
+  histories.value = next;
+});
+
+function onFrame(raw: string, meta?: StreamFrame): void {
   let frame: Record<string, unknown>;
   try {
     frame = JSON.parse(raw);
@@ -70,8 +100,8 @@ function onFrame(raw: string): void {
     frame.metricsAvailable === false || frame.available === false;
   let changed = false;
   for (const [k, v] of Object.entries(frame)) {
-    if (typeof v === "number") {
-      latest[k] = v;
+    if (typeof v === "number" && k !== "ts") {
+      latestRaw[k] = v;
       changed = true;
     }
   }
@@ -83,30 +113,30 @@ function onFrame(raw: string): void {
       : "Live metrics are unavailable."
     : null;
   if (changed) receivedSample.value = true;
-  if (unavailable || !changed) return;
-  labels.value.push(new Date().toLocaleTimeString());
-  if (labels.value.length > historyLimit.value) labels.value.shift();
-  for (const s of series.value) {
-    const arr = histories[s.key] ?? (histories[s.key] = []);
-    if (latest[s.key] == null) continue;
-    arr.push(latest[s.key]);
-    if (arr.length > historyLimit.value) arr.shift();
+  if (!unavailable && changed) {
+    labelRing.push(sampleTimeLabel(frame.ts, meta?.receivedAt));
+    for (const s of series.value) {
+      if (latestRaw[s.key] == null) continue;
+      historyRing(s.key).push(latestRaw[s.key]);
+    }
   }
+  gate.schedule();
 }
 
 const seriesData = computed(() =>
   series.value.map((s) => ({
     label: s.unit ? `${s.label ?? s.key} (${s.unit})` : (s.label ?? s.key),
-    data: histories[s.key] ?? [],
+    data: histories.value[s.key] ?? [],
   })),
 );
-const latestRow = computed<Row>(() => ({ ...latest }));
+const latestRow = computed<Row>(() => ({ ...latest.value }));
 
 const { status, error, reconnect } = useStream(
   props.connectionId,
   props.source,
   { resource: props.resource, record: props.record },
   onFrame,
+  { replayLimit: historyLimit.value },
 );
 
 async function onReconnect(): Promise<void> {

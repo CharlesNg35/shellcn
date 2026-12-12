@@ -31,8 +31,12 @@ const { isDark } = useTheme();
 let editor: CodeMirrorEditor | null = null;
 let codeMirror: typeof import("@/codemirror") | null = null;
 
+let mountRun = 0;
+
 async function mountEditor(): Promise<void> {
+  const run = ++mountRun;
   await nextTick();
+  if (run !== mountRun) return;
   if (!container.value) {
     useFallback.value = true;
     loading.value = false;
@@ -41,6 +45,7 @@ async function mountEditor(): Promise<void> {
   loading.value = true;
   try {
     const helpers = await import("@/codemirror");
+    if (run !== mountRun || !container.value) return;
     codeMirror = helpers;
     editor?.view.destroy();
     editor = helpers.createCodeMirrorEditor(container.value, {
@@ -53,9 +58,9 @@ async function mountEditor(): Promise<void> {
       },
     });
   } catch {
-    useFallback.value = true;
+    if (run === mountRun) useFallback.value = true;
   } finally {
-    loading.value = false;
+    if (run === mountRun) loading.value = false;
   }
 }
 
@@ -89,7 +94,9 @@ watch(isDark, () => {
 });
 
 onUnmounted(() => {
+  mountRun += 1;
   editor?.view.destroy();
+  editor = null;
 });
 </script>
 
