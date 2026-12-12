@@ -1,0 +1,70 @@
+import type { ChannelStatus } from "@/stores/streamChannels";
+import type { ReconnectPhase } from "./useAutoReconnect";
+
+export type ConnectionTone = "ok" | "pending" | "down";
+
+export interface ConnectionState {
+  label: string;
+  // What assistive tech hears: changes only with the phase, never per second.
+  announcement: string;
+  tone: ConnectionTone;
+  // A blocking state shows the overlay with Reconnect over the terminal.
+  blocking: boolean;
+}
+
+export interface ConnectionInput {
+  status: ChannelStatus;
+  phase: ReconnectPhase;
+  secondsLeft: number;
+  online: boolean;
+  closeCode?: number;
+}
+
+export function connectionState(input: ConnectionInput): ConnectionState {
+  const { status, phase } = input;
+  if (status === "open") return state("Connected", "ok", false);
+  if (
+    phase === "reconnecting" ||
+    (phase === "idle" && status === "connecting")
+  ) {
+    return phase === "reconnecting"
+      ? state("Reconnecting…", "pending", false, "Reconnecting")
+      : state("Connecting…", "pending", false, "Connecting");
+  }
+  if (phase === "waiting") {
+    if (!input.online) {
+      return state(
+        "Offline — waiting for network",
+        "pending",
+        true,
+        "Offline, waiting for the network to reconnect",
+      );
+    }
+    return state(
+      input.secondsLeft > 0
+        ? `Reconnecting in ${input.secondsLeft}s`
+        : "Reconnecting…",
+      "pending",
+      true,
+      "Connection lost, retrying",
+    );
+  }
+  if (phase === "exhausted") return state("Connection lost", "down", true);
+  if (status === "closed") {
+    return state(
+      input.closeCode === 1000 ? "Session ended" : "Disconnected",
+      "down",
+      true,
+    );
+  }
+  return state("Connection lost", "down", true);
+}
+
+function state(
+  label: string,
+  tone: ConnectionTone,
+  blocking: boolean,
+  announcement = label,
+): ConnectionState {
+  return { label, announcement, tone, blocking };
+}

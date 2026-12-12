@@ -6,10 +6,13 @@ import { createPinia, setActivePinia } from "pinia";
 import PrimeVue from "primevue/config";
 import Dialog from "primevue/dialog";
 import { installFetch } from "@/test/fetchMock";
+import { useConnectionStatusStore } from "@/stores/connectionStatus";
 import { primeVuePassthrough } from "@/primevue/preset";
 import { cleanupConnection } from "@/stores/connectionCleanup";
 import { useStreamChannelsStore } from "@/stores/streamChannels";
 import { useStream } from "@/composables/useStream";
+import { useTerminalGridStore } from "./terminal/gridState";
+import { useTerminalPreferences } from "./terminal/preferences";
 
 const mockSearch = vi.hoisted(() => ({
   instances: [] as Array<{
@@ -21,6 +24,15 @@ const mockSearch = vi.hoisted(() => ({
 }));
 const mockTerminal = vi.hoisted(() => ({
   options: [] as Array<Record<string, unknown>>,
+  keyHandlers: [] as Array<(e: KeyboardEvent) => boolean>,
+  writes: [] as string[],
+  failOpen: false,
+  disposed: 0,
+  clearedSelections: 0,
+  instances: [] as Array<{
+    unicode: { activeVersion: string };
+    addons: unknown[];
+  }>,
 }));
 
 vi.mock("@xterm/xterm", () => ({
@@ -28,17 +40,53 @@ vi.mock("@xterm/xterm", () => ({
     cols = 80;
     rows = 24;
     options = {};
+    textarea: HTMLTextAreaElement | undefined;
+    unicode = { activeVersion: "6" };
+    addons: unknown[] = [];
     constructor(options: Record<string, unknown>) {
       this.options = options;
       mockTerminal.options.push(options);
+      mockTerminal.instances.push(this);
     }
-    open() {}
-    write() {}
-    onData() {}
-    loadAddon() {}
+    open(parent: HTMLElement) {
+      if (mockTerminal.failOpen) {
+        mockTerminal.failOpen = false;
+        throw new Error("no rendering context");
+      }
+      this.textarea = document.createElement("textarea");
+      parent.appendChild(this.textarea);
+    }
+    write(data: string, cb?: () => void) {
+      mockTerminal.writes.push(data);
+      cb?.();
+    }
+    onData() {
+      return { dispose() {} };
+    }
+    onResize() {
+      return { dispose() {} };
+    }
+    onSelectionChange() {
+      return { dispose() {} };
+    }
+    getSelection() {
+      return "";
+    }
+    loadAddon(addon: unknown) {
+      this.addons.push(addon);
+    }
     focus() {}
-    dispose() {}
-    attachCustomKeyEventHandler() {}
+    clear() {}
+    clearSelection() {
+      mockTerminal.clearedSelections += 1;
+    }
+    reset() {}
+    dispose() {
+      mockTerminal.disposed += 1;
+    }
+    attachCustomKeyEventHandler(fn: (e: KeyboardEvent) => boolean) {
+      mockTerminal.keyHandlers.push(fn);
+    }
   },
 }));
 vi.mock("@xterm/xterm/css/xterm.css", () => ({}));
@@ -60,6 +108,7 @@ vi.mock("@xterm/addon-search", () => ({
   },
 }));
 vi.mock("@xterm/addon-web-links", () => ({ WebLinksAddon: class {} }));
+vi.mock("@xterm/addon-unicode11", () => ({ Unicode11Addon: class {} }));
 vi.mock("@xterm/addon-webgl", () => ({
   WebglAddon: class {
     onContextLoss() {}
@@ -301,6 +350,11 @@ beforeEach(() => {
   mockNoVnc.instances = [];
   mockSearch.instances = [];
   mockTerminal.options = [];
+  mockTerminal.instances = [];
+  mockTerminal.keyHandlers = [];
+  mockTerminal.writes = [];
+  mockTerminal.failOpen = false;
+  mockTerminal.disposed = 0;
 });
 afterEach(() => {
   useStreamChannelsStore().closeForConnection("c1");
@@ -1275,6 +1329,50 @@ describe("streaming stub panels", () => {
     w.unmount();
   });
 
+  it("keeps running terminals mounted when the grid splits and closes", async () => {
+    const w = mount(TerminalGridPanel, {
+      props: { ...props, config: { maxPanes: 3 } },
+    });
+    await flushPromises();
+    expect(mockTerminal.options).toHaveLength(1);
+
+    const splitRight = w.get('button[aria-label="Split active pane right"]');
+    await splitRight.trigger("click");
+    await flushPromises();
+    await w.get('button[aria-label="Split active pane down"]').trigger("click");
+    await flushPromises();
+    expect(mockTerminal.options).toHaveLength(3);
+    expect(w.findAll("[data-terminal-grid-pane] .xterm-host")).toHaveLength(3);
+
+    await w.get('button[aria-label="Close active pane"]').trigger("click");
+    await flushPromises();
+    expect(mockTerminal.options).toHaveLength(3);
+    expect(w.findAll("[data-terminal-grid-pane] .xterm-host")).toHaveLength(2);
+    w.unmount();
+  });
+
+  it("restores grid panes and re-attaches their channels after a remount", async () => {
+    const first = mount(TerminalGridPanel, {
+      props: { ...props, config: { maxPanes: 3 } },
+    });
+    await flushPromises();
+    await first
+      .get('button[aria-label="Split active pane right"]')
+      .trigger("click");
+    await flushPromises();
+    expect(streamSockets()).toHaveLength(2);
+    first.unmount();
+
+    const second = mount(TerminalGridPanel, {
+      props: { ...props, config: { maxPanes: 3 } },
+    });
+    await flushPromises();
+    expect(second.findAll("[data-terminal-grid-pane]")).toHaveLength(2);
+    expect(streamSockets()).toHaveLength(2);
+    expect(streamSockets().some((ws) => ws.closed)).toBe(false);
+    second.unmount();
+  });
+
   it("shows one terminal and disables split controls when terminal recording is mandatory", async () => {
     const w = mount(TerminalGridPanel, {
       props: {
@@ -1335,6 +1433,7 @@ describe("streaming stub panels", () => {
         .attributes("data-terminal-grid-split"),
     ).toBe("horizontal");
     w.unmount();
+    useTerminalGridStore().reset();
 
     const tall = mount(TerminalGridPanel, {
       props: { ...props, config: { maxPanes: 3 } },
@@ -1396,6 +1495,7 @@ describe("streaming stub panels", () => {
         .map((panel) => panel.attributes("data-terminal-grid-panel-size")),
     ).toEqual(["33.3333", "33.3333", "33.3334"]);
     horizontal.unmount();
+    useTerminalGridStore().reset();
 
     const vertical = mount(TerminalGridPanel, {
       props: { ...props, config: { maxPanes: 4 } },
@@ -1577,6 +1677,109 @@ describe("streaming stub panels", () => {
     w.unmount();
   });
 
+  it("stays connecting during a forced reconnect despite an old connection failure", async () => {
+    const ticketResolvers: ((ticket: string) => void)[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = typeof input === "string" ? input : input.toString();
+        if (url.includes("/tickets")) {
+          const ticket = await new Promise<string>((resolve) =>
+            ticketResolvers.push(resolve),
+          );
+          return new Response(JSON.stringify({ ticket }), {
+            status: 201,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        return new Response(JSON.stringify({}), {
+          headers: { "Content-Type": "application/json" },
+        });
+      }),
+    );
+    const Host = defineComponent({
+      setup() {
+        const stream = useStream("c1", props.source, {});
+        return { reconnect: stream.reconnect, status: stream.status };
+      },
+      template:
+        '<button type="button" @click="reconnect">{{ status }}</button>',
+    });
+    const w = mount(Host, { global: { plugins: [pinia] } });
+    await nextTick();
+    ticketResolvers[0]("t1");
+    await flushPromises();
+    useConnectionStatusStore().failed("c1", "earlier dial failure");
+
+    await w.get("button").trigger("click");
+    await nextTick();
+    expect(w.get("button").text()).toBe("connecting");
+    ticketResolvers[1]("t2");
+    await flushPromises();
+    w.unmount();
+  });
+
+  it("reports the HTTP status of a refused ticket", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify({ error: "forbidden" }), {
+            status: 403,
+            headers: { "Content-Type": "application/json" },
+          }),
+      ),
+    );
+    const Host = defineComponent({
+      setup() {
+        const stream = useStream("c1", props.source, {});
+        return { status: stream.status, failure: stream.failureStatus };
+      },
+      template: "<p>{{ status }} {{ failure }}</p>",
+    });
+    const w = mount(Host, { global: { plugins: [pinia] } });
+    await flushPromises();
+    expect(w.get("p").text()).toBe("error 403");
+    w.unmount();
+  });
+
+  it("opens no socket when unmounted before its ticket arrives", async () => {
+    const ticketResolvers: ((ticket: string) => void)[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = typeof input === "string" ? input : input.toString();
+        if (url.includes("/tickets")) {
+          const ticket = await new Promise<string>((resolve) =>
+            ticketResolvers.push(resolve),
+          );
+          return new Response(JSON.stringify({ ticket }), {
+            status: 201,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        return new Response(JSON.stringify({}), {
+          headers: { "Content-Type": "application/json" },
+        });
+      }),
+    );
+    const Host = defineComponent({
+      setup() {
+        const stream = useStream("c1", props.source, {});
+        return { status: stream.status };
+      },
+      template: "<p>{{ status }}</p>",
+    });
+    const w = mount(Host, { global: { plugins: [pinia] } });
+    await nextTick();
+    expect(ticketResolvers).toHaveLength(1);
+    w.unmount();
+
+    ticketResolvers[0]("late");
+    await flushPromises();
+    expect(streamSockets()).toHaveLength(0);
+  });
+
   it("ignores a stale pending ticket when reconnect is forced", async () => {
     const ticketResolvers: ((ticket: string) => void)[] = [];
     vi.stubGlobal(
@@ -1712,6 +1915,163 @@ describe("streaming stub panels", () => {
     w.unmount();
   });
 
+  it("disposes a terminal whose mount throws and offers Retry", async () => {
+    mockTerminal.failOpen = true;
+    const w = mount(TerminalPanel, { props });
+    await flushPromises();
+    expect(w.text()).toContain("The terminal failed to load.");
+    expect(mockTerminal.disposed).toBe(1);
+    w.unmount();
+  });
+
+  it("does not create a terminal when unmounted while the engine loads", async () => {
+    const w = mount(TerminalPanel, { props });
+    w.unmount();
+    await flushPromises();
+    expect(mockTerminal.options).toHaveLength(0);
+  });
+
+  it("drops frames that arrive after the panel unmounts", async () => {
+    const w = mount(TerminalPanel, { props });
+    await flushPromises();
+    const socket = streamSockets()[0];
+    socket.emit("open");
+    socket.emit("message", { data: "before" });
+    w.unmount();
+    socket.emit("message", { data: "after" });
+    expect(mockTerminal.writes).toContain("before");
+    expect(mockTerminal.writes).not.toContain("after");
+  });
+
+  it("offers Reconnect when the channel is closed under a mounted panel", async () => {
+    const w = mount(TerminalPanel, { props });
+    await flushPromises();
+    streamSockets()[0].emit("open");
+    await flushPromises();
+    useStreamChannelsStore().closeForConnection("c1");
+    await flushPromises();
+    expect(w.get('[data-test="terminal-status"]').text()).toBe("Disconnected");
+    await w
+      .get('[data-test="terminal-connection-notice"] button')
+      .trigger("click");
+    await flushPromises();
+    expect(streamSockets()).toHaveLength(2);
+    w.unmount();
+  });
+
+  it("keeps the browser's own context menu and hides Paste on plain-HTTP pages", async () => {
+    vi.stubGlobal("isSecureContext", false);
+    try {
+      const w = mount(TerminalPanel, { props });
+      await flushPromises();
+      const menu = new MouseEvent("contextmenu", {
+        bubbles: true,
+        cancelable: true,
+      });
+      w.get(".xterm-host").element.dispatchEvent(menu);
+      expect(menu.defaultPrevented).toBe(false);
+      expect(w.find('[aria-label="Paste"]').exists()).toBe(false);
+      w.unmount();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("replaces the context menu with terminal actions on secure pages", async () => {
+    vi.stubGlobal("isSecureContext", true);
+    try {
+      const w = mount(TerminalPanel, { props });
+      await flushPromises();
+      const menu = new MouseEvent("contextmenu", {
+        bubbles: true,
+        cancelable: true,
+      });
+      w.get(".xterm-host").element.dispatchEvent(menu);
+      expect(menu.defaultPrevented).toBe(true);
+      w.unmount();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("keeps one polite live region and points screen reader users at the setting", async () => {
+    const w = mount(TerminalPanel, { props });
+    await flushPromises();
+    streamSockets()[0].emit("open");
+    await flushPromises();
+    useStreamChannelsStore().closeForConnection("c1");
+    await flushPromises();
+    expect(w.find('[data-test="terminal-connection-notice"]').exists()).toBe(
+      true,
+    );
+    expect(
+      w.findAll('[aria-live], [role="alert"], [role="status"]'),
+    ).toHaveLength(1);
+
+    const host = w.get('[role="application"]');
+    const hint = w.get(`#${host.attributes("aria-describedby")}`);
+    expect(hint.text()).toContain("Terminal settings");
+    w.unmount();
+  });
+
+  it("describes xterm's focused textarea with the screen reader hint", async () => {
+    const prefs = useTerminalPreferences();
+    const w = mount(TerminalPanel, { props, attachTo: document.body });
+    await flushPromises();
+    const input = w.get("textarea");
+    const hintId = input.attributes("aria-describedby");
+    expect(hintId).toBeTruthy();
+    expect(w.get(`#${hintId}`).text()).toContain("Terminal settings");
+
+    prefs.toggle("screenReaderMode");
+    await flushPromises();
+    expect(input.attributes("aria-describedby")).toBeUndefined();
+    prefs.toggle("screenReaderMode");
+    w.unmount();
+  });
+
+  it("leaves Ctrl+F to the shell and opens search on Ctrl+Shift+F", async () => {
+    const w = mount(TerminalPanel, {
+      props: { ...props, config: { search: true } },
+    });
+    await flushPromises();
+    const handler = mockTerminal.keyHandlers.at(-1)!;
+    const key = (init: KeyboardEventInit) =>
+      new KeyboardEvent("keydown", { code: "KeyF", key: "f", ...init });
+
+    expect(handler(key({ ctrlKey: true }))).toBe(true);
+    await flushPromises();
+    expect(w.find('[aria-label="Find in terminal"]').exists()).toBe(false);
+
+    expect(handler(key({ ctrlKey: true, shiftKey: true }))).toBe(false);
+    await flushPromises();
+    expect(w.find('[aria-label="Find in terminal"]').exists()).toBe(true);
+    w.unmount();
+  });
+
+  it("moves keyboard focus out of the terminal to its toolbar on Ctrl+Shift+L", async () => {
+    const w = mount(TerminalPanel, {
+      props: { ...props, config: { search: true } },
+      attachTo: document.body,
+    });
+    await flushPromises();
+    const handler = mockTerminal.keyHandlers.at(-1)!;
+    const consumed = !handler(
+      new KeyboardEvent("keydown", {
+        code: "KeyL",
+        key: "L",
+        ctrlKey: true,
+        shiftKey: true,
+      }),
+    );
+    await flushPromises();
+    expect(consumed).toBe(true);
+    const toolbar = w.get('[role="toolbar"][aria-label="Terminal"]');
+    expect(toolbar.element.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement?.tagName).toBe("BUTTON");
+    w.unmount();
+  });
+
   it("shows zoom and search controls only when the manifest enables them", async () => {
     const plain = mount(TerminalPanel, { props });
     await flushPromises();
@@ -1723,13 +2083,11 @@ describe("streaming stub panels", () => {
       props: { ...props, config: { zoom: true, search: true } },
     });
     await flushPromises();
-    // Controls start collapsed behind the chevron; expand to reveal them.
-    expect(w.find('[aria-label="Zoom in"]').exists()).toBe(false);
-    await w.find('[aria-label="Show terminal controls"]').trigger("click");
     expect(w.find('[aria-label="Zoom in"]').exists()).toBe(true);
     expect(w.find('[aria-label="Search terminal"]').exists()).toBe(true);
 
     await w.find('[aria-label="Search terminal"]').trigger("click");
+    await flushPromises();
     expect(w.find('[aria-label="Find in terminal"]').exists()).toBe(true);
     w.unmount();
   });
@@ -1743,7 +2101,6 @@ describe("streaming stub panels", () => {
       allowProposedApi: true,
     });
 
-    await w.find('[aria-label="Show terminal controls"]').trigger("click");
     await w.find('[aria-label="Search terminal"]').trigger("click");
     await flushPromises();
     await w.get('[aria-label="Find in terminal"]').setValue("nginx");
@@ -1773,7 +2130,6 @@ describe("streaming stub panels", () => {
     await flushPromises();
     expect(mockSearch.instances).toHaveLength(1);
 
-    await w.find('[aria-label="Show terminal controls"]').trigger("click");
     await w.find('[aria-label="Search terminal"]').trigger("click");
     await flushPromises();
     await w.get('[aria-label="Find in terminal"]').setValue("docker");
@@ -1781,6 +2137,107 @@ describe("streaming stub panels", () => {
     expect(mockSearch.instances[0].findNext).toHaveBeenCalledWith(
       "docker",
       expect.objectContaining({ incremental: true }),
+    );
+    w.unmount();
+  });
+
+  it("shows an opening notice only when the first connect is slow", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const w = mount(TerminalPanel, { props });
+      await flushPromises();
+      const notice = () => w.find('[data-test="terminal-opening"]');
+      vi.advanceTimersByTime(300);
+      await nextTick();
+      expect(notice().exists()).toBe(false);
+
+      vi.advanceTimersByTime(300);
+      await nextTick();
+      expect(notice().text()).toContain("Opening session");
+
+      streamSockets()[0].emit("open");
+      await flushPromises();
+      await vi.waitFor(() => expect(notice().exists()).toBe(false));
+      w.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("measures emoji and CJK with Unicode 11 widths", async () => {
+    const w = mount(TerminalPanel, { props });
+    await flushPromises();
+    const terminal = mockTerminal.instances.at(-1)!;
+    const { Unicode11Addon } = await import("@xterm/addon-unicode11");
+    expect(terminal.addons.some((a) => a instanceof Unicode11Addon)).toBe(true);
+    expect(terminal.unicode.activeVersion).toBe("11");
+    w.unmount();
+  });
+
+  it("applies cursor and scrollback preferences to open terminals", async () => {
+    const prefs = useTerminalPreferences();
+    const w = mount(TerminalPanel, { props });
+    await flushPromises();
+    const options = mockTerminal.options.at(-1)!;
+    expect(options).toMatchObject({
+      cursorStyle: "block",
+      cursorBlink: true,
+      scrollback: 10_000,
+    });
+
+    prefs.update({
+      cursorStyle: "bar",
+      cursorBlink: false,
+      scrollback: 50_000,
+    });
+    await flushPromises();
+    expect(options).toMatchObject({
+      cursorStyle: "bar",
+      cursorBlink: false,
+      scrollback: 50_000,
+    });
+    prefs.reset();
+    w.unmount();
+  });
+
+  it("searches by whole word or regex and flags an invalid pattern", async () => {
+    const w = mount(TerminalPanel, {
+      props: { ...props, config: { search: true } },
+    });
+    await flushPromises();
+    await w.find('[aria-label="Search terminal"]').trigger("click");
+    await flushPromises();
+    const search = mockSearch.instances[0];
+
+    await w.get('button[aria-label="Match whole word"]').trigger("click");
+    await w.get('[aria-label="Find in terminal"]').setValue("err");
+    expect(search.findNext).toHaveBeenLastCalledWith(
+      "err",
+      expect.objectContaining({ wholeWord: true, regex: false }),
+    );
+    expect(
+      w.get('button[aria-label="Match whole word"]').attributes("aria-pressed"),
+    ).toBe("true");
+
+    await w.get('button[aria-label="Use regular expression"]').trigger("click");
+    const cleared = mockTerminal.clearedSelections;
+    await w.get('[aria-label="Find in terminal"]').setValue("err(or");
+    expect(mockTerminal.clearedSelections).toBeGreaterThan(cleared);
+    expect(search.findNext).not.toHaveBeenCalledWith(
+      "err(or",
+      expect.anything(),
+    );
+    expect(w.get('[data-test="terminal-search-count"]').text()).toBe(
+      "Invalid pattern",
+    );
+    expect(
+      w.get('[aria-label="Find in terminal"]').attributes("aria-invalid"),
+    ).toBe("true");
+
+    await w.get('[aria-label="Find in terminal"]').setValue("err(or)?");
+    expect(search.findNext).toHaveBeenLastCalledWith(
+      "err(or)?",
+      expect.objectContaining({ wholeWord: true, regex: true }),
     );
     w.unmount();
   });

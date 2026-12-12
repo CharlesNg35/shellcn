@@ -3,7 +3,6 @@ package dockerengine
 import (
 	"context"
 	"fmt"
-	"io"
 
 	cerrdefs "github.com/containerd/errdefs"
 	"github.com/moby/moby/api/types/container"
@@ -42,26 +41,11 @@ func EngineShellStream(rc *plugin.RequestContext, client plugin.ClientStream) er
 	}
 	defer func() { _ = ch.Close() }()
 
-	errc := make(chan error, 2)
-	go func() {
-		_, err := io.Copy(client, ch)
-		errc <- err
-	}()
-	go func() {
-		errc <- plugin.CopyTerminalInput(ch, client)
-	}()
-	select {
-	case <-client.Context().Done():
-		return nil
-	case err := <-errc:
-		if err == io.EOF {
-			return nil
-		}
-		if err != nil {
-			termshell.WriteExecError(client, err)
-		}
+	if err := plugin.ServeTerminal(client, ch); err != nil {
+		termshell.WriteExecError(client, err)
 		return err
 	}
+	return nil
 }
 
 func (s *Session) ensureEngineShellContainer(ctx context.Context) (string, error) {

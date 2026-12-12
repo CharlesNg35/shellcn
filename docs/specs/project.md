@@ -631,6 +631,28 @@ stream/health UI, so "disconnected" is never reasonless.
   as idle. `Handle.OpenChannel` wraps plugin channels to enforce limits and
   preserve optional capabilities (`ResizableChannel`, `ServerInitChannel`) that
   terminal/desktop handlers discover by type assertion.
+- **Text stream framing:** terminal, log, query and other text streams ride
+  WebSocket text frames, which browsers reject (and close the socket on) when a
+  frame is not valid UTF-8. The core writer holds back a rune split across upstream
+  reads until the next write and replaces genuinely invalid bytes with U+FFFD, so
+  plugins can copy raw PTY/pipe bytes. Binary protocols (RFB) negotiate the
+  `binary` subprotocol instead.
+- **Terminal wire protocol:** browser→server frames are keystrokes, except a frame
+  that starts with `0x00` and carries JSON control: `resize` (`cols`, `rows`,
+  `theme`; clamped to 1..1000), `pause` and `resume`. The panel sends `pause` when
+  xterm has more than ~512 KiB of unparsed output and `resume` once it drains, and
+  `plugin.ServeTerminal`/`plugin.TerminalBridge` stop reading the upstream while
+  paused, so a flood back-pressures the PTY instead of the browser heap. Control
+  frames are applied the moment they are read; keystrokes go to the upstream
+  through a separate writer with a bounded queue, and resizes run on their own
+  goroutine with only the latest size kept. An upstream that echoes input
+  therefore cannot block a `resume` behind a keystroke. When the queue holds 4 MiB
+  the bridge stops reading the socket, so a large paste is back-pressured to the
+  upstream's pace; it first lifts any pause ("input wins"), because an echoing
+  upstream could not drain the queue while its output is held.
+  Terminal handlers should use these helpers rather than hand-rolled copy loops.
+  The panel never pauses before its terminal is attached, and a stream that ends
+  mid-rune is flushed as U+FFFD.
 - **Concurrency:** plugin structs are stateless singletons; all mutable
   per-connection state lives in the `Session`, and lazily-opened sub-clients (SFTP
   over an existing SSH client) are mutex-guarded.

@@ -41,39 +41,12 @@ export function main(page: Page): Locator {
   return page.getByRole("main");
 }
 
-export function terminal(page: Page): Locator {
-  return page.getByRole("application", { name: "Terminal session" });
-}
-
-// Early keystrokes can be lost before the shell draws its prompt.
-export async function waitForPrompt(page: Page): Promise<void> {
-  await expect(
-    terminal(page)
-      .getByRole("listitem")
-      .filter({ hasText: /\$\s*$/ })
-      .first(),
-  ).toBeVisible({ timeout: 30_000 });
-}
-
-export async function typeInTerminal(page: Page, line: string): Promise<void> {
-  await terminal(page).click();
-  await page.keyboard.type(line);
-  await page.keyboard.press("Enter");
-}
-
-// Matches through terminal search, so the echoed command line (with its
-// unexpanded arithmetic) can't satisfy it.
-export async function terminalShows(page: Page, text: string): Promise<void> {
-  const find = page.getByLabel("Find in terminal");
-  if (!(await find.isVisible().catch(() => false))) {
-    await page.getByRole("button", { name: "Show terminal controls" }).click();
-    await page.getByRole("button", { name: "Search terminal" }).click();
-  }
-  await find.fill(text);
-  await expect(page.getByText(/^[1-9]\d*\/\d+$/)).toBeVisible({
-    timeout: 20_000,
-  });
-}
+export {
+  expectShellPrints as terminalShows,
+  terminal,
+  typeInTerminal,
+  waitConnected as waitForPrompt,
+} from "./terminal-helpers";
 
 function treeItem(page: Page, name: string): Locator {
   return main(page).getByRole("treeitem", { name, exact: true }).first();

@@ -95,10 +95,12 @@ type execFactory func(command []string) (remotecommand.Executor, error)
 func streamExecCommands(client plugin.ClientStream, newExec execFactory, commands [][]string, tty bool, cols, rows int) error {
 	stdinR, stdinW := io.Pipe()
 	sizes := &termSizeQueue{ch: make(chan remotecommand.TerminalSize, 4)}
-	if cols > 0 && rows > 0 {
+	if cols, rows, ok := (plugin.TerminalControl{Type: plugin.TerminalControlResize, Cols: cols, Rows: rows}).Size(); ok {
 		sizes.push(cols, rows)
 	}
-	go pipeTerminalInput(client, stdinW, sizes)
+	bridge := plugin.NewTerminalBridge(client, sizes.push)
+	go func() { _ = stdinW.CloseWithError(bridge.CopyInput(stdinW)) }()
+	out := &lockedWriter{w: bridge.Output()}
 
 	var lastErr error
 	for i, command := range commands {
@@ -107,7 +109,7 @@ func streamExecCommands(client plugin.ClientStream, newExec execFactory, command
 			termshell.WriteExecError(client, err)
 			return err
 		}
-		err = runExec(client.Context(), client, exec, tty, stdinR, sizes)
+		err = runExec(client.Context(), out, exec, tty, stdinR, sizes)
 		if err == nil || errors.Is(err, io.EOF) {
 			return nil
 		}
@@ -124,8 +126,7 @@ func streamExecCommands(client plugin.ClientStream, newExec execFactory, command
 	return lastErr
 }
 
-func runExec(ctx context.Context, client plugin.ClientStream, exec remotecommand.Executor, tty bool, stdin io.Reader, sizes *termSizeQueue) error {
-	out := &lockedWriter{w: client}
+func runExec(ctx context.Context, out io.Writer, exec remotecommand.Executor, tty bool, stdin io.Reader, sizes *termSizeQueue) error {
 	opts := remotecommand.StreamOptions{Stdin: stdin, Stdout: out, Tty: tty, TerminalSizeQueue: sizes}
 	if !tty {
 		opts.Stderr = out
@@ -175,28 +176,6 @@ func (s *Session) executorFor(ns, pod string, opts *corev1.PodExecOptions, spdyO
 	return remotecommand.NewFallbackExecutor(wsExec, spdyExec, httpstream.IsUpgradeFailure)
 }
 
-// pipeTerminalInput demultiplexes the client stream: a frame led by a 0 byte is
-// a control message (resize); everything else is stdin.
-func pipeTerminalInput(client plugin.ClientStream, stdin *io.PipeWriter, sizes *termSizeQueue) {
-	buf := make([]byte, 32<<10)
-	for {
-		n, err := client.Read(buf)
-		if n > 0 {
-			frame := buf[:n]
-			if frame[0] == 0 {
-				sizes.control(frame[1:])
-			} else if _, werr := stdin.Write(frame); werr != nil {
-				_ = stdin.CloseWithError(werr)
-				return
-			}
-		}
-		if err != nil {
-			_ = stdin.CloseWithError(err)
-			return
-		}
-	}
-}
-
 type lockedWriter struct {
 	mu sync.Mutex
 	w  io.Writer
@@ -220,15 +199,19 @@ func (q *termSizeQueue) Next() *remotecommand.TerminalSize {
 	return &s
 }
 
+// push queues a size the caller has already clamped. When the queue is full the
+// oldest pending size is dropped, so the PTY always converges on the newest one.
 func (q *termSizeQueue) push(cols, rows int) {
-	select {
-	case q.ch <- remotecommand.TerminalSize{Width: uint16(cols), Height: uint16(rows)}:
-	default:
-	}
-}
-
-func (q *termSizeQueue) control(frame []byte) {
-	if cols, rows, ok := plugin.ParseResizeControl(frame); ok {
-		q.push(cols, rows)
+	size := remotecommand.TerminalSize{Width: uint16(cols), Height: uint16(rows)}
+	for {
+		select {
+		case q.ch <- size:
+			return
+		default:
+		}
+		select {
+		case <-q.ch:
+		default:
+		}
 	}
 }

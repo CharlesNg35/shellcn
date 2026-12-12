@@ -478,80 +478,14 @@ func terminalStream(rc *plugin.RequestContext, client plugin.ClientStream) error
 	}
 	sr := scopedRedisForDB(s, db, true)
 	defer sr.Close()
-	prompt := redisPrompt(sr.database)
-	if err := writeTerminal(client, "\r\nRedis console\r\n"+prompt); err != nil {
-		return err
-	}
-	var line strings.Builder
-	buf := make([]byte, 4096)
-	for {
-		n, err := client.Read(buf)
-		if n > 0 {
-			if len(buf[:n]) > 0 && buf[0] == 0 {
-				continue
-			}
-			for _, b := range buf[:n] {
-				switch b {
-				case '\r', '\n':
-					command := strings.TrimSpace(line.String())
-					line.Reset()
-					if err := writeTerminal(client, "\r\n"); err != nil {
-						return err
-					}
-					if strings.EqualFold(command, "exit") || strings.EqualFold(command, "quit") {
-						return writeTerminal(client, "Bye.\r\n")
-					}
-					if command != "" {
-						result, err := executeCommand(client.Context(), sr.session, sr.client, sqldb.QueryRequest{Query: command})
-						rc.Audit(commandAuditResult(err), commandAuditParams(command, result, err), err)
-						if err != nil {
-							if err := writeTerminal(client, terminalError(err)); err != nil {
-								return err
-							}
-						} else if err := writeTerminal(client, formatTerminalResult(result)); err != nil {
-							return err
-						}
-					}
-					if err := writeTerminal(client, prompt); err != nil {
-						return err
-					}
-				case 3:
-					line.Reset()
-					if err := writeTerminal(client, "^C\r\n"+prompt); err != nil {
-						return err
-					}
-				case 4:
-					return writeTerminal(client, "\r\nBye.\r\n")
-				case 12:
-					if err := writeTerminal(client, "\x1b[2J\x1b[H"+prompt+line.String()); err != nil {
-						return err
-					}
-				case 8, 127:
-					if line.Len() > 0 {
-						current := line.String()
-						line.Reset()
-						line.WriteString(current[:len(current)-1])
-						if err := writeTerminal(client, "\b \b"); err != nil {
-							return err
-						}
-					}
-				default:
-					if b >= 0x20 && b != 0x7f {
-						line.WriteByte(b)
-						if _, err := client.Write([]byte{b}); err != nil {
-							return err
-						}
-					}
-				}
-			}
-		}
+	return runConsole(client, "\nRedis console\n", redisPrompt(sr.database), func(command string) string {
+		result, err := executeCommand(client.Context(), sr.session, sr.client, sqldb.QueryRequest{Query: command})
+		rc.Audit(commandAuditResult(err), commandAuditParams(command, result, err), err)
 		if err != nil {
-			if client.Context().Err() != nil || errors.Is(err, io.EOF) {
-				return nil
-			}
-			return err
+			return terminalError(err)
 		}
-	}
+		return formatTerminalResult(result)
+	})
 }
 
 func monitorStream(rc *plugin.RequestContext, client plugin.ClientStream) error {
@@ -800,11 +734,6 @@ func parseCommand(input string) ([]string, error) {
 
 func redisPrompt(database int) string {
 	return fmt.Sprintf("redis:%d> ", database)
-}
-
-func writeTerminal(w io.Writer, text string) error {
-	_, err := io.WriteString(w, text)
-	return err
 }
 
 func terminalError(err error) string {

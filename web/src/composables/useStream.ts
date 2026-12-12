@@ -1,4 +1,5 @@
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { ApiError } from "../api/client";
 import {
   channelKey,
   prepareStream,
@@ -47,6 +48,10 @@ export function useStream(
   let attachedTo: unknown;
   let connectGeneration = 0;
   let disposed = false;
+
+  const connecting = ref(false);
+  // HTTP status of a refused ticket, so callers can tell "forbidden" from "down".
+  const failureStatus = ref<number | undefined>(undefined);
 
   const error = computed(
     () =>
@@ -98,10 +103,14 @@ export function useStream(
     const generation = ++connectGeneration;
     const run = connectOnce(force, generation);
     pendingConnect = run;
+    connecting.value = true;
     try {
       await run;
     } finally {
-      if (pendingConnect === run) pendingConnect = null;
+      if (pendingConnect === run) {
+        pendingConnect = null;
+        connecting.value = false;
+      }
     }
   }
 
@@ -112,6 +121,7 @@ export function useStream(
     }
     try {
       localError.value = null;
+      failureStatus.value = undefined;
       const target = scopedKey(channelKey(connectionId, source, ctx));
       if (!force && store.isLive(target)) {
         attach(target);
@@ -129,7 +139,9 @@ export function useStream(
       else store.ensure(handleKey, factory, channelOptions);
       attach(handleKey);
     } catch (e) {
-      if (!disposed) localError.value = (e as Error).message;
+      if (disposed) return;
+      localError.value = (e as Error).message;
+      failureStatus.value = e instanceof ApiError ? e.status : undefined;
     }
   }
 
@@ -143,13 +155,15 @@ export function useStream(
     detach();
   });
 
-  const status = computed<ChannelStatus>(() =>
-    key.value
-      ? (store.status(key.value) ?? "connecting")
-      : error.value
-        ? "error"
-        : "connecting",
-  );
+  // A key whose channel was closed underneath us (scope change, session close)
+  // has no status any more: that is a closed stream, not a pending one. While a
+  // connect is in flight there is no key yet, and an old connection failure must
+  // not read as this attempt failing.
+  const status = computed<ChannelStatus>(() => {
+    if (key.value) return store.status(key.value) ?? "closed";
+    if (connecting.value) return "connecting";
+    return error.value ? "error" : "connecting";
+  });
 
   function send(data: string): boolean {
     return key.value ? store.send(key.value, data) : false;
@@ -159,5 +173,9 @@ export function useStream(
     return connect(true);
   }
 
-  return { status, error, send, reconnect, active };
+  const closeCode = computed(() =>
+    key.value ? store.closeCode(key.value) : undefined,
+  );
+
+  return { status, error, closeCode, failureStatus, send, reconnect, active };
 }

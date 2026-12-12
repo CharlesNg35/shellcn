@@ -708,13 +708,10 @@ func (s *Server) serveStream(w http.ResponseWriter, r *http.Request, res resolve
 
 	streamCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	// noVNC streams raw RFB bytes over the negotiated "binary" subprotocol;
-	// terminal/log/query streams stay on text frames.
-	msgType := websocket.MessageText
-	if c.Subprotocol() == "binary" {
-		msgType = websocket.MessageBinary
-	}
-	conn := newActiveConn(websocket.NetConn(streamCtx, c, msgType))
+	wire := streamWire(c.Subprotocol(), func(typ websocket.MessageType) net.Conn {
+		return websocket.NetConn(streamCtx, c, typ)
+	})
+	conn := newActiveConn(wire)
 	if keepAlive := s.streamKeepAlivePolicy(res); keepAlive.enabled {
 		if keepAlive.controlReader {
 			go discardWebSocketReads(streamCtx, c, cancel)
@@ -733,11 +730,24 @@ func (s *Server) serveStream(w http.ResponseWriter, r *http.Request, res resolve
 			s.auditEventParams(ctx, res, models.AuditResult(result), params, err)
 		}).
 		WithProxyPrefix(connProxyPrefix(res.conn.ID))
-	if err := res.route.Stream(rc, client); err != nil {
-		_ = c.Close(websocket.StatusInternalError, streamCloseReason(err))
-		return
+	code, reason := streamEndStatus(res.route.Stream(rc, client), s.shuttingDown.Load())
+	flushStreamWire(wire)
+	_ = c.Close(code, reason)
+}
+
+// streamEndStatus picks the close frame for a finished stream handler. During
+// shutdown upstream sessions are torn down under the handlers, so their errors
+// are a side effect of the restart and the client is told the server is going
+// away (a retryable close) instead.
+func streamEndStatus(err error, shuttingDown bool) (websocket.StatusCode, string) {
+	switch {
+	case shuttingDown:
+		return websocket.StatusGoingAway, "The server is restarting."
+	case err != nil:
+		return websocket.StatusInternalError, streamCloseReason(err)
+	default:
+		return websocket.StatusNormalClosure, ""
 	}
-	_ = c.Close(websocket.StatusNormalClosure, "")
 }
 
 type streamKeepAlivePolicy struct {

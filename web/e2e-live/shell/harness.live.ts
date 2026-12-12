@@ -68,8 +68,8 @@ test("harness: a dropped target network surfaces and recovers", async ({
   disconnectNetwork("ssh");
   try {
     const lost = main(page)
-      .getByRole("alert")
-      .filter({ hasText: /^(Disconnected|Connection lost)$/ });
+      .locator('[data-test="terminal-status"]')
+      .filter({ hasText: /^(Disconnected|Connection lost|Reconnecting)/ });
     const connectAgain = main(page).getByRole("button", {
       name: "Connect",
       exact: true,
