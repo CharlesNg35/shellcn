@@ -71,7 +71,7 @@ func (s *Session) HealthCheck(ctx context.Context) error {
 }
 
 func (s *Session) Close() error {
-	s.requests.Cancel("")
+	s.requests.Close()
 	return s.db.Close()
 }
 

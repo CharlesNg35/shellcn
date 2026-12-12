@@ -110,11 +110,15 @@ func queryStream(rc *plugin.RequestContext, client plugin.ClientStream) error {
 // transactions, USE and session variables persist between runs and never leak
 // into the shared pool.
 type queryConn struct {
-	db     *sql.DB
-	conn   *sql.Conn
-	id     int64
-	admin  *sql.DB
-	broken bool
+	db        *sql.DB
+	conn      *sql.Conn
+	id        int64
+	connector driver.Connector
+	broken    bool
+	// killMu serialises KILL QUERY with the end of a statement, so a kill
+	// can never land on the next statement of this connection.
+	killMu  sync.Mutex
+	running bool
 }
 
 func (s *Session) openQueryConn(ctx context.Context, database string) (*queryConn, error) {
@@ -140,7 +144,7 @@ func (s *Session) openQueryConn(ctx context.Context, database string) (*queryCon
 		_ = db.Close()
 		return nil, mysqlErr(err)
 	}
-	c := &queryConn{db: db, conn: conn, admin: s.db}
+	c := &queryConn{db: db, conn: conn, connector: connector}
 	setup := []string{}
 	if s.opts.ReadOnly {
 		setup = append(setup, "SET SESSION TRANSACTION READ ONLY")
@@ -158,17 +162,38 @@ func (s *Session) openQueryConn(ctx context.Context, database string) (*queryCon
 	return c, nil
 }
 
-func (c *queryConn) Broken() bool { return c.broken }
+func (c *queryConn) Broken() bool {
+	c.killMu.Lock()
+	defer c.killMu.Unlock()
+	return c.broken
+}
 
 func (c *queryConn) Close() error {
 	_ = c.conn.Close()
 	return c.db.Close()
 }
 
+// kill stops the running statement from a short-lived side connection made
+// with the same credentials, so it works even after the session's pool closed.
+// A broken connection is never killed: its thread id may belong to someone
+// else by now.
 func (c *queryConn) kill() {
+	c.killMu.Lock()
+	defer c.killMu.Unlock()
+	if !c.running || c.broken {
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), cancelGracePeriod)
 	defer cancel()
-	_, _ = c.admin.ExecContext(ctx, "KILL QUERY "+strconv.FormatInt(c.id, 10))
+	admin := sql.OpenDB(c.connector)
+	defer admin.Close()
+	_, _ = admin.ExecContext(ctx, "KILL QUERY "+strconv.FormatInt(c.id, 10))
+}
+
+func (c *queryConn) setRunning(running bool) {
+	c.killMu.Lock()
+	c.running = running
+	c.killMu.Unlock()
 }
 
 // Run always uses the query path: whether a statement returns rows is decided
@@ -192,8 +217,9 @@ func (c *queryConn) Run(ctx context.Context, statement string, limit int) (sqldb
 		case <-done:
 		}
 	}()
+	c.setRunning(true)
 	defer close(done)
-
+	defer c.setRunning(false)
 	rows, err := c.conn.QueryContext(context.WithoutCancel(ctx), statement)
 	if err != nil {
 		return sqldb.StatementResult{}, c.fail(err)
@@ -250,7 +276,9 @@ func (c *queryConn) Run(ctx context.Context, statement string, limit int) (sqldb
 
 func (c *queryConn) fail(err error) error {
 	if errors.Is(err, driver.ErrBadConn) || errors.Is(err, mysqldriver.ErrInvalidConn) {
+		c.killMu.Lock()
 		c.broken = true
+		c.killMu.Unlock()
 	}
 	return mysqlErr(err)
 }

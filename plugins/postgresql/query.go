@@ -116,6 +116,22 @@ func (s *Session) openQueryConn(ctx context.Context, database string) (*queryCon
 
 func (c *queryConn) Broken() bool { return c.conn.IsClosed() }
 
+// BeginReadOnly opens the read-only transaction a read-only request runs in;
+// inside it transaction_read_only cannot be switched off.
+func (c *queryConn) BeginReadOnly(ctx context.Context) error {
+	if _, err := c.conn.Exec(ctx, "BEGIN TRANSACTION READ ONLY"); err != nil {
+		return pgErr(err)
+	}
+	return nil
+}
+
+func (c *queryConn) EndReadOnly() error {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_, err := c.conn.Exec(ctx, "ROLLBACK")
+	return err
+}
+
 func (c *queryConn) Close() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
