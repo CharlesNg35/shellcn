@@ -57,6 +57,7 @@ const props = withDefaults(
       recordingDisabledReason?: string | null;
       autofocus?: boolean;
       paneCommands?: boolean;
+      broadcasting?: boolean;
     }
   >(),
   {
@@ -65,6 +66,7 @@ const props = withDefaults(
     recordingDisabledReason: null,
     autofocus: true,
     paneCommands: false,
+    broadcasting: false,
   },
 );
 const emit = defineEmits<{
@@ -431,6 +433,7 @@ defineExpose({ focus: () => term.value?.focus() });
       :can-paste="clipboard.canRead.value"
       :columns="columns"
       :pane-commands="paneCommands"
+      :broadcasting="broadcasting"
       @command="runCommand"
       @reconnect="onReconnect"
     >

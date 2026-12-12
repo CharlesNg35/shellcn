@@ -18,6 +18,7 @@ const props = defineProps<{
   canPaste: boolean;
   columns?: number;
   paneCommands?: boolean;
+  broadcasting?: boolean;
 }>();
 const emit = defineEmits<{
   command: [command: TerminalCommand];
@@ -72,6 +73,18 @@ function tip(label: string, command?: TerminalCommand) {
       <span class="sr-only" role="status" aria-live="polite">{{
         state.announcement
       }}</span>
+      <span
+        v-if="broadcasting"
+        class="flex shrink-0 items-center gap-1 rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 dark:bg-amber-900/40 dark:text-amber-200"
+        data-test="terminal-broadcasting"
+      >
+        <AppIcon
+          :icon="{ type: 'lucide', value: 'radio-tower' }"
+          :size="12"
+          aria-hidden="true"
+        />
+        Broadcast
+      </span>
     </div>
     <Button
       v-if="state.tone !== 'ok'"

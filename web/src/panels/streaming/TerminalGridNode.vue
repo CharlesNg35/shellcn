@@ -18,7 +18,6 @@ const props = defineProps<{
   splitSizes: Record<string, number[]>;
   paneTitles: Record<string, string>;
   registerHost: (paneId: string, el: HTMLElement | null) => void;
-  broadcast?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -103,7 +102,6 @@ function hostRef(el: Element | ComponentPublicInstance | null): void {
         :split-sizes="splitSizes"
         :pane-titles="paneTitles"
         :register-host="registerHost"
-        :broadcast="broadcast"
         @focus="emit('focus', $event)"
         @resize="(splitId, sizes) => emit('resize', splitId, sizes)"
       />
@@ -123,9 +121,7 @@ function hostRef(el: Element | ComponentPublicInstance | null): void {
     :class="
       node.id === activePaneId
         ? 'ring-2 ring-primary-500'
-        : broadcast
-          ? 'ring-2 ring-amber-400 dark:ring-amber-500'
-          : 'ring-1 ring-surface-200 dark:ring-surface-800'
+        : 'ring-1 ring-surface-200 dark:ring-surface-800'
     "
     @focusin="emit('focus', node.id)"
     @pointerdown="emit('focus', node.id)"

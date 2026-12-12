@@ -502,7 +502,6 @@ watch(
         :split-sizes="splitSizes"
         :pane-titles="paneTitles"
         :register-host="registerHost"
-        :broadcast="broadcast"
         @focus="activePaneId = $event"
         @resize="onResize"
       />
@@ -522,6 +521,7 @@ watch(
             :stream-key-suffix="paneId"
             :autofocus="paneId === activePaneId"
             pane-commands
+            :broadcasting="broadcast"
             @pane-command="onPaneCommand"
             @input="onPaneInput(paneId, $event)"
             @stream-status-change="onPaneStatusChange(paneId, $event)"

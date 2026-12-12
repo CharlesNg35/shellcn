@@ -1440,6 +1440,7 @@ describe("streaming stub panels", () => {
     await toggle.trigger("click");
     expect(toggle.attributes("aria-pressed")).toBe("true");
     expect(w.text()).toContain("Broadcasting to 2 panes");
+    expect(w.findAll('[data-test="terminal-broadcasting"]')).toHaveLength(2);
     typeInFirst("ls\r");
     expect(typed(first)).toEqual(["a", "ls\r"]);
     expect(typed(second)).toEqual(["ls\r"]);
