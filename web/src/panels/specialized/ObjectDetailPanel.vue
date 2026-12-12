@@ -3,6 +3,7 @@ import { usePanelActive } from "@/composables/panelLifecycle";
 import { computed, onUnmounted, ref, watch } from "vue";
 import Panel from "primevue/panel";
 import Button from "primevue/button";
+import Message from "primevue/message";
 import { fetchDoc, resolveParams } from "@/api/dataSource";
 import type {
   ObjectDetailField,
@@ -144,8 +145,20 @@ async function reveal(field: ObjectDetailField): Promise<void> {
 
 async function copy(field: ObjectDetailField): Promise<void> {
   const value = formatValue(valueFor(record(), field), field.type);
-  if (!navigator.clipboard || value === "—") return;
-  await navigator.clipboard.writeText(value);
+  const label = field.label ?? humanize(field.key);
+  if (value === "—") return;
+  try {
+    if (!navigator.clipboard) throw new Error("Clipboard unavailable");
+    await navigator.clipboard.writeText(value);
+  } catch (err) {
+    toast.add({
+      severity: "error",
+      summary: `Could not copy ${label}`,
+      detail: err instanceof Error ? err.message : String(err),
+      life: 4000,
+    });
+    return;
+  }
   copiedKey.value = field.key;
   clearCopiedTimer();
   copiedTimer = window.setTimeout(() => {
@@ -194,12 +207,12 @@ onUnmounted(clearCopiedTimer);
       />
     </div>
 
-    <div
-      v-if="deleted"
-      class="border-b border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200"
-    >
+    <Message v-if="deleted" severity="warn" class="m-3 mb-0">
       This resource no longer exists on the server.
-    </div>
+    </Message>
+    <span class="sr-only" aria-live="polite">{{
+      copiedKey ? "Copied to clipboard" : ""
+    }}</span>
 
     <div class="min-h-0 flex-1">
       <SkeletonList v-if="showInitialLoader" />

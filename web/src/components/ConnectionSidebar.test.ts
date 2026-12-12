@@ -200,6 +200,9 @@ describe("ConnectionSidebar", () => {
     );
     expect(connectionButton.attributes("title")).toBe("Prod DB");
     expect(connectionButton.attributes("aria-label")).toBe("Open Prod DB");
+    const statusId = connectionButton.attributes("aria-describedby")!;
+    expect(wrapper.get(`[id="${statusId}"]`).classes()).toContain("sr-only");
+    expect(wrapper.get(`[id="${statusId}"]`).text()).not.toBe("");
     expect(
       wrapper.get('[data-connection-id="c-prod"] button span').classes(),
     ).toEqual(expect.arrayContaining(["block", "max-w-full", "truncate"]));
@@ -217,6 +220,12 @@ describe("ConnectionSidebar", () => {
     const folderButton = wrapper.get('[data-folder-id="f1"] > div button');
     expect(folderButton.attributes("title")).toBe("Production");
     expect(folderButton.attributes("aria-label")).toBe("Collapse Production");
+    expect(folderButton.attributes("aria-expanded")).toBe("true");
+    expect(
+      wrapper
+        .get(`[id="${folderButton.attributes("aria-controls")}"]`)
+        .attributes("role"),
+    ).toBe("group");
     expect(wrapper.get('[data-folder-id="f1"] > div').classes()).toContain(
       "connection-sidebar-drag-item",
     );
