@@ -1,0 +1,76 @@
+import { execFileSync } from "node:child_process";
+import type { Page } from "@playwright/test";
+import { expect, main } from "../smoke";
+
+export async function openFolder(page: Page, name: string): Promise<void> {
+  await main(page)
+    .getByRole("button", { name: `Open ${name}`, exact: true })
+    .click();
+  await expect(
+    main(page).getByRole("navigation").getByText(name, { exact: true }),
+  ).toBeVisible();
+}
+
+export async function newFolder(page: Page, name: string): Promise<void> {
+  await main(page).getByRole("button", { name: "New folder" }).click();
+  const dialog = page.getByRole("dialog", { name: "New Folder" });
+  await dialog.getByRole("textbox").fill(name);
+  await dialog.getByRole("button", { name: "Create" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(
+    main(page).getByRole("button", { name: `Open ${name}`, exact: true }),
+  ).toBeVisible();
+}
+
+export async function uploadText(
+  page: Page,
+  name: string,
+  body: string,
+): Promise<void> {
+  await main(page)
+    .locator('input[type="file"]')
+    .setInputFiles({ name, mimeType: "text/plain", buffer: Buffer.from(body) });
+}
+
+export async function setSelected(
+  page: Page,
+  name: string,
+  checked: boolean,
+): Promise<void> {
+  await main(page)
+    .getByRole("checkbox", { name: `Select ${name}`, exact: true })
+    .setChecked(checked);
+}
+
+export async function selectionAction(
+  page: Page,
+  label: string,
+): Promise<void> {
+  await main(page)
+    .getByRole("region", { name: "Selection actions" })
+    .getByRole("button", { name: label, exact: true })
+    .click();
+}
+
+function python(script: string, ...args: string[]): string {
+  return execFileSync("python3", ["-I", "-c", script, ...args]).toString();
+}
+
+// Fails on a corrupt archive, so a truncated download cannot pass as a zip.
+export function zipEntries(file: string): string[] {
+  return python(
+    "import sys, zipfile; z = zipfile.ZipFile(sys.argv[1]); assert z.testzip() is None; print('\\n'.join(z.namelist()))",
+    file,
+  )
+    .trim()
+    .split("\n")
+    .sort();
+}
+
+export function zipText(file: string, entry: string): string {
+  return python(
+    "import sys, zipfile; sys.stdout.write(zipfile.ZipFile(sys.argv[1]).read(sys.argv[2]).decode())",
+    file,
+    entry,
+  );
+}
