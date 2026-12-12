@@ -63,8 +63,8 @@ test: test-web test-e2e ensure-web-dist
 	@cd $(SDK_DIR) && go test -race ./...
 
 test-web:
-	@echo "Running frontend unit tests..."
-	@cd $(WEB_DIR) && pnpm test:unit
+	@echo "Running frontend type-check and unit tests..."
+	@cd $(WEB_DIR) && pnpm type-check && pnpm test:unit
 
 test-e2e:
 	@echo "Running frontend e2e tests..."
