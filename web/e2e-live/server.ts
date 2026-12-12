@@ -45,8 +45,8 @@ export function parseMetrics(text: string): Record<string, number> {
   return out;
 }
 
-// The server exposes no Go runtime metrics, so process health comes from
-// /proc (RSS, OS threads, fds) plus the app gauges on /metrics.
+// Process health comes from /proc (RSS, OS threads, fds) plus /metrics (app
+// gauges and Go runtime collectors such as go_goroutines).
 export async function probeServer(): Promise<ServerProbe> {
   const pid = serverPid();
   const status = procStatus(pid);

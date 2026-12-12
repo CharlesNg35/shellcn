@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
-import { live } from "./env";
-import { createConnection, expect, test, uniqueName } from "./fixtures";
+import { createLiveConnection } from "./connections";
+import { expect, test } from "./fixtures";
 import {
   activateWorkbenchTab,
   clickTreeItem,
@@ -14,12 +14,11 @@ import {
   trackWebSockets,
 } from "./lifecycle-helpers";
 
-const slot = process.env.LIVE_SLOT ?? "0";
-const pgA = uniqueName("life-pg-a");
-const pgB = uniqueName("life-pg-b");
-const my = uniqueName("life-my");
-const sshA = uniqueName("life-ssh-a");
-const sshB = uniqueName("life-ssh-b");
+let pgA = "";
+let pgB = "";
+let my = "";
+let sshA = "";
+let sshB = "";
 
 const PG_TABS = [
   "customers",
@@ -46,32 +45,11 @@ const MYSQL_TABS = [
 
 test.beforeAll(async ({ browser }) => {
   const page = await browser.newPage();
-  const { postgres, mysql, ssh } = live.targets;
-  for (const name of [pgA, pgB]) {
-    await createConnection(page, "PostgreSQL", name, {
-      host: postgres.host,
-      port: postgres.port,
-      database: postgres.database,
-      username: postgres.user,
-      password: postgres.password,
-    });
-  }
-  await createConnection(page, "MySQL / MariaDB", my, {
-    host: mysql.host,
-    port: mysql.port,
-    database: mysql.database,
-    username: mysql.user,
-    password: mysql.password,
-  });
-  for (const name of [sshA, sshB]) {
-    await createConnection(page, "SSH", name, {
-      host: ssh.host,
-      port: ssh.port,
-      user: ssh.user,
-      host_key_verification: { select: "Do not verify (unsafe)" },
-      password: ssh.password,
-    });
-  }
+  pgA = (await createLiveConnection(page, "postgresql")).name;
+  pgB = (await createLiveConnection(page, "postgresql")).name;
+  my = (await createLiveConnection(page, "mysql")).name;
+  sshA = (await createLiveConnection(page, "ssh")).name;
+  sshB = (await createLiveConnection(page, "ssh")).name;
   await page.close();
 });
 
@@ -121,7 +99,7 @@ test("closing 30+ live terminal and SQL tabs returns browser and server to basel
   const baseline = {
     browser: sockets.live(),
     server: await serverStats(request),
-    ssh: sshSessionsOnTarget(slot),
+    ssh: sshSessionsOnTarget(),
     heap: await heapUsedAfterGC(page),
   };
 
@@ -151,7 +129,7 @@ test("closing 30+ live terminal and SQL tabs returns browser and server to basel
     .poll(async () => (await serverStats(request)).ws, { timeout: 20_000 })
     .toBe(baseline.server.ws + opened);
   await expect
-    .poll(() => sshSessionsOnTarget(slot), { timeout: 20_000 })
+    .poll(() => sshSessionsOnTarget(), { timeout: 20_000 })
     .toBeGreaterThanOrEqual(baseline.ssh + 2);
 
   for (const name of [pgA, pgB, my]) {
@@ -173,7 +151,7 @@ test("closing 30+ live terminal and SQL tabs returns browser and server to basel
     .poll(async () => (await serverStats(request)).ws, { timeout: 20_000 })
     .toBe(baseline.server.ws);
   await expect
-    .poll(() => sshSessionsOnTarget(slot), { timeout: 20_000 })
+    .poll(() => sshSessionsOnTarget(), { timeout: 20_000 })
     .toBe(baseline.ssh);
   await expect
     .poll(async () => (await serverStats(request)).goroutines, {

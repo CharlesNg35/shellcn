@@ -1,6 +1,8 @@
-import { execFileSync } from "node:child_process";
 import type { APIRequestContext, Locator, Page } from "@playwright/test";
+import { docker, targetContainer } from "./docker";
 import { expect } from "./fixtures";
+import { measureHeap } from "./heap";
+import { parseMetrics } from "./server";
 
 export interface SocketTracker {
   live(): number;
@@ -32,43 +34,27 @@ export interface ServerStats {
 export async function serverStats(
   request: APIRequestContext,
 ): Promise<ServerStats> {
-  const body = await (await request.get("/metrics")).text();
-  const read = (name: string) => {
-    const m = body.match(new RegExp(`^${name} (\\d+(?:\\.\\d+)?)`, "m"));
-    if (!m) throw new Error(`metric ${name} missing`);
-    return Number(m[1]);
-  };
+  const metrics = parseMetrics(await (await request.get("/metrics")).text());
   return {
-    ws: read("shellcn_ws_connections"),
-    goroutines: read("go_goroutines"),
+    ws: metrics.shellcn_ws_connections ?? Number.NaN,
+    goroutines: metrics.go_goroutines ?? Number.NaN,
   };
 }
 
 export async function heapUsedAfterGC(page: Page): Promise<number> {
-  const cdp = await page.context().newCDPSession(page);
-  for (let i = 0; i < 3; i += 1) {
-    await cdp.send("HeapProfiler.collectGarbage");
-  }
-  const usage = (await cdp.send("Runtime.getHeapUsage")) as {
-    usedSize: number;
-  };
-  await cdp.detach();
-  return usage.usedSize;
+  return (await measureHeap(page)).usedBytes;
 }
 
-export function sshSessionsOnTarget(slot: string): number {
-  const out = execFileSync(
-    "docker",
-    [
+export function sshSessionsOnTarget(): number {
+  return Number(
+    docker(
       "exec",
-      `shellcn-live-${slot}-ssh-1`,
+      targetContainer("ssh"),
       "sh",
       "-c",
       "ps -eo args | grep -c '^sshd.*tester' || true",
-    ],
-    { encoding: "utf8" },
+    ),
   );
-  return Number(out.trim());
 }
 
 export async function openWorkspace(page: Page, name: string): Promise<void> {
