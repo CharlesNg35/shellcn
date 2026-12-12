@@ -122,3 +122,17 @@ func (f sftpFS) Chmod(_ context.Context, p string, mode fs.FileMode) error {
 func (f sftpFS) Symlink(_ context.Context, target, link string) error {
 	return f.c.Symlink(target, link)
 }
+
+func (f sftpFS) Owner(info os.FileInfo) (int, int, bool) {
+	stat, ok := info.Sys().(*sftp.FileStat)
+	if !ok {
+		return 0, 0, false
+	}
+	return int(stat.UID), int(stat.GID), true
+}
+
+func (f sftpFS) Chown(_ context.Context, p string, uid, gid int) error {
+	return f.c.Chown(p, uid, gid)
+}
+
+var _ filesystem.Chowner = sftpFS{}

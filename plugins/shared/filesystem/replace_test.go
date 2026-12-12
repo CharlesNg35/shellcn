@@ -98,6 +98,54 @@ func (m *modeFS) Rename(ctx context.Context, from, to string) error {
 	return nil
 }
 
+// ownerFS records owners like a server where the session may not hand a
+// file to another user.
+type ownerFS struct {
+	*modeFS
+	owners  map[string][2]int
+	canGive bool
+	renamed []string
+}
+
+func (o *ownerFS) Filesystem() (Client, error) { return o, nil }
+
+func (o *ownerFS) Owner(info os.FileInfo) (int, int, bool) {
+	owner, ok := o.owners["/"+info.Name()]
+	return owner[0], owner[1], ok
+}
+
+func (o *ownerFS) Chown(_ context.Context, p string, uid, gid int) error {
+	if !o.canGive {
+		return os.ErrPermission
+	}
+	o.owners[p] = [2]int{uid, gid}
+	return nil
+}
+
+func (o *ownerFS) Rename(ctx context.Context, from, to string) error {
+	o.renamed = append(o.renamed, from+"->"+to)
+	if err := o.modeFS.Rename(ctx, from, to); err != nil {
+		return err
+	}
+	o.owners[to] = o.owners[from]
+	delete(o.owners, from)
+	return nil
+}
+
+func TestReplacingKeepsTheOwner(t *testing.T) {
+	for _, canGive := range []bool{true, false} {
+		o := &ownerFS{modeFS: &modeFS{memFS: newMemFS(), modes: map[string]fs.FileMode{}}, owners: map[string][2]int{"/app.conf": {999, 999}}, canGive: canGive}
+		o.files["/app.conf"] = []byte("old")
+		if err := uploadFile(t, o, "/", "app.conf", "new", true); err != nil {
+			t.Fatal(err)
+		}
+		if string(o.files["/app.conf"]) != "new" || o.owners["/app.conf"] != [2]int{999, 999} {
+			t.Fatalf("canGive=%v: content %q owner %v, want the new content owned by 999:999", canGive, o.files["/app.conf"], o.owners["/app.conf"])
+		}
+		noTempFiles(t, o.files)
+	}
+}
+
 func TestReplacingKeepsTheFilePermissions(t *testing.T) {
 	m := &modeFS{memFS: newMemFS(), modes: map[string]fs.FileMode{"/run.sh": 0o755}}
 	m.files["/run.sh"] = []byte("old")

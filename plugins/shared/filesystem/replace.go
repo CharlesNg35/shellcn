@@ -49,9 +49,50 @@ func putFile(ctx context.Context, c Client, dst string, existing os.FileInfo, wr
 		return err
 	}
 	keepMode(ctx, c, tmp, existing)
+	if !keepOwner(ctx, c, tmp, existing) {
+		err := copyInPlace(ctx, c, tmp, dst)
+		_ = c.Remove(ctx, tmp, false)
+		return err
+	}
 	if err := replaceEntry(ctx, c, tmp, dst); err != nil {
 		_ = c.Remove(ctx, tmp, false)
 		return err
+	}
+	return nil
+}
+
+// Chowner is implemented by backends whose files have owners. Replacing a file
+// must keep its owner, or a service may no longer read its own config.
+type Chowner interface {
+	Owner(info os.FileInfo) (uid, gid int, ok bool)
+	Chown(ctx context.Context, p string, uid, gid int) error
+}
+
+// keepOwner gives the replacement the original's owner and reports whether
+// it could.
+func keepOwner(ctx context.Context, c Client, p string, existing os.FileInfo) bool {
+	ch, ok := c.(Chowner)
+	if !ok || isLink(existing) || !existing.Mode().IsRegular() {
+		return true
+	}
+	uid, gid, known := ch.Owner(existing)
+	if !known {
+		return true
+	}
+	return ch.Chown(ctx, p, uid, gid) == nil
+}
+
+// copyInPlace writes the finished temporary copy over dst itself. The file
+// keeps its owner and inode; the content is already complete, so only a
+// connection lost during this copy can leave it partial.
+func copyInPlace(ctx context.Context, c Client, tmp, dst string) error {
+	src, err := c.Open(ctx, tmp)
+	if err != nil {
+		return mapClientError(c, err)
+	}
+	defer func() { _ = src.Close() }()
+	if err := c.Write(ctx, dst, src); err != nil {
+		return mapClientError(c, err)
 	}
 	return nil
 }
