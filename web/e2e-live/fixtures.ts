@@ -37,7 +37,8 @@ export type FieldValue =
   | string
   | number
   | { select: string }
-  | { toggle: boolean };
+  | { toggle: boolean }
+  | { probe: { label: string; confirm: string } };
 
 export async function fieldControl(
   scope: Locator,
@@ -57,6 +58,16 @@ async function fillField(
   key: string,
   value: FieldValue,
 ): Promise<void> {
+  if (typeof value === "object" && "probe" in value) {
+    await scope
+      .locator(`[data-field-path="${key}"]`)
+      .getByRole("button", { name: value.probe.label })
+      .click();
+    const review = page.getByRole("dialog", { name: /^Review / });
+    await review.getByRole("button", { name: value.probe.confirm }).click();
+    await expect(review).toBeHidden();
+    return;
+  }
   const control = await fieldControl(scope, key);
   if (typeof value !== "object") {
     await control.fill(String(value));

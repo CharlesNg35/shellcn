@@ -18,6 +18,9 @@ import (
 // the full key when one was given and always the SHA256 fingerprint.
 func pinnedHostKey(raw string) (ssh.PublicKey, string, error) {
 	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil, "", fmt.Errorf("%w: ssh host key is required", plugin.ErrInvalidInput)
+	}
 	if strings.HasPrefix(raw, "SHA256:") {
 		return nil, raw, nil
 	}
@@ -36,9 +39,6 @@ func pinnedHostKey(raw string) (ssh.PublicKey, string, error) {
 }
 
 func hostKeyCallback(raw string) (ssh.HostKeyCallback, error) {
-	if strings.TrimSpace(raw) == "" {
-		return ssh.InsecureIgnoreHostKey(), nil
-	}
 	key, fingerprint, err := pinnedHostKey(raw)
 	if err != nil {
 		return nil, err

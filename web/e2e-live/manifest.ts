@@ -10,6 +10,7 @@ interface ManifestField {
   label: string;
   type: string;
   options?: ManifestOption[];
+  probe?: { label: string; confirmLabel?: string };
 }
 
 export interface PluginManifest {
@@ -62,4 +63,20 @@ export function optionLabel(
     throw new Error(`${manifest.name}.${key}: no option with value ${value}`);
   }
   return option.label;
+}
+
+// probeValue fills a field through its trust-on-first-use probe: fetch, then
+// confirm in the review dialog, exactly as a user pins a value.
+export function probeValue(
+  manifest: PluginManifest,
+  key: string,
+): { probe: { label: string; confirm: string } } {
+  const probe = manifestField(manifest, key).probe;
+  if (!probe) throw new Error(`${manifest.name}: field "${key}" has no probe`);
+  return {
+    probe: {
+      label: probe.label,
+      confirm: probe.confirmLabel ?? "Use this value",
+    },
+  };
 }

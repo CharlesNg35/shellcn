@@ -140,5 +140,8 @@ func (s *sshTestServer) handleSession(ch ssh.Channel, reqs <-chan *ssh.Request) 
 
 func (s *sshTestServer) config() map[string]any {
 	port, _ := strconv.Atoi(s.Port)
-	return map[string]any{"host": s.Host, "port": port, "user": "u", "auth": "password", "password": "p"}
+	return map[string]any{
+		"host": s.Host, "port": port, "user": "u", "auth": "password", "password": "p",
+		"host_key": ssh.FingerprintSHA256(s.PublicKey),
+	}
 }
