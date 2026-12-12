@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import Button from "primevue/button";
 import Dialog from "primevue/dialog";
 import { fetchDoc, runAction, watch as watchResource } from "@/api/dataSource";
+import { ApiError } from "@/api/client";
 import type { CodeEditorConfig, ResourceEvent } from "@/types/projection";
 import type { PanelProps } from "../core/types";
 import PanelError from "../shared/PanelError.vue";
@@ -37,6 +38,7 @@ const useFallback = ref(false);
 const saving = ref(false);
 const saveError = ref<string | null>(null);
 const saved = ref(false);
+const conflict = ref(false);
 const originalText = ref("");
 const showDiff = ref(false);
 const externalChanged = ref(false);
@@ -285,18 +287,46 @@ async function dryRun(): Promise<string | null> {
   }
 }
 
-async function save(): Promise<void> {
+// compareWithServer diffs the live object against the user's edits after a
+// conflicting save, without touching the editor content.
+async function compareWithServer(): Promise<void> {
+  if (!props.source) return;
+  syncTextFromEditor();
+  try {
+    const doc = await fetchDoc(props.connectionId, props.source, {
+      resource: props.resource,
+      record: props.record,
+    });
+    diffOriginal.value =
+      typeof doc === "string" ? doc : JSON.stringify(doc, null, 2);
+    diffModified.value = text.value;
+    diffOriginalLabel.value = "Server";
+    diffModifiedLabel.value = "Yours";
+    showDiff.value = true;
+  } catch (e) {
+    saveError.value = (e as Error).message;
+  }
+}
+
+async function reloadAfterConflict(): Promise<void> {
+  conflict.value = false;
+  saveError.value = null;
+  await load();
+}
+
+async function save(force = false): Promise<void> {
   const routeId = saveRouteId.value;
   if (!routeId) return;
   syncTextFromEditor();
   saving.value = true;
   saveError.value = null;
+  conflict.value = false;
   try {
     const result = await runAction(
       props.connectionId,
       routeId,
       { resource: props.resource, record: props.record },
-      saveBody(),
+      saveBody(force ? { force: true } : undefined),
       editorConfig.value?.saveParams ?? props.source?.params ?? {},
       editorConfig.value?.saveMethod ?? "PUT",
     );
@@ -328,7 +358,11 @@ async function save(): Promise<void> {
       saved.value = true;
     }
   } catch (e) {
-    saveError.value = (e as Error).message;
+    if (e instanceof ApiError && e.status === 409) {
+      conflict.value = true;
+    } else {
+      saveError.value = (e as Error).message;
+    }
   } finally {
     saving.value = false;
   }
@@ -417,7 +451,7 @@ onUnmounted(() => {
           class="shrink-0"
           :loading="saving"
           :disabled="saving || (requiresChange && !changed)"
-          @click="save"
+          @click="save()"
         />
       </div>
     </div>
@@ -443,6 +477,41 @@ onUnmounted(() => {
           size="small"
           label="Keep editing"
           @click="externalChanged = false"
+        />
+      </div>
+    </div>
+    <div
+      v-if="conflict"
+      role="alert"
+      data-test="save-conflict"
+      class="flex flex-wrap items-center justify-between gap-2 border-b border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200"
+    >
+      <span class="min-w-0"
+        >Not saved: this object changed on the server since you loaded it.</span
+      >
+      <div class="flex shrink-0 items-center gap-2">
+        <Button
+          v-if="source"
+          type="button"
+          severity="secondary"
+          size="small"
+          label="Compare"
+          @click="compareWithServer"
+        />
+        <Button
+          type="button"
+          severity="secondary"
+          size="small"
+          label="Reload"
+          @click="reloadAfterConflict"
+        />
+        <Button
+          type="button"
+          severity="danger"
+          size="small"
+          label="Overwrite"
+          :loading="saving"
+          @click="save(true)"
         />
       </div>
     </div>

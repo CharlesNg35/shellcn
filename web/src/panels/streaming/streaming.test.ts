@@ -1999,6 +1999,62 @@ describe("streaming stub panels", () => {
     w.unmount();
   });
 
+  it("offers reload, compare and overwrite when a save conflicts", async () => {
+    const posts: unknown[] = [];
+    vi.unstubAllGlobals();
+    vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+    let server = "name: theirs\n";
+    installFetch((_url, init) => {
+      if (init?.method === "POST") {
+        const body = JSON.parse(init.body as string);
+        posts.push(body);
+        if (!body.force) {
+          return { status: 409, body: { error: "conflict: changed" } };
+        }
+        return { body: { ok: true, content: body.content } };
+      }
+      return { body: server };
+    });
+    mockCodeMirror.value = "name: mine\n";
+    const w = mount(CodeEditorPanel, {
+      props: {
+        connectionId: "c1",
+        source: { routeId: "kubernetes.resource.yaml" },
+        config: {
+          language: "yaml",
+          saveRouteId: "kubernetes.resource.apply",
+          saveMethod: "POST",
+          refreshField: "content",
+        },
+      },
+    });
+    await flushPromises();
+    mockCodeMirror.onChange?.("name: mine\n");
+    await flushPromises();
+    server = "name: theirs-v2\n";
+    const button = (label: string) =>
+      w.findAll("button").find((b) => b.text().includes(label))!;
+    await button("Save").trigger("click");
+    await flushPromises();
+
+    const banner = w.find('[data-test="save-conflict"]');
+    expect(banner.exists()).toBe(true);
+    expect(banner.text()).toContain("changed on the server");
+
+    await button("Compare").trigger("click");
+    await flushPromises();
+    expect(JSON.stringify(mockCodeMirror.diffOptions)).toContain("theirs-v2");
+
+    await button("Overwrite").trigger("click");
+    await flushPromises();
+    expect(posts).toEqual([
+      { content: "name: mine\n" },
+      { content: "name: mine\n", force: true },
+    ]);
+    expect(w.find('[data-test="save-conflict"]').exists()).toBe(false);
+    w.unmount();
+  });
+
   it("emits close after a successful save when saveDismiss is set", async () => {
     vi.unstubAllGlobals();
     vi.stubGlobal("ResizeObserver", FakeResizeObserver);
