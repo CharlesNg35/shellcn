@@ -33,6 +33,7 @@ const titleField = computed(() => cfg.value.titleField ?? "title");
 const bodyField = computed(() => cfg.value.bodyField ?? "body");
 const severityField = computed(() => cfg.value.severityField ?? "severity");
 const iconField = computed(() => cfg.value.iconField ?? "icon");
+const resourceField = computed(() => cfg.value.resourceField ?? "");
 const emptyText = computed(() => cfg.value.emptyText ?? "No events.");
 const refreshMs = computed(() => cfg.value.refreshIntervalMs ?? 0);
 const hasWatch = computed(() => Boolean(cfg.value.watch));
@@ -77,12 +78,39 @@ function timeText(row: Row): string {
   return Number.isNaN(ts) ? value : new Date(ts).toLocaleString();
 }
 
+function resourceText(row: Row): string {
+  if (!resourceField.value) return "";
+  const value = row[resourceField.value];
+  if (value && typeof value === "object") {
+    const ref = value as {
+      kind?: unknown;
+      name?: unknown;
+      namespace?: unknown;
+    };
+    const name = [ref.namespace, ref.name].filter(Boolean).join("/");
+    return (
+      [ref.kind, name].filter(Boolean).join(" ") ||
+      text(row, resourceField.value)
+    );
+  }
+  return text(row, resourceField.value);
+}
+
+// A server id when there is one; otherwise every displayed field, so two
+// events in the same second with different bodies or objects stay distinct.
 function rowKey(row: Row): string {
   const ref = row.ref as { uid?: string } | undefined;
-  return (
-    ref?.uid ??
-    `${text(row, titleField.value)}|${text(row, timestampField.value)}`
-  );
+  const id = ref?.uid ?? row.uid ?? row.id;
+  if (typeof id === "string" || typeof id === "number") return String(id);
+  return [
+    timestampField.value,
+    titleField.value,
+    severityField.value,
+    bodyField.value,
+    resourceField.value,
+  ]
+    .map((field) => (field ? text(row, field) : ""))
+    .join("|");
 }
 
 const { apply: mergeEvent } = useLiveCollection({
@@ -127,11 +155,17 @@ vueWatch(
     props.resource?.uid,
     props.source?.routeId,
     JSON.stringify(props.source?.params ?? {}),
+    JSON.stringify(cfg.value.watch ?? null),
     JSON.stringify(props.record ?? {}),
   ],
   () => {
     reset();
     void load();
+    // A live watch is bound to the params it was opened with.
+    if (stopWatch) {
+      stopWatching();
+      startWatch();
+    }
   },
   { immediate: true },
 );
@@ -228,6 +262,13 @@ vueWatch(
                   >{{ text(item as Row, severityField) }}</span
                 >
               </div>
+              <p
+                v-if="resourceText(item as Row)"
+                class="mt-0.5 truncate font-mono text-xs text-surface-500 dark:text-surface-400"
+                data-test="timeline-resource"
+              >
+                {{ resourceText(item as Row) }}
+              </p>
               <p
                 v-if="text(item as Row, bodyField)"
                 class="mt-1 text-sm leading-relaxed wrap-break-word whitespace-pre-wrap text-surface-600 dark:text-surface-300"
