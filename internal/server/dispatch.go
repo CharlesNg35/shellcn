@@ -719,7 +719,7 @@ func (s *Server) serveStream(w http.ResponseWriter, r *http.Request, res resolve
 	handle, err := s.acquireSession(ctx, res)
 	if err != nil {
 		s.auditEvent(ctx, res, models.AuditError, err)
-		_ = c.Close(websocket.StatusInternalError, streamCloseReason(err))
+		_ = c.Close(streamFailureStatus(err), streamCloseReason(err))
 		return
 	}
 	releaseStream := handle.TrackStream()
@@ -769,10 +769,20 @@ func streamEndStatus(err error, shuttingDown bool) (websocket.StatusCode, string
 	case shuttingDown:
 		return websocket.StatusGoingAway, "The server is restarting."
 	case err != nil:
-		return websocket.StatusInternalError, streamCloseReason(err)
+		return streamFailureStatus(err), streamCloseReason(err)
 	default:
 		return websocket.StatusNormalClosure, ""
 	}
+}
+
+// streamFailureStatus closes a stream that failed for a client-side reason
+// with 4000 + its HTTP status (4400, 4403, 4404, ...), so viewers can tell a
+// failure that will repeat from one worth retrying (1011).
+func streamFailureStatus(err error) websocket.StatusCode {
+	if status := statusFor(cleanAgentError(err)); status >= 400 && status < 500 {
+		return websocket.StatusCode(4000 + status)
+	}
+	return websocket.StatusInternalError
 }
 
 // streamOutput frames log streams into whole lines; other kinds pass through.

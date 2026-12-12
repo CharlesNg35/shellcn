@@ -11,7 +11,7 @@ import (
 	"unicode/utf8"
 )
 
-type frameRecorder struct {
+type lineRecorder struct {
 	net.Conn
 	mu     sync.Mutex
 	frames []string
@@ -20,7 +20,7 @@ type frameRecorder struct {
 	closed bool
 }
 
-func (r *frameRecorder) Write(p []byte) (int, error) {
+func (r *lineRecorder) Write(p []byte) (int, error) {
 	if r.block != nil {
 		<-r.block
 	}
@@ -33,20 +33,20 @@ func (r *frameRecorder) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-func (r *frameRecorder) Close() error {
+func (r *lineRecorder) Close() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.closed = true
 	return nil
 }
 
-func (r *frameRecorder) snapshot() []string {
+func (r *lineRecorder) snapshot() []string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return append([]string(nil), r.frames...)
 }
 
-func testLineConn(rec *frameRecorder) *lineFrameConn {
+func testLineConn(rec *lineRecorder) *lineFrameConn {
 	c := newLineFrameConn(rec)
 	c.batchDelay = time.Hour
 	c.partialIdle = time.Hour
@@ -66,7 +66,7 @@ func assertWholeLineFrames(t *testing.T, frames []string) {
 }
 
 func TestLineFrameConnCarriesPartialLinesAndSplitRunes(t *testing.T) {
-	rec := &frameRecorder{}
+	rec := &lineRecorder{}
 	c := testLineConn(rec)
 	word := "héllo ✓ wörld\n"
 	b := []byte(word + word)
@@ -89,7 +89,7 @@ func TestLineFrameConnCarriesPartialLinesAndSplitRunes(t *testing.T) {
 }
 
 func TestLineFrameConnBatchesSmallWritesIntoFewFrames(t *testing.T) {
-	rec := &frameRecorder{}
+	rec := &lineRecorder{}
 	c := newLineFrameConn(rec)
 	c.batchDelay = 20 * time.Millisecond
 	for i := range 5000 {
@@ -110,7 +110,7 @@ func TestLineFrameConnBatchesSmallWritesIntoFewFrames(t *testing.T) {
 }
 
 func TestLineFrameConnFlushesAtBatchThreshold(t *testing.T) {
-	rec := &frameRecorder{}
+	rec := &lineRecorder{}
 	c := testLineConn(rec)
 	line := strings.Repeat("a", 1023) + "\n"
 	for range 64 {
@@ -132,7 +132,7 @@ func firstOr(frames []string) string {
 }
 
 func TestLineFrameConnFlushesPartialLineWhenIdle(t *testing.T) {
-	rec := &frameRecorder{}
+	rec := &lineRecorder{}
 	c := newLineFrameConn(rec)
 	c.partialIdle = 30 * time.Millisecond
 	if _, err := c.Write([]byte("Password: ")); err != nil {
@@ -149,7 +149,7 @@ func TestLineFrameConnFlushesPartialLineWhenIdle(t *testing.T) {
 }
 
 func TestLineFrameConnTruncatesOverlongLineAndContinues(t *testing.T) {
-	rec := &frameRecorder{}
+	rec := &lineRecorder{}
 	c := testLineConn(rec)
 	c.maxLine = 10
 	if _, err := c.Write([]byte("0123456789ABCDEF")); err != nil {
@@ -166,7 +166,7 @@ func TestLineFrameConnTruncatesOverlongLineAndContinues(t *testing.T) {
 }
 
 func TestLineFrameConnTruncationKeepsRunesWhole(t *testing.T) {
-	rec := &frameRecorder{}
+	rec := &lineRecorder{}
 	c := testLineConn(rec)
 	c.maxLine = 4
 	if _, err := c.Write([]byte("ab✓cd\n")); err != nil {
@@ -181,7 +181,7 @@ func TestLineFrameConnTruncationKeepsRunesWhole(t *testing.T) {
 }
 
 func TestLineFrameConnReplacesInvalidUTF8AndCRLF(t *testing.T) {
-	rec := &frameRecorder{}
+	rec := &lineRecorder{}
 	c := testLineConn(rec)
 	if _, err := c.Write([]byte("bad \xff\xfe byte\r\nok\n")); err != nil {
 		t.Fatal(err)
@@ -194,7 +194,7 @@ func TestLineFrameConnReplacesInvalidUTF8AndCRLF(t *testing.T) {
 
 func TestLineFrameConnReportsWriteErrorOnNextWrite(t *testing.T) {
 	boom := errors.New("socket gone")
-	rec := &frameRecorder{err: boom}
+	rec := &lineRecorder{err: boom}
 	c := newLineFrameConn(rec)
 	c.batchDelay = 5 * time.Millisecond
 	if _, err := c.Write([]byte("one\n")); err != nil {
@@ -217,7 +217,7 @@ func TestLineFrameConnReportsWriteErrorOnNextWrite(t *testing.T) {
 }
 
 func TestLineFrameConnBackpressureBlocksWriter(t *testing.T) {
-	rec := &frameRecorder{block: make(chan struct{})}
+	rec := &lineRecorder{block: make(chan struct{})}
 	c := testLineConn(rec)
 	c.batchBytes = 4
 	done := make(chan struct{})
@@ -239,7 +239,7 @@ func TestLineFrameConnBackpressureBlocksWriter(t *testing.T) {
 func TestLineFrameConnCloseFlushesAndStopsTimers(t *testing.T) {
 	before := runtime.NumGoroutine()
 	for range 50 {
-		rec := &frameRecorder{}
+		rec := &lineRecorder{}
 		c := newLineFrameConn(rec)
 		_, _ = c.Write([]byte("whole\npartial"))
 		if err := c.Close(); err != nil {

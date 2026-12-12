@@ -113,7 +113,7 @@ func (c *lineFrameConn) appendPartial(p []byte) {
 // trimSplitRune moves the bytes of a rune cut by the truncation point into the
 // dropped count, so the kept prefix stays valid UTF-8.
 func (c *lineFrameConn) trimSplitRune() {
-	cut := incompleteRuneTail(c.partial)
+	cut := incompleteRuneSuffix(c.partial)
 	c.dropped += cut
 	c.partial = c.partial[:len(c.partial)-cut]
 }
@@ -174,7 +174,7 @@ func (c *lineFrameConn) onIdleTimer() {
 	}
 	// A rune cut by the write boundary stays in the partial line, so neither
 	// half turns into U+FFFD.
-	cut := incompleteRuneTail(c.partial)
+	cut := incompleteRuneSuffix(c.partial)
 	if cut == len(c.partial) && c.dropped == 0 {
 		return
 	}
@@ -186,21 +186,6 @@ func (c *lineFrameConn) onIdleTimer() {
 		c.partial = append(c.partial, tail...)
 		c.partialSince = time.Now()
 	}
-}
-
-// incompleteRuneTail is how many trailing bytes of b start a UTF-8 rune that
-// has not been fully written yet.
-func incompleteRuneTail(b []byte) int {
-	for i := 1; i < utf8.UTFMax && i <= len(b); i++ {
-		if !utf8.RuneStart(b[len(b)-i]) {
-			continue
-		}
-		if utf8.FullRune(b[len(b)-i:]) {
-			return 0
-		}
-		return i
-	}
-	return 0
 }
 
 func (c *lineFrameConn) flushLocked() {

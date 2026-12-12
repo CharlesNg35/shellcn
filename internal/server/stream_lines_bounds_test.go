@@ -7,7 +7,7 @@ import (
 )
 
 func TestLineFrameConnSplitsOneLargeWriteIntoBoundedFrames(t *testing.T) {
-	rec := &frameRecorder{}
+	rec := &lineRecorder{}
 	c := testLineConn(rec)
 	line := strings.Repeat("a", 1023) + "\n"
 	if _, err := c.Write([]byte(strings.Repeat(line, 300))); err != nil {
@@ -27,7 +27,7 @@ func TestLineFrameConnSplitsOneLargeWriteIntoBoundedFrames(t *testing.T) {
 }
 
 func TestLineFrameConnFlushesAGrowingPartialLineByAge(t *testing.T) {
-	rec := &frameRecorder{}
+	rec := &lineRecorder{}
 	c := newLineFrameConn(rec)
 	c.partialIdle = 100 * time.Millisecond
 	c.partialMaxAge = 150 * time.Millisecond
@@ -46,7 +46,7 @@ func TestLineFrameConnFlushesAGrowingPartialLineByAge(t *testing.T) {
 }
 
 func TestLineFrameConnIdleFlushKeepsASplitRuneWhole(t *testing.T) {
-	rec := &frameRecorder{}
+	rec := &lineRecorder{}
 	c := newLineFrameConn(rec)
 	c.partialIdle = 30 * time.Millisecond
 	if _, err := c.Write([]byte("caf\xc3")); err != nil {
@@ -66,7 +66,7 @@ func TestLineFrameConnIdleFlushKeepsASplitRuneWhole(t *testing.T) {
 }
 
 func TestLineFrameConnKeepsTheLastCarriageReturnSegment(t *testing.T) {
-	rec := &frameRecorder{}
+	rec := &lineRecorder{}
 	c := testLineConn(rec)
 	if _, err := c.Write([]byte("\r10%\r50%\r100% done\r\nnext\n")); err != nil {
 		t.Fatal(err)

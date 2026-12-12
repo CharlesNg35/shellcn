@@ -273,6 +273,7 @@ func (internalPlugin) Manifest() plugin.Manifest {
 			{ID: "internal.metrics", Kind: plugin.StreamMetrics, RouteID: "internal.metrics"},
 			{ID: "internal.task", Kind: plugin.StreamTask, RouteID: "internal.task"},
 			{ID: "internal.logs", Kind: plugin.StreamLogs, RouteID: "internal.logs"},
+			{ID: "internal.badlogs", Kind: plugin.StreamLogs, RouteID: "internal.badlogs"},
 		},
 	}
 }
@@ -308,6 +309,12 @@ func (internalPlugin) Routes() []plugin.Route {
 		{
 			ID: "internal.logs", Method: plugin.MethodWS, Permission: "internal.read", Risk: plugin.RiskSafe, AuditEvent: "internal.logs",
 			Stream: followLogs,
+		},
+		{
+			ID: "internal.badlogs", Method: plugin.MethodWS, Permission: "internal.read", Risk: plugin.RiskSafe, AuditEvent: "internal.badlogs",
+			Stream: func(*plugin.RequestContext, plugin.ClientStream) error {
+				return fmt.Errorf("%w: since must be a duration or RFC3339 time", plugin.ErrInvalidInput)
+			},
 		},
 	}
 }
