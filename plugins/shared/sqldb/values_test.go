@@ -9,6 +9,21 @@ import (
 	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
+func TestDisplayValueKeepsFloat32Precision(t *testing.T) {
+	for _, tc := range []struct {
+		in   float32
+		want string
+	}{{0.1, "0.1"}, {3.14, "3.14"}, {-2.5e-7, "-2.5e-7"}} {
+		out, err := json.Marshal(DisplayValue("ratio", tc.in))
+		if err != nil || string(out) != tc.want {
+			t.Fatalf("float32 %v encoded as %s (%v), want %s", tc.in, out, err, tc.want)
+		}
+	}
+	if got := DisplayValue("ratio", float32(math.NaN())); got != "NaN" {
+		t.Fatalf("float32 NaN = %#v", got)
+	}
+}
+
 func TestDisplayValueKeepsIntegersExactForJavaScript(t *testing.T) {
 	cases := map[string]struct {
 		in   any
