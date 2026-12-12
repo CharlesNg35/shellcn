@@ -225,6 +225,16 @@ func TestValidateRejectsBadManifests(t *testing.T) {
 		{"kv write route must be write method", "invalid write method", func(m *plugin.Manifest, _ *[]plugin.Route) {
 			m.Tabs = []plugin.Panel{{Key: "kv", Label: "KV", Type: plugin.PanelKV, Source: &plugin.DataSource{RouteID: "x.list"}, Config: plugin.KVConfig{WriteRouteID: "x.list"}}}
 		}},
+		{"graph expand route must exist", "expandRouteId references unknown route", func(m *plugin.Manifest, _ *[]plugin.Route) {
+			m.Tabs = []plugin.Panel{{Key: "graph", Label: "Graph", Type: plugin.PanelGraph, Source: &plugin.DataSource{RouteID: "x.list"}, Config: plugin.GraphConfig{ExpandRouteID: "ghost"}}}
+		}},
+		{"graph expand route must be a read route", "invalid read method", func(m *plugin.Manifest, r *[]plugin.Route) {
+			*r = append(*r, plugin.Route{ID: "x.write", Method: plugin.MethodPost, Permission: "x.write", Risk: plugin.RiskWrite, Handle: noop})
+			m.Tabs = []plugin.Panel{{Key: "graph", Label: "Graph", Type: plugin.PanelGraph, Source: &plugin.DataSource{RouteID: "x.list"}, Config: plugin.GraphConfig{ExpandRouteID: "x.write"}}}
+		}},
+		{"graph layout must be supported", "layout \"radial\" is not supported", func(m *plugin.Manifest, _ *[]plugin.Route) {
+			m.Tabs = []plugin.Panel{{Key: "graph", Label: "Graph", Type: plugin.PanelGraph, Source: &plugin.DataSource{RouteID: "x.list"}, Config: plugin.GraphConfig{Layout: "radial"}}}
+		}},
 		{"http client execute route must be write method", "invalid write method", func(m *plugin.Manifest, _ *[]plugin.Route) {
 			m.Tabs = []plugin.Panel{{Key: "http", Label: "HTTP", Type: plugin.PanelHTTPClient, Source: &plugin.DataSource{RouteID: "x.list"}, Config: plugin.HTTPClientConfig{ExecuteRouteID: "x.list"}}}
 		}},
