@@ -1314,9 +1314,6 @@
     "remote_desktop": {
       "type": "object",
       "properties": {
-        "audio": {
-          "type": "boolean"
-        },
         "clipboard": {
           "type": "boolean"
         },

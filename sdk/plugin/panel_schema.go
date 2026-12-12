@@ -305,7 +305,6 @@ func PanelConfigSchemas() PanelConfigSchemaMap {
 			Properties: props(
 				prop("resize", boolProp()),
 				prop("clipboard", boolProp()),
-				prop("audio", boolProp()),
 				prop("repeaterID", stringProp()),
 			),
 		},

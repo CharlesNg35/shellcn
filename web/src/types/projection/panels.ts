@@ -316,7 +316,6 @@ export interface HTTPClientConfig {
 export interface RemoteDesktopPanelConfig {
   resize?: boolean;
   clipboard?: boolean;
-  audio?: boolean;
   repeaterID?: string;
 }
 

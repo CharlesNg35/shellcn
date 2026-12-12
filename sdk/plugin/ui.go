@@ -667,10 +667,13 @@ type HTTPClientConfig struct {
 	DefaultBody    string          `json:"defaultBody,omitempty"`
 }
 
+// RemoteDesktopConfig declares what a remote desktop stream supports. Resize:
+// the remote session follows the panel size (RFB SetDesktopSize). Clipboard:
+// the stream carries RFB cut text both ways; without it the toolbar still
+// pastes by typing the text as keystrokes.
 type RemoteDesktopConfig struct {
 	Resize     bool   `json:"resize,omitempty"`
 	Clipboard  bool   `json:"clipboard,omitempty"`
-	Audio      bool   `json:"audio,omitempty"`
 	RepeaterID string `json:"repeaterID,omitempty"`
 }
 
