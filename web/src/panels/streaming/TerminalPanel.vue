@@ -321,6 +321,18 @@ onMounted(() => {
     if (searchEnabled.value) void search.preload();
   });
 });
+// Focus sits on xterm's helper textarea, and screen readers announce the
+// focused element's description, not one on an ancestor.
+watch(
+  [term, screenReaderMode],
+  ([t, readerMode]) => {
+    const input = t?.textarea;
+    if (!input) return;
+    if (readerMode) input.removeAttribute("aria-describedby");
+    else input.setAttribute("aria-describedby", readerHintId);
+  },
+  { immediate: true },
+);
 watch(searchEnabled, (enabled) => {
   if (enabled) void search.preload();
   else if (search.open.value) closeSearch();

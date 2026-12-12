@@ -12,6 +12,7 @@ import { cleanupConnection } from "@/stores/connectionCleanup";
 import { useStreamChannelsStore } from "@/stores/streamChannels";
 import { useStream } from "@/composables/useStream";
 import { useTerminalGridStore } from "./terminal/gridState";
+import { useTerminalPreferences } from "./terminal/preferences";
 
 const mockSearch = vi.hoisted(() => ({
   instances: [] as Array<{
@@ -34,15 +35,18 @@ vi.mock("@xterm/xterm", () => ({
     cols = 80;
     rows = 24;
     options = {};
+    textarea: HTMLTextAreaElement | undefined;
     constructor(options: Record<string, unknown>) {
       this.options = options;
       mockTerminal.options.push(options);
     }
-    open() {
+    open(parent: HTMLElement) {
       if (mockTerminal.failOpen) {
         mockTerminal.failOpen = false;
         throw new Error("no rendering context");
       }
+      this.textarea = document.createElement("textarea");
+      parent.appendChild(this.textarea);
     }
     write(data: string, cb?: () => void) {
       mockTerminal.writes.push(data);
@@ -1992,6 +1996,22 @@ describe("streaming stub panels", () => {
     const host = w.get('[role="application"]');
     const hint = w.get(`#${host.attributes("aria-describedby")}`);
     expect(hint.text()).toContain("Terminal settings");
+    w.unmount();
+  });
+
+  it("describes xterm's focused textarea with the screen reader hint", async () => {
+    const prefs = useTerminalPreferences();
+    const w = mount(TerminalPanel, { props, attachTo: document.body });
+    await flushPromises();
+    const input = w.get("textarea");
+    const hintId = input.attributes("aria-describedby");
+    expect(hintId).toBeTruthy();
+    expect(w.get(`#${hintId}`).text()).toContain("Terminal settings");
+
+    prefs.toggle("screenReaderMode");
+    await flushPromises();
+    expect(input.attributes("aria-describedby")).toBeUndefined();
+    prefs.toggle("screenReaderMode");
     w.unmount();
   });
 
