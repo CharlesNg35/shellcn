@@ -11,7 +11,8 @@ export interface WriteTarget {
 // TerminalOutput feeds stream frames to xterm with watermark flow control: once
 // more than the high watermark is queued but not yet parsed, it asks the server
 // to pause the upstream, and resumes when xterm has caught up. Frames that arrive
-// before the terminal exists are held up to a byte cap (oldest dropped).
+// before the terminal exists are held up to a byte cap (oldest dropped) without
+// pausing: if the terminal never loads, nothing would ever resume the upstream.
 export class TerminalOutput {
   private target: WriteTarget | null = null;
   private pending: string[] = [];
@@ -38,7 +39,6 @@ export class TerminalOutput {
     if (this.disposed || !data) return;
     if (!this.target) {
       this.hold(data);
-      this.checkHigh();
       return;
     }
     this.send(this.target, data);

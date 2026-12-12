@@ -52,6 +52,13 @@ describe("TerminalOutput", () => {
     expect(term.written.length).toBe(PENDING_OUTPUT_LIMIT / chunk.length);
   });
 
+  it("never pauses the upstream before a terminal is attached", () => {
+    const { out, signals } = setup();
+    for (let i = 0; i < 200; i++) out.write(chunk);
+    expect(signals).toEqual([]);
+    expect(out.isPaused).toBe(false);
+  });
+
   it("keeps order when frames arrive before attach", () => {
     const { out } = setup();
     out.write("a");
