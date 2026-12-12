@@ -563,6 +563,11 @@ func columnObject() PanelConfigProperty {
 			prop("nullable", boolProp()),
 			prop("precision", number()),
 			prop("severities", severityMap()),
+			prop("filterable", boolProp()),
+			prop("filterOps", array(enum("eq", "ne", "contains", "notcontains", "starts", "ends", "gt", "gte", "lt", "lte", "null", "notnull"))),
+			prop("dataType", stringProp()),
+			prop("primaryKey", boolProp()),
+			prop("foreignKey", stringProp()),
 		),
 		Required: []string{"key", "label"},
 	}

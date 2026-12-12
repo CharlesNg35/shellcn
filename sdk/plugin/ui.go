@@ -142,6 +142,16 @@ type Column struct {
 	Precision *int `json:"precision,omitempty"`
 	// Severities maps lower-cased badge values to colors.
 	Severities map[string]Severity `json:"severities,omitempty"`
+	// Filterable offers a per-column filter; the list route must honor
+	// PageRequest.Where for this key. FilterOps narrows the offered operators
+	// (empty → a default set for the column type).
+	Filterable bool       `json:"filterable,omitempty"`
+	FilterOps  []FilterOp `json:"filterOps,omitempty"`
+	// DataType is the backend's own type name, shown in the header. PrimaryKey
+	// and ForeignKey mark key columns (ForeignKey names the referenced object).
+	DataType   string `json:"dataType,omitempty"`
+	PrimaryKey bool   `json:"primaryKey,omitempty"`
+	ForeignKey string `json:"foreignKey,omitempty"`
 }
 
 // RowClickAction declares what a click on a table row's body does.
