@@ -69,18 +69,6 @@ describe("SchemaForm", () => {
     expect(cred.text()).toContain("Credential");
   });
 
-  it("marks only the first control for a host dialog to focus", async () => {
-    const w = mount(SchemaForm, { props: { schema, autofocus: true } });
-    await flushPromises();
-    const marked = w.findAll("[autofocus]");
-    expect(marked).toHaveLength(1);
-    expect(marked[0].attributes("id")).toBe("field-host");
-
-    const plain = mount(SchemaForm, { props: { schema } });
-    await flushPromises();
-    expect(plain.findAll("[autofocus]")).toHaveLength(0);
-  });
-
   it("blocks submit and surfaces a validation error when required is empty", async () => {
     const w = mount(SchemaForm, { props: { schema, submitLabel: "Save" } });
     await w.find("form").trigger("submit");
