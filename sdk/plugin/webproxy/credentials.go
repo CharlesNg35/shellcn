@@ -49,6 +49,21 @@ func isGatewayCookie(name string) bool {
 	return strings.HasPrefix(bare, gatewayCookiePrefix)
 }
 
+// DropGatewaySetCookies removes every Set-Cookie an upstream may not send:
+// gateway cookie names and nameless cookies.
+func DropGatewaySetCookies(h http.Header) {
+	cookies := h.Values("Set-Cookie")
+	if len(cookies) == 0 {
+		return
+	}
+	h.Del("Set-Cookie")
+	for _, c := range cookies {
+		if !isForbiddenUpstreamCookie(c) {
+			h.Add("Set-Cookie", c)
+		}
+	}
+}
+
 // isForbiddenUpstreamCookie reports whether an upstream Set-Cookie must be
 // dropped: gateway names, and nameless cookies, which browsers send back as a
 // bare value that can read as "shellcn_session=...".
