@@ -161,7 +161,7 @@ async function soak(
   const heap = await measureHeap(page);
   onTarget(
     service,
-    "pkill -f 'ls -lR' || true; pkill -f 'xterm -geometry 110x45' || true",
+    "pkill -f '[l]s -lR'; pkill -f '[x]term -geometry 110x45'; true",
   );
   const totalBytes = bytes() - startBytes;
   const result = {
