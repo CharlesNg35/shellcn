@@ -25,6 +25,28 @@ function key(
 }
 
 describe("terminalShortcut", () => {
+  it("leaves the terminal with Ctrl+Shift+L, or ⇧⌘L where ⌘L is the browser's", () => {
+    expect(
+      terminalShortcut(
+        { ...key("KeyL", { ctrlKey: true, shiftKey: true }), key: "L" },
+        false,
+      ),
+    ).toBe(TerminalCommand.FocusToolbar);
+    expect(
+      terminalShortcut({ ...key("KeyL", { metaKey: true }), key: "l" }, true),
+    ).toBeNull();
+    expect(
+      terminalShortcut(
+        { ...key("KeyL", { metaKey: true, shiftKey: true }), key: "L" },
+        true,
+      ),
+    ).toBe(TerminalCommand.FocusToolbar);
+    expect(shortcutLabel(TerminalCommand.FocusToolbar, false)).toBe(
+      "Ctrl+Shift+L",
+    );
+    expect(shortcutLabel(TerminalCommand.FocusToolbar, true)).toBe("⇧⌘L");
+  });
+
   it("follows the letter the layout prints, not the physical key", () => {
     const ctrlShift = { ctrlKey: true, shiftKey: true };
     // Dvorak: the key labelled C sits where QWERTY has I, and KeyC prints J.

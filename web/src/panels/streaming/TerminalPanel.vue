@@ -140,6 +140,8 @@ const clipboard = useTerminalClipboard(term, () =>
   mac ? "⌘V" : shortcutLabel(TerminalCommand.Paste, false),
 );
 const searchBar = ref<InstanceType<typeof TerminalSearchBar> | null>(null);
+const toolbar = ref<InstanceType<typeof TerminalToolbar> | null>(null);
+const leaveShortcut = shortcutLabel(TerminalCommand.FocusToolbar, mac);
 
 let lastSize = "";
 function sendResize(): void {
@@ -286,6 +288,9 @@ async function runCommand(command: TerminalCommand): Promise<void> {
     case TerminalCommand.ZoomReset:
       prefs.resetZoom();
       break;
+    case TerminalCommand.FocusToolbar:
+      toolbar.value?.focus();
+      return;
   }
   term.value?.focus();
 }
@@ -367,6 +372,7 @@ defineExpose({ focus: () => term.value?.focus() });
     class="flex h-full min-h-0 flex-col bg-surface-0 text-surface-800 dark:bg-surface-950 dark:text-surface-100"
   >
     <TerminalToolbar
+      ref="toolbar"
       :state="state"
       :reason="error"
       :font-size="prefs.fontSize.value"
@@ -463,7 +469,8 @@ defineExpose({ focus: () => term.value?.focus() });
       />
       <p v-if="!screenReaderMode" :id="readerHintId" class="sr-only">
         Screen reader mode is off, so terminal output is not read aloud. Turn it
-        on in Terminal settings.
+        on in Terminal settings. Press {{ leaveShortcut }} to move from the
+        terminal to its toolbar.
       </p>
       <TerminalSearchBar
         v-if="search.open.value"

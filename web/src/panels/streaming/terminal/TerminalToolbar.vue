@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ref } from "vue";
 import Button from "primevue/button";
 import Tooltip from "primevue/tooltip";
 import AppIcon from "@/components/AppIcon.vue";
@@ -21,6 +22,14 @@ const emit = defineEmits<{
   reconnect: [];
 }>();
 const vTooltip = Tooltip;
+const root = ref<HTMLElement | null>(null);
+
+function focus(): void {
+  root.value
+    ?.querySelector<HTMLElement>("button:not([disabled]), [tabindex='0']")
+    ?.focus();
+}
+defineExpose({ focus });
 
 const iconButton =
   "flex h-7 w-7 shrink-0 items-center justify-center rounded p-0 text-surface-600 transition-colors hover:bg-surface-100 hover:text-surface-900 dark:text-surface-300 dark:hover:bg-surface-800 dark:hover:text-surface-0";
@@ -41,6 +50,7 @@ function tip(label: string, command?: TerminalCommand) {
 
 <template>
   <div
+    ref="root"
     role="toolbar"
     aria-label="Terminal"
     class="@container flex min-h-9 shrink-0 items-center gap-1 border-b border-surface-200 bg-surface-0 px-2 dark:border-surface-800 dark:bg-surface-950"

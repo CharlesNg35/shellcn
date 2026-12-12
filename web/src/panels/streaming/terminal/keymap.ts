@@ -6,6 +6,8 @@ export const TerminalCommand = {
   ZoomIn: "zoomIn",
   ZoomOut: "zoomOut",
   ZoomReset: "zoomReset",
+  // Tab belongs to the shell, so keyboard users need another way out.
+  FocusToolbar: "focusToolbar",
 } as const;
 export type TerminalCommand =
   (typeof TerminalCommand)[keyof typeof TerminalCommand];
@@ -20,6 +22,7 @@ const byLetter: Record<string, TerminalCommand> = {
   c: TerminalCommand.Copy,
   v: TerminalCommand.Paste,
   k: TerminalCommand.Clear,
+  l: TerminalCommand.FocusToolbar,
 };
 
 // Physical keys: the fallback for layouts without Latin letters, and the only
@@ -29,6 +32,7 @@ const byCode: Record<string, TerminalCommand> = {
   KeyC: TerminalCommand.Copy,
   KeyV: TerminalCommand.Paste,
   KeyK: TerminalCommand.Clear,
+  KeyL: TerminalCommand.FocusToolbar,
   Equal: TerminalCommand.ZoomIn,
   NumpadAdd: TerminalCommand.ZoomIn,
   Minus: TerminalCommand.ZoomOut,
@@ -43,6 +47,9 @@ const nativeOnMac = new Set<TerminalCommand>([
   TerminalCommand.Copy,
   TerminalCommand.Paste,
 ]);
+
+// ⌘L focuses the browser's address bar, so on macOS this one takes ⇧ too.
+const shiftOnMac = new Set<TerminalCommand>([TerminalCommand.FocusToolbar]);
 
 export function isMacPlatform(
   nav:
@@ -66,6 +73,7 @@ export function terminalShortcut(
   if (!command) return null;
   if (mac) {
     if (!e.metaKey || e.ctrlKey || nativeOnMac.has(command)) return null;
+    if (shiftOnMac.has(command) !== e.shiftKey) return null;
     return command;
   }
   if (!e.ctrlKey || !e.shiftKey || e.metaKey) return null;
@@ -88,8 +96,10 @@ const labels: Record<TerminalCommand, string> = {
   zoomIn: "=",
   zoomOut: "-",
   zoomReset: "0",
+  focusToolbar: "L",
 };
 
 export function shortcutLabel(command: TerminalCommand, mac: boolean): string {
-  return mac ? `⌘${labels[command]}` : `Ctrl+Shift+${labels[command]}`;
+  if (!mac) return `Ctrl+Shift+${labels[command]}`;
+  return `${shiftOnMac.has(command) ? "⇧" : ""}⌘${labels[command]}`;
 }

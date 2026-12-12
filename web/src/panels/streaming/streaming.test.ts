@@ -2049,6 +2049,29 @@ describe("streaming stub panels", () => {
     w.unmount();
   });
 
+  it("moves keyboard focus out of the terminal to its toolbar on Ctrl+Shift+L", async () => {
+    const w = mount(TerminalPanel, {
+      props: { ...props, config: { search: true } },
+      attachTo: document.body,
+    });
+    await flushPromises();
+    const handler = mockTerminal.keyHandlers.at(-1)!;
+    const consumed = !handler(
+      new KeyboardEvent("keydown", {
+        code: "KeyL",
+        key: "L",
+        ctrlKey: true,
+        shiftKey: true,
+      }),
+    );
+    await flushPromises();
+    expect(consumed).toBe(true);
+    const toolbar = w.get('[role="toolbar"][aria-label="Terminal"]');
+    expect(toolbar.element.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement?.tagName).toBe("BUTTON");
+    w.unmount();
+  });
+
   it("shows zoom and search controls only when the manifest enables them", async () => {
     const plain = mount(TerminalPanel, { props });
     await flushPromises();
