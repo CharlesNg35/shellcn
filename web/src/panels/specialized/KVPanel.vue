@@ -72,8 +72,16 @@ const hasTypes = computed(() => typeOptions.value.length > 0);
 const COLLECTION_TYPES = new Set(["hash", "set", "zset", "list"]);
 const valueView = ref<"members" | "raw">("raw");
 const valueViewOptions = [
-  { label: "Members", value: "members" },
-  { label: "Raw", value: "raw" },
+  {
+    label: "Members",
+    value: "members",
+    icon: { type: "lucide" as const, value: "table-2" },
+  },
+  {
+    label: "Raw",
+    value: "raw",
+    icon: { type: "lucide" as const, value: "braces" },
+  },
 ];
 const memberRoutes = computed<KVMemberRoutes | null>(() =>
   config.value?.membersRouteId
@@ -631,7 +639,12 @@ onUnmounted(() => {
             :allow-empty="false"
             aria-label="Value view"
             size="small"
-          />
+          >
+            <template #option="{ option }">
+              <AppIcon :icon="option.icon" :size="14" :title="option.label" />
+              <span class="sr-only">{{ option.label }}</span>
+            </template>
+          </SelectButton>
         </div>
         <KVMembers
           v-if="showsMembers && memberRoutes && selectedKeyParams"
