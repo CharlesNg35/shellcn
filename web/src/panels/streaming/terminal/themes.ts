@@ -16,6 +16,9 @@ export const TERMINAL_FONT_FAMILY = [
   '"Liberation Mono"',
   '"Noto Sans Mono"',
   "monospace",
+  '"Apple Color Emoji"',
+  '"Segoe UI Emoji"',
+  '"Noto Color Emoji"',
 ].join(", ");
 
 export const darkTerminalTheme: ITheme = {

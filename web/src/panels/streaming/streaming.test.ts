@@ -28,6 +28,10 @@ const mockTerminal = vi.hoisted(() => ({
   writes: [] as string[],
   failOpen: false,
   disposed: 0,
+  instances: [] as Array<{
+    unicode: { activeVersion: string };
+    addons: unknown[];
+  }>,
 }));
 
 vi.mock("@xterm/xterm", () => ({
@@ -36,9 +40,12 @@ vi.mock("@xterm/xterm", () => ({
     rows = 24;
     options = {};
     textarea: HTMLTextAreaElement | undefined;
+    unicode = { activeVersion: "6" };
+    addons: unknown[] = [];
     constructor(options: Record<string, unknown>) {
       this.options = options;
       mockTerminal.options.push(options);
+      mockTerminal.instances.push(this);
     }
     open(parent: HTMLElement) {
       if (mockTerminal.failOpen) {
@@ -64,7 +71,9 @@ vi.mock("@xterm/xterm", () => ({
     getSelection() {
       return "";
     }
-    loadAddon() {}
+    loadAddon(addon: unknown) {
+      this.addons.push(addon);
+    }
     focus() {}
     clear() {}
     reset() {}
@@ -95,6 +104,7 @@ vi.mock("@xterm/addon-search", () => ({
   },
 }));
 vi.mock("@xterm/addon-web-links", () => ({ WebLinksAddon: class {} }));
+vi.mock("@xterm/addon-unicode11", () => ({ Unicode11Addon: class {} }));
 vi.mock("@xterm/addon-webgl", () => ({
   WebglAddon: class {
     onContextLoss() {}
@@ -336,6 +346,7 @@ beforeEach(() => {
   mockNoVnc.instances = [];
   mockSearch.instances = [];
   mockTerminal.options = [];
+  mockTerminal.instances = [];
   mockTerminal.keyHandlers = [];
   mockTerminal.writes = [];
   mockTerminal.failOpen = false;
@@ -2100,6 +2111,16 @@ describe("streaming stub panels", () => {
       "docker",
       expect.objectContaining({ incremental: true }),
     );
+    w.unmount();
+  });
+
+  it("measures emoji and CJK with Unicode 11 widths", async () => {
+    const w = mount(TerminalPanel, { props });
+    await flushPromises();
+    const terminal = mockTerminal.instances.at(-1)!;
+    const { Unicode11Addon } = await import("@xterm/addon-unicode11");
+    expect(terminal.addons.some((a) => a instanceof Unicode11Addon)).toBe(true);
+    expect(terminal.unicode.activeVersion).toBe("11");
     w.unmount();
   });
 

@@ -98,14 +98,18 @@ export function useXterm(options: XtermOptions) {
     loading.value = true;
     let created: Terminal | null = null;
     try {
-      const [{ Terminal }, { FitAddon }, { WebLinksAddon }] = await Promise.all(
-        [
-          import("@xterm/xterm"),
-          import("@xterm/addon-fit"),
-          import("@xterm/addon-web-links"),
-          import("@xterm/xterm/css/xterm.css"),
-        ],
-      );
+      const [
+        { Terminal },
+        { FitAddon },
+        { WebLinksAddon },
+        { Unicode11Addon },
+      ] = await Promise.all([
+        import("@xterm/xterm"),
+        import("@xterm/addon-fit"),
+        import("@xterm/addon-web-links"),
+        import("@xterm/addon-unicode11"),
+        import("@xterm/xterm/css/xterm.css"),
+      ]);
       const el = options.container.value;
       if (!alive || !el) return;
       const t = new Terminal({
@@ -121,6 +125,10 @@ export function useXterm(options: XtermOptions) {
       const fitAddon = new FitAddon();
       t.loadAddon(fitAddon);
       t.loadAddon(new WebLinksAddon());
+      // Shells, vim and tmux count emoji and CJK as two cells; xterm's default
+      // widths predate that and would misplace the cursor after them.
+      t.loadAddon(new Unicode11Addon());
+      t.unicode.activeVersion = "11";
       t.attachCustomKeyEventHandler(options.onKey);
       subscriptions.push(
         t.onData(options.onData),
