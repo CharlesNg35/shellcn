@@ -158,6 +158,26 @@ describe("stream channels store", () => {
     expect(redisInfo.closed).toBe(true);
     expect(other.closed).toBe(false);
   });
+
+  it("ignores late events from a socket the key no longer owns", () => {
+    const store = useStreamChannelsStore();
+    const old = new FakeSocket();
+    store.ensure("k", () => old);
+    old.emit("open");
+    store.close("k");
+    const fresh = new FakeSocket();
+    store.ensure("k", () => fresh);
+    fresh.emit("open");
+
+    old.emit("error");
+    old.emit("close", { code: 1006, reason: "old socket gone" });
+    old.emit("message", { data: "stale" });
+
+    expect(store.status("k")).toBe("open");
+    expect(store.closeCode("k")).toBeUndefined();
+    expect(store.reason("k")).toBeUndefined();
+    expect(store.buffer("k")).toEqual([]);
+  });
 });
 
 describe("stream channel lifecycle", () => {
