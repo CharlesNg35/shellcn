@@ -1,9 +1,9 @@
 package plugin
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -304,16 +304,21 @@ func validatorError(rule Validator, value any) string {
 	case ValidatorMin, ValidatorMax:
 		return boundError(rule, value)
 	case ValidatorRegex:
+		// A rule the server cannot evaluate fails closed; registration rejects
+		// such patterns, so this only guards unregistered schemas.
 		pattern, ok := rule.Value.(string)
 		if !ok {
-			return ""
-		}
-		re, err := regexp.Compile(pattern)
-		if err != nil {
-			return ""
-		}
-		if s, ok := value.(string); ok && !re.MatchString(s) {
 			return "Invalid format."
+		}
+		re, err := compiledPattern(pattern)
+		if err != nil {
+			return "Invalid format."
+		}
+		switch value.(type) {
+		case string, bool, float64, float32, int, int64, int32, json.Number:
+			if !re.MatchString(scalarString(value)) {
+				return "Invalid format."
+			}
 		}
 	case ValidatorOneOf:
 		if !inList(value, rule.Value) {
