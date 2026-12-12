@@ -284,6 +284,7 @@ onUnmounted(() => {
   if (pointerMoveFrame) cancelAnimationFrame(pointerMoveFrame);
   pointerMoveFrame = 0;
   pendingPointerMove = undefined;
+  renderer.dispose();
 });
 
 watch(status, (next) => {
