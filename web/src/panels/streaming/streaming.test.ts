@@ -178,6 +178,7 @@ import TerminalPanel from "./TerminalPanel.vue";
 import LogStreamPanel from "./LogStreamPanel.vue";
 import MetricsPanel from "./MetricsPanel.vue";
 import CodeEditorPanel from "./CodeEditorPanel.vue";
+import { closeScopeKey, useCloseGuardsStore } from "../core/closeGuard";
 import { useOpenTransactionsStore } from "@/stores/openTransactions";
 import QueryEditorPanel from "./QueryEditorPanel.vue";
 import RemoteDesktopPanel from "./RemoteDesktopPanel.vue";
@@ -2614,6 +2615,34 @@ describe("query editor results", () => {
     expect(w.text()).toContain("open transaction was rolled back");
     expect(useOpenTransactionsStore().has("c1")).toBe(false);
     w.unmount();
+  });
+
+  it("asks before its tab closes while a transaction is open", async () => {
+    mockCodeMirror.value = "begin";
+    const w = mount(QueryEditorPanel, {
+      props: sqlProps,
+      global: { provide: { [closeScopeKey as symbol]: () => "dock:c1:q" } },
+    });
+    await flushPromises();
+    const guards = useCloseGuardsStore();
+    expect(guards.reasonsFor("dock:c1:q")).toEqual([]);
+    const ws = FakeWS.instances[0];
+    ws.emit("open");
+    const { requestId } = await runQuery(w, ws);
+    ws.emit("message", {
+      data: JSON.stringify({
+        requestId,
+        columns: [],
+        rows: [],
+        inTransaction: true,
+      }),
+    });
+    await flushPromises();
+    expect(guards.reasonsFor("dock:c1:q").join(" ")).toContain(
+      "open transaction",
+    );
+    w.unmount();
+    expect(guards.reasonsFor("dock:c1:q")).toEqual([]);
   });
 
   it("warns when a tab with an open transaction closes", async () => {

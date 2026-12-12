@@ -26,6 +26,7 @@ import SkeletonList from "@/components/SkeletonList.vue";
 import { refetchDetailRow } from "./detailRowRefresh";
 import { detailGateFields } from "./detailGateFields";
 import { useConnectionInvalidationRefresh } from "../shared/useConnectionInvalidationRefresh";
+import { useCloseConfirm } from "../core/closeGuard";
 import type {
   Action,
   ResourceIdentity,
@@ -345,6 +346,13 @@ useConnectionInvalidationRefresh({
   refresh: refreshTree,
 });
 
+const confirmClose = useCloseConfirm();
+function closeViewTab(viewId: string): void {
+  confirmClose(`view:${props.connectionId}:${viewId}`, () =>
+    ws.closeView(props.connectionId, viewId),
+  );
+}
+
 function onListActionDone(): void {
   refreshTree();
 }
@@ -564,7 +572,7 @@ onBeforeUnmount(() => {
               size="small"
               :aria-label="`Close ${v.title}`"
               :pt="{ root: 'h-4 w-4 p-0 opacity-60 hover:opacity-100' }"
-              @click.stop="ws.closeView(connectionId, v.id)"
+              @click.stop="closeViewTab(v.id)"
               @dblclick.stop
             >
               <AppIcon :icon="{ type: 'lucide', value: 'x' }" :size="12" />
@@ -587,6 +595,7 @@ onBeforeUnmount(() => {
               activeDetailRow
             "
             :key="`${connectionId}:${activeView.id}`"
+            :close-scope="`view:${connectionId}:${activeView.id}`"
             :connection-id="connectionId"
             :pinned="Boolean(activeView.pinned)"
             :detail="activeDetailResource.detail"

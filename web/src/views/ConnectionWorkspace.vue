@@ -52,12 +52,14 @@ import type {
 } from "../types/projection";
 import { dialogRoot } from "../primevue/preset";
 import { useDirtyGuard } from "../panels/shared/useDirtyGuard";
+import { useCloseConfirm } from "../panels/core/closeGuard";
 import { useOpenTransactionsStore } from "../stores/openTransactions";
 
 const props = defineProps<{ id: string }>();
 const conns = useConnectionsStore();
 const ws = useWorkspaceStore();
 const dock = useDockStore();
+const confirmClose = useCloseConfirm();
 const scope = useScopeStore();
 const dockState = computed(() => dock.state(props.id));
 const connectionSessions = useConnectionSessionsStore();
@@ -499,11 +501,15 @@ async function onActionDone(
             root: dialogRoot('max-w-4xl'),
             content: 'min-h-0 overflow-hidden p-0',
           }"
-          @update:visible="(v) => !v && dock.closeDialog(id)"
+          @update:visible="
+            (v) =>
+              !v && confirmClose(`dialog:${id}`, () => dock.closeDialog(id))
+          "
         >
           <div class="h-[60vh]">
             <PanelHost
               v-if="dockState.dialog"
+              :close-scope="`dialog:${id}`"
               :panel="dockState.dialog.panel"
               :connection-id="id"
               :source="dockState.dialog.source"

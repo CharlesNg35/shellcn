@@ -20,6 +20,7 @@ import {
   isPanelLoadError,
   panelRetryKey,
 } from "./panelErrors";
+import { provideCloseScope } from "./closeGuard";
 
 const props = defineProps<{
   panel: PanelType;
@@ -33,12 +34,15 @@ const props = defineProps<{
   panelInstanceKey?: string;
   title?: string;
   pinned?: boolean;
+  closeScope?: string;
 }>();
 const emit = defineEmits<{
   actionDone: [action: Action, result?: Record<string, unknown>];
   select: [row: Row];
   close: [];
 }>();
+
+provideCloseScope(() => props.closeScope);
 
 const component = computed(() => resolvePanel(props.panel));
 const configSchemas = usePanelConfigSchemas();
