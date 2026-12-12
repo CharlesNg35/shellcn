@@ -86,6 +86,7 @@ func applySchema() *plugin.Schema {
 		Fields: []plugin.Field{
 			{Key: "content", Label: "Manifest", Type: plugin.FieldTextarea, Required: true},
 			{Key: "dryRun", Label: "Dry run", Type: plugin.FieldToggle},
+			{Key: "original", Label: "Loaded manifest", Type: plugin.FieldTextarea},
 			{Key: "force", Label: "Overwrite newer changes", Type: plugin.FieldToggle},
 		},
 	}}}

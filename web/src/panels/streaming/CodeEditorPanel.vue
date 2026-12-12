@@ -155,6 +155,7 @@ function onServerPush(ev: ResourceEvent): void {
   const next = ev.resource;
   if (typeof next !== "string") return;
   syncTextFromEditor();
+  if (next === originalText.value) return;
   if (!changed.value) {
     originalText.value = next;
     text.value = next;
@@ -235,7 +236,10 @@ function saveBody(extra?: Record<string, unknown>): Record<string, unknown> {
         [bodyKey]: JSON.parse(text.value),
       }
     : { content: text.value };
-  return { ...base, ...(extra ?? {}) };
+  const originalKey = editorConfig.value?.originalKey;
+  const original =
+    originalKey && props.source ? { [originalKey]: originalText.value } : {};
+  return { ...base, ...original, ...(extra ?? {}) };
 }
 
 // review prefers a dry-run server preview (would-be result after defaulting),
@@ -374,15 +378,19 @@ onMounted(async () => {
   await load();
   startWatch();
 });
+// The key is a string so a refreshed row of the same resource (e.g. after this
+// very save) does not count as a new document; the content watch and the save
+// conflict check cover changes to the document itself.
 watch(
-  () => [
-    props.connectionId,
-    props.resource?.uid,
-    props.source?.routeId,
-    JSON.stringify(props.source?.params ?? {}),
-    JSON.stringify(props.record ?? {}),
-    editorConfig.value?.initialContent,
-  ],
+  () =>
+    JSON.stringify([
+      props.connectionId,
+      props.resource?.uid,
+      props.source?.routeId,
+      props.source?.params ?? {},
+      props.resource?.uid ? null : (props.record ?? {}),
+      editorConfig.value?.initialContent,
+    ]),
   guardedLoad,
 );
 watch(language, (next) => {

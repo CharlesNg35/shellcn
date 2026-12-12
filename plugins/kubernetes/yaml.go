@@ -37,8 +37,7 @@ func GetYAML(rc *plugin.RequestContext) (any, error) {
 const redactedValue = "<redacted>"
 
 // editableYAML renders an object for the editor: server-managed fields are
-// stripped, the resourceVersion is kept as the optimistic-concurrency token for
-// the next save, and redacted kinds show their keys with masked values.
+// stripped and redacted kinds show their keys with masked values.
 func editableYAML(o *unstructured.Unstructured, redact bool) (string, error) {
 	cleanForEdit(o)
 	if redact {
@@ -87,10 +86,12 @@ func restoreMaskedData(o, live *unstructured.Unstructured) error {
 	return unstructured.SetNestedMap(o.Object, data, "data")
 }
 
-// cleanForEdit strips server-managed and cluster-assigned fields the apiserver
-// re-derives. resourceVersion is kept: it is the editor's concurrency token.
+// cleanForEdit strips server-managed and cluster-assigned fields so the manifest
+// round-trips cleanly. resourceVersion is dropped too: status-only updates bump
+// it constantly, so concurrency is checked against the loaded content instead.
 func cleanForEdit(o *unstructured.Unstructured) {
 	for _, path := range [][]string{
+		{"metadata", "resourceVersion"},
 		{"metadata", "uid"},
 		{"metadata", "creationTimestamp"},
 		{"metadata", "generation"},
@@ -163,12 +164,14 @@ func TemplateYAML(rc *plugin.RequestContext) (any, error) {
 	return string(out), nil
 }
 
-// ApplyRequest is the code_editor save body, optionally a dry-run. Force
-// ignores the manifest's resourceVersion and overwrites the live object.
+// ApplyRequest is the code_editor save body, optionally a dry-run. Original is
+// the content the editor loaded: an object that changed on the server since is
+// not overwritten unless Force is set.
 type ApplyRequest struct {
-	Content string `json:"content"`
-	DryRun  bool   `json:"dryRun"`
-	Force   bool   `json:"force"`
+	Content  string `json:"content"`
+	Original string `json:"original"`
+	DryRun   bool   `json:"dryRun"`
+	Force    bool   `json:"force"`
 }
 
 // ApplyYAML server-side-applies one or more manifests (a multi-document YAML
@@ -192,9 +195,14 @@ func ApplyYAML(rc *plugin.RequestContext) (any, error) {
 		return nil, fmt.Errorf("%w: no manifests found", plugin.ErrInvalidInput)
 	}
 
+	originals, err := decodeManifests(req.Original)
+	if err != nil || req.Force {
+		originals = nil
+	}
 	results := make([]map[string]any, 0, len(docs))
 	for _, doc := range docs {
-		res, err := s.applyManifest(rc, &unstructured.Unstructured{Object: doc}, req.DryRun, req.Force)
+		o := &unstructured.Unstructured{Object: doc}
+		res, err := s.applyManifest(rc, o, matchingManifest(originals, o), req.DryRun)
 		if err != nil {
 			return nil, err
 		}
@@ -238,7 +246,7 @@ func decodeManifests(content string) ([]map[string]any, error) {
 
 // applyManifest server-side-applies a single object, defaulting a namespaced
 // object's namespace to the connection default.
-func (s *Session) applyManifest(rc *plugin.RequestContext, o *unstructured.Unstructured, dryRun, force bool) (map[string]any, error) {
+func (s *Session) applyManifest(rc *plugin.RequestContext, o, original *unstructured.Unstructured, dryRun bool) (map[string]any, error) {
 	gvk := o.GroupVersionKind()
 	if gvk.Kind == "" || o.GetName() == "" {
 		return nil, fmt.Errorf("%w: document needs apiVersion, kind, and metadata.name", plugin.ErrInvalidInput)
@@ -261,7 +269,10 @@ func (s *Session) applyManifest(rc *plugin.RequestContext, o *unstructured.Unstr
 	}
 
 	redact := redactedKind(gvk.GroupKind())
-	applied, err := s.replaceOrCreate(rc, target, o, dryRun, force, redact)
+	if original != nil && original.GetNamespace() == "" {
+		original.SetNamespace(o.GetNamespace())
+	}
+	applied, err := s.replaceOrCreate(rc, target, o, original, dryRun, redact)
 	if err != nil {
 		return nil, apiErr(err)
 	}
@@ -283,18 +294,44 @@ func redactedKind(gk schema.GroupKind) bool {
 	return gk.Group == "" && gk.Kind == "Secret"
 }
 
+// matchingManifest finds the loaded document describing the same object.
+func matchingManifest(docs []map[string]any, o *unstructured.Unstructured) *unstructured.Unstructured {
+	for _, doc := range docs {
+		candidate := &unstructured.Unstructured{Object: doc}
+		if candidate.GetKind() == o.GetKind() && candidate.GetAPIVersion() == o.GetAPIVersion() &&
+			candidate.GetName() == o.GetName() && (candidate.GetNamespace() == "" || candidate.GetNamespace() == o.GetNamespace()) {
+			return candidate
+		}
+	}
+	return nil
+}
+
+// changedSince reports whether the live object differs from what the editor
+// loaded, ignoring the fields the editor never shows (status, resourceVersion).
+func changedSince(live, original *unstructured.Unstructured, redact bool) bool {
+	liveText, err := editableYAML(live.DeepCopy(), redact)
+	if err != nil {
+		return true
+	}
+	originalText, err := editableYAML(original.DeepCopy(), redact)
+	if err != nil {
+		return true
+	}
+	return liveText != originalText
+}
+
 // replaceOrCreate matches kubectl edit/replace semantics: Update the existing
-// object, or Create a new one. A manifest carrying a resourceVersion (an object
-// loaded in the editor) is a precondition: if the live object changed since, the
-// save fails with a conflict instead of overwriting someone else's change. A
-// manifest without one (a pasted manifest, or a forced save) replaces the live
-// object. Full-object replace avoids server-side apply's associative-list
-// merge, which can synthesize duplicates (e.g. a renamed Service port).
-func (s *Session) replaceOrCreate(rc *plugin.RequestContext, target dynamic.ResourceInterface, o *unstructured.Unstructured, dryRun, force, redact bool) (*unstructured.Unstructured, error) {
+// object with a freshly read resourceVersion (retrying once on a conflict), or
+// Create a new one. With the loaded original, a live object that changed in the
+// meantime is a conflict instead of being silently overwritten. Full-object
+// replace avoids server-side apply's associative-list merge, which can
+// synthesize duplicates (e.g. a renamed Service port).
+func (s *Session) replaceOrCreate(rc *plugin.RequestContext, target dynamic.ResourceInterface, o, original *unstructured.Unstructured, dryRun, redact bool) (*unstructured.Unstructured, error) {
 	var dry []string
 	if dryRun {
 		dry = []string{metav1.DryRunAll}
 	}
+	o.SetResourceVersion("")
 	live, err := target.Get(rc.Ctx, o.GetName(), metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
 		if redact {
@@ -302,34 +339,30 @@ func (s *Session) replaceOrCreate(rc *plugin.RequestContext, target dynamic.Reso
 				return nil, err
 			}
 		}
-		o.SetResourceVersion("")
 		return target.Create(rc.Ctx, o, metav1.CreateOptions{DryRun: dry})
 	}
 	if err != nil {
 		return nil, err
 	}
-	if redact {
-		if err := restoreMaskedData(o, live); err != nil {
+	for attempt := 0; ; attempt++ {
+		if original != nil && changedSince(live, original, redact) {
+			return nil, fmt.Errorf("%w: %s %q changed on the server since it was loaded; reload it, compare, or overwrite", plugin.ErrConflict, live.GetKind(), o.GetName())
+		}
+		next := o.DeepCopy()
+		if redact {
+			if err := restoreMaskedData(next, live); err != nil {
+				return nil, err
+			}
+		}
+		next.SetResourceVersion(live.GetResourceVersion())
+		applied, err := target.Update(rc.Ctx, next, metav1.UpdateOptions{DryRun: dry})
+		if !apierrors.IsConflict(err) || attempt > 0 {
+			return applied, err
+		}
+		if live, err = target.Get(rc.Ctx, o.GetName(), metav1.GetOptions{}); err != nil {
 			return nil, err
 		}
 	}
-	precondition := o.GetResourceVersion() != "" && !force
-	if !precondition {
-		o.SetResourceVersion(live.GetResourceVersion())
-	}
-	applied, err := target.Update(rc.Ctx, o, metav1.UpdateOptions{DryRun: dry})
-	if precondition || !apierrors.IsConflict(err) {
-		if apierrors.IsConflict(err) {
-			return nil, fmt.Errorf("%w: %s %q changed on the server since it was loaded; reload it, compare, or overwrite", plugin.ErrConflict, live.GetKind(), o.GetName())
-		}
-		return applied, err
-	}
-	live, err = target.Get(rc.Ctx, o.GetName(), metav1.GetOptions{})
-	if err != nil {
-		return nil, err
-	}
-	o.SetResourceVersion(live.GetResourceVersion())
-	return target.Update(rc.Ctx, o, metav1.UpdateOptions{DryRun: dry})
 }
 
 func rejectMasked(o *unstructured.Unstructured) error {

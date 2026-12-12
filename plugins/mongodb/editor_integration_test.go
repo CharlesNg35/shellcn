@@ -3,6 +3,7 @@ package mongodb
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -118,8 +119,12 @@ func TestMongoDBEditorIntegrity(t *testing.T) {
 			t.Fatal(err)
 		}
 		edited := strings.Replace(source.(string), `"before"`, `"after"`, 1)
-		body, _ := json.Marshal(map[string]string{"content": edited})
-		if _, err := updateDocument(plugin.NewRequestContext(ctx, plugin.User{}, s, params, nil, body)); err != nil {
+		save := func(original string, force bool) error {
+			body, _ := json.Marshal(map[string]any{"content": edited, "original": original, "force": force})
+			_, err := updateDocument(plugin.NewRequestContext(ctx, plugin.User{}, s, params, nil, body))
+			return err
+		}
+		if err := save(source.(string), false); err != nil {
 			t.Fatalf("save: %v", err)
 		}
 		var stored bson.Raw
@@ -144,6 +149,13 @@ func TestMongoDBEditorIntegrity(t *testing.T) {
 		elems, _ := stored.Elements()
 		if elems[1].Key() != "big" || elems[len(elems)-1].Key() != "label" {
 			t.Errorf("field order changed: %v", stored)
+		}
+
+		if err := save(source.(string), false); !errors.Is(err, plugin.ErrConflict) {
+			t.Fatalf("saving over a changed document: err = %v, want conflict", err)
+		}
+		if err := save(source.(string), true); err != nil {
+			t.Fatalf("forced save: %v", err)
 		}
 	})
 }
