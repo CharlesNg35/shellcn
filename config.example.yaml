@@ -18,6 +18,9 @@ server:
   # accepted even when a proxy rewrites Host. With https, signing in over plain
   # http (e.g. by LAN address) no longer works.
   public_url: ""
+  # Largest single message a browser may send on a stream (terminal input,
+  # query text, console commands), in bytes. 0 means 4 MiB.
+  stream_message_limit: 0
 
 # Proxied web apps are served from their own origin, never the app's.
 proxy:

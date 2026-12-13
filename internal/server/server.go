@@ -86,6 +86,9 @@ type Deps struct {
 	Dev      bool
 	// AccessLog logs one structured line per API request.
 	AccessLog bool
+	// StreamMessageLimit caps one client message on a stream; zero or less
+	// means DefaultStreamMessageLimit.
+	StreamMessageLimit int64
 
 	// ProxyAuth signs the proxy origin's one-time codes and sessions.
 	ProxyAuth *auth.ProxyAuth
