@@ -22,6 +22,10 @@ type dialogPrompt struct {
 	Settled bool   `json:"settled"`
 }
 
+// dialogOSC starts every confirmation frame, prompt or settle. A prompt is
+// written once Confirm waits, so counting frames syncs a test with it.
+var dialogOSC = fmt.Sprintf("\x1b]%d;", plugin.TerminalConfirmOSC)
+
 func (c *liveConsole) prompts() []dialogPrompt {
 	c.t.Helper()
 	var out []dialogPrompt
@@ -49,6 +53,7 @@ func TestConsoleAsksThroughTheDialogWhenThePanelHasOne(t *testing.T) {
 	c := startConsoleWith(t, true)
 	c.send("SET k v\r")
 	c.waitFor("Waiting for your answer in the dialog; Ctrl+C cancels.", 1)
+	c.waitFor(dialogOSC, 1)
 	prompts := c.prompts()
 	if len(prompts) != 1 || prompts[0].Title != "Run SET?" || prompts[0].Command != "SET k v" || prompts[0].Danger {
 		t.Fatalf("prompt = %+v", prompts)
@@ -58,6 +63,7 @@ func TestConsoleAsksThroughTheDialogWhenThePanelHasOne(t *testing.T) {
 
 	c.send("FLUSHDB\r")
 	c.waitFor("Waiting for your answer in the dialog; Ctrl+C cancels.", 2)
+	c.waitFor(dialogOSC, 3)
 	prompts = c.prompts()
 	flush := prompts[len(prompts)-1]
 	if flush.Phrase != "FLUSHDB" || !flush.Danger || flush.Settled {
@@ -68,7 +74,8 @@ func TestConsoleAsksThroughTheDialogWhenThePanelHasOne(t *testing.T) {
 
 	// A prompt the panel never shows must not wedge the console.
 	c.send("DEL k\r")
-	c.waitFor("Waiting for your answer in the dialog; Ctrl+C cancels.", 3)
+	// The fifth frame is this prompt: Confirm is waiting once it is written.
+	c.waitFor(dialogOSC, 5)
 	c.send("\x03")
 	c.waitFor("Cancelled.", 2)
 
