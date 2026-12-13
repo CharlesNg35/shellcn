@@ -170,7 +170,14 @@ func TestDockerEngineResourceCreateRoundTrip(t *testing.T) {
 		t.Fatalf("network %q still present after remove", netName)
 	}
 
-	call(dockerengine.PullImage, nil, `{"image":"alpine:3.20"}`)
+	pull := &frameSink{ctx: ctx}
+	pullRC := plugin.NewRequestContext(ctx, plugin.User{}, ds, map[string]string{"image": "alpine:3.20"}, nil, nil)
+	if err := dockerengine.PullImageStream(pullRC, pull); err != nil {
+		t.Fatalf("pull stream: %v", err)
+	}
+	if !strings.Contains(pull.buf.String(), `"status":"done"`) {
+		t.Fatalf("pull stream frames = %s, want a done frame", pull.buf.String())
+	}
 	if _, err := ds.Client().ImageInspect(ctx, "alpine:3.20"); err != nil {
 		t.Fatalf("ImageInspect after pull: %v", err)
 	}
@@ -408,3 +415,17 @@ func readUntil(t *testing.T, r io.Reader, needle string) string {
 		return ""
 	}
 }
+
+type frameSink struct {
+	ctx context.Context
+	buf bytes.Buffer
+}
+
+func (f *frameSink) Read([]byte) (int, error) { <-f.ctx.Done(); return 0, io.EOF }
+func (f *frameSink) Write(p []byte) (int, error) {
+	f.buf.Write(p)
+	f.buf.WriteByte('\n')
+	return len(p), nil
+}
+func (f *frameSink) Close() error             { return nil }
+func (f *frameSink) Context() context.Context { return f.ctx }

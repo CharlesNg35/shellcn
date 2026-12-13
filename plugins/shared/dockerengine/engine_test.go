@@ -49,7 +49,7 @@ func TestSortRowsOrdersNumericColumnsByValue(t *testing.T) {
 func TestVolumeRowUsesDiskUsageSize(t *testing.T) {
 	rows := VolumeRows(
 		[]volume.Volume{{Name: "data"}, {Name: "unsized"}},
-		map[string]int64{"data": 1},
+		volumeRefs{"data": {"web"}},
 		map[string]int64{"data": 1234},
 	)
 	byName := map[string]Row{}

@@ -1,7 +1,6 @@
 package dockerengine
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -62,6 +61,9 @@ func ContainerStats(rc *plugin.RequestContext, stream plugin.ClientStream) error
 	dec := json.NewDecoder(res.Body)
 	enc := json.NewEncoder(stream)
 	var tracker statsTracker
+	if insp, err := s.cli.ContainerInspect(rc.Ctx, id, dockerclient.ContainerInspectOptions{}); err == nil && insp.Container.HostConfig != nil {
+		tracker.unlimited = insp.Container.HostConfig.Memory == 0
+	}
 	for {
 		var sample container.StatsResponse
 		if err := dec.Decode(&sample); err != nil {
@@ -663,11 +665,11 @@ func ContainerStatsConfig() plugin.MetricsConfig {
 			{Key: "blockWrite", Label: "Block write", Unit: "bytes"},
 		},
 		Usage: []plugin.MetricUsage{
-			{Key: "memPct", Label: "Memory usage", Type: plugin.ColumnPercent, Usage: &plugin.UsageSpec{PercentKey: "memPct", UsedKey: "memUsed", TotalKey: "memLimit", UsedType: plugin.ColumnBytes, TotalType: plugin.ColumnBytes, WarnAt: plugin.Threshold(80), CriticalAt: plugin.Threshold(95)}},
+			{Key: "memPct", Label: "Memory usage", Type: plugin.ColumnPercent, Usage: &plugin.UsageSpec{PercentKey: "memPct", UsedKey: "memUsed", TotalKey: "memLimit", UsedType: plugin.ColumnBytes, TotalType: plugin.ColumnBytes, WarnAt: 80, CriticalAt: 95}},
 		},
 		Series: []plugin.MetricSeries{
 			{Key: "cpuPct", Label: "CPU", Unit: "%"},
-			{Key: "memPct", Label: "Memory", Unit: "%", WarnAt: plugin.Threshold(80), CriticalAt: plugin.Threshold(95)},
+			{Key: "memUsed", Label: "Memory", Unit: "bytes"},
 			{Key: "netRxRate", Label: "Net in", Unit: "bytes/s"},
 			{Key: "netTxRate", Label: "Net out", Unit: "bytes/s"},
 			{Key: "blkReadRate", Label: "Block read", Unit: "bytes/s"},
@@ -740,7 +742,7 @@ func containerRowFromInspect(res dockerclient.ContainerInspectResult) Row {
 		plugin.RowRef: plugin.ResourceIdentity{Kind: "container", Name: name, UID: c.ID},
 	}
 	if c.Config != nil {
-		row["image"] = cmp.Or(c.Config.Image, fmt.Sprint(row["image"]))
+		row["image"] = stringDefault(c.Config.Image, fmt.Sprint(row["image"]))
 		row["compose"] = c.Config.Labels[ComposeProjectLabel]
 		row["composeService"] = c.Config.Labels["com.docker.compose.service"]
 	}
@@ -821,7 +823,7 @@ func imageResourceEvent(ctx context.Context, s *Session, msg events.Message) *pl
 	if id == "" {
 		return nil
 	}
-	name := cmp.Or(msg.Actor.Attributes["name"], shortID(id))
+	name := stringDefault(msg.Actor.Attributes["name"], shortID(id))
 	ref := plugin.ResourceIdentity{Kind: "image", Name: name, UID: id}
 	if msg.Action == events.ActionDelete || msg.Action == events.ActionUnTag {
 		return &plugin.ResourceEvent{Type: "deleted", Ref: ref}
@@ -876,7 +878,7 @@ func findImageSummary(items []image.Summary, id string) (image.Summary, bool) {
 }
 
 func volumeResourceEvent(ctx context.Context, s *Session, msg events.Message) *plugin.ResourceEvent {
-	name := cmp.Or(msg.Actor.Attributes["name"], msg.Actor.ID)
+	name := stringDefault(msg.Actor.Attributes["name"], msg.Actor.ID)
 	if name == "" {
 		return nil
 	}
@@ -901,7 +903,7 @@ func networkResourceEvent(ctx context.Context, s *Session, msg events.Message) *
 	if id == "" {
 		return nil
 	}
-	name := cmp.Or(msg.Actor.Attributes["name"], shortID(id))
+	name := stringDefault(msg.Actor.Attributes["name"], shortID(id))
 	ref := plugin.ResourceIdentity{Kind: "network", Name: name, UID: id}
 	if msg.Action == events.ActionDestroy || msg.Action == events.ActionRemove {
 		return &plugin.ResourceEvent{Type: "deleted", Ref: ref}
@@ -985,7 +987,7 @@ func dockerEventTypeForKind(kind string) string {
 }
 
 func eventTimelineRow(msg events.Message) Row {
-	name := cmp.Or(msg.Actor.Attributes["name"], msg.Actor.ID)
+	name := stringDefault(msg.Actor.Attributes["name"], msg.Actor.ID)
 	title := strings.TrimSpace(string(msg.Type) + " " + string(msg.Action))
 	body := name
 	if project := msg.Actor.Attributes[ComposeProjectLabel]; project != "" {
@@ -1050,10 +1052,17 @@ var containerRates = []plugin.RatePair{
 type statsTracker struct {
 	prev  container.StatsResponse
 	rates plugin.CounterRates
+	// unlimited marks a container without a memory limit: the daemon then
+	// reports the host's memory as the limit, which is not the container's.
+	unlimited bool
 }
 
 func (t *statsTracker) next(sample container.StatsResponse) map[string]any {
 	frame := statsFrame(sample, t.prev)
+	if t.unlimited {
+		delete(frame, "memLimit")
+		delete(frame, "memPct")
+	}
 	t.prev = sample
 	at := sample.Read
 	if at.IsZero() {
@@ -1228,7 +1237,7 @@ func containerOverviewForID(ctx context.Context, s *Session, id string) (Row, er
 		"mounts":       len(res.Container.Mounts),
 	}
 	if res.Container.Config != nil {
-		out["image"] = cmp.Or(res.Container.Config.Image, fmt.Sprint(out["image"]))
+		out["image"] = stringDefault(res.Container.Config.Image, fmt.Sprint(out["image"]))
 		out["entrypoint"] = strings.Join(res.Container.Config.Entrypoint, " ")
 		out["env"] = len(res.Container.Config.Env)
 		out["labels"] = res.Container.Config.Labels

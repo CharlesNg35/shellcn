@@ -99,6 +99,14 @@ func (c *SessionCache[T]) Refresh(s *Session, load func() (T, error)) (T, error)
 	return c.load(s, time.Now(), load)
 }
 
+// Invalidate makes the next Get reload, after a change the cache cannot see.
+func (c *SessionCache[T]) Invalidate(s *Session) {
+	e := c.entry(s)
+	e.mu.Lock()
+	e.at = time.Time{}
+	e.mu.Unlock()
+}
+
 func (c *SessionCache[T]) load(s *Session, freshAfter time.Time, load func() (T, error)) (T, error) {
 	e := c.entry(s)
 	e.mu.Lock()
@@ -153,7 +161,7 @@ func ListImages(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	res, err := s.cli.ImageList(rc.Ctx, dockerclient.ImageListOptions{All: true})
+	res, err := s.cli.ImageList(rc.Ctx, dockerclient.ImageListOptions{})
 	if err != nil {
 		return nil, DockerErr(err)
 	}
@@ -631,36 +639,6 @@ func podmanNetworkDriverOptions() []plugin.Option {
 	}
 }
 
-// PullImage pulls an image by reference, waiting for the pull to finish.
-func PullImage(rc *plugin.RequestContext) (any, error) {
-	s, err := sess(rc)
-	if err != nil {
-		return nil, err
-	}
-	var req struct {
-		Image string `json:"image" validate:"required"`
-	}
-	if err := rc.Bind(&req); err != nil {
-		return nil, err
-	}
-	ref := strings.TrimSpace(req.Image)
-	if ref == "" {
-		return nil, fmt.Errorf("%w: image reference is required", plugin.ErrInvalidInput)
-	}
-	pull, err := s.cli.ImagePull(rc.Ctx, ref, dockerclient.ImagePullOptions{})
-	if err != nil {
-		return nil, DockerErr(err)
-	}
-	if err := pull.Wait(rc.Ctx); err != nil {
-		_ = pull.Close()
-		return nil, DockerErr(err)
-	}
-	if err := pull.Close(); err != nil {
-		return nil, DockerErr(err)
-	}
-	return ActionResult{OK: true}, nil
-}
-
 func CreateVolume(rc *plugin.RequestContext) (any, error) {
 	s, err := sess(rc)
 	if err != nil {
@@ -725,30 +703,21 @@ func PruneContainers(rc *plugin.RequestContext) (any, error) {
 	return PruneResult{OK: true, Deleted: len(res.Report.ContainersDeleted), SpaceReclaimed: res.Report.SpaceReclaimed}, nil
 }
 
-// PruneImages removes dangling images.
+// PruneImages removes dangling images, or every unused image with all=true.
 func PruneImages(rc *plugin.RequestContext) (any, error) {
 	s, err := sess(rc)
 	if err != nil {
 		return nil, err
 	}
-	res, err := s.cli.ImagePrune(rc.Ctx, dockerclient.ImagePruneOptions{})
+	opts := dockerclient.ImagePruneOptions{}
+	if pruneAll(rc) {
+		opts.Filters = dockerclient.Filters{}.Add("dangling", "false")
+	}
+	res, err := s.cli.ImagePrune(rc.Ctx, opts)
 	if err != nil {
 		return nil, DockerErr(err)
 	}
 	return PruneResult{OK: true, Deleted: len(res.Report.ImagesDeleted), SpaceReclaimed: res.Report.SpaceReclaimed}, nil
-}
-
-// PruneVolumes removes unused volumes.
-func PruneVolumes(rc *plugin.RequestContext) (any, error) {
-	s, err := sess(rc)
-	if err != nil {
-		return nil, err
-	}
-	res, err := s.cli.VolumePrune(rc.Ctx, dockerclient.VolumePruneOptions{})
-	if err != nil {
-		return nil, DockerErr(err)
-	}
-	return PruneResult{OK: true, Deleted: len(res.Report.VolumesDeleted), SpaceReclaimed: res.Report.SpaceReclaimed}, nil
 }
 
 // PruneNetworks removes unused networks.
@@ -937,6 +906,7 @@ func ContainerRows(items []container.Summary) []Row {
 			"name":           name,
 			"image":          c.Image,
 			"state":          string(c.State),
+			"health":         containerHealth(c),
 			"status":         c.Status,
 			"createdAt":      unixTime(c.Created),
 			"ports":          ports(c.Ports),
@@ -958,11 +928,18 @@ func ImageRows(items []image.Summary) []Row {
 
 func imageRow(img image.Summary) Row {
 	name := firstString(img.RepoTags, firstString(img.RepoDigests, shortID(img.ID)))
+	repo, tags := imageRepoTags(img.RepoTags)
+	status := imageUsageStatus(img.Containers)
+	if repo == "" {
+		repo, status = "<none>", imageDanglingStatus(img.Containers)
+	}
 	return Row{
 		"id":          img.ID,
+		"shortId":     shortID(img.ID),
 		"name":        name,
-		"tags":        strings.Join(img.RepoTags, ", "),
-		"status":      imageUsageStatus(img.Containers),
+		"repository":  repo,
+		"tags":        tags,
+		"status":      status,
 		"size":        img.Size,
 		"containers":  img.Containers,
 		"createdAt":   unixTime(img.Created),
@@ -970,7 +947,46 @@ func imageRow(img image.Summary) Row {
 	}
 }
 
-func VolumeRows(items []volume.Volume, refCounts, sizes map[string]int64) []Row {
+// imageRepoTags splits an image's references into its first repository and the
+// tags listed under it; references to other repositories keep their full name.
+func imageRepoTags(refs []string) (string, string) {
+	var repo string
+	tags := make([]string, 0, len(refs))
+	for _, ref := range refs {
+		if ref == "<none>:<none>" {
+			continue
+		}
+		r, tag := splitImageRef(ref)
+		if repo == "" {
+			repo = r
+		}
+		if r == repo {
+			tags = append(tags, tag)
+		} else {
+			tags = append(tags, ref)
+		}
+	}
+	return repo, strings.Join(tags, ", ")
+}
+
+// splitImageRef cuts "registry:5000/app:1.2" into "registry:5000/app" and
+// "1.2"; a colon inside the registry host is not a tag separator.
+func splitImageRef(ref string) (string, string) {
+	i := strings.LastIndex(ref, ":")
+	if i < 0 || strings.Contains(ref[i:], "/") {
+		return ref, "latest"
+	}
+	return ref[:i], ref[i+1:]
+}
+
+func imageDanglingStatus(containers int64) string {
+	if containers > 0 {
+		return "In use"
+	}
+	return "Dangling"
+}
+
+func VolumeRows(items []volume.Volume, refCounts volumeRefs, sizes map[string]int64) []Row {
 	rows := make([]Row, 0, len(items))
 	for _, v := range items {
 		rows = append(rows, volumeRowFromVolume(v, refCounts, sizes))
@@ -1027,35 +1043,46 @@ func volumeUsageStatus(refs int64) string {
 	}
 }
 
-// volumeRefCache holds one container-mount tally per session: every volume row
+// volumeRefs maps a volume name to the containers mounting it.
+type volumeRefs map[string][]string
+
+func (r volumeRefs) count(name string) int64 { return int64(len(r[name])) }
+
+// volumeRefCache holds one container-mount index per session: every volume row
 // and volume event needs it, so the full container walk is shared.
-var volumeRefCache = SessionCache[map[string]int64]{TTL: 5 * time.Second}
+var volumeRefCache = SessionCache[volumeRefs]{TTL: 5 * time.Second}
 
 // volumeSizeCache holds the `docker system df` volume sizes per session. That
 // call walks the whole volume store on disk, so it is refreshed sparingly.
 var volumeSizeCache = SessionCache[map[string]int64]{TTL: time.Minute}
 
-func volumeRefCounts(ctx context.Context, s *Session) (map[string]int64, error) {
-	return volumeRefCache.Get(s, func() (map[string]int64, error) {
-		res, err := s.cli.ContainerList(ctx, dockerclient.ContainerListOptions{All: true})
-		if err != nil {
-			return nil, err
-		}
-		counts := make(map[string]int64)
-		for _, c := range res.Items {
-			seen := map[string]struct{}{}
-			for _, m := range c.Mounts {
-				if m.Type != mount.TypeVolume || m.Name == "" {
-					continue
-				}
-				seen[m.Name] = struct{}{}
+func volumeRefCounts(ctx context.Context, s *Session) (volumeRefs, error) {
+	return volumeRefCache.Get(s, func() (volumeRefs, error) { return loadVolumeRefs(ctx, s) })
+}
+
+func loadVolumeRefs(ctx context.Context, s *Session) (volumeRefs, error) {
+	res, err := s.cli.ContainerList(ctx, dockerclient.ContainerListOptions{All: true})
+	if err != nil {
+		return nil, err
+	}
+	refs := volumeRefs{}
+	for _, c := range res.Items {
+		seen := map[string]struct{}{}
+		for _, m := range c.Mounts {
+			if m.Type != mount.TypeVolume || m.Name == "" {
+				continue
 			}
-			for name := range seen {
-				counts[name]++
+			if _, dup := seen[m.Name]; dup {
+				continue
 			}
+			seen[m.Name] = struct{}{}
+			refs[m.Name] = append(refs[m.Name], firstName(c.Names, shortID(c.ID)))
 		}
-		return counts, nil
-	})
+	}
+	for name := range refs {
+		sort.Strings(refs[name])
+	}
+	return refs, nil
 }
 
 func volumeSizes(ctx context.Context, s *Session) map[string]int64 {
@@ -1080,7 +1107,7 @@ func volumeSizes(ctx context.Context, s *Session) map[string]int64 {
 	return sizes
 }
 
-func volumeUsage(v volume.Volume, refCounts, sizes map[string]int64) (int64, int64, string) {
+func volumeUsage(v volume.Volume, refCounts volumeRefs, sizes map[string]int64) (int64, int64, string) {
 	size := int64(-1)
 	if v.UsageData != nil {
 		size = v.UsageData.Size
@@ -1090,14 +1117,14 @@ func volumeUsage(v volume.Volume, refCounts, sizes map[string]int64) (int64, int
 	}
 	refs := int64(-1)
 	if refCounts != nil {
-		refs = refCounts[v.Name]
+		refs = refCounts.count(v.Name)
 	} else if v.UsageData != nil {
 		refs = v.UsageData.RefCount
 	}
 	return size, refs, volumeUsageStatus(refs)
 }
 
-func volumeOverviewRow(v volume.Volume, refCounts, sizes map[string]int64) Row {
+func volumeOverviewRow(v volume.Volume, refCounts volumeRefs, sizes map[string]int64) Row {
 	size, refs, status := volumeUsage(v, refCounts, sizes)
 	return Row{
 		"name":       v.Name,
@@ -1109,11 +1136,12 @@ func volumeOverviewRow(v volume.Volume, refCounts, sizes map[string]int64) Row {
 		"options":    v.Options,
 		"size":       size,
 		"refs":       refs,
+		"usedBy":     strings.Join(refCounts[v.Name], ", "),
 		"status":     status,
 	}
 }
 
-func volumeRowFromVolume(v volume.Volume, refCounts, sizes map[string]int64) Row {
+func volumeRowFromVolume(v volume.Volume, refCounts volumeRefs, sizes map[string]int64) Row {
 	size, refs, status := volumeUsage(v, refCounts, sizes)
 	return Row{
 		"id":          v.Name,
@@ -1124,6 +1152,7 @@ func volumeRowFromVolume(v volume.Volume, refCounts, sizes map[string]int64) Row
 		"mountpoint":  v.Mountpoint,
 		"size":        size,
 		"refs":        refs,
+		"usedBy":      strings.Join(refCounts[v.Name], ", "),
 		"createdAt":   v.CreatedAt,
 		"compose":     v.Labels[ComposeProjectLabel],
 		plugin.RowRef: plugin.ResourceIdentity{Kind: "volume", Name: v.Name, UID: v.Name},
@@ -1518,16 +1547,46 @@ func unixTime(sec int64) string {
 	return time.Unix(sec, 0).UTC().Format(time.RFC3339)
 }
 
+// ports renders published ports the way `docker ps` does, but folds the IPv4
+// and IPv6 bindings of one mapping into a single entry and drops wildcard host
+// addresses, so a typical web container reads "8080->80/tcp".
 func ports(ports []container.PortSummary) string {
 	out := make([]string, 0, len(ports))
+	seen := map[string]struct{}{}
 	for _, p := range ports {
 		target := strconv.Itoa(int(p.PrivatePort)) + "/" + p.Type
 		if p.PublicPort > 0 {
-			target = fmt.Sprintf("%s:%d->%s", p.IP, p.PublicPort, target)
+			host := strconv.Itoa(int(p.PublicPort))
+			if ip := p.IP.String(); p.IP.IsValid() && !p.IP.IsUnspecified() {
+				host = ip + ":" + host
+			}
+			target = host + "->" + target
 		}
+		if _, dup := seen[target]; dup {
+			continue
+		}
+		seen[target] = struct{}{}
 		out = append(out, target)
 	}
 	return strings.Join(out, ", ")
+}
+
+// containerHealth reads the healthcheck status from the list summary: newer
+// daemons report it as a field, older ones (and Podman's compat API) only in
+// the status text, e.g. "Up 3 minutes (healthy)".
+func containerHealth(c container.Summary) string {
+	if c.Health != nil && c.Health.Status != "" && c.Health.Status != container.NoHealthcheck {
+		return string(c.Health.Status)
+	}
+	switch {
+	case strings.Contains(c.Status, "(unhealthy)"):
+		return "unhealthy"
+	case strings.Contains(c.Status, "(healthy)"):
+		return "healthy"
+	case strings.Contains(c.Status, "(health: starting)"):
+		return "starting"
+	}
+	return ""
 }
 
 func portMap(ports network.PortMap) string {

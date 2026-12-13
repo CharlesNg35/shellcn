@@ -77,6 +77,7 @@ func (e Engine) Streams() []plugin.Stream {
 		{ID: e.id("container.logs"), Kind: plugin.StreamLogs, RouteID: e.id("container.logs")},
 		{ID: e.id("container.exec"), Kind: plugin.StreamTerminal, RouteID: e.id("container.exec")},
 		{ID: e.id("container.stats"), Kind: plugin.StreamMetrics, RouteID: e.id("container.stats")},
+		{ID: e.id("image.pull"), Kind: plugin.StreamTask, RouteID: e.id("image.pull")},
 		{ID: e.id("events.watch"), Kind: plugin.StreamResource, RouteID: e.id("events.watch")},
 		{ID: e.id("events.object.watch"), Kind: plugin.StreamResource, RouteID: e.id("events.object.watch")},
 		{ID: e.id("events.timeline.watch"), Kind: plugin.StreamResource, RouteID: e.id("events.timeline.watch")},
@@ -126,6 +127,8 @@ func (e Engine) inspectTab(kind string) plugin.Panel {
 func (e Engine) overviewResource() plugin.ResourceType {
 	dash := plugin.DashboardConfig{Cells: []plugin.Panel{
 		{Key: "stats", Label: "Environment", Type: plugin.PanelMetrics, Span: 2, Source: &plugin.DataSource{RouteID: e.id("overview.metrics"), Method: plugin.MethodWS}, Config: OverviewMetricsConfig()},
+		{Key: "engine", Label: e.Title + " engine", Type: plugin.PanelObjectDetail, Span: 1, Source: e.source("system.info", nil), Config: EngineInfoDetailConfig()},
+		{Key: "disk", Label: "Disk usage", Type: plugin.PanelTable, Span: 1, Source: e.source("system.df", nil), Config: plugin.TableConfig{Columns: DiskUsageColumns(), EmptyText: "No disk usage reported."}},
 		{Key: "containers", Label: "Containers", Type: plugin.PanelTable, Span: 2, Source: e.source("containers.list", nil), Config: plugin.TableConfig{Columns: ContainerColumns(), EmptyText: "No containers found.", Watch: e.listWatch("container")}},
 		{Key: "events", Label: "Events", Type: plugin.PanelTimeline, Span: 2, Source: e.source("events.list", nil), Config: EventsTimelineConfig(&plugin.DataSource{RouteID: e.id("events.timeline.watch"), Method: plugin.MethodWS})},
 	}}
@@ -145,13 +148,14 @@ func (e Engine) overviewResource() plugin.ResourceType {
 func ContainerColumns() []plugin.Column {
 	return []plugin.Column{
 		{Key: "name", Label: "Name", Sortable: true},
-		{Key: "image", Label: "Image", Sortable: true},
 		{Key: "state", Label: "State", Type: plugin.ColumnBadge, Sortable: true, Severities: StateSeverities()},
+		{Key: "health", Label: "Health", Type: plugin.ColumnBadge, Sortable: true, Severities: healthSeverities()},
 		{Key: "status", Label: "Status"},
+		{Key: "image", Label: "Image", Sortable: true},
 		{Key: "ports", Label: "Ports"},
 		{Key: "compose", Label: "Project", Sortable: true},
 		{Key: "composeService", Label: "Service", Sortable: true},
-		{Key: "createdAt", Label: "Created", Type: plugin.ColumnDateTime, Sortable: true},
+		{Key: "createdAt", Label: "Created", Type: plugin.ColumnRelativeTime, Sortable: true},
 	}
 }
 
@@ -184,8 +188,8 @@ func (e Engine) containerResource() plugin.ResourceType {
 		Watch:   e.listWatch("container"),
 		Columns: ContainerColumns(),
 		Actions: plugin.ResourceActions{
-			Toolbar: []string{e.id("container.create"), e.id("containers.prune")},
-			Row:     []string{e.id("container.remove")},
+			Toolbar: []string{e.id("container.create"), e.id("containers.prune.preview")},
+			Row:     []string{e.id("container.start"), e.id("container.stop"), e.id("container.restart"), e.id("container.kill"), e.id("container.remove")},
 			Detail: []string{
 				e.id("container.open"), e.id("container.start"), e.id("container.stop"), e.id("container.restart"),
 				e.id("container.pause"), e.id("container.unpause"), e.id("container.kill"), e.id("container.rename"),
@@ -211,17 +215,18 @@ func (e Engine) containerResource() plugin.ResourceType {
 
 func (e Engine) imageResource() plugin.ResourceType {
 	columns := []plugin.Column{
-		{Key: "name", Label: "Name", Sortable: true},
+		{Key: "repository", Label: "Repository", Sortable: true},
 		{Key: "tags", Label: "Tags"},
+		{Key: "shortId", Label: "ID"},
 		{Key: "status", Label: "Status", Type: plugin.ColumnBadge, Sortable: true, Severities: UsageSeverities()},
 		{Key: "size", Label: "Size", Type: plugin.ColumnBytes, Sortable: true},
 		{Key: "containers", Label: "Containers", Type: plugin.ColumnNumber, Sortable: true},
-		{Key: "createdAt", Label: "Created", Type: plugin.ColumnDateTime, Sortable: true},
+		{Key: "createdAt", Label: "Created", Type: plugin.ColumnRelativeTime, Sortable: true},
 	}
 	return plugin.ResourceType{
 		Kind: "image", Title: "Images", List: plugin.DataSource{RouteID: e.id("images.list")}, Watch: e.listWatch("image"), Columns: columns,
 		Actions: plugin.ResourceActions{
-			Toolbar: []string{e.id("image.pull"), e.id("image.build"), e.id("images.prune")},
+			Toolbar: []string{e.id("image.pull"), e.id("image.build"), e.id("images.prune.preview"), e.id("images.prune.unused.preview")},
 			Row:     []string{e.id("image.remove")},
 			Detail:  []string{e.id("image.tag"), e.id("image.push"), e.id("image.remove")},
 		},
@@ -243,13 +248,14 @@ func (e Engine) volumeResource() plugin.ResourceType {
 		{Key: "driver", Label: "Driver", Sortable: true},
 		{Key: "scope", Label: "Scope", Sortable: true},
 		{Key: "size", Label: "Size", Type: plugin.ColumnBytes, Sortable: true},
-		{Key: "refs", Label: "Container refs", Type: plugin.ColumnNumber, Sortable: true},
+		{Key: "refs", Label: "Containers", Type: plugin.ColumnNumber, Sortable: true},
+		{Key: "usedBy", Label: "Used by"},
 		{Key: "compose", Label: "Project", Sortable: true},
 	}
 	return plugin.ResourceType{
 		Kind: "volume", Title: "Volumes", List: plugin.DataSource{RouteID: e.id("volumes.list")}, Watch: e.listWatch("volume"), Columns: columns,
 		Actions: plugin.ResourceActions{
-			Toolbar: []string{e.id("volume.create"), e.id("volumes.prune")},
+			Toolbar: []string{e.id("volume.create"), e.id("volumes.prune.preview")},
 			Row:     []string{e.id("volume.remove")},
 			Detail:  []string{e.id("volume.backup"), e.id("volume.remove")},
 		},
@@ -276,7 +282,7 @@ func (e Engine) networkResource() plugin.ResourceType {
 	return plugin.ResourceType{
 		Kind: "network", Title: "Networks", List: plugin.DataSource{RouteID: e.id("networks.list")}, Watch: e.listWatch("network"), Columns: columns,
 		Actions: plugin.ResourceActions{
-			Toolbar: []string{e.id("network.create"), e.id("networks.prune")},
+			Toolbar: []string{e.id("network.create"), e.id("networks.prune.preview")},
 			Row:     []string{e.id("network.remove")},
 			Detail:  []string{e.id("network.connect"), e.id("network.disconnect"), e.id("network.remove")},
 		},
