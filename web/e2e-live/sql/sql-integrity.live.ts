@@ -395,8 +395,9 @@ test.describe("PostgreSQL", () => {
       `UPDATE edge_types SET label = '${LABEL}' WHERE id = ${EXACT_ID}`,
       true,
     );
+    // A statement without a result set shows its summary, not a grid.
     await expect(
-      page.locator('[data-test="query-result-toolbar"]'),
+      page.locator('[data-test="query-result-summary"]'),
     ).toContainText("1 row updated");
   });
 });
@@ -433,7 +434,7 @@ test.describe("exact inserts", () => {
     await expectSingleValue(page, `${ID}|${EXACT}`);
     await runSql(page, `DELETE FROM edge_types WHERE id = ${ID}`, true);
     await expect(
-      page.locator('[data-test="query-result-toolbar"]'),
+      page.locator('[data-test="query-result-summary"]'),
     ).toContainText("1 row deleted");
   });
 });
