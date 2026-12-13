@@ -198,7 +198,7 @@ func rolloutHistoryTab(kindName string) plugin.Panel {
 		Config: plugin.TableConfig{
 			Columns: []plugin.Column{
 				col("revision", "Revision", num),
-				col("current", "Current", boolCol),
+				col("state", "State", statusBadge(map[string]plugin.Severity{"current": plugin.SeveritySuccess, "previous": plugin.SeverityInfo})),
 				col("images", "Images", notSort),
 				col("changeCause", "Change cause", notSort),
 				col("createdAt", "Created", func(c *plugin.Column) { c.Type = plugin.ColumnRelativeTime }),

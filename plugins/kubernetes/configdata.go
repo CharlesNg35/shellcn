@@ -332,7 +332,7 @@ func addKeySchema(secret bool) *plugin.Schema {
 		value.Help = "Stored base64-encoded by Kubernetes; never shown again unless revealed."
 	}
 	return &plugin.Schema{Groups: []plugin.Group{{
-		Name: "Key",
+		Name: "Data",
 		Fields: []plugin.Field{
 			{Key: "key", Label: "Key", Type: plugin.FieldText, Required: true, Help: "Letters, digits, '-', '_' or '.'."},
 			value,

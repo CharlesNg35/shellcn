@@ -72,6 +72,7 @@ func RolloutHistory(rc *plugin.RequestContext) (any, error) {
 		rows = append(rows, Row{
 			"revision":     r.number,
 			"current":      r.current,
+			"state":        revisionState(r.current),
 			"changeCause":  r.changeCause,
 			"images":       strings.Join(r.images, ", "),
 			"createdAt":    r.created.UTC().Format(time.RFC3339),
@@ -82,6 +83,13 @@ func RolloutHistory(rc *plugin.RequestContext) (any, error) {
 		})
 	}
 	return pageRows(rc, rows)
+}
+
+func revisionState(current bool) string {
+	if current {
+		return "Current"
+	}
+	return "Previous"
 }
 
 // RolloutRollback restores the pod template of the requested revision, or of
