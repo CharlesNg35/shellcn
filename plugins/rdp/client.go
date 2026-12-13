@@ -91,7 +91,8 @@ func dialRDP(ctx context.Context, o rdpOptions, h rdpHandlers) (*rdpClient, erro
 		return nil, fmt.Errorf("%w: dial rdp host: %v", plugin.ErrUnavailable, err)
 	}
 	host, _, _ := net.SplitHostPort(o.addr)
-	c := &rdpClient{guard: newCertGuard(conn, o.tls.verifier(host))}
+	gate := newReadGate(conn)
+	c := &rdpClient{guard: newCertGuard(gate, o.tls.verifier(host))}
 	_ = conn.SetDeadline(time.Now().Add(o.timeout))
 
 	c.sock = core.NewSocketLayer(c.guard)
@@ -165,7 +166,9 @@ func dialRDP(ctx context.Context, o rdpOptions, h rdpHandlers) (*rdpClient, erro
 		})
 	}
 
-	if err := x.Connect(ctx); err != nil {
+	err = x.Connect(ctx)
+	gate.open()
+	if err != nil {
 		c.Close()
 		return nil, c.classify(err)
 	}

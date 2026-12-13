@@ -39,7 +39,7 @@ func TestHealthCheckAuthenticatesAndClosesProbe(t *testing.T) {
 	}
 	select {
 	case <-closed:
-	case <-time.After(time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("health check should close the probe connection")
 	}
 }

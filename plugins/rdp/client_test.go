@@ -33,8 +33,11 @@ func fakeRDPServer(t *testing.T, serve func(net.Conn)) string {
 	return ln.Addr().String()
 }
 
+// testOptions gives the login a timeout no loaded CI runner reaches, so a test
+// that expects another failure never sees the timeout win the race instead.
+// Tests of the timeout itself set a short one.
 func testOptions(addr string) rdpOptions {
-	return rdpOptions{addr: addr, user: "u", password: "p", width: 800, height: 600, tls: tlsPolicy{mode: tlsModeInsecure}, timeout: 500 * time.Millisecond}
+	return rdpOptions{addr: addr, user: "u", password: "p", width: 800, height: 600, tls: tlsPolicy{mode: tlsModeInsecure}, timeout: time.Minute}
 }
 
 func TestDialRDPFailsWhenServerDropsLogin(t *testing.T) {
@@ -56,8 +59,10 @@ func TestDialRDPTimesOutAndClosesSocket(t *testing.T) {
 		_, _ = io.Copy(io.Discard, c) // returns once the client closes
 		close(closed)
 	})
+	opts := testOptions(addr)
+	opts.timeout = 500 * time.Millisecond
 	start := time.Now()
-	_, err := dialRDP(context.Background(), testOptions(addr), rdpHandlers{})
+	_, err := dialRDP(context.Background(), opts, rdpHandlers{})
 	if !errors.Is(err, plugin.ErrUnavailable) {
 		t.Fatalf("error = %v, want a timeout mapped to ErrUnavailable", err)
 	}
@@ -84,6 +89,31 @@ func TestDialRDPRefusesLegacySecurityWhenVerifying(t *testing.T) {
 	_, err := dialRDP(context.Background(), opts, rdpHandlers{})
 	if err == nil || !strings.Contains(err.Error(), "does not support TLS") {
 		t.Fatalf("error = %v, want a refusal of legacy RDP security", err)
+	}
+}
+
+// A server that hangs up at once must fail the login at once: grdp reads the
+// socket before its layers subscribe, so without the read gate the hang-up
+// could go unheard until the login timeout.
+func TestDialRDPFailsFastWhenServerHangsUpImmediately(t *testing.T) {
+	addr := fakeRDPServer(t, func(c net.Conn) { _ = c.Close() })
+	for range 50 {
+		done := make(chan error, 1)
+		go func() {
+			c, err := dialRDP(context.Background(), testOptions(addr), rdpHandlers{})
+			if err == nil {
+				c.Close()
+			}
+			done <- err
+		}()
+		select {
+		case err := <-done:
+			if err == nil {
+				t.Fatal("dialRDP succeeded against a server that hung up")
+			}
+		case <-time.After(20 * time.Second):
+			t.Fatal("dialRDP waited for the login timeout instead of seeing the hang-up")
+		}
 	}
 }
 
