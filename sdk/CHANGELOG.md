@@ -19,7 +19,7 @@ Requirements: Go 1.26.12 or later; grpc 1.83.
 ### Upgrade checklist
 
 1. `go get github.com/charlesng35/shellcn/sdk@v0.2.0 && go mod tidy`.
-2. Fix the compile errors under "Breaking: Go API" (three removals and two
+2. Fix the compile errors under "Breaking: Go API" (four removals and two
    type changes).
 3. Run your manifest test (`plugintest.ValidatePlugin`) and fix what the
    stricter validation reports ("Breaking: manifest validation").
@@ -79,6 +79,7 @@ to `TerminalDrainGrace` (2 s). For an upstream that is not a `Channel`, use
 | `grpcplugin.ServeConn(broker, srv) uint32` | `ServeConn(broker, srv, owned ...io.Closer) *Served`: use `.ID` for the broker id. The server serves one Pipe and stops itself; `owned` is closed if the peer never opens it. `grpcplugin.Serve` serves any services the same way. Only plugins that broker their own conns call it. |
 | `RemoteDesktopConfig.Audio` | Removed (it was never wired). `ViewOnlyField` names a bool config field that makes the plugin drop input. |
 | `Schema.ValidateValues` returned the first problem as plain text | Returns `*ValidationError` carrying every `FieldError`. Match it with `errors.Is(err, plugin.ErrInvalidInput)` or `plugin.FieldErrorsFrom(err)`, never on the text. |
+| `plugin.PanelTerminalGrid` (`"terminal_grid"`) and `TerminalGridConfig` | Removed: one terminal panel now splits into panes and tabs itself. Use `PanelTerminal` with `TerminalConfig{MaxPanes: n, Zoom: ..., Search: ...}`; `DefaultPanes` is gone (the panel opens one pane). |
 | `WarnAt`/`CriticalAt float64` on `UsageSpec`, `MetricGauge` and `MetricSeries`, where 0 meant unset | `*float64`: write `WarnAt: plugin.Threshold(80)`. nil is unset and 0 is a threshold like any other, so "critical at 0 free" can be expressed; the JSON carries `0` when set. |
 
 ### Breaking: manifest validation

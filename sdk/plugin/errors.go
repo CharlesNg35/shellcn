@@ -3,6 +3,7 @@ package plugin
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 )
 
@@ -60,9 +61,22 @@ func UserMessage(err error) string {
 	}
 	var explained *explainedError
 	if errors.As(err, &explained) && msg == explained.Error() {
-		return explained.msg
+		return withoutResolver(explained.msg)
 	}
-	return msg
+	return withoutResolver(msg)
+}
+
+// resolverAddress matches the " on <resolver>:<port>" a failed Go name lookup
+// adds. The resolver is the gateway's (or the plugin host's) own
+// infrastructure, not part of the connection, and the text survives a cause
+// flattened with %v or sent across the plugin boundary as a string.
+var resolverAddress = regexp.MustCompile(`(lookup \S+) on (?:\[[0-9A-Fa-f:.%]+\]|[0-9A-Za-z.-]+):\d+:`)
+
+func withoutResolver(msg string) string {
+	if !strings.Contains(msg, "lookup ") {
+		return msg
+	}
+	return resolverAddress.ReplaceAllString(msg, "$1:")
 }
 
 // Explain classifies an error with a sentinel (which sets the HTTP status)

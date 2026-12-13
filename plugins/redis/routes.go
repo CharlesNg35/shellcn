@@ -1065,5 +1065,5 @@ func redisErr(err error) error {
 	if errors.Is(err, redisclient.Nil) {
 		return plugin.ErrNotFound
 	}
-	return fmt.Errorf("%w: %v", plugin.ErrUnavailable, err)
+	return fmt.Errorf("%w: %w", plugin.ErrUnavailable, err)
 }

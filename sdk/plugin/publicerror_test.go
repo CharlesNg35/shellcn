@@ -32,3 +32,22 @@ func TestPublicError(t *testing.T) {
 		}
 	}
 }
+
+// The resolver a failed lookup names is the host's own, so no client-facing
+// text carries it, even once the cause is flattened into a string.
+func TestClientTextDropsTheResolverAddress(t *testing.T) {
+	for raw, want := range map[string]string{
+		"dial tcp: lookup db.internal on 10.0.0.2:53: no such host":        "dial tcp: lookup db.internal: no such host",
+		"lookup db.internal on [fd00::53]:53: server misbehaving":          "lookup db.internal: server misbehaving",
+		"lookup api.example.com on resolver.lan:53: i/o timeout; retrying": "lookup api.example.com: i/o timeout; retrying",
+		"lookup db.internal: no such host":                                 "lookup db.internal: no such host",
+	} {
+		err := fmt.Errorf("%w: %s", ErrUnavailable, raw)
+		if got := UserMessage(err); got != want {
+			t.Errorf("UserMessage(%q) = %q, want %q", raw, got, want)
+		}
+		if got, _ := PublicError(err, nil); got != want {
+			t.Errorf("PublicError(%q) = %q, want %q", raw, got, want)
+		}
+	}
+}

@@ -31,7 +31,7 @@ func apiErr(err error) error {
 	case apierrors.IsMethodNotSupported(err), apierrors.IsNotAcceptable(err), apierrors.IsUnsupportedMediaType(err):
 		return fmt.Errorf("%w: %v", plugin.ErrNotSupported, err)
 	case apierrors.IsServiceUnavailable(err), apierrors.IsServerTimeout(err), apierrors.IsTimeout(err):
-		return fmt.Errorf("%w: %v", plugin.ErrUnavailable, err)
+		return fmt.Errorf("%w: %w", plugin.ErrUnavailable, err)
 	}
 	// Any other client-side (4xx) apiserver error surfaces its message as invalid
 	// input rather than collapsing to an opaque 500 with the detail hidden.

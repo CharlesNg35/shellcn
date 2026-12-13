@@ -57,7 +57,7 @@ func mapErr(err error) error {
 	case errors.Is(err, pmox.ErrNotAuthorized):
 		return fmt.Errorf("%w: %v", plugin.ErrForbidden, err)
 	case errors.Is(err, pmox.ErrTimeout):
-		return fmt.Errorf("%w: %v", plugin.ErrUnavailable, err)
+		return fmt.Errorf("%w: %w", plugin.ErrUnavailable, err)
 	case strings.HasPrefix(err.Error(), "bad request:"):
 		return fmt.Errorf("%w: %v", plugin.ErrInvalidInput, err)
 	default:

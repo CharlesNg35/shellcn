@@ -985,5 +985,5 @@ func mapClientError(fs Client, err error) error {
 	if os.IsPermission(err) {
 		return plugin.ErrForbidden
 	}
-	return fmt.Errorf("%w: %v", plugin.ErrUnavailable, err)
+	return fmt.Errorf("%w: %w", plugin.ErrUnavailable, err)
 }
