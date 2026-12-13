@@ -135,3 +135,14 @@ func TestActiveConnTreatsBlockedWriteAsActive(t *testing.T) {
 	}
 	<-writeDone
 }
+
+func TestWithAuditDetailsDropsReservedKeysAndKeepsPathParams(t *testing.T) {
+	got := withAuditDetails(
+		map[string]string{"name": "real"},
+		map[string]string{"name": "spoofed", "path": "/etc/shadow", "user-id": "admin", "Source": "ai", "paths": "/srv/a"},
+	)
+	want := map[string]string{"name": "real", "paths": "/srv/a"}
+	if len(got) != len(want) || got["name"] != "real" || got["paths"] != "/srv/a" {
+		t.Fatalf("withAuditDetails = %v, want %v", got, want)
+	}
+}

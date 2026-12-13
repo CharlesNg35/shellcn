@@ -78,6 +78,10 @@ func (h handlers) chown(rc *plugin.RequestContext) (any, error) {
 	if err := rc.Bind(&req); err != nil {
 		return nil, err
 	}
+	// Recorded before validation, so a refused attempt still names its targets.
+	rc.AuditDetail("paths", auditList(req.Paths))
+	rc.AuditDetail("owner", req.Owner)
+	rc.AuditDetail("group", req.Group)
 	paths, err := resolvePaths(req.Paths)
 	if err != nil {
 		return nil, err
@@ -98,8 +102,6 @@ func (h handlers) chown(rc *plugin.RequestContext) (any, error) {
 		return nil, fmt.Errorf("%w: an owner or a group is required", plugin.ErrInvalidInput)
 	}
 	rc.AuditDetail("paths", auditList(paths))
-	rc.AuditDetail("owner", req.Owner)
-	rc.AuditDetail("group", req.Group)
 	if setUID {
 		rc.AuditDetail("uid", strconv.Itoa(uid))
 	}

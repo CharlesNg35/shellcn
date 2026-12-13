@@ -246,6 +246,12 @@ func TestInvokeRouteAuditsHandlerDetailUnderPathParams(t *testing.T) {
 		if r.Params["target"] != "/srv/a.txt" || r.Params["name"] != "real" {
 			t.Fatalf("audit params = %v, want the handler's target and the path's name", r.Params)
 		}
+		if _, ok := r.Params["connection"]; ok {
+			t.Fatalf("a handler set a reserved audit key: %v", r.Params)
+		}
+		if _, ok := r.Params["Actor_ID"]; ok {
+			t.Fatalf("a handler set a reserved audit key: %v", r.Params)
+		}
 		return
 	}
 	t.Fatal("missing audit row for tester.detail")

@@ -55,6 +55,19 @@ describe("primeVuePassthrough", () => {
     );
   });
 
+  it("fills a partly checked checkbox like a checked one", () => {
+    const wrapper = mount(Checkbox, {
+      props: { binary: true, modelValue: false, indeterminate: true },
+    });
+
+    const root = wrapper.find('[data-pc-name="checkbox"]');
+    expect(root.attributes("data-p-indeterminate")).toBe("true");
+    expect(root.classes()).toContain("group/checkbox");
+    expect(wrapper.find('[data-pc-section="box"]').classes()).toContain(
+      "group-data-[p-indeterminate=true]/checkbox:bg-primary-500",
+    );
+  });
+
   it("defines baseline styles for common PrimeVue components", () => {
     for (const key of [
       "badge",

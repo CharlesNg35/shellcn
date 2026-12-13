@@ -17,7 +17,7 @@ const (
 // when the key is not acceptable. The gateway applies it again to whatever an
 // external plugin sends back.
 func CleanAuditDetail(key, value string) (string, bool) {
-	if key == "" || len(key) > AuditDetailMaxKey {
+	if key == "" || len(key) > AuditDetailMaxKey || IsReservedAuditKey(key) {
 		return "", false
 	}
 	for _, r := range key {
@@ -47,4 +47,27 @@ func auditKeyRune(r rune) bool {
 		return true
 	}
 	return r == '.' || r == '_' || r == '-'
+}
+
+// reservedAuditKeys name what the core itself records about a request, with
+// case and the separators "._-" ignored.
+var reservedAuditKeys = map[string]bool{
+	"path": true, "connection": true, "connectionid": true, "actor": true,
+	"actorid": true, "user": true, "userid": true, "username": true,
+	"route": true, "routeid": true, "event": true, "risk": true,
+	"result": true, "error": true, "source": true, "turn": true,
+	"turnid": true, "session": true, "sessionid": true, "ip": true,
+}
+
+// IsReservedAuditKey reports whether an audit detail key would stand for one
+// of the core's own audit fields. The gateway drops such keys from every
+// plugin, in-process or external.
+func IsReservedAuditKey(key string) bool {
+	norm := strings.Map(func(r rune) rune {
+		if r == '.' || r == '_' || r == '-' {
+			return -1
+		}
+		return unicode.ToLower(r)
+	}, key)
+	return reservedAuditKeys[norm]
 }

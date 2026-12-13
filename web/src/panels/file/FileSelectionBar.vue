@@ -3,9 +3,10 @@ import Button from "primevue/button";
 import Checkbox from "primevue/checkbox";
 import Menu from "primevue/menu";
 import type { MenuItem } from "primevue/menuitem";
-import { computed, ref, useTemplateRef } from "vue";
+import { computed, reactive, ref, useTemplateRef } from "vue";
 import { useElementSize } from "@vueuse/core";
 import AppIcon from "@/components/AppIcon.vue";
+import { inlineCount } from "./actionFit";
 
 const props = defineProps<{
   count: number;
@@ -46,14 +47,6 @@ interface BarAction {
 const actions = computed<BarAction[]>(() => {
   const peer = props.peerPath;
   const list: (BarAction | false)[] = [
-    props.canArchive && {
-      key: "archive",
-      label: "Download zip",
-      icon: "file-archive",
-      title: "Download selected as zip",
-      width: 136,
-      run: () => emit("archive"),
-    },
     props.canMove && {
       key: "move",
       label: "Move",
@@ -69,6 +62,14 @@ const actions = computed<BarAction[]>(() => {
       title: "Copy selected items",
       width: 82,
       run: () => emit("copy"),
+    },
+    props.canArchive && {
+      key: "archive",
+      label: "Download zip",
+      icon: "file-archive",
+      title: "Download selected as zip",
+      width: 136,
+      run: () => emit("archive"),
     },
     Boolean(peer) &&
       props.canCopy && {
@@ -101,20 +102,48 @@ const actions = computed<BarAction[]>(() => {
 });
 
 // The select-all box, the count, Delete and Clear always stay in the row; the
-// other actions fold into "More" when the measured bar has no room for them.
-const FIXED_WIDTH = 330;
+// other actions stay inline while they fit, Move and Copy first, and the
+// rest fold into "More", from the end. Each control's rendered width is measured once it has been
+// shown; until then its estimate stands in.
 const GAP = 8;
+const MORE_WIDTH = 92;
+const LEAD_WIDTH = 120;
+const DELETE_WIDTH = 88;
+const CLEAR_WIDTH = 76;
 const bar = useTemplateRef<HTMLElement>("bar");
 const { width } = useElementSize(bar);
-const folded = computed(() => {
-  if (width.value <= 0 || !actions.value.length) return false;
-  const need = actions.value.reduce((sum, a) => sum + a.width + GAP, 0);
-  return width.value < FIXED_WIDTH + need;
+const measured = reactive(new Map<string, number>());
+
+function measure(key: string, el: unknown): void {
+  const root =
+    el instanceof HTMLElement ? el : (el as { $el?: HTMLElement } | null)?.$el;
+  const w = root?.offsetWidth ?? 0;
+  if (w > 0 && measured.get(key) !== w) measured.set(key, w);
+}
+
+const shown = computed(() => {
+  const all = actions.value;
+  // Unmeasured (0, or NaN where there is no layout): show everything.
+  if (!(width.value > 0)) return all.length;
+  return inlineCount({
+    // useElementSize reports the content box, inside the bar's padding.
+    room: width.value,
+    fixed:
+      (measured.get("lead") ?? LEAD_WIDTH) +
+      (props.canDelete ? (measured.get("delete") ?? DELETE_WIDTH) + GAP : 0) +
+      (measured.get("clear") ?? CLEAR_WIDTH) +
+      GAP,
+    widths: all.map((a) => measured.get(a.key) ?? a.width),
+    more: measured.get("more") ?? MORE_WIDTH,
+    gap: GAP,
+  });
 });
+const inline = computed(() => actions.value.slice(0, shown.value));
+const folded = computed(() => actions.value.slice(shown.value));
 
 const more = ref<InstanceType<typeof Menu> | null>(null);
 const moreItems = computed<MenuItem[]>(() =>
-  actions.value.map((a) => ({
+  folded.value.map((a) => ({
     label: a.label,
     icon: a.icon,
     disabled: props.busy,
@@ -130,7 +159,10 @@ const moreItems = computed<MenuItem[]>(() =>
     role="region"
     aria-label="Selection actions"
   >
-    <span class="flex items-center gap-2 pl-0.5">
+    <span
+      :ref="(el) => measure('lead', el)"
+      class="flex items-center gap-2 pl-0.5"
+    >
       <Checkbox
         :model-value="allSelected"
         :indeterminate="someSelected && !allSelected"
@@ -138,42 +170,41 @@ const moreItems = computed<MenuItem[]>(() =>
         aria-label="Select all items"
         @update:model-value="emit('toggle-all')"
       />
-    </span>
-    <span
-      class="text-sm font-medium whitespace-nowrap text-primary-700 dark:text-primary-200"
-      aria-live="polite"
-    >
-      {{ count }} selected
-    </span>
-
-    <span
-      class="mx-0.5 h-5 w-px bg-primary-200 dark:bg-primary-800"
-      aria-hidden="true"
-    />
-
-    <template v-if="!folded">
-      <Button
-        v-for="a in actions"
-        :key="a.key"
-        type="button"
-        severity="secondary"
-        class="h-9"
-        :disabled="busy"
-        :title="a.title"
-        @click="a.run"
+      <span
+        class="text-sm font-medium whitespace-nowrap text-primary-700 dark:text-primary-200"
+        aria-live="polite"
       >
-        <AppIcon :icon="{ type: 'lucide', value: a.icon }" :size="15" />
-        {{ a.label }}
-      </Button>
-    </template>
-    <template v-else>
+        {{ count }} selected
+      </span>
+      <span
+        class="mx-0.5 h-5 w-px bg-primary-200 dark:bg-primary-800"
+        aria-hidden="true"
+      />
+    </span>
+
+    <Button
+      v-for="a in inline"
+      :key="a.key"
+      :ref="(el) => measure(a.key, el)"
+      type="button"
+      severity="secondary"
+      class="h-9"
+      :disabled="busy"
+      :title="a.title"
+      @click="a.run"
+    >
+      <AppIcon :icon="{ type: 'lucide', value: a.icon }" :size="15" />
+      {{ a.label }}
+    </Button>
+    <template v-if="folded.length">
       <Button
+        :ref="(el) => measure('more', el)"
         type="button"
         severity="secondary"
         class="h-9"
         aria-label="More selection actions"
         aria-haspopup="true"
-        title="Download, move, copy and permissions"
+        :title="folded.map((a) => a.label).join(', ')"
         :disabled="busy"
         @click="more?.toggle($event)"
       >
@@ -193,6 +224,7 @@ const moreItems = computed<MenuItem[]>(() =>
     </template>
     <Button
       v-if="canDelete"
+      :ref="(el) => measure('delete', el)"
       type="button"
       severity="danger"
       outlined
@@ -206,6 +238,7 @@ const moreItems = computed<MenuItem[]>(() =>
     </Button>
 
     <Button
+      :ref="(el) => measure('clear', el)"
       type="button"
       severity="secondary"
       text

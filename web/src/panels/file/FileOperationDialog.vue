@@ -55,8 +55,8 @@ const emit = defineEmits<{
 const destination = ref(props.defaultDestination ?? "");
 const active = ref(false);
 const finished = ref(false);
-// Set when the destination already holds items of the same name.
 const failed = ref(false);
+// Set when the destination already holds items of the same name.
 const conflict = ref(false);
 const statusText = ref("");
 const folderNodes = ref<FolderNode[]>([]);

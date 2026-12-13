@@ -1,5 +1,10 @@
 # ShellCN SDK changelog
 
+## Unreleased
+
+- **Reserved audit keys.** `rc.AuditDetail` drops keys that stand for the core's own audit fields (`path`, `connection`, `actor`, `user`, `route`, `event`, `risk`, `result`, `error`, `source`, `session`, `ip` and their `_id` forms, in any case or with any separator). `plugin.IsReservedAuditKey(key)` reports them. The gateway drops them again for every plugin, in-process or external, so a plugin cannot pose as the request's path, connection or actor.
+- **Concurrent audit detail.** `rc.AuditDetail` is safe to call from several goroutines of one handler, and `AuditDetails()` returns a copy.
+
 ## v0.2.0
 
 Changes since **sdk/v0.1.26**. This is the first release on **plugin

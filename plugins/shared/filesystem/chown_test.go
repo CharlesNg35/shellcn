@@ -121,3 +121,14 @@ func TestAuditListKeepsLargeSelectionsShort(t *testing.T) {
 		t.Fatalf("auditList = %q", got)
 	}
 }
+
+func TestARefusedChownStillAuditsItsTargets(t *testing.T) {
+	rc := plugin.NewRequestContext(context.Background(), plugin.User{}, chownFS(), nil, nil,
+		mustJSON(t, map[string]any{"paths": []string{"/a.txt"}, "owner": "4294967296"}))
+	if _, err := bulkRoutes(t)["test.files.chown"].Handle(rc); !errors.Is(err, plugin.ErrInvalidInput) {
+		t.Fatalf("err = %v, want invalid input", err)
+	}
+	if got := rc.AuditDetails(); got["paths"] != "/a.txt" || got["owner"] != "4294967296" {
+		t.Fatalf("audit detail = %v, want the paths and the owner asked for", got)
+	}
+}

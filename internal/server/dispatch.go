@@ -264,14 +264,17 @@ func (s *Server) auditEventParams(ctx context.Context, res resolved, result mode
 }
 
 // withAuditDetails layers a handler's audit detail over the path parameters;
-// a path parameter keeps its value when both name the same key.
+// a path parameter keeps its value when both name the same key, and a detail
+// that names one of the core's own audit fields is dropped.
 func withAuditDetails(params, details map[string]string) map[string]string {
 	if len(details) == 0 {
 		return params
 	}
 	out := make(map[string]string, len(params)+len(details))
 	for k, v := range details {
-		out[k] = v
+		if !plugin.IsReservedAuditKey(k) {
+			out[k] = v
+		}
 	}
 	for k, v := range params {
 		out[k] = v

@@ -153,6 +153,8 @@ func (testPlugin) Routes() []plugin.Route {
 			Handle: func(rc *plugin.RequestContext) (any, error) {
 				rc.AuditDetail("target", "/srv/a.txt")
 				rc.AuditDetail("name", "spoofed")
+				rc.AuditDetail("connection", "c-other")
+				rc.AuditDetail("Actor_ID", "admin")
 				return nil, plugin.ErrConflict
 			},
 		},

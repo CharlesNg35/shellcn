@@ -4,6 +4,8 @@ import { flushPromises, mount } from "@vue/test-utils";
 import FileSelectionBar from "./FileSelectionBar.vue";
 
 const barWidth = ref(0);
+// jsdom has no layout: the bar takes this width and every control its
+// estimate.
 vi.mock("@vueuse/core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@vueuse/core")>()),
   useElementSize: () => ({ width: barWidth, height: ref(40) }),
@@ -41,9 +43,9 @@ describe("FileSelectionBar", () => {
     barWidth.value = 1400;
     const w = mount(FileSelectionBar, { props });
     expect(buttons(w)).toEqual([
-      "Download zip",
       "Move",
       "Copy",
+      "Download zip",
       "Copy to other pane",
       "Move to other pane",
       "Permissions",
@@ -52,10 +54,29 @@ describe("FileSelectionBar", () => {
     ]);
   });
 
-  it("folds the secondary actions into More in a half pane, keeping Delete and Clear", async () => {
+  it("keeps the leading actions inline while they fit and folds the rest", async () => {
+    barWidth.value = 800;
+    const w = mount(FileSelectionBar, { attachTo: document.body, props });
+    expect(buttons(w)).toEqual([
+      "Move",
+      "Copy",
+      "Download zip",
+      "More",
+      "Delete",
+      "Clear",
+    ]);
+    await w.get('[aria-label="More selection actions"]').trigger("click");
+    await flushPromises();
+    expect(menuItem("Copy to other pane")).toBeTruthy();
+    expect(menuItem("Permissions")).toBeTruthy();
+    expect(menuItem("Download zip")).toBeUndefined();
+    w.unmount();
+  });
+
+  it("keeps Move in a half pane and folds the rest into More, with Delete and Clear", async () => {
     barWidth.value = 560;
     const w = mount(FileSelectionBar, { attachTo: document.body, props });
-    expect(buttons(w)).toEqual(["More", "Delete", "Clear"]);
+    expect(buttons(w)).toEqual(["Move", "More", "Delete", "Clear"]);
     expect(w.text()).toContain("2 selected");
 
     await w.get('[aria-label="More selection actions"]').trigger("click");
