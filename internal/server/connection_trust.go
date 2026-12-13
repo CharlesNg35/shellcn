@@ -62,7 +62,7 @@ func (s *Server) handleTrustConnectionIdentity(w http.ResponseWriter, r *http.Re
 		writeError(w, s.deps.Logger, err)
 		return
 	}
-	s.deps.Sessions.CloseConnection(conn.ID)
+	s.resetConnectionSessions(conn.ID)
 	s.auditTrust(ctx, user, conn.ID, params, models.AuditAllowed, nil)
 	writeJSON(w, http.StatusOK, s.deps.Connections.Detail(ctx, user.ID, updated))
 }

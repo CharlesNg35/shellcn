@@ -1,0 +1,4 @@
+project: sdk
+kind: Added
+body: '**Multi-server TLS clients.** `TLSSettings.MultiHost` allows verify-full without one `Host`: the server name stays empty for the client to set per dialled host (Go refuses a verifying handshake without one), and `TLSSettings.ConfigFor(host)` returns the config for one host. Cluster clients no longer clear `ServerName` after `Config()`.'
+time: 2026-12-13T22:00:02.000000000Z

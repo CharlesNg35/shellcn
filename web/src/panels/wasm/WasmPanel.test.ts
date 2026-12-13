@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { installFetch } from "@/test/fetchMock";
 import WasmPanel from "./WasmPanel.vue";
 import WasmStage from "./WasmStage.vue";
+import { stagesWanted } from "@/panels/shared/stageDemand";
 import {
   deactivateWasmPanel,
   disposeWasmConnection,
@@ -22,6 +23,7 @@ describe("WasmPanel", () => {
   });
 
   it("renders the iframe in the persistent root stage with sandboxing intact", async () => {
+    stagesWanted.wasm = false;
     mount(WasmStage);
     mount(WasmPanel, {
       attachTo: document.body,
@@ -44,6 +46,8 @@ describe("WasmPanel", () => {
     await flushPromises();
     await nextTick();
 
+    // Opening the panel asks the app to mount its stage.
+    expect(stagesWanted.wasm).toBe(true);
     const iframe = document.body.querySelector("iframe");
     expect(iframe).toBeTruthy();
     expect(iframe?.getAttribute("sandbox")).toBe(

@@ -7,6 +7,7 @@ export interface KeymapHandlers {
   palette: () => void;
   shortcuts: () => void;
   toggleSidebar: () => void;
+  toggleTree?: () => void;
   modalOpen?: () => boolean;
 }
 
@@ -40,6 +41,11 @@ export function useKeymap(handlers: KeymapHandlers): void {
       case KeyCommand.ToggleSidebar:
         e.preventDefault();
         handlers.toggleSidebar();
+        return;
+      case KeyCommand.ToggleTree:
+        if (!handlers.toggleTree) return;
+        e.preventDefault();
+        handlers.toggleTree();
         return;
       case KeyCommand.CloseTab: {
         const id = host?.active();
