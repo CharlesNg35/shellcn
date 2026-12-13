@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/netip"
@@ -1325,8 +1326,13 @@ func DockerErr(err error) error {
 		return fmt.Errorf("%w: %v", plugin.ErrInvalidInput, err)
 	case cerrdefs.IsConflict(err):
 		return fmt.Errorf("%w: %v", plugin.ErrConflict, err)
+	case cerrdefs.IsPermissionDenied(err):
+		return fmt.Errorf("%w: %v", plugin.ErrForbidden, err)
 	case cerrdefs.IsUnavailable(err):
 		return fmt.Errorf("%w: %w", plugin.ErrUnavailable, err)
+	case errors.Is(err, context.Canceled):
+		// The transport error names the engine's socket URL; a client sees only the cancel.
+		return plugin.Explain(context.Canceled, "The request was canceled before the engine answered.")
 	default:
 		return err
 	}

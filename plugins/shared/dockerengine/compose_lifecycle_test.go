@@ -1,9 +1,11 @@
 package dockerengine
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -137,6 +139,25 @@ func TestComposeRunAgainstAnOfflineAgentSaysTheAgentIsOffline(t *testing.T) {
 	msg, ref := plugin.PublicError(err, nil)
 	if status, _ := plugin.HTTPStatusFor(err); status != http.StatusServiceUnavailable || msg != plugin.AgentOfflineMessage || ref != "" {
 		t.Fatalf("status %d, client text %q (ref %q), want 503 saying the agent is offline", status, msg, ref)
+	}
+}
+
+func TestComposeRunTheDaemonRefusesIsForbidden(t *testing.T) {
+	_, err := composeStopWith(t, answer(http.StatusForbidden, "authorization denied by plugin opa"), answer(http.StatusForbidden, "authorization denied by plugin opa"))
+	if status, _ := plugin.HTTPStatusFor(err); status != http.StatusForbidden {
+		t.Fatalf("err = %v (status %d), want 403", err, status)
+	}
+}
+
+func TestComposeRunCanceledMidwayDoesNotShowTheEngineSocket(t *testing.T) {
+	_, s := composeDaemon(t, "")
+	rc := rcFor(s, map[string]string{"project": "shop"})
+	_, err := composeEach(rc, "stop", func(_ *Session, id string) error {
+		return DockerErr(&url.Error{Op: "Post", URL: "http://%2Fvar%2Frun%2Fdocker.sock/v1.47/containers/" + id + "/stop", Err: context.Canceled})
+	})
+	msg, _ := plugin.PublicError(err, nil)
+	if !errors.Is(err, context.Canceled) || strings.Contains(msg, "docker.sock") || strings.Contains(msg, "http://") {
+		t.Fatalf("err = %v, client text %q, want a cancel without the socket URL", err, msg)
 	}
 }
 
