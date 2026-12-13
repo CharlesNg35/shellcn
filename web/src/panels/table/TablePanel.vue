@@ -31,6 +31,7 @@ import type { MenuItem } from "primevue/menuitem";
 import { useToast } from "primevue/usetoast";
 import { headerMenuItems } from "./columns/headerMenu";
 import { cellMatcher } from "./cells/cellMatch";
+import { focusFirstMenuItem } from "@/lib/menuFirstItem";
 import { inlineActionPx, useColumnBindings } from "./columns/useColumnBindings";
 import { copyMenuItems, filterMenuItems } from "./selection/rowMenuItems";
 import { useRowFlash } from "./live/useRowFlash";
@@ -1380,14 +1381,12 @@ function openHeaderMenu(event: Event, col: ColumnSpec): void {
 }
 
 // A menu opened from the keyboard starts on its first item (the APG menu
-// button pattern); PrimeVue's popup menu focuses the list with none active.
+// button pattern).
 let headerMenuByKey = false;
 function onHeaderMenuFocus(e: Event): void {
   if (!headerMenuByKey) return;
   headerMenuByKey = false;
-  e.target?.dispatchEvent(
-    new KeyboardEvent("keydown", { key: "ArrowDown", code: "ArrowDown" }),
-  );
+  focusFirstMenuItem(e.target);
 }
 
 const headerItems = computed<MenuItem[]>(() => {

@@ -73,6 +73,33 @@ test("data grid: per-column filter on postgresql narrows rows server-side", asyn
     .toBeGreaterThan(1);
 });
 
+test("data grid: the search and a column filter are marked in the cells", async ({
+  page,
+  connectLive,
+}) => {
+  await connectLive("postgresql");
+  await openCustomers(page);
+  const search = main(page).getByRole("searchbox", { name: "Filter rows" });
+  await search.fill("USER2");
+  await expect(
+    grid(page).locator('tbody td[data-col="email"] mark').first(),
+  ).toHaveText("user2");
+  await search.fill("");
+  await expect(grid(page).locator("tbody mark")).toHaveCount(0);
+  const country = header(page, "country");
+  await country.hover();
+  await country.getByRole("button", { name: "Filter country" }).click();
+  const popover = page.locator('[data-test="column-filter-popover"]');
+  await popover.getByRole("combobox").click();
+  await page.getByRole("option", { name: "=", exact: true }).click();
+  await popover.locator('[data-test="column-filter-value"]').fill("FR");
+  await popover.locator('[data-test="column-filter-apply"]').click();
+  await expect(
+    grid(page).locator('tbody td[data-col="country"] mark').first(),
+  ).toHaveText("FR");
+  await snap(page, "filter-matches-marked");
+});
+
 test("data grid: multi-sort by two columns", async ({ page, connectLive }) => {
   await connectLive("postgresql");
   await openCustomers(page);
