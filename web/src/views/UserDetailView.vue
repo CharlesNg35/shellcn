@@ -218,14 +218,20 @@ function formatDate(iso: string): string {
               {{ user.roles.join(", ") }}
             </dd>
             <dt class="text-surface-400">Status</dt>
-            <dd :class="user.disabled ? 'text-amber-600' : 'text-emerald-600'">
+            <dd
+              :class="
+                user.disabled
+                  ? 'text-amber-700 dark:text-amber-400'
+                  : 'text-emerald-700 dark:text-emerald-400'
+              "
+            >
               {{ user.disabled ? "Deactivated" : "Active" }}
             </dd>
             <dt class="text-surface-400">Two-factor</dt>
             <dd
               :class="
                 user.twoFactorEnabled
-                  ? 'text-emerald-600'
+                  ? 'text-emerald-700 dark:text-emerald-400'
                   : 'text-surface-500 dark:text-surface-400'
               "
             >

@@ -66,7 +66,7 @@ onMounted(() => load());
     </a>
     <span
       v-else-if="version?.dev || version?.checkDisabled"
-      class="shrink-0 rounded-full bg-surface-100 px-2.5 py-1 text-xs font-medium text-surface-500 dark:bg-surface-800 dark:text-surface-400"
+      class="shrink-0 rounded-full bg-surface-100 px-2.5 py-1 text-xs font-medium text-surface-600 dark:bg-surface-800 dark:text-surface-300"
     >
       {{ version?.dev ? "Development build" : "Updates disabled" }}
     </span>

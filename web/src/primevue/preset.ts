@@ -895,7 +895,7 @@ export const primeVuePassthrough = {
       "absolute inset-y-0 right-0 z-30 flex w-8 cursor-pointer items-center justify-center bg-linear-to-l from-surface-0 via-surface-0 to-transparent text-surface-500 outline-none transition-colors hover:text-surface-900 focus-visible:ring-2 focus-visible:ring-primary-500/35 dark:from-surface-950 dark:via-surface-950 dark:text-surface-400 dark:hover:text-surface-0 [&>svg]:h-4 [&>svg]:w-4",
   },
   tab: {
-    root: "-mb-px flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap border-b-2 border-transparent px-3 py-2 text-sm font-medium text-surface-500 transition-colors hover:text-surface-800 data-[p-active=true]:border-primary-500 data-[p-active=true]:text-surface-900 dark:hover:text-surface-200 dark:data-[p-active=true]:text-surface-0",
+    root: "-mb-px flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap border-b-2 border-transparent px-3 py-2 text-sm font-medium text-surface-500 transition-colors dark:text-surface-400 hover:text-surface-800 data-[p-active=true]:border-primary-500 data-[p-active=true]:text-surface-900 dark:hover:text-surface-200 dark:data-[p-active=true]:text-surface-0",
   },
   tabpanels: { root: "min-h-0 flex-1 overflow-auto pt-4" },
   tabpanel: { root: "h-full focus-visible:outline-none" },
@@ -915,7 +915,7 @@ export const primeVuePassthrough = {
       // Padding reads grid variables so a grid can switch density without
       // fighting these classes; pinned cells (data-sticky) are sticky and opaque.
       headerCell:
-        "border-b border-surface-200 px-[var(--grid-px,1rem)] py-[var(--grid-head-py,0.625rem)] text-left font-medium text-surface-500 shadow-[inset_0_-1px_0_var(--p-surface-200)] data-[sticky]:sticky data-[sticky]:z-[2] data-[sticky]:bg-surface-50 dark:border-surface-800 dark:shadow-[inset_0_-1px_0_var(--p-surface-800)] dark:data-[sticky]:bg-surface-900",
+        "border-b border-surface-200 px-[var(--grid-px,1rem)] py-[var(--grid-head-py,0.625rem)] text-left font-medium text-surface-500 shadow-[inset_0_-1px_0_var(--p-surface-200)] data-[sticky]:sticky data-[sticky]:z-[2] data-[sticky]:bg-surface-50 dark:border-surface-800 dark:text-surface-400 dark:shadow-[inset_0_-1px_0_var(--p-surface-800)] dark:data-[sticky]:bg-surface-900",
       bodyCell:
         "border-b border-surface-100 px-[var(--grid-px,1rem)] py-[var(--grid-py,0.5rem)] text-surface-700 outline-none focus-visible:shadow-[inset_0_0_0_2px_var(--p-primary-500)] data-[in-range=true]:bg-primary-50 data-[sticky]:sticky data-[sticky]:z-[1] data-[sticky]:bg-surface-0 group-hover/row:data-[sticky]:bg-surface-50 dark:border-surface-800/60 dark:text-surface-200 dark:data-[in-range=true]:bg-primary-500/15 dark:data-[sticky]:bg-surface-950 dark:group-hover/row:data-[sticky]:bg-surface-900",
       columnHeaderContent: "flex items-center gap-1",

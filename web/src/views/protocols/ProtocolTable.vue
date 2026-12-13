@@ -116,8 +116,8 @@ function riskBadge(
           class="inline-flex items-center gap-1.5 text-sm"
           :class="
             (data as ProtocolAdminItem).healthy
-              ? 'text-emerald-600'
-              : 'text-rose-600'
+              ? 'text-emerald-700 dark:text-emerald-400'
+              : 'text-rose-700 dark:text-rose-400'
           "
         >
           <span

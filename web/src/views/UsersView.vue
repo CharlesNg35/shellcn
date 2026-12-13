@@ -204,8 +204,8 @@ async function revokeInvite(inv: InvitationSummary): Promise<void> {
                   <span
                     :class="
                       (data as AdminUser).disabled
-                        ? 'text-amber-600'
-                        : 'text-emerald-600'
+                        ? 'text-amber-700 dark:text-amber-400'
+                        : 'text-emerald-700 dark:text-emerald-400'
                     "
                   >
                     {{

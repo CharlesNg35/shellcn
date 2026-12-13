@@ -95,7 +95,7 @@ watch(filters, reload);
         :size="28"
         class="text-surface-400"
       />
-      <p class="text-surface-500">No recordings yet.</p>
+      <p class="text-surface-500 dark:text-surface-400">No recordings yet.</p>
     </div>
 
     <template v-else>
