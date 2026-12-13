@@ -9,10 +9,13 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/charlesng35/shellcn/internal/connerr"
 	"github.com/charlesng35/shellcn/internal/models"
 	"github.com/charlesng35/shellcn/internal/pluginmarket"
 	"github.com/charlesng35/shellcn/sdk/plugin"
 )
+
+const marketTimeoutMessage = "Plugin market timed out — try again"
 
 const (
 	marketInstallEvent   = "market.install"
@@ -59,7 +62,7 @@ func (s *Server) handleAdminMarketList(w http.ResponseWriter, r *http.Request) {
 	}
 	entries, err := s.deps.Market.Entries(r.Context())
 	if err != nil {
-		writeError(w, s.deps.Logger, err)
+		s.writeMarketError(w, err)
 		return
 	}
 
@@ -118,7 +121,7 @@ func (s *Server) handleAdminMarketInstall(w http.ResponseWriter, r *http.Request
 	auditParams := map[string]string{"plugin": name, "version": req.Version}
 	fail := func(err error) {
 		s.auditAdminEvent(ctx, actor, marketInstallEvent, models.AuditError, auditParams, err)
-		writeError(w, s.deps.Logger, err)
+		s.writeMarketError(w, err)
 	}
 
 	entry, err := s.deps.Market.Entry(ctx, name)
@@ -192,4 +195,18 @@ func (s *Server) handleAdminMarketUninstall(w http.ResponseWriter, r *http.Reque
 	}
 	s.auditAdminEvent(ctx, actor, marketUninstallEvent, models.AuditAllowed, auditParams, nil)
 	writeJSON(w, http.StatusOK, map[string]any{"name": name, "uninstalled": true})
+}
+
+// writeMarketError tells the admin the registry was slow rather than showing
+// the bare status text a gateway timeout otherwise gets; which mirror timed out
+// stays in the log.
+func (s *Server) writeMarketError(w http.ResponseWriter, err error) {
+	if statusFor(err) != http.StatusGatewayTimeout {
+		writeError(w, s.deps.Logger, err)
+		return
+	}
+	if s.deps.Logger != nil {
+		s.deps.Logger.Error("request failed", "err", err)
+	}
+	writeJSON(w, http.StatusGatewayTimeout, errorEnvelope{Error: marketTimeoutMessage, Cause: connerr.Timeout})
 }

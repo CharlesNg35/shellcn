@@ -35,12 +35,23 @@ type cachedIndex struct {
 	index *Index
 }
 
-func New(urls []string) *Service {
-	return &Service{
+type Option func(*Service)
+
+// WithRequestTimeout bounds each index fetch and asset download.
+func WithRequestTimeout(d time.Duration) Option {
+	return func(s *Service) { s.client.Timeout = d }
+}
+
+func New(urls []string, opts ...Option) *Service {
+	s := &Service{
 		urls:   urls,
 		client: &http.Client{Timeout: requestTimeout},
 		cache:  map[string]*cachedIndex{},
 	}
+	for _, opt := range opts {
+		opt(s)
+	}
+	return s
 }
 
 // Entries returns the merged catalog; a URL that fails keeps serving its last
