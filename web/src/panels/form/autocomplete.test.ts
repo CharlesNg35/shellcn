@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { mount } from "@vue/test-utils";
 import AutoComplete from "primevue/autocomplete";
 import PrimeVue from "primevue/config";
@@ -83,8 +83,7 @@ describe("autocomplete field", () => {
     const settle = () => new Promise((r) => setTimeout(r, 400));
 
     await input.setValue("10");
-    await settle();
-    expect(listShown()).toBe(true);
+    await vi.waitFor(() => expect(listShown()).toBe(true));
 
     await input.setValue("100");
     await input.trigger("keydown", { key: "Escape", code: "Escape" });
@@ -92,8 +91,7 @@ describe("autocomplete field", () => {
     expect(listShown()).toBe(false);
 
     await input.setValue("10");
-    await settle();
-    expect(listShown()).toBe(true);
+    await vi.waitFor(() => expect(listShown()).toBe(true));
     w.unmount();
   });
 });

@@ -442,9 +442,7 @@ describe("TablePanel", () => {
     });
     await flushPromises();
     await w.find('input[type="search"]').setValue("beta");
-    await new Promise((r) => setTimeout(r, 300));
-    await flushPromises();
-    expect(w.findAll("tbody tr")).toHaveLength(1);
+    await vi.waitFor(() => expect(w.findAll("tbody tr")).toHaveLength(1));
     expect(w.text()).toContain("beta");
   });
 
@@ -482,8 +480,7 @@ describe("TablePanel", () => {
     await flushPromises();
 
     await first.find('input[type="search"]').setValue("beta");
-    await new Promise((r) => setTimeout(r, 300));
-    await flushPromises();
+    await vi.waitFor(() => expect(first.findAll("tbody tr")).toHaveLength(1));
     const head = first.findComponent({ name: "GridHead" });
     head.vm.$emit("sort", "name", false);
     await flushPromises();
@@ -1705,10 +1702,10 @@ describe("TablePanel staged edits", () => {
     expect(sockets).toHaveLength(1);
 
     await w.find('input[type="search"]').setValue("beta");
-    await new Promise((r) => setTimeout(r, 300));
-    await flushPromises();
-    expect(w.text()).toContain("beta");
-    expect(w.text()).not.toContain("alpha");
+    await vi.waitFor(() => {
+      expect(w.text()).toContain("beta");
+      expect(w.text()).not.toContain("alpha");
+    });
 
     sockets[0].emit("message", {
       data: JSON.stringify({
@@ -1717,14 +1714,14 @@ describe("TablePanel staged edits", () => {
         resource: row("a-live", "alpha-live"),
       }),
     });
-    await new Promise((r) => setTimeout(r, 150));
+    await vi.waitFor(() =>
+      expect(
+        urls.filter((url) => url.includes("filter=beta")).length,
+      ).toBeGreaterThan(1),
+    );
     await flushPromises();
-
     expect(w.text()).toContain("beta");
     expect(w.text()).not.toContain("alpha-live");
-    expect(
-      urls.filter((url) => url.includes("filter=beta")).length,
-    ).toBeGreaterThan(1);
     w.unmount();
   });
 
@@ -1830,10 +1827,7 @@ describe("TablePanel staged edits", () => {
     await flushPromises();
     expect(lists()).toBe(before);
     sockets[1].emit("open", {});
-    await new Promise((r) => setTimeout(r, 150));
-    await flushPromises();
-
-    expect(lists()).toBe(before + 1);
+    await vi.waitFor(() => expect(lists()).toBe(before + 1));
     w.unmount();
   });
 
@@ -1980,9 +1974,7 @@ describe("TablePanel staged edits", () => {
         resource: row("g", "gamma"),
       }),
     });
-    await new Promise((r) => setTimeout(r, 50));
-    await flushPromises();
-
+    await vi.waitFor(() => expect(w.findAll("tbody tr")).toHaveLength(3));
     const names = w.findAll("tbody tr").map((tr) => tr.text());
     expect(names).toHaveLength(3);
     expect(names[0]).toContain("alpha"); // existing rows keep their place
@@ -2029,7 +2021,9 @@ describe("TablePanel staged edits", () => {
     });
     await flushPromises();
     await w.find('input[type="search"]').setValue("alpha");
-    await new Promise((r) => setTimeout(r, 300));
+    await vi.waitFor(() =>
+      expect(urls.some((u) => u.includes("filter=alpha"))).toBe(true),
+    );
     await flushPromises();
     const before = urls.filter((u) => u.includes("filter=alpha")).length;
 
@@ -2041,10 +2035,7 @@ describe("TablePanel staged edits", () => {
         resource: { ...row("a", "alpha"), state: "stopped" },
       }),
     });
-    await new Promise((r) => setTimeout(r, 150));
-    await flushPromises();
-
-    expect(w.text()).toContain("stopped");
+    await vi.waitFor(() => expect(w.text()).toContain("stopped"));
     expect(urls.filter((u) => u.includes("filter=alpha")).length).toBe(before);
     w.unmount();
   });
