@@ -24,6 +24,9 @@ export function useRovingFocus(
   selector: string,
 ) {
   let current: HTMLElement | null = null;
+  // Until the user picks a control, the stop stays on the first one, even
+  // when controls render in late ahead of it.
+  let chosen = false;
 
   function all(): HTMLElement[] {
     return [
@@ -34,7 +37,8 @@ export function useRovingFocus(
   function apply(): void {
     const candidates = all();
     const items = candidates.filter(usable);
-    if (!current || !items.includes(current)) current = items[0] ?? null;
+    if (!chosen || !current || !items.includes(current))
+      current = items[0] ?? null;
     for (const el of candidates) {
       const tabIndex = el === current ? "0" : "-1";
       if (el.getAttribute("tabindex") !== tabIndex) {
@@ -60,6 +64,7 @@ export function useRovingFocus(
           ? items.length - 1
           : (from + step + items.length) % items.length;
     event.preventDefault();
+    chosen = true;
     current = items[to];
     apply();
     current.focus();
@@ -68,6 +73,7 @@ export function useRovingFocus(
   function onFocusin(event: FocusEvent): void {
     const item = itemOf(event.target);
     if (!item) return;
+    chosen = true;
     current = item;
     apply();
   }

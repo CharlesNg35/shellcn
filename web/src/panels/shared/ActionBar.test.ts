@@ -551,6 +551,37 @@ describe("ActionBar", () => {
     w.unmount();
   });
 
+  it("is one labelled tab stop that the arrows move through, More included", async () => {
+    const many: Action[] = Array.from({ length: 7 }, (_, i) => ({
+      id: `a${i}`,
+      label: `Act${i}`,
+      routeId: `r.a${i}`,
+      risk: RiskLevel.Safe,
+      requiresConfirm: false,
+    }));
+    const w = mount(ActionBar, {
+      attachTo: document.body,
+      props: { connectionId: "c1", actions: many, label: "Table actions" },
+    });
+    await flushPromises();
+    const bar = w.get('[role="toolbar"]');
+    expect(bar.attributes("aria-label")).toBe("Table actions");
+    const items = bar.findAll("button").map((b) => b.element);
+    expect(items.map((b) => b.tabIndex)).toEqual([0, -1, -1, -1, -1]);
+
+    items[0].focus();
+    await bar.findAll("button")[0].trigger("keydown", { key: "End" });
+    expect(document.activeElement?.getAttribute("aria-label")).toBe(
+      "More actions",
+    );
+    expect(items.map((b) => b.tabIndex)).toEqual([-1, -1, -1, -1, 0]);
+    await w.find('[aria-label="More actions"]').trigger("keydown", {
+      key: "ArrowRight",
+    });
+    expect(document.activeElement).toBe(items[0]);
+    w.unmount();
+  });
+
   it("moves what does not fit its room into the More menu when fitting", async () => {
     const three: Action[] = ["One", "Two", "Three"].map((label) => ({
       id: label,

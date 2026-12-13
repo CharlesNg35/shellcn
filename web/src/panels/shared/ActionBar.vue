@@ -21,6 +21,7 @@ import {
 import { uniqueTargets, type ActionTarget } from "./actionTarget";
 import { useActionRunner } from "./useActionRunner";
 import { useActionFit } from "./actionFit";
+import { useRovingFocus } from "@/composables/useRovingFocus";
 
 const props = withDefaults(
   defineProps<{
@@ -43,8 +44,10 @@ const props = withDefaults(
     // fit keeps the bar on one row in the room its host leaves it, moving
     // what does not fit into the overflow menu.
     fit?: boolean;
+    label?: string;
   }>(),
   {
+    label: "Actions",
     primary: false,
     folded: false,
     fit: false,
@@ -197,6 +200,8 @@ const fitter = useActionFit(
   () => inlineLayout.value.overflow.length > 0,
 );
 
+const roving = useRovingFocus(root, "[data-fit-key], [data-fit-more]");
+
 const layout = computed<{ visible: RenderUnit[]; overflow: Action[] }>(() => {
   const { visible, overflow } = inlineLayout.value;
   const count = fitter.count.value;
@@ -238,9 +243,13 @@ function trigger(action: Action): void {
 <template>
   <div
     ref="root"
+    role="toolbar"
+    :aria-label="label"
     class="flex min-w-0 items-center gap-2"
     :class="fit ? 'flex-nowrap justify-end' : 'flex-wrap'"
     :style="fitter.style.value"
+    @keydown="roving.onKeydown"
+    @focusin="roving.onFocusin"
   >
     <template v-for="unit in layout.visible" :key="unitKey(unit)">
       <Button

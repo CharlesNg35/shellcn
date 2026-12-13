@@ -32,6 +32,15 @@ describe("useRovingFocus", () => {
     expect(setup().stops()).toEqual([0, -1, -1]);
   });
 
+  it("keeps the stop on the first control while none was chosen, even one added late", () => {
+    const { root, roving, stops } = setup(2);
+    const late = document.createElement("button");
+    late.dataset.item = "late";
+    root.prepend(late);
+    roving.apply();
+    expect(stops()).toEqual([0, -1, -1]);
+  });
+
   it("moves focus and the tab stop with the arrows, wrapping at the ends", () => {
     const { buttons, stops, press } = setup();
     expect(press(0, "ArrowRight").defaultPrevented).toBe(true);

@@ -205,6 +205,7 @@ async function onActionDone(
         <ActionBar
           v-if="headerActions.length"
           fit
+          label="Resource actions"
           :connection-id="connectionId"
           :actions="headerActions"
           :resource="resource"

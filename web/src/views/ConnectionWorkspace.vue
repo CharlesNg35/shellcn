@@ -6,6 +6,7 @@ import {
   PresenceState,
   useConnectionPresence,
 } from "../composables/useConnectionPresence";
+import { useRovingFocus } from "../composables/useRovingFocus";
 import Tabs from "primevue/tabs";
 import TabList from "primevue/tablist";
 import Tab from "primevue/tab";
@@ -320,6 +321,8 @@ const headerActions = computed<Action[]>(() => {
 
 const titleEl = ref<HTMLElement | null>(null);
 const headerBarEl = ref<HTMLElement | null>(null);
+const sessionBarEl = ref<HTMLElement | null>(null);
+const sessionBar = useRovingFocus(sessionBarEl, "button");
 const { folded: headerFolded, remeasure: remeasureHeader } = useFoldingBar(
   titleEl,
   headerBarEl,
@@ -408,13 +411,22 @@ const tabPanelId = `${useId()}-tabpanel`;
           :connection-id="id"
           :actions="headerActions"
           :folded="headerFolded"
+          label="Connection actions"
           class="flex-nowrap!"
           @done="onActionDone"
         />
         <PaletteActionRunner :connection-id="id" @done="onActionDone" />
       </div>
 
-      <div class="flex shrink-0 items-center justify-end gap-1">
+      <div
+        ref="sessionBarEl"
+        role="toolbar"
+        aria-label="Connection"
+        data-test="connection-session-bar"
+        class="flex shrink-0 items-center justify-end gap-1"
+        @keydown="sessionBar.onKeydown"
+        @focusin="sessionBar.onFocusin"
+      >
         <Tag
           v-if="agentOffline"
           :value="presence.label.value"
