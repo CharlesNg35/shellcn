@@ -70,4 +70,17 @@ describe("collectField", () => {
     };
     expect(collectField(f, "abc")).toEqual({ value: "abc", errors: [] });
   });
+
+  it("refuses an empty list or object for a scalar field, as the gateway does", () => {
+    const toggle: Field = { key: "all", label: "All", type: "toggle" };
+    const text: Field = { key: "name", label: "Name", type: "text" };
+    const multi: Field = { key: "keys", label: "Keys", type: "multiselect" };
+    const messages = (f: Field, v: unknown) =>
+      collectField(f, v).errors.map((e) => e.message);
+    expect(messages(toggle, [])).toEqual(["Must be true or false."]);
+    expect(messages(toggle, {})).toEqual(["Must be true or false."]);
+    expect(messages(text, [])).toEqual(["Must be text."]);
+    expect(messages(multi, [])).toEqual([]);
+    expect(messages(text, "")).toEqual([]);
+  });
 });

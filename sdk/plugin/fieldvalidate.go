@@ -102,7 +102,9 @@ func (v *fieldValidator) field(top string, field Field, value any, path string) 
 		v.mapField(top, field, value, path)
 	default:
 		if emptyValue(value) {
-			if field.Required {
+			if msg := emptyCompositeError(field, value); msg != "" {
+				v.add(top, path, msg)
+			} else if field.Required {
 				v.add(top, path, requiredMessage(field))
 			}
 			return
@@ -111,6 +113,16 @@ func (v *fieldValidator) field(top string, field Field, value any, path string) 
 			v.add(top, path, msg)
 		}
 	}
+}
+
+// emptyCompositeError refuses [] and {} for a field that takes neither: they
+// count as blank, but a handler binding the field would still receive them.
+func emptyCompositeError(field Field, value any) string {
+	switch value.(type) {
+	case []any, map[string]any:
+		return typeError(field, value)
+	}
+	return ""
 }
 
 // item is how array and map entries are checked: an entry exists, so an

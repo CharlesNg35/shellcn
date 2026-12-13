@@ -94,7 +94,11 @@ function collectScalar(
   report: Report,
 ): unknown {
   if (isEmpty(value)) {
-    if (field.required) report(path, requiredMessage(field));
+    // [] and {} count as blank but still reach a handler binding the field.
+    const composite = typeof value === "object" && value !== null;
+    const wrongType = composite ? typeError(field, value) : null;
+    if (wrongType) report(path, wrongType);
+    else if (field.required) report(path, requiredMessage(field));
     return value;
   }
   const msg = scalarError(field, value);
