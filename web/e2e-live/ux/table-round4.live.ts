@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { selectConnection } from "../fixtures";
-import { snap } from "../snap";
+import { setTheme, snap, snapCurrent } from "../snap";
 import { expect, grid, main, openTreeItem, test } from "../smoke";
 
 async function preferences(page: Page, prefs: Record<string, unknown>) {
@@ -133,13 +133,13 @@ test("grid header: keyboard focus ring stays inside a short viewport", async ({
   await page.setViewportSize({ width: 720, height: 450 });
   const head = grid(page).locator("th[tabindex='0']").first();
   await expect(head).toBeVisible();
-  for (const theme of ["light", "dark"]) {
-    await page.evaluate(
-      (dark) => document.documentElement.classList.toggle("dark", dark),
-      theme === "dark",
-    );
-    await page.keyboard.press("Shift");
+  for (const theme of ["light", "dark"] as const) {
+    await setTheme(page, theme);
+    // Arrive by keyboard so the browser shows its focus-visible ring.
     await head.focus();
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Shift+Tab");
+    await expect(head).toBeFocused();
     const ring = await head.evaluate((th) => {
       const s = getComputedStyle(th);
       return {
@@ -151,6 +151,6 @@ test("grid header: keyboard focus ring stays inside a short viewport", async ({
     expect(ring.visible).toBe(true);
     expect(ring.width).toBeGreaterThan(0);
     expect(ring.offset + ring.width).toBeLessThanOrEqual(0);
-    await snap(page, `header-focus-720x450-${theme}`);
+    await snapCurrent(page, "header-focus-720x450");
   }
 });
