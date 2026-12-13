@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { rowRef, type ResourceIdentity } from "@/types/projection";
-import { computed, ref, useId, watch } from "vue";
+import { computed, ref, useId, useTemplateRef, watch } from "vue";
+import { useTabHost } from "../composables/useTabHost";
 import { useRouter } from "vue-router";
 import {
   PresenceState,
@@ -39,6 +40,9 @@ import Dialog from "primevue/dialog";
 import TreeWorkspace from "../panels/tree/TreeWorkspace.vue";
 import DashboardWorkspace from "../panels/dashboard/DashboardWorkspace.vue";
 import DockPanel from "../panels/dock/DockPanel.vue";
+import DockItemsHost from "../panels/dock/DockItemsHost.vue";
+import WorkspaceSplit from "../panels/dock/WorkspaceSplit.vue";
+import { endPaneDrag, startPaneDrag } from "../panels/dock/paneDrag";
 import { useDockStore } from "../stores/dock";
 import ConnectionFormDialog from "../components/ConnectionFormDialog.vue";
 import ShareDialog from "../components/ShareDialog.vue";
@@ -286,6 +290,22 @@ function tabPanel(tab: TabDef) {
   return resolvedPanelType(tab, connectionConfig.value);
 }
 
+// A workspace tab opened to the side runs as its own instance in the side
+// pane, next to the tab itself.
+function openTabToSide(key: string): void {
+  const tab = visibleTabs.value.find((t) => t.key === key);
+  if (!tab?.source) return;
+  dock.open(props.id, {
+    id: `tab:${tab.key}`,
+    title: tab.label,
+    icon: tab.icon,
+    panel: tabPanel(tab),
+    source: tab.source,
+    config: tabConfig(tab),
+    group: "side",
+  });
+}
+
 function refSubtitle(ref: ResourceIdentity | undefined): string {
   return ref?.namespace ? `${ref.kind} / ${ref.namespace}` : (ref?.kind ?? "");
 }
@@ -345,6 +365,15 @@ async function onActionDone(
 }
 // Tab content renders through KeepAlive, so every tab points at this container.
 const tabPanelId = `${useId()}-tabpanel`;
+const tabsPane = useTemplateRef<HTMLElement>("tabsPane");
+useTabHost({
+  tabs: () => visibleTabs.value.map((t) => t.key),
+  active: () => view.value.activeTab,
+  activate: (key) => ws.setActiveTab(props.id, key),
+  close: () => {},
+  move: openTabToSide,
+  el: () => tabsPane.value,
+});
 </script>
 
 <template>
@@ -529,97 +558,133 @@ const tabPanelId = `${useId()}-tabpanel`;
 
       <div v-else-if="projection" class="flex h-full min-h-0 flex-col">
         <div class="min-h-0 flex-1 overflow-hidden">
-          <!-- Flat tab layout. The tab bar is PrimeVue; content is rendered through
+          <WorkspaceSplit :connection-id="id" @drop-tab="openTabToSide">
+            <!-- Flat tab layout. The tab bar is PrimeVue; content is rendered through
              KeepAlive (not PrimeVue's lazy TabPanels) so switching tabs HIDES a
              panel instead of destroying it — terminals/streams stay alive. -->
-          <div
-            v-if="projection.layout === Layout.Tabs"
-            class="flex h-full min-w-0 flex-col"
-          >
-            <Tabs
-              :value="view.activeTab ?? ''"
-              scrollable
-              @update:value="ws.setActiveTab(id, String($event))"
-            >
-              <TabList>
-                <Tab
-                  v-for="t in visibleTabs"
-                  :key="t.key"
-                  :value="t.key"
-                  :pt="{ root: { 'aria-controls': tabPanelId } }"
-                  :pt-options="{ mergeProps: true }"
-                >
-                  <AppIcon :icon="t.icon" :size="15" />
-                  {{ t.label }}
-                </Tab>
-              </TabList>
-            </Tabs>
             <div
-              :id="tabPanelId"
-              role="tabpanel"
-              :aria-label="activeTab?.label"
-              class="min-h-0 flex-1 overflow-hidden"
+              v-if="projection.layout === Layout.Tabs"
+              ref="tabsPane"
+              tabindex="-1"
+              data-test="workspace-tabs-pane"
+              class="flex h-full min-w-0 flex-col focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-500/60"
             >
-              <LiveKeepAlive
-                :active-key="activeTab ? `${id}:${activeTab.key}` : null"
-                :keys="tabCacheKeys"
-                :disposable="isRebuildableTab"
+              <div
+                class="flex min-w-0 shrink-0 items-center border-b border-surface-200 dark:border-surface-800"
               >
-                <PanelHost
-                  v-if="activeTab"
-                  :key="`${id}:${activeTab.key}`"
-                  :close-scope="closeScope('tab', id, activeTab.key)"
-                  :title="`${connection?.name ?? id} · ${activeTab.label}`"
-                  :panel="tabPanel(activeTab)"
-                  :connection-id="id"
-                  :source="activeTab.source"
-                  :config="tabConfig(activeTab)"
-                  :actions="projection.actions ?? []"
-                  @action-done="onActionDone"
-                />
-              </LiveKeepAlive>
+                <Tabs
+                  class="min-w-0 flex-1 [&_[data-pc-name=tablist]]:border-b-0"
+                  :value="view.activeTab ?? ''"
+                  scrollable
+                  @update:value="ws.setActiveTab(id, String($event))"
+                >
+                  <TabList>
+                    <Tab
+                      v-for="t in visibleTabs"
+                      :key="t.key"
+                      :value="t.key"
+                      :pt="{ root: { 'aria-controls': tabPanelId } }"
+                      :pt-options="{ mergeProps: true }"
+                      draggable="true"
+                      @dragstart="
+                        startPaneDrag($event, {
+                          connectionId: id,
+                          tabKey: t.key,
+                        })
+                      "
+                      @dragend="endPaneDrag"
+                    >
+                      <AppIcon :icon="t.icon" :size="15" />
+                      {{ t.label }}
+                    </Tab>
+                  </TabList>
+                </Tabs>
+                <Button
+                  v-if="activeTab?.source"
+                  type="button"
+                  text
+                  rounded
+                  severity="secondary"
+                  size="small"
+                  class="mx-1 shrink-0"
+                  :aria-label="`Open ${activeTab.label} to the side`"
+                  :title="`Open ${activeTab.label} to the side`"
+                  data-test="tab-to-side"
+                  @click="openTabToSide(activeTab.key)"
+                >
+                  <AppIcon
+                    :icon="{ type: 'lucide', value: 'columns-2' }"
+                    :size="14"
+                  />
+                </Button>
+              </div>
+              <div
+                :id="tabPanelId"
+                role="tabpanel"
+                :aria-label="activeTab?.label"
+                class="min-h-0 flex-1 overflow-hidden"
+              >
+                <LiveKeepAlive
+                  :active-key="activeTab ? `${id}:${activeTab.key}` : null"
+                  :keys="tabCacheKeys"
+                  :disposable="isRebuildableTab"
+                >
+                  <PanelHost
+                    v-if="activeTab"
+                    :key="`${id}:${activeTab.key}`"
+                    :close-scope="closeScope('tab', id, activeTab.key)"
+                    :title="`${connection?.name ?? id} · ${activeTab.label}`"
+                    :panel="tabPanel(activeTab)"
+                    :connection-id="id"
+                    :source="activeTab.source"
+                    :config="tabConfig(activeTab)"
+                    :actions="projection.actions ?? []"
+                    @action-done="onActionDone"
+                  />
+                </LiveKeepAlive>
+              </div>
             </div>
-          </div>
 
-          <div
-            v-else-if="projection.layout === Layout.Single && activeTab"
-            class="h-full min-h-0 overflow-hidden"
-          >
-            <PanelHost
-              :key="`${id}:${activeTab.key}`"
-              :close-scope="closeScope('tab', id, activeTab.key)"
-              :panel="tabPanel(activeTab)"
+            <div
+              v-else-if="projection.layout === Layout.Single && activeTab"
+              class="h-full min-h-0 overflow-hidden"
+            >
+              <PanelHost
+                :key="`${id}:${activeTab.key}`"
+                :close-scope="closeScope('tab', id, activeTab.key)"
+                :panel="tabPanel(activeTab)"
+                :connection-id="id"
+                :source="activeTab.source"
+                :config="tabConfig(activeTab)"
+                :actions="projection.actions ?? []"
+                @action-done="onActionDone"
+              />
+            </div>
+
+            <DashboardWorkspace
+              v-else-if="projection.layout === Layout.Dashboard"
               :connection-id="id"
-              :source="activeTab.source"
-              :config="tabConfig(activeTab)"
+              :tabs="visibleTabs"
               :actions="projection.actions ?? []"
+              :resolve-config="tabConfig"
+              :resolve-panel="tabPanel"
               @action-done="onActionDone"
+              @select="openDetail"
             />
-          </div>
 
-          <DashboardWorkspace
-            v-else-if="projection.layout === Layout.Dashboard"
-            :connection-id="id"
-            :tabs="visibleTabs"
-            :actions="projection.actions ?? []"
-            :resolve-config="tabConfig"
-            :resolve-panel="tabPanel"
-            @action-done="onActionDone"
-            @select="openDetail"
-          />
-
-          <TreeWorkspace
-            v-else
-            :connection-id="id"
-            :tree="projection.tree ?? []"
-            :resources="projection.resources ?? []"
-            :actions="projection.actions ?? []"
-            :default-node="projection.defaultNode"
-          />
+            <TreeWorkspace
+              v-else
+              :connection-id="id"
+              :tree="projection.tree ?? []"
+              :resources="projection.resources ?? []"
+              :actions="projection.actions ?? []"
+              :default-node="projection.defaultNode"
+            />
+          </WorkspaceSplit>
         </div>
 
-        <DockPanel
-          v-if="dockState.items.length"
+        <DockPanel v-if="dock.items(id, 'bottom').length" :connection-id="id" />
+        <DockItemsHost
           :connection-id="id"
           :actions="projection.actions ?? []"
         />

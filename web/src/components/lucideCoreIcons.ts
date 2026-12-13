@@ -113,6 +113,7 @@ export {
   Network,
   Package,
   Palette,
+  PanelBottom,
   PanelLeft,
   PanelLeftClose,
   PanelLeftOpen,
