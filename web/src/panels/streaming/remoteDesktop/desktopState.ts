@@ -79,7 +79,10 @@ function withDuration(
     lastedMs < 1000
       ? "Connected for under a second."
       : `Connected for ${formatDurationMs(lastedMs)}.`;
-  return detail ? `${detail} ${lasted}` : lasted;
+  if (!detail) return lasted;
+  return /[.!?…]$/.test(detail.trimEnd())
+    ? `${detail.trimEnd()} ${lasted}`
+    : `${detail.trimEnd()}. ${lasted}`;
 }
 
 // The notice shown over the viewport, or null while the desktop is live or

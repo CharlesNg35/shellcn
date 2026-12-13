@@ -356,6 +356,27 @@ describe("remote desktop panel toolbar", () => {
     }
   });
 
+  it("keeps counting a session's time across a second ready", async () => {
+    const { w, rfb } = await mountPanel();
+    const connectedAt = Date.now();
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(connectedAt + 60_000);
+      rfb.emit("connect");
+      await flushPromises();
+      vi.setSystemTime(connectedAt + 125_000);
+      dropSocket(1000);
+      rfb.emit("disconnect", { clean: true });
+      await flushPromises();
+      expect(w.get('[data-test="desktop-notice"]').text()).toMatch(
+        /Connected for 2m [56]s\./,
+      );
+    } finally {
+      vi.useRealTimers();
+      w.unmount();
+    }
+  });
+
   it("leaves a session the remote ended closed until the user reconnects", async () => {
     const { w, rfb } = await mountPanel();
     const connectedAt = Date.now();

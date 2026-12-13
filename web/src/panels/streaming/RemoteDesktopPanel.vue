@@ -286,7 +286,7 @@ async function handleEngineStatus(
 ): Promise<void> {
   if (run !== activeRun) return;
   if (nextStatus === "ready") {
-    shownAt = Date.now();
+    shownAt ??= Date.now();
     lastedMs.value = undefined;
     controls.apply();
     status.value = "ready";

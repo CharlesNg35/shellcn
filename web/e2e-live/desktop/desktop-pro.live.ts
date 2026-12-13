@@ -95,7 +95,7 @@ test("desktop: a session the remote ends stays closed with a clear notice", asyn
   await restartTarget("vnc", 5900);
   const notice = main(page).locator('[data-test="desktop-notice"]');
   await expect(notice).toContainText("Session ended", { timeout: 30_000 });
-  await expect(notice).toContainText(/Connected for [3-9]s\./);
+  await expect(notice).toContainText(/Connected for \d+s\./);
   await shot(page, "vnc-session-ended");
   await notice.getByRole("button", { name: "Reconnect" }).click();
   await expectPaintedCanvas(page);
