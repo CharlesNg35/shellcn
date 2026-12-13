@@ -7,7 +7,7 @@ import {
   watch,
   type Ref,
 } from "vue";
-import { useResizeObserver, useThrottleFn } from "@vueuse/core";
+import { tryOnScopeDispose, useResizeObserver } from "@vueuse/core";
 import type { IDisposable, Terminal } from "@xterm/xterm";
 import type { FitAddon } from "@xterm/addon-fit";
 import type { TerminalOutput } from "./flowControl";
@@ -17,6 +17,7 @@ import { terminalFontFamily, terminalTheme } from "./themes";
 import { acquireWebglContext, releaseWebglContext } from "./webglBudget";
 import { cancelLayout, requestLayout, type LayoutJob } from "@/lib/layoutBatch";
 import { createResizeDebouncer } from "./resizeDebouncer";
+import { isLayoutDragging, onLayoutDragEnd } from "@/lib/layoutDrag";
 
 interface Size {
   cols: number;
@@ -60,6 +61,10 @@ export function useXterm(options: XtermOptions) {
 
   function measure(): Size | null {
     if (!fit || !term.value || !measurable()) return null;
+    // Mid-drag the pane resizes but the terminal keeps its grid: refitting
+    // means re-laying out every row and resizing the WebGL canvas, too slow to
+    // do for many panes on every frame. It refits once the drag ends.
+    if (isLayoutDragging()) return null;
     try {
       const size = fit.proposeDimensions();
       return size && size.cols > 0 && size.rows > 0 ? size : null;
@@ -78,16 +83,10 @@ export function useXterm(options: XtermOptions) {
     const size = measure();
     if (size) resizer.now(size.cols, size.rows);
   }
-  // A dragged splitter resizes every frame; reflowing a long scrollback that
-  // often would drop frames, so refits run at most every 50 ms (and once more
-  // when the drag stops), batched with the other panes in one frame.
-  const scheduleFit = useThrottleFn(
-    () => requestLayout(fittable),
-    50,
-    true,
-    true,
-  );
-  useResizeObserver(options.container, () => void scheduleFit());
+  // Resize observations arrive at most once a frame and batch with the other
+  // panes; long scrollbacks defer their column reflow (see resizeDebouncer).
+  useResizeObserver(options.container, () => requestLayout(fittable));
+  tryOnScopeDispose(onLayoutDragEnd(() => requestLayout(fittable)));
 
   async function enableWebgl(): Promise<void> {
     if (!alive || !active || webgl || webglLoading || !term.value) return;

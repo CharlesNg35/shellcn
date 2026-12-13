@@ -11,15 +11,29 @@ export interface LayoutJob<T> {
 const pending = new Set<LayoutJob<unknown>>();
 let frame = 0;
 
+// Applying stops once a frame has spent this long; the jobs left keep their
+// place at the front of the next frame, so many widgets resizing at once (a
+// divider dragged across a grid) refit in turn instead of stalling a frame.
+const APPLY_FRAME_BUDGET_MS = 8;
+
 function flush(): void {
   frame = 0;
   const jobs = [...pending];
   pending.clear();
   const values = jobs.map((job) => job.measure());
-  jobs.forEach((job, i) => {
+  const start = performance.now();
+  for (let i = 0; i < jobs.length; i += 1) {
+    if (i > 0 && performance.now() - start >= APPLY_FRAME_BUDGET_MS) {
+      const rest = jobs.slice(i);
+      const later = [...pending];
+      pending.clear();
+      for (const job of [...rest, ...later]) pending.add(job);
+      frame = requestAnimationFrame(flush);
+      return;
+    }
     const value = values[i];
-    if (value !== null) job.apply(value);
-  });
+    if (value !== null) jobs[i].apply(value);
+  }
 }
 
 export function requestLayout<T>(job: LayoutJob<T>): void {
@@ -37,5 +51,14 @@ export function cancelLayout<T>(job: LayoutJob<T>): void {
 
 export function flushLayout(): void {
   if (frame) cancelAnimationFrame(frame);
-  flush();
+  frame = 0;
+  while (pending.size) {
+    const jobs = [...pending];
+    pending.clear();
+    const values = jobs.map((job) => job.measure());
+    jobs.forEach((job, i) => {
+      const value = values[i];
+      if (value !== null) job.apply(value);
+    });
+  }
 }

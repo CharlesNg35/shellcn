@@ -7,6 +7,7 @@ import type { SplitterResizeEndEvent } from "primevue/splitter";
 import SplitterPanel from "primevue/splitterpanel";
 import type { TerminalGridLayoutNode } from "./gridLayout";
 import { DropSide, PANE_DRAG_TYPE } from "./workspace";
+import { endLayoutDrag, touchLayoutDrag } from "@/lib/layoutDrag";
 
 defineOptions({ name: "TerminalGridNode" });
 
@@ -160,8 +161,11 @@ const dropClass: Record<DropSide, string> = {
     class="h-full min-h-0 min-w-0"
     :data-terminal-grid-split="node.direction"
     :layout="node.direction === 'vertical' ? 'vertical' : 'horizontal'"
+    @resizestart="touchLayoutDrag()"
+    @resize="touchLayoutDrag()"
     @resizeend="
-      emit('resize', node.id, resizeSizes($event, node.children.length))
+      endLayoutDrag();
+      emit('resize', node.id, resizeSizes($event, node.children.length));
     "
   >
     <SplitterPanel

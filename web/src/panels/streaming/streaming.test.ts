@@ -41,6 +41,7 @@ const mockTerminal = vi.hoisted(() => ({
     addons: unknown[];
     userTypes(data: string): void;
     answers(data: string): void;
+    refitsTo(cols: number, rows: number): void;
   }>,
 }));
 
@@ -121,8 +122,16 @@ vi.mock("@xterm/xterm", () => ({
       this.dataFns.push(fn);
       return { dispose() {} };
     }
-    onResize() {
+    resizeFns: Array<(size: { cols: number; rows: number }) => void> = [];
+    onResize(fn: (size: { cols: number; rows: number }) => void) {
+      this.resizeFns.push(fn);
       return { dispose() {} };
+    }
+    // What a fit that changed the terminal's size reports.
+    refitsTo(cols: number, rows: number) {
+      this.cols = cols;
+      this.rows = rows;
+      for (const fn of this.resizeFns) fn({ cols, rows });
     }
     onTitleChange() {
       return { dispose() {} };
@@ -326,6 +335,7 @@ import RemoteDesktopPanel from "./RemoteDesktopPanel.vue";
 import StreamStatusBar from "./StreamStatusBar.vue";
 import CanvasPanel from "./CanvasPanel.vue";
 import TaskProgressPanel from "./TaskProgressPanel.vue";
+import { IDLE_END_MS, touchLayoutDrag } from "@/lib/layoutDrag";
 
 const props = {
   connectionId: "c1",
@@ -530,6 +540,74 @@ describe("streaming stub panels", () => {
           msg.includes('"theme":'),
       ),
     ).toBe(true);
+    w.unmount();
+  });
+
+  it("sends no PTY resize while a divider is dragged and one per pane when it ends", async () => {
+    const w = mount(TerminalPanel, {
+      props: { ...props, config: { maxPanes: 3 } },
+      attachTo: document.body,
+    });
+    await flushPromises();
+    await w
+      .get('button[aria-label="Split active pane right"]')
+      .trigger("click");
+    await flushPromises();
+    for (const socket of streamSockets()) socket.emit("open");
+    await flushPromises();
+    const resizes = () =>
+      streamSockets().map(
+        (socket) =>
+          socket.sent.filter((m) => m.includes('"type":"resize"')).length,
+      );
+    const before = resizes();
+    const [left, right] = mockTerminal.instances.slice(-2);
+
+    vi.useFakeTimers();
+    try {
+      for (let i = 1; i <= 30; i += 1) {
+        touchLayoutDrag();
+        left.refitsTo(80 - i, 24);
+        right.refitsTo(80 + i, 24);
+        vi.advanceTimersByTime(16);
+      }
+      vi.advanceTimersByTime(IDLE_END_MS - 20);
+      expect(resizes()).toEqual(before);
+
+      window.dispatchEvent(new Event("pointerup"));
+      expect(resizes()).toEqual(before.map((n) => n + 1));
+      vi.advanceTimersByTime(1_000);
+      expect(resizes()).toEqual(before.map((n) => n + 1));
+    } finally {
+      vi.useRealTimers();
+    }
+    const last = streamSockets()[0]
+      .sent.filter((m) => m.includes('"type":"resize"'))
+      .at(-1)!;
+    expect(last).toContain('"cols":50');
+    w.unmount();
+  });
+
+  it("ends a drag whose pointerup was lost once it has been idle", async () => {
+    const w = mount(TerminalPanel, { props, attachTo: document.body });
+    await flushPromises();
+    const socket = streamSockets()[0];
+    socket.emit("open");
+    await flushPromises();
+    const count = () =>
+      socket.sent.filter((m) => m.includes('"type":"resize"')).length;
+    const before = count();
+    vi.useFakeTimers();
+    try {
+      touchLayoutDrag();
+      mockTerminal.instances.at(-1)!.refitsTo(100, 30);
+      vi.advanceTimersByTime(IDLE_END_MS - 1);
+      expect(count()).toBe(before);
+      vi.advanceTimersByTime(1);
+      expect(count()).toBe(before + 1);
+    } finally {
+      vi.useRealTimers();
+    }
     w.unmount();
   });
 

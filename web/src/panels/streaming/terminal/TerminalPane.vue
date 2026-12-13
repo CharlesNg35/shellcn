@@ -10,7 +10,7 @@ import {
   watch,
 } from "vue";
 import Button from "primevue/button";
-import { useDebounceFn, useTimeoutFn } from "@vueuse/core";
+import { useDebounceFn, useElementSize, useTimeoutFn } from "@vueuse/core";
 import ContextMenu from "primevue/contextmenu";
 import Message from "primevue/message";
 import Select from "primevue/select";
@@ -37,6 +37,7 @@ import {
 } from "./keymap";
 import { useTerminalPreferences } from "./preferences";
 import { useXterm } from "./useXterm";
+import { isLayoutDragging, onLayoutDragEnd } from "@/lib/layoutDrag";
 import { useTerminalSearch } from "./useTerminalSearch";
 import { useTerminalClipboard } from "./useTerminalClipboard";
 import { useCopyOnSelect } from "./useCopyOnSelect";
@@ -138,6 +139,16 @@ function sendFlowSignal(signal: FlowSignal): boolean {
 }
 
 const container = ref<HTMLElement | null>(null);
+// Unlike hadSession, a control switch does not reset this: the pane did reach
+// the server once.
+const everOpened = ref(false);
+// A small pane gets the one-line notice, with the details in a tooltip.
+const { width: paneWidth, height: paneHeight } = useElementSize(container);
+const compactNotice = computed(
+  () =>
+    (paneWidth.value > 0 && paneWidth.value < 320) ||
+    (paneHeight.value > 0 && paneHeight.value < 170),
+);
 const xterm = useXterm({
   container,
   output,
@@ -155,7 +166,7 @@ const xterm = useXterm({
   onKey: handleKey,
   onResize: (cols) => {
     emit("columns", cols);
-    scheduleResize();
+    if (!isLayoutDragging()) scheduleResize();
   },
   onTitle: (title) => emit("titleChange", title),
 });
@@ -214,12 +225,17 @@ const searchBar = ref<InstanceType<typeof TerminalSearchBar> | null>(null);
 const toolbar = ref<InstanceType<typeof TerminalToolbar> | null>(null);
 const leaveShortcut = shortcutLabel(TerminalCommand.FocusToolbar, mac);
 
-// A dragged splitter refits the terminal many times a second; the remote side
-// gets the size once it settles (and at least twice a second while it moves),
-// so full-screen programs are not made to redraw on every frame.
+// The terminal refits on every frame of a divider drag, but the remote side
+// gets its size once, when the drag ends, so shells and full-screen programs
+// are not made to redraw mid-drag. Other resizes (the window) settle first.
 const scheduleResize = useDebounceFn(() => sendResize(), 120, {
   maxWait: 500,
 });
+const stopDragEnd = onLayoutDragEnd(() => {
+  xterm.fit();
+  sendResize();
+});
+onBeforeUnmount(stopDragEnd);
 
 let lastSize = "";
 function sendResize(): void {
@@ -254,6 +270,7 @@ const state = computed(() =>
     secondsLeft: auto.secondsLeft.value,
     online: auto.online.value,
     closeCode: closeCode.value,
+    neverConnected: !everOpened.value,
   }),
 );
 const hadSession = ref(false);
@@ -305,6 +322,7 @@ watch(
   (next, prev) => {
     emit("streamStatusChange", next);
     if (next !== "open") return;
+    everOpened.value = true;
     lastSize = "";
     if (hadSession.value && prev !== "open") {
       term.value?.write("\r\n\x1b[2m── reconnected ──\x1b[0m\r\n");
@@ -658,13 +676,15 @@ defineExpose({
       />
       <div
         v-if="state.blocking"
-        class="pointer-events-none absolute inset-x-0 bottom-4 z-20 flex justify-center"
+        class="pointer-events-none absolute inset-x-0 z-20 flex justify-center"
+        :class="compactNotice ? 'bottom-2 px-2' : 'bottom-4'"
       >
         <TerminalConnectionNotice
           :state="state"
           :phase="auto.phase.value"
           :reason="error"
           :busy="userReconnecting"
+          :compact="compactNotice"
           @reconnect="onReconnect"
           @cancel="auto.cancel"
         />

@@ -57,4 +57,25 @@ describe("layout batch", () => {
     flushLayout();
     expect(log).toEqual([]);
   });
+
+  it("leaves the jobs past a frame's budget for the next frame, in order", () => {
+    let now = 0;
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => now);
+    const applied: string[] = [];
+    const slow = (name: string): LayoutJob<number> => ({
+      measure: () => 1,
+      apply: () => {
+        applied.push(name);
+        now += 5;
+      },
+    });
+    for (const name of ["a", "b", "c", "d"]) requestLayout(slow(name));
+    frames.shift()!();
+    expect(applied).toEqual(["a", "b"]);
+    expect(frames).toHaveLength(1);
+    frames.shift()!();
+    expect(applied).toEqual(["a", "b", "c", "d"]);
+    expect(frames).toHaveLength(0);
+    clock.mockRestore();
+  });
 });

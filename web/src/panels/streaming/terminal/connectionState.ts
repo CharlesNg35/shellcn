@@ -18,6 +18,8 @@ export interface ConnectionInput {
   secondsLeft: number;
   online: boolean;
   closeCode?: number;
+  // The stream never opened, so nothing was lost: the open itself failed.
+  neverConnected?: boolean;
 }
 
 export function connectionState(input: ConnectionInput): ConnectionState {
@@ -49,6 +51,8 @@ export function connectionState(input: ConnectionInput): ConnectionState {
       "Connection lost, retrying",
     );
   }
+  if (input.neverConnected && input.closeCode !== 1000)
+    return state("Couldn't connect", "down", true);
   if (phase === "exhausted") return state("Connection lost", "down", true);
   if (status === "closed") {
     return state(
