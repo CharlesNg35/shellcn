@@ -11,10 +11,6 @@ import (
 // CurrentAPIVersion is the plugin contract version this core supports.
 const CurrentAPIVersion = 2
 
-var validRisks = map[RiskLevel]bool{
-	RiskSafe: true, RiskWrite: true, RiskDestructive: true, RiskPrivileged: true,
-}
-
 var validMethods = map[Method]bool{
 	MethodGet: true, MethodPost: true, MethodPut: true,
 	MethodPatch: true, MethodDelete: true, MethodWS: true,
@@ -241,7 +237,7 @@ func validateRoutes(pluginName string, routes []Route, add func(string, ...any))
 		if rt.Permission == "" {
 			add("route %q is missing a Permission", rt.ID)
 		}
-		if !validRisks[rt.Risk] {
+		if rt.Risk.Rank() == 0 {
 			add("route %q has invalid risk %q", rt.ID, rt.Risk)
 		}
 		if rt.Critical && rt.Risk != RiskDestructive {
@@ -287,8 +283,12 @@ func validateActions(m Manifest, routes map[string]Route, tabs map[string]bool, 
 		}
 		if a.RouteID == "" {
 			add("action %q is missing a RouteID", a.ID)
-		} else if _, ok := routes[a.RouteID]; !ok {
+		} else if rt, ok := routes[a.RouteID]; !ok {
 			add("action %q references unknown route %q", a.ID, a.RouteID)
+		} else if a.Risk != "" && a.Risk.Rank() == 0 {
+			add("action %q has invalid risk %q", a.ID, a.Risk)
+		} else if a.Risk != "" && a.Risk.Rank() < rt.Risk.Rank() {
+			add("action %q risk %q is below its route's %q; an action may only raise the risk", a.ID, a.Risk, rt.Risk)
 		}
 		if a.OnSuccess != nil && a.OnSuccess.SelectTab != "" && !tabs[a.OnSuccess.SelectTab] {
 			add("action %q onSuccess.selectTab references unknown tab %q", a.ID, a.OnSuccess.SelectTab)

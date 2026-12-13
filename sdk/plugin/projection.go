@@ -160,6 +160,9 @@ func BuildProjection(m Manifest, routes map[string]Route) Projection {
 			if rt, ok := routes[a.RouteID]; ok {
 				pa.Method = rt.Method
 				pa.Risk = rt.Risk
+				if a.Risk.Rank() > rt.Risk.Rank() {
+					pa.Risk = a.Risk
+				}
 				pa.Critical = rt.Critical
 				pa.CriticalWhen = rt.CriticalWhen
 				pa.Input = rt.Input

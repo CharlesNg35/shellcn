@@ -303,6 +303,12 @@ Design points the code must honor:
   adds `ConfirmTextOne` for a single target. Results report "n of m succeeded"; the
   details dialog, headed by the noun, marks each target with an icon, its error kind (from the HTTP
   status) and the server's sentence.
+- **An action may raise its route's risk.** `Action.Risk` above the route's
+  risk (a destructive "Drop replica" over a write `exec` route) is the risk
+  the projection carries, so the renderer confirms, colours and asks for the
+  typed phrase by it. The validator rejects one below the route's. The gateway
+  still authorizes, audits and serves the AI tools by the route's risk: the
+  action's risk is a confirmation, not a permission.
 - **Connection header** keeps the title readable: when showing the header
   actions' labels would squeeze the title, they fold to icons (label kept as
   tooltip and accessible name); the title truncates with an ellipsis.

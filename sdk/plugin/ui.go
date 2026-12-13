@@ -887,14 +887,19 @@ const (
 
 // Action is a UI affordance over a route.
 type Action struct {
-	ID          string            `json:"id"`
-	Label       string            `json:"label"`
-	Icon        Icon              `json:"icon,omitzero"`
-	RouteID     string            `json:"routeId"`
-	Params      map[string]string `json:"params,omitempty"`
-	Body        map[string]any    `json:"body,omitempty"`
-	Confirm     bool              `json:"confirm,omitempty"`
-	ConfirmText string            `json:"confirmText,omitempty"`
+	ID      string            `json:"id"`
+	Label   string            `json:"label"`
+	Icon    Icon              `json:"icon,omitzero"`
+	RouteID string            `json:"routeId"`
+	Params  map[string]string `json:"params,omitempty"`
+	Body    map[string]any    `json:"body,omitempty"`
+	// Risk raises the risk the browser confirms this action with above its
+	// route's, e.g. a destructive "Drop replica" over a write "exec" route. It
+	// never lowers it, and the gateway still authorizes and audits by the
+	// route's risk.
+	Risk        RiskLevel `json:"risk,omitempty"`
+	Confirm     bool      `json:"confirm,omitempty"`
+	ConfirmText string    `json:"confirmText,omitempty"`
 	// Target names the row or resource an action applies to in its confirm
 	// dialog and result toasts, e.g. "session ${record.pid} (${record.usename})".
 	// ConfirmPhrase is what the user types to confirm a critical or privileged
