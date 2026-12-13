@@ -36,8 +36,10 @@ export function useRovingFocus(
     const items = candidates.filter(usable);
     if (!current || !items.includes(current)) current = items[0] ?? null;
     for (const el of candidates) {
-      const tabIndex = el === current ? 0 : -1;
-      if (el.tabIndex !== tabIndex) el.tabIndex = tabIndex;
+      const tabIndex = el === current ? "0" : "-1";
+      if (el.getAttribute("tabindex") !== tabIndex) {
+        el.setAttribute("tabindex", tabIndex);
+      }
     }
   }
 

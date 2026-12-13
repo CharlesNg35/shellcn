@@ -12,7 +12,8 @@ function setup(count = 3) {
   const roving = useRovingFocus(ref(root), "[data-item]");
   roving.apply();
   const buttons = () => [...root.querySelectorAll("button")];
-  const stops = () => buttons().map((b) => b.tabIndex);
+  const stops = () =>
+    buttons().map((b) => Number(b.getAttribute("tabindex") ?? NaN));
   const press = (from: number, key: string) => {
     const event = new KeyboardEvent("keydown", { key, cancelable: true });
     Object.defineProperty(event, "target", { value: buttons()[from] });

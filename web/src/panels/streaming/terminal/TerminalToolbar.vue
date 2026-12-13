@@ -37,6 +37,7 @@ const roving = useRovingFocus(root, "button");
 const KEYBOARD_FOCUS = ["ring-2", "ring-primary-500", "ring-inset"];
 
 function focus(): void {
+  roving.apply();
   const el = root.value?.querySelector<HTMLElement>("[tabindex='0']");
   if (!el) return;
   el.classList.add(...KEYBOARD_FOCUS);
