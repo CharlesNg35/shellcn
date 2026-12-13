@@ -160,7 +160,7 @@ func serverStatusDetailConfig() plugin.ObjectDetailConfig {
 			{Title: "Connections", Fields: []plugin.ObjectDetailField{
 				{Key: "connectionsCurrent", Label: "Current", Type: plugin.ColumnNumber},
 				{Key: "connectionsAvailable", Label: "Available", Type: plugin.ColumnNumber},
-				{Key: "connectionsPct", Label: "Used", Type: plugin.ColumnPercent, Usage: &plugin.UsageSpec{PercentKey: "connectionsPct", WarnAt: 80, CriticalAt: 90}},
+				{Key: "connectionsPct", Label: "Used", Type: plugin.ColumnPercent, Usage: &plugin.UsageSpec{PercentKey: "connectionsPct", WarnAt: plugin.Threshold(80), CriticalAt: plugin.Threshold(90)}},
 			}},
 			{Title: "Replica Set", Fields: []plugin.ObjectDetailField{
 				{Key: "replicaSet", Label: "Set"},
@@ -375,7 +375,7 @@ func serverMetricsConfig() plugin.MetricsConfig {
 			{Key: "networkRequests", Label: "Requests"},
 		},
 		Gauges: []plugin.MetricGauge{
-			{Key: "connectionsPct", Label: "Connections", Unit: "%", Max: 100, WarnAt: 80, CriticalAt: 90},
+			{Key: "connectionsPct", Label: "Connections", Unit: "%", Max: 100, WarnAt: plugin.Threshold(80), CriticalAt: plugin.Threshold(90)},
 		},
 		Series: []plugin.MetricSeries{
 			{Key: "ops_queryRate", Label: "Queries/s"},

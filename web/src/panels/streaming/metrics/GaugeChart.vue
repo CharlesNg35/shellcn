@@ -7,6 +7,7 @@ import { seriesColor } from "./chartTheme";
 import { useChart } from "./useChart";
 import {
   formatMetric,
+  hasThreshold,
   healthyColor,
   thresholdColor,
   thresholdLevel,
@@ -49,7 +50,7 @@ const level = computed(() =>
 const color = computed(
   () =>
     thresholdColor[level.value] ??
-    (props.warnAt || props.criticalAt
+    (hasThreshold(props.warnAt) || hasThreshold(props.criticalAt)
       ? healthyColor
       : seriesColor(props.colorIndex)),
 );

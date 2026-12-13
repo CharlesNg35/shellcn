@@ -59,9 +59,9 @@ func (boundary) Manifest() plugin.Manifest {
 			{
 				Key: "health", Label: "Health", Type: plugin.PanelMetrics, Source: &plugin.DataSource{RouteID: "boundary.health", Method: plugin.MethodWS},
 				Config: plugin.MetricsConfig{Gauges: []plugin.MetricGauge{
-					{Key: "free", Label: "Free space", Unit: "%", WarnAt: 20, CriticalAt: 5, LowerIsWorse: true},
-					{Key: "hits", Label: "Hit ratio", Unit: "%", WarnAt: 90, CriticalAt: 75, LowerIsWorse: true},
-					{Key: "load", Label: "Load", Unit: "%", WarnAt: 70, CriticalAt: 90},
+					{Key: "free", Label: "Free space", Unit: "%", WarnAt: plugin.Threshold(20), CriticalAt: plugin.Threshold(5), LowerIsWorse: true},
+					{Key: "hits", Label: "Hit ratio", Unit: "%", WarnAt: plugin.Threshold(90), CriticalAt: plugin.Threshold(75), LowerIsWorse: true},
+					{Key: "load", Label: "Load", Unit: "%", WarnAt: plugin.Threshold(70), CriticalAt: plugin.Threshold(90)},
 				}},
 			},
 		},

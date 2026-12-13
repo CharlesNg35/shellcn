@@ -667,11 +667,11 @@ func ContainerStatsConfig() plugin.MetricsConfig {
 			{Key: "blockWrite", Label: "Block write", Unit: "bytes"},
 		},
 		Usage: []plugin.MetricUsage{
-			{Key: "memPct", Label: "Memory usage", Type: plugin.ColumnPercent, Usage: &plugin.UsageSpec{PercentKey: "memPct", UsedKey: "memUsed", TotalKey: "memLimit", UsedType: plugin.ColumnBytes, TotalType: plugin.ColumnBytes, WarnAt: 80, CriticalAt: 95}},
+			{Key: "memPct", Label: "Memory usage", Type: plugin.ColumnPercent, Usage: &plugin.UsageSpec{PercentKey: "memPct", UsedKey: "memUsed", TotalKey: "memLimit", UsedType: plugin.ColumnBytes, TotalType: plugin.ColumnBytes, WarnAt: plugin.Threshold(80), CriticalAt: plugin.Threshold(95)}},
 		},
 		Series: []plugin.MetricSeries{
 			{Key: "cpuPct", Label: "CPU", Unit: "%"},
-			{Key: "memPct", Label: "Memory", Unit: "%", WarnAt: 80, CriticalAt: 95},
+			{Key: "memPct", Label: "Memory", Unit: "%", WarnAt: plugin.Threshold(80), CriticalAt: plugin.Threshold(95)},
 			{Key: "netRxRate", Label: "Net in", Unit: "bytes/s"},
 			{Key: "netTxRate", Label: "Net out", Unit: "bytes/s"},
 			{Key: "blkReadRate", Label: "Block read", Unit: "bytes/s"},

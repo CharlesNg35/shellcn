@@ -12,7 +12,7 @@ func TestConnectConfigReaders(t *testing.T) {
 		"name": "  primary ", "blank": "  ", "notstr": 3,
 		"limit": float64(250), "huge": float64(9000), "zero": float64(0), "neg": -4, "text": "12",
 		"timeout": "45s", "secs": float64(15), "fraction": 1.5, "badd": "soon", "negd": "-3s",
-		"hosts": "a:1, b:2\n\n c:3\t",
+		"hosts":    "a:1, b:2\n\n c:3\t",
 		"enormous": 1e19, "tiny": -1e19, "overflow": 1e12, "longstr": "99999999h", "year": "9000h",
 	}}
 	if got := cfg.StringOr("name", "x"); got != "primary" {

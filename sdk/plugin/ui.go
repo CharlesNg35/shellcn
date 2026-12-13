@@ -324,8 +324,8 @@ type UsageSpec struct {
 	TotalType  ColumnType `json:"totalType,omitempty"`
 	Unit       string     `json:"unit,omitempty"`
 	TotalLabel string     `json:"totalLabel,omitempty"`
-	WarnAt     float64    `json:"warnAt,omitempty"`
-	CriticalAt float64    `json:"criticalAt,omitempty"`
+	WarnAt     *float64   `json:"warnAt,omitempty"`
+	CriticalAt *float64   `json:"criticalAt,omitempty"`
 	// LowerIsWorse flips the thresholds: at or below WarnAt warns, at or
 	// below CriticalAt is critical (free space, hit ratio, battery).
 	LowerIsWorse bool `json:"lowerIsWorse,omitempty"`
@@ -546,24 +546,25 @@ type MetricStat struct {
 // MetricGauge is one radial/doughnut gauge (current value vs Max; Max 0 = 100,
 // i.e. a percentage).
 type MetricGauge struct {
-	Key        string  `json:"key"`
-	Label      string  `json:"label,omitempty"`
-	Unit       string  `json:"unit,omitempty"`
-	Max        float64 `json:"max,omitempty"`
-	WarnAt     float64 `json:"warnAt,omitempty"`
-	CriticalAt float64 `json:"criticalAt,omitempty"`
+	Key        string   `json:"key"`
+	Label      string   `json:"label,omitempty"`
+	Unit       string   `json:"unit,omitempty"`
+	Max        float64  `json:"max,omitempty"`
+	WarnAt     *float64 `json:"warnAt,omitempty"`
+	CriticalAt *float64 `json:"criticalAt,omitempty"`
 	// LowerIsWorse makes a value at or below the thresholds the bad one.
 	LowerIsWorse bool `json:"lowerIsWorse,omitempty"`
 }
 
 // MetricSeries is one line in the metrics time-series chart. WarnAt and
-// CriticalAt draw threshold lines in the series' own unit.
+// CriticalAt draw threshold lines in the series' own unit; nil is unset, and
+// 0 is a threshold like any other.
 type MetricSeries struct {
-	Key        string  `json:"key"`
-	Label      string  `json:"label,omitempty"`
-	Unit       string  `json:"unit,omitempty"`
-	WarnAt     float64 `json:"warnAt,omitempty"`
-	CriticalAt float64 `json:"criticalAt,omitempty"`
+	Key        string   `json:"key"`
+	Label      string   `json:"label,omitempty"`
+	Unit       string   `json:"unit,omitempty"`
+	WarnAt     *float64 `json:"warnAt,omitempty"`
+	CriticalAt *float64 `json:"criticalAt,omitempty"`
 	// LowerIsWorse makes a value at or below the thresholds the bad one.
 	LowerIsWorse bool `json:"lowerIsWorse,omitempty"`
 }
@@ -1086,3 +1087,7 @@ type FilterOption struct {
 	Value string `json:"value"`
 	Label string `json:"label,omitempty"`
 }
+
+// Threshold sets an optional WarnAt or CriticalAt; nil leaves it unset, so a
+// threshold of 0 (no free space, no healthy replicas) can be expressed.
+func Threshold(v float64) *float64 { return &v }

@@ -137,8 +137,8 @@ func systemOverviewConfig() plugin.ObjectDetailConfig {
 				{Key: "uptimeSeconds", Label: "Uptime", Type: plugin.ColumnDuration},
 			}},
 			{Title: "Usage", Layout: plugin.SectionStats, Fields: []plugin.ObjectDetailField{
-				{Key: "cpuPct", Label: "CPU", Type: plugin.ColumnPercent, Usage: &plugin.UsageSpec{PercentKey: "cpuPct", WarnAt: 75, CriticalAt: 90}},
-				{Key: "memPct", Label: "Memory", Type: plugin.ColumnPercent, Usage: &plugin.UsageSpec{PercentKey: "memPct", UsedKey: "memUsed", TotalKey: "memTotal", UsedType: plugin.ColumnBytes, TotalType: plugin.ColumnBytes, WarnAt: 80, CriticalAt: 95}},
+				{Key: "cpuPct", Label: "CPU", Type: plugin.ColumnPercent, Usage: &plugin.UsageSpec{PercentKey: "cpuPct", WarnAt: plugin.Threshold(75), CriticalAt: plugin.Threshold(90)}},
+				{Key: "memPct", Label: "Memory", Type: plugin.ColumnPercent, Usage: &plugin.UsageSpec{PercentKey: "memPct", UsedKey: "memUsed", TotalKey: "memTotal", UsedType: plugin.ColumnBytes, TotalType: plugin.ColumnBytes, WarnAt: plugin.Threshold(80), CriticalAt: plugin.Threshold(95)}},
 			}},
 		},
 	}
@@ -152,8 +152,8 @@ func systemDetailConfig() plugin.ObjectDetailConfig {
 func cpuMemConfig() plugin.MetricsConfig {
 	return plugin.MetricsConfig{
 		Series: []plugin.MetricSeries{
-			{Key: "cpuPct", Label: "CPU", Unit: "%", WarnAt: 75, CriticalAt: 90},
-			{Key: "memPct", Label: "Memory", Unit: "%", WarnAt: 80, CriticalAt: 95},
+			{Key: "cpuPct", Label: "CPU", Unit: "%", WarnAt: plugin.Threshold(75), CriticalAt: plugin.Threshold(90)},
+			{Key: "memPct", Label: "Memory", Unit: "%", WarnAt: plugin.Threshold(80), CriticalAt: plugin.Threshold(95)},
 		},
 		History: 120,
 	}

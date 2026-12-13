@@ -1135,14 +1135,15 @@ func checkUsageThresholds(ctx string, fields []ObjectDetailField, add func(strin
 
 // checkThresholds rejects a critical threshold the value reaches before the
 // warning one, which would never show the warning.
-func checkThresholds(ctx string, warn, critical float64, lowerIsWorse bool, add func(string, ...any)) {
-	if warn == 0 || critical == 0 {
+func checkThresholds(ctx string, warn, critical *float64, lowerIsWorse bool, add func(string, ...any)) {
+	if warn == nil || critical == nil {
 		return
 	}
-	if lowerIsWorse && critical > warn {
-		add("%s criticalAt %g is above warnAt %g; with lowerIsWorse the critical threshold is the lower one", ctx, critical, warn)
+	w, c := *warn, *critical
+	if lowerIsWorse && c > w {
+		add("%s criticalAt %g is above warnAt %g; with lowerIsWorse the critical threshold is the lower one", ctx, c, w)
 	}
-	if !lowerIsWorse && critical < warn {
-		add("%s criticalAt %g is below warnAt %g; set lowerIsWorse when a low value is the bad one", ctx, critical, warn)
+	if !lowerIsWorse && c < w {
+		add("%s criticalAt %g is below warnAt %g; set lowerIsWorse when a low value is the bad one", ctx, c, w)
 	}
 }

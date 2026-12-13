@@ -91,4 +91,16 @@ describe("GaugeChart", () => {
     });
     expect(fine.find('[data-test="gauge-level"]').exists()).toBe(false);
   });
+
+  it("treats a threshold of 0 as set", () => {
+    const empty = mountGauge({
+      label: "Healthy replicas",
+      value: 0,
+      unit: "%",
+      warnAt: 50,
+      criticalAt: 0,
+      lowerIsWorse: true,
+    });
+    expect(empty.get('[data-test="gauge-level"]').text()).toBe("Critical");
+  });
 });
