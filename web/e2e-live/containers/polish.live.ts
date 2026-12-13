@@ -16,8 +16,10 @@ for (const width of [1440, 1024]) {
       "-c",
       "docker volume rm live-polish >/dev/null 2>&1; docker volume create live-polish >/dev/null",
     );
-    await page.setViewportSize({ width, height: 900 });
+    // Connect at the default width: narrow layouts collapse the sidebar that
+    // holds "Add connection".
     await connectLive("docker");
+    await page.setViewportSize({ width, height: 900 });
     await openTreeItem(page, "Overview");
     const overview = main(page);
     await expect(overview.getByText("Build cache").first()).toBeVisible({
