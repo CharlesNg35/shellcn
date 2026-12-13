@@ -55,8 +55,12 @@ func confirmTokenProblem(expr string, input *Schema) string {
 		if input == nil {
 			return "${input.*} needs a route with an Input schema"
 		}
-		if !input.hasField(key) {
+		f, ok := input.field(key)
+		if !ok {
 			return "${input." + key + "} is not a field of the route's Input"
+		}
+		if f.Secret || f.Type == FieldPassword || f.Type == FieldCredentialRef {
+			return "${input." + key + "} is a secret; the dialog title and result toast would show it"
 		}
 	default:
 		return "tokens are ${record.*}, ${resource.*}, ${panel.*}, ${input.*} or ${connection.*}"
@@ -107,12 +111,17 @@ func conditionFields(c *Condition) []string {
 }
 
 func (s Schema) hasField(key string) bool {
+	_, ok := s.field(key)
+	return ok
+}
+
+func (s Schema) field(key string) (Field, bool) {
 	for _, g := range s.Groups {
 		for _, f := range g.Fields {
 			if f.Key == key {
-				return true
+				return f, true
 			}
 		}
 	}
-	return false
+	return Field{}, false
 }

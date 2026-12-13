@@ -266,6 +266,10 @@ func TestValidateRejectsBadManifests(t *testing.T) {
 			(*rs)[0].Input = &plugin.Schema{Groups: []plugin.Group{{Name: "x", Fields: []plugin.Field{{Key: "ids", Label: "IDs", Type: plugin.FieldText}}}}}
 			m.Actions = []plugin.Action{{ID: "a", Label: "A", RouteID: "x.list", ConfirmPhrase: "${input.selector}"}}
 		}},
+		{"input token naming a secret field", "${input.password} is a secret", func(m *plugin.Manifest, rs *[]plugin.Route) {
+			(*rs)[0].Input = &plugin.Schema{Groups: []plugin.Group{{Name: "x", Fields: []plugin.Field{{Key: "password", Label: "Password", Type: plugin.FieldPassword, Secret: true}}}}}
+			m.Actions = []plugin.Action{{ID: "a", Label: "A", RouteID: "x.list", Target: "user with ${input.password}"}}
+		}},
 		{"criticalWhen on a write route", "has criticalWhen but its risk is \"write\"", func(_ *plugin.Manifest, rs *[]plugin.Route) {
 			(*rs)[0].Risk = plugin.RiskWrite
 			(*rs)[0].Input = &plugin.Schema{Groups: []plugin.Group{{Name: "x", Fields: []plugin.Field{{Key: "all", Label: "All", Type: plugin.FieldToggle}}}}}
