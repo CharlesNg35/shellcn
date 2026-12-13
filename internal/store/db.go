@@ -27,6 +27,7 @@ func allModels() []any {
 		&models.AIConversation{}, &models.AIMessage{}, &models.LiveStateLease{},
 		&models.QueryHistoryEntry{}, &models.SavedQuery{}, &models.CatalogVersion{},
 		&models.RevokedSession{},
+		&models.DownloadTicket{},
 	}
 }
 
@@ -149,6 +150,7 @@ func newGormStore(db *gorm.DB) *Store {
 		AIMessages:           &gormAIMessageStore{db: db},
 		LiveStateLeases:      &gormLiveStateLeaseStore{db: db},
 		RevokedSessions:      &gormRevokedSessionStore{db: db},
+		DownloadTickets:      &gormDownloadTicketStore{db: db},
 		QueryHistory:         &gormQueryHistoryStore{db: db},
 		SavedQueries:         &gormSavedQueryStore{db: db},
 		CatalogVersions:      &gormCatalogVersionStore{db: db},

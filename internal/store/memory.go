@@ -34,6 +34,7 @@ func NewMemory() *Store {
 		AIMessages:           messages,
 		LiveStateLeases:      &memLiveStateLeaseStore{m: map[string]models.LiveStateLease{}},
 		RevokedSessions:      &memRevokedSessionStore{m: map[string]time.Time{}},
+		DownloadTickets:      &memDownloadTicketStore{m: map[string]models.DownloadTicket{}},
 		QueryHistory:         &memQueryHistoryStore{m: map[string]models.QueryHistoryEntry{}},
 		SavedQueries:         &memSavedQueryStore{m: map[string]models.SavedQuery{}},
 		// Seeded from the clock so a restarted process never revalidates an ETag

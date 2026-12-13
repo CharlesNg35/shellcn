@@ -76,6 +76,7 @@ func TestStoreSuite(t *testing.T) {
 				t.Run("keyLengths", func(t *testing.T) { testKeyLengths(t, f.open(t)) })
 			}
 			t.Run("liveStateLeases", func(t *testing.T) { testLiveStateLeases(t, f.open(t)) })
+			t.Run("downloadTickets", func(t *testing.T) { testDownloadTickets(t, f.open(t)) })
 			t.Run("aiProviders", func(t *testing.T) { testAIProviders(t, f.open(t)) })
 			t.Run("queryHistory", func(t *testing.T) { testQueryHistory(t, f.open(t)) })
 			t.Run("savedQueries", func(t *testing.T) { testSavedQueries(t, f.open(t)) })
@@ -1121,5 +1122,57 @@ func testLegacyLongKeyStaysUpdatable(t *testing.T, s *store.Store) {
 	u.Username = strings.Repeat("m", 200)
 	if err := s.Users.Update(ctx, &u); !errors.Is(err, models.ErrInvalidInput) {
 		t.Fatalf("renaming to a new over-long name: want invalid input, got %v", err)
+	}
+}
+
+func testDownloadTickets(t *testing.T, s *store.Store) {
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Second)
+	ticket := &models.DownloadTicket{
+		TicketHash: "h1", Purpose: "export_ticket", UserID: "u1", ConnectionID: "c1", RouteID: "r.export", Session: "sid",
+		Params: map[string]string{"root": "/srv"}, Body: []byte(`{"paths":["/a"]}`),
+		ExpiresAt: now.Add(time.Minute),
+	}
+	if err := s.DownloadTickets.Create(ctx, ticket, now); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.DownloadTickets.Take(ctx, "h1", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.UserID != "u1" || got.Purpose != "export_ticket" || got.Session != "sid" || got.RouteID != "r.export" || got.Params["root"] != "/srv" || string(got.Body) != `{"paths":["/a"]}` {
+		t.Fatalf("taken ticket = %+v", got)
+	}
+	if _, err := s.DownloadTickets.Take(ctx, "h1", now); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("a ticket is single use: second take = %v", err)
+	}
+
+	expired := &models.DownloadTicket{TicketHash: "h2", UserID: "u1", ConnectionID: "c1", RouteID: "r", ExpiresAt: now.Add(time.Second)}
+	if err := s.DownloadTickets.Create(ctx, expired, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DownloadTickets.Take(ctx, "h2", now.Add(time.Second)); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("an expired ticket must not be taken: %v", err)
+	}
+
+	race := &models.DownloadTicket{TicketHash: "h3", UserID: "u1", ConnectionID: "c1", RouteID: "r", ExpiresAt: now.Add(time.Minute)}
+	if err := s.DownloadTickets.Create(ctx, race, now); err != nil {
+		t.Fatal(err)
+	}
+	wins := make(chan bool, 8)
+	for range 8 {
+		go func() {
+			_, err := s.DownloadTickets.Take(ctx, "h3", now)
+			wins <- err == nil
+		}()
+	}
+	n := 0
+	for range 8 {
+		if <-wins {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("concurrent takes of one ticket: %d succeeded, want exactly 1", n)
 	}
 }

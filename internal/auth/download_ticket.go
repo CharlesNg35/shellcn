@@ -2,12 +2,12 @@ package auth
 
 import (
 	"context"
-	"fmt"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
 	"time"
 
-	"github.com/golang-jwt/jwt/v5"
-
-	"github.com/charlesng35/shellcn/internal/livelease"
+	"github.com/charlesng35/shellcn/internal/models"
 )
 
 const (
@@ -32,99 +32,82 @@ type DownloadTicket struct {
 	Session string
 }
 
-type downloadClaims struct {
-	Purpose string            `json:"purpose"`
-	Route   string            `json:"route"`
-	Params  map[string]string `json:"params,omitempty"`
-	Body    []byte            `json:"body,omitempty"`
-	Session string            `json:"sid,omitempty"`
-	jwt.RegisteredClaims
-}
+var errNoDownloadStore = errors.New("auth: download tickets need a download ticket store")
 
-// MintDownload issues a single-use download ticket bound to its user and
-// connection.
-func (s *TicketStore) MintDownload(t DownloadTicket) (token string, expiresAt time.Time) {
-	return s.mintRoute(downloadPurpose, s.ttl, t)
+// MintDownload stores t and returns an opaque single-use ticket for it. The
+// invocation stays on the server: only the ticket travels in the download URL,
+// so a request body never reaches access logs or URL length limits.
+func (s *TicketStore) MintDownload(ctx context.Context, t DownloadTicket) (token string, expiresAt time.Time, err error) {
+	return s.mintStored(ctx, downloadPurpose, s.ttl, t)
 }
 
 // MintExport issues a single-use export ticket bound to its user, connection
 // and browser session, valid for ExportTicketTTL.
-func (s *TicketStore) MintExport(t DownloadTicket) (token string, expiresAt time.Time) {
-	return s.mintRoute(exportPurpose, ExportTicketTTL, t)
+func (s *TicketStore) MintExport(ctx context.Context, t DownloadTicket) (token string, expiresAt time.Time, err error) {
+	return s.mintStored(ctx, exportPurpose, ExportTicketTTL, t)
 }
 
-func (s *TicketStore) mintRoute(purpose string, ttl time.Duration, t DownloadTicket) (token string, expiresAt time.Time) {
+func (s *TicketStore) mintStored(ctx context.Context, purpose string, ttl time.Duration, t DownloadTicket) (token string, expiresAt time.Time, err error) {
+	if s.downloads == nil {
+		return "", time.Time{}, errNoDownloadStore
+	}
 	now := time.Now()
 	expiresAt = now.Add(ttl)
-	claims := downloadClaims{
-		Purpose: purpose,
-		Route:   t.RouteID,
-		Params:  cloneParams(t.Params),
-		Body:    t.Body,
-		Session: t.Session,
-		RegisteredClaims: jwt.RegisteredClaims{
-			Issuer:    ticketIssuer,
-			Subject:   t.UserID,
-			ID:        randomToken(),
-			Audience:  []string{t.ConnectionID},
-			IssuedAt:  jwt.NewNumericDate(now),
-			NotBefore: jwt.NewNumericDate(now),
-			ExpiresAt: jwt.NewNumericDate(expiresAt),
-		},
-	}
-	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(s.key)
+	token = randomToken()
+	err = s.downloads.Create(ctx, &models.DownloadTicket{
+		TicketHash:   downloadTicketHash(token),
+		Purpose:      purpose,
+		UserID:       t.UserID,
+		ConnectionID: t.ConnectionID,
+		RouteID:      t.RouteID,
+		Session:      t.Session,
+		Params:       cloneParams(t.Params),
+		Body:         t.Body,
+		ExpiresAt:    expiresAt,
+	}, now)
 	if err != nil {
-		panic("auth: sign download ticket JWT: " + err.Error())
+		return "", time.Time{}, err
 	}
-	return token, expiresAt
+	return token, expiresAt, nil
 }
 
-// RedeemDownload validates and consumes a download ticket for the given
-// connection and user. Any failure returns ErrTicketInvalid.
-func (s *TicketStore) RedeemDownload(tokenString, connectionID, userID string) (DownloadTicket, error) {
-	return s.redeemRoute(downloadPurpose, tokenString, connectionID, userID, "")
+// RedeemDownload consumes a download ticket for the given connection and user.
+// Any failure, including a ticket bound to someone else, returns
+// ErrTicketInvalid, and the ticket is spent either way.
+func (s *TicketStore) RedeemDownload(ctx context.Context, token, connectionID, userID string) (DownloadTicket, error) {
+	return s.redeemStored(ctx, downloadPurpose, token, connectionID, userID, "")
 }
 
-// RedeemExport validates and consumes an export ticket for the given
-// connection, user and browser session.
-func (s *TicketStore) RedeemExport(tokenString, connectionID, userID, session string) (DownloadTicket, error) {
-	return s.redeemRoute(exportPurpose, tokenString, connectionID, userID, session)
+// RedeemExport consumes an export ticket for the given connection, user and
+// browser session.
+func (s *TicketStore) RedeemExport(ctx context.Context, token, connectionID, userID, session string) (DownloadTicket, error) {
+	return s.redeemStored(ctx, exportPurpose, token, connectionID, userID, session)
 }
 
-func (s *TicketStore) redeemRoute(purpose, tokenString, connectionID, userID, session string) (DownloadTicket, error) {
-	claims := &downloadClaims{}
-	token, err := jwt.ParseWithClaims(tokenString, claims, func(token *jwt.Token) (any, error) {
-		if token.Method != jwt.SigningMethodHS256 {
-			return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
-		}
-		return s.key, nil
-	}, jwt.WithIssuer(ticketIssuer), jwt.WithAudience(connectionID))
+func (s *TicketStore) redeemStored(ctx context.Context, purpose, token, connectionID, userID, session string) (DownloadTicket, error) {
+	if s.downloads == nil || token == "" {
+		return DownloadTicket{}, ErrTicketInvalid
+	}
+	t, err := s.downloads.Take(ctx, downloadTicketHash(token), time.Now())
 	if err != nil ||
-		!token.Valid ||
-		claims.Purpose != purpose ||
-		claims.Session != session ||
-		claims.Subject != userID ||
-		claims.Route == "" ||
-		claims.ID == "" ||
-		claims.ExpiresAt == nil ||
-		!sameAudience(claims.Audience, []string{connectionID}) {
+		t.Purpose != purpose ||
+		t.Session != session ||
+		t.ConnectionID != connectionID ||
+		t.UserID != userID ||
+		t.RouteID == "" {
 		return DownloadTicket{}, ErrTicketInvalid
 	}
-	ttl := time.Until(claims.ExpiresAt.Time)
-	if ttl <= 0 {
-		return DownloadTicket{}, ErrTicketInvalid
-	}
-	lease, err := s.leases.Claim(context.Background(), "ticket:"+claims.ID, s.instance, livelease.ClaimOptions{Mode: livelease.ClaimExclusive, TTL: ttl})
-	if err != nil {
-		return DownloadTicket{}, ErrTicketInvalid
-	}
-	time.AfterFunc(ttl, func() { _ = lease.Release(context.Background()) })
 	return DownloadTicket{
-		ConnectionID: connectionID,
-		RouteID:      claims.Route,
-		UserID:       userID,
-		Params:       claims.Params,
-		Body:         claims.Body,
-		Session:      claims.Session,
+		ConnectionID: t.ConnectionID,
+		RouteID:      t.RouteID,
+		UserID:       t.UserID,
+		Params:       t.Params,
+		Body:         t.Body,
+		Session:      t.Session,
 	}, nil
+}
+
+func downloadTicketHash(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
 }
