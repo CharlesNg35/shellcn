@@ -15,6 +15,14 @@ const (
 	MySQLSyntax
 )
 
+// BeginStatement opens a transaction in the dialect.
+func (s Syntax) BeginStatement() string {
+	if s == MySQLSyntax {
+		return "START TRANSACTION"
+	}
+	return "BEGIN"
+}
+
 func (s Syntax) String() string {
 	if s == MySQLSyntax {
 		return "mysql"

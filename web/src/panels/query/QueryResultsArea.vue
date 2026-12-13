@@ -2,6 +2,8 @@
 import { computed, ref } from "vue";
 import Button from "primevue/button";
 import Menu from "primevue/menu";
+import SelectButton from "primevue/selectbutton";
+import { useLocalStorage } from "@vueuse/core";
 import Tab from "primevue/tab";
 import TabList from "primevue/tablist";
 import Tabs from "primevue/tabs";
@@ -9,6 +11,7 @@ import AppIcon from "@/components/AppIcon.vue";
 import QueryErrorPane from "./QueryErrorPane.vue";
 import QueryPlanView from "./QueryPlanView.vue";
 import QueryResultGrid from "./QueryResultGrid.vue";
+import QueryResultJson from "./QueryResultJson.vue";
 import { toTSV } from "./resultCells";
 import { useNotify } from "@/composables/useNotify";
 import {
@@ -70,6 +73,13 @@ const current = computed(
 );
 
 const notify = useNotify();
+
+type ResultView = "grid" | "json";
+const view = useLocalStorage<ResultView>("shellcn.query.resultView", "grid");
+const viewOptions = [
+  { value: "grid", label: "Grid view", icon: "table-2" },
+  { value: "json", label: "JSON view", icon: "braces" },
+];
 
 async function copyResult(result: StatementResult): Promise<void> {
   try {
@@ -136,7 +146,11 @@ const exportItems = computed(() => [
     </Tabs>
 
     <div
-      v-if="current?.kind === 'result' && current.result"
+      v-if="
+        current?.kind === 'result' &&
+        current.result &&
+        current.result.columns.length > 0
+      "
       data-test="query-result-toolbar"
       class="flex shrink-0 items-center gap-2 border-b border-surface-200 px-3 py-1.5 text-xs text-muted-color dark:border-surface-800"
     >
@@ -146,13 +160,33 @@ const exportItems = computed(() => [
           · {{ elapsedLabel(current.result.elapsedMs) }}</span
         >
       </span>
+      <SelectButton
+        v-if="current.result.rows.length"
+        v-model="view"
+        :options="viewOptions"
+        option-label="label"
+        option-value="value"
+        :allow-empty="false"
+        size="small"
+        class="ml-auto"
+        aria-label="Result view"
+        data-test="query-result-view"
+      >
+        <template #option="{ option }">
+          <AppIcon
+            :icon="{ type: 'lucide', value: option.icon }"
+            :size="14"
+            :title="option.label"
+          />
+          <span class="sr-only">{{ option.label }}</span>
+        </template>
+      </SelectButton>
       <Button
         v-if="current.result.rows.length"
         type="button"
         text
         size="small"
         severity="secondary"
-        class="ml-auto"
         title="Copy the result as tab-separated text"
         data-test="query-copy-button"
         @click="copyResult(current.result)"
@@ -207,6 +241,39 @@ const exportItems = computed(() => [
       :key="plan.raw"
       :plan="plan"
     />
+    <QueryResultJson
+      v-else-if="
+        current?.kind === 'result' &&
+        current.result &&
+        view === 'json' &&
+        current.result.rows.length
+      "
+      :key="`json-${current.key}`"
+      :result="current.result"
+      :label="label"
+    />
+    <p
+      v-else-if="
+        current?.kind === 'result' &&
+        current.result &&
+        current.result.columns.length === 0
+      "
+      role="status"
+      data-test="query-result-done"
+      class="flex items-center gap-1.5 px-3 py-2 text-xs text-muted-color"
+    >
+      <AppIcon
+        :icon="{ type: 'lucide', value: 'check' }"
+        :size="14"
+        class="shrink-0 text-green-700 dark:text-green-400"
+      />
+      <span data-test="query-result-summary">
+        {{ resultSummary(current.result) }}
+        <span v-if="current.result.elapsedMs != null">
+          · {{ elapsedLabel(current.result.elapsedMs) }}</span
+        >
+      </span>
+    </p>
     <QueryResultGrid
       v-else-if="current?.kind === 'result' && current.result"
       :key="current.key"

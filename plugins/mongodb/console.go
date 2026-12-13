@@ -51,6 +51,7 @@ func commandStream(rc *plugin.RequestContext, client plugin.ClientStream) error 
 			return commandAuditParams(names, req.Query, r, err)
 		},
 		ErrorFields: errorFields,
+		Info:        sqldb.QueryStreamInfo{Info: sqldb.StreamInfo{ReadOnly: s.opts.ReadOnly}},
 	}.Serve(rc, client)
 }
 

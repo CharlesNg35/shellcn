@@ -321,3 +321,57 @@ func TestTransactionEffect(t *testing.T) {
 		}
 	}
 }
+
+func TestImplicitCommitFollowsMySQLsList(t *testing.T) {
+	cases := map[string]string{
+		"CREATE TABLE t (a int)":                       "CREATE",
+		"create table t select 1":                      "CREATE",
+		"CREATE TEMPORARY TABLE t (a int)":             "",
+		"DROP TEMPORARY TABLE t":                       "",
+		"DROP DATABASE d":                              "DROP",
+		"ALTER TABLE t ADD b int":                      "ALTER",
+		"ALTER USER u IDENTIFIED BY 'p'":               "ALTER",
+		"CREATE USER u":                                "CREATE",
+		"RENAME USER a TO b":                           "RENAME",
+		"RENAME TABLE a TO b":                          "RENAME",
+		"TRUNCATE TABLE t":                             "TRUNCATE",
+		"GRANT SELECT ON d.* TO u":                     "GRANT",
+		"REVOKE SELECT ON d.* FROM u":                  "REVOKE",
+		"SET PASSWORD FOR u = 'p'":                     "SET PASSWORD",
+		"LOCK TABLES t READ":                           "LOCK TABLES",
+		"UNLOCK TABLES":                                "UNLOCK TABLES",
+		"LOCK INSTANCE FOR BACKUP":                     "",
+		"SET autocommit = 1":                           "SET autocommit",
+		"SET SESSION autocommit = ON":                  "SET autocommit",
+		"SET autocommit = 0":                           "",
+		"FLUSH PRIVILEGES":                             "FLUSH",
+		"OPTIMIZE TABLE t":                             "OPTIMIZE",
+		"ANALYZE TABLE t":                              "ANALYZE",
+		"REPAIR TABLE t":                               "REPAIR",
+		"CHECK TABLE t":                                "CHECK TABLE",
+		"CHECKSUM TABLE t":                             "",
+		"CACHE INDEX t IN hot":                         "CACHE INDEX",
+		"LOAD INDEX INTO CACHE t":                      "LOAD INDEX",
+		"LOAD DATA INFILE 'f' INTO TABLE t":            "",
+		"INSTALL PLUGIN p SONAME 'p.so'":               "INSTALL",
+		"UNINSTALL PLUGIN p":                           "UNINSTALL",
+		"RESET MASTER":                                 "RESET",
+		"RESET PERSIST":                                "",
+		"START REPLICA":                                "START REPLICA",
+		"STOP SLAVE":                                   "STOP SLAVE",
+		"RESET REPLICA ALL":                            "RESET",
+		"CHANGE REPLICATION SOURCE TO SOURCE_HOST='h'": "CHANGE REPLICATION",
+		"CHANGE MASTER TO MASTER_HOST='h'":             "CHANGE MASTER",
+		"START TRANSACTION":                            "",
+		"INSERT INTO t VALUES (1)":                     "",
+		"SELECT 1":                                     "",
+	}
+	for sql, want := range cases {
+		if got := ImplicitCommit(MySQLSyntax, sql); got != want {
+			t.Errorf("%q = %q, want %q", sql, got, want)
+		}
+		if got := ImplicitCommit(PostgresSyntax, sql); got != "" {
+			t.Errorf("postgres %q = %q", sql, got)
+		}
+	}
+}

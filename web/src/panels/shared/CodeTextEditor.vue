@@ -11,12 +11,14 @@ const props = withDefaults(
     readonly?: boolean;
     disabled?: boolean;
     ariaLabel?: string;
+    foldable?: boolean;
   }>(),
   {
     language: "plaintext",
     readonly: false,
     disabled: false,
     ariaLabel: "Code editor",
+    foldable: false,
   },
 );
 
@@ -53,6 +55,7 @@ async function mountEditor(): Promise<void> {
       language: props.language,
       readOnly: props.readonly || props.disabled,
       ariaLabel: props.ariaLabel,
+      folding: props.foldable,
       onChange(value) {
         if (!props.readonly && !props.disabled) emit("update:value", value);
       },

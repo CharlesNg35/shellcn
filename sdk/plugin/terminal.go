@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -75,9 +76,10 @@ var errInputClosed = errors.New("terminal input closed")
 // keystroke: an upstream that echoes input (a line editor, a PTY) blocks on the
 // paused output, and "resume" must still get through.
 type TerminalBridge struct {
-	client ClientStream
-	resize func(cols, rows int)
-	gate   flowGate
+	client   ClientStream
+	resize   func(cols, rows int)
+	gate     flowGate
+	received atomic.Int64
 }
 
 // NewTerminalBridge wires client to an upstream; resize may be nil when the
@@ -87,6 +89,12 @@ type TerminalBridge struct {
 func NewTerminalBridge(client ClientStream, resize func(cols, rows int)) *TerminalBridge {
 	return &TerminalBridge{client: client, resize: resize}
 }
+
+// InputReceived counts the keystroke bytes read from the client so far,
+// whether or not CopyInput has delivered them yet. CopyInput delivers them in
+// order, so a line editor can tell what was typed before a prompt was shown
+// from what was typed after.
+func (b *TerminalBridge) InputReceived() int64 { return b.received.Load() }
 
 // Output is the upstream→browser writer.
 func (b *TerminalBridge) Output() io.Writer { return bridgeOutput{b} }
@@ -150,8 +158,11 @@ func (b *TerminalBridge) readFrames(queue *inputQueue, sizes *latestSize) error 
 			frame := buf[:n]
 			if len(frame) > 1 && frame[0] == 0 {
 				b.control(frame[1:], sizes)
-			} else if qerr := queue.push(frame); qerr != nil {
-				return qerr
+			} else {
+				b.received.Add(int64(len(frame)))
+				if qerr := queue.push(frame); qerr != nil {
+					return qerr
+				}
 			}
 		}
 		if err != nil {

@@ -222,10 +222,17 @@ const mockNoVnc = vi.hoisted(() => ({
 vi.mock("../../codemirror", () => ({
   createCodeMirrorEditor: (
     _parent: HTMLElement,
-    options: { value?: string; onChange?: (value: string) => void },
+    options: {
+      value?: string;
+      onChange?: (value: string) => void;
+      onDocChanged?: () => void;
+    },
   ) => {
     mockCodeMirror.createdValues.push(options.value ?? "");
-    mockCodeMirror.onChange = options.onChange ?? null;
+    mockCodeMirror.onChange = (value: string) => {
+      options.onChange?.(value);
+      options.onDocChanged?.();
+    };
     return { view: { destroy() {}, requestMeasure() {} } };
   },
   createCodeMirrorDiffView: (_parent: HTMLElement, options: unknown) => {
@@ -236,11 +243,11 @@ vi.mock("../../codemirror", () => ({
   setEditorValue: () => {},
   setEditorCompletions: (
     _editor: unknown,
-    completions: Array<{ label: string }>,
+    catalog: { items: Array<{ label: string }> },
     language?: string,
   ) => {
     mockCodeMirror.completionSets.push({
-      labels: completions.map((item) => item.label),
+      labels: catalog.items.map((item) => item.label),
       language,
     });
   },
@@ -337,6 +344,8 @@ import StreamStatusBar from "./StreamStatusBar.vue";
 import CanvasPanel from "./CanvasPanel.vue";
 import TaskProgressPanel from "./TaskProgressPanel.vue";
 import { IDLE_END_MS, touchLayoutDrag } from "@/lib/layoutDrag";
+import { forgetCatalogs } from "../query/completionCache";
+import QueryToolbar from "../query/QueryToolbar.vue";
 
 const props = {
   connectionId: "c1",
@@ -358,6 +367,7 @@ beforeEach(() => {
   seedConnection();
   useStreamChannelsStore().closeForConnection("c1");
   FakeWS.instances = [];
+  forgetCatalogs();
   mockCodeMirror.value = "";
   mockCodeMirror.onChange = null;
   mockCodeMirror.diffOptions = null;
@@ -3527,6 +3537,7 @@ describe("streaming stub panels", () => {
       from: 24,
       to: 28,
       kind: "error",
+      message: 'ERROR: relation "nope" does not exist (SQLSTATE 42P01)',
     });
     expect(pane.find('[data-test="query-error-locate"]').exists()).toBe(true);
     w.unmount();
@@ -3578,6 +3589,29 @@ describe("streaming stub panels", () => {
     w.unmount();
   });
 
+  it("shows a statement without a result set as its summary, not an empty grid", async () => {
+    const w = mount(QueryEditorPanel, { props });
+    await flushPromises();
+
+    FakeWS.instances[0].emit("open");
+    FakeWS.instances[0].emit("message", {
+      data: JSON.stringify({
+        columns: [],
+        rows: [],
+        commandTag: "INSERT 0 1",
+        elapsedMs: 3,
+      }),
+    });
+    await flushPromises();
+
+    const done = w.get('[data-test="query-result-done"]');
+    expect(done.attributes("role")).toBe("status");
+    expect(done.text().replace(/\s+/g, " ")).toBe("1 row inserted · 3 ms");
+    expect(w.find('[data-test="query-result-toolbar"]').exists()).toBe(false);
+    expect(w.text()).not.toContain("No rows.");
+    w.unmount();
+  });
+
   it("shows the result summary and export in the result toolbar", async () => {
     const w = mount(QueryEditorPanel, {
       props: { ...props, config: { exportable: true } },
@@ -3612,7 +3646,11 @@ describe("streaming stub panels", () => {
       if (url.includes("sql.complete")) {
         const schema = new URL(url, "http://h").searchParams.get("p.schema");
         return {
-          body: [{ label: schema === "audit" ? "audit_log" : "public_user" }],
+          body: {
+            items: [
+              { label: schema === "audit" ? "audit_log" : "public_user" },
+            ],
+          },
         };
       }
       return { body: { columns: [], rows: [] } };
@@ -4062,6 +4100,63 @@ describe("query editor results", () => {
     expect(ws.closed).toBe(true);
   });
 
+  it("runs in manual commit and commits without losing the results", async () => {
+    mockCodeMirror.value = "update t set a = 1 returning a";
+    const w = mount(QueryEditorPanel, { props: sqlProps });
+    await flushPromises();
+    const ws = FakeWS.instances[0];
+    ws.emit("open");
+    ws.emit("message", {
+      data: JSON.stringify({ info: { readOnly: false, transactions: true } }),
+    });
+    await flushPromises();
+    expect(w.find('[data-test="query-commit-mode"]').exists()).toBe(true);
+    w.findComponent(QueryToolbar).vm.$emit("update:manualCommit", true);
+    await flushPromises();
+    const { requestId } = await runQuery(w, ws);
+    expect(JSON.parse(ws.sent.at(-1)!).manualCommit).toBe(true);
+    ws.emit("message", {
+      data: JSON.stringify({
+        requestId,
+        columns: ["a"],
+        rows: [[1]],
+        rowCount: 1,
+        inTransaction: true,
+      }),
+    });
+    await flushPromises();
+    await w.get('[data-test="query-commit"]').trigger("click");
+    await flushPromises();
+    const commit = JSON.parse(ws.sent.at(-1)!);
+    expect(commit.query).toBe("COMMIT");
+    ws.emit("message", {
+      data: JSON.stringify({
+        requestId: commit.requestId,
+        columns: [],
+        rows: [],
+        commandTag: "COMMIT",
+      }),
+    });
+    await flushPromises();
+    expect(w.find('[data-test="query-transaction-controls"]').exists()).toBe(
+      false,
+    );
+    expect(w.findAll("tbody tr")).toHaveLength(1);
+  });
+
+  it("shows a read-only badge instead of the commit mode", async () => {
+    const w = mount(QueryEditorPanel, { props: sqlProps });
+    await flushPromises();
+    const ws = FakeWS.instances[0];
+    ws.emit("open");
+    ws.emit("message", {
+      data: JSON.stringify({ info: { readOnly: true, transactions: false } }),
+    });
+    await flushPromises();
+    expect(w.find('[data-test="query-read-only"]').exists()).toBe(true);
+    expect(w.find('[data-test="query-commit-mode"]').exists()).toBe(false);
+  });
+
   it("asks before its tab closes while a transaction is open", async () => {
     mockCodeMirror.value = "begin";
     const w = mount(QueryEditorPanel, {
@@ -4088,6 +4183,40 @@ describe("query editor results", () => {
     );
     w.unmount();
     expect(guards.reasonsFor("dock:c1:q")).toEqual([]);
+  });
+
+  it("warns when the database committed the open transaction on its own", async () => {
+    mockCodeMirror.value = "create table t (a int)";
+    const w = mount(QueryEditorPanel, {
+      props: sqlProps,
+      global: { provide: { [closeScopeKey as symbol]: () => scopeC1 } },
+    });
+    await flushPromises();
+    const ws = FakeWS.instances[0];
+    ws.emit("open");
+    const toast = (
+      w.vm as unknown as { $toast: { add: (message: unknown) => void } }
+    ).$toast;
+    const added = vi.spyOn(toast, "add");
+    const { requestId } = await runQuery(w, ws);
+    ws.emit("message", {
+      data: JSON.stringify({
+        requestId,
+        columns: [],
+        rows: [],
+        notice: "CREATE committed the open transaction",
+      }),
+    });
+    await flushPromises();
+    expect(added).toHaveBeenCalledWith(
+      expect.objectContaining({
+        severity: "warn",
+        summary: "Transaction committed",
+        detail: "CREATE committed the open transaction",
+      }),
+    );
+    added.mockRestore();
+    w.unmount();
   });
 
   it("warns when a tab with an open transaction closes", async () => {
