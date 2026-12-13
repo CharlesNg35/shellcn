@@ -105,7 +105,10 @@ const details = computed(() =>
           <dd class="break-all">{{ row.value }}</dd>
         </template>
       </dl>
-      <p v-if="challenge.description" class="text-xs opacity-80">
+      <p
+        v-if="challenge.description && (challenge.value || !challenge.mismatch)"
+        class="text-xs opacity-80"
+      >
         {{ challenge.description }}
       </p>
       <div class="flex justify-end">

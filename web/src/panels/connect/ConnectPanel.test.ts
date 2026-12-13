@@ -327,4 +327,30 @@ describe("ConnectPanel", () => {
     await trust!.trigger("click");
     expect(w.emitted("trust")?.[0]).toEqual(["SHA256:new"]);
   });
+
+  it("offers nothing to compare when the pinned key type is gone", async () => {
+    const w = mount(ConnectPanel, {
+      props: {
+        connectionId: "c1",
+        connection: { ...direct, canManage: true },
+        canEdit: true,
+        errorMessage: "server host key changed",
+        errorCause: "untrusted",
+        trust: {
+          field: "host_key",
+          value: "",
+          expected: "SHA256:old",
+          kind: "host key",
+          mismatch: true,
+          description: "Compare this fingerprint with that key on the server",
+        },
+      },
+    });
+    await flushPromises();
+    expect(w.text()).toContain("no longer offers");
+    expect(w.text()).not.toContain("Compare this fingerprint");
+    expect(
+      w.findAllComponents(Button).some((b) => b.text().includes("Trust")),
+    ).toBe(false);
+  });
 });
