@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 import { installFetch } from "@/test/fetchMock";
+import { createPinia, setActivePinia } from "pinia";
 import KVPanel from "./KVPanel.vue";
+
+beforeEach(() => setActivePinia(createPinia()));
 
 interface ListCall {
   cursor: string;

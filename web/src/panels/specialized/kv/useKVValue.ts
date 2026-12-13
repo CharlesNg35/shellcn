@@ -59,6 +59,11 @@ export function useKVValue(options: KVValueOptions) {
     editor.value = original.value;
   }
 
+  // Metadata such as the expiry can change without touching the value.
+  function patch(meta: Pick<KVDetail, "ttl">): void {
+    if (detail.value) detail.value = { ...detail.value, ...meta };
+  }
+
   watch(editor, () => (valueError.value = null));
 
   return {
@@ -71,5 +76,6 @@ export function useKVValue(options: KVValueOptions) {
     editorLanguage,
     dirty,
     show,
+    patch,
   };
 }

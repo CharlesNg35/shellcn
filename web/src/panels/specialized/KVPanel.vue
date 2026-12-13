@@ -7,8 +7,11 @@ import InputText from "primevue/inputtext";
 import Select from "primevue/select";
 import SelectButton from "primevue/selectbutton";
 import Badge from "primevue/badge";
+import Menu from "primevue/menu";
+import type { MenuItem } from "primevue/menuitem";
 import Tag from "primevue/tag";
 import { useToast } from "primevue/usetoast";
+import { ApiError } from "@/api/client";
 import { fetchDoc, fetchPage, runFormAction } from "@/api/dataSource";
 import type { KVPanelConfig } from "@/types/projection";
 import type { PanelProps } from "../core/types";
@@ -21,6 +24,7 @@ import { useDirtyGuard } from "../shared/useDirtyGuard";
 import { useCloseGuard } from "@/panels/core/closeGuard";
 import { useConnectionInvalidationRefresh } from "../shared/useConnectionInvalidationRefresh";
 import { useConfirmAction } from "@/composables/useConfirmAction";
+import { useBlockedRoutes } from "../shared/useBlockedRoutes";
 import { keyLabel, keyParams, structuredValueError } from "./kvValue";
 import type { KVDetail, KVEntry, KVNewKey, KVRow } from "./kv/types";
 import { useKVKeys } from "./kv/useKVKeys";
@@ -30,6 +34,12 @@ import KVKeyTree from "./kv/KVKeyTree.vue";
 import KVCreateDialog from "./kv/KVCreateDialog.vue";
 import KVMembers from "./kv/KVMembers.vue";
 import type { KVMemberRoutes } from "./kv/useKVMembers";
+import KVConflictDialog from "./kv/KVConflictDialog.vue";
+import KVKeyNameDialog from "./kv/KVKeyNameDialog.vue";
+import KVTtlDialog from "./kv/KVTtlDialog.vue";
+import { naturalCompare } from "./kv/natural";
+import { formatTTL } from "./kv/ttl";
+import { useKVKeyOps } from "./kv/useKVKeyOps";
 
 interface RowSelectEvent {
   data: KVEntry;
@@ -58,7 +68,26 @@ let filterLoadHandle: ReturnType<typeof setTimeout> | undefined;
 let filterPending = false;
 const config = computed(() => props.config as KVPanelConfig | undefined);
 const keyParam = computed(() => config.value?.keyParam ?? "key");
-const writable = computed(() => config.value?.writable === true);
+const configWritable = computed(() => config.value?.writable === true);
+const blocked = useBlockedRoutes(() => props.connectionId);
+// A read-only connection refuses every write; the panel says so once and
+// disables the controls rather than letting each click fail.
+const readOnlyConnection = computed(() =>
+  configWritable.value
+    ? (blocked.reason(config.value?.writeRouteId) ??
+      blocked.reason(config.value?.createRouteId) ??
+      "")
+    : "",
+);
+const writable = computed(
+  () => configWritable.value && !readOnlyConnection.value,
+);
+const canCreate = computed(
+  () => writable.value && blocked.allowed(config.value?.createRouteId),
+);
+const canDelete = computed(
+  () => writable.value && blocked.allowed(config.value?.deleteRouteId),
+);
 const delimiter = computed(() => config.value?.delimiter ?? "");
 const filterActive = computed(() => filterText.value.trim() !== "");
 const viewOptions = [
@@ -153,6 +182,10 @@ const {
   editorLanguage,
   dirty,
 } = value;
+// Pages arrive in scan order; the list reads in natural key order.
+const listEntries = computed(() =>
+  [...entries.value].sort((a, b) => naturalCompare(a.key, b.key)),
+);
 const tableVirtualScroller = computed(() =>
   entries.value.length > VIRTUAL_THRESHOLD
     ? { itemSize: TABLE_ROW_HEIGHT }
@@ -308,28 +341,152 @@ function restoreSelection(): void {
   tableSelection.value = selected.value;
 }
 
-async function save(): Promise<void> {
+// A save carries the value as it was loaded, so the server refuses it when
+// someone else changed the key in the meantime; the user then picks whose
+// version wins.
+const conflictOpen = ref(false);
+const conflictMessage = ref("");
+
+async function save(force = false): Promise<void> {
   const entry = selected.value;
+  const loaded = detail.value;
   if (!entry || !editable.value || !config.value?.writeRouteId) return;
   valueError.value = structuredValueError(type.value, editor.value);
   if (valueError.value) return;
+  const body: Record<string, unknown> = {
+    key: entry.key,
+    type: type.value,
+    value: editor.value,
+  };
+  const originalKey = config.value.originalKey;
+  if (originalKey && loaded)
+    body[originalKey] = {
+      type: loaded.type ?? entry.type ?? "string",
+      value: loaded.value ?? "",
+    };
+  if (force) body.force = true;
   saving.value = true;
   try {
     await runFormAction(
       props.connectionId,
       config.value.writeRouteId,
-      { resource: props.resource, record: props.record },
-      { key: entry.key, type: type.value, value: editor.value },
+      resolveCtx.value,
+      body,
       keyParams(keyParam.value, entry),
       "PUT",
     );
+    conflictOpen.value = false;
     toast.add({ severity: "success", summary: "Key saved", life: 2200 });
     keys.upsert({ ...entry, type: type.value });
     await loadDetail(keys.find(entry.key) ?? entry);
   } catch (e) {
+    if (e instanceof ApiError && e.status === 409 && !force) {
+      conflictMessage.value = e.message.replace(/^conflict: /, "");
+      conflictOpen.value = true;
+      return;
+    }
     notifyError("Save failed", e);
   } finally {
     saving.value = false;
+  }
+}
+
+async function reloadAfterConflict(): Promise<void> {
+  conflictOpen.value = false;
+  const entry = selected.value;
+  if (entry) await loadDetail(entry);
+}
+
+const keyOps = useKVKeyOps({
+  connectionId: () => props.connectionId,
+  config,
+  ctx: resolveCtx,
+  keyParam,
+  selected,
+  blocked: blocked.reason,
+  writable,
+});
+
+const keyMenu = ref<InstanceType<typeof Menu> | null>(null);
+const keyMenuItems = computed<MenuItem[]>(() => [
+  {
+    label: "Set expiry…",
+    icon: "timer",
+    visible: Boolean(keyOps.expireRoute.value),
+    command: () => (keyOps.ttlOpen.value = true),
+  },
+  {
+    label: "Rename…",
+    icon: "pencil",
+    visible: Boolean(keyOps.renameRoute.value) && !selected.value?.keyEncoding,
+    command: () => confirmBeforeDiscard(() => keyOps.openName("rename")),
+  },
+  {
+    label: "Duplicate…",
+    icon: "copy",
+    visible: Boolean(keyOps.copyRoute.value) && !selected.value?.keyEncoding,
+    command: () => keyOps.openName("duplicate"),
+  },
+]);
+const hasKeyMenu = computed(() =>
+  keyMenuItems.value.some((item) => item.visible),
+);
+
+async function applyExpiry(seconds: number): Promise<void> {
+  const entry = selected.value;
+  if (!entry) return;
+  try {
+    await keyOps.setExpiry(seconds);
+    keyOps.ttlOpen.value = false;
+    toast.add({
+      severity: "success",
+      summary:
+        seconds > 0 ? `Expires in ${formatTTL(seconds)}` : "Expiry removed",
+      life: 2200,
+    });
+    await reloadDetailKeepingEdits(entry);
+  } catch (e) {
+    notifyError("Could not change the expiry", e);
+  }
+}
+
+// Changing the expiry leaves the value alone, so an unsaved draft survives.
+async function reloadDetailKeepingEdits(entry: KVEntry): Promise<void> {
+  if (!dirty.value) {
+    await loadDetail(entry);
+    return;
+  }
+  const routeId = config.value?.readRouteId;
+  if (!routeId) return;
+  const fresh = await fetchDoc<KVDetail>(
+    props.connectionId,
+    { routeId, params: keyParams(keyParam.value, entry) },
+    resolveCtx.value,
+  ).catch(() => null);
+  if (fresh && detail.value && selected.value?.key === entry.key)
+    value.patch({ ttl: fresh.ttl });
+}
+
+async function applyName(name: string): Promise<void> {
+  const entry = selected.value;
+  if (!entry) return;
+  const renaming = keyOps.nameMode.value === "rename";
+  try {
+    const result = renaming
+      ? await keyOps.renameTo(name)
+      : await keyOps.duplicateTo(name);
+    keyOps.nameOpen.value = false;
+    const created: KVEntry = { key: result.key || name, type: entry.type };
+    if (renaming) keys.remove(entry.key);
+    keys.upsert(created);
+    toast.add({
+      severity: "success",
+      summary: renaming ? "Key renamed" : "Key duplicated",
+      life: 2200,
+    });
+    await loadDetail(keys.find(created.key) ?? created);
+  } catch (e) {
+    notifyError(renaming ? "Rename failed" : "Duplicate failed", e);
   }
 }
 
@@ -467,11 +624,12 @@ onUnmounted(() => {
           Refresh
         </Button>
         <Button
-          v-if="writable && config?.createRouteId"
+          v-if="configWritable && config?.createRouteId"
           type="button"
           label="New"
           class="shrink-0"
-          :disabled="saving"
+          :title="readOnlyConnection || undefined"
+          :disabled="saving || !canCreate"
           @click="createOpen = true"
         />
       </div>
@@ -528,7 +686,7 @@ onUnmounted(() => {
         <DataTable
           v-else
           v-model:selection="tableSelection"
-          :value="entries"
+          :value="listEntries"
           data-key="key"
           scrollable
           scroll-height="flex"
@@ -577,13 +735,26 @@ onUnmounted(() => {
           </p>
           <p v-if="selected && detail" class="text-xs text-surface-400">
             {{ detail.type || "string" }}
-            <span v-if="detail.ttl != null"> · TTL {{ detail.ttl }}</span>
+            <span v-if="detail.ttl != null && detail.ttl > 0">
+              · expires in {{ formatTTL(detail.ttl) }}</span
+            >
+            <span v-else-if="detail.ttl != null"> · no expiry</span>
           </p>
         </div>
         <div
-          v-if="writable && selected"
+          v-if="configWritable && selected"
           class="flex shrink-0 items-center gap-2"
         >
+          <Tag
+            v-if="readOnlyConnection"
+            severity="secondary"
+            :title="readOnlyConnection"
+            role="note"
+            :aria-label="readOnlyConnection"
+          >
+            <AppIcon :icon="{ type: 'lucide', value: 'lock' }" :size="12" />
+            Read-only
+          </Tag>
           <Badge
             v-if="dirty"
             value="Unsaved"
@@ -591,21 +762,54 @@ onUnmounted(() => {
             aria-live="polite"
           />
           <Button
+            v-if="hasKeyMenu"
+            type="button"
+            severity="secondary"
+            outlined
+            aria-label="Key actions"
+            aria-haspopup="true"
+            title="Expiry, rename and duplicate"
+            :disabled="saving || keyOps.busy.value || !detail"
+            @click="keyMenu?.toggle($event)"
+          >
+            <template #icon>
+              <AppIcon
+                :icon="{ type: 'lucide', value: 'ellipsis' }"
+                :size="15"
+              />
+            </template>
+          </Button>
+          <Menu ref="keyMenu" :model="keyMenuItems" popup>
+            <template #itemicon="{ item }">
+              <AppIcon
+                v-if="typeof item.icon === 'string'"
+                :icon="{ type: 'lucide', value: item.icon }"
+                :size="14"
+                class="mr-2 shrink-0"
+              />
+            </template>
+          </Menu>
+          <Button
             v-if="config?.deleteRouteId"
             type="button"
             label="Delete"
             severity="danger"
             outlined
-            :disabled="saving"
+            :disabled="saving || !canDelete"
             @click="confirmRemove"
           />
           <Button
-            v-if="config?.writeRouteId && !readOnlyReason && !showsMembers"
+            v-if="
+              writable &&
+              config?.writeRouteId &&
+              !readOnlyReason &&
+              !showsMembers
+            "
             type="button"
             label="Save"
             :loading="saving"
             :disabled="saving || loadingDetail || !detail || !dirty"
-            @click="save"
+            @click="save()"
           />
         </div>
       </div>
@@ -660,6 +864,9 @@ onUnmounted(() => {
           @changed="onMembersChanged"
         />
         <template v-else>
+          <AppAlert v-if="readOnlyConnection" tone="info">
+            {{ readOnlyConnection }}
+          </AppAlert>
           <AppAlert v-if="readOnlyReason" tone="warning">
             {{ readOnlyReason }}
           </AppAlert>
@@ -682,6 +889,28 @@ onUnmounted(() => {
       :type-options="typeOptions"
       :saving="saving"
       @create="createKey"
+    />
+    <KVTtlDialog
+      v-model:visible="keyOps.ttlOpen.value"
+      :key-name="selected ? keyLabel(selected) : ''"
+      :ttl="detail?.ttl"
+      :busy="keyOps.busy.value"
+      @submit="applyExpiry"
+    />
+    <KVKeyNameDialog
+      v-model:visible="keyOps.nameOpen.value"
+      :mode="keyOps.nameMode.value"
+      :current="selected?.key ?? ''"
+      :busy="keyOps.busy.value"
+      @submit="applyName"
+    />
+    <KVConflictDialog
+      v-model:visible="conflictOpen"
+      :key-name="selected ? keyLabel(selected) : ''"
+      :message="conflictMessage"
+      :busy="saving"
+      @reload="reloadAfterConflict"
+      @overwrite="save(true)"
     />
   </div>
 </template>

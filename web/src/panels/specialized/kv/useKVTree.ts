@@ -1,5 +1,6 @@
 import { computed, ref, shallowRef, triggerRef, watch, type Ref } from "vue";
 import { keyLabel } from "../kvValue";
+import { naturalCompare } from "./natural";
 import type { KVEntry, KVFolder, KVRow } from "./types";
 
 function newFolder(prefix: string, label: string): KVFolder {
@@ -18,7 +19,7 @@ function sortedIndex(list: { label: string }[], label: string): number {
   let high = list.length;
   while (low < high) {
     const mid = (low + high) >> 1;
-    if (list[mid].label.localeCompare(label) < 0) low = mid + 1;
+    if (naturalCompare(list[mid].label, label) < 0) low = mid + 1;
     else high = mid;
   }
   return low;

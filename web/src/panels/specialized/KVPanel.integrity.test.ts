@@ -1,9 +1,12 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h } from "vue";
 import { flushPromises, mount } from "@vue/test-utils";
 import ConfirmDialog from "primevue/confirmdialog";
 import { installFetch } from "@/test/fetchMock";
+import { createPinia, setActivePinia } from "pinia";
 import KVPanel from "./KVPanel.vue";
+
+beforeEach(() => setActivePinia(createPinia()));
 
 interface Detail {
   key: string;
