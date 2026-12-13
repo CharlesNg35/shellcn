@@ -1890,3 +1890,73 @@ func (stubProviderModels) RoundTrip(req *http.Request) (*http.Response, error) {
 		Request:    req,
 	}, nil
 }
+
+func loginFrom(t *testing.T, h *harness, client, username, password string) int {
+	t.Helper()
+	req, _ := http.NewRequest(http.MethodPost, h.ts.URL+"/api/auth/login", strings.NewReader(`{"username":"`+username+`","password":"`+password+`"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Forwarded-For", client)
+	resp, err := h.ts.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	return resp.StatusCode
+}
+
+func TestLoginsFromManyClientsBehindTheProxyDoNotLockOutOthers(t *testing.T) {
+	h := newHarness(t)
+	hash, _ := auth.HashPassword("s3cret-pw")
+	if err := h.store.Users.Create(context.Background(), &models.User{ID: "u-real", Username: "realuser", Roles: []models.Role{models.RoleViewer}}, hash); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 80 {
+		if got := loginFrom(t, h, fmt.Sprintf("198.51.100.%d", i+1), fmt.Sprintf("spray%d", i), "wrong"); got != http.StatusUnauthorized {
+			t.Fatalf("attempt %d from a fresh client: got %d", i, got)
+		}
+	}
+	if got := loginFrom(t, h, "203.0.113.77", "realuser", "s3cret-pw"); got != http.StatusOK {
+		t.Fatalf("another client behind the same proxy must still sign in: got %d", got)
+	}
+}
+
+func TestLoginLockoutTreatsUnknownAndKnownUsersAlike(t *testing.T) {
+	h := newHarness(t)
+	hash, _ := auth.HashPassword("s3cret-pw")
+	if err := h.store.Users.Create(context.Background(), &models.User{ID: "u-lock", Username: "lockme", Roles: []models.Role{models.RoleViewer}}, hash); err != nil {
+		t.Fatal(err)
+	}
+	statuses := func(username, finalPassword string) []int {
+		var out []int
+		for i := range 10 {
+			out = append(out, loginFrom(t, h, fmt.Sprintf("192.0.2.%d", i+1), username, "wrong"))
+		}
+		return append(out, loginFrom(t, h, "192.0.2.200", username, finalPassword))
+	}
+	known, unknown := statuses("lockme", "s3cret-pw"), statuses("nosuchuser", "s3cret-pw")
+	if fmt.Sprint(known) != fmt.Sprint(unknown) {
+		t.Fatalf("a lockout must not reveal which accounts exist: known %v, unknown %v", known, unknown)
+	}
+	if known[9] != http.StatusUnauthorized || known[10] != http.StatusTooManyRequests {
+		t.Fatalf("ten failures lock the account, even against the right password from a new address: %v", known)
+	}
+
+	if r := h.do(t, http.MethodPost, "/api/admin/users/u-lock/unlock-login", "admin", nil); r.Status != http.StatusNoContent {
+		t.Fatalf("admin unlock: %d %s", r.Status, r.Body)
+	}
+	if got := loginFrom(t, h, "192.0.2.201", "lockme", "s3cret-pw"); got != http.StatusOK {
+		t.Fatalf("after an admin unlock the right password signs in: %d", got)
+	}
+	rows, err := h.store.Audit.List(context.Background(), store.AuditFilter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var locked, unlocked bool
+	for _, row := range rows {
+		locked = locked || row.Event == "auth.login.locked"
+		unlocked = unlocked || row.Event == "user.login.unlock"
+	}
+	if !locked || !unlocked {
+		t.Fatalf("lockout and unlock must be audited: locked=%v unlocked=%v", locked, unlocked)
+	}
+}

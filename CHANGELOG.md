@@ -39,6 +39,10 @@ changelog in `sdk/CHANGELOG.md`.
   only sets `X-Real-IP` passed a client's own `X-Forwarded-For` through.
   Behind HAProxy's `option forwarded`, set `client_ip_header: forwarded`.
   IPv4-mapped IPv6 addresses are now recorded as IPv4.
-- **Login limit per peer.** Logins are also limited per connecting address,
-  with a budget shared by everyone behind one proxy (60 attempts, refilling one
-  a second).
+- **Sign-in lockout per account.** Ten failed passwords for one username within
+  15 minutes lock sign-in for that username for 30 seconds, doubling with each
+  further lockout up to 15 minutes, whatever address the attempts come from.
+  Unknown usernames are treated the same, so the lockout does not reveal which
+  accounts exist. Lockouts are audited (`auth.login.locked`), and an admin can
+  lift one early with `POST /api/admin/users/{id}/unlock-login`
+  (`user.login.unlock`).

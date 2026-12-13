@@ -1116,8 +1116,10 @@ nginx that only sets that), walking its chain from the right past trusted
 proxies to the first untrusted hop; a chain of only trusted hops gives the
 deepest one, the LAN client. Other forwarding headers are ignored, because a
 proxy only rewrites the header it is configured for and passes the rest from
-the client. Logins are also limited per connecting peer, with a budget a whole
-proxied office can share, so a trust list that is too wide never leaves them
+the client. Besides the per-address login limit, failed passwords are limited
+per username (10 in 15 minutes, then a lockout from 30 s doubling to 15 min,
+for unknown names too so it reveals no accounts; audited, and an admin can
+lift it), so a trust list that is too wide never leaves password guessing
 unlimited. Without its proxy listed, ShellCN will see plain HTTP: the session cookie loses
 `Secure` and `__Host-`, and agent commands and invitation links use `ws://` and
 `http://`. `server.public_url` (e.g. `https://shellcn.example.com`), when set, is

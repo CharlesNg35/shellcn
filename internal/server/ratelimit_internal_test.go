@@ -1,38 +1,53 @@
 package server
 
 import (
-	"fmt"
-	"net/http"
-	"net/http/httptest"
-	"net/netip"
 	"testing"
 	"time"
-
-	"golang.org/x/time/rate"
-
-	"github.com/charlesng35/shellcn/sdk/plugin/webproxy"
 )
 
-func TestLoginLimitHoldsWhenForwardedAddressesRotate(t *testing.T) {
-	webproxy.SetTrustedProxies([]netip.Prefix{netip.MustParsePrefix("0.0.0.0/0")})
-	t.Cleanup(func() { webproxy.SetTrustedProxies(nil) })
-	s := &Server{
-		loginLimiter:     newRateLimiter(rate.Every(time.Hour), 2),
-		peerLoginLimiter: newRateLimiter(rate.Every(time.Hour), 5),
-	}
-	h := s.loginRateLimit(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
-	refused := 0
-	for i := range 20 {
-		r := httptest.NewRequest(http.MethodPost, "/api/auth/login", nil)
-		r.RemoteAddr = "198.51.100.7:4000"
-		r.Header.Set("X-Forwarded-For", fmt.Sprintf("203.0.113.%d", i+1))
-		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, r)
-		if rec.Code == http.StatusTooManyRequests {
-			refused++
+func TestLoginLockoutBacksOffPerUsername(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	l := newLoginLockout(func() time.Time { return now })
+	failN := func(n int) time.Duration {
+		var d time.Duration
+		for range n {
+			d = l.fail("Alice ")
+			now = now.Add(time.Second)
 		}
+		return d
 	}
-	if refused != 15 {
-		t.Fatalf("a peer rotating its forwarded address had %d of 20 attempts refused, want 15 (peer budget 5)", refused)
+	if d := failN(9); d != 0 || l.locked("alice") {
+		t.Fatalf("9 failures must not lock: %v", d)
+	}
+	if d := failN(1); d != 30*time.Second || !l.locked("ALICE") {
+		t.Fatalf("the 10th failure locks for 30s, case-insensitively: %v", d)
+	}
+	if l.locked("bob") {
+		t.Fatal("one account's lockout must not touch another")
+	}
+	now = now.Add(30 * time.Second)
+	if l.locked("alice") {
+		t.Fatal("the lockout must run out")
+	}
+	if d := failN(10); d != time.Minute {
+		t.Fatalf("the next lockout doubles: %v", d)
+	}
+	l.clear("alice")
+	if l.locked("alice") {
+		t.Fatal("an admin unlock must lift the lockout")
+	}
+
+	now = now.Add(time.Hour)
+	if d := failN(10); d != 30*time.Second {
+		t.Fatalf("after a quiet window the backoff starts over: %v", d)
+	}
+
+	now = now.Add(time.Hour)
+	for range 9 {
+		l.fail("carol")
+		now = now.Add(2 * time.Minute)
+	}
+	if l.fail("carol"); l.locked("carol") {
+		t.Fatal("failures older than the window must not count")
 	}
 }

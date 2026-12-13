@@ -23,6 +23,7 @@ const (
 	inviteCreateEvent   = "invitation.create"
 	inviteRevokeEvent   = "invitation.revoke"
 	twoFactorResetEvent = "user.2fa.reset"
+	loginUnlockEvent    = "user.login.unlock"
 )
 
 type adminUserDTO struct {
@@ -438,3 +439,18 @@ type wrappedForbidden struct{ msg string }
 
 func (e *wrappedForbidden) Error() string { return e.msg }
 func (e *wrappedForbidden) Unwrap() error { return plugin.ErrForbidden }
+
+// handleAdminUnlockLogin lifts a sign-in lockout from repeated failed
+// passwords before it runs out.
+func (s *Server) handleAdminUnlockLogin(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	actor, _ := userFrom(ctx)
+	target, err := s.deps.Users.Get(ctx, chi.URLParam(r, "id"))
+	if err != nil {
+		writeError(w, s.deps.Logger, err)
+		return
+	}
+	s.loginLockout.clear(target.Username)
+	s.auditAdminEvent(ctx, actor, loginUnlockEvent, models.AuditAllowed, map[string]string{"username": target.Username}, nil)
+	w.WriteHeader(http.StatusNoContent)
+}

@@ -1,10 +1,7 @@
 package server
 
 import (
-	"net"
 	"net/http"
-	"net/netip"
-	"strings"
 	"sync"
 	"time"
 
@@ -63,30 +60,15 @@ func (rl *rateLimiter) allow(key string) bool {
 	return c.limiter.Allow()
 }
 
-// loginRateLimit throttles login attempts per client address, and per
-// connecting peer with a budget a whole proxied office can share: the client
-// address comes from trusted forwarding headers, so a trust list that is too
-// wide must not leave logins unlimited.
+// loginRateLimit throttles login attempts per client address. Password
+// guessing against one account is limited by loginLockout instead, whatever
+// address is claimed.
 func (s *Server) loginRateLimit(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		clientOK := s.loginLimiter == nil || s.loginLimiter.allow(clientIP(r))
-		peerOK := s.peerLoginLimiter == nil || s.peerLoginLimiter.allow(peerIP(r))
-		if !clientOK || !peerOK {
-			writeJSON(w, http.StatusTooManyRequests, errorEnvelope{Error: "too many attempts; try again later"})
+		if s.loginLimiter != nil && !s.loginLimiter.allow(clientIP(r)) {
+			writeJSON(w, http.StatusTooManyRequests, errorEnvelope{Error: tooManyAttempts})
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
-}
-
-// peerIP is the connecting peer's address, ignoring forwarding headers.
-func peerIP(r *http.Request) string {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		host = r.RemoteAddr
-	}
-	if addr, err := netip.ParseAddr(strings.Trim(host, "[]")); err == nil {
-		return addr.WithZone("").Unmap().String()
-	}
-	return host
 }
