@@ -477,6 +477,10 @@ func (s *gormPluginStorageStore) Delete(ctx context.Context, f PluginStorageFilt
 	return rowsOrNotFound(res)
 }
 
+func (s *gormPluginStorageStore) DeleteByConnection(ctx context.Context, connectionID string) error {
+	return s.db.WithContext(ctx).Delete(&models.PluginStorageItem{}, "connection_id = ?", connectionID).Error
+}
+
 func (s *gormPluginStorageStore) List(ctx context.Context, f PluginStorageFilter) ([]models.PluginStorageItem, error) {
 	if err := validatePluginStorageFilter(f, pluginStorageFilterListOrDelete); err != nil {
 		return nil, err
@@ -771,6 +775,14 @@ func (s *gormAIConversationStore) Update(ctx context.Context, c *models.AIConver
 			"updated_at":     c.UpdatedAt,
 		})
 	return rowsOrNotFound(res)
+}
+
+func (s *gormAIConversationStore) ListByConnection(ctx context.Context, connectionID string) ([]models.AIConversation, error) {
+	var list []models.AIConversation
+	if err := s.db.WithContext(ctx).Where("connection_id = ?", connectionID).Find(&list).Error; err != nil {
+		return nil, err
+	}
+	return list, nil
 }
 
 func (s *gormAIConversationStore) Delete(ctx context.Context, id string) error {

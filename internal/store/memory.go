@@ -148,6 +148,18 @@ func (s *memAIConversationStore) Get(_ context.Context, id string) (models.AICon
 	return c, nil
 }
 
+func (s *memAIConversationStore) ListByConnection(_ context.Context, connectionID string) ([]models.AIConversation, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	var list []models.AIConversation
+	for _, c := range s.m {
+		if c.ConnectionID == connectionID {
+			list = append(list, c)
+		}
+	}
+	return list, nil
+}
+
 func (s *memAIConversationStore) List(_ context.Context, ownerID, connectionID string) ([]models.AIConversation, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -979,6 +991,17 @@ func (s *memPluginStorageStore) Put(_ context.Context, item *models.PluginStorag
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.m[pluginStorageKeyOf(*item)] = *item
+	return nil
+}
+
+func (s *memPluginStorageStore) DeleteByConnection(_ context.Context, connectionID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for key, item := range s.m {
+		if item.ConnectionID == connectionID {
+			delete(s.m, key)
+		}
+	}
 	return nil
 }
 
