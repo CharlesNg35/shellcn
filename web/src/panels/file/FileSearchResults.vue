@@ -6,7 +6,8 @@ import SkeletonList from "@/components/SkeletonList.vue";
 import AppAlert from "@/components/AppAlert.vue";
 import PanelError from "../shared/PanelError.vue";
 import type { FileEntry, FileSearchResult } from "@/types/projection";
-import { compareNames, formatBytes, iconFor } from "./fileTypes";
+import { naturalCompare } from "@/lib/naturalCompare";
+import { formatBytes, iconFor } from "./fileTypes";
 import { relativeTo, SEARCH_LIMIT_TEXT } from "./composables/useFileSearch";
 import FileEmptyState from "./FileEmptyState.vue";
 
@@ -27,7 +28,7 @@ const emit = defineEmits<{
 
 const items = computed(() =>
   [...(props.result?.items ?? [])].sort((a, b) =>
-    compareNames(
+    naturalCompare(
       relativeTo(props.root, a.path),
       relativeTo(props.root, b.path),
     ),

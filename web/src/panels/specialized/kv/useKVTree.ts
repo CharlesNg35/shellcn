@@ -1,6 +1,6 @@
 import { computed, ref, shallowRef, triggerRef, watch, type Ref } from "vue";
 import { keyLabel } from "../kvValue";
-import { naturalCompare } from "./natural";
+import { naturalCompare } from "@/lib/naturalCompare";
 import type { KVEntry, KVFolder, KVRow } from "./types";
 
 function newFolder(prefix: string, label: string): KVFolder {

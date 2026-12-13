@@ -3,6 +3,7 @@
 // filesystem plugin.
 
 import type { FileEntry } from "@/types/projection";
+import { naturalCompare } from "@/lib/naturalCompare";
 
 export type ViewerKind =
   | "code"
@@ -256,16 +257,6 @@ export function formatDate(iso?: string): string {
 
 export type FileSortKey = "name" | "size" | "modified" | "mode" | "owner";
 
-// Natural order, as file managers show it: file2 before file10, case folded.
-const nameCollator = new Intl.Collator(undefined, {
-  numeric: true,
-  sensitivity: "base",
-});
-
-export function compareNames(a: string, b: string): number {
-  return nameCollator.compare(a, b);
-}
-
 function permissionBits(mode?: string): string {
   return mode?.slice(-9) ?? "";
 }
@@ -286,9 +277,9 @@ export function sortEntries(
     else if (key === "mode")
       cmp = permissionBits(a.mode).localeCompare(permissionBits(b.mode));
     else if (key === "owner")
-      cmp = nameCollator.compare(ownerLabel(a), ownerLabel(b));
-    else cmp = nameCollator.compare(a.name, b.name);
-    if (cmp === 0) cmp = nameCollator.compare(a.name, b.name);
+      cmp = naturalCompare(ownerLabel(a), ownerLabel(b));
+    else cmp = naturalCompare(a.name, b.name);
+    if (cmp === 0) cmp = naturalCompare(a.name, b.name);
     return cmp * sign;
   });
 }

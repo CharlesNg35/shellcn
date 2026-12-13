@@ -37,7 +37,7 @@ import type { KVMemberRoutes } from "./kv/useKVMembers";
 import KVConflictDialog from "./kv/KVConflictDialog.vue";
 import KVKeyNameDialog from "./kv/KVKeyNameDialog.vue";
 import KVTtlDialog from "./kv/KVTtlDialog.vue";
-import { naturalCompare } from "./kv/natural";
+import { naturalCompare } from "@/lib/naturalCompare";
 import { formatTTL } from "./kv/ttl";
 import { useKVKeyOps } from "./kv/useKVKeyOps";
 
