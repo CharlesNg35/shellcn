@@ -18,7 +18,7 @@ describe("Escape in a CodeMirror completion list inside a dialog", () => {
     const editor = createCodeMirrorEditor(host, {
       value: "sel",
       language: "postgresql",
-      completions: [{ label: "select_me", type: "keyword" }],
+      completions: { items: [{ label: "select_me", type: "keyword" }] },
     });
     const { view } = editor;
     dispose = installOverlayEscape();
