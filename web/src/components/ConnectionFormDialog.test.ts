@@ -86,7 +86,7 @@ describe("ConnectionFormDialog", () => {
             : {
                 ok: false,
                 cause: "auth",
-                message: "unavailable: password authentication failed",
+                message: "password authentication failed",
               },
         };
       }

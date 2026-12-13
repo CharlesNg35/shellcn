@@ -28,6 +28,7 @@ import {
   btnPrimary,
   btnGhost,
   fieldError,
+  fieldHelp,
   fieldLabel,
 } from "../primevue/preset";
 import { RecordingFormat, TRANSPORT_DIRECT } from "../types/projection";
@@ -471,7 +472,7 @@ async function onConfig(
             aria-describedby="conn-environment-help"
             @update:model-value="environment = $event"
           />
-          <p id="conn-environment-help" class="text-xs text-surface-400">
+          <p id="conn-environment-help" :class="fieldHelp">
             Tags the connection everywhere it appears. Production shows a
             warning before you connect.
           </p>
@@ -573,7 +574,7 @@ async function onConfig(
       >
         <p
           v-if="testResult?.ok"
-          class="flex items-center gap-1.5 text-sm text-emerald-600 dark:text-emerald-400"
+          class="flex items-center gap-1.5 text-sm text-emerald-700 dark:text-emerald-400"
         >
           <AppIcon
             :icon="{ type: 'lucide', value: 'circle-check' }"

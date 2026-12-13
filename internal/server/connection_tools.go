@@ -6,8 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
-	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -88,7 +86,7 @@ func (s *Server) handleTestConnection(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, key := range connTestTargetKeys {
 		if v, ok := draft.Config[key]; ok && v != nil && fmt.Sprint(v) != "" {
-			params[key] = redactURL(fmt.Sprint(v))
+			params[key] = connerr.Scrub(fmt.Sprint(v))
 		}
 	}
 	cfg, plg, err := s.deps.Connector.Build(ctx, user, draft)
@@ -106,7 +104,7 @@ func (s *Server) handleTestConnection(w http.ResponseWriter, r *http.Request) {
 		return sess.HealthCheck(ctx)
 	})
 	if err != nil {
-		record(models.AuditError, err)
+		record(models.AuditError, errors.New(res.Message))
 		writeJSON(w, http.StatusOK, res)
 		return
 	}
@@ -154,7 +152,7 @@ func (s *Server) runConnectionTest(ctx context.Context, protocol string, buildEr
 	if err != nil {
 		s.deps.Logger.Info("connection test failed", "protocol", protocol, "err", err)
 		res := connectionTestResult{
-			OK: false, Cause: connerr.Classify(err), Message: connerr.Clean(cleanAgentError(err).Error()),
+			OK: false, Cause: connerr.Classify(err), Message: connerr.Message(cleanAgentError(err)),
 		}
 		var untrusted *plugin.UntrustedError
 		if errors.As(err, &untrusted) {
@@ -226,17 +224,4 @@ func (s *Server) handleSetConnectionFavorite(w http.ResponseWriter, r *http.Requ
 	}
 	s.auditConnEvent(ctx, user, conn.ID, connFavoriteEvent, plugin.RiskSafe, models.AuditAllowed, nil)
 	writeJSON(w, http.StatusOK, favoriteRequest{Favorite: req.Favorite})
-}
-
-// redactURL hides the password of a URL-shaped config value
-// ("https://user:secret@host/") before it is written to the audit log.
-func redactURL(v string) string {
-	if !strings.Contains(v, "://") {
-		return v
-	}
-	u, err := url.Parse(v)
-	if err != nil {
-		return "[unparseable url]"
-	}
-	return u.Redacted()
 }

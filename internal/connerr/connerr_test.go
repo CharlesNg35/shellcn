@@ -65,6 +65,7 @@ func TestClassifyTyped(t *testing.T) {
 		{"unreachable", os.NewSyscallError("connect", syscall.EHOSTUNREACH), Unreachable},
 		{"x509", fmt.Errorf("handshake: %w", x509.UnknownAuthorityError{}), TLS},
 		{"text fallback", errors.New("pq: password authentication failed for user"), Auth},
+		{"changed identity behind an unauthorized wrap", fmt.Errorf("%w: ssh: %w", plugin.ErrUnauthorized, &plugin.UntrustedError{Challenge: plugin.TrustChallenge{Kind: "host key", Value: "SHA256:new", Expected: "SHA256:old", Mismatch: true}}), Untrusted},
 		{"untrusted identity", fmt.Errorf("rdp: %w", &plugin.UntrustedError{Challenge: plugin.TrustChallenge{Kind: "certificate", Value: "AB"}}), Untrusted},
 		{"login over a refused dial", plugin.LoginError("webdav connect failed", &net.OpError{Op: "dial", Net: "tcp", Err: os.NewSyscallError("connect", syscall.ECONNREFUSED)}), Refused},
 		{"login over a hang-up", plugin.LoginError("ssh handshake failed", fmt.Errorf("ssh: handshake failed: %w", io.EOF)), Protocol},
@@ -81,17 +82,30 @@ func TestClassifyTyped(t *testing.T) {
 	}
 }
 
-func TestClean(t *testing.T) {
-	cases := map[string]string{
-		"unavailable: PostgreSQL ping failed":                         "PostgreSQL ping failed",
-		"unavailable: unavailable: x":                                 "x",
-		"  plain message ":                                            "plain message",
-		"host unavailable: down":                                      "host unavailable: down",
-		"dial tcp: lookup db.invalid on 185.12.64.2:53: no such host": "dial tcp: lookup db.invalid: no such host",
+func TestMessage(t *testing.T) {
+	cases := []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"sentinel prefixes", fmt.Errorf("%w: %w", plugin.ErrUnavailable, fmt.Errorf("%w: PostgreSQL ping failed", plugin.ErrUnavailable)), "PostgreSQL ping failed"},
+		{"a prefix word inside the text stays", errors.New("host unavailable: down"), "host unavailable: down"},
+		{"resolver", fmt.Errorf("%w: dial tcp: lookup db.invalid on 185.12.64.2:53: no such host", plugin.ErrUnavailable), "dial tcp: lookup db.invalid: no such host"},
+		{"url credentials", errors.New(`Get "https://admin:s3cret@10.0.0.2/api": dial tcp: connection refused`), `Get "https://xxxxx@10.0.0.2/api": dial tcp: connection refused`},
+		{"encoded url credentials in a dsn", errors.New(`cannot parse postgres://u:xxxxx@[http:%2F%2Fu:URLSECRET%40127.0.0.1]:5432/db`), `cannot parse postgres://xxxxx@[http:%2F%2Fxxxxx%40127.0.0.1]:5432/db`},
 	}
-	for in, want := range cases {
-		if got := Clean(in); got != want {
-			t.Errorf("Clean(%q) = %q, want %q", in, got, want)
-		}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := Message(tc.err); got != tc.want {
+				t.Errorf("Message() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestSSLModeIsNotATLSFailure(t *testing.T) {
+	msg := `cannot parse "host=x sslmode=bogus": invalid sslmode`
+	if got := ClassifyText(msg); got == TLS {
+		t.Fatalf("ClassifyText(%q) = TLS, want a non-TLS cause", msg)
 	}
 }

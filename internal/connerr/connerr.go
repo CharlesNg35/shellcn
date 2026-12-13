@@ -114,7 +114,7 @@ var textRules = []textRule{
 		"first record does not look like a tls handshake", "handshake failed: eof",
 		"unexpected eof", "malformed", "protocol error", "bad packet",
 	}},
-	{TLS, []string{"x509", "certificate", "tls: ", "tls handshake", "ssl"}},
+	{TLS, []string{"x509", "certificate", "tls: ", "tls handshake"}},
 	{Unreachable, []string{"handshake", "connection reset", "broken pipe", "eof"}},
 	{Auth, []string{
 		"authentication failed", "unable to authenticate", "authentication required",
@@ -126,7 +126,7 @@ var textRules = []textRule{
 // ClassifyText matches common driver messages. It is the only option once a
 // failure has been reduced to a string, such as a stored session reason.
 func ClassifyText(msg string) Cause {
-	lower := strings.ToLower(Clean(msg))
+	lower := strings.ToLower(msg)
 	if lower == "" {
 		return Unknown
 	}
@@ -141,22 +141,29 @@ func ClassifyText(msg string) Cause {
 }
 
 var (
-	codePrefix = regexp.MustCompile(`^(?:unavailable|invalid input|not found|forbidden|unauthorized|internal|unknown|deadline exceeded|canceled|conflict|not supported):\s*`)
 	// "lookup db on 10.0.0.2:53: no such host" names the gateway's resolver,
 	// which is none of the caller's business.
 	resolverAddr = regexp.MustCompile(`(lookup \S+) on \S+?:\d+:`)
+	// Credentials typed into a URL, plain ("http://u:p@h") or percent-encoded
+	// inside another driver's DSN ("http:%2F%2Fu:p%40h").
+	urlUserinfo        = regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.-]*://)[^/\s@]+@`)
+	encodedURLUserinfo = regexp.MustCompile(`(?i)(%2F%2F)[^/\s@]*?%40`)
 )
 
-// Clean strips leading status-code prefixes ("unavailable: ") that describe how
-// the server classified a failure rather than what went wrong, and hides the
-// gateway's own resolver address.
-func Clean(msg string) string {
-	out := strings.TrimSpace(msg)
-	for {
-		next := codePrefix.ReplaceAllString(out, "")
-		if next == out {
-			return resolverAddr.ReplaceAllString(out, "$1:")
-		}
-		out = strings.TrimSpace(next)
+// Message is a connection failure's text for people and for the audit log:
+// plugin.UserMessage without the sentinel prefixes, with any URL credentials
+// and the gateway's own resolver address removed.
+func Message(err error) string {
+	if err == nil {
+		return ""
 	}
+	return Scrub(plugin.UserMessage(err))
+}
+
+// Scrub removes URL credentials and the gateway's resolver address from text
+// that may be shown or stored, such as a target address or a driver error.
+func Scrub(text string) string {
+	text = urlUserinfo.ReplaceAllString(text, "${1}xxxxx@")
+	text = encodedURLUserinfo.ReplaceAllString(text, "${1}xxxxx%40")
+	return resolverAddr.ReplaceAllString(text, "$1:")
 }

@@ -244,7 +244,7 @@ func (m *Manager) Status(key Key) (Snapshot, bool) {
 // setFailureLocked records why the session failed, keeping any server
 // identity the user may choose to trust.
 func (e *entry) setFailureLocked(err error) {
-	e.reason = err.Error()
+	e.reason = connerr.Message(err)
 	e.trust = nil
 	e.cause = connerr.Classify(err)
 	var untrusted *plugin.UntrustedError

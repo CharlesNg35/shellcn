@@ -51,20 +51,11 @@ const views: Record<ConnectCause, Omit<ConnectErrorView, "detail">> = {
   },
 };
 
-const GRPC_PREFIX =
-  /^(?:unavailable|internal|unknown|invalid input|not found|forbidden|deadline exceeded|unauthenticated|unauthorized):\s*/i;
-
-export function cleanMessage(message: string): string {
-  let out = message.trim();
-  while (GRPC_PREFIX.test(out)) out = out.replace(GRPC_PREFIX, "");
-  return out;
-}
-
 export function connectErrorView(
   message: string,
   cause?: string,
 ): ConnectErrorView {
-  const detail = cleanMessage(message);
+  const detail = message.trim();
   const known = cause && cause in views ? views[cause as ConnectCause] : null;
   return known
     ? { ...known, detail }

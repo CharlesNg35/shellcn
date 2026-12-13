@@ -454,11 +454,17 @@ func TestConnectionTestReportsAnUntrustedIdentityWithItsChallenge(t *testing.T) 
 
 func TestConnectionTestRedactsURLCredentialsInTheAudit(t *testing.T) {
 	h := newHarness(t, withDialPlugin)
-	decodeTest(t, h.do(t, http.MethodPost, "/api/connections/test", "op",
+	res := decodeTest(t, h.do(t, http.MethodPost, "/api/connections/test", "op",
 		strings.NewReader(`{"protocol":"dialer","transport":"direct","config":{"host":"http://leakuser:LeakPass99@127.0.0.1:1/dav/","password":"s3cret"}}`)))
+	if res.OK || strings.Contains(res.Message, "LeakPass99") {
+		t.Fatalf("result = %+v, want a failure without the URL password", res)
+	}
 	rows, err := h.store.Audit.List(context.Background(), store.AuditFilter{Event: "connection.test"})
 	if err != nil || len(rows) != 1 {
 		t.Fatalf("audit rows = %d (%v)", len(rows), err)
+	}
+	if rows[0].Error == "" || strings.Contains(rows[0].Error, "LeakPass99") {
+		t.Fatalf("audit error = %q, want the failure without the URL password", rows[0].Error)
 	}
 	host := rows[0].Params["host"]
 	if strings.Contains(host, "LeakPass99") || !strings.Contains(host, "127.0.0.1:1") {
