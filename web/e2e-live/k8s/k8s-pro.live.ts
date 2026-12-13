@@ -295,13 +295,16 @@ test.describe("kubernetes pro", () => {
     ]) {
       await row(page, "password").click();
       await main(page).getByRole("button", { name: "Reveal value" }).click();
-      const confirm = page.getByRole("dialog");
+      // Dialogs cross-fade, so each is picked by its exact accessible name.
+      const confirm = page.getByRole("dialog", {
+        name: new RegExp(`^Reveal value password in ${secret}`),
+      });
       await expect(confirm).toContainText("audit log");
       await confirm.getByRole("button", { name: "Reveal value" }).click();
-      // The confirm dialog may still be fading out, so pick the editor by title.
-      const dialog = page
-        .getByRole("dialog")
-        .filter({ hasText: `password in ${secret}` });
+      const dialog = page.getByRole("dialog", {
+        name: `password in ${secret} · Reveal value`,
+        exact: true,
+      });
       await expect(dialog).toBeVisible();
       const editor = dialog.getByRole("textbox", { name: "Code editor" });
       await expect(editor).toContainText(from, { timeout: 20_000 });
