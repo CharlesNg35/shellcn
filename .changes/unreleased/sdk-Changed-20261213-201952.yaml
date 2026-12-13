@@ -1,0 +1,4 @@
+project: sdk
+kind: Changed
+body: '**Reserved audit keys.** `rc.AuditDetail` drops keys that stand for the core''s own audit fields (`path`, `connection`, `actor`, `user`, `route`, `event`, `risk`, `result`, `error`, `source`, `session`, `ip`, `time`, `timestamp`, `remote_addr`, `id`, `params` and their `_id` forms, in any case or with any separator). `plugin.IsReservedAuditKey(key)` reports them. The gateway drops them again for every plugin, in-process or external, so a plugin cannot pose as the request''s path, connection or actor.'
+time: 2026-12-13T20:19:52.912131193Z

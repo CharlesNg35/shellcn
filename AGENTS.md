@@ -20,7 +20,14 @@ projection — **adding a plugin requires zero frontend changes.**
 1. Read `docs/specs/project.md` (relevant section) before coding.
 2. Keep changes aligned with the manifest-driven architecture and existing plugin/core boundaries.
 3. A change is done only when its tests pass.
-4. **After implementing anything, always run `make fmt`, then `make lint` and
+4. **Changelog fragments, never `CHANGELOG.md` edits.** A PR that changes the
+   SDK's public API or behaviour, or that needs a gateway upgrade or breaking
+   note, adds one fragment with `make change` (pick the project; written to
+   `.changes/unreleased/`). Kind `Upgrade` for steps users or plugin authors
+   must take and `Breaking` for incompatible changes; both lead the release
+   notes. `make changelog-release PROJECT=sdk|gateway RELEASE=vX.Y.Z` folds
+   them into `sdk/CHANGELOG.md` or `CHANGELOG.md`.
+5. **After implementing anything, always run `make fmt`, then `make lint` and
    `make test` — all must be green before you finish or hand off.** Never leave
    code unformatted or tests/lint failing. See [Commands](#commands).
 
@@ -111,7 +118,7 @@ projection — **adding a plugin requires zero frontend changes.**
 - `make dev-web` / `make dev-api` — Vite HMR / Go server (`--dev`, proxies `/api`)
 - `make fmt` — format Go (gofumpt) + frontend (Prettier)
 - `make lint` — golangci-lint + ESLint · `make test` — `go test -race` + Vitest
-- **Run `make fmt && make lint && make test` after every change** (see [How to work here](#how-to-work-here), step 4).
+- **Run `make fmt && make lint && make test` after every change** (see [How to work here](#how-to-work-here), step 5).
 - GORM runs `AutoMigrate` on startup — no codegen, no migrate target.
 
 ## Stack
