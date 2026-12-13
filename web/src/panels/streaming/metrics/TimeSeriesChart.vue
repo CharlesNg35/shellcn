@@ -33,6 +33,9 @@ const props = defineProps<{
   syncKey: string;
   // The surrounding card already names the chart.
   hideTitle?: boolean;
+  // The source went away: the last readout is kept but marked as old.
+  stale?: boolean;
+  staleCaption?: string;
 }>();
 
 const HEIGHT = 168;
@@ -230,7 +233,9 @@ const legendItems = computed<LegendItem[]>(() => {
 const readoutTime = computed(() =>
   hovering.value && cursorIdx.value !== null
     ? formatChartTime(plotted.value.x[cursorIdx.value], true)
-    : "Latest",
+    : props.stale
+      ? (props.staleCaption ?? "Latest")
+      : "Latest",
 );
 
 function toggle(key: string): void {
@@ -264,7 +269,12 @@ const summary = computed(() =>
         >{{ readoutTime }}</span
       >
     </figcaption>
-    <MetricLegend :items="legendItems" @toggle="toggle" />
+    <MetricLegend
+      :items="legendItems"
+      :stale="stale && !hovering"
+      :data-stale="(stale && !hovering) || undefined"
+      @toggle="toggle"
+    />
     <div class="relative" :style="{ height: `${HEIGHT}px` }">
       <div
         ref="host"

@@ -98,6 +98,9 @@ export const opsUsageCaption =
   "mt-1 flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-muted-color";
 export const opsStatGrid =
   "grid grid-cols-[repeat(auto-fit,minmax(10rem,1fr))] gap-3";
+// Values kept on screen after their source went away: still readable, clearly
+// not live.
+export const opsStaleValue = "opacity-60 saturate-50";
 export const opsStatTile =
   "rounded-lg border border-surface-200 bg-surface-50 px-3 py-2 dark:border-surface-800 dark:bg-surface-900/60";
 

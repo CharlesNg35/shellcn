@@ -2,6 +2,8 @@
 import { computed } from "vue";
 import Knob from "primevue/knob";
 import { useTheme } from "@/composables/useTheme";
+import { opsStaleValue } from "@/primevue/preset";
+import StaleCaption from "../../shared/StaleCaption.vue";
 import { seriesColor } from "./chartTheme";
 import {
   formatMetric,
@@ -23,6 +25,8 @@ const props = withDefaults(
     warnAt?: number;
     criticalAt?: number;
     lowerIsWorse?: boolean;
+    stale?: boolean;
+    staleCaption?: string;
   }>(),
   {
     max: 100,
@@ -31,6 +35,8 @@ const props = withDefaults(
     warnAt: undefined,
     criticalAt: undefined,
     lowerIsWorse: false,
+    stale: false,
+    staleCaption: undefined,
   },
 );
 
@@ -70,7 +76,11 @@ const display = computed(() => {
   <div
     class="flex flex-col items-center rounded-lg border border-surface-200 bg-surface-0 p-3 dark:border-surface-800 dark:bg-surface-900"
   >
-    <div class="relative h-28 w-28">
+    <div
+      class="relative h-28 w-28"
+      :class="stale && opsStaleValue"
+      :data-stale="stale || undefined"
+    >
       <Knob
         :model-value="Math.round(pct)"
         readonly
@@ -100,5 +110,6 @@ const display = computed(() => {
     >
       {{ thresholdLabel(level, lowerIsWorse) }}
     </p>
+    <StaleCaption v-if="stale" class="mt-0.5" :caption="staleCaption" />
   </div>
 </template>

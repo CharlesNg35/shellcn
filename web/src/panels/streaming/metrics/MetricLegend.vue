@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import Button from "primevue/button";
+import { opsStaleValue } from "@/primevue/preset";
 
 export interface LegendItem {
   key: string;
@@ -9,7 +10,7 @@ export interface LegendItem {
   hidden: boolean;
 }
 
-defineProps<{ items: LegendItem[] }>();
+defineProps<{ items: LegendItem[]; stale?: boolean }>();
 const emit = defineEmits<{ toggle: [key: string] }>();
 </script>
 
@@ -41,7 +42,10 @@ const emit = defineEmits<{ toggle: [key: string] }>();
           >{{ item.label }}</span
         >
         <span
-          class="min-w-[4.5rem] text-left font-semibold text-surface-900 tabular-nums dark:text-surface-0"
+          :class="[
+            'min-w-[4.5rem] text-left font-semibold text-surface-900 tabular-nums dark:text-surface-0',
+            stale && opsStaleValue,
+          ]"
           >{{ item.value }}</span
         >
       </Button>

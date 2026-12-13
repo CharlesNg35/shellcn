@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { opsStatTile } from "@/primevue/preset";
+import { opsStaleValue, opsStatTile } from "@/primevue/preset";
+import StaleCaption from "../../shared/StaleCaption.vue";
 import { cn } from "@/utils/cn";
 import { formatMetric } from "./units";
 
@@ -8,6 +9,8 @@ const props = defineProps<{
   label: string;
   value: number | null;
   unit?: string;
+  stale?: boolean;
+  staleCaption?: string;
 }>();
 
 const display = computed(() => formatMetric(props.value, props.unit));
@@ -25,7 +28,13 @@ const gap = computed(() =>
       {{ label }}
     </p>
     <p
-      class="truncate text-2xl font-semibold text-surface-900 tabular-nums dark:text-surface-0"
+      :class="
+        cn(
+          'truncate text-2xl font-semibold text-surface-900 tabular-nums dark:text-surface-0',
+          stale && opsStaleValue,
+        )
+      "
+      :data-stale="stale || undefined"
     >
       <template v-if="display.value === '—'">—</template>
       <template v-else
@@ -37,5 +46,6 @@ const gap = computed(() =>
         >
       </template>
     </p>
+    <StaleCaption v-if="stale" :caption="staleCaption" />
   </div>
 </template>

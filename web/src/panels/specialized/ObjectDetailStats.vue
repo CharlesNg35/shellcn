@@ -6,7 +6,8 @@ import type { ObjectDetailField, Row } from "@/types/projection";
 import BoolValue from "../shared/BoolValue.vue";
 import { isEmptyValue } from "../shared/severity";
 import StatusBadge from "../shared/StatusBadge.vue";
-import { opsStatGrid, opsStatTile } from "@/primevue/preset";
+import { opsStaleValue, opsStatGrid, opsStatTile } from "@/primevue/preset";
+import StaleCaption from "../shared/StaleCaption.vue";
 import { cn } from "@/utils/cn";
 import {
   boolValue,
@@ -20,7 +21,12 @@ import {
   valueFor,
 } from "./objectDetailFormat";
 
-const props = defineProps<{ fields: ObjectDetailField[]; record: Row }>();
+const props = defineProps<{
+  fields: ObjectDetailField[];
+  record: Row;
+  stale?: boolean;
+  staleCaption?: string;
+}>();
 
 const grid = ref<HTMLElement | null>(null);
 const columns = useBalancedGrid(grid, () => props.fields.length);
@@ -57,7 +63,13 @@ function main(field: ObjectDetailField): string {
         {{ label(field) }}
       </dt>
       <dd
-        class="truncate text-2xl font-semibold text-surface-900 tabular-nums dark:text-surface-0"
+        :class="
+          cn(
+            'truncate text-2xl font-semibold text-surface-900 tabular-nums dark:text-surface-0',
+            stale && opsStaleValue,
+          )
+        "
+        :data-stale="stale || undefined"
       >
         <StatusBadge
           v-if="field.type === 'badge'"
@@ -77,7 +89,10 @@ function main(field: ObjectDetailField): string {
         >
         <template v-else>{{ main(field) }}</template>
       </dd>
-      <dd v-if="field.usage && usagePercent(record, field) != null">
+      <dd
+        v-if="field.usage && usagePercent(record, field) != null"
+        :class="stale && opsStaleValue"
+      >
         <ProgressBar
           :value="usagePercent(record, field) ?? 0"
           :show-value="false"
@@ -100,6 +115,7 @@ function main(field: ObjectDetailField): string {
           </span>
         </p>
       </dd>
+      <dd v-if="stale"><StaleCaption :caption="staleCaption" /></dd>
     </div>
   </dl>
 </template>

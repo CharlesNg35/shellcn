@@ -35,7 +35,7 @@ var classifyingSentinels = []error{
 }
 
 // AgentOfflineMessage is how any failure caused by a lost agent tunnel reads.
-const AgentOfflineMessage = "the agent for this connection is offline"
+const AgentOfflineMessage = "The agent for this connection is offline"
 
 // UserMessage is an error's text for people: the "unavailable: " style
 // prefixes a wrapped sentinel adds are internal classification, not part of

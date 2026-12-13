@@ -41,4 +41,21 @@ describe("StatCard", () => {
     });
     expect(uptime.text()).toContain("35d 19h");
   });
+
+  it("keeps a stale value readable but muted, with when it was last seen", () => {
+    const w = mount(StatCard, {
+      props: {
+        label: "CPU",
+        value: 56.7,
+        unit: "%",
+        stale: true,
+        staleCaption: "Last seen 2 minutes ago",
+      },
+    });
+    expect(w.text()).toContain("56.7");
+    expect(w.find("[data-stale]").classes()).toContain("opacity-60");
+    expect(w.get('[data-test="stale-caption"]').text()).toBe(
+      "Last seen 2 minutes ago",
+    );
+  });
 });
