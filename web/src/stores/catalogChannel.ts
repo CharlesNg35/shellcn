@@ -8,6 +8,8 @@ export interface SharedList<T> {
 // What one tab learned from a catalog read: the lists that changed, and
 // whether it was a full read (which also carries agent reachability).
 export interface CatalogShare {
+  // The user the catalog belongs to; a share for anyone else is dropped.
+  userId: string;
   connections?: SharedList<ConnectionSummary>;
   folders?: SharedList<ConnectionFolder>;
   full: boolean;

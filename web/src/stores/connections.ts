@@ -4,6 +4,7 @@ import { connectionsApi, connectionFoldersApi } from "../api/connections";
 import { pluginsApi } from "../api/plugins";
 import { registerSessionCleanup } from "./session";
 import { createCatalogChannel, type CatalogShare } from "./catalogChannel";
+import { useAuthStore } from "./auth";
 import type { ConnectionCreate, ConnectionUpdate } from "../api/connections";
 import type {
   ConnectionDetail,
@@ -76,9 +77,15 @@ export const useConnectionsStore = defineStore("connections", () => {
   }
 
   // A sibling tab's read, minus the lists this tab already holds.
+  const auth = useAuthStore();
+  const currentUser = () => auth.user?.id ?? "";
+
   const channel = createCatalogChannel((share) => {
-    if (!loaded.value) return;
+    if (!loaded.value || !share.userId || share.userId !== currentUser()) {
+      return;
+    }
     apply({
+      userId: share.userId,
       full: share.full,
       connections:
         share.connections?.etag !== etags.connections
@@ -90,11 +97,14 @@ export const useConnectionsStore = defineStore("connections", () => {
   });
 
   async function fetchCatalog(force: boolean): Promise<void> {
+    const userId = currentUser();
     const [c, f] = await Promise.all([
       connectionsApi.listIfChanged(force ? "" : etags.connections),
       connectionFoldersApi.listIfChanged(force ? "" : etags.folders),
     ]);
-    const share: CatalogShare = { full: force };
+    // A read still in flight across a sign-out belongs to nobody now.
+    if (userId !== currentUser()) return;
+    const share: CatalogShare = { userId, full: force };
     if (c.changed) share.connections = { etag: c.etag, body: c.body };
     if (f.changed) share.folders = { etag: f.etag, body: f.body };
     apply(share);

@@ -536,8 +536,29 @@ const nodeMenu = useTreeNodeMenu({
   onDone: refreshTree,
 });
 
+// The node a menu was opened on gets focus back when the menu closes without
+// handing it elsewhere (a dialog an action opened keeps it).
+let nodeMenuReturn: HTMLElement | null = null;
+
+function onNodeMenuHide(): void {
+  const node = nodeMenuReturn;
+  nodeMenuReturn = null;
+  void nextTick(() => {
+    const active = document.activeElement;
+    if (node?.isConnected && (!active || active === document.body)) {
+      node.focus();
+    }
+  });
+}
+
 function onNodeMenu(t: TreeMenuTarget, at: MouseEvent | HTMLElement): void {
   nodeMenu.target.value = t;
+  nodeMenuReturn =
+    at instanceof HTMLElement
+      ? at
+      : ((at.target as HTMLElement | null)?.closest<HTMLElement>(
+          '[role="treeitem"]',
+        ) ?? null);
   void nextTick(() => {
     if (at instanceof HTMLElement) nodeMenuHost.value?.openAt(at);
     else nodeMenuHost.value?.showAt(at);
@@ -670,7 +691,7 @@ onBeforeUnmount(() => {
         v-if="!narrow"
         data-test="resource-sidebar-resizer"
         role="separator"
-        tabindex="0"
+        :tabindex="treeHidden ? -1 : 0"
         aria-label="Resize resource sidebar"
         aria-orientation="vertical"
         :aria-valuemin="0"
@@ -824,6 +845,7 @@ onBeforeUnmount(() => {
       :connection-id="connectionId"
       :menu="nodeMenu.menu"
       :model="nodeMenu.model.value"
+      @hide="onNodeMenuHide"
     />
   </div>
 </template>

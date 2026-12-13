@@ -7,6 +7,7 @@ import "./graphPositions";
 import { resetSession } from "./session";
 import { clearStoredScope, setScopeOwner } from "./scope";
 import { purgeUserStorage } from "../lib/userStorage";
+import { createAuthChannel } from "./authChannel";
 
 export type { AuthUser };
 
@@ -18,6 +19,7 @@ export const useAuthStore = defineStore("auth", () => {
   // Challenge token carried between the password and second-factor login steps.
   const pendingMfaToken = ref<string | null>(null);
   let bootstrapPromise: Promise<void> | null = null;
+  const siblings = createAuthChannel(() => user.value?.id ?? "");
 
   const isAuthenticated = computed(() => user.value !== null);
   const roles = computed<Role[]>(() => user.value?.roles ?? []);
@@ -82,14 +84,20 @@ export const useAuthStore = defineStore("auth", () => {
       pendingMfaToken.value = result.mfaToken;
       return { mfaRequired: true };
     }
-    if (result.session) apply(result.session);
+    if (result.session) {
+      apply(result.session);
+      siblings.announce(result.session.user.id);
+    }
     return { mfaRequired: false };
   }
 
   async function completeMfa(code: string): Promise<void> {
     if (!pendingMfaToken.value) throw new Error("no pending sign-in");
     const result = await authApi.loginMfa(pendingMfaToken.value, code);
-    if (result.session) apply(result.session);
+    if (result.session) {
+      apply(result.session);
+      siblings.announce(result.session.user.id);
+    }
   }
 
   function cancelMfa(): void {
@@ -120,6 +128,7 @@ export const useAuthStore = defineStore("auth", () => {
       // store was created in this page load.
       clearStoredScope();
       resetSession();
+      siblings.announce("");
     }
   }
 

@@ -3,6 +3,7 @@ import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useConnectionsStore } from "../stores/connections";
+import { useAuthStore } from "../stores/auth";
 import {
   AGENT_PRESENCE_MS,
   CATALOG_REVALIDATE_MS,
@@ -45,6 +46,7 @@ async function mountWithCatalog(transports: string[]) {
     name: `n${i}`,
     transport,
   }));
+  signIn("u1");
   await useConnectionsStore().load();
   reads = [];
   return mount(
@@ -55,6 +57,10 @@ async function mountWithCatalog(transports: string[]) {
 async function advance(ms: number): Promise<void> {
   await vi.advanceTimersByTimeAsync(ms);
   await flushPromises();
+}
+
+function signIn(id: string): void {
+  useAuthStore().user = { id, username: id, roles: ["admin"] } as never;
 }
 
 function connectionReads() {
@@ -123,6 +129,7 @@ describe("useCatalogRefresh", () => {
     catalog = [{ id: "c0", name: "renamed", transport: "direct" }];
     version += 1;
     setActivePinia(createPinia());
+    signIn("u1");
     await useConnectionsStore().revalidate();
     await vi.waitFor(() => expect(tab.connections[0].name).toBe("renamed"));
 
@@ -130,6 +137,24 @@ describe("useCatalogRefresh", () => {
     expect(connectionReads()).toEqual([
       { path: "/api/connections", conditional: false, status: 200 },
     ]);
+    wrapper.unmount();
+  });
+
+  it("ignores a sibling tab signed in as someone else", async () => {
+    const wrapper = await mountWithCatalog(["direct"]);
+    const tab = useConnectionsStore();
+
+    catalog = [{ id: "theirs", name: "operator-only", transport: "direct" }];
+    version += 1;
+    setActivePinia(createPinia());
+    signIn("u2");
+    const other = useConnectionsStore();
+    await other.revalidate();
+    await vi.waitFor(() =>
+      expect(other.connections[0].name).toBe("operator-only"),
+    );
+    await flushPromises();
+    expect(tab.connections.map((c) => c.id)).toEqual(["c0"]);
     wrapper.unmount();
   });
 

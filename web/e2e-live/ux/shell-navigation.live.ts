@@ -835,6 +835,13 @@ test("a tree node opens its own menu from the mouse and the keyboard", async ({
     menu.getByRole("menuitem", { name: "Open", exact: true }),
   ).toBeVisible();
   await snapCurrent(page, "tree-node-menu");
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await expect(node).toBeFocused();
+
+  await node.getByText("customers", { exact: true }).first().click({
+    button: "right",
+  });
   await menu.getByRole("menuitem", { name: "Open in a new tab" }).click();
   const tabs = main(page).getByRole("group", { name: "Open views" });
   const opened = tabs.locator('[data-active-tab="true"]');

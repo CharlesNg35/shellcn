@@ -5,8 +5,10 @@ import { measureMemory, type MemorySample } from "../heap";
 import { expect, main, test } from "../smoke";
 
 const pg = live.targets.postgres;
-const CYCLES = 30;
-const SAMPLE_AT = new Set([1, 5, 15, 30]);
+// NAV_CYCLES=120 runs the long pass (about 2000 navigations).
+const CYCLES = Math.max(30, Number(process.env.NAV_CYCLES) || 30);
+const sampled = (i: number) =>
+  [1, 5, 15, 30].includes(i) || i % 20 === 0 || i === CYCLES;
 
 // Every top-level page, reached the way a user does: the sidebar menu, then
 // the links on Settings. Names match case-insensitively so a relabel such as
@@ -69,7 +71,7 @@ async function cycle(page: Page, connections: string[]): Promise<number> {
 test("app navigation reaches a memory plateau instead of growing", async ({
   page,
 }, testInfo) => {
-  test.setTimeout(900_000);
+  test.setTimeout(Math.max(900_000, CYCLES * 8_000));
   page.setDefaultTimeout(15_000);
   await page.goto("/");
   const prefix = uniqueName("live-nav");
@@ -95,7 +97,7 @@ test("app navigation reaches a memory plateau instead of growing", async ({
   let navigations = 0;
   for (let i = 1; i <= CYCLES; i++) {
     navigations += await cycle(page, connections);
-    if (!SAMPLE_AT.has(i)) continue;
+    if (!sampled(i)) continue;
     await page
       .getByRole("link", { name: /^shellcn$/i })
       .first()
