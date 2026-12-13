@@ -87,7 +87,7 @@ func Routes() []plugin.Route {
 		{ID: "proxmox.qemu.resize", Method: plugin.MethodPut, Path: "/nodes/{node}/qemu/{vmid}/resize", Permission: "proxmox.qemu.write", Risk: plugin.RiskWrite, AuditEvent: "proxmox.qemu.resize", Input: resizeSchema(), Handle: qemuResize},
 
 		// Node power.
-		{ID: "proxmox.node.power", Method: plugin.MethodPost, Path: "/nodes/{node}/status", Permission: "proxmox.node.write", Risk: plugin.RiskDestructive, AuditEvent: "proxmox.node.power", Input: powerSchema(), Handle: nodePower},
+		{ID: "proxmox.node.power", Method: plugin.MethodPost, Path: "/nodes/{node}/status", Permission: "proxmox.node.write", Risk: plugin.RiskDestructive, Critical: true, AuditEvent: "proxmox.node.power", Input: powerSchema(), Handle: nodePower},
 
 		// Task control.
 		{ID: "proxmox.task.stop", Method: plugin.MethodDelete, Path: "/nodes/{node}/tasks/{upid}", Permission: "proxmox.task.write", Risk: plugin.RiskWrite, AuditEvent: "proxmox.task.stop", Handle: taskStop},
@@ -133,7 +133,7 @@ func statusRoute(kind, action string, risk plugin.RiskLevel, _ bool) plugin.Rout
 func snapshotRoutes(kind string) []plugin.Route {
 	return []plugin.Route{
 		{ID: fmt.Sprintf("proxmox.%s.snapshot.create", kind), Method: plugin.MethodPost, Path: fmt.Sprintf("/nodes/{node}/%s/{vmid}/snapshot", kind), Permission: fmt.Sprintf("proxmox.%s.snapshot", kind), Risk: plugin.RiskWrite, AuditEvent: fmt.Sprintf("proxmox.%s.snapshot.create", kind), Input: snapshotSchema(kind), Handle: snapshotCreate(kind)},
-		{ID: fmt.Sprintf("proxmox.%s.snapshot.rollback", kind), Method: plugin.MethodPost, Path: fmt.Sprintf("/nodes/{node}/%s/{vmid}/snapshot/{snapname}/rollback", kind), Permission: fmt.Sprintf("proxmox.%s.snapshot", kind), Risk: plugin.RiskDestructive, AuditEvent: fmt.Sprintf("proxmox.%s.snapshot.rollback", kind), Handle: snapshotRollback(kind)},
+		{ID: fmt.Sprintf("proxmox.%s.snapshot.rollback", kind), Method: plugin.MethodPost, Path: fmt.Sprintf("/nodes/{node}/%s/{vmid}/snapshot/{snapname}/rollback", kind), Permission: fmt.Sprintf("proxmox.%s.snapshot", kind), Risk: plugin.RiskDestructive, Critical: true, AuditEvent: fmt.Sprintf("proxmox.%s.snapshot.rollback", kind), Handle: snapshotRollback(kind)},
 		{ID: fmt.Sprintf("proxmox.%s.snapshot.delete", kind), Method: plugin.MethodDelete, Path: fmt.Sprintf("/nodes/{node}/%s/{vmid}/snapshot/{snapname}", kind), Permission: fmt.Sprintf("proxmox.%s.snapshot", kind), Risk: plugin.RiskDestructive, AuditEvent: fmt.Sprintf("proxmox.%s.snapshot.delete", kind), Handle: snapshotDelete(kind)},
 	}
 }
@@ -692,12 +692,17 @@ func listSnapshots(kind string) plugin.Handler {
 		rows := make([]plugin.TableRow, 0, len(items))
 		for _, sn := range items {
 			name := str(sn["name"])
+			// PVE lists the running state as a pseudo-snapshot named "current".
+			if name == "current" {
+				continue
+			}
 			rows = append(rows, plugin.TableRow{
 				"name":        name,
 				"description": str(sn["description"]),
 				"vmstate":     rowBool(sn["vmstate"]),
 				"snaptime":    rfcTime(sn["snaptime"]),
-				plugin.RowRef: plugin.ResourceIdentity{Kind: "snapshot", Namespace: node, Name: vmid, UID: name},
+				"vmid":        vmid,
+				plugin.RowRef: plugin.ResourceIdentity{Kind: "snapshot", Namespace: node, Name: name, UID: name},
 			})
 		}
 		return plugin.PageRows(rc, rows, plugin.SortKey{Field: "name"})

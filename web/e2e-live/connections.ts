@@ -217,6 +217,17 @@ export const connectionSpecs = {
       password: t.mongo.password,
     }),
   },
+  proxmox: {
+    plugin: "proxmox",
+    fields: (m) => ({
+      host: t.pve.host,
+      port: t.pve.port,
+      verify_tls: { toggle: false },
+      auth: option(m, "auth", "token"),
+      token_id: "root@pam!shellcn",
+      token_secret: "fake-token-secret",
+    }),
+  },
   ldap: {
     plugin: "ldap",
     fields: (m) => ({

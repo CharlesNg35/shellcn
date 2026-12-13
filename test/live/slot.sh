@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Isolated live-test instance per slot: own targets, ports, data dir and server.
 # Usage: test/live/slot.sh <slot> up|down|restart-server|stop-server|status|env [profiles...]
-# Profiles: shell sql nosql files containers desktop k8s directory (or "all").
+# Profiles: shell sql nosql files containers desktop k8s directory proxmox (or "all").
 set -euo pipefail
 slot=${1:?slot number}; cmd=${2:?command}; shift 2
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -28,6 +28,7 @@ export LIVE_RDP_PORT=$((base + 89))
 export LIVE_RDP_NLA_PORT=$((base + 88))
 export LIVE_K8S_PORT=$((base + 43))
 export LIVE_LDAP_PORT=$((base + 38))
+export LIVE_PVE_PORT=$((base + 6))
 
 dir=${LIVE_DIR:-$root/tmp/live/slot-$slot}
 export LIVE_STATE_DIR=$dir
@@ -51,7 +52,7 @@ if [[ ! -f $dir/tls/server.crt ]]; then
 fi
 
 compose=(docker compose -f "$root/test/live/compose.yml")
-all_profiles="shell sql nosql files containers desktop k8s directory"
+all_profiles="shell sql nosql files containers desktop k8s directory proxmox"
 requested=${*:-shell sql}
 [[ $requested == all ]] && requested=$all_profiles
 profiles=()

@@ -300,6 +300,19 @@ services:
       <<: *health
       test: ["CMD-SHELL", "ldapsearch -x -H ldap://127.0.0.1 -b dc=live,dc=test -D cn=admin,dc=live,dc=test -w ldap-pass '(uid=user1200)' uid | grep -q 'uid: user1200'"]
 
+  # A fake Proxmox VE API (plugins/proxmox/pvefake); build it with
+  # `make build-live-fakes`. Never point live runs at a real PVE host.
+  pve:
+    <<: *target
+    profiles: [proxmox]
+    image: alpine:3.20
+    command: ["/pvefake", "-addr", ":8006"]
+    volumes: ["../../bin/pvefake:/pvefake:ro"]
+    ports: ["127.0.0.1:${LIVE_PVE_PORT:-8006}:8006"]
+    healthcheck:
+      <<: *health
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 8006"]
+
 volumes:
   docker-run:
   podman-run:

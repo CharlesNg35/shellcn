@@ -1,4 +1,4 @@
-.PHONY: help install build build-go build-agent build-web ensure-web-dist test test-web test-e2e live-e2e test-cover lint lint-go lint-web fmt format fmt-go fmt-web fmt-check fmt-check-go fmt-check-web install-gofumpt tidy run dev dev-web dev-site dev-api dev-server clean tools proto
+.PHONY: help install build build-go build-agent build-live-fakes build-web ensure-web-dist test test-web test-e2e live-e2e test-cover lint lint-go lint-web fmt format fmt-go fmt-web fmt-check fmt-check-go fmt-check-web install-gofumpt tidy run dev dev-web dev-site dev-api dev-server clean tools proto
 
 BIN_DIR ?= bin
 APP_NAME ?= shellcn
@@ -59,6 +59,11 @@ build-agent:
 	@mkdir -p $(BIN_DIR)
 	@CGO_ENABLED=0 go build -ldflags "$(GO_LDFLAGS)" -o $(BIN_DIR)/$(APP_NAME)-agent ./cmd/agent
 	@echo "✓ Agent at $(BIN_DIR)/$(APP_NAME)-agent"
+
+build-live-fakes:
+	@mkdir -p $(BIN_DIR)
+	@CGO_ENABLED=0 go build -o $(BIN_DIR)/pvefake ./test/live/pvefake
+	@echo "✓ Live fakes at $(BIN_DIR)/pvefake"
 
 test: test-web test-e2e ensure-web-dist
 	@echo "Running Go tests..."

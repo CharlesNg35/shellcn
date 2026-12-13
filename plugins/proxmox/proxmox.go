@@ -516,7 +516,8 @@ func actions() []plugin.Action {
 		plugin.Action{
 			ID: "act.node.power", Label: "Power", Icon: plugin.Lucide("power"), RouteID: "proxmox.node.power",
 			Params:  map[string]string{"node": "${resource.uid}"},
-			Confirm: true, ConfirmText: "Reboot or shut down this node? Running guests are affected.",
+			Confirm: true, ConfirmText: "Running guests are affected.",
+			Noun: &plugin.Noun{One: "node", Other: "nodes"}, Verb: "Reboot or shut down",
 		},
 		plugin.Action{
 			ID: "act.task.stop", Label: "Stop", Icon: plugin.Lucide("square"), RouteID: "proxmox.task.stop",
@@ -533,7 +534,7 @@ func actions() []plugin.Action {
 		Confirm: true, ConfirmText: "This cannot be undone.",
 		VisibleWhen: &plugin.Condition{AllOf: []plugin.Rule{{Field: "content", Op: plugin.OpEq, Value: "backup"}}},
 		Bulk:        true,
-		Noun:        &plugin.Noun{One: "backup archive", Other: "backup archives"}, Verb: "Delete",
+		Noun:        &plugin.Noun{One: "backup archive", Other: "backup archives"}, Verb: "Delete", Target: "${resource.uid}",
 	})
 }
 
@@ -563,11 +564,12 @@ func lifecycleActions(kind string) []plugin.Action {
 			plugin.Action{ID: "act.qemu.resize", Label: "Resize disk", Icon: plugin.Lucide("scaling"), RouteID: "proxmox.qemu.resize", Params: gp, VisibleWhen: instanceOnly(), Group: "Manage"},
 		)
 	}
-	snapParams := map[string]string{"node": "${resource.namespace}", "vmid": "${resource.name}", "snapname": "${resource.uid}"}
+	snapParams := map[string]string{"node": "${resource.namespace}", "vmid": "${record.vmid}", "snapname": "${resource.uid}"}
+	snapshot := &plugin.Noun{One: "snapshot", Other: "snapshots"}
 	return append(
 		acts,
-		plugin.Action{ID: "act." + kind + ".snapshot.rollback", Label: "Rollback", Icon: plugin.Lucide("rotate-cw"), RouteID: "proxmox." + kind + ".snapshot.rollback", Params: snapParams, Confirm: true, ConfirmText: "Roll back to this snapshot? Current state is lost.", VisibleWhen: instanceOnly()},
-		plugin.Action{ID: "act." + kind + ".snapshot.delete", Label: "Delete", Icon: plugin.Lucide("trash"), RouteID: "proxmox." + kind + ".snapshot.delete", Params: snapParams, Confirm: true, VisibleWhen: instanceOnly(), Bulk: true, Noun: &plugin.Noun{One: "snapshot", Other: "snapshots"}},
+		plugin.Action{ID: "act." + kind + ".snapshot.rollback", Label: "Roll back", Icon: plugin.Lucide("rotate-ccw"), RouteID: "proxmox." + kind + ".snapshot.rollback", Params: snapParams, Confirm: true, ConfirmText: "Everything since it was taken is lost.", VisibleWhen: instanceOnly(), Noun: snapshot, Verb: "Roll back to"},
+		plugin.Action{ID: "act." + kind + ".snapshot.delete", Label: "Delete", Icon: plugin.Lucide("trash"), RouteID: "proxmox." + kind + ".snapshot.delete", Params: snapParams, Confirm: true, VisibleWhen: instanceOnly(), Bulk: true, Noun: snapshot},
 		plugin.Action{ID: "act." + kind + ".backup.restore", Label: "Restore", Icon: plugin.Lucide("upload"), RouteID: "proxmox." + kind + ".restore", Params: map[string]string{"node": "${resource.namespace}", "archive": "${resource.uid}"}, Confirm: true, ConfirmText: "Restore this backup archive. Existing guests can be overwritten only when enabled in the form.", VisibleWhen: &plugin.Condition{AllOf: []plugin.Rule{{Field: "content", Op: plugin.OpEq, Value: "backup"}, {Field: "guestType", Op: plugin.OpEq, Value: kind}}}},
 	)
 }
