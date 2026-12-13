@@ -3,6 +3,7 @@ package rdp
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/charlesng35/shellcn/sdk/plugin"
+	"github.com/x90skysn3k/grdp/core"
 )
 
 // fakeRDPServer accepts connections and hands each to serve.
@@ -147,5 +149,17 @@ func TestDialRDPTimeoutDuringStalledTLSHandshake(t *testing.T) {
 		if _, err := dialRDP(context.Background(), opts, rdpHandlers{}); !errors.Is(err, plugin.ErrUnavailable) {
 			t.Fatalf("error = %v, want a login timeout", err)
 		}
+	}
+}
+
+func TestClassifyServerClosingAfterCredentialsIsUnauthorized(t *testing.T) {
+	c := &rdpClient{guard: newCertGuard(nil, nil)}
+	dropped := &core.RDPError{Kind: core.ErrKindNetwork, Message: "read NLA pubkey response", Wrapped: fmt.Errorf("read DER tag: %w", io.EOF)}
+	if err := c.classify(dropped); !errors.Is(err, plugin.ErrUnauthorized) {
+		t.Fatalf("server dropping the NLA exchange: got %v, want ErrUnauthorized", err)
+	}
+	refused := &core.RDPError{Kind: core.ErrKindNetwork, Message: "dial", Wrapped: io.EOF}
+	if err := c.classify(refused); !errors.Is(err, plugin.ErrUnavailable) {
+		t.Fatalf("other network failure: got %v, want ErrUnavailable", err)
 	}
 }

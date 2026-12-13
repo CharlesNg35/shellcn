@@ -205,12 +205,24 @@ func (c *rdpClient) classify(err error) error {
 		case core.ErrKindTimeout:
 			return fmt.Errorf("%w: rdp login timed out: %v", plugin.ErrUnavailable, err)
 		}
+		if rejectedAfterCredentials(rerr) {
+			return fmt.Errorf("%w: the RDP server closed the connection after receiving the credentials; check the username and password", plugin.ErrUnauthorized)
+		}
 	}
 	var nerr net.Error
 	if errors.As(err, &nerr) && nerr.Timeout() {
 		return fmt.Errorf("%w: rdp login timed out: %v", plugin.ErrUnavailable, err)
 	}
 	return fmt.Errorf("%w: rdp connection failed: %v", plugin.ErrUnavailable, err)
+}
+
+// rejectedAfterCredentials reports a server that drops the connection instead of
+// answering the NLA authenticate message, which servers such as xrdp do when the
+// credentials are wrong rather than returning a CredSSP error code.
+func rejectedAfterCredentials(err *core.RDPError) bool {
+	return err.Kind == core.ErrKindNetwork &&
+		err.Message == "read NLA pubkey response" &&
+		errors.Is(err.Wrapped, io.EOF)
 }
 
 func (c *rdpClient) send(kind uint16, events ...pdu.InputEventsInterface) {
