@@ -89,6 +89,9 @@ type Deps struct {
 	// StreamMessageLimit caps one client message on a stream; zero or less
 	// means DefaultStreamMessageLimit.
 	StreamMessageLimit int64
+	// TunnelMessageLimit caps one message from an agent tunnel; see
+	// transport.TunnelMessageLimit for the default and floor.
+	TunnelMessageLimit int64
 
 	// ProxyAuth signs the proxy origin's one-time codes and sessions.
 	ProxyAuth *auth.ProxyAuth

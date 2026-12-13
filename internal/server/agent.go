@@ -271,7 +271,7 @@ func (s *Server) handleAgentConnect(w http.ResponseWriter, r *http.Request) {
 	}
 	agentUser := models.User{ID: "agent", Username: app.AgentUsername}
 	connected := false
-	releasedActive, tunnelErr := transport.ServeGatewayTunnel(r.Context(), c, connID, s.deps.Tunnels, forward, func() error {
+	releasedActive, tunnelErr := transport.ServeGatewayTunnel(r.Context(), c, connID, s.deps.Tunnels, forward, s.deps.TunnelMessageLimit, func() error {
 		if err := wsjson.Write(handshakeCtx, c, resp); err != nil {
 			_ = c.Close(websocket.StatusInternalError, "handshake failed")
 			return err

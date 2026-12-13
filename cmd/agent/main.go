@@ -204,7 +204,7 @@ func serve(ctx context.Context, logger *slog.Logger, connectURL, token string, i
 		}
 	}()
 
-	nc := websocket.NetConn(tunnelCtx, c, websocket.MessageBinary)
+	nc := transport.TunnelConn(tunnelCtx, c, transport.DefaultTunnelMessageLimit)
 
 	cfg := yamux.DefaultConfig()
 	cfg.EnableKeepAlive = true

@@ -401,6 +401,7 @@ func run(logger *slog.Logger, cfg *config.Config, dev bool) error {
 		Dev:                dev,
 		AccessLog:          cfg.Server.AccessLog,
 		StreamMessageLimit: cfg.Server.StreamMessageLimit,
+		TunnelMessageLimit: cfg.Server.TunnelMessageLimit,
 		ProxyAuth:          auth.NewProxyAuth(authKey, leases, instance),
 		ProxyOrigin:        proxyOrigin,
 		ProxyPort:          proxyPort,
