@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strconv"
@@ -40,6 +41,7 @@ type recordingDTO struct {
 	EndedAt        *time.Time `json:"endedAt,omitempty"`
 	DurationMS     int64      `json:"durationMs"`
 	Size           int64      `json:"size"`
+	Truncated      bool       `json:"truncated,omitempty"`
 }
 
 func toRecordingDTO(r models.Recording) recordingDTO {
@@ -48,6 +50,7 @@ func toRecordingDTO(r models.Recording) recordingDTO {
 		ConnectionID: r.ConnectionID, ConnectionName: r.ConnectionName, Protocol: r.Protocol,
 		Class: r.Class, Format: r.Format, Authoritative: r.Authoritative, Status: string(r.Status),
 		Title: r.Title, StartedAt: r.StartedAt, EndedAt: r.EndedAt, DurationMS: r.DurationMS, Size: r.Size,
+		Truncated: r.Truncated,
 	}
 }
 
@@ -329,6 +332,12 @@ func (s *Server) handleUploadChunk(w http.ResponseWriter, r *http.Request) {
 		err = s.deps.Recording.ReplaceChunk(ctx, chi.URLParam(r, "id"), user.ID, index, data)
 	} else {
 		err = s.deps.Recording.AppendChunk(ctx, chi.URLParam(r, "id"), user.ID, index, data)
+		// Reaching the size cap is the expected end of a long capture, not a
+		// failure: the recorder stops and finalizes what was kept.
+		if errors.Is(err, plugin.ErrTooLarge) {
+			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "capped": true, "index": index})
+			return
+		}
 	}
 	if err != nil {
 		writeError(w, s.deps.Logger, err)

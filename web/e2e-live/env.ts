@@ -120,6 +120,12 @@ export const live = {
       user: "tester",
       password: "tester-pass",
     },
+    rdpNla: {
+      host,
+      port: port("LIVE_RDP_NLA_PORT", 88),
+      user: "tester",
+      password: "tester-pass",
+    },
     k8s: { port: port("LIVE_K8S_PORT", 43) },
     ldap: {
       host,

@@ -5,14 +5,22 @@ import { useAgentState } from "@/composables/useAgentState";
 import AppIcon from "@/components/AppIcon.vue";
 import AppAlert from "@/components/AppAlert.vue";
 import type { ConnectionSummary } from "@/types/projection";
+import type { TrustChallenge } from "@/api/connectionSession";
+import TrustChallengeCard from "./TrustChallengeCard.vue";
 
 const props = defineProps<{
   connectionId: string;
   connection?: ConnectionSummary;
   connecting?: boolean;
   errorMessage?: string;
+  trust?: TrustChallenge;
+  trusting?: boolean;
 }>();
-const emit = defineEmits<{ connect: []; enroll: [] }>();
+const emit = defineEmits<{
+  connect: [];
+  enroll: [];
+  trust: [value: string];
+}>();
 
 const isAgent = computed(() => props.connection?.transport === "agent");
 const connectionError = computed(() => props.errorMessage?.trim() ?? "");
@@ -128,7 +136,18 @@ onDeactivated(() => {
         </Button>
       </div>
 
-      <AppAlert v-if="connectionError" tone="danger" title="Could not connect">
+      <TrustChallengeCard
+        v-if="trust"
+        :challenge="trust"
+        :trusting="trusting"
+        :can-trust="connection?.canManage !== false"
+        @trust="emit('trust', $event)"
+      />
+      <AppAlert
+        v-else-if="connectionError"
+        tone="danger"
+        title="Could not connect"
+      >
         {{ connectionError }}
       </AppAlert>
 

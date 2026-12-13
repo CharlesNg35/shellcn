@@ -100,7 +100,7 @@ func TestParseConnectOptionsRequiresPasswordUnlessAuthNone(t *testing.T) {
 	}
 }
 
-func TestManifestEnablesVNCResize(t *testing.T) {
+func TestManifestEnablesVNCResizeAndClipboard(t *testing.T) {
 	tab := New().Manifest().Tabs[0]
 	cfg, ok := tab.Config.(plugin.RemoteDesktopConfig)
 	if !ok {
@@ -109,7 +109,7 @@ func TestManifestEnablesVNCResize(t *testing.T) {
 	if !cfg.Resize {
 		t.Fatalf("vnc remote desktop config = %#v, want resize enabled", cfg)
 	}
-	if cfg.Clipboard {
-		t.Fatalf("vnc remote desktop config = %#v, clipboard is not implemented in renderer", cfg)
+	if !cfg.Clipboard {
+		t.Fatalf("vnc remote desktop config = %#v, want clipboard enabled", cfg)
 	}
 }

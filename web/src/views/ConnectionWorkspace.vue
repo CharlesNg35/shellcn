@@ -8,6 +8,7 @@ import Button from "primevue/button";
 import { ApiError } from "../api/client";
 import { connectionsApi } from "../api/connections";
 import { clearGraphPositions } from "../stores/graphPositions";
+import { trustConnectionIdentity } from "../api/connectionSession";
 import { useConnectionsStore } from "../stores/connections";
 import { useWorkspaceStore } from "../stores/workspace";
 import { useConnectionSessionsStore } from "../stores/connectionSessions";
@@ -175,6 +176,28 @@ watch(
 );
 
 const connected = computed(() => ws.isConnected(props.id));
+const connectTrust = computed(() => {
+  const status = liveStatus.get(props.id);
+  return status?.state === "error" ? status.trust : undefined;
+});
+const trusting = ref(false);
+
+async function trustAndConnect(value: string): Promise<void> {
+  trusting.value = true;
+  try {
+    await trustConnectionIdentity(props.id, value);
+    notify.success(
+      "Server identity trusted",
+      "Connecting with the pinned identity.",
+    );
+    await connect();
+  } catch (e) {
+    notify.error("Could not trust the server", (e as Error).message);
+  } finally {
+    trusting.value = false;
+  }
+}
+
 const connectError = computed(() => {
   const status = liveStatus.get(props.id);
   return status?.state === "error"
@@ -424,6 +447,9 @@ async function onActionDone(
         :connection="connection"
         :connecting="sessionConnecting"
         :error-message="connectError"
+        :trust="connectTrust"
+        :trusting="trusting"
+        @trust="trustAndConnect"
         @connect="connect"
         @enroll="showEnroll = true"
       />

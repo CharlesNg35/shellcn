@@ -1314,9 +1314,6 @@
     "remote_desktop": {
       "type": "object",
       "properties": {
-        "audio": {
-          "type": "boolean"
-        },
         "clipboard": {
           "type": "boolean"
         },
@@ -1325,6 +1322,9 @@
         },
         "resize": {
           "type": "boolean"
+        },
+        "viewOnlyField": {
+          "type": "string"
         }
       }
     },
@@ -2140,8 +2140,7 @@
               "clipboard",
               "downloads",
               "fullscreen",
-              "popups",
-              "same_origin"
+              "popups"
             ]
           }
         },

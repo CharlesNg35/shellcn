@@ -783,12 +783,13 @@ func testRecordings(t *testing.T, s *store.Store) {
 	got.EndedAt = &ended
 	got.Size = 4096
 	got.Checksum = "abc123"
+	got.Truncated = true
 	got.ExpiresAt = &past
 	if err := s.Recordings.Update(ctx, &got); err != nil {
 		t.Fatalf("update: %v", err)
 	}
 	reloaded, _ := s.Recordings.Get(ctx, "rec1")
-	if reloaded.Status != models.RecordingFinalized || reloaded.Size != 4096 || reloaded.Checksum != "abc123" {
+	if reloaded.Status != models.RecordingFinalized || reloaded.Size != 4096 || reloaded.Checksum != "abc123" || !reloaded.Truncated {
 		t.Fatalf("update not persisted: %+v", reloaded)
 	}
 

@@ -4,13 +4,12 @@ import (
 	"context"
 	"net"
 	"net/http"
-	"net/netip"
-	"strings"
 
 	"github.com/charlesng35/shellcn/internal/audit"
 	"github.com/charlesng35/shellcn/internal/auth"
 	"github.com/charlesng35/shellcn/internal/models"
 	"github.com/charlesng35/shellcn/sdk/plugin"
+	"github.com/charlesng35/shellcn/sdk/plugin/webproxy"
 )
 
 type ctxKey int
@@ -34,12 +33,7 @@ func sessionFrom(ctx context.Context) (auth.Session, bool) {
 // carrying the user + session. It writes the error response and reports false on
 // any failure. It does not enforce CSRF — that is the caller's choice.
 func (s *Server) authenticate(w http.ResponseWriter, r *http.Request) (context.Context, bool) {
-	cookie, err := r.Cookie(auth.SessionCookieName)
-	if err != nil {
-		writeAuthRequired(w, s.deps.Logger, plugin.ErrUnauthorized)
-		return nil, false
-	}
-	sess, ok := s.deps.SessionMgr.Get(cookie.Value)
+	sess, ok := s.sessionFromCookies(r)
 	if !ok {
 		writeAuthRequired(w, s.deps.Logger, plugin.ErrUnauthorized)
 		return nil, false
@@ -51,13 +45,41 @@ func (s *Server) authenticate(w http.ResponseWriter, r *http.Request) (context.C
 	}
 	if user.Disabled || sess.SessionVersion != user.SessionVersion {
 		s.deps.SessionMgr.Destroy(sess.ID)
-		auth.ClearSessionCookie(w)
+		auth.ClearSessionCookie(w, s.secureRequest(r))
 		writeAuthRequired(w, s.deps.Logger, plugin.ErrUnauthorized)
 		return nil, false
 	}
 	ctx := context.WithValue(r.Context(), ctxUser, user)
 	ctx = context.WithValue(ctx, ctxSession, sess)
 	return ctx, true
+}
+
+// sessionFromCookies picks the session among every cookie carrying the session
+// name. A sibling origin on the same host (the proxy origin shares cookies
+// across ports) can toss extra copies with narrower paths; junk copies are
+// skipped, and two valid sessions for different users are refused rather than
+// guessed between, so a tossed cookie can neither log the user out nor swap
+// their identity.
+func (s *Server) sessionFromCookies(r *http.Request) (auth.Session, bool) {
+	name := auth.SessionCookieNameFor(s.secureRequest(r))
+	var found auth.Session
+	ok := false
+	for _, c := range r.Cookies() {
+		if c.Name != name {
+			continue
+		}
+		sess, valid := s.deps.SessionMgr.Get(c.Value)
+		if !valid {
+			continue
+		}
+		if ok && sess.UserID != found.UserID {
+			return auth.Session{}, false
+		}
+		if !ok {
+			found, ok = sess, true
+		}
+	}
+	return found, ok
 }
 
 // requireAuth authenticates the session and enforces CSRF on state-changing
@@ -73,20 +95,6 @@ func (s *Server) requireAuth(next http.Handler) http.Handler {
 				writeError(w, s.deps.Logger, plugin.ErrForbidden)
 				return
 			}
-		}
-		next.ServeHTTP(w, r.WithContext(ctx))
-	})
-}
-
-// requireSession authenticates the session without the CSRF-token check. It backs
-// the connection web proxy, where a proxied third-party app cannot carry our
-// token; cross-site forgery is still blocked by the SameSite=Lax session cookie,
-// and the route itself authorizes the connection.
-func (s *Server) requireSession(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx, ok := s.authenticate(w, r)
-		if !ok {
-			return
 		}
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
@@ -114,48 +122,14 @@ func isStateChanging(method string) bool {
 	}
 }
 
+// isTLS, requestHost and clientIP believe Forwarded and X-Forwarded-* only
+// from a trusted peer (a reverse proxy on a loopback or private address).
 func isTLS(r *http.Request) bool {
-	return r.TLS != nil || forwardedProto(r) == "https"
+	return webproxy.ClientProto(r) == "https"
 }
 
 func requestHost(r *http.Request) string {
-	if host := forwardedValue(r.Header.Get("Forwarded"), "host"); host != "" {
-		return host
-	}
-	if host := firstHeaderValue(r.Header.Get("X-Forwarded-Host")); host != "" {
-		return host
-	}
-	return r.Host
-}
-
-func forwardedProto(r *http.Request) string {
-	if proto := forwardedValue(r.Header.Get("Forwarded"), "proto"); proto != "" {
-		return strings.ToLower(proto)
-	}
-	return strings.ToLower(firstHeaderValue(r.Header.Get("X-Forwarded-Proto")))
-}
-
-func firstHeaderValue(value string) string {
-	if value == "" {
-		return ""
-	}
-	value = strings.Split(value, ",")[0]
-	return strings.Trim(strings.TrimSpace(value), `"`)
-}
-
-func forwardedValue(header, key string) string {
-	if header == "" {
-		return ""
-	}
-	part := strings.Split(header, ",")[0]
-	for _, pair := range strings.Split(part, ";") {
-		name, value, ok := strings.Cut(pair, "=")
-		if !ok || strings.ToLower(strings.TrimSpace(name)) != key {
-			continue
-		}
-		return strings.Trim(strings.TrimSpace(value), `"`)
-	}
-	return ""
+	return webproxy.ClientHost(r)
 }
 
 // withRemoteAddr stashes the request source on the context so every audit event
@@ -169,53 +143,11 @@ func (s *Server) withRemoteAddr(next http.Handler) http.Handler {
 }
 
 func clientIP(r *http.Request) string {
-	peer := remoteHost(r.RemoteAddr)
-	if !trustedProxyPeer(peer) {
-		return peer
+	if ip := webproxy.ClientIP(r); ip != "" {
+		return ip
 	}
-	for _, value := range []string{
-		forwardedValue(r.Header.Get("Forwarded"), "for"),
-		firstHeaderValue(r.Header.Get("X-Forwarded-For")),
-		firstHeaderValue(r.Header.Get("X-Real-IP")),
-	} {
-		if ip := forwardedIP(value); ip != "" {
-			return ip
-		}
-	}
-	return peer
-}
-
-func remoteHost(remoteAddr string) string {
-	if host, _, err := net.SplitHostPort(remoteAddr); err == nil {
+	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
 		return host
 	}
-	return remoteAddr
-}
-
-func trustedProxyPeer(host string) bool {
-	addr, err := netip.ParseAddr(host)
-	if err != nil {
-		return false
-	}
-	return addr.IsLoopback() || addr.IsPrivate() || addr.IsLinkLocalUnicast()
-}
-
-func forwardedIP(value string) string {
-	value = strings.Trim(strings.TrimSpace(value), `"`)
-	if value == "" || strings.EqualFold(value, "unknown") {
-		return ""
-	}
-	if strings.HasPrefix(value, "[") {
-		if end := strings.IndexByte(value, ']'); end > 0 {
-			value = value[1:end]
-		}
-	} else if host, _, err := net.SplitHostPort(value); err == nil {
-		value = host
-	}
-	value = strings.Trim(value, "[]")
-	addr, err := netip.ParseAddr(value)
-	if err != nil {
-		return ""
-	}
-	return addr.String()
+	return r.RemoteAddr
 }

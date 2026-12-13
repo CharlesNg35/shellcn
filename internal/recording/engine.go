@@ -38,18 +38,25 @@ type Options struct {
 	DefaultRetentionDays int
 	BufferEvents         int
 	Now                  func() time.Time
+	// CaptureGrace bounds how long a forced browser-captured desktop stream
+	// may run without recording uploads before it is closed.
+	CaptureGrace time.Duration
+	// MaxChunkedBytes caps the total size of one uploaded desktop recording.
+	MaxChunkedBytes int64
 }
 
 // Engine decides whether a stream is recorded and owns recording lifecycle.
 type Engine struct {
-	store     store.RecordingStore
-	blobs     BlobStore
-	audit     audit.Sink
-	metrics   Metrics
-	now       func() time.Time
-	bufEvents int
-	retention int
-	factories map[plugin.RecordingFormat]RecorderFactory
+	store        store.RecordingStore
+	blobs        BlobStore
+	audit        audit.Sink
+	metrics      Metrics
+	now          func() time.Time
+	bufEvents    int
+	retention    int
+	captureGrace time.Duration
+	maxChunked   int64
+	factories    map[plugin.RecordingFormat]RecorderFactory
 
 	mu      sync.Mutex
 	active  map[string]*recSession // streamed (tap) recordings, keyed by StreamKey
@@ -59,16 +66,18 @@ type Engine struct {
 // NewEngine builds an Engine. Register a RecorderFactory per format before use.
 func NewEngine(opts Options) *Engine {
 	e := &Engine{
-		store:     opts.Store,
-		blobs:     opts.Blobs,
-		audit:     opts.Audit,
-		metrics:   opts.Metrics,
-		now:       opts.Now,
-		bufEvents: opts.BufferEvents,
-		retention: opts.DefaultRetentionDays,
-		factories: map[plugin.RecordingFormat]RecorderFactory{},
-		active:    map[string]*recSession{},
-		chunked:   map[string]*chunkedRec{},
+		store:        opts.Store,
+		blobs:        opts.Blobs,
+		audit:        opts.Audit,
+		metrics:      opts.Metrics,
+		now:          opts.Now,
+		bufEvents:    opts.BufferEvents,
+		retention:    opts.DefaultRetentionDays,
+		captureGrace: opts.CaptureGrace,
+		maxChunked:   opts.MaxChunkedBytes,
+		factories:    map[plugin.RecordingFormat]RecorderFactory{},
+		active:       map[string]*recSession{},
+		chunked:      map[string]*chunkedRec{},
 	}
 	if e.now == nil {
 		e.now = time.Now
@@ -79,8 +88,14 @@ func NewEngine(opts Options) *Engine {
 	if e.audit == nil {
 		e.audit = audit.Noop{}
 	}
+	if e.captureGrace <= 0 {
+		e.captureGrace = defaultCaptureGrace
+	}
 	if e.bufEvents <= 0 {
 		e.bufEvents = defaultBufferEvents
+	}
+	if e.maxChunked <= 0 {
+		e.maxChunked = DefaultMaxChunkedBytes
 	}
 	return e
 }
@@ -178,6 +193,10 @@ func (p *Pending) Attach(client plugin.ClientStream) plugin.ClientStream {
 	p.engine.mu.Lock()
 	p.engine.active[p.sess.key] = p.sess
 	p.engine.mu.Unlock()
+	if p.sess.needsClientCapture() {
+		p.sess.stopEnforce = make(chan struct{})
+		go p.engine.enforceClientCapture(p.sess, client, p.sess.stopEnforce)
+	}
 	return t
 }
 
@@ -189,6 +208,10 @@ func (p *Pending) Finish() {
 	p.engine.mu.Lock()
 	delete(p.engine.active, p.sess.key)
 	p.engine.mu.Unlock()
+	if p.sess.stopEnforce != nil {
+		close(p.sess.stopEnforce)
+		p.sess.stopEnforce = nil
+	}
 	p.sess.finish(models.RecordingFinalized)
 }
 

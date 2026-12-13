@@ -38,7 +38,7 @@ func (s *Session) openVMConsole(ctx context.Context, node, vmid string) (plugin.
 	}
 	connCtx, cancel := context.WithCancel(context.Background())
 	conn := websocket.NetConn(connCtx, c, websocket.MessageBinary)
-	serverInit, err := rfb.DialVNC(conn, vnc.Ticket)
+	serverInit, err := rfb.DialVNC(ctx, conn, vnc.Ticket)
 	if err != nil {
 		cancel()
 		_ = conn.Close()

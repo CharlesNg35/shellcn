@@ -1,0 +1,227 @@
+package rdp
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"sync"
+	"time"
+
+	"github.com/x90skysn3k/grdp/core"
+	"github.com/x90skysn3k/grdp/glog"
+	"github.com/x90skysn3k/grdp/protocol/nla"
+	"github.com/x90skysn3k/grdp/protocol/pdu"
+	"github.com/x90skysn3k/grdp/protocol/sec"
+	"github.com/x90skysn3k/grdp/protocol/t125"
+	"github.com/x90skysn3k/grdp/protocol/tpkt"
+	"github.com/x90skysn3k/grdp/protocol/x224"
+
+	"github.com/charlesng35/shellcn/sdk/plugin"
+)
+
+const defaultLoginTimeout = 20 * time.Second
+
+var initGlog sync.Once
+
+// silenceGlog configures grdp's package-global logger once; grdp's own client
+// reassigns it on every connection, which races between concurrent sessions.
+func silenceGlog() {
+	initGlog.Do(func() {
+		glog.SetLogger(log.New(io.Discard, "", 0))
+		glog.SetLevel(glog.NONE)
+	})
+}
+
+type dialer func(ctx context.Context, network, addr string) (net.Conn, error)
+
+var defaultDial dialer = (&net.Dialer{}).DialContext
+
+type rdpOptions struct {
+	addr     string
+	domain   string
+	user     string
+	password string
+	width    int
+	height   int
+	tls      tlsPolicy
+	dial     dialer
+	timeout  time.Duration
+	viewOnly bool
+}
+
+// rdpHandlers receive grdp's asynchronous session events. They are registered
+// before the connection starts so no early update or error is lost.
+type rdpHandlers struct {
+	bitmap func([]pdu.BitmapData)
+	closed func(error)
+}
+
+// rdpClient is a session built from grdp's protocol layers. Owning the stack
+// (rather than grdp's Client) gives access to the PDU layer for full keyboard
+// and wheel input, lets ShellCN verify the server certificate, and reports
+// login success only once the server activates the session.
+type rdpClient struct {
+	sock  *core.SocketLayer
+	tpkt  *tpkt.TPKT
+	pdu   *pdu.Client
+	guard *certGuard
+
+	inputMu   sync.Mutex
+	closeOnce sync.Once
+}
+
+// dialRDP connects and waits until the server activates the session, the
+// login fails, or the timeout elapses. ctx must outlive the session: grdp's
+// read loop stops when it is cancelled.
+func dialRDP(ctx context.Context, o rdpOptions, h rdpHandlers) (*rdpClient, error) {
+	silenceGlog()
+	if o.dial == nil {
+		o.dial = defaultDial
+	}
+	if o.timeout <= 0 {
+		o.timeout = defaultLoginTimeout
+	}
+	dialCtx, cancelDial := context.WithTimeout(ctx, o.timeout)
+	conn, err := o.dial(dialCtx, "tcp", o.addr)
+	cancelDial()
+	if err != nil {
+		return nil, fmt.Errorf("%w: dial rdp host: %v", plugin.ErrUnavailable, err)
+	}
+	host, _, _ := net.SplitHostPort(o.addr)
+	c := &rdpClient{guard: newCertGuard(conn, o.tls.verifier(host))}
+	_ = conn.SetDeadline(time.Now().Add(o.timeout))
+
+	c.sock = core.NewSocketLayer(c.guard)
+	c.tpkt = tpkt.New(c.sock, nla.NewNTLMv2(o.domain, o.user, o.password))
+	x := x224.New(c.tpkt)
+	mcs := t125.NewMCSClient(x)
+	secLayer := sec.NewClient(mcs)
+	c.pdu = pdu.NewClient(secLayer)
+
+	mcs.SetClientDesktop(uint16(o.width), uint16(o.height))
+	secLayer.SetUser(o.user)
+	secLayer.SetPwd(o.password)
+	secLayer.SetDomain(o.domain)
+	c.tpkt.SetFastPathListener(secLayer)
+	secLayer.SetFastPathListener(c.pdu)
+
+	result := make(chan error, 1)
+	report := func(err error) {
+		select {
+		case result <- err:
+		default:
+		}
+	}
+	var ready sync.Once
+	var isReady bool
+	var readyMu sync.Mutex
+	c.pdu.On("ready", func() {
+		ready.Do(func() {
+			readyMu.Lock()
+			isReady = true
+			readyMu.Unlock()
+			report(nil)
+		})
+	})
+	c.pdu.On("error", func(e error) {
+		readyMu.Lock()
+		established := isReady
+		readyMu.Unlock()
+		if !established {
+			report(c.classify(e))
+			return
+		}
+		if h.closed != nil {
+			h.closed(e)
+		}
+	})
+	c.pdu.On("close", func() {
+		readyMu.Lock()
+		established := isReady
+		readyMu.Unlock()
+		if !established {
+			report(fmt.Errorf("%w: rdp server closed the connection during login", plugin.ErrUnauthorized))
+			return
+		}
+		if h.closed != nil {
+			h.closed(io.EOF)
+		}
+	})
+	if h.bitmap != nil {
+		c.pdu.On("bitmap", h.bitmap)
+	}
+	if o.tls.mode != tlsModeInsecure {
+		// Standard RDP security cannot be verified, so it is only allowed when
+		// certificate verification is explicitly off.
+		x.SetRequestedProtocol(x224.PROTOCOL_SSL | x224.PROTOCOL_HYBRID)
+		x.On("connect", func(proto uint32) {
+			if proto == x224.PROTOCOL_RDP {
+				report(fmt.Errorf("%w: rdp server does not support TLS; set certificate verification to \"Do not verify\" to connect with legacy RDP security", plugin.ErrUnavailable))
+				c.Close()
+			}
+		})
+	}
+
+	if err := x.Connect(ctx); err != nil {
+		c.Close()
+		return nil, c.classify(err)
+	}
+	timer := time.NewTimer(o.timeout)
+	defer timer.Stop()
+	select {
+	case err := <-result:
+		if err != nil {
+			c.Close()
+			return nil, err
+		}
+	case <-timer.C:
+		c.Close()
+		return nil, fmt.Errorf("%w: rdp login timed out after %s", plugin.ErrUnavailable, o.timeout)
+	case <-ctx.Done():
+		c.Close()
+		return nil, ctx.Err()
+	}
+	_ = c.sock.SetDeadline(time.Time{})
+	return c, nil
+}
+
+// classify maps a grdp failure to the plugin error taxonomy, preferring the
+// certificate verdict when the guard rejected the server.
+func (c *rdpClient) classify(err error) error {
+	if gerr := c.guard.Err(); gerr != nil {
+		return gerr
+	}
+	var rerr *core.RDPError
+	if errors.As(err, &rerr) {
+		switch rerr.Kind {
+		case core.ErrKindAuth:
+			return fmt.Errorf("%w: the RDP server rejected the username or password", plugin.ErrUnauthorized)
+		case core.ErrKindTimeout:
+			return fmt.Errorf("%w: rdp login timed out: %v", plugin.ErrUnavailable, err)
+		}
+	}
+	var nerr net.Error
+	if errors.As(err, &nerr) && nerr.Timeout() {
+		return fmt.Errorf("%w: rdp login timed out: %v", plugin.ErrUnavailable, err)
+	}
+	return fmt.Errorf("%w: rdp connection failed: %v", plugin.ErrUnavailable, err)
+}
+
+func (c *rdpClient) send(kind uint16, events ...pdu.InputEventsInterface) {
+	c.inputMu.Lock()
+	defer c.inputMu.Unlock()
+	c.pdu.SendInputEvents(kind, events)
+}
+
+func (c *rdpClient) Close() {
+	c.closeOnce.Do(func() {
+		if c.tpkt != nil {
+			_ = c.tpkt.Close()
+		} else if c.guard != nil {
+			_ = c.guard.Close()
+		}
+	})
+}

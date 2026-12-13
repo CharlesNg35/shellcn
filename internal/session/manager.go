@@ -45,6 +45,7 @@ type Snapshot struct {
 	UserID          string
 	State           State
 	Reason          string
+	Trust           *plugin.TrustChallenge
 	Channels        int
 	Streams         int
 	LastUsed        time.Time
@@ -101,6 +102,7 @@ type entry struct {
 	created         time.Time
 	lastHealthCheck time.Time
 	reason          string
+	trust           *plugin.TrustChallenge
 	closed          bool
 	lease           livelease.Lease
 }
@@ -174,7 +176,7 @@ func (m *Manager) Acquire(ctx context.Context, key Key, userID string, connect C
 		if err != nil {
 			e.lastUsed = now
 			e.lastHealthCheck = now
-			e.reason = err.Error()
+			e.setFailureLocked(err)
 			snap := e.snapshotLocked(StateError)
 			e.closed = true
 			lease := e.lease
@@ -190,7 +192,7 @@ func (m *Manager) Acquire(ctx context.Context, key Key, userID string, connect C
 			_ = sess.Close()
 			e.lastUsed = now
 			e.lastHealthCheck = now
-			e.reason = err.Error()
+			e.setFailureLocked(err)
 			snap := e.snapshotLocked(StateError)
 			e.closed = true
 			lease := e.lease
@@ -205,6 +207,7 @@ func (m *Manager) Acquire(ctx context.Context, key Key, userID string, connect C
 		e.sess = sess
 		e.lastHealthCheck = now
 		e.reason = ""
+		e.trust = nil
 	}
 	e.lastUsed = m.now()
 	e.mu.Unlock()
@@ -232,6 +235,18 @@ func (m *Manager) Status(key Key) (Snapshot, bool) {
 	return e.snapshot(), true
 }
 
+// setFailureLocked records why the session failed, keeping any server
+// identity the user may choose to trust.
+func (e *entry) setFailureLocked(err error) {
+	e.reason = err.Error()
+	e.trust = nil
+	var untrusted *plugin.UntrustedError
+	if errors.As(err, &untrusted) {
+		challenge := untrusted.Challenge
+		e.trust = &challenge
+	}
+}
+
 func (e *entry) snapshot() Snapshot {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -248,7 +263,7 @@ func (e *entry) snapshotLocked(force State) Snapshot {
 		state = StateConnecting
 	}
 	return Snapshot{
-		Key: e.key, UserID: e.userID, State: state, Reason: e.reason,
+		Key: e.key, UserID: e.userID, State: state, Reason: e.reason, Trust: e.trust,
 		Channels: e.channels, Streams: e.streams,
 		LastUsed: e.lastUsed, CreatedAt: e.created, LastHealthCheck: e.lastHealthCheck,
 	}
@@ -436,6 +451,7 @@ func (m *Manager) sweep() {
 		if !e.closed {
 			e.lastHealthCheck = checkedAt
 			e.reason = ""
+			e.trust = nil
 		}
 		e.mu.Unlock()
 	}
@@ -457,7 +473,7 @@ func (m *Manager) failEntry(e *entry, err error, checkedAt time.Time) {
 	}
 	e.lastUsed = checkedAt
 	e.lastHealthCheck = checkedAt
-	e.reason = err.Error()
+	e.setFailureLocked(err)
 	snap := e.snapshotLocked(StateError)
 	e.closed = true
 	sess := e.sess

@@ -50,6 +50,14 @@ func configSchema(protocol string) plugin.Schema {
 				Kind: CredentialRDPPassword, Protocols: []string{protocol},
 			}, VisibleWhen: &plugin.Condition{AllOf: []plugin.Rule{{Field: "auth", Op: plugin.OpEq, Value: "credential"}}}},
 		}},
+		{Name: "Security", Fields: []plugin.Field{
+			{Key: fieldTLSMode, Label: "Server certificate", Type: plugin.FieldSelect, Required: true, Default: tlsModePinned, Options: []plugin.Option{
+				{Label: "Pin fingerprint (trust on first use)", Value: tlsModePinned},
+				{Label: "Verify with system certificate authorities", Value: tlsModeCA},
+				{Label: "Do not verify (unsafe)", Value: tlsModeInsecure},
+			}, Help: "Pinning shows the certificate fingerprint on first connect and asks you to trust it; later connections fail if it changes. Without verification anyone on the network path can intercept the password."},
+			{Key: fieldTLSFingerprint, Label: "Pinned certificate fingerprint", Type: plugin.FieldText, Placeholder: "SHA256:AB:CD:...", Help: "Leave empty to review and trust the fingerprint on first connect.", VisibleWhen: &plugin.Condition{AllOf: []plugin.Rule{{Field: fieldTLSMode, Op: plugin.OpEq, Value: tlsModePinned}}}},
+		}},
 		{Name: "Display", Fields: []plugin.Field{
 			{Key: "resolution", Label: "Desktop size", Type: plugin.FieldSelect, Default: "1280x800", Help: "Initial remote desktop size. The browser scales this fixed session to fit the panel.", Options: []plugin.Option{
 				{Label: "1280 x 800", Value: "1280x800"},
@@ -60,6 +68,7 @@ func configSchema(protocol string) plugin.Schema {
 				{Label: "1366 x 768", Value: "1366x768"},
 				{Label: "1024 x 768", Value: "1024x768"},
 			}},
+			{Key: "view_only", Label: "View only", Type: plugin.FieldToggle, Default: false, Help: "The gateway drops keyboard, mouse, clipboard and resize input, so nobody can act on this desktop through ShellCN."},
 		}},
 	}}
 }
@@ -72,6 +81,8 @@ type connectOptions struct {
 	Password string
 	Width    int
 	Height   int
+	TLS      tlsPolicy
+	ViewOnly bool
 }
 
 // parseResolution turns "1920x1080" into width/height, falling back to the
@@ -104,6 +115,10 @@ func parseConnectOptions(cfg plugin.ConnectConfig) (connectOptions, error) {
 		return connectOptions{}, fmt.Errorf("%w: unsupported authentication method", plugin.ErrInvalidInput)
 	}
 	w, h := parseResolution(cfg.String("resolution"))
+	policy, err := parseTLSPolicy(cfg.String(fieldTLSMode), strings.TrimSpace(cfg.String(fieldTLSFingerprint)))
+	if err != nil {
+		return connectOptions{}, err
+	}
 	opts := connectOptions{
 		Host:     strings.TrimSpace(cfg.String("host")),
 		Port:     port,
@@ -112,6 +127,8 @@ func parseConnectOptions(cfg plugin.ConnectConfig) (connectOptions, error) {
 		Password: cfg.String("password"),
 		Width:    w,
 		Height:   h,
+		TLS:      policy,
+		ViewOnly: cfg.Bool("view_only"),
 	}
 	if auth == "credential" {
 		if secret := cfg.CredentialValueFor(plugin.CredentialRefField, "password"); secret != "" {
@@ -144,15 +161,19 @@ func connect(cfg plugin.ConnectConfig) (plugin.Session, error) {
 	if err != nil {
 		return nil, err
 	}
-	user := opts.User
-	if opts.Domain != "" {
-		user = opts.Domain + "\\" + opts.User
+	var dial dialer
+	if cfg.Net != nil {
+		dial = cfg.Net.DialContext
 	}
-	return &Session{
+	return &Session{opts: rdpOptions{
 		addr:     net.JoinHostPort(opts.Host, strconv.Itoa(opts.Port)),
-		user:     user,
+		domain:   opts.Domain,
+		user:     opts.User,
 		password: opts.Password,
 		width:    opts.Width,
 		height:   opts.Height,
-	}, nil
+		tls:      opts.TLS,
+		dial:     dial,
+		viewOnly: opts.ViewOnly,
+	}}, nil
 }

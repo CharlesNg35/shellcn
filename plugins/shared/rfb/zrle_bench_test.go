@@ -1,44 +1,9 @@
 package rfb
 
 import (
-	"encoding/binary"
-	"io"
 	"math/rand/v2"
-	"net"
 	"testing"
 )
-
-func zrlePipe(t *testing.T) (net.Conn, net.Conn) {
-	t.Helper()
-	srv, cli := net.Pipe()
-	t.Cleanup(func() { _ = srv.Close(); _ = cli.Close() })
-	return srv, cli
-}
-
-func zrleHandshake(t *testing.T, c net.Conn) {
-	t.Helper()
-	steps := []func() error{
-		func() error { _, err := io.ReadFull(c, make([]byte, 12)); return err },
-		func() error { _, err := c.Write([]byte(protocolVersion)); return err },
-		func() error { _, err := io.ReadFull(c, make([]byte, 2)); return err },
-		func() error { _, err := c.Write([]byte{secNone}); return err },
-		func() error { _, err := io.ReadFull(c, make([]byte, 4)); return err },
-		func() error { _, err := c.Write([]byte{1}); return err },
-	}
-	for _, step := range steps {
-		if err := step(); err != nil {
-			t.Fatalf("client handshake: %v", err)
-		}
-	}
-}
-
-func zrleSetEncodings(encs ...int32) []byte {
-	b := []byte{msgSetEncodings, 0, 0, byte(len(encs))}
-	for _, e := range encs {
-		b = binary.BigEndian.AppendUint32(b, uint32(e))
-	}
-	return b
-}
 
 // desktopFrame approximates a 1080p desktop: a flat background, a title bar,
 // a terminal of anti-aliased text, a gradient panel and a noisy video region.

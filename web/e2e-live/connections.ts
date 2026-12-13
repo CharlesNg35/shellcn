@@ -119,11 +119,41 @@ export const connectionSpecs = {
   },
   rdp: {
     plugin: "rdp",
+    fields: (m) => ({
+      host: t.rdp.host,
+      port: t.rdp.port,
+      username: t.rdp.user,
+      password: t.rdp.password,
+      tls_verification: option(m, "tls_verification", "insecure"),
+    }),
+  },
+  rdpPinned: {
+    plugin: "rdp",
     fields: () => ({
       host: t.rdp.host,
       port: t.rdp.port,
       username: t.rdp.user,
       password: t.rdp.password,
+    }),
+  },
+  rdpNla: {
+    plugin: "rdp",
+    fields: (m) => ({
+      host: t.rdpNla.host,
+      port: t.rdpNla.port,
+      username: t.rdpNla.user,
+      password: t.rdpNla.password,
+      tls_verification: option(m, "tls_verification", "insecure"),
+    }),
+  },
+  rdpNlaWrongPassword: {
+    plugin: "rdp",
+    fields: (m) => ({
+      host: t.rdpNla.host,
+      port: t.rdpNla.port,
+      username: t.rdpNla.user,
+      password: "not-the-password",
+      tls_verification: option(m, "tls_verification", "insecure"),
     }),
   },
   kubernetes: {

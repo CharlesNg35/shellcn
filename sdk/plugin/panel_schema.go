@@ -305,8 +305,8 @@ func PanelConfigSchemas() PanelConfigSchemaMap {
 			Properties: props(
 				prop("resize", boolProp()),
 				prop("clipboard", boolProp()),
-				prop("audio", boolProp()),
 				prop("repeaterID", stringProp()),
+				prop("viewOnlyField", stringProp()),
 			),
 		},
 		PanelObjectDetail: {
@@ -387,7 +387,7 @@ func PanelConfigSchemas() PanelConfigSchemaMap {
 			Type: "object",
 			Properties: props(
 				prop("path", stringProp()),
-				prop("capabilities", array(enum("clipboard", "downloads", "fullscreen", "popups", "same_origin"))),
+				prop("capabilities", array(enum("clipboard", "downloads", "fullscreen", "popups"))),
 				prop("openExternal", boolProp()),
 				prop("inlineToolbar", boolProp()),
 				prop("ariaLabel", stringProp()),

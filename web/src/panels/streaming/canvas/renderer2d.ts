@@ -37,6 +37,9 @@ export interface CanvasRendererSize {
 
 const MAX_PATH_CACHE = 256;
 const MAX_TEXT_WRAP_CACHE = 256;
+const MAX_IMAGE_CACHE = 128;
+const MAX_RESOURCES = 512;
+const MAX_SNAPSHOT_KEYS = 64;
 
 export class Canvas2DRenderer {
   private canvas: HTMLCanvasElement | null = null;
@@ -61,6 +64,22 @@ export class Canvas2DRenderer {
 
   constructor(emit: EmitEvent) {
     this.emit = emit;
+  }
+
+  dispose(): void {
+    for (const image of this.imageCache.values()) {
+      image.onload = null;
+      image.onerror = null;
+    }
+    this.imageCache.clear();
+    this.resources.clear();
+    this.snapshotTimes.clear();
+    this.pathCache.clear();
+    this.textWrapCache.clear();
+    this.regions = [];
+    this.lastFrame = null;
+    this.canvas = null;
+    this.ctx = null;
   }
 
   attach(canvas: HTMLCanvasElement): void {
@@ -436,7 +455,7 @@ export class Canvas2DRenderer {
     }
     for (const stop of command.stops ?? [])
       gradient.addColorStop(clamp(stop.offset, 0, 1), stop.color);
-    this.resources.set(command.id, gradient);
+    remember(this.resources, command.id, gradient, MAX_RESOURCES);
   }
 
   private definePattern(
@@ -450,7 +469,7 @@ export class Canvas2DRenderer {
     );
     if (!image?.complete) return;
     const pattern = ctx.createPattern(image, command.repetition || "repeat");
-    if (pattern) this.resources.set(command.id, pattern);
+    if (pattern) remember(this.resources, command.id, pattern, MAX_RESOURCES);
   }
 
   private clip(command: Extract<CanvasCommand, { type: "clip" }>): void {
@@ -786,7 +805,7 @@ export class Canvas2DRenderer {
     const now = performance.now();
     const last = this.snapshotTimes.get(key);
     if (last !== undefined && now - last < minInterval) return;
-    this.snapshotTimes.set(key, now);
+    remember(this.snapshotTimes, key, now, MAX_SNAPSHOT_KEYS);
     const mime = command.mime || "image/png";
     this.emit({
       type: "snapshot",
@@ -876,7 +895,7 @@ export class Canvas2DRenderer {
       image.onload = onload;
       image.onerror = () => this.imageCache.delete(src);
       image.src = src;
-      this.imageCache.set(src, image);
+      remember(this.imageCache, src, image, MAX_IMAGE_CACHE);
     }
     return image;
   }
@@ -889,7 +908,16 @@ export class Canvas2DRenderer {
   private isPointInPath(d: string, point: CanvasPoint): boolean {
     if (!this.ctx) return false;
     const path = this.pathFromData(d);
-    return path ? this.ctx.isPointInPath(path, point.x, point.y) : false;
+    if (!path) return false;
+    // Regions are in canvas units, so test against the untransformed path
+    // rather than whatever HiDPI scale the last paint left on the context.
+    this.ctx.save();
+    this.ctx.setTransform(1, 0, 0, 1, 0, 0);
+    try {
+      return this.ctx.isPointInPath(path, point.x, point.y);
+    } finally {
+      this.ctx.restore();
+    }
   }
 
   private pathFromData(d: string): Path2D | undefined {

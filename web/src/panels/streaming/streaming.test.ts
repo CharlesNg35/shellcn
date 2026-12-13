@@ -688,6 +688,98 @@ describe("streaming stub panels", () => {
     w.unmount();
   });
 
+  it("drops a pending canvas pointer move when the panel unmounts", async () => {
+    const rafCallbacks: FrameRequestCallback[] = [];
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+      rafCallbacks.push(callback);
+      return rafCallbacks.length;
+    });
+    vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => {});
+    const w = mount(CanvasPanel, {
+      props: {
+        ...props,
+        config: {
+          width: 100,
+          height: 100,
+          scaleMode: "scroll",
+          interactive: true,
+          pointer: true,
+        },
+      },
+      global: { plugins: [pinia] },
+    });
+    await flushPromises();
+    const socket = streamSockets()[0];
+    socket.emit("open");
+    socket.emit("message", {
+      data: JSON.stringify({
+        commands: [{ type: "clear", color: "#000" }],
+        regions: [{ id: "card", x: 0, y: 0, width: 800, height: 450 }],
+      }),
+    });
+    await nextTick();
+
+    const canvas = w.get('[data-test="canvas-panel-canvas"]');
+    vi.spyOn(canvas.element, "getBoundingClientRect").mockReturnValue({
+      left: 0,
+      top: 0,
+      width: 100,
+      height: 100,
+      right: 100,
+      bottom: 100,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    } as DOMRect);
+    for (const x of [10, 20, 30])
+      canvas.element.dispatchEvent(
+        new MouseEvent("pointermove", {
+          clientX: x,
+          clientY: x,
+          buttons: 1,
+          bubbles: true,
+        }),
+      );
+
+    expect(rafCallbacks).toHaveLength(1);
+    w.unmount();
+    rafCallbacks[0]?.(0);
+    expect(
+      socket.sent.filter((msg) => msg.includes('"pointermove"')),
+    ).toHaveLength(0);
+  });
+
+  it("sends one canvas resize event per burst of layout changes", async () => {
+    const observers: ResizeObserverCallback[] = [];
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(cb: ResizeObserverCallback) {
+          observers.push(cb);
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    const w = mount(CanvasPanel, {
+      props: { ...props, config: { interactive: true } },
+      global: { plugins: [pinia] },
+    });
+    await flushPromises();
+    const socket = streamSockets()[0];
+    socket.emit("open");
+    await flushPromises();
+    vi.useFakeTimers();
+    const before = socket.sent.filter((m) => m.includes('"type":"resize"'));
+    for (let i = 0; i < 5; i++) observers[0]?.([], {} as ResizeObserver);
+    vi.advanceTimersByTime(500);
+    const after = socket.sent.filter((m) => m.includes('"type":"resize"'));
+    expect(after.length - before.length).toBe(1);
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    w.unmount();
+  });
+
   it("treats non-interactive canvas panels as visualizations", async () => {
     const w = mount(CanvasPanel, {
       props: {

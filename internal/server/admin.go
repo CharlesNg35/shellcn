@@ -423,11 +423,11 @@ func (s *Server) handleAcceptInvitation(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) inviteAcceptURL(r *http.Request) string {
-	scheme := "http"
-	if isTLS(r) {
-		scheme = "https"
+	host := r.Host
+	if u := s.deps.PublicURL; u != nil {
+		host = u.Host
 	}
-	return scheme + "://" + r.Host + "/invite/"
+	return s.publicScheme(r, "https", "http") + "://" + host + "/invite/"
 }
 
 func errForbidden(msg string) error {

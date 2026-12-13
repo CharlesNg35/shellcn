@@ -1,6 +1,7 @@
 #!/bin/sh
 set -eu
 export DISPLAY=:0
+rm -f /tmp/.X0-lock /tmp/.X11-unix/X0
 Xvfb :0 -screen 0 1280x800x24 -nolisten tcp &
 until [ -e /tmp/.X11-unix/X0 ]; do sleep 0.2; done
 twm &

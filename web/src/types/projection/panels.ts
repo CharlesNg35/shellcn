@@ -316,8 +316,9 @@ export interface HTTPClientConfig {
 export interface RemoteDesktopPanelConfig {
   resize?: boolean;
   clipboard?: boolean;
-  audio?: boolean;
   repeaterID?: string;
+  // Boolean connection config field that makes the gateway drop all input.
+  viewOnlyField?: string;
 }
 
 export interface ObjectDetailField {
@@ -506,7 +507,6 @@ export const WebProxyCapability = {
   Downloads: "downloads",
   Fullscreen: "fullscreen",
   Popups: "popups",
-  SameOrigin: "same_origin",
 } as const;
 export type WebProxyCapability =
   (typeof WebProxyCapability)[keyof typeof WebProxyCapability];

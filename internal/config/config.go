@@ -21,6 +21,7 @@ import (
 
 type Config struct {
 	Server     ServerConfig     `mapstructure:"server"`
+	Proxy      ProxyConfig      `mapstructure:"proxy"`
 	Auth       AuthConfig       `mapstructure:"auth"`
 	Bootstrap  BootstrapConfig  `mapstructure:"bootstrap"`
 	Database   DatabaseConfig   `mapstructure:"database"`
@@ -47,6 +48,14 @@ type ServerConfig struct {
 	LogFile string `mapstructure:"log_file"`
 	// AccessLog logs one line per API request. On by default.
 	AccessLog bool `mapstructure:"access_log"`
+	// TrustedProxies are the addresses or CIDRs whose Forwarded and
+	// X-Forwarded-* headers are believed. Empty means loopback, private and
+	// link-local networks.
+	TrustedProxies []string `mapstructure:"trusted_proxies"`
+	// PublicURL, such as https://shellcn.example.com, is the scheme and host
+	// browsers use. When set it decides cookie security and the links ShellCN
+	// generates, whatever the request says.
+	PublicURL string `mapstructure:"public_url"`
 }
 
 type AuthConfig struct {
@@ -149,6 +158,7 @@ type RecordingsConfig struct {
 	RetentionDays   int    `mapstructure:"retention_days"`   // 0 = disabled (keep forever)
 	CleanupInterval string `mapstructure:"cleanup_interval"` // how often to sweep expired recordings
 	MaxChunkBytes   int64  `mapstructure:"max_chunk_bytes"`  // per-chunk cap for desktop uploads
+	MaxBytes        int64  `mapstructure:"max_bytes"`        // total cap for one desktop upload
 }
 
 // RetentionEnabled reports whether expiry/cleanup is active.
@@ -214,6 +224,15 @@ func Load(paths ...string) (*Config, error) {
 	if err := v.Unmarshal(&cfg); err != nil {
 		return nil, fmt.Errorf("config: unmarshal: %w", err)
 	}
+	if _, err := cfg.Proxy.ParsedOrigin(); err != nil {
+		return nil, err
+	}
+	if _, err := cfg.Server.ParsedTrustedProxies(); err != nil {
+		return nil, err
+	}
+	if _, err := cfg.Server.ParsedPublicURL(); err != nil {
+		return nil, err
+	}
 	return &cfg, nil
 }
 
@@ -222,6 +241,10 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("server.log_level", "info")
 	v.SetDefault("server.log_file", "")
 	v.SetDefault("server.access_log", false)
+	v.SetDefault("server.trusted_proxies", []string{})
+	v.SetDefault("server.public_url", "")
+	v.SetDefault("proxy.origin", "")
+	v.SetDefault("proxy.addr", "")
 	v.SetDefault("auth.session_ttl", "24h")
 	v.SetDefault("auth.jwt_secret", "")
 	v.SetDefault("bootstrap.admin_username", "admin")
@@ -240,6 +263,7 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("recordings.retention_days", 0) // disabled: keep recordings forever
 	v.SetDefault("recordings.cleanup_interval", "1h")
 	v.SetDefault("recordings.max_chunk_bytes", 8<<20)
+	v.SetDefault("recordings.max_bytes", 4<<30)
 	v.SetDefault("plugins.dir", "plugins.d")
 	v.SetDefault("plugins.market.enabled", true)
 	v.SetDefault("plugins.market.indexes", []string{

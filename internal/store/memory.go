@@ -1388,6 +1388,7 @@ func (s *memRecordingStore) Update(_ context.Context, r *models.Recording) error
 	prev.StorageKey = r.StorageKey
 	prev.Error = r.Error
 	prev.ExpiresAt = r.ExpiresAt
+	prev.Truncated = r.Truncated
 	prev.UpdatedAt = time.Now()
 	s.m[r.ID] = prev
 	return nil

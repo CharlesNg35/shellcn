@@ -53,7 +53,7 @@ func TestSPAHandlerServesRealAssets(t *testing.T) {
 	}
 }
 
-func TestSPAHandlerRedirectsEscapedWebProxyNavigation(t *testing.T) {
+func TestProxyFallbackRedirectsEscapedNavigation(t *testing.T) {
 	s := &Server{deps: Deps{StaticFS: fstest.MapFS{
 		"index.html": &fstest.MapFile{Data: []byte("spa shell")},
 	}}}
@@ -63,7 +63,7 @@ func TestSPAHandlerRedirectsEscapedWebProxyNavigation(t *testing.T) {
 	req.AddCookie(&http.Cookie{Name: webproxy.PrefixCookieName, Value: url.QueryEscape(prefix)})
 	rec := httptest.NewRecorder()
 
-	s.spaHandler().ServeHTTP(rec, req)
+	http.HandlerFunc(s.proxyFallback).ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusTemporaryRedirect {
 		t.Fatalf("status = %d, want 307", rec.Code)
@@ -74,7 +74,7 @@ func TestSPAHandlerRedirectsEscapedWebProxyNavigation(t *testing.T) {
 	}
 }
 
-func TestSPAHandlerSelectsMatchingWebProxyPrefixFromCookie(t *testing.T) {
+func TestProxyFallbackSelectsMatchingPrefixFromCookie(t *testing.T) {
 	s := &Server{deps: Deps{StaticFS: fstest.MapFS{
 		"index.html": &fstest.MapFile{Data: []byte("spa shell")},
 	}}}
@@ -85,7 +85,7 @@ func TestSPAHandlerSelectsMatchingWebProxyPrefixFromCookie(t *testing.T) {
 	req.AddCookie(&http.Cookie{Name: webproxy.PrefixCookieName, Value: url.QueryEscape(latest + "\n" + prefix)})
 	rec := httptest.NewRecorder()
 
-	s.spaHandler().ServeHTTP(rec, req)
+	http.HandlerFunc(s.proxyFallback).ServeHTTP(rec, req)
 
 	want := prefix + "/admin/company.php?mainmenu=home"
 	if got := rec.Header().Get("Location"); got != want {

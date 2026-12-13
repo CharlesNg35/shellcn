@@ -167,9 +167,8 @@ func (s *Server) handleConnectionProxy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Proxying can reach internal services, so it is privileged.
-	route := plugin.Route{ID: "connection.proxy", Permission: "connection.proxy", Risk: plugin.RiskPrivileged, AuditEvent: "connection.proxy"}
-	res := resolved{user: user, conn: conn, route: route}
-	if err := s.authorize(ctx, user, conn, route); err != nil {
+	res := resolved{user: user, conn: conn, route: proxyRoute}
+	if err := s.authorize(ctx, user, conn, proxyRoute); err != nil {
 		s.auditEvent(ctx, res, models.AuditDenied, err)
 		s.incAuthzFailure(err)
 		writeError(w, s.deps.Logger, err)
@@ -310,6 +309,12 @@ func (s *Server) handleRoute(w http.ResponseWriter, r *http.Request) {
 		(r.Method == http.MethodHead && res.route.Method == plugin.MethodGet)
 	if !methodOK {
 		writeJSON(w, http.StatusMethodNotAllowed, errorEnvelope{Error: "method not allowed"})
+		return
+	}
+	if !sameOriginNavigation(r) && (res.route.Risk == plugin.RiskPrivileged || res.route.Risk == plugin.RiskDestructive) {
+		err := fmt.Errorf("%w: cross-origin request refused", plugin.ErrForbidden)
+		s.auditEvent(r.Context(), res, models.AuditDenied, err)
+		writeError(w, s.deps.Logger, err)
 		return
 	}
 	s.serveHTTP(w, r, res)
@@ -674,7 +679,7 @@ func (s *Server) serveStream(w http.ResponseWriter, r *http.Request, res resolve
 		s.rejectTicket(w, err, func(outcome models.AuditResult, err error) { s.auditEvent(ctx, res, outcome, err) })
 		return
 	}
-	if !auth.CheckWSOrigin(r, s.deps.AllowedOrigins) {
+	if !auth.CheckWSOrigin(r, s.wsAllowedHosts()) {
 		s.auditEvent(ctx, res, models.AuditDenied, plugin.ErrForbidden)
 		writeError(w, s.deps.Logger, plugin.ErrForbidden)
 		return

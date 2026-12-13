@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"mime/multipart"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -40,7 +41,6 @@ import (
 	"github.com/charlesng35/shellcn/internal/transport"
 	shellssh "github.com/charlesng35/shellcn/plugins/ssh"
 	"github.com/charlesng35/shellcn/sdk/plugin"
-	"github.com/charlesng35/shellcn/sdk/plugin/webproxy"
 )
 
 // --- test plugins -----------------------------------------------------------
@@ -390,6 +390,7 @@ type harness struct {
 	pluginSessions *session.Manager
 	sessionMgr     *auth.SessionManager
 	sessions       map[string]auth.Session // userID → platform session
+	proxy          *httptest.Server
 }
 
 func newHarness(t *testing.T, opts ...func(*server.Deps)) *harness {
@@ -450,7 +451,10 @@ func newHarness(t *testing.T, opts ...func(*server.Deps)) *harness {
 		}),
 		ModelRegistry: modelreg.New(modelreg.WithoutRegistryFetch(),
 			modelreg.WithHTTPClient(&http.Client{Transport: stubProviderModels{}})),
+		ProxyAuth: auth.NewProxyAuth(ticketKey, leases, instance),
 	}
+	proxyTS := httptest.NewUnstartedServer(nil)
+	_, deps.ProxyPort, _ = net.SplitHostPort(proxyTS.Listener.Addr().String())
 	for _, o := range opts {
 		o(&deps)
 	}
@@ -458,8 +462,11 @@ func newHarness(t *testing.T, opts ...func(*server.Deps)) *harness {
 
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
+	proxyTS.Config.Handler = srv.ProxyHandler()
+	proxyTS.Start()
+	t.Cleanup(proxyTS.Close)
 
-	h := &harness{ts: ts, srv: srv, store: st, tunnels: tunnels, pluginSessions: sessMgr, sessionMgr: authMgr, sessions: map[string]auth.Session{}}
+	h := &harness{ts: ts, srv: srv, store: st, tunnels: tunnels, pluginSessions: sessMgr, sessionMgr: authMgr, sessions: map[string]auth.Session{}, proxy: proxyTS}
 
 	ctx := context.Background()
 	for _, u := range []struct {
@@ -491,6 +498,9 @@ func (h *harness) do(t *testing.T, method, path, userID string, body io.Reader) 
 	if err != nil {
 		t.Fatal(err)
 	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
 	if userID != "" {
 		sess := h.sessions[userID]
 		req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: sess.ID})
@@ -511,7 +521,8 @@ func (h *harness) doReq(t *testing.T, req *http.Request, userID string) apiResp 
 	t.Helper()
 	if userID != "" {
 		sess := h.sessions[userID]
-		req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: sess.ID})
+		secure := req.Header.Get("X-Forwarded-Proto") == "https"
+		req.AddCookie(&http.Cookie{Name: auth.SessionCookieNameFor(secure), Value: sess.ID})
 		if req.Method != http.MethodGet {
 			req.Header.Set(auth.CSRFHeader, sess.CSRFToken)
 		}
@@ -646,73 +657,6 @@ func TestWrapperOrder(t *testing.T) {
 	}
 	if !found {
 		t.Errorf("expected an allowed audit row for tester.list, got %+v", rows)
-	}
-}
-
-func TestConnectionProxyLazilyAcquiresSession(t *testing.T) {
-	h := newHarness(t)
-
-	resp := h.do(t, http.MethodGet, "/api/connections/c-op/proxy/services/default/app/80/en/login", "op", nil)
-	if resp.Status != http.StatusOK {
-		t.Fatalf("proxy: want 200, got %d (%s)", resp.Status, resp.Body)
-	}
-	if got, want := string(resp.Body), "proxied:/services/default/app/80/en/login"; got != want {
-		t.Fatalf("proxy body = %q, want %q", got, want)
-	}
-
-	snap, ok := h.pluginSessions.Status(session.Key{ConnectionID: "c-op", ActorScope: "op"})
-	if !ok {
-		t.Fatal("proxy request should create a live session")
-	}
-	if snap.State != session.StateConnected {
-		t.Fatalf("proxy session state = %s, want %s", snap.State, session.StateConnected)
-	}
-}
-
-// A proxied third-party app cannot carry our CSRF token, so a state-changing
-// request through the proxy must not be rejected; the cookie + SameSite + route
-// authz still guard it.
-func TestConnectionProxyExemptFromCSRF(t *testing.T) {
-	h := newHarness(t)
-	req, err := http.NewRequest(http.MethodPost, h.ts.URL+"/api/connections/c-op/proxy/services/default/app/8080/api/items", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: h.sessions["op"].ID})
-	resp, err := h.ts.Client().Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	b, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("proxy POST without CSRF: want 200, got %d (%s)", resp.StatusCode, b)
-	}
-}
-
-// A proxy plugin must never see the gateway session or CSRF token: whatever it
-// forwards upstream would hand the workload a replayable ShellCN session.
-func TestConnectionProxyHidesGatewayCredentialsFromPlugin(t *testing.T) {
-	h := newHarness(t)
-	req, err := http.NewRequest(http.MethodGet, h.ts.URL+"/api/connections/c-op/proxy/echo-credentials", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: h.sessions["op"].ID})
-	req.AddCookie(&http.Cookie{Name: "app_sid", Value: "upstream"})
-	req.AddCookie(&http.Cookie{Name: webproxy.PrefixCookieName, Value: "marker"})
-	req.Header.Set(auth.CSRFHeader, h.sessions["op"].CSRFToken)
-	resp, err := h.ts.Client().Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	b, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("want 200, got %d (%s)", resp.StatusCode, b)
-	}
-	if got, want := string(b), "cookie=app_sid=upstream|csrf="; got != want {
-		t.Fatalf("plugin saw %q, want %q", got, want)
 	}
 }
 

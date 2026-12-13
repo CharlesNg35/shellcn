@@ -1,6 +1,6 @@
-import { ref } from "vue";
+import { ref, toValue, type MaybeRefOrGetter } from "vue";
+import { ApiError } from "../api/client";
 import { recordingsApi, type StreamRef } from "../api/recordings";
-import { fixWebmDurationMetadata, webmReplacementChunks } from "./webmDuration";
 
 const MIME = "video/webm";
 const TIMESLICE_MS = 2000;
@@ -120,11 +120,17 @@ function startCursorCompositor(
 }
 
 // useDesktopRecorder captures a remote-desktop canvas to WebM via MediaRecorder
-// and uploads it as ordered chunks. The result is non-authoritative (browser
-// capture), which the server marks accordingly.
-export function useDesktopRecorder(connectionId: string, streamRef: StreamRef) {
+// and streams it as ordered chunks without retaining them; the server seals the
+// WebM duration at finalize. The result is non-authoritative (browser capture).
+export function useDesktopRecorder(
+  connectionId: string,
+  streamRef: MaybeRefOrGetter<StreamRef>,
+) {
   const recording = ref(false);
   const failed = ref(false);
+  // Bytes kept when the server's size cap ended the recording early; null
+  // while the recording is within the cap.
+  const truncatedAt = ref<number | null>(null);
   let recorder: MediaRecorder | null = null;
   let stream: MediaStream | null = null;
   let compositorStop: (() => void) | null = null;
@@ -134,9 +140,19 @@ export function useDesktopRecorder(connectionId: string, streamRef: StreamRef) {
   let stopped: Promise<void> = Promise.resolve();
   let resolveStopped: (() => void) | null = null;
   let uploadFailed = false;
+  let capped = false;
+  let uploadedBytes = 0;
   let keepalive = false;
-  let chunks: Blob[] = [];
-  let startedAt = 0;
+
+  // The server refuses chunks past its size cap. Everything before that chunk
+  // is a playable WebM, so stop capturing and finalize it instead of
+  // discarding the whole recording.
+  function reachCap(): void {
+    if (capped) return;
+    capped = true;
+    truncatedAt.value = uploadedBytes;
+    if (recorder && recorder.state !== "inactive") recorder.stop();
+  }
 
   // Release the captured stream so the browser stops the capture track and the
   // compositor loop; MediaRecorder.stop() alone leaves both live.
@@ -157,10 +173,11 @@ export function useDesktopRecorder(connectionId: string, streamRef: StreamRef) {
       failed.value = true;
       return false;
     }
+    failed.value = false;
     try {
       const rec = await recordingsApi.startDesktop(
         connectionId,
-        streamRef,
+        toValue(streamRef),
         "webm_canvas",
       );
       recordingID = rec.id;
@@ -170,9 +187,10 @@ export function useDesktopRecorder(connectionId: string, streamRef: StreamRef) {
         resolveStopped = resolve;
       });
       uploadFailed = false;
+      capped = false;
+      uploadedBytes = 0;
+      truncatedAt.value = null;
       keepalive = false;
-      chunks = [];
-      startedAt = performance.now();
       // The compositor's draw loop forces a frame per tick, so an idle desktop
       // still produces chunks.
       const compositor = startCursorCompositor(canvas, fps);
@@ -184,20 +202,29 @@ export function useDesktopRecorder(connectionId: string, streamRef: StreamRef) {
       }
       recorder = new MediaRecorder(stream, { mimeType: MIME });
       recorder.ondataavailable = (e: BlobEvent) => {
-        if (uploadFailed) return;
+        if (uploadFailed || capped) return;
         if (e.data && e.data.size > 0) {
-          chunks.push(e.data);
           const i = index++;
           chain = chain
             .then(async () => {
-              await recordingsApi.uploadChunk(
+              if (uploadFailed || capped) return;
+              const result = await recordingsApi.uploadChunk(
                 recordingID,
                 i,
                 e.data,
                 keepalive ? { keepalive: true } : undefined,
               );
+              if (result?.capped) {
+                reachCap();
+                return;
+              }
+              uploadedBytes += e.data.size;
             })
-            .catch(() => {
+            .catch((err: unknown) => {
+              if (err instanceof ApiError && err.status === 413) {
+                reachCap();
+                return;
+              }
               uploadFailed = true;
               failed.value = true;
             });
@@ -213,7 +240,6 @@ export function useDesktopRecorder(connectionId: string, streamRef: StreamRef) {
               if (requestOptions) await recordingsApi.abort(id, requestOptions);
               else await recordingsApi.abort(id);
             } else {
-              if (!requestOptions) await replaceWithDurationFixedBlob(id);
               if (requestOptions)
                 await recordingsApi.finalize(id, requestOptions);
               else await recordingsApi.finalize(id);
@@ -234,8 +260,6 @@ export function useDesktopRecorder(connectionId: string, streamRef: StreamRef) {
             if (recordingID === id) recordingID = "";
             recorder = null;
             keepalive = false;
-            chunks = [];
-            startedAt = 0;
             resolveStopped?.();
             resolveStopped = null;
           });
@@ -251,29 +275,6 @@ export function useDesktopRecorder(connectionId: string, streamRef: StreamRef) {
       if (id) await recordingsApi.abort(id).catch(() => undefined);
       failed.value = true;
       return false;
-    }
-  }
-
-  async function replaceWithDurationFixedBlob(recordingId: string) {
-    try {
-      const fixed = await fixWebmDurationMetadata(
-        chunks,
-        Math.max(0, performance.now() - startedAt),
-      );
-      if (!fixed) return;
-      const replacement = webmReplacementChunks(fixed);
-      for (let index = 0; index < replacement.length; index++) {
-        await recordingsApi.uploadChunk(
-          recordingId,
-          index,
-          replacement[index],
-          {
-            replace: index === 0,
-          },
-        );
-      }
-    } catch {
-      // The live chunks are already uploaded; keep them rather than losing the recording.
     }
   }
 
@@ -311,5 +312,5 @@ export function useDesktopRecorder(connectionId: string, streamRef: StreamRef) {
     void stop();
   }
 
-  return { recording, failed, start, stop, dispose };
+  return { recording, failed, truncatedAt, start, stop, dispose };
 }

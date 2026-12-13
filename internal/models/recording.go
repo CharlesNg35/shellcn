@@ -37,6 +37,7 @@ type Recording struct {
 	Checksum       string // sha256 hex of the finalized blob
 	StorageKey     string
 	Error          string
+	Truncated      bool       // the capture outgrew the size cap; kept up to it
 	ExpiresAt      *time.Time `gorm:"index"` // nil = retained indefinitely
 	CreatedAt      time.Time
 	UpdatedAt      time.Time

@@ -358,7 +358,7 @@ async function handleRoute(
       msg.routeId,
       { resource: entry.resource, record: entry.record },
       msg.body,
-      { ...(allowed.params ?? {}), ...(msg.params ?? {}) },
+      { ...(msg.params ?? {}), ...(allowed.params ?? {}) },
       msg.method ?? allowed.method ?? "POST",
     );
     post(entry, { type: "route.response", id: msg.id, ok: true, data });
@@ -389,7 +389,7 @@ async function handleStreamOpen(
     const ds: DataSource = {
       routeId: msg.routeId,
       method: "WS",
-      params: { ...(allowed.params ?? {}), ...(msg.params ?? {}) },
+      params: { ...(msg.params ?? {}), ...(allowed.params ?? {}) },
     };
     const signature = entry.signature;
     const handle = await prepareStream(entry.connectionId, ds, {

@@ -11,6 +11,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -44,6 +45,7 @@ import (
 	versionpkg "github.com/charlesng35/shellcn/internal/version"
 	"github.com/charlesng35/shellcn/plugins"
 	"github.com/charlesng35/shellcn/sdk/plugin"
+	"github.com/charlesng35/shellcn/sdk/plugin/webproxy"
 	"github.com/charlesng35/shellcn/web"
 )
 
@@ -211,6 +213,7 @@ func run(logger *slog.Logger, cfg *config.Config, dev bool) error {
 	recEngine := recording.NewEngine(recording.Options{
 		Store: st.Recordings, Blobs: recBlobs, Audit: auditWriter,
 		Metrics: metrics, DefaultRetentionDays: cfg.Recordings.RetentionDays,
+		MaxChunkedBytes: cfg.Recordings.MaxBytes,
 	})
 	recEngine.Register(plugin.FormatAsciicastV2, recording.NewAsciicastRecorder)
 
@@ -255,9 +258,9 @@ func run(logger *slog.Logger, cfg *config.Config, dev bool) error {
 			case <-stopCleanup:
 				return
 			case <-t.C:
-				// 24h is a safe backstop: it frees genuinely abandoned captures
-				// without cutting off legitimately long-running sessions.
-				recEngine.ReapStaleChunked(context.Background(), 24*time.Hour)
+				// A live capture uploads a chunk every few seconds, so ten idle
+				// minutes means the browser is gone.
+				recEngine.ReapStaleChunked(context.Background(), 10*time.Minute)
 				if cfg.Recordings.RetentionEnabled() {
 					if n, err := recordings.Cleanup(context.Background(), time.Now()); err != nil {
 						logger.Warn("recording cleanup failed", "err", err)
@@ -323,6 +326,34 @@ func run(logger *slog.Logger, cfg *config.Config, dev bool) error {
 
 	// HTTP server.
 	authKey := cfg.Auth.JWTSigningKey(masterKey)
+	proxyOrigin, err := cfg.Proxy.ParsedOrigin()
+	if err != nil {
+		return err
+	}
+	trustedProxies, err := cfg.Server.ParsedTrustedProxies()
+	if err != nil {
+		return err
+	}
+	webproxy.SetTrustedProxies(trustedProxies)
+	publicURL, err := cfg.Server.ParsedPublicURL()
+	if err != nil {
+		return err
+	}
+	if proxyOrigin == nil || !proxyOrigin.Wildcard {
+		logger.Warn("proxied web apps share one origin, so a page from one connection can read another connection's proxied app; set proxy.origin to a wildcard such as https://*.proxy.example.com to isolate them")
+	}
+	proxyAddr, err := cfg.Proxy.ListenAddr(cfg.Server.Addr)
+	if err != nil {
+		return err
+	}
+	_, proxyPort, err := net.SplitHostPort(proxyAddr)
+	if err != nil {
+		return fmt.Errorf("proxy.addr %q: %w", proxyAddr, err)
+	}
+	proxyListener, err := net.Listen("tcp", proxyAddr)
+	if err != nil {
+		return fmt.Errorf("listen proxy origin %s: %w", proxyAddr, err)
+	}
 	srv := server.New(server.Deps{
 		Plugins:    reg,
 		Store:      st,
@@ -368,6 +399,10 @@ func run(logger *slog.Logger, cfg *config.Config, dev bool) error {
 		StaticFS:          staticFS,
 		Dev:               dev,
 		AccessLog:         cfg.Server.AccessLog,
+		ProxyAuth:         auth.NewProxyAuth(authKey, leases, instance),
+		ProxyOrigin:       proxyOrigin,
+		ProxyPort:         proxyPort,
+		PublicURL:         publicURL,
 	})
 
 	httpServer := &http.Server{
@@ -376,6 +411,16 @@ func run(logger *slog.Logger, cfg *config.Config, dev bool) error {
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	httpServer.RegisterOnShutdown(srv.BeginShutdown)
+	proxyServer := &http.Server{
+		Handler:           srv.ProxyHandler(),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+	go func() {
+		logger.Info("serving proxied apps", "addr", proxyListener.Addr().String())
+		if err := proxyServer.Serve(proxyListener); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			logger.Error("proxy listen", "err", err)
+		}
+	}()
 
 	go func() {
 		mode := "embedded UI"
@@ -395,7 +440,8 @@ func run(logger *slog.Logger, cfg *config.Config, dev bool) error {
 	logger.Info("shutting down")
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	return httpServer.Shutdown(ctx)
+	proxyErr := proxyServer.Shutdown(ctx)
+	return errors.Join(httpServer.Shutdown(ctx), proxyErr)
 }
 
 func liveStateLeaseCleanupEvery(leaseTTL time.Duration) time.Duration {

@@ -1,7 +1,5 @@
 package rfb
 
-import "compress/zlib"
-
 const (
 	encZRLE = 16
 
@@ -14,7 +12,9 @@ const (
 	// ZRLE decoder performs: it inflates every run and palette index on its
 	// own, so a tile of short runs can cost more to paint than a raw tile
 	// inflated in one read. Packed palettes read one byte at a time and never
-	// beat raw under this weight, so they are not emitted.
+	// beat raw under this weight, so they are not emitted. The value is
+	// empirical, the best of a sweep measured against noVNC's decoder, not
+	// derived from the protocol.
 	zrleReadCost = 24
 )
 
@@ -29,7 +29,7 @@ const (
 // CPIXELs are the three R,G,B bytes. One zlib stream spans the connection, so
 // it must only ever see this client's rectangles in send order.
 type zrleEncoder struct {
-	zw   *zlib.Writer
+	zs   zlibStream
 	sink sliceWriter
 	raw  []byte
 	tile [zrleTile * zrleTile]uint32
@@ -44,25 +44,19 @@ func (w *sliceWriter) Write(p []byte) (int, error) {
 }
 
 // appendRect appends the 4-byte length and the compressed tile stream of one
-// rectangle. The first call fixes the compression level for the stream's life.
+// rectangle. Once it fails, ZRLE is over for the connection.
 func (e *zrleEncoder) appendRect(out []byte, rc rectSnapshot, level int) ([]byte, error) {
+	if e.zs.broken {
+		return out, errStreamBroken
+	}
+	if e.zs.dst == nil {
+		e.zs.dst = &e.sink
+	}
 	e.raw = appendZRLETiles(e.raw[:0], rc, &e.tile, &e.pal)
 	lenAt := len(out)
 	e.sink.b = append(out, 0, 0, 0, 0)
-	if e.zw == nil {
-		if level < zlib.NoCompression || level > zlib.BestCompression {
-			level = zlib.BestSpeed
-		}
-		zw, err := zlib.NewWriterLevel(&e.sink, level)
-		if err != nil {
-			return out, err
-		}
-		e.zw = zw
-	}
-	if _, err := e.zw.Write(e.raw); err != nil {
-		return out, err
-	}
-	if err := e.zw.Flush(); err != nil {
+	if err := e.zs.writeFlush(e.raw, level); err != nil {
+		e.sink.b = nil
 		return out, err
 	}
 	out, e.sink.b = e.sink.b, nil

@@ -44,6 +44,9 @@ func configSchema(protocol string) plugin.Schema {
 			}, VisibleWhen: &plugin.Condition{AllOf: []plugin.Rule{{Field: "auth", Op: plugin.OpEq, Value: "credential"}}}},
 			{Key: "password", Label: "Password", Type: plugin.FieldPassword, Required: true, Secret: true, VisibleWhen: &plugin.Condition{AllOf: []plugin.Rule{{Field: "auth", Op: plugin.OpEq, Value: "password"}}}},
 		}},
+		{Name: "Display", Fields: []plugin.Field{
+			{Key: "view_only", Label: "View only", Type: plugin.FieldToggle, Default: false, Help: "The gateway drops keyboard, mouse, clipboard and resize input, so nobody can act on this desktop through ShellCN."},
+		}},
 	}}
 }
 
@@ -51,6 +54,7 @@ type connectOptions struct {
 	Host     string
 	Port     int
 	Password string
+	ViewOnly bool
 }
 
 func parseConnectOptions(cfg plugin.ConnectConfig) (connectOptions, error) {
@@ -71,6 +75,7 @@ func parseConnectOptions(cfg plugin.ConnectConfig) (connectOptions, error) {
 		Host:     strings.TrimSpace(cfg.String("host")),
 		Port:     port,
 		Password: cfg.String("password"),
+		ViewOnly: cfg.Bool("view_only"),
 	}
 	if opts.Host == "" {
 		return connectOptions{}, fmt.Errorf("%w: host is required", plugin.ErrInvalidInput)
@@ -101,5 +106,6 @@ func connect(cfg plugin.ConnectConfig) (plugin.Session, error) {
 		net:      cfg.Net,
 		addr:     net.JoinHostPort(opts.Host, strconv.Itoa(opts.Port)),
 		password: opts.Password,
+		viewOnly: opts.ViewOnly,
 	}, nil
 }

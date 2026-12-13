@@ -1,0 +1,102 @@
+package rdp
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/charlesng35/shellcn/sdk/plugin"
+)
+
+// fakeRDPServer accepts connections and hands each to serve.
+func fakeRDPServer(t *testing.T, serve func(net.Conn)) string {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go serve(c)
+		}
+	}()
+	return ln.Addr().String()
+}
+
+func testOptions(addr string) rdpOptions {
+	return rdpOptions{addr: addr, user: "u", password: "p", width: 800, height: 600, tls: tlsPolicy{mode: tlsModeInsecure}, timeout: 500 * time.Millisecond}
+}
+
+func TestDialRDPFailsWhenServerDropsLogin(t *testing.T) {
+	addr := fakeRDPServer(t, func(c net.Conn) {
+		_, _ = c.Read(make([]byte, 512)) // X.224 connection request
+		_ = c.Close()
+	})
+	c, err := dialRDP(context.Background(), testOptions(addr), rdpHandlers{})
+	if err == nil {
+		c.Close()
+		t.Fatal("dialRDP reported success although the server never activated the session")
+	}
+}
+
+func TestDialRDPTimesOutAndClosesSocket(t *testing.T) {
+	closed := make(chan struct{})
+	addr := fakeRDPServer(t, func(c net.Conn) {
+		_, _ = c.Read(make([]byte, 512))
+		_, _ = io.Copy(io.Discard, c) // returns once the client closes
+		close(closed)
+	})
+	start := time.Now()
+	_, err := dialRDP(context.Background(), testOptions(addr), rdpHandlers{})
+	if !errors.Is(err, plugin.ErrUnavailable) {
+		t.Fatalf("error = %v, want a timeout mapped to ErrUnavailable", err)
+	}
+	if elapsed := time.Since(start); elapsed > 3*time.Second {
+		t.Fatalf("dialRDP took %s, want it bounded by the login timeout", elapsed)
+	}
+	select {
+	case <-closed:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the client socket stayed open after the failed login")
+	}
+}
+
+func TestDialRDPRefusesLegacySecurityWhenVerifying(t *testing.T) {
+	addr := fakeRDPServer(t, func(c net.Conn) {
+		_, _ = c.Read(make([]byte, 512))
+		// X.224 connection confirm without a negotiation response: the server
+		// only speaks standard RDP security, which cannot be verified.
+		_, _ = c.Write([]byte{3, 0, 0, 11, 6, 0xd0, 0, 0, 0x12, 0x34, 0})
+		_, _ = io.Copy(io.Discard, c)
+	})
+	opts := testOptions(addr)
+	opts.tls = tlsPolicy{mode: tlsModePinned}
+	_, err := dialRDP(context.Background(), opts, rdpHandlers{})
+	if err == nil || !strings.Contains(err.Error(), "does not support TLS") {
+		t.Fatalf("error = %v, want a refusal of legacy RDP security", err)
+	}
+}
+
+// Concurrent sessions must not race on grdp's package-global logger.
+func TestConcurrentDialsDoNotRace(t *testing.T) {
+	addr := fakeRDPServer(t, func(c net.Conn) { _ = c.Close() })
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			if c, err := dialRDP(context.Background(), testOptions(addr), rdpHandlers{}); err == nil {
+				c.Close()
+			}
+		})
+	}
+	wg.Wait()
+}

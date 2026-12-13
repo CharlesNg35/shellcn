@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import Button from "primevue/button";
+import { useToast } from "primevue/usetoast";
 import AppIcon from "@/components/AppIcon.vue";
 import type { PanelProps } from "@/panels/core/types";
 import PanelError from "@/panels/shared/PanelError.vue";
@@ -18,6 +19,7 @@ import {
 } from "./webProxyStage";
 
 const props = defineProps<PanelProps>();
+const toast = useToast();
 
 const config = computed(() => props.config as WebProxyPanelConfig | undefined);
 const stageKey = computed(
@@ -73,12 +75,20 @@ function reload(): void {
   reloadWebProxyPanel(stageKey.value);
 }
 
-function openExternal(): void {
-  const src =
-    entry.value?.src ||
-    (config.value ? webProxyFrameURL(props.connectionId, config.value) : null);
-  if (!src) return;
-  window.open(src, "_blank", "noopener,noreferrer");
+async function openExternal(): Promise<void> {
+  if (!config.value) return;
+  const pending = webProxyFrameURL(props.connectionId, config.value);
+  if (!pending) return;
+  try {
+    window.open(await pending, "_blank", "noopener,noreferrer");
+  } catch (e) {
+    toast.add({
+      severity: "error",
+      summary: "Could not open in a new tab",
+      detail: (e as Error).message,
+      life: 6000,
+    });
+  }
 }
 </script>
 

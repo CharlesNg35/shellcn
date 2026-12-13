@@ -44,13 +44,14 @@ type connectionWriteRequest struct {
 }
 
 type connectionSessionDTO struct {
-	State           string `json:"state"`
-	Reason          string `json:"reason,omitempty"`
-	Channels        int    `json:"channels"`
-	Streams         int    `json:"streams"`
-	LastSeen        string `json:"lastSeen,omitempty"`
-	LastHealthCheck string `json:"lastHealthCheck,omitempty"`
-	IdleExpiresIn   int64  `json:"idleExpiresIn,omitempty"`
+	State           string                 `json:"state"`
+	Reason          string                 `json:"reason,omitempty"`
+	Trust           *plugin.TrustChallenge `json:"trust,omitempty"`
+	Channels        int                    `json:"channels"`
+	Streams         int                    `json:"streams"`
+	LastSeen        string                 `json:"lastSeen,omitempty"`
+	LastHealthCheck string                 `json:"lastHealthCheck,omitempty"`
+	IdleExpiresIn   int64                  `json:"idleExpiresIn,omitempty"`
 }
 
 // toConnectionDTO projects a stored connection for the client.
@@ -284,7 +285,7 @@ func (s *Server) handleKeepaliveConnectionSession(w http.ResponseWriter, r *http
 
 func (s *Server) connectionSessionDTO(snap session.Snapshot) connectionSessionDTO {
 	dto := connectionSessionDTO{
-		State: string(snap.State), Reason: snap.Reason,
+		State: string(snap.State), Reason: snap.Reason, Trust: snap.Trust,
 		Channels: snap.Channels, Streams: snap.Streams,
 		LastSeen: snap.LastUsed.UTC().Format(time.RFC3339),
 	}

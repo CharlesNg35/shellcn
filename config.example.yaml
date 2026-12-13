@@ -6,6 +6,28 @@ server:
   log_level: info
   # log_file: /var/log/shellcn.log  # default: stdout; rotated by size automatically
   access_log: false
+  # Proxies whose Forwarded / X-Forwarded-* headers are believed, as addresses or
+  # CIDRs. Empty means loopback, private and link-local networks, so every client
+  # on a LAN is trusted; narrow it (e.g. ["127.0.0.1/32"]) when users reach
+  # ShellCN directly, and add your proxy's network when it connects from a public
+  # or CGNAT address (Cloudflare, cloud load balancers, Tailscale 100.64.0.0/10).
+  # ["none"] trusts no proxy.
+  trusted_proxies: []
+  # The scheme and host browsers use, e.g. https://shellcn.example.com. When set
+  # it decides cookie security and the links ShellCN generates, and its origin is
+  # accepted even when a proxy rewrites Host. With https, signing in over plain
+  # http (e.g. by LAN address) no longer works.
+  public_url: ""
+
+# Proxied web apps are served from their own origin, never the app's.
+proxy:
+  # "https://*.proxy.example.com" gives each connection its own subdomain
+  # (recommended). "https://proxy.example.com" gives one shared origin, and empty
+  # serves them on proxy.addr's port of the host the browser used for the app.
+  # Both of those isolate proxied apps from ShellCN but not from each other.
+  origin: ""
+  # Listener for proxied apps; default is server.addr's port + 1.
+  addr: ""
 
 # Encryption keys for stored credentials and other secrets.
 secrets:
@@ -80,6 +102,8 @@ recordings:
   retention_days: 0
   cleanup_interval: 1h
   max_chunk_bytes: 8388608
+  # Total size cap for one browser-captured desktop recording (4 GiB).
+  max_bytes: 4294967296
 
 # Out-of-tree plugin directory and marketplace indexes.
 # plugins:

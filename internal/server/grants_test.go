@@ -39,7 +39,7 @@ func TestConnectionGrantTiers(t *testing.T) {
 		strings.NewReader(`{"name":"hax","config":{"host":"h"}}`)); resp.Status != http.StatusForbidden {
 		t.Errorf("view grant must not allow edit: got %d", resp.Status)
 	}
-	if resp := h.do(t, http.MethodGet, "/api/connections/c-op/proxy/app", "viewer", nil); resp.Status != http.StatusForbidden {
+	if resp, _ := h.openProxy(t, "viewer", "c-op", "/app"); resp.Status != http.StatusForbidden {
 		t.Errorf("view grant must not allow proxy: got %d", resp.Status)
 	}
 
@@ -63,7 +63,7 @@ func TestConnectionGrantTiers(t *testing.T) {
 	if resp := h.do(t, http.MethodDelete, "/api/connections/c-op/x/tester.danger", "viewer", nil); resp.Status != http.StatusOK {
 		t.Errorf("manage grant should allow destructive routes: got %d (%s)", resp.Status, resp.Body)
 	}
-	if resp := h.do(t, http.MethodGet, "/api/connections/c-op/proxy/app", "viewer", nil); resp.Status != http.StatusForbidden {
+	if resp, _ := h.openProxy(t, "viewer", "c-op", "/app"); resp.Status != http.StatusForbidden {
 		t.Errorf("manage grant must not allow proxy: got %d", resp.Status)
 	}
 	if resp := h.do(t, http.MethodGet, "/api/connections", "viewer", nil); resp.Status != http.StatusOK ||
@@ -93,7 +93,7 @@ func TestConnectionGrantTiers(t *testing.T) {
 	if resp.Status != http.StatusCreated {
 		t.Fatalf("grant privileged: want 201, got %d (%s)", resp.Status, resp.Body)
 	}
-	if resp := h.do(t, http.MethodGet, "/api/connections/c-op/proxy/app", "viewer", nil); resp.Status != http.StatusOK ||
+	if resp, _ := h.openProxy(t, "viewer", "c-op", "/app"); resp.Status != http.StatusOK ||
 		!strings.Contains(string(resp.Body), "proxied:/app") {
 		t.Errorf("privileged grant should allow proxy: status=%d body=%s", resp.Status, resp.Body)
 	}

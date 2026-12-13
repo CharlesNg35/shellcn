@@ -457,9 +457,6 @@ const (
 	WebProxyCapabilityDownloads  WebProxyCapability = "downloads"
 	WebProxyCapabilityFullscreen WebProxyCapability = "fullscreen"
 	WebProxyCapabilityPopups     WebProxyCapability = "popups"
-	// WebProxyCapabilitySameOrigin lets the embedded page keep a non-opaque
-	// origin. Only enable it for trusted, connection-owned surfaces.
-	WebProxyCapabilitySameOrigin WebProxyCapability = "same_origin"
 )
 
 // WebProxyConfig embeds the connection-scoped HTTP proxy as a panel.
@@ -667,11 +664,18 @@ type HTTPClientConfig struct {
 	DefaultBody    string          `json:"defaultBody,omitempty"`
 }
 
+// RemoteDesktopConfig declares what a remote desktop stream supports. Resize:
+// the remote session follows the panel size (RFB SetDesktopSize). Clipboard:
+// the stream carries RFB cut text both ways; without it the toolbar still
+// pastes by typing the text as keystrokes. ViewOnlyField names the boolean
+// connection config field that makes the plugin drop all input, so the toolbar
+// can show the desktop as view only instead of offering controls that do
+// nothing.
 type RemoteDesktopConfig struct {
-	Resize     bool   `json:"resize,omitempty"`
-	Clipboard  bool   `json:"clipboard,omitempty"`
-	Audio      bool   `json:"audio,omitempty"`
-	RepeaterID string `json:"repeaterID,omitempty"`
+	Resize        bool   `json:"resize,omitempty"`
+	Clipboard     bool   `json:"clipboard,omitempty"`
+	RepeaterID    string `json:"repeaterID,omitempty"`
+	ViewOnlyField string `json:"viewOnlyField,omitempty"`
 }
 
 // Severity styles a badge.
