@@ -218,16 +218,40 @@ test("read-only refuses a script that writes and runs the read-only script varia
   await expect.poll(() => matchCount(page, "(integer) 0")).toBe(1);
 });
 
-test("a paste never answers the console's own confirmation", async ({
+function confirmDialog(page: Page, command: string) {
+  return page.getByRole("dialog", { name: `Run ${command}?` });
+}
+
+// Cancels the confirmation dialogs a pasted script opens, one per held
+// command, until none is left.
+async function cancelDialogs(page: Page): Promise<number> {
+  const dialog = page.getByRole("dialog");
+  let cancelled = 0;
+  while (
+    await dialog
+      .first()
+      .waitFor({ state: "visible", timeout: 1500 })
+      .then(() => true)
+      .catch(() => false)
+  ) {
+    await dialog.first().getByRole("button", { name: "Cancel" }).click();
+    await expect(dialog).toHaveCount(0);
+    cancelled++;
+  }
+  return cancelled;
+}
+
+test("a paste never answers the console's confirmation dialog", async ({
   page,
 }) => {
   await openConsole(page, writable);
   await pasteTextIntoTerminal(page, "SET console:pasted 1\ny\n");
-  await expect.poll(() => matchCount(page, "Run it? [y/N]")).toBe(1);
-  await closeFind(page);
-  await terminal(page).click();
-  await page.keyboard.press("Enter");
-  await expect.poll(() => matchCount(page, "Cancelled.")).toBe(1);
+  const set = confirmDialog(page, "SET");
+  await expect(set).toBeVisible();
+  await expect(set).toContainText("SET console:pasted 1");
+  await set.getByRole("button", { name: "Cancel" }).click();
+  await cancelDialogs(page);
+  await expect.poll(() => matchCount(page, "Cancelled.")).toBeGreaterThan(0);
   await closeFind(page);
 
   await terminal(page).click();
@@ -235,27 +259,12 @@ test("a paste never answers the console's own confirmation", async ({
     page,
     "CONFIG SET maxmemory-samples 7\nCONFIG SET\n",
   );
-  await expect
-    .poll(() => matchCount(page, "Type CONFIG SET to run it"))
-    .toBe(1);
-  await closeFind(page);
-  await terminal(page).click();
-  await page.keyboard.press("Enter");
-  await expect.poll(() => matchCount(page, "Cancelled.")).toBe(2);
-  await closeFind(page);
-
-  await terminal(page).click();
-  await page.keyboard.type("SET console:pasted 2");
-  await page.keyboard.press("Enter");
-  await expect.poll(() => matchCount(page, "Run it? [y/N]")).toBe(2);
-  await closeFind(page);
-  await terminal(page).click();
-  await pasteTextIntoTerminal(page, "y");
-  await page.keyboard.press("Enter");
-  await expect
-    .poll(() => matchCount(page, "A pasted answer does not confirm"))
-    .toBe(1);
-  await closeFind(page);
+  const config = confirmDialog(page, "CONFIG SET");
+  await expect(config).toBeVisible();
+  await expect(
+    config.getByRole("button", { name: "Run CONFIG SET" }),
+  ).toBeDisabled();
+  await cancelDialogs(page);
 
   await terminal(page).click();
   await page.keyboard.type("EXISTS console:pasted");
@@ -272,11 +281,12 @@ test("asks before writes and makes dangerous commands typed-confirm by name", as
   await openConsole(page, writable);
   await page.keyboard.type("SET console:confirmed yes-value");
   await page.keyboard.press("Enter");
-  await expect.poll(() => matchCount(page, "Run it? [y/N]")).toBe(1);
-  await closeFind(page);
+  const set = confirmDialog(page, "SET");
+  await expect(set).toBeVisible();
+  await snap(page, "redis-console-confirm-dialog");
+  await set.getByRole("button", { name: "Run SET" }).click();
+  await expect(set).toBeHidden();
   await terminal(page).click();
-  await page.keyboard.type("y");
-  await page.keyboard.press("Enter");
   await page.keyboard.type("GET console:confirmed");
   await page.keyboard.press("Enter");
   await expect.poll(() => matchCount(page, '"yes-value"')).toBe(1);
@@ -285,25 +295,24 @@ test("asks before writes and makes dangerous commands typed-confirm by name", as
   await terminal(page).click();
   await page.keyboard.type("FLUSHDB");
   await page.keyboard.press("Enter");
-  await expect.poll(() => matchCount(page, "Type FLUSHDB to run it")).toBe(1);
-  await closeFind(page);
-  // A click drops the search match selection, so the shot shows the prompt.
-  await terminal(page).click();
+  const flush = confirmDialog(page, "FLUSHDB");
+  await expect(flush).toBeVisible();
+  const run = flush.getByRole("button", { name: "Run FLUSHDB" });
+  await expect(run).toBeDisabled();
+  await flush.getByRole("textbox").fill("flushdb");
+  await expect(run).toBeDisabled();
+  await flush.getByRole("textbox").fill("FLUSHDB");
+  await expect(run).toBeEnabled();
   await snap(page, "redis-console-typed-confirmation");
-  await terminal(page).click();
-  await page.keyboard.type("y");
-  await page.keyboard.press("Enter");
+  await flush.getByRole("button", { name: "Cancel" }).click();
+  await expect(flush).toBeHidden();
   await expect.poll(() => matchCount(page, "Cancelled.")).toBe(1);
   await closeFind(page);
 
   await terminal(page).click();
   await page.keyboard.type("DEL console:confirmed");
   await page.keyboard.press("Enter");
-  // The answer counts only once the question is on screen, never typed ahead.
-  await expect.poll(() => matchCount(page, "Run it? [y/N]")).toBe(2);
-  await closeFind(page);
-  await terminal(page).click();
-  await page.keyboard.type("y");
-  await page.keyboard.press("Enter");
+  const del = confirmDialog(page, "DEL");
+  await del.getByRole("button", { name: "Run DEL" }).click();
   await expect.poll(() => matchCount(page, "(integer) 1")).toBe(1);
 });

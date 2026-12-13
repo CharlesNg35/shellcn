@@ -2037,6 +2037,9 @@
     "terminal": {
       "type": "object",
       "properties": {
+        "confirm": {
+          "type": "boolean"
+        },
         "controls": {
           "type": "array",
           "items": {

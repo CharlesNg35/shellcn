@@ -257,6 +257,7 @@ func PanelConfigSchemas() PanelConfigSchemaMap {
 				prop("search", boolProp()),
 				prop("controls", array(streamControl())),
 				prop("maxPanes", number()),
+				prop("confirm", boolProp()),
 				prop("snippets", PanelConfigProperty{
 					Type:       "object",
 					Properties: props(prop("listRouteId", stringProp()), prop("runRouteId", stringProp())),

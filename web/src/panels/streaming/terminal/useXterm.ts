@@ -38,6 +38,8 @@ export interface XtermOptions {
   onResize: (cols: number, rows: number) => void;
   // The title the remote program sets (OSC 0/2), e.g. user@host:dir.
   onTitle?: (title: string) => void;
+  // OSC handlers by number; return true when the sequence was handled.
+  osc?: Record<number, (data: string) => boolean>;
 }
 
 // useXterm owns one xterm instance for a component: lazy engine load, a guard
@@ -172,6 +174,9 @@ export function useXterm(options: XtermOptions) {
         t.onData(options.onData),
         t.onResize(({ cols, rows }) => options.onResize(cols, rows)),
         t.onTitleChange((title) => options.onTitle?.(title)),
+        ...Object.entries(options.osc ?? {}).map(([code, handler]) =>
+          t.parser.registerOscHandler(Number(code), handler),
+        ),
       );
       t.open(el);
       term.value = t;

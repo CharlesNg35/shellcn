@@ -362,6 +362,8 @@ export interface TerminalPanelConfig {
   search?: boolean;
   controls?: StreamControl[];
   maxPanes?: number;
+  // The stream may ask for confirmations through a dialog (an OSC frame).
+  confirm?: boolean;
   snippets?: TerminalSnippetsConfig;
 }
 
