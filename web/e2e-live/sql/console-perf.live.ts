@@ -45,6 +45,12 @@ async function write(page: Page, text: string): Promise<void> {
   await page.keyboard.press("Escape");
 }
 
+// Old routes return a bare item list, catalogs wrap it in { items }.
+function completionCount(body: unknown): number {
+  if (Array.isArray(body)) return body.length;
+  return (body as { items?: unknown[] }).items?.length ?? 0;
+}
+
 function quantiles(values: number[]) {
   const sorted = [...values].sort((a, b) => a - b);
   const at = (q: number) =>
@@ -146,8 +152,7 @@ test("console perf: open, type, complete, stream, cancel, cycle", async ({
     requests: requests.length,
     list: requests,
     completionBytes: completionBody.length,
-    completionItems: (JSON.parse(completionBody.toString()) as unknown[])
-      .length,
+    completionItems: completionCount(JSON.parse(completionBody.toString())),
   });
 
   // Autocomplete against 500 tables.
