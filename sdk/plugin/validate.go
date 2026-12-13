@@ -908,8 +908,10 @@ func checkPanelConfigRoutes(
 		checkWriteRouteID(ctx+" routes.chmod", c.Routes.Chmod)
 		checkWriteRouteID(ctx+" routes.chown", c.Routes.Chown)
 		checkRouteID(ctx+" routes.archive", c.Routes.Archive)
-		if c.Routes.Search != "" {
-			checkReadSource(ctx+" routes.search", DataSource{RouteID: c.Routes.Search})
+		for _, r := range [][2]string{{"search", c.Routes.Search}, {"details", c.Routes.Details}, {"link", c.Routes.Link}} {
+			if r[1] != "" {
+				checkReadSource(ctx+" routes."+r[0], DataSource{RouteID: r[1]})
+			}
 		}
 		for i, ctrl := range c.Controls {
 			if ctrl.OptionsSource != nil {

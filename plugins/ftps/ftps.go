@@ -35,6 +35,7 @@ func (p *Plugin) Manifest() plugin.Manifest {
 			filesystem.WithMove(protocolName),
 			filesystem.WithCopy(protocolName),
 			filesystem.WithArchive(protocolName),
+			filesystem.WithDetails(protocolName),
 		)},
 	}
 }
@@ -60,8 +61,9 @@ func configSchema() plugin.Schema {
 			{Key: "host", Label: "Host", Type: plugin.FieldText, Required: true, Placeholder: "files.example.com"},
 			{Key: "port", Label: "Port", Type: plugin.FieldNumber, Default: ftpfs.DefaultFTPPort, Help: "Explicit TLS usually uses 21; implicit TLS usually uses 990.", Validators: []plugin.Validator{{Type: plugin.ValidatorMin, Value: 1}, {Type: plugin.ValidatorMax, Value: 65535}}},
 			{Key: "root_path", Label: "Root path", Type: plugin.FieldText, Default: "/", Placeholder: "/"},
-			{Key: "passive_port_start", Label: "Passive port start", Type: plugin.FieldNumber, Validators: []plugin.Validator{{Type: plugin.ValidatorMin, Value: 1}, {Type: plugin.ValidatorMax, Value: 65535}}, Help: "Optional start of the passive data port range allowed for file transfers."},
-			{Key: "passive_port_end", Label: "Passive port end", Type: plugin.FieldNumber, Validators: []plugin.Validator{{Type: plugin.ValidatorMin, Value: 1}, {Type: plugin.ValidatorMax, Value: 65535}}, Help: "Optional end of the passive data port range allowed for file transfers."},
+			{Key: "passive_port_start", Label: "Passive port start", Type: plugin.FieldNumber, Validators: []plugin.Validator{{Type: plugin.ValidatorMin, Value: 1}, {Type: plugin.ValidatorMax, Value: 65535}}, Help: "Optional. Data connections to a lower port are refused, so the server cannot send the gateway to other ports."},
+			{Key: "passive_port_end", Label: "Passive port end", Type: plugin.FieldNumber, Validators: []plugin.Validator{{Type: plugin.ValidatorMin, Value: 1}, {Type: plugin.ValidatorMax, Value: 65535}}, Help: "Optional. Data connections to a higher port are refused."},
+			{Key: "epsv", Label: "Extended passive mode (EPSV)", Type: plugin.FieldToggle, Default: true, Help: "Turn off for servers or NAT devices that answer EPSV wrongly; PASV is used instead. Active mode is not offered: the server would have to connect back to the gateway."},
 			{Key: "tls_mode", Label: "TLS mode", Type: plugin.FieldSelect, Required: true, Default: string(ftpfs.TLSExplicit), Options: []plugin.Option{
 				{Label: "Explicit TLS", Value: string(ftpfs.TLSExplicit)},
 				{Label: "Implicit TLS", Value: string(ftpfs.TLSImplicit)},

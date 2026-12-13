@@ -195,6 +195,28 @@ export interface FileBrowserRoutes {
   chown?: string;
   archive?: string;
   search?: string;
+  // Protocol facts for the path param, as titled label/value sections.
+  details?: string;
+  // A time-limited direct URL for the file, from an "expiry" in seconds.
+  link?: string;
+}
+
+export interface FileDetailRow {
+  label: string;
+  value: string;
+  mono?: boolean;
+  // value is an RFC 3339 time, shown in the user's date format.
+  time?: boolean;
+}
+
+export interface FileDetailSection {
+  title: string;
+  rows: FileDetailRow[];
+}
+
+export interface FileLink {
+  url: string;
+  expiresIn: number;
 }
 
 export interface FileUploadConfig {

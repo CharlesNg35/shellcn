@@ -305,6 +305,13 @@ type FileBrowserRoutes struct {
 	// the "q" param. It answers {items, truncated, reason, scanned} and bounds
 	// its own walk (depth, results, time).
 	Search string `json:"search,omitempty"`
+	// Details answers protocol facts for the path param as titled sections
+	// of label/value rows ({sections: [{title, rows: [{label, value, mono}]}]}),
+	// shown under an entry's properties.
+	Details string `json:"details,omitempty"`
+	// Link answers a time-limited direct URL for the file in the path param
+	// ({url, expiresIn}), from the "expiry" param in seconds.
+	Link string `json:"link,omitempty"`
 }
 
 // MaxUploadBytes is the gateway's per-request upload cap. A file browser's

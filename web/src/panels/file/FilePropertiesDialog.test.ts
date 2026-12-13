@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
+import { installFetch } from "@/test/fetchMock";
 import FilePropertiesDialog from "./FilePropertiesDialog.vue";
 
 const entry = {
@@ -51,5 +52,74 @@ describe("FilePropertiesDialog", () => {
     )!;
     expect(owner.disabled).toBe(true);
     w.unmount();
+  });
+});
+
+describe("FilePropertiesDialog details", () => {
+  it("loads the backend's protocol facts and offers a retry when they fail", async () => {
+    let fail = true;
+    const fetchSpy = installFetch(() =>
+      fail
+        ? { status: 503, body: { error: "server busy" } }
+        : {
+            body: {
+              sections: [
+                {
+                  title: "Storage",
+                  rows: [
+                    { label: "Storage class", value: "GLACIER_IR" },
+                    { label: "ETag", value: "abc123", mono: true },
+                    {
+                      label: "Restored",
+                      value: "2026-01-02T03:04:05Z",
+                      time: true,
+                    },
+                  ],
+                },
+              ],
+            },
+          },
+    );
+    const w = mount(FilePropertiesDialog, {
+      props: {
+        entry,
+        canChmod: false,
+        canChown: false,
+        visible: true,
+        detailsUrl: "/api/x/details?p.path=%2Fsrv%2Frun.sh",
+      },
+      attachTo: document.body,
+    });
+    await flushPromises();
+    expect(document.body.textContent).toContain("Details are unavailable");
+
+    fail = false;
+    const retry = [...document.body.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("Retry"),
+    )!;
+    retry.click();
+    await flushPromises();
+    const details = body('[data-test="file-details"]');
+    expect(details.textContent).toContain("Storage");
+    expect(details.textContent).toContain("GLACIER_IR");
+    expect(details.querySelector(".font-mono")?.textContent?.trim()).toBe(
+      "abc123",
+    );
+    const time = details.querySelector("time")!;
+    expect(time.getAttribute("datetime")).toBe("2026-01-02T03:04:05Z");
+    expect(time.textContent).not.toContain("T03:04:05Z");
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    w.unmount();
+    vi.unstubAllGlobals();
+  });
+
+  it("asks nothing when the backend reports no details", async () => {
+    const fetchSpy = installFetch(() => ({ body: {} }));
+    const w = mountDialog();
+    await flushPromises();
+    expect(body('[data-test="file-details"]')).toBeNull();
+    expect(fetchSpy).not.toHaveBeenCalled();
+    w.unmount();
+    vi.unstubAllGlobals();
   });
 });

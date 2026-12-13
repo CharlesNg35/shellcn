@@ -460,6 +460,8 @@ func fileBrowserRoutes() PanelConfigProperty {
 			prop("chown", stringProp()),
 			prop("archive", stringProp()),
 			prop("search", stringProp()),
+			prop("details", stringProp()),
+			prop("link", stringProp()),
 		),
 	}
 }

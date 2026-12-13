@@ -762,7 +762,13 @@
             "delete": {
               "type": "string"
             },
+            "details": {
+              "type": "string"
+            },
             "download": {
+              "type": "string"
+            },
+            "link": {
               "type": "string"
             },
             "mkdir": {

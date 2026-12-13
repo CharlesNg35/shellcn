@@ -122,6 +122,15 @@ const live = computed(() =>
         @click="store.replaceAll(connectionId)"
       />
       <Button
+        v-if="counts.conflicts"
+        type="button"
+        size="small"
+        severity="secondary"
+        outlined
+        :label="counts.conflicts === 1 ? 'Keep both' : 'Keep all'"
+        @click="store.keepBothAll(connectionId)"
+      />
+      <Button
         v-if="counts.active"
         type="button"
         size="small"
@@ -198,6 +207,7 @@ const live = computed(() =>
               @cancel="store.cancel(t.id)"
               @retry="store.retry(t.id)"
               @replace="store.replace(t.id)"
+              @keep-both="store.keepBoth(t.id)"
               @remove="store.remove(t.id)"
             />
           </ul>

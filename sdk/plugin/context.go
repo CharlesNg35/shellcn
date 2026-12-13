@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"mime/multipart"
 	"net/textproto"
 	"net/url"
@@ -116,6 +117,9 @@ type RequestContext struct {
 	audit    AuditHook
 	detailMu sync.Mutex
 	detail   map[string]string
+	// sealed is set once the gateway has read the detail, after the handler
+	// returned; a later AuditDetail has no event left to join.
+	sealed bool
 
 	params map[string]string
 	query  url.Values
@@ -188,6 +192,10 @@ func (rc *RequestContext) Audit(result AuditResult, params map[string]string, er
 // lines or reorder text in a log viewer) and is cut to AuditDetailMaxValue
 // runes. At most AuditDetailMaxKeys keys are kept; later new keys are
 // dropped.
+//
+// Call it before the handler returns. The audit event is written from what
+// was recorded by then, so a call made afterwards, such as from a goroutine
+// the handler left running, is dropped and logged at debug level.
 func (rc *RequestContext) AuditDetail(key, value string) {
 	value, ok := CleanAuditDetail(key, value)
 	if !ok {
@@ -195,6 +203,10 @@ func (rc *RequestContext) AuditDetail(key, value string) {
 	}
 	rc.detailMu.Lock()
 	defer rc.detailMu.Unlock()
+	if rc.sealed {
+		slog.Debug("audit detail dropped: recorded after the handler returned", "key", key)
+		return
+	}
 	if _, exists := rc.detail[key]; !exists && len(rc.detail) >= AuditDetailMaxKeys {
 		return
 	}
@@ -204,10 +216,13 @@ func (rc *RequestContext) AuditDetail(key, value string) {
 	rc.detail[key] = value
 }
 
-// AuditDetails returns a copy of the detail added with AuditDetail.
+// AuditDetails returns a copy of the detail added with AuditDetail. The
+// gateway calls it once the handler has returned, and from then on
+// AuditDetail drops what it is given.
 func (rc *RequestContext) AuditDetails() map[string]string {
 	rc.detailMu.Lock()
 	defer rc.detailMu.Unlock()
+	rc.sealed = true
 	if len(rc.detail) == 0 {
 		return nil
 	}

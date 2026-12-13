@@ -59,10 +59,21 @@ export function useTransferFeedback(
     raised.value = [];
   }
 
+  function keepBothConflicts(): void {
+    for (const t of conflicts.value) store.keepBoth(t.id);
+    raised.value = [];
+  }
+
   function skipConflicts(): void {
     for (const t of conflicts.value) store.remove(t.id);
     raised.value = [];
   }
 
-  return { conflicts, conflictMessage, replaceConflicts, skipConflicts };
+  return {
+    conflicts,
+    conflictMessage,
+    replaceConflicts,
+    keepBothConflicts,
+    skipConflicts,
+  };
 }

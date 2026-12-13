@@ -14,6 +14,7 @@ import FileControls from "./FileControls.vue";
 import FileCrumbs from "./FileCrumbs.vue";
 import FileDropOverlay from "./FileDropOverlay.vue";
 import FileEntryGrid from "./FileEntryGrid.vue";
+import FileLinkDialog from "./FileLinkDialog.vue";
 import FileNavigation from "./FileNavigation.vue";
 import FileSearchResults from "./FileSearchResults.vue";
 import FileSelectionBar from "./FileSelectionBar.vue";
@@ -279,6 +280,12 @@ const searchNav = useSearchNavigation({
 });
 
 const { copy: copyText } = useClipboard({ legacy: true });
+const linkEntry = ref<FileEntry | null>(null);
+const linkOpen = ref(false);
+function shareLink(entry: FileEntry): void {
+  linkEntry.value = entry;
+  linkOpen.value = true;
+}
 const contextMenu = ref<InstanceType<typeof ResourceContextMenu> | null>(null);
 const fileMenu = useFileContextMenu(
   () => props.connectionId,
@@ -294,6 +301,7 @@ const fileMenu = useFileContextMenu(
       ? (entry) => void actions.deleteFromList(entry)
       : undefined,
     properties: (entry) => void actions.propertiesFromList(entry),
+    shareLink: routes.link.value ? shareLink : undefined,
     copyPath: (entry) =>
       void copyText(entry.path).then(
         () => feedback.notifySuccess("Path copied."),
@@ -544,6 +552,15 @@ defineExpose({
       :connection-id="props.connectionId"
       :menu="fileMenu.menu"
       :model="fileMenu.items.value"
+    />
+
+    <FileLinkDialog
+      v-if="linkEntry"
+      v-model:visible="linkOpen"
+      :connection-id="props.connectionId"
+      :routes="routes"
+      :entry="linkEntry"
+      :feedback="feedback"
     />
 
     <FileBrowserDialogs

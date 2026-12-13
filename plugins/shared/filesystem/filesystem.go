@@ -177,6 +177,7 @@ func RoutesFor(spec Spec) []plugin.Route {
 		route("chown", plugin.MethodPost, "", "write", plugin.RiskDestructive, chownSchema(), h.chown),
 		route("archive", plugin.MethodPost, "", "read", plugin.RiskSafe, pathsSchema("Archive"), h.archive),
 		route("search", plugin.MethodGet, "/{path}", "read", plugin.RiskSafe, nil, h.search),
+		route("details", plugin.MethodGet, "/{path}", "read", plugin.RiskSafe, nil, h.details),
 	}
 }
 

@@ -10,6 +10,7 @@ export interface FileMenuHandlers {
   remove?: (entry: FileEntry) => void;
   copyPath: (entry: FileEntry) => void;
   properties?: (entry: FileEntry) => void;
+  shareLink?: (entry: FileEntry) => void;
 }
 
 function icon(value: string) {
@@ -34,6 +35,13 @@ export function fileMenuSections(
       label: "Download",
       appIcon: icon("download"),
       command: () => h.download!(entry),
+    });
+  if (!entry.isDir && h.shareLink)
+    primary.push({
+      key: "share-link",
+      label: "Share link…",
+      appIcon: icon("share-2"),
+      command: () => h.shareLink!(entry),
     });
   const edit: MenuItem[] = [];
   if (h.rename)

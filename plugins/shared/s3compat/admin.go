@@ -34,6 +34,9 @@ func routeID(protocol, suffix string) string {
 	return protocol + "." + suffix
 }
 
+// LinkRouteID names the route that signs a time-limited download link.
+func LinkRouteID(protocol string) string { return routeID(protocol, "object.presign") }
+
 func AWSRegionOptions() []plugin.Option {
 	regions := []string{
 		"us-east-1", "us-east-2", "us-west-1", "us-west-2",
@@ -415,28 +418,29 @@ func presignObject(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	expiry, err := parseExpiry(rc.Query().Get("expiry"))
+	expiry, err := parseExpiry(paramOrQuery(rc, "expiry"))
 	if err != nil {
 		return nil, err
 	}
-	method := strings.ToLower(strings.TrimSpace(rc.Query().Get("method")))
-	expires := awss3.WithPresignExpires(expiry)
-	switch method {
-	case "", "get", "download":
-		req, err := c.presign.PresignGetObject(rc.Ctx, &awss3.GetObjectInput{Bucket: aws.String(c.bucket), Key: aws.String(key)}, expires)
-		if err != nil {
-			return nil, mapAdminError(err)
-		}
-		return presignResult(req.URL, "GET", expiry), nil
-	case "put", "upload":
-		req, err := c.presign.PresignPutObject(rc.Ctx, &awss3.PutObjectInput{Bucket: aws.String(c.bucket), Key: aws.String(key)}, expires)
-		if err != nil {
-			return nil, mapAdminError(err)
-		}
-		return presignResult(req.URL, "PUT", expiry), nil
-	default:
-		return nil, fmt.Errorf("%w: method must be get or put", plugin.ErrInvalidInput)
+	// A link only reads: an upload link would grant writes on a route
+	// that needs only the read permission, and outside the audit log.
+	if m := strings.ToLower(strings.TrimSpace(paramOrQuery(rc, "method"))); m != "" && m != "get" && m != "download" {
+		return nil, fmt.Errorf("%w: links can only download", plugin.ErrInvalidInput)
 	}
+	req, err := c.presign.PresignGetObject(rc.Ctx, &awss3.GetObjectInput{Bucket: aws.String(c.bucket), Key: aws.String(key)}, awss3.WithPresignExpires(expiry))
+	if err != nil {
+		return nil, mapAdminError(err)
+	}
+	rc.AuditDetail("expiry", strconv.Itoa(int(expiry.Seconds())))
+	return presignResult(req.URL, "GET", expiry), nil
+}
+
+// paramOrQuery reads a renderer param (p.name) or a plain query value.
+func paramOrQuery(rc *plugin.RequestContext, name string) string {
+	if v := rc.Param(name); v != "" {
+		return v
+	}
+	return rc.Query().Get(name)
 }
 
 func presignResult(url, method string, expiry time.Duration) map[string]any {

@@ -73,7 +73,7 @@ func newFakeClient(t *testing.T, bodies ...string) (*Client, *fakeS3) {
 		BaseEndpoint: aws.String(srv.URL),
 		UsePathStyle: true,
 	})
-	return &Client{s3: api, bucket: "bucket"}, fake
+	return &Client{s3: api, presign: awss3.NewPresignClient(api), bucket: "bucket"}, fake
 }
 
 const listObjectsPage = `<?xml version="1.0" encoding="UTF-8"?>
