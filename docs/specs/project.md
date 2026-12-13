@@ -420,6 +420,16 @@ in-process vs out — so the core and frontend cannot tell them apart.
   keyboard-accessible row list (`MinItems`/`MaxItems`, `+ Add`) whose element is
   another `Field` — so "Create table columns" is a form-builder, not a blob. The
   submitted body is the nested value, so `any`-binding handlers are unchanged.
+  An array of objects may set `Layout: FieldLayoutTable` ("table"): each item
+  is one row with its fields as columns (header labels for sight, a hidden
+  label per control for assistive tech, errors under the cell), the way a
+  database tool edits columns. Validation rejects it unless every item field
+  is single-line (text-like, number, select, toggle, autocomplete, duration).
+  The default add label is sentence case ("Add column").
+  In a table each control's accessible name adds its row ("Nullable, column
+  2"), since the visible label is the shared header. Placeholders are hints:
+  in dark theme they sit a step below muted text so an empty field never
+  reads as filled.
 - **Route-sourced choices:** a `select`/`radio`/`multiselect` may set
   `OptionsSource` (a route) instead of static `Options`; params interpolate from
   the form context (`${resource.*}`, `${record.*}`). Keeps "name an existing
@@ -467,7 +477,7 @@ selectors that use them (registration rejects unused or duplicate kinds).
 
 **Types:** `sdk/plugin/ui.go` (`Layout`, `Panel`, `PanelType`, `PanelConfig`,
 `DataSource`, `Column`, `TableConfig`, `TreeGroup`, `TreeNode`, `TerminalConfig`,
-`TerminalGridConfig`, `MetricsConfig`, `RemoteDesktopConfig`, and the specialized
+`MetricsConfig`, `RemoteDesktopConfig`, and the specialized
 `*Config` structs). `PanelConfig` is a **sealed interface**, so a panel's `Config`
 accepts only a real config struct (assigned directly — no `.Map()` ceremony); its
 JSON is the wire object the renderer reads. The shared panel-config schema is
@@ -481,12 +491,22 @@ once), `single` (one full-bleed panel). A plugin declares a default; the user ma
 override per connection (stored in preferences).
 
 **Panel types** (each is one core component; the renderer branches on none of the
-plugin's identity): `terminal`, `terminal_grid`, `file_browser`, `table`,
+plugin's identity): `terminal`, `file_browser`, `table`,
 `metrics`, `log_stream`, `code_editor`, `diff`, `document`, `query_editor`,
 `remote_desktop`, `form`, `enroll`, `object_detail`, `timeline`, `task_progress`,
 `split`, `canvas`, `wasm`, `graph`, `trace`, `kv`, `http_client`, `dashboard`.
 Adding a panel type (or a file-preview viewer, §6.4) is a one-time core addition,
 like a new `PanelType` — it scales across all plugins without touching them.
+
+**Terminal workspace:** every `terminal` panel is a workspace — terminal tabs, each
+a split grid of panes, every pane its own stream on the same route and session
+(`<channel>:<paneId>`). `TerminalConfig.MaxPanes` caps live shells per connection
+(0 = 16, 1 = a single shell); mandatory terminal recording pins it to one pane.
+`TerminalConfig.Snippets{ListRouteID, RunRouteID}` feeds the in-terminal snippet
+palette: the list route returns rows with `id`, `name`, `body`; the optional run
+route is called with `{id}` and its `command` is typed into the active pane. A
+plugin whose upstream caps sessions per connection (e.g. OpenSSH `MaxSessions`)
+opens extra connections inside its own session to honour the cap.
 
 **Data binding & interpolation** (the load-bearing invariant):
 
@@ -739,6 +759,13 @@ identically — the data differs, the renderer does not.
   a relative age with the absolute time on hover (only Go's zero time `0001-01-01T00:00:00Z` reads "—"; the Unix epoch and old dates are real data, and data grids always show dates as stored), and
   links a field to a related resource when the record carries `_links[key]`
   (k8s "Controlled by" and node, a container's image and compose project).
+  Every plain value (not empty, a badge, a boolean, a usage bar or a secret)
+  has a copy button right after the value. It shows while the row is hovered
+  or holds focus, and always on touch screens. The rule is the same for every
+  field; `Copy` no longer changes it. A value holding a long unbroken token
+  (25+ characters: an image reference, digest or path) spans both columns
+  rather than breaking inside the identifier; it wraps only as a last resort
+  (`overflow-wrap: anywhere`), never at each punctuation mark.
 
 ### 6.4 File browser (generic, reused by every fs plugin)
 

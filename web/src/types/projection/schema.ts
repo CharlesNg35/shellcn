@@ -112,6 +112,8 @@ export interface Field {
   maxItems?: number;
   itemLabel?: string;
   addLabel?: string;
+  // layout "table" lays out array items as rows with their fields in columns.
+  layout?: "table";
   keyLabel?: string;
   keyPlaceholder?: string;
 }

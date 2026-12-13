@@ -34,6 +34,24 @@ function readout(page: Page) {
   return toolbar(page).getByTestId("desktop-readout");
 }
 
+// Waits for the remote desktop to take the panel's size as it is when each poll
+// runs: right after a window resize the shell's own layout is still settling
+// (the sidebar collapses below 1280 px), so a size read once can be stale.
+async function expectRemoteFillsPanel(page: Page): Promise<void> {
+  await expect
+    .poll(
+      async () => {
+        const box = await viewport(page).boundingBox();
+        const shown = (await readout(page).textContent()) ?? "";
+        return box
+          ? shown.includes(`${Math.floor(box.width)}×${Math.floor(box.height)}`)
+          : false;
+      },
+      { timeout: 30_000, message: "the remote desktop takes the panel's size" },
+    )
+    .toBe(true);
+}
+
 async function connect(page: Page, protocol: LiveProtocol): Promise<void> {
   const conn = await createLiveConnection(page, protocol);
   await openConnection(page, conn.name);
@@ -92,9 +110,7 @@ test("rdp: match panel size resizes the remote desktop and follows the window", 
   await panel.getByText("Match panel size").click();
   await page.keyboard.press("Escape");
 
-  const box = await viewport(page).boundingBox();
-  const want = `${Math.floor(box!.width)}×${Math.floor(box!.height)}`;
-  await expect(readout(page)).toContainText(want, { timeout: 30_000 });
+  await expectRemoteFillsPanel(page);
   await expectPaintedCanvas(page);
   await shot(page, "rdp-match-panel");
 
@@ -105,12 +121,7 @@ test("rdp: match panel size resizes the remote desktop and follows the window", 
   await page.keyboard.type("touch /tmp/live-caps-");
   await page.keyboard.press("CapsLock");
   await page.setViewportSize({ width: 1200, height: 760 });
-  await page.waitForTimeout(300);
-  const next = await viewport(page).boundingBox();
-  await expect(readout(page)).toContainText(
-    `${Math.floor(next!.width)}×${Math.floor(next!.height)}`,
-    { timeout: 30_000 },
-  );
+  await expectRemoteFillsPanel(page);
   await expectPaintedCanvas(page);
   await clickRemote(page, 200, 100);
   await viewport(page).focus();
@@ -243,11 +254,7 @@ test("rdp: Caps Lock stays on across a resize logon on FreeRDP too", async ({
   await page.keyboard.type("touch /tmp/live-caps-");
   await page.keyboard.press("CapsLock");
   await page.setViewportSize({ width: 1200, height: 760 });
-  const next = await viewport(page).boundingBox();
-  await expect(readout(page)).toContainText(
-    `${Math.floor(next!.width)}×${Math.floor(next!.height)}`,
-    { timeout: 30_000 },
-  );
+  await expectRemoteFillsPanel(page);
   await expectPaintedCanvas(page);
   await page.waitForTimeout(500);
   await viewport(page).focus();

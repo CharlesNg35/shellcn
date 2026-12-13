@@ -7,7 +7,6 @@ export const PanelType = {
   Table: "table",
   Metrics: "metrics",
   LogStream: "log_stream",
-  TerminalGrid: "terminal_grid",
   CodeEditor: "code_editor",
   Diff: "diff",
   Document: "document",
@@ -336,15 +335,17 @@ export interface MetricsPanelConfig {
   history?: number;
 }
 
+export interface TerminalSnippetsConfig {
+  listRouteId: string;
+  runRouteId?: string;
+}
+
 export interface TerminalPanelConfig {
   zoom?: boolean;
   search?: boolean;
   controls?: StreamControl[];
-}
-
-export interface TerminalGridPanelConfig extends TerminalPanelConfig {
   maxPanes?: number;
-  defaultPanes?: number;
+  snippets?: TerminalSnippetsConfig;
 }
 
 export interface KVPanelConfig {

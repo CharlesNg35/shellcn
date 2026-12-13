@@ -53,9 +53,6 @@ func TestManifestRegistersAndStaysDirectOnly(t *testing.T) {
 	if console == nil || console.Type != plugin.PanelTerminal || console.Source == nil || console.Source.RouteID != "redis.terminal" {
 		t.Fatalf("console should be a terminal panel backed by redis.terminal, got %+v", console)
 	}
-	if console.Type == plugin.PanelTerminalGrid {
-		t.Fatal("redis console should stay a single terminal panel")
-	}
 	var monitor *plugin.Panel
 	for i := range m.Tabs {
 		if m.Tabs[i].Key == "monitor" {

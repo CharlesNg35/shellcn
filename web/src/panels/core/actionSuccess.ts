@@ -156,7 +156,7 @@ export function useActionSuccess(runtime: ActionSuccessRuntime) {
       tab.source,
       runtime.context?.() ?? {},
     );
-    if (runtime.resolvePanel(tab) !== PanelType.TerminalGrid) return base;
+    if (runtime.resolvePanel(tab) !== PanelType.Terminal) return base;
 
     const suffix =
       useStreamChannelsStore().preferredTerminalTarget(base) ?? "pane-1";

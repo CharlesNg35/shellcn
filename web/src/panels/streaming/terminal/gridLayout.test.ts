@@ -5,7 +5,6 @@ import {
   removeLeaf,
   splitSpecs,
   splitTree,
-  squarestDirection,
   TerminalGridDirection,
 } from "./gridLayout";
 
@@ -32,11 +31,5 @@ describe("terminal grid layout", () => {
     const tree = splitTree(leafNode(1), "pane-1", H, leafNode(2));
     expect(removeLeaf(tree, "pane-1")).toEqual(leafNode(2));
     expect(removeLeaf(leafNode(1), "pane-1")).toBeNull();
-  });
-
-  it("splits along the axis that keeps panes closest to square", () => {
-    expect(squarestDirection(1200, 400)).toBe(H);
-    expect(squarestDirection(400, 1200)).toBe(V);
-    expect(squarestDirection(0, 0)).toBe(H);
   });
 });

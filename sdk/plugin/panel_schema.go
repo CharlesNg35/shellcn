@@ -250,14 +250,18 @@ func PanelConfigSchemas() PanelConfigSchemaMap {
 				prop("originalKey", stringProp()),
 			),
 		},
-		PanelTerminal: {Type: "object", Properties: props(prop("zoom", boolProp()), prop("search", boolProp()), prop("controls", array(streamControl())))},
-		PanelTerminalGrid: {
+		PanelTerminal: {
 			Type: "object",
 			Properties: props(
-				prop("maxPanes", number()),
-				prop("defaultPanes", number()),
 				prop("zoom", boolProp()),
 				prop("search", boolProp()),
+				prop("controls", array(streamControl())),
+				prop("maxPanes", number()),
+				prop("snippets", PanelConfigProperty{
+					Type:       "object",
+					Properties: props(prop("listRouteId", stringProp()), prop("runRouteId", stringProp())),
+					Required:   []string{"listRouteId"},
+				}),
 			),
 		},
 		PanelCodeEditor: {

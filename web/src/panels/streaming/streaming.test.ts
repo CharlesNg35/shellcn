@@ -13,7 +13,7 @@ import { cleanupConnection } from "@/stores/connectionCleanup";
 import { useStreamChannelsStore } from "@/stores/streamChannels";
 import { useLiveBudgetStore } from "@/stores/liveBudget";
 import { useStream } from "@/composables/useStream";
-import { useTerminalGridStore } from "./terminal/gridState";
+import { useTerminalWorkspaceStore } from "./terminal/workspaceStore";
 import { useTerminalPreferences } from "./terminal/preferences";
 
 const mockSearch = vi.hoisted(() => ({
@@ -41,6 +41,7 @@ const mockTerminal = vi.hoisted(() => ({
     addons: unknown[];
     userTypes(data: string): void;
     answers(data: string): void;
+    refitsTo(cols: number, rows: number): void;
   }>,
 }));
 
@@ -53,6 +54,7 @@ vi.mock("@xterm/xterm", () => ({
     unicode = { activeVersion: "6" };
     modes = { bracketedPasteMode: false };
     buffer = {
+      normal: { length: 0 },
       active: {
         get length() {
           return mockTerminal.rows.length;
@@ -120,8 +122,22 @@ vi.mock("@xterm/xterm", () => ({
       this.dataFns.push(fn);
       return { dispose() {} };
     }
-    onResize() {
+    resizeFns: Array<(size: { cols: number; rows: number }) => void> = [];
+    onResize(fn: (size: { cols: number; rows: number }) => void) {
+      this.resizeFns.push(fn);
       return { dispose() {} };
+    }
+    // What a fit that changed the terminal's size reports.
+    refitsTo(cols: number, rows: number) {
+      this.cols = cols;
+      this.rows = rows;
+      for (const fn of this.resizeFns) fn({ cols, rows });
+    }
+    onTitleChange() {
+      return { dispose() {} };
+    }
+    input(data: string) {
+      for (const fn of this.dataFns) fn(data);
     }
     onSelectionChange(fn: () => void) {
       mockTerminal.selectionHandlers.push(fn);
@@ -133,7 +149,8 @@ vi.mock("@xterm/xterm", () => ({
     hasSelection() {
       return mockTerminal.selection !== "";
     }
-    loadAddon(addon: unknown) {
+    loadAddon(addon: { activate?: (terminal: unknown) => void }) {
+      addon.activate?.(this);
       this.addons.push(addon);
     }
     focus() {}
@@ -154,6 +171,9 @@ vi.mock("@xterm/xterm/css/xterm.css", () => ({}));
 vi.mock("@xterm/addon-fit", () => ({
   FitAddon: class {
     fit() {}
+    proposeDimensions() {
+      return undefined;
+    }
   },
 }));
 vi.mock("@xterm/addon-search", () => ({
@@ -170,10 +190,19 @@ vi.mock("@xterm/addon-search", () => ({
 }));
 vi.mock("@xterm/addon-web-links", () => ({ WebLinksAddon: class {} }));
 vi.mock("@xterm/addon-unicode11", () => ({ Unicode11Addon: class {} }));
+const mockWebgl = vi.hoisted(() => ({
+  blinkAtDispose: [] as unknown[],
+}));
 vi.mock("@xterm/addon-webgl", () => ({
   WebglAddon: class {
+    owner: { options: Record<string, unknown> } | null = null;
+    activate(terminal: { options: Record<string, unknown> }) {
+      this.owner = terminal;
+    }
     onContextLoss() {}
-    dispose() {}
+    dispose() {
+      mockWebgl.blinkAtDispose.push(this.owner?.options.cursorBlink);
+    }
   },
 }));
 const mockCodeMirror = vi.hoisted(() => ({
@@ -304,9 +333,9 @@ const scopeC1 = closeScope("dock", "c1", "q");
 import QueryEditorPanel from "./QueryEditorPanel.vue";
 import RemoteDesktopPanel from "./RemoteDesktopPanel.vue";
 import StreamStatusBar from "./StreamStatusBar.vue";
-import TerminalGridPanel from "./TerminalGridPanel.vue";
 import CanvasPanel from "./CanvasPanel.vue";
 import TaskProgressPanel from "./TaskProgressPanel.vue";
+import { IDLE_END_MS, touchLayoutDrag } from "@/lib/layoutDrag";
 
 const props = {
   connectionId: "c1",
@@ -440,7 +469,7 @@ afterEach(() => {
 
 const panels = [
   { name: "terminal", comp: TerminalPanel, status: true },
-  { name: "terminal grid", comp: TerminalGridPanel, status: true },
+  { name: "terminal grid", comp: TerminalPanel, status: true },
   { name: "logs", comp: LogStreamPanel, status: true },
   { name: "metrics", comp: MetricsPanel, status: true },
   { name: "remote desktop", comp: RemoteDesktopPanel, status: true },
@@ -511,6 +540,74 @@ describe("streaming stub panels", () => {
           msg.includes('"theme":'),
       ),
     ).toBe(true);
+    w.unmount();
+  });
+
+  it("sends no PTY resize while a divider is dragged and one per pane when it ends", async () => {
+    const w = mount(TerminalPanel, {
+      props: { ...props, config: { maxPanes: 3 } },
+      attachTo: document.body,
+    });
+    await flushPromises();
+    await w
+      .get('button[aria-label="Split active pane right"]')
+      .trigger("click");
+    await flushPromises();
+    for (const socket of streamSockets()) socket.emit("open");
+    await flushPromises();
+    const resizes = () =>
+      streamSockets().map(
+        (socket) =>
+          socket.sent.filter((m) => m.includes('"type":"resize"')).length,
+      );
+    const before = resizes();
+    const [left, right] = mockTerminal.instances.slice(-2);
+
+    vi.useFakeTimers();
+    try {
+      for (let i = 1; i <= 30; i += 1) {
+        touchLayoutDrag();
+        left.refitsTo(80 - i, 24);
+        right.refitsTo(80 + i, 24);
+        vi.advanceTimersByTime(16);
+      }
+      vi.advanceTimersByTime(IDLE_END_MS - 20);
+      expect(resizes()).toEqual(before);
+
+      window.dispatchEvent(new Event("pointerup"));
+      expect(resizes()).toEqual(before.map((n) => n + 1));
+      vi.advanceTimersByTime(1_000);
+      expect(resizes()).toEqual(before.map((n) => n + 1));
+    } finally {
+      vi.useRealTimers();
+    }
+    const last = streamSockets()[0]
+      .sent.filter((m) => m.includes('"type":"resize"'))
+      .at(-1)!;
+    expect(last).toContain('"cols":50');
+    w.unmount();
+  });
+
+  it("ends a drag whose pointerup was lost once it has been idle", async () => {
+    const w = mount(TerminalPanel, { props, attachTo: document.body });
+    await flushPromises();
+    const socket = streamSockets()[0];
+    socket.emit("open");
+    await flushPromises();
+    const count = () =>
+      socket.sent.filter((m) => m.includes('"type":"resize"')).length;
+    const before = count();
+    vi.useFakeTimers();
+    try {
+      touchLayoutDrag();
+      mockTerminal.instances.at(-1)!.refitsTo(100, 30);
+      vi.advanceTimersByTime(IDLE_END_MS - 1);
+      expect(count()).toBe(before);
+      vi.advanceTimersByTime(1);
+      expect(count()).toBe(before + 1);
+    } finally {
+      vi.useRealTimers();
+    }
     w.unmount();
   });
 
@@ -1460,7 +1557,7 @@ describe("streaming stub panels", () => {
   });
 
   it("opens independent terminal channels for split panes on the same stream route", async () => {
-    const w = mount(TerminalGridPanel, {
+    const w = mount(TerminalPanel, {
       props: { ...props, config: { maxPanes: 2, zoom: true, search: true } },
     });
     await flushPromises();
@@ -1468,8 +1565,7 @@ describe("streaming stub panels", () => {
     expect(streamSockets()).toHaveLength(1);
 
     await w
-      .findAll("button")
-      .find((button) => button.text().includes("Split right"))!
+      .get('button[aria-label="Split active pane right"]')
       .trigger("click");
     await flushPromises();
 
@@ -1485,10 +1581,7 @@ describe("streaming stub panels", () => {
     ).toHaveLength(2);
 
     await w
-      .findAll("button")
-      .find(
-        (button) => button.attributes("aria-label") === "Close active pane",
-      )!
+      .get('[aria-label="Shell 2 (active)"] button[aria-label="Close pane"]')
       .trigger("click");
     await flushPromises();
 
@@ -1498,7 +1591,7 @@ describe("streaming stub panels", () => {
   });
 
   it("splits, closes and cycles grid panes from the keyboard", async () => {
-    const w = mount(TerminalGridPanel, {
+    const w = mount(TerminalPanel, {
       props: { ...props, config: { maxPanes: 3 } },
       attachTo: document.body,
     });
@@ -1544,26 +1637,43 @@ describe("streaming stub panels", () => {
     w.unmount();
   });
 
-  it("leaves pane shortcuts to the shell outside a grid", async () => {
-    const w = mount(TerminalPanel, { props });
+  it("lets any terminal split from the keyboard, up to its session cap", async () => {
+    const w = mount(TerminalPanel, {
+      props: { ...props, config: { maxPanes: 1 } },
+    });
     await flushPromises();
-    const passed = mockTerminal.keyHandlers.at(-1)!(
-      new KeyboardEvent("keydown", {
-        code: "KeyD",
-        key: "D",
-        ctrlKey: true,
-        shiftKey: true,
-      }),
-    );
-    expect(passed).toBe(true);
+    const split = () =>
+      mockTerminal.keyHandlers.at(-1)!(
+        new KeyboardEvent("keydown", {
+          code: "KeyD",
+          key: "D",
+          ctrlKey: true,
+          shiftKey: true,
+        }),
+      );
+    expect(split()).toBe(false);
+    await flushPromises();
+    expect(w.findAll("[data-terminal-grid-pane]")).toHaveLength(1);
+    const blocked = w.get('button[aria-label="Split active pane right"]');
+    expect(blocked.attributes("aria-disabled")).toBe("true");
+    await blocked.trigger("click");
+    await flushPromises();
+    expect(w.findAll("[data-terminal-grid-pane]")).toHaveLength(1);
     w.unmount();
+
+    const open = mount(TerminalPanel, { props });
+    await flushPromises();
+    split();
+    await flushPromises();
+    expect(open.findAll("[data-terminal-grid-pane]")).toHaveLength(2);
+    open.unmount();
   });
 
   const typed = (socket: FakeWS) =>
     socket.sent.filter((msg) => !msg.startsWith("\0"));
 
   async function splitGrid(open = true) {
-    const w = mount(TerminalGridPanel, {
+    const w = mount(TerminalPanel, {
       props: { ...props, config: { maxPanes: 3 } },
       attachTo: document.body,
     });
@@ -1592,17 +1702,31 @@ describe("streaming stub panels", () => {
     expect(toggle.attributes("aria-pressed")).toBe("true");
     expect(w.text()).toContain("Broadcasting to 2 panes");
     expect(w.findAll('[data-test="terminal-broadcasting"]')).toHaveLength(2);
-    expect(w.get('[role="status"][aria-live="assertive"]').text()).toBe(
+    expect(w.get('[aria-live="assertive"]').text()).toBe(
       "Broadcast on: typing goes to all 2 panes",
     );
+    const frames = w.findAll("[data-terminal-grid-pane]");
+    expect(
+      frames.every((f) => f.classes().includes("after:ring-amber-500")),
+    ).toBe(true);
     right.userTypes("ls\r");
     expect(typed(second)).toEqual(["a", "ls\r"]);
     expect(typed(first)).toEqual(["ls\r"]);
 
-    await toggle.trigger("click");
-    expect(w.get('[role="status"][aria-live="assertive"]').text()).toBe(
-      "Broadcast off",
+    await w
+      .get('[data-test="terminal-broadcast-banner"]')
+      .get("button")
+      .trigger("click");
+    expect(w.find('[data-test="terminal-broadcast-banner"]').exists()).toBe(
+      false,
     );
+    expect(toggle.attributes("aria-pressed")).toBe("false");
+    expect(
+      w
+        .findAll("[data-terminal-grid-pane]")
+        .some((f) => f.classes().includes("after:ring-amber-500")),
+    ).toBe(false);
+    expect(w.get('[aria-live="assertive"]').text()).toBe("Broadcast off");
     right.userTypes("b");
     expect(typed(first)).toEqual(["ls\r"]);
     w.unmount();
@@ -1716,7 +1840,7 @@ describe("streaming stub panels", () => {
   });
 
   it("focuses the neighbouring pane when a pane closes", async () => {
-    const w = mount(TerminalGridPanel, {
+    const w = mount(TerminalPanel, {
       props: { ...props, config: { maxPanes: 3 } },
       attachTo: document.body,
     });
@@ -1737,7 +1861,11 @@ describe("streaming stub panels", () => {
     await flushPromises();
     focus.forEach((spy) => spy.mockClear());
 
-    await w.get('button[aria-label="Close active pane"]').trigger("click");
+    await w
+      .get(
+        '[data-terminal-grid-pane][aria-label$="(active)"] button[aria-label="Close pane"]',
+      )
+      .trigger("click");
     await flushPromises();
 
     expect(focus[2]).toHaveBeenCalled();
@@ -1751,7 +1879,7 @@ describe("streaming stub panels", () => {
   });
 
   it("starts a reset workspace on a fresh pane with its own live stream", async () => {
-    const w = mount(TerminalGridPanel, {
+    const w = mount(TerminalPanel, {
       props: { ...props, config: { maxPanes: 3 } },
     });
     await flushPromises();
@@ -1772,8 +1900,20 @@ describe("streaming stub panels", () => {
     w.unmount();
   });
 
+  it("stops the WebGL cursor blink before releasing the renderer", async () => {
+    mockWebgl.blinkAtDispose = [];
+    const w = mount(TerminalPanel, { props });
+    await flushPromises();
+    const term = mockTerminal.instances.at(-1) as unknown as {
+      addons: Array<{ owner?: unknown }>;
+    };
+    expect(term.addons.some((addon) => "owner" in addon)).toBe(true);
+    w.unmount();
+    expect(mockWebgl.blinkAtDispose).toEqual([false]);
+  });
+
   it("keeps running terminals mounted when the grid splits and closes", async () => {
-    const w = mount(TerminalGridPanel, {
+    const w = mount(TerminalPanel, {
       props: { ...props, config: { maxPanes: 3 } },
     });
     await flushPromises();
@@ -1787,7 +1927,11 @@ describe("streaming stub panels", () => {
     expect(mockTerminal.options).toHaveLength(3);
     expect(w.findAll("[data-terminal-grid-pane] .xterm-host")).toHaveLength(3);
 
-    await w.get('button[aria-label="Close active pane"]').trigger("click");
+    await w
+      .get(
+        '[data-terminal-grid-pane][aria-label$="(active)"] button[aria-label="Close pane"]',
+      )
+      .trigger("click");
     await flushPromises();
     expect(mockTerminal.options).toHaveLength(3);
     expect(w.findAll("[data-terminal-grid-pane] .xterm-host")).toHaveLength(2);
@@ -1795,7 +1939,7 @@ describe("streaming stub panels", () => {
   });
 
   it("restores grid panes and re-attaches their channels after a remount", async () => {
-    const first = mount(TerminalGridPanel, {
+    const first = mount(TerminalPanel, {
       props: { ...props, config: { maxPanes: 3 } },
     });
     await flushPromises();
@@ -1806,7 +1950,7 @@ describe("streaming stub panels", () => {
     expect(streamSockets()).toHaveLength(2);
     first.unmount();
 
-    const second = mount(TerminalGridPanel, {
+    const second = mount(TerminalPanel, {
       props: { ...props, config: { maxPanes: 3 } },
     });
     await flushPromises();
@@ -1817,7 +1961,7 @@ describe("streaming stub panels", () => {
   });
 
   it("shows one terminal and disables split controls when terminal recording is mandatory", async () => {
-    const w = mount(TerminalGridPanel, {
+    const w = mount(TerminalPanel, {
       props: {
         ...props,
         recording: {
@@ -1837,84 +1981,14 @@ describe("streaming stub panels", () => {
     expect(
       w
         .get('button[aria-label="Split active pane right"]')
-        .attributes("disabled"),
-    ).toBeDefined();
+        .attributes("aria-disabled"),
+    ).toBe("true");
     expect(streamSockets()).toHaveLength(1);
     w.unmount();
   });
 
-  it("auto split chooses the direction that makes panes closest to square", async () => {
-    const w = mount(TerminalGridPanel, {
-      props: { ...props, config: { maxPanes: 3 } },
-    });
-    await flushPromises();
-    const pane = w.get("[data-terminal-grid-pane]").element as HTMLElement;
-    vi.spyOn(pane, "getBoundingClientRect").mockReturnValue({
-      width: 1200,
-      height: 400,
-      x: 0,
-      y: 0,
-      top: 0,
-      left: 0,
-      right: 1200,
-      bottom: 400,
-      toJSON: () => ({}),
-    } as DOMRect);
-
-    await w
-      .findAll("button")
-      .find(
-        (button) =>
-          button.attributes("aria-label") === "Auto split active pane",
-      )!
-      .trigger("click");
-    await flushPromises();
-
-    expect(
-      w
-        .get("[data-terminal-grid-split]")
-        .attributes("data-terminal-grid-split"),
-    ).toBe("horizontal");
-    w.unmount();
-    useTerminalGridStore().reset();
-
-    const tall = mount(TerminalGridPanel, {
-      props: { ...props, config: { maxPanes: 3 } },
-    });
-    await flushPromises();
-    const tallPane = tall.get("[data-terminal-grid-pane]")
-      .element as HTMLElement;
-    vi.spyOn(tallPane, "getBoundingClientRect").mockReturnValue({
-      width: 400,
-      height: 1200,
-      x: 0,
-      y: 0,
-      top: 0,
-      left: 0,
-      right: 400,
-      bottom: 1200,
-      toJSON: () => ({}),
-    } as DOMRect);
-
-    await tall
-      .findAll("button")
-      .find(
-        (button) =>
-          button.attributes("aria-label") === "Auto split active pane",
-      )!
-      .trigger("click");
-    await flushPromises();
-
-    expect(
-      tall
-        .get("[data-terminal-grid-split]")
-        .attributes("data-terminal-grid-split"),
-    ).toBe("vertical");
-    tall.unmount();
-  });
-
   it("keeps repeated same-axis splits evenly distributed", async () => {
-    const horizontal = mount(TerminalGridPanel, {
+    const horizontal = mount(TerminalPanel, {
       props: { ...props, config: { maxPanes: 4 } },
     });
     await flushPromises();
@@ -1938,9 +2012,9 @@ describe("streaming stub panels", () => {
         .map((panel) => panel.attributes("data-terminal-grid-panel-size")),
     ).toEqual(["33.3333", "33.3333", "33.3334"]);
     horizontal.unmount();
-    useTerminalGridStore().reset();
+    useTerminalWorkspaceStore().reset();
 
-    const vertical = mount(TerminalGridPanel, {
+    const vertical = mount(TerminalPanel, {
       props: { ...props, config: { maxPanes: 4 } },
     });
     await flushPromises();
@@ -1967,7 +2041,7 @@ describe("streaming stub panels", () => {
   });
 
   it("preserves manually resized split sizes", async () => {
-    const w = mount(TerminalGridPanel, {
+    const w = mount(TerminalPanel, {
       props: { ...props, config: { maxPanes: 2 } },
     });
     await flushPromises();
@@ -2011,7 +2085,7 @@ describe("streaming stub panels", () => {
   });
 
   it("disables split controls while a single terminal pane is recording", async () => {
-    const w = mount(TerminalGridPanel, {
+    const w = mount(TerminalPanel, {
       props: {
         ...props,
         config: { maxPanes: 2 },
@@ -2027,8 +2101,8 @@ describe("streaming stub panels", () => {
     expect(
       w
         .get('button[aria-label="Split active pane right"]')
-        .attributes("disabled"),
-    ).toBeUndefined();
+        .attributes("aria-disabled"),
+    ).toBe("false");
 
     await w
       .findAll("button")
@@ -2040,13 +2114,13 @@ describe("streaming stub panels", () => {
     expect(
       w
         .get('button[aria-label="Split active pane right"]')
-        .attributes("disabled"),
-    ).toBeDefined();
+        .attributes("aria-disabled"),
+    ).toBe("true");
     w.unmount();
   });
 
   it("does not show the split recording notice when connection recording is disabled", async () => {
-    const w = mount(TerminalGridPanel, {
+    const w = mount(TerminalPanel, {
       props: {
         ...props,
         config: { maxPanes: 2 },
@@ -2060,8 +2134,7 @@ describe("streaming stub panels", () => {
     await flushPromises();
 
     await w
-      .findAll("button")
-      .find((button) => button.text().includes("Split right"))!
+      .get('button[aria-label="Split active pane right"]')
       .trigger("click");
     await flushPromises();
 
@@ -2072,7 +2145,7 @@ describe("streaming stub panels", () => {
   });
 
   it("disables terminal recording controls for multi-pane workspaces", async () => {
-    const w = mount(TerminalGridPanel, {
+    const w = mount(TerminalPanel, {
       props: {
         ...props,
         config: { maxPanes: 2 },
@@ -2086,8 +2159,7 @@ describe("streaming stub panels", () => {
     await flushPromises();
 
     await w
-      .findAll("button")
-      .find((button) => button.text().includes("Split right"))!
+      .get('button[aria-label="Split active pane right"]')
       .trigger("click");
     await flushPromises();
 
@@ -2393,7 +2465,20 @@ describe("streaming stub panels", () => {
     await flushPromises();
     useStreamChannelsStore().closeForConnection("c1");
     await flushPromises();
-    expect(w.get('[data-test="terminal-status"]').text()).toBe("Disconnected");
+    const status = w.get('[data-test="terminal-status"]');
+    expect(status.text()).toBe("Disconnected");
+    // The card carries the state and Reconnect; the header keeps only its dot.
+    expect(status.classes()).toContain("sr-only");
+    expect(
+      w.get('[data-test="terminal-status-dot"]').attributes("aria-label"),
+    ).toBe("Disconnected");
+    expect(
+      w
+        .findAll('button[aria-label="Reconnect"]')
+        .filter(
+          (b) => !b.element.closest('[data-test="terminal-connection-notice"]'),
+        ),
+    ).toHaveLength(0);
     await w
       .get('[data-test="terminal-connection-notice"] button')
       .trigger("click");
@@ -2554,7 +2639,9 @@ describe("streaming stub panels", () => {
       true,
     );
     expect(
-      w.findAll('[aria-live], [role="alert"], [role="status"]'),
+      w.findAll(
+        '[aria-live="polite"], [role="alert"], [role="status"]:not([aria-live="assertive"])',
+      ),
     ).toHaveLength(1);
 
     const host = w.get('[role="application"]');
@@ -2615,9 +2702,40 @@ describe("streaming stub panels", () => {
     );
     await flushPromises();
     expect(consumed).toBe(true);
-    const toolbar = w.get('[role="toolbar"][aria-label="Terminal"]');
+    const toolbar = w.get('[role="toolbar"][aria-label="Shell 1 controls"]');
     expect(toolbar.element.contains(document.activeElement)).toBe(true);
-    expect(document.activeElement?.tagName).toBe("BUTTON");
+    const focused = document.activeElement as HTMLElement;
+    expect(focused.tagName).toBe("BUTTON");
+    expect(focused.classList.contains("ring-2")).toBe(true);
+    focused.blur();
+    expect(focused.classList.contains("ring-2")).toBe(false);
+    w.unmount();
+  });
+
+  it("names the panes hidden behind a maximized one and restores them in one click", async () => {
+    const w = mount(TerminalPanel, {
+      props: { ...props, config: { maxPanes: 3 } },
+      attachTo: document.body,
+    });
+    await flushPromises();
+    const splitRight = w.get('button[aria-label="Split active pane right"]');
+    await splitRight.trigger("click");
+    await splitRight.trigger("click");
+    await flushPromises();
+    expect(w.find('[data-test="terminal-hidden-panes"]').exists()).toBe(false);
+
+    await w
+      .findAll('button[aria-label="Maximize pane"]')
+      .at(-1)!
+      .trigger("click");
+    await flushPromises();
+    const chip = w.get('[data-test="terminal-hidden-panes"]');
+    expect(chip.text()).toContain("+2 hidden panes");
+
+    await chip.trigger("click");
+    await flushPromises();
+    expect(w.find('[data-test="terminal-hidden-panes"]').exists()).toBe(false);
+    expect(w.findAll("[data-terminal-grid-pane]")).toHaveLength(3);
     w.unmount();
   });
 
@@ -2823,7 +2941,7 @@ describe("streaming stub panels", () => {
     w.unmount();
   });
 
-  it("keeps single terminal recording controls in the existing terminal header", async () => {
+  it("keeps recording controls in the terminal workspace bar", async () => {
     const w = mount(TerminalPanel, {
       props: {
         ...props,
@@ -2837,9 +2955,9 @@ describe("streaming stub panels", () => {
     await flushPromises();
 
     expect(w.find(".border-b").text()).toContain("Record");
-    expect(w.find('[aria-label="Split active pane right"]').exists()).toBe(
-      false,
-    );
+    expect(
+      w.findAll("button").filter((b) => b.text().includes("Record")),
+    ).toHaveLength(1);
     w.unmount();
   });
 

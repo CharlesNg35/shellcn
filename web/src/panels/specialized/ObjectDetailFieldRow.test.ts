@@ -33,6 +33,31 @@ describe("ObjectDetailFieldRow", () => {
     expect(new Set(children)).toEqual(new Set(["DT", "DD"]));
   });
 
+  it("offers copy right after every plain value, on the same reveal rule", () => {
+    const copyButton = (w: ReturnType<typeof row>) =>
+      w.find('button[aria-label^="Copy"]');
+    for (const field of [
+      { key: "host", label: "Host", copy: true },
+      { key: "host", label: "Host" },
+    ] as ObjectDetailField[]) {
+      const w = row(field, { host: "db1" });
+      const button = copyButton(w);
+      expect(button.exists()).toBe(true);
+      expect(button.classes().join(" ")).toContain(
+        "[@media(hover:hover)]:opacity-0",
+      );
+      // The button shares the value's cell, so it sits beside the value.
+      expect(button.element.closest("dd")?.textContent).toContain("db1");
+    }
+    for (const [field, record] of [
+      [{ key: "v", label: "V" }, { v: null }],
+      [{ key: "v", label: "V", type: ColumnType.Bool }, { v: true }],
+      [{ key: "v", label: "V", type: "badge" }, { v: "running" }],
+    ] as [ObjectDetailField, Record<string, unknown>][]) {
+      expect(copyButton(row(field, record)).exists()).toBe(false);
+    }
+  });
+
   it("shows the declared empty text in muted type for a missing value", () => {
     const w = row(
       {

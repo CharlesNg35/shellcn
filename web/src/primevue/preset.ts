@@ -41,8 +41,10 @@ function sizeKey(options: SizedOptions): keyof typeof fieldSize {
   return size === "small" || size === "large" ? size : "normal";
 }
 
+// Dark placeholders sit a step below muted text so an empty field never
+// reads as filled; placeholders are hints, exempt from the 4.5:1 rule.
 const inputBaseNoPad = cn(
-  "w-full text-surface-800 outline-none transition duration-150 placeholder:text-surface-400 disabled:cursor-not-allowed disabled:bg-surface-100 disabled:text-surface-400 dark:text-surface-100 dark:disabled:bg-surface-800 dark:disabled:text-surface-500",
+  "w-full text-surface-800 outline-none transition duration-150 placeholder:text-surface-400 dark:placeholder:text-surface-500 disabled:cursor-not-allowed disabled:bg-surface-100 disabled:text-surface-400 dark:text-surface-100 dark:disabled:bg-surface-800 dark:disabled:text-surface-500",
   fieldSurface,
   focusRing,
 );
@@ -51,7 +53,7 @@ const inputBase = cn(inputBaseNoPad, fieldSize.normal);
 export const inputClass = inputBase;
 
 export const searchInputClass = cn(
-  "h-9 w-full py-1.5 pl-9 pr-3 text-sm leading-5 text-surface-800 outline-none transition duration-150 placeholder:text-surface-400 dark:text-surface-100",
+  "h-9 w-full py-1.5 pl-9 pr-3 text-sm leading-5 text-surface-800 outline-none transition duration-150 placeholder:text-surface-400 dark:placeholder:text-surface-500 dark:text-surface-100",
   fieldSurface,
   focusRing,
 );
@@ -525,6 +527,15 @@ export const primeVuePassthrough = {
     emptyMessage: "px-3 py-2 text-sm text-muted-color",
   },
 
+  listbox: {
+    root: "flex min-h-0 flex-col rounded-md border border-surface-200 bg-surface-0 text-sm outline-none dark:border-surface-800 dark:bg-surface-950",
+    listContainer: "min-h-0 overflow-auto p-1",
+    list: "flex flex-col gap-0.5 outline-none",
+    option:
+      "cursor-pointer rounded-md px-2.5 py-1.5 text-surface-700 transition-colors data-[p-focused=true]:bg-surface-100 data-[p-selected=true]:bg-primary-50 data-[p-selected=true]:text-primary-800 dark:text-surface-200 dark:data-[p-focused=true]:bg-surface-800 dark:data-[p-selected=true]:bg-primary-500/15 dark:data-[p-selected=true]:text-primary-200",
+    emptyMessage: "px-3 py-6 text-center text-sm text-surface-400",
+  },
+
   checkbox,
   radiobutton: radioButton,
   multiselect: {
@@ -570,9 +581,13 @@ export const primeVuePassthrough = {
     chipItem: "min-w-0",
     inputChip: "min-w-16 flex-1",
     input:
-      "w-full min-w-16 bg-transparent px-0.5 py-1 text-sm text-surface-800 outline-none placeholder:text-surface-400 dark:text-surface-100",
-    dropdown:
-      "absolute right-0 top-0 flex h-full items-center px-2 text-muted-color",
+      "w-full min-w-16 bg-transparent px-0.5 py-1 text-sm text-surface-800 outline-none placeholder:text-surface-400 dark:placeholder:text-surface-500 dark:text-surface-100",
+    // PrimeVue leaves the suggestions button without a name.
+    dropdown: {
+      class:
+        "absolute right-0 top-0 flex h-full items-center px-2 text-muted-color",
+      "aria-label": "Show suggestions",
+    },
     loader:
       "absolute right-2 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-muted-color data-[p-has-dropdown=true]:right-8",
     overlay,
@@ -663,8 +678,14 @@ export const primeVuePassthrough = {
         props?.layout === "vertical" ? "flex-col" : "flex-row",
       ),
     gutter:
-      "shrink-0 bg-surface-200 transition-colors hover:bg-primary-300 dark:bg-surface-800 dark:hover:bg-primary-700",
-    gutterHandle: "rounded-full bg-surface-400 dark:bg-surface-600",
+      "flex shrink-0 items-center justify-center bg-surface-200 transition-colors hover:bg-primary-300 dark:bg-surface-800 dark:hover:bg-primary-700",
+    // PrimeVue sizes the handle (not the gutter) to gutterSize along the split
+    // axis; a fixed cross length keeps it a short grip in both orientations.
+    gutterHandle: ({ props }: { props?: { layout?: string } }) =>
+      cn(
+        "rounded-full bg-surface-400 dark:bg-surface-600",
+        props?.layout === "vertical" ? "w-6" : "h-6",
+      ),
   },
 
   splitterpanel: {

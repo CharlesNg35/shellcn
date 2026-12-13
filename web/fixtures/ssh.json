@@ -188,23 +188,14 @@
         "method": "WS",
         "params": { "cols": "80", "rows": "24" }
       },
-      "config": { "zoom": true, "search": true },
-      "variants": [
-        {
-          "panel": "terminal_grid",
-          "config": {
-            "maxPanes": 6,
-            "defaultPanes": 1,
-            "zoom": true,
-            "search": true
-          },
-          "visibleWhen": {
-            "allOf": [
-              { "field": "terminal_layout", "op": "eq", "value": "grid" }
-            ]
-          }
+      "config": {
+        "zoom": true,
+        "search": true,
+        "snippets": {
+          "listRouteId": "ssh.snippet.list",
+          "runRouteId": "ssh.snippet.run"
         }
-      ]
+      }
     },
     {
       "key": "files",

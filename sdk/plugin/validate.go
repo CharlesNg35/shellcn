@@ -173,6 +173,28 @@ func validateCredentialSelectors(schema Schema, catalog CredentialKindCatalog, a
 	return used
 }
 
+// validateTableLayout checks a table layout lays out objects whose fields
+// each fit one cell.
+func validateTableLayout(ctx, where string, f Field, add func(string, ...any)) {
+	switch f.Layout {
+	case "":
+		return
+	case FieldLayoutTable:
+	default:
+		add("%s: field %q has unknown layout %q", ctx, where, f.Layout)
+		return
+	}
+	if f.Item.Type != FieldObject {
+		add("%s: table layout on %q needs object items", ctx, where)
+		return
+	}
+	for _, sub := range f.Item.Fields {
+		if !tableCellTypes[sub.Type] {
+			add("%s: table layout on %q cannot show %q field %q in a cell", ctx, where, sub.Type, sub.Key)
+		}
+	}
+}
+
 // validateSchemaShape checks composite (object/array) field wiring.
 func validateSchemaShape(ctx string, schema Schema, add func(string, ...any)) {
 	var check func(prefix string, fields []Field)
@@ -199,6 +221,7 @@ func validateSchemaShape(ctx string, schema Schema, add func(string, ...any)) {
 				if f.MaxItems != 0 && f.MinItems > f.MaxItems {
 					add("%s: array field %q has minItems > maxItems", ctx, where)
 				}
+				validateTableLayout(ctx, where, f, add)
 				check(where+"[]", []Field{*f.Item})
 			case FieldMap:
 				if f.Item == nil {
@@ -609,7 +632,7 @@ func validateLayout(m Manifest, routes map[string]Route, actionIDs map[string]bo
 	}
 	checkPanelSource := func(ctx string, panel PanelType, ds *DataSource) {
 		switch panel {
-		case PanelTerminal, PanelTerminalGrid, PanelLogStream, PanelMetrics, PanelQueryEditor, PanelRemoteDesktop, PanelTaskProgress, PanelCanvas:
+		case PanelTerminal, PanelLogStream, PanelMetrics, PanelQueryEditor, PanelRemoteDesktop, PanelTaskProgress, PanelCanvas:
 			checkStreamSource(ctx, ds)
 		default:
 			if ds != nil {
@@ -895,6 +918,17 @@ func checkPanelConfigRoutes(
 			if ctrl.OptionsSource != nil {
 				checkReadSource(fmt.Sprintf("%s control[%d] optionsSource", ctx, i), *ctrl.OptionsSource)
 			}
+		}
+		if c.MaxPanes < 0 || c.MaxPanes > MaxTerminalPanes {
+			add("%s maxPanes must be between 0 and %d", ctx, MaxTerminalPanes)
+		}
+		if c.Snippets != nil {
+			if c.Snippets.ListRouteID == "" {
+				add("%s snippets.listRouteId is required", ctx)
+			} else {
+				checkReadSource(ctx+" snippets.listRouteId", DataSource{RouteID: c.Snippets.ListRouteID})
+			}
+			checkWriteRouteID(ctx+" snippets.runRouteId", c.Snippets.RunRouteID)
 		}
 	case ObjectDetailConfig:
 		if c.Watch != nil {

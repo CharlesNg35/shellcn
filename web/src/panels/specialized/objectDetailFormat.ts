@@ -204,11 +204,15 @@ export function isTimeField(field: ObjectDetailField): boolean {
 }
 
 const WIDE_TEXT = 48;
+const WIDE_TOKEN = /\S{25,}/;
 
 // Wide values (JSON, usage bars, long text) take the full row so the
 // two-column grid never squeezes them into half the width.
 export function isWideField(field: ObjectDetailField, value: unknown): boolean {
   if (field.usage || field.type === ColumnType.Json) return true;
   if (value !== null && typeof value === "object") return true;
-  return typeof value === "string" && value.length > WIDE_TEXT;
+  if (typeof value !== "string") return false;
+  // A long unbroken token (image ref, digest, path) gets the full row rather
+  // than breaking inside the identifier.
+  return value.length > WIDE_TEXT || WIDE_TOKEN.test(value);
 }

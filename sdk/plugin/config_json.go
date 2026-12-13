@@ -18,7 +18,6 @@ var panelConfigDecoders = map[PanelType]func(json.RawMessage) (PanelConfig, erro
 	PanelKV:            func(r json.RawMessage) (PanelConfig, error) { return decode[KVConfig](r) },
 	PanelLogStream:     func(r json.RawMessage) (PanelConfig, error) { return decode[LogStreamConfig](r) },
 	PanelTerminal:      func(r json.RawMessage) (PanelConfig, error) { return decode[TerminalConfig](r) },
-	PanelTerminalGrid:  func(r json.RawMessage) (PanelConfig, error) { return decode[TerminalGridConfig](r) },
 	PanelCodeEditor:    func(r json.RawMessage) (PanelConfig, error) { return decode[CodeEditorConfig](r) },
 	PanelDiff:          func(r json.RawMessage) (PanelConfig, error) { return decode[DiffConfig](r) },
 	PanelDocument:      func(r json.RawMessage) (PanelConfig, error) { return decode[DocumentConfig](r) },
