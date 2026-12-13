@@ -115,6 +115,24 @@ describe("useCatalogRefresh", () => {
     wrapper.unmount();
   });
 
+  it("takes a sibling tab's read instead of making its own", async () => {
+    const wrapper = await mountWithCatalog(["direct"]);
+    const tab = useConnectionsStore();
+    await advance(CATALOG_REVALIDATE_MS / 2);
+
+    catalog = [{ id: "c0", name: "renamed", transport: "direct" }];
+    version += 1;
+    setActivePinia(createPinia());
+    await useConnectionsStore().revalidate();
+    await vi.waitFor(() => expect(tab.connections[0].name).toBe("renamed"));
+
+    await advance(CATALOG_REVALIDATE_MS / 2);
+    expect(connectionReads()).toEqual([
+      { path: "/api/connections", conditional: false, status: 200 },
+    ]);
+    wrapper.unmount();
+  });
+
   it("stays quiet while hidden and revalidates once when shown", async () => {
     const wrapper = await mountWithCatalog(["agent"]);
     setVisibility("hidden");

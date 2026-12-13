@@ -3,6 +3,7 @@ import { ref } from "vue";
 import { connectionsApi, connectionFoldersApi } from "../api/connections";
 import { pluginsApi } from "../api/plugins";
 import { registerSessionCleanup } from "./session";
+import { createCatalogChannel, type CatalogShare } from "./catalogChannel";
 import type { ConnectionCreate, ConnectionUpdate } from "../api/connections";
 import type {
   ConnectionDetail,
@@ -63,19 +64,41 @@ export const useConnectionsStore = defineStore("connections", () => {
   // changed. Agent reachability is not covered by them.
   const etags = { connections: "", folders: "" };
 
+  function apply(share: CatalogShare): void {
+    if (share.connections) {
+      connections.value = share.connections.body;
+      etags.connections = share.connections.etag;
+    }
+    if (share.folders) {
+      folders.value = share.folders.body;
+      etags.folders = share.folders.etag;
+    }
+  }
+
+  // A sibling tab's read, minus the lists this tab already holds.
+  const channel = createCatalogChannel((share) => {
+    if (!loaded.value) return;
+    apply({
+      full: share.full,
+      connections:
+        share.connections?.etag !== etags.connections
+          ? share.connections
+          : undefined,
+      folders:
+        share.folders?.etag !== etags.folders ? share.folders : undefined,
+    });
+  });
+
   async function fetchCatalog(force: boolean): Promise<void> {
     const [c, f] = await Promise.all([
       connectionsApi.listIfChanged(force ? "" : etags.connections),
       connectionFoldersApi.listIfChanged(force ? "" : etags.folders),
     ]);
-    if (c.changed) {
-      connections.value = c.body;
-      etags.connections = c.etag;
-    }
-    if (f.changed) {
-      folders.value = f.body;
-      etags.folders = f.etag;
-    }
+    const share: CatalogShare = { full: force };
+    if (c.changed) share.connections = { etag: c.etag, body: c.body };
+    if (f.changed) share.folders = { etag: f.etag, body: f.body };
+    apply(share);
+    channel.publish(share);
   }
 
   // refresh re-reads the catalog unconditionally: after a mutation, and to
@@ -249,6 +272,7 @@ export const useConnectionsStore = defineStore("connections", () => {
     load,
     refresh,
     revalidate,
+    sharedWithin: channel.sharedWithin,
     refreshPlugins,
     createConnection,
     updateConnection,
