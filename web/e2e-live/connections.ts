@@ -237,6 +237,7 @@ export const connectionSpecs = {
       auth: option(m, "auth", "simple"),
       bind_dn: t.ldap.bindDn,
       password: t.ldap.password,
+      read_only: { toggle: false },
     }),
   },
 } satisfies Record<string, ConnectionSpec>;

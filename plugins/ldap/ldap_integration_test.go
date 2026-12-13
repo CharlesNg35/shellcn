@@ -2,6 +2,7 @@ package ldap
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -73,11 +74,11 @@ func TestLDAPPluginIntegration(t *testing.T) {
 	if got := attributeOf(ctx, t, s, personDN, "mail"); got != "jdoe@example.org" {
 		t.Fatalf("mail after add = %q", got)
 	}
-	mutate(ctx, t, s, personDN, updateAttribute, attrMutation{Key: map[string]any{"attribute": "mail"}, Values: map[string]any{"value": "john@example.org"}})
+	mutate(ctx, t, s, personDN, updateAttribute, attrMutation{Key: valueKeyOf("mail", "jdoe@example.org"), Values: map[string]any{"value": "john@example.org"}})
 	if got := attributeOf(ctx, t, s, personDN, "mail"); got != "john@example.org" {
 		t.Fatalf("mail after update = %q", got)
 	}
-	mutate(ctx, t, s, personDN, deleteAttribute, attrMutation{Key: map[string]any{"attribute": "mail"}})
+	mutate(ctx, t, s, personDN, deleteAttribute, attrMutation{Key: valueKeyOf("mail", "john@example.org")})
 	if got := attributeOf(ctx, t, s, personDN, "mail"); got != "" {
 		t.Fatalf("mail after delete = %q, want empty", got)
 	}
@@ -135,6 +136,10 @@ func mutate(ctx context.Context, t *testing.T, s *Session, dn string, handler fu
 	}
 }
 
+func valueKeyOf(attr, value string) map[string]any {
+	return map[string]any{"attribute": attr, "raw": base64.StdEncoding.EncodeToString([]byte(value))}
+}
+
 func attributeOf(ctx context.Context, t *testing.T, s *Session, dn, attr string) string {
 	t.Helper()
 	res, err := entryAttributes(rc(ctx, s, map[string]string{"dn": dn}, nil, nil))
@@ -143,7 +148,7 @@ func attributeOf(ctx context.Context, t *testing.T, s *Session, dn, attr string)
 	}
 	for _, r := range res.(plugin.Page[plugin.TableRow]).Items {
 		if r["attribute"] == attr {
-			return strings.Trim(asString(r["value"]), "[]\"")
+			return asString(r["value"])
 		}
 	}
 	return ""
@@ -228,14 +233,30 @@ func integrationConfig(ctx context.Context, t *testing.T) map[string]any {
 			Net:    plugintest.DirectTransport(),
 		})
 		if err == nil {
+			_, err = lookupEntry(sess.(*Session), itBaseDN)
 			_ = sess.Close()
-			return cfg
+			if err == nil && stableFor(ctx, cfg, 3*time.Second) {
+				return cfg
+			}
 		}
 		if time.Now().After(deadline) {
 			t.Fatalf("LDAP container did not become ready: %v", err)
 		}
 		time.Sleep(500 * time.Millisecond)
 	}
+}
+
+// stableFor reports whether the server still answers after d: the image
+// restarts slapd once its bootstrap finishes.
+func stableFor(ctx context.Context, cfg map[string]any, d time.Duration) bool {
+	time.Sleep(d)
+	sess, err := connect(ctx, plugin.ConnectConfig{Config: cfg, Net: plugintest.DirectTransport()})
+	if err != nil {
+		return false
+	}
+	defer func() { _ = sess.Close() }()
+	_, err = lookupEntry(sess.(*Session), itBaseDN)
+	return err == nil
 }
 
 func run(ctx context.Context, t *testing.T, name string, args ...string) string {

@@ -70,11 +70,11 @@ func TestLDAPActiveDirectoryIntegration(t *testing.T) {
 	if got := attributeOf(ctx, t, s, userDN, "description"); got != "created by shellcn" {
 		t.Fatalf("description after add = %q", got)
 	}
-	mutate(ctx, t, s, userDN, updateAttribute, attrMutation{Key: map[string]any{"attribute": "description"}, Values: map[string]any{"value": "edited by shellcn"}})
+	mutate(ctx, t, s, userDN, updateAttribute, attrMutation{Key: valueKeyOf("description", "created by shellcn"), Values: map[string]any{"value": "edited by shellcn"}})
 	if got := attributeOf(ctx, t, s, userDN, "description"); got != "edited by shellcn" {
 		t.Fatalf("description after update = %q", got)
 	}
-	mutate(ctx, t, s, userDN, deleteAttribute, attrMutation{Key: map[string]any{"attribute": "description"}})
+	mutate(ctx, t, s, userDN, deleteAttribute, attrMutation{Key: valueKeyOf("description", "edited by shellcn")})
 	if got := attributeOf(ctx, t, s, userDN, "description"); got != "" {
 		t.Fatalf("description after delete = %q, want empty", got)
 	}

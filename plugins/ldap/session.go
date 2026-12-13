@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"strconv"
+	"sync"
 	"sync/atomic"
 
 	ldapv3 "github.com/go-ldap/ldap/v3"
@@ -14,9 +15,12 @@ import (
 )
 
 type Session struct {
-	conn   *ldapv3.Conn
-	opts   options
-	closed atomic.Bool
+	conn        *ldapv3.Conn
+	opts        options
+	closed      atomic.Bool
+	schemaCache schemaCache
+	dseOnce     sync.Once
+	isAD        bool
 }
 
 func connect(ctx context.Context, cfg plugin.ConnectConfig) (plugin.Session, error) {
