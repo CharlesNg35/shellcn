@@ -52,6 +52,7 @@ type Session struct {
 	bridge       *loopback.Bridge           // lazy, agent transport only
 	pfTransports map[string]*http.Transport // lazy; pools port-forward tunnels per pod port
 	hub          *watchHub                  // lazy; multiplexes resource watches
+	usage        usageCache                 // short-lived metrics-server pod usage
 }
 
 // liveHub returns the per-session watch multiplexer, started on first use.

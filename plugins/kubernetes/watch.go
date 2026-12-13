@@ -47,6 +47,9 @@ func WatchResource(rc *plugin.RequestContext, client plugin.ClientStream) error 
 			if frame == nil {
 				continue
 			}
+			if row, ok := frame.Resource.(Row); ok && k.name == "pod" && frame.Type != "deleted" {
+				s.addPodUsage(rc.Ctx, key.Namespace, row)
+			}
 			if err := enc.Encode(frame); err != nil {
 				return nil
 			}
