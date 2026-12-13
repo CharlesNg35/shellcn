@@ -12,6 +12,10 @@ const (
 // Routes wires the generic, catalog-driven Kubernetes routes. One set of routes
 // (parameterized by {kind}) serves every built-in kind and every CRD.
 func Routes() []plugin.Route {
+	return append(baseRoutes(), configDataRoutes()...)
+}
+
+func baseRoutes() []plugin.Route {
 	return []plugin.Route{
 		{ID: "kubernetes.tree.category", Method: plugin.MethodGet, Path: "/tree/category/{category}", Permission: permRead, Risk: plugin.RiskSafe, AuditEvent: "kubernetes.tree.category", Handle: TreeCategory},
 		{ID: "kubernetes.tree.crds", Method: plugin.MethodGet, Path: "/tree/crds", Permission: permRead, Risk: plugin.RiskSafe, AuditEvent: "kubernetes.tree.crds", Handle: TreeCRDs},

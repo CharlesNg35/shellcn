@@ -250,13 +250,13 @@ var kinds = []kind{
 		name: "configmap", title: "Config Maps", category: "config", icon: "file-text", namespaced: true,
 		gvr:     schema.GroupVersionResource{Version: "v1", Resource: "configmaps"},
 		columns: []plugin.Column{nameCol(), nsCol(), col("keys", "Keys", num), ageCol()},
-		extra:   configMapRow, actionIDs: justDelete,
+		extra:   configMapRow, actionIDs: justDelete, detailTabs: []plugin.Panel{configDataTab(false)},
 	},
 	{
 		name: "secret", title: "Secrets", category: "config", icon: "key-round", namespaced: true, redact: true,
 		gvr:     schema.GroupVersionResource{Version: "v1", Resource: "secrets"},
 		columns: []plugin.Column{nameCol(), nsCol(), col("type", "Type"), col("keys", "Keys", num), ageCol()},
-		extra:   secretRow, actionIDs: justDelete,
+		extra:   secretRow, actionIDs: justDelete, detailTabs: []plugin.Panel{configDataTab(true)},
 	},
 	{
 		name: "resourcequota", title: "Resource Quotas", category: "config", icon: "gauge", namespaced: true,

@@ -160,6 +160,7 @@ func actions() []plugin.Action {
 		debugAction(),
 	}
 	base = append(base, clusterShellAction(), applyYAMLAction())
+	base = append(base, configDataActions()...)
 	for _, k := range kinds {
 		base = append(base, createAction(k))
 	}
