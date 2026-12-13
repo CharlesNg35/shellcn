@@ -40,7 +40,7 @@ func checkKubeconfig(cfg *clientcmdapi.Config) error {
 		}
 		switch {
 		case u.TokenFile != "":
-			return fmt.Errorf("%w: kubeconfig user %q sets tokenFile, which reads a file on the gateway; paste the token itself in token", plugin.ErrInvalidInput, name)
+			return fmt.Errorf("%w: kubeconfig user %q sets tokenFile, which reads a file on the gateway; paste the token itself in token"+flattenTip, plugin.ErrInvalidInput, name)
 		case u.ClientCertificate != "":
 			return fileFieldError("user", name, "client-certificate", "client-certificate-data")
 		case u.ClientKey != "":
@@ -61,10 +61,13 @@ func checkKubeconfig(cfg *clientcmdapi.Config) error {
 	return nil
 }
 
+// flattenTip is how a user turns file references into the inline form.
+const flattenTip = " (kubectl config view --raw --flatten --minify prints one)"
+
 func fileFieldError(entry, name, field, inline string) error {
-	return fmt.Errorf("%w: kubeconfig %s %q sets %s, a file path on the gateway; paste the content inline as %s instead", plugin.ErrInvalidInput, entry, name, field, inline)
+	return fmt.Errorf("%w: kubeconfig %s %q sets %s, a file path on the gateway; paste the content inline as %s instead"+flattenTip, plugin.ErrInvalidInput, entry, name, field, inline)
 }
 
 func originError(entry, name string) error {
-	return fmt.Errorf("%w: kubeconfig %s %q refers to a file on the gateway; paste a self-contained kubeconfig with inline *-data fields", plugin.ErrInvalidInput, entry, name)
+	return fmt.Errorf("%w: kubeconfig %s %q refers to a file on the gateway; paste a self-contained kubeconfig with inline *-data fields"+flattenTip, plugin.ErrInvalidInput, entry, name)
 }

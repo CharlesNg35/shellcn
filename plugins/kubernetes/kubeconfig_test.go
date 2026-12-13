@@ -49,6 +49,11 @@ func TestBuildRESTConfigRejectsGatewayFilesProgramsAndProxies(t *testing.T) {
 			if !errors.Is(err, plugin.ErrInvalidInput) || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("err = %v, want an invalid-input error naming %q", err, tc.want)
 			}
+			if strings.Contains(tc.want, "-data") || tc.want == "tokenFile" {
+				if !strings.Contains(err.Error(), "--flatten") {
+					t.Fatalf("err = %v, want the kubectl --flatten tip", err)
+				}
+			}
 		})
 	}
 }
