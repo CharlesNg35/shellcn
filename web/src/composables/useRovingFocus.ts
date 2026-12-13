@@ -1,4 +1,5 @@
-import { ref, type Ref } from "vue";
+import { onMounted, type Ref } from "vue";
+import { useMutationObserver, useResizeObserver } from "@vueuse/core";
 
 const STEPS: Record<string, number | "first" | "last"> = {
   ArrowRight: 1,
@@ -9,49 +10,73 @@ const STEPS: Record<string, number | "first" | "last"> = {
   End: "last",
 };
 
+function usable(el: HTMLElement): boolean {
+  if (el.matches(":disabled")) return false;
+  return typeof el.checkVisibility === "function" ? el.checkVisibility() : true;
+}
+
 // One tab stop for a row of controls (the WAI-ARIA toolbar pattern): Tab
-// enters on the last one used, arrows, Home and End move between them.
+// enters on the last one used, arrows, Home and End move between them. The
+// stop is kept on the DOM and skips hidden or disabled controls, so controls
+// that come and go (v-if, container queries) stay covered.
 export function useRovingFocus(
   container: Ref<HTMLElement | null>,
   selector: string,
 ) {
-  const active = ref(0);
+  let current: HTMLElement | null = null;
 
-  function items(): HTMLElement[] {
+  function all(): HTMLElement[] {
     return [
       ...(container.value?.querySelectorAll<HTMLElement>(selector) ?? []),
     ];
   }
 
-  function indexOf(target: EventTarget | null): number {
-    const item = (target as HTMLElement | null)?.closest(selector);
-    return item ? items().indexOf(item as HTMLElement) : -1;
+  function apply(): void {
+    const candidates = all();
+    const items = candidates.filter(usable);
+    if (!current || !items.includes(current)) current = items[0] ?? null;
+    for (const el of candidates) {
+      const tabIndex = el === current ? 0 : -1;
+      if (el.tabIndex !== tabIndex) el.tabIndex = tabIndex;
+    }
+  }
+
+  function itemOf(target: EventTarget | null): HTMLElement | null {
+    const item = (target as HTMLElement | null)?.closest<HTMLElement>(selector);
+    return item && container.value?.contains(item) ? item : null;
   }
 
   function onKeydown(event: KeyboardEvent): void {
     const step = STEPS[event.key];
-    const list = items();
-    const from = indexOf(event.target);
-    if (step === undefined || from < 0 || !list.length) return;
+    const items = all().filter(usable);
+    const from = items.indexOf(itemOf(event.target) as HTMLElement);
+    if (step === undefined || from < 0) return;
     const to =
       step === "first"
         ? 0
         : step === "last"
-          ? list.length - 1
-          : (from + step + list.length) % list.length;
+          ? items.length - 1
+          : (from + step + items.length) % items.length;
     event.preventDefault();
-    active.value = to;
-    list[to].focus();
+    current = items[to];
+    apply();
+    current.focus();
   }
 
   function onFocusin(event: FocusEvent): void {
-    const index = indexOf(event.target);
-    if (index >= 0) active.value = index;
+    const item = itemOf(event.target);
+    if (!item) return;
+    current = item;
+    apply();
   }
 
-  function tabindex(index: number, count: number): 0 | -1 {
-    return index === Math.min(active.value, count - 1) ? 0 : -1;
-  }
+  onMounted(apply);
+  useMutationObserver(container, apply, {
+    childList: true,
+    subtree: true,
+    attributeFilter: ["disabled"],
+  });
+  useResizeObserver(container, apply);
 
-  return { active, onKeydown, onFocusin, tabindex };
+  return { apply, onKeydown, onFocusin };
 }

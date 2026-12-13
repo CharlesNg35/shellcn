@@ -98,6 +98,29 @@ describe("installOverlayEscape", () => {
     expect(dialogEscape).not.toHaveBeenCalled();
   });
 
+  it("lets a button that opens a dialog pass Escape on", () => {
+    const bell = document.createElement("button");
+    bell.setAttribute("aria-haspopup", "dialog");
+    bell.setAttribute("aria-expanded", "true");
+    bell.setAttribute("aria-controls", "drawer");
+    document.getElementById("app")!.appendChild(bell);
+    const drawer = document.createElement("div");
+    drawer.id = "drawer";
+    document.body.appendChild(drawer);
+
+    escapeOn(bell);
+
+    expect(dialogEscape).toHaveBeenCalledOnce();
+  });
+
+  it("still keeps Escape for a date picker, a combobox whose popup is a dialog", () => {
+    const input = dialog.querySelector("input")!;
+    input.setAttribute("aria-haspopup", "dialog");
+    openList(input);
+    escapeOn(input);
+    expect(dialogEscape).not.toHaveBeenCalled();
+  });
+
   it("closes the dialog once the list is already closed", () => {
     escapeOn(dialog.querySelector("input")!);
     expect(dialogEscape).toHaveBeenCalledOnce();
