@@ -25,6 +25,7 @@ import { SectionLayout } from "@/types/projection";
 import { useEmbedded } from "../core/embedded";
 import {
   formatFieldValue,
+  fullRowKeys,
   humanize,
   isTimeField,
   valueFor,
@@ -119,6 +120,16 @@ const sections = computed<ObjectDetailSection[]>(() => {
     .filter((key) => !isRowMeta(key))
     .map((key) => ({ key, label: humanize(key) }));
   return [{ fields }];
+});
+
+const fullRowsBySection = computed(() => {
+  const row = record();
+  return new Map(
+    sections.value.map((section) => [
+      section,
+      fullRowKeys(section.fields ?? [], (field) => valueFor(row, field)),
+    ]),
+  );
 });
 
 // In a dashboard card the card header already titles and reloads the panel,
@@ -318,6 +329,11 @@ onUnmounted(clearCopiedTimer);
                   v-for="field in section.fields ?? []"
                   :key="field.key"
                   :field="field"
+                  :span="
+                    fullRowsBySection.get(section)?.has(field.key)
+                      ? 'full'
+                      : 'half'
+                  "
                   :record="record()"
                   :now="now"
                   :copied="copiedKey === field.key"
