@@ -3,6 +3,7 @@ package server_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net"
 	"net/http"
 	"os/exec"
@@ -216,6 +217,27 @@ func TestExternalPluginBoundary(t *testing.T) {
 			if lines[i] != want[i] {
 				t.Errorf("line %d = %q, want %q", i, lines[i], want[i])
 			}
+		}
+	})
+
+	t.Run("a stream that fails after opening tells the client why", func(t *testing.T) {
+		c := dialRoute(t, h, "c-bnd", "boundary.quota")
+		readUntil(t, c, "reading")
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		for {
+			_, _, err := c.Read(ctx)
+			if err == nil {
+				continue
+			}
+			var ce websocket.CloseError
+			if !errors.As(err, &ce) {
+				t.Fatalf("read: %v, want a close frame", err)
+			}
+			if ce.Code != 4403 || !strings.Contains(ce.Reason, "log quota") {
+				t.Fatalf("close = %d %q, want 4403 with the plugin's reason", ce.Code, ce.Reason)
+			}
+			return
 		}
 	})
 

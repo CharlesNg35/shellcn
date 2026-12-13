@@ -61,6 +61,7 @@ func (boundary) Manifest() plugin.Manifest {
 		Streams: []plugin.Stream{
 			{ID: "boundary.logs", Kind: plugin.StreamLogs, RouteID: "boundary.logs"},
 			{ID: "boundary.shell", Kind: plugin.StreamTerminal, RouteID: "boundary.shell"},
+			{ID: "boundary.quota", Kind: plugin.StreamLogs, RouteID: "boundary.quota"},
 		},
 	}
 }
@@ -114,6 +115,16 @@ func (boundary) Routes() []plugin.Route {
 		{
 			ID: "boundary.logs", Method: plugin.MethodWS, Path: "/logs", Permission: "boundary.read",
 			Risk: plugin.RiskSafe, AuditEvent: "boundary.logs", Stream: logs,
+		},
+		{
+			ID: "boundary.quota", Method: plugin.MethodWS, Path: "/quota", Permission: "boundary.read",
+			Risk: plugin.RiskSafe, AuditEvent: "boundary.quota",
+			Stream: func(_ *plugin.RequestContext, client plugin.ClientStream) error {
+				if _, err := io.WriteString(client, "reading\n"); err != nil {
+					return err
+				}
+				return fmt.Errorf("%w: the log quota for this source is exhausted", plugin.ErrForbidden)
+			},
 		},
 		{
 			ID: "boundary.shell", Method: plugin.MethodWS, Path: "/shell", Permission: "boundary.exec",
