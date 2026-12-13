@@ -101,17 +101,9 @@ func ldapSession(rc *plugin.RequestContext) (*Session, error) {
 	return s, nil
 }
 
-// paramOf reads a value that may arrive as a path param or as a plain query
-// param (p.name) when the route template does not declare it.
-func paramOf(rc *plugin.RequestContext, name string) string {
-	if v := rc.Param(name); v != "" {
-		return v
-	}
-	return rc.Query().Get("p." + name)
-}
 
 func dnParam(rc *plugin.RequestContext) (string, error) {
-	dn := strings.TrimSpace(paramOf(rc, "dn"))
+	dn := strings.TrimSpace(rc.ParamOrQuery("dn"))
 	if dn == "" {
 		return "", fmt.Errorf("%w: dn is required", plugin.ErrInvalidInput)
 	}
@@ -170,7 +162,7 @@ func searchEntries(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	base := strings.TrimSpace(paramOf(rc, "base"))
+	base := strings.TrimSpace(rc.ParamOrQuery("base"))
 	if base == "" {
 		base = s.opts.BaseDN
 	}
@@ -221,7 +213,7 @@ func entryOptions(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	base := strings.TrimSpace(paramOf(rc, "base"))
+	base := strings.TrimSpace(rc.ParamOrQuery("base"))
 	if base == "" {
 		base = s.opts.BaseDN
 	}
@@ -411,7 +403,7 @@ func addEntry(rc *plugin.RequestContext) (any, error) {
 	if err := ensureWritable(s); err != nil {
 		return nil, err
 	}
-	parent := strings.TrimSpace(paramOf(rc, "parent"))
+	parent := strings.TrimSpace(rc.ParamOrQuery("parent"))
 	if parent == "" {
 		parent = s.opts.BaseDN
 	}

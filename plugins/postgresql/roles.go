@@ -231,7 +231,7 @@ ORDER BY d.datname`, []any{role})
 }
 
 func roleParam(rc *plugin.RequestContext) (string, error) {
-	role := strings.TrimSpace(paramOf(rc, "role"))
+	role := strings.TrimSpace(rc.ParamOrQuery("role"))
 	if role == "" {
 		return "", fmt.Errorf("%w: role is required", plugin.ErrInvalidInput)
 	}

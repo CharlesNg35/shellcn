@@ -29,7 +29,7 @@ func treeDatabases(rc *plugin.RequestContext) (any, error) {
 }
 
 func treeSchemas(rc *plugin.RequestContext) (any, error) {
-	database := paramOf(rc, "database")
+	database := rc.ParamOrQuery("database")
 	res, err := listSchemas(rc)
 	if err != nil {
 		return nil, err
@@ -50,8 +50,8 @@ func treeSchemas(rc *plugin.RequestContext) (any, error) {
 }
 
 func treeRelations(rc *plugin.RequestContext) (any, error) {
-	database := paramOf(rc, "database")
-	schema := paramOf(rc, "schema")
+	database := rc.ParamOrQuery("database")
+	schema := rc.ParamOrQuery("schema")
 	_, pool, err := dbPool(rc)
 	if err != nil {
 		return nil, err
@@ -129,7 +129,7 @@ SELECT current_database() AS name, current_user AS "user", version() AS version,
 }
 
 func listSchemas(rc *plugin.RequestContext) (any, error) {
-	database := paramOf(rc, "database")
+	database := rc.ParamOrQuery("database")
 	s, pool, err := dbPool(rc)
 	if err != nil {
 		return nil, err
@@ -155,7 +155,7 @@ ORDER BY n.nspname`, nil)
 }
 
 func schemaOverview(rc *plugin.RequestContext) (any, error) {
-	schema, err := pgIdent.Existing(paramOf(rc, "schema"))
+	schema, err := pgIdent.Existing(rc.ParamOrQuery("schema"))
 	if err != nil {
 		return nil, err
 	}
@@ -191,7 +191,7 @@ func relationGraph(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	schema, err := pgIdent.Optional(paramOf(rc, "schema"))
+	schema, err := pgIdent.Optional(rc.ParamOrQuery("schema"))
 	if err != nil {
 		return nil, err
 	}
@@ -219,12 +219,12 @@ func listViews(rc *plugin.RequestContext) (any, error) {
 }
 
 func relationList(rc *plugin.RequestContext, kinds []string, refKind string) (any, error) {
-	database := paramOf(rc, "database")
+	database := rc.ParamOrQuery("database")
 	s, pool, err := dbPool(rc)
 	if err != nil {
 		return nil, err
 	}
-	schema, err := pgIdent.Optional(paramOf(rc, "schema"))
+	schema, err := pgIdent.Optional(rc.ParamOrQuery("schema"))
 	if err != nil {
 		return nil, err
 	}
@@ -248,12 +248,12 @@ ORDER BY n.nspname, c.relname`, []any{kinds, schema})
 }
 
 func listFunctions(rc *plugin.RequestContext) (any, error) {
-	database := paramOf(rc, "database")
+	database := rc.ParamOrQuery("database")
 	s, pool, err := dbPool(rc)
 	if err != nil {
 		return nil, err
 	}
-	schema, err := pgIdent.Optional(paramOf(rc, "schema"))
+	schema, err := pgIdent.Optional(rc.ParamOrQuery("schema"))
 	if err != nil {
 		return nil, err
 	}
@@ -279,12 +279,12 @@ ORDER BY n.nspname, p.proname`, []any{schema})
 }
 
 func listSequences(rc *plugin.RequestContext) (any, error) {
-	database := paramOf(rc, "database")
+	database := rc.ParamOrQuery("database")
 	s, pool, err := dbPool(rc)
 	if err != nil {
 		return nil, err
 	}
-	schema, err := pgIdent.Optional(paramOf(rc, "schema"))
+	schema, err := pgIdent.Optional(rc.ParamOrQuery("schema"))
 	if err != nil {
 		return nil, err
 	}

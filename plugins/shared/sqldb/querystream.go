@@ -153,7 +153,7 @@ func (q QueryStream) Serve(rc *plugin.RequestContext, client plugin.ClientStream
 				return nil
 			}
 			if next.err != nil {
-				if err := enc.Encode(QueryErrorFrame{Error: "Invalid query request."}); err != nil || next.fatal {
+				if err := enc.Encode(QueryErrorFrame{Error: plugin.InvalidQueryRequest}); err != nil || next.fatal {
 					return err
 				}
 				continue

@@ -68,7 +68,7 @@ func tableRows(rc *plugin.RequestContext) (any, error) {
 	}
 	rows, more := sqldb.TrimOverFetch(fetched, limit)
 	attachRowKeys(rows, pk, s.opts.RedactPatterns)
-	fks, err := foreignKeys(rc.Ctx, pool, s.opts.QueryTimeout, paramOf(rc, "database"), schema, table)
+	fks, err := foreignKeys(rc.Ctx, pool, s.opts.QueryTimeout, rc.ParamOrQuery("database"), schema, table)
 	if err != nil {
 		return nil, err
 	}

@@ -231,6 +231,16 @@ func (rc *RequestContext) Param(name string) string {
 	return rc.params[name]
 }
 
+// ParamOrQuery reads a route value from the path param name or, when the
+// route template does not declare it, the "p.<name>" query value generic
+// panels send.
+func (rc *RequestContext) ParamOrQuery(name string) string {
+	if v := rc.Param(name); v != "" {
+		return v
+	}
+	return rc.Query().Get("p." + name)
+}
+
 // ParamList splits a param that carries several values joined by sep — e.g. a
 // multiselect scope filter, read with sep = ScopeSeparator — dropping blanks. It
 // returns nil when the param is absent, so a handler treats "no scope" as "all".

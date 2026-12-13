@@ -241,7 +241,7 @@ func sessionFilter(state string) (string, error) {
 }
 
 func listSessions(rc *plugin.RequestContext) (any, error) {
-	where, err := sessionFilter(paramOf(rc, "state"))
+	where, err := sessionFilter(rc.ParamOrQuery("state"))
 	if err != nil {
 		return nil, err
 	}
@@ -434,7 +434,7 @@ func signalableBackendList() []string {
 }
 
 func pidParam(rc *plugin.RequestContext) (int64, error) {
-	pid, err := strconv.ParseInt(strings.TrimSpace(paramOf(rc, "pid")), 10, 32)
+	pid, err := strconv.ParseInt(strings.TrimSpace(rc.ParamOrQuery("pid")), 10, 32)
 	if err != nil || pid <= 0 {
 		return 0, fmt.Errorf("%w: pid must be a positive backend process id", plugin.ErrInvalidInput)
 	}

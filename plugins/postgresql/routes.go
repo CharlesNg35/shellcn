@@ -85,14 +85,6 @@ func pgSession(rc *plugin.RequestContext) (*Session, error) {
 	return unwrap(rc.Session)
 }
 
-// paramOf reads a value that may arrive as a path param ({name}) or as a plain
-// query param (p.name) when the route template does not declare it.
-func paramOf(rc *plugin.RequestContext, name string) string {
-	if v := rc.Param(name); v != "" {
-		return v
-	}
-	return rc.Query().Get("p." + name)
-}
 
 // dbPool resolves the session plus the pool for the request's target database
 // (the "database" param; empty means the connection's configured database).
@@ -101,7 +93,7 @@ func dbPool(rc *plugin.RequestContext) (*Session, *pgxpool.Pool, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	pool, err := s.poolFor(rc.Ctx, paramOf(rc, "database"))
+	pool, err := s.poolFor(rc.Ctx, rc.ParamOrQuery("database"))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -164,11 +156,11 @@ func pgErr(err error) error {
 }
 
 func tableIdent(rc *plugin.RequestContext) (string, string, error) {
-	schema, err := pgIdent.Existing(paramOf(rc, "schema"))
+	schema, err := pgIdent.Existing(rc.ParamOrQuery("schema"))
 	if err != nil {
 		return "", "", err
 	}
-	table, err := pgIdent.Existing(paramOf(rc, "table"))
+	table, err := pgIdent.Existing(rc.ParamOrQuery("table"))
 	if err != nil {
 		return "", "", err
 	}

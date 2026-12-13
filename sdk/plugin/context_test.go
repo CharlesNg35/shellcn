@@ -162,3 +162,12 @@ func TestValidateSchemaAcceptsMultipartFormValues(t *testing.T) {
 		t.Fatalf("valid form input rejected: %v", err)
 	}
 }
+
+func TestParamOrQuery(t *testing.T) {
+	rc := plugin.NewRequestContext(context.Background(), plugin.User{}, nil, map[string]string{"db": "app"}, url.Values{"p.db": {"other"}, "p.schema": {"public"}, "table": {"t"}}, nil)
+	for name, want := range map[string]string{"db": "app", "schema": "public", "table": ""} {
+		if got := rc.ParamOrQuery(name); got != want {
+			t.Errorf("ParamOrQuery(%s) = %q, want %q", name, got, want)
+		}
+	}
+}
