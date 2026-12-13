@@ -79,3 +79,32 @@ func TestFoldUsernameMatchesWidthCaseAndInvisibleVariants(t *testing.T) {
 		}
 	}
 }
+
+// MySQL's utf8mb4_0900_ai_ci matches these pairs, so they must share a budget
+// or a lock on one spelling tells whether the other is a real account.
+func TestFoldUsernameMatchesMySQLCollationPairs(t *testing.T) {
+	pairs := [][2]string{
+		{"ađmin", "admin"},
+		{"ÐAVE", "dave"},
+		{"æsir", "aesir"},
+		{"Œuvre", "oeuvre"},
+		{"bjørn", "bjorn"},
+		{"Øyvind", "oyvind"},
+		{"łukasz", "lukasz"},
+		{"Ŀuis", "luis"},
+		{"pal\u00b7la", "palla"},
+		{"ħana", "hana"},
+		{"ŧom", "tom"},
+		{"straße", "strasse"},
+	}
+	for _, p := range pairs {
+		if a, b := foldUsername(p[0]), foldUsername(p[1]); a != b {
+			t.Errorf("foldUsername(%q) = %q, foldUsername(%q) = %q; want equal", p[0], a, p[1], b)
+		}
+	}
+	for _, p := range [][2]string{{"þor", "thor"}, {"ıx", "ix"}} {
+		if foldUsername(p[0]) == foldUsername(p[1]) {
+			t.Errorf("%q and %q are distinct in MySQL too and must stay apart", p[0], p[1])
+		}
+	}
+}

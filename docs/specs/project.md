@@ -1124,7 +1124,11 @@ of its folded spelling (accents, width, case, invisible characters and outer
 spaces folded away), whether or not the account exists, so locking one
 spelling and trying another reveals nothing; a name the store resolves also
 spends the account's own budget, so collation variants the fold keeps apart
-(MySQL's ai_ci) still share one. A login is refused when either budget is
+(MySQL's ai_ci) still share one. The fold also maps the Latin letters MySQL's
+utf8mb4_0900_ai_ci equates with a base letter (æ, œ, ø, đ, ð, ł, ŀ, ħ, ŧ), so
+those spellings share the folded budget too; tailorings beyond them (non-Latin
+scripts, other collations) can still let a MySQL-backed instance tell a real
+account from an unknown name after ten failures. A login is refused when either budget is
 locked, and success or an admin unlock clears both. Lockouts are audited and an admin can lift
 one from the Users page. The state is in memory and per instance: a restart
 clears it (the recovery when every admin is locked out; a lock also expires by

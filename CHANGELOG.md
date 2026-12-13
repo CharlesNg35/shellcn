@@ -46,8 +46,9 @@ changelog in `sdk/CHANGELOG.md`.
   attempt counts against its folded spelling (accents, width, case, invisible
   characters and outer spaces folded away), whether or not the account exists,
   so the lockout does not reveal which accounts exist; a name the database
-  resolves (MySQL's default collation matches more spellings) also counts
-  against that account, and either one being locked refuses the login. Lockouts are audited (`auth.login.locked`).
+  resolves (MySQL's default collation matches more spellings, such as `đ` for
+  `d` or `æ` for `ae`, which the fold also maps) also counts against that
+  account, and either one being locked refuses the login. Lockouts are audited (`auth.login.locked`).
   An admin lifts one early with **Unlock sign-in** on the Users page (or
   `POST /api/admin/users/{id}/unlock-login`, audited as `user.login.unlock`).
   The state is held in memory per instance: restarting ShellCN clears every
