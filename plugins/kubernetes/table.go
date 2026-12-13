@@ -62,7 +62,7 @@ func (s *Session) tableList(ctx context.Context, k kind, ns string, limit int64,
 			}
 		}
 		name, namespace, uid := rowObjectMeta(tr.Object.Raw)
-		row["ref"] = plugin.ResourceIdentity{Kind: customResourceKind, Scope: k.name, Namespace: namespace, Name: name, UID: uid}
+		row[plugin.RowRef] = plugin.ResourceIdentity{Kind: customResourceKind, Scope: k.name, Namespace: namespace, Name: name, UID: uid}
 		rows = append(rows, row)
 	}
 	return cols, rows, table.Continue, nil

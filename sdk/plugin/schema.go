@@ -6,11 +6,14 @@ import "strings"
 type FieldType string
 
 const (
-	FieldText          FieldType = "text"
-	FieldEmail         FieldType = "email"
-	FieldURL           FieldType = "url"
-	FieldTel           FieldType = "tel"
-	FieldNumber        FieldType = "number"
+	FieldText   FieldType = "text"
+	FieldEmail  FieldType = "email"
+	FieldURL    FieldType = "url"
+	FieldTel    FieldType = "tel"
+	FieldNumber FieldType = "number"
+	// FieldDecimal holds a number as its exact text, for values a float would
+	// round (bigint, numeric). It accepts a JSON number or numeric text.
+	FieldDecimal       FieldType = "decimal"
 	FieldStepper       FieldType = "stepper"
 	FieldSlider        FieldType = "slider"
 	FieldPassword      FieldType = "password"

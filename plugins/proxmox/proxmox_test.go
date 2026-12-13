@@ -232,7 +232,7 @@ func TestRoutesAgainstFakeProxmox(t *testing.T) {
 		if page.Items[0]["template"] != true {
 			t.Fatalf("qemu template flag = %+v", page.Items[0]["template"])
 		}
-		ref := page.Items[0]["ref"].(plugin.ResourceIdentity)
+		ref := page.Items[0][plugin.RowRef].(plugin.ResourceIdentity)
 		if ref.Namespace != "pve" || ref.UID != "100" {
 			t.Fatalf("qemu ref = %+v", ref)
 		}
@@ -256,7 +256,7 @@ func TestRoutesAgainstFakeProxmox(t *testing.T) {
 		if page.Items[0]["vmstate"] != true {
 			t.Fatalf("snapshot vmstate = %+v", page.Items[0]["vmstate"])
 		}
-		ref := page.Items[0]["ref"].(plugin.ResourceIdentity)
+		ref := page.Items[0][plugin.RowRef].(plugin.ResourceIdentity)
 		if ref.Namespace != "pve" || ref.Name != "100" || ref.UID != "pre-upgrade" {
 			t.Fatalf("snapshot ref = %+v", ref)
 		}
@@ -286,7 +286,7 @@ func TestRoutesAgainstFakeProxmox(t *testing.T) {
 		}
 		var ref plugin.ResourceIdentity
 		for _, item := range page.Items {
-			candidate := item["ref"].(plugin.ResourceIdentity)
+			candidate := item[plugin.RowRef].(plugin.ResourceIdentity)
 			if candidate.Kind == "qemu" {
 				ref = candidate
 				break
@@ -315,7 +315,7 @@ func TestRoutesAgainstFakeProxmox(t *testing.T) {
 		if local["usedPct"] != 10.0 {
 			t.Fatalf("storage usedPct = %+v", local["usedPct"])
 		}
-		ref := local["ref"].(plugin.ResourceIdentity)
+		ref := local[plugin.RowRef].(plugin.ResourceIdentity)
 		if ref.Kind != "storage" || ref.Namespace != "pve" || ref.UID != "local" {
 			t.Fatalf("storage ref = %+v", ref)
 		}

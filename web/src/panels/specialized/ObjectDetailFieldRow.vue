@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { rowLinks } from "@/types/projection";
 import { computed } from "vue";
 import Button from "primevue/button";
 import ProgressBar from "primevue/progressbar";
@@ -66,7 +67,7 @@ const time = computed(() =>
   isTimeField(props.field) && !unset.value ? parseTime(value.value) : null,
 );
 const link = computed(() =>
-  isEmptyValue(value.value) ? null : props.record._links?.[props.field.key],
+  isEmptyValue(value.value) ? null : rowLinks(props.record)?.[props.field.key],
 );
 const wide = computed(() => isWideField(props.field, value.value));
 // Every plain value can be copied. The button follows the value and shows

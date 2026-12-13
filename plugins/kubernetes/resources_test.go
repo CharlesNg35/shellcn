@@ -71,9 +71,9 @@ func TestListResourceNamespacedPods(t *testing.T) {
 		t.Fatalf("pod age fields = %+v", r)
 	}
 	// Every list row must carry a ref so the grid can open detail + row actions.
-	ref, ok := r["ref"].(plugin.ResourceIdentity)
+	ref, ok := r[plugin.RowRef].(plugin.ResourceIdentity)
 	if !ok || ref.Kind != "pod" || ref.Name != "web-1" || ref.Namespace != "default" {
-		t.Fatalf("pod row ref = %+v (ok=%v)", r["ref"], ok)
+		t.Fatalf("pod row ref = %+v (ok=%v)", r[plugin.RowRef], ok)
 	}
 }
 
@@ -380,9 +380,9 @@ func TestCRDDynamicColumns(t *testing.T) {
 	if row["Name"] != "w1" || row["Phase"] != "Ready" {
 		t.Fatalf("crd row cells = %+v", row)
 	}
-	ref, ok := row["ref"].(plugin.ResourceIdentity)
+	ref, ok := row[plugin.RowRef].(plugin.ResourceIdentity)
 	if !ok || ref.Kind != customResourceKind || ref.Scope != crd || ref.Name != "w1" {
-		t.Fatalf("crd row ref = %+v", row["ref"])
+		t.Fatalf("crd row ref = %+v", row[plugin.RowRef])
 	}
 }
 

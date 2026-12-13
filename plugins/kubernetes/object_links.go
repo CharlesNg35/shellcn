@@ -44,10 +44,10 @@ func nodeLink(rc *plugin.RequestContext, s *Session, name string) (plugin.Resour
 }
 
 func addLink(row Row, key string, id plugin.ResourceIdentity) {
-	links, _ := row["_links"].(map[string]plugin.ResourceIdentity)
+	links, _ := row[plugin.RowLinks].(map[string]plugin.ResourceIdentity)
 	if links == nil {
 		links = map[string]plugin.ResourceIdentity{}
-		row["_links"] = links
+		row[plugin.RowLinks] = links
 	}
 	links[key] = id
 }

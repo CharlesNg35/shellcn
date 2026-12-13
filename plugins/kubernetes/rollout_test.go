@@ -243,7 +243,7 @@ func TestCronJobJobsListsOnlyOwnedJobs(t *testing.T) {
 	if len(rows) != 1 || rows[0]["name"] != "web-1" {
 		t.Fatalf("rows = %v", rows)
 	}
-	if ref, ok := rows[0]["ref"].(plugin.ResourceIdentity); !ok || ref.Kind != "job" {
-		t.Fatalf("job rows must navigate to the Job detail: %v", rows[0]["ref"])
+	if ref, ok := rows[0][plugin.RowRef].(plugin.ResourceIdentity); !ok || ref.Kind != "job" {
+		t.Fatalf("job rows must navigate to the Job detail: %v", rows[0][plugin.RowRef])
 	}
 }

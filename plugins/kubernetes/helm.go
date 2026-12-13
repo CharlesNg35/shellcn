@@ -185,11 +185,11 @@ func HelmReleases(rc *plugin.RequestContext) (any, error) {
 		// Status is a label, so it filters and sorts across the whole window; the
 		// chart fields live inside the payload and arrive with the page below.
 		rows = append(rows, Row{
-			"name":      rev.release,
-			"namespace": rev.namespace,
-			"revision":  int64(rev.version),
-			"status":    rev.status,
-			"ref":       plugin.ResourceIdentity{Kind: helmKind, Namespace: rev.namespace, Name: rev.release, UID: rev.key()},
+			"name":        rev.release,
+			"namespace":   rev.namespace,
+			"revision":    int64(rev.version),
+			"status":      rev.status,
+			plugin.RowRef: plugin.ResourceIdentity{Kind: helmKind, Namespace: rev.namespace, Name: rev.release, UID: rev.key()},
 		})
 	}
 	page, err := pageSlice(rc, rows, !truncated)
@@ -197,7 +197,7 @@ func HelmReleases(rc *plugin.RequestContext) (any, error) {
 		return nil, err
 	}
 	for _, row := range page.Items {
-		ref, _ := row["ref"].(plugin.ResourceIdentity)
+		ref, _ := row[plugin.RowRef].(plugin.ResourceIdentity)
 		rev, ok := byKey[ref.UID]
 		if !ok {
 			continue

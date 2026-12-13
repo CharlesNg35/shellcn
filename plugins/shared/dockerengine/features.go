@@ -88,7 +88,7 @@ func ContainerProcesses(rc *plugin.RequestContext) (any, error) {
 	}
 	rows := make([]Row, 0, len(res.Processes))
 	for i, proc := range res.Processes {
-		row := Row{"ref": plugin.ResourceIdentity{Kind: "process", Name: fmt.Sprintf("Process %d", i+1), UID: fmt.Sprintf("%s:%d", rc.Param("id"), i)}}
+		row := Row{plugin.RowRef: plugin.ResourceIdentity{Kind: "process", Name: fmt.Sprintf("Process %d", i+1), UID: fmt.Sprintf("%s:%d", rc.Param("id"), i)}}
 		for j, title := range res.Titles {
 			if j < len(proc) {
 				row[processKey(title)] = proc[j]
@@ -115,13 +115,13 @@ func ImageHistory(rc *plugin.RequestContext) (any, error) {
 			id = fmt.Sprintf("layer-%d", i)
 		}
 		rows = append(rows, Row{
-			"id":        item.ID,
-			"createdAt": unixTime(item.Created),
-			"createdBy": item.CreatedBy,
-			"size":      item.Size,
-			"tags":      strings.Join(item.Tags, ", "),
-			"comment":   item.Comment,
-			"ref":       plugin.ResourceIdentity{Kind: "image_layer", Name: id, UID: fmt.Sprintf("%s:%d", rc.Param("id"), i)},
+			"id":          item.ID,
+			"createdAt":   unixTime(item.Created),
+			"createdBy":   item.CreatedBy,
+			"size":        item.Size,
+			"tags":        strings.Join(item.Tags, ", "),
+			"comment":     item.Comment,
+			plugin.RowRef: plugin.ResourceIdentity{Kind: "image_layer", Name: id, UID: fmt.Sprintf("%s:%d", rc.Param("id"), i)},
 		})
 	}
 	return PageRows(rc, rows)
@@ -165,7 +165,7 @@ func NetworkPorts(rc *plugin.RequestContext) (any, error) {
 				"protocol":    proto,
 				"published":   published,
 				"compose":     c.Labels[ComposeProjectLabel],
-				"ref":         plugin.ResourceIdentity{Kind: "port", Name: fmt.Sprintf("%s:%d/%s", name, private, proto), UID: uid},
+				plugin.RowRef: plugin.ResourceIdentity{Kind: "port", Name: fmt.Sprintf("%s:%d/%s", name, private, proto), UID: uid},
 			})
 		}
 	}
@@ -583,7 +583,7 @@ func DockerTimelineWatch(rc *plugin.RequestContext, client plugin.ClientStream) 
 				return nil
 			}
 			row := eventTimelineRow(msg)
-			ref, _ := row["ref"].(plugin.ResourceIdentity)
+			ref, _ := row[plugin.RowRef].(plugin.ResourceIdentity)
 			if err := enc.Encode(plugin.ResourceEvent{Type: "added", Ref: ref, Resource: row}); err != nil {
 				return err
 			}
@@ -737,11 +737,11 @@ func containerRowFromInspect(res dockerclient.ContainerInspectResult) Row {
 		name = shortID(c.ID)
 	}
 	row := Row{
-		"id":        c.ID,
-		"name":      name,
-		"image":     c.Image,
-		"createdAt": c.Created,
-		"ref":       plugin.ResourceIdentity{Kind: "container", Name: name, UID: c.ID},
+		"id":          c.ID,
+		"name":        name,
+		"image":       c.Image,
+		"createdAt":   c.Created,
+		plugin.RowRef: plugin.ResourceIdentity{Kind: "container", Name: name, UID: c.ID},
 	}
 	if c.Config != nil {
 		row["image"] = cmp.Or(c.Config.Image, fmt.Sprint(row["image"]))
@@ -761,16 +761,16 @@ func containerRowFromInspect(res dockerclient.ContainerInspectResult) Row {
 func networkRowFromInspect(res dockerclient.NetworkInspectResult) Row {
 	n := res.Network
 	return Row{
-		"id":         n.ID,
-		"name":       n.Name,
-		"driver":     n.Driver,
-		"scope":      n.Scope,
-		"internal":   n.Internal,
-		"attachable": n.Attachable,
-		"ingress":    n.Ingress,
-		"createdAt":  rfc3339(n.Created),
-		"compose":    n.Labels[ComposeProjectLabel],
-		"ref":        plugin.ResourceIdentity{Kind: "network", Name: n.Name, UID: n.ID},
+		"id":          n.ID,
+		"name":        n.Name,
+		"driver":      n.Driver,
+		"scope":       n.Scope,
+		"internal":    n.Internal,
+		"attachable":  n.Attachable,
+		"ingress":     n.Ingress,
+		"createdAt":   rfc3339(n.Created),
+		"compose":     n.Labels[ComposeProjectLabel],
+		plugin.RowRef: plugin.ResourceIdentity{Kind: "network", Name: n.Name, UID: n.ID},
 	}
 }
 
@@ -811,9 +811,9 @@ func containerResourceEvent(ctx context.Context, s *Session, msg events.Message)
 	inspect, err := s.cli.ContainerInspect(ctx, id, dockerclient.ContainerInspectOptions{})
 	if err == nil {
 		row := containerRowFromInspect(inspect)
-		return &plugin.ResourceEvent{Type: evType, Ref: row["ref"].(plugin.ResourceIdentity), Resource: row}
+		return &plugin.ResourceEvent{Type: evType, Ref: row[plugin.RowRef].(plugin.ResourceIdentity), Resource: row}
 	}
-	resource := Row{"id": id, "name": name, "status": string(msg.Action), "ref": ref}
+	resource := Row{"id": id, "name": name, "status": string(msg.Action), plugin.RowRef: ref}
 	if state != "" {
 		resource["state"] = state
 	}
@@ -848,7 +848,7 @@ func imageResourceEvent(ctx context.Context, s *Session, msg events.Message) *pl
 		}
 	}
 	row := imageRow(img)
-	return &plugin.ResourceEvent{Type: "updated", Ref: row["ref"].(plugin.ResourceIdentity), Resource: row}
+	return &plugin.ResourceEvent{Type: "updated", Ref: row[plugin.RowRef].(plugin.ResourceIdentity), Resource: row}
 }
 
 // imageListCache holds the engine's image listing per session for long enough
@@ -897,7 +897,7 @@ func volumeResourceEvent(ctx context.Context, s *Session, msg events.Message) *p
 		return nil
 	}
 	row := volumeRowFromVolume(inspect.Volume, refs, volumeSizes(ctx, s))
-	return &plugin.ResourceEvent{Type: "updated", Ref: row["ref"].(plugin.ResourceIdentity), Resource: row}
+	return &plugin.ResourceEvent{Type: "updated", Ref: row[plugin.RowRef].(plugin.ResourceIdentity), Resource: row}
 }
 
 func networkResourceEvent(ctx context.Context, s *Session, msg events.Message) *plugin.ResourceEvent {
@@ -915,7 +915,7 @@ func networkResourceEvent(ctx context.Context, s *Session, msg events.Message) *
 		return nil
 	}
 	row := networkRowFromInspect(inspect)
-	return &plugin.ResourceEvent{Type: "updated", Ref: row["ref"].(plugin.ResourceIdentity), Resource: row}
+	return &plugin.ResourceEvent{Type: "updated", Ref: row[plugin.RowRef].(plugin.ResourceIdentity), Resource: row}
 }
 
 func composeResourceEvent(ctx context.Context, s *Session, msg events.Message) *plugin.ResourceEvent {
@@ -996,13 +996,13 @@ func eventTimelineRow(msg events.Message) Row {
 		body = body + " - project " + project
 	}
 	return Row{
-		"time":     time.Unix(msg.Time, 0).UTC().Format(time.RFC3339),
-		"title":    title,
-		"body":     body,
-		"severity": eventSeverity(msg),
-		"icon":     eventIcon(msg),
-		"resource": name,
-		"ref":      plugin.ResourceIdentity{Kind: "event", Name: title, UID: fmt.Sprintf("%d:%s:%s:%s", msg.TimeNano, msg.Type, msg.Action, msg.Actor.ID)},
+		"time":        time.Unix(msg.Time, 0).UTC().Format(time.RFC3339),
+		"title":       title,
+		"body":        body,
+		"severity":    eventSeverity(msg),
+		"icon":        eventIcon(msg),
+		"resource":    name,
+		plugin.RowRef: plugin.ResourceIdentity{Kind: "event", Name: title, UID: fmt.Sprintf("%d:%s:%s:%s", msg.TimeNano, msg.Type, msg.Action, msg.Actor.ID)},
 	}
 }
 
@@ -1258,7 +1258,7 @@ func containerOverviewForID(ctx context.Context, s *Session, id string) (Row, er
 		out["networks"] = mapKeys(res.Container.NetworkSettings.Networks)
 		out["ports"] = portMap(res.Container.NetworkSettings.Ports)
 	}
-	out["_links"] = containerLinks(res.Container.Image, out)
+	out[plugin.RowLinks] = containerLinks(res.Container.Image, out)
 	return out, nil
 }
 
@@ -1360,14 +1360,14 @@ func composeRowsFromContainers(items []container.Summary) []Row {
 		r, ok := projects[project]
 		if !ok {
 			r = Row{
-				"name":       project,
-				"workingDir": c.Labels["com.docker.compose.project.working_dir"],
-				"config":     c.Labels["com.docker.compose.project.config_files"],
-				"containers": 0,
-				"running":    0,
-				"services":   0,
-				"status":     "Stopped",
-				"ref":        plugin.ResourceIdentity{Kind: "compose", Name: project, UID: project},
+				"name":        project,
+				"workingDir":  c.Labels["com.docker.compose.project.working_dir"],
+				"config":      c.Labels["com.docker.compose.project.config_files"],
+				"containers":  0,
+				"running":     0,
+				"services":    0,
+				"status":      "Stopped",
+				plugin.RowRef: plugin.ResourceIdentity{Kind: "compose", Name: project, UID: project},
 			}
 			projects[project] = r
 		}

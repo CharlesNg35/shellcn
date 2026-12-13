@@ -6,6 +6,7 @@ import Button from "primevue/button";
 import Skeleton from "primevue/skeleton";
 import AppIcon from "@/components/AppIcon.vue";
 import PanelHost from "../core/PanelHost.vue";
+import { provideEmbedded } from "../core/embedded";
 import type {
   Action,
   DashboardCell,
@@ -58,6 +59,7 @@ const reloadable = computed(() => !SELF_REFRESHING.has(props.panel));
 
 const generation = ref(0);
 provide(STREAM_RELOAD, generation);
+provideEmbedded();
 function reload(): void {
   generation.value += 1;
 }

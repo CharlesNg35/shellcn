@@ -43,7 +43,7 @@ func queryRows(ctx context.Context, pool *pgxpool.Pool, timeout time.Duration, s
 func redactRows(rows []plugin.TableRow, patterns []string) {
 	for _, r := range rows {
 		for key, value := range r {
-			if key == "_key" {
+			if key == plugin.RowKey {
 				continue
 			}
 			if value != nil && sqldb.RedactColumn(key, patterns) {

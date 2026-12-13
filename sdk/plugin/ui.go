@@ -156,7 +156,36 @@ type Column struct {
 	// Redacted marks a column whose values the backend masks; copies emit no
 	// value for it.
 	Redacted bool `json:"redacted,omitempty"`
+
+	// MinWidth and MaxWidth ("6rem", "240px") bound the width the grid picks
+	// from the content; Width stays the preferred width.
+	MinWidth string `json:"minWidth,omitempty"`
+	MaxWidth string `json:"maxWidth,omitempty"`
+	// Priority orders which columns give up width when the panel is narrow.
+	Priority ColumnPriority `json:"priority,omitempty"`
+	// Truncate picks where a value too long for its cell is cut; the full
+	// value is always offered on hover.
+	Truncate TruncateMode `json:"truncate,omitempty"`
 }
+
+// ColumnPriority orders which columns give up width: low ones shrink first,
+// high ones keep their content width, empty is normal.
+type ColumnPriority string
+
+const (
+	ColumnPriorityHigh ColumnPriority = "high"
+	ColumnPriorityLow  ColumnPriority = "low"
+)
+
+// TruncateMode picks where a long value is cut: end (the default) cuts the
+// tail; middle keeps the head and tail, for hashes, image references, paths
+// and generated names.
+type TruncateMode string
+
+const (
+	TruncateEnd    TruncateMode = "end"
+	TruncateMiddle TruncateMode = "middle"
+)
 
 // SQLQuote selects how SQLCopy quotes identifiers.
 type SQLQuote string
@@ -233,6 +262,12 @@ type TableConfig struct {
 	// RowClick overrides the automatic row-body click (navigate a navigable row,
 	// else select); empty uses that default.
 	RowClick RowClickAction `json:"rowClick,omitempty"`
+
+	// Compact renders a card-style table: no filter, column, density, refresh
+	// or export controls and no pager while every row fits one page. Sorting,
+	// row menus and declared actions stay. Tables inside dashboard cards and
+	// dialogs are compact on their own when their rows fit one page.
+	Compact bool `json:"compact,omitempty"`
 }
 
 // FileBrowserConfig wires the generic file browser to plugin routes.
@@ -822,7 +857,7 @@ type Badge struct {
 }
 
 // ResourceIdentity identifies a real, navigable resource exposed by a plugin.
-// Put it in a row's "ref" field only when that row should open a resource
+// Put it under a row's RowRef key only when that row should open a resource
 // detail view or feed ${resource.*} action params. Plain data rows should use
 // their own fields plus ${record.*} instead of fabricating an identity.
 // Scope is an optional outer container for hierarchies deeper than

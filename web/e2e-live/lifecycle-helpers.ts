@@ -105,7 +105,16 @@ export async function activateWorkbenchTab(
 ): Promise<void> {
   await page
     .getByRole("main")
-    .locator(`button[aria-label^="${label} -"], button[aria-label="${label}"]`)
+    .locator(
+      [
+        `aria-label^="${label} -"`,
+        `aria-label="${label}"`,
+        `title^="${label} -"`,
+        `title="${label}"`,
+      ]
+        .map((attr) => `button[${attr}]`)
+        .join(", "),
+    )
     .first()
     .click();
 }

@@ -6,7 +6,8 @@ export const ACTION_COL_PX = 44;
 
 export interface ColumnBinding {
   style: Record<string, string>;
-  pt: Record<string, unknown>;
+  head: Record<string, unknown>;
+  cell: Record<string, unknown>;
 }
 
 export interface ColumnBindingOptions {
@@ -26,7 +27,10 @@ function fixedBinding(
   px: number,
   sticky: "left" | "right" | null,
   colIndex: number,
-  pt: Record<string, Record<string, unknown>> = {},
+  extra: {
+    head?: Record<string, unknown>;
+    cell?: Record<string, unknown>;
+  } = {},
 ): ColumnBinding {
   const style: Record<string, string> = {
     width: `${px}px`,
@@ -36,25 +40,22 @@ function fixedBinding(
   const mark = sticky === "left" ? STICKY_LEFT : sticky ? STICKY_RIGHT : {};
   return {
     style,
-    pt: {
-      headerCell: { ...mark, "aria-colindex": colIndex, ...pt.headerCell },
-      bodyCell: {
-        ...mark,
-        role: "gridcell",
-        "aria-colindex": colIndex,
-        ...pt.bodyCell,
-      },
+    head: { ...mark, "aria-colindex": colIndex, ...extra.head },
+    cell: {
+      ...mark,
+      role: "gridcell",
+      "aria-colindex": colIndex,
+      ...extra.cell,
     },
   };
 }
 
-// useColumnBindings builds each grid column's style and pass-through: widths
+// useColumnBindings builds each grid column's style and cell attributes: widths
 // from the layout's CSS variables, sticky offsets for pinned columns, and grid
 // cell roles with their aria-colindex.
 //
-// Pinned columns stick at offsets summed from the width variables. PrimeVue's
-// `frozen` measures each frozen cell on every mount and update, which forces a
-// layout per cell and dominated rendering of wide tables.
+// Pinned columns stick at offsets summed from the width variables, so no cell
+// is measured to place them.
 export function useColumnBindings(o: ColumnBindingOptions) {
   const pinnedSet = computed(() => new Set(o.pinnedKeys.value));
   const anyPinned = computed(() =>
@@ -83,29 +84,35 @@ export function useColumnBindings(o: ColumnBindingOptions) {
       (o.showDetail.value ? ACTION_COL_PX : 0) +
       (o.showMenu.value ? ACTION_COL_PX : 0),
   );
+  // The fixed columns that scroll with the data, after the last data column.
+  const trailingWidth = computed(
+    () =>
+      (o.showDelete.value ? ACTION_COL_PX : 0) +
+      (o.showDetail.value ? ACTION_COL_PX : 0),
+  );
 
   const selectBinding = computed(() =>
     fixedBinding(SELECT_COL_PX, anyPinned.value ? "left" : null, 1),
   );
   const deleteBinding = computed(() =>
     fixedBinding(ACTION_COL_PX, null, trailingIndex.value.delete, {
-      bodyCell: { class: "text-right" },
+      cell: { class: "text-right" },
     }),
   );
   const detailBinding = computed(() =>
     fixedBinding(ACTION_COL_PX, null, trailingIndex.value.detail, {
-      bodyCell: { class: "text-right" },
+      cell: { class: "text-right" },
     }),
   );
   const menuBinding = computed(() =>
     fixedBinding(ACTION_COL_PX, "right", trailingIndex.value.menu, {
-      headerCell: { class: "p-0" },
-      bodyCell: { class: "text-right" },
+      head: { class: "p-0" },
+      cell: { class: "text-right" },
     }),
   );
 
-  // Bindings are reused while unchanged: a new style or pt object re-renders
-  // every cell of its column.
+  // Bindings are reused while unchanged: a new style or attribute object
+  // re-renders every cell of its column.
   let previous = new Map<string, ColumnBinding & { sig: string }>();
   const columnBindings = computed(() => {
     const out = new Map<string, ColumnBinding & { sig: string }>();
@@ -133,22 +140,19 @@ export function useColumnBindings(o: ColumnBindingOptions) {
       out.set(col.key, {
         sig,
         style,
-        pt: {
-          headerCell: {
-            class: "group/th relative",
-            "data-col-head": col.key,
-            "aria-colindex": colIndex,
-            ...mark,
-          },
-          columnHeaderContent: "min-w-0 w-full",
-          bodyCell: {
-            "data-col": col.key,
-            role: "gridcell",
-            "aria-colindex": colIndex,
-            tabindex: -1,
-            class: "overflow-hidden",
-            ...mark,
-          },
+        head: {
+          class: "group/th relative",
+          "data-col-head": col.key,
+          "aria-colindex": colIndex,
+          ...mark,
+        },
+        cell: {
+          "data-col": col.key,
+          role: "gridcell",
+          "aria-colindex": colIndex,
+          tabindex: -1,
+          class: "overflow-hidden",
+          ...mark,
         },
       });
     }
@@ -160,6 +164,7 @@ export function useColumnBindings(o: ColumnBindingOptions) {
     pinnedSet,
     colCount: computed(() => trailingIndex.value.count),
     extraWidth,
+    trailingWidth,
     selectBinding,
     deleteBinding,
     detailBinding,

@@ -48,7 +48,7 @@ func overviewRecord(k kind, o obj) Row {
 		"conditions":      slice(o, "status", "conditions"),
 	}
 	for key, val := range row {
-		if key != "ref" {
+		if !plugin.IsRowMeta(key) {
 			out[key] = val
 		}
 	}

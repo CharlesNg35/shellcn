@@ -133,7 +133,7 @@ INSERT INTO public.%[1]s VALUES
 		var key map[string]any
 		for _, r := range res.(plugin.Page[plugin.TableRow]).Items {
 			if r["label"] == "target" {
-				key = r["_key"].(map[string]any)
+				key = r[plugin.RowKey].(map[string]any)
 				if r["day"] != "2026-01-01" || r["exact"] != "12345678901234567890.0123456789" {
 					t.Fatalf("grid values are not exact: %#v", r)
 				}

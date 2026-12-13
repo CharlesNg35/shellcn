@@ -1,10 +1,13 @@
+import { ROW_KEY, ROW_REF, rowRef, type Row } from "@/types/projection";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { installFetch } from "@/test/fetchMock";
 import { seedConnection } from "@/test/seedConnection";
 import { RiskLevel, type Action, type Column } from "@/types/projection";
+import { defineComponent } from "vue";
 import TablePanel from "./TablePanel.vue";
+import { provideEmbedded } from "../core/embedded";
 import ColumnFilterPopover from "./filters/ColumnFilterPopover.vue";
 
 const columns: Column[] = [
@@ -15,13 +18,13 @@ const columns: Column[] = [
 
 const items = [
   {
-    ref: { kind: "c", name: "alpha", uid: "a" },
+    [ROW_REF]: { kind: "c", name: "alpha", uid: "a" },
     name: "alpha",
     state: "up",
     cpu: 1,
   },
   {
-    ref: { kind: "c", name: "beta", uid: "b" },
+    [ROW_REF]: { kind: "c", name: "beta", uid: "b" },
     name: "beta",
     state: "down",
     cpu: 22,
@@ -237,11 +240,11 @@ describe("TablePanel grid", () => {
     await flushPromises();
     const td = w.get('tr[data-rid="k:a"] td[data-col="state"]');
     await td.trigger("click");
-    expect(td.attributes("data-p-cell-editing")).toBe("false");
+    expect(td.attributes("data-editing")).toBeUndefined();
     expect(document.activeElement).toBe(td.element);
     await td.trigger("dblclick");
     await flushPromises();
-    expect(td.attributes("data-p-cell-editing")).toBe("true");
+    expect(td.attributes("data-editing")).toBe("true");
     w.unmount();
   });
 
@@ -271,6 +274,38 @@ describe("TablePanel grid", () => {
     w.unmount();
   });
 
+  it("keeps user fields shaped like the envelope as data next to the row's own ref", async () => {
+    vi.unstubAllGlobals();
+    const userRef = { kind: "user", name: "not-a-link", uid: "u1" };
+    installFetch(() => ({
+      body: {
+        items: [
+          {
+            ref: userRef,
+            _key: "user key",
+            _links: "user links",
+            [ROW_REF]: { kind: "doc", name: "d1", uid: "d1" },
+            [ROW_KEY]: { _id: "d1" },
+          },
+        ],
+        nextCursor: "",
+      },
+    }));
+    const w = mount(TablePanel, {
+      props: { connectionId: "c1", source: { routeId: "m.docs" } },
+    });
+    await flushPromises();
+    expect(
+      w
+        .findAll("thead th[data-col-head]")
+        .map((t) => t.attributes("data-col-head")),
+    ).toEqual(["ref", "_key", "_links"]);
+    expect(w.get('td[data-col="_key"]').text()).toContain("user key");
+    await w.get("tbody tr").trigger("click");
+    expect(rowRef(w.emitted("select")?.[0]?.[0] as Row)?.uid).toBe("d1");
+    w.unmount();
+  });
+
   it("switches density for every grid", async () => {
     const w = mountGrid();
     await flushPromises();
@@ -279,5 +314,84 @@ describe("TablePanel grid", () => {
     await w.get('[data-test="table-density"]').trigger("click");
     expect(grid.attributes("data-density")).not.toBe(before);
     w.unmount();
+  });
+
+  it("drops the chrome and pager of a compact table that fits one page, keeping sorting", async () => {
+    const w = mountGrid({ compact: true });
+    await flushPromises();
+    expect(w.find('input[aria-label="Filter rows"]').exists()).toBe(false);
+    expect(w.find('[data-test="column-chooser"]').exists()).toBe(false);
+    expect(w.find('[data-pc-name="paginator"]').exists()).toBe(false);
+    expect(w.findAll("tbody tr[data-rid]")).toHaveLength(2);
+    await w.get('thead th[data-col-head="name"]').trigger("click");
+    await flushPromises();
+    expect(urls.at(-1)).toContain("sort=name");
+  });
+
+  it("is compact on its own inside a card, and keeps the pager when rows overflow", async () => {
+    const host = defineComponent({
+      components: { TablePanel },
+      setup() {
+        provideEmbedded();
+        return { columns };
+      },
+      template: `<TablePanel connection-id="c1" :source="{ routeId: 'c.list' }" :config="{ columns }" />`,
+    });
+    const w = mount(host, { attachTo: document.body });
+    await flushPromises();
+    expect(w.find('input[aria-label="Filter rows"]').exists()).toBe(false);
+
+    installFetch(() => ({ body: { items, nextCursor: "", total: 400 } }));
+    const big = mount(host, { attachTo: document.body });
+    await flushPromises();
+    expect(big.find('[data-pc-name="paginator"]').exists()).toBe(true);
+    expect(big.find('input[aria-label="Filter rows"]').exists()).toBe(true);
+  });
+
+  it("keeps header chrome out of the layout: arrow only when sorted, order only for multi-sort, no pin icon", async () => {
+    const w = mountGrid({
+      columns: columns.map((c) => ({ ...c, sortable: true })),
+    });
+    await flushPromises();
+    const head = (key: string) => w.get(`thead th[data-col-head="${key}"]`);
+    expect(head("name").find('[data-test="sort-indicator"]').exists()).toBe(
+      false,
+    );
+    expect(head("name").find('[data-test="sort-hint"]').exists()).toBe(true);
+    expect(head("name").text()).not.toMatch(/pin/i);
+
+    await head("name").trigger("click");
+    await flushPromises();
+    expect(head("name").attributes("aria-sort")).toBe("ascending");
+    expect(head("name").get('[data-test="sort-indicator"]').text()).toBe("");
+    expect(head("name").find('[data-test="sort-hint"]').exists()).toBe(false);
+    expect(head("state").find('[data-test="sort-indicator"]').exists()).toBe(
+      false,
+    );
+
+    await head("state").trigger("click", { ctrlKey: true });
+    await flushPromises();
+    expect(head("name").get('[data-test="sort-indicator"]').text()).toBe("1");
+    expect(head("state").get('[data-test="sort-indicator"]').text()).toBe("2");
+  });
+
+  it("advances the sort from the latest state when headers are clicked quickly", async () => {
+    const w = mountGrid({
+      columns: columns.map((c) => ({ ...c, sortable: true })),
+    });
+    await flushPromises();
+    const head = w.findComponent({ name: "GridHead" });
+    head.vm.$emit("sort", "name", false);
+    head.vm.$emit("sort", "cpu", true);
+    head.vm.$emit("sort", "cpu", true);
+    await flushPromises();
+    expect(
+      w.get('thead th[data-col-head="name"]').attributes("aria-sort"),
+    ).toBe("ascending");
+    expect(w.get('thead th[data-col-head="cpu"]').attributes("aria-sort")).toBe(
+      "descending",
+    );
+    expect(urls.at(-1)).toContain("sort=name");
+    expect(urls.at(-1)).toContain("sort=-cpu");
   });
 });

@@ -1,10 +1,11 @@
+import { ROW_REF, rowRef } from "@/types/projection";
 import { describe, expect, it } from "vitest";
 import { ref } from "vue";
 import { useLiveCollection } from "./useLiveCollection";
 import type { ResourceEvent, Row } from "@/types/projection";
 
 const row = (uid: string, label = uid): Row => ({
-  ref: { kind: "thing", name: uid, uid },
+  [ROW_REF]: { kind: "thing", name: uid, uid },
   label,
 });
 const ev = (type: ResourceEvent["type"], uid: string): ResourceEvent => ({
@@ -12,7 +13,7 @@ const ev = (type: ResourceEvent["type"], uid: string): ResourceEvent => ({
   ref: { kind: "thing", name: uid, uid },
   resource: row(uid),
 });
-const keyOf = (r: Row) => (r.ref as { uid: string } | undefined)?.uid ?? "";
+const keyOf = (r: Row) => rowRef(r)?.uid ?? "";
 
 describe("useLiveCollection", () => {
   it("prepends new entries and upserts by uid", () => {

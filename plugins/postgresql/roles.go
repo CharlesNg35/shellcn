@@ -128,7 +128,7 @@ ORDER BY r.rolname`, nil)
 	}
 	for _, r := range rows {
 		name := fmt.Sprint(r["name"])
-		r["ref"] = plugin.ResourceIdentity{Kind: roleKind, Name: name, UID: name}
+		r[plugin.RowRef] = plugin.ResourceIdentity{Kind: roleKind, Name: name, UID: name}
 	}
 	return plugin.PageRows(rc, rows)
 }
@@ -191,7 +191,7 @@ ORDER BY 1 DESC, 2`, []any{role})
 	for _, r := range rows {
 		name := fmt.Sprint(r["role"])
 		r["_id"] = fmt.Sprint(r["relation"]) + ":" + name
-		r["ref"] = plugin.ResourceIdentity{Kind: roleKind, Name: name, UID: name}
+		r[plugin.RowRef] = plugin.ResourceIdentity{Kind: roleKind, Name: name, UID: name}
 	}
 	return plugin.PageRows(rc, rows)
 }
@@ -225,7 +225,7 @@ ORDER BY d.datname`, []any{role})
 	for _, r := range rows {
 		name := fmt.Sprint(r["database"])
 		r["_id"] = name
-		r["ref"] = plugin.ResourceIdentity{Kind: "database", Name: name, UID: name}
+		r[plugin.RowRef] = plugin.ResourceIdentity{Kind: "database", Name: name, UID: name}
 	}
 	return plugin.PageRows(rc, rows)
 }

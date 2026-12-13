@@ -314,9 +314,23 @@ function paginate(items: Record<string, unknown>[], url: URL) {
       return desc ? -cmp : cmp;
     });
   }
-  const page = rows.slice(offset, offset + limit);
+  const page = rows.slice(offset, offset + limit).map(withRowEnvelope);
   const next = offset + limit < rows.length ? encodeCursor(offset + limit) : "";
   return { items: page, nextCursor: next, total: rows.length };
+}
+
+const ROW_REF = "\u0000ref";
+
+// Datasets double as tree nodes, which keep their `ref`; as table rows the
+// identity moves to the row envelope so it never shows up as a data column.
+function withRowEnvelope(
+  item: Record<string, unknown>,
+): Record<string, unknown> {
+  if (!item.ref) return item;
+  const { ref, ...rest } = item;
+  return "key" in item && "label" in item
+    ? { ...item, [ROW_REF]: ref }
+    : { ...rest, [ROW_REF]: ref };
 }
 
 // In-memory simulation of agent enrollment progress, keyed by connection id.

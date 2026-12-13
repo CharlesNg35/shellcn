@@ -1,3 +1,4 @@
+import { rowRef } from "@/types/projection";
 import { computed, ref, shallowRef } from "vue";
 import { useToast } from "primevue/usetoast";
 import { ApiError } from "@/api/client";
@@ -48,7 +49,7 @@ interface FieldErrorSink {
 }
 
 export function targetOf(record: Row): ActionTarget {
-  return { resource: record.ref ?? null, record };
+  return { resource: rowRef(record) ?? null, record };
 }
 
 // formParams turns an input form's scalar values into query params, for

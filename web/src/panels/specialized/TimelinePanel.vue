@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { rowRef } from "@/types/projection";
 import {
   computed,
   onActivated,
@@ -99,7 +100,7 @@ function resourceText(row: Row): string {
 // A server id when there is one; otherwise every displayed field, so two
 // events in the same second with different bodies or objects stay distinct.
 function rowKey(row: Row): string {
-  const ref = row.ref as { uid?: string } | undefined;
+  const ref = rowRef(row);
   const id = ref?.uid ?? row.uid ?? row.id;
   if (typeof id === "string" || typeof id === "number") return String(id);
   return [

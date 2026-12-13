@@ -87,10 +87,10 @@ func databaseRows(ctx context.Context, s *Session) ([]plugin.TableRow, error) {
 			continue
 		}
 		rows = append(rows, plugin.TableRow{
-			"name":  db.Name,
-			"size":  db.SizeOnDisk,
-			"empty": db.Empty,
-			"ref":   plugin.ResourceIdentity{Kind: "database", Name: db.Name, UID: db.Name},
+			"name":        db.Name,
+			"size":        db.SizeOnDisk,
+			"empty":       db.Empty,
+			plugin.RowRef: plugin.ResourceIdentity{Kind: "database", Name: db.Name, UID: db.Name},
 		})
 	}
 	return rows, nil
@@ -203,11 +203,11 @@ func catalogRows(ctx context.Context, s *Session, database string) ([]plugin.Tab
 				continue
 			}
 			rows = append(rows, plugin.TableRow{
-				"name":     name,
-				"database": dbName,
-				"type":     fmt.Sprint(coll["type"]),
-				"status":   "ready",
-				"ref":      plugin.ResourceIdentity{Kind: "collection", Namespace: dbName, Name: name, UID: dbName + "." + name},
+				"name":        name,
+				"database":    dbName,
+				"type":        fmt.Sprint(coll["type"]),
+				"status":      "ready",
+				plugin.RowRef: plugin.ResourceIdentity{Kind: "collection", Namespace: dbName, Name: name, UID: dbName + "." + name},
 			})
 		}
 		if len(rows) >= maxCatalogRows {

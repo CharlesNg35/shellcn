@@ -1,4 +1,5 @@
 import type { OpenView } from "@/stores/workspace";
+import { withRowRef } from "@/types/projection";
 import type {
   ResourceIdentity,
   ResourceType,
@@ -51,14 +52,14 @@ export function listView(
   };
 }
 
-export function detailView(row: Row & { ref: ResourceIdentity }): OpenView {
+export function detailView(ref: ResourceIdentity, data: Row = {}): OpenView {
   return {
-    id: "detail:" + row.ref.uid,
-    title: row.ref.name,
-    subtitle: refSubtitle(row.ref),
+    id: "detail:" + ref.uid,
+    title: ref.name,
+    subtitle: refSubtitle(ref),
     kind: "detail",
-    ref: row.ref,
-    row,
+    ref,
+    row: withRowRef({ ...data }, ref),
   };
 }
 
@@ -69,7 +70,7 @@ export function viewForGroup(
   resources: ResourceType[],
 ): OpenView | undefined {
   if (group.ref && resources.some((r) => r.kind === group.ref!.kind)) {
-    return detailView({ ref: group.ref });
+    return detailView(group.ref);
   }
   return groupResource(group, resources) ? groupView(group) : undefined;
 }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { rowRef } from "@/types/projection";
 import { computed, ref, useId, watch } from "vue";
 import Tabs from "primevue/tabs";
 import TabList from "primevue/tablist";
@@ -36,7 +37,7 @@ const emit = defineEmits<{
   select: [row: Row];
 }>();
 
-const resource = computed(() => props.row.ref ?? null);
+const resource = computed(() => rowRef(props.row) ?? null);
 const visibleTabs = computed(() =>
   props.detail.tabs.filter((tab) => isVisible(tab.visibleWhen, props.row)),
 );
@@ -49,7 +50,7 @@ function initialTab(): string {
 const activeTab = ref(initialTab());
 
 watch(
-  () => props.row.ref?.uid,
+  () => rowRef(props.row)?.uid,
   () => {
     activeTab.value = initialTab();
   },
@@ -90,7 +91,7 @@ const current = computed(() =>
 );
 
 function tabCacheKey(tabKey: string): string {
-  return `${props.connectionId}:${props.row.ref?.uid}:${tabKey}`;
+  return `${props.connectionId}:${rowRef(props.row)?.uid}:${tabKey}`;
 }
 const tabCacheKeys = computed(() =>
   visibleTabs.value.map((tab) => tabCacheKey(tab.key)),

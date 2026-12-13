@@ -1,0 +1,233 @@
+<script setup lang="ts">
+import { ref, watch } from "vue";
+import Button from "primevue/button";
+import Checkbox from "primevue/checkbox";
+import AppIcon from "@/components/AppIcon.vue";
+import { gridClasses } from "@/primevue/preset";
+import {
+  ColumnType,
+  type Column as ColumnSpec,
+  type Row,
+} from "@/types/projection";
+import StatusBadge from "../../shared/StatusBadge.vue";
+import BoolValue from "../../shared/BoolValue.vue";
+import { boolValue } from "../../specialized/objectDetailFormat";
+import GridCellEditor from "./GridCellEditor.vue";
+import { useGrid } from "./gridContext";
+
+// Props are plain values on purpose: a row whose props are unchanged is not
+// re-rendered when the virtual window moves or a sibling row changes.
+const props = defineProps<{
+  row: Row;
+  rid: string;
+  // aria-rowindex: the row's place in the whole result; the header row is 1.
+  position: number;
+  columns: ColumnSpec[];
+  selected: boolean;
+  menuOpen: boolean;
+  editingKey: string | null;
+  height?: number;
+  // Set while the list scrolls: a row mounting then skips its action buttons
+  // and links until scrolling pauses. Rows already on screen keep theirs.
+  lite?: boolean;
+}>();
+
+const bare = ref(Boolean(props.lite));
+watch(
+  () => props.lite,
+  (lite) => {
+    if (!lite) bare.value = false;
+  },
+);
+
+const g = useGrid();
+
+const ROW_ICON_BUTTON =
+  "inline-flex h-5 w-5 items-center justify-center rounded text-surface-500 outline-none transition-colors hover:bg-surface-200 hover:text-surface-900 focus-visible:ring-2 focus-visible:ring-primary-500/50 dark:text-surface-400 dark:hover:bg-surface-700 dark:hover:text-surface-50";
+const ROW_ICON_PT = { root: ROW_ICON_BUTTON };
+const LINK_PT = {
+  root: "inline-flex min-w-0 max-w-full items-center gap-1 p-0 text-primary-600 hover:underline dark:text-primary-400",
+};
+const JSON_PT = {
+  root: "absolute top-1/2 right-0 -translate-y-1/2 bg-surface-0 p-0.5 opacity-0 transition-opacity group-hover/cell:opacity-100 focus:opacity-100 dark:bg-surface-900",
+};
+const CELL = gridClasses.bodyCell;
+</script>
+
+<template>
+  <tr
+    role="row"
+    :data-rid="rid"
+    :aria-rowindex="position"
+    :data-p-selected="selected || undefined"
+    :data-menu-open="menuOpen || undefined"
+    :class="[
+      gridClasses.bodyRow,
+      g.rowClass(row),
+      menuOpen ? 'bg-surface-100 dark:bg-surface-800' : '',
+    ]"
+    :style="height ? { height: `${height}px` } : undefined"
+  >
+    <td
+      v-if="g.selectable.value"
+      v-bind="g.selectBinding.value.cell"
+      :class="CELL"
+      :style="g.selectBinding.value.style"
+      data-selection-cell
+    >
+      <Checkbox
+        binary
+        :model-value="selected"
+        aria-label="Select row"
+        @update:model-value="g.toggleInSelection(row)"
+      />
+    </td>
+    <td
+      v-for="col in columns"
+      :key="col.key"
+      v-bind="g.columnBinding(col.key).cell"
+      :class="CELL"
+      :style="g.columnBinding(col.key).style"
+      :data-editing="editingKey === col.key || undefined"
+      @keydown="editingKey === col.key && g.editor.onKeydown($event)"
+    >
+      <GridCellEditor v-if="editingKey === col.key" :col="col" />
+      <span v-else data-test="table-cell-value" :class="g.cellClass(row, col)">
+        <Button
+          v-if="!bare && g.linkRef(row, col)"
+          type="button"
+          size="small"
+          text
+          severity="secondary"
+          tabindex="-1"
+          :pt="LINK_PT"
+          @click.stop="g.openLink(g.linkRef(row, col)!)"
+        >
+          <span class="truncate" data-cell-text>{{ g.fitText(row, col) }}</span>
+          <AppIcon
+            :icon="{ type: 'lucide', value: 'arrow-up-right' }"
+            :size="12"
+          />
+        </Button>
+        <StatusBadge
+          v-else-if="col.type === ColumnType.Badge"
+          :value="row[col.key]"
+          :text="g.display(row, col)"
+          :severities="col.severities"
+        />
+        <BoolValue
+          v-else-if="boolValue(row[col.key], col.type) !== null"
+          :value="boolValue(row[col.key], col.type)!"
+          :words="['true', 'false']"
+          compact
+        />
+        <AppIcon
+          v-else-if="col.type === ColumnType.Icon && g.iconCell(row, col)"
+          :icon="g.iconCell(row, col)!"
+          :size="16"
+        />
+        <span v-else class="min-w-0 truncate" data-cell-text>{{
+          g.fitText(row, col)
+        }}</span>
+        <Button
+          v-if="!bare && g.canJsonEditCell(col) && !g.linkRef(row, col)"
+          type="button"
+          size="small"
+          text
+          rounded
+          severity="secondary"
+          title="Edit JSON"
+          aria-label="Edit JSON"
+          tabindex="-1"
+          :pt="JSON_PT"
+          @click.stop="g.openJsonEdit(row, col)"
+        >
+          <AppIcon :icon="{ type: 'lucide', value: 'pencil' }" :size="13" />
+        </Button>
+      </span>
+    </td>
+    <td
+      v-if="g.showDelete.value"
+      v-bind="g.deleteBinding.value.cell"
+      :class="CELL"
+      :style="g.deleteBinding.value.style"
+    >
+      <Button
+        v-if="!bare && g.canDelete(row)"
+        type="button"
+        size="small"
+        text
+        rounded
+        :severity="g.staged.value && g.isDeleted(row) ? 'secondary' : 'danger'"
+        :title="
+          g.staged.value && g.isDeleted(row) ? 'Undo delete' : 'Delete row'
+        "
+        :aria-label="
+          g.staged.value && g.isDeleted(row) ? 'Undo delete' : 'Delete row'
+        "
+        :pt="ROW_ICON_PT"
+        @click.stop="g.onDeleteClick(row)"
+      >
+        <AppIcon
+          :icon="{
+            type: 'lucide',
+            value:
+              g.staged.value && g.isDeleted(row) ? 'rotate-ccw' : 'trash-2',
+          }"
+          :size="14"
+          :class="g.staged.value && g.isDeleted(row) ? '' : 'text-red-500'"
+        />
+      </Button>
+    </td>
+    <td
+      v-if="g.showDetail.value"
+      v-bind="g.detailBinding.value.cell"
+      :class="CELL"
+      :style="g.detailBinding.value.style"
+    >
+      <Button
+        v-if="!bare"
+        type="button"
+        size="small"
+        text
+        rounded
+        severity="secondary"
+        title="View details"
+        aria-label="View details"
+        :pt="ROW_ICON_PT"
+        @click.stop="g.openDetail(row)"
+      >
+        <AppIcon
+          :icon="{ type: 'lucide', value: 'panel-right-open' }"
+          :size="15"
+        />
+      </Button>
+    </td>
+    <td
+      v-if="g.showMenu.value"
+      v-bind="g.menuBinding.value.cell"
+      :class="CELL"
+      :style="g.menuBinding.value.style"
+    >
+      <Button
+        v-if="!bare"
+        type="button"
+        size="small"
+        text
+        rounded
+        severity="secondary"
+        aria-haspopup="menu"
+        aria-label="Row actions"
+        title="Row actions"
+        data-test="row-menu-button"
+        :pt="ROW_ICON_PT"
+        @click.stop="g.onRowMenuButton($event, row)"
+      >
+        <AppIcon
+          :icon="{ type: 'lucide', value: 'ellipsis-vertical' }"
+          :size="15"
+        />
+      </Button>
+    </td>
+  </tr>
+</template>

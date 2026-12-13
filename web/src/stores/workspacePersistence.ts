@@ -1,6 +1,8 @@
+import { ROW_REF } from "@/types/projection";
 import type { ResourceIdentity, Row } from "../types/projection";
 import { savedDockId, type DockItem } from "./dock";
-import type { OpenView } from "./workspace";
+import type { OpenView, TableViewState } from "./workspace";
+import type { ColumnLayoutState } from "../panels/table/columns/useColumnLayout";
 
 export const WORKSPACE_STORAGE_PREFIX = "shellcn:workspace:v1:";
 const MAX_SUMMARY_VALUE_LENGTH = 128;
@@ -22,17 +24,50 @@ export interface WorkspaceSnapshot {
   views: Record<string, PersistedConnectionView>;
   layouts: Record<string, { treeSidebarWidth: number }>;
   dock: Record<string, PersistedDock>;
+  // Per-table column layouts (order, hidden, widths, pin): column keys and
+  // pixel widths only. Filters and sorts can hold values and stay in memory.
+  tableColumns: Record<string, ColumnLayoutState>;
 }
 
 interface SnapshotSource {
   views: Record<string, PersistedConnectionView>;
   layouts: Record<string, { treeSidebarWidth: number }>;
   dock: Record<string, PersistedDock & { dialog?: unknown }>;
+  tables?: Record<string, TableViewState>;
+}
+
+const MAX_SAVED_TABLES = 200;
+
+function strings(value: unknown): string[] | undefined {
+  return Array.isArray(value) && value.every((v) => typeof v === "string")
+    ? value
+    : undefined;
+}
+
+// columnLayout keeps only the shape a layout may have, so a tampered or old
+// snapshot cannot put anything else into a table's state.
+export function columnLayout(value: unknown): ColumnLayoutState | null {
+  if (!isRecord(value)) return null;
+  const out: ColumnLayoutState = {};
+  const order = strings(value.order);
+  const hidden = strings(value.hidden);
+  const pinned = strings(value.pinned);
+  if (order?.length) out.order = order;
+  if (hidden?.length) out.hidden = hidden;
+  if (pinned) out.pinned = pinned;
+  if (isRecord(value.widths)) {
+    const widths: Record<string, number> = {};
+    for (const [k, w] of Object.entries(value.widths)) {
+      if (typeof w === "number" && Number.isFinite(w) && w > 0) widths[k] = w;
+    }
+    if (Object.keys(widths).length) out.widths = widths;
+  }
+  return Object.keys(out).length ? out : null;
 }
 
 function identityRow(ref: ResourceIdentity): Row {
   return {
-    ref,
+    [ROW_REF]: ref,
     name: ref.name,
     uid: ref.uid,
     namespace: ref.namespace,
@@ -120,7 +155,13 @@ export function snapshotWorkspace(source: SnapshotSource): WorkspaceSnapshot {
       height: d.height,
     };
   }
-  return { views, layouts: { ...source.layouts }, dock };
+  const tableColumns: WorkspaceSnapshot["tableColumns"] = {};
+  const tables = Object.entries(source.tables ?? {}).slice(-MAX_SAVED_TABLES);
+  for (const [key, state] of tables) {
+    const layout = columnLayout(state.columns);
+    if (layout) tableColumns[key] = layout;
+  }
+  return { views, layouts: { ...source.layouts }, dock, tableColumns };
 }
 
 export function parseWorkspaceSnapshot(
@@ -134,6 +175,7 @@ export function parseWorkspaceSnapshot(
       views: isRecord(parsed.views) ? parsed.views : {},
       layouts: isRecord(parsed.layouts) ? parsed.layouts : {},
       dock: isRecord(parsed.dock) ? parsed.dock : {},
+      tableColumns: isRecord(parsed.tableColumns) ? parsed.tableColumns : {},
     };
   } catch {
     return null;

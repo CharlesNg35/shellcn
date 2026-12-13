@@ -1,3 +1,4 @@
+import { rowRef } from "@/types/projection";
 import { fetchPage } from "@/api/dataSource";
 import type { ResourceIdentity, ResourceType, Row } from "@/types/projection";
 
@@ -6,7 +7,8 @@ export const DETAIL_REFRESH_TIMEOUT_MS = 8_000;
 
 function sameResource(row: Row, ref: ResourceIdentity): boolean {
   return (
-    row.ref?.uid === ref.uid && (!row.ref.kind || row.ref.kind === ref.kind)
+    rowRef(row)?.uid === ref.uid &&
+    (!rowRef(row)?.kind || rowRef(row)?.kind === ref.kind)
   );
 }
 

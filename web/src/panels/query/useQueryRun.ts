@@ -1,4 +1,4 @@
-import { computed, onUnmounted, ref, watch, type Ref } from "vue";
+import { computed, onUnmounted, ref, shallowRef, watch, type Ref } from "vue";
 import { useIntervalFn } from "@vueuse/core";
 import { runAction } from "@/api/dataSource";
 import type { RecordQueryRun } from "@/api/queryHistory";
@@ -50,7 +50,8 @@ const CONFIRM_FALLBACK =
 export function useQueryRun(opts: Options) {
   const { editor, config } = opts;
   const notify = useNotify();
-  const results = ref<StatementResult[]>([]);
+  // Results are replaced whole, never patched, so rows stay plain arrays.
+  const results = shallowRef<StatementResult[]>([]);
   const plan = ref<QueryPlan | null>(null);
   const failure = ref<QueryFailure | null>(null);
   const activeTab = ref("");

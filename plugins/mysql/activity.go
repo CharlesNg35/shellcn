@@ -294,7 +294,7 @@ func listLockWaits(rc *plugin.RequestContext) (any, error) {
 	for _, r := range rows {
 		id := intValue(r["id"])
 		r["_id"] = strconv.FormatInt(id, 10)
-		r["ref"] = threadRef(id)
+		r[plugin.RowRef] = threadRef(id)
 		r["canKill"] = !s.opts.ReadOnly && !truthy(r["own"])
 		delete(r, "own")
 	}
@@ -426,7 +426,7 @@ func annotateThreads(rows []plugin.TableRow, readOnly bool) {
 	for _, r := range rows {
 		id := intValue(r["id"])
 		r["_id"] = strconv.FormatInt(id, 10)
-		r["ref"] = threadRef(id)
+		r[plugin.RowRef] = threadRef(id)
 		r["canKill"] = !readOnly && !truthy(r["own"]) &&
 			!unsignalableUsers[fmt.Sprint(r["user"])] && !unsignalableCommands[fmt.Sprint(r["command"])]
 		delete(r, "own")

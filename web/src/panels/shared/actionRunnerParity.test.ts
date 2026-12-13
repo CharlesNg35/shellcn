@@ -1,3 +1,4 @@
+import { ROW_REF } from "@/types/projection";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { defineComponent, h } from "vue";
 import { mount, flushPromises, type VueWrapper } from "@vue/test-utils";
@@ -46,7 +47,7 @@ afterEach(() => {
 
 const record: Row = {
   name: "web",
-  ref: { kind: "container", name: "web", uid: "c-1", namespace: "ns" },
+  [ROW_REF]: { kind: "container", name: "web", uid: "c-1", namespace: "ns" },
 };
 const scope = { host: "h1" };
 

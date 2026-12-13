@@ -23,8 +23,12 @@ test("docker smoke: lists seeded containers and networks through an agent", asyn
     .filter({ hasText: "live-net" })
     .getByRole("gridcell")
     .nth(at);
-  // A formatted local date and time, not the raw RFC3339 or Go time string.
-  await expect(cell).toHaveText(/\b20\d{2}\b.*\d{1,2}:\d{2}/);
-  await expect(cell).not.toHaveText(/\dT\d|\+0000|UTC|Invalid/);
+  // A compact local time ("34 seconds ago", "Mar 4, 09:15", "Mar 4, 2024"),
+  // never the raw RFC3339 or Go time string; the hover shows the exact value.
+  await expect(cell).toHaveText(/\bago\b|\d{1,2}:\d{2}|\b20\d{2}\b/);
+  await expect(cell).not.toHaveText(/\dT\d|\+0000|UTC|Invalid|GMT/);
+  const value = cell.locator('[data-test="table-cell-value"]');
+  await value.hover();
+  await expect(value).toHaveAttribute("title", /^20\d{2}-\d{2}-\d{2}T/);
   await liveShot(page, "docker-networks-created");
 });

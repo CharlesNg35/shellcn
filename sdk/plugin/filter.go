@@ -5,15 +5,6 @@ import (
 	"strings"
 )
 
-// reservedFilterKeys are framework identity/navigation fields hidden from search.
-var reservedFilterKeys = map[string]bool{
-	"ref":    true,
-	"_id":    true,
-	"_key":   true,
-	"_links": true,
-	"__rid":  true,
-}
-
 // FilterRows applies the table's case-insensitive free-text search.
 func FilterRows[R ~map[string]any](rows []R, term string) []R {
 	term = strings.ToLower(strings.TrimSpace(term))
@@ -23,7 +14,7 @@ func FilterRows[R ~map[string]any](rows []R, term string) []R {
 	out := make([]R, 0, len(rows))
 	for _, r := range rows {
 		for k, v := range r {
-			if reservedFilterKeys[k] {
+			if IsRowMeta(k) {
 				continue
 			}
 			if strings.Contains(strings.ToLower(fmt.Sprint(v)), term) {

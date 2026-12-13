@@ -9,6 +9,10 @@ import { exportRecords, type ExportFormat } from "../../shared/exportData";
 import { useExportAll, type ExportAllOptions } from "./useExportAll";
 
 const props = defineProps<{
+  // iconOnly drops the label (kept as tooltip); collapsed renders only the
+  // menu, opened through toggle() from a host's "more" menu.
+  iconOnly?: boolean;
+  collapsed?: boolean;
   name: string;
   columns: string[];
   // The loaded page and where it sits in the view.
@@ -20,6 +24,12 @@ const props = defineProps<{
 }>();
 
 const menu = useTemplateRef<InstanceType<typeof Menu>>("menu");
+
+function toggle(event: Event, target?: HTMLElement): void {
+  menu.value?.toggle(event, target);
+}
+
+defineExpose({ toggle });
 
 const exportAll = useExportAll({
   name: () => props.name,
@@ -90,11 +100,14 @@ const items = computed<MenuItem[]>(() => {
 
 <template>
   <Button
+    v-if="!collapsed"
+    v-tooltip.bottom="iconOnly ? 'Export rows' : undefined"
     type="button"
     size="small"
     severity="secondary"
     :disabled="!rows.length"
-    title="Export rows"
+    :title="iconOnly ? undefined : 'Export rows'"
+    :aria-label="iconOnly ? 'Export rows' : undefined"
     aria-haspopup="true"
     data-test="table-export"
     @click="menu?.toggle($event)"
@@ -104,7 +117,7 @@ const items = computed<MenuItem[]>(() => {
       :size="14"
       :loading="exportAll.running.value"
     />
-    <span class="@max-md:hidden">{{
+    <span v-if="!iconOnly">{{
       exportAll.running.value
         ? `Exporting ${exportAll.fetched.value.toLocaleString()}…`
         : "Export"

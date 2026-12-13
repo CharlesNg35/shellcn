@@ -154,7 +154,7 @@ INSERT INTO %[1]s VALUES
 		var key map[string]any
 		for _, r := range res.(plugin.Page[plugin.TableRow]).Items {
 			if r["label"] == "target" {
-				key = r["_key"].(map[string]any)
+				key = r[plugin.RowKey].(map[string]any)
 			}
 		}
 		if key["id"] != "18446744073709551615" {

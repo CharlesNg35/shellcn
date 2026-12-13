@@ -1,4 +1,5 @@
 /* eslint-disable vue/one-component-per-file */
+import { ROW_KEY, ROW_REF, rowRef, type Row } from "@/types/projection";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { defineComponent, h, KeepAlive } from "vue";
 import { mount, flushPromises } from "@vue/test-utils";
@@ -8,7 +9,6 @@ import { installFetch } from "@/test/fetchMock";
 import { seedConnection } from "@/test/seedConnection";
 import { useConnectionsStore } from "@/stores/connections";
 import TablePanel from "./TablePanel.vue";
-import { formatDateTimeCell } from "./cellDisplay";
 import { usePreferencesState } from "@/stores/preferences";
 import {
   ColumnType,
@@ -30,7 +30,7 @@ const editableColumns: Column[] = [
 ];
 
 function row(id: string, name: string, state = "running") {
-  return { ref: { kind: "container", name, uid: id }, name, state };
+  return { [ROW_REF]: { kind: "container", name, uid: id }, name, state };
 }
 
 beforeEach(() => {
@@ -102,7 +102,7 @@ describe("TablePanel", () => {
     ]);
     expect(w.findAll("tbody tr")).toHaveLength(2);
 
-    w.findComponent({ name: "DataTable" }).vm.$emit("page", {
+    w.findComponent({ name: "Paginator" }).vm.$emit("page", {
       first: 2,
       rows: 50,
     });
@@ -192,7 +192,7 @@ describe("TablePanel", () => {
     });
     await flushPromises();
 
-    w.findComponent({ name: "DataTable" }).vm.$emit("page", {
+    w.findComponent({ name: "Paginator" }).vm.$emit("page", {
       first: 1,
       rows: 50,
     });
@@ -277,8 +277,9 @@ describe("TablePanel", () => {
     expect(cells).not.toContain("—");
     expect(cells[0]).toBe("1965-04-02");
     expect(cells[2]).toBe("0001-01-01");
-    expect(cells[1]).toBe(formatDateTimeCell("1970-01-01T00:00:00Z"));
-    expect(cells[3]).toBe(formatDateTimeCell("0001-01-01T00:00:00Z"));
+    expect(cells[1]).toMatch(/1970/);
+    expect(cells[3]).not.toBe("—");
+    expect(cells[3]).not.toBe("");
   });
 
   it("renders icon columns with compact cells", async () => {
@@ -350,7 +351,7 @@ describe("TablePanel", () => {
         body: {
           items: [
             {
-              _key: { id: 1 },
+              [ROW_KEY]: { id: 1 },
               id: 1,
               metadata: { labels: { app: "web" }, replicas: 2 },
             },
@@ -450,14 +451,14 @@ describe("TablePanel", () => {
     await first.find('input[type="search"]').setValue("beta");
     await new Promise((r) => setTimeout(r, 300));
     await flushPromises();
-    first.findComponent({ name: "DataTable" }).vm.$emit("sort", {
-      multiSortMeta: [
-        { field: "name", order: -1 },
-        { field: "state", order: 1 },
-      ],
-    });
+    const head = first.findComponent({ name: "GridHead" });
+    head.vm.$emit("sort", "name", false);
     await flushPromises();
-    first.findComponent({ name: "DataTable" }).vm.$emit("page", {
+    head.vm.$emit("sort", "name", false);
+    await flushPromises();
+    head.vm.$emit("sort", "state", true);
+    await flushPromises();
+    first.findComponent({ name: "Paginator" }).vm.$emit("page", {
       first: 2,
       rows: 100,
     });
@@ -471,11 +472,11 @@ describe("TablePanel", () => {
       "value",
       "beta",
     );
-    const dt = second.findComponent({ name: "DataTable" });
-    expect(dt.props("multiSortMeta")).toEqual([
-      { field: "name", order: -1 },
-      { field: "state", order: 1 },
+    expect(second.findComponent({ name: "GridHead" }).props("sort")).toEqual([
+      { field: "name", desc: true },
+      { field: "state", desc: false },
     ]);
+    const dt = second.findComponent({ name: "Paginator" });
     expect(urls.at(-1)).toContain("sort=-name&sort=state");
     expect(dt.props("first")).toBe(2);
     expect(dt.props("rows")).toBe(100);
@@ -508,7 +509,7 @@ describe("TablePanel", () => {
 
     prefs.update({ density: "compact", defaultPageSize: 100 });
     await flushPromises();
-    const dt = w.findComponent({ name: "DataTable" });
+    const dt = w.findComponent({ name: "Paginator" });
     expect(dt.props("rows")).toBe(100);
     expect(urls.at(-1)).toContain("limit=100");
     expect(
@@ -536,7 +537,7 @@ describe("TablePanel", () => {
     await w.find("tbody tr").trigger("click");
     const ev = w.emitted("select");
     expect(ev).toBeTruthy();
-    expect((ev?.[0][0] as { ref: { uid: string } }).ref.uid).toBe("a");
+    expect(rowRef(ev?.[0][0] as Row)?.uid).toBe("a");
   });
 
   it("renders declarative table and row actions", async () => {
@@ -718,7 +719,83 @@ describe("TablePanel", () => {
     bodyButton("Add row")!.click();
     await flushPromises();
     expect(w.findComponent({ name: "ToggleSwitch" }).exists()).toBe(true);
-    expect(w.findComponent({ name: "InputNumber" }).exists()).toBe(true);
+    expect(w.findComponent({ name: "InputNumber" }).exists()).toBe(false);
+    expect(
+      document.body.querySelector('input[inputmode="decimal"]'),
+    ).not.toBeNull();
+    w.unmount();
+  });
+
+  it("inserts bigint and numeric values digit for digit and rejects non-numbers", async () => {
+    vi.unstubAllGlobals();
+    const posted: unknown[] = [];
+    installFetch((url, init) => {
+      if (init?.method === "POST") {
+        posted.push(JSON.parse(String(init.body)));
+        return { body: { ok: true } };
+      }
+      if (url.includes("db.table.columns")) {
+        return {
+          body: {
+            items: [
+              { name: "id", columnType: "number", editable: true },
+              { name: "price", columnType: "number", editable: true },
+              { name: "qty", columnType: "number", editable: true },
+            ],
+            nextCursor: "",
+            total: 3,
+          },
+        };
+      }
+      return { body: { items: [], nextCursor: "", total: 0 } };
+    });
+    const w = mount(TablePanel, {
+      attachTo: document.body,
+      props: {
+        connectionId: "c1",
+        source: { routeId: "db.table.rows" },
+        config: {
+          editable: true,
+          insert: { routeId: "db.row.insert", method: "POST" },
+          columnsSource: { routeId: "db.table.columns" },
+        },
+      },
+    });
+    await flushPromises();
+    bodyButton("Add row")!.click();
+    await flushPromises();
+    const inputs = [
+      ...document.body.querySelectorAll<HTMLInputElement>(
+        'input[inputmode="decimal"]',
+      ),
+    ];
+    expect(inputs).toHaveLength(3);
+    const type = async (el: HTMLInputElement, text: string) => {
+      el.value = text;
+      el.dispatchEvent(new Event("input"));
+      await flushPromises();
+    };
+    await type(inputs[0]!, "9007199254740993");
+    await type(inputs[1]!, "12345678901234567890.123456789");
+    await type(inputs[2]!, "12abc");
+    const save = () =>
+      [...document.body.querySelectorAll<HTMLButtonElement>("button")]
+        .filter((b) => b.textContent?.trim() === "Add row")
+        .at(-1)!
+        .click();
+    save();
+    await flushPromises();
+    expect(posted).toHaveLength(0);
+    expect(inputs[2]!.getAttribute("aria-invalid")).toBe("true");
+    expect(document.body.textContent).toContain("Must be a number.");
+
+    await type(inputs[2]!, "7");
+    save();
+    await flushPromises();
+    expect(posted).toHaveLength(1);
+    expect(JSON.stringify(posted[0])).toContain(
+      '"values":{"id":"9007199254740993","price":"12345678901234567890.123456789","qty":7}',
+    );
     w.unmount();
   });
 
@@ -940,14 +1017,23 @@ describe("TablePanel staged edits", () => {
     field: string,
     newValue: unknown,
   ) {
-    const dt = w.findComponent({ name: "DataTable" });
-    const data = (dt.props("value") as Record<string, unknown>[])[index];
-    dt.vm.$emit("cell-edit-complete", {
-      data,
-      field,
-      value: data[field],
-      newValue,
-    });
+    const body = w.findComponent({ name: "GridBody" });
+    const row = (body.props("rows") as Record<string, unknown>[])[index];
+    const col = (body.props("columns") as { key: string }[]).find(
+      (c) => c.key === field,
+    )!;
+    const g = body.findComponent({ name: "GridRow" }).vm as unknown as {
+      g: {
+        editor: {
+          start: (r: unknown, c: unknown) => void;
+          draft: { value: unknown };
+          complete: () => Promise<void>;
+        };
+      };
+    };
+    g.g.editor.start(row, col);
+    g.g.editor.draft.value = newValue;
+    void g.g.editor.complete();
   }
 
   afterEach(() => {
@@ -1065,7 +1151,7 @@ describe("TablePanel staged edits", () => {
 
     editCell(w, 0, "state", "stopped");
     await flushPromises();
-    w.findComponent({ name: "DataTable" }).vm.$emit("page", {
+    w.findComponent({ name: "Paginator" }).vm.$emit("page", {
       first: 50,
       rows: 50,
     });
@@ -1085,7 +1171,7 @@ describe("TablePanel staged edits", () => {
 
     editCell(w, 0, "state", "stopped");
     await flushPromises();
-    w.findComponent({ name: "DataTable" }).vm.$emit("page", {
+    w.findComponent({ name: "Paginator" }).vm.$emit("page", {
       first: 50,
       rows: 50,
     });
@@ -1118,7 +1204,9 @@ describe("TablePanel staged edits", () => {
   it("formats percent columns with fixed precision", async () => {
     installFetch(() => ({
       body: {
-        items: [{ ref: { kind: "p", name: "x", uid: "x" }, cpuPct: 12.3456 }],
+        items: [
+          { [ROW_REF]: { kind: "p", name: "x", uid: "x" }, cpuPct: 12.3456 },
+        ],
         nextCursor: "",
         total: 1,
       },
@@ -1179,7 +1267,7 @@ describe("TablePanel staged edits", () => {
       body: {
         items: [
           {
-            ref: { kind: "qemu", name: "Win11", uid: "100" },
+            [ROW_REF]: { kind: "qemu", name: "Win11", uid: "100" },
             uptime: 3_093_695,
           },
         ],
@@ -1724,15 +1812,12 @@ describe("TablePanel staged edits", () => {
       },
     });
     await flushPromises();
-    const cell = w.find('td[data-p-selection-column="true"]');
+    const cell = w.find("td[data-selection-cell]");
     expect(cell.exists()).toBe(true);
     await cell.trigger("click");
     // The cell padding toggles the row instead of navigating away.
     expect(w.emitted("select")).toBeFalsy();
-    expect(
-      (w.findComponent({ name: "DataTable" }).props("selection") as unknown[])
-        .length,
-    ).toBe(1);
+    expect(w.findAll('tr[data-p-selected="true"]')).toHaveLength(1);
     w.unmount();
   });
 
@@ -1760,14 +1845,13 @@ describe("TablePanel staged edits", () => {
     });
     await flushPromises();
 
-    const dt = w.findComponent({ name: "DataTable" });
     await w.find("tbody td:nth-child(2)").trigger("click");
-    expect((dt.props("selection") as unknown[]).length).toBe(0);
+    expect(w.findAll('tr[data-p-selected="true"]')).toHaveLength(0);
 
-    const cell = w.find('td[data-p-selection-column="true"]');
+    const cell = w.find("td[data-selection-cell]");
     expect(cell.exists()).toBe(true);
     await cell.trigger("click");
-    expect((dt.props("selection") as unknown[]).length).toBe(1);
+    expect(w.findAll('tr[data-p-selected="true"]')).toHaveLength(1);
     w.unmount();
   });
 

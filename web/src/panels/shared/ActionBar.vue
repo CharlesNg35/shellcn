@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { rowRef } from "@/types/projection";
 import { computed, ref } from "vue";
 import Button from "primevue/button";
 import Menu from "primevue/menu";
@@ -55,7 +56,7 @@ const props = withDefaults(
 function actionTargets(): ActionTarget[] {
   if (props.records?.length) {
     return props.records.map((record, index) => ({
-      resource: props.resources?.[index] ?? record.ref ?? null,
+      resource: props.resources?.[index] ?? rowRef(record) ?? null,
       record,
     }));
   }
@@ -65,7 +66,7 @@ function actionTargets(): ActionTarget[] {
   if (props.resource || props.record) {
     return [
       {
-        resource: props.resource ?? props.record?.ref ?? null,
+        resource: props.resource ?? rowRef(props.record) ?? null,
         record: props.record ?? null,
       },
     ];

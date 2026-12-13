@@ -26,9 +26,7 @@ async function scrollGrid(page: Page, axis: "x" | "y"): Promise<void> {
       document.querySelector("main");
     const last = (sel: string) =>
       [...(root?.querySelectorAll<HTMLElement>(sel) ?? [])].at(-1);
-    const el =
-      last('[data-pc-name="virtualscroller"]') ??
-      last('[data-pc-section="tablecontainer"]');
+    const el = last('[data-test="grid-scroller"]');
     if (!el) throw new Error("no scroller");
     const max =
       axis === "y"
@@ -71,32 +69,57 @@ async function setPageSize(page: Page, size: number): Promise<number | null> {
   return Date.now() - start;
 }
 
-test("data grid perf: 1k-row page, 150-column table and heap across 20 tables", async ({
+// Counts API requests the page sends while run() executes.
+async function countRequests(page: Page, run: () => Promise<void>) {
+  let n = 0;
+  const onRequest = (req: { url(): string }) => {
+    if (req.url().includes("/api/")) n += 1;
+  };
+  page.on("request", onRequest);
+  try {
+    await run();
+  } finally {
+    page.off("request", onRequest);
+  }
+  return n;
+}
+
+test("data grid perf: 250/500/1000-row pages, 150-column table, 30 open/close cycles", async ({
   page,
   connectLive,
 }) => {
-  test.setTimeout(300_000);
+  test.setTimeout(420_000);
   await page.setViewportSize({ width: 1920, height: 1080 });
   await connectLive("postgresql");
   await expandTree(page, ["Databases", "shop", "public"]);
-  await openTreeItem(page, "customers");
-  await expectRow(page, "user1@example.test");
+  const openRequests = await countRequests(page, async () => {
+    await openTreeItem(page, "customers");
+    await expectRow(page, "user1@example.test");
+  });
+  report("customers-open-requests", openRequests);
 
   let stop: () => Promise<unknown>;
-  for (const size of [250, 1000]) {
-    const ms = await setPageSize(page, size);
+  for (const size of [250, 500, 1000]) {
+    let ms: number | null = null;
+    const requests = await countRequests(page, async () => {
+      ms = await setPageSize(page, size);
+    });
     if (ms === null) {
       report(`customers-${size}`, "not offered");
       continue;
     }
     report(`customers-${size}-load-ms`, ms);
+    report(`customers-${size}-requests`, requests);
     report(
       `customers-${size}-rendered-rows`,
       await grid(page).locator("tbody tr").count(),
     );
     stop = await startPerf(page);
-    await scrollGrid(page, "y");
+    const scrollRequests = await countRequests(page, () =>
+      scrollGrid(page, "y"),
+    );
     report(`customers-${size}-scroll`, await stop());
+    report(`customers-${size}-scroll-requests`, scrollRequests);
   }
   await setPageSize(page, 50);
 
@@ -110,23 +133,26 @@ test("data grid perf: 1k-row page, 150-column table and heap across 20 tables", 
   await scrollGrid(page, "y");
   report("wide-scroll", await stop());
 
-  const tables = [
-    "customers",
-    "orders",
-    "edge_types",
-    "wide_table",
-    "empty_table",
-  ];
-  await openTreeItem(page, "empty_table");
-  await expect(main(page).getByText("No rows.").first()).toBeVisible();
+  const tables = ["customers", "orders", "edge_types", "wide_table"];
+  const closeAll = async () => {
+    const close = main(page).getByRole("button", { name: /^Close / });
+    while (await close.count()) await close.first().click();
+  };
+  await closeAll();
   const before = await measureHeap(page);
-  for (let i = 0; i < 20; i++) {
-    await openTreeItem(page, tables[i % tables.length]);
-    await grid(page).locator("tbody tr").first().waitFor();
-  }
-  await openTreeItem(page, "empty_table");
-  await expect(main(page).getByText("No rows.").first()).toBeVisible();
+  const cycleRequests = await countRequests(page, async () => {
+    for (let i = 0; i < 30; i++) {
+      const name = tables[i % tables.length];
+      await openTreeItem(page, name);
+      await grid(page).locator("tbody tr").first().waitFor();
+      await main(page)
+        .getByRole("button", { name: `Close ${name}`, exact: true })
+        .click();
+      await expect(grid(page)).toHaveCount(0);
+    }
+  });
   const after = await measureHeap(page);
+  report("open-close-30-requests", cycleRequests);
   report("heap-mb", {
     before: megabytes(before.usedBytes),
     after: megabytes(after.usedBytes),

@@ -104,7 +104,7 @@ ORDER BY d.datname`, nil)
 	}
 	for _, r := range rows {
 		name := fmt.Sprint(r["name"])
-		r["ref"] = plugin.ResourceIdentity{Kind: "database", Name: name, UID: name}
+		r[plugin.RowRef] = plugin.ResourceIdentity{Kind: "database", Name: name, UID: name}
 	}
 	return plugin.PageRows(rc, rows)
 }
@@ -149,7 +149,7 @@ ORDER BY n.nspname`, nil)
 	}
 	for _, r := range rows {
 		name := fmt.Sprint(r["name"])
-		r["ref"] = plugin.ResourceIdentity{Kind: "schema", Scope: database, Name: name, UID: database + "." + name}
+		r[plugin.RowRef] = plugin.ResourceIdentity{Kind: "schema", Scope: database, Name: name, UID: database + "." + name}
 	}
 	return plugin.PageRows(rc, rows)
 }
@@ -242,7 +242,7 @@ ORDER BY n.nspname, c.relname`, []any{kinds, schema})
 	}
 	for _, r := range rows {
 		name, ns := fmt.Sprint(r["name"]), fmt.Sprint(r["schema"])
-		r["ref"] = plugin.ResourceIdentity{Kind: refKind, Scope: database, Namespace: ns, Name: name, UID: database + "." + ns + "." + name}
+		r[plugin.RowRef] = plugin.ResourceIdentity{Kind: refKind, Scope: database, Namespace: ns, Name: name, UID: database + "." + ns + "." + name}
 	}
 	return plugin.PageRows(rc, rows)
 }
@@ -273,7 +273,7 @@ ORDER BY n.nspname, p.proname`, []any{schema})
 	}
 	for _, r := range rows {
 		name, ns, oid := fmt.Sprint(r["name"]), fmt.Sprint(r["schema"]), fmt.Sprint(r["oid"])
-		r["ref"] = plugin.ResourceIdentity{Kind: "function", Scope: database, Namespace: ns, Name: name, UID: oid}
+		r[plugin.RowRef] = plugin.ResourceIdentity{Kind: "function", Scope: database, Namespace: ns, Name: name, UID: oid}
 	}
 	return plugin.PageRows(rc, rows)
 }
@@ -299,7 +299,7 @@ ORDER BY sequence_schema, sequence_name`, []any{schema})
 	}
 	for _, r := range rows {
 		name, ns := fmt.Sprint(r["name"]), fmt.Sprint(r["schema"])
-		r["ref"] = plugin.ResourceIdentity{Kind: "sequence", Scope: database, Namespace: ns, Name: name, UID: database + "." + ns + "." + name}
+		r[plugin.RowRef] = plugin.ResourceIdentity{Kind: "sequence", Scope: database, Namespace: ns, Name: name, UID: database + "." + ns + "." + name}
 	}
 	return plugin.PageRows(rc, rows)
 }

@@ -78,6 +78,20 @@ test.beforeAll(async ({ browser }) => {
   await page.close();
 });
 
+test("user fields named _id, label and ref render as their own columns", async ({
+  page,
+}) => {
+  await openCollection(page, readOnly, "edge_types");
+  const grid = page.getByRole("main").getByRole("grid").last();
+  for (const key of ["_id", "label", "ref"]) {
+    await expect(grid.locator(`th[data-col-head="${key}"]`)).toBeVisible();
+  }
+  // The document's own ObjectId, not the row's resource identity.
+  await expect(
+    grid.locator('tr[data-rid] td[data-col="ref"]').first(),
+  ).toContainText("64b7f0c2a1b2c3d4e5f60718");
+});
+
 test("read-only mode blocks an aggregate that writes with $out", async ({
   page,
 }) => {

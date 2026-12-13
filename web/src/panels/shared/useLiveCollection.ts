@@ -1,3 +1,4 @@
+import { rowRef, withRowRef } from "@/types/projection";
 import type { Ref } from "vue";
 import type { ResourceEvent, Row } from "@/types/projection";
 
@@ -25,8 +26,8 @@ export function useLiveCollection(opts: LiveCollectionOptions): {
     // Carry the event's identity on the stored row, so later events for the
     // same object find it through keyOf.
     const row =
-      resource && ev.ref?.uid && !("ref" in resource)
-        ? { ...resource, ref: ev.ref }
+      resource && ev.ref?.uid && !rowRef(resource)
+        ? withRowRef(resource, ev.ref)
         : resource;
     const key = ev.ref?.uid ?? (row ? opts.keyOf(row) : undefined);
     if (!key) return;

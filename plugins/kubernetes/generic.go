@@ -43,7 +43,7 @@ func mapList(k kind, list *unstructured.UnstructuredList) []Row {
 				row[key] = val
 			}
 		}
-		row["ref"] = rowRef(k, o)
+		row[plugin.RowRef] = rowRef(k, o)
 		rows = append(rows, row)
 	}
 	return rows

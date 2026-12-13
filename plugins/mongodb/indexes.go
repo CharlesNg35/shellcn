@@ -45,18 +45,18 @@ func indexRows(ctx context.Context, s *Session, database, collection string) ([]
 		name := fmt.Sprint(idx["name"])
 		properties := mongoIndexProperties(idx)
 		rows = append(rows, plugin.TableRow{
-			"database":   database,
-			"collection": collection,
-			"name":       name,
-			"keys":       compactJSON(idx["key"]),
-			"type":       mongoIndexType(idx["key"]),
-			"unique":     boolField(idx["unique"]),
-			"sparse":     boolField(idx["sparse"]),
-			"hidden":     boolField(idx["hidden"]),
-			"ttl":        numberValue(idx["expireAfterSeconds"]),
-			"properties": strings.Join(properties, ", "),
-			"status":     mongoIndexStatus(name, properties),
-			"ref":        plugin.ResourceIdentity{Kind: "index", Namespace: database, Scope: collection, Name: name, UID: database + "." + collection + "." + name},
+			"database":    database,
+			"collection":  collection,
+			"name":        name,
+			"keys":        compactJSON(idx["key"]),
+			"type":        mongoIndexType(idx["key"]),
+			"unique":      boolField(idx["unique"]),
+			"sparse":      boolField(idx["sparse"]),
+			"hidden":      boolField(idx["hidden"]),
+			"ttl":         numberValue(idx["expireAfterSeconds"]),
+			"properties":  strings.Join(properties, ", "),
+			"status":      mongoIndexStatus(name, properties),
+			plugin.RowRef: plugin.ResourceIdentity{Kind: "index", Namespace: database, Scope: collection, Name: name, UID: database + "." + collection + "." + name},
 		})
 	}
 	return rows, nil

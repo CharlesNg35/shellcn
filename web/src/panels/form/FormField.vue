@@ -322,6 +322,20 @@ function updateFiles(event: FileUploadSelectEvent): void {
       @update:model-value="update"
     />
 
+    <InputText
+      v-else-if="field.type === FieldType.Decimal"
+      :id="controlId"
+      :model-value="modelValue == null ? '' : String(modelValue)"
+      inputmode="decimal"
+      autocomplete="off"
+      spellcheck="false"
+      class="font-mono"
+      :placeholder="field.placeholder"
+      :invalid="Boolean(shownError)"
+      v-bind="a11y"
+      @update:model-value="update($event?.trim() ?? '')"
+    />
+
     <InputNumber
       v-else-if="field.type === FieldType.Number"
       :input-id="controlId"

@@ -346,7 +346,7 @@ ORDER BY waiting_seconds DESC NULLS LAST, b.pid`, nil)
 	for _, r := range rows {
 		pid := intValue(r["pid"])
 		r["_id"] = strconv.FormatInt(pid, 10)
-		r["ref"] = sessionRef(pid)
+		r[plugin.RowRef] = sessionRef(pid)
 		r["canSignal"] = canSignal(r, s.opts.ReadOnly)
 		delete(r, "own")
 		delete(r, "allowed")
@@ -455,7 +455,7 @@ func annotateSessions(rows []plugin.TableRow, readOnly bool) {
 	for _, r := range rows {
 		pid := intValue(r["pid"])
 		r["_id"] = strconv.FormatInt(pid, 10)
-		r["ref"] = sessionRef(pid)
+		r[plugin.RowRef] = sessionRef(pid)
 		r["blocking"] = blocking[pid]
 		if n, ok := r["blocking_count"]; ok {
 			r["blocking"] = intValue(n)

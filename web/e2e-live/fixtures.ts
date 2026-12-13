@@ -110,7 +110,12 @@ export async function selectConnection(
   { goto = true }: { goto?: boolean } = {},
 ): Promise<void> {
   if (goto) await page.goto("/");
-  await page.getByRole("searchbox", { name: "Filter connections" }).fill(name);
+  const search = page.getByRole("searchbox", { name: "Filter connections" });
+  // Below 1280px the sidebar is a rail without the filter; open it first.
+  const expand = page.getByRole("button", { name: "Expand sidebar" });
+  await expect(search.or(expand).first()).toBeVisible();
+  if (!(await search.isVisible())) await expand.click();
+  await search.fill(name);
   const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   await page
     .getByRole("navigation", { name: "Connections" })

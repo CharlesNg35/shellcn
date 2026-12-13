@@ -127,13 +127,13 @@ WHERE tc.constraint_type = 'FOREIGN KEY' AND tc.table_schema = $1 AND tc.table_n
 }
 
 // attachForeignKeys tags rows with the table-level link map (column -> referenced
-// table ref) under the generic "_links" field the grid renders as links.
+// table ref) under plugin.RowLinks, which the grid renders as links.
 func attachForeignKeys(rows []plugin.TableRow, fks map[string]plugin.ResourceIdentity) {
 	if len(fks) == 0 {
 		return
 	}
 	for _, r := range rows {
-		r["_links"] = fks
+		r[plugin.RowLinks] = fks
 	}
 }
 
@@ -150,7 +150,7 @@ func attachRowKeys(rows []plugin.TableRow, pk, patterns []string) {
 		for _, col := range pk {
 			key[col] = r[col]
 		}
-		r["_key"] = key
+		r[plugin.RowKey] = key
 	}
 }
 

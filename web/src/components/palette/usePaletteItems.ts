@@ -201,7 +201,7 @@ export function usePaletteItems(open: Ref<boolean>, hooks: PaletteHooks) {
               ws.openPreviewView(id, listView(listRes, node.listParams));
             } else if (ref) {
               ws.openPreviewView(id, {
-                ...detailView({ ...node.data, ref }),
+                ...detailView(ref, node.data),
                 restored: true,
               });
             }

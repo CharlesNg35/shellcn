@@ -4,7 +4,7 @@ import "testing"
 
 func TestFilterRows(t *testing.T) {
 	rows := []map[string]any{
-		{"name": "nginx", "partition": 10, "offset": int64(500), "ref": map[string]any{"uid": "10"}},
+		{"name": "nginx", "partition": 10, "offset": int64(500), RowRef: map[string]any{"uid": "10"}},
 		{"name": "redis", "partition": 3, "offset": int64(99)},
 		{"name": "worker-10", "partition": 7, "offset": int64(42)},
 	}

@@ -12,8 +12,8 @@ import (
 
 func overviewList(rc *plugin.RequestContext) (any, error) {
 	row := plugin.TableRow{
-		"name": "Overview",
-		"ref":  plugin.ResourceIdentity{Kind: "overview", Name: "Overview", UID: "overview"},
+		"name":        "Overview",
+		plugin.RowRef: plugin.ResourceIdentity{Kind: "overview", Name: "Overview", UID: "overview"},
 	}
 	return plugin.PageRows(rc, []plugin.TableRow{row}, plugin.SortKey{Field: "name"})
 }
@@ -215,7 +215,7 @@ func healthRow(severity, title, resource, detail, recommendation string) plugin.
 		"resource":       resource,
 		"detail":         detail,
 		"recommendation": recommendation,
-		"ref":            plugin.ResourceIdentity{Kind: "health", Name: title, UID: uid},
+		plugin.RowRef:    plugin.ResourceIdentity{Kind: "health", Name: title, UID: uid},
 	}
 }
 
@@ -271,14 +271,14 @@ func taskTimelineRow(task plugin.TableRow) plugin.TableRow {
 		severity = "danger"
 		iconName = "circle-alert"
 	}
-	ref, _ := task["ref"].(plugin.ResourceIdentity)
+	ref, _ := task[plugin.RowRef].(plugin.ResourceIdentity)
 	return plugin.TableRow{
-		"time":     stringOr(str(task["endtime"]), str(task["starttime"])),
-		"title":    taskSummary(task),
-		"body":     "User " + str(task["user"]) + " on " + ref.Namespace,
-		"severity": severity,
-		"icon":     iconName,
-		"ref":      ref,
+		"time":        stringOr(str(task["endtime"]), str(task["starttime"])),
+		"title":       taskSummary(task),
+		"body":        "User " + str(task["user"]) + " on " + ref.Namespace,
+		"severity":    severity,
+		"icon":        iconName,
+		plugin.RowRef: ref,
 	}
 }
 
@@ -301,7 +301,7 @@ func taskSummary(task plugin.TableRow) string {
 
 func taskResourceName(task plugin.TableRow) string {
 	node := str(task["node"])
-	if ref, ok := task["ref"].(plugin.ResourceIdentity); ok && ref.Namespace != "" {
+	if ref, ok := task[plugin.RowRef].(plugin.ResourceIdentity); ok && ref.Namespace != "" {
 		node = ref.Namespace
 	}
 	name := taskSummary(task)

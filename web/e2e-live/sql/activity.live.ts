@@ -166,6 +166,34 @@ test.afterEach(() => {
 });
 const running: Victim[] = [];
 
+test("postgresql activity: a numeric header sorts numerically both ways", async ({
+  page,
+  connectLive,
+}) => {
+  running.push(pgSleep("live-sort-a"), pgSleep("live-sort-b"));
+  await connectLive("postgresql-writable");
+  await openActivity(page, "Active sessions");
+  await expect(row(page, "live-sort-b")).toBeVisible({ timeout: 20_000 });
+  const table = grid(page);
+  const header = table.locator('th[data-col-head="pid"]');
+  const pids = async () =>
+    (await table.locator('tbody td[data-col="pid"]').allTextContents()).map(
+      (t) => Number(t.replace(/\D/g, "")),
+    );
+  const sorted = (desc: boolean) => async () => {
+    const got = await pids();
+    const want = [...got].sort((a, b) => (desc ? b - a : a - b));
+    return got.length > 1 && got.every((v, i) => v === want[i]);
+  };
+  const label = header.getByText("PID", { exact: true });
+  await label.click();
+  await expect(header).toHaveAttribute("aria-sort", "ascending");
+  await expect.poll(sorted(false)).toBe(true);
+  await label.click();
+  await expect(header).toHaveAttribute("aria-sort", "descending");
+  await expect.poll(sorted(true)).toBe(true);
+});
+
 test("postgresql activity: cancel and terminate reach the server", async ({
   page,
   connectLive,

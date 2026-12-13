@@ -7,7 +7,7 @@ import { useTerminalPreferences } from "../panels/streaming/terminal/preferences
 export const DENSITIES = ["comfortable", "compact"] as const;
 export type Density = (typeof DENSITIES)[number];
 
-export const PAGE_SIZES = [25, 50, 100, 250] as const;
+export const PAGE_SIZES = [25, 50, 100, 250, 500, 1000] as const;
 export type PageSize = (typeof PAGE_SIZES)[number];
 
 export const DATE_FORMATS = ["locale", "iso", "relative"] as const;

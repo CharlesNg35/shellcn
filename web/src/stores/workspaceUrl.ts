@@ -1,3 +1,4 @@
+import { ROW_REF } from "@/types/projection";
 import type {
   ResourceIdentity,
   ResourceType,
@@ -124,7 +125,7 @@ export function parseView(
       ref,
       restored: true,
       row: {
-        ref,
+        [ROW_REF]: ref,
         name: ref.name,
         uid: ref.uid,
         namespace: ref.namespace,

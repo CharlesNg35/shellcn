@@ -297,7 +297,7 @@ func taskLogIndex(rc *plugin.RequestContext, s *Session, node, upid string) (map
 func indexWatchedRows(rows []plugin.TableRow) map[string]watchedRow {
 	out := make(map[string]watchedRow, len(rows))
 	for _, row := range rows {
-		ref, ok := row["ref"].(plugin.ResourceIdentity)
+		ref, ok := row[plugin.RowRef].(plugin.ResourceIdentity)
 		if !ok || ref.UID == "" {
 			continue
 		}

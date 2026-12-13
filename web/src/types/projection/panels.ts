@@ -99,7 +99,18 @@ export interface Column {
   primaryKey?: boolean;
   foreignKey?: string;
   redacted?: boolean;
+  minWidth?: string;
+  maxWidth?: string;
+  priority?: ColumnPriority;
+  truncate?: TruncateMode;
 }
+
+export const ColumnPriority = { High: "high", Low: "low" } as const;
+export type ColumnPriority =
+  (typeof ColumnPriority)[keyof typeof ColumnPriority];
+
+export const TruncateMode = { End: "end", Middle: "middle" } as const;
+export type TruncateMode = (typeof TruncateMode)[keyof typeof TruncateMode];
 
 export const FilterOp = {
   Eq: "eq",
@@ -159,6 +170,7 @@ export interface TablePanelConfig {
   hiddenColumns?: string[];
   exportable?: boolean;
   rowClick?: RowClickAction;
+  compact?: boolean;
 }
 
 export interface FileBrowserConfig {
@@ -745,11 +757,46 @@ export const PanelConfigPropertyType = {
 export type PanelConfigPropertyType =
   (typeof PanelConfigPropertyType)[keyof typeof PanelConfigPropertyType];
 
-export type Row = Record<string, unknown> & {
-  ref?: ResourceIdentity;
-  _key?: Record<string, unknown>;
-  _links?: Record<string, ResourceIdentity>;
-};
+// A row is a map of its data fields plus envelope keys the framework reads
+// (the SDK's RowRef, RowKey and RowLinks). Each envelope key starts with NUL,
+// which no data field name can contain, so a user column named "ref" or "key"
+// never collides with the envelope. Read and write the envelope only through
+// the helpers below.
+export type Row = Record<string, unknown>;
+
+export const ROW_REF = "\u0000ref";
+export const ROW_KEY = "\u0000key";
+export const ROW_LINKS = "\u0000links";
+
+export function isRowMeta(key: string): boolean {
+  return key.startsWith("\u0000");
+}
+
+export function rowRef(
+  row: Row | null | undefined,
+): ResourceIdentity | undefined {
+  return (row?.[ROW_REF] as ResourceIdentity | undefined) ?? undefined;
+}
+
+export function rowKey(
+  row: Row | null | undefined,
+): Record<string, unknown> | undefined {
+  return row?.[ROW_KEY] as Record<string, unknown> | undefined;
+}
+
+export function rowLinks(
+  row: Row | null | undefined,
+): Record<string, ResourceIdentity> | undefined {
+  return row?.[ROW_LINKS] as Record<string, ResourceIdentity> | undefined;
+}
+
+// withRowRef returns a copy of row that opens ref.
+export function withRowRef(
+  row: Row,
+  ref: ResourceIdentity | null | undefined,
+): Row {
+  return ref ? { ...row, [ROW_REF]: ref } : row;
+}
 
 export interface FileEntry {
   name: string;

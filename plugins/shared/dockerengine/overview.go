@@ -21,7 +21,7 @@ func OverviewRef() *plugin.ResourceIdentity {
 
 // OverviewList is the single row backing the overview ResourceType.
 func OverviewList(_ *plugin.RequestContext) (any, error) {
-	row := Row{"name": "Overview", "uid": OverviewKind, "ref": *OverviewRef()}
+	row := Row{"name": "Overview", "uid": OverviewKind, plugin.RowRef: *OverviewRef()}
 	return plugin.Page[Row]{Items: []Row{row}, Total: ptr(1)}, nil
 }
 
