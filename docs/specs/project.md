@@ -1,4 +1,4 @@
-# ShellCN — Platform Manifest (document v2, plugin API v1)
+# ShellCN — Platform Manifest (document v2, plugin API v2)
 
 > An open-source **infrastructure access gateway / operations cockpit**: a single
 > Go binary (with an embedded Vue frontend) through which users reach their SSH
@@ -15,7 +15,7 @@ signatures, and field lists live in the code, and this document points at those
 files rather than duplicating them (duplicated type dumps rot). When a section
 names a source file, read that file for the exact shape; read this document for
 the contract the shape must honor. The manifest wire/API version accepted by the
-core is `APIVersion: 1`.
+core is `APIVersion: 2`, spoken over plugin protocol 2 (§5.7).
 
 **Plugin model in one line:** every protocol is a Go **plugin** — first-party and
 compiled in, or third-party and loaded at runtime as an isolated subprocess (§5.7)
@@ -269,9 +269,25 @@ Design points the code must honor:
   privileged action without a target (create a user) confirms in warn.
   `Target` names the row in the dialog title and result toast
   (`"${record.pid} (${record.user})"` → "Terminate session 1234 (alice)"),
-  `ConfirmPhrase` is what to type (default: the resource name), and
-  `ConfirmText` may interpolate the same `${record.*}`/`${resource.*}` tokens;
-  bulk confirmations list the selected targets and type their count. A
+  `ConfirmPhrase` is what to type (default: the resource name; a literal such
+  as `flush_all` works with no target at all, e.g. on a toolbar), and
+  `ConfirmText` may interpolate the same tokens. The tokens, checked by the
+  validator, are: `${record.*}` (the row), `${resource.*}` (the object the
+  action **targets**: the row's `ref` on a row action, the shown resource on a
+  toolbar or detail header), `${panel.*}` (the resource the hosting panel shows,
+  the same on its toolbar, rows and detail — how a row action reaches its
+  parent), `${input.*}` (a field of the route's `Input` as typed into the
+  action's form, so a delete-by-selector asks the user to retype the selector)
+  and `${connection.id|name|protocol}`. `${panel.*}` also resolves in action
+  params and bodies. Bulk confirmations list the selected targets and type
+  their count.
+- **Criticality can depend on the request.** `Route.CriticalWhen` is a
+  `Condition` over the route's `Input` values: the request is critical only when
+  it matches (delete-all or delete-by-filter, not delete-by-ids; a real run, not
+  a dry run), so one route serves both without a split. Only destructive routes
+  may declare it, never together with `Critical`, and only over declared input
+  fields. The renderer re-evaluates it as the user fills the form and the AI
+  tools evaluate it over the tool call's arguments. A
   privileged bulk action that gets the typed confirmation (`plugin.NeedsTypedConfirm`,
   shared with the renderer through `sdk/plugin/testdata/typed_confirm_cases.json`)
   must declare both `Target` and `ConfirmPhrase`.
@@ -323,6 +339,37 @@ in-process vs out — so the core and frontend cannot tell them apart.
   (`hostServer`): `DialTarget` goes through the core egress/SSRF guard (§9.4) and
   the connection's transport; L7 is wired the same way; `Storage` is core-scoped
   exactly like `rc.Storage`; `Audit` flows into the core audit log.
+- **Optional capabilities cross the boundary.** The manifest response declares
+  which optional interfaces the subprocess implements (`ConfigChecker`,
+  `ConfigProber`), and the host adapter exposes exactly those, so the registry,
+  the connection service and the probe endpoint detect them as for a built-in
+  plugin; a field probe declared without a prober is refused at registration in
+  both cases. A probe reaches its target through a short-lived `Host` service
+  backed by the core transport, like a session. Session capabilities (the HTTP
+  proxy) and channel capabilities (resize, desktop init) are re-exposed the same
+  way.
+- **Typed errors cross the boundary, mapped in one place**
+  (`sdk/grpcplugin/errors.go`). Each class (`canceled`, `deadline_exceeded`,
+  `invalid_input`, `not_found`, `unauthorized`, `forbidden`, `already_exists`,
+  `conflict`, `unavailable`, `not_supported`, `too_large`) has one gRPC code and
+  rides in a `pluginv1.ErrorDetail` with the per-field errors of a
+  `ValidationError` and the challenge of an `UntrustedError`. The receiving side
+  rebuilds the same typed error with the sender's message unchanged, so the HTTP
+  status, the safe message, form field errors and trust-on-first-use behave
+  exactly as for a built-in plugin; only an unclassified fault is a hidden 500.
+  Both directions (plugin→core and core→plugin callbacks) use the same map.
+- **Protocol versioning.** `grpcplugin.ProtocolVersion` (2 since SDK v0.2.0) is
+  bumped on any breaking change to the proto, the manifest JSON or the manifest
+  rules the core enforces. The host still completes the handshake of an older
+  protocol only to read the plugin's name, then refuses it with an actionable
+  message naming the plugin, its SDK version (read from the binary's Go build
+  info) and protocol, and the required protocol and SDK. The refusal is logged
+  per binary and listed on the admin Protocols page. Because only current
+  plugins load, logs streams are always guarded where the handler runs.
+- **Boundary test.** `internal/server/extplugin_boundary_test.go` builds a real
+  subprocess plugin and drives probes, trust, typed and validation errors,
+  conditional typed confirmation, and the logs and terminal streams through the
+  gateway's HTTP and WebSocket API, so the boundary cannot regress silently.
 - **Marketplace** (`internal/pluginmarket`): index sources
   (`cfg.Plugins.Market.Indexes`) are resolved for discovery/install, feeding the
   `Manager` lifecycle.
@@ -821,9 +868,19 @@ stream/health UI, so "disconnected" is never reasonless.
   the bridge stops reading the socket, so a large paste is back-pressured to the
   upstream's pace; it first lifts any pause ("input wins"), because an echoing
   upstream could not drain the queue while its output is held.
-  Terminal handlers should use these helpers rather than hand-rolled copy loops.
+  `ServeTerminal` is the one way to serve a terminal from a `Channel` (the old
+  input-only helper, which left output ungated, is gone); `NewTerminalBridge`
+  covers an upstream that is not a `Channel`. When input ends first,
+  `ServeTerminal` half-closes the upstream (`CloseWrite`) and drains its output
+  for a short grace period so a last reply is not lost.
   The panel never pauses before its terminal is attached, and a stream that ends
   mid-rune is flushed as U+FFFD.
+- **Logs line format:** a logs stream carries newline-terminated lines of
+  `[source] <RFC 3339 time> text`, both prefixes optional; the viewer shows the
+  source and time in their own columns. `plugin.WriteLogLine` writes one line in
+  that format and escapes line breaks inside the text. Notices about the stream
+  itself go through `plugin.WriteLogNotice`; the core guard drops a notice mark
+  any source line tries to forge.
 - **Concurrency:** plugin structs are stateless singletons; all mutable
   per-connection state lives in the `Session`, and lazily-opened sub-clients (SFTP
   over an existing SSH client) are mutex-guarded.
@@ -1077,6 +1134,16 @@ kind, non-secret metadata, encrypted material): a connection references one by I
 `use`-grantees connect through it without reading the value, and rotation updates
 once and affects every referencing connection. Audit records credential
 ID/name/kind, never material.
+
+Secrets a **target** returns (a token in a config listing, a password column) are
+masked by the core, not the plugin: `Route.Redact` lists dotted response paths
+whose last segment may be a case-insensitive glob over key names
+(`config.*password*`), and `Route.RedactWhen` masks one field of the objects
+whose own values match a `Condition` (a name/value table: mask `value` where
+`name` contains `password` or `sensitive` is true). Masking applies to HTTP and AI
+tool results, a write echoing the mask is refused, a redacting route may only feed
+read-only panels and never a stream, and `ObjectDetailField.Reveal` names an
+audited, privileged route that returns one value on request.
 
 ### 9.4 Egress / SSRF
 
