@@ -33,14 +33,15 @@ test.beforeAll(() => {
     "sed -i 's/^AllowTcpForwarding no/AllowTcpForwarding yes/' /config/sshd/sshd_config && pkill -HUP -f 'sshd.pam -D'",
   );
   // A one-page web app bound to the server's loopback, which only a tunnel
-  // through the SSH server can reach.
+  // through the SSH server can reach. nc serves one connection at a time:
+  // -N closes it once the page is sent, so the next request is not stuck.
   docker(
     "exec",
     "-d",
     targetContainer("ssh"),
     "sh",
     "-c",
-    `body='<!doctype html><title>${tunnelPage}</title><h1>${tunnelPage}</h1>'; while true; do printf 'HTTP/1.1 200 OK\\r\\nContent-Type: text/html\\r\\nContent-Length: %s\\r\\nConnection: close\\r\\n\\r\\n%s' "\${#body}" "$body" | nc -l -p ${tunnelPort}; done`,
+    `body='<!doctype html><title>${tunnelPage}</title><h1>${tunnelPage}</h1>'; while true; do printf 'HTTP/1.1 200 OK\\r\\nContent-Type: text/html\\r\\nContent-Length: %s\\r\\nConnection: close\\r\\n\\r\\n%s' "\${#body}" "$body" | nc -N -w 2 -l -p ${tunnelPort}; done`,
   );
 });
 
@@ -146,6 +147,7 @@ test("a web tunnel opens a page only the SSH server can reach", async ({
   });
   await opened.screenshot({
     path: `${live.root}/tmp/screens/ssh-depth/tunnel-opened.png`,
+    timeout: 15_000,
   });
   await opened.close();
 
