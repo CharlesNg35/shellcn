@@ -25,7 +25,6 @@ import AppSidebar from "./shell/AppSidebar.vue";
 import ConnectionFormDialog from "./ConnectionFormDialog.vue";
 import CommandPalette from "./palette/CommandPalette.vue";
 import ShortcutsDialog from "./palette/ShortcutsDialog.vue";
-import PaletteActionRunner from "./palette/PaletteActionRunner.vue";
 
 const conns = useConnectionsStore();
 const connectionSessions = useConnectionSessionsStore();
@@ -251,6 +250,5 @@ async function onConnectionSaved(payload: {
     />
     <CommandPalette v-model:visible="paletteOpen" :hooks="paletteHooks" />
     <ShortcutsDialog v-model:visible="shortcutsOpen" />
-    <PaletteActionRunner />
   </div>
 </template>

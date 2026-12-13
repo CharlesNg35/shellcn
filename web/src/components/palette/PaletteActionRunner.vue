@@ -1,35 +1,45 @@
 <script setup lang="ts">
-import { watch } from "vue";
+import { computed, watch } from "vue";
 import ActionConfirmDialog from "@/panels/shared/ActionConfirmDialog.vue";
 import { useActionRunner } from "@/panels/shared/useActionRunner";
 import { usePaletteActionStore } from "@/stores/paletteAction";
+import type { Action } from "@/types/projection";
 
-// Runs a palette-chosen header action through the shared action runner, so it
-// gets the same confirmation, input form, dock and result handling as its
-// header button.
+// Runs a palette-chosen header action of this workspace's connection through
+// the shared action runner, so it gets the same confirmation, input form, dock
+// and success effects as its header button.
+const props = defineProps<{ connectionId: string }>();
+const emit = defineEmits<{
+  done: [action: Action, result?: Record<string, unknown>];
+}>();
+
 const store = usePaletteActionStore();
+const request = computed(() =>
+  store.pending?.connectionId === props.connectionId ? store.pending : null,
+);
 const runner = useActionRunner({
-  connectionId: () => store.pending?.connectionId ?? "",
+  connectionId: () => props.connectionId,
+  onDone: (action, result) => emit("done", action, result),
 });
 
 watch(
-  () => store.pending?.nonce,
+  () => request.value?.nonce,
   (nonce) => {
-    const request = store.pending;
-    if (!nonce || !request) return;
-    runner.run(request.action, [{ resource: null, record: null }]);
+    if (!nonce || !request.value) return;
+    runner.run(request.value.action, [{ resource: null, record: null }]);
   },
+  { immediate: true },
 );
 </script>
 
 <template>
   <ActionConfirmDialog
-    v-if="store.pending"
+    v-if="request"
     :ref="runner.bindDialog"
     :action="runner.pending.value"
     :busy="runner.busy.value"
     :error="runner.error.value"
-    :connection-id="store.pending.connectionId"
+    :connection-id="connectionId"
     :resource="runner.first.value.resource"
     :record="runner.first.value.record"
     :target-count="runner.targets.value.length"

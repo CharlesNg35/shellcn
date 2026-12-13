@@ -38,6 +38,7 @@ import ShareDialog from "../components/ShareDialog.vue";
 import AiChatLauncher from "../components/AiChatLauncher.vue";
 import { useConfirmAction } from "../composables/useConfirmAction";
 import { recordingForStream } from "../composables/useRecordingControl";
+import PaletteActionRunner from "../components/palette/PaletteActionRunner.vue";
 import { useActionSuccess } from "../panels/core/actionSuccess";
 import { providePanelConfigSchemas } from "../panels/core/config";
 import { providePanelRecordingResolver } from "../panels/core/recording";
@@ -373,6 +374,7 @@ const tabPanelId = `${useId()}-tabpanel`;
           class="flex-nowrap!"
           @done="onActionDone"
         />
+        <PaletteActionRunner :connection-id="id" @done="onActionDone" />
       </div>
 
       <div class="flex shrink-0 items-center justify-end gap-1">
