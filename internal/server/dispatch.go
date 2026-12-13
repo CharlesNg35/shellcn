@@ -952,7 +952,7 @@ func (s *Server) prepareRecording(ctx context.Context, r *http.Request, res reso
 	stream, _ := manifest.StreamByRoute(res.route.ID)
 	return s.deps.Recording.Prepare(ctx, recording.StreamInfo{
 		User: res.user, Connection: res.conn, Manifest: manifest, Route: res.route,
-		StreamID: stream.ID, Params: res.params, RemoteAddr: r.RemoteAddr,
+		StreamID: stream.ID, Params: res.params, RemoteAddr: clientIP(r),
 	})
 }
 

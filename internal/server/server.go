@@ -115,12 +115,15 @@ type Server struct {
 	router       chi.Router
 	proxyRouter  chi.Router
 	loginLimiter *rateLimiter
-	probeLimiter *rateLimiter
-	testLimiter  *rateLimiter
-	chat         *ai.Service
-	aiTurns      *aiTurnRegistry
-	health       sync.Map
-	shuttingDown atomic.Bool
+	// peerLoginLimiter caps login attempts per connecting peer, which for a
+	// proxied deployment is every user behind that proxy.
+	peerLoginLimiter *rateLimiter
+	probeLimiter     *rateLimiter
+	testLimiter      *rateLimiter
+	chat             *ai.Service
+	aiTurns          *aiTurnRegistry
+	health           sync.Map
+	shuttingDown     atomic.Bool
 }
 
 // BeginShutdown marks the server as going away, so streams that end while the
@@ -138,7 +141,7 @@ func New(d Deps) *Server {
 	}
 	// ~5 login attempts/min per IP with a small burst — generous for humans,
 	// punishing for online password guessing.
-	s := &Server{deps: d, loginLimiter: newRateLimiter(rate.Every(12*time.Second), 5), probeLimiter: newRateLimiter(rate.Every(6*time.Second), 10), testLimiter: newRateLimiter(rate.Every(6*time.Second), 10), aiTurns: newAITurnRegistry()}
+	s := &Server{deps: d, loginLimiter: newRateLimiter(rate.Every(12*time.Second), 5), peerLoginLimiter: newRateLimiter(rate.Every(time.Second), 60), probeLimiter: newRateLimiter(rate.Every(6*time.Second), 10), testLimiter: newRateLimiter(rate.Every(6*time.Second), 10), aiTurns: newAITurnRegistry()}
 
 	// Build chat here because it calls back into the server route invoker.
 	if d.AI != nil {
