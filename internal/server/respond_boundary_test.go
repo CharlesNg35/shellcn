@@ -26,6 +26,7 @@ func TestPluginBoundaryErrorsKeepStatusAndMessage(t *testing.T) {
 		{plugin.ErrAlreadyExists, http.StatusConflict},
 		{plugin.ErrConflict, http.StatusConflict},
 		{plugin.ErrUnavailable, http.StatusServiceUnavailable},
+		{plugin.ErrAgentUnavailable, http.StatusServiceUnavailable},
 		{plugin.ErrNotSupported, http.StatusNotImplemented},
 		{plugin.ErrTooLarge, http.StatusRequestEntityTooLarge},
 		{context.DeadlineExceeded, http.StatusGatewayTimeout},

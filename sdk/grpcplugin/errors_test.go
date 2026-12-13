@@ -6,6 +6,9 @@ import (
 	"fmt"
 	"testing"
 
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
 	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
@@ -20,7 +23,7 @@ func TestEveryErrorClassRoundTrips(t *testing.T) {
 			t.Errorf("%s: message %q, want %q", c.kind, got.Error(), sent.Error())
 		}
 		for _, other := range errorClasses {
-			if other.kind != c.kind && errors.Is(got, other.err) {
+			if other.kind != c.kind && errors.Is(got, other.err) && !errors.Is(c.err, other.err) {
 				t.Errorf("%s: decoded error also matches %s", c.kind, other.kind)
 			}
 		}
@@ -28,12 +31,28 @@ func TestEveryErrorClassRoundTrips(t *testing.T) {
 }
 
 func TestErrorClassesAreUnique(t *testing.T) {
-	kinds, codes := map[string]bool{}, map[string]bool{}
+	kinds := map[string]bool{}
+	general := map[string]errorClass{}
 	for _, c := range errorClasses {
-		if kinds[c.kind] || codes[c.code.String()] {
-			t.Fatalf("class %s reuses a kind or code; the round trip would be ambiguous", c.kind)
+		if kinds[c.kind] {
+			t.Fatalf("class %s is listed twice", c.kind)
 		}
-		kinds[c.kind], codes[c.code.String()] = true, true
+		kinds[c.kind] = true
+		first, shared := general[c.code.String()]
+		if !shared {
+			general[c.code.String()] = c
+			continue
+		}
+		if !errors.Is(c.err, first.err) {
+			t.Fatalf("class %s shares code %s with %s without refining it; the round trip would be ambiguous", c.kind, c.code, first.kind)
+		}
+	}
+}
+
+func TestAStatusWithoutDetailDecodesToTheGeneralClass(t *testing.T) {
+	got := ErrorFromStatus(status.Error(codes.Unavailable, "plugin process exited"))
+	if !errors.Is(got, plugin.ErrUnavailable) || errors.Is(got, plugin.ErrAgentUnavailable) {
+		t.Fatalf("decoded %v, want plain unavailable", got)
 	}
 }
 

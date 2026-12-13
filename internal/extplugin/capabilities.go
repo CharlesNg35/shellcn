@@ -3,11 +3,16 @@ package extplugin
 import (
 	"context"
 	"encoding/json"
+	"time"
 
 	"github.com/charlesng35/shellcn/sdk/gen/pluginv1"
 	"github.com/charlesng35/shellcn/sdk/grpcplugin"
 	"github.com/charlesng35/shellcn/sdk/plugin"
 )
+
+// capabilityTimeout bounds a config check or probe, so a hung plugin cannot
+// hold the user's save or probe request (and the probe's Host service) open.
+const capabilityTimeout = 30 * time.Second
 
 // withCapabilities returns g exposing exactly the optional plugin interfaces
 // the subprocess declared, so the core detects them as for a built-in plugin
@@ -52,6 +57,8 @@ func (g *grpcPlugin) checkConfig(ctx context.Context, config map[string]any) ([]
 	if err != nil {
 		return nil, err
 	}
+	ctx, cancel := context.WithTimeout(ctx, capabilityTimeout)
+	defer cancel()
 	client, _ := g.ref.get()
 	resp, err := client.CheckConfig(ctx, &pluginv1.CheckConfigRequest{ConfigJson: data})
 	if err != nil {
@@ -73,6 +80,8 @@ func (g *grpcPlugin) probeConfig(ctx context.Context, req plugin.ProbeRequest) (
 	if err != nil {
 		return plugin.ProbeResult{}, err
 	}
+	ctx, cancel := context.WithTimeout(ctx, capabilityTimeout)
+	defer cancel()
 	client, broker := g.ref.get()
 	host := g.serveHost(broker, req.Net, nil)
 	defer host.stop()

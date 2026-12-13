@@ -22,8 +22,10 @@ type errorClass struct {
 }
 
 // errorClasses is the single mapping between typed errors and the wire, used in
-// both directions. Every kind and every code appears once, so a round trip
-// always lands on the error it started from.
+// both directions. Every kind appears once. A class that refines another (its
+// error wraps the other's) follows it and shares its code: the encoder picks
+// the last class an error matches and the kind carries the refinement, while
+// a status with no detail decodes to the first, general class.
 var errorClasses = []errorClass{
 	{"canceled", codes.Canceled, context.Canceled},
 	{"deadline_exceeded", codes.DeadlineExceeded, context.DeadlineExceeded},
@@ -34,6 +36,7 @@ var errorClasses = []errorClass{
 	{"already_exists", codes.AlreadyExists, plugin.ErrAlreadyExists},
 	{"conflict", codes.FailedPrecondition, plugin.ErrConflict},
 	{"unavailable", codes.Unavailable, plugin.ErrUnavailable},
+	{"agent_unavailable", codes.Unavailable, plugin.ErrAgentUnavailable},
 	{"not_supported", codes.Unimplemented, plugin.ErrNotSupported},
 	{"too_large", codes.ResourceExhausted, plugin.ErrTooLarge},
 }
@@ -49,7 +52,6 @@ func StatusFromError(err error) error {
 	for _, c := range errorClasses {
 		if errors.Is(err, c.err) {
 			detail.Kind, code = c.kind, c.code
-			break
 		}
 	}
 	var ve *plugin.ValidationError

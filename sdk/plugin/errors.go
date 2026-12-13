@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 )
 
@@ -17,6 +18,11 @@ var (
 	ErrNotSupported  = errors.New("not supported")
 	ErrAlreadyExists = errors.New("already exists")
 	ErrTooLarge      = errors.New("too large")
+
+	// ErrAgentUnavailable is ErrUnavailable because the connection's agent
+	// tunnel is down, so the user is told to start the agent rather than to
+	// check the target.
+	ErrAgentUnavailable = fmt.Errorf("%w: agent tunnel down", ErrUnavailable)
 )
 
 // classifyingSentinels prefix a message that already says what went wrong
