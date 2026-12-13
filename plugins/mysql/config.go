@@ -13,6 +13,7 @@ import (
 	"github.com/charlesng35/shellcn/plugins/shared/dbcred"
 	"github.com/charlesng35/shellcn/plugins/shared/sqldb"
 	"github.com/charlesng35/shellcn/sdk/plugin"
+	"github.com/charlesng35/shellcn/sdk/plugin/fields"
 )
 
 const (
@@ -46,13 +47,8 @@ type options struct {
 }
 
 func configSchema() plugin.Schema {
-	passwordAuth := plugin.Condition{AllOf: []plugin.Rule{{Field: "auth", Op: plugin.OpEq, Value: authPassword}, {Field: credentialIDField, Op: plugin.OpEmpty}}}
-	credentialAuth := plugin.Condition{AnyOf: []plugin.Rule{{Field: "auth", Op: plugin.OpEq, Value: authCredential}, {Field: credentialIDField, Op: plugin.OpNotEmpty}}}
-	tlsEnabled := plugin.Condition{AllOf: []plugin.Rule{{Field: "tls_mode", Op: plugin.OpNeq, Value: "disable"}}}
-	verifyTLS := plugin.Condition{AnyOf: []plugin.Rule{
-		{Field: "tls_mode", Op: plugin.OpEq, Value: "verify-ca"},
-		{Field: "tls_mode", Op: plugin.OpEq, Value: "verify-full"},
-	}}
+	passwordAuth := fields.InlineAuth(authPassword, credentialIDField)
+	credentialAuth := fields.StoredAuth(authCredential, credentialIDField)
 	return plugin.Schema{Groups: []plugin.Group{
 		{Name: "Server", Fields: []plugin.Field{
 			{Key: "host", Label: "Host", Type: plugin.FieldText, Required: true, Placeholder: "mysql.example.internal"},
@@ -64,30 +60,19 @@ func configSchema() plugin.Schema {
 				{Label: "Password", Value: authPassword},
 				{Label: "Stored password", Value: authCredential},
 			}},
-			{Key: "username", Label: "Username", Type: plugin.FieldText, Required: true, Placeholder: "root", VisibleWhen: &passwordAuth},
+			{Key: "username", Label: "Username", Type: plugin.FieldText, Required: true, Placeholder: "root", VisibleWhen: passwordAuth},
 			{Key: credentialIDField, Label: "Stored password", Type: plugin.FieldCredentialRef, Required: true, Credential: &plugin.CredentialSelector{
 				Kind: plugin.CredentialKindDBPassword, Protocols: []string{protocolName},
-			}, VisibleWhen: &credentialAuth, Help: "Reusable database password. The stored username can also supply the username."},
-			{Key: "password", Label: "Password", Type: plugin.FieldPassword, Secret: true, VisibleWhen: &passwordAuth},
+			}, VisibleWhen: credentialAuth, Help: "Reusable database password. The stored username can also supply the username."},
+			{Key: "password", Label: "Password", Type: plugin.FieldPassword, Secret: true, VisibleWhen: passwordAuth},
 		}},
-		{Name: "TLS", Fields: []plugin.Field{
-			{Key: "tls_mode", Label: "TLS mode", Type: plugin.FieldSelect, Required: true, Default: "disable", Options: []plugin.Option{
-				{Label: "Disable", Value: "disable"},
-				{Label: "Require encryption", Value: "require"},
-				{Label: "Verify CA", Value: "verify-ca"},
-				{Label: "Verify full", Value: "verify-full"},
-			}},
-			{Key: "ca_certificate", Label: "CA certificate", Type: plugin.FieldTextarea, Secret: true, VisibleWhen: &verifyTLS, Help: "PEM CA bundle used for verify-ca and verify-full."},
-			{Key: clientCertField, Label: "Client certificate", Type: plugin.FieldCredentialRef, Credential: &plugin.CredentialSelector{
-				Kind: plugin.CredentialKindTLSClientCert, Protocols: []string{protocolName},
-			}, VisibleWhen: &tlsEnabled, Help: "Optional stored client certificate and private key."},
-		}},
+		fields.TLSGroup(clientCertField, protocolName),
 		{Name: "Safety", Fields: []plugin.Field{
-			{Key: "read_only", Label: "Read-only mode", Type: plugin.FieldToggle, Default: true, Help: "Blocks INSERT, UPDATE, DELETE, DDL, TRUNCATE, OPTIMIZE, GRANT, and other write statements."},
+			fields.ReadOnlyToggle("Blocks INSERT, UPDATE, DELETE, DDL, TRUNCATE, OPTIMIZE, GRANT, and other write statements."),
 			{Key: "require_destructive_confirmation", Label: "Confirm destructive statements", Type: plugin.FieldToggle, Default: true, Help: "Requires explicit confirmation before write, DDL, and privileged statements execute."},
-			{Key: "query_timeout", Label: "Query timeout", Type: plugin.FieldDuration, Default: defaultTimeout.String()},
-			{Key: "row_limit", Label: "Row limit", Type: plugin.FieldNumber, Default: defaultRowLimit, Validators: []plugin.Validator{{Type: plugin.ValidatorMin, Value: 1}, {Type: plugin.ValidatorMax, Value: plugin.MaxPageLimit}}},
-			{Key: "max_connections", Label: "Pool size", Type: plugin.FieldNumber, Default: defaultMaxConns, Validators: []plugin.Validator{{Type: plugin.ValidatorMin, Value: 1}, {Type: plugin.ValidatorMax, Value: 20}}},
+			fields.Timeout("query_timeout", "Query timeout", defaultTimeout),
+			fields.Limit("row_limit", "Row limit", defaultRowLimit, plugin.MaxPageLimit),
+			fields.Limit("max_connections", "Pool size", defaultMaxConns, 20),
 			{Key: "redact_columns", Label: "Redacted columns", Type: plugin.FieldTextarea, Help: "Comma or newline separated regular expressions for result columns that must be masked."},
 		}},
 	}}
@@ -155,12 +140,12 @@ func driverConfig(opts options, netTransport plugin.NetTransport) (*mysqldriver.
 	cfg.DialFunc = func(ctx context.Context, network, addr string) (net.Conn, error) {
 		return netTransport.DialContext(ctx, network, addr)
 	}
-	tlsConfig, err := sqldb.TLSConfig(sqldb.TLSOptions{
+	tlsConfig, err := plugin.TLSSettings{
 		Mode:              opts.TLSMode,
 		Host:              opts.Host,
 		CACertificate:     opts.CACertificate,
 		ClientCertificate: opts.ClientCertificate,
-	})
+	}.Config()
 	if err != nil {
 		return nil, err
 	}

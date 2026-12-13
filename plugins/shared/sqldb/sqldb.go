@@ -5,8 +5,6 @@ package sqldb
 import (
 	"bytes"
 	"crypto/sha256"
-	"crypto/tls"
-	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -210,13 +208,6 @@ func ColumnsArrayField(opts ColumnsField) plugin.Field {
 		ItemLabel: "Column",
 		Item:      &plugin.Field{Type: plugin.FieldObject, Fields: sub},
 	}
-}
-
-type TLSOptions struct {
-	Mode              string
-	Host              string
-	CACertificate     string
-	ClientCertificate string
 }
 
 type CompletionItem struct {
@@ -456,38 +447,6 @@ func SafeDefault(s string) bool {
 // opening parentheses.
 func FirstKeyword(statement string) string {
 	return Classify(PostgresSyntax, statement).Keyword
-}
-
-func TLSConfig(opts TLSOptions) (*tls.Config, error) {
-	switch opts.Mode {
-	case "", "disable":
-		return nil, nil
-	case "require", "verify-ca", "verify-full":
-	default:
-		return nil, fmt.Errorf("%w: unsupported TLS mode %q", plugin.ErrInvalidInput, opts.Mode)
-	}
-	cfg := &tls.Config{MinVersion: tls.VersionTLS12}
-	if opts.Mode == "require" {
-		cfg.InsecureSkipVerify = true //nolint:gosec // matches common SQL sslmode=require semantics.
-	}
-	if opts.Mode == "verify-full" {
-		cfg.ServerName = opts.Host
-	}
-	if opts.CACertificate != "" {
-		pool := x509.NewCertPool()
-		if !pool.AppendCertsFromPEM([]byte(opts.CACertificate)) {
-			return nil, fmt.Errorf("%w: CA certificate is not valid PEM", plugin.ErrInvalidInput)
-		}
-		cfg.RootCAs = pool
-	}
-	if opts.ClientCertificate != "" {
-		cert, err := tls.X509KeyPair([]byte(opts.ClientCertificate), []byte(opts.ClientCertificate))
-		if err != nil {
-			return nil, fmt.Errorf("%w: client certificate credential must contain certificate and private key PEM", plugin.ErrInvalidInput)
-		}
-		cfg.Certificates = []tls.Certificate{cert}
-	}
-	return cfg, nil
 }
 
 func DefaultRedactColumnPatterns() []string {

@@ -9,6 +9,7 @@ import (
 
 	"github.com/charlesng35/shellcn/plugins/shared/dbcred"
 	"github.com/charlesng35/shellcn/sdk/plugin"
+	"github.com/charlesng35/shellcn/sdk/plugin/fields"
 )
 
 const (
@@ -48,8 +49,8 @@ type options struct {
 }
 
 func configSchema() plugin.Schema {
-	simpleAuth := plugin.Condition{AllOf: []plugin.Rule{{Field: "auth", Op: plugin.OpEq, Value: authSimple}, {Field: credentialIDField, Op: plugin.OpEmpty}}}
-	credentialAuth := plugin.Condition{AnyOf: []plugin.Rule{{Field: "auth", Op: plugin.OpEq, Value: authCredential}, {Field: credentialIDField, Op: plugin.OpNotEmpty}}}
+	simpleAuth := fields.InlineAuth(authSimple, credentialIDField)
+	credentialAuth := fields.StoredAuth(authCredential, credentialIDField)
 	encrypted := plugin.Condition{AllOf: []plugin.Rule{{Field: "encryption", Op: plugin.OpNeq, Value: encNone}}}
 	return plugin.Schema{Groups: []plugin.Group{
 		{Name: "Server", Fields: []plugin.Field{
@@ -75,17 +76,17 @@ func configSchema() plugin.Schema {
 				{Label: "Simple bind", Value: authSimple},
 				{Label: "Stored bind credential", Value: authCredential},
 			}},
-			{Key: "bind_dn", Label: "Bind DN", Type: plugin.FieldText, Placeholder: "cn=admin,dc=example,dc=com", VisibleWhen: &simpleAuth},
-			{Key: "password", Label: "Password", Type: plugin.FieldPassword, Secret: true, VisibleWhen: &simpleAuth},
+			{Key: "bind_dn", Label: "Bind DN", Type: plugin.FieldText, Placeholder: "cn=admin,dc=example,dc=com", VisibleWhen: simpleAuth},
+			{Key: "password", Label: "Password", Type: plugin.FieldPassword, Secret: true, VisibleWhen: simpleAuth},
 			{Key: credentialIDField, Label: "Stored bind credential", Type: plugin.FieldCredentialRef, Required: true, Credential: &plugin.CredentialSelector{
 				Kind: plugin.CredentialKindBasicAuth, Protocols: []string{protocolName},
-			}, VisibleWhen: &credentialAuth, Help: "Reusable bind credential. Its username is the bind DN."},
+			}, VisibleWhen: credentialAuth, Help: "Reusable bind credential. Its username is the bind DN."},
 		}},
 		{Name: "Safety", Fields: []plugin.Field{
-			{Key: "read_only", Label: "Read-only mode", Type: plugin.FieldToggle, Default: true, Help: "Blocks add, modify, delete, and rename operations when enabled."},
-			{Key: "timeout", Label: "Operation timeout", Type: plugin.FieldDuration, Default: defaultTimeout.String()},
-			{Key: "size_limit", Label: "Search size limit", Type: plugin.FieldNumber, Default: defaultSize, Validators: []plugin.Validator{{Type: plugin.ValidatorMin, Value: 1}, {Type: plugin.ValidatorMax, Value: plugin.MaxPageLimit}}},
-			{Key: "page_size", Label: "Page size", Type: plugin.FieldNumber, Default: defaultPageSize, Validators: []plugin.Validator{{Type: plugin.ValidatorMin, Value: 1}, {Type: plugin.ValidatorMax, Value: plugin.MaxPageLimit}}},
+			fields.ReadOnlyToggle("Blocks add, modify, delete, and rename operations when enabled."),
+			fields.Timeout("timeout", "Operation timeout", defaultTimeout),
+			fields.Limit("size_limit", "Search size limit", defaultSize, plugin.MaxPageLimit),
+			fields.Limit("page_size", "Page size", defaultPageSize, plugin.MaxPageLimit),
 		}},
 	}}
 }
