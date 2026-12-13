@@ -561,6 +561,7 @@ async function onActionDone(
               :source="dockState.dialog.source"
               :config="dockState.dialog.config"
               :resource="dockState.dialog.resource"
+              :record="dockState.dialog.record"
               @close="dock.closeDialog(id)"
             />
           </div>
