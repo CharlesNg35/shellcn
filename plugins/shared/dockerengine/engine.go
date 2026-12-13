@@ -31,8 +31,13 @@ import (
 // Row is one generic record returned by the shared handlers.
 type Row = plugin.TableRow
 
-// ComposeProjectLabel groups containers/volumes into a Compose project.
-const ComposeProjectLabel = "com.docker.compose.project"
+// Compose labels group containers into a project and record where it was
+// started from.
+const (
+	ComposeProjectLabel     = "com.docker.compose.project"
+	ComposeWorkingDirLabel  = "com.docker.compose.project.working_dir"
+	ComposeConfigFilesLabel = "com.docker.compose.project.config_files"
+)
 
 type ActionResult struct {
 	OK bool `json:"ok"`

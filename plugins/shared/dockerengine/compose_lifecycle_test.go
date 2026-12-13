@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/moby/moby/api/types/container"
+
 	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
@@ -109,5 +111,34 @@ func TestComposeLifecycleRoutesAndActionsShowOnlyWhatTheProjectStateAllows(t *te
 	res := e.composeResource()
 	if res.Detail.Header.StatusField != "status" || len(res.Actions.Detail) != 4 {
 		t.Fatalf("compose header = %+v, detail actions = %v", res.Detail.Header, res.Actions.Detail)
+	}
+}
+
+func TestComposeRowReadsWhereTheProjectWasStartedFrom(t *testing.T) {
+	member := func(id, project string, labels map[string]string) container.Summary {
+		l := map[string]string{ComposeProjectLabel: project}
+		for k, v := range labels {
+			l[k] = v
+		}
+		return container.Summary{ID: id, State: "running", Labels: l}
+	}
+	fromFile := map[string]string{
+		ComposeWorkingDirLabel:  "/srv/shop",
+		ComposeConfigFilesLabel: "/srv/shop/compose.yaml,/srv/shop/compose.override.yaml",
+	}
+	rows := composeRowsFromContainers([]container.Summary{
+		member("extra", "shop", nil),
+		member("web", "shop", fromFile),
+		member("solo", "bare", nil),
+	})
+	byName := map[string]Row{}
+	for _, r := range rows {
+		byName[r["name"].(string)] = r
+	}
+	if got := byName["shop"]; got["workingDir"] != "/srv/shop" || got["config"] != fromFile[ComposeConfigFilesLabel] {
+		t.Fatalf("shop = %v, want the working dir and config files from its labelled member", got)
+	}
+	if got := byName["bare"]; got["workingDir"] != "" || got["config"] != "" {
+		t.Fatalf("bare = %v, want empty working dir and config when no member carries them", got)
 	}
 }

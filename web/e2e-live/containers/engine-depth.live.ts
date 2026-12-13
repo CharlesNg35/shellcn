@@ -353,19 +353,37 @@ test("docker depth: closing an exec terminal ends a shell that ignores hangup bu
   docker("exec", engine, "docker", "exec", "live-idle", "pkill", "-f", job);
 });
 
+const composeDir = (project: string) => `/srv/${project}`;
+
+// A real `docker compose up` from a file, so every container carries the
+// labels Compose writes (working dir, config files, service).
 function composeUp(project: string, services: string[]) {
-  const runs = services
-    .map(
-      (s) =>
-        `docker run -d --name ${project}-${s} --label com.docker.compose.project=${project} --label com.docker.compose.service=${s} alpine:3.20 sleep 2147483647 >/dev/null`,
-    )
-    .join(" && ");
+  const file = [
+    "services:",
+    ...services.flatMap((s) => [
+      `  ${s}:`,
+      "    image: alpine:3.20",
+      "    command: sleep 2147483647",
+    ]),
+  ].join("\n");
+  const dir = composeDir(project);
   docker(
     "exec",
     engine,
     "sh",
     "-c",
-    `docker rm -f ${services.map((s) => `${project}-${s}`).join(" ")} >/dev/null 2>&1; ${runs}`,
+    `mkdir -p ${dir} && printf '%b\\n' '${file}' > ${dir}/compose.yaml && docker compose -p ${project} --project-directory ${dir} -f ${dir}/compose.yaml up -d --quiet-pull >/dev/null`,
+  );
+}
+
+function composeDown(project: string) {
+  const dir = composeDir(project);
+  docker(
+    "exec",
+    engine,
+    "sh",
+    "-c",
+    `docker compose -p ${project} -f ${dir}/compose.yaml down -t 1 >/dev/null 2>&1; rm -rf ${dir}`,
   );
 }
 
@@ -386,6 +404,7 @@ test("docker depth: a compose project's header offers only the lifecycle its sta
   connectLive,
 }) => {
   const project = "live-shop";
+  composeDown(project);
   composeUp(project, ["web", "worker"]);
   await page.setViewportSize({ width: 1440, height: 900 });
   await connectLive("docker");
@@ -401,6 +420,12 @@ test("docker depth: a compose project's header offers only the lifecycle its sta
   await expect(button("Stop project").first()).toBeVisible({ timeout: 20_000 });
   await expect(button("Restart project").first()).toBeVisible();
   await expect(button("Start project")).toHaveCount(0);
+  await expect(
+    view.getByText(composeDir(project), { exact: true }),
+  ).toBeVisible();
+  await expect(
+    view.getByText(`${composeDir(project)}/compose.yaml`, { exact: true }),
+  ).toBeVisible();
   await snap(page, "compose-running-header");
 
   await button("Stop project").first().click();
@@ -426,11 +451,5 @@ test("docker depth: a compose project's header offers only the lifecycle its sta
     .toBe(2);
   await expect(button("Stop project").first()).toBeVisible({ timeout: 20_000 });
 
-  docker(
-    "exec",
-    engine,
-    "sh",
-    "-c",
-    `docker rm -f ${project}-web ${project}-worker >/dev/null`,
-  );
+  composeDown(project);
 });
