@@ -77,7 +77,8 @@ const (
 	StreamTerminal StreamKind = "terminal"
 	// StreamLogs carries newline-terminated lines, written with WriteLogLine
 	// so the viewer finds each line's source and timestamp. The core guards the
-	// stream (GuardLogStream): only WriteLogNotice can emit a notice line.
+	// stream (GuardLogStream): only WriteLogNotice can emit a notice line and
+	// only WriteLogCursor a resume cursor.
 	StreamLogs    StreamKind = "logs"
 	StreamQuery   StreamKind = "query"
 	StreamDesktop StreamKind = "desktop"
@@ -578,9 +579,10 @@ type WasmBoot struct {
 	Scripts []string `json:"scripts,omitempty"`
 }
 
+// WasmCapabilities are the browser features the app's frame may use beyond
+// keyboard and pointer input, which it always gets. Audio lets it start sound
+// without a click first (the frame's autoplay permission).
 type WasmCapabilities struct {
-	Keyboard    bool `json:"keyboard,omitempty"`
-	Pointer     bool `json:"pointer,omitempty"`
 	Audio       bool `json:"audio,omitempty"`
 	Fullscreen  bool `json:"fullscreen,omitempty"`
 	PointerLock bool `json:"pointerLock,omitempty"`

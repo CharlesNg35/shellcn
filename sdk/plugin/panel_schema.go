@@ -634,8 +634,6 @@ func wasmCapabilities() PanelConfigProperty {
 	return PanelConfigProperty{
 		Type: "object",
 		Properties: props(
-			prop("keyboard", boolProp()),
-			prop("pointer", boolProp()),
 			prop("audio", boolProp()),
 			prop("fullscreen", boolProp()),
 			prop("pointerLock", boolProp()),

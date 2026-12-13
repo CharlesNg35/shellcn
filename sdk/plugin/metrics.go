@@ -3,6 +3,7 @@ package plugin
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"time"
 )
@@ -10,6 +11,23 @@ import (
 // MetricsSampler takes one metrics sample. An error marks the sample as
 // unavailable; the stream keeps going and retries.
 type MetricsSampler func(ctx context.Context, at time.Time) (map[string]any, error)
+
+// PartialSample marks a sample that read only some of its sources (one of
+// several nodes or endpoints failed): return the values it has with
+// PartialSample(cause). ServeMetrics sends them with "metricsPartial": true
+// and the cause as "message", and keeps the interval; the panel charts what
+// came and says what is missing.
+func PartialSample(cause error) error {
+	if cause == nil {
+		return nil
+	}
+	return &partialSample{cause: cause}
+}
+
+type partialSample struct{ cause error }
+
+func (p *partialSample) Error() string { return "partial sample: " + p.cause.Error() }
+func (p *partialSample) Unwrap() error { return p.cause }
 
 // MaxMetricsBackoff caps the retry delay after consecutive failed samples.
 const MaxMetricsBackoff = 30 * time.Second
@@ -19,7 +37,8 @@ const MaxMetricsBackoff = 30 * time.Second
 // the sampler set its own; samplers deriving rates should use the same `at`.
 // A failed sample sends {"metricsAvailable": false, "message": ...} and backs
 // off (doubling up to MaxMetricsBackoff) instead of ending the stream; the
-// first good sample restores the interval.
+// first good sample restores the interval. A sample returning values with a
+// PartialSample error is sent with "metricsPartial": true and its message.
 func ServeMetrics(rc *RequestContext, client ClientStream, interval time.Duration, sample MetricsSampler) error {
 	enc := json.NewEncoder(client)
 	wait := interval
@@ -38,10 +57,16 @@ func ServeMetrics(rc *RequestContext, client ClientStream, interval time.Duratio
 		if rc.Ctx.Err() != nil || client.Context().Err() != nil {
 			return nil
 		}
-		if err != nil {
+		var partial *partialSample
+		switch {
+		case err != nil && len(frame) > 0 && errors.As(err, &partial):
+			frame["metricsPartial"] = true
+			frame["message"] = UserMessage(partial.cause)
+			wait = interval
+		case err != nil:
 			frame = map[string]any{"metricsAvailable": false, "message": UserMessage(err)}
 			wait = min(max(wait*2, interval), max(MaxMetricsBackoff, interval))
-		} else {
+		default:
 			wait = interval
 			if frame == nil {
 				frame = map[string]any{}
