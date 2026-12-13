@@ -96,6 +96,17 @@ func (p *Provider) Stream(ctx context.Context, req engine.ChatRequest, exec engi
 	out := make(chan engine.StreamEvent, 64)
 	go func() {
 		defer close(out)
+		// The model SDKs are third-party; a value shape they did not expect
+		// must end this turn, not the gateway.
+		defer func() {
+			if r := recover(); r != nil {
+				engine.LogPanic(nil, "ai turn", r)
+				select {
+				case out <- engine.InternalErrorEvent():
+				case <-ctx.Done():
+				}
+			}
+		}()
 		p.runTurn(ctx, cm, req, exec, out)
 	}()
 	return out, nil
