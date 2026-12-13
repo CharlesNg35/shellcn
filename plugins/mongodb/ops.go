@@ -84,6 +84,10 @@ func healthList(rc *plugin.RequestContext) (any, error) {
 		return nil, err
 	}
 	for _, collection := range collections {
+		// Views have no indexes of their own; listIndexes rejects them.
+		if collection["type"] == "view" {
+			continue
+		}
 		database := fmt.Sprint(collection["database"])
 		name := fmt.Sprint(collection["name"])
 		count := numberValue(collection["count"])
