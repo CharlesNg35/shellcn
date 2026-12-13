@@ -53,6 +53,7 @@ import {
   type WorkspaceTabView,
 } from "./terminal/workspace";
 import { useTerminalWorkspaceStore } from "./terminal/workspaceStore";
+import { SHELL_INTEGRATION } from "./terminal/osc7";
 
 const props = defineProps<PanelProps>();
 const streams = useStreamChannelsStore();
@@ -79,6 +80,7 @@ const paneConfig = computed<Record<string, unknown> & TerminalPanelConfig>(
     search: cfg.value.search,
     controls: cfg.value.controls,
     confirm: cfg.value.confirm,
+    shell: cfg.value.shell,
   }),
 );
 
@@ -362,6 +364,11 @@ function onSnippet(text: string, run: boolean): void {
   handles[activePaneId.value]?.paste(text, run);
 }
 
+function setUpShellIntegration(): void {
+  handles[activePaneId.value]?.paste(SHELL_INTEGRATION, true);
+  focusActive();
+}
+
 function requestReset(): void {
   const count = panes.value.length;
   const reset = () => {
@@ -425,6 +432,7 @@ watch(
       @close="closeTab"
       @command="runCommand"
       @reset="requestReset"
+      @shell-integration="setUpShellIntegration"
     >
       <template v-if="showRecording && recording" #recording>
         <RecordingControls

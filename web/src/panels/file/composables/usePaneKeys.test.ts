@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { usePaneKeys } from "./usePaneKeys";
 
-function setup(dual: boolean) {
+function setup(dual: boolean, mac = false) {
   const handlers = {
     editPath: vi.fn(),
     toggleDual: vi.fn(),
@@ -11,7 +11,7 @@ function setup(dual: boolean) {
     properties: vi.fn(),
     switchPane: vi.fn(() => dual),
   };
-  return { handlers, onKeydown: usePaneKeys(handlers) };
+  return { handlers, onKeydown: usePaneKeys(handlers, mac) };
 }
 
 function press(init: KeyboardEventInit): KeyboardEvent {
@@ -46,5 +46,19 @@ describe("usePaneKeys", () => {
     onKeydown(tab);
     expect(handlers.switchPane).not.toHaveBeenCalled();
     expect(tab.defaultPrevented).toBe(false);
+  });
+
+  it("edits the path with the platform's modifier only", () => {
+    const pc = setup(false);
+    pc.onKeydown(press({ key: "l", metaKey: true }));
+    expect(pc.handlers.editPath).not.toHaveBeenCalled();
+    pc.onKeydown(press({ key: "l", ctrlKey: true }));
+    expect(pc.handlers.editPath).toHaveBeenCalledTimes(1);
+
+    const mac = setup(false, true);
+    mac.onKeydown(press({ key: "l", ctrlKey: true }));
+    expect(mac.handlers.editPath).not.toHaveBeenCalled();
+    mac.onKeydown(press({ key: "l", metaKey: true }));
+    expect(mac.handlers.editPath).toHaveBeenCalledTimes(1);
   });
 });

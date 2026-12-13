@@ -70,6 +70,7 @@ export {
   FolderOpen,
   FolderPlus,
   FolderSearch,
+  FolderSync,
   FolderUp,
   GitBranch,
   GitBranchPlus,

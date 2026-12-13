@@ -159,6 +159,18 @@ func (s *Server) authorize(ctx context.Context, user models.User, conn models.Co
 	return s.deps.Policy.Authorize(in)
 }
 
+// permissionCheck lets a handler check a further permission on the same
+// connection, under the same policy as the route itself. The risk is never
+// below the route's own, so a handler cannot weaken the check it escalates to.
+func (s *Server) permissionCheck(res resolved) plugin.PermissionCheck {
+	return func(ctx context.Context, permission string, risk plugin.RiskLevel) error {
+		if risk.Rank() < res.route.Risk.Rank() {
+			risk = res.route.Risk
+		}
+		return s.authorize(ctx, res.user, res.conn, plugin.Route{Permission: permission, Risk: risk})
+	}
+}
+
 // handleConnectionProxy reverse-proxies a browser request through a connection.
 func (s *Server) handleConnectionProxy(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
@@ -313,6 +325,9 @@ func collectSecretKeys(keys map[string]bool, field plugin.Field) {
 // handleRoute runs a plugin route through authz, session resolve, validation,
 // audit, handler execution, and response normalization.
 func (s *Server) handleRoute(w http.ResponseWriter, r *http.Request) {
+	// Read before the connection loads, so a save landing anywhere between the
+	// load and the dial is seen as a change.
+	settings := s.settingsGeneration(chi.URLParam(r, "id"))
 	res, err := s.resolve(r)
 	if err != nil {
 		// A matched-but-rejected route (bad param, authz) is audited and logged so
@@ -331,7 +346,7 @@ func (s *Server) handleRoute(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if res.route.IsStream() {
-		s.serveStream(w, r, res)
+		s.serveStream(w, r, res, settings)
 		return
 	}
 	// HEAD is allowed on GET routes so players/ServeContent can probe range support.
@@ -441,7 +456,8 @@ func (s *Server) InvokeRoute(ctx context.Context, user models.User, connID, rout
 	}
 	rc := plugin.NewRequestContext(ctx, toPluginUser(user), handle, res.params, nil, body).
 		WithStorage(s.pluginStorage(res)).
-		WithProxyPrefix(connProxyPrefix(res.conn.ID))
+		WithProxyPrefix(connProxyPrefix(res.conn.ID)).
+		WithPermissionCheck(s.permissionCheck(res))
 	return s.invoke(ctx, res, rc)
 }
 
@@ -611,7 +627,8 @@ func (s *Server) bindRequest(w http.ResponseWriter, r *http.Request, res resolve
 		}
 		return plugin.NewMultipartRequestContext(r.Context(), toPluginUser(res.user), sess, res.params, r.URL.Query(), r.MultipartForm.Value, files).
 			WithStorage(s.pluginStorage(res)).
-			WithProxyPrefix(connProxyPrefix(res.conn.ID)), cleanup, nil
+			WithProxyPrefix(connProxyPrefix(res.conn.ID)).
+			WithPermissionCheck(s.permissionCheck(res)), cleanup, nil
 	}
 
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxJSONBody))
@@ -620,7 +637,8 @@ func (s *Server) bindRequest(w http.ResponseWriter, r *http.Request, res resolve
 	}
 	return plugin.NewRequestContext(r.Context(), toPluginUser(res.user), sess, res.params, r.URL.Query(), body).
 		WithStorage(s.pluginStorage(res)).
-		WithProxyPrefix(connProxyPrefix(res.conn.ID)), func() {}, nil
+		WithProxyPrefix(connProxyPrefix(res.conn.ID)).
+		WithPermissionCheck(s.permissionCheck(res)), func() {}, nil
 }
 
 // connProxyPrefix is the single source of truth for a connection's public
@@ -699,7 +717,7 @@ func (c *activeConn) touch() {
 	c.lastActive.Store(time.Now().UnixNano())
 }
 
-func (s *Server) serveStream(w http.ResponseWriter, r *http.Request, res resolved) {
+func (s *Server) serveStream(w http.ResponseWriter, r *http.Request, res resolved, settings uint64) {
 	ctx, cancel := routeContext(r.Context(), res.route)
 	defer cancel()
 
@@ -760,12 +778,28 @@ func (s *Server) serveStream(w http.ResponseWriter, r *http.Request, res resolve
 		_ = c.Close(code, reason)
 		return
 	}
+	if s.settingsGeneration(res.conn.ID) != settings {
+		// The session may have dialed with the settings the save replaced.
+		s.deps.Sessions.Close(session.Key{ConnectionID: res.conn.ID, ActorScope: res.user.ID})
+		_ = c.Close(websocket.StatusServiceRestart, settingsChangedReason)
+		return
+	}
 	releaseStream := handle.TrackStream()
 	defer releaseStream()
 	s.auditEvent(ctx, res, models.AuditAllowed, nil)
 
 	streamCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	var accessEnded atomic.Bool
+	defer s.trackLiveStream(streamCtx, res, func() {
+		accessEnded.Store(true)
+		// The close frame goes out before the handler stops, or cancelling the
+		// stream's context would drop the socket without it.
+		go func() {
+			_ = c.Close(accessEndedStatus, accessEndedReason)
+			cancel()
+		}()
+	})()
 	wire := streamWire(c.Subprotocol(), func(typ websocket.MessageType) net.Conn {
 		nc := websocket.NetConn(streamCtx, c, typ)
 		// NetConn lifts the read limit; without one a single frame can be as
@@ -796,7 +830,8 @@ func (s *Server) serveStream(w http.ResponseWriter, r *http.Request, res resolve
 		WithAuditHook(func(ctx context.Context, result plugin.AuditResult, params map[string]string, err error) {
 			s.auditEventParams(ctx, res, models.AuditResult(result), params, err)
 		}).
-		WithProxyPrefix(connProxyPrefix(res.conn.ID))
+		WithProxyPrefix(connProxyPrefix(res.conn.ID)).
+		WithPermissionCheck(s.permissionCheck(res))
 	err = res.route.Stream(rc, client)
 	// The line framer's partial line goes out through the UTF-8 wire before
 	// the wire itself is flushed and the stream is closed.
@@ -804,6 +839,8 @@ func (s *Server) serveStream(w http.ResponseWriter, r *http.Request, res resolve
 	flushStreamWire(wire)
 	ref := telemetry.RequestID(ctx)
 	code, reason, internal := streamEndStatus(err, s.shuttingDown.Load(), ref)
+	code, reason, internal = overrideStreamEnd(code, reason, internal,
+		s.settingsGeneration(res.conn.ID) != settings, accessEnded.Load())
 	if internal {
 		s.deps.Logger.Error("stream failed", "ref", ref, "route", res.route.ID, "err", err)
 		s.auditEventParams(ctx, res, models.AuditError, withRef(res.params, ref), err)

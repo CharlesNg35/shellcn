@@ -116,6 +116,9 @@ const (
 	ColumnBool         ColumnType = "bool"
 	ColumnJSON         ColumnType = "json"
 	ColumnIcon         ColumnType = "icon"
+	// ColumnList shows a list of names (roles, policies, subjects) as chips;
+	// a string reads as one item.
+	ColumnList ColumnType = "list"
 )
 
 // ColumnEditor selects the input used when a table column is explicitly editable.
@@ -747,7 +750,18 @@ type TerminalConfig struct {
 	// (TerminalBridge.Confirm). Only a stream that escapes everything else it
 	// writes may declare it, so its upstream cannot open dialogs of its own.
 	Confirm bool `json:"confirm,omitempty"`
+	// Shell declares what the stream runs. Only a TerminalShellPOSIX stream
+	// gets text typed into it on the user's behalf when a session starts (the
+	// shell folder hook); leave it empty unless every session is a POSIX shell,
+	// not a device CLI, a database console or a Windows shell.
+	Shell TerminalShell `json:"shell,omitempty"`
 }
+
+// TerminalShell names what a terminal stream runs.
+type TerminalShell string
+
+// TerminalShellPOSIX is an interactive POSIX shell (sh, bash, zsh).
+const TerminalShellPOSIX TerminalShell = "posix"
 
 // MaxTerminalPanes is the most sessions one terminal panel may hold open.
 const MaxTerminalPanes = 16
@@ -1195,6 +1209,8 @@ type ResourceType struct {
 	// name/label) for lists whose columns are only known at runtime. The list's
 	// scoping params are merged in, so one generic type can serve many shapes.
 	ColumnsSource *DataSource `json:"columnsSource,omitempty"`
+	// Controls re-parameterize the list and its watch, as on TableConfig.
+	Controls []TableControl `json:"controls,omitempty"`
 	// Actions groups this resource's actions by render surface (toolbar / row /
 	// detail). The single action contract for a resource.
 	Actions ResourceActions `json:"actions,omitzero"`

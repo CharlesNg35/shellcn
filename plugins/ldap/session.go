@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"strconv"
+	"sync"
 	"sync/atomic"
 
 	ldapv3 "github.com/go-ldap/ldap/v3"
@@ -17,6 +18,14 @@ type Session struct {
 	conn   *ldapv3.Conn
 	opts   options
 	closed atomic.Bool
+	// paged is a one-slot semaphore serializing paged searches: OpenLDAP
+	// keeps one paged-results cursor per connection and fails a second
+	// concurrent one. A channel, unlike a mutex, lets a waiter give up when
+	// its request is cancelled.
+	paged       chan struct{}
+	schemaCache schemaCache
+	dseOnce     sync.Once
+	isAD        bool
 }
 
 func connect(ctx context.Context, cfg plugin.ConnectConfig) (plugin.Session, error) {
@@ -28,7 +37,7 @@ func connect(ctx context.Context, cfg plugin.ConnectConfig) (plugin.Session, err
 	if err != nil {
 		return nil, err
 	}
-	s := &Session{conn: conn, opts: opts}
+	s := &Session{conn: conn, opts: opts, paged: make(chan struct{}, 1)}
 	if s.opts.BaseDN == "" {
 		base, err := s.discoverBaseDN()
 		if err != nil {
@@ -152,4 +161,14 @@ func (s *Session) ensureOpen() error {
 
 func unwrap(sess plugin.Session) (*Session, error) {
 	return plugin.SessionAs[*Session](sess, fmt.Errorf("%w: LDAP session unavailable", plugin.ErrUnavailable))
+}
+
+// acquirePaged waits for this session's paged-search turn, or for ctx to end.
+func (s *Session) acquirePaged(ctx context.Context) (func(), error) {
+	select {
+	case s.paged <- struct{}{}:
+		return func() { <-s.paged }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }

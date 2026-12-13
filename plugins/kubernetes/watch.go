@@ -25,7 +25,11 @@ func WatchResource(rc *plugin.RequestContext, client plugin.ClientStream) error 
 	if hub == nil {
 		return nil // session closing
 	}
-	key := feedKey{GVR: k.gvr}
+	selector, err := controlSelector(rc, k)
+	if err != nil {
+		return err
+	}
+	key := feedKey{GVR: k.gvr, FieldSelector: selector}
 	if ns := s.listNamespace(rc, k); k.namespaced && ns != "" {
 		key.Namespace = ns
 	}
@@ -162,12 +166,7 @@ func watchFrame(k kind, ev watch.Event) *plugin.ResourceEvent {
 		return nil
 	}
 	o := u.UnstructuredContent()
-	row := commonRow(o)
-	if k.extra != nil {
-		for key, val := range k.extra(o) {
-			row[key] = val
-		}
-	}
+	row := kindRow(k, o)
 	return &plugin.ResourceEvent{
 		Type: resourceEventType(ev.Type),
 		Ref: plugin.ResourceIdentity{

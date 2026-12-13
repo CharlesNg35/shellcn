@@ -152,12 +152,11 @@ type recordingConn struct {
 	window  time.Duration
 }
 
+// Write records the frame before sending it, so a viewer that subscribes after
+// receiving it always finds it in the backfill.
 func (c *recordingConn) Write(p []byte) (int, error) {
-	n, err := c.Conn.Write(p)
-	if err == nil {
-		c.history.record(c.key, p, c.window)
-	}
-	return n, err
+	c.history.record(c.key, p, c.window)
+	return c.Conn.Write(p)
 }
 
 func metricsHistoryWindow(stream plugin.Stream) time.Duration {

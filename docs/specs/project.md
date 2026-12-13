@@ -218,6 +218,15 @@ because JSON numbers decode to `float64`. Typed binding, no assertions. The core
 guarantees the concrete `Session` type per protocol, so
 `rc.Session.(*fooSession)` is safe.
 
+A handler that performs several kinds of operation in one request (an LDIF
+import that adds, renames, deletes and sets passwords) checks each extra
+permission with `rc.Require(permission, risk)`. The core attaches the same
+connection policy it applied to the route, at no less than the route's own
+risk: a lower risk passed to `Require` is raised to the route's. Without that
+policy attached,
+`Require` refuses (it fails closed). Such a handler validates the whole request
+first and changes nothing when any part is invalid or not permitted.
+
 ### 5.5 Actions & Streams — UI affordances over routes
 
 **Types:** `sdk/plugin/ui.go` (`Action`, `ActionSuccess`, `ActionEffect`,
@@ -784,6 +793,9 @@ identically — the data differs, the renderer does not.
   no `Severities` from the resource's list column with the same key. An empty
   badge renders as a plain "—", never an empty pill. `number`/`percent` columns
   set `Precision`.
+- **List columns** (`ColumnList`) show a list of names as chips, in a table the
+  first three and a "+N" chip naming the rest, in object detail all of them,
+  wrapped. Filters, search and copy read the items joined with ", ".
 - **Object detail** lays properties out in two columns on wide panes (JSON,
   usage and long values span both), shows `datetime`/`relative_time` fields as
   a relative age with the absolute time on hover (only Go's zero time `0001-01-01T00:00:00Z` reads "—"; the Unix epoch and old dates are real data, and data grids always show dates as stored), and
@@ -900,6 +912,35 @@ WS upgrades can't carry `Authorization`. Flow (tickets in `internal/auth`):
 
 Binding params into the ticket means a ticket minted for `exec into pod-A` can't be
 replayed against `pod-B`.
+
+An open stream does not keep the access it was opened with. The core
+re-authorises it (same check as at open, with the user, connection, grants and
+session version as they are now):
+- once right after it registers, which closes the gap between the check at open
+  and the stream going live;
+- at once when its connection is deleted or edited, when the grant its user held
+  is revoked (only that grantee's streams, off the request), when an admin
+  deactivates or updates its user, or when its user changes their password;
+- about every minute (`LiveRecheckInterval`, with ±10% jitter, store reads batched
+  per user, connection and grant), which covers changes made on another
+  instance or straight in the store.
+
+A stream whose browser session is older than its user's session version (a
+password change ends every other session) fails the check, so a stolen cookie
+loses its open shells too; the browser that changed the password keeps a new
+session and opens new streams.
+
+A stream that fails the check closes with 4403 ("Your access to this connection
+has ended."), which viewers treat as final (no Reconnect; the connection shows
+as disconnected once the server confirms), and leaves exactly one denied audit
+row however many checks reach that verdict. The plugin sessions its user may no
+longer use are closed too. Signing out ends the streams that browser session
+opened; the same user's other devices keep theirs.
+
+When the store cannot answer, the two kinds of check differ on purpose. The
+periodic check fails open, so a database failover does not cut every terminal,
+but ends the stream after 5 failed checks in a row. A check an admin action
+triggered fails closed: that action has just changed who may use what.
 
 Every stream caps a single incoming message at `server.stream_message_limit`
 (default 4 MiB). A larger message closes the stream with status 1009 (message

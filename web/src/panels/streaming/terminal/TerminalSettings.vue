@@ -8,6 +8,7 @@ import ToggleSwitch from "primevue/toggleswitch";
 import Tooltip from "primevue/tooltip";
 import AppIcon from "@/components/AppIcon.vue";
 import { terminalShortcutHelp } from "./keymap";
+import TerminalShellIntegration from "./TerminalShellIntegration.vue";
 import {
   SCROLLBACK_CHOICES,
   scrollbackMemoryHint,
@@ -24,6 +25,7 @@ const props = withDefaults(
   }>(),
   { columns: 120 },
 );
+const emit = defineEmits<{ shellIntegration: [] }>();
 const vTooltip = Tooltip;
 const prefs = useTerminalPreferences();
 const current = prefs.preferences;
@@ -159,6 +161,12 @@ const shortcuts = computed(() =>
           {{ scrollbackHint }}
         </p>
       </div>
+      <TerminalShellIntegration
+        @set-up="
+          popover?.hide();
+          emit('shellIntegration');
+        "
+      />
       <div
         class="border-t border-surface-200 pt-3 dark:border-surface-700"
         aria-label="Keyboard shortcuts"

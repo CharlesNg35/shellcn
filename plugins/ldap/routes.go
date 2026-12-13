@@ -1,13 +1,17 @@
 package ldap
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 
 	ldapv3 "github.com/go-ldap/ldap/v3"
 
+	"github.com/charlesng35/shellcn/plugins/shared/natsort"
 	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
@@ -25,23 +29,40 @@ type attrMutation struct {
 
 func routes() []plugin.Route {
 	return []plugin.Route{
-		{ID: "ldap.tree.root", Method: plugin.MethodGet, Path: "/tree/root", Permission: "ldap.entries.read", Risk: plugin.RiskSafe, AuditEvent: "ldap.tree.root", Handle: treeRoot},
-		{ID: "ldap.tree.children", Method: plugin.MethodGet, Path: "/tree/children", Permission: "ldap.entries.read", Risk: plugin.RiskSafe, AuditEvent: "ldap.tree.children", Handle: treeChildren},
+		{ID: "ldap.tree.root", Method: plugin.MethodGet, Path: "/tree/root", Permission: permEntriesRead, Risk: plugin.RiskSafe, AuditEvent: "ldap.tree.root", Handle: treeRoot},
+		{ID: "ldap.tree.children", Method: plugin.MethodGet, Path: "/tree/children", Permission: permEntriesRead, Risk: plugin.RiskSafe, AuditEvent: "ldap.tree.children", Handle: treeChildren},
 
-		{ID: "ldap.entries.search", Method: plugin.MethodGet, Path: "/entries", Permission: "ldap.entries.read", Risk: plugin.RiskSafe, AuditEvent: "ldap.entries.search", Handle: searchEntries},
-		{ID: "ldap.entry.children", Method: plugin.MethodGet, Path: "/entries/children", Permission: "ldap.entries.read", Risk: plugin.RiskSafe, AuditEvent: "ldap.entry.children", Handle: childEntries},
-		{ID: "ldap.entries.options", Method: plugin.MethodGet, Path: "/entries/options", Permission: "ldap.entries.read", Risk: plugin.RiskSafe, AuditEvent: "ldap.entries.options", Handle: entryOptions},
-		{ID: "ldap.entry.overview", Method: plugin.MethodGet, Path: "/entries/overview", Permission: "ldap.entries.read", Risk: plugin.RiskSafe, AuditEvent: "ldap.entry.overview", Handle: entryOverview},
-		{ID: "ldap.entry.attributes", Method: plugin.MethodGet, Path: "/entries/attributes", Permission: "ldap.entries.read", Risk: plugin.RiskSafe, AuditEvent: "ldap.entry.attributes", Handle: entryAttributes},
-		{ID: "ldap.entry.ldif", Method: plugin.MethodGet, Path: "/entries/ldif", Permission: "ldap.entries.read", Risk: plugin.RiskSafe, AuditEvent: "ldap.entry.ldif", Handle: entryLDIF},
+		{ID: "ldap.entries.search", Method: plugin.MethodGet, Path: "/entries", Permission: permEntriesRead, Risk: plugin.RiskSafe, AuditEvent: "ldap.entries.search", Handle: searchEntries},
+		{ID: "ldap.entry.children", Method: plugin.MethodGet, Path: "/entries/children", Permission: permEntriesRead, Risk: plugin.RiskSafe, AuditEvent: "ldap.entry.children", Handle: childEntries},
+		{ID: "ldap.entries.options", Method: plugin.MethodGet, Path: "/entries/options", Permission: permEntriesRead, Risk: plugin.RiskSafe, AuditEvent: "ldap.entries.options", Handle: entryOptions},
+		{ID: "ldap.entry.overview", Method: plugin.MethodGet, Path: "/entries/overview", Permission: permEntriesRead, Risk: plugin.RiskSafe, AuditEvent: "ldap.entry.overview", Handle: entryOverview},
+		{ID: "ldap.entry.attributes", Method: plugin.MethodGet, Path: "/entries/attributes", Permission: permEntriesRead, Risk: plugin.RiskSafe, AuditEvent: "ldap.entry.attributes", Handle: entryAttributes},
+		{ID: "ldap.entry.ldif", Method: plugin.MethodGet, Path: "/entries/ldif", Permission: permEntriesRead, Risk: plugin.RiskSafe, AuditEvent: "ldap.entry.ldif", Handle: entryLDIF},
 
-		{ID: "ldap.entry.attr.add", Method: plugin.MethodPost, Path: "/entries/attributes/add", Permission: "ldap.entries.write", Risk: plugin.RiskWrite, AuditEvent: "ldap.entry.attr.add", Handle: addAttribute},
-		{ID: "ldap.entry.attr.update", Method: plugin.MethodPatch, Path: "/entries/attributes", Permission: "ldap.entries.write", Risk: plugin.RiskWrite, AuditEvent: "ldap.entry.attr.update", Handle: updateAttribute},
-		{ID: "ldap.entry.attr.delete", Method: plugin.MethodDelete, Path: "/entries/attributes", Permission: "ldap.entries.write", Risk: plugin.RiskDestructive, AuditEvent: "ldap.entry.attr.delete", Handle: deleteAttribute},
+		{ID: "ldap.entry.attr.add", Method: plugin.MethodPost, Path: "/entries/attributes/add", Permission: permEntriesWrite, Risk: plugin.RiskWrite, AuditEvent: "ldap.entry.attr.add", Handle: addAttribute},
+		{ID: "ldap.entry.attr.update", Method: plugin.MethodPatch, Path: "/entries/attributes", Permission: permEntriesWrite, Risk: plugin.RiskWrite, AuditEvent: "ldap.entry.attr.update", Handle: updateAttribute},
+		{ID: "ldap.entry.attr.delete", Method: plugin.MethodDelete, Path: "/entries/attributes", Permission: permEntriesWrite, Risk: plugin.RiskDestructive, AuditEvent: "ldap.entry.attr.delete", Handle: deleteAttribute},
 
-		{ID: "ldap.entry.add", Method: plugin.MethodPost, Path: "/entries", Permission: "ldap.entries.write", Risk: plugin.RiskWrite, AuditEvent: "ldap.entry.add", Input: entryAddSchema(), Handle: addEntry},
-		{ID: "ldap.entry.rename", Method: plugin.MethodPost, Path: "/entries/rename", Permission: "ldap.entries.write", Risk: plugin.RiskWrite, AuditEvent: "ldap.entry.rename", Input: entryRenameSchema(), Handle: renameEntry},
-		{ID: "ldap.entry.delete", Method: plugin.MethodDelete, Path: "/entries", Permission: "ldap.entries.delete", Risk: plugin.RiskDestructive, AuditEvent: "ldap.entry.delete", Handle: deleteEntry},
+		{ID: "ldap.entry.add", Method: plugin.MethodPost, Path: "/entries", Permission: permEntriesWrite, Risk: plugin.RiskWrite, AuditEvent: "ldap.entry.add", Input: entryAddSchema(), Handle: addEntry},
+		{ID: "ldap.entry.rename", Method: plugin.MethodPost, Path: "/entries/rename", Permission: permEntriesWrite, Risk: plugin.RiskWrite, AuditEvent: "ldap.entry.rename", Input: entryRenameSchema(), Handle: renameEntry},
+		{ID: "ldap.entry.delete", Method: plugin.MethodDelete, Path: "/entries", Permission: permEntriesDelete, Risk: plugin.RiskDestructive, AuditEvent: "ldap.entry.delete", Handle: deleteEntry},
+		{ID: "ldap.entry.delete_subtree", Method: plugin.MethodDelete, Path: "/entries/subtree", Permission: permEntriesDelete, Risk: plugin.RiskDestructive, Critical: true, AuditEvent: "ldap.entry.delete_subtree", Handle: deleteSubtree},
+
+		{ID: "ldap.entry.objectclass.add", Method: plugin.MethodPost, Path: "/entries/object-classes", Permission: permEntriesWrite, Risk: plugin.RiskWrite, AuditEvent: "ldap.entry.objectclass.add", Input: objectClassAddSchema(), Handle: addObjectClass},
+		{ID: "ldap.schema.classes", Method: plugin.MethodGet, Path: "/schema/object-classes", Permission: permEntriesRead, Risk: plugin.RiskSafe, AuditEvent: "ldap.schema.classes", Handle: schemaClasses},
+
+		{ID: "ldap.entry.members", Method: plugin.MethodGet, Path: "/entries/members", Permission: permEntriesRead, Risk: plugin.RiskSafe, AuditEvent: "ldap.entry.members", Handle: groupMembers},
+		{ID: "ldap.entry.member_of", Method: plugin.MethodGet, Path: "/entries/member-of", Permission: permEntriesRead, Risk: plugin.RiskSafe, AuditEvent: "ldap.entry.member_of", Handle: memberOf},
+		{ID: "ldap.entry.member.add", Method: plugin.MethodPost, Path: "/entries/members", Permission: permEntriesWrite, Risk: plugin.RiskWrite, AuditEvent: "ldap.entry.member.add", Input: memberAddSchema(), Handle: addMember},
+		{ID: "ldap.entry.member.remove", Method: plugin.MethodDelete, Path: "/entries/members", Permission: permEntriesWrite, Risk: plugin.RiskDestructive, AuditEvent: "ldap.entry.member.remove", Handle: removeMember},
+
+		{ID: "ldap.entry.password", Method: plugin.MethodPost, Path: "/entries/password", Permission: permEntriesPassword, Risk: plugin.RiskWrite, AuditEvent: "ldap.entry.password", Input: passwordSchema(), Handle: setPassword},
+
+		{ID: "ldap.ldif.export", Method: plugin.MethodGet, Path: "/ldif/export", Permission: permEntriesRead, Risk: plugin.RiskSafe, AuditEvent: "ldap.ldif.export", Handle: ldifExportURL},
+		{ID: "ldap.ldif.download", Method: plugin.MethodGet, Path: "/ldif/download", Permission: permEntriesRead, Risk: plugin.RiskSafe, AuditEvent: "ldap.ldif.download", Handle: ldifDownload},
+		{ID: "ldap.ldif.import", Method: plugin.MethodPost, Path: "/ldif/import", Permission: permEntriesWrite, Risk: plugin.RiskDestructive, Critical: true, AuditEvent: "ldap.ldif.import", Input: ldifImportSchema(), Handle: ldifImport},
+
+		{ID: "ldap.server.info", Method: plugin.MethodGet, Path: "/server", Permission: permEntriesRead, Risk: plugin.RiskSafe, AuditEvent: "ldap.server.info", Handle: serverInfo},
 	}
 }
 
@@ -55,7 +76,7 @@ func entryAddSchema() *plugin.Schema {
 
 func entryRenameSchema() *plugin.Schema {
 	return &plugin.Schema{Groups: []plugin.Group{{Name: "Rename / move", Fields: []plugin.Field{
-		{Key: "new_rdn", Label: "New RDN", Type: plugin.FieldText, Required: true, Placeholder: "uid=johndoe", Help: "New relative DN for the entry.", Validators: []plugin.Validator{{Type: plugin.ValidatorRegex, Value: `^[^=]+=.+$`, Message: "Use attribute=value, for example uid=johndoe."}}},
+		{Key: "new_rdn", Label: "New RDN", Type: plugin.FieldText, Required: true, Default: "${resource.name}", Placeholder: "uid=johndoe", Help: "New relative DN for the entry.", Validators: []plugin.Validator{{Type: plugin.ValidatorRegex, Value: `^[^=]+=.+$`, Message: "Use attribute=value, for example uid=johndoe."}}},
 		{Key: "new_superior", Label: "New parent DN", Type: plugin.FieldAutocomplete, OptionsSource: &plugin.DataSource{RouteID: "ldap.entries.options"}, Help: "Move the entry under this parent DN. Leave empty to rename in place."},
 		{Key: "delete_old_rdn", Label: "Delete old RDN", Type: plugin.FieldToggle, Default: true, Help: "Remove the previous RDN attribute value after the rename."},
 	}}}}
@@ -124,7 +145,7 @@ func treeRoot(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	node := treeNode(entry, s.opts.ReadOnly)
+	node := treeNode(entry, s.opts.ReadOnly, s.opts.BaseDN)
 	total := 1
 	return plugin.Page[plugin.TreeNode]{Items: []plugin.TreeNode{node}, Total: &total}, nil
 }
@@ -138,16 +159,51 @@ func treeChildren(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	entries, err := search(s, dn, ldapv3.ScopeSingleLevel, "(objectClass=*)", structAttrs)
+	req, err := rc.Page()
 	if err != nil {
 		return nil, err
 	}
-	nodes := make([]plugin.TreeNode, 0, len(entries))
-	for _, entry := range entries {
-		nodes = append(nodes, treeNode(entry, s.opts.ReadOnly))
+	entries, err := s.children(rc.Ctx, dn)
+	if errors.Is(err, plugin.ErrNotFound) {
+		// A branch deleted since the tree last loaded simply has no children.
+		entries, err = nil, nil
 	}
-	total := len(nodes)
-	return plugin.Page[plugin.TreeNode]{Items: nodes, Total: &total}, nil
+	if err != nil {
+		return nil, err
+	}
+	start, err := plugin.OffsetCursor(req.Cursor)
+	if err != nil {
+		return nil, err
+	}
+	total := len(entries)
+	start = min(start, total)
+	end := min(start+req.Limit, total)
+	nodes := make([]plugin.TreeNode, 0, end-start)
+	for _, entry := range entries[start:end] {
+		nodes = append(nodes, treeNode(entry, s.opts.ReadOnly, s.opts.BaseDN))
+	}
+	next := ""
+	if end < total {
+		next = strconv.Itoa(end)
+	}
+	return plugin.Page[plugin.TreeNode]{Items: nodes, NextCursor: next, Total: &total}, nil
+}
+
+// browseCap bounds one level of the tree. It is well above the per-search
+// size limit, which suits searches but not browsing a 1,200-user OU.
+const browseCap = 10000
+
+// children lists one level, ordered by RDN the way people read it
+// (user2 before user10).
+func (s *Session) children(ctx context.Context, dn string) ([]*ldapv3.Entry, error) {
+	entries, err := searchLimit(ctx, s, dn, ldapv3.ScopeSingleLevel, "(objectClass=*)", structAttrs, max(browseCap, s.opts.SizeLimit))
+	if err != nil {
+		return nil, err
+	}
+	sort.SliceStable(entries, func(i, j int) bool {
+		return natsort.Less(strings.ToLower(rdnOf(entries[i].DN)), strings.ToLower(rdnOf(entries[j].DN)))
+	})
+	return entries, nil
 }
 
 // --- entry lists --------------------------------------------------------
@@ -172,13 +228,13 @@ func searchEntries(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	entries, err := search(s, base, ldapv3.ScopeWholeSubtree, filter, structAttrs)
+	entries, err := search(rc.Ctx, s, base, ldapv3.ScopeWholeSubtree, filter, structAttrs)
 	if err != nil {
 		return nil, err
 	}
 	rows := make([]plugin.TableRow, 0, len(entries))
 	for _, entry := range entries {
-		rows = append(rows, entryRow(entry, s.opts.ReadOnly))
+		rows = append(rows, entryRow(entry, s.opts.ReadOnly, s.opts.BaseDN))
 	}
 	return paginate(rc, rows)
 }
@@ -192,13 +248,13 @@ func childEntries(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	entries, err := search(s, dn, ldapv3.ScopeSingleLevel, "(objectClass=*)", structAttrs)
+	entries, err := s.children(rc.Ctx, dn)
 	if err != nil {
 		return nil, err
 	}
 	rows := make([]plugin.TableRow, 0, len(entries))
 	for _, entry := range entries {
-		rows = append(rows, entryRow(entry, s.opts.ReadOnly))
+		rows = append(rows, entryRow(entry, s.opts.ReadOnly, s.opts.BaseDN))
 	}
 	return plugin.PageRows(rc, rows)
 }
@@ -223,7 +279,7 @@ func entryOptions(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	entries, err := search(s, base, ldapv3.ScopeWholeSubtree, filter, structAttrs)
+	entries, err := search(rc.Ctx, s, base, ldapv3.ScopeWholeSubtree, filter, structAttrs)
 	if err != nil {
 		return nil, err
 	}
@@ -239,29 +295,6 @@ func entryOptions(rc *plugin.RequestContext) (any, error) {
 	return paginate(rc, rows)
 }
 
-func entryAttributes(rc *plugin.RequestContext) (any, error) {
-	s, err := ldapSession(rc)
-	if err != nil {
-		return nil, err
-	}
-	dn, err := dnParam(rc)
-	if err != nil {
-		return nil, err
-	}
-	entry, err := lookupEntry(s, dn)
-	if err != nil {
-		return nil, err
-	}
-	rows := make([]plugin.TableRow, 0, len(entry.Attributes))
-	for _, attr := range entry.Attributes {
-		rows = append(rows, plugin.TableRow{"attribute": attr.Name, "value": attributeValue(attr.Values)})
-	}
-	sort.SliceStable(rows, func(i, j int) bool {
-		return fmt.Sprint(rows[i]["attribute"]) < fmt.Sprint(rows[j]["attribute"])
-	})
-	return plugin.PageRows(rc, rows)
-}
-
 func entryOverview(rc *plugin.RequestContext) (any, error) {
 	s, err := ldapSession(rc)
 	if err != nil {
@@ -275,95 +308,12 @@ func entryOverview(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := entryRow(entry, s.opts.ReadOnly)
+	out := entryRow(entry, s.opts.ReadOnly, s.opts.BaseDN)
 	out["attributeCount"] = len(entry.Attributes)
 	return out, nil
 }
 
-func entryLDIF(rc *plugin.RequestContext) (any, error) {
-	s, err := ldapSession(rc)
-	if err != nil {
-		return nil, err
-	}
-	dn, err := dnParam(rc)
-	if err != nil {
-		return nil, err
-	}
-	entry, err := lookupEntry(s, dn)
-	if err != nil {
-		return nil, err
-	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "dn: %s\n", entry.DN)
-	for _, attr := range entry.Attributes {
-		for _, value := range attr.Values {
-			fmt.Fprintf(&b, "%s: %s\n", attr.Name, value)
-		}
-	}
-	return plugin.TableRow{"name": rdnOf(entry.DN), "dn": entry.DN, "definition": b.String()}, nil
-}
-
 // --- attribute mutations ------------------------------------------------
-
-func addAttribute(rc *plugin.RequestContext) (any, error) {
-	s, dn, m, err := mutationContext(rc)
-	if err != nil {
-		return nil, err
-	}
-	attr := strings.TrimSpace(fmt.Sprint(m.Values["attribute"]))
-	if attr == "" {
-		return nil, fmt.Errorf("%w: attribute name is required", plugin.ErrInvalidInput)
-	}
-	values := attributeValues(m.Values["value"])
-	if len(values) == 0 {
-		return nil, fmt.Errorf("%w: a value is required to add an attribute", plugin.ErrInvalidInput)
-	}
-	req := ldapv3.NewModifyRequest(dn, nil)
-	req.Add(attr, values)
-	if err := s.conn.Modify(req); err != nil {
-		return nil, ldapErr(err)
-	}
-	return actionResult{OK: true}, nil
-}
-
-func updateAttribute(rc *plugin.RequestContext) (any, error) {
-	s, dn, m, err := mutationContext(rc)
-	if err != nil {
-		return nil, err
-	}
-	attr, err := keyAttribute(m.Key)
-	if err != nil {
-		return nil, err
-	}
-	values := attributeValues(m.Values["value"])
-	req := ldapv3.NewModifyRequest(dn, nil)
-	if len(values) == 0 {
-		req.Delete(attr, nil)
-	} else {
-		req.Replace(attr, values)
-	}
-	if err := s.conn.Modify(req); err != nil {
-		return nil, ldapErr(err)
-	}
-	return actionResult{OK: true}, nil
-}
-
-func deleteAttribute(rc *plugin.RequestContext) (any, error) {
-	s, dn, m, err := mutationContext(rc)
-	if err != nil {
-		return nil, err
-	}
-	attr, err := keyAttribute(m.Key)
-	if err != nil {
-		return nil, err
-	}
-	req := ldapv3.NewModifyRequest(dn, nil)
-	req.Delete(attr, nil)
-	if err := s.conn.Modify(req); err != nil {
-		return nil, ldapErr(err)
-	}
-	return actionResult{OK: true}, nil
-}
 
 func mutationContext(rc *plugin.RequestContext) (*Session, string, attrMutation, error) {
 	s, err := ldapSession(rc)
@@ -382,14 +332,6 @@ func mutationContext(rc *plugin.RequestContext) (*Session, string, attrMutation,
 		return nil, "", attrMutation{}, err
 	}
 	return s, dn, m, nil
-}
-
-func keyAttribute(key map[string]any) (string, error) {
-	attr := strings.TrimSpace(fmt.Sprint(key["attribute"]))
-	if attr == "" {
-		return "", fmt.Errorf("%w: attribute key is required", plugin.ErrInvalidInput)
-	}
-	return attr, nil
 }
 
 // --- entry lifecycle ----------------------------------------------------
@@ -482,24 +424,6 @@ func renameEntry(rc *plugin.RequestContext) (any, error) {
 	return actionResult{OK: true}, nil
 }
 
-func deleteEntry(rc *plugin.RequestContext) (any, error) {
-	s, err := ldapSession(rc)
-	if err != nil {
-		return nil, err
-	}
-	if err := ensureWritable(s); err != nil {
-		return nil, err
-	}
-	dn, err := dnParam(rc)
-	if err != nil {
-		return nil, err
-	}
-	if err := s.conn.Del(ldapv3.NewDelRequest(dn, nil)); err != nil {
-		return nil, ldapErr(err)
-	}
-	return actionResult{OK: true}, nil
-}
-
 // --- LDAP helpers -------------------------------------------------------
 
 // structAttrs are the lightweight attributes needed to render tree nodes and
@@ -511,16 +435,28 @@ var structAttrs = []string{"objectClass", "hasSubordinates"}
 // Active Directory's default MaxPageSize of 1000); the control is non-critical,
 // so directories that don't support it just return one bounded page. Paging
 // stops once the size limit is reached.
-func search(s *Session, base string, scope int, filter string, attrs []string) ([]*ldapv3.Entry, error) {
+func search(ctx context.Context, s *Session, base string, scope int, filter string, attrs []string) ([]*ldapv3.Entry, error) {
+	return searchLimit(ctx, s, base, scope, filter, attrs, s.opts.SizeLimit)
+}
+
+// searchLimit runs one paged search. Paged searches on a session take turns
+// (see Session.paged); a request cancelled while waiting gives up its turn,
+// and one cancelled between pages abandons the server's cursor and stops.
+func searchLimit(ctx context.Context, s *Session, base string, scope int, filter string, attrs []string, limit int) ([]*ldapv3.Entry, error) {
 	pageSize := s.opts.PageSize
-	if pageSize <= 0 || pageSize > s.opts.SizeLimit {
-		pageSize = s.opts.SizeLimit
+	if pageSize <= 0 || pageSize > limit {
+		pageSize = limit
 	}
 	timeout := int(s.opts.Timeout.Seconds())
+	release, err := s.acquirePaged(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	paging := ldapv3.NewControlPaging(uint32(pageSize))
 	var entries []*ldapv3.Entry
 	for {
-		req := ldapv3.NewSearchRequest(base, scope, ldapv3.NeverDerefAliases, s.opts.SizeLimit, timeout, false, filter, attrs, []ldapv3.Control{paging})
+		req := ldapv3.NewSearchRequest(base, scope, ldapv3.NeverDerefAliases, limit, timeout, false, filter, attrs, []ldapv3.Control{paging})
 		res, err := s.conn.Search(req)
 		if res != nil {
 			entries = append(entries, res.Entries...)
@@ -532,7 +468,7 @@ func search(s *Session, base string, scope int, filter string, attrs []string) (
 			}
 			return nil, ldapErr(err)
 		}
-		if len(entries) >= s.opts.SizeLimit {
+		if len(entries) >= limit {
 			abandonPaging(s, base, scope, filter, attrs, timeout, res)
 			break
 		}
@@ -540,10 +476,14 @@ func search(s *Session, base string, scope int, filter string, attrs []string) (
 		if len(cookie) == 0 {
 			break
 		}
+		if err := ctx.Err(); err != nil {
+			abandonPaging(s, base, scope, filter, attrs, timeout, res)
+			return nil, err
+		}
 		paging.SetCookie(cookie)
 	}
-	if len(entries) > s.opts.SizeLimit {
-		entries = entries[:s.opts.SizeLimit]
+	if len(entries) > limit {
+		entries = entries[:limit]
 	}
 	return entries, nil
 }
@@ -583,7 +523,7 @@ func lookupEntry(s *Session, dn string) (*ldapv3.Entry, error) {
 	return res.Entries[0], nil
 }
 
-func treeNode(entry *ldapv3.Entry, readOnly bool) plugin.TreeNode {
+func treeNode(entry *ldapv3.Entry, readOnly bool, base string) plugin.TreeNode {
 	classes := entry.GetAttributeValues("objectClass")
 	leaf := strings.EqualFold(entry.GetAttributeValue("hasSubordinates"), "FALSE")
 	entryType := entryTypeForEntry(classes)
@@ -602,6 +542,7 @@ func treeNode(entry *ldapv3.Entry, readOnly bool) plugin.TreeNode {
 			"objectClass": strings.Join(classes, ", "),
 			"hasChildren": !leaf,
 			"icon":        iconForEntry(classes).Value,
+			"isBase":      strings.EqualFold(entry.DN, base),
 		},
 	}
 	if !leaf {
@@ -610,7 +551,7 @@ func treeNode(entry *ldapv3.Entry, readOnly bool) plugin.TreeNode {
 	return node
 }
 
-func entryRow(entry *ldapv3.Entry, readOnly bool) plugin.TableRow {
+func entryRow(entry *ldapv3.Entry, readOnly bool, base string) plugin.TableRow {
 	ref := entryRef(entry.DN)
 	classes := entry.GetAttributeValues("objectClass")
 	hasChildren := !strings.EqualFold(entry.GetAttributeValue("hasSubordinates"), "FALSE")
@@ -623,6 +564,7 @@ func entryRow(entry *ldapv3.Entry, readOnly bool) plugin.TableRow {
 		"hasChildren": hasChildren,
 		"icon":        iconForEntry(classes).Value,
 		"readOnly":    readOnly,
+		"isBase":      strings.EqualFold(entry.DN, base),
 		plugin.RowRef: *ref,
 	}
 }
@@ -695,7 +637,7 @@ func searchFilter(q string) (string, error) {
 	}
 	if strings.HasPrefix(q, "(") {
 		if _, err := ldapv3.CompileFilter(q); err != nil {
-			return "", fmt.Errorf("%w: invalid LDAP filter", plugin.ErrInvalidInput)
+			return "", plugin.Explain(plugin.ErrInvalidInput, "The LDAP filter is not valid: %s.", filterReason(err))
 		}
 		return q, nil
 	}
@@ -703,22 +645,14 @@ func searchFilter(q string) (string, error) {
 	return fmt.Sprintf("(|(cn=*%s*)(uid=*%s*)(ou=*%s*)(mail=*%s*)(sn=*%s*))", esc, esc, esc, esc, esc), nil
 }
 
-// attributeValue collapses an attribute's values for the grid cell: a single
-// value renders as text; multiple render as a JSON array so the cell stays
-// round-trippable through the editor.
-func attributeValue(values []string) any {
-	switch len(values) {
-	case 0:
-		return ""
-	case 1:
-		return values[0]
-	default:
-		raw, err := json.Marshal(values)
-		if err != nil {
-			return strings.Join(values, ", ")
-		}
-		return string(raw)
+// filterReason keeps the parser's explanation and drops go-ldap's
+// "LDAP Result Code 201 ..." prefix.
+func filterReason(err error) string {
+	var le *ldapv3.Error
+	if errors.As(err, &le) && le.Err != nil {
+		return strings.TrimSuffix(le.Err.Error(), ".")
 	}
+	return strings.TrimSuffix(err.Error(), ".")
 }
 
 // attributeValues parses a grid cell back into LDAP attribute values, accepting

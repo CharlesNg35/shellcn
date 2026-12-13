@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   channelStatus,
   desktopNotice,
+  noticeActionLabel,
   statusLabel,
   type DesktopStateInput,
 } from "./desktopState";
@@ -135,5 +136,11 @@ describe("desktop toolbar status", () => {
       ).label,
     ).toBe("Reconnecting in 3s");
     expect(statusLabel(input({ status: "evicted" })).tone).toBe("info");
+  });
+
+  it("offers no Reconnect once the server refused the stream for good", () => {
+    const lost = desktopNotice(input({ status: "disconnected" }));
+    expect(noticeActionLabel(lost, 1006)).toBe("Reconnect");
+    expect(noticeActionLabel(lost, 4403)).toBeUndefined();
   });
 });

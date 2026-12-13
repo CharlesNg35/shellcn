@@ -273,6 +273,12 @@ func generateTitle(ctx context.Context, provider engine.Provider, model, convers
 
 	done := make(chan string, 1)
 	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				engine.LogPanic(nil, "ai title", r)
+				done <- ""
+			}
+		}()
 		done <- agent.GenerateTitle(titleCtx, provider, model, conversation)
 	}()
 

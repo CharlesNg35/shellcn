@@ -179,8 +179,10 @@ async function onActionDone(
     <header
       class="border-b border-surface-200 px-5 py-3 dark:border-surface-800"
     >
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <div class="flex min-w-0 flex-1 items-center gap-2">
+      <div class="flex items-center justify-between gap-3">
+        <div
+          class="flex min-w-[min(12rem,100%)] shrink-[1000] grow items-center gap-2"
+        >
           <h2
             class="truncate text-base font-semibold text-surface-900 dark:text-surface-0"
             :title="title"
@@ -196,7 +198,7 @@ async function onActionDone(
         </div>
         <ActionBar
           v-if="headerActions.length"
-          class="shrink-0"
+          fit
           :connection-id="connectionId"
           :actions="headerActions"
           :resource="resource"

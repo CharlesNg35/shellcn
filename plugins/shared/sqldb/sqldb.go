@@ -462,8 +462,8 @@ func DefaultRedactColumnPatterns() []string {
 		`(?i)api[_-]?key`,
 		`(?i)private[_-]?key`,
 		`(?i)credential`,
-		`(?i)^session$`,
-		`(?i)session[_-]?(id|key|token|data)$`,
+		`(?i)session$`,
+		`(?i)session[_-]?(id|key|token|data|hash)$`,
 		`(?i)sessid`,
 		`(?i)cookie`,
 	}

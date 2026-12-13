@@ -71,7 +71,8 @@ func (s *Server) InvokeStream(ctx context.Context, user models.User, connID, rou
 		WithAuditHook(func(ctx context.Context, result plugin.AuditResult, params map[string]string, err error) {
 			s.auditEventParams(ctx, res, models.AuditResult(result), params, err)
 		}).
-		WithProxyPrefix(connProxyPrefix(res.conn.ID))
+		WithProxyPrefix(connProxyPrefix(res.conn.ID)).
+		WithPermissionCheck(s.permissionCheck(res))
 	if err := rc.ValidateSchema(res.route.Input); err != nil {
 		s.auditEvent(auditCtx, res, models.AuditError, err)
 		return nil, err

@@ -242,7 +242,7 @@ func TestRedactRowsByColumnPattern(t *testing.T) {
 
 func TestDefaultRedactionMatchesSecretsNotSessionSettings(t *testing.T) {
 	patterns := DefaultRedactColumnPatterns()
-	for _, column := range []string{"session", "session_id", "sessionid", "session_key", "session_token", "session_data", "PHPSESSID", "auth_cookie"} {
+	for _, column := range []string{"session", "session_id", "sessionid", "session_key", "session_token", "session_data", "session_hash", "user_session", "auth_session", "sso_session", "admin_session", "browserSession", "oauth_session", "remember_session", "PHPSESSID", "auth_cookie"} {
 		if !RedactColumn(column, patterns) {
 			t.Errorf("%q is not redacted", column)
 		}

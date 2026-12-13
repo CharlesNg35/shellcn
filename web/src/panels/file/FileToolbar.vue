@@ -268,6 +268,8 @@ function onFilterEnter(): void {
         </template>
       </Button>
 
+      <slot />
+
       <div class="ml-auto flex flex-wrap items-center gap-2">
         <IconField :class="[searchFieldClass, 'w-44 @sm:w-56']">
           <InputIcon :class="[searchIconLeftClass, 'left-2.5']">

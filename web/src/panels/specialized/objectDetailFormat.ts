@@ -18,6 +18,7 @@ import {
   thresholdTextClass,
   type ThresholdLevel,
 } from "../streaming/metrics/units";
+import { listItems, listText } from "../shared/listValue";
 
 export function humanize(key: string): string {
   const spaced = key
@@ -74,6 +75,8 @@ export function formatValue(
   if (type === ColumnType.DateTime && typeof value === "string") {
     return new Date(value).toLocaleString();
   }
+  const items = type === ColumnType.List ? listItems(value) : null;
+  if (items) return listText(items);
   if (type === ColumnType.Json || typeof value === "object") {
     return JSON.stringify(value, null, 2);
   }

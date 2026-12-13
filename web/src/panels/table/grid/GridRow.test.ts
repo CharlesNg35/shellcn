@@ -15,7 +15,7 @@ function context(): GridContext {
     deleteBinding: fixed,
     detailBinding: fixed,
     menuBinding: fixed,
-    selectable: ref(false),
+    selectable: ref(true),
     showDelete: ref(false),
     showDetail: ref(false),
     showMenu: ref(true),
@@ -51,14 +51,14 @@ function context(): GridContext {
 const columns: ColumnSpec[] = [{ key: "name", label: "Name" }];
 const row: Row = { id: 1, name: "alpha" };
 
-function mountRow(lite: boolean) {
+function mountRow(lite: boolean, cols = columns, data = row) {
   return mount(
     defineComponent({
       components: { GridRow },
       props: { lite: Boolean },
       setup() {
         provideGrid(context());
-        return { row, columns };
+        return { row: data, columns: cols };
       },
       template: `<table><tbody><GridRow :row="row" rid="1" :position="2" :columns="columns" :selected="false" :menu-open="false" :editing-key="null" :lite="lite" /></tbody></table>`,
     }),
@@ -79,13 +79,32 @@ describe("GridRow", () => {
     const w = mountRow(true);
     expect(w.text()).toContain("alpha");
     expect(w.find(menu).exists()).toBe(false);
+    expect(w.find('input[type="checkbox"]').exists()).toBe(false);
     await w.setProps({ lite: false });
     expect(w.find(menu).exists()).toBe(true);
+    expect(w.find('input[type="checkbox"]').exists()).toBe(true);
   });
 
   it("keeps the buttons of a row already on screen when scrolling starts", async () => {
     const w = mountRow(false);
     await w.setProps({ lite: true });
     expect(w.find(menu).exists()).toBe(true);
+  });
+
+  it("shows a list column as chips, folding the rest into a +N chip", () => {
+    const roles: ColumnSpec[] = [
+      { key: "roles", label: "Roles", type: "list" },
+    ];
+    const w = mountRow(false, roles, {
+      id: 1,
+      roles: ["admin", "reader", "writer", "audit", "ops"],
+    });
+    expect(w.text()).toContain("admin");
+    expect(w.text()).toContain("writer");
+    expect(w.find("[aria-hidden='true']").text()).toBe("+2");
+    expect(w.find(".sr-only").text()).toBe("2 more: audit, ops");
+    expect(w.find("[data-list-chips]").attributes("title")).toBe(
+      "admin, reader, writer, audit, ops",
+    );
   });
 });

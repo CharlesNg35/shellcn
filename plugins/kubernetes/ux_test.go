@@ -636,3 +636,28 @@ func TestSecretEditorSendsAVersionNotTheLoadedValue(t *testing.T) {
 	}
 	t.Fatal("kubernetes.secret.edit not declared")
 }
+
+func TestCreateActionsNameOneObjectOfTheirKind(t *testing.T) {
+	want := map[string]string{
+		"pod":           "Create Pod",
+		"ingress":       "Create Ingress",
+		"ingressclass":  "Create Ingress Class",
+		"networkpolicy": "Create Network Policy",
+		"endpoints":     "Create Endpoints",
+		"configmap":     "Create Config Map",
+		"storageclass":  "Create Storage Class",
+	}
+	for _, k := range kinds {
+		label, ok := want[k.name]
+		if !ok {
+			continue
+		}
+		if got := createAction(k).Label; got != label {
+			t.Errorf("%s: create label = %q, want %q", k.name, got, label)
+		}
+		delete(want, k.name)
+	}
+	for name := range want {
+		t.Errorf("kind %q not found", name)
+	}
+}

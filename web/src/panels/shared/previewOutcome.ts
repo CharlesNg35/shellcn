@@ -21,6 +21,15 @@ function asOutcome(raw: unknown): PreviewOutcome {
   };
 }
 
+// isOutcome tells a per-item report ({ok, done, skipped}) from any other
+// action result, so an action that partly succeeds is never shown as a plain
+// success, whether or not it was previewed.
+export function isOutcome(raw: unknown): boolean {
+  if (!raw || typeof raw !== "object") return false;
+  const o = raw as Record<string, unknown>;
+  return typeof o.ok === "boolean" && Array.isArray(o.done);
+}
+
 // previewOutcome words a previewed action's per-item report: "Prune unused:
 // 2 volumes deleted", or "Prune unused: 1 deleted, 1 skipped: now in use".
 export function previewOutcome(

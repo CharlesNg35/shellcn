@@ -39,8 +39,14 @@ func TLSVerified() *plugin.Condition {
 
 // TLSModeSelect is the required TLS mode select, disabled by default.
 func TLSModeSelect() plugin.Field {
+	return TLSModeSelectDefault(plugin.TLSDisable)
+}
+
+// TLSModeSelectDefault is TLSModeSelect defaulting to mode, for a service
+// reached only over TLS (verify-full for a hosted API).
+func TLSModeSelectDefault(mode string) plugin.Field {
 	return plugin.Field{
-		Key: TLSMode, Label: "TLS mode", Type: plugin.FieldSelect, Required: true, Default: plugin.TLSDisable,
+		Key: TLSMode, Label: "TLS mode", Type: plugin.FieldSelect, Required: true, Default: mode,
 		Options: []plugin.Option{
 			{Label: "Disable", Value: plugin.TLSDisable},
 			{Label: "Require encryption", Value: plugin.TLSRequire},
@@ -71,7 +77,13 @@ func ClientCertificateField(key, protocol string) plugin.Field {
 // TLSGroup is the "TLS" group: mode, CA certificate and, unless
 // clientCertKey is blank, the client certificate picker.
 func TLSGroup(clientCertKey, protocol string) plugin.Group {
-	group := plugin.Group{Name: "TLS", Fields: []plugin.Field{TLSModeSelect(), CACertificateField()}}
+	return TLSGroupDefault(clientCertKey, protocol, plugin.TLSDisable)
+}
+
+// TLSGroupDefault is TLSGroup with the mode defaulting to mode; read it back
+// with TLSSettingsDefault and the same mode.
+func TLSGroupDefault(clientCertKey, protocol, mode string) plugin.Group {
+	group := plugin.Group{Name: "TLS", Fields: []plugin.Field{TLSModeSelectDefault(mode), CACertificateField()}}
 	if clientCertKey != "" {
 		group.Fields = append(group.Fields, ClientCertificateField(clientCertKey, protocol))
 	}
@@ -81,8 +93,15 @@ func TLSGroup(clientCertKey, protocol string) plugin.Group {
 // TLSSettings reads the fields of TLSGroup back; the client certificate is
 // resolved by the caller from its credential.
 func TLSSettings(cfg plugin.ConnectConfig, host, clientCertificate string) plugin.TLSSettings {
+	return TLSSettingsDefault(cfg, host, clientCertificate, plugin.TLSDisable)
+}
+
+// TLSSettingsDefault is TLSSettings reading an unset mode as mode, the
+// default TLSGroupDefault declared, so a connection saved before the field
+// existed gets the same mode as a new one.
+func TLSSettingsDefault(cfg plugin.ConnectConfig, host, clientCertificate, mode string) plugin.TLSSettings {
 	return plugin.TLSSettings{
-		Mode: cfg.StringOr(TLSMode, plugin.TLSDisable), Host: host,
+		Mode: cfg.StringOr(TLSMode, mode), Host: host,
 		CACertificate: cfg.String(CACertificate), ClientCertificate: clientCertificate,
 	}
 }

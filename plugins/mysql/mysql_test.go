@@ -228,6 +228,24 @@ func TestRoutineIDRoundTrip(t *testing.T) {
 	if _, _, _, err := parseRoutineID("FUNCTION"); err == nil {
 		t.Fatal("accepted non-unique routine id")
 	}
+	if _, _, _, err := parseRoutineID("app:TRIGGER:x"); err == nil {
+		t.Fatal("accepted an unknown routine type")
+	}
+	tricky := routineID("x:FUNCTION:y", "procedure", "a:PROCEDURE:b c%")
+	database, routineType, routine, err = parseRoutineID(tricky)
+	if err != nil || database != "x:FUNCTION:y" || routineType != "PROCEDURE" || routine != "a:PROCEDURE:b c%" {
+		t.Fatalf("names holding a type marker must round-trip: %q -> %q %q %q %v", tricky, database, routineType, routine, err)
+	}
+}
+
+func TestRoutineIDKeepsNamesContainingColons(t *testing.T) {
+	database, routineType, routine, err := parseRoutineID(routineID("tenant:eu", "function", "price:net"))
+	if err != nil {
+		t.Fatalf("parse routine id: %v", err)
+	}
+	if database != "tenant:eu" || routineType != "FUNCTION" || routine != "price:net" {
+		t.Fatalf("unexpected routine identity: %q %q %q", database, routineType, routine)
+	}
 }
 
 func TestRedactRowsMasksConfiguredColumns(t *testing.T) {

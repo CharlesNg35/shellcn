@@ -38,6 +38,9 @@ import (
 type Deps struct {
 	// MaxUploadBytes overrides the per-request upload cap (plugin.MaxUploadBytes).
 	MaxUploadBytes int64
+	// LiveRecheckInterval overrides how often an open stream re-checks its
+	// user's access (default one minute).
+	LiveRecheckInterval time.Duration
 
 	Plugins    *pluginregistry.Registry
 	Store      *store.Store
@@ -121,6 +124,9 @@ type Server struct {
 	aiTurns      *aiTurnRegistry
 	health       sync.Map
 	shuttingDown atomic.Bool
+	live         liveStreams
+	// settingsGen counts, per connection, the saves that reset its sessions.
+	settingsGen sync.Map
 }
 
 // BeginShutdown marks the server as going away, so streams that end while the

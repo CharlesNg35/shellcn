@@ -6,6 +6,7 @@ import { createLiveConnection, type LiveProtocol } from "../connections";
 import { a11yViolations } from "../a11y";
 import { openConnection } from "../fixtures";
 import { live } from "../env";
+import { fast3g, slow3g, throttle } from "../network";
 import { expect, expectPaintedCanvas, main, test } from "../smoke";
 import {
   clickRemote,
@@ -223,7 +224,7 @@ test("desktop: the full-screen toolbar hides, reveals at the top edge and can be
   await expect(dock).toBeInViewport();
 });
 
-test("desktop: the toolbar reads clearly in the light and dark themes", async ({
+test("desktop: the toolbar and its keyboard help read clearly in the light and dark themes", async ({
   page,
 }) => {
   test.setTimeout(120_000);
@@ -235,6 +236,18 @@ test("desktop: the toolbar reads clearly in the light and dark themes", async ({
       a11yViolations(page, { include: '[role="toolbar"]' }),
     ).resolves.toEqual([]);
     await shot(page, `vnc-toolbar-${theme}`);
+
+    await toolbar(page).getByRole("button", { name: "Keyboard help" }).click();
+    const help = page.locator('[data-pc-name="popover"]').filter({
+      hasText: "While the desktop has focus",
+    });
+    await expect(help).toBeVisible();
+    await expect(
+      a11yViolations(page, { include: '[data-pc-name="popover"]' }),
+    ).resolves.toEqual([]);
+    await shot(page, `vnc-keyboard-help-${theme}`);
+    await page.keyboard.press("Escape");
+    await expect(help).toBeHidden();
   }
   await page.evaluate(() => localStorage.removeItem("shellcn.theme"));
 });
@@ -265,4 +278,34 @@ test("rdp: Caps Lock stays on across a resize logon on FreeRDP too", async ({
   await page.keyboard.press("Enter");
   await expectTargetExists("rdp-nla", "/tmp/live-caps-Q");
   await shot(page, "rdp-nla-caps-after-resize");
+});
+
+test("vnc: the desktop connects on a 3G link and takes input on a slow one", async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  const conn = await createLiveConnection(page, "vnc");
+  await page.goto("/");
+  let restore = await throttle(page, fast3g);
+  try {
+    await openConnection(page, conn.name);
+    await expectPaintedCanvas(page);
+    await expect(status(page)).toHaveText("Connected", { timeout: 60_000 });
+    await restore();
+    restore = await throttle(page, slow3g);
+    const file = `/tmp/live-slow-3g-${Date.now()}`;
+    await clickRemote(page, 300, 200);
+    await viewport(page).focus();
+    await page.keyboard.type(`touch ${file}`);
+    await page.keyboard.press("Enter");
+    await expect
+      .poll(() => onTarget("vnc", `test -e ${file} && echo yes || echo no`), {
+        timeout: 60_000,
+        message: "the command typed over slow 3G reached the remote",
+      })
+      .toBe("yes");
+    await shot(page, "vnc-slow-3g");
+  } finally {
+    await restore();
+  }
 });

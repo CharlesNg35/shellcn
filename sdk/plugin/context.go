@@ -3,6 +3,7 @@ package plugin
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"mime/multipart"
@@ -115,6 +116,7 @@ type RequestContext struct {
 	Session  Session
 	Storage  Storage
 	audit    AuditHook
+	permit   PermissionCheck
 	detailMu sync.Mutex
 	detail   map[string]string
 	// sealed is set once the gateway has read the detail, after the handler
@@ -131,6 +133,34 @@ type RequestContext struct {
 	formInput map[string]any
 
 	proxyPrefix string
+}
+
+// PermissionCheck reports whether the request's user may perform permission at
+// risk on the request's connection, applying the same policy as a route.
+type PermissionCheck func(ctx context.Context, permission string, risk RiskLevel) error
+
+// WithPermissionCheck attaches the core's policy check for Require.
+func (rc *RequestContext) WithPermissionCheck(check PermissionCheck) *RequestContext {
+	rc.permit = check
+	return rc
+}
+
+// Require checks a permission beyond the route's own, for a handler that
+// performs several kinds of operation in one request (an import that adds,
+// renames and deletes). It fails closed: without the core's check attached it
+// refuses. The core checks at no less than the route's own risk. The error
+// wraps ErrForbidden.
+func (rc *RequestContext) Require(permission string, risk RiskLevel) error {
+	if rc.permit == nil {
+		return fmt.Errorf("%w: %s is not available here", ErrForbidden, permission)
+	}
+	if err := rc.permit(rc.Ctx, permission, risk); err != nil {
+		if errors.Is(err, ErrForbidden) {
+			return err
+		}
+		return fmt.Errorf("%w: %v", ErrForbidden, err)
+	}
+	return nil
 }
 
 // WithStorage attaches the platform storage surface to a request context.
@@ -269,7 +299,9 @@ func (rc *RequestContext) Param(name string) string {
 
 // ParamOrQuery reads a route value from the path param name or, when the
 // route template does not declare it, the "p.<name>" query value generic
-// panels send.
+// panels send. The value is kept verbatim: an object name may begin or end
+// with a space, and a trimmed name would act on a different object. Trim at
+// the call site for free text.
 func (rc *RequestContext) ParamOrQuery(name string) string {
 	if v := rc.Param(name); v != "" {
 		return v

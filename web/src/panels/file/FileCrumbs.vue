@@ -3,9 +3,11 @@ import { computed, nextTick, ref } from "vue";
 import Button from "primevue/button";
 import InputText from "primevue/inputtext";
 import AppIcon from "@/components/AppIcon.vue";
+import { isMac, shortcutKeys } from "@/composables/keymap";
 
 const props = defineProps<{ path: string; rootLabel?: string }>();
 const emit = defineEmits<{ navigate: [path: string] }>();
+const editPathKey = shortcutKeys().location.replace(" ", isMac ? "" : "+");
 
 const crumbs = computed(() => {
   const parts = props.path.split("/").filter(Boolean);
@@ -125,9 +127,9 @@ defineExpose({ edit });
       severity="secondary"
       size="small"
       class="shrink-0"
-      title="Edit path (Ctrl+L)"
+      :title="`Edit path (${editPathKey})`"
       aria-label="Edit path"
-      aria-keyshortcuts="Control+L"
+      :aria-keyshortcuts="isMac ? 'Meta+L' : 'Control+L'"
       @click="edit"
     >
       <template #icon>

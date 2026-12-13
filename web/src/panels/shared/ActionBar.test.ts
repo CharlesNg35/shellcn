@@ -551,6 +551,35 @@ describe("ActionBar", () => {
     w.unmount();
   });
 
+  it("moves what does not fit its room into the More menu when fitting", async () => {
+    const three: Action[] = ["One", "Two", "Three"].map((label) => ({
+      id: label,
+      label,
+      routeId: `r.${label}`,
+      risk: RiskLevel.Safe,
+      requiresConfirm: false,
+    }));
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+      width: 80,
+    } as DOMRect);
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(40);
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(180);
+    const w = mount(ActionBar, {
+      attachTo: document.body,
+      props: { connectionId: "c1", actions: three, fit: true },
+    });
+    await flushPromises();
+
+    expect(bodyButton("One")).toBeTruthy();
+    expect(bodyButton("Two")).toBeUndefined();
+    expect(
+      document.body.querySelector('[aria-label="More actions"]'),
+    ).toBeTruthy();
+    expect((w.element as HTMLElement).style.flex).toBe("0 1 257px");
+    w.unmount();
+    vi.restoreAllMocks();
+  });
+
   it("honors a tighter inline action limit", () => {
     const actions: Action[] = [
       {
@@ -1465,6 +1494,57 @@ describe("ActionBar privileged confirmation", () => {
       severity: "warn",
       summary: "Prune unused: 1 deleted, 1 skipped: now in use",
     });
+    w.unmount();
+  });
+
+  it("reports an action that partly succeeded as a warning with the skipped items, not as a success", async () => {
+    installFetch(() => ({
+      body: {
+        ok: false,
+        done: ["cn=a,dc=x"],
+        skipped: [
+          {
+            id: "cn=b,dc=x",
+            name: "cn=b,dc=x",
+            reason: "line 4: No such object.",
+          },
+          {
+            id: "cn=c,dc=x",
+            name: "cn=c,dc=x",
+            reason: "not applied: an earlier record failed",
+          },
+        ],
+      },
+    }));
+    const toasts: Record<string, unknown>[] = [];
+    const onAdd = (m: unknown) => toasts.push(m as Record<string, unknown>);
+    ToastEventBus.on("add", onAdd);
+    const importAction: Action = {
+      id: "import",
+      label: "Import LDIF",
+      routeId: "res.import",
+      method: "POST",
+      risk: RiskLevel.Write,
+      requiresConfirm: false,
+      noun: { one: "record", other: "records" },
+    };
+    const w = mount(ActionBar, {
+      attachTo: document.body,
+      props: { connectionId: "c1", actions: [importAction] },
+    });
+    await w.find("button").trigger("click");
+    await flushPromises();
+    ToastEventBus.off("add", onAdd);
+    expect(toasts.at(-1)).toMatchObject({
+      severity: "warn",
+      summary: "Import LDIF: 1 done, 2 skipped",
+    });
+    expect(String(toasts.at(-1)!.detail)).toContain(
+      "cn=b,dc=x: line 4: No such object.",
+    );
+    expect(toasts.some((t) => String(t.summary).includes("succeeded"))).toBe(
+      false,
+    );
     w.unmount();
   });
 

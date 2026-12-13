@@ -4,9 +4,11 @@ import type { Page } from "@playwright/test";
 import { docker, targetContainer } from "../docker";
 import { uniqueName } from "../fixtures";
 import { heapUsedAfterGC } from "../lifecycle-helpers";
-import { startPerf, startProfile } from "../perf";
+import { perfSpec, startPerf, startProfile } from "../perf";
 import { expect, main, test } from "../smoke";
 import { keepPreviewOpen, openFolder } from "./browser";
+
+perfSpec();
 
 test.beforeEach(({ page }) => keepPreviewOpen(page));
 

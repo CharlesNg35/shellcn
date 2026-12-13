@@ -41,6 +41,10 @@ type kind struct {
 	subgroup    string         // optional nested sub-group within the category
 	listCap     int64          // ceiling per list call (0 = defaultListCap)
 	recentFirst bool           // sort the fetched rows newest-first
+	controls    []plugin.TableControl
+	// selectors maps a control's param to the field it selects on, so the
+	// apiserver filters the list and its watch alike.
+	selectors map[string]fieldFilter
 }
 
 // defaultListCap is the most objects one list call may pull when a kind declares
@@ -383,12 +387,14 @@ var kinds = []kind{
 	{
 		name: "event", title: "Events", category: "cluster", icon: "bell", namespaced: true,
 		gvr:         schema.GroupVersionResource{Version: "v1", Resource: "events"},
-		columns:     []plugin.Column{col("type", "Type", statusBadge(eventSeverities)), col("reason", "Reason"), col("object", "Object"), col("message", "Message", notSort), col("count", "Count", num), ageCol()},
+		columns:     []plugin.Column{col("type", "Type", statusBadge(eventSeverities)), col("reason", "Reason"), col("object", "Object"), nsCol(), col("message", "Message", notSort), col("count", "Count", num), ageCol()},
 		extra:       eventRow,
 		noCreate:    true,
 		noDelete:    true,
 		listCap:     500,
 		recentFirst: true,
+		controls:    []plugin.TableControl{{Param: "type", Label: "Warnings only", On: "Warning"}},
+		selectors:   map[string]fieldFilter{"type": {Field: "type", Values: []string{"Warning"}}},
 	},
 	{
 		// "Definitions" under Custom Resources: the CRDs themselves.

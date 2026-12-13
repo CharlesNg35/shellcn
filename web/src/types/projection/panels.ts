@@ -58,6 +58,7 @@ export const ColumnType = {
   Bool: "bool",
   Json: "json",
   Icon: "icon",
+  List: "list",
 } as const;
 export type ColumnType = (typeof ColumnType)[keyof typeof ColumnType];
 
@@ -409,6 +410,9 @@ export interface TerminalPanelConfig {
   // The stream may ask for confirmations through a dialog (an OSC frame).
   confirm?: boolean;
   snippets?: TerminalSnippetsConfig;
+  // "posix": every session is a POSIX shell, so text may be typed into it
+  // when it starts.
+  shell?: "posix";
 }
 
 export interface KVPanelConfig {

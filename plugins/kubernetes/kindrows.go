@@ -301,11 +301,10 @@ func cutNodeRole(label string) (string, bool) {
 }
 
 func eventRow(o obj) Row {
-	involved := str(o, "involvedObject", "kind") + "/" + str(o, "involvedObject", "name")
 	return Row{
 		"type":    str(o, "type"),
 		"reason":  str(o, "reason"),
-		"object":  involved,
+		"object":  str(o, "involvedObject", "kind") + "/" + str(o, "involvedObject", "name"),
 		"message": str(o, "message"),
 		"count":   i64(o, "count"),
 	}

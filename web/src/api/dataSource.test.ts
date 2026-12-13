@@ -463,6 +463,48 @@ describe("dataSource resolver", () => {
     stop();
   });
 
+  it("backs off reconnects during an outage and resets once a socket opens", async () => {
+    vi.useFakeTimers();
+    installFetch(() => ({ body: { ticket: "t1" } }));
+    const sockets: FakeSocket[] = [];
+    const stop = watch(
+      "conn",
+      { routeId: "docker.container.watch" },
+      {},
+      () => undefined,
+      {
+        socketFactory: (url) => {
+          const s = new FakeSocket(url);
+          sockets.push(s);
+          return s;
+        },
+        reconnectMs: 100,
+        maxReconnectMs: 400,
+      },
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sockets).toHaveLength(1);
+
+    const failAndWait = async (ms: number) => {
+      sockets.at(-1)!.emit("close");
+      const before = sockets.length;
+      await vi.advanceTimersByTimeAsync(ms - 1);
+      expect(sockets).toHaveLength(before);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(sockets).toHaveLength(before + 1);
+    };
+    await failAndWait(100);
+    await failAndWait(200);
+    await failAndWait(400);
+    await failAndWait(400);
+
+    sockets.at(-1)!.emit("open");
+    await failAndWait(100);
+
+    stop();
+    vi.useRealTimers();
+  });
+
   it("ignores a replaced socket's late close so no orphan socket opens", async () => {
     vi.useFakeTimers();
     installFetch(() => ({ body: { ticket: "t1" } }));

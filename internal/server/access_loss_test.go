@@ -1,0 +1,284 @@
+package server_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+
+	"github.com/charlesng35/shellcn/internal/auth"
+	"github.com/charlesng35/shellcn/internal/models"
+	"github.com/charlesng35/shellcn/internal/server"
+	"github.com/charlesng35/shellcn/internal/session"
+	"github.com/charlesng35/shellcn/internal/store"
+)
+
+// liveSink is a stream that stays up until one side closes it; a single reader
+// reports how the server closed it. (A read that times out would itself close
+// the socket, so the tests never poll it with a deadline.)
+type liveSink struct {
+	closed chan websocket.StatusCode
+}
+
+func openSink(t *testing.T, h *harness, user, connID string) *liveSink {
+	t.Helper()
+	tok := h.mintTicket(t, user, connID, "tester.sink", nil)
+	c, err := h.dialWS(t, user, "/api/connections/"+connID+"/x/tester.sink?ticket="+tok)
+	if err != nil {
+		t.Fatalf("open as %s: %v", user, err)
+	}
+	t.Cleanup(func() { _ = c.CloseNow() })
+	s := &liveSink{closed: make(chan websocket.StatusCode, 1)}
+	go func() {
+		for {
+			if _, _, err := c.Read(context.Background()); err != nil {
+				s.closed <- websocket.CloseStatus(err)
+				return
+			}
+		}
+	}()
+	return s
+}
+
+// endsWithin waits up to d for the server to close the stream and returns
+// its close status, or -1 if it is still open.
+func endsWithin(s *liveSink, d time.Duration) websocket.StatusCode {
+	select {
+	case code := <-s.closed:
+		s.closed <- code
+		return code
+	case <-time.After(d):
+		return -1
+	}
+}
+
+func expectAccessEnded(t *testing.T, s *liveSink, what string) {
+	t.Helper()
+	if code := endsWithin(s, 3*time.Second); code != 4403 {
+		t.Fatalf("%s: close status %d, want 4403, final (access ended)", what, code)
+	}
+}
+
+func expectStillOpen(t *testing.T, s *liveSink, what string) {
+	t.Helper()
+	if code := endsWithin(s, 300*time.Millisecond); code != -1 {
+		t.Fatalf("%s ended (status %d)", what, code)
+	}
+}
+
+func grantView(t *testing.T, h *harness, connID, subject string) string {
+	t.Helper()
+	r := h.do(t, http.MethodPost, "/api/connections/"+connID+"/grants", "op", strings.NewReader(`{"subjectId":"`+subject+`","access":"view"}`))
+	if r.Status != http.StatusCreated {
+		t.Fatalf("grant: %d %s", r.Status, r.Body)
+	}
+	return createConnID(t, r)
+}
+
+func TestLosingAccessEndsTheUsersLiveStreams(t *testing.T) {
+	t.Run("grant revoked", func(t *testing.T) {
+		h := newHarness(t)
+		id := grantView(t, h, "c-op", "viewer")
+		c := openSink(t, h, "viewer", "c-op")
+		owner := openSink(t, h, "op", "c-op")
+		if r := h.do(t, http.MethodDelete, "/api/connections/c-op/grants/"+id, "op", nil); r.Status != http.StatusOK {
+			t.Fatalf("revoke: %d %s", r.Status, r.Body)
+		}
+		expectAccessEnded(t, c, "the grantee's stream after the revoke")
+		expectStillOpen(t, owner, "the owner's stream")
+		if _, ok := h.pluginSessions.Status(session.Key{ConnectionID: "c-op", ActorScope: "viewer"}); ok {
+			t.Fatal("the grantee's upstream session outlived the revoked grant")
+		}
+		if _, ok := h.pluginSessions.Status(session.Key{ConnectionID: "c-op", ActorScope: "op"}); !ok {
+			t.Fatal("the owner's upstream session was closed")
+		}
+		waitUntil(t, 3*time.Second, func() bool { return deniedRows(t, h, "viewer", "tester.sink") == 1 })
+		if n := deniedRows(t, h, "viewer", "tester.sink"); n != 1 {
+			t.Fatalf("denied audit rows for the ended stream = %d, want 1", n)
+		}
+	})
+	t.Run("account deactivated", func(t *testing.T) {
+		h := newHarness(t)
+		grantView(t, h, "c-op", "op2")
+		c := openSink(t, h, "op2", "c-op")
+		other := openSink(t, h, "op", "c-op")
+		if r := h.do(t, http.MethodPost, "/api/admin/users/op2/deactivate", "admin", nil); r.Status != http.StatusOK {
+			t.Fatalf("deactivate: %d %s", r.Status, r.Body)
+		}
+		expectAccessEnded(t, c, "a deactivated user's stream")
+		expectStillOpen(t, other, "another user's stream")
+		if _, ok := h.pluginSessions.Status(session.Key{ConnectionID: "c-op", ActorScope: "op2"}); ok {
+			t.Fatal("a deactivated user's upstream session stayed open")
+		}
+	})
+	t.Run("sign-out ends only that browser session's streams", func(t *testing.T) {
+		h := newHarness(t)
+		signedOut := openSink(t, h, "op", "c-op")
+		first := h.sessions["op"]
+		h.sessions["op"] = h.sessionMgr.Create("op")
+		otherDevice := openSink(t, h, "op", "c-op")
+		h.sessions["op"] = first
+		if r := h.do(t, http.MethodPost, "/api/auth/logout", "op", nil); r.Status != http.StatusOK {
+			t.Fatalf("logout: %d %s", r.Status, r.Body)
+		}
+		expectAccessEnded(t, signedOut, "a stream of the signed-out browser session")
+		expectStillOpen(t, otherDevice, "the same user's stream on another device")
+	})
+	t.Run("an unrelated change ends nothing", func(t *testing.T) {
+		h := newHarness(t)
+		grantView(t, h, "c-op", "viewer")
+		c := openSink(t, h, "viewer", "c-op")
+		id := grantView(t, h, "c-op", "op2")
+		if r := h.do(t, http.MethodDelete, "/api/connections/c-op/grants/"+id, "op", nil); r.Status != http.StatusOK {
+			t.Fatalf("revoke: %d %s", r.Status, r.Body)
+		}
+		expectStillOpen(t, c, "a grantee whose own grant stands")
+	})
+}
+
+func deniedRows(t *testing.T, h *harness, user, event string) int {
+	t.Helper()
+	resp := h.do(t, http.MethodGet, "/api/admin/users/"+user+"/audit?event="+event, "admin", nil)
+	var page struct {
+		Items []struct {
+			Result string `json:"result"`
+		} `json:"items"`
+	}
+	_ = json.Unmarshal(resp.Body, &page)
+	n := 0
+	for _, it := range page.Items {
+		if it.Result == "denied" {
+			n++
+		}
+	}
+	return n
+}
+
+// An access change this instance never saw (another instance, a direct store
+// edit) still ends the stream at its next periodic check.
+func TestAStreamRechecksItsAccessPeriodically(t *testing.T) {
+	h := newHarness(t, func(d *server.Deps) { d.LiveRecheckInterval = 50 * time.Millisecond })
+	grantView(t, h, "c-op", "viewer")
+	c := openSink(t, h, "viewer", "c-op")
+	owner := openSink(t, h, "op", "c-op")
+	g, err := h.store.Grants.Get(context.Background(), "c-op", "viewer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.store.Grants.Delete(context.Background(), g.ID); err != nil {
+		t.Fatal(err)
+	}
+	expectAccessEnded(t, c, "a stream whose grant was removed elsewhere")
+	expectStillOpen(t, owner, "the owner's stream")
+}
+
+// A password change is how a user evicts someone holding a copy of their
+// cookie: every older browser session is refused from then on, and so must be
+// every stream such a session opened. The changing browser's new session keeps
+// working.
+func TestAPasswordChangeEndsTheStreamsOfOlderSessions(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	hash, _ := auth.HashPassword("old-secret")
+	if err := h.store.Users.Create(ctx, &models.User{ID: "pw-op", Username: "pwop", Roles: []models.Role{models.RoleOperator}}, hash); err != nil {
+		t.Fatal(err)
+	}
+	_ = h.store.Connections.Create(ctx, &models.Connection{ID: "c-pw", Name: "pw", Protocol: "tester", OwnerID: "pw-op", Transport: "direct"})
+
+	mine := h.sessionMgr.Create("pw-op")
+	h.sessions["pw-op"] = h.sessionMgr.Create("pw-op")
+	stolen := openSink(t, h, "pw-op", "c-pw")
+
+	h.sessions["pw-op"] = mine
+	r := h.do(t, http.MethodPost, "/api/auth/me/password", "pw-op",
+		strings.NewReader(`{"currentPassword":"old-secret","newPassword":"new-secret-123"}`))
+	if r.Status != http.StatusOK {
+		t.Fatalf("change password: %d %s", r.Status, r.Body)
+	}
+	expectAccessEnded(t, stolen, "a stream of a session the password change invalidated")
+
+	updated, _ := h.store.Users.GetByID(ctx, "pw-op")
+	h.sessions["pw-op"] = h.sessionMgr.Create("pw-op", updated.SessionVersion)
+	fresh := openSink(t, h, "pw-op", "c-pw")
+	expectStillOpen(t, fresh, "a stream of the session the change issued")
+}
+
+func TestDeletingAConnectionEndsItsStreamsWithTheAccessVerdict(t *testing.T) {
+	h := newHarness(t)
+	grantView(t, h, "c-op", "viewer")
+	grantee := openSink(t, h, "viewer", "c-op")
+	owner := openSink(t, h, "op", "c-op")
+	if r := h.do(t, http.MethodDelete, "/api/connections/c-op", "op", nil); r.Status != http.StatusOK {
+		t.Fatalf("delete: %d %s", r.Status, r.Body)
+	}
+	expectAccessEnded(t, grantee, "the grantee's stream on a deleted connection")
+	expectAccessEnded(t, owner, "the owner's stream on a deleted connection")
+	waitUntil(t, 3*time.Second, func() bool { return deniedRows(t, h, "op", "tester.sink") == 1 })
+	if n := deniedRows(t, h, "op", "tester.sink"); n != 1 {
+		t.Fatalf("denied audit rows for the owner's ended stream = %d, want 1", n)
+	}
+}
+
+// flakyUsers fails the lookups of one user while down is set, as a database
+// failover would, and leaves the requests of everyone else working.
+type flakyUsers struct {
+	store.UserStore
+	id   string
+	down atomic.Bool
+}
+
+func (f *flakyUsers) GetByID(ctx context.Context, id string) (models.User, error) {
+	if f.down.Load() && id == f.id {
+		return models.User{}, errors.New("database is failing over")
+	}
+	return f.UserStore.GetByID(ctx, id)
+}
+
+func TestTheStoreFailingKeepsStreamsBrieflyThenEndsThem(t *testing.T) {
+	const every = 100 * time.Millisecond
+	var users *flakyUsers
+	h := newHarness(t, func(d *server.Deps) {
+		d.LiveRecheckInterval = every
+		users = &flakyUsers{UserStore: d.Store.Users, id: "op"}
+		d.Store.Users = users
+	})
+	c := openSink(t, h, "op", "c-op")
+	time.Sleep(every / 2)
+	users.down.Store(true)
+	expectStillOpen(t, c, "a stream during a short store outage")
+	start := time.Now()
+	expectAccessEnded(t, c, "a stream whose access could not be verified for five checks")
+	if waited := time.Since(start); waited > 2*time.Second {
+		t.Fatalf("ended %v after the outage began, want about five checks", waited)
+	}
+	users.down.Store(false)
+	waitUntil(t, 3*time.Second, func() bool { return deniedRows(t, h, "op", "tester.sink") == 1 })
+	if n := deniedRows(t, h, "op", "tester.sink"); n != 1 {
+		t.Fatalf("denied audit rows = %d, want exactly one", n)
+	}
+}
+
+// An admin action has just changed who may use what, so a check it triggers
+// fails closed when the store cannot answer.
+func TestATriggeredCheckFailsClosedWhenTheStoreCannotAnswer(t *testing.T) {
+	var users *flakyUsers
+	h := newHarness(t, func(d *server.Deps) {
+		users = &flakyUsers{UserStore: d.Store.Users, id: "viewer"}
+		d.Store.Users = users
+	})
+	id := grantView(t, h, "c-op", "viewer")
+	c := openSink(t, h, "viewer", "c-op")
+	expectStillOpen(t, c, "the grantee's stream before the revoke")
+	users.down.Store(true)
+	defer users.down.Store(false)
+	if r := h.do(t, http.MethodDelete, "/api/connections/c-op/grants/"+id, "op", nil); r.Status != http.StatusOK {
+		t.Fatalf("revoke: %d %s", r.Status, r.Body)
+	}
+	expectAccessEnded(t, c, "a revoked grantee's stream while the store fails")
+}

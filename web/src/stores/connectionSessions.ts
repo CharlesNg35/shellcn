@@ -2,6 +2,7 @@ import { defineStore } from "pinia";
 import { API_BASE, getCsrfToken } from "../api/client";
 import {
   closeConnectionSession,
+  connectionSessionStatus,
   keepaliveConnectionSession,
   type ConnectionSession,
 } from "../api/connectionSession";
@@ -216,6 +217,25 @@ export const useConnectionSessionsStore = defineStore(
       stop();
       inFlight.clear();
     }
+
+    // A stream ended for lost access may mean the user lost the connection.
+    // The server's answer for the connection's session decides what the page
+    // shows: a gone connection is forgotten through the API client's gone
+    // signal, a closed session shows as disconnected.
+    async function recheckAfterAccessLoss(key: string): Promise<void> {
+      const connectionId = key.slice(0, key.indexOf(":"));
+      if (!connectionId || !ws.isConnected(connectionId)) return;
+      try {
+        applyBackendSession(
+          connectionId,
+          await connectionSessionStatus(connectionId),
+        );
+      } catch {
+        // A gone connection is handled by the gone signal; anything else
+        // leaves the page as it is until the next heartbeat.
+      }
+    }
+    streams.onAccessLoss((key) => void recheckAfterAccessLoss(key));
 
     registerSessionCleanup("connectionSessions", reset);
 

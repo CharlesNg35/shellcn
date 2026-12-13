@@ -14,7 +14,7 @@ func clusterShellAction() plugin.Action {
 		ID: "kubernetes.cluster.shell", Label: "Cluster Shell", Icon: plugin.Lucide("terminal"),
 		RouteID: "kubernetes.cluster.shell", Open: plugin.OpenDock, Panel: plugin.PanelTerminal,
 		Params:      map[string]string{"tty": "true", "cols": "80", "rows": "24"},
-		Config:      plugin.TerminalConfig{Zoom: true, Search: true},
+		Config:      plugin.TerminalConfig{Zoom: true, Search: true, Shell: plugin.TerminalShellPOSIX},
 		Confirm:     true,
 		ConfirmText: "Open a cluster shell with elevated in-cluster permissions?",
 	}

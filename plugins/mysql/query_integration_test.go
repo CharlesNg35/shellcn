@@ -110,7 +110,15 @@ INSERT INTO %[1]s VALUES
 
 	t.Run("rows come from the result set, not the first keyword", func(t *testing.T) {
 		editor := openEditor(ctx, t, s, "")
-		for _, q := range []string{"(SELECT 7)", "/* c */ SELECT 7", "TABLE " + table} {
+		queries := []string{"(SELECT 7)", "/* c */ SELECT 7"}
+		var version string
+		if err := s.db.QueryRowContext(ctx, "SELECT VERSION()").Scan(&version); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(strings.ToLower(version), "mariadb") {
+			queries = append(queries, "TABLE "+table) // MySQL 8.0.19+ only
+		}
+		for _, q := range queries {
 			if frame := mustRun(t, editor, q); len(frame["rows"].([]any)) == 0 {
 				t.Fatalf("%q returned no rows: %#v", q, frame)
 			}
@@ -134,7 +142,17 @@ INSERT INTO %[1]s VALUES
 		if row[2] != nil {
 			t.Errorf("NULL tinyint = %#v", row[2])
 		}
-		if doc := row[4].(map[string]any); fmt.Sprint(doc["n"]) == "" {
+		// MariaDB's JSON is LONGTEXT, so it arrives as text.
+		switch doc := row[4].(type) {
+		case map[string]any:
+			if fmt.Sprint(doc["n"]) == "" {
+				t.Errorf("json = %#v", row[4])
+			}
+		case string:
+			if !strings.Contains(doc, "9007199254740993") {
+				t.Errorf("json text = %q", doc)
+			}
+		default:
 			t.Errorf("json = %#v", row[4])
 		}
 		if zero := rows[1].([]any)[5]; zero != "1000-01-01" {

@@ -1800,7 +1800,8 @@
                   "percent",
                   "bool",
                   "json",
-                  "icon"
+                  "icon",
+                  "list"
                 ]
               },
               "width": {
@@ -2192,6 +2193,12 @@
         },
         "search": {
           "type": "boolean"
+        },
+        "shell": {
+          "type": "string",
+          "enum": [
+            "posix"
+          ]
         },
         "snippets": {
           "type": "object",

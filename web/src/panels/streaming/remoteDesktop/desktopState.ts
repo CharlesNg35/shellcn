@@ -1,3 +1,4 @@
+import { isFinalCloseCode } from "@/composables/streamFailure";
 import type { ChannelStatus } from "@/stores/streamChannels";
 import { formatDurationMs } from "@/lib/format";
 import {
@@ -208,6 +209,18 @@ export function desktopNotice(input: DesktopStateInput): DesktopNotice | null {
         action: "reconnect",
       };
   }
+}
+
+// The notice's button label, or none. A stream the server refused for good
+// offers no Reconnect, which could only fail the same way.
+export function noticeActionLabel(
+  notice: DesktopNotice | null,
+  closeCode: number | undefined,
+): string | undefined {
+  if (!notice || notice.action === "none") return undefined;
+  if (notice.action === "waiting") return "Reconnect now";
+  if (isFinalCloseCode(closeCode)) return undefined;
+  return notice.actionLabel ?? "Reconnect";
 }
 
 // The toolbar's short status label.

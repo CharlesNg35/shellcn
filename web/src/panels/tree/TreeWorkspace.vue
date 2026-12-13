@@ -5,6 +5,7 @@ import {
   computed,
   onBeforeUnmount,
   ref,
+  useId,
   watch as vueWatch,
   watchEffect,
 } from "vue";
@@ -32,6 +33,7 @@ import { lookupDetailRow, refetchDetailRow } from "./detailRowRefresh";
 import { detailGateFields } from "./detailGateFields";
 import { useConnectionInvalidationRefresh } from "../shared/useConnectionInvalidationRefresh";
 import { useCloseConfirm } from "../core/closeGuard";
+import { invalidatesWorkspace } from "../core/actionSuccess";
 import {
   MAX_HIDDEN_STATEFUL_TABS,
   useKeptTabNotices,
@@ -57,6 +59,7 @@ const props = defineProps<{
   actions: Action[];
   defaultNode?: string;
 }>();
+const viewRegionId = `${useId()}-view`;
 
 const ws = useWorkspaceStore();
 const conns = useConnectionsStore();
@@ -458,7 +461,8 @@ function onListActionDone(): void {
 }
 
 function onDetailActionDone(action: Action): void {
-  refreshTree();
+  // A changing action already invalidated the workspace, which refreshes the tree.
+  if (!invalidatesWorkspace(action)) refreshTree();
   if (action.onSuccess?.navigate !== "list") return;
   const v = activeView.value;
   if (v?.kind !== "detail" || !v.ref) return;
@@ -659,6 +663,7 @@ onBeforeUnmount(() => {
         :views="view.views"
         :active-id="view.activeViewId"
         :is-live="liveView"
+        :controls="viewRegionId"
         @activate="ws.activateView(connectionId, $event)"
         @pin="ws.pinView(connectionId, $event)"
         @toggle-pinned="ws.togglePinned(connectionId, $event)"
@@ -667,7 +672,7 @@ onBeforeUnmount(() => {
         @reorder="ws.setViews(connectionId, $event)"
       />
 
-      <div class="min-h-0 flex-1 overflow-hidden">
+      <div :id="viewRegionId" class="min-h-0 flex-1 overflow-hidden">
         <LiveKeepAlive
           :active-key="activeViewKey"
           :keys="openViewKeys"
@@ -712,6 +717,7 @@ onBeforeUnmount(() => {
             :config="{
               columns: activeListResource.columns,
               columnsSource: activeColumnsSource,
+              controls: activeListResource.controls,
               watch: activeListResource.watch,
               actionIds: activeListResource.actions?.toolbar ?? [],
               rowActionIds: activeListResource.actions?.row ?? [],

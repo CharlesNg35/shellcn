@@ -236,12 +236,20 @@ func TestGuestHistoryCarriesRRDRatesAndNoCounters(t *testing.T) {
 			}
 		}
 	}
-	// Live rates come from counter deltas; the fake's counters integrate the
-	// same waves its RRD reports, so a correct per-second rate stays in range.
-	for _, f := range live[1:] {
-		rate, ok := f["netInRate"].(float64)
-		if !ok || rate < 17_000 || rate > 79_000 {
-			t.Fatalf("live netInRate = %v, want bytes per second within the fake's 18k-78k wave", f["netInRate"])
+	// Live rates are counter deltas over the plugin's own sample times. The
+	// fake reads its counters when a request arrives, which request latency
+	// shifts by milliseconds, so the rate is checked against the frames' own
+	// ts: each is the sample time truncated to the millisecond, which bounds
+	// the interval the plugin divided by to within 1ms of the ts difference.
+	for i := 1; i < len(live); i++ {
+		rate, ok := live[i]["netInRate"].(float64)
+		bytes := numFloat(live[i]["netIn"]) - numFloat(live[i-1]["netIn"])
+		ms := numFloat(live[i]["ts"]) - numFloat(live[i-1]["ts"])
+		if !ok || bytes <= 0 || ms < 2 {
+			t.Fatalf("live frame %d: netInRate %v over %v bytes in %vms", i, live[i]["netInRate"], bytes, ms)
+		}
+		if low, high := bytes/(ms+1)*1000, bytes/(ms-1)*1000; rate < low || rate > high {
+			t.Fatalf("live netInRate = %.0f, want %v bytes over %v±1ms in bytes per second (%.0f-%.0f)", rate, bytes, ms, low, high)
 		}
 	}
 	assertMonotonic(t, frames)

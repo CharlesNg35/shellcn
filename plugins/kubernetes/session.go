@@ -16,7 +16,6 @@ import (
 	kubeclient "k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/restmapper"
-	"k8s.io/client-go/tools/clientcmd"
 	"k8s.io/client-go/tools/remotecommand"
 	metricsclient "k8s.io/metrics/pkg/client/clientset/versioned"
 
@@ -142,25 +141,7 @@ func buildRESTConfig(cfg plugin.ConnectConfig) (*rest.Config, error) {
 	if raw == "" {
 		return nil, fmt.Errorf("%w: kubeconfig is required for direct transport", plugin.ErrInvalidInput)
 	}
-	apiCfg, err := clientcmd.Load([]byte(raw))
-	if err != nil {
-		return nil, fmt.Errorf("%w: parse kubeconfig: %v", plugin.ErrInvalidInput, err)
-	}
-	overrides := &clientcmd.ConfigOverrides{}
-	if ctxName := strings.TrimSpace(cfg.String("context")); ctxName != "" {
-		overrides.CurrentContext = ctxName
-	}
-	restCfg, err := clientcmd.NewDefaultClientConfig(*apiCfg, overrides).ClientConfig()
-	if err != nil {
-		return nil, fmt.Errorf("%w: build kubeconfig: %v", plugin.ErrInvalidInput, err)
-	}
-	// An exec credential plugin would run an arbitrary binary on the gateway when
-	// the client authenticates — reject it so an uploaded kubeconfig can never
-	// execute code here.
-	if restCfg.ExecProvider != nil {
-		return nil, fmt.Errorf("%w: kubeconfig exec credential plugins are not allowed; use a token or client certificate", plugin.ErrInvalidInput)
-	}
-	return restCfg, nil
+	return kubeconfigRESTConfig(raw, strings.TrimSpace(cfg.String("context")))
 }
 
 // HealthCheck probes connectivity and auth with a context-bound /version call

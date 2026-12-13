@@ -18,6 +18,9 @@ import {
   targetUp,
   viewport,
 } from "./desktop";
+import { perfSpec } from "../perf";
+
+perfSpec();
 
 // Before/after measurements of the remote desktop experience; opt in with
 // LIVE_MEASURE=1. LIVE_MEASURE_PHASE names the output files, and

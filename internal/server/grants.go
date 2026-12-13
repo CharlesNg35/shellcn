@@ -146,7 +146,8 @@ func (s *Server) handleDeleteConnectionGrant(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	grantID := chi.URLParam(r, "grantId")
-	if !connectionGrantBelongs(ctx, s.deps.Store.Grants, conn.ID, grantID) {
+	grant, ok := connectionGrant(ctx, s.deps.Store.Grants, conn.ID, grantID)
+	if !ok {
 		writeError(w, s.deps.Logger, plugin.ErrNotFound)
 		return
 	}
@@ -154,6 +155,7 @@ func (s *Server) handleDeleteConnectionGrant(w http.ResponseWriter, r *http.Requ
 		writeError(w, s.deps.Logger, err)
 		return
 	}
+	s.recheckGrantee(ctx, conn.ID, grant.SubjectID)
 	s.auditConnEvent(ctx, user, conn.ID, connGrantDeleteEvent, plugin.RiskWrite, models.AuditAllowed, nil)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
@@ -245,17 +247,17 @@ func (s *Server) handleDeleteCredentialGrant(w http.ResponseWriter, r *http.Requ
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
-func connectionGrantBelongs(ctx context.Context, grants storeGrantLister, connectionID, grantID string) bool {
+func connectionGrant(ctx context.Context, grants storeGrantLister, connectionID, grantID string) (models.Grant, bool) {
 	list, err := grants.ListByConnection(ctx, connectionID)
 	if err != nil {
-		return false
+		return models.Grant{}, false
 	}
 	for _, g := range list {
 		if g.ID == grantID {
-			return true
+			return g, true
 		}
 	}
-	return false
+	return models.Grant{}, false
 }
 
 func credentialGrantBelongs(ctx context.Context, grants storeCredentialGrantLister, credentialID, grantID string) bool {

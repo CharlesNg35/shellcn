@@ -9,7 +9,9 @@ import {
   test,
 } from "../smoke";
 import { measureHeap, megabytes } from "../heap";
-import { startPerf } from "../perf";
+import { perfSpec, startPerf } from "../perf";
+
+perfSpec();
 
 function report(name: string, value: unknown): void {
   test

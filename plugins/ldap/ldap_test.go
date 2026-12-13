@@ -36,8 +36,8 @@ func TestAttributesTabIsStagedEditableGrid(t *testing.T) {
 	if !ok || !tc.Editable || !tc.StagedEdits {
 		t.Fatalf("attributes grid must be an editable staged grid: %#v", tab.Config)
 	}
-	if len(tc.RowKey) != 1 || tc.RowKey[0] != "attribute" {
-		t.Fatalf("attributes grid rowKey = %#v, want [attribute]", tc.RowKey)
+	if !reflect.DeepEqual(tc.RowKey, []string{"attribute", "raw"}) {
+		t.Fatalf("attributes grid rowKey = %#v, want [attribute raw]: each value is its own row", tc.RowKey)
 	}
 }
 
@@ -252,16 +252,6 @@ func TestSearchFilter(t *testing.T) {
 }
 
 func TestAttributeValueRoundTrip(t *testing.T) {
-	if got := attributeValue([]string{"only"}); got != "only" {
-		t.Fatalf("single value = %#v, want \"only\"", got)
-	}
-	if got := attributeValue([]string{"a", "b"}); got != `["a","b"]` {
-		t.Fatalf("multi value = %#v, want JSON array", got)
-	}
-	if got := attributeValue(nil); got != "" {
-		t.Fatalf("empty value = %#v, want empty string", got)
-	}
-
 	if got := attributeValues("single"); !reflect.DeepEqual(got, []string{"single"}) {
 		t.Fatalf("scalar parse = %#v", got)
 	}
@@ -335,7 +325,7 @@ func TestEntryRowCarriesTypeIconParentAndChildrenMetadata(t *testing.T) {
 			{Name: "hasSubordinates", Values: []string{"TRUE"}},
 		},
 	}
-	row := entryRow(entry, true)
+	row := entryRow(entry, true, "dc=example,dc=com")
 	if row["entryType"] != "group" || row["icon"] != "users" || row["parent"] != "ou=Groups,dc=example,dc=com" || row["hasChildren"] != true {
 		t.Fatalf("entry metadata row = %#v", row)
 	}
