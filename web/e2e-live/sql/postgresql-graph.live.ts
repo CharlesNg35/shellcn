@@ -39,6 +39,17 @@ test("postgresql ER diagram: capped first paint, laid out, searchable", async ({
   );
   await expect(counts(page)).toContainText("150 of 169 nodes");
 
+  // Too large to fit legibly, so it opens on the most connected table at a
+  // readable zoom; fitting it shows the whole layout.
+  const zoom = await main(page)
+    .locator(".vue-flow__viewport")
+    .evaluate((v) => new DOMMatrix(getComputedStyle(v).transform).a);
+  expect(zoom).toBeGreaterThanOrEqual(0.75);
+  await main(page).getByRole("button", { name: "Fit View" }).click();
+  await expect
+    .poll(() => main(page).locator(".vue-flow__node").count())
+    .toBeGreaterThan(100);
+
   const transforms = await main(page)
     .locator(".vue-flow__node")
     .evaluateAll((nodes) =>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, inject, ref, type Ref } from "vue";
-import { Handle, Position } from "@xyflow/vue";
+import { Position } from "@xyflow/vue";
 import AppIcon from "@/components/AppIcon.vue";
 import {
   GRAPH_COMPACT,
@@ -14,6 +14,7 @@ import {
 } from "./model";
 
 const props = defineProps<{
+  id: string;
   data: RecordNodeData;
   selected?: boolean;
 }>();
@@ -35,18 +36,33 @@ const bodyHeight = computed(
   () => (rows.value.length + (hiddenFields.value > 0 ? 1 : 0)) * ROW_H,
 );
 
-const handles = computed(() => {
+// Edges anchor to these by class and data attributes, which is all Vue Flow
+// measures. The diagram is not connectable, so plain elements replace its
+// Handle components and their per-handle listeners and edge watchers.
+interface Anchor {
+  key: string;
+  id?: string;
+  type: "source" | "target";
+  position: Position;
+  top?: string;
+}
+
+const anchors = computed<Anchor[]>(() => {
   const index = new Map(rows.value.map((f, i) => [f.name, i]));
   const top = (name: string) =>
     `${HEADER_H + index.get(name)! * ROW_H + ROW_H / 2}px`;
   return [
+    { key: "target", type: "target", position: Position.Left },
+    { key: "source", type: "source", position: Position.Right },
     ...props.data.inFields.map((name) => ({
+      key: `in:${name}`,
       id: targetHandleId(name),
       type: "target" as const,
       position: Position.Left,
       top: top(name),
     })),
     ...props.data.outFields.map((name) => ({
+      key: `out:${name}`,
       id: sourceHandleId(name),
       type: "source" as const,
       position: Position.Right,
@@ -64,16 +80,20 @@ const handles = computed(() => {
       'record-node-compact': compact,
     }"
   >
-    <Handle type="target" :position="Position.Left" class="record-handle" />
-    <Handle type="source" :position="Position.Right" class="record-handle" />
-    <Handle
-      v-for="h in handles"
-      :id="h.id"
-      :key="h.id"
-      :type="h.type"
-      :position="h.position"
-      class="record-handle record-field-handle"
-      :style="{ top: h.top }"
+    <div
+      v-for="a in anchors"
+      :key="a.key"
+      class="vue-flow__handle nodrag nopan record-handle"
+      :class="[
+        `vue-flow__handle-${a.position}`,
+        a.type,
+        { 'record-field-handle': a.top },
+      ]"
+      :data-handleid="a.id"
+      :data-nodeid="id"
+      :data-handlepos="a.position"
+      :style="a.top ? { top: a.top } : undefined"
+      aria-hidden="true"
     />
     <div class="record-head">
       <AppIcon
@@ -215,7 +235,7 @@ const handles = computed(() => {
   border-bottom: none;
 }
 .record-field-more {
-  color: var(--p-surface-500);
+  color: var(--p-text-muted-color);
   font-size: 11px;
 }
 .record-field-name {
@@ -245,7 +265,7 @@ const handles = computed(() => {
 .record-field-type {
   flex: 0 1 auto;
   max-width: 50%;
-  color: var(--p-surface-500);
+  color: var(--p-text-muted-color);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 10.5px;
 }
