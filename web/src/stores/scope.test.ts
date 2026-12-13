@@ -1,10 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
-import {
-  clearStoredScope,
-  SCOPE_STORAGE_PREFIX,
-  useScopeStore,
-} from "./scope";
+import { clearStoredScope, SCOPE_STORAGE_PREFIX, useScopeStore } from "./scope";
 import { useStreamChannelsStore, type SocketLike } from "./streamChannels";
 
 class FakeSocket implements SocketLike {
