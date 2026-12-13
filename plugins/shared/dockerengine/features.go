@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	cerrdefs "github.com/containerd/errdefs"
 	"github.com/moby/moby/api/pkg/stdcopy"
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/events"
@@ -423,11 +424,30 @@ func volumeBackupURL(rc *plugin.RequestContext, routeID string) (any, error) {
 	return Row{"url": prefix + "/x/" + url.PathEscape(routeID) + "?" + q.Encode()}, nil
 }
 
+const volumeHelperImage = "busybox:latest"
+
+// ensureHelperImage pulls a helper image the daemon lacks, so a first backup on a
+// fresh host works instead of failing with "No such image".
+func (s *Session) ensureHelperImage(ctx context.Context, ref string) error {
+	if _, err := s.cli.ImageInspect(ctx, ref); err == nil {
+		return nil
+	} else if !cerrdefs.IsNotFound(err) {
+		return DockerErr(err)
+	}
+	if err := s.pullImage(ctx, ref); err != nil {
+		return fmt.Errorf("%w: the volume backup runs a %s helper container, which is not on the host and could not be pulled (%v); pull or load %s on the host, then retry",
+			plugin.ErrUnavailable, ref, err, ref)
+	}
+	return nil
+}
+
 func (s *Session) volumeBackupStream(ctx context.Context, volumeName string) (io.ReadCloser, error) {
-	imageName := "busybox:latest"
+	if err := s.ensureHelperImage(ctx, volumeHelperImage); err != nil {
+		return nil, err
+	}
 	created, err := s.cli.ContainerCreate(ctx, dockerclient.ContainerCreateOptions{
 		Config: &container.Config{
-			Image:        imageName,
+			Image:        volumeHelperImage,
 			Cmd:          []string{"tar", "-C", "/data", "-cf", "-", "."},
 			AttachStdout: true,
 			AttachStderr: true,

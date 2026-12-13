@@ -7,13 +7,22 @@ import (
 	"strings"
 )
 
+// trustNoProxy is the trusted_proxies entry that believes no forwarded headers.
+const trustNoProxy = "none"
+
 // ParsedTrustedProxies parses server.trusted_proxies. Bare addresses are single
-// hosts. Nil means none are configured, so the defaults apply.
+// hosts. Nil means none are configured, so the defaults apply; ["none"] gives
+// an empty, non-nil list that trusts no proxy.
 func (c ServerConfig) ParsedTrustedProxies() ([]netip.Prefix, error) {
 	var out []netip.Prefix
+	none := false
 	for _, raw := range c.TrustedProxies {
 		raw = strings.TrimSpace(raw)
 		if raw == "" {
+			continue
+		}
+		if strings.EqualFold(raw, trustNoProxy) {
+			none = true
 			continue
 		}
 		if prefix, err := netip.ParsePrefix(raw); err == nil {
@@ -26,6 +35,12 @@ func (c ServerConfig) ParsedTrustedProxies() ([]netip.Prefix, error) {
 		}
 		addr = addr.Unmap()
 		out = append(out, netip.PrefixFrom(addr, addr.BitLen()))
+	}
+	if none {
+		if len(out) > 0 {
+			return nil, fmt.Errorf("server.trusted_proxies: %q cannot be combined with addresses", trustNoProxy)
+		}
+		return []netip.Prefix{}, nil
 	}
 	return out, nil
 }

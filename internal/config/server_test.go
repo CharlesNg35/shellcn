@@ -27,6 +27,16 @@ func TestTrustedProxiesParsing(t *testing.T) {
 	}
 }
 
+func TestTrustedProxiesNoneTrustsNoProxy(t *testing.T) {
+	got, err := config.ServerConfig{TrustedProxies: []string{"None"}}.ParsedTrustedProxies()
+	if err != nil || got == nil || len(got) != 0 {
+		t.Fatalf("got %#v, %v; want an empty, non-nil list", got, err)
+	}
+	if _, err := (config.ServerConfig{TrustedProxies: []string{"none", "127.0.0.1"}}).ParsedTrustedProxies(); err == nil {
+		t.Fatal("none combined with an address should be rejected")
+	}
+}
+
 func TestPublicURLParsing(t *testing.T) {
 	got, err := config.ServerConfig{PublicURL: "https://shellcn.example.com/"}.ParsedPublicURL()
 	if err != nil || got.String() != "https://shellcn.example.com" {

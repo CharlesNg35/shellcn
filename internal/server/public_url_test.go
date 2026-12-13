@@ -2,10 +2,14 @@ package server_test
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/url"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/coder/websocket"
 
 	"github.com/charlesng35/shellcn/internal/auth"
 	"github.com/charlesng35/shellcn/internal/models"
@@ -40,5 +44,61 @@ func TestPublicURLDecidesCookieSecurityAndLinks(t *testing.T) {
 	}
 	if !strings.Contains(string(resp.Body), "wss://shellcn.example.com/api/agent/connect") {
 		t.Fatalf("enrollment does not use the public URL: %s", resp.Body)
+	}
+}
+
+// A reverse proxy that rewrites Host leaves Origin as the public URL; that
+// origin is still the app's own for writes and WebSockets.
+func TestPublicURLOriginIsTrustedWhenTheProxyRewritesHost(t *testing.T) {
+	const origin = "https://shellcn.example.com"
+	post := func(h *harness) int {
+		req, _ := http.NewRequest(http.MethodPost, h.ts.URL+"/api/auth/login", strings.NewReader(`{"username":"nobody","password":"x"}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Origin", origin)
+		return h.doReq(t, req, "").Status
+	}
+	dial := func(h *harness, secure bool) error {
+		mint, _ := http.NewRequest(http.MethodPost, h.ts.URL+"/api/connections/c-op/tickets", strings.NewReader(`{"routeId":"tester.ws","params":{}}`))
+		mint.Header.Set("Content-Type", "application/json")
+		if secure {
+			mint.Header.Set("X-Forwarded-Proto", "https")
+		}
+		minted := h.doReq(t, mint, "op")
+		var ticket struct {
+			Ticket string `json:"ticket"`
+		}
+		if err := json.Unmarshal(minted.Body, &ticket); err != nil || ticket.Ticket == "" {
+			t.Fatalf("mint ticket: %d %s", minted.Status, minted.Body)
+		}
+		tok := ticket.Ticket
+		hdr := http.Header{}
+		hdr.Set("Cookie", auth.SessionCookieNameFor(secure)+"="+h.sessions["op"].ID)
+		hdr.Set("Origin", origin)
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		c, resp, err := websocket.Dial(ctx, h.wsURL("/api/connections/c-op/x/tester.ws?ticket="+tok), &websocket.DialOptions{HTTPHeader: hdr})
+		if resp != nil && resp.Body != nil {
+			_ = resp.Body.Close()
+		}
+		if err == nil {
+			_ = c.CloseNow()
+		}
+		return err
+	}
+
+	plain := newHarness(t)
+	if got := post(plain); got != http.StatusForbidden {
+		t.Fatalf("without a public URL a foreign origin got %d, want 403", got)
+	}
+	if dial(plain, false) == nil {
+		t.Fatal("without a public URL a foreign origin opened a WebSocket")
+	}
+
+	public := newHarness(t, func(d *server.Deps) { d.PublicURL = &url.URL{Scheme: "https", Host: "shellcn.example.com"} })
+	if got := post(public); got == http.StatusForbidden {
+		t.Fatal("the public URL's origin was refused")
+	}
+	if err := dial(public, true); err != nil {
+		t.Fatalf("the public URL's origin could not open a WebSocket: %v", err)
 	}
 }

@@ -40,7 +40,7 @@ func (s *Server) proxyRoutes() chi.Router {
 	if s.deps.AccessLog {
 		r.Use(s.accessLog)
 	}
-	r.Use(crossOriginGuard())
+	r.Use(crossOriginGuard(nil))
 	r.Get(proxyAuthPath, s.handleProxyAuth)
 	r.With(s.requireProxySession).HandleFunc("/api/connections/{id}/proxy/*", s.handleConnectionProxy)
 	r.NotFound(s.proxyFallback)

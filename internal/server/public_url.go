@@ -1,6 +1,9 @@
 package server
 
-import "net/http"
+import (
+	"net/http"
+	"slices"
+)
 
 // secureRequest reports whether browsers reach the app over HTTPS. A
 // configured public URL is authoritative; otherwise the request decides,
@@ -26,4 +29,20 @@ func (s *Server) publicHost(r *http.Request) string {
 		return u.Host
 	}
 	return requestHost(r)
+}
+
+// publicOrigins is the app's configured public origin, trusted even when a
+// reverse proxy rewrites Host so that Origin no longer matches it.
+func (s *Server) publicOrigins() []string {
+	if s.deps.PublicURL == nil {
+		return nil
+	}
+	return []string{s.deps.PublicURL.Scheme + "://" + s.deps.PublicURL.Host}
+}
+
+func (s *Server) wsAllowedHosts() []string {
+	if s.deps.PublicURL == nil {
+		return s.deps.AllowedOrigins
+	}
+	return append(slices.Clone(s.deps.AllowedOrigins), s.deps.PublicURL.Host)
 }

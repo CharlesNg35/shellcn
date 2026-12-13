@@ -177,7 +177,7 @@ func (s *Server) routes() chi.Router {
 	r.Route("/api", func(api chi.Router) {
 		// Requests relayed from a peer instance carry the proxied app's own
 		// headers; the proxy origin checks those itself.
-		api.Use(crossOriginGuard("/api/connections/{id}/proxy/"))
+		api.Use(crossOriginGuard(s.publicOrigins(), "/api/connections/{id}/proxy/"))
 		// Login is public and rate-limited per IP.
 		api.With(s.loginRateLimit, requireJSONBody).Post("/auth/login", s.handleLogin)
 		api.With(s.loginRateLimit, requireJSONBody).Post("/auth/login/mfa", s.handleLoginMFA)

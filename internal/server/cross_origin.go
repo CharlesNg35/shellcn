@@ -9,9 +9,13 @@ import (
 // from the origin they are sent to. Proxied apps are same-site with the app and
 // with each other, so SameSite cookies alone would let one of them log the user
 // in as someone else, drive any endpoint that needs no CSRF token, or post into
-// another connection's proxied app. Requests matching bypass are left alone.
-func crossOriginGuard(bypass ...string) func(http.Handler) http.Handler {
+// another connection's proxied app. Requests whose Origin is one of trusted, or
+// matching bypass, are left alone.
+func crossOriginGuard(trusted []string, bypass ...string) func(http.Handler) http.Handler {
 	cop := http.NewCrossOriginProtection()
+	for _, origin := range trusted {
+		_ = cop.AddTrustedOrigin(origin)
+	}
 	for _, pattern := range bypass {
 		cop.AddInsecureBypassPattern(pattern)
 	}

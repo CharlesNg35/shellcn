@@ -60,4 +60,9 @@ func TestTrustedProxiesCanBeNarrowedOrWidened(t *testing.T) {
 	if !peer(webproxy.BrokerPeer) {
 		t.Fatal("the broker conn must stay trusted")
 	}
+
+	webproxy.SetTrustedProxies([]netip.Prefix{})
+	if peer("127.0.0.1:1") || peer("10.0.0.2:1") || !peer(webproxy.BrokerPeer) {
+		t.Fatal("an empty list must trust no proxy, only the broker")
+	}
 }

@@ -887,13 +887,18 @@ loopback, private (10/8, 172.16/12, 192.168/16, fc00::/7) and link-local
 networks. That means **any client on those networks is trusted**: it can claim
 another client IP (dodging the per-IP login limit and skewing audit addresses) or
 another host. Narrow the list to your proxy, e.g. `["127.0.0.1/32"]`, when users
-reach ShellCN directly over a LAN. Add your proxy's network when it connects from
+reach ShellCN directly over a LAN, or set `["none"]` to believe no forwarded
+headers at all. Add your proxy's network when it connects from
 a public or CGNAT address (Cloudflare, cloud load balancers, Tailscale
 `100.64.0.0/10`), or ShellCN will see plain HTTP: the session cookie loses
 `Secure` and `__Host-`, and agent commands and invitation links use `ws://` and
 `http://`. `server.public_url` (e.g. `https://shellcn.example.com`), when set, is
 authoritative for the scheme and host of generated links and for cookie security,
-whatever the request says. Out-of-process plugins receive browser requests only
+whatever the request says. An `https` public URL makes the session cookie
+`Secure`, so a browser that reaches the server directly over plain `http` (for
+example by its LAN address) cannot sign in. The public URL's origin is also
+accepted for writes and WebSockets when a proxy rewrites `Host`, as nginx's
+default `proxy_pass` does. Out-of-process plugins receive browser requests only
 over the broker conn, which carries the gateway's view of the client.
 
 ### 9.1.1 Proxied web apps run on their own origin
