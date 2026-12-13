@@ -7,10 +7,7 @@ import { useConnectionsStore } from "../stores/connections";
 import { useAuthStore } from "../stores/auth";
 import { useWorkspaceStore } from "../stores/workspace";
 import { useConnectionDialogsStore } from "../stores/connectionDialogs";
-import {
-  ConnLiveState,
-  useConnectionStatusStore,
-} from "../stores/connectionStatus";
+import { useConnectionStatusStore } from "../stores/connectionStatus";
 import { useRecentConnections } from "../composables/useRecentConnections";
 import { useConnectionCommands } from "../composables/useConnectionCommands";
 import { shortcutKeys } from "../composables/keymap";
@@ -21,7 +18,8 @@ import SkeletonList from "../components/SkeletonList.vue";
 import HomeSection from "../components/home/HomeSection.vue";
 import ConnectionCard from "../components/home/ConnectionCard.vue";
 import HomeEmptyState from "../components/home/HomeEmptyState.vue";
-import { ConnectionStatus, type ConnectionSummary } from "../types/projection";
+import { attentionOf } from "../components/home/attention";
+import type { ConnectionSummary } from "../types/projection";
 
 const conns = useConnectionsStore();
 const auth = useAuthStore();
@@ -44,19 +42,27 @@ const favourites = computed(() =>
 );
 const recent = computed(() => pick(recents.ids.value).slice(0, MAX_CARDS));
 const liveSessions = computed(() => pick(ws.connectedOrder));
-// This tab's live state wins; otherwise the server's record of the last
-// session, so the count survives reloads and is the same in every browser.
-// The most recent failures come first.
+// Each card says why it needs attention. The count survives reloads and is
+// the same in every browser; the most urgent come first, then the latest.
 const unhealthy = computed(() =>
   conns.connections
-    .filter((c) => {
-      if (c.status === ConnectionStatus.Offline) return true;
-      const state = live.get(c.id)?.state;
-      if (state === ConnLiveState.Error) return true;
-      if (state === ConnLiveState.Connected) return false;
-      return c.health === "error";
+    .flatMap((connection) => {
+      const attention = attentionOf(connection, live.get(connection.id));
+      return attention ? [{ connection, attention }] : [];
     })
-    .sort((a, b) => (b.healthAt ?? "").localeCompare(a.healthAt ?? "")),
+    .sort(
+      (a, b) =>
+        a.attention.severity - b.attention.severity ||
+        (b.connection.healthAt ?? "").localeCompare(
+          a.connection.healthAt ?? "",
+        ),
+    ),
+);
+const showAllAttention = ref(false);
+const attentionShown = computed(() =>
+  showAllAttention.value
+    ? unhealthy.value
+    : unhealthy.value.slice(0, MAX_CARDS),
 );
 
 // Health recorded by other tabs and browsers since the list was loaded.
@@ -171,14 +177,29 @@ function openPalette(): void {
           v-if="unhealthy.length"
           title="Need attention"
           icon="triangle-alert"
+          :count="unhealthy.length"
           data-test="home-health"
         >
           <ConnectionCard
-            v-for="c in unhealthy.slice(0, MAX_CARDS)"
-            :key="c.id"
-            :connection="c"
+            v-for="u in attentionShown"
+            :key="u.connection.id"
+            :connection="u.connection"
+            :reason="u.attention.reason"
             @menu="openMenu"
           />
+          <template v-if="unhealthy.length > MAX_CARDS" #footer>
+            <Button
+              variant="link"
+              size="small"
+              class="self-start"
+              :aria-expanded="showAllAttention"
+              data-test="home-health-toggle"
+              :label="
+                showAllAttention ? 'Show fewer' : `Show all ${unhealthy.length}`
+              "
+              @click="showAllAttention = !showAllAttention"
+            />
+          </template>
         </HomeSection>
 
         <HomeSection

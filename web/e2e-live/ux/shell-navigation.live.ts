@@ -633,6 +633,8 @@ test("the sidebar stays open below 1280px once pinned, across reloads", async ({
   await expect(
     page.getByRole("button", { name: "Unpin sidebar" }),
   ).toBeVisible();
+  await expect(sidebar.getByRole("link", { name: "ShellCN" })).toBeVisible();
+  await expect(sidebar.getByText("ShellCN", { exact: true })).toBeHidden();
   expect((await sidebar.boundingBox())?.width ?? 0).toBeGreaterThan(200);
   await snap(page, "sidebar-pinned-1100");
   await page.getByRole("button", { name: "Unpin sidebar" }).click();
@@ -762,7 +764,13 @@ test("home keeps connections that need attention across reloads", async ({
   await page.goto("/");
   await page.reload();
   const health = page.locator('[data-test="home-health"]');
-  await expect(health).toContainText(name);
+  const showAll = health.getByRole("button", { name: /^Show all \d+$/ });
+  if (await showAll.isVisible()) await showAll.click();
+  const card = health
+    .locator("[data-home-connection]")
+    .filter({ hasText: name });
+  await expect(card).toContainText("Connection refused");
+  await expect(health.getByText("Idle", { exact: true })).toHaveCount(0);
   const stat = page
     .locator("dl > div")
     .filter({ has: page.getByText("Need attention", { exact: true }) });

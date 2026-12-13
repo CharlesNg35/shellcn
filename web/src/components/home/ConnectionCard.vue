@@ -11,7 +11,8 @@ import {
 } from "@/stores/connectionStatus";
 import { ConnectionStatus, type ConnectionSummary } from "@/types/projection";
 
-const props = defineProps<{ connection: ConnectionSummary }>();
+// A reason marks the card as needing attention and replaces the idle state.
+const props = defineProps<{ connection: ConnectionSummary; reason?: string }>();
 const emit = defineEmits<{
   menu: [event: MouseEvent, connection: ConnectionSummary];
 }>();
@@ -26,6 +27,7 @@ const pluginTitle = computed(() =>
 
 const state = computed(() => {
   const c = props.connection;
+  if (props.reason) return { label: props.reason, dot: "bg-rose-400" };
   if (c.status === ConnectionStatus.Offline) {
     return { label: "Agent offline", dot: "bg-rose-400" };
   }

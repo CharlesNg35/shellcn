@@ -116,10 +116,17 @@ function setCollapsed(value: boolean): void {
       <RouterLink
         :to="{ name: 'home' }"
         title="ShellCN"
-        class="flex min-w-0 items-center gap-2 rounded font-semibold text-surface-900 focus-visible:ring-2 focus-visible:ring-primary-500/40 focus-visible:outline-none dark:text-surface-0"
+        aria-label="ShellCN"
+        class="flex shrink-0 items-center gap-2 rounded font-semibold text-surface-900 focus-visible:ring-2 focus-visible:ring-primary-500/40 focus-visible:outline-none dark:text-surface-0"
       >
         <AppLogo :size="28" class="shrink-0 text-primary-600" />
-        <span v-show="!collapsed" class="truncate">ShellCN</span>
+        <span
+          v-show="!collapsed && !pinnable"
+          class="whitespace-nowrap"
+          data-test="sidebar-wordmark"
+          aria-hidden="true"
+          >ShellCN</span
+        >
       </RouterLink>
       <div class="flex items-center gap-1" :class="collapsed ? 'flex-col' : ''">
         <NotificationCenter size="small" :icon-size="16" />

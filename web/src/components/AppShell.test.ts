@@ -81,6 +81,11 @@ describe("AppShell", () => {
     await wrapper.get('button[aria-label="Expand sidebar"]').trigger("click");
     await wrapper.get('[data-test="sidebar-pin"]').trigger("click");
     expect(usePreferencesState().values.value.sidebarPinned).toBe(true);
+    expect(
+      (wrapper.get('[data-test="sidebar-wordmark"]').element as HTMLElement)
+        .style.display,
+    ).toBe("none");
+    expect(wrapper.find('a[aria-label="ShellCN"]').exists()).toBe(true);
     expect(wrapper.get('[data-test="app-sidebar"]').classes()).toContain(
       "w-64",
     );
