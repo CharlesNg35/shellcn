@@ -28,6 +28,9 @@ async function shot(page: Page, name: string): Promise<void> {
 
 async function openSSHForm(page: Page): Promise<Locator> {
   await page.goto("/");
+  await expect(page.getByRole("main")).toBeVisible();
+  const navToggle = page.getByRole("button", { name: "Open navigation" });
+  if (await navToggle.isVisible()) await navToggle.click();
   await page.getByRole("button", { name: "Add connection" }).click();
   const dialog = page.getByRole("dialog", { name: "Add connection" });
   await dialog.getByText("SSH", { exact: true }).first().click();
@@ -126,6 +129,8 @@ test("ssh connection form by keyboard only, with its accessible names", async ({
   writeFileSync(join(dir, "aria-ssh-dialog.txt"), await dialog.ariaSnapshot());
   await dialog.locator("#conn-name").focus();
   await page.keyboard.type(uniqueName("ux-kbd"));
+  await page.keyboard.press("Tab");
+  await expect(dialog.locator('[role="combobox"]:focus')).toHaveCount(1);
   await page.keyboard.press("Tab");
   await shot(page, "kbd-01-focus-after-tab");
   await page.keyboard.press("Enter");

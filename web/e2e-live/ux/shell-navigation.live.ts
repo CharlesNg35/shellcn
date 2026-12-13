@@ -4,13 +4,14 @@ import { live } from "../env";
 import {
   createConnection,
   fieldControl,
+  openConnection,
   selectConnection,
   uniqueName,
 } from "../fixtures";
 import { pluginManifest } from "../manifest";
 import { startPerf } from "../perf";
 import { snap, snapCurrent } from "../snap";
-import { expect, main, test } from "../smoke";
+import { expandTree, expect, main, openTreeItem, test } from "../smoke";
 
 test.use({ video: "on" });
 
@@ -269,6 +270,193 @@ test("the keyboard reaches everything without stealing terminal keys", async ({
   await page.keyboard.type("open settings");
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\/settings/);
+});
+
+test("on a Mac, Option keys type text and tab keys use Ctrl", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(Navigator.prototype, "platform", {
+      get: () => "MacIntel",
+    });
+  });
+  const manifest = await pluginManifest(page.request, "postgresql");
+  const name = uniqueName("live-mac");
+  await createConnection(
+    page,
+    manifest.title,
+    name,
+    connectionSpecs.postgresql.fields(),
+  );
+  await openConnection(page, name);
+  await expect(
+    main(page).getByRole("button", { name: "Disconnect" }),
+  ).toBeVisible({ timeout: 30_000 });
+  await expandTree(page, ["Databases", "shop"]);
+  await openTreeItem(page, "public");
+  const tabs = main(page).getByRole("tablist", { name: "Open views" });
+  await tabs.locator("[data-active-tab]").dblclick();
+  await openTreeItem(page, "shop");
+  await expect(tabs.getByRole("tab")).toHaveCount(2);
+  const before = await tabs.locator("[data-active-tab]").getAttribute("title");
+
+  const search = page.getByRole("searchbox", { name: "Filter connections" });
+  await search.click();
+  for (const key of ["Alt+Digit1", "Alt+Digit5", "Alt+KeyW", "Alt+BracketLeft"])
+    await page.keyboard.press(key);
+  await expect(tabs.getByRole("tab")).toHaveCount(2);
+  await expect(tabs.locator("[data-active-tab]")).toHaveAttribute(
+    "title",
+    before!,
+  );
+
+  const palette = page.locator('[data-test="command-palette"]');
+  await page.keyboard.press("Control+k");
+  await expect(palette).toBeHidden();
+  await page.keyboard.press("Meta+k");
+  await expect(palette).toBeVisible();
+  await snapCurrent(page, "mac-palette");
+  await page.keyboard.press("Escape");
+  await expect(palette).toBeHidden();
+  await expect(page.locator('[role="dialog"][aria-modal="true"]')).toHaveCount(
+    0,
+  );
+
+  await tabs.getByRole("tab").first().focus();
+  await page.keyboard.press("Control+Digit1");
+  await expect(tabs.getByRole("tab").first()).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await page.keyboard.press("Control+Digit2");
+  await expect(tabs.getByRole("tab").nth(1)).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await page.keyboard.press("Control+KeyW");
+  await expect(tabs.getByRole("tab")).toHaveCount(1);
+
+  await page.keyboard.press("Shift+?");
+  const sheet = page.locator('[data-test="shortcuts-dialog"]');
+  await expect(sheet).toContainText("⌘ K");
+  await expect(sheet).toContainText("Ctrl W");
+  await snapCurrent(page, "mac-shortcuts");
+});
+
+test("dragging in a long list moves the row picked up, and the menu moves it too", async ({
+  page,
+}) => {
+  test.setTimeout(300_000);
+  const prefix = uniqueName("drag");
+  await page.goto("/");
+  const ids: string[] = [];
+  let folderId: string | undefined;
+  type Summary = { id: string; sortOrder?: number; folderId?: string };
+  const order = async () =>
+    (await api<Summary[]>(page, "GET", "/connections"))
+      .filter((c) => ids.includes(c.id))
+      .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0))
+      .map((c) => c.id);
+  try {
+    ids.push(...(await seed(page, prefix, 0, 220)));
+    await api(page, "PUT", "/connections/layout", {
+      items: ids.map((connectionId, sortOrder) => ({
+        connectionId,
+        sortOrder: sortOrder - 1000,
+      })),
+      folders: [],
+    });
+    await page.goto("/");
+    const nav = page.getByRole("navigation", { name: "Connections" });
+    const scroller = nav.locator("[data-sidebar-scroll-region]");
+    const picked = nav.locator(`[data-row-key="c:${ids[3]}"]`);
+    await expect(picked).toBeVisible();
+    const before = await order();
+
+    const from = (await picked.boundingBox())!;
+    const box = (await scroller.boundingBox())!;
+    await page.mouse.move(from.x + 60, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(from.x + 60, from.y + from.height / 2 + 12, {
+      steps: 4,
+    });
+    await page.mouse.move(box.x + 60, box.y + box.height - 6, { steps: 10 });
+    for (let i = 0; i < 30; i++) {
+      await page.mouse.move(box.x + 60, box.y + box.height - 4 - (i % 2));
+      await page.waitForTimeout(50);
+    }
+    expect(await scroller.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+    await page.mouse.move(box.x + 60, box.y + box.height / 2, { steps: 10 });
+    await page.mouse.up();
+    await snapCurrent(page, "drag-long-list");
+
+    await expect
+      .poll(async () => (await order()).indexOf(ids[3]!), { timeout: 10_000 })
+      .not.toBe(3);
+    const after = await order();
+    expect(after.filter((id) => id !== ids[3])).toEqual(
+      before.filter((id) => id !== ids[3]),
+    );
+
+    const folder = await api<{ id: string }>(
+      page,
+      "POST",
+      "/connection-folders",
+      {
+        name: `${prefix}-folder`,
+        color: "teal",
+      },
+    );
+    folderId = folder.id;
+    await page.goto("/");
+    const row = nav.locator(`[data-row-key="c:${ids[8]}"]`);
+    await expect(row).toBeVisible();
+    await row.focus();
+    const start = Number(await row.getAttribute("aria-posinset"));
+    await page.keyboard.press("ArrowDown");
+    const next = nav.locator('[role="treeitem"]:focus');
+    await expect(next).toHaveAttribute("aria-posinset", String(start + 1));
+    await expect(next).toHaveAttribute("aria-level", "1");
+    const moving = (await next.getAttribute("data-row-key"))!.slice(2);
+    expect(ids).toContain(moving);
+    await page.keyboard.press("Shift+F10");
+    const move = page.getByRole("menuitem", { name: "Move to folder" });
+    await expect(move).toBeVisible();
+    for (
+      let i = 0;
+      i < 8 && (await move.getAttribute("data-p-focused")) !== "true";
+      i++
+    ) {
+      await page.keyboard.press("ArrowDown");
+    }
+    await expect(move).toHaveAttribute("data-p-focused", "true");
+    await page.keyboard.press("ArrowRight");
+    const target = page.getByRole("menuitem", { name: `${prefix}-folder` });
+    await expect(target).toBeVisible();
+    for (
+      let i = 0;
+      i < 20 && (await target.getAttribute("data-p-focused")) !== "true";
+      i++
+    ) {
+      await page.keyboard.press("ArrowDown");
+    }
+    await page.keyboard.press("Enter");
+    await expect(page.getByText("Connection moved")).toBeVisible();
+    await snapCurrent(page, "moved-to-folder");
+    const moved = (await api<Summary[]>(page, "GET", "/connections")).find(
+      (c) => c.id === moving,
+    );
+    expect(moved?.folderId).toBe(folderId);
+  } finally {
+    if (folderId) await api(page, "DELETE", `/connection-folders/${folderId}`);
+    for (let i = 0; i < ids.length; i += 25) {
+      await Promise.all(
+        ids
+          .slice(i, i + 25)
+          .map((id) => api(page, "DELETE", `/connections/${id}`)),
+      );
+    }
+  }
 });
 
 for (const width of [1920, 1280, 1024, 390]) {
