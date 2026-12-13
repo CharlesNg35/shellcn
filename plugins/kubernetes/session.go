@@ -29,11 +29,11 @@ import (
 // (informers) is opened lazily and guarded by mu.
 type Session struct {
 	rest      *rest.Config
-	clientset *kubeclient.Clientset
-	dyn       *dynamic.DynamicClient
+	clientset kubeclient.Interface
+	dyn       dynamic.Interface
 	disco     discovery.CachedDiscoveryInterface
 	mapper    meta.RESTMapper
-	metrics   *metricsclient.Clientset
+	metrics   metricsclient.Interface
 
 	connID     string
 	defaultNS  string
@@ -52,6 +52,7 @@ type Session struct {
 	bridge       *loopback.Bridge           // lazy, agent transport only
 	pfTransports map[string]*http.Transport // lazy; pools port-forward tunnels per pod port
 	hub          *watchHub                  // lazy; multiplexes resource watches
+	usage        usageCache                 // short-lived metrics-server pod usage
 }
 
 // liveHub returns the per-session watch multiplexer, started on first use.
@@ -230,7 +231,7 @@ func (s *Session) upgradeConfig() (*rest.Config, error) {
 const agentUpgradeAddr = plugin.AgentInternalAddress
 
 // Clientset exposes the typed client for built-in API groups.
-func (s *Session) Clientset() *kubeclient.Clientset { return s.clientset }
+func (s *Session) Clientset() kubeclient.Interface { return s.clientset }
 
 // Dynamic exposes the unstructured client used for every kind, including CRDs.
 func (s *Session) Dynamic() dynamic.Interface { return s.dyn }
@@ -243,7 +244,7 @@ func (s *Session) Discovery() discovery.CachedDiscoveryInterface { return s.disc
 
 // Metrics exposes the metrics.k8s.io client (may be unavailable on a cluster
 // without metrics-server; callers degrade gracefully).
-func (s *Session) Metrics() *metricsclient.Clientset { return s.metrics }
+func (s *Session) Metrics() metricsclient.Interface { return s.metrics }
 
 // DefaultNamespace is the connection's configured default ("" = all namespaces).
 func (s *Session) DefaultNamespace() string { return s.defaultNS }

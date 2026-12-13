@@ -14,6 +14,7 @@ import {
   type Column,
 } from "@/types/projection";
 import CodeTextEditor from "../shared/CodeTextEditor.vue";
+import { useDockStore } from "@/stores/dock";
 
 const columns: Column[] = [
   { key: "name", label: "Name", sortable: true },
@@ -104,6 +105,62 @@ describe("TablePanel", () => {
     await flushPromises();
     expect(w.findAll("tbody tr")).toHaveLength(1);
     expect(w.text()).toContain("gamma");
+  });
+
+  it("shows the table's note above the rows", async () => {
+    const w = mount(TablePanel, {
+      props: {
+        connectionId: "c1",
+        source: { routeId: "docker.container.list" },
+        config: { columns, note: "Values stay hidden until revealed." },
+      },
+    });
+    await flushPromises();
+    expect(w.get('[data-test="table-note"]').text()).toBe(
+      "Values stay hidden until revealed.",
+    );
+  });
+
+  it("re-lists once the connection's dialog closes", async () => {
+    let calls = 0;
+    vi.unstubAllGlobals();
+    installFetch(() => {
+      calls++;
+      return { body: { items: [row("a", "alpha")], nextCursor: "", total: 1 } };
+    });
+    mount(TablePanel, {
+      props: {
+        connectionId: "c1",
+        source: { routeId: "docker.container.list" },
+        config: { columns },
+      },
+    });
+    await flushPromises();
+    const before = calls;
+    const dock = useDockStore();
+    dock.openDialog("c1", {
+      id: "d",
+      title: "Edit",
+      panel: "code_editor",
+      source: { routeId: "x.value" },
+    });
+    await flushPromises();
+    expect(calls).toBe(before);
+    dock.closeDialog("c1");
+    await flushPromises();
+    expect(calls).toBe(before + 1);
+  });
+
+  it("shows no note line when none is declared", async () => {
+    const w = mount(TablePanel, {
+      props: {
+        connectionId: "c1",
+        source: { routeId: "docker.container.list" },
+        config: { columns },
+      },
+    });
+    await flushPromises();
+    expect(w.find('[data-test="table-note"]').exists()).toBe(false);
   });
 
   it("uses the previous page nextCursor instead of treating cursor as an offset", async () => {

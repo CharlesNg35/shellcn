@@ -118,6 +118,7 @@ import { ROW_HEIGHT, useTablePreferences } from "./tablePreferences";
 import { writeClipboardText } from "../streaming/terminal/clipboardWrite";
 import { useNavigableKinds } from "../core/navigable";
 import { useWorkspaceStore } from "@/stores/workspace";
+import { useDockStore } from "@/stores/dock";
 import SkeletonList from "@/components/SkeletonList.vue";
 import ActionBar from "../shared/ActionBar.vue";
 import StatusBadge from "../shared/StatusBadge.vue";
@@ -304,6 +305,7 @@ const menuActions = computed(() => {
   );
 });
 const emptyText = computed(() => tableConfig.value?.emptyText ?? "No rows.");
+const note = computed(() => tableConfig.value?.note ?? "");
 
 // --- columns -----------------------------------------------------------------
 
@@ -1823,6 +1825,19 @@ vueWatch(
   },
 );
 
+// A dialog (an editor, a form) may have changed what this table lists, and its
+// rows may carry versions the next edit relies on, so an unwatched table
+// re-lists once the connection's dialog closes.
+const dock = useDockStore();
+vueWatch(
+  () => Boolean(dock.states[props.connectionId]?.dialog),
+  (open, wasOpen) => {
+    if (wasOpen && !open && active.value && !watchSource.value) {
+      void guardedLoad(first.value);
+    }
+  },
+);
+
 vueWatch([filterText, first, pageSize], () => saveTableState());
 
 let debounce: ReturnType<typeof setTimeout> | undefined;
@@ -2047,6 +2062,18 @@ onUnmounted(() => {
       </div>
     </div>
 
+    <p
+      v-if="note"
+      class="flex items-center gap-1.5 border-b border-surface-200 px-4 py-1.5 text-xs text-muted-color dark:border-surface-800"
+      data-test="table-note"
+    >
+      <AppIcon
+        :icon="{ type: 'lucide', value: 'info' }"
+        :size="12"
+        class="shrink-0"
+      />
+      <span class="min-w-0">{{ note }}</span>
+    </p>
     <div
       role="status"
       aria-live="polite"

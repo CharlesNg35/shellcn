@@ -304,6 +304,34 @@ describe("ActionBar", () => {
     w.unmount();
   });
 
+  it("titles a dialog opened on a plain row with the action's target", async () => {
+    const reveal: Action = {
+      id: "reveal",
+      label: "Reveal value",
+      routeId: "x.reveal",
+      method: "GET",
+      risk: RiskLevel.Privileged,
+      requiresConfirm: false,
+      open: "dialog",
+      panel: "code_editor",
+      target: "${record.key} in ${record.name}",
+    };
+    const w = mount(ActionBar, {
+      attachTo: document.body,
+      props: {
+        connectionId: "c1",
+        actions: [reveal],
+        record: { key: "password", name: "app-secret" },
+      },
+    });
+    await w.find("button").trigger("click");
+    await flushPromises();
+    expect(useDockStore().state("c1").dialog?.title).toBe(
+      "password in app-secret · Reveal value",
+    );
+    w.unmount();
+  });
+
   it("disables an action whose enabledWhen fails against the record (and runs it when it passes)", async () => {
     const start: Action = {
       id: "start",

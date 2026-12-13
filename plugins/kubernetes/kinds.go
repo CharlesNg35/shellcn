@@ -113,7 +113,7 @@ var (
 	workloadSeverities = map[string]plugin.Severity{
 		"ready": plugin.SeveritySuccess, "available": plugin.SeveritySuccess, "complete": plugin.SeveritySuccess,
 		"progressing": plugin.SeverityInfo, "updating": plugin.SeverityInfo, "running": plugin.SeverityInfo,
-		"pending": plugin.SeverityWarn, "suspended": plugin.SeverityWarn,
+		"pending": plugin.SeverityWarn, "suspended": plugin.SeverityWarn, "paused": plugin.SeverityWarn,
 		"unavailable": plugin.SeverityDanger, "failed": plugin.SeverityDanger,
 	}
 	eventSeverities = map[string]plugin.Severity{"normal": plugin.SeverityInfo, "warning": plugin.SeverityWarn}
@@ -121,14 +121,32 @@ var (
 
 func nameCol() plugin.Column { return col("name", "Name") }
 func nsCol() plugin.Column   { return col("namespace", "Namespace") }
+
+// podColumns puts health and usage before placement so they stay in view on a
+// narrow panel; namespace, node and IP follow.
+func podColumns() []plugin.Column {
+	return []plugin.Column{
+		nameCol(), col("ready", "Ready", notSort), col("status", "Status", statusBadge(podSeverities)),
+		col("restarts", "Restarts", num), col("cpu", "CPU (m)", num),
+		col("memory", "Memory", func(c *plugin.Column) { c.Type = plugin.ColumnBytes }), ageCol(),
+		nsCol(), col("node", "Node"), col("podIP", "IP", notSort),
+	}
+}
+
+func jobColumns() []plugin.Column {
+	return []plugin.Column{nameCol(), nsCol(), col("status", "Status", statusBadge(workloadSeverities)), col("completions", "Completions", notSort), col("duration", "Duration"), col("active", "Active", num), ageCol()}
+}
+
 func ageCol() plugin.Column {
 	return col("age", "Age", func(c *plugin.Column) { c.Type = plugin.ColumnRelativeTime; c.Filterable = false })
 }
 
 // Action sets referenced by kinds.
 var (
-	scalable   = []string{"kubernetes.resource.scale", "kubernetes.resource.restart", "kubernetes.resource.delete"}
+	scalable   = []string{"kubernetes.resource.scale", "kubernetes.resource.delete"}
 	justDelete = []string{"kubernetes.resource.delete"}
+	rollout    = []string{"kubernetes.resource.restart", "kubernetes.rollout.undo"}
+	pausable   = []string{"kubernetes.rollout.pause", "kubernetes.rollout.resume"}
 )
 
 // kinds is the built-in resource catalog (CRDs are discovered at runtime).
@@ -136,7 +154,7 @@ var kinds = []kind{
 	{
 		name: "pod", title: "Pods", category: "workloads", icon: "box", namespaced: true,
 		gvr:        schema.GroupVersionResource{Version: "v1", Resource: "pods"},
-		columns:    []plugin.Column{nameCol(), nsCol(), col("ready", "Ready", notSort), col("status", "Status", statusBadge(podSeverities)), col("restarts", "Restarts", num), col("node", "Node"), col("podIP", "IP", notSort), ageCol()},
+		columns:    podColumns(),
 		extra:      podRow,
 		actionIDs:  []string{"kubernetes.pod.open", "kubernetes.pod.debug", "kubernetes.resource.delete"},
 		detailTabs: podDetailTabs(),
@@ -145,19 +163,19 @@ var kinds = []kind{
 		name: "deployment", title: "Deployments", category: "workloads", icon: "layers", namespaced: true,
 		gvr:     schema.GroupVersionResource{Group: "apps", Version: "v1", Resource: "deployments"},
 		columns: []plugin.Column{nameCol(), nsCol(), col("status", "Status", statusBadge(workloadSeverities)), col("ready", "Ready", notSort), col("upToDate", "Up-to-date", num), col("available", "Available", num), ageCol()},
-		extra:   deploymentRow, actionIDs: []string{"kubernetes.resource.scale", "kubernetes.resource.restart", "kubernetes.rollout.undo", "kubernetes.resource.delete"}, detailTabs: workloadDetailTabs("deployment"),
+		extra:   deploymentRow, actionIDs: actionSet([]string{"kubernetes.resource.scale"}, rollout, pausable, justDelete), detailTabs: workloadDetailTabs("deployment"),
 	},
 	{
 		name: "statefulset", title: "StatefulSets", category: "workloads", icon: "layers", namespaced: true,
 		gvr:     schema.GroupVersionResource{Group: "apps", Version: "v1", Resource: "statefulsets"},
 		columns: []plugin.Column{nameCol(), nsCol(), col("status", "Status", statusBadge(workloadSeverities)), col("ready", "Ready", notSort), ageCol()},
-		extra:   statefulSetRow, actionIDs: scalable, detailTabs: workloadDetailTabs("statefulset"),
+		extra:   statefulSetRow, actionIDs: actionSet([]string{"kubernetes.resource.scale"}, rollout, justDelete), detailTabs: workloadDetailTabs("statefulset"),
 	},
 	{
 		name: "daemonset", title: "DaemonSets", category: "workloads", icon: "layers", namespaced: true,
 		gvr:     schema.GroupVersionResource{Group: "apps", Version: "v1", Resource: "daemonsets"},
 		columns: []plugin.Column{nameCol(), nsCol(), col("status", "Status", statusBadge(workloadSeverities)), col("desired", "Desired", num), col("current", "Current", num), col("ready", "Ready", num), col("upToDate", "Up-to-date", num), col("available", "Available", num), ageCol()},
-		extra:   daemonSetRow, actionIDs: []string{"kubernetes.resource.restart", "kubernetes.resource.delete"}, detailTabs: workloadDetailTabs("daemonset"),
+		extra:   daemonSetRow, actionIDs: actionSet(rollout, justDelete), detailTabs: workloadDetailTabs("daemonset"),
 	},
 	{
 		name: "replicaset", title: "ReplicaSets", category: "workloads", icon: "layers", namespaced: true,
@@ -168,14 +186,14 @@ var kinds = []kind{
 	{
 		name: "job", title: "Jobs", category: "workloads", icon: "square-check", namespaced: true,
 		gvr:     schema.GroupVersionResource{Group: "batch", Version: "v1", Resource: "jobs"},
-		columns: []plugin.Column{nameCol(), nsCol(), col("status", "Status", statusBadge(workloadSeverities)), col("completions", "Completions", notSort), col("duration", "Duration"), col("active", "Active", num), ageCol()},
+		columns: jobColumns(),
 		extra:   jobRow, actionIDs: justDelete, detailTabs: workloadDetailTabs("job"),
 	},
 	{
 		name: "cronjob", title: "CronJobs", category: "workloads", icon: "clock", namespaced: true,
 		gvr:     schema.GroupVersionResource{Group: "batch", Version: "v1", Resource: "cronjobs"},
 		columns: []plugin.Column{nameCol(), nsCol(), col("schedule", "Schedule"), col("timezone", "Timezone"), col("suspend", "Suspend", boolCol), col("active", "Active", num), col("lastSchedule", "Last schedule", func(c *plugin.Column) { c.Type = plugin.ColumnDateTime }), ageCol()},
-		extra:   cronJobRow, actionIDs: []string{"kubernetes.cronjob.trigger", "kubernetes.resource.delete"},
+		extra:   cronJobRow, actionIDs: []string{"kubernetes.cronjob.trigger", "kubernetes.cronjob.suspend", "kubernetes.cronjob.resume", "kubernetes.resource.delete"}, detailTabs: []plugin.Panel{cronJobJobsTab()},
 	},
 	{
 		name: "replicationcontroller", title: "Replication Controllers", category: "workloads", icon: "layers", namespaced: true,
@@ -244,13 +262,13 @@ var kinds = []kind{
 		name: "configmap", title: "Config Maps", category: "config", icon: "file-text", namespaced: true,
 		gvr:     schema.GroupVersionResource{Version: "v1", Resource: "configmaps"},
 		columns: []plugin.Column{nameCol(), nsCol(), col("keys", "Keys", num), ageCol()},
-		extra:   configMapRow, actionIDs: justDelete,
+		extra:   configMapRow, actionIDs: justDelete, detailTabs: []plugin.Panel{configDataTab(false)},
 	},
 	{
 		name: "secret", title: "Secrets", category: "config", icon: "key-round", namespaced: true, redact: true,
 		gvr:     schema.GroupVersionResource{Version: "v1", Resource: "secrets"},
 		columns: []plugin.Column{nameCol(), nsCol(), col("type", "Type"), col("keys", "Keys", num), ageCol()},
-		extra:   secretRow, actionIDs: justDelete,
+		extra:   secretRow, actionIDs: justDelete, detailTabs: []plugin.Panel{configDataTab(true)},
 	},
 	{
 		name: "resourcequota", title: "Resource Quotas", category: "config", icon: "gauge", namespaced: true,
@@ -359,7 +377,7 @@ var kinds = []kind{
 	{
 		name: "node", title: "Nodes", category: "cluster", icon: "server",
 		gvr:     schema.GroupVersionResource{Version: "v1", Resource: "nodes"},
-		columns: []plugin.Column{nameCol(), col("status", "Status", statusBadge(nodeSeverities)), col("roles", "Roles"), col("version", "Version"), ageCol()},
+		columns: []plugin.Column{nameCol(), col("status", "Status", statusBadge(nodeSeverities)), col("roles", "Roles"), col("cpu", "CPU", notSort), col("memory", "Memory", func(c *plugin.Column) { c.Type = plugin.ColumnBytes }), col("pods", "Pods", notSort), col("taints", "Taints", num), col("internalIP", "Internal IP", notSort), col("version", "Version"), ageCol()},
 		extra:   nodeRow, noCreate: true, noDelete: true, actionIDs: []string{"kubernetes.node.cordon", "kubernetes.node.uncordon", "kubernetes.node.drain"}, detailTabs: nodeDetailTabs(),
 	},
 	{
@@ -379,6 +397,14 @@ var kinds = []kind{
 		columns: []plugin.Column{nameCol(), col("group", "Group"), col("kind", "Kind"), col("scope", "Scope"), ageCol()},
 		extra:   crdDefRow, actionIDs: justDelete,
 	},
+}
+
+func actionSet(sets ...[]string) []string {
+	var out []string
+	for _, s := range sets {
+		out = append(out, s...)
+	}
+	return out
 }
 
 func kindByName(name string) (kind, bool) {

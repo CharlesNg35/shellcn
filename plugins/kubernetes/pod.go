@@ -18,6 +18,7 @@ func runningPod() *plugin.Condition {
 // podDetailTabs adds workload diagnostics to the pod detail view.
 func podDetailTabs() []plugin.Panel {
 	return []plugin.Panel{
+		podContainersTab(),
 		{
 			Key: "metrics", Label: "Metrics", Icon: lucide("activity"), Type: plugin.PanelMetrics,
 			Source: &plugin.DataSource{

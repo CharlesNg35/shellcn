@@ -3,6 +3,7 @@ package kubernetes
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -151,11 +152,11 @@ func TestPodDetailHasMetricsLogsAndShell(t *testing.T) {
 	for _, tab := range res.Detail.Tabs {
 		order = append(order, tab.Key)
 	}
-	want := []string{"overview", "yaml", "metrics", "logs", "terminal", "files", "events"}
+	want := []string{"overview", "yaml", "containers", "metrics", "logs", "terminal", "files", "events"}
 	if strings.Join(order, ",") != strings.Join(want, ",") {
 		t.Fatalf("pod detail tabs = %v, want %v", order, want)
 	}
-	metrics := res.Detail.Tabs[2]
+	metrics := res.Detail.Tabs[3]
 	if metrics.Type != plugin.PanelMetrics || metrics.Source == nil || metrics.Source.RouteID != "kubernetes.pod.metrics" {
 		t.Fatalf("pod metrics tab = %+v", metrics)
 	}
@@ -166,7 +167,7 @@ func TestPodDetailHasMetricsLogsAndShell(t *testing.T) {
 	if !conditionRequiresStatus(metrics.VisibleWhen, "Running") {
 		t.Fatalf("pod metrics should only show for running pods, got %#v", metrics.VisibleWhen)
 	}
-	terminal := res.Detail.Tabs[4]
+	terminal := res.Detail.Tabs[5]
 	if !conditionRequiresStatus(terminal.VisibleWhen, "Running") {
 		t.Fatalf("pod shell should only show for running pods, got %#v", terminal.VisibleWhen)
 	}
@@ -176,7 +177,7 @@ func TestPodDetailHasMetricsLogsAndShell(t *testing.T) {
 		termCfg.Controls[0].OptionsSource.RouteID != "kubernetes.pod.containers" {
 		t.Fatalf("pod shell should offer a container picker, got %#v", terminal.Config)
 	}
-	logs := res.Detail.Tabs[3]
+	logs := res.Detail.Tabs[4]
 	if logs.VisibleWhen != nil {
 		t.Fatalf("pod logs should stay available for terminated/crashing pods, got %#v", logs.VisibleWhen)
 	}
@@ -511,4 +512,127 @@ func TestWatchFrameMapsEventTypeToRendererContract(t *testing.T) {
 			t.Fatalf("watch frame type: want %q, got %+v", want, frame)
 		}
 	}
+}
+
+func projectedActions() map[string]plugin.ProjectedAction {
+	routes := map[string]plugin.Route{}
+	for _, r := range Routes() {
+		routes[r.ID] = r
+	}
+	out := map[string]plugin.ProjectedAction{}
+	for _, a := range plugin.BuildProjection(New().Manifest(), routes).Actions {
+		out[a.ID] = a
+	}
+	return out
+}
+
+func TestDestructiveActionsNeedTypedConfirmation(t *testing.T) {
+	actions := projectedActions()
+	for _, id := range []string{"kubernetes.resource.delete", "kubernetes.customresource.delete", "kubernetes.node.drain"} {
+		if !plugin.NeedsTypedConfirm(actions[id], nil) {
+			t.Errorf("%s must ask the user to type the target", id)
+		}
+	}
+	for _, id := range []string{"kubernetes.node.cordon", "kubernetes.rollout.pause", "kubernetes.cronjob.suspend"} {
+		if plugin.NeedsTypedConfirm(actions[id], nil) {
+			t.Errorf("%s is reversible and should not need typing", id)
+		}
+	}
+}
+
+func TestRolloutActionsAreWiredToHistoryKinds(t *testing.T) {
+	actions := projectedActions()
+	for _, name := range []string{"deployment", "statefulset", "daemonset"} {
+		k, _ := kindByName(name)
+		if !slices.Contains(k.actionIDs, "kubernetes.rollout.undo") {
+			t.Errorf("%s lacks rollout undo", name)
+		}
+		var history *plugin.Panel
+		for i := range k.detailTabs {
+			if k.detailTabs[i].Key == "history" {
+				history = &k.detailTabs[i]
+			}
+		}
+		if history == nil || history.Source.RouteID != "kubernetes.rollout.history" {
+			t.Fatalf("%s has no History tab", name)
+		}
+		cfg, ok := history.Config.(plugin.TableConfig)
+		if !ok || !slices.Contains(cfg.RowActionIDs, "kubernetes.rollout.rollback") {
+			t.Errorf("%s history rows cannot roll back", name)
+		}
+	}
+	rb := actions["kubernetes.rollout.rollback"]
+	if rb.Params["revision"] != "${record.revision}" || rb.Params["name"] != "${record.workload}" || !rb.RequiresConfirm {
+		t.Errorf("rollback action = %+v", rb)
+	}
+	dep, _ := kindByName("deployment")
+	if !slices.Contains(dep.actionIDs, "kubernetes.rollout.pause") || !slices.Contains(dep.actionIDs, "kubernetes.rollout.resume") {
+		t.Error("deployments must pause and resume")
+	}
+	for _, name := range []string{"replicaset", "replicationcontroller"} {
+		k, _ := kindByName(name)
+		if slices.Contains(k.actionIDs, "kubernetes.resource.restart") {
+			t.Errorf("%s has no rolling restart", name)
+		}
+	}
+}
+
+func columnKeys(cols []plugin.Column) []string {
+	keys := make([]string, len(cols))
+	for i, c := range cols {
+		keys[i] = c.Key
+	}
+	return keys
+}
+
+func TestPodHealthAndUsageColumnsComeBeforePlacement(t *testing.T) {
+	keys := columnKeys(podColumns())
+	ns := slices.Index(keys, "namespace")
+	for _, k := range []string{"status", "restarts", "cpu", "memory", "age"} {
+		if i := slices.Index(keys, k); i < 0 || i > ns {
+			t.Errorf("%s at %d, namespace at %d: %v", k, i, ns, keys)
+		}
+	}
+}
+
+func TestRolloutHistoryKeepsTheRouteOrderAndNoSourceColumn(t *testing.T) {
+	cfg := rolloutHistoryTab("deployment").Config.(plugin.TableConfig)
+	if cfg.DefaultSort != nil {
+		t.Errorf("history needs no client sort, the route lists newest first: %+v", cfg.DefaultSort)
+	}
+	if slices.Contains(columnKeys(cfg.Columns), "source") {
+		t.Errorf("source column is noise: %v", columnKeys(cfg.Columns))
+	}
+}
+
+func TestSecretDataNotesHiddenValuesAndAudit(t *testing.T) {
+	secret := configDataTab(true).Config.(plugin.TableConfig)
+	if !strings.Contains(secret.Note, "hidden") || !strings.Contains(secret.Note, "audit") {
+		t.Errorf("secret note = %q", secret.Note)
+	}
+	if cm := configDataTab(false).Config.(plugin.TableConfig); cm.Note != "" {
+		t.Errorf("ConfigMap values are visible, no note needed: %q", cm.Note)
+	}
+	for _, c := range secret.Columns {
+		if c.Key == "binary" && c.Type != plugin.ColumnBool {
+			t.Errorf("binary column type = %q", c.Type)
+		}
+	}
+}
+
+func TestSecretEditorSendsAVersionNotTheLoadedValue(t *testing.T) {
+	for _, a := range configDataActions() {
+		if a.ID != "kubernetes.secret.edit" {
+			continue
+		}
+		cfg := a.Config.(plugin.CodeEditorConfig)
+		if cfg.OriginalKey != "" || cfg.SaveParams["resourceVersion"] != "${record.resourceVersion}" || cfg.SaveDismiss != plugin.SaveDismissClose {
+			t.Fatalf("secret editor config = %+v", cfg)
+		}
+		if a.Target != "${record.key} in ${record.name}" {
+			t.Fatalf("target = %q", a.Target)
+		}
+		return
+	}
+	t.Fatal("kubernetes.secret.edit not declared")
 }

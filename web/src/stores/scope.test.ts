@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
-import { useScopeStore } from "./scope";
+import { clearStoredScope, SCOPE_STORAGE_PREFIX, useScopeStore } from "./scope";
 import { useStreamChannelsStore, type SocketLike } from "./streamChannels";
 
 class FakeSocket implements SocketLike {
@@ -52,5 +52,42 @@ describe("scope store", () => {
     scope.set("conn", "database", "0");
 
     expect(socket.closed).toBe(false);
+  });
+});
+
+describe("scope persistence", () => {
+  beforeEach(() => localStorage.clear());
+
+  it("restores a declared scope after a reload and forgets cleared values", () => {
+    const first = useScopeStore();
+    first.configure("conn", [{ param: "namespace" }]);
+    first.set("conn", "namespace", "live");
+
+    setActivePinia(createPinia());
+    const reloaded = useScopeStore();
+    expect(reloaded.params("conn")).toEqual({});
+    reloaded.configure("conn", []);
+    expect(reloaded.params("conn")).toEqual({});
+    reloaded.configure("conn", [{ param: "namespace" }, { param: "other" }]);
+    expect(reloaded.params("conn")).toEqual({ namespace: "live" });
+
+    reloaded.set("conn", "namespace", "");
+    setActivePinia(createPinia());
+    const again = useScopeStore();
+    again.configure("conn", [{ param: "namespace" }]);
+    expect(again.params("conn")).toEqual({});
+  });
+
+  it("keeps connections apart and clears storage on reset and delete", () => {
+    const scope = useScopeStore();
+    scope.configure("a", [{ param: "namespace" }]);
+    scope.configure("b", [{ param: "namespace" }]);
+    scope.set("a", "namespace", "one");
+    scope.set("b", "namespace", "two");
+    clearStoredScope("a");
+    expect(localStorage.getItem(`${SCOPE_STORAGE_PREFIX}a`)).toBeNull();
+    expect(localStorage.getItem(`${SCOPE_STORAGE_PREFIX}b`)).not.toBeNull();
+    scope.reset();
+    expect(localStorage.getItem(`${SCOPE_STORAGE_PREFIX}b`)).toBeNull();
   });
 });

@@ -148,6 +148,7 @@ func podsTableConfig() plugin.TableConfig {
 // nodeDetailTabs adds live Metrics + scheduled Pods to a node's detail.
 func nodeDetailTabs() []plugin.Panel {
 	return []plugin.Panel{
+		nodeConditionsTab(),
 		{
 			Key: "metrics", Label: "Metrics", Icon: lucide("activity"), Type: plugin.PanelMetrics,
 			Source: &plugin.DataSource{RouteID: "kubernetes.node.metrics", Method: plugin.MethodWS, Params: map[string]string{"name": "${resource.name}"}},
@@ -182,7 +183,54 @@ func workloadLogsTab(kindName string) plugin.Panel {
 }
 
 func workloadDetailTabs(kindName string) []plugin.Panel {
-	return []plugin.Panel{workloadPodsTab(kindName), workloadLogsTab(kindName)}
+	tabs := []plugin.Panel{workloadPodsTab(kindName), workloadLogsTab(kindName)}
+	if historyKinds[kindName] {
+		tabs = append(tabs, rolloutHistoryTab(kindName))
+	}
+	return tabs
+}
+
+// rolloutHistoryTab lists the workload's revisions, each with a roll back action.
+func rolloutHistoryTab(kindName string) plugin.Panel {
+	return plugin.Panel{
+		Key: "history", Label: "History", Icon: lucide("history"), Type: plugin.PanelTable,
+		Source: &plugin.DataSource{RouteID: "kubernetes.rollout.history", Params: map[string]string{"kind": kindName, "namespace": "${resource.namespace}", "name": "${resource.name}"}},
+		Config: plugin.TableConfig{
+			Columns: []plugin.Column{
+				col("revision", "Revision", num),
+				col("state", "State", statusBadge(map[string]plugin.Severity{"current": plugin.SeveritySuccess, "previous": plugin.SeverityInfo})),
+				col("images", "Images", notSort),
+				col("changeCause", "Change cause", notSort),
+				col("createdAt", "Created", func(c *plugin.Column) { c.Type = plugin.ColumnRelativeTime }),
+			},
+			RowActionIDs: []string{"kubernetes.rollout.rollback"},
+			EmptyText:    "No revisions recorded yet.",
+		},
+	}
+}
+
+func rollbackAction() plugin.Action {
+	return plugin.Action{
+		ID: "kubernetes.rollout.rollback", Label: "Roll back to this revision", Icon: lucide("undo-2"),
+		RouteID: "kubernetes.rollout.rollback",
+		Params: map[string]string{
+			"kind": "${record.workloadKind}", "namespace": "${record.namespace}",
+			"name": "${record.workload}", "revision": "${record.revision}",
+		},
+		Target:      "${record.workload} to revision ${record.revision}",
+		Confirm:     true,
+		ConfirmText: "Restore the pod template of this revision? This starts a rolling replacement of matching Pods.",
+		EnabledWhen: &plugin.Condition{AllOf: []plugin.Rule{{Field: "current", Op: plugin.OpNeq, Value: true}}},
+	}
+}
+
+// cronJobJobsTab lists the Jobs a CronJob created, newest first.
+func cronJobJobsTab() plugin.Panel {
+	return plugin.Panel{
+		Key: "jobs", Label: "Jobs", Icon: lucide("square-check"), Type: plugin.PanelTable,
+		Source: &plugin.DataSource{RouteID: "kubernetes.cronjob.jobs", Params: map[string]string{"kind": "cronjob", "namespace": "${resource.namespace}", "name": "${resource.name}"}},
+		Config: plugin.TableConfig{Columns: jobColumns(), EmptyText: "This CronJob has not created any Jobs yet."},
+	}
 }
 
 func clusterMetricsConfig() plugin.MetricsConfig {

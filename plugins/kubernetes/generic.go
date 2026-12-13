@@ -130,6 +130,9 @@ func ListResource(rc *plugin.RequestContext) (any, error) {
 		return nil, apiErr(err)
 	}
 	rows := mapList(k, list)
+	if k.name == "pod" {
+		s.addPodUsage(rc.Ctx, s.listNamespace(rc, k), rows...)
+	}
 	if inMemory {
 		if k.recentFirst {
 			sortRecentFirst(rows)

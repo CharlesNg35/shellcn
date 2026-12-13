@@ -113,8 +113,13 @@ func kindOverview(kindName string, o obj) Row {
 			"cpuAllocatable": str(o, "status", "allocatable", "cpu"),
 			"memAllocatable": quantityBytes(o, "status", "allocatable", "memory"),
 			"podAllocatable": str(o, "status", "allocatable", "pods"),
-			"taints":         slice(o, "spec", "taints"),
+			"taints":         nodeTaints(o),
 			"addresses":      slice(o, "status", "addresses"),
+			"cpuCapacity":    str(o, "status", "capacity", "cpu"),
+			"memCapacity":    quantityBytes(o, "status", "capacity", "memory"),
+			"podCapacity":    str(o, "status", "capacity", "pods"),
+			"internalIP":     nodeAddress(o, "InternalIP"),
+			"osImage":        str(o, "status", "nodeInfo", "osImage"),
 		}
 	case "service":
 		return Row{
@@ -283,9 +288,16 @@ func overviewFieldsForKind(kindName string) []plugin.ObjectDetailField {
 	case "node":
 		add("status", "Status", plugin.ColumnBadge)
 		add("roles", "Roles", "")
+		add("internalIP", "Internal IP", "")
+		add("cpuCapacity", "CPU capacity", "")
 		add("cpuAllocatable", "CPU allocatable", "")
+		add("memCapacity", "Memory capacity", plugin.ColumnBytes)
 		add("memAllocatable", "Memory allocatable", plugin.ColumnBytes)
-		add("podAllocatable", "Pod capacity", "")
+		add("podCapacity", "Pod capacity", "")
+		add("podAllocatable", "Pods allocatable", "")
+		add("taints", "Taints", "")
+		add("osImage", "OS image", "")
+		add("kernel", "Kernel", "")
 		add("runtime", "Runtime", "")
 		add("kubelet", "Kubelet", "")
 	case "deployment":

@@ -16,6 +16,7 @@ import { installFetch } from "../test/fetchMock";
 import { channelKey } from "../api/dataSource";
 import { closeScope, useCloseGuardsStore } from "../stores/closeGuards";
 import { useWorkspaceStore } from "../stores/workspace";
+import { useDockStore } from "../stores/dock";
 import { useConnectionsStore } from "../stores/connections";
 import { useConnectionStatusStore } from "../stores/connectionStatus";
 import {
@@ -316,6 +317,45 @@ describe("ConnectionWorkspace", () => {
           request.init?.method === "DELETE",
       ),
     ).toBe(true);
+  });
+
+  it("hands a dialog panel the row its action ran on", async () => {
+    const ws = useWorkspaceStore();
+    ws.setConnected("c1", true);
+    const received: unknown[] = [];
+    const PanelHostStub = defineComponent({
+      props: { record: { type: Object, default: null } },
+      setup(props) {
+        received.push(props.record);
+        return {};
+      },
+      template: "<div />",
+    });
+    const wrapper = mount(ConnectionWorkspace, {
+      props: { id: "c1" },
+      global: {
+        plugins: [router()],
+        stubs: {
+          AppIcon: true,
+          DetailView: true,
+          ResourceTree: true,
+          TablePanel: TablePanelStub,
+          PanelHost: PanelHostStub,
+          Dialog: { template: "<div><slot /></div>" },
+        },
+      },
+    });
+    await flushPromises();
+    useDockStore().openDialog("c1", {
+      id: "edit",
+      title: "Edit value",
+      panel: PanelType.CodeEditor,
+      source: { routeId: "x.value", params: { key: "${record.key}" } },
+      record: { key: "greeting" },
+    });
+    await flushPromises();
+    expect(received).toContainEqual({ key: "greeting" });
+    wrapper.unmount();
   });
 
   it("renders manifest header actions in the workspace header when connected", async () => {

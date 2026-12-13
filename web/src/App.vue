@@ -5,6 +5,7 @@ import { useToast } from "primevue/usetoast";
 import ConfirmDialog from "primevue/confirmdialog";
 import { setApiErrorHandler, type ApiError } from "./api/client";
 import { useAuthStore } from "./stores/auth";
+import { clearStoredScope } from "./stores/scope";
 import AppToast from "./components/AppToast.vue";
 import AppIcon from "./components/AppIcon.vue";
 import AppRouteLoader from "./components/AppRouteLoader.vue";
@@ -62,6 +63,7 @@ onMounted(() => {
     if (err.status === 401 && err.authRequired) {
       if (router.currentRoute.value.name !== "login") {
         auth.clear();
+        clearStoredScope();
         void router.push({
           name: "login",
           query: {

@@ -220,7 +220,7 @@ func TestIntegrationKubernetesOps(t *testing.T) {
 		}
 		waitDeploymentRevision(t, s, "web", "2")
 
-		if _, err := RolloutUndo(rcBody(s, map[string]string{"kind": "deployment", "namespace": "default", "name": "web"}, "")); err != nil {
+		if _, err := RolloutRollback(rcBody(s, map[string]string{"kind": "deployment", "namespace": "default", "name": "web"}, "")); err != nil {
 			t.Fatalf("rollout undo: %v", err)
 		}
 

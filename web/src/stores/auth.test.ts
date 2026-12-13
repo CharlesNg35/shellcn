@@ -3,6 +3,7 @@ import { setActivePinia, createPinia } from "pinia";
 import { installFetch } from "../test/fetchMock";
 import { useAuthStore } from "./auth";
 import { registerSessionCleanup } from "./session";
+import { SCOPE_STORAGE_PREFIX } from "./scope";
 
 const session = {
   user: { id: "u1", username: "alice", roles: ["operator"] },
@@ -67,6 +68,19 @@ describe("auth store", () => {
     await auth.login("alice", "pw");
     await auth.logout();
     expect(wiped).toHaveBeenCalledTimes(1);
+  });
+
+  it("forgets saved scope filters on logout even when no scope store ran", async () => {
+    installFetch((url) => {
+      if (url.endsWith("/api/auth/logout")) return { body: { ok: true } };
+      return { status: 404, body: {} };
+    });
+    localStorage.setItem(`${SCOPE_STORAGE_PREFIX}c1`, '{"namespace":"prod"}');
+    localStorage.setItem("shellcn:other", "kept");
+    await useAuthStore().logout();
+    expect(localStorage.getItem(`${SCOPE_STORAGE_PREFIX}c1`)).toBeNull();
+    expect(localStorage.getItem("shellcn:other")).toBe("kept");
+    localStorage.removeItem("shellcn:other");
   });
 
   it("completes a two-step login when 2FA is required", async () => {

@@ -13,7 +13,7 @@ import { useConnectionsStore } from "../stores/connections";
 import { useWorkspaceStore } from "../stores/workspace";
 import { useConnectionSessionsStore } from "../stores/connectionSessions";
 import { useConnectionStatusStore } from "../stores/connectionStatus";
-import { useScopeStore } from "../stores/scope";
+import { clearStoredScope, useScopeStore } from "../stores/scope";
 import { useNotify } from "../composables/useNotify";
 import { useWorkspaceUrlSync } from "../composables/useWorkspaceUrlSync";
 import { useFoldingBar } from "../composables/useFoldingBar";
@@ -91,6 +91,7 @@ async function onDelete(): Promise<void> {
   try {
     await connectionsApi.remove(props.id);
     clearGraphPositions(props.id);
+    clearStoredScope(props.id);
     await conns.refresh();
     notify.success("Connection deleted");
     await router.push({ name: "home" });
@@ -560,6 +561,7 @@ async function onActionDone(
               :source="dockState.dialog.source"
               :config="dockState.dialog.config"
               :resource="dockState.dialog.resource"
+              :record="dockState.dialog.record"
               @close="dock.closeDialog(id)"
             />
           </div>

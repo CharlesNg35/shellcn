@@ -78,34 +78,6 @@ func replicaSet(name, rev string, ownedBy *appsv1.Deployment) appsv1.ReplicaSet 
 	return rs
 }
 
-func TestPreviousReplicaSet(t *testing.T) {
-	dep := deploymentWithRevision("3")
-	other := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: "other", UID: "other-uid"}}
-
-	rsList := []appsv1.ReplicaSet{
-		replicaSet("web-1", "1", dep),
-		replicaSet("web-2", "2", dep),     // expected previous (highest < 3)
-		replicaSet("web-3", "3", dep),     // current revision, excluded
-		replicaSet("foreign", "9", other), // not owned, excluded
-	}
-
-	prev, err := previousReplicaSet(dep, rsList)
-	if err != nil {
-		t.Fatalf("previousReplicaSet: %v", err)
-	}
-	if prev.Name != "web-2" {
-		t.Fatalf("previous = %q, want web-2", prev.Name)
-	}
-}
-
-func TestPreviousReplicaSetNoPrior(t *testing.T) {
-	dep := deploymentWithRevision("1")
-	rsList := []appsv1.ReplicaSet{replicaSet("web-1", "1", dep)}
-	if _, err := previousReplicaSet(dep, rsList); err == nil {
-		t.Fatal("expected an error when there is no prior revision")
-	}
-}
-
 func TestRolloutUndoTemplateStripsPodTemplateHash(t *testing.T) {
 	tmpl := corev1.PodTemplateSpec{
 		ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{

@@ -172,12 +172,21 @@ export function useActionRunner(opts: ActionRunnerOptions) {
     return sig || "connection";
   }
 
+  // A panel opened on a resource is titled by its name; one opened on a plain
+  // row (a key, a setting) by the action's declared target, so two open
+  // dialogs never look alike.
+  function panelTitle(action: Action, t: ActionTarget): string {
+    const name =
+      t.resource?.name || (action.target ? targetLabel(action, t) : "");
+    return name ? `${name} · ${action.label}` : action.label;
+  }
+
   function dockItem(action: Action): DockItem {
     const t = first.value;
     const ref = t.resource;
     return {
       id: `${action.id}:${dockKey(action)}`,
-      title: ref?.name ? `${ref.name} · ${action.label}` : action.label,
+      title: panelTitle(action, t),
       icon: action.icon,
       panel: action.panel as string,
       source: {
