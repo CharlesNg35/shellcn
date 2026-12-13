@@ -4,9 +4,11 @@ import type { Page } from "@playwright/test";
 import { docker, targetContainer } from "../docker";
 import { uniqueName } from "../fixtures";
 import { heapUsedAfterGC } from "../lifecycle-helpers";
-import { startPerf } from "../perf";
+import { startPerf, startProfile } from "../perf";
 import { expect, main, test } from "../smoke";
-import { openFolder } from "./browser";
+import { keepPreviewOpen, openFolder } from "./browser";
+
+test.beforeEach(({ page }) => keepPreviewOpen(page));
 
 // Measures the file browser the way a user meets it: open a big folder, scroll
 // it, and come back to it many times. Numbers go to tmp/perf so a change can
@@ -73,10 +75,10 @@ for (const count of [5_000, 50_000]) {
 
     const requests = countApi(page);
     const started = Date.now();
-    await main(page)
-      .getByRole("button", { name: `Open ${name}`, exact: true })
-      .click();
-    await expect(main(page).locator("button[data-row]").first()).toBeVisible({
+    await main(page).getByRole("row", { name, exact: true }).click();
+    await expect(
+      main(page).locator('[role="row"][data-row]').first(),
+    ).toBeVisible({
       timeout: 120_000,
     });
     const firstPaintMs = Date.now() - started;
@@ -87,7 +89,7 @@ for (const count of [5_000, 50_000]) {
     const stop = await startPerf(page);
     await scrollList(page, 90);
     const scroll = await stop();
-    if (profile) await profile(`scroll-${count}`);
+    if (profile) record(`profile-scroll-${count}`, { top: await profile() });
     record(`open-scroll-${count}`, {
       count,
       firstPaintMs,
@@ -111,17 +113,14 @@ test("files perf: heap after 30 folder and preview round trips", async ({
 
   const cycle = async () => {
     await openFolder(page, name);
-    await main(page)
-      .getByRole("button", { name: "Select aaa.txt", exact: true })
-      .click();
+    await main(page).getByRole("row", { name: "aaa.txt", exact: true }).click();
     await expect(main(page).getByText("hello").first()).toBeVisible();
-    await main(page).getByRole("button", { name: "Close preview" }).click();
     await main(page)
       .getByRole("navigation", { name: "Breadcrumb" })
       .getByRole("button", { name: "data" })
       .click();
     await expect(
-      main(page).getByRole("button", { name: `Open ${name}`, exact: true }),
+      main(page).getByRole("row", { name, exact: true }),
     ).toBeVisible();
   };
 
@@ -138,32 +137,3 @@ test("files perf: heap after 30 folder and preview round trips", async ({
   });
   expect(after - baseline).toBeLessThan(30 << 20);
 });
-
-// Writes the hottest functions (self time) of a CPU profile next to the perf
-// numbers, to find what a slow interaction spends its time on.
-async function startProfile(
-  page: Page,
-): Promise<(name: string) => Promise<void>> {
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send("Profiler.enable");
-  await cdp.send("Profiler.setSamplingInterval", { interval: 200 });
-  await cdp.send("Profiler.start");
-  return async (name) => {
-    const { profile } = await cdp.send("Profiler.stop");
-    const self = new Map<string, number>();
-    const dt = profile.timeDeltas ?? [];
-    const byId = new Map(profile.nodes.map((n) => [n.id, n]));
-    (profile.samples ?? []).forEach((id, i) => {
-      const n = byId.get(id);
-      if (!n) return;
-      const f = n.callFrame;
-      const key = `${f.functionName || "(anon)"} ${f.url.split("/").pop()}:${f.lineNumber}`;
-      self.set(key, (self.get(key) ?? 0) + (dt[i] ?? 0) / 1000);
-    });
-    const top = [...self.entries()]
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 25)
-      .map(([k, ms]) => `${Math.round(ms)}ms ${k}`);
-    record(`profile-${name}`, { top });
-  };
-}

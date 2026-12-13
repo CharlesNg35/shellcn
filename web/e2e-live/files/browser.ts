@@ -3,9 +3,7 @@ import type { Page } from "@playwright/test";
 import { expect, main } from "../smoke";
 
 export async function openFolder(page: Page, name: string): Promise<void> {
-  await main(page)
-    .getByRole("button", { name: `Open ${name}`, exact: true })
-    .click();
+  await main(page).getByRole("row", { name, exact: true }).click();
   await expect(
     main(page).getByRole("navigation").getByText(name, { exact: true }),
   ).toBeVisible();
@@ -18,7 +16,7 @@ export async function newFolder(page: Page, name: string): Promise<void> {
   await dialog.getByRole("button", { name: "Create" }).click();
   await expect(dialog).toBeHidden();
   await expect(
-    main(page).getByRole("button", { name: `Open ${name}`, exact: true }),
+    main(page).getByRole("row", { name, exact: true }),
   ).toBeVisible();
 }
 
@@ -73,4 +71,13 @@ export function zipText(file: string, entry: string): string {
     file,
     entry,
   );
+}
+
+// The preview pane starts closed; specs about previewing turn it on the way
+// a user would leave it, once, before the app loads.
+export async function keepPreviewOpen(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    if (localStorage.getItem("shellcn.files.preview") === null)
+      localStorage.setItem("shellcn.files.preview", "true");
+  });
 }

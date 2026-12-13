@@ -1,6 +1,8 @@
 import { docker, targetContainer } from "../docker";
 import { expect, main, openTreeItem, test } from "../smoke";
-import { openFolder } from "../files/browser";
+import { keepPreviewOpen, openFolder } from "../files/browser";
+
+test.beforeEach(({ page }) => keepPreviewOpen(page));
 
 // A container whose exec user is not root, with its config file in a folder
 // that user may not create files in, as in many application images.
@@ -56,7 +58,7 @@ test("docker: saving a writable file in a folder the exec user cannot write keep
   await main(page).getByRole("tab", { name: "Files" }).click();
   await openFolder(page, "srv");
   await openFolder(page, "app");
-  await main(page).getByRole("button", { name: "Select app.conf" }).click();
+  await main(page).getByRole("row", { name: "app.conf", exact: true }).click();
   const editor = main(page).locator(".cm-content").last();
   await expect(editor).toContainText("old");
   await editor.click();

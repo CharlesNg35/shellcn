@@ -6,7 +6,9 @@ import { megabytes } from "../heap";
 import { probeServer } from "../server";
 import { uniqueName } from "../fixtures";
 import { expect, main, test } from "../smoke";
-import { openFolder } from "./browser";
+import { keepPreviewOpen, openFolder } from "./browser";
+
+test.beforeEach(({ page }) => keepPreviewOpen(page));
 
 const data = "/home/tester/data";
 const work = uniqueName("integrity");
@@ -54,7 +56,7 @@ test("a truncated text preview is read-only and never saved back", async ({
 }) => {
   const before = sha256(`${root}/big.log`);
   await openWork(page, connectLive);
-  await main(page).getByRole("button", { name: "Select big.log" }).click();
+  await main(page).getByRole("row", { name: "big.log", exact: true }).click();
 
   await expect(page.getByText(/too large to edit inline/)).toBeVisible();
   await expect(
@@ -72,7 +74,7 @@ test("a small text file still edits and saves in place", async ({
   connectLive,
 }) => {
   await openWork(page, connectLive);
-  await main(page).getByRole("button", { name: "Select small.txt" }).click();
+  await main(page).getByRole("row", { name: "small.txt", exact: true }).click();
   await main(page).locator(".cm-content").first().click();
   await page.keyboard.press("Control+Home");
   await page.keyboard.press("End");
@@ -90,7 +92,7 @@ test("a folder reached through a symlink opens like a folder", async ({
   await openFolder(page, "data");
   await openFolder(page, "link-to-nested");
   await expect(
-    main(page).getByRole("button", { name: "Open level-1", exact: true }),
+    main(page).getByRole("row", { name: "level-1", exact: true }),
   ).toBeVisible();
 });
 
@@ -148,7 +150,7 @@ test("a 20,000-entry folder opens on its first page", async ({
   await openFolder(page, "data");
   await openFolder(page, "many");
   await expect(
-    main(page).getByRole("button", { name: "Select file-00001.txt" }),
+    main(page).getByRole("row", { name: "file-00001.txt", exact: true }),
   ).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole("button", { name: "Load more" })).toBeVisible();
   await recordServerMemory("after 20k listing");
