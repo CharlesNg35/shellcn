@@ -711,6 +711,7 @@ func metricItem(withMax, withThresholds bool) PanelConfigProperty {
 func metricSeriesItem() PanelConfigProperty {
 	item := metricItem(false, true)
 	item.Properties["group"] = stringProp()
+	item.Properties["thresholdOf"] = stringProp()
 	return item
 }
 
