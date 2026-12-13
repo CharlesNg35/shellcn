@@ -865,6 +865,12 @@ func (s *gormAIMessageStore) Count(ctx context.Context, conversationID string) (
 	return int(n), nil
 }
 
+func (s *gormAIMessageStore) DeleteFrom(ctx context.Context, conversationID string, seq int) error {
+	unlock := lockAIMessageSeq(conversationID)
+	defer unlock()
+	return s.db.WithContext(ctx).Delete(&models.AIMessage{}, "conversation_id = ? AND seq >= ?", conversationID, seq).Error
+}
+
 func (s *gormAIMessageStore) DeleteByConversation(ctx context.Context, conversationID string) error {
 	return s.db.WithContext(ctx).Delete(&models.AIMessage{}, "conversation_id = ?", conversationID).Error
 }

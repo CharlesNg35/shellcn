@@ -73,6 +73,7 @@ func TestStoreSuite(t *testing.T) {
 			t.Run("aiProviders", func(t *testing.T) { testAIProviders(t, f.open(t)) })
 			t.Run("queryHistory", func(t *testing.T) { testQueryHistory(t, f.open(t)) })
 			t.Run("savedQueries", func(t *testing.T) { testSavedQueries(t, f.open(t)) })
+			t.Run("aiMessagesDeleteFrom", func(t *testing.T) { testAIMessagesDeleteFrom(t, f.open(t)) })
 		})
 	}
 }
@@ -889,5 +890,30 @@ func testAIProviders(t *testing.T, s *store.Store) {
 	}
 	if err := s.AIProviders.Delete(ctx, "p1"); err != nil {
 		t.Fatalf("delete: %v", err)
+	}
+}
+
+func testAIMessagesDeleteFrom(t *testing.T, s *store.Store) {
+	ctx := context.Background()
+	for i, role := range []string{"user", "assistant", "user", "assistant"} {
+		if err := s.AIMessages.Append(ctx, &models.AIMessage{ID: "m" + string(rune('0'+i)), ConversationID: "cv", Seq: -1, Role: role}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.AIMessages.Append(ctx, &models.AIMessage{ID: "other", ConversationID: "cv2", Seq: -1, Role: "user"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AIMessages.DeleteFrom(ctx, "cv", 3); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := s.AIMessages.Count(ctx, "cv"); n != 3 {
+		t.Fatalf("count after DeleteFrom = %d, want 3", n)
+	}
+	if n, _ := s.AIMessages.Count(ctx, "cv2"); n != 1 {
+		t.Fatalf("DeleteFrom touched another conversation: %d", n)
+	}
+	m := &models.AIMessage{ID: "m4", ConversationID: "cv", Seq: -1, Role: "assistant"}
+	if err := s.AIMessages.Append(ctx, m); err != nil || m.Seq != 3 {
+		t.Fatalf("next append seq = %d, %v; want 3", m.Seq, err)
 	}
 }

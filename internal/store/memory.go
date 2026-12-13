@@ -255,6 +255,19 @@ func (s *memAIMessageStore) Count(_ context.Context, conversationID string) (int
 	return len(s.m[conversationID]), nil
 }
 
+func (s *memAIMessageStore) DeleteFrom(_ context.Context, conversationID string, seq int) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	kept := s.m[conversationID][:0]
+	for _, m := range s.m[conversationID] {
+		if m.Seq < seq {
+			kept = append(kept, m)
+		}
+	}
+	s.m[conversationID] = kept
+	return nil
+}
+
 func (s *memAIMessageStore) DeleteByConversation(_ context.Context, conversationID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

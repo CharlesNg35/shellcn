@@ -4,6 +4,7 @@ package memory
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -114,6 +115,30 @@ func (s *Store) Delete(ctx context.Context, ownerID, id string) error {
 		return err
 	}
 	return s.conv.Delete(ctx, id)
+}
+
+// ErrNothingToRegenerate means a conversation has no prompt to answer again.
+var ErrNothingToRegenerate = errors.New("there is no earlier message to answer again")
+
+// RewindToLastUser drops everything after the conversation's last prompt (the
+// answer being regenerated, with its tool calls) and returns that prompt.
+func (s *Store) RewindToLastUser(ctx context.Context, convID string) (string, error) {
+	recent, err := s.msg.Recent(ctx, convID, maxLoadedMessages)
+	if err != nil {
+		return "", err
+	}
+	for i := len(recent) - 1; i >= 0; i-- {
+		if recent[i].Role != string(engine.RoleUser) {
+			continue
+		}
+		if i < len(recent)-1 {
+			if err := s.msg.DeleteFrom(ctx, convID, recent[i].Seq+1); err != nil {
+				return "", err
+			}
+		}
+		return recent[i].Content, nil
+	}
+	return "", ErrNothingToRegenerate
 }
 
 // DefaultTitle is shown until the first successful automatic or manual title.

@@ -218,3 +218,20 @@ func TestSharedAIStatusMatchesChatResolution(t *testing.T) {
 		t.Fatal("chat reports no provider while shared AI is advertised as usable")
 	}
 }
+
+func TestAITurnRequestValidation(t *testing.T) {
+	cases := []struct {
+		req  aiTurnRequest
+		want bool
+	}{
+		{aiTurnRequest{Content: "hi"}, true},
+		{aiTurnRequest{Content: "  "}, false},
+		{aiTurnRequest{Regenerate: true, ConversationID: "cv"}, true},
+		{aiTurnRequest{Regenerate: true}, false},
+	}
+	for _, tc := range cases {
+		if got := tc.req.valid(); got != tc.want {
+			t.Errorf("%+v.valid() = %v, want %v", tc.req, got, tc.want)
+		}
+	}
+}
