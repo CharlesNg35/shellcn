@@ -31,6 +31,7 @@ import {
 } from "./objectDetailFormat";
 import { useRelativeClock } from "../shared/useRelativeClock";
 import { useLiveObject } from "../shared/useLiveObject";
+import WatchEndedBar from "../shared/WatchEndedBar.vue";
 import { useStaleWhileOffline } from "@/composables/useStaleWhileOffline";
 import { useToast } from "primevue/usetoast";
 
@@ -89,6 +90,8 @@ const {
   load,
   reset,
   deleted,
+  watchEnded,
+  reconnect: reconnectWatch,
 } = useLiveObject<unknown>(
   props.connectionId,
   cfg.value.watch,
@@ -216,6 +219,7 @@ onUnmounted(clearCopiedTimer);
 
 <template>
   <div class="flex h-full flex-col">
+    <WatchEndedBar :reason="watchEnded" @reconnect="reconnectWatch" />
     <div
       v-if="!embedded || cfg.rawToggle"
       class="flex flex-wrap items-center justify-between gap-2 border-b border-surface-200 px-3 py-2 dark:border-surface-800"

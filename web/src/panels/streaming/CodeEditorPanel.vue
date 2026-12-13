@@ -7,6 +7,7 @@ import { ApiError } from "@/api/client";
 import type { CodeEditorConfig, ResourceEvent } from "@/types/projection";
 import type { PanelProps } from "../core/types";
 import PanelError from "../shared/PanelError.vue";
+import WatchEndedBar from "../shared/WatchEndedBar.vue";
 import SkeletonList from "@/components/SkeletonList.vue";
 import { useTheme } from "@/composables/useTheme";
 import type { CodeMirrorEditor } from "@/codemirror";
@@ -218,16 +219,27 @@ watch(
   },
 );
 
+const watchEnded = ref<string | null>(null);
 function startWatch(): void {
   const source = editorConfig.value?.watch;
   if (stopWatch || !source) return;
+  watchEnded.value = null;
   stopWatch = watchResource(
     props.connectionId,
     source,
     { resource: props.resource, record: props.record },
     onServerPush,
-    { onResync: () => void resyncFromServer() },
+    {
+      onResync: () => void resyncFromServer(),
+      onEnded: (reason) => (watchEnded.value = reason),
+    },
   );
+}
+
+function reconnectWatch(): void {
+  stopWatching();
+  void resyncFromServer();
+  startWatch();
 }
 
 function stopWatching(): void {
@@ -464,6 +476,7 @@ onUnmounted(() => {
 
 <template>
   <div class="flex h-full flex-col">
+    <WatchEndedBar :reason="watchEnded" @reconnect="reconnectWatch" />
     <div
       v-if="editable"
       class="flex items-center justify-between gap-2 border-b border-surface-200 px-3 py-2 dark:border-surface-800"

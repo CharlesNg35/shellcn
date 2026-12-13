@@ -563,22 +563,42 @@ describe("dataSource resolver", () => {
     vi.useRealTimers();
   });
 
-  it("stops retrying once access ended or the ticket is refused", async () => {
+  it("stops retrying once access ended or the ticket is refused, and says so once", async () => {
     vi.useFakeTimers();
     installFetch(() => ({ body: { ticket: "t1" } }));
-    const ended = backoffWatch();
+    const onEnded = vi.fn();
+    const ended = backoffWatch({ onEnded });
     await vi.advanceTimersByTimeAsync(0);
     ended.sockets[0].emit("open");
-    ended.sockets[0].emit("close", { code: 4403 });
+    ended.sockets[0].emit("close", { code: 4403, reason: "access revoked" });
+    ended.sockets[0].emit("error");
     await vi.advanceTimersByTimeAsync(60_000);
     expect(ended.sockets).toHaveLength(1);
+    expect(onEnded).toHaveBeenCalledTimes(1);
+    expect(onEnded).toHaveBeenCalledWith("access revoked");
     ended.stop();
 
     installFetch(() => ({ status: 403, body: { error: "forbidden" } }));
-    const refused = backoffWatch();
+    const onRefused = vi.fn();
+    const refused = backoffWatch({ onEnded: onRefused });
     await vi.advanceTimersByTimeAsync(60_000);
     expect(refused.sockets).toHaveLength(0);
+    expect(onRefused).toHaveBeenCalledTimes(1);
     refused.stop();
+    vi.useRealTimers();
+  });
+
+  it("does not report an end for a retryable drop or a stop", async () => {
+    vi.useFakeTimers();
+    installFetch(() => ({ body: { ticket: "t1" } }));
+    const onEnded = vi.fn();
+    const w = backoffWatch({ onEnded });
+    await vi.advanceTimersByTimeAsync(0);
+    await w.failAndWait(100, { code: 4429 });
+    await w.failAndWait(200, { code: 1011 });
+    w.stop();
+    w.sockets.at(-1)!.emit("close", { code: 4403 });
+    expect(onEnded).not.toHaveBeenCalled();
     vi.useRealTimers();
   });
 

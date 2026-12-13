@@ -32,6 +32,7 @@ import { useTabHost } from "@/composables/useTabHost";
 import { lookupDetailRow, refetchDetailRow } from "./detailRowRefresh";
 import { detailGateFields } from "./detailGateFields";
 import { useConnectionInvalidationRefresh } from "../shared/useConnectionInvalidationRefresh";
+import WatchEndedBar from "../shared/WatchEndedBar.vue";
 import { useCloseConfirm } from "../core/closeGuard";
 import { invalidatesWorkspace } from "../core/actionSuccess";
 import {
@@ -414,31 +415,43 @@ const activeDetailGone = computed(() => {
   return Boolean(key && goneDetails.value[key]);
 });
 
+const detailWatchEnded = ref<string | null>(null);
+
 function stopActiveDetailWatch(): void {
   stopDetailWatch?.();
   stopDetailWatch = undefined;
+  detailWatchEnded.value = null;
 }
 
-vueWatch(
-  () => {
-    const v = activeView.value;
-    const res = activeDetailResource.value;
-    if (v?.kind !== "detail" || !v.ref || !res?.watch) return undefined;
-    return { ref: v.ref, source: res.watch };
-  },
-  (next) => {
-    stopActiveDetailWatch();
-    if (!next) return;
-    stopDetailWatch = watchResource(
-      props.connectionId,
-      next.source,
-      { resource: next.ref, record: activeDetailRow.value ?? null },
-      applyActiveDetailEvent,
-      { onResync: () => void resyncActiveDetail() },
-    );
-  },
-  { immediate: true },
-);
+const activeDetailWatch = computed(() => {
+  const v = activeView.value;
+  const res = activeDetailResource.value;
+  if (v?.kind !== "detail" || !v.ref || !res?.watch) return undefined;
+  return { ref: v.ref, source: res.watch };
+});
+
+function startActiveDetailWatch(): void {
+  stopActiveDetailWatch();
+  const next = activeDetailWatch.value;
+  if (!next) return;
+  stopDetailWatch = watchResource(
+    props.connectionId,
+    next.source,
+    { resource: next.ref, record: activeDetailRow.value ?? null },
+    applyActiveDetailEvent,
+    {
+      onResync: () => void resyncActiveDetail(),
+      onEnded: (reason) => (detailWatchEnded.value = reason),
+    },
+  );
+}
+
+function reconnectActiveDetail(): void {
+  startActiveDetailWatch();
+  void resyncActiveDetail();
+}
+
+vueWatch(activeDetailWatch, startActiveDetailWatch, { immediate: true });
 
 function refreshTree(): void {
   treeRefreshNonce.value += 1;
@@ -672,6 +685,10 @@ onBeforeUnmount(() => {
         @reorder="ws.setViews(connectionId, $event)"
       />
 
+      <WatchEndedBar
+        :reason="detailWatchEnded"
+        @reconnect="reconnectActiveDetail"
+      />
       <div :id="viewRegionId" class="min-h-0 flex-1 overflow-hidden">
         <LiveKeepAlive
           :active-key="activeViewKey"

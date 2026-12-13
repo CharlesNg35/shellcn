@@ -641,6 +641,9 @@ export interface WatchOptions {
   // been missed. For a synced watch that is each "synced" frame (first open
   // and every reopen, once the stream is live); otherwise a reopen after a drop.
   onResync?: () => void;
+  // Called once when the watch gives up because retrying can't succeed: the
+  // server ended access or refused the stream. reason is the server's words.
+  onEnded?: (reason: string) => void;
 }
 
 export function watch(
@@ -662,6 +665,12 @@ export function watch(
   let timer: ReturnType<typeof setTimeout> | undefined;
   let stableTimer: ReturnType<typeof setTimeout> | undefined;
   let dropped = false;
+
+  function end(reason: string): void {
+    if (stopped) return;
+    stopped = true;
+    opts.onEnded?.(reason);
+  }
 
   function markStable(): void {
     clearTimeout(stableTimer);
@@ -686,8 +695,9 @@ export function watch(
         stableTimer = undefined;
         dropped = true;
         // Access ended or the request is refused: retrying can't succeed.
-        if (isFinalCloseCode((ev as { code?: number } | undefined)?.code)) {
-          stopped = true;
+        const close = ev as { code?: number; reason?: string } | undefined;
+        if (isFinalCloseCode(close?.code)) {
+          end(close?.reason || `The server ended the stream (${close?.code}).`);
           return;
         }
         scheduleReconnect();
@@ -720,7 +730,7 @@ export function watch(
     } catch (e) {
       dropped = true;
       if (e instanceof ApiError && isFinalHttpFailure(e.status)) {
-        stopped = true;
+        end(e.message);
         return;
       }
       scheduleReconnect();
