@@ -158,7 +158,7 @@ func (rc *RequestContext) Require(permission string, risk RiskLevel) error {
 		if errors.Is(err, ErrForbidden) {
 			return err
 		}
-		return fmt.Errorf("%w: %v", ErrForbidden, err)
+		return fmt.Errorf("%w: %v", ErrForbidden, err) //nolint:errorlint // a failed permission check is forbidden, never the cause's status
 	}
 	return nil
 }
