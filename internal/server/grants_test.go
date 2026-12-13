@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/charlesng35/shellcn/internal/models"
+	"github.com/charlesng35/shellcn/internal/store"
 )
 
 func TestConnectionGrantTiers(t *testing.T) {
@@ -194,5 +195,60 @@ func TestShareByEmail(t *testing.T) {
 	if resp := h.do(t, http.MethodPost, "/api/connections/c-op/grants", "op",
 		strings.NewReader(`{"email":"nobody@example.com","access":"view"}`)); resp.Status != http.StatusNotFound {
 		t.Errorf("share to unknown email: want 404, got %d", resp.Status)
+	}
+}
+
+// Both grant kinds share one list/create path: only the owner may list or
+// share, a refused share is audited as denied, a refused list is not audited,
+// and each kind keeps its own allowed accesses and audit event.
+func TestGrantListAndCreateAreOwnerOnlyForBothKinds(t *testing.T) {
+	h := newHarness(t)
+	credID := createCredID(t, h, "op", `{"name":"owned-cred","kind":"db_password","values":{"username":"app","password":"v"}}`)
+	kinds := []struct {
+		name, path, event, managedAccess string
+		managedStatus                    int
+	}{
+		{"connection", "/api/connections/c-op/grants", "connection.grant.create", "manage", http.StatusCreated},
+		{"credential", "/api/credentials/" + credID + "/grants", "credential.grant.create", "manage", http.StatusBadRequest},
+	}
+	for _, k := range kinds {
+		t.Run(k.name, func(t *testing.T) {
+			ctx := context.Background()
+			if resp := h.do(t, http.MethodGet, k.path, "op2", nil); resp.Status != http.StatusForbidden {
+				t.Errorf("non-owner list: want 403, got %d", resp.Status)
+			}
+			if resp := h.do(t, http.MethodPost, k.path, "op2",
+				strings.NewReader(`{"subjectId":"op2","access":"view"}`)); resp.Status != http.StatusForbidden {
+				t.Errorf("non-owner share: want 403, got %d", resp.Status)
+			}
+			rows, _ := h.store.Audit.List(ctx, store.AuditFilter{Event: k.event})
+			if len(rows) != 1 || rows[0].Result != models.AuditDenied || rows[0].UserID != "op2" {
+				t.Fatalf("refused share audit = %+v", rows)
+			}
+
+			if resp := h.do(t, http.MethodPost, k.path, "op",
+				strings.NewReader(`{"subjectId":"viewer","access":"`+k.managedAccess+`"}`)); resp.Status != k.managedStatus {
+				t.Errorf("%s access: want %d, got %d (%s)", k.managedAccess, k.managedStatus, resp.Status, resp.Body)
+			}
+			resp := h.do(t, http.MethodPost, k.path, "op", strings.NewReader(`{"subjectId":"op2","access":"view"}`))
+			if resp.Status != http.StatusCreated || !strings.Contains(string(resp.Body), `"subjectId":"op2"`) ||
+				!strings.Contains(string(resp.Body), `"access":"view"`) || !strings.Contains(string(resp.Body), `"username":"op2"`) {
+				t.Fatalf("owner share: status=%d body=%s", resp.Status, resp.Body)
+			}
+			resp = h.do(t, http.MethodGet, k.path, "op", nil)
+			if resp.Status != http.StatusOK || !strings.Contains(string(resp.Body), `"subjectId":"op2"`) {
+				t.Fatalf("owner list: status=%d body=%s", resp.Status, resp.Body)
+			}
+			rows, _ = h.store.Audit.List(ctx, store.AuditFilter{Event: k.event})
+			allowed := 0
+			for _, r := range rows {
+				if r.Result == models.AuditAllowed {
+					allowed++
+				}
+			}
+			if want := map[bool]int{true: 2, false: 1}[k.managedStatus == http.StatusCreated]; allowed != want {
+				t.Errorf("allowed share audits = %d, want %d", allowed, want)
+			}
+		})
 	}
 }
