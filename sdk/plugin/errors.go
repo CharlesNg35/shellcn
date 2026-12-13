@@ -42,9 +42,9 @@ var namingSentinels = []struct {
 	err   error
 	words []string
 }{
-	{ErrNotFound, []string{"not found", "no such", "does not exist", "doesn't exist", "unknown"}},
-	{ErrAlreadyExists, []string{"already exists", "already exist", "exists"}},
-	{ErrConflict, []string{"conflict", "in use", "already"}},
+	{ErrNotFound, []string{"not found", "no such", "does not exist", "doesn't exist"}},
+	{ErrAlreadyExists, []string{"already exists", "already exist"}},
+	{ErrConflict, []string{"conflict", "conflicts", "in use"}},
 	{ErrNotSupported, []string{"not supported", "unsupported", "not implemented"}},
 }
 
@@ -87,14 +87,35 @@ func UserMessage(err error) string {
 	return withoutResolver(msg)
 }
 
-func repeats(rest string, words []string) bool {
+// repeats reports whether rest says one of phrases as whole words, so a
+// name that only contains one (exists_log, unknown_user, "in user") does
+// not count.
+func repeats(rest string, phrases []string) bool {
 	lower := strings.ToLower(rest)
-	for _, w := range words {
-		if strings.Contains(lower, w) {
-			return true
+	for _, p := range phrases {
+		for from := 0; ; {
+			i := strings.Index(lower[from:], p)
+			if i < 0 {
+				break
+			}
+			start, end := from+i, from+i+len(p)
+			if !wordRune(lower, start-1) && !wordRune(lower, end) {
+				return true
+			}
+			from = start + 1
 		}
 	}
 	return false
+}
+
+// wordRune reports whether the byte at i continues a word: a letter, digit
+// or underscore, any non-ASCII byte counting as a letter.
+func wordRune(s string, i int) bool {
+	if i < 0 || i >= len(s) {
+		return false
+	}
+	c := s[i]
+	return c == '_' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c >= 0x80
 }
 
 // A failed Go name lookup names the resolver it asked ("lookup db on

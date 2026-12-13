@@ -225,29 +225,43 @@ test("docker depth: an image's tags read as chips", async ({
   page,
   connectLive,
 }) => {
-  docker(
-    "exec",
-    engine,
-    "docker",
-    "image",
-    "tag",
-    "alpine:3.20",
+  const tags = [
     "alpine:live-chip",
-  );
-  await connectLive("docker");
-  await openTreeItem(page, "Images");
-  await expectRow(page, "alpine");
-  await row(page, "alpine")
-    .first()
-    .getByRole("button", { name: "Row actions" })
-    .click();
-  await page.getByRole("menuitem", { name: "Open" }).click();
-  const chips = main(page).locator("[data-list-chips]").first();
-  await expect(chips).toBeVisible({ timeout: 20_000 });
-  await expect(chips).toContainText("alpine:3.20");
-  await expect(chips).toContainText("alpine:live-chip");
-  await snap(page, "image-tags-chips");
-  docker("exec", engine, "docker", "image", "rm", "alpine:live-chip");
+    "registry.example.com/platform/team/a-rather-long-repository-name-for-wrapping:live-chip-with-a-long-tag",
+  ];
+  for (const tag of tags)
+    docker("exec", engine, "docker", "image", "tag", "alpine:3.20", tag);
+  try {
+    await connectLive("docker");
+    await openTreeItem(page, "Images");
+    await expectRow(page, "alpine");
+    await row(page, "alpine")
+      .first()
+      .getByRole("button", { name: "Row actions" })
+      .click();
+    await page.getByRole("menuitem", { name: "Open" }).click();
+    const chips = main(page).locator("[data-list-chips]").first();
+    await expect(chips).toBeVisible({ timeout: 20_000 });
+    await expect(chips).toContainText("alpine:3.20");
+    await expect(main(page).locator("[data-list-chips]").nth(1)).toContainText(
+      "alpine@sha256:",
+    );
+    for (const tag of tags)
+      await expect(chips.getByText(tag, { exact: true })).toBeVisible();
+    const long = chips.getByText(tags[1], { exact: true });
+    expect(
+      await long.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+    ).toBe(true);
+    await snap(page, "image-tags-chips");
+    await page.setViewportSize({ width: 820, height: 900 });
+    expect(
+      await long.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+    ).toBe(true);
+    await snapCurrent(page, "image-tags-chips-narrow");
+  } finally {
+    for (const tag of tags)
+      docker("exec", engine, "docker", "image", "rm", tag);
+  }
 });
 
 test("swarm depth: secrets and configs with their services, one-click node availability", async ({

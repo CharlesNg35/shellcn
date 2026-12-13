@@ -40,7 +40,9 @@ type TLSSettings struct {
 	ClientCertificate string
 }
 
-// ConfigFor is Config for one dialled host of a MultiHost client.
+// ConfigFor is Config for one dialled host of a MultiHost client. Pass the
+// host name or IP alone, not host:port: verify-full checks the certificate
+// against the string as given, so "db:5432" fails closed.
 func (s TLSSettings) ConfigFor(host string) (*tls.Config, error) {
 	s.Host, s.MultiHost = host, false
 	return s.Config()

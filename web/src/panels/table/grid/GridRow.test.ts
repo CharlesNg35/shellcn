@@ -99,9 +99,8 @@ describe("GridRow", () => {
     });
     expect(w.text()).toContain("admin");
     expect(w.text()).toContain("writer");
-    expect(w.text()).not.toContain("audit");
-    expect(w.text()).toContain("+2");
-    expect(w.find('[aria-label="2 more: audit, ops"]').exists()).toBe(true);
+    expect(w.find("[aria-hidden='true']").text()).toBe("+2");
+    expect(w.find(".sr-only").text()).toBe("2 more: audit, ops");
     expect(w.find("[data-list-chips]").attributes("title")).toBe(
       "admin, reader, writer, audit, ops",
     );
