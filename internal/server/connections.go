@@ -273,13 +273,42 @@ func (s *Server) handleKeepaliveConnectionSession(w http.ResponseWriter, r *http
 	handle, err := s.acquireSession(ctx, res)
 	if err != nil {
 		if snap, ok := s.deps.Sessions.Status(session.Key{ConnectionID: conn.ID, ActorScope: user.ID}); ok {
+			s.recordHealth(ctx, user.ID, snap)
 			writeJSON(w, http.StatusOK, s.connectionSessionDTO(snap))
 			return
 		}
 		writeError(w, s.deps.Logger, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, s.connectionSessionDTO(handle.Snapshot()))
+	snap := handle.Snapshot()
+	s.recordHealth(ctx, user.ID, snap)
+	writeJSON(w, http.StatusOK, s.connectionSessionDTO(snap))
+}
+
+// recordHealth keeps the outcome of the user's session on the connection, so
+// every browser of theirs shows the same health, also after a reload. The
+// heartbeat repeats the same outcome, so only a change is written.
+func (s *Server) recordHealth(ctx context.Context, userID string, snap session.Snapshot) {
+	var health string
+	var cause connerr.Cause
+	switch snap.State {
+	case session.StateConnected:
+		health = models.ConnectionHealthOK
+	case session.StateError:
+		health, cause = models.ConnectionHealthError, snap.Cause
+	default:
+		return
+	}
+	key := userID + "\x00" + snap.Key.ConnectionID
+	mark := health + "\x00" + string(cause)
+	if prev, ok := s.health.Load(key); ok && prev == mark {
+		return
+	}
+	if err := s.deps.Store.ConnectionPlacements.SetHealth(ctx, userID, snap.Key.ConnectionID, health, string(cause), time.Now()); err != nil {
+		s.deps.Logger.Warn("record connection health", "connection", snap.Key.ConnectionID, "err", err)
+		return
+	}
+	s.health.Store(key, mark)
 }
 
 func (s *Server) connectionSessionDTO(snap session.Snapshot) connectionSessionDTO {

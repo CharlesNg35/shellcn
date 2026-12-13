@@ -252,6 +252,17 @@ func (s *gormConnectionPlacementStore) SetFavorite(ctx context.Context, userID, 
 	}).Create(&p).Error
 }
 
+func (s *gormConnectionPlacementStore) SetHealth(ctx context.Context, userID, connectionID, health, cause string, at time.Time) error {
+	p := models.ConnectionPlacement{
+		UserID: userID, ConnectionID: connectionID,
+		Health: health, HealthCause: cause, HealthAt: &at, UpdatedAt: at,
+	}
+	return s.db.WithContext(ctx).Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "user_id"}, {Name: "connection_id"}},
+		DoUpdates: clause.AssignmentColumns([]string{"health", "health_cause", "health_at"}),
+	}).Create(&p).Error
+}
+
 func (s *gormConnectionPlacementStore) Delete(ctx context.Context, userID, connectionID string) error {
 	return s.db.WithContext(ctx).Delete(&models.ConnectionPlacement{}, "user_id = ? AND connection_id = ?", userID, connectionID).Error
 }

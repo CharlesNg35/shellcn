@@ -48,6 +48,10 @@ export interface ConnectionSummary {
   sortOrder?: number;
   environment?: ConnectionEnvironment;
   favorite?: boolean;
+  /** Outcome of the user's last session, kept by the server across reloads. */
+  health?: "ok" | "error";
+  healthCause?: string;
+  healthAt?: string;
 }
 
 export const ConnectionEnvironment = {

@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -114,6 +115,7 @@ type Server struct {
 	testLimiter  *rateLimiter
 	chat         *ai.Service
 	aiTurns      *aiTurnRegistry
+	health       sync.Map
 	shuttingDown atomic.Bool
 }
 

@@ -62,6 +62,8 @@ type ConnectionPlacementStore interface {
 	Set(ctx context.Context, p *models.ConnectionPlacement) error
 	// SetFavorite upserts only the favourite flag of a placement.
 	SetFavorite(ctx context.Context, userID, connectionID string, favorite bool) error
+	// SetHealth upserts only the health of a placement.
+	SetHealth(ctx context.Context, userID, connectionID, health, cause string, at time.Time) error
 	Delete(ctx context.Context, userID, connectionID string) error
 	DeleteByConnection(ctx context.Context, connectionID string) error
 	ClearFolder(ctx context.Context, userID, folderID string) error

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -71,6 +72,9 @@ type connectionDTO struct {
 	FolderID           string             `json:"folderId,omitempty"`
 	SortOrder          int                `json:"sortOrder"`
 	Favorite           bool               `json:"favorite"`
+	Health             string             `json:"health,omitempty"`
+	HealthCause        string             `json:"healthCause,omitempty"`
+	HealthAt           *time.Time         `json:"healthAt,omitempty"`
 	Environment        models.Environment `json:"environment,omitempty"`
 }
 
@@ -101,6 +105,7 @@ func (s *Server) handleListConnections(w http.ResponseWriter, r *http.Request) {
 			dto.FolderID = p.FolderID
 			dto.SortOrder = p.SortOrder
 			dto.Favorite = p.Favorite
+			dto.Health, dto.HealthCause, dto.HealthAt = p.Health, p.HealthCause, p.HealthAt
 		}
 		out = append(out, dto)
 	}

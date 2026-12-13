@@ -107,10 +107,20 @@ type ConnectionPlacement struct {
 	FolderID     string `gorm:"index"`
 	SortOrder    int
 	Favorite     bool
-	UpdatedAt    time.Time
+	// Health is the outcome of the user's last session on the connection:
+	// "", ConnectionHealthOK or ConnectionHealthError with its cause.
+	Health      string
+	HealthCause string
+	HealthAt    *time.Time
+	UpdatedAt   time.Time
 }
 
 func (ConnectionPlacement) TableName() string { return "connection_placements" }
+
+const (
+	ConnectionHealthOK    = "ok"
+	ConnectionHealthError = "error"
+)
 
 // Grant is an explicit per-connection sharing grant to a subject (user).
 type Grant struct {

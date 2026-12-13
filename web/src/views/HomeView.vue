@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import Button from "primevue/button";
 import ContextMenu from "primevue/contextmenu";
 import type { MenuItem } from "primevue/menuitem";
@@ -43,13 +43,22 @@ const favourites = computed(() =>
 );
 const recent = computed(() => pick(recents.ids.value).slice(0, MAX_CARDS));
 const liveSessions = computed(() => pick(ws.connectedOrder));
+// This tab's live state wins; otherwise the server's record of the last
+// session, so the count survives reloads and is the same in every browser.
 const unhealthy = computed(() =>
-  conns.connections.filter(
-    (c) =>
-      c.status === ConnectionStatus.Offline ||
-      live.get(c.id)?.state === ConnLiveState.Error,
-  ),
+  conns.connections.filter((c) => {
+    if (c.status === ConnectionStatus.Offline) return true;
+    const state = live.get(c.id)?.state;
+    if (state === ConnLiveState.Error) return true;
+    if (state === ConnLiveState.Connected) return false;
+    return c.health === "error";
+  }),
 );
+
+// Health recorded by other tabs and browsers since the list was loaded.
+onMounted(() => {
+  if (conns.loaded) void conns.refresh().catch(() => {});
+});
 
 const greeting = computed(() => {
   const name = auth.user?.displayName || auth.user?.username || "";

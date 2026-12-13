@@ -644,9 +644,24 @@ func (s *memConnectionPlacementStore) Set(_ context.Context, p *models.Connectio
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	key := placementKey(p.UserID, p.ConnectionID)
+	cur := s.m[key]
 	next := *p
-	next.Favorite = s.m[key].Favorite
+	next.Favorite = cur.Favorite
+	next.Health, next.HealthCause, next.HealthAt = cur.Health, cur.HealthCause, cur.HealthAt
 	s.m[key] = next
+	return nil
+}
+
+func (s *memConnectionPlacementStore) SetHealth(_ context.Context, userID, connectionID, health, cause string, at time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := placementKey(userID, connectionID)
+	p, ok := s.m[key]
+	if !ok {
+		p = models.ConnectionPlacement{UserID: userID, ConnectionID: connectionID, UpdatedAt: at}
+	}
+	p.Health, p.HealthCause, p.HealthAt = health, cause, &at
+	s.m[key] = p
 	return nil
 }
 

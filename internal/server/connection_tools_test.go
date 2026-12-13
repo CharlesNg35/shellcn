@@ -230,6 +230,37 @@ func TestConnectionSessionErrorCarriesCause(t *testing.T) {
 	}
 }
 
+func TestConnectionHealthIsKeptOnTheServer(t *testing.T) {
+	h := newHarness(t, withDialPlugin)
+	_ = h.store.Connections.Create(context.Background(), &models.Connection{
+		ID: "c-dial", Name: "dial", Protocol: "dialer", OwnerID: "op", Transport: "direct",
+		Config: map[string]any{"host": "127.0.0.1:1"},
+	})
+	h.do(t, http.MethodPost, "/api/connections/c-dial/session", "op", nil)
+	list := h.do(t, http.MethodGet, "/api/connections", "op", nil)
+	var rows []struct {
+		ID          string `json:"id"`
+		Health      string `json:"health"`
+		HealthCause string `json:"healthCause"`
+	}
+	if err := json.Unmarshal(list.Body, &rows); err != nil {
+		t.Fatalf("list: %d %s", list.Status, list.Body)
+	}
+	for _, row := range rows {
+		want := ""
+		if row.ID == "c-dial" {
+			want = "error"
+		}
+		if row.Health != want || (want != "" && row.HealthCause != "auth") {
+			t.Fatalf("health of %s = %+v, want %q", row.ID, row, want)
+		}
+	}
+	placements, _ := h.store.ConnectionPlacements.ListByUser(context.Background(), "op")
+	if len(placements) != 1 || placements[0].HealthAt == nil {
+		t.Fatalf("placements = %+v", placements)
+	}
+}
+
 type summary struct {
 	ID          string `json:"id"`
 	Name        string `json:"name"`
