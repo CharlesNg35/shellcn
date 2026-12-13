@@ -18,20 +18,23 @@ export function returnDrawerFocus(drawer: Element): void {
   if (opener?.isConnected && lost) opener.focus({ preventScroll: true });
 }
 
+// FocusTrap's sentinels are focusable spans that bounce focus to the first
+// control, so they would defeat the choice below.
+const NOT_SENTINEL = ':not([data-p-hidden-focusable="true"])';
 const FOCUSABLE = [
   "button:not([disabled])",
   "a[href]",
   "input:not([disabled]):not([type=hidden])",
   "select:not([disabled])",
   "textarea:not([disabled])",
-  '[tabindex]:not([tabindex="-1"])',
+  `[tabindex]:not([tabindex="-1"])${NOT_SENTINEL}`,
 ].join(",");
 
 // A popover opened by a click is a small dialog, but PrimeVue only moves focus
 // into it for an [autofocus] child. Without one, Tab from the trigger walked
 // the whole page before reaching the popover, which sits at the end of <body>.
 // A date picker or select opens its own panel on focus, so when one comes
-// first the popover itself takes focus and Tab reaches the field next.
+// first the popover's content takes focus and Tab reaches the field next.
 export function focusIntoPopover(popover: Element): void {
   if (popover.contains(document.activeElement)) return;
   const first = [...popover.querySelectorAll<HTMLElement>(FOCUSABLE)].find(
@@ -43,7 +46,11 @@ export function focusIntoPopover(popover: Element): void {
     first.focus({ preventScroll: true });
     return;
   }
-  if (!(popover instanceof HTMLElement)) return;
-  if (!popover.hasAttribute("tabindex")) popover.tabIndex = -1;
-  popover.focus({ preventScroll: true });
+  // The content element, not the root, is where Popover listens for Escape.
+  const host =
+    popover.querySelector<HTMLElement>('[data-pc-section="content"]') ??
+    popover;
+  if (!(host instanceof HTMLElement)) return;
+  if (!host.hasAttribute("tabindex")) host.tabIndex = -1;
+  host.focus({ preventScroll: true });
 }

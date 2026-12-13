@@ -55,7 +55,7 @@ export function escapeOwnedByOverlay(target: EventTarget | null): boolean {
     return false;
   }
   if (target.closest(SURFACES) || target.closest(APP_ROOT)) return false;
-  return document.querySelector(SURFACES) !== null;
+  return [...document.querySelectorAll<HTMLElement>(SURFACES)].some(shown);
 }
 
 // PrimeVue's Select and MultiSelect stop Escape even while closed, so a dialog

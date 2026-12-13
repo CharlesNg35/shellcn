@@ -223,6 +223,17 @@ describe("installOverlayEscape", () => {
     expect(dialogEscape).toHaveBeenCalledOnce();
   });
 
+  it("does not hold back Escape for a dialog that is mounted but hidden", () => {
+    dialog.style.display = "none";
+    const overlay = document.createElement("div");
+    overlay.innerHTML = '<div tabindex="-1">Filters</div>';
+    document.body.appendChild(overlay);
+
+    escapeOn(overlay.firstElementChild!);
+
+    expect(dialogEscape).toHaveBeenCalledOnce();
+  });
+
   it("leaves other keys alone", () => {
     const input = dialog.querySelector("input")!;
     openList(input);

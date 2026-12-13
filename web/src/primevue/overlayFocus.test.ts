@@ -66,10 +66,11 @@ describe("popover focus", () => {
   it("focuses the popover itself when a picker that opens on focus comes first", () => {
     const popover = document.body.appendChild(document.createElement("div"));
     popover.innerHTML =
-      '<input id="date" role="combobox" aria-expanded="false"><button>Apply</button>';
+      '<span tabindex="0" data-p-hidden-focusable="true"></span><div data-pc-section="content"><input id="date" role="combobox" aria-expanded="false"><button>Apply</button></div>';
+    const content = popover.querySelector("[data-pc-section=content]")!;
     focusIntoPopover(popover);
-    expect(document.activeElement).toBe(popover);
-    expect(popover.getAttribute("tabindex")).toBe("-1");
+    expect(document.activeElement).toBe(content);
+    expect(content.getAttribute("tabindex")).toBe("-1");
   });
 
   it("keeps an autofocused control and leaves popovers without controls alone", () => {
