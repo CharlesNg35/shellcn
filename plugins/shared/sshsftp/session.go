@@ -26,6 +26,10 @@ type Session struct {
 
 	// redial opens another authenticated connection to the same host.
 	redial func(context.Context) (*ssh.Client, error)
+	// jump is the hop every connection is dialed through, if any.
+	jump *jumpHop
+	// alive is the keepalive every pooled connection runs.
+	alive keepalive
 	// ctx ends when the session closes, aborting the dials it owns.
 	ctx           context.Context
 	cancel        context.CancelFunc
@@ -179,6 +183,9 @@ func (s *Session) Close() error {
 	s.mu.Unlock()
 	if cerr := s.closePool(); cerr != nil && err == nil {
 		err = cerr
+	}
+	if s.jump != nil {
+		_ = s.jump.Close()
 	}
 	return err
 }
