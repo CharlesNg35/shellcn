@@ -5,6 +5,7 @@ import {
   createConnection,
   fieldControl,
   openConnection,
+  pageApi as api,
   selectConnection,
   uniqueName,
 } from "../fixtures";
@@ -16,31 +17,6 @@ import { expandTree, expect, main, openTreeItem, test } from "../smoke";
 test.use({ video: "on" });
 
 const pg = live.targets.postgres;
-
-async function api<T>(
-  page: Page,
-  method: string,
-  path: string,
-  body?: unknown,
-): Promise<T> {
-  return page.evaluate(
-    async ({ method, path, body }) => {
-      const me = await fetch("/api/auth/me").then((r) => r.json());
-      const res = await fetch(`/api${path}`, {
-        method,
-        headers: {
-          "Content-Type": "application/json",
-          "X-CSRF-Token": me.csrfToken,
-        },
-        body: body === undefined ? undefined : JSON.stringify(body),
-      });
-      const text = await res.text();
-      if (!res.ok) throw new Error(`${method} ${path}: ${res.status} ${text}`);
-      return text ? JSON.parse(text) : undefined;
-    },
-    { method, path, body },
-  ) as Promise<T>;
-}
 
 // Seeds PostgreSQL connections through the API, a few at a time.
 async function seed(page: Page, prefix: string, from: number, to: number) {
