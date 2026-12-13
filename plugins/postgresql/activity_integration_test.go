@@ -118,7 +118,17 @@ func TestSessionActivityIntegration(t *testing.T) {
 	if got := blockerRows[0]; intValue(got["waiting"]) != 2 || got["waiting_pids"] != fmt.Sprintf("%d, %d", min(waiterPID, secondPID), max(waiterPID, secondPID)) {
 		t.Fatalf("blocker row should aggregate waiters %d and %d: %#v", waiterPID, secondPID, got)
 	}
-	if waited, sinceStart := floatValue(blockerRows[0]["waiting_seconds"]), time.Since(waiterStarted).Seconds(); waited > sinceStart-1.5 {
+	// pg_locks.waitstart arrived in PG 14; older servers fall back to the
+	// waiter's last state change, which includes its busy time.
+	var serverVersion int
+	if err := victim.QueryRow(ctx, `SELECT current_setting('server_version_num')::int`).Scan(&serverVersion); err != nil {
+		t.Fatalf("server version: %v", err)
+	}
+	waited, sinceStart := floatValue(blockerRows[0]["waiting_seconds"]), time.Since(waiterStarted).Seconds()
+	if waited <= 0 || waited > sinceStart+1 {
+		t.Fatalf("waiting_seconds %.2f is not a wait time (statement started %.2f s ago)", waited, sinceStart)
+	}
+	if serverVersion >= 140000 && waited > sinceStart-1.5 {
 		t.Fatalf("waiting_seconds %.2f counts the waiter's busy time (statement started %.2f s ago)", waited, sinceStart)
 	}
 	victimDetail, err := call(rw, sessionDetail, map[string]string{"pid": fmt.Sprint(victimPID)})
