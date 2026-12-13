@@ -128,6 +128,7 @@ export const live = {
       password: "tester-pass",
     },
     k8s: { port: port("LIVE_K8S_PORT", 43) },
+    pve: { host, port: port("LIVE_PVE_PORT", 6) },
     ldap: {
       host,
       port: port("LIVE_LDAP_PORT", 38),

@@ -6,10 +6,12 @@ set -euo pipefail
 slot=${1:?slot number}; profiles=${2:-shell sql}; shift $(( $# > 1 ? 2 : 1 ))
 root=$(cd "$(dirname "$0")/../.." && pwd)
 slotctl="$root/test/live/slot.sh"
-[[ $profiles == all ]] && profiles="shell sql nosql files containers desktop k8s directory"
+[[ $profiles == all ]] && profiles="shell sql nosql files containers desktop k8s directory proxmox"
 
-for bin in shellcn shellcn-agent; do
-  [[ -x $root/bin/$bin ]] || { echo "missing bin/$bin; run make build build-agent" >&2; exit 1; }
+bins=(shellcn shellcn-agent)
+[[ " $profiles " == *" proxmox "* ]] && bins+=(pvefake)
+for bin in "${bins[@]}"; do
+  [[ -x $root/bin/$bin ]] || { echo "missing bin/$bin; run make build build-agent build-live-fakes" >&2; exit 1; }
 done
 
 specs=()
