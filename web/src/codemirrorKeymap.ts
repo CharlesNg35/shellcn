@@ -1,6 +1,6 @@
 import { watch } from "vue";
 import type { Compartment, Extension } from "@codemirror/state";
-import type { EditorView } from "@codemirror/view";
+import { ViewPlugin, type EditorView } from "@codemirror/view";
 import { usePreferencesState, type EditorKeymap } from "./stores/preferences";
 
 interface KeymapHost {
@@ -55,14 +55,23 @@ function startWatching(): void {
 
 // Applies the preferred keymap to an editor whose extensions place
 // `compartment` before every other keymap, and keeps it in sync with later
-// preference changes until the editor leaves the DOM.
-export function attachEditorKeymap(
-  view: EditorView,
-  compartment: Compartment,
-): void {
-  startWatching();
-  const host = { view, compartment };
-  hosts.add(host);
-  const mode = usePreferencesState().values.value.editorKeymap;
-  if (mode !== "default") void reconfigure(host, mode);
+// preference changes until the editor is destroyed. Registration lives in a
+// view plugin so destroy() always releases the editor.
+export function editorKeymapSync(compartment: Compartment): Extension {
+  return ViewPlugin.define((view) => {
+    startWatching();
+    const host = { view, compartment };
+    hosts.add(host);
+    const mode = usePreferencesState().values.value.editorKeymap;
+    if (mode !== "default") queueMicrotask(() => void reconfigure(host, mode));
+    return {
+      destroy() {
+        hosts.delete(host);
+      },
+    };
+  });
+}
+
+export function trackedEditorCount(): number {
+  return hosts.size;
 }
