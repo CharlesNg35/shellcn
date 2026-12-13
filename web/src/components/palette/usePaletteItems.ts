@@ -101,12 +101,6 @@ export function usePaletteItems(open: Ref<boolean>, hooks: PaletteHooks) {
     loadingResources.value = false;
   }
 
-  function pluginTitle(c: ConnectionSummary): string {
-    return (
-      conns.plugins.find((p) => p.name === c.protocol)?.title ?? c.protocol
-    );
-  }
-
   function connectionItem(
     c: ConnectionSummary,
     group: PaletteItem["group"],
@@ -116,7 +110,11 @@ export function usePaletteItems(open: Ref<boolean>, hooks: PaletteHooks) {
       id: `${group}:conn:${c.id}`,
       group,
       label: c.name,
-      detail: [env?.short, pluginTitle(c), ws.isConnected(c.id) ? "live" : ""]
+      detail: [
+        env?.short,
+        conns.pluginTitle(c.protocol),
+        ws.isConnected(c.id) ? "live" : "",
+      ]
         .filter(Boolean)
         .join(" · "),
       icon: c.icon,

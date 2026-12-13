@@ -22,6 +22,7 @@ import AppIcon from "./AppIcon.vue";
 import ConnectionSidebarItem from "./ConnectionSidebarItem.vue";
 import ConnectionFolderDialog from "./ConnectionFolderDialog.vue";
 import ConnectionFolderRow from "./sidebar/ConnectionFolderRow.vue";
+import { environmentMeta } from "./identity/environment";
 import {
   buildConnectionTree,
   collectLayout,
@@ -529,10 +530,17 @@ function onTreeKey(event: KeyboardEvent): void {
   else focusIndex.value = index;
 }
 
+// The name repeats the row's visible text (name, environment, protocol) so
+// speech input can target what is on screen.
 function rowLabel(row: SidebarRow): string {
-  return row.kind === "connection"
-    ? row.connection.name
-    : `${row.folder.name}, ${row.count} connection${row.count === 1 ? "" : "s"}`;
+  if (row.kind === "folder")
+    return `${row.folder.name}, ${row.count} connection${row.count === 1 ? "" : "s"}`;
+  const c = row.connection;
+  const env = c.environment ? environmentMeta(c.environment)?.short : undefined;
+  return [
+    c.name,
+    [env, conns.pluginTitle(c.protocol)].filter(Boolean).join(" "),
+  ].join(", ");
 }
 
 defineExpose({ rows, focusRow });

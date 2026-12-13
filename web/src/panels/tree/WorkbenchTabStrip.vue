@@ -146,7 +146,7 @@ function subtitle(v: OpenView): string | undefined {
         v-model="tabs"
         :animation="150"
         ghost-class="opacity-40"
-        role="tablist"
+        role="toolbar"
         aria-label="Open views"
         class="flex w-max min-w-full items-center gap-1 px-2 py-1"
       >
@@ -165,9 +165,9 @@ function subtitle(v: OpenView): string | undefined {
         >
           <button
             type="button"
-            role="tab"
             :title="title(v)"
-            :aria-selected="v.id === activeId"
+            :aria-current="v.id === activeId ? 'page' : undefined"
+            data-test="view-tab"
             :data-active-tab="v.id === activeId ? 'true' : undefined"
             :data-preview-tab="v.preview ? 'true' : undefined"
             class="flex max-w-60 min-w-0 flex-1 items-center gap-1.5 overflow-hidden px-2 py-1 text-left focus-visible:ring-2 focus-visible:ring-primary-500/35 focus-visible:outline-none focus-visible:ring-inset"

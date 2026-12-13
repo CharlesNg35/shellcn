@@ -20,10 +20,8 @@ const conns = useConnectionsStore();
 const ws = useWorkspaceStore();
 const live = useConnectionStatusStore();
 
-const pluginTitle = computed(
-  () =>
-    conns.plugins.find((p) => p.name === props.connection.protocol)?.title ??
-    props.connection.protocol,
+const pluginTitle = computed(() =>
+  conns.pluginTitle(props.connection.protocol),
 );
 
 const state = computed(() => {

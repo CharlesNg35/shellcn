@@ -34,7 +34,7 @@ function mountStrip() {
 describe("WorkbenchTabStrip", () => {
   it("closes a tab on middle click", async () => {
     const w = mountStrip();
-    const tab = w.findAll('[role="tab"]')[2]!.element.parentElement!;
+    const tab = w.findAll('[data-test="view-tab"]')[2]!.element.parentElement!;
     tab.dispatchEvent(new MouseEvent("auxclick", { button: 1, bubbles: true }));
     expect(w.emitted("close")).toEqual([["c"]]);
     w.unmount();
@@ -42,7 +42,7 @@ describe("WorkbenchTabStrip", () => {
 
   it("offers close others / to the right, skipping pinned tabs", async () => {
     const w = mountStrip();
-    const first = w.findAll('[role="tab"]')[0]!.element.parentElement!;
+    const first = w.findAll('[data-test="view-tab"]')[0]!.element.parentElement!;
     first.dispatchEvent(
       new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
     );
@@ -60,7 +60,7 @@ describe("WorkbenchTabStrip", () => {
     const w = mountStrip();
     expect(w.findAll('[data-test="tab-dirty"]')).toHaveLength(1);
     expect(w.findAll('[data-test="tab-live"]')).toHaveLength(1);
-    expect(w.find('[aria-selected="true"]').text()).toContain("Alpha");
+    expect(w.find('[aria-current="page"]').text()).toContain("Alpha");
     w.unmount();
   });
 });

@@ -25,10 +25,8 @@ const emit = defineEmits<{
 }>();
 
 const conns = useConnectionsStore();
-const pluginTitle = computed(
-  () =>
-    conns.plugins.find((p) => p.name === props.connection.protocol)?.title ??
-    props.connection.protocol,
+const pluginTitle = computed(() =>
+  conns.pluginTitle(props.connection.protocol),
 );
 
 const ws = useWorkspaceStore();

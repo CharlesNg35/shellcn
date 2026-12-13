@@ -61,6 +61,10 @@ export const useConnectionsStore = defineStore("connections", () => {
     return connections.value.find((c) => c.id === id);
   }
 
+  function pluginTitle(protocol: string): string {
+    return plugins.value.find((p) => p.name === protocol)?.title ?? protocol;
+  }
+
   // refresh re-fetches just the connection list after a control-plane mutation.
   async function refresh(): Promise<void> {
     const [c, f] = await Promise.all([
@@ -240,6 +244,7 @@ export const useConnectionsStore = defineStore("connections", () => {
     duplicateConnection,
     projection,
     byId,
+    pluginTitle,
   };
 });
 

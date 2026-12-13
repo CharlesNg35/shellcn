@@ -175,14 +175,14 @@ test("relational and cluster plugins land on their overview", async ({
   connectLive,
 }) => {
   await connectLive("postgresql");
-  const tabs = main(page).getByRole("tablist", { name: "Open views" });
-  await expect(tabs.getByRole("tab", { selected: true })).toContainText(
+  const tabs = main(page).getByRole("toolbar", { name: "Open views" });
+  await expect(tabs.locator('[aria-current="page"]')).toContainText(
     "Databases",
   );
   await snap(page, "postgres-landing");
 
   await connectLive("kubernetes");
-  await expect(tabs.getByRole("tab", { selected: true })).toContainText(
+  await expect(tabs.locator('[aria-current="page"]')).toContainText(
     "Overview",
   );
   await expect(
@@ -319,17 +319,17 @@ test("on a Mac, Option keys type text and tab keys use Ctrl", async ({
   ).toBeVisible({ timeout: 30_000 });
   await expandTree(page, ["Databases", "shop"]);
   await openTreeItem(page, "public");
-  const tabs = main(page).getByRole("tablist", { name: "Open views" });
+  const tabs = main(page).getByRole("toolbar", { name: "Open views" });
   await tabs.locator("[data-active-tab]").dblclick();
   await openTreeItem(page, "shop");
-  await expect(tabs.getByRole("tab")).toHaveCount(2);
+  await expect(tabs.locator('[data-test="view-tab"]')).toHaveCount(2);
   const before = await tabs.locator("[data-active-tab]").getAttribute("title");
 
   const search = page.getByRole("searchbox", { name: "Filter connections" });
   await search.click();
   for (const key of ["Alt+Digit1", "Alt+Digit5", "Alt+KeyW", "Alt+BracketLeft"])
     await page.keyboard.press(key);
-  await expect(tabs.getByRole("tab")).toHaveCount(2);
+  await expect(tabs.locator('[data-test="view-tab"]')).toHaveCount(2);
   await expect(tabs.locator("[data-active-tab]")).toHaveAttribute(
     "title",
     before!,
@@ -347,19 +347,19 @@ test("on a Mac, Option keys type text and tab keys use Ctrl", async ({
     0,
   );
 
-  await tabs.getByRole("tab").first().focus();
+  await tabs.locator('[data-test="view-tab"]').first().focus();
   await page.keyboard.press("Control+Digit1");
-  await expect(tabs.getByRole("tab").first()).toHaveAttribute(
+  await expect(tabs.locator('[data-test="view-tab"]').first()).toHaveAttribute(
     "aria-selected",
     "true",
   );
   await page.keyboard.press("Control+Digit2");
-  await expect(tabs.getByRole("tab").nth(1)).toHaveAttribute(
+  await expect(tabs.locator('[data-test="view-tab"]').nth(1)).toHaveAttribute(
     "aria-selected",
     "true",
   );
   await page.keyboard.press("Control+KeyW");
-  await expect(tabs.getByRole("tab")).toHaveCount(1);
+  await expect(tabs.locator('[data-test="view-tab"]')).toHaveCount(1);
 
   await page.keyboard.press("Shift+?");
   const sheet = page.locator('[data-test="shortcuts-dialog"]');
