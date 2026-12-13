@@ -42,7 +42,7 @@ func (p *Plugin) Manifest() plugin.Manifest {
 			Source: &plugin.DataSource{RouteID: "rdp.desktop", Method: plugin.MethodWS},
 			// grdp has no clipboard channel, so pasted text is typed; resizing
 			// reconnects at the new size.
-			Config: plugin.RemoteDesktopConfig{Resize: true, ViewOnlyField: "view_only"},
+			Config: plugin.RemoteDesktopConfig{Resize: true, Clipboard: true, ViewOnlyField: "view_only"},
 		}},
 		Streams: []plugin.Stream{{ID: "rdp.desktop", Kind: plugin.StreamDesktop, RouteID: "rdp.desktop"}},
 		Recording: []plugin.RecordingCapability{{

@@ -10,9 +10,11 @@ import (
 )
 
 const (
-	fieldKeyboard   = "keyboard_layout"
-	keyboardUS      = "en-us"
-	keyboardUnicode = "unicode"
+	fieldKeyboard     = "keyboard_layout"
+	keyboardUS        = "en-us"
+	keyboardUnicode   = "unicode"
+	fieldStartProgram = "start_program"
+	fieldStartFolder  = "start_folder"
 )
 
 const (
@@ -74,11 +76,13 @@ func configSchema(protocol string) plugin.Schema {
 				{Label: "1366 x 768", Value: "1366x768"},
 				{Label: "1024 x 768", Value: "1024x768"},
 			}},
-			{Key: fieldKeyboard, Label: "Remote keyboard layout", Type: plugin.FieldSelect, Default: keyboardUS, Options: []plugin.Option{
-				{Label: "English (US)", Value: keyboardUS},
-				{Label: "Other layout (type characters as Unicode)", Value: keyboardUnicode},
-			}, Help: "How typed characters reach the remote: text sent with Type it, and input from an IME or a phone keyboard. US keys work with every RDP server but put characters at US key positions on a remote set to another layout (AZERTY, QWERTZ); Unicode types them exactly but some servers (FreeRDP, xrdp) drop characters they cannot map. Physical keys always follow your own layout."},
+			{Key: fieldSpeed, Label: "Connection speed", Type: plugin.FieldSelect, Default: speedBroadband, Options: speedOptions(), Help: "Desktop effects the server leaves out to save bandwidth: wallpaper on broadband; also themes, animations and window contents while dragging on a slow link."},
 			{Key: "view_only", Label: "View only", Type: plugin.FieldToggle, Default: false, Help: "The gateway drops keyboard, mouse, clipboard and resize input, so nobody can act on this desktop through ShellCN."},
+		}},
+		{Name: "Session", Fields: []plugin.Field{
+			{Key: fieldKeyboard, Label: "Remote keyboard layout", Type: plugin.FieldSelect, Default: keyboardUS, Options: keyboardOptions(), Help: "The layout the remote session uses for your keys; pick the one your own keyboard has. On any layout but English (US), text sent with Type it and input from an IME or a phone keyboard is typed as Unicode, which some servers (FreeRDP, xrdp) drop for characters they cannot map."},
+			{Key: fieldStartProgram, Label: "Start program", Type: plugin.FieldText, Placeholder: "C:\\Windows\\System32\\notepad.exe", Help: "Runs this program instead of the desktop shell when the session starts. The server must allow it (Windows: the \"Start a program on connection\" policy)."},
+			{Key: fieldStartFolder, Label: "Start in folder", Type: plugin.FieldText, Placeholder: "C:\\Users\\Public", VisibleWhen: &plugin.Condition{AllOf: []plugin.Rule{{Field: fieldStartProgram, Op: plugin.OpNotEmpty}}}},
 		}},
 	}}
 }
@@ -94,6 +98,10 @@ type connectOptions struct {
 	TLS      tlsPolicy
 	ViewOnly bool
 	Unicode  bool
+	Keyboard uint32
+	Perf     uint32
+	Program  string
+	Folder   string
 }
 
 // parseResolution turns "1920x1080" into width/height, falling back to the
@@ -140,8 +148,11 @@ func parseConnectOptions(cfg plugin.ConnectConfig) (connectOptions, error) {
 		Height:   h,
 		TLS:      policy,
 		ViewOnly: cfg.Bool("view_only"),
-		Unicode:  cfg.String(fieldKeyboard) == keyboardUnicode,
+		Perf:     performanceFlags(cfg.String(fieldSpeed)),
+		Program:  strings.TrimSpace(cfg.String(fieldStartProgram)),
+		Folder:   strings.TrimSpace(cfg.String(fieldStartFolder)),
 	}
+	opts.Keyboard, opts.Unicode = lookupKeyboard(cfg.String(fieldKeyboard))
 	if auth == "credential" {
 		if secret := cfg.CredentialValueFor(plugin.CredentialRefField, "password"); secret != "" {
 			opts.Password = secret
@@ -188,5 +199,9 @@ func connect(cfg plugin.ConnectConfig) (plugin.Session, error) {
 		dial:        dial,
 		viewOnly:    opts.ViewOnly,
 		unicodeText: opts.Unicode,
+		keyboard:    opts.Keyboard,
+		perf:        opts.Perf,
+		program:     opts.Program,
+		folder:      opts.Folder,
 	}}, nil
 }

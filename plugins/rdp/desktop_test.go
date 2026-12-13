@@ -20,6 +20,7 @@ type fakeClient struct {
 	sent   int
 	closed bool
 	syncs  []uint32
+	clip   []string
 	// deaf models a server still attaching the logon to its session: input
 	// sent before then is lost.
 	deaf bool
@@ -44,6 +45,18 @@ func (f *fakeClient) send(_ uint16, events ...pdu.InputEventsInterface) {
 		}
 	}
 	f.mu.Unlock()
+}
+
+func (f *fakeClient) setClipboard(text string) {
+	f.mu.Lock()
+	f.clip = append(f.clip, text)
+	f.mu.Unlock()
+}
+
+func (f *fakeClient) clipboard() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.clip)
 }
 
 func (f *fakeClient) Close() {
@@ -339,5 +352,33 @@ func TestADragRedialsOnlyAtTheSizeItEndsOn(t *testing.T) {
 	last, _ := dialer.client(2)
 	if last.size != [2]int{1100, 700} {
 		t.Fatalf("last redial at %v, want the size the drag ended on", last.size)
+	}
+}
+
+func TestBrowserClipboardReachesTheRemoteAndSurvivesAResizeLogon(t *testing.T) {
+	d, dialer, fb := newTestDesktop(t)
+	d.settle, d.gap = 10*time.Millisecond, 10*time.Millisecond
+	d.ClientCutText("from the browser")
+	first, _ := dialer.client(0)
+	if got := first.clipboard(); !slices.Equal(got, []string{"from the browser"}) {
+		t.Fatalf("first logon clipboard = %q", got)
+	}
+	d.RequestResize(1000, 700)
+	eventually(t, func() bool { w, _ := fb.Size(); return w == 1000 })
+	second, _ := dialer.client(1)
+	if got := second.clipboard(); !slices.Equal(got, []string{"from the browser"}) {
+		t.Fatalf("resize logon clipboard = %q, want the browser text offered again", got)
+	}
+}
+
+func TestOnlyTheShownLogonOwnsTheClipboard(t *testing.T) {
+	d, _, fb := newTestDesktop(t)
+	if !d.current(1) {
+		t.Fatal("the first logon is shown")
+	}
+	d.RequestResize(1000, 700)
+	eventually(t, func() bool { w, _ := fb.Size(); return w == 1000 })
+	if d.current(1) || !d.current(2) {
+		t.Fatal("after the resize logon only generation 2 is shown, so only its copies reach the browser")
 	}
 }

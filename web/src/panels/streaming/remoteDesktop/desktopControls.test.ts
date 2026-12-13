@@ -405,6 +405,12 @@ describe("remote desktop panel toolbar", () => {
     await flushPromises();
     expect(w.find('[data-testid="desktop-capture-hint"]').exists()).toBe(true);
     expect(w.text()).toContain("Ctrl+Alt+Shift");
+    w.findComponent({ name: "DesktopToolbar" }).vm.$emit("engaged", true);
+    await vi.waitFor(() =>
+      expect(w.find('[data-testid="desktop-capture-hint"]').exists()).toBe(
+        false,
+      ),
+    );
     w.unmount();
   });
 });

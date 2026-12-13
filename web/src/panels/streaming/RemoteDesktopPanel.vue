@@ -523,7 +523,7 @@ onUnmounted(() => {
         leave-active-class="transition-opacity duration-300 motion-reduce:transition-none"
       >
         <div
-          v-if="captureHint && loaded"
+          v-if="captureHint && loaded && !reveal.engaged.value"
           class="pointer-events-none absolute top-3 left-1/2 z-10 -translate-x-1/2 rounded-full bg-surface-900/90 px-3 py-1 text-xs text-surface-100 shadow-lg"
           aria-hidden="true"
           data-testid="desktop-capture-hint"

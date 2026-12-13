@@ -2,6 +2,7 @@ package rdp
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -9,6 +10,7 @@ import (
 	"net"
 	"sync"
 	"time"
+	"unicode/utf16"
 
 	"github.com/x90skysn3k/grdp/core"
 	"github.com/x90skysn3k/grdp/glog"
@@ -16,6 +18,7 @@ import (
 	"github.com/x90skysn3k/grdp/protocol/pdu"
 	"github.com/x90skysn3k/grdp/protocol/sec"
 	"github.com/x90skysn3k/grdp/protocol/t125"
+	"github.com/x90skysn3k/grdp/protocol/t125/gcc"
 	"github.com/x90skysn3k/grdp/protocol/tpkt"
 	"github.com/x90skysn3k/grdp/protocol/x224"
 
@@ -52,6 +55,12 @@ type rdpOptions struct {
 	viewOnly bool
 	// unicodeText types toolbar text as Unicode instead of US scancodes.
 	unicodeText bool
+	// keyboard is the remote layout id, perf the performance flags, and
+	// program/folder the start program, all sent at logon.
+	keyboard uint32
+	perf     uint32
+	program  string
+	folder   string
 }
 
 // rdpHandlers receive grdp's asynchronous session events. They are registered
@@ -59,6 +68,8 @@ type rdpOptions struct {
 type rdpHandlers struct {
 	bitmap func([]pdu.BitmapData)
 	closed func(error)
+	// clipboard receives text copied on the remote desktop.
+	clipboard func(string)
 }
 
 // rdpClient is a session built from grdp's protocol layers. Owning the stack
@@ -70,6 +81,7 @@ type rdpClient struct {
 	tpkt  *tpkt.TPKT
 	pdu   *pdu.Client
 	guard *certGuard
+	clip  *cliprdr
 
 	inputMu   sync.Mutex
 	closeOnce sync.Once
@@ -105,6 +117,8 @@ func dialRDP(ctx context.Context, o rdpOptions, h rdpHandlers) (*rdpClient, erro
 	c.pdu = pdu.NewClient(secLayer)
 
 	mcs.SetClientDesktop(uint16(o.width), uint16(o.height))
+	applyLogonSettings(mcs, secLayer, o)
+	c.clip = openClipboard(mcs, secLayer, &c.inputMu, h.clipboard)
 	secLayer.SetUser(o.user)
 	secLayer.SetPwd(o.password)
 	secLayer.SetDomain(o.domain)
@@ -233,6 +247,67 @@ func closedDuringSignIn(err *core.RDPError) bool {
 	return err.Kind == core.ErrKindNetwork &&
 		err.Message == nlaReplyToCredentials &&
 		errors.Is(err.Wrapped, io.EOF)
+}
+
+// applyLogonSettings puts the keyboard layout, performance flags and start
+// program into the connect data and logon info grdp sends.
+func applyLogonSettings(mcs *t125.MCSClient, secLayer *sec.Client, o rdpOptions) {
+	if core := mcsCoreData(mcs); core != nil && o.keyboard != 0 {
+		core.KbdLayout = gcc.KeyboardLayout(o.keyboard)
+	}
+	info := secInfo(secLayer)
+	if info == nil {
+		return
+	}
+	if info.ExtendedInfo != nil {
+		info.ExtendedInfo.PerformanceFlags = o.perf
+	}
+	if o.program != "" {
+		info.AlternateShell = utf16z(o.program)
+		if o.folder != "" {
+			info.WorkingDir = utf16z(o.folder)
+		}
+	}
+}
+
+// utf16z encodes s as NUL-terminated UTF-16LE, as logon info strings are.
+func utf16z(s string) []byte {
+	units := utf16.Encode([]rune(s))
+	out := make([]byte, 0, 2*len(units)+2)
+	for _, u := range units {
+		out = binary.LittleEndian.AppendUint16(out, u)
+	}
+	return append(out, 0, 0)
+}
+
+// openClipboard registers the cliprdr channel for the logon, or returns nil
+// when grdp's connect data is out of reach. Channel writes share the input
+// lock: replies leave from grdp's read loop while input leaves from the browser's.
+func openClipboard(mcs *t125.MCSClient, secLayer *sec.Client, writeMu *sync.Mutex, onRemote func(string)) *cliprdr {
+	channels := mcsNetworkData(mcs)
+	if channels == nil {
+		return nil
+	}
+	channels.AddVirtualChannel(cliprdrChannel, uint32(gcc.CHANNEL_OPTION_INITIALIZED|gcc.CHANNEL_OPTION_ENCRYPT_RDP|gcc.CHANNEL_OPTION_COMPRESS_RDP))
+	secLayer.SetChannelSender(mcs)
+	clip := newCliprdr(func(b []byte) {
+		writeMu.Lock()
+		defer writeMu.Unlock()
+		_, _ = secLayer.SendToChannel(cliprdrChannel, b)
+	}, onRemote)
+	secLayer.On("channel", func(name string, data []byte) {
+		if name == cliprdrChannel {
+			clip.receive(data)
+		}
+	})
+	return clip
+}
+
+// setClipboard offers text to the remote clipboard.
+func (c *rdpClient) setClipboard(text string) {
+	if c.clip != nil {
+		c.clip.setLocal(text)
+	}
 }
 
 func (c *rdpClient) send(kind uint16, events ...pdu.InputEventsInterface) {

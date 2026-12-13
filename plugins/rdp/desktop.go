@@ -68,6 +68,13 @@ type desktop struct {
 	pendingGen  uint64
 	pendingSize [2]int
 	switched    bool
+	// clip is the browser's clipboard text, offered again to a resize logon.
+	clip *string
+}
+
+// clipboardClient is a connection that carries the clipboard.
+type clipboardClient interface {
+	setClipboard(text string)
 }
 
 // inputClient is the live RDP connection as the desktop uses it.
@@ -110,6 +117,29 @@ func (d *desktop) handlers(gen uint64) rdpHandlers {
 			}
 		},
 		closed: func(e error) { d.lost(gen, e) },
+		clipboard: func(text string) {
+			if !d.opts.viewOnly && d.current(gen) {
+				d.fb.SetRemoteClipboard(text)
+			}
+		},
+	}
+}
+
+// current reports whether gen is the connection the browser sees.
+func (d *desktop) current(gen uint64) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return gen == d.pendingGen && d.switched || gen == d.gen && !d.switched
+}
+
+// ClientCutText offers the browser's clipboard text to the remote.
+func (d *desktop) ClientCutText(text string) {
+	d.mu.Lock()
+	d.clip = &text
+	c := d.client
+	d.mu.Unlock()
+	if cc, ok := c.(clipboardClient); ok {
+		cc.setClipboard(text)
 	}
 }
 
@@ -239,9 +269,12 @@ func (d *desktop) applyResize() {
 	}
 	old := d.client
 	d.client, d.gen = c, gen
-	locks := d.locks
+	locks, clip := d.locks, d.clip
 	d.mu.Unlock()
 	resetKeyboard(c, locks)
+	if cc, ok := c.(clipboardClient); ok && clip != nil {
+		cc.setClipboard(*clip)
+	}
 	if old != nil {
 		old.Close()
 	}

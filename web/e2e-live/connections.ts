@@ -127,6 +127,29 @@ export const connectionSpecs = {
       tls_verification: option(m, "tls_verification", "insecure"),
     }),
   },
+  rdpTuned: {
+    plugin: "rdp",
+    fields: (m) => ({
+      host: t.rdp.host,
+      port: t.rdp.port,
+      username: t.rdp.user,
+      password: t.rdp.password,
+      tls_verification: option(m, "tls_verification", "insecure"),
+      connection_speed: option(m, "connection_speed", "low"),
+      keyboard_layout: option(m, "keyboard_layout", "fr-fr"),
+    }),
+  },
+  rdpStartProgram: {
+    plugin: "rdp",
+    fields: (m) => ({
+      host: t.rdp.host,
+      port: t.rdp.port,
+      username: t.rdp.user,
+      password: t.rdp.password,
+      tls_verification: option(m, "tls_verification", "insecure"),
+      start_program: "/usr/local/bin/live-start-program",
+    }),
+  },
   rdpPinned: {
     plugin: "rdp",
     fields: () => ({

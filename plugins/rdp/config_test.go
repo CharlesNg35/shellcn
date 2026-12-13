@@ -4,6 +4,8 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/x90skysn3k/grdp/protocol/sec"
+
 	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
@@ -55,5 +57,39 @@ func TestManifestUsesDesktopSizeSelect(t *testing.T) {
 		if !values[want] {
 			t.Fatalf("resolution options missing %s: %#v", want, values)
 		}
+	}
+}
+
+func TestSessionSettingsParse(t *testing.T) {
+	base := func(extra map[string]any) map[string]any {
+		m := map[string]any{"host": "rdp.example", "username": "u", "password": "p"}
+		for k, v := range extra {
+			m[k] = v
+		}
+		return m
+	}
+	cases := []struct {
+		name     string
+		cfg      map[string]any
+		keyboard uint32
+		unicode  bool
+		perf     uint32
+	}{
+		{"defaults", base(nil), 0x0409, false, performanceFlags(speedBroadband)},
+		{"french on a slow link", base(map[string]any{fieldKeyboard: "fr-fr", fieldSpeed: speedLow}), 0x040c, true, performanceFlags(speedLow)},
+		{"older unicode choice", base(map[string]any{fieldKeyboard: keyboardUnicode}), 0x0409, true, performanceFlags(speedBroadband)},
+		{"unknown layout falls back to US", base(map[string]any{fieldKeyboard: "xx"}), 0x0409, false, performanceFlags(speedBroadband)},
+	}
+	for _, tc := range cases {
+		opts, err := parseConnectOptions(plugin.ConnectConfig{Config: tc.cfg})
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		if opts.Keyboard != tc.keyboard || opts.Unicode != tc.unicode || opts.Perf != tc.perf {
+			t.Fatalf("%s: keyboard %#x unicode %v perf %#x", tc.name, opts.Keyboard, opts.Unicode, opts.Perf)
+		}
+	}
+	if performanceFlags(speedLow)&sec.PERF_DISABLE_THEMING == 0 || performanceFlags(speedLAN)&sec.PERF_DISABLE_WALLPAPER != 0 {
+		t.Fatal("speed presets do not match their labels")
 	}
 }
