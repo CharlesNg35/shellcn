@@ -221,17 +221,18 @@ function buildHighlight(c: HighlightPalette): Extension {
   );
 }
 
+// One Light, darkened so every token keeps 4.5:1 on the active-line tint.
 const lightHighlight = buildHighlight({
   keyword: "#a626a4",
-  func: "#4078f2",
-  property: "#e45649",
-  string: "#50a14f",
-  number: "#986801",
-  type: "#c18401",
-  operator: "#0184bc",
-  comment: "#a0a1a7",
+  func: "#2f62d0",
+  property: "#c0392b",
+  string: "#3a7d39",
+  number: "#8f6000",
+  type: "#7a5300",
+  operator: "#01729a",
+  comment: "#696c77",
   variable: "#383a42",
-  invalid: "#e45649",
+  invalid: "#c0392b",
 });
 
 const darkHighlight = buildHighlight({
