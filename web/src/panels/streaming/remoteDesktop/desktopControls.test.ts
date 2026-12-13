@@ -1,4 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { KEY_COMBOS, keysymFor } from "./keys";
@@ -197,6 +205,10 @@ describe("noVNC adapter", () => {
 });
 
 describe("remote desktop panel toolbar", () => {
+  // The panel's first import is slow under host load; pay it here, not inside
+  // whichever test happens to mount first.
+  beforeAll(() => import("../RemoteDesktopPanel.vue"), 60_000);
+
   async function mountPanel(
     config = {},
     connectionConfig: Record<string, unknown> = {},
@@ -346,13 +358,16 @@ describe("remote desktop panel toolbar", () => {
 
   it("leaves a session the remote ended closed until the user reconnects", async () => {
     const { w, rfb } = await mountPanel();
+    const connectedAt = Date.now();
     vi.useFakeTimers();
+    vi.setSystemTime(connectedAt + 125_000);
     try {
       dropSocket(1000);
       rfb.emit("disconnect", { clean: true });
       await flushPromises();
       const notice = w.get('[data-test="desktop-notice"]');
       expect(notice.text()).toContain("Session ended");
+      expect(notice.text()).toMatch(/Connected for 2m [56]s\./);
       await vi.advanceTimersByTimeAsync(10_000);
       expect(rfbs).toHaveLength(1);
 

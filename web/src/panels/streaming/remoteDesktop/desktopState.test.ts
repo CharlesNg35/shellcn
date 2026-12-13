@@ -61,7 +61,7 @@ describe("desktop notice", () => {
     );
     expect(n).toMatchObject({
       title: "Connection lost",
-      detail: "Reconnecting in 4s",
+      detail: "Reconnecting in 4s.",
       action: "waiting",
     });
   });
@@ -95,6 +95,22 @@ describe("desktop notice", () => {
       detail: "logged off",
       tone: "info",
     });
+  });
+
+  it("says how long an ended session lasted", () => {
+    const lastedMs = (12 * 60 + 3) * 1000;
+    expect(
+      desktopNotice(input({ status: "disconnected", lastedMs }))?.detail,
+    ).toBe("The remote desktop closed the session. Connected for 12m 3s.");
+    expect(
+      desktopNotice(input({ status: "connection-lost", lastedMs }))?.detail,
+    ).toBe("Connected for 12m 3s.");
+    expect(
+      desktopNotice(input({ status: "evicted", lastedMs }))?.detail,
+    ).toContain("Connected for 12m 3s.");
+    expect(desktopNotice(input({ status: "disconnected" }))?.detail).toBe(
+      "The remote desktop closed the session.",
+    );
   });
 
   it("offers no reconnect where it cannot help", () => {
