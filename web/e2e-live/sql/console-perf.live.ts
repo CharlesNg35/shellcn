@@ -11,6 +11,9 @@ import {
 } from "../lifecycle-helpers";
 import { createConnection, expect, test, uniqueName } from "../fixtures";
 import { expandTree } from "../smoke";
+import { perfSpec } from "../perf";
+
+perfSpec();
 
 test.describe.configure({ mode: "serial" });
 

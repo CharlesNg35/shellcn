@@ -1,12 +1,10 @@
 import type { Page } from "@playwright/test";
-import { startPerf, type PerfReport } from "../perf";
+import { perfSpec, startPerf, type PerfReport } from "../perf";
 import { measureMemory } from "../heap";
 import { snap } from "../snap";
 import { expandTree, expect, main, openTreeItem, test } from "../smoke";
 
-// Tracing snapshots the DOM in the page's main thread on every action, which
-// a long grid turns into a long task of its own; measured runs go untraced.
-test.use({ trace: "off" });
+perfSpec();
 
 // Budget from the UX audit: rendering a 500-row result raises no long task.
 // It is checked on the median run, so one burst of host contention does

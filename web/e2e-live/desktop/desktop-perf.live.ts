@@ -7,6 +7,9 @@ import { measureHeap, megabytes } from "../heap";
 import { live } from "../env";
 import { expect, expectPaintedCanvas, main, test } from "../smoke";
 import { canvas, clickRemote, onTarget, screenPath, viewport } from "./desktop";
+import { perfSpec } from "../perf";
+
+perfSpec();
 
 // Long measurements; run with LIVE_SOAK=1.
 test.skip(
