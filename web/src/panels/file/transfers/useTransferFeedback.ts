@@ -31,6 +31,10 @@ export function useTransferFeedback(
         feedback.notifySuccess(
           `Uploaded ${outcome.done} ${plural(outcome.done, "file", "files")}.`,
         );
+      if ((outcome.kind === "copy" || outcome.kind === "move") && outcome.done)
+        feedback.notifySuccess(
+          `${outcome.kind === "copy" ? "Copied" : "Moved"} ${outcome.done} ${plural(outcome.done, "selection", "selections")} to the other connection.`,
+        );
       if (outcome.kind === "upload" && outcome.cancelled && !outcome.done)
         feedback.notifyInfo("Upload cancelled. Nothing was written.");
       if (outcome.failed.length) {

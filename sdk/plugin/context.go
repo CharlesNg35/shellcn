@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"mime/multipart"
 	"net/textproto"
@@ -84,6 +85,7 @@ type UploadedFile struct {
 	Header   textproto.MIMEHeader
 
 	header *multipart.FileHeader
+	open   func() (io.ReadCloser, error)
 }
 
 // NewUploadedFile wraps a parsed multipart file header for RequestContext.
@@ -97,12 +99,24 @@ func NewUploadedFile(field string, header *multipart.FileHeader) UploadedFile {
 	}
 }
 
+// NewStreamedUpload is an upload whose bytes come from open rather than a
+// parsed form, such as a file the core copies from another connection. open
+// may be called more than once (a retried write); each call starts over.
+// size is -1 when unknown.
+func NewStreamedUpload(field, filename string, size int64, open func() (io.ReadCloser, error)) UploadedFile {
+	return UploadedFile{Field: field, Filename: filename, Size: size, open: open}
+}
+
 // Open opens the uploaded file stream. Callers must close it.
-func (f UploadedFile) Open() (multipart.File, error) {
-	if f.header == nil {
+func (f UploadedFile) Open() (io.ReadCloser, error) {
+	switch {
+	case f.open != nil:
+		return f.open()
+	case f.header != nil:
+		return f.header.Open()
+	default:
 		return nil, fmt.Errorf("%w: upload %q has no file handle", ErrInvalidInput, f.Field)
 	}
-	return f.header.Open()
 }
 
 var validate = validator.New(validator.WithRequiredStructEnabled())

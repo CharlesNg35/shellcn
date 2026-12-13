@@ -41,6 +41,9 @@ export function useFileUploads(options: FileUploadsOptions) {
       )
         void refreshAfterUpload();
     },
+    // One finished transfer can announce several folders in a row (a move
+    // changes both sides); a deferred watcher would see only the last.
+    { flush: "sync" },
   );
 
   const folderDialog = useFileDialog({

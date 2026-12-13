@@ -5,11 +5,14 @@ import Splitter from "primevue/splitter";
 import SplitterPanel from "primevue/splitterpanel";
 import type { PanelProps } from "../core/types";
 import FileBrowserPane, { type PanePeer } from "./FileBrowserPane.vue";
+import FilePaneTarget from "./FilePaneTarget.vue";
+import type { FileBrowserTarget } from "./composables/useFileBrowserTargets";
 
 const props = defineProps<PanelProps>();
 
-// F7 splits the browser into two panes on the same connection, side by side;
-// a selection copies or moves to the other pane's folder.
+// F7 splits the browser into two panes side by side; a selection copies or
+// moves to the other pane's folder. The right pane can browse another
+// connection, and the server then copies across.
 const dual = useLocalStorage("shellcn.files.dual", false);
 const sizes = useLocalStorage<number[]>("shellcn.files.dual.split", [50, 50]);
 const left = ref<InstanceType<typeof FileBrowserPane> | null>(null);
@@ -19,8 +22,20 @@ const focused = ref<"left" | "right">("left");
 function peerOf(pane: typeof left): PanePeer | null {
   const p = pane.value;
   if (!dual.value || !p) return null;
-  return { cwd: p.cwd, refresh: p.refresh };
+  return { cwd: p.cwd, refresh: p.refresh, end: p.end };
 }
+
+const target = ref<FileBrowserTarget | null>(null);
+const rightProps = computed(() =>
+  target.value
+    ? {
+        connectionId: target.value.connectionId,
+        panelKey: target.value.tab.key,
+        source: target.value.tab.source,
+        config: target.value.tab.config,
+      }
+    : props,
+);
 
 const leftPeer = computed(() => peerOf(right));
 const rightPeer = computed(() => peerOf(left));
@@ -66,9 +81,9 @@ async function toggleDual(): Promise<void> {
     <SplitterPanel
       :size="dual ? sizes[1] : 0"
       :min-size="25"
-      class="min-w-0 border-t-2"
+      class="min-w-0 flex-col border-t-2"
       :class="[
-        dual ? '' : 'hidden',
+        dual ? 'flex' : 'hidden',
         dual && focused === 'right'
           ? 'border-primary-400'
           : 'border-transparent',
@@ -76,10 +91,17 @@ async function toggleDual(): Promise<void> {
       :role="dual ? 'region' : undefined"
       :aria-label="dual ? 'Right pane' : undefined"
     >
+      <FilePaneTarget
+        v-if="dual"
+        v-model="target"
+        :connection-id="props.connectionId"
+      />
       <FileBrowserPane
         v-if="dual"
+        :key="target?.key ?? ''"
         ref="right"
-        v-bind="props"
+        v-bind="rightProps"
+        class="min-h-0 flex-1"
         dual
         :peer="rightPeer"
         @toggle-dual="toggleDual"

@@ -7,6 +7,7 @@ import {
   UploadCancelledError,
   uploadFiles,
 } from "@/api/dataSource";
+import type { CrossTransferRequest } from "@/api/transfers";
 import { registerConnectionCleanup } from "@/stores/connectionCleanup";
 import { registerSessionCleanup } from "@/stores/session";
 import { describeFileError } from "../composables/useFileFeedback";
@@ -17,10 +18,12 @@ import {
   handOffDownload,
 } from "./download";
 import type { PickedFolderTree } from "./folderEntries";
+import { runCrossTransfer } from "./crossTransfer";
 import {
   isActive,
   TransferState,
   type Transfer,
+  type TransferKind,
   type TransferTarget,
   type UploadTarget,
 } from "./types";
@@ -51,7 +54,7 @@ interface Job {
 // what the user stopped, and what waits for consent to replace.
 export interface BatchOutcome {
   connectionId: string;
-  kind: "upload" | "download";
+  kind: TransferKind;
   done: number;
   failed: Transfer[];
   cancelled: number;
@@ -178,7 +181,7 @@ export const useTransferStore = defineStore("fileTransfers", () => {
       } else if (
         e instanceof ApiError &&
         e.status === 409 &&
-        t.kind === "upload" &&
+        t.kind !== "download" &&
         !job.overwrite &&
         !job.keepBoth
       ) {
@@ -435,6 +438,52 @@ export const useTransferStore = defineStore("fileTransfers", () => {
     pump();
   }
 
+  // Copies or moves entries from one connection's file browser to another's;
+  // the server streams the bytes. Listed under the source connection.
+  function crossTransfer(
+    req: Omit<CrossTransferRequest, "conflict">,
+    name: string,
+    keepBoth?: Transfer["keepBoth"],
+  ): void {
+    const job: Job = {
+      overwrite: false,
+      keepBoth: false,
+      changed: [],
+      run: async (signal, t) => {
+        const conflict = job.overwrite
+          ? "overwrite"
+          : job.keepBoth
+            ? "keep_both"
+            : "fail";
+        const st = await runCrossTransfer(req, conflict, signal, (s) => {
+          t.loaded = s.bytes;
+          t.size = Math.max(t.size, s.bytes);
+        });
+        t.size = st.bytes;
+        announce(req.target.connectionId, [req.folder]);
+        if (req.mode === "move")
+          announce(
+            req.source.connectionId,
+            req.items.map((i) => parentOf(i.path)),
+          );
+      },
+    };
+    add(
+      {
+        kind: req.mode,
+        connectionId: req.source.connectionId,
+        batch: ++nextBatch,
+        name,
+        dir: req.folder,
+        size: 0,
+        state: TransferState.Queued,
+        keepBoth,
+      },
+      job,
+    );
+    pump();
+  }
+
   function cancel(id: string): void {
     const t = find(id);
     if (!t || !isActive(t)) return;
@@ -525,6 +574,7 @@ export const useTransferStore = defineStore("fileTransfers", () => {
     upload,
     uploadTree,
     download,
+    crossTransfer,
     cancel,
     retry,
     replace,

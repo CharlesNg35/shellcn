@@ -8,19 +8,28 @@ import { useElementSize } from "@vueuse/core";
 import AppIcon from "@/components/AppIcon.vue";
 import { inlineCount } from "./actionFit";
 
-const props = defineProps<{
-  count: number;
-  allSelected: boolean;
-  someSelected: boolean;
-  canMove: boolean;
-  canCopy: boolean;
-  canChmod: boolean;
-  canArchive: boolean;
-  canDelete: boolean;
-  busy: boolean;
-  // The other pane's folder in dual-pane mode.
-  peerPath?: string;
-}>();
+// Absent "to peer" flags fall back to Move and Copy, so they default to
+// undefined rather than Vue's false for booleans.
+const props = withDefaults(
+  defineProps<{
+    count: number;
+    allSelected: boolean;
+    someSelected: boolean;
+    canMove: boolean;
+    canCopy: boolean;
+    canChmod: boolean;
+    canArchive: boolean;
+    canDelete: boolean;
+    busy: boolean;
+    // The other pane's folder in dual-pane mode.
+    peerPath?: string;
+    // Whether the selection can go to the other pane, when that differs from
+    // moving or copying within this one (the other pane is another connection).
+    canMoveToPeer?: boolean;
+    canCopyToPeer?: boolean;
+  }>(),
+  { peerPath: undefined, canMoveToPeer: undefined, canCopyToPeer: undefined },
+);
 
 const emit = defineEmits<{
   "toggle-all": [];
@@ -72,7 +81,7 @@ const actions = computed<BarAction[]>(() => {
       run: () => emit("archive"),
     },
     Boolean(peer) &&
-      props.canCopy && {
+      (props.canCopyToPeer ?? props.canCopy) && {
         key: "copy-to-peer",
         label: "Copy to other pane",
         icon: "copy-plus",
@@ -81,7 +90,7 @@ const actions = computed<BarAction[]>(() => {
         run: () => emit("copy-to-peer"),
       },
     Boolean(peer) &&
-      props.canMove && {
+      (props.canMoveToPeer ?? props.canMove) && {
         key: "move-to-peer",
         label: "Move to other pane",
         icon: "arrow-right-left",

@@ -16,9 +16,19 @@ const emit = defineEmits<{
 }>();
 
 const t = computed(() => props.transfer);
-const verb = computed(() =>
-  t.value.kind === "upload" ? "Upload" : "Download",
-);
+const VERBS = {
+  upload: "Upload",
+  download: "Download",
+  copy: "Copy",
+  move: "Move",
+} as const;
+const ICONS = {
+  upload: "upload",
+  download: "download",
+  copy: "copy",
+  move: "folder-input",
+} as const;
+const verb = computed(() => VERBS[t.value.kind]);
 const percent = computed(() =>
   t.value.size > 0
     ? Math.min(100, Math.round((t.value.loaded / t.value.size) * 100))
@@ -68,7 +78,7 @@ const icon = computed(() => {
       return { value: "circle-slash", tone: "text-surface-400" };
     default:
       return {
-        value: t.value.kind === "upload" ? "upload" : "download",
+        value: ICONS[t.value.kind],
         tone: "text-primary-600 dark:text-primary-300",
       };
   }

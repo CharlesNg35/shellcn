@@ -881,6 +881,20 @@ component** reused unchanged by `sftp`, the SSH Files tab, `ftp`/`ftps`, `webdav
   - One `data.export` audit event records the route, format, row count and
     outcome (complete, truncated, aborted or failed).
   - Core lists, such as the audit log, call `export.Serve` with their own pager.
+- **Across connections:** in dual-pane mode the right pane can browse any other
+  connection's file browser (the manifest's `file_browser` tabs), and a
+  selection copies or moves there. The browser never relays the bytes:
+  `POST /api/transfers` names both ends (connection, listing route, params),
+  the items and a conflict policy (`fail`, `overwrite`, `keep_both`), and the
+  core runs the copy as a job (`GET`/`DELETE /api/transfers/{id}` for its
+  progress and cancel). Each step is an ordinary route invocation on its own
+  connection (list, download, mkdir, upload, delete), so authorization,
+  validation, masking, the target's upload size limit and audit all apply as
+  if the user did it by hand; the job re-reads the user on every step and is
+  audited as `files.transfer` on both connections. A name clash answers 409
+  with the clashing names before anything is written; a move deletes each
+  original only after its copy landed. Folders are walked to 64 levels and
+  100 000 entries; symlinked folders are skipped. At most two run per user.
 
 ---
 

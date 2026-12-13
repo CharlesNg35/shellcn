@@ -12,7 +12,8 @@ export const TransferState = {
 } as const;
 export type TransferState = (typeof TransferState)[keyof typeof TransferState];
 
-export type TransferKind = "upload" | "download";
+// copy and move run on the server between two connections.
+export type TransferKind = "upload" | "download" | "copy" | "move";
 
 // Where a transfer goes: the route, its resolve context and the params every
 // file operation of that browser shares (controls, source params).

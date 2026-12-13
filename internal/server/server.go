@@ -126,6 +126,7 @@ type Server struct {
 	chat         *ai.Service
 	aiTurns      *aiTurnRegistry
 	exports      *exportJobs
+	transfers    *transferJobs
 	health       sync.Map
 	shuttingDown atomic.Bool
 	live         liveStreams
@@ -148,7 +149,7 @@ func New(d Deps) *Server {
 	}
 	// ~5 login attempts/min per IP with a small burst — generous for humans,
 	// punishing for online password guessing.
-	s := &Server{deps: d, loginLimiter: newRateLimiter(rate.Every(12*time.Second), 5), probeLimiter: newRateLimiter(rate.Every(6*time.Second), 10), testLimiter: newRateLimiter(rate.Every(6*time.Second), 10), aiTurns: newAITurnRegistry(), exports: newExportJobs()}
+	s := &Server{deps: d, loginLimiter: newRateLimiter(rate.Every(12*time.Second), 5), probeLimiter: newRateLimiter(rate.Every(6*time.Second), 10), testLimiter: newRateLimiter(rate.Every(6*time.Second), 10), aiTurns: newAITurnRegistry(), exports: newExportJobs(), transfers: newTransferJobs()}
 
 	// Build chat here because it calls back into the server route invoker.
 	if d.AI != nil {
@@ -341,6 +342,9 @@ func (s *Server) routes() chi.Router {
 			pr.Get("/connections/{id}/exports", s.handleExport)
 			pr.Get("/connections/{id}/exports/{exportID}", s.handleExportStatus)
 			pr.Delete("/connections/{id}/exports/{exportID}", s.handleCancelExport)
+			pr.Post("/transfers", s.handleStartTransfer)
+			pr.Get("/transfers/{transferID}", s.handleTransferStatus)
+			pr.Delete("/transfers/{transferID}", s.handleCancelTransfer)
 			if s.deps.Enrollments != nil {
 				pr.Post("/connections/{id}/agent/enrollments", s.handleCreateEnrollment)
 				pr.Get("/connections/{id}/agent/state", s.handleAgentState)
