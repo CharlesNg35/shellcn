@@ -298,8 +298,11 @@ test.describe("kubernetes pro", () => {
       const confirm = page.getByRole("dialog");
       await expect(confirm).toContainText("audit log");
       await confirm.getByRole("button", { name: "Reveal value" }).click();
-      const dialog = page.getByRole("dialog");
-      await expect(dialog).toContainText(`password in ${secret}`);
+      // The confirm dialog may still be fading out, so pick the editor by title.
+      const dialog = page
+        .getByRole("dialog")
+        .filter({ hasText: `password in ${secret}` });
+      await expect(dialog).toBeVisible();
       const editor = dialog.getByRole("textbox", { name: "Code editor" });
       await expect(editor).toContainText(from, { timeout: 20_000 });
       if (from === "s3cret-value") await snapCurrent(page, "secret-revealed");
