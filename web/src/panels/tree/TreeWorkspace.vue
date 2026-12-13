@@ -16,6 +16,7 @@ import {
   type OpenView,
 } from "@/stores/workspace";
 import { useScopeStore } from "@/stores/scope";
+import { useConnectionsStore } from "@/stores/connections";
 import ResourceTree from "./ResourceTree.vue";
 import DetailView from "../detail/DetailView.vue";
 import PanelHost from "../core/PanelHost.vue";
@@ -58,6 +59,8 @@ const props = defineProps<{
 }>();
 
 const ws = useWorkspaceStore();
+const conns = useConnectionsStore();
+const connectionName = computed(() => conns.byId(props.connectionId)?.name);
 const scope = useScopeStore();
 const view = computed(() => ws.view(props.connectionId));
 const activeView = computed(() => ws.activeView(props.connectionId));
@@ -553,6 +556,7 @@ onBeforeUnmount(() => {
         <ResourceTree
           :refresh-key="treeRefreshKey"
           :connection-id="connectionId"
+          :connection-name="connectionName"
           :groups="tree"
           :selected-group="treeSelectedGroup"
           :selected-uid="treeSelectedUid"

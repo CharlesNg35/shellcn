@@ -125,7 +125,9 @@ describe("primeVuePassthrough", () => {
   });
 
   it("does not globally cap tree height", () => {
-    expect(primeVuePassthrough.tree.root).toContain("p-2");
+    expect(
+      (primeVuePassthrough.tree.root as { class: string }).class,
+    ).toContain("p-2");
     expect(primeVuePassthrough.tree).not.toHaveProperty("wrapper");
   });
 

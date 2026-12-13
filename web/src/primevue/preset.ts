@@ -1,6 +1,7 @@
 import type { ButtonPassThroughMethodOptions } from "primevue/button";
 import { cn } from "../utils/cn";
 import { BOTTOM_DOCK_ATTR } from "../composables/useDockedBand";
+import { onTreeKeydownCapture } from "./treeKeyboard";
 
 const invalidSurface =
   "aria-invalid:border-rose-500 aria-invalid:hover:border-rose-600 aria-invalid:focus:ring-rose-500/30 has-[[aria-invalid=true]]:border-rose-500 dark:aria-invalid:border-rose-500 dark:has-[[aria-invalid=true]]:border-rose-500";
@@ -160,9 +161,9 @@ const buttonSolid = {
   secondary:
     "border border-surface-300 bg-surface-0 text-surface-700 shadow-sm hover:bg-surface-100 active:bg-surface-200 dark:border-surface-700 dark:bg-surface-950 dark:text-surface-200 dark:hover:bg-surface-800 dark:active:bg-surface-700",
   success:
-    "bg-emerald-600 text-white shadow-sm hover:bg-emerald-700 active:bg-emerald-800",
-  info: "bg-sky-600 text-white shadow-sm hover:bg-sky-700 active:bg-sky-800",
-  warn: "bg-amber-600 text-white shadow-sm hover:bg-amber-700 active:bg-amber-800",
+    "bg-emerald-700 text-white shadow-sm hover:bg-emerald-800 active:bg-emerald-900",
+  info: "bg-sky-700 text-white shadow-sm hover:bg-sky-800 active:bg-sky-900",
+  warn: "bg-amber-700 text-white shadow-sm hover:bg-amber-800 active:bg-amber-900",
   help: "bg-violet-600 text-white shadow-sm hover:bg-violet-700 active:bg-violet-800",
   danger:
     "bg-rose-600 text-white shadow-sm hover:bg-rose-700 active:bg-rose-800",
@@ -677,7 +678,10 @@ export const primeVuePassthrough = {
   },
 
   tree: {
-    root: "overflow-y-auto p-2 text-sm",
+    root: {
+      class: "overflow-y-auto p-2 text-sm",
+      onKeydownCapture: onTreeKeydownCapture,
+    },
     // An item is named from its own row, the way the tree pattern expects.
     // Tree's own aria-label repeats the bare label, which axe rejects once an
     // expanded item's visible text takes in its children; browsers leave the
