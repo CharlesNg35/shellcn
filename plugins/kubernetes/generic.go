@@ -37,12 +37,7 @@ func mapList(k kind, list *unstructured.UnstructuredList) []Row {
 	rows := make([]Row, 0, len(list.Items))
 	for i := range list.Items {
 		o := list.Items[i].Object
-		row := commonRow(o)
-		if k.extra != nil {
-			for key, val := range k.extra(o) {
-				row[key] = val
-			}
-		}
+		row := kindRow(k, o)
 		row[plugin.RowRef] = rowRef(k, o)
 		rows = append(rows, row)
 	}

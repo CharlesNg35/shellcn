@@ -79,3 +79,32 @@ func memoNodeLinks(rc *plugin.RequestContext, s *Session) func(string) (plugin.R
 		return id, ok
 	}
 }
+
+// kindRow is a list or watch row: the common cells, the kind's own cells and
+// the links between objects ShellCN can open.
+func kindRow(k kind, o obj) Row {
+	row := commonRow(o)
+	if k.extra != nil {
+		for key, val := range k.extra(o) {
+			row[key] = val
+		}
+	}
+	if k.name == "event" {
+		linkInvolvedObject(row, o)
+	}
+	return row
+}
+
+// linkInvolvedObject makes an event's Object cell open the object it is about.
+func linkInvolvedObject(row Row, o obj) {
+	involvedKind, name := str(o, "involvedObject", "kind"), str(o, "involvedObject", "name")
+	k, known := kindByName(strings.ToLower(involvedKind))
+	if !known || name == "" {
+		return
+	}
+	id := plugin.ResourceIdentity{Kind: k.name, Name: name, UID: str(o, "involvedObject", "uid")}
+	if k.namespaced {
+		id.Namespace = str(o, "involvedObject", "namespace")
+	}
+	addLink(row, "object", id)
+}

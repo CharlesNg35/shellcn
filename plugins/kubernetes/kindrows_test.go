@@ -1,6 +1,10 @@
 package kubernetes
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/charlesng35/shellcn/sdk/plugin"
+)
 
 func TestNodeRowSchedulingState(t *testing.T) {
 	ready := obj{
@@ -110,5 +114,27 @@ func TestNodeConditionsJudgeHealth(t *testing.T) {
 	tainted := obj{"spec": obj{"taints": []any{obj{"key": "dedicated", "value": "gpu", "effect": "NoSchedule"}, obj{"key": "node.kubernetes.io/unschedulable", "effect": "NoSchedule"}}}}
 	if got := nodeTaints(tainted); got != "dedicated=gpu:NoSchedule, node.kubernetes.io/unschedulable:NoSchedule" {
 		t.Errorf("taints = %q", got)
+	}
+}
+
+func TestEventRowLinksItsObject(t *testing.T) {
+	event, _ := kindByName("event")
+	row := kindRow(event, obj{
+		"type": "Warning", "reason": "BackOff",
+		"involvedObject": obj{"kind": "Pod", "name": "web-1", "namespace": "shop", "uid": "u-1"},
+	})
+	links, _ := row[plugin.RowLinks].(map[string]plugin.ResourceIdentity)
+	want := plugin.ResourceIdentity{Kind: "pod", Name: "web-1", Namespace: "shop", UID: "u-1"}
+	if links["object"] != want {
+		t.Fatalf("object link = %#v, want %#v", links["object"], want)
+	}
+	cluster := kindRow(event, obj{"involvedObject": obj{"kind": "Node", "name": "n1", "namespace": "default", "uid": "u-2"}})
+	clusterLinks, _ := cluster[plugin.RowLinks].(map[string]plugin.ResourceIdentity)
+	if got := clusterLinks["object"]; got.Kind != "node" || got.Namespace != "" {
+		t.Fatalf("a cluster-scoped object must link without a namespace: %#v", got)
+	}
+	unknown := kindRow(event, obj{"involvedObject": obj{"kind": "Widget", "name": "w"}})
+	if _, linked := unknown[plugin.RowLinks]; linked {
+		t.Fatalf("an unmanaged kind must stay plain text: %#v", unknown)
 	}
 }

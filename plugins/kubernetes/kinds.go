@@ -383,7 +383,7 @@ var kinds = []kind{
 	{
 		name: "event", title: "Events", category: "cluster", icon: "bell", namespaced: true,
 		gvr:         schema.GroupVersionResource{Version: "v1", Resource: "events"},
-		columns:     []plugin.Column{col("type", "Type", statusBadge(eventSeverities)), col("reason", "Reason"), col("object", "Object"), col("message", "Message", notSort), col("count", "Count", num), ageCol()},
+		columns:     []plugin.Column{col("type", "Type", statusBadge(eventSeverities)), col("reason", "Reason"), col("object", "Object"), nsCol(), col("message", "Message", notSort), col("count", "Count", num), ageCol()},
 		extra:       eventRow,
 		noCreate:    true,
 		noDelete:    true,
