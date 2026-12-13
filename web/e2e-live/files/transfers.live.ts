@@ -180,7 +180,7 @@ test("transfers: a download shows its progress and saves the exact bytes", async
     .click();
   const file = await (await download).path();
   await expect(tray(page)).toContainText("blob.bin");
-  await expect(tray(page)).toContainText("3.0 MB");
+  await expect(tray(page)).toContainText("3.0 MiB");
   const { createHash } = await import("node:crypto");
   expect(createHash("sha256").update(readFileSync(file)).digest("hex")).toBe(
     expected,
