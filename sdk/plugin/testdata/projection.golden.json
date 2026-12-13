@@ -1960,6 +1960,12 @@
             "type": "string"
           }
         },
+        "inlineActionIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "insert": {
           "type": "object",
           "properties": {

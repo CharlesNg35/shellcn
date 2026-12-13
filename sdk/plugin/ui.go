@@ -224,6 +224,10 @@ const (
 	RowClickNone     RowClickAction = "none"
 )
 
+// MaxInlineActions bounds TableConfig.InlineActionIDs, so every row keeps
+// room for its data.
+const MaxInlineActions = 2
+
 // TableConfig drives the generic table panel. Editable tables use RowKey plus
 // Insert/Update/Delete routes with uniform mutation bodies.
 type TableConfig struct {
@@ -236,6 +240,10 @@ type TableConfig struct {
 	// right-click menu (with the row as the action's resource), next to the
 	// RowActionIDs.
 	MenuActionIDs []string `json:"menuActionIds,omitempty"`
+	// InlineActionIDs are a row's main actions (Open, Connect), shown as a
+	// labeled button on every row instead of only in its ⋮ menu, where they
+	// stay too. At most MaxInlineActions.
+	InlineActionIDs []string `json:"inlineActionIds,omitempty"`
 	// Selectable makes rows selectable (checkboxes) even without RowActionIDs —
 	// for a browse table where actions live in the detail view, not a row bar.
 	// Declaring RowActionIDs implies it.
@@ -1072,6 +1080,11 @@ type Action struct {
 	// ConfirmTextOne is the consequence for a single target when ConfirmText
 	// reads in the plural ("The backend is killed." vs "Backends are killed.").
 	ConfirmTextOne string `json:"confirmTextOne,omitempty"`
+	// SuccessText is the toast after the action succeeds, for a label the
+	// default "<noun> <past-tense verb>" wording cannot read ("Trigger now":
+	// "Job started from ${resource.name}"). It interpolates like Target and
+	// words a single target; a selection keeps the counted wording.
+	SuccessText string `json:"successText,omitempty"`
 	// PromptInput makes a panel-opening action (Open dock/dialog) ask for its
 	// route's Input first and pass the answers to the panel source as params,
 	// e.g. the image reference of a pull that streams its progress.

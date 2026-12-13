@@ -895,6 +895,10 @@ func checkPanelConfigRoutes(
 		checkActionIDs(ctx+" actionIds", c.ActionIDs)
 		checkActionIDs(ctx+" rowActionIds", c.RowActionIDs)
 		checkActionIDs(ctx+" menuActionIds", c.MenuActionIDs)
+		checkActionIDs(ctx+" inlineActionIds", c.InlineActionIDs)
+		if len(c.InlineActionIDs) > MaxInlineActions {
+			add("%s inlineActionIds: at most %d", ctx, MaxInlineActions)
+		}
 	case FileBrowserConfig:
 		checkRouteID(ctx+" routes.read", c.Routes.Read)
 		checkRouteID(ctx+" routes.download", c.Routes.Download)

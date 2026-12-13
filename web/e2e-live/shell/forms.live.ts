@@ -19,7 +19,10 @@ async function openAddConnection(
 
 test("ssh form reports invalid input, pins the host key on first use and connects", async ({
   page,
+  issues,
 }) => {
+  // The missing host key is refused by the server, which the browser logs.
+  issues.allow(/status of 400 \(Bad Request\)/);
   const name = uniqueName("forms-ssh");
   const dialog = await openAddConnection(page, "SSH");
   const create = dialog.getByRole("button", { name: "Create connection" });

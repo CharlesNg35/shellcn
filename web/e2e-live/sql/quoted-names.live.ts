@@ -81,7 +81,8 @@ for (const [engine, target] of Object.entries(targets)) {
     await liveShot(page, `${engine}-create-filled`);
     await dialog.getByRole("button", { name: "Create table" }).click();
     await expect(dialog).toBeHidden();
-    await expect(page.getByText("Create table succeeded")).toBeVisible();
+    await expect(page.getByText("Table created")).toBeVisible();
+    await liveShot(page, `${engine}-created-toast`);
 
     await expandTree(page, target.path);
     await openTreeItem(page, table);

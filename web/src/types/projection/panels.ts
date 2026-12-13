@@ -176,6 +176,7 @@ export interface TablePanelConfig {
   actionIds?: string[];
   rowActionIds?: string[];
   menuActionIds?: string[];
+  inlineActionIds?: string[];
   selectable?: boolean;
   editable?: boolean;
   rowKey?: string[];
@@ -748,6 +749,7 @@ export interface Action {
   noun?: Noun;
   verb?: string;
   confirmTextOne?: string;
+  successText?: string;
   promptInput?: boolean;
   preview?: ActionPreview;
 }

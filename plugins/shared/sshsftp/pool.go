@@ -251,6 +251,7 @@ func (s *Session) openOnExtraConnection(ctx context.Context, tried int) (sess *s
 			return
 		}
 		extra := newPooledClient(client)
+		s.watch(extra)
 		extra.open, extra.live = 1, 1
 		s.overflow = append(s.overflow, extra)
 		release = s.releaser(extra)
@@ -352,6 +353,7 @@ func (s *Session) dialPrimary(d *dialCall, dead *pooledClient) {
 		default:
 			_ = dead.client.Close()
 			s.primary = newPooledClient(client)
+			s.watch(s.primary)
 		}
 		s.poolMu.Unlock()
 		close(d.done)
