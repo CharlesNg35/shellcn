@@ -79,6 +79,7 @@ type GrantStore interface {
 	Get(ctx context.Context, connectionID, subjectID string) (models.Grant, error)
 	ListByConnection(ctx context.Context, connectionID string) ([]models.Grant, error)
 	ListBySubject(ctx context.Context, subjectID string) ([]models.Grant, error)
+	DeleteByConnection(ctx context.Context, connectionID string) error
 }
 
 // CredentialGrantStore persists credential view-grants (no secret readback).
@@ -231,8 +232,9 @@ type AIConversationStore interface {
 	List(ctx context.Context, ownerID, connectionID string) ([]models.AIConversation, error)
 	Update(ctx context.Context, c *models.AIConversation) error
 	Delete(ctx context.Context, id string) error
-	// ListByConnection returns every user's threads on a connection.
-	ListByConnection(ctx context.Context, connectionID string) ([]models.AIConversation, error)
+	// DeleteByConnection removes every user's threads on a connection, with
+	// their messages.
+	DeleteByConnection(ctx context.Context, connectionID string) error
 }
 
 // AIMessageStore persists conversation messages in sequence.

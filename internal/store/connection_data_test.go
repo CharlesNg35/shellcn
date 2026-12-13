@@ -43,17 +43,21 @@ func TestDeleteConnectionDataEmptiesEveryConnectionScopedTable(t *testing.T) {
 	}
 	st := newGormStore(db)
 
-	tables := map[string]any{}
+	type scoped struct {
+		model  any
+		column string
+	}
+	tables := map[string]scoped{}
 	for _, m := range allModels() {
-		typ := reflect.TypeOf(m).Elem()
-		if _, ok := typ.FieldByName("ConnectionID"); !ok && typ != reflect.TypeOf(models.Connection{}) {
+		s := parseSchema(t, db, m)
+		field := connectionField(s)
+		if field == nil {
 			continue
 		}
-		table := tableName(t, db, m)
-		tables[table] = m
+		tables[s.Table] = scoped{model: m, column: field.DBName}
 		for _, conn := range []string{"gone", "kept"} {
-			if err := db.Create(seedRow(typ, conn)).Error; err != nil {
-				t.Fatalf("seed %s: %v", table, err)
+			if err := db.Create(seedRow(reflect.TypeOf(m).Elem(), field.Name, conn)).Error; err != nil {
+				t.Fatalf("seed %s: %v", s.Table, err)
 			}
 		}
 	}
@@ -63,26 +67,24 @@ func TestDeleteConnectionDataEmptiesEveryConnectionScopedTable(t *testing.T) {
 		}
 	}
 
-	conv := models.AIConversation{ID: "conv-gone", ConnectionID: "gone", OwnerID: "u"}
-	if err := db.Create(&conv).Error; err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Create(&models.AIMessage{ID: "msg-gone", ConversationID: conv.ID, Content: "my password is hunter2"}).Error; err != nil {
-		t.Fatal(err)
+	for _, conn := range []string{"gone", "kept"} {
+		conv := models.AIConversation{ID: "conv-" + conn, ConnectionID: conn, OwnerID: "u"}
+		if err := db.Create(&conv).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Create(&models.AIMessage{ID: "msg-" + conn, ConversationID: conv.ID, Content: "my password is hunter2"}).Error; err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	if err := st.DeleteConnectionData(ctx, "gone"); err != nil {
 		t.Fatal(err)
 	}
 
-	for table, m := range tables {
-		col := "connection_id"
-		if table == "connections" {
-			col = "id"
-		}
+	for table, sc := range tables {
 		var gone, kept int64
-		db.Model(m).Where(col+" = ?", "gone").Count(&gone)
-		db.Model(m).Where(col+" = ?", "kept").Count(&kept)
+		db.Model(sc.model).Where(sc.column+" = ?", "gone").Count(&gone)
+		db.Model(sc.model).Where(sc.column+" = ?", "kept").Count(&kept)
 		if kept == 0 {
 			t.Errorf("%s: the other connection's rows were deleted", table)
 		}
@@ -93,25 +95,59 @@ func TestDeleteConnectionDataEmptiesEveryConnectionScopedTable(t *testing.T) {
 			t.Errorf("%s keeps %d rows of a deleted connection: delete them in DeleteConnectionData or list the table in keptOnConnectionDelete with a reason", table, gone)
 		}
 	}
-	var messages int64
-	db.Model(&models.AIMessage{}).Where("conversation_id = ?", conv.ID).Count(&messages)
-	if messages != 0 {
-		t.Errorf("the deleted connection's AI messages survived")
+	for conv, want := range map[string]int64{"conv-gone": 0, "conv-kept": 1} {
+		var n int64
+		db.Model(&models.AIMessage{}).Where("conversation_id = ?", conv).Count(&n)
+		if n != want {
+			t.Errorf("%s has %d AI messages after the delete, want %d", conv, n, want)
+		}
 	}
 }
 
-func tableName(t *testing.T, db *gorm.DB, model any) string {
+// Detection goes by database column, not Go field name, so a field mapped
+// with `gorm:"column:connection_id"` under another name still counts.
+func TestConnectionFieldIsFoundByColumn(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open("file::memory:"), &gorm.Config{Logger: logger.Discard})
+	if err != nil {
+		t.Fatal(err)
+	}
+	type renamed struct {
+		ID     string
+		Server string `gorm:"column:connection_id"`
+	}
+	type unrelated struct {
+		ID           string
+		ConnectionTo string
+	}
+	if f := connectionField(parseSchema(t, db, &renamed{})); f == nil || f.Name != "Server" {
+		t.Fatalf("renamed column: %+v", f)
+	}
+	if f := connectionField(parseSchema(t, db, &unrelated{})); f != nil {
+		t.Fatalf("unrelated model counted as connection-scoped: %s", f.Name)
+	}
+}
+
+func parseSchema(t *testing.T, db *gorm.DB, model any) *schema.Schema {
 	t.Helper()
 	s, err := schema.Parse(model, &sync.Map{}, db.NamingStrategy)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return s.Table
+	return s
+}
+
+// connectionField is the column that ties a row to a connection: the
+// connections table's own id, or a connection_id column on any other table.
+func connectionField(s *schema.Schema) *schema.Field {
+	if s.Table == "connections" {
+		return s.LookUpField("id")
+	}
+	return s.FieldsByDBName["connection_id"]
 }
 
 // seedRow builds a row whose every string column is unique, so primary keys,
 // unique indexes and non-empty checks all hold, tied to one connection.
-func seedRow(typ reflect.Type, connectionID string) any {
+func seedRow(typ reflect.Type, connectionField, connectionID string) any {
 	v := reflect.New(typ)
 	e := v.Elem()
 	for i := range typ.NumField() {
@@ -121,10 +157,6 @@ func seedRow(typ reflect.Type, connectionID string) any {
 		}
 		f.SetString(fmt.Sprintf("%s-%s-%d", connectionID, typ.Field(i).Name, i))
 	}
-	if typ == reflect.TypeOf(models.Connection{}) {
-		e.FieldByName("ID").SetString(connectionID)
-	} else {
-		e.FieldByName("ConnectionID").SetString(connectionID)
-	}
+	e.FieldByName(connectionField).SetString(connectionID)
 	return v.Interface()
 }

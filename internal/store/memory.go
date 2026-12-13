@@ -12,6 +12,7 @@ import (
 
 // NewMemory returns a fully in-memory Store for unit tests — no DB, no gorm.
 func NewMemory() *Store {
+	messages := &memAIMessageStore{m: map[string][]models.AIMessage{}}
 	return &Store{
 		Users:                &memUserStore{users: map[string]models.User{}, hashes: map[string]string{}},
 		Connections:          &memConnectionStore{m: map[string]models.Connection{}},
@@ -29,8 +30,8 @@ func NewMemory() *Store {
 		Recordings:           &memRecordingStore{m: map[string]models.Recording{}},
 		ProtocolSettings:     &memProtocolSettingStore{m: map[string]models.ProtocolSetting{}},
 		AIProviders:          &memAIProviderStore{m: map[string]models.AIProviderConfig{}},
-		AIConversations:      &memAIConversationStore{m: map[string]models.AIConversation{}},
-		AIMessages:           &memAIMessageStore{m: map[string][]models.AIMessage{}},
+		AIConversations:      &memAIConversationStore{m: map[string]models.AIConversation{}, messages: messages},
+		AIMessages:           messages,
 		LiveStateLeases:      &memLiveStateLeaseStore{m: map[string]models.LiveStateLease{}},
 		QueryHistory:         &memQueryHistoryStore{m: map[string]models.QueryHistoryEntry{}},
 		SavedQueries:         &memSavedQueryStore{m: map[string]models.SavedQuery{}},
@@ -124,8 +125,9 @@ func (s *memLiveStateLeaseStore) DeleteExpired(_ context.Context, now time.Time)
 }
 
 type memAIConversationStore struct {
-	mu sync.RWMutex
-	m  map[string]models.AIConversation
+	mu       sync.RWMutex
+	m        map[string]models.AIConversation
+	messages *memAIMessageStore
 }
 
 func (s *memAIConversationStore) Create(_ context.Context, c *models.AIConversation) error {
@@ -148,16 +150,19 @@ func (s *memAIConversationStore) Get(_ context.Context, id string) (models.AICon
 	return c, nil
 }
 
-func (s *memAIConversationStore) ListByConnection(_ context.Context, connectionID string) ([]models.AIConversation, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	var list []models.AIConversation
-	for _, c := range s.m {
-		if c.ConnectionID == connectionID {
-			list = append(list, c)
+func (s *memAIConversationStore) DeleteByConnection(ctx context.Context, connectionID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for id, c := range s.m {
+		if c.ConnectionID != connectionID {
+			continue
 		}
+		if err := s.messages.DeleteByConversation(ctx, id); err != nil {
+			return err
+		}
+		delete(s.m, id)
 	}
-	return list, nil
+	return nil
 }
 
 func (s *memAIConversationStore) List(_ context.Context, ownerID, connectionID string) ([]models.AIConversation, error) {
@@ -700,6 +705,17 @@ func (s *memCredentialStore) Delete(_ context.Context, id string) error {
 type memGrantStore struct {
 	mu sync.RWMutex
 	m  map[string]models.Grant
+}
+
+func (s *memGrantStore) DeleteByConnection(_ context.Context, connectionID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for id, g := range s.m {
+		if g.ConnectionID == connectionID {
+			delete(s.m, id)
+		}
+	}
+	return nil
 }
 
 func (s *memGrantStore) Create(_ context.Context, g *models.Grant) error {

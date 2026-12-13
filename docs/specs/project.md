@@ -559,8 +559,8 @@ ask for integer types. Values nest at most 100 levels deep, in shell syntax and
 in Extended JSON alike, and an options argument cannot restate what the method
 sets itself (`multi`, `limit`, `pipeline`, ...). Read-only mode, confirmation and
 audit see the translated command. Read-only mode also refuses server-side
-JavaScript (`$where`, `$function`, `$accumulator`, at any depth), in the console
-and in the Documents filter alike. A `find` without `.limit()` returns 50
+JavaScript (`$where`, `$function`, `$accumulator`, at any depth), in the console,
+in the Documents filter and in document reads alike. A `find` without `.limit()` returns 50
 documents.
 
 *Query history and saved queries.* The core keeps each user's query-editor

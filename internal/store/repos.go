@@ -272,6 +272,10 @@ func (s *gormGrantStore) Create(ctx context.Context, g *models.Grant) error {
 	return s.db.WithContext(ctx).Create(g).Error
 }
 
+func (s *gormGrantStore) DeleteByConnection(ctx context.Context, connectionID string) error {
+	return s.db.WithContext(ctx).Delete(&models.Grant{}, "connection_id = ?", connectionID).Error
+}
+
 func (s *gormGrantStore) Delete(ctx context.Context, id string) error {
 	return s.db.WithContext(ctx).Delete(&models.Grant{}, "id = ?", id).Error
 }
@@ -777,12 +781,14 @@ func (s *gormAIConversationStore) Update(ctx context.Context, c *models.AIConver
 	return rowsOrNotFound(res)
 }
 
-func (s *gormAIConversationStore) ListByConnection(ctx context.Context, connectionID string) ([]models.AIConversation, error) {
-	var list []models.AIConversation
-	if err := s.db.WithContext(ctx).Where("connection_id = ?", connectionID).Find(&list).Error; err != nil {
-		return nil, err
-	}
-	return list, nil
+func (s *gormAIConversationStore) DeleteByConnection(ctx context.Context, connectionID string) error {
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		threads := tx.Model(&models.AIConversation{}).Select("id").Where("connection_id = ?", connectionID)
+		if err := tx.Where("conversation_id IN (?)", threads).Delete(&models.AIMessage{}).Error; err != nil {
+			return err
+		}
+		return tx.Where("connection_id = ?", connectionID).Delete(&models.AIConversation{}).Error
+	})
 }
 
 func (s *gormAIConversationStore) Delete(ctx context.Context, id string) error {

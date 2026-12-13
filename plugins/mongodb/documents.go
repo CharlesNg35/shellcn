@@ -62,6 +62,9 @@ func listDocuments(rc *plugin.RequestContext) (any, error) {
 			return nil, err
 		}
 		query = afterIDFilter(filter, after)
+		if err := readOnlyQuery(s, query); err != nil {
+			return nil, err
+		}
 	} else {
 		if offset, err = offsetCursor(req.Cursor); err != nil {
 			return nil, err
@@ -179,6 +182,9 @@ func readDocument(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := readOnlyQuery(s, filter); err != nil {
+		return nil, err
+	}
 	ctx, cancel := commandContext(rc.Ctx, s)
 	defer cancel()
 	var doc bson.D
@@ -197,6 +203,9 @@ func readDocumentSource(rc *plugin.RequestContext) (any, error) {
 	}
 	s, err := mongoSession(rc)
 	if err != nil {
+		return nil, err
+	}
+	if err := readOnlyQuery(s, filter); err != nil {
 		return nil, err
 	}
 	ctx, cancel := commandContext(rc.Ctx, s)
