@@ -126,9 +126,7 @@ function mountKVWithConfirm(props: InstanceType<typeof KVPanel>["$props"]) {
 function selectedKVKey(w: ReturnType<typeof mount>): string | undefined {
   return (
     w.findComponent({ name: "DataTable" }).props("selection") as
-      | { key?: string }
-      | null
-      | undefined
+      { key?: string } | null | undefined
   )?.key;
 }
 

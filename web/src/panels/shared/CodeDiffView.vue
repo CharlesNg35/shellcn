@@ -126,13 +126,11 @@ onUnmounted(() => {
     >
       <pre
         class="m-0 overflow-auto bg-surface-0 p-4 font-mono leading-relaxed whitespace-pre-wrap text-surface-700 dark:bg-surface-950 dark:text-surface-200"
-        >{{ effectiveMode === DiffMode.Unified ? modified : original }}</pre
-      >
+        >{{ effectiveMode === DiffMode.Unified ? modified : original }}</pre>
       <pre
         v-if="effectiveMode !== DiffMode.Unified"
         class="m-0 overflow-auto border-l border-surface-200 bg-surface-0 p-4 font-mono leading-relaxed whitespace-pre-wrap text-surface-700 dark:border-surface-800 dark:bg-surface-950 dark:text-surface-200"
-        >{{ modified }}</pre
-      >
+        >{{ modified }}</pre>
     </div>
     <div
       v-show="!loading && !useFallback"

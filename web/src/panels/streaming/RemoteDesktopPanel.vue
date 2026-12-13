@@ -109,12 +109,10 @@ const recorder = useDesktopRecorder(props.connectionId, streamRef);
 useRecordingFeedback(recorder.recording, recorder.failed, recorder.truncatedAt);
 
 function findCanvas():
-  | (HTMLCanvasElement & { captureStream(): MediaStream })
-  | null {
+  (HTMLCanvasElement & { captureStream(): MediaStream }) | null {
   return (
     (container.value?.querySelector("canvas") as
-      | (HTMLCanvasElement & { captureStream(): MediaStream })
-      | null) ?? null
+      (HTMLCanvasElement & { captureStream(): MediaStream }) | null) ?? null
   );
 }
 

@@ -165,12 +165,12 @@ function onEnd(event: unknown): void {
             :data-folder-row-id="item.id"
           >
             <button
-              type="button"
-              class="relative flex h-9 w-9 items-center justify-center rounded-full transition-colors hover:bg-surface-100 dark:hover:bg-surface-800"
-              :class="folderIconClass(item)"
               v-tooltip.right="
                 `${item.name} · ${totalConnections(item)} connections`
               "
+              type="button"
+              class="relative flex h-9 w-9 items-center justify-center rounded-full transition-colors hover:bg-surface-100 dark:hover:bg-surface-800"
+              :class="folderIconClass(item)"
               :aria-label="`Open folder ${item.name}`"
               @click="emit('reveal-folder', item.id)"
             >

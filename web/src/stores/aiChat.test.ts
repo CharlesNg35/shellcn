@@ -15,11 +15,9 @@ const messages = vi.fn();
 const renameConversation = vi.fn();
 const deleteConversation = vi.fn();
 const turnControl = vi.fn();
-const global = vi.fn(
-  async (): Promise<AiGlobalStatus> => ({
-    configured: false,
-  }),
-);
+const global = vi.fn(async (): Promise<AiGlobalStatus> => ({
+  configured: false,
+}));
 const listProviders = vi.fn(async () => [] as unknown[]);
 
 interface StreamCall {

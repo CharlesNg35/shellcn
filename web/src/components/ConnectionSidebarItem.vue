@@ -105,6 +105,7 @@ function shareTitle(c: ConnectionSummary): string {
   >
     <button
       v-if="collapsed"
+      v-tooltip.right="connection.name"
       type="button"
       class="relative flex h-9 w-9 items-center justify-center rounded-full text-surface-500 transition-colors"
       :class="[
@@ -115,7 +116,6 @@ function shareTitle(c: ConnectionSummary): string {
         active &&
           'bg-primary-50 text-primary-700 ring-1 ring-primary-200/70 dark:bg-primary-950/40 dark:text-primary-200 dark:ring-primary-900/60',
       ]"
-      v-tooltip.right="connection.name"
       :aria-label="`Open ${connection.name}`"
       :aria-describedby="statusId"
       :aria-current="active ? 'page' : undefined"

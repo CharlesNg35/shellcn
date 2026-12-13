@@ -24,8 +24,7 @@ function connectBtn(w: ReturnType<typeof mount>) {
 }
 function connectDisabled(w: ReturnType<typeof mount>): boolean {
   const el = connectBtn(w)?.find("button").element as
-    | HTMLButtonElement
-    | undefined;
+    HTMLButtonElement | undefined;
   return el?.disabled ?? false;
 }
 

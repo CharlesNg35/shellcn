@@ -103,8 +103,9 @@ function deliver(kind: "clipboard" | "typed"): void {
       <pre
         class="max-h-28 overflow-auto rounded-md bg-surface-100 p-2 text-xs break-all whitespace-pre-wrap dark:bg-surface-800"
         data-testid="remote-clipboard"
-        >{{ props.remoteText || "Nothing copied on the remote side yet." }}</pre
-      >
+        >{{
+          props.remoteText || "Nothing copied on the remote side yet."
+        }}</pre>
       <div class="mt-1 flex items-start justify-between gap-3">
         <label :for="autoSyncId" class="text-surface-700 dark:text-surface-200">
           Sync clipboard automatically

@@ -1,9 +1,5 @@
 export type TaskPhase =
-  | "running"
-  | "succeeded"
-  | "failed"
-  | "cancelled"
-  | "ended";
+  "running" | "succeeded" | "failed" | "cancelled" | "ended";
 
 export interface TaskFrame {
   status?: string;

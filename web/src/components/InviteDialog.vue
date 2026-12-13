@@ -130,8 +130,7 @@ onUnmounted(clearCopiedTimer);
     <div v-else class="flex min-w-0 flex-col gap-3">
       <p class="text-sm text-surface-600 dark:text-surface-300">
         Invitation created for
-        <span class="font-medium">{{ result.invitation.email }}</span
-        >.
+        <span class="font-medium">{{ result.invitation.email }}</span>.
         <span v-if="result.emailSent">An email has been sent.</span>
         <span v-else>Email is not configured. Share this link:</span>
       </p>

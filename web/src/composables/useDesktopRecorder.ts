@@ -44,8 +44,7 @@ function startCursorCompositor(
 
   const stream = composite.captureStream(0); // manual frames via requestFrame
   const track = (stream.getVideoTracks?.()[0] ?? stream.getTracks()[0]) as
-    | (MediaStreamTrack & { requestFrame?: () => void })
-    | undefined;
+    (MediaStreamTrack & { requestFrame?: () => void }) | undefined;
 
   let pointerX = (source.width || 0) / 2;
   let pointerY = (source.height || 0) / 2;

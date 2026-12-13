@@ -67,8 +67,7 @@ async function copy(): Promise<void> {
         <pre
           v-if="statement"
           class="mt-2 max-h-24 overflow-auto rounded bg-white/70 p-2 font-mono text-[11px] whitespace-pre-wrap text-surface-700 dark:bg-surface-950/60 dark:text-surface-300"
-          >{{ statement }}</pre
-        >
+          >{{ statement }}</pre>
         <div class="mt-2 flex flex-wrap gap-2">
           <Button
             v-if="located"

@@ -14,11 +14,7 @@ function conversationPath(connectionId: string, cid: string): string {
 }
 
 export type AiProviderKind =
-  | "openai"
-  | "openrouter"
-  | "anthropic"
-  | "google"
-  | "openai_compatible";
+  "openai" | "openrouter" | "anthropic" | "google" | "openai_compatible";
 
 export interface AiProviderSummary {
   id: string;

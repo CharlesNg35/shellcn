@@ -6,12 +6,7 @@ import type { FileEntry } from "@/types/projection";
 import { naturalCompare } from "@/lib/naturalCompare";
 
 export type ViewerKind =
-  | "code"
-  | "image"
-  | "pdf"
-  | "audio"
-  | "video"
-  | "download";
+  "code" | "image" | "pdf" | "audio" | "video" | "download";
 
 const EXT: Record<string, ViewerKind> = {};
 const add = (kind: ViewerKind, exts: string[]) =>

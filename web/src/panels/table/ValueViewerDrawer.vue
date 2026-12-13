@@ -161,8 +161,7 @@ async function copy(): Promise<void> {
         <TabPanel value="text">
           <pre
             class="rounded-md bg-surface-50 p-3 font-mono text-xs leading-relaxed wrap-break-word whitespace-pre-wrap text-surface-800 dark:bg-surface-900 dark:text-surface-100"
-            >{{ rawText }}</pre
-          >
+            >{{ rawText }}</pre>
         </TabPanel>
       </TabPanels>
     </Tabs>
@@ -176,8 +175,7 @@ async function copy(): Promise<void> {
       <pre
         class="font-mono text-sm leading-relaxed wrap-break-word whitespace-pre-wrap text-surface-800 dark:text-surface-100"
         data-test="value-viewer-text"
-        >{{ rawText || text }}</pre
-      >
+        >{{ rawText || text }}</pre>
     </div>
   </Drawer>
 </template>
