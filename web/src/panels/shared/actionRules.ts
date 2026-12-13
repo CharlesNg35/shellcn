@@ -6,6 +6,17 @@ import {
 } from "@/types/projection";
 import { isVisible, resolveField } from "../form/condition";
 
+// actionsByIds picks the declared actions a resource lists by id, in order,
+// skipping ids the manifest does not declare.
+export function actionsByIds(
+  actions: readonly Action[] | undefined,
+  ids: readonly string[],
+): Action[] {
+  return ids
+    .map((id) => actions?.find((a) => a.id === id))
+    .filter((a): a is Action => Boolean(a));
+}
+
 // recordMatches evaluates an action rule against a row. A rule over a field the
 // row does not carry is treated as satisfied, so partial rows (e.g. tree nodes)
 // keep their actions; empty/notEmpty still see the missing value.

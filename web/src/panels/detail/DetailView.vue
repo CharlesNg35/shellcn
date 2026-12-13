@@ -20,6 +20,7 @@ import { resolvedPanelConfig, resolvedPanelType } from "../core/variants";
 import ActionBar from "../shared/ActionBar.vue";
 import StatusBadge from "../shared/StatusBadge.vue";
 import { isEmptyValue } from "../shared/severity";
+import { actionsByIds } from "../shared/actionRules";
 import { isVisible } from "../form/condition";
 import { provideCloseScope } from "../core/closeGuard";
 import { reportHeldState } from "../core/heldState";
@@ -150,9 +151,7 @@ const currentConfig = computed(() =>
 );
 
 const headerActions = computed(() =>
-  (props.detailActionIds ?? [])
-    .map((id) => props.actions.find((a) => a.id === id))
-    .filter((a): a is Action => Boolean(a)),
+  actionsByIds(props.actions, props.detailActionIds ?? []),
 );
 
 const actionSuccess = useActionSuccess({

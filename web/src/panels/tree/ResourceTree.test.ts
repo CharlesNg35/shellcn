@@ -350,6 +350,50 @@ describe("ResourceTree", () => {
       /Tables\s*12/,
     );
   });
+
+  it("opens a node menu on right-click and from Shift+F10 on the focused item", async () => {
+    installFetch(() => ({
+      body: {
+        items: [
+          {
+            key: "pod:web",
+            label: "web",
+            ref: { kind: "pod", uid: "u1", name: "web" },
+            data: { phase: "Running" },
+          },
+        ],
+      },
+    }));
+    const w = mount(ResourceTree, {
+      props: { connectionId: "c1", groups },
+      global: { stubs: { AppIcon: true } },
+      attachTo: document.body,
+    });
+    await flushPromises();
+
+    const label = w.get('[data-node-key="pod:web"]');
+    await label.trigger("contextmenu");
+    const [target, at] = w.emitted("node-menu")![0] as [
+      { key: string; row?: { ref?: { uid: string } }; qualifier: string },
+      unknown,
+    ];
+    expect(target.key).toBe("pod:web");
+    expect(target.row?.ref?.uid).toBe("u1");
+    expect(target.qualifier).toBe("Workloads");
+    expect(at).toBeInstanceOf(MouseEvent);
+
+    const item = label.element.closest('[role="treeitem"]') as HTMLElement;
+    item.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "F10",
+        shiftKey: true,
+        bubbles: true,
+      }),
+    );
+    expect(w.emitted("node-menu")).toHaveLength(2);
+    expect(w.emitted("node-menu")![1]![1]).toBe(item);
+    w.unmount();
+  });
 });
 
 describe("ResourceTree name", () => {

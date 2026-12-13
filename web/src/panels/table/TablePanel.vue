@@ -130,6 +130,7 @@ import SkeletonList from "@/components/SkeletonList.vue";
 import ActionBar from "../shared/ActionBar.vue";
 import ResourceContextMenu from "../shared/ResourceContextMenu.vue";
 import { useResourceContextMenu } from "../shared/useResourceContextMenu";
+import { actionsByIds } from "../shared/actionRules";
 import { badgeClassFor } from "../shared/severity";
 import PanelError from "../shared/PanelError.vue";
 import FormField from "../form/FormField.vue";
@@ -1458,9 +1459,7 @@ const detailTitle = computed(() =>
 );
 
 function resolveActions(ids: string[]): Action[] {
-  return ids
-    .map((id) => props.actions?.find((a) => a.id === id))
-    .filter((a): a is Action => Boolean(a));
+  return actionsByIds(props.actions, ids);
 }
 
 async function onActionDone(

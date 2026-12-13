@@ -3,9 +3,11 @@ import { ROW_REF } from "@/types/projection";
 import { rowRef, withRowRef } from "@/types/projection";
 import {
   computed,
+  nextTick,
   onBeforeUnmount,
   ref,
   useId,
+  useTemplateRef,
   watch as vueWatch,
   watchEffect,
 } from "vue";
@@ -27,6 +29,8 @@ import SkeletonList from "@/components/SkeletonList.vue";
 import Button from "primevue/button";
 import { useMediaQuery } from "@vueuse/core";
 import WorkbenchTabStrip from "./WorkbenchTabStrip.vue";
+import ResourceContextMenu from "../shared/ResourceContextMenu.vue";
+import { useTreeNodeMenu, type TreeMenuTarget } from "./useTreeNodeMenu";
 import { refSubtitle, viewForGroup } from "./treeNavigation";
 import { useTabHost } from "@/composables/useTabHost";
 import { lookupDetailRow, refetchDetailRow } from "./detailRowRefresh";
@@ -499,6 +503,39 @@ function closeOverlay(): void {
   if (narrow.value) treeOverlay.value = false;
 }
 
+function openTarget(t: TreeMenuTarget): void {
+  if (t.row) openDetail(t.row, t.qualifier, t.parentParams);
+  else if (t.groupKey) onSelectGroup(t.groupKey);
+  else if (t.resourceKind) onSelectList(t.resourceKind, t.listParams);
+  closeOverlay();
+}
+
+const resourceTree =
+  useTemplateRef<InstanceType<typeof ResourceTree>>("resourceTree");
+const nodeMenuHost =
+  useTemplateRef<InstanceType<typeof ResourceContextMenu>>("nodeMenuHost");
+const nodeMenu = useTreeNodeMenu({
+  connectionId: () => props.connectionId,
+  actions: () => props.actions,
+  resource: (kind) => resourceByKind.value.get(kind),
+  open: openTarget,
+  openPinned: (t) => {
+    openTarget(t);
+    const id = view.value.activeViewId;
+    if (id) ws.pinView(props.connectionId, id);
+  },
+  refresh: (t) => void resourceTree.value?.refreshNode(t.key),
+  onDone: refreshTree,
+});
+
+function onNodeMenu(t: TreeMenuTarget, at: MouseEvent | HTMLElement): void {
+  nodeMenu.target.value = t;
+  void nextTick(() => {
+    if (at instanceof HTMLElement) nodeMenuHost.value?.openAt(at);
+    else nodeMenuHost.value?.showAt(at);
+  });
+}
+
 const SIDEBAR_MAX_RATIO = 0.6;
 
 let sidebarStartX = 0;
@@ -608,6 +645,7 @@ onBeforeUnmount(() => {
         :class="{ 'border-r-0': layout.treeSidebarWidth === 0 }"
       >
         <ResourceTree
+          ref="resourceTree"
           :refresh-key="treeRefreshKey"
           :connection-id="connectionId"
           :connection-name="connectionName"
@@ -617,6 +655,7 @@ onBeforeUnmount(() => {
           @select-group="(k) => (onSelectGroup(k), closeOverlay())"
           @select-node="(r, q, p) => (openDetail(r, q, p), closeOverlay())"
           @select-list="(k, p) => (onSelectList(k, p), closeOverlay())"
+          @node-menu="onNodeMenu"
         />
       </div>
       <div
@@ -748,5 +787,11 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </div>
+    <ResourceContextMenu
+      ref="nodeMenuHost"
+      :connection-id="connectionId"
+      :menu="nodeMenu.menu"
+      :model="nodeMenu.model.value"
+    />
   </div>
 </template>

@@ -734,3 +734,38 @@ test("a palette action runs once and never replays when the workspace comes back
   await expect(shellDialog).toHaveCount(0);
   await snapCurrent(page, "palette-action-not-replayed");
 });
+
+test("a tree node opens its own menu from the mouse and the keyboard", async ({
+  page,
+  connectLive,
+}) => {
+  await connectLive("postgresql");
+  await expandTree(page, ["Databases", "shop", "public"]);
+  const node = main(page)
+    .getByRole("treeitem", { name: "customers", exact: true })
+    .first();
+  await node.getByText("customers", { exact: true }).first().click({
+    button: "right",
+  });
+  const menu = page.locator('[data-test="grid-context-menu"]');
+  await expect(
+    menu.getByRole("menuitem", { name: "Open", exact: true }),
+  ).toBeVisible();
+  await snapCurrent(page, "tree-node-menu");
+  await menu.getByRole("menuitem", { name: "Open in a new tab" }).click();
+  const tabs = main(page).getByRole("group", { name: "Open views" });
+  const opened = tabs.locator('[data-active-tab="true"]');
+  await expect(opened).toContainText("customers");
+  await expect(opened).not.toHaveAttribute("data-preview-tab", "true");
+
+  const shop = main(page)
+    .getByRole("treeitem", { name: "shop", exact: true })
+    .first();
+  await shop.focus();
+  await page.keyboard.press("Shift+F10");
+  const popup = page.locator('[data-test="grid-row-menu"]');
+  await expect(popup.getByRole("menuitem", { name: "Refresh" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(popup).toBeHidden();
+  await expect(shop).toBeFocused();
+});
