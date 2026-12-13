@@ -42,6 +42,8 @@ export interface GridContext {
   display: (row: Row, col: ColumnSpec) => string;
   // The text a cell shows at its current width (middle-truncated if asked).
   fitText: (row: Row, col: ColumnSpec) => string;
+  // What the search and column filters match in a column's cells, if any.
+  matchFor: (key: string) => RegExp | null;
   iconCell: (row: Row, col: ColumnSpec) => Icon | null;
   linkRef: (row: Row, col: ColumnSpec) => ResourceIdentity | null;
   openLink: (ref: ResourceIdentity) => void;

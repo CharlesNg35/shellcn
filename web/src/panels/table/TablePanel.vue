@@ -30,6 +30,7 @@ import Menu from "primevue/menu";
 import type { MenuItem } from "primevue/menuitem";
 import { useToast } from "primevue/usetoast";
 import { headerMenuItems } from "./columns/headerMenu";
+import { cellMatcher } from "./cells/cellMatch";
 import { inlineActionPx, useColumnBindings } from "./columns/useColumnBindings";
 import { copyMenuItems, filterMenuItems } from "./selection/rowMenuItems";
 import { useRowFlash } from "./live/useRowFlash";
@@ -1170,6 +1171,7 @@ provideGrid({
   cellClass,
   display,
   fitText,
+  matchFor: (key) => cellMatch.value(key),
   iconCell,
   linkRef,
   openLink,
@@ -1317,6 +1319,8 @@ function sortOf(field: string): SortKey | undefined {
   return sort.value.find((s) => s.field === field);
 }
 
+// Marks in the cells where the search and column filters match.
+const cellMatch = computed(() => cellMatcher(filterText.value, where.value));
 const filterByField = computed(
   () => new Map(where.value.map((f) => [f.field, f])),
 );
