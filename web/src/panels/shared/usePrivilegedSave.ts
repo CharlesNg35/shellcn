@@ -79,6 +79,8 @@ export function usePrivilegedSave(
         },
         view: {
           header: name ? `${label} ${name}` : label,
+          button: label,
+          countHelp: "",
           message: name ? `${label} your changes to ${name}?` : "",
           phrase: name || label,
           targets: [],
