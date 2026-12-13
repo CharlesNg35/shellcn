@@ -192,6 +192,9 @@ test("postgresql activity: cancel and terminate reach the server", async ({
   await main(page).getByRole("button", { name: "Terminate session" }).click();
   const dialog = page.getByRole("dialog", { name: "Terminate session" });
   await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText(
+    "The backend is killed, its open transaction is rolled back and the client is disconnected.",
+  );
   await page.screenshot({
     path: `${live.root}/tmp/screens/plugin-depth/pg-terminate-confirm.png`,
   });
@@ -345,6 +348,7 @@ test("postgresql activity: a bulk terminate runs every target and reports each f
     name: "Terminate 3 sessions: 2 of 3 succeeded",
   });
   await expect(details).toBeVisible();
+  await expect(details.getByRole("columnheader").first()).toHaveText("Session");
   const failed = details.getByRole("row").filter({ hasText: goneId });
   await expect(failed).toContainText("Not found");
   await expect(failed).toContainText(

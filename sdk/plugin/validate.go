@@ -282,6 +282,9 @@ func validateActions(m Manifest, routes map[string]Route, tabs map[string]bool, 
 		if a.Verb != "" && a.Noun == nil {
 			add("action %q verb needs a noun", a.ID)
 		}
+		if a.ConfirmTextOne != "" && (a.Noun == nil || a.ConfirmText == "") {
+			add("action %q confirmTextOne needs a noun and a confirmText", a.ID)
+		}
 		if a.RouteID == "" {
 			add("action %q is missing a RouteID", a.ID)
 		} else if _, ok := routes[a.RouteID]; !ok {

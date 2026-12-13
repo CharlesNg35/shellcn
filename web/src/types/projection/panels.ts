@@ -675,6 +675,7 @@ export interface Action {
   bulk?: boolean;
   noun?: Noun;
   verb?: string;
+  confirmTextOne?: string;
 }
 
 export interface Noun {

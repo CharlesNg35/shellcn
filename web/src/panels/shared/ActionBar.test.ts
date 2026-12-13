@@ -1039,6 +1039,11 @@ describe("ActionBar", () => {
     expect(dialog.querySelectorAll("tbody svg, tbody [data-icon]").length).toBe(
       5,
     );
+    expect(
+      [...dialog.querySelectorAll("thead th")].map((th) =>
+        th.textContent?.trim(),
+      )[0],
+    ).toBe("Row");
     const rows = [...dialog.querySelectorAll("tbody tr")].map((r) =>
       [...r.querySelectorAll("td")].map((c) => c.textContent?.trim()).join(" "),
     );

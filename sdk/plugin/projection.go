@@ -44,6 +44,7 @@ type ProjectedAction struct {
 	Bulk            bool              `json:"bulk,omitempty"`
 	Noun            *Noun             `json:"noun,omitempty"`
 	Verb            string            `json:"verb,omitempty"`
+	ConfirmTextOne  string            `json:"confirmTextOne,omitempty"`
 }
 
 // ProjectedRecording tells the browser which recording options a plugin offers
@@ -154,6 +155,7 @@ func BuildProjection(m Manifest, routes map[string]Route) Projection {
 				Bulk:            a.Bulk,
 				Noun:            a.Noun,
 				Verb:            a.Verb,
+				ConfirmTextOne:  a.ConfirmTextOne,
 			}
 			if rt, ok := routes[a.RouteID]; ok {
 				pa.Method = rt.Method

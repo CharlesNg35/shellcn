@@ -93,6 +93,16 @@ describe("action targets", () => {
     expect(confirmMessage(named, [session(7, "a")])).toBe(
       "Terminate session 7 (a)? Clients are disconnected.",
     );
+    const singular: Action = {
+      ...named,
+      confirmTextOne: "The client is disconnected.",
+    };
+    expect(confirmMessage(singular, [session(7, "a")])).toBe(
+      "Terminate session 7 (a)? The client is disconnected.",
+    );
+    expect(confirmMessage(singular, two)).toBe(
+      "Terminate 2 sessions? Clients are disconnected.",
+    );
     const cancel: Action = {
       ...named,
       label: "Cancel query",

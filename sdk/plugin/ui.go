@@ -922,6 +922,9 @@ type Action struct {
 	// Verb is the label's verb phrase when the label is not "<verb> <noun>",
 	// e.g. "Cancel the queries of" for "Cancel query" on sessions.
 	Verb string `json:"verb,omitempty"`
+	// ConfirmTextOne is the consequence for a single target when ConfirmText
+	// reads in the plural ("The backend is killed." vs "Backends are killed.").
+	ConfirmTextOne string `json:"confirmTextOne,omitempty"`
 }
 
 // Noun is a thing's singular and plural form, chosen by count.

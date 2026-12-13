@@ -101,6 +101,7 @@ func clientActions() []plugin.Action {
 		ID: "redis.client.kill", Label: "Kill connection", Icon: icon("unplug"), RouteID: "redis.client.kill",
 		Params: map[string]string{"id": "${record.id}"}, Target: "client ${record.id} (${record.addr})", ConfirmPhrase: "${record.id}",
 		Confirm: true, ConfirmText: "Their blocking calls and subscriptions end, and clients that reconnect come back with a new id.",
-		Bulk: true, Noun: &plugin.Noun{One: "client connection", Other: "client connections"}, Verb: "Close",
+		ConfirmTextOne: "Its blocking calls and subscriptions end, and a client that reconnects comes back with a new id.",
+		Bulk:           true, Noun: &plugin.Noun{One: "client connection", Other: "client connections"}, Verb: "Close",
 	}}
 }

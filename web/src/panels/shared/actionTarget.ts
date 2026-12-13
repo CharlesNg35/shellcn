@@ -227,7 +227,7 @@ export function confirmMessage(
   if (action.noun) {
     const consequence =
       targets.length === 1 && targets[0]
-        ? fill(action.confirmText, targets[0], ctx)
+        ? fill(action.confirmTextOne ?? action.confirmText, targets[0], ctx)
         : action.confirmText?.includes("${")
           ? ""
           : (action.confirmText ?? "");

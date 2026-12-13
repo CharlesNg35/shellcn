@@ -299,8 +299,9 @@ Design points the code must honor:
   chosen by `Intl.PluralRules`) and, when its label is not "<verb> <noun>", a
   `Verb`; the dialog then asks the question ("Terminate 3 sessions?", button
   "Terminate 3 sessions") and `ConfirmText` states only the consequence, so one
-  text reads for one target and many. Results report "n of m succeeded"; the
-  details dialog marks each target with an icon, its error kind (from the HTTP
+  text reads for one target and many; a consequence that reads in the plural
+  adds `ConfirmTextOne` for a single target. Results report "n of m succeeded"; the
+  details dialog, headed by the noun, marks each target with an icon, its error kind (from the HTTP
   status) and the server's sentence.
 - **Connection header** keeps the title readable: when showing the header
   actions' labels would squeeze the title, they fold to icons (label kept as

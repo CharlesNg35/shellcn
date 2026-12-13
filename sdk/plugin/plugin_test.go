@@ -261,6 +261,9 @@ func TestValidateRejectsBadManifests(t *testing.T) {
 		{"action noun without a plural", "action \"a\" noun needs both its one and other forms", func(m *plugin.Manifest, _ *[]plugin.Route) {
 			m.Actions = []plugin.Action{{ID: "a", Label: "A", RouteID: "x.list", Noun: &plugin.Noun{One: "session"}}}
 		}},
+		{"action singular consequence without a noun", "action \"a\" confirmTextOne needs a noun and a confirmText", func(m *plugin.Manifest, _ *[]plugin.Route) {
+			m.Actions = []plugin.Action{{ID: "a", Label: "A", RouteID: "x.list", ConfirmText: "Rows go.", ConfirmTextOne: "The row goes."}}
+		}},
 		{"action verb without a noun", "action \"a\" verb needs a noun", func(m *plugin.Manifest, _ *[]plugin.Route) {
 			m.Actions = []plugin.Action{{ID: "a", Label: "A", RouteID: "x.list", Verb: "Cancel"}}
 		}},

@@ -17,6 +17,10 @@ function close(): void {
 const failed = computed(
   () => result.value?.outcomes.filter((o) => o.error).length ?? 0,
 );
+const targetHeader = computed(() => {
+  const one = result.value?.noun.one ?? "item";
+  return one[0].toUpperCase() + one.slice(1);
+});
 const total = computed(() => result.value?.outcomes.length ?? 0);
 // Failures first, so the rows that need attention are on top.
 const rows = computed(() =>
@@ -48,7 +52,7 @@ const rows = computed(() =>
         size="small"
         aria-label="Results per item"
       >
-        <Column header="Item">
+        <Column :header="targetHeader">
           <template #body="{ data }">
             <span class="font-mono text-xs">{{
               (data as BulkTargetOutcome).name
