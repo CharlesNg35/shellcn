@@ -1104,63 +1104,63 @@
   {
     "plugin": "kubernetes",
     "id": "kubernetes.create.pod",
-    "label": "Create Pods",
+    "label": "Create Pod",
     "open": "dialog",
     "panel": "code_editor"
   },
   {
     "plugin": "kubernetes",
     "id": "kubernetes.create.deployment",
-    "label": "Create Deployments",
+    "label": "Create Deployment",
     "open": "dialog",
     "panel": "code_editor"
   },
   {
     "plugin": "kubernetes",
     "id": "kubernetes.create.statefulset",
-    "label": "Create StatefulSets",
+    "label": "Create StatefulSet",
     "open": "dialog",
     "panel": "code_editor"
   },
   {
     "plugin": "kubernetes",
     "id": "kubernetes.create.daemonset",
-    "label": "Create DaemonSets",
+    "label": "Create DaemonSet",
     "open": "dialog",
     "panel": "code_editor"
   },
   {
     "plugin": "kubernetes",
     "id": "kubernetes.create.replicaset",
-    "label": "Create ReplicaSets",
+    "label": "Create ReplicaSet",
     "open": "dialog",
     "panel": "code_editor"
   },
   {
     "plugin": "kubernetes",
     "id": "kubernetes.create.job",
-    "label": "Create Jobs",
+    "label": "Create Job",
     "open": "dialog",
     "panel": "code_editor"
   },
   {
     "plugin": "kubernetes",
     "id": "kubernetes.create.cronjob",
-    "label": "Create CronJobs",
+    "label": "Create CronJob",
     "open": "dialog",
     "panel": "code_editor"
   },
   {
     "plugin": "kubernetes",
     "id": "kubernetes.create.replicationcontroller",
-    "label": "Create Replication Controllers",
+    "label": "Create Replication Controller",
     "open": "dialog",
     "panel": "code_editor"
   },
   {
     "plugin": "kubernetes",
     "id": "kubernetes.create.service",
-    "label": "Create Services",
+    "label": "Create Service",
     "open": "dialog",
     "panel": "code_editor"
   },
@@ -1174,203 +1174,203 @@
   {
     "plugin": "kubernetes",
     "id": "kubernetes.create.endpointslice",
-    "label": "Create Endpoint Slices",
+    "label": "Create Endpoint Slice",
     "open": "dialog",
     "panel": "code_editor"
   },
   {
     "plugin": "kubernetes",
     "id": "kubernetes.create.ingressclass",
-    "label": "Create Ingress Classes",
+    "label": "Create Ingress Class",
     "open": "dialog",
     "panel": "code_editor"
   },
   {
     "plugin": "kubernetes",
     "id": "kubernetes.create.ingress",
-    "label": "Create Ingresses",
+    "label": "Create Ingress",
     "open": "dialog",
     "panel": "code_editor"
   },
   {
     "plugin": "kubernetes",
     "id": "kubernetes.create.networkpolicy",
-    "label": "Create Network Policies",
+    "label": "Create Network Policy",
     "open": "dialog",
     "panel": "code_editor"
   },
   {
     "plugin": "kubernetes",
     "id": "kubernetes.create.persistentvolumeclaim",
-    "label": "Create Persistent Volume Claims",
+    "label": "Create Persistent Volume Claim",
     "open": "dialog",
     "panel": "code_editor"
   },
   {
     "plugin": "kubernetes",
     "id": "kubernetes.create.persistentvolume",
-    "label": "Create Persistent Volumes",
+    "label": "Create Persistent Volume",
     "open": "dialog",
     "panel": "code_editor"
   },
   {
     "plugin": "kubernetes",
     "id": "kubernetes.create.storageclass",
-    "label": "Create Storage Classes",
+    "label": "Create Storage Class",
     "open": "dialog",
     "panel": "code_editor"
   },
   {
     "plugin": "kubernetes",
     "id": "kubernetes.create.configmap",
-    "label": "Create Config Maps",
+    "label": "Create Config Map",
     "open": "dialog",
     "panel": "code_editor"
   },
   {
     "plugin": "kubernetes",
     "id": "kubernetes.create.secret",
-    "label": "Create Secrets",
+    "label": "Create Secret",
     "open": "dialog",
     "panel": "code_editor"
   },
   {
     "plugin": "kubernetes",
     "id": "kubernetes.create.resourcequota",
-    "label": "Create Resource Quotas",
+    "label": "Create Resource Quota",
     "open": "dialog",
     "panel": "code_editor"
   },
   {
     "plugin": "kubernetes",
     "id": "kubernetes.create.limitrange",
-    "label": "Create Limit Ranges",
+    "label": "Create Limit Range",
     "open": "dialog",
     "panel": "code_editor"
   },
   {
     "plugin": "kubernetes",
     "id": "kubernetes.create.horizontalpodautoscaler",
-    "label": "Create Horizontal Pod Autoscalers",
+    "label": "Create Horizontal Pod Autoscaler",
     "open": "dialog",
     "panel": "code_editor"
   },
   {
     "plugin": "kubernetes",
     "id": "kubernetes.create.poddisruptionbudget",
-    "label": "Create Pod Disruption Budgets",
+    "label": "Create Pod Disruption Budget",
     "open": "dialog",
     "panel": "code_editor"
   },
   {
     "plugin": "kubernetes",
     "id": "kubernetes.create.priorityclass",
-    "label": "Create Priority Classes",
+    "label": "Create Priority Class",
     "open": "dialog",
     "panel": "code_editor"
   },
   {
     "plugin": "kubernetes",
     "id": "kubernetes.create.runtimeclass",
-    "label": "Create Runtime Classes",
+    "label": "Create Runtime Class",
     "open": "dialog",
     "panel": "code_editor"
   },
   {
     "plugin": "kubernetes",
     "id": "kubernetes.create.lease",
-    "label": "Create Leases",
+    "label": "Create Lease",
     "open": "dialog",
     "panel": "code_editor"
   },
   {
     "plugin": "kubernetes",
     "id": "kubernetes.create.mutatingwebhookconfiguration",
-    "label": "Create Mutating Webhook Configs",
+    "label": "Create Mutating Webhook Config",
     "open": "dialog",
     "panel": "code_editor"
   },
   {
     "plugin": "kubernetes",
     "id": "kubernetes.create.validatingwebhookconfiguration",
-    "label": "Create Validating Webhook Configs",
+    "label": "Create Validating Webhook Config",
     "open": "dialog",
     "panel": "code_editor"
   },
   {
     "plugin": "kubernetes",
     "id": "kubernetes.create.validatingadmissionpolicy",
-    "label": "Create Validating Admission Policies",
+    "label": "Create Validating Admission Policy",
     "open": "dialog",
     "panel": "code_editor"
   },
   {
     "plugin": "kubernetes",
     "id": "kubernetes.create.validatingadmissionpolicybinding",
-    "label": "Create Validating Admission Policy Bindings",
+    "label": "Create Validating Admission Policy Binding",
     "open": "dialog",
     "panel": "code_editor"
   },
   {
     "plugin": "kubernetes",
     "id": "kubernetes.create.serviceaccount",
-    "label": "Create Service Accounts",
+    "label": "Create Service Account",
     "open": "dialog",
     "panel": "code_editor"
   },
   {
     "plugin": "kubernetes",
     "id": "kubernetes.create.role",
-    "label": "Create Roles",
+    "label": "Create Role",
     "open": "dialog",
     "panel": "code_editor"
   },
   {
     "plugin": "kubernetes",
     "id": "kubernetes.create.rolebinding",
-    "label": "Create Role Bindings",
+    "label": "Create Role Binding",
     "open": "dialog",
     "panel": "code_editor"
   },
   {
     "plugin": "kubernetes",
     "id": "kubernetes.create.clusterrole",
-    "label": "Create Cluster Roles",
+    "label": "Create Cluster Role",
     "open": "dialog",
     "panel": "code_editor"
   },
   {
     "plugin": "kubernetes",
     "id": "kubernetes.create.clusterrolebinding",
-    "label": "Create Cluster Role Bindings",
+    "label": "Create Cluster Role Binding",
     "open": "dialog",
     "panel": "code_editor"
   },
   {
     "plugin": "kubernetes",
     "id": "kubernetes.create.namespace",
-    "label": "Create Namespaces",
+    "label": "Create Namespace",
     "open": "dialog",
     "panel": "code_editor"
   },
   {
     "plugin": "kubernetes",
     "id": "kubernetes.create.node",
-    "label": "Create Nodes",
+    "label": "Create Node",
     "open": "dialog",
     "panel": "code_editor"
   },
   {
     "plugin": "kubernetes",
     "id": "kubernetes.create.event",
-    "label": "Create Events",
+    "label": "Create Event",
     "open": "dialog",
     "panel": "code_editor"
   },
   {
     "plugin": "kubernetes",
     "id": "kubernetes.create.customresourcedefinition",
-    "label": "Create Definitions",
+    "label": "Create Definition",
     "open": "dialog",
     "panel": "code_editor"
   },
@@ -1380,6 +1380,119 @@
     "label": "Create",
     "open": "dialog",
     "panel": "code_editor"
+  },
+  {
+    "plugin": "server_monitor",
+    "id": "server_monitor.process.terminate",
+    "label": "Terminate",
+    "noun": {
+      "one": "process",
+      "other": "processes"
+    },
+    "target": "${record.name} (PID ${record.pid})",
+    "bulk": true
+  },
+  {
+    "plugin": "server_monitor",
+    "id": "server_monitor.process.kill",
+    "label": "Kill",
+    "noun": {
+      "one": "process",
+      "other": "processes"
+    },
+    "target": "${record.name} (PID ${record.pid})",
+    "bulk": true
+  },
+  {
+    "plugin": "server_monitor",
+    "id": "server_monitor.process.send_signal",
+    "label": "Send signal",
+    "target": "${record.name} (PID ${record.pid})"
+  },
+  {
+    "plugin": "server_monitor",
+    "id": "server_monitor.process.renice",
+    "label": "Change priority",
+    "target": "${record.name} (PID ${record.pid})"
+  },
+  {
+    "plugin": "server_monitor",
+    "id": "server_monitor.process.raise_priority",
+    "label": "Raise above normal",
+    "target": "${record.name} (PID ${record.pid})"
+  },
+  {
+    "plugin": "server_monitor",
+    "id": "server_monitor.service.start",
+    "label": "Start",
+    "noun": {
+      "one": "service",
+      "other": "services"
+    },
+    "target": "${record.unit}",
+    "bulk": true
+  },
+  {
+    "plugin": "server_monitor",
+    "id": "server_monitor.service.stop",
+    "label": "Stop",
+    "noun": {
+      "one": "service",
+      "other": "services"
+    },
+    "target": "${record.unit}",
+    "bulk": true
+  },
+  {
+    "plugin": "server_monitor",
+    "id": "server_monitor.service.restart",
+    "label": "Restart",
+    "noun": {
+      "one": "service",
+      "other": "services"
+    },
+    "target": "${record.unit}",
+    "bulk": true
+  },
+  {
+    "plugin": "server_monitor",
+    "id": "server_monitor.service.reload",
+    "label": "Reload",
+    "noun": {
+      "one": "service",
+      "other": "services"
+    },
+    "target": "${record.unit}"
+  },
+  {
+    "plugin": "server_monitor",
+    "id": "server_monitor.service.enable",
+    "label": "Enable at boot",
+    "verb": "Enable at boot",
+    "noun": {
+      "one": "service",
+      "other": "services"
+    },
+    "target": "${record.unit}"
+  },
+  {
+    "plugin": "server_monitor",
+    "id": "server_monitor.service.disable",
+    "label": "Disable at boot",
+    "verb": "Disable at boot",
+    "noun": {
+      "one": "service",
+      "other": "services"
+    },
+    "target": "${record.unit}"
+  },
+  {
+    "plugin": "server_monitor",
+    "id": "server_monitor.service.logs",
+    "label": "Logs",
+    "target": "${record.unit}",
+    "open": "dock",
+    "panel": "log_stream"
   },
   {
     "plugin": "postgresql",
@@ -1783,6 +1896,43 @@
   },
   {
     "plugin": "ldap",
+    "id": "ldap.entry.objectclass.add",
+    "label": "Add object class"
+  },
+  {
+    "plugin": "ldap",
+    "id": "ldap.entry.member.add",
+    "label": "Add member"
+  },
+  {
+    "plugin": "ldap",
+    "id": "ldap.entry.member.remove",
+    "label": "Remove member",
+    "noun": {
+      "one": "member",
+      "other": "members"
+    },
+    "target": "${record.name}",
+    "bulk": true
+  },
+  {
+    "plugin": "ldap",
+    "id": "ldap.entry.password",
+    "label": "Set password"
+  },
+  {
+    "plugin": "ldap",
+    "id": "ldap.ldif.export",
+    "label": "Export LDIF",
+    "open": "url"
+  },
+  {
+    "plugin": "ldap",
+    "id": "ldap.ldif.import",
+    "label": "Import LDIF"
+  },
+  {
+    "plugin": "ldap",
     "id": "ldap.entry.delete",
     "label": "Delete entry",
     "noun": {
@@ -1790,5 +1940,10 @@
       "other": "entries"
     },
     "bulk": true
+  },
+  {
+    "plugin": "ldap",
+    "id": "ldap.entry.delete_subtree",
+    "label": "Delete subtree"
   }
 ]

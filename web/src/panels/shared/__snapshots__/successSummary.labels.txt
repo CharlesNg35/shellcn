@@ -150,46 +150,58 @@ kubernetes kubernetes.configmap.key.remove [Remove key]: Key removed | 2 keys re
 kubernetes kubernetes.secret.edit [Reveal value]: opens a dialog
 kubernetes kubernetes.secret.key.add [Add key]: Key added
 kubernetes kubernetes.secret.key.remove [Remove key]: Key removed | 2 keys removed
-kubernetes kubernetes.create.pod [Create Pods]: opens a dialog
-kubernetes kubernetes.create.deployment [Create Deployments]: opens a dialog
-kubernetes kubernetes.create.statefulset [Create StatefulSets]: opens a dialog
-kubernetes kubernetes.create.daemonset [Create DaemonSets]: opens a dialog
-kubernetes kubernetes.create.replicaset [Create ReplicaSets]: opens a dialog
-kubernetes kubernetes.create.job [Create Jobs]: opens a dialog
-kubernetes kubernetes.create.cronjob [Create CronJobs]: opens a dialog
-kubernetes kubernetes.create.replicationcontroller [Create Replication Controllers]: opens a dialog
-kubernetes kubernetes.create.service [Create Services]: opens a dialog
+kubernetes kubernetes.create.pod [Create Pod]: opens a dialog
+kubernetes kubernetes.create.deployment [Create Deployment]: opens a dialog
+kubernetes kubernetes.create.statefulset [Create StatefulSet]: opens a dialog
+kubernetes kubernetes.create.daemonset [Create DaemonSet]: opens a dialog
+kubernetes kubernetes.create.replicaset [Create ReplicaSet]: opens a dialog
+kubernetes kubernetes.create.job [Create Job]: opens a dialog
+kubernetes kubernetes.create.cronjob [Create CronJob]: opens a dialog
+kubernetes kubernetes.create.replicationcontroller [Create Replication Controller]: opens a dialog
+kubernetes kubernetes.create.service [Create Service]: opens a dialog
 kubernetes kubernetes.create.endpoints [Create Endpoints]: opens a dialog
-kubernetes kubernetes.create.endpointslice [Create Endpoint Slices]: opens a dialog
-kubernetes kubernetes.create.ingressclass [Create Ingress Classes]: opens a dialog
-kubernetes kubernetes.create.ingress [Create Ingresses]: opens a dialog
-kubernetes kubernetes.create.networkpolicy [Create Network Policies]: opens a dialog
-kubernetes kubernetes.create.persistentvolumeclaim [Create Persistent Volume Claims]: opens a dialog
-kubernetes kubernetes.create.persistentvolume [Create Persistent Volumes]: opens a dialog
-kubernetes kubernetes.create.storageclass [Create Storage Classes]: opens a dialog
-kubernetes kubernetes.create.configmap [Create Config Maps]: opens a dialog
-kubernetes kubernetes.create.secret [Create Secrets]: opens a dialog
-kubernetes kubernetes.create.resourcequota [Create Resource Quotas]: opens a dialog
-kubernetes kubernetes.create.limitrange [Create Limit Ranges]: opens a dialog
-kubernetes kubernetes.create.horizontalpodautoscaler [Create Horizontal Pod Autoscalers]: opens a dialog
-kubernetes kubernetes.create.poddisruptionbudget [Create Pod Disruption Budgets]: opens a dialog
-kubernetes kubernetes.create.priorityclass [Create Priority Classes]: opens a dialog
-kubernetes kubernetes.create.runtimeclass [Create Runtime Classes]: opens a dialog
-kubernetes kubernetes.create.lease [Create Leases]: opens a dialog
-kubernetes kubernetes.create.mutatingwebhookconfiguration [Create Mutating Webhook Configs]: opens a dialog
-kubernetes kubernetes.create.validatingwebhookconfiguration [Create Validating Webhook Configs]: opens a dialog
-kubernetes kubernetes.create.validatingadmissionpolicy [Create Validating Admission Policies]: opens a dialog
-kubernetes kubernetes.create.validatingadmissionpolicybinding [Create Validating Admission Policy Bindings]: opens a dialog
-kubernetes kubernetes.create.serviceaccount [Create Service Accounts]: opens a dialog
-kubernetes kubernetes.create.role [Create Roles]: opens a dialog
-kubernetes kubernetes.create.rolebinding [Create Role Bindings]: opens a dialog
-kubernetes kubernetes.create.clusterrole [Create Cluster Roles]: opens a dialog
-kubernetes kubernetes.create.clusterrolebinding [Create Cluster Role Bindings]: opens a dialog
-kubernetes kubernetes.create.namespace [Create Namespaces]: opens a dialog
-kubernetes kubernetes.create.node [Create Nodes]: opens a dialog
-kubernetes kubernetes.create.event [Create Events]: opens a dialog
-kubernetes kubernetes.create.customresourcedefinition [Create Definitions]: opens a dialog
+kubernetes kubernetes.create.endpointslice [Create Endpoint Slice]: opens a dialog
+kubernetes kubernetes.create.ingressclass [Create Ingress Class]: opens a dialog
+kubernetes kubernetes.create.ingress [Create Ingress]: opens a dialog
+kubernetes kubernetes.create.networkpolicy [Create Network Policy]: opens a dialog
+kubernetes kubernetes.create.persistentvolumeclaim [Create Persistent Volume Claim]: opens a dialog
+kubernetes kubernetes.create.persistentvolume [Create Persistent Volume]: opens a dialog
+kubernetes kubernetes.create.storageclass [Create Storage Class]: opens a dialog
+kubernetes kubernetes.create.configmap [Create Config Map]: opens a dialog
+kubernetes kubernetes.create.secret [Create Secret]: opens a dialog
+kubernetes kubernetes.create.resourcequota [Create Resource Quota]: opens a dialog
+kubernetes kubernetes.create.limitrange [Create Limit Range]: opens a dialog
+kubernetes kubernetes.create.horizontalpodautoscaler [Create Horizontal Pod Autoscaler]: opens a dialog
+kubernetes kubernetes.create.poddisruptionbudget [Create Pod Disruption Budget]: opens a dialog
+kubernetes kubernetes.create.priorityclass [Create Priority Class]: opens a dialog
+kubernetes kubernetes.create.runtimeclass [Create Runtime Class]: opens a dialog
+kubernetes kubernetes.create.lease [Create Lease]: opens a dialog
+kubernetes kubernetes.create.mutatingwebhookconfiguration [Create Mutating Webhook Config]: opens a dialog
+kubernetes kubernetes.create.validatingwebhookconfiguration [Create Validating Webhook Config]: opens a dialog
+kubernetes kubernetes.create.validatingadmissionpolicy [Create Validating Admission Policy]: opens a dialog
+kubernetes kubernetes.create.validatingadmissionpolicybinding [Create Validating Admission Policy Binding]: opens a dialog
+kubernetes kubernetes.create.serviceaccount [Create Service Account]: opens a dialog
+kubernetes kubernetes.create.role [Create Role]: opens a dialog
+kubernetes kubernetes.create.rolebinding [Create Role Binding]: opens a dialog
+kubernetes kubernetes.create.clusterrole [Create Cluster Role]: opens a dialog
+kubernetes kubernetes.create.clusterrolebinding [Create Cluster Role Binding]: opens a dialog
+kubernetes kubernetes.create.namespace [Create Namespace]: opens a dialog
+kubernetes kubernetes.create.node [Create Node]: opens a dialog
+kubernetes kubernetes.create.event [Create Event]: opens a dialog
+kubernetes kubernetes.create.customresourcedefinition [Create Definition]: opens a dialog
 kubernetes kubernetes.create.customresource [Create]: opens a dialog
+server_monitor server_monitor.process.terminate [Terminate]: Process terminated | 2 processes terminated
+server_monitor server_monitor.process.kill [Kill]: Process killed | 2 processes killed
+server_monitor server_monitor.process.send_signal [Send signal]: Send signal succeeded
+server_monitor server_monitor.process.renice [Change priority]: Priority changed
+server_monitor server_monitor.process.raise_priority [Raise above normal]: Raise above normal succeeded
+server_monitor server_monitor.service.start [Start]: Service started | 2 services started
+server_monitor server_monitor.service.stop [Stop]: Service stopped | 2 services stopped
+server_monitor server_monitor.service.restart [Restart]: Service restarted | 2 services restarted
+server_monitor server_monitor.service.reload [Reload]: Reload succeeded
+server_monitor server_monitor.service.enable [Enable at boot]: Enable at boot succeeded
+server_monitor server_monitor.service.disable [Disable at boot]: Disable at boot succeeded
+server_monitor server_monitor.service.logs [Logs]: opens a dock
 postgresql postgresql.database.create [Create database]: Database created
 postgresql postgresql.database.drop [Drop database]: Database dropped | 2 databases dropped
 postgresql postgresql.schema.create [Create schema]: Schema created
@@ -241,4 +253,11 @@ mongodb mongodb.document.create [Create document]: opens a dialog
 mongodb mongodb.document.delete [Delete document]: Document deleted | 2 documents deleted
 ldap ldap.entry.add [Add child entry]: Child entry added
 ldap ldap.entry.rename [Rename or move]: Entry renamed or moved
+ldap ldap.entry.objectclass.add [Add object class]: Object class added
+ldap ldap.entry.member.add [Add member]: Member added
+ldap ldap.entry.member.remove [Remove member]: Member "web-1" removed | 2 members removed
+ldap ldap.entry.password [Set password]: Password set
+ldap ldap.ldif.export [Export LDIF]: opens a url
+ldap ldap.ldif.import [Import LDIF]: Import LDIF succeeded
 ldap ldap.entry.delete [Delete entry]: Entry deleted | 2 entries deleted
+ldap ldap.entry.delete_subtree [Delete subtree]: Subtree deleted
