@@ -54,7 +54,10 @@ test("split: Files opens beside the terminal, survives a reload, takes focus by 
     timeout: 20_000,
   });
 
-  await sidePane(page).getByRole("button", { name: "Files" }).focus();
+  await sidePane(page)
+    .locator('[data-test="dock-tab-tab:files"] button')
+    .first()
+    .focus();
   await page.keyboard.press("Alt+Comma");
   await expect(
     main(page).locator('[data-test="workspace-tabs-pane"]'),

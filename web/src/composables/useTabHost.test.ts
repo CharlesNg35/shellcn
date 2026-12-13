@@ -1,3 +1,4 @@
+/* eslint-disable vue/one-component-per-file */
 import { afterEach, describe, expect, it } from "vitest";
 import { defineComponent, h, ref } from "vue";
 import { mount, type VueWrapper } from "@vue/test-utils";
