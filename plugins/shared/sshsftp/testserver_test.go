@@ -28,6 +28,20 @@ type sshTestServer struct {
 	// maxSessions, when set, refuses more open sessions per connection, as
 	// OpenSSH's MaxSessions does.
 	maxSessions int64
+	connsMu     sync.Mutex
+	conns       []*ssh.ServerConn
+}
+
+// dropConnections cuts every live connection, as a network drop or a killed
+// sshd would.
+func (s *sshTestServer) dropConnections() {
+	s.connsMu.Lock()
+	conns := s.conns
+	s.conns = nil
+	s.connsMu.Unlock()
+	for _, c := range conns {
+		_ = c.Close()
+	}
 }
 
 func newSSHServer(t *testing.T, extraHostKeys ...ssh.Signer) *sshTestServer {
@@ -90,6 +104,9 @@ func (s *sshTestServer) handleConn(conn net.Conn) {
 		return
 	}
 	go ssh.DiscardRequests(reqs)
+	s.connsMu.Lock()
+	s.conns = append(s.conns, sc)
+	s.connsMu.Unlock()
 	go func() {
 		<-s.done
 		_ = sc.Close()

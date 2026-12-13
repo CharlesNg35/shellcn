@@ -2,8 +2,11 @@ package sshsftp
 
 import (
 	"context"
+	"errors"
+	"io"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/charlesng35/shellcn/sdk/plugin"
 )
@@ -145,5 +148,105 @@ func TestTerminalsOverflowToExtraConnectionsWhenSessionsAreCapped(t *testing.T) 
 	}
 	for _, ch := range channels[:2] {
 		_ = ch.Close()
+	}
+}
+
+func openTerminals(t *testing.T, sess *Session, n int) []plugin.Channel {
+	t.Helper()
+	var channels []plugin.Channel
+	for i := 0; i < n; i++ {
+		ch, err := sess.OpenChannel(context.Background(), plugin.ChannelRequest{Kind: plugin.StreamTerminal})
+		if err != nil {
+			t.Fatalf("terminal %d: %v", i+1, err)
+		}
+		buf := make([]byte, 6)
+		if _, err := ch.Read(buf); err != nil || string(buf) != "ready\n" {
+			t.Fatalf("terminal %d read %q: %v", i+1, buf, err)
+		}
+		channels = append(channels, ch)
+	}
+	t.Cleanup(func() {
+		for _, ch := range channels {
+			_ = ch.Close()
+		}
+	})
+	return channels
+}
+
+func TestFilesystemOpensWhenTerminalsFillTheConnection(t *testing.T) {
+	srv := newSSHServer(t)
+	srv.maxSessions = 2
+	defer srv.Close()
+	sess, err := Connect(context.Background(), plugin.ConnectConfig{Config: srv.config(), Net: pluginNet{}})
+	if err != nil {
+		t.Fatalf("Connect: %v", err)
+	}
+	defer func() { _ = sess.Close() }()
+	sshSess := sess.(*Session)
+	openTerminals(t, sshSess, 2)
+
+	fs, err := sshSess.Filesystem()
+	if err != nil {
+		t.Fatalf("Filesystem with the primary connection full: %v", err)
+	}
+	if got, err := (sftpFS{c: fs}).Home(context.Background()); err != nil || got != "/" {
+		t.Fatalf("home = %q, %v", got, err)
+	}
+	openTerminals(t, sshSess, 1)
+}
+
+func TestSessionCapIsExplainedOnceEveryConnectionIsFull(t *testing.T) {
+	srv := newSSHServer(t)
+	srv.maxSessions = 1
+	defer srv.Close()
+	sess, err := Connect(context.Background(), plugin.ConnectConfig{Config: srv.config(), Net: pluginNet{}})
+	if err != nil {
+		t.Fatalf("Connect: %v", err)
+	}
+	defer func() { _ = sess.Close() }()
+	sshSess := sess.(*Session)
+	openTerminals(t, sshSess, 1+maxOverflowClients)
+
+	_, err = sshSess.OpenChannel(context.Background(), plugin.ChannelRequest{Kind: plugin.StreamTerminal})
+	if !errors.Is(err, plugin.ErrUnavailable) {
+		t.Fatalf("err = %v, want unavailable", err)
+	}
+	want := "the server allows only 1 SSH session per connection, and all 5 connections are in use. Close a terminal, or raise MaxSessions in the server's sshd_config"
+	if got := plugin.UserMessage(err); got != want {
+		t.Fatalf("message = %q\nwant      %q", got, want)
+	}
+}
+
+func TestReconnectAfterADropRedialsTheDeadConnection(t *testing.T) {
+	srv := newSSHServer(t)
+	defer srv.Close()
+	sess, err := Connect(context.Background(), plugin.ConnectConfig{Config: srv.config(), Net: pluginNet{}})
+	if err != nil {
+		t.Fatalf("Connect: %v", err)
+	}
+	defer func() { _ = sess.Close() }()
+	sshSess := sess.(*Session)
+	dropped := openTerminals(t, sshSess, 1)[0]
+	if _, err := sshSess.Filesystem(); err != nil {
+		t.Fatalf("Filesystem: %v", err)
+	}
+
+	srv.dropConnections()
+	if _, err := io.ReadAll(dropped); err == nil || plugin.UserMessage(err) != "the connection to the server was lost" {
+		t.Fatalf("dropped terminal ended with %v, want the connection-lost sentence", err)
+	}
+	select {
+	case <-sshSess.primary.dead:
+	case <-time.After(5 * time.Second):
+		t.Fatal("primary connection not seen as dead")
+	}
+
+	openTerminals(t, sshSess, 1)
+	fs, err := sshSess.Filesystem()
+	if err != nil {
+		t.Fatalf("Filesystem after the drop: %v", err)
+	}
+	if _, err := (sftpFS{c: fs}).Home(context.Background()); err != nil {
+		t.Fatalf("home after the drop: %v", err)
 	}
 }
