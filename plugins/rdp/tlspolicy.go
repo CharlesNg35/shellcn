@@ -59,6 +59,7 @@ func (p tlsPolicy) verifier(host string) func([]*x509.Certificate) error {
 				Issuer:   chain[0].Issuer.String(),
 				NotAfter: chain[0].NotAfter.UTC().Format(time.RFC3339),
 				Mismatch: want != "",
+				Expected: pinnedFingerprint(want),
 				Description: "Compare this SHA-256 fingerprint with the one on the RDP server " +
 					"(for Windows: the Remote Desktop certificate in the computer's certificate store).",
 			}}
@@ -70,12 +71,23 @@ func (p tlsPolicy) verifier(host string) func([]*x509.Certificate) error {
 // and OpenSSL print it: colon-separated upper-case hex.
 func certFingerprint(c *x509.Certificate) string {
 	sum := sha256.Sum256(c.Raw)
-	hexed := strings.ToUpper(hex.EncodeToString(sum[:]))
-	parts := make([]string, 0, len(sum))
+	return formatFingerprint(hex.EncodeToString(sum[:]))
+}
+
+func formatFingerprint(hexed string) string {
+	hexed = strings.ToUpper(hexed)
+	parts := make([]string, 0, len(hexed)/2+1)
 	for i := 0; i < len(hexed); i += 2 {
-		parts = append(parts, hexed[i:i+2])
+		parts = append(parts, hexed[i:min(i+2, len(hexed))])
 	}
 	return "SHA256:" + strings.Join(parts, ":")
+}
+
+func pinnedFingerprint(normalized string) string {
+	if normalized == "" {
+		return ""
+	}
+	return formatFingerprint(normalized)
 }
 
 func normalizeFingerprint(s string) string {

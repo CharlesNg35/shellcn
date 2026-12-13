@@ -103,7 +103,7 @@ export async function createConnection(
 }
 
 // The sidebar renders only the rows in view, so narrow it like a user would,
-// then pick the row named "Open <name>" (its protocol line follows the name).
+// then pick the row named "Open <name>, <protocol>".
 export async function selectConnection(
   page: Page,
   name: string,
@@ -114,7 +114,7 @@ export async function selectConnection(
   const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   await page
     .getByRole("navigation", { name: "Connections" })
-    .getByRole("button", { name: new RegExp(`^Open ${escaped}(\\s|$)`) })
+    .getByRole("button", { name: new RegExp(`^Open ${escaped}\\s?(,|$)`) })
     .click();
 }
 

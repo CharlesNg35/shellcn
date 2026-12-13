@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"regexp"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 
@@ -65,10 +67,6 @@ func (s *Server) handleTrustConnectionIdentity(w http.ResponseWriter, r *http.Re
 	writeJSON(w, http.StatusOK, s.deps.Connections.Detail(ctx, user.ID, updated))
 }
 
-// maxAuditPin keeps fingerprints verbatim but stores a digest of anything
-// longer, such as a whole certificate, so the audit log stays readable.
-const maxAuditPin = 128
-
 func (s *Server) auditTrust(ctx context.Context, user models.User, connID string, params map[string]string, result models.AuditResult, err error) {
 	s.deps.Audit.Record(ctx, audit.Event{
 		User: user, Event: connTrustEvent, ConnectionID: connID, RouteID: connTrustEvent,
@@ -76,16 +74,28 @@ func (s *Server) auditTrust(ctx context.Context, user models.User, connID string
 	})
 }
 
-func trustAuditParams(previous any, c *plugin.TrustChallenge) map[string]string {
+// trustAuditParams records which identity replaced which. The plugin's
+// fingerprint of the old pin is preferred so both sides compare; a stored pin
+// it did not describe is logged only if it is itself a fingerprint.
+func trustAuditParams(stored any, c *plugin.TrustChallenge) map[string]string {
 	params := map[string]string{"field": c.Field, "kind": c.Kind, "new": auditPin(c.Value)}
-	if old, ok := previous.(string); ok && old != "" {
-		params["previous"] = auditPin(old)
+	previous := c.Expected
+	if previous == "" {
+		previous, _ = stored.(string)
+	}
+	if previous != "" {
+		params["previous"] = auditPin(previous)
 	}
 	return params
 }
 
+var fingerprintShape = regexp.MustCompile(`^(?:SHA256:[A-Za-z0-9+/=:]{16,100}|(?:[0-9A-Fa-f]{2}:){15,63}[0-9A-Fa-f]{2}|[0-9A-Fa-f]{32,128})$`)
+
+// auditPin never logs key or certificate material: a value that is not
+// already a fingerprint is replaced by the SHA-256 of its text.
 func auditPin(v string) string {
-	if len(v) <= maxAuditPin {
+	v = strings.TrimSpace(v)
+	if fingerprintShape.MatchString(v) {
 		return v
 	}
 	sum := sha256.Sum256([]byte(v))
