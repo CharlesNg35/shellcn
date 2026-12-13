@@ -190,6 +190,33 @@ test("completes commands on Tab, explains them and prints replies like redis-cli
     .toBe(1);
 });
 
+test("read-only refuses a script that writes and runs the read-only script variant", async ({
+  page,
+}) => {
+  await openConsole(page);
+  await page.keyboard.type(
+    `EVAL "return redis.call('SET','console:eval','x')" 0`,
+  );
+  await page.keyboard.press("Enter");
+  await expect
+    .poll(() => matchCount(page, "read-only mode blocks EVAL"))
+    .toBe(1);
+  await closeFind(page);
+
+  await terminal(page).click();
+  await page.keyboard.type(
+    `EVAL_RO "return redis.call('GET','user:1:name')" 0`,
+  );
+  await page.keyboard.press("Enter");
+  await expect.poll(() => matchCount(page, '"User 1"')).toBe(1);
+  await closeFind(page);
+
+  await terminal(page).click();
+  await page.keyboard.type("EXISTS console:eval");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => matchCount(page, "(integer) 0")).toBe(1);
+});
+
 test("asks before writes and makes dangerous commands typed-confirm by name", async ({
   page,
 }) => {

@@ -137,6 +137,12 @@ test("manual commit keeps changes until commit or rollback", async ({
   );
   await expect(controls).toBeVisible();
   expect(psql(`SELECT count(*) FROM ${TABLE}`)).toBe("0");
+  // The transaction segment never runs into the icon actions.
+  const segment = (await controls.boundingBox())!;
+  const history = (await main(page)
+    .locator('[data-test="query-history-button"]')
+    .boundingBox())!;
+  expect(segment.x + segment.width).toBeLessThanOrEqual(history.x);
   await snap(page, "manual-commit-open-transaction");
   // At 1024 the panel is about 500px wide: the toolbar stays one row and the
   // icon actions fold into the overflow menu.

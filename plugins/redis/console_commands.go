@@ -82,17 +82,24 @@ func loadCommandTable(ctx context.Context, client *redisclient.Client) (*command
 	if err != nil {
 		return nil, err
 	}
+	docs, err := client.Do(ctx, "COMMAND", "DOCS").Result()
+	if err != nil {
+		docs = nil
+	}
+	return buildCommandTable(raw, docs)
+}
+
+// buildCommandTable reads COMMAND and COMMAND DOCS replies, RESP2 or RESP3.
+func buildCommandTable(command, docs any) (*commandTable, error) {
 	t := &commandTable{byName: map[string]*commandSpec{}}
-	for _, entry := range list(raw) {
+	for _, entry := range list(command) {
 		addInfo(t, entry, "")
 	}
 	if len(t.byName) == 0 {
 		return nil, fmt.Errorf("COMMAND returned no commands")
 	}
-	if docs, err := client.Do(ctx, "COMMAND", "DOCS").Result(); err == nil {
-		for _, kv := range pairs(docs) {
-			addDocs(t, strings.ToUpper(fmt.Sprint(kv[0])), "", kv[1])
-		}
+	for _, kv := range pairs(docs) {
+		addDocs(t, strings.ToUpper(fmt.Sprint(kv[0])), "", kv[1])
 	}
 	for name := range t.byName {
 		t.names = append(t.names, name)
@@ -419,14 +426,23 @@ var dangerousCommands = map[string]bool{
 	"CLUSTER RESET": true, "CLUSTER FAILOVER": true, "CLUSTER FORGET": true,
 }
 
-// readVerbs are admin subcommands that only inspect state.
-var readVerbs = map[string]bool{
-	"GET": true, "LIST": true, "INFO": true, "HELP": true, "LEN": true, "COUNT": true,
-	"WHOAMI": true, "CAT": true, "USERS": true, "GETUSER": true, "DOCS": true, "STATS": true,
-	"ID": true, "GETNAME": true, "CHANNELS": true, "NUMSUB": true, "NUMPAT": true,
-	"SHARDCHANNELS": true, "USAGE": true, "ENCODING": true, "IDLETIME": true, "FREQ": true,
-	"DOCTOR": true, "LATEST": true, "HISTORY": true, "GROUPS": true, "CONSUMERS": true,
-	"STREAM": true, "NODES": true, "SHARDS": true, "SLOTS": true, "MYID": true,
+// inspectionCommands have no readonly flag in COMMAND yet only report state,
+// so read-only mode allows them. Anything else without the flag, scripts and
+// functions included (EVAL can write, only EVAL_RO is flagged), counts as a
+// write: unknown means refused, not allowed.
+var inspectionCommands = map[string]bool{
+	"PING": true, "ECHO": true, "INFO": true, "TIME": true, "LASTSAVE": true, "ROLE": true,
+	"COMMAND": true, "COMMAND COUNT": true, "COMMAND DOCS": true, "COMMAND INFO": true,
+	"COMMAND LIST": true, "COMMAND GETKEYS": true, "COMMAND GETKEYSANDFLAGS": true,
+	"CLIENT LIST": true, "CLIENT INFO": true, "CLIENT ID": true, "CLIENT GETNAME": true,
+	"CLIENT GETREDIR": true, "CLIENT TRACKINGINFO": true,
+	"PUBSUB CHANNELS": true, "PUBSUB NUMSUB": true, "PUBSUB NUMPAT": true,
+	"PUBSUB SHARDCHANNELS": true, "PUBSUB SHARDNUMSUB": true,
+	"SLOWLOG GET": true, "SLOWLOG LEN": true,
+	"LATENCY LATEST": true, "LATENCY HISTORY": true, "LATENCY DOCTOR": true,
+	"LATENCY GRAPH": true, "LATENCY HISTOGRAM": true,
+	"MEMORY USAGE": true, "MEMORY STATS": true, "MEMORY DOCTOR": true,
+	"OBJECT ENCODING": true, "OBJECT IDLETIME": true, "OBJECT FREQ": true, "OBJECT REFCOUNT": true,
 }
 
 func specName(t *commandTable, args []string) string {
@@ -447,19 +463,21 @@ func classifyCommand(t *commandTable, args []string) commandRisk {
 	if len(args) > 1 && dangerousCommands[name+" "+strings.ToUpper(args[1])] || dangerousCommands[name] {
 		return riskDangerous
 	}
-	spec := t.lookup(args)
-	if spec == nil {
+	if t == nil {
 		if isReadOnlyCommand(args) {
 			return riskRead
 		}
 		return riskWrite
 	}
-	_, verb, _ := strings.Cut(spec.name, " ")
-	switch {
-	case spec.write:
-		return riskWrite
-	case spec.admin && !readVerbs[verb] && !spec.readOnly:
+	spec := t.lookup(args)
+	if spec == nil {
 		return riskWrite
 	}
-	return riskRead
+	if inspectionCommands[spec.name] || strings.HasSuffix(spec.name, " HELP") {
+		return riskRead
+	}
+	if spec.readOnly && !spec.write && !spec.admin {
+		return riskRead
+	}
+	return riskWrite
 }

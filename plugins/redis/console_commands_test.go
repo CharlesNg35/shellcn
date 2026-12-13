@@ -22,7 +22,6 @@ func testTable() *commandTable {
 			[]any{"config|get", int64(-3), []any{"admin", "noscript", "loading", "stale"}, int64(0), int64(0), int64(0), []any{"@admin", "@slow", "@dangerous"}},
 			[]any{"config|set", int64(-4), []any{"admin", "noscript", "loading", "stale"}, int64(0), int64(0), int64(0), []any{"@admin", "@slow", "@dangerous"}},
 		}},
-		[]any{"eval", int64(-3), []any{"noscript", "stale", "may_replicate"}, int64(0), int64(0), int64(0), []any{"@slow", "@scripting"}},
 		[]any{"save", int64(1), []any{"admin", "noscript"}, int64(0), int64(0), int64(0), []any{"@admin", "@slow", "@dangerous"}},
 	}
 	for _, entry := range info {
@@ -69,27 +68,67 @@ func TestCommandDocsRenderAsRedisSyntax(t *testing.T) {
 	}
 }
 
-func TestClassifyUsesServerFlags(t *testing.T) {
-	table := testTable()
+func TestClassifyAgainstRealRedisFlagsFailsClosed(t *testing.T) {
+	table := realTable(t)
 	cases := map[string]commandRisk{
-		"GET k":          riskRead,
-		"KEYS *":         riskRead,
-		"HGETALL h":      riskRead,
-		"SET k v":        riskWrite,
-		"SAVE":           riskWrite,
-		"CONFIG GET *":   riskRead,
-		"CONFIG SET a b": riskDangerous,
-		"FLUSHDB":        riskDangerous,
-		"flushall":       riskDangerous,
-		"HSTRLEN h f":    riskWrite,
+		"GET k":                  riskRead,
+		"KEYS *":                 riskRead,
+		"HGETALL h":              riskRead,
+		"HEXISTS h f":            riskRead,
+		"DBSIZE":                 riskRead,
+		"PING":                   riskRead,
+		"INFO memory":            riskRead,
+		"CLIENT LIST":            riskRead,
+		"SLOWLOG GET 10":         riskRead,
+		"MEMORY USAGE k":         riskRead,
+		"EVAL_RO \"return 1\" 0": riskRead,
+		"EVALSHA_RO abc 0":       riskRead,
+		"FCALL_RO f 0":           riskRead,
+		"SORT_RO l":              riskRead,
+		"SET k v":                riskWrite,
+		"SORT l":                 riskWrite,
+		"EVAL \"return 1\" 0":    riskWrite,
+		"EVALSHA abc 0":          riskWrite,
+		"FCALL f 0":              riskWrite,
+		"SCRIPT LOAD x":          riskWrite,
+		"SCRIPT EXISTS abc":      riskWrite,
+		"FUNCTION LIST":          riskWrite,
+		"MULTI":                  riskWrite,
+		"EXEC":                   riskWrite,
+		"CONFIG GET maxmemory":   riskWrite,
+		"CLIENT SETNAME x":       riskWrite,
+		"ACL WHOAMI":             riskWrite,
+		"MODULE LIST":            riskWrite,
+		"SAVE":                   riskWrite,
+		"PUBLISH c m":            riskWrite,
+		"NOSUCHCOMMAND":          riskWrite,
+		"CONFIG SET maxmemory 1": riskDangerous,
+		"FLUSHDB":                riskDangerous,
+		"flushall":               riskDangerous,
+		"DEBUG SLEEP 0":          riskDangerous,
+		"SCRIPT FLUSH":           riskDangerous,
 	}
 	for line, want := range cases {
-		if got := classifyCommand(table, strings.Fields(line)); got != want {
+		args, err := parseCommand(line)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := classifyCommand(table, args); got != want {
 			t.Errorf("%s: risk %d, want %d", line, got, want)
 		}
 	}
-	if classifyCommand(nil, []string{"HGET", "h", "f"}) != riskRead || classifyCommand(nil, []string{"HSET", "h", "f", "v"}) != riskWrite {
+	if classifyCommand(nil, []string{"HGET", "h", "f"}) != riskRead || classifyCommand(nil, []string{"EVAL", "x", "0"}) != riskWrite {
 		t.Fatal("without a command table the built-in read list decides")
+	}
+}
+
+func TestRealCommandDocsRenderSyntax(t *testing.T) {
+	table := realTable(t)
+	if got := table.byName["SET"].usage(); !strings.HasPrefix(got, "SET key value [NX | XX]") {
+		t.Fatalf("SET usage = %q", got)
+	}
+	if !table.byName["CONFIG"].container || table.byName["CONFIG GET"] == nil {
+		t.Fatal("CONFIG subcommands missing")
 	}
 }
 

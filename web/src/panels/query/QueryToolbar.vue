@@ -207,8 +207,8 @@ const shownControls = computed(() =>
               class="size-2 rounded-full bg-amber-500 motion-safe:animate-pulse"
               aria-hidden="true"
             />
-            <span class="hidden @3xl:inline">Open transaction</span>
-            <span class="@3xl:hidden">Open</span>
+            <span class="hidden @4xl:inline">Open transaction</span>
+            <span class="@4xl:hidden">Open</span>
           </span>
           <Button
             type="button"
@@ -223,7 +223,7 @@ const shownControls = computed(() =>
             @click="emit('commit')"
           >
             <AppIcon :icon="{ type: 'lucide', value: 'check' }" :size="14" />
-            <span class="hidden @4xl:inline">Commit</span>
+            <span class="hidden @5xl:inline">Commit</span>
           </Button>
           <Button
             type="button"
@@ -238,7 +238,7 @@ const shownControls = computed(() =>
             @click="emit('rollback')"
           >
             <AppIcon :icon="{ type: 'lucide', value: 'undo-2' }" :size="14" />
-            <span class="hidden @4xl:inline">Roll back</span>
+            <span class="hidden @5xl:inline">Roll back</span>
           </Button>
         </div>
         <Select
@@ -372,7 +372,7 @@ const shownControls = computed(() =>
             />
             {{ executeLabel }}
             <kbd
-              class="ml-1 hidden rounded border border-white/50 px-1 font-sans text-[10px] font-medium @4xl:inline"
+              class="ml-1 hidden rounded border border-white/50 px-1 font-sans text-[10px] font-medium @5xl:inline"
               aria-hidden="true"
               >{{ shortcutLabel(buttonKey) }}</kbd
             >
