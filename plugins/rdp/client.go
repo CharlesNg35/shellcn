@@ -161,7 +161,7 @@ func dialRDP(ctx context.Context, o rdpOptions, h rdpHandlers) (*rdpClient, erro
 		x.On("connect", func(proto uint32) {
 			if proto == x224.PROTOCOL_RDP {
 				report(fmt.Errorf("%w: rdp server does not support TLS; set certificate verification to \"Do not verify\" to connect with legacy RDP security", plugin.ErrUnavailable))
-				c.Close()
+				c.abort()
 			}
 		})
 	}
@@ -169,7 +169,7 @@ func dialRDP(ctx context.Context, o rdpOptions, h rdpHandlers) (*rdpClient, erro
 	err = x.Connect(ctx)
 	gate.open()
 	if err != nil {
-		c.Close()
+		c.abort()
 		return nil, c.classify(err)
 	}
 	timer := time.NewTimer(o.timeout)
@@ -177,14 +177,14 @@ func dialRDP(ctx context.Context, o rdpOptions, h rdpHandlers) (*rdpClient, erro
 	select {
 	case err := <-result:
 		if err != nil {
-			c.Close()
+			c.abort()
 			return nil, err
 		}
 	case <-timer.C:
-		c.Close()
+		c.abort()
 		return nil, fmt.Errorf("%w: rdp login timed out after %s", plugin.ErrUnavailable, o.timeout)
 	case <-ctx.Done():
-		c.Close()
+		c.abort()
 		return nil, ctx.Err()
 	}
 	_ = c.sock.SetDeadline(time.Time{})
@@ -217,6 +217,13 @@ func (c *rdpClient) send(kind uint16, events ...pdu.InputEventsInterface) {
 	c.inputMu.Lock()
 	defer c.inputMu.Unlock()
 	c.pdu.SendInputEvents(kind, events)
+}
+
+// abort ends a login that has not completed. grdp's read loop may still be in
+// StartTLS, which assigns the socket's TLS conn without a lock, so closing the
+// raw connection is the only safe way to stop it; the handshake then fails.
+func (c *rdpClient) abort() {
+	c.closeOnce.Do(func() { _ = c.guard.Close() })
 }
 
 func (c *rdpClient) Close() {

@@ -130,3 +130,22 @@ func TestConcurrentDialsDoNotRace(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+// A login that times out while the TLS handshake is stalled must close the
+// socket without touching the TLS state grdp's read loop is still building.
+func TestDialRDPTimeoutDuringStalledTLSHandshake(t *testing.T) {
+	addr := fakeRDPServer(t, func(c net.Conn) {
+		_, _ = c.Read(make([]byte, 512))
+		// X.224 connection confirm selecting TLS, then silence: the client's
+		// ClientHello is never answered.
+		_, _ = c.Write([]byte{3, 0, 0, 19, 14, 0xd0, 0, 0, 0x12, 0x34, 0, 2, 0, 8, 0, 1, 0, 0, 0})
+		_, _ = io.Copy(io.Discard, c)
+	})
+	for range 5 {
+		opts := testOptions(addr)
+		opts.timeout = 200 * time.Millisecond
+		if _, err := dialRDP(context.Background(), opts, rdpHandlers{}); !errors.Is(err, plugin.ErrUnavailable) {
+			t.Fatalf("error = %v, want a login timeout", err)
+		}
+	}
+}
