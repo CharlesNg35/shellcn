@@ -1,6 +1,11 @@
 import { computed, shallowRef } from "vue";
 import type { MenuItem } from "primevue/menuitem";
-import type { Action, ResourceType, Row } from "@/types/projection";
+import {
+  rowRef,
+  type Action,
+  type ResourceType,
+  type Row,
+} from "@/types/projection";
 import { actionsByIds } from "../shared/actionRules";
 import { useResourceContextMenu } from "../shared/useResourceContextMenu";
 
@@ -35,7 +40,7 @@ export function useTreeNodeMenu(opts: TreeNodeMenuOptions) {
   const target = shallowRef<TreeMenuTarget | null>(null);
 
   function nodeActions(): Action[] {
-    const kind = target.value?.row?.ref?.kind;
+    const kind = rowRef(target.value?.row)?.kind;
     const res = kind ? opts.resource(kind) : undefined;
     if (!res) return [];
     const ids = new Set([

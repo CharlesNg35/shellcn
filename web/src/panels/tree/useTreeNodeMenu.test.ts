@@ -3,7 +3,7 @@ import { defineComponent } from "vue";
 import { mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import type { Action, ResourceType } from "@/types/projection";
-import { RiskLevel } from "@/types/projection";
+import { RiskLevel, withRowRef } from "@/types/projection";
 import { useTreeNodeMenu, type TreeMenuTarget } from "./useTreeNodeMenu";
 
 const restart = {
@@ -48,7 +48,7 @@ function setup() {
 const podNode: TreeMenuTarget = {
   key: "pod:web",
   label: "web",
-  row: { ref: { kind: "pod", uid: "u1", name: "web" } },
+  row: withRowRef({}, { kind: "pod", uid: "u1", name: "web" }),
   qualifier: "Workloads",
   expandable: true,
 };

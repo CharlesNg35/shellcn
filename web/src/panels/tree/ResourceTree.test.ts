@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 import ResourceTree from "./ResourceTree.vue";
 import { installFetch } from "@/test/fetchMock";
-import type { TreeGroup } from "@/types/projection";
+import { rowRef, type Row, type TreeGroup } from "@/types/projection";
 
 const groups: TreeGroup[] = [
   {
@@ -374,11 +374,11 @@ describe("ResourceTree", () => {
     const label = w.get('[data-node-key="pod:web"]');
     await label.trigger("contextmenu");
     const [target, at] = w.emitted("node-menu")![0] as [
-      { key: string; row?: { ref?: { uid: string } }; qualifier: string },
+      { key: string; row?: Row; qualifier: string },
       unknown,
     ];
     expect(target.key).toBe("pod:web");
-    expect(target.row?.ref?.uid).toBe("u1");
+    expect(rowRef(target.row)?.uid).toBe("u1");
     expect(target.qualifier).toBe("Workloads");
     expect(at).toBeInstanceOf(MouseEvent);
 
