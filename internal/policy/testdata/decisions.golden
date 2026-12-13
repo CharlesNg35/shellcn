@@ -1,0 +1,1150 @@
+re-add seeded admin *: <nil>
+re-add seeded viewer safe: <nil>
+add twice first: <nil>
+add twice second: <nil>
+# modes: route owner stranger orphan grant-view grant-manage grant-privileged grant-unknown (each enabled, then disabled)
+# + allow, d disabled, r role, n no access, g grant
+roles=[] perm="" risk="safe" -> rd rd rd rd rd rd rd rd
+roles=[] perm="" risk="write" -> rd rd rd rd rd rd rd rd
+roles=[] perm="" risk="destructive" -> rd rd rd rd rd rd rd rd
+roles=[] perm="" risk="privileged" -> rd rd rd rd rd rd rd rd
+roles=[] perm="" risk="" -> rd rd rd rd rd rd rd rd
+roles=[] perm="" risk="*" -> rd rd rd rd rd rd rd rd
+roles=[] perm="" risk="unknown" -> rd rd rd rd rd rd rd rd
+roles=[] perm="" risk="SAFE" -> rd rd rd rd rd rd rd rd
+roles=[] perm="*" risk="safe" -> rd rd rd rd rd rd rd rd
+roles=[] perm="*" risk="write" -> rd rd rd rd rd rd rd rd
+roles=[] perm="*" risk="destructive" -> rd rd rd rd rd rd rd rd
+roles=[] perm="*" risk="privileged" -> rd rd rd rd rd rd rd rd
+roles=[] perm="*" risk="" -> rd rd rd rd rd rd rd rd
+roles=[] perm="*" risk="*" -> rd rd rd rd rd rd rd rd
+roles=[] perm="*" risk="unknown" -> rd rd rd rd rd rd rd rd
+roles=[] perm="*" risk="SAFE" -> rd rd rd rd rd rd rd rd
+roles=[] perm="audit.read" risk="safe" -> rd rd rd rd rd rd rd rd
+roles=[] perm="audit.read" risk="write" -> rd rd rd rd rd rd rd rd
+roles=[] perm="audit.read" risk="destructive" -> rd rd rd rd rd rd rd rd
+roles=[] perm="audit.read" risk="privileged" -> rd rd rd rd rd rd rd rd
+roles=[] perm="audit.read" risk="" -> rd rd rd rd rd rd rd rd
+roles=[] perm="audit.read" risk="*" -> rd rd rd rd rd rd rd rd
+roles=[] perm="audit.read" risk="unknown" -> rd rd rd rd rd rd rd rd
+roles=[] perm="audit.read" risk="SAFE" -> rd rd rd rd rd rd rd rd
+roles=[] perm="file.upload" risk="safe" -> rd rd rd rd rd rd rd rd
+roles=[] perm="file.upload" risk="write" -> rd rd rd rd rd rd rd rd
+roles=[] perm="file.upload" risk="destructive" -> rd rd rd rd rd rd rd rd
+roles=[] perm="file.upload" risk="privileged" -> rd rd rd rd rd rd rd rd
+roles=[] perm="file.upload" risk="" -> rd rd rd rd rd rd rd rd
+roles=[] perm="file.upload" risk="*" -> rd rd rd rd rd rd rd rd
+roles=[] perm="file.upload" risk="unknown" -> rd rd rd rd rd rd rd rd
+roles=[] perm="file.upload" risk="SAFE" -> rd rd rd rd rd rd rd rd
+roles=[] perm="file.delete" risk="safe" -> rd rd rd rd rd rd rd rd
+roles=[] perm="file.delete" risk="write" -> rd rd rd rd rd rd rd rd
+roles=[] perm="file.delete" risk="destructive" -> rd rd rd rd rd rd rd rd
+roles=[] perm="file.delete" risk="privileged" -> rd rd rd rd rd rd rd rd
+roles=[] perm="file.delete" risk="" -> rd rd rd rd rd rd rd rd
+roles=[] perm="file.delete" risk="*" -> rd rd rd rd rd rd rd rd
+roles=[] perm="file.delete" risk="unknown" -> rd rd rd rd rd rd rd rd
+roles=[] perm="file.delete" risk="SAFE" -> rd rd rd rd rd rd rd rd
+roles=[] perm="file.*" risk="safe" -> rd rd rd rd rd rd rd rd
+roles=[] perm="file.*" risk="write" -> rd rd rd rd rd rd rd rd
+roles=[] perm="file.*" risk="destructive" -> rd rd rd rd rd rd rd rd
+roles=[] perm="file.*" risk="privileged" -> rd rd rd rd rd rd rd rd
+roles=[] perm="file.*" risk="" -> rd rd rd rd rd rd rd rd
+roles=[] perm="file.*" risk="*" -> rd rd rd rd rd rd rd rd
+roles=[] perm="file.*" risk="unknown" -> rd rd rd rd rd rd rd rd
+roles=[] perm="file.*" risk="SAFE" -> rd rd rd rd rd rd rd rd
+roles=[] perm="connection.list" risk="safe" -> rd rd rd rd rd rd rd rd
+roles=[] perm="connection.list" risk="write" -> rd rd rd rd rd rd rd rd
+roles=[] perm="connection.list" risk="destructive" -> rd rd rd rd rd rd rd rd
+roles=[] perm="connection.list" risk="privileged" -> rd rd rd rd rd rd rd rd
+roles=[] perm="connection.list" risk="" -> rd rd rd rd rd rd rd rd
+roles=[] perm="connection.list" risk="*" -> rd rd rd rd rd rd rd rd
+roles=[] perm="connection.list" risk="unknown" -> rd rd rd rd rd rd rd rd
+roles=[] perm="connection.list" risk="SAFE" -> rd rd rd rd rd rd rd rd
+roles=[] perm="AUDIT.READ" risk="safe" -> rd rd rd rd rd rd rd rd
+roles=[] perm="AUDIT.READ" risk="write" -> rd rd rd rd rd rd rd rd
+roles=[] perm="AUDIT.READ" risk="destructive" -> rd rd rd rd rd rd rd rd
+roles=[] perm="AUDIT.READ" risk="privileged" -> rd rd rd rd rd rd rd rd
+roles=[] perm="AUDIT.READ" risk="" -> rd rd rd rd rd rd rd rd
+roles=[] perm="AUDIT.READ" risk="*" -> rd rd rd rd rd rd rd rd
+roles=[] perm="AUDIT.READ" risk="unknown" -> rd rd rd rd rd rd rd rd
+roles=[] perm="AUDIT.READ" risk="SAFE" -> rd rd rd rd rd rd rd rd
+roles=[] perm="audit.read " risk="safe" -> rd rd rd rd rd rd rd rd
+roles=[] perm="audit.read " risk="write" -> rd rd rd rd rd rd rd rd
+roles=[] perm="audit.read " risk="destructive" -> rd rd rd rd rd rd rd rd
+roles=[] perm="audit.read " risk="privileged" -> rd rd rd rd rd rd rd rd
+roles=[] perm="audit.read " risk="" -> rd rd rd rd rd rd rd rd
+roles=[] perm="audit.read " risk="*" -> rd rd rd rd rd rd rd rd
+roles=[] perm="audit.read " risk="unknown" -> rd rd rd rd rd rd rd rd
+roles=[] perm="audit.read " risk="SAFE" -> rd rd rd rd rd rd rd rd
+roles=[] perm="a,b" risk="safe" -> rd rd rd rd rd rd rd rd
+roles=[] perm="a,b" risk="write" -> rd rd rd rd rd rd rd rd
+roles=[] perm="a,b" risk="destructive" -> rd rd rd rd rd rd rd rd
+roles=[] perm="a,b" risk="privileged" -> rd rd rd rd rd rd rd rd
+roles=[] perm="a,b" risk="" -> rd rd rd rd rd rd rd rd
+roles=[] perm="a,b" risk="*" -> rd rd rd rd rd rd rd rd
+roles=[] perm="a,b" risk="unknown" -> rd rd rd rd rd rd rd rd
+roles=[] perm="a,b" risk="SAFE" -> rd rd rd rd rd rd rd rd
+roles=[] perm="rôle.ünïcode" risk="safe" -> rd rd rd rd rd rd rd rd
+roles=[] perm="rôle.ünïcode" risk="write" -> rd rd rd rd rd rd rd rd
+roles=[] perm="rôle.ünïcode" risk="destructive" -> rd rd rd rd rd rd rd rd
+roles=[] perm="rôle.ünïcode" risk="privileged" -> rd rd rd rd rd rd rd rd
+roles=[] perm="rôle.ünïcode" risk="" -> rd rd rd rd rd rd rd rd
+roles=[] perm="rôle.ünïcode" risk="*" -> rd rd rd rd rd rd rd rd
+roles=[] perm="rôle.ünïcode" risk="unknown" -> rd rd rd rd rd rd rd rd
+roles=[] perm="rôle.ünïcode" risk="SAFE" -> rd rd rd rd rd rd rd rd
+roles=["admin"] perm="" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["admin"] perm="" risk="write" -> +d +d nd nd gd +d +d gd
+roles=["admin"] perm="" risk="destructive" -> +d +d nd nd gd +d +d gd
+roles=["admin"] perm="" risk="privileged" -> +d +d nd nd gd gd +d gd
+roles=["admin"] perm="" risk="" -> +d +d nd nd gd gd gd gd
+roles=["admin"] perm="" risk="*" -> +d +d nd nd gd gd gd gd
+roles=["admin"] perm="" risk="unknown" -> +d +d nd nd gd gd gd gd
+roles=["admin"] perm="" risk="SAFE" -> +d +d nd nd gd gd gd gd
+roles=["admin"] perm="*" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["admin"] perm="*" risk="write" -> +d +d nd nd gd +d +d gd
+roles=["admin"] perm="*" risk="destructive" -> +d +d nd nd gd +d +d gd
+roles=["admin"] perm="*" risk="privileged" -> +d +d nd nd gd gd +d gd
+roles=["admin"] perm="*" risk="" -> +d +d nd nd gd gd gd gd
+roles=["admin"] perm="*" risk="*" -> +d +d nd nd gd gd gd gd
+roles=["admin"] perm="*" risk="unknown" -> +d +d nd nd gd gd gd gd
+roles=["admin"] perm="*" risk="SAFE" -> +d +d nd nd gd gd gd gd
+roles=["admin"] perm="audit.read" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["admin"] perm="audit.read" risk="write" -> +d +d nd nd gd +d +d gd
+roles=["admin"] perm="audit.read" risk="destructive" -> +d +d nd nd gd +d +d gd
+roles=["admin"] perm="audit.read" risk="privileged" -> +d +d nd nd gd gd +d gd
+roles=["admin"] perm="audit.read" risk="" -> +d +d nd nd gd gd gd gd
+roles=["admin"] perm="audit.read" risk="*" -> +d +d nd nd gd gd gd gd
+roles=["admin"] perm="audit.read" risk="unknown" -> +d +d nd nd gd gd gd gd
+roles=["admin"] perm="audit.read" risk="SAFE" -> +d +d nd nd gd gd gd gd
+roles=["admin"] perm="file.upload" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["admin"] perm="file.upload" risk="write" -> +d +d nd nd gd +d +d gd
+roles=["admin"] perm="file.upload" risk="destructive" -> +d +d nd nd gd +d +d gd
+roles=["admin"] perm="file.upload" risk="privileged" -> +d +d nd nd gd gd +d gd
+roles=["admin"] perm="file.upload" risk="" -> +d +d nd nd gd gd gd gd
+roles=["admin"] perm="file.upload" risk="*" -> +d +d nd nd gd gd gd gd
+roles=["admin"] perm="file.upload" risk="unknown" -> +d +d nd nd gd gd gd gd
+roles=["admin"] perm="file.upload" risk="SAFE" -> +d +d nd nd gd gd gd gd
+roles=["admin"] perm="file.delete" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["admin"] perm="file.delete" risk="write" -> +d +d nd nd gd +d +d gd
+roles=["admin"] perm="file.delete" risk="destructive" -> +d +d nd nd gd +d +d gd
+roles=["admin"] perm="file.delete" risk="privileged" -> +d +d nd nd gd gd +d gd
+roles=["admin"] perm="file.delete" risk="" -> +d +d nd nd gd gd gd gd
+roles=["admin"] perm="file.delete" risk="*" -> +d +d nd nd gd gd gd gd
+roles=["admin"] perm="file.delete" risk="unknown" -> +d +d nd nd gd gd gd gd
+roles=["admin"] perm="file.delete" risk="SAFE" -> +d +d nd nd gd gd gd gd
+roles=["admin"] perm="file.*" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["admin"] perm="file.*" risk="write" -> +d +d nd nd gd +d +d gd
+roles=["admin"] perm="file.*" risk="destructive" -> +d +d nd nd gd +d +d gd
+roles=["admin"] perm="file.*" risk="privileged" -> +d +d nd nd gd gd +d gd
+roles=["admin"] perm="file.*" risk="" -> +d +d nd nd gd gd gd gd
+roles=["admin"] perm="file.*" risk="*" -> +d +d nd nd gd gd gd gd
+roles=["admin"] perm="file.*" risk="unknown" -> +d +d nd nd gd gd gd gd
+roles=["admin"] perm="file.*" risk="SAFE" -> +d +d nd nd gd gd gd gd
+roles=["admin"] perm="connection.list" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["admin"] perm="connection.list" risk="write" -> +d +d nd nd gd +d +d gd
+roles=["admin"] perm="connection.list" risk="destructive" -> +d +d nd nd gd +d +d gd
+roles=["admin"] perm="connection.list" risk="privileged" -> +d +d nd nd gd gd +d gd
+roles=["admin"] perm="connection.list" risk="" -> +d +d nd nd gd gd gd gd
+roles=["admin"] perm="connection.list" risk="*" -> +d +d nd nd gd gd gd gd
+roles=["admin"] perm="connection.list" risk="unknown" -> +d +d nd nd gd gd gd gd
+roles=["admin"] perm="connection.list" risk="SAFE" -> +d +d nd nd gd gd gd gd
+roles=["admin"] perm="AUDIT.READ" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["admin"] perm="AUDIT.READ" risk="write" -> +d +d nd nd gd +d +d gd
+roles=["admin"] perm="AUDIT.READ" risk="destructive" -> +d +d nd nd gd +d +d gd
+roles=["admin"] perm="AUDIT.READ" risk="privileged" -> +d +d nd nd gd gd +d gd
+roles=["admin"] perm="AUDIT.READ" risk="" -> +d +d nd nd gd gd gd gd
+roles=["admin"] perm="AUDIT.READ" risk="*" -> +d +d nd nd gd gd gd gd
+roles=["admin"] perm="AUDIT.READ" risk="unknown" -> +d +d nd nd gd gd gd gd
+roles=["admin"] perm="AUDIT.READ" risk="SAFE" -> +d +d nd nd gd gd gd gd
+roles=["admin"] perm="audit.read " risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["admin"] perm="audit.read " risk="write" -> +d +d nd nd gd +d +d gd
+roles=["admin"] perm="audit.read " risk="destructive" -> +d +d nd nd gd +d +d gd
+roles=["admin"] perm="audit.read " risk="privileged" -> +d +d nd nd gd gd +d gd
+roles=["admin"] perm="audit.read " risk="" -> +d +d nd nd gd gd gd gd
+roles=["admin"] perm="audit.read " risk="*" -> +d +d nd nd gd gd gd gd
+roles=["admin"] perm="audit.read " risk="unknown" -> +d +d nd nd gd gd gd gd
+roles=["admin"] perm="audit.read " risk="SAFE" -> +d +d nd nd gd gd gd gd
+roles=["admin"] perm="a,b" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["admin"] perm="a,b" risk="write" -> +d +d nd nd gd +d +d gd
+roles=["admin"] perm="a,b" risk="destructive" -> +d +d nd nd gd +d +d gd
+roles=["admin"] perm="a,b" risk="privileged" -> +d +d nd nd gd gd +d gd
+roles=["admin"] perm="a,b" risk="" -> +d +d nd nd gd gd gd gd
+roles=["admin"] perm="a,b" risk="*" -> +d +d nd nd gd gd gd gd
+roles=["admin"] perm="a,b" risk="unknown" -> +d +d nd nd gd gd gd gd
+roles=["admin"] perm="a,b" risk="SAFE" -> +d +d nd nd gd gd gd gd
+roles=["admin"] perm="rôle.ünïcode" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["admin"] perm="rôle.ünïcode" risk="write" -> +d +d nd nd gd +d +d gd
+roles=["admin"] perm="rôle.ünïcode" risk="destructive" -> +d +d nd nd gd +d +d gd
+roles=["admin"] perm="rôle.ünïcode" risk="privileged" -> +d +d nd nd gd gd +d gd
+roles=["admin"] perm="rôle.ünïcode" risk="" -> +d +d nd nd gd gd gd gd
+roles=["admin"] perm="rôle.ünïcode" risk="*" -> +d +d nd nd gd gd gd gd
+roles=["admin"] perm="rôle.ünïcode" risk="unknown" -> +d +d nd nd gd gd gd gd
+roles=["admin"] perm="rôle.ünïcode" risk="SAFE" -> +d +d nd nd gd gd gd gd
+roles=["operator"] perm="" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["operator"] perm="" risk="write" -> +d +d nd nd gd +d +d gd
+roles=["operator"] perm="" risk="destructive" -> +d +d nd nd gd +d +d gd
+roles=["operator"] perm="" risk="privileged" -> +d +d nd nd gd gd +d gd
+roles=["operator"] perm="" risk="" -> rd rd nd nd gd gd gd gd
+roles=["operator"] perm="" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["operator"] perm="" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["operator"] perm="" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["operator"] perm="*" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["operator"] perm="*" risk="write" -> +d +d nd nd gd +d +d gd
+roles=["operator"] perm="*" risk="destructive" -> +d +d nd nd gd +d +d gd
+roles=["operator"] perm="*" risk="privileged" -> +d +d nd nd gd gd +d gd
+roles=["operator"] perm="*" risk="" -> rd rd nd nd gd gd gd gd
+roles=["operator"] perm="*" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["operator"] perm="*" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["operator"] perm="*" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["operator"] perm="audit.read" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["operator"] perm="audit.read" risk="write" -> +d +d nd nd gd +d +d gd
+roles=["operator"] perm="audit.read" risk="destructive" -> +d +d nd nd gd +d +d gd
+roles=["operator"] perm="audit.read" risk="privileged" -> +d +d nd nd gd gd +d gd
+roles=["operator"] perm="audit.read" risk="" -> rd rd nd nd gd gd gd gd
+roles=["operator"] perm="audit.read" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["operator"] perm="audit.read" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["operator"] perm="audit.read" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["operator"] perm="file.upload" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["operator"] perm="file.upload" risk="write" -> +d +d nd nd gd +d +d gd
+roles=["operator"] perm="file.upload" risk="destructive" -> +d +d nd nd gd +d +d gd
+roles=["operator"] perm="file.upload" risk="privileged" -> +d +d nd nd gd gd +d gd
+roles=["operator"] perm="file.upload" risk="" -> rd rd nd nd gd gd gd gd
+roles=["operator"] perm="file.upload" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["operator"] perm="file.upload" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["operator"] perm="file.upload" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["operator"] perm="file.delete" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["operator"] perm="file.delete" risk="write" -> +d +d nd nd gd +d +d gd
+roles=["operator"] perm="file.delete" risk="destructive" -> +d +d nd nd gd +d +d gd
+roles=["operator"] perm="file.delete" risk="privileged" -> +d +d nd nd gd gd +d gd
+roles=["operator"] perm="file.delete" risk="" -> rd rd nd nd gd gd gd gd
+roles=["operator"] perm="file.delete" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["operator"] perm="file.delete" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["operator"] perm="file.delete" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["operator"] perm="file.*" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["operator"] perm="file.*" risk="write" -> +d +d nd nd gd +d +d gd
+roles=["operator"] perm="file.*" risk="destructive" -> +d +d nd nd gd +d +d gd
+roles=["operator"] perm="file.*" risk="privileged" -> +d +d nd nd gd gd +d gd
+roles=["operator"] perm="file.*" risk="" -> rd rd nd nd gd gd gd gd
+roles=["operator"] perm="file.*" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["operator"] perm="file.*" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["operator"] perm="file.*" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["operator"] perm="connection.list" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["operator"] perm="connection.list" risk="write" -> +d +d nd nd gd +d +d gd
+roles=["operator"] perm="connection.list" risk="destructive" -> +d +d nd nd gd +d +d gd
+roles=["operator"] perm="connection.list" risk="privileged" -> +d +d nd nd gd gd +d gd
+roles=["operator"] perm="connection.list" risk="" -> rd rd nd nd gd gd gd gd
+roles=["operator"] perm="connection.list" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["operator"] perm="connection.list" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["operator"] perm="connection.list" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["operator"] perm="AUDIT.READ" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["operator"] perm="AUDIT.READ" risk="write" -> +d +d nd nd gd +d +d gd
+roles=["operator"] perm="AUDIT.READ" risk="destructive" -> +d +d nd nd gd +d +d gd
+roles=["operator"] perm="AUDIT.READ" risk="privileged" -> +d +d nd nd gd gd +d gd
+roles=["operator"] perm="AUDIT.READ" risk="" -> rd rd nd nd gd gd gd gd
+roles=["operator"] perm="AUDIT.READ" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["operator"] perm="AUDIT.READ" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["operator"] perm="AUDIT.READ" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["operator"] perm="audit.read " risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["operator"] perm="audit.read " risk="write" -> +d +d nd nd gd +d +d gd
+roles=["operator"] perm="audit.read " risk="destructive" -> +d +d nd nd gd +d +d gd
+roles=["operator"] perm="audit.read " risk="privileged" -> +d +d nd nd gd gd +d gd
+roles=["operator"] perm="audit.read " risk="" -> rd rd nd nd gd gd gd gd
+roles=["operator"] perm="audit.read " risk="*" -> rd rd nd nd gd gd gd gd
+roles=["operator"] perm="audit.read " risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["operator"] perm="audit.read " risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["operator"] perm="a,b" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["operator"] perm="a,b" risk="write" -> +d +d nd nd gd +d +d gd
+roles=["operator"] perm="a,b" risk="destructive" -> +d +d nd nd gd +d +d gd
+roles=["operator"] perm="a,b" risk="privileged" -> +d +d nd nd gd gd +d gd
+roles=["operator"] perm="a,b" risk="" -> rd rd nd nd gd gd gd gd
+roles=["operator"] perm="a,b" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["operator"] perm="a,b" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["operator"] perm="a,b" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["operator"] perm="rôle.ünïcode" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["operator"] perm="rôle.ünïcode" risk="write" -> +d +d nd nd gd +d +d gd
+roles=["operator"] perm="rôle.ünïcode" risk="destructive" -> +d +d nd nd gd +d +d gd
+roles=["operator"] perm="rôle.ünïcode" risk="privileged" -> +d +d nd nd gd gd +d gd
+roles=["operator"] perm="rôle.ünïcode" risk="" -> rd rd nd nd gd gd gd gd
+roles=["operator"] perm="rôle.ünïcode" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["operator"] perm="rôle.ünïcode" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["operator"] perm="rôle.ünïcode" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["viewer"] perm="" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["viewer"] perm="" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["viewer"] perm="" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["viewer"] perm="" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["viewer"] perm="" risk="" -> rd rd nd nd gd gd gd gd
+roles=["viewer"] perm="" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["viewer"] perm="" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["viewer"] perm="" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["viewer"] perm="*" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["viewer"] perm="*" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["viewer"] perm="*" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["viewer"] perm="*" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["viewer"] perm="*" risk="" -> rd rd nd nd gd gd gd gd
+roles=["viewer"] perm="*" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["viewer"] perm="*" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["viewer"] perm="*" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["viewer"] perm="audit.read" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["viewer"] perm="audit.read" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["viewer"] perm="audit.read" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["viewer"] perm="audit.read" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["viewer"] perm="audit.read" risk="" -> rd rd nd nd gd gd gd gd
+roles=["viewer"] perm="audit.read" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["viewer"] perm="audit.read" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["viewer"] perm="audit.read" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["viewer"] perm="file.upload" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["viewer"] perm="file.upload" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["viewer"] perm="file.upload" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["viewer"] perm="file.upload" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["viewer"] perm="file.upload" risk="" -> rd rd nd nd gd gd gd gd
+roles=["viewer"] perm="file.upload" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["viewer"] perm="file.upload" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["viewer"] perm="file.upload" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["viewer"] perm="file.delete" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["viewer"] perm="file.delete" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["viewer"] perm="file.delete" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["viewer"] perm="file.delete" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["viewer"] perm="file.delete" risk="" -> rd rd nd nd gd gd gd gd
+roles=["viewer"] perm="file.delete" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["viewer"] perm="file.delete" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["viewer"] perm="file.delete" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["viewer"] perm="file.*" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["viewer"] perm="file.*" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["viewer"] perm="file.*" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["viewer"] perm="file.*" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["viewer"] perm="file.*" risk="" -> rd rd nd nd gd gd gd gd
+roles=["viewer"] perm="file.*" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["viewer"] perm="file.*" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["viewer"] perm="file.*" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["viewer"] perm="connection.list" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["viewer"] perm="connection.list" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["viewer"] perm="connection.list" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["viewer"] perm="connection.list" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["viewer"] perm="connection.list" risk="" -> rd rd nd nd gd gd gd gd
+roles=["viewer"] perm="connection.list" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["viewer"] perm="connection.list" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["viewer"] perm="connection.list" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["viewer"] perm="AUDIT.READ" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["viewer"] perm="AUDIT.READ" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["viewer"] perm="AUDIT.READ" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["viewer"] perm="AUDIT.READ" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["viewer"] perm="AUDIT.READ" risk="" -> rd rd nd nd gd gd gd gd
+roles=["viewer"] perm="AUDIT.READ" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["viewer"] perm="AUDIT.READ" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["viewer"] perm="AUDIT.READ" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["viewer"] perm="audit.read " risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["viewer"] perm="audit.read " risk="write" -> rd rd nd nd gd +d +d gd
+roles=["viewer"] perm="audit.read " risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["viewer"] perm="audit.read " risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["viewer"] perm="audit.read " risk="" -> rd rd nd nd gd gd gd gd
+roles=["viewer"] perm="audit.read " risk="*" -> rd rd nd nd gd gd gd gd
+roles=["viewer"] perm="audit.read " risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["viewer"] perm="audit.read " risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["viewer"] perm="a,b" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["viewer"] perm="a,b" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["viewer"] perm="a,b" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["viewer"] perm="a,b" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["viewer"] perm="a,b" risk="" -> rd rd nd nd gd gd gd gd
+roles=["viewer"] perm="a,b" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["viewer"] perm="a,b" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["viewer"] perm="a,b" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["viewer"] perm="rôle.ünïcode" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["viewer"] perm="rôle.ünïcode" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["viewer"] perm="rôle.ünïcode" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["viewer"] perm="rôle.ünïcode" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["viewer"] perm="rôle.ünïcode" risk="" -> rd rd nd nd gd gd gd gd
+roles=["viewer"] perm="rôle.ünïcode" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["viewer"] perm="rôle.ünïcode" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["viewer"] perm="rôle.ünïcode" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["auditor"] perm="" risk="safe" -> rd rd nd nd +d +d +d gd
+roles=["auditor"] perm="" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["auditor"] perm="" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["auditor"] perm="" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["auditor"] perm="" risk="" -> rd rd nd nd gd gd gd gd
+roles=["auditor"] perm="" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["auditor"] perm="" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["auditor"] perm="" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["auditor"] perm="*" risk="safe" -> rd rd nd nd +d +d +d gd
+roles=["auditor"] perm="*" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["auditor"] perm="*" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["auditor"] perm="*" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["auditor"] perm="*" risk="" -> rd rd nd nd gd gd gd gd
+roles=["auditor"] perm="*" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["auditor"] perm="*" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["auditor"] perm="*" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["auditor"] perm="audit.read" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["auditor"] perm="audit.read" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["auditor"] perm="audit.read" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["auditor"] perm="audit.read" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["auditor"] perm="audit.read" risk="" -> rd rd nd nd gd gd gd gd
+roles=["auditor"] perm="audit.read" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["auditor"] perm="audit.read" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["auditor"] perm="audit.read" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["auditor"] perm="file.upload" risk="safe" -> rd rd nd nd +d +d +d gd
+roles=["auditor"] perm="file.upload" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["auditor"] perm="file.upload" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["auditor"] perm="file.upload" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["auditor"] perm="file.upload" risk="" -> rd rd nd nd gd gd gd gd
+roles=["auditor"] perm="file.upload" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["auditor"] perm="file.upload" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["auditor"] perm="file.upload" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["auditor"] perm="file.delete" risk="safe" -> rd rd nd nd +d +d +d gd
+roles=["auditor"] perm="file.delete" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["auditor"] perm="file.delete" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["auditor"] perm="file.delete" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["auditor"] perm="file.delete" risk="" -> rd rd nd nd gd gd gd gd
+roles=["auditor"] perm="file.delete" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["auditor"] perm="file.delete" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["auditor"] perm="file.delete" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["auditor"] perm="file.*" risk="safe" -> rd rd nd nd +d +d +d gd
+roles=["auditor"] perm="file.*" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["auditor"] perm="file.*" risk="destructive" -> +d +d nd nd gd +d +d gd
+roles=["auditor"] perm="file.*" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["auditor"] perm="file.*" risk="" -> rd rd nd nd gd gd gd gd
+roles=["auditor"] perm="file.*" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["auditor"] perm="file.*" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["auditor"] perm="file.*" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["auditor"] perm="connection.list" risk="safe" -> rd rd nd nd +d +d +d gd
+roles=["auditor"] perm="connection.list" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["auditor"] perm="connection.list" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["auditor"] perm="connection.list" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["auditor"] perm="connection.list" risk="" -> rd rd nd nd gd gd gd gd
+roles=["auditor"] perm="connection.list" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["auditor"] perm="connection.list" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["auditor"] perm="connection.list" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["auditor"] perm="AUDIT.READ" risk="safe" -> rd rd nd nd +d +d +d gd
+roles=["auditor"] perm="AUDIT.READ" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["auditor"] perm="AUDIT.READ" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["auditor"] perm="AUDIT.READ" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["auditor"] perm="AUDIT.READ" risk="" -> rd rd nd nd gd gd gd gd
+roles=["auditor"] perm="AUDIT.READ" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["auditor"] perm="AUDIT.READ" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["auditor"] perm="AUDIT.READ" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["auditor"] perm="audit.read " risk="safe" -> rd rd nd nd +d +d +d gd
+roles=["auditor"] perm="audit.read " risk="write" -> rd rd nd nd gd +d +d gd
+roles=["auditor"] perm="audit.read " risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["auditor"] perm="audit.read " risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["auditor"] perm="audit.read " risk="" -> rd rd nd nd gd gd gd gd
+roles=["auditor"] perm="audit.read " risk="*" -> rd rd nd nd gd gd gd gd
+roles=["auditor"] perm="audit.read " risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["auditor"] perm="audit.read " risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["auditor"] perm="a,b" risk="safe" -> rd rd nd nd +d +d +d gd
+roles=["auditor"] perm="a,b" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["auditor"] perm="a,b" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["auditor"] perm="a,b" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["auditor"] perm="a,b" risk="" -> rd rd nd nd gd gd gd gd
+roles=["auditor"] perm="a,b" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["auditor"] perm="a,b" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["auditor"] perm="a,b" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["auditor"] perm="rôle.ünïcode" risk="safe" -> rd rd nd nd +d +d +d gd
+roles=["auditor"] perm="rôle.ünïcode" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["auditor"] perm="rôle.ünïcode" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["auditor"] perm="rôle.ünïcode" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["auditor"] perm="rôle.ünïcode" risk="" -> rd rd nd nd gd gd gd gd
+roles=["auditor"] perm="rôle.ünïcode" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["auditor"] perm="rôle.ünïcode" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["auditor"] perm="rôle.ünïcode" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["file-uploader"] perm="" risk="safe" -> rd rd nd nd +d +d +d gd
+roles=["file-uploader"] perm="" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["file-uploader"] perm="" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["file-uploader"] perm="" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["file-uploader"] perm="" risk="" -> rd rd nd nd gd gd gd gd
+roles=["file-uploader"] perm="" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["file-uploader"] perm="" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["file-uploader"] perm="" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["file-uploader"] perm="*" risk="safe" -> rd rd nd nd +d +d +d gd
+roles=["file-uploader"] perm="*" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["file-uploader"] perm="*" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["file-uploader"] perm="*" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["file-uploader"] perm="*" risk="" -> rd rd nd nd gd gd gd gd
+roles=["file-uploader"] perm="*" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["file-uploader"] perm="*" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["file-uploader"] perm="*" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["file-uploader"] perm="audit.read" risk="safe" -> rd rd nd nd +d +d +d gd
+roles=["file-uploader"] perm="audit.read" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["file-uploader"] perm="audit.read" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["file-uploader"] perm="audit.read" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["file-uploader"] perm="audit.read" risk="" -> rd rd nd nd gd gd gd gd
+roles=["file-uploader"] perm="audit.read" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["file-uploader"] perm="audit.read" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["file-uploader"] perm="audit.read" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["file-uploader"] perm="file.upload" risk="safe" -> rd rd nd nd +d +d +d gd
+roles=["file-uploader"] perm="file.upload" risk="write" -> +d +d nd nd gd +d +d gd
+roles=["file-uploader"] perm="file.upload" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["file-uploader"] perm="file.upload" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["file-uploader"] perm="file.upload" risk="" -> rd rd nd nd gd gd gd gd
+roles=["file-uploader"] perm="file.upload" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["file-uploader"] perm="file.upload" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["file-uploader"] perm="file.upload" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["file-uploader"] perm="file.delete" risk="safe" -> rd rd nd nd +d +d +d gd
+roles=["file-uploader"] perm="file.delete" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["file-uploader"] perm="file.delete" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["file-uploader"] perm="file.delete" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["file-uploader"] perm="file.delete" risk="" -> rd rd nd nd gd gd gd gd
+roles=["file-uploader"] perm="file.delete" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["file-uploader"] perm="file.delete" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["file-uploader"] perm="file.delete" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["file-uploader"] perm="file.*" risk="safe" -> rd rd nd nd +d +d +d gd
+roles=["file-uploader"] perm="file.*" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["file-uploader"] perm="file.*" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["file-uploader"] perm="file.*" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["file-uploader"] perm="file.*" risk="" -> rd rd nd nd gd gd gd gd
+roles=["file-uploader"] perm="file.*" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["file-uploader"] perm="file.*" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["file-uploader"] perm="file.*" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["file-uploader"] perm="connection.list" risk="safe" -> rd rd nd nd +d +d +d gd
+roles=["file-uploader"] perm="connection.list" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["file-uploader"] perm="connection.list" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["file-uploader"] perm="connection.list" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["file-uploader"] perm="connection.list" risk="" -> rd rd nd nd gd gd gd gd
+roles=["file-uploader"] perm="connection.list" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["file-uploader"] perm="connection.list" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["file-uploader"] perm="connection.list" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["file-uploader"] perm="AUDIT.READ" risk="safe" -> rd rd nd nd +d +d +d gd
+roles=["file-uploader"] perm="AUDIT.READ" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["file-uploader"] perm="AUDIT.READ" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["file-uploader"] perm="AUDIT.READ" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["file-uploader"] perm="AUDIT.READ" risk="" -> rd rd nd nd gd gd gd gd
+roles=["file-uploader"] perm="AUDIT.READ" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["file-uploader"] perm="AUDIT.READ" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["file-uploader"] perm="AUDIT.READ" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["file-uploader"] perm="audit.read " risk="safe" -> rd rd nd nd +d +d +d gd
+roles=["file-uploader"] perm="audit.read " risk="write" -> rd rd nd nd gd +d +d gd
+roles=["file-uploader"] perm="audit.read " risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["file-uploader"] perm="audit.read " risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["file-uploader"] perm="audit.read " risk="" -> rd rd nd nd gd gd gd gd
+roles=["file-uploader"] perm="audit.read " risk="*" -> rd rd nd nd gd gd gd gd
+roles=["file-uploader"] perm="audit.read " risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["file-uploader"] perm="audit.read " risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["file-uploader"] perm="a,b" risk="safe" -> rd rd nd nd +d +d +d gd
+roles=["file-uploader"] perm="a,b" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["file-uploader"] perm="a,b" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["file-uploader"] perm="a,b" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["file-uploader"] perm="a,b" risk="" -> rd rd nd nd gd gd gd gd
+roles=["file-uploader"] perm="a,b" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["file-uploader"] perm="a,b" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["file-uploader"] perm="a,b" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["file-uploader"] perm="rôle.ünïcode" risk="safe" -> rd rd nd nd +d +d +d gd
+roles=["file-uploader"] perm="rôle.ünïcode" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["file-uploader"] perm="rôle.ünïcode" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["file-uploader"] perm="rôle.ünïcode" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["file-uploader"] perm="rôle.ünïcode" risk="" -> rd rd nd nd gd gd gd gd
+roles=["file-uploader"] perm="rôle.ünïcode" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["file-uploader"] perm="rôle.ünïcode" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["file-uploader"] perm="rôle.ünïcode" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["wildcard"] perm="" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["wildcard"] perm="" risk="write" -> +d +d nd nd gd +d +d gd
+roles=["wildcard"] perm="" risk="destructive" -> +d +d nd nd gd +d +d gd
+roles=["wildcard"] perm="" risk="privileged" -> +d +d nd nd gd gd +d gd
+roles=["wildcard"] perm="" risk="" -> +d +d nd nd gd gd gd gd
+roles=["wildcard"] perm="" risk="*" -> +d +d nd nd gd gd gd gd
+roles=["wildcard"] perm="" risk="unknown" -> +d +d nd nd gd gd gd gd
+roles=["wildcard"] perm="" risk="SAFE" -> +d +d nd nd gd gd gd gd
+roles=["wildcard"] perm="*" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["wildcard"] perm="*" risk="write" -> +d +d nd nd gd +d +d gd
+roles=["wildcard"] perm="*" risk="destructive" -> +d +d nd nd gd +d +d gd
+roles=["wildcard"] perm="*" risk="privileged" -> +d +d nd nd gd gd +d gd
+roles=["wildcard"] perm="*" risk="" -> +d +d nd nd gd gd gd gd
+roles=["wildcard"] perm="*" risk="*" -> +d +d nd nd gd gd gd gd
+roles=["wildcard"] perm="*" risk="unknown" -> +d +d nd nd gd gd gd gd
+roles=["wildcard"] perm="*" risk="SAFE" -> +d +d nd nd gd gd gd gd
+roles=["wildcard"] perm="audit.read" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["wildcard"] perm="audit.read" risk="write" -> +d +d nd nd gd +d +d gd
+roles=["wildcard"] perm="audit.read" risk="destructive" -> +d +d nd nd gd +d +d gd
+roles=["wildcard"] perm="audit.read" risk="privileged" -> +d +d nd nd gd gd +d gd
+roles=["wildcard"] perm="audit.read" risk="" -> +d +d nd nd gd gd gd gd
+roles=["wildcard"] perm="audit.read" risk="*" -> +d +d nd nd gd gd gd gd
+roles=["wildcard"] perm="audit.read" risk="unknown" -> +d +d nd nd gd gd gd gd
+roles=["wildcard"] perm="audit.read" risk="SAFE" -> +d +d nd nd gd gd gd gd
+roles=["wildcard"] perm="file.upload" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["wildcard"] perm="file.upload" risk="write" -> +d +d nd nd gd +d +d gd
+roles=["wildcard"] perm="file.upload" risk="destructive" -> +d +d nd nd gd +d +d gd
+roles=["wildcard"] perm="file.upload" risk="privileged" -> +d +d nd nd gd gd +d gd
+roles=["wildcard"] perm="file.upload" risk="" -> +d +d nd nd gd gd gd gd
+roles=["wildcard"] perm="file.upload" risk="*" -> +d +d nd nd gd gd gd gd
+roles=["wildcard"] perm="file.upload" risk="unknown" -> +d +d nd nd gd gd gd gd
+roles=["wildcard"] perm="file.upload" risk="SAFE" -> +d +d nd nd gd gd gd gd
+roles=["wildcard"] perm="file.delete" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["wildcard"] perm="file.delete" risk="write" -> +d +d nd nd gd +d +d gd
+roles=["wildcard"] perm="file.delete" risk="destructive" -> +d +d nd nd gd +d +d gd
+roles=["wildcard"] perm="file.delete" risk="privileged" -> +d +d nd nd gd gd +d gd
+roles=["wildcard"] perm="file.delete" risk="" -> +d +d nd nd gd gd gd gd
+roles=["wildcard"] perm="file.delete" risk="*" -> +d +d nd nd gd gd gd gd
+roles=["wildcard"] perm="file.delete" risk="unknown" -> +d +d nd nd gd gd gd gd
+roles=["wildcard"] perm="file.delete" risk="SAFE" -> +d +d nd nd gd gd gd gd
+roles=["wildcard"] perm="file.*" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["wildcard"] perm="file.*" risk="write" -> +d +d nd nd gd +d +d gd
+roles=["wildcard"] perm="file.*" risk="destructive" -> +d +d nd nd gd +d +d gd
+roles=["wildcard"] perm="file.*" risk="privileged" -> +d +d nd nd gd gd +d gd
+roles=["wildcard"] perm="file.*" risk="" -> +d +d nd nd gd gd gd gd
+roles=["wildcard"] perm="file.*" risk="*" -> +d +d nd nd gd gd gd gd
+roles=["wildcard"] perm="file.*" risk="unknown" -> +d +d nd nd gd gd gd gd
+roles=["wildcard"] perm="file.*" risk="SAFE" -> +d +d nd nd gd gd gd gd
+roles=["wildcard"] perm="connection.list" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["wildcard"] perm="connection.list" risk="write" -> +d +d nd nd gd +d +d gd
+roles=["wildcard"] perm="connection.list" risk="destructive" -> +d +d nd nd gd +d +d gd
+roles=["wildcard"] perm="connection.list" risk="privileged" -> +d +d nd nd gd gd +d gd
+roles=["wildcard"] perm="connection.list" risk="" -> +d +d nd nd gd gd gd gd
+roles=["wildcard"] perm="connection.list" risk="*" -> +d +d nd nd gd gd gd gd
+roles=["wildcard"] perm="connection.list" risk="unknown" -> +d +d nd nd gd gd gd gd
+roles=["wildcard"] perm="connection.list" risk="SAFE" -> +d +d nd nd gd gd gd gd
+roles=["wildcard"] perm="AUDIT.READ" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["wildcard"] perm="AUDIT.READ" risk="write" -> +d +d nd nd gd +d +d gd
+roles=["wildcard"] perm="AUDIT.READ" risk="destructive" -> +d +d nd nd gd +d +d gd
+roles=["wildcard"] perm="AUDIT.READ" risk="privileged" -> +d +d nd nd gd gd +d gd
+roles=["wildcard"] perm="AUDIT.READ" risk="" -> +d +d nd nd gd gd gd gd
+roles=["wildcard"] perm="AUDIT.READ" risk="*" -> +d +d nd nd gd gd gd gd
+roles=["wildcard"] perm="AUDIT.READ" risk="unknown" -> +d +d nd nd gd gd gd gd
+roles=["wildcard"] perm="AUDIT.READ" risk="SAFE" -> +d +d nd nd gd gd gd gd
+roles=["wildcard"] perm="audit.read " risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["wildcard"] perm="audit.read " risk="write" -> +d +d nd nd gd +d +d gd
+roles=["wildcard"] perm="audit.read " risk="destructive" -> +d +d nd nd gd +d +d gd
+roles=["wildcard"] perm="audit.read " risk="privileged" -> +d +d nd nd gd gd +d gd
+roles=["wildcard"] perm="audit.read " risk="" -> +d +d nd nd gd gd gd gd
+roles=["wildcard"] perm="audit.read " risk="*" -> +d +d nd nd gd gd gd gd
+roles=["wildcard"] perm="audit.read " risk="unknown" -> +d +d nd nd gd gd gd gd
+roles=["wildcard"] perm="audit.read " risk="SAFE" -> +d +d nd nd gd gd gd gd
+roles=["wildcard"] perm="a,b" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["wildcard"] perm="a,b" risk="write" -> +d +d nd nd gd +d +d gd
+roles=["wildcard"] perm="a,b" risk="destructive" -> +d +d nd nd gd +d +d gd
+roles=["wildcard"] perm="a,b" risk="privileged" -> +d +d nd nd gd gd +d gd
+roles=["wildcard"] perm="a,b" risk="" -> +d +d nd nd gd gd gd gd
+roles=["wildcard"] perm="a,b" risk="*" -> +d +d nd nd gd gd gd gd
+roles=["wildcard"] perm="a,b" risk="unknown" -> +d +d nd nd gd gd gd gd
+roles=["wildcard"] perm="a,b" risk="SAFE" -> +d +d nd nd gd gd gd gd
+roles=["wildcard"] perm="rôle.ünïcode" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["wildcard"] perm="rôle.ünïcode" risk="write" -> +d +d nd nd gd +d +d gd
+roles=["wildcard"] perm="rôle.ünïcode" risk="destructive" -> +d +d nd nd gd +d +d gd
+roles=["wildcard"] perm="rôle.ünïcode" risk="privileged" -> +d +d nd nd gd gd +d gd
+roles=["wildcard"] perm="rôle.ünïcode" risk="" -> +d +d nd nd gd gd gd gd
+roles=["wildcard"] perm="rôle.ünïcode" risk="*" -> +d +d nd nd gd gd gd gd
+roles=["wildcard"] perm="rôle.ünïcode" risk="unknown" -> +d +d nd nd gd gd gd gd
+roles=["wildcard"] perm="rôle.ünïcode" risk="SAFE" -> +d +d nd nd gd gd gd gd
+roles=["stranger-role"] perm="" risk="safe" -> rd rd nd nd +d +d +d gd
+roles=["stranger-role"] perm="" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["stranger-role"] perm="" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["stranger-role"] perm="" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["stranger-role"] perm="" risk="" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role"] perm="" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role"] perm="" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role"] perm="" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role"] perm="*" risk="safe" -> rd rd nd nd +d +d +d gd
+roles=["stranger-role"] perm="*" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["stranger-role"] perm="*" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["stranger-role"] perm="*" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["stranger-role"] perm="*" risk="" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role"] perm="*" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role"] perm="*" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role"] perm="*" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role"] perm="audit.read" risk="safe" -> rd rd nd nd +d +d +d gd
+roles=["stranger-role"] perm="audit.read" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["stranger-role"] perm="audit.read" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["stranger-role"] perm="audit.read" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["stranger-role"] perm="audit.read" risk="" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role"] perm="audit.read" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role"] perm="audit.read" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role"] perm="audit.read" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role"] perm="file.upload" risk="safe" -> rd rd nd nd +d +d +d gd
+roles=["stranger-role"] perm="file.upload" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["stranger-role"] perm="file.upload" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["stranger-role"] perm="file.upload" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["stranger-role"] perm="file.upload" risk="" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role"] perm="file.upload" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role"] perm="file.upload" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role"] perm="file.upload" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role"] perm="file.delete" risk="safe" -> rd rd nd nd +d +d +d gd
+roles=["stranger-role"] perm="file.delete" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["stranger-role"] perm="file.delete" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["stranger-role"] perm="file.delete" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["stranger-role"] perm="file.delete" risk="" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role"] perm="file.delete" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role"] perm="file.delete" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role"] perm="file.delete" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role"] perm="file.*" risk="safe" -> rd rd nd nd +d +d +d gd
+roles=["stranger-role"] perm="file.*" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["stranger-role"] perm="file.*" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["stranger-role"] perm="file.*" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["stranger-role"] perm="file.*" risk="" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role"] perm="file.*" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role"] perm="file.*" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role"] perm="file.*" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role"] perm="connection.list" risk="safe" -> rd rd nd nd +d +d +d gd
+roles=["stranger-role"] perm="connection.list" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["stranger-role"] perm="connection.list" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["stranger-role"] perm="connection.list" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["stranger-role"] perm="connection.list" risk="" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role"] perm="connection.list" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role"] perm="connection.list" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role"] perm="connection.list" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role"] perm="AUDIT.READ" risk="safe" -> rd rd nd nd +d +d +d gd
+roles=["stranger-role"] perm="AUDIT.READ" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["stranger-role"] perm="AUDIT.READ" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["stranger-role"] perm="AUDIT.READ" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["stranger-role"] perm="AUDIT.READ" risk="" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role"] perm="AUDIT.READ" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role"] perm="AUDIT.READ" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role"] perm="AUDIT.READ" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role"] perm="audit.read " risk="safe" -> rd rd nd nd +d +d +d gd
+roles=["stranger-role"] perm="audit.read " risk="write" -> rd rd nd nd gd +d +d gd
+roles=["stranger-role"] perm="audit.read " risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["stranger-role"] perm="audit.read " risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["stranger-role"] perm="audit.read " risk="" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role"] perm="audit.read " risk="*" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role"] perm="audit.read " risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role"] perm="audit.read " risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role"] perm="a,b" risk="safe" -> rd rd nd nd +d +d +d gd
+roles=["stranger-role"] perm="a,b" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["stranger-role"] perm="a,b" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["stranger-role"] perm="a,b" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["stranger-role"] perm="a,b" risk="" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role"] perm="a,b" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role"] perm="a,b" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role"] perm="a,b" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role"] perm="rôle.ünïcode" risk="safe" -> rd rd nd nd +d +d +d gd
+roles=["stranger-role"] perm="rôle.ünïcode" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["stranger-role"] perm="rôle.ünïcode" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["stranger-role"] perm="rôle.ünïcode" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["stranger-role"] perm="rôle.ünïcode" risk="" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role"] perm="rôle.ünïcode" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role"] perm="rôle.ünïcode" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role"] perm="rôle.ünïcode" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=[""] perm="" risk="safe" -> rd rd nd nd +d +d +d gd
+roles=[""] perm="" risk="write" -> rd rd nd nd gd +d +d gd
+roles=[""] perm="" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=[""] perm="" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=[""] perm="" risk="" -> rd rd nd nd gd gd gd gd
+roles=[""] perm="" risk="*" -> rd rd nd nd gd gd gd gd
+roles=[""] perm="" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=[""] perm="" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=[""] perm="*" risk="safe" -> rd rd nd nd +d +d +d gd
+roles=[""] perm="*" risk="write" -> rd rd nd nd gd +d +d gd
+roles=[""] perm="*" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=[""] perm="*" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=[""] perm="*" risk="" -> rd rd nd nd gd gd gd gd
+roles=[""] perm="*" risk="*" -> rd rd nd nd gd gd gd gd
+roles=[""] perm="*" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=[""] perm="*" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=[""] perm="audit.read" risk="safe" -> rd rd nd nd +d +d +d gd
+roles=[""] perm="audit.read" risk="write" -> rd rd nd nd gd +d +d gd
+roles=[""] perm="audit.read" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=[""] perm="audit.read" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=[""] perm="audit.read" risk="" -> rd rd nd nd gd gd gd gd
+roles=[""] perm="audit.read" risk="*" -> rd rd nd nd gd gd gd gd
+roles=[""] perm="audit.read" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=[""] perm="audit.read" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=[""] perm="file.upload" risk="safe" -> rd rd nd nd +d +d +d gd
+roles=[""] perm="file.upload" risk="write" -> rd rd nd nd gd +d +d gd
+roles=[""] perm="file.upload" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=[""] perm="file.upload" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=[""] perm="file.upload" risk="" -> rd rd nd nd gd gd gd gd
+roles=[""] perm="file.upload" risk="*" -> rd rd nd nd gd gd gd gd
+roles=[""] perm="file.upload" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=[""] perm="file.upload" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=[""] perm="file.delete" risk="safe" -> rd rd nd nd +d +d +d gd
+roles=[""] perm="file.delete" risk="write" -> rd rd nd nd gd +d +d gd
+roles=[""] perm="file.delete" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=[""] perm="file.delete" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=[""] perm="file.delete" risk="" -> rd rd nd nd gd gd gd gd
+roles=[""] perm="file.delete" risk="*" -> rd rd nd nd gd gd gd gd
+roles=[""] perm="file.delete" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=[""] perm="file.delete" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=[""] perm="file.*" risk="safe" -> rd rd nd nd +d +d +d gd
+roles=[""] perm="file.*" risk="write" -> rd rd nd nd gd +d +d gd
+roles=[""] perm="file.*" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=[""] perm="file.*" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=[""] perm="file.*" risk="" -> rd rd nd nd gd gd gd gd
+roles=[""] perm="file.*" risk="*" -> rd rd nd nd gd gd gd gd
+roles=[""] perm="file.*" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=[""] perm="file.*" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=[""] perm="connection.list" risk="safe" -> rd rd nd nd +d +d +d gd
+roles=[""] perm="connection.list" risk="write" -> rd rd nd nd gd +d +d gd
+roles=[""] perm="connection.list" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=[""] perm="connection.list" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=[""] perm="connection.list" risk="" -> rd rd nd nd gd gd gd gd
+roles=[""] perm="connection.list" risk="*" -> rd rd nd nd gd gd gd gd
+roles=[""] perm="connection.list" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=[""] perm="connection.list" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=[""] perm="AUDIT.READ" risk="safe" -> rd rd nd nd +d +d +d gd
+roles=[""] perm="AUDIT.READ" risk="write" -> rd rd nd nd gd +d +d gd
+roles=[""] perm="AUDIT.READ" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=[""] perm="AUDIT.READ" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=[""] perm="AUDIT.READ" risk="" -> rd rd nd nd gd gd gd gd
+roles=[""] perm="AUDIT.READ" risk="*" -> rd rd nd nd gd gd gd gd
+roles=[""] perm="AUDIT.READ" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=[""] perm="AUDIT.READ" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=[""] perm="audit.read " risk="safe" -> rd rd nd nd +d +d +d gd
+roles=[""] perm="audit.read " risk="write" -> rd rd nd nd gd +d +d gd
+roles=[""] perm="audit.read " risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=[""] perm="audit.read " risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=[""] perm="audit.read " risk="" -> rd rd nd nd gd gd gd gd
+roles=[""] perm="audit.read " risk="*" -> rd rd nd nd gd gd gd gd
+roles=[""] perm="audit.read " risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=[""] perm="audit.read " risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=[""] perm="a,b" risk="safe" -> rd rd nd nd +d +d +d gd
+roles=[""] perm="a,b" risk="write" -> rd rd nd nd gd +d +d gd
+roles=[""] perm="a,b" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=[""] perm="a,b" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=[""] perm="a,b" risk="" -> rd rd nd nd gd gd gd gd
+roles=[""] perm="a,b" risk="*" -> rd rd nd nd gd gd gd gd
+roles=[""] perm="a,b" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=[""] perm="a,b" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=[""] perm="rôle.ünïcode" risk="safe" -> rd rd nd nd +d +d +d gd
+roles=[""] perm="rôle.ünïcode" risk="write" -> rd rd nd nd gd +d +d gd
+roles=[""] perm="rôle.ünïcode" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=[""] perm="rôle.ünïcode" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=[""] perm="rôle.ünïcode" risk="" -> rd rd nd nd gd gd gd gd
+roles=[""] perm="rôle.ünïcode" risk="*" -> rd rd nd nd gd gd gd gd
+roles=[""] perm="rôle.ünïcode" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=[""] perm="rôle.ünïcode" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["Admin"] perm="" risk="safe" -> rd rd nd nd +d +d +d gd
+roles=["Admin"] perm="" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["Admin"] perm="" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["Admin"] perm="" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["Admin"] perm="" risk="" -> rd rd nd nd gd gd gd gd
+roles=["Admin"] perm="" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["Admin"] perm="" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["Admin"] perm="" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["Admin"] perm="*" risk="safe" -> rd rd nd nd +d +d +d gd
+roles=["Admin"] perm="*" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["Admin"] perm="*" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["Admin"] perm="*" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["Admin"] perm="*" risk="" -> rd rd nd nd gd gd gd gd
+roles=["Admin"] perm="*" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["Admin"] perm="*" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["Admin"] perm="*" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["Admin"] perm="audit.read" risk="safe" -> rd rd nd nd +d +d +d gd
+roles=["Admin"] perm="audit.read" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["Admin"] perm="audit.read" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["Admin"] perm="audit.read" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["Admin"] perm="audit.read" risk="" -> rd rd nd nd gd gd gd gd
+roles=["Admin"] perm="audit.read" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["Admin"] perm="audit.read" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["Admin"] perm="audit.read" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["Admin"] perm="file.upload" risk="safe" -> rd rd nd nd +d +d +d gd
+roles=["Admin"] perm="file.upload" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["Admin"] perm="file.upload" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["Admin"] perm="file.upload" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["Admin"] perm="file.upload" risk="" -> rd rd nd nd gd gd gd gd
+roles=["Admin"] perm="file.upload" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["Admin"] perm="file.upload" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["Admin"] perm="file.upload" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["Admin"] perm="file.delete" risk="safe" -> rd rd nd nd +d +d +d gd
+roles=["Admin"] perm="file.delete" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["Admin"] perm="file.delete" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["Admin"] perm="file.delete" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["Admin"] perm="file.delete" risk="" -> rd rd nd nd gd gd gd gd
+roles=["Admin"] perm="file.delete" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["Admin"] perm="file.delete" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["Admin"] perm="file.delete" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["Admin"] perm="file.*" risk="safe" -> rd rd nd nd +d +d +d gd
+roles=["Admin"] perm="file.*" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["Admin"] perm="file.*" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["Admin"] perm="file.*" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["Admin"] perm="file.*" risk="" -> rd rd nd nd gd gd gd gd
+roles=["Admin"] perm="file.*" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["Admin"] perm="file.*" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["Admin"] perm="file.*" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["Admin"] perm="connection.list" risk="safe" -> rd rd nd nd +d +d +d gd
+roles=["Admin"] perm="connection.list" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["Admin"] perm="connection.list" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["Admin"] perm="connection.list" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["Admin"] perm="connection.list" risk="" -> rd rd nd nd gd gd gd gd
+roles=["Admin"] perm="connection.list" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["Admin"] perm="connection.list" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["Admin"] perm="connection.list" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["Admin"] perm="AUDIT.READ" risk="safe" -> rd rd nd nd +d +d +d gd
+roles=["Admin"] perm="AUDIT.READ" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["Admin"] perm="AUDIT.READ" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["Admin"] perm="AUDIT.READ" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["Admin"] perm="AUDIT.READ" risk="" -> rd rd nd nd gd gd gd gd
+roles=["Admin"] perm="AUDIT.READ" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["Admin"] perm="AUDIT.READ" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["Admin"] perm="AUDIT.READ" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["Admin"] perm="audit.read " risk="safe" -> rd rd nd nd +d +d +d gd
+roles=["Admin"] perm="audit.read " risk="write" -> rd rd nd nd gd +d +d gd
+roles=["Admin"] perm="audit.read " risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["Admin"] perm="audit.read " risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["Admin"] perm="audit.read " risk="" -> rd rd nd nd gd gd gd gd
+roles=["Admin"] perm="audit.read " risk="*" -> rd rd nd nd gd gd gd gd
+roles=["Admin"] perm="audit.read " risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["Admin"] perm="audit.read " risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["Admin"] perm="a,b" risk="safe" -> rd rd nd nd +d +d +d gd
+roles=["Admin"] perm="a,b" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["Admin"] perm="a,b" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["Admin"] perm="a,b" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["Admin"] perm="a,b" risk="" -> rd rd nd nd gd gd gd gd
+roles=["Admin"] perm="a,b" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["Admin"] perm="a,b" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["Admin"] perm="a,b" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["Admin"] perm="rôle.ünïcode" risk="safe" -> rd rd nd nd +d +d +d gd
+roles=["Admin"] perm="rôle.ünïcode" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["Admin"] perm="rôle.ünïcode" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["Admin"] perm="rôle.ünïcode" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["Admin"] perm="rôle.ünïcode" risk="" -> rd rd nd nd gd gd gd gd
+roles=["Admin"] perm="rôle.ünïcode" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["Admin"] perm="rôle.ünïcode" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["Admin"] perm="rôle.ünïcode" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "auditor"] perm="" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["viewer" "auditor"] perm="" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["viewer" "auditor"] perm="" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["viewer" "auditor"] perm="" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["viewer" "auditor"] perm="" risk="" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "auditor"] perm="" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "auditor"] perm="" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "auditor"] perm="" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "auditor"] perm="*" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["viewer" "auditor"] perm="*" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["viewer" "auditor"] perm="*" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["viewer" "auditor"] perm="*" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["viewer" "auditor"] perm="*" risk="" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "auditor"] perm="*" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "auditor"] perm="*" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "auditor"] perm="*" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "auditor"] perm="audit.read" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["viewer" "auditor"] perm="audit.read" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["viewer" "auditor"] perm="audit.read" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["viewer" "auditor"] perm="audit.read" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["viewer" "auditor"] perm="audit.read" risk="" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "auditor"] perm="audit.read" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "auditor"] perm="audit.read" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "auditor"] perm="audit.read" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "auditor"] perm="file.upload" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["viewer" "auditor"] perm="file.upload" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["viewer" "auditor"] perm="file.upload" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["viewer" "auditor"] perm="file.upload" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["viewer" "auditor"] perm="file.upload" risk="" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "auditor"] perm="file.upload" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "auditor"] perm="file.upload" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "auditor"] perm="file.upload" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "auditor"] perm="file.delete" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["viewer" "auditor"] perm="file.delete" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["viewer" "auditor"] perm="file.delete" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["viewer" "auditor"] perm="file.delete" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["viewer" "auditor"] perm="file.delete" risk="" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "auditor"] perm="file.delete" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "auditor"] perm="file.delete" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "auditor"] perm="file.delete" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "auditor"] perm="file.*" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["viewer" "auditor"] perm="file.*" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["viewer" "auditor"] perm="file.*" risk="destructive" -> +d +d nd nd gd +d +d gd
+roles=["viewer" "auditor"] perm="file.*" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["viewer" "auditor"] perm="file.*" risk="" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "auditor"] perm="file.*" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "auditor"] perm="file.*" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "auditor"] perm="file.*" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "auditor"] perm="connection.list" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["viewer" "auditor"] perm="connection.list" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["viewer" "auditor"] perm="connection.list" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["viewer" "auditor"] perm="connection.list" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["viewer" "auditor"] perm="connection.list" risk="" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "auditor"] perm="connection.list" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "auditor"] perm="connection.list" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "auditor"] perm="connection.list" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "auditor"] perm="AUDIT.READ" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["viewer" "auditor"] perm="AUDIT.READ" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["viewer" "auditor"] perm="AUDIT.READ" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["viewer" "auditor"] perm="AUDIT.READ" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["viewer" "auditor"] perm="AUDIT.READ" risk="" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "auditor"] perm="AUDIT.READ" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "auditor"] perm="AUDIT.READ" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "auditor"] perm="AUDIT.READ" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "auditor"] perm="audit.read " risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["viewer" "auditor"] perm="audit.read " risk="write" -> rd rd nd nd gd +d +d gd
+roles=["viewer" "auditor"] perm="audit.read " risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["viewer" "auditor"] perm="audit.read " risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["viewer" "auditor"] perm="audit.read " risk="" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "auditor"] perm="audit.read " risk="*" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "auditor"] perm="audit.read " risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "auditor"] perm="audit.read " risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "auditor"] perm="a,b" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["viewer" "auditor"] perm="a,b" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["viewer" "auditor"] perm="a,b" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["viewer" "auditor"] perm="a,b" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["viewer" "auditor"] perm="a,b" risk="" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "auditor"] perm="a,b" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "auditor"] perm="a,b" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "auditor"] perm="a,b" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "auditor"] perm="rôle.ünïcode" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["viewer" "auditor"] perm="rôle.ünïcode" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["viewer" "auditor"] perm="rôle.ünïcode" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["viewer" "auditor"] perm="rôle.ünïcode" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["viewer" "auditor"] perm="rôle.ünïcode" risk="" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "auditor"] perm="rôle.ünïcode" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "auditor"] perm="rôle.ünïcode" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "auditor"] perm="rôle.ünïcode" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "file-uploader"] perm="" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["viewer" "file-uploader"] perm="" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["viewer" "file-uploader"] perm="" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["viewer" "file-uploader"] perm="" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["viewer" "file-uploader"] perm="" risk="" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "file-uploader"] perm="" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "file-uploader"] perm="" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "file-uploader"] perm="" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "file-uploader"] perm="*" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["viewer" "file-uploader"] perm="*" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["viewer" "file-uploader"] perm="*" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["viewer" "file-uploader"] perm="*" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["viewer" "file-uploader"] perm="*" risk="" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "file-uploader"] perm="*" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "file-uploader"] perm="*" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "file-uploader"] perm="*" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "file-uploader"] perm="audit.read" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["viewer" "file-uploader"] perm="audit.read" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["viewer" "file-uploader"] perm="audit.read" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["viewer" "file-uploader"] perm="audit.read" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["viewer" "file-uploader"] perm="audit.read" risk="" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "file-uploader"] perm="audit.read" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "file-uploader"] perm="audit.read" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "file-uploader"] perm="audit.read" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "file-uploader"] perm="file.upload" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["viewer" "file-uploader"] perm="file.upload" risk="write" -> +d +d nd nd gd +d +d gd
+roles=["viewer" "file-uploader"] perm="file.upload" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["viewer" "file-uploader"] perm="file.upload" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["viewer" "file-uploader"] perm="file.upload" risk="" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "file-uploader"] perm="file.upload" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "file-uploader"] perm="file.upload" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "file-uploader"] perm="file.upload" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "file-uploader"] perm="file.delete" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["viewer" "file-uploader"] perm="file.delete" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["viewer" "file-uploader"] perm="file.delete" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["viewer" "file-uploader"] perm="file.delete" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["viewer" "file-uploader"] perm="file.delete" risk="" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "file-uploader"] perm="file.delete" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "file-uploader"] perm="file.delete" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "file-uploader"] perm="file.delete" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "file-uploader"] perm="file.*" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["viewer" "file-uploader"] perm="file.*" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["viewer" "file-uploader"] perm="file.*" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["viewer" "file-uploader"] perm="file.*" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["viewer" "file-uploader"] perm="file.*" risk="" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "file-uploader"] perm="file.*" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "file-uploader"] perm="file.*" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "file-uploader"] perm="file.*" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "file-uploader"] perm="connection.list" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["viewer" "file-uploader"] perm="connection.list" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["viewer" "file-uploader"] perm="connection.list" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["viewer" "file-uploader"] perm="connection.list" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["viewer" "file-uploader"] perm="connection.list" risk="" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "file-uploader"] perm="connection.list" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "file-uploader"] perm="connection.list" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "file-uploader"] perm="connection.list" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "file-uploader"] perm="AUDIT.READ" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["viewer" "file-uploader"] perm="AUDIT.READ" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["viewer" "file-uploader"] perm="AUDIT.READ" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["viewer" "file-uploader"] perm="AUDIT.READ" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["viewer" "file-uploader"] perm="AUDIT.READ" risk="" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "file-uploader"] perm="AUDIT.READ" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "file-uploader"] perm="AUDIT.READ" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "file-uploader"] perm="AUDIT.READ" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "file-uploader"] perm="audit.read " risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["viewer" "file-uploader"] perm="audit.read " risk="write" -> rd rd nd nd gd +d +d gd
+roles=["viewer" "file-uploader"] perm="audit.read " risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["viewer" "file-uploader"] perm="audit.read " risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["viewer" "file-uploader"] perm="audit.read " risk="" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "file-uploader"] perm="audit.read " risk="*" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "file-uploader"] perm="audit.read " risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "file-uploader"] perm="audit.read " risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "file-uploader"] perm="a,b" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["viewer" "file-uploader"] perm="a,b" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["viewer" "file-uploader"] perm="a,b" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["viewer" "file-uploader"] perm="a,b" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["viewer" "file-uploader"] perm="a,b" risk="" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "file-uploader"] perm="a,b" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "file-uploader"] perm="a,b" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "file-uploader"] perm="a,b" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "file-uploader"] perm="rôle.ünïcode" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["viewer" "file-uploader"] perm="rôle.ünïcode" risk="write" -> rd rd nd nd gd +d +d gd
+roles=["viewer" "file-uploader"] perm="rôle.ünïcode" risk="destructive" -> rd rd nd nd gd +d +d gd
+roles=["viewer" "file-uploader"] perm="rôle.ünïcode" risk="privileged" -> rd rd nd nd gd gd +d gd
+roles=["viewer" "file-uploader"] perm="rôle.ünïcode" risk="" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "file-uploader"] perm="rôle.ünïcode" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "file-uploader"] perm="rôle.ünïcode" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["viewer" "file-uploader"] perm="rôle.ünïcode" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role" "operator"] perm="" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["stranger-role" "operator"] perm="" risk="write" -> +d +d nd nd gd +d +d gd
+roles=["stranger-role" "operator"] perm="" risk="destructive" -> +d +d nd nd gd +d +d gd
+roles=["stranger-role" "operator"] perm="" risk="privileged" -> +d +d nd nd gd gd +d gd
+roles=["stranger-role" "operator"] perm="" risk="" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role" "operator"] perm="" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role" "operator"] perm="" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role" "operator"] perm="" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role" "operator"] perm="*" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["stranger-role" "operator"] perm="*" risk="write" -> +d +d nd nd gd +d +d gd
+roles=["stranger-role" "operator"] perm="*" risk="destructive" -> +d +d nd nd gd +d +d gd
+roles=["stranger-role" "operator"] perm="*" risk="privileged" -> +d +d nd nd gd gd +d gd
+roles=["stranger-role" "operator"] perm="*" risk="" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role" "operator"] perm="*" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role" "operator"] perm="*" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role" "operator"] perm="*" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role" "operator"] perm="audit.read" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["stranger-role" "operator"] perm="audit.read" risk="write" -> +d +d nd nd gd +d +d gd
+roles=["stranger-role" "operator"] perm="audit.read" risk="destructive" -> +d +d nd nd gd +d +d gd
+roles=["stranger-role" "operator"] perm="audit.read" risk="privileged" -> +d +d nd nd gd gd +d gd
+roles=["stranger-role" "operator"] perm="audit.read" risk="" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role" "operator"] perm="audit.read" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role" "operator"] perm="audit.read" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role" "operator"] perm="audit.read" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role" "operator"] perm="file.upload" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["stranger-role" "operator"] perm="file.upload" risk="write" -> +d +d nd nd gd +d +d gd
+roles=["stranger-role" "operator"] perm="file.upload" risk="destructive" -> +d +d nd nd gd +d +d gd
+roles=["stranger-role" "operator"] perm="file.upload" risk="privileged" -> +d +d nd nd gd gd +d gd
+roles=["stranger-role" "operator"] perm="file.upload" risk="" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role" "operator"] perm="file.upload" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role" "operator"] perm="file.upload" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role" "operator"] perm="file.upload" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role" "operator"] perm="file.delete" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["stranger-role" "operator"] perm="file.delete" risk="write" -> +d +d nd nd gd +d +d gd
+roles=["stranger-role" "operator"] perm="file.delete" risk="destructive" -> +d +d nd nd gd +d +d gd
+roles=["stranger-role" "operator"] perm="file.delete" risk="privileged" -> +d +d nd nd gd gd +d gd
+roles=["stranger-role" "operator"] perm="file.delete" risk="" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role" "operator"] perm="file.delete" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role" "operator"] perm="file.delete" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role" "operator"] perm="file.delete" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role" "operator"] perm="file.*" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["stranger-role" "operator"] perm="file.*" risk="write" -> +d +d nd nd gd +d +d gd
+roles=["stranger-role" "operator"] perm="file.*" risk="destructive" -> +d +d nd nd gd +d +d gd
+roles=["stranger-role" "operator"] perm="file.*" risk="privileged" -> +d +d nd nd gd gd +d gd
+roles=["stranger-role" "operator"] perm="file.*" risk="" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role" "operator"] perm="file.*" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role" "operator"] perm="file.*" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role" "operator"] perm="file.*" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role" "operator"] perm="connection.list" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["stranger-role" "operator"] perm="connection.list" risk="write" -> +d +d nd nd gd +d +d gd
+roles=["stranger-role" "operator"] perm="connection.list" risk="destructive" -> +d +d nd nd gd +d +d gd
+roles=["stranger-role" "operator"] perm="connection.list" risk="privileged" -> +d +d nd nd gd gd +d gd
+roles=["stranger-role" "operator"] perm="connection.list" risk="" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role" "operator"] perm="connection.list" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role" "operator"] perm="connection.list" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role" "operator"] perm="connection.list" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role" "operator"] perm="AUDIT.READ" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["stranger-role" "operator"] perm="AUDIT.READ" risk="write" -> +d +d nd nd gd +d +d gd
+roles=["stranger-role" "operator"] perm="AUDIT.READ" risk="destructive" -> +d +d nd nd gd +d +d gd
+roles=["stranger-role" "operator"] perm="AUDIT.READ" risk="privileged" -> +d +d nd nd gd gd +d gd
+roles=["stranger-role" "operator"] perm="AUDIT.READ" risk="" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role" "operator"] perm="AUDIT.READ" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role" "operator"] perm="AUDIT.READ" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role" "operator"] perm="AUDIT.READ" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role" "operator"] perm="audit.read " risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["stranger-role" "operator"] perm="audit.read " risk="write" -> +d +d nd nd gd +d +d gd
+roles=["stranger-role" "operator"] perm="audit.read " risk="destructive" -> +d +d nd nd gd +d +d gd
+roles=["stranger-role" "operator"] perm="audit.read " risk="privileged" -> +d +d nd nd gd gd +d gd
+roles=["stranger-role" "operator"] perm="audit.read " risk="" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role" "operator"] perm="audit.read " risk="*" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role" "operator"] perm="audit.read " risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role" "operator"] perm="audit.read " risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role" "operator"] perm="a,b" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["stranger-role" "operator"] perm="a,b" risk="write" -> +d +d nd nd gd +d +d gd
+roles=["stranger-role" "operator"] perm="a,b" risk="destructive" -> +d +d nd nd gd +d +d gd
+roles=["stranger-role" "operator"] perm="a,b" risk="privileged" -> +d +d nd nd gd gd +d gd
+roles=["stranger-role" "operator"] perm="a,b" risk="" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role" "operator"] perm="a,b" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role" "operator"] perm="a,b" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role" "operator"] perm="a,b" risk="SAFE" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role" "operator"] perm="rôle.ünïcode" risk="safe" -> +d +d nd nd +d +d +d gd
+roles=["stranger-role" "operator"] perm="rôle.ünïcode" risk="write" -> +d +d nd nd gd +d +d gd
+roles=["stranger-role" "operator"] perm="rôle.ünïcode" risk="destructive" -> +d +d nd nd gd +d +d gd
+roles=["stranger-role" "operator"] perm="rôle.ünïcode" risk="privileged" -> +d +d nd nd gd gd +d gd
+roles=["stranger-role" "operator"] perm="rôle.ünïcode" risk="" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role" "operator"] perm="rôle.ünïcode" risk="*" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role" "operator"] perm="rôle.ünïcode" risk="unknown" -> rd rd nd nd gd gd gd gd
+roles=["stranger-role" "operator"] perm="rôle.ünïcode" risk="SAFE" -> rd rd nd nd gd gd gd gd
