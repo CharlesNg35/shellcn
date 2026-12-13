@@ -1,0 +1,29 @@
+name: Install Playwright browsers
+description: >-
+  Restores the Playwright browsers from cache (keyed on the runner OS and
+  the Playwright version), then installs the browser and its system packages
+  from the Ubuntu archive only, with retries.
+inputs:
+  working-directory:
+    description: Directory whose node_modules provides Playwright.
+    default: web
+  browsers:
+    description: Space-separated browsers to install.
+    default: chromium
+runs:
+  using: composite
+  steps:
+    - id: version
+      shell: bash
+      run: |
+        echo "playwright=$(pnpm -C "${{ inputs.working-directory }}" exec playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+        # The OS release, not the weekly image build: browsers only depend on it.
+        echo "image=${ImageOS:-unknown}" >> "$GITHUB_OUTPUT"
+    - uses: actions/cache@v6
+      with:
+        path: ~/.cache/ms-playwright
+        key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ steps.version.outputs.image }}-${{ steps.version.outputs.playwright }}-${{ inputs.browsers }}
+        restore-keys: |
+          playwright-${{ runner.os }}-${{ runner.arch }}-${{ steps.version.outputs.image }}-${{ steps.version.outputs.playwright }}-
+    - shell: bash
+      run: ${{ github.action_path }}/install.sh "${{ inputs.working-directory }}" ${{ inputs.browsers }}
