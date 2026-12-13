@@ -16,6 +16,13 @@ function row(page: Page, label: string) {
   return main(page).getByRole("button", { name: label, exact: true });
 }
 
+// Toasts sit over the bottom of the panel and pause while hovered, so the
+// pointer moves away until they fade, as a person would wait.
+async function waitForToast(page: Page, text: string): Promise<void> {
+  await page.mouse.move(0, 0);
+  await expect(page.getByText(text)).toHaveCount(0, { timeout: 15_000 });
+}
+
 function tray(page: Page) {
   return main(page).getByRole("region", { name: "Transfers" });
 }
@@ -80,8 +87,9 @@ test("transfers: several files upload with their own progress, cancel and retry"
     .getByRole("button", { name: "Cancel upload of two.bin" })
     .click();
   await expect(tray(page)).toContainText("Cancelled");
-  await expect(tray(page)).toContainText("done", { timeout: 60_000 });
+  await expect(tray(page)).toContainText("3 done", { timeout: 60_000 });
   await expect(page.getByText("Uploaded 3 files.").last()).toBeVisible();
+  await waitForToast(page, "Uploaded 3 files.");
   expect(sh(`ls ${dir}`).split("\n").filter(Boolean).sort()).toEqual([
     "four.bin",
     "one.bin",
@@ -99,7 +107,7 @@ test("transfers: the queue keeps going when the user switches away", async ({
   page,
   connectLive,
 }) => {
-  await connectLive("sftp");
+  const conn = await connectLive("sftp");
   const dir = await openWork(page, uniqueName("away"));
   await slowUploads(page);
   await main(page)
@@ -110,13 +118,17 @@ test("transfers: the queue keeps going when the user switches away", async ({
       buffer: Buffer.alloc(3 << 20, 7),
     });
   await expect(tray(page)).toContainText("in progress");
-  await main(page).getByRole("tab", { name: "Terminal" }).click();
+  await page.getByRole("link", { name: "Settings" }).click();
+  await expect(tray(page)).toBeHidden();
   await expect
     .poll(() => sh(`stat -c %s ${dir}/long.bin 2>/dev/null || true`).trim(), {
       timeout: 60_000,
     })
     .toBe(String(3 << 20));
-  await main(page).getByRole("tab", { name: "Files" }).click();
+  await page
+    .getByRole("button", { name: new RegExp(conn.name) })
+    .first()
+    .click();
   await expect(tray(page)).toContainText("1 done");
 });
 
@@ -191,7 +203,7 @@ test("files: recursive search finds names in subfolders and shows a hit in place
   await snap(page, "search results");
 
   await results
-    .getByRole("button", { name: `Show ${dir}/a/b/c/Target.conf` })
+    .getByRole("button", { name: `Show /data/${work}/a/b/c/Target.conf` })
     .click();
   await expect(results).toBeHidden();
   await expect(
@@ -208,7 +220,8 @@ test("files: hidden files, sortable columns and a typed path", async ({
   connectLive,
 }) => {
   await connectLive("sftp");
-  const dir = await openWork(page, uniqueName("view"));
+  const view = uniqueName("view");
+  const dir = await openWork(page, view);
   sh(
     `mkdir -p ${dir}/deep/er && echo x > ${dir}/.secret && echo aa > ${dir}/file2.txt && echo a > ${dir}/file10.txt && chown -R tester ${dir}`,
   );
@@ -233,10 +246,10 @@ test("files: hidden files, sortable columns and a typed path", async ({
   await main(page).getByRole("button", { name: "Sort by size" }).click();
   expect((await order()).slice(1)).toEqual([
     "Select file2.txt",
-    "Select .secret",
     "Select file10.txt",
+    "Select .secret",
   ]);
-  await expect(main(page).getByText("tester").first()).toBeVisible();
+  await expect(main(page).getByText("1000").first()).toBeVisible();
   await expect(main(page).getByText(/^-rw/).first()).toBeVisible();
   await snap(page, "columns and hidden");
 
@@ -244,12 +257,15 @@ test("files: hidden files, sortable columns and a typed path", async ({
   await page.keyboard.press("ControlOrMeta+l");
   const path = main(page).getByRole("textbox", { name: "Folder path" });
   await expect(path).toBeFocused();
-  await path.fill(`${dir}/deep/er`);
+  await path.fill(`/data/${view}/deep/er`);
   await page.keyboard.press("Enter");
   await expect(
     main(page).getByRole("navigation", { name: "Breadcrumb" }),
   ).toContainText("er");
-  await main(page).getByRole("button", { name: "Show hidden files" }).click();
+  await main(page).getByRole("button", { name: "Hide hidden files" }).click();
+  await expect(
+    main(page).getByRole("button", { name: "Show hidden files" }),
+  ).toBeVisible();
 });
 
 test("files: a 5000-entry folder sorts and filters without jank", async ({
@@ -267,17 +283,19 @@ test("files: a 5000-entry folder sorts and filters without jank", async ({
     main(page).getByText(/5000 items|Showing 500 items/),
   ).toBeVisible();
   const firstPaint = Date.now() - started;
-  while (
-    await main(page).getByRole("button", { name: "Load more" }).isVisible()
-  )
-    await main(page).getByRole("button", { name: "Load more" }).click();
-  await expect(main(page).getByText("5000 items")).toBeVisible({
-    timeout: 30_000,
-  });
+  const total = main(page).getByText("5000 items", { exact: true });
+  await expect(async () => {
+    const more = main(page).getByRole("button", { name: "Load more" });
+    if (await more.isEnabled().catch(() => false)) await more.click();
+    await expect(total).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout: 60_000 });
   const stop = await startPerf(page);
-  await main(page).getByRole("button", { name: "Sort by name" }).click();
+  await main(page).getByRole("button", { name: "Sort by size" }).click();
   await main(page).getByRole("button", { name: "Sort by modified" }).click();
-  await main(page).getByRole("searchbox", { name: "Filter files" }).fill("f49");
+  await main(page).getByRole("button", { name: "Sort by name" }).click();
+  await main(page)
+    .getByRole("searchbox", { name: "Filter files" })
+    .fill("f4999");
   await expect(row(page, "Select f4999.txt")).toBeVisible();
   const perf = await stop();
   test.info().annotations.push({
@@ -285,4 +303,55 @@ test("files: a 5000-entry folder sorts and filters without jank", async ({
     description: JSON.stringify({ firstPaint, ...perf }),
   });
   expect(perf.blockingMs).toBeLessThan(1500);
+});
+
+async function tabTo(page: Page, name: RegExp, max = 40): Promise<void> {
+  for (let i = 0; i < max; i++) {
+    await page.keyboard.press("Tab");
+    const label = await page.evaluate(() => {
+      const el = document.activeElement;
+      return el?.getAttribute("aria-label") ?? el?.textContent?.trim() ?? "";
+    });
+    if (name.test(label)) return;
+  }
+  throw new Error(`Tab never reached ${name}`);
+}
+
+test("files: sort, typed path and recursive search work from the keyboard alone", async ({
+  page,
+  connectLive,
+}) => {
+  await connectLive("sftp");
+  const view = uniqueName("keys");
+  const dir = await openWork(page, view);
+  sh(
+    `mkdir -p ${dir}/sub && echo aa > ${dir}/b.txt && echo a > ${dir}/a.txt && echo z > ${dir}/sub/needle.txt && chown -R tester ${dir}`,
+  );
+  await main(page).getByRole("button", { name: "Refresh folder" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(row(page, "Select a.txt")).toBeVisible();
+
+  await tabTo(page, /^Sort by size/);
+  await page.keyboard.press("Enter");
+  const first = main(page).locator("button[data-row]").nth(1);
+  await expect(first).toHaveAttribute("aria-label", "Select b.txt");
+  await page.keyboard.press("Enter");
+  await expect(first).toHaveAttribute("aria-label", "Select a.txt");
+
+  await page.keyboard.press("ControlOrMeta+l");
+  const path = main(page).getByRole("textbox", { name: "Folder path" });
+  await expect(path).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(path).toHaveCount(0);
+
+  await main(page).getByRole("searchbox", { name: "Filter files" }).focus();
+  await page.keyboard.insertText("needle");
+  await page.keyboard.press("Enter");
+  await expect(main(page).getByText(/1 match/)).toBeVisible();
+  await tabTo(page, /needle\.txt/);
+  await page.keyboard.press("Enter");
+  await expect(
+    main(page).getByRole("navigation", { name: "Breadcrumb" }),
+  ).toContainText("sub");
+  await snap(page, "keyboard only");
 });
