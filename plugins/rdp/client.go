@@ -205,8 +205,8 @@ func (c *rdpClient) classify(err error) error {
 		case core.ErrKindTimeout:
 			return fmt.Errorf("%w: rdp login timed out: %v", plugin.ErrUnavailable, err)
 		}
-		if rejectedAfterCredentials(rerr) {
-			return fmt.Errorf("%w: the RDP server closed the connection after receiving the credentials; check the username and password", plugin.ErrUnauthorized)
+		if closedDuringSignIn(rerr) {
+			return fmt.Errorf("%w: the server closed the connection during sign-in; the credentials may be wrong", plugin.ErrUnauthorized)
 		}
 	}
 	var nerr net.Error
@@ -216,12 +216,19 @@ func (c *rdpClient) classify(err error) error {
 	return fmt.Errorf("%w: rdp connection failed: %v", plugin.ErrUnavailable, err)
 }
 
-// rejectedAfterCredentials reports a server that drops the connection instead of
-// answering the NLA authenticate message, which servers such as xrdp do when the
-// credentials are wrong rather than returning a CredSSP error code.
-func rejectedAfterCredentials(err *core.RDPError) bool {
+// nlaReplyToCredentials is grdp's name for the CredSSP step that waits for the
+// server's answer to the NTLM authenticate message; grdp exposes no other marker
+// of how far NLA got. TestDialRDPServerClosingAfterCredentials drives grdp's real
+// exchange, so a rename upstream fails that test instead of silently passing.
+const nlaReplyToCredentials = "read NLA pubkey response"
+
+// closedDuringSignIn reports a server that ends the session with an orderly
+// close right after receiving the credentials instead of answering them, which
+// xrdp does for a wrong password rather than sending a CredSSP error code. Only
+// a clean EOF counts: a reset, timeout or truncated frame is a network failure.
+func closedDuringSignIn(err *core.RDPError) bool {
 	return err.Kind == core.ErrKindNetwork &&
-		err.Message == "read NLA pubkey response" &&
+		err.Message == nlaReplyToCredentials &&
 		errors.Is(err.Wrapped, io.EOF)
 }
 
