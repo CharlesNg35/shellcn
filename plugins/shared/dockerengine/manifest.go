@@ -148,11 +148,10 @@ func (e Engine) overviewResource() plugin.ResourceType {
 func ContainerColumns() []plugin.Column {
 	return []plugin.Column{
 		{Key: "name", Label: "Name", Sortable: true, Filterable: true, Width: "14rem", MinWidth: "8rem", MaxWidth: "16rem", Priority: plugin.ColumnPriorityHigh},
-		{Key: "state", Label: "State", Type: plugin.ColumnBadge, Sortable: true, Filterable: true, Severities: StateSeverities(), Priority: plugin.ColumnPriorityHigh},
-		{Key: "health", Label: "Health", Type: plugin.ColumnBadge, Sortable: true, Filterable: true, Severities: healthSeverities()},
+		{Key: "state", Label: "Status", Type: plugin.ColumnBadge, TextKey: "status", Sortable: true, Filterable: true, Severities: StateSeverities(), Width: "15rem", MinWidth: "9rem", MaxWidth: "16rem", Priority: plugin.ColumnPriorityHigh, Truncate: plugin.TruncateEnd},
+		{Key: "health", Label: "Health", Type: plugin.ColumnBadge, Sortable: true, Filterable: true, Severities: healthSeverities(), Priority: plugin.ColumnPriorityLow},
 		{Key: "image", Label: "Image", Sortable: true, Filterable: true, Width: "12rem", MinWidth: "8rem", MaxWidth: "18rem", Truncate: plugin.TruncateMiddle},
-		{Key: "ports", Label: "Ports", MinWidth: "9rem", MaxWidth: "16rem", Priority: plugin.ColumnPriorityHigh},
-		{Key: "status", Label: "Status", MaxWidth: "12rem", Priority: plugin.ColumnPriorityLow},
+		{Key: "ports", Label: "Ports", MinWidth: "9rem", MaxWidth: "16rem"},
 		{Key: "compose", Label: "Project", Sortable: true, Filterable: true, MaxWidth: "10rem", Priority: plugin.ColumnPriorityLow},
 		{Key: "composeService", Label: "Service", Sortable: true, Filterable: true, MaxWidth: "10rem", Priority: plugin.ColumnPriorityLow},
 		{Key: "createdAt", Label: "Created", Type: plugin.ColumnRelativeTime, Sortable: true, Filterable: true, Priority: plugin.ColumnPriorityLow},

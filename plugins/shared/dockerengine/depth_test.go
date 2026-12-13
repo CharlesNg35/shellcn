@@ -65,6 +65,10 @@ func newCountingDaemon(t *testing.T, routes map[string]any) (*countingDaemon, *S
 			h(w, r)
 			return
 		}
+		if h, ok := d.routes["DELETE *"]; ok && r.Method == http.MethodDelete {
+			h(w, r)
+			return
+		}
 		t.Errorf("unexpected docker request %s", key)
 		http.NotFound(w, r)
 	}))
@@ -107,6 +111,21 @@ func (d *countingDaemon) inspects() int {
 
 func rcFor(s *Session, params map[string]string) *plugin.RequestContext {
 	return plugin.NewRequestContext(context.Background(), plugin.User{ID: "u"}, s, params, url.Values{"limit": {"500"}}, nil)
+}
+
+// rcConfirming is a prune request that confirms exactly these previewed ids.
+func rcConfirming(s *Session, params map[string]string, ids ...string) *plugin.RequestContext {
+	body, _ := json.Marshal(map[string][]string{plugin.PreviewIDsKey: ids})
+	return plugin.NewRequestContext(context.Background(), plugin.User{ID: "u"}, s, params, nil, body)
+}
+
+func previewIDs(t *testing.T, res any, err error) []string {
+	t.Helper()
+	ids := []string{}
+	for _, r := range pageItems(t, res, err) {
+		ids = append(ids, fmt.Sprint(r["id"]))
+	}
+	return ids
 }
 
 func pageItems(t *testing.T, res any, err error) []Row {
@@ -337,11 +356,11 @@ func TestPrunePreviewsListExactlyWhatThePruneRemoves(t *testing.T) {
 		t.Fatalf("prune previews inspected %d objects, want none", d.inspects())
 	}
 
-	out, err := PruneVolumes(rcFor(s, nil))
+	out, err := PruneVolumes(rcConfirming(s, nil, "orphan"))
 	if err != nil {
 		t.Fatalf("prune volumes: %v", err)
 	}
-	if r := out.(PruneResult); r.Deleted != 1 || r.SpaceReclaimed != 777 {
+	if r := out.(PruneResult); len(r.Done) != 1 || r.SpaceReclaimed != 777 {
 		t.Fatalf("prune volumes = %+v, want one deleted reclaiming 777", r)
 	}
 	if strings.Join(d.removed, ",") != "/volumes/orphan" {
@@ -349,21 +368,106 @@ func TestPrunePreviewsListExactlyWhatThePruneRemoves(t *testing.T) {
 	}
 }
 
-func TestImagePruneAllSendsDanglingFalse(t *testing.T) {
-	var filters []string
-	prune := func(w http.ResponseWriter, r *http.Request) {
-		filters = append(filters, r.URL.Query().Get("filters"))
-		_ = json.NewEncoder(w).Encode(map[string]any{"ImagesDeleted": []any{}, "SpaceReclaimed": 0})
+func TestPruneRemovesOnlyWhatTheUserConfirmed(t *testing.T) {
+	var (
+		mu         sync.Mutex
+		containers = []map[string]any{
+			summaryContainer("early", "zz-early", "exited", "img", nil, nil),
+			summaryContainer("late", "zz-late", "running", "img", nil, nil),
+			summaryContainer("back", "zz-back", "exited", "img", nil, nil),
+		}
+		volumes = []map[string]any{{"Name": "vol-early", "Driver": "local"}}
+	)
+	state := func(get func() any) func(http.ResponseWriter, *http.Request) {
+		return func(w http.ResponseWriter, _ *http.Request) {
+			mu.Lock()
+			defer mu.Unlock()
+			_ = json.NewEncoder(w).Encode(get())
+		}
 	}
-	_, s := newCountingDaemon(t, map[string]any{"POST /images/prune": prune})
-	if _, err := PruneImages(rcFor(s, nil)); err != nil {
+	d, s := newCountingDaemon(t, map[string]any{
+		"/containers/json": state(func() any { return containers }),
+		"/volumes":         state(func() any { return map[string]any{"Volumes": volumes} }),
+		"/system/df":       map[string]any{"VolumeUsage": map[string]any{"Items": []any{}}},
+		"DELETE *":         func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) },
+	})
+
+	res, err := PrunableContainers(rcFor(s, nil))
+	listed := previewIDs(t, res, err)
+	if strings.Join(listed, ",") != "early,back" && strings.Join(listed, ",") != "back,early" {
+		t.Fatalf("container preview = %v, want early and back", listed)
+	}
+	mu.Lock()
+	containers[1]["State"] = "exited"
+	containers[2]["State"] = "running"
+	mu.Unlock()
+	out, err := PruneContainers(rcConfirming(s, nil, listed...))
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := PruneImages(rcFor(s, map[string]string{"all": "true"})); err != nil {
+	r := out.(PruneResult)
+	if strings.Join(d.removed, ",") != "/containers/early" {
+		t.Fatalf("removed = %v; a container stopped during the review must survive", d.removed)
+	}
+	if len(r.Done) != 1 || len(r.Skipped) != 1 || r.Skipped[0].Name != "zz-back" || r.Skipped[0].Reason != "now running" {
+		t.Fatalf("outcome = %+v, want early removed and zz-back skipped as now running", r)
+	}
+
+	d.removed = nil
+	res, err = PrunableVolumes(rcFor(s, nil))
+	listed = previewIDs(t, res, err)
+	mu.Lock()
+	volumes = append(volumes, map[string]any{"Name": "vol-late", "Driver": "local"})
+	mu.Unlock()
+	if _, err := PruneVolumes(rcConfirming(s, nil, listed...)); err != nil {
 		t.Fatal(err)
 	}
-	if filters[0] != "" || !strings.Contains(filters[1], `"dangling":{"false":true}`) {
-		t.Fatalf("prune filters = %q, want none then dangling=false", filters)
+	if strings.Join(d.removed, ",") != "/volumes/vol-early" {
+		t.Fatalf("removed = %v; a volume created during the review must survive", d.removed)
+	}
+
+	out, err = PruneVolumes(rcConfirming(s, nil, "vol-gone"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := out.(PruneResult); r.OK || r.Skipped[0].Reason != "no longer exists" {
+		t.Fatalf("outcome = %+v, want the vanished volume skipped", r)
+	}
+	if _, err := PruneVolumes(rcFor(s, nil)); err == nil {
+		t.Fatal("a prune without the confirmed ids must be rejected")
+	}
+}
+
+func TestImagePruneKeepsAnImageTaggedOrUsedSinceThePreview(t *testing.T) {
+	images := []map[string]any{imageSummary("sha256:dang", nil, 0), imageSummary("sha256:idle", []string{"idle:1"}, 0)}
+	var mu sync.Mutex
+	d, s := newCountingDaemon(t, map[string]any{
+		"/images/json": func(w http.ResponseWriter, _ *http.Request) {
+			mu.Lock()
+			defer mu.Unlock()
+			_ = json.NewEncoder(w).Encode(images)
+		},
+		"/containers/json": []map[string]any{},
+		"DELETE *":         func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("[]")) },
+	})
+	all := map[string]string{"all": "true"}
+	res, err := PrunableImages(rcFor(s, all))
+	listed := previewIDs(t, res, err)
+	if len(listed) != 2 {
+		t.Fatalf("unused image preview = %v, want both", listed)
+	}
+	mu.Lock()
+	images[1]["Containers"] = 1
+	mu.Unlock()
+	out, err := PruneImages(rcConfirming(s, all, listed...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(d.removed, ",") != "/images/sha256:dang" {
+		t.Fatalf("removed = %v, want only the dangling image", d.removed)
+	}
+	if r := out.(PruneResult); len(r.Skipped) != 1 || r.Skipped[0].Name != "idle:1" {
+		t.Fatalf("outcome = %+v, want idle:1 skipped", r)
 	}
 }
 
@@ -445,6 +549,63 @@ func TestLargeInventoryListsWithoutPerItemCalls(t *testing.T) {
 	}
 	if buf.Len() > 0 {
 		t.Fatalf("daemon endpoints called more than once per handler: %s", buf.String())
+	}
+}
+
+func TestLargePrunesListOnceAndRemoveOnlyTheConfirmed(t *testing.T) {
+	const n = 250
+	containers := make([]map[string]any, 0, n)
+	images := make([]map[string]any, 0, n)
+	volumes := make([]map[string]any, 0, n)
+	networks := []map[string]any{}
+	for i := range n {
+		containers = append(containers, summaryContainer(fmt.Sprintf("c%03d", i), fmt.Sprintf("job-%03d", i), "exited", "base", nil, nil))
+		images = append(images, imageSummary(fmt.Sprintf("sha256:img%03d", i), nil, 0))
+		volumes = append(volumes, map[string]any{"Name": fmt.Sprintf("vol%03d", i), "Driver": "local"})
+		networks = append(networks, map[string]any{"Id": fmt.Sprintf("n%03d", i), "Name": fmt.Sprintf("net%03d", i), "Scope": "local"})
+	}
+	d, s := newCountingDaemon(t, map[string]any{
+		"/containers/json": containers,
+		"/images/json":     images,
+		"/volumes":         map[string]any{"Volumes": volumes},
+		"/system/df":       map[string]any{"VolumeUsage": map[string]any{"Items": []any{}}},
+		"/networks":        networks,
+		"DELETE *":         func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("[]")) },
+	})
+	kinds := []struct {
+		preview, prune plugin.Handler
+		params         map[string]string
+	}{
+		{PrunableContainers, PruneContainers, nil},
+		{PrunableImages, PruneImages, nil},
+		{PrunableImages, PruneImages, map[string]string{"all": "true"}},
+		{PrunableVolumes, PruneVolumes, nil},
+		{PrunableNetworks, PruneNetworks, nil},
+	}
+	for _, k := range kinds {
+		res, err := k.preview(rcFor(s, k.params))
+		listed := previewIDs(t, res, err)
+		if len(listed) != n {
+			t.Fatalf("preview listed %d, want %d", len(listed), n)
+		}
+		out, err := k.prune(rcConfirming(s, k.params, listed[:10]...))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r := out.(PruneResult); len(r.Done) != 10 || len(r.Skipped) != 0 {
+			t.Fatalf("prune outcome = %d done %d skipped, want 10 and 0", len(r.Done), len(r.Skipped))
+		}
+	}
+	if d.inspects() != 0 {
+		t.Fatalf("prunes inspected %d objects, want none", d.inspects())
+	}
+	if got := len(d.removed); got != 10*len(kinds) {
+		t.Fatalf("removed %d objects, want exactly the %d confirmed", got, 10*len(kinds))
+	}
+	for key, c := range d.counts {
+		if strings.HasPrefix(key, "GET ") && c > 2*len(kinds) {
+			t.Errorf("%s called %d times: more than one list per handler", key, c)
+		}
 	}
 }
 

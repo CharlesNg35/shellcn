@@ -1,6 +1,8 @@
 package dockerengine
 
 import (
+	"strings"
+
 	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
@@ -78,7 +80,7 @@ func (e Engine) prune(kind, variant, label, verb string, n *plugin.Noun, params 
 		Confirm: true, ConfirmText: consequence, Noun: n, Verb: verb,
 		Preview: &plugin.ActionPreview{
 			Source:      plugin.DataSource{RouteID: e.id(kind + ".prunable"), Params: params},
-			DetailField: "detail", SizeField: "size", EmptyText: empty,
+			DetailField: "detail", SizeField: "size", EmptyText: empty, Done: strings.ToLower(verb) + "d",
 		},
 	}
 }

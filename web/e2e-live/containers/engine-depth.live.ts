@@ -109,7 +109,7 @@ test("docker depth: prune preview lists exactly what goes, then prunes", async (
     engine,
     "sh",
     "-c",
-    "docker volume rm live-orphan >/dev/null 2>&1; docker volume create live-orphan >/dev/null",
+    "docker volume rm live-orphan live-late >/dev/null 2>&1; docker volume create live-orphan >/dev/null",
   );
   await connectLive("docker");
   await openTreeItem(page, "Volumes");
@@ -128,6 +128,8 @@ test("docker depth: prune preview lists exactly what goes, then prunes", async (
   const count = (await dialog.locator("label strong").textContent())?.trim();
   await phrase.fill(count ?? "");
   await snapCurrent(page, "volume-prune-preview");
+  // Created while the user reviews the list: the confirm never covers it.
+  docker("exec", engine, "docker", "volume", "create", "live-late");
   await dialog
     .getByRole("button", { name: new RegExp(`^Delete ${count} volumes?$`) })
     .click();
@@ -136,9 +138,10 @@ test("docker depth: prune preview lists exactly what goes, then prunes", async (
       timeout: 30_000,
     })
     .not.toContain("live-orphan");
-  expect(docker("exec", engine, "docker", "volume", "ls", "-q")).toContain(
-    "live-vol",
-  );
+  const left = docker("exec", engine, "docker", "volume", "ls", "-q");
+  expect(left).toContain("live-vol");
+  expect(left).toContain("live-late");
+  docker("exec", engine, "docker", "volume", "rm", "live-late");
 });
 
 test("docker depth: image pull streams progress to a done state", async ({

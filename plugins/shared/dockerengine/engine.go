@@ -683,56 +683,6 @@ func CreateNetwork(rc *plugin.RequestContext) (any, error) {
 	return ActionResult{OK: true}, nil
 }
 
-// PruneResult summarises a prune sweep for the generic action toast.
-type PruneResult struct {
-	OK             bool   `json:"ok"`
-	Deleted        int    `json:"deleted"`
-	SpaceReclaimed uint64 `json:"spaceReclaimed"`
-}
-
-// PruneContainers removes all stopped containers.
-func PruneContainers(rc *plugin.RequestContext) (any, error) {
-	s, err := sess(rc)
-	if err != nil {
-		return nil, err
-	}
-	res, err := s.cli.ContainerPrune(rc.Ctx, dockerclient.ContainerPruneOptions{})
-	if err != nil {
-		return nil, DockerErr(err)
-	}
-	return PruneResult{OK: true, Deleted: len(res.Report.ContainersDeleted), SpaceReclaimed: res.Report.SpaceReclaimed}, nil
-}
-
-// PruneImages removes dangling images, or every unused image with all=true.
-func PruneImages(rc *plugin.RequestContext) (any, error) {
-	s, err := sess(rc)
-	if err != nil {
-		return nil, err
-	}
-	opts := dockerclient.ImagePruneOptions{}
-	if pruneAll(rc) {
-		opts.Filters = dockerclient.Filters{}.Add("dangling", "false")
-	}
-	res, err := s.cli.ImagePrune(rc.Ctx, opts)
-	if err != nil {
-		return nil, DockerErr(err)
-	}
-	return PruneResult{OK: true, Deleted: len(res.Report.ImagesDeleted), SpaceReclaimed: res.Report.SpaceReclaimed}, nil
-}
-
-// PruneNetworks removes unused networks.
-func PruneNetworks(rc *plugin.RequestContext) (any, error) {
-	s, err := sess(rc)
-	if err != nil {
-		return nil, err
-	}
-	res, err := s.cli.NetworkPrune(rc.Ctx, dockerclient.NetworkPruneOptions{})
-	if err != nil {
-		return nil, DockerErr(err)
-	}
-	return PruneResult{OK: true, Deleted: len(res.Report.NetworksDeleted)}, nil
-}
-
 func LogsStream(rc *plugin.RequestContext, client plugin.ClientStream) error {
 	ch, err := rc.Session.OpenChannel(rc.Ctx, plugin.ChannelRequest{Kind: plugin.StreamLogs, Params: streamParams(rc)})
 	if err != nil {
