@@ -773,6 +773,9 @@
             "rename": {
               "type": "string"
             },
+            "search": {
+              "type": "string"
+            },
             "write": {
               "type": "string"
             }
@@ -925,6 +928,9 @@
     "kv": {
       "type": "object",
       "properties": {
+        "copyRouteId": {
+          "type": "string"
+        },
         "createRouteId": {
           "type": "string"
         },
@@ -932,6 +938,9 @@
           "type": "string"
         },
         "delimiter": {
+          "type": "string"
+        },
+        "expireRouteId": {
           "type": "string"
         },
         "keyParam": {
@@ -946,7 +955,13 @@
         "membersRouteId": {
           "type": "string"
         },
+        "originalKey": {
+          "type": "string"
+        },
         "readRouteId": {
+          "type": "string"
+        },
+        "renameRouteId": {
           "type": "string"
         },
         "valueTypes": {

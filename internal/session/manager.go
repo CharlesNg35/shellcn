@@ -51,6 +51,8 @@ type Snapshot struct {
 	LastUsed        time.Time
 	CreatedAt       time.Time
 	LastHealthCheck time.Time
+	// BlockedRoutes are the routes the connected session refuses, with why.
+	BlockedRoutes map[string]string
 }
 
 // Options bound the registry. Zero values fall back to sensible defaults.
@@ -262,11 +264,15 @@ func (e *entry) snapshotLocked(force State) Snapshot {
 	} else if e.sess == nil {
 		state = StateConnecting
 	}
-	return Snapshot{
+	snap := Snapshot{
 		Key: e.key, UserID: e.userID, State: state, Reason: e.reason, Trust: e.trust,
 		Channels: e.channels, Streams: e.streams,
 		LastUsed: e.lastUsed, CreatedAt: e.created, LastHealthCheck: e.lastHealthCheck,
 	}
+	if gate, ok := e.sess.(plugin.RouteGate); ok && state == StateConnected {
+		snap.BlockedRoutes = gate.BlockedRoutes()
+	}
+	return snap
 }
 
 // countUser counts a user's live sessions (caller holds m.mu).

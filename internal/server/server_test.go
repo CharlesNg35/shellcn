@@ -55,6 +55,13 @@ func (fakeSess) OpenChannel(context.Context, plugin.ChannelRequest) (plugin.Chan
 	return nil, plugin.ErrNotSupported
 }
 func (fakeSess) Close() error { return nil }
+
+// BlockedRoutes refuses one route up front, the way a read-only connection
+// refuses its writes.
+func (fakeSess) BlockedRoutes() map[string]string {
+	return map[string]string{"tester.gated": "This connection is read-only."}
+}
+
 func (fakeSess) ServeHTTPProxy(w http.ResponseWriter, r *http.Request) {
 	if strings.HasSuffix(r.URL.Path, "/echo-credentials") {
 		_, _ = w.Write([]byte("cookie=" + r.Header.Get("Cookie") + "|csrf=" + r.Header.Get(auth.CSRFHeader)))
@@ -154,6 +161,10 @@ func (testPlugin) Routes() []plugin.Route {
 		{
 			ID: "tester.danger", Method: plugin.MethodDelete, Permission: "tester.delete", Risk: plugin.RiskDestructive, AuditEvent: "tester.danger",
 			Handle: func(*plugin.RequestContext) (any, error) { return map[string]bool{"ok": true}, nil },
+		},
+		{
+			ID: "tester.gated", Method: plugin.MethodPost, Path: "/gated", Permission: "tester.write", Risk: plugin.RiskWrite, AuditEvent: "tester.gated",
+			Handle: func(*plugin.RequestContext) (any, error) { gatedCalls.Add(1); return map[string]bool{"ok": true}, nil },
 		},
 		{
 			ID: "tester.input", Method: plugin.MethodPost, Permission: "tester.write", Risk: plugin.RiskWrite, AuditEvent: "tester.input",

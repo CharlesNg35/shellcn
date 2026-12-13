@@ -229,7 +229,7 @@ func (s *Server) acquireSession(ctx context.Context, res resolved) (*session.Han
 		return nil, err
 	}
 	key := session.Key{ConnectionID: res.conn.ID, ActorScope: res.user.ID}
-	return s.deps.Sessions.Acquire(ctx, key, res.user.ID, func(ctx context.Context) (plugin.Session, error) {
+	handle, err := s.deps.Sessions.Acquire(ctx, key, res.user.ID, func(ctx context.Context) (plugin.Session, error) {
 		cfg, plg, err := s.deps.Connector.Build(ctx, res.user, res.conn)
 		if err != nil {
 			return nil, err
@@ -238,6 +238,15 @@ func (s *Server) acquireSession(ctx context.Context, res resolved) (*session.Han
 		cfg.Storage = s.pluginStorage(res)
 		return plg.Connect(ctx, cfg)
 	})
+	if err != nil {
+		return nil, err
+	}
+	if gate, ok := handle.Session().(plugin.RouteGate); ok {
+		if reason, blocked := gate.BlockedRoutes()[res.route.ID]; blocked {
+			return nil, fmt.Errorf("%w: %s", plugin.ErrForbidden, reason)
+		}
+	}
+	return handle, nil
 }
 
 func (s *Server) auditEvent(ctx context.Context, res resolved, result models.AuditResult, err error) {

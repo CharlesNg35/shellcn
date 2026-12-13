@@ -847,6 +847,9 @@ func checkPanelConfigRoutes(
 		checkWriteRouteID(ctx+" routes.copy", c.Routes.Copy)
 		checkWriteRouteID(ctx+" routes.chmod", c.Routes.Chmod)
 		checkRouteID(ctx+" routes.archive", c.Routes.Archive)
+		if c.Routes.Search != "" {
+			checkReadSource(ctx+" routes.search", DataSource{RouteID: c.Routes.Search})
+		}
 		for i, ctrl := range c.Controls {
 			if ctrl.OptionsSource != nil {
 				checkReadSource(fmt.Sprintf("%s control[%d] optionsSource", ctx, i), *ctrl.OptionsSource)
@@ -944,6 +947,13 @@ func checkPanelConfigRoutes(
 		checkRouteID(ctx+" membersRouteId", c.MembersRouteID)
 		checkWriteRouteID(ctx+" memberWriteRouteId", c.MemberWriteRouteID)
 		checkWriteRouteID(ctx+" memberDeleteRouteId", c.MemberDeleteRouteID)
+		checkWriteRouteID(ctx+" expireRouteId", c.ExpireRouteID)
+		checkWriteRouteID(ctx+" renameRouteId", c.RenameRouteID)
+		checkWriteRouteID(ctx+" copyRouteId", c.CopyRouteID)
+		switch c.OriginalKey {
+		case "key", "type", "value", "force":
+			add("%s originalKey %q collides with a save body key", ctx, c.OriginalKey)
+		}
 	case HTTPClientConfig:
 		checkWriteRouteID(ctx+" executeRouteId", c.ExecuteRouteID)
 	case TaskProgressConfig:

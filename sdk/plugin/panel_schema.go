@@ -243,6 +243,10 @@ func PanelConfigSchemas() PanelConfigSchemaMap {
 				prop("membersRouteId", stringProp()),
 				prop("memberWriteRouteId", stringProp()),
 				prop("memberDeleteRouteId", stringProp()),
+				prop("expireRouteId", stringProp()),
+				prop("renameRouteId", stringProp()),
+				prop("copyRouteId", stringProp()),
+				prop("originalKey", stringProp()),
 			),
 		},
 		PanelTerminal: {Type: "object", Properties: props(prop("zoom", boolProp()), prop("search", boolProp()), prop("controls", array(streamControl())))},
@@ -449,6 +453,7 @@ func fileBrowserRoutes() PanelConfigProperty {
 			prop("copy", stringProp()),
 			prop("chmod", stringProp()),
 			prop("archive", stringProp()),
+			prop("search", stringProp()),
 		),
 	}
 }
