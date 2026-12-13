@@ -21,11 +21,14 @@ import {
   searchInputClass,
 } from "@/primevue/preset";
 
-defineProps<{
-  collapsed: boolean;
-  error: string | null;
-  canCollapse?: boolean;
-}>();
+withDefaults(
+  defineProps<{
+    collapsed: boolean;
+    error: string | null;
+    canCollapse?: boolean;
+  }>(),
+  { canCollapse: true },
+);
 
 const emit = defineEmits<{
   "update:collapsed": [value: boolean];
@@ -119,7 +122,7 @@ function setCollapsed(value: boolean): void {
         <NotificationCenter size="small" :icon-size="16" />
         <ThemeToggle size="small" :icon-size="16" />
         <Button
-          v-if="canCollapse !== false"
+          v-if="canCollapse"
           text
           rounded
           severity="secondary"

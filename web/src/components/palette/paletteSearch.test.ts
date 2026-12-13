@@ -37,6 +37,26 @@ describe("paletteSearch", () => {
     expect(sections[0]!.items.map((i) => i.label)).toEqual(["alpine", "alpha"]);
   });
 
+  it("leads with the group holding the best hit for a query", () => {
+    const sections = searchPalette(
+      [
+        item("Session settings view", PaletteGroup.Navigate, {
+          keywords: "settings",
+        }),
+        item("Open settings", PaletteGroup.Commands),
+        item("Edit web…", PaletteGroup.Commands, { keywords: "settings" }),
+      ],
+      "open settings",
+    );
+    expect(sections[0]!.items[0]!.label).toBe("Open settings");
+    expect(
+      searchPalette(
+        [item("a", PaletteGroup.Commands), item("b", PaletteGroup.Navigate)],
+        "",
+      ).map((s) => s.group),
+    ).toEqual([PaletteGroup.Navigate, PaletteGroup.Commands]);
+  });
+
   it("caps each group", () => {
     const items = Array.from({ length: 30 }, (_, i) => item(`conn-${i}`));
     expect(searchPalette(items, "conn", 5)[0]!.items).toHaveLength(5);

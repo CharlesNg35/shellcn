@@ -37,7 +37,7 @@ const tabs = computed<OpenView[]>({
 });
 
 function title(v: OpenView): string {
-  return v.subtitle ? `${v.title} - ${v.subtitle}` : v.title;
+  return subtitle(v) ? `${v.title} - ${v.subtitle}` : v.title;
 }
 
 function dirty(v: OpenView): boolean {
@@ -127,6 +127,10 @@ function onAuxClick(event: MouseEvent, v: OpenView): void {
   event.preventDefault();
   emit("close", v.id);
 }
+
+function subtitle(v: OpenView): string | undefined {
+  return v.subtitle && v.subtitle !== v.title ? v.subtitle : undefined;
+}
 </script>
 
 <template>
@@ -177,7 +181,7 @@ function onAuxClick(event: MouseEvent, v: OpenView): void {
                 {{ v.title }}
               </span>
               <span
-                v-if="v.subtitle"
+                v-if="subtitle(v)"
                 class="truncate text-[10px] text-surface-400"
               >
                 {{ v.subtitle }}

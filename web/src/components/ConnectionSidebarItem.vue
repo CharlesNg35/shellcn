@@ -9,6 +9,7 @@ import {
 import { useConnectionsStore } from "../stores/connections";
 import { ConnectionStatus, type ConnectionSummary } from "../types/projection";
 import EnvironmentTag from "./identity/EnvironmentTag.vue";
+import { connectErrorView } from "../panels/connect/connectError";
 
 const props = defineProps<{
   connection: ConnectionSummary;
@@ -74,8 +75,10 @@ const dotTitle = computed(() => {
       return "Connected";
     case DotState.Connecting:
       return "Connecting…";
-    case DotState.Error:
-      return live.get(props.connection.id)?.reason ?? "Connection failed";
+    case DotState.Error: {
+      const state = live.get(props.connection.id);
+      return connectErrorView(state?.reason ?? "", state?.cause).title;
+    }
     case DotState.Offline:
       return "Agent offline";
     default:

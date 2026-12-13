@@ -47,6 +47,9 @@ describe("AppShell", () => {
     expect(
       wrapper.get('input[aria-label="Filter connections"]').classes(),
     ).toContain("h-9");
+    expect(wrapper.find('button[aria-label="Collapse sidebar"]').exists()).toBe(
+      true,
+    );
   });
 
   it("does not remount the active workspace on query-only navigation", async () => {

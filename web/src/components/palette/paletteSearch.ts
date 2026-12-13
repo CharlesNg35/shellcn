@@ -79,17 +79,21 @@ export function searchPalette(
     list.push(s);
     byGroup.set(s.item.group, list);
   }
-  const sections: PaletteSection[] = [];
+  const ranked: (PaletteSection & { best: number })[] = [];
   for (const group of GROUP_ORDER) {
     const list = byGroup.get(group);
     if (!list?.length) continue;
     list.sort(
       (a, b) => b.score - a.score || a.item.label.localeCompare(b.item.label),
     );
-    sections.push({
+    ranked.push({
       group,
+      best: list[0]!.score,
       items: list.slice(0, perGroup).map((s) => s.item),
     });
   }
-  return sections;
+  // With a query the best hit leads, so Enter runs what the user meant; the
+  // group order only breaks ties.
+  if (terms(query).length) ranked.sort((a, b) => b.best - a.best);
+  return ranked.map(({ group, items }) => ({ group, items }));
 }

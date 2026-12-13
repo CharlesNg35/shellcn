@@ -64,7 +64,6 @@ async function type(value: string): Promise<void> {
   const el = input();
   el.value = value;
   el.dispatchEvent(new Event("input"));
-  await new Promise((r) => setTimeout(r, 80));
   await flushPromises();
 }
 
@@ -126,6 +125,25 @@ describe("CommandPalette", () => {
     await flushPromises();
     expect(r.currentRoute.value.name).toBe("settings");
     expect(useConnectionDialogsStore().visible).toBe(false);
+  });
+
+  it("runs the top hit of a fresh query even right after reopening", async () => {
+    const conns = useConnectionsStore();
+    conns.loaded = true;
+    conns.connections = [
+      { id: "c1", name: "web", protocol: "ssh", icon, transport: "direct" },
+    ];
+    const { wrapper, router: r } = await openPalette();
+    await type("web");
+    await wrapper.setProps({ visible: false });
+    await wrapper.setProps({ visible: true });
+    await flushPromises();
+    const el = input();
+    el.value = "open settings";
+    el.dispatchEvent(new Event("input"));
+    key("Enter");
+    await flushPromises();
+    expect(r.currentRoute.value.name).toBe("settings");
   });
 
   it("says so when nothing matches", async () => {

@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue";
-import { refDebounced } from "@vueuse/core";
 import Dialog from "primevue/dialog";
 import InputText from "primevue/inputtext";
 import Listbox from "primevue/listbox";
@@ -13,7 +12,6 @@ const props = defineProps<{ hooks: PaletteHooks }>();
 const visible = defineModel<boolean>("visible", { required: true });
 
 const query = ref("");
-const debounced = refDebounced(query, 60);
 const highlighted = ref<string | null>(null);
 const input = ref<InstanceType<typeof InputText> | null>(null);
 
@@ -23,7 +21,7 @@ const { items, loadResources, loadingResources, reset } = usePaletteItems(
 );
 
 const sections = computed(() => {
-  const q = debounced.value.trim();
+  const q = query.value.trim();
   const all = searchPalette(items.value, q, q ? 12 : 6);
   return q
     ? all.filter((s) => s.group !== PaletteGroup.Recent)
@@ -33,6 +31,16 @@ const flat = computed<PaletteItem[]>(() =>
   sections.value.flatMap((s) => s.items),
 );
 const byId = computed(() => new Map(flat.value.map((i) => [i.id, i])));
+
+// Searching is synchronous (scoring a few thousand items is sub-millisecond),
+// so Enter right after typing always runs the top hit of what was typed.
+watch(
+  query,
+  () => {
+    highlighted.value = flat.value[0]?.id ?? null;
+  },
+  { flush: "sync" },
+);
 
 watch(flat, (next) => {
   if (!next.some((i) => i.id === highlighted.value)) {

@@ -70,6 +70,7 @@ const loading = ref(false);
 const busy = ref(false);
 const testing = ref(false);
 const testResult = ref<ConnectionTestResult | null>(null);
+const testStale = ref(false);
 const environmentChoices = [
   { label: "None", value: "" },
   ...ENVIRONMENTS.map((e) => ({ label: e.label, value: e.value })),
@@ -162,6 +163,7 @@ function reset(): void {
   aiAutoApprove.value = false;
   environment.value = "";
   testResult.value = null;
+  testStale.value = false;
 }
 
 async function selectPlugin(nextProtocol: string): Promise<void> {
@@ -253,7 +255,7 @@ async function testConnection(): Promise<void> {
   const collected = formRef.value?.collect();
   if (!collected || !protocol.value) return;
   testing.value = true;
-  testResult.value = null;
+  testStale.value = false;
   try {
     testResult.value = await connectionsApi.test({
       protocol: protocol.value,
@@ -272,9 +274,15 @@ async function testConnection(): Promise<void> {
   }
 }
 
-watch([configModel, transport], () => (testResult.value = null), {
-  deep: true,
-});
+// A stale result stays in place (dimmed) so the footer never shifts under the
+// pointer while the user is editing.
+watch(
+  [configModel, transport],
+  () => {
+    if (!testing.value) testStale.value = true;
+  },
+  { deep: true },
+);
 
 async function onConfig(
   config: Record<string, unknown>,
@@ -458,6 +466,7 @@ async function onConfig(
             :model-value="environment"
             :options="environmentChoices"
             option-label="label"
+            placeholder="None"
             option-value="value"
             aria-describedby="conn-environment-help"
             @update:model-value="environment = $event"
@@ -556,9 +565,11 @@ async function onConfig(
 
     <template #footer>
       <div
-        class="flex w-full min-w-0 flex-col gap-2"
+        class="flex w-full min-w-0 flex-col gap-2 transition-opacity"
+        :class="testStale ? 'opacity-60' : ''"
         aria-live="polite"
         data-test="connection-test-result"
+        :data-stale="testStale || undefined"
       >
         <p
           v-if="testResult?.ok"
@@ -570,6 +581,8 @@ async function onConfig(
           />
           Connection succeeded<span v-if="testResult.latencyMs !== undefined">
             in {{ testResult.latencyMs }} ms</span
+          ><span v-if="testStale" class="text-surface-500">
+            · settings changed, test again</span
           >
         </p>
         <div
@@ -584,6 +597,9 @@ async function onConfig(
           <span class="min-w-0">
             <span class="font-medium">{{ testView.title }}.</span>
             {{ testView.hint }}
+            <span v-if="testStale" class="text-surface-500"
+              >Settings changed, test again.</span
+            >
             <span
               v-if="testView.detail"
               class="mt-0.5 block truncate text-xs text-surface-500"

@@ -29,6 +29,11 @@ const alt = isMac ? "⌥" : "Alt";
 
 export const SHORTCUTS: ShortcutHelp[] = [
   { keys: [`${mod} K`], label: "Open the command palette", section: "General" },
+  {
+    keys: [`${mod} Shift P`],
+    label: "Open the palette, even from a terminal or editor",
+    section: "General",
+  },
   { keys: ["?"], label: "Show keyboard shortcuts", section: "General" },
   { keys: [`${mod} B`], label: "Toggle the sidebar", section: "General" },
   { keys: [`${alt} W`], label: "Close the current tab", section: "Tabs" },
@@ -78,8 +83,12 @@ function modKey(e: KeyboardEvent): boolean {
 
 export function matchKey(e: KeyboardEvent): KeyMatch | null {
   if (e.isComposing || e.defaultPrevented) return null;
-  if (capturesKeys(e.target)) return null;
   const key = e.key.toLowerCase();
+  // The one way out of a focused terminal or editor; shells leave it unbound.
+  if (modKey(e) && e.shiftKey && !e.altKey && key === "p") {
+    return { command: KeyCommand.Palette };
+  }
+  if (capturesKeys(e.target)) return null;
 
   if (modKey(e) && !e.altKey) {
     if (key === "k" && !e.shiftKey) return { command: KeyCommand.Palette };

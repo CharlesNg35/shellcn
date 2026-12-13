@@ -2,7 +2,9 @@
 import { computed } from "vue";
 import Dialog from "primevue/dialog";
 import { dialogRoot } from "@/primevue/preset";
-import { SHORTCUTS } from "@/composables/keymap";
+import { SHORTCUTS, isMac } from "@/composables/keymap";
+
+const paletteEscape = isMac ? "⌘ Shift P" : "Ctrl Shift P";
 
 const visible = defineModel<boolean>("visible", { required: true });
 
@@ -52,8 +54,8 @@ const sections = computed(() => {
         </dl>
       </section>
       <p class="text-xs text-surface-400">
-        Terminals, editors and remote desktops keep every key while they have
-        focus. Click outside them (or press Esc in an editor) to use these.
+        Terminals, editors and remote desktops keep every other key while they
+        have focus; {{ paletteEscape }} still opens the palette from them.
       </p>
     </div>
   </Dialog>

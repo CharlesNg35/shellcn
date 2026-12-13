@@ -95,9 +95,9 @@ function openPalette(): void {
     <div class="mx-auto flex max-w-6xl flex-col gap-8 p-4 sm:p-8">
       <header class="flex flex-wrap items-center gap-4">
         <AppLogo :size="40" class="shrink-0 text-primary-600" />
-        <div class="min-w-0 flex-1">
+        <div class="min-w-0 flex-1 basis-56">
           <h1
-            class="truncate text-xl font-semibold tracking-tight text-surface-900 sm:text-2xl dark:text-surface-0"
+            class="text-xl font-semibold tracking-tight text-surface-900 sm:text-2xl dark:text-surface-0"
           >
             {{ greeting }}
           </h1>
@@ -112,9 +112,10 @@ function openPalette(): void {
           <Button severity="secondary" outlined @click="openPalette">
             <AppIcon :icon="{ type: 'lucide', value: 'search' }" :size="15" />
             Search
-            <kbd class="font-mono text-[10px] text-surface-400">{{
-              paletteHint
-            }}</kbd>
+            <kbd
+              class="hidden font-mono text-[10px] text-surface-400 sm:inline"
+              >{{ paletteHint }}</kbd
+            >
           </Button>
           <Button v-if="auth.canCreate" @click="dialogs.openCreate()">
             <AppIcon :icon="{ type: 'lucide', value: 'plus' }" :size="15" />

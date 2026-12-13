@@ -39,6 +39,13 @@ describe("keymap", () => {
     ).toBeNull();
   });
 
+  it("keeps Ctrl+Shift+P as the way out of a focused terminal", () => {
+    expect(
+      press({ key: "P", ctrlKey: true, shiftKey: true }, inside("xterm"))
+        ?.command,
+    ).toBe(KeyCommand.Palette);
+  });
+
   it("shows the cheat sheet on ? outside text fields only", () => {
     expect(press({ key: "?", shiftKey: true })?.command).toBe(
       KeyCommand.Shortcuts,
