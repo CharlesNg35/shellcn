@@ -1,8 +1,10 @@
 package dockerengine
 
 import (
+	"cmp"
 	"context"
-	"sort"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/moby/moby/api/types/container"
@@ -27,18 +29,20 @@ type sweep struct {
 
 func newSweep() sweep { return sweep{eligible: map[string]Row{}, exists: map[string]string{}} }
 
-// rows lists the eligible items in id order, so equal sizes page the same way
-// on every request and a multi-page preview never repeats or drops an item.
+// rows lists the eligible items in natural name order (rv-2 before rv-10),
+// ties broken by id. The order is total, so equal sizes page the same way on
+// every request and a multi-page preview never repeats or drops an item.
 func (w sweep) rows() []Row {
-	ids := make([]string, 0, len(w.eligible))
-	for id := range w.eligible {
-		ids = append(ids, id)
+	rows := make([]Row, 0, len(w.eligible))
+	for _, r := range w.eligible {
+		rows = append(rows, r)
 	}
-	sort.Strings(ids)
-	rows := make([]Row, 0, len(ids))
-	for _, id := range ids {
-		rows = append(rows, w.eligible[id])
-	}
+	slices.SortFunc(rows, func(a, b Row) int {
+		return cmp.Or(
+			naturalCompare(a["name"].(string), b["name"].(string)),
+			strings.Compare(a["id"].(string), b["id"].(string)),
+		)
+	})
 	return rows
 }
 
@@ -94,7 +98,8 @@ func pruneListed(rc *plugin.RequestContext, w sweep, notEligible string, remove 
 }
 
 func pageBySize(rc *plugin.RequestContext, rows []Row) (any, error) {
-	return plugin.PageRows(rc, rows, plugin.SortKey{Field: "size", Desc: true}, plugin.SortKey{Field: "id"})
+	// The size sort is stable, so equal sizes keep rows()'s natural order.
+	return plugin.PageRows(rc, rows, plugin.SortKey{Field: "size", Desc: true})
 }
 
 func isStoppedState(state container.ContainerState) bool {
@@ -313,7 +318,7 @@ func PrunableNetworks(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, DockerErr(err)
 	}
-	return PageRows(rc, w.rows())
+	return plugin.PageRows(rc, w.rows())
 }
 
 // PruneNetworks removes the confirmed networks no container has joined since.

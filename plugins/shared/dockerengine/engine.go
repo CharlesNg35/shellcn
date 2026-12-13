@@ -31,8 +31,13 @@ import (
 // Row is one generic record returned by the shared handlers.
 type Row = plugin.TableRow
 
-// ComposeProjectLabel groups containers/volumes into a Compose project.
-const ComposeProjectLabel = "com.docker.compose.project"
+// Compose labels group containers into a project and record where it was
+// started from.
+const (
+	ComposeProjectLabel     = "com.docker.compose.project"
+	ComposeWorkingDirLabel  = "com.docker.compose.project.working_dir"
+	ComposeConfigFilesLabel = "com.docker.compose.project.config_files"
+)
 
 type ActionResult struct {
 	OK bool `json:"ok"`
@@ -1127,17 +1132,30 @@ func volumeRowFromVolume(v volume.Volume, refCounts volumeRefs, sizes map[string
 	}
 }
 
+// Compose project states, derived from how many of its containers run.
+const (
+	ComposeEmpty   = "Empty"
+	ComposeRunning = "Running"
+	ComposeStopped = "Stopped"
+	ComposePartial = "Partial"
+)
+
 func composeStatus(running, total int) string {
 	switch {
 	case total == 0:
-		return "Empty"
+		return ComposeEmpty
 	case running == total:
-		return "Running"
+		return ComposeRunning
 	case running == 0:
-		return "Stopped"
+		return ComposeStopped
 	default:
-		return "Partial"
+		return ComposePartial
 	}
+}
+
+// WhenProject gates an action on a Compose project row's "status" field.
+func WhenProject(states ...string) *plugin.Condition {
+	return &plugin.Condition{AllOf: []plugin.Rule{{Field: "status", Op: plugin.OpIn, Value: states}}}
 }
 
 func containersForCompose(rc *plugin.RequestContext, project string) ([]Row, error) {
