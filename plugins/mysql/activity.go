@@ -53,9 +53,10 @@ func threadActionIDs() []string {
 func activityActions() []plugin.Action {
 	canKill := &plugin.Condition{AllOf: []plugin.Rule{{Field: "canKill", Op: plugin.OpEq, Value: true}}}
 	params := map[string]string{"id": "${resource.uid}"}
+	threadTarget := "${record.id} (${record.user}@${record.host})"
 	return []plugin.Action{
-		{ID: "mysql.thread.kill_query", Label: "Kill query", Icon: icon("circle-stop"), RouteID: "mysql.thread.kill_query", Params: params, Confirm: true, ConfirmText: "Kill the running statement of the selected connection(s)? The statement is aborted; the connection stays open.", VisibleWhen: canKill, Bulk: true},
-		{ID: "mysql.thread.kill_connection", Label: "Kill connection", Icon: icon("unplug"), RouteID: "mysql.thread.kill_connection", Params: params, Confirm: true, ConfirmText: "Kill the selected connection(s)? Open transactions are rolled back and the client is disconnected.", VisibleWhen: canKill, Bulk: true},
+		{ID: "mysql.thread.kill_query", Label: "Kill query", Icon: icon("circle-stop"), RouteID: "mysql.thread.kill_query", Params: params, Target: threadTarget, Confirm: true, ConfirmText: "Kill the running statement of the selected connection(s)? The statement is aborted; the connection stays open.", VisibleWhen: canKill, Bulk: true},
+		{ID: "mysql.thread.kill_connection", Label: "Kill connection", Icon: icon("unplug"), RouteID: "mysql.thread.kill_connection", Params: params, Target: threadTarget, ConfirmPhrase: "${record.id}", Confirm: true, ConfirmText: "Kill the selected connection(s)? Open transactions are rolled back and the client is disconnected.", VisibleWhen: canKill, Bulk: true},
 	}
 }
 

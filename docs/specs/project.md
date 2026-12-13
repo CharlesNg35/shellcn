@@ -254,6 +254,30 @@ Design points the code must honor:
   dropdown; standalone buttons past a small cap fold into `More ▾`. **Row (bulk)
   bars stay lean** — destructive removal only (delete/drop/truncate/kill);
   lifecycle/edit/single-item actions live on the detail header.
+- **Visual hierarchy is the renderer's, not the plugin's:** a bar has at most
+  one solid button — a list toolbar's first ungrouped `write` action; detail
+  headers, selection bars and the connection header stay outlined. `destructive`
+  actions are outlined in danger and trail the bar (first to fold into
+  `More ▾`), `privileged` ones outlined in warn; a group made only of
+  destructive actions (a "Danger zone") gets a danger trigger. Every action
+  needs a `Label`: an `IconOnly` button shows it as a tooltip and accessible
+  name. Connection `HeaderActions` are never `IconOnly`; the header folds them.
+- **Confirmation scales with risk:** `destructive` and `Critical` actions
+  confirm with a danger-styled button. `Critical` actions and `privileged`
+  mutations aimed at a target (not panel openers, downloads or text typed into
+  a visible terminal) also require typing the target and confirm in danger; a
+  privileged action without a target (create a user) confirms in warn.
+  `Target` names the row in the dialog title and result toast
+  (`"${record.pid} (${record.user})"` → "Terminate session 1234 (alice)"),
+  `ConfirmPhrase` is what to type (default: the resource name), and
+  `ConfirmText` may interpolate the same `${record.*}`/`${resource.*}` tokens;
+  bulk confirmations list the selected targets and type their count. A
+  privileged bulk action that gets the typed confirmation (`plugin.NeedsTypedConfirm`,
+  shared with the renderer through `sdk/plugin/testdata/typed_confirm_cases.json`)
+  must declare both `Target` and `ConfirmPhrase`.
+- **Connection header** keeps the title readable: when showing the header
+  actions' labels would squeeze the title, they fold to icons (label kept as
+  tooltip and accessible name); the title truncates with an ellipsis.
 - **`StreamResource`** is a server-push watch of resource state (list deltas or
   object snapshots). Panels opt in with a `Watch *DataSource`; the renderer keeps
   them fresh without polling. Treated like a log stream for keepalive.
@@ -566,8 +590,16 @@ identically — the data differs, the renderer does not.
 - **Badge color by value:** a `badge` column (and a `HeaderSpec.StatusField`)
   declares `Severities map[string]Severity` mapping cell value → severity; the core
   knows only severity→color, the plugin owns the domain mapping. Apply it
-  consistently across list column, embedded tables, and detail header. `number`/
-  `percent` columns set `Precision`.
+  consistently across list column, embedded tables, and detail header: the
+  projection fills a detail header or `object_detail` badge field that declares
+  no `Severities` from the resource's list column with the same key. An empty
+  badge renders as a plain "—", never an empty pill. `number`/`percent` columns
+  set `Precision`.
+- **Object detail** lays properties out in two columns on wide panes (JSON,
+  usage and long values span both), shows `datetime`/`relative_time` fields as
+  a relative age with the absolute time on hover (only Go's zero time `0001-01-01T00:00:00Z` reads "—"; the Unix epoch and old dates are real data, and data grids always show dates as stored), and
+  links a field to a related resource when the record carries `_links[key]`
+  (k8s "Controlled by" and node, a container's image and compose project).
 
 ### 6.4 File browser (generic, reused by every fs plugin)
 

@@ -1,3 +1,4 @@
+export { isUnsetTime, parseTime, relativeTime } from "../shared/timeFormat";
 import {
   ColumnType,
   type ColumnType as ColumnTypeValue,
@@ -156,4 +157,20 @@ export function usageToneClass(record: Row, field: ObjectDetailField): string {
     return `${base} bg-amber-500`;
   }
   return `${base} bg-primary-500`;
+}
+
+export function isTimeField(field: ObjectDetailField): boolean {
+  return (
+    field.type === ColumnType.DateTime || field.type === ColumnType.RelativeTime
+  );
+}
+
+const WIDE_TEXT = 48;
+
+// Wide values (JSON, usage bars, long text) take the full row so the
+// two-column grid never squeezes them into half the width.
+export function isWideField(field: ObjectDetailField, value: unknown): boolean {
+  if (field.usage || field.type === ColumnType.Json) return true;
+  if (value !== null && typeof value === "object") return true;
+  return typeof value === "string" && value.length > WIDE_TEXT;
 }

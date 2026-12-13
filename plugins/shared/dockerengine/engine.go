@@ -239,49 +239,7 @@ func ContainerOverview(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	res, err := s.cli.ContainerInspect(rc.Ctx, rc.Param("id"), dockerclient.ContainerInspectOptions{})
-	if err != nil {
-		return nil, DockerErr(err)
-	}
-	out := Row{
-		"id":           shortID(res.Container.ID),
-		"name":         strings.TrimPrefix(res.Container.Name, "/"),
-		"image":        res.Container.Image,
-		"created":      res.Container.Created,
-		"command":      strings.TrimSpace(res.Container.Path + " " + strings.Join(res.Container.Args, " ")),
-		"restartCount": res.Container.RestartCount,
-		"driver":       res.Container.Driver,
-		"platform":     res.Container.Platform,
-		"mounts":       len(res.Container.Mounts),
-	}
-	if res.Container.Config != nil {
-		out["image"] = stringDefault(res.Container.Config.Image, fmt.Sprint(out["image"]))
-		out["entrypoint"] = strings.Join(res.Container.Config.Entrypoint, " ")
-		out["env"] = len(res.Container.Config.Env)
-		out["labels"] = res.Container.Config.Labels
-		out["composeProject"] = res.Container.Config.Labels[ComposeProjectLabel]
-		out["composeService"] = res.Container.Config.Labels["com.docker.compose.service"]
-	}
-	if res.Container.HostConfig != nil {
-		out["restartPolicy"] = res.Container.HostConfig.RestartPolicy.Name
-		out["networkMode"] = string(res.Container.HostConfig.NetworkMode)
-	}
-	if res.Container.State != nil {
-		out["state"] = res.Container.State.Status
-		out["status"] = res.Container.State.Status
-		out["running"] = res.Container.State.Running
-		out["startedAt"] = res.Container.State.StartedAt
-		out["finishedAt"] = res.Container.State.FinishedAt
-		out["exitCode"] = res.Container.State.ExitCode
-		if res.Container.State.Health != nil {
-			out["health"] = res.Container.State.Health.Status
-		}
-	}
-	if res.Container.NetworkSettings != nil {
-		out["networks"] = mapKeys(res.Container.NetworkSettings.Networks)
-		out["ports"] = portMap(res.Container.NetworkSettings.Ports)
-	}
-	return out, nil
+	return containerOverviewForID(rc.Ctx, s, rc.Param("id"))
 }
 
 func ImageOverview(rc *plugin.RequestContext) (any, error) {

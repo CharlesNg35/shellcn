@@ -3,6 +3,7 @@ import { afterAll, vi } from "vitest";
 import PrimeVue from "primevue/config";
 import ToastService from "primevue/toastservice";
 import ConfirmationService from "primevue/confirmationservice";
+import { KeyboardTooltip } from "../primevue/keyboardTooltip";
 import { primeVuePassthrough } from "../primevue/preset";
 
 if (!globalThis.HTMLElement) {
@@ -98,6 +99,8 @@ afterAll(() => {
   for (const id of pendingTimers) realClearTimeout(id);
   pendingTimers.clear();
 });
+
+config.global.directives = { tooltip: KeyboardTooltip };
 
 // Render RouterLink as a plain anchor when no router is installed in a unit test.
 config.global.stubs = {

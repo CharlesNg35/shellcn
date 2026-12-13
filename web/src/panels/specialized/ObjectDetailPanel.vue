@@ -9,6 +9,7 @@ import type {
   ObjectDetailField,
   ObjectDetailPanelConfig,
   ObjectDetailSection,
+  ResourceIdentity,
   Row,
 } from "@/types/projection";
 import type { PanelProps } from "../core/types";
@@ -17,11 +18,18 @@ import SkeletonList from "@/components/SkeletonList.vue";
 import AppIcon from "@/components/AppIcon.vue";
 import CodeTextEditor from "../shared/CodeTextEditor.vue";
 import ObjectDetailFieldRow from "./ObjectDetailFieldRow.vue";
-import { formatValue, humanize, valueFor } from "./objectDetailFormat";
+import {
+  formatValue,
+  humanize,
+  isTimeField,
+  valueFor,
+} from "./objectDetailFormat";
+import { useRelativeClock } from "../shared/useRelativeClock";
 import { useLiveObject } from "../shared/useLiveObject";
 import { useToast } from "primevue/usetoast";
 
 const props = defineProps<PanelProps>();
+const emit = defineEmits<{ select: [row: Row] }>();
 
 const cfg = computed(
   () => (props.config as ObjectDetailPanelConfig | undefined) ?? {},
@@ -112,6 +120,14 @@ function redactedRawValue(): unknown {
     }
   }
   return copy;
+}
+
+const now = useRelativeClock(() =>
+  sections.value.some((s) => (s.fields ?? []).some(isTimeField)),
+);
+
+function openRelated(ref: ResourceIdentity): void {
+  emit("select", { ref } as Row);
 }
 
 const pretty = computed(() => JSON.stringify(redactedRawValue(), null, 2));
@@ -237,25 +253,25 @@ onUnmounted(clearCopiedTimer);
           retryable
           @retry="load"
         />
-        <div class="space-y-4">
+        <div class="@container space-y-4">
           <Panel
             v-for="(section, index) in sections"
             :key="section.title ?? index"
             :header="section.title"
           >
-            <dl
-              class="@container divide-y divide-surface-100 dark:divide-surface-800"
-            >
+            <dl class="grid grid-cols-1 @4xl:grid-cols-2 @4xl:gap-x-6">
               <ObjectDetailFieldRow
                 v-for="field in section.fields ?? []"
                 :key="field.key"
                 :field="field"
                 :record="record()"
+                :now="now"
                 :copied="copiedKey === field.key"
                 :revealed="revealed[field.key]"
                 :revealing="revealing === field.key"
                 @copy="copy"
                 @reveal="reveal"
+                @open="openRelated"
               />
             </dl>
           </Panel>

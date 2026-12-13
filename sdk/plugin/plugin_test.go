@@ -244,6 +244,15 @@ func TestValidateRejectsBadManifests(t *testing.T) {
 		{"remote desktop source must be stream", "invalid stream method", func(m *plugin.Manifest, _ *[]plugin.Route) {
 			m.Tabs = []plugin.Panel{{Key: "desktop", Label: "Desktop", Type: plugin.PanelRemoteDesktop, Source: &plugin.DataSource{RouteID: "x.list"}, Config: plugin.RemoteDesktopConfig{}}}
 		}},
+		{"action without a label", "action \"a\" is missing a Label", func(m *plugin.Manifest, _ *[]plugin.Route) {
+			m.Actions = []plugin.Action{{ID: "a", RouteID: "x.list", IconOnly: true}}
+		}},
+		{"action target with a foreign token", "action \"a\" target \"${response.id}\" may only use ${record.*} and ${resource.*}", func(m *plugin.Manifest, _ *[]plugin.Route) {
+			m.Actions = []plugin.Action{{ID: "a", Label: "A", RouteID: "x.list", Target: "${response.id}"}}
+		}},
+		{"action confirm phrase with a bare token", "action \"a\" confirmPhrase \"${pid}\" may only use ${record.*} and ${resource.*}", func(m *plugin.Manifest, _ *[]plugin.Route) {
+			m.Actions = []plugin.Action{{ID: "a", Label: "A", RouteID: "x.list", ConfirmPhrase: "${pid}"}}
+		}},
 		{"action references unknown route", "references unknown route", func(m *plugin.Manifest, _ *[]plugin.Route) {
 			m.Actions = []plugin.Action{{ID: "a", Label: "A", RouteID: "ghost"}}
 		}},

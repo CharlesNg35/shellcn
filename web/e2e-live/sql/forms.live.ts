@@ -54,7 +54,8 @@ test("postgresql table form validates nested columns and drop needs the typed na
   const row = main(page).getByRole("row").filter({ hasText: table }).first();
   await expect(row).toBeVisible({ timeout: 20_000 });
   await row.click();
-  await main(page).getByRole("button", { name: /^Drop/ }).first().click();
+  await main(page).getByRole("button", { name: "Danger zone" }).first().click();
+  await page.getByRole("menuitem", { name: "Drop table" }).click();
 
   const confirm = page.getByRole("dialog").filter({ hasText: table }).last();
   await expect(confirm).toBeVisible();

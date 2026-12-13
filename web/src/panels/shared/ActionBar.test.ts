@@ -950,3 +950,187 @@ describe("ActionBar", () => {
     expect(dockStore.state("c1").items.map((i) => i.id)).toEqual(["logs:p1"]);
   });
 });
+
+describe("ActionBar hierarchy", () => {
+  const write = (id: string, extra: Partial<Action> = {}): Action => ({
+    id,
+    label: id,
+    routeId: `x.${id}`,
+    risk: RiskLevel.Write,
+    requiresConfirm: false,
+    ...extra,
+  });
+  const prune: Action = {
+    id: "Prune",
+    label: "Prune",
+    routeId: "x.prune",
+    risk: RiskLevel.Destructive,
+    requiresConfirm: true,
+  };
+
+  function buttons(w: ReturnType<typeof mount>) {
+    return w.findAll("button").map((b) => ({
+      label: b.attributes("aria-label"),
+      solid: !b.classes().some((c) => c.startsWith("border")),
+      severity: b.attributes("data-p-severity"),
+    }));
+  }
+
+  it("gives a toolbar one solid primary and trails destructive actions", () => {
+    const w = mount(ActionBar, {
+      props: {
+        connectionId: "c1",
+        primary: true,
+        actions: [prune, write("Pull"), write("Build")],
+      },
+    });
+    expect(buttons(w)).toEqual([
+      { label: "Pull", solid: true, severity: undefined },
+      { label: "Build", solid: false, severity: "secondary" },
+      { label: "Prune", solid: false, severity: "danger" },
+    ]);
+  });
+
+  it("folds labelled actions with icons to icon buttons that keep their name", () => {
+    const icon = { type: "lucide", value: "terminal" } as Action["icon"];
+    const w = mount(ActionBar, {
+      props: {
+        connectionId: "c1",
+        folded: true,
+        actions: [write("Shell", { icon }), write("Plain")],
+      },
+    });
+    const [shell, plain] = w.findAll("button");
+    expect(shell.attributes("aria-label")).toBe("Shell");
+    expect(shell.text()).toBe("");
+    expect(plain.text()).toBe("Plain");
+  });
+
+  it("keeps a detail header free of solid buttons", () => {
+    const debug: Action = {
+      id: "Debug",
+      label: "Debug",
+      routeId: "x.debug",
+      risk: RiskLevel.Privileged,
+      requiresConfirm: true,
+    };
+    const w = mount(ActionBar, {
+      props: {
+        connectionId: "c1",
+        actions: [debug, write("Rename"), prune],
+        resource: { kind: "pod", name: "web", uid: "u" },
+      },
+    });
+    expect(buttons(w).every((b) => !b.solid)).toBe(true);
+    expect(buttons(w).map((b) => b.severity)).toEqual([
+      "warn",
+      "secondary",
+      "danger",
+    ]);
+  });
+
+  it("styles a menu of only destructive actions as danger", () => {
+    const w = mount(ActionBar, {
+      props: {
+        connectionId: "c1",
+        actions: [
+          write("Rename"),
+          { ...prune, id: "t", label: "Truncate", group: "Danger zone" },
+          { ...prune, id: "d", label: "Drop", group: "Danger zone" },
+        ],
+      },
+    });
+    const menu = w
+      .findAll("button")
+      .find((b) => b.attributes("aria-label") === "Danger zone")!;
+    expect(menu.attributes("data-p-severity")).toBe("danger");
+  });
+
+  it("shows a visible tooltip and an accessible name on icon-only actions", async () => {
+    const w = mount(ActionBar, {
+      attachTo: document.body,
+      props: {
+        connectionId: "c1",
+        actions: [
+          write("Apply YAML", {
+            iconOnly: true,
+            icon: { type: "lucide", value: "file-up" },
+          }),
+        ],
+      },
+    });
+    const button = w.get("button");
+    expect(button.attributes("aria-label")).toBe("Apply YAML");
+    expect(button.text()).toBe("");
+    await button.trigger("mouseenter");
+    await new Promise((r) => setTimeout(r, 0));
+    expect(document.body.querySelector('[role="tooltip"]')?.textContent).toBe(
+      "Apply YAML",
+    );
+    w.unmount();
+  });
+});
+
+describe("ActionBar privileged confirmation", () => {
+  const terminate: Action = {
+    id: "terminate",
+    label: "Terminate session",
+    routeId: "pg.session.terminate",
+    method: "POST",
+    risk: RiskLevel.Privileged,
+    requiresConfirm: true,
+    target: "${record.pid} (${record.usename})",
+    confirmPhrase: "${record.pid}",
+    confirmText: "End backend ${record.pid}?",
+  };
+
+  it("names the target, styles the confirm as danger and requires the typed pid", async () => {
+    const w = mount(ActionBar, {
+      attachTo: document.body,
+      props: {
+        connectionId: "c1",
+        actions: [terminate],
+        record: { pid: 1234, usename: "alice" },
+      },
+    });
+    await w.find("button").trigger("click");
+    await flushPromises();
+    const dialog = document.body.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain("Terminate session 1234 (alice)");
+    expect(dialog.textContent).toContain("End backend 1234?");
+    const confirm = dialogButton("Terminate session")!;
+    expect(confirm.getAttribute("data-p-severity")).toBe("danger");
+    expect(confirm.disabled).toBe(true);
+    const typed = dialog.querySelector("input") as HTMLInputElement;
+    typed.value = "1234";
+    typed.dispatchEvent(new Event("input"));
+    await flushPromises();
+    dialogButton("Terminate session")!.click();
+    await flushPromises();
+    expect(posted).toHaveLength(1);
+    expect(posted[0].url).toContain("pg.session.terminate");
+    w.unmount();
+  });
+
+  it("lists the selected targets of a bulk privileged action", async () => {
+    const w = mount(ActionBar, {
+      attachTo: document.body,
+      props: {
+        connectionId: "c1",
+        actions: [{ ...terminate, bulk: true }],
+        records: [
+          { pid: 1, usename: "a" },
+          { pid: 2, usename: "b" },
+        ],
+      },
+    });
+    await w.find("button").trigger("click");
+    await flushPromises();
+    const list = document.body.querySelector(
+      '[role="dialog"] [aria-label="Selected items"]',
+    )!;
+    expect(list.textContent).toContain("1 (a)");
+    expect(list.textContent).toContain("2 (b)");
+    w.unmount();
+  });
+});

@@ -21,6 +21,7 @@ func ResourceOverview(rc *plugin.RequestContext) (any, error) {
 		delete(out, "data")
 		delete(out, "stringData")
 	}
+	linkNode(out, k, func(node string) (plugin.ResourceIdentity, bool) { return nodeLink(rc, s, node) })
 	out["can"] = s.accessReview(rc.Ctx, k, rc.Param("namespace"), name)
 	return out, nil
 }
@@ -53,6 +54,12 @@ func overviewRecord(k kind, o obj) Row {
 	}
 	for key, val := range kindOverview(k.name, o) {
 		out[key] = val
+	}
+	if label, id, ok := controllerLink(o); label != "" {
+		out["controlledBy"] = label
+		if ok {
+			addLink(out, "controlledBy", id)
+		}
 	}
 	return out
 }
@@ -202,6 +209,7 @@ func overviewDetailConfig(k kind) plugin.ObjectDetailConfig {
 			{Key: "apiVersion", Label: "API version"},
 			{Key: "uid", Label: "UID", Copy: true},
 			{Key: "createdAt", Label: "Created", Type: plugin.ColumnDateTime},
+			{Key: "controlledBy", Label: "Controlled by"},
 		}},
 	}
 	if fields := overviewFieldsForKind(k.name); len(fields) > 0 {
@@ -220,6 +228,7 @@ func genericOverviewDetailConfig() plugin.ObjectDetailConfig {
 			{Key: "apiVersion", Label: "API version"},
 			{Key: "uid", Label: "UID", Copy: true},
 			{Key: "createdAt", Label: "Created", Type: plugin.ColumnDateTime},
+			{Key: "controlledBy", Label: "Controlled by"},
 		}},
 		metadataOverviewSection(),
 	}, RawToggle: true}
@@ -236,6 +245,7 @@ func podOverviewDetailConfig() plugin.ObjectDetailConfig {
 			{Key: "qosClass", Label: "QoS class", Type: plugin.ColumnBadge},
 			{Key: "createdAt", Label: "Created", Type: plugin.ColumnDateTime},
 			{Key: "startTime", Label: "Started", Type: plugin.ColumnDateTime},
+			{Key: "controlledBy", Label: "Controlled by"},
 		}},
 		{Title: "Placement", Fields: []plugin.ObjectDetailField{
 			{Key: "node", Label: "Node", Copy: true},

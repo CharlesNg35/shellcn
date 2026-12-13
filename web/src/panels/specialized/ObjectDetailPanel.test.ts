@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 import ObjectDetailPanel from "./ObjectDetailPanel.vue";
 
@@ -342,5 +342,116 @@ describe("ObjectDetailPanel", () => {
 
     expect(fetchDoc).toHaveBeenCalledTimes(2);
     expect(wrapper.text()).toContain("worker");
+  });
+});
+
+describe("ObjectDetailPanel density and detail", () => {
+  beforeEach(() => {
+    fetchDoc.mockReset();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-12T12:00:00Z"));
+  });
+  afterEach(() => vi.useRealTimers());
+
+  async function mountWith(record: Record<string, unknown>, fields: unknown[]) {
+    fetchDoc.mockResolvedValue(record);
+    const wrapper = mount(ObjectDetailPanel, {
+      props: {
+        connectionId: "c1",
+        source: { routeId: "x.object" },
+        config: { sections: [{ title: "Summary", fields }] },
+      },
+      global: { stubs: { CodeTextEditor: true, AppIcon: true } },
+    });
+    await flushPromises();
+    return wrapper;
+  }
+
+  function row(w: ReturnType<typeof mount>, label: string) {
+    return w.findAll("[data-field]").find((r) => r.get("dt").text() === label)!;
+  }
+
+  it("lays short properties out in two columns and lets long ones span", async () => {
+    const w = await mountWith({ name: "web", labels: { app: "web" } }, [
+      { key: "name", label: "Name" },
+      { key: "labels", label: "Labels", type: "json" },
+    ]);
+    expect(w.get("dl").classes()).toContain("@4xl:grid-cols-2");
+    expect(row(w, "Name").classes()).not.toContain("@4xl:col-span-2");
+    expect(row(w, "Labels").classes()).toContain("@4xl:col-span-2");
+  });
+
+  it("shows an empty badge as a plain dash and colours a state by severity", async () => {
+    const w = await mountWith({ state: "running", health: "" }, [
+      {
+        key: "state",
+        label: "State",
+        type: "badge",
+        severities: { running: "success" },
+      },
+      { key: "health", label: "Health", type: "badge" },
+    ]);
+    expect(row(w, "Health").find(".rounded-full").exists()).toBe(false);
+    expect(row(w, "Health").get("dd [aria-hidden]").text()).toBe("—");
+    expect(row(w, "State").get(".rounded-full").classes().join(" ")).toContain(
+      "bg-emerald-100",
+    );
+  });
+
+  it("shows times as a relative age with the absolute time on hover", async () => {
+    const w = await mountWith({ created: "2026-12-12T09:00:00Z" }, [
+      { key: "created", label: "Created", type: "datetime" },
+    ]);
+    const time = row(w, "Created").get("time");
+    expect(time.text()).toBe("3 hours ago");
+    expect(time.attributes("datetime")).toBe("2026-12-12T09:00:00Z");
+    expect(time.attributes("title")).toBe(
+      new Date("2026-12-12T09:00:00Z").toLocaleString(),
+    );
+  });
+
+  it("shows an unset (zero) time as a dash, not two thousand years ago", async () => {
+    const w = await mountWith({ finishedAt: "0001-01-01T00:00:00Z" }, [
+      { key: "finishedAt", label: "Finished", type: "datetime" },
+    ]);
+    expect(row(w, "Finished").get("dd [aria-hidden]").text()).toBe("—");
+    expect(row(w, "Finished").find("time").exists()).toBe(false);
+  });
+
+  it("keeps real old dates, including the Unix epoch, as times", async () => {
+    const w = await mountWith(
+      {
+        born: "1965-04-02",
+        seen: "1970-01-01T00:00:00Z",
+        first: "0001-01-01",
+      },
+      [
+        { key: "born", label: "Born", type: "datetime" },
+        { key: "seen", label: "Seen", type: "datetime" },
+        { key: "first", label: "First", type: "datetime" },
+      ],
+    );
+    for (const [label, iso] of [
+      ["Born", "1965-04-02"],
+      ["Seen", "1970-01-01T00:00:00Z"],
+      ["First", "0001-01-01"],
+    ]) {
+      const dd = row(w, label).get("dd");
+      expect(dd.find("[aria-hidden]").exists()).toBe(false);
+      expect(dd.get("time").attributes("datetime")).toBe(iso);
+      expect(dd.get("time").text()).toMatch(/years ago$/);
+    }
+  });
+
+  it("turns a related object into a link that opens it", async () => {
+    const owner = { kind: "replicaset", name: "web-7c9", uid: "rs1" };
+    const w = await mountWith(
+      { controlledBy: "ReplicaSet/web-7c9", _links: { controlledBy: owner } },
+      [{ key: "controlledBy", label: "Controlled by" }],
+    );
+    const link = row(w, "Controlled by").get("button");
+    expect(link.text()).toContain("ReplicaSet/web-7c9");
+    await link.trigger("click");
+    expect(w.emitted("select")).toEqual([[{ ref: owner }]]);
   });
 });

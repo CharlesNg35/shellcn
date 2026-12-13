@@ -302,7 +302,7 @@ test("a restored table detail refetches its row and keeps its tabs and actions",
       main.getByRole("tab", { name: tab, exact: true }),
     ).toBeVisible();
   }
-  for (const action of ["Rename table", "Truncate", "Drop table"]) {
+  for (const action of ["Rename table", "Danger zone"]) {
     await expect(main.getByRole("button", { name: action })).toBeVisible();
   }
 });

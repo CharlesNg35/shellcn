@@ -1192,7 +1192,21 @@ func containerOverviewForID(ctx context.Context, s *Session, id string) (Row, er
 		out["networks"] = mapKeys(res.Container.NetworkSettings.Networks)
 		out["ports"] = portMap(res.Container.NetworkSettings.Ports)
 	}
+	out["_links"] = containerLinks(res.Container.Image, out)
 	return out, nil
+}
+
+// containerLinks points the overview's image and compose project at their
+// detail views, keyed like the list rows (image ID, project name).
+func containerLinks(imageID string, out Row) map[string]plugin.ResourceIdentity {
+	links := map[string]plugin.ResourceIdentity{}
+	if imageID != "" {
+		links["image"] = plugin.ResourceIdentity{Kind: "image", Name: fmt.Sprint(out["image"]), UID: imageID}
+	}
+	if project, _ := out["composeProject"].(string); project != "" {
+		links["composeProject"] = plugin.ResourceIdentity{Kind: "compose", Name: project, UID: project}
+	}
+	return links
 }
 
 func imageOverviewForID(ctx context.Context, s *Session, id string) (Row, error) {

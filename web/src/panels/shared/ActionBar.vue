@@ -5,18 +5,34 @@ import Menu from "primevue/menu";
 import { useToast } from "primevue/usetoast";
 import { ApiError } from "@/api/client";
 import { fetchDoc, resolveBody, runFormAction } from "@/api/dataSource";
-import type { Action, ResourceIdentity, Row } from "@/types/projection";
+import {
+  RiskLevel,
+  type Action,
+  type ResourceIdentity,
+  type Row,
+} from "@/types/projection";
 import AppIcon from "@/components/AppIcon.vue";
 import { useDialogOpener } from "../core/closeGuard";
 import { useDockStore, type DockItem } from "@/stores/dock";
 import ActionConfirmDialog from "./ActionConfirmDialog.vue";
 import {
+  actionTone,
+  confirmTone,
   isActionEnabled,
   isActionShown,
+  isDangerous,
   needsConfirmation,
-  riskButton,
+  primaryActionId,
   riskMenuClass,
 } from "./actionRules";
+import {
+  confirmHeader,
+  confirmMessage,
+  confirmPhrase,
+  recordIdentity,
+  targetLabel,
+  type ActionTarget,
+} from "./actionTarget";
 import { runBulk } from "./runBulk";
 
 const dock = useDockStore();
@@ -32,8 +48,16 @@ const props = withDefaults(
     records?: Row[] | null;
     scope?: Record<string, string> | null;
     maxInline?: number;
+    // primary promotes the bar's first write action to the one solid button
+    // (a list toolbar's "New"); detail headers and selection bars stay quiet.
+    primary?: boolean;
+    // folded shows labelled actions as icons (label kept as tooltip and
+    // accessible name) when the host is short of room.
+    folded?: boolean;
   }>(),
   {
+    primary: false,
+    folded: false,
     resource: null,
     record: null,
     resources: null,
@@ -42,11 +66,6 @@ const props = withDefaults(
     maxInline: 5,
   },
 );
-
-interface ActionTarget {
-  resource: ResourceIdentity | null;
-  record: Row | null;
-}
 
 function actionTargets(): ActionTarget[] {
   if (props.records?.length) {
@@ -106,12 +125,41 @@ type RenderUnit =
   | { kind: "button"; action: Action }
   | { kind: "menu"; key: string; label: string; actions: Action[] };
 
+const shownActions = computed(() => {
+  const count = actionTargets().length;
+  return props.actions.filter((action) =>
+    isActionShown(action, count, ruleRecords.value),
+  );
+});
+
+const primaryId = computed(() =>
+  props.primary ? primaryActionId(shownActions.value) : null,
+);
+
+function iconOnly(action: Action): boolean {
+  return Boolean(action.iconOnly || (props.folded && action.icon));
+}
+
+function toneFor(action: Action) {
+  return actionTone(action, action.id === primaryId.value);
+}
+
+function groupTone(actions: Action[]) {
+  return actions.every((a) => a.risk === RiskLevel.Destructive)
+    ? "danger"
+    : "secondary";
+}
+
+// Destructive buttons trail the bar, so they are the first to fold into the
+// overflow menu and never sit between everyday actions.
+function isDestructiveButton(unit: RenderUnit): boolean {
+  return unit.kind === "button" && unit.action.risk === RiskLevel.Destructive;
+}
+
 const renderUnits = computed<RenderUnit[]>(() => {
   const groups = new Map<string, Extract<RenderUnit, { kind: "menu" }>>();
   const units: RenderUnit[] = [];
-  const count = actionTargets().length;
-  for (const action of props.actions) {
-    if (!isActionShown(action, count, ruleRecords.value)) continue;
+  for (const action of shownActions.value) {
     if (action.group) {
       let unit = groups.get(action.group);
       if (!unit) {
@@ -129,7 +177,10 @@ const renderUnits = computed<RenderUnit[]>(() => {
       units.push({ kind: "button", action });
     }
   }
-  return units;
+  return [
+    ...units.filter((u) => !isDestructiveButton(u)),
+    ...units.filter(isDestructiveButton),
+  ];
 });
 
 const layout = computed<{ visible: RenderUnit[]; overflow: Action[] }>(() => {
@@ -170,18 +221,6 @@ function setMenu(key: string, el: unknown): void {
 }
 function toggleMenu(key: string, event: Event): void {
   menus.value.get(key)?.toggle(event);
-}
-
-// recordIdentity prefers fields that stay the same while a live record's other
-// values change, so re-opening an action reuses its dock tab.
-function recordIdentity(record: Row): string | null {
-  if (record.ref?.uid) return record.ref.uid;
-  if (record._key) return JSON.stringify(record._key);
-  for (const key of ["id", "uid", "_id", "name", "key"]) {
-    const v = record[key];
-    if (typeof v === "string" || typeof v === "number") return String(v);
-  }
-  return null;
 }
 
 function dockKey(action: Action): string {
@@ -295,14 +334,6 @@ function formParams(body?: Record<string, unknown>): Record<string, string> {
   return params;
 }
 
-function targetLabel(target: ActionTarget): string {
-  return (
-    target.resource?.name ||
-    (target.record ? recordIdentity(target.record) : null) ||
-    "item"
-  );
-}
-
 function fail(action: Action, e: unknown): void {
   const message = (e as Error).message;
   error.value = message;
@@ -402,7 +433,9 @@ async function executeBulk(
   } else {
     const names = failed
       .slice(0, 3)
-      .map((f) => `${targetLabel(f.target)}: ${f.error.message}`)
+      .map(
+        (f) => `${targetLabel(action, f.target) || "item"}: ${f.error.message}`,
+      )
       .join("\n");
     const more = failed.length > 3 ? `\n…and ${failed.length - 3} more` : "";
     error.value = `${failed.length} of ${total} failed.`;
@@ -430,11 +463,12 @@ async function execute(
       await executeBulk(action, targets, body);
       return;
     }
-    const result = await runOne(action, targets[0] ?? firstTarget(), body);
+    const target = targets[0] ?? firstTarget();
+    const result = await runOne(action, target, body);
     pending.value = null;
     toast.add({
       severity: "success",
-      summary: `${action.label} succeeded.`,
+      summary: `${confirmHeader(action, [target])} succeeded.`,
       life: 4000,
     });
     emit("done", action, result);
@@ -452,9 +486,22 @@ function cancelPending(): void {
 }
 
 const pendingTarget = computed(() => firstTarget());
-const pendingTargetName = computed(() => {
-  const t = pendingTarget.value;
-  return t.resource?.name || (t.record ? recordIdentity(t.record) : null) || "";
+const pendingConfirm = computed(() => {
+  const action = pending.value;
+  if (!action) return null;
+  const targets = actionTargets();
+  const phrase = confirmPhrase(action, targets);
+  return {
+    header: confirmHeader(action, targets),
+    message: confirmMessage(action, targets),
+    phrase,
+    tone: confirmTone(action, phrase),
+    targets:
+      targets.length > 1
+        ? targets.map((t) => targetLabel(action, t)).filter(Boolean)
+        : [],
+    dangerous: isDangerous(action),
+  };
 });
 </script>
 
@@ -466,20 +513,20 @@ const pendingTargetName = computed(() => {
     >
       <Button
         v-if="unit.kind === 'button'"
+        v-tooltip.bottom="iconOnly(unit.action) ? unit.action.label : undefined"
         type="button"
         size="small"
-        :severity="riskButton(unit.action.risk).severity"
-        :variant="riskButton(unit.action.risk).variant"
+        :severity="toneFor(unit.action).severity"
+        :variant="toneFor(unit.action).variant"
         :disabled="!isEnabled(unit.action) || busyAction === unit.action.id"
-        :title="unit.action.label"
         :aria-label="unit.action.label"
-        :label="unit.action.iconOnly ? undefined : unit.action.label"
+        :label="iconOnly(unit.action) ? undefined : unit.action.label"
         @click="isEnabled(unit.action) && trigger(unit.action)"
       >
         <template v-if="unit.action.icon" #icon>
           <AppIcon
             :icon="unit.action.icon"
-            :size="unit.action.iconOnly ? 16 : 15"
+            :size="iconOnly(unit.action) ? 16 : 15"
             :loading="busyAction === unit.action.id"
           />
         </template>
@@ -489,9 +536,8 @@ const pendingTargetName = computed(() => {
         <Button
           type="button"
           size="small"
-          severity="secondary"
+          :severity="groupTone(unit.actions)"
           variant="outlined"
-          :title="unit.label"
           :aria-label="unit.label"
           aria-haspopup="true"
           @click="toggleMenu(unit.key, $event)"
@@ -530,11 +576,11 @@ const pendingTargetName = computed(() => {
 
     <template v-if="layout.overflow.length">
       <Button
+        v-tooltip.bottom="'More actions'"
         type="button"
         size="small"
         severity="secondary"
         variant="outlined"
-        title="More"
         aria-label="More actions"
         aria-haspopup="true"
         @click="toggleMenu('__more__', $event)"
@@ -576,7 +622,7 @@ const pendingTargetName = computed(() => {
       :resource="pendingTarget.resource"
       :record="pendingTarget.record"
       :target-count="actionTargets().length"
-      :target-name="pendingTargetName"
+      :view="pendingConfirm"
       @submit="submitPending"
       @cancel="cancelPending"
     />

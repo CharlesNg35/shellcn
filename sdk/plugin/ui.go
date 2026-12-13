@@ -785,7 +785,14 @@ type Action struct {
 	Body        map[string]any    `json:"body,omitempty"`
 	Confirm     bool              `json:"confirm,omitempty"`
 	ConfirmText string            `json:"confirmText,omitempty"`
-	OnSuccess   *ActionSuccess    `json:"onSuccess,omitempty"`
+	// Target names the row or resource an action applies to in its confirm
+	// dialog and result toasts, e.g. "session ${record.pid} (${record.usename})".
+	// ConfirmPhrase is what the user types to confirm a critical or privileged
+	// action (default: the resource name). Both, and ConfirmText, interpolate
+	// ${record.x} and ${resource.x}.
+	Target        string         `json:"target,omitempty"`
+	ConfirmPhrase string         `json:"confirmPhrase,omitempty"`
+	OnSuccess     *ActionSuccess `json:"onSuccess,omitempty"`
 	// OpenDock/OpenDialog opens a panel in the workspace dock or a modal.
 	Open  OpenTarget `json:"open,omitempty"`
 	Panel PanelType  `json:"panel,omitempty"`

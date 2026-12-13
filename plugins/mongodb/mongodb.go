@@ -167,7 +167,7 @@ func serverStatusDetailConfig() plugin.ObjectDetailConfig {
 			}},
 			{Title: "Replica Set", Fields: []plugin.ObjectDetailField{
 				{Key: "replicaSet", Label: "Set"},
-				{Key: "replicaState", Label: "State", Type: plugin.ColumnBadge},
+				{Key: "replicaState", Label: "State", Type: plugin.ColumnBadge, Severities: statusSeverities()},
 			}},
 		},
 	}

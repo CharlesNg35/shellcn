@@ -12,7 +12,7 @@ defineProps<{
   <div
     class="rounded-lg border border-surface-200 bg-surface-0 dark:border-surface-800 dark:bg-surface-950"
   >
-    <dl class="@container divide-y divide-surface-100 dark:divide-surface-800">
+    <dl class="@container">
       <ObjectDetailFieldRow
         v-for="field in fields"
         :key="field.key"

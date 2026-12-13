@@ -41,9 +41,10 @@ func activityTree() []plugin.TreeGroup {
 func activityActions() []plugin.Action {
 	canSignal := &plugin.Condition{AllOf: []plugin.Rule{{Field: "canSignal", Op: plugin.OpEq, Value: true}}}
 	params := map[string]string{"pid": "${resource.uid}"}
+	sessionTarget := "${record.pid} (${record.user})"
 	return []plugin.Action{
-		{ID: "postgresql.session.cancel", Label: "Cancel query", Icon: icon("circle-stop"), RouteID: "postgresql.session.cancel", Params: params, Confirm: true, ConfirmText: "Cancel the running query of the selected session(s)? Its transaction is rolled back; the session stays connected.", VisibleWhen: canSignal, Bulk: true},
-		{ID: "postgresql.session.terminate", Label: "Terminate session", Icon: icon("unplug"), RouteID: "postgresql.session.terminate", Params: params, Confirm: true, ConfirmText: "Terminate the selected session(s)? The backend is killed, its transaction is rolled back and the client is disconnected.", VisibleWhen: canSignal, Bulk: true},
+		{ID: "postgresql.session.cancel", Label: "Cancel query", Icon: icon("circle-stop"), RouteID: "postgresql.session.cancel", Params: params, Target: sessionTarget, Confirm: true, ConfirmText: "Cancel the running query of the selected session(s)? Its transaction is rolled back; the session stays connected.", VisibleWhen: canSignal, Bulk: true},
+		{ID: "postgresql.session.terminate", Label: "Terminate session", Icon: icon("unplug"), RouteID: "postgresql.session.terminate", Params: params, Target: sessionTarget, ConfirmPhrase: "${record.pid}", Confirm: true, ConfirmText: "Terminate the selected session(s)? The backend is killed, its transaction is rolled back and the client is disconnected.", VisibleWhen: canSignal, Bulk: true},
 	}
 }
 

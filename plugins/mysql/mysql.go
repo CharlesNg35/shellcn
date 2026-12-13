@@ -314,6 +314,7 @@ func constraintColumns() []plugin.Column {
 }
 
 func actions() []plugin.Action {
+	userTarget := "${resource.name}@${resource.namespace}"
 	return []plugin.Action{
 		{ID: "mysql.database.create", Label: "Create database", Icon: icon("plus"), RouteID: "mysql.database.create"},
 		{ID: "mysql.table.create", Label: "Create table", Icon: icon("plus"), RouteID: "mysql.table.create", Params: map[string]string{"database": "${resource.uid}"}, OnSuccess: &plugin.ActionSuccess{SelectTab: "tables"}},
@@ -331,7 +332,7 @@ func actions() []plugin.Action {
 		{ID: "mysql.constraint.drop", Label: "Drop constraint", Icon: icon("trash"), RouteID: "mysql.constraint.drop", Params: map[string]string{"database": "${record.database}", "table": "${record.table}", "name": "${record.name}", "type": "${record.type}"}, Confirm: true, ConfirmText: "Drop this constraint?", OnSuccess: &plugin.ActionSuccess{SelectTab: "constraints"}, Bulk: true},
 		{ID: "mysql.column.alter", Label: "Alter column", Icon: icon("pencil"), RouteID: "mysql.column.alter", Params: map[string]string{"database": "${record.database}", "table": "${record.table}", "name": "${record.name}"}, OnSuccess: &plugin.ActionSuccess{SelectTab: "columns"}},
 		{ID: "mysql.user.create", Label: "Create user", Icon: icon("user-plus"), RouteID: "mysql.user.create", Confirm: true, ConfirmText: "Create this MySQL user?", OnSuccess: &plugin.ActionSuccess{Navigate: plugin.NavigateList}},
-		{ID: "mysql.user.grant", Label: "Grant privileges", Icon: icon("shield-plus"), RouteID: "mysql.user.grant", Params: map[string]string{"user": "${resource.name}", "host": "${resource.namespace}"}, Confirm: true, ConfirmText: "Grant these privileges to this MySQL user?"},
-		{ID: "mysql.user.drop", Label: "Drop user", Icon: icon("trash-2"), RouteID: "mysql.user.drop", Params: map[string]string{"user": "${resource.name}", "host": "${resource.namespace}"}, Confirm: true, ConfirmText: "Drop this user? Their privileges are permanently removed.", OnSuccess: &plugin.ActionSuccess{Navigate: plugin.NavigateList}, Group: "Danger zone", Bulk: true},
+		{ID: "mysql.user.grant", Label: "Grant privileges", Icon: icon("shield-plus"), RouteID: "mysql.user.grant", Params: map[string]string{"user": "${resource.name}", "host": "${resource.namespace}"}, Target: userTarget, ConfirmPhrase: userTarget, Confirm: true, ConfirmText: "Grant these privileges to this MySQL user?"},
+		{ID: "mysql.user.drop", Label: "Drop user", Icon: icon("trash-2"), RouteID: "mysql.user.drop", Params: map[string]string{"user": "${resource.name}", "host": "${resource.namespace}"}, Target: userTarget, Confirm: true, ConfirmText: "Drop this user? Their privileges are permanently removed.", OnSuccess: &plugin.ActionSuccess{Navigate: plugin.NavigateList}, Group: "Danger zone", Bulk: true},
 	}
 }

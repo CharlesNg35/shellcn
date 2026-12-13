@@ -1,0 +1,160 @@
+import { describe, expect, it } from "vitest";
+import { RiskLevel, type Action } from "@/types/projection";
+import {
+  confirmHeader,
+  confirmMessage,
+  confirmPhrase,
+  targetLabel,
+  type ActionTarget,
+} from "./actionTarget";
+
+const terminate: Action = {
+  id: "pg.session.terminate",
+  label: "Terminate session",
+  routeId: "pg.session.terminate",
+  risk: RiskLevel.Privileged,
+  requiresConfirm: true,
+  target: "${record.pid} (${record.usename})",
+  confirmPhrase: "${record.pid}",
+  confirmText: "End backend ${record.pid}? Its open transaction rolls back.",
+};
+
+function session(pid: number, usename: string): ActionTarget {
+  return { resource: null, record: { pid, usename } };
+}
+
+describe("action targets", () => {
+  it("names a row from the manifest's target template", () => {
+    expect(targetLabel(terminate, session(1234, "alice"))).toBe("1234 (alice)");
+  });
+
+  it("falls back to the resource name, then a record identity", () => {
+    const plain: Action = { ...terminate, target: undefined };
+    expect(
+      targetLabel(plain, {
+        resource: { kind: "db", name: "sales", uid: "u" },
+        record: null,
+      }),
+    ).toBe("sales");
+    expect(targetLabel(plain, { resource: null, record: { id: 7 } })).toBe("7");
+    expect(targetLabel(plain, { resource: null, record: { pid: 1 } })).toBe("");
+  });
+
+  it("keeps a target readable when its template cannot resolve", () => {
+    expect(
+      targetLabel(terminate, {
+        resource: { kind: "session", name: "s-1", uid: "u" },
+        record: { pid: 9 },
+      }),
+    ).toBe("s-1");
+  });
+
+  it("titles a single-target dialog with the action and its target", () => {
+    expect(confirmHeader(terminate, [session(1234, "alice")])).toBe(
+      "Terminate session 1234 (alice)",
+    );
+    expect(confirmHeader(terminate, [session(1, "a"), session(2, "b")])).toBe(
+      "Terminate session: 2 items",
+    );
+  });
+
+  it("titles a dangerous action with its resource, but not a toolbar write", () => {
+    const resource = { kind: "pod", name: "web-1", uid: "u" };
+    const remove: Action = {
+      id: "rm",
+      label: "Delete",
+      routeId: "x.rm",
+      risk: RiskLevel.Destructive,
+      requiresConfirm: true,
+    };
+    expect(confirmHeader(remove, [{ resource, record: null }])).toBe(
+      "Delete web-1",
+    );
+    expect(
+      confirmHeader({ ...remove, risk: RiskLevel.Write }, [
+        { resource, record: null },
+      ]),
+    ).toBe("Delete");
+  });
+
+  it("interpolates confirm text for one target and lists targets for many", () => {
+    expect(confirmMessage(terminate, [session(1234, "alice")])).toBe(
+      "End backend 1234? Its open transaction rolls back.",
+    );
+    expect(confirmMessage(terminate, [session(1, "a"), session(2, "b")])).toBe(
+      'Run "Terminate session" on 2 selected items?',
+    );
+  });
+
+  it("asks privileged mutations to type the target", () => {
+    expect(confirmPhrase(terminate, [session(1234, "alice")])).toBe("1234");
+    expect(
+      confirmPhrase({ ...terminate, confirmPhrase: undefined }, [
+        { resource: { kind: "pod", name: "web-1", uid: "u" }, record: null },
+      ]),
+    ).toBe("web-1");
+    expect(confirmPhrase(terminate, [session(1, "a"), session(2, "b")])).toBe(
+      "2",
+    );
+  });
+
+  it("does not ask to type for privileged panels or untargeted actions", () => {
+    const shell: Action = {
+      ...terminate,
+      confirmPhrase: undefined,
+      open: "dock",
+      panel: "terminal",
+    };
+    expect(
+      confirmPhrase(shell, [
+        { resource: { kind: "pod", name: "web-1", uid: "u" }, record: null },
+      ]),
+    ).toBe("");
+    const createUser: Action = {
+      ...terminate,
+      confirmPhrase: undefined,
+      target: undefined,
+    };
+    expect(confirmPhrase(createUser, [])).toBe("");
+    const snippet: Action = {
+      ...terminate,
+      confirmPhrase: undefined,
+      onSuccess: { effects: [{ type: "terminal_input" }] },
+    };
+    expect(
+      confirmPhrase(snippet, [
+        {
+          resource: { kind: "snippet", name: "disk usage", uid: "s" },
+          record: null,
+        },
+      ]),
+    ).toBe("");
+  });
+
+  it("keeps a critical action's typed name even without a target", () => {
+    const prune: Action = {
+      id: "prune",
+      label: "Prune unused",
+      routeId: "x.prune",
+      risk: RiskLevel.Destructive,
+      critical: true,
+      requiresConfirm: true,
+    };
+    expect(confirmPhrase(prune, [])).toBe("Prune unused");
+  });
+
+  it("leaves a destructive non-critical action without typing", () => {
+    const remove: Action = {
+      id: "rm",
+      label: "Remove",
+      routeId: "x.rm",
+      risk: RiskLevel.Destructive,
+      requiresConfirm: true,
+    };
+    expect(
+      confirmPhrase(remove, [
+        { resource: { kind: "c", name: "web", uid: "u" }, record: null },
+      ]),
+    ).toBe("");
+  });
+});

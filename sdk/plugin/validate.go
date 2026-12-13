@@ -271,6 +271,11 @@ func validateActions(m Manifest, routes map[string]Route, tabs map[string]bool, 
 			add("duplicate action ID %q", a.ID)
 		}
 		ids[a.ID] = true
+		if a.Label == "" {
+			add("action %q is missing a Label", a.ID)
+		}
+		validateTargetTemplate(a.ID, "target", a.Target, add)
+		validateTargetTemplate(a.ID, "confirmPhrase", a.ConfirmPhrase, add)
 		if a.RouteID == "" {
 			add("action %q is missing a RouteID", a.ID)
 		} else if _, ok := routes[a.RouteID]; !ok {
@@ -319,6 +324,20 @@ func validateActions(m Manifest, routes map[string]Route, tabs map[string]bool, 
 		}
 	}
 	return ids
+}
+
+var templateToken = regexp.MustCompile(`\$\{([^}]*)\}`)
+
+// validateTargetTemplate keeps confirm templates to the row and resource the
+// dialog is about; anything else could never resolve before the action runs.
+func validateTargetTemplate(actionID, name, tmpl string, add func(string, ...any)) {
+	for _, m := range templateToken.FindAllStringSubmatch(tmpl, -1) {
+		expr := strings.TrimSpace(m[1])
+		if !strings.HasPrefix(expr, "record.") && !strings.HasPrefix(expr, "resource.") {
+			add("action %q %s %q may only use ${record.*} and ${resource.*}", actionID, name, tmpl)
+			return
+		}
+	}
 }
 
 // validateHeaderActions checks the header references existing actions.

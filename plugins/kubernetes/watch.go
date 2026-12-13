@@ -64,8 +64,10 @@ func WatchObject(rc *plugin.RequestContext, client plugin.ClientStream) error {
 	// RBAC is computed once per connection (it doesn't change mid-session) and
 	// merged into every frame so action gating stays consistent across live updates.
 	can := s.accessReview(rc.Ctx, k, rc.Param("namespace"), name)
+	nodes := memoNodeLinks(rc, s)
 	return streamObject(rc, client, s, k, name, func(o obj) any {
 		out := overviewRecord(k, o)
+		linkNode(out, k, nodes)
 		if k.redact {
 			out["redacted"] = true
 			delete(out, "data")

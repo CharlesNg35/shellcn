@@ -6,11 +6,20 @@ import InputText from "primevue/inputtext";
 import Message from "primevue/message";
 import type { ApiFieldError } from "@/api/client";
 import type { Action, ResourceIdentity, Row } from "@/types/projection";
-import { RiskLevel } from "@/types/projection";
 import { dialogRoot, fieldHelp, fieldLabel } from "@/primevue/preset";
 import SchemaForm from "../form/SchemaForm.vue";
 import { useDirtyGuard } from "./useDirtyGuard";
-import { riskButton } from "./actionRules";
+
+export interface ConfirmView {
+  header: string;
+  message: string;
+  phrase: string;
+  targets: string[];
+  dangerous: boolean;
+  tone: "danger" | "warn" | undefined;
+}
+
+const LISTED_TARGETS = 5;
 
 const props = defineProps<{
   action: Action | null;
@@ -20,7 +29,7 @@ const props = defineProps<{
   resource: ResourceIdentity | null;
   record: Row | null;
   targetCount: number;
-  targetName: string;
+  view: ConfirmView | null;
 }>();
 const emit = defineEmits<{
   submit: [body?: Record<string, unknown>];
@@ -36,22 +45,24 @@ const contentEl = ref<HTMLElement | null>(null);
 const typed = ref("");
 const typedId = useId();
 
-const dangerous = computed(
-  () =>
-    props.action?.risk === RiskLevel.Destructive ||
-    props.action?.risk === RiskLevel.Privileged ||
-    Boolean(props.action?.critical),
-);
-const phrase = computed(() => {
-  if (!props.action?.critical) return "";
-  if (props.targetCount > 1) return String(props.targetCount);
-  return props.targetName || props.action.label;
-});
+const dangerous = computed(() => Boolean(props.view?.dangerous));
+const phrase = computed(() => props.view?.phrase ?? "");
+// Both sides are trimmed and NFC-normalized so a name with edge spaces or a
+// decomposed accent can still be typed.
+const canonical = (s: string) => s.trim().normalize("NFC");
 const phraseMatches = computed(
-  () => !phrase.value || typed.value.trim() === phrase.value,
+  () => !phrase.value || canonical(typed.value) === canonical(phrase.value),
 );
-const confirmTone = computed(() =>
-  riskButton(props.action?.risk ?? RiskLevel.Write),
+const listedTargets = computed(() =>
+  (props.view?.targets ?? []).slice(0, LISTED_TARGETS),
+);
+const moreTargets = computed(() =>
+  Math.max(0, (props.view?.targets.length ?? 0) - LISTED_TARGETS),
+);
+const warning = computed(() =>
+  props.action?.critical
+    ? "This cannot be undone."
+    : "This runs with elevated privileges on the target.",
 );
 const confirmLabel = computed(() => {
   const label = props.action?.label ?? "Confirm";
@@ -121,7 +132,7 @@ defineExpose({
   <Dialog
     :visible="!!action"
     modal
-    :header="action?.label"
+    :header="view?.header ?? action?.label"
     :closable="!busy"
     :close-on-escape="!busy"
     :dismissable-mask="false"
@@ -131,23 +142,23 @@ defineExpose({
   >
     <div v-if="action" ref="contentEl" class="flex min-w-0 flex-col gap-4">
       <p
-        v-if="action.confirmText"
+        v-if="view?.message"
         class="text-sm text-surface-600 dark:text-surface-300"
       >
-        {{ action.confirmText }}
+        {{ view.message }}
       </p>
-      <p
-        v-else-if="!action.input"
-        class="text-sm text-surface-600 dark:text-surface-300"
+      <ul
+        v-if="listedTargets.length"
+        class="flex flex-col gap-1 rounded-md border border-surface-200 px-3 py-2 font-mono text-xs text-surface-700 dark:border-surface-700 dark:text-surface-200"
+        aria-label="Selected items"
       >
-        {{
-          targetCount > 1
-            ? `Run "${action.label}" on ${targetCount} selected items?`
-            : targetName
-              ? `Run "${action.label}" on ${targetName}?`
-              : `Run "${action.label}"?`
-        }}
-      </p>
+        <li v-for="(name, i) in listedTargets" :key="i" class="truncate">
+          {{ name }}
+        </li>
+        <li v-if="moreTargets" class="text-surface-500 dark:text-surface-400">
+          and {{ moreTargets }} more
+        </li>
+      </ul>
       <Message v-if="error" severity="error">{{ error }}</Message>
 
       <SchemaForm
@@ -162,7 +173,7 @@ defineExpose({
       />
 
       <div v-if="phrase" class="flex min-w-0 flex-col gap-1.5">
-        <Message severity="error"> This cannot be undone. </Message>
+        <Message severity="error">{{ warning }}</Message>
         <label :for="typedId" :class="fieldLabel">
           Type <strong class="font-mono select-all">{{ phrase }}</strong> to
           confirm
@@ -179,7 +190,7 @@ defineExpose({
           {{
             targetCount > 1
               ? "Enter the number of selected items."
-              : "Enter the exact name of the target."
+              : "Type it exactly as shown."
           }}
         </p>
       </div>
@@ -199,11 +210,7 @@ defineExpose({
         <Button
           type="button"
           :label="confirmLabel"
-          :severity="
-            confirmTone.severity === 'secondary'
-              ? undefined
-              : confirmTone.severity
-          "
+          :severity="view?.tone"
           :loading="busy"
           :disabled="busy || !phraseMatches"
           :autofocus="!dangerous && !action?.input"

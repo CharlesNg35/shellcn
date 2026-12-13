@@ -15,7 +15,8 @@ import LiveKeepAlive from "../core/LiveKeepAlive";
 import { useActionSuccess } from "../core/actionSuccess";
 import { resolvedPanelConfig, resolvedPanelType } from "../core/variants";
 import ActionBar from "../shared/ActionBar.vue";
-import { badgeClassFor } from "../shared/severity";
+import StatusBadge from "../shared/StatusBadge.vue";
+import { isEmptyValue } from "../shared/severity";
 import { isVisible } from "../form/condition";
 import { provideCloseScope } from "../core/closeGuard";
 
@@ -81,10 +82,6 @@ const status = computed(() => {
   return f ? props.row[f] : undefined;
 });
 
-const statusClass = computed(() =>
-  badgeClassFor(props.detail.header.severities, status.value),
-);
-
 const current = computed(() =>
   visibleTabs.value.find((t) => t.key === activeTab.value),
 );
@@ -145,12 +142,12 @@ async function onActionDone(
           >
             {{ title }}
           </h2>
-          <span
-            v-if="status !== undefined && status !== ''"
-            class="shrink-0 rounded-full px-2 py-0.5 text-xs whitespace-nowrap"
-            :class="statusClass"
-            >{{ status }}</span
-          >
+          <StatusBadge
+            v-if="!isEmptyValue(status)"
+            class="shrink-0"
+            :value="status"
+            :severities="detail.header.severities"
+          />
         </div>
         <ActionBar
           v-if="headerActions.length"

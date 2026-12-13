@@ -84,9 +84,9 @@ export const btnPrimaryBlock =
 // Detail/usage rows live in resizable panes, so they stack on the pane width
 // (`@container` on the surrounding <dl>) rather than on viewport breakpoints.
 export const opsDetailRow =
-  "grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1 px-4 py-2.5 text-sm @md:grid-cols-[minmax(8rem,12rem)_minmax(0,1fr)_auto]";
+  "grid min-h-9 min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-0.5 px-4 py-1.5 text-sm @md:grid-cols-[minmax(7rem,10rem)_minmax(0,1fr)_auto]";
 export const opsUsageRow =
-  "grid min-w-0 grid-cols-1 gap-2 px-4 py-3 text-sm @md:grid-cols-[minmax(8rem,12rem)_minmax(0,1fr)] @md:gap-3";
+  "grid min-w-0 grid-cols-1 gap-2 px-4 py-2 text-sm @md:grid-cols-[minmax(7rem,10rem)_minmax(0,1fr)] @md:gap-3";
 export const opsDetailLabel = "text-surface-500 dark:text-surface-400";
 export const opsDetailValue =
   "min-w-[8ch] wrap-break-word whitespace-pre-wrap text-surface-900 dark:text-surface-100";
@@ -344,10 +344,28 @@ function severitySurfaceClass(options: SeverityOptions): string {
   return severitySurface[options.props?.severity ?? ""] ?? severitySurface.info;
 }
 
-function tagRoot(options: SeverityOptions): string {
+// Value badges (status pills, tags) share one palette so a state reads the same
+// in a table cell, a detail field and a detail header.
+export const badgeSeverityClass: Record<string, string> = {
+  success:
+    "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300",
+  warn: "bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300",
+  danger: "bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300",
+  info: "bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300",
+  secondary:
+    "bg-surface-100 text-surface-600 dark:bg-surface-800 dark:text-surface-300",
+  contrast:
+    "bg-surface-900 text-white dark:bg-surface-100 dark:text-surface-950",
+};
+
+function tagRoot(
+  options: SeverityOptions & { props?: { rounded?: boolean } },
+): string {
   return cn(
-    "inline-flex items-center gap-1 rounded px-2 py-0.5 text-xs font-medium",
-    severitySurfaceClass(options),
+    "inline-flex max-w-full min-w-0 items-center gap-1 px-2 py-0.5 align-bottom text-xs font-medium",
+    options.props?.rounded ? "rounded-full" : "rounded",
+    badgeSeverityClass[options.props?.severity ?? ""] ??
+      badgeSeverityClass.info,
   );
 }
 

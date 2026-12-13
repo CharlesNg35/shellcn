@@ -1,0 +1,16 @@
+[
+  { "name": "critical write", "action": { "risk": "write", "critical": true }, "typed": true },
+  { "name": "privileged mutation", "action": { "risk": "privileged" }, "typed": true },
+  { "name": "privileged bulk mutation", "action": { "risk": "privileged", "bulk": true }, "typed": true },
+  { "name": "privileged dock panel", "action": { "risk": "privileged", "open": "dock", "panel": "terminal" }, "typed": false },
+  { "name": "privileged dialog panel", "action": { "risk": "privileged", "open": "dialog", "panel": "form" }, "typed": false },
+  { "name": "privileged download", "action": { "risk": "privileged", "open": "url" }, "typed": false },
+  {
+    "name": "privileged terminal input",
+    "action": { "risk": "privileged", "onSuccess": { "effects": [{ "type": "terminal_input" }] } },
+    "typed": false
+  },
+  { "name": "critical dock panel", "action": { "risk": "privileged", "critical": true, "open": "dock", "panel": "terminal" }, "typed": true },
+  { "name": "destructive", "action": { "risk": "destructive" }, "typed": false },
+  { "name": "write", "action": { "risk": "write" }, "typed": false }
+]

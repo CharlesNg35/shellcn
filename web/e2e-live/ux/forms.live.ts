@@ -183,7 +183,8 @@ test("postgresql forms: nested columns and typed drop", async ({ page }) => {
     .first();
   await expect(row).toBeVisible({ timeout: 20_000 });
   await row.click();
-  await main(page).getByRole("button", { name: /^Drop/ }).first().click();
+  await main(page).getByRole("button", { name: "Danger zone" }).first().click();
+  await page.getByRole("menuitem", { name: "Drop table" }).click();
   const confirm = page
     .getByRole("dialog")
     .filter({ hasText: `${table}_child` })
