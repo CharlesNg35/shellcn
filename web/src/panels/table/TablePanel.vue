@@ -1043,13 +1043,15 @@ function applyQueryChange(change: () => void): void {
 // A header click cycles ascending → descending → unsorted. Ctrl/Cmd-click
 // adds the column to the current sort instead of replacing it.
 function cycleSort(field: string, multi: boolean): void {
-  const cur = sort.value.find((k) => k.field === field);
-  const next: SortKey | null = !cur
-    ? { field, desc: false }
-    : !cur.desc
-      ? { field, desc: true }
-      : null;
+  // The next state is read when the change applies, not when the click
+  // lands, so quick successive clicks each advance from the latest sort.
   applyQueryChange(() => {
+    const cur = sort.value.find((k) => k.field === field);
+    const next: SortKey | null = !cur
+      ? { field, desc: false }
+      : !cur.desc
+        ? { field, desc: true }
+        : null;
     if (!multi) {
       sort.value = next ? [next] : [];
       return;

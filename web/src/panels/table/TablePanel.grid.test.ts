@@ -374,4 +374,24 @@ describe("TablePanel grid", () => {
     expect(head("name").get('[data-test="sort-indicator"]').text()).toBe("1");
     expect(head("state").get('[data-test="sort-indicator"]').text()).toBe("2");
   });
+
+  it("advances the sort from the latest state when headers are clicked quickly", async () => {
+    const w = mountGrid({
+      columns: columns.map((c) => ({ ...c, sortable: true })),
+    });
+    await flushPromises();
+    const head = w.findComponent({ name: "GridHead" });
+    head.vm.$emit("sort", "name", false);
+    head.vm.$emit("sort", "cpu", true);
+    head.vm.$emit("sort", "cpu", true);
+    await flushPromises();
+    expect(
+      w.get('thead th[data-col-head="name"]').attributes("aria-sort"),
+    ).toBe("ascending");
+    expect(w.get('thead th[data-col-head="cpu"]').attributes("aria-sort")).toBe(
+      "descending",
+    );
+    expect(urls.at(-1)).toContain("sort=name");
+    expect(urls.at(-1)).toContain("sort=-cpu");
+  });
 });
