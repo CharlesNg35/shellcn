@@ -59,4 +59,13 @@ describe("desktop display preferences", () => {
     expect(prefs.scaleMode.value).toBe("fit");
     expect(JSON.stringify(localStorage)).not.toContain("lan");
   });
+
+  it("removes the old browser-wide scale and quality keys", () => {
+    localStorage.setItem("shellcn.desktop.scale", '"actual"');
+    localStorage.setItem("shellcn.desktop.quality", '"low"');
+    const prefs = useDesktopPreferences(ref(true), () => "c");
+    expect(prefs.scaleMode.value).toBe("fit");
+    expect(localStorage.getItem("shellcn.desktop.scale")).toBeNull();
+    expect(localStorage.getItem("shellcn.desktop.quality")).toBeNull();
+  });
 });

@@ -6,6 +6,7 @@ import { Role } from "../constants/roles";
 import "./graphPositions";
 import { resetSession } from "./session";
 import { clearStoredScope, setScopeOwner } from "./scope";
+import { purgeUserStorage } from "../lib/userStorage";
 
 export type { AuthUser };
 
@@ -54,9 +55,12 @@ export const useAuthStore = defineStore("auth", () => {
     } catch (e) {
       clear();
       // A reload with an expired session never reaches logout or the 401
-      // handler, so the saved filters are dropped here too. Any other failure
-      // (a restart, a network blip) says nothing about the session.
-      if (e instanceof ApiError && e.status === 401) clearStoredScope();
+      // handler, so saved filters and preferences are dropped here too. Any
+      // other failure (a restart, a network blip) says nothing about the session.
+      if (e instanceof ApiError && e.status === 401) {
+        clearStoredScope();
+        purgeUserStorage();
+      }
     } finally {
       ready.value = true;
     }

@@ -3,7 +3,11 @@ import { nextTick } from "vue";
 import { createPinia, setActivePinia } from "pinia";
 import { useAuthStore } from "../stores/auth";
 import { resetSession } from "../stores/session";
-import { USER_STORAGE_PREFIX, useUserStorage } from "./useUserStorage";
+import {
+  dropLegacy,
+  USER_STORAGE_PREFIX,
+  useUserStorage,
+} from "./useUserStorage";
 
 function signIn(id: string): void {
   useAuthStore().user = { id, username: id, roles: [] };
@@ -82,5 +86,20 @@ describe("useUserStorage", () => {
     signIn("bob");
     await nextTick();
     expect(useUserStorage<string[]>("recent", [], legacy).value).toEqual([]);
+  });
+
+  it("deletes a legacy opt-in it must not hand on", () => {
+    localStorage.setItem(
+      "shellcn.desktop.clipboard-sync",
+      JSON.stringify({ "conn-9": true }),
+    );
+    signIn("bob");
+    const sync = useUserStorage<Record<string, boolean>>(
+      "desktop.clipboard-sync",
+      {},
+      { key: "shellcn.desktop.clipboard-sync", read: dropLegacy },
+    );
+    expect(sync.value).toEqual({});
+    expect(Object.keys(localStorage)).toEqual([]);
   });
 });

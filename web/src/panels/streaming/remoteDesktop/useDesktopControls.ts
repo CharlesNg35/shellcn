@@ -1,5 +1,5 @@
 import { computed, ref, watch, type Ref } from "vue";
-import { useUserStorage } from "@/composables/useUserStorage";
+import { dropLegacy, useUserStorage } from "@/composables/useUserStorage";
 import type { RemoteDesktopPanelConfig } from "@/types/projection";
 import type { KeyCombo } from "./keys";
 import type { RemoteDesktopSession } from "./types";
@@ -40,10 +40,7 @@ export function useDesktopControls(opts: Options) {
     {},
     {
       key: "shellcn.desktop.clipboard-sync",
-      read: (value) =>
-        value && typeof value === "object"
-          ? (value as Record<string, boolean>)
-          : undefined,
+      read: dropLegacy,
     },
   );
   const autoSyncClipboard = computed<boolean>({

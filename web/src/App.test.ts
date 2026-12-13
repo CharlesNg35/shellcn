@@ -1,3 +1,4 @@
+import { userStorageKey } from "./lib/userStorage";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { mount, flushPromises } from "@vue/test-utils";
 import { createRouter, createMemoryHistory, type Router } from "vue-router";
@@ -241,6 +242,10 @@ describe("App shell", () => {
     auth.user = { id: "u", username: "op", roles: ["viewer"] };
     auth.ready = true;
     localStorage.setItem(scopeStorageKey("u", "a"), '{"namespace":"prod"}');
+    localStorage.setItem(
+      userStorageKey("u", "files.bookmarks"),
+      '{"a":["/srv"]}',
+    );
 
     const router = testRouter();
     router.push("/");
@@ -251,5 +256,8 @@ describe("App shell", () => {
     reportApiError(new ApiError(401, "session expired", true));
     await flushPromises();
     expect(localStorage.getItem(scopeStorageKey("u", "a"))).toBeNull();
+    expect(
+      localStorage.getItem(userStorageKey("u", "files.bookmarks")),
+    ).toBeNull();
   });
 });

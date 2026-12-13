@@ -16,6 +16,17 @@ interface DisplayPreferences {
   connections: Record<string, DisplayChoice>;
 }
 
+// Browser-wide choices from before they were kept per user and connection.
+const ORPHANED_KEYS = ["shellcn.desktop.scale", "shellcn.desktop.quality"];
+
+function forgetOrphanedKeys(): void {
+  try {
+    for (const key of ORPHANED_KEYS) localStorage.removeItem(key);
+  } catch {
+    // Storage disabled: nothing to forget.
+  }
+}
+
 // Scaling and quality are remembered per connection, like a saved client
 // profile: a slow site keeps "low" while a LAN host stays sharp. The last
 // choice anywhere is the default for connections without their own. Both
@@ -25,6 +36,7 @@ export function useDesktopPreferences(
   canResize: Ref<boolean>,
   connectionId: () => string,
 ) {
+  forgetOrphanedKeys();
   const stored = useUserStorage<DisplayPreferences>("desktop.display", {
     last: {},
     connections: {},

@@ -43,3 +43,20 @@ func TestLogonAuditCarriesTheStartProgram(t *testing.T) {
 		t.Fatal("an unset folder is not audited")
 	}
 }
+
+func TestResizeLogonAuditNamesTheProgramItRunsAgain(t *testing.T) {
+	var rows []auditRow
+	rc := recordAudits(&rows)
+	auditResize(rc, rdpOptions{program: "notepad.exe", folder: `C:\Work`}, 1000, 700, nil)
+	auditResize(rc, rdpOptions{}, 800, 600, errors.New("refused"))
+	if len(rows) != 2 {
+		t.Fatalf("%d audit rows, want one per resize logon", len(rows))
+	}
+	if p := rows[0].params; p["operation"] != "resize-logon" || p["size"] != "1000x700" ||
+		p["start_program"] != "notepad.exe" || p["start_folder"] != `C:\Work` {
+		t.Fatalf("resize row = %+v", rows[0])
+	}
+	if _, ok := rows[1].params["start_program"]; ok || rows[1].result != plugin.AuditError {
+		t.Fatalf("resize row without a program = %+v", rows[1])
+	}
+}

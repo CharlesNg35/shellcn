@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
 import { ref } from "vue";
+import { useAuthStore } from "@/stores/auth";
 import { useFolderHistory } from "./useFolderHistory";
 
 beforeEach(() => {
@@ -44,5 +45,22 @@ describe("useFolderHistory", () => {
     expect(other.recentFolders.value).toEqual([]);
     one.toggleBookmark();
     expect(one.bookmarked.value).toBe(false);
+  });
+
+  it("never hands another user's browser-wide folders to whoever signs in", () => {
+    localStorage.setItem(
+      "shellcn.files.bookmarks",
+      JSON.stringify({ c1: ["/home/alice/payroll"] }),
+    );
+    localStorage.setItem(
+      "shellcn.files.recent",
+      JSON.stringify({ c1: ["/a"] }),
+    );
+    useAuthStore().user = { id: "bob", username: "bob", roles: [] };
+    const h = useFolderHistory(() => "c1", ref("/"));
+    expect(h.bookmarkedFolders.value).toEqual([]);
+    expect(h.recentFolders.value).toEqual([]);
+    expect(localStorage.getItem("shellcn.files.bookmarks")).toBeNull();
+    expect(localStorage.getItem("shellcn.files.recent")).toBeNull();
   });
 });

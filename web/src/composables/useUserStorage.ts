@@ -2,28 +2,13 @@ import { effectScope, ref, watch, type Ref } from "vue";
 import { useEventListener } from "@vueuse/core";
 import { useAuthStore } from "../stores/auth";
 import { registerSessionCleanup } from "../stores/session";
+import {
+  purgeUserStorage,
+  USER_STORAGE_PREFIX,
+  userStorageKey,
+} from "../lib/userStorage";
 
-export const USER_STORAGE_PREFIX = "shellcn.user.";
-
-export function userStorageKey(userId: string, key: string): string {
-  return `${USER_STORAGE_PREFIX}${userId}:${key}`;
-}
-
-// Removes saved preferences of every user except `keep` (all when omitted).
-export function purgeUserStorage(keep?: string): void {
-  const own = keep ? `${USER_STORAGE_PREFIX}${keep}:` : null;
-  try {
-    const doomed: string[] = [];
-    for (let i = 0; i < localStorage.length; i++) {
-      const key = localStorage.key(i);
-      if (key?.startsWith(USER_STORAGE_PREFIX) && !(own && key.startsWith(own)))
-        doomed.push(key);
-    }
-    for (const key of doomed) localStorage.removeItem(key);
-  } catch {
-    // Storage disabled: nothing was saved.
-  }
-}
+export { purgeUserStorage, USER_STORAGE_PREFIX, userStorageKey };
 
 // A browser-wide key from before the value belonged to a user. The first user
 // to sign in takes it over (`read` picks their part, or nothing), and it is
@@ -32,6 +17,10 @@ export interface LegacyKey<T> {
   key: string;
   read(value: unknown, userId: string): T | undefined;
 }
+
+// For browser-wide values that may belong to whoever used the browser before
+// (paths, security opt-ins): the old key is deleted and nobody inherits it.
+export const dropLegacy = (): undefined => undefined;
 
 function adopt<T>(legacy: LegacyKey<T>, userId: string, own: string): void {
   try {
