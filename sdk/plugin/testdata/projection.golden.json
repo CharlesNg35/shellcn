@@ -427,6 +427,12 @@
         "refreshField": {
           "type": "string"
         },
+        "reviewBeforeSave": {
+          "type": "boolean"
+        },
+        "reviewNote": {
+          "type": "string"
+        },
         "saveBodyKey": {
           "type": "string"
         },
@@ -438,6 +444,9 @@
         },
         "saveExtra": {
           "type": "object"
+        },
+        "saveLabel": {
+          "type": "string"
         },
         "saveMethod": {
           "type": "string",
@@ -479,6 +488,9 @@
               "type": "string"
             }
           }
+        },
+        "warningsField": {
+          "type": "string"
         },
         "watch": {
           "type": "object",

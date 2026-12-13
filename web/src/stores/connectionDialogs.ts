@@ -26,6 +26,22 @@ export const useConnectionDialogsStore = defineStore(
       visible.value = false;
     }
 
-    return { visible, editId, protocol, openCreate, openEdit, close };
+    // settingsRequest asks the open workspace of a connection to show where
+    // an administrator sets its admin-only settings.
+    const settingsRequest = ref<{ id: string; at: number } | null>(null);
+    function openAdminSettings(id: string): void {
+      settingsRequest.value = { id, at: Date.now() };
+    }
+
+    return {
+      visible,
+      editId,
+      protocol,
+      openCreate,
+      openEdit,
+      close,
+      settingsRequest,
+      openAdminSettings,
+    };
   },
 );

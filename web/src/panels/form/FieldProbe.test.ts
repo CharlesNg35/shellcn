@@ -41,6 +41,7 @@ function dialogButton(text: string): HTMLButtonElement | undefined {
 async function runProbe(
   match: string | undefined,
   pinned: string,
+  note?: string,
 ): Promise<{
   bodies: Record<string, unknown>[];
   text: string;
@@ -53,6 +54,7 @@ async function runProbe(
       body: {
         value: probed,
         match,
+        note,
         details: [{ label: "Fingerprint", value: "SHA256:abc" }],
       },
     };
@@ -110,6 +112,16 @@ describe("FieldProbe", () => {
     expect(buttons).not.toContain("Trust and pin");
   });
 
+  it("shows the plugin's own advice instead of the host-key wording", async () => {
+    for (const match of ["new", "same", "changed"]) {
+      const { text } = await runProbe(match, probed, "Check each folder.");
+      expect(text).toContain("Check each folder.");
+      expect(text).not.toMatch(
+        /Compare the fingerprint|intercepting|key already/,
+      );
+    }
+  });
+
   it("warns about a changed key only when the server says it changed", async () => {
     const { text } = await runProbe("changed", probed);
     expect(text).toContain("intercepting");
@@ -149,5 +161,95 @@ describe("FieldProbe", () => {
       .find((b) => b.text().includes("Fetch host key"))!;
     expect(button.attributes("disabled")).toBeDefined();
     expect(w.text()).toContain("Fill in Host first.");
+  });
+});
+
+describe("a field only its probe fills", () => {
+  const pinSchema: Schema = {
+    groups: [
+      {
+        name: "Compose",
+        fields: [
+          { key: "roots", label: "Roots", type: "textarea" },
+          { key: "host", label: "Host", type: "text" },
+          {
+            key: "pins",
+            label: "Root pins",
+            type: "textarea",
+            probe: {
+              label: "Pin roots",
+              requires: ["roots"],
+              target: ["roots"],
+              exclusive: true,
+            },
+          },
+        ],
+      },
+    ],
+  };
+
+  function mountForm() {
+    return mount(SchemaForm, {
+      attachTo: document.body,
+      props: {
+        schema: pinSchema,
+        protocol: "docker",
+        modelValue: { roots: "/srv/stacks", host: "h", pins: "" },
+      },
+    });
+  }
+
+  afterEach(() => {
+    document.body.innerHTML = "";
+  });
+
+  it("is read-only, so the probe is the only way to set it", async () => {
+    installFetch(() => ({ body: [] }));
+    const w = mountForm();
+    await flushPromises();
+    const [roots, pins] = w.findAll("textarea");
+    expect(roots!.attributes("readonly")).toBeUndefined();
+    expect(pins!.attributes("readonly")).toBeDefined();
+    w.unmount();
+  });
+
+  it("runs its probe as the next step of a save refused only over it", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    installFetch((_url, init) => {
+      bodies.push(JSON.parse(String(init?.body)));
+      return {
+        body: {
+          value: "/srv/stacks 0:42 /srv/stacks",
+          details: [{ label: "/srv/stacks", value: "device 0:42" }],
+        },
+      };
+    });
+    const w = mountForm();
+    await flushPromises();
+    const form = w.vm as unknown as {
+      runProbeFor: (
+        f: { field: string; path: string; message: string }[],
+      ) => boolean;
+    };
+    expect(
+      form.runProbeFor([
+        { field: "pins", path: "pins", message: "Pin roots first." },
+        { field: "host", path: "host", message: "Bad host." },
+      ]),
+    ).toBe(false);
+    await flushPromises();
+    expect(bodies).toHaveLength(0);
+
+    expect(
+      form.runProbeFor([
+        { field: "pins", path: "pins", message: "Pin roots first." },
+      ]),
+    ).toBe(true);
+    await flushPromises();
+    expect(bodies).toEqual([expect.objectContaining({ field: "pins" })]);
+    expect(
+      document.body.querySelector('[role="dialog"]')?.textContent,
+    ).toContain("device 0:42");
+    w.unmount();
   });
 });

@@ -26,6 +26,9 @@ func validateFieldRules(ctx, where string, f Field, add func(string, ...any)) {
 	if f.Pin && (f.Secret || (f.Type != FieldText && f.Type != FieldTextarea)) {
 		add("%s: field %q is a pin and must be a non-secret text or textarea field", ctx, where)
 	}
+	if f.AdminOnly && (f.Secret || (f.Type != FieldText && f.Type != FieldTextarea)) {
+		add("%s: field %q is admin-only and must be a non-secret text or textarea field", ctx, where)
+	}
 	if f.Probe != nil && strings.TrimSpace(f.Probe.Label) == "" {
 		add("%s: field %q probe is missing a label", ctx, where)
 	}

@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -44,6 +45,8 @@ type connectionWriteRequest struct {
 	AIAllowDestructive  bool               `json:"aiAllowDestructive"`
 	AIAutoApprove       bool               `json:"aiAutoApprove"`
 	Environment         models.Environment `json:"environment"`
+	// Version is the connection version the editor loaded, for updates.
+	Version *int64 `json:"version"`
 }
 
 type connectionSessionDTO struct {
@@ -119,6 +122,32 @@ func (s *Server) auditConnEvent(ctx context.Context, user models.User, connID, e
 	})
 }
 
+// auditConnChange records an allowed connection write; a change to an
+// admin-only setting is recorded with its old and new value, at the
+// privileged risk level, since it widens what the connection reaches.
+func (s *Server) auditConnChange(ctx context.Context, user models.User, connID, event string, adminOnly []string, params ...string) {
+	ev := audit.Event{
+		User: user, Event: event, ConnectionID: connID, RouteID: event,
+		Risk: string(plugin.RiskWrite), Result: models.AuditAllowed, Params: map[string]string{},
+	}
+	for i := 0; i+1 < len(params); i += 2 {
+		ev.Params[params[i]] = params[i+1]
+	}
+	if len(adminOnly) > 0 {
+		ev.Risk = string(plugin.RiskPrivileged)
+		ev.Params["admin_only_changes"] = strings.Join(adminOnly, "; ")
+	}
+	s.deps.Audit.Record(ctx, ev)
+}
+
+func (s *Server) adminOnlyChanges(protocol string, before, after map[string]any) []string {
+	m, ok := s.deps.Plugins.Manifest(protocol)
+	if !ok {
+		return nil
+	}
+	return service.AdminOnlyChanges(m.Config, before, after)
+}
+
 func (s *Server) handleCreateConnection(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	user, _ := userFrom(ctx)
@@ -140,8 +169,9 @@ func (s *Server) handleCreateConnection(w http.ResponseWriter, r *http.Request) 
 	}
 	conn, err := s.deps.Connections.Create(ctx, user.ID, service.ConnectionInput{
 		Name: req.Name, Protocol: req.Protocol, Transport: req.Transport,
-		Config: req.Config, ActorID: user.ID, Recording: req.Recording,
-		AIMode: req.AIMode, AIAllowDestructive: req.AIAllowDestructive,
+		Config: req.Config, ActorID: user.ID, ActorIsAdmin: user.HasRole(models.RoleAdmin),
+		Recording: req.Recording,
+		AIMode:    req.AIMode, AIAllowDestructive: req.AIAllowDestructive,
 		AIAutoApprove: req.AIAutoApprove, Environment: req.Environment,
 	})
 	if err != nil {
@@ -149,7 +179,7 @@ func (s *Server) handleCreateConnection(w http.ResponseWriter, r *http.Request) 
 		writeError(w, s.deps.Logger, err)
 		return
 	}
-	s.auditConnEvent(ctx, user, conn.ID, connCreateEvent, plugin.RiskWrite, models.AuditAllowed, nil)
+	s.auditConnChange(ctx, user, conn.ID, connCreateEvent, s.adminOnlyChanges(conn.Protocol, nil, conn.Config))
 	writeJSON(w, http.StatusCreated, s.connectionSummary(ctx, user, conn))
 }
 
@@ -162,11 +192,79 @@ func (s *Server) handleConnectionDetail(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if !s.canAdminConnection(user, conn) {
+		if s.canAdminSettings(ctx, user, conn) {
+			writeJSON(w, http.StatusOK, s.deps.Connections.AdminSettingsDetail(conn))
+			return
+		}
 		writeError(w, s.deps.Logger, plugin.ErrForbidden)
 		return
 	}
 	writeJSON(w, http.StatusOK, s.deps.Connections.Detail(ctx, user.ID, conn))
 }
+
+// canAdminSettings reports whether user may change the admin-only settings
+// of a connection they do not own: an administrator who can see it.
+func (s *Server) canAdminSettings(ctx context.Context, user models.User, conn models.Connection) bool {
+	return user.HasRole(models.RoleAdmin) && s.canAccessConnection(ctx, user, conn) &&
+		s.deps.Connections.HasAdminOnly(conn.Protocol)
+}
+
+// updateAdminSettings applies an administrator's change to the admin-only
+// settings of another user's connection. The request may carry the
+// connection's name and config; any other change is refused.
+func (s *Server) updateAdminSettings(w http.ResponseWriter, r *http.Request, user models.User, conn models.Connection) {
+	ctx := r.Context()
+	var req map[string]json.RawMessage
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, s.deps.Logger, plugin.ErrInvalidInput)
+		return
+	}
+	var config map[string]any
+	var version *int64
+	if raw, ok := req["version"]; !ok || json.Unmarshal(raw, &version) != nil || version == nil {
+		writeError(w, s.deps.Logger, errVersionRequired)
+		return
+	}
+	refused := false
+	for key, raw := range req {
+		switch key {
+		case "config":
+			refused = refused || json.Unmarshal(raw, &config) != nil
+		case "version":
+		case "name":
+			var name string
+			refused = refused || json.Unmarshal(raw, &name) != nil || name != conn.Name
+		default:
+			refused = true
+		}
+	}
+	err := service.ErrOnlyAdminSettings()
+	if staleErr := service.CheckVersion(conn, version); staleErr != nil {
+		refused, err = true, staleErr
+	}
+	updated, changed := conn, false
+	if !refused {
+		updated, changed, err = s.deps.Connections.UpdateAdminSettings(ctx, conn, config, version)
+	}
+	if err != nil {
+		result := models.AuditError
+		if errors.Is(err, plugin.ErrForbidden) {
+			result = models.AuditDenied
+		}
+		s.auditConnEvent(ctx, user, conn.ID, connUpdateEvent, plugin.RiskPrivileged, result, err)
+		writeError(w, s.deps.Logger, err)
+		return
+	}
+	if changed {
+		s.deps.Sessions.CloseConnection(conn.ID)
+		s.auditConnChange(ctx, user, conn.ID, connUpdateEvent, s.adminOnlyChanges(conn.Protocol, conn.Config, updated.Config), "owner", conn.OwnerID)
+	}
+	writeJSON(w, http.StatusOK, s.deps.Connections.AdminSettingsDetail(updated))
+}
+
+// errVersionRequired refuses a save that does not say which version of the
+// connection it was made from, so it can never silently overwrite a newer one.
+var errVersionRequired = plugin.Explain(plugin.ErrInvalidInput, "Send the version of the connection you loaded (its detail's version) with every save.")
 
 func (s *Server) handleUpdateConnection(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
@@ -177,6 +275,10 @@ func (s *Server) handleUpdateConnection(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if !s.canAdminConnection(user, conn) {
+		if s.canAdminSettings(ctx, user, conn) {
+			s.updateAdminSettings(w, r, user, conn)
+			return
+		}
 		s.auditConnEvent(ctx, user, conn.ID, connUpdateEvent, plugin.RiskWrite, models.AuditDenied, plugin.ErrForbidden)
 		writeError(w, s.deps.Logger, plugin.ErrForbidden)
 		return
@@ -187,12 +289,18 @@ func (s *Server) handleUpdateConnection(w http.ResponseWriter, r *http.Request) 
 		writeError(w, s.deps.Logger, plugin.ErrInvalidInput)
 		return
 	}
+	if req.Version == nil {
+		writeError(w, s.deps.Logger, errVersionRequired)
+		return
+	}
 	updated, err := s.deps.Connections.Update(ctx, conn, service.ConnectionInput{
 		Name: req.Name, Transport: req.Transport, Config: req.Config,
-		ActorID: user.ID, PreserveCredentials: req.PreserveCredentials,
-		Recording: req.Recording,
-		AIMode:    req.AIMode, AIAllowDestructive: req.AIAllowDestructive,
+		ActorID: user.ID, ActorIsAdmin: user.HasRole(models.RoleAdmin),
+		PreserveCredentials: req.PreserveCredentials,
+		Recording:           req.Recording,
+		AIMode:              req.AIMode, AIAllowDestructive: req.AIAllowDestructive,
 		AIAutoApprove: req.AIAutoApprove, Environment: req.Environment,
+		Version: req.Version,
 	})
 	if err != nil {
 		s.auditConnEvent(ctx, user, conn.ID, connUpdateEvent, plugin.RiskWrite, models.AuditError, err)
@@ -200,8 +308,11 @@ func (s *Server) handleUpdateConnection(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	s.deps.Sessions.CloseConnection(conn.ID)
-	s.auditConnEvent(ctx, user, conn.ID, connUpdateEvent, plugin.RiskWrite, models.AuditAllowed, nil)
-	writeJSON(w, http.StatusOK, s.deps.Connections.Detail(ctx, user.ID, updated))
+	s.auditConnChange(ctx, user, conn.ID, connUpdateEvent, s.adminOnlyChanges(conn.Protocol, conn.Config, updated.Config))
+	detail := s.deps.Connections.Detail(ctx, user.ID, updated)
+	cleared := s.deps.Connections.ClearedAdminSettings(conn.Protocol, conn.Config, req.Config, updated.Config)
+	detail.AdminSettingsCleared = s.deps.Connections.AdminSettingLabels(conn.Protocol, cleared)
+	writeJSON(w, http.StatusOK, detail)
 }
 
 func (s *Server) handleDeleteConnection(w http.ResponseWriter, r *http.Request) {

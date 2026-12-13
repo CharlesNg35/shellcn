@@ -235,6 +235,24 @@ describe("App shell", () => {
     expect(addToast).toHaveBeenCalledTimes(2);
   });
 
+  it("toasts a 501 the caller did not handle itself", async () => {
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const auth = useAuthStore();
+    auth.user = { id: "u", username: "op", roles: ["viewer"] };
+    auth.ready = true;
+    const router = testRouter();
+    router.push("/");
+    await router.isReady();
+    mount(App, { global: { plugins: [pinia, router] } });
+    await flushPromises();
+    addToast.mockClear();
+
+    reportApiError(new ApiError(501, "Not supported here."));
+    await flushPromises();
+    expect(addToast).toHaveBeenCalledTimes(1);
+  });
+
   it("forgets saved scope filters when the session expires", async () => {
     const pinia = createPinia();
     setActivePinia(pinia);

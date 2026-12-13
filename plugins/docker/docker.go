@@ -10,7 +10,7 @@ import (
 
 type Plugin struct{}
 
-var engine = dockerengine.Engine{Prefix: "docker", Title: "Docker", EngineShell: true}
+var engine = dockerengine.Engine{Prefix: "docker", Title: "Docker", EngineShell: true, ComposeEditor: true}
 
 func New() *Plugin { return &Plugin{} }
 
@@ -91,5 +91,18 @@ func (p *Plugin) Connect(ctx context.Context, cfg plugin.ConnectConfig) (plugin.
 }
 
 func configSchema() plugin.Schema {
-	return plugin.Schema{}
+	return plugin.Schema{Groups: []plugin.Group{{Name: "Compose", Fields: []plugin.Field{dockerengine.ComposeRootsField(), dockerengine.ComposeRootPinsField()}}}}
+}
+
+// ProbeConfig pins the Compose project roots on the Docker host.
+func (p *Plugin) ProbeConfig(ctx context.Context, req plugin.ProbeRequest) (plugin.ProbeResult, error) {
+	if req.Field != dockerengine.ComposeRootPinsKey {
+		return plugin.ProbeResult{}, plugin.ErrInvalidInput
+	}
+	return dockerengine.ProbeComposeRoots(ctx, req, defaultSocket)
+}
+
+// CheckConfig refuses Compose project roots that are not plain host folders.
+func (p *Plugin) CheckConfig(ctx context.Context, config map[string]any) ([]plugin.FieldError, error) {
+	return dockerengine.CheckComposeRoots(ctx, config)
 }

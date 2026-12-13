@@ -106,6 +106,8 @@ export interface Field {
   optionLabel?: string;
   probe?: FieldProbe;
   credential?: CredentialSelector;
+  // adminOnly: only a platform administrator may set or change this setting.
+  adminOnly?: boolean;
   visibleWhen?: Condition;
   validators?: Validator[];
   step?: number;
@@ -126,6 +128,8 @@ export interface FieldProbe {
   confirmLabel?: string;
   requires?: string[];
   target?: string[];
+  // exclusive: only the probe fills the field; the form shows it read-only.
+  exclusive?: boolean;
 }
 
 export interface Group {

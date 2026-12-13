@@ -37,6 +37,12 @@ type ConnectionInput struct {
 	Transport string
 	Config    map[string]any
 	ActorID   string
+	// ActorIsAdmin lets the actor set or change admin-only settings.
+	ActorIsAdmin bool
+	// Version is the connection version the editor loaded; an update over a
+	// different one is refused as a conflict. Nil skips the check, leaving
+	// only the store's guard against a concurrent save.
+	Version *int64
 	// PreserveCredentials names credential_ref fields whose existing stored
 	// credential ID must be kept because the editor cannot read that credential.
 	PreserveCredentials []string
@@ -116,6 +122,14 @@ type ConnectionDetail struct {
 	AIAllowDestructive bool                          `json:"aiAllowDestructive"`
 	AIAutoApprove      bool                          `json:"aiAutoApprove"`
 	Environment        models.Environment            `json:"environment"`
+	// Version is what an update sends back to apply over this state.
+	Version int64 `json:"version"`
+	// AdminSettingsOnly marks an administrator's view of another user's
+	// connection: Config holds only its admin-only settings.
+	AdminSettingsOnly bool `json:"adminSettingsOnly,omitempty"`
+	// AdminSettingsCleared names the admin-only settings an update cleared
+	// because the connection now reaches a different target.
+	AdminSettingsCleared []string `json:"adminSettingsCleared,omitempty"`
 }
 
 type CredentialRefState struct {
@@ -180,6 +194,9 @@ func (s *ConnectionService) draftNew(ctx context.Context, ownerID string, in Con
 		return models.Connection{}, err
 	}
 	visibleConfig := m.Config.VisibleValues(configWithDefaults, context)
+	if err := checkAdminOnly(m.Config, nil, visibleConfig, in.ActorIsAdmin); err != nil {
+		return models.Connection{}, err
+	}
 	if err := s.checkPluginConfig(ctx, m.Name, visibleConfig); err != nil {
 		return models.Connection{}, err
 	}
@@ -231,12 +248,15 @@ func (s *ConnectionService) draftNew(ctx context.Context, ownerID string, in Con
 // Update re-validates and persists connection changes. Blank secrets keep the
 // stored ciphertext.
 func (s *ConnectionService) Update(ctx context.Context, existing models.Connection, in ConnectionInput) (models.Connection, error) {
+	if err := checkVersion(existing, in.Version); err != nil {
+		return models.Connection{}, err
+	}
 	updated, err := s.draftUpdate(ctx, existing, in)
 	if err != nil {
 		return models.Connection{}, err
 	}
 	if err := s.conns.Update(ctx, &updated); err != nil {
-		return models.Connection{}, err
+		return models.Connection{}, conflictMessage(err)
 	}
 	return updated, nil
 }
@@ -272,6 +292,12 @@ func (s *ConnectionService) draftUpdate(ctx context.Context, existing models.Con
 		return models.Connection{}, err
 	}
 	visibleConfig := m.Config.VisibleValues(mergedConfig, context)
+	if err := checkAdminOnly(m.Config, existing.Config, visibleConfig, in.ActorIsAdmin); err != nil {
+		return models.Connection{}, err
+	}
+	if targetChanged(m.Config, existing, transport, visibleConfig) {
+		clearStaleAdminOnly(m.Config, existing.Config, visibleConfig)
+	}
 	if err := s.checkPluginConfig(ctx, m.Name, visibleConfig); err != nil {
 		return models.Connection{}, err
 	}
@@ -502,6 +528,7 @@ func (s *ConnectionService) Detail(ctx context.Context, userID string, conn mode
 		Config: config, Secrets: state, Credentials: credentialStates, Recording: recording,
 		AIMode: conn.AIMode, AIAllowDestructive: conn.AIAllowDestructive,
 		AIAutoApprove: conn.AIAutoApprove, Environment: conn.Environment,
+		Version: conn.Version,
 	}
 }
 

@@ -787,6 +787,18 @@ type CodeEditorConfig struct {
 	// dialog on success. Both are generic and apply to any save-capable panel.
 	SaveToast   *SaveToast  `json:"saveToast,omitempty"`
 	SaveDismiss SaveDismiss `json:"saveDismiss,omitempty"`
+	// SaveLabel names the save button and its confirmation ("Deploy");
+	// empty is "Save".
+	SaveLabel string `json:"saveLabel,omitempty"`
+	// ReviewBeforeSave makes the save button open the review first (the
+	// dry-run check and diff when DryRunKey is set), and the review's own
+	// button saves, so nothing is applied unseen.
+	ReviewBeforeSave bool `json:"reviewBeforeSave,omitempty"`
+	// WarningsField is the dry-run response key listing warnings (strings)
+	// the review shows above the diff, such as unset variables.
+	WarningsField string `json:"warningsField,omitempty"`
+	// ReviewNote is a sentence the review shows about what saving does.
+	ReviewNote string `json:"reviewNote,omitempty"`
 }
 
 // SaveToast is optional success feedback for a save/apply. Detail may interpolate

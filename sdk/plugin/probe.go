@@ -16,6 +16,11 @@ type FieldProbe struct {
 	// Target lists the non-secret config keys naming the probed endpoint (e.g.
 	// host and port). The core records them in the audit log of every probe.
 	Target []string `json:"target,omitempty"`
+	// Exclusive makes the probe the only way to fill the field: the form shows
+	// the value read-only, so a typo cannot corrupt what the probe recorded.
+	// When a save is refused only over such fields, the form runs the probe as
+	// the next step instead of reporting an error.
+	Exclusive bool `json:"exclusive,omitempty"`
 }
 
 // ProbeMatch is the plugin's verdict on how the probed value relates to the
@@ -41,6 +46,10 @@ type ProbeResult struct {
 	Summary string        `json:"summary,omitempty"`
 	Details []ProbeDetail `json:"details,omitempty"`
 	Match   ProbeMatch    `json:"match,omitempty"`
+	// Note is the plugin's advice on checking this result before applying it.
+	// When set it replaces the core's default advice, which is written for
+	// pinning a server's identity key.
+	Note string `json:"note,omitempty"`
 }
 
 // ProbeRequest carries the non-secret config the user has entered so far

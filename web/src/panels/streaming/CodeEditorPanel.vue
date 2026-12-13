@@ -7,10 +7,12 @@ import { ApiError } from "@/api/client";
 import type { CodeEditorConfig, ResourceEvent } from "@/types/projection";
 import type { PanelProps } from "../core/types";
 import PanelError from "../shared/PanelError.vue";
+import AdminSettingsLink from "../shared/AdminSettingsLink.vue";
 import SkeletonList from "@/components/SkeletonList.vue";
 import { useTheme } from "@/composables/useTheme";
 import type { CodeMirrorEditor } from "@/codemirror";
 import AppIcon from "@/components/AppIcon.vue";
+import AppAlert from "@/components/AppAlert.vue";
 import CodeDiffView from "../shared/CodeDiffView.vue";
 import { dialogRoot } from "@/primevue/preset";
 import { useDirtyGuard } from "../shared/useDirtyGuard";
@@ -36,6 +38,9 @@ function fillResponse(
 const text = ref("");
 const loading = ref(true);
 const error = ref<string | null>(null);
+// off: the connection cannot serve this document until it is configured (501),
+// which retrying does not change.
+const off = ref(false);
 const container = ref<HTMLElement | null>(null);
 const useFallback = ref(false);
 const saving = ref(false);
@@ -44,6 +49,8 @@ const saved = ref(false);
 const conflict = ref(false);
 const originalText = ref("");
 const showDiff = ref(false);
+const reviewWarnings = ref<string[]>([]);
+const reviewing = ref(false);
 const externalChanged = ref(false);
 const deletedOnServer = ref(false);
 const serverContent = ref<string | null>(null);
@@ -63,7 +70,11 @@ const { isDark } = useTheme();
 
 const language = computed(() => editorConfig.value?.language ?? "plaintext");
 const saveRouteId = computed(() => editorConfig.value?.saveRouteId);
-const privilegedSave = usePrivilegedSave(props);
+const saveLabel = computed(() => editorConfig.value?.saveLabel || "Save");
+const reviewFirst = computed(() =>
+  Boolean(editorConfig.value?.reviewBeforeSave),
+);
+const privilegedSave = usePrivilegedSave(props, () => saveLabel.value);
 const editable = computed(() => Boolean(saveRouteId.value));
 const canPreview = computed(() =>
   Boolean(
@@ -91,6 +102,15 @@ const { confirmBeforeDiscard } = useDirtyGuard({
   message: "This editor has unsaved changes. Discard them and reload?",
 });
 const diffDialogStyle = { width: "88vw" };
+// The diff is as tall as its longer side, up to most of the viewport, so a
+// short review does not open a mostly empty dialog.
+const diffHeight = computed(() => {
+  const lines = Math.max(
+    diffOriginal.value.split("\n").length,
+    diffModified.value.split("\n").length,
+  );
+  return { height: `max(12rem, min(76vh, 56rem, ${lines * 20 + 48}px))` };
+});
 const diffDialogBreakpoints = { "1199px": "94vw", "575px": "100vw" };
 const diffDialogPt = {
   root: dialogRoot("max-w-6xl"),
@@ -118,17 +138,22 @@ async function load(): Promise<void> {
     return;
   }
   error.value = null;
+  off.value = false;
   try {
-    const doc = await fetchDoc(props.connectionId, props.source, {
-      resource: props.resource,
-      record: props.record,
-    });
+    // A load failure is shown in the panel with a retry, not as a toast.
+    const doc = await fetchDoc(
+      props.connectionId,
+      props.source,
+      { resource: props.resource, record: props.record },
+      { handled: true },
+    );
     if (request !== loadRequest) return;
     text.value = typeof doc === "string" ? doc : JSON.stringify(doc, null, 2);
     originalText.value = text.value;
   } catch (e) {
     if (request !== loadRequest) return;
     error.value = (e as Error).message;
+    off.value = e instanceof ApiError && e.status === 501;
     loading.value = false;
     return;
   }
@@ -284,6 +309,12 @@ function saveBody(extra?: Record<string, unknown>): Record<string, unknown> {
   return { ...base, ...original, ...(extra ?? {}) };
 }
 
+// saveFromReview applies what the review dialog just showed.
+async function saveFromReview(): Promise<void> {
+  showDiff.value = false;
+  await save();
+}
+
 // review prefers a dry-run server preview (would-be result after defaulting),
 // falling back to the local edited-vs-loaded diff when it's unavailable or fails.
 async function review(): Promise<void> {
@@ -293,6 +324,8 @@ async function review(): Promise<void> {
   diffModified.value = text.value;
   diffOriginalLabel.value = "Loaded";
   diffModifiedLabel.value = "Edited";
+  reviewWarnings.value = [];
+  reviewing.value = true;
 
   if (canPreview.value) {
     const preview = await dryRun();
@@ -325,6 +358,7 @@ async function dryRun(): Promise<string | null> {
       editorConfig.value?.saveParams ?? props.source?.params ?? {},
       editorConfig.value?.saveMethod ?? "PUT",
     );
+    reviewWarnings.value = warningsOf(result);
     const content = result[refreshField];
     return typeof content === "string" ? content : null;
   } catch (e) {
@@ -333,6 +367,14 @@ async function dryRun(): Promise<string | null> {
   } finally {
     previewing.value = false;
   }
+}
+
+function warningsOf(result: Record<string, unknown>): string[] {
+  const field = editorConfig.value?.warningsField;
+  const list = field ? result[field] : undefined;
+  return Array.isArray(list)
+    ? list.filter((w): w is string => typeof w === "string")
+    : [];
 }
 
 // compareWithServer diffs the live object against the user's edits after a
@@ -348,6 +390,7 @@ async function compareWithServer(): Promise<void> {
     diffOriginal.value =
       typeof doc === "string" ? doc : JSON.stringify(doc, null, 2);
     diffModified.value = text.value;
+    reviewing.value = false;
     diffOriginalLabel.value = "Server";
     diffModifiedLabel.value = "Yours";
     showDiff.value = true;
@@ -465,26 +508,23 @@ onUnmounted(() => {
 <template>
   <div class="flex h-full flex-col">
     <div
-      v-if="editable"
+      v-if="editable && !off"
       class="flex items-center justify-between gap-2 border-b border-surface-200 px-3 py-2 dark:border-surface-800"
     >
-      <span class="min-w-0 truncate text-xs text-muted-color">{{
-        language
-      }}</span>
+      <span
+        class="min-w-0 truncate rounded bg-surface-100 px-1.5 py-0.5 font-mono text-[11px] font-medium tracking-wide text-surface-600 uppercase dark:bg-surface-800 dark:text-surface-300"
+        :title="`Language: ${language}`"
+        >{{ language }}</span
+      >
       <div class="flex min-w-0 flex-1 items-center justify-end gap-2">
         <span
-          v-if="saveError"
-          class="min-w-0 flex-1 truncate text-xs text-red-500"
-          :title="saveError"
-          >{{ saveError }}</span
-        >
-        <span
-          v-else-if="saved && !changed"
-          class="min-w-0 truncate text-xs text-emerald-500"
+          v-if="saved && !changed && !saveError"
+          role="status"
+          class="min-w-0 truncate text-xs font-medium text-green-700 dark:text-green-400"
           >{{ editorConfig?.saveToast?.summary ?? "Saved" }}</span
         >
         <Button
-          v-if="changed"
+          v-if="changed && !reviewFirst"
           type="button"
           severity="secondary"
           variant="outlined"
@@ -502,17 +542,39 @@ onUnmounted(() => {
         </Button>
         <Button
           type="button"
-          label="Save"
+          :label="saveLabel"
           class="shrink-0"
-          :loading="saving"
+          data-test="editor-save"
+          :loading="saving || (reviewFirst && previewing)"
           :disabled="
             saving ||
             !privilegedSave.ready.value ||
-            (requiresChange && !changed)
+            ((requiresChange || reviewFirst) && !changed)
           "
-          @click="save()"
+          @click="reviewFirst ? review() : save()"
         />
       </div>
+    </div>
+    <div
+      v-if="saveError"
+      role="alert"
+      data-test="editor-save-error"
+      class="flex items-start justify-between gap-2 border-b border-red-300 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-300"
+    >
+      <pre
+        class="m-0 max-h-40 min-w-0 flex-1 overflow-auto font-mono text-xs leading-relaxed whitespace-pre-wrap"
+        >{{ saveError }}</pre>
+      <Button
+        type="button"
+        severity="secondary"
+        variant="text"
+        size="small"
+        aria-label="Dismiss error"
+        class="shrink-0"
+        @click="saveError = null"
+      >
+        <AppIcon :icon="{ type: 'lucide', value: 'x' }" :size="14" />
+      </Button>
     </div>
     <div
       v-if="externalChanged"
@@ -585,9 +647,12 @@ onUnmounted(() => {
     <PanelError
       v-else-if="error"
       :message="error"
+      :tone="off ? 'info' : 'error'"
       retryable
       @retry="guardedLoad"
-    />
+    >
+      <AdminSettingsLink v-if="off" :connection-id="connectionId" />
+    </PanelError>
     <textarea
       v-else-if="useFallback && editable"
       v-model="text"
@@ -611,7 +676,30 @@ onUnmounted(() => {
       :pt="diffDialogPt"
       :close-button-props="diffDialogCloseButtonProps"
     >
-      <div class="h-[min(76vh,56rem)] min-h-0">
+      <div
+        v-if="reviewing && (reviewWarnings.length || editorConfig?.reviewNote)"
+        class="flex flex-col gap-2 border-b border-surface-200 p-3 dark:border-surface-800"
+        data-test="review-notes"
+      >
+        <AppAlert
+          v-if="reviewWarnings.length"
+          tone="warning"
+          :title="
+            reviewWarnings.length === 1
+              ? 'Check warning'
+              : `${reviewWarnings.length} check warnings`
+          "
+          data-test="review-warnings"
+        >
+          <ul class="m-0 list-disc pl-5">
+            <li v-for="(w, i) in reviewWarnings" :key="i">{{ w }}</li>
+          </ul>
+        </AppAlert>
+        <AppAlert v-if="editorConfig?.reviewNote" tone="neutral">
+          {{ editorConfig.reviewNote }}
+        </AppAlert>
+      </div>
+      <div class="min-h-0" :style="diffHeight">
         <CodeDiffView
           :original="diffOriginal"
           :modified="diffModified"
@@ -621,6 +709,23 @@ onUnmounted(() => {
           collapse-unchanged
         />
       </div>
+      <template v-if="editable && changed" #footer>
+        <Button
+          type="button"
+          severity="secondary"
+          variant="text"
+          label="Keep editing"
+          @click="showDiff = false"
+        />
+        <Button
+          type="button"
+          :label="saveLabel"
+          data-test="review-save"
+          :loading="saving"
+          :disabled="saving || !privilegedSave.ready.value"
+          @click="saveFromReview"
+        />
+      </template>
     </Dialog>
     <PrivilegedSaveDialog
       :save="privilegedSave"

@@ -12,6 +12,12 @@ export interface FormContext {
   clearError: (path: string) => void;
   registerCheck: (key: symbol, check: () => FieldError[]) => () => void;
   setOptionLabel: (path: string, label: string | undefined) => void;
+  // adminOnlyLocked shows admin-only settings read-only (the user is not an
+  // administrator); the server refuses their change either way.
+  adminOnlyLocked?: Ref<boolean>;
+  // probeRequest asks the probe of one field to run, as the next step of a
+  // save refused only over fields that probe fills.
+  probeRequest?: Ref<{ key: string; at: number } | null>;
 }
 
 // ProbeContext is what a field probe needs from its form: the non-secret

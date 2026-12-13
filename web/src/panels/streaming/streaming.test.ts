@@ -4,10 +4,14 @@ import { defineComponent, h, KeepAlive, nextTick, ref } from "vue";
 import { mount, flushPromises } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { seedConnection } from "@/test/seedConnection";
+import { useAuthStore } from "@/stores/auth";
+import { useConnectionsStore } from "@/stores/connections";
+import { useConnectionDialogsStore } from "@/stores/connectionDialogs";
 import PrimeVue from "primevue/config";
 import Dialog from "primevue/dialog";
 import ConfirmDialog from "primevue/confirmdialog";
 import { installFetch } from "@/test/fetchMock";
+import { setApiErrorHandler } from "@/api/client";
 import { useConnectionStatusStore } from "@/stores/connectionStatus";
 import { primeVuePassthrough } from "@/primevue/preset";
 import { cleanupConnection } from "@/stores/connectionCleanup";
@@ -3051,6 +3055,51 @@ describe("streaming stub panels", () => {
     w.unmount();
   });
 
+  it("shows a document the connection cannot serve in the panel, without an app-wide error", async () => {
+    vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+    installFetch(() => ({
+      status: 501,
+      body: { error: "Compose file editing is off for this connection." },
+    }));
+    const reported: number[] = [];
+    setApiErrorHandler((err) => reported.push(err.status));
+
+    const props = {
+      connectionId: "c1",
+      source: { routeId: "docker.compose.file" },
+      config: { language: "yaml", saveRouteId: "docker.compose.deploy" },
+    };
+    const w = mount(CodeEditorPanel, { props, global: { plugins: [pinia] } });
+    await flushPromises();
+    await flushPromises();
+
+    const state = w.find('[data-tone="info"]');
+    expect(state.attributes("role")).toBe("status");
+    expect(state.text()).toContain(
+      "Compose file editing is off for this connection.",
+    );
+    expect(w.text()).not.toContain("Retry");
+    expect(w.find('[data-test="editor-save"]').exists()).toBe(false);
+    expect(w.find('[data-test="open-admin-settings"]').exists()).toBe(false);
+    expect(reported).toEqual([]);
+    w.unmount();
+
+    useAuthStore().user = { id: "a", username: "a", roles: ["admin"] } as never;
+    useConnectionsStore().connections = [
+      { id: "c1", name: "prod", protocol: "acme", canAdminSettings: true },
+    ] as never;
+    const admin = mount(CodeEditorPanel, {
+      props,
+      global: { plugins: [pinia] },
+    });
+    await flushPromises();
+    await flushPromises();
+    await admin.find('[data-test="open-admin-settings"]').trigger("click");
+    expect(useConnectionDialogsStore().settingsRequest?.id).toBe("c1");
+    setApiErrorHandler(null);
+    admin.unmount();
+  });
+
   it("ignores stale code editor document loads after the source changes", async () => {
     let resolveFirst: () => void = () => {};
     let resolveSecond: () => void = () => {};
@@ -3431,6 +3480,144 @@ describe("streaming stub panels", () => {
       original: "apiVersion: v1\nkind: Pod\n",
       modified: "apiVersion: v1\nkind: Pod\nstatus: {}\n",
     });
+    w.unmount();
+  });
+
+  it("with review before save, Deploy checks and shows the diff, and only the review applies", async () => {
+    const calls: { body: Record<string, unknown> }[] = [];
+    vi.unstubAllGlobals();
+    vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+    installFetch((_url, init) => {
+      const body = JSON.parse((init?.body as string) ?? "{}");
+      calls.push({ body });
+      if (body.dryRun) return { body: { ok: true, valid: true } };
+      return { body: { ok: true, content: body.content } };
+    });
+    const w = mount(CodeEditorPanel, {
+      attachTo: document.body,
+      props: {
+        connectionId: "c1",
+        config: {
+          language: "yaml",
+          initialContent: "services:\n  web:\n    image: nginx:1\n",
+          saveRouteId: "docker.compose.apply",
+          saveMethod: "POST",
+          dryRunKey: "dryRun",
+          refreshField: "content",
+          saveLabel: "Deploy",
+          reviewBeforeSave: true,
+        },
+      },
+    });
+    await flushPromises();
+    const deploy = () => w.get('[data-test="editor-save"]');
+    expect(deploy().text()).toBe("Deploy");
+    expect(deploy().attributes("disabled")).toBeDefined();
+    expect(w.text()).not.toContain("Review changes");
+
+    mockCodeMirror.value = "services:\n  web:\n    image: nginx:2\n";
+    mockCodeMirror.onChange?.(mockCodeMirror.value);
+    await nextTick();
+    await deploy().trigger("click");
+    await flushPromises();
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.body).toMatchObject({ dryRun: true });
+    expect(mockCodeMirror.diffOptions).toMatchObject({
+      original: "services:\n  web:\n    image: nginx:1\n",
+      modified: "services:\n  web:\n    image: nginx:2\n",
+    });
+    const apply = document.body.querySelector<HTMLButtonElement>(
+      '[data-test="review-save"]',
+    );
+    expect(apply?.textContent).toContain("Deploy");
+    apply!.click();
+    await flushPromises();
+    expect(calls).toHaveLength(2);
+    expect(calls[1]!.body).toMatchObject({
+      content: "services:\n  web:\n    image: nginx:2\n",
+    });
+    expect(calls[1]!.body.dryRun).toBeUndefined();
+    w.unmount();
+  });
+
+  it("shows the check's warnings and the review note above the diff", async () => {
+    vi.unstubAllGlobals();
+    vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+    installFetch(() => ({
+      body: {
+        ok: true,
+        valid: true,
+        warnings: [
+          'The "TAG" variable is not set. Defaulting to a blank string.',
+        ],
+      },
+    }));
+    const w = mount(CodeEditorPanel, {
+      attachTo: document.body,
+      props: {
+        connectionId: "c1",
+        config: {
+          language: "yaml",
+          initialContent: "services: {}\n",
+          saveRouteId: "docker.compose.apply",
+          saveMethod: "POST",
+          dryRunKey: "dryRun",
+          refreshField: "content",
+          reviewBeforeSave: true,
+          warningsField: "warnings",
+          reviewNote: "Variables resolve from the project's .env only.",
+        },
+      },
+    });
+    await flushPromises();
+    mockCodeMirror.value = "services:\n  web:\n    image: nginx:${TAG}\n";
+    mockCodeMirror.onChange?.(mockCodeMirror.value);
+    await nextTick();
+    await w.get('[data-test="editor-save"]').trigger("click");
+    await flushPromises();
+    const notes = document.body.querySelector('[data-test="review-notes"]');
+    expect(notes?.textContent).toContain('The "TAG" variable is not set');
+    expect(notes?.textContent).toContain("Check warning");
+    expect(notes?.textContent).toContain(".env only");
+    w.unmount();
+  });
+
+  it("shows a rejected check in full and opens no diff", async () => {
+    vi.unstubAllGlobals();
+    vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+    installFetch(() => ({
+      status: 400,
+      body: {
+        error:
+          "invalid input: validating /srv/shop/compose.yaml: services.web additional properties 'imag' not allowed",
+      },
+    }));
+    const w = mount(CodeEditorPanel, {
+      props: {
+        connectionId: "c1",
+        config: {
+          language: "yaml",
+          initialContent: "services: {}\n",
+          saveRouteId: "docker.compose.apply",
+          saveMethod: "POST",
+          dryRunKey: "dryRun",
+          refreshField: "content",
+          reviewBeforeSave: true,
+        },
+      },
+    });
+    await flushPromises();
+    mockCodeMirror.value = "services:\n  web:\n    imag: x\n";
+    mockCodeMirror.onChange?.(mockCodeMirror.value);
+    await nextTick();
+    await w.get('[data-test="editor-save"]').trigger("click");
+    await flushPromises();
+
+    const banner = w.get('[data-test="editor-save-error"]');
+    expect(banner.attributes("role")).toBe("alert");
+    expect(banner.text()).toContain("additional properties 'imag' not allowed");
+    expect(mockCodeMirror.diffOptions).toBeNull();
     w.unmount();
   });
 

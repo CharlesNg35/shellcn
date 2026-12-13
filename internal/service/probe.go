@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/charlesng35/shellcn/internal/models"
@@ -52,10 +53,19 @@ func (c *Connector) Probe(ctx context.Context, in ProbeInput) (plugin.ProbeResul
 		ID: in.ConnectionID, Protocol: in.Protocol, Transport: in.Transport, Config: cfg,
 	}, c.tunnels, agentMode)
 	if err != nil {
-		return plugin.ProbeResult{}, target, err
+		return plugin.ProbeResult{}, target, agentOfflineForProbe(err, probe.Label)
 	}
 	res, err := prober.ProbeConfig(ctx, plugin.ProbeRequest{Field: in.Field, Config: cfg, Net: net})
-	return res, target, err
+	return res, target, agentOfflineForProbe(err, probe.Label)
+}
+
+// agentOfflineForProbe says what to do when a probe needs an agent that is not
+// connected, instead of only that it is offline.
+func agentOfflineForProbe(err error, label string) error {
+	if !errors.Is(err, plugin.ErrAgentUnavailable) {
+		return err
+	}
+	return plugin.Explain(plugin.ErrUnavailable, "%s. Start or enrol it, then use %s again.", plugin.AgentOfflineMessage, label)
 }
 
 func fieldProbe(schema plugin.Schema, key string) *plugin.FieldProbe {

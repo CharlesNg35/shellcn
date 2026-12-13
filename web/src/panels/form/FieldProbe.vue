@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import Button from "primevue/button";
 import Dialog from "primevue/dialog";
 import Message from "primevue/message";
@@ -10,7 +10,7 @@ import AppIcon from "@/components/AppIcon.vue";
 import { dialogRoot, fieldError } from "@/primevue/preset";
 import type { Field } from "@/types/projection";
 import { isEmpty } from "./condition";
-import type { ProbeContext } from "./formContext";
+import { useFormContext, type ProbeContext } from "./formContext";
 
 const props = defineProps<{
   field: Field;
@@ -61,13 +61,21 @@ async function run(): Promise<void> {
   }
 }
 
+const form = useFormContext();
+watch(
+  () => form?.probeRequest?.value,
+  (req) => {
+    if (req?.key === props.field.key && !busy.value) void run();
+  },
+);
+
 function confirm(): void {
   if (!result.value) return;
   emit("apply", result.value.value);
   toast.add({
     severity: "success",
-    summary: `${props.field.label} pinned`,
-    detail: result.value.details?.[0]?.value,
+    summary: `${props.field.label} filled in`,
+    detail: "Save the connection to keep it.",
     life: 4000,
   });
   result.value = null;
@@ -133,7 +141,20 @@ function confirm(): void {
             </dd>
           </template>
         </dl>
-        <Message v-if="comparison === 'match'" severity="success">
+        <Message
+          v-if="result.note"
+          :severity="
+            comparison === 'match'
+              ? 'success'
+              : comparison === 'changed'
+                ? 'error'
+                : 'warn'
+          "
+          data-test="probe-note"
+        >
+          {{ result.note }}
+        </Message>
+        <Message v-else-if="comparison === 'match'" severity="success">
           This matches the key already pinned for this connection.
         </Message>
         <Message v-else-if="comparison === 'changed'" severity="error">

@@ -68,7 +68,7 @@ func (s *Server) handleTestConnection(w http.ResponseWriter, r *http.Request) {
 			Risk: string(plugin.RiskSafe), Result: result, Params: params, Err: err,
 		})
 	}
-	if err := s.authorizeProbe(r, user, req.Protocol, req.ConnectionID); err != nil {
+	if err := s.authorizeProbe(r, user, req.Protocol, req.ConnectionID, ""); err != nil {
 		record(models.AuditDenied, err)
 		writeError(w, s.deps.Logger, err)
 		return
@@ -121,7 +121,8 @@ func (s *Server) draftConnection(ctx context.Context, user models.User, req conn
 	}
 	in := service.ConnectionInput{
 		Name: name, Protocol: req.Protocol, Transport: req.Transport, Config: req.Config,
-		ActorID: user.ID, PreserveCredentials: req.PreserveCredentials, Environment: req.Environment,
+		ActorID: user.ID, ActorIsAdmin: user.HasRole(models.RoleAdmin),
+		PreserveCredentials: req.PreserveCredentials, Environment: req.Environment,
 	}
 	if req.ConnectionID == "" {
 		return s.deps.Connections.Draft(ctx, user.ID, nil, in)

@@ -180,6 +180,7 @@ describe("connections store", () => {
     ];
 
     await store.updateConnection("a", {
+      version: 0,
       name: "alpha prod",
       transport: "agent",
       config: {},

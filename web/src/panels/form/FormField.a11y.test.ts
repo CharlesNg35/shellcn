@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { mount } from "@vue/test-utils";
 import FormField from "./FormField.vue";
+import SchemaForm from "./SchemaForm.vue";
+import FieldProbe from "./FieldProbe.vue";
 import type { Field } from "@/types/projection";
 
 function mountField(field: Field, error?: string) {
@@ -95,5 +97,71 @@ describe("FormField accessibility", () => {
     expect(input.attributes("aria-expanded")).toBeUndefined();
     expect(input.attributes("aria-haspopup")).toBeUndefined();
     w.unmount();
+  });
+});
+
+describe("FormField admin-only settings", () => {
+  const roots: Field = {
+    key: "compose_roots",
+    label: "Compose project roots",
+    type: "textarea",
+    adminOnly: true,
+    help: "Host folders.",
+  };
+  const schema = { groups: [{ name: "Compose", fields: [roots] }] };
+
+  it("shows an admin-only setting read-only to a non-administrator", () => {
+    const w = mount(SchemaForm, {
+      props: {
+        schema,
+        modelValue: { compose_roots: "/srv" },
+        adminOnlyLocked: true,
+      },
+      attachTo: document.body,
+    });
+    const area = w.get("textarea");
+    const note = w.get('[data-test="admin-only"]');
+    expect(area.attributes("readonly")).toBeDefined();
+    expect(note.text()).toBe("Only an administrator can change this setting.");
+    expect(area.attributes("aria-describedby")).toContain(
+      note.attributes("id"),
+    );
+    w.unmount();
+  });
+
+  it("leaves it editable for an administrator", () => {
+    const w = mount(SchemaForm, {
+      props: { schema, modelValue: {}, adminOnlyLocked: false },
+      attachTo: document.body,
+    });
+    expect(w.get("textarea").attributes("readonly")).toBeUndefined();
+    expect(w.find('[data-test="admin-only"]').exists()).toBe(false);
+    w.unmount();
+  });
+
+  it("offers an admin-only field's probe only to an administrator", () => {
+    const pins: Field = {
+      key: "compose_root_pins",
+      label: "Root pins",
+      type: "textarea",
+      adminOnly: true,
+      probe: { label: "Pin roots", requires: ["compose_roots"] },
+    };
+    const withProbe = {
+      groups: [{ name: "Compose", fields: [roots, pins] }],
+    };
+    for (const locked of [true, false]) {
+      const w = mount(SchemaForm, {
+        props: {
+          schema: withProbe,
+          modelValue: { compose_roots: "/srv" },
+          protocol: "docker",
+          adminOnlyLocked: locked,
+        },
+        attachTo: document.body,
+      });
+      expect(w.findComponent(FieldProbe).exists()).toBe(!locked);
+      w.unmount();
+    }
   });
 });
