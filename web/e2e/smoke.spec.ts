@@ -36,11 +36,14 @@ test("SSH (tabs): terminal stream, home files, snippets", async ({ page }) => {
   await page.getByRole("tab", { name: "Files" }).click();
   await expect(page.locator("main")).toContainText("app.json");
   await expect(page.locator("main")).toContainText("home");
-  await page.getByRole("button", { name: /app\.json/ }).click();
+  // The preview pane starts closed, so opening the file shows it in a dialog.
+  await page.getByRole("row", { name: "app.json", exact: true }).dblclick();
   await expect(page.locator(".shellcn-codemirror-host")).toBeVisible();
   await expect(page.locator(".shellcn-codemirror-host")).toContainText(
     '"name": "app"',
   );
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog", { name: "app.json" })).toBeHidden();
 
   await page.getByRole("tab", { name: "Snippets" }).click();
   await expect(page.locator("main")).toContainText("disk usage");
