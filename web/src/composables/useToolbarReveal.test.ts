@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { effectScope, nextTick, ref } from "vue";
 import { REVEAL_EDGE_PX, useToolbarReveal } from "./useToolbarReveal";
 
+const BAR = 36;
+
 function pointerAt(y: number): PointerEvent {
   return { clientY: y } as PointerEvent;
 }
@@ -41,14 +43,26 @@ describe("desktop toolbar reveal", () => {
     vi.advanceTimersByTime(1500);
     expect(reveal.shown.value).toBe(false);
 
-    reveal.onPointerMove(pointerAt(300), 0);
+    reveal.onPointerMove(pointerAt(300), 0, BAR);
     expect(reveal.shown.value).toBe(false);
-    reveal.onPointerMove(pointerAt(REVEAL_EDGE_PX - 2), 0);
+    reveal.onPointerMove(pointerAt(REVEAL_EDGE_PX - 2), 0, BAR);
     expect(reveal.shown.value).toBe(true);
-    reveal.onToolbarEnter();
+    reveal.onPointerMove(pointerAt(BAR - 4), 0, BAR);
     vi.advanceTimersByTime(5000);
     expect(reveal.shown.value).toBe(true);
-    reveal.onToolbarLeave();
+    reveal.onPointerMove(pointerAt(400), 0, BAR);
+    vi.advanceTimersByTime(1500);
+    expect(reveal.shown.value).toBe(false);
+  });
+
+  it("hides once the pointer leaves a bar that appeared under it", async () => {
+    const { fullscreen, reveal } = setup();
+    fullscreen.value = true;
+    await nextTick();
+    reveal.onPointerMove(pointerAt(20), 0, BAR);
+    vi.advanceTimersByTime(5000);
+    expect(reveal.shown.value).toBe(true);
+    reveal.onPointerMove(pointerAt(500), 0, BAR);
     vi.advanceTimersByTime(1500);
     expect(reveal.shown.value).toBe(false);
   });

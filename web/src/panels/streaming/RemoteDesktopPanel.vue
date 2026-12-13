@@ -123,6 +123,7 @@ const firstConnect = computed(
   () => status.value === "connecting" && auto.phase.value === "idle",
 );
 
+const dock = ref<HTMLElement | null>(null);
 const reveal = useToolbarReveal(
   controls.fullscreen.isFullscreen,
   "shellcn.desktop.toolbar-pinned",
@@ -131,7 +132,11 @@ useEventListener(
   root,
   "pointermove",
   (event: PointerEvent) =>
-    reveal.onPointerMove(event, root.value?.getBoundingClientRect().top ?? 0),
+    reveal.onPointerMove(
+      event,
+      root.value?.getBoundingClientRect().top ?? 0,
+      dock.value?.getBoundingClientRect().bottom ?? 0,
+    ),
   { capture: true, passive: true },
 );
 
@@ -413,6 +418,7 @@ onUnmounted(() => {
 <template>
   <div ref="root" class="relative flex h-full flex-col bg-black">
     <div
+      ref="dock"
       :class="
         reveal.floating.value
           ? 'absolute inset-x-0 top-0 z-30 transition-transform duration-200 motion-reduce:transition-none'
@@ -424,8 +430,6 @@ onUnmounted(() => {
           : undefined
       "
       data-testid="desktop-toolbar-dock"
-      @pointerenter="reveal.onToolbarEnter"
-      @pointerleave="reveal.onToolbarLeave"
       @focusin="reveal.onFocusIn"
       @focusout="reveal.onFocusOut"
     >

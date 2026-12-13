@@ -37,10 +37,25 @@ export function useToolbarReveal(fullscreen: Ref<boolean>, pinKey: string) {
     hide.start();
   });
 
-  function onPointerMove(event: PointerEvent, top: number): void {
-    if (!floating.value || event.clientY - top > REVEAL_EDGE_PX) return;
-    peek.value = true;
-    hide.stop();
+  // Tracks the pointer from the panel rather than the bar's own enter/leave:
+  // a bar that moved under a still pointer (entering full screen) gets no
+  // leave event. barBottom is the bar's bottom edge in client coordinates.
+  function onPointerMove(
+    event: PointerEvent,
+    top: number,
+    barBottom: number,
+  ): void {
+    if (!floating.value) return;
+    const overBar =
+      event.clientY - top <= REVEAL_EDGE_PX ||
+      (shown.value && event.clientY <= barBottom);
+    if (overBar) {
+      hovered.value = true;
+      hide.stop();
+    } else if (hovered.value) {
+      hovered.value = false;
+      hide.start();
+    }
   }
 
   // Keyboard focus keeps the bar shown; the focus a click leaves on a
@@ -54,16 +69,6 @@ export function useToolbarReveal(fullscreen: Ref<boolean>, pinKey: string) {
     focused.value = false;
   }
 
-  function onToolbarEnter(): void {
-    hovered.value = true;
-    hide.stop();
-  }
-
-  function onToolbarLeave(): void {
-    hovered.value = false;
-    hide.start();
-  }
-
   return {
     pinned,
     floating,
@@ -73,7 +78,5 @@ export function useToolbarReveal(fullscreen: Ref<boolean>, pinKey: string) {
     onFocusIn,
     onFocusOut,
     onPointerMove,
-    onToolbarEnter,
-    onToolbarLeave,
   };
 }
