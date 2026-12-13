@@ -151,9 +151,40 @@ describe("ConnectPanel", () => {
     });
 
     expect(w.find('[role="alert"]').text()).toContain("Could not connect");
-    expect(w.find('[role="alert"]').text()).toContain(
+    expect(w.get("#connect-error-detail").text()).toContain(
       "ssh: unable to authenticate",
     );
+  });
+
+  it("explains a classified failure and offers Retry and Edit", async () => {
+    const w = mount(ConnectPanel, {
+      props: {
+        connectionId: "c1",
+        connection: direct,
+        errorMessage:
+          "unavailable: dial tcp 127.0.0.1:1: connect: connection refused",
+        errorCause: "refused",
+        canEdit: true,
+      },
+    });
+    const alert = w.get('[data-test="connect-error"]');
+    expect(alert.text()).toContain("Connection refused");
+    expect(alert.text()).toMatch(/port/);
+    expect(w.get("#connect-error-detail").text()).not.toContain("unavailable:");
+    expect(w.get('[data-test="connect-button"]').text()).toContain("Retry");
+    await w.get('[data-test="edit-connection"]').trigger("click");
+    expect(w.emitted("edit")).toHaveLength(1);
+  });
+
+  it("warns before connecting to production", () => {
+    const w = mount(ConnectPanel, {
+      props: {
+        connectionId: "c1",
+        connection: { ...direct, environment: "prod" },
+      },
+    });
+    expect(w.text()).toContain("Production environment");
+    expect(w.text()).toContain("PROD");
   });
 
   it("stops polling an old agent connection when the panel is reused", async () => {

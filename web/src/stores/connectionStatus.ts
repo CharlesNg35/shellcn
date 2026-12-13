@@ -18,6 +18,7 @@ export interface ConnLive {
   state: ConnLiveState;
   reason?: string;
   trust?: TrustChallenge;
+  cause?: string;
 }
 
 // The live health of connections the user has opened. The workspace keepalive is
@@ -38,11 +39,17 @@ export const useConnectionStatusStore = defineStore("connectionStatus", () => {
     live[id] = { state: ConnLiveState.Connected };
   }
 
-  function failed(id: string, reason?: string, trust?: TrustChallenge): void {
+  function failed(
+    id: string,
+    reason?: string,
+    detail: { trust?: TrustChallenge; cause?: string } = {},
+  ): void {
+    const keep = !reason;
     live[id] = {
       state: ConnLiveState.Error,
       reason: reason || live[id]?.reason,
-      trust,
+      trust: detail.trust,
+      cause: detail.cause || (keep ? live[id]?.cause : undefined),
     };
   }
 
@@ -57,7 +64,10 @@ export const useConnectionStatusStore = defineStore("connectionStatus", () => {
         connecting(id);
         return;
       case ConnectionSessionState.Error:
-        failed(id, session.reason, session.trust);
+        failed(id, session.reason, {
+          trust: session.trust,
+          cause: session.cause,
+        });
         return;
       default:
         clear(id);

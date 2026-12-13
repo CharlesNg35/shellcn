@@ -26,6 +26,7 @@ export interface ConnectionSession {
   state: ConnectionSessionState;
   reason?: string;
   trust?: TrustChallenge;
+  cause?: string;
   channels: number;
   streams: number;
   lastSeen?: string;
