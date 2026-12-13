@@ -107,6 +107,7 @@ func (s *Service) Run(ctx context.Context, in RunInput, sink func(engine.StreamE
 	if err != nil {
 		return err
 	}
+	toolset.WithConnectionName(in.ConnectionTitle)
 	if in.AutoApprove {
 		toolset.WithAutoApprove()
 	} else if in.Confirm != nil {

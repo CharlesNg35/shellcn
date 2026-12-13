@@ -2,12 +2,10 @@
 package tools
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -71,7 +69,6 @@ type binding struct {
 	routeID          string
 	risk             plugin.RiskLevel
 	route            plugin.Route
-	targetParam      string
 	params           map[string]bool
 	bodyDefaults     map[string]any
 	structuredFields map[string]string
@@ -87,6 +84,7 @@ type ToolSet struct {
 	invoker     Invoker
 	user        models.User
 	connID      string
+	connName    string
 	confirmer   Confirmer
 	autoApprove bool
 }
@@ -97,7 +95,15 @@ func (ts *ToolSet) WithConfirmer(c Confirmer) *ToolSet {
 	return ts
 }
 
+// WithConnectionName names the connection, the phrase a call on the whole
+// connection is confirmed with.
+func (ts *ToolSet) WithConnectionName(name string) *ToolSet {
+	ts.connName = name
+	return ts
+}
+
 // WithAutoApprove runs allowed mutation tools without a user confirmation round-trip.
+
 func (ts *ToolSet) WithAutoApprove() *ToolSet {
 	ts.autoApprove = true
 	return ts
@@ -126,7 +132,7 @@ func Build(src RouteSource, protocol string, allowed map[plugin.RiskLevel]bool, 
 			if _, dup := ts.byName[name]; dup {
 				continue
 			}
-			params := templateParamNames(r.Path)
+			params := plugin.PathParams(r.Path)
 			routeParams := mergeRouteParams(params, contracts.params[r.ID])
 			schema := toStreamJSONSchema(r, params, routeParams, contracts.inputs[r.ID])
 			paramsSet := routeParamSet(routeParams)
@@ -153,7 +159,7 @@ func Build(src RouteSource, protocol string, allowed map[plugin.RiskLevel]bool, 
 		if _, dup := ts.byName[name]; dup {
 			continue
 		}
-		params := templateParamNames(r.Path)
+		params := plugin.PathParams(r.Path)
 		routeParams := mergeRouteParams(params, contracts.params[r.ID])
 		schema := toJSONSchema(r, params, routeParams, contracts.inputs[r.ID])
 		paramsSet := routeParamSet(routeParams)
@@ -161,7 +167,6 @@ func Build(src RouteSource, protocol string, allowed map[plugin.RiskLevel]bool, 
 			routeID:          r.ID,
 			risk:             r.Risk,
 			route:            r,
-			targetParam:      lastParam(params),
 			params:           paramsSet,
 			bodyDefaults:     contracts.bodyDefaults[r.ID],
 			structuredFields: structuredFields(schema, paramsSet),
@@ -220,15 +225,14 @@ func (ts *ToolSet) Execute(ctx context.Context, call engine.ToolCall) (any, erro
 		}
 		return clean(result), nil
 	}
-	need := b.route.ConfirmationFor(body)
-	critical := need.Required
-	target := params[b.targetParam]
-	if need.Count > 0 {
-		target = strconv.Itoa(need.Count)
+	need, err := b.route.ConfirmationFor(plugin.ConfirmRequest{Params: params, Input: body, Connection: ts.connName})
+	if err != nil {
+		return nil, fmt.Errorf("tool %q: %w", call.Name, err)
 	}
-	// The gateway runs a critical call only with the phrase the user typed;
-	// it is set here, after the user approved, and nothing the model sends
-	// can stand in for it.
+	critical := need.Required
+	// The gateway runs a critical call only with the phrase it derives from
+	// the call itself; it is sent here, after the user approved, and nothing
+	// the model sends can stand in for it.
 	confirmation := ""
 	if critical || (requiresConfirmation(b.risk) && !ts.autoApprove) {
 		if ts.confirmer == nil {
@@ -241,7 +245,7 @@ func (ts *ToolSet) Execute(ctx context.Context, call engine.ToolCall) (any, erro
 			Risk:        b.risk,
 			Destructive: b.risk == plugin.RiskDestructive,
 			Critical:    critical,
-			Target:      target,
+			Target:      need.Expected,
 			Params:      params,
 			Body:        body,
 		})
@@ -252,7 +256,7 @@ func (ts *ToolSet) Execute(ctx context.Context, call engine.ToolCall) (any, erro
 			return map[string]any{"declined": true, "note": "The user declined this action; it was not performed."}, nil
 		}
 		if critical {
-			confirmation = cmp.Or(target, call.Name)
+			confirmation = need.Expected
 		}
 	}
 
@@ -842,31 +846,4 @@ func applyValidator(out map[string]any, v plugin.Validator) {
 
 func sensitiveField(f plugin.Field) bool {
 	return f.Secret || f.Type == plugin.FieldPassword || f.Type == plugin.FieldCredentialRef
-}
-
-// templateParamNames extracts {name} segments from a route path, in order.
-func templateParamNames(path string) []string {
-	var out []string
-	for {
-		start := strings.IndexByte(path, '{')
-		if start < 0 {
-			return out
-		}
-		path = path[start+1:]
-		end := strings.IndexByte(path, '}')
-		if end < 0 {
-			return out
-		}
-		if name := strings.TrimSpace(path[:end]); name != "" {
-			out = append(out, name)
-		}
-		path = path[end+1:]
-	}
-}
-
-func lastParam(names []string) string {
-	if len(names) == 0 {
-		return ""
-	}
-	return names[len(names)-1]
 }

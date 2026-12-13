@@ -421,12 +421,12 @@ func (s *Server) invoke(ctx context.Context, res resolved, rc *plugin.RequestCon
 		s.auditEvent(ctx, res, models.AuditError, err)
 		return nil, err
 	}
-	need, err := res.route.RequestConfirmation(rc)
+	need, err := res.route.RequestConfirmation(rc, res.conn.Name)
 	if err != nil {
 		s.auditEvent(ctx, res, models.AuditError, err)
 		return nil, err
 	}
-	confirmed, err := checkConfirmation(need, confirmation)
+	confirmed, err := checkConfirmation(need, confirmation, actionLabel(res.plg, res.route.ID))
 	if err != nil {
 		s.auditEvent(ctx, res, models.AuditDenied, err)
 		return nil, err

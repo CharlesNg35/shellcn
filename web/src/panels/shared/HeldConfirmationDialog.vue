@@ -8,9 +8,8 @@ import ActionConfirmDialog, {
 import { pendingConfirmation } from "./heldConfirmation";
 
 // A route the manifest did not mark critical (a form, an editor save) can still
-// be held by the gateway; this asks for the phrase so the caller's request is
-// resent with it. A count is typed for a list of targets, else the connection
-// name, which is always known here.
+// be held by the gateway. This shows what the gateway says will run and asks
+// for the phrase the gateway derived from the request, never one of its own.
 const connections = useConnectionsStore();
 const held = computed(() => pendingConfirmation.value?.held ?? null);
 
@@ -18,7 +17,7 @@ const action = computed<Action | null>(() =>
   held.value
     ? {
         id: "held-confirmation",
-        label: "Confirm",
+        label: held.value.prompt.action,
         routeId: held.value.routeId,
         risk: RiskLevel.Destructive,
         critical: true,
@@ -30,16 +29,18 @@ const action = computed<Action | null>(() =>
 const view = computed<ConfirmView | null>(() => {
   const h = held.value;
   if (!h) return null;
-  const name = connections.byId(h.connectionId)?.name ?? h.connectionId;
+  const { action: label, expected, targets = [], count } = h.prompt;
+  const where = connections.byId(h.connectionId)?.name ?? h.connectionId;
   return {
-    header: "Confirm critical operation",
-    button: "Confirm",
-    countHelp: h.count ? "Enter the number of targets." : "",
-    message: h.count
-      ? `This operation acts on ${h.count} targets and cannot be undone.`
-      : `This operation on ${name} is critical and cannot be undone.`,
-    phrase: h.count ? String(h.count) : name,
-    targets: [],
+    header: `${label} on ${where}`,
+    button: label,
+    countHelp: count ? `Enter the number of targets: ${count}.` : "",
+    message: count
+      ? `${label} acts on ${count} targets.`
+      : `${label} acts on ${targets[0] ?? expected}.`,
+    phrase: expected,
+    held: true,
+    targets: count ? targets : [],
     dangerous: true,
     critical: true,
     tone: "danger",

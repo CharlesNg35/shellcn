@@ -23,7 +23,7 @@ func TestConfirmTemplatesAndCriticalWhenValidate(t *testing.T) {
 	}
 	routes := []plugin.Route{{
 		ID: "x.purge", Method: plugin.MethodPost, Permission: "x.write", Risk: plugin.RiskDestructive,
-		Input: input, Handle: noop,
+		Input: input, Handle: noop, ConfirmTarget: plugin.ConfirmConnection,
 		CriticalWhen: &plugin.Condition{AnyOf: []plugin.Rule{{Field: "all", Op: plugin.OpEq, Value: true}, {Field: "selector", Op: plugin.OpEmpty}}},
 	}}
 	if err := plugin.Validate(m, routes); err != nil {

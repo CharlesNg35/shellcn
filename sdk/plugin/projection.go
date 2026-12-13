@@ -90,6 +90,10 @@ type Projection struct {
 	// PrivilegedRoutes are the write routes a panel save must have the user
 	// confirm by typing a phrase, as a privileged action does.
 	PrivilegedRoutes []string `json:"privilegedRoutes,omitempty"`
+	// CriticalRoutes are the write routes the gateway holds for a typed
+	// confirmation it derives itself; a panel save through one confirms in
+	// the gateway's dialog, not with a phrase of its own.
+	CriticalRoutes []string `json:"criticalRoutes,omitempty"`
 }
 
 // BuildProjection derives the browser projection from a validated manifest and
@@ -119,6 +123,7 @@ func BuildProjection(m Manifest, routes map[string]Route) Projection {
 	}
 
 	p.PrivilegedRoutes = privilegedWrites(routes)
+	p.CriticalRoutes = criticalWrites(routes)
 
 	if m.Agent != nil {
 		p.Agent = &ProjectedAgentProfile{
@@ -195,6 +200,17 @@ func nonNil[T any](s []T) []T {
 		return []T{}
 	}
 	return s
+}
+
+func criticalWrites(routes map[string]Route) []string {
+	var ids []string
+	for id, rt := range routes {
+		if (rt.Critical || rt.CriticalWhen != nil) && rt.Method != MethodGet && !rt.IsStream() {
+			ids = append(ids, id)
+		}
+	}
+	slices.Sort(ids)
+	return ids
 }
 
 func privilegedWrites(routes map[string]Route) []string {

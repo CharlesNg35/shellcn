@@ -368,6 +368,8 @@ test.describe("kubernetes pro", () => {
       .click();
     const dialog = page.getByRole("dialog");
     const go = dialog.getByRole("button", { name: "Delete" });
+    await go.click();
+    await expect(dialog.locator("label strong")).toHaveText(config);
     await expect(go).toBeDisabled();
     await dialog.getByRole("textbox").fill(config);
     await snapCurrent(page, "typed-delete");

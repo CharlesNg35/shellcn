@@ -8,6 +8,7 @@ import { connectionSpecs } from "../connections";
 import { docker, targetContainer } from "../docker";
 import { pluginManifest } from "../manifest";
 import { liveShot } from "../screens";
+import { snapCurrent } from "../snap";
 import {
   expandTree,
   expect,
@@ -114,34 +115,36 @@ test("postgresql table form validates nested columns and drop needs the typed na
   const confirm = page.getByRole("dialog").filter({ hasText: table }).last();
   await expect(confirm).toBeVisible();
   const drop = confirm.getByRole("button", { name: /^Drop/ });
-  await expect(drop).toBeDisabled();
+
+  // The UI computes no phrase: the first call goes without one, the gateway
+  // holds it (428) and names the phrase, and only that phrase runs it.
+  const sent: string[] = [];
+  await page.route("**/x/postgresql.table.drop**", async (route) => {
+    sent.push(route.request().headers()["x-shellcn-confirm"] ?? "");
+    await route.continue();
+  });
+  const held = page.waitForResponse((r) =>
+    r.url().includes("/x/postgresql.table.drop"),
+  );
+  await drop.click();
+  expect((await held).status()).toBe(428);
   const typed = confirm.getByRole("textbox").last();
   await expect(typed).toBeFocused();
+  await expect(confirm.locator("label strong")).toHaveText(table);
+  await expect(drop).toBeDisabled();
   await page.keyboard.press("Enter");
   await expect(confirm).toBeVisible();
   await typed.fill(table.slice(0, -1));
   await expect(drop).toBeDisabled();
   await typed.fill(table);
   await expect(drop).toBeEnabled();
-
-  // The gateway enforces the typed name too: the same request without it is
-  // held (428) before the handler runs, and the UI's own request carries it.
-  let heldStatus = 0;
-  let sentConfirmation = "";
-  await page.route("**/x/postgresql.table.drop**", async (route) => {
-    const headers = { ...route.request().headers() };
-    sentConfirmation = headers["x-shellcn-confirm"] ?? "";
-    delete headers["x-shellcn-confirm"];
-    heldStatus = (await route.fetch({ headers })).status();
-    await route.continue();
-  });
+  await snapCurrent(page, "sql-drop-held-confirm");
   const dropped = page.waitForResponse((r) =>
     r.url().includes("/x/postgresql.table.drop"),
   );
   await drop.click();
   expect((await dropped).status()).toBe(200);
-  expect(heldStatus).toBe(428);
-  expect(decodeURIComponent(sentConfirmation)).toBe(table);
+  expect(sent.map(decodeURIComponent)).toEqual(["", table]);
   await page.unroute("**/x/postgresql.table.drop**");
   await expect(confirm).toBeHidden({ timeout: 20_000 });
   await expect(

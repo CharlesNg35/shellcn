@@ -291,23 +291,35 @@ Design points the code must honor:
   params and bodies. Bulk confirmations list the selected targets and type
   their count.
 - **The gateway enforces the typed confirmation.** A request to a `Critical`
-  route, or one whose input matches `CriticalWhen`, must carry what the person
-  typed in the `X-ShellCN-Confirm` header (percent-encoded, at most 512 bytes);
-  without it the core wrapper answers `428 Precondition Required` before the
-  handler runs, for built-in and external plugins alike. When the request names
-  several targets in its one list of ids, the confirmation must be their
-  count. The header is the caller's text, not a proof a person typed it: it
-  stops blind or scripted calls and is audited as `confirmed`, a key no plugin
-  can write. The renderer sends it after the dialog and answers a 428 by
-  reopening the dialog as critical and retrying. Every other route call (form
-  submits, editor saves, uploads) goes through the same request helpers, which
-  answer a 428 with one app-wide confirm dialog (the count from the 428's
-  `confirmCount`, else the connection name) and resend; so a route that turns
-  critical never strands a caller. The AI tools send it only after the user
-  approves in chat, never from model output. A download is fetched by
-  navigation and cannot carry it: validation rejects a critical
-  `routes.download`, and the gateway mints no download ticket for a critical
-  route. Make the critical step an action that prepares the file instead.
+  route, or one whose input matches `CriticalWhen`, runs only when its
+  `X-ShellCN-Confirm` header (percent-encoded, at most 512 bytes) equals the
+  phrase the gateway derives from the request itself, for built-in and
+  external plugins alike. `Route.ConfirmTarget` names where the phrase comes
+  from: a route parameter, a top-level input field, or the connection's name;
+  left unset it is the route's last path parameter, and a critical route with
+  neither fails validation at plugin load. A parameter or a scalar field
+  confirms with its value; a list with one string or number item with that
+  item; any other list (several items, or one object) with its item count; a
+  missing, empty, boolean or object target makes the request unconfirmable
+  (400). The phrases are compared after removing control and format
+  characters (a zero-width space), NFC normalization and trimming, case
+  kept. Otherwise the wrapper answers `428 Precondition Required` before the
+  handler runs, with a `confirmation` prompt: the expected phrase, the action's
+  label, the targets (at most 20) and the count. The header is the caller's
+  text, not a proof a person typed it, but it binds the confirmation to what
+  runs: a request aimed at another target asks for another phrase. Only after
+  a match is the gateway's phrase audited as `confirmed`, a key no plugin can
+  write. The renderer never computes a critical phrase: it sends the call, and
+  on a 428 its dialog shows what the gateway says will run and asks for the
+  gateway's phrase (a bulk run asks for the count of held targets and resends
+  each with its own phrase). Every other route call (form submits, editor
+  saves, uploads) goes through the same request helpers, whose app-wide dialog
+  does the same, so a route that turns critical never strands a caller. The
+  AI tools derive the same phrase and send it only after the user approves in
+  chat, never from model output. A download is fetched by navigation and
+  cannot carry it: validation rejects a critical `routes.download`, and the
+  gateway mints no download ticket for a critical route. Make the critical
+  step an action that prepares the file instead.
 - **Streams confirm in-band.** A WebSocket route cannot be `Critical` (a
   stream carries no per-operation header). A critical operation inside a
   stream (a destructive console command, a typed confirm in a terminal) holds

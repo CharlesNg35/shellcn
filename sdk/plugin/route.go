@@ -69,8 +69,12 @@ type Route struct {
 	// request body (the route Input's values), by the renderer and the AI
 	// tools alike. Use Critical for a route that is always critical.
 	CriticalWhen *Condition `json:"criticalWhen,omitempty"`
-	AuditEvent   string     `json:"auditEvent"`
-	Input        *Schema    `json:"input,omitempty"`
+	// ConfirmTarget is the request value a person types to confirm a critical
+	// request; the gateway derives the phrase from it and compares. The zero
+	// value is the last path parameter.
+	ConfirmTarget ConfirmTarget `json:"confirmTarget,omitzero"`
+	AuditEvent    string        `json:"auditEvent"`
+	Input         *Schema       `json:"input,omitempty"`
 	// Redact lists response keys the core replaces with RedactedValue before
 	// the response leaves the server. A dotted path descends into objects and
 	// applies to every element of a list on the way; the last segment may be

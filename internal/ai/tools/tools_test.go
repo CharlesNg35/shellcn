@@ -118,14 +118,23 @@ func (demoPlugin) Routes() []plugin.Route {
 			Handle: func(*plugin.RequestContext) (any, error) { return nil, nil },
 		},
 		{
+			ID: "demo.sweep", Method: plugin.MethodPost, Risk: plugin.RiskDestructive, Critical: true, Permission: "demo.delete", AuditEvent: "demo.sweep",
+			Path: "/sweep", ConfirmTarget: plugin.ConfirmField("ids"),
+			Input: &plugin.Schema{Groups: []plugin.Group{{Name: "Sweep", Fields: []plugin.Field{
+				{Key: "ids", Label: "IDs", Type: plugin.FieldArray, Item: &plugin.Field{Type: plugin.FieldText}},
+			}}}},
+			Handle: func(*plugin.RequestContext) (any, error) { return nil, nil },
+		},
+		{
 			ID: "demo.prune", Method: plugin.MethodPost, Risk: plugin.RiskDestructive, Permission: "demo.delete", AuditEvent: "demo.prune",
 			Path: "/prune",
 			Input: &plugin.Schema{Groups: []plugin.Group{{Name: "Prune", Fields: []plugin.Field{
 				{Key: "dry_run", Label: "Dry run", Type: plugin.FieldToggle},
 				{Key: "keep", Label: "Keep", Type: plugin.FieldNumber, Default: 3},
 			}}}},
-			CriticalWhen: &plugin.Condition{AllOf: []plugin.Rule{{Field: "dry_run", Op: plugin.OpEq, Value: false}}},
-			Handle:       func(*plugin.RequestContext) (any, error) { return nil, nil },
+			CriticalWhen:  &plugin.Condition{AllOf: []plugin.Rule{{Field: "dry_run", Op: plugin.OpEq, Value: false}}},
+			ConfirmTarget: plugin.ConfirmConnection,
+			Handle:        func(*plugin.RequestContext) (any, error) { return nil, nil },
 		},
 		{
 			ID: "demo.token.reveal", Method: plugin.MethodGet, Risk: plugin.RiskPrivileged, Permission: "demo.read", AuditEvent: "demo.token.reveal",
@@ -739,7 +748,7 @@ func mustBuild(t *testing.T, reg *pluginregistry.Registry, allowed map[plugin.Ri
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	return ts
+	return ts.WithConnectionName("prod")
 }
 
 func TestExecuteTruncatesLargeResult(t *testing.T) {
@@ -888,7 +897,7 @@ func TestCriticalCallOnSeveralTargetsAsksForTheirCount(t *testing.T) {
 	inv := &recordingInvoker{result: map[string]any{"ok": true}}
 	cf := &recordingConfirmer{approve: true}
 	ts := mustBuild(t, reg, all, inv).WithConfirmer(cf)
-	if _, err := ts.Execute(context.Background(), engine.ToolCall{ID: "tc1", Name: "demo_purge", Input: map[string]any{"name": "x", "ids": []any{"a", "b", "c"}}}); err != nil {
+	if _, err := ts.Execute(context.Background(), engine.ToolCall{ID: "tc1", Name: "demo_sweep", Input: map[string]any{"ids": []any{"a", "b", "c"}}}); err != nil {
 		t.Fatalf("execute: %v", err)
 	}
 	if len(cf.calls) != 1 || cf.calls[0].Target != "3" || inv.lastConfirmation != "3" {

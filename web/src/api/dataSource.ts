@@ -4,6 +4,7 @@ import {
   apiErrorFromResponse,
   apiFetch,
   ApiError,
+  type ConfirmPrompt,
   getCsrfToken,
   reportApiError,
 } from "./client";
@@ -303,12 +304,11 @@ function confirmationHeaders(confirmation?: string): Record<string, string> {
 }
 
 // HeldRequest is a critical request the gateway held for its typed
-// confirmation (428); count is the number to type for a list of targets.
+// confirmation (428), with the gateway's prompt: the phrase and what runs.
 export interface HeldRequest {
   connectionId: string;
   routeId: string;
-  message: string;
-  count?: number;
+  prompt: ConfirmPrompt;
 }
 
 // A ConfirmationHandler asks the person for the phrase, or null when they
@@ -337,14 +337,14 @@ async function withConfirmation<T>(
       opts.heldByCaller ||
       !confirmationHandler ||
       !(e instanceof ApiError) ||
-      e.status !== 428
+      e.status !== 428 ||
+      !e.confirmation
     )
       throw e;
     const phrase = await confirmationHandler({
       connectionId,
       routeId,
-      message: e.message,
-      count: e.confirmCount,
+      prompt: e.confirmation,
     });
     if (phrase === null) throw e;
     return send(phrase);

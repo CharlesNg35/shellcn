@@ -273,6 +273,7 @@ func validateRoutes(pluginName string, routes []Route, add func(string, ...any))
 		if rt.Method == MethodWS && (rt.Critical || rt.CriticalWhen != nil) {
 			add("WS route %q cannot be critical: a stream cannot carry the typed confirmation", rt.ID)
 		}
+		validateConfirmTarget(rt, add)
 		validateCriticalWhen(rt, add)
 		validateRedaction(rt, add)
 		if rt.Method == MethodWS {

@@ -7,25 +7,39 @@ import { CONFIRM_HEADER } from "@/api/dataSource";
 import ActionBar from "./ActionBar.vue";
 import { RiskLevel, type Action } from "@/types/projection";
 
-// Each call records the confirmation it carried; a critical route answers 428
-// until one arrives, as the gateway does.
+// A gateway stand-in: a critical call is held (428) until it carries the
+// phrase derived from the call itself (its p.name, or the count of its ids),
+// and the 428 says what that phrase is and what will run.
 let sent: (string | null)[] = [];
+function gateway(url: string, init?: RequestInit) {
+  const typed = new Headers(init?.headers).get(CONFIRM_HEADER);
+  sent.push(typed);
+  const ids = init?.body
+    ? (JSON.parse(String(init.body)).ids as string[])
+    : undefined;
+  const name = new URL(url, "http://x").searchParams.get("p.name") ?? "";
+  const expected =
+    ids && ids.length > 1 ? String(ids.length) : (ids?.[0] ?? name);
+  if (typed && decodeURIComponent(typed) === expected)
+    return { body: { ok: true, done: ids ?? [name], skipped: [] } };
+  return {
+    status: 428,
+    body: {
+      error: `confirmation required: Remove volume is critical; confirm it by typing ${expected}`,
+      confirmation: {
+        expected,
+        action: "Remove volume",
+        targets: ids ?? [name],
+        count: ids && ids.length > 1 ? ids.length : undefined,
+      },
+    },
+  };
+}
+
 beforeEach(() => {
   setActivePinia(createPinia());
   sent = [];
-  installFetch((_url, init) => {
-    const confirmation = new Headers(init?.headers).get(CONFIRM_HEADER);
-    sent.push(confirmation);
-    return confirmation
-      ? { body: { ok: true } }
-      : {
-          status: 428,
-          body: {
-            error:
-              "this operation is critical; confirm it by typing its target",
-          },
-        };
-  });
+  installFetch(gateway);
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -49,63 +63,48 @@ const remove: Action = {
   label: "Remove volume",
   routeId: "v.volume.remove",
   method: "DELETE",
+  params: { name: "${record.name}" },
   risk: RiskLevel.Destructive,
   requiresConfirm: true,
+  critical: true,
   bulk: true,
   target: "${record.name}",
   noun: { one: "volume", other: "volumes" },
 };
 
-describe("ActionBar typed confirmation reaches the gateway", () => {
-  it("sends what was typed for a critical action", async () => {
-    const drop: Action = { ...remove, label: "Drop database", critical: true };
-    const w = mount(ActionBar, {
-      attachTo: document.body,
-      props: {
-        connectionId: "c1",
-        actions: [drop],
-        resource: { kind: "database", name: "sales ü", uid: "sales" },
-      },
-    });
-    await w.find("button").trigger("click");
-    await flushPromises();
-    await type("sales ü");
-    dialogButton("Drop database")!.click();
-    await flushPromises();
-    expect(sent).toEqual([encodeURIComponent("sales ü")]);
-    w.unmount();
-  });
-
-  it("asks for the typed name when the gateway holds the call, then retries with it", async () => {
+describe("a critical action confirms with the gateway's phrase", () => {
+  it("never sends a phrase of its own and types the one the gateway names", async () => {
     const w = mount(ActionBar, {
       attachTo: document.body,
       props: {
         connectionId: "c1",
         actions: [remove],
-        records: [{ name: "data" }],
+        records: [{ name: "sales ü" }],
       },
     });
     await w.find("button").trigger("click");
     await flushPromises();
-    dialogButton("Remove volume")!.click();
-    await flushPromises();
     expect(sent).toEqual([null]);
-    expect(document.body.textContent).toContain("confirm it by typing");
+    expect(document.body.textContent).toContain("sales ü");
     expect(dialogButton("Remove volume")!.disabled).toBe(true);
 
+    for (const wrong of ["x", "\u200b", "Sales ü", "sales"]) {
+      await type(wrong);
+      expect(dialogButton("Remove volume")!.disabled).toBe(true);
+    }
     const toasts: { severity?: string }[] = [];
     const onAdd = (m: unknown) => toasts.push(m as { severity?: string });
     ToastEventBus.on("add", onAdd);
-    await type("data");
+    await type("sales ü");
     dialogButton("Remove volume")!.click();
     await flushPromises();
     ToastEventBus.off("add", onAdd);
-    expect(sent).toEqual([null, "data"]);
+    expect(sent).toEqual([null, encodeURIComponent("sales ü")]);
     expect(toasts.at(-1)?.severity).toBe("success");
     w.unmount();
   });
 
-  it("asks a held selection for its count and retries every held target", async () => {
+  it("asks a held selection for its count and sends each target its own phrase", async () => {
     const w = mount(ActionBar, {
       attachTo: document.body,
       props: {
@@ -116,19 +115,19 @@ describe("ActionBar typed confirmation reaches the gateway", () => {
     });
     await w.find("button").trigger("click");
     await flushPromises();
-    dialogButton("Remove 3 volumes")!.click();
-    await flushPromises();
     expect(sent).toEqual([null, null, null]);
-    expect(dialogButton("Remove 3 volumes")!.disabled).toBe(true);
+    const dialog = document.body.querySelector('[role="dialog"]')!;
+    for (const name of ["a", "b", "c"])
+      expect(dialog.textContent).toContain(name);
 
     await type("3");
-    dialogButton("Remove 3 volumes")!.click();
+    dialogButton("Remove volume")!.click();
     await flushPromises();
-    expect(sent.slice(3)).toEqual(["3", "3", "3"]);
+    expect(sent.slice(3).sort()).toEqual(["a", "b", "c"]);
     w.unmount();
   });
 
-  it("confirms a critical previewed action with the count it listed", async () => {
+  it("confirms a previewed prune with the count the gateway asks for", async () => {
     installFetch((url, init) => {
       if (url.includes("v.prunable"))
         return {
@@ -140,8 +139,7 @@ describe("ActionBar typed confirmation reaches the gateway", () => {
             total: 2,
           },
         };
-      sent.push(new Headers(init?.headers).get(CONFIRM_HEADER));
-      return { body: { ok: true, done: ["cache", "scratch"], skipped: [] } };
+      return gateway(url, init);
     });
     const prune: Action = {
       id: "prune",
@@ -161,10 +159,13 @@ describe("ActionBar typed confirmation reaches the gateway", () => {
     });
     await w.find("button").trigger("click");
     await flushPromises();
+    dialogButton("Delete 2 volumes")!.click();
+    await flushPromises();
+    expect(sent).toEqual([null]);
     await type("2");
     dialogButton("Delete 2 volumes")!.click();
     await flushPromises();
-    expect(sent).toEqual(["2"]);
+    expect(sent).toEqual([null, "2"]);
     w.unmount();
   });
 });

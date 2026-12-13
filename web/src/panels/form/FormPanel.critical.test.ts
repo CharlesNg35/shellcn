@@ -35,13 +35,18 @@ beforeEach(() => {
     }
     const confirmation = new Headers(init?.headers).get(CONFIRM_HEADER);
     submits.push(confirmation);
-    return confirmation
+    return confirmation === "orders"
       ? { body: { ok: true } }
       : {
           status: 428,
           body: {
             error:
-              "this operation is critical; confirm it by typing its target",
+              "confirmation required: Wipe config is critical; confirm it by typing orders",
+            confirmation: {
+              expected: "orders",
+              action: "Wipe config",
+              targets: ["orders"],
+            },
           },
         };
   });
@@ -84,17 +89,23 @@ describe("FormPanel submit to a critical route", () => {
   it("confirms the held submit, then succeeds with the typed phrase", async () => {
     const { held, form } = await submitForm();
     expect(submits).toEqual([null]);
-    expect(document.body.textContent).toContain("Confirm critical operation");
-    expect(dialogButton("Confirm")!.disabled).toBe(true);
+    const dialog = document.body.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain("Wipe config on prod db");
+    expect(dialog.textContent).toContain("acts on orders");
+    expect(dialogButton("Wipe config")!.disabled).toBe(true);
 
     const typed = dialogInput()!;
     typed.value = "prod db";
     typed.dispatchEvent(new Event("input"));
     await flushPromises();
-    dialogButton("Confirm")!.click();
+    expect(dialogButton("Wipe config")!.disabled).toBe(true);
+    typed.value = "orders";
+    typed.dispatchEvent(new Event("input"));
+    await flushPromises();
+    dialogButton("Wipe config")!.click();
     await flushPromises();
 
-    expect(submits).toEqual([null, encodeURIComponent("prod db")]);
+    expect(submits).toEqual([null, "orders"]);
     expect(toasts.at(-1)?.summary).toBe("Saved");
     form.unmount();
     held.unmount();
@@ -106,6 +117,29 @@ describe("FormPanel submit to a critical route", () => {
     await flushPromises();
     expect(submits).toEqual([null]);
     expect(toasts.at(-1)?.summary).toBe("Save failed");
+    form.unmount();
+    held.unmount();
+  });
+
+  it("confirms a save route that is also privileged once, in the gateway's dialog", async () => {
+    seedConnection({
+      name: "prod db",
+      privilegedRoutes: ["acme.config.wipe"],
+      criticalRoutes: ["acme.config.wipe"],
+    });
+    const { held, form } = await submitForm();
+    expect(submits).toEqual([null]);
+    expect(document.body.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+    expect(document.body.textContent).not.toContain("Save orders");
+
+    const typed = dialogInput()!;
+    typed.value = "orders";
+    typed.dispatchEvent(new Event("input"));
+    await flushPromises();
+    dialogButton("Wipe config")!.click();
+    await flushPromises();
+    expect(submits).toEqual([null, "orders"]);
+    expect(toasts.at(-1)?.summary).toBe("Saved");
     form.unmount();
     held.unmount();
   });

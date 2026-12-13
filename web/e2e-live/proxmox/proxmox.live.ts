@@ -125,8 +125,10 @@ test.describe("proxmox (fake PVE API)", () => {
 
     const dialog = page.getByRole("dialog");
     await expect(dialog).toContainText("Roll back to snapshot pre-upgrade?");
-    await expect(dialog.locator("label strong")).toHaveText("pre-upgrade");
     const go = dialog.getByRole("button", { name: /Roll back/ });
+    // The gateway holds the rollback and names the phrase it accepts.
+    await go.click();
+    await expect(dialog.locator("label strong")).toHaveText("pre-upgrade");
     await expect(go).toBeDisabled();
     await dialog.getByRole("textbox").fill("pre-upgrad");
     await expect(go).toBeDisabled();
@@ -218,8 +220,9 @@ test.describe("proxmox (fake PVE API)", () => {
     const dialog = page.getByRole("dialog");
     await expect(dialog).toContainText("Reboot or shut down node pve?");
     await expect(dialog).toContainText("Running guests are affected.");
-    await expect(dialog.locator("label strong")).toHaveText("pve");
     const go = dialog.getByRole("button", { name: "Power", exact: true });
+    await go.click();
+    await expect(dialog.locator("label strong")).toHaveText("pve");
     await expect(go).toBeDisabled();
     await dialog.getByRole("textbox").last().fill("pve2");
     await expect(go).toBeDisabled();

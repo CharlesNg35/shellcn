@@ -25,6 +25,9 @@ export interface ConfirmView {
   countHelp: string;
   message: string;
   phrase: string;
+  // held is set when the phrase is the gateway's, from a held request; it is
+  // then typed as given, never replaced by a preview's count.
+  held?: boolean;
   targets: string[];
   dangerous: boolean;
   // critical is the action's criticality for the input typed so far.
@@ -92,7 +95,7 @@ const message = computed(() =>
 
 const dangerous = computed(() => Boolean(props.view?.dangerous));
 const phrase = computed(() =>
-  preview.active.value && props.view?.phrase
+  preview.active.value && props.view?.phrase && !props.view.held
     ? String(preview.count.value)
     : (props.view?.phrase ?? ""),
 );
@@ -179,6 +182,23 @@ async function onShow(): Promise<void> {
   target?.setAttribute("autofocus", "");
   target?.focus();
 }
+
+// When the gateway holds the call, the dialog stays open and now asks for the
+// gateway's phrase: that is where the person's attention goes.
+watch(
+  () => props.view?.held,
+  async (held) => {
+    if (!held) return;
+    typed.value = "";
+    await nextTick();
+    const target = document.getElementById(typedId);
+    contentEl.value
+      ?.querySelectorAll("[autofocus]")
+      .forEach((el) => el.removeAttribute("autofocus"));
+    target?.setAttribute("autofocus", "");
+    target?.focus();
+  },
+);
 
 defineExpose({
   showErrors: (fields: ApiFieldError[]) => formRef.value?.showErrors(fields),

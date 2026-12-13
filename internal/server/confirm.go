@@ -5,9 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"strconv"
-	"strings"
-	"unicode"
 
 	"github.com/charlesng35/shellcn/sdk/plugin"
 )
@@ -38,47 +35,61 @@ func requestConfirmation(r *http.Request) (string, error) {
 	return cleanConfirmation(decoded), nil
 }
 
-func cleanConfirmation(s string) string {
-	s = strings.ToValidUTF8(s, "")
-	s = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
-			return -1
-		}
-		return r
-	}, s)
-	return strings.TrimSpace(s)
+func cleanConfirmation(s string) string { return plugin.CanonicalPhrase(s) }
+
+// confirmationError holds a critical request until it carries the expected
+// phrase. The prompt is returned with the 428 so any client can show what
+// will run and ask for exactly that phrase.
+type confirmationError struct{ prompt confirmPrompt }
+
+// confirmPrompt is the 428's description of a held request.
+type confirmPrompt struct {
+	Expected string   `json:"expected"`
+	Action   string   `json:"action"`
+	Targets  []string `json:"targets,omitempty"`
+	Count    int      `json:"count,omitempty"`
 }
 
-// confirmationError refuses a critical request; count is the number to type
-// when the request names several targets in one list.
-type confirmationError struct{ count int }
-
 func (e *confirmationError) Error() string {
-	if e.count > 0 {
-		return fmt.Sprintf("%v: this operation acts on %d targets; confirm it by typing that number", errConfirmationRequired, e.count)
+	if e.prompt.Count > 0 {
+		return fmt.Sprintf("%v: %s acts on %d targets; confirm it by typing %d", errConfirmationRequired, e.prompt.Action, e.prompt.Count, e.prompt.Count)
 	}
-	return fmt.Sprintf("%v: this operation is critical; confirm it by typing its target", errConfirmationRequired)
+	return fmt.Sprintf("%v: %s is critical; confirm it by typing %s", errConfirmationRequired, e.prompt.Action, e.prompt.Expected)
 }
 
 func (e *confirmationError) Unwrap() error { return errConfirmationRequired }
 
-// confirmCount is the number a held request must be confirmed with, if any.
-func confirmCount(err error) int {
+// heldPrompt is the prompt of a held request, if err is one.
+func heldPrompt(err error) *confirmPrompt {
 	var held *confirmationError
 	if errors.As(err, &held) {
-		return held.count
+		return &held.prompt
 	}
-	return 0
+	return nil
 }
 
-// checkConfirmation is the confirmation a critical request ran with, or why
-// it may not run. A request that is not critical needs none and records none.
-func checkConfirmation(need plugin.Confirmation, phrase string) (string, error) {
+// checkConfirmation compares what was typed with the phrase the request
+// itself calls for and returns that phrase, the one audited. A request that is
+// not critical needs none and records none.
+func checkConfirmation(need plugin.Confirmation, typed, action string) (string, error) {
 	if !need.Required {
 		return "", nil
 	}
-	if phrase == "" || (need.Count > 0 && phrase != strconv.Itoa(need.Count)) {
-		return "", &confirmationError{count: need.Count}
+	if !need.Matches(typed) {
+		return "", &confirmationError{prompt: confirmPrompt{
+			Expected: need.Expected, Action: action, Targets: need.Targets, Count: need.Count,
+		}}
 	}
-	return phrase, nil
+	return need.Expected, nil
+}
+
+// actionLabel names a route as people see it: the label of the first action
+// that runs it, else its ID.
+func actionLabel(p plugin.Plugin, routeID string) string {
+	for _, a := range p.Manifest().Actions {
+		if a.RouteID == routeID && a.Label != "" {
+			return a.Label
+		}
+	}
+	return routeID
 }

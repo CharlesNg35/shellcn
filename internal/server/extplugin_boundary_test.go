@@ -221,7 +221,10 @@ func TestExternalPluginBoundary(t *testing.T) {
 		if resp := purge(`{"all":true}`, ""); resp.Status != http.StatusPreconditionRequired {
 			t.Fatalf("an unconfirmed purge of every key: %d %s", resp.Status, resp.Body)
 		}
-		if resp := purge(`{"all":true}`, "bnd"); resp.Status != http.StatusOK {
+		if resp := purge(`{"all":true}`, "bnd"); resp.Status != http.StatusPreconditionRequired {
+			t.Fatalf("a purge confirmed with the wrong name: %d %s", resp.Status, resp.Body)
+		}
+		if resp := purge(`{"all":true}`, "boundary-c-bnd"); resp.Status != http.StatusOK {
 			t.Fatalf("a confirmed purge of every key: %d %s", resp.Status, resp.Body)
 		}
 		rows, err := h.store.Audit.List(context.Background(), store.AuditFilter{ConnectionID: "c-bnd"})
@@ -236,12 +239,12 @@ func TestExternalPluginBoundary(t *testing.T) {
 			if r.Result == models.AuditDenied {
 				denied++
 			}
-			if r.Result == models.AuditAllowed && r.Params["confirmed"] == "bnd" {
+			if r.Result == models.AuditAllowed && r.Params["confirmed"] == "boundary-c-bnd" {
 				confirmed++
 			}
 		}
-		if denied != 1 || confirmed != 1 {
-			t.Fatalf("audit: %d denied, %d confirmed; want one each", denied, confirmed)
+		if denied != 2 || confirmed != 1 {
+			t.Fatalf("audit: %d denied, %d confirmed; want 2 and 1", denied, confirmed)
 		}
 	})
 
