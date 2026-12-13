@@ -39,7 +39,7 @@ function editor(page: Page) {
 }
 
 async function write(page: Page, text: string): Promise<void> {
-  await editor(page).click();
+  await editor(page).click({ position: { x: 8, y: 8 } });
   await page.keyboard.press("ControlOrMeta+a");
   await page.keyboard.insertText(text);
   await page.keyboard.press("Escape");
