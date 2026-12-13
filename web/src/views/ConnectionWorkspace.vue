@@ -41,6 +41,7 @@ import DashboardWorkspace from "../panels/dashboard/DashboardWorkspace.vue";
 import DockPanel from "../panels/dock/DockPanel.vue";
 import { useDockStore } from "../stores/dock";
 import ConnectionFormDialog from "../components/ConnectionFormDialog.vue";
+import AdminSettingsDialog from "../components/AdminSettingsDialog.vue";
 import ShareDialog from "../components/ShareDialog.vue";
 import AiChatLauncher from "../components/AiChatLauncher.vue";
 import { useConfirmAction } from "../composables/useConfirmAction";
@@ -81,11 +82,15 @@ const router = useRouter();
 const notify = useNotify();
 
 const showEdit = ref(false);
+const showAdminSettings = ref(false);
 const showShare = ref(false);
 const { confirmDanger } = useConfirmAction();
 
 const canManage = computed(() => connection.value?.canManage ?? false);
 const canShare = computed(() => connection.value?.canShare ?? false);
+const canAdminSettings = computed(
+  () => connection.value?.canAdminSettings ?? false,
+);
 
 function askDelete(): void {
   confirmDanger({
@@ -460,6 +465,20 @@ const tabPanelId = `${useId()}-tabpanel`;
         >
           <AppIcon :icon="{ type: 'lucide', value: 'users' }" :size="17" />
         </Button>
+        <Button
+          v-if="canAdminSettings"
+          text
+          rounded
+          severity="secondary"
+          title="Admin settings"
+          aria-label="Admin settings"
+          @click="showAdminSettings = true"
+        >
+          <AppIcon
+            :icon="{ type: 'lucide', value: 'shield-check' }"
+            :size="17"
+          />
+        </Button>
         <template v-if="canManage">
           <Button
             text
@@ -651,6 +670,11 @@ const tabPanelId = `${useId()}-tabpanel`;
     </div>
 
     <ConnectionFormDialog v-model:visible="showEdit" :connection-id="id" />
+    <AdminSettingsDialog
+      v-if="canAdminSettings"
+      v-model:visible="showAdminSettings"
+      :connection-id="id"
+    />
     <ShareDialog
       v-model:visible="showShare"
       resource="connections"

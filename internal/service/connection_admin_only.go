@@ -1,10 +1,15 @@
 package service
 
 import (
+	"context"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
+	"time"
+
+	"github.com/charlesng35/shellcn/internal/models"
 
 	"github.com/charlesng35/shellcn/sdk/plugin"
 )
@@ -56,3 +61,85 @@ func fieldLabel(schema plugin.Schema, key string) string {
 	}
 	return key
 }
+
+// HasAdminOnly reports whether a protocol declares any admin-only setting.
+func (s *ConnectionService) HasAdminOnly(protocol string) bool {
+	m, ok := s.plugins.Manifest(protocol)
+	return ok && len(adminOnlyKeys(m.Config)) > 0
+}
+
+func adminOnlyKeys(schema plugin.Schema) map[string]plugin.Field {
+	out := map[string]plugin.Field{}
+	for _, g := range schema.Groups {
+		for _, f := range g.Fields {
+			if f.AdminOnly {
+				out[f.Key] = f
+			}
+		}
+	}
+	return out
+}
+
+// AdminSettingsDetail is the edit view an administrator gets of another
+// user's connection: its identity and admin-only settings, nothing else.
+func (s *ConnectionService) AdminSettingsDetail(conn models.Connection) ConnectionDetail {
+	m, _ := s.plugins.Manifest(conn.Protocol)
+	config := map[string]any{}
+	for key := range adminOnlyKeys(m.Config) {
+		if v, ok := conn.Config[key]; ok {
+			config[key] = v
+		}
+	}
+	return ConnectionDetail{
+		ID: conn.ID, Name: conn.Name, Protocol: conn.Protocol, Transport: conn.Transport,
+		OwnerID: conn.OwnerID, Config: config, Secrets: map[string]string{},
+		Recording: map[string]string{}, AdminSettingsOnly: true,
+	}
+}
+
+// UpdateAdminSettings changes only admin-only settings of a connection, for
+// an administrator who does not own it. A value for any other setting must
+// equal the stored one; a change to it is refused.
+func (s *ConnectionService) UpdateAdminSettings(ctx context.Context, existing models.Connection, values map[string]any) (models.Connection, error) {
+	m, ok := s.plugins.Manifest(existing.Protocol)
+	if !ok {
+		return models.Connection{}, fmt.Errorf("%w: unknown protocol %q", plugin.ErrInvalidInput, existing.Protocol)
+	}
+	adminKeys := adminOnlyKeys(m.Config)
+	changed := map[string]any{}
+	for key, v := range values {
+		if _, ok := adminKeys[key]; ok {
+			changed[key] = v
+			continue
+		}
+		same := reflect.DeepEqual(v, existing.Config[key]) || (isBlank(v) && isBlank(existing.Config[key]))
+		if !same {
+			return models.Connection{}, errOnlyAdminSettings
+		}
+	}
+	var fields []plugin.Field
+	for key := range changed {
+		fields = append(fields, adminKeys[key])
+	}
+	if err := (plugin.Schema{Groups: []plugin.Group{{Fields: fields}}}).ValidateValues(changed, nil); err != nil {
+		return models.Connection{}, err
+	}
+	config := map[string]any{}
+	maps.Copy(config, existing.Config)
+	maps.Copy(config, changed)
+	if err := s.checkPluginConfig(ctx, m.Name, config); err != nil {
+		return models.Connection{}, err
+	}
+	existing.Config = config
+	existing.UpdatedAt = time.Now()
+	if err := s.conns.Update(ctx, &existing); err != nil {
+		return models.Connection{}, err
+	}
+	return existing, nil
+}
+
+var errOnlyAdminSettings = plugin.Explain(plugin.ErrForbidden, "An administrator can change only the admin settings of another user's connection; its owner changes the rest.")
+
+// ErrOnlyAdminSettings is the refusal of a non-admin-only change by an
+// administrator who does not own the connection.
+func ErrOnlyAdminSettings() error { return errOnlyAdminSettings }

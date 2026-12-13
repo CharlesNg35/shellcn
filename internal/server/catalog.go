@@ -50,16 +50,19 @@ func (s *Server) handleGetPlugin(w http.ResponseWriter, r *http.Request) {
 }
 
 type connectionDTO struct {
-	ID                 string             `json:"id"`
-	Name               string             `json:"name"`
-	Protocol           string             `json:"protocol"`
-	Icon               *plugin.Icon       `json:"icon,omitempty"`
-	Transport          string             `json:"transport"`
-	Config             map[string]any     `json:"config,omitempty"`
-	Online             bool               `json:"online"`
-	Status             string             `json:"status,omitempty"`
-	CanManage          bool               `json:"canManage"`
-	CanShare           bool               `json:"canShare"`
+	ID        string         `json:"id"`
+	Name      string         `json:"name"`
+	Protocol  string         `json:"protocol"`
+	Icon      *plugin.Icon   `json:"icon,omitempty"`
+	Transport string         `json:"transport"`
+	Config    map[string]any `json:"config,omitempty"`
+	Online    bool           `json:"online"`
+	Status    string         `json:"status,omitempty"`
+	CanManage bool           `json:"canManage"`
+	CanShare  bool           `json:"canShare"`
+	// CanAdminSettings: an administrator may change this connection's
+	// admin-only settings though they do not own it.
+	CanAdminSettings   bool               `json:"canAdminSettings,omitempty"`
 	Access             string             `json:"access"`
 	Owned              bool               `json:"owned"`
 	OwnerName          string             `json:"ownerName,omitempty"`
@@ -184,6 +187,7 @@ func (s *Server) applyConnectionAccess(ctx context.Context, user models.User, c 
 		dto.OwnerName = s.displayName(ctx, c.OwnerID, names)
 	}
 	dto.CanManage = s.canAdminConnection(user, c)
+	dto.CanAdminSettings = !dto.CanManage && user.HasRole(models.RoleAdmin) && s.deps.Connections.HasAdminOnly(c.Protocol)
 	dto.CanShare = dto.Owned
 }
 
