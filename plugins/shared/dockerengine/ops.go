@@ -251,47 +251,71 @@ type ComposeResult struct {
 }
 
 // ComposeUp starts every container belonging to a Compose project. The daemon
-// has no Compose engine, so this orchestrates over the project's existing
-// (label-derived) containers rather than reading a Compose file.
+// has no Compose engine, so the project lifecycle orchestrates over its
+// existing (label-derived) containers rather than reading a Compose file.
 func ComposeUp(rc *plugin.RequestContext) (any, error) {
-	s, err := sess(rc)
-	if err != nil {
-		return nil, err
-	}
-	ids, err := composeContainerIDs(rc, s, rc.Param("project"))
-	if err != nil {
-		return nil, err
-	}
-	res := ComposeResult{OK: true, Affected: len(ids)}
-	for _, id := range ids {
-		if _, err := s.cli.ContainerStart(rc.Ctx, id, dockerclient.ContainerStartOptions{}); err == nil {
-			res.Succeeded++
-		}
-	}
-	return res, nil
+	return composeEach(rc, "start", func(s *Session, id string) error {
+		_, err := s.cli.ContainerStart(rc.Ctx, id, dockerclient.ContainerStartOptions{})
+		return err
+	})
+}
+
+// ComposeStop stops every container of a Compose project, keeping them.
+func ComposeStop(rc *plugin.RequestContext) (any, error) {
+	return composeEach(rc, "stop", func(s *Session, id string) error {
+		_, err := s.cli.ContainerStop(rc.Ctx, id, dockerclient.ContainerStopOptions{})
+		return err
+	})
+}
+
+// ComposeRestart restarts every container of a Compose project.
+func ComposeRestart(rc *plugin.RequestContext) (any, error) {
+	return composeEach(rc, "restart", func(s *Session, id string) error {
+		_, err := s.cli.ContainerRestart(rc.Ctx, id, dockerclient.ContainerRestartOptions{})
+		return err
+	})
 }
 
 // ComposeDown stops and removes every container belonging to a Compose project.
 func ComposeDown(rc *plugin.RequestContext) (any, error) {
-	s, err := sess(rc)
-	if err != nil {
-		return nil, err
-	}
-	ids, err := composeContainerIDs(rc, s, rc.Param("project"))
-	if err != nil {
-		return nil, err
-	}
-	res := ComposeResult{OK: true, Affected: len(ids)}
-	for _, id := range ids {
+	return composeEach(rc, "remove", func(s *Session, id string) error {
 		_, _ = s.cli.ContainerStop(rc.Ctx, id, dockerclient.ContainerStopOptions{})
 		_, err := s.cli.ContainerRemove(rc.Ctx, id, dockerclient.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
 		// A container started with --rm self-removes on stop, so a follow-up
 		// remove can race to a not-found or an in-progress conflict; the
 		// teardown still succeeded.
-		if err == nil || cerrdefs.IsNotFound(err) || cerrdefs.IsConflict(err) {
-			res.Succeeded++
+		if cerrdefs.IsNotFound(err) || cerrdefs.IsConflict(err) {
+			return nil
 		}
+		return err
+	})
+}
+
+// composeEach applies op to every container of the project and fails when any
+// container failed, so a partial start or stop is reported instead of passing
+// as done.
+func composeEach(rc *plugin.RequestContext, verb string, op func(*Session, string) error) (any, error) {
+	s, err := sess(rc)
+	if err != nil {
+		return nil, err
 	}
+	ids, err := composeContainerIDs(rc, s, rc.Param("project"))
+	if err != nil {
+		return nil, err
+	}
+	res := ComposeResult{Affected: len(ids)}
+	var first error
+	for _, id := range ids {
+		if err := op(s, id); err != nil {
+			first = cmp.Or(first, DockerErr(err))
+			continue
+		}
+		res.Succeeded++
+	}
+	if first != nil {
+		return nil, fmt.Errorf("could not %s %d of %d containers: %w", verb, res.Affected-res.Succeeded, res.Affected, first)
+	}
+	res.OK = true
 	return res, nil
 }
 

@@ -1372,7 +1372,7 @@ func composeRowsFromContainers(items []container.Summary) []Row {
 				"containers":  0,
 				"running":     0,
 				"services":    0,
-				"status":      "Stopped",
+				"status":      ComposeStopped,
 				plugin.RowRef: plugin.ResourceIdentity{Kind: "compose", Name: project, UID: project},
 			}
 			projects[project] = r

@@ -82,7 +82,7 @@ func (e Engine) Routes() []plugin.Route {
 		e.do("container.redeploy", post, "/containers/{id}/redeploy", "containers.write", destr, RedeployContainerSchema(), RedeployContainer),
 		e.do("container.remove", del, "/containers/{id}", "containers.delete", destr, nil, RemoveContainer),
 		e.get("containers.prunable", "/containers/prunable", "containers.read", PrunableContainers),
-		(e.do("containers.prune", post, "/containers/prune", "containers.delete", destr, nil, PruneContainers)),
+		e.do("containers.prune", post, "/containers/prune", "containers.delete", destr, nil, PruneContainers),
 
 		e.ws("container.logs", "/containers/{id}/logs", "containers.logs", safe, LogsSchema(), LogsStream),
 		e.ws("container.exec", "/containers/{id}/exec", "containers.exec", privil, ExecSchema(), ExecStream),
@@ -106,7 +106,7 @@ func (e Engine) Routes() []plugin.Route {
 		e.do("image.push", post, "/images/{id}/push", "images.write", write, ImagePushSchema(), PushImage),
 		e.do("image.remove", del, "/images/{id}", "images.delete", destr, nil, RemoveImage),
 		e.get("images.prunable", "/images/prunable", "images.read", PrunableImages),
-		(e.do("images.prune", post, "/images/prune", "images.delete", destr, nil, PruneImages)),
+		e.do("images.prune", post, "/images/prune", "images.delete", destr, nil, PruneImages),
 
 		e.get("volume.overview", "/volumes/{id}/overview", "volumes.read", VolumeOverview),
 		e.get("volume.inspect", "/volumes/{id}/inspect", "volumes.read", InspectVolume),
@@ -132,6 +132,8 @@ func (e Engine) Routes() []plugin.Route {
 		e.get("compose.containers", "/compose/{project}/containers", "compose.read", ComposeContainers),
 		e.get("compose.services", "/compose/{project}/services", "compose.read", ComposeServices),
 		e.do("compose.up", post, "/compose/{project}/up", "compose.write", write, nil, ComposeUp),
+		e.do("compose.stop", post, "/compose/{project}/stop", "compose.write", write, nil, ComposeStop),
+		e.do("compose.restart", post, "/compose/{project}/restart", "compose.write", write, nil, ComposeRestart),
 		e.critical(e.do("compose.down", post, "/compose/{project}/down", "compose.delete", destr, nil, ComposeDown)),
 
 		e.get("system.info", "/system/info", "containers.read", EngineInfo),

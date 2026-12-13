@@ -310,11 +310,11 @@ func (e Engine) composeResource() plugin.ResourceType {
 	return plugin.ResourceType{
 		Kind: "compose", Title: "Compose", List: plugin.DataSource{RouteID: e.id("compose.list")}, Watch: e.listWatch("compose"), Columns: columns,
 		Actions: plugin.ResourceActions{
-			Row:    []string{e.id("compose.down")},
-			Detail: []string{e.id("compose.up"), e.id("compose.down")},
+			Row:    []string{e.id("compose.up"), e.id("compose.stop"), e.id("compose.restart"), e.id("compose.down")},
+			Detail: []string{e.id("compose.up"), e.id("compose.stop"), e.id("compose.restart"), e.id("compose.down")},
 		},
 		Detail: plugin.DetailView{
-			Header: plugin.HeaderSpec{Title: "${resource.name}"},
+			Header: plugin.HeaderSpec{Title: "${resource.name}", StatusField: "status", Severities: ComposeSeverities()},
 			Tabs: []plugin.Panel{
 				e.overviewTab("compose", ComposeOverviewDetailConfig(), project),
 				{Key: "containers", Label: "Containers", Icon: plugin.Lucide("box"), Type: plugin.PanelTable, Source: e.source("compose.containers", project), Config: plugin.TableConfig{Columns: ContainerColumns(), EmptyText: "No containers found in this project.", RefreshIntervalMs: 5000}},

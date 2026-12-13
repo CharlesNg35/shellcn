@@ -352,3 +352,85 @@ test("docker depth: closing an exec terminal ends a shell that ignores hangup bu
   expect(idleTop().join("\n")).toContain(job);
   docker("exec", engine, "docker", "exec", "live-idle", "pkill", "-f", job);
 });
+
+function composeUp(project: string, services: string[]) {
+  const runs = services
+    .map(
+      (s) =>
+        `docker run -d --name ${project}-${s} --label com.docker.compose.project=${project} --label com.docker.compose.service=${s} alpine:3.20 sleep 2147483647 >/dev/null`,
+    )
+    .join(" && ");
+  docker(
+    "exec",
+    engine,
+    "sh",
+    "-c",
+    `docker rm -f ${services.map((s) => `${project}-${s}`).join(" ")} >/dev/null 2>&1; ${runs}`,
+  );
+}
+
+function runningIn(project: string): string {
+  return docker(
+    "exec",
+    engine,
+    "docker",
+    "ps",
+    "-q",
+    "--filter",
+    `label=com.docker.compose.project=${project}`,
+  );
+}
+
+test("docker depth: a compose project's header offers only the lifecycle its state allows", async ({
+  page,
+  connectLive,
+}) => {
+  const project = "live-shop";
+  composeUp(project, ["web", "worker"]);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await connectLive("docker");
+  await openTreeItem(page, "Compose");
+  await expect(row(page, project)).toContainText("Running", {
+    timeout: 20_000,
+  });
+  await row(page, project).getByRole("gridcell").nth(1).click();
+
+  const view = main(page);
+  const button = (name: string) =>
+    view.getByRole("button", { name, exact: true });
+  await expect(button("Stop project").first()).toBeVisible({ timeout: 20_000 });
+  await expect(button("Restart project").first()).toBeVisible();
+  await expect(button("Start project")).toHaveCount(0);
+  await snap(page, "compose-running-header");
+
+  await button("Stop project").first().click();
+  const confirm = page.getByRole("dialog");
+  await confirm.getByRole("button", { name: /^Stop/ }).last().click();
+  await expect.poll(() => runningIn(project), { timeout: 30_000 }).toBe("");
+  await expect(button("Start project").first()).toBeVisible({
+    timeout: 20_000,
+  });
+  await expect(button("Stop project")).toHaveCount(0);
+  await expect(button("Restart project")).toHaveCount(0);
+  await snap(page, "compose-stopped-header");
+
+  await button("Start project").first().click();
+  await confirm
+    .getByRole("button", { name: /^Start/ })
+    .last()
+    .click();
+  await expect
+    .poll(() => runningIn(project).split("\n").filter(Boolean).length, {
+      timeout: 30_000,
+    })
+    .toBe(2);
+  await expect(button("Stop project").first()).toBeVisible({ timeout: 20_000 });
+
+  docker(
+    "exec",
+    engine,
+    "sh",
+    "-c",
+    `docker rm -f ${project}-web ${project}-worker >/dev/null`,
+  );
+});

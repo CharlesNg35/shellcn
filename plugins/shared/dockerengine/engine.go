@@ -1127,17 +1127,30 @@ func volumeRowFromVolume(v volume.Volume, refCounts volumeRefs, sizes map[string
 	}
 }
 
+// Compose project states, derived from how many of its containers run.
+const (
+	ComposeEmpty   = "Empty"
+	ComposeRunning = "Running"
+	ComposeStopped = "Stopped"
+	ComposePartial = "Partial"
+)
+
 func composeStatus(running, total int) string {
 	switch {
 	case total == 0:
-		return "Empty"
+		return ComposeEmpty
 	case running == total:
-		return "Running"
+		return ComposeRunning
 	case running == 0:
-		return "Stopped"
+		return ComposeStopped
 	default:
-		return "Partial"
+		return ComposePartial
 	}
+}
+
+// WhenProject gates an action on a Compose project row's "status" field.
+func WhenProject(states ...string) *plugin.Condition {
+	return &plugin.Condition{AllOf: []plugin.Rule{{Field: "status", Op: plugin.OpIn, Value: states}}}
 }
 
 func containersForCompose(rc *plugin.RequestContext, project string) ([]Row, error) {
