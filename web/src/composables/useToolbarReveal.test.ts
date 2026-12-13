@@ -16,7 +16,9 @@ describe("desktop toolbar reveal", () => {
   function setup() {
     const fullscreen = ref(false);
     const scope = effectScope();
-    const reveal = scope.run(() => useToolbarReveal(fullscreen))!;
+    const reveal = scope.run(() =>
+      useToolbarReveal(fullscreen, "test.pinned"),
+    )!;
     return { fullscreen, reveal, scope };
   }
 

@@ -34,7 +34,7 @@ import {
   type RemoteDesktopSession,
   type RemoteDesktopStatus,
 } from "./remoteDesktop/connect";
-import DesktopNotice from "./remoteDesktop/DesktopNotice.vue";
+import ConnectionNotice from "@/components/shared/ConnectionNotice.vue";
 import DesktopToolbar from "./remoteDesktop/DesktopToolbar.vue";
 import {
   channelStatus,
@@ -42,7 +42,7 @@ import {
   statusLabel,
   type DesktopStatus,
 } from "./remoteDesktop/desktopState";
-import { useToolbarReveal } from "./remoteDesktop/useToolbarReveal";
+import { useToolbarReveal } from "@/composables/useToolbarReveal";
 import { useAutoReconnect } from "./terminal/useAutoReconnect";
 import { useDesktopControls } from "./remoteDesktop/useDesktopControls";
 import { ESCAPE_CHORD_LABEL } from "./remoteDesktop/useEscapeChord";
@@ -110,11 +110,21 @@ const stateInput = computed(() => ({
 }));
 const notice = computed(() => desktopNotice(stateInput.value));
 const toolbarStatus = computed(() => statusLabel(stateInput.value));
+const noticeAction = computed(() => {
+  const n = notice.value;
+  if (!n || n.action === "none") return undefined;
+  return n.action === "waiting"
+    ? "Reconnect now"
+    : (n.actionLabel ?? "Reconnect");
+});
 const firstConnect = computed(
   () => status.value === "connecting" && auto.phase.value === "idle",
 );
 
-const reveal = useToolbarReveal(controls.fullscreen.isFullscreen);
+const reveal = useToolbarReveal(
+  controls.fullscreen.isFullscreen,
+  "shellcn.desktop.toolbar-pinned",
+);
 useEventListener(
   root,
   "pointermove",
@@ -485,9 +495,16 @@ onUnmounted(() => {
         v-if="notice && !loaded"
         class="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-black/60"
       >
-        <DesktopNotice
-          :notice="notice"
-          :reconnecting="reconnecting"
+        <ConnectionNotice
+          data-test="desktop-notice"
+          class="w-[min(26rem,calc(100%-2rem))]"
+          :title="notice.title"
+          :detail="notice.detail"
+          :tone="notice.tone === 'ok' ? 'info' : notice.tone"
+          :busy="notice.busy"
+          :action-label="noticeAction"
+          :retrying="notice.action === 'waiting'"
+          :disabled="reconnecting"
           @reconnect="onReconnect"
           @cancel="auto.cancel"
         />

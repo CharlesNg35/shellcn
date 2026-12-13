@@ -5,12 +5,12 @@ import { useLocalStorage, useTimeoutFn } from "@vueuse/core";
 export const REVEAL_EDGE_PX = 8;
 const HIDE_AFTER_MS = 1200;
 
-// In full screen the toolbar floats over the desktop and slides away, like the
-// connection bar of a native RDP client: pointing at the top edge or focusing
-// it brings it back, and pinning keeps it shown. Outside full screen it stays
-// docked above the desktop.
-export function useToolbarReveal(fullscreen: Ref<boolean>) {
-  const pinned = useLocalStorage("shellcn.desktop.toolbar-pinned", false);
+// In full screen a panel's toolbar floats over its content and slides away,
+// like the connection bar of a native RDP client: pointing at the top edge or
+// focusing it brings it back, and pinning (stored under pinKey) keeps it shown.
+// Outside full screen it stays docked.
+export function useToolbarReveal(fullscreen: Ref<boolean>, pinKey: string) {
+  const pinned = useLocalStorage(pinKey, false);
   const hovered = ref(false);
   const focused = ref(false);
   const engaged = ref(false);
