@@ -895,6 +895,19 @@ WS upgrades can't carry `Authorization`. Flow (tickets in `internal/auth`):
 Binding params into the ticket means a ticket minted for `exec into pod-A` can't be
 replayed against `pod-B`.
 
+An open stream does not keep the access it was opened with. The core
+re-authorises it (same check as at open, with the user, connection and grants
+as they are now):
+- at once when a grant on its connection is revoked, or when an admin deactivates
+  or updates its user;
+- every minute (`LiveRecheckInterval`), which covers changes made on another
+  instance or straight in the store.
+
+A stream that fails the check closes with 4403 ("Your access to this connection
+has ended."), which viewers treat as final, and leaves a denied audit row. The
+plugin sessions its user may no longer use are closed too. Signing out ends the
+streams that browser session opened; the same user's other devices keep theirs.
+
 Every stream caps a single incoming message at `server.stream_message_limit`
 (default 4 MiB). A larger message closes the stream with status 1009 (message
 too big) before a plugin sees it. The limit is per message, not per stream:

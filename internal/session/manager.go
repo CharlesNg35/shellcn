@@ -357,6 +357,17 @@ func (m *Manager) CloseConnection(connectionID string) {
 	}
 }
 
+// Keys lists the live sessions' keys.
+func (m *Manager) Keys() []Key {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	keys := make([]Key, 0, len(m.sessions))
+	for key := range m.sessions {
+		keys = append(keys, key)
+	}
+	return keys
+}
+
 // Shutdown stops the janitor and closes every live session.
 func (m *Manager) Shutdown() {
 	close(m.stop)
