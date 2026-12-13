@@ -35,13 +35,20 @@ export const test = base.extend<{
     await use((engine, ...names) => {
       created.set(engine, [...(created.get(engine) ?? []), ...names]);
     });
+    const failures: unknown[] = [];
     for (const [engine, names] of created) {
-      docker(
-        "exec",
-        targetContainer(engine),
-        ...sqlClient(engine, dropStatement(engine, names)),
-      );
+      try {
+        docker(
+          "exec",
+          targetContainer(engine),
+          ...sqlClient(engine, dropStatement(engine, names)),
+        );
+      } catch (err) {
+        failures.push(err);
+      }
     }
+    if (failures.length)
+      throw new AggregateError(failures, "SQL teardown failed");
   },
   connectLive: async ({ page }, use) => {
     const agents: string[] = [];
@@ -79,7 +86,16 @@ function sqlClient(engine: SqlEngine, sql: string): string[] {
     ];
   }
   const my = live.targets.mysql;
-  return ["mysql", `-u${my.user}`, `-p${my.password}`, my.database, "-e", sql];
+  // Without utf8mb4 the CLI sends latin1 and a non-ASCII table name never matches.
+  return [
+    "mysql",
+    "--default-character-set=utf8mb4",
+    `-u${my.user}`,
+    `-p${my.password}`,
+    my.database,
+    "-e",
+    sql,
+  ];
 }
 
 export function main(page: Page): Locator {
