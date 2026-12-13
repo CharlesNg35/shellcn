@@ -68,8 +68,10 @@ func desktopStream(rc *plugin.RequestContext, client plugin.ClientStream) error 
 	}
 	fb := rfb.NewFramebufferServer(client, sess.opts.width, sess.opts.height)
 	d := newDesktop(client.Context(), sess.opts, fb, dialClient)
-	d.onRedial = func(width, height int, err error) { auditResize(rc, width, height, err) }
-	if err := d.start(); err != nil {
+	d.onRedial = func(width, height int, err error) { auditResize(rc, sess.opts, width, height, err) }
+	err = d.start()
+	auditLogon(rc, sess.opts, err)
+	if err != nil {
 		return err
 	}
 	defer d.close()
@@ -85,8 +87,36 @@ func desktopStream(rc *plugin.RequestContext, client plugin.ClientStream) error 
 
 // auditResize records a resize logon: the target logs each one, so the
 // gateway's audit does too.
-func auditResize(rc *plugin.RequestContext, width, height int, err error) {
+func auditResize(rc *plugin.RequestContext, o rdpOptions, width, height int, err error) {
 	params := map[string]string{"operation": "resize-logon", "size": fmt.Sprintf("%dx%d", width, height)}
+	startParams(params, o)
+	if err != nil {
+		rc.Audit(plugin.AuditError, params, err)
+		return
+	}
+	rc.Audit(plugin.AuditAllowed, params, nil)
+}
+
+// startParams names the program a logon runs, which a resize logon runs again.
+func startParams(params map[string]string, o rdpOptions) {
+	if o.program == "" {
+		return
+	}
+	params["start_program"] = o.program
+	if o.folder != "" {
+		params["start_folder"] = o.folder
+	}
+}
+
+// auditLogon records the program a logon starts in place of the desktop shell:
+// it changes what runs on the target, and the connection's own update event
+// does not say which fields changed.
+func auditLogon(rc *plugin.RequestContext, o rdpOptions, err error) {
+	if o.program == "" {
+		return
+	}
+	params := map[string]string{"operation": "logon"}
+	startParams(params, o)
 	if err != nil {
 		rc.Audit(plugin.AuditError, params, err)
 		return

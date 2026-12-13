@@ -21,6 +21,7 @@ const props = defineProps<{
   syncsClipboard: boolean;
   rate: ConnectionRate | null;
   remoteText: string;
+  remoteTooLarge?: boolean;
   clipboardError: string | null;
   fullscreen: boolean;
   viewOnlyLocked?: boolean;
@@ -75,9 +76,9 @@ const keyItems = computed(() =>
 
 const scaleOptions = computed(() =>
   [
-    { value: "fit", label: "Fit to panel" },
-    { value: "actual", label: "Actual size" },
-    { value: "remote", label: "Match panel size" },
+    { value: "fit", label: "Fit", title: "Fit to panel" },
+    { value: "actual", label: "Actual", title: "Actual size" },
+    { value: "remote", label: "Match", title: "Match panel size" },
   ].filter((o) => o.value !== "remote" || props.canResize),
 );
 
@@ -192,6 +193,7 @@ function focusFirst(): void {
             v-model:auto-sync="autoSyncClipboard"
             :syncs-clipboard="syncsClipboard"
             :remote-text="remoteText"
+            :remote-too-large="remoteTooLarge"
             :error="clipboardError"
             :disabled="!ready || viewOnly"
             @send="emit('sendClipboard', $event)"
@@ -262,7 +264,13 @@ function focusFirst(): void {
                 }"
               >
                 <template #option="{ option }">
-                  <span>{{ option.label }}</span>
+                  <span
+                    v-tooltip.bottom="option.title"
+                    class="whitespace-nowrap"
+                  >
+                    <span aria-hidden="true">{{ option.label }}</span>
+                    <span class="sr-only">{{ option.title }}</span>
+                  </span>
                 </template>
               </SelectButton>
               <p v-if="!canResize" class="text-xs text-muted-color">

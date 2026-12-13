@@ -6,6 +6,7 @@ import ConfirmDialog from "primevue/confirmdialog";
 import { setApiErrorHandler, type ApiError } from "./api/client";
 import { useAuthStore } from "./stores/auth";
 import { clearStoredScope } from "./stores/scope";
+import { purgeUserStorage } from "./lib/userStorage";
 import AppToast from "./components/AppToast.vue";
 import { bulkResult } from "./panels/shared/bulkResult";
 import AppIcon from "./components/AppIcon.vue";
@@ -70,6 +71,7 @@ onMounted(() => {
       if (router.currentRoute.value.name !== "login") {
         auth.clear();
         clearStoredScope();
+        purgeUserStorage();
         void router.push({
           name: "login",
           query: {

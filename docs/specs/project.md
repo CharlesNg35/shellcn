@@ -747,9 +747,15 @@ plugin, whose library has no display-control channel, reconnects at the new size
 once the panel settles (the "reconnect" resize method): at most one logon every
 3 s, each audited as a `resize-logon` operation of the desktop route, with the
 user's Caps/Num/Scroll Lock state carried over. The RDP "Remote keyboard layout"
-setting defaults to US key positions for characters without a physical key
-(Type it, IME and phone keyboards); a remote with another layout should use
-Unicode. The panel reconnects on
+setting is sent to the server as the client layout id; on English (US) characters
+without a physical key (Type it, IME and phone keyboards) go as US scancodes, on
+any other layout as Unicode. RDP also sends a per-connection "Connection speed"
+(performance flags: wallpaper, themes, animations, font smoothing) and an
+optional start program and folder. `RemoteDesktopConfig.clipboard` enables the
+panel's clipboard: the shared `rfb.FramebufferServer` speaks the RFB Extended
+Clipboard (UTF-8) with noVNC, falling back to Latin-1 cut text, and the RDP plugin
+bridges it to the `cliprdr` channel (text only). Scaling and picture quality are
+remembered per connection in the browser. The panel reconnects on
 its own, with backoff, after a network drop (1006), a server restart (1001/1012)
 or an upstream failure (1011); a normal close (1000) means the remote ended the
 session and waits for the user.

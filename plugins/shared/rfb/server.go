@@ -141,6 +141,11 @@ type FramebufferServer struct {
 	wantDesktopSize bool
 	extSizeSent     bool
 	sizeReply       *sizeReply
+
+	extClip    bool    // client speaks Extended Clipboard and the sink takes text
+	remoteText *string // remote clipboard text awaiting the client's request
+	served     bool    // Serve has set the sink
+	outbox     [][]byte
 }
 
 // NewFramebufferServer creates a server for a width×height desktop writing to rw.
@@ -160,6 +165,10 @@ func NewFramebufferServer(rw io.ReadWriter, width, height int) *FramebufferServe
 func (s *FramebufferServer) Serve(sink InputSink) error {
 	s.mu.Lock()
 	s.sink = sink
+	s.served = true
+	if s.remoteText != nil {
+		s.offerRemoteTextLocked()
+	}
 	s.mu.Unlock()
 	if err := ServerHandshakeNone(s.rw); err != nil {
 		return err
@@ -368,6 +377,8 @@ func (s *FramebufferServer) readSetEncodings() error {
 			s.wantExtSize = true
 		case enc == encDesktopSize:
 			s.wantDesktopSize = true
+		case enc == pseudoEncodingExtendedClipboard:
+			s.enableExtendedClipboardLocked()
 		}
 	}
 	s.mu.Unlock()
@@ -417,7 +428,10 @@ func (s *FramebufferServer) readClientCutText() error {
 	if _, err := io.ReadFull(s.rw, head); err != nil {
 		return err
 	}
-	n := int64(binary.BigEndian.Uint32(head[3:]))
+	n := int64(int32(binary.BigEndian.Uint32(head[3:])))
+	if n < 0 {
+		return s.readExtendedCutText(-n)
+	}
 	if n > maxCutText {
 		_, err := io.CopyN(io.Discard, s.rw, n)
 		return err
@@ -471,7 +485,7 @@ func (s *FramebufferServer) writePump(done chan<- struct{}) {
 	for {
 		s.mu.Lock()
 		for {
-			ready := s.closed || (s.requested && (s.full || len(s.dirty) > 0 || s.sizeReply != nil))
+			ready := s.closed || len(s.outbox) > 0 || (s.requested && (s.full || len(s.dirty) > 0 || s.sizeReply != nil))
 			if ready {
 				break
 			}
@@ -480,6 +494,18 @@ func (s *FramebufferServer) writePump(done chan<- struct{}) {
 		if s.closed {
 			s.mu.Unlock()
 			return
+		}
+		if len(s.outbox) > 0 {
+			out := s.outbox
+			s.outbox = nil
+			s.mu.Unlock()
+			for _, msg := range out {
+				if _, err := s.rw.Write(msg); err != nil {
+					s.close()
+					return
+				}
+			}
+			continue
 		}
 		var rects []Rect
 		if s.full {

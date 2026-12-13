@@ -57,7 +57,8 @@ export async function connectNoVNCDesktop({
   rfb.scaleViewport = true;
   rfb.clipViewport = false;
   rfb.resizeSession = config.resize ?? false;
-  rfb.background = "#000";
+  // The panel paints the letterbox; noVNC's own fill would hide it.
+  rfb.background = "transparent";
 
   rfb.addEventListener("connect", () => {
     frameGate.arm();

@@ -1,3 +1,4 @@
+import { userStorageKey } from "../lib/userStorage";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { setActivePinia, createPinia } from "pinia";
 import { installFetch } from "../test/fetchMock";
@@ -83,11 +84,15 @@ describe("auth store", () => {
     localStorage.removeItem("shellcn:other");
   });
 
-  it("forgets saved scope filters when a reload finds the session expired", async () => {
+  it("forgets saved scope filters and preferences when a reload finds the session expired", async () => {
     localStorage.setItem(scopeStorageKey("u1", "c1"), '{"namespace":"prod"}');
+    localStorage.setItem(userStorageKey("u1", "recent-connections"), '["c1"]');
     installFetch(() => ({ status: 401, body: { error: "unauthorized" } }));
     await useAuthStore().ensureReady();
     expect(localStorage.getItem(scopeStorageKey("u1", "c1"))).toBeNull();
+    expect(
+      localStorage.getItem(userStorageKey("u1", "recent-connections")),
+    ).toBeNull();
   });
 
   it.each([

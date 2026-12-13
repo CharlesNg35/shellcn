@@ -220,7 +220,7 @@ services:
     <<: *target
     profiles: [desktop]
     build: ./desktop/vnc
-    image: shellcn-live-vnc:latest
+    image: shellcn-live-${LIVE_SLOT:-0}-vnc:latest
     pull_policy: build
     init: true
     ports: ["127.0.0.1:${LIVE_VNC_PORT:-5900}:5900"]
@@ -232,7 +232,7 @@ services:
     <<: *target
     profiles: [desktop]
     build: ./desktop/rdp
-    image: shellcn-live-rdp:latest
+    image: shellcn-live-${LIVE_SLOT:-0}-rdp:latest
     pull_policy: build
     ports: ["127.0.0.1:${LIVE_RDP_PORT:-3389}:3389"]
     healthcheck:
@@ -243,7 +243,7 @@ services:
     <<: *target
     profiles: [desktop]
     build: ./desktop/rdp-nla
-    image: shellcn-live-rdp-nla:latest
+    image: shellcn-live-${LIVE_SLOT:-0}-rdp-nla:latest
     pull_policy: build
     ports: ["127.0.0.1:${LIVE_RDP_NLA_PORT:-3390}:3389"]
     healthcheck:

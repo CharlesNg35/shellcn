@@ -1,4 +1,5 @@
 import { ref } from "vue";
+import { reachedLimit, tooLargeToSend } from "./clipboardLimit";
 
 interface ClipboardTarget {
   sendClipboard(text: string): void;
@@ -15,10 +16,14 @@ export function useRemoteClipboard(
   autoSync: () => boolean,
 ) {
   const remoteText = ref("");
+  // The last remote copy was too large to carry, so none is shown.
+  const remoteTooLarge = ref(false);
   const lastError = ref<string | null>(null);
 
   async function onRemoteCopy(text: string): Promise<void> {
-    remoteText.value = text;
+    remoteTooLarge.value = reachedLimit(text);
+    remoteText.value = remoteTooLarge.value ? "" : text;
+    if (remoteTooLarge.value) return;
     if (!autoSync() || !document.hasFocus() || !navigator.clipboard?.writeText)
       return;
     try {
@@ -40,8 +45,12 @@ export function useRemoteClipboard(
     }
   }
 
-  function send(text: string): void {
-    if (text) target()?.sendClipboard(text);
+  // Returns false when the text is over the clipboard limit and was not sent.
+  function send(text: string): boolean {
+    if (!text) return true;
+    if (tooLargeToSend(text)) return false;
+    target()?.sendClipboard(text);
+    return true;
   }
 
   function type(text: string): void {
@@ -66,6 +75,7 @@ export function useRemoteClipboard(
 
   return {
     remoteText,
+    remoteTooLarge,
     lastError,
     onRemoteCopy,
     readLocal,

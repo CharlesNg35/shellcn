@@ -416,7 +416,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div ref="root" class="relative flex h-full flex-col bg-black">
+  <div ref="root" class="relative flex h-full flex-col bg-surface-950">
     <div
       ref="dock"
       :class="
@@ -448,6 +448,7 @@ onUnmounted(() => {
         :syncs-clipboard="controls.syncsClipboard.value"
         :rate="controls.rate.value"
         :remote-text="controls.clipboard.remoteText.value"
+        :remote-too-large="controls.clipboard.remoteTooLarge.value"
         :clipboard-error="controls.clipboard.lastError.value"
         :fullscreen="controls.fullscreen.isFullscreen.value"
         @combo="controls.sendCombo"
@@ -505,7 +506,7 @@ onUnmounted(() => {
 
     <div
       ref="container"
-      class="relative min-h-0 flex-1 outline-offset-[-2px] focus-within:outline-2 focus-within:outline-primary-500/70 focus-within:outline-solid"
+      class="relative min-h-0 flex-1 outline-offset-[-2px] focus-within:outline-2 focus-within:outline-primary-500/70 focus-within:outline-solid [&_canvas]:shadow-[0_0_0_1px_var(--p-surface-700),0_8px_32px_rgb(0_0_0/0.45)]"
       role="application"
       tabindex="0"
       aria-label="Remote desktop viewport"
@@ -520,10 +521,10 @@ onUnmounted(() => {
         enter-from-class="opacity-0"
         leave-to-class="opacity-0"
         enter-active-class="transition-opacity duration-200 motion-reduce:transition-none"
-        leave-active-class="transition-opacity duration-300 motion-reduce:transition-none"
+        leave-active-class="transition-opacity duration-75 motion-reduce:transition-none"
       >
         <div
-          v-if="captureHint && loaded"
+          v-if="captureHint && loaded && !reveal.engaged.value"
           class="pointer-events-none absolute top-3 left-1/2 z-10 -translate-x-1/2 rounded-full bg-surface-900/90 px-3 py-1 text-xs text-surface-100 shadow-lg"
           aria-hidden="true"
           data-testid="desktop-capture-hint"

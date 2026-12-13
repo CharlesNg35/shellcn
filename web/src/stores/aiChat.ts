@@ -1,5 +1,4 @@
 import { defineStore } from "pinia";
-import { useStorage } from "@vueuse/core";
 import { computed, reactive, watch } from "vue";
 import {
   aiApi,
@@ -11,6 +10,7 @@ import {
   type AiTurnStreamEvent,
   type AiWorkspaceContext,
 } from "../api/ai";
+import { useUserStorage } from "../composables/useUserStorage";
 import { useAiProvidersStore } from "./aiProviders";
 import { registerSessionCleanup } from "./session";
 import { RiskLevel } from "../types/projection";
@@ -127,16 +127,26 @@ const cancelFrame = (id: number): void =>
 let seq = 0;
 const nextId = (): string => `m-${Date.now()}-${seq++}`;
 
+function asStringMap(value: unknown): Record<string, string> | undefined {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, string>)
+    : undefined;
+}
+
 export const useAiChatStore = defineStore("aiChat", () => {
   const aiProviders = useAiProvidersStore();
   const workspaceInvalidation = useWorkspaceInvalidationStore();
-  const selectedProviders = useStorage<Record<string, string>>(
-    "shellcn:ai:selected-provider",
+  const selectedProviders = useUserStorage<Record<string, string>>(
+    "ai.selected-provider",
     {},
+    { key: "shellcn:ai:selected-provider", read: asStringMap },
   );
   // The last provider the user explicitly chose, used as the default for
   // connections that have no preference of their own.
-  const lastProvider = useStorage<string>("shellcn:ai:last-provider", "");
+  const lastProvider = useUserStorage<string>("ai.last-provider", "", {
+    key: "shellcn:ai:last-provider",
+    read: (value) => (typeof value === "string" ? value : undefined),
+  });
   const byConn = reactive<Record<string, ChatState>>({});
   const providers = computed(() => aiProviders.providers);
   const global = computed(() => aiProviders.global);

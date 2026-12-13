@@ -1,5 +1,5 @@
 import { computed, ref, watch, type Ref } from "vue";
-import { useLocalStorage } from "@vueuse/core";
+import { dropLegacy, useUserStorage } from "@/composables/useUserStorage";
 import type { RemoteDesktopPanelConfig } from "@/types/projection";
 import type { KeyCombo } from "./keys";
 import type { RemoteDesktopSession } from "./types";
@@ -27,7 +27,7 @@ interface Options {
 export function useDesktopControls(opts: Options) {
   const canResize = computed(() => Boolean(opts.config.value?.resize));
   const syncsClipboard = computed(() => Boolean(opts.config.value?.clipboard));
-  const prefs = useDesktopPreferences(canResize);
+  const prefs = useDesktopPreferences(canResize, opts.connectionId);
   const viewOnlyLocked = computed(() => opts.enforcedViewOnly());
   const viewOnly = computed<boolean>({
     get: () => viewOnlyLocked.value || prefs.viewOnly.value,
@@ -35,9 +35,13 @@ export function useDesktopControls(opts: Options) {
       if (!viewOnlyLocked.value) prefs.viewOnly.value = on;
     },
   });
-  const clipboardSync = useLocalStorage<Record<string, boolean>>(
-    "shellcn.desktop.clipboard-sync",
+  const clipboardSync = useUserStorage<Record<string, boolean>>(
+    "desktop.clipboard-sync",
     {},
+    {
+      key: "shellcn.desktop.clipboard-sync",
+      read: dropLegacy,
+    },
   );
   const autoSyncClipboard = computed<boolean>({
     get: () =>

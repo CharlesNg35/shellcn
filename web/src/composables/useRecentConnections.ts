@@ -1,28 +1,25 @@
-import { computed, watch } from "vue";
-import { useStorage } from "@vueuse/core";
+import { watch } from "vue";
 import { useAuthStore } from "../stores/auth";
 import { useWorkspaceStore } from "../stores/workspace";
+import { useUserStorage } from "./useUserStorage";
 
 const MAX_RECENT = 12;
 
-// Recently opened connections, per user and kept across reloads.
+// Recently opened connections of the signed-in user, kept across reloads.
 export function useRecentConnections() {
   const auth = useAuthStore();
   const ws = useWorkspaceStore();
-  const store = useStorage<Record<string, string[]>>(
-    "shellcn:recent-connections",
-    {},
-  );
-  const userKey = computed(() => auth.user?.id ?? "");
-  const ids = computed(() => store.value[userKey.value] ?? []);
+  const ids = useUserStorage<string[]>("recent-connections", [], {
+    key: "shellcn:recent-connections",
+    read: (value, userId) => {
+      const own = (value as Record<string, unknown> | null)?.[userId];
+      return Array.isArray(own) ? (own as string[]) : undefined;
+    },
+  });
 
   function remember(id: string): void {
-    if (!userKey.value) return;
-    const next = [id, ...ids.value.filter((x) => x !== id)].slice(
-      0,
-      MAX_RECENT,
-    );
-    store.value = { ...store.value, [userKey.value]: next };
+    if (!auth.user) return;
+    ids.value = [id, ...ids.value.filter((x) => x !== id)].slice(0, MAX_RECENT);
   }
 
   return { ids, remember, track: () => trackWorkspace(ws, remember) };
