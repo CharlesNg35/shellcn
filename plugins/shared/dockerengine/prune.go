@@ -2,6 +2,7 @@ package dockerengine
 
 import (
 	"context"
+	"sort"
 	"time"
 
 	"github.com/moby/moby/api/types/container"
@@ -26,10 +27,17 @@ type sweep struct {
 
 func newSweep() sweep { return sweep{eligible: map[string]Row{}, exists: map[string]string{}} }
 
+// rows lists the eligible items in id order, so equal sizes page the same way
+// on every request and a multi-page preview never repeats or drops an item.
 func (w sweep) rows() []Row {
-	rows := make([]Row, 0, len(w.eligible))
-	for _, r := range w.eligible {
-		rows = append(rows, r)
+	ids := make([]string, 0, len(w.eligible))
+	for id := range w.eligible {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	rows := make([]Row, 0, len(ids))
+	for _, id := range ids {
+		rows = append(rows, w.eligible[id])
 	}
 	return rows
 }
@@ -81,11 +89,12 @@ func pruneListed(rc *plugin.RequestContext, w sweep, notEligible string, remove 
 		}
 	}
 	res.OK = len(res.Done) > 0
+	plugin.AuditPreview(rc, ids, res.PreviewOutcome)
 	return res, nil
 }
 
 func pageBySize(rc *plugin.RequestContext, rows []Row) (any, error) {
-	return plugin.PageRows(rc, rows, plugin.SortKey{Field: "size", Desc: true})
+	return plugin.PageRows(rc, rows, plugin.SortKey{Field: "size", Desc: true}, plugin.SortKey{Field: "id"})
 }
 
 func isStoppedState(state container.ContainerState) bool {

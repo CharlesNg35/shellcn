@@ -588,9 +588,13 @@ func TestLargePrunesListOnceAndRemoveOnlyTheConfirmed(t *testing.T) {
 		if len(listed) != n {
 			t.Fatalf("preview listed %d, want %d", len(listed), n)
 		}
-		out, err := k.prune(rcConfirming(s, k.params, listed[:10]...))
+		rc := rcConfirming(s, k.params, listed[:10]...)
+		out, err := k.prune(rc)
 		if err != nil {
 			t.Fatal(err)
+		}
+		if a := rc.AuditDetails(); !strings.HasPrefix(a["requested"], "10: "+listed[0]) || !strings.HasPrefix(a["done"], "10: ") || a["skipped"] != "0" {
+			t.Fatalf("prune audit = %v, want the requested ids and per-item outcome", a)
 		}
 		if r := out.(PruneResult); len(r.Done) != 10 || len(r.Skipped) != 0 {
 			t.Fatalf("prune outcome = %d done %d skipped, want 10 and 0", len(r.Done), len(r.Skipped))
@@ -637,5 +641,37 @@ func TestShortImageRefReadsLikeTheCLI(t *testing.T) {
 		if got := ShortImageRef(in); got != want {
 			t.Errorf("ShortImageRef(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestPrunePreviewPagesOverEqualSizesNeverRepeatAnItem(t *testing.T) {
+	const n = 1001
+	volumes := make([]map[string]any, 0, n)
+	for i := range n {
+		volumes = append(volumes, map[string]any{"Name": fmt.Sprintf("empty-%04d", (i*7919)%n), "Driver": "local"})
+	}
+	_, s := newCountingDaemon(t, map[string]any{
+		"/volumes":         map[string]any{"Volumes": volumes},
+		"/system/df":       map[string]any{"VolumeUsage": map[string]any{"Items": []any{}}},
+		"/containers/json": []any{},
+	})
+	seen := map[string]bool{}
+	cursor := ""
+	for range 2 {
+		q := url.Values{"limit": {"500"}}
+		if cursor != "" {
+			q.Set("cursor", cursor)
+		}
+		res, err := PrunableVolumes(plugin.NewRequestContext(context.Background(), plugin.User{ID: "u"}, s, nil, q, nil))
+		for _, id := range previewIDs(t, res, err) {
+			if seen[id] {
+				t.Fatalf("%s listed on two pages", id)
+			}
+			seen[id] = true
+		}
+		cursor = res.(plugin.Page[Row]).NextCursor
+	}
+	if len(seen) != 1000 || cursor == "" {
+		t.Fatalf("two pages listed %d unique volumes (next %q), want 1000 and more to come", len(seen), cursor)
 	}
 }
