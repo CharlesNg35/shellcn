@@ -3,13 +3,11 @@ package proxmox
 import (
 	"context"
 	"encoding/json"
-	"io"
-	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"strings"
 	"testing"
 
+	"github.com/charlesng35/shellcn/plugins/proxmox/pvefake"
 	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
@@ -177,9 +175,17 @@ func TestPVEPathEscapesDynamicSegments(t *testing.T) {
 // --- httptest handler coverage --------------------------------------------
 
 func TestOpsAgainstFakeProxmox(t *testing.T) {
-	calls := &recorder{posts: map[string]json.RawMessage{}, puts: map[string]json.RawMessage{}, deletes: map[string]bool{}}
-	srv := fakeProxmoxOps(t, calls)
+	fake := pvefake.New()
+	srv := httptest.NewTLSServer(fake)
 	defer srv.Close()
+	body := func(method, path string) json.RawMessage {
+		b, _ := fake.Body(method, path)
+		return b
+	}
+	called := func(method, path string) bool {
+		_, ok := fake.Body(method, path)
+		return ok
+	}
 
 	host, port := splitHostPort(t, srv.URL)
 	sess := dialSession(t, host, port)
@@ -194,14 +200,14 @@ func TestOpsAgainstFakeProxmox(t *testing.T) {
 		if !tr.OK || tr.UPID == "" {
 			t.Fatalf("clone result = %+v", tr)
 		}
-		body := calls.posts["/api2/json/nodes/pve/qemu/100/clone"]
-		if body == nil {
+		sent := body("POST", "/nodes/pve/qemu/100/clone")
+		if sent == nil {
 			t.Fatal("clone POST not received")
 		}
 		var got map[string]any
-		_ = json.Unmarshal(body, &got)
+		_ = json.Unmarshal(sent, &got)
 		if got["newid"] != "101" || got["name"] != "web2" || got["full"] != float64(1) {
-			t.Fatalf("clone body = %s", body)
+			t.Fatalf("clone body = %s", sent)
 		}
 	})
 
@@ -211,9 +217,9 @@ func TestOpsAgainstFakeProxmox(t *testing.T) {
 			t.Fatal(err)
 		}
 		var got map[string]any
-		_ = json.Unmarshal(calls.posts["/api2/json/nodes/pve/lxc/200/clone"], &got)
+		_ = json.Unmarshal(body("POST", "/nodes/pve/lxc/200/clone"), &got)
 		if got["hostname"] != "ct2" {
-			t.Fatalf("lxc clone body = %s", calls.posts["/api2/json/nodes/pve/lxc/200/clone"])
+			t.Fatalf("lxc clone body = %s", body("POST", "/nodes/pve/lxc/200/clone"))
 		}
 	})
 
@@ -227,9 +233,9 @@ func TestOpsAgainstFakeProxmox(t *testing.T) {
 			t.Fatalf("resize result = %+v", res)
 		}
 		var got map[string]any
-		_ = json.Unmarshal(calls.puts["/api2/json/nodes/pve/qemu/100/resize"], &got)
+		_ = json.Unmarshal(body("PUT", "/nodes/pve/qemu/100/resize"), &got)
 		if got["disk"] != "scsi0" || got["size"] != "+10G" {
-			t.Fatalf("resize body = %s", calls.puts["/api2/json/nodes/pve/qemu/100/resize"])
+			t.Fatalf("resize body = %s", body("PUT", "/nodes/pve/qemu/100/resize"))
 		}
 	})
 
@@ -248,8 +254,8 @@ func TestOpsAgainstFakeProxmox(t *testing.T) {
 		if !res.(taskResult).OK {
 			t.Fatalf("destroy result = %+v", res)
 		}
-		if !calls.deletes["/api2/json/nodes/pve/qemu/100"] {
-			t.Fatalf("destroy DELETE not received: %+v", calls.deletes)
+		if !called("DELETE", "/nodes/pve/qemu/100") {
+			t.Fatalf("destroy DELETE not received: %+v", fake.Calls())
 		}
 	})
 
@@ -259,9 +265,9 @@ func TestOpsAgainstFakeProxmox(t *testing.T) {
 			t.Fatal(err)
 		}
 		var got map[string]any
-		_ = json.Unmarshal(calls.posts["/api2/json/nodes/pve/qemu"], &got)
+		_ = json.Unmarshal(body("POST", "/nodes/pve/qemu"), &got)
 		if got["vmid"] != "300" || got["archive"] == nil {
-			t.Fatalf("restore body = %s", calls.posts["/api2/json/nodes/pve/qemu"])
+			t.Fatalf("restore body = %s", body("POST", "/nodes/pve/qemu"))
 		}
 	})
 
@@ -274,9 +280,9 @@ func TestOpsAgainstFakeProxmox(t *testing.T) {
 			t.Fatalf("power result = %+v", res)
 		}
 		var got map[string]any
-		_ = json.Unmarshal(calls.posts["/api2/json/nodes/pve/status"], &got)
+		_ = json.Unmarshal(body("POST", "/nodes/pve/status"), &got)
 		if got["command"] != "reboot" {
-			t.Fatalf("power body = %s", calls.posts["/api2/json/nodes/pve/status"])
+			t.Fatalf("power body = %s", body("POST", "/nodes/pve/status"))
 		}
 	})
 
@@ -304,8 +310,8 @@ func TestOpsAgainstFakeProxmox(t *testing.T) {
 		if _, err := taskStop(rcWithBody(sess, map[string]string{"node": "pve", "upid": upid}, "")); err != nil {
 			t.Fatal(err)
 		}
-		if !calls.deletes["/api2/json/nodes/pve/tasks/"+upid] {
-			t.Fatalf("task DELETE not received: %+v", calls.deletes)
+		if !called("DELETE", "/nodes/pve/tasks/"+upid) {
+			t.Fatalf("task DELETE not received: %+v", fake.Calls())
 		}
 	})
 
@@ -341,62 +347,6 @@ func TestOpsAgainstFakeProxmox(t *testing.T) {
 }
 
 // --- helpers --------------------------------------------------------------
-
-type recorder struct {
-	posts   map[string]json.RawMessage
-	puts    map[string]json.RawMessage
-	deletes map[string]bool
-}
-
-func fakeProxmoxOps(t *testing.T, calls *recorder) *httptest.Server {
-	t.Helper()
-	const upid = `"UPID:pve:00001234:0AB12345:65000000:qmclone:100:root@pam:"`
-	mux := http.NewServeMux()
-	mux.HandleFunc("/api2/json/version", jsonHandler(`{"data":{"version":"8.1.0","release":"8"}}`))
-
-	record := func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(r.Body)
-		switch r.Method {
-		case http.MethodPost:
-			calls.posts[r.URL.Path] = json.RawMessage(body)
-		case http.MethodPut:
-			calls.puts[r.URL.Path] = json.RawMessage(body)
-		case http.MethodDelete:
-			calls.deletes[r.URL.Path] = true
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"data":` + upid + `}`))
-	}
-
-	for _, p := range []string{
-		"/api2/json/nodes/pve/qemu/100/clone",
-		"/api2/json/nodes/pve/lxc/200/clone",
-		"/api2/json/nodes/pve/qemu/100/resize",
-		"/api2/json/nodes/pve/qemu/100",
-		"/api2/json/nodes/pve/qemu",
-		"/api2/json/nodes/pve/lxc",
-		"/api2/json/nodes/pve/status",
-	} {
-		mux.HandleFunc(p, record)
-	}
-	// Task endpoints share a prefix; route by suffix.
-	mux.HandleFunc("/api2/json/nodes/pve/tasks/", func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.Method == http.MethodDelete:
-			calls.deletes[r.URL.Path] = true
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"data":null}`))
-		case strings.HasSuffix(r.URL.Path, "/status"):
-			_, _ = w.Write([]byte(`{"data":{"status":"stopped","exitstatus":"OK","type":"qmclone","upid":"x"}}`))
-		case strings.HasSuffix(r.URL.Path, "/log"):
-			_, _ = w.Write([]byte(`{"data":[{"n":1,"t":"starting"},{"n":2,"t":"done"}]}`))
-		default:
-			http.NotFound(w, r)
-		}
-	})
-
-	return httptest.NewTLSServer(mux)
-}
 
 func rcWithBody(sess *Session, params map[string]string, body string) *plugin.RequestContext {
 	var b []byte

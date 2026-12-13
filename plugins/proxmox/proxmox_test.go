@@ -8,10 +8,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"sync"
 	"testing"
-	"time"
 
+	"github.com/charlesng35/shellcn/plugins/proxmox/pvefake"
 	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
@@ -223,16 +224,21 @@ func TestRoutesAgainstFakeProxmox(t *testing.T) {
 
 	t.Run("list qemu", func(t *testing.T) {
 		page := callList(t, sess, listGuests("qemu"), nil)
-		if len(page.Items) != 1 || page.Items[0]["name"] != "web" {
+		rows := map[string]plugin.TableRow{}
+		for _, row := range page.Items {
+			rows[row["name"].(string)] = row
+		}
+		web, tmpl := rows["web"], rows["debian-template"]
+		if len(page.Items) != 2 || web == nil || tmpl == nil {
 			t.Fatalf("qemu rows = %+v", page.Items)
 		}
-		if page.Items[0]["kindIcon"] != "monitor" || page.Items[0]["mode"] != "Template" {
-			t.Fatalf("qemu presentation fields = %+v", page.Items[0])
+		if web["kindIcon"] != "monitor" || web["mode"] != "Instance" || web["template"] != false {
+			t.Fatalf("vm presentation fields = %+v", web)
 		}
-		if page.Items[0]["template"] != true {
-			t.Fatalf("qemu template flag = %+v", page.Items[0]["template"])
+		if tmpl["mode"] != "Template" || tmpl["template"] != true {
+			t.Fatalf("template presentation fields = %+v", tmpl)
 		}
-		ref := page.Items[0][plugin.RowRef].(plugin.ResourceIdentity)
+		ref := web[plugin.RowRef].(plugin.ResourceIdentity)
 		if ref.Namespace != "pve" || ref.UID != "100" {
 			t.Fatalf("qemu ref = %+v", ref)
 		}
@@ -248,7 +254,7 @@ func TestRoutesAgainstFakeProxmox(t *testing.T) {
 		}
 	})
 
-	t.Run("snapshot ref packs node/vmid/name", func(t *testing.T) {
+	t.Run("snapshot rows are named by the snapshot and carry their guest", func(t *testing.T) {
 		page := callList(t, sess, listSnapshots("qemu"), map[string]string{"node": "pve", "vmid": "100"})
 		if len(page.Items) != 1 {
 			t.Fatalf("snapshot rows = %+v", page.Items)
@@ -257,8 +263,16 @@ func TestRoutesAgainstFakeProxmox(t *testing.T) {
 			t.Fatalf("snapshot vmstate = %+v", page.Items[0]["vmstate"])
 		}
 		ref := page.Items[0][plugin.RowRef].(plugin.ResourceIdentity)
-		if ref.Namespace != "pve" || ref.Name != "100" || ref.UID != "pre-upgrade" {
-			t.Fatalf("snapshot ref = %+v", ref)
+		if ref.Namespace != "pve" || ref.Name != "pre-upgrade" || ref.UID != "pre-upgrade" || page.Items[0]["vmid"] != "100" {
+			t.Fatalf("snapshot ref = %+v, row = %+v", ref, page.Items[0])
+		}
+		for _, a := range lifecycleActions("qemu") {
+			for key, tmpl := range a.Params {
+				field, ok := strings.CutPrefix(tmpl, "${record.")
+				if ok && page.Items[0][strings.TrimSuffix(field, "}")] == nil {
+					t.Errorf("%s param %s reads %s, which snapshot rows lack", a.ID, key, tmpl)
+				}
+			}
 		}
 	})
 
@@ -281,13 +295,13 @@ func TestRoutesAgainstFakeProxmox(t *testing.T) {
 
 	t.Run("list node guests", func(t *testing.T) {
 		page := callList(t, sess, listGuests(""), map[string]string{"node": "pve"})
-		if len(page.Items) != 2 {
+		if len(page.Items) != 3 {
 			t.Fatalf("guest rows = %+v", page.Items)
 		}
 		var ref plugin.ResourceIdentity
 		for _, item := range page.Items {
 			candidate := item[plugin.RowRef].(plugin.ResourceIdentity)
-			if candidate.Kind == "qemu" {
+			if candidate.Kind == "qemu" && item["name"] == "web" {
 				ref = candidate
 				break
 			}
@@ -541,11 +555,9 @@ func TestHAStateRendersHumanValue(t *testing.T) {
 }
 
 func TestGuestOverviewRendersHAObject(t *testing.T) {
-	mux := http.NewServeMux()
-	mux.HandleFunc("/api2/json/version", jsonHandler(`{"data":{"version":"8.1.0","release":"8"}}`))
-	mux.HandleFunc("/api2/json/nodes/pve/qemu/100/status/current", jsonHandler(`{"data":{"status":"running","ha":{"managed":1}}}`))
-	mux.HandleFunc("/api2/json/nodes/pve/qemu/100/config", jsonHandler(`{"data":{"name":"web","cores":1,"sockets":1}}`))
-	srv := httptest.NewTLSServer(mux)
+	fake := pvefake.New()
+	fake.Handle("GET /nodes/pve/qemu/100/status/current", pvefake.JSON(`{"data":{"status":"running","ha":{"managed":1}}}`))
+	srv := httptest.NewTLSServer(fake)
 	defer srv.Close()
 
 	host, port := splitHostPort(t, srv.URL)
@@ -838,7 +850,7 @@ func TestOverviewAndHealthRoutes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("overview frame: %v", err)
 	}
-	if frame["nodes"] != 1 || frame["guests"] != 2 || frame["runningGuests"] != int64(1) {
+	if frame["nodes"] != 1 || frame["guests"] != 3 || frame["runningGuests"] != int64(1) {
 		t.Fatalf("overview frame = %+v", frame)
 	}
 	if frame["failedTasks"] != int64(1) {
@@ -902,36 +914,13 @@ func schemaField(t *testing.T, schema *plugin.Schema, key string) plugin.Field {
 
 // --- helpers --------------------------------------------------------------
 
+// fakeProxmox serves the shared fake cluster, plus an offline storage whose
+// content request fails the way PVE's does: a 500 whose reason phrase carries
+// the activation failure.
 func fakeProxmox(t *testing.T) *httptest.Server {
 	t.Helper()
-	mux := http.NewServeMux()
-	started := time.Now().Add(-1 * time.Hour).Unix()
-	ended := time.Now().Add(-55 * time.Minute).Unix()
-	mux.HandleFunc("/api2/json/version", jsonHandler(`{"data":{"version":"8.1.0","release":"8"}}`))
-	mux.HandleFunc("/api2/json/cluster/resources", func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("type") == "storage" {
-			_, _ = w.Write([]byte(`{"data":[{"type":"storage","storage":"local","node":"pve","plugintype":"dir","content":"backup,iso","disk":10,"maxdisk":100}]}`))
-			return
-		}
-		_, _ = w.Write([]byte(`{"data":[
-			{"type":"qemu","vmid":100,"name":"web","node":"pve","status":"running","template":1,"cpu":0.25,"mem":1073741824,"maxmem":2147483648,"uptime":3600},
-			{"type":"lxc","vmid":200,"name":"ct1","node":"pve","status":"stopped","cpu":0,"mem":0,"maxmem":536870912}
-			]}`))
-	})
-	mux.HandleFunc("/api2/json/nodes", jsonHandler(`{"data":[{"node":"pve","status":"online","cpu":0.1,"mem":1073741824,"maxmem":4294967296,"uptime":7200}]}`))
-	mux.HandleFunc("/api2/json/cluster/tasks", jsonHandler(fmt.Sprintf(`{"data":[
-		{"upid":"UPID:pve:00001234:0AB12345:65000000:vzdump:100:root@pam:","node":"pve","type":"vzdump","id":"100","user":"root@pam","starttime":%d,"endtime":%d,"status":"stopped","exitstatus":"ERROR"},
-		{"upid":"UPID:pve:00001235:0AB12345:65000010:qmstart:100:root@pam:","node":"pve","type":"qmstart","id":"100","user":"root@pam","starttime":%d,"status":"running"}
-	]}`, started, ended, started)))
-	mux.HandleFunc("/api2/json/nodes/pve/storage", jsonHandler(`{"data":[{"storage":"local","type":"dir","content":"backup,iso","used":10,"total":100,"active":1},{"storage":"local-lvm","type":"lvmthin","content":"images,rootdir","used":20,"total":200,"active":1}]}`))
-	mux.HandleFunc("/api2/json/nodes/pve/status", jsonHandler(`{"data":{"cpu":0.1,"memory":{"used":1073741824,"total":4294967296},"rootfs":{"used":10,"total":100},"uptime":7200,"pveversion":"8.1.0"}}`))
-	mux.HandleFunc("/api2/json/nodes/pve/qemu/100/status/current", jsonHandler(`{"data":{"status":"running","cpu":0.25,"mem":1073741824,"maxmem":2147483648,"uptime":3600}}`))
-	mux.HandleFunc("/api2/json/nodes/pve/qemu/100/config", jsonHandler(`{"data":{"name":"web","memory":2048,"balloon":512,"cores":2,"sockets":1,"ostype":"l26","tags":"prod"}}`))
-	mux.HandleFunc("/api2/json/nodes/pve/qemu/100/snapshot", jsonHandler(`{"data":[{"name":"pre-upgrade","description":"before update","snaptime":1700000000,"vmstate":1}]}`))
-	mux.HandleFunc("/api2/json/nodes/pve/storage/local/content", jsonHandler(`{"data":[{"volid":"local:backup/vzdump-qemu-100-2026_07_01-00_00_00.vma.zst","content":"backup","format":"vma.zst","size":1048576,"vmid":"100","ctime":1700000000}]}`))
-	// nvme-storage is offline on this node: PVE answers content requests with a 500
-	// whose reason phrase carries the activation failure, mirroring the wire format.
-	mux.HandleFunc("/api2/json/nodes/pve/storage/nvme-storage/content", func(w http.ResponseWriter, _ *http.Request) {
+	fake := pvefake.New()
+	fake.Handle("GET /nodes/pve/storage/nvme-storage/content", func(w http.ResponseWriter, _ *http.Request) {
 		hj, ok := w.(http.Hijacker)
 		if !ok {
 			w.WriteHeader(http.StatusInternalServerError)
@@ -944,15 +933,7 @@ func fakeProxmox(t *testing.T) *httptest.Server {
 		defer func() { _ = conn.Close() }()
 		_, _ = fmt.Fprint(conn, "HTTP/1.1 500 could not activate storage 'nvme-storage', zfs error: cannot import 'nvme-storage': no such pool available\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
 	})
-	srv := httptest.NewTLSServer(mux)
-	return srv
-}
-
-func jsonHandler(body string) http.HandlerFunc {
-	return func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(body))
-	}
+	return httptest.NewTLSServer(fake)
 }
 
 func dialSession(t *testing.T, host, port string) *Session {
@@ -1020,4 +1001,25 @@ func atoi(s string) int {
 		n = n*10 + int(c-'0')
 	}
 	return n
+}
+
+func TestIrreversibleActionsAskForTheTypedName(t *testing.T) {
+	routes := map[string]plugin.Route{}
+	for _, r := range Routes() {
+		routes[r.ID] = r
+	}
+	actions := map[string]plugin.ProjectedAction{}
+	for _, a := range plugin.BuildProjection(New().Manifest(), routes).Actions {
+		actions[a.ID] = a
+	}
+	for _, id := range []string{"act.qemu.snapshot.rollback", "act.lxc.snapshot.rollback", "act.node.power", "act.qemu.destroy", "act.lxc.destroy"} {
+		if !plugin.NeedsTypedConfirm(actions[id], nil) {
+			t.Errorf("%s must ask the user to type the target", id)
+		}
+	}
+	for _, id := range []string{"act.qemu.shutdown", "act.qemu.snapshot.delete", "act.task.stop"} {
+		if plugin.NeedsTypedConfirm(actions[id], nil) {
+			t.Errorf("%s is recoverable or bulk and should not need typing", id)
+		}
+	}
 }
