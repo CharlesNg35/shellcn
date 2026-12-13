@@ -1,6 +1,6 @@
 module github.com/charlesng35/shellcn/examples/memo
 
-go 1.26.12
+go 1.26.0
 
 require github.com/charlesng35/shellcn/sdk v0.1.26
 

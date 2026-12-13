@@ -1306,7 +1306,7 @@ session-owned).
 
 ## 11. Technology stack (committed)
 
-**Backend:** Go 1.26+, `chi` (router), `coder/websocket`, `gorm` (cross-DB store
+**Backend:** Go 1.27+, `chi` (router), `coder/websocket`, `gorm` (cross-DB store
 behind repository interfaces, `AutoMigrate`), pure-Go SQL drivers (no CGO):
 `glebarez/sqlite` (default, backed by modernc — **not** the cgo `gorm.io/driver/
 sqlite`), `gorm.io/driver/postgres` (pgx, also serves the Postgres plugin's LISTEN/

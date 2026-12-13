@@ -61,6 +61,23 @@ jobs:
           version: v2.12
           working-directory: sdk
 
+  sdk-min-go:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: sdk/go.mod
+          cache-dependency-path: sdk/go.sum
+      - name: Build and vet the SDK on its minimum Go
+        working-directory: sdk
+        env:
+          GOTOOLCHAIN: local
+        run: |
+          go version
+          go build ./...
+          go vet ./...
+
   frontend:
     runs-on: ubuntu-24.04
     steps:
