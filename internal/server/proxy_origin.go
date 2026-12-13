@@ -118,23 +118,50 @@ func (s *Server) requireProxySession(next http.Handler) http.Handler {
 			http.NotFound(w, r)
 			return
 		}
-		for _, c := range r.Cookies() {
-			if c.Name != auth.ProxyCookieName {
-				continue
-			}
-			grant, err := s.deps.ProxyAuth.ParseSession(c.Value, connID)
-			if err != nil {
-				continue
-			}
-			user, err := s.proxyGrantUser(r.Context(), grant)
-			if err != nil {
-				break
-			}
-			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxUser, user)))
+		grant, ok := s.proxyGrantFromCookies(r, connID)
+		if !ok {
+			s.writeProxyAuthRequired(w)
 			return
 		}
-		s.writeProxyAuthRequired(w)
+		user, err := s.proxyGrantUser(r.Context(), grant)
+		if err != nil {
+			s.writeProxyAuthRequired(w)
+			return
+		}
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxUser, user)))
 	})
+}
+
+// proxyGrantFromCookies picks connID's proxy grant among every proxy cookie.
+// A proxied app on a shared proxy origin can plant its own user's cookie with
+// a narrower path, so grants for different users are refused rather than
+// guessed between, and a grant must belong to the app session's user when the
+// browser also sends one (port mode shares cookies across ports).
+func (s *Server) proxyGrantFromCookies(r *http.Request, connID string) (auth.ProxyGrant, bool) {
+	var found auth.ProxyGrant
+	ok := false
+	for _, c := range r.Cookies() {
+		if c.Name != auth.ProxyCookieName {
+			continue
+		}
+		grant, err := s.deps.ProxyAuth.ParseSession(c.Value, connID)
+		if err != nil {
+			continue
+		}
+		if ok && grant.UserID != found.UserID {
+			return auth.ProxyGrant{}, false
+		}
+		if !ok {
+			found, ok = grant, true
+		}
+	}
+	if !ok {
+		return auth.ProxyGrant{}, false
+	}
+	if app, signedIn := s.sessionFromCookies(r); signedIn && app.UserID != found.UserID {
+		return auth.ProxyGrant{}, false
+	}
+	return found, true
 }
 
 // proxyGrantUser re-checks the app session behind a proxy credential, so a
