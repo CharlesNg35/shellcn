@@ -164,20 +164,34 @@ test("column sizing: docker containers", async ({ page, connectLive }) => {
   await openTreeItem(page, "Containers");
   await expectRow(page, "live-idle");
   await sweep(page, "docker-containers");
-  // At 1024 the secondary controls fold into one menu that still works.
-  await page.setViewportSize({ width: 1024, height: 900 });
+  // Short of room the secondary controls fold to icons, then into one menu;
+  // the toolbar stays one row and Columns stays reachable either way.
+  const toolbar = main(page).locator('[data-test="table-toolbar"]');
   const more = main(page).locator('[data-test="table-more"]');
-  await expect(more).toBeVisible();
-  await expect(main(page).getByPlaceholder("Filter…")).toBeVisible();
-  await more.click();
-  const menu = page.locator('[data-test="table-more-menu"]');
-  await expect(menu.getByRole("menuitem", { name: "Refresh" })).toBeVisible();
-  await menu.getByRole("menuitem", { name: "Columns…" }).click();
-  await expect(page.getByRole("listbox").first()).toBeVisible();
-  await snapCurrent(page, "docker-containers-1024-columns-from-menu");
-  await page.keyboard.press("Escape");
+  const chooser = main(page).locator('[data-test="column-chooser"]');
+  for (const width of [860, 700]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(main(page).getByPlaceholder("Filter…")).toBeVisible();
+    await expect
+      .poll(async () => (await toolbar.boundingBox())?.height ?? 0)
+      .toBeLessThan(56);
+    if (await more.isVisible()) {
+      await more.click();
+      const menu = page.locator('[data-test="table-more-menu"]');
+      await expect(
+        menu.getByRole("menuitem", { name: "Refresh" }),
+      ).toBeVisible();
+      await menu.getByRole("menuitem", { name: "Columns…" }).click();
+    } else {
+      await chooser.click();
+    }
+    await expect(page.getByRole("listbox").first()).toBeVisible();
+    await snapCurrent(page, `docker-containers-${width}-columns`);
+    await page.keyboard.press("Escape");
+  }
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(more).toBeHidden();
+  await expect(chooser).toBeVisible();
 });
 
 test("column sizing: kubernetes pods", async ({ page, connectLive }) => {
