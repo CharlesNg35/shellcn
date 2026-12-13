@@ -1,23 +1,12 @@
-import { shallowRef } from "vue";
 import { humanize } from "../specialized/objectDetailFormat";
+import type { ShownSecret } from "./showOnceState";
 
-export interface ShownSecret {
-  label: string;
-  value: string;
-}
-
-export interface ShowOnceResult {
-  title: string;
-  secrets: ShownSecret[];
-}
-
-// showOnceResult is the secret an action just created; ShowOnceDialog shows
-// it, and closing the dialog drops it for good.
-export const showOnceResult = shallowRef<ShowOnceResult | null>(null);
-
-export function closeShowOnce(): void {
-  showOnceResult.value = null;
-}
+export {
+  closeShowOnce,
+  showOnceResult,
+  type ShowOnceResult,
+  type ShownSecret,
+} from "./showOnceState";
 
 type Visit = (obj: Record<string, unknown>, key: string) => void;
 

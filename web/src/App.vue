@@ -9,7 +9,7 @@ import { clearStoredScope } from "./stores/scope";
 import { purgeUserStorage } from "./lib/userStorage";
 import AppToast from "./components/AppToast.vue";
 import { bulkResult } from "./panels/shared/bulkResult";
-import { showOnceResult } from "./panels/shared/showOnce";
+import { showOnceResult } from "./panels/shared/showOnceState";
 import AppIcon from "./components/AppIcon.vue";
 import AppRouteLoader from "./components/AppRouteLoader.vue";
 import WasmStage from "./panels/wasm/WasmStage.vue";
