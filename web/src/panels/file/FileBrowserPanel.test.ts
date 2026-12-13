@@ -277,11 +277,11 @@ describe("FileBrowserPanel", () => {
       .find((b) => b.text().includes("README.md"))!
       .trigger("click");
     await flushPromises();
-    // Header download link points at the download route for the selected path.
-    const dl = w
-      .findAll("a")
-      .find((a) => a.attributes("href")?.includes("ssh.sftp.download"));
-    expect(dl?.attributes("href")).toContain("p.path=%2FREADME.md");
+    // The preview header and the toolbar both offer a tracked download.
+    expect(w.find('button[title="Download file"]').exists()).toBe(true);
+    expect(w.find('button[aria-label="Download selected file"]').exists()).toBe(
+      true,
+    );
   });
 
   it("streams media via an inline URL and skips the read fetch", async () => {
@@ -600,9 +600,15 @@ describe("FileBrowserPanel", () => {
       .find((b) => b.text().includes("README.md"));
     await file!.trigger("click");
     await flushPromises();
-    expect(w.get("a").attributes("href")).toContain(
-      "/api/connections/c1/x/ssh.sftp.download?p.path=%2FREADME.md",
-    );
+    await panelButtonByLabel(w, "Download selected file").trigger("click");
+    await flushPromises();
+    expect(
+      calls.some((c) =>
+        c.url.includes(
+          "/api/connections/c1/x/ssh.sftp.download?p.path=%2FREADME.md",
+        ),
+      ),
+    ).toBe(true);
 
     await panelButtonByLabel(w, "Rename selected item").trigger("click");
     await setBodyInput("Name", "NOTES.md");

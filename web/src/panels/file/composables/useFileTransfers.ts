@@ -1,13 +1,17 @@
-import { computed, onScopeDispose, ref } from "vue";
-import {
-  downloadRoute,
-  UploadCancelledError,
-  uploadFiles,
-  type UploadProgress,
-} from "@/api/dataSource";
-import { ApiError } from "@/api/client";
+import { computed, ref } from "vue";
+import { downloadRoute } from "@/api/dataSource";
+import type { FileEntry } from "@/types/projection";
 import { formatBytes } from "../fileTypes";
-import { describeFileError, type FileFeedback } from "./useFileFeedback";
+import {
+  dropEntries,
+  fromPicked,
+  hasFolder,
+  readDropped,
+  type PickedFolderTree,
+} from "../transfers/folderEntries";
+import { useTransferStore } from "../transfers/useTransferStore";
+import type { TransferTarget, UploadTarget } from "../transfers/types";
+import type { FileFeedback } from "./useFileFeedback";
 import type { FileRoutes } from "./useFileRoutes";
 
 export interface FileTransfersOptions {
@@ -15,20 +19,19 @@ export interface FileTransfersOptions {
   routes: FileRoutes;
   feedback: FileFeedback;
   cwd: () => string;
-  afterUpload: () => Promise<void>;
 }
 
-function uploadSizeWarning(files: File[], maxBytes: number): string {
-  const names = files
-    .slice(0, 3)
-    .map((file) => file.name)
-    .join(", ");
-  const suffix = files.length > 3 ? ` and ${files.length - 3} more` : "";
+function sizeWarning(files: File[], maxBytes: number): string {
   if (files.length === 1) {
     const file = files[0]!;
     return `${file.name} is ${formatBytes(file.size)}. Maximum upload size is ${formatBytes(maxBytes)}.`;
   }
-  return `${files.length} files exceed the ${formatBytes(maxBytes)} upload limit: ${names}${suffix}.`;
+  const names = files
+    .slice(0, 3)
+    .map((file) => file.name)
+    .join(", ");
+  const more = files.length > 3 ? ` and ${files.length - 3} more` : "";
+  return `${files.length} files are over the ${formatBytes(maxBytes)} upload limit: ${names}${more}.`;
 }
 
 export function baseName(path: string): string {
@@ -37,118 +40,104 @@ export function baseName(path: string): string {
   return idx >= 0 ? trimmed.slice(idx + 1) : trimmed;
 }
 
+// Hands uploads and downloads to the shared transfer queue, so they keep
+// going when this panel is closed or switched away from.
 export function useFileTransfers(options: FileTransfersOptions) {
   const { routes, feedback } = options;
+  const store = useTransferStore();
   const uploadConfig = computed(() => routes.config.value?.upload);
   const multipleUpload = computed(() => uploadConfig.value?.multiple ?? true);
   const uploadFieldName = computed(
     () => uploadConfig.value?.fieldName ?? "files",
   );
   const maxUploadBytes = computed(() => uploadConfig.value?.maxBytes);
-  const progress = ref<UploadProgress | null>(null);
-  const label = ref("");
+  const canUploadFolders = computed(
+    () => routes.canUpload.value && routes.canMkdir.value,
+  );
   const warning = ref("");
-  // A refused upload that would replace existing files, waiting for consent.
-  const conflict = ref<{ files: File[]; message: string } | null>(null);
 
-  let controller: AbortController | null = null;
-  onScopeDispose(() => controller?.abort());
-
-  function validFiles(files: File[]): File[] | null {
-    const maxBytes = maxUploadBytes.value ?? 0;
-    if (maxBytes <= 0) return files;
-    const oversized = files.filter((file) => file.size > maxBytes);
-    if (oversized.length) {
-      warning.value = uploadSizeWarning(oversized, maxBytes);
-      return null;
-    }
-    const total = files.reduce((sum, file) => sum + file.size, 0);
-    if (total > maxBytes) {
-      warning.value = `These ${files.length} files add up to ${formatBytes(total)}; one upload can carry at most ${formatBytes(maxBytes)}. Upload them in smaller batches.`;
-      return null;
-    }
-    return files;
+  function uploadTarget(): UploadTarget | null {
+    const routeId = routes.upload.value;
+    if (!routeId || !routes.canUpload.value) return null;
+    return {
+      connectionId: options.connectionId(),
+      routeId,
+      ctx: routes.ctx.value,
+      baseParams: routes.baseParams(),
+      pathParam: routes.pathParam.value,
+      fieldName: uploadFieldName.value,
+      maxBytes: maxUploadBytes.value,
+      mkdirRouteId: routes.canMkdir.value ? routes.mkdir.value : undefined,
+    };
   }
 
-  async function upload(files: File[], overwrite = false): Promise<void> {
-    const routeId = routes.upload.value;
-    if (!routeId || files.length === 0) return;
-    if (controller) {
+  // Files over the size limit are refused up front, named in one warning;
+  // the rest still go.
+  function upload(files: File[]): void {
+    const target = uploadTarget();
+    if (!target || files.length === 0) return;
+    const max = maxUploadBytes.value ?? 0;
+    const tooLarge = max > 0 ? files.filter((f) => f.size > max) : [];
+    warning.value = tooLarge.length ? sizeWarning(tooLarge, max) : "";
+    const accepted = files.filter((f) => !tooLarge.includes(f));
+    if (accepted.length) store.upload(target, options.cwd(), accepted);
+  }
+
+  function uploadTree(tree: PickedFolderTree): void {
+    const target = uploadTarget();
+    if (!target) return;
+    if (!canUploadFolders.value) {
       warning.value =
-        "An upload is already running. Wait for it to finish or cancel it first.";
+        "This browser cannot create folders, so it cannot upload one.";
       return;
     }
-    const accepted = validFiles(files);
-    if (!accepted) return;
+    if (!tree.files.length && !tree.dirs.length) return;
     warning.value = "";
-    const total = accepted.reduce((sum, file) => sum + file.size, 0);
-    label.value =
-      accepted.length === 1
-        ? (accepted[0]?.name ?? "file")
-        : `${accepted.length} files (${formatBytes(total)})`;
-    progress.value = {
-      loaded: 0,
-      total,
-      percent: 0,
-      indeterminate: total <= 0,
-    };
-    const current = new AbortController();
-    controller = current;
+    store.uploadTree(target, options.cwd(), tree);
+  }
+
+  function uploadPickedFolder(files: File[]): void {
     try {
-      await feedback.run(
-        "upload",
-        () =>
-          uploadFiles(
-            options.connectionId(),
-            routeId,
-            routes.ctx.value,
-            accepted,
-            overwrite
-              ? { ...routes.params(options.cwd()), overwrite: "1" }
-              : routes.params(options.cwd()),
-            uploadFieldName.value,
-            {
-              signal: current.signal,
-              onProgress: (next) => {
-                progress.value = next;
-              },
-            },
-          ),
-        {
-          success:
-            accepted.length === 1
-              ? "Uploaded 1 file."
-              : `Uploaded ${accepted.length} files.`,
-          after: options.afterUpload,
-          quiet: (e) => {
-            if (e instanceof ApiError && e.status === 409 && !overwrite) {
-              conflict.value = {
-                files: accepted,
-                message: describeFileError(e),
-              };
-              return true;
-            }
-            return e instanceof UploadCancelledError;
-          },
-        },
-      );
-    } finally {
-      if (controller === current) controller = null;
-      progress.value = null;
-      label.value = "";
+      uploadTree(fromPicked(files));
+    } catch (e) {
+      warning.value = (e as Error).message;
     }
   }
 
-  function replaceExisting(): Promise<void> {
-    const pending = conflict.value;
-    conflict.value = null;
-    return pending ? upload(pending.files, true) : Promise.resolve();
+  // A drop that carries a folder is walked for its contents; plain files go
+  // up as they are.
+  async function uploadDrop(
+    event: DragEvent,
+    files: File[] | null,
+  ): Promise<void> {
+    const entries = dropEntries(event);
+    if (!hasFolder(entries)) {
+      if (files?.length) upload(files);
+      return;
+    }
+    try {
+      uploadTree(await readDropped(entries));
+    } catch (e) {
+      warning.value = (e as Error).message;
+    }
   }
 
-  function cancelUpload(): void {
-    if (!controller) return;
-    controller.abort();
-    feedback.notifyInfo("Upload cancelled. Nothing was written.");
+  function downloadTarget(): TransferTarget | null {
+    const routeId = routes.download.value;
+    if (!routeId) return null;
+    return {
+      connectionId: options.connectionId(),
+      routeId,
+      ctx: routes.ctx.value,
+      baseParams: routes.baseParams(),
+      pathParam: routes.pathParam.value,
+    };
+  }
+
+  function download(entry: FileEntry): void {
+    const target = downloadTarget();
+    if (!target || entry.isDir) return;
+    store.download(target, entry.path, entry.name, entry.size ?? 0);
   }
 
   async function downloadArchive(paths: string[]): Promise<void> {
@@ -172,17 +161,23 @@ export function useFileTransfers(options: FileTransfersOptions) {
     );
   }
 
+  const uploadTitle = computed(() =>
+    maxUploadBytes.value
+      ? `Upload files (up to ${formatBytes(maxUploadBytes.value)} each)`
+      : "Upload files",
+  );
+
   return {
     multipleUpload,
     uploadFieldName,
     maxUploadBytes,
-    progress,
-    label,
+    canUploadFolders,
+    uploadTitle,
     warning,
-    conflict,
     upload,
-    replaceExisting,
-    cancelUpload,
+    uploadPickedFolder,
+    uploadDrop,
+    download,
     downloadArchive,
   };
 }

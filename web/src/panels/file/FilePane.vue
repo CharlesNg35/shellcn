@@ -19,6 +19,7 @@ withDefaults(
     saving?: boolean;
     dirty?: boolean;
     downloadHref?: string;
+    closable?: boolean;
   }>(),
   {
     streamSrc: "",
@@ -28,11 +29,17 @@ withDefaults(
     saving: false,
     dirty: false,
     downloadHref: "",
+    closable: false,
   },
 );
 
 const editContent = defineModel<string>("editContent", { default: "" });
-const emit = defineEmits<{ save: []; retry: [] }>();
+const emit = defineEmits<{
+  save: [];
+  retry: [];
+  download: [];
+  close: [];
+}>();
 </script>
 
 <template>
@@ -65,13 +72,12 @@ const emit = defineEmits<{ save: []; retry: [] }>();
       <span v-if="dirty" class="shrink-0 text-xs text-amber-500">Unsaved</span>
       <Button
         v-if="downloadHref"
-        as="a"
+        type="button"
         severity="secondary"
         size="small"
         class="shrink-0"
-        :href="downloadHref"
-        :download="selected.name"
         title="Download file"
+        @click="emit('download')"
       >
         <AppIcon :icon="{ type: 'lucide', value: 'download' }" :size="14" />
         <span class="@max-md:hidden">Download</span>
@@ -86,6 +92,21 @@ const emit = defineEmits<{ save: []; retry: [] }>();
         :disabled="!dirty || mutating"
         @click="emit('save')"
       />
+      <Button
+        v-if="closable"
+        type="button"
+        text
+        severity="secondary"
+        size="small"
+        class="shrink-0"
+        title="Close preview"
+        aria-label="Close preview"
+        @click="emit('close')"
+      >
+        <template #icon>
+          <AppIcon :icon="{ type: 'lucide', value: 'x' }" :size="15" />
+        </template>
+      </Button>
     </header>
 
     <div class="min-h-0 flex-1">

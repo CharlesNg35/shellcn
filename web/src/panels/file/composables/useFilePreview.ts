@@ -27,8 +27,7 @@ export function useFilePreview(options: FilePreviewOptions) {
 
   const canEdit = computed(
     () =>
-      routes.writable.value &&
-      Boolean(routes.write.value) &&
+      routes.canWrite.value &&
       content.value?.encoding === "utf8" &&
       !content.value.truncated &&
       Boolean(selected.value) &&

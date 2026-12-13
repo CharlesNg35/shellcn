@@ -254,13 +254,21 @@ export function formatDate(iso?: string): string {
   });
 }
 
-export type FileSortKey = "name" | "size" | "modified";
+export type FileSortKey = "name" | "size" | "modified" | "mode" | "owner";
 
 // Natural order, as file managers show it: file2 before file10, case folded.
 const nameCollator = new Intl.Collator(undefined, {
   numeric: true,
   sensitivity: "base",
 });
+
+export function compareNames(a: string, b: string): number {
+  return nameCollator.compare(a, b);
+}
+
+function permissionBits(mode?: string): string {
+  return mode?.slice(-9) ?? "";
+}
 
 // Sorts entries with directories grouped first (always), then by the chosen key
 // and direction; ties fall back to name so ordering is stable.
@@ -275,6 +283,10 @@ export function sortEntries(
     let cmp: number;
     if (key === "size") cmp = (a.size ?? 0) - (b.size ?? 0);
     else if (key === "modified") cmp = dateMs(a.modTime) - dateMs(b.modTime);
+    else if (key === "mode")
+      cmp = permissionBits(a.mode).localeCompare(permissionBits(b.mode));
+    else if (key === "owner")
+      cmp = nameCollator.compare(ownerLabel(a), ownerLabel(b));
     else cmp = nameCollator.compare(a.name, b.name);
     if (cmp === 0) cmp = nameCollator.compare(a.name, b.name);
     return cmp * sign;
@@ -282,6 +294,17 @@ export function sortEntries(
 }
 
 export { formatBytes } from "@/lib/format";
+
+export function ownerLabel(entry: FileEntry): string {
+  if (!entry.owner) return "";
+  return entry.group && entry.group !== entry.owner
+    ? `${entry.owner}:${entry.group}`
+    : entry.owner;
+}
+
+export function isHidden(entry: FileEntry): boolean {
+  return entry.name.startsWith(".");
+}
 
 // octalMode turns a permission string (ls style "drwxr-x---" or Go's FileMode
 // form) into a 4-digit octal mode, or null when it can't be read.

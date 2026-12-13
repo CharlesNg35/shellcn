@@ -6,7 +6,14 @@ import AppIcon from "@/components/AppIcon.vue";
 import SkeletonList from "@/components/SkeletonList.vue";
 import PanelError from "../shared/PanelError.vue";
 import type { FileEntry } from "@/types/projection";
-import { formatBytes, formatDate, iconFor } from "./fileTypes";
+import {
+  formatBytes,
+  formatDate,
+  iconFor,
+  ownerLabel,
+  type FileSortKey,
+} from "./fileTypes";
+import FileListHeader from "./FileListHeader.vue";
 import FileEmptyState from "./FileEmptyState.vue";
 import { useListKeyboard } from "./composables/useListKeyboard";
 
@@ -26,6 +33,10 @@ const props = withDefaults(
     selectedPaths?: Set<string>;
     hasMore?: boolean;
     canUpload?: boolean;
+    sortKey?: FileSortKey;
+    sortDir?: "asc" | "desc";
+    allSelected?: boolean;
+    someSelected?: boolean;
   }>(),
   {
     selectedPath: undefined,
@@ -35,6 +46,10 @@ const props = withDefaults(
     selectedPaths: () => new Set<string>(),
     hasMore: false,
     canUpload: false,
+    sortKey: "name",
+    sortDir: "asc",
+    allSelected: false,
+    someSelected: false,
   },
 );
 const emit = defineEmits<{
@@ -48,7 +63,14 @@ const emit = defineEmits<{
   "select-all": [];
   rename: [entry: FileEntry];
   delete: [entry: FileEntry];
+  sort: [key: FileSortKey];
+  "toggle-all": [];
+  context: [event: MouseEvent, entry: FileEntry];
 }>();
+
+// Permission and owner columns appear only when the backend reports them.
+const showMode = computed(() => props.entries.some((e) => Boolean(e.mode)));
+const showOwner = computed(() => props.entries.some((e) => Boolean(e.owner)));
 
 const virtualized = computed(() => props.entries.length > VIRTUAL_THRESHOLD);
 
@@ -191,7 +213,7 @@ function onCheckClick(event: MouseEvent, index: number): void {
 </script>
 
 <template>
-  <div ref="root" class="h-full overflow-y-auto">
+  <div ref="root" class="@container flex h-full min-h-0 flex-col">
     <SkeletonList v-if="loading" />
     <PanelError
       v-else-if="error"
@@ -204,117 +226,142 @@ function onCheckClick(event: MouseEvent, index: number): void {
       :text="emptyText"
       :can-upload="canUpload"
     />
-    <VirtualScroller
-      v-else
-      ref="scroller"
-      :items="entries"
-      :item-size="ROW_HEIGHT"
-      :disabled="!virtualized"
-      scroll-height="100%"
-      class="h-full"
-      @scroll-index-change="onScrollIndexChange"
-    >
-      <template
-        #content="{ items: rows, styleClass, contentRef, contentStyle }"
-      >
-        <ul
-          :ref="contentRef"
-          :class="[
-            styleClass,
-            'divide-y divide-surface-100 dark:divide-surface-800/70',
-          ]"
-          :style="contentStyle"
-          aria-label="Files"
+    <template v-else>
+      <FileListHeader
+        :sort-key="sortKey"
+        :sort-dir="sortDir"
+        :selectable="selectable"
+        :all-selected="allSelected"
+        :some-selected="someSelected"
+        :show-mode="showMode"
+        :show-owner="showOwner"
+        @sort="emit('sort', $event)"
+        @toggle-all="emit('toggle-all')"
+      />
+      <div class="min-h-0 flex-1 overflow-y-auto">
+        <VirtualScroller
+          ref="scroller"
+          :items="entries"
+          :item-size="ROW_HEIGHT"
+          :disabled="!virtualized"
+          scroll-height="100%"
+          class="h-full"
+          @scroll-index-change="onScrollIndexChange"
         >
-          <li
-            v-for="entry in rows as FileEntry[]"
-            :key="entry.path"
-            class="group flex items-center transition-colors hover:bg-surface-100 dark:hover:bg-surface-800"
-            :class="
-              selectedPath === entry.path
-                ? 'bg-primary-50 dark:bg-primary-500/10'
-                : ''
-            "
-            :style="virtualized ? { height: `${ROW_HEIGHT}px` } : undefined"
+          <template
+            #content="{ items: rows, styleClass, contentRef, contentStyle }"
           >
-            <span
-              v-if="selectable"
-              data-check
-              class="flex shrink-0 items-center pl-3"
-              @click.capture="onCheckClick($event, rowIndex(entry))"
-              @click.stop
+            <ul
+              :ref="contentRef"
+              :class="[
+                styleClass,
+                'divide-y divide-surface-100 dark:divide-surface-800/70',
+              ]"
+              :style="contentStyle"
+              aria-label="Files"
             >
-              <Checkbox
-                :model-value="selectedPaths.has(entry.path)"
-                binary
-                :tabindex="-1"
-                :aria-label="`Select ${entry.name}`"
-                @update:model-value="emit('toggle', entry)"
-              />
-            </span>
-            <button
-              type="button"
-              :data-row="rowIndex(entry)"
-              :tabindex="
-                rowIndex(entry) === tabStop(rows as FileEntry[]) ? 0 : -1
-              "
-              :aria-current="selectedPath === entry.path ? 'true' : undefined"
-              class="flex w-full min-w-0 items-center gap-2 px-3 py-2 text-left text-sm transition-colors focus-visible:ring-2 focus-visible:ring-primary-500/35 focus-visible:outline-none focus-visible:ring-inset"
-              :class="
-                selectedPath === entry.path
-                  ? 'text-primary-700 dark:text-primary-200'
-                  : ''
-              "
-              :aria-label="
-                entry.isDir ? `Open ${entry.name}` : `Select ${entry.name}`
-              "
-              :title="entry.path"
-              @click="entry.isDir ? emit('open', entry) : emit('select', entry)"
-              @dblclick="emit('open', entry)"
-              @focus="setActive(rowIndex(entry))"
-              @keydown="onKeydown($event, rowIndex(entry))"
-            >
-              <AppIcon
-                :icon="{
-                  type: 'lucide',
-                  value: iconFor(entry.name, entry.isDir),
-                }"
-                :size="16"
-                class="shrink-0"
+              <li
+                v-for="entry in rows as FileEntry[]"
+                :key="entry.path"
+                class="group flex items-center transition-colors hover:bg-surface-100 dark:hover:bg-surface-800"
                 :class="
-                  entry.isDir
-                    ? 'text-amber-500 dark:text-amber-400'
-                    : 'text-surface-400 group-hover:text-surface-600 dark:group-hover:text-surface-300'
+                  selectedPath === entry.path
+                    ? 'bg-primary-50 dark:bg-primary-500/10'
+                    : ''
                 "
-              />
-              <span
-                class="min-w-0 flex-1 truncate text-surface-700 dark:text-surface-200"
-                :title="entry.name"
+                :style="virtualized ? { height: `${ROW_HEIGHT}px` } : undefined"
+                @contextmenu.prevent="emit('context', $event, entry)"
               >
-                {{ entry.name }}
-              </span>
-              <span
-                v-if="entry.modTime"
-                class="shrink-0 text-xs whitespace-nowrap text-surface-400 tabular-nums"
-              >
-                {{ formatDate(entry.modTime) }}
-              </span>
-              <span
-                v-if="!entry.isDir"
-                class="shrink-0 text-xs whitespace-nowrap text-surface-400 tabular-nums"
-              >
-                {{ formatBytes(entry.size) }}
-              </span>
-              <AppIcon
-                v-else
-                :icon="{ type: 'lucide', value: 'chevron-right' }"
-                :size="15"
-                class="shrink-0 text-surface-300 transition-colors group-hover:text-surface-500 dark:text-surface-600 dark:group-hover:text-surface-300"
-              />
-            </button>
-          </li>
-        </ul>
-      </template>
-    </VirtualScroller>
+                <span
+                  v-if="selectable"
+                  data-check
+                  class="flex shrink-0 items-center pl-3"
+                  @click.capture="onCheckClick($event, rowIndex(entry))"
+                  @click.stop
+                >
+                  <Checkbox
+                    :model-value="selectedPaths.has(entry.path)"
+                    binary
+                    :tabindex="-1"
+                    :aria-label="`Select ${entry.name}`"
+                    @update:model-value="emit('toggle', entry)"
+                  />
+                </span>
+                <button
+                  type="button"
+                  :data-row="rowIndex(entry)"
+                  :tabindex="
+                    rowIndex(entry) === tabStop(rows as FileEntry[]) ? 0 : -1
+                  "
+                  :aria-current="
+                    selectedPath === entry.path ? 'true' : undefined
+                  "
+                  class="flex w-full min-w-0 items-center gap-2 px-3 py-2 text-left text-sm transition-colors focus-visible:ring-2 focus-visible:ring-primary-500/35 focus-visible:outline-none focus-visible:ring-inset"
+                  :class="
+                    selectedPath === entry.path
+                      ? 'text-primary-700 dark:text-primary-200'
+                      : ''
+                  "
+                  :aria-label="
+                    entry.isDir ? `Open ${entry.name}` : `Select ${entry.name}`
+                  "
+                  :title="entry.path"
+                  @click="
+                    entry.isDir ? emit('open', entry) : emit('select', entry)
+                  "
+                  @dblclick="emit('open', entry)"
+                  @focus="setActive(rowIndex(entry))"
+                  @keydown="onKeydown($event, rowIndex(entry))"
+                >
+                  <AppIcon
+                    :icon="{
+                      type: 'lucide',
+                      value: iconFor(entry.name, entry.isDir),
+                    }"
+                    :size="16"
+                    class="shrink-0"
+                    :class="
+                      entry.isDir
+                        ? 'text-amber-500 dark:text-amber-400'
+                        : 'text-surface-400 group-hover:text-surface-600 dark:group-hover:text-surface-300'
+                    "
+                  />
+                  <span
+                    class="min-w-0 flex-1 truncate text-surface-700 dark:text-surface-200"
+                    :class="entry.name.startsWith('.') ? 'opacity-70' : ''"
+                    :title="entry.name"
+                  >
+                    {{ entry.name }}
+                  </span>
+                  <span
+                    v-if="showMode"
+                    class="w-24 shrink-0 truncate font-mono text-xs text-surface-400 @max-2xl:hidden"
+                  >
+                    {{ entry.mode ?? "" }}
+                  </span>
+                  <span
+                    v-if="showOwner"
+                    class="w-28 shrink-0 truncate text-xs text-surface-400 @max-2xl:hidden"
+                    :title="ownerLabel(entry)"
+                  >
+                    {{ ownerLabel(entry) }}
+                  </span>
+                  <span
+                    class="w-32 shrink-0 text-right text-xs whitespace-nowrap text-surface-400 tabular-nums @max-sm:hidden"
+                  >
+                    {{ entry.modTime ? formatDate(entry.modTime) : "" }}
+                  </span>
+                  <span
+                    class="w-16 shrink-0 text-right text-xs whitespace-nowrap text-surface-400 tabular-nums"
+                  >
+                    {{ entry.isDir ? "" : formatBytes(entry.size) }}
+                  </span>
+                </button>
+              </li>
+            </ul>
+          </template>
+        </VirtualScroller>
+      </div>
+    </template>
   </div>
 </template>

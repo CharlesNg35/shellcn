@@ -8,13 +8,10 @@ import InputIcon from "primevue/inputicon";
 import InputText from "primevue/inputtext";
 import Menu from "primevue/menu";
 import type { MenuItem } from "primevue/menuitem";
-import ProgressBar from "primevue/progressbar";
 import Select from "primevue/select";
 import SelectButton from "primevue/selectbutton";
 import AppIcon from "@/components/AppIcon.vue";
-import type { UploadProgress } from "@/api/dataSource";
 import type { FileSortKey } from "./fileTypes";
-import { formatBytes } from "./fileTypes";
 import {
   searchFieldClass,
   searchIconLeftClass,
@@ -26,6 +23,51 @@ import { cn } from "@/utils/cn";
 const filter = defineModel<string>("filter", { default: "" });
 const sortKey = defineModel<FileSortKey>("sortKey", { default: "name" });
 const sortDir = defineModel<"asc" | "desc">("sortDir", { default: "asc" });
+const showHidden = defineModel<boolean>("showHidden", { default: false });
+
+const props = withDefaults(
+  defineProps<{
+    viewMode: "split" | "grid";
+    canUpload: boolean;
+    canUploadFolder?: boolean;
+    canMkdir: boolean;
+    canRename: boolean;
+    canDelete: boolean;
+    canShowRename: boolean;
+    canShowDelete: boolean;
+    canDownload?: boolean;
+    canSearch?: boolean;
+    multipleUpload: boolean;
+    uploadTitle?: string;
+    uploadFieldName: string;
+    mutating: boolean;
+    loading: boolean;
+    statusLabel?: string;
+    hiddenCount?: number;
+    blockedReason?: string;
+  }>(),
+  {
+    canUploadFolder: false,
+    canDownload: false,
+    canSearch: false,
+    uploadTitle: "Upload files",
+    statusLabel: "",
+    hiddenCount: 0,
+    blockedReason: "",
+  },
+);
+
+const emit = defineEmits<{
+  "update:viewMode": [mode: "split" | "grid"];
+  upload: [event: FileUploadUploaderEvent];
+  "upload-folder": [];
+  mkdir: [];
+  rename: [];
+  delete: [];
+  download: [];
+  refresh: [];
+  search: [term: string];
+}>();
 
 const sortOptions = [
   { label: "Name", value: "name" },
@@ -39,8 +81,12 @@ function toggleSortDir(): void {
   sortDir.value = sortDir.value === "asc" ? "desc" : "asc";
 }
 
-// Narrow panels fold sorting and refresh into one menu instead of wrapping
-// the toolbar onto a second row.
+const hiddenLabel = computed(() =>
+  showHidden.value ? "Hide hidden files" : "Show hidden files",
+);
+
+// Narrow panels fold sorting, hidden files and refresh into one menu instead
+// of wrapping the toolbar onto a second row.
 const moreMenu = ref<InstanceType<typeof Menu> | null>(null);
 const moreItems = computed<MenuItem[]>(() => [
   {
@@ -68,41 +114,17 @@ const moreItems = computed<MenuItem[]>(() => [
   },
   { separator: true },
   {
+    label: "Show hidden files",
+    icon: showHidden.value ? "check" : "",
+    command: () => (showHidden.value = !showHidden.value),
+  },
+  {
     label: "Refresh",
     icon: "refresh-cw",
     disabled: props.loading || props.mutating,
     command: () => emit("refresh"),
   },
 ]);
-
-const props = defineProps<{
-  viewMode: "split" | "grid";
-  canUpload: boolean;
-  canMkdir: boolean;
-  canRename: boolean;
-  canDelete: boolean;
-  canShowRename: boolean;
-  canShowDelete: boolean;
-  downloadHref: string;
-  downloadName?: string;
-  multipleUpload: boolean;
-  maxUploadBytes?: number;
-  uploadFieldName: string;
-  mutating: boolean;
-  loading: boolean;
-  statusLabel?: string;
-  uploadProgress?: UploadProgress | null;
-}>();
-
-const emit = defineEmits<{
-  "update:viewMode": [mode: "split" | "grid"];
-  upload: [event: FileUploadUploaderEvent];
-  mkdir: [];
-  rename: [];
-  delete: [];
-  refresh: [];
-  "cancel-upload": [];
-}>();
 
 const mode = computed({
   get: () => props.viewMode,
@@ -117,26 +139,12 @@ const viewOptions = [
 // The selected-item action group (and its divider) only appears when at least
 // one of those actions is available for the current selection.
 const hasContextActions = computed(
-  () =>
-    props.canShowRename || props.canShowDelete || Boolean(props.downloadHref),
+  () => props.canShowRename || props.canShowDelete || props.canDownload,
 );
 
-const statusText = computed(() => {
-  if (!props.uploadProgress) return props.statusLabel ?? "";
-  if (props.uploadProgress.processing)
-    return `${props.statusLabel ?? "Uploading"} · finishing on the server…`;
-  if (props.uploadProgress.indeterminate)
-    return props.statusLabel ?? "Uploading";
-  return `${props.statusLabel ?? "Uploading"} · ${formatBytes(
-    props.uploadProgress.loaded,
-  )} / ${formatBytes(props.uploadProgress.total)}`;
-});
-
-const uploadTitle = computed(() =>
-  props.maxUploadBytes
-    ? `Upload files (up to ${formatBytes(props.maxUploadBytes)} per upload)`
-    : "Upload files",
-);
+function onFilterEnter(): void {
+  if (props.canSearch && filter.value.trim()) emit("search", filter.value);
+}
 </script>
 
 <template>
@@ -154,13 +162,25 @@ const uploadTitle = computed(() =>
         auto
         choose-label="Upload"
         :title="uploadTitle"
-        :disabled="mutating"
         @uploader="emit('upload', $event)"
       >
         <template #chooseicon>
           <AppIcon :icon="{ type: 'lucide', value: 'upload' }" :size="14" />
         </template>
       </FileUpload>
+      <Button
+        v-if="canUploadFolder"
+        type="button"
+        severity="secondary"
+        size="small"
+        title="Upload a folder with everything inside it"
+        aria-label="Upload folder"
+        @click="emit('upload-folder')"
+      >
+        <template #icon>
+          <AppIcon :icon="{ type: 'lucide', value: 'folder-up' }" :size="15" />
+        </template>
+      </Button>
       <Button
         v-if="canMkdir"
         type="button"
@@ -178,6 +198,19 @@ const uploadTitle = computed(() =>
           />
         </template>
       </Button>
+      <span
+        v-if="blockedReason"
+        class="inline-flex min-w-0 items-center gap-1 text-xs text-surface-500 dark:text-surface-400"
+        role="note"
+        :title="blockedReason"
+      >
+        <AppIcon
+          :icon="{ type: 'lucide', value: 'lock' }"
+          :size="13"
+          class="shrink-0"
+        />
+        <span class="truncate @max-xl:sr-only">Read-only</span>
+      </span>
 
       <span
         v-if="hasContextActions"
@@ -199,14 +232,13 @@ const uploadTitle = computed(() =>
         </template>
       </Button>
       <Button
-        v-if="downloadHref"
-        as="a"
+        v-if="canDownload"
+        type="button"
         severity="secondary"
         size="small"
-        :href="downloadHref"
-        :download="downloadName"
         title="Download selected file"
         aria-label="Download selected file"
+        @click="emit('download')"
       >
         <template #icon>
           <AppIcon :icon="{ type: 'lucide', value: 'download' }" :size="15" />
@@ -236,9 +268,13 @@ const uploadTitle = computed(() =>
           <InputText
             v-model="filter"
             type="search"
-            placeholder="Filter files…"
+            :placeholder="
+              canSearch ? 'Filter, Enter for subfolders…' : 'Filter files…'
+            "
             aria-label="Filter files"
+            :aria-keyshortcuts="canSearch ? 'Enter' : undefined"
             :class="searchClass"
+            @keydown.enter.prevent="onFilterEnter"
           />
           <Button
             v-if="filter"
@@ -257,8 +293,28 @@ const uploadTitle = computed(() =>
             <AppIcon :icon="{ type: 'lucide', value: 'x' }" :size="14" />
           </Button>
         </IconField>
+        <Button
+          v-if="canSearch"
+          type="button"
+          severity="secondary"
+          size="small"
+          :disabled="!filter.trim()"
+          title="Search this folder and its subfolders"
+          aria-label="Search subfolders"
+          @click="emit('search', filter)"
+        >
+          <template #icon>
+            <AppIcon
+              :icon="{ type: 'lucide', value: 'folder-search' }"
+              :size="15"
+            />
+          </template>
+        </Button>
 
-        <div class="flex items-center gap-1 @max-3xl:hidden">
+        <div
+          v-if="viewMode === 'grid'"
+          class="flex items-center gap-1 @max-3xl:hidden"
+        >
           <div class="w-32 @sm:w-40">
             <Select
               v-model="sortKey"
@@ -294,6 +350,28 @@ const uploadTitle = computed(() =>
           severity="secondary"
           size="small"
           class="@max-3xl:hidden"
+          :title="
+            hiddenCount && !showHidden
+              ? `${hiddenLabel} (${hiddenCount} here)`
+              : hiddenLabel
+          "
+          :aria-label="hiddenLabel"
+          :aria-pressed="showHidden"
+          @click="showHidden = !showHidden"
+        >
+          <template #icon>
+            <AppIcon
+              :icon="{ type: 'lucide', value: showHidden ? 'eye' : 'eye-off' }"
+              :size="15"
+            />
+          </template>
+        </Button>
+
+        <Button
+          type="button"
+          severity="secondary"
+          size="small"
+          class="@max-3xl:hidden"
           title="Refresh folder"
           aria-label="Refresh folder"
           :disabled="loading || mutating"
@@ -313,7 +391,7 @@ const uploadTitle = computed(() =>
           severity="secondary"
           size="small"
           class="@3xl:hidden"
-          title="Sort and refresh"
+          title="Sort, hidden files and refresh"
           aria-label="More file actions"
           aria-haspopup="true"
           @click="moreMenu?.toggle($event)"
@@ -358,30 +436,13 @@ const uploadTitle = computed(() =>
       </div>
     </div>
 
-    <div
-      v-if="statusText"
-      class="mt-2 flex min-w-0 flex-wrap items-center gap-3 text-xs text-surface-500 dark:text-surface-400"
+    <p
+      v-if="statusLabel"
+      class="mt-2 truncate text-xs text-surface-500 dark:text-surface-400"
       role="status"
       aria-live="polite"
     >
-      <span class="min-w-0 flex-1 truncate">{{ statusText }}</span>
-      <ProgressBar
-        v-if="uploadProgress"
-        class="h-1.5 min-w-0 flex-[1_1_8rem]"
-        :mode="uploadProgress.indeterminate ? 'indeterminate' : 'determinate'"
-        :value="uploadProgress.percent"
-        :show-value="false"
-        aria-label="Upload progress"
-      />
-      <Button
-        v-if="uploadProgress && !uploadProgress.processing"
-        type="button"
-        size="small"
-        text
-        severity="secondary"
-        label="Cancel upload"
-        @click="emit('cancel-upload')"
-      />
-    </div>
+      {{ statusLabel }}
+    </p>
   </div>
 </template>
