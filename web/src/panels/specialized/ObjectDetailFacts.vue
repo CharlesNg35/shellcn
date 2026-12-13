@@ -2,7 +2,9 @@
 import Button from "primevue/button";
 import AppIcon from "@/components/AppIcon.vue";
 import type { ObjectDetailField, Row } from "@/types/projection";
+import { opsStaleValue } from "@/primevue/preset";
 import EmptyValue from "../shared/EmptyValue.vue";
+import StaleCaption from "../shared/StaleCaption.vue";
 import { isEmptyValue } from "../shared/severity";
 import { formatFieldValue, humanize, valueFor } from "./objectDetailFormat";
 
@@ -12,6 +14,8 @@ const props = defineProps<{
   fields: ObjectDetailField[];
   record: Row;
   copiedKey?: string | null;
+  stale?: boolean;
+  staleCaption?: string;
 }>();
 const emit = defineEmits<{ copy: [field: ObjectDetailField] }>();
 
@@ -29,6 +33,7 @@ function text(field: ObjectDetailField): string | null {
   <dl
     class="flex flex-wrap items-start gap-x-8 gap-y-3"
     data-test="object-detail-facts"
+    :data-stale="stale || undefined"
   >
     <div
       v-for="field in fields"
@@ -42,9 +47,11 @@ function text(field: ObjectDetailField): string | null {
       <dd
         class="m-0 flex min-w-0 items-center gap-1 text-sm font-medium text-surface-900 dark:text-surface-100"
       >
-        <span v-if="text(field) !== null" class="truncate">{{
-          text(field)
-        }}</span>
+        <span
+          v-if="text(field) !== null"
+          :class="['truncate', stale && opsStaleValue]"
+          >{{ text(field) }}</span
+        >
         <EmptyValue v-else />
         <Button
           v-if="field.copy && text(field) !== null"
@@ -66,6 +73,9 @@ function text(field: ObjectDetailField): string | null {
           />
         </Button>
       </dd>
+    </div>
+    <div v-if="stale" class="flex min-w-0 flex-col justify-end self-stretch">
+      <StaleCaption :caption="staleCaption" />
     </div>
   </dl>
 </template>

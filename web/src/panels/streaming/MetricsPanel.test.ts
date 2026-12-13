@@ -225,6 +225,10 @@ describe("MetricsPanel", () => {
 
     vi.setSystemTime(new Date("2026-12-13T10:02:00Z"));
     conns.connections = [summary(ConnectionStatus.Offline)];
+    vm.onFrame(
+      `{"ts":${Date.now()},"metricsAvailable":false,"message":"The agent for this connection is offline"}`,
+    );
+    await nextAnimationFrame();
     await flushPromises();
     expect(w.find("[data-stale]").exists()).toBe(true);
     expect(w.get('[data-test="stale-caption"]').text()).toBe(

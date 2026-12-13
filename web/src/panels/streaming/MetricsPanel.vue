@@ -178,6 +178,11 @@ function onFrame(raw: string, meta?: StreamFrame): void {
 }
 
 const latestRow = computed<Row>(() => ({ ...latest.value }));
+// An unavailable source hides current-value cells, unless its agent is offline:
+// then the last values stay, marked stale, so the overview still says something.
+const showCurrent = computed(
+  () => receivedSample.value && (!availabilityMessage.value || stale.value),
+);
 const windowStart = computed(() => span.value.from);
 const collectedText = computed(() => {
   const first = chartData.value.x[0] ?? windowEnd.value;
@@ -260,7 +265,7 @@ defineExpose({ onFrame });
         />
       </div>
       <div
-        v-if="visibleGauges.length && !availabilityMessage && receivedSample"
+        v-if="visibleGauges.length && showCurrent"
         class="grid grid-cols-[repeat(auto-fit,minmax(10rem,1fr))] gap-3"
       >
         <GaugeChart
@@ -279,7 +284,7 @@ defineExpose({ onFrame });
         />
       </div>
       <UsageRows
-        v-if="usage.length && !availabilityMessage && receivedSample"
+        v-if="usage.length && showCurrent"
         :fields="usage"
         :values="latestRow"
         :stale="stale"
@@ -319,6 +324,8 @@ defineExpose({ onFrame });
             :to="windowEnd"
             :sync-key="syncKey"
             :hide-title="shared && groups.length === 1"
+            :stale="stale"
+            :stale-caption="staleCaption"
           />
         </div>
       </section>

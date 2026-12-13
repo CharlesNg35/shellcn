@@ -287,6 +287,8 @@ onUnmounted(clearCopiedTimer);
               :fields="section.fields ?? []"
               :record="record()"
               :copied-key="copiedKey"
+              :stale="staleness.stale.value"
+              :stale-caption="staleness.caption.value"
               @copy="copy"
             />
             <component
