@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from "vue";
+import { nextTick, ref, watch } from "vue";
 import Button from "primevue/button";
 import AppIcon from "../AppIcon.vue";
 import PlayerBar from "./PlayerBar.vue";
@@ -12,6 +12,7 @@ const props = defineProps<{
 const failed = ref(false);
 const attempt = ref(0);
 const video = ref<HTMLVideoElement | null>(null);
+const retryButton = ref<{ $el: HTMLElement } | null>(null);
 const rate = ref(1);
 
 watch(rate, (value) => {
@@ -24,9 +25,17 @@ watch(
   },
 );
 
+// Removing the video or the Retry button would drop focus to the page behind
+// the modal, so it moves to whichever replaces it.
+function fail(): void {
+  failed.value = true;
+  void nextTick(() => retryButton.value?.$el.focus());
+}
+
 function retry(): void {
   failed.value = false;
   attempt.value += 1;
+  void nextTick(() => video.value?.focus());
 }
 
 function loaded(): void {
@@ -45,7 +54,13 @@ function loaded(): void {
         class="flex flex-col items-center gap-3 px-6 py-10 text-center text-sm text-surface-200"
       >
         <p>This recording could not be loaded.</p>
-        <Button size="small" severity="secondary" @click="retry">
+        <Button
+          ref="retryButton"
+          autofocus
+          size="small"
+          severity="secondary"
+          @click="retry"
+        >
           <AppIcon :icon="{ type: 'lucide', value: 'refresh-cw' }" :size="14" />
           Retry
         </Button>
@@ -56,16 +71,18 @@ function loaded(): void {
         ref="video"
         :src="src"
         controls
+        autofocus
         preload="metadata"
         class="h-auto w-full"
         @loadedmetadata="loaded"
-        @error="failed = true"
+        @error="fail"
       >
         Your browser cannot play this recording.
       </video>
     </div>
     <PlayerBar
       v-model:rate="rate"
+      :disabled="failed"
       :download-href="downloadSrc"
       :download-name="downloadName"
     />

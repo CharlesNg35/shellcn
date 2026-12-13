@@ -5,7 +5,11 @@ import SelectButton from "primevue/selectbutton";
 import { segmentTextOption } from "@/primevue/preset";
 import AppIcon from "../AppIcon.vue";
 
-defineProps<{ downloadHref: string; downloadName: string }>();
+defineProps<{
+  downloadHref: string;
+  downloadName: string;
+  disabled?: boolean;
+}>();
 const rate = defineModel<number>("rate", { required: true });
 
 const labelId = useId();
@@ -27,14 +31,28 @@ const rates = [0.5, 1, 1.25, 1.5, 2].map((value) => ({
         option-label="label"
         option-value="value"
         :allow-empty="false"
+        :disabled="disabled"
         size="small"
         :aria-labelledby="labelId"
-        :pt="{ pcToggleButton: { root: { class: segmentTextOption() } } }"
+        :pt="{
+          pcToggleButton: {
+            root: {
+              class: segmentTextOption(
+                'disabled:pointer-events-none disabled:opacity-50',
+              ),
+            },
+          },
+        }"
       >
         <template #option="{ option }">{{ option.label }}</template>
       </SelectButton>
     </div>
+    <Button v-if="disabled" size="small" severity="secondary" text disabled>
+      <AppIcon :icon="{ type: 'lucide', value: 'download' }" :size="15" />
+      Download
+    </Button>
     <Button
+      v-else
       as="a"
       size="small"
       severity="secondary"

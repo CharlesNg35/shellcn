@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import Button from "primevue/button";
 import AppIcon from "../AppIcon.vue";
 import SkeletonList from "../SkeletonList.vue";
@@ -21,6 +21,7 @@ interface AsciinemaPlayer {
 }
 
 const container = ref<HTMLElement | null>(null);
+const retryButton = ref<{ $el: HTMLElement } | null>(null);
 const loading = ref(true);
 const failed = ref(false);
 const rate = ref(1);
@@ -37,9 +38,20 @@ function dispose(): void {
   playing = false;
 }
 
+// A failure moves focus to Retry, or it would fall to the page behind the
+// modal when the player is removed.
+function fail(): void {
+  failed.value = true;
+  void nextTick(() => retryButton.value?.$el.focus());
+}
+
 // The player takes its speed only when created, so a new speed recreates it
-// at the same position.
-async function mount(startAt = 0, autoPlay = false): Promise<void> {
+// at the same position, leaving focus on the speed control that changed it.
+async function mount(
+  startAt = 0,
+  autoPlay = false,
+  takeFocus = true,
+): Promise<void> {
   dispose();
   if (!container.value) return;
   loading.value = true;
@@ -61,14 +73,18 @@ async function mount(startAt = 0, autoPlay = false): Promise<void> {
     }) as AsciinemaPlayer;
     player = created;
     created.addEventListener("error", () => {
-      if (player === created) failed.value = true;
+      if (player === created) fail();
     });
     created.addEventListener("playing", () => (playing = true));
     created.addEventListener("pause", () => (playing = false));
     created.addEventListener("ended", () => (playing = false));
-    container.value.querySelector<HTMLElement>("[tabindex]")?.focus();
+    const target = container.value.querySelector<HTMLElement>("[tabindex]");
+    // The dialog focuses its [autofocus] element once it has opened, which
+    // would otherwise take focus from a player that was ready first.
+    target?.setAttribute("autofocus", "");
+    if (takeFocus) target?.focus();
   } catch {
-    failed.value = true;
+    fail();
   } finally {
     loading.value = false;
   }
@@ -80,7 +96,7 @@ function retry(): void {
 
 watch(rate, () => {
   const at = player?.getCurrentTime() ?? 0;
-  void mount(at, playing);
+  void mount(at, playing, false);
 });
 
 onMounted(() => void mount());
@@ -103,7 +119,13 @@ onBeforeUnmount(dispose);
         class="flex flex-col items-center gap-3 px-6 py-10 text-center text-sm text-surface-200"
       >
         <p>This recording could not be loaded.</p>
-        <Button size="small" severity="secondary" @click="retry">
+        <Button
+          ref="retryButton"
+          autofocus
+          size="small"
+          severity="secondary"
+          @click="retry"
+        >
           <AppIcon :icon="{ type: 'lucide', value: 'refresh-cw' }" :size="14" />
           Retry
         </Button>
@@ -112,6 +134,7 @@ onBeforeUnmount(dispose);
     </div>
     <PlayerBar
       v-model:rate="rate"
+      :disabled="failed"
       :download-href="downloadSrc"
       :download-name="downloadName"
     />

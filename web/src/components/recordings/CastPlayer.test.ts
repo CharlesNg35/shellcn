@@ -40,7 +40,10 @@ function mountPlayer() {
   return mount(CastPlayer, { props, global: { plugins: [PrimeVue] } });
 }
 
-beforeEach(() => create.mockClear());
+beforeEach(() => {
+  create.mockReset();
+  create.mockImplementation(() => fakePlayer());
+});
 
 describe("CastPlayer", () => {
   it("shows a skeleton while the player bundle is loading", async () => {
@@ -90,6 +93,48 @@ describe("CastPlayer", () => {
       startAt: 12.5,
       autoPlay: true,
     });
+  });
+
+  it("moves focus to Retry on failure and disables speed and download", async () => {
+    const broken = fakePlayer();
+    create.mockReturnValueOnce(broken);
+    const wrapper = mount(CastPlayer, {
+      props,
+      attachTo: document.body,
+      global: { plugins: [PrimeVue] },
+    });
+    await flushPromises();
+    broken.emit("error");
+    await flushPromises();
+    const retry = wrapper.find('[role="alert"] button');
+    expect(document.activeElement).toBe(retry.element);
+    const twice = wrapper.findAll("button").find((b) => b.text() === "2x");
+    expect(twice!.attributes("disabled")).toBeDefined();
+    expect(wrapper.find("a[download]").exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it("focuses the player when it opens but not when the speed changes", async () => {
+    create.mockImplementation((_src, el) => {
+      const target = document.createElement("div");
+      target.tabIndex = -1;
+      (el as HTMLElement).appendChild(target);
+      return fakePlayer();
+    });
+    const wrapper = mount(CastPlayer, {
+      props,
+      attachTo: document.body,
+      global: { plugins: [PrimeVue] },
+    });
+    await flushPromises();
+    const target = wrapper.find("[autofocus]");
+    expect(document.activeElement).toBe(target.element);
+    const twice = wrapper.findAll("button").find((b) => b.text() === "2x");
+    (twice!.element as HTMLElement).focus();
+    await twice!.trigger("click");
+    await flushPromises();
+    expect(document.activeElement).toBe(twice!.element);
+    wrapper.unmount();
   });
 
   it("offers the recording for download", async () => {
