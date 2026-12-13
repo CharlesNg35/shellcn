@@ -669,14 +669,13 @@ func ContainerStatsConfig() plugin.MetricsConfig {
 			{Key: "memPct", Label: "Memory usage", Type: plugin.ColumnPercent, Usage: &plugin.UsageSpec{PercentKey: "memPct", UsedKey: "memUsed", TotalKey: "memLimit", UsedType: plugin.ColumnBytes, TotalType: plugin.ColumnBytes, WarnAt: plugin.Threshold(80), CriticalAt: plugin.Threshold(95)}},
 		},
 		Series: []plugin.MetricSeries{
-			{Key: "cpuPct", Label: "CPU", Unit: "%"},
-			{Key: "memUsed", Label: "Memory", Unit: "bytes"},
-			{Key: "netRxRate", Label: "Net in", Unit: "bytes/s"},
-			{Key: "netTxRate", Label: "Net out", Unit: "bytes/s"},
-			{Key: "blkReadRate", Label: "Block read", Unit: "bytes/s"},
-			{Key: "blkWriteRate", Label: "Block write", Unit: "bytes/s"},
+			{Key: "cpuPct", Label: "CPU", Unit: "%", Group: "CPU"},
+			{Key: "memUsed", Label: "Memory", Unit: "bytes", Group: "Memory"},
+			{Key: "netRxRate", Label: "In", Unit: "bytes/s", Group: "Network"},
+			{Key: "netTxRate", Label: "Out", Unit: "bytes/s", Group: "Network"},
+			{Key: "blkReadRate", Label: "Read", Unit: "bytes/s", Group: "Block I/O"},
+			{Key: "blkWriteRate", Label: "Write", Unit: "bytes/s", Group: "Block I/O"},
 		},
-		History: 60,
 	}
 }
 
@@ -1367,16 +1366,20 @@ func composeRowsFromContainers(items []container.Summary) []Row {
 		if !ok {
 			r = Row{
 				"name":        project,
-				"workingDir":  c.Labels["com.docker.compose.project.working_dir"],
-				"config":      c.Labels["com.docker.compose.project.config_files"],
+				"workingDir":  "",
+				"config":      "",
 				"containers":  0,
 				"running":     0,
 				"services":    0,
-				"status":      "Stopped",
+				"status":      ComposeStopped,
 				plugin.RowRef: plugin.ResourceIdentity{Kind: "compose", Name: project, UID: project},
 			}
 			projects[project] = r
 		}
+		// A member added outside Compose (docker run --label) carries only the
+		// project label, so take each project label from any member that has it.
+		r["workingDir"] = cmp.Or(r["workingDir"].(string), c.Labels[ComposeWorkingDirLabel])
+		r["config"] = cmp.Or(r["config"].(string), c.Labels[ComposeConfigFilesLabel])
 		if services[project] == nil {
 			services[project] = map[string]bool{}
 		}

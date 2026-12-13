@@ -29,6 +29,8 @@ export function terminalFontFamily(custom?: string): string {
   return `${quoted}, ${TERMINAL_FONT_FAMILY}`;
 }
 
+// Every ANSI text colour clears WCAG AA (4.5:1) on its theme's background, so
+// coloured output stays readable; only the background-like slots are exempt.
 export const darkTerminalTheme: ITheme = {
   background: "#020617",
   foreground: "#e2e8f0",
@@ -43,7 +45,7 @@ export const darkTerminalTheme: ITheme = {
   magenta: "#a855f7",
   cyan: "#06b6d4",
   white: "#e2e8f0",
-  brightBlack: "#64748b",
+  brightBlack: "#7c8ba1",
   brightRed: "#f87171",
   brightGreen: "#4ade80",
   brightYellow: "#facc15",
@@ -61,19 +63,19 @@ export const lightTerminalTheme: ITheme = {
   selectionBackground: "#bfdbfe",
   black: "#0f172a",
   red: "#dc2626",
-  green: "#16a34a",
-  yellow: "#ca8a04",
+  green: "#15803d",
+  yellow: "#a16207",
   blue: "#2563eb",
   magenta: "#9333ea",
-  cyan: "#0891b2",
+  cyan: "#0e7490",
   white: "#f8fafc",
   brightBlack: "#64748b",
-  brightRed: "#ef4444",
-  brightGreen: "#22c55e",
-  brightYellow: "#eab308",
-  brightBlue: "#3b82f6",
-  brightMagenta: "#a855f7",
-  brightCyan: "#06b6d4",
+  brightRed: "#b91c1c",
+  brightGreen: "#166534",
+  brightYellow: "#b45309",
+  brightBlue: "#1d4ed8",
+  brightMagenta: "#7e22ce",
+  brightCyan: "#155e75",
   brightWhite: "#ffffff",
 };
 

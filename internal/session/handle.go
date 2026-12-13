@@ -57,6 +57,28 @@ func (h *Handle) TrackStream() func() {
 	}
 }
 
+// Attachment returns the value stored under key for this session, creating it
+// with create on first use. Values live exactly as long as the session, so
+// core features can keep per-session state without plugins holding it. A
+// closed session gets a fresh, unshared value.
+func (h *Handle) Attachment(key any, create func() any) any {
+	e := h.e
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.closed {
+		return create()
+	}
+	if v, ok := e.attachments[key]; ok {
+		return v
+	}
+	if e.attachments == nil {
+		e.attachments = map[any]any{}
+	}
+	v := create()
+	e.attachments[key] = v
+	return v
+}
+
 // OpenChannel opens a tracked upstream stream, enforcing the per-session channel
 // cap. The returned channel decrements the counter exactly once on Close.
 func (h *Handle) OpenChannel(ctx context.Context, req plugin.ChannelRequest) (plugin.Channel, error) {

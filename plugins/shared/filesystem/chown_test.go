@@ -113,12 +113,12 @@ func TestChmodAuditsTheNewAndPreviousModes(t *testing.T) {
 }
 
 func TestAuditListKeepsLargeSelectionsShort(t *testing.T) {
-	items := make([]string, auditListMax+3)
+	items := make([]string, plugin.AuditListItems+3)
 	for i := range items {
 		items[i] = "/f"
 	}
-	if got := auditList(items); !strings.HasSuffix(got, "(+3 more)") || strings.Count(got, "/f") != auditListMax {
-		t.Fatalf("auditList = %q", got)
+	if got := plugin.AuditList(items); !strings.HasSuffix(got, "… and 3 more") || strings.Count(got, "/f") != plugin.AuditListItems {
+		t.Fatalf("AuditList = %q", got)
 	}
 }
 

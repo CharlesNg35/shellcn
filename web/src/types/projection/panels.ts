@@ -338,6 +338,7 @@ export interface MetricSeries {
   key: string;
   label?: string;
   unit?: string;
+  group?: string;
   warnAt?: number;
   criticalAt?: number;
   // lowerIsWorse makes a value at or below the thresholds the bad one.
@@ -349,7 +350,6 @@ export interface MetricsPanelConfig {
   gauges?: MetricGauge[];
   usage?: MetricUsage[];
   series?: MetricSeries[];
-  history?: number;
 }
 
 export interface TerminalSnippetsConfig {
@@ -433,6 +433,7 @@ export type MetricUsage = ObjectDetailField;
 export const SectionLayout = {
   List: "list",
   Stats: "stats",
+  Facts: "facts",
 } as const;
 export type SectionLayout = (typeof SectionLayout)[keyof typeof SectionLayout];
 

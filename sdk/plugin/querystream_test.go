@@ -221,3 +221,12 @@ func TestQueryPolicyCheck(t *testing.T) {
 		t.Errorf("NeedsReview falls back to Writes: %v", err)
 	}
 }
+
+func TestQueryStreamSendsItsInfoFirst(t *testing.T) {
+	stream := consoleStream(true)
+	stream.Info = map[string]any{"info": map[string]any{"readOnly": true}}
+	frames, _ := runQueryStream(t, stream, `{"requestId":"a","query":"get a"}`)
+	if len(frames) != 2 || fmt.Sprint(frames[0]["info"]) != "map[readOnly:true]" || frames[1]["ran"] != "get a" {
+		t.Fatalf("frames = %v", frames)
+	}
+}

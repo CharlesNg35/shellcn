@@ -10,7 +10,6 @@ import (
 
 	redisclient "github.com/redis/go-redis/v9"
 
-	"github.com/charlesng35/shellcn/plugins/shared/sqldb"
 	"github.com/charlesng35/shellcn/sdk/plugin"
 	"github.com/charlesng35/shellcn/sdk/plugintest"
 )
@@ -191,18 +190,22 @@ func TestParseCommand(t *testing.T) {
 }
 
 func TestCommandSafetyStopsBeforeRedis(t *testing.T) {
-	_, err := executeCommandRequest(context.Background(), &Session{}, sqldb.QueryRequest{Query: "SELECT 1"})
-	if !errors.Is(err, plugin.ErrInvalidInput) {
+	ctx := context.Background()
+	if _, err := runCommand(ctx, &Session{}, nil, nil, nil, "SELECT 1", false); !errors.Is(err, plugin.ErrInvalidInput) {
 		t.Fatalf("SELECT should be handled by the Database scope, got %v", err)
 	}
-	_, err = executeCommandRequest(context.Background(), &Session{opts: options{ReadOnly: true}}, sqldb.QueryRequest{Query: "DEL session:1"})
-	if !errors.Is(err, plugin.ErrForbidden) {
+	if _, err := runCommand(ctx, &Session{}, nil, nil, nil, "SUBSCRIBE news", false); !errors.Is(err, plugin.ErrInvalidInput) {
+		t.Fatalf("SUBSCRIBE would take over the console connection, got %v", err)
+	}
+	if _, err := runCommand(ctx, &Session{opts: options{ReadOnly: true}}, nil, nil, nil, "DEL session:1", false); !errors.Is(err, plugin.ErrForbidden) {
 		t.Fatalf("expected read-only forbidden error, got %v", err)
 	}
-	_, err = executeCommandRequest(context.Background(), &Session{opts: options{RequireConfirm: true}}, sqldb.QueryRequest{Query: "FLUSHDB"})
-	var confirmErr confirmationError
-	if !errors.As(err, &confirmErr) {
-		t.Fatalf("expected confirmation error, got %v", err)
+	var held confirmationError
+	if _, err := runCommand(ctx, &Session{opts: options{RequireConfirm: true}}, nil, nil, nil, "DEL k", false); !errors.As(err, &held) || held.phrase != "" {
+		t.Fatalf("expected a plain confirmation for a write, got %v", err)
+	}
+	if _, err := runCommand(ctx, &Session{}, nil, nil, nil, "FLUSHDB", false); !errors.As(err, &held) || held.phrase != "FLUSHDB" {
+		t.Fatalf("FLUSHDB must always be confirmed, got %v", err)
 	}
 }
 
@@ -211,7 +214,7 @@ func TestClosedSessionStopsBeforeSafetyChecks(t *testing.T) {
 	if err := s.Close(); err != nil {
 		t.Fatalf("close: %v", err)
 	}
-	_, err := executeCommandRequest(context.Background(), s, sqldb.QueryRequest{Query: "DEL session:1"})
+	_, err := runCommand(context.Background(), s, nil, nil, nil, "DEL session:1", false)
 	if !errors.Is(err, plugin.ErrUnavailable) {
 		t.Fatalf("expected closed session error, got %v", err)
 	}

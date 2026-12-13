@@ -266,3 +266,26 @@ describe("formatLogTime", () => {
     expect(earlier.length).toBeGreaterThan(today.length);
   });
 });
+
+describe("buildMatcher sources", () => {
+  it("keeps only the chosen sources, and notices from the viewer", () => {
+    const m = buildMatcher({
+      text: "",
+      regex: false,
+      caseSensitive: false,
+      levels: [],
+      sources: ["web-1"],
+    });
+    expect(m.active).toBe(true);
+    expect(m.test({ id: 1, text: "a", ansi: false, source: "web-1" })).toBe(
+      true,
+    );
+    expect(m.test({ id: 2, text: "b", ansi: false, source: "web-2" })).toBe(
+      false,
+    );
+    expect(m.test({ id: 3, text: "c", ansi: false })).toBe(false);
+    expect(m.test({ id: 4, text: "gap", ansi: false, system: true })).toBe(
+      true,
+    );
+  });
+});

@@ -1,10 +1,8 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
-import { usePreferredReducedMotion } from "@vueuse/core";
-import type { ChartData, ChartOptions } from "chart.js";
+import { computed } from "vue";
+import Knob from "primevue/knob";
 import { useTheme } from "@/composables/useTheme";
 import { seriesColor } from "./chartTheme";
-import { useChart } from "./useChart";
 import {
   formatMetric,
   hasThreshold,
@@ -37,10 +35,6 @@ const props = withDefaults(
 );
 
 const { isDark } = useTheme();
-const reducedMotion = usePreferredReducedMotion();
-const animationDuration = computed(() =>
-  reducedMotion.value === "reduce" ? 0 : 400,
-);
 const level = computed(() =>
   thresholdLevel(
     props.value,
@@ -63,36 +57,6 @@ const pct = computed(() => {
   return Math.max(0, Math.min(100, (props.value / max) * 100));
 });
 
-const data = computed<ChartData>(() => ({
-  labels: ["value", "rest"],
-  datasets: [
-    {
-      data: [pct.value, 100 - pct.value],
-      backgroundColor: [
-        color.value,
-        isDark.value ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.06)",
-      ],
-      borderWidth: 0,
-    },
-  ],
-}));
-
-const options = computed<ChartOptions>(() => ({
-  cutout: "78%",
-  responsive: true,
-  maintainAspectRatio: false,
-  plugins: { legend: { display: false }, tooltip: { enabled: false } },
-  animation: { duration: animationDuration.value },
-}));
-
-const canvasEl = ref<HTMLCanvasElement | null>(null);
-useChart(
-  canvasEl,
-  "doughnut",
-  () => data.value,
-  () => options.value,
-);
-
 const display = computed(() => {
   if (props.value === null) return { value: "—", unit: "" };
   if (props.unit && props.unit !== "%") {
@@ -104,16 +68,19 @@ const display = computed(() => {
 
 <template>
   <div
-    class="flex flex-col items-center rounded-xl border border-surface-200 bg-surface-0 p-4 dark:border-surface-800 dark:bg-surface-900"
+    class="flex flex-col items-center rounded-lg border border-surface-200 bg-surface-0 p-3 dark:border-surface-800 dark:bg-surface-900"
   >
     <div class="relative h-28 w-28">
-      <canvas
-        ref="canvasEl"
-        role="img"
+      <Knob
+        :model-value="Math.round(pct)"
+        readonly
+        :size="112"
+        :stroke-width="10"
+        :show-value="false"
+        :value-color="color"
+        :range-color="isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)'"
         :aria-label="`${label}: ${display.value}${display.unit}`"
-      >
-        {{ label }}: {{ display.value }}{{ display.unit }}
-      </canvas>
+      />
       <div class="absolute inset-0 flex flex-col items-center justify-center">
         <span
           class="text-xl font-semibold text-surface-900 dark:text-surface-0"

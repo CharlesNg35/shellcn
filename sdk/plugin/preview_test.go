@@ -41,7 +41,7 @@ func TestPreviewIDsReadsTheListedIDsOnly(t *testing.T) {
 
 func TestAuditPreviewRecordsRequestedDoneAndSkippedWithinBounds(t *testing.T) {
 	rc := NewRequestContext(context.Background(), User{}, nil, nil, nil, nil)
-	ids := make([]string, previewAuditItems+5)
+	ids := make([]string, AuditListItems+5)
 	for i := range ids {
 		ids[i] = "id" + strconv.Itoa(i)
 	}

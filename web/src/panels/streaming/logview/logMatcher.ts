@@ -7,6 +7,8 @@ export interface LogQuery {
   regex: boolean;
   caseSensitive: boolean;
   levels: readonly LogLevel[];
+  // Only lines from these sources; empty means every source.
+  sources?: readonly string[];
 }
 
 export interface LogMatcher {
@@ -26,6 +28,8 @@ export function buildMatcher(query: LogQuery): LogMatcher {
   const needle = query.regex ? query.text : query.text.trim();
   const levels = new Set(query.levels);
   const levelFilter = levels.size > 0;
+  const sources = new Set(query.sources ?? []);
+  const sourceFilter = sources.size > 0;
   let pattern: RegExp | null = null;
   let error: string | null = null;
   if (needle) {
@@ -45,13 +49,15 @@ export function buildMatcher(query: LogQuery): LogMatcher {
     return pattern.test(fullText(line));
   };
   return {
-    active: Boolean(needle) || levelFilter,
+    active: Boolean(needle) || levelFilter || sourceFilter,
     error,
     pattern: error ? null : pattern,
     // Viewer notices mark gaps in the stream, so they stay in every view.
     test: (line) =>
       line.system === true ||
       ((!levelFilter || (line.level !== undefined && levels.has(line.level))) &&
+        (!sourceFilter ||
+          (line.source !== undefined && sources.has(line.source))) &&
         textTest(line)),
   };
 }

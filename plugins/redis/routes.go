@@ -2,7 +2,6 @@ package redis
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -17,7 +16,6 @@ import (
 	redisclient "github.com/redis/go-redis/v9"
 
 	"github.com/charlesng35/shellcn/plugins/shared/natsort"
-	"github.com/charlesng35/shellcn/plugins/shared/sqldb"
 	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
@@ -89,12 +87,6 @@ type monitorConn struct {
 	raws []net.Conn
 }
 
-type confirmationError struct {
-	message string
-}
-
-func (e confirmationError) Error() string { return e.message }
-
 const databaseScopeParam = "database"
 
 const (
@@ -136,7 +128,6 @@ func baseRoutes() []plugin.Route {
 		{ID: "redis.channels.list", Method: plugin.MethodGet, Path: "/channels", Permission: "redis.pubsub.read", Risk: plugin.RiskSafe, AuditEvent: "redis.channels.list", Handle: listChannels},
 		{ID: "redis.terminal", Method: plugin.MethodWS, Path: "/terminal", Permission: "redis.command.execute", Risk: plugin.RiskPrivileged, AuditEvent: "redis.terminal", Stream: terminalStream},
 		{ID: "redis.monitor", Method: plugin.MethodWS, Path: "/monitor", Permission: "redis.monitor.read", Risk: plugin.RiskPrivileged, AuditEvent: "redis.monitor", Stream: monitorStream},
-		{ID: "redis.completion", Method: plugin.MethodGet, Path: "/completion", Permission: "redis.read", Risk: plugin.RiskSafe, AuditEvent: "redis.completion", Handle: completionRoute},
 	}
 }
 
@@ -525,16 +516,7 @@ func terminalStream(rc *plugin.RequestContext, client plugin.ClientStream) error
 	if err != nil {
 		return err
 	}
-	sr := scopedRedisForDB(s, db, true)
-	defer sr.Close()
-	return runConsole(client, "\nRedis console\n", redisPrompt(sr.database), func(command string) string {
-		result, err := executeCommand(client.Context(), sr.session, sr.client, sqldb.QueryRequest{Query: command})
-		rc.Audit(commandAuditResult(err), commandAuditParams(command, result, err), err)
-		if err != nil {
-			return terminalError(err)
-		}
-		return formatTerminalResult(result)
-	})
+	return serveConsole(rc, client, s, db)
 }
 
 func monitorStream(rc *plugin.RequestContext, client plugin.ClientStream) error {
@@ -572,6 +554,7 @@ func monitorStream(rc *plugin.RequestContext, client plugin.ClientStream) error 
 	}
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
+	var flush <-chan time.Time
 	for {
 		select {
 		case <-client.Context().Done():
@@ -581,6 +564,11 @@ func monitorStream(rc *plugin.RequestContext, client plugin.ClientStream) error 
 				return redisErr(err)
 			}
 		case <-queue.ready:
+			if flush == nil {
+				flush = time.After(monitorBatchWindow)
+			}
+		case <-flush:
+			flush = nil
 			lines, dropped := queue.take()
 			if err := writeMonitorLines(client, lines, dropped); err != nil {
 				if client.Context().Err() != nil || errors.Is(err, io.ErrClosedPipe) {
@@ -591,6 +579,11 @@ func monitorStream(rc *plugin.RequestContext, client plugin.ClientStream) error 
 		}
 	}
 }
+
+// monitorBatchWindow gathers a burst of MONITOR lines into one frame, so a
+// busy server costs the viewer a few renders a second instead of one per
+// command.
+const monitorBatchWindow = 50 * time.Millisecond
 
 // monitorQueueLimit bounds the MONITOR lines waiting for a slow viewer; the
 // Redis connection is always read so the server never buffers for us.
@@ -695,138 +688,6 @@ func writeMonitorLines(w io.Writer, lines []string, dropped int) error {
 	return err
 }
 
-func completionRoute(*plugin.RequestContext) (any, error) {
-	commands := []string{
-		"GET", "SET", "DEL", "EXISTS", "EXPIRE", "TTL", "TYPE", "SCAN", "KEYS",
-		"HGETALL", "HGET", "HSET", "HDEL", "LRANGE", "LPUSH", "RPUSH", "LPOP", "RPOP",
-		"SMEMBERS", "SADD", "SREM", "ZRANGE", "ZADD", "ZREM", "XINFO", "XRANGE",
-		"INFO", "CLIENT LIST", "PUBSUB CHANNELS", "PING",
-	}
-	items := make([]sqldb.CompletionItem, 0, len(commands))
-	for _, command := range commands {
-		items = append(items, sqldb.CompletionItem{Label: command, Type: "keyword"})
-	}
-	return items, nil
-}
-
-func executeCommandRequest(parent context.Context, s *Session, req sqldb.QueryRequest) (sqldb.QueryResult, error) {
-	return executeCommand(parent, s, s.client, req)
-}
-
-func executeCommand(parent context.Context, s *Session, client *redisclient.Client, req sqldb.QueryRequest) (sqldb.QueryResult, error) {
-	if err := s.ensureOpen(); err != nil {
-		return sqldb.QueryResult{}, err
-	}
-	args, err := parseCommand(req.Query)
-	if err != nil {
-		return sqldb.QueryResult{}, err
-	}
-	if len(args) == 0 {
-		return sqldb.QueryResult{}, fmt.Errorf("%w: command is empty", plugin.ErrInvalidInput)
-	}
-	command := strings.ToUpper(args[0])
-	if command == "SELECT" {
-		return sqldb.QueryResult{}, fmt.Errorf("%w: use the Database selector to change databases", plugin.ErrInvalidInput)
-	}
-	if s.opts.ReadOnly && !isReadOnlyCommand(args) {
-		return sqldb.QueryResult{}, fmt.Errorf("%w: read-only mode blocks write commands", plugin.ErrForbidden)
-	}
-	if s.opts.RequireConfirm && !req.Confirm && isDestructiveCommand(args) {
-		return sqldb.QueryResult{}, confirmationError{message: "command requires confirmation"}
-	}
-	ctx, cancel := commandContext(parent, s)
-	defer cancel()
-	start := time.Now()
-	values := make([]any, len(args))
-	for i, arg := range args {
-		values[i] = arg
-	}
-	value, err := client.Do(ctx, values...).Result()
-	if err != nil {
-		return sqldb.QueryResult{}, redisErr(err)
-	}
-	columns, rows := commandRows(value)
-	return sqldb.QueryResult{
-		Columns:    columns,
-		Rows:       rows,
-		RowCount:   int64(len(rows)),
-		ElapsedMS:  time.Since(start).Milliseconds(),
-		Statement:  req.Query,
-		CommandTag: command,
-	}, nil
-}
-
-func commandRows(value any) ([]string, [][]any) {
-	normalized := normalizeRedisValue(value)
-	switch v := normalized.(type) {
-	case []any:
-		rows := make([][]any, 0, len(v))
-		for i, item := range v {
-			rows = append(rows, []any{i, formatCell(item)})
-		}
-		return []string{"index", "value"}, rows
-	case map[string]any:
-		keys := make([]string, 0, len(v))
-		for key := range v {
-			keys = append(keys, key)
-		}
-		sort.Strings(keys)
-		rows := make([][]any, 0, len(keys))
-		for _, key := range keys {
-			rows = append(rows, []any{key, formatCell(v[key])})
-		}
-		return []string{"key", "value"}, rows
-	default:
-		return []string{"value"}, [][]any{{formatCell(v)}}
-	}
-}
-
-func normalizeRedisValue(value any) any {
-	switch v := value.(type) {
-	case []any:
-		out := make([]any, 0, len(v))
-		for _, item := range v {
-			out = append(out, normalizeRedisValue(item))
-		}
-		return out
-	case []string:
-		out := make([]any, 0, len(v))
-		for _, item := range v {
-			out = append(out, item)
-		}
-		return out
-	case map[any]any:
-		out := map[string]any{}
-		for key, item := range v {
-			out[fmt.Sprint(key)] = normalizeRedisValue(item)
-		}
-		return out
-	case map[string]any:
-		out := map[string]any{}
-		for key, item := range v {
-			out[key] = normalizeRedisValue(item)
-		}
-		return out
-	case []byte:
-		return string(v)
-	case nil:
-		return nil
-	default:
-		return v
-	}
-}
-
-func formatCell(value any) any {
-	switch v := value.(type) {
-	case []any, map[string]any:
-		raw, err := json.Marshal(v)
-		if err == nil {
-			return string(raw)
-		}
-	}
-	return value
-}
-
 func parseCommand(input string) ([]string, error) {
 	input = strings.TrimSpace(input)
 	if input == "" {
@@ -874,52 +735,6 @@ func parseCommand(input string) ([]string, error) {
 
 func redisPrompt(database int) string {
 	return fmt.Sprintf("redis:%d> ", database)
-}
-
-func terminalError(err error) string {
-	var confirmErr confirmationError
-	if errors.As(err, &confirmErr) {
-		return "(error) command requires confirmation; use a non-destructive command or disable required confirmation for this connection\r\n"
-	}
-	return "(error) " + err.Error() + "\r\n"
-}
-
-func formatTerminalResult(result sqldb.QueryResult) string {
-	if len(result.Rows) == 0 {
-		return "(empty)\r\n"
-	}
-	var b strings.Builder
-	for _, row := range result.Rows {
-		if len(result.Columns) == 1 && len(row) == 1 {
-			b.WriteString(formatTerminalValue(row[0]))
-			b.WriteString("\r\n")
-			continue
-		}
-		for i, value := range row {
-			if i > 0 {
-				b.WriteString("\t")
-			}
-			if i < len(result.Columns) {
-				b.WriteString(result.Columns[i])
-				b.WriteString(": ")
-			}
-			b.WriteString(formatTerminalValue(value))
-		}
-		b.WriteString("\r\n")
-	}
-	return b.String()
-}
-
-func formatTerminalValue(value any) string {
-	if value == nil {
-		return "(nil)"
-	}
-	switch v := value.(type) {
-	case string:
-		return v
-	default:
-		return fmt.Sprint(v)
-	}
 }
 
 func parseInfo(raw string) map[string]string {
@@ -1022,36 +837,6 @@ func isReadOnlyCommand(args []string) bool {
 	default:
 		return false
 	}
-}
-
-func isDestructiveCommand(args []string) bool {
-	return !isReadOnlyCommand(args)
-}
-
-func commandAuditResult(err error) plugin.AuditResult {
-	return plugin.AuditResultFor(err, plugin.ErrorAs[confirmationError])
-}
-
-func commandAuditParams(command string, result sqldb.QueryResult, err error) map[string]string {
-	params := map[string]string{
-		"command": commandName(command),
-		"hash":    sqldb.QueryHash(command),
-	}
-	if result.ElapsedMS > 0 {
-		params["elapsedMs"] = strconv.FormatInt(result.ElapsedMS, 10)
-	}
-	if err != nil {
-		params["error"] = err.Error()
-	}
-	return params
-}
-
-func commandName(command string) string {
-	args, err := parseCommand(command)
-	if err != nil || len(args) == 0 {
-		return ""
-	}
-	return strings.ToUpper(args[0])
 }
 
 func commandContext(parent context.Context, s *Session) (context.Context, context.CancelFunc) {

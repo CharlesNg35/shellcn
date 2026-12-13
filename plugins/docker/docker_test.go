@@ -124,7 +124,7 @@ func TestManifestDeclaresDockerWorkspace(t *testing.T) {
 		t.Fatal("missing compose resource")
 		return
 	}
-	wantComposeTabs := []string{"overview", "containers", "services"}
+	wantComposeTabs := []string{"overview", "containers", "services", "logs"}
 	if len(composeRes.Detail.Tabs) != len(wantComposeTabs) {
 		t.Fatalf("compose detail tabs = %d, want %d", len(composeRes.Detail.Tabs), len(wantComposeTabs))
 	}
@@ -133,7 +133,7 @@ func TestManifestDeclaresDockerWorkspace(t *testing.T) {
 			t.Fatalf("compose tab %d = %q, want %q", i, composeRes.Detail.Tabs[i].Key, want)
 		}
 	}
-	for _, tab := range composeRes.Detail.Tabs[1:] {
+	for _, tab := range composeRes.Detail.Tabs[1:3] {
 		cfg, ok := tab.Config.(plugin.TableConfig)
 		if !ok || cfg.EmptyText == "" {
 			t.Fatalf("compose table %s config = %#v, want empty text", tab.Key, tab.Config)

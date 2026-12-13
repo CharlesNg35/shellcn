@@ -3,6 +3,7 @@ package plugin
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"time"
 )
 
@@ -113,4 +114,25 @@ func metricNumber(v any) (float64, bool) {
 		return f, err == nil
 	}
 	return 0, false
+}
+
+// MetricsBackfillKey names the frame that carries past samples:
+// {"backfill": [frame, ...]}, oldest first, each frame with its own "ts".
+const MetricsBackfillKey = "backfill"
+
+// DefaultMetricsHistory is how much recent history the core keeps per session
+// for a metrics stream that does not declare its own Stream.History.
+const DefaultMetricsHistory = time.Hour
+
+// NoMetricsHistory turns a stream's history off when set as Stream.History.
+const NoMetricsHistory time.Duration = -1
+
+// WriteMetricsBackfill sends past samples in one frame before the live ones,
+// for plugins whose target keeps its own history (an RRD, an agent buffer).
+// Charts merge it with any history the core replays. No frames, no write.
+func WriteMetricsBackfill(client io.Writer, frames []map[string]any) error {
+	if len(frames) == 0 {
+		return nil
+	}
+	return json.NewEncoder(client).Encode(map[string]any{MetricsBackfillKey: frames})
 }

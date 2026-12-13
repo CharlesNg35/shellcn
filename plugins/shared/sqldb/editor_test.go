@@ -152,6 +152,9 @@ func TestQueryStreamErrorFramesFollowThePublicErrorRule(t *testing.T) {
 	done := make(chan struct{})
 	go func() { _ = q.Serve(rc, client); close(done) }()
 	t.Cleanup(func() { _ = in.Close(); <-done })
+	if info := readFrame(t, out); info["info"] == nil {
+		t.Fatalf("first frame = %v, want the stream info", info)
+	}
 
 	if frame := send(t, in, out, QueryRequest{Query: "typed"}); frame["error"] != `ERROR: relation "nope" does not exist` {
 		t.Errorf("typed error = %v", frame["error"])

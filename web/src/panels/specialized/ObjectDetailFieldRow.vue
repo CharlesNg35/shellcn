@@ -19,7 +19,6 @@ import {
   opsDetailValue,
   opsUsageCaption,
   opsUsageRow,
-  opsUsageValue,
 } from "@/primevue/preset";
 import {
   boolValue,
@@ -33,7 +32,6 @@ import {
   usageCaption,
   usageMainText,
   usagePercent,
-  usagePercentText,
   usageLevelText,
   usageToneClass,
   valueFor,
@@ -117,17 +115,18 @@ const copyable = computed(
       <div
         v-if="usageCaption(record, field) || usageLevelText(record, field)"
         :class="opsUsageCaption"
+        data-test="usage-caption"
       >
         <span>{{ usageCaption(record, field) }}</span>
-        <span :class="opsUsageValue">
-          <span
-            v-if="usageLevelText(record, field)"
-            :class="['font-medium', usageLevelText(record, field)!.class]"
-            data-test="usage-level"
-            >{{ usageLevelText(record, field)!.label }}</span
-          >
-          {{ usagePercentText(record, field) }}
-        </span>
+        <span
+          v-if="usageLevelText(record, field)"
+          :class="[
+            'text-right font-medium',
+            usageLevelText(record, field)!.class,
+          ]"
+          data-test="usage-level"
+          >{{ usageLevelText(record, field)!.label }}</span
+        >
       </div>
     </dd>
 

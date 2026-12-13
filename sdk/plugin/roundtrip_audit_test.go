@@ -197,7 +197,7 @@ func TestEveryDecodablePanelTypeSurvives(t *testing.T) {
 		{plugin.PanelFileBrowser, plugin.FileBrowserConfig{PathParam: "p"}},
 		{plugin.PanelForm, plugin.FormPanelConfig{SubmitLabel: "go"}},
 		{plugin.PanelDashboard, plugin.DashboardConfig{Cells: []plugin.Panel{{Key: "c", Type: plugin.PanelTable}}}},
-		{plugin.PanelMetrics, plugin.MetricsConfig{History: 5}},
+		{plugin.PanelMetrics, plugin.MetricsConfig{Series: []plugin.MetricSeries{{Key: "cpu"}}}},
 		{plugin.PanelGraph, plugin.GraphConfig{Layout: plugin.GraphLayoutGrid}},
 		{plugin.PanelTrace, plugin.TraceConfig{ServiceField: "svc"}},
 		{plugin.PanelKV, plugin.KVConfig{KeyParam: "k"}},

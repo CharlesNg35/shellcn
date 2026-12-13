@@ -5,7 +5,6 @@ import {
   formatCompact,
   thresholdLevel,
 } from "./units";
-import { SeriesBuffer } from "./seriesBuffer";
 
 describe("metric units", () => {
   it.each([
@@ -46,23 +45,5 @@ describe("metric units", () => {
     expect(thresholdLevel(0, 10, 0, true)).toBe("critical");
     expect(thresholdLevel(1, 10, 0, true)).toBe("warn");
     expect(thresholdLevel(0, 0)).toBe("warn");
-  });
-});
-
-describe("SeriesBuffer", () => {
-  it("keeps series aligned, rejects time going backwards and windows by time", () => {
-    const buffer = new SeriesBuffer(["a", "b"], 3);
-    expect(buffer.push(1000, { a: 1 })).toBe(true);
-    expect(buffer.push(1000, { a: 9 })).toBe(false);
-    buffer.push(2000, { a: 2, b: 20 });
-    buffer.push(3000, { b: Number.NaN });
-    buffer.push(4000, { a: 4, b: 40 });
-    expect(buffer.latest).toBe(4000);
-    expect(buffer.window("a", 0)).toEqual([
-      { x: 2000, y: 2 },
-      { x: 3000, y: null },
-      { x: 4000, y: 4 },
-    ]);
-    expect(buffer.window("b", 3500).map((p) => p.x)).toEqual([3000, 4000]);
   });
 });

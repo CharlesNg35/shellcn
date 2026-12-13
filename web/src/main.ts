@@ -4,6 +4,7 @@ import PrimeVue from "primevue/config";
 import ToastService from "primevue/toastservice";
 import ConfirmationService from "primevue/confirmationservice";
 import { KeyboardTooltip } from "./primevue/keyboardTooltip";
+import { OverlayEscape } from "./primevue/overlayEscape";
 import App from "./App.vue";
 import router from "./router";
 import { primeVuePassthrough } from "./primevue/preset";
@@ -20,5 +21,6 @@ createApp(App)
   .use(PrimeVue, { unstyled: true, pt: primeVuePassthrough })
   .use(ToastService)
   .use(ConfirmationService)
+  .use(OverlayEscape)
   .directive("tooltip", KeyboardTooltip)
   .mount("#app");

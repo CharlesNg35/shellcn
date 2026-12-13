@@ -181,7 +181,7 @@ function focusInput(): void {
           v-model="query"
           role="combobox"
           aria-label="Search connections, resources, actions and commands"
-          aria-expanded="true"
+          :aria-expanded="flat.length > 0"
           aria-controls="command-palette-list"
           aria-autocomplete="list"
           :aria-activedescendant="activeDescendant"

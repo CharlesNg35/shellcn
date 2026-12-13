@@ -54,8 +54,12 @@ func TestTerminalBridgeSplitsControlFrames(t *testing.T) {
 		[]byte("\x00{\"type\":\"unknown\"}"), // non-resize control: swallowed, not input
 	}}
 
-	if err := plugin.NewTerminalBridge(client, resizeOf(ch)).CopyInput(ch); err != io.EOF {
+	bridge := plugin.NewTerminalBridge(client, resizeOf(ch))
+	if err := bridge.CopyInput(ch); err != io.EOF {
 		t.Fatalf("copy: %v", err)
+	}
+	if got := bridge.InputReceived(); got != 3 {
+		t.Fatalf("input received = %d, want the 3 keystroke bytes only", got)
 	}
 	if got := string(ch.wrote); got != "ls\r" {
 		t.Fatalf("keystrokes = %q, want %q (control frames must not leak)", got, "ls\r")

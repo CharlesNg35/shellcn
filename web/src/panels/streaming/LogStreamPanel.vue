@@ -2,6 +2,7 @@
 import { computed, reactive, ref, watch } from "vue";
 import { useLocalStorage } from "@vueuse/core";
 import Button from "primevue/button";
+import MultiSelect from "primevue/multiselect";
 import Select from "primevue/select";
 import { useStream } from "@/composables/useStream";
 import { useNotify } from "@/composables/useNotify";
@@ -23,13 +24,17 @@ import { logFileName, logFileText, saveText } from "./logview/logDownload";
 import LogToolbar from "./logview/LogToolbar.vue";
 import LogViewport from "./logview/LogViewport.vue";
 import LogRangePicker from "./logview/LogRangePicker.vue";
+import { sourceClass } from "./logview/logFormat";
+import { writeClipboardText } from "./terminal/clipboardWrite";
 
 const props = defineProps<PanelProps>();
 
-const MAX_LINES = 10_000;
+const MAX_LINES = 100_000;
+// Enough to cover a short gap without a long scan on resume.
+const RESUME_TAIL = 10_000;
 const REPLAY_FRAMES = 256;
 // One budget for the tab: parsed lines plus the frames kept for re-attaching.
-const LINE_BYTES = 40 * 1024 * 1024;
+const LINE_BYTES = 64 * 1024 * 1024;
 const REPLAY_BYTES = 8 * 1024 * 1024;
 
 const notify = useNotify();
@@ -41,7 +46,23 @@ const query = reactive({
   regex: false,
   caseSensitive: false,
   levels: [] as LogLevel[],
+  sources: [] as string[],
 });
+// Sources seen in this stream (pods, containers, replicas), for the filter.
+const MAX_SOURCES = 64;
+const sources = ref<string[]>([]);
+function noteSources(parsed: LogLine[]): void {
+  for (const line of parsed) {
+    const src = line.source;
+    if (
+      src &&
+      sources.value.length < MAX_SOURCES &&
+      !sources.value.includes(src)
+    ) {
+      sources.value = [...sources.value, src].sort();
+    }
+  }
+}
 const reconnecting = ref(false);
 
 const cfg = computed(() => props.config as LogStreamConfig | undefined);
@@ -86,6 +107,7 @@ let markProgress = (): void => {};
 
 function onFrame(frame: string): void {
   const { lines: admitted, progressed } = intake.admit(parse(frame));
+  noteSources(admitted);
   push(admitted);
   if (progressed) markProgress();
 }
@@ -125,7 +147,7 @@ async function resume(): Promise<void> {
     liveSource.params = {
       ...liveSource.params,
       since: boundary.since,
-      ...(cfg.value?.tail ? { tail: String(MAX_LINES) } : {}),
+      ...(cfg.value?.tail ? { tail: String(RESUME_TAIL) } : {}),
     };
   }
   await onReconnect();
@@ -179,6 +201,8 @@ const barStatus = computed(() =>
 function clearLines(): void {
   intake.reset();
   clearBuffer();
+  sources.value = [];
+  query.sources = [];
 }
 
 const matcher = computed(() =>
@@ -187,6 +211,7 @@ const matcher = computed(() =>
     regex: query.regex,
     caseSensitive: query.caseSensitive,
     levels: query.levels,
+    sources: query.sources,
   }),
 );
 const { visible, newLines } = useLogView(lines, matcher, following);
@@ -243,6 +268,24 @@ function togglePrevious(): void {
   restream();
 }
 
+async function copyVisible(): Promise<void> {
+  if (!visible.value.length) {
+    notify.info("Nothing to copy", "No log lines are shown.");
+    return;
+  }
+  const ok = await writeClipboardText(
+    logFileText(visible.value, timestamps.value),
+  );
+  if (ok) {
+    notify.success(
+      "Copied",
+      `${visible.value.length.toLocaleString()} lines are on the clipboard.`,
+    );
+  } else {
+    notify.error("Copy failed", "The browser refused clipboard access.");
+  }
+}
+
 function download(scope: "all" | "visible"): void {
   const chosen = scope === "all" ? lines.value : visible.value;
   if (!chosen.length) {
@@ -296,8 +339,26 @@ void loadControls();
       :has-timestamps="sawTimestamp"
       @clear="clearLines"
       @download="download"
+      @copy="copyVisible"
     >
       <template #controls>
+        <div v-if="sources.length > 1" class="w-44 max-w-full min-w-0">
+          <MultiSelect
+            v-model="query.sources"
+            :options="sources"
+            placeholder="All sources"
+            aria-label="Filter by source"
+            size="small"
+            filter
+            :max-selected-labels="1"
+            selected-items-label="{0} sources"
+            data-test="log-sources"
+          >
+            <template #option="{ option }">
+              <span :class="sourceClass(option)">{{ option }}</span>
+            </template>
+          </MultiSelect>
+        </div>
         <template v-for="ctrl in controls" :key="ctrl.param">
           <div
             v-if="controlVisible(ctrl.param)"

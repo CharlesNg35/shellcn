@@ -74,6 +74,9 @@ type QueryStream[Req any] struct {
 	// Denied marks more errors as denied in the audit trail; forbidden and
 	// unconfirmed requests always are.
 	Denied []func(error) bool
+	// Info, when set, is the stream's first frame: what the session allows,
+	// such as read-only mode, for the editor to show before the first run.
+	Info any
 }
 
 // Serve answers requests until the client leaves. A frame that is not JSON
@@ -83,6 +86,11 @@ type QueryStream[Req any] struct {
 func (s QueryStream[Req]) Serve(rc *RequestContext, client ClientStream) error {
 	dec := json.NewDecoder(client)
 	enc := json.NewEncoder(client)
+	if s.Info != nil {
+		if err := enc.Encode(s.Info); err != nil {
+			return err
+		}
+	}
 	for {
 		var raw json.RawMessage
 		if err := dec.Decode(&raw); err != nil {

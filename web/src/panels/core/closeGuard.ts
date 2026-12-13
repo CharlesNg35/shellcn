@@ -108,6 +108,7 @@ export function useCloseConfirm() {
       require({
         header: options.header ?? "Close this tab?",
         message,
+        defaultFocus: "reject",
         rejectProps: { label: "Keep open", severity: "secondary", text: true },
         acceptProps: {
           label: options.acceptLabel ?? "Close tab",

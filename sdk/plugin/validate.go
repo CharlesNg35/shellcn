@@ -965,9 +965,9 @@ func checkPanelConfigRoutes(
 		}
 		for i, sec := range c.Sections {
 			switch sec.Layout {
-			case "", SectionList, SectionStats:
+			case "", SectionList, SectionStats, SectionFacts:
 			default:
-				add("%s section[%d] layout %q is not list or stats", ctx, i, sec.Layout)
+				add("%s section[%d] layout %q is not list, stats or facts", ctx, i, sec.Layout)
 			}
 			checkUsageThresholds(ctx, sec.Fields, add)
 			for _, f := range sec.Fields {

@@ -25,6 +25,7 @@ export function useConfirmAction() {
     confirm.require({
       header: options.header,
       message: options.message,
+      defaultFocus: "reject",
       rejectProps: { label: "Cancel", severity: "secondary", text: true },
       acceptProps: {
         label: options.acceptLabel ?? "Delete",

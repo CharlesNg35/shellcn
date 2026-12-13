@@ -1,7 +1,13 @@
 <script setup lang="ts">
 import { ROW_REF } from "@/types/projection";
 import { rowRef, withRowRef } from "@/types/projection";
-import { computed, onBeforeUnmount, ref, watch as vueWatch } from "vue";
+import {
+  computed,
+  onBeforeUnmount,
+  ref,
+  watch as vueWatch,
+  watchEffect,
+} from "vue";
 import { watch as watchResource } from "@/api/dataSource";
 import {
   MAX_TREE_SIDEBAR_WIDTH,
@@ -10,6 +16,7 @@ import {
   type OpenView,
 } from "@/stores/workspace";
 import { useScopeStore } from "@/stores/scope";
+import { useConnectionsStore } from "@/stores/connections";
 import ResourceTree from "./ResourceTree.vue";
 import DetailView from "../detail/DetailView.vue";
 import PanelHost from "../core/PanelHost.vue";
@@ -25,8 +32,13 @@ import { refetchDetailRow } from "./detailRowRefresh";
 import { detailGateFields } from "./detailGateFields";
 import { useConnectionInvalidationRefresh } from "../shared/useConnectionInvalidationRefresh";
 import { useCloseConfirm } from "../core/closeGuard";
-import { closeScope } from "@/stores/closeGuards";
+import {
+  MAX_HIDDEN_STATEFUL_TABS,
+  useKeptTabNotices,
+} from "../core/useKeptTabNotices";
+import { closeScope, useCloseGuardsStore } from "@/stores/closeGuards";
 import { shortcutKeys } from "@/composables/keymap";
+import { provideHeldState } from "../core/heldState";
 import type {
   Action,
   ResourceIdentity,
@@ -47,6 +59,8 @@ const props = defineProps<{
 }>();
 
 const ws = useWorkspaceStore();
+const conns = useConnectionsStore();
+const connectionName = computed(() => conns.byId(props.connectionId)?.name);
 const scope = useScopeStore();
 const view = computed(() => ws.view(props.connectionId));
 const activeView = computed(() => ws.activeView(props.connectionId));
@@ -112,6 +126,27 @@ const activeListKey = computed(() =>
     : `${props.connectionId}:list:${scopeKey.value}`,
 );
 const openViewKeys = computed(() => view.value.views.map(viewCacheKey));
+const viewNotices = useKeptTabNotices("open resource tabs");
+const heldState = provideHeldState();
+const closeGuards = useCloseGuardsStore();
+// A view can be let go of (and rebuilt when shown again) unless it holds a
+// close guard or a mounted tab with client state.
+function isDisposableView(key: string): boolean {
+  const v = view.value.views.find((x) => viewCacheKey(x) === key);
+  if (!v) return true;
+  const scope = closeScope("view", props.connectionId, v.id);
+  return !closeGuards.isGuarded(scope) && !heldState.holds(scope);
+}
+// A preview tab that starts holding client state (an open shell, an edit)
+// becomes a regular tab, so opening the next resource cannot replace it.
+watchEffect(() => {
+  for (const v of view.value.views) {
+    if (!v.preview) continue;
+    if (heldState.holds(closeScope("view", props.connectionId, v.id))) {
+      ws.pinView(props.connectionId, v.id);
+    }
+  }
+});
 const activeViewKey = computed(() =>
   activeView.value ? viewCacheKey(activeView.value) : null,
 );
@@ -521,6 +556,7 @@ onBeforeUnmount(() => {
         <ResourceTree
           :refresh-key="treeRefreshKey"
           :connection-id="connectionId"
+          :connection-name="connectionName"
           :groups="tree"
           :selected-group="treeSelectedGroup"
           :selected-uid="treeSelectedUid"
@@ -582,7 +618,13 @@ onBeforeUnmount(() => {
       />
 
       <div class="min-h-0 flex-1 overflow-hidden">
-        <LiveKeepAlive :active-key="activeViewKey" :keys="openViewKeys">
+        <LiveKeepAlive
+          :active-key="activeViewKey"
+          :keys="openViewKeys"
+          :max-stateful="MAX_HIDDEN_STATEFUL_TABS"
+          :disposable="isDisposableView"
+          @limit="viewNotices.onLimit"
+        >
           <SkeletonList
             v-if="activeDetailRefreshing"
             data-test="detail-refreshing"

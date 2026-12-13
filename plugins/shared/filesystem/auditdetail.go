@@ -1,20 +1,6 @@
 package filesystem
 
-import (
-	"fmt"
-	"io/fs"
-	"strings"
-)
-
-const auditListMax = 20
-
-// auditList keeps an audit record readable for a large selection.
-func auditList(items []string) string {
-	if len(items) <= auditListMax {
-		return strings.Join(items, ", ")
-	}
-	return fmt.Sprintf("%s (+%d more)", strings.Join(items[:auditListMax], ", "), len(items)-auditListMax)
-}
+import "io/fs"
 
 // unixMode is the octal mode a chmod takes, special bits included.
 func unixMode(m fs.FileMode) fs.FileMode {

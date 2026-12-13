@@ -1,5 +1,7 @@
 package plugin
 
+import "time"
+
 // PanelType selects which core renderer component a tab/detail panel uses.
 type PanelType string
 
@@ -374,6 +376,7 @@ type SectionLayout string
 const (
 	SectionList  SectionLayout = "list"  // label/value rows (default)
 	SectionStats SectionLayout = "stats" // KPI tiles; usage fields get a meter
+	SectionFacts SectionLayout = "facts" // one flat strip of short facts, no card
 )
 
 type ObjectDetailSection struct {
@@ -593,13 +596,15 @@ type MetricGauge struct {
 	LowerIsWorse bool `json:"lowerIsWorse,omitempty"`
 }
 
-// MetricSeries is one line in the metrics time-series chart. WarnAt and
+// MetricSeries is one line in the metrics history. Series sharing a Group
+// share one chart (series without one are grouped by unit); WarnAt and
 // CriticalAt draw threshold lines in the series' own unit; nil is unset, and
 // 0 is a threshold like any other.
 type MetricSeries struct {
 	Key        string   `json:"key"`
 	Label      string   `json:"label,omitempty"`
 	Unit       string   `json:"unit,omitempty"`
+	Group      string   `json:"group,omitempty"`
 	WarnAt     *float64 `json:"warnAt,omitempty"`
 	CriticalAt *float64 `json:"criticalAt,omitempty"`
 	// LowerIsWorse makes a value at or below the thresholds the bad one.
@@ -609,11 +614,10 @@ type MetricSeries struct {
 // MetricsConfig selects the stat, usage, gauge, and series keys rendered from
 // metric stream frames. Prefer Usage for values that have used/total context.
 type MetricsConfig struct {
-	Stats   []MetricStat   `json:"stats,omitempty"`
-	Gauges  []MetricGauge  `json:"gauges,omitempty"`
-	Usage   []MetricUsage  `json:"usage,omitempty"`
-	Series  []MetricSeries `json:"series,omitempty"`
-	History int            `json:"history,omitempty"`
+	Stats  []MetricStat   `json:"stats,omitempty"`
+	Gauges []MetricGauge  `json:"gauges,omitempty"`
+	Usage  []MetricUsage  `json:"usage,omitempty"`
+	Series []MetricSeries `json:"series,omitempty"`
 }
 
 // GraphLayout picks the initial arrangement. Grid lays out each connected
@@ -1085,6 +1089,11 @@ type Stream struct {
 	ID      string     `json:"id"`
 	Kind    StreamKind `json:"kind"`
 	RouteID string     `json:"routeId"`
+	// History is how much of a metrics stream's recent samples the core keeps
+	// per session and replays as a backfill when a viewer subscribes, so charts
+	// reopen with their past instead of an empty axis. Zero means
+	// DefaultMetricsHistory; NoMetricsHistory turns it off.
+	History time.Duration `json:"history,omitempty"`
 }
 
 // HeaderSpec configures a resource DetailView header. Detail actions live in
