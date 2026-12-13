@@ -146,6 +146,8 @@ test("rdp: toolbar text reaches FreeRDP and End works after Ctrl+Alt+Del in a ne
 
   await clickRemote(page, 300, 200);
   await viewport(page).focus();
+  // On an X desktop Ctrl+Alt+Del is ordinary input: xterm leaves a "~".
+  await page.keyboard.press("Control+U");
   await page.keyboard.type("ouch /tmp/live-home");
   await page.keyboard.press("Home");
   await page.keyboard.type("t");

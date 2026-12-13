@@ -43,6 +43,17 @@ export function useToolbarReveal(fullscreen: Ref<boolean>, pinKey: string) {
     hide.stop();
   }
 
+  // Keyboard focus keeps the bar shown; the focus a click leaves on a
+  // button does not, or the bar would never hide after Full screen.
+  function onFocusIn(event: FocusEvent): void {
+    const target = event.target as Element | null;
+    focused.value = !!target?.matches(":focus-visible");
+  }
+
+  function onFocusOut(): void {
+    focused.value = false;
+  }
+
   function onToolbarEnter(): void {
     hovered.value = true;
     hide.stop();
@@ -59,6 +70,8 @@ export function useToolbarReveal(fullscreen: Ref<boolean>, pinKey: string) {
     shown,
     focused,
     engaged,
+    onFocusIn,
+    onFocusOut,
     onPointerMove,
     onToolbarEnter,
     onToolbarLeave,

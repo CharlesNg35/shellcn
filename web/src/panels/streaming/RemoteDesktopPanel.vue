@@ -92,6 +92,8 @@ const controls = useDesktopControls({
   onEscape: () => toolbar.value?.focusFirst(),
 });
 
+// Close codes from 4000 up carry an HTTP status the server decided on.
+const FINAL_CLOSE_CODES = 4000;
 const channel = computed(() => channelStatus(status.value, closeCode.value));
 const auto = useAutoReconnect({
   status: computed(() => channel.value.status),
@@ -298,6 +300,18 @@ async function handleEngineStatus(
   ) {
     return;
   }
+  // A close before the first picture is a failed attempt (a target still
+  // booting accepts and drops), not the remote ending a session: retry it.
+  if (
+    status.value === "connecting" &&
+    (nextStatus === "disconnected" || nextStatus === "connection-lost") &&
+    (closeCode.value === undefined || closeCode.value < FINAL_CLOSE_CODES)
+  ) {
+    error.value ??=
+      "The remote desktop closed the connection before showing the screen.";
+    status.value = "error";
+    return;
+  }
   status.value = nextStatus;
 }
 
@@ -412,8 +426,8 @@ onUnmounted(() => {
       data-testid="desktop-toolbar-dock"
       @pointerenter="reveal.onToolbarEnter"
       @pointerleave="reveal.onToolbarLeave"
-      @focusin="reveal.focused.value = true"
-      @focusout="reveal.focused.value = false"
+      @focusin="reveal.onFocusIn"
+      @focusout="reveal.onFocusOut"
     >
       <DesktopToolbar
         ref="toolbar"

@@ -368,6 +368,32 @@ describe("remote desktop panel toolbar", () => {
     }
   });
 
+  it("retries a connection the remote drops before the first picture", async () => {
+    const { w, rfb } = await mountPanel();
+    vi.useFakeTimers();
+    try {
+      dropSocket(1006);
+      rfb.emit("disconnect", { clean: true });
+      await vi.advanceTimersByTimeAsync(1500);
+      await flushPromises();
+      expect(rfbs).toHaveLength(2);
+
+      // The target, still booting, accepts the attempt and closes it cleanly.
+      dropSocket(1000);
+      rfbs.at(-1)!.emit("disconnect", { clean: true });
+      await flushPromises();
+      const notice = w.get('[data-test="desktop-notice"]');
+      expect(notice.text()).not.toContain("Session ended");
+      expect(notice.text()).toContain("Reconnecting in");
+      await vi.advanceTimersByTimeAsync(5000);
+      await flushPromises();
+      expect(rfbs).toHaveLength(3);
+    } finally {
+      vi.useRealTimers();
+      w.unmount();
+    }
+  });
+
   it("marks keyboard capture once and shows no rate before it is measured", async () => {
     const { w } = await mountPanel();
     expect(w.get('[data-testid="desktop-readout"]').text()).toContain("— B/s");

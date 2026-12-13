@@ -6,6 +6,11 @@ function pointerAt(y: number): PointerEvent {
   return { clientY: y } as PointerEvent;
 }
 
+function focusOn(visible: boolean): FocusEvent {
+  const target = { matches: (q: string) => q === ":focus-visible" && visible };
+  return { target } as unknown as FocusEvent;
+}
+
 describe("desktop toolbar reveal", () => {
   beforeEach(() => {
     localStorage.clear();
@@ -53,14 +58,23 @@ describe("desktop toolbar reveal", () => {
     fullscreen.value = true;
     await nextTick();
     vi.advanceTimersByTime(1500);
-    reveal.focused.value = true;
+    reveal.onFocusIn(focusOn(true));
     expect(reveal.shown.value).toBe(true);
-    reveal.focused.value = false;
+    reveal.onFocusOut();
     reveal.engaged.value = true;
     expect(reveal.shown.value).toBe(true);
     reveal.engaged.value = false;
     reveal.pinned.value = true;
     expect(reveal.floating.value).toBe(false);
     expect(reveal.shown.value).toBe(true);
+  });
+
+  it("hides even though a click left focus on a toolbar button", async () => {
+    const { fullscreen, reveal } = setup();
+    fullscreen.value = true;
+    await nextTick();
+    reveal.onFocusIn(focusOn(false));
+    vi.advanceTimersByTime(1500);
+    expect(reveal.shown.value).toBe(false);
   });
 });
