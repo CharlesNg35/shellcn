@@ -229,6 +229,20 @@ export function confirmMessage(
   targets: ActionTarget[],
   ctx: ConfirmContext = {},
 ): string {
+  const values = requestValues(action.input, ctx.input);
+  const notes = (action.confirmNotes ?? [])
+    .filter((n) => isVisible(n.when, values))
+    .map((n) => n.text);
+  return [baseMessage(action, targets, ctx), ...notes]
+    .filter(Boolean)
+    .join(" ");
+}
+
+function baseMessage(
+  action: Action,
+  targets: ActionTarget[],
+  ctx: ConfirmContext,
+): string {
   if (action.noun) {
     const consequence =
       targets.length === 1 && targets[0]

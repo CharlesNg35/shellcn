@@ -80,6 +80,46 @@ describe("action targets", () => {
     ).toBe("Restore 300");
   });
 
+  it("adds a confirm note only while its input condition holds", () => {
+    const restore: Action = {
+      id: "restore",
+      label: "Restore",
+      routeId: "restore",
+      risk: RiskLevel.Destructive,
+      requiresConfirm: true,
+      confirmText: "Restore this backup archive into ${option.vmid}.",
+      confirmNotes: [
+        {
+          when: { allOf: [{ field: "force", op: "eq", value: true }] },
+          text: "Its disks are replaced.",
+        },
+      ],
+      input: {
+        groups: [
+          {
+            name: "Restore",
+            fields: [
+              { key: "vmid", label: "VMID", type: "text" },
+              { key: "force", label: "Overwrite", type: "toggle" },
+            ],
+          },
+        ],
+      },
+    };
+    const option = { vmid: "VM 100 (web)" };
+    expect(
+      confirmMessage(restore, [], { input: { vmid: "100" }, option }),
+    ).toBe("Restore this backup archive into VM 100 (web).");
+    expect(
+      confirmMessage(restore, [], {
+        input: { vmid: "100", force: true },
+        option,
+      }),
+    ).toBe(
+      "Restore this backup archive into VM 100 (web). Its disks are replaced.",
+    );
+  });
+
   it("keeps a target readable when its template cannot resolve", () => {
     expect(
       targetLabel(terminate, {

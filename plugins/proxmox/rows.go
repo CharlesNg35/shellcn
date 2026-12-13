@@ -157,3 +157,16 @@ func numInt(v any) int64 { return int64(numFloat(v)) }
 func round1(f float64) float64 { return math.Round(f*10) / 10 }
 
 func ptr[T any](v T) *T { return &v }
+
+// nextVMID is the cluster's next free VMID, or "" when the token may not ask:
+// it only adds a suggestion.
+func (s *Session) nextVMID(ctx context.Context) string {
+	var out any
+	if err := s.do(ctx, func(c *pmox.Client) error { return c.Get(ctx, "/cluster/nextid", &out) }); err != nil {
+		return ""
+	}
+	if id := fmt.Sprint(out); validVMID(id) {
+		return id
+	}
+	return ""
+}

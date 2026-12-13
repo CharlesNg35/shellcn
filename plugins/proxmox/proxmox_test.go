@@ -1050,8 +1050,8 @@ func TestRestoreNamesTheGuestItWouldReplace(t *testing.T) {
 		routes[r.ID] = r
 	}
 	want := map[string][]string{
-		"qemu": {"100=VM 100 (web)", "9000=VM 9000 (debian-template)"},
-		"lxc":  {"200=CT 200 (ct1)"},
+		"qemu": {"100=VM 100 (web)", "101=101 (next free VMID)", "9000=VM 9000 (debian-template)"},
+		"lxc":  {"101=101 (next free VMID)", "200=CT 200 (ct1)"},
 	}
 	for kind, options := range want {
 		for _, a := range New().Manifest().Actions {

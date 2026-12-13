@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { mount } from "@vue/test-utils";
 import AutoComplete from "primevue/autocomplete";
 import PrimeVue from "primevue/config";
@@ -90,6 +90,49 @@ describe("autocomplete field", () => {
     await input.trigger("keydown", { key: "Escape", code: "Escape" });
     await settle();
     expect(listShown()).toBe(false);
+
+    await input.setValue("10");
+    await settle();
+    expect(listShown()).toBe(true);
+    w.unmount();
+  });
+  it("cancels the pending search on Escape before the list ever opened", async () => {
+    const field: Field = {
+      key: "vmid",
+      label: "VMID",
+      type: "autocomplete",
+      options: [{ label: "VM 100 (web)", value: "100" }],
+    };
+    const w = mount(FormField, {
+      attachTo: document.body,
+      props: {
+        field,
+        modelValue: "",
+        "onUpdate:modelValue": (v: unknown) => w.setProps({ modelValue: v }),
+      },
+      global: {
+        plugins: [[PrimeVue, { unstyled: true, pt: primeVuePassthrough }]],
+        stubs: { transition: false },
+      },
+    });
+    const input = w.find("input");
+    const listShown = () => document.querySelector('[role="listbox"]') !== null;
+    const settle = () => new Promise((r) => setTimeout(r, 400));
+
+    const reachedDialog = vi.fn();
+    document.addEventListener("keydown", reachedDialog);
+
+    await input.setValue("1");
+    await input.trigger("keydown", { key: "Escape", code: "Escape" });
+    await settle();
+    expect(listShown()).toBe(false);
+    expect(reachedDialog).not.toHaveBeenCalled();
+
+    // With no search pending, Escape is the dialog's again.
+    await input.trigger("keydown", { key: "Escape", code: "Escape" });
+    expect(reachedDialog).toHaveBeenCalledTimes(1);
+    document.removeEventListener("keydown", reachedDialog);
+    expect(w.emitted("update:modelValue")?.at(-1)).toEqual(["1"]);
 
     await input.setValue("10");
     await settle();

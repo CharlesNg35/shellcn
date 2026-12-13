@@ -19,7 +19,7 @@ type taskResult struct {
 }
 
 var (
-	vmidRe  = regexp.MustCompile(`^[1-9][0-9]{0,9}$`)
+	vmidRe  = regexp.MustCompile(`^[1-9][0-9]{2,8}$`)
 	diskRe  = regexp.MustCompile(`^[a-z]+[0-9]+$`)
 	sizeRe  = regexp.MustCompile(`^\+?[1-9][0-9]*[KMGT]?$`)
 	nodeRe  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.-]*$`)
@@ -88,7 +88,7 @@ func (s *Session) delUPID(ctx context.Context, path string) (string, error) {
 // guest-name field to the kind's parameter (qemu: name, lxc: hostname).
 func cloneBody(kind, newID, name, target, storage string, full bool) (map[string]any, error) {
 	if !validVMID(newID) {
-		return nil, fmt.Errorf("%w: target VMID must be a positive integer", plugin.ErrInvalidInput)
+		return nil, fmt.Errorf("%w: target VMID must be from 100 to 999999999", plugin.ErrInvalidInput)
 	}
 	body := map[string]any{"newid": newID}
 	if name = strings.TrimSpace(name); name != "" {
@@ -171,7 +171,7 @@ func guestDestroy(kind string) plugin.Handler {
 // lxc restores by passing the backup volume as `ostemplate` with `restore=1`.
 func restoreBody(kind, vmid, archive, storage string, force bool) (map[string]any, error) {
 	if !validVMID(vmid) {
-		return nil, fmt.Errorf("%w: target VMID must be a positive integer", plugin.ErrInvalidInput)
+		return nil, fmt.Errorf("%w: target VMID must be from 100 to 999999999", plugin.ErrInvalidInput)
 	}
 	if strings.TrimSpace(archive) == "" {
 		return nil, fmt.Errorf("%w: backup archive is required", plugin.ErrInvalidInput)

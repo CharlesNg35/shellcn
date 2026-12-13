@@ -36,6 +36,31 @@ func validateConfirmTemplates(a Action, routes map[string]Route, add func(string
 	}
 }
 
+// validateConfirmNotes checks that each note has text and a condition over
+// fields of the route's Input.
+func validateConfirmNotes(a Action, routes map[string]Route, add func(string, ...any)) {
+	if len(a.ConfirmNotes) == 0 {
+		return
+	}
+	rt, ok := routes[a.RouteID]
+	if !ok || rt.Input == nil {
+		add("action %q has confirmNotes but its route has no Input schema to evaluate them over", a.ID)
+		return
+	}
+	for i, n := range a.ConfirmNotes {
+		if strings.TrimSpace(n.Text) == "" || n.When == nil {
+			add("action %q confirmNotes[%d] needs text and a when condition", a.ID, i)
+			continue
+		}
+		for _, field := range conditionFields(n.When) {
+			key, _, _ := strings.Cut(field, ".")
+			if !rt.Input.hasField(key) {
+				add("action %q confirmNotes[%d] references %q, which is not a field of its route's Input", a.ID, i, field)
+			}
+		}
+	}
+}
+
 func confirmTokenProblem(expr string, input *Schema) string {
 	root, rest, _ := strings.Cut(expr, ".")
 	switch root {

@@ -244,6 +244,33 @@ describe("SchemaForm", () => {
     expect(emitted.at(-1)?.[0]).toMatchObject({ vmid: 101 });
   });
 
+  it("commits a typed number once, not again on blur", async () => {
+    const w = mount(SchemaForm, {
+      props: {
+        schema: {
+          groups: [
+            {
+              name: "Restore",
+              fields: [{ key: "vmid", label: "VMID", type: "number" }],
+            },
+          ],
+        },
+        modelValue: {},
+      },
+    });
+    await flushPromises();
+    const input = w.find("input");
+    for (const key of ["1", "0", "5"]) {
+      await input.trigger("keypress", { key, code: `Digit${key}` });
+    }
+    await input.trigger("blur");
+    await flushPromises();
+    const values = (w.emitted("update:modelValue") ?? [])
+      .map((e) => (e[0] as { vmid?: unknown }).vmid)
+      .filter((v) => v !== undefined);
+    expect(values).toEqual([1, 10, 105]);
+  });
+
   it("reports the label of the option each value matches", async () => {
     const w = mount(SchemaForm, {
       props: {

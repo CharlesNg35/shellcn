@@ -733,6 +733,8 @@ export interface Action {
   criticalWhen?: Condition;
   requiresConfirm: boolean;
   confirmText?: string;
+  // confirmNotes: sentences added to the confirm text when the input matches.
+  confirmNotes?: { when: Condition; text: string }[];
   target?: string;
   confirmPhrase?: string;
   input?: Schema;

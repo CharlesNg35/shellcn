@@ -1,0 +1,4 @@
+project: sdk
+kind: Added
+body: '**Conditional confirm notes.** `Action.ConfirmNotes` (`[]ConfirmNote{When, Text}`) adds sentences after `ConfirmText` in the confirm dialog only while the action''s input matches `When`, e.g. "Its disks are replaced." only with overwrite on. Each condition may reference only fields of the route''s `Input`; validation reports anything else.'
+time: 2026-12-13T23:45:00.000000000Z

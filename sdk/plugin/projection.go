@@ -32,6 +32,7 @@ type ProjectedAction struct {
 	CriticalWhen    *Condition        `json:"criticalWhen,omitempty"`
 	RequiresConfirm bool              `json:"requiresConfirm"`
 	ConfirmText     string            `json:"confirmText,omitempty"`
+	ConfirmNotes    []ConfirmNote     `json:"confirmNotes,omitempty"`
 	Target          string            `json:"target,omitempty"`
 	ConfirmPhrase   string            `json:"confirmPhrase,omitempty"`
 	Input           *Schema           `json:"input,omitempty"`
@@ -151,6 +152,7 @@ func BuildProjection(m Manifest, routes map[string]Route) Projection {
 				Body:            a.Body,
 				RequiresConfirm: a.Confirm,
 				ConfirmText:     a.ConfirmText,
+				ConfirmNotes:    a.ConfirmNotes,
 				Target:          a.Target,
 				ConfirmPhrase:   a.ConfirmPhrase,
 				OnSuccess:       a.OnSuccess,
