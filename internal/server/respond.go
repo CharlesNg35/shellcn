@@ -24,6 +24,9 @@ type errorEnvelope struct {
 	Error  string              `json:"error"`
 	Fields []plugin.FieldError `json:"fields,omitempty"`
 	Cause  connerr.Cause       `json:"cause,omitempty"`
+	// ConfirmCount is the number a held critical request must be confirmed
+	// with, when it names several targets.
+	ConfirmCount int `json:"confirmCount,omitempty"`
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -106,6 +109,8 @@ func writeError(w http.ResponseWriter, log *slog.Logger, err error) {
 		env.Fields = plugin.FieldErrorsFrom(err)
 	case http.StatusServiceUnavailable, http.StatusGatewayTimeout:
 		env.Cause = connerr.Classify(err)
+	case http.StatusPreconditionRequired:
+		env.ConfirmCount = confirmCount(err)
 	}
 	writeJSON(w, status, env)
 }

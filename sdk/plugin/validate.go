@@ -623,6 +623,14 @@ func validateLayout(m Manifest, routes map[string]Route, actionIDs map[string]bo
 			add("%s references unknown route %q", ctx, routeID)
 		}
 	}
+	// A download is fetched by a plain navigation, which cannot carry the
+	// typed confirmation, so a critical route cannot be one.
+	checkDownloadRouteID := func(ctx string, routeID string) {
+		checkRouteID(ctx, routeID)
+		if rt, ok := routes[routeID]; ok && (rt.Critical || rt.CriticalWhen != nil) {
+			add("%s references critical route %q: a download cannot carry the typed confirmation; make the critical step an action that prepares the file, and download it from a route that is not critical", ctx, routeID)
+		}
+	}
 	checkWriteRouteID := func(ctx string, routeID string) {
 		if routeID == "" {
 			return
@@ -700,7 +708,7 @@ func validateLayout(m Manifest, routes map[string]Route, actionIDs map[string]bo
 	// variant inherits the panel's source). ctx strings match the originals so
 	// error messages are unchanged.
 	checkConfig := func(ctx string, config PanelConfig) {
-		checkPanelConfigRoutes(ctx, config, checkReadSource, checkWriteSource, checkRouteID, checkWriteRouteID, checkMultipartRouteID, checkStreamSource, checkPanelSource, checkActionIDs, checkBridgeRoute, add)
+		checkPanelConfigRoutes(ctx, config, checkReadSource, checkWriteSource, checkRouteID, checkWriteRouteID, checkMultipartRouteID, checkDownloadRouteID, checkStreamSource, checkPanelSource, checkActionIDs, checkBridgeRoute, add)
 	}
 	checkPanel := func(ctx string, p Panel) {
 		checkPanelSource(ctx+" source", p.Type, p.Source)
@@ -855,6 +863,7 @@ func checkPanelConfigRoutes(
 	checkRouteID func(string, string),
 	checkWriteRouteID func(string, string),
 	checkMultipartRouteID func(string, string),
+	checkDownloadRouteID func(string, string),
 	checkStreamSource func(string, *DataSource),
 	checkPanelSource func(string, PanelType, *DataSource),
 	checkActionIDs func(string, []string),
@@ -864,7 +873,7 @@ func checkPanelConfigRoutes(
 	// recursePanel checks a nested panel (dashboard cell, split child) and its
 	// variants, threading the same checkers through the recursion.
 	recurseConfig := func(ctx string, cfg PanelConfig) {
-		checkPanelConfigRoutes(ctx, cfg, checkReadSource, checkWriteSource, checkRouteID, checkWriteRouteID, checkMultipartRouteID, checkStreamSource, checkPanelSource, checkActionIDs, checkBridgeRoute, add)
+		checkPanelConfigRoutes(ctx, cfg, checkReadSource, checkWriteSource, checkRouteID, checkWriteRouteID, checkMultipartRouteID, checkDownloadRouteID, checkStreamSource, checkPanelSource, checkActionIDs, checkBridgeRoute, add)
 	}
 	recursePanel := func(ctx string, p Panel) {
 		if p.Type == "" {
@@ -900,7 +909,7 @@ func checkPanelConfigRoutes(
 		checkActionIDs(ctx+" menuActionIds", c.MenuActionIDs)
 	case FileBrowserConfig:
 		checkRouteID(ctx+" routes.read", c.Routes.Read)
-		checkRouteID(ctx+" routes.download", c.Routes.Download)
+		checkDownloadRouteID(ctx+" routes.download", c.Routes.Download)
 		checkWriteRouteID(ctx+" routes.write", c.Routes.Write)
 		checkMultipartRouteID(ctx+" upload.routeId", c.Upload.RouteID)
 		if c.Upload.RouteID != "" && (c.Upload.MaxBytes <= 0 || c.Upload.MaxBytes > MaxUploadBytes) {

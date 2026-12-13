@@ -9,6 +9,11 @@ import { clearStoredScope } from "./stores/scope";
 import { purgeUserStorage } from "./lib/userStorage";
 import AppToast from "./components/AppToast.vue";
 import { bulkResult } from "./panels/shared/bulkResult";
+import { setConfirmationHandler } from "./api/dataSource";
+import {
+  askForConfirmation,
+  pendingConfirmation,
+} from "./panels/shared/heldConfirmation";
 import AppIcon from "./components/AppIcon.vue";
 import AppRouteLoader from "./components/AppRouteLoader.vue";
 import WasmStage from "./panels/wasm/WasmStage.vue";
@@ -18,6 +23,9 @@ import { encodeRedirectTarget } from "./router/redirect";
 // The bulk result table loads only once a run has results to show.
 const BulkResultDialog = defineAsyncComponent(
   () => import("./panels/shared/BulkResultDialog.vue"),
+);
+const HeldConfirmationDialog = defineAsyncComponent(
+  () => import("./panels/shared/HeldConfirmationDialog.vue"),
 );
 
 const toast = useToast();
@@ -66,6 +74,7 @@ onMounted(() => {
   removeAfterGuard = router.afterEach(stopRouteLoading);
   removeErrorGuard = router.onError(stopRouteLoading);
 
+  setConfirmationHandler(askForConfirmation);
   setApiErrorHandler((err: ApiError) => {
     if (err.status === 401 && err.authRequired) {
       if (router.currentRoute.value.name !== "login") {
@@ -102,6 +111,7 @@ onMounted(() => {
 });
 onUnmounted(() => {
   setApiErrorHandler(null);
+  setConfirmationHandler(null);
   lastApiErrorToast = undefined;
   removeBeforeGuard?.();
   removeAfterGuard?.();
@@ -132,6 +142,7 @@ onUnmounted(() => {
   </template>
   <AppToast />
   <BulkResultDialog v-if="bulkResult" />
+  <HeldConfirmationDialog v-if="pendingConfirmation" />
   <WasmStage />
   <WebProxyStage />
   <ConfirmDialog>

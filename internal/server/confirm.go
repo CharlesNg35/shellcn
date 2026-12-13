@@ -49,17 +49,36 @@ func cleanConfirmation(s string) string {
 	return strings.TrimSpace(s)
 }
 
+// confirmationError refuses a critical request; count is the number to type
+// when the request names several targets in one list.
+type confirmationError struct{ count int }
+
+func (e *confirmationError) Error() string {
+	if e.count > 0 {
+		return fmt.Sprintf("%v: this operation acts on %d targets; confirm it by typing that number", errConfirmationRequired, e.count)
+	}
+	return fmt.Sprintf("%v: this operation is critical; confirm it by typing its target", errConfirmationRequired)
+}
+
+func (e *confirmationError) Unwrap() error { return errConfirmationRequired }
+
+// confirmCount is the number a held request must be confirmed with, if any.
+func confirmCount(err error) int {
+	var held *confirmationError
+	if errors.As(err, &held) {
+		return held.count
+	}
+	return 0
+}
+
 // checkConfirmation is the confirmation a critical request ran with, or why
 // it may not run. A request that is not critical needs none and records none.
 func checkConfirmation(need plugin.Confirmation, phrase string) (string, error) {
 	if !need.Required {
 		return "", nil
 	}
-	if phrase == "" {
-		return "", fmt.Errorf("%w: this operation is critical; confirm it by typing its target", errConfirmationRequired)
-	}
-	if need.Count > 0 && phrase != strconv.Itoa(need.Count) {
-		return "", fmt.Errorf("%w: this operation acts on %d targets; confirm it by typing that number", errConfirmationRequired, need.Count)
+	if phrase == "" || (need.Count > 0 && phrase != strconv.Itoa(need.Count)) {
+		return "", &confirmationError{count: need.Count}
 	}
 	return phrase, nil
 }

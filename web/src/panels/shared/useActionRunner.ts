@@ -268,7 +268,7 @@ export function useActionRunner(opts: ActionRunnerOptions) {
       body(action, t, form),
       params(action, t),
       action.method ?? "POST",
-      { confirmation },
+      { confirmation, heldByCaller: true },
     ) as Promise<Record<string, unknown>>;
   }
 

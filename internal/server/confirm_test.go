@@ -87,6 +87,9 @@ func TestCriticalConfirmationOfSeveralTargetsIsTheirCount(t *testing.T) {
 			if resp.Status != tc.status {
 				t.Fatalf("status %d body %s, want %d", resp.Status, resp.Body, tc.status)
 			}
+			if tc.status == http.StatusPreconditionRequired && !strings.Contains(string(resp.Body), `"confirmCount":3`) {
+				t.Fatalf("the held list does not say how many to confirm: %s", resp.Body)
+			}
 		})
 	}
 }
@@ -129,5 +132,15 @@ func TestInvokeRouteCriticalNeedsTheApprovedConfirmation(t *testing.T) {
 	}
 	if _, err := h.srv.InvokeRoute(context.Background(), h.user(t, "op"), "c-op", "tester.drop", map[string]string{"name": "orders"}, nil, "orders"); err != nil {
 		t.Fatalf("approved: %v", err)
+	}
+}
+
+// A download is fetched by navigation, which cannot carry the typed
+// confirmation, so no ticket is minted for a critical route.
+func TestNoDownloadTicketForACriticalRoute(t *testing.T) {
+	h := newHarness(t)
+	resp := h.do(t, http.MethodPost, "/api/connections/c-op/downloads", "op", strings.NewReader(`{"routeId":"tester.drop","params":{"name":"orders"}}`))
+	if resp.Status != http.StatusBadRequest || !strings.Contains(string(resp.Body), "cannot carry its typed confirmation") {
+		t.Fatalf("status %d body %s", resp.Status, resp.Body)
 	}
 }

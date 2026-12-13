@@ -14,6 +14,8 @@ export class ApiError extends Error {
   // Set when the server says the connection itself is gone for this user
   // (deleted, or their access revoked), not just a resource inside it.
   goneConnectionId?: string;
+  // On a 428, the number a held critical request must be confirmed with.
+  confirmCount?: number;
 
   constructor(
     status: number,
@@ -73,17 +75,22 @@ export function apiErrorFromResponse(
 ): ApiError {
   let message = statusText;
   let fields: ApiFieldError[] = [];
+  let confirmCount: number | undefined;
   try {
     const parsed = JSON.parse(body) as {
       error?: string;
       fields?: ApiFieldError[];
+      confirmCount?: number;
     };
     if (parsed.error) message = parsed.error;
     if (Array.isArray(parsed.fields)) fields = parsed.fields;
+    confirmCount = parsed.confirmCount;
   } catch {
     if (body) message = body;
   }
-  return new ApiError(status, message, authRequired, fields);
+  const err = new ApiError(status, message, authRequired, fields);
+  if (confirmCount) err.confirmCount = confirmCount;
+  return err;
 }
 
 async function responseError(res: Response): Promise<ApiError> {

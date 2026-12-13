@@ -299,9 +299,15 @@ Design points the code must honor:
   count. The header is the caller's text, not a proof a person typed it: it
   stops blind or scripted calls and is audited as `confirmed`, a key no plugin
   can write. The renderer sends it after the dialog and answers a 428 by
-  reopening the dialog as critical and retrying; the AI tools send it only
-  after the user approves in chat, never from model output. A download ticket
-  cannot carry it.
+  reopening the dialog as critical and retrying. Every other route call (form
+  submits, editor saves, uploads) goes through the same request helpers, which
+  answer a 428 with one app-wide confirm dialog (the count from the 428's
+  `confirmCount`, else the connection name) and resend; so a route that turns
+  critical never strands a caller. The AI tools send it only after the user
+  approves in chat, never from model output. A download is fetched by
+  navigation and cannot carry it: validation rejects a critical
+  `routes.download`, and the gateway mints no download ticket for a critical
+  route. Make the critical step an action that prepares the file instead.
 - **Streams confirm in-band.** A WebSocket route cannot be `Critical` (a
   stream carries no per-operation header). A critical operation inside a
   stream (a destructive console command, a typed confirm in a terminal) holds
