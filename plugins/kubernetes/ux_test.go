@@ -529,12 +529,12 @@ func projectedActions() map[string]plugin.ProjectedAction {
 func TestDestructiveActionsNeedTypedConfirmation(t *testing.T) {
 	actions := projectedActions()
 	for _, id := range []string{"kubernetes.resource.delete", "kubernetes.customresource.delete", "kubernetes.node.drain"} {
-		if !plugin.NeedsTypedConfirm(actions[id]) {
+		if !plugin.NeedsTypedConfirm(actions[id], nil) {
 			t.Errorf("%s must ask the user to type the target", id)
 		}
 	}
 	for _, id := range []string{"kubernetes.node.cordon", "kubernetes.rollout.pause", "kubernetes.cronjob.suspend"} {
-		if plugin.NeedsTypedConfirm(actions[id]) {
+		if plugin.NeedsTypedConfirm(actions[id], nil) {
 			t.Errorf("%s is reversible and should not need typing", id)
 		}
 	}
