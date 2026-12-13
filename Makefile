@@ -1,4 +1,4 @@
-.PHONY: help install build build-go build-agent build-live-fakes build-web ensure-web-dist test test-web test-e2e live-e2e test-cover lint lint-go lint-web fmt format fmt-go fmt-web fmt-check fmt-check-go fmt-check-web install-gofumpt tidy run dev dev-web dev-site dev-api dev-server clean tools proto
+.PHONY: help install build build-go build-agent build-live-fakes build-web ensure-web-dist test test-web test-e2e live-e2e test-cover lint lint-go lint-web fmt format fmt-go fmt-web fmt-check fmt-check-go fmt-check-web install-gofumpt install-golangci-lint tidy run dev dev-web dev-site dev-api dev-server clean tools proto
 
 BIN_DIR ?= bin
 APP_NAME ?= shellcn
@@ -11,7 +11,8 @@ VERSION ?= $(shell git describe --tags --exact-match 2>/dev/null || echo v0.1.0-
 GO_LDFLAGS ?= -s -w -X main.version=$(VERSION)
 GO_SOURCE_DIRS := cmd internal plugins sdk test
 # Must match the gofumpt bundled in the pinned golangci-lint (v2.12 → v0.9.2), or fmt and lint disagree.
-GOFUMPT_VERSION ?= v0.9.2
+GOFUMPT_VERSION ?= v0.12.0
+GOLANGCI_LINT_VERSION ?= v2.16.0
 
 help:
 	@echo "ShellCN — make targets"
@@ -31,7 +32,7 @@ help:
 	@echo "  dev-site    Run the landing-site dev server (site/, http://localhost:5175)"
 	@echo "  install     Install Go + frontend dependencies"
 	@echo "  proto       Generate plugin protobuf stubs (buf generate)"
-	@echo "  tools       Install dev tools (wgo, gofumpt, buf, protoc-gen-go*)"
+	@echo "  tools       Install dev tools (wgo, gofumpt, golangci-lint, buf, protoc-gen-go*)"
 	@echo "  clean       Remove build artifacts"
 
 install:
@@ -149,12 +150,17 @@ clean:
 tools:
 	@go install github.com/bokwoon95/wgo@latest
 	@$(MAKE) --no-print-directory install-gofumpt
+	@$(MAKE) --no-print-directory install-golangci-lint
 	@go install github.com/bufbuild/buf/cmd/buf@latest
 	@go install google.golang.org/protobuf/cmd/protoc-gen-go@latest
 	@go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@latest
 
 install-gofumpt:
 	@go install mvdan.cc/gofumpt@$(GOFUMPT_VERSION)
+
+# The binary release, as golangci-lint recommends over go install.
+install-golangci-lint:
+	@curl -sSfL https://golangci-lint.run/install.sh | sh -s -- -b "$$(go env GOPATH)/bin" $(GOLANGCI_LINT_VERSION)
 
 proto:
 	@echo "Generating plugin protobuf stubs..."
