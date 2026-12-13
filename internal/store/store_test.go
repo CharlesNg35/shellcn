@@ -72,6 +72,9 @@ func TestStoreSuite(t *testing.T) {
 			t.Run("recordings", func(t *testing.T) { testRecordings(t, f.open(t)) })
 			t.Run("pluginStorage", func(t *testing.T) { testPluginStorage(t, f.open(t)) })
 			t.Run("exactKeys", func(t *testing.T) { testExactKeys(t, f.open(t)) })
+			if f.name != "memory" {
+				t.Run("keyLengths", func(t *testing.T) { testKeyLengths(t, f.open(t)) })
+			}
 			t.Run("liveStateLeases", func(t *testing.T) { testLiveStateLeases(t, f.open(t)) })
 			t.Run("aiProviders", func(t *testing.T) { testAIProviders(t, f.open(t)) })
 			t.Run("queryHistory", func(t *testing.T) { testQueryHistory(t, f.open(t)) })
@@ -987,6 +990,14 @@ func testExactKeys(t *testing.T, s *store.Store) {
 	if len(rows) != len(keys) {
 		t.Fatalf("want %d distinct items, got %d: %+v", len(keys), len(rows), rows)
 	}
+	for prefix, want := range map[string]string{"Ke": "Key", "ke": "key"} {
+		f := scope
+		f.KeyPrefix = prefix
+		got, err := s.PluginStorage.List(ctx, f)
+		if err != nil || len(got) != 1 || got[0].ItemKey != want {
+			t.Fatalf("prefix %q must match only %q, got %+v %v", prefix, want, got, err)
+		}
+	}
 	for _, k := range keys {
 		f := scope
 		f.Key = k
@@ -1016,5 +1027,33 @@ func TestMySQLRefusesOverLongValuesOnALaxServer(t *testing.T) {
 	long := strings.Repeat("x", 300)
 	if err := s.Users.Create(context.Background(), &models.User{ID: "lax-u1", Username: long}, "h"); err == nil {
 		t.Fatal("a 300-character username must be refused, not truncated")
+	}
+}
+
+// A key-column value longer than its MySQL column is refused as invalid input
+// on every SQL backend, through struct writes and map updates alike.
+func testKeyLengths(t *testing.T, s *store.Store) {
+	ctx := context.Background()
+	long := strings.Repeat("n", 192)
+	p := &models.AIProviderConfig{ID: "kl-p1", OwnerID: "kl-owner", Kind: models.AIProviderOpenAI, Name: long}
+	if err := s.AIProviders.Create(ctx, p); !errors.Is(err, models.ErrInvalidInput) {
+		t.Fatalf("create with a 192-character name: want invalid input, got %v", err)
+	}
+	p.Name = strings.Repeat("é", 191)
+	if err := s.AIProviders.Create(ctx, p); err != nil {
+		t.Fatalf("a name at the limit, counted in characters, must be stored: %v", err)
+	}
+	p.Name = long
+	if err := s.AIProviders.Update(ctx, p); !errors.Is(err, models.ErrInvalidInput) {
+		t.Fatalf("update to a 192-character name: want invalid input, got %v", err)
+	}
+	if err := s.Preferences.Set(ctx, &models.Preference{UserID: "kl-user", Key: long, Value: "v"}); !errors.Is(err, models.ErrInvalidInput) {
+		t.Fatalf("preference with a 192-character key: want invalid input, got %v", err)
+	}
+	if err := s.ConnectionPlacements.Set(ctx, &models.ConnectionPlacement{UserID: "kl-user", ConnectionID: "kl-c1", FolderID: "f1"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ConnectionPlacements.MoveFolder(ctx, "kl-user", "f1", long); !errors.Is(err, models.ErrInvalidInput) {
+		t.Fatalf("map update to a 192-character folder: want invalid input, got %v", err)
 	}
 }
