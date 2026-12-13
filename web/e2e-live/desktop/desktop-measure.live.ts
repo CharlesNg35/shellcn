@@ -366,8 +366,9 @@ for (const target of targets) {
     // Long session with constant screen activity.
     onTarget(
       target.service,
-      // xrdp runs each logon on its own display, so flood every display.
-      "for x in /tmp/.X11-unix/X*; do DISPLAY=:${x#/tmp/.X11-unix/X} nohup xterm -geometry 110x45+0+0 -e sh -c 'while :; do ls -lR /usr; done' >/dev/null 2>&1 & echo $! >> /tmp/live-soak.pid; done",
+      // xrdp runs each logon on its own display as the logged-on user, so
+      // flood every display, as that user when there is one.
+      `for x in /tmp/.X11-unix/X*; do d=:\${x#/tmp/.X11-unix/X}; c="DISPLAY=$d nohup xterm -geometry 110x45+0+0 -e sh -c 'while :; do ls -lR /usr; done' >/dev/null 2>&1 &"; if id tester >/dev/null 2>&1; then su tester -s /bin/sh -c "XAUTHORITY=/home/tester/.Xauthority $c"; else sh -c "$c"; fi; done`,
     );
     await page.waitForTimeout(3000);
     const animation = await updatesWhile(page, () => page.waitForTimeout(8000));
@@ -404,7 +405,7 @@ for (const target of targets) {
     };
     onTarget(
       target.service,
-      "kill $(cat /tmp/live-soak.pid) 2>/dev/null; rm -f /tmp/live-soak.pid; true",
+      "pkill -f 'xterm -geometr[y] 110x45'; pkill -f 'ls -l[R] /usr'; true",
     );
     await shot(page, `${target.label}-soak-end`);
 
