@@ -12,6 +12,12 @@ export function isToggle(ctrl: TableControl): boolean {
   return (ctrl.type ?? TableControlType.Toggle) === TableControlType.Toggle;
 }
 
+export function offers(ctrl: TableControl, v: string): boolean {
+  if (v === "") return true;
+  if (isToggle(ctrl)) return v === ctrl.on;
+  return (ctrl.options ?? []).some((o) => o.value === v);
+}
+
 // The params the controls add to the source: a value of "" (a toggle that is
 // off, a select on its "all" option) leaves the param out.
 export function controlParams(
@@ -46,8 +52,12 @@ export function useTableControls(
     { flush: "sync" },
   );
 
+  // A remembered value the control no longer offers (its plugin changed `on`
+  // or its options) falls back to the default rather than failing the read.
   function value(ctrl: TableControl): string {
-    return remembered.value[key()]?.[ctrl.param] ?? ctrl.default ?? "";
+    const kept = remembered.value[key()]?.[ctrl.param];
+    if (kept !== undefined && offers(ctrl, kept)) return kept;
+    return ctrl.default ?? "";
   }
 
   function set(ctrl: TableControl, next: string): void {

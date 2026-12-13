@@ -12,7 +12,7 @@ import Button from "primevue/button";
 import { adminUsersApi } from "../api/admin";
 import { invitationsApi } from "../api/invitations";
 import { useAuthStore } from "../stores/auth";
-import { useDefaultPageSize } from "../stores/preferences";
+import { PAGE_SIZES, useDefaultPageSize } from "../stores/preferences";
 import { useNotify } from "../composables/useNotify";
 import { useConfirmAction } from "../composables/useConfirmAction";
 import AppIcon from "../components/AppIcon.vue";
@@ -36,6 +36,7 @@ const crumbs = [
 // The directory endpoints return the whole set, so pagination is what bounds the
 // mounted rows: an enterprise directory would otherwise render in full on open.
 const pageSize = useDefaultPageSize();
+const pageSizeOptions = [...PAGE_SIZES];
 
 const tab = ref("users");
 const users = ref<AdminUser[]>([]);
@@ -171,7 +172,7 @@ async function revokeInvite(inv: InvitationSummary): Promise<void> {
               :value="users"
               :paginator="usersPaginated"
               :rows="pageSize"
-              :rows-per-page-options="[25, 50, 100]"
+              :rows-per-page-options="pageSizeOptions"
               scrollable
               scroll-height="flex"
               @row-click="viewUser($event.data as AdminUser)"
@@ -300,7 +301,7 @@ async function revokeInvite(inv: InvitationSummary): Promise<void> {
               :value="invitations"
               :paginator="invitationsPaginated"
               :rows="pageSize"
-              :rows-per-page-options="[25, 50, 100]"
+              :rows-per-page-options="pageSizeOptions"
               scrollable
               scroll-height="flex"
             >

@@ -207,12 +207,19 @@ func collectionStatsDetailConfig() plugin.ObjectDetailConfig {
 	}
 }
 
+// The validation action is a setting, not a health state: "error" and "warn"
+// name what MongoDB does with an invalid write.
+var validationActionSeverities = map[string]plugin.Severity{
+	"error": plugin.SeveritySecondary,
+	"warn":  plugin.SeveritySecondary,
+}
+
 func collectionValidationDetailConfig() plugin.ObjectDetailConfig {
 	return plugin.ObjectDetailConfig{
 		RawToggle: true,
 		Sections: []plugin.ObjectDetailSection{
 			{Title: "Validation", Fields: []plugin.ObjectDetailField{
-				{Key: "validationAction", Label: "Action", Type: plugin.ColumnBadge},
+				{Key: "validationAction", Label: "Action", Type: plugin.ColumnBadge, Severities: validationActionSeverities},
 				{Key: "validationLevel", Label: "Level", Type: plugin.ColumnBadge},
 				{Key: "validator", Label: "Rules", Type: plugin.ColumnJSON},
 			}},

@@ -52,6 +52,18 @@ describe("useTableControls", () => {
     ).toEqual({ state: "active" });
   });
 
+  it("drops a remembered value the control no longer offers", () => {
+    localStorage.setItem(
+      "shellcn:table-controls",
+      JSON.stringify({ k: { state: "running", kind: "group" } }),
+    );
+    const c = useTableControls(
+      () => [toggle, select],
+      () => "k",
+    );
+    expect(c.params.value).toEqual({ state: "active" });
+  });
+
   it("merges control params over the source params without touching it", () => {
     const source = { routeId: "r", params: { db: "shop", state: "x" } };
     expect(withParams(source, { state: "active" })).toEqual({
