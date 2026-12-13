@@ -95,6 +95,21 @@ func (o Options) withDefaults() Options {
 	return o
 }
 
+const sweepTimeout = 5 * time.Second
+
+// tick is how often the janitor sweeps: often enough to renew leases on time,
+// while health checks still wait out HealthInterval per session.
+func (o Options) tick() time.Duration {
+	return min(o.HealthInterval, o.RenewInterval)
+}
+
+// healthDue reports whether a session last checked at last needs a check now.
+// Half a tick of slack keeps a sweep that runs a little early from pushing
+// the check a whole tick later.
+func (o Options) healthDue(last, now time.Time) bool {
+	return now.Sub(last) >= o.HealthInterval-o.tick()/2
+}
+
 type entry struct {
 	mu              sync.Mutex
 	key             Key
@@ -130,11 +145,15 @@ type Manager struct {
 
 // New starts a manager and its background janitor.
 func New(opts Options) *Manager {
+	return newManager(opts, time.Now)
+}
+
+func newManager(opts Options, now func() time.Time) *Manager {
 	m := &Manager{
 		sessions: make(map[Key]*entry),
 		failures: make(map[Key]failure),
 		opts:     opts.withDefaults(),
-		now:      time.Now,
+		now:      now,
 		stop:     make(chan struct{}),
 	}
 	m.wg.Add(1)
@@ -400,11 +419,7 @@ func (e *entry) shutdown() {
 
 func (m *Manager) janitor() {
 	defer m.wg.Done()
-	interval := m.opts.HealthInterval
-	if m.opts.RenewInterval < interval {
-		interval = m.opts.RenewInterval
-	}
-	ticker := time.NewTicker(interval)
+	ticker := time.NewTicker(m.opts.tick())
 	defer ticker.Stop()
 	for {
 		select {
@@ -426,47 +441,54 @@ func (m *Manager) sweep() {
 	}
 	m.mu.Unlock()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	for _, e := range snapshot {
+		m.sweepEntry(e)
+	}
+}
+
+// sweepEntry renews, reclaims or health-checks one session under its own
+// timeout, so a hung upstream cannot hold up the others.
+func (m *Manager) sweepEntry(e *entry) {
+	ctx, cancel := context.WithTimeout(context.Background(), sweepTimeout)
 	defer cancel()
 
-	for _, e := range snapshot {
-		e.mu.Lock()
-		idle := e.channels == 0 && e.streams == 0 && m.now().Sub(e.lastUsed) > m.opts.IdleTimeout
-		sess := e.sess
-		closed := e.closed
-		lease := e.lease
-		e.mu.Unlock()
+	e.mu.Lock()
+	idle := e.channels == 0 && e.streams == 0 && m.now().Sub(e.lastUsed) > m.opts.IdleTimeout
+	sess := e.sess
+	closed := e.closed
+	lease := e.lease
+	lastHealthCheck := e.lastHealthCheck
+	e.mu.Unlock()
 
-		if closed {
-			continue
-		}
-		checkedAt := m.now()
-		if lease != nil {
-			if err := lease.Renew(ctx); err != nil {
-				m.failEntry(e, err, checkedAt)
-				continue
-			}
-		}
-		if idle {
-			m.Close(e.key)
-			continue
-		}
-		if sess == nil {
-			continue
-		}
-		if err := sess.HealthCheck(ctx); err != nil {
-			m.failEntry(e, err, checkedAt)
-			continue
-		}
-		e.mu.Lock()
-		if !e.closed {
-			e.lastHealthCheck = checkedAt
-			e.reason = ""
-			e.trust = nil
-			e.cause = connerr.Unknown
-		}
-		e.mu.Unlock()
+	if closed {
+		return
 	}
+	checkedAt := m.now()
+	if lease != nil {
+		if err := lease.Renew(ctx); err != nil {
+			m.failEntry(e, err, checkedAt)
+			return
+		}
+	}
+	if idle {
+		m.Close(e.key)
+		return
+	}
+	if sess == nil || !m.opts.healthDue(lastHealthCheck, checkedAt) {
+		return
+	}
+	if err := sess.HealthCheck(ctx); err != nil {
+		m.failEntry(e, err, checkedAt)
+		return
+	}
+	e.mu.Lock()
+	if !e.closed {
+		e.lastHealthCheck = checkedAt
+		e.reason = ""
+		e.trust = nil
+		e.cause = connerr.Unknown
+	}
+	e.mu.Unlock()
 }
 
 func (m *Manager) pruneFailuresLocked(now time.Time) {
