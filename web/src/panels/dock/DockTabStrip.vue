@@ -8,6 +8,7 @@ import TabPinButton from "../core/TabPinButton.vue";
 import { useCloseConfirm } from "../core/closeGuard";
 import { endPaneDrag, paneDrag, startPaneDrag } from "./paneDrag";
 import { useDockLayout } from "./useDockLayout";
+import { focusAfterMove } from "./paneFocus";
 
 const props = defineProps<{ connectionId: string; group: DockGroup }>();
 const dock = useDockStore();
@@ -26,9 +27,10 @@ const accepts = computed(
 );
 
 function closeItem(itemId: string): void {
-  void confirmClose(closeScope("dock", props.connectionId, itemId), () =>
-    dock.close(props.connectionId, itemId),
-  );
+  void confirmClose(closeScope("dock", props.connectionId, itemId), () => {
+    dock.close(props.connectionId, itemId);
+    focusAfterMove(props.connectionId, props.group);
+  });
 }
 
 function onDragOver(e: DragEvent): void {
@@ -44,6 +46,7 @@ function onDrop(e: DragEvent): void {
   e.preventDefault();
   dock.move(props.connectionId, itemId, props.group);
   endPaneDrag();
+  focusAfterMove(props.connectionId, props.group, itemId);
 }
 </script>
 
@@ -96,17 +99,13 @@ function onDrop(e: DragEvent): void {
           @toggle="dock.togglePinned(connectionId, item.id)"
         />
         <Button
+          v-if="!item.tabKey"
           type="button"
           text
           rounded
           severity="secondary"
           size="small"
-          :aria-label="
-            item.tabKey
-              ? `Return ${item.title} to the workspace`
-              : `Close ${item.title}`
-          "
-          :title="item.tabKey ? 'Return to the workspace' : undefined"
+          :aria-label="`Close ${item.title}`"
           :pt="{ root: 'h-4 w-4 p-0 opacity-60 hover:opacity-100' }"
           @click.stop="closeItem(item.id)"
         >

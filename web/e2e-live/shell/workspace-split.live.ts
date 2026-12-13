@@ -149,3 +149,40 @@ test("split: the gutter resizes from the keyboard, and a narrow window folds the
     main(page).getByRole("tab", { name: "Files", exact: true }),
   ).toHaveCount(0);
 });
+
+test("split: focus follows a tab moved by keyboard, both ways", async ({
+  page,
+  connectLive,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await connectLive("ssh");
+  await waitForPrompt(page);
+  const filesTab = main(page).getByRole("tab", { name: "Files", exact: true });
+  await filesTab.click();
+  const toSide = main(page).locator('[data-test="tab-to-side"]');
+  const sideFiles = sidePane(page)
+    .locator('[data-test="dock-tab-tab:files"] button')
+    .first();
+
+  await toSide.focus();
+  await page.keyboard.press("Enter");
+  await expect(sideFiles).toBeFocused();
+  // The strip's Return is the one way back; the tab has no second ✕ for it.
+  await expect(
+    sidePane(page).getByRole("button", { name: /^(Close|Return) Files/ }),
+  ).toHaveCount(0);
+
+  await sidePane(page).locator('[data-test="dock-to-bottom"]').focus();
+  await page.keyboard.press("Enter");
+  await expect(sidePane(page)).toHaveCount(0);
+  await expect(filesTab).toBeFocused();
+  await expect(filesTab).toHaveAttribute("aria-selected", "true");
+
+  await toSide.focus();
+  await page.keyboard.press("Enter");
+  await expect(sideFiles).toBeFocused();
+  await page.keyboard.press("Alt+w");
+  await expect(sidePane(page)).toHaveCount(0);
+  await expect(filesTab).toBeFocused();
+  await snapCurrent(page, "split-focus-returned");
+});

@@ -5,6 +5,7 @@ import { useDockStore } from "@/stores/dock";
 import AppIcon from "@/components/AppIcon.vue";
 import DockTabStrip from "./DockTabStrip.vue";
 import { useDockPane } from "./useDockPane";
+import { focusAfterMove } from "./paneFocus";
 
 const props = defineProps<{ connectionId: string }>();
 const dock = useDockStore();
@@ -17,6 +18,16 @@ function isWorkspaceTab(itemId: string): boolean {
   );
 }
 const backLabel = computed(() => "Move to the bottom dock");
+
+function moveBack(itemId: string): void {
+  const toWorkspace = isWorkspaceTab(itemId);
+  dock.move(props.connectionId, itemId, "bottom");
+  focusAfterMove(
+    props.connectionId,
+    toWorkspace ? "workspace" : "bottom",
+    toWorkspace ? undefined : itemId,
+  );
+}
 </script>
 
 <template>
@@ -44,7 +55,7 @@ const backLabel = computed(() => "Move to the bottom dock");
             isWorkspaceTab(activeId) ? 'Return to the workspace' : backLabel
           "
           data-test="dock-to-bottom"
-          @click="dock.move(connectionId, activeId, 'bottom')"
+          @click="moveBack(activeId)"
         >
           <AppIcon
             :icon="{

@@ -47,6 +47,7 @@ import {
   focusSidePane,
   startPaneDrag,
 } from "../panels/dock/paneDrag";
+import { focusAfterMove } from "../panels/dock/paneFocus";
 import { useDockLayout } from "../panels/dock/useDockLayout";
 import { useDockStore } from "../stores/dock";
 import ConnectionFormDialog from "../components/ConnectionFormDialog.vue";
@@ -323,6 +324,7 @@ function openTabToSide(key: string): void {
     config: tabConfig(tab),
     group: "side",
   });
+  focusAfterMove(props.id, "side", sideTabId(tab.key));
 }
 
 function showSideTab(key: string): void {
@@ -619,6 +621,7 @@ useTabHost({
               ref="tabsPane"
               tabindex="-1"
               data-test="workspace-tabs-pane"
+              :data-connection="id"
               class="flex h-full min-w-0 flex-col focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-500/60"
             >
               <div
