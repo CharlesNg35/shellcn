@@ -16,6 +16,11 @@ import type { PluginProjection } from "../types/projection";
 import { Layout } from "../types/projection";
 
 const routerPush = vi.fn();
+const addToast = vi.hoisted(() => vi.fn());
+
+vi.mock("primevue/usetoast", () => ({
+  useToast: () => ({ add: addToast, removeGroup: vi.fn() }),
+}));
 
 vi.mock("vue-router", () => ({
   RouterLink: { template: "<a><slot /></a>" },
@@ -61,6 +66,7 @@ const projection: PluginProjection = {
 beforeEach(() => {
   setActivePinia(createPinia());
   routerPush.mockClear();
+  addToast.mockClear();
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -646,6 +652,69 @@ describe("ConnectionFormDialog", () => {
       config: { host: "10.0.0.2" },
       preserveCredentials: ["credential_id"],
     });
+  });
+
+  it("sends the loaded version and, when someone else saved first, keeps the form and offers Reload", async () => {
+    const puts: Array<Record<string, unknown>> = [];
+    let version = 4;
+    let host = "10.0.0.1";
+    installFetch((url, init) => {
+      if (url.endsWith("/api/connections/c3") && init?.method === "PUT") {
+        puts.push(JSON.parse(String(init.body)));
+        return {
+          status: 409,
+          body: {
+            error:
+              "This connection was changed by someone else. Reload to see the latest.",
+          },
+        };
+      }
+      if (url.endsWith("/api/connections/c3")) {
+        return {
+          body: {
+            id: "c3",
+            name: "web",
+            protocol: "tester",
+            transport: "direct",
+            config: { host },
+            secrets: {},
+            version,
+          },
+        };
+      }
+      if (url.endsWith("/api/plugins/tester")) return { body: projection };
+      return { body: [] };
+    });
+    const wrapper = mount(ConnectionFormDialog, {
+      props: { visible: true, connectionId: "c3" },
+    });
+    await flushPromises();
+
+    wrapper.findComponent(SchemaForm).vm.$emit("submit", { host: "10.0.0.9" });
+    await flushPromises();
+
+    expect(puts[0]).toMatchObject({ version: 4 });
+    expect(wrapper.emitted("saved")).toBeUndefined();
+    expect(wrapper.emitted("update:visible")).toBeUndefined();
+    const stale = addToast.mock.calls
+      .map(([m]) => m)
+      .find((m) => m.action?.label === "Reload");
+    expect(stale).toMatchObject({
+      severity: "error",
+      detail:
+        "This connection was changed by someone else. Reload to see the latest.",
+    });
+
+    version = 5;
+    host = "10.0.0.5";
+    stale.action.run();
+    await flushPromises();
+    expect(wrapper.findComponent(SchemaForm).props("modelValue")).toMatchObject(
+      { host: "10.0.0.5" },
+    );
+    wrapper.findComponent(SchemaForm).vm.$emit("submit", { host: "10.0.0.9" });
+    await flushPromises();
+    expect(puts[1]).toMatchObject({ version: 5 });
   });
 
   it("merges manifest defaults into edit config without overwriting stored values", async () => {

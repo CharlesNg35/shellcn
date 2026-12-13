@@ -83,13 +83,12 @@ onMounted(() => {
     }
     // A connection that is gone has its own notice (useConnectionGone).
     if (err.goneConnectionId) return;
-    // 503 is a transient/unavailable state (e.g. an offline agent) and 501 a
-    // feature this connection does not offer (e.g. a setting left empty);
-    // callers surface both inline, and toasting them would only repeat it.
+    // 503 is a transient/unavailable state (e.g. an offline agent) surfaced
+    // inline by callers; toasting it would spam on every poll.
     if (
       err.status === 403 ||
       err.status === 0 ||
-      (err.status >= 500 && err.status !== 503 && err.status !== 501)
+      (err.status >= 500 && err.status !== 503)
     ) {
       if (!shouldShowApiErrorToast(err)) return;
       toast.add({

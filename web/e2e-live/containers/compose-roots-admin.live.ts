@@ -1,7 +1,12 @@
 import type { Page } from "@playwright/test";
 import { expect, main, test } from "../smoke";
 import { selectConnection } from "../fixtures";
+import { enrollAgent, removeAgent } from "../agent";
+import { docker, targetContainer } from "../docker";
 import { snap, snapOverlay } from "../snap";
+
+const engine = targetContainer("docker");
+const hostRoots = ["/srv/stacks", "/opt/compose"];
 
 interface Me {
   user: { id: string };
@@ -39,7 +44,7 @@ test("docker compose roots: an administrator sets them on an operator's shared c
   browser,
   issues,
 }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(180_000);
   issues.allow(/status of 403/);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
@@ -62,6 +67,7 @@ test("docker compose roots: an administrator sets them on an operator's shared c
   });
   const op = await ctx.newPage();
   let connID = "";
+  const agents: string[] = [];
   try {
     await login(op, username, password);
     const name = `zz-op-docker-${Date.now()}`;
@@ -73,6 +79,9 @@ test("docker compose roots: an administrator sets them on an operator's shared c
     });
     expect(conn.status(), await conn.text()).toBe(201);
     connID = ((await conn.json()) as { id: string }).id;
+    docker("exec", engine, "mkdir", "-p", ...hostRoots);
+    await selectConnection(op, name);
+    await enrollAgent(op, "docker", "docker", (c) => agents.push(c));
 
     const ownSet = await send(op, "put", `/api/connections/${connID}`, {
       name,
@@ -107,6 +116,13 @@ test("docker compose roots: an administrator sets them on an operator's shared c
       name: "Compose project roots",
     });
     await roots.fill("/srv/stacks\n/opt/compose");
+    await dialog.getByRole("button", { name: "Pin roots" }).click();
+    const review = page.getByRole("dialog", { name: "Review root pins" });
+    await expect(review).toContainText("/opt/compose", { timeout: 60_000 });
+    await review.getByRole("button", { name: "Use these pins" }).click();
+    await expect(
+      dialog.getByRole("textbox", { name: "Root pins" }),
+    ).toHaveValue(/^\/srv\/stacks \d+:\d+ \/.*\n\/opt\/compose \d+:\d+ \//);
     await snapOverlay(page, "admin-settings");
     await dialog.getByRole("button", { name: "Save admin settings" }).click();
     await expect(page.getByText("Admin settings saved").first()).toBeVisible();
@@ -122,6 +138,7 @@ test("docker compose roots: an administrator sets them on an operator's shared c
     const auditText = await audit.text();
     expect(auditText).toContain("admin_only_changes");
     expect(auditText).toContain(opID);
+    expect(auditText).toContain("compose_root_pins");
 
     await selectConnection(op, name);
     await main(op)
@@ -141,6 +158,11 @@ test("docker compose roots: an administrator sets them on an operator's shared c
     await expect(op.getByText("Connection updated").first()).toBeVisible();
     await snap(op, "owner-saved-with-roots-kept");
   } finally {
+    // The admin's workspace polls the shared connection; leave it before the
+    // owner deletes it.
+    await page.goto("about:blank");
+    for (const agent of agents) removeAgent(agent);
+    docker("exec", engine, "rm", "-rf", ...hostRoots);
     if (connID) await send(op, "delete", `/api/connections/${connID}`);
     await send(page, "post", `/api/admin/users/${opID}/deactivate`);
     await ctx.close();

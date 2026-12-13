@@ -182,10 +182,29 @@ func (s *gormConnectionStore) List(ctx context.Context) ([]models.Connection, er
 	return list, nil
 }
 
+// Update stores c over the version it was loaded at (c.Version) and advances
+// it; a row updated since then is left as is and the update fails with
+// models.ErrConflict.
 func (s *gormConnectionStore) Update(ctx context.Context, c *models.Connection) error {
-	res := s.db.WithContext(ctx).Model(&models.Connection{}).Where("id = ?", c.ID).
-		Select("name", "protocol", "transport", "shared", "config", "secrets", "recording", "retention_days", "ai_mode", "ai_allow_destructive", "ai_auto_approve", "environment").Updates(c)
-	return rowsOrNotFound(res)
+	loaded := c.Version
+	c.Version = loaded + 1
+	res := s.db.WithContext(ctx).Model(&models.Connection{}).Where("id = ? AND version = ?", c.ID, loaded).
+		Select("name", "protocol", "transport", "shared", "config", "secrets", "recording", "retention_days", "ai_mode", "ai_allow_destructive", "ai_auto_approve", "environment", "version").Updates(c)
+	if res.Error != nil || res.RowsAffected > 0 {
+		if res.Error != nil {
+			c.Version = loaded
+		}
+		return res.Error
+	}
+	c.Version = loaded
+	var n int64
+	if err := s.db.WithContext(ctx).Model(&models.Connection{}).Where("id = ?", c.ID).Count(&n).Error; err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return models.ErrConflict
 }
 
 func (s *gormConnectionStore) Delete(ctx context.Context, id string) error {

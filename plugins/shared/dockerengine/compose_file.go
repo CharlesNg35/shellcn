@@ -73,20 +73,22 @@ const composeRootMount = "/shellcn-root"
 // composeMountInfo is the kernel's list of the helper's mounts.
 const composeMountInfo = "/proc/self/mountinfo"
 
-// composeVerifyMounts takes $root (the configured root) and $wd. It stops
-// unless the root is mounted read-only from the folder its configured path
-// names (a root that is a symlink to another folder is refused), and the
-// project mount is the directory root/rel on the same filesystem.
+// composeVerifyMounts takes $root (the configured root), its pin ($pdev, the
+// filesystem's device, and $pfolder, the folder within it, as recorded when an
+// administrator pinned the root) and $wd. It stops unless the root's mount is
+// exactly the pinned filesystem and folder, read-only, and the project mount
+// is the folder root/rel on it: a root or project folder replaced by a
+// symlink since mounts a different folder or filesystem.
 var composeVerifyMounts = `set -f
 rel=${wd#"$root"}; rel=${rel#/}
 r=$(awk -v m=` + composeRootMount + ` '$5==m {print $3, $4, $6}' ` + composeMountInfo + `)
 w=$(awk -v m="$wd" '$5==m {print $3, $4}' ` + composeMountInfo + `)
 [ -n "$r" ] && [ -n "$w" ] || exit 9
-set -- $r; rdev=$1 rroot=$2 ropts=$3
-case ",$ropts," in *,ro,*) ;; *) exit 9 ;; esac
-case "$rroot" in /|*"$root") ;; *) case "$root" in *"$rroot") ;; *) exit 9 ;; esac ;; esac
-case $rroot in /) want=/$rel ;; *) want=$rroot${rel:+/$rel} ;; esac
-[ "$w" = "$rdev $want" ] || exit 9
+[ "$pfolder" != / ] || exit 9
+set -- $r
+[ "$1" = "$pdev" ] && [ "$2" = "$pfolder" ] || exit 9
+case ",$3," in *,ro,*) ;; *) exit 9 ;; esac
+[ "$w" = "$pdev $pfolder${rel:+/$rel}" ] || exit 9
 `
 
 // composeOpen opens $main and only then checks what was opened: the path the
@@ -136,17 +138,17 @@ func isYAMLName(p string) bool {
 	return ext == ".yml" || ext == ".yaml"
 }
 
-// composeReadScript takes the project's root, the project dir and the file to
-// read.
-var composeReadScript = `root=$1 wd=$2 main=$3
+// composeReadScript takes the project's root, its pin, the project dir and the
+// file to read.
+var composeReadScript = `root=$1 pdev=$2 pfolder=$3 wd=$4 main=$5
 ` + composeVerifyMounts + composeOpen + `cat <&3`
 
-// composeApplyScript takes: project, project root, project dir,
+// composeApplyScript takes: project, project root, its pin, project dir,
 // edited file, dry ("1"), force ("1"), then the project's other Compose
 // files. The edit is validated with every file of the project, written in
 // place by reopening the verified descriptor (so the file keeps its owner and
 // mode) and deployed.
-var composeApplyScript = `p=$1 root=$2 wd=$3 main=$4 dry=$5 force=$6; shift 6
+var composeApplyScript = `p=$1 root=$2 pdev=$3 pfolder=$4 wd=$5 main=$6 dry=$7 force=$8; shift 8
 for f do set -- "$@" -f "$f"; shift; done
 files="$*"
 ` + composeVerifyMounts + `set -- $files
@@ -162,6 +164,7 @@ docker compose -p "$p" --project-directory "$wd" -f "$main" "$@" up -d || exit 5
 type composeProject struct {
 	name    string
 	root    string
+	pin     rootPin
 	workdir string
 	files   []string
 }
@@ -189,6 +192,11 @@ func (s *Session) composeProjectFor(ctx context.Context, project string) (compos
 	if p.root = rootFor(s.composeRoots, p.workdir); p.root == "" {
 		return composeProject{}, plugin.Explain(plugin.ErrForbidden, "Project %s lives in %s, outside this connection's Compose project roots (%s). An administrator can add its folder under Compose project roots in the connection settings.", p.name, p.workdir, strings.Join(s.composeRoots, ", "))
 	}
+	pin, ok := s.composePins[p.root]
+	if !ok || !pin.pins(p.root) {
+		return composeProject{}, plugin.Explain(plugin.ErrForbidden, "Compose project root %s is not pinned. An administrator can pin it with Pin roots in the connection's Compose settings.", p.root)
+	}
+	p.pin = pin
 	return p, nil
 }
 
@@ -396,7 +404,7 @@ func ComposeFile(rc *plugin.RequestContext) (any, error) {
 		return nil, err
 	}
 	rc.AuditDetail("file", p.files[0])
-	res, err := s.runComposeHelper(rc.Ctx, p, helperRun{script: composeReadScript, args: []string{p.root, p.workdir, p.files[0]}})
+	res, err := s.runComposeHelper(rc.Ctx, p, helperRun{script: composeReadScript, args: []string{p.root, p.pin.dev, p.pin.folder, p.workdir, p.files[0]}})
 	if err != nil {
 		return nil, err
 	}
@@ -453,7 +461,7 @@ func ComposeApply(rc *plugin.RequestContext) (any, error) {
 	rc.AuditDetail("after_sha256", sha256Hex(req.Content))
 	rc.AuditDetail("lines_added", strconv.Itoa(added))
 	rc.AuditDetail("lines_removed", strconv.Itoa(removed))
-	args := append([]string{p.name, p.root, p.workdir, p.files[0], flag(req.DryRun), flag(req.Force)}, p.files[1:]...)
+	args := append([]string{p.name, p.root, p.pin.dev, p.pin.folder, p.workdir, p.files[0], flag(req.DryRun), flag(req.Force)}, p.files[1:]...)
 	res, err := s.runComposeHelper(rc.Ctx, p, helperRun{
 		script:   composeApplyScript,
 		args:     args,

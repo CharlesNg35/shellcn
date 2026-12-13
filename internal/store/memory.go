@@ -548,9 +548,14 @@ func (s *memConnectionStore) List(_ context.Context) ([]models.Connection, error
 func (s *memConnectionStore) Update(_ context.Context, c *models.Connection) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, ok := s.m[c.ID]; !ok {
+	cur, ok := s.m[c.ID]
+	if !ok {
 		return ErrNotFound
 	}
+	if cur.Version != c.Version {
+		return models.ErrConflict
+	}
+	c.Version++
 	s.m[c.ID] = *c
 	return nil
 }

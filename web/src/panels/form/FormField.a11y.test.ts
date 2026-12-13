@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { mount } from "@vue/test-utils";
 import FormField from "./FormField.vue";
 import SchemaForm from "./SchemaForm.vue";
+import FieldProbe from "./FieldProbe.vue";
 import type { Field } from "@/types/projection";
 
 function mountField(field: Field, error?: string) {
@@ -136,5 +137,31 @@ describe("FormField admin-only settings", () => {
     expect(w.get("textarea").attributes("readonly")).toBeUndefined();
     expect(w.find('[data-test="admin-only"]').exists()).toBe(false);
     w.unmount();
+  });
+
+  it("offers an admin-only field's probe only to an administrator", () => {
+    const pins: Field = {
+      key: "compose_root_pins",
+      label: "Root pins",
+      type: "textarea",
+      adminOnly: true,
+      probe: { label: "Pin roots", requires: ["compose_roots"] },
+    };
+    const withProbe = {
+      groups: [{ name: "Compose", fields: [roots, pins] }],
+    };
+    for (const locked of [true, false]) {
+      const w = mount(SchemaForm, {
+        props: {
+          schema: withProbe,
+          modelValue: { compose_roots: "/srv" },
+          protocol: "docker",
+          adminOnlyLocked: locked,
+        },
+        attachTo: document.body,
+      });
+      expect(w.findComponent(FieldProbe).exists()).toBe(!locked);
+      w.unmount();
+    }
   });
 });

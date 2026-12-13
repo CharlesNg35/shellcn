@@ -6,6 +6,7 @@ import {
   ApiError,
   getCsrfToken,
   reportApiError,
+  type FetchOptions,
 } from "./client";
 import { useConnectionStatusStore } from "../stores/connectionStatus";
 import { useScopeStore } from "../stores/scope";
@@ -222,8 +223,12 @@ export function routeURL(
   return withQuery(routePath(connectionId, routeId), queryParams(resolved));
 }
 
-async function getJSON<T>(url: string, signal?: AbortSignal): Promise<T> {
-  const res = await apiFetch(url, { signal });
+async function getJSON<T>(
+  url: string,
+  signal?: AbortSignal,
+  opts: FetchOptions = {},
+): Promise<T> {
+  const res = await apiFetch(url, { signal }, opts);
   return (await res.json()) as T;
 }
 
@@ -247,13 +252,14 @@ export async function fetchDoc<T = unknown>(
   connectionId: string,
   ds: DataSource,
   ctx: ResolveContext = {},
+  opts: FetchOptions = {},
 ): Promise<T> {
   const params = withScope(connectionId, resolveParams(ds.params, ctx));
   const url = withQuery(
     routePath(connectionId, ds.routeId),
     queryParams(params),
   );
-  return track(connectionId, getJSON<T>(url));
+  return track(connectionId, getJSON<T>(url, undefined, opts));
 }
 
 export interface ActionResult {

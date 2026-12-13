@@ -544,7 +544,7 @@ function updateFiles(event: FileUploadSelectEvent): void {
     />
 
     <FieldProbe
-      v-if="field.probe && probe"
+      v-if="field.probe && probe && !locked"
       :field="field"
       :context="probe"
       @apply="update"

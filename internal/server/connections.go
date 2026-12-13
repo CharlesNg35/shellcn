@@ -45,6 +45,8 @@ type connectionWriteRequest struct {
 	AIAllowDestructive  bool               `json:"aiAllowDestructive"`
 	AIAutoApprove       bool               `json:"aiAutoApprove"`
 	Environment         models.Environment `json:"environment"`
+	// Version is the connection version the editor loaded, for updates.
+	Version *int64 `json:"version"`
 }
 
 type connectionSessionDTO struct {
@@ -218,11 +220,14 @@ func (s *Server) updateAdminSettings(w http.ResponseWriter, r *http.Request, use
 		return
 	}
 	var config map[string]any
+	var version *int64
 	refused := false
 	for key, raw := range req {
 		switch key {
 		case "config":
 			refused = refused || json.Unmarshal(raw, &config) != nil
+		case "version":
+			refused = refused || json.Unmarshal(raw, &version) != nil
 		case "name":
 			var name string
 			refused = refused || json.Unmarshal(raw, &name) != nil || name != conn.Name
@@ -231,9 +236,9 @@ func (s *Server) updateAdminSettings(w http.ResponseWriter, r *http.Request, use
 		}
 	}
 	err := service.ErrOnlyAdminSettings()
-	updated := conn
+	updated, changed := conn, false
 	if !refused {
-		updated, err = s.deps.Connections.UpdateAdminSettings(ctx, conn, config)
+		updated, changed, err = s.deps.Connections.UpdateAdminSettings(ctx, conn, config, version)
 	}
 	if err != nil {
 		result := models.AuditError
@@ -244,8 +249,10 @@ func (s *Server) updateAdminSettings(w http.ResponseWriter, r *http.Request, use
 		writeError(w, s.deps.Logger, err)
 		return
 	}
-	s.deps.Sessions.CloseConnection(conn.ID)
-	s.auditConnChange(ctx, user, conn.ID, connUpdateEvent, s.adminOnlyChanges(conn.Protocol, conn.Config, updated.Config), "owner", conn.OwnerID)
+	if changed {
+		s.deps.Sessions.CloseConnection(conn.ID)
+		s.auditConnChange(ctx, user, conn.ID, connUpdateEvent, s.adminOnlyChanges(conn.Protocol, conn.Config, updated.Config), "owner", conn.OwnerID)
+	}
 	writeJSON(w, http.StatusOK, s.deps.Connections.AdminSettingsDetail(updated))
 }
 
@@ -279,6 +286,7 @@ func (s *Server) handleUpdateConnection(w http.ResponseWriter, r *http.Request) 
 		Recording:           req.Recording,
 		AIMode:              req.AIMode, AIAllowDestructive: req.AIAllowDestructive,
 		AIAutoApprove: req.AIAutoApprove, Environment: req.Environment,
+		Version: req.Version,
 	})
 	if err != nil {
 		s.auditConnEvent(ctx, user, conn.ID, connUpdateEvent, plugin.RiskWrite, models.AuditError, err)

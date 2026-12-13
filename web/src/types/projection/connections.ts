@@ -120,6 +120,7 @@ export interface ConnectionDetail {
   aiAllowDestructive?: boolean;
   aiAutoApprove?: boolean;
   environment?: ConnectionEnvironment;
+  version?: number;
   adminSettingsOnly?: boolean;
 }
 

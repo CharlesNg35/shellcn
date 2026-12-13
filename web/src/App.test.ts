@@ -235,7 +235,7 @@ describe("App shell", () => {
     expect(addToast).toHaveBeenCalledTimes(2);
   });
 
-  it("leaves an unavailable or unsupported feature to the panel, not a toast", async () => {
+  it("toasts a 501 the caller did not handle itself", async () => {
     const pinia = createPinia();
     setActivePinia(pinia);
     const auth = useAuthStore();
@@ -248,12 +248,7 @@ describe("App shell", () => {
     await flushPromises();
     addToast.mockClear();
 
-    reportApiError(new ApiError(501, "Compose file editing is off."));
-    reportApiError(new ApiError(503, "The agent is offline."));
-    await flushPromises();
-    expect(addToast).not.toHaveBeenCalled();
-
-    reportApiError(new ApiError(500, "boom"));
+    reportApiError(new ApiError(501, "Not supported here."));
     await flushPromises();
     expect(addToast).toHaveBeenCalledTimes(1);
   });

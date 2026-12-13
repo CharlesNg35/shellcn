@@ -50,6 +50,27 @@ describe("api client", () => {
     expect(seen).toEqual([403]);
   });
 
+  it("reports a 501 app-wide unless the caller shows the failure itself", async () => {
+    const seen: number[] = [];
+    setApiErrorHandler((err) => seen.push(err.status));
+    let status = 501;
+    installFetch(() => ({ status, body: { error: "not supported" } }));
+
+    await expect(apiFetch("/api/x")).rejects.toBeInstanceOf(ApiError);
+    expect(seen).toEqual([501]);
+
+    await expect(
+      apiFetch("/api/x", {}, { handled: true }),
+    ).rejects.toBeInstanceOf(ApiError);
+    expect(seen).toEqual([501]);
+
+    status = 401;
+    await expect(
+      apiFetch("/api/x", {}, { handled: true }),
+    ).rejects.toBeInstanceOf(ApiError);
+    expect(seen).toEqual([501, 401]);
+  });
+
   it("marks only platform-auth 401 responses as auth-required", async () => {
     installFetch(() => ({
       status: 401,

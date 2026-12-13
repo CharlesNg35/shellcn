@@ -29,6 +29,9 @@ export interface ConnectionUpdate {
   aiAllowDestructive?: boolean;
   aiAutoApprove?: boolean;
   environment?: string;
+  // version is the one the form loaded; a save is refused (409) when the
+  // connection has changed since.
+  version?: number;
 }
 
 export interface ConnectionTestInput {
@@ -72,7 +75,7 @@ export const connectionsApi = {
   // an administrator does not own.
   updateAdminSettings: (
     id: string,
-    body: { name: string; config: Record<string, unknown> },
+    body: { name: string; config: Record<string, unknown>; version?: number },
   ) => api.put<ConnectionDetail>(`/connections/${id}`, body),
   remove: (id: string) => api.del(`/connections/${id}`),
   saveLayout: (items: LayoutItem[], folders: LayoutFolderItem[]) =>

@@ -95,9 +95,28 @@ async function responseError(res: Response): Promise<ApiError> {
   );
 }
 
+export interface FetchOptions {
+  // handled: the caller shows this request's failure itself (inline), so the
+  // app-wide error toast is skipped. A lost session and a gone connection
+  // are still reported, since they are handled app-wide.
+  handled?: boolean;
+}
+
+function report(err: ApiError, opts: FetchOptions): void {
+  if (
+    opts.handled &&
+    !err.authRequired &&
+    err.status !== 401 &&
+    !err.goneConnectionId
+  )
+    return;
+  reportApiError(err);
+}
+
 export async function apiFetch(
   input: RequestInfo | URL,
   init: RequestInit = {},
+  opts: FetchOptions = {},
 ): Promise<Response> {
   const method = (init.method ?? "GET").toUpperCase();
   const headers = new Headers(init.headers);
@@ -115,7 +134,7 @@ export async function apiFetch(
   } catch (e) {
     if (init.signal?.aborted) throw init.signal.reason ?? e;
     const err = new ApiError(0, "Network error. Is the gateway reachable?");
-    reportApiError(err);
+    report(err, opts);
     throw err;
   }
 
@@ -124,7 +143,7 @@ export async function apiFetch(
     const err = await responseError(res);
     const url = input instanceof Request ? input.url : String(input);
     err.goneConnectionId = goneConnectionId(res, url);
-    reportApiError(err);
+    report(err, opts);
     if (err.goneConnectionId) {
       for (const fn of goneListeners) fn(err.goneConnectionId);
     }

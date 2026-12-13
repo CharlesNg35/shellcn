@@ -193,10 +193,19 @@ function clearProtocol(): void {
   nameError.value = null;
 }
 
+const version = ref<number | undefined>();
+
+// isStale: the server refused the save because the connection changed since
+// this form loaded it.
+function isStale(e: unknown): e is ApiError {
+  return e instanceof ApiError && e.status === 409 && e.fields.length === 0;
+}
+
 async function loadForEdit(id: string): Promise<void> {
   loading.value = true;
   try {
     const detail = await connectionsApi.get(id);
+    version.value = detail.version;
     name.value = detail.name;
     initialName.value = detail.name;
     transport.value = detail.transport;
@@ -310,6 +319,7 @@ async function onConfig(
         aiAllowDestructive: aiAllowDestructive.value,
         aiAutoApprove: aiAutoApprove.value,
         environment: environment.value,
+        version: version.value,
       });
       notify.success("Connection updated", updated.name);
       emit("saved", { id: props.connectionId, created: false });
@@ -331,6 +341,12 @@ async function onConfig(
     }
     close();
   } catch (e) {
+    if (isEdit.value && isStale(e)) {
+      notify.stale("Could not save connection", e.message, () => {
+        if (props.connectionId) void loadForEdit(props.connectionId);
+      });
+      return;
+    }
     if (e instanceof ApiError && (e.status === 400 || e.status === 409)) {
       if (e.fields.length) formRef.value?.showErrors(e.fields);
       notify.error(

@@ -51,6 +51,10 @@ type Connection struct {
 	// acting on production.
 	Environment Environment
 
+	// Version counts stored updates. An update applies only over the version
+	// it was loaded at, so a concurrent save cannot silently undo another.
+	Version int64 `gorm:"not null;default:0"`
+
 	CreatedAt time.Time
 	UpdatedAt time.Time
 }
