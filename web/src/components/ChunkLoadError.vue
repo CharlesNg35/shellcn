@@ -2,6 +2,8 @@
 import Button from "primevue/button";
 import AppIcon from "./AppIcon.vue";
 import { retryAfterChunkError } from "@/lib/chunkErrors";
+
+defineProps<{ reason?: "chunk" | "server" }>();
 </script>
 
 <template>
@@ -18,7 +20,11 @@ import { retryAfterChunkError } from "@/lib/chunkErrors";
     <h1 class="text-lg font-semibold text-surface-900 dark:text-surface-0">
       ShellCN could not finish loading
     </h1>
-    <p class="max-w-md text-sm text-muted-color">
+    <p v-if="reason === 'server'" class="max-w-md text-sm text-muted-color">
+      The server did not answer while checking your session. This happens when
+      the network changes or the gateway restarts; your session is kept.
+    </p>
+    <p v-else class="max-w-md text-sm text-muted-color">
       Part of the app failed to download. This happens when the network changes
       or ShellCN was updated while this page was open.
     </p>

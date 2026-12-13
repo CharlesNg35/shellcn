@@ -94,3 +94,44 @@ test("an entry chunk that fails to load leaves the splash for an error and Retry
   ).toBeVisible({ timeout: 30_000 });
   await expect(splash).toHaveCount(0);
 });
+
+test("a session check the network drops once keeps the user signed in", async ({
+  page,
+  issues,
+}) => {
+  issues.allow(CHUNK_FAILURE);
+  let dropped = 0;
+  await page.route(/\/api\/auth\/me$/, (route) => {
+    if (dropped++ === 0) return route.abort("internetdisconnected");
+    return route.continue();
+  });
+  await page.goto("/");
+  await expect(
+    page.getByRole("heading", { name: /^Welcome back/ }),
+  ).toBeVisible({ timeout: 30_000 });
+  await expect(page).not.toHaveURL(/\/login/);
+  expect(dropped).toBe(2);
+  await expect(page.locator(".shell-toast")).toHaveCount(0);
+});
+
+test("a server that never answers the session check offers Retry, not the login page", async ({
+  page,
+  issues,
+}) => {
+  issues.allow(CHUNK_FAILURE);
+  const me = /\/api\/auth\/me$/;
+  await page.route(me, (route) => route.abort("internetdisconnected"));
+  await page.goto("/");
+  const error = page.locator('[data-test="chunk-load-error"]');
+  await expect(
+    error.getByText(/did not answer while checking your session/),
+  ).toBeVisible({ timeout: 30_000 });
+  await expect(page).not.toHaveURL(/\/login/);
+  await snapCurrent(page, "session-check-unreachable");
+
+  await page.unroute(me);
+  await error.getByRole("button", { name: "Retry" }).click();
+  await expect(
+    page.getByRole("heading", { name: /^Welcome back/ }),
+  ).toBeVisible({ timeout: 30_000 });
+});
