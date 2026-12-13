@@ -217,7 +217,7 @@ func (c *execChannel) Resize(cols, rows int) error {
 func (c *execChannel) Close() error {
 	c.once.Do(func() {
 		c.resp.Close()
-		reapExec(c.cli, c.containerID, c.execID, c.marker)
+		go reapExec(c.cli, c.containerID, c.execID, c.marker)
 	})
 	return nil
 }
