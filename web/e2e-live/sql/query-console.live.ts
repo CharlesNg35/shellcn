@@ -165,7 +165,7 @@ test.describe("PostgreSQL console", () => {
     await expect(item).toHaveCount(1);
     await expect(item).toContainText(marker);
     await snapCurrent(page, "history-drawer");
-    await item.getByRole("button").first().click();
+    await item.getByTitle(/^Put this query in the editor/).click();
     await expect(editor(page)).toContainText(marker);
   });
 
