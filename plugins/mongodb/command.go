@@ -2,7 +2,6 @@ package mongodb
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"sort"
 
@@ -192,14 +191,7 @@ func pipelineWrites(value any) bool {
 }
 
 func commandAuditResult(err error) plugin.AuditResult {
-	if err == nil {
-		return plugin.AuditAllowed
-	}
-	var confirmErr confirmationError
-	if errors.As(err, &confirmErr) || errors.Is(err, plugin.ErrForbidden) {
-		return plugin.AuditDenied
-	}
-	return plugin.AuditError
+	return plugin.AuditResultFor(err, plugin.ErrorAs[confirmationError])
 }
 
 func commandContext(parent context.Context, s *Session) (context.Context, context.CancelFunc) {

@@ -88,10 +88,7 @@ func isInternalDatabase(name string) bool {
 }
 
 func ensureWritable(s *Session) error {
-	if s.opts.ReadOnly {
-		return fmt.Errorf("%w: read-only mode blocks write operations", plugin.ErrForbidden)
-	}
-	return nil
+	return plugin.CheckWritable(s.opts.ReadOnly)
 }
 
 func mongoErr(err error) error {

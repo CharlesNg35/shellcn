@@ -422,14 +422,7 @@ func (q QueryStream) execute(parent context.Context, conn QueryConn, req QueryRe
 }
 
 func queryAuditResult(err error) plugin.AuditResult {
-	switch {
-	case err == nil:
-		return plugin.AuditAllowed
-	case errors.Is(err, ErrNeedsConfirmation), errors.Is(err, plugin.ErrForbidden):
-		return plugin.AuditDenied
-	default:
-		return plugin.AuditError
-	}
+	return plugin.AuditResultFor(err, plugin.ErrorIs(ErrNeedsConfirmation))
 }
 
 // RequestRegistry is a session's view of its query editors: it tracks running
