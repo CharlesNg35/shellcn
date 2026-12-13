@@ -1,8 +1,9 @@
-// utf8Length counts the bytes a string takes as UTF-8 without encoding it. A
-// lone surrogate counts as the three-byte U+FFFD an encoder would write.
-export function utf8Length(text: string): number {
+// utf8Length counts the bytes a string takes as UTF-8 without encoding it,
+// stopping early once stopAt is reached. A lone surrogate counts as the
+// three-byte U+FFFD an encoder would write.
+export function utf8Length(text: string, stopAt = Infinity): number {
   let bytes = 0;
-  for (let i = 0; i < text.length; i++) {
+  for (let i = 0; i < text.length && bytes < stopAt; i++) {
     const code = text.charCodeAt(i);
     if (code < 0x80) bytes += 1;
     else if (code < 0x800) bytes += 2;

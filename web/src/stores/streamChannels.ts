@@ -1,7 +1,6 @@
 import { defineStore } from "pinia";
 import { reactive } from "vue";
 import { RingBuffer } from "@/lib/ringBuffer";
-import { utf8Length } from "@/lib/utf8";
 import {
   STREAM_CHANNEL_BUFFER_LIMIT,
   STREAM_CHANNEL_RELEASE_GRACE_MS,
@@ -33,9 +32,9 @@ export interface SocketLike {
 export interface StreamFrame {
   data: string;
   receivedAt: number;
-  // The socket that delivered it, and the UTF-8 bytes that socket had
-  // delivered once this frame was in: what a client acknowledges to the
-  // server's flow control.
+  // The socket that delivered it, and how much that socket had delivered once
+  // this frame was in, as the channel's `measure` counts it. Set only on a
+  // measured channel.
   socket?: number;
   end?: number;
 }
@@ -45,6 +44,10 @@ export interface ChannelOptions {
   bufferLimit?: number;
   // Caps the replay buffer's approximate heap size as well as its frame count.
   bufferBytes?: number;
+  // Sizes each frame for the running per-socket offset stamped on it, e.g. the
+  // UTF-8 bytes a server's flow control counts. Offsets survive replay-buffer
+  // eviction, so a remounted holder can still acknowledge exactly.
+  measure?: (data: string) => number;
 }
 
 const WS_OPEN = 1;
@@ -66,7 +69,8 @@ interface Channel {
   bufferBytes?: number;
   // UTF-16 code units held in `buffer`.
   buffered: number;
-  // UTF-8 bytes the current socket has delivered.
+  measure?: (data: string) => number;
+  // What the current socket has delivered, as `measure` counts it.
   received: number;
   refs: number;
   graceTimer?: ReturnType<typeof setTimeout>;
@@ -126,6 +130,7 @@ export const useStreamChannelsStore = defineStore("streamChannels", () => {
       buffer: new RingBuffer<StreamFrame>(bufferLimit(options)),
       bufferBytes: options.bufferBytes,
       buffered: 0,
+      measure: options.measure,
       received: 0,
       refs: 0,
       title: options.title,
@@ -180,13 +185,12 @@ export const useStreamChannelsStore = defineStore("streamChannels", () => {
     socket.addEventListener("message", (ev) => {
       if (!isCurrent(key, channel, socket)) return;
       const data = frameText(ev);
-      channel.received += utf8Length(data);
-      const frame: StreamFrame = {
-        data,
-        receivedAt: Date.now(),
-        socket: socketId,
-        end: channel.received,
-      };
+      const frame: StreamFrame = { data, receivedAt: Date.now() };
+      if (channel.measure) {
+        channel.received += channel.measure(data);
+        frame.socket = socketId;
+        frame.end = channel.received;
+      }
       remember(channel, frame);
       for (const fn of channel.listeners) fn(frame.data, frame);
     });
@@ -213,6 +217,7 @@ export const useStreamChannelsStore = defineStore("streamChannels", () => {
   ): void {
     const channel = channels.get(key) ?? createChannel(key, options);
     if (options.title) channel.title = options.title;
+    channel.measure ??= options.measure;
     if (isLive(key)) return;
     forget(channel);
     openSocket(key, channel, factory);
@@ -227,6 +232,7 @@ export const useStreamChannelsStore = defineStore("streamChannels", () => {
   ): void {
     const channel = channels.get(key) ?? createChannel(key, options);
     if (options.title) channel.title = options.title;
+    channel.measure ??= options.measure;
     forget(channel);
     openSocket(key, channel, factory);
   }

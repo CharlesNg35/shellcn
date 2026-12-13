@@ -15,4 +15,10 @@ describe("utf8Length", () => {
     ])
       expect(utf8Length(text)).toBe(encoder.encode(text).length);
   });
+
+  it("stops counting once it reaches stopAt", () => {
+    expect(utf8Length("a".repeat(100), 10)).toBe(10);
+    expect(utf8Length("日本語", 4)).toBe(6);
+    expect(utf8Length("ab", 10)).toBe(2);
+  });
 });

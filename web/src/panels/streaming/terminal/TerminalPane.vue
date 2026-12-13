@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { utf8Length } from "@/lib/utf8";
 import {
   computed,
   nextTick,
@@ -139,7 +140,11 @@ const { status, error, closeCode, failureStatus, send, reconnect } = useStream(
   streamSource,
   { resource: props.resource, record: props.record },
   (data, frame) => output.write(data, frame),
-  { keySuffix: props.streamKeySuffix, replayBytes: TERMINAL_REPLAY_BYTES },
+  {
+    keySuffix: props.streamKeySuffix,
+    replayBytes: TERMINAL_REPLAY_BYTES,
+    measure: utf8Length,
+  },
 );
 const input = usePendingInput(status, send);
 

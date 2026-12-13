@@ -154,20 +154,50 @@ func TestCreditConnWriteEndsWithTheStream(t *testing.T) {
 
 func TestParseCreditAckOnlyTakesAckControlFrames(t *testing.T) {
 	cases := []struct {
-		frame string
-		bytes int64
-		ok    bool
+		frame        string
+		bytes        int64
+		valid, isAck bool
 	}{
-		{"\x00{\"type\":\"ack\",\"bytes\":42}", 42, true},
-		{"\x00{\"type\":\"resize\",\"cols\":80}", 0, false},
-		{"{\"type\":\"ack\",\"bytes\":42}", 0, false},
-		{"\x00{\"type\":\"ack\",\"bytes\":-1}", 0, true},
-		{"ls\r", 0, false},
+		{"\x00{\"type\":\"ack\",\"bytes\":42}", 42, true, true},
+		{"\x00{\"bytes\":42,\"type\":\"ack\"}", 42, true, true},
+		{"\x00{ \"type\" : \"ack\", \"bytes\": 0 }", 0, true, true},
+		{"\x00{\"type\":\"ack\",\"bytes\":-1}", 0, false, true},
+		{"\x00{\"type\":\"ack\"}", 0, false, true},
+		{"\x00{\"type\":\"ack\",\"bytes\":null}", 0, false, true},
+		{"\x00{\"type\":\"ack\",\"bytes\":\"42\"}", 0, false, true},
+		{"\x00{\"type\":\"ack\",\"bytes\":1.5}", 0, false, true},
+		{"\x00{\"type\":\"resize\",\"cols\":80}", 0, false, false},
+		{"\x00{\"type\":\"ack\",", 0, false, false},
+		{"{\"type\":\"ack\",\"bytes\":42}", 0, false, false},
+		{"\x00", 0, false, false},
+		{"ls\r", 0, false, false},
 	}
 	for _, tc := range cases {
-		got, ok := parseCreditAck([]byte(tc.frame))
-		if got != tc.bytes || ok != tc.ok {
-			t.Errorf("parseCreditAck(%q) = %d, %v; want %d, %v", tc.frame, got, ok, tc.bytes, tc.ok)
+		got, valid, isAck := parseCreditAck([]byte(tc.frame))
+		if got != tc.bytes || valid != tc.valid || isAck != tc.isAck {
+			t.Errorf("parseCreditAck(%q) = %d, %v, %v; want %d, %v, %v", tc.frame, got, valid, isAck, tc.bytes, tc.valid, tc.isAck)
+		}
+	}
+}
+
+func TestMalformedAckNeitherActivatesCreditNorReachesTheReader(t *testing.T) {
+	raw := newMessageConn()
+	c := newCreditConn(t.Context(), raw, 16)
+	got := readLoop(c)
+	raw.in <- []byte("\x00{\"type\":\"ack\",\"bytes\":-5}")
+	raw.in <- []byte("\x00{\"type\":\"ack\"}")
+	raw.in <- []byte("typed")
+	if s := <-got; s != "typed" {
+		t.Fatalf("the reader saw %q, want only the keystrokes", s)
+	}
+	for range 4 {
+		select {
+		case err := <-writeAsync(c, make([]byte, 16)):
+			if err != nil {
+				t.Fatal(err)
+			}
+		case <-time.After(time.Second):
+			t.Fatal("a malformed ack activated credit and held output")
 		}
 	}
 }

@@ -1,7 +1,6 @@
 package server
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"net"
@@ -20,8 +19,6 @@ const (
 	// behind input the upstream is not taking, so output must flow to unblock it.
 	creditReaderGrace = 250 * time.Millisecond
 )
-
-var creditAckPrefix = []byte("\x00{\"type\":\"ack\"")
 
 // creditConn bounds the output a stream client has received but not yet
 // rendered. The client acknowledges with {"type":"ack","bytes":N}, N being the
@@ -98,8 +95,8 @@ func (c *creditConn) Read(p []byte) (int, error) {
 		if c.readers == 0 {
 			c.idleSince = time.Now()
 		}
-		ack, isAck := parseCreditAck(p[:n])
-		if isAck {
+		ack, valid, isAck := parseCreditAck(p[:n])
+		if valid {
 			c.active = true
 			c.acked = max(c.acked, ack)
 		}
@@ -119,15 +116,23 @@ func (c *creditConn) notifyLocked() {
 	c.wake = make(chan struct{})
 }
 
-func parseCreditAck(frame []byte) (int64, bool) {
-	if !bytes.HasPrefix(frame, creditAckPrefix) {
-		return 0, false
+// parseCreditAck reports whether a client frame is an ack, which is consumed
+// either way, and whether it carries a usable byte count. A malformed ack never
+// activates credit.
+func parseCreditAck(frame []byte) (bytes int64, valid, isAck bool) {
+	if len(frame) < 2 || frame[0] != 0 || frame[1] != '{' {
+		return 0, false, false
 	}
 	var msg struct {
-		Bytes int64 `json:"bytes"`
+		Type  string          `json:"type"`
+		Bytes json.RawMessage `json:"bytes"`
 	}
-	if json.Unmarshal(frame[1:], &msg) != nil || msg.Bytes < 0 {
-		return 0, true
+	if json.Unmarshal(frame[1:], &msg) != nil || msg.Type != "ack" {
+		return 0, false, false
 	}
-	return msg.Bytes, true
+	// null decodes into an int64 without error, so it is refused explicitly.
+	if string(msg.Bytes) == "null" || json.Unmarshal(msg.Bytes, &bytes) != nil || bytes < 0 {
+		return 0, false, true
+	}
+	return bytes, true, true
 }
