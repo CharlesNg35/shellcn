@@ -2,11 +2,9 @@ package grpcplugin
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"net/http"
-
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
 
 	"github.com/charlesng35/shellcn/sdk/gen/pluginv1"
 	"github.com/charlesng35/shellcn/sdk/plugin"
@@ -18,11 +16,11 @@ import (
 func (s *server) ServeHTTPProxy(_ context.Context, req *pluginv1.ProxyRequest) (*pluginv1.BrokerRef, error) {
 	cs := s.conn(req.GetSessionId())
 	if cs == nil {
-		return nil, status.Error(codes.NotFound, "unknown session")
+		return nil, StatusFromError(fmt.Errorf("%w: unknown session", plugin.ErrNotFound))
 	}
 	proxier, ok := cs.session.(plugin.HTTPProxy)
 	if !ok {
-		return nil, status.Error(codes.Unimplemented, "session has no HTTP proxy")
+		return nil, StatusFromError(fmt.Errorf("%w: session has no HTTP proxy", plugin.ErrNotSupported))
 	}
 	srv := NewPipeServer(func(_ context.Context, conn net.Conn) error {
 		return http.Serve(newSingleConnListener(conn), http.HandlerFunc(proxier.ServeHTTPProxy))

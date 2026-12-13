@@ -151,7 +151,7 @@ func (s *ConnectionService) Create(ctx context.Context, ownerID string, in Conne
 		return models.Connection{}, err
 	}
 	visibleConfig := m.Config.VisibleValues(configWithDefaults, context)
-	if err := s.checkPluginConfig(m.Name, visibleConfig); err != nil {
+	if err := s.checkPluginConfig(ctx, m.Name, visibleConfig); err != nil {
 		return models.Connection{}, err
 	}
 	actorID := in.ActorID
@@ -231,7 +231,7 @@ func (s *ConnectionService) Update(ctx context.Context, existing models.Connecti
 		return models.Connection{}, err
 	}
 	visibleConfig := m.Config.VisibleValues(mergedConfig, context)
-	if err := s.checkPluginConfig(m.Name, visibleConfig); err != nil {
+	if err := s.checkPluginConfig(ctx, m.Name, visibleConfig); err != nil {
 		return models.Connection{}, err
 	}
 	actorID := in.ActorID
@@ -753,7 +753,7 @@ func isBlank(v any) bool {
 	return ok && strings.TrimSpace(s) == ""
 }
 
-func (s *ConnectionService) checkPluginConfig(protocol string, config map[string]any) error {
+func (s *ConnectionService) checkPluginConfig(ctx context.Context, protocol string, config map[string]any) error {
 	plg, ok := s.plugins.Get(protocol)
 	if !ok {
 		return nil
@@ -762,7 +762,11 @@ func (s *ConnectionService) checkPluginConfig(protocol string, config map[string
 	if !ok {
 		return nil
 	}
-	if fields := checker.CheckConfig(config); len(fields) > 0 {
+	fields, err := checker.CheckConfig(ctx, config)
+	if err != nil {
+		return err
+	}
+	if len(fields) > 0 {
 		return &plugin.ValidationError{Fields: fields}
 	}
 	return nil

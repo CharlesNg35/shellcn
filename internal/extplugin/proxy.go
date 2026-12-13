@@ -15,11 +15,15 @@ import (
 
 var errConnUsed = errors.New("plugin proxy conn already used")
 
+// proxySession is a session whose plugin side serves an HTTP proxy; only it
+// exposes plugin.HTTPProxy, as an in-process session would.
+type proxySession struct{ *grpcSession }
+
 // ServeHTTPProxy reverse-proxies one browser request to the plugin over a
 // brokered conn. Each request gets its own conn and the conn is never reused,
 // so nothing the browser sends later can reach the plugin without passing the
 // core's authn, authz, audit and credential stripping again.
-func (s *grpcSession) ServeHTTPProxy(w http.ResponseWriter, r *http.Request) {
+func (s *proxySession) ServeHTTPProxy(w http.ResponseWriter, r *http.Request) {
 	client, broker := s.ref.get()
 	ref, err := client.ServeHTTPProxy(r.Context(), &pluginv1.ProxyRequest{SessionId: s.id, Path: r.URL.Path})
 	if err != nil {

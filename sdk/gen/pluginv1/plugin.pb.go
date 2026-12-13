@@ -106,6 +106,7 @@ func (*Empty) Descriptor() ([]byte, []int) {
 type Manifest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Json          []byte                 `protobuf:"bytes,1,opt,name=json,proto3" json:"json,omitempty"`
+	Capabilities  *Capabilities          `protobuf:"bytes,2,opt,name=capabilities,proto3" json:"capabilities,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -147,6 +148,322 @@ func (x *Manifest) GetJson() []byte {
 	return nil
 }
 
+func (x *Manifest) GetCapabilities() *Capabilities {
+	if x != nil {
+		return x.Capabilities
+	}
+	return nil
+}
+
+// Capabilities declares the optional plugin interfaces the subprocess
+// implements, so the host adapter exposes exactly the same ones.
+type Capabilities struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ConfigChecker bool                   `protobuf:"varint,1,opt,name=config_checker,json=configChecker,proto3" json:"config_checker,omitempty"`
+	ConfigProber  bool                   `protobuf:"varint,2,opt,name=config_prober,json=configProber,proto3" json:"config_prober,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Capabilities) Reset() {
+	*x = Capabilities{}
+	mi := &file_pluginv1_plugin_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Capabilities) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Capabilities) ProtoMessage() {}
+
+func (x *Capabilities) ProtoReflect() protoreflect.Message {
+	mi := &file_pluginv1_plugin_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Capabilities.ProtoReflect.Descriptor instead.
+func (*Capabilities) Descriptor() ([]byte, []int) {
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *Capabilities) GetConfigChecker() bool {
+	if x != nil {
+		return x.ConfigChecker
+	}
+	return false
+}
+
+func (x *Capabilities) GetConfigProber() bool {
+	if x != nil {
+		return x.ConfigProber
+	}
+	return false
+}
+
+// ErrorDetail rides in a gRPC status's details so a typed error keeps its
+// meaning across the boundary. kind names the error class; the JSON payloads
+// are the sdk/plugin types, never duplicated here.
+type ErrorDetail struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	Kind            string                 `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
+	FieldErrorsJson []byte                 `protobuf:"bytes,2,opt,name=field_errors_json,json=fieldErrorsJson,proto3" json:"field_errors_json,omitempty"` // []plugin.FieldError of a ValidationError
+	TrustJson       []byte                 `protobuf:"bytes,3,opt,name=trust_json,json=trustJson,proto3" json:"trust_json,omitempty"`                     // plugin.TrustChallenge of an UntrustedError
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *ErrorDetail) Reset() {
+	*x = ErrorDetail{}
+	mi := &file_pluginv1_plugin_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ErrorDetail) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ErrorDetail) ProtoMessage() {}
+
+func (x *ErrorDetail) ProtoReflect() protoreflect.Message {
+	mi := &file_pluginv1_plugin_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ErrorDetail.ProtoReflect.Descriptor instead.
+func (*ErrorDetail) Descriptor() ([]byte, []int) {
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *ErrorDetail) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *ErrorDetail) GetFieldErrorsJson() []byte {
+	if x != nil {
+		return x.FieldErrorsJson
+	}
+	return nil
+}
+
+func (x *ErrorDetail) GetTrustJson() []byte {
+	if x != nil {
+		return x.TrustJson
+	}
+	return nil
+}
+
+type CheckConfigRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ConfigJson    []byte                 `protobuf:"bytes,1,opt,name=config_json,json=configJson,proto3" json:"config_json,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CheckConfigRequest) Reset() {
+	*x = CheckConfigRequest{}
+	mi := &file_pluginv1_plugin_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CheckConfigRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CheckConfigRequest) ProtoMessage() {}
+
+func (x *CheckConfigRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_pluginv1_plugin_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CheckConfigRequest.ProtoReflect.Descriptor instead.
+func (*CheckConfigRequest) Descriptor() ([]byte, []int) {
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *CheckConfigRequest) GetConfigJson() []byte {
+	if x != nil {
+		return x.ConfigJson
+	}
+	return nil
+}
+
+type CheckConfigResponse struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	FieldErrorsJson []byte                 `protobuf:"bytes,1,opt,name=field_errors_json,json=fieldErrorsJson,proto3" json:"field_errors_json,omitempty"` // []plugin.FieldError; empty when the config passes
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *CheckConfigResponse) Reset() {
+	*x = CheckConfigResponse{}
+	mi := &file_pluginv1_plugin_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CheckConfigResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CheckConfigResponse) ProtoMessage() {}
+
+func (x *CheckConfigResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_pluginv1_plugin_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CheckConfigResponse.ProtoReflect.Descriptor instead.
+func (*CheckConfigResponse) Descriptor() ([]byte, []int) {
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *CheckConfigResponse) GetFieldErrorsJson() []byte {
+	if x != nil {
+		return x.FieldErrorsJson
+	}
+	return nil
+}
+
+type ProbeConfigRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Field         string                 `protobuf:"bytes,1,opt,name=field,proto3" json:"field,omitempty"`
+	ConfigJson    []byte                 `protobuf:"bytes,2,opt,name=config_json,json=configJson,proto3" json:"config_json,omitempty"`
+	HostBrokerId  uint32                 `protobuf:"varint,3,opt,name=host_broker_id,json=hostBrokerId,proto3" json:"host_broker_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProbeConfigRequest) Reset() {
+	*x = ProbeConfigRequest{}
+	mi := &file_pluginv1_plugin_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProbeConfigRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProbeConfigRequest) ProtoMessage() {}
+
+func (x *ProbeConfigRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_pluginv1_plugin_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProbeConfigRequest.ProtoReflect.Descriptor instead.
+func (*ProbeConfigRequest) Descriptor() ([]byte, []int) {
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *ProbeConfigRequest) GetField() string {
+	if x != nil {
+		return x.Field
+	}
+	return ""
+}
+
+func (x *ProbeConfigRequest) GetConfigJson() []byte {
+	if x != nil {
+		return x.ConfigJson
+	}
+	return nil
+}
+
+func (x *ProbeConfigRequest) GetHostBrokerId() uint32 {
+	if x != nil {
+		return x.HostBrokerId
+	}
+	return 0
+}
+
+type ProbeConfigResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ResultJson    []byte                 `protobuf:"bytes,1,opt,name=result_json,json=resultJson,proto3" json:"result_json,omitempty"` // plugin.ProbeResult
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProbeConfigResponse) Reset() {
+	*x = ProbeConfigResponse{}
+	mi := &file_pluginv1_plugin_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProbeConfigResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProbeConfigResponse) ProtoMessage() {}
+
+func (x *ProbeConfigResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_pluginv1_plugin_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProbeConfigResponse.ProtoReflect.Descriptor instead.
+func (*ProbeConfigResponse) Descriptor() ([]byte, []int) {
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *ProbeConfigResponse) GetResultJson() []byte {
+	if x != nil {
+		return x.ResultJson
+	}
+	return nil
+}
+
 type ConnectRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	ConnectionId  string                 `protobuf:"bytes,1,opt,name=connection_id,json=connectionId,proto3" json:"connection_id,omitempty"`
@@ -161,7 +478,7 @@ type ConnectRequest struct {
 
 func (x *ConnectRequest) Reset() {
 	*x = ConnectRequest{}
-	mi := &file_pluginv1_plugin_proto_msgTypes[3]
+	mi := &file_pluginv1_plugin_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -173,7 +490,7 @@ func (x *ConnectRequest) String() string {
 func (*ConnectRequest) ProtoMessage() {}
 
 func (x *ConnectRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_pluginv1_plugin_proto_msgTypes[3]
+	mi := &file_pluginv1_plugin_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -186,7 +503,7 @@ func (x *ConnectRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConnectRequest.ProtoReflect.Descriptor instead.
 func (*ConnectRequest) Descriptor() ([]byte, []int) {
-	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{3}
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *ConnectRequest) GetConnectionId() string {
@@ -234,13 +551,14 @@ func (x *ConnectRequest) GetActorScope() string {
 type SessionHandle struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	SessionId     string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	HttpProxy     bool                   `protobuf:"varint,2,opt,name=http_proxy,json=httpProxy,proto3" json:"http_proxy,omitempty"` // set by Connect when the session serves an HTTP proxy
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *SessionHandle) Reset() {
 	*x = SessionHandle{}
-	mi := &file_pluginv1_plugin_proto_msgTypes[4]
+	mi := &file_pluginv1_plugin_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -252,7 +570,7 @@ func (x *SessionHandle) String() string {
 func (*SessionHandle) ProtoMessage() {}
 
 func (x *SessionHandle) ProtoReflect() protoreflect.Message {
-	mi := &file_pluginv1_plugin_proto_msgTypes[4]
+	mi := &file_pluginv1_plugin_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -265,7 +583,7 @@ func (x *SessionHandle) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionHandle.ProtoReflect.Descriptor instead.
 func (*SessionHandle) Descriptor() ([]byte, []int) {
-	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{4}
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *SessionHandle) GetSessionId() string {
@@ -273,6 +591,13 @@ func (x *SessionHandle) GetSessionId() string {
 		return x.SessionId
 	}
 	return ""
+}
+
+func (x *SessionHandle) GetHttpProxy() bool {
+	if x != nil {
+		return x.HttpProxy
+	}
+	return false
 }
 
 // ActingUser is the lean identity for handler context; authorization is already
@@ -289,7 +614,7 @@ type ActingUser struct {
 
 func (x *ActingUser) Reset() {
 	*x = ActingUser{}
-	mi := &file_pluginv1_plugin_proto_msgTypes[5]
+	mi := &file_pluginv1_plugin_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -301,7 +626,7 @@ func (x *ActingUser) String() string {
 func (*ActingUser) ProtoMessage() {}
 
 func (x *ActingUser) ProtoReflect() protoreflect.Message {
-	mi := &file_pluginv1_plugin_proto_msgTypes[5]
+	mi := &file_pluginv1_plugin_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -314,7 +639,7 @@ func (x *ActingUser) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ActingUser.ProtoReflect.Descriptor instead.
 func (*ActingUser) Descriptor() ([]byte, []int) {
-	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{5}
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *ActingUser) GetId() string {
@@ -360,7 +685,7 @@ type InvokeRequest struct {
 
 func (x *InvokeRequest) Reset() {
 	*x = InvokeRequest{}
-	mi := &file_pluginv1_plugin_proto_msgTypes[6]
+	mi := &file_pluginv1_plugin_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -372,7 +697,7 @@ func (x *InvokeRequest) String() string {
 func (*InvokeRequest) ProtoMessage() {}
 
 func (x *InvokeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_pluginv1_plugin_proto_msgTypes[6]
+	mi := &file_pluginv1_plugin_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -385,7 +710,7 @@ func (x *InvokeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InvokeRequest.ProtoReflect.Descriptor instead.
 func (*InvokeRequest) Descriptor() ([]byte, []int) {
-	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{6}
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *InvokeRequest) GetSessionId() string {
@@ -447,7 +772,7 @@ type InvokeResponse struct {
 
 func (x *InvokeResponse) Reset() {
 	*x = InvokeResponse{}
-	mi := &file_pluginv1_plugin_proto_msgTypes[7]
+	mi := &file_pluginv1_plugin_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -459,7 +784,7 @@ func (x *InvokeResponse) String() string {
 func (*InvokeResponse) ProtoMessage() {}
 
 func (x *InvokeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_pluginv1_plugin_proto_msgTypes[7]
+	mi := &file_pluginv1_plugin_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -472,7 +797,7 @@ func (x *InvokeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InvokeResponse.ProtoReflect.Descriptor instead.
 func (*InvokeResponse) Descriptor() ([]byte, []int) {
-	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{7}
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *InvokeResponse) GetResultJson() []byte {
@@ -503,7 +828,7 @@ type DownloadResponse struct {
 
 func (x *DownloadResponse) Reset() {
 	*x = DownloadResponse{}
-	mi := &file_pluginv1_plugin_proto_msgTypes[8]
+	mi := &file_pluginv1_plugin_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -515,7 +840,7 @@ func (x *DownloadResponse) String() string {
 func (*DownloadResponse) ProtoMessage() {}
 
 func (x *DownloadResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_pluginv1_plugin_proto_msgTypes[8]
+	mi := &file_pluginv1_plugin_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -528,7 +853,7 @@ func (x *DownloadResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DownloadResponse.ProtoReflect.Descriptor instead.
 func (*DownloadResponse) Descriptor() ([]byte, []int) {
-	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{8}
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *DownloadResponse) GetName() string {
@@ -586,7 +911,7 @@ type StreamStart struct {
 
 func (x *StreamStart) Reset() {
 	*x = StreamStart{}
-	mi := &file_pluginv1_plugin_proto_msgTypes[9]
+	mi := &file_pluginv1_plugin_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -598,7 +923,7 @@ func (x *StreamStart) String() string {
 func (*StreamStart) ProtoMessage() {}
 
 func (x *StreamStart) ProtoReflect() protoreflect.Message {
-	mi := &file_pluginv1_plugin_proto_msgTypes[9]
+	mi := &file_pluginv1_plugin_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -611,7 +936,7 @@ func (x *StreamStart) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamStart.ProtoReflect.Descriptor instead.
 func (*StreamStart) Descriptor() ([]byte, []int) {
-	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{9}
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *StreamStart) GetSessionId() string {
@@ -660,7 +985,7 @@ type ChannelRequest struct {
 
 func (x *ChannelRequest) Reset() {
 	*x = ChannelRequest{}
-	mi := &file_pluginv1_plugin_proto_msgTypes[10]
+	mi := &file_pluginv1_plugin_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -672,7 +997,7 @@ func (x *ChannelRequest) String() string {
 func (*ChannelRequest) ProtoMessage() {}
 
 func (x *ChannelRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_pluginv1_plugin_proto_msgTypes[10]
+	mi := &file_pluginv1_plugin_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -685,7 +1010,7 @@ func (x *ChannelRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChannelRequest.ProtoReflect.Descriptor instead.
 func (*ChannelRequest) Descriptor() ([]byte, []int) {
-	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{10}
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *ChannelRequest) GetSessionId() string {
@@ -723,7 +1048,7 @@ type ChannelInfo struct {
 
 func (x *ChannelInfo) Reset() {
 	*x = ChannelInfo{}
-	mi := &file_pluginv1_plugin_proto_msgTypes[11]
+	mi := &file_pluginv1_plugin_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -735,7 +1060,7 @@ func (x *ChannelInfo) String() string {
 func (*ChannelInfo) ProtoMessage() {}
 
 func (x *ChannelInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_pluginv1_plugin_proto_msgTypes[11]
+	mi := &file_pluginv1_plugin_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -748,7 +1073,7 @@ func (x *ChannelInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChannelInfo.ProtoReflect.Descriptor instead.
 func (*ChannelInfo) Descriptor() ([]byte, []int) {
-	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{11}
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *ChannelInfo) GetBrokerId() uint32 {
@@ -791,7 +1116,7 @@ type ChannelResize struct {
 
 func (x *ChannelResize) Reset() {
 	*x = ChannelResize{}
-	mi := &file_pluginv1_plugin_proto_msgTypes[12]
+	mi := &file_pluginv1_plugin_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -803,7 +1128,7 @@ func (x *ChannelResize) String() string {
 func (*ChannelResize) ProtoMessage() {}
 
 func (x *ChannelResize) ProtoReflect() protoreflect.Message {
-	mi := &file_pluginv1_plugin_proto_msgTypes[12]
+	mi := &file_pluginv1_plugin_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -816,7 +1141,7 @@ func (x *ChannelResize) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChannelResize.ProtoReflect.Descriptor instead.
 func (*ChannelResize) Descriptor() ([]byte, []int) {
-	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{12}
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *ChannelResize) GetSessionId() string {
@@ -857,7 +1182,7 @@ type ProxyRequest struct {
 
 func (x *ProxyRequest) Reset() {
 	*x = ProxyRequest{}
-	mi := &file_pluginv1_plugin_proto_msgTypes[13]
+	mi := &file_pluginv1_plugin_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -869,7 +1194,7 @@ func (x *ProxyRequest) String() string {
 func (*ProxyRequest) ProtoMessage() {}
 
 func (x *ProxyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_pluginv1_plugin_proto_msgTypes[13]
+	mi := &file_pluginv1_plugin_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -882,7 +1207,7 @@ func (x *ProxyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProxyRequest.ProtoReflect.Descriptor instead.
 func (*ProxyRequest) Descriptor() ([]byte, []int) {
-	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{13}
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *ProxyRequest) GetSessionId() string {
@@ -909,7 +1234,7 @@ type BrokerRef struct {
 
 func (x *BrokerRef) Reset() {
 	*x = BrokerRef{}
-	mi := &file_pluginv1_plugin_proto_msgTypes[14]
+	mi := &file_pluginv1_plugin_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -921,7 +1246,7 @@ func (x *BrokerRef) String() string {
 func (*BrokerRef) ProtoMessage() {}
 
 func (x *BrokerRef) ProtoReflect() protoreflect.Message {
-	mi := &file_pluginv1_plugin_proto_msgTypes[14]
+	mi := &file_pluginv1_plugin_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -934,7 +1259,7 @@ func (x *BrokerRef) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BrokerRef.ProtoReflect.Descriptor instead.
 func (*BrokerRef) Descriptor() ([]byte, []int) {
-	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{14}
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *BrokerRef) GetBrokerId() uint32 {
@@ -955,7 +1280,7 @@ type DialRequest struct {
 
 func (x *DialRequest) Reset() {
 	*x = DialRequest{}
-	mi := &file_pluginv1_plugin_proto_msgTypes[15]
+	mi := &file_pluginv1_plugin_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -967,7 +1292,7 @@ func (x *DialRequest) String() string {
 func (*DialRequest) ProtoMessage() {}
 
 func (x *DialRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_pluginv1_plugin_proto_msgTypes[15]
+	mi := &file_pluginv1_plugin_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -980,7 +1305,7 @@ func (x *DialRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DialRequest.ProtoReflect.Descriptor instead.
 func (*DialRequest) Descriptor() ([]byte, []int) {
-	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{15}
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *DialRequest) GetSessionId() string {
@@ -1014,7 +1339,7 @@ type ProxyEndpoint struct {
 
 func (x *ProxyEndpoint) Reset() {
 	*x = ProxyEndpoint{}
-	mi := &file_pluginv1_plugin_proto_msgTypes[16]
+	mi := &file_pluginv1_plugin_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1026,7 +1351,7 @@ func (x *ProxyEndpoint) String() string {
 func (*ProxyEndpoint) ProtoMessage() {}
 
 func (x *ProxyEndpoint) ProtoReflect() protoreflect.Message {
-	mi := &file_pluginv1_plugin_proto_msgTypes[16]
+	mi := &file_pluginv1_plugin_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1039,7 +1364,7 @@ func (x *ProxyEndpoint) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProxyEndpoint.ProtoReflect.Descriptor instead.
 func (*ProxyEndpoint) Descriptor() ([]byte, []int) {
-	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{16}
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *ProxyEndpoint) GetAddress() string {
@@ -1068,7 +1393,7 @@ type AuditRecord struct {
 
 func (x *AuditRecord) Reset() {
 	*x = AuditRecord{}
-	mi := &file_pluginv1_plugin_proto_msgTypes[17]
+	mi := &file_pluginv1_plugin_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1080,7 +1405,7 @@ func (x *AuditRecord) String() string {
 func (*AuditRecord) ProtoMessage() {}
 
 func (x *AuditRecord) ProtoReflect() protoreflect.Message {
-	mi := &file_pluginv1_plugin_proto_msgTypes[17]
+	mi := &file_pluginv1_plugin_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1093,7 +1418,7 @@ func (x *AuditRecord) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AuditRecord.ProtoReflect.Descriptor instead.
 func (*AuditRecord) Descriptor() ([]byte, []int) {
-	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{17}
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *AuditRecord) GetSessionId() string {
@@ -1134,7 +1459,7 @@ type StorageScope struct {
 
 func (x *StorageScope) Reset() {
 	*x = StorageScope{}
-	mi := &file_pluginv1_plugin_proto_msgTypes[18]
+	mi := &file_pluginv1_plugin_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1146,7 +1471,7 @@ func (x *StorageScope) String() string {
 func (*StorageScope) ProtoMessage() {}
 
 func (x *StorageScope) ProtoReflect() protoreflect.Message {
-	mi := &file_pluginv1_plugin_proto_msgTypes[18]
+	mi := &file_pluginv1_plugin_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1159,7 +1484,7 @@ func (x *StorageScope) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StorageScope.ProtoReflect.Descriptor instead.
 func (*StorageScope) Descriptor() ([]byte, []int) {
-	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{18}
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *StorageScope) GetCollection() string {
@@ -1190,7 +1515,7 @@ type StorageItem struct {
 
 func (x *StorageItem) Reset() {
 	*x = StorageItem{}
-	mi := &file_pluginv1_plugin_proto_msgTypes[19]
+	mi := &file_pluginv1_plugin_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1202,7 +1527,7 @@ func (x *StorageItem) String() string {
 func (*StorageItem) ProtoMessage() {}
 
 func (x *StorageItem) ProtoReflect() protoreflect.Message {
-	mi := &file_pluginv1_plugin_proto_msgTypes[19]
+	mi := &file_pluginv1_plugin_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1215,7 +1540,7 @@ func (x *StorageItem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StorageItem.ProtoReflect.Descriptor instead.
 func (*StorageItem) Descriptor() ([]byte, []int) {
-	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{19}
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *StorageItem) GetKey() string {
@@ -1277,7 +1602,7 @@ type StorageListFilter struct {
 
 func (x *StorageListFilter) Reset() {
 	*x = StorageListFilter{}
-	mi := &file_pluginv1_plugin_proto_msgTypes[20]
+	mi := &file_pluginv1_plugin_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1289,7 +1614,7 @@ func (x *StorageListFilter) String() string {
 func (*StorageListFilter) ProtoMessage() {}
 
 func (x *StorageListFilter) ProtoReflect() protoreflect.Message {
-	mi := &file_pluginv1_plugin_proto_msgTypes[20]
+	mi := &file_pluginv1_plugin_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1302,7 +1627,7 @@ func (x *StorageListFilter) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StorageListFilter.ProtoReflect.Descriptor instead.
 func (*StorageListFilter) Descriptor() ([]byte, []int) {
-	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{20}
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *StorageListFilter) GetKeys() []string {
@@ -1378,7 +1703,7 @@ type StorageGetRequest struct {
 
 func (x *StorageGetRequest) Reset() {
 	*x = StorageGetRequest{}
-	mi := &file_pluginv1_plugin_proto_msgTypes[21]
+	mi := &file_pluginv1_plugin_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1390,7 +1715,7 @@ func (x *StorageGetRequest) String() string {
 func (*StorageGetRequest) ProtoMessage() {}
 
 func (x *StorageGetRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_pluginv1_plugin_proto_msgTypes[21]
+	mi := &file_pluginv1_plugin_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1403,7 +1728,7 @@ func (x *StorageGetRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StorageGetRequest.ProtoReflect.Descriptor instead.
 func (*StorageGetRequest) Descriptor() ([]byte, []int) {
-	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{21}
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *StorageGetRequest) GetScope() *StorageScope {
@@ -1430,7 +1755,7 @@ type StoragePutRequest struct {
 
 func (x *StoragePutRequest) Reset() {
 	*x = StoragePutRequest{}
-	mi := &file_pluginv1_plugin_proto_msgTypes[22]
+	mi := &file_pluginv1_plugin_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1442,7 +1767,7 @@ func (x *StoragePutRequest) String() string {
 func (*StoragePutRequest) ProtoMessage() {}
 
 func (x *StoragePutRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_pluginv1_plugin_proto_msgTypes[22]
+	mi := &file_pluginv1_plugin_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1455,7 +1780,7 @@ func (x *StoragePutRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StoragePutRequest.ProtoReflect.Descriptor instead.
 func (*StoragePutRequest) Descriptor() ([]byte, []int) {
-	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{22}
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *StoragePutRequest) GetCollection() string {
@@ -1482,7 +1807,7 @@ type StorageDeleteRequest struct {
 
 func (x *StorageDeleteRequest) Reset() {
 	*x = StorageDeleteRequest{}
-	mi := &file_pluginv1_plugin_proto_msgTypes[23]
+	mi := &file_pluginv1_plugin_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1494,7 +1819,7 @@ func (x *StorageDeleteRequest) String() string {
 func (*StorageDeleteRequest) ProtoMessage() {}
 
 func (x *StorageDeleteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_pluginv1_plugin_proto_msgTypes[23]
+	mi := &file_pluginv1_plugin_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1507,7 +1832,7 @@ func (x *StorageDeleteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StorageDeleteRequest.ProtoReflect.Descriptor instead.
 func (*StorageDeleteRequest) Descriptor() ([]byte, []int) {
-	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{23}
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *StorageDeleteRequest) GetScope() *StorageScope {
@@ -1534,7 +1859,7 @@ type StorageListRequest struct {
 
 func (x *StorageListRequest) Reset() {
 	*x = StorageListRequest{}
-	mi := &file_pluginv1_plugin_proto_msgTypes[24]
+	mi := &file_pluginv1_plugin_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1546,7 +1871,7 @@ func (x *StorageListRequest) String() string {
 func (*StorageListRequest) ProtoMessage() {}
 
 func (x *StorageListRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_pluginv1_plugin_proto_msgTypes[24]
+	mi := &file_pluginv1_plugin_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1559,7 +1884,7 @@ func (x *StorageListRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StorageListRequest.ProtoReflect.Descriptor instead.
 func (*StorageListRequest) Descriptor() ([]byte, []int) {
-	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{24}
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *StorageListRequest) GetScope() *StorageScope {
@@ -1585,7 +1910,7 @@ type StorageListResponse struct {
 
 func (x *StorageListResponse) Reset() {
 	*x = StorageListResponse{}
-	mi := &file_pluginv1_plugin_proto_msgTypes[25]
+	mi := &file_pluginv1_plugin_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1597,7 +1922,7 @@ func (x *StorageListResponse) String() string {
 func (*StorageListResponse) ProtoMessage() {}
 
 func (x *StorageListResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_pluginv1_plugin_proto_msgTypes[25]
+	mi := &file_pluginv1_plugin_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1610,7 +1935,7 @@ func (x *StorageListResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StorageListResponse.ProtoReflect.Descriptor instead.
 func (*StorageListResponse) Descriptor() ([]byte, []int) {
-	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{25}
+	return file_pluginv1_plugin_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *StorageListResponse) GetItems() []*StorageItem {
@@ -1627,9 +1952,31 @@ const file_pluginv1_plugin_proto_rawDesc = "" +
 	"\x15pluginv1/plugin.proto\x12\bpluginv1\"\x1b\n" +
 	"\x05Chunk\x12\x12\n" +
 	"\x04data\x18\x01 \x01(\fR\x04data\"\a\n" +
-	"\x05Empty\"\x1e\n" +
+	"\x05Empty\"Z\n" +
 	"\bManifest\x12\x12\n" +
-	"\x04json\x18\x01 \x01(\fR\x04json\"\xd4\x01\n" +
+	"\x04json\x18\x01 \x01(\fR\x04json\x12:\n" +
+	"\fcapabilities\x18\x02 \x01(\v2\x16.pluginv1.CapabilitiesR\fcapabilities\"Z\n" +
+	"\fCapabilities\x12%\n" +
+	"\x0econfig_checker\x18\x01 \x01(\bR\rconfigChecker\x12#\n" +
+	"\rconfig_prober\x18\x02 \x01(\bR\fconfigProber\"l\n" +
+	"\vErrorDetail\x12\x12\n" +
+	"\x04kind\x18\x01 \x01(\tR\x04kind\x12*\n" +
+	"\x11field_errors_json\x18\x02 \x01(\fR\x0ffieldErrorsJson\x12\x1d\n" +
+	"\n" +
+	"trust_json\x18\x03 \x01(\fR\ttrustJson\"5\n" +
+	"\x12CheckConfigRequest\x12\x1f\n" +
+	"\vconfig_json\x18\x01 \x01(\fR\n" +
+	"configJson\"A\n" +
+	"\x13CheckConfigResponse\x12*\n" +
+	"\x11field_errors_json\x18\x01 \x01(\fR\x0ffieldErrorsJson\"q\n" +
+	"\x12ProbeConfigRequest\x12\x14\n" +
+	"\x05field\x18\x01 \x01(\tR\x05field\x12\x1f\n" +
+	"\vconfig_json\x18\x02 \x01(\fR\n" +
+	"configJson\x12$\n" +
+	"\x0ehost_broker_id\x18\x03 \x01(\rR\fhostBrokerId\"6\n" +
+	"\x13ProbeConfigResponse\x12\x1f\n" +
+	"\vresult_json\x18\x01 \x01(\fR\n" +
+	"resultJson\"\xd4\x01\n" +
 	"\x0eConnectRequest\x12#\n" +
 	"\rconnection_id\x18\x01 \x01(\tR\fconnectionId\x12\x1c\n" +
 	"\ttransport\x18\x02 \x01(\tR\ttransport\x12\x1f\n" +
@@ -1638,10 +1985,12 @@ const file_pluginv1_plugin_proto_rawDesc = "" +
 	"\x0ehost_broker_id\x18\x04 \x01(\rR\fhostBrokerId\x12\x17\n" +
 	"\auser_id\x18\x05 \x01(\tR\x06userId\x12\x1f\n" +
 	"\vactor_scope\x18\x06 \x01(\tR\n" +
-	"actorScope\".\n" +
+	"actorScope\"M\n" +
 	"\rSessionHandle\x12\x1d\n" +
 	"\n" +
-	"session_id\x18\x01 \x01(\tR\tsessionId\"q\n" +
+	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x1d\n" +
+	"\n" +
+	"http_proxy\x18\x02 \x01(\bR\thttpProxy\"q\n" +
 	"\n" +
 	"ActingUser\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1a\n" +
@@ -1771,7 +2120,7 @@ const file_pluginv1_plugin_proto_rawDesc = "" +
 	"\x05scope\x18\x01 \x01(\v2\x16.pluginv1.StorageScopeR\x05scope\x123\n" +
 	"\x06filter\x18\x02 \x01(\v2\x1b.pluginv1.StorageListFilterR\x06filter\"B\n" +
 	"\x13StorageListResponse\x12+\n" +
-	"\x05items\x18\x01 \x03(\v2\x15.pluginv1.StorageItemR\x05items2\x97\x04\n" +
+	"\x05items\x18\x01 \x03(\v2\x15.pluginv1.StorageItemR\x05items2\xaf\x05\n" +
 	"\x06Plugin\x122\n" +
 	"\vGetManifest\x12\x0f.pluginv1.Empty\x1a\x12.pluginv1.Manifest\x12<\n" +
 	"\aConnect\x12\x18.pluginv1.ConnectRequest\x1a\x17.pluginv1.SessionHandle\x127\n" +
@@ -1782,7 +2131,9 @@ const file_pluginv1_plugin_proto_rawDesc = "" +
 	"OpenStream\x12\x15.pluginv1.StreamStart\x1a\x13.pluginv1.BrokerRef\x12>\n" +
 	"\vOpenChannel\x12\x18.pluginv1.ChannelRequest\x1a\x15.pluginv1.ChannelInfo\x129\n" +
 	"\rResizeChannel\x12\x17.pluginv1.ChannelResize\x1a\x0f.pluginv1.Empty\x12=\n" +
-	"\x0eServeHTTPProxy\x12\x16.pluginv1.ProxyRequest\x1a\x13.pluginv1.BrokerRef24\n" +
+	"\x0eServeHTTPProxy\x12\x16.pluginv1.ProxyRequest\x1a\x13.pluginv1.BrokerRef\x12J\n" +
+	"\vCheckConfig\x12\x1c.pluginv1.CheckConfigRequest\x1a\x1d.pluginv1.CheckConfigResponse\x12J\n" +
+	"\vProbeConfig\x12\x1c.pluginv1.ProbeConfigRequest\x1a\x1d.pluginv1.ProbeConfigResponse24\n" +
 	"\x04Conn\x12,\n" +
 	"\x04Pipe\x12\x0f.pluginv1.Chunk\x1a\x0f.pluginv1.Chunk(\x010\x012\x88\x04\n" +
 	"\x04Host\x128\n" +
@@ -1811,98 +2162,109 @@ func file_pluginv1_plugin_proto_rawDescGZIP() []byte {
 	return file_pluginv1_plugin_proto_rawDescData
 }
 
-var file_pluginv1_plugin_proto_msgTypes = make([]protoimpl.MessageInfo, 32)
+var file_pluginv1_plugin_proto_msgTypes = make([]protoimpl.MessageInfo, 38)
 var file_pluginv1_plugin_proto_goTypes = []any{
 	(*Chunk)(nil),                // 0: pluginv1.Chunk
 	(*Empty)(nil),                // 1: pluginv1.Empty
 	(*Manifest)(nil),             // 2: pluginv1.Manifest
-	(*ConnectRequest)(nil),       // 3: pluginv1.ConnectRequest
-	(*SessionHandle)(nil),        // 4: pluginv1.SessionHandle
-	(*ActingUser)(nil),           // 5: pluginv1.ActingUser
-	(*InvokeRequest)(nil),        // 6: pluginv1.InvokeRequest
-	(*InvokeResponse)(nil),       // 7: pluginv1.InvokeResponse
-	(*DownloadResponse)(nil),     // 8: pluginv1.DownloadResponse
-	(*StreamStart)(nil),          // 9: pluginv1.StreamStart
-	(*ChannelRequest)(nil),       // 10: pluginv1.ChannelRequest
-	(*ChannelInfo)(nil),          // 11: pluginv1.ChannelInfo
-	(*ChannelResize)(nil),        // 12: pluginv1.ChannelResize
-	(*ProxyRequest)(nil),         // 13: pluginv1.ProxyRequest
-	(*BrokerRef)(nil),            // 14: pluginv1.BrokerRef
-	(*DialRequest)(nil),          // 15: pluginv1.DialRequest
-	(*ProxyEndpoint)(nil),        // 16: pluginv1.ProxyEndpoint
-	(*AuditRecord)(nil),          // 17: pluginv1.AuditRecord
-	(*StorageScope)(nil),         // 18: pluginv1.StorageScope
-	(*StorageItem)(nil),          // 19: pluginv1.StorageItem
-	(*StorageListFilter)(nil),    // 20: pluginv1.StorageListFilter
-	(*StorageGetRequest)(nil),    // 21: pluginv1.StorageGetRequest
-	(*StoragePutRequest)(nil),    // 22: pluginv1.StoragePutRequest
-	(*StorageDeleteRequest)(nil), // 23: pluginv1.StorageDeleteRequest
-	(*StorageListRequest)(nil),   // 24: pluginv1.StorageListRequest
-	(*StorageListResponse)(nil),  // 25: pluginv1.StorageListResponse
-	nil,                          // 26: pluginv1.InvokeRequest.ParamsEntry
-	nil,                          // 27: pluginv1.InvokeRequest.QueryEntry
-	nil,                          // 28: pluginv1.StreamStart.ParamsEntry
-	nil,                          // 29: pluginv1.ChannelRequest.ParamsEntry
-	nil,                          // 30: pluginv1.AuditRecord.ParamsEntry
-	nil,                          // 31: pluginv1.StorageItem.MetadataEntry
+	(*Capabilities)(nil),         // 3: pluginv1.Capabilities
+	(*ErrorDetail)(nil),          // 4: pluginv1.ErrorDetail
+	(*CheckConfigRequest)(nil),   // 5: pluginv1.CheckConfigRequest
+	(*CheckConfigResponse)(nil),  // 6: pluginv1.CheckConfigResponse
+	(*ProbeConfigRequest)(nil),   // 7: pluginv1.ProbeConfigRequest
+	(*ProbeConfigResponse)(nil),  // 8: pluginv1.ProbeConfigResponse
+	(*ConnectRequest)(nil),       // 9: pluginv1.ConnectRequest
+	(*SessionHandle)(nil),        // 10: pluginv1.SessionHandle
+	(*ActingUser)(nil),           // 11: pluginv1.ActingUser
+	(*InvokeRequest)(nil),        // 12: pluginv1.InvokeRequest
+	(*InvokeResponse)(nil),       // 13: pluginv1.InvokeResponse
+	(*DownloadResponse)(nil),     // 14: pluginv1.DownloadResponse
+	(*StreamStart)(nil),          // 15: pluginv1.StreamStart
+	(*ChannelRequest)(nil),       // 16: pluginv1.ChannelRequest
+	(*ChannelInfo)(nil),          // 17: pluginv1.ChannelInfo
+	(*ChannelResize)(nil),        // 18: pluginv1.ChannelResize
+	(*ProxyRequest)(nil),         // 19: pluginv1.ProxyRequest
+	(*BrokerRef)(nil),            // 20: pluginv1.BrokerRef
+	(*DialRequest)(nil),          // 21: pluginv1.DialRequest
+	(*ProxyEndpoint)(nil),        // 22: pluginv1.ProxyEndpoint
+	(*AuditRecord)(nil),          // 23: pluginv1.AuditRecord
+	(*StorageScope)(nil),         // 24: pluginv1.StorageScope
+	(*StorageItem)(nil),          // 25: pluginv1.StorageItem
+	(*StorageListFilter)(nil),    // 26: pluginv1.StorageListFilter
+	(*StorageGetRequest)(nil),    // 27: pluginv1.StorageGetRequest
+	(*StoragePutRequest)(nil),    // 28: pluginv1.StoragePutRequest
+	(*StorageDeleteRequest)(nil), // 29: pluginv1.StorageDeleteRequest
+	(*StorageListRequest)(nil),   // 30: pluginv1.StorageListRequest
+	(*StorageListResponse)(nil),  // 31: pluginv1.StorageListResponse
+	nil,                          // 32: pluginv1.InvokeRequest.ParamsEntry
+	nil,                          // 33: pluginv1.InvokeRequest.QueryEntry
+	nil,                          // 34: pluginv1.StreamStart.ParamsEntry
+	nil,                          // 35: pluginv1.ChannelRequest.ParamsEntry
+	nil,                          // 36: pluginv1.AuditRecord.ParamsEntry
+	nil,                          // 37: pluginv1.StorageItem.MetadataEntry
 }
 var file_pluginv1_plugin_proto_depIdxs = []int32{
-	26, // 0: pluginv1.InvokeRequest.params:type_name -> pluginv1.InvokeRequest.ParamsEntry
-	27, // 1: pluginv1.InvokeRequest.query:type_name -> pluginv1.InvokeRequest.QueryEntry
-	5,  // 2: pluginv1.InvokeRequest.user:type_name -> pluginv1.ActingUser
-	8,  // 3: pluginv1.InvokeResponse.download:type_name -> pluginv1.DownloadResponse
-	28, // 4: pluginv1.StreamStart.params:type_name -> pluginv1.StreamStart.ParamsEntry
-	5,  // 5: pluginv1.StreamStart.user:type_name -> pluginv1.ActingUser
-	29, // 6: pluginv1.ChannelRequest.params:type_name -> pluginv1.ChannelRequest.ParamsEntry
-	30, // 7: pluginv1.AuditRecord.params:type_name -> pluginv1.AuditRecord.ParamsEntry
-	31, // 8: pluginv1.StorageItem.metadata:type_name -> pluginv1.StorageItem.MetadataEntry
-	18, // 9: pluginv1.StorageGetRequest.scope:type_name -> pluginv1.StorageScope
-	19, // 10: pluginv1.StoragePutRequest.item:type_name -> pluginv1.StorageItem
-	18, // 11: pluginv1.StorageDeleteRequest.scope:type_name -> pluginv1.StorageScope
-	18, // 12: pluginv1.StorageListRequest.scope:type_name -> pluginv1.StorageScope
-	20, // 13: pluginv1.StorageListRequest.filter:type_name -> pluginv1.StorageListFilter
-	19, // 14: pluginv1.StorageListResponse.items:type_name -> pluginv1.StorageItem
-	1,  // 15: pluginv1.Plugin.GetManifest:input_type -> pluginv1.Empty
-	3,  // 16: pluginv1.Plugin.Connect:input_type -> pluginv1.ConnectRequest
-	4,  // 17: pluginv1.Plugin.HealthCheck:input_type -> pluginv1.SessionHandle
-	4,  // 18: pluginv1.Plugin.Close:input_type -> pluginv1.SessionHandle
-	6,  // 19: pluginv1.Plugin.Invoke:input_type -> pluginv1.InvokeRequest
-	9,  // 20: pluginv1.Plugin.OpenStream:input_type -> pluginv1.StreamStart
-	10, // 21: pluginv1.Plugin.OpenChannel:input_type -> pluginv1.ChannelRequest
-	12, // 22: pluginv1.Plugin.ResizeChannel:input_type -> pluginv1.ChannelResize
-	13, // 23: pluginv1.Plugin.ServeHTTPProxy:input_type -> pluginv1.ProxyRequest
-	0,  // 24: pluginv1.Conn.Pipe:input_type -> pluginv1.Chunk
-	15, // 25: pluginv1.Host.DialTarget:input_type -> pluginv1.DialRequest
-	4,  // 26: pluginv1.Host.HTTPProxyEndpoint:input_type -> pluginv1.SessionHandle
-	4,  // 27: pluginv1.Host.OpenHTTPConn:input_type -> pluginv1.SessionHandle
-	17, // 28: pluginv1.Host.Audit:input_type -> pluginv1.AuditRecord
-	21, // 29: pluginv1.Host.StorageGet:input_type -> pluginv1.StorageGetRequest
-	22, // 30: pluginv1.Host.StoragePut:input_type -> pluginv1.StoragePutRequest
-	23, // 31: pluginv1.Host.StorageDelete:input_type -> pluginv1.StorageDeleteRequest
-	24, // 32: pluginv1.Host.StorageList:input_type -> pluginv1.StorageListRequest
-	2,  // 33: pluginv1.Plugin.GetManifest:output_type -> pluginv1.Manifest
-	4,  // 34: pluginv1.Plugin.Connect:output_type -> pluginv1.SessionHandle
-	1,  // 35: pluginv1.Plugin.HealthCheck:output_type -> pluginv1.Empty
-	1,  // 36: pluginv1.Plugin.Close:output_type -> pluginv1.Empty
-	7,  // 37: pluginv1.Plugin.Invoke:output_type -> pluginv1.InvokeResponse
-	14, // 38: pluginv1.Plugin.OpenStream:output_type -> pluginv1.BrokerRef
-	11, // 39: pluginv1.Plugin.OpenChannel:output_type -> pluginv1.ChannelInfo
-	1,  // 40: pluginv1.Plugin.ResizeChannel:output_type -> pluginv1.Empty
-	14, // 41: pluginv1.Plugin.ServeHTTPProxy:output_type -> pluginv1.BrokerRef
-	0,  // 42: pluginv1.Conn.Pipe:output_type -> pluginv1.Chunk
-	14, // 43: pluginv1.Host.DialTarget:output_type -> pluginv1.BrokerRef
-	16, // 44: pluginv1.Host.HTTPProxyEndpoint:output_type -> pluginv1.ProxyEndpoint
-	14, // 45: pluginv1.Host.OpenHTTPConn:output_type -> pluginv1.BrokerRef
-	1,  // 46: pluginv1.Host.Audit:output_type -> pluginv1.Empty
-	19, // 47: pluginv1.Host.StorageGet:output_type -> pluginv1.StorageItem
-	19, // 48: pluginv1.Host.StoragePut:output_type -> pluginv1.StorageItem
-	1,  // 49: pluginv1.Host.StorageDelete:output_type -> pluginv1.Empty
-	25, // 50: pluginv1.Host.StorageList:output_type -> pluginv1.StorageListResponse
-	33, // [33:51] is the sub-list for method output_type
-	15, // [15:33] is the sub-list for method input_type
-	15, // [15:15] is the sub-list for extension type_name
-	15, // [15:15] is the sub-list for extension extendee
-	0,  // [0:15] is the sub-list for field type_name
+	3,  // 0: pluginv1.Manifest.capabilities:type_name -> pluginv1.Capabilities
+	32, // 1: pluginv1.InvokeRequest.params:type_name -> pluginv1.InvokeRequest.ParamsEntry
+	33, // 2: pluginv1.InvokeRequest.query:type_name -> pluginv1.InvokeRequest.QueryEntry
+	11, // 3: pluginv1.InvokeRequest.user:type_name -> pluginv1.ActingUser
+	14, // 4: pluginv1.InvokeResponse.download:type_name -> pluginv1.DownloadResponse
+	34, // 5: pluginv1.StreamStart.params:type_name -> pluginv1.StreamStart.ParamsEntry
+	11, // 6: pluginv1.StreamStart.user:type_name -> pluginv1.ActingUser
+	35, // 7: pluginv1.ChannelRequest.params:type_name -> pluginv1.ChannelRequest.ParamsEntry
+	36, // 8: pluginv1.AuditRecord.params:type_name -> pluginv1.AuditRecord.ParamsEntry
+	37, // 9: pluginv1.StorageItem.metadata:type_name -> pluginv1.StorageItem.MetadataEntry
+	24, // 10: pluginv1.StorageGetRequest.scope:type_name -> pluginv1.StorageScope
+	25, // 11: pluginv1.StoragePutRequest.item:type_name -> pluginv1.StorageItem
+	24, // 12: pluginv1.StorageDeleteRequest.scope:type_name -> pluginv1.StorageScope
+	24, // 13: pluginv1.StorageListRequest.scope:type_name -> pluginv1.StorageScope
+	26, // 14: pluginv1.StorageListRequest.filter:type_name -> pluginv1.StorageListFilter
+	25, // 15: pluginv1.StorageListResponse.items:type_name -> pluginv1.StorageItem
+	1,  // 16: pluginv1.Plugin.GetManifest:input_type -> pluginv1.Empty
+	9,  // 17: pluginv1.Plugin.Connect:input_type -> pluginv1.ConnectRequest
+	10, // 18: pluginv1.Plugin.HealthCheck:input_type -> pluginv1.SessionHandle
+	10, // 19: pluginv1.Plugin.Close:input_type -> pluginv1.SessionHandle
+	12, // 20: pluginv1.Plugin.Invoke:input_type -> pluginv1.InvokeRequest
+	15, // 21: pluginv1.Plugin.OpenStream:input_type -> pluginv1.StreamStart
+	16, // 22: pluginv1.Plugin.OpenChannel:input_type -> pluginv1.ChannelRequest
+	18, // 23: pluginv1.Plugin.ResizeChannel:input_type -> pluginv1.ChannelResize
+	19, // 24: pluginv1.Plugin.ServeHTTPProxy:input_type -> pluginv1.ProxyRequest
+	5,  // 25: pluginv1.Plugin.CheckConfig:input_type -> pluginv1.CheckConfigRequest
+	7,  // 26: pluginv1.Plugin.ProbeConfig:input_type -> pluginv1.ProbeConfigRequest
+	0,  // 27: pluginv1.Conn.Pipe:input_type -> pluginv1.Chunk
+	21, // 28: pluginv1.Host.DialTarget:input_type -> pluginv1.DialRequest
+	10, // 29: pluginv1.Host.HTTPProxyEndpoint:input_type -> pluginv1.SessionHandle
+	10, // 30: pluginv1.Host.OpenHTTPConn:input_type -> pluginv1.SessionHandle
+	23, // 31: pluginv1.Host.Audit:input_type -> pluginv1.AuditRecord
+	27, // 32: pluginv1.Host.StorageGet:input_type -> pluginv1.StorageGetRequest
+	28, // 33: pluginv1.Host.StoragePut:input_type -> pluginv1.StoragePutRequest
+	29, // 34: pluginv1.Host.StorageDelete:input_type -> pluginv1.StorageDeleteRequest
+	30, // 35: pluginv1.Host.StorageList:input_type -> pluginv1.StorageListRequest
+	2,  // 36: pluginv1.Plugin.GetManifest:output_type -> pluginv1.Manifest
+	10, // 37: pluginv1.Plugin.Connect:output_type -> pluginv1.SessionHandle
+	1,  // 38: pluginv1.Plugin.HealthCheck:output_type -> pluginv1.Empty
+	1,  // 39: pluginv1.Plugin.Close:output_type -> pluginv1.Empty
+	13, // 40: pluginv1.Plugin.Invoke:output_type -> pluginv1.InvokeResponse
+	20, // 41: pluginv1.Plugin.OpenStream:output_type -> pluginv1.BrokerRef
+	17, // 42: pluginv1.Plugin.OpenChannel:output_type -> pluginv1.ChannelInfo
+	1,  // 43: pluginv1.Plugin.ResizeChannel:output_type -> pluginv1.Empty
+	20, // 44: pluginv1.Plugin.ServeHTTPProxy:output_type -> pluginv1.BrokerRef
+	6,  // 45: pluginv1.Plugin.CheckConfig:output_type -> pluginv1.CheckConfigResponse
+	8,  // 46: pluginv1.Plugin.ProbeConfig:output_type -> pluginv1.ProbeConfigResponse
+	0,  // 47: pluginv1.Conn.Pipe:output_type -> pluginv1.Chunk
+	20, // 48: pluginv1.Host.DialTarget:output_type -> pluginv1.BrokerRef
+	22, // 49: pluginv1.Host.HTTPProxyEndpoint:output_type -> pluginv1.ProxyEndpoint
+	20, // 50: pluginv1.Host.OpenHTTPConn:output_type -> pluginv1.BrokerRef
+	1,  // 51: pluginv1.Host.Audit:output_type -> pluginv1.Empty
+	25, // 52: pluginv1.Host.StorageGet:output_type -> pluginv1.StorageItem
+	25, // 53: pluginv1.Host.StoragePut:output_type -> pluginv1.StorageItem
+	1,  // 54: pluginv1.Host.StorageDelete:output_type -> pluginv1.Empty
+	31, // 55: pluginv1.Host.StorageList:output_type -> pluginv1.StorageListResponse
+	36, // [36:56] is the sub-list for method output_type
+	16, // [16:36] is the sub-list for method input_type
+	16, // [16:16] is the sub-list for extension type_name
+	16, // [16:16] is the sub-list for extension extendee
+	0,  // [0:16] is the sub-list for field type_name
 }
 
 func init() { file_pluginv1_plugin_proto_init() }
@@ -1916,7 +2278,7 @@ func file_pluginv1_plugin_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_pluginv1_plugin_proto_rawDesc), len(file_pluginv1_plugin_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   32,
+			NumMessages:   38,
 			NumExtensions: 0,
 			NumServices:   3,
 		},

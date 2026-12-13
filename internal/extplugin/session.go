@@ -10,8 +10,9 @@ import (
 )
 
 type grpcSession struct {
-	id  string
-	ref *clientRef
+	id   string
+	ref  *clientRef
+	host *hostService
 }
 
 func (s *grpcSession) HealthCheck(ctx context.Context) error {
@@ -94,5 +95,8 @@ func (c *grpcResizableDesktopChannel) ServerInit() []byte { return c.serverInit 
 func (s *grpcSession) Close() error {
 	client, _ := s.ref.get()
 	_, err := client.Close(context.Background(), &pluginv1.SessionHandle{SessionId: s.id})
+	if s.host != nil {
+		s.host.stop()
+	}
 	return grpcplugin.ErrorFromStatus(err)
 }
