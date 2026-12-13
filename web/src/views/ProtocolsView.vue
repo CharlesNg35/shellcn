@@ -138,6 +138,7 @@ onMounted(() => {
 
       <Tabs
         :value="tab"
+        lazy
         scrollable
         :pt="{
           root: 'flex min-w-0 flex-col',
