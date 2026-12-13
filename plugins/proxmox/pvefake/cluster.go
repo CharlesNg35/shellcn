@@ -63,8 +63,11 @@ func at(t time.Time, w [3]float64) float64 {
 	return wave(t, w[0], w[1], time.Duration(w[2])*time.Second)
 }
 
+// total is what a counter of wave w has summed since the guest booted.
 func total(t time.Time, w [3]float64) int64 {
-	return counter(t, w[0], w[1], time.Duration(w[2])*time.Second)
+	p := time.Duration(w[2]) * time.Second
+	boot := time.Unix(t.Unix()-uptime(t), 0)
+	return counter(t, w[0], w[1], p) - counter(boot, w[0], w[1], p)
 }
 
 func (s *Server) routes() {
@@ -108,7 +111,7 @@ func (s *Server) clusterResources(w http.ResponseWriter, r *http.Request) {
 			row["template"] = 1
 		}
 		if g.running() {
-			row["cpu"], row["mem"], row["uptime"] = at(now, cpuWave), g.mem, s.uptime(now)
+			row["cpu"], row["mem"], row["uptime"] = at(now, cpuWave), g.mem, uptime(now)
 		}
 		rows = append(rows, row)
 	}
@@ -119,7 +122,7 @@ func (s *Server) nodes(w http.ResponseWriter, _ *http.Request) {
 	now := s.now()
 	Write(w, []map[string]any{{
 		"node": node, "status": "online", "cpu": s.nodeCPU(now), "maxcpu": 4,
-		"mem": s.nodeMem(now), "maxmem": 4 * gib, "uptime": 7200 + s.uptime(now),
+		"mem": s.nodeMem(now), "maxmem": 4 * gib, "uptime": 7200 + uptime(now),
 	}})
 }
 
@@ -136,7 +139,7 @@ func (s *Server) nodeStatus(w http.ResponseWriter, _ *http.Request) {
 		"cpuinfo":    map[string]any{"cpus": 4, "cores": 4, "sockets": 1, "model": "Fake CPU @ 3.00GHz"},
 		"memory":     map[string]any{"used": s.nodeMem(now), "total": 4 * gib, "free": 4*gib - s.nodeMem(now)},
 		"rootfs":     map[string]any{"used": 10737418240, "total": 107374182400},
-		"uptime":     7200 + s.uptime(now),
+		"uptime":     7200 + uptime(now),
 		"loadavg":    []string{"0.42", "0.38", "0.30"},
 		"pveversion": "pve-manager/8.1.0/fake",
 		"kversion":   "Linux 6.8.12-fake-pve",
@@ -155,7 +158,7 @@ func (s *Server) guestStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	if g.running() {
 		now := s.now()
-		row["cpu"], row["mem"], row["uptime"] = at(now, cpuWave), g.mem, s.uptime(now)
+		row["cpu"], row["mem"], row["uptime"] = at(now, cpuWave), g.mem, uptime(now)
 		row["netin"], row["netout"] = total(now, netInWave), total(now, netOut)
 		row["diskread"], row["diskwrite"] = total(now, diskRead), total(now, diskWrite)
 	}
@@ -181,7 +184,7 @@ func (s *Server) guestSnapshots(w http.ResponseWriter, r *http.Request) {
 }
 
 // uptime counts from a fixed epoch so a frozen clock gives a fixed value.
-func (s *Server) uptime(t time.Time) int64 { return 3600 + t.Unix()%86400 }
+func uptime(t time.Time) int64 { return 3600 + t.Unix()%86400 }
 
 func (s *Server) tasks() []map[string]any {
 	now := s.now()

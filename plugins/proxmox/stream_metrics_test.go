@@ -246,7 +246,7 @@ func TestASlowRRDDoesNotHoldBackLiveSamples(t *testing.T) {
 	t.Cleanup(func() { rrdTimeout = timeout })
 
 	fake := pvefake.New()
-	fake.Handle("GET /nodes/{node}/rrddata", func(w http.ResponseWriter, r *http.Request) {
+	fake.Handle("GET /nodes/{node}/rrddata", func(_ http.ResponseWriter, r *http.Request) {
 		select {
 		case <-r.Context().Done():
 		case <-time.After(10 * time.Second):
