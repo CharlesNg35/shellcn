@@ -5,7 +5,7 @@ import { authApi, type AuthUser, type SessionDTO } from "../api/auth";
 import { Role } from "../constants/roles";
 import "./graphPositions";
 import { resetSession } from "./session";
-import { clearStoredScope } from "./scope";
+import { clearStoredScope, setScopeOwner } from "./scope";
 
 export type { AuthUser };
 
@@ -33,6 +33,7 @@ export const useAuthStore = defineStore("auth", () => {
 
   function apply(session: SessionDTO): void {
     user.value = session.user;
+    setScopeOwner(session.user.id);
     setCsrfToken(session.csrfToken);
     mfaReminder.value = session.mfaReminder;
     pendingMfaToken.value = null;
@@ -41,6 +42,7 @@ export const useAuthStore = defineStore("auth", () => {
 
   function clear(): void {
     user.value = null;
+    setScopeOwner("");
     setCsrfToken("");
     mfaReminder.value = false;
     pendingMfaToken.value = null;
@@ -51,6 +53,9 @@ export const useAuthStore = defineStore("auth", () => {
       apply(await authApi.me());
     } catch {
       clear();
+      // A reload with an expired session never reaches logout or the 401
+      // handler, so the saved filters are dropped here too.
+      clearStoredScope();
     } finally {
       ready.value = true;
     }

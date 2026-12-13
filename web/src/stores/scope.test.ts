@@ -1,6 +1,11 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
-import { clearStoredScope, SCOPE_STORAGE_PREFIX, useScopeStore } from "./scope";
+import {
+  clearStoredScope,
+  scopeStorageKey,
+  setScopeOwner,
+  useScopeStore,
+} from "./scope";
 import { useStreamChannelsStore, type SocketLike } from "./streamChannels";
 
 class FakeSocket implements SocketLike {
@@ -56,7 +61,10 @@ describe("scope store", () => {
 });
 
 describe("scope persistence", () => {
-  beforeEach(() => localStorage.clear());
+  beforeEach(() => {
+    localStorage.clear();
+    setScopeOwner("u1");
+  });
 
   it("restores a declared scope after a reload and forgets cleared values", () => {
     const first = useScopeStore();
@@ -85,9 +93,53 @@ describe("scope persistence", () => {
     scope.set("a", "namespace", "one");
     scope.set("b", "namespace", "two");
     clearStoredScope("a");
-    expect(localStorage.getItem(`${SCOPE_STORAGE_PREFIX}a`)).toBeNull();
-    expect(localStorage.getItem(`${SCOPE_STORAGE_PREFIX}b`)).not.toBeNull();
+    expect(localStorage.getItem(scopeStorageKey("u1", "a"))).toBeNull();
+    expect(localStorage.getItem(scopeStorageKey("u1", "b"))).not.toBeNull();
     scope.reset();
-    expect(localStorage.getItem(`${SCOPE_STORAGE_PREFIX}b`)).toBeNull();
+    expect(localStorage.getItem(scopeStorageKey("u1", "b"))).toBeNull();
+  });
+
+  it("never shows one user's saved scope to another", () => {
+    useScopeStore().configure("conn", [{ param: "namespace" }]);
+    useScopeStore().set("conn", "namespace", "prod");
+
+    setScopeOwner("u2");
+    setActivePinia(createPinia());
+    const other = useScopeStore();
+    other.configure("conn", [{ param: "namespace" }]);
+    expect(other.params("conn")).toEqual({});
+
+    setScopeOwner("u1");
+    setActivePinia(createPinia());
+    const back = useScopeStore();
+    back.configure("conn", [{ param: "namespace" }]);
+    expect(back.params("conn")).toEqual({ namespace: "prod" });
+  });
+
+  it("drops filters held in memory when the signed-in user changes", () => {
+    const scope = useScopeStore();
+    scope.configure("conn", [{ param: "namespace" }]);
+    scope.set("conn", "namespace", "prod");
+    setScopeOwner("u2");
+    expect(scope.params("conn")).toEqual({});
+  });
+
+  it("saves nothing while nobody is signed in", () => {
+    setScopeOwner("");
+    const scope = useScopeStore();
+    scope.configure("conn", [{ param: "namespace" }]);
+    scope.set("conn", "namespace", "prod");
+    expect(
+      Object.keys(localStorage).filter((k) => k.startsWith("shellcn:scope:")),
+    ).toEqual([]);
+  });
+
+  it("clears a deleted connection's scope for every user and older formats", () => {
+    localStorage.setItem(scopeStorageKey("u1", "conn"), '{"namespace":"a"}');
+    localStorage.setItem(scopeStorageKey("u2", "conn"), '{"namespace":"b"}');
+    localStorage.setItem("shellcn:scope:v1:conn", '{"namespace":"c"}');
+    localStorage.setItem(scopeStorageKey("u1", "other"), '{"namespace":"d"}');
+    clearStoredScope("conn");
+    expect(Object.keys(localStorage)).toEqual([scopeStorageKey("u1", "other")]);
   });
 });
