@@ -69,7 +69,7 @@ func TestValidateRedactionRules(t *testing.T) {
 	}
 	for name, tc := range cases {
 		var got []string
-		validateRedaction(tc.route, func(format string, args ...any) { got = append(got, format) })
+		validateRedaction(tc.route, func(format string, _ ...any) { got = append(got, format) })
 		joined := strings.Join(got, "\n")
 		if tc.want == "" && len(got) > 0 {
 			t.Errorf("%s: unexpected %v", name, got)
