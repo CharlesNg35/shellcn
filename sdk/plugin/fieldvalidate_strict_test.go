@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -145,11 +146,54 @@ func hiddenSchema() *plugin.Schema {
 			}},
 		}},
 		{Key: "big", Type: plugin.FieldNumber},
+		{Key: "rows", Type: plugin.FieldArray, Item: &plugin.Field{Type: plugin.FieldObject, Fields: []plugin.Field{
+			{Key: "all", Type: plugin.FieldToggle},
+			{Key: "secret", Type: plugin.FieldText, VisibleWhen: &plugin.Condition{AllOf: []plugin.Rule{{Field: "all", Op: plugin.OpEq, Value: true}}}},
+		}}},
+		{Key: "cert", Type: plugin.FieldFile, VisibleWhen: adv},
 	}}}}
 }
 
 // The request decides what is hidden, so a hidden field is still type- and
 // key-checked, and its value never reaches the handler.
+// A multipart field carries a nested value as JSON text, so the stripped
+// values, not the raw form, are what Bind and the uploads see.
+func TestHiddenFieldsAreStrippedFromMultipartForms(t *testing.T) {
+	form := url.Values{
+		"name":       {"n"},
+		"hiddenText": {"smuggled"},
+		"opts":       {`{"all":false,"inner":{"all":true}}`},
+		"rows":       {`{"all":false,"secret":"s1"}`, `{"all":true,"secret":"s2"}`},
+	}
+	files := map[string][]plugin.UploadedFile{"cert": {{Field: "cert", Filename: "cert.pem"}}}
+	rc := plugin.NewMultipartRequestContext(context.Background(), testUser(), nil, nil, nil, form, files)
+	if err := rc.ValidateSchema(hiddenSchema()); err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Name       string `json:"name"`
+		HiddenText string `json:"hiddenText"`
+		Opts       struct {
+			Inner *struct{ All bool } `json:"inner"`
+		} `json:"opts"`
+		Rows []struct {
+			Secret string `json:"secret"`
+		} `json:"rows"`
+	}
+	if err := rc.Bind(&got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Name != "n" || got.HiddenText != "" || got.Opts.Inner != nil {
+		t.Errorf("hidden values reached Bind: %+v", got)
+	}
+	if len(got.Rows) != 2 || got.Rows[0].Secret != "" || got.Rows[1].Secret != "s2" {
+		t.Errorf("array items were not stripped one by one: %+v", got.Rows)
+	}
+	if fields := rc.UploadFields(); len(fields) != 0 {
+		t.Errorf("an upload for a hidden file field reached the handler: %v", fields)
+	}
+}
+
 func TestHiddenFieldsAreCheckedAndStripped(t *testing.T) {
 	refused := map[string]string{
 		`{"hidden":{"ALL":true,"x":"a"}}`:              "Unknown field.",
@@ -188,6 +232,15 @@ func TestHiddenFieldsAreCheckedAndStripped(t *testing.T) {
 	}
 	if got["name"] != "n" || got["big"].(json.Number).String() != "9007199254740993" {
 		t.Errorf("shown values changed: %s", rc.Body())
+	}
+
+	items := plugin.NewRequestContext(context.Background(), testUser(), nil, nil, nil, []byte(
+		`{"rows":[{"all":false,"secret":"x"},{"all":true,"secret":"y"}]}`))
+	if err := items.ValidateSchema(hiddenSchema()); err != nil {
+		t.Fatal(err)
+	}
+	if body := string(items.Body()); strings.Contains(body, `"x"`) || !strings.Contains(body, `"y"`) {
+		t.Errorf("array items were not stripped one by one: %s", body)
 	}
 
 	shown := plugin.NewRequestContext(context.Background(), testUser(), nil, nil, nil, []byte(`{"adv":true,"hiddenText":"kept"}`))

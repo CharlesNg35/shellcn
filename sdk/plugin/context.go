@@ -120,6 +120,9 @@ type RequestContext struct {
 	body   []byte
 	form   url.Values
 	files  map[string][]UploadedFile
+	// formInput is the decoded form once hidden fields are stripped; a nested
+	// value travels as JSON text in form, so stripping it there is not possible.
+	formInput map[string]any
 
 	proxyPrefix string
 }
@@ -309,7 +312,7 @@ func (rc *RequestContext) Bind(dst any) error {
 	body := rc.body
 	if rc.form != nil {
 		var err error
-		body, err = json.Marshal(formValues(rc.form))
+		body, err = json.Marshal(rc.formMap())
 		if err != nil {
 			return fmt.Errorf("%w: %v", ErrInvalidInput, err)
 		}
@@ -392,7 +395,7 @@ func mergedConditionValues(values map[string]any, context map[string]any) map[st
 
 func (rc *RequestContext) inputValues() (map[string]any, error) {
 	if rc.form != nil {
-		return formValues(rc.form), nil
+		return rc.formMap(), nil
 	}
 	if len(rc.body) == 0 {
 		return map[string]any{}, nil
@@ -405,6 +408,13 @@ func (rc *RequestContext) inputValues() (map[string]any, error) {
 		values = map[string]any{}
 	}
 	return values, nil
+}
+
+func (rc *RequestContext) formMap() map[string]any {
+	if rc.formInput != nil {
+		return rc.formInput
+	}
+	return formValues(rc.form)
 }
 
 func formValues(values url.Values) map[string]any {

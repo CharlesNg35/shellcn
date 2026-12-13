@@ -66,14 +66,13 @@ func stripValue(f Field, val any) bool {
 func (rc *RequestContext) stripHiddenInput(schema *Schema) error {
 	if rc.form != nil {
 		values := formValues(rc.form)
-		if !schema.StripHidden(values) {
-			return nil
-		}
+		schema.StripHidden(values)
 		for key := range rc.form {
 			if _, ok := values[key]; !ok {
 				delete(rc.form, key)
 			}
 		}
+		rc.formInput = values
 		rc.dropHiddenUploads(schema, values)
 		return nil
 	}
