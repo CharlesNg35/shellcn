@@ -144,23 +144,26 @@ func (v *fieldValidator) object(top string, field Field, value any, path string,
 		v.add(top, path, "Must be an object.")
 		return
 	}
+	known := make(map[string]bool, len(field.Fields))
+	for _, sub := range field.Fields {
+		known[sub.Key] = true
+	}
+	// Unknown keys are refused before the blank check: an object holding only
+	// unknown keys is blank, yet a handler decoding it would still bind them.
+	for _, key := range sortedKeys(obj) {
+		if !known[key] {
+			v.add(top, path+"."+key, "Unknown field.")
+		}
+	}
 	if omitBlank && blankObject(field, obj) {
 		if field.Required {
 			v.add(top, path, requiredMessage(field))
 		}
 		return
 	}
-	known := make(map[string]bool, len(field.Fields))
 	for _, sub := range field.Fields {
-		known[sub.Key] = true
-		if !visible(sub.VisibleWhen, obj) {
-			continue
-		}
-		v.field(top, sub, obj[sub.Key], path+"."+sub.Key)
-	}
-	for _, key := range sortedKeys(obj) {
-		if !known[key] {
-			v.add(top, path+"."+key, "Unknown field.")
+		if visible(sub.VisibleWhen, obj) {
+			v.field(top, sub, obj[sub.Key], path+"."+sub.Key)
 		}
 	}
 }
