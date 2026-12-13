@@ -1,6 +1,7 @@
 package redis
 
 import (
+	"bytes"
 	"errors"
 	"io"
 	"strings"
@@ -40,22 +41,29 @@ func runConsole(client plugin.ClientStream, banner, prompt string, h consoleHand
 	bridge := plugin.NewTerminalBridge(client, size.set)
 	out := bridge.Output()
 	keys := &interrupts{r: stdin}
-	line := term.NewTerminal(consoleIO{Reader: keys, Writer: out}, prompt)
+	tabs := &tabWatch{r: keys}
+	line := term.NewTerminal(consoleIO{Reader: tabs, Writer: out}, prompt)
 	size.attach(line)
 	defer size.stop()
 	history := &skipCancelled{History: line.History, keys: keys}
 	line.History = history
 	if h.complete != nil {
-		line.AutoCompleteCallback = func(text string, pos int, key rune) (string, int, bool) {
+		// x/term copies the whole line for every key it offers the callback,
+		// which turns a large paste quadratic; so the callback is armed only
+		// when input holds a Tab, and disarms itself once it has handled it.
+		var complete func(string, int, rune) (string, int, bool)
+		complete = func(text string, pos int, key rune) (string, int, bool) {
 			if key != '\t' {
 				return "", 0, false
 			}
+			line.AutoCompleteCallback = nil
 			next, at, show := h.complete(text, pos)
 			if show != "" {
 				_ = writeConsole(line, show+"\n")
 			}
 			return next, at, true
 		}
+		tabs.onTab = func() { line.AutoCompleteCallback = complete }
 	}
 	ask := func(held confirmationError) bool {
 		question := held.message + "\n"
@@ -154,6 +162,21 @@ type consoleIO struct {
 // interrupts expands each Ctrl+C into cancelLine and counts the lines it
 // cancels. x/term reads it from the ReadLine goroutine, which is also the only
 // caller of cancelled and of the history hook, so it needs no locking.
+// tabWatch reports a Tab in the input before x/term reads it. x/term reads
+// on the goroutine that handles keys, so onTab may arm the line's callback.
+type tabWatch struct {
+	r     io.Reader
+	onTab func()
+}
+
+func (w *tabWatch) Read(p []byte) (int, error) {
+	n, err := w.r.Read(p)
+	if w.onTab != nil && bytes.IndexByte(p[:n], '\t') >= 0 {
+		w.onTab()
+	}
+	return n, err
+}
+
 type interrupts struct {
 	r       io.Reader
 	pending int
