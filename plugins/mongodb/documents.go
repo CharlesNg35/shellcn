@@ -34,6 +34,9 @@ func listDocuments(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := readOnlyQuery(s, filter); err != nil {
+		return nil, err
+	}
 	limit := req.Limit
 	if limit > s.opts.DocumentLimit {
 		limit = s.opts.DocumentLimit

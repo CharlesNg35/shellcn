@@ -3,6 +3,7 @@ package mongodb
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sort"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -139,6 +140,18 @@ func runsServerJS(value any) bool {
 		}
 	}
 	return false
+}
+
+// errServerJS is what every read-only path answers for server-side JavaScript.
+var errServerJS = fmt.Errorf("%w: read-only mode blocks server-side JavaScript ($where, $function, $accumulator)", plugin.ErrForbidden)
+
+// readOnlyQuery is the gate every user-written filter, pipeline or command
+// passes on a read-only connection before it reaches the server.
+func readOnlyQuery(s *Session, value any) error {
+	if s.opts.ReadOnly && runsServerJS(value) {
+		return errServerJS
+	}
+	return nil
 }
 
 func lookup(doc bson.D, key string) any {
