@@ -34,4 +34,17 @@ describe("foldingState", () => {
     s.remeasure();
     expect(s.folded.value).toBe(false);
   });
+
+  it("keeps folding live when the content changes while unfolded", async () => {
+    const title = ref(400);
+    const bar = ref(300);
+    const s = foldingState(title, bar, 240);
+    await nextTick();
+    s.remeasure();
+    await nextTick();
+    // same bar width, so no resize fires; the title shrinking must still fold
+    title.value = 200;
+    await nextTick();
+    expect(s.folded.value).toBe(true);
+  });
 });

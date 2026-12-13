@@ -24,8 +24,10 @@ export function foldingState(
   );
   return {
     folded,
+    // Unfolded, the bar shows its full content, so its current width is the
+    // new full width; folded, unfold first so the next resize measures it.
     remeasure: () => {
-      fullBar.value = 0;
+      fullBar.value = folded.value ? 0 : barWidth.value;
     },
   };
 }
