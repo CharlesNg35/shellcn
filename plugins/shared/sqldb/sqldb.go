@@ -819,10 +819,10 @@ func (d Dialect) matchClause(key map[string]any, n *int) (string, []any, error) 
 // cols is empty; unsafe identifiers are skipped.
 func (d Dialect) SearchClause(textType string, cols []string, term string, start int) (string, []any) {
 	term = strings.TrimSpace(term)
-	if term == "" || len(cols) == 0 {
+	if term == "" {
 		return "", nil
 	}
-	pattern := "%" + term + "%"
+	pattern := plugin.LikePattern(plugin.FilterContains, term, likeEscape)
 	parts := make([]string, 0, len(cols))
 	args := make([]any, 0, len(cols))
 	n := start
@@ -831,15 +831,19 @@ func (d Dialect) SearchClause(textType string, cols []string, term string, start
 		if err != nil {
 			continue
 		}
-		parts = append(parts, "UPPER(CAST("+d.quote(col)+" AS "+textType+")) LIKE UPPER("+d.Placeholder(n)+")")
+		parts = append(parts, "UPPER(CAST("+d.quote(col)+" AS "+textType+")) LIKE UPPER("+d.Placeholder(n)+") ESCAPE '"+string(likeEscape)+"'")
 		args = append(args, pattern)
 		n++
 	}
+	// A search with nothing it may look at matches nothing, never everything.
 	if len(parts) == 0 {
-		return "", nil
+		return NoMatch, nil
 	}
 	return "(" + strings.Join(parts, " OR ") + ")", args
 }
+
+// NoMatch is a predicate no row satisfies, in every supported dialect.
+const NoMatch = "1 = 0"
 
 // likeEscape is the LIKE escape character; '!' needs no quoting in any dialect's
 // string literal, unlike a backslash.

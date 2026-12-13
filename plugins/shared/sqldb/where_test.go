@@ -84,3 +84,16 @@ func TestSearchableColumnsSkipRedacted(t *testing.T) {
 		t.Fatalf("search = %q %v", where, args)
 	}
 }
+
+func TestSearchClauseEscapesWildcardsAndMatchesNothingWithoutColumns(t *testing.T) {
+	where, args := testDialect.SearchClause("TEXT", []string{"name"}, "a%b_c!", 1)
+	if !strings.Contains(where, "ESCAPE '!'") || len(args) != 1 || args[0] != "%a!%b!_c!!%" {
+		t.Fatalf("search = %q %v", where, args)
+	}
+	if where, args := testDialect.SearchClause("TEXT", nil, "x", 1); where != NoMatch || args != nil {
+		t.Fatalf("no columns = %q %v", where, args)
+	}
+	if where, _ := testDialect.SearchClause("TEXT", nil, "  ", 1); where != "" {
+		t.Fatalf("empty term = %q", where)
+	}
+}

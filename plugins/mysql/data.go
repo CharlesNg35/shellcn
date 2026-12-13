@@ -34,24 +34,9 @@ func tableRows(rc *plugin.RequestContext) (any, error) {
 			return nil, err
 		}
 	}
-	if err := sqldb.CheckViewColumns(req, cols, s.opts.RedactPatterns); err != nil {
-		return nil, err
-	}
-	searchClause, searchArgs := dialect.SearchClause("CHAR", sqldb.SearchableColumns(cols, s.opts.RedactPatterns), req.Search(), 1)
-	colWhere, colArgs, _, err := dialect.WhereClause("CHAR", req.Where, 1)
+	where, args, err := rowsWhere(req, cols, s.opts.RedactPatterns)
 	if err != nil {
 		return nil, err
-	}
-	conds := []string{}
-	for _, c := range []string{searchClause, colWhere} {
-		if c != "" {
-			conds = append(conds, c)
-		}
-	}
-	args := append(append([]any{}, searchArgs...), colArgs...)
-	where := ""
-	if len(conds) > 0 {
-		where = " WHERE " + strings.Join(conds, " AND ")
 	}
 	// COUNT(*) is a full index scan on InnoDB — and casts every column of every row
 	// when the search clause is set — so the total is only computed on request.
@@ -85,6 +70,31 @@ func tableRows(rc *plugin.RequestContext) (any, error) {
 	attachForeignKeys(rows, fks)
 	redactRows(rows, s.opts.RedactPatterns)
 	return sqldb.OffsetPage(rows, offset, more, total), nil
+}
+
+// rowsWhere is the grid page's WHERE clause and its bound args. Sort and filter
+// fields must be real, non-redacted columns of cols, and the free-text search
+// reads only the non-redacted ones.
+func rowsWhere(req plugin.PageRequest, cols, patterns []string) (string, []any, error) {
+	if err := sqldb.CheckViewColumns(req, cols, patterns); err != nil {
+		return "", nil, err
+	}
+	searchClause, searchArgs := dialect.SearchClause("CHAR", sqldb.SearchableColumns(cols, patterns), req.Search(), 1)
+	colWhere, colArgs, _, err := dialect.WhereClause("CHAR", req.Where, 1)
+	if err != nil {
+		return "", nil, err
+	}
+	conds := []string{}
+	for _, c := range []string{searchClause, colWhere} {
+		if c != "" {
+			conds = append(conds, c)
+		}
+	}
+	args := append(append([]any{}, searchArgs...), colArgs...)
+	if len(conds) == 0 {
+		return "", args, nil
+	}
+	return " WHERE " + strings.Join(conds, " AND "), args, nil
 }
 
 // foreignKeys maps each FK column to the referenced table's ref, attached under

@@ -36,27 +36,10 @@ func tableRows(rc *plugin.RequestContext) (any, error) {
 			return nil, err
 		}
 	}
-	if err := sqldb.CheckViewColumns(req, cols, s.opts.RedactPatterns); err != nil {
-		return nil, err
-	}
 	qualified := sqldb.Qualified(schema, table)
-	conds := []string{}
-	// Free-text search (the grid's filter box) matches any non-redacted column.
-	search, args := dialect.SearchClause("TEXT", sqldb.SearchableColumns(cols, s.opts.RedactPatterns), req.Search(), 1)
-	if search != "" {
-		conds = append(conds, search)
-	}
-	colWhere, colArgs, next, err := dialect.WhereClause("TEXT", req.Where, len(args)+1)
+	where, args, next, err := rowsWhere(req, cols, s.opts.RedactPatterns)
 	if err != nil {
 		return nil, err
-	}
-	if colWhere != "" {
-		conds = append(conds, colWhere)
-		args = append(args, colArgs...)
-	}
-	where := ""
-	if len(conds) > 0 {
-		where = " WHERE " + strings.Join(conds, " AND ")
 	}
 	// COUNT(*) is a full sequential scan in PostgreSQL, so the total is only
 	// computed on request; otherwise an over-fetched row answers "is there more".
@@ -92,6 +75,33 @@ func tableRows(rc *plugin.RequestContext) (any, error) {
 	attachForeignKeys(rows, fks)
 	redactRows(rows, s.opts.RedactPatterns)
 	return sqldb.OffsetPage(rows, offset, more, total), nil
+}
+
+// rowsWhere is the grid page's WHERE clause and its bound args, numbered from
+// $1; next is the first free placeholder. Sort and filter fields must be real,
+// non-redacted columns of cols, and the free-text search reads only the
+// non-redacted ones.
+func rowsWhere(req plugin.PageRequest, cols, patterns []string) (where string, args []any, next int, err error) {
+	if err := sqldb.CheckViewColumns(req, cols, patterns); err != nil {
+		return "", nil, 0, err
+	}
+	conds := []string{}
+	search, args := dialect.SearchClause("TEXT", sqldb.SearchableColumns(cols, patterns), req.Search(), 1)
+	if search != "" {
+		conds = append(conds, search)
+	}
+	colWhere, colArgs, next, err := dialect.WhereClause("TEXT", req.Where, len(args)+1)
+	if err != nil {
+		return "", nil, 0, err
+	}
+	if colWhere != "" {
+		conds = append(conds, colWhere)
+		args = append(args, colArgs...)
+	}
+	if len(conds) > 0 {
+		where = " WHERE " + strings.Join(conds, " AND ")
+	}
+	return where, args, next, nil
 }
 
 // foreignKeys maps each FK column of a table to the ResourceIdentity of the table it
