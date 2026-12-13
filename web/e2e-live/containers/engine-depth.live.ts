@@ -164,6 +164,8 @@ test("docker depth: image pull streams progress to a done state", async ({
   await expect(page.getByText(/Pulled .*busybox:1\.36/)).toBeVisible({
     timeout: 120_000,
   });
+  await expect(page.getByText("Task completed.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Reconnect" })).toHaveCount(0);
   await snap(page, "pull-done");
   expect(
     docker("exec", engine, "docker", "image", "ls", "-q", "busybox:1.36"),

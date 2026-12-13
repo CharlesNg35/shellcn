@@ -470,6 +470,7 @@ func TestShortImageRefReadsLikeTheCLI(t *testing.T) {
 		"docker.io/grafana/grafana:11":   "grafana/grafana:11",
 		"quay.io/podman/hello:latest":    "quay.io/podman/hello:latest",
 		"nginx":                          "nginx",
+		"alpine:3.20@sha256:beefcafe":    "alpine:3.20",
 		"sha256:0123456789abcdef0123":    "0123456789ab",
 	} {
 		if got := ShortImageRef(in); got != want {

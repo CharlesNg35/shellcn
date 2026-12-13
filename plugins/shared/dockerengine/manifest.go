@@ -127,8 +127,8 @@ func (e Engine) inspectTab(kind string) plugin.Panel {
 func (e Engine) overviewResource() plugin.ResourceType {
 	dash := plugin.DashboardConfig{Cells: []plugin.Panel{
 		{Key: "stats", Label: "Environment", Type: plugin.PanelMetrics, Span: 2, Source: &plugin.DataSource{RouteID: e.id("overview.metrics"), Method: plugin.MethodWS}, Config: OverviewMetricsConfig()},
-		{Key: "engine", Label: e.Title + " engine", Type: plugin.PanelObjectDetail, Span: 1, Source: e.source("system.info", nil), Config: EngineInfoDetailConfig()},
-		{Key: "disk", Label: "Disk usage", Type: plugin.PanelTable, Span: 1, Source: e.source("system.df", nil), Config: plugin.TableConfig{Columns: DiskUsageColumns(), EmptyText: "No disk usage reported.", Compact: true}},
+		{Key: "engine", Label: e.Title + " engine", Type: plugin.PanelObjectDetail, Span: 2, Source: e.source("system.info", nil), Config: EngineInfoDetailConfig()},
+		{Key: "disk", Label: "Disk usage", Type: plugin.PanelTable, Span: 2, Source: e.source("system.df", nil), Config: plugin.TableConfig{Columns: DiskUsageColumns(), EmptyText: "No disk usage reported.", Compact: true}},
 		{Key: "containers", Label: "Containers", Type: plugin.PanelTable, Span: 2, Source: e.source("containers.list", nil), Config: plugin.TableConfig{Columns: ContainerColumns(), EmptyText: "No containers found.", Watch: e.listWatch("container")}},
 		{Key: "events", Label: "Events", Type: plugin.PanelTimeline, Span: 2, Source: e.source("events.list", nil), Config: EventsTimelineConfig(&plugin.DataSource{RouteID: e.id("events.timeline.watch"), Method: plugin.MethodWS})},
 	}}
@@ -147,12 +147,12 @@ func (e Engine) overviewResource() plugin.ResourceType {
 // lists containers.
 func ContainerColumns() []plugin.Column {
 	return []plugin.Column{
-		{Key: "name", Label: "Name", Sortable: true, Filterable: true, MinWidth: "8rem", MaxWidth: "16rem", Priority: plugin.ColumnPriorityHigh},
+		{Key: "name", Label: "Name", Sortable: true, Filterable: true, Width: "14rem", MinWidth: "8rem", MaxWidth: "16rem", Priority: plugin.ColumnPriorityHigh},
 		{Key: "state", Label: "State", Type: plugin.ColumnBadge, Sortable: true, Filterable: true, Severities: StateSeverities(), Priority: plugin.ColumnPriorityHigh},
 		{Key: "health", Label: "Health", Type: plugin.ColumnBadge, Sortable: true, Filterable: true, Severities: healthSeverities()},
-		{Key: "status", Label: "Status", MaxWidth: "12rem", Priority: plugin.ColumnPriorityLow},
-		{Key: "image", Label: "Image", Sortable: true, Filterable: true, MinWidth: "8rem", MaxWidth: "18rem", Truncate: plugin.TruncateMiddle},
+		{Key: "image", Label: "Image", Sortable: true, Filterable: true, Width: "12rem", MinWidth: "8rem", MaxWidth: "18rem", Truncate: plugin.TruncateMiddle},
 		{Key: "ports", Label: "Ports", MinWidth: "9rem", MaxWidth: "16rem", Priority: plugin.ColumnPriorityHigh},
+		{Key: "status", Label: "Status", MaxWidth: "12rem", Priority: plugin.ColumnPriorityLow},
 		{Key: "compose", Label: "Project", Sortable: true, Filterable: true, MaxWidth: "10rem", Priority: plugin.ColumnPriorityLow},
 		{Key: "composeService", Label: "Service", Sortable: true, Filterable: true, MaxWidth: "10rem", Priority: plugin.ColumnPriorityLow},
 		{Key: "createdAt", Label: "Created", Type: plugin.ColumnRelativeTime, Sortable: true, Filterable: true, Priority: plugin.ColumnPriorityLow},

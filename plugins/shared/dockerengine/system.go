@@ -15,6 +15,8 @@ var diskUsageCache = SessionCache[dockerclient.DiskUsageResult]{TTL: time.Minute
 // engineInfoCache memoizes /info and /version, which only change on upgrade.
 var engineInfoCache = SessionCache[Row]{TTL: 30 * time.Second}
 
+func onePlace() *int { v := 1; return &v }
+
 func DiskUsageColumns() []plugin.Column {
 	return []plugin.Column{
 		{Key: "type", Label: "Type", Priority: plugin.ColumnPriorityHigh},
@@ -22,7 +24,7 @@ func DiskUsageColumns() []plugin.Column {
 		{Key: "active", Label: "Active", Type: plugin.ColumnNumber},
 		{Key: "size", Label: "Size", Type: plugin.ColumnBytes},
 		{Key: "reclaimable", Label: "Reclaimable", Type: plugin.ColumnBytes},
-		{Key: "reclaimablePct", Label: "Reclaimable %", Type: plugin.ColumnPercent, Priority: plugin.ColumnPriorityLow},
+		{Key: "reclaimablePct", Label: "Reclaimable %", Type: plugin.ColumnPercent, Precision: onePlace(), Priority: plugin.ColumnPriorityLow},
 	}
 }
 

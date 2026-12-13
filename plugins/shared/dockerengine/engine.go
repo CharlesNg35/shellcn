@@ -899,11 +899,13 @@ func StateSeverities() map[string]plugin.Severity {
 
 // ShortImageRef drops the default registry and library namespace, so
 // "docker.io/library/nginx:latest" reads "nginx:latest" as the docker CLI shows
-// it; other registries stay, and a bare image ID is shortened.
+// it; other registries stay, a pinned digest is dropped and a bare image ID
+// is shortened.
 func ShortImageRef(ref string) string {
 	if digest, ok := strings.CutPrefix(ref, "sha256:"); ok {
 		return shortID(digest)
 	}
+	ref, _, _ = strings.Cut(ref, "@")
 	ref = strings.TrimPrefix(ref, "docker.io/")
 	return strings.TrimPrefix(ref, "library/")
 }
