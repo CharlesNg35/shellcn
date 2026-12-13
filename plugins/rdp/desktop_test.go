@@ -75,6 +75,12 @@ func (f *fakeDialer) client(i int) (*fakeClient, rdpHandlers) {
 	return f.clients[i], f.handlers[i]
 }
 
+func (d *desktop) pendingGenForTest() uint64 {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.pendingGen
+}
+
 func newTestDesktop(t *testing.T) (*desktop, *fakeDialer, *rfb.FramebufferServer) {
 	t.Helper()
 	fb := rfb.NewFramebufferServer(nil, 1280, 800)
@@ -183,5 +189,30 @@ func TestCloseStopsAPendingResize(t *testing.T) {
 	first, _ := dialer.client(0)
 	if !first.isClosed() {
 		t.Fatal("close must end the connection")
+	}
+}
+
+func TestRedialTakesOverWithItsFirstPicture(t *testing.T) {
+	d, dialer, fb := newTestDesktop(t)
+	release := make(chan struct{})
+	dialer.mu.Lock()
+	dialer.block = release
+	dialer.mu.Unlock()
+	d.RequestResize(1000, 700)
+	eventually(t, func() bool { d.mu.Lock(); defer d.mu.Unlock(); return d.resizing })
+
+	next := d.handlers(d.pendingGenForTest())
+	next.bitmap(nil)
+	if w, h := fb.Size(); w != 1000 || h != 700 {
+		t.Fatalf("first picture of the redial left the size at %dx%d", w, h)
+	}
+	if d.paints(1) {
+		t.Fatal("the replaced connection must stop painting once the redial paints")
+	}
+	close(release)
+	eventually(t, func() bool { return dialer.count() == 2 })
+	eventually(t, func() bool { d.mu.Lock(); defer d.mu.Unlock(); return d.gen == 2 })
+	if !d.paints(2) {
+		t.Fatal("the new connection must paint")
 	}
 }

@@ -45,6 +45,11 @@ type desktop struct {
 	want     [2]int
 	timer    *time.Timer
 	closed   bool
+	// The redial in flight: its generation, its size, and whether its first
+	// picture already switched the framebuffer to that size.
+	pendingGen  uint64
+	pendingSize [2]int
+	switched    bool
 }
 
 // inputClient is the live RDP connection as the desktop uses it.
@@ -73,7 +78,7 @@ func (d *desktop) start() error {
 func (d *desktop) handlers(gen uint64) rdpHandlers {
 	return rdpHandlers{
 		bitmap: func(rects []pdu.BitmapData) {
-			if !d.current(gen) {
+			if !d.paints(gen) {
 				return
 			}
 			for i := range rects {
@@ -84,10 +89,20 @@ func (d *desktop) handlers(gen uint64) rdpHandlers {
 	}
 }
 
-func (d *desktop) current(gen uint64) bool {
+// paints reports whether a connection's pictures reach the browser. A redial
+// takes over the framebuffer with its first picture, which an RDP server sends
+// as soon as the logon completes; from then on the old connection is ignored.
+func (d *desktop) paints(gen uint64) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return d.gen == gen
+	if gen != 0 && gen == d.pendingGen {
+		if !d.switched {
+			d.switched = true
+			d.fb.Resize(d.pendingSize[0], d.pendingSize[1], true)
+		}
+		return true
+	}
+	return gen == d.gen && !d.switched
 }
 
 // lost reports an upstream end, unless it comes from a connection that was
@@ -141,13 +156,15 @@ func (d *desktop) applyResize() {
 		return
 	}
 	w, h := d.want[0], d.want[1]
-	if cw, ch := d.fb.Size(); cw == w && ch == h {
+	cw, ch := d.fb.Size()
+	if cw == w && ch == h {
 		d.mu.Unlock()
 		d.fb.Resize(w, h, true)
 		return
 	}
 	d.resizing = true
 	gen := d.gen + 1
+	d.pendingGen, d.pendingSize, d.switched = gen, [2]int{w, h}, false
 	d.mu.Unlock()
 
 	opts := d.opts
@@ -157,7 +174,8 @@ func (d *desktop) applyResize() {
 	d.mu.Lock()
 	d.resizing = false
 	lostErr := d.lostErr
-	d.lostErr = nil
+	switched := d.switched
+	d.lostErr, d.pendingGen, d.switched = nil, 0, false
 	if err != nil || d.closed {
 		if lostErr != nil && !d.closed {
 			trySend(d.upstream, lostErr)
@@ -166,17 +184,22 @@ func (d *desktop) applyResize() {
 		if c != nil {
 			c.Close()
 		}
+		if switched {
+			d.fb.Resize(cw, ch, false)
+		}
 		d.fb.RejectResize()
 		return
 	}
-	resetKeyboard(c)
 	old := d.client
 	d.client, d.gen = c, gen
 	d.mu.Unlock()
+	resetKeyboard(c)
 	if old != nil {
 		old.Close()
 	}
-	d.fb.Resize(w, h, true)
+	if !switched {
+		d.fb.Resize(w, h, true)
+	}
 }
 
 // sessionSize rounds the width up to a multiple of four, which every RDP

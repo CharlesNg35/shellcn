@@ -168,7 +168,8 @@ func TestTypedTextUsesUSScancodesWithShift(t *testing.T) {
 		scan(0, 0x2a), scan(0, 0x1e), scan(up, 0x1e), scan(up, 0x2a),
 		scan(0, 0x2a), scan(0, 0x29), scan(up, 0x29), scan(up, 0x2a),
 		scan(0, 0x1e), scan(up, 0x1e),
-		{pdu.INPUT_EVENT_UNICODE, 0, 0xe9}, {pdu.INPUT_EVENT_UNICODE, up, 0xe9},
+		{pdu.INPUT_EVENT_UNICODE, 0, 0xe9},
+		{pdu.INPUT_EVENT_UNICODE, up, 0xe9},
 	}
 	if !reflect.DeepEqual(out.events, want) {
 		t.Fatalf("events = %+v, want %+v", out.events, want)
