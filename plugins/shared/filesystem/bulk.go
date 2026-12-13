@@ -231,6 +231,8 @@ func (h handlers) chmod(rc *plugin.RequestContext) (any, error) {
 	if err := rc.Bind(&req); err != nil {
 		return nil, err
 	}
+	rc.AuditDetail("paths", auditList(req.Paths))
+	rc.AuditDetail("mode", req.Mode)
 	mode, err := parseMode(req.Mode)
 	if err != nil {
 		return nil, err

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -36,5 +37,33 @@ func TestAuditDetailKeepsAtMostTheKeyCapButUpdatesKnownKeys(t *testing.T) {
 	}
 	if rc.AuditDetails()["k00"] != "updated" {
 		t.Fatal("a known key was not updated at the cap")
+	}
+}
+
+func TestAuditDetailRefusesTheCoreAuditKeys(t *testing.T) {
+	rc := NewRequestContext(context.Background(), User{}, nil, nil, nil, nil)
+	for _, k := range []string{"path", "Connection", "connection_id", "actor", "user.id", "RISK", "source"} {
+		rc.AuditDetail(k, "spoof")
+	}
+	rc.AuditDetail("paths", "/srv/a")
+	if got := rc.AuditDetails(); len(got) != 1 || got["paths"] != "/srv/a" {
+		t.Fatalf("details = %v, want only paths", got)
+	}
+}
+
+func TestAuditDetailIsSafeForConcurrentUse(t *testing.T) {
+	rc := NewRequestContext(context.Background(), User{}, nil, nil, nil, nil)
+	var wg sync.WaitGroup
+	for i := range 16 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			rc.AuditDetail(fmt.Sprintf("k%02d", i), "x")
+			_ = rc.AuditDetails()
+		}()
+	}
+	wg.Wait()
+	if n := len(rc.AuditDetails()); n != 16 {
+		t.Fatalf("kept %d keys, want 16", n)
 	}
 }

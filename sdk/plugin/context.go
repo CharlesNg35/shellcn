@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/go-playground/validator/v10"
 )
@@ -108,12 +109,13 @@ var validate = validator.New(validator.WithRequiredStructEnabled())
 // touching http internals. Bind decodes + validates into a struct, so handlers
 // never do panic-prone map[string]any assertions.
 type RequestContext struct {
-	Ctx     context.Context
-	User    User
-	Session Session
-	Storage Storage
-	audit   AuditHook
-	detail  map[string]string
+	Ctx      context.Context
+	User     User
+	Session  Session
+	Storage  Storage
+	audit    AuditHook
+	detailMu sync.Mutex
+	detail   map[string]string
 
 	params map[string]string
 	query  url.Values
@@ -173,21 +175,26 @@ func (rc *RequestContext) Audit(result AuditResult, params map[string]string, er
 // event, which otherwise records only the path parameters. The core merges
 // the detail into that one event; a path parameter keeps its value when both
 // name the same key. External plugins carry it back on the route response.
+// It is safe to call from several goroutines of one handler.
 //
 // Details must never contain secrets (passwords, tokens, keys, file
 // contents): the audit log is readable by auditors and is not redacted
 // beyond the route's declared secret fields.
 //
 // A key is at most AuditDetailMaxKey characters of [A-Za-z0-9._-]; any other
-// key is dropped. A value loses control and format characters (so it cannot
-// forge lines or reorder text in a log viewer) and is cut to
-// AuditDetailMaxValue runes. At most AuditDetailMaxKeys keys are kept; later
-// new keys are dropped.
+// key is dropped, and so is a key the core's own audit fields use (see
+// IsReservedAuditKey), so a plugin cannot pose as the path, connection or
+// actor. A value loses control and format characters (so it cannot forge
+// lines or reorder text in a log viewer) and is cut to AuditDetailMaxValue
+// runes. At most AuditDetailMaxKeys keys are kept; later new keys are
+// dropped.
 func (rc *RequestContext) AuditDetail(key, value string) {
 	value, ok := CleanAuditDetail(key, value)
 	if !ok {
 		return
 	}
+	rc.detailMu.Lock()
+	defer rc.detailMu.Unlock()
 	if _, exists := rc.detail[key]; !exists && len(rc.detail) >= AuditDetailMaxKeys {
 		return
 	}
@@ -197,8 +204,19 @@ func (rc *RequestContext) AuditDetail(key, value string) {
 	rc.detail[key] = value
 }
 
-// AuditDetails returns the detail added with AuditDetail.
-func (rc *RequestContext) AuditDetails() map[string]string { return rc.detail }
+// AuditDetails returns a copy of the detail added with AuditDetail.
+func (rc *RequestContext) AuditDetails() map[string]string {
+	rc.detailMu.Lock()
+	defer rc.detailMu.Unlock()
+	if len(rc.detail) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(rc.detail))
+	for k, v := range rc.detail {
+		out[k] = v
+	}
+	return out
+}
 
 // NewRequestContext builds a context for the server adapter and for tests.
 func NewRequestContext(ctx context.Context, user User, sess Session, params map[string]string, query url.Values, body []byte) *RequestContext {

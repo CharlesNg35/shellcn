@@ -104,6 +104,7 @@ type dirtyServer struct {
 func (s *dirtyServer) Invoke(context.Context, *pluginv1.InvokeRequest) (*pluginv1.InvokeResponse, error) {
 	detail := map[string]string{
 		"target":  "/a\nevent=forged\u202e",
+		"path":    "/etc/shadow",
 		"bad key": "x",
 		strings.Repeat("k", plugin.AuditDetailMaxKey+1): "x",
 		"long": strings.Repeat("v", plugin.AuditDetailMaxValue+10),
@@ -133,6 +134,9 @@ func TestGatewayCleansAndCapsExternalAuditDetail(t *testing.T) {
 	got := rc.AuditDetails()
 	if got["target"] != "/aevent=forged" {
 		t.Fatalf("target = %q, want control and format characters stripped", got["target"])
+	}
+	if _, ok := got["path"]; ok {
+		t.Fatal("kept a reserved core audit key")
 	}
 	if _, ok := got["bad key"]; ok {
 		t.Fatal("kept a key with a space")
