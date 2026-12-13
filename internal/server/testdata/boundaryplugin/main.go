@@ -40,6 +40,7 @@ func (boundary) Manifest() plugin.Manifest {
 		SupportedTransports: []plugin.Transport{plugin.TransportDirect},
 		Config: plugin.Schema{Groups: []plugin.Group{{Name: "Server", Fields: []plugin.Field{
 			{Key: "host", Label: "Host", Type: plugin.FieldText, Required: true},
+			{Key: "hold", Label: "Hold a target conn", Type: plugin.FieldToggle},
 			{Key: "pin", Label: "Fingerprint", Type: plugin.FieldText, Pin: true, Probe: &plugin.FieldProbe{
 				Label: "Fetch fingerprint", Requires: []string{"host"}, Target: []string{"host"},
 			}},
@@ -176,8 +177,18 @@ type channel struct{ net.Conn }
 
 func (*channel) Kind() plugin.StreamKind { return plugin.StreamTerminal }
 
-func (boundary) Connect(_ context.Context, cfg plugin.ConnectConfig) (plugin.Session, error) {
-	return &session{pin: cfg.String("pin")}, nil
+// Connect with hold set dials the host and keeps the conn past Close, as a
+// careless plugin would, so the gateway's own cleanup can be tested.
+func (boundary) Connect(ctx context.Context, cfg plugin.ConnectConfig) (plugin.Session, error) {
+	s := &session{pin: cfg.String("pin")}
+	if cfg.Bool("hold") && cfg.Net != nil {
+		conn, err := cfg.Net.DialContext(ctx, "tcp", cfg.String("host"))
+		if err != nil {
+			return nil, err
+		}
+		s.held = conn
+	}
+	return s, nil
 }
 
 // CheckConfig refuses a host the schema cannot rule out.
@@ -212,7 +223,10 @@ func (boundary) ProbeConfig(ctx context.Context, req plugin.ProbeRequest) (plugi
 	return plugin.ProbeResult{Value: value, Summary: "Fingerprint " + value, Match: match}, nil
 }
 
-type session struct{ pin string }
+type session struct {
+	pin  string
+	held net.Conn
+}
 
 func (s *session) HealthCheck(context.Context) error {
 	if s.pin == Fingerprint {

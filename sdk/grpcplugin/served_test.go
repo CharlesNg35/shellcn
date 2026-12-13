@@ -80,3 +80,22 @@ func TestServeStoppedBeforeDialRefusesThePeer(t *testing.T) {
 		t.Fatal("a stopped server still served the pipe")
 	}
 }
+
+type closeRecorder struct{ closed chan struct{} }
+
+func (c *closeRecorder) Close() error { close(c.closed); return nil }
+
+func TestServeConnStopsAConnNobodyOpens(t *testing.T) {
+	acceptTimeout = 100 * time.Millisecond
+	t.Cleanup(func() { acceptTimeout = PipeAcceptTimeout })
+	serving, _ := brokers(t)
+	owned := &closeRecorder{closed: make(chan struct{})}
+	sv := ServeConn(serving, NewPipeServer(func(context.Context, net.Conn) error { return nil }), owned)
+	for _, ch := range []<-chan struct{}{sv.Done(), owned.closed} {
+		select {
+		case <-ch:
+		case <-time.After(5 * time.Second):
+			t.Fatal("an unopened conn kept its server or its resources")
+		}
+	}
+}

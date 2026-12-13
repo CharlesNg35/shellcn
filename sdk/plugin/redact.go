@@ -21,8 +21,9 @@ type RedactWhen struct {
 	When  Condition `json:"when"`
 }
 
-// Redaction is everything a route masks: Paths are dotted object paths whose
-// last segment may be a case-insensitive glob over key names, where * matches
+// Redaction is everything a route masks: Paths are dotted object paths, every
+// segment matched regardless of case, whose last segment may be a glob over
+// key names, where * matches
 // any run of characters including "/" and "." ("config.*password*" masks
 // "app/db/password"), and When holds the row-conditional rules.
 type Redaction struct {
@@ -138,11 +139,11 @@ func (r Redaction) visitPaths(doc any, fn func(obj map[string]any, key string)) 
 	}
 }
 
-// matchKey matches a key by name, or by a case-insensitive glob when the
-// segment holds one: * is any run of characters, ? exactly one.
+// matchKey matches a key by name regardless of case, or by a case-insensitive
+// glob when the segment holds one: * is any run of characters, ? exactly one.
 func matchKey(segment, key string) bool {
 	if !strings.ContainsAny(segment, "*?") {
-		return segment == key
+		return strings.EqualFold(segment, key)
 	}
 	return globFold([]rune(strings.ToLower(segment)), []rune(strings.ToLower(key)))
 }
@@ -270,8 +271,10 @@ func walkObjects(node any, parts []string, fn func(map[string]any)) {
 			fn(v)
 			return
 		}
-		if next, ok := v[parts[0]]; ok {
-			walkObjects(next, parts[1:], fn)
+		for key, next := range v {
+			if strings.EqualFold(key, parts[0]) {
+				walkObjects(next, parts[1:], fn)
+			}
 		}
 	}
 }

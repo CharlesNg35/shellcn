@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -281,8 +282,22 @@ func TestExternalPluginReleasesBrokeredServers(t *testing.T) {
 			t.Fatalf("disconnect: %d %s", resp.Status, resp.Body)
 		}
 	}
+	held := holdServer(t)
+	_ = h.store.Connections.Create(context.Background(), &models.Connection{
+		ID: "c-bnd-hold", Name: "boundary-hold", Protocol: "boundary", OwnerID: "op", Transport: "direct",
+		Config: map[string]any{"host": held, "pin": boundaryFingerprint, "hold": true},
+	})
+	holdCycle := func() {
+		if s := keepaliveConn(t, h, "c-bnd-hold"); s.State != "connected" {
+			t.Fatalf("connect with a held conn = %+v", s)
+		}
+		if resp := h.do(t, http.MethodDelete, "/api/connections/c-bnd-hold/session", "op", nil); resp.Status >= 300 {
+			t.Fatalf("disconnect: %d %s", resp.Status, resp.Body)
+		}
+	}
 	probe()
 	cycle()
+	holdCycle()
 	baseline := settledGoroutines(0)
 
 	for range 20 {
@@ -291,9 +306,43 @@ func TestExternalPluginReleasesBrokeredServers(t *testing.T) {
 	for range 30 {
 		cycle()
 	}
-	if got := settledGoroutines(baseline + 8); got > baseline+8 {
-		t.Fatalf("goroutines %d after 20 probes and 30 sessions, baseline %d", got, baseline)
+	for range 20 {
+		holdCycle()
 	}
+	if got := settledGoroutines(baseline + 8); got > baseline+8 {
+		t.Fatalf("goroutines %d after 20 probes, 30 sessions and 20 sessions holding a conn, baseline %d", got, baseline)
+	}
+}
+
+// holdServer accepts conns and keeps them open without a word.
+func holdServer(t *testing.T) string {
+	t.Helper()
+	lis, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var conns []net.Conn
+	t.Cleanup(func() {
+		_ = lis.Close()
+		mu.Lock()
+		defer mu.Unlock()
+		for _, c := range conns {
+			_ = c.Close()
+		}
+	})
+	go func() {
+		for {
+			conn, err := lis.Accept()
+			if err != nil {
+				return
+			}
+			mu.Lock()
+			conns = append(conns, conn)
+			mu.Unlock()
+		}
+	}()
+	return lis.Addr().String()
 }
 
 // settledGoroutines waits up to 10s for the goroutine count to drop to at

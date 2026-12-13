@@ -58,6 +58,21 @@ func TestRedactResultRowConditional(t *testing.T) {
 	}
 }
 
+func TestRedactPlainPathsIgnoreCase(t *testing.T) {
+	doc := map[string]any{"Auth": map[string]any{"Password": "p", "PASSWORD": "q", "user": "u"}}
+	got, err := RedactResult(doc, Redaction{Paths: []string{"auth.password"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	auth := got.(map[string]any)["Auth"].(map[string]any)
+	if auth["Password"] != RedactedValue || auth["PASSWORD"] != RedactedValue || auth["user"] != "u" {
+		t.Fatalf("auth = %v", auth)
+	}
+	if !EchoesRedactedValue([]byte(`{"AUTH":{"Password":"********"}}`), Redaction{Paths: []string{"auth.password"}}) {
+		t.Error("an echoed mask under a differently cased key must be refused")
+	}
+}
+
 func TestMatchKeyGlob(t *testing.T) {
 	cases := []struct {
 		pattern, key string
@@ -71,7 +86,7 @@ func TestMatchKeyGlob(t *testing.T) {
 		{"a*b*c", "a/x/b.y/c", true},
 		{"a*b*c", "a/x/b.y/d", false},
 		{"**", "", true},
-		{"token", "Token", false},
+		{"token", "Token", true},
 	}
 	for _, tc := range cases {
 		if got := matchKey(tc.pattern, tc.key); got != tc.want {

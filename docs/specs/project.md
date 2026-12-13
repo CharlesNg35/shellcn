@@ -287,8 +287,9 @@ Design points the code must honor:
   a dry run), so one route serves both without a split. Only destructive routes
   may declare it, never together with `Critical`, and only over declared input
   fields. It is judged on the values the handler reads (`Schema.RequestValues`:
-  declared defaults, an absent toggle as `false`, then the request), so
-  omitting a field cannot skip the gate. The renderer re-evaluates it as the
+  the request, where a null, or `""` for a field with a default, counts as
+  absent; then the defaults of fields the form shows; then an absent toggle as
+  `false`), so omitting or nulling a field cannot skip the gate. The renderer re-evaluates it as the
   user fills the form; the AI tools send the same defaulted body and ask even
   under auto-approve when it matches. `${input.*}` may not name a secret field. A
   privileged bulk action that gets the typed confirmation (`plugin.NeedsTypedConfirm`,
@@ -1144,9 +1145,10 @@ once and affects every referencing connection. Audit records credential
 ID/name/kind, never material.
 
 Secrets a **target** returns (a token in a config listing, a password column) are
-masked by the core, not the plugin: `Route.Redact` lists dotted response paths
-whose last segment may be a case-insensitive glob over key names, `*` spanning
-`/` and `.` (`config.*password*` masks `app/db/password`), and `Route.RedactWhen`
+masked by the core, not the plugin: `Route.Redact` lists dotted response paths,
+matched regardless of case, whose last segment may be a glob over key names,
+`*` spanning `/` and `.` (`config.*password*` masks `app/db/password`), and
+`Route.RedactWhen`
 masks one field of the objects whose own values match a `Condition`, comparing
 strings regardless of case (a name/value table: mask `value` where `name`
 contains `password`, which also catches `DB_PASSWORD`, or `sensitive` is true).

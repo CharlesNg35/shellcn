@@ -50,5 +50,68 @@
     },
     "input": {},
     "typed": false
+  },
+  {
+    "name": "a null toggle counts as off",
+    "action": {
+      "risk": "destructive",
+      "input": { "groups": [{ "name": "Prune", "fields": [{ "key": "dry_run", "label": "Dry run", "type": "toggle" }] }] },
+      "criticalWhen": { "allOf": [{ "field": "dry_run", "op": "eq", "value": false }] }
+    },
+    "input": { "dry_run": null },
+    "typed": true
+  },
+  {
+    "name": "a null select takes its default",
+    "action": {
+      "risk": "destructive",
+      "input": {
+        "groups": [
+          {
+            "name": "Delete",
+            "fields": [{ "key": "mode", "label": "Mode", "type": "select", "default": "hard", "options": [{ "label": "Soft", "value": "soft" }, { "label": "Hard", "value": "hard" }] }]
+          }
+        ]
+      },
+      "criticalWhen": { "allOf": [{ "field": "mode", "op": "eq", "value": "hard" }] }
+    },
+    "input": { "mode": null },
+    "typed": true
+  },
+  {
+    "name": "an empty value takes the field's default",
+    "action": {
+      "risk": "destructive",
+      "input": { "groups": [{ "name": "Delete", "fields": [{ "key": "mode", "label": "Mode", "type": "text", "default": "hard" }] }] },
+      "criticalWhen": { "allOf": [{ "field": "mode", "op": "eq", "value": "hard" }] }
+    },
+    "input": { "mode": "" },
+    "typed": true
+  },
+  {
+    "name": "a hidden field's default is not sent",
+    "action": {
+      "risk": "destructive",
+      "input": {
+        "groups": [
+          {
+            "name": "Index",
+            "fields": [
+              { "key": "partial", "label": "Partial", "type": "toggle" },
+              {
+                "key": "scope",
+                "label": "Scope",
+                "type": "text",
+                "default": "all",
+                "visibleWhen": { "allOf": [{ "field": "partial", "op": "eq", "value": true }] }
+              }
+            ]
+          }
+        ]
+      },
+      "criticalWhen": { "allOf": [{ "field": "scope", "op": "eq", "value": "all" }] }
+    },
+    "input": {},
+    "typed": false
   }
 ]

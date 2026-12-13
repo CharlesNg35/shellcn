@@ -17,6 +17,9 @@ const PipeAcceptTimeout = 30 * time.Second
 
 const gracefulStopTimeout = 5 * time.Second
 
+// acceptTimeout is PipeAcceptTimeout, shortened by tests.
+var acceptTimeout = PipeAcceptTimeout
+
 // Served is one gRPC server on a brokered id. Stop is idempotent and may come
 // before the peer dials, in which case the server stops as soon as it exists.
 type Served struct {
@@ -90,7 +93,7 @@ func ServeConn(broker *goplugin.GRPCBroker, srv pluginv1.ConnServer, owned ...io
 	sv := &Served{ID: broker.NextId(), done: make(chan struct{})}
 	once := &onePipe{ConnServer: srv, served: sv, opened: make(chan struct{})}
 	sv.start(broker, func(s *grpc.Server) { pluginv1.RegisterConnServer(s, once) })
-	time.AfterFunc(PipeAcceptTimeout, func() {
+	time.AfterFunc(acceptTimeout, func() {
 		select {
 		case <-once.opened:
 			return

@@ -801,6 +801,20 @@ func TestCriticalWhenJudgesTheValuesTheHandlerReads(t *testing.T) {
 	if len(cf.calls) != 1 {
 		t.Fatalf("a dry run under auto-approve asked again: %#v", cf.calls)
 	}
+
+	if _, err := ts.Execute(context.Background(), engine.ToolCall{ID: "tc3", Name: "demo_prune", Input: map[string]any{"dry_run": nil, "keep": nil}}); err != nil {
+		t.Fatal(err)
+	}
+	if len(cf.calls) != 2 || !cf.calls[1].Critical {
+		t.Fatalf("a null dry_run skipped the critical confirmation: %#v", cf.calls)
+	}
+	sent = nil
+	if err := json.Unmarshal(inv.lastBody, &sent); err != nil {
+		t.Fatal(err)
+	}
+	if sent["dry_run"] != false || sent["keep"] != float64(3) {
+		t.Fatalf("body = %v, want nulls replaced as absent values", sent)
+	}
 }
 
 func TestCriticalRoutesAlwaysAskEvenWithAutoApprove(t *testing.T) {
