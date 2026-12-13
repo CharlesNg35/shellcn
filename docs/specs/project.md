@@ -1373,6 +1373,11 @@ VueUse, **PrimeVue in unstyled / pass-through mode** + Tailwind (DataTable virtu
 scroll, Tree, Tabs, Splitter), xterm.js (terminal), noVNC (remote desktop),
 CodeMirror (code/SQL/YAML).
 
+**PrimeVue stays on 4.5.x.** 4.5.x is the last MIT-licensed line; PrimeVue 5 is
+proprietary and incompatible with the project's licence, so the frontend does
+not upgrade to it. Revisit only for an MIT fork or another headless kit behind
+the same pass-through preset.
+
 **Build:** `vite build` → `web/dist` → embedded via `web/embed.go` → `go build`
 → one binary.
 
