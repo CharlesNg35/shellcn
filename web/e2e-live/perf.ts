@@ -4,6 +4,7 @@ import { measureHeap } from "./heap";
 export interface PerfReport {
   longTasks: number;
   blockingMs: number;
+  longestMs: number;
   fpsAvg: number;
   fpsMin: number;
   heapUsedBytes: number;
@@ -12,6 +13,7 @@ export interface PerfReport {
 interface Sampler {
   longTasks: number;
   blockingMs: number;
+  longestMs: number;
   frames: number[];
   stop: () => void;
 }
@@ -28,11 +30,18 @@ export async function startPerf(
   page: Page,
 ): Promise<() => Promise<PerfReport>> {
   await page.evaluate(() => {
-    const s: Sampler = { longTasks: 0, blockingMs: 0, frames: [], stop() {} };
+    const s: Sampler = {
+      longTasks: 0,
+      blockingMs: 0,
+      longestMs: 0,
+      frames: [],
+      stop() {},
+    };
     const observer = new PerformanceObserver((list) => {
       for (const e of list.getEntries()) {
         s.longTasks += 1;
         s.blockingMs += Math.max(0, e.duration - 50);
+        s.longestMs = Math.max(s.longestMs, e.duration);
       }
     });
     observer.observe({ type: "longtask", buffered: false });
@@ -65,6 +74,7 @@ export async function startPerf(
       return {
         longTasks: s.longTasks,
         blockingMs: s.blockingMs,
+        longestMs: s.longestMs,
         frames: s.frames,
       };
     });
@@ -73,6 +83,7 @@ export async function startPerf(
     return {
       longTasks: sample.longTasks,
       blockingMs: Math.round(sample.blockingMs),
+      longestMs: Math.round(sample.longestMs),
       fpsAvg: Math.round(fps.reduce((a, b) => a + b, 0) / fps.length),
       fpsMin: Math.round(Math.min(...fps)),
       heapUsedBytes: heap.usedBytes,
