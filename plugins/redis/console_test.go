@@ -184,7 +184,7 @@ func TestConsoleAsksBeforeADangerousCommandAndKeepsAnswersOutOfHistory(t *testin
 	if strings.Join(ran, "|") != "FLUSHDB" {
 		t.Fatalf("ran %q: only the second FLUSHDB was confirmed with yes", ran)
 	}
-	if !strings.Contains(out, "Type FLUSHDB to run it: ") || !strings.Contains(out, "Cancelled.") {
+	if !strings.Contains(out, "Type \x1b[1mFLUSHDB\x1b[0m to run it: ") || !strings.Contains(out, "Cancelled.") {
 		t.Fatalf("no typed confirmation prompt: %q", out)
 	}
 	if strings.Contains(out, "redis:0>  FLUSHDB ") {

@@ -1,7 +1,7 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { docker, targetContainer } from "../docker";
 import { live } from "../env";
-import { snap, snapCurrent } from "../snap";
+import { setTheme, snap, snapCurrent } from "../snap";
 import { openSqlTab, sqlRunButton } from "../lifecycle-helpers";
 import {
   createConnection,
@@ -86,17 +86,21 @@ test("completes columns with their types and shows a function's signature", asyn
   page,
 }) => {
   await open(page);
-  await write(page, "SELECT  FROM customers");
-  await editor(page).press("Home");
-  for (let i = 0; i < 7; i++) await page.keyboard.press("ArrowRight");
-  await page.keyboard.type("ema");
   const popup = page.locator(".cm-tooltip-autocomplete");
-  await expect(popup).toBeVisible();
-  await expect(popup.getByText("email", { exact: true })).toBeVisible();
-  await expect(popup).toContainText(/text|character varying/);
-  // A theme switch would close the popup, so this state is shot as it is.
-  await snapCurrent(page, "completion-typed-columns");
-  await page.keyboard.press("Escape");
+  // A theme switch closes the popup, so each theme opens it again.
+  for (const theme of ["light", "dark"] as const) {
+    await setTheme(page, theme);
+    await write(page, "SELECT  FROM customers");
+    await editor(page).press("Home");
+    for (let i = 0; i < 7; i++) await page.keyboard.press("ArrowRight");
+    await page.keyboard.type("ema");
+    await expect(popup).toBeVisible();
+    await expect(popup.getByText("email", { exact: true })).toBeVisible();
+    await expect(popup).toContainText(/text|character varying/);
+    await snapCurrent(page, "completion-typed-columns");
+    await page.keyboard.press("Escape");
+  }
+  await setTheme(page, "light");
 
   await write(page, "");
   await page.keyboard.type("SELECT left(");
@@ -134,8 +138,34 @@ test("manual commit keeps changes until commit or rollback", async ({
   await expect(controls).toBeVisible();
   expect(psql(`SELECT count(*) FROM ${TABLE}`)).toBe("0");
   await snap(page, "manual-commit-open-transaction");
+  // At 1024 the panel is about 500px wide: the toolbar stays one row and the
+  // icon actions fold into the overflow menu.
   await page.setViewportSize({ width: 1024, height: 768 });
+  const toolbar = main(page).locator('[data-test="query-toolbar"]');
+  const runButton = sqlRunButton(page);
+  // Vertical centre, so controls of different heights on one row compare equal.
+  const rowOf = async (el: Locator) => {
+    const box = (await el.boundingBox())!;
+    return Math.round(box.y + box.height / 2);
+  };
+  await expect
+    .poll(async () =>
+      Math.abs((await rowOf(controls)) - (await rowOf(runButton))),
+    )
+    .toBeLessThan(6);
+  expect(
+    await rowOf(main(page).getByRole("combobox", { name: "Database" })),
+  ).toBe(await rowOf(main(page).getByRole("combobox", { name: "Schema" })));
+  await expect(
+    toolbar.getByRole("button", { name: "More actions" }),
+  ).toBeVisible();
   await snap(page, "manual-commit-open-transaction-1024");
+  await toolbar.getByRole("button", { name: "More actions" }).click();
+  await expect(
+    page.getByRole("menuitem", { name: "Save query" }),
+  ).toBeVisible();
+  await snapCurrent(page, "toolbar-overflow-menu-1024");
+  await page.keyboard.press("Escape");
   await page.setViewportSize({ width: 1440, height: 900 });
   await controls.getByRole("button", { name: "Roll back" }).click();
   await expect(controls).toBeHidden();

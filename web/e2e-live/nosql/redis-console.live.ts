@@ -211,6 +211,8 @@ test("asks before writes and makes dangerous commands typed-confirm by name", as
   await page.keyboard.press("Enter");
   await expect.poll(() => matchCount(page, "Type FLUSHDB to run it")).toBe(1);
   await closeFind(page);
+  // A click drops the search match selection, so the shot shows the prompt.
+  await terminal(page).click();
   await snap(page, "redis-console-typed-confirmation");
   await terminal(page).click();
   await page.keyboard.type("y");

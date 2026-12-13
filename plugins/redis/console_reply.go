@@ -14,9 +14,13 @@ import (
 )
 
 const (
-	ansiDim   = "\x1b[2m"
-	ansiRed   = "\x1b[31m"
-	ansiReset = "\x1b[0m"
+	// Secondary text uses the palette's bright black rather than faint, which
+	// halves the foreground and falls below AA contrast on a light theme.
+	ansiDim    = "\x1b[90m"
+	ansiYellow = "\x1b[33m"
+	ansiBold   = "\x1b[1m"
+	ansiRed    = "\x1b[31m"
+	ansiReset  = "\x1b[0m"
 )
 
 func dim(s string) string { return ansiDim + s + ansiReset }

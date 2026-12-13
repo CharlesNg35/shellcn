@@ -2,7 +2,6 @@ package redis
 
 import (
 	"errors"
-	"fmt"
 	"io"
 	"strings"
 	"sync"
@@ -62,9 +61,9 @@ func runConsole(client plugin.ClientStream, banner, prompt string, h consoleHand
 		question := held.message + "\n"
 		answer := "Run it? [y/N] "
 		if held.phrase != "" {
-			answer = fmt.Sprintf("Type %s to run it: ", held.phrase)
+			answer = "Type " + ansiBold + held.phrase + ansiReset + " to run it: "
 		}
-		if err := writeConsole(out, "\x1b[33m"+question+"\x1b[0m"); err != nil {
+		if err := writeConsole(out, ansiYellow+question+ansiReset); err != nil {
 			return false
 		}
 		history.skip = true
