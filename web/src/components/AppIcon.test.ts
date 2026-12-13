@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { mount, flushPromises } from "@vue/test-utils";
+import { mount } from "@vue/test-utils";
 import AppIcon from "./AppIcon.vue";
 import {
   cachedLucideIcon,
@@ -131,13 +131,15 @@ describe("AppIcon", () => {
         },
       },
     });
-    await flushPromises();
-    const host = w.find("span.app-icon-svg").element as HTMLElement;
-    const shadow = host.shadowRoot;
-    expect(shadow).not.toBeNull();
-    expect(shadow!.innerHTML).toContain("<svg");
-    expect(shadow!.innerHTML).toContain("circle");
-    expect(shadow!.innerHTML).toContain(".st0");
+    const shadow = await vi.waitFor(() => {
+      const root = (w.find("span.app-icon-svg").element as HTMLElement)
+        .shadowRoot;
+      expect(root?.innerHTML).toContain("<svg");
+      return root!;
+    });
+    expect(shadow.innerHTML).toContain("<svg");
+    expect(shadow.innerHTML).toContain("circle");
+    expect(shadow.innerHTML).toContain(".st0");
     expect(w.html()).not.toContain(".st0");
   });
 
@@ -151,10 +153,12 @@ describe("AppIcon", () => {
         },
       },
     });
-    await flushPromises();
-    const shadow = (w.find("span.app-icon-svg").element as HTMLElement)
-      .shadowRoot;
-    const html = shadow?.innerHTML ?? "";
+    const html = await vi.waitFor(() => {
+      const root = (w.find("span.app-icon-svg").element as HTMLElement)
+        .shadowRoot;
+      expect(root?.innerHTML).toContain("circle");
+      return root!.innerHTML;
+    });
     expect(html).not.toContain("onload");
     expect(html).not.toContain("<script");
     expect(html).not.toContain("alert");
