@@ -3415,6 +3415,48 @@ describe("streaming stub panels", () => {
     w.unmount();
   });
 
+  it("shows the check's warnings and the review note above the diff", async () => {
+    vi.unstubAllGlobals();
+    vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+    installFetch(() => ({
+      body: {
+        ok: true,
+        valid: true,
+        warnings: [
+          'The "TAG" variable is not set. Defaulting to a blank string.',
+        ],
+      },
+    }));
+    const w = mount(CodeEditorPanel, {
+      attachTo: document.body,
+      props: {
+        connectionId: "c1",
+        config: {
+          language: "yaml",
+          initialContent: "services: {}\n",
+          saveRouteId: "docker.compose.apply",
+          saveMethod: "POST",
+          dryRunKey: "dryRun",
+          refreshField: "content",
+          reviewBeforeSave: true,
+          warningsField: "warnings",
+          reviewNote: "Variables resolve from the project's .env only.",
+        },
+      },
+    });
+    await flushPromises();
+    mockCodeMirror.value = "services:\n  web:\n    image: nginx:${TAG}\n";
+    mockCodeMirror.onChange?.(mockCodeMirror.value);
+    await nextTick();
+    await w.get('[data-test="editor-save"]').trigger("click");
+    await flushPromises();
+    const notes = document.body.querySelector('[data-test="review-notes"]');
+    expect(notes?.textContent).toContain('The "TAG" variable is not set');
+    expect(notes?.textContent).toContain("Check warning");
+    expect(notes?.textContent).toContain(".env only");
+    w.unmount();
+  });
+
   it("shows a rejected check in full and opens no diff", async () => {
     vi.unstubAllGlobals();
     vi.stubGlobal("ResizeObserver", FakeResizeObserver);

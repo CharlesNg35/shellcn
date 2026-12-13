@@ -11,6 +11,7 @@ import SkeletonList from "@/components/SkeletonList.vue";
 import { useTheme } from "@/composables/useTheme";
 import type { CodeMirrorEditor } from "@/codemirror";
 import AppIcon from "@/components/AppIcon.vue";
+import AppAlert from "@/components/AppAlert.vue";
 import CodeDiffView from "../shared/CodeDiffView.vue";
 import { dialogRoot } from "@/primevue/preset";
 import { useDirtyGuard } from "../shared/useDirtyGuard";
@@ -44,6 +45,8 @@ const saved = ref(false);
 const conflict = ref(false);
 const originalText = ref("");
 const showDiff = ref(false);
+const reviewWarnings = ref<string[]>([]);
+const reviewing = ref(false);
 const externalChanged = ref(false);
 const deletedOnServer = ref(false);
 const serverContent = ref<string | null>(null);
@@ -267,6 +270,8 @@ async function review(): Promise<void> {
   diffModified.value = text.value;
   diffOriginalLabel.value = "Loaded";
   diffModifiedLabel.value = "Edited";
+  reviewWarnings.value = [];
+  reviewing.value = true;
 
   if (canPreview.value) {
     const preview = await dryRun();
@@ -299,6 +304,7 @@ async function dryRun(): Promise<string | null> {
       editorConfig.value?.saveParams ?? props.source?.params ?? {},
       editorConfig.value?.saveMethod ?? "PUT",
     );
+    reviewWarnings.value = warningsOf(result);
     const content = result[refreshField];
     return typeof content === "string" ? content : null;
   } catch (e) {
@@ -307,6 +313,14 @@ async function dryRun(): Promise<string | null> {
   } finally {
     previewing.value = false;
   }
+}
+
+function warningsOf(result: Record<string, unknown>): string[] {
+  const field = editorConfig.value?.warningsField;
+  const list = field ? result[field] : undefined;
+  return Array.isArray(list)
+    ? list.filter((w): w is string => typeof w === "string")
+    : [];
 }
 
 // compareWithServer diffs the live object against the user's edits after a
@@ -322,6 +336,7 @@ async function compareWithServer(): Promise<void> {
     diffOriginal.value =
       typeof doc === "string" ? doc : JSON.stringify(doc, null, 2);
     diffModified.value = text.value;
+    reviewing.value = false;
     diffOriginalLabel.value = "Server";
     diffModifiedLabel.value = "Yours";
     showDiff.value = true;
@@ -601,6 +616,29 @@ onUnmounted(() => {
       :pt="diffDialogPt"
       :close-button-props="diffDialogCloseButtonProps"
     >
+      <div
+        v-if="reviewing && (reviewWarnings.length || editorConfig?.reviewNote)"
+        class="flex flex-col gap-2 border-b border-surface-200 p-3 dark:border-surface-800"
+        data-test="review-notes"
+      >
+        <AppAlert
+          v-if="reviewWarnings.length"
+          tone="warning"
+          :title="
+            reviewWarnings.length === 1
+              ? 'Check warning'
+              : `${reviewWarnings.length} check warnings`
+          "
+          data-test="review-warnings"
+        >
+          <ul class="m-0 list-disc pl-5">
+            <li v-for="(w, i) in reviewWarnings" :key="i">{{ w }}</li>
+          </ul>
+        </AppAlert>
+        <AppAlert v-if="editorConfig?.reviewNote" tone="neutral">
+          {{ editorConfig.reviewNote }}
+        </AppAlert>
+      </div>
       <div class="h-[min(76vh,56rem)] min-h-0">
         <CodeDiffView
           :original="diffOriginal"

@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"path"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -37,10 +38,14 @@ const (
 	composeCandidate   = "/tmp/shellcn-compose.yaml"
 	composeOriginal    = "/tmp/shellcn-compose.orig"
 	composeOutputMax   = 64 << 10
+	// composeBeforeMarker prefixes the line where the apply script reports the
+	// replaced file's sha256.
+	composeBeforeMarker = "shellcn-before-sha256:"
 )
 
 // Exit codes of the helper scripts.
 const (
+	composeExitSystem   = 8
 	composeExitOutside  = 7
 	composeExitConflict = 6
 	composeExitInvalid  = 3
@@ -48,26 +53,72 @@ const (
 	composeExitUp       = 5
 )
 
+// hostSystemTrees are host directories a Compose project never lives in. The
+// project's paths come from container labels, which any image can set, so a
+// label pointing the editor at one of these is refused.
+var hostSystemTrees = []string{
+	"/etc", "/root", "/proc", "/sys", "/dev", "/boot", "/usr", "/bin", "/sbin",
+	"/var/lib/docker", "/var/run", "/run",
+}
+
 // composeConfine resolves the edited file and the project directory on the
-// host and stops unless the file really lies inside the directory, so a
-// symlink cannot point an edit or a read elsewhere.
-const composeConfine = `f=$(realpath "$main") && root=$(realpath "$wd") || exit 7
+// host and stops unless the file is a YAML file really inside the directory
+// and neither lies in a system tree, so a symlink cannot point an edit or a
+// read elsewhere. It applies the same rules as composePathsConfined, after
+// symlinks.
+var composeConfine = `f=$(realpath "$main") && root=$(realpath "$wd") || exit 7
 case "$f" in "$root"/*) ;; *) exit 7 ;; esac
+for x in "$root" "$f"; do case "$x" in ` + systemTreePatterns() + `) exit 8 ;; esac; done
+case "$f" in *.yml|*.yaml) ;; *) exit 7 ;; esac
 `
 
+func systemTreePatterns() string {
+	var pats []string
+	for _, t := range hostSystemTrees {
+		pats = append(pats, t, t+"/*")
+	}
+	return strings.Join(append(pats, "/lib*", "/home/*/.*"), "|")
+}
+
+// inSystemTree reports whether an absolute clean path is, or is under, a host
+// system tree: those listed, any /lib* directory, or a dot entry in a home
+// directory (~/.ssh, ~/.config).
+func inSystemTree(p string) bool {
+	for _, t := range hostSystemTrees {
+		if p == t || strings.HasPrefix(p, t+"/") {
+			return true
+		}
+	}
+	first, _, _ := strings.Cut(strings.TrimPrefix(p, "/"), "/")
+	if strings.HasPrefix(first, "lib") {
+		return true
+	}
+	if rest, ok := strings.CutPrefix(p, "/home/"); ok {
+		_, inside, _ := strings.Cut(rest, "/")
+		return strings.Contains("/"+inside, "/.")
+	}
+	return false
+}
+
+func isYAMLName(p string) bool {
+	ext := strings.ToLower(path.Ext(p))
+	return ext == ".yml" || ext == ".yaml"
+}
+
 // composeReadScript takes the project dir and the file to read.
-const composeReadScript = `wd=$1 main=$2
+var composeReadScript = `wd=$1 main=$2
 ` + composeConfine + `cat "$f"`
 
 // composeApplyScript takes: project, project dir, edited file, dry ("1"),
 // force ("1"), then the project's other Compose files. The edit is validated
 // with every file of the project, written in place (so the file keeps its
 // owner and mode) and deployed.
-const composeApplyScript = `p=$1 wd=$2 main=$3 dry=$4 force=$5; shift 5
+var composeApplyScript = `p=$1 wd=$2 main=$3 dry=$4 force=$5; shift 5
 for f do set -- "$@" -f "$f"; shift; done
 ` + composeConfine + `if [ "$force" != 1 ] && ! cmp -s ` + composeOriginal + ` "$f"; then exit 6; fi
 docker compose -p "$p" --project-directory "$wd" -f ` + composeCandidate + ` "$@" config -q || exit 3
 [ "$dry" = 1 ] && exit 0
+echo "` + composeBeforeMarker + `$(sha256sum < "$f" | cut -d' ' -f1)"
 cat ` + composeCandidate + ` > "$f" || exit 4
 docker compose -p "$p" --project-directory "$wd" -f "$main" "$@" up -d || exit 5`
 
@@ -92,33 +143,49 @@ func (s *Session) composeProjectFor(ctx context.Context, project string) (compos
 	if p.workdir == "" || len(p.files) == 0 {
 		return composeProject{}, fmt.Errorf("%w: project %q was not started from a Compose file on this host", plugin.ErrNotSupported, p.name)
 	}
-	if !composePathsConfined(p) {
-		return composeProject{}, fmt.Errorf("%w: project %q names Compose files outside its working directory", plugin.ErrNotSupported, p.name)
+	if err := composePathsConfined(p); err != nil {
+		return composeProject{}, err
 	}
 	return p, nil
 }
 
-// composePathsConfined keeps the editor to the project's own directory: the
-// paths come from container labels, which anyone who can start a container
-// sets, so a crafted label must not open an arbitrary host file.
-func composePathsConfined(p composeProject) bool {
+// composePathsConfined keeps the editor to YAML files in the project's own
+// directory, outside the host's system trees: the paths come from container
+// labels, which any image or anyone who can start a container sets, so a
+// crafted label must not open an arbitrary host file.
+func composePathsConfined(p composeProject) error {
 	wd := path.Clean(p.workdir)
 	if !path.IsAbs(wd) || wd == "/" || wd != p.workdir {
-		return false
+		return fmt.Errorf("%w: project %q has no usable working directory", plugin.ErrNotSupported, p.name)
+	}
+	if inSystemTree(wd) {
+		return fmt.Errorf("%w: project %q claims a system directory (%s) as its working directory", plugin.ErrForbidden, p.name, wd)
 	}
 	for _, f := range p.files {
 		if !path.IsAbs(f) || path.Clean(f) != f || !strings.HasPrefix(f, wd+"/") {
-			return false
+			return fmt.Errorf("%w: project %q names Compose files outside its working directory", plugin.ErrNotSupported, p.name)
+		}
+		if !isYAMLName(f) {
+			return fmt.Errorf("%w: project %q names %s, which is not a YAML Compose file", plugin.ErrNotSupported, p.name, path.Base(f))
+		}
+		if inSystemTree(f) {
+			return fmt.Errorf("%w: project %q names a file in a system directory", plugin.ErrForbidden, p.name)
 		}
 	}
-	return true
+	return nil
 }
 
 type helperRun struct {
 	script string
 	args   []string
 	socket bool
-	files  map[string][]byte
+	// writable mounts the project directory read-write; reads get it read-only.
+	writable bool
+	files    map[string][]byte
+}
+
+func (run helperRun) projectMount(dir string) mount.Mount {
+	return mount.Mount{Type: mount.TypeBind, Source: dir, Target: dir, ReadOnly: !run.writable}
 }
 
 // helperResult is how a helper run ended: its exit code, its stdout and its
@@ -151,7 +218,7 @@ func (s *Session) runComposeHelper(ctx context.Context, p composeProject, run he
 		},
 		HostConfig: &container.HostConfig{
 			Binds:  binds,
-			Mounts: []mount.Mount{{Type: mount.TypeBind, Source: p.workdir, Target: p.workdir}},
+			Mounts: []mount.Mount{run.projectMount(p.workdir)},
 		},
 	})
 	if err != nil {
@@ -246,11 +313,12 @@ func ComposeFile(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	rc.AuditDetail("file", p.files[0])
 	res, err := s.runComposeHelper(rc.Ctx, p, helperRun{script: composeReadScript, args: []string{p.workdir, p.files[0]}})
 	if err != nil {
 		return nil, err
 	}
-	if res.code == composeExitOutside {
+	if res.code == composeExitOutside || res.code == composeExitSystem {
 		return nil, composeApplyError(res.code, "", p.files[0])
 	}
 	if res.code != 0 {
@@ -259,6 +327,8 @@ func ComposeFile(rc *plugin.RequestContext) (any, error) {
 	if len(res.stdout) > MaxComposeFileBytes {
 		return nil, fmt.Errorf("%w: %s is larger than %d bytes", plugin.ErrTooLarge, p.files[0], MaxComposeFileBytes)
 	}
+	rc.AuditDetail("sha256", sha256Hex(res.stdout))
+	rc.AuditDetail("lines", strconv.Itoa(lineCount(res.stdout)))
 	return res.stdout, nil
 }
 
@@ -284,6 +354,9 @@ func ComposeApply(rc *plugin.RequestContext) (any, error) {
 	if strings.TrimSpace(req.Content) == "" {
 		return nil, fmt.Errorf("%w: the Compose file is empty", plugin.ErrInvalidInput)
 	}
+	if err := refuseRemoteSources(req.Content); err != nil {
+		return nil, err
+	}
 	s, err := sess(rc)
 	if err != nil {
 		return nil, err
@@ -294,22 +367,31 @@ func ComposeApply(rc *plugin.RequestContext) (any, error) {
 	}
 	rc.AuditDetail("file", p.files[0])
 	rc.AuditDetail("dryRun", fmt.Sprint(req.DryRun))
+	added, removed := lineChanges(req.Original, req.Content)
+	rc.AuditDetail("after_sha256", sha256Hex(req.Content))
+	rc.AuditDetail("lines_added", strconv.Itoa(added))
+	rc.AuditDetail("lines_removed", strconv.Itoa(removed))
 	args := append([]string{p.name, p.workdir, p.files[0], flag(req.DryRun), flag(req.Force)}, p.files[1:]...)
 	res, err := s.runComposeHelper(rc.Ctx, p, helperRun{
-		script: composeApplyScript,
-		args:   args,
-		socket: true,
-		files:  map[string][]byte{composeCandidate: []byte(req.Content), composeOriginal: []byte(req.Original)},
+		script:   composeApplyScript,
+		args:     args,
+		socket:   true,
+		writable: !req.DryRun,
+		files:    map[string][]byte{composeCandidate: []byte(req.Content), composeOriginal: []byte(req.Original)},
 	})
 	if err != nil {
 		return nil, err
 	}
-	out := strings.TrimSpace(strings.ReplaceAll(res.stderr+res.stdout, composeCandidate, p.files[0]))
+	stdout, before := cutBeforeMarker(res.stdout)
+	if before != "" {
+		rc.AuditDetail("before_sha256", before)
+	}
+	out := strings.TrimSpace(strings.ReplaceAll(res.stderr+stdout, composeCandidate, p.files[0]))
 	if err := composeApplyError(res.code, out, p.files[0]); err != nil {
 		return nil, err
 	}
 	if req.DryRun {
-		return map[string]any{"ok": true, "valid": true}, nil
+		return map[string]any{"ok": true, "valid": true, "warnings": composeWarnings(res.stderr)}, nil
 	}
 	return map[string]any{"ok": true, "content": req.Content, "output": out}, nil
 }
@@ -321,7 +403,9 @@ func composeApplyError(code int, out, file string) error {
 	case 0:
 		return nil
 	case composeExitOutside:
-		return fmt.Errorf("%w: %s is missing or resolves outside the project directory", plugin.ErrNotSupported, file)
+		return fmt.Errorf("%w: %s is missing, is not a YAML file, or resolves outside the project directory", plugin.ErrNotSupported, file)
+	case composeExitSystem:
+		return fmt.Errorf("%w: %s resolves into a system directory of the host", plugin.ErrForbidden, file)
 	case composeExitConflict:
 		return fmt.Errorf("%w: %s changed on the host since it was loaded", plugin.ErrConflict, file)
 	case composeExitInvalid:

@@ -272,6 +272,8 @@ export interface CodeEditorConfig {
   saveDismiss?: SaveDismiss;
   saveLabel?: string;
   reviewBeforeSave?: boolean;
+  warningsField?: string;
+  reviewNote?: string;
 }
 
 export interface StreamControl {

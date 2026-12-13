@@ -282,6 +282,8 @@ func PanelConfigSchemas() PanelConfigSchemaMap {
 				prop("saveDismiss", enum("close")),
 				prop("saveLabel", stringProp()),
 				prop("reviewBeforeSave", boolProp()),
+				prop("warningsField", stringProp()),
+				prop("reviewNote", stringProp()),
 			),
 		},
 		PanelDiff: {

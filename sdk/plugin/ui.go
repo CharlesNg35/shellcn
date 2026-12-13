@@ -760,6 +760,11 @@ type CodeEditorConfig struct {
 	// dry-run check and diff when DryRunKey is set), and the review's own
 	// button saves, so nothing is applied unseen.
 	ReviewBeforeSave bool `json:"reviewBeforeSave,omitempty"`
+	// WarningsField is the dry-run response key listing warnings (strings)
+	// the review shows above the diff, such as unset variables.
+	WarningsField string `json:"warningsField,omitempty"`
+	// ReviewNote is a sentence the review shows about what saving does.
+	ReviewNote string `json:"reviewNote,omitempty"`
 }
 
 // SaveToast is optional success feedback for a save/apply. Detail may interpolate
