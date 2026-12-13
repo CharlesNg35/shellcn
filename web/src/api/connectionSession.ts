@@ -31,6 +31,8 @@ export interface ConnectionSession {
   lastSeen?: string;
   lastHealthCheck?: string;
   idleExpiresIn?: number;
+  // Routes the session refuses outright (a read-only connection's writes).
+  blockedRoutes?: Record<string, string>;
 }
 
 export function keepaliveConnectionSession(

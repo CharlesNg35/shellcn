@@ -180,6 +180,7 @@ export interface FileBrowserRoutes {
   copy?: string;
   chmod?: string;
   archive?: string;
+  search?: string;
 }
 
 export interface FileUploadConfig {
@@ -356,6 +357,10 @@ export interface KVPanelConfig {
   membersRouteId?: string;
   memberWriteRouteId?: string;
   memberDeleteRouteId?: string;
+  expireRouteId?: string;
+  renameRouteId?: string;
+  copyRouteId?: string;
+  originalKey?: string;
 }
 
 export interface HTTPClientConfig {
@@ -736,6 +741,15 @@ export interface FileEntry {
   modTime?: string;
   mode?: string;
   symlink?: string;
+  owner?: string;
+  group?: string;
+}
+
+export interface FileSearchResult {
+  items: FileEntry[];
+  truncated?: boolean;
+  reason?: "results" | "folders" | "depth" | "time";
+  scanned: number;
 }
 
 export interface FileContent {
