@@ -167,6 +167,9 @@ export function confirmMessage(
     if (text) return text;
   }
   if (action.input && !action.confirmText) return "";
-  const name = target ? targetLabel(action, target, ctx) : "";
+  const name =
+    (target ? targetLabel(action, target, ctx) : "") ||
+    ctx.connection?.name ||
+    "";
   return name ? `Run "${action.label}" on ${name}?` : `Run "${action.label}"?`;
 }

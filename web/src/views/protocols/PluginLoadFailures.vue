@@ -13,7 +13,7 @@ defineProps<{ failures: PluginLoadFailure[] }>();
   >
     <li v-for="failure in failures" :key="failure.file">
       <AppAlert tone="warning" :title="`${failure.file} was not loaded`">
-        {{ failure.error }}
+        <p class="first-letter:uppercase">{{ failure.error }}</p>
       </AppAlert>
     </li>
   </ul>

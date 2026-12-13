@@ -179,7 +179,7 @@ describe("confirm templates beyond the row", () => {
     const action = { ...flush, confirmPhrase: "${connection.name}" };
     expect(
       confirmPhrase(action, [], {
-        connection: { id: "c1", name: "prod-cache", protocol: "memcached" },
+        connection: { id: "c1", name: "prod-cache", protocol: "acme" },
       }),
     ).toBe("prod-cache");
   });
@@ -194,6 +194,17 @@ describe("confirm templates beyond the row", () => {
     expect(confirmPhrase(action, [], ctx)).toBe('up{job="api"}');
     expect(confirmMessage(action, [], ctx)).toBe(
       'Delete every series matching up{job="api"}?',
+    );
+  });
+
+  it("names the connection when a templated text cannot resolve", () => {
+    const action: Action = {
+      ...flush,
+      confirmText: "Delete ${input.ids} from ${connection.name}?",
+    };
+    const connection = { id: "c1", name: "prod-cache", protocol: "acme" };
+    expect(confirmMessage(action, [], { input: {}, connection })).toBe(
+      'Run "Flush all" on prod-cache?',
     );
   });
 
