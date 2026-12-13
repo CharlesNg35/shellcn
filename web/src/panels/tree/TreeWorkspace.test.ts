@@ -111,6 +111,8 @@ describe("TreeWorkspace", () => {
       "button[title='public.github_app_installation_repositories - production / analytics ']",
     );
     expect(tab.classes()).toContain("max-w-60");
+    // Named by its visible title and subtitle, so the name always contains them.
+    expect(tab.attributes("aria-label")).toBeUndefined();
     expect(tab.classes()).toContain("overflow-hidden");
     expect(tab.get("span").classes()).toContain("min-w-0");
   });

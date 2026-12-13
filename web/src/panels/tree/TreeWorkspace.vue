@@ -539,7 +539,6 @@ onBeforeUnmount(() => {
             <button
               type="button"
               :title="workbenchTabTitle(v)"
-              :aria-label="workbenchTabTitle(v)"
               :data-active-tab="v.id === view.activeViewId ? 'true' : undefined"
               :data-preview-tab="v.preview ? 'true' : undefined"
               class="flex max-w-60 min-w-0 flex-1 items-center gap-1.5 overflow-hidden px-2 py-1 text-left focus-visible:ring-2 focus-visible:ring-primary-500/35 focus-visible:outline-none focus-visible:ring-inset"

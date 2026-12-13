@@ -180,3 +180,18 @@ describe("AppIcon", () => {
     expect(w.find("svg").classes()).toContain("animate-spin");
   });
 });
+
+describe("AppIcon labels", () => {
+  it("exposes a labelled icon as an image so the label is allowed", () => {
+    const w = mount(AppIcon, {
+      props: { icon: { type: "lucide", value: "pin" } },
+      attrs: { "aria-label": "Pinned" },
+    });
+    expect(w.attributes("role")).toBe("img");
+    expect(w.attributes("aria-label")).toBe("Pinned");
+    const plain = mount(AppIcon, {
+      props: { icon: { type: "lucide", value: "pin" } },
+    });
+    expect(plain.attributes("role")).toBeUndefined();
+  });
+});

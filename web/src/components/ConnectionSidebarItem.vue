@@ -139,10 +139,11 @@ function shareTitle(c: ConnectionSummary): string {
         type="button"
         class="flex min-w-0 flex-1 flex-col overflow-hidden text-left"
         :title="connection.name"
-        :aria-label="`Open ${connection.name}`"
         :aria-describedby="statusId"
         @click="emit('open', connection)"
       >
+        <!-- The name comes from the visible text, so it always contains it. -->
+        <span class="sr-only">Open </span>
         <span
           class="block max-w-full truncate text-surface-800 dark:text-surface-100"
           :title="connection.name"
@@ -150,7 +151,12 @@ function shareTitle(c: ConnectionSummary): string {
           {{ connection.name }}
         </span>
         <span
-          class="block max-w-full truncate text-xs text-muted-color"
+          class="block max-w-full truncate text-xs"
+          :class="
+            active
+              ? 'text-primary-700 dark:text-primary-300'
+              : 'text-muted-color'
+          "
           :title="connection.protocol"
         >
           {{ connection.protocol }}

@@ -194,7 +194,7 @@ function tip(label: string, command?: TerminalCommand) {
           type="button"
           text
           severity="secondary"
-          aria-label="Reset zoom"
+          :aria-label="`Reset zoom from ${fontSize}px`"
           :label="`${fontSize}px`"
           :pt="{
             root: 'flex h-7 min-w-10 items-center justify-center rounded px-1 transition-colors hover:bg-surface-100 dark:hover:bg-surface-800',

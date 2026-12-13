@@ -539,7 +539,7 @@ onMounted(loadBadges);
         <span class="flex-1 truncate">{{ node.label }}</span>
         <span
           v-if="badges[node.key] !== undefined"
-          class="rounded-full bg-surface-200 px-1.5 text-xs text-muted-color dark:bg-surface-700"
+          class="rounded-full bg-surface-200 px-1.5 text-xs text-surface-600 dark:bg-surface-700 dark:text-surface-300"
           >{{ badges[node.key] }}</span
         >
       </span>

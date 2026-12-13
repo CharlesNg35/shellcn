@@ -11,6 +11,15 @@ import Select from "primevue/select";
 import Password from "primevue/password";
 import { opsUsageCaption, opsUsageRow, primeVuePassthrough } from "./preset";
 
+const treeToggle = (o: object = {}) =>
+  String(
+    (
+      primeVuePassthrough.tree.nodeToggleButton as (o: object) => {
+        class: string;
+      }
+    )(o).class,
+  );
+
 describe("primeVuePassthrough", () => {
   it("styles checked toggles using the state emitted on the slider", () => {
     const wrapper = mount(ToggleSwitch, { props: { modelValue: true } });
@@ -108,8 +117,8 @@ describe("primeVuePassthrough", () => {
     expect(primeVuePassthrough.tree.nodeContent).toContain("gap-1.5");
     expect(primeVuePassthrough.tree.nodeContent).toContain("px-2");
     expect(primeVuePassthrough.tree.nodeContent).toContain("py-1.5");
-    expect(primeVuePassthrough.tree.nodeToggleButton).toContain("h-5");
-    expect(primeVuePassthrough.tree.nodeToggleButton).toContain("w-5");
+    expect(treeToggle()).toContain("h-5");
+    expect(treeToggle()).toContain("w-5");
     expect(primeVuePassthrough.tree.nodeChildren).toBe("pl-3");
     expect(primeVuePassthrough.tree.nodeChildren).not.toContain("ml-4");
     expect(primeVuePassthrough.tree.nodeChildren).not.toContain("border-l");
@@ -117,9 +126,7 @@ describe("primeVuePassthrough", () => {
   });
 
   it("keeps tree leaf toggles hidden without adding fallback icon spacing", () => {
-    expect(primeVuePassthrough.tree.nodeToggleButton).toContain(
-      "data-[p-leaf=true]:invisible",
-    );
+    expect(treeToggle()).toContain("data-[p-leaf=true]:invisible");
     expect(primeVuePassthrough.tree).not.toHaveProperty("nodeIcon");
 
     const wrapper = mount(Tree, {
@@ -137,6 +144,8 @@ describe("primeVuePassthrough", () => {
     const toggles = wrapper.findAll('[data-pc-section="nodetogglebutton"]');
     expect(toggles[0].attributes("data-p-leaf")).toBe("false");
     expect(toggles[1].attributes("data-p-leaf")).toBe("true");
+    expect(toggles[0].attributes("aria-label")).toBe("Expand Branch");
+    expect(toggles[1].attributes("aria-hidden")).toBe("true");
 
     const fallbackIcon = wrapper.get('[data-pc-section="nodeicon"]');
     expect(fallbackIcon.classes()).toEqual([]);

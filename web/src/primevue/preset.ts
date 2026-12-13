@@ -604,8 +604,22 @@ export const primeVuePassthrough = {
     node: "",
     nodeContent:
       "mx-1 my-px flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1.5 transition-colors hover:bg-surface-100 data-[p-selected=true]:bg-primary-50 data-[p-selected=true]:text-primary-700 dark:hover:bg-surface-800 dark:data-[p-selected=true]:bg-primary-500/10 dark:data-[p-selected=true]:text-primary-200",
-    nodeToggleButton:
-      "flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted-color transition-colors hover:bg-surface-200 hover:text-surface-700 data-[p-leaf=true]:invisible dark:hover:bg-surface-700 dark:hover:text-surface-100",
+    // The toggle is out of the tab order (the treeitem owns aria-expanded), but
+    // a pointer target still needs a name.
+    nodeToggleButton: (o: {
+      context?: {
+        expanded?: boolean;
+        leaf?: boolean;
+        node?: { label?: string };
+      };
+    }) => ({
+      class:
+        "flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted-color transition-colors hover:bg-surface-200 hover:text-surface-700 data-[p-leaf=true]:invisible dark:hover:bg-surface-700 dark:hover:text-surface-100",
+      "aria-label": o.context?.leaf
+        ? undefined
+        : `${o.context?.expanded ? "Collapse" : "Expand"} ${o.context?.node?.label ?? ""}`.trim(),
+      "aria-hidden": o.context?.leaf ? "true" : undefined,
+    }),
     nodeLabel: "flex-1 truncate text-surface-700 dark:text-surface-200",
     nodeChildren: "pl-3",
   },
