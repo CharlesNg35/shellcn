@@ -152,4 +152,24 @@ describe("CommandPalette", () => {
     await type("zzzz-nothing");
     expect(document.body.textContent).toContain("Nothing matches");
   });
+
+  it("returns focus to what opened it when dismissed", async () => {
+    const opener = document.createElement("button");
+    document.body.appendChild(opener);
+    opener.focus();
+    const r = router();
+    await r.push("/");
+    const wrapper = mount(CommandPalette, {
+      props: { visible: false, hooks },
+      global: { plugins: [r] },
+      attachTo: document.body,
+    });
+    await wrapper.setProps({ visible: true });
+    await flushPromises();
+    expect(document.activeElement).not.toBe(opener);
+    await wrapper.setProps({ visible: false });
+    wrapper.findComponent({ name: "Dialog" }).vm.$emit("after-hide");
+    await flushPromises();
+    expect(document.activeElement).toBe(opener);
+  });
 });

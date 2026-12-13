@@ -48,8 +48,15 @@ watch(flat, (next) => {
   }
 });
 
+// Dismissing the palette hands focus back to what opened it; running an
+// item leaves focus to whatever that item opens.
+let opener: HTMLElement | null = null;
+
 watch(visible, async (open) => {
   if (!open) return;
+  const active = document.activeElement;
+  opener =
+    active instanceof HTMLElement && active !== document.body ? active : null;
   query.value = "";
   highlighted.value = null;
   reset();
@@ -99,6 +106,7 @@ const activeDescendant = computed(() => {
 async function run(id: string | null): Promise<void> {
   const item = id ? byId.value.get(id) : undefined;
   if (!item) return;
+  opener = null;
   visible.value = false;
   await nextTick();
   await item.run();
@@ -133,6 +141,11 @@ function onChange(event: { value: string | null }): void {
   void run(event.value ?? highlighted.value);
 }
 
+function restoreFocus(): void {
+  if (opener?.isConnected) opener.focus();
+  opener = null;
+}
+
 function focusInput(): void {
   const el = (input.value as unknown as { $el?: HTMLElement } | null)?.$el;
   el?.focus();
@@ -152,6 +165,7 @@ function focusInput(): void {
     }"
     aria-label="Command palette"
     @show="focusInput"
+    @after-hide="restoreFocus"
   >
     <div class="flex flex-col" data-test="command-palette">
       <div
