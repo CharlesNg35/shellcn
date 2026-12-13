@@ -93,6 +93,7 @@ func (s *Server) routes() {
 	h("GET /nodes/{node}/{kind}/{vmid}/config", s.guestConfig)
 	h("GET /nodes/{node}/{kind}/{vmid}/snapshot", s.guestSnapshots)
 	h("GET /nodes/{node}/{kind}/{vmid}/rrddata", s.guestRRD)
+	s.termRoutes(h)
 }
 
 func (s *Server) clusterResources(w http.ResponseWriter, r *http.Request) {

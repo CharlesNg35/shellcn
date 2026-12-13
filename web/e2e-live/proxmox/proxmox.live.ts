@@ -1,7 +1,12 @@
 import type { APIRequestContext, Page } from "@playwright/test";
 import { live } from "../env";
-import { snapAtWidths, snapOverlay } from "../snap";
+import { snap, snapAtWidths, snapOverlay } from "../snap";
 import { expandTree, expect, grid, main, openTreeItem, test } from "../smoke";
+import {
+  expectShellPrints,
+  typeInTerminal,
+  waitConnected,
+} from "../terminal-helpers";
 
 const WIDTHS = [1440, 1024] as const;
 
@@ -232,5 +237,21 @@ test.describe("proxmox (fake PVE API)", () => {
     await snapDialogAtWidths(page, "node-power-confirm");
     await dialog.getByRole("button", { name: "Cancel" }).click();
     await expect(dialog).toBeHidden();
+  });
+
+  test("the node Shell tab runs commands over termproxy", async ({
+    page,
+    connectLive,
+  }) => {
+    await connectLive("proxmox");
+    await openTreeItem(page, "Nodes");
+    await expect(row(page, "pve")).toBeVisible({ timeout: 20_000 });
+    await row(page, "pve").click();
+    await tab(page, "Shell");
+    await waitConnected(page);
+
+    await typeInTerminal(page, "pveversion");
+    await expectShellPrints(page, "pve-manager/8.1.0/fake");
+    await snap(page, "node-shell");
   });
 });
