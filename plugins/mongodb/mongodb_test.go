@@ -163,6 +163,21 @@ func TestInferColumnsUnionsFieldsInOrder(t *testing.T) {
 	}
 }
 
+func TestInferColumnsLeavesMixedTypesUntyped(t *testing.T) {
+	cols := inferColumns([]bson.D{
+		{{Key: "_id", Value: "a"}, {Key: "value", Value: int32(1)}, {Key: "n", Value: nil}},
+		{{Key: "_id", Value: "b"}, {Key: "value", Value: "two"}, {Key: "n", Value: int64(2)}},
+		{{Key: "_id", Value: "c"}, {Key: "value", Value: int32(3)}, {Key: "n", Value: int32(3)}},
+	})
+	types := map[string]any{}
+	for _, c := range cols {
+		types[c["name"].(string)] = c["columnType"]
+	}
+	if types["value"] != plugin.ColumnType("") || types["n"] != plugin.ColumnNumber {
+		t.Fatalf("types = %v", types)
+	}
+}
+
 func TestIndexCreateKeysIsMapOfDirectionSelect(t *testing.T) {
 	var schema *plugin.Schema
 	for _, r := range New().Routes() {

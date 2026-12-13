@@ -40,21 +40,33 @@ func documentColumns(rc *plugin.RequestContext) (any, error) {
 func inferColumns(docs []bson.D) []plugin.TableRow {
 	order := []string{"_id"}
 	types := map[string]plugin.ColumnType{"_id": plugin.ColumnText}
+	// A field whose documents disagree on its type stays untyped, so mixed
+	// values are neither right-aligned as numbers nor formatted as dates.
+	mixed := map[string]bool{}
 	for _, doc := range docs {
 		for _, e := range doc {
 			t, seen := types[e.Key]
-			if !seen {
+			next := bsonColumnType(e.Value)
+			switch {
+			case !seen:
 				order = append(order, e.Key)
-			}
-			if t == "" || !seen {
-				types[e.Key] = bsonColumnType(e.Value)
+				types[e.Key] = next
+			case next == "" || e.Key == "_id":
+			case t == "":
+				types[e.Key] = next
+			case t != next:
+				mixed[e.Key] = true
 			}
 		}
 	}
 	out := make([]plugin.TableRow, 0, len(order))
 	for _, key := range order {
+		t := types[key]
+		if mixed[key] {
+			t = ""
+		}
 		out = append(out, plugin.TableRow{
-			"name": key, "columnType": types[key], "sortable": true, "filterable": true,
+			"name": key, "columnType": t, "sortable": true, "filterable": true,
 		})
 	}
 	return out
