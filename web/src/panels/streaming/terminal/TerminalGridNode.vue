@@ -19,6 +19,8 @@ const props = defineProps<{
   splitSizes: Record<string, number[]>;
   paneTitles: Record<string, string>;
   registerHost: (paneId: string, el: HTMLElement | null) => void;
+  // A leaf at the root is the only pane on screen, so it needs no focus ring.
+  nested?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -160,6 +162,7 @@ const dropClass: Record<DropSide, string> = {
         :split-sizes="splitSizes"
         :pane-titles="paneTitles"
         :register-host="registerHost"
+        nested
         @focus="emit('focus', $event)"
         @resize="(splitId, sizes) => emit('resize', splitId, sizes)"
         @move="(paneId, targetId, side) => emit('move', paneId, targetId, side)"
@@ -178,9 +181,11 @@ const dropClass: Record<DropSide, string> = {
     }`"
     class="relative h-full min-h-0 min-w-0 overflow-hidden bg-surface-0 after:pointer-events-none after:absolute after:inset-0 after:z-30 after:content-[''] dark:bg-surface-950"
     :class="
-      node.id === activePaneId
-        ? 'after:ring-2 after:ring-primary-500 after:ring-inset dark:after:ring-primary-400'
-        : 'after:ring-1 after:ring-surface-200 after:ring-inset dark:after:ring-surface-800'
+      !nested
+        ? ''
+        : node.id === activePaneId
+          ? 'after:ring-2 after:ring-primary-500 after:ring-inset dark:after:ring-primary-400'
+          : 'after:ring-1 after:ring-surface-200 after:ring-inset dark:after:ring-surface-800'
     "
     @focusin="emit('focus', node.id)"
     @pointerdown="emit('focus', node.id)"

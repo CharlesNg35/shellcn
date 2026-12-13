@@ -8,6 +8,11 @@ import InputText from "primevue/inputtext";
 import Listbox from "primevue/listbox";
 import Skeleton from "primevue/skeleton";
 import AppIcon from "@/components/AppIcon.vue";
+import {
+  searchFieldClass,
+  searchIconLeftClass,
+  searchInputClass,
+} from "@/primevue/preset";
 import AppAlert from "@/components/AppAlert.vue";
 import { useSnippets, type Snippet } from "./useSnippets";
 import type { TerminalSnippetsConfig } from "@/types/projection";
@@ -114,14 +119,14 @@ const runKeys = computed(() => (props.mac ? "⌘↵" : "Ctrl+↵"));
       <p class="text-xs text-surface-500 dark:text-surface-400">
         Into {{ target }}.
       </p>
-      <IconField>
-        <InputIcon>
+      <IconField :class="searchFieldClass">
+        <InputIcon :class="searchIconLeftClass">
           <AppIcon :icon="{ type: 'lucide', value: 'search' }" :size="14" />
         </InputIcon>
         <InputText
           ref="filterInput"
           v-model="query"
-          class="w-full"
+          :class="searchInputClass"
           placeholder="Filter snippets"
           aria-label="Filter snippets"
           :aria-controls="'snippet-palette-list'"
