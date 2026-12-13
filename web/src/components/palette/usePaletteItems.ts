@@ -24,6 +24,8 @@ import type {
   PluginProjection,
   TreeNode,
 } from "@/types/projection";
+import { shortcutKeys } from "@/composables/keymap";
+import { isActionEnabled, isActionShown } from "@/panels/shared/actionRules";
 import { PaletteGroup, type PaletteItem } from "./paletteSearch";
 
 const RESOURCE_PAGE = 100;
@@ -216,18 +218,22 @@ export function usePaletteItems(open: Ref<boolean>, hooks: PaletteHooks) {
     const proj = projection.value;
     if (!id || !proj || !connected.value) return [];
     const byId = new Map((proj.actions ?? []).map((a) => [a.id, a]));
-    return (proj.headerActions ?? [])
-      .map((aid) => byId.get(aid))
-      .filter((a): a is Action => Boolean(a))
-      .map((a) => ({
-        id: `action:${a.id}`,
-        group: PaletteGroup.Actions,
-        label: a.label,
-        detail: active.value?.name,
-        icon: a.icon,
-        keywords: a.risk,
-        run: () => actionRunner.request(id, a),
-      }));
+    return (
+      (proj.headerActions ?? [])
+        .map((aid) => byId.get(aid))
+        .filter((a): a is Action => Boolean(a))
+        // The same rule the header bar applies to its single, record-less target.
+        .filter((a) => isActionShown(a, 1, []) && isActionEnabled(a, []))
+        .map((a) => ({
+          id: `action:${a.id}`,
+          group: PaletteGroup.Actions,
+          label: a.label,
+          detail: active.value?.name,
+          icon: a.icon,
+          keywords: a.risk,
+          run: () => actionRunner.request(id, a),
+        }))
+    );
   });
 
   const commandItems = computed<PaletteItem[]>(() => {
@@ -340,7 +346,7 @@ export function usePaletteItems(open: Ref<boolean>, hooks: PaletteHooks) {
         group: PaletteGroup.Commands,
         label: "Toggle sidebar",
         icon: lucide("panel-left"),
-        shortcut: "Ctrl B",
+        shortcut: shortcutKeys().sidebar,
         run: hooks.toggleSidebar,
       },
       {
