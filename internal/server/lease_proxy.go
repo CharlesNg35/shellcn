@@ -106,7 +106,7 @@ func (s *Server) proxyToLeaseHolder(w http.ResponseWriter, r *http.Request, targ
 			pr.Out.Header.Set(leaseProxyHeader, s.deps.Instance.ID)
 		},
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
-			writeError(w, s.deps.Logger, fmt.Errorf("%w: lease holder proxy failed: %v", plugin.ErrUnavailable, err))
+			writeError(w, s.deps.Logger, fmt.Errorf("%w: lease holder proxy failed: %w", plugin.ErrUnavailable, err))
 		},
 	}
 	proxy.ServeHTTP(w, r)

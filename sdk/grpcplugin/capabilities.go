@@ -52,7 +52,7 @@ func (s *server) ProbeConfig(ctx context.Context, req *pluginv1.ProbeConfigReque
 	if id := req.GetHostBrokerId(); id != 0 && s.broker != nil {
 		cc, err := s.broker.Dial(id)
 		if err != nil {
-			return nil, StatusFromError(fmt.Errorf("%w: %v", plugin.ErrUnavailable, err))
+			return nil, StatusFromError(fmt.Errorf("%w: %w", plugin.ErrUnavailable, err))
 		}
 		defer func() { _ = cc.Close() }()
 		probe.Net = newBrokerTransport(s.broker, pluginv1.NewHostClient(cc))

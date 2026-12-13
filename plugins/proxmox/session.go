@@ -161,7 +161,7 @@ func loginTicket(ctx context.Context, httpc *http.Client, baseURL, username, pas
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	resp, err := httpc.Do(req)
 	if err != nil {
-		return "", "", fmt.Errorf("%w: proxmox login: %v", plugin.ErrUnavailable, err)
+		return "", "", fmt.Errorf("%w: proxmox login: %w", plugin.ErrUnavailable, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode == http.StatusUnauthorized {
@@ -177,7 +177,7 @@ func loginTicket(ctx context.Context, httpc *http.Client, baseURL, username, pas
 		} `json:"data"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
-		return "", "", fmt.Errorf("%w: decode login response: %v", plugin.ErrUnavailable, err)
+		return "", "", fmt.Errorf("%w: decode login response: %w", plugin.ErrUnavailable, err)
 	}
 	if out.Data.Ticket == "" {
 		return "", "", fmt.Errorf("%w: proxmox login returned no ticket", plugin.ErrUnauthorized)

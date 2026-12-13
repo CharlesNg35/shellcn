@@ -150,7 +150,7 @@ func Connect(ctx context.Context, cfg plugin.ConnectConfig, opts Options) (plugi
 		}
 		conn, err := ftplib.Dial(addr, append(ftpOpts, extra...)...)
 		if err != nil {
-			return nil, fmt.Errorf("%w: dial ftp target: %v", plugin.ErrUnavailable, err)
+			return nil, fmt.Errorf("%w: dial ftp target: %w", plugin.ErrUnavailable, err)
 		}
 		if err := conn.Login(opts.Username, opts.Password); err != nil {
 			_ = conn.Quit()

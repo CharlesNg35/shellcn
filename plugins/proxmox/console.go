@@ -42,7 +42,7 @@ func (s *Session) openVMConsole(ctx context.Context, node, vmid string) (plugin.
 	if err != nil {
 		cancel()
 		_ = conn.Close()
-		return nil, fmt.Errorf("%w: vnc handshake: %v", plugin.ErrUnavailable, err)
+		return nil, fmt.Errorf("%w: vnc handshake: %w", plugin.ErrUnavailable, err)
 	}
 	return &desktopChannel{conn: conn, serverInit: serverInit, cancel: cancel}, nil
 }
@@ -84,7 +84,7 @@ func (s *Session) openTerminal(ctx context.Context, params map[string]string) (p
 	tc := &termChannel{c: c, ctx: connCtx, cancel: cancel}
 	if err := tc.authenticate(term.User, term.Ticket); err != nil {
 		_ = tc.Close()
-		return nil, fmt.Errorf("%w: termproxy auth: %v", plugin.ErrUnavailable, err)
+		return nil, fmt.Errorf("%w: termproxy auth: %w", plugin.ErrUnavailable, err)
 	}
 	go tc.keepAlive()
 	return tc, nil
@@ -102,7 +102,7 @@ func (s *Session) dialWS(ctx context.Context, path string) (*websocket.Conn, err
 		_ = resp.Body.Close()
 	}
 	if err != nil {
-		return nil, fmt.Errorf("%w: dial proxmox console: %v", plugin.ErrUnavailable, err)
+		return nil, fmt.Errorf("%w: dial proxmox console: %w", plugin.ErrUnavailable, err)
 	}
 	c.SetReadLimit(-1) // RFB framebuffer updates routinely exceed the 32 KiB default.
 	return c, nil
