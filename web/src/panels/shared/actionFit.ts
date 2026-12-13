@@ -52,10 +52,14 @@ export function useActionFit(
 
   onMounted(measure);
   useResizeObserver(root, measure);
-  watch(keys, () => {
-    room.value = Number.POSITIVE_INFINITY;
-    void nextTick(measure);
-  });
+  // Keyed by content: the host recomputes the array on every record change.
+  watch(
+    () => keys.value.join("\n"),
+    () => {
+      room.value = Number.POSITIVE_INFINITY;
+      void nextTick(measure);
+    },
+  );
 
   const known = computed(() =>
     keys.value.every((key) => widths.value.has(key)),
