@@ -225,10 +225,14 @@ test("redis: a 10k-key database pages, filters and sizes its big keys", async ({
   );
   const started = Date.now();
   await openDb(page, bigDb);
-  await expect(main(page).getByText(/Showing 200 keys/)).toBeVisible({
-    timeout: 20_000,
-  });
+  // SCAN's COUNT is a hint: a page holds whole batches, so it can run a few
+  // keys past the 200 asked for, depending on the hash table's layout.
+  const shown = main(page).getByText(/Showing \d+ keys \(\+more\)/);
+  await expect(shown).toBeVisible({ timeout: 20_000 });
   const firstPage = Date.now() - started;
+  const count = Number((await shown.textContent())?.match(/\d+/)?.[0]);
+  expect(count).toBeGreaterThanOrEqual(200);
+  expect(count).toBeLessThan(1000);
   const stop = await startPerf(page);
   await main(page)
     .getByRole("textbox", { name: "Filter keys" })
