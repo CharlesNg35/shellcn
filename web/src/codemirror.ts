@@ -227,30 +227,30 @@ function buildHighlight(c: HighlightPalette): Extension {
 // (active line, selection, bracket and search matches); codemirror.test.ts
 // checks each combination.
 export const lightTokens: HighlightPalette = {
-  keyword: "#93218f",
-  func: "#2153be",
-  property: "#a02c26",
-  string: "#2b632c",
-  number: "#7a5200",
-  type: "#6b4800",
-  operator: "#005d78",
-  comment: "#565a62",
+  keyword: "#841e81",
+  func: "#1c47a3",
+  property: "#902822",
+  string: "#265727",
+  number: "#694700",
+  type: "#5f4300",
+  operator: "#00546c",
+  comment: "#4a4d54",
   variable: "#383a42",
-  invalid: "#a02c26",
+  invalid: "#902822",
 };
 const lightHighlight = buildHighlight(lightTokens);
 
 export const darkTokens: HighlightPalette = {
-  keyword: "#dcabea",
+  keyword: "#ddadea",
   func: "#8cc6f5",
-  property: "#f0a5ab",
+  property: "#f1acb2",
   string: "#a6cf8a",
   number: "#e5bb98",
   type: "#e5c07b",
   operator: "#84cfd8",
-  comment: "#b2bac6",
+  comment: "#b7bec9",
   variable: "#c3c9d3",
-  invalid: "#f0a5ab",
+  invalid: "#f1acb2",
 };
 const darkHighlight = buildHighlight(darkTokens);
 
@@ -317,15 +317,24 @@ const marksField = StateField.define<DecorationSet>({
   provide: (field) => EditorView.decorations.from(field),
 });
 
+// Faint on purpose: they stack under syntax colours with the active line,
+// selection and search marks (the wavy underline carries the error).
+export const markLayers = {
+  errorMark: "rgba(239, 68, 68, 0.1)",
+  errorLine: "rgba(239, 68, 68, 0.07)",
+  executedMark: "rgba(59, 130, 246, 0.08)",
+  executedLine: "rgba(59, 130, 246, 0.05)",
+};
+
 const marksTheme = EditorView.baseTheme({
   ".cm-shellcn-error-mark": {
     textDecoration: "underline wavy #ef4444",
     textDecorationSkipInk: "none",
-    backgroundColor: "rgba(239, 68, 68, 0.14)",
+    backgroundColor: markLayers.errorMark,
   },
-  ".cm-shellcn-error-line": { backgroundColor: "rgba(239, 68, 68, 0.12)" },
-  ".cm-shellcn-executed-mark": { backgroundColor: "rgba(59, 130, 246, 0.12)" },
-  ".cm-shellcn-executed-line": { backgroundColor: "rgba(59, 130, 246, 0.08)" },
+  ".cm-shellcn-error-line": { backgroundColor: markLayers.errorLine },
+  ".cm-shellcn-executed-mark": { backgroundColor: markLayers.executedMark },
+  ".cm-shellcn-executed-line": { backgroundColor: markLayers.executedLine },
 });
 
 export interface EditorPalette {
