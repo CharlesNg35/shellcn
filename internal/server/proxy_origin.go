@@ -135,8 +135,10 @@ func (s *Server) requireProxySession(next http.Handler) http.Handler {
 // proxyGrantFromCookies picks connID's proxy grant among every proxy cookie.
 // A proxied app on a shared proxy origin can plant its own user's cookie with
 // a narrower path, so grants for different users are refused rather than
-// guessed between, and a grant must belong to the app session's user when the
-// browser also sends one (port mode shares cookies across ports).
+// guessed between. When the browser also sends app session cookies (port mode
+// shares cookies across ports) the grant must come from one of them, and
+// cookies that disagree on the user refuse the request: a page can plant a
+// second app session next to the victim's to make the binding ambiguous.
 func (s *Server) proxyGrantFromCookies(r *http.Request, connID string) (auth.ProxyGrant, bool) {
 	var found auth.ProxyGrant
 	ok := false
@@ -158,10 +160,35 @@ func (s *Server) proxyGrantFromCookies(r *http.Request, connID string) (auth.Pro
 	if !ok {
 		return auth.ProxyGrant{}, false
 	}
-	if app, signedIn := s.sessionFromCookies(r); signedIn && app.UserID != found.UserID {
+	if !s.grantMatchesAppSessions(r, found) {
 		return auth.ProxyGrant{}, false
 	}
 	return found, true
+}
+
+// grantMatchesAppSessions reports whether g may be used beside the app session
+// cookies r carries: trivially when there are none (separate proxy origin),
+// otherwise only when every valid one belongs to g's user and one of them is
+// the session that minted g.
+func (s *Server) grantMatchesAppSessions(r *http.Request, g auth.ProxyGrant) bool {
+	present, minted := false, false
+	for _, c := range r.Cookies() {
+		if c.Name != auth.SessionCookieNameFor(true) && c.Name != auth.SessionCookieNameFor(false) {
+			continue
+		}
+		present = true
+		sess, valid := s.deps.SessionMgr.Get(c.Value)
+		if !valid {
+			continue
+		}
+		if sess.UserID != g.UserID {
+			return false
+		}
+		if auth.SessionDigest(sess.ID) == g.SessionDigest {
+			minted = true
+		}
+	}
+	return !present || minted
 }
 
 // proxyGrantUser re-checks the app session behind a proxy credential, so a

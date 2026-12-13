@@ -316,4 +316,18 @@ func TestProxyCookieFixationIsRefused(t *testing.T) {
 	if got := get(app, planted); got != http.StatusUnauthorized {
 		t.Errorf("another user's proxy cookie beside the app session: want 401, got %d", got)
 	}
+	plantedApp := &http.Cookie{Name: auth.SessionCookieName, Value: h.sessions["op2"].ID}
+	if got := get(app, plantedApp, planted); got != http.StatusUnauthorized {
+		t.Errorf("planted app session and proxy grant beside the victim's session: want 401, got %d", got)
+	}
+	if got := get(plantedApp, app, mine); got != http.StatusUnauthorized {
+		t.Errorf("own grant while a second user's app session is planted: want 401, got %d", got)
+	}
+	if got := get(&http.Cookie{Name: auth.SessionCookieName, Value: "not-a-session"}, mine); got != http.StatusUnauthorized {
+		t.Errorf("an app session cookie that resolves to no session: want 401, got %d", got)
+	}
+	newer := h.sessionMgr.Create("op")
+	if got := get(&http.Cookie{Name: auth.SessionCookieName, Value: newer.ID}, mine); got != http.StatusUnauthorized {
+		t.Errorf("a grant minted by another session of the same user: want 401, got %d", got)
+	}
 }
