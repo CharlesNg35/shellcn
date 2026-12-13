@@ -2050,7 +2050,7 @@ onUnmounted(() => {
 
     <p
       v-if="note"
-      class="flex items-center gap-1.5 border-b border-surface-200 px-4 py-1.5 text-xs text-surface-500 dark:border-surface-800 dark:text-surface-400"
+      class="flex items-center gap-1.5 border-b border-surface-200 px-4 py-1.5 text-xs text-muted-color dark:border-surface-800"
       data-test="table-note"
     >
       <AppIcon
