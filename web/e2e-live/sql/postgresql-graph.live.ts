@@ -127,3 +127,63 @@ test("postgresql ER diagram: keyboard selects nodes", async ({
     main(page).getByRole("region", { name: "Node details" }),
   ).toContainText("public.customers");
 });
+
+test("postgresql ER diagram: one tab stop, arrow navigation, zoom keys and a focus ring", async ({
+  page,
+  connectLive,
+}, testInfo) => {
+  await connectLive("postgresql");
+  await openRelationships(page, "shop");
+  const stops = main(page).locator('.vue-flow__node[tabindex="0"]');
+  await expect(stops).toHaveCount(1);
+  const scale = () =>
+    main(page)
+      .locator(".vue-flow__viewport")
+      .evaluate((v) => new DOMMatrix(getComputedStyle(v).transform).a);
+  const focusedId = () =>
+    page.evaluate(() => document.activeElement?.getAttribute("data-id"));
+
+  await page.keyboard.press("Shift");
+  await stops.focus();
+  const first = await focusedId();
+  expect(first).toBeTruthy();
+  await expect(main(page).locator(".vue-flow__node:focus-visible")).toHaveCSS(
+    "outline-style",
+    "solid",
+  );
+
+  for (const key of ["ArrowRight", "ArrowDown", "ArrowLeft"]) {
+    const before = await focusedId();
+    await page.keyboard.press(key);
+    await expect.poll(focusedId).not.toBe(before);
+  }
+  const current = await focusedId();
+  await expect(stops).toHaveCount(1);
+  await expect(stops).toHaveAttribute("data-id", current!);
+
+  await page.keyboard.press("Enter");
+  await expect(
+    main(page).getByRole("region", { name: "Node details" }),
+  ).toContainText(current!);
+
+  for (const theme of ["light", "dark"]) {
+    await page.evaluate(
+      (dark) => document.documentElement.classList.toggle("dark", dark),
+      theme === "dark",
+    );
+    await main(page).locator(`.vue-flow__node[data-id="${current}"]`).focus();
+    await main(page).screenshot({
+      path: testInfo.outputPath(`graph-keyboard.${theme}.png`),
+    });
+  }
+  await page.evaluate(() => document.documentElement.classList.remove("dark"));
+
+  const start = await scale();
+  await page.keyboard.press("+");
+  await expect.poll(scale).toBeGreaterThan(start);
+  const zoomed = await scale();
+  await page.keyboard.press("-");
+  await expect.poll(scale).toBeLessThan(zoomed);
+  await page.keyboard.press("0");
+  await expect.poll(scale).toBeLessThan(0.3);
+});
