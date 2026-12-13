@@ -159,6 +159,9 @@ func (s *Server) handleAgentState(w http.ResponseWriter, r *http.Request) {
 		s.deps.Enrollments.MarkOffline(ctx, conn.ID)
 		state = s.deps.Enrollments.State(ctx, conn.ID)
 	}
+	if s.deps.Version != nil {
+		state = service.WithVersionSkew(state, s.deps.Version.Current())
+	}
 	writeJSON(w, http.StatusOK, state)
 }
 
@@ -242,7 +245,7 @@ func (s *Server) handleAgentConnect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	connID, proxy, err := s.deps.Enrollments.Redeem(r.Context(), hello.Token)
+	redeemed, err := s.deps.Enrollments.Redeem(r.Context(), hello.Token, hello.Version)
 	if err != nil {
 		agentUser := models.User{ID: "agent", Username: app.AgentUsername}
 		if !isEnrollmentRejection(err) {
@@ -257,6 +260,7 @@ func (s *Server) handleAgentConnect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	connID, proxy := redeemed.ConnectionID, redeemed.Proxy
 	// Per-stream forwarding needs both the plugin to opt in and the agent to support it.
 	forward := proxy.Forward && hello.Forward
 	resp := transport.AgentConnectResponse{
@@ -277,8 +281,11 @@ func (s *Server) handleAgentConnect(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		connected = true
+		if redeemed.Rotated {
+			s.deps.Tunnels.CloseSuperseded(connID)
+		}
 		s.auditAgentEvent(r.Context(), agentUser, connID, agentConnectEvent, models.AuditAllowed, nil)
-		s.deps.Logger.Info("agent tunnel online", "connection", connID, "mode", proxy.Mode)
+		s.deps.Logger.Info("agent tunnel online", "connection", connID, "mode", proxy.Mode, "agent_version", hello.Version, "rotated", redeemed.Rotated)
 		return nil
 	})
 	teardownCtx, teardownCancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)

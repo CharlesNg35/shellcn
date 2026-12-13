@@ -31,11 +31,11 @@ func (f faultEnrollmentStore) GetByTokenHash(ctx context.Context, hash string) (
 	return f.EnrollmentStore.GetByTokenHash(ctx, hash)
 }
 
-func (f faultEnrollmentStore) Consume(ctx context.Context, id string, now time.Time) (bool, error) {
+func (f faultEnrollmentStore) Consume(ctx context.Context, id string, now time.Time, agentVersion string) (bool, error) {
 	if f.consumeErr != nil {
 		return false, f.consumeErr
 	}
-	return f.EnrollmentStore.Consume(ctx, id, now)
+	return f.EnrollmentStore.Consume(ctx, id, now, agentVersion)
 }
 
 type agentTestPlugin struct{}
@@ -109,17 +109,18 @@ func TestEnrollmentArtifactsAndRedeem(t *testing.T) {
 		t.Fatalf("wss enrollment should not enable insecure mode: %s", cmd)
 	}
 	token := extractToken(t, cmd)
-	connectionID, proxy, err := svc.Redeem(ctx, token)
+	redeemed, err := svc.Redeem(ctx, token, "v1.2.3")
 	if err != nil {
 		t.Fatalf("redeem: %v", err)
 	}
+	connectionID, proxy := redeemed.ConnectionID, redeemed.Proxy
 	if connectionID != "agent-conn" || proxy.Mode != plugin.AgentTCP || proxy.Address != "127.0.0.1:1" || proxy.Risk != plugin.RiskPrivileged {
 		t.Fatalf("redeem target mismatch: connection=%q proxy=%+v", connectionID, proxy)
 	}
 	if state := svc.State(ctx, "agent-conn"); state.Status != string(models.EnrollmentOnline) {
 		t.Fatalf("state after redeem = %+v", state)
 	}
-	if _, _, err := svc.Redeem(ctx, token); err != nil {
+	if _, err := svc.Redeem(ctx, token, ""); err != nil {
 		t.Fatalf("active agent should be able to reconnect with same token: %v", err)
 	}
 	svc.MarkOffline(ctx, "agent-conn")
@@ -129,7 +130,7 @@ func TestEnrollmentArtifactsAndRedeem(t *testing.T) {
 	if state := svc.State(ctx, "agent-conn"); state.Message != "Agent disconnected." {
 		t.Fatalf("offline state should explain the disconnect: %+v", state)
 	}
-	if _, _, err := svc.Redeem(ctx, token); err != nil {
+	if _, err := svc.Redeem(ctx, token, ""); err != nil {
 		t.Fatalf("offline agent should reconnect with same token: %v", err)
 	}
 	if state := svc.State(ctx, "agent-conn"); state.Status != string(models.EnrollmentOnline) {
@@ -160,18 +161,18 @@ func TestRedeemTransientErrorIsNotRejection(t *testing.T) {
 	svcGet := service.NewEnrollmentService(
 		faultEnrollmentStore{EnrollmentStore: st.Enrollments, getErr: boom}, st.Connections, reg,
 	)
-	if _, _, err := svcGet.Redeem(ctx, token); !errors.Is(err, boom) || errors.Is(err, service.ErrEnrollmentInvalid) {
+	if _, err := svcGet.Redeem(ctx, token, ""); !errors.Is(err, boom) || errors.Is(err, service.ErrEnrollmentInvalid) {
 		t.Fatalf("transient lookup error = %v; want the store error, not a rejection", err)
 	}
 
 	svcConsume := service.NewEnrollmentService(
 		faultEnrollmentStore{EnrollmentStore: st.Enrollments, consumeErr: boom}, st.Connections, reg,
 	)
-	if _, _, err := svcConsume.Redeem(ctx, token); !errors.Is(err, boom) || errors.Is(err, service.ErrEnrollmentInvalid) {
+	if _, err := svcConsume.Redeem(ctx, token, ""); !errors.Is(err, boom) || errors.Is(err, service.ErrEnrollmentInvalid) {
 		t.Fatalf("transient consume error = %v; want the store error, not a rejection", err)
 	}
 
-	if _, _, err := svc.Redeem(ctx, "not-a-token"); !errors.Is(err, service.ErrEnrollmentInvalid) {
+	if _, err := svc.Redeem(ctx, "not-a-token", ""); !errors.Is(err, service.ErrEnrollmentInvalid) {
 		t.Fatalf("unknown token = %v; want ErrEnrollmentInvalid", err)
 	}
 }
@@ -284,7 +285,8 @@ func TestURLDeliveredArtifactLazyMint(t *testing.T) {
 	token := tokenFromContent(t, content)
 
 	// The minted token is now redeemable as the agent credential.
-	connID, proxy, err := svc.Redeem(ctx, token)
+	redeemed, err := svc.Redeem(ctx, token, "")
+	connID, proxy := redeemed.ConnectionID, redeemed.Proxy
 	if err != nil || connID != "url-conn" || proxy.Mode != plugin.AgentHTTP {
 		t.Fatalf("redeem minted token: conn=%q proxy=%+v err=%v", connID, proxy, err)
 	}
@@ -328,4 +330,88 @@ func extractToken(t *testing.T, cmd string) string {
 		t.Fatalf("missing token in command: %s", cmd)
 	}
 	return match[1]
+}
+
+func newAgentService(t *testing.T) (*service.EnrollmentService, context.Context) {
+	t.Helper()
+	ctx := context.Background()
+	st := store.NewMemory()
+	reg := pluginregistry.New()
+	reg.MustRegister(agentTestPlugin{})
+	if err := st.Connections.Create(ctx, &models.Connection{
+		ID: "agent-conn", Name: "Agent", Protocol: "agenttest", OwnerID: "owner",
+		Transport: string(plugin.TransportAgent),
+	}); err != nil {
+		t.Fatalf("create connection: %v", err)
+	}
+	return service.NewEnrollmentService(st.Enrollments, st.Connections, reg), ctx
+}
+
+func enrollToken(ctx context.Context, t *testing.T, svc *service.EnrollmentService) string {
+	t.Helper()
+	enr, err := svc.Create(ctx, "agent-conn", "wss://shellcn.test/api/agent/connect", nil)
+	if err != nil {
+		t.Fatalf("create enrollment: %v", err)
+	}
+	return extractToken(t, enr.Artifacts[0].Command)
+}
+
+func TestRedeemNewEnrollmentRevokesTheOldAgentToken(t *testing.T) {
+	svc, ctx := newAgentService(t)
+	old := enrollToken(ctx, t, svc)
+	if r, err := svc.Redeem(ctx, old, "v1"); err != nil || r.Rotated {
+		t.Fatalf("first agent: %+v, %v; want accepted, nothing to revoke", r, err)
+	}
+
+	fresh := enrollToken(ctx, t, svc)
+	if _, err := svc.Redeem(ctx, old, "v1"); err != nil {
+		t.Fatalf("an unused new install command must not cut off the running agent: %v", err)
+	}
+	r, err := svc.Redeem(ctx, fresh, "v2")
+	if err != nil || !r.Rotated {
+		t.Fatalf("new agent: %+v, %v; want accepted and the old token revoked", r, err)
+	}
+	if _, err := svc.Redeem(ctx, old, "v1"); !errors.Is(err, service.ErrEnrollmentInvalid) {
+		t.Fatalf("old token after rotation = %v; want ErrEnrollmentInvalid", err)
+	}
+	if r, err := svc.Redeem(ctx, fresh, "v2"); err != nil || r.Rotated {
+		t.Fatalf("new agent reconnect: %+v, %v; want accepted without another rotation", r, err)
+	}
+}
+
+func TestAgentStateReportsTheAgentVersion(t *testing.T) {
+	svc, ctx := newAgentService(t)
+	token := enrollToken(ctx, t, svc)
+	if _, err := svc.Redeem(ctx, token, "v0.4.1\x1b[31m"); err != nil {
+		t.Fatalf("redeem: %v", err)
+	}
+	if got := svc.State(ctx, "agent-conn").AgentVersion; got != "v0.4.1[31m" {
+		t.Fatalf("agent version = %q, want the reported version without control characters", got)
+	}
+	if _, err := svc.Redeem(ctx, token, "v0.5.0"); err != nil {
+		t.Fatalf("reconnect: %v", err)
+	}
+	if got := svc.State(ctx, "agent-conn").AgentVersion; got != "v0.5.0" {
+		t.Fatalf("agent version after an upgrade = %q, want v0.5.0", got)
+	}
+}
+
+func TestAgentStateFlagsAnAgentOlderThanTheGateway(t *testing.T) {
+	online := service.AgentState{Status: "online", Message: "Agent v0.3.0 connected.", AgentVersion: "v0.3.0"}
+	got := service.WithVersionSkew(online, "v0.4.0")
+	if !got.Outdated || got.GatewayVersion != "v0.4.0" || !strings.Contains(got.Message, "upgrade the agent") {
+		t.Fatalf("older agent: %+v; want flagged with an upgrade hint", got)
+	}
+	for _, tc := range []struct{ agent, gateway string }{
+		{"v0.4.0", "v0.4.0"},
+		{"v0.5.0", "v0.4.0"},
+		{"dev", "v0.4.0"},
+		{"v0.3.0", "v0.1.0-dev"},
+		{"", "v0.4.0"},
+	} {
+		st := service.WithVersionSkew(service.AgentState{Status: "online", AgentVersion: tc.agent}, tc.gateway)
+		if st.Outdated {
+			t.Fatalf("agent %q vs gateway %q flagged outdated: %+v", tc.agent, tc.gateway, st)
+		}
+	}
 }

@@ -20,6 +20,9 @@ import (
 type AgentHello struct {
 	Token   string `json:"token"`
 	Forward bool   `json:"forward,omitempty"`
+	// Version is the agent's build version, so the gateway can show it and
+	// spot an agent older than itself.
+	Version string `json:"version,omitempty"`
 }
 
 // Agent proxy mode wire values, mirroring plugin.AgentMode. They live here so
@@ -229,7 +232,7 @@ func ServeGatewayTunnel(ctx context.Context, c *websocket.Conn, connectionID str
 
 	// In forward mode each opened stream names its dial target; otherwise the
 	// agent proxies to its single declared Address.
-	registration, err := reg.Register(ctx, connectionID, func(_ context.Context, network, addr string) (net.Conn, error) {
+	registration, err := reg.RegisterTunnel(ctx, connectionID, func(_ context.Context, network, addr string) (net.Conn, error) {
 		st, err := sess.Open()
 		if err != nil {
 			return nil, err
@@ -244,7 +247,7 @@ func ServeGatewayTunnel(ctx context.Context, c *websocket.Conn, connectionID str
 			return NewDatagramConn(st), nil
 		}
 		return st, nil
-	})
+	}, func() { _ = sess.Close() })
 	if err != nil {
 		_ = sess.Close()
 		return false, err

@@ -1061,7 +1061,7 @@ func (s *gormEnrollmentStore) UpdateToken(ctx context.Context, id, tokenHash str
 	return rowsOrNotFound(res)
 }
 
-func (s *gormEnrollmentStore) Consume(ctx context.Context, id string, now time.Time) (bool, error) {
+func (s *gormEnrollmentStore) Consume(ctx context.Context, id string, now time.Time, agentVersion string) (bool, error) {
 	res := s.db.WithContext(ctx).Model(&models.AgentEnrollment{}).
 		Where(
 			"id = ? AND (status IN ? OR (status = ? AND expires_at > ?))",
@@ -1070,7 +1070,7 @@ func (s *gormEnrollmentStore) Consume(ctx context.Context, id string, now time.T
 			string(models.EnrollmentPending),
 			now,
 		).
-		Updates(map[string]any{"status": string(models.EnrollmentOnline), "updated_at": now})
+		Updates(map[string]any{"status": string(models.EnrollmentOnline), "agent_version": agentVersion, "updated_at": now})
 	if res.Error != nil {
 		return false, res.Error
 	}

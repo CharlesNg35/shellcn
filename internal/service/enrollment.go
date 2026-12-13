@@ -16,6 +16,7 @@ import (
 	"unicode"
 
 	"github.com/google/uuid"
+	"golang.org/x/mod/semver"
 	"golang.org/x/text/runes"
 	"golang.org/x/text/transform"
 	"golang.org/x/text/unicode/norm"
@@ -24,6 +25,7 @@ import (
 	"github.com/charlesng35/shellcn/internal/models"
 	"github.com/charlesng35/shellcn/internal/pluginregistry"
 	"github.com/charlesng35/shellcn/internal/store"
+	"github.com/charlesng35/shellcn/internal/version"
 	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
@@ -63,10 +65,31 @@ type Enrollment struct {
 // distinct from one whose agent went offline.
 const AgentStateUnenrolled = "unenrolled"
 
+// WithVersionSkew adds the gateway version to an agent state and, when a
+// released agent is older than a released gateway, tells the user to upgrade
+// it. Development builds are never compared.
+func WithVersionSkew(st AgentState, gateway string) AgentState {
+	st.GatewayVersion = gateway
+	agent := st.AgentVersion
+	if agent == "" || version.IsDev(agent) || version.IsDev(gateway) || semver.Compare(agent, gateway) >= 0 {
+		return st
+	}
+	st.Outdated = true
+	st.Message = strings.TrimSpace(st.Message + " The gateway runs " + gateway + "; upgrade the agent to match.")
+	return st
+}
+
 // AgentState is the polled status the UI shows in the enroll panel.
 type AgentState struct {
 	Status  string `json:"status"`
 	Message string `json:"message,omitempty"`
+	// AgentVersion is what the connection's agent last reported (empty for an
+	// agent that predates version reporting).
+	AgentVersion string `json:"agentVersion,omitempty"`
+	// GatewayVersion is the server's build, and Outdated reports a released
+	// agent older than it.
+	GatewayVersion string `json:"gatewayVersion,omitempty"`
+	Outdated       bool   `json:"outdated,omitempty"`
 }
 
 // EnrollmentService issues connection-scoped agent enrollment tokens.
@@ -355,39 +378,93 @@ func shellQuote(value string) string {
 	return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'"
 }
 
+// Redemption is an accepted agent handshake: the connection the token binds
+// to, the target the agent proxies, and whether this first use of a new
+// enrollment revoked older ones (their tunnels should be dropped).
+type Redemption struct {
+	ConnectionID string
+	Proxy        plugin.ProxyTarget
+	Rotated      bool
+}
+
 // Redeem validates an agent-presented token and returns the connection it binds
 // to plus the target the agent should proxy. An unused pending token must still
 // be within its install window; an already-enrolled agent may reconnect with the
-// same token until that enrollment is revoked. It returns ErrEnrollmentInvalid /
-// ErrNoAgentSupport only for genuine rejections; transient store errors are
-// returned as-is so callers can retry instead of giving up.
-func (s *EnrollmentService) Redeem(ctx context.Context, token string) (connectionID string, proxy plugin.ProxyTarget, err error) {
+// same token until that enrollment is revoked. The first use of a new token is a
+// rotation: every other enrollment of the connection is revoked, so issuing a
+// new install command is how a leaked or retired agent token is cut off. It
+// returns ErrEnrollmentInvalid / ErrNoAgentSupport only for genuine rejections;
+// transient store errors are returned as-is so callers can retry instead of
+// giving up.
+func (s *EnrollmentService) Redeem(ctx context.Context, token, agentVersion string) (Redemption, error) {
 	enr, err := s.store.GetByTokenHash(ctx, hashToken(token))
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			return "", plugin.ProxyTarget{}, ErrEnrollmentInvalid
+			return Redemption{}, ErrEnrollmentInvalid
 		}
-		return "", plugin.ProxyTarget{}, err
+		return Redemption{}, err
 	}
 	conn, err := s.conns.Get(ctx, enr.ConnectionID)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			return "", plugin.ProxyTarget{}, ErrEnrollmentInvalid
+			return Redemption{}, ErrEnrollmentInvalid
 		}
-		return "", plugin.ProxyTarget{}, err
+		return Redemption{}, err
 	}
 	m, ok := s.plugins.Manifest(conn.Protocol)
 	if !ok || m.Agent == nil {
-		return "", plugin.ProxyTarget{}, ErrNoAgentSupport
+		return Redemption{}, ErrNoAgentSupport
 	}
-	consumed, err := s.store.Consume(ctx, enr.ID, s.now())
+	consumed, err := s.store.Consume(ctx, enr.ID, s.now(), agentVersionLabel(agentVersion))
 	if err != nil {
-		return "", plugin.ProxyTarget{}, err
+		return Redemption{}, err
 	}
 	if !consumed {
-		return "", plugin.ProxyTarget{}, ErrEnrollmentInvalid
+		return Redemption{}, ErrEnrollmentInvalid
 	}
-	return conn.ID, m.Agent.Proxy, nil
+	out := Redemption{ConnectionID: conn.ID, Proxy: m.Agent.Proxy}
+	if enr.Status == models.EnrollmentPending {
+		revoked, err := s.revokeOthers(ctx, conn.ID, enr.ID)
+		if err != nil {
+			return Redemption{}, err
+		}
+		out.Rotated = revoked > 0
+	}
+	return out, nil
+}
+
+// revokeOthers revokes every enrollment of a connection except keep.
+func (s *EnrollmentService) revokeOthers(ctx context.Context, connectionID, keep string) (int, error) {
+	enrollments, err := s.store.ListByConnection(ctx, connectionID)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, e := range enrollments {
+		if e.ID == keep || e.Status == models.EnrollmentRevoked {
+			continue
+		}
+		if err := s.store.UpdateStatus(ctx, e.ID, models.EnrollmentRevoked); err != nil {
+			return n, err
+		}
+		n++
+	}
+	return n, nil
+}
+
+// agentVersionLabel keeps a reported version to a short printable label: it
+// comes from the agent and ends up in the UI.
+func agentVersionLabel(v string) string {
+	v = strings.TrimSpace(v)
+	if len(v) > 64 {
+		v = v[:64]
+	}
+	return strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return -1
+		}
+		return r
+	}, v)
 }
 
 // MarkOffline flips a connection's online enrollment to offline (tunnel closed).
@@ -418,12 +495,15 @@ func (s *EnrollmentService) State(ctx context.Context, connectionID string) Agen
 			latest = e
 		}
 	}
-	st := AgentState{Status: string(latest.Status)}
+	st := AgentState{Status: string(latest.Status), AgentVersion: latest.AgentVersion}
 	switch latest.Status {
 	case models.EnrollmentPending:
 		st.Message = "Waiting for the agent to dial back."
 	case models.EnrollmentOnline:
 		st.Message = "Agent connected."
+		if latest.AgentVersion != "" {
+			st.Message = "Agent " + latest.AgentVersion + " connected."
+		}
 	case models.EnrollmentOffline:
 		st.Message = "Agent disconnected."
 	}
