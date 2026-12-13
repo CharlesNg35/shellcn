@@ -76,8 +76,7 @@ const previewAuditTail = 24
 // previewed confirm asked for and what it did: "requested" (the ids), "done"
 // (the names acted on) and "skipped" (each name with its reason). Each reads
 // "N: a, b, … and M more", whole items only, within the detail value cap.
-// Like AuditDetail it is not safe for concurrent use: call it once, from the
-// handler's own goroutine, after the per-item work is done.
+// Call it once, after the per-item work is done.
 func AuditPreview(rc *RequestContext, requested []string, out PreviewOutcome) {
 	skipped := make([]string, len(out.Skipped))
 	for i, s := range out.Skipped {
