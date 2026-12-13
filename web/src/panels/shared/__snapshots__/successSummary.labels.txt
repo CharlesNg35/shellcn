@@ -245,6 +245,7 @@ mysql mysql.thread.kill_query [Kill query]: Statement killed | Kill the running 
 mysql mysql.thread.kill_connection [Kill connection]: Connection killed | 2 connections killed
 redis redis.client.kill [Kill connection]: Client connection closed | 2 client connections closed
 mongodb mongodb.database.create [Create database]: Database created
+mongodb mongodb.database.drop [Drop database]: Database "web-1" dropped
 mongodb mongodb.collection.create [Create collection]: Collection created
 mongodb mongodb.index.create [Create index]: Index created
 mongodb mongodb.index.drop [Drop index]: Index dropped | 2 indexes dropped

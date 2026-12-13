@@ -1838,6 +1838,12 @@
   },
   {
     "plugin": "mongodb",
+    "id": "mongodb.database.drop",
+    "label": "Drop database",
+    "target": "${resource.name}"
+  },
+  {
+    "plugin": "mongodb",
     "id": "mongodb.collection.create",
     "label": "Create collection"
   },
