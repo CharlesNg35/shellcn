@@ -38,6 +38,7 @@ function loadAliases(): Promise<Map<string, string>> {
       return table;
     },
   );
+  aliases.catch(() => (aliases = undefined));
   return aliases;
 }
 
@@ -50,6 +51,9 @@ function loadLoaders(): Promise<Map<string, Loader>> {
     }
     return table;
   });
+  // A failed fetch (a flaky network, or a redeploy that renamed the chunk) must
+  // not stick for the session: the next icon request tries again.
+  loaders.catch(() => (loaders = undefined));
   return loaders;
 }
 
