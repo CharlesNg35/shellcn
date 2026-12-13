@@ -237,6 +237,9 @@ test("postgresql activity: cancel and terminate reach the server", async ({
   expect(killMe.output()).toMatch(
     /terminating connection due to administrator command|server closed the connection/,
   );
+  await expect(main(page).getByText("live-terminate-me")).toHaveCount(0);
+  await expect(grid(page)).toBeVisible();
+  await snap(page, "pg-terminate-back-to-list");
 
   await openActivity(page, "Summary");
   await expect(main(page).getByText(/\d+ sessions, max \d+/)).toBeVisible();

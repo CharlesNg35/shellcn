@@ -1,0 +1,4 @@
+project: gateway
+kind: Fixed
+body: 'Terminating a PostgreSQL session or killing a MySQL connection from its detail view returns to the activity list, instead of reloading the session that just ended and reporting an error.'
+time: 2026-12-14T00:15:00.000000000Z
