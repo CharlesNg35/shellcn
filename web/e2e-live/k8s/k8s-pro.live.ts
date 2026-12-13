@@ -1,4 +1,5 @@
-import type { Page } from "@playwright/test";
+import type { Browser, Page } from "@playwright/test";
+import { live as liveEnv } from "../env";
 import { docker, targetContainer } from "../docker";
 import { fieldControl, uniqueName } from "../fixtures";
 import { snap, snapAtWidths, snapCurrent } from "../snap";
@@ -22,6 +23,34 @@ function live(...args: string[]): string {
 
 function row(page: Page, text: string | RegExp) {
   return grid(page).getByRole("row").filter({ hasText: text }).first();
+}
+
+// A separate signed-in browser, so signing out leaves the suite's shared
+// session alone.
+async function signedInPage(browser: Browser, baseURL: string): Promise<Page> {
+  const context = await browser.newContext({
+    baseURL,
+    storageState: { cookies: [], origins: [] },
+  });
+  const page = await context.newPage();
+  await page.goto("/");
+  await page.locator("#login-username").fill(liveEnv.admin.username);
+  await page
+    .locator("input[type=password]")
+    .first()
+    .fill(liveEnv.admin.password);
+  await page.keyboard.press("Enter");
+  const remindLater = page.getByRole("button", { name: "Remind me later" });
+  const addConnection = page.getByRole("button", { name: "Add connection" });
+  await remindLater.or(addConnection).first().waitFor();
+  if (await remindLater.isVisible()) await remindLater.click();
+  return page;
+}
+
+function storedScopes(page: Page): Promise<string[]> {
+  return page.evaluate(() =>
+    Object.keys(localStorage).filter((k) => k.startsWith("shellcn:scope:")),
+  );
 }
 
 async function openRow(page: Page, text: string): Promise<void> {
@@ -108,6 +137,34 @@ test.describe("kubernetes pro", () => {
     await expectRow(page, "live-web");
     await expect(row(page, "coredns")).toBeHidden();
     await snapAtWidths(page, "pods-scoped-to-live");
+  });
+
+  test("signing out after a reload forgets the namespace filter", async ({
+    page,
+    browser,
+    baseURL,
+    connectLive,
+  }) => {
+    await connectLive("kubernetes");
+    const workspace = new URL(page.url()).pathname;
+    const other = await signedInPage(browser, baseURL!);
+    try {
+      await other.goto(workspace);
+      await main(other)
+        .getByRole("button", { name: "Connect", exact: true })
+        .click();
+      await chooseNamespace(other, "live");
+      await expect.poll(() => storedScopes(other)).toHaveLength(1);
+      await other.reload();
+      await expect(other.getByRole("button", { name: "Sign out" })).toBeVisible(
+        { timeout: 30_000 },
+      );
+      await other.getByRole("button", { name: "Sign out" }).click();
+      await expect(other.locator("#login-username")).toBeVisible();
+      expect(await storedScopes(other)).toEqual([]);
+    } finally {
+      await other.context().close();
+    }
   });
 
   test("rollout history, roll back to a revision, pause and resume", async ({
@@ -225,34 +282,34 @@ test.describe("kubernetes pro", () => {
     );
     await snapAtWidths(page, "secret-data-hidden");
 
-    await row(page, "password").click();
-    await main(page).getByRole("button", { name: "Reveal value" }).click();
-    const confirm = page.getByRole("dialog");
-    await expect(confirm).toContainText("audit log");
-    await confirm.getByRole("button", { name: "Reveal value" }).click();
-    const editor = page
-      .getByRole("dialog")
-      .getByRole("textbox", { name: "Code editor" });
-    await expect(editor).toContainText("s3cret-value", { timeout: 20_000 });
-    await snapCurrent(page, "secret-revealed");
-    await editor.getByText("s3cret-value").dblclick();
-    await page.keyboard.press("ControlOrMeta+a");
-    await page.keyboard.insertText("rotated-value");
-    await page
-      .getByRole("dialog")
-      .getByRole("button", { name: "Save" })
-      .click();
-    await expect
-      .poll(
-        () =>
-          Buffer.from(
-            live("get", "secret", secret, "-o", "jsonpath={.data.password}"),
-            "base64",
-          ).toString(),
-        { timeout: 20_000 },
-      )
-      .toBe("rotated-value");
-    await page.keyboard.press("Escape");
+    const secretValue = () =>
+      Buffer.from(
+        live("get", "secret", secret, "-o", "jsonpath={.data.password}"),
+        "base64",
+      ).toString();
+    // Twice in a row: each save is checked on the Secret's resourceVersion,
+    // which the Data table refreshes when the editor closes.
+    for (const [from, to] of [
+      ["s3cret-value", "rotated-value"],
+      ["rotated-value", "rotated-twice"],
+    ]) {
+      await row(page, "password").click();
+      await main(page).getByRole("button", { name: "Reveal value" }).click();
+      const confirm = page.getByRole("dialog");
+      await expect(confirm).toContainText("audit log");
+      await confirm.getByRole("button", { name: "Reveal value" }).click();
+      const dialog = page.getByRole("dialog");
+      await expect(dialog).toContainText(`password in ${secret}`);
+      const editor = dialog.getByRole("textbox", { name: "Code editor" });
+      await expect(editor).toContainText(from, { timeout: 20_000 });
+      if (from === "s3cret-value") await snapCurrent(page, "secret-revealed");
+      await editor.getByText(from).dblclick();
+      await page.keyboard.press("ControlOrMeta+a");
+      await page.keyboard.insertText(to);
+      await dialog.getByRole("button", { name: "Save" }).click();
+      await expect(dialog).toBeHidden({ timeout: 20_000 });
+      await expect.poll(secretValue, { timeout: 20_000 }).toBe(to);
+    }
 
     await main(page).getByRole("button", { name: "Add key" }).click();
     const form = page.getByRole("dialog");
