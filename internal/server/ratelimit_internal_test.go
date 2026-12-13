@@ -73,7 +73,7 @@ func TestLoginLockoutStaysAtTheCapWhenGuessingResumesAfterALock(t *testing.T) {
 }
 
 func TestFoldUsernameMatchesWidthCaseAndInvisibleVariants(t *testing.T) {
-	for _, in := range []string{"admin", " Admin ", "ＡＤＭＩＮ", "ad\u200dmin", "AD\u00admin"} {
+	for _, in := range []string{"admin", " Admin ", "ＡＤＭＩＮ", "ad\u200dmin", "AD\u00admin", "ádmin", "ÀDMÏN", "ādmīn"} {
 		if got := foldUsername(in); got != "admin" {
 			t.Errorf("foldUsername(%q) = %q", in, got)
 		}

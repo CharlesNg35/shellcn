@@ -46,7 +46,7 @@ func (s *Server) toAdminUserDTO(u models.User) adminUserDTO {
 	return adminUserDTO{
 		ID: u.ID, Username: u.Username, Email: u.Email, DisplayName: u.DisplayName,
 		Roles: roles, Disabled: u.Disabled, Protected: u.Protected, TwoFactorEnabled: u.TOTPEnabled,
-		LoginLocked: s.loginLockout.locked(userLockoutKey(u.ID)),
+		LoginLocked: s.loginLockout.locked(accountLockoutKeys(u.ID, u.Username)...),
 	}
 }
 
@@ -452,7 +452,7 @@ func (s *Server) handleAdminUnlockLogin(w http.ResponseWriter, r *http.Request) 
 		writeError(w, s.deps.Logger, err)
 		return
 	}
-	s.loginLockout.clear(userLockoutKey(target.ID))
+	s.loginLockout.clear(accountLockoutKeys(target.ID, target.Username)...)
 	s.auditAdminEvent(ctx, actor, loginUnlockEvent, models.AuditAllowed, map[string]string{"username": target.Username}, nil)
 	writeJSON(w, http.StatusOK, s.toAdminUserDTO(target))
 }

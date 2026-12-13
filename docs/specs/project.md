@@ -1119,13 +1119,20 @@ proxy only rewrites the header it is configured for and passes the rest from
 the client. Besides the per-address login limit, failed passwords are limited
 per account (10 in 15 minutes, then a lockout from 30 s doubling to 15 min,
 reset only after 15 quiet minutes past the last lock), so a trust list that is
-too wide never leaves password guessing unlimited. The key is the account the
-store resolves the name to, so collation variants (accents, full width) share
-one budget; unknown names are keyed by their NFKC case fold, so the answers do
-not reveal which accounts exist. Lockouts are audited and an admin can lift
+too wide never leaves password guessing unlimited. Every login spends the budget
+of its folded spelling (accents, width, case, invisible characters and outer
+spaces folded away), whether or not the account exists, so locking one
+spelling and trying another reveals nothing; a name the store resolves also
+spends the account's own budget, so collation variants the fold keeps apart
+(MySQL's ai_ci) still share one. A login is refused when either budget is
+locked, and success or an admin unlock clears both. Lockouts are audited and an admin can lift
 one from the Users page. The state is in memory and per instance: a restart
-clears it (the recovery when the only admin is locked out), and N instances
-allow N times the guesses. Keeping one account locked costs an attacker about
+clears it (the recovery when every admin is locked out; a lock also expires by
+itself within 15 minutes). Behind a load balancer with N instances, both this
+lockout and the per-address login limit are per instance, so an attacker who
+spreads requests gets N times the guesses per window, and must fail N times
+as often to lock an account everywhere. Sharing both budgets through the lease
+store is the follow-up for HA. Keeping one account locked costs an attacker about
 ten requests per 15 minutes; that is the accepted trade-off of a per-account
 lockout. Without its proxy listed, ShellCN will see plain HTTP: the session cookie loses
 `Secure` and `__Host-`, and agent commands and invitation links use `ws://` and

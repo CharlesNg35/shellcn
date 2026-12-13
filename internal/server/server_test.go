@@ -2018,3 +2018,41 @@ func TestLoginLockoutCountsCollationVariantsAgainstOneAccount(t *testing.T) {
 		t.Fatalf("an unknown name stays on its own budget: %d", got)
 	}
 }
+
+// Spellings of a name share one budget whether or not the account exists, so
+// locking a variant and then trying the exact name tells nothing.
+func TestLoginLockoutDoesNotRevealAccountsThroughSpellingVariants(t *testing.T) {
+	h := newHarness(t)
+	hash, _ := auth.HashPassword("s3cret-pw")
+	for _, u := range []string{"alice", "carol"} {
+		if err := h.store.Users.Create(context.Background(), &models.User{ID: "u-" + u, Username: u, Roles: []models.Role{models.RoleViewer}}, hash); err != nil {
+			t.Fatal(err)
+		}
+	}
+	client := 0
+	probe := func(variant, exact string) int {
+		for range 10 {
+			client++
+			loginFrom(t, h, fmt.Sprintf("10.9.%d.%d", client/250, client%250+1), variant, "wrong")
+		}
+		client++
+		return loginFrom(t, h, fmt.Sprintf("10.9.%d.%d", client/250, client%250+1), exact, "wrong")
+	}
+	got := map[string]int{
+		"real Alice→alice":    probe("Alice", "alice"),
+		"unknown Ghost→ghost": probe("Ghost", "ghost"),
+		"real ␠carol→carol":   probe(" carol", "carol"),
+		"unknown ␠ghost2":     probe(" ghost2", "ghost2"),
+	}
+	for name, status := range got {
+		if status != http.StatusTooManyRequests {
+			t.Errorf("%s: got %d, want 429 for real and unknown names alike (%v)", name, status, got)
+		}
+	}
+	if r := h.do(t, http.MethodPost, "/api/admin/users/u-alice/unlock-login", "admin", nil); r.Status != http.StatusOK {
+		t.Fatalf("unlock: %d", r.Status)
+	}
+	if got := loginFrom(t, h, "10.9.9.9", "Alice", "s3cret-pw"); got == http.StatusTooManyRequests {
+		t.Fatal("an admin unlock must also lift the lock on the account's spellings")
+	}
+}
