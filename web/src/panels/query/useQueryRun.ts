@@ -1,3 +1,4 @@
+import { useBusyAction } from "@/composables/useBusyAction";
 import { computed, onUnmounted, ref, shallowRef, watch, type Ref } from "vue";
 import { useIntervalFn } from "@vueuse/core";
 import { runAction } from "@/api/dataSource";
@@ -67,7 +68,9 @@ export function useQueryRun(opts: Options) {
   const errorLocation = ref<{ from: number; to: number } | null>(null);
   const pendingConfirmation = ref(false);
   const confirmationMessage = ref("");
-  const reconnecting = ref(false);
+  const { busy: reconnecting, run: reconnect } = useBusyAction(() =>
+    reconnectStream(),
+  );
   const streamInfo = ref<QueryStreamInfo | null>(null);
   const manualCommit = ref(false);
   let lastRequest: (RunRequest & { mode: RunMode }) | null = null;
@@ -260,15 +263,6 @@ export function useQueryRun(opts: Options) {
           : "The connection to the database was lost before the query finished.",
     );
   });
-
-  async function reconnect(): Promise<void> {
-    reconnecting.value = true;
-    try {
-      await reconnectStream();
-    } finally {
-      reconnecting.value = false;
-    }
-  }
 
   function dispatch(req: RunRequest, mode: RunMode, confirm: boolean): void {
     const requestId = newRequestId();

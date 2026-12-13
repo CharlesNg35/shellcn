@@ -1,11 +1,7 @@
 <script setup lang="ts">
+import type { PanelEmits } from "../core/types";
 import DashboardGrid from "./DashboardGrid.vue";
-import type {
-  Action,
-  DashboardCell,
-  Row,
-  Tab as TabDef,
-} from "@/types/projection";
+import type { Action, DashboardCell, Tab as TabDef } from "@/types/projection";
 
 // Connection-level `dashboard` layout: renders the manifest's connection tabs as
 // a grid. A thin adapter over the shared DashboardGrid — a Tab is structurally a
@@ -18,10 +14,7 @@ const props = defineProps<{
   resolvePanel: (tab: TabDef) => TabDef["panel"];
 }>();
 
-const emit = defineEmits<{
-  actionDone: [action: Action, result?: Record<string, unknown>];
-  select: [row: Row];
-}>();
+const emit = defineEmits<PanelEmits>();
 
 function resolveCellConfig(cell: DashboardCell): Record<string, unknown> {
   return props.resolveConfig(cell as TabDef);

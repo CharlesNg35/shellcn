@@ -1,6 +1,6 @@
 <script setup lang="ts">
+import { fetchPanelDoc, panelSourceKey } from "@/panels/shared/panelSource";
 import { computed, ref, watch } from "vue";
-import { fetchDoc } from "@/api/dataSource";
 import { DiffMode, type DiffPanelConfig } from "@/types/projection";
 import type { PanelProps } from "../core/types";
 import PanelError from "../shared/PanelError.vue";
@@ -44,10 +44,7 @@ async function load(): Promise<void> {
   loading.value = true;
   error.value = null;
   try {
-    const doc = await fetchDoc(props.connectionId, props.source, {
-      resource: props.resource,
-      record: props.record,
-    });
+    const doc = await fetchPanelDoc(props, props.source);
     if (request !== loadRequest) return;
     const payload = asRecord(doc);
     if (!payload) {
@@ -69,14 +66,7 @@ useConnectionInvalidationRefresh({
 });
 
 watch(
-  () => [
-    props.connectionId,
-    props.resource?.uid,
-    props.source?.routeId,
-    JSON.stringify(props.source?.params ?? {}),
-    originalField.value,
-    modifiedField.value,
-  ],
+  () => [...panelSourceKey(props), originalField.value, modifiedField.value],
   load,
   { immediate: true },
 );
