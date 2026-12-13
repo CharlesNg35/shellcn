@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs a SQL plugin's integration suite against one server image.
+# Runs a SQL plugin's integration suite (the whole package, with the integration tests on) against one server image.
 # Usage: test/dbversions/run.sh postgresql|mysql <image>   e.g. mysql mariadb:11
 set -euo pipefail
 engine=${1:?engine: postgresql or mysql}
@@ -43,7 +43,7 @@ fi
 echo "== $engine on $image"
 log=$(mktemp)
 set +e
-go test -count=1 -timeout 10m "./plugins/$engine/" -run Integration -v >"$log" 2>&1
+go test -count=1 -timeout 10m "./plugins/$engine/" -v >"$log" 2>&1
 status=$?
 set -e
 grep -E '^(--- |ok|FAIL|panic)|_test\.go:[0-9]+' "$log" || true
