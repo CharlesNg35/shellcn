@@ -169,3 +169,24 @@ test("the resource tree is named from its connection and Right opens, then enter
       .map((v) => v.id),
   ).toEqual([]);
 });
+
+test("the command palette still closes on Escape, with results shown and with none", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const palette = page.locator('[data-test="command-palette"]');
+  const search = palette.getByRole("combobox", { name: /^Search connections/ });
+  for (const query of ["settings", "zzzz-no-match"]) {
+    await expect(async () => {
+      await page.keyboard.press("Control+k");
+      await expect(palette).toBeVisible({ timeout: 2_000 });
+    }).toPass({ timeout: 20_000 });
+    await search.fill(query);
+    await expect(search).toHaveAttribute(
+      "aria-expanded",
+      query === "settings" ? "true" : "false",
+    );
+    await page.keyboard.press("Escape");
+    await expect(palette).toBeHidden();
+  }
+});
