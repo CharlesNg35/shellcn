@@ -358,20 +358,28 @@ const dialogTransition = {
   leaveActiveClass: "shell-dialog-leave-active",
 };
 
+// PrimeVue sets aria-level on every menu item, which ARIA does not allow on
+// menuitem; the pass-through runs after it, so undefined drops it.
+const menuItem = {
+  class:
+    "relative data-[p-disabled=true]:pointer-events-none data-[p-disabled=true]:opacity-40 [&[data-p-focused=true]>div]:bg-surface-100 dark:[&[data-p-focused=true]>div]:bg-surface-800",
+  "aria-level": undefined,
+};
+
 // PrimeVue marks a partly checked box on its root only (data-p-indeterminate),
 // so the box reads the state through a named group: filled like a checked box,
 // which clears 3:1 against the surface in both themes.
 const checkbox = {
   root: "group/checkbox relative inline-flex h-4 w-4 shrink-0",
   input: "absolute inset-0 cursor-pointer opacity-0",
-  box: "flex h-4 w-4 items-center justify-center rounded border border-surface-300 bg-surface-0 transition-colors hover:border-surface-400 dark:border-surface-600 dark:bg-surface-950 dark:hover:border-surface-500 data-[p~=checked]:border-primary-500 data-[p~=checked]:bg-primary-500 data-[p~=checked]:text-white data-[p~=checked]:hover:border-primary-600 data-[p~=checked]:hover:bg-primary-600 dark:data-[p~=checked]:border-primary-500 dark:data-[p~=checked]:bg-primary-500 dark:data-[p~=checked]:hover:border-primary-600 dark:data-[p~=checked]:hover:bg-primary-600 group-data-[p-indeterminate=true]/checkbox:border-primary-500 group-data-[p-indeterminate=true]/checkbox:bg-primary-500 group-data-[p-indeterminate=true]/checkbox:hover:border-primary-600 group-data-[p-indeterminate=true]/checkbox:hover:bg-primary-600",
+  box: "flex h-4 w-4 items-center justify-center rounded border border-surface-300 bg-surface-0 transition-colors hover:border-surface-400 dark:border-surface-500 dark:bg-surface-950 dark:hover:border-surface-400 data-[p~=checked]:border-primary-500 data-[p~=checked]:bg-primary-500 data-[p~=checked]:text-white data-[p~=checked]:hover:border-primary-600 data-[p~=checked]:hover:bg-primary-600 dark:data-[p~=checked]:border-primary-500 dark:data-[p~=checked]:bg-primary-500 dark:data-[p~=checked]:hover:border-primary-600 dark:data-[p~=checked]:hover:bg-primary-600 group-data-[p-indeterminate=true]/checkbox:border-primary-500 group-data-[p-indeterminate=true]/checkbox:bg-primary-500 group-data-[p-indeterminate=true]/checkbox:hover:border-primary-600 group-data-[p-indeterminate=true]/checkbox:hover:bg-primary-600",
   icon: "h-3 w-3 text-white",
 };
 
 const radioButton = {
   root: "relative inline-flex h-4 w-4 shrink-0",
   input: "absolute inset-0 cursor-pointer opacity-0",
-  box: "flex h-4 w-4 items-center justify-center rounded-full border border-surface-300 bg-surface-0 transition-colors hover:border-surface-400 dark:border-surface-600 dark:bg-surface-950 dark:hover:border-surface-500 data-[p~=checked]:border-primary-500 data-[p~=checked]:bg-primary-500 data-[p~=checked]:hover:border-primary-600 data-[p~=checked]:hover:bg-primary-600 dark:data-[p~=checked]:border-primary-500 dark:data-[p~=checked]:bg-primary-500 dark:data-[p~=checked]:hover:border-primary-600 dark:data-[p~=checked]:hover:bg-primary-600",
+  box: "flex h-4 w-4 items-center justify-center rounded-full border border-surface-300 bg-surface-0 transition-colors hover:border-surface-400 dark:border-surface-500 dark:bg-surface-950 dark:hover:border-surface-400 data-[p~=checked]:border-primary-500 data-[p~=checked]:bg-primary-500 data-[p~=checked]:hover:border-primary-600 data-[p~=checked]:hover:bg-primary-600 dark:data-[p~=checked]:border-primary-500 dark:data-[p~=checked]:bg-primary-500 dark:data-[p~=checked]:hover:border-primary-600 dark:data-[p~=checked]:hover:bg-primary-600",
   icon: "h-2 w-2 rounded-full bg-white",
 };
 
@@ -481,11 +489,11 @@ export const gridClasses = {
   headerCell:
     "border-b border-surface-200 px-[var(--grid-px,1rem)] py-[var(--grid-head-py,0.625rem)] text-left font-medium text-surface-500 shadow-[inset_0_-1px_0_var(--p-surface-200)] data-[sticky]:sticky data-[sticky]:z-[2] data-[sticky]:bg-surface-50 dark:border-surface-800 dark:text-surface-400 dark:shadow-[inset_0_-1px_0_var(--p-surface-800)] dark:data-[sticky]:bg-surface-900",
   bodyCell:
-    "border-b border-surface-100 px-[var(--grid-px,1rem)] py-[var(--grid-py,0.5rem)] text-surface-700 outline-none focus-visible:shadow-[inset_0_0_0_2px_var(--p-primary-500)] data-[in-range=true]:bg-primary-50 data-[sticky]:sticky data-[sticky]:z-[1] data-[sticky]:bg-surface-0 group-hover/row:data-[sticky]:bg-surface-50 dark:border-surface-800/60 dark:text-surface-200 dark:data-[in-range=true]:bg-primary-500/15 dark:data-[sticky]:bg-surface-950 dark:group-hover/row:data-[sticky]:bg-surface-900",
+    "border-b border-surface-100 px-[var(--grid-px,1rem)] py-[var(--grid-py,0.5rem)] text-surface-700 outline-none focus-visible:shadow-[inset_0_0_0_2px_var(--p-primary-500)] data-[in-range=true]:bg-primary-50 data-[sticky]:sticky data-[sticky]:z-[1] data-[sticky]:bg-surface-0 group-hover/row:data-[sticky]:bg-surface-50 dark:border-surface-800/60 dark:text-surface-200 dark:data-[in-range=true]:bg-primary-500/15 dark:data-[sticky]:bg-surface-950 dark:group-hover/row:data-[sticky]:bg-surface-800",
   columnHeaderContent: "flex items-center gap-1",
   sortIcon: "h-3.5 w-3.5 text-surface-400",
   bodyRow:
-    "group/row cursor-pointer outline-none transition-colors hover:bg-surface-50 focus-visible:bg-primary-50/70 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary-500 data-[p-selected=true]:bg-primary-50/70 dark:hover:bg-surface-900 dark:focus-visible:bg-primary-500/15 dark:data-[p-selected=true]:bg-primary-500/10",
+    "group/row cursor-pointer outline-none transition-colors hover:bg-surface-50 focus-visible:bg-primary-50/70 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary-500 data-[p-selected=true]:bg-primary-50/70 dark:hover:bg-surface-800 dark:focus-visible:bg-primary-500/15 dark:data-[p-selected=true]:bg-primary-500/10",
   emptyMessageCell: "px-4 py-6 text-center text-muted-color",
   // The grid's own empty row: the message stays in view, centred in it, when
   // the columns scroll sideways.
@@ -819,7 +827,7 @@ export const primeVuePassthrough = {
   contextmenu: {
     root: cn(overlay, "z-[1100] mt-0 min-w-44"),
     rootList: "flex flex-col gap-0.5 outline-none",
-    item: "relative data-[p-disabled=true]:pointer-events-none data-[p-disabled=true]:opacity-40 [&[data-p-focused=true]>div]:bg-surface-100 dark:[&[data-p-focused=true]>div]:bg-surface-800",
+    item: menuItem,
     itemContent:
       "flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-surface-700 transition-colors hover:bg-surface-100 dark:text-surface-200 dark:hover:bg-surface-800",
     itemLink: "flex min-w-0 flex-1 items-center gap-2",
@@ -832,7 +840,7 @@ export const primeVuePassthrough = {
   tieredmenu: {
     root: cn(overlay, "z-[1100] min-w-44"),
     rootList: "flex flex-col gap-0.5 outline-none",
-    item: "relative data-[p-disabled=true]:pointer-events-none data-[p-disabled=true]:opacity-40 [&[data-p-focused=true]>div]:bg-surface-100 dark:[&[data-p-focused=true]>div]:bg-surface-800",
+    item: menuItem,
     itemContent:
       "flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-surface-700 transition-colors hover:bg-surface-100 dark:text-surface-200 dark:hover:bg-surface-800",
     itemLink: "flex min-w-0 flex-1 items-center gap-2",

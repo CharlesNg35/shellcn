@@ -3629,7 +3629,10 @@ describe("streaming stub panels", () => {
     const ws = FakeWS.instances[0];
     ws.emit("open");
     await flushPromises();
-    await w.get('[data-test="query-explain-button"]').trigger("click");
+    const explain = w.get('[data-test="query-explain-button"]');
+    // Its text label is hidden on narrow toolbars, so the name must not depend on it.
+    expect(explain.attributes("aria-label")).toBe("Explain");
+    await explain.trigger("click");
     const sent = JSON.parse(ws.sent.at(-1)!);
     expect(sent.explain).toBe("plan");
     ws.emit("message", {
