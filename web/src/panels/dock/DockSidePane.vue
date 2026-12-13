@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useTemplateRef } from "vue";
+import { computed, useTemplateRef } from "vue";
 import Button from "primevue/button";
 import { useDockStore } from "@/stores/dock";
 import AppIcon from "@/components/AppIcon.vue";
@@ -10,6 +10,13 @@ const props = defineProps<{ connectionId: string }>();
 const dock = useDockStore();
 const pane = useTemplateRef<HTMLElement>("pane");
 useDockPane(() => props.connectionId, "side", pane);
+
+function isWorkspaceTab(itemId: string): boolean {
+  return Boolean(
+    dock.state(props.connectionId).items.find((i) => i.id === itemId)?.tabKey,
+  );
+}
+const backLabel = computed(() => "Move to the bottom dock");
 </script>
 
 <template>
@@ -30,13 +37,20 @@ useDockPane(() => props.connectionId, "side", pane);
           severity="secondary"
           size="small"
           class="shrink-0"
-          aria-label="Move to the bottom dock"
-          title="Move to the bottom dock"
+          :aria-label="
+            isWorkspaceTab(activeId) ? 'Return to the workspace' : backLabel
+          "
+          :title="
+            isWorkspaceTab(activeId) ? 'Return to the workspace' : backLabel
+          "
           data-test="dock-to-bottom"
           @click="dock.move(connectionId, activeId, 'bottom')"
         >
           <AppIcon
-            :icon="{ type: 'lucide', value: 'panel-bottom' }"
+            :icon="{
+              type: 'lucide',
+              value: isWorkspaceTab(activeId) ? 'panel-left' : 'panel-bottom',
+            }"
             :size="14"
           />
         </Button>

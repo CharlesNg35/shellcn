@@ -115,6 +115,7 @@ export {
   Palette,
   PanelBottom,
   PanelLeft,
+  PanelRight,
   PanelLeftClose,
   PanelLeftOpen,
   PanelRightClose,

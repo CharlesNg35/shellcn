@@ -34,6 +34,9 @@ export interface DockItem {
   // Items in the side group show in a pane beside the workspace instead of
   // the bottom dock.
   group?: DockGroup;
+  // A workspace tab moved to the side pane. The workspace keeps rendering it,
+  // so it moves without remounting; closing the item returns it.
+  tabKey?: string;
 }
 
 export type DockGroup = "bottom" | "side";
@@ -48,6 +51,8 @@ interface DockState {
   collapsed: boolean;
   height: number;
   sideActiveId?: string;
+  // The item activated last in either pane, shown when the panes are merged.
+  lastActiveId?: string;
   // The side pane's share of the workspace width, in percent.
   sideSize: number;
   dialog?: DockItem | null;
@@ -98,6 +103,7 @@ export const useDockStore = defineStore("dock", () => {
 
   function setActive(id: string, group: DockGroup, itemId?: string): void {
     const s = state(id);
+    if (itemId) s.lastActiveId = itemId;
     if (group === "side") s.sideActiveId = itemId;
     else {
       s.activeId = itemId;
@@ -153,6 +159,10 @@ export const useDockStore = defineStore("dock", () => {
   function move(id: string, itemId: string, group: DockGroup): void {
     const item = state(id).items.find((i) => i.id === itemId);
     if (!item || groupOf(item) === group) return;
+    if (item.tabKey) {
+      close(id, itemId);
+      return;
+    }
     const from = groupOf(item);
     const next = successor(id, from, itemId);
     item.group = group === "side" ? "side" : undefined;

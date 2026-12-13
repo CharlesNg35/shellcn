@@ -1,4 +1,4 @@
-import { snap } from "../snap";
+import { snap, snapCurrent } from "../snap";
 import {
   expect,
   main,
@@ -12,7 +12,7 @@ import {
 const sidePane = (page: import("@playwright/test").Page) =>
   page.locator('[data-test="dock-side"]');
 
-test("split: Files opens beside the terminal, survives a reload, takes focus by key and moves to the dock", async ({
+test("split: the Files tab moves beside the terminal, survives a reload, takes focus by key and returns", async ({
   page,
   connectLive,
 }) => {
@@ -23,7 +23,7 @@ test("split: Files opens beside the terminal, survives a reload, takes focus by 
   await typeInTerminal(page, `touch ~/${marker} && echo split-$((6*7))`);
   await terminalShows(page, "split-42");
 
-  const filesTab = main(page).getByRole("tab", { name: "Files" });
+  const filesTab = main(page).getByRole("tab", { name: "Files", exact: true });
   await filesTab.dragTo(
     main(page).locator('[data-test="workspace-tabs-pane"]'),
     {
@@ -43,6 +43,12 @@ test("split: Files opens beside the terminal, survives a reload, takes focus by 
   expect(sideBox!.x).toBeGreaterThan(mainBox!.x + mainBox!.width - 8);
   expect(sideBox!.width).toBeGreaterThan(400);
   await terminalShows(page, "split-42");
+  await expect(
+    main(page).getByRole("tab", { name: "Files", exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    main(page).locator('[data-test="side-tab-link-files"]'),
+  ).toBeVisible();
   await snap(page, "split-terminal-files");
 
   await page.reload();
@@ -67,7 +73,79 @@ test("split: Files opens beside the terminal, survives a reload, takes focus by 
 
   await sidePane(page).locator('[data-test="dock-to-bottom"]').click();
   await expect(sidePane(page)).toHaveCount(0);
-  const bottom = page.locator('[data-test="dock-bottom"]');
-  await expect(bottom.getByText(marker, { exact: true })).toBeVisible();
-  await snap(page, "split-moved-to-dock");
+  await expect(
+    main(page).getByRole("tab", { name: "Files", exact: true }),
+  ).toHaveAttribute("aria-selected", "true");
+  await expect(main(page).getByText(marker, { exact: true })).toBeVisible();
+  await snap(page, "split-returned");
+});
+
+test("split: the Terminal tab moved to the side is the same shell, not a second one", async ({
+  page,
+  connectLive,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await connectLive("ssh");
+  await waitForPrompt(page);
+  await typeInTerminal(page, "echo before-$((20+1))");
+  await terminalShows(page, "before-21");
+  const sockets: string[] = [];
+  page.on("websocket", (ws) => sockets.push(ws.url()));
+
+  await main(page).locator('[data-test="tab-to-side"]').click();
+  const side = sidePane(page);
+  await expect(
+    side.getByRole("application", { name: "Terminal session" }),
+  ).toBeVisible();
+  await terminalShows(page, "before-21");
+  await expect(terminal(page)).toHaveCount(1);
+  await typeInTerminal(page, "echo after-$((20+2))");
+  await terminalShows(page, "after-22");
+  expect(sockets).toEqual([]);
+  await expect(
+    main(page).getByRole("tab", { name: "Terminal", exact: true }),
+  ).toHaveCount(0);
+  await main(page).locator('[data-test="side-tab-link-terminal"]').click();
+  await expect(side).toBeFocused();
+  await snap(page, "split-terminal-moved");
+});
+
+test("split: the gutter resizes from the keyboard, and a narrow window folds the split", async ({
+  page,
+  connectLive,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await connectLive("ssh");
+  await waitForPrompt(page);
+  await main(page).getByRole("tab", { name: "Files", exact: true }).click();
+  await main(page).locator('[data-test="tab-to-side"]').click();
+  const side = sidePane(page);
+  await expect(side).toBeVisible();
+
+  const gutter = page.getByRole("separator", { name: "Resize side pane" });
+  await expect(gutter).toHaveAttribute("aria-orientation", "vertical");
+  const before = (await side.boundingBox())!.width;
+  await gutter.focus();
+  for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowLeft");
+  await expect
+    .poll(async () => (await side.boundingBox())!.width)
+    .toBeGreaterThan(before + 80);
+  await expect(gutter).toHaveAttribute("aria-valuenow", /^40(\.0+)?$/);
+  await page.keyboard.press("Home");
+  await expect(gutter).toHaveAttribute("aria-valuetext", "Side pane 80%");
+  await page.keyboard.press("End");
+  await expect(gutter).toHaveAttribute("aria-valuetext", "Side pane 20%");
+  await snap(page, "split-keyboard-resized");
+
+  await page.setViewportSize({ width: 900, height: 800 });
+  await expect(side).toHaveCount(0);
+  await expect(
+    main(page).getByRole("tab", { name: "Files", exact: true }),
+  ).toBeVisible();
+  await snapCurrent(page, "split-narrow-folded");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(sidePane(page)).toBeVisible();
+  await expect(
+    main(page).getByRole("tab", { name: "Files", exact: true }),
+  ).toHaveCount(0);
 });

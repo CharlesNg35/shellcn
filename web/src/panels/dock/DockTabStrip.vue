@@ -7,20 +7,21 @@ import AppIcon from "@/components/AppIcon.vue";
 import TabPinButton from "../core/TabPinButton.vue";
 import { useCloseConfirm } from "../core/closeGuard";
 import { endPaneDrag, paneDrag, startPaneDrag } from "./paneDrag";
+import { useDockLayout } from "./useDockLayout";
 
 const props = defineProps<{ connectionId: string; group: DockGroup }>();
 const dock = useDockStore();
 const confirmClose = useCloseConfirm();
-const items = computed(() => dock.items(props.connectionId, props.group));
-const activeId = computed(() =>
-  dock.activeIdOf(props.connectionId, props.group),
-);
+const layout = useDockLayout(() => props.connectionId);
+const items = computed(() => layout.items(props.group));
+const activeId = computed(() => layout.activeId(props.group));
 const dropping = ref(false);
 
 const accepts = computed(
   () =>
     paneDrag.value?.connectionId === props.connectionId &&
     Boolean(paneDrag.value.itemId) &&
+    !paneDrag.value.tabKey &&
     paneDrag.value.from !== props.group,
 );
 
@@ -70,7 +71,12 @@ function onDrop(e: DragEvent): void {
         draggable="true"
         :data-test="`dock-tab-${item.id}`"
         @dragstart="
-          startPaneDrag($event, { connectionId, itemId: item.id, from: group })
+          startPaneDrag($event, {
+            connectionId,
+            itemId: item.id,
+            tabKey: item.tabKey,
+            from: group,
+          })
         "
         @dragend="endPaneDrag"
       >
@@ -95,7 +101,12 @@ function onDrop(e: DragEvent): void {
           rounded
           severity="secondary"
           size="small"
-          :aria-label="`Close ${item.title}`"
+          :aria-label="
+            item.tabKey
+              ? `Return ${item.title} to the workspace`
+              : `Close ${item.title}`
+          "
+          :title="item.tabKey ? 'Return to the workspace' : undefined"
           :pt="{ root: 'h-4 w-4 p-0 opacity-60 hover:opacity-100' }"
           @click.stop="closeItem(item.id)"
         >

@@ -1,4 +1,4 @@
-import { shallowRef } from "vue";
+import { nextTick, shallowRef } from "vue";
 import type { DockGroup } from "@/stores/dock";
 
 // What is being dragged towards a pane: a dock item, or a workspace tab that
@@ -28,4 +28,14 @@ export function endPaneDrag(): void {
 
 export function dockTarget(connectionId: string, group: DockGroup): string {
   return `[data-dock-pane="${group}"][data-connection="${CSS.escape(connectionId)}"]`;
+}
+
+// Focuses the side pane of a connection's workspace, once it is on the page.
+export function focusSidePane(connectionId: string): void {
+  void nextTick(() =>
+    document
+      .querySelector(dockTarget(connectionId, "side"))
+      ?.closest<HTMLElement>("section")
+      ?.focus(),
+  );
 }

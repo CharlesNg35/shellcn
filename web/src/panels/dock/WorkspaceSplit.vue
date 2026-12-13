@@ -1,20 +1,24 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, useId } from "vue";
 import Splitter from "primevue/splitter";
 import SplitterPanel from "primevue/splitterpanel";
 import { useDockStore } from "@/stores/dock";
 import DockSidePane from "./DockSidePane.vue";
 import { endPaneDrag, paneDrag } from "./paneDrag";
+import { useDockLayout } from "./useDockLayout";
 
 const props = defineProps<{ connectionId: string }>();
 const emit = defineEmits<{ dropTab: [key: string] }>();
 const dock = useDockStore();
-const split = computed(() => dock.items(props.connectionId, "side").length > 0);
+const layout = useDockLayout(() => props.connectionId);
+const split = computed(() => layout.items("side").length > 0);
 const sideSize = computed(() => dock.state(props.connectionId).sideSize);
+const sidePaneId = `${useId()}-side`;
 const over = ref(false);
 
 const dragging = computed(
   () =>
+    layout.canSplit.value &&
     paneDrag.value?.connectionId === props.connectionId &&
     paneDrag.value.from !== "side",
 );
@@ -34,6 +38,33 @@ function onDrop(e: DragEvent): void {
   else if (drag.tabKey) emit("dropTab", drag.tabKey);
   endPaneDrag();
 }
+
+const STEP = 2;
+const BIG_STEP = 10;
+
+// Keyboard resizing of the gutter, handled before PrimeVue's own, which only
+// moves while a key is held and so ignores single presses. The store owns the
+// size; the splitter follows it and updates aria-valuenow.
+function onGutterKey(e: KeyboardEvent): void {
+  const target = e.target as HTMLElement | null;
+  if (
+    !split.value ||
+    target?.getAttribute("data-pc-section") !== "gutterhandle"
+  )
+    return;
+  const step = e.shiftKey ? BIG_STEP : STEP;
+  const side = sideSize.value;
+  const next = {
+    ArrowLeft: side + step,
+    ArrowRight: side - step,
+    Home: Number.POSITIVE_INFINITY,
+    End: Number.NEGATIVE_INFINITY,
+  }[e.key];
+  if (next === undefined) return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (e.type === "keydown") dock.setSideSize(props.connectionId, next);
+}
 </script>
 
 <!-- The splitter is always rendered, with the side panel at zero while it is
@@ -43,6 +74,20 @@ function onDrop(e: DragEvent): void {
     class="h-full min-h-0"
     :class="split ? '' : '[&>[data-pc-section=gutter]]:hidden'"
     :gutter-size="4"
+    :pt="{
+      gutterHandle: {
+        'aria-label': 'Resize side pane',
+        'aria-orientation': 'vertical',
+        'aria-valuemin': 20,
+        'aria-valuemax': 80,
+        'aria-valuetext': `Side pane ${sideSize}%`,
+        'aria-controls': sidePaneId,
+        'data-test': 'split-gutter',
+      },
+    }"
+    :pt-options="{ mergeProps: true }"
+    @keydown.capture="onGutterKey"
+    @keyup.capture="onGutterKey"
     @resizeend="split && dock.setSideSize(connectionId, $event.sizes[1] ?? 50)"
   >
     <SplitterPanel
@@ -73,7 +118,11 @@ function onDrop(e: DragEvent): void {
       class="min-w-0"
       :class="split ? '' : 'hidden'"
     >
-      <DockSidePane v-if="split" :connection-id="connectionId" />
+      <DockSidePane
+        v-if="split"
+        :id="sidePaneId"
+        :connection-id="connectionId"
+      />
     </SplitterPanel>
   </Splitter>
 </template>

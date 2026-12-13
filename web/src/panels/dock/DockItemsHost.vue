@@ -1,19 +1,28 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { groupOf, useDockStore, type DockItem } from "@/stores/dock";
+import { useDockStore, type DockItem } from "@/stores/dock";
 import { closeScope } from "@/stores/closeGuards";
 import type { Action } from "@/types/projection";
 import PanelHost from "../core/PanelHost.vue";
 import LiveKeepAlive from "../core/LiveKeepAlive";
 import DockHeldNotice from "./DockHeldNotice.vue";
 import { dockTarget } from "./paneDrag";
+import { useDockLayout } from "./useDockLayout";
 
 const props = defineProps<{ connectionId: string; actions?: Action[] }>();
 const dock = useDockStore();
-const items = computed(() => dock.state(props.connectionId).items);
+const layout = useDockLayout(() => props.connectionId);
+// Workspace tabs in the side pane are rendered by the workspace itself.
+const items = computed(() =>
+  dock.state(props.connectionId).items.filter((i) => !i.tabKey),
+);
+
+function pane(item: DockItem) {
+  return layout.paneOf(item) ?? "bottom";
+}
 
 function shown(item: DockItem): boolean {
-  return dock.activeIdOf(props.connectionId, groupOf(item)) === item.id;
+  return layout.activeId(pane(item)) === item.id;
 }
 </script>
 
@@ -25,7 +34,7 @@ function shown(item: DockItem): boolean {
   <Teleport
     v-for="item in items"
     :key="item.id"
-    :to="dockTarget(connectionId, groupOf(item))"
+    :to="dockTarget(connectionId, pane(item))"
     defer
   >
     <LiveKeepAlive

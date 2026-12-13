@@ -28,7 +28,6 @@ import AppIcon from "../components/AppIcon.vue";
 import RoleGate from "../components/RoleGate.vue";
 import PluginUpdateBadge from "../components/PluginUpdateBadge.vue";
 import PanelHost from "../panels/core/PanelHost.vue";
-import LiveKeepAlive from "../panels/core/LiveKeepAlive";
 import { isRebuildablePanel } from "../panels/core/panelRetention";
 import ActionBar from "../panels/shared/ActionBar.vue";
 import ScopeBar from "../panels/shared/ScopeBar.vue";
@@ -42,7 +41,13 @@ import DashboardWorkspace from "../panels/dashboard/DashboardWorkspace.vue";
 import DockPanel from "../panels/dock/DockPanel.vue";
 import DockItemsHost from "../panels/dock/DockItemsHost.vue";
 import WorkspaceSplit from "../panels/dock/WorkspaceSplit.vue";
-import { endPaneDrag, startPaneDrag } from "../panels/dock/paneDrag";
+import WorkspaceTabPanels from "../panels/dock/WorkspaceTabPanels.vue";
+import {
+  endPaneDrag,
+  focusSidePane,
+  startPaneDrag,
+} from "../panels/dock/paneDrag";
+import { useDockLayout } from "../panels/dock/useDockLayout";
 import { useDockStore } from "../stores/dock";
 import ConnectionFormDialog from "../components/ConnectionFormDialog.vue";
 import ShareDialog from "../components/ShareDialog.vue";
@@ -257,12 +262,23 @@ const visibleTabs = computed(() =>
   ),
 );
 
+const dockLayout = useDockLayout(() => props.id);
+// Tabs moved to the side pane leave the workspace's tab bar while they are
+// there; the bar offers a link to each instead.
+const mainTabs = computed(() =>
+  visibleTabs.value.filter((t) => !dockLayout.sideTabs.value.has(t.key)),
+);
+const sideTabs = computed(() =>
+  visibleTabs.value.filter((t) => dockLayout.sideTabs.value.has(t.key)),
+);
+const sideActiveTab = computed(() => {
+  const id = dockLayout.activeId("side");
+  return dock.state(props.id).items.find((i) => i.id === id)?.tabKey;
+});
 const activeTab = computed(() =>
-  visibleTabs.value.find((t) => t.key === view.value.activeTab),
+  mainTabs.value.find((t) => t.key === view.value.activeTab),
 );
-const tabCacheKeys = computed(() =>
-  visibleTabs.value.map((t) => `${props.id}:${t.key}`),
-);
+const tabPanelTarget = computed(() => `#${CSS.escape(tabPanelId)}`);
 const rebuildableTabKeys = computed(
   () =>
     new Set(
@@ -290,13 +306,16 @@ function tabPanel(tab: TabDef) {
   return resolvedPanelType(tab, connectionConfig.value);
 }
 
-// A workspace tab opened to the side runs as its own instance in the side
-// pane, next to the tab itself.
+const sideTabId = (key: string) => `tab:${key}`;
+
+// Moves a workspace tab into the side pane: the same panel and session, shown
+// there until the user returns it.
 function openTabToSide(key: string): void {
   const tab = visibleTabs.value.find((t) => t.key === key);
-  if (!tab?.source) return;
+  if (!tab?.source || !dockLayout.canSplit.value) return;
   dock.open(props.id, {
-    id: `tab:${tab.key}`,
+    id: sideTabId(tab.key),
+    tabKey: tab.key,
     title: tab.label,
     icon: tab.icon,
     panel: tabPanel(tab),
@@ -304,6 +323,16 @@ function openTabToSide(key: string): void {
     config: tabConfig(tab),
     group: "side",
   });
+}
+
+function showSideTab(key: string): void {
+  dock.activate(props.id, sideTabId(key));
+  focusSidePane(props.id);
+}
+
+function selectTab(key: string): void {
+  if (dockLayout.sideTabs.value.has(key)) showSideTab(key);
+  else ws.setActiveTab(props.id, key);
 }
 
 function refSubtitle(ref: ResourceIdentity | undefined): string {
@@ -327,7 +356,7 @@ const actionSuccess = useActionSuccess({
   connectionId: () => props.id,
   tabs: visibleTabs,
   resolvePanel: tabPanel,
-  selectTab: (key) => ws.setActiveTab(props.id, key),
+  selectTab,
 });
 
 const scopeFilters = computed(() => projection.value?.scope ?? []);
@@ -347,7 +376,7 @@ const { folded: headerFolded, remeasure: remeasureHeader } = useFoldingBar(
 watch([headerActions, scopeFilters], remeasureHeader);
 
 watch(
-  visibleTabs,
+  mainTabs,
   (tabs) => {
     if (!tabs.length) return;
     if (!tabs.some((tab) => tab.key === view.value.activeTab)) {
@@ -357,17 +386,40 @@ watch(
   { flush: "post" },
 );
 
+// A tab returned from the side pane is shown where it lands; tabs that come
+// back because the window got narrow leave the current tab alone.
+watch(
+  [dockLayout.sideTabs, dockLayout.canSplit],
+  ([now, canSplit], [before, couldSplit]) => {
+    if (!canSplit || !couldSplit) return;
+    const returned = [...before].filter((key) => !now.has(key));
+    const key = returned.at(-1);
+    if (key && mainTabs.value.some((t) => t.key === key)) {
+      ws.setActiveTab(props.id, key);
+    }
+  },
+);
+
+// A tab the plugin no longer offers cannot stay in the side pane.
+watch(visibleTabs, (tabs) => {
+  if (!projection.value) return;
+  const keys = new Set(tabs.map((t) => t.key));
+  for (const item of dock.state(props.id).items) {
+    if (item.tabKey && !keys.has(item.tabKey)) dock.close(props.id, item.id);
+  }
+});
+
 async function onActionDone(
   action: Action,
   result?: Record<string, unknown>,
 ): Promise<void> {
   await actionSuccess.run(action, result);
 }
-// Tab content renders through KeepAlive, so every tab points at this container.
+// Tab content is teleported into this container, so every tab points at it.
 const tabPanelId = `${useId()}-tabpanel`;
 const tabsPane = useTemplateRef<HTMLElement>("tabsPane");
 useTabHost({
-  tabs: () => visibleTabs.value.map((t) => t.key),
+  tabs: () => mainTabs.value.map((t) => t.key),
   active: () => view.value.activeTab,
   activate: (key) => ws.setActiveTab(props.id, key),
   close: () => {},
@@ -580,7 +632,7 @@ useTabHost({
                 >
                   <TabList>
                     <Tab
-                      v-for="t in visibleTabs"
+                      v-for="t in mainTabs"
                       :key="t.key"
                       :value="t.key"
                       :pt="{ root: { 'aria-controls': tabPanelId } }"
@@ -600,7 +652,27 @@ useTabHost({
                   </TabList>
                 </Tabs>
                 <Button
-                  v-if="activeTab?.source"
+                  v-for="t in sideTabs"
+                  :key="`side:${t.key}`"
+                  type="button"
+                  text
+                  size="small"
+                  severity="secondary"
+                  class="mx-0.5 shrink-0"
+                  :aria-label="`${t.label}, open in the side pane`"
+                  :title="`${t.label} is open in the side pane`"
+                  :data-test="`side-tab-link-${t.key}`"
+                  @click="showSideTab(t.key)"
+                >
+                  <AppIcon :icon="t.icon" :size="14" />
+                  <span class="text-xs">{{ t.label }}</span>
+                  <AppIcon
+                    :icon="{ type: 'lucide', value: 'panel-right' }"
+                    :size="12"
+                  />
+                </Button>
+                <Button
+                  v-if="activeTab?.source && dockLayout.canSplit.value"
                   type="button"
                   text
                   rounded
@@ -624,24 +696,14 @@ useTabHost({
                 :aria-label="activeTab?.label"
                 class="min-h-0 flex-1 overflow-hidden"
               >
-                <LiveKeepAlive
-                  :active-key="activeTab ? `${id}:${activeTab.key}` : null"
-                  :keys="tabCacheKeys"
-                  :disposable="isRebuildableTab"
+                <p
+                  v-if="!mainTabs.length"
+                  class="p-6 text-sm text-muted-color"
+                  data-test="all-tabs-in-side"
                 >
-                  <PanelHost
-                    v-if="activeTab"
-                    :key="`${id}:${activeTab.key}`"
-                    :close-scope="closeScope('tab', id, activeTab.key)"
-                    :title="`${connection?.name ?? id} · ${activeTab.label}`"
-                    :panel="tabPanel(activeTab)"
-                    :connection-id="id"
-                    :source="activeTab.source"
-                    :config="tabConfig(activeTab)"
-                    :actions="projection.actions ?? []"
-                    @action-done="onActionDone"
-                  />
-                </LiveKeepAlive>
+                  Every tab is open in the side pane. Return one to show it
+                  here.
+                </p>
               </div>
             </div>
 
@@ -683,10 +745,28 @@ useTabHost({
           </WorkspaceSplit>
         </div>
 
-        <DockPanel v-if="dock.items(id, 'bottom').length" :connection-id="id" />
+        <DockPanel
+          v-if="dockLayout.items('bottom').length"
+          :connection-id="id"
+        />
         <DockItemsHost
           :connection-id="id"
           :actions="projection.actions ?? []"
+        />
+        <WorkspaceTabPanels
+          v-if="projection.layout === Layout.Tabs"
+          :connection-id="id"
+          :connection-name="connection?.name ?? id"
+          :tabs="visibleTabs"
+          :main-target="tabPanelTarget"
+          :main-active="activeTab?.key"
+          :side-tabs="dockLayout.sideTabs.value"
+          :side-active="sideActiveTab"
+          :actions="projection.actions ?? []"
+          :panel-of="tabPanel"
+          :config-of="tabConfig"
+          :rebuildable="isRebuildableTab"
+          @action-done="onActionDone"
         />
 
         <Dialog

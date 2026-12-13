@@ -16,6 +16,7 @@ import DockPanel from "./DockPanel.vue";
 import DockItemsHost from "./DockItemsHost.vue";
 import WorkspaceSplit from "./WorkspaceSplit.vue";
 import { endPaneDrag, paneDrag, startPaneDrag } from "./paneDrag";
+import { useDesktopViewport } from "@/test/viewport";
 
 const log: string[] = [];
 const PanelHostStub = defineComponent({
@@ -135,5 +136,52 @@ describe("WorkspaceSplit", () => {
     });
     await nextTick();
     expect(w.find('[data-test="split-drop-zone"]').exists()).toBe(false);
+  });
+
+  it("resizes the side pane from the keyboard through a named gutter", async () => {
+    useDesktopViewport();
+    const dock = useDockStore();
+    dock.open("c1", terminal("shell"));
+    dock.move("c1", "shell", "side");
+    const w = mountWorkspace();
+    await nextTick();
+    const gutter = w.get('[data-test="split-gutter"]');
+    expect(gutter.attributes()).toMatchObject({
+      role: "separator",
+      "aria-label": "Resize side pane",
+      "aria-orientation": "vertical",
+      "aria-valuemin": "20",
+      "aria-valuemax": "80",
+    });
+    const size = () => dock.state("c1").sideSize;
+    await gutter.trigger("keydown", { key: "ArrowLeft" });
+    await gutter.trigger("keyup", { key: "ArrowLeft" });
+    expect(size()).toBe(52);
+    await gutter.trigger("keydown", { key: "ArrowRight", shiftKey: true });
+    expect(size()).toBe(42);
+    await gutter.trigger("keydown", { key: "Home" });
+    expect(size()).toBe(80);
+    await nextTick();
+    expect(Number(gutter.attributes("aria-valuenow"))).toBe(20);
+    expect(gutter.attributes("aria-valuetext")).toBe("Side pane 80%");
+    await gutter.trigger("keydown", { key: "End" });
+    expect(size()).toBe(20);
+  });
+
+  it("folds the side pane into the bottom dock on a narrow window", async () => {
+    useDesktopViewport(800);
+    const dock = useDockStore();
+    dock.open("c1", terminal("shell"));
+    dock.open("c1", terminal("files"));
+    dock.move("c1", "files", "side");
+    const w = mountWorkspace();
+    await nextTick();
+    await nextTick();
+    expect(w.find('[data-test="dock-side"]').exists()).toBe(false);
+    expect(paneOf("files")).toBe("bottom");
+    expect(w.find('[data-test="dock-to-side"]').exists()).toBe(false);
+    expect(dock.state("c1").items.find((i) => i.id === "files")?.group).toBe(
+      "side",
+    );
   });
 });

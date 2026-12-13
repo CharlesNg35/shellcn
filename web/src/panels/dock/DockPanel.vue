@@ -5,12 +5,14 @@ import { useDockStore } from "@/stores/dock";
 import AppIcon from "@/components/AppIcon.vue";
 import DockTabStrip from "./DockTabStrip.vue";
 import { useDockPane } from "./useDockPane";
+import { useDockLayout } from "./useDockLayout";
 
 const props = defineProps<{ connectionId: string }>();
 const dock = useDockStore();
 const state = computed(() => dock.state(props.connectionId));
 const pane = useTemplateRef<HTMLElement>("pane");
 useDockPane(() => props.connectionId, "bottom", pane);
+const layout = useDockLayout(() => props.connectionId);
 
 let startY = 0;
 let startHeight = 0;
@@ -68,7 +70,7 @@ onBeforeUnmount(onResizeEnd);
     <DockTabStrip :connection-id="connectionId" group="bottom">
       <template #end="{ activeId }">
         <Button
-          v-if="activeId"
+          v-if="activeId && layout.canSplit.value"
           type="button"
           text
           rounded
