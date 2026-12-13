@@ -97,7 +97,11 @@ func TunnelsTab(prefix string) plugin.Panel {
 func TunnelActions(prefix string) []plugin.Action {
 	return []plugin.Action{
 		{ID: prefix + ".tunnel.create", Label: "New tunnel", Icon: plugin.Lucide("plus"), RouteID: prefix + ".tunnel.create"},
-		{ID: prefix + ".tunnel.open", Label: "Open", Icon: plugin.Lucide("external-link"), RouteID: prefix + ".tunnel.open", Open: plugin.OpenURL, Params: map[string]string{"id": "${record.id}"}},
+		{
+			ID: prefix + ".tunnel.open", Label: "Open", Icon: plugin.Lucide("external-link"), RouteID: prefix + ".tunnel.open", Open: plugin.OpenURL,
+			Params: map[string]string{"id": "${record.id}"}, Confirm: true, Target: "${record.name} (${record.target})",
+			ConfirmText: "Opens a service on the SSH server's network in a new tab. Every request through it is audited.",
+		},
 		{
 			ID: prefix + ".tunnel.delete", Label: "Delete", Icon: plugin.Lucide("trash"), RouteID: prefix + ".tunnel.delete",
 			Params: map[string]string{"id": "${record.id}"}, Confirm: true, Bulk: true, Noun: &plugin.Noun{One: "tunnel", Other: "tunnels"},
