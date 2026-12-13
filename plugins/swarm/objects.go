@@ -53,7 +53,7 @@ func secretResource() plugin.ResourceType {
 		Detail: plugin.DetailView{
 			Header: plugin.HeaderSpec{Title: "${resource.name}"},
 			Tabs: []plugin.Panel{
-				{Key: "overview", Label: "Overview", Icon: icon("info"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "swarm.secret.overview", Params: map[string]string{"id": "${resource.uid}"}}, Config: payloadDetailConfig("secret")},
+				{Key: "overview", Label: "Overview", Icon: plugin.Lucide("info"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "swarm.secret.overview", Params: map[string]string{"id": "${resource.uid}"}}, Config: payloadDetailConfig("secret")},
 			},
 		},
 	}
@@ -70,8 +70,8 @@ func configResource() plugin.ResourceType {
 		Detail: plugin.DetailView{
 			Header: plugin.HeaderSpec{Title: "${resource.name}"},
 			Tabs: []plugin.Panel{
-				{Key: "overview", Label: "Overview", Icon: icon("info"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "swarm.config.overview", Params: map[string]string{"id": "${resource.uid}"}}, Config: payloadDetailConfig("config")},
-				{Key: "data", Label: "Data", Icon: icon("file-text"), Type: plugin.PanelDocument, Source: &plugin.DataSource{RouteID: "swarm.config.overview", Params: map[string]string{"id": "${resource.uid}"}}, Config: plugin.DocumentConfig{ContentField: "data"}},
+				{Key: "overview", Label: "Overview", Icon: plugin.Lucide("info"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "swarm.config.overview", Params: map[string]string{"id": "${resource.uid}"}}, Config: payloadDetailConfig("config")},
+				{Key: "data", Label: "Data", Icon: plugin.Lucide("file-text"), Type: plugin.PanelDocument, Source: &plugin.DataSource{RouteID: "swarm.config.overview", Params: map[string]string{"id": "${resource.uid}"}}, Config: plugin.DocumentConfig{ContentField: "data"}},
 			},
 		},
 	}
@@ -79,10 +79,10 @@ func configResource() plugin.ResourceType {
 
 func payloadActions() []plugin.Action {
 	return []plugin.Action{
-		{ID: "swarm.secret.create", Label: "Create secret", Icon: icon("plus"), RouteID: "swarm.secret.create"},
-		{ID: "swarm.secret.remove", Label: "Remove", Icon: icon("trash"), RouteID: "swarm.secret.remove", Params: map[string]string{"id": "${resource.uid}"}, Confirm: true, ConfirmText: "Services that still use it cannot start new tasks until it is recreated.", Target: "${resource.name}", OnSuccess: &plugin.ActionSuccess{Navigate: plugin.NavigateList}, Bulk: true, Noun: &plugin.Noun{One: "secret", Other: "secrets"}},
-		{ID: "swarm.config.create", Label: "Create config", Icon: icon("plus"), RouteID: "swarm.config.create"},
-		{ID: "swarm.config.remove", Label: "Remove", Icon: icon("trash"), RouteID: "swarm.config.remove", Params: map[string]string{"id": "${resource.uid}"}, Confirm: true, Target: "${resource.name}", OnSuccess: &plugin.ActionSuccess{Navigate: plugin.NavigateList}, Bulk: true, Noun: &plugin.Noun{One: "config", Other: "configs"}},
+		{ID: "swarm.secret.create", Label: "Create secret", Icon: plugin.Lucide("plus"), RouteID: "swarm.secret.create"},
+		{ID: "swarm.secret.remove", Label: "Remove", Icon: plugin.Lucide("trash"), RouteID: "swarm.secret.remove", Params: map[string]string{"id": "${resource.uid}"}, Confirm: true, ConfirmText: "Services that still use it cannot start new tasks until it is recreated.", Target: "${resource.name}", OnSuccess: &plugin.ActionSuccess{Navigate: plugin.NavigateList}, Bulk: true, Noun: &plugin.Noun{One: "secret", Other: "secrets"}},
+		{ID: "swarm.config.create", Label: "Create config", Icon: plugin.Lucide("plus"), RouteID: "swarm.config.create"},
+		{ID: "swarm.config.remove", Label: "Remove", Icon: plugin.Lucide("trash"), RouteID: "swarm.config.remove", Params: map[string]string{"id": "${resource.uid}"}, Confirm: true, Target: "${resource.name}", OnSuccess: &plugin.ActionSuccess{Navigate: plugin.NavigateList}, Bulk: true, Noun: &plugin.Noun{One: "config", Other: "configs"}},
 	}
 }
 

@@ -18,7 +18,7 @@ var engine = dockerengine.Engine{
 	StartStates:    []string{"created", "configured", "exited", "stopped", "dead"},
 	StopStates:     []string{"running", "paused"},
 	NetworkCreate:  dockerengine.PodmanNetworkCreateSchema(),
-	ExtraTree:      []plugin.TreeGroup{{Key: "pods", Label: "Pods", Icon: icon("boxes"), ResourceKind: "pod"}},
+	ExtraTree:      []plugin.TreeGroup{{Key: "pods", Label: "Pods", Icon: plugin.Lucide("boxes"), ResourceKind: "pod"}},
 	ExtraResources: []plugin.ResourceType{podResource()},
 	ExtraActions:   podActions(),
 	ExtraRoutes:    podRoutes(),
@@ -75,8 +75,6 @@ func (p *Plugin) Connect(ctx context.Context, cfg plugin.ConnectConfig) (plugin.
 	return Connect(ctx, cfg)
 }
 
-func icon(name string) plugin.Icon { return plugin.Icon{Type: plugin.IconLucide, Value: name} }
-
 func inspectDetailConfig() plugin.ObjectDetailConfig {
 	return plugin.ObjectDetailConfig{RawToggle: true}
 }
@@ -101,9 +99,9 @@ func podResource() plugin.ResourceType {
 		Detail: plugin.DetailView{
 			Header: plugin.HeaderSpec{Title: "${resource.name}", StatusField: "status", Severities: dockerengine.StateSeverities()},
 			Tabs: []plugin.Panel{
-				{Key: "overview", Label: "Overview", Icon: icon("info"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "podman.pod.overview", Params: map[string]string{"id": "${resource.uid}"}}, Config: podOverviewDetailConfig()},
-				{Key: "containers", Label: "Containers", Icon: icon("box"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "podman.pod.containers", Params: map[string]string{"id": "${resource.uid}"}}, Config: plugin.TableConfig{Columns: podContainerColumns, EmptyText: "No containers found in this pod.", RefreshIntervalMs: 5000}},
-				{Key: "inspect", Label: "Inspect", Icon: icon("code"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "podman.pod.inspect", Params: map[string]string{"id": "${resource.uid}"}}, Config: inspectDetailConfig()},
+				{Key: "overview", Label: "Overview", Icon: plugin.Lucide("info"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "podman.pod.overview", Params: map[string]string{"id": "${resource.uid}"}}, Config: podOverviewDetailConfig()},
+				{Key: "containers", Label: "Containers", Icon: plugin.Lucide("box"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "podman.pod.containers", Params: map[string]string{"id": "${resource.uid}"}}, Config: plugin.TableConfig{Columns: podContainerColumns, EmptyText: "No containers found in this pod.", RefreshIntervalMs: 5000}},
+				{Key: "inspect", Label: "Inspect", Icon: plugin.Lucide("code"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "podman.pod.inspect", Params: map[string]string{"id": "${resource.uid}"}}, Config: inspectDetailConfig()},
 			},
 		},
 	}
@@ -132,9 +130,9 @@ func whenPodStatus(states ...string) *plugin.Condition {
 
 func podActions() []plugin.Action {
 	return []plugin.Action{
-		{ID: "podman.pod.start", Label: "Start", Icon: icon("play"), RouteID: "podman.pod.start", Params: map[string]string{"id": "${resource.uid}"}, EnabledWhen: whenPodStatus("Created", "Exited", "Stopped", "Dead", "Degraded")},
-		{ID: "podman.pod.stop", Label: "Stop", Icon: icon("square"), RouteID: "podman.pod.stop", Params: map[string]string{"id": "${resource.uid}"}, Confirm: true, ConfirmText: "Stop this pod?", EnabledWhen: whenPodStatus("Running", "Degraded", "Paused")},
-		{ID: "podman.pod.restart", Label: "Restart", Icon: icon("refresh-cw"), RouteID: "podman.pod.restart", Params: map[string]string{"id": "${resource.uid}"}, Confirm: true, ConfirmText: "Restart this pod?", EnabledWhen: whenPodStatus("Running", "Degraded", "Paused")},
-		{ID: "podman.pod.remove", Label: "Remove", Icon: icon("trash"), RouteID: "podman.pod.remove", Params: map[string]string{"id": "${resource.uid}"}, Confirm: true, ConfirmText: "Their containers are removed too.", ConfirmTextOne: "Its containers are removed too.", Target: "${resource.name}", Noun: &plugin.Noun{One: "pod", Other: "pods"}, OnSuccess: &plugin.ActionSuccess{Navigate: plugin.NavigateList}, Bulk: true},
+		{ID: "podman.pod.start", Label: "Start", Icon: plugin.Lucide("play"), RouteID: "podman.pod.start", Params: map[string]string{"id": "${resource.uid}"}, EnabledWhen: whenPodStatus("Created", "Exited", "Stopped", "Dead", "Degraded")},
+		{ID: "podman.pod.stop", Label: "Stop", Icon: plugin.Lucide("square"), RouteID: "podman.pod.stop", Params: map[string]string{"id": "${resource.uid}"}, Confirm: true, ConfirmText: "Stop this pod?", EnabledWhen: whenPodStatus("Running", "Degraded", "Paused")},
+		{ID: "podman.pod.restart", Label: "Restart", Icon: plugin.Lucide("refresh-cw"), RouteID: "podman.pod.restart", Params: map[string]string{"id": "${resource.uid}"}, Confirm: true, ConfirmText: "Restart this pod?", EnabledWhen: whenPodStatus("Running", "Degraded", "Paused")},
+		{ID: "podman.pod.remove", Label: "Remove", Icon: plugin.Lucide("trash"), RouteID: "podman.pod.remove", Params: map[string]string{"id": "${resource.uid}"}, Confirm: true, ConfirmText: "Their containers are removed too.", ConfirmTextOne: "Its containers are removed too.", Target: "${resource.name}", Noun: &plugin.Noun{One: "pod", Other: "pods"}, OnSuccess: &plugin.ActionSuccess{Navigate: plugin.NavigateList}, Bulk: true},
 	}
 }

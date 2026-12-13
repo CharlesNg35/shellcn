@@ -1,6 +1,7 @@
 package dockerengine
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -665,7 +666,7 @@ func ContainerStatsConfig() plugin.MetricsConfig {
 			{Key: "blockWrite", Label: "Block write", Unit: "bytes"},
 		},
 		Usage: []plugin.MetricUsage{
-			{Key: "memPct", Label: "Memory usage", Type: plugin.ColumnPercent, Usage: &plugin.UsageSpec{PercentKey: "memPct", UsedKey: "memUsed", TotalKey: "memLimit", UsedType: plugin.ColumnBytes, TotalType: plugin.ColumnBytes, WarnAt: 80, CriticalAt: 95}},
+			{Key: "memPct", Label: "Memory usage", Type: plugin.ColumnPercent, Usage: &plugin.UsageSpec{PercentKey: "memPct", UsedKey: "memUsed", TotalKey: "memLimit", UsedType: plugin.ColumnBytes, TotalType: plugin.ColumnBytes, WarnAt: plugin.Threshold(80), CriticalAt: plugin.Threshold(95)}},
 		},
 		Series: []plugin.MetricSeries{
 			{Key: "cpuPct", Label: "CPU", Unit: "%"},
@@ -742,7 +743,7 @@ func containerRowFromInspect(res dockerclient.ContainerInspectResult) Row {
 		plugin.RowRef: plugin.ResourceIdentity{Kind: "container", Name: name, UID: c.ID},
 	}
 	if c.Config != nil {
-		row["image"] = stringDefault(c.Config.Image, fmt.Sprint(row["image"]))
+		row["image"] = cmp.Or(c.Config.Image, fmt.Sprint(row["image"]))
 		row["compose"] = c.Config.Labels[ComposeProjectLabel]
 		row["composeService"] = c.Config.Labels["com.docker.compose.service"]
 	}
@@ -823,7 +824,7 @@ func imageResourceEvent(ctx context.Context, s *Session, msg events.Message) *pl
 	if id == "" {
 		return nil
 	}
-	name := stringDefault(msg.Actor.Attributes["name"], shortID(id))
+	name := cmp.Or(msg.Actor.Attributes["name"], shortID(id))
 	ref := plugin.ResourceIdentity{Kind: "image", Name: name, UID: id}
 	if msg.Action == events.ActionDelete || msg.Action == events.ActionUnTag {
 		return &plugin.ResourceEvent{Type: "deleted", Ref: ref}
@@ -878,7 +879,7 @@ func findImageSummary(items []image.Summary, id string) (image.Summary, bool) {
 }
 
 func volumeResourceEvent(ctx context.Context, s *Session, msg events.Message) *plugin.ResourceEvent {
-	name := stringDefault(msg.Actor.Attributes["name"], msg.Actor.ID)
+	name := cmp.Or(msg.Actor.Attributes["name"], msg.Actor.ID)
 	if name == "" {
 		return nil
 	}
@@ -903,7 +904,7 @@ func networkResourceEvent(ctx context.Context, s *Session, msg events.Message) *
 	if id == "" {
 		return nil
 	}
-	name := stringDefault(msg.Actor.Attributes["name"], shortID(id))
+	name := cmp.Or(msg.Actor.Attributes["name"], shortID(id))
 	ref := plugin.ResourceIdentity{Kind: "network", Name: name, UID: id}
 	if msg.Action == events.ActionDestroy || msg.Action == events.ActionRemove {
 		return &plugin.ResourceEvent{Type: "deleted", Ref: ref}
@@ -987,7 +988,7 @@ func dockerEventTypeForKind(kind string) string {
 }
 
 func eventTimelineRow(msg events.Message) Row {
-	name := stringDefault(msg.Actor.Attributes["name"], msg.Actor.ID)
+	name := cmp.Or(msg.Actor.Attributes["name"], msg.Actor.ID)
 	title := strings.TrimSpace(string(msg.Type) + " " + string(msg.Action))
 	body := name
 	if project := msg.Actor.Attributes[ComposeProjectLabel]; project != "" {
@@ -1237,7 +1238,7 @@ func containerOverviewForID(ctx context.Context, s *Session, id string) (Row, er
 		"mounts":       len(res.Container.Mounts),
 	}
 	if res.Container.Config != nil {
-		out["image"] = stringDefault(res.Container.Config.Image, fmt.Sprint(out["image"]))
+		out["image"] = cmp.Or(res.Container.Config.Image, fmt.Sprint(out["image"]))
 		out["entrypoint"] = strings.Join(res.Container.Config.Entrypoint, " ")
 		out["env"] = len(res.Container.Config.Env)
 		out["labels"] = res.Container.Config.Labels

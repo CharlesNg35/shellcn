@@ -27,8 +27,6 @@ type Engine struct {
 	ExtraRoutes    []plugin.Route
 }
 
-func icon(name string) plugin.Icon { return plugin.Icon{Type: plugin.IconLucide, Value: name} }
-
 func (e Engine) id(suffix string) string { return e.Prefix + "." + suffix }
 
 func uidParams() map[string]string { return map[string]string{"id": "${resource.uid}"} }
@@ -37,15 +35,15 @@ func uidParams() map[string]string { return map[string]string{"id": "${resource.
 // object kinds.
 func (e Engine) Tree() []plugin.TreeGroup {
 	groups := []plugin.TreeGroup{
-		{Key: "overview", Label: "Overview", Icon: icon("layout-dashboard"), Ref: OverviewRef()},
-		{Key: "containers", Label: "Containers", Icon: icon("box"), ResourceKind: "container"},
+		{Key: "overview", Label: "Overview", Icon: plugin.Lucide("layout-dashboard"), Ref: OverviewRef()},
+		{Key: "containers", Label: "Containers", Icon: plugin.Lucide("box"), ResourceKind: "container"},
 	}
 	groups = append(groups, e.ExtraTree...)
 	return append(groups,
-		plugin.TreeGroup{Key: "compose", Label: "Compose", Icon: icon("workflow"), ResourceKind: "compose"},
-		plugin.TreeGroup{Key: "images", Label: "Images", Icon: icon("layers"), ResourceKind: "image"},
-		plugin.TreeGroup{Key: "volumes", Label: "Volumes", Icon: icon("database"), ResourceKind: "volume"},
-		plugin.TreeGroup{Key: "networks", Label: "Networks", Icon: icon("globe"), ResourceKind: "network"},
+		plugin.TreeGroup{Key: "compose", Label: "Compose", Icon: plugin.Lucide("workflow"), ResourceKind: "compose"},
+		plugin.TreeGroup{Key: "images", Label: "Images", Icon: plugin.Lucide("layers"), ResourceKind: "image"},
+		plugin.TreeGroup{Key: "volumes", Label: "Volumes", Icon: plugin.Lucide("database"), ResourceKind: "volume"},
+		plugin.TreeGroup{Key: "networks", Label: "Networks", Icon: plugin.Lucide("globe"), ResourceKind: "network"},
 	)
 }
 
@@ -117,11 +115,11 @@ func (e Engine) source(routeSuffix string, params map[string]string) *plugin.Dat
 }
 
 func (e Engine) overviewTab(kind string, cfg plugin.ObjectDetailConfig, params map[string]string) plugin.Panel {
-	return plugin.Panel{Key: "overview", Label: "Overview", Icon: icon("info"), Type: plugin.PanelObjectDetail, Source: e.source(kind+".overview", params), Config: e.watchedObject(cfg, kind)}
+	return plugin.Panel{Key: "overview", Label: "Overview", Icon: plugin.Lucide("info"), Type: plugin.PanelObjectDetail, Source: e.source(kind+".overview", params), Config: e.watchedObject(cfg, kind)}
 }
 
 func (e Engine) inspectTab(kind string) plugin.Panel {
-	return plugin.Panel{Key: "inspect", Label: "Inspect", Icon: icon("code"), Type: plugin.PanelObjectDetail, Source: e.source(kind+".inspect", uidParams()), Config: inspectDetailConfig()}
+	return plugin.Panel{Key: "inspect", Label: "Inspect", Icon: plugin.Lucide("code"), Type: plugin.PanelObjectDetail, Source: e.source(kind+".inspect", uidParams()), Config: inspectDetailConfig()}
 }
 
 func (e Engine) overviewResource() plugin.ResourceType {
@@ -138,7 +136,7 @@ func (e Engine) overviewResource() plugin.ResourceType {
 		Columns: []plugin.Column{{Key: "name", Label: "Name"}},
 		Detail: plugin.DetailView{
 			Header: plugin.HeaderSpec{Title: "Overview"},
-			Tabs:   []plugin.Panel{{Key: "dashboard", Label: "Overview", Icon: icon("layout-dashboard"), Type: plugin.PanelDashboard, Config: dash}},
+			Tabs:   []plugin.Panel{{Key: "dashboard", Label: "Overview", Icon: plugin.Lucide("layout-dashboard"), Type: plugin.PanelDashboard, Config: dash}},
 		},
 	}
 }
@@ -199,13 +197,13 @@ func (e Engine) containerResource() plugin.ResourceType {
 			Header: plugin.HeaderSpec{Title: "${resource.name}", StatusField: "state", Severities: StateSeverities()},
 			Tabs: []plugin.Panel{
 				e.overviewTab("container", ContainerOverviewDetailConfig(), uidParams()),
-				{Key: "stats", Label: "Stats", Icon: icon("activity"), Type: plugin.PanelMetrics, Source: &plugin.DataSource{RouteID: e.id("container.stats"), Method: plugin.MethodWS, Params: uidParams()}, Config: ContainerStatsConfig(), VisibleWhen: running},
-				{Key: "processes", Label: "Processes", Icon: icon("list-tree"), Type: plugin.PanelTable, Source: e.source("container.processes", uidParams()), Config: plugin.TableConfig{Columns: ProcessColumns(), EmptyText: "No processes found."}, VisibleWhen: running},
-				{Key: "logs", Label: "Logs", Icon: icon("scroll-text"), Type: plugin.PanelLogStream, Source: &plugin.DataSource{RouteID: e.id("container.logs"), Method: plugin.MethodWS, Params: map[string]string{"id": "${resource.uid}", "tail": "200", "follow": "true", "timestamps": "true"}}, Config: plugin.LogStreamConfig{Since: true, Tail: true}},
-				{Key: "terminal", Label: "Exec", Icon: icon("terminal"), Type: plugin.PanelTerminal, Source: &plugin.DataSource{RouteID: e.id("container.exec"), Method: plugin.MethodWS, Params: map[string]string{"id": "${resource.uid}", "cols": "80", "rows": "24"}}, Config: plugin.TerminalConfig{Zoom: true, Search: true}, VisibleWhen: running},
+				{Key: "stats", Label: "Stats", Icon: plugin.Lucide("activity"), Type: plugin.PanelMetrics, Source: &plugin.DataSource{RouteID: e.id("container.stats"), Method: plugin.MethodWS, Params: uidParams()}, Config: ContainerStatsConfig(), VisibleWhen: running},
+				{Key: "processes", Label: "Processes", Icon: plugin.Lucide("list-tree"), Type: plugin.PanelTable, Source: e.source("container.processes", uidParams()), Config: plugin.TableConfig{Columns: ProcessColumns(), EmptyText: "No processes found."}, VisibleWhen: running},
+				{Key: "logs", Label: "Logs", Icon: plugin.Lucide("scroll-text"), Type: plugin.PanelLogStream, Source: &plugin.DataSource{RouteID: e.id("container.logs"), Method: plugin.MethodWS, Params: map[string]string{"id": "${resource.uid}", "tail": "200", "follow": "true", "timestamps": "true"}}, Config: plugin.LogStreamConfig{Since: true, Tail: true}},
+				{Key: "terminal", Label: "Exec", Icon: plugin.Lucide("terminal"), Type: plugin.PanelTerminal, Source: &plugin.DataSource{RouteID: e.id("container.exec"), Method: plugin.MethodWS, Params: map[string]string{"id": "${resource.uid}", "cols": "80", "rows": "24"}}, Config: plugin.TerminalConfig{Zoom: true, Search: true}, VisibleWhen: running},
 				ContainerFilesTab(e.id("container")),
-				{Key: "env", Label: "Env", Icon: icon("list"), Type: plugin.PanelTable, Source: e.source("container.env", uidParams()), Config: plugin.TableConfig{Columns: []plugin.Column{{Key: "key", Label: "Key", Sortable: true, Filterable: true}, {Key: "value", Label: "Value"}}, EmptyText: "No environment variables found."}},
-				{Key: "mounts", Label: "Mounts", Icon: icon("hard-drive"), Type: plugin.PanelTable, Source: e.source("container.mounts", uidParams()), Config: plugin.TableConfig{Columns: mountColumns(), EmptyText: "No bind mounts or volumes found."}},
+				{Key: "env", Label: "Env", Icon: plugin.Lucide("list"), Type: plugin.PanelTable, Source: e.source("container.env", uidParams()), Config: plugin.TableConfig{Columns: []plugin.Column{{Key: "key", Label: "Key", Sortable: true, Filterable: true}, {Key: "value", Label: "Value"}}, EmptyText: "No environment variables found."}},
+				{Key: "mounts", Label: "Mounts", Icon: plugin.Lucide("hard-drive"), Type: plugin.PanelTable, Source: e.source("container.mounts", uidParams()), Config: plugin.TableConfig{Columns: mountColumns(), EmptyText: "No bind mounts or volumes found."}},
 				e.inspectTab("container"),
 			},
 		},
@@ -233,7 +231,7 @@ func (e Engine) imageResource() plugin.ResourceType {
 			Header: plugin.HeaderSpec{Title: "${resource.name}"},
 			Tabs: []plugin.Panel{
 				e.overviewTab("image", ImageOverviewDetailConfig(), uidParams()),
-				{Key: "history", Label: "History", Icon: icon("history"), Type: plugin.PanelTable, Source: e.source("image.history", uidParams()), Config: plugin.TableConfig{Columns: ImageHistoryColumns(), EmptyText: "No image history found."}},
+				{Key: "history", Label: "History", Icon: plugin.Lucide("history"), Type: plugin.PanelTable, Source: e.source("image.history", uidParams()), Config: plugin.TableConfig{Columns: ImageHistoryColumns(), EmptyText: "No image history found."}},
 				e.inspectTab("image"),
 			},
 		},
@@ -290,8 +288,8 @@ func (e Engine) networkResource() plugin.ResourceType {
 			Header: plugin.HeaderSpec{Title: "${resource.name}"},
 			Tabs: []plugin.Panel{
 				e.overviewTab("network", NetworkOverviewDetailConfig(), uidParams()),
-				{Key: "ports", Label: "Ports", Icon: icon("network"), Type: plugin.PanelTable, Source: e.source("network.ports", uidParams()), Config: plugin.TableConfig{Columns: NetworkPortColumns(), EmptyText: "No published ports found.", RefreshIntervalMs: 5000}},
-				{Key: "topology", Label: "Topology", Icon: icon("git-fork"), Type: plugin.PanelGraph, Source: e.source("network.topology", nil), Config: plugin.GraphConfig{Layout: plugin.GraphLayoutGrid, FitView: true}},
+				{Key: "ports", Label: "Ports", Icon: plugin.Lucide("network"), Type: plugin.PanelTable, Source: e.source("network.ports", uidParams()), Config: plugin.TableConfig{Columns: NetworkPortColumns(), EmptyText: "No published ports found.", RefreshIntervalMs: 5000}},
+				{Key: "topology", Label: "Topology", Icon: plugin.Lucide("git-fork"), Type: plugin.PanelGraph, Source: e.source("network.topology", nil), Config: plugin.GraphConfig{Layout: plugin.GraphLayoutGrid, FitView: true}},
 				e.inspectTab("network"),
 			},
 		},
@@ -319,8 +317,8 @@ func (e Engine) composeResource() plugin.ResourceType {
 			Header: plugin.HeaderSpec{Title: "${resource.name}"},
 			Tabs: []plugin.Panel{
 				e.overviewTab("compose", ComposeOverviewDetailConfig(), project),
-				{Key: "containers", Label: "Containers", Icon: icon("box"), Type: plugin.PanelTable, Source: e.source("compose.containers", project), Config: plugin.TableConfig{Columns: ContainerColumns(), EmptyText: "No containers found in this project.", RefreshIntervalMs: 5000}},
-				{Key: "services", Label: "Services", Icon: icon("workflow"), Type: plugin.PanelTable, Source: e.source("compose.services", project), Config: plugin.TableConfig{Columns: composeServiceColumns(), EmptyText: "No Compose services found in this project.", RefreshIntervalMs: 5000}},
+				{Key: "containers", Label: "Containers", Icon: plugin.Lucide("box"), Type: plugin.PanelTable, Source: e.source("compose.containers", project), Config: plugin.TableConfig{Columns: ContainerColumns(), EmptyText: "No containers found in this project.", RefreshIntervalMs: 5000}},
+				{Key: "services", Label: "Services", Icon: plugin.Lucide("workflow"), Type: plugin.PanelTable, Source: e.source("compose.services", project), Config: plugin.TableConfig{Columns: composeServiceColumns(), EmptyText: "No Compose services found in this project.", RefreshIntervalMs: 5000}},
 			},
 		},
 	}
