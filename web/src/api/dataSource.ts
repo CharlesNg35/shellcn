@@ -544,6 +544,15 @@ export async function downloadRoute(
     }),
   );
   const { ticket } = (await res.json()) as { ticket: string };
+  downloadInFrame(
+    `${API_BASE}/connections/${connectionId}/downloads?ticket=${encodeURIComponent(ticket)}`,
+    options,
+  );
+}
+
+// downloadInFrame opens a ticketed download in a hidden frame, so the browser's
+// download manager writes it to disk.
+function downloadInFrame(url: string, options: RouteDownloadOptions): void {
   const frame = document.createElement("iframe");
   frame.hidden = true;
   frame.setAttribute("aria-hidden", "true");
@@ -563,8 +572,84 @@ export async function downloadRoute(
     cleanup();
     options.onError?.(apiErrorFromResponse(400, "Download failed", text ?? ""));
   });
-  frame.src = `${API_BASE}/connections/${connectionId}/downloads?ticket=${encodeURIComponent(ticket)}`;
+  frame.src = url;
   document.body.appendChild(frame);
+}
+
+export type StreamedExportFormat = "csv" | "ndjson" | "json";
+
+export interface StreamedExportSpec {
+  format: StreamedExportFormat;
+  columns: string[];
+  name: string;
+  maxRows?: number;
+}
+
+export type StreamedExportOutcome =
+  "complete" | "truncated" | "aborted" | "failed";
+
+export interface StreamedExportStatus {
+  id: string;
+  state: "preparing" | "running" | "done";
+  rows: number;
+  maxRows: number;
+  outcome?: StreamedExportOutcome;
+  error?: string;
+}
+
+function exportsPath(connectionId: string): string {
+  return `${API_BASE}/connections/${connectionId}/exports`;
+}
+
+/**
+ * Starts a server-side export of every row a list data source yields for the
+ * given filter and sort, and downloads it through the browser's download
+ * manager. Returns the export's id, for its status and cancel.
+ */
+export async function startStreamedExport(
+  connectionId: string,
+  ds: DataSource,
+  ctx: ResolveContext,
+  page: Omit<PageRequest, "cursor" | "limit">,
+  spec: StreamedExportSpec,
+  options: RouteDownloadOptions = {},
+): Promise<string> {
+  const params = withScope(connectionId, resolveParams(ds.params, ctx));
+  const query = queryParams(params, page).toString();
+  const res = await track(
+    connectionId,
+    apiFetch(exportsPath(connectionId), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ routeId: ds.routeId, query, ...spec }),
+    }),
+  );
+  const { id, ticket } = (await res.json()) as { id: string; ticket: string };
+  downloadInFrame(
+    `${exportsPath(connectionId)}?ticket=${encodeURIComponent(ticket)}`,
+    options,
+  );
+  return id;
+}
+
+export function streamedExportStatus(
+  connectionId: string,
+  id: string,
+  signal?: AbortSignal,
+): Promise<StreamedExportStatus> {
+  return getJSON<StreamedExportStatus>(
+    `${exportsPath(connectionId)}/${encodeURIComponent(id)}`,
+    signal,
+  );
+}
+
+export async function cancelStreamedExport(
+  connectionId: string,
+  id: string,
+): Promise<void> {
+  await apiFetch(`${exportsPath(connectionId)}/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
 }
 
 async function requestTicket(

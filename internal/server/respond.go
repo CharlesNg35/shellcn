@@ -89,14 +89,10 @@ func userMessage(err error) string {
 // client-actionable states — 503 (unavailable) and 501 (not supported) — carry
 // their message through, since it tells the user what to do, not a server fault.
 func writeError(w http.ResponseWriter, log *slog.Logger, err error) {
-	msg := userMessage(err)
+	msg, status := clientError(err)
 	err = cleanAgentError(err)
-	status := statusFor(err)
-	if !plugin.ExposesStatus(status) {
-		if log != nil {
-			log.Error("request failed", "err", err)
-		}
-		msg = http.StatusText(status)
+	if !plugin.ExposesStatus(status) && log != nil {
+		log.Error("request failed", "err", err)
 	}
 	env := errorEnvelope{Error: msg}
 	switch status {
@@ -106,6 +102,17 @@ func writeError(w http.ResponseWriter, log *slog.Logger, err error) {
 		env.Cause = connerr.Classify(err)
 	}
 	writeJSON(w, status, env)
+}
+
+// clientError is the message and status an error answers with; a server
+// fault's detail stays hidden.
+func clientError(err error) (string, int) {
+	msg := userMessage(err)
+	status := statusFor(cleanAgentError(err))
+	if !plugin.ExposesStatus(status) {
+		msg = http.StatusText(status)
+	}
+	return msg, status
 }
 
 func writeAuthRequired(w http.ResponseWriter, log *slog.Logger, err error) {

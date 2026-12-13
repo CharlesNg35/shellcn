@@ -841,6 +841,30 @@ component** reused unchanged by `sftp`, the SSH Files tab, `ftp`/`ftps`, `webdav
   `X-Content-Type-Options: nosniff` + `Content-Security-Policy: sandbox`; ranges
   are clamped; path traversal is validated server-side; every read/download is
   audited.
+- **Streamed export:** a table's "all rows" export runs on the server
+  (`internal/export`), never in the tab. The grid posts its list request
+  (route id + query string) with a format (CSV, NDJSON or a JSON array), its
+  columns and a row cap to `POST /api/connections/{id}/exports`. The core checks
+  that request like the list request it repeats: only `GET`, `safe`-risk,
+  non-stream routes that don't reveal secrets. It answers with a single-use link
+  that lives 60 s and is bound to the user, the connection and the browser
+  session. The browser downloads from that link, so the file streams to disk.
+  - The core pages through the route itself: it follows the cursor, falls back
+    to offsets when a route gives only a total, and takes a route that returns
+    everything at once in one call. Pages are paced at ten per second.
+  - Each page is masked through the same path as the list response. Row
+    envelope keys are dropped. CSV keeps exact numbers and quotes cells that
+    would read as formulas.
+  - Exports stop at the row cap (100 000 by default, 1 000 000 at most).
+  - Authorization runs again when the download starts, then every 50 pages or
+    60 s. If access is lost, the response is aborted so the browser marks the
+    file failed.
+  - A user runs at most two exports per instance (`429`). Each export has a
+    status (`GET …/exports/{exportId}`) and can be cancelled
+    (`DELETE …/exports/{exportId}`).
+  - One `data.export` audit event records the route, format, row count and
+    outcome (complete, truncated, aborted or failed).
+  - Core lists, such as the audit log, call `export.Serve` with their own pager.
 
 ---
 

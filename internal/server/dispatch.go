@@ -426,7 +426,14 @@ func (s *Server) invoke(ctx context.Context, res resolved, rc *plugin.RequestCon
 	if _, isDownload := result.(*plugin.Download); isDownload {
 		return result, nil
 	}
-	return plugin.RedactResult(result, res.route.Redaction())
+	return maskRouteResult(res.route, result)
+}
+
+// maskRouteResult applies a route's response masking. Every path that hands a
+// route's result to a client goes through it, so an export masks exactly what
+// the list response does.
+func maskRouteResult(route plugin.Route, result any) (any, error) {
+	return plugin.RedactResult(result, route.Redaction())
 }
 
 // InvokeRoute runs one non-streaming plugin route as the given user through the

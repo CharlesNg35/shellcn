@@ -1,117 +1,157 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { Page, Row } from "@/types/projection";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { effectScope } from "vue";
+import { ApiError } from "@/api/client";
+import type {
+  StreamedExportSpec,
+  StreamedExportStatus,
+} from "@/api/dataSource";
 
 const addToast = vi.fn();
-const exportRecords = vi.fn();
+const status = vi.fn();
+const cancelExport = vi.fn(async () => {});
 vi.mock("primevue/usetoast", () => ({ useToast: () => ({ add: addToast }) }));
-vi.mock("../../shared/exportData", () => ({
-  exportRecords: (...args: unknown[]) => exportRecords(...args),
+vi.mock("@/api/dataSource", () => ({
+  streamedExportStatus: (...args: unknown[]) => status(...args),
+  cancelStreamedExport: (...args: unknown[]) => cancelExport(...(args as [])),
 }));
 
-const { useExportAll } = await import("./useExportAll");
-const { WALK_PAGE_SIZE } = await import("../stream/pageThrough");
+const { useExportAll, EXPORT_MAX_ROWS, EXPORT_POLL_MS } =
+  await import("./useExportAll");
 
-function rowsFrom(start: number, n: number): Row[] {
-  return Array.from({ length: n }, (_, i) => ({ id: start + i }));
+function done(
+  outcome: StreamedExportStatus["outcome"],
+  rows: number,
+  error?: string,
+): StreamedExportStatus {
+  return {
+    id: "x1",
+    state: "done",
+    rows,
+    maxRows: EXPORT_MAX_ROWS,
+    outcome,
+    error,
+  };
+}
+
+type Start = (
+  spec: StreamedExportSpec,
+  onError: (m: string) => void,
+) => Promise<string>;
+
+function setup(start = vi.fn<Start>(async () => "x1")) {
+  const scope = effectScope();
+  const exp = scope.run(() =>
+    useExportAll({
+      name: () => "rows",
+      columns: () => ["id", "name"],
+      connectionId: () => "c1",
+      start,
+    }),
+  )!;
+  return { exp, start, scope };
 }
 
 describe("useExportAll", () => {
   beforeEach(() => {
+    vi.useFakeTimers();
     addToast.mockReset();
-    exportRecords.mockReset();
+    status.mockReset();
+    cancelExport.mockClear();
   });
+  afterEach(() => vi.useRealTimers());
 
-  it("follows cursors until the last page and exports every row", async () => {
-    const fetch = vi.fn(
-      async (cursor: string, limit: number): Promise<Page<Row>> => {
-        expect(limit).toBe(WALK_PAGE_SIZE);
-        if (cursor === "") return { items: rowsFrom(0, 2), nextCursor: "c2" };
-        return { items: rowsFrom(2, 1), nextCursor: "" };
-      },
-    );
-    const exp = useExportAll({
-      name: () => "t",
-      columns: () => ["id"],
-      fetch,
+  it("asks the server for the view's columns and follows the export to its end", async () => {
+    status
+      .mockResolvedValueOnce({ ...done(undefined, 0), state: "preparing" })
+      .mockResolvedValueOnce({ ...done(undefined, 2500), state: "running" })
+      .mockResolvedValueOnce(done("complete", 4000));
+    const { exp, start } = setup();
+    const run = exp.run("ndjson");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(start.mock.calls[0][0]).toEqual({
+      format: "ndjson",
+      columns: ["id", "name"],
+      name: "rows",
+      maxRows: EXPORT_MAX_ROWS,
     });
-    await exp.run("csv");
-    expect(fetch.mock.calls.map((c) => c[0])).toEqual(["", "c2"]);
-    expect(exportRecords).toHaveBeenCalledWith(
-      "t",
-      ["id"],
-      rowsFrom(0, 3),
-      "csv",
-    );
-    expect(addToast.mock.calls[0][0].summary).toBe("Exported 3 rows");
+    expect(exp.phase.value).toBe("preparing");
+    await vi.advanceTimersByTimeAsync(EXPORT_POLL_MS * 2);
+    expect(exp.phase.value).toBe("running");
+    expect(exp.fetched.value).toBe(2500);
+    await vi.advanceTimersByTimeAsync(EXPORT_POLL_MS);
+    await run;
     expect(exp.running.value).toBe(false);
-  });
-
-  it("pages by offset when a source reports a total without cursors", async () => {
-    const fetch = vi.fn(async (cursor: string): Promise<Page<Row>> => ({
-      items: rowsFrom(Number(cursor || 0), cursor ? 1 : 2),
-      nextCursor: "",
-      total: 3,
-    }));
-    const exp = useExportAll({ name: () => "t", columns: () => ["id"], fetch });
-    await exp.run("json");
-    expect(fetch.mock.calls.map((c) => c[0])).toEqual(["", "2"]);
-    expect(exportRecords.mock.calls[0][2]).toHaveLength(3);
-  });
-
-  it("aborts a cancelled run and never lets it finish a newer one", async () => {
-    const signals: AbortSignal[] = [];
-    const release: (() => void)[] = [];
-    const fetch = vi.fn(
-      (cursor: string, _limit: number, signal: AbortSignal) =>
-        new Promise<Page<Row>>((resolve) => {
-          signals.push(signal);
-          release.push(() =>
-            resolve({
-              items: rowsFrom(0, 1),
-              nextCursor: cursor === "" ? "next" : "",
-            }),
-          );
-        }),
-    );
-    const exp = useExportAll({ name: () => "t", columns: () => ["id"], fetch });
-    const first = exp.run("csv");
-    exp.cancel();
-    expect(signals[0].aborted).toBe(true);
-    expect(exp.running.value).toBe(false);
-
-    const second = exp.run("json");
-    expect(exp.running.value).toBe(true);
-    release[0]();
-    await first;
-    // The old run stopped: no second page, no export, still running the new one.
-    expect(fetch).toHaveBeenCalledTimes(2);
-    expect(exp.running.value).toBe(true);
-    expect(signals[1].aborted).toBe(false);
-
-    release[1]();
-    await Promise.resolve();
-    await Promise.resolve();
-    release[2]();
-    await second;
-    expect(fetch.mock.calls.map((c) => c[0])).toEqual(["", "", "next"]);
-    expect(exportRecords).toHaveBeenCalledTimes(1);
-    expect(exportRecords.mock.calls[0][3]).toBe("json");
-    expect(exp.running.value).toBe(false);
-  });
-
-  it("reports a failure and exports nothing", async () => {
-    const exp = useExportAll({
-      name: () => "t",
-      columns: () => ["id"],
-      fetch: async () => {
-        throw new Error("boom");
-      },
+    expect(addToast.mock.calls[0][0]).toMatchObject({
+      severity: "success",
+      summary: "Exported 4,000 rows",
     });
-    await exp.run("csv");
-    expect(exportRecords).not.toHaveBeenCalled();
+  });
+
+  it("warns when the export stopped at the row limit", async () => {
+    status.mockResolvedValue(done("truncated", EXPORT_MAX_ROWS));
+    const { exp } = setup();
+    const run = exp.run("csv");
+    await vi.advanceTimersByTimeAsync(EXPORT_POLL_MS);
+    await run;
+    expect(addToast.mock.calls[0][0]).toMatchObject({
+      severity: "warn",
+      summary: `Exported the first ${EXPORT_MAX_ROWS.toLocaleString()} rows`,
+    });
+  });
+
+  it("reports a failed export with the server's reason", async () => {
+    status.mockResolvedValue(
+      done("failed", 3000, "access to this connection ended during the export"),
+    );
+    const { exp } = setup();
+    const run = exp.run("csv");
+    await vi.advanceTimersByTimeAsync(EXPORT_POLL_MS);
+    await run;
     expect(addToast.mock.calls[0][0]).toMatchObject({
       severity: "error",
-      detail: "boom",
+      detail: "access to this connection ended during the export",
     });
+  });
+
+  it("reports a refused start, such as too many exports at once", async () => {
+    const { exp } = setup(
+      vi.fn<Start>(async () => {
+        throw new ApiError(429, "you already have 2 exports running");
+      }),
+    );
+    await exp.run("csv");
+    expect(addToast.mock.calls[0][0]).toMatchObject({
+      severity: "error",
+      detail: "you already have 2 exports running",
+    });
+    expect(exp.running.value).toBe(false);
+  });
+
+  it("cancels on the server and reports only the cancel", async () => {
+    status.mockResolvedValue({ ...done(undefined, 10), state: "running" });
+    const { exp } = setup();
+    const run = exp.run("csv");
+    await vi.advanceTimersByTimeAsync(EXPORT_POLL_MS);
+    exp.cancel();
+    await vi.advanceTimersByTimeAsync(EXPORT_POLL_MS * 3);
+    await run;
+    expect(cancelExport).toHaveBeenCalledWith("c1", "x1");
+    expect(addToast.mock.calls.map((c) => c[0].summary)).toEqual([
+      "Export cancelled",
+    ]);
+    expect(exp.running.value).toBe(false);
+  });
+
+  it("stops following when its view goes away", async () => {
+    status.mockResolvedValue({ ...done(undefined, 10), state: "running" });
+    const { exp, scope } = setup();
+    const run = exp.run("csv");
+    await vi.advanceTimersByTimeAsync(EXPORT_POLL_MS);
+    const calls = status.mock.calls.length;
+    scope.stop();
+    await vi.advanceTimersByTimeAsync(EXPORT_POLL_MS * 5);
+    await run;
+    expect(status.mock.calls.length).toBe(calls);
+    expect(cancelExport).not.toHaveBeenCalled();
   });
 });

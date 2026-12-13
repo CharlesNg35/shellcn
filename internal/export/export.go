@@ -1,0 +1,221 @@
+// Package export streams a list data source to the browser as CSV, NDJSON or
+// a JSON array, one page at a time, so no export is ever held in memory.
+package export
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"mime"
+	"net/http"
+	"regexp"
+	"strings"
+	"time"
+
+	"golang.org/x/time/rate"
+)
+
+type Format string
+
+const (
+	CSV    Format = "csv"
+	NDJSON Format = "ndjson"
+	JSON   Format = "json"
+)
+
+const (
+	DefaultMaxRows = 100_000
+	MaxRowsCap     = 1_000_000
+	PageSize       = 1000
+	maxColumns     = 1000
+	maxColumnName  = 512
+	bufferSize     = 64 << 10
+)
+
+// Pacing keeps a long export from hammering the upstream: a million rows
+// take at least 100 s.
+var pagePace = rate.Limit(10)
+
+const pageBurst = 3
+
+var (
+	ErrInvalid    = errors.New("invalid export")
+	ErrClientGone = errors.New("the browser stopped the download")
+	ErrLoop       = errors.New("the list returned the same cursor twice")
+)
+
+// Spec says what to export. Columns name the row keys to keep, in order; when
+// empty, every key of the first page is kept, sorted.
+type Spec struct {
+	Format  Format   `json:"format"`
+	Columns []string `json:"columns,omitempty"`
+	MaxRows int      `json:"maxRows,omitempty"`
+	Name    string   `json:"name,omitempty"`
+}
+
+// Normalize checks the spec and fills its defaults.
+func (s Spec) Normalize() (Spec, error) {
+	switch s.Format {
+	case CSV, NDJSON, JSON:
+	default:
+		return s, fmt.Errorf("%w: format must be csv, ndjson or json", ErrInvalid)
+	}
+	if len(s.Columns) > maxColumns {
+		return s, fmt.Errorf("%w: at most %d columns", ErrInvalid, maxColumns)
+	}
+	for _, c := range s.Columns {
+		if c == "" || len(c) > maxColumnName || isEnvelopeKey(c) {
+			return s, fmt.Errorf("%w: column %q", ErrInvalid, c)
+		}
+	}
+	if s.MaxRows <= 0 {
+		s.MaxRows = DefaultMaxRows
+	}
+	s.MaxRows = min(s.MaxRows, MaxRowsCap)
+	s.Columns = append([]string(nil), s.Columns...)
+	return s, nil
+}
+
+// Pager returns one page of rows and the cursor of the next; an empty next
+// ends the export.
+type Pager func(ctx context.Context, cursor string, limit int) (rows []map[string]any, next string, err error)
+
+type Outcome string
+
+const (
+	Complete  Outcome = "complete"
+	Truncated Outcome = "truncated"
+	Aborted   Outcome = "aborted"
+	Failed    Outcome = "failed"
+)
+
+// Result reports how far an export got. Once Started, the status line and
+// part of the file have gone out: a failure can then only abort the response.
+type Result struct {
+	Rows      int
+	Truncated bool
+	Started   bool
+}
+
+// Outcome names how the export ended, given the error Serve returned.
+func (r Result) Outcome(err error) Outcome {
+	switch {
+	case err == nil && r.Truncated:
+		return Truncated
+	case err == nil:
+		return Complete
+	case errors.Is(err, context.Canceled), errors.Is(err, ErrClientGone):
+		return Aborted
+	default:
+		return Failed
+	}
+}
+
+// Serve streams every row the pager yields, up to spec.MaxRows. The first page
+// is read before anything is written, so an early failure can still answer
+// with a normal error response.
+func Serve(ctx context.Context, w http.ResponseWriter, spec Spec, pager Pager) (Result, error) {
+	var res Result
+	spec, err := spec.Normalize()
+	if err != nil {
+		return res, err
+	}
+	pace := rate.NewLimiter(pagePace, pageBurst)
+	if err := pace.Wait(ctx); err != nil {
+		return res, err
+	}
+	rows, next, err := pager(ctx, "", PageSize)
+	if err != nil {
+		return res, err
+	}
+	if len(spec.Columns) == 0 {
+		spec.Columns = columnsOf(rows)
+	}
+
+	h := w.Header()
+	h.Set("Content-Type", contentType(spec.Format))
+	h.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": fileName(spec, time.Now())}))
+	h.Set("Cache-Control", "no-store")
+	h.Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(http.StatusOK)
+	res.Started = true
+
+	bw := bufio.NewWriterSize(w, bufferSize)
+	out := newWriter(spec, bw)
+	flush := func() error {
+		if err := bw.Flush(); err != nil {
+			return fmt.Errorf("%w: %w", ErrClientGone, err)
+		}
+		if err := http.NewResponseController(w).Flush(); err != nil && !errors.Is(err, http.ErrNotSupported) {
+			return fmt.Errorf("%w: %w", ErrClientGone, err)
+		}
+		return nil
+	}
+	if err := out.begin(); err != nil {
+		return res, fmt.Errorf("%w: %w", ErrClientGone, err)
+	}
+	cursor := ""
+	for {
+		for _, row := range rows {
+			if res.Rows == spec.MaxRows {
+				res.Truncated = true
+				break
+			}
+			if err := out.row(row); err != nil {
+				return res, fmt.Errorf("%w: %w", ErrClientGone, err)
+			}
+			res.Rows++
+		}
+		if err := flush(); err != nil {
+			return res, err
+		}
+		if next != "" && res.Rows == spec.MaxRows {
+			res.Truncated = true
+		}
+		if res.Truncated || next == "" || len(rows) == 0 {
+			break
+		}
+		if next == cursor {
+			return res, ErrLoop
+		}
+		if err := pace.Wait(ctx); err != nil {
+			return res, err
+		}
+		if err := ctx.Err(); err != nil {
+			return res, err
+		}
+		cursor = next
+		if rows, next, err = pager(ctx, cursor, PageSize); err != nil {
+			return res, err
+		}
+	}
+	if err := out.end(); err != nil {
+		return res, fmt.Errorf("%w: %w", ErrClientGone, err)
+	}
+	return res, flush()
+}
+
+func contentType(f Format) string {
+	switch f {
+	case CSV:
+		return "text/csv; charset=utf-8"
+	case NDJSON:
+		return "application/x-ndjson; charset=utf-8"
+	default:
+		return "application/json; charset=utf-8"
+	}
+}
+
+var unsafeName = regexp.MustCompile(`[^\p{L}\p{N}._-]+`)
+
+func fileName(spec Spec, now time.Time) string {
+	base := strings.Trim(unsafeName.ReplaceAllString(spec.Name, "-"), "-.")
+	if base == "" {
+		base = "export"
+	}
+	if r := []rune(base); len(r) > 80 {
+		base = string(r[:80])
+	}
+	return fmt.Sprintf("%s-%s.%s", base, now.UTC().Format("2006-01-02T15-04-05"), spec.Format)
+}
