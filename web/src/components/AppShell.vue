@@ -242,7 +242,7 @@ async function onConnectionSaved(payload: {
     <ConnectionFormDialog
       :visible="dialogs.visible"
       :connection-id="dialogs.editId"
-      :protocol="dialogs.protocol"
+      :preset-protocol="dialogs.protocol"
       @update:visible="(v) => (dialogs.visible = v)"
       @saved="onConnectionSaved"
     />

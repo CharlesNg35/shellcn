@@ -42,7 +42,7 @@ import type {
 const props = defineProps<{
   visible: boolean;
   connectionId?: string | null;
-  protocol?: string | null;
+  presetProtocol?: string | null;
 }>();
 const emit = defineEmits<{
   "update:visible": [value: boolean];
@@ -225,8 +225,8 @@ watch(
     reset();
     void aiProviders.load().catch(() => {});
     if (props.connectionId) void loadForEdit(props.connectionId);
-    else if (props.protocol)
-      void selectPlugin(props.protocol).catch(clearProtocol);
+    else if (props.presetProtocol)
+      void selectPlugin(props.presetProtocol).catch(clearProtocol);
   },
   { immediate: true },
 );
