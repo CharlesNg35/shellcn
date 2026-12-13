@@ -143,7 +143,7 @@ test("postgresql forms: nested columns and typed drop", async ({ page }) => {
   const table = uniqueName("ux_parent").replace(/-/g, "_");
   execFileSync("docker", [
     "exec",
-    `shellcn-live-${process.env.LIVE_SLOT}-postgres-1`,
+    `${live.composeProject}-postgres-1`,
     "psql",
     "-U",
     live.targets.postgres.user,

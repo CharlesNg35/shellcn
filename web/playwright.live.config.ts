@@ -3,8 +3,13 @@ import {
   devices,
   type ReporterDescription,
 } from "@playwright/test";
+import { SLOT_HINT } from "./e2e-live/slotEnv";
 
-const baseURL = process.env.LIVE_BASE_URL ?? "http://127.0.0.1:20081";
+// Without the slot env a run would hit whichever server owns a default port.
+const baseURL = process.env.LIVE_BASE_URL;
+if (!baseURL) {
+  throw new Error(`live e2e: LIVE_BASE_URL is not set; ${SLOT_HINT}`);
+}
 
 // Sharded CI jobs emit uniquely named blob reports that a later job merges.
 function reporter(): ReporterDescription[] | "list" {

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { liveSlot } from "./slotEnv";
 
 function readEnvFile(path: string | undefined): Record<string, string> {
   if (!path) return {};
@@ -23,7 +24,7 @@ function value(key: string, fallback?: string): string {
   return v;
 }
 
-const slot = Number(process.env.LIVE_SLOT ?? 0);
+const slot = liveSlot(process.env.LIVE_SLOT ?? file.LIVE_SLOT);
 const base = 20000 + slot * 100;
 
 function port(key: string, offset: number): number {
