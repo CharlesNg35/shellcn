@@ -1,4 +1,4 @@
-import { computed, watchEffect, type WritableComputedRef } from "vue";
+import { computed, type WritableComputedRef } from "vue";
 import { defineStore } from "pinia";
 import { createGlobalState, useLocalStorage } from "@vueuse/core";
 import { useTheme, type ThemeMode } from "../composables/useTheme";
@@ -72,9 +72,33 @@ export function sanitizePreferences(
   };
 }
 
-// The persisted preference set, usable before Pinia exists (main.ts applies
-// density at boot) and shared by the Pinia store.
+// The grid kept its own density under this key before it read the
+// preferences; a value chosen there carries over once.
+const LEGACY_TABLE_KEY = "shellcn.table.preferences";
+
+function migrateLegacyDensity(): void {
+  if (typeof localStorage === "undefined") return;
+  const legacy = localStorage.getItem(LEGACY_TABLE_KEY);
+  if (legacy === null) return;
+  localStorage.removeItem(LEGACY_TABLE_KEY);
+  if (localStorage.getItem(STORAGE_KEY) !== null) return;
+  try {
+    const density = (JSON.parse(legacy) as { density?: unknown }).density;
+    if (density === "compact") {
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({ ...DEFAULT_PREFERENCES, density }),
+      );
+    }
+  } catch {
+    // An unreadable legacy value is simply dropped.
+  }
+}
+
+// The persisted preference set, usable outside components (grid cell
+// formatters, the editor keymap) and shared by the Pinia store.
 export const usePreferencesState = createGlobalState(() => {
+  migrateLegacyDensity();
   const stored = useLocalStorage<StoredPreferences>(
     STORAGE_KEY,
     { ...DEFAULT_PREFERENCES },
@@ -85,14 +109,6 @@ export const usePreferencesState = createGlobalState(() => {
   function update(patch: Partial<StoredPreferences>): void {
     stored.value = sanitizePreferences({ ...values.value, ...patch });
   }
-
-  watchEffect(
-    () => {
-      if (typeof document === "undefined") return;
-      document.documentElement.dataset.density = values.value.density;
-    },
-    { flush: "sync" },
-  );
 
   return {
     values,

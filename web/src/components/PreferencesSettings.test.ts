@@ -32,7 +32,7 @@ describe("PreferencesSettings", () => {
 
     expect(useTheme().mode.value).toBe("dark");
     expect(document.documentElement.classList.contains("dark")).toBe(true);
-    expect(document.documentElement.dataset.density).toBe("compact");
+    expect(prefs.density).toBe("compact");
     expect(prefs.dateFormat).toBe("iso");
     expect(prefs.editorKeymap).toBe("vim");
     expect(wrapper.get("[data-test='pref-date-sample']").text()).toMatch(

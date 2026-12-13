@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { nextTick } from "vue";
 import { createPinia, setActivePinia } from "pinia";
 import {
@@ -46,11 +46,33 @@ describe("usePreferencesStore", () => {
     expect(prefs.defaultPageSize).toBe(250);
   });
 
-  it("applies density to the document element", async () => {
-    const prefs = usePreferencesStore();
-    prefs.density = "compact";
-    await nextTick();
-    expect(document.documentElement.dataset.density).toBe("compact");
+  it("carries the grid's old density choice over once", async () => {
+    localStorage.removeItem("shellcn.preferences");
+    localStorage.setItem(
+      "shellcn.table.preferences",
+      JSON.stringify({ density: "compact" }),
+    );
+    vi.resetModules();
+    const fresh = await import("./preferences");
+    expect(fresh.usePreferencesState().values.value.density).toBe("compact");
+    expect(localStorage.getItem("shellcn.table.preferences")).toBeNull();
+  });
+
+  it("never lets the old grid value override a saved preference", async () => {
+    localStorage.setItem(
+      "shellcn.preferences",
+      JSON.stringify({ ...DEFAULT_PREFERENCES, density: "comfortable" }),
+    );
+    localStorage.setItem(
+      "shellcn.table.preferences",
+      JSON.stringify({ density: "compact" }),
+    );
+    vi.resetModules();
+    const fresh = await import("./preferences");
+    expect(fresh.usePreferencesState().values.value.density).toBe(
+      "comfortable",
+    );
+    expect(localStorage.getItem("shellcn.table.preferences")).toBeNull();
   });
 
   it("proxies terminal font settings onto the terminal preferences", () => {
