@@ -1,13 +1,13 @@
 import type { Page } from "@playwright/test";
-import { docker, targetContainer } from "./docker";
-import { live } from "./env";
+import { docker, targetContainer } from "../docker";
+import { live } from "../env";
 import {
   createConnection,
   expect,
   openConnection,
   test,
   uniqueName,
-} from "./fixtures";
+} from "../fixtures";
 
 test.describe.configure({ mode: "serial" });
 
@@ -104,7 +104,10 @@ test("read-only mode blocks an aggregate that writes with $out", async ({
     "read-only",
   );
   await runCommand(page, '{"listCollections":1,"filter":{"name":"live_leak"}}');
-  await expect(page.getByRole("main").getByText("No rows.")).toBeVisible();
+  // An empty result set has no columns, so the console shows its summary.
+  await expect(
+    page.getByRole("main").locator('[data-test="query-result-summary"]'),
+  ).toContainText("listCollections 0");
 });
 
 test("read-only mode refuses server-side JavaScript in the Documents filter", async ({
@@ -169,7 +172,7 @@ test("saving a document from the editor keeps every BSON type", async ({
 
   await editor.getByText("trailing", { exact: false }).first().dblclick();
   await page.keyboard.insertText("edited");
-  await main.getByRole("button", { name: "Save" }).click();
+  await main.getByRole("button", { name: "Save", exact: true }).click();
   await expect(main.getByText("Saved")).toBeVisible();
   await page
     .getByRole("tree")
@@ -235,7 +238,7 @@ test("saving over a field someone else added is a conflict", async ({
   try {
     await editor.getByText("trailing", { exact: false }).first().dblclick();
     await page.keyboard.insertText("mine");
-    await main.getByRole("button", { name: "Save" }).click();
+    await main.getByRole("button", { name: "Save", exact: true }).click();
     const conflict = main.locator('[data-test="save-conflict"]');
     await expect(conflict).toContainText("changed on the server");
     expect(
