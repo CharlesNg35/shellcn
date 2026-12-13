@@ -86,9 +86,9 @@ function reset(): void {
 const rowClass =
   "flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3";
 const labelClass = "text-sm font-medium text-surface-800 dark:text-surface-100";
-const helpClass = "text-xs text-surface-500 dark:text-surface-400";
+const helpClass = "text-xs text-muted-color";
 const groupTitleClass =
-  "px-4 pt-3 pb-1 text-xs font-semibold tracking-wide text-surface-400 uppercase";
+  "px-4 pt-3 pb-1 text-xs font-semibold tracking-wide text-muted-color uppercase";
 </script>
 
 <template>
@@ -103,7 +103,7 @@ const groupTitleClass =
       <AppIcon
         :icon="{ type: 'lucide', value: 'sliders-horizontal' }"
         :size="18"
-        class="text-surface-400"
+        class="text-muted-color"
       />
       <h2
         id="preferences-title"

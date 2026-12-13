@@ -582,7 +582,7 @@ async function onConfig(
           />
           Connection succeeded<span v-if="testResult.latencyMs !== undefined">
             in {{ testResult.latencyMs }} ms</span
-          ><span v-if="testStale" class="text-surface-500">
+          ><span v-if="testStale" class="text-muted-color">
             · settings changed, test again</span
           >
         </p>
@@ -608,12 +608,12 @@ async function onConfig(
           <span class="min-w-0">
             <span class="font-medium">{{ testView.title }}.</span>
             {{ testView.hint }}
-            <span v-if="testStale" class="text-surface-500"
+            <span v-if="testStale" class="text-muted-color"
               >Settings changed, test again.</span
             >
             <span
               v-if="testView.detail"
-              class="mt-0.5 block truncate text-xs text-surface-500"
+              class="mt-0.5 block truncate text-xs text-muted-color"
               :title="testView.detail"
               >{{ testView.detail }}</span
             >

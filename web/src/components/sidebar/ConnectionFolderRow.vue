@@ -97,7 +97,7 @@ function iconClass(): string {
       <span class="block max-w-full truncate">{{ folder.name }}</span>
     </button>
     <span
-      class="min-w-5 shrink-0 text-right text-xs text-surface-400"
+      class="min-w-5 shrink-0 text-right text-xs text-muted-color"
       aria-hidden="true"
     >
       {{ count }}

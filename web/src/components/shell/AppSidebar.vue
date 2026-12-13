@@ -156,7 +156,7 @@ function setCollapsed(value: boolean): void {
         <AppIcon :icon="{ type: 'lucide', value: 'command' }" :size="14" />
         <span class="flex-1 text-left">Search everything…</span>
         <kbd
-          class="font-mono text-[10px] text-surface-400 pointer-coarse:hidden"
+          class="font-mono text-[10px] text-muted-color pointer-coarse:hidden"
           >{{ paletteHint }}</kbd
         >
       </Button>
@@ -222,11 +222,12 @@ function setCollapsed(value: boolean): void {
         text
         rounded
         severity="secondary"
-        class="absolute top-0 right-3 z-10 h-5 w-5 -translate-y-1/2 border border-surface-200 bg-surface-50 p-0 shadow-sm dark:border-surface-700 dark:bg-surface-900"
+        class="absolute top-0 right-3 z-10 h-6 w-6 -translate-y-1/2 border border-surface-200 bg-surface-50 p-0 shadow-sm dark:border-surface-700 dark:bg-surface-900"
         :title="menuOpen ? 'Hide menu' : 'Show menu'"
         :aria-label="menuOpen ? 'Hide sidebar menu' : 'Show sidebar menu'"
         :aria-expanded="menuOpen"
         aria-controls="sidebar-utility-menu"
+        data-test="sidebar-menu-toggle"
         @click="menuOpen = !menuOpen"
       >
         <AppIcon
@@ -234,7 +235,7 @@ function setCollapsed(value: boolean): void {
             type: 'lucide',
             value: menuOpen ? 'chevron-down' : 'chevron-up',
           }"
-          :size="12"
+          :size="14"
         />
       </Button>
 

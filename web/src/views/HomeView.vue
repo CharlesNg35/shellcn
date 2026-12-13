@@ -113,7 +113,7 @@ function openPalette(): void {
           >
             {{ greeting }}
           </h1>
-          <p class="text-sm text-surface-500">
+          <p class="text-sm text-muted-color">
             {{ conns.connections.length }} connection{{
               conns.connections.length === 1 ? "" : "s"
             }}
@@ -125,7 +125,7 @@ function openPalette(): void {
             <AppIcon :icon="{ type: 'lucide', value: 'search' }" :size="15" />
             Search
             <kbd
-              class="hidden font-mono text-[10px] text-surface-400 sm:inline pointer-coarse:hidden"
+              class="hidden font-mono text-[10px] text-muted-color sm:inline pointer-coarse:hidden"
               >{{ paletteHint }}</kbd
             >
           </Button>
@@ -148,11 +148,11 @@ function openPalette(): void {
             <AppIcon
               :icon="{ type: 'lucide', value: s.icon }"
               :size="18"
-              class="shrink-0 text-surface-400"
+              class="shrink-0 text-muted-color"
               :class="s.tone"
             />
             <div class="min-w-0">
-              <dt class="truncate text-xs text-surface-500">{{ s.label }}</dt>
+              <dt class="truncate text-xs text-muted-color">{{ s.label }}</dt>
               <dd
                 class="text-lg font-semibold text-surface-900 tabular-nums dark:text-surface-0"
               >
@@ -229,12 +229,12 @@ function openPalette(): void {
         <AppIcon
           :icon="{ type: 'lucide', value: 'server' }"
           :size="28"
-          class="text-surface-400"
+          class="text-muted-color"
         />
         <h2 class="text-lg font-semibold text-surface-900 dark:text-surface-0">
           No connections yet
         </h2>
-        <p class="max-w-md text-sm text-surface-500">
+        <p class="max-w-md text-sm text-muted-color">
           Add a server, database, cluster or desktop to get started.
         </p>
         <Button v-if="auth.canCreate" @click="dialogs.openCreate()">

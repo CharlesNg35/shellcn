@@ -174,7 +174,7 @@ function focusInput(): void {
         <AppIcon
           :icon="{ type: 'lucide', value: 'search' }"
           :size="16"
-          class="shrink-0 text-surface-400"
+          class="shrink-0 text-muted-color"
         />
         <InputText
           ref="input"
@@ -194,7 +194,7 @@ function focusInput(): void {
           @keydown="onKeydown"
         />
         <kbd
-          class="shrink-0 rounded border border-surface-300 px-1.5 py-0.5 font-mono text-[10px] text-surface-500 dark:border-surface-700"
+          class="shrink-0 rounded border border-surface-300 px-1.5 py-0.5 font-mono text-[10px] text-muted-color dark:border-surface-700"
           >Esc</kbd
         >
       </div>
@@ -216,10 +216,10 @@ function focusInput(): void {
             listContainer: 'overflow-visible',
             list: 'flex flex-col gap-0.5 p-1.5 outline-none',
             optionGroup:
-              'px-2 pt-2 pb-1 text-[11px] font-semibold tracking-wide text-surface-400 uppercase',
+              'px-2 pt-2 pb-1 text-[11px] font-semibold tracking-wide text-muted-color uppercase',
             option:
               'flex cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-2 text-sm text-surface-700 data-[p-focused=true]:bg-surface-100 data-[p-selected=true]:bg-primary-50 data-[p-selected=true]:text-primary-800 dark:text-surface-200 dark:data-[p-focused=true]:bg-surface-800 dark:data-[p-selected=true]:bg-primary-950/50 dark:data-[p-selected=true]:text-primary-100',
-            emptyMessage: 'px-3 py-6 text-center text-sm text-surface-400',
+            emptyMessage: 'px-3 py-6 text-center text-sm text-muted-color',
           }"
           @change="onChange"
         >
@@ -230,17 +230,17 @@ function focusInput(): void {
             <AppIcon
               :icon="option.icon ?? { type: 'lucide', value: 'dot' }"
               :size="15"
-              class="shrink-0 text-surface-500"
+              class="shrink-0 text-muted-color"
             />
             <span class="min-w-0 flex-1 truncate">{{ option.label }}</span>
             <span
               v-if="option.detail"
-              class="max-w-[45%] shrink truncate text-xs text-surface-400"
+              class="max-w-[45%] shrink truncate text-xs text-muted-color"
               >{{ option.detail }}</span
             >
             <kbd
               v-if="option.shortcut"
-              class="shrink-0 rounded border border-surface-300 px-1 font-mono text-[10px] text-surface-500 dark:border-surface-700"
+              class="shrink-0 rounded border border-surface-300 px-1 font-mono text-[10px] text-muted-color dark:border-surface-700"
               >{{ option.shortcut }}</kbd
             >
           </template>
@@ -257,7 +257,7 @@ function focusInput(): void {
       </div>
 
       <div
-        class="flex items-center gap-3 border-t border-surface-200 px-3 py-2 text-[11px] text-surface-400 dark:border-surface-800"
+        class="flex items-center gap-3 border-t border-surface-200 px-3 py-2 text-[11px] text-muted-color dark:border-surface-800"
       >
         <span><kbd class="font-mono">↑↓</kbd> move</span>
         <span><kbd class="font-mono">Enter</kbd> run</span>

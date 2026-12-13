@@ -21,18 +21,18 @@ const headingId = useId();
       <AppIcon
         :icon="{ type: 'lucide', value: icon }"
         :size="15"
-        class="text-surface-400"
+        class="text-muted-color"
       />
       {{ title }}
       <span
         v-if="count"
-        class="text-xs font-normal text-surface-400 tabular-nums"
+        class="text-xs font-normal text-muted-color tabular-nums"
         >{{ count }}</span
       >
     </h2>
     <p
       v-if="empty && count === 0"
-      class="rounded-lg border border-dashed border-surface-200 px-4 py-5 text-sm text-surface-400 dark:border-surface-800"
+      class="rounded-lg border border-dashed border-surface-200 px-4 py-5 text-sm text-muted-color dark:border-surface-800"
     >
       {{ empty }}
     </p>

@@ -28,7 +28,7 @@ const sections = computed(() => {
     <div class="flex flex-col gap-5" data-test="shortcuts-dialog">
       <section v-for="[title, list] in sections" :key="title">
         <h3
-          class="mb-2 text-xs font-semibold tracking-wide text-surface-400 uppercase"
+          class="mb-2 text-xs font-semibold tracking-wide text-muted-color uppercase"
         >
           {{ title }}
         </h3>
@@ -43,7 +43,7 @@ const sections = computed(() => {
             </dt>
             <dd class="flex shrink-0 items-center gap-1">
               <template v-for="(k, i) in s.keys" :key="k">
-                <span v-if="i" class="text-xs text-surface-400">or</span>
+                <span v-if="i" class="text-xs text-muted-color">or</span>
                 <kbd
                   class="rounded border border-surface-300 bg-surface-50 px-1.5 py-0.5 font-mono text-[11px] text-surface-600 dark:border-surface-700 dark:bg-surface-900 dark:text-surface-300"
                   >{{ k }}</kbd
@@ -53,7 +53,7 @@ const sections = computed(() => {
           </div>
         </dl>
       </section>
-      <p class="text-xs text-surface-400">
+      <p class="text-xs text-muted-color">
         Terminals, editors and remote desktops keep every other key while they
         have focus; {{ paletteEscape }} still opens the palette from them.
       </p>

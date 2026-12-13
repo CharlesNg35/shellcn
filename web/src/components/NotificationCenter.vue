@@ -99,7 +99,7 @@ function onHide(): void {
         </h2>
         <span
           v-if="unread"
-          class="rounded-full bg-surface-100 px-1.5 text-xs text-surface-500 dark:bg-surface-800 dark:text-surface-400"
+          class="rounded-full bg-surface-100 px-1.5 text-xs text-muted-color dark:bg-surface-800"
         >
           {{ unread }} new
         </span>
@@ -164,14 +164,14 @@ function onHide(): void {
             </p>
             <p
               v-if="item.detail"
-              class="mt-0.5 text-xs wrap-break-word whitespace-pre-line text-surface-500 dark:text-surface-400"
+              class="mt-0.5 text-xs wrap-break-word whitespace-pre-line text-muted-color"
             >
               {{ item.detail }}
             </p>
             <time
               :datetime="new Date(item.at).toISOString()"
               :title="absoluteTime(item)"
-              class="mt-1 block text-[11px] text-surface-400"
+              class="mt-1 block text-[11px] text-muted-color"
             >
               {{ formatRelative(item.at, now.getTime()) }}
             </time>
@@ -197,14 +197,14 @@ function onHide(): void {
         data-test="notifications-empty"
       >
         <span
-          class="flex h-10 w-10 items-center justify-center rounded-full bg-surface-100 text-surface-400 dark:bg-surface-800"
+          class="flex h-10 w-10 items-center justify-center rounded-full bg-surface-100 text-muted-color dark:bg-surface-800"
         >
           <AppIcon :icon="{ type: 'lucide', value: 'bell-off' }" :size="18" />
         </span>
         <p class="text-sm font-medium text-surface-600 dark:text-surface-300">
           No notifications
         </p>
-        <p class="text-xs text-surface-400">
+        <p class="text-xs text-muted-color">
           Messages and background task results appear here.
         </p>
       </div>

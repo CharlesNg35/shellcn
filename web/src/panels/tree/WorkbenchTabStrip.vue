@@ -157,7 +157,7 @@ function subtitle(v: OpenView): string | undefined {
           :class="
             v.id === activeId
               ? 'bg-surface-0 text-surface-900 shadow-sm dark:bg-surface-800 dark:text-surface-0'
-              : 'text-surface-500 hover:text-surface-800 dark:hover:text-surface-200'
+              : 'text-muted-color hover:text-surface-800 dark:hover:text-surface-200'
           "
           @contextmenu.prevent="openMenu($event, v)"
           @mousedown.middle.prevent
@@ -167,7 +167,6 @@ function subtitle(v: OpenView): string | undefined {
             type="button"
             role="tab"
             :title="title(v)"
-            :aria-label="title(v)"
             :aria-selected="v.id === activeId"
             :data-active-tab="v.id === activeId ? 'true' : undefined"
             :data-preview-tab="v.preview ? 'true' : undefined"
@@ -182,7 +181,7 @@ function subtitle(v: OpenView): string | undefined {
               </span>
               <span
                 v-if="subtitle(v)"
-                class="truncate text-[10px] text-surface-400"
+                class="truncate text-[10px] text-muted-color"
               >
                 {{ v.subtitle }}
               </span>

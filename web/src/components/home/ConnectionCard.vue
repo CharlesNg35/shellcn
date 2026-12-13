@@ -52,7 +52,7 @@ const state = computed(() => {
     @contextmenu.prevent="emit('menu', $event, connection)"
   >
     <span
-      class="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-surface-100 text-surface-500 dark:bg-surface-800 dark:text-surface-300"
+      class="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-surface-100 text-muted-color dark:bg-surface-800 dark:text-surface-300"
     >
       <AppIcon :icon="connection.icon" :size="17" />
       <span
@@ -73,9 +73,7 @@ const state = computed(() => {
           class="shrink-0 fill-amber-400 text-amber-400"
         />
       </span>
-      <span
-        class="flex min-w-0 items-center gap-1.5 text-xs text-surface-500 dark:text-surface-400"
-      >
+      <span class="flex min-w-0 items-center gap-1.5 text-xs text-muted-color">
         <EnvironmentTag
           v-if="connection.environment"
           :environment="connection.environment"
