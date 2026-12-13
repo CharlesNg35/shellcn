@@ -392,3 +392,38 @@ func (s *Server) endSignedOutStreams(ctx context.Context, authSession string) {
 		s.finish(ctx, ls, fmt.Errorf("%w: signed out", plugin.ErrUnauthorized))
 	}
 }
+
+// endCredentialUse runs after a credential stops being shared with a user. A
+// connection resolves its credentials through its owner, so every connection
+// that user owns and that references the credential has lost it: its streams
+// end (for every user of the connection) and its upstream sessions, which
+// signed in with that credential, close. It runs off the request; any doubt
+// about the owner's access ends the connection's use, as a triggered check does.
+func (s *Server) endCredentialUse(ctx context.Context, credentialID, formerHolder string) {
+	if s.deps.Connections == nil || s.deps.Credentials == nil {
+		return
+	}
+	ctx = context.WithoutCancel(ctx)
+	go func() {
+		conns, err := s.deps.Connections.ReferencingCredential(ctx, credentialID)
+		if err != nil {
+			s.deps.Logger.Warn("credential revoke: listing connections failed", "credential", credentialID, "err", err)
+			return
+		}
+		for _, conn := range conns {
+			if conn.OwnerID != formerHolder {
+				continue
+			}
+			if err := s.deps.Credentials.EnsureUsable(ctx, conn.OwnerID, credentialID); err == nil {
+				continue
+			}
+			lost := fmt.Errorf("%w: the credential this connection signs in with is no longer shared with its owner", plugin.ErrForbidden)
+			for _, ls := range s.live.matching(func(ls *liveStream) bool { return ls.res.conn.ID == conn.ID }) {
+				s.finish(ctx, ls, lost)
+			}
+			if s.deps.Sessions != nil {
+				s.deps.Sessions.CloseConnection(conn.ID)
+			}
+		}
+	}()
+}

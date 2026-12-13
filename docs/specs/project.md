@@ -982,6 +982,13 @@ opened; the same user's other devices keep theirs. The check itself treats a
 signed-out browser session as ended, so a stream that registers just after the
 sign-out still ends at its first check.
 
+A connection resolves its reusable credentials through its owner, so unsharing
+a credential from a user ends the use of every connection that user owns and
+that signs in with it: its streams close with 4403 for every user of the
+connection (one denied audit row each), and its upstream sessions, which
+signed in with that credential, close. It runs right after the revoke, off the
+request.
+
 When the store cannot answer, the two kinds of check differ on purpose. The
 periodic check fails open, so a database failover does not cut every terminal,
 but ends the stream after 5 failed checks in a row. A check an admin action

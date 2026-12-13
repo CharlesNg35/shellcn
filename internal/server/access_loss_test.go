@@ -356,3 +356,54 @@ func TestATriggeredCheckEndsWhenTheStoreHangs(t *testing.T) {
 	}
 	expectAccessEnded(t, c, "a revoked grantee's stream while its user's read hangs")
 }
+
+func TestRevokingASharedCredentialEndsTheConnectionsThatSignInWithIt(t *testing.T) {
+	h := newHarness(t)
+	credID := createCredID(t, h, "op", `{"name":"shared","kind":"db_password","values":{"username":"app","password":"v"}}`)
+	r := h.do(t, http.MethodPost, "/api/credentials/"+credID+"/grants", "op", strings.NewReader(`{"subjectId":"op2","access":"view"}`))
+	if r.Status != http.StatusCreated {
+		t.Fatalf("share credential: %d %s", r.Status, r.Body)
+	}
+	credGrantID := createConnID(t, r)
+	newConn := func(owner, config string) string {
+		r := h.do(t, http.MethodPost, "/api/connections", owner, strings.NewReader(`{"name":"`+owner+`-conn","protocol":"tester","config":{"host":"h"`+config+`}}`))
+		if r.Status != http.StatusCreated {
+			t.Fatalf("create connection: %d %s", r.Status, r.Body)
+		}
+		return createConnID(t, r)
+	}
+	borrowed := newConn("op2", `,"credential_id":"`+credID+`"`)
+	unrelated := newConn("op2", "")
+	ownersOwn := newConn("op", `,"credential_id":"`+credID+`"`)
+	grantView(t, h, ownersOwn, "viewer")
+	if r := h.do(t, http.MethodPost, "/api/connections/"+borrowed+"/grants", "op2", strings.NewReader(`{"subjectId":"viewer","access":"view"}`)); r.Status != http.StatusCreated {
+		t.Fatalf("grant borrowed: %d %s", r.Status, r.Body)
+	}
+
+	holder := openSink(t, h, "op2", borrowed)
+	sharedWith := openSink(t, h, "viewer", borrowed)
+	elsewhere := openSink(t, h, "op2", unrelated)
+	owner := openSink(t, h, "op", ownersOwn)
+	expectStillOpen(t, holder, "the holder's stream before the revoke")
+
+	if r := h.do(t, http.MethodDelete, "/api/credentials/"+credID+"/grants/"+credGrantID, "op", nil); r.Status != http.StatusOK {
+		t.Fatalf("revoke credential: %d %s", r.Status, r.Body)
+	}
+	expectAccessEnded(t, holder, "the stream of a connection whose credential was unshared")
+	expectAccessEnded(t, sharedWith, "a grantee's stream on that connection")
+	expectStillOpen(t, elsewhere, "the holder's stream on a connection without the credential")
+	expectStillOpen(t, owner, "the credential owner's own connection")
+	if !waitUntil(t, 3*time.Second, func() bool {
+		_, ok := h.pluginSessions.Status(session.Key{ConnectionID: borrowed, ActorScope: "op2"})
+		return !ok
+	}) {
+		t.Fatal("the upstream session signed in with the unshared credential stayed open")
+	}
+	if _, ok := h.pluginSessions.Status(session.Key{ConnectionID: unrelated, ActorScope: "op2"}); !ok {
+		t.Fatal("an unrelated upstream session was closed")
+	}
+	waitUntil(t, 3*time.Second, func() bool { return deniedRows(t, h, "op2", "tester.sink") == 1 })
+	if n := deniedRows(t, h, "op2", "tester.sink"); n != 1 {
+		t.Fatalf("denied audit rows for the holder's ended stream = %d, want 1", n)
+	}
+}
