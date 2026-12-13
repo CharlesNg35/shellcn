@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { compareCells, sortedOrder } from "./compareCells";
+import sharedOrder from "../../../sdk/plugin/testdata/cell_order.json";
 
 describe("compareCells", () => {
   it("orders kinds: empty, bool, number, timestamp, text", () => {
@@ -23,6 +24,12 @@ describe("compareCells", () => {
     expect(compareCells("-9007199254740993", "-9007199254740992")).toBe(-1);
     expect(compareCells("0.10000000000000000001", "0.1")).toBe(1);
     expect(compareCells("1.50", "1.5")).toBe(0);
+    expect(compareCells("9007199254740993", "9.007199254740992e15")).toBe(1);
+  });
+
+  it("sorts the SDK's shared fixture into the same order as the server", () => {
+    const want = sharedOrder as unknown[];
+    expect([...want].reverse().sort(compareCells)).toEqual(want);
   });
 
   it("orders timestamps by instant and text case-insensitively", () => {

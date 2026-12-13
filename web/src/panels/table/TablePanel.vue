@@ -105,6 +105,7 @@ import {
   MIN_COLUMN_PX,
 } from "./columns/columnSizing";
 import LastBulkResultButton from "../shared/LastBulkResultButton.vue";
+import { nextSort } from "@/lib/nextSort";
 import TableSecondaryControls from "./toolbar/TableSecondaryControls.vue";
 import { useToolbarFit } from "./toolbar/useToolbarFit";
 import ColumnHeader from "./columns/ColumnHeader.vue";
@@ -231,7 +232,6 @@ function defaultSort(): SortKey[] {
   const ds = tableConfig.value?.defaultSort;
   return ds ? [{ field: ds.field, desc: ds.desc }] : [];
 }
-
 
 function restoreTableState(): void {
   const state = workspace.tableState(stateKey.value, {
@@ -1041,27 +1041,16 @@ function applyQueryChange(change: () => void): void {
   });
 }
 
-// A header click cycles ascending → descending → unsorted. Ctrl/Cmd-click
-// adds the column to the current sort instead of replacing it.
 function cycleSort(field: string, multi: boolean): void {
   // The next state is read when the change applies, not when the click
   // lands, so quick successive clicks each advance from the latest sort.
   applyQueryChange(() => {
-    const cur = sort.value.find((k) => k.field === field);
-    const next: SortKey | null = !cur
-      ? { field, desc: false }
-      : !cur.desc
-        ? { field, desc: true }
-        : null;
-    if (!multi) {
-      sort.value = next ? [next] : [];
-      return;
-    }
-    sort.value = cur
-      ? sort.value.flatMap((k) =>
-          k.field === field ? (next ? [next] : []) : [k],
-        )
-      : [...sort.value, next!];
+    sort.value = nextSort<SortKey>(
+      sort.value,
+      (k) => k.field === field,
+      (desc) => ({ field, desc }),
+      multi,
+    );
   });
 }
 
@@ -1244,10 +1233,15 @@ const toolbarNeeded = computed(
     globalActions.value.length > 0 ||
     Boolean(editable.value && insertSource.value),
 );
+const secondaryControls =
+  useTemplateRef<InstanceType<typeof TableSecondaryControls>>(
+    "secondaryControls",
+  );
 const toolbarFit = useToolbarFit({
   toolbar: useTemplateRef<HTMLElement>("toolbar"),
   primary: useTemplateRef<HTMLElement>("primaryGroup"),
   hasSecondary: computed(() => !compact.value),
+  secondary: computed(() => secondaryControls.value?.$el),
 });
 
 const totalRecords = computed(
@@ -2056,6 +2050,7 @@ onUnmounted(() => {
       </div>
       <TableSecondaryControls
         v-if="!compact"
+        ref="secondaryControls"
         :tier="toolbarFit.tier.value"
         :layout="layout"
         :show-columns="columns.length > 1"

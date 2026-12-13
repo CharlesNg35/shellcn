@@ -1,6 +1,8 @@
 package plugin
 
 import (
+	"encoding/json"
+	"os"
 	"reflect"
 	"testing"
 )
@@ -89,6 +91,29 @@ func TestCompareCellsIsTransitiveOnMixedColumns(t *testing.T) {
 					t.Fatalf("not transitive: %v <= %v <= %v but %v > %v", a, b, c, a, c)
 				}
 			}
+		}
+	}
+}
+
+// The browser's compareCells (web/src/lib/compareCells.ts) is tested against
+// the same fixture, so client and server sorts agree.
+func TestCompareCellsSharedOrder(t *testing.T) {
+	raw, err := os.ReadFile("testdata/cell_order.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want []any
+	if err := json.Unmarshal(raw, &want); err != nil {
+		t.Fatal(err)
+	}
+	rows := make([]map[string]any, len(want))
+	for i, v := range want {
+		rows[len(want)-1-i] = map[string]any{"v": v}
+	}
+	SortRows(rows, []SortKey{{Field: "v"}})
+	for i, r := range rows {
+		if r["v"] != want[i] {
+			t.Fatalf("position %d: got %v, want %v", i, r["v"], want[i])
 		}
 	}
 }

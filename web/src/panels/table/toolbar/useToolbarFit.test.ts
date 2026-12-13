@@ -31,4 +31,12 @@ describe("toolbarTier", () => {
   it("stays labelled before the toolbar is measured", () => {
     expect(toolbarTier(0, 0, true).tier).toBe("full");
   });
+
+  it("judges tiers by the secondary group's measured width", () => {
+    const wide = { full: 520, icons: 300, more: 36 };
+    expect(toolbarTier(700, 250, true).tier).toBe("icons");
+    expect(toolbarTier(700, 250, true, wide).tier).toBe("more");
+    const narrow = { full: 200, icons: 120, more: 36 };
+    expect(toolbarTier(660, 250, true, narrow).tier).toBe("full");
+  });
 });

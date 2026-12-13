@@ -1,4 +1,4 @@
-import { isNumericText } from "./exactNumber";
+import { isNumericText, plainDecimal } from "./exactNumber";
 
 // The browser's twin of the SDK's CompareCells: cells order by kind first
 // (empty < bool < number < timestamp < text), then within the kind. Numbers,
@@ -16,8 +16,27 @@ interface Cell {
   text: string;
 }
 
+// The SDK's timestamp forms, read the same way: RFC 3339 (a T needs a zone),
+// "YYYY-MM-DD HH:MM:SS[.frac][zone]" with zoneless values in UTC, and a bare
+// date. Seconds are required; anything else sorts as text.
 const TIMESTAMP =
-  /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/i;
+  /^(\d{4}-\d{2}-\d{2})(?:(T| )(\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?(Z|[+-]\d{2}:\d{2})?)?$/;
+
+function timestamp(t: string): Cell | null {
+  const m = TIMESTAMP.exec(t);
+  if (!m) return null;
+  const [, date, sep, time, frac = "", zone] = m;
+  if (sep === "T" && !zone) return null;
+  const at = Date.parse(
+    time
+      ? `${date}T${time}.${frac.slice(0, 3).padEnd(3, "0")}${zone ?? "Z"}`
+      : `${date}T00:00:00Z`,
+  );
+  if (Number.isNaN(at)) return null;
+  // Below a millisecond the fraction's digits break ties, as the SDK
+  // compares to the nanosecond.
+  return { rank: Rank.Time, num: at, exact: frac.padEnd(9, "0"), text: "" };
+}
 
 function classify(v: unknown): Cell {
   if (v === null || v === undefined)
@@ -38,14 +57,12 @@ function classify(v: unknown): Cell {
     return {
       rank: Rank.Number,
       num: Number(t),
-      exact: /e/i.test(t) ? undefined : t,
+      exact: plainDecimal(t),
       text: "",
     };
   }
-  if (TIMESTAMP.test(t)) {
-    const at = Date.parse(t.length > 10 ? t.replace(" ", "T") : t);
-    if (!Number.isNaN(at)) return { rank: Rank.Time, num: at, text: "" };
-  }
+  const at = timestamp(t);
+  if (at) return at;
   return { rank: Rank.Text, num: 0, text: t.toLowerCase() };
 }
 
@@ -79,6 +96,9 @@ function compare(a: Cell, b: Cell): number {
       return 0;
     case Rank.Text:
       return a.text < b.text ? -1 : a.text > b.text ? 1 : 0;
+    case Rank.Time:
+      if (a.num !== b.num) return a.num < b.num ? -1 : 1;
+      return a.exact! < b.exact! ? -1 : a.exact! > b.exact! ? 1 : 0;
     default:
       if (a.num !== b.num) return a.num < b.num ? -1 : 1;
       // Rounding is monotone, so only values that round together need the

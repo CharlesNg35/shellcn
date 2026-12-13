@@ -1,5 +1,6 @@
 import { computed, ref, watch, type Ref } from "vue";
 import { sortedOrder, type CellSortKey } from "@/lib/compareCells";
+import { nextSort } from "@/lib/nextSort";
 import { autoColumnWidth } from "../table/columns/columnSizing";
 import type { Row } from "@/types/projection";
 import { displayCell, type CellKind } from "./resultCells";
@@ -56,22 +57,13 @@ export function useResultColumns(
     userWidths.value = rest;
   }
 
-  // A click cycles ascending → descending → unsorted; with Ctrl/Cmd the
-  // column joins the current sort instead of replacing it.
   function cycleSort(j: number, multi: boolean): void {
-    const cur = sort.value.find((k) => k.index === j);
-    const next = !cur
-      ? { index: j, desc: false }
-      : !cur.desc
-        ? { index: j, desc: true }
-        : null;
-    if (!multi) {
-      sort.value = next ? [next] : [];
-      return;
-    }
-    sort.value = cur
-      ? sort.value.flatMap((k) => (k.index === j ? (next ? [next] : []) : [k]))
-      : [...sort.value, next!];
+    sort.value = nextSort(
+      sort.value,
+      (k) => k.index === j,
+      (desc) => ({ index: j, desc }),
+      multi,
+    );
   }
 
   function sortOf(j: number): "ascending" | "descending" | "none" {

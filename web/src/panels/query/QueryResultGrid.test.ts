@@ -34,6 +34,7 @@ describe("QueryResultGrid", () => {
     const head = w.findAll("thead th")[0]!;
     await head.trigger("click");
     expect(head.attributes("aria-sort")).toBe("ascending");
+    expect(head.find('[data-test="query-sort-indicator"]').exists()).toBe(true);
     expect(column(w, 0)).toEqual([
       "9",
       "10",

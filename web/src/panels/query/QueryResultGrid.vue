@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, markRaw, ref, toRaw, useTemplateRef } from "vue";
+import AppIcon from "@/components/AppIcon.vue";
 import { useVirtualRows } from "@/composables/useVirtualRows";
 import ColumnResizeHandle from "../table/columns/ColumnResizeHandle.vue";
 import { cellTitle, type StatementResult } from "./queryResults";
@@ -128,13 +129,17 @@ const FILLER_CELL = "border-b border-surface-100 dark:border-surface-800/60";
                     >{{ c.type }}</span
                   >
                 </span>
-                <i
+                <AppIcon
                   v-if="sortOf(j) !== 'none'"
+                  :icon="{
+                    type: 'lucide',
+                    value:
+                      sortOf(j) === 'ascending' ? 'arrow-up' : 'arrow-down',
+                  }"
+                  :size="12"
                   aria-hidden="true"
-                  class="pi shrink-0 text-[10px] text-primary-600 dark:text-primary-400"
-                  :class="
-                    sortOf(j) === 'ascending' ? 'pi-arrow-up' : 'pi-arrow-down'
-                  "
+                  data-test="query-sort-indicator"
+                  class="shrink-0 text-primary-600 dark:text-primary-400"
                 />
               </span>
               <ColumnResizeHandle

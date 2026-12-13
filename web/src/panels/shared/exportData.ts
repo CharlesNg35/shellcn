@@ -19,7 +19,10 @@ const FORMULA_START = /^[=+\-@\t\r]/;
 // numbers such as -5 cannot be formulas and are left as numbers.
 function csvField(value: unknown): string {
   let s = cell(value);
-  if (FORMULA_START.test(s) && !isNumericText(s)) s = `'${s}`;
+  // The raw text decides: "\t-5" or "\r+1" is not a plain number once the
+  // leading control character is seen.
+  const plainNumber = s === s.trim() && isNumericText(s);
+  if (FORMULA_START.test(s) && !plainNumber) s = `'${s}`;
   return /[",\n\r\t]/.test(s) || s.startsWith("'")
     ? `"${s.replace(/"/g, '""')}"`
     : s;
