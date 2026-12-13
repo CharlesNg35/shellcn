@@ -58,6 +58,10 @@ func TestSessionActivityIntegration(t *testing.T) {
 	victimPID := victim.PgConn().PID()
 	waiterPID := waiter.PgConn().PID()
 
+	var serverVersion int
+	if err := victim.QueryRow(ctx, `SELECT current_setting('server_version_num')::int`).Scan(&serverVersion); err != nil {
+		t.Fatalf("server version: %v", err)
+	}
 	victimTx, err := victim.Begin(ctx)
 	if err != nil {
 		t.Fatalf("begin: %v", err)
@@ -120,10 +124,6 @@ func TestSessionActivityIntegration(t *testing.T) {
 	}
 	// pg_locks.waitstart arrived in PG 14; older servers fall back to the
 	// waiter's last state change, which includes its busy time.
-	var serverVersion int
-	if err := victim.QueryRow(ctx, `SELECT current_setting('server_version_num')::int`).Scan(&serverVersion); err != nil {
-		t.Fatalf("server version: %v", err)
-	}
 	waited, sinceStart := floatValue(blockerRows[0]["waiting_seconds"]), time.Since(waiterStarted).Seconds()
 	if waited <= 0 || waited > sinceStart+1 {
 		t.Fatalf("waiting_seconds %.2f is not a wait time (statement started %.2f s ago)", waited, sinceStart)
