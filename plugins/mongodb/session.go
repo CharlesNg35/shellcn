@@ -26,7 +26,7 @@ func connect(ctx context.Context, cfg plugin.ConnectConfig) (plugin.Session, err
 	}
 	client, err := mongo.Connect(co)
 	if err != nil {
-		return nil, fmt.Errorf("%w: open MongoDB client: %v", plugin.ErrUnavailable, err)
+		return nil, connectError("open MongoDB client", err)
 	}
 	s := &Session{client: client, opts: opts}
 	if err := s.HealthCheck(ctx); err != nil {
@@ -55,7 +55,7 @@ func (s *Session) HealthCheck(ctx context.Context) error {
 	ctx, cancel := commandContext(ctx, s)
 	defer cancel()
 	if err := s.client.Ping(ctx, readpref.Primary()); err != nil {
-		return fmt.Errorf("%w: MongoDB ping: %v", plugin.ErrUnavailable, err)
+		return connectError("MongoDB ping", err)
 	}
 	return nil
 }

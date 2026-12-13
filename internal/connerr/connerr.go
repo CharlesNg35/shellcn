@@ -1,5 +1,7 @@
 // Package connerr classifies connection failures into a small set of causes the
-// UI can explain, independent of which protocol driver produced them.
+// UI can explain. It knows no protocol: plugins mark a rejected login with
+// plugin.ErrUnauthorized, and everything else is read from Go's own network,
+// TLS and context errors.
 package connerr
 
 import (
@@ -35,14 +37,18 @@ const (
 	Untrusted Cause = "untrusted"
 )
 
-// Classify inspects typed errors first and falls back to the message text, since
-// many drivers flatten the underlying network error into a string.
+// Classify inspects typed errors first: the transport, then a plugin's explicit
+// credential rejection. It falls back to the message text, since some drivers
+// flatten the underlying network error into a string.
 func Classify(err error) Cause {
 	if err == nil {
 		return Unknown
 	}
 	if c := classifyTyped(err); c != Unknown {
 		return c
+	}
+	if errors.Is(err, plugin.ErrUnauthorized) {
+		return Auth
 	}
 	return ClassifyText(err.Error())
 }
@@ -94,31 +100,27 @@ type textRule struct {
 	patterns []string
 }
 
-// Ordered from the most specific evidence to the least: a driver's explicit
-// credential rejection, then transport failures. The bare "unauthorized"
-// status word only counts when nothing more specific matched, because some
-// drivers wrap every connect failure in it.
+// Ordered from the most specific evidence to the least. Only Go's standard
+// network and TLS wording and plain-language credential phrases appear here,
+// never a protocol's own vocabulary: plugins report rejected logins as
+// plugin.ErrUnauthorized instead.
 var textRules = []textRule{
 	{Untrusted, []string{"is not trusted yet", "does not match the pinned value"}},
-	{Auth, []string{
-		"password authentication failed", "sqlstate 28p01", "sqlstate 28000",
-		"access denied for user", "authenticationfailed", "authentication failed",
-		"wrongpass", "noauth", "unable to authenticate", "invalid credentials",
-		"permission denied (publickey", "invalid username or password",
-		"ldap result code 49", "status code 401", "401 unauthorized",
-		"status_logon_failure", "530 login", "rejected the username or password",
-	}},
 	{DNS, []string{"no such host", "name resolution", "server misbehaving"}},
 	{Refused, []string{"connection refused", "actively refused", "econnrefused"}},
 	{Unreachable, []string{"no route to host", "network is unreachable", "host is unreachable", "ehostunreach", "enetunreach"}},
 	{Timeout, []string{"i/o timeout", "deadline exceeded", "timed out", "timeout"}},
 	{Protocol, []string{
 		"first record does not look like a tls handshake", "handshake failed: eof",
-		"ssh: handshake failed", "unexpected eof", "malformed", "protocol error", "bad packet",
+		"unexpected eof", "malformed", "protocol error", "bad packet",
 	}},
 	{TLS, []string{"x509", "certificate", "tls: ", "tls handshake", "ssl"}},
 	{Unreachable, []string{"handshake", "connection reset", "broken pipe", "eof"}},
-	{Auth, []string{"unauthorized", "login failed", "auth error"}},
+	{Auth, []string{
+		"authentication failed", "unable to authenticate", "authentication required",
+		"invalid credentials", "username or password", "login incorrect",
+		"login failed", "permission denied", "unauthorized", "status code 401", "auth error",
+	}},
 }
 
 // ClassifyText matches common driver messages. It is the only option once a

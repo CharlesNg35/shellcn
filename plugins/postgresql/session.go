@@ -80,11 +80,11 @@ func (s *Session) poolFor(ctx context.Context, database string) (*pgxpool.Pool, 
 	pc.ConnConfig.Database = database
 	pool, err := pgxpool.NewWithConfig(ctx, pc)
 	if err != nil {
-		return nil, fmt.Errorf("%w: open PostgreSQL pool: %v", plugin.ErrUnavailable, err)
+		return nil, connectError("open PostgreSQL pool", err)
 	}
 	if err := pool.Ping(ctx); err != nil {
 		pool.Close()
-		return nil, fmt.Errorf("%w: PostgreSQL ping %q: %v", plugin.ErrUnavailable, database, err)
+		return nil, connectError(fmt.Sprintf("PostgreSQL ping %q", database), err)
 	}
 
 	s.mu.Lock()
@@ -120,7 +120,7 @@ func (s *Session) HealthCheck(ctx context.Context) error {
 		return err
 	}
 	if err := pool.Ping(ctx); err != nil {
-		return fmt.Errorf("%w: PostgreSQL ping: %v", plugin.ErrUnavailable, err)
+		return connectError("PostgreSQL ping", err)
 	}
 	return nil
 }

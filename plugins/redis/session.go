@@ -81,7 +81,7 @@ func (s *Session) HealthCheck(ctx context.Context) error {
 		return err
 	}
 	if err := s.client.Ping(ctx).Err(); err != nil {
-		return fmt.Errorf("%w: Redis ping: %v", plugin.ErrUnavailable, err)
+		return connectError("Redis ping", err)
 	}
 	return nil
 }

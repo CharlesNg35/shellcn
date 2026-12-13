@@ -290,7 +290,7 @@ func (s *Server) connectionSessionDTO(snap session.Snapshot) connectionSessionDT
 		BlockedRoutes: snap.BlockedRoutes,
 	}
 	if snap.State == session.StateError {
-		dto.Cause = connerr.ClassifyText(snap.Reason)
+		dto.Cause = snap.Cause
 	}
 	if !snap.LastHealthCheck.IsZero() {
 		dto.LastHealthCheck = snap.LastHealthCheck.UTC().Format(time.RFC3339)

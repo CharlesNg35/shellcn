@@ -65,7 +65,7 @@ func (s *Session) HealthCheck(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, s.opts.QueryTimeout)
 	defer cancel()
 	if err := s.db.PingContext(ctx); err != nil {
-		return fmt.Errorf("%w: MySQL ping: %v", plugin.ErrUnavailable, err)
+		return connectError("MySQL ping", err)
 	}
 	return nil
 }

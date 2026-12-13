@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/charlesng35/shellcn/internal/connerr"
 	"github.com/charlesng35/shellcn/internal/livelease"
 	"github.com/charlesng35/shellcn/sdk/plugin"
 )
@@ -46,6 +47,7 @@ type Snapshot struct {
 	State           State
 	Reason          string
 	Trust           *plugin.TrustChallenge
+	Cause           connerr.Cause
 	Channels        int
 	Streams         int
 	LastUsed        time.Time
@@ -105,6 +107,7 @@ type entry struct {
 	lastHealthCheck time.Time
 	reason          string
 	trust           *plugin.TrustChallenge
+	cause           connerr.Cause
 	closed          bool
 	lease           livelease.Lease
 }
@@ -210,6 +213,7 @@ func (m *Manager) Acquire(ctx context.Context, key Key, userID string, connect C
 		e.lastHealthCheck = now
 		e.reason = ""
 		e.trust = nil
+		e.cause = connerr.Unknown
 	}
 	e.lastUsed = m.now()
 	e.mu.Unlock()
@@ -242,6 +246,7 @@ func (m *Manager) Status(key Key) (Snapshot, bool) {
 func (e *entry) setFailureLocked(err error) {
 	e.reason = err.Error()
 	e.trust = nil
+	e.cause = connerr.Classify(err)
 	var untrusted *plugin.UntrustedError
 	if errors.As(err, &untrusted) {
 		challenge := untrusted.Challenge
@@ -265,7 +270,7 @@ func (e *entry) snapshotLocked(force State) Snapshot {
 		state = StateConnecting
 	}
 	snap := Snapshot{
-		Key: e.key, UserID: e.userID, State: state, Reason: e.reason, Trust: e.trust,
+		Key: e.key, UserID: e.userID, State: state, Reason: e.reason, Trust: e.trust, Cause: e.cause,
 		Channels: e.channels, Streams: e.streams,
 		LastUsed: e.lastUsed, CreatedAt: e.created, LastHealthCheck: e.lastHealthCheck,
 	}
@@ -458,6 +463,7 @@ func (m *Manager) sweep() {
 			e.lastHealthCheck = checkedAt
 			e.reason = ""
 			e.trust = nil
+			e.cause = connerr.Unknown
 		}
 		e.mu.Unlock()
 	}

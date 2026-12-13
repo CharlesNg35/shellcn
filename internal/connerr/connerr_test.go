@@ -22,19 +22,12 @@ func TestClassifyText(t *testing.T) {
 	}{
 		{"pg refused", `unavailable: PostgreSQL ping "x": failed to connect to user=u database=x: 127.0.0.1:1 (127.0.0.1): dial error: dial tcp 127.0.0.1:1: connect: connection refused`, Refused},
 		{"pg auth", `failed to connect to user=app database=shop: 10.0.0.5:5432 (10.0.0.5): server error: FATAL: password authentication failed for user "app" (SQLSTATE 28P01)`, Auth},
-		{"pg no role", `FATAL: role "nobody" does not exist (SQLSTATE 28000)`, Auth},
 		{"pg tls", `failed to connect to user=u database=d: 10.0.0.5:5432 (10.0.0.5): tls error: tls: failed to verify certificate: x509: certificate signed by unknown authority`, TLS},
-		{"mysql auth", `Error 1045 (28000): Access denied for user 'root'@'172.17.0.1' (using password: YES)`, Auth},
 		{"mysql refused", `dial tcp 127.0.0.1:3306: connect: connection refused`, Refused},
-		{"mongo auth", `connection() error occurred during connection handshake: auth error: sasl conversation error: unable to authenticate using mechanism "SCRAM-SHA-256": (AuthenticationFailed) Authentication failed.`, Auth},
 		{"mongo selection timeout", `server selection error: context deadline exceeded, current topology: { Type: Unknown, Servers: [{ Addr: db:27017, Type: Unknown }, ] }`, Timeout},
-		{"redis wrongpass", `WRONGPASS invalid username-password pair or user is disabled.`, Auth},
-		{"redis noauth", `NOAUTH Authentication required.`, Auth},
-		{"ssh auth", `ssh: handshake failed: ssh: unable to authenticate, attempted methods [none password], no supported methods remain`, Auth},
 		{"ssh handshake eof", `ssh: handshake failed: EOF`, Protocol},
 		{"ssh to a non-ssh port wrapped as unauthorized", `unauthorized: ssh handshake failed: ssh: handshake failed: EOF`, Protocol},
 		{"webdav closed port wrapped as unauthorized", `unauthorized: webdav connect failed: Connect "http://127.0.0.1:1/dav/": dial tcp 127.0.0.1:1: connect: connection refused`, Refused},
-		{"smb logon failure", `unauthorized: smb login failed: response error: STATUS_LOGON_FAILURE`, Auth},
 		{"ftp bad login", `unauthorized: ftp login failed: 530 Login incorrect.`, Auth},
 		{"rdp untrusted", `unauthorized: server certificate AB:CD is not trusted yet; verify it and trust it to connect`, Untrusted},
 		{"rdp rejected", `unauthorized: the RDP server rejected the username or password`, Auth},
@@ -43,7 +36,6 @@ func TestClassifyText(t *testing.T) {
 		{"io timeout", `dial tcp 10.255.255.1:22: i/o timeout`, Timeout},
 		{"no route", `dial tcp 10.0.0.9:22: connect: no route to host`, Unreachable},
 		{"net unreachable", `dial tcp [2001:db8::1]:22: connect: network is unreachable`, Unreachable},
-		{"ldap auth", `LDAP Result Code 49 "Invalid Credentials": `, Auth},
 		{"tls to a plain port", `error during connect: Get "https://10.0.0.2:2376/v1.45/info": tls: first record does not look like a TLS handshake`, Protocol},
 		{"k8s unauthorized", `the server has asked for the client to provide credentials (Unauthorized)`, Auth},
 		{"empty", "", Unknown},
@@ -77,6 +69,8 @@ func TestClassifyTyped(t *testing.T) {
 		{"login over a refused dial", plugin.LoginError("webdav connect failed", &net.OpError{Op: "dial", Net: "tcp", Err: os.NewSyscallError("connect", syscall.ECONNREFUSED)}), Refused},
 		{"login over a hang-up", plugin.LoginError("ssh handshake failed", fmt.Errorf("ssh: handshake failed: %w", io.EOF)), Protocol},
 		{"real login failure", plugin.LoginError("smb login failed", errors.New("response error: STATUS_LOGON_FAILURE")), Auth},
+		{"a plugin's explicit rejection beats a handshake in the text", fmt.Errorf("%w: ssh handshake failed: %w", plugin.ErrUnauthorized, errors.New("ssh: handshake failed: ssh: unable to authenticate")), Auth},
+		{"protocol words in an unavailable error stay transport", fmt.Errorf("%w: ping: %w", plugin.ErrUnavailable, errors.New("connection() error occurred during connection handshake")), Unreachable},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
