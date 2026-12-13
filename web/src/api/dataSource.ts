@@ -625,7 +625,10 @@ const SYNCED_FRAME = "synced";
 
 export interface WatchOptions {
   socketFactory?: (url: string) => SocketLike;
+  // First reconnect delay; it doubles on each failed attempt up to
+  // maxReconnectMs and resets once a socket opens.
   reconnectMs?: number;
+  maxReconnectMs?: number;
   // Called when whatever the events maintain must be reloaded: events may have
   // been missed. For a synced watch that is each "synced" frame (first open
   // and every reopen, once the stream is live); otherwise a reopen after a drop.
@@ -642,6 +645,8 @@ export function watch(
   const factory =
     opts.socketFactory ?? ((url: string) => new WebSocket(url) as SocketLike);
   const reconnectMs = opts.reconnectMs ?? 2000;
+  const maxReconnectMs = opts.maxReconnectMs ?? 30_000;
+  let delay = reconnectMs;
   let stopped = false;
   let socket: SocketLike | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -664,7 +669,9 @@ export function watch(
         scheduleReconnect();
       };
       current.addEventListener("open", () => {
-        if (socket !== current || !dropped || ds.synced) return;
+        if (socket !== current) return;
+        delay = reconnectMs;
+        if (!dropped || ds.synced) return;
         dropped = false;
         opts.onResync?.();
       });
@@ -692,7 +699,8 @@ export function watch(
 
   function scheduleReconnect(): void {
     if (stopped || timer) return;
-    timer = setTimeout(connect, reconnectMs);
+    timer = setTimeout(connect, delay);
+    delay = Math.min(delay * 2, maxReconnectMs);
   }
 
   void connect();

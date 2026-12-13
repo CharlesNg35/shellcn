@@ -253,6 +253,9 @@ func TestValidateRejectsBadManifests(t *testing.T) {
 		{"tab source method must match route", "declares method", func(m *plugin.Manifest, _ *[]plugin.Route) {
 			m.Tabs = []plugin.Panel{{Key: "t", Label: "T", Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "x.list", Method: plugin.MethodPost}}}
 		}},
+		{"only a stream source can be synced", "declares Synced", func(m *plugin.Manifest, _ *[]plugin.Route) {
+			m.Tabs = []plugin.Panel{{Key: "t", Label: "T", Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "x.list", Synced: true}}}
+		}},
 		{"query editor source must be stream", "invalid stream method", func(m *plugin.Manifest, _ *[]plugin.Route) {
 			m.Tabs = []plugin.Panel{{Key: "query", Label: "Query", Type: plugin.PanelQueryEditor, Source: &plugin.DataSource{RouteID: "x.list"}}}
 		}},
