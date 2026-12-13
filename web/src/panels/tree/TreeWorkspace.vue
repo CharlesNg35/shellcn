@@ -624,6 +624,7 @@ onBeforeUnmount(() => {
               watch: activeListResource.watch,
               actionIds: activeListResource.actions?.toolbar ?? [],
               rowActionIds: activeListResource.actions?.row ?? [],
+              menuActionIds: activeListResource.actions?.detail ?? [],
               selectable: activeListResource.actions?.selectable,
             }"
             :actions="actions"

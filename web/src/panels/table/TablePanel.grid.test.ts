@@ -1,0 +1,188 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { flushPromises, mount } from "@vue/test-utils";
+import { createPinia, setActivePinia } from "pinia";
+import { installFetch } from "@/test/fetchMock";
+import { RiskLevel, type Action, type Column } from "@/types/projection";
+import TablePanel from "./TablePanel.vue";
+import ColumnFilterPopover from "./filters/ColumnFilterPopover.vue";
+
+const columns: Column[] = [
+  { key: "name", label: "Name", sortable: true, filterable: true },
+  { key: "state", label: "State", filterable: true },
+  { key: "cpu", label: "CPU", type: "number" },
+];
+
+const items = [
+  {
+    ref: { kind: "c", name: "alpha", uid: "a" },
+    name: "alpha",
+    state: "up",
+    cpu: 1,
+  },
+  {
+    ref: { kind: "c", name: "beta", uid: "b" },
+    name: "beta",
+    state: "down",
+    cpu: 22,
+  },
+];
+
+let urls: string[] = [];
+beforeEach(() => {
+  setActivePinia(createPinia());
+  urls = [];
+  installFetch((url) => {
+    urls.push(decodeURIComponent(url));
+    return { body: { items, nextCursor: "", total: 2 } };
+  });
+});
+afterEach(() => {
+  document.body.innerHTML = "";
+  vi.unstubAllGlobals();
+});
+
+const restart: Action = {
+  id: "restart",
+  label: "Restart",
+  routeId: "c.restart",
+  method: "POST",
+  risk: RiskLevel.Write,
+  requiresConfirm: false,
+};
+
+function mountGrid(config: Record<string, unknown> = {}) {
+  return mount(TablePanel, {
+    attachTo: document.body,
+    props: {
+      connectionId: "c1",
+      source: { routeId: "c.list" },
+      config: { columns, ...config },
+      actions: [restart],
+    },
+  });
+}
+
+describe("TablePanel grid", () => {
+  it("sends a column filter as where.<field> and clears it from its chip", async () => {
+    const w = mountGrid();
+    await flushPromises();
+    w.findComponent(ColumnFilterPopover).vm.$emit("apply", {
+      field: "state",
+      op: "eq",
+      value: "up",
+    });
+    await flushPromises();
+    expect(urls.at(-1)).toContain("where.state=eq:up");
+    expect(w.get('[data-test="active-filters"]').text()).toContain(
+      "State = up",
+    );
+    await w.get('[data-test="remove-filter"]').trigger("click");
+    await flushPromises();
+    expect(urls.at(-1)).not.toContain("where.");
+    expect(w.find('[data-test="active-filters"]').exists()).toBe(false);
+    w.unmount();
+  });
+
+  it("right-aligns numeric columns", async () => {
+    const w = mountGrid();
+    await flushPromises();
+    const cpu = w.findAll('td[data-col="cpu"] [data-test="table-cell-value"]');
+    expect(cpu[0].classes()).toContain("justify-end");
+    expect(cpu[0].classes()).toContain("tabular-nums");
+    w.unmount();
+  });
+
+  it("keeps hidden columns across remounts of the same table", async () => {
+    const first = mountGrid();
+    await flushPromises();
+    first
+      .findComponent({ name: "MultiSelect" })
+      .vm.$emit("update:modelValue", ["name", "cpu"]);
+    await flushPromises();
+    expect(
+      first
+        .findAll("thead th[data-col-head]")
+        .map((t) => t.attributes("data-col-head")),
+    ).toEqual(["name", "cpu"]);
+    first.unmount();
+
+    const second = mountGrid();
+    await flushPromises();
+    expect(
+      second
+        .findAll("thead th[data-col-head]")
+        .map((t) => t.attributes("data-col-head")),
+    ).toEqual(["name", "cpu"]);
+    second.unmount();
+  });
+
+  it("moves cell focus with the arrow keys and copies the raw value", async () => {
+    const w = mountGrid();
+    await flushPromises();
+    const start = w.get('tr[data-rid="k:a"] td[data-col="name"]');
+    (start.element as HTMLElement).focus();
+    await start.trigger("keydown", { key: "ArrowRight" });
+    await start.trigger("keydown", { key: "ArrowDown" });
+    const focused = document.activeElement as HTMLElement;
+    expect(focused.dataset.col).toBe("state");
+    expect(focused.closest("tr")?.dataset.rid).toBe("k:b");
+    expect(focused.tabIndex).toBe(0);
+
+    const setData = vi.fn();
+    const copy = new Event("copy", { bubbles: true, cancelable: true });
+    Object.defineProperty(copy, "clipboardData", { value: { setData } });
+    focused.dispatchEvent(copy);
+    expect(setData).toHaveBeenCalledWith("text/plain", "down");
+    expect(copy.defaultPrevented).toBe(true);
+
+    await w
+      .get('tr[data-rid="k:b"] td[data-col="state"]')
+      .trigger("keydown", { key: "ArrowLeft", shiftKey: true });
+    const range = vi.fn();
+    const copyRange = new Event("copy", { bubbles: true, cancelable: true });
+    Object.defineProperty(copyRange, "clipboardData", {
+      value: { setData: range },
+    });
+    (document.activeElement as HTMLElement).dispatchEvent(copyRange);
+    expect(range).toHaveBeenCalledWith("text/plain", "beta\tdown");
+    w.unmount();
+  });
+
+  it("opens a context menu with copy, view and manifest row actions", async () => {
+    const w = mountGrid({ menuActionIds: ["restart"] });
+    await flushPromises();
+    await w
+      .get('tr[data-rid="k:a"] td[data-col="state"]')
+      .trigger("contextmenu", { clientX: 10, clientY: 10 });
+    await flushPromises();
+    const menu = document.body.querySelector('[data-test="grid-context-menu"]');
+    expect(menu?.textContent).toContain("View value");
+    expect(menu?.textContent).toContain("Copy");
+    expect(menu?.textContent).toContain("Filter: State = up");
+    expect(menu?.textContent).toContain("Restart");
+    w.unmount();
+  });
+
+  it("offers a ⋮ menu on every row", async () => {
+    const w = mountGrid({ menuActionIds: ["restart"] });
+    await flushPromises();
+    const buttons = w.findAll('[data-test="row-menu-button"]');
+    expect(buttons).toHaveLength(2);
+    expect(buttons[1].attributes("aria-label")).toBe("Actions for beta");
+    await buttons[1].trigger("click");
+    await flushPromises();
+    const menu = document.body.querySelector('[data-test="grid-row-menu"]');
+    expect(menu?.textContent).toContain("Restart");
+    w.unmount();
+  });
+
+  it("switches density for every grid", async () => {
+    const w = mountGrid();
+    await flushPromises();
+    const grid = w.get('[data-test="data-grid"]');
+    const before = grid.attributes("data-density");
+    await w.get('[data-test="table-density"]').trigger("click");
+    expect(grid.attributes("data-density")).not.toBe(before);
+    w.unmount();
+  });
+});

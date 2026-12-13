@@ -166,8 +166,12 @@ export function queryParams(
     for (const [k, v] of Object.entries(page.filter ?? {})) {
       sp.set(k === "q" ? "filter" : `filter.${k}`, v);
     }
-    const sort = page.sort?.[0];
-    if (sort) sp.set("sort", `${sort.desc ? "-" : ""}${sort.field}`);
+    for (const sort of page.sort ?? []) {
+      sp.append("sort", `${sort.desc ? "-" : ""}${sort.field}`);
+    }
+    for (const f of page.where ?? []) {
+      sp.set(`where.${f.field}`, `${f.op}:${f.value ?? ""}`);
+    }
   }
   return sp;
 }

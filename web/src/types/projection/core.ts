@@ -1,3 +1,5 @@
+import type { ColumnFilter } from "./panels";
+
 export const IconType = {
   Lucide: "lucide",
   Url: "url",
@@ -70,6 +72,7 @@ export interface PageRequest {
   limit?: number;
   filter?: Record<string, string>;
   sort?: SortKey[];
+  where?: ColumnFilter[];
 }
 
 export interface Page<T> {
