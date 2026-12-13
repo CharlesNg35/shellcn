@@ -102,6 +102,16 @@ export const opsStatTile =
 const buttonBase =
   "inline-flex min-w-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md text-sm font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-primary-500/40 disabled:pointer-events-none disabled:opacity-50";
 
+const segmentOption =
+  "inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded text-surface-500 transition-colors hover:bg-surface-100 hover:text-surface-800 data-[p-checked=true]:bg-surface-100 data-[p-checked=true]:text-surface-900 dark:hover:bg-surface-800 dark:hover:text-surface-100 dark:data-[p-checked=true]:bg-surface-800 dark:data-[p-checked=true]:text-surface-0";
+
+// A local pcToggleButton pass-through replaces the preset's option classes, so
+// SelectButtons with text options build theirs from this to keep hover and
+// checked styles.
+export function segmentTextOption(extra = ""): string {
+  return cn(segmentOption, "w-auto px-2 text-xs font-medium", extra);
+}
+
 const stepperButton =
   "inline-flex w-9 shrink-0 cursor-pointer items-center justify-center rounded-md border border-surface-300 text-surface-600 outline-none transition-colors hover:bg-surface-100 focus-visible:ring-2 focus-visible:ring-primary-500/40 disabled:pointer-events-none disabled:opacity-40 dark:border-surface-700 dark:text-surface-300 dark:hover:bg-surface-800";
 const buttonSize = {
@@ -706,7 +716,7 @@ export const primeVuePassthrough = {
     // it can't bleed past the control's edge.
     root: "inline-flex gap-0.5 overflow-hidden rounded-md border border-surface-300 bg-surface-0 p-0.5 dark:border-surface-700 dark:bg-surface-950",
     pcToggleButton: {
-      root: "inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded text-surface-500 transition-colors hover:bg-surface-100 hover:text-surface-800 data-[p-checked=true]:bg-surface-100 data-[p-checked=true]:text-surface-900 dark:hover:bg-surface-800 dark:hover:text-surface-100 dark:data-[p-checked=true]:bg-surface-800 dark:data-[p-checked=true]:text-surface-0",
+      root: segmentOption,
       content: "inline-flex items-center justify-center",
       label: "sr-only",
     },

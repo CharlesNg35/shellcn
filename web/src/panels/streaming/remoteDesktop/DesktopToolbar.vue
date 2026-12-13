@@ -7,6 +7,7 @@ import Select from "primevue/select";
 import SelectButton from "primevue/selectbutton";
 import Toolbar from "primevue/toolbar";
 import AppIcon from "@/components/AppIcon.vue";
+import { segmentTextOption } from "@/primevue/preset";
 import DesktopClipboardPanel from "./DesktopClipboardPanel.vue";
 import { KEY_COMBOS, type KeyCombo } from "./keys";
 import { formatRate, type ConnectionRate } from "./useConnectionRate";
@@ -208,7 +209,16 @@ function focusFirst(): void {
                 :allow-empty="false"
                 size="small"
                 :aria-labelledby="scaleLabelId"
-              />
+                :pt="{
+                  pcToggleButton: {
+                    root: { class: segmentTextOption('flex-1') },
+                  },
+                }"
+              >
+                <template #option="{ option }">
+                  <span>{{ option.label }}</span>
+                </template>
+              </SelectButton>
               <p v-if="!canResize" class="text-xs text-surface-500">
                 This protocol keeps the remote screen size fixed.
               </p>

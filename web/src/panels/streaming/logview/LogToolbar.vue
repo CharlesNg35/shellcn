@@ -7,6 +7,7 @@ import InputText from "primevue/inputtext";
 import Menu from "primevue/menu";
 import SelectButton from "primevue/selectbutton";
 import AppIcon from "@/components/AppIcon.vue";
+import { segmentTextOption } from "@/primevue/preset";
 import {
   searchFieldClass,
   searchIconLeftClass,
@@ -127,7 +128,9 @@ const status = computed(() => {
       aria-label="Filter by level"
       :pt="{
         pcToggleButton: {
-          root: { class: 'w-auto px-1.5 text-[11px] font-semibold' },
+          root: {
+            class: segmentTextOption('px-1.5 text-[11px] font-semibold'),
+          },
         },
       }"
     >
