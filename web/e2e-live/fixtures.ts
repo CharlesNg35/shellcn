@@ -5,7 +5,12 @@ import {
   type Page,
 } from "@playwright/test";
 
-const IGNORED_CONSOLE = [/Download the Vue Devtools/];
+const IGNORED_CONSOLE = [
+  /Download the Vue Devtools/,
+  // Live containers add docker bridges mid-run, which Chrome reports as a
+  // network change on any request in flight.
+  /net::ERR_NETWORK_CHANGED/,
+];
 
 export interface BrowserIssues {
   errors: string[];

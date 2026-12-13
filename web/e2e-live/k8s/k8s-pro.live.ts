@@ -90,7 +90,9 @@ test.describe("kubernetes pro", () => {
       "cronjob",
       cron,
       "--image=busybox:1.36",
-      "--schedule=*/30 * * * *",
+      // Yearly, so the schedule never adds a Job while the specs run; the
+      // Jobs tab starts empty and only "Trigger now" creates one.
+      "--schedule=0 3 1 1 *",
       "--",
       "true",
     );
