@@ -97,9 +97,11 @@ describe("ProfileView", () => {
 
   it("gives every password field its own generated id", () => {
     const w = mountProfile();
-    const ids = ["Current password", "New password", "Confirm new password"].map(
-      (label) => field(w, label).attributes("id"),
-    );
+    const ids = [
+      "Current password",
+      "New password",
+      "Confirm new password",
+    ].map((label) => field(w, label).attributes("id"));
     expect(new Set(ids).size).toBe(3);
     for (const id of ids) expect(id).not.toMatch(/pw/);
   });
