@@ -1220,7 +1220,12 @@ an `HttpOnly`, `SameSite=Strict` cookie + CSRF token for state-changing HTTP; WS
 signed tickets (§7.4). Over HTTPS the cookie is `__Host-shellcn_session` (Secure,
 `Path=/`, no `Domain`), so a sibling host cannot plant a copy the browser would
 prefer. Every copy of the session cookie on a request is checked: junk copies are
-ignored, and two valid sessions for different users are refused. Every
+ignored, and two valid sessions for different users are refused. The session
+is a signed token, so signing out records its digest in the store
+(`revoked_sessions`) until the token would have expired: the sign-out holds
+after a restart and on every instance sharing the store, and a request whose
+revocation the store cannot confirm is refused. Expired entries are pruned
+every ten minutes. Every
 state-changing request to `/api` (any method but GET, HEAD and OPTIONS) must come
 from the app's own origin: Go's `http.CrossOriginProtection` checks
 `Sec-Fetch-Site`, or `Origin` against `Host` when the browser sends no

@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/base64"
@@ -44,12 +45,34 @@ type sessionClaims struct {
 	jwt.RegisteredClaims
 }
 
-// SessionManager signs and verifies stateless browser session JWTs.
+// RevocationStore keeps signed-out sessions where every instance, and this one
+// after a restart, can see them.
+type RevocationStore interface {
+	Revoke(ctx context.Context, digest string, expiresAt time.Time) error
+	Revoked(ctx context.Context, digest string, now time.Time) (bool, error)
+	DeleteExpired(ctx context.Context, now time.Time) (int64, error)
+}
+
+// revocationLookupTimeout bounds the store read behind each request's session
+// check.
+const revocationLookupTimeout = 2 * time.Second
+
+// SessionManager signs and verifies stateless browser session JWTs. Sign-outs
+// are kept in memory and, once a RevocationStore is set, in the store too.
 type SessionManager struct {
 	key     []byte
 	ttl     time.Duration
 	mu      sync.Mutex
 	revoked map[string]time.Time
+	store   RevocationStore
+}
+
+// UseRevocationStore makes sign-outs outlive this process and reach every
+// instance sharing the store.
+func (m *SessionManager) UseRevocationStore(store RevocationStore) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.store = store
 }
 
 // NewSessionManager returns a manager with an ephemeral signing key. Production
@@ -185,43 +208,83 @@ func (m *SessionManager) ParseMFAChallenge(tokenString string) (string, bool) {
 }
 
 // Destroy revokes one browser session token for the remainder of its lifetime.
-func (m *SessionManager) Destroy(tokenString string) {
+// The error reports a revocation the store did not keep; this instance still
+// refuses the token.
+func (m *SessionManager) Destroy(tokenString string) error {
 	if tokenString == "" {
-		return
+		return nil
 	}
+	digest := SessionDigest(tokenString)
+	until := m.expiryOf(tokenString)
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.pruneRevokedLocked(time.Now())
-	m.revoked[SessionDigest(tokenString)] = time.Now().Add(m.ttl)
+	m.revoked[digest] = until
+	store := m.store
+	m.mu.Unlock()
+	if store == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), revocationLookupTimeout)
+	defer cancel()
+	if err := store.Revoke(ctx, digest, until); err != nil {
+		return fmt.Errorf("persist sign-out: %w", err)
+	}
+	return nil
 }
 
-// RevokedDigest reports whether the session with this digest was destroyed.
+// expiryOf is when the token would stop working anyway; a token that does not
+// parse is kept for a full session lifetime.
+func (m *SessionManager) expiryOf(tokenString string) time.Time {
+	claims := &sessionClaims{}
+	_, _, err := jwt.NewParser().ParseUnverified(tokenString, claims)
+	if err == nil && claims.ExpiresAt != nil {
+		return claims.ExpiresAt.Time
+	}
+	return time.Now().Add(m.ttl)
+}
+
+// RevokedDigest reports whether the session with this digest was destroyed,
+// here or on any instance sharing the store. When the store cannot answer the
+// session counts as revoked: a sign-out must not be undone by an outage.
 func (m *SessionManager) RevokedDigest(digest string) bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	now := time.Now()
+	m.mu.Lock()
 	exp, ok := m.revoked[digest]
-	if !ok {
-		m.pruneRevokedLocked(now)
+	store := m.store
+	m.mu.Unlock()
+	if ok && now.Before(exp) {
+		return true
+	}
+	if store == nil {
 		return false
 	}
-	if now.After(exp) {
-		delete(m.revoked, digest)
-		return false
+	ctx, cancel := context.WithTimeout(context.Background(), revocationLookupTimeout)
+	defer cancel()
+	revoked, err := store.Revoked(ctx, digest, now)
+	if err != nil {
+		return true
 	}
-	return true
+	return revoked
 }
 
 func (m *SessionManager) isRevoked(tokenString string) bool {
 	return m.RevokedDigest(SessionDigest(tokenString))
 }
 
-func (m *SessionManager) pruneRevokedLocked(now time.Time) {
-	for token, exp := range m.revoked {
-		if now.After(exp) {
-			delete(m.revoked, token)
+// Prune drops expired sign-outs, from memory and from the store.
+func (m *SessionManager) Prune(ctx context.Context, now time.Time) error {
+	m.mu.Lock()
+	for digest, exp := range m.revoked {
+		if !now.Before(exp) {
+			delete(m.revoked, digest)
 		}
 	}
+	store := m.store
+	m.mu.Unlock()
+	if store == nil {
+		return nil
+	}
+	_, err := store.DeleteExpired(ctx, now)
+	return err
 }
 
 // ValidateCSRF reports whether the request carries the session's CSRF token.

@@ -72,7 +72,9 @@ func TestSessionDestroyRevokesByDigest(t *testing.T) {
 	if m.RevokedDigest(auth.SessionDigest(sess.ID)) {
 		t.Fatal("live session reported revoked")
 	}
-	m.Destroy(sess.ID)
+	if err := m.Destroy(sess.ID); err != nil {
+		t.Fatal(err)
+	}
 	if !m.RevokedDigest(auth.SessionDigest(sess.ID)) {
 		t.Fatal("destroyed session not revoked by digest")
 	}

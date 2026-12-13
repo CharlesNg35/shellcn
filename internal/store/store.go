@@ -313,6 +313,14 @@ type CatalogVersionStore interface {
 	Bump(ctx context.Context, scope string) error
 }
 
+// RevokedSessionStore keeps signed-out browser sessions until their tokens
+// expire, so a sign-out holds across restarts and instances.
+type RevokedSessionStore interface {
+	Revoke(ctx context.Context, digest string, expiresAt time.Time) error
+	Revoked(ctx context.Context, digest string, now time.Time) (bool, error)
+	DeleteExpired(ctx context.Context, now time.Time) (int64, error)
+}
+
 type LiveStateLeaseStore interface {
 	Claim(ctx context.Context, lease *models.LiveStateLease, replace bool, now time.Time) (models.LiveStateLease, error)
 	Get(ctx context.Context, key string, now time.Time) (models.LiveStateLease, error)
@@ -343,6 +351,7 @@ type Store struct {
 	AIConversations      AIConversationStore
 	AIMessages           AIMessageStore
 	LiveStateLeases      LiveStateLeaseStore
+	RevokedSessions      RevokedSessionStore
 	QueryHistory         QueryHistoryStore
 	SavedQueries         SavedQueryStore
 	CatalogVersions      CatalogVersionStore

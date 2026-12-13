@@ -158,12 +158,19 @@ func (s *Server) handleLoginMFA(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	user, _ := userFrom(ctx)
+	var revokeErr error
 	if sess, ok := sessionFrom(ctx); ok {
-		s.deps.SessionMgr.Destroy(sess.ID)
+		revokeErr = s.deps.SessionMgr.Destroy(sess.ID)
 		s.endSignedOutStreams(ctx, sess.ID)
 	}
 	auth.ClearSessionCookie(w, s.secureRequest(r))
-	s.auditAuth(ctx, user, logoutEvent, models.AuditAllowed, nil)
+	if revokeErr != nil {
+		// This instance refuses the token; others and a restart would not.
+		s.deps.Logger.Error("sign-out not persisted", "err", revokeErr)
+		s.auditAuth(ctx, user, logoutEvent, models.AuditError, revokeErr)
+	} else {
+		s.auditAuth(ctx, user, logoutEvent, models.AuditAllowed, nil)
+	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
