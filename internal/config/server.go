@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/charlesng35/shellcn/internal/weborigin"
+	"github.com/charlesng35/shellcn/sdk/plugin/webproxy"
 	"golang.org/x/net/idna"
 )
 
@@ -48,6 +49,19 @@ func (c ServerConfig) ParsedTrustedProxies() ([]netip.Prefix, error) {
 		return []netip.Prefix{}, nil
 	}
 	return out, nil
+}
+
+// ParsedClientIPHeader validates server.client_ip_header; empty means
+// X-Forwarded-For.
+func (c ServerConfig) ParsedClientIPHeader() (webproxy.ClientIPHeader, error) {
+	switch h := webproxy.ClientIPHeader(strings.ToLower(strings.TrimSpace(c.ClientIPHeader))); h {
+	case "":
+		return webproxy.HeaderXForwardedFor, nil
+	case webproxy.HeaderXForwardedFor, webproxy.HeaderForwarded, webproxy.HeaderXRealIP:
+		return h, nil
+	default:
+		return "", fmt.Errorf("server.client_ip_header %q: want x-forwarded-for, forwarded or x-real-ip", c.ClientIPHeader)
+	}
 }
 
 // ParsedPublicURL parses server.public_url; nil means links follow the request.

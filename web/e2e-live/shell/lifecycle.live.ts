@@ -41,12 +41,11 @@ async function terminalFind(page: Page, text: string): Promise<void> {
 
 test("disconnecting live terminals ends their SSH sessions and returns sockets to baseline", async ({
   page,
-  request,
 }) => {
   const sockets = trackWebSockets(page);
   await page.goto("/");
   const baseline = {
-    server: await serverStats(request),
+    server: await serverStats(),
     ssh: sshSessionPids(),
   };
 
@@ -92,7 +91,7 @@ test("disconnecting live terminals ends their SSH sessions and returns sockets t
     )
     .toEqual([]);
   await expect
-    .poll(async () => (await serverStats(request)).goroutines, {
+    .poll(async () => (await serverStats()).goroutines, {
       timeout: 30_000,
     })
     .toBeLessThanOrEqual(baseline.server.goroutines + 10);

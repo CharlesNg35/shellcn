@@ -20,6 +20,9 @@ import (
 	"testing"
 	"testing/iotest"
 	"time"
+	"unicode"
+
+	"golang.org/x/text/unicode/norm"
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
@@ -959,6 +962,9 @@ func TestTicketedDownloadRequiresRoutePermission(t *testing.T) {
 	h := newHarness(t)
 	if resp := h.do(t, http.MethodPost, "/api/connections/c-op/downloads", "op", strings.NewReader(`{"routeId":"tester.ws"}`)); resp.Status != http.StatusBadRequest {
 		t.Fatalf("stream routes cannot be downloads: want 400, got %d", resp.Status)
+	}
+	if resp := h.do(t, http.MethodPost, "/api/connections/c-op/downloads", "op", strings.NewReader(`{"routeId":"tester.upload"}`)); resp.Status != http.StatusBadRequest {
+		t.Fatalf("write routes cannot be downloads: want 400, got %d", resp.Status)
 	}
 	if resp := h.do(t, http.MethodPost, "/api/connections/c-op/downloads", "viewer", strings.NewReader(`{"routeId":"tester.export"}`)); resp.Status < 400 {
 		t.Fatalf("a user without access to the connection must not mint a download: got %d", resp.Status)
@@ -1904,4 +1910,167 @@ func (stubProviderModels) RoundTrip(req *http.Request) (*http.Response, error) {
 		Header:     http.Header{"Content-Type": []string{"application/json"}},
 		Request:    req,
 	}, nil
+}
+
+func loginFrom(t *testing.T, h *harness, client, username, password string) int {
+	t.Helper()
+	req, _ := http.NewRequest(http.MethodPost, h.ts.URL+"/api/auth/login", strings.NewReader(`{"username":"`+username+`","password":"`+password+`"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Forwarded-For", client)
+	resp, err := h.ts.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	return resp.StatusCode
+}
+
+func TestLoginsFromManyClientsBehindTheProxyDoNotLockOutOthers(t *testing.T) {
+	h := newHarness(t)
+	hash, _ := auth.HashPassword("s3cret-pw")
+	if err := h.store.Users.Create(context.Background(), &models.User{ID: "u-real", Username: "realuser", Roles: []models.Role{models.RoleViewer}}, hash); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 80 {
+		if got := loginFrom(t, h, fmt.Sprintf("198.51.100.%d", i+1), fmt.Sprintf("spray%d", i), "wrong"); got != http.StatusUnauthorized {
+			t.Fatalf("attempt %d from a fresh client: got %d", i, got)
+		}
+	}
+	if got := loginFrom(t, h, "203.0.113.77", "realuser", "s3cret-pw"); got != http.StatusOK {
+		t.Fatalf("another client behind the same proxy must still sign in: got %d", got)
+	}
+}
+
+func TestLoginLockoutTreatsUnknownAndKnownUsersAlike(t *testing.T) {
+	h := newHarness(t)
+	hash, _ := auth.HashPassword("s3cret-pw")
+	if err := h.store.Users.Create(context.Background(), &models.User{ID: "u-lock", Username: "lockme", Roles: []models.Role{models.RoleViewer}}, hash); err != nil {
+		t.Fatal(err)
+	}
+	statuses := func(username, finalPassword string) []int {
+		var out []int
+		for i := range 10 {
+			out = append(out, loginFrom(t, h, fmt.Sprintf("192.0.2.%d", i+1), username, "wrong"))
+		}
+		return append(out, loginFrom(t, h, "192.0.2.200", username, finalPassword))
+	}
+	known, unknown := statuses("lockme", "s3cret-pw"), statuses("nosuchuser", "s3cret-pw")
+	if fmt.Sprint(known) != fmt.Sprint(unknown) {
+		t.Fatalf("a lockout must not reveal which accounts exist: known %v, unknown %v", known, unknown)
+	}
+	if known[9] != http.StatusUnauthorized || known[10] != http.StatusTooManyRequests {
+		t.Fatalf("ten failures lock the account, even against the right password from a new address: %v", known)
+	}
+
+	if r := h.do(t, http.MethodPost, "/api/admin/users/u-lock/unlock-login", "admin", nil); r.Status != http.StatusOK || !strings.Contains(string(r.Body), `"loginLocked":false`) {
+		t.Fatalf("admin unlock: %d %s", r.Status, r.Body)
+	}
+	if got := loginFrom(t, h, "192.0.2.201", "lockme", "s3cret-pw"); got != http.StatusOK {
+		t.Fatalf("after an admin unlock the right password signs in: %d", got)
+	}
+	rows, err := h.store.Audit.List(context.Background(), store.AuditFilter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var locked, unlocked bool
+	for _, row := range rows {
+		locked = locked || row.Event == "auth.login.locked"
+		unlocked = unlocked || row.Event == "user.login.unlock"
+	}
+	if !locked || !unlocked {
+		t.Fatalf("lockout and unlock must be audited: locked=%v unlocked=%v", locked, unlocked)
+	}
+}
+
+// accentFoldingUsers matches usernames the way MySQL's default
+// utf8mb4_0900_ai_ci collation does: ignoring case, width and accents.
+type accentFoldingUsers struct{ store.UserStore }
+
+func foldLikeCollation(s string) string {
+	var b strings.Builder
+	for _, r := range norm.NFKD.String(strings.ToLower(s)) {
+		if !unicode.Is(unicode.Mn, r) {
+			b.WriteRune(r)
+		}
+	}
+	return norm.NFKC.String(b.String())
+}
+
+func (u accentFoldingUsers) GetByUsername(ctx context.Context, username string) (models.User, error) {
+	all, err := u.List(ctx)
+	if err != nil {
+		return models.User{}, err
+	}
+	for _, user := range all {
+		if foldLikeCollation(user.Username) == foldLikeCollation(username) {
+			return user, nil
+		}
+	}
+	return models.User{}, store.ErrNotFound
+}
+
+func TestLoginLockoutCountsCollationVariantsAgainstOneAccount(t *testing.T) {
+	var users accentFoldingUsers
+	h := newHarness(t, func(d *server.Deps) {
+		users = accentFoldingUsers{d.Store.Users}
+		d.Users = service.NewUserService(users)
+		d.Auth = auth.NewLocalAuthenticator(users)
+	})
+	hash, _ := auth.HashPassword("s3cret-pw")
+	if err := h.store.Users.Create(context.Background(), &models.User{ID: "u-fold", Username: "boss", Roles: []models.Role{models.RoleViewer}}, hash); err != nil {
+		t.Fatal(err)
+	}
+	if got := loginFrom(t, h, "192.0.2.1", "bóss", "s3cret-pw"); got != http.StatusOK {
+		t.Fatalf("the folding store must resolve an accented name: %d", got)
+	}
+	variants := []string{"bóss", "BÖSS", "ｂｏｓｓ", "bōss", "bȯss", "boss", "Bòss", "ＢＯＳＳ", "bôss", "bõss"}
+	for i, name := range variants {
+		if got := loginFrom(t, h, fmt.Sprintf("192.0.2.%d", i+10), name, "wrong"); got != http.StatusUnauthorized {
+			t.Fatalf("failure %d (%q): got %d", i, name, got)
+		}
+	}
+	if got := loginFrom(t, h, "192.0.2.99", "boss", "s3cret-pw"); got != http.StatusTooManyRequests {
+		t.Fatalf("ten failures spread over spellings of one account must lock it: %d", got)
+	}
+	if got := loginFrom(t, h, "192.0.2.98", "bößs", "s3cret-pw"); got != http.StatusUnauthorized {
+		t.Fatalf("an unknown name stays on its own budget: %d", got)
+	}
+}
+
+// Spellings of a name share one budget whether or not the account exists, so
+// locking a variant and then trying the exact name tells nothing.
+func TestLoginLockoutDoesNotRevealAccountsThroughSpellingVariants(t *testing.T) {
+	h := newHarness(t)
+	hash, _ := auth.HashPassword("s3cret-pw")
+	for _, u := range []string{"alice", "carol"} {
+		if err := h.store.Users.Create(context.Background(), &models.User{ID: "u-" + u, Username: u, Roles: []models.Role{models.RoleViewer}}, hash); err != nil {
+			t.Fatal(err)
+		}
+	}
+	client := 0
+	probe := func(variant, exact string) int {
+		for range 10 {
+			client++
+			loginFrom(t, h, fmt.Sprintf("10.9.%d.%d", client/250, client%250+1), variant, "wrong")
+		}
+		client++
+		return loginFrom(t, h, fmt.Sprintf("10.9.%d.%d", client/250, client%250+1), exact, "wrong")
+	}
+	got := map[string]int{
+		"real Alice→alice":    probe("Alice", "alice"),
+		"unknown Ghost→ghost": probe("Ghost", "ghost"),
+		"real ␠carol→carol":   probe(" carol", "carol"),
+		"unknown ␠ghost2":     probe(" ghost2", "ghost2"),
+	}
+	for name, status := range got {
+		if status != http.StatusTooManyRequests {
+			t.Errorf("%s: got %d, want 429 for real and unknown names alike (%v)", name, status, got)
+		}
+	}
+	if r := h.do(t, http.MethodPost, "/api/admin/users/u-alice/unlock-login", "admin", nil); r.Status != http.StatusOK {
+		t.Fatalf("unlock: %d", r.Status)
+	}
+	if got := loginFrom(t, h, "10.9.9.9", "Alice", "s3cret-pw"); got == http.StatusTooManyRequests {
+		t.Fatal("an admin unlock must also lift the lock on the account's spellings")
+	}
 }

@@ -7,12 +7,12 @@ const CYCLES = 30;
 // The client keeps a released stream for a 2 s grace before closing it.
 const RELEASE_GRACE_MS = 2_000;
 
-async function settledStats(request: APIRequestContext) {
-  let last = await serverStats(request);
+async function settledStats() {
+  let last = await serverStats();
   await expect
     .poll(
       async () => {
-        const next = await serverStats(request);
+        const next = await serverStats();
         const steady =
           next.ws === last.ws &&
           Math.abs(next.goroutines - last.goroutines) <= 1;
@@ -37,13 +37,12 @@ async function catalogHasAgents(request: APIRequestContext): Promise<boolean> {
 
 test("cycling a deployment's detail tabs leaves no stream behind, and an idle Logs tab only revalidates the catalog", async ({
   page,
-  request,
   connectLive,
 }) => {
   test.setTimeout(300_000);
   await connectLive("kubernetes");
   await page.waitForLoadState("networkidle").catch(() => {});
-  const beforeDetail = await settledStats(request);
+  const beforeDetail = await settledStats();
 
   await expandTree(page, ["Workloads"]);
   await openTreeItem(page, "Deployments");
@@ -67,7 +66,7 @@ test("cycling a deployment's detail tabs leaves no stream behind, and an idle Lo
     logViewport(page).locator('[data-test="log-line"]').first(),
   ).toBeVisible({ timeout: 60_000 });
   await page.waitForTimeout(RELEASE_GRACE_MS + 1_000);
-  const onLogs = await settledStats(request);
+  const onLogs = await settledStats();
 
   for (let i = 0; i < CYCLES; i++) {
     for (const name of cycle) {
@@ -78,7 +77,7 @@ test("cycling a deployment's detail tabs leaves no stream behind, and an idle Lo
   await page.waitForTimeout(RELEASE_GRACE_MS + 1_000);
   // Sampled on the same tab as the baseline: a watch tab left active would
   // otherwise read as one extra socket.
-  const afterCycles = await settledStats(request);
+  const afterCycles = await settledStats();
   expect(afterCycles.ws).toBe(onLogs.ws);
   expect(afterCycles.goroutines).toBeLessThanOrEqual(onLogs.goroutines + 2);
 
@@ -102,10 +101,10 @@ test("cycling a deployment's detail tabs leaves no stream behind, and an idle Lo
 
   expect(await closeAllWorkbenchTabs(page)).toBeGreaterThan(0);
   await expect
-    .poll(async () => (await serverStats(request)).ws, { timeout: 20_000 })
+    .poll(async () => (await serverStats()).ws, { timeout: 20_000 })
     .toBeLessThanOrEqual(beforeDetail.ws);
   await expect
-    .poll(async () => (await serverStats(request)).goroutines, {
+    .poll(async () => (await serverStats()).goroutines, {
       timeout: 30_000,
     })
     .toBeLessThanOrEqual(beforeDetail.goroutines + 2);

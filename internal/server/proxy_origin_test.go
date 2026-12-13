@@ -1,6 +1,7 @@
 package server_test
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/charlesng35/shellcn/internal/auth"
 	"github.com/charlesng35/shellcn/internal/config"
+	"github.com/charlesng35/shellcn/internal/models"
 	"github.com/charlesng35/shellcn/internal/server"
 	"github.com/charlesng35/shellcn/internal/session"
 	"github.com/charlesng35/shellcn/sdk/plugin/webproxy"
@@ -262,5 +264,70 @@ func TestDedicatedProxyOriginRouting(t *testing.T) {
 	req.Host = "c0000.proxy.example.com"
 	if resp := send(t, noFollow, req); resp.Status != http.StatusNotFound {
 		t.Fatalf("foreign subdomain: want 404, got %d", resp.Status)
+	}
+}
+
+func proxyCookieOf(t *testing.T, h *harness, client *http.Client, connID string) *http.Cookie {
+	t.Helper()
+	u, _ := url.Parse(h.proxy.URL + "/api/connections/" + connID + "/proxy/")
+	for _, c := range client.Jar.Cookies(u) {
+		if c.Name == auth.ProxyCookieName {
+			return &http.Cookie{Name: c.Name, Value: c.Value}
+		}
+	}
+	t.Fatal("no proxy cookie in jar")
+	return nil
+}
+
+// A proxied app sharing the proxy origin can plant another user's proxy cookie
+// for a connection. The victim's requests must never run as that user.
+func TestProxyCookieFixationIsRefused(t *testing.T) {
+	h := newHarness(t)
+	if err := h.store.Grants.Create(context.Background(), &models.Grant{ID: "g-fix", ConnectionID: "c-op", SubjectID: "op2", Access: models.AccessPrivileged}); err != nil {
+		t.Fatal(err)
+	}
+	_, mineClient := h.openProxy(t, "op", "c-op", "/app")
+	theirs, theirClient := h.openProxy(t, "op2", "c-op", "/app")
+	if theirs.Status != http.StatusOK {
+		t.Fatalf("op2 opening the shared proxy: %d %s", theirs.Status, theirs.Body)
+	}
+	mine := proxyCookieOf(t, h, mineClient, "c-op")
+	planted := proxyCookieOf(t, h, theirClient, "c-op")
+	get := func(cookies ...*http.Cookie) int {
+		req, _ := http.NewRequest(http.MethodGet, h.proxy.URL+"/api/connections/c-op/proxy/app", nil)
+		for _, c := range cookies {
+			req.AddCookie(c)
+		}
+		return send(t, http.DefaultClient, req).Status
+	}
+	if got := get(mine); got != http.StatusOK {
+		t.Fatalf("own proxy cookie: want 200, got %d", got)
+	}
+	if got := get(planted, mine); got != http.StatusUnauthorized {
+		t.Errorf("planted cookie first: want 401, got %d", got)
+	}
+	if got := get(mine, planted); got != http.StatusUnauthorized {
+		t.Errorf("planted cookie last: want 401, got %d", got)
+	}
+	app := &http.Cookie{Name: auth.SessionCookieName, Value: h.sessions["op"].ID}
+	if got := get(app, mine); got != http.StatusOK {
+		t.Errorf("own proxy cookie with own app session: want 200, got %d", got)
+	}
+	if got := get(app, planted); got != http.StatusUnauthorized {
+		t.Errorf("another user's proxy cookie beside the app session: want 401, got %d", got)
+	}
+	plantedApp := &http.Cookie{Name: auth.SessionCookieName, Value: h.sessions["op2"].ID}
+	if got := get(app, plantedApp, planted); got != http.StatusUnauthorized {
+		t.Errorf("planted app session and proxy grant beside the victim's session: want 401, got %d", got)
+	}
+	if got := get(plantedApp, app, mine); got != http.StatusUnauthorized {
+		t.Errorf("own grant while a second user's app session is planted: want 401, got %d", got)
+	}
+	if got := get(&http.Cookie{Name: auth.SessionCookieName, Value: "not-a-session"}, mine); got != http.StatusUnauthorized {
+		t.Errorf("an app session cookie that resolves to no session: want 401, got %d", got)
+	}
+	newer := h.sessionMgr.Create("op")
+	if got := get(&http.Cookie{Name: auth.SessionCookieName, Value: newer.ID}, mine); got != http.StatusUnauthorized {
+		t.Errorf("a grant minted by another session of the same user: want 401, got %d", got)
 	}
 }
