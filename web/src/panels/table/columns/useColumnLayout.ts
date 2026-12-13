@@ -25,6 +25,9 @@ export interface ColumnLayoutOptions {
   // The width the data columns can fill (the grid's width less its fixed
   // checkbox and action columns); 0 while unknown.
   available?: () => number;
+  // Width of non-sticky columns after the data; once columns overflow they
+  // scroll away too, so the view's edge falls that much further right.
+  trailing?: () => number;
   // Extra pixels a cell draws next to its text (e.g. a link icon).
   chrome?: (row: Row, col: ColumnSpec) => number;
 }
@@ -125,6 +128,7 @@ export function useColumnLayout(opts: ColumnLayoutOptions) {
         };
       }),
       opts.available?.() ?? 0,
+      opts.trailing?.() ?? 0,
     );
   });
 

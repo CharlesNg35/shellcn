@@ -13,11 +13,13 @@ import {
 const WIDTHS = [1024, 1440, 1920];
 
 interface Fit {
-  // Data columns cut by the viewport's right edge.
+  // Data columns the view's right edge cuts into a sliver.
   cutHeads: string[];
   // Badges, numbers and short text clipped inside their own cell.
   clipped: string[];
   hint: boolean;
+  // Height of the table toolbar; one row is about 49 px.
+  toolbarPx: number;
 }
 
 // fit reads what a user sees: which headers the viewport cuts and which
@@ -28,7 +30,16 @@ async function fit(page: Page): Promise<Fit> {
     .locator('[data-test="grid-scroller"]')
     .last()
     .evaluate((scroller) => {
-      const edge = scroller.getBoundingClientRect().right;
+      // The view ends where the sticky row-menu column starts.
+      const box = scroller.getBoundingClientRect();
+      const edge = Math.min(
+        box.left + scroller.clientWidth,
+        ...[
+          ...scroller.querySelectorAll<HTMLElement>(
+            'thead th[data-sticky="right"]',
+          ),
+        ].map((th) => th.getBoundingClientRect().left),
+      );
       const cutHeads = [
         ...scroller.querySelectorAll<HTMLElement>("thead th[data-col-head]"),
       ]
@@ -56,7 +67,11 @@ async function fit(page: Page): Promise<Fit> {
       return { cutHeads, clipped: [...new Set(clipped)] };
     });
   const hint = await page.locator('[data-test="scroll-hint"]').isVisible();
-  return { ...out, hint };
+  const toolbar = main(page).locator('[data-test="table-toolbar"]').last();
+  const toolbarPx = (await toolbar.count())
+    ? Math.round((await toolbar.boundingBox())?.height ?? 0)
+    : 0;
+  return { ...out, hint, toolbarPx };
 }
 
 async function sweep(page: Page, name: string): Promise<Fit[]> {
@@ -68,8 +83,10 @@ async function sweep(page: Page, name: string): Promise<Fit[]> {
     console.log(`[fit] ${name}@${width}: ${JSON.stringify(f)}`);
     await snapCurrent(page, `${name}-${width}`);
     expect(f.clipped, `${name}@${width} clips short values`).toEqual([]);
-    // A column the viewport cuts must be announced by the scroll hint.
-    if (f.cutHeads.length) expect(f.hint).toBe(true);
+    // A column is fully shown or wholly past the edge behind the hint,
+    // never a sliver; the toolbar stays one row.
+    expect(f.cutHeads, `${name}@${width} cuts a column`).toEqual([]);
+    expect(f.toolbarPx, `${name}@${width} toolbar rows`).toBeLessThan(56);
     fits.push(f);
   }
   return fits;
@@ -147,6 +164,20 @@ test("column sizing: docker containers", async ({ page, connectLive }) => {
   await openTreeItem(page, "Containers");
   await expectRow(page, "live-idle");
   await sweep(page, "docker-containers");
+  // At 1024 the secondary controls fold into one menu that still works.
+  await page.setViewportSize({ width: 1024, height: 900 });
+  const more = main(page).locator('[data-test="table-more"]');
+  await expect(more).toBeVisible();
+  await expect(main(page).getByPlaceholder("Filter…")).toBeVisible();
+  await more.click();
+  const menu = page.locator('[data-test="table-more-menu"]');
+  await expect(menu.getByRole("menuitem", { name: "Refresh" })).toBeVisible();
+  await menu.getByRole("menuitem", { name: "Columns…" }).click();
+  await expect(page.getByRole("listbox").first()).toBeVisible();
+  await snapCurrent(page, "docker-containers-1024-columns-from-menu");
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(more).toBeHidden();
 });
 
 test("column sizing: kubernetes pods", async ({ page, connectLive }) => {

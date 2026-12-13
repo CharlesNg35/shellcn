@@ -144,6 +144,7 @@ export interface FitColumn extends AutoWidth {
 export function fitColumns(
   cols: readonly FitColumn[],
   available: number,
+  trailing = 0,
 ): Record<string, number> {
   const out: Record<string, number> = {};
   for (const c of cols) out[c.key] = c.px;
@@ -166,6 +167,7 @@ export function fitColumns(
       shrink(group, floor, total() - available, out);
       if (total() <= available) break;
     }
+    if (total() > available) snapToEdge(cols, available + trailing, out);
     return out;
   }
 
@@ -190,6 +192,50 @@ export function fitColumns(
     if (!given) break;
   }
   return out;
+}
+
+// snapToEdge makes the view end on a column boundary when columns overflow,
+// so no column shows as a sliver cut by the edge. Long text the edge would
+// cut narrows to end there when that leaves it readable (FLEX_MIN_PX / 2,
+// still a useful prefix before the ellipsis); any
+// other column starts just past the edge, the columns before it sharing the
+// gap, so short values are never clipped.
+function snapToEdge(
+  cols: readonly FitColumn[],
+  available: number,
+  out: Record<string, number>,
+): void {
+  let used = 0;
+  let cut = 0;
+  while (cut < cols.length && used + out[cols[cut]!.key]! <= available) {
+    used += out[cols[cut]!.key]!;
+    cut++;
+  }
+  const gap = Math.floor(available - used);
+  const edge = cols[cut];
+  if (!edge || gap <= 0) return;
+  const readable = Math.max(
+    edge.min,
+    Math.min(out[edge.key]!, FLEX_MIN_PX / 2),
+  );
+  if (
+    edge.flex &&
+    !edge.locked &&
+    edge.priority !== "high" &&
+    gap >= readable
+  ) {
+    out[edge.key] = gap;
+    return;
+  }
+  const before = cols.slice(0, cut).filter((c) => !c.locked);
+  if (!before.length) return;
+  const growers = before.some((c) => c.flex)
+    ? before.filter((c) => c.flex)
+    : before;
+  const share = Math.floor(gap / growers.length);
+  growers.forEach((c, i) => {
+    out[c.key] += i === growers.length - 1 ? gap - share * i : share;
+  });
 }
 
 // shrink takes up to `excess` pixels from a group in proportion to what each

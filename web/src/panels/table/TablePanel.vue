@@ -25,7 +25,6 @@ import InputText from "primevue/inputtext";
 import Menu from "primevue/menu";
 import type { MenuItem } from "primevue/menuitem";
 import { useToast } from "primevue/usetoast";
-import ExportMenu from "./export/ExportMenu.vue";
 import { headerMenuItems } from "./columns/headerMenu";
 import { useColumnBindings } from "./columns/useColumnBindings";
 import { copyMenuItems, filterMenuItems } from "./selection/rowMenuItems";
@@ -106,7 +105,8 @@ import {
   MIN_COLUMN_PX,
 } from "./columns/columnSizing";
 import LastBulkResultButton from "../shared/LastBulkResultButton.vue";
-import ColumnChooser from "./columns/ColumnChooser.vue";
+import TableSecondaryControls from "./toolbar/TableSecondaryControls.vue";
+import { useToolbarFit } from "./toolbar/useToolbarFit";
 import ColumnHeader from "./columns/ColumnHeader.vue";
 import ColumnResizeHandle from "./columns/ColumnResizeHandle.vue";
 import ColumnFilterPopover from "./filters/ColumnFilterPopover.vue";
@@ -345,6 +345,7 @@ const layout = useColumnLayout({
   rows,
   available: () =>
     gridWidth.value ? gridWidth.value - bindings.extraWidth.value - 2 : 0,
+  trailing: () => bindings.trailingWidth.value,
   // A link cell draws an arrow icon after its text.
   chrome: (row, col) => (linkRef(row, col) ? 16 : 0),
   render: (row, col) => cellText(row, col, Date.now()),
@@ -1243,6 +1244,11 @@ const toolbarNeeded = computed(
     globalActions.value.length > 0 ||
     Boolean(editable.value && insertSource.value),
 );
+const toolbarFit = useToolbarFit({
+  toolbar: useTemplateRef<HTMLElement>("toolbar"),
+  primary: useTemplateRef<HTMLElement>("primaryGroup"),
+  hasSecondary: computed(() => !compact.value),
+});
 
 const totalRecords = computed(
   () =>
@@ -1999,10 +2005,12 @@ onUnmounted(() => {
   <div class="flex h-full flex-col">
     <div
       v-if="toolbarNeeded"
-      class="@container flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-surface-200 px-4 py-2 dark:border-surface-800"
+      ref="toolbar"
+      data-test="table-toolbar"
+      class="flex items-center gap-3 border-b border-surface-200 px-4 py-2 dark:border-surface-800"
       :data-compact="compact || undefined"
     >
-      <div v-if="!compact" class="min-w-0 flex-1 basis-44 sm:w-56 sm:flex-none">
+      <div v-if="!compact" class="max-w-72 min-w-36 flex-1">
         <InputText
           v-model="filterText"
           type="search"
@@ -2013,91 +2021,59 @@ onUnmounted(() => {
         />
       </div>
       <span
-        v-if="total != null && !compact"
+        v-if="total != null && !compact && toolbarFit.showTotal.value"
         class="text-xs text-muted-color tabular-nums"
         data-test="table-total"
         >{{ total }} total</span
       >
-      <Button
-        v-if="editable && insertSource"
-        type="button"
-        size="small"
-        severity="secondary"
-        :disabled="loading || addRowLoading || !columns.length"
-        :title="addRowTitle"
-        @click="openInsert"
-      >
-        <AppIcon
-          :icon="{ type: 'lucide', value: 'plus' }"
-          :size="14"
-          :loading="addRowLoading"
+      <div ref="primaryGroup" class="flex shrink-0 items-center gap-2">
+        <Button
+          v-if="editable && insertSource"
+          type="button"
+          size="small"
+          severity="secondary"
+          :disabled="loading || addRowLoading || !columns.length"
+          :title="addRowTitle"
+          @click="openInsert"
+        >
+          <AppIcon
+            :icon="{ type: 'lucide', value: 'plus' }"
+            :size="14"
+            :loading="addRowLoading"
+          />
+          Add row
+        </Button>
+        <ActionBar
+          v-if="globalActions.length"
+          primary
+          :connection-id="connectionId"
+          :actions="globalActions"
+          :resource="resource"
+          :scope="source?.params"
+          :folded="toolbarFit.foldPrimary.value"
+          @done="onActionDone"
         />
-        Add row
-      </Button>
-      <ActionBar
-        v-if="globalActions.length"
-        primary
-        :connection-id="connectionId"
-        :actions="globalActions"
-        :resource="resource"
-        :scope="source?.params"
-        @done="onActionDone"
-      />
-      <div
+      </div>
+      <TableSecondaryControls
         v-if="!compact"
-        class="ml-auto flex min-w-0 shrink items-center gap-2"
+        :tier="toolbarFit.tier.value"
+        :layout="layout"
+        :show-columns="columns.length > 1"
+        :density="density"
+        :loading="loading"
+        :exportable="canExport"
+        :export-name="source?.routeId ?? 'export'"
+        :export-columns="visibleColumns.map((c) => c.key)"
+        :rows="rows"
+        :first="first"
+        :total="total"
+        :has-more="hasMore"
+        :fetch-page="exportPageFetch"
+        @toggle-density="toggleDensity"
+        @refresh="guardedLoad(first)"
       >
         <LastBulkResultButton :connection-id="connectionId" />
-        <ColumnChooser v-if="columns.length > 1" :layout="layout" />
-        <Button
-          type="button"
-          size="small"
-          severity="secondary"
-          variant="text"
-          :aria-pressed="density === 'compact'"
-          :title="density === 'compact' ? 'Comfortable rows' : 'Compact rows'"
-          :aria-label="
-            density === 'compact'
-              ? 'Switch to comfortable rows'
-              : 'Switch to compact rows'
-          "
-          data-test="table-density"
-          @click="toggleDensity"
-        >
-          <AppIcon
-            :icon="{
-              type: 'lucide',
-              value: density === 'compact' ? 'rows-3' : 'rows-4',
-            }"
-            :size="14"
-          />
-        </Button>
-        <ExportMenu
-          v-if="canExport"
-          :name="source?.routeId ?? 'export'"
-          :columns="visibleColumns.map((c) => c.key)"
-          :rows="rows"
-          :first="first"
-          :total="total"
-          :has-more="hasMore"
-          :fetch-page="exportPageFetch"
-        />
-        <Button
-          type="button"
-          size="small"
-          :disabled="loading"
-          severity="secondary"
-          title="Refresh"
-          @click="guardedLoad(first)"
-        >
-          <AppIcon
-            :icon="{ type: 'lucide', value: 'refresh-cw' }"
-            :size="14"
-            :loading="loading"
-          />
-          <span class="@max-md:hidden">Refresh</span>
-        </Button>
-      </div>
+      </TableSecondaryControls>
     </div>
 
     <div

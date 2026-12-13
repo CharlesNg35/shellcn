@@ -86,6 +86,49 @@ describe("fitColumns", () => {
     expect(fit.query).toBeGreaterThan(natural[3].px);
   });
 
+  it("never leaves a column cut by the view's edge", () => {
+    const col = (key: string, px: number, min = 56, flex = false) => ({
+      key,
+      px,
+      min,
+      max: Infinity,
+      flex,
+      priority: "normal" as const,
+      locked: false,
+    });
+    const edgeOf = (fit: Record<string, number>, room: number) => {
+      let x = 0;
+      for (const w of Object.values(fit)) {
+        if (x < room && x + w > room) return x;
+        x += w;
+      }
+      return null;
+    };
+    // Long text stays readable narrowed to the edge.
+    const narrow = fitColumns(
+      [col("a", 200), col("b", 200), col("c", 400, 60, true), col("d", 200)],
+      600,
+    );
+    expect(narrow.c).toBe(200);
+    expect(edgeOf(narrow, 600)).toBeNull();
+    // A short-value column is never clipped: it moves past the edge and
+    // the others widen.
+    const pushed = fitColumns(
+      [col("a", 200), col("b", 200), col("c", 200, 60), col("d", 200)],
+      430,
+    );
+    expect(pushed.a + pushed.b).toBe(430);
+    expect(pushed.c).toBe(200);
+    expect(edgeOf(pushed, 430)).toBeNull();
+    // Columns after the data that scroll away move the edge with them.
+    const trailing = fitColumns(
+      [col("a", 200), col("b", 200), col("c", 200, 60), col("d", 200)],
+      386,
+      44,
+    );
+    expect(trailing.a + trailing.b).toBe(430);
+  });
+
   it("never changes a width the user set", () => {
     const locked = natural.map((c) =>
       c.key === "query" ? { ...c, px: 600, locked: true } : c,
@@ -93,11 +136,15 @@ describe("fitColumns", () => {
     expect(fitColumns(locked, 500).query).toBe(600);
   });
 
-  it("leaves widths alone without long text or a known width", () => {
+  it("only snaps short columns to the edge when they overflow", () => {
     const short = natural.filter((c) => !c.flex);
-    expect(fitColumns(short, 300)).toEqual(
-      Object.fromEntries(short.map((c) => [c.key, c.px])),
-    );
+    const fit = fitColumns(short, 300);
+    let x = 0;
+    for (const c of short) {
+      expect(fit[c.key]).toBeGreaterThanOrEqual(c.min);
+      expect(x < 300 && x + fit[c.key] > 300).toBe(false);
+      x += fit[c.key];
+    }
     expect(fitColumns(natural, 0).query).toBe(natural[3].px);
   });
 });

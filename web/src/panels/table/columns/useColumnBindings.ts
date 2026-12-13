@@ -84,6 +84,12 @@ export function useColumnBindings(o: ColumnBindingOptions) {
       (o.showDetail.value ? ACTION_COL_PX : 0) +
       (o.showMenu.value ? ACTION_COL_PX : 0),
   );
+  // The fixed columns that scroll with the data, after the last data column.
+  const trailingWidth = computed(
+    () =>
+      (o.showDelete.value ? ACTION_COL_PX : 0) +
+      (o.showDetail.value ? ACTION_COL_PX : 0),
+  );
 
   const selectBinding = computed(() =>
     fixedBinding(SELECT_COL_PX, anyPinned.value ? "left" : null, 1),
@@ -158,6 +164,7 @@ export function useColumnBindings(o: ColumnBindingOptions) {
     pinnedSet,
     colCount: computed(() => trailingIndex.value.count),
     extraWidth,
+    trailingWidth,
     selectBinding,
     deleteBinding,
     detailBinding,
