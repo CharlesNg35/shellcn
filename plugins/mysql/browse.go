@@ -3,6 +3,7 @@ package mysql
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"strings"
 
 	"github.com/charlesng35/shellcn/plugins/shared/sqldb"
@@ -253,14 +254,14 @@ func listUsers(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	status, err := userStatusColumns(rc.Ctx, s)
+	status, err := s.userStatus(rc.Ctx)
 	if err != nil {
 		return nil, err
 	}
 	rows, err := queryRows(rc.Ctx, s, `
-SELECT User AS `+"`user`"+`, Host AS host, plugin, `+status+`
-FROM mysql.user
-ORDER BY User, Host`, nil)
+SELECT u.User AS `+"`user`"+`, u.Host AS host, u.plugin, `+status.columns+`
+FROM `+status.from+`
+ORDER BY u.User, u.Host`, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -271,31 +272,69 @@ ORDER BY User, Host`, nil)
 	return plugin.PageRows(rc, rows)
 }
 
-// userStatusColumns selects the account lock and password expiry where the
-// server's mysql.user has them (MySQL 5.7+); other servers report them unknown.
-func userStatusColumns(ctx context.Context, s *Session) (string, error) {
-	rows, err := queryRows(ctx, s, `
-SELECT COLUMN_NAME AS name FROM information_schema.COLUMNS
-WHERE TABLE_SCHEMA = 'mysql' AND TABLE_NAME = 'user'
-  AND COLUMN_NAME IN ('account_locked', 'password_expired', 'password_lifetime')`, nil)
-	if err != nil {
-		return "", err
-	}
-	has := map[string]bool{}
-	for _, r := range rows {
-		has[strings.ToLower(fmt.Sprint(r["name"]))] = true
-	}
+// userStatusSQL selects an account's lock and password expiry from mysql.user
+// aliased u, plus the source it needs.
+type userStatusSQL struct {
+	columns string
+	from    string
+}
+
+// userStatusFor picks where the server keeps account status. MySQL 5.7+ has
+// the columns in mysql.user. MariaDB 10.4+ made mysql.user a view without
+// account_locked and keeps the status as JSON in mysql.global_priv, where a
+// password_lifetime of -1 means the server default. Anything else reports
+// them unknown.
+func userStatusFor(columns map[string]bool) userStatusSQL {
 	pick := func(column, expr, fallback string) string {
-		if has[column] {
+		if columns["user."+column] {
 			return expr
 		}
 		return fallback
 	}
-	return strings.Join([]string{
-		pick("account_locked", "account_locked = 'Y' AS locked", "NULL AS locked"),
-		pick("password_expired", "password_expired = 'Y' AS password_expired", "NULL AS password_expired"),
-		pick("password_lifetime", "password_lifetime", "NULL AS password_lifetime"),
-	}, ", "), nil
+	expired := pick("password_expired", "u.password_expired = 'Y' AS password_expired", "NULL AS password_expired")
+	if !columns["user.account_locked"] && columns["global_priv.priv"] {
+		return userStatusSQL{
+			columns: strings.Join([]string{
+				"CASE WHEN g.Priv IS NULL THEN NULL ELSE COALESCE(JSON_VALUE(g.Priv, '$.account_locked'), 0) = 1 END AS locked",
+				expired,
+				"NULLIF(CAST(JSON_VALUE(g.Priv, '$.password_lifetime') AS SIGNED), -1) AS password_lifetime",
+			}, ", "),
+			from: "mysql.user u LEFT JOIN mysql.global_priv g ON g.User = u.User AND g.Host = u.Host",
+		}
+	}
+	return userStatusSQL{
+		columns: strings.Join([]string{
+			pick("account_locked", "u.account_locked = 'Y' AS locked", "NULL AS locked"),
+			expired,
+			pick("password_lifetime", "u.password_lifetime", "NULL AS password_lifetime"),
+		}, ", "),
+		from: "mysql.user u",
+	}
+}
+
+// userStatus detects the server's flavour once per session; it cannot change
+// while connected.
+func (s *Session) userStatus(ctx context.Context) (userStatusSQL, error) {
+	s.statusMu.Lock()
+	defer s.statusMu.Unlock()
+	if s.status != nil {
+		return *s.status, nil
+	}
+	rows, err := queryRows(ctx, s, `
+SELECT LOWER(TABLE_NAME) AS tbl, LOWER(COLUMN_NAME) AS name FROM information_schema.COLUMNS
+WHERE TABLE_SCHEMA = 'mysql'
+  AND ((TABLE_NAME = 'user' AND COLUMN_NAME IN ('account_locked', 'password_expired', 'password_lifetime'))
+    OR (TABLE_NAME = 'global_priv' AND COLUMN_NAME = 'Priv'))`, nil)
+	if err != nil {
+		return userStatusSQL{}, err
+	}
+	has := map[string]bool{}
+	for _, r := range rows {
+		has[fmt.Sprint(r["tbl"])+"."+fmt.Sprint(r["name"])] = true
+	}
+	status := userStatusFor(has)
+	s.status = &status
+	return status, nil
 }
 
 func userOverview(rc *plugin.RequestContext) (any, error) {
@@ -308,14 +347,14 @@ func userOverview(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	status, err := userStatusColumns(rc.Ctx, s)
+	status, err := s.userStatus(rc.Ctx)
 	if err != nil {
 		return nil, err
 	}
 	rows, err := queryRows(rc.Ctx, s, `
-SELECT User AS `+"`user`"+`, Host AS host, plugin, `+status+`
-FROM mysql.user
-WHERE User = ? AND Host = ?`, []any{user, host})
+SELECT u.User AS `+"`user`"+`, u.Host AS host, u.plugin, `+status.columns+`
+FROM `+status.from+`
+WHERE u.User = ? AND u.Host = ?`, []any{user, host})
 	if err != nil {
 		return nil, err
 	}
@@ -444,21 +483,28 @@ func treeFromPage(rc *plugin.RequestContext, kind string, iconName string, label
 	return plugin.Page[plugin.TreeNode]{Items: nodes, NextCursor: page.NextCursor, Total: page.Total}, nil
 }
 
+// splitRoutineID splits an id built by routineID. Both names are escaped, so
+// the only ':' left are the two separators, whatever the names contain.
 func splitRoutineID(id string) ([3]string, bool) {
-	for _, routineType := range []string{"FUNCTION", "PROCEDURE"} {
-		if database, routine, ok := strings.Cut(id, ":"+routineType+":"); ok {
-			return [3]string{database, routineType, routine}, true
-		}
+	parts := strings.Split(id, ":")
+	if len(parts) != 3 || (parts[1] != "FUNCTION" && parts[1] != "PROCEDURE") {
+		return [3]string{}, false
 	}
-	return [3]string{}, false
+	database, err := url.QueryUnescape(parts[0])
+	if err != nil {
+		return [3]string{}, false
+	}
+	routine, err := url.QueryUnescape(parts[2])
+	if err != nil {
+		return [3]string{}, false
+	}
+	return [3]string{database, parts[1], routine}, true
 }
 
 func routineID(database, routineType, routine string) string {
-	return database + ":" + strings.ToUpper(routineType) + ":" + routine
+	return url.QueryEscape(database) + ":" + strings.ToUpper(routineType) + ":" + url.QueryEscape(routine)
 }
 
-// parseRoutineID splits an id built by routineID. Database and routine names
-// may contain ':', so the type segment is located rather than split on.
 func parseRoutineID(id string) (string, string, string, error) {
 	parts, ok := splitRoutineID(id)
 	if !ok {

@@ -231,6 +231,11 @@ func TestRoutineIDRoundTrip(t *testing.T) {
 	if _, _, _, err := parseRoutineID("app:TRIGGER:x"); err == nil {
 		t.Fatal("accepted an unknown routine type")
 	}
+	tricky := routineID("x:FUNCTION:y", "procedure", "a:PROCEDURE:b c%")
+	database, routineType, routine, err = parseRoutineID(tricky)
+	if err != nil || database != "x:FUNCTION:y" || routineType != "PROCEDURE" || routine != "a:PROCEDURE:b c%" {
+		t.Fatalf("names holding a type marker must round-trip: %q -> %q %q %q %v", tricky, database, routineType, routine, err)
+	}
 }
 
 func TestRoutineIDKeepsNamesContainingColons(t *testing.T) {
