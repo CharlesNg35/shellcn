@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, useId } from "vue";
+import { computed, onMounted, ref, useId } from "vue";
 import Button from "primevue/button";
 import Checkbox from "primevue/checkbox";
 import InputText from "primevue/inputtext";
@@ -11,6 +11,9 @@ import { RiskLevel } from "@/types/projection";
 const props = defineProps<{ pending: PendingConfirm }>();
 const emit = defineEmits<{ approve: [remember: boolean]; reject: [] }>();
 
+const root = ref<HTMLElement | null>(null);
+const titleId = useId();
+const routeId = useId();
 const remember = ref(false);
 const showDetails = ref(false);
 const canRemember = computed(
@@ -50,6 +53,24 @@ function formatValue(value: unknown): string {
   return String(value);
 }
 
+// The prompt takes focus so it is announced and Tab reaches its buttons, but
+// not from someone mid-sentence in a text field: their keys would be lost.
+function typingElsewhere(): boolean {
+  const active = document.activeElement;
+  const editable =
+    active instanceof HTMLTextAreaElement ||
+    (active instanceof HTMLInputElement && active.type === "text");
+  return editable && active.value !== "" && !root.value?.contains(active);
+}
+
+onMounted(() => {
+  if (!typingElsewhere()) root.value?.focus({ preventScroll: true });
+});
+
+function reject(): void {
+  emit("reject");
+}
+
 function approve(): void {
   if (!phraseMatches.value) return;
   emit("approve", canRemember.value && remember.value);
@@ -58,9 +79,14 @@ function approve(): void {
 
 <template>
   <div
-    class="shrink-0 px-3 pt-2"
+    ref="root"
+    class="shrink-0 rounded-lg px-3 pt-2 outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
     role="alertdialog"
     aria-label="Confirm assistant action"
+    :aria-describedby="`${titleId} ${routeId}`"
+    tabindex="-1"
+    data-ai-confirm
+    @keydown.esc.stop.prevent="reject"
   >
     <div
       class="overflow-hidden rounded-lg border"
@@ -85,6 +111,7 @@ function approve(): void {
           "
         />
         <span
+          :id="titleId"
           class="shrink-0 text-sm font-medium text-surface-800 dark:text-surface-100"
         >
           {{
@@ -92,6 +119,7 @@ function approve(): void {
           }}
         </span>
         <code
+          :id="routeId"
           class="min-w-0 truncate rounded bg-surface-0 px-1.5 py-0.5 text-xs text-surface-600 dark:bg-surface-800 dark:text-surface-300"
           :title="pending.routeId"
         >
@@ -174,13 +202,12 @@ function approve(): void {
           Always allow in this conversation
         </label>
         <div class="ml-auto flex items-center gap-2">
-          <Button :pt="{ root: btnGhost }" size="small" @click="emit('reject')">
+          <Button :pt="{ root: btnGhost }" size="small" @click="reject">
             Reject
           </Button>
           <Button
             size="small"
             :severity="pending.destructive ? 'danger' : 'primary'"
-            :autofocus="!phrase"
             :disabled="!phraseMatches"
             @click="approve"
           >

@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect } from "vitest";
 import { mount } from "@vue/test-utils";
 import AiActionConfirm from "./AiActionConfirm.vue";
 import type { PendingConfirm } from "@/stores/aiChat";
@@ -87,5 +87,58 @@ describe("AiActionConfirm", () => {
     expect(run().attributes("disabled")).toBeUndefined();
     await run().trigger("click");
     expect(wrapper.emitted("approve")).toEqual([[false]]);
+  });
+
+  describe("focus", () => {
+    afterEach(() => {
+      document.body.innerHTML = "";
+    });
+
+    it("takes focus when it appears and is described by its question and route", () => {
+      const wrapper = mount(AiActionConfirm, {
+        props: { pending: pending() },
+        global,
+        attachTo: document.body,
+      });
+      const root = wrapper.get('[role="alertdialog"]').element as HTMLElement;
+      expect(document.activeElement).toBe(root);
+      const described = (root.getAttribute("aria-describedby") ?? "")
+        .split(" ")
+        .map((id) => document.getElementById(id)?.textContent?.trim())
+        .join(" ");
+      expect(described).toBe("Allow destructive action? demo.delete");
+      wrapper.unmount();
+    });
+
+    it("leaves focus with someone typing in the message box", () => {
+      const box = document.body.appendChild(document.createElement("textarea"));
+      box.value = "and then check";
+      box.focus();
+      const wrapper = mount(AiActionConfirm, {
+        props: { pending: pending() },
+        global,
+        attachTo: document.body,
+      });
+      expect(document.activeElement).toBe(box);
+      wrapper.unmount();
+    });
+
+    it("rejects on Escape without letting it reach the drawer", async () => {
+      const wrapper = mount(AiActionConfirm, {
+        props: { pending: pending() },
+        global,
+        attachTo: document.body,
+      });
+      let reachedDocument = false;
+      const onDoc = () => (reachedDocument = true);
+      document.addEventListener("keydown", onDoc);
+      await wrapper.get('[role="alertdialog"]').trigger("keydown", {
+        key: "Escape",
+      });
+      document.removeEventListener("keydown", onDoc);
+      expect(wrapper.emitted("reject")).toHaveLength(1);
+      expect(reachedDocument).toBe(false);
+      wrapper.unmount();
+    });
   });
 });

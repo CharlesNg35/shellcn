@@ -167,3 +167,55 @@ func TestAnUnclassifiedFailureIsAFixedSentence(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+// A provider stream that ends before any chunk used to dereference a nil
+// message and take the whole server down.
+func TestAnEmptyProviderStreamIsAnErrorNotACrash(t *testing.T) {
+	ev := firstError(context.Background(), t, failingProviderOf(t, http.StatusOK, "text/event-stream", "data: [DONE]\n\n"))
+	if ev.Err != "The provider returned an empty answer. Try again." {
+		t.Fatalf("error = %q", ev.Err)
+	}
+}
+
+// A tool call on a request that offered no tools ends the turn with the text
+// so far instead of calling a nil executor.
+func TestAToolCallWithoutAnExecutorEndsTheTurn(t *testing.T) {
+	call := `{"id":"c","object":"chat.completion.chunk","created":0,"model":"m","choices":[{"index":0,"delta":{"role":"assistant","content":"Title","tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"x","arguments":"{}"}}]},"finish_reason":null}]}`
+	p := failingProviderOf(t, http.StatusOK, "text/event-stream", "data: "+call+"\n\ndata: [DONE]\n\n")
+	ch, err := p.Stream(context.Background(), engine.ChatRequest{Model: "m", Messages: []engine.Message{{Role: engine.RoleUser, Content: "hi"}}, MaxSteps: 1}, nil)
+	if err != nil {
+		t.Fatalf("stream: %v", err)
+	}
+	var text strings.Builder
+	done := false
+	for ev := range ch {
+		switch ev.Type {
+		case engine.EventTextDelta:
+			text.WriteString(ev.Text)
+		case engine.EventDone:
+			done = true
+		case engine.EventError:
+			t.Fatalf("error event: %s", ev.Err)
+		}
+	}
+	if !done || text.String() != "Title" {
+		t.Fatalf("done=%v text=%q", done, text.String())
+	}
+}
+
+// A null delta followed by stop is an empty answer, not a silent end.
+func TestANullDeltaAnswerIsAnEmptyResponse(t *testing.T) {
+	chunk := `{"id":"c","object":"chat.completion.chunk","created":0,"model":"m","choices":[{"index":0,"delta":null,"finish_reason":"stop"}]}`
+	p := failingProviderOf(t, http.StatusOK, "text/event-stream", "data: "+chunk+"\n\ndata: [DONE]\n\n")
+	ch, err := p.Stream(context.Background(), engine.ChatRequest{Model: "m", Messages: []engine.Message{{Role: engine.RoleUser, Content: "hi"}}, MaxSteps: 1}, nil)
+	if err != nil {
+		t.Fatalf("stream: %v", err)
+	}
+	var last engine.StreamEvent
+	for ev := range ch {
+		last = ev
+	}
+	if last.Type != engine.EventError || last.Err != describeProviderError(errEmptyResponse) {
+		t.Fatalf("last event = %+v, want the empty-answer error", last)
+	}
+}
