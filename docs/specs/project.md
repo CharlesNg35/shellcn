@@ -898,8 +898,9 @@ whatever the request says. An `https` public URL makes the session cookie
 `Secure`, so a browser that reaches the server directly over plain `http` (for
 example by its LAN address) cannot sign in. The public URL's origin is also
 accepted for writes and WebSockets when a proxy rewrites `Host`, as nginx's
-default `proxy_pass` does. Because of that trust, startup refuses a public URL that
-the proxy origin would also serve: the same origin, a label under a wildcard
+default `proxy_pass` does. That trust is for the exact origin (scheme, host and
+effective port; the host is case-insensitive). Because of it, startup refuses a
+public URL whose origin the proxy origin would also serve: the same origin, a label under a wildcard
 `proxy.origin`, or the proxy listener's port when no `proxy.origin` is set.
 Out-of-process plugins receive browser requests only
 over the broker conn, which carries the gateway's view of the client.

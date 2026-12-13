@@ -36,10 +36,3 @@ func (s *Server) publicOrigins() []string {
 	}
 	return []string{s.deps.PublicURL.Scheme + "://" + s.deps.PublicURL.Host}
 }
-
-func (s *Server) wsAllowedHosts() []string {
-	if s.deps.PublicURL == nil {
-		return nil
-	}
-	return []string{s.deps.PublicURL.Host}
-}

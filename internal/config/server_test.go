@@ -42,6 +42,9 @@ func TestPublicURLParsing(t *testing.T) {
 	if err != nil || got.String() != "https://shellcn.example.com" {
 		t.Fatalf("got %v, %v", got, err)
 	}
+	if got, err := (config.ServerConfig{PublicURL: "HTTPS://ShellCN.Example.com:8443"}).ParsedPublicURL(); err != nil || got.String() != "https://shellcn.example.com:8443" {
+		t.Fatalf("mixed case: got %v, %v; want it lower-cased like a browser Origin", got, err)
+	}
 	if got, err := (config.ServerConfig{}).ParsedPublicURL(); got != nil || err != nil {
 		t.Fatalf("empty: got %v, %v", got, err)
 	}

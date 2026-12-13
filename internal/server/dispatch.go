@@ -679,7 +679,7 @@ func (s *Server) serveStream(w http.ResponseWriter, r *http.Request, res resolve
 		s.rejectTicket(w, err, func(outcome models.AuditResult, err error) { s.auditEvent(ctx, res, outcome, err) })
 		return
 	}
-	if !auth.CheckWSOrigin(r, s.wsAllowedHosts()) {
+	if !auth.CheckWSOrigin(r, s.publicOrigins()) {
 		s.auditEvent(ctx, res, models.AuditDenied, plugin.ErrForbidden)
 		writeError(w, s.deps.Logger, plugin.ErrForbidden)
 		return

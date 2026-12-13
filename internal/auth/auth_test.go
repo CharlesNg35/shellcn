@@ -189,8 +189,21 @@ func TestCheckWSOrigin(t *testing.T) {
 	if auth.CheckWSOrigin(mk("", "app.example.com"), nil) {
 		t.Error("missing origin must fail on the WS path")
 	}
-	if !auth.CheckWSOrigin(mk("https://trusted.example.com", "app.example.com"), []string{"trusted.example.com"}) {
-		t.Error("allowlisted origin should pass")
+	if !auth.CheckWSOrigin(mk("https://App.Example.com", "app.example.com"), nil) {
+		t.Error("the host comparison should ignore case")
+	}
+	allowed := []string{"https://Trusted.Example.com"}
+	for origin, want := range map[string]bool{
+		"https://trusted.example.com":      true,
+		"https://TRUSTED.example.com:443":  true,
+		"https://trusted.example.com.":     true,
+		"http://trusted.example.com":       false,
+		"https://trusted.example.com:8443": false,
+		"https://other.example.com":        false,
+	} {
+		if got := auth.CheckWSOrigin(mk(origin, "10.0.0.5:8081"), allowed); got != want {
+			t.Errorf("origin %s with allowed %v: got %v, want %v", origin, allowed, got, want)
+		}
 	}
 }
 
