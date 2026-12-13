@@ -7,7 +7,7 @@ import {
   watch,
   type Ref,
 } from "vue";
-import { useDebounceFn, useResizeObserver } from "@vueuse/core";
+import { useResizeObserver, useThrottleFn } from "@vueuse/core";
 import type { IDisposable, Terminal } from "@xterm/xterm";
 import type { FitAddon } from "@xterm/addon-fit";
 import type { TerminalOutput } from "./flowControl";
@@ -15,6 +15,13 @@ import { terminalLogger } from "./logger";
 import type { TerminalDisplay } from "./preferences";
 import { terminalFontFamily, terminalTheme } from "./themes";
 import { acquireWebglContext, releaseWebglContext } from "./webglBudget";
+import { cancelLayout, requestLayout, type LayoutJob } from "@/lib/layoutBatch";
+import { createResizeDebouncer } from "./resizeDebouncer";
+
+interface Size {
+  cols: number;
+  rows: number;
+}
 
 export interface XtermOptions {
   container: Ref<HTMLElement | null>;
@@ -28,6 +35,8 @@ export interface XtermOptions {
   // Return false to keep a key event from the terminal (and the remote shell).
   onKey: (event: KeyboardEvent) => boolean;
   onResize: (cols: number, rows: number) => void;
+  // The title the remote program sets (OSC 0/2), e.g. user@host:dir.
+  onTitle?: (title: string) => void;
 }
 
 // useXterm owns one xterm instance for a component: lazy engine load, a guard
@@ -49,15 +58,35 @@ export function useXterm(options: XtermOptions) {
     return !!el && el.clientWidth > 0 && el.clientHeight > 0;
   }
 
-  function fitNow(): void {
-    if (!fit || !term.value || !measurable()) return;
+  function measure(): Size | null {
+    if (!fit || !term.value || !measurable()) return null;
     try {
-      fit.fit();
+      const size = fit.proposeDimensions();
+      return size && size.cols > 0 && size.rows > 0 ? size : null;
     } catch {
-      /* renderer not ready to measure yet */
+      return null;
     }
   }
-  const scheduleFit = useDebounceFn(fitNow, 80);
+
+  const resizer = createResizeDebouncer(() => term.value);
+  const fittable: LayoutJob<Size> = {
+    measure,
+    apply: (size) => resizer.resize(size.cols, size.rows),
+  };
+
+  function fitNow(): void {
+    const size = measure();
+    if (size) resizer.now(size.cols, size.rows);
+  }
+  // A dragged splitter resizes every frame; reflowing a long scrollback that
+  // often would drop frames, so refits run at most every 50 ms (and once more
+  // when the drag stops), batched with the other panes in one frame.
+  const scheduleFit = useThrottleFn(
+    () => requestLayout(fittable),
+    50,
+    true,
+    true,
+  );
   useResizeObserver(options.container, () => void scheduleFit());
 
   async function enableWebgl(): Promise<void> {
@@ -74,6 +103,9 @@ export function useXterm(options: XtermOptions) {
       addon.onContextLoss(() => disableWebgl());
       term.value.loadAddon(addon);
       webgl = addon;
+      // The WebGL renderer snaps cells to whole device pixels, so the column
+      // count the DOM renderer fitted no longer fills the pane.
+      requestLayout(fittable);
     } catch {
       releaseWebglContext();
     } finally {
@@ -85,12 +117,19 @@ export function useXterm(options: XtermOptions) {
     if (!webgl) return;
     const addon = webgl;
     webgl = null;
+    const t = term.value;
+    const blink = t?.options.cursorBlink;
+    // addon-webgl 0.19 never disposes its cursor-blink timer, which then pins
+    // the whole terminal; switching blink off first makes the renderer drop it.
+    if (t && blink) t.options.cursorBlink = false;
     try {
       addon.dispose();
     } catch {
       /* already disposed by a context loss */
     }
+    if (t && blink && alive) t.options.cursorBlink = blink;
     releaseWebglContext();
+    if (alive && t) requestLayout(fittable);
   }
 
   async function mount(): Promise<void> {
@@ -133,6 +172,7 @@ export function useXterm(options: XtermOptions) {
       subscriptions.push(
         t.onData(options.onData),
         t.onResize(({ cols, rows }) => options.onResize(cols, rows)),
+        t.onTitleChange((title) => options.onTitle?.(title)),
       );
       t.open(el);
       term.value = t;
@@ -157,6 +197,8 @@ export function useXterm(options: XtermOptions) {
   }
 
   function teardown(): void {
+    cancelLayout(fittable);
+    resizer.cancel();
     for (const sub of subscriptions.splice(0)) sub.dispose();
     disableWebgl();
     try {
