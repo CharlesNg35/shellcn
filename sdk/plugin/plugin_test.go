@@ -222,6 +222,15 @@ func TestValidateRejectsBadManifests(t *testing.T) {
 			*r = append(*r, plugin.Route{ID: "x.upload", Method: plugin.MethodPost, Permission: "x.write", Risk: plugin.RiskWrite, Handle: noop, Input: &plugin.Schema{Groups: []plugin.Group{{Name: "Upload", Fields: []plugin.Field{{Key: "files", Label: "Files", Type: plugin.FieldFile}}}}}})
 			m.Tabs = []plugin.Panel{{Key: "files", Label: "Files", Type: plugin.PanelFileBrowser, Source: &plugin.DataSource{RouteID: "x.list"}, Config: plugin.FileBrowserConfig{Upload: plugin.FileUploadConfig{RouteID: "x.upload", MaxBytes: plugin.MaxUploadBytes + 1}}}}
 		}},
+		{"terminal snippets need a list route", "snippets.listRouteId is required", func(m *plugin.Manifest, _ *[]plugin.Route) {
+			m.Tabs = []plugin.Panel{{Key: "term", Label: "Term", Type: plugin.PanelTerminal, Source: &plugin.DataSource{RouteID: "x.list"}, Config: plugin.TerminalConfig{Snippets: &plugin.TerminalSnippets{}}}}
+		}},
+		{"terminal snippet run route must be a write route", "snippets.runRouteId references route \"x.list\" with invalid write method", func(m *plugin.Manifest, _ *[]plugin.Route) {
+			m.Tabs = []plugin.Panel{{Key: "term", Label: "Term", Type: plugin.PanelTerminal, Source: &plugin.DataSource{RouteID: "x.list"}, Config: plugin.TerminalConfig{Snippets: &plugin.TerminalSnippets{ListRouteID: "x.list", RunRouteID: "x.list"}}}}
+		}},
+		{"terminal pane cap is bounded", "maxPanes must be between 0 and 16", func(m *plugin.Manifest, _ *[]plugin.Route) {
+			m.Tabs = []plugin.Panel{{Key: "term", Label: "Term", Type: plugin.PanelTerminal, Source: &plugin.DataSource{RouteID: "x.list"}, Config: plugin.TerminalConfig{MaxPanes: 17}}}
+		}},
 		{"form submit route must be write method", "invalid write method", func(m *plugin.Manifest, _ *[]plugin.Route) {
 			m.Tabs = []plugin.Panel{{Key: "form", Label: "Form", Type: plugin.PanelForm, Source: &plugin.DataSource{RouteID: "x.list"}, Config: plugin.FormPanelConfig{SubmitRouteID: "x.list"}}}
 		}},

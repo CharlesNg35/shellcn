@@ -609,7 +609,7 @@ func validateLayout(m Manifest, routes map[string]Route, actionIDs map[string]bo
 	}
 	checkPanelSource := func(ctx string, panel PanelType, ds *DataSource) {
 		switch panel {
-		case PanelTerminal, PanelTerminalGrid, PanelLogStream, PanelMetrics, PanelQueryEditor, PanelRemoteDesktop, PanelTaskProgress, PanelCanvas:
+		case PanelTerminal, PanelLogStream, PanelMetrics, PanelQueryEditor, PanelRemoteDesktop, PanelTaskProgress, PanelCanvas:
 			checkStreamSource(ctx, ds)
 		default:
 			if ds != nil {
@@ -894,6 +894,17 @@ func checkPanelConfigRoutes(
 			if ctrl.OptionsSource != nil {
 				checkReadSource(fmt.Sprintf("%s control[%d] optionsSource", ctx, i), *ctrl.OptionsSource)
 			}
+		}
+		if c.MaxPanes < 0 || c.MaxPanes > MaxTerminalPanes {
+			add("%s maxPanes must be between 0 and %d", ctx, MaxTerminalPanes)
+		}
+		if c.Snippets != nil {
+			if c.Snippets.ListRouteID == "" {
+				add("%s snippets.listRouteId is required", ctx)
+			} else {
+				checkReadSource(ctx+" snippets.listRouteId", DataSource{RouteID: c.Snippets.ListRouteID})
+			}
+			checkWriteRouteID(ctx+" snippets.runRouteId", c.Snippets.RunRouteID)
 		}
 	case ObjectDetailConfig:
 		if c.Watch != nil {

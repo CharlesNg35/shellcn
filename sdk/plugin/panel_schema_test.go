@@ -22,7 +22,6 @@ func TestPanelConfigSchemasCoverConfigJSONFields(t *testing.T) {
 		{plugin.PanelTrace, reflect.TypeOf(plugin.TraceConfig{})},
 		{plugin.PanelKV, reflect.TypeOf(plugin.KVConfig{})},
 		{plugin.PanelTerminal, reflect.TypeOf(plugin.TerminalConfig{})},
-		{plugin.PanelTerminalGrid, reflect.TypeOf(plugin.TerminalGridConfig{})},
 		{plugin.PanelCodeEditor, reflect.TypeOf(plugin.CodeEditorConfig{})},
 		{plugin.PanelLogStream, reflect.TypeOf(plugin.LogStreamConfig{})},
 		{plugin.PanelDiff, reflect.TypeOf(plugin.DiffConfig{})},

@@ -2042,25 +2042,25 @@
             ]
           }
         },
-        "search": {
-          "type": "boolean"
-        },
-        "zoom": {
-          "type": "boolean"
-        }
-      }
-    },
-    "terminal_grid": {
-      "type": "object",
-      "properties": {
-        "defaultPanes": {
-          "type": "number"
-        },
         "maxPanes": {
           "type": "number"
         },
         "search": {
           "type": "boolean"
+        },
+        "snippets": {
+          "type": "object",
+          "properties": {
+            "listRouteId": {
+              "type": "string"
+            },
+            "runRouteId": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "listRouteId"
+          ]
         },
         "zoom": {
           "type": "boolean"
