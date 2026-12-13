@@ -1,13 +1,13 @@
-import { connectionSpecs } from "./connections";
-import { docker, targetContainer } from "./docker";
-import { pluginManifest } from "./manifest";
+import { connectionSpecs } from "../connections";
+import { docker, targetContainer } from "../docker";
+import { pluginManifest } from "../manifest";
 import {
   createConnection,
   expect,
   openConnection,
   test,
   uniqueName,
-} from "./fixtures";
+} from "../fixtures";
 import {
   closeFind,
   expectShellPrints,
@@ -17,7 +17,7 @@ import {
   terminalFind,
   typeInTerminal,
   waitConnected,
-} from "./terminal-helpers";
+} from "../terminal-helpers";
 
 const name = uniqueName("live-ssh");
 

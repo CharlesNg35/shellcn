@@ -1,19 +1,19 @@
 import { readFile } from "node:fs/promises";
-import { connectionSpecs } from "./connections";
-import { pluginManifest } from "./manifest";
+import { connectionSpecs } from "../connections";
+import { pluginManifest } from "../manifest";
 import {
   createConnection,
   expect,
   openConnection,
   test,
   uniqueName,
-} from "./fixtures";
+} from "../fixtures";
 import {
   closeFind,
   expectShellPrints,
   typeInTerminal,
   waitConnected,
-} from "./terminal-helpers";
+} from "../terminal-helpers";
 
 const name = uniqueName("live-ssh-tools");
 

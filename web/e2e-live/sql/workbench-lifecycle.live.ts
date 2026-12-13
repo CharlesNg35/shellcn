@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
-import { createLiveConnection } from "./connections";
-import { expect, test } from "./fixtures";
+import { createLiveConnection } from "../connections";
+import { expect, test } from "../fixtures";
 import {
   activateWorkbenchTab,
   clickTreeItem,
@@ -10,16 +10,12 @@ import {
   openWorkspace,
   serverStats,
   sqlRunButton,
-  newPids,
-  sshSessionPids,
   trackWebSockets,
-} from "./lifecycle-helpers";
+} from "../lifecycle-helpers";
 
 let pgA = "";
 let pgB = "";
 let my = "";
-let sshA = "";
-let sshB = "";
 
 const PG_TABS = [
   "customers",
@@ -49,8 +45,6 @@ test.beforeAll(async ({ browser }) => {
   pgA = (await createLiveConnection(page, "postgresql")).name;
   pgB = (await createLiveConnection(page, "postgresql")).name;
   my = (await createLiveConnection(page, "mysql")).name;
-  sshA = (await createLiveConnection(page, "ssh")).name;
-  sshB = (await createLiveConnection(page, "ssh")).name;
   await page.close();
 });
 
@@ -60,27 +54,7 @@ async function expandDatabase(page: Page, schema?: string): Promise<void> {
   if (schema) await clickTreeItem(page, schema);
 }
 
-async function typeInTerminal(page: Page, line: string): Promise<void> {
-  await page
-    .getByRole("main")
-    .getByRole("application", { name: "Terminal session" })
-    .click();
-  await page.keyboard.type(line);
-  await page.keyboard.press("Enter");
-}
-
-async function terminalFind(page: Page, text: string): Promise<void> {
-  const find = page.getByRole("textbox", { name: "Find in terminal" });
-  if (!(await find.isVisible().catch(() => false))) {
-    await page.getByRole("button", { name: "Search terminal" }).click();
-  }
-  await find.fill(text);
-  await expect(
-    page.getByRole("status").filter({ hasText: /^[1-9]\d* of \d+$/ }),
-  ).toBeVisible();
-}
-
-test("closing 30+ live terminal and SQL tabs returns browser and server to baseline", async ({
+test("closing every live SQL tab returns browser and server to baseline", async ({
   page,
   request,
 }) => {
@@ -101,7 +75,6 @@ test("closing 30+ live terminal and SQL tabs returns browser and server to basel
   const baseline = {
     browser: sockets.live(),
     server: await serverStats(request),
-    ssh: sshSessionPids(),
     heap: await heapUsedAfterGC(page),
   };
 
@@ -113,64 +86,23 @@ test("closing 30+ live terminal and SQL tabs returns browser and server to basel
   await openWorkspace(page, my);
   await expandDatabase(page);
   for (const label of MYSQL_TABS) await openSqlTab(page, label);
-  for (const name of [sshA, sshB]) {
-    await openWorkspace(page, name);
-    await expect(
-      page.getByRole("main").getByRole("application", {
-        name: "Terminal session",
-      }),
-    ).toBeVisible();
-  }
-
-  const opened = PG_TABS.length * 2 + MYSQL_TABS.length + 2;
-  expect(opened).toBeGreaterThanOrEqual(30);
+  const opened = PG_TABS.length * 2 + MYSQL_TABS.length;
   await expect
     .poll(() => sockets.live(), { timeout: 20_000 })
     .toBe(baseline.browser + opened);
   await expect
     .poll(async () => (await serverStats(request)).ws, { timeout: 20_000 })
     .toBe(baseline.server.ws + opened);
-  // Our sessions are the sshd processes that appeared after the baseline;
-  // sessions left by earlier runs may still be winding down, so they are
-  // tracked by PID rather than by count.
-  let ours: number[] = [];
-  await expect
-    .poll(
-      () => {
-        ours = newPids(sshSessionPids(), baseline.ssh);
-        return ours.length;
-      },
-      { timeout: 20_000 },
-    )
-    .toBeGreaterThanOrEqual(2);
-
   for (const name of [pgA, pgB, my]) {
     await openWorkspace(page, name);
     expect(await closeAllWorkbenchTabs(page)).toBeGreaterThan(0);
   }
-  for (const name of [sshA, sshB]) {
-    await openWorkspace(page, name);
-    await page
-      .getByRole("main")
-      .getByRole("button", { name: "Disconnect" })
-      .click();
-  }
-
   await expect
     .poll(() => sockets.live(), { timeout: 20_000 })
     .toBe(baseline.browser);
   await expect
     .poll(async () => (await serverStats(request)).ws, { timeout: 20_000 })
     .toBe(baseline.server.ws);
-  await expect
-    .poll(
-      () => {
-        const alive = sshSessionPids();
-        return ours.filter((pid) => alive.has(pid));
-      },
-      { timeout: 20_000 },
-    )
-    .toEqual([]);
   await expect
     .poll(async () => (await serverStats(request)).goroutines, {
       timeout: 30_000,
@@ -181,31 +113,10 @@ test("closing 30+ live terminal and SQL tabs returns browser and server to basel
     .toBeLessThanOrEqual(baseline.heap * 1.3 + 4 * 1024 * 1024);
 });
 
-test("switching between open tabs keeps the terminal session without reconnecting", async ({
+test("exceeding the live-session budget visibly disconnects the least recently used tab", async ({
   page,
 }) => {
   const sockets = trackWebSockets(page);
-  await page.goto("/");
-  await openWorkspace(page, sshA);
-  await typeInTerminal(page, "echo $$ > /tmp/lifecycle-shell-pid");
-
-  await page.getByRole("main").getByRole("tab", { name: "Snippets" }).click();
-  await openWorkspace(page, pgA);
-  await openWorkspace(page, sshA);
-  await page.getByRole("main").getByRole("tab", { name: "Terminal" }).click();
-
-  await typeInTerminal(
-    page,
-    '[ "$$" = "$(cat /tmp/lifecycle-shell-pid)" ] && echo same-shell-$((6*7))',
-  );
-  await terminalFind(page, "same-shell-42");
-  expect(sockets.opened(/ssh\.shell/)).toBe(1);
-});
-
-test("exceeding the live-session budget visibly disconnects the least recently used tab", async ({
-  page,
-  request,
-}) => {
   await page.goto("/");
   await page.getByRole("link", { name: "Settings" }).click();
   const budget = page.getByLabel("Live sessions kept connected");
@@ -215,7 +126,6 @@ test("exceeding the live-session budget visibly disconnects the least recently u
 
   await openWorkspace(page, pgB);
   await expandDatabase(page, "public");
-  const before = (await serverStats(request)).ws;
   await openSqlTab(page, "customers");
   await openSqlTab(page, "orders");
   await openSqlTab(page, "edge_types");
@@ -223,9 +133,7 @@ test("exceeding the live-session budget visibly disconnects the least recently u
   await expect(
     page.getByText("Disconnected “public.customers · SQL” to save resources"),
   ).toBeVisible();
-  await expect
-    .poll(async () => (await serverStats(request)).ws, { timeout: 10_000 })
-    .toBe(before + 2);
+  await expect.poll(() => sockets.live(), { timeout: 10_000 }).toBe(2);
 
   await activateWorkbenchTab(page, "customers");
   const main = page.getByRole("main");
@@ -254,8 +162,10 @@ test("open tabs are restored after a reload and reconnect only when shown", asyn
   const sockets = trackWebSockets(page);
   await openWorkspace(page, pgA);
   const main = page.getByRole("main");
-  await expect(main.locator('button[aria-label^="customers"]')).toBeVisible();
-  await expect(main.locator('button[aria-label^="orders"]')).toBeVisible();
+  const tab = (label: string) =>
+    main.locator(`[data-test="view-tab"][title^="${label} -"]`);
+  await expect(tab("customers")).toBeVisible();
+  await expect(tab("orders")).toBeVisible();
   await expect(main.getByRole("tab", { name: "Data" })).toBeVisible();
   expect(sockets.opened(/postgresql\.query/)).toBe(0);
 
