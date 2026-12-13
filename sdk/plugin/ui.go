@@ -326,6 +326,9 @@ type UsageSpec struct {
 	TotalLabel string     `json:"totalLabel,omitempty"`
 	WarnAt     float64    `json:"warnAt,omitempty"`
 	CriticalAt float64    `json:"criticalAt,omitempty"`
+	// LowerIsWorse flips the thresholds: at or below WarnAt warns, at or
+	// below CriticalAt is critical (free space, hit ratio, battery).
+	LowerIsWorse bool `json:"lowerIsWorse,omitempty"`
 }
 
 // SectionLayout selects how an object-detail section presents its fields.
@@ -549,6 +552,8 @@ type MetricGauge struct {
 	Max        float64 `json:"max,omitempty"`
 	WarnAt     float64 `json:"warnAt,omitempty"`
 	CriticalAt float64 `json:"criticalAt,omitempty"`
+	// LowerIsWorse makes a value at or below the thresholds the bad one.
+	LowerIsWorse bool `json:"lowerIsWorse,omitempty"`
 }
 
 // MetricSeries is one line in the metrics time-series chart. WarnAt and
@@ -559,6 +564,8 @@ type MetricSeries struct {
 	Unit       string  `json:"unit,omitempty"`
 	WarnAt     float64 `json:"warnAt,omitempty"`
 	CriticalAt float64 `json:"criticalAt,omitempty"`
+	// LowerIsWorse makes a value at or below the thresholds the bad one.
+	LowerIsWorse bool `json:"lowerIsWorse,omitempty"`
 }
 
 // MetricsConfig selects the stat, usage, gauge, and series keys rendered from

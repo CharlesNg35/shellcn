@@ -906,12 +906,21 @@ func checkPanelConfigRoutes(
 			default:
 				add("%s section[%d] layout %q is not list or stats", ctx, i, sec.Layout)
 			}
+			checkUsageThresholds(ctx, sec.Fields, add)
 			for _, f := range sec.Fields {
 				if f.Precision != nil && (*f.Precision < 0 || *f.Precision > 6) {
 					add("%s field %q precision %d is outside 0..6", ctx, f.Key, *f.Precision)
 				}
 			}
 		}
+	case MetricsConfig:
+		for _, g := range c.Gauges {
+			checkThresholds(ctx+" gauge "+g.Key, g.WarnAt, g.CriticalAt, g.LowerIsWorse, add)
+		}
+		for _, sr := range c.Series {
+			checkThresholds(ctx+" series "+sr.Key, sr.WarnAt, sr.CriticalAt, sr.LowerIsWorse, add)
+		}
+		checkUsageThresholds(ctx, c.Usage, add)
 	case TimelineConfig:
 		if c.Watch != nil {
 			checkStreamSource(ctx+" watch", c.Watch)
@@ -1113,5 +1122,27 @@ func validateTableColumn(ctx string, col Column, add func(string, ...any)) {
 		if !op.Valid() {
 			add("%s column %q has invalid filter operator %q", ctx, col.Key, op)
 		}
+	}
+}
+
+func checkUsageThresholds(ctx string, fields []ObjectDetailField, add func(string, ...any)) {
+	for _, f := range fields {
+		if f.Usage != nil {
+			checkThresholds(ctx+" usage "+f.Key, f.Usage.WarnAt, f.Usage.CriticalAt, f.Usage.LowerIsWorse, add)
+		}
+	}
+}
+
+// checkThresholds rejects a critical threshold the value reaches before the
+// warning one, which would never show the warning.
+func checkThresholds(ctx string, warn, critical float64, lowerIsWorse bool, add func(string, ...any)) {
+	if warn == 0 || critical == 0 {
+		return
+	}
+	if lowerIsWorse && critical > warn {
+		add("%s criticalAt %g is above warnAt %g; with lowerIsWorse the critical threshold is the lower one", ctx, critical, warn)
+	}
+	if !lowerIsWorse && critical < warn {
+		add("%s criticalAt %g is below warnAt %g; set lowerIsWorse when a low value is the bad one", ctx, critical, warn)
 	}
 }

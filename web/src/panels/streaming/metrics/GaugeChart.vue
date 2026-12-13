@@ -16,6 +16,7 @@ const props = withDefaults(
     colorIndex?: number;
     warnAt?: number;
     criticalAt?: number;
+    lowerIsWorse?: boolean;
   }>(),
   {
     max: 100,
@@ -23,6 +24,7 @@ const props = withDefaults(
     colorIndex: 0,
     warnAt: undefined,
     criticalAt: undefined,
+    lowerIsWorse: false,
   },
 );
 
@@ -32,7 +34,12 @@ const animationDuration = computed(() =>
   reducedMotion.value === "reduce" ? 0 : 400,
 );
 const level = computed(() =>
-  thresholdLevel(props.value, props.warnAt, props.criticalAt),
+  thresholdLevel(
+    props.value,
+    props.warnAt,
+    props.criticalAt,
+    props.lowerIsWorse,
+  ),
 );
 const color = computed(
   () => thresholdColor[level.value] ?? seriesColor(props.colorIndex),

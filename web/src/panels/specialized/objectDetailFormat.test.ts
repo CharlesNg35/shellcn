@@ -6,6 +6,7 @@ import {
   formatValue,
   usageCaption,
   usageMainText,
+  usageToneClass,
 } from "./objectDetailFormat";
 
 describe("objectDetailFormat", () => {
@@ -63,5 +64,22 @@ describe("objectDetailFormat", () => {
     const record = { used: 512 * 1024 ** 2, total: 1024 ** 3 };
     expect(usageMainText(record, field)).toBe("50.0%");
     expect(usageCaption(record, field)).toBe("512.0 MiB of 1.0 GiB");
+  });
+
+  it("tones a usage bar by its threshold direction", () => {
+    const field = (lowerIsWorse: boolean) => ({
+      key: "free",
+      usage: { percentKey: "free", warnAt: 20, criticalAt: 5, lowerIsWorse },
+    });
+    expect(usageToneClass({ free: 3 }, field(true))).toContain("bg-rose-500");
+    expect(usageToneClass({ free: 15 }, field(true))).toContain("bg-amber-500");
+    expect(usageToneClass({ free: 60 }, field(true))).toContain(
+      "bg-primary-500",
+    );
+    const used = {
+      key: "used",
+      usage: { percentKey: "used", warnAt: 80, criticalAt: 95 },
+    };
+    expect(usageToneClass({ used: 96 }, used)).toContain("bg-rose-500");
   });
 });

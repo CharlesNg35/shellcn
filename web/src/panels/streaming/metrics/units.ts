@@ -75,14 +75,20 @@ export function formatMetricText(
 
 export type ThresholdLevel = "ok" | "warn" | "critical";
 
+// thresholdLevel grades a value against its thresholds; a zero or missing
+// threshold is unset. With lowerIsWorse, reaching a threshold means falling to
+// or below it.
 export function thresholdLevel(
   value: number | null | undefined,
   warnAt?: number,
   criticalAt?: number,
+  lowerIsWorse = false,
 ): ThresholdLevel {
   if (value === null || value === undefined) return "ok";
-  if (criticalAt && value >= criticalAt) return "critical";
-  if (warnAt && value >= warnAt) return "warn";
+  const reached = (at?: number) =>
+    Boolean(at) && (lowerIsWorse ? value <= at! : value >= at!);
+  if (reached(criticalAt)) return "critical";
+  if (reached(warnAt)) return "warn";
   return "ok";
 }
 

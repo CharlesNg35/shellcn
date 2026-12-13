@@ -12,6 +12,7 @@ import {
   type ObjectDetailField,
   type Row,
 } from "@/types/projection";
+import { thresholdLevel } from "../streaming/metrics/units";
 
 export function humanize(key: string): string {
   const spaced = key
@@ -188,13 +189,16 @@ export function usageToneClass(record: Row, field: ObjectDetailField): string {
   const usage = field.usage;
   const base = "h-full rounded-full transition-[width] duration-150";
   if (percent == null || !usage) return `${base} bg-primary-500`;
-  if (usage.criticalAt && percent >= usage.criticalAt) {
-    return `${base} bg-rose-500`;
+  switch (
+    thresholdLevel(percent, usage.warnAt, usage.criticalAt, usage.lowerIsWorse)
+  ) {
+    case "critical":
+      return `${base} bg-rose-500`;
+    case "warn":
+      return `${base} bg-amber-500`;
+    default:
+      return `${base} bg-primary-500`;
   }
-  if (usage.warnAt && percent >= usage.warnAt) {
-    return `${base} bg-amber-500`;
-  }
-  return `${base} bg-primary-500`;
 }
 
 export function isTimeField(field: ObjectDetailField): boolean {
