@@ -154,7 +154,8 @@ func TestComposeApplyReportsASavedFileWhoseUpFailed(t *testing.T) {
 	if code != composeExitUp || r.mainFile(t) != edited {
 		t.Fatalf("exit %d, want the up failure after the file was written", code)
 	}
-	err := composeApplyError(code, out, r.main)
+	out, _ = cutBeforeMarker(out)
+	err := composeApplyError(code, strings.TrimSpace(out), r.main)
 	if !errors.Is(err, plugin.ErrUnavailable) || !strings.Contains(err.Error(), "was saved, but `docker compose up` failed: pull access denied") {
 		t.Fatalf("err = %v, want it to say the file was saved and why up failed", err)
 	}
@@ -179,8 +180,8 @@ func TestComposeEditorIsDeclaredOnlyWhereTheEngineOffersIt(t *testing.T) {
 	if !ok || apply.Risk != plugin.RiskDestructive || !apply.Critical || apply.Method != plugin.MethodPost || apply.Timeout != composeApplyTimeout {
 		t.Fatalf("apply route = %+v, want a critical destructive POST with the long timeout", apply)
 	}
-	if r := routes["docker.compose.file"]; r.Method != plugin.MethodGet || r.Permission != "docker.compose.read" {
-		t.Fatalf("file route = %+v, want a compose.read GET", r)
+	if r := routes["docker.compose.file"]; r.Method != plugin.MethodGet || r.Permission != "docker.compose.write" || r.Risk != plugin.RiskPrivileged {
+		t.Fatalf("file route = %+v, want a privileged compose.write GET", r)
 	}
 	tab := with.composeFileTab(map[string]string{"project": "${resource.uid}"})
 	if len(tab) != 1 || tab[0].Type != plugin.PanelCodeEditor {
@@ -208,17 +209,85 @@ func TestComposeEditorStaysInsideTheProjectDirectory(t *testing.T) {
 		files []string
 		ok    bool
 	}{
-		{"/srv/shop", []string{"/srv/shop/compose.yaml", "/srv/shop/override.yaml"}, true},
+		{"/srv/shop", []string{"/srv/shop/compose.yaml", "/srv/shop/override.yml"}, true},
+		{"/home/ana/apps/shop", []string{"/home/ana/apps/shop/docker-compose.yml"}, true},
 		{"/", []string{"/etc/shadow"}, false},
 		{"/srv/shop", []string{"/etc/shadow"}, false},
 		{"/srv/shop", []string{"/srv/shop/../../etc/shadow"}, false},
 		{"/srv/shop", []string{"/srv/shopping/compose.yaml"}, false},
 		{"srv/shop", []string{"srv/shop/compose.yaml"}, false},
 		{"/srv/shop/", []string{"/srv/shop/compose.yaml"}, false},
+		{"/srv/shop", []string{"/srv/shop/.env"}, false},
+		{"/srv/shop", []string{"/srv/shop/compose.yaml", "/srv/shop/secrets.txt"}, false},
 	} {
-		if got := composePathsConfined(composeProject{workdir: tc.wd, files: tc.files}); got != tc.ok {
-			t.Errorf("confined(%q, %q) = %v, want %v", tc.wd, tc.files, got, tc.ok)
+		if err := composePathsConfined(composeProject{workdir: tc.wd, files: tc.files}); (err == nil) != tc.ok {
+			t.Errorf("confined(%q, %q) = %v, want ok %v", tc.wd, tc.files, err, tc.ok)
 		}
+	}
+}
+
+func TestComposeEditorRefusesProjectsInHostSystemDirectories(t *testing.T) {
+	for _, tc := range []struct{ wd, file string }{
+		{"/etc", "/etc/zz-secret"},
+		{"/etc", "/etc/secret.yml"},
+		{"/etc/netplan", "/etc/netplan/50-cloud-init.yaml"},
+		{"/root/.ssh", "/root/.ssh/id_ed25519.yml"},
+		{"/root", "/root/compose.yaml"},
+		{"/var/lib/docker", "/var/lib/docker/volumes/x/compose.yml"},
+		{"/var/lib/docker/volumes/db/_data", "/var/lib/docker/volumes/db/_data/compose.yml"},
+		{"/home/ana/.ssh", "/home/ana/.ssh/config.yml"},
+		{"/home/ana/.config/app", "/home/ana/.config/app/compose.yml"},
+		{"/proc/1/root", "/proc/1/root/compose.yml"},
+		{"/lib64", "/lib64/compose.yml"},
+		{"/run/secrets", "/run/secrets/compose.yml"},
+		{"/var/run", "/var/run/compose.yml"},
+		{"/usr/local/app", "/usr/local/app/compose.yml"},
+	} {
+		c := summaryContainer("x", "x", "running", "img", nil, nil)
+		c["Labels"] = map[string]string{ComposeProjectLabel: "zz", ComposeWorkingDirLabel: tc.wd, ComposeConfigFilesLabel: tc.file}
+		_, s := newCountingDaemon(t, map[string]any{"/containers/json": []map[string]any{c}})
+		_, err := s.composeProjectFor(t.Context(), "zz")
+		if err == nil {
+			t.Errorf("labels working_dir=%s config_files=%s: editable, want refused", tc.wd, tc.file)
+		}
+	}
+}
+
+func TestComposeEditorRefusesAProjectDirectoryThatSymlinksIntoTheSystem(t *testing.T) {
+	r := newComposeScriptRun(t)
+	link := filepath.Join(r.dir, "etc-link")
+	if err := os.Symlink("/etc", link); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command("sh", "-c", composeReadScript, "sh", link, filepath.Join(link, "passwd")).CombinedOutput()
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != composeExitSystem || strings.Contains(string(out), "root:") {
+		t.Fatalf("read exit %v, output %q: want it refused as a system directory", err, out)
+	}
+	if err := composeApplyError(composeExitSystem, "", "/srv/x/compose.yaml"); !errors.Is(err, plugin.ErrForbidden) {
+		t.Fatalf("err = %v, want forbidden", err)
+	}
+}
+
+func TestComposeReadScriptRefusesAFileThatIsNotYAML(t *testing.T) {
+	r := newComposeScriptRun(t)
+	env := filepath.Join(r.dir, ".env")
+	if err := os.WriteFile(env, []byte("TOKEN=secret\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command("sh", "-c", composeReadScript, "sh", r.dir, env).CombinedOutput()
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != composeExitOutside || strings.Contains(string(out), "secret") {
+		t.Fatalf("read exit %v, output %q: want a non-YAML file refused", err, out)
+	}
+}
+
+func TestComposeHelperMountsTheProjectReadOnlyUnlessItWrites(t *testing.T) {
+	if m := (helperRun{}).projectMount("/srv/shop"); !m.ReadOnly || m.Source != "/srv/shop" || m.Target != "/srv/shop" {
+		t.Fatalf("read mount = %+v, want the project directory read-only", m)
+	}
+	if m := (helperRun{writable: true}).projectMount("/srv/shop"); m.ReadOnly {
+		t.Fatalf("write mount = %+v, want read-write", m)
 	}
 }
 
@@ -259,5 +328,58 @@ func TestComposeReadScriptReadsAFileInsideTheProject(t *testing.T) {
 	out, err := exec.Command("sh", "-c", composeReadScript, "sh", r.dir, r.main).Output()
 	if err != nil || string(out) != loadedCompose {
 		t.Fatalf("read = %q, %v; want the file", out, err)
+	}
+}
+
+func TestComposeApplyReportsTheReplacedFilesHash(t *testing.T) {
+	r := newComposeScriptRun(t)
+	code, out := r.run(t, "services:\n  web:\n    image: nginx:2\n", loadedCompose, false, false)
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, out)
+	}
+	rest, sha := cutBeforeMarker(out)
+	if sha != sha256Hex(loadedCompose) || strings.Contains(rest, composeBeforeMarker) {
+		t.Fatalf("before sha = %q (output %q), want the loaded file's hash, cut from the output", sha, rest)
+	}
+}
+
+func TestComposeEditAuditCountsLinesWithoutContent(t *testing.T) {
+	added, removed := lineChanges("a\nb\nc\n", "a\nB\nc\nd\n")
+	if added != 2 || removed != 1 {
+		t.Fatalf("added %d removed %d, want 2 and 1", added, removed)
+	}
+	if lineCount("a\nb\n") != 2 || lineCount("a") != 1 || lineCount("") != 0 {
+		t.Fatal("line count is off")
+	}
+}
+
+func TestComposeReviewListsComposeWarnings(t *testing.T) {
+	stderr := `time="2026-12-13T18:43:34Z" level=warning msg="The \"TAG\" variable is not set. Defaulting to a blank string."
+time="2026-12-13T18:43:34Z" level=warning msg="` + composeCandidate + `: the attribute ` + "`version`" + ` is obsolete"
+`
+	got := composeWarnings(stderr)
+	if len(got) != 2 || got[0] != `The "TAG" variable is not set. Defaulting to a blank string.` || strings.Contains(got[1], composeCandidate) {
+		t.Fatalf("warnings = %q", got)
+	}
+	if w := composeWarnings(""); w == nil || len(w) != 0 {
+		t.Fatalf("no warnings = %#v, want an empty list", w)
+	}
+}
+
+func TestComposeEditorRefusesRemoteIncludeAndExtendsSources(t *testing.T) {
+	for _, src := range []string{
+		"include:\n  - git@127.0.0.1:x/y.git\n",
+		"include:\n  - oci://127.0.0.1:5999/compose:latest\n",
+		"include:\n  - path: https://github.com/x/y.git#main:compose.yaml\n",
+		"include:\n  - path:\n      - ./local.yaml\n      - ${REMOTE}\n",
+		"services:\n  web:\n    extends:\n      file: github.com/x/y/compose.yaml\n      service: web\n",
+	} {
+		if err := refuseRemoteSources(src); !errors.Is(err, plugin.ErrInvalidInput) {
+			t.Errorf("%q: err = %v, want refused", src, err)
+		}
+	}
+	local := "include:\n  - ./db/compose.yaml\n  - path: ../shared/compose.yaml\nservices:\n  web:\n    image: nginx\n    extends:\n      file: base.yaml\n      service: web\n"
+	if err := refuseRemoteSources(local); err != nil {
+		t.Fatalf("local sources refused: %v", err)
 	}
 }

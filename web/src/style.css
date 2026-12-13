@@ -437,6 +437,10 @@ textarea:focus-visible,
   height: 100%;
 }
 
+.shellcn-diff-host .cm-mergeViewEditors {
+  min-height: 100%;
+}
+
 /* Respect users who prefer reduced motion. */
 @media (prefers-reduced-motion: reduce) {
   *,

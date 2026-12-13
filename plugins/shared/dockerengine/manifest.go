@@ -349,6 +349,8 @@ func (e Engine) composeFileTab(project map[string]string) []plugin.Panel {
 			OriginalKey:      "original",
 			SaveLabel:        "Deploy",
 			ReviewBeforeSave: true,
+			WarningsField:    "warnings",
+			ReviewNote:       "Deploy writes the file and runs docker compose up -d. Variables resolve from the project's .env file only, not from the shell the project was first started from.",
 			SaveToast:        &plugin.SaveToast{Summary: "Deployed"},
 		},
 	}}

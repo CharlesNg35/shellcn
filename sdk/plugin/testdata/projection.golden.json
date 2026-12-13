@@ -430,6 +430,9 @@
         "reviewBeforeSave": {
           "type": "boolean"
         },
+        "reviewNote": {
+          "type": "string"
+        },
         "saveBodyKey": {
           "type": "string"
         },
@@ -485,6 +488,9 @@
               "type": "string"
             }
           }
+        },
+        "warningsField": {
+          "type": "string"
         },
         "watch": {
           "type": "object",

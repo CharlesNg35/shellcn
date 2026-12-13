@@ -147,7 +147,7 @@ func (e Engine) Routes() []plugin.Route {
 	if e.ComposeEditor {
 		apply := e.critical(e.do("compose.apply", post, "/compose/{project}/file", "compose.write", destr, nil, ComposeApply))
 		apply.Timeout = composeApplyTimeout
-		routes = append(routes, e.get("compose.file", "/compose/{project}/file", "compose.read", ComposeFile), apply)
+		routes = append(routes, e.do("compose.file", get, "/compose/{project}/file", "compose.write", privil, nil, ComposeFile), apply)
 	}
 	if e.EngineShell {
 		routes = append(routes, e.ws("engine.shell", "/engine/shell", "engine.shell", privil, ExecSchema(), EngineShellStream))
