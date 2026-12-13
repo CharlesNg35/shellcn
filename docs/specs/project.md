@@ -395,6 +395,17 @@ in-process vs out — so the core and frontend cannot tell them apart.
   status, the safe message, form field errors and trust-on-first-use behave
   exactly as for a built-in plugin; only an unclassified fault is a hidden 500.
   Both directions (plugin→core and core→plugin callbacks) use the same map.
+- **Plugin version.** `Manifest.Version` is the plugin's own version. The
+  outcome of a user's last session on a connection (the health dot, and Home's
+  "needs attention") is stamped with the plugin's `name@Version`. Under another
+  version a recorded "ok" is not shown, since the new version may refuse a
+  config the old one accepted; a recorded error still shows, as the
+  conservative outcome the next session replaces. A plugin bumps `Version`
+  whenever a config it used to accept may now be refused. An edit that changes
+  how the connection is reached (`ReachChanged`: transport, config, a secret or
+  the recording policy) clears every user's recorded health; a rename or
+  environment change does not. An outcome from a session
+  opened before that edit is not recorded.
 - **Protocol versioning.** `grpcplugin.ProtocolVersion` (2 since SDK v0.2.0) is
   bumped on any breaking change to the proto, the manifest JSON or the manifest
   rules the core enforces. The host still completes the handshake of an older

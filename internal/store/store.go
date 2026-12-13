@@ -55,6 +55,17 @@ type ConnectionFolderStore interface {
 	Delete(ctx context.Context, id string) error
 }
 
+// HealthRecord is the outcome of a user's session on a connection.
+type HealthRecord struct {
+	Health string
+	Cause  string
+	// Plugin is the protocol@version identity of the plugin that served it.
+	Plugin string
+	At     time.Time
+	// SessionStart is when the session that produced it opened.
+	SessionStart time.Time
+}
+
 // ConnectionPlacementStore persists per-user connection ordering and foldering.
 type ConnectionPlacementStore interface {
 	ListByUser(ctx context.Context, userID string) ([]models.ConnectionPlacement, error)
@@ -62,8 +73,12 @@ type ConnectionPlacementStore interface {
 	Set(ctx context.Context, p *models.ConnectionPlacement) error
 	// SetFavorite upserts only the favourite flag of a placement.
 	SetFavorite(ctx context.Context, userID, connectionID string, favorite bool) error
-	// SetHealth upserts only the health of a placement.
-	SetHealth(ctx context.Context, userID, connectionID, health, cause string, at time.Time) error
+	// SetHealth upserts only the health of a placement. It reports false,
+	// writing nothing, when the session behind it opened before the latest
+	// ClearHealth of the connection.
+	SetHealth(ctx context.Context, userID, connectionID string, h HealthRecord) (bool, error)
+	// ClearHealth forgets every user's recorded health of a connection, as of at.
+	ClearHealth(ctx context.Context, connectionID string, at time.Time) error
 	Delete(ctx context.Context, userID, connectionID string) error
 	DeleteByConnection(ctx context.Context, connectionID string) error
 	ClearFolder(ctx context.Context, userID, folderID string) error

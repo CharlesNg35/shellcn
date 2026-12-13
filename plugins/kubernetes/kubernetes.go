@@ -30,7 +30,7 @@ func (p *Plugin) Manifest() plugin.Manifest {
 	return plugin.Manifest{
 		APIVersion:  plugin.CurrentAPIVersion,
 		Name:        "kubernetes",
-		Version:     "0.1.0",
+		Version:     "0.2.0",
 		Title:       "Kubernetes",
 		Description: "Kubernetes cockpit: categorized resource navigation, live workloads, pod logs/exec/port-forward, YAML apply, and cluster/node/workload metrics — over direct (kubeconfig) or in-cluster agent transport.",
 		Icon:        plugin.Icon{Type: plugin.IconSVG, Value: kubernetesIconSVG},

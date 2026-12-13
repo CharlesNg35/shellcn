@@ -108,7 +108,9 @@ func (s *Server) handleListConnections(w http.ResponseWriter, r *http.Request) {
 			dto.FolderID = p.FolderID
 			dto.SortOrder = p.SortOrder
 			dto.Favorite = p.Favorite
-			dto.Health, dto.HealthCause, dto.HealthAt = p.Health, p.HealthCause, p.HealthAt
+			if s.healthVisible(p, c.Protocol) {
+				dto.Health, dto.HealthCause, dto.HealthAt = p.Health, p.HealthCause, p.HealthAt
+			}
 		}
 		out = append(out, dto)
 	}

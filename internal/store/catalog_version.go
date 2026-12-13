@@ -148,8 +148,16 @@ func (s versionedPlacements) SetFavorite(ctx context.Context, userID, connection
 	return bumpAfter(ctx, s.v, userID, s.ConnectionPlacementStore.SetFavorite(ctx, userID, connectionID, favorite))
 }
 
-func (s versionedPlacements) SetHealth(ctx context.Context, userID, connectionID, health, cause string, at time.Time) error {
-	return bumpAfter(ctx, s.v, userID, s.ConnectionPlacementStore.SetHealth(ctx, userID, connectionID, health, cause, at))
+func (s versionedPlacements) SetHealth(ctx context.Context, userID, connectionID string, h HealthRecord) (bool, error) {
+	written, err := s.ConnectionPlacementStore.SetHealth(ctx, userID, connectionID, h)
+	if written {
+		_ = s.v.Bump(ctx, userID)
+	}
+	return written, err
+}
+
+func (s versionedPlacements) ClearHealth(ctx context.Context, connectionID string, at time.Time) error {
+	return bumpAfter(ctx, s.v, models.CatalogScopeGlobal, s.ConnectionPlacementStore.ClearHealth(ctx, connectionID, at))
 }
 
 func (s versionedPlacements) Delete(ctx context.Context, userID, connectionID string) error {

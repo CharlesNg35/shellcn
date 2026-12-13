@@ -346,6 +346,40 @@ func testConnections(t *testing.T, s *store.Store) {
 	if other, _ := s.ConnectionPlacements.ListByUser(ctx, "u2"); len(other) != 1 || !other[0].Favorite || other[0].SortOrder != 0 {
 		t.Fatalf("favourite placement for a new user: %+v", other)
 	}
+	opened := time.Now().Add(-time.Hour)
+	for _, user := range []string{"u1", "u2"} {
+		rec := store.HealthRecord{Health: models.ConnectionHealthOK, Plugin: "ssh@1.0.0", At: time.Now(), SessionStart: opened}
+		if ok, err := s.ConnectionPlacements.SetHealth(ctx, user, "c1", rec); err != nil || !ok {
+			t.Fatalf("set health: %v %v", ok, err)
+		}
+	}
+	if placements, _ = s.ConnectionPlacements.ListByUser(ctx, "u1"); placements[0].HealthPlugin != "ssh@1.0.0" || placements[0].Health != models.ConnectionHealthOK {
+		t.Fatalf("health not stamped with its plugin: %+v", placements)
+	}
+	cleared := time.Now().Add(-time.Minute)
+	if err := s.ConnectionPlacements.ClearHealth(ctx, "c1", cleared); err != nil {
+		t.Fatalf("clear health: %v", err)
+	}
+	for _, user := range []string{"u1", "u2"} {
+		p, _ := s.ConnectionPlacements.ListByUser(ctx, user)
+		if p[0].Health != "" || p[0].HealthAt != nil || p[0].HealthPlugin != "" || !p[0].Favorite {
+			t.Fatalf("clear health for %s: %+v (favourite and layout must survive)", user, p)
+		}
+	}
+	stale := store.HealthRecord{Health: models.ConnectionHealthOK, Plugin: "ssh@1.0.0", At: time.Now(), SessionStart: opened}
+	if ok, err := s.ConnectionPlacements.SetHealth(ctx, "u1", "c1", stale); err != nil || ok {
+		t.Fatalf("a session opened before the clear recorded its health: %v %v", ok, err)
+	}
+	if p, _ := s.ConnectionPlacements.ListByUser(ctx, "u1"); p[0].Health != "" {
+		t.Fatalf("stale health written: %+v", p)
+	}
+	fresh := store.HealthRecord{Health: models.ConnectionHealthError, Cause: "refused", Plugin: "ssh@1.0.0", At: time.Now(), SessionStart: time.Now()}
+	if ok, err := s.ConnectionPlacements.SetHealth(ctx, "u1", "c1", fresh); err != nil || !ok {
+		t.Fatalf("a session opened after the clear: %v %v", ok, err)
+	}
+	if p, _ := s.ConnectionPlacements.ListByUser(ctx, "u1"); p[0].Health != models.ConnectionHealthError || p[0].HealthCause != "refused" || !p[0].Favorite {
+		t.Fatalf("fresh health not written: %+v", p)
+	}
 
 	if err := s.Connections.Delete(ctx, "c1"); err != nil {
 		t.Fatalf("delete: %v", err)

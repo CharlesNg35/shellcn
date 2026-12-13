@@ -22,7 +22,8 @@ func (s *Server) catalogNotModified(w http.ResponseWriter, r *http.Request, user
 	if err != nil {
 		return false
 	}
-	sum := sha256.Sum256(fmt.Appendf(nil, "%s|%d|%d", user.ID, v.Global, v.User))
+	// Plugin versions are part of it: whether a recorded health shows depends on them.
+	sum := sha256.Sum256(fmt.Appendf(nil, "%s|%d|%d|%s", user.ID, v.Global, v.User, s.pluginIdentities()))
 	etag := `"` + hex.EncodeToString(sum[:12]) + `"`
 	w.Header().Set("ETag", etag)
 	w.Header().Set("Cache-Control", "private, no-cache")
@@ -41,4 +42,11 @@ func etagMatches(header, etag string) bool {
 		}
 	}
 	return false
+}
+
+func (s *Server) pluginIdentities() string {
+	if s.deps.Plugins == nil {
+		return ""
+	}
+	return strings.Join(s.deps.Plugins.Identities(), ",")
 }

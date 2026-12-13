@@ -81,7 +81,8 @@ func TestCatalogVersionMovesOnEveryCatalogWrite(t *testing.T) {
 			own("folder cleared", func() error { return s.ConnectionPlacements.ClearFolder(ctx, "u1", "f1") })
 			own("favourite set", func() error { return s.ConnectionPlacements.SetFavorite(ctx, "u1", "c1", true) })
 			own("health recorded", func() error {
-				return s.ConnectionPlacements.SetHealth(ctx, "u1", "c1", "down", "refused", time.Now())
+				_, err := s.ConnectionPlacements.SetHealth(ctx, "u1", "c1", store.HealthRecord{Health: "down", Cause: "refused", Plugin: "ssh@1", At: time.Now(), SessionStart: time.Now()})
+				return err
 			})
 			own("folder delete", func() error { return s.ConnectionFolders.Delete(ctx, "f1") })
 

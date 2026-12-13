@@ -252,15 +252,31 @@ func (s *gormConnectionPlacementStore) SetFavorite(ctx context.Context, userID, 
 	}).Create(&p).Error
 }
 
-func (s *gormConnectionPlacementStore) SetHealth(ctx context.Context, userID, connectionID, health, cause string, at time.Time) error {
+func (s *gormConnectionPlacementStore) SetHealth(ctx context.Context, userID, connectionID string, h HealthRecord) (bool, error) {
+	db := s.db.WithContext(ctx)
+	res := db.Model(&models.ConnectionPlacement{}).
+		Where("user_id = ? AND connection_id = ? AND (health_reset_at IS NULL OR health_reset_at <= ?)", userID, connectionID, h.SessionStart.UTC()).
+		UpdateColumns(map[string]any{"health": h.Health, "health_cause": h.Cause, "health_at": h.At, "health_plugin": h.Plugin})
+	if res.Error != nil || res.RowsAffected > 0 {
+		return res.Error == nil, res.Error
+	}
+	// No row matched: either there is none yet, or an edit cleared it after
+	// this session opened, which the insert leaves alone.
 	p := models.ConnectionPlacement{
 		UserID: userID, ConnectionID: connectionID,
-		Health: health, HealthCause: cause, HealthAt: &at, UpdatedAt: at,
+		Health: h.Health, HealthCause: h.Cause, HealthAt: &h.At, HealthPlugin: h.Plugin, UpdatedAt: h.At,
 	}
-	return s.db.WithContext(ctx).Clauses(clause.OnConflict{
+	res = db.Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "user_id"}, {Name: "connection_id"}},
-		DoUpdates: clause.AssignmentColumns([]string{"health", "health_cause", "health_at"}),
-	}).Create(&p).Error
+		DoNothing: true,
+	}).Create(&p)
+	return res.Error == nil && res.RowsAffected > 0, res.Error
+}
+
+func (s *gormConnectionPlacementStore) ClearHealth(ctx context.Context, connectionID string, at time.Time) error {
+	return s.db.WithContext(ctx).Model(&models.ConnectionPlacement{}).
+		Where("connection_id = ?", connectionID).
+		UpdateColumns(map[string]any{"health": "", "health_cause": "", "health_at": nil, "health_plugin": "", "health_reset_at": at.UTC()}).Error
 }
 
 func (s *gormConnectionPlacementStore) Delete(ctx context.Context, userID, connectionID string) error {

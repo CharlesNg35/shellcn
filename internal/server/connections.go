@@ -15,6 +15,7 @@ import (
 	"github.com/charlesng35/shellcn/internal/models"
 	"github.com/charlesng35/shellcn/internal/service"
 	"github.com/charlesng35/shellcn/internal/session"
+	"github.com/charlesng35/shellcn/internal/store"
 	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
@@ -187,6 +188,7 @@ func (s *Server) handleUpdateConnection(w http.ResponseWriter, r *http.Request) 
 		writeError(w, s.deps.Logger, plugin.ErrInvalidInput)
 		return
 	}
+	edited := time.Now()
 	updated, err := s.deps.Connections.Update(ctx, conn, service.ConnectionInput{
 		Name: req.Name, Transport: req.Transport, Config: req.Config,
 		ActorID: user.ID, PreserveCredentials: req.PreserveCredentials,
@@ -202,6 +204,11 @@ func (s *Server) handleUpdateConnection(w http.ResponseWriter, r *http.Request) 
 	s.recheckConnection(ctx, conn.ID)
 	if s.deps.Connections.ReachChanged(ctx, conn, updated) {
 		s.resetConnectionSessions(conn.ID)
+		// An outcome under the old target says nothing about the new one.
+		if err := s.deps.Store.ConnectionPlacements.ClearHealth(ctx, conn.ID, edited); err != nil {
+			s.deps.Logger.Warn("clear connection health", "connection", conn.ID, "err", err)
+		}
+		s.forgetHealth(conn.ID)
 	}
 	s.auditConnEvent(ctx, user, conn.ID, connUpdateEvent, plugin.RiskWrite, models.AuditAllowed, nil)
 	writeJSON(w, http.StatusOK, s.deps.Connections.Detail(ctx, user.ID, updated))
@@ -257,6 +264,7 @@ func (s *Server) handleConnectionSessionStatus(w http.ResponseWriter, r *http.Re
 func (s *Server) handleKeepaliveConnectionSession(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	user, _ := userFrom(ctx)
+	loaded := time.Now()
 	conn, err := s.deps.Store.Connections.Get(ctx, chi.URLParam(r, "id"))
 	if err != nil {
 		writeError(w, s.deps.Logger, err)
@@ -277,7 +285,7 @@ func (s *Server) handleKeepaliveConnectionSession(w http.ResponseWriter, r *http
 	handle, err := s.acquireSession(ctx, res)
 	if err != nil {
 		if snap, ok := s.deps.Sessions.Status(session.Key{ConnectionID: conn.ID, ActorScope: user.ID}); ok {
-			s.recordHealth(ctx, user.ID, snap)
+			s.recordHealth(ctx, user.ID, conn.Protocol, snap, loaded)
 			writeJSON(w, http.StatusOK, s.connectionSessionDTO(snap))
 			return
 		}
@@ -285,14 +293,16 @@ func (s *Server) handleKeepaliveConnectionSession(w http.ResponseWriter, r *http
 		return
 	}
 	snap := handle.Snapshot()
-	s.recordHealth(ctx, user.ID, snap)
+	s.recordHealth(ctx, user.ID, conn.Protocol, snap, loaded)
 	writeJSON(w, http.StatusOK, s.connectionSessionDTO(snap))
 }
 
 // recordHealth keeps the outcome of the user's session on the connection, so
 // every browser of theirs shows the same health, also after a reload. The
-// heartbeat repeats the same outcome, so only a change is written.
-func (s *Server) recordHealth(ctx context.Context, userID string, snap session.Snapshot) {
+// heartbeat repeats the same outcome, so only a change is written. The session
+// ran the config as of the earlier of its start and loaded, when this request
+// read the connection.
+func (s *Server) recordHealth(ctx context.Context, userID, protocol string, snap session.Snapshot, loaded time.Time) {
 	var health string
 	var cause connerr.Cause
 	switch snap.State {
@@ -308,11 +318,35 @@ func (s *Server) recordHealth(ctx context.Context, userID string, snap session.S
 	if prev, ok := s.health.Load(key); ok && prev == mark {
 		return
 	}
-	if err := s.deps.Store.ConnectionPlacements.SetHealth(ctx, userID, snap.Key.ConnectionID, health, string(cause), time.Now()); err != nil {
+	since := snap.CreatedAt
+	if since.IsZero() || loaded.Before(since) {
+		since = loaded
+	}
+	written, err := s.deps.Store.ConnectionPlacements.SetHealth(ctx, userID, snap.Key.ConnectionID, store.HealthRecord{
+		Health: health, Cause: string(cause), Plugin: s.pluginIdentity(protocol), At: time.Now(), SessionStart: since,
+	})
+	if err != nil {
 		s.deps.Logger.Warn("record connection health", "connection", snap.Key.ConnectionID, "err", err)
 		return
 	}
-	s.health.Store(key, mark)
+	if written {
+		s.health.Store(key, mark)
+	}
+}
+
+// pluginIdentity stamps a recorded health with the plugin version that
+// served it: a newer version may refuse a config an older one accepted.
+func (s *Server) pluginIdentity(protocol string) string {
+	if s.deps.Plugins == nil {
+		return ""
+	}
+	return s.deps.Plugins.Identity(protocol)
+}
+
+// healthVisible hides a recorded "ok" from another plugin version. An error
+// stays: it is the conservative outcome, and the next session replaces it.
+func (s *Server) healthVisible(p models.ConnectionPlacement, protocol string) bool {
+	return p.Health != models.ConnectionHealthOK || p.HealthPlugin == s.pluginIdentity(protocol)
 }
 
 func healthKey(connectionID, userID string) string {
