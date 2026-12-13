@@ -1,14 +1,30 @@
-import { reactive } from "vue";
+import { reactive, ref, watch } from "vue";
 import { defineStore } from "pinia";
 import { useStreamChannelsStore } from "./streamChannels";
 import { registerSessionCleanup } from "./session";
 
 export const SCOPE_SEPARATOR = ",";
-export const SCOPE_STORAGE_PREFIX = "shellcn:scope:v1:";
+const SCOPE_STORAGE_ROOT = "shellcn:scope:";
+export const SCOPE_STORAGE_PREFIX = `${SCOPE_STORAGE_ROOT}v2:`;
+
+// Saved scopes belong to the signed-in user: they are read and written under
+// that user's id, so whoever signs in next on this browser never sees them.
+const owner = ref("");
+
+export function setScopeOwner(userId: string): void {
+  owner.value = userId;
+}
+
+export function scopeStorageKey(userId: string, connectionId: string): string {
+  return `${SCOPE_STORAGE_PREFIX}${userId}:${connectionId}`;
+}
 
 function readStored(connectionId: string): Record<string, string> {
+  if (!owner.value) return {};
   try {
-    const raw = localStorage.getItem(SCOPE_STORAGE_PREFIX + connectionId);
+    const raw = localStorage.getItem(
+      scopeStorageKey(owner.value, connectionId),
+    );
     const parsed: unknown = raw ? JSON.parse(raw) : null;
     if (!parsed || typeof parsed !== "object") return {};
     const out: Record<string, string> = {};
@@ -25,8 +41,9 @@ function writeStored(
   connectionId: string,
   values: Record<string, string> | undefined,
 ): void {
+  if (!owner.value) return;
   try {
-    const key = SCOPE_STORAGE_PREFIX + connectionId;
+    const key = scopeStorageKey(owner.value, connectionId);
     if (values && Object.keys(values).length) {
       localStorage.setItem(key, JSON.stringify(values));
     } else {
@@ -38,20 +55,19 @@ function writeStored(
 }
 
 // Scope values name a connection's namespaces or databases, so they go with the
-// session or the connection they belong to.
+// session (every saved scope, older formats included) or with the connection
+// (for every user).
 export function clearStoredScope(connectionId?: string): void {
-  const prefix = connectionId
-    ? SCOPE_STORAGE_PREFIX + connectionId
-    : SCOPE_STORAGE_PREFIX;
+  const doomed = (key: string): boolean =>
+    key.startsWith(SCOPE_STORAGE_ROOT) &&
+    (!connectionId || key.endsWith(`:${connectionId}`));
   try {
-    const doomed: string[] = [];
+    const keys: string[] = [];
     for (let i = 0; i < localStorage.length; i++) {
       const key = localStorage.key(i);
-      if (key && (connectionId ? key === prefix : key.startsWith(prefix))) {
-        doomed.push(key);
-      }
+      if (key && doomed(key)) keys.push(key);
     }
-    for (const key of doomed) localStorage.removeItem(key);
+    for (const key of keys) localStorage.removeItem(key);
   } catch {
     // Storage disabled: nothing was saved.
   }
@@ -127,6 +143,16 @@ export const useScopeStore = defineStore("scope", () => {
     for (const id of Object.keys(allowed)) delete allowed[id];
     clearStoredScope();
   }
+
+  // A different user signing in on this page (after an expired session) must
+  // not inherit the previous user's filters held in memory.
+  watch(
+    owner,
+    () => {
+      for (const id of Object.keys(byConnection)) delete byConnection[id];
+    },
+    { flush: "sync" },
+  );
 
   registerSessionCleanup("scope", reset);
 

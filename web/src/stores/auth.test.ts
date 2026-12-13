@@ -3,7 +3,7 @@ import { setActivePinia, createPinia } from "pinia";
 import { installFetch } from "../test/fetchMock";
 import { useAuthStore } from "./auth";
 import { registerSessionCleanup } from "./session";
-import { SCOPE_STORAGE_PREFIX } from "./scope";
+import { scopeStorageKey, useScopeStore } from "./scope";
 
 const session = {
   user: { id: "u1", username: "alice", roles: ["operator"] },
@@ -75,12 +75,60 @@ describe("auth store", () => {
       if (url.endsWith("/api/auth/logout")) return { body: { ok: true } };
       return { status: 404, body: {} };
     });
-    localStorage.setItem(`${SCOPE_STORAGE_PREFIX}c1`, '{"namespace":"prod"}');
+    localStorage.setItem(scopeStorageKey("u1", "c1"), '{"namespace":"prod"}');
     localStorage.setItem("shellcn:other", "kept");
     await useAuthStore().logout();
-    expect(localStorage.getItem(`${SCOPE_STORAGE_PREFIX}c1`)).toBeNull();
+    expect(localStorage.getItem(scopeStorageKey("u1", "c1"))).toBeNull();
     expect(localStorage.getItem("shellcn:other")).toBe("kept");
     localStorage.removeItem("shellcn:other");
+  });
+
+  it("forgets saved scope filters when a reload finds the session expired", async () => {
+    localStorage.setItem(scopeStorageKey("u1", "c1"), '{"namespace":"prod"}');
+    installFetch(() => ({ status: 401, body: { error: "unauthorized" } }));
+    await useAuthStore().ensureReady();
+    expect(localStorage.getItem(scopeStorageKey("u1", "c1"))).toBeNull();
+  });
+
+  it.each([
+    [
+      "a 502 during a restart",
+      () => ({ status: 502, body: { error: "bad gateway" } }),
+    ],
+    [
+      "a network failure",
+      () => {
+        throw new TypeError("Failed to fetch");
+      },
+    ],
+  ])(
+    "keeps saved scope filters when bootstrap fails with %s",
+    async (_, reply) => {
+      localStorage.setItem(scopeStorageKey("u1", "c1"), '{"namespace":"prod"}');
+      installFetch(reply);
+      const auth = useAuthStore();
+      await auth.ensureReady();
+      expect(auth.isAuthenticated).toBe(false);
+      expect(localStorage.getItem(scopeStorageKey("u1", "c1"))).toBe(
+        '{"namespace":"prod"}',
+      );
+      localStorage.clear();
+    },
+  );
+
+  it("saves scope filters under the signed-in user", async () => {
+    installFetch((url) => {
+      if (url.endsWith("/api/auth/me")) return { body: session };
+      return { status: 404, body: {} };
+    });
+    await useAuthStore().ensureReady();
+    const scope = useScopeStore();
+    scope.configure("c1", [{ param: "namespace" }]);
+    scope.set("c1", "namespace", "prod");
+    expect(localStorage.getItem(scopeStorageKey("u1", "c1"))).toBe(
+      '{"namespace":"prod"}',
+    );
+    localStorage.clear();
   });
 
   it("completes a two-step login when 2FA is required", async () => {

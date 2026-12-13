@@ -6,7 +6,7 @@ import { installFetch } from "./test/fetchMock";
 import { useAuthStore } from "./stores/auth";
 import { ApiError, reportApiError } from "./api/client";
 import App from "./App.vue";
-import { SCOPE_STORAGE_PREFIX } from "./stores/scope";
+import { scopeStorageKey } from "./stores/scope";
 
 const addToast = vi.hoisted(() => vi.fn());
 
@@ -238,7 +238,7 @@ describe("App shell", () => {
     const auth = useAuthStore();
     auth.user = { id: "u", username: "op", roles: ["viewer"] };
     auth.ready = true;
-    localStorage.setItem(`${SCOPE_STORAGE_PREFIX}a`, '{"namespace":"prod"}');
+    localStorage.setItem(scopeStorageKey("u", "a"), '{"namespace":"prod"}');
 
     const router = testRouter();
     router.push("/");
@@ -248,6 +248,6 @@ describe("App shell", () => {
 
     reportApiError(new ApiError(401, "session expired", true));
     await flushPromises();
-    expect(localStorage.getItem(`${SCOPE_STORAGE_PREFIX}a`)).toBeNull();
+    expect(localStorage.getItem(scopeStorageKey("u", "a"))).toBeNull();
   });
 });
