@@ -9,12 +9,12 @@ import {
   type Component,
 } from "vue";
 import DOMPurify from "dompurify";
-import { useEventListener } from "@vueuse/core";
 import {
   FALLBACK_ICON,
   cachedLucideIcon,
   fallbackIcon,
   loadLucideIcon,
+  onlineReturns,
 } from "./lucideIconRegistry";
 import type { Icon } from "../types/projection";
 
@@ -101,7 +101,7 @@ watch(glyphName, showGlyph, { immediate: true });
 
 // An icon chunk that failed while offline is fetched again once the browser is
 // back online, instead of keeping the fallback until the icon remounts.
-useEventListener(window, "online", () => {
+watch(onlineReturns(), () => {
   if (!cachedLucideIcon(glyphName.value)) void showGlyph(glyphName.value);
 });
 

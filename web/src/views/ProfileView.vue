@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, reactive, ref, useId } from "vue";
 import InputText from "primevue/inputtext";
 import Password from "primevue/password";
 import Button from "primevue/button";
@@ -29,13 +29,36 @@ const profileChanged = computed(
     displayName.value.trim() !== (auth.user?.displayName ?? "") ||
     email.value.trim() !== (auth.user?.email ?? ""),
 );
+const MIN_PASSWORD = 8;
+const ids = {
+  current: useId(),
+  next: useId(),
+  hint: useId(),
+  confirm: useId(),
+  mismatch: useId(),
+};
+// Errors wait for the field to be left or the form submitted, so nobody is
+// told off while still typing the first characters.
+const touched = reactive({ next: false, confirm: false });
+const submitted = ref(false);
+
+// The server counts code points, so an emoji is one character here too.
+const passwordLength = computed(() => [...newPassword.value].length);
 const tooShort = computed(
-  () => newPassword.value.length > 0 && newPassword.value.length < 8,
+  () =>
+    newPassword.value.length > 0 &&
+    (passwordLength.value < MIN_PASSWORD || !newPassword.value.trim()),
 );
 const mismatch = computed(
   () =>
     confirmPassword.value.length > 0 &&
     confirmPassword.value !== newPassword.value,
+);
+const showTooShort = computed(
+  () => tooShort.value && (touched.next || submitted.value),
+);
+const showMismatch = computed(
+  () => mismatch.value && (touched.confirm || submitted.value),
 );
 
 async function saveProfile(): Promise<void> {
@@ -58,8 +81,9 @@ async function saveProfile(): Promise<void> {
 
 async function savePassword(): Promise<void> {
   pwError.value = null;
-  if (newPassword.value.length < 8) {
-    pwError.value = "New password must be at least 8 characters.";
+  submitted.value = true;
+  if (tooShort.value) {
+    pwError.value = `New password must be at least ${MIN_PASSWORD} characters.`;
     return;
   }
   if (newPassword.value !== confirmPassword.value) {
@@ -72,6 +96,7 @@ async function savePassword(): Promise<void> {
     currentPassword.value = "";
     newPassword.value = "";
     confirmPassword.value = "";
+    touched.next = touched.confirm = submitted.value = false;
     notify.success("Password updated");
   } catch (e) {
     if (e instanceof ApiError && e.status === 400) {
@@ -159,13 +184,13 @@ async function savePassword(): Promise<void> {
 
       <div class="flex min-w-0 flex-col gap-1.5">
         <label
-          for="cur-pw"
+          :for="ids.current"
           class="text-sm font-medium text-surface-700 dark:text-surface-200"
           >Current password</label
         >
         <Password
           v-model="currentPassword"
-          input-id="cur-pw"
+          :input-id="ids.current"
           :feedback="false"
           toggle-mask
           :input-props="{ autocomplete: 'current-password' }"
@@ -174,49 +199,63 @@ async function savePassword(): Promise<void> {
 
       <div class="flex min-w-0 flex-col gap-1.5">
         <label
-          for="new-pw"
+          :for="ids.next"
           class="text-sm font-medium text-surface-700 dark:text-surface-200"
           >New password</label
         >
         <Password
           v-model="newPassword"
-          input-id="new-pw"
+          :input-id="ids.next"
           :feedback="false"
           toggle-mask
-          :invalid="tooShort"
+          :invalid="showTooShort"
           :input-props="{
             autocomplete: 'new-password',
-            'aria-describedby': 'new-pw-hint',
+            'aria-describedby': ids.hint,
+            onBlur: () => (touched.next = true),
           }"
         />
         <p
-          id="new-pw-hint"
+          :id="ids.hint"
           class="text-xs"
-          :class="tooShort ? 'text-red-500' : 'text-muted-color'"
+          :class="showTooShort ? 'text-red-500' : 'text-muted-color'"
+          aria-live="polite"
         >
-          At least 8 characters.
+          {{
+            !showTooShort
+              ? `At least ${MIN_PASSWORD} characters.`
+              : passwordLength < MIN_PASSWORD
+                ? `Too short: ${passwordLength} of ${MIN_PASSWORD} characters.`
+                : "A password cannot be only spaces."
+          }}
         </p>
       </div>
 
       <div class="flex min-w-0 flex-col gap-1.5">
         <label
-          for="confirm-pw"
+          :for="ids.confirm"
           class="text-sm font-medium text-surface-700 dark:text-surface-200"
           >Confirm new password</label
         >
         <Password
           v-model="confirmPassword"
-          input-id="confirm-pw"
+          :input-id="ids.confirm"
           :feedback="false"
           toggle-mask
-          :invalid="mismatch"
+          :invalid="showMismatch"
           :input-props="{
             autocomplete: 'new-password',
-            'aria-describedby': mismatch ? 'confirm-pw-error' : undefined,
+            'aria-describedby': showMismatch ? ids.mismatch : undefined,
+            onBlur: () => (touched.confirm = true),
           }"
         />
-        <p v-if="mismatch" id="confirm-pw-error" class="text-xs text-red-500">
-          The passwords do not match.
+        <p
+          :id="ids.mismatch"
+          class="text-xs text-red-500"
+          :class="{ 'sr-only': !showMismatch }"
+          aria-live="polite"
+        >
+          <template v-if="showMismatch">The passwords do not match.</template>
         </p>
       </div>
 
