@@ -1,5 +1,5 @@
 export const SLOT_HINT =
-  'export the slot first: eval "$(test/live/slot.sh N env | sed \'s/^/export /\')", or run test/live/run.sh N';
+  "export the slot first: eval \"$(test/live/slot.sh N env | sed 's/^/export /')\", or run test/live/run.sh N";
 
 // liveSlot reads the slot a run targets. There is no default: a missing slot
 // once sent a run to another agent's server and containers.

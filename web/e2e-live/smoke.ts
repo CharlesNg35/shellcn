@@ -1,5 +1,8 @@
 import type { Locator, Page } from "@playwright/test";
 import { enrollAgent, removeAgent } from "./agent";
+import { docker, targetContainer } from "./docker";
+import { live } from "./env";
+import { dropStatement, type SqlEngine } from "./sqlTables";
 import { liveShot } from "./screens";
 import {
   createLiveConnection,
@@ -17,9 +20,29 @@ export { expect };
 
 // `connectLive` creates a connection through the UI, enrolls an agent when the
 // plugin is agent-only, and connects. Agents are removed after the test.
+// `sqlTables` registers tables a spec creates in a slot's SQL targets; they are
+// dropped after the test whether it passed or not, so no run leaves its tables
+// for the next one to page through.
 export const test = base.extend<{
   connectLive: (protocol: LiveProtocol) => Promise<LiveConnection>;
+  sqlTables: (engine: SqlEngine, ...names: string[]) => void;
 }>({
+  // Playwright reads a fixture's dependencies from its destructured first
+  // argument, so this one, which needs none, must destructure nothing.
+  // eslint-disable-next-line no-empty-pattern
+  sqlTables: async ({}, use) => {
+    const created = new Map<SqlEngine, string[]>();
+    await use((engine, ...names) => {
+      created.set(engine, [...(created.get(engine) ?? []), ...names]);
+    });
+    for (const [engine, names] of created) {
+      docker(
+        "exec",
+        targetContainer(engine),
+        ...sqlClient(engine, dropStatement(engine, names)),
+      );
+    }
+  },
   connectLive: async ({ page }, use) => {
     const agents: string[] = [];
     await use(async (protocol) => {
@@ -37,6 +60,27 @@ export const test = base.extend<{
     for (const agent of agents) removeAgent(agent);
   },
 });
+
+// sqlClient runs one statement with the engine's own CLI inside its target
+// container, against the seeded database the specs use.
+function sqlClient(engine: SqlEngine, sql: string): string[] {
+  if (engine === "postgres") {
+    const pg = live.targets.postgres;
+    return [
+      "psql",
+      "-v",
+      "ON_ERROR_STOP=1",
+      "-U",
+      pg.user,
+      "-d",
+      pg.database,
+      "-c",
+      sql,
+    ];
+  }
+  const my = live.targets.mysql;
+  return ["mysql", `-u${my.user}`, `-p${my.password}`, my.database, "-e", sql];
+}
 
 export function main(page: Page): Locator {
   return page.getByRole("main");

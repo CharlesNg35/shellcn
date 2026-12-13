@@ -133,7 +133,10 @@ test("ssh connection form by keyboard only, with its accessible names", async ({
   await expect(await fieldControl(dialog, "host")).toBeFocused();
 });
 
-test("postgresql forms: nested columns and typed drop", async ({ page }) => {
+test("postgresql forms: nested columns and typed drop", async ({
+  page,
+  sqlTables,
+}) => {
   const manifest = await pluginManifest(page.request, "postgresql");
   const name = uniqueName("ux-pg");
   await createConnection(page, manifest.title, name, {
@@ -141,6 +144,7 @@ test("postgresql forms: nested columns and typed drop", async ({ page }) => {
     read_only: { toggle: false },
   });
   const table = uniqueName("ux_parent").replace(/-/g, "_");
+  sqlTables("postgres", table, `${table}_child`);
   execFileSync("docker", [
     "exec",
     `${live.composeProject}-postgres-1`,
