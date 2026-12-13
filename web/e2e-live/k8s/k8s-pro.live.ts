@@ -4,6 +4,7 @@ import { docker, targetContainer } from "../docker";
 import { fieldControl, uniqueName } from "../fixtures";
 import { snap, snapAtWidths, snapCurrent } from "../snap";
 import {
+  confirmTypedName,
   expandTree,
   expect,
   expectRow,
@@ -315,6 +316,7 @@ test.describe("kubernetes pro", () => {
       await page.keyboard.press("ControlOrMeta+a");
       await page.keyboard.insertText(to);
       await dialog.getByRole("button", { name: "Save" }).click();
+      await confirmTypedName(page);
       await expect(dialog).toBeHidden({ timeout: 20_000 });
       await expect.poll(secretValue, { timeout: 20_000 }).toBe(to);
     }
@@ -324,6 +326,7 @@ test.describe("kubernetes pro", () => {
     await (await fieldControl(form, "key")).fill("token");
     await (await fieldControl(form, "value")).fill("t0ken");
     await form.getByRole("button", { name: "Add key" }).click();
+    await confirmTypedName(page);
     await expect(row(page, "token")).toBeVisible({ timeout: 20_000 });
     expect(
       Buffer.from(

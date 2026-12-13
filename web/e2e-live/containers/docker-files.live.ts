@@ -65,9 +65,11 @@ test("docker: saving a writable file in a folder the exec user cannot write keep
   await page.keyboard.press("ControlOrMeta+a");
   await page.keyboard.insertText("new\n");
   await main(page).getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByText(/saved/i).last()).toBeVisible();
-
-  expect(engine("exec", name, "cat", "/srv/app/app.conf")).toBe("new");
+  await expect
+    .poll(() => engine("exec", name, "cat", "/srv/app/app.conf"), {
+      timeout: 20_000,
+    })
+    .toBe("new");
   expect(
     engine("exec", name, "stat", "-c", "%u:%g %a %i", "/srv/app/app.conf"),
   ).toBe(before);
