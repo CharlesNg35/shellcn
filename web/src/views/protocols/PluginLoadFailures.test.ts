@@ -8,15 +8,15 @@ describe("PluginLoadFailures", () => {
       props: {
         failures: [
           {
-            file: "shellcn-plugin-consul",
+            file: "shellcn-plugin-acme",
             error:
-              'plugin "consul" (shellcn-plugin-consul) was built with ShellCN SDK v0.1.26 (plugin protocol 1); this gateway requires plugin protocol 2',
+              'plugin "acme" (shellcn-plugin-acme) was built with ShellCN SDK v0.1.26 (plugin protocol 1); this gateway requires plugin protocol 2',
           },
         ],
       },
     });
     const text = wrapper.text();
-    expect(text).toContain("shellcn-plugin-consul was not loaded");
+    expect(text).toContain("shellcn-plugin-acme was not loaded");
     expect(text).toContain("SDK v0.1.26");
     expect(wrapper.find('[role="alert"]').exists()).toBe(true);
   });
