@@ -519,11 +519,13 @@ defineExpose({ rows, focusRow });
       v-if="!collapsed"
       class="flex items-center justify-between px-2 pt-3 pb-1"
     >
-      <p class="text-xs font-medium tracking-wide text-muted-color uppercase">
+      <p
+        class="flex min-w-0 items-baseline gap-1 text-xs font-medium tracking-wide whitespace-nowrap text-muted-color uppercase"
+      >
         Connections
         <span
           v-if="conns.loaded && conns.connections.length"
-          class="ml-1 font-normal tracking-normal normal-case"
+          class="font-normal tracking-normal normal-case tabular-nums"
           data-test="connection-count"
           >{{ conns.connections.length }}</span
         >

@@ -188,7 +188,7 @@ function setCollapsed(value: boolean): void {
     </div>
 
     <nav
-      class="flex min-h-0 flex-1 flex-col overflow-hidden pb-3"
+      class="flex min-h-0 flex-1 flex-col overflow-hidden pb-4"
       :class="collapsed ? 'px-0' : 'px-2'"
       aria-label="Connections"
     >
@@ -222,7 +222,7 @@ function setCollapsed(value: boolean): void {
         text
         rounded
         severity="secondary"
-        class="absolute top-0 left-1/2 z-10 h-5 w-5 -translate-x-1/2 -translate-y-1/2 border border-surface-200 bg-surface-50 p-0 shadow-sm dark:border-surface-700 dark:bg-surface-900"
+        class="absolute top-0 right-3 z-10 h-5 w-5 -translate-y-1/2 border border-surface-200 bg-surface-50 p-0 shadow-sm dark:border-surface-700 dark:bg-surface-900"
         :title="menuOpen ? 'Hide menu' : 'Show menu'"
         :aria-label="menuOpen ? 'Hide sidebar menu' : 'Show sidebar menu'"
         :aria-expanded="menuOpen"

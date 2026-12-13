@@ -185,7 +185,7 @@ function focusInput(): void {
         >
       </div>
 
-      <div data-palette-list class="max-h-[60vh] overflow-auto">
+      <div data-palette-list class="max-h-[min(60vh,32rem)] overflow-auto">
         <Listbox
           id="command-palette-list"
           :model-value="highlighted"
@@ -194,6 +194,7 @@ function focusInput(): void {
           option-value="id"
           option-group-label="group"
           option-group-children="items"
+          scroll-height="none"
           :tabindex="-1"
           aria-label="Results"
           :pt="{
