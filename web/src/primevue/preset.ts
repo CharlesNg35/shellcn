@@ -436,7 +436,16 @@ export const primeVuePassthrough = {
   },
   password: {
     root: "relative block w-full",
-    pcInputText: { root: cn(inputBase, "pr-9") },
+    pcInputText: {
+      root: (o: { parent?: { props?: { feedback?: boolean } } }) => ({
+        class: cn(inputBase, "pr-9"),
+        // Without the strength overlay there is no popup to announce, and
+        // aria-expanded is not allowed on a password input.
+        ...(o.parent?.props?.feedback
+          ? {}
+          : { "aria-expanded": undefined, "aria-haspopup": undefined }),
+      }),
+    },
     maskIcon:
       "absolute right-3 top-1/2 -translate-y-1/2 cursor-pointer text-surface-400 transition-colors hover:text-surface-600 dark:hover:text-surface-300",
     unmaskIcon:

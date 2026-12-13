@@ -8,6 +8,7 @@ import TabList from "primevue/tablist";
 import Tab from "primevue/tab";
 import Tree from "primevue/tree";
 import Select from "primevue/select";
+import Password from "primevue/password";
 import { opsUsageCaption, opsUsageRow, primeVuePassthrough } from "./preset";
 
 describe("primeVuePassthrough", () => {
@@ -403,5 +404,20 @@ describe("primeVuePassthrough", () => {
     } as Parameters<typeof primeVuePassthrough.button.root>[0]);
     expect(rounded).toContain("rounded-full");
     expect(rounded).not.toContain("rounded-md");
+  });
+
+  it("keeps popup ARIA off password inputs without a strength overlay", () => {
+    const wrapper = mount(Password, {
+      props: { feedback: false, inputId: "pw" },
+    });
+    const input = wrapper.find("input#pw");
+    expect(input.attributes("aria-expanded")).toBeUndefined();
+    expect(input.attributes("aria-haspopup")).toBeUndefined();
+    expect(input.classes()).toContain("pr-9");
+
+    const withMeter = mount(Password, { props: { inputId: "pw2" } });
+    expect(withMeter.find("input#pw2").attributes("aria-expanded")).toBe(
+      "false",
+    );
   });
 });
