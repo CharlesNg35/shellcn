@@ -254,6 +254,39 @@ func TestHelmValuesMaskSecretsByKeyName(t *testing.T) {
 	}
 }
 
+// The leaks the r2 review found: names the SQL column patterns missed and
+// secrets carried inside a value.
+func TestHelmValuesMaskTheReviewedLeaks(t *testing.T) {
+	values := `{
+		"env": [{"name": "DB_PASS", "value": "leak-env"}],
+		"data": {"pass": "bGVhay1kYXRh"},
+		"redis": {"auth": {"pass": "leak-redis"}},
+		"smtp": {"pwd": "leak-smtp"},
+		"tls": {"crt": "public-cert", "key": "-----BEGIN RSA PRIVATE KEY-----\nleak-pem\n-----END RSA PRIVATE KEY-----"},
+		"s3": {"accessKey": "leak-access", "bucket": "assets"},
+		"jwt": {"signingKey": "leak-signing"},
+		"encryptionKey": "leak-encryption",
+		"externalDatabase": {"url": "postgres://app:leak-url@db:5432/prod"},
+		"dsn": "host=db user=app password=leak-dsn dbname=prod"
+	}`
+	sess := connectTo(t, helmRevisionServer(t, []string{"deployed"}, values))
+	out, err := HelmValues(rc(sess, map[string]string{"namespace": "prod", "name": "web"}))
+	if err != nil {
+		t.Fatalf("values: %v", err)
+	}
+	content := out.(string)
+	for _, secret := range []string{"leak-env", "bGVhay1kYXRh", "leak-redis", "leak-smtp", "leak-pem", "leak-access", "leak-signing", "leak-encryption", "leak-url", "leak-dsn"} {
+		if strings.Contains(content, secret) {
+			t.Errorf("masked values leak %q:\n%s", secret, content)
+		}
+	}
+	for _, kept := range []string{"name: DB_PASS", "bucket: assets", "postgres://app:", "@db:5432/prod", "user=app", "dbname=prod"} {
+		if !strings.Contains(content, kept) {
+			t.Errorf("masking lost %q:\n%s", kept, content)
+		}
+	}
+}
+
 func TestHelmValuesRevealShowsEverything(t *testing.T) {
 	sess := connectTo(t, helmRevisionServer(t, []string{"deployed"}, helmSecretValues))
 	out, err := HelmValuesReveal(rc(sess, map[string]string{"namespace": "prod", "name": "web"}))
