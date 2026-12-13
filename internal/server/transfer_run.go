@@ -31,9 +31,15 @@ type transferRun struct {
 	src, dst browserEnd
 	req      transferRequest
 	entries  int
+	// staged replaces files through a temporary copy renamed over the old
+	// one, so the old file goes only once a whole copy exists.
+	staged bool
 	// kept lists what a move left in place: folders that still hold entries
-	// the move did not take (linked folders, or entries it never listed).
+	// the move did not take, and files whose copy could not be confirmed.
 	kept []string
+	// distinct records source folders already shown not to be the target
+	// folder seen through another connection.
+	distinct map[string]bool
 }
 
 // listedEntry is the part of a file browser's listing entry a transfer reads.
@@ -147,43 +153,6 @@ func (t *transferRun) existingNames(ctx context.Context) ([]string, error) {
 	return out, nil
 }
 
-// aliased reports whether the target folder looks like the folder a moved
-// item comes from, seen through another connection to the same storage:
-// both list exactly the same names. Moving there would copy each file onto
-// itself and then delete it. Two distinct folders with the same names are
-// refused too, which loses nothing.
-func (t *transferRun) aliased(ctx context.Context) (bool, error) {
-	target, err := t.names(ctx, t.dst, t.req.Folder)
-	if err != nil {
-		return false, err
-	}
-	checked := map[string]bool{}
-	for _, it := range t.req.Items {
-		parent := path.Dir(it.Path)
-		if checked[parent] {
-			continue
-		}
-		checked[parent] = true
-		source, err := t.names(ctx, t.src, parent)
-		if err != nil {
-			return false, err
-		}
-		if len(source) == len(target) && len(source) > 0 && containsAll(source, target) {
-			return true, nil
-		}
-	}
-	return false, nil
-}
-
-func containsAll(a, b map[string]bool) bool {
-	for k := range b {
-		if !a[k] {
-			return false
-		}
-	}
-	return true
-}
-
 func (t *transferRun) run(ctx context.Context) error {
 	for _, it := range t.req.Items {
 		e := listedEntry{Name: path.Base(it.Path), Path: it.Path, IsDir: it.IsDir, Size: it.Size}
@@ -192,7 +161,7 @@ func (t *transferRun) run(ctx context.Context) error {
 		}
 	}
 	if len(t.kept) > 0 {
-		return fmt.Errorf("%w: moved what it could, but kept %s: it still holds entries that were not moved (linked folders are never copied)", plugin.ErrConflict, strings.Join(t.kept, ", "))
+		return fmt.Errorf("%w: moved what it could, but kept %s: a folder that still holds entries that were not moved (linked folders are never copied) or a file whose copy could not be confirmed whole stays where it was", plugin.ErrConflict, strings.Join(t.kept, ", "))
 	}
 	return nil
 }
@@ -262,6 +231,7 @@ func (t *transferRun) file(ctx context.Context, e listedEntry, folder string) er
 		return fmt.Errorf("%w: %s is larger than %s accepts in one file", plugin.ErrTooLarge, e.Name, t.dst.conn.Name)
 	}
 	var counted int64
+	var last *transferReader
 	open := func() (io.ReadCloser, error) {
 		// A retried write reads the file again; its bytes count once.
 		t.s.transfers.update(t.id, func(st *transferStatus) { st.Bytes -= counted })
@@ -271,27 +241,30 @@ func (t *transferRun) file(ctx context.Context, e listedEntry, folder string) er
 			done()
 			return nil, err
 		}
-		body, err := downloadBody(result)
+		body, size, err := downloadBody(result)
 		if err != nil {
 			done()
 			return nil, err
 		}
-		return &transferReader{body: body, done: done, name: e.Name, limit: limit, want: e.Size, add: func(n int) {
+		want := e.Size
+		if want == nil && size >= 0 {
+			want = &size
+		}
+		last = &transferReader{body: body, done: done, name: e.Name, limit: limit, want: want, add: func(n int) {
 			counted += int64(n)
 			t.s.transfers.update(t.id, func(st *transferStatus) { st.Bytes += int64(n) })
-		}}, nil
+		}}
+		return last, nil
 	}
 
 	replacing := t.req.Conflict == conflictOverwrite
 	name := e.Name
-	if replacing && t.moving() {
-		// A move never writes over a file in place: the copy lands under a
-		// temporary name first and replaces the old file only once whole.
-		name = "." + e.Name + ".shellcn-" + uuid.NewString()[:8] + ".part"
+	if replacing && t.staged {
+		name = e.Name + ".shellcn-" + uuid.NewString()[:8] + ".part"
 	}
 	params := t.dst.with(t.dst.pathParam(), folder)
 	switch {
-	case replacing && !t.moving():
+	case replacing && !t.staged:
 		params["overwrite"] = "1"
 	case t.req.Conflict == conflictKeepBoth:
 		params["keep_both"] = "1"
@@ -300,16 +273,96 @@ func (t *transferRun) file(ctx context.Context, e listedEntry, folder string) er
 	if err := t.do(ctx, t.dst, cfg.RouteID, params, routeCall{files: files}); err != nil {
 		return err
 	}
+	confirmed, err := t.verify(ctx, e, folder, name, last)
+	if err != nil {
+		if name != e.Name {
+			t.removeTarget(ctx, folder, name)
+		}
+		return err
+	}
 	if name != e.Name {
 		if err := t.replaceWith(ctx, folder, name, e.Name); err != nil {
 			return err
 		}
 	}
 	t.s.transfers.update(t.id, func(st *transferStatus) { st.Files++ })
-	if t.moving() {
-		return t.removeSource(ctx, e)
+	if !t.moving() {
+		return nil
 	}
+	if !confirmed {
+		t.kept = append(t.kept, e.Path)
+		return nil
+	}
+	return t.removeSource(ctx, e)
+}
+
+// verify checks what the upload made of the file before anything relies on
+// it: the target read it to its end, at the size the source gave, and is not
+// the source folder itself. confirmed is false when no size could be checked
+// at all, so a move keeps the original.
+func (t *transferRun) verify(ctx context.Context, e listedEntry, folder, name string, r *transferReader) (confirmed bool, err error) {
+	if err := r.whole(t.dst.conn.Name); err != nil {
+		return false, err
+	}
+	if name != e.Name {
+		if err := t.notTheSource(ctx, e, folder, name); err != nil {
+			return false, err
+		}
+	}
+	if r.want != nil || !t.moving() {
+		return r.want != nil, nil
+	}
+	return t.landedWhole(ctx, folder, name, r.read)
+}
+
+func (t *transferRun) removeTarget(ctx context.Context, folder, name string) {
+	p := path.Join(folder, name)
+	body, _ := json.Marshal(map[string]string{"path": p})
+	_ = t.do(context.WithoutCancel(ctx), t.dst, t.dst.browser.Config.Routes.Delete, t.dst.with(t.dst.pathParam(), p), routeCall{body: body})
+}
+
+// notTheSource makes sure the target folder is not the source folder seen
+// through another connection: the temporary copy just written must not show
+// up beside the original. If it does, replacing the old file would delete the
+// original, so nothing else is done.
+func (t *transferRun) notTheSource(ctx context.Context, e listedEntry, folder, temp string) error {
+	parent := path.Dir(e.Path)
+	if t.distinct[parent] {
+		return nil
+	}
+	found := false
+	if err := t.list(ctx, t.src, parent, func(entry listedEntry) error {
+		found = found || entry.Name == temp
+		return nil
+	}); err != nil {
+		return err
+	}
+	if found {
+		return fmt.Errorf("%w: %s on %s is the same storage as %s on %s, so replacing files there would delete the originals; nothing was replaced. Copy to another folder instead", plugin.ErrInvalidInput, folder, t.dst.conn.Name, parent, t.src.conn.Name)
+	}
+	if t.distinct == nil {
+		t.distinct = map[string]bool{}
+	}
+	t.distinct[parent] = true
 	return nil
+}
+
+// landedWhole confirms a copy whose size the source never gave: the target
+// must list it at the size that was read.
+func (t *transferRun) landedWhole(ctx context.Context, folder, name string, read int64) (bool, error) {
+	var size *int64
+	if err := t.list(ctx, t.dst, folder, func(entry listedEntry) error {
+		if entry.Name == name && !entry.IsDir {
+			size = entry.Size
+		}
+		return nil
+	}); err != nil {
+		return false, err
+	}
+	if size != nil && *size != read {
+		return false, fmt.Errorf("%w: %s on %s holds %d bytes, but %d were sent", plugin.ErrUnavailable, path.Join(folder, name), t.dst.conn.Name, *size, read)
+	}
+	return size != nil, nil
 }
 
 // replaceWith renames the whole temporary copy over name, removing the old
@@ -343,19 +396,23 @@ func sizeOr(size *int64) int64 {
 	return *size
 }
 
-func downloadBody(result any) (io.ReadCloser, error) {
+// downloadBody returns the file's body and its size, or -1 when unknown.
+func downloadBody(result any) (io.ReadCloser, int64, error) {
 	dl, ok := result.(*plugin.Download)
+	if !ok || dl == nil {
+		return nil, -1, fmt.Errorf("%w: the download route did not return a file", plugin.ErrInvalidInput)
+	}
+	size := max(dl.Size, -1)
 	switch {
-	case !ok || dl == nil:
-		return nil, fmt.Errorf("%w: the download route did not return a file", plugin.ErrInvalidInput)
 	case dl.Body != nil:
-		return dl.Body, nil
+		return dl.Body, size, nil
 	case dl.Seeker != nil:
-		return dl.Seeker, nil
+		return dl.Seeker, size, nil
 	case dl.OpenRange != nil && dl.Size >= 0:
-		return dl.OpenRange(0, dl.Size)
+		body, err := dl.OpenRange(0, dl.Size)
+		return body, size, err
 	default:
-		return nil, fmt.Errorf("%w: the download route did not return a file", plugin.ErrInvalidInput)
+		return nil, -1, fmt.Errorf("%w: the download route did not return a file", plugin.ErrInvalidInput)
 	}
 }
 
@@ -370,6 +427,7 @@ type transferReader struct {
 	limit int64
 	want  *int64
 	read  int64
+	eof   bool
 	add   func(int)
 }
 
@@ -385,7 +443,22 @@ func (r *transferReader) Read(p []byte) (int, error) {
 	if errors.Is(err, io.EOF) && r.want != nil && r.read != *r.want {
 		return n, fmt.Errorf("%w: %s ended after %d of %d bytes", plugin.ErrUnavailable, r.name, r.read, *r.want)
 	}
+	if errors.Is(err, io.EOF) {
+		r.eof = true
+	}
 	return n, err
+}
+
+// whole reports whether the target read the file to its end. An upload route
+// that answered without reading it all has not made a copy, whatever it says.
+func (r *transferReader) whole(target string) error {
+	if r == nil {
+		return fmt.Errorf("%w: %s answered without reading the file", plugin.ErrUnavailable, target)
+	}
+	if !r.eof {
+		return fmt.Errorf("%w: %s read %d bytes of %s and stopped before its end", plugin.ErrUnavailable, target, r.read, r.name)
+	}
+	return nil
 }
 
 func (r *transferReader) Close() error {

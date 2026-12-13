@@ -900,25 +900,33 @@ component** reused unchanged by `sftp`, the SSH Files tab, `ftp`/`ftps`, `webdav
     an empty page that still carries a cursor never ends a folder, and a
     listing that loops or stalls fails the transfer.
   - Every file is checked as it streams: past the upload limit, or ending at
-    another size than its listing gave, it fails and is not counted as copied.
-    Entry names with `/`, `\`, NUL, `.` or `..` are refused.
-  - A move deletes each file right after its copy landed, then each folder
-    once empty, never recursively: whatever the move did not take (a linked
-    folder, which is never copied, or anything its listing did not show) keeps
-    its folder in place, and the job ends saying so. A retried move therefore
-    resumes with what is left.
-  - A move that replaces existing files writes each copy under a temporary
-    name and renames it over the old file only once whole. A move is refused
-    when the target folder is the source's own folder or below an item on the
-    same connection, or lists exactly the same names as the source folder (the
-    same storage seen through another connection).
+    another size than its listing or download gave, it fails. A file counts as
+    copied only when the target's upload read it to its end; an upload that
+    answers ok without reading it all has not made a copy. When no size is
+    known anywhere, a move deletes the original only once the target lists the
+    copy at the size that was sent. Entry names with `/`, `\`, NUL, `.` or
+    `..` are refused.
+  - A move deletes each file right after its copy is confirmed, then each
+    folder once empty, never recursively: whatever the move did not take (a
+    linked folder, which is never copied, a file whose copy could not be
+    confirmed, or anything its listing did not show) stays in place, and the
+    job ends saying so. A retried move therefore resumes with what is left.
+  - Replacing existing files writes each copy under a temporary name and
+    renames it over the old file only once whole (always for a move; for a
+    copy when the target can rename and delete). Before that, the source
+    folder is listed: if the temporary copy shows up there, the target is the
+    source's own storage seen through another connection, so the copy is
+    removed and the transfer fails without touching the original. On the same
+    connection, a target that is the source's folder or below an item is
+    refused up front.
   - A name clash answers 409 with the clashing names before anything is
     written. Folders are walked to 64 levels and 100 000 entries.
   - With several gateway instances the job runs on the instance holding the
     two sessions (the start is forwarded there; two ends held by different
     instances answer 503). A `transfer:<id>` lease lets status and cancel
-    reach it from any instance, and the limit of two per user is a pair of
-    lease slots shared by all instances.
+    reach it from any instance (a job whose instance is gone reads as failed
+    at once), and the limit of two per user is a pair of lease slots shared
+    by all instances.
 
 ---
 

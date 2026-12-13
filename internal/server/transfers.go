@@ -143,13 +143,9 @@ func (r transferRequest) routesFor(src, dst browserEnd) (srcRoutes, dstRoutes []
 		dstRoutes = append(dstRoutes, dstCfg.Routes.Mkdir)
 	}
 	if r.Mode == "move" {
-		// Listing the source folders shows whether the target is the same
-		// storage seen through another connection.
 		srcRoutes = append(srcRoutes, srcCfg.Routes.Delete, src.browser.Source.RouteID)
 		if r.Conflict == conflictOverwrite {
-			// Replacing during a move goes through a temporary copy that is
-			// renamed over the old file.
-			dstRoutes = append(dstRoutes, dstCfg.Routes.Rename, dstCfg.Routes.Delete)
+			dstRoutes = append(dstRoutes, stagingRoutes(dst)...)
 		}
 	}
 	for _, id := range append(append([]string{}, srcRoutes...), dstRoutes...) {
@@ -161,6 +157,38 @@ func (r transferRequest) routesFor(src, dst browserEnd) (srcRoutes, dstRoutes []
 		return nil, nil, fmt.Errorf("%w: %s is read-only here", plugin.ErrForbidden, dst.conn.Name)
 	}
 	return srcRoutes, dstRoutes, nil
+}
+
+// stagingRoutes are what replacing through a temporary copy needs on the
+// target: delete to clear the way (and to remove the copy when it cannot be
+// used) and rename to give the copy its name. A move that replaces always
+// stages, so it never deletes an original before a whole copy exists.
+func stagingRoutes(dst browserEnd) []string {
+	return []string{dst.browser.Config.Routes.Rename, dst.browser.Config.Routes.Delete}
+}
+
+// mayStage reports whether a copy that replaces files can go through a
+// temporary copy too: the target declares the routes and the user may call
+// them, and the source folders can be listed to rule out the target being the
+// source. Otherwise the target overwrites in place, as an upload would.
+func (s *Server) mayStage(ctx context.Context, user models.User, src, dst browserEnd) bool {
+	type check struct {
+		end   browserEnd
+		route string
+	}
+	checks := []check{{src, src.browser.Source.RouteID}}
+	for _, id := range stagingRoutes(dst) {
+		checks = append(checks, check{dst, id})
+	}
+	for _, c := range checks {
+		if c.route == "" {
+			return false
+		}
+		if _, err := s.resolveRoute(ctx, user, c.end.conn.ID, c.route, c.end.with(c.end.pathParam(), ".")); err != nil {
+			return false
+		}
+	}
+	return true
 }
 
 // handleStartTransfer copies or moves files from one connection's file
@@ -223,17 +251,7 @@ func (s *Server) handleStartTransfer(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	run := &transferRun{s: s, user: user, src: src, dst: dst, req: req}
-	if req.Mode == "move" {
-		aliased, err := run.aliased(ctx)
-		if err != nil {
-			writeError(w, s.deps.Logger, err)
-			return
-		}
-		if aliased {
-			writeError(w, s.deps.Logger, fmt.Errorf("%w: %s on %s holds the same entries as the folder being moved; it looks like the same folder, so moving there could delete the files. Copy instead", plugin.ErrInvalidInput, req.Folder, dst.conn.Name))
-			return
-		}
-	}
+	run.staged = req.Conflict == conflictOverwrite && (req.Mode == "move" || s.mayStage(ctx, user, src, dst))
 	if req.Conflict == conflictFail {
 		taken, err := run.existingNames(ctx)
 		if err != nil {

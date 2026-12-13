@@ -30,6 +30,11 @@ type memDisk struct {
 	loopDir        string           // this folder's listing cursor leads back to its first page
 	extra          map[string][]any // extra listing entries per folder (links, odd names)
 	shortBy        int              // downloads end this many bytes early
+	unsized        bool             // neither downloads nor listings give a size
+	uploadReads    int              // uploads read only this many bytes, then answer ok
+	uploadIgnores  bool             // uploads answer ok without opening the file
+	storesShort    int              // uploads keep this many bytes fewer than they read
+	hideDotFor     map[string]bool  // these connections list no dotfiles
 }
 
 var (
@@ -64,7 +69,10 @@ func (d *memDisk) get(p string) ([]byte, bool) {
 	return c, ok
 }
 
-type memSess struct{ disk *memDisk }
+type memSess struct {
+	disk *memDisk
+	conn string
+}
 
 func (memSess) HealthCheck(context.Context) error { return nil }
 func (memSess) OpenChannel(context.Context, plugin.ChannelRequest) (plugin.Channel, error) {
@@ -116,6 +124,7 @@ func (memFSPlugin) Routes() []plugin.Route {
 		memRoute("memfs.list", plugin.MethodGet, "memfs.read", plugin.RiskSafe, nil, func(rc *plugin.RequestContext, d *memDisk, dir string) (any, error) {
 			d.mu.Lock()
 			defer d.mu.Unlock()
+			sess, _ := plugin.SessionAs[memSess](rc.Session, plugin.ErrUnavailable)
 			cursor := rc.Query().Get("cursor")
 			looping := d.loopDir == dir
 			if (d.emptyFirstPage || looping) && cursor == "" {
@@ -123,9 +132,14 @@ func (memFSPlugin) Routes() []plugin.Route {
 			}
 			var items []map[string]any
 			for p, c := range d.files {
-				if p != "/" && path.Dir(p) == dir {
-					items = append(items, map[string]any{"name": path.Base(p), "path": p, "isDir": c == nil, "size": len(c)})
+				if p == "/" || path.Dir(p) != dir || (d.hideDotFor[sess.conn] && strings.HasPrefix(path.Base(p), ".")) {
+					continue
 				}
+				item := map[string]any{"name": path.Base(p), "path": p, "isDir": c == nil}
+				if !d.unsized {
+					item["size"] = len(c)
+				}
+				items = append(items, item)
 			}
 			for _, e := range d.extra[dir] {
 				items = append(items, e.(map[string]any))
@@ -146,7 +160,11 @@ func (memFSPlugin) Routes() []plugin.Route {
 				return nil, err
 			}
 			body := c[:max(0, len(c)-d.shortBy)]
-			return &plugin.Download{Name: path.Base(p), Size: int64(len(c)), Body: io.NopCloser(strings.NewReader(string(body)))}, nil
+			size := int64(len(c))
+			if d.unsized {
+				size = -1
+			}
+			return &plugin.Download{Name: path.Base(p), Size: size, Body: io.NopCloser(strings.NewReader(string(body)))}, nil
 		}),
 		memRoute("memfs.upload", plugin.MethodPost, "memfs.write", plugin.RiskWrite, upload, func(rc *plugin.RequestContext, d *memDisk, dir string) (any, error) {
 			for _, f := range rc.Uploads("files") {
@@ -157,16 +175,24 @@ func (memFSPlugin) Routes() []plugin.Route {
 					}
 					target = path.Join(dir, "copy of "+f.Filename)
 				}
+				if d.uploadIgnores {
+					continue
+				}
 				src, err := f.Open()
 				if err != nil {
 					return nil, err
 				}
-				b, err := io.ReadAll(src)
-				_ = src.Close()
-				if err != nil {
+				var b []byte
+				if d.uploadReads > 0 {
+					b = make([]byte, d.uploadReads)
+					n, _ := io.ReadFull(src, b)
+					b = b[:n]
+				} else if b, err = io.ReadAll(src); err != nil {
+					_ = src.Close()
 					return nil, err
 				}
-				d.put(target, b)
+				_ = src.Close()
+				d.put(target, b[:max(0, len(b)-d.storesShort)])
 			}
 			return map[string]bool{"ok": true}, nil
 		}),
@@ -223,7 +249,7 @@ func (memFSPlugin) Routes() []plugin.Route {
 }
 
 func (memFSPlugin) Connect(_ context.Context, cfg plugin.ConnectConfig) (plugin.Session, error) {
-	return memSess{disk: diskFor(cfg.ConnectionID)}, nil
+	return memSess{disk: diskFor(cfg.ConnectionID), conn: cfg.ConnectionID}, nil
 }
 
 func newTransferHarness(t *testing.T) *harness {
@@ -456,21 +482,146 @@ func TestAMoveRefusesItsOwnFolderOnTheSameConnection(t *testing.T) {
 	}
 }
 
-func TestAMoveRefusesATargetThatIsTheSameFolderThroughAnotherConnection(t *testing.T) {
-	h := newTransferHarness(t)
-	_ = h.store.Connections.Create(context.Background(), &models.Connection{ID: "m-alias", Name: "m-alias", Protocol: "memfs", OwnerID: "op", Transport: "direct"})
+// alias makes conn another connection to m-a's storage.
+func alias(t *testing.T, h *harness, conn string) *memDisk {
+	t.Helper()
+	_ = h.store.Connections.Create(context.Background(), &models.Connection{ID: conn, Name: conn, Protocol: "memfs", OwnerID: "op", Transport: "direct"})
 	a := diskFor("m-a")
 	disksMu.Lock()
-	disks["m-alias"] = a
+	disks[conn] = a
 	disksMu.Unlock()
-	a.put("/share/a.txt", []byte("only copy"))
+	return a
+}
 
-	resp := h.do(t, http.MethodPost, "/api/transfers", "op", strings.NewReader(transferBodyTo("move", "overwrite", "m-a", "m-alias", "/share", "/share/a.txt")))
-	if resp.Status != http.StatusBadRequest || !strings.Contains(string(resp.Body), "same folder") {
-		t.Fatalf("aliased move: %d %s", resp.Status, resp.Body)
+func noPartFiles(t *testing.T, d *memDisk) {
+	t.Helper()
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for p := range d.files {
+		if strings.HasSuffix(p, ".part") {
+			t.Fatalf("a temporary copy was left: %s", p)
+		}
 	}
-	if got, _ := a.get("/share/a.txt"); string(got) != "only copy" {
-		t.Fatalf("a.txt = %q", got)
+}
+
+func TestReplacingOnTheSameStorageThroughAnotherConnectionLosesNothing(t *testing.T) {
+	for _, c := range []struct {
+		name, mode string
+		hideDot    bool
+	}{
+		{"move, same listing", "move", false},
+		{"move, the target hides dotfiles", "move", true},
+		{"copy, same listing", "copy", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h := newTransferHarness(t)
+			a := alias(t, h, "m-alias")
+			a.put("/share/a.txt", []byte("only copy"))
+			a.put("/share/.profile", []byte("p"))
+			a.hideDotFor = map[string]bool{"m-alias": c.hideDot}
+
+			st := runTransfer(t, h, "op", transferBodyTo(c.mode, "overwrite", "m-a", "m-alias", "/share", "/share/a.txt"))
+			if st.Outcome != "failed" || !strings.Contains(st.Error, "same storage") {
+				t.Fatalf("status %+v", st)
+			}
+			if got, _ := a.get("/share/a.txt"); string(got) != "only copy" {
+				t.Fatalf("a.txt = %q", got)
+			}
+			noPartFiles(t, a)
+		})
+	}
+}
+
+func TestAMoveThatReplacesIntoAnotherFolderWithTheSameNamesGoesAhead(t *testing.T) {
+	h := newTransferHarness(t)
+	diskFor("m-a").put("/share/a.txt", []byte("new"))
+	diskFor("m-b").put("/in/a.txt", []byte("old"))
+
+	st := runTransfer(t, h, "op", transferBody("move", "overwrite", "/in", "/share/a.txt"))
+	if st.Outcome != "complete" {
+		t.Fatalf("status %+v", st)
+	}
+	if got, _ := diskFor("m-b").get("/in/a.txt"); string(got) != "new" {
+		t.Fatalf("replaced: %q", got)
+	}
+}
+
+func TestAnUploadThatDoesNotReadTheWholeFileIsNeverACopy(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		quirk   func(src, dst *memDisk)
+		item    string
+		source  string
+		wantErr string
+	}{
+		{"stops early", func(_, dst *memDisk) { dst.uploadReads = 3 }, "/a.txt", "/a.txt", "read 3 bytes of a.txt"},
+		{"stops early, no size anywhere", func(src, dst *memDisk) { src.unsized, dst.uploadReads = true, 3 }, "/a.txt", "/a.txt", "read 3 bytes of a.txt"},
+		{"stops early inside a folder", func(_, dst *memDisk) { dst.uploadReads = 3 }, "/d/", "/d/a.txt", "read 3 bytes of a.txt"},
+		{"never opens it", func(_, dst *memDisk) { dst.uploadIgnores = true }, "/a.txt", "/a.txt", "answered without reading the file"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h := newTransferHarness(t)
+			a, b := diskFor("m-a"), diskFor("m-b")
+			a.put("/a.txt", []byte("0123456789"))
+			a.put("/d/a.txt", []byte("0123456789"))
+			c.quirk(a, b)
+
+			st := runTransfer(t, h, "op", transferBody("move", "fail", "/", c.item))
+			if st.Outcome != "failed" || !strings.Contains(st.Error, c.wantErr) || st.Files != 0 {
+				t.Fatalf("status %+v", st)
+			}
+			if got, _ := a.get(c.source); string(got) != "0123456789" {
+				t.Fatalf("the source: %q", got)
+			}
+		})
+	}
+}
+
+func TestAMoveOfAFileWithNoSizeIsConfirmedByTheTarget(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		quirk    func(dst *memDisk)
+		outcome  string
+		wantErr  string
+		srcStays bool
+	}{
+		{"the target lists the size that was sent", func(*memDisk) {}, "complete", "", false},
+		{"the target holds fewer bytes", func(dst *memDisk) { dst.storesShort = 1 }, "failed", "holds 9 bytes, but 10 were sent", true},
+		{"the target lists no size", func(dst *memDisk) { dst.unsized = true }, "failed", "Moved what it could, but kept /a.txt", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h := newTransferHarness(t)
+			a, b := diskFor("m-a"), diskFor("m-b")
+			a.put("/a.txt", []byte("0123456789"))
+			a.unsized = true
+			c.quirk(b)
+
+			st := runTransfer(t, h, "op", transferBody("move", "fail", "/", "/a.txt"))
+			if st.Outcome != c.outcome || !strings.Contains(st.Error, c.wantErr) {
+				t.Fatalf("status %+v", st)
+			}
+			if _, ok := a.get("/a.txt"); ok != c.srcStays {
+				t.Fatalf("source present = %v", ok)
+			}
+		})
+	}
+}
+
+func TestAJobOnAnInstanceThatIsGoneEndsAtOnce(t *testing.T) {
+	h := newTransferHarness(t)
+	gone := livelease.NewInstanceRef("gone", "http://127.0.0.1:1")
+	leases := livelease.NewStoreLeaseRegistry(h.store.LiveStateLeases)
+	if _, err := leases.Claim(context.Background(), "transfer:job-gone", gone, livelease.ClaimOptions{TTL: time.Minute}); err != nil {
+		t.Fatal(err)
+	}
+	var st transferState
+	resp := h.do(t, http.MethodGet, "/api/transfers/job-gone", "op", nil)
+	_ = json.Unmarshal(resp.Body, &st)
+	if resp.Status != http.StatusOK || !st.Done || st.Outcome != "failed" || !strings.Contains(st.Error, "stopped") {
+		t.Fatalf("status %d %s", resp.Status, resp.Body)
+	}
+	if got := h.do(t, http.MethodDelete, "/api/transfers/job-gone", "op", nil); got.Status != http.StatusNotFound {
+		t.Fatalf("cancel: %d", got.Status)
 	}
 }
 

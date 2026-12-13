@@ -20,7 +20,7 @@ import (
 // lease slots shared by all instances.
 const (
 	transferSlotTTL = 30 * time.Second
-	transferJobTTL  = 2 * time.Minute
+	transferJobTTL  = 30 * time.Second
 )
 
 var errTooManyTransfers = fmt.Errorf("you already have %d transfers running; wait for one to finish or cancel it", maxTransfersPerUser)
@@ -82,12 +82,20 @@ func (s *Server) proxyTransferToJob(w http.ResponseWriter, r *http.Request, id s
 	}
 	target, err := s.resolveLeaseProxyTarget(r.Context(), ref)
 	if err != nil {
-		writeError(w, s.deps.Logger, err)
+		// The instance running the job is gone, and the job with it: say so
+		// at once rather than until its lease runs out.
+		if r.Method != http.MethodGet {
+			writeError(w, s.deps.Logger, plugin.ErrNotFound)
+			return true
+		}
+		writeJSON(w, http.StatusOK, transferStatus{ID: id, Done: true, Outcome: transferFailed, Error: transferLostMessage})
 		return true
 	}
 	s.proxyToLeaseHolder(w, r, target)
 	return true
 }
+
+const transferLostMessage = "The gateway instance running this transfer stopped. Files it finished are in place; the file it was copying was not moved. Start the transfer again to finish it."
 
 // transferSlot is one of a user's transfer slots, claimed for one job.
 type transferSlot struct {
