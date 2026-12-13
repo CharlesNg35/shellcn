@@ -65,6 +65,27 @@ describe("useLogView", () => {
     expect(s.view.visible.value.map((l) => l.text)).toEqual(["a1", "a2"]);
   });
 
+  it("rebuilds a filtered view when the buffer re-issues its tail", async () => {
+    const s = setup(["a1", "b1", "a2"]);
+    s.filter("a");
+    await nextTick();
+    const [a1, b1, a2] = s.lines.value;
+    let seq = 100;
+    const reissue = (line: LogLine) => ({ ...line, id: seq++ });
+    s.lines.value = [
+      reissue(a1),
+      reissue(parseLogLine(0, "a0 late")),
+      reissue(b1),
+      reissue(a2),
+    ];
+    await nextTick();
+    expect(s.view.visible.value.map((l) => l.text)).toEqual([
+      "a1",
+      "a0 late",
+      "a2",
+    ]);
+  });
+
   it("drops filtered lines that rolled out of the buffer", async () => {
     const s = setup(["a1", "b1", "a2"]);
     s.filter("a");
