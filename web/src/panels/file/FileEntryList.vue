@@ -65,7 +65,7 @@ const emit = defineEmits<{
   delete: [entry: FileEntry];
   sort: [key: FileSortKey];
   "toggle-all": [];
-  context: [event: MouseEvent, entry: FileEntry];
+  context: [event: Event, entry: FileEntry];
 }>();
 
 // Permission and owner columns appear only when the backend reports them.
@@ -152,6 +152,11 @@ async function focusRow(index: number): Promise<void> {
 }
 
 function onKeydown(event: KeyboardEvent, index: number): void {
+  if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+    event.preventDefault();
+    emit("context", event, props.entries[index]);
+    return;
+  }
   const action = keyboard.handle(event, index);
   if (!action) return;
   event.preventDefault();

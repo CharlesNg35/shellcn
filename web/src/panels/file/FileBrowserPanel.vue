@@ -8,7 +8,6 @@ import {
   useFileDialog,
   useLocalStorage,
 } from "@vueuse/core";
-import ContextMenu from "primevue/contextmenu";
 import Dialog from "primevue/dialog";
 import type { FileUploadUploaderEvent } from "primevue/fileupload";
 import Select from "primevue/select";
@@ -47,6 +46,7 @@ import {
   type FileListPage,
 } from "./composables/useDirectoryListing";
 import { useFileContextMenu } from "./composables/useFileContextMenu";
+import ResourceContextMenu from "../shared/ResourceContextMenu.vue";
 import { useFileFeedback } from "./composables/useFileFeedback";
 import {
   useFileMutations,
@@ -370,28 +370,33 @@ async function revealSearchHit(entry: FileEntry): Promise<void> {
 }
 
 const { copy: copyText } = useClipboard({ legacy: true });
-const contextMenu = ref<InstanceType<typeof ContextMenu> | null>(null);
-const fileMenu = useFileContextMenu(() => ({
-  open: (entry) => void openEntry(entry),
-  download: routes.download.value
-    ? (entry) => transfers.download(entry)
-    : undefined,
-  rename: routes.canRename.value
-    ? (entry) => void renameFromList(entry)
-    : undefined,
-  remove: routes.canBulkDelete.value
-    ? (entry) => void deleteFromList(entry)
-    : undefined,
-  copyPath: (entry) =>
-    void copyText(entry.path).then(
-      () => feedback.notifySuccess("Path copied."),
-      (e) => feedback.notifyError(e),
-    ),
-}));
+const contextMenu = ref<InstanceType<typeof ResourceContextMenu> | null>(null);
+const fileMenu = useFileContextMenu(
+  () => props.connectionId,
+  () => ({
+    open: (entry) => void openEntry(entry),
+    download: routes.download.value
+      ? (entry) => transfers.download(entry)
+      : undefined,
+    rename: routes.canRename.value
+      ? (entry) => void renameFromList(entry)
+      : undefined,
+    remove: routes.canBulkDelete.value
+      ? (entry) => void deleteFromList(entry)
+      : undefined,
+    copyPath: (entry) =>
+      void copyText(entry.path).then(
+        () => feedback.notifySuccess("Path copied."),
+        (e) => feedback.notifyError(e),
+      ),
+  }),
+);
 
-function onEntryContext(event: MouseEvent, entry: FileEntry): void {
+function onEntryContext(event: Event, entry: FileEntry): void {
   fileMenu.build(entry);
-  contextMenu.value?.show(event);
+  if (event instanceof KeyboardEvent)
+    contextMenu.value?.openAt(event.currentTarget as HTMLElement);
+  else contextMenu.value?.showAt(event);
 }
 
 async function createFolder(name: string): Promise<void> {
@@ -769,15 +774,12 @@ watch(
 
     <FileTransferTray :connection-id="props.connectionId" />
 
-    <ContextMenu ref="contextMenu" :model="fileMenu.items.value">
-      <template #itemicon="{ item }">
-        <AppIcon
-          v-if="typeof item.icon === 'string'"
-          :icon="{ type: 'lucide', value: item.icon }"
-          :size="14"
-        />
-      </template>
-    </ContextMenu>
+    <ResourceContextMenu
+      ref="contextMenu"
+      :connection-id="props.connectionId"
+      :menu="fileMenu.menu"
+      :model="fileMenu.items.value"
+    />
 
     <Dialog
       v-model:visible="previewOpen"

@@ -1,6 +1,7 @@
 import { ref } from "vue";
 import type { MenuItem } from "primevue/menuitem";
 import type { FileEntry } from "@/types/projection";
+import { useResourceContextMenu } from "../../shared/useResourceContextMenu";
 
 export interface FileMenuHandlers {
   open: (entry: FileEntry) => void;
@@ -10,64 +11,73 @@ export interface FileMenuHandlers {
   copyPath: (entry: FileEntry) => void;
 }
 
-// Groups of related commands; a shared resource context menu can take these
-// sections as they are, and this panel joins them with separators.
+function icon(value: string) {
+  return { type: "lucide" as const, value };
+}
+
 export function fileMenuSections(
   entry: FileEntry,
   h: FileMenuHandlers,
 ): MenuItem[][] {
   const primary: MenuItem[] = [
     {
+      key: "open",
       label: entry.isDir ? "Open" : "Preview",
-      icon: entry.isDir ? "folder-open" : "eye",
+      appIcon: icon(entry.isDir ? "folder-open" : "eye"),
       command: () => h.open(entry),
     },
   ];
   if (!entry.isDir && h.download)
     primary.push({
+      key: "download",
       label: "Download",
-      icon: "download",
+      appIcon: icon("download"),
       command: () => h.download!(entry),
     });
   const edit: MenuItem[] = [];
   if (h.rename)
     edit.push({
+      key: "rename",
       label: "Rename",
-      icon: "pencil",
+      appIcon: icon("pencil"),
+      shortcut: "F2",
       command: () => h.rename!(entry),
     });
   edit.push({
+    key: "copy-path",
     label: "Copy path",
-    icon: "clipboard-copy",
+    appIcon: icon("clipboard-copy"),
     command: () => h.copyPath(entry),
   });
   const danger: MenuItem[] = h.remove
     ? [
         {
+          key: "delete",
           label: "Delete",
-          icon: "trash-2",
+          appIcon: icon("trash-2"),
           class: "text-red-600 dark:text-red-400",
+          shortcut: "Del",
           command: () => h.remove!(entry),
         },
       ]
     : [];
-  return [primary, edit, danger].filter((s) => s.length);
+  return [primary, edit, danger];
 }
 
-export function joinSections(sections: MenuItem[][]): MenuItem[] {
-  return sections.flatMap((s, i) =>
-    i === 0 ? s : [{ separator: true } as MenuItem, ...s],
-  );
-}
-
-export function useFileContextMenu(handlers: () => FileMenuHandlers) {
+// File entries carry no manifest actions, so the shared menu renders only the
+// panel's own sections; it still owns layout, keyboard anchoring and styling.
+export function useFileContextMenu(
+  connectionId: () => string,
+  handlers: () => FileMenuHandlers,
+) {
+  const menu = useResourceContextMenu({ connectionId, actions: () => [] });
   const items = ref<MenuItem[]>([]);
   const target = ref<FileEntry | null>(null);
 
   function build(entry: FileEntry): void {
     target.value = entry;
-    items.value = joinSections(fileMenuSections(entry, handlers()));
+    items.value = menu.model([], fileMenuSections(entry, handlers()));
   }
 
-  return { items, target, build };
+  return { menu, items, target, build };
 }

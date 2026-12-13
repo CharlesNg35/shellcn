@@ -216,4 +216,22 @@ describe("FileBrowserPanel browsing", () => {
     await flushPromises();
     expect(aborted).toBe(true);
   });
+
+  it("opens the shared row menu by right-click and from the keyboard", async () => {
+    const w = mountPanel();
+    await flushPromises();
+    const row = w.get('button[aria-label="Select file2.txt"]');
+    await row.trigger("contextmenu");
+    await flushPromises();
+    const menu = () =>
+      document.querySelector('[data-test="grid-context-menu"]');
+    expect(menu()?.textContent).toContain("Preview");
+    expect(menu()?.textContent).toContain("Download");
+    expect(menu()?.textContent).toContain("Copy path");
+
+    await row.trigger("keydown", { key: "F10", shiftKey: true });
+    await flushPromises();
+    const popup = document.querySelector('[data-test="grid-row-menu"]');
+    expect(popup?.textContent).toContain("Copy path");
+  });
 });
