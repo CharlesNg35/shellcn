@@ -246,6 +246,8 @@ type AIMessageStore interface {
 	// Range returns messages [offset, offset+limit) ordered oldest→newest.
 	Range(ctx context.Context, conversationID string, offset, limit int) ([]models.AIMessage, error)
 	Count(ctx context.Context, conversationID string) (int, error)
+	// LastWithRole returns the newest message with role, or ErrNotFound.
+	LastWithRole(ctx context.Context, conversationID, role string) (models.AIMessage, error)
 	// DeleteFrom removes the messages whose Seq is at least seq.
 	DeleteFrom(ctx context.Context, conversationID string, seq int) error
 	DeleteByConversation(ctx context.Context, conversationID string) error

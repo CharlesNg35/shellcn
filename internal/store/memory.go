@@ -255,6 +255,16 @@ func (s *memAIMessageStore) Count(_ context.Context, conversationID string) (int
 	return len(s.m[conversationID]), nil
 }
 
+func (s *memAIMessageStore) LastWithRole(ctx context.Context, conversationID, role string) (models.AIMessage, error) {
+	all, _ := s.List(ctx, conversationID)
+	for i := len(all) - 1; i >= 0; i-- {
+		if all[i].Role == role {
+			return all[i], nil
+		}
+	}
+	return models.AIMessage{}, ErrNotFound
+}
+
 func (s *memAIMessageStore) DeleteFrom(_ context.Context, conversationID string, seq int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

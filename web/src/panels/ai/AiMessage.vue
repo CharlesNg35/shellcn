@@ -12,6 +12,9 @@ const props = defineProps<{
   message: AiMessage;
   streaming: boolean;
   canRetry?: boolean;
+  // latest keeps the answer's actions in view; older answers reveal them on
+  // hover or focus.
+  latest?: boolean;
 }>();
 const emit = defineEmits<{ retry: [] }>();
 const isUser = () => props.message.role === "user";
@@ -123,7 +126,13 @@ async function copy(): Promise<void> {
         </Message>
         <div
           v-if="message.content && !streaming"
-          class="mt-1 -mb-1 -ml-1.5 flex items-center transition-opacity group-focus-within:opacity-100 motion-reduce:transition-none [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100"
+          class="mt-1 -mb-1 -ml-1.5 flex items-center transition-opacity group-focus-within:opacity-100 motion-reduce:transition-none"
+          :class="
+            latest
+              ? ''
+              : '[@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100'
+          "
+          data-test="message-actions"
         >
           <Button
             v-if="canRegenerate"

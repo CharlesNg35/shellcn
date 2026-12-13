@@ -912,6 +912,13 @@ func testAIMessagesDeleteFrom(t *testing.T, s *store.Store) {
 	if n, _ := s.AIMessages.Count(ctx, "cv2"); n != 1 {
 		t.Fatalf("DeleteFrom touched another conversation: %d", n)
 	}
+	last, err := s.AIMessages.LastWithRole(ctx, "cv", "user")
+	if err != nil || last.ID != "m2" {
+		t.Fatalf("LastWithRole(user) = %q, %v; want m2", last.ID, err)
+	}
+	if _, err := s.AIMessages.LastWithRole(ctx, "cv", "tool"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("LastWithRole(tool) err = %v, want ErrNotFound", err)
+	}
 	m := &models.AIMessage{ID: "m4", ConversationID: "cv", Seq: -1, Role: "assistant"}
 	if err := s.AIMessages.Append(ctx, m); err != nil || m.Seq != 3 {
 		t.Fatalf("next append seq = %d, %v; want 3", m.Seq, err)

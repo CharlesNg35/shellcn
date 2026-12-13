@@ -389,3 +389,17 @@ func TestRewindToLastUserWithoutPromptFails(t *testing.T) {
 		t.Fatalf("err = %v, want ErrNothingToRegenerate", err)
 	}
 }
+
+func TestRewindToLastUserFindsAPromptBeyondTheLoadedWindow(t *testing.T) {
+	m := newStore()
+	ctx := context.Background()
+	c, _ := m.Create(ctx, "u1", "c1", "", "m")
+	_ = m.AppendUser(ctx, c.ID, "long task")
+	for i := range 60 { // beyond the 40 messages a turn loads
+		_ = m.AppendAssistant(ctx, c.ID, "step "+itoa(i), "", []models.AIToolCallRecord{{ID: "t" + itoa(i), Name: "list"}}, false)
+	}
+	prompt, err := m.RewindToLastUser(ctx, c.ID)
+	if err != nil || prompt != "long task" {
+		t.Fatalf("RewindToLastUser = %q, %v; want the prompt before the long tool chain", prompt, err)
+	}
+}

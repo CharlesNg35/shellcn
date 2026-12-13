@@ -77,6 +77,16 @@ describe("AiMessage", () => {
     }
   });
 
+  it("keeps the latest answer's actions in view and hides older ones until hover", () => {
+    const actions = (latest: boolean) =>
+      withButtons({ message: message("x"), streaming: false, latest })
+        .find('[data-test="message-actions"]')
+        .classes()
+        .join(" ");
+    expect(actions(true)).not.toContain("opacity-0");
+    expect(actions(false)).toContain("opacity-0");
+  });
+
   it("marks a stopped answer and offers retry", async () => {
     const wrapper = mount(AiMessage, {
       props: {

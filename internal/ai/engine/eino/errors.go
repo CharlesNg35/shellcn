@@ -49,7 +49,7 @@ func describeProviderError(err error) string {
 	if errors.As(err, &opErr) || errors.As(err, &dnsErr) {
 		return "Could not reach the provider. Check its base URL and the network."
 	}
-	return "The provider failed to answer: " + clip(err.Error())
+	return "The provider failed to answer. Try again, or check the provider settings."
 }
 
 func describeStatus(status int, upstream string) string {
@@ -78,23 +78,23 @@ func describeStatus(status int, upstream string) string {
 func providerStatus(err error) (int, string) {
 	var oa *openai.APIError
 	if errors.As(err, &oa) && oa.HTTPStatusCode > 0 {
-		return oa.HTTPStatusCode, clip(oa.Message)
+		return oa.HTTPStatusCode, sanitize(oa.Message)
 	}
 	var or *goopenai.RequestError
 	if errors.As(err, &or) && or.HTTPStatusCode > 0 {
-		return or.HTTPStatusCode, clip(bodyMessage(string(or.Body)))
+		return or.HTTPStatusCode, sanitize(bodyMessage(string(or.Body)))
 	}
 	var an *anthropic.Error
 	if errors.As(err, &an) && an.StatusCode > 0 {
-		return an.StatusCode, clip(bodyMessage(an.RawJSON()))
+		return an.StatusCode, sanitize(bodyMessage(an.RawJSON()))
 	}
 	var ge genai.APIError
 	if errors.As(err, &ge) && ge.Code > 0 {
-		return ge.Code, clip(bodyMessage(ge.Message))
+		return ge.Code, sanitize(ge.Message)
 	}
 	var gp *genai.APIError
 	if errors.As(err, &gp) && gp.Code > 0 {
-		return gp.Code, clip(bodyMessage(gp.Message))
+		return gp.Code, sanitize(gp.Message)
 	}
 	if m := statusInText.FindStringSubmatch(err.Error()); m != nil {
 		status, _ := strconv.Atoi(m[1])
@@ -103,12 +103,12 @@ func providerStatus(err error) (int, string) {
 	return 0, ""
 }
 
-// bodyMessage extracts error.message from a JSON error body, or returns a
-// plain-text body as is.
+// bodyMessage extracts error.message from a JSON error body. Any other body
+// (a proxy's HTML or plain-text page) is dropped: it can name internal hosts.
 func bodyMessage(body string) string {
 	body = strings.TrimSpace(body)
 	if !strings.HasPrefix(body, "{") {
-		return body
+		return ""
 	}
 	var parsed struct {
 		Error struct {
@@ -123,6 +123,22 @@ func bodyMessage(body string) string {
 		return parsed.Error.Message
 	}
 	return parsed.Message
+}
+
+var (
+	urlInText  = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://\S+`)
+	hostInText = regexp.MustCompile(`\b(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?\b`)
+	markup     = regexp.MustCompile(`<[^>]*>`)
+)
+
+// sanitize keeps a provider's own short error message, unless it carries a
+// URL, an address or markup: those belong in the server log only, and a
+// message with them cut out no longer reads.
+func sanitize(s string) string {
+	if markup.MatchString(s) || urlInText.MatchString(s) || hostInText.MatchString(s) {
+		return ""
+	}
+	return clip(s)
 }
 
 func clip(s string) string {

@@ -865,6 +865,16 @@ func (s *gormAIMessageStore) Count(ctx context.Context, conversationID string) (
 	return int(n), nil
 }
 
+func (s *gormAIMessageStore) LastWithRole(ctx context.Context, conversationID, role string) (models.AIMessage, error) {
+	var m models.AIMessage
+	err := s.db.WithContext(ctx).Where("conversation_id = ? AND role = ?", conversationID, role).
+		Order("seq DESC, created_at DESC").Limit(1).Take(&m).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return models.AIMessage{}, ErrNotFound
+	}
+	return m, err
+}
+
 func (s *gormAIMessageStore) DeleteFrom(ctx context.Context, conversationID string, seq int) error {
 	unlock := lockAIMessageSeq(conversationID)
 	defer unlock()

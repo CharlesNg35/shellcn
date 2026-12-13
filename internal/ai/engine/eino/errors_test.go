@@ -2,6 +2,7 @@ package eino
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -29,8 +30,13 @@ func firstError(ctx context.Context, t *testing.T, p *Provider) engine.StreamEve
 
 func failingProvider(t *testing.T, status int, body string) *Provider {
 	t.Helper()
+	return failingProviderOf(t, status, "application/json", body)
+}
+
+func failingProviderOf(t *testing.T, status int, contentType, body string) *Provider {
+	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Content-Type", contentType)
 		w.WriteHeader(status)
 		_, _ = w.Write([]byte(body))
 	}))
@@ -126,5 +132,38 @@ func TestDescribeStatusKeepsUpstreamMessageShort(t *testing.T) {
 	got := describeStatus(503, clip(strings.Repeat("overloaded ", 100)))
 	if len([]rune(got)) > upstreamMessageLimit+60 {
 		t.Fatalf("message not clipped: %d runes", len([]rune(got)))
+	}
+}
+
+// A proxy's own error page can name internal hosts; only a provider's JSON
+// error message reaches the user, and even that without URLs or addresses.
+func TestNonJSONProviderBodiesNeverReachTheUser(t *testing.T) {
+	cases := []struct {
+		name, contentType, body, want string
+		status                        int
+	}{
+		{"html 502", "text/html", "<html><body>Bad gateway from nginx at http://10.0.0.5/v1</body></html>", "The provider is unavailable. Try again later.", http.StatusBadGateway},
+		{"plain-text 500", "text/plain", "upstream connect error to 10.0.0.5:8080 reset", "The provider is unavailable. Try again later.", http.StatusInternalServerError},
+		{"json with a url", "application/json", `{"error":{"message":"model busy, see https://internal.example/status or 10.0.0.5:443"}}`, "The provider is unavailable. Try again later.", http.StatusServiceUnavailable},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ev := firstError(context.Background(), t, failingProviderOf(t, tc.status, tc.contentType, tc.body))
+			if ev.Err != tc.want {
+				t.Fatalf("Err = %q, want %q", ev.Err, tc.want)
+			}
+			for _, leak := range []string{"10.0.0.5", "http", "<html", "nginx", "internal.example"} {
+				if strings.Contains(ev.Err, leak) {
+					t.Fatalf("Err %q leaks %q", ev.Err, leak)
+				}
+			}
+		})
+	}
+}
+
+func TestAnUnclassifiedFailureIsAFixedSentence(t *testing.T) {
+	got := describeProviderError(errors.New("dial http://10.0.0.5/v1: something odd"))
+	if got != "The provider failed to answer. Try again, or check the provider settings." {
+		t.Fatalf("got %q", got)
 	}
 }
