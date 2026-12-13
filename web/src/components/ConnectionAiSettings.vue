@@ -72,7 +72,7 @@ const aiModeChoices = [
           <span class="text-surface-700 dark:text-surface-200"
             >Allow destructive operations</span
           >
-          <span class="text-xs text-amber-600 dark:text-amber-400">
+          <span class="text-xs text-amber-700 dark:text-amber-400">
             Lets the assistant delete/drop/truncate. Confirmation depends on the
             approval policy below.
           </span>

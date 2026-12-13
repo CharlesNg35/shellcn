@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { installOverlayEscape } from "./overlayEscape";
+import { claimEscape, installOverlayEscape } from "./overlayEscape";
 
 function escapeOn(target: Element): void {
   target.dispatchEvent(
@@ -126,6 +126,89 @@ describe("installOverlayEscape", () => {
     expect(dialogEscape).toHaveBeenCalledOnce();
   });
 
+  it("hands the dialog an Escape that a closed select swallowed", async () => {
+    vi.useFakeTimers();
+    const input = dialog.querySelector("input")!;
+    input.addEventListener("keydown", (e) => e.stopPropagation());
+
+    escapeOn(input);
+    expect(dialogEscape).not.toHaveBeenCalled();
+    await vi.runAllTimersAsync();
+
+    expect(dialogEscape).toHaveBeenCalledOnce();
+    expect(dialogEscape.mock.calls[0][0].code).toBe("Escape");
+    vi.useRealTimers();
+  });
+
+  it("keeps an Escape a closed combobox claimed for itself", async () => {
+    vi.useFakeTimers();
+    const input = dialog.querySelector("input")!;
+    input.addEventListener("keydown", (e) => claimEscape(e));
+
+    escapeOn(input);
+    await vi.runAllTimersAsync();
+
+    expect(dialogEscape).not.toHaveBeenCalled();
+    vi.useRealTimers();
+  });
+
+  it("hands a popover the Escape that a closed select inside it swallowed", async () => {
+    vi.useFakeTimers();
+    dialog.remove();
+    const popover = document.createElement("div");
+    popover.setAttribute("data-pc-name", "popover");
+    popover.innerHTML = '<input role="combobox" aria-expanded="false">';
+    document.body.appendChild(popover);
+    const input = popover.querySelector("input")!;
+    input.addEventListener("keydown", (e) => e.stopPropagation());
+
+    escapeOn(input);
+    await vi.runAllTimersAsync();
+
+    expect(dialogEscape).toHaveBeenCalledOnce();
+    vi.useRealTimers();
+  });
+
+  it("closes the dialog only once when a closed select lets Escape through", async () => {
+    vi.useFakeTimers();
+    escapeOn(dialog.querySelector("input")!);
+    await vi.runAllTimersAsync();
+    expect(dialogEscape).toHaveBeenCalledOnce();
+    vi.useRealTimers();
+  });
+
+  it("lets a button that opens a dialog pass Escape on", () => {
+    const bell = document.createElement("button");
+    bell.setAttribute("aria-haspopup", "dialog");
+    bell.setAttribute("aria-expanded", "true");
+    bell.setAttribute("aria-controls", "drawer");
+    document.getElementById("app")!.appendChild(bell);
+    const drawer = document.createElement("div");
+    drawer.id = "drawer";
+    document.body.appendChild(drawer);
+
+    escapeOn(bell);
+
+    expect(dialogEscape).toHaveBeenCalledOnce();
+  });
+
+  it("still keeps Escape for a date picker, a combobox whose popup is a dialog", () => {
+    const input = dialog.querySelector("input")!;
+    input.setAttribute("aria-haspopup", "dialog");
+    openList(input);
+    escapeOn(input);
+    expect(dialogEscape).not.toHaveBeenCalled();
+  });
+
+  it("passes Escape on from a closed select whose list is still fading out", () => {
+    const input = dialog.querySelector("input")!;
+    input.setAttribute("aria-haspopup", "listbox");
+    openList(input);
+    input.setAttribute("aria-expanded", "false");
+    escapeOn(input);
+    expect(dialogEscape).toHaveBeenCalledOnce();
+  });
+
   it("closes the dialog from its own controls", () => {
     escapeOn(dialog.querySelector("button")!);
     expect(dialogEscape).toHaveBeenCalledOnce();
@@ -148,6 +231,17 @@ describe("installOverlayEscape", () => {
     document.body.appendChild(overlay);
 
     escapeOn(overlay.querySelector("li")!);
+
+    expect(dialogEscape).toHaveBeenCalledOnce();
+  });
+
+  it("does not hold back Escape for a dialog that is mounted but hidden", () => {
+    dialog.style.display = "none";
+    const overlay = document.createElement("div");
+    overlay.innerHTML = '<div tabindex="-1">Filters</div>';
+    document.body.appendChild(overlay);
+
+    escapeOn(overlay.firstElementChild!);
 
     expect(dialogEscape).toHaveBeenCalledOnce();
   });

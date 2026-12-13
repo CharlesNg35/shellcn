@@ -75,6 +75,10 @@ onMounted(() => {
 
   setApiErrorHandler((err: ApiError) => {
     if (err.status === 401 && err.authRequired) {
+      // Only a session that expired sends the user to sign in. Signed out,
+      // the router guard decides: an invitation link is public, and during
+      // the first navigation currentRoute is still "/", not the link.
+      if (!auth.isAuthenticated) return;
       if (router.currentRoute.value.name !== "login") {
         auth.clear();
         clearStoredScope();

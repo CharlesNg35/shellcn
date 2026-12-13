@@ -284,4 +284,21 @@ describe("App shell", () => {
       localStorage.getItem(userStorageKey("u", "files.bookmarks")),
     ).toBeNull();
   });
+
+  it("leaves a signed-out visitor where the router put them on a 401", async () => {
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const auth = useAuthStore();
+    auth.ready = true;
+
+    const router = testRouter();
+    router.push("/credentials");
+    await router.isReady();
+    mount(App, { global: { plugins: [pinia, router] } });
+    await flushPromises();
+
+    reportApiError(new ApiError(401, "unauthorized", true));
+    await flushPromises();
+    expect(router.currentRoute.value.name).toBe("credentials");
+  });
 });

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from "vue";
+import { computed, onUnmounted, ref, useId, watch } from "vue";
 import Dialog from "primevue/dialog";
 import Select from "primevue/select";
 import InputText from "primevue/inputtext";
@@ -10,6 +10,8 @@ import AppIcon from "./AppIcon.vue";
 import { dialogRoot, btnPrimary, btnGhost } from "../primevue/preset";
 import { Role, ROLE_OPTIONS, roleDescription } from "../constants/roles";
 import type { InviteResult } from "../types/projection";
+
+const roleLabelId = useId();
 
 const props = defineProps<{ visible: boolean }>();
 const emit = defineEmits<{
@@ -111,11 +113,13 @@ onUnmounted(clearCopiedTimer);
       </div>
       <div class="flex min-w-0 flex-col gap-1.5">
         <label
+          :id="roleLabelId"
           class="text-sm font-medium text-surface-700 dark:text-surface-200"
         >
           Role
         </label>
         <Select
+          :aria-labelledby="roleLabelId"
           :model-value="role"
           :options="ROLE_OPTIONS"
           option-label="label"
@@ -124,7 +128,9 @@ onUnmounted(clearCopiedTimer);
         />
         <p class="text-xs text-muted-color">{{ roleHint }}</p>
       </div>
-      <p v-if="error" class="text-xs text-red-500">{{ error }}</p>
+      <p v-if="error" class="text-xs text-red-700 dark:text-red-400">
+        {{ error }}
+      </p>
     </div>
 
     <div v-else class="flex min-w-0 flex-col gap-3">

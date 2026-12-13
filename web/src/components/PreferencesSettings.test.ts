@@ -5,6 +5,7 @@ import PreferencesSettings from "./PreferencesSettings.vue";
 import { usePreferencesStore } from "../stores/preferences";
 import { useTheme } from "../composables/useTheme";
 import { useTerminalPreferences } from "../panels/streaming/terminal/preferences";
+import { comboboxesNamedByValue } from "../test/accname";
 
 beforeEach(() => {
   setActivePinia(createPinia());
@@ -38,6 +39,13 @@ describe("PreferencesSettings", () => {
     expect(wrapper.get("[data-test='pref-date-sample']").text()).toMatch(
       /Example: \d{4}-\d{2}-\d{2}/,
     );
+    wrapper.unmount();
+  });
+
+  it("names the page size and time zone pickers by their labels", () => {
+    const wrapper = mount(PreferencesSettings, { attachTo: document.body });
+    expect(document.querySelectorAll('[role="combobox"]').length).toBe(2);
+    expect(comboboxesNamedByValue()).toEqual([]);
     wrapper.unmount();
   });
 

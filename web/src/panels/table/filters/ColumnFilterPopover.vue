@@ -79,10 +79,13 @@ defineExpose({ open });
         Filter {{ column.label }}
       </p>
       <div class="flex flex-col gap-1.5">
-        <label :for="opId" :class="fieldLabel">Condition</label>
+        <label :id="`${opId}-label`" :for="opId" :class="fieldLabel"
+          >Condition</label
+        >
         <Select
           v-model="op"
           :input-id="opId"
+          :aria-labelledby="`${opId}-label`"
           :options="options"
           option-label="label"
           option-value="value"
