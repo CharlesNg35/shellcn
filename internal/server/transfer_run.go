@@ -40,6 +40,9 @@ type transferRun struct {
 	// distinct records source folders already shown not to be the target
 	// folder seen through another connection.
 	distinct map[string]bool
+	// pending holds, per target folder, moved files waiting for the target's
+	// listing to confirm them.
+	pending map[string][]pendingMove
 	// landed caches, when resuming, the file sizes of each target folder.
 	landed map[string]map[string]int64
 	// seen holds the entry names walked, so a message naming one keeps its case.
@@ -180,11 +183,25 @@ func itemPaths(items []transferItem) []string {
 }
 
 func (t *transferRun) run(ctx context.Context) error {
+	var err error
 	for _, it := range t.req.Items {
 		e := listedEntry{Name: path.Base(it.Path), Path: it.Path, IsDir: it.IsDir, Size: it.Size}
-		if err := t.item(ctx, e, t.req.Folder, 0); err != nil {
-			return err
+		if err = t.item(ctx, e, t.req.Folder, 0); err != nil {
+			break
 		}
+	}
+	// Files copied before a failure still have their originals removed once
+	// the target confirms them, so a retry has less left to do.
+	for folder := range t.pending {
+		if ctx.Err() != nil {
+			break
+		}
+		if serr := t.settle(ctx, folder); err == nil {
+			err = serr
+		}
+	}
+	if err != nil {
+		return err
 	}
 	if len(t.kept) > 0 {
 		return fmt.Errorf("%w: moved what it could, but kept %s: a folder that still holds entries that were not moved (linked folders are never copied) or a file whose copy could not be confirmed whole stays where it was", plugin.ErrConflict, strings.Join(t.kept, ", "))
@@ -236,6 +253,9 @@ func (t *transferRun) folder(ctx context.Context, e listedEntry, folder string, 
 	if err := t.list(ctx, t.src, e.Path, func(child listedEntry) error {
 		return t.item(ctx, child, into, depth+1)
 	}); err != nil {
+		return err
+	}
+	if err := t.settle(ctx, into); err != nil {
 		return err
 	}
 	if !t.moving() {
@@ -291,6 +311,11 @@ func (t *transferRun) file(ctx context.Context, e listedEntry, folder string) er
 		return err
 	}
 	replacing := t.req.Conflict == conflictOverwrite
+	if replacing && !t.staged {
+		if err := t.probeSameStorage(ctx, e, folder); err != nil {
+			return err
+		}
+	}
 	name := e.Name
 	if replacing && t.staged {
 		name = e.Name + ".shellcn-" + uuid.NewString()[:8] + ".part"
@@ -306,8 +331,7 @@ func (t *transferRun) file(ctx context.Context, e listedEntry, folder string) er
 	if err := t.do(ctx, t.dst, cfg.RouteID, params, routeCall{files: files}); err != nil {
 		return err
 	}
-	confirmed, err := t.verify(ctx, e, folder, name, last)
-	if err != nil {
+	if err := t.verify(ctx, e, folder, name, last); err != nil {
 		if name != e.Name {
 			t.removeTarget(ctx, folder, name)
 		}
@@ -319,14 +343,58 @@ func (t *transferRun) file(ctx context.Context, e listedEntry, folder string) er
 		}
 	}
 	t.s.transfers.update(t.id, func(st *transferStatus) { st.Files++ })
-	if !t.moving() {
+	if t.moving() {
+		if t.pending == nil {
+			t.pending = map[string][]pendingMove{}
+		}
+		t.pending[folder] = append(t.pending[folder], pendingMove{entry: e, read: last.read, streamed: last.want != nil})
+	}
+	return nil
+}
+
+// pendingMove is a moved file whose copy streamed whole and waits for the
+// target to confirm it before its original goes.
+type pendingMove struct {
+	entry    listedEntry
+	read     int64
+	streamed bool
+}
+
+// settle removes the originals of the files moved into folder once the
+// target lists each copy at the size that was sent. One listing confirms the
+// whole folder, so an upload that read everything but stored less never
+// costs the original. A copy the listing does not show at all (renamed by
+// keep both, where the listed name may be the file it kept) counts when its
+// stream matched the source's size; otherwise the original stays.
+func (t *transferRun) settle(ctx context.Context, folder string) error {
+	moves := t.pending[folder]
+	delete(t.pending, folder)
+	if len(moves) == 0 {
 		return nil
 	}
-	if !confirmed {
-		t.kept = append(t.kept, e.Path)
+	sizes := map[string]*int64{}
+	if err := t.list(ctx, t.dst, folder, func(entry listedEntry) error {
+		if !entry.IsDir {
+			sizes[entry.Name] = entry.Size
+		}
 		return nil
+	}); err != nil {
+		return err
 	}
-	return t.removeSource(ctx, e)
+	for _, m := range moves {
+		size := sizes[m.entry.Name]
+		switch {
+		case size != nil && *size == m.read, m.streamed && t.req.Conflict == conflictKeepBoth:
+			if err := t.removeSource(ctx, m.entry); err != nil {
+				return err
+			}
+		case size != nil:
+			return fmt.Errorf("%w: %s on %s holds %d bytes, but %d were sent; the original was kept", plugin.ErrUnavailable, path.Join(folder, m.entry.Name), t.dst.conn.Name, *size, m.read)
+		default:
+			t.kept = append(t.kept, m.entry.Path)
+		}
+	}
+	return nil
 }
 
 // alreadyThere reports, when resuming, a file an earlier attempt already
@@ -363,27 +431,39 @@ func (t *transferRun) alreadyThere(ctx context.Context, e listedEntry, folder st
 
 // verify checks what the upload made of the file before anything relies on
 // it: the target read it to its end, at the size the source gave, and is not
-// the source folder itself. confirmed is false when no size could be checked
-// at all, so a move keeps the original.
-func (t *transferRun) verify(ctx context.Context, e listedEntry, folder, name string, r *transferReader) (confirmed bool, err error) {
+// the source folder itself.
+func (t *transferRun) verify(ctx context.Context, e listedEntry, folder, name string, r *transferReader) error {
 	if err := r.whole(t.dst.conn.Name); err != nil {
-		return false, err
+		return err
 	}
 	if name != e.Name {
-		if err := t.notTheSource(ctx, e, folder, name); err != nil {
-			return false, err
-		}
+		return t.notTheSource(ctx, e, folder, name)
 	}
-	if r.want != nil || !t.moving() {
-		return r.want != nil, nil
-	}
-	return t.landedWhole(ctx, folder, name, r.read)
+	return nil
 }
 
 func (t *transferRun) removeTarget(ctx context.Context, folder, name string) {
 	p := path.Join(folder, name)
 	body, _ := json.Marshal(map[string]string{"path": p})
 	_ = t.do(context.WithoutCancel(ctx), t.dst, t.dst.browser.Config.Routes.Delete, t.dst.with(t.dst.pathParam(), p), routeCall{body: body})
+}
+
+// probeSameStorage writes an empty probe file into folder and checks it is
+// not seen beside e's original, before a copy overwrites in place: on the
+// source's own storage, overwriting would truncate the file being read.
+func (t *transferRun) probeSameStorage(ctx context.Context, e listedEntry, folder string) error {
+	if t.distinct[path.Dir(e.Path)] {
+		return nil
+	}
+	cfg := t.dst.browser.Config.Upload
+	probe := "shellcn-probe-" + uuid.NewString()[:8] + ".part"
+	empty := func() (io.ReadCloser, error) { return io.NopCloser(strings.NewReader("")), nil }
+	files := map[string][]plugin.UploadedFile{cfg.FieldName: {plugin.NewStreamedUpload(cfg.FieldName, probe, 0, empty)}}
+	if err := t.do(ctx, t.dst, cfg.RouteID, t.dst.with(t.dst.pathParam(), folder), routeCall{files: files}); err != nil {
+		return err
+	}
+	defer t.removeTarget(ctx, folder, probe)
+	return t.notTheSource(ctx, e, folder, probe)
 }
 
 // notTheSource makes sure the target folder is not the source folder seen
@@ -410,24 +490,6 @@ func (t *transferRun) notTheSource(ctx context.Context, e listedEntry, folder, t
 	}
 	t.distinct[parent] = true
 	return nil
-}
-
-// landedWhole confirms a copy whose size the source never gave: the target
-// must list it at the size that was read.
-func (t *transferRun) landedWhole(ctx context.Context, folder, name string, read int64) (bool, error) {
-	var size *int64
-	if err := t.list(ctx, t.dst, folder, func(entry listedEntry) error {
-		if entry.Name == name && !entry.IsDir {
-			size = entry.Size
-		}
-		return nil
-	}); err != nil {
-		return false, err
-	}
-	if size != nil && *size != read {
-		return false, fmt.Errorf("%w: %s on %s holds %d bytes, but %d were sent", plugin.ErrUnavailable, path.Join(folder, name), t.dst.conn.Name, *size, read)
-	}
-	return size != nil, nil
 }
 
 // replaceWith renames the whole temporary copy over name, removing the old

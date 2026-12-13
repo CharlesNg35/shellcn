@@ -660,21 +660,60 @@ func TestAFailureARetryWouldMeetAgainIsFinal(t *testing.T) {
 	}
 }
 
-func TestAJobOnAnInstanceThatIsGoneEndsAtOnce(t *testing.T) {
+func TestAJobOnAnUnreachableInstanceIsReportedUntilItsLeaseLapses(t *testing.T) {
 	h := newTransferHarness(t)
 	gone := livelease.NewInstanceRef("gone", "http://127.0.0.1:1")
 	leases := livelease.NewStoreLeaseRegistry(h.store.LiveStateLeases)
-	if _, err := leases.Claim(context.Background(), "transfer:job-gone", gone, livelease.ClaimOptions{TTL: time.Minute}); err != nil {
+	if _, err := leases.Claim(context.Background(), "transfer:job-gone", gone, livelease.ClaimOptions{TTL: 300 * time.Millisecond}); err != nil {
 		t.Fatal(err)
 	}
-	var st transferState
-	resp := h.do(t, http.MethodGet, "/api/transfers/job-gone", "op", nil)
-	_ = json.Unmarshal(resp.Body, &st)
-	if resp.Status != http.StatusOK || !st.Done || st.Outcome != "failed" || !strings.Contains(st.Error, "stopped") {
-		t.Fatalf("status %d %s", resp.Status, resp.Body)
+	if got := h.do(t, http.MethodGet, "/api/transfers/job-gone", "op", nil); got.Status != http.StatusServiceUnavailable {
+		t.Fatalf("while the lease holds: %d %s", got.Status, got.Body)
 	}
-	if got := h.do(t, http.MethodDelete, "/api/transfers/job-gone", "op", nil); got.Status != http.StatusNotFound {
-		t.Fatalf("cancel: %d", got.Status)
+	time.Sleep(400 * time.Millisecond)
+	if got := h.do(t, http.MethodGet, "/api/transfers/job-gone", "op", nil); got.Status != http.StatusNotFound {
+		t.Fatalf("after the lease lapsed: %d %s", got.Status, got.Body)
+	}
+}
+
+func TestAMoveKeepsTheOriginalWhenTheTargetStoredLessThanItRead(t *testing.T) {
+	h := newTransferHarness(t)
+	a, b := diskFor("m-a"), diskFor("m-b")
+	a.put("/a.txt", []byte("0123456789"))
+	a.put("/d/f.txt", []byte("0123456789"))
+	b.storesShort = 1
+
+	for _, item := range []string{"/a.txt", "/d/"} {
+		st := runTransfer(t, h, "op", transferBody("move", "fail", "/in", item))
+		if st.Outcome != "failed" || !strings.Contains(st.Error, "holds 9 bytes, but 10 were sent") {
+			t.Fatalf("%s: %+v", item, st)
+		}
+	}
+	for _, p := range []string{"/a.txt", "/d/f.txt"} {
+		if got, _ := a.get(p); string(got) != "0123456789" {
+			t.Fatalf("%s: %q", p, got)
+		}
+	}
+}
+
+func TestAMoveThatKeepsBothRemovesTheOriginalOnceItsCopyLanded(t *testing.T) {
+	h := newTransferHarness(t)
+	a, b := diskFor("m-a"), diskFor("m-b")
+	a.put("/a.txt", []byte("new contents"))
+	b.put("/in/a.txt", []byte("old"))
+
+	st := runTransfer(t, h, "op", transferBody("move", "keep_both", "/in", "/a.txt"))
+	if st.Outcome != "complete" {
+		t.Fatalf("status %+v", st)
+	}
+	if _, ok := a.get("/a.txt"); ok {
+		t.Fatal("the original stayed")
+	}
+	if got, _ := b.get("/in/copy of a.txt"); string(got) != "new contents" {
+		t.Fatalf("the copy: %q", got)
+	}
+	if got, _ := b.get("/in/a.txt"); string(got) != "old" {
+		t.Fatalf("the kept file: %q", got)
 	}
 }
 
@@ -837,4 +876,82 @@ func TestTheTransferLimitHoldsAcrossInstances(t *testing.T) {
 	if resp.Status != http.StatusTooManyRequests {
 		t.Fatalf("over the limit elsewhere: %d %s", resp.Status, resp.Body)
 	}
+}
+
+// renamelessFS is memfs without a rename route, so a copy that replaces
+// cannot stage and overwrites in place.
+type renamelessFS struct{}
+
+func (renamelessFS) Manifest() plugin.Manifest {
+	m := memFSPlugin{}.Manifest()
+	m.Name, m.Title = "memfsnr", "MemFS without rename"
+	p := &m.Tabs[0]
+	p.Source.RouteID = "memfsnr.list"
+	cfg := p.Config.(plugin.FileBrowserConfig)
+	cfg.Routes = plugin.FileBrowserRoutes{Download: "memfsnr.download", Mkdir: "memfsnr.mkdir", Delete: "memfsnr.delete"}
+	cfg.Upload.RouteID = "memfsnr.upload"
+	p.Config = cfg
+	return m
+}
+
+func (renamelessFS) Routes() []plugin.Route {
+	var out []plugin.Route
+	for _, r := range (memFSPlugin{}).Routes() {
+		if r.ID == "memfs.rename" {
+			continue
+		}
+		r.ID = strings.Replace(r.ID, "memfs.", "memfsnr.", 1)
+		r.AuditEvent = r.ID
+		r.Permission = strings.Replace(r.Permission, "memfs.", "memfsnr.", 1)
+		out = append(out, r)
+	}
+	return out
+}
+
+func (renamelessFS) Connect(_ context.Context, cfg plugin.ConnectConfig) (plugin.Session, error) {
+	return memSess{disk: diskFor(cfg.ConnectionID), conn: cfg.ConnectionID}, nil
+}
+
+func TestACopyThatOverwritesInPlaceFirstMakesSureTheTargetIsNotTheSource(t *testing.T) {
+	h := newHarness(t, func(d *server.Deps) {
+		d.Plugins.MustRegister(memFSPlugin{})
+		d.Plugins.MustRegister(renamelessFS{})
+	})
+	ctx := context.Background()
+	for _, id := range []string{"m-a", "m-b", "nr-alias", "nr-other"} {
+		disksMu.Lock()
+		delete(disks, id)
+		disksMu.Unlock()
+	}
+	_ = h.store.Connections.Create(ctx, &models.Connection{ID: "m-a", Name: "m-a", Protocol: "memfs", OwnerID: "op", Transport: "direct"})
+	for _, id := range []string{"nr-alias", "nr-other"} {
+		_ = h.store.Connections.Create(ctx, &models.Connection{ID: id, Name: id, Protocol: "memfsnr", OwnerID: "op", Transport: "direct"})
+	}
+	a := diskFor("m-a")
+	disksMu.Lock()
+	disks["nr-alias"] = a
+	disksMu.Unlock()
+	a.put("/share/a.txt", []byte("only copy"))
+	diskFor("nr-other").put("/share/a.txt", []byte("old"))
+
+	body := func(dst string) string {
+		return strings.Replace(transferBodyTo("copy", "overwrite", "m-a", dst, "/share", "/share/a.txt"), `"listing":"memfs.list"}}`, `"listing":"memfsnr.list"}}`, 1)
+	}
+	st := runTransfer(t, h, "op", body("nr-alias"))
+	if st.Outcome != "failed" || !strings.Contains(st.Error, "same storage") {
+		t.Fatalf("same storage: %+v", st)
+	}
+	if got, _ := a.get("/share/a.txt"); string(got) != "only copy" {
+		t.Fatalf("a.txt = %q", got)
+	}
+	noPartFiles(t, a)
+
+	st = runTransfer(t, h, "op", body("nr-other"))
+	if st.Outcome != "complete" {
+		t.Fatalf("another storage: %+v", st)
+	}
+	if got, _ := diskFor("nr-other").get("/share/a.txt"); string(got) != "only copy" {
+		t.Fatalf("replaced: %q", got)
+	}
+	noPartFiles(t, diskFor("nr-other"))
 }

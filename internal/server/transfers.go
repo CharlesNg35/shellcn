@@ -170,28 +170,28 @@ func stagingRoutes(dst browserEnd) []string {
 	return []string{dst.browser.Config.Routes.Rename, dst.browser.Config.Routes.Delete}
 }
 
-// mayStage reports whether a copy that replaces files can go through a
-// temporary copy too: the target declares the routes and the user may call
-// them, and the source folders can be listed to rule out the target being the
-// source. Otherwise the target overwrites in place, as an upload would.
-func (s *Server) mayStage(ctx context.Context, user models.User, src, dst browserEnd) bool {
-	type check struct {
-		end   browserEnd
-		route string
-	}
-	checks := []check{{src, src.browser.Source.RouteID}}
-	for _, id := range stagingRoutes(dst) {
-		checks = append(checks, check{dst, id})
-	}
-	for _, c := range checks {
-		if c.route == "" {
+// mayCall reports whether the user may call every one of an end's routes.
+func (s *Server) mayCall(ctx context.Context, user models.User, end browserEnd, routes ...string) bool {
+	for _, id := range routes {
+		if id == "" {
 			return false
 		}
-		if _, err := s.resolveRoute(ctx, user, c.end.conn.ID, c.route, c.end.with(c.end.pathParam(), ".")); err != nil {
+		if _, err := s.resolveRoute(ctx, user, end.conn.ID, id, end.with(end.pathParam(), ".")); err != nil {
 			return false
 		}
 	}
 	return true
+}
+
+// replacePlan decides how a copy that replaces files writes them. With the
+// target's rename and delete it stages them like a move. Without rename it
+// overwrites in place, after a probe file shows the target is not the source
+// folder itself; that probe needs delete. Without that, replacing is refused.
+func (s *Server) replacePlan(ctx context.Context, user models.User, src, dst browserEnd) (staged bool, err error) {
+	if !s.mayCall(ctx, user, src, src.browser.Source.RouteID) || !s.mayCall(ctx, user, dst, dst.browser.Config.Routes.Delete) {
+		return false, fmt.Errorf("%w: replacing files on %s needs listing the source and deleting on the target, to make sure the target is not the source itself; skip the files that exist instead", plugin.ErrNotSupported, dst.conn.Name)
+	}
+	return s.mayCall(ctx, user, dst, dst.browser.Config.Routes.Rename), nil
 }
 
 // handleStartTransfer copies or moves files from one connection's file
@@ -254,7 +254,15 @@ func (s *Server) handleStartTransfer(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	run := &transferRun{s: s, user: user, src: src, dst: dst, req: req}
-	run.staged = req.Conflict == conflictOverwrite && (req.Mode == "move" || s.mayStage(ctx, user, src, dst))
+	if req.Conflict == conflictOverwrite {
+		run.staged = req.Mode == "move"
+		if !run.staged {
+			if run.staged, err = s.replacePlan(ctx, user, src, dst); err != nil {
+				writeError(w, s.deps.Logger, err)
+				return
+			}
+		}
+	}
 	if req.Conflict == conflictFail && !req.Resume {
 		taken, err := run.existingNames(ctx)
 		if err != nil {

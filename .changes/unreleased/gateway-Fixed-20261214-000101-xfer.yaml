@@ -1,0 +1,4 @@
+project: gateway
+kind: Fixed
+body: 'A move between connections removes originals only once the target lists each copy at the size that was sent, and a copy that overwrites on a target that cannot rename first checks the target is not the source itself.'
+time: 2026-12-13T23:53:44.000000000Z
