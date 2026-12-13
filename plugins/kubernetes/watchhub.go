@@ -123,23 +123,19 @@ func (f *feed) remove(id int) int {
 
 func (f *feed) stop() { f.cancel() }
 
-// broadcast drops the oldest event for a subscriber whose buffer is full rather
-// than blocking the shared upstream; the UI re-syncs on the next event or reconnect.
+// broadcast never blocks the shared upstream. A subscriber too slow to keep up
+// is cut off rather than silently losing events: a lost delete would leave a
+// row that no later event removes, while a closed stream makes the client
+// reconnect and relist.
 func (f *feed) broadcast(ev watch.Event) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	for _, ch := range f.subs {
+	for id, ch := range f.subs {
 		select {
 		case ch <- ev:
 		default:
-			select {
-			case <-ch:
-			default:
-			}
-			select {
-			case ch <- ev:
-			default:
-			}
+			delete(f.subs, id)
+			close(ch)
 		}
 	}
 }

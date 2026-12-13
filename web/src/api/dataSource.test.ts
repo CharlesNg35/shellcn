@@ -382,6 +382,39 @@ describe("dataSource resolver", () => {
     expect(sockets[1].closed).toBe(true);
   });
 
+  it("asks for a resync only when a socket reopens after a drop", async () => {
+    installFetch(() => ({ body: { ticket: "t1" } }));
+    const sockets: FakeSocket[] = [];
+    const onResync = vi.fn();
+    const stop = watch(
+      "conn",
+      { routeId: "docker.container.watch" },
+      {},
+      () => undefined,
+      {
+        socketFactory: (url) => {
+          const s = new FakeSocket(url);
+          sockets.push(s);
+          return s;
+        },
+        reconnectMs: 10,
+        onResync,
+      },
+    );
+
+    await waitFor(() => sockets.length === 1);
+    sockets[0].emit("open");
+    expect(onResync).not.toHaveBeenCalled();
+
+    sockets[0].emit("close");
+    await waitFor(() => sockets.length === 2);
+    expect(onResync).not.toHaveBeenCalled();
+    sockets[1].emit("open");
+    expect(onResync).toHaveBeenCalledTimes(1);
+
+    stop();
+  });
+
   it("ignores a replaced socket's late close so no orphan socket opens", async () => {
     vi.useFakeTimers();
     installFetch(() => ({ body: { ticket: "t1" } }));

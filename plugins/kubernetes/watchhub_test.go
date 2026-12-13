@@ -2,6 +2,7 @@ package kubernetes
 
 import (
 	"context"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -58,6 +59,45 @@ func TestWatchHubFanOut(t *testing.T) {
 		case <-time.After(2 * time.Second):
 			t.Fatalf("sub %d received no event (fan-out broken)", i)
 		}
+	}
+}
+
+func TestWatchHubCutsOffASubscriberThatFallsBehind(t *testing.T) {
+	fw := watch.NewFakeWithChanSize(watchFeedBuffer+1, false)
+	h, _ := newTestHub(t, func(string) watch.Interface { return fw })
+	key := feedKey{GVR: schema.GroupVersionResource{Version: "v1", Resource: "configmaps"}, Namespace: "default"}
+
+	slow, cancelSlow := h.Subscribe(key)
+	defer cancelSlow()
+	fast, cancelFast := h.Subscribe(key)
+	defer cancelFast()
+
+	drain := func(n int) {
+		t.Helper()
+		for i := range n {
+			select {
+			case _, ok := <-fast:
+				if !ok {
+					t.Fatalf("a subscriber that keeps up was cut off after %d events", i)
+				}
+			case <-time.After(2 * time.Second):
+				t.Fatalf("fast subscriber got %d of %d events", i, n)
+			}
+		}
+	}
+	for i := range watchFeedBuffer {
+		fw.Delete(cmObj("cfg", strconv.Itoa(i+1)))
+	}
+	drain(watchFeedBuffer)
+	fw.Delete(cmObj("cfg", strconv.Itoa(watchFeedBuffer+1)))
+	drain(1)
+
+	n := 0
+	for range slow {
+		n++
+	}
+	if n != watchFeedBuffer {
+		t.Fatalf("slow subscriber read %d events before its stream ended, want the %d it had buffered", n, watchFeedBuffer)
 	}
 }
 

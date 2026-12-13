@@ -617,6 +617,9 @@ export async function prepareStream(
 export interface WatchOptions {
   socketFactory?: (url: string) => SocketLike;
   reconnectMs?: number;
+  // Called when a socket reopens after a drop: events were missed in between,
+  // so whatever the events maintain must be reloaded.
+  onResync?: () => void;
 }
 
 export function watch(
@@ -632,6 +635,7 @@ export function watch(
   let stopped = false;
   let socket: SocketLike | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let dropped = false;
 
   async function connect(): Promise<void> {
     if (stopped) return;
@@ -645,8 +649,15 @@ export function watch(
       // A replaced socket can still fire a late close or error; acting on it
       // would open a second socket that stop() no longer reaches.
       const onDrop = () => {
-        if (socket === current) scheduleReconnect();
+        if (socket !== current) return;
+        dropped = true;
+        scheduleReconnect();
       };
+      current.addEventListener("open", () => {
+        if (socket !== current || !dropped) return;
+        dropped = false;
+        opts.onResync?.();
+      });
       current.addEventListener("message", (ev) => {
         if (socket !== current) return;
         try {
@@ -658,6 +669,7 @@ export function watch(
       current.addEventListener("close", onDrop);
       current.addEventListener("error", onDrop);
     } catch {
+      dropped = true;
       scheduleReconnect();
     }
   }
