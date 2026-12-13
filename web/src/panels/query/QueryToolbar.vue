@@ -211,6 +211,7 @@ const shownControls = computed(() =>
             <span class="@4xl:hidden">Open</span>
           </span>
           <Button
+            v-tooltip.bottom="'Commit the transaction'"
             type="button"
             size="small"
             text
@@ -218,7 +219,6 @@ const shownControls = computed(() =>
             class="!h-6"
             :disabled="running"
             aria-label="Commit"
-            v-tooltip.bottom="'Commit the transaction'"
             data-test="query-commit"
             @click="emit('commit')"
           >
@@ -226,6 +226,7 @@ const shownControls = computed(() =>
             <span class="hidden @5xl:inline">Commit</span>
           </Button>
           <Button
+            v-tooltip.bottom="'Roll back the transaction'"
             type="button"
             size="small"
             text
@@ -233,7 +234,6 @@ const shownControls = computed(() =>
             class="!h-6"
             :disabled="running"
             aria-label="Roll back"
-            v-tooltip.bottom="'Roll back the transaction'"
             data-test="query-rollback"
             @click="emit('rollback')"
           >
@@ -257,6 +257,7 @@ const shownControls = computed(() =>
       </div>
       <div class="flex shrink-0 items-center gap-1">
         <Button
+          v-tooltip.bottom="'More actions'"
           type="button"
           text
           rounded
@@ -265,7 +266,6 @@ const shownControls = computed(() =>
           class="@3xl:!hidden"
           aria-label="More actions"
           aria-haspopup="true"
-          v-tooltip.bottom="'More actions'"
           data-test="query-actions-overflow"
           @click="actionsMenu?.toggle($event)"
         >
@@ -276,6 +276,9 @@ const shownControls = computed(() =>
         </Button>
         <Menu ref="actionsMenu" :model="actionItems" popup />
         <Button
+          v-tooltip.bottom="
+            `History and saved queries (${shortcutLabel('history')})`
+          "
           type="button"
           text
           rounded
@@ -283,9 +286,6 @@ const shownControls = computed(() =>
           severity="secondary"
           class="!hidden @3xl:!inline-flex"
           :aria-label="`History and saved queries (${shortcutLabel('history')})`"
-          v-tooltip.bottom="
-            `History and saved queries (${shortcutLabel('history')})`
-          "
           :aria-keyshortcuts="ariaShortcut('history')"
           data-test="query-history-button"
           @click="emit('history')"
@@ -293,6 +293,7 @@ const shownControls = computed(() =>
           <AppIcon :icon="{ type: 'lucide', value: 'history' }" :size="16" />
         </Button>
         <Button
+          v-tooltip.bottom="'Save query'"
           type="button"
           text
           rounded
@@ -300,7 +301,6 @@ const shownControls = computed(() =>
           severity="secondary"
           class="!hidden @3xl:!inline-flex"
           aria-label="Save query"
-          v-tooltip.bottom="'Save query'"
           data-test="query-save-button"
           @click="emit('save')"
         >
@@ -311,6 +311,7 @@ const shownControls = computed(() =>
         </Button>
         <Button
           v-if="canFormat"
+          v-tooltip.bottom="`Format query (${shortcutLabel('format')})`"
           type="button"
           text
           rounded
@@ -318,7 +319,6 @@ const shownControls = computed(() =>
           severity="secondary"
           class="!hidden @3xl:!inline-flex"
           :aria-label="`Format query (${shortcutLabel('format')})`"
-          v-tooltip.bottom="`Format query (${shortcutLabel('format')})`"
           :aria-keyshortcuts="ariaShortcut('format')"
           data-test="query-format-button"
           @click="emit('format')"
@@ -330,15 +330,15 @@ const shownControls = computed(() =>
         </Button>
         <Button
           v-if="canExplain"
+          v-tooltip.bottom="
+            `Show the plan of the statement at the cursor (${shortcutLabel('explain')})`
+          "
           type="button"
           text
           size="small"
           severity="secondary"
           :disabled="!canRun"
           class="!hidden @3xl:!inline-flex"
-          v-tooltip.bottom="
-            `Show the plan of the statement at the cursor (${shortcutLabel('explain')})`
-          "
           :aria-keyshortcuts="ariaShortcut('explain')"
           data-test="query-explain-button"
           @click="emit('explain', false)"

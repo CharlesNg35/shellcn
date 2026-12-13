@@ -165,9 +165,9 @@ func quoteReply(s string) string {
 	return b.String()
 }
 
-// replyError renders a failed command; a missing value is a reply, not an
+// renderReplyError renders a failed command; a missing value is a reply, not an
 // error.
-func replyError(err error) (string, bool) {
+func renderReplyError(err error) (string, bool) {
 	if errors.Is(err, redisclient.Nil) {
 		return dim("(nil)"), true
 	}

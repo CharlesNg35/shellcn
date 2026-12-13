@@ -210,7 +210,7 @@ func consoleLine(ctx context.Context, rc *plugin.RequestContext, s *Session, con
 // consoleError prints a failure like redis-cli, adding the command's syntax
 // when the server rejected its arguments.
 func consoleError(table *commandTable, args []string, err error) string {
-	text, ok := replyError(err)
+	text, ok := renderReplyError(err)
 	if !ok {
 		text = ansiRed + "(error) " + plugin.UserMessage(err) + ansiReset
 	}

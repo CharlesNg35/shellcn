@@ -229,10 +229,10 @@ func TestFormatReplyMatchesRedisCli(t *testing.T) {
 			t.Errorf("formatReply(%#v) = %q, want %q", c.value, got, c.want)
 		}
 	}
-	if text, ok := replyError(redisclient.Nil); !ok || plain(text) != "(nil)" {
+	if text, ok := renderReplyError(redisclient.Nil); !ok || plain(text) != "(nil)" {
 		t.Fatalf("a missing key is (nil), got %q", text)
 	}
-	if _, ok := replyError(errors.New("dial tcp: refused")); ok {
+	if _, ok := renderReplyError(errors.New("dial tcp: refused")); ok {
 		t.Fatal("a network failure is not a server reply")
 	}
 }
