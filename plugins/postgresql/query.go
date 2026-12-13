@@ -55,6 +55,9 @@ type queryConn struct {
 	// attnames caches table columns by relation OID and attribute number,
 	// to name the source column of an aliased result column.
 	attnames map[uint32]map[uint16]string
+	// rowColumns caches, by type OID, the columns of the table whose row
+	// (or array of rows) the type is; nil for any other type.
+	rowColumns map[uint32][]string
 	// ownTx is set while a statement runs in the read-only transaction this
 	// connection opened itself, the only place a row-limit cancel is safe.
 	ownTx bool

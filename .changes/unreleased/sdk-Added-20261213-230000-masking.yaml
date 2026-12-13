@@ -1,0 +1,4 @@
+project: sdk
+kind: Added
+body: '**Whole rows, nested pairs and vendor tokens are masked.** `ColumnMask.MaskSourcedRows` takes `[][]string` sources: a whole row (`select c from customers c`, `array_agg(c)`) is masked when any column of its table is, and PostgreSQL reports those sources. `MaskSecretValue` masks the pairs nested in a value (`OPTS=password=x`, `env: {DB_PASSWORD: x}`) and tokens known by their vendor prefix (`sk-`, `sk_live_`, `ghp_`, `github_pat_`, `xoxb-`, Slack webhook URLs, Telegram bot tokens). The documented limits list set operations, renamed view columns, row functions and error text.'
+time: '2026-12-13T23:00:00.000000000Z'

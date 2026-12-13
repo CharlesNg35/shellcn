@@ -14,13 +14,24 @@ var (
 	urlPassword = regexp.MustCompile(`(?i)([a-z][a-z0-9+.\-]*://[^\s/?#@:]*):([^\s?#]+)@`)
 	// A key=value or "key": value pair in a connection string, DSN, query
 	// string, env line or JSON; quoted values (libpq, ADO, JSON) may hold
-	// spaces. The key decides (secretValueKey). An unquoted value never
-	// starts with '/', so a URL's scheme is not read as a key.
-	keyedValue = regexp.MustCompile(`(^|[\s;&?,{(]|["'])([A-Za-z_][\w.-]*)(["']?\s*[:=]\s*)('[^']*'|"[^"]*"|[^\s;&,'"})/][^\s;&,'"})]*)`)
+	// spaces. The key decides (IsSecretKey). An unquoted value never starts
+	// with '/', so a URL's scheme is not read as a key, nor with '{' or '[',
+	// so the pairs of a nested map are read on their own.
+	keyedValue = regexp.MustCompile(`(^|[\s;&?,{(\[]|["'])([A-Za-z_][\w.-]*)(["']?\s*[:=]\s*)('[^']*'|"[^"]*"|[^\s;&,'"})/{\[][^\s;&,'"})]*)`)
 	// A command-line flag carrying a secret: --password hunter2, --token=x.
 	flagSecret = regexp.MustCompile(`(?i)((?:^|\s)--?(?:password|passwd|passphrase|pass|pwd|secret|token|api-?key|access-?key|auth)(?:\s+|=))('[^']*'|"[^"]*"|[^\s'"]+)`)
 	// An HTTP authorization value: "Authorization: Basic …", "Bearer …".
 	authHeader = regexp.MustCompile(`(?i)(\bauthorization["']?\s*[:=]\s*["']?(?:(?:bearer|basic|token|digest)\s+)?|\bbearer\s+)([^\s"',;]+)`)
+	// Tokens recognisable without a key, by a vendor's prefix: OpenAI and
+	// Stripe secret keys, GitHub and Slack tokens, Slack webhook URLs and
+	// Telegram bot tokens. The prefix stays readable.
+	keylessTokens = []*regexp.Regexp{
+		regexp.MustCompile(`\b((?:sk|rk)[-_](?:proj-|live_|test_|ant-)?)[A-Za-z0-9_-]{16,}`),
+		regexp.MustCompile(`\b(gh[pousr]_|github_pat_)[A-Za-z0-9_]{20,}`),
+		regexp.MustCompile(`\b(xox[abposr]-)[A-Za-z0-9-]{10,}`),
+		regexp.MustCompile(`(https://hooks\.slack\.com/(?:services|workflows|triggers)/)[^\s"'<>]+`),
+		regexp.MustCompile(`\b(\d{6,12}:)[A-Za-z0-9_-]{30,}`),
+	}
 	// A PEM private key block, whatever its kind (RSA, EC, OPENSSH, ENCRYPTED).
 	pemPrivateKey = regexp.MustCompile(`-----BEGIN ([A-Z0-9 ]*PRIVATE KEY)-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)`)
 )
@@ -33,41 +44,82 @@ var (
 //     connection string, query string, env line or JSON ("Password=********;",
 //     "PGPASSWORD=********", "pw=********", "X-Amz-Signature=********");
 //   - a secret command-line flag ("--password ********");
-//   - an authorization header's credentials ("Bearer ********").
+//   - an authorization header's credentials ("Bearer ********");
+//   - a token known by its vendor prefix ("ghp_********", "sk-********").
+//
+// A value that is itself a list of pairs (OPTS=password=x, a nested map) has
+// its inner secrets masked too.
 //
 // A user name stays visible, a quoted value keeps its quotes, and masking an
 // already masked string changes nothing.
 func MaskSecretValue(s string) string {
 	s = pemPrivateKey.ReplaceAllString(s, "-----BEGIN ${1}-----"+RedactedValue+"-----END ${1}-----")
 	s = urlPassword.ReplaceAllString(s, "${1}:"+RedactedValue+"@")
-	s = maskKeyedValues(s)
+	s = maskKeyedValues(s, 0)
 	s = maskValues(flagSecret, s, 2)
-	return authHeader.ReplaceAllString(s, "${1}"+RedactedValue)
+	s = authHeader.ReplaceAllString(s, "${1}"+RedactedValue)
+	for _, re := range keylessTokens {
+		s = re.ReplaceAllString(s, "${1}"+RedactedValue)
+	}
+	return s
 }
 
-// secretValueKey is IsSecretKey widened to the signatures a signed URL
-// carries (sig, X-Amz-Signature), which a column or field name would not be.
-func secretValueKey(key string) bool {
-	if IsSecretKey(key) {
+// maxValueDepth bounds how deep pairs nested in values are read.
+const maxValueDepth = 3
+
+func maskKeyedValues(s string, depth int) string {
+	matches := keyedValue.FindAllStringSubmatchIndex(s, -1)
+	if len(matches) == 0 {
+		return s
+	}
+	var b strings.Builder
+	last := 0
+	for _, m := range matches {
+		start, end := m[8], m[9]
+		value := s[start:end]
+		replacement := value
+		switch {
+		case authScheme(value):
+			// "Authorization: Bearer x": the scheme stays, authHeader masks x.
+		case IsSecretKey(s[m[4]:m[5]]):
+			replacement = maskedValue(value)
+		case depth < maxValueDepth && strings.ContainsAny(value, "=:"):
+			replacement = maskNested(value, depth+1)
+		}
+		b.WriteString(s[last:start])
+		b.WriteString(replacement)
+		last = end
+	}
+	b.WriteString(s[last:])
+	return b.String()
+}
+
+// maskNested masks the pairs inside a value (OPTS=password=x), keeping its
+// quotes.
+func maskNested(value string, depth int) string {
+	if quoted(value) {
+		return value[:1] + maskKeyedValues(value[1:len(value)-1], depth) + value[len(value)-1:]
+	}
+	return maskKeyedValues(value, depth)
+}
+
+func authScheme(value string) bool {
+	switch strings.ToLower(strings.Trim(value, `"'`)) {
+	case "bearer", "basic", "token", "digest", "negotiate":
 		return true
 	}
-	words := keyWords(key)
-	if len(words) == 0 {
-		return false
-	}
-	last := words[len(words)-1]
-	return last == "sig" || last == "signature"
+	return false
 }
 
-func maskKeyedValues(s string) string {
-	matches := keyedValue.FindAllStringSubmatchIndex(s, -1)
-	var kept [][]int
-	for _, m := range matches {
-		if secretValueKey(s[m[4]:m[5]]) {
-			kept = append(kept, m[8:10])
-		}
+func quoted(value string) bool {
+	return len(value) >= 2 && (value[0] == '\'' || value[0] == '"') && value[len(value)-1] == value[0]
+}
+
+func maskedValue(value string) string {
+	if quoted(value) {
+		return value[:1] + RedactedValue + value[len(value)-1:]
 	}
-	return maskSpans(s, kept)
+	return RedactedValue
 }
 
 // maskValues replaces a submatch group of each match with RedactedValue.
@@ -91,13 +143,7 @@ func maskSpans(s string, spans [][]int) string {
 		start, end := span[0], span[1]
 		value := s[start:end]
 		b.WriteString(s[last:start])
-		if len(value) >= 2 && (value[0] == '\'' || value[0] == '"') && value[len(value)-1] == value[0] {
-			b.WriteByte(value[0])
-			b.WriteString(RedactedValue)
-			b.WriteByte(value[0])
-		} else {
-			b.WriteString(RedactedValue)
-		}
+		b.WriteString(maskedValue(value))
 		last = end
 	}
 	b.WriteString(s[last:])
@@ -201,15 +247,16 @@ func (m ColumnMask) MaskRows(columns []string, rows [][]any) [][]any {
 }
 
 // MaskSourcedRows is MaskRows where sources[i], when known, names the table
-// column a result column reads, so an alias (select api_token as t) is
-// masked by its source too. An empty or missing source is unknown.
-func (m ColumnMask) MaskSourcedRows(columns, sources []string, rows [][]any) [][]any {
+// columns a result column reads: its source column, so an alias (select
+// api_token as t) is masked too, or every column of a whole row (select c
+// from customers c), masked when any of them is. A missing source is unknown.
+func (m ColumnMask) MaskSourcedRows(columns []string, sources [][]string, rows [][]any) [][]any {
 	if len(rows) == 0 || len(m) == 0 {
 		return rows
 	}
 	var masked []int
 	for i, c := range columns {
-		if m.Masks(c) || i < len(sources) && sources[i] != "" && m.Masks(sources[i]) {
+		if m.Masks(c) || i < len(sources) && m.MasksAny(sources[i]) {
 			masked = append(masked, i)
 		}
 	}
