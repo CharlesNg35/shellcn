@@ -21,9 +21,12 @@ import (
 	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
-// protocol, when set at link time, serves an older wire protocol so the
-// gateway's refusal of incompatible plugins can be tested.
-var protocol string
+// protocol and name, when set at link time, serve an older wire protocol under
+// another name so the gateway's refusal of incompatible plugins can be tested.
+var (
+	protocol string
+	name     = "boundary"
+)
 
 // Fingerprint is the server identity the fake target presents.
 const Fingerprint = "SHA256:boundary"
@@ -32,7 +35,7 @@ type boundary struct{}
 
 func (boundary) Manifest() plugin.Manifest {
 	return plugin.Manifest{
-		APIVersion: plugin.CurrentAPIVersion, Name: "boundary", Version: "1.0.0", Title: "Boundary",
+		APIVersion: plugin.CurrentAPIVersion, Name: name, Version: "1.0.0", Title: "Boundary",
 		Category: plugin.CategoryOther, Layout: plugin.LayoutTabs,
 		SupportedTransports: []plugin.Transport{plugin.TransportDirect},
 		Config: plugin.Schema{Groups: []plugin.Group{{Name: "Server", Fields: []plugin.Field{
@@ -48,8 +51,9 @@ func (boundary) Manifest() plugin.Manifest {
 			{Key: "shell", Label: "Shell", Type: plugin.PanelTerminal, Source: &plugin.DataSource{RouteID: "boundary.shell"}},
 		},
 		Actions: []plugin.Action{{
-			ID: "purge", Label: "Purge", RouteID: "boundary.purge", Confirm: true,
-			Target: "${input.selector} on ${connection.name}", ConfirmPhrase: "${input.selector}",
+			ID: "purge", Label: "Purge keys", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "trash-2"}, RouteID: "boundary.purge", Confirm: true,
+			Target: "${input.ids}", ConfirmPhrase: "${connection.name}",
+			ConfirmText: "Delete ${input.ids} from ${connection.name}? This cannot be undone.",
 		}},
 		Streams: []plugin.Stream{
 			{ID: "boundary.logs", Kind: plugin.StreamLogs, RouteID: "boundary.logs"},
@@ -59,8 +63,9 @@ func (boundary) Manifest() plugin.Manifest {
 }
 
 var purgeInput = &plugin.Schema{Groups: []plugin.Group{{Name: "Purge", Fields: []plugin.Field{
-	{Key: "selector", Label: "Selector", Type: plugin.FieldText},
-	{Key: "all", Label: "Everything", Type: plugin.FieldToggle},
+	{Key: "ids", Label: "Key IDs", Type: plugin.FieldText, Placeholder: "user:1, user:2",
+		Help: "Comma-separated keys to delete."},
+	{Key: "all", Label: "Purge every key", Type: plugin.FieldToggle},
 }}}}
 
 func (boundary) Routes() []plugin.Route {
@@ -73,6 +78,23 @@ func (boundary) Routes() []plugin.Route {
 			},
 		},
 		{
+			ID: "boundary.settings", Method: plugin.MethodGet, Path: "/settings", Permission: "boundary.read",
+			Risk: plugin.RiskSafe, AuditEvent: "boundary.settings",
+			Redact: []string{"config.*password*"},
+			RedactWhen: []plugin.RedactWhen{{Path: "env", Field: "value", When: plugin.Condition{AnyOf: []plugin.Rule{
+				{Field: "name", Op: plugin.OpContains, Value: "password"},
+			}}}},
+			Handle: func(*plugin.RequestContext) (any, error) {
+				return map[string]any{
+					"config": map[string]any{"app/db/password": "kv-secret", "host": "db.internal"},
+					"env": []map[string]any{
+						{"name": "DB_PASSWORD", "value": "env-secret"},
+						{"name": "REGION", "value": "eu-west-1"},
+					},
+				}, nil
+			},
+		},
+		{
 			ID: "boundary.fail", Method: plugin.MethodGet, Path: "/fail", Permission: "boundary.read",
 			Risk: plugin.RiskSafe, AuditEvent: "boundary.fail", Handle: fail,
 		},
@@ -81,7 +103,6 @@ func (boundary) Routes() []plugin.Route {
 			Risk: plugin.RiskDestructive, AuditEvent: "boundary.purge", Input: purgeInput,
 			CriticalWhen: &plugin.Condition{AnyOf: []plugin.Rule{
 				{Field: "all", Op: plugin.OpEq, Value: true},
-				{Field: "selector", Op: plugin.OpEmpty},
 			}},
 			Handle: func(*plugin.RequestContext) (any, error) { return map[string]any{"purged": true}, nil },
 		},

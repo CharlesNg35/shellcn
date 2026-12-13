@@ -3,7 +3,6 @@ package plugin
 import (
 	"encoding/json"
 	"fmt"
-	"path"
 	"strings"
 )
 
@@ -13,8 +12,9 @@ const RedactedValue = "********"
 
 // RedactWhen masks Field in every object at Path whose own values match When,
 // for name/value tables where only some rows hold a secret (mask "value"
-// where "name" contains "password", or where "sensitive" is true). Path is a
-// dotted object path; "" is the result itself (and a page's items).
+// where "name" contains "password", or where "sensitive" is true). String
+// comparisons in When ignore case, so "password" also matches DB_PASSWORD.
+// Path is a dotted object path; "" is the result itself (and a page's items).
 type RedactWhen struct {
 	Path  string    `json:"path,omitempty"`
 	Field string    `json:"field"`
@@ -22,8 +22,9 @@ type RedactWhen struct {
 }
 
 // Redaction is everything a route masks: Paths are dotted object paths whose
-// last segment may be a case-insensitive glob over key names
-// ("config.*password*"), and When holds the row-conditional rules.
+// last segment may be a case-insensitive glob over key names, where * matches
+// any run of characters including "/" and "." ("config.*password*" masks
+// "app/db/password"), and When holds the row-conditional rules.
 type Redaction struct {
 	Paths []string
 	When  []RedactWhen
@@ -45,15 +46,11 @@ func RedactionOf(routes []Route) Redaction {
 	return out
 }
 
-// covers reports whether a top-level key of the result may be masked.
-func (r Redaction) covers(key string) bool {
+// alwaysCovers reports whether a top-level key of the result is masked
+// whatever the response holds; a conditional rule does not count.
+func (r Redaction) alwaysCovers(key string) bool {
 	for _, p := range r.Paths {
 		if !strings.Contains(p, ".") && matchKey(p, key) {
-			return true
-		}
-	}
-	for _, rule := range r.When {
-		if rule.Path == "" && rule.Field == key {
 			return true
 		}
 	}
@@ -117,7 +114,7 @@ func (r Redaction) visit(doc any, mask func(obj map[string]any, key string)) {
 	r.visitPaths(doc, mask)
 	for _, rule := range r.When {
 		eachObject(doc, splitPath(rule.Path), func(obj map[string]any) {
-			if _, ok := obj[rule.Field]; ok && rule.When.Matches(obj) {
+			if _, ok := obj[rule.Field]; ok && rule.When.matchesFold(obj) {
 				mask(obj, rule.Field)
 			}
 		})
@@ -142,13 +139,108 @@ func (r Redaction) visitPaths(doc any, fn func(obj map[string]any, key string)) 
 }
 
 // matchKey matches a key by name, or by a case-insensitive glob when the
-// segment holds one.
+// segment holds one: * is any run of characters, ? exactly one.
 func matchKey(segment, key string) bool {
-	if !strings.ContainsAny(segment, "*?[") {
+	if !strings.ContainsAny(segment, "*?") {
 		return segment == key
 	}
-	ok, _ := path.Match(strings.ToLower(segment), strings.ToLower(key))
-	return ok
+	return globFold([]rune(strings.ToLower(segment)), []rune(strings.ToLower(key)))
+}
+
+func globFold(pattern, s []rune) bool {
+	star, mark := -1, 0
+	for i, j := 0, 0; j < len(s); {
+		switch {
+		case i < len(pattern) && (pattern[i] == '?' || pattern[i] == s[j]):
+			i++
+			j++
+		case i < len(pattern) && pattern[i] == '*':
+			star, mark = i, j
+			i++
+		case star >= 0:
+			i = star + 1
+			mark++
+			j = mark
+		default:
+			return false
+		}
+		if j == len(s) {
+			for i < len(pattern) && pattern[i] == '*' {
+				i++
+			}
+			return i == len(pattern)
+		}
+	}
+	for _, c := range pattern {
+		if c != '*' {
+			return false
+		}
+	}
+	return true
+}
+
+// matchesFold evaluates c with string values compared regardless of case.
+func (c Condition) matchesFold(values map[string]any) bool {
+	folded := make(map[string]any, len(values))
+	for k, v := range values {
+		folded[k] = foldValue(v)
+	}
+	return foldCondition(c).Matches(folded)
+}
+
+func foldCondition(c Condition) *Condition {
+	out := c
+	out.AllOf = foldRules(c.AllOf)
+	out.AnyOf = foldRules(c.AnyOf)
+	out.All = foldConditions(c.All)
+	out.Any = foldConditions(c.Any)
+	if c.Not != nil {
+		out.Not = foldCondition(*c.Not)
+	}
+	return &out
+}
+
+func foldConditions(cs []Condition) []Condition {
+	if cs == nil {
+		return nil
+	}
+	out := make([]Condition, len(cs))
+	for i, c := range cs {
+		out[i] = *foldCondition(c)
+	}
+	return out
+}
+
+func foldRules(rules []Rule) []Rule {
+	if rules == nil {
+		return nil
+	}
+	out := make([]Rule, len(rules))
+	for i, r := range rules {
+		out[i] = r
+		out[i].Value = foldValue(r.Value)
+	}
+	return out
+}
+
+func foldValue(v any) any {
+	switch t := v.(type) {
+	case string:
+		return strings.ToLower(t)
+	case []any:
+		out := make([]any, len(t))
+		for i, item := range t {
+			out[i] = foldValue(item)
+		}
+		return out
+	case []string:
+		out := make([]string, len(t))
+		for i, item := range t {
+			out[i] = strings.ToLower(item)
+		}
+		return out
+	}
+	return v
 }
 
 func splitPath(p string) []string {

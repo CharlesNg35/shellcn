@@ -159,6 +159,23 @@ func TestExternalPluginBoundary(t *testing.T) {
 		}
 	})
 
+	t.Run("responses are redacted before they leave the gateway", func(t *testing.T) {
+		resp := h.do(t, http.MethodGet, "/api/connections/c-bnd/x/boundary.settings", "op", nil)
+		if resp.Status != http.StatusOK {
+			t.Fatalf("settings: %d %s", resp.Status, resp.Body)
+		}
+		for _, secret := range []string{"kv-secret", "env-secret"} {
+			if strings.Contains(string(resp.Body), secret) {
+				t.Fatalf("%s reached the client: %s", secret, resp.Body)
+			}
+		}
+		for _, kept := range []string{"db.internal", "eu-west-1"} {
+			if !strings.Contains(string(resp.Body), kept) {
+				t.Fatalf("%s was masked: %s", kept, resp.Body)
+			}
+		}
+	})
+
 	t.Run("typed confirmation follows the request input", func(t *testing.T) {
 		resp := h.do(t, http.MethodGet, "/api/plugins/boundary", "op", nil)
 		var proj plugin.Projection

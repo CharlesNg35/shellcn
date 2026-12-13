@@ -730,8 +730,8 @@ func checkRedactedFields(ctx string, p Panel, routes map[string]Route, add func(
 			if cfg.Watch != nil {
 				add("%s field %q is redacted but the panel watches a stream, which cannot be redacted", ctx, f.Key)
 			}
-			if p.Source == nil || !routes[p.Source.RouteID].Redaction().covers(f.Key) {
-				add("%s field %q is redacted but its source route does not redact it (Redact or RedactWhen)", ctx, f.Key)
+			if p.Source == nil || !routes[p.Source.RouteID].Redaction().alwaysCovers(f.Key) {
+				add("%s field %q is redacted but its source route does not always redact it (a Redact path; a RedactWhen rule may leave it in clear)", ctx, f.Key)
 			}
 		}
 	}

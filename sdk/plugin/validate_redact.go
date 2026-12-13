@@ -2,24 +2,20 @@ package plugin
 
 import (
 	"fmt"
-	"path"
 	"regexp"
 	"strings"
 )
 
 var (
 	redactSegment = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
-	redactPattern = regexp.MustCompile(`^[A-Za-z0-9_*?\[\]-]+$`)
+	redactPattern = regexp.MustCompile(`^[A-Za-z0-9_*?-]+$`)
 )
 
-// validateRedaction checks a route's redaction contract: redaction is only
-// enforced on request/response routes, paths name object keys, and a route
-// that reveals a secret is an explicit, privileged read.
 func validRedactPath(p string, globLast bool) bool {
 	segments := strings.Split(p, ".")
 	for i, segment := range segments {
 		if globLast && i == len(segments)-1 {
-			if _, err := path.Match(segment, ""); err != nil || !redactPattern.MatchString(segment) {
+			if !redactPattern.MatchString(segment) {
 				return false
 			}
 			continue
@@ -31,6 +27,9 @@ func validRedactPath(p string, globLast bool) bool {
 	return true
 }
 
+// validateRedaction checks a route's redaction contract: redaction is only
+// enforced on request/response routes, paths name object keys, and a route
+// that reveals a secret is an explicit, privileged read.
 func validateRedaction(rt Route, add func(string, ...any)) {
 	if !rt.Redaction().Empty() && rt.Method == MethodWS {
 		add("route %q redacts a stream; stream frames are not redacted, so serve the value through a request route", rt.ID)

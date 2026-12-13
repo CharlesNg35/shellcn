@@ -8,13 +8,14 @@ import (
 func TestRedactResultKeyPatterns(t *testing.T) {
 	doc := map[string]any{"config": map[string]any{
 		"ldap_password": "p", "KEYSTORE_Password": "k", "api_token": "t", "port": 9042, "empty_password": "",
+		"app/db/password": "kv", "spring.datasource.password": "dotted", "passwordless": "x",
 	}}
 	got, err := RedactResult(doc, Redaction{Paths: []string{"config.*password*", "config.*token"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	cfg := got.(map[string]any)["config"].(map[string]any)
-	for _, k := range []string{"ldap_password", "KEYSTORE_Password", "api_token"} {
+	for _, k := range []string{"ldap_password", "KEYSTORE_Password", "api_token", "app/db/password", "spring.datasource.password", "passwordless"} {
 		if cfg[k] != RedactedValue {
 			t.Errorf("%s = %v, want masked", k, cfg[k])
 		}
@@ -29,6 +30,8 @@ func TestRedactResultRowConditional(t *testing.T) {
 		map[string]any{"name": "ldap_bind_password", "value": "hunter2"},
 		map[string]any{"name": "cluster_name", "value": "prod"},
 		map[string]any{"name": "token", "value": "abc", "sensitive": true},
+		map[string]any{"name": "DB_PASSWORD", "value": "s3cret"},
+		map[string]any{"name": "Password", "value": "s4cret"},
 	}}
 	rules := Redaction{When: []RedactWhen{
 		{Field: "value", When: Condition{AnyOf: []Rule{{Field: "name", Op: OpContains, Value: "password"}, {Field: "sensitive", Op: OpEq, Value: true}}}},
@@ -38,7 +41,7 @@ func TestRedactResultRowConditional(t *testing.T) {
 		t.Fatal(err)
 	}
 	items := got.(map[string]any)["items"].([]any)
-	want := []any{RedactedValue, "prod", RedactedValue}
+	want := []any{RedactedValue, "prod", RedactedValue, RedactedValue, RedactedValue}
 	for i, item := range items {
 		if v := item.(map[string]any)["value"]; v != want[i] {
 			t.Errorf("row %d value = %v, want %v", i, v, want[i])
@@ -47,8 +50,33 @@ func TestRedactResultRowConditional(t *testing.T) {
 	if !EchoesRedactedValue([]byte(`{"name":"cluster_name","value":"********"}`), rules) {
 		t.Error("a write echoing the mask into a conditional field must be refused")
 	}
-	if !rules.covers("value") || rules.covers("name") {
-		t.Error("covers must report the conditional field only")
+	if rules.alwaysCovers("value") {
+		t.Error("a conditional rule must not count as always redacting its field")
+	}
+	if !(Redaction{Paths: []string{"*token*"}}).alwaysCovers("api_token") {
+		t.Error("an unconditional glob must count")
+	}
+}
+
+func TestMatchKeyGlob(t *testing.T) {
+	cases := []struct {
+		pattern, key string
+		want         bool
+	}{
+		{"*password*", "app/db/password", true},
+		{"*password*", "PASSWORD", true},
+		{"*password", "password_hint", false},
+		{"db_?ass", "db_pass", true},
+		{"db_?ass", "db_ass", false},
+		{"a*b*c", "a/x/b.y/c", true},
+		{"a*b*c", "a/x/b.y/d", false},
+		{"**", "", true},
+		{"token", "Token", false},
+	}
+	for _, tc := range cases {
+		if got := matchKey(tc.pattern, tc.key); got != tc.want {
+			t.Errorf("matchKey(%q, %q) = %v, want %v", tc.pattern, tc.key, got, tc.want)
+		}
 	}
 }
 
@@ -60,7 +88,7 @@ func TestValidateRedactionRules(t *testing.T) {
 	}{
 		"glob last":      {Route{ID: "g", Method: MethodGet, Redact: []string{"config.*password*"}, Handle: noop}, ""},
 		"glob not last":  {Route{ID: "g", Method: MethodGet, Redact: []string{"*.password"}, Handle: noop}, "dot-separated"},
-		"bad glob":       {Route{ID: "g", Method: MethodGet, Redact: []string{"config.[pass"}, Handle: noop}, "dot-separated"},
+		"bad glob":       {Route{ID: "g", Method: MethodGet, Redact: []string{"config.[pass]"}, Handle: noop}, "dot-separated"},
 		"conditional":    {Route{ID: "c", Method: MethodGet, RedactWhen: []RedactWhen{{Field: "value", When: Condition{AllOf: []Rule{{Field: "sensitive", Op: OpEq, Value: true}}}}}, Handle: noop}, ""},
 		"no field":       {Route{ID: "c", Method: MethodGet, RedactWhen: []RedactWhen{{When: Condition{AllOf: []Rule{{Field: "s", Op: OpEq, Value: true}}}}}, Handle: noop}, "must name the field"},
 		"no condition":   {Route{ID: "c", Method: MethodGet, RedactWhen: []RedactWhen{{Field: "value"}}, Handle: noop}, "needs a condition"},
