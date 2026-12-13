@@ -15,10 +15,12 @@ import (
 // refuses more sessions on one connection (OpenSSH's MaxSessions defaults to 10).
 const maxOverflowClients = 4
 
-// pooledClient is one SSH connection and the session channels open on it.
+// pooledClient is one SSH connection. open counts its channels plus the
+// reservations of opens in flight; live counts only the channels.
 type pooledClient struct {
 	client *ssh.Client
 	open   int
+	live   int
 	dead   chan struct{}
 }
 
@@ -65,13 +67,78 @@ func transportFailed(err error) bool {
 // channel goes to an extra connection, closed again with its last channel. A
 // primary whose transport died is redialed, so reconnecting after a drop works
 // on the first try. release must be called once the channel is closed.
+//
+// poolMu guards only the bookkeeping: dials and channel opens run unlocked, so
+// one slow open never holds up the others. A slot is reserved on a connection
+// before opening on it, so its last channel closing meanwhile cannot close it.
 func (s *Session) openChannel(ctx context.Context) (*ssh.Session, func(), error) {
-	s.poolMu.Lock()
-	defer s.poolMu.Unlock()
-	if !s.primary.alive() {
-		if err := s.redialPrimary(ctx); err != nil {
+	redials := 0
+	for attempt := 0; attempt <= maxOverflowClients+2; attempt++ {
+		primary, candidates, err := s.candidates()
+		if err != nil {
 			return nil, nil, err
 		}
+		if candidates == nil {
+			if redials++; redials > 2 {
+				return nil, nil, errConnectionLost
+			}
+			if err := s.replacePrimary(ctx, primary); err != nil {
+				return nil, nil, err
+			}
+			continue
+		}
+		redialed := false
+		for i, pc := range candidates {
+			sess, err := pc.client.NewSession()
+			if err == nil {
+				s.unreserveAll(candidates[i+1:])
+				s.markLive(pc)
+				return sess, s.releaser(pc), nil
+			}
+			s.unreserve(pc)
+			if channelRefused(err) {
+				s.noteRefusal(pc)
+				continue
+			}
+			if pc != primary {
+				continue
+			}
+			s.unreserveAll(candidates[i+1:])
+			// The transport can fail before Wait reports the drop.
+			if redials > 0 || !transportFailed(err) {
+				return nil, nil, fmt.Errorf("%w: open an SSH session: %v", plugin.ErrUnavailable, err)
+			}
+			redials++
+			if rerr := s.replacePrimary(ctx, primary); rerr != nil {
+				return nil, nil, rerr
+			}
+			redialed = true
+			break
+		}
+		if redialed {
+			continue
+		}
+		sess, release, err := s.openOnExtraConnection(ctx, len(candidates)-1)
+		if !errors.Is(err, errRetryOpen) {
+			return sess, release, err
+		}
+	}
+	s.poolMu.Lock()
+	defer s.poolMu.Unlock()
+	return nil, nil, s.sessionsExhausted()
+}
+
+// errRetryOpen means the connections changed while an open was trying them,
+// so one may have room now: look again.
+var errRetryOpen = errors.New("retry open")
+
+// candidates reserves a slot on every live connection, primary first, and
+// drops extra connections that have died.
+func (s *Session) candidates() (*pooledClient, []*pooledClient, error) {
+	s.poolMu.Lock()
+	defer s.poolMu.Unlock()
+	if s.closed {
+		return nil, nil, errConnectionLost
 	}
 	live := s.overflow[:0]
 	for _, extra := range s.overflow {
@@ -82,69 +149,148 @@ func (s *Session) openChannel(ctx context.Context) (*ssh.Session, func(), error)
 		}
 	}
 	s.overflow = live
+	if !s.primary.alive() {
+		return s.primary, nil, nil
+	}
+	all := append([]*pooledClient{s.primary}, s.overflow...)
+	for _, pc := range all {
+		pc.open++
+	}
+	return s.primary, all, nil
+}
 
-	for _, pc := range append([]*pooledClient{s.primary}, s.overflow...) {
-		sess, err := pc.client.NewSession()
-		if err != nil && pc == s.primary && transportFailed(err) {
-			// The transport can fail before Wait reports the drop.
-			if rerr := s.redialPrimary(ctx); rerr != nil {
-				return nil, nil, rerr
-			}
-			pc = s.primary
-			sess, err = pc.client.NewSession()
+func (s *Session) unreserveAll(pcs []*pooledClient) {
+	for _, pc := range pcs {
+		s.unreserve(pc)
+	}
+}
+
+func (s *Session) noteRefusal(pc *pooledClient) {
+	s.poolMu.Lock()
+	defer s.poolMu.Unlock()
+	if pc.live > 0 && (s.perConnection == 0 || pc.live < s.perConnection) {
+		s.perConnection = pc.live
+	}
+}
+
+func (s *Session) markLive(pc *pooledClient) {
+	s.poolMu.Lock()
+	defer s.poolMu.Unlock()
+	pc.live++
+}
+
+// openOnExtraConnection dials another connection for a channel the ones in
+// tried (the number of extra connections the caller saw) all refused.
+func (s *Session) openOnExtraConnection(ctx context.Context, tried int) (*ssh.Session, func(), error) {
+	s.poolMu.Lock()
+	if len(s.overflow) != tried {
+		s.poolMu.Unlock()
+		return nil, nil, errRetryOpen
+	}
+	if s.redial == nil || len(s.overflow)+s.dialing >= maxOverflowClients {
+		dialed := s.dialed
+		inFlight := s.dialing > 0
+		err := s.sessionsExhausted()
+		s.poolMu.Unlock()
+		if !inFlight {
+			return nil, nil, err
 		}
-		if err == nil {
-			pc.open++
-			return sess, s.releaser(pc), nil
-		}
-		if !channelRefused(err) {
-			if pc == s.primary {
-				return nil, nil, fmt.Errorf("%w: open an SSH session: %v", plugin.ErrUnavailable, err)
-			}
-			continue
-		}
-		if s.perConnection == 0 || pc.open < s.perConnection {
-			s.perConnection = pc.open
+		select {
+		case <-dialed:
+			return nil, nil, errRetryOpen
+		case <-ctx.Done():
+			return nil, nil, ctx.Err()
 		}
 	}
-	if s.redial == nil || len(s.overflow) >= maxOverflowClients {
-		return nil, nil, s.sessionsExhausted()
+	s.dialing++
+	if s.dialed == nil {
+		s.dialed = make(chan struct{})
 	}
+	s.poolMu.Unlock()
+
 	client, err := s.redial(ctx)
-	if err != nil {
-		return nil, nil, fmt.Errorf("%w: open another connection to the server: %v", plugin.ErrUnavailable, err)
-	}
-	sess, err := client.NewSession()
-	if err != nil {
-		_ = client.Close()
-		if channelRefused(err) {
-			return nil, nil, s.sessionsExhausted()
+	var sess *ssh.Session
+	if err == nil {
+		sess, err = client.NewSession()
+		if err != nil {
+			_ = client.Close()
 		}
-		return nil, nil, fmt.Errorf("%w: open an SSH session: %v", plugin.ErrUnavailable, err)
+	}
+	s.poolMu.Lock()
+	defer s.poolMu.Unlock()
+	s.dialing--
+	close(s.dialed)
+	s.dialed = nil
+	if s.dialing > 0 {
+		s.dialed = make(chan struct{})
+	}
+	switch {
+	case err != nil && channelRefused(err):
+		return nil, nil, s.sessionsExhausted()
+	case err != nil:
+		return nil, nil, fmt.Errorf("%w: open another connection to the server: %v", plugin.ErrUnavailable, err)
+	case s.closed:
+		_ = client.Close()
+		return nil, nil, errConnectionLost
 	}
 	extra := newPooledClient(client)
-	extra.open = 1
+	extra.open, extra.live = 1, 1
 	s.overflow = append(s.overflow, extra)
 	return sess, s.releaser(extra), nil
 }
 
-// redialPrimary replaces a dropped primary connection. Channels still open on
-// the old one end with it. Callers hold s.poolMu.
-func (s *Session) redialPrimary(ctx context.Context) error {
-	if s.redial == nil {
+// replacePrimary redials a dropped primary connection once, however many
+// opens find it dead at the same time. Channels still open on the old
+// connection end with it.
+func (s *Session) replacePrimary(ctx context.Context, dead *pooledClient) error {
+	s.poolMu.Lock()
+	if s.primary != dead {
+		s.poolMu.Unlock()
+		return nil
+	}
+	if d := s.primaryDial; d != nil {
+		s.poolMu.Unlock()
+		select {
+		case <-d.done:
+			return d.err
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	if s.redial == nil || s.closed {
+		s.poolMu.Unlock()
 		return errConnectionLost
 	}
+	d := &dialCall{done: make(chan struct{})}
+	s.primaryDial = d
+	s.poolMu.Unlock()
+
 	client, err := s.redial(ctx)
-	if err != nil {
-		return fmt.Errorf("%w: reconnect to the server: %v", plugin.ErrUnavailable, err)
+	s.poolMu.Lock()
+	s.primaryDial = nil
+	switch {
+	case err != nil:
+		d.err = fmt.Errorf("%w: reconnect to the server: %v", plugin.ErrUnavailable, err)
+	case s.closed:
+		_ = client.Close()
+		d.err = errConnectionLost
+	default:
+		_ = dead.client.Close()
+		s.primary = newPooledClient(client)
 	}
-	_ = s.primary.client.Close()
-	s.primary = newPooledClient(client)
-	return nil
+	s.poolMu.Unlock()
+	close(d.done)
+	return d.err
+}
+
+type dialCall struct {
+	done chan struct{}
+	err  error
 }
 
 var errConnectionLost = fmt.Errorf("%w: the connection to the server was lost", plugin.ErrUnavailable)
 
+// sessionsExhausted explains a refused session. Callers hold s.poolMu.
 func (s *Session) sessionsExhausted() error {
 	connections := 1 + len(s.overflow)
 	if s.redial != nil {
@@ -166,20 +312,29 @@ func (s *Session) releaser(pc *pooledClient) func() {
 	return func() {
 		once.Do(func() {
 			s.poolMu.Lock()
-			defer s.poolMu.Unlock()
-			pc.open--
-			if pc == s.primary || pc.open > 0 {
-				return
-			}
-			for i, extra := range s.overflow {
-				if extra == pc {
-					s.overflow = append(s.overflow[:i], s.overflow[i+1:]...)
-					break
-				}
-			}
-			_ = pc.client.Close()
+			pc.live--
+			s.poolMu.Unlock()
+			s.unreserve(pc)
 		})
 	}
+}
+
+// unreserve gives back one slot on pc and closes an extra connection left
+// with none.
+func (s *Session) unreserve(pc *pooledClient) {
+	s.poolMu.Lock()
+	defer s.poolMu.Unlock()
+	pc.open--
+	if pc == s.primary || pc.open > 0 {
+		return
+	}
+	for i, extra := range s.overflow {
+		if extra == pc {
+			s.overflow = append(s.overflow[:i], s.overflow[i+1:]...)
+			break
+		}
+	}
+	_ = pc.client.Close()
 }
 
 func (s *Session) primaryClient() *ssh.Client {
@@ -190,6 +345,7 @@ func (s *Session) primaryClient() *ssh.Client {
 
 func (s *Session) closePool() error {
 	s.poolMu.Lock()
+	s.closed = true
 	primary, overflow := s.primary, s.overflow
 	s.overflow = nil
 	s.poolMu.Unlock()

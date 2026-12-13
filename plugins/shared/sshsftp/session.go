@@ -30,6 +30,14 @@ type Session struct {
 	primary       *pooledClient
 	overflow      []*pooledClient
 	perConnection int
+	// dialing counts extra connections being dialed, so concurrent opens
+	// never exceed maxOverflowClients.
+	dialing int
+	// dialed is closed when an in-flight dial finishes, waking opens that
+	// found every connection slot reserved.
+	dialed      chan struct{}
+	primaryDial *dialCall
+	closed      bool
 }
 
 // NewSession wraps an authenticated SSH client.

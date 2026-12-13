@@ -250,3 +250,71 @@ func TestReconnectAfterADropRedialsTheDeadConnection(t *testing.T) {
 		t.Fatalf("home after the drop: %v", err)
 	}
 }
+
+func openConcurrently(t *testing.T, sess *Session, n int) []plugin.Channel {
+	t.Helper()
+	channels := make([]plugin.Channel, n)
+	errs := make([]error, n)
+	var wg sync.WaitGroup
+	for i := range n {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			channels[i], errs[i] = sess.OpenChannel(context.Background(), plugin.ChannelRequest{Kind: plugin.StreamTerminal})
+		}()
+	}
+	wg.Wait()
+	t.Cleanup(func() {
+		for _, ch := range channels {
+			if ch != nil {
+				_ = ch.Close()
+			}
+		}
+	})
+	for i, err := range errs {
+		if err != nil {
+			t.Fatalf("terminal %d: %v", i+1, err)
+		}
+	}
+	return channels
+}
+
+func TestConcurrentOpensPastTheCapStayWithinTheConnectionLimit(t *testing.T) {
+	srv := newSSHServer(t)
+	srv.maxSessions = 2
+	defer srv.Close()
+	sess, err := Connect(context.Background(), plugin.ConnectConfig{Config: srv.config(), Net: pluginNet{}})
+	if err != nil {
+		t.Fatalf("Connect: %v", err)
+	}
+	defer func() { _ = sess.Close() }()
+	connected := srv.handshakes.Load()
+
+	openConcurrently(t, sess.(*Session), 8)
+	if extra := srv.handshakes.Load() - connected; extra < 3 || extra > maxOverflowClients {
+		t.Fatalf("extra connections = %d, want 3..%d", extra, maxOverflowClients)
+	}
+}
+
+func TestOpensAfterADropShareOneRedial(t *testing.T) {
+	srv := newSSHServer(t)
+	defer srv.Close()
+	sess, err := Connect(context.Background(), plugin.ConnectConfig{Config: srv.config(), Net: pluginNet{}})
+	if err != nil {
+		t.Fatalf("Connect: %v", err)
+	}
+	defer func() { _ = sess.Close() }()
+	sshSess := sess.(*Session)
+	srv.dropConnections()
+	select {
+	case <-sshSess.primary.dead:
+	case <-time.After(5 * time.Second):
+		t.Fatal("primary connection not seen as dead")
+	}
+	before := srv.handshakes.Load()
+
+	openConcurrently(t, sshSess, 6)
+	if got := srv.handshakes.Load() - before; got != 1 {
+		t.Fatalf("redials = %d, want 1 shared by every open", got)
+	}
+}
