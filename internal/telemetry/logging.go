@@ -45,7 +45,7 @@ func NewLogger(cfg LogConfig) *slog.Logger {
 		opts := &slog.HandlerOptions{Level: cfg.Level}
 		h = slog.NewJSONHandler(out, opts)
 	case LogFormatConsole:
-		h = tint.NewHandler(out, &tint.Options{
+		h = tint.NewTextHandler(out, &tint.Options{
 			Level:       cfg.Level,
 			TimeFormat:  time.TimeOnly,
 			NoColor:     !shouldColor(out),

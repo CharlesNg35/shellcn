@@ -37,7 +37,6 @@ const preview = computed(() => {
     <pre
       v-if="expanded"
       class="mt-1 max-h-48 overflow-auto rounded-md bg-surface-100 p-2 text-xs whitespace-pre-wrap text-surface-600 dark:bg-surface-800 dark:text-surface-300"
-      >{{ preview }}</pre
-    >
+      >{{ preview }}</pre>
   </div>
 </template>

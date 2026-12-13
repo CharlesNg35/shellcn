@@ -20,8 +20,7 @@ const emit = defineEmits<{ close: [] }>();
   >
     <pre
       class="max-h-[60vh] overflow-auto rounded-lg bg-surface-50 p-4 text-xs leading-relaxed text-surface-800 dark:bg-surface-950 dark:text-surface-100"
-      >{{ output?.output || "(no output)" }}</pre
-    >
+      >{{ output?.output || "(no output)" }}</pre>
     <p v-if="output?.truncated" class="mt-2 text-xs text-amber-500">
       Output truncated.
     </p>

@@ -1,0 +1,15 @@
+{
+  "minTokens": 30,
+  "minLines": 5,
+  "format": ["typescript", "vue"],
+  "ignore": [
+    "**/*.test.ts",
+    "**/*.spec.ts",
+    "**/test/**",
+    "**/*.d.ts",
+    "**/node_modules/**",
+    "**/dist/**"
+  ],
+  "reporters": ["threshold"],
+  "threshold": 1.11
+}

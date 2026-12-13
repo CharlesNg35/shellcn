@@ -233,8 +233,7 @@ describe("ObjectDetailPanel", () => {
 
   it("keeps existing fields visible during refresh", async () => {
     let resolveRefresh:
-      | ((value: { name: string; status: string }) => void)
-      | undefined;
+      ((value: { name: string; status: string }) => void) | undefined;
     fetchDoc
       .mockResolvedValueOnce({ name: "api", status: "Running" })
       .mockReturnValueOnce(

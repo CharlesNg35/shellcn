@@ -46,13 +46,11 @@ describe("useExportAll", () => {
   });
 
   it("pages by offset when a source reports a total without cursors", async () => {
-    const fetch = vi.fn(
-      async (cursor: string): Promise<Page<Row>> => ({
-        items: rowsFrom(Number(cursor || 0), cursor ? 1 : 2),
-        nextCursor: "",
-        total: 3,
-      }),
-    );
+    const fetch = vi.fn(async (cursor: string): Promise<Page<Row>> => ({
+      items: rowsFrom(Number(cursor || 0), cursor ? 1 : 2),
+      nextCursor: "",
+      total: 3,
+    }));
     const exp = useExportAll({ name: () => "t", columns: () => ["id"], fetch });
     await exp.run("json");
     expect(fetch.mock.calls.map((c) => c[0])).toEqual(["", "2"]);

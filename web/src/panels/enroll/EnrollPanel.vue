@@ -244,8 +244,7 @@ onUnmounted(clearCopiedTimer);
             ? 'whitespace-pre'
             : 'wrap-break-word whitespace-pre-wrap'
         "
-        >{{ artifact.content || artifact.command }}</pre
-      >
+        >{{ artifact.content || artifact.command }}</pre>
     </div>
   </div>
 </template>

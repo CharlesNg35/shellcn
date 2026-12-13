@@ -34,9 +34,7 @@ export interface TerminalPreferences {
 }
 
 export type TerminalToggle =
-  | "copyOnSelect"
-  | "screenReaderMode"
-  | "cursorBlink";
+  "copyOnSelect" | "screenReaderMode" | "cursorBlink";
 
 export interface TerminalDisplay {
   cursorStyle: CursorStyle;

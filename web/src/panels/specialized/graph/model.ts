@@ -1,4 +1,4 @@
-import { MarkerType, Position, type Edge, type Node } from "@vue-flow/core";
+import { MarkerType, Position, type Edge, type Node } from "@xyflow/vue";
 import type {
   GraphEdge,
   GraphField,
@@ -175,13 +175,13 @@ export function mergeGraph(
   return { nodes, edges, truncated };
 }
 
-export interface RecordNodeData {
+export type RecordNodeData = {
   label: string;
   group?: string;
   fields: GraphField[];
   inFields: string[];
   outFields: string[];
-}
+};
 
 export const GRAPH_COMPACT = Symbol("graph-compact");
 
@@ -239,7 +239,7 @@ export function toFlowNodes(
   edges: GraphEdge[],
   positions: Map<string, Point>,
   vertical = false,
-): Node[] {
+): Node<RecordNodeData>[] {
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const links = fieldLinks(byId, edges);
   const degree = new Map<string, number>();

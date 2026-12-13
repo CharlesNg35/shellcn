@@ -6,12 +6,7 @@ import { cellText } from "./queryResults";
 // database type the query stream reports.
 
 export type CellKind =
-  | "number"
-  | "bool"
-  | "datetime"
-  | "json"
-  | "binary"
-  | "text";
+  "number" | "bool" | "datetime" | "json" | "binary" | "text";
 
 const NUMBER =
   /^(int|integer|smallint|bigint|tinyint|mediumint|int2|int4|int8|serial|bigserial|smallserial|numeric|decimal|real|double|float|float4|float8|money|oid|year|unsigned|bit)\b/i;

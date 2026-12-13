@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, inject, ref, type Ref } from "vue";
-import { Handle, Position } from "@vue-flow/core";
+import { Handle, Position } from "@xyflow/vue";
 import AppIcon from "@/components/AppIcon.vue";
 import {
   GRAPH_COMPACT,

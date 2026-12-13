@@ -68,8 +68,7 @@ function submit(): void {
       </p>
       <pre
         class="max-h-40 overflow-auto rounded bg-surface-50 p-2 font-mono text-[11px] whitespace-pre-wrap text-surface-600 dark:bg-surface-900 dark:text-surface-300"
-        >{{ query }}</pre
-      >
+        >{{ query }}</pre>
       <div class="flex justify-end gap-2">
         <Button
           type="button"

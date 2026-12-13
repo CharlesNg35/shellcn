@@ -35,8 +35,12 @@ function installKV(page: (cursor: string, filter: string) => PageBody): void {
   });
 }
 
-function mountPanel(config: Record<string, unknown> = {}) {
+function mountPanel(
+  config: Record<string, unknown> = {},
+  attachTo?: HTMLElement,
+) {
   return mount(KVPanel, {
+    attachTo,
     props: {
       connectionId: "c1",
       source: { routeId: "kv.list" },
@@ -55,7 +59,8 @@ function rowLabels(w: ReturnType<typeof mountPanel>): string[] {
 }
 
 // jsdom has no layout, so PrimeVue's VirtualScroller would measure a zero-height
-// viewport and render nothing; a fake box lets it compute a real window.
+// viewport and render nothing; a fake box lets it compute a real window. The
+// panel must be attached: a detached element has no computed padding.
 function withLayout(height: number): () => void {
   const proto = HTMLElement.prototype;
   const offsetHeight = Object.getOwnPropertyDescriptor(proto, "offsetHeight")!;
@@ -184,7 +189,7 @@ describe("KVPanel", () => {
     installKV(() => ({ items, nextCursor: "" }));
     const restoreLayout = withLayout(320);
     try {
-      const w = mountPanel({ delimiter: ":" });
+      const w = mountPanel({ delimiter: ":" }, document.body);
       await flushPromises();
 
       const scroller = w.findComponent({ name: "VirtualScroller" });
@@ -207,7 +212,7 @@ describe("KVPanel", () => {
     installKV(() => ({ items, nextCursor: "" }));
     const restoreLayout = withLayout(320);
     try {
-      const w = mountPanel();
+      const w = mountPanel({}, document.body);
       await flushPromises();
 
       expect(

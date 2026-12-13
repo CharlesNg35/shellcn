@@ -76,8 +76,7 @@ describe("TimelinePanel", () => {
   it("keeps the existing timeline visible during background refresh", async () => {
     vi.useFakeTimers();
     let resolveRefresh:
-      | ((value: { items: Array<Record<string, string>> }) => void)
-      | undefined;
+      ((value: { items: Array<Record<string, string>> }) => void) | undefined;
     fetchPage
       .mockResolvedValueOnce({
         items: [
