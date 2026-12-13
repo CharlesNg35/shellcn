@@ -1,21 +1,21 @@
-import { docker, targetContainer } from "./docker";
-import { live } from "./env";
+import { docker, targetContainer } from "../docker";
+import { live } from "../env";
 import {
   createConnection,
   expect,
   openConnection,
   test,
   uniqueName,
-} from "./fixtures";
-import { pluginManifest, probeValue } from "./manifest";
-import { createLiveConnection } from "./connections";
-import { snap, snapOverlay } from "./snap";
+} from "../fixtures";
+import { pluginManifest, probeValue } from "../manifest";
+import { createLiveConnection } from "../connections";
+import { snap, snapOverlay } from "../snap";
 import {
   closeFind,
   terminal,
   terminalFind,
   waitConnected,
-} from "./terminal-helpers";
+} from "../terminal-helpers";
 
 const ssh = live.targets.ssh;
 const tunnelPort = 18080;
@@ -148,6 +148,8 @@ test("a web tunnel opens a page only the SSH server can reach", async ({
   await expect(opened.getByRole("heading", { name: tunnelPage })).toBeVisible({
     timeout: 20_000,
   });
+  // A popup left behind the app tab paints no frames to capture.
+  await opened.bringToFront();
   await opened.screenshot({
     path: `${live.root}/tmp/screens/ssh-depth/tunnel-opened.png`,
     timeout: 15_000,
@@ -188,6 +190,7 @@ test("a web tunnel opens a page only the SSH server can reach", async ({
     failed.getByRole("heading", { name: "Could not reach the service" }),
   ).toBeVisible({ timeout: 20_000 });
   await expect(failed.getByText(/could not open localhost:1/)).toBeVisible();
+  await failed.bringToFront();
   await failed.screenshot({
     path: `${live.root}/tmp/screens/ssh-depth/tunnel-unreachable.png`,
     timeout: 15_000,
