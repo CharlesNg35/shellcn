@@ -51,6 +51,8 @@ export function useActionPreview(
           resource: context.value.resource,
           record: context.value.record,
         };
+        const idField = pv.idField ?? "id";
+        const seen = new Set<string>();
         const loaded: Row[] = [];
         let cursor: string | undefined;
         let matched = 0;
@@ -65,7 +67,14 @@ export function useActionPreview(
             },
           );
           if (mine !== seq) return;
-          loaded.push(...page.items);
+          // Only unique, addressable rows are listed: the confirm posts what
+          // the dialog counts, even if a source repeats a row across pages.
+          for (const row of page.items) {
+            const id = text(row[idField]);
+            if (!id || seen.has(id) || loaded.length >= PREVIEW_CAP) continue;
+            seen.add(id);
+            loaded.push(row);
+          }
           matched = Math.max(page.total ?? 0, loaded.length);
           cursor = page.nextCursor || undefined;
         } while (cursor && loaded.length < PREVIEW_CAP);
@@ -83,7 +92,7 @@ export function useActionPreview(
 
   const ids = computed(() => {
     const field = preview.value?.idField ?? "id";
-    return rows.value.map((r) => text(r[field])).filter(Boolean);
+    return rows.value.map((r) => text(r[field]));
   });
 
   const items = computed<PreviewItem[]>(() => {

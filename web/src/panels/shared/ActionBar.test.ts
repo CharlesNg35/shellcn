@@ -1509,6 +1509,46 @@ describe("ActionBar privileged confirmation", () => {
     w.unmount();
   });
 
+  it("lists and counts each id once when a source repeats rows across pages", async () => {
+    const page = (from: number, n: number) =>
+      Array.from({ length: n }, (_, i) => ({
+        id: `c${from + i}`,
+        name: `c${from + i}`,
+      }));
+    installFetch((url) => {
+      const cursor = new URL(url, "http://x").searchParams.get("cursor");
+      return cursor
+        ? { body: { items: page(400, 500), nextCursor: "" } }
+        : { body: { items: page(0, 500), nextCursor: "500" } };
+    });
+    const prune: Action = {
+      id: "prune",
+      label: "Prune stopped",
+      routeId: "res.prune",
+      method: "POST",
+      risk: RiskLevel.Destructive,
+      requiresConfirm: true,
+      critical: true,
+      noun: { one: "container", other: "containers" },
+      verb: "Remove",
+      preview: { source: { routeId: "res.prunable" } },
+    };
+    const w = mount(ActionBar, {
+      attachTo: document.body,
+      props: { connectionId: "c1", actions: [prune] },
+    });
+    await w.find("button").trigger("click");
+    await flushPromises();
+    const dialog = document.body.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain("900 containers");
+    expect(dialog.textContent).toContain("Type 900 to confirm");
+    expect(
+      dialog.querySelectorAll('[data-test="preview-list"] li'),
+    ).toHaveLength(900);
+    expect(dialogButton("Remove 900 containers")).toBeTruthy();
+    w.unmount();
+  });
+
   it("keeps a previewed action disabled when nothing would be affected", async () => {
     installFetch(() => ({ body: { items: [] } }));
     const prune: Action = {

@@ -3,6 +3,9 @@ package plugin
 import (
 	"encoding/json"
 	"fmt"
+	"strconv"
+	"strings"
+	"unicode/utf8"
 )
 
 // PreviewIDsKey is the body key a previewed action's confirm posts its listed
@@ -60,4 +63,53 @@ func PreviewIDs(rc *RequestContext) ([]string, error) {
 		}
 	}
 	return out, nil
+}
+
+// previewAuditItems bounds each list a previewed action writes to its audit
+// event; the counts stay exact.
+const previewAuditItems = 50
+
+// previewAuditTail leaves room for " … and N more" inside AuditDetailMaxValue.
+const previewAuditTail = 24
+
+// AuditPreview records on the route's audit event, through AuditDetail, what a
+// previewed confirm asked for and what it did: "requested" (the ids), "done"
+// (the names acted on) and "skipped" (each name with its reason). Each reads
+// "N: a, b, … and M more", whole items only, within the detail value cap.
+// Like AuditDetail it is not safe for concurrent use: call it once, from the
+// handler's own goroutine, after the per-item work is done.
+func AuditPreview(rc *RequestContext, requested []string, out PreviewOutcome) {
+	skipped := make([]string, len(out.Skipped))
+	for i, s := range out.Skipped {
+		name := s.Name
+		if name == "" {
+			name = s.ID
+		}
+		skipped[i] = name + " (" + s.Reason + ")"
+	}
+	rc.AuditDetail("requested", auditList(requested))
+	rc.AuditDetail("done", auditList(out.Done))
+	rc.AuditDetail("skipped", auditList(skipped))
+}
+
+func auditList(items []string) string {
+	var b strings.Builder
+	b.WriteString(strconv.Itoa(len(items)))
+	shown := 0
+	for _, it := range items {
+		sep := ", "
+		if shown == 0 {
+			sep = ": "
+		}
+		if shown == previewAuditItems ||
+			utf8.RuneCountInString(b.String())+utf8.RuneCountInString(sep+it)+previewAuditTail > AuditDetailMaxValue {
+			break
+		}
+		b.WriteString(sep + it)
+		shown++
+	}
+	if rest := len(items) - shown; rest > 0 {
+		fmt.Fprintf(&b, " … and %d more", rest)
+	}
+	return b.String()
 }

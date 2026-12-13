@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/charlesng35/shellcn/sdk/plugin"
@@ -177,12 +178,18 @@ func TestActionPreviewNeedsASafeListANounAndAConfirm(t *testing.T) {
 		"no noun":     {ID: "a", Label: "Prune", RouteID: "x.prune", Confirm: true, Preview: preview("x.prunable")},
 		"no confirm":  {ID: "a", Label: "Prune", RouteID: "x.prune", Noun: noun, Preview: preview("x.prunable")},
 		"route input": {ID: "a", Label: "Prune", RouteID: "x.prune.form", Confirm: true, Noun: noun, Preview: preview("x.prunable")},
+		"GET route":   {ID: "a", Label: "Prune", RouteID: "x.prunable", Confirm: true, Noun: noun, Preview: preview("x.prunable")},
 	}
 	for name, a := range cases {
 		m := base
 		m.Actions = []plugin.Action{a}
-		if err := plugin.Validate(m, routes); err == nil {
+		err := plugin.Validate(m, routes)
+		if err == nil {
 			t.Errorf("%s: preview should be rejected", name)
+			continue
+		}
+		if (name == "route input" || name == "GET route") && !strings.Contains(err.Error(), "must be a non-GET with no input") {
+			t.Errorf("%s: rejected for the wrong reason: %v", name, err)
 		}
 	}
 	ok := base
