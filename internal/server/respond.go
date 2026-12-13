@@ -41,24 +41,23 @@ func statusFor(err error) int {
 		return statusClientClosedRequest
 	case errors.Is(err, context.DeadlineExceeded):
 		return http.StatusGatewayTimeout
-	case errors.Is(err, plugin.ErrInvalidInput), errors.Is(err, models.ErrInvalidInput):
+	}
+	if status, ok := plugin.HTTPStatusFor(err); ok {
+		return status
+	}
+	switch {
+	case errors.Is(err, models.ErrInvalidInput):
 		return http.StatusBadRequest
-	case errors.Is(err, plugin.ErrUnauthorized), errors.Is(err, auth.ErrInvalidCredentials):
+	case errors.Is(err, auth.ErrInvalidCredentials):
 		return http.StatusUnauthorized
-	case errors.Is(err, plugin.ErrForbidden), errors.Is(err, policy.ErrForbidden),
-		errors.Is(err, models.ErrForbidden), errors.Is(err, auth.ErrAccountDisabled):
+	case errors.Is(err, policy.ErrForbidden), errors.Is(err, models.ErrForbidden), errors.Is(err, auth.ErrAccountDisabled):
 		return http.StatusForbidden
-	case errors.Is(err, plugin.ErrNotFound), errors.Is(err, store.ErrNotFound):
+	case errors.Is(err, store.ErrNotFound):
 		return http.StatusNotFound
-	case errors.Is(err, plugin.ErrConflict), errors.Is(err, models.ErrConflict), errors.Is(err, plugin.ErrAlreadyExists):
+	case errors.Is(err, models.ErrConflict):
 		return http.StatusConflict
-	case errors.Is(err, plugin.ErrUnavailable), errors.Is(err, session.ErrSessionLimit),
-		errors.Is(err, session.ErrChannelLimit), errors.Is(err, transport.ErrAgentUnavailable):
+	case errors.Is(err, session.ErrSessionLimit), errors.Is(err, session.ErrChannelLimit):
 		return http.StatusServiceUnavailable
-	case errors.Is(err, plugin.ErrNotSupported):
-		return http.StatusNotImplemented
-	case errors.Is(err, plugin.ErrTooLarge):
-		return http.StatusRequestEntityTooLarge
 	default:
 		return http.StatusInternalServerError
 	}

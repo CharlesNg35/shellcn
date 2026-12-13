@@ -186,12 +186,9 @@ func libpodDo(rc *plugin.RequestContext, method, path string) (*http.Response, e
 }
 
 func checkLibpodStatus(resp *http.Response, path string) error {
-	if resp.StatusCode == http.StatusNotFound {
-		return plugin.ErrNotFound
+	if resp.StatusCode < http.StatusBadRequest {
+		return nil
 	}
-	if resp.StatusCode >= http.StatusBadRequest {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return fmt.Errorf("%w: libpod %s: %s", plugin.ErrUnavailable, path, strings.TrimSpace(string(body)))
-	}
-	return nil
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	return plugin.ErrorForHTTPStatus(resp.StatusCode, fmt.Sprintf("libpod %s: %s", path, strings.TrimSpace(string(body))), nil)
 }
