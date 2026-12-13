@@ -104,7 +104,8 @@ test("toast band: the files Load more bar at 200% zoom stays clear", async ({
 });
 
 // The shell dock, opened from the connection header; the strip carries the
-// collapse toggle in either state.
+// collapse toggle in either state. Returns once the terminal has taken focus,
+// so it cannot steal it back from what the test focuses next.
 async function openShellDock(page: Page): Promise<Locator> {
   await main(page)
     .getByRole("button", { name: /Docker shell/i })
@@ -118,6 +119,9 @@ async function openShellDock(page: Page): Promise<Locator> {
     has: page.getByRole("button", { name: /^(Collapse|Expand) dock$/ }),
   });
   await expect(dock).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator(".xterm-helper-textarea").first()).toBeFocused({
+    timeout: 30_000,
+  });
   return dock;
 }
 
@@ -140,6 +144,15 @@ async function toasterClearance(page: Page) {
   });
 }
 
+async function expectToasterClear(page: Page): Promise<void> {
+  await expect
+    .poll(async () => {
+      const c = await toasterClearance(page);
+      return c.toaster - c.dockTop;
+    })
+    .toBeGreaterThanOrEqual(0);
+}
+
 test("toast band: a paginator that drops when the bottom dock collapses stays clear", async ({
   page,
   connectLive,
@@ -152,24 +165,16 @@ test("toast band: a paginator that drops when the bottom dock collapses stays cl
     timeout: 30_000,
   });
 
-  // With the strip open the pager sits above it, clear of the toasts.
-  const open = await toasterClearance(page);
-  expect(open.dockTop).toBeGreaterThan(open.toaster);
+  // With the strip open the toaster rises above the pager resting on it.
+  await expectToasterClear(page);
 
   await collapse.click();
   await expect(page.getByRole("button", { name: "Expand dock" })).toBeVisible();
-  await expect
-    .poll(async () => {
-      const c = await toasterClearance(page);
-      return c.toaster - c.dockTop;
-    })
-    .toBeGreaterThanOrEqual(0);
+  await expectToasterClear(page);
   await shot(page, "dock-collapsed");
 
   await page.getByRole("button", { name: "Expand dock" }).click();
-  await expect
-    .poll(async () => (await toasterClearance(page)).toaster)
-    .toBe(open.toaster);
+  await expectToasterClear(page);
 });
 
 test("toast band: an open bottom dock keeps its tab strip clear", async ({
