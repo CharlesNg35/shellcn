@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, useTemplateRef } from "vue";
 import Button from "primevue/button";
 import Menu from "primevue/menu";
 import SelectButton from "primevue/selectbutton";
@@ -106,10 +106,20 @@ const exportItems = computed(() => [
       current.value?.result && emit("export", current.value.result, "json"),
   },
 ]);
+
+const root = useTemplateRef<HTMLElement>("root");
+defineExpose({ focus: () => root.value?.focus() });
 </script>
 
 <template>
-  <div class="flex min-h-0 flex-1 flex-col overflow-hidden">
+  <div
+    ref="root"
+    role="region"
+    :aria-label="label"
+    tabindex="-1"
+    data-focus-inset
+    class="flex min-h-0 flex-1 flex-col overflow-hidden"
+  >
     <Tabs
       v-if="entries.length > 1"
       :value="current?.key ?? ''"
