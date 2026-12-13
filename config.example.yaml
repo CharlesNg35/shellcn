@@ -24,6 +24,9 @@ server:
   # Largest single message an agent may send over its tunnel, in bytes. 0 means
   # 1 MiB; values below 256 KiB are raised to it.
   tunnel_message_limit: 0
+  # Bearer token a remote Prometheus sends to scrape /metrics. Empty means only
+  # clients on this host (not forwarded through a proxy) can read /metrics.
+  metrics_token: ""
 
 # Proxied web apps are served from their own origin, never the app's.
 proxy:

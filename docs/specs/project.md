@@ -1306,7 +1306,9 @@ included); read/delete are audited separately from the stream route.
 The gateway itself is observable, behind interfaces from day one: `log/slog`
 structured logs (JSON for production, colorized console only for interactive
 local); Prometheus metrics (sessions/channels open, action latency, WS
-connections, failed authorizations, secret-access counts); optional OpenTelemetry
+connections, failed authorizations, secret-access counts) on `/metrics`, served
+only to loopback clients unless `server.metrics_token` admits a remote scraper
+by bearer token; optional OpenTelemetry
 traces; `/healthz` for gateway/store readiness (per-connection health is
 session-owned).
 

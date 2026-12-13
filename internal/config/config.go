@@ -63,6 +63,10 @@ type ServerConfig struct {
 	// bytes. Zero or less means the 1 MiB default; values below 256 KiB are
 	// raised to it, the largest message the tunnel protocol sends.
 	TunnelMessageLimit int64 `mapstructure:"tunnel_message_limit"`
+	// MetricsToken lets a remote Prometheus scrape /metrics with
+	// "Authorization: Bearer <token>". Without it /metrics answers only
+	// clients on the same host.
+	MetricsToken string `mapstructure:"metrics_token"`
 }
 
 type AuthConfig struct {
@@ -252,6 +256,7 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("server.public_url", "")
 	v.SetDefault("server.stream_message_limit", 0)
 	v.SetDefault("server.tunnel_message_limit", 0)
+	v.SetDefault("server.metrics_token", "")
 	v.SetDefault("proxy.origin", "")
 	v.SetDefault("proxy.addr", "")
 	v.SetDefault("auth.session_ttl", "24h")

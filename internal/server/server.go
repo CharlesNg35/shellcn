@@ -93,6 +93,9 @@ type Deps struct {
 	// TunnelMessageLimit caps one message from an agent tunnel; see
 	// transport.TunnelMessageLimit for the default and floor.
 	TunnelMessageLimit int64
+	// MetricsToken admits remote /metrics scrapes that bear it; without it
+	// only loopback clients may read /metrics.
+	MetricsToken string
 
 	// ProxyAuth signs the proxy origin's one-time codes and sessions.
 	ProxyAuth *auth.ProxyAuth
@@ -173,14 +176,14 @@ func (s *Server) routes() chi.Router {
 		r.Use(s.accessLog)
 	}
 
-	// Observability endpoints are unauthenticated.
+	// Health is public; metrics are local unless a scrape token is configured.
 	if s.deps.Health != nil {
 		r.Get("/healthz", s.deps.Health.Handler())
 	} else {
 		r.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
 	}
 	if s.deps.Metrics != nil {
-		r.Handle("/metrics", s.deps.Metrics.Handler())
+		r.With(s.requireMetricsAccess).Handle("/metrics", s.deps.Metrics.Handler())
 	}
 
 	r.Route("/api", func(api chi.Router) {
