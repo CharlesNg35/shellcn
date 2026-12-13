@@ -70,6 +70,7 @@ func Connect(ctx context.Context, cfg plugin.ConnectConfig) (plugin.Session, err
 	sess := NewSession(client)
 	sess.jump = hop
 	sess.alive = opts.Alive
+	sess.storage = cfg.Storage
 	sess.watch(sess.primary)
 	if hop != nil {
 		hop.startWatching(sess.watch)

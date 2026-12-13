@@ -2,6 +2,7 @@ package ssh_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/charlesng35/shellcn/plugins/ssh"
@@ -17,8 +18,8 @@ func TestManifestValidates(t *testing.T) {
 
 func TestManifestExposesTerminalAndFiles(t *testing.T) {
 	m := ssh.New().Manifest()
-	if len(m.Tabs) != 3 {
-		t.Fatalf("tabs: got %d want 3", len(m.Tabs))
+	if len(m.Tabs) != 4 || m.Tabs[3].Key != "tunnels" || m.Tabs[3].Source.RouteID != "ssh.tunnel.list" {
+		t.Fatalf("tabs: got %d, want terminal, files, snippets and tunnels", len(m.Tabs))
 	}
 	if m.Tabs[0].Key != "terminal" || m.Tabs[0].Type != plugin.PanelTerminal || m.Tabs[0].Source.RouteID != "ssh.shell" {
 		t.Fatalf("terminal tab not wired to ssh.shell: %+v", m.Tabs[0])
@@ -49,10 +50,18 @@ func TestManifestExposesTerminalAndFiles(t *testing.T) {
 	if cfg, ok := m.Tabs[2].Config.(plugin.TableConfig); !ok || cfg.EmptyText == "" {
 		t.Fatalf("snippets table should declare an empty state: %#v", m.Tabs[2].Config)
 	}
+	// Web tunnels are served on the proxy origin; no route binds or releases
+	// a listener on the gateway, which a browser could not use and would
+	// expose the server's network to anyone reaching the gateway.
+	risks := map[string]plugin.RiskLevel{}
 	for _, route := range ssh.New().Routes() {
-		if route.ID == "ssh.tunnel.list" || route.ID == "ssh.tunnel.open" || route.ID == "ssh.tunnel.close" {
-			t.Fatalf("ssh should not expose browser-local tunnel route %q", route.ID)
+		if route.ID == "ssh.tunnel.close" || strings.Contains(route.ID, "listen") {
+			t.Fatalf("ssh should not expose a gateway-listener tunnel route %q", route.ID)
 		}
+		risks[route.ID] = route.Risk
+	}
+	if risks["ssh.tunnel.open"] != plugin.RiskPrivileged || risks["ssh.tunnel.create"] != plugin.RiskWrite {
+		t.Fatalf("tunnel routes should be privileged to open and a write to create: %v", risks)
 	}
 }
 

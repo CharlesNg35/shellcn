@@ -1,0 +1,177 @@
+package sshsftp
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/charlesng35/shellcn/sdk/plugin"
+)
+
+const testProxyPrefix = "/api/connections/c1/proxy"
+
+func tunnelSession(t *testing.T, srv *sshTestServer, storage plugin.Storage) *Session {
+	t.Helper()
+	sess, err := Connect(context.Background(), plugin.ConnectConfig{Config: srv.config(), Net: pluginNet{}, Storage: storage})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = sess.Close() })
+	return sess.(*Session)
+}
+
+func tunnelRC(s *Session, storage plugin.Storage, params map[string]string, body any) *plugin.RequestContext {
+	var raw []byte
+	if body != nil {
+		raw, _ = json.Marshal(body)
+	}
+	return plugin.NewRequestContext(context.Background(), plugin.User{ID: "u1"}, s, params, url.Values{}, raw).
+		WithStorage(storage).WithProxyPrefix(testProxyPrefix)
+}
+
+func proxyGet(s *Session, path string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodGet, path, nil)
+	req.Header.Set(plugin.ProxyPrefixHeader, testProxyPrefix)
+	rec := httptest.NewRecorder()
+	s.ServeHTTPProxy(rec, req)
+	return rec
+}
+
+// webOnlyReachableFromServer serves a page on loopback, the way a service
+// bound to the SSH server's localhost would be.
+func webOnlyReachableFromServer(t *testing.T) (port int, seen chan string) {
+	t.Helper()
+	seen = make(chan string, 8)
+	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen <- r.URL.Path
+		w.Header().Set("Content-Type", "text/plain")
+		_, _ = io.WriteString(w, "dashboard")
+	}))
+	t.Cleanup(web.Close)
+	_, p, _ := net.SplitHostPort(strings.TrimPrefix(web.URL, "http://"))
+	n, _ := strconv.Atoi(p)
+	return n, seen
+}
+
+func TestWebTunnelOpensAServiceOnlyTheServerReaches(t *testing.T) {
+	srv := newSSHServer(t)
+	defer srv.Close()
+	storage := newTestPluginStorage()
+	s := tunnelSession(t, srv, storage)
+	port, seen := webOnlyReachableFromServer(t)
+
+	created, err := tunnelCreate(tunnelRC(s, storage, nil, map[string]any{"name": "Grafana", "host": "127.0.0.1", "port": port, "scheme": "http"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tun := created.(webTunnel)
+
+	page, err := tunnelList(tunnelRC(s, storage, nil, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := page.(plugin.Page[plugin.TableRow]).Items
+	if len(rows) != 1 || rows[0]["target"] != tun.target() || rows[0]["name"] != "Grafana" {
+		t.Fatalf("tunnel list = %+v", rows)
+	}
+
+	opened, err := tunnelOpen(tunnelRC(s, storage, map[string]string{"id": tun.ID}, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := opened.(map[string]any)["url"].(string)
+	if want := testProxyPrefix + "/tunnel/" + tun.ID + "/"; link != want {
+		t.Fatalf("open url = %q, want %q", link, want)
+	}
+
+	rec := proxyGet(s, "/tunnel/"+tun.ID+"/api/health")
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "dashboard") {
+		t.Fatalf("proxied tunnel = %d %q", rec.Code, rec.Body.String())
+	}
+	if path := <-seen; path != "/api/health" {
+		t.Fatalf("upstream path = %q, want /api/health", path)
+	}
+}
+
+func TestWebTunnelReachesOnlySavedTunnels(t *testing.T) {
+	srv := newSSHServer(t)
+	defer srv.Close()
+	storage := newTestPluginStorage()
+	s := tunnelSession(t, srv, storage)
+	if rec := proxyGet(s, "/tunnel/not-a-tunnel/"); rec.Code != http.StatusNotFound {
+		t.Fatalf("unknown tunnel = %d, want 404", rec.Code)
+	}
+	for _, path := range []string{"/", "/container/x/80/", "/tunnel/"} {
+		if rec := proxyGet(s, path); rec.Code != http.StatusBadRequest {
+			t.Fatalf("%s = %d, want 400", path, rec.Code)
+		}
+	}
+}
+
+func TestWebTunnelExplainsAServerThatRefusesForwarding(t *testing.T) {
+	srv := newSSHServer(t)
+	defer srv.Close()
+	storage := newTestPluginStorage()
+	s := tunnelSession(t, srv, storage)
+	port, _ := webOnlyReachableFromServer(t)
+	created, err := tunnelCreate(tunnelRC(s, storage, nil, map[string]any{"name": "app", "port": port}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.noForwarding.Store(true)
+	rec := proxyGet(s, "/tunnel/"+created.(webTunnel).ID+"/")
+	if rec.Code != http.StatusBadGateway {
+		t.Fatalf("refused forwarding = %d %q, want 502", rec.Code, rec.Body.String())
+	}
+}
+
+func TestWebTunnelInputIsValidated(t *testing.T) {
+	srv := newSSHServer(t)
+	defer srv.Close()
+	storage := newTestPluginStorage()
+	s := tunnelSession(t, srv, storage)
+	for _, body := range []map[string]any{
+		{"name": "x", "port": 0},
+		{"name": "x", "port": 70000},
+		{"name": "x", "port": 80, "scheme": "ftp"},
+		{"name": "x", "port": 80, "host": "evil.example/@x"},
+		{"name": "  ", "port": 80},
+	} {
+		if _, err := tunnelCreate(tunnelRC(s, storage, nil, body)); !errors.Is(err, plugin.ErrInvalidInput) {
+			t.Fatalf("%v: err = %v, want invalid input", body, err)
+		}
+	}
+	created, err := tunnelCreate(tunnelRC(s, storage, nil, map[string]any{"name": "app", "port": 8080}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tun := created.(webTunnel); tun.Host != "localhost" || tun.Scheme != "http" {
+		t.Fatalf("defaults = %+v, want localhost over http", tun)
+	}
+}
+
+func TestWebTunnelRoutesCarryRisk(t *testing.T) {
+	want := map[string]plugin.RiskLevel{
+		"ssh.tunnel.list":   plugin.RiskSafe,
+		"ssh.tunnel.create": plugin.RiskWrite,
+		"ssh.tunnel.open":   plugin.RiskPrivileged,
+		"ssh.tunnel.delete": plugin.RiskDestructive,
+	}
+	for _, route := range TunnelRoutes("ssh", "ssh") {
+		if route.Risk != want[route.ID] || route.Permission == "" || route.AuditEvent == "" {
+			t.Fatalf("%s: risk %q permission %q audit %q", route.ID, route.Risk, route.Permission, route.AuditEvent)
+		}
+		delete(want, route.ID)
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing routes: %v", want)
+	}
+}
