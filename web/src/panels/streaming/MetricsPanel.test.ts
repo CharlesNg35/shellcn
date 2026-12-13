@@ -28,7 +28,7 @@ const stubs = {
   GaugeChart: { template: '<div class="gauge" />' },
   TimeSeriesChart: {
     name: "TimeSeriesChart",
-    props: ["data", "hideTitle"],
+    props: ["data", "hideTitle", "lines"],
     template: '<div class="series" />',
   },
 };
@@ -189,6 +189,33 @@ describe("MetricsPanel", () => {
     expect(w.find('[data-test="metrics-collecting"]').text()).toMatch(
       /Collecting… 1s of (1m|5m|15m|1h)/,
     );
+  });
+
+  it("draws relative thresholds only once the sample carries their base, and follows it", async () => {
+    const w = mountPanel({
+      series: [
+        {
+          key: "used",
+          unit: "bytes",
+          warnAt: 80,
+          criticalAt: 95,
+          thresholdOf: "limit",
+        },
+      ],
+    });
+    const vm = w.vm as unknown as { onFrame: (raw: string) => void };
+    const line = async () => {
+      await nextAnimationFrame();
+      await flushPromises();
+      const chart = w.findComponent({ name: "TimeSeriesChart" });
+      return (chart.props("lines") as ChartLine[])[0];
+    };
+    vm.onFrame('{"ts":1765000001000,"used":10}');
+    expect(await line()).not.toHaveProperty("warnAt");
+    vm.onFrame('{"ts":1765000002000,"used":10,"limit":1000}');
+    expect(await line()).toMatchObject({ warnAt: 800, criticalAt: 950 });
+    vm.onFrame('{"ts":1765000003000,"used":10,"limit":2000}');
+    expect(await line()).toMatchObject({ warnAt: 1600, criticalAt: 1900 });
   });
 
   it("skips a sample that carries none of the charted series", async () => {

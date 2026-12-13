@@ -670,7 +670,7 @@ func ContainerStatsConfig() plugin.MetricsConfig {
 		},
 		Series: []plugin.MetricSeries{
 			{Key: "cpuPct", Label: "CPU", Unit: "%", Group: "CPU"},
-			{Key: "memUsed", Label: "Memory", Unit: "bytes", Group: "Memory"},
+			{Key: "memUsed", Label: "Memory", Unit: "bytes", Group: "Memory", WarnAt: plugin.Threshold(80), CriticalAt: plugin.Threshold(95), ThresholdOf: "memLimit"},
 			{Key: "netRxRate", Label: "In", Unit: "bytes/s", Group: "Network"},
 			{Key: "netTxRate", Label: "Out", Unit: "bytes/s", Group: "Network"},
 			{Key: "blkReadRate", Label: "Read", Unit: "bytes/s", Group: "Block I/O"},

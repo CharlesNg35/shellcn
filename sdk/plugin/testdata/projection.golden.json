@@ -1098,6 +1098,9 @@
               "lowerIsWorse": {
                 "type": "boolean"
               },
+              "thresholdOf": {
+                "type": "string"
+              },
               "unit": {
                 "type": "string"
               },
