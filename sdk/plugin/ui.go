@@ -142,6 +142,34 @@ type Column struct {
 	Precision *int `json:"precision,omitempty"`
 	// Severities maps lower-cased badge values to colors.
 	Severities map[string]Severity `json:"severities,omitempty"`
+	// Filterable offers a per-column filter; the list route must honor
+	// PageRequest.Where for this key. FilterOps narrows the offered operators
+	// (empty → a default set for the column type).
+	Filterable bool       `json:"filterable,omitempty"`
+	FilterOps  []FilterOp `json:"filterOps,omitempty"`
+	// DataType is the backend's own type name, shown in the header. PrimaryKey
+	// and ForeignKey mark key columns (ForeignKey names the referenced object).
+	DataType   string `json:"dataType,omitempty"`
+	PrimaryKey bool   `json:"primaryKey,omitempty"`
+	ForeignKey string `json:"foreignKey,omitempty"`
+	// Redacted marks a column whose values the backend masks; copies emit no
+	// value for it.
+	Redacted bool `json:"redacted,omitempty"`
+}
+
+// SQLQuote selects how SQLCopy quotes identifiers.
+type SQLQuote string
+
+const (
+	SQLQuoteDouble   SQLQuote = "double"   // "name" (ANSI, PostgreSQL)
+	SQLQuoteBacktick SQLQuote = "backtick" // `name` (MySQL)
+)
+
+// SQLCopy names the table an INSERT copy targets. Table holds the qualified
+// name's parts, templated like route params (e.g. "${resource.name}").
+type SQLCopy struct {
+	Quote SQLQuote `json:"quote"`
+	Table []string `json:"table"`
 }
 
 // RowClickAction declares what a click on a table row's body does.
@@ -162,6 +190,10 @@ type TableConfig struct {
 	Watch         *DataSource `json:"watch,omitempty"`
 	ActionIDs     []string    `json:"actionIds,omitempty"`
 	RowActionIDs  []string    `json:"rowActionIds,omitempty"`
+	// MenuActionIDs are single-row actions offered in each row's ⋮ and
+	// right-click menu (with the row as the action's resource), next to the
+	// RowActionIDs.
+	MenuActionIDs []string `json:"menuActionIds,omitempty"`
 	// Selectable makes rows selectable (checkboxes) even without RowActionIDs —
 	// for a browse table where actions live in the detail view, not a row bar.
 	// Declaring RowActionIDs implies it.
@@ -183,6 +215,9 @@ type TableConfig struct {
 
 	// StagedEdits batches local row edits until the user commits or discards them.
 	StagedEdits bool `json:"stagedEdits,omitempty"`
+
+	// SQLCopy lets the grid copy rows as INSERT statements.
+	SQLCopy *SQLCopy `json:"sqlCopy,omitempty"`
 
 	// HiddenColumns omits helper fields when columns are inferred from row data.
 	HiddenColumns []string `json:"hiddenColumns,omitempty"`

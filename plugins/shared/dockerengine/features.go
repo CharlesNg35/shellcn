@@ -694,11 +694,11 @@ func EventsTimelineConfig(watch *plugin.DataSource) plugin.TimelineConfig {
 
 func ProcessColumns() []plugin.Column {
 	return []plugin.Column{
-		{Key: "uid", Label: "UID", Sortable: true},
-		{Key: "pid", Label: "PID", Sortable: true},
-		{Key: "ppid", Label: "PPID", Sortable: true},
-		{Key: "c", Label: "CPU", Sortable: true},
-		{Key: "stime", Label: "Started", Sortable: true},
+		{Key: "uid", Label: "UID", Sortable: true, Filterable: true},
+		{Key: "pid", Label: "PID", Sortable: true, Filterable: true},
+		{Key: "ppid", Label: "PPID", Sortable: true, Filterable: true},
+		{Key: "c", Label: "CPU", Sortable: true, Filterable: true},
+		{Key: "stime", Label: "Started", Sortable: true, Filterable: true},
 		{Key: "tty", Label: "TTY"},
 		{Key: "time", Label: "Time"},
 		{Key: "cmd", Label: "Command"},
@@ -707,9 +707,9 @@ func ProcessColumns() []plugin.Column {
 
 func ImageHistoryColumns() []plugin.Column {
 	return []plugin.Column{
-		{Key: "id", Label: "Layer", Sortable: true},
-		{Key: "createdAt", Label: "Created", Type: plugin.ColumnDateTime, Sortable: true},
-		{Key: "size", Label: "Size", Type: plugin.ColumnBytes, Sortable: true},
+		{Key: "id", Label: "Layer", Sortable: true, Filterable: true},
+		{Key: "createdAt", Label: "Created", Type: plugin.ColumnDateTime, Sortable: true, Filterable: true},
+		{Key: "size", Label: "Size", Type: plugin.ColumnBytes, Sortable: true, Filterable: true},
 		{Key: "tags", Label: "Tags"},
 		{Key: "createdBy", Label: "Command"},
 		{Key: "comment", Label: "Comment"},
@@ -718,14 +718,14 @@ func ImageHistoryColumns() []plugin.Column {
 
 func NetworkPortColumns() []plugin.Column {
 	return []plugin.Column{
-		{Key: "container", Label: "Container", Sortable: true},
-		{Key: "image", Label: "Image", Sortable: true},
+		{Key: "container", Label: "Container", Sortable: true, Filterable: true},
+		{Key: "image", Label: "Image", Sortable: true, Filterable: true},
 		{Key: "hostIP", Label: "Host"},
-		{Key: "publicPort", Label: "Published", Type: plugin.ColumnNumber, Sortable: true},
-		{Key: "privatePort", Label: "Container", Type: plugin.ColumnNumber, Sortable: true},
-		{Key: "protocol", Label: "Protocol", Sortable: true},
-		{Key: "published", Label: "Published", Type: plugin.ColumnBool, Sortable: true},
-		{Key: "compose", Label: "Project", Sortable: true},
+		{Key: "publicPort", Label: "Published", Type: plugin.ColumnNumber, Sortable: true, Filterable: true},
+		{Key: "privatePort", Label: "Container", Type: plugin.ColumnNumber, Sortable: true, Filterable: true},
+		{Key: "protocol", Label: "Protocol", Sortable: true, Filterable: true},
+		{Key: "published", Label: "Published", Type: plugin.ColumnBool, Sortable: true, Filterable: true},
+		{Key: "compose", Label: "Project", Sortable: true, Filterable: true},
 	}
 }
 

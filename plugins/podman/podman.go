@@ -133,14 +133,14 @@ func overviewResource() plugin.ResourceType {
 
 func containerColumns() []plugin.Column {
 	return []plugin.Column{
-		{Key: "name", Label: "Name", Sortable: true},
-		{Key: "image", Label: "Image", Sortable: true},
-		{Key: "state", Label: "State", Type: plugin.ColumnBadge, Sortable: true, Severities: dockerengine.StateSeverities()},
+		{Key: "name", Label: "Name", Sortable: true, Filterable: true},
+		{Key: "image", Label: "Image", Sortable: true, Filterable: true},
+		{Key: "state", Label: "State", Type: plugin.ColumnBadge, Sortable: true, Filterable: true, Severities: dockerengine.StateSeverities()},
 		{Key: "status", Label: "Status"},
 		{Key: "ports", Label: "Ports"},
-		{Key: "compose", Label: "Project", Sortable: true},
-		{Key: "composeService", Label: "Service", Sortable: true},
-		{Key: "createdAt", Label: "Created", Type: plugin.ColumnDateTime, Sortable: true},
+		{Key: "compose", Label: "Project", Sortable: true, Filterable: true},
+		{Key: "composeService", Label: "Service", Sortable: true, Filterable: true},
+		{Key: "createdAt", Label: "Created", Type: plugin.ColumnDateTime, Sortable: true, Filterable: true},
 	}
 }
 
@@ -164,7 +164,7 @@ func containerResource() plugin.ResourceType {
 				{Key: "logs", Label: "Logs", Icon: icon("scroll-text"), Type: plugin.PanelLogStream, Source: &plugin.DataSource{RouteID: "podman.container.logs", Method: plugin.MethodWS, Params: map[string]string{"id": "${resource.uid}", "tail": "200", "follow": "true", "timestamps": "true"}}, Config: plugin.LogStreamConfig{Since: true, Tail: true}},
 				{Key: "terminal", Label: "Exec", Icon: icon("terminal"), Type: plugin.PanelTerminal, Source: &plugin.DataSource{RouteID: "podman.container.exec", Method: plugin.MethodWS, Params: map[string]string{"id": "${resource.uid}", "cols": "80", "rows": "24"}}, Config: plugin.TerminalConfig{Zoom: true, Search: true}, VisibleWhen: dockerengine.WhenState("running")},
 				dockerengine.ContainerFilesTab("podman.container"),
-				{Key: "env", Label: "Env", Icon: icon("list"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "podman.container.env", Params: map[string]string{"id": "${resource.uid}"}}, Config: plugin.TableConfig{Columns: []plugin.Column{{Key: "key", Label: "Key", Sortable: true}, {Key: "value", Label: "Value"}}, EmptyText: "No environment variables found."}},
+				{Key: "env", Label: "Env", Icon: icon("list"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "podman.container.env", Params: map[string]string{"id": "${resource.uid}"}}, Config: plugin.TableConfig{Columns: []plugin.Column{{Key: "key", Label: "Key", Sortable: true, Filterable: true}, {Key: "value", Label: "Value"}}, EmptyText: "No environment variables found."}},
 				{Key: "mounts", Label: "Mounts", Icon: icon("hard-drive"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "podman.container.mounts", Params: map[string]string{"id": "${resource.uid}"}}, Config: plugin.TableConfig{Columns: mountColumns(), EmptyText: "No bind mounts or volumes found."}},
 				{Key: "inspect", Label: "Inspect", Icon: icon("code"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "podman.container.inspect", Params: map[string]string{"id": "${resource.uid}"}}, Config: inspectDetailConfig()},
 			},
@@ -174,14 +174,14 @@ func containerResource() plugin.ResourceType {
 
 func podResource() plugin.ResourceType {
 	columns := []plugin.Column{
-		{Key: "name", Label: "Name", Sortable: true},
-		{Key: "status", Label: "Status", Type: plugin.ColumnBadge, Sortable: true, Severities: dockerengine.StateSeverities()},
-		{Key: "containers", Label: "Containers", Type: plugin.ColumnNumber, Sortable: true},
-		{Key: "createdAt", Label: "Created", Type: plugin.ColumnDateTime, Sortable: true},
+		{Key: "name", Label: "Name", Sortable: true, Filterable: true},
+		{Key: "status", Label: "Status", Type: plugin.ColumnBadge, Sortable: true, Filterable: true, Severities: dockerengine.StateSeverities()},
+		{Key: "containers", Label: "Containers", Type: plugin.ColumnNumber, Sortable: true, Filterable: true},
+		{Key: "createdAt", Label: "Created", Type: plugin.ColumnDateTime, Sortable: true, Filterable: true},
 	}
 	podContainerColumns := []plugin.Column{
-		{Key: "name", Label: "Name", Sortable: true},
-		{Key: "state", Label: "State", Type: plugin.ColumnBadge, Sortable: true, Severities: dockerengine.StateSeverities()},
+		{Key: "name", Label: "Name", Sortable: true, Filterable: true},
+		{Key: "state", Label: "State", Type: plugin.ColumnBadge, Sortable: true, Filterable: true, Severities: dockerengine.StateSeverities()},
 	}
 	return plugin.ResourceType{
 		Kind: "pod", Title: "Pods", List: plugin.DataSource{RouteID: "podman.pods.list"}, Columns: columns,
@@ -219,12 +219,12 @@ func podOverviewDetailConfig() plugin.ObjectDetailConfig {
 
 func imageResource() plugin.ResourceType {
 	columns := []plugin.Column{
-		{Key: "name", Label: "Name", Sortable: true},
+		{Key: "name", Label: "Name", Sortable: true, Filterable: true},
 		{Key: "tags", Label: "Tags"},
-		{Key: "status", Label: "Status", Type: plugin.ColumnBadge, Sortable: true, Severities: dockerengine.UsageSeverities()},
-		{Key: "size", Label: "Size", Type: plugin.ColumnBytes, Sortable: true},
-		{Key: "containers", Label: "Containers", Type: plugin.ColumnNumber, Sortable: true},
-		{Key: "createdAt", Label: "Created", Type: plugin.ColumnDateTime, Sortable: true},
+		{Key: "status", Label: "Status", Type: plugin.ColumnBadge, Sortable: true, Filterable: true, Severities: dockerengine.UsageSeverities()},
+		{Key: "size", Label: "Size", Type: plugin.ColumnBytes, Sortable: true, Filterable: true},
+		{Key: "containers", Label: "Containers", Type: plugin.ColumnNumber, Sortable: true, Filterable: true},
+		{Key: "createdAt", Label: "Created", Type: plugin.ColumnDateTime, Sortable: true, Filterable: true},
 	}
 	return plugin.ResourceType{
 		Kind: "image", Title: "Images", List: plugin.DataSource{RouteID: "podman.images.list"}, Watch: listWatch("image"), Columns: columns,
@@ -246,12 +246,12 @@ func imageResource() plugin.ResourceType {
 
 func volumeResource() plugin.ResourceType {
 	columns := []plugin.Column{
-		{Key: "name", Label: "Name", Sortable: true},
-		{Key: "status", Label: "Status", Type: plugin.ColumnBadge, Sortable: true, Severities: dockerengine.UsageSeverities()},
-		{Key: "driver", Label: "Driver", Sortable: true},
-		{Key: "scope", Label: "Scope", Sortable: true},
-		{Key: "size", Label: "Size", Type: plugin.ColumnBytes, Sortable: true},
-		{Key: "refs", Label: "Container refs", Type: plugin.ColumnNumber, Sortable: true},
+		{Key: "name", Label: "Name", Sortable: true, Filterable: true},
+		{Key: "status", Label: "Status", Type: plugin.ColumnBadge, Sortable: true, Filterable: true, Severities: dockerengine.UsageSeverities()},
+		{Key: "driver", Label: "Driver", Sortable: true, Filterable: true},
+		{Key: "scope", Label: "Scope", Sortable: true, Filterable: true},
+		{Key: "size", Label: "Size", Type: plugin.ColumnBytes, Sortable: true, Filterable: true},
+		{Key: "refs", Label: "Container refs", Type: plugin.ColumnNumber, Sortable: true, Filterable: true},
 	}
 	return plugin.ResourceType{
 		Kind: "volume", Title: "Volumes", List: plugin.DataSource{RouteID: "podman.volumes.list"}, Watch: listWatch("volume"), Columns: columns,
@@ -272,12 +272,12 @@ func volumeResource() plugin.ResourceType {
 
 func networkResource() plugin.ResourceType {
 	columns := []plugin.Column{
-		{Key: "name", Label: "Name", Sortable: true},
-		{Key: "driver", Label: "Driver", Sortable: true},
-		{Key: "scope", Label: "Scope", Sortable: true},
-		{Key: "internal", Label: "Internal", Type: plugin.ColumnBool, Sortable: true},
-		{Key: "attachable", Label: "Attachable", Type: plugin.ColumnBool, Sortable: true},
-		{Key: "ingress", Label: "Ingress", Type: plugin.ColumnBool, Sortable: true},
+		{Key: "name", Label: "Name", Sortable: true, Filterable: true},
+		{Key: "driver", Label: "Driver", Sortable: true, Filterable: true},
+		{Key: "scope", Label: "Scope", Sortable: true, Filterable: true},
+		{Key: "internal", Label: "Internal", Type: plugin.ColumnBool, Sortable: true, Filterable: true},
+		{Key: "attachable", Label: "Attachable", Type: plugin.ColumnBool, Sortable: true, Filterable: true},
+		{Key: "ingress", Label: "Ingress", Type: plugin.ColumnBool, Sortable: true, Filterable: true},
 	}
 	return plugin.ResourceType{
 		Kind: "network", Title: "Networks", List: plugin.DataSource{RouteID: "podman.networks.list"}, Watch: listWatch("network"), Columns: columns,
@@ -337,12 +337,12 @@ func actions() []plugin.Action {
 
 func mountColumns() []plugin.Column {
 	return []plugin.Column{
-		{Key: "type", Label: "Type", Sortable: true},
-		{Key: "name", Label: "Name", Sortable: true},
+		{Key: "type", Label: "Type", Sortable: true, Filterable: true},
+		{Key: "name", Label: "Name", Sortable: true, Filterable: true},
 		{Key: "source", Label: "Source"},
-		{Key: "destination", Label: "Destination", Sortable: true},
+		{Key: "destination", Label: "Destination", Sortable: true, Filterable: true},
 		{Key: "mode", Label: "Mode"},
-		{Key: "rw", Label: "Writable", Type: plugin.ColumnBool, Sortable: true},
+		{Key: "rw", Label: "Writable", Type: plugin.ColumnBool, Sortable: true, Filterable: true},
 	}
 }
 

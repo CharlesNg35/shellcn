@@ -51,6 +51,8 @@ type PageRequest struct {
 	Limit  int               `json:"limit,omitempty"`
 	Filter map[string]string `json:"filter,omitempty"`
 	Sort   []SortKey         `json:"sort,omitempty"`
+	// Where holds the grid's per-column filters (where.<field>=<op>:<value>).
+	Where []ColumnFilter `json:"where,omitempty"`
 }
 
 // Search returns the table's free-text filter term (the grid's search box),
@@ -427,9 +429,15 @@ func (rc *RequestContext) Page() (PageRequest, error) {
 		}
 	}
 
-	if raw := q.Get("sort"); raw != "" {
-		desc := strings.HasPrefix(raw, "-")
-		p.Sort = []SortKey{{Field: strings.TrimPrefix(raw, "-"), Desc: desc}}
+	sortKeys, err := parseSort(q["sort"])
+	if err != nil {
+		return PageRequest{}, err
 	}
+	p.Sort = sortKeys
+	where, err := parseWhere(q)
+	if err != nil {
+		return PageRequest{}, err
+	}
+	p.Where = where
 	return p, nil
 }

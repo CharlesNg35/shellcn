@@ -662,13 +662,27 @@ export const primeVuePassthrough = {
   contextmenu: {
     root: cn(overlay, "z-[1100] mt-0 min-w-44"),
     rootList: "flex flex-col gap-0.5 outline-none",
-    item: "group",
+    item: "relative data-[p-disabled=true]:pointer-events-none data-[p-disabled=true]:opacity-40 [&[data-p-focused=true]>div]:bg-surface-100 dark:[&[data-p-focused=true]>div]:bg-surface-800",
     itemContent:
-      "flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-surface-700 transition-colors hover:bg-surface-100 group-data-[p-focused=true]:bg-surface-100 dark:text-surface-200 dark:hover:bg-surface-800 dark:group-data-[p-focused=true]:bg-surface-800",
+      "flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-surface-700 transition-colors hover:bg-surface-100 dark:text-surface-200 dark:hover:bg-surface-800",
     itemLink: "flex min-w-0 flex-1 items-center gap-2",
     itemIcon: "h-3.5 w-3.5 shrink-0 text-surface-500",
     itemLabel: "min-w-0 flex-1 truncate",
+    submenu: cn(overlay, "absolute z-[1101] mt-0 min-w-44"),
     separator: "my-1 border-t border-surface-200 dark:border-surface-800",
+  },
+
+  tieredmenu: {
+    root: cn(overlay, "z-[1100] min-w-44"),
+    rootList: "flex flex-col gap-0.5 outline-none",
+    item: "relative data-[p-disabled=true]:pointer-events-none data-[p-disabled=true]:opacity-40 [&[data-p-focused=true]>div]:bg-surface-100 dark:[&[data-p-focused=true]>div]:bg-surface-800",
+    itemContent:
+      "flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-surface-700 transition-colors hover:bg-surface-100 dark:text-surface-200 dark:hover:bg-surface-800",
+    itemLink: "flex min-w-0 flex-1 items-center gap-2",
+    itemLabel: "min-w-0 flex-1 truncate",
+    submenu: cn(overlay, "absolute left-full top-0 z-[1101] mt-0 min-w-44"),
+    separator: "my-1 border-t border-surface-200 dark:border-surface-800",
+    transition: overlayTransition,
   },
 
   selectbutton: {
@@ -882,15 +896,17 @@ export const primeVuePassthrough = {
     column: {
       // The inset rule belongs to the sticky cell; a collapsed `border-b` is
       // owned by the table and scrolls away from under a sticky thead.
+      // Padding reads grid variables so a grid can switch density without
+      // fighting these classes; pinned cells (data-sticky) are sticky and opaque.
       headerCell:
-        "border-b border-surface-200 px-4 py-2.5 text-left font-medium text-surface-500 shadow-[inset_0_-1px_0_var(--p-surface-200)] dark:border-surface-800 dark:shadow-[inset_0_-1px_0_var(--p-surface-800)]",
+        "border-b border-surface-200 px-[var(--grid-px,1rem)] py-[var(--grid-head-py,0.625rem)] text-left font-medium text-surface-500 shadow-[inset_0_-1px_0_var(--p-surface-200)] data-[sticky]:sticky data-[sticky]:z-[2] data-[sticky]:bg-surface-50 dark:border-surface-800 dark:shadow-[inset_0_-1px_0_var(--p-surface-800)] dark:data-[sticky]:bg-surface-900",
       bodyCell:
-        "border-b border-surface-100 px-4 py-2 text-surface-700 dark:border-surface-800/60 dark:text-surface-200",
+        "border-b border-surface-100 px-[var(--grid-px,1rem)] py-[var(--grid-py,0.5rem)] text-surface-700 outline-none focus-visible:shadow-[inset_0_0_0_2px_var(--p-primary-500)] data-[in-range=true]:bg-primary-50 data-[sticky]:sticky data-[sticky]:z-[1] data-[sticky]:bg-surface-0 group-hover/row:data-[sticky]:bg-surface-50 dark:border-surface-800/60 dark:text-surface-200 dark:data-[in-range=true]:bg-primary-500/15 dark:data-[sticky]:bg-surface-950 dark:group-hover/row:data-[sticky]:bg-surface-900",
       columnHeaderContent: "flex items-center gap-1",
       sortIcon: "h-3.5 w-3.5 text-surface-400",
     },
     bodyRow:
-      "cursor-pointer outline-none transition-colors hover:bg-surface-50 focus-visible:bg-primary-50/70 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary-500 data-[p-selected=true]:bg-primary-50/70 dark:hover:bg-surface-900 dark:focus-visible:bg-primary-500/15 dark:data-[p-selected=true]:bg-primary-500/10",
+      "group/row cursor-pointer outline-none transition-colors hover:bg-surface-50 focus-visible:bg-primary-50/70 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary-500 data-[p-selected=true]:bg-primary-50/70 dark:hover:bg-surface-900 dark:focus-visible:bg-primary-500/15 dark:data-[p-selected=true]:bg-primary-500/10",
     emptyMessageCell: "px-4 py-6 text-center text-surface-400",
     pcRowCheckbox: checkbox,
     pcHeaderCheckbox: checkbox,

@@ -146,7 +146,7 @@ test("saving a document from the editor keeps every BSON type", async ({
 }) => {
   await openCollection(page, writable, "edge_types");
   const main = page.getByRole("main");
-  await main.getByRole("cell", { name: "9007199254740993" }).click();
+  await main.getByRole("gridcell", { name: "9007199254740993" }).click();
   await main.getByRole("tab", { name: "Editor" }).click();
   const editor = main.getByRole("textbox", { name: "Code editor" });
   await expect(editor).toContainText('"$numberLong": "9007199254740993"');
@@ -212,7 +212,7 @@ test("saving over a field someone else added is a conflict", async ({
   issues.allow(/status of 409 \(Conflict\)/);
   await openCollection(page, writable, "edge_types");
   const main = page.getByRole("main");
-  await main.getByRole("cell", { name: "9007199254740993" }).click();
+  await main.getByRole("gridcell", { name: "9007199254740993" }).click();
   await main.getByRole("tab", { name: "Editor" }).click();
   const editor = main.getByRole("textbox", { name: "Code editor" });
   await expect(editor).toContainText('"$numberLong": "9007199254740993"');

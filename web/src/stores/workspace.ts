@@ -4,7 +4,14 @@ import { KEEP_ALIVE_WORKBENCH_TABS_MAX } from "./sessionLimits";
 import { registerSessionCleanup } from "./session";
 import { announceLifecycle } from "./lifecycleNotices";
 import { closeScope, useCloseGuardsStore } from "./closeGuards";
-import type { Icon, ResourceIdentity, Row } from "../types/projection";
+import type {
+  ColumnFilter,
+  Icon,
+  ResourceIdentity,
+  Row,
+  SortKey,
+} from "../types/projection";
+import type { ColumnLayoutState } from "../panels/table/columns/useColumnLayout";
 
 export interface OpenView {
   id: string;
@@ -41,10 +48,11 @@ interface ConnectionLayout {
 
 export interface TableViewState {
   filterText: string;
-  sortField?: string;
-  sortOrder?: number;
+  sort: SortKey[];
+  where: ColumnFilter[];
   first: number;
   pageSize: number;
+  columns?: ColumnLayoutState;
 }
 
 export const DEFAULT_TREE_SIDEBAR_WIDTH = 256;

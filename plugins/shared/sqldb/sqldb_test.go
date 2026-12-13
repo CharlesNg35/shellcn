@@ -137,6 +137,22 @@ func TestDialectMatchesNullKeyWithoutBinding(t *testing.T) {
 	}
 }
 
+func TestMarkRedactedColumnTurnsOffSortAndFilter(t *testing.T) {
+	patterns := DefaultRedactColumnPatterns()
+	secret := plugin.TableRow{"name": "api_token"}
+	AnnotateTableColumn(secret, "text", false)
+	MarkRedactedColumn(secret, patterns)
+	if secret["sortable"] != false || secret["filterable"] != false || secret["redacted"] != true {
+		t.Fatalf("redacted column = %#v", secret)
+	}
+	plain := plugin.TableRow{"name": "email"}
+	AnnotateTableColumn(plain, "text", false)
+	MarkRedactedColumn(plain, patterns)
+	if plain["sortable"] != true || plain["filterable"] != true {
+		t.Fatalf("plain column = %#v", plain)
+	}
+}
+
 func TestAnnotateTableColumnAddsEditableRendererMetadata(t *testing.T) {
 	row := plugin.TableRow{"name": "payload", "type": "jsonb"}
 	AnnotateTableColumn(row, "jsonb", false)

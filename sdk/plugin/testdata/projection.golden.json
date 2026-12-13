@@ -1576,6 +1576,9 @@
           "items": {
             "type": "object",
             "properties": {
+              "dataType": {
+                "type": "string"
+              },
               "editable": {
                 "type": "boolean"
               },
@@ -1589,6 +1592,32 @@
                   "select",
                   "json"
                 ]
+              },
+              "filterOps": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "eq",
+                    "ne",
+                    "contains",
+                    "notcontains",
+                    "starts",
+                    "ends",
+                    "gt",
+                    "gte",
+                    "lt",
+                    "lte",
+                    "null",
+                    "notnull"
+                  ]
+                }
+              },
+              "filterable": {
+                "type": "boolean"
+              },
+              "foreignKey": {
+                "type": "string"
               },
               "key": {
                 "type": "string"
@@ -1619,6 +1648,9 @@
               },
               "precision": {
                 "type": "number"
+              },
+              "primaryKey": {
+                "type": "boolean"
               },
               "readOnly": {
                 "type": "boolean"
@@ -1786,6 +1818,12 @@
             "routeId"
           ]
         },
+        "menuActionIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "refreshIntervalMs": {
           "type": "number"
         },
@@ -1812,6 +1850,24 @@
         },
         "selectable": {
           "type": "boolean"
+        },
+        "sqlCopy": {
+          "type": "object",
+          "properties": {
+            "quote": {
+              "type": "string",
+              "enum": [
+                "double",
+                "backtick"
+              ]
+            },
+            "table": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
         },
         "stagedEdits": {
           "type": "boolean"

@@ -7,15 +7,17 @@ CREATE TABLE customers (
   country     char(2),
   is_active   boolean,
   balance     numeric(14,4) NOT NULL DEFAULT 0,
-  created_at  timestamptz NOT NULL DEFAULT now()
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  api_token   text
 );
-INSERT INTO customers (email, full_name, country, is_active, balance, created_at)
+INSERT INTO customers (email, full_name, country, is_active, balance, created_at, api_token)
 SELECT 'user' || g || '@example.test',
        'Customer ' || g,
        (ARRAY['US','FR','DE','JP','BR','CM'])[1 + g % 6],
        CASE WHEN g % 10 = 0 THEN NULL ELSE g % 3 <> 0 END,
        round((g * 13.37)::numeric % 100000, 4),
-       timestamptz '2025-01-01 00:00:00+00' + (g || ' minutes')::interval
+       timestamptz '2025-01-01 00:00:00+00' + (g || ' minutes')::interval,
+       'zq-hidden-' || g
 FROM generate_series(1, 100000) g;
 
 CREATE TABLE orders (

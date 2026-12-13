@@ -141,12 +141,25 @@ func TableColumnEditor(databaseType string) plugin.ColumnEditor {
 	}
 }
 
+// MarkRedactedColumn turns off sorting and filtering for a column whose values
+// the grid redacts, so the grid never offers a control the server refuses.
+func MarkRedactedColumn(row plugin.TableRow, patterns []string) {
+	if RedactColumn(fmt.Sprint(row["name"]), patterns) {
+		row["sortable"] = false
+		row["filterable"] = false
+		row["redacted"] = true
+	}
+}
+
 func AnnotateTableColumn(row plugin.TableRow, databaseType string, readOnly bool) {
 	readOnly = readOnly || BinaryColumnType(databaseType)
 	row["columnType"] = TableColumnType(databaseType)
 	row["editor"] = TableColumnEditor(databaseType)
 	row["editable"] = !readOnly
 	row["readOnly"] = readOnly
+	row["sortable"] = true
+	row["filterable"] = true
+	row["dataType"] = databaseType
 }
 
 // ColumnsField describes which ColumnSpec attributes a dialect's DDL builder
@@ -806,10 +819,10 @@ func (d Dialect) matchClause(key map[string]any, n *int) (string, []any, error) 
 // cols is empty; unsafe identifiers are skipped.
 func (d Dialect) SearchClause(textType string, cols []string, term string, start int) (string, []any) {
 	term = strings.TrimSpace(term)
-	if term == "" || len(cols) == 0 {
+	if term == "" {
 		return "", nil
 	}
-	pattern := "%" + term + "%"
+	pattern := plugin.LikePattern(plugin.FilterContains, term, likeEscape)
 	parts := make([]string, 0, len(cols))
 	args := make([]any, 0, len(cols))
 	n := start
@@ -818,14 +831,98 @@ func (d Dialect) SearchClause(textType string, cols []string, term string, start
 		if err != nil {
 			continue
 		}
-		parts = append(parts, "UPPER(CAST("+d.quote(col)+" AS "+textType+")) LIKE UPPER("+d.Placeholder(n)+")")
+		parts = append(parts, "UPPER(CAST("+d.quote(col)+" AS "+textType+")) LIKE UPPER("+d.Placeholder(n)+") ESCAPE '"+string(likeEscape)+"'")
 		args = append(args, pattern)
 		n++
 	}
+	// A search with nothing it may look at matches nothing, never everything.
 	if len(parts) == 0 {
-		return "", nil
+		return NoMatch, nil
 	}
 	return "(" + strings.Join(parts, " OR ") + ")", args
+}
+
+// NoMatch is a predicate no row satisfies, in every supported dialect.
+const NoMatch = "1 = 0"
+
+// likeEscape is the LIKE escape character; '!' needs no quoting in any dialect's
+// string literal, unlike a backslash.
+const likeEscape = '!'
+
+// WhereClause builds the grid's per-column filters as one AND-ed predicate,
+// binding values from placeholder position start. Text operators match the
+// column's textType cast case-insensitively; comparisons bind the raw value so
+// the database casts it to the column's own type. Returns the next free
+// placeholder position.
+func (d Dialect) WhereClause(textType string, filters []plugin.ColumnFilter, start int) (string, []any, int, error) {
+	parts := make([]string, 0, len(filters))
+	args := []any{}
+	n := start
+	for _, f := range filters {
+		name, err := d.Identifiers.Existing(f.Field)
+		if err != nil {
+			return "", nil, start, err
+		}
+		col := d.quote(name)
+		switch f.Op {
+		case plugin.FilterNull:
+			parts = append(parts, col+" IS NULL")
+			continue
+		case plugin.FilterNotNull:
+			parts = append(parts, col+" IS NOT NULL")
+			continue
+		}
+		ph := d.Placeholder(n)
+		n++
+		switch f.Op {
+		case plugin.FilterContains, plugin.FilterStarts, plugin.FilterEnds, plugin.FilterNotContains:
+			like := "UPPER(CAST(" + col + " AS " + textType + ")) LIKE UPPER(" + ph + ") ESCAPE '" + string(likeEscape) + "'"
+			if f.Op == plugin.FilterNotContains {
+				like = "(" + col + " IS NULL OR NOT " + like + ")"
+			}
+			parts = append(parts, like)
+			args = append(args, plugin.LikePattern(f.Op, f.Value, likeEscape))
+		case plugin.FilterNe:
+			parts = append(parts, "("+col+" <> "+ph+" OR "+col+" IS NULL)")
+			args = append(args, f.Value)
+		default:
+			parts = append(parts, col+" "+comparison[f.Op]+" "+ph)
+			args = append(args, f.Value)
+		}
+	}
+	return strings.Join(parts, " AND "), args, n, nil
+}
+
+var comparison = map[plugin.FilterOp]string{
+	plugin.FilterEq: "=", plugin.FilterGt: ">", plugin.FilterGte: ">=", plugin.FilterLt: "<", plugin.FilterLte: "<=",
+}
+
+// OrderBy builds an ORDER BY over every sort key, then the tie-breaker columns
+// not already sorted on, so offset pages are stable. Empty when nothing orders.
+func (d Dialect) OrderBy(keys []plugin.SortKey, tieBreak []string) (string, error) {
+	terms := make([]string, 0, len(keys)+len(tieBreak))
+	seen := map[string]bool{}
+	for _, k := range keys {
+		name, err := d.Identifiers.Existing(k.Field)
+		if err != nil {
+			return "", err
+		}
+		seen[name] = true
+		dir := " ASC"
+		if k.Desc {
+			dir = " DESC"
+		}
+		terms = append(terms, d.quote(name)+dir)
+	}
+	for _, c := range tieBreak {
+		if !seen[c] {
+			terms = append(terms, d.quote(c)+" ASC")
+		}
+	}
+	if len(terms) == 0 {
+		return "", nil
+	}
+	return " ORDER BY " + strings.Join(terms, ", "), nil
 }
 
 func (d Dialect) quote(col string) string {

@@ -437,7 +437,7 @@ func listClients(rc *plugin.RequestContext) (any, error) {
 		return nil, redisErr(err)
 	}
 	rows := parseClientList(raw)
-	return pageRows(rc, rows)
+	return plugin.PageRows(rc, rows)
 }
 
 func listChannels(rc *plugin.RequestContext) (any, error) {
@@ -467,7 +467,7 @@ func listChannels(rc *plugin.RequestContext) (any, error) {
 	for _, channel := range channels {
 		rows = append(rows, map[string]any{"name": channel, "subscribers": counts[channel]})
 	}
-	return pageRows(rc, rows)
+	return plugin.PageRows(rc, rows)
 }
 
 func terminalStream(rc *plugin.RequestContext, client plugin.ClientStream) error {
@@ -922,47 +922,6 @@ func parseClientList(raw string) []map[string]any {
 	return out
 }
 
-func pageRows(rc *plugin.RequestContext, rows []map[string]any) (plugin.Page[map[string]any], error) {
-	req, err := rc.Page()
-	if err != nil {
-		return plugin.Page[map[string]any]{}, err
-	}
-	rows = filterRows(rows, req.Search())
-	sortRows(rows, req.Sort)
-	total := len(rows)
-	start, err := offsetCursor(req.Cursor)
-	if err != nil {
-		return plugin.Page[map[string]any]{}, err
-	}
-	if start > len(rows) {
-		start = len(rows)
-	}
-	end := min(start+req.Limit, len(rows))
-	next := ""
-	if end < len(rows) {
-		next = strconv.Itoa(end)
-	}
-	return plugin.Page[map[string]any]{Items: rows[start:end], NextCursor: next, Total: &total}, nil
-}
-
-func filterRows(rows []map[string]any, q string) []map[string]any {
-	return plugin.FilterRows(rows, q)
-}
-
-func sortRows(rows []map[string]any, keys []plugin.SortKey) {
-	if len(keys) == 0 {
-		return
-	}
-	key := keys[0]
-	sort.SliceStable(rows, func(i, j int) bool {
-		a, b := fmt.Sprint(rows[i][key.Field]), fmt.Sprint(rows[j][key.Field])
-		if key.Desc {
-			return a > b
-		}
-		return a < b
-	})
-}
-
 func scanCursor(raw string) (uint64, error) {
 	if raw == "" {
 		return 0, nil
@@ -970,17 +929,6 @@ func scanCursor(raw string) (uint64, error) {
 	n, err := strconv.ParseUint(raw, 10, 64)
 	if err != nil {
 		return 0, fmt.Errorf("%w: cursor must be a Redis SCAN cursor", plugin.ErrInvalidInput)
-	}
-	return n, nil
-}
-
-func offsetCursor(raw string) (int, error) {
-	if raw == "" {
-		return 0, nil
-	}
-	n, err := strconv.Atoi(raw)
-	if err != nil || n < 0 {
-		return 0, fmt.Errorf("%w: cursor must be an offset", plugin.ErrInvalidInput)
 	}
 	return n, nil
 }

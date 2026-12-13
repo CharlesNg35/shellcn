@@ -61,6 +61,18 @@ export async function snapCurrent(page: Page, name: string): Promise<void> {
   await shoot(page, name, await currentTheme(page));
 }
 
+// Saves both themes of a state an overlay mask covers (a drawer or modal):
+// the theme class is flipped directly because the toggle can't be clicked.
+export async function snapOverlay(page: Page, name: string): Promise<void> {
+  await settle(page);
+  for (let i = 0; i < 2; i++) {
+    await shoot(page, name, await currentTheme(page));
+    await page.evaluate(() =>
+      document.documentElement.classList.toggle("dark"),
+    );
+  }
+}
+
 async function shoot(page: Page, name: string, theme: Theme): Promise<void> {
   const dir = resolve(
     live.root,

@@ -33,14 +33,14 @@ func TestClientStillSupportsPodmanCompatAPIVersion(t *testing.T) {
 
 func TestSortRowsOrdersNumericColumnsByValue(t *testing.T) {
 	rows := []Row{{"name": "a", "size": int64(9)}, {"name": "b", "size": int64(1000)}, {"name": "c", "size": int64(200)}}
-	sortRows(rows, []plugin.SortKey{{Field: "size"}})
+	plugin.SortRows(rows, []plugin.SortKey{{Field: "size"}})
 	want := []any{int64(9), int64(200), int64(1000)}
 	for i := range want {
 		if rows[i]["size"] != want[i] {
 			t.Fatalf("ascending size sort = %v %v %v, want %v", rows[0]["size"], rows[1]["size"], rows[2]["size"], want)
 		}
 	}
-	sortRows(rows, []plugin.SortKey{{Field: "size", Desc: true}})
+	plugin.SortRows(rows, []plugin.SortKey{{Field: "size", Desc: true}})
 	if rows[0]["size"] != int64(1000) {
 		t.Fatalf("descending size sort head = %v, want 1000", rows[0]["size"])
 	}

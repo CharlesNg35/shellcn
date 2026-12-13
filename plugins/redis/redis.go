@@ -145,24 +145,24 @@ func channelsTableConfig() plugin.TableConfig {
 
 func clientColumns() []plugin.Column {
 	return []plugin.Column{
-		{Key: "id", Label: "ID", Sortable: true},
-		{Key: "addr", Label: "Address", Sortable: true},
-		{Key: "name", Label: "Name", Sortable: true},
-		{Key: "db", Label: "DB", Type: plugin.ColumnNumber, Sortable: true},
+		{Key: "id", Label: "ID", Sortable: true, Filterable: true},
+		{Key: "addr", Label: "Address", Sortable: true, Filterable: true},
+		{Key: "name", Label: "Name", Sortable: true, Filterable: true},
+		{Key: "db", Label: "DB", Type: plugin.ColumnNumber, Sortable: true, Filterable: true},
 		{Key: "user", Label: "User"},
 		{Key: "cmd", Label: "Command"},
 		{Key: "flags", Label: "Flags"},
-		{Key: "sub", Label: "Subs", Type: plugin.ColumnNumber, Sortable: true},
-		{Key: "psub", Label: "Patterns", Type: plugin.ColumnNumber, Sortable: true},
-		{Key: "omem", Label: "Output memory", Type: plugin.ColumnBytes, Sortable: true},
-		{Key: "age", Label: "Age", Type: plugin.ColumnNumber, Sortable: true},
-		{Key: "idle", Label: "Idle", Type: plugin.ColumnNumber, Sortable: true},
+		{Key: "sub", Label: "Subs", Type: plugin.ColumnNumber, Sortable: true, Filterable: true},
+		{Key: "psub", Label: "Patterns", Type: plugin.ColumnNumber, Sortable: true, Filterable: true},
+		{Key: "omem", Label: "Output memory", Type: plugin.ColumnBytes, Sortable: true, Filterable: true},
+		{Key: "age", Label: "Age", Type: plugin.ColumnNumber, Sortable: true, Filterable: true},
+		{Key: "idle", Label: "Idle", Type: plugin.ColumnNumber, Sortable: true, Filterable: true},
 	}
 }
 
 func channelColumns() []plugin.Column {
 	return []plugin.Column{
-		{Key: "name", Label: "Channel", Sortable: true},
-		{Key: "subscribers", Label: "Subscribers", Type: plugin.ColumnNumber, Sortable: true},
+		{Key: "name", Label: "Channel", Sortable: true, Filterable: true},
+		{Key: "subscribers", Label: "Subscribers", Type: plugin.ColumnNumber, Sortable: true, Filterable: true},
 	}
 }

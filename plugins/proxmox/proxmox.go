@@ -128,16 +128,16 @@ func overviewResource() plugin.ResourceType {
 func guestColumns() []plugin.Column {
 	return []plugin.Column{
 		{Key: "kindIcon", Label: "", Type: plugin.ColumnIcon, Width: "3rem"},
-		{Key: "name", Label: "Name", Sortable: true},
-		{Key: "type", Label: "Type", Sortable: true},
-		{Key: "mode", Label: "Mode", Type: plugin.ColumnBadge, Sortable: true, Severities: templateSeverities},
-		{Key: "vmid", Label: "VMID", Type: plugin.ColumnNumber, Sortable: true},
-		{Key: "node", Label: "Node", Sortable: true},
-		{Key: "status", Label: "Status", Type: plugin.ColumnBadge, Sortable: true, Severities: statusSeverities},
-		{Key: "cpu", Label: "CPU", Type: plugin.ColumnPercent, Sortable: true, Precision: oneDecimal()},
-		{Key: "mem", Label: "Memory used", Type: plugin.ColumnBytes, Sortable: true},
-		{Key: "maxmem", Label: "Memory limit", Type: plugin.ColumnBytes, Sortable: true},
-		{Key: "uptime", Label: "Uptime", Type: plugin.ColumnDuration, Sortable: true},
+		{Key: "name", Label: "Name", Sortable: true, Filterable: true},
+		{Key: "type", Label: "Type", Sortable: true, Filterable: true},
+		{Key: "mode", Label: "Mode", Type: plugin.ColumnBadge, Sortable: true, Filterable: true, Severities: templateSeverities},
+		{Key: "vmid", Label: "VMID", Type: plugin.ColumnNumber, Sortable: true, Filterable: true},
+		{Key: "node", Label: "Node", Sortable: true, Filterable: true},
+		{Key: "status", Label: "Status", Type: plugin.ColumnBadge, Sortable: true, Filterable: true, Severities: statusSeverities},
+		{Key: "cpu", Label: "CPU", Type: plugin.ColumnPercent, Sortable: true, Filterable: true, Precision: oneDecimal()},
+		{Key: "mem", Label: "Memory used", Type: plugin.ColumnBytes, Sortable: true, Filterable: true},
+		{Key: "maxmem", Label: "Memory limit", Type: plugin.ColumnBytes, Sortable: true, Filterable: true},
+		{Key: "uptime", Label: "Uptime", Type: plugin.ColumnDuration, Sortable: true, Filterable: true},
 		{Key: "tags", Label: "Tags"},
 	}
 }
@@ -154,29 +154,29 @@ func guestResource() plugin.ResourceType {
 
 func snapshotColumns() []plugin.Column {
 	return []plugin.Column{
-		{Key: "name", Label: "Name", Sortable: true},
+		{Key: "name", Label: "Name", Sortable: true, Filterable: true},
 		{Key: "description", Label: "Description"},
 		{Key: "vmstate", Label: "RAM state", Type: plugin.ColumnBool},
-		{Key: "snaptime", Label: "Created", Type: plugin.ColumnDateTime, Sortable: true},
+		{Key: "snaptime", Label: "Created", Type: plugin.ColumnDateTime, Sortable: true, Filterable: true},
 	}
 }
 
 func backupColumns() []plugin.Column {
 	return []plugin.Column{
-		{Key: "name", Label: "Volume", Sortable: true},
-		{Key: "guestType", Label: "Guest", Type: plugin.ColumnBadge, Sortable: true},
-		{Key: "storage", Label: "Storage", Sortable: true},
-		{Key: "protected", Label: "Protected", Type: plugin.ColumnBool, Sortable: true},
-		{Key: "size", Label: "Size", Type: plugin.ColumnBytes, Sortable: true},
+		{Key: "name", Label: "Volume", Sortable: true, Filterable: true},
+		{Key: "guestType", Label: "Guest", Type: plugin.ColumnBadge, Sortable: true, Filterable: true},
+		{Key: "storage", Label: "Storage", Sortable: true, Filterable: true},
+		{Key: "protected", Label: "Protected", Type: plugin.ColumnBool, Sortable: true, Filterable: true},
+		{Key: "size", Label: "Size", Type: plugin.ColumnBytes, Sortable: true, Filterable: true},
 		{Key: "format", Label: "Format"},
-		{Key: "ctime", Label: "Created", Type: plugin.ColumnDateTime, Sortable: true},
+		{Key: "ctime", Label: "Created", Type: plugin.ColumnDateTime, Sortable: true, Filterable: true},
 		{Key: "notes", Label: "Notes"},
 	}
 }
 
 func guestNetworkColumns() []plugin.Column {
 	return []plugin.Column{
-		{Key: "name", Label: "Interface", Sortable: true},
+		{Key: "name", Label: "Interface", Sortable: true, Filterable: true},
 		{Key: "hwaddr", Label: "MAC"},
 		{Key: "ipv4", Label: "IPv4"},
 		{Key: "ipv6", Label: "IPv6"},
@@ -231,12 +231,12 @@ func lxcResource() plugin.ResourceType {
 
 func nodeResource() plugin.ResourceType {
 	cols := []plugin.Column{
-		{Key: "name", Label: "Node", Sortable: true},
-		{Key: "status", Label: "Status", Type: plugin.ColumnBadge, Sortable: true, Severities: statusSeverities},
-		{Key: "cpu", Label: "CPU", Type: plugin.ColumnPercent, Sortable: true, Precision: oneDecimal()},
-		{Key: "mem", Label: "Memory", Type: plugin.ColumnBytes, Sortable: true},
-		{Key: "maxmem", Label: "Total", Type: plugin.ColumnBytes, Sortable: true},
-		{Key: "uptime", Label: "Uptime", Type: plugin.ColumnDuration, Sortable: true},
+		{Key: "name", Label: "Node", Sortable: true, Filterable: true},
+		{Key: "status", Label: "Status", Type: plugin.ColumnBadge, Sortable: true, Filterable: true, Severities: statusSeverities},
+		{Key: "cpu", Label: "CPU", Type: plugin.ColumnPercent, Sortable: true, Filterable: true, Precision: oneDecimal()},
+		{Key: "mem", Label: "Memory", Type: plugin.ColumnBytes, Sortable: true, Filterable: true},
+		{Key: "maxmem", Label: "Total", Type: plugin.ColumnBytes, Sortable: true, Filterable: true},
+		{Key: "uptime", Label: "Uptime", Type: plugin.ColumnDuration, Sortable: true, Filterable: true},
 	}
 	nodeParam := map[string]string{"node": "${resource.uid}"}
 	return plugin.ResourceType{
@@ -291,38 +291,38 @@ func taskResource() plugin.ResourceType {
 
 func storageColumns() []plugin.Column {
 	return []plugin.Column{
-		{Key: "name", Label: "Storage", Sortable: true},
-		{Key: "node", Label: "Node", Sortable: true},
-		{Key: "type", Label: "Type", Sortable: true},
+		{Key: "name", Label: "Storage", Sortable: true, Filterable: true},
+		{Key: "node", Label: "Node", Sortable: true, Filterable: true},
+		{Key: "type", Label: "Type", Sortable: true, Filterable: true},
 		{Key: "content", Label: "Content"},
-		{Key: "usedPct", Label: "Used", Type: plugin.ColumnPercent, Sortable: true, Precision: oneDecimal()},
-		{Key: "used", Label: "Used", Type: plugin.ColumnBytes, Sortable: true},
-		{Key: "total", Label: "Total", Type: plugin.ColumnBytes, Sortable: true},
+		{Key: "usedPct", Label: "Used", Type: plugin.ColumnPercent, Sortable: true, Filterable: true, Precision: oneDecimal()},
+		{Key: "used", Label: "Used", Type: plugin.ColumnBytes, Sortable: true, Filterable: true},
+		{Key: "total", Label: "Total", Type: plugin.ColumnBytes, Sortable: true, Filterable: true},
 		{Key: "status", Label: "Status", Type: plugin.ColumnBadge, Severities: statusSeverities},
 	}
 }
 
 func contentColumns() []plugin.Column {
 	return []plugin.Column{
-		{Key: "name", Label: "Volume", Sortable: true},
-		{Key: "content", Label: "Type", Sortable: true},
+		{Key: "name", Label: "Volume", Sortable: true, Filterable: true},
+		{Key: "content", Label: "Type", Sortable: true, Filterable: true},
 		{Key: "format", Label: "Format"},
-		{Key: "protected", Label: "Protected", Type: plugin.ColumnBool, Sortable: true},
-		{Key: "size", Label: "Size", Type: plugin.ColumnBytes, Sortable: true},
+		{Key: "protected", Label: "Protected", Type: plugin.ColumnBool, Sortable: true, Filterable: true},
+		{Key: "size", Label: "Size", Type: plugin.ColumnBytes, Sortable: true, Filterable: true},
 		{Key: "vmid", Label: "VMID"},
-		{Key: "ctime", Label: "Created", Type: plugin.ColumnDateTime, Sortable: true},
+		{Key: "ctime", Label: "Created", Type: plugin.ColumnDateTime, Sortable: true, Filterable: true},
 	}
 }
 
 func taskColumns() []plugin.Column {
 	return []plugin.Column{
-		{Key: "name", Label: "Type", Sortable: true},
+		{Key: "name", Label: "Type", Sortable: true, Filterable: true},
 		{Key: "id", Label: "ID"},
-		{Key: "user", Label: "User", Sortable: true},
+		{Key: "user", Label: "User", Sortable: true, Filterable: true},
 		{Key: "status", Label: "Status", Type: plugin.ColumnBadge, Severities: statusSeverities},
 		{Key: "exitstatus", Label: "Exit status", Type: plugin.ColumnBadge, Severities: statusSeverities},
-		{Key: "starttime", Label: "Started", Type: plugin.ColumnDateTime, Sortable: true},
-		{Key: "endtime", Label: "Ended", Type: plugin.ColumnDateTime, Sortable: true},
+		{Key: "starttime", Label: "Started", Type: plugin.ColumnDateTime, Sortable: true, Filterable: true},
+		{Key: "endtime", Label: "Ended", Type: plugin.ColumnDateTime, Sortable: true, Filterable: true},
 	}
 }
 

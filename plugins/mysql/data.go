@@ -3,6 +3,7 @@ package mysql
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/charlesng35/shellcn/plugins/shared/sqldb"
 	"github.com/charlesng35/shellcn/sdk/plugin"
@@ -22,55 +23,45 @@ func tableRows(rc *plugin.RequestContext) (any, error) {
 		return nil, err
 	}
 	limit := sqldb.PageLimit(req.Limit, s.opts.RowLimit)
-	offset, err := cursorOffset(req.Cursor)
+	offset, err := plugin.OffsetCursor(req.Cursor)
 	if err != nil {
 		return nil, err
 	}
-	filter := req.Search()
 	var cols []string
-	if filter != "" {
+	if sqldb.NeedsViewColumns(req) {
 		cols, err = columnNames(rc.Ctx, s, database, table)
 		if err != nil {
 			return nil, err
 		}
 	}
-	searchClause, searchArgs := dialect.SearchClause("CHAR", cols, filter, 1)
-	where := ""
-	if searchClause != "" {
-		where = " WHERE " + searchClause
+	where, args, err := rowsWhere(req, cols, s.opts.RedactPatterns)
+	if err != nil {
+		return nil, err
 	}
 	// COUNT(*) is a full index scan on InnoDB — and casts every column of every row
 	// when the search clause is set — so the total is only computed on request.
 	var total *int
 	if sqldb.ExactCountRequested(req) {
 		var n int
-		if err := s.db.QueryRowContext(rc.Ctx, "SELECT COUNT(*) FROM "+qualified(database, table)+where, searchArgs...).Scan(&n); err != nil {
+		if err := s.db.QueryRowContext(rc.Ctx, "SELECT COUNT(*) FROM "+qualified(database, table)+where, args...).Scan(&n); err != nil {
 			return nil, mysqlErr(err)
 		}
 		total = &n
 	}
-	orderBy := ""
-	if len(req.Sort) > 0 {
-		col, err := myIdent.Existing(req.Sort[0].Field)
-		if err != nil {
-			return nil, err
-		}
-		dir := "ASC"
-		if req.Sort[0].Desc {
-			dir = "DESC"
-		}
-		orderBy = " ORDER BY " + quoteIdent(col) + " " + dir
+	pk, err := primaryKeyColumns(rc.Ctx, s, database, table)
+	if err != nil {
+		return nil, err
 	}
-	dataArgs := append(append([]any{}, searchArgs...), sqldb.OverFetch(limit), offset)
+	orderBy, err := dialect.OrderBy(req.Sort, sqldb.TieBreak(pk, s.opts.RedactPatterns))
+	if err != nil {
+		return nil, err
+	}
+	dataArgs := append(args, sqldb.OverFetch(limit), offset)
 	fetched, err := queryRows(rc.Ctx, s, fmt.Sprintf("SELECT * FROM %s%s%s LIMIT ? OFFSET ?", qualified(database, table), where, orderBy), dataArgs)
 	if err != nil {
 		return nil, err
 	}
 	rows, more := sqldb.TrimOverFetch(fetched, limit)
-	pk, err := primaryKeyColumns(rc.Ctx, s, database, table)
-	if err != nil {
-		return nil, err
-	}
 	attachRowKeys(rows, pk, s.opts.RedactPatterns)
 	fks, err := foreignKeys(rc.Ctx, s, database, table)
 	if err != nil {
@@ -79,6 +70,31 @@ func tableRows(rc *plugin.RequestContext) (any, error) {
 	attachForeignKeys(rows, fks)
 	redactRows(rows, s.opts.RedactPatterns)
 	return sqldb.OffsetPage(rows, offset, more, total), nil
+}
+
+// rowsWhere is the grid page's WHERE clause and its bound args. Sort and filter
+// fields must be real, non-redacted columns of cols, and the free-text search
+// reads only the non-redacted ones.
+func rowsWhere(req plugin.PageRequest, cols, patterns []string) (string, []any, error) {
+	if err := sqldb.CheckViewColumns(req, cols, patterns); err != nil {
+		return "", nil, err
+	}
+	searchClause, searchArgs := dialect.SearchClause("CHAR", sqldb.SearchableColumns(cols, patterns), req.Search(), 1)
+	colWhere, colArgs, _, err := dialect.WhereClause("CHAR", req.Where, 1)
+	if err != nil {
+		return "", nil, err
+	}
+	conds := []string{}
+	for _, c := range []string{searchClause, colWhere} {
+		if c != "" {
+			conds = append(conds, c)
+		}
+	}
+	args := append(append([]any{}, searchArgs...), colArgs...)
+	if len(conds) == 0 {
+		return "", args, nil
+	}
+	return " WHERE " + strings.Join(conds, " AND "), args, nil
 }
 
 // foreignKeys maps each FK column to the referenced table's ref, attached under
@@ -198,7 +214,7 @@ func keyedRowMutation(rc *plugin.RequestContext, del bool) (any, error) {
 }
 
 // columnNames returns a table's column names in order, for building the data
-// grid's free-text search across every column.
+// grid's search, sort and column filters.
 func columnNames(ctx context.Context, s *Session, database, table string) ([]string, error) {
 	rows, err := queryRows(ctx, s, `
 SELECT COLUMN_NAME AS name

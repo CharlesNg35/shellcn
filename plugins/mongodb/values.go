@@ -53,12 +53,53 @@ func displayValue(key string, value any) any {
 	if display, ok := idDisplayValue(key, value); ok {
 		return display
 	}
+	return plainValue(value)
+}
+
+// plainValue unwraps relaxed Extended JSON scalars into what a grid shows:
+// Decimal128 and 64-bit integers as their exact digits, dates as ISO text,
+// ObjectIds as hex. Documents and arrays stay structured (with their leaves
+// unwrapped) so the grid can summarize them and open a tree view.
+func plainValue(value any) any {
 	switch v := value.(type) {
-	case map[string]any, []any:
-		return compactJSON(v)
+	case map[string]any:
+		if scalar, ok := extScalar(v); ok {
+			return scalar
+		}
+		out := make(map[string]any, len(v))
+		for k, item := range v {
+			out[k] = plainValue(item)
+		}
+		return out
+	case []any:
+		out := make([]any, len(v))
+		for i, item := range v {
+			out[i] = plainValue(item)
+		}
+		return out
 	default:
 		return v
 	}
+}
+
+func extScalar(v map[string]any) (any, bool) {
+	if len(v) != 1 {
+		return nil, false
+	}
+	for _, key := range []string{"$numberDecimal", "$numberLong", "$numberDouble", "$numberInt", "$oid", "$symbol"} {
+		if s, ok := v[key].(string); ok {
+			return s, true
+		}
+	}
+	switch d := v["$date"].(type) {
+	case string:
+		return d, true
+	case map[string]any:
+		if s, ok := d["$numberLong"].(string); ok {
+			return s, true
+		}
+	}
+	return nil, false
 }
 
 func idDisplayValue(key string, value any) (string, bool) {

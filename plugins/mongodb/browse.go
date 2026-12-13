@@ -21,7 +21,7 @@ func treeDatabases(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	page, err := pageRows(rc, rows)
+	page, err := plugin.PageRows(rc, rows)
 	if err != nil {
 		return nil, err
 	}
@@ -49,7 +49,7 @@ func treeCollections(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	page, err := pageRows(rc, rows)
+	page, err := plugin.PageRows(rc, rows)
 	if err != nil {
 		return nil, err
 	}
@@ -71,7 +71,7 @@ func listDatabases(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return pageRows(rc, rows)
+	return plugin.PageRows(rc, rows)
 }
 
 func databaseRows(ctx context.Context, s *Session) ([]plugin.TableRow, error) {
@@ -131,13 +131,13 @@ func listCollections(rc *plugin.RequestContext) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		return pageRows(rc, rows)
+		return plugin.PageRows(rc, rows)
 	}
 	rows, err := collectionCatalogRows(rc.Ctx, s, database)
 	if err != nil {
 		return nil, err
 	}
-	page, err := pageRows(rc, rows)
+	page, err := plugin.PageRows(rc, rows)
 	if err != nil {
 		return nil, err
 	}

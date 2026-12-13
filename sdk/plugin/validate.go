@@ -831,6 +831,7 @@ func checkPanelConfigRoutes(
 		}
 		checkActionIDs(ctx+" actionIds", c.ActionIDs)
 		checkActionIDs(ctx+" rowActionIds", c.RowActionIDs)
+		checkActionIDs(ctx+" menuActionIds", c.MenuActionIDs)
 	case FileBrowserConfig:
 		checkRouteID(ctx+" routes.read", c.Routes.Read)
 		checkRouteID(ctx+" routes.download", c.Routes.Download)
@@ -1042,6 +1043,14 @@ func validateTableConfig(ctx string, c TableConfig, add func(string, ...any)) {
 	for _, col := range c.Columns {
 		validateTableColumn(ctx, col, add)
 	}
+	if c.SQLCopy != nil {
+		if c.SQLCopy.Quote != SQLQuoteDouble && c.SQLCopy.Quote != SQLQuoteBacktick {
+			add("%s sqlCopy has invalid quote %q", ctx, c.SQLCopy.Quote)
+		}
+		if len(c.SQLCopy.Table) == 0 {
+			add("%s sqlCopy must name a table", ctx)
+		}
+	}
 }
 
 func validateTableColumn(ctx string, col Column, add func(string, ...any)) {
@@ -1065,5 +1074,13 @@ func validateTableColumn(ctx string, col Column, add func(string, ...any)) {
 	}
 	if col.Editor == ColumnEditorSelect && len(col.Options) == 0 {
 		add("%s column %q select editor requires options", ctx, col.Key)
+	}
+	if len(col.FilterOps) > 0 && !col.Filterable {
+		add("%s column %q declares filterOps without filterable", ctx, col.Key)
+	}
+	for _, op := range col.FilterOps {
+		if !op.Valid() {
+			add("%s column %q has invalid filter operator %q", ctx, col.Key, op)
+		}
 	}
 }

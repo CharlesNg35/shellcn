@@ -198,8 +198,8 @@ describe("workspace store", () => {
     const ws = useWorkspaceStore();
     const defaults = {
       filterText: "",
-      sortField: "name",
-      sortOrder: 1,
+      sort: [{ field: "name" }],
+      where: [],
       first: 0,
       pageSize: 50,
     };
@@ -207,16 +207,16 @@ describe("workspace store", () => {
 
     ws.setTableState("c1|pods", {
       filterText: "nginx",
-      sortField: "createdAt",
-      sortOrder: -1,
+      sort: [{ field: "createdAt", desc: true }],
+      where: [{ field: "status", op: "eq" as const, value: "Running" }],
       first: 100,
       pageSize: 100,
     });
 
     expect(ws.tableState("c1|pods", defaults)).toEqual({
       filterText: "nginx",
-      sortField: "createdAt",
-      sortOrder: -1,
+      sort: [{ field: "createdAt", desc: true }],
+      where: [{ field: "status", op: "eq" as const, value: "Running" }],
       first: 100,
       pageSize: 100,
     });

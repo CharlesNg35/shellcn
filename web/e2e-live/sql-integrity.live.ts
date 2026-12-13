@@ -358,24 +358,30 @@ test.describe("PostgreSQL", () => {
   }) => {
     await openConnection(page, writablePg);
     await openTreeItem(page, table);
-    const grid = page.getByRole("main").getByRole("table");
+    const grid = page.getByRole("main").getByRole("grid");
     const row = grid.getByRole("row").filter({ hasText: EXACT_ID });
-    await expect(row.getByRole("cell", { name: "2026-01-01" })).toBeVisible();
+    await expect(
+      row.getByRole("gridcell", { name: "2026-01-01" }),
+    ).toBeVisible();
 
-    const flag = row.getByRole("cell").nth(4);
+    const flag = row.getByRole("gridcell").nth(4);
     await expect(flag).toHaveText("NULL");
     await flag.click();
     await page.getByRole("main").getByRole("heading").first().click();
     await expect(flag).toHaveText("NULL");
     await expect(page.getByText(/\d+ unsaved/)).toHaveCount(0);
 
-    await row.getByRole("cell", { name: LABEL.trim() }).click();
+    await row
+      .getByRole("gridcell", { name: LABEL.trim(), exact: true })
+      .dblclick();
     const input = row.getByRole("textbox");
     await input.fill("edited-exact");
     await input.press("Enter");
     const commit = page.getByRole("button", { name: "Commit" });
     if (await commit.isVisible().catch(() => false)) await commit.click();
-    await expect(row.getByRole("cell", { name: "edited-exact" })).toBeVisible();
+    await expect(
+      row.getByRole("gridcell", { name: "edited-exact" }),
+    ).toBeVisible();
 
     await page.getByRole("main").getByRole("tab", { name: "SQL" }).click();
     await runSql(
@@ -411,10 +417,12 @@ test.describe("unsaved edits", () => {
     await openTreeItem(page, ["Databases", "shop", "public", "edge_types"]);
     const main = page.getByRole("main");
     const row = main
-      .getByRole("table")
+      .getByRole("grid")
       .getByRole("row")
       .filter({ hasText: EXACT_ID });
-    await row.getByRole("cell", { name: LABEL.trim() }).click();
+    await row
+      .getByRole("gridcell", { name: LABEL.trim(), exact: true })
+      .dblclick();
     const input = row.getByRole("textbox");
     await input.fill("staged-only");
     await input.press("Enter");

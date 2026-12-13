@@ -85,42 +85,6 @@ func DurationValue(cfg map[string]any, key string, fallback time.Duration) time.
 	return fallback
 }
 
-func PageRows[T ~map[string]any](rc *plugin.RequestContext, rows []T) (plugin.Page[T], error) {
-	req, err := rc.Page()
-	if err != nil {
-		return plugin.Page[T]{}, err
-	}
-	rows = filterRows(rows, req.Search())
-	rows = plugin.SortRows(rows, req.Sort)
-	start := 0
-	if req.Cursor != "" {
-		i, err := strconv.Atoi(req.Cursor)
-		if err != nil || i < 0 {
-			return plugin.Page[T]{}, fmt.Errorf("%w: invalid cursor", plugin.ErrInvalidInput)
-		}
-		start = i
-	}
-	if start > len(rows) {
-		start = len(rows)
-	}
-	end := start + req.Limit
-	if end > len(rows) {
-		end = len(rows)
-	}
-	next := ""
-	if end < len(rows) {
-		next = strconv.Itoa(end)
-	}
-	total := len(rows)
-	return plugin.Page[T]{Items: rows[start:end], NextCursor: next, Total: &total}, nil
-}
-
-// filterRows backs the table's filter box, delegating to the shared grid filter
-// so every plugin searches rows identically (every visible cell, case-insensitive).
-func filterRows[T ~map[string]any](rows []T, q string) []T {
-	return plugin.FilterRows(rows, q)
-}
-
 func hasPort(addr string) bool {
 	if strings.HasPrefix(addr, "[") {
 		_, _, err := net.SplitHostPort(addr)

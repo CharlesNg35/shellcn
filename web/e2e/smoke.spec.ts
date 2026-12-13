@@ -72,7 +72,7 @@ test("Docker (sidebar tree): list table + resource detail", async ({
   await page.getByRole("treeitem", { name: /Containers/ }).click();
   await expect(page.locator("main")).toContainText("nginx-1");
 
-  await page.getByRole("cell", { name: "nginx-1", exact: true }).click();
+  await page.getByRole("gridcell", { name: "nginx-1", exact: true }).click();
   await expect(page.locator("main")).toContainText("Logs");
   await expect(page.locator("main")).toContainText("Inspect");
 });

@@ -113,31 +113,31 @@ func commandSeverities() map[string]plugin.Severity {
 
 func processColumns() []plugin.Column {
 	return []plugin.Column{
-		{Key: "id", Label: "ID", Type: plugin.ColumnNumber, Sortable: true, Width: "6rem"},
-		{Key: "command", Label: "Command", Type: plugin.ColumnBadge, Sortable: true, Severities: commandSeverities(), Width: "8rem"},
-		{Key: "seconds", Label: "Time", Type: plugin.ColumnDuration, Sortable: true, Width: "7rem"},
+		{Key: "id", Label: "ID", Type: plugin.ColumnNumber, Sortable: true, Filterable: true, Width: "6rem"},
+		{Key: "command", Label: "Command", Type: plugin.ColumnBadge, Sortable: true, Filterable: true, Severities: commandSeverities(), Width: "8rem"},
+		{Key: "seconds", Label: "Time", Type: plugin.ColumnDuration, Sortable: true, Filterable: true, Width: "7rem"},
 		{Key: "query", Label: "Query", Width: "28rem"},
-		{Key: "state", Label: "State", Sortable: true, Width: "12rem"},
+		{Key: "state", Label: "State", Sortable: true, Filterable: true, Width: "12rem"},
 		{Key: "trx_state", Label: "Transaction", Type: plugin.ColumnBadge, Severities: map[string]plugin.Severity{"running": plugin.SeverityInfo, "lock wait": plugin.SeverityWarn, "rolling back": plugin.SeverityDanger, trxNeedsProcess: plugin.SeveritySecondary}, Width: "9rem"},
-		{Key: "trx_seconds", Label: "Transaction age", Type: plugin.ColumnDuration, Sortable: true, Width: "9rem"},
-		{Key: "user", Label: "User", Sortable: true, Width: "9rem"},
-		{Key: "host", Label: "Host", Sortable: true},
-		{Key: "db", Label: "Database", Sortable: true, Width: "9rem"},
+		{Key: "trx_seconds", Label: "Transaction age", Type: plugin.ColumnDuration, Sortable: true, Filterable: true, Width: "9rem"},
+		{Key: "user", Label: "User", Sortable: true, Filterable: true, Width: "9rem"},
+		{Key: "host", Label: "Host", Sortable: true, Filterable: true},
+		{Key: "db", Label: "Database", Sortable: true, Filterable: true, Width: "9rem"},
 	}
 }
 
 func lockWaitsTableConfig() plugin.TableConfig {
 	return plugin.TableConfig{
 		Columns: []plugin.Column{
-			{Key: "id", Label: "Blocking ID", Type: plugin.ColumnNumber, Sortable: true, Width: "8rem"},
-			{Key: "waiting", Label: "Waiting", Type: plugin.ColumnNumber, Sortable: true, Width: "7rem"},
-			{Key: "waiting_seconds", Label: "Longest wait", Type: plugin.ColumnDuration, Sortable: true, Width: "8rem"},
+			{Key: "id", Label: "Blocking ID", Type: plugin.ColumnNumber, Sortable: true, Filterable: true, Width: "8rem"},
+			{Key: "waiting", Label: "Waiting", Type: plugin.ColumnNumber, Sortable: true, Filterable: true, Width: "7rem"},
+			{Key: "waiting_seconds", Label: "Longest wait", Type: plugin.ColumnDuration, Sortable: true, Filterable: true, Width: "8rem"},
 			{Key: "query", Label: "Blocking query", Width: "24rem"},
 			{Key: "waiting_ids", Label: "Waiting IDs", Width: "10rem"},
 			{Key: "waiting_query", Label: "A waiting query", Width: "24rem"},
-			{Key: "locked_table", Label: "Locked table", Sortable: true},
+			{Key: "locked_table", Label: "Locked table", Sortable: true, Filterable: true},
 			{Key: "lock_mode", Label: "Lock mode", Width: "9rem"},
-			{Key: "trx_seconds", Label: "Blocking transaction age", Type: plugin.ColumnDuration, Sortable: true},
+			{Key: "trx_seconds", Label: "Blocking transaction age", Type: plugin.ColumnDuration, Sortable: true, Filterable: true},
 		},
 		RowActionIDs:      threadActionIDs(),
 		EmptyText:         "No transaction is waiting on a row lock.",
@@ -221,7 +221,7 @@ ORDER BY p.COMMAND = 'Sleep', p.TIME DESC, p.ID`, nil)
 		return nil, err
 	}
 	annotateThreads(rows, s.opts.ReadOnly)
-	return pageRows(rc, rows)
+	return plugin.PageRows(rc, rows)
 }
 
 func threadDetail(rc *plugin.RequestContext) (any, error) {
@@ -297,7 +297,7 @@ func listLockWaits(rc *plugin.RequestContext) (any, error) {
 		r["canKill"] = !s.opts.ReadOnly && !truthy(r["own"])
 		delete(r, "own")
 	}
-	return pageRows(rc, rows)
+	return plugin.PageRows(rc, rows)
 }
 
 // queryLockWaits tries each server flavour's lock tables. Only a missing
@@ -482,7 +482,7 @@ func userGrants(rc *plugin.RequestContext) (any, error) {
 	for i, g := range grants {
 		rows = append(rows, plugin.TableRow{"_id": strconv.Itoa(i), "grant": g})
 	}
-	return pageRows(rc, rows)
+	return plugin.PageRows(rc, rows)
 }
 
 // showGrants quotes the account for the pinned connection's sql_mode, since

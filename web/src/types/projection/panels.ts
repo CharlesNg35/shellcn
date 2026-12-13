@@ -94,6 +94,39 @@ export interface Column {
   nullable?: boolean;
   precision?: number;
   severities?: Record<string, Severity>;
+  filterable?: boolean;
+  filterOps?: FilterOp[];
+  dataType?: string;
+  primaryKey?: boolean;
+  foreignKey?: string;
+  redacted?: boolean;
+}
+
+export const FilterOp = {
+  Eq: "eq",
+  Ne: "ne",
+  Contains: "contains",
+  NotContains: "notcontains",
+  Starts: "starts",
+  Ends: "ends",
+  Gt: "gt",
+  Gte: "gte",
+  Lt: "lt",
+  Lte: "lte",
+  Null: "null",
+  NotNull: "notnull",
+} as const;
+export type FilterOp = (typeof FilterOp)[keyof typeof FilterOp];
+
+export interface ColumnFilter {
+  field: string;
+  op: FilterOp;
+  value?: string;
+}
+
+export interface SQLCopy {
+  quote: "double" | "backtick";
+  table: string[];
 }
 
 export const RowClickAction = {
@@ -113,6 +146,7 @@ export interface TablePanelConfig {
   defaultSort?: SortKey;
   actionIds?: string[];
   rowActionIds?: string[];
+  menuActionIds?: string[];
   selectable?: boolean;
   editable?: boolean;
   rowKey?: string[];
@@ -121,6 +155,7 @@ export interface TablePanelConfig {
   delete?: DataSource;
   emptyText?: string;
   stagedEdits?: boolean;
+  sqlCopy?: SQLCopy;
   hiddenColumns?: string[];
   exportable?: boolean;
   rowClick?: RowClickAction;

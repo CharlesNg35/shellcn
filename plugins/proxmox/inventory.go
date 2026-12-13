@@ -53,11 +53,11 @@ func genericInventoryDetail() plugin.ObjectDetailConfig {
 
 func haColumns() []plugin.Column {
 	return []plugin.Column{
-		{Key: "name", Label: "Resource", Sortable: true},
-		{Key: "type", Label: "Type", Sortable: true},
-		{Key: "group", Label: "Group", Sortable: true},
-		{Key: "state", Label: "State", Type: plugin.ColumnBadge, Sortable: true, Severities: statusSeverities},
-		{Key: "node", Label: "Node", Sortable: true},
+		{Key: "name", Label: "Resource", Sortable: true, Filterable: true},
+		{Key: "type", Label: "Type", Sortable: true, Filterable: true},
+		{Key: "group", Label: "Group", Sortable: true, Filterable: true},
+		{Key: "state", Label: "State", Type: plugin.ColumnBadge, Sortable: true, Filterable: true, Severities: statusSeverities},
+		{Key: "node", Label: "Node", Sortable: true, Filterable: true},
 		{Key: "max_restart", Label: "Max restart", Type: plugin.ColumnNumber},
 		{Key: "max_relocate", Label: "Max relocate", Type: plugin.ColumnNumber},
 	}
@@ -65,39 +65,39 @@ func haColumns() []plugin.Column {
 
 func poolColumns() []plugin.Column {
 	return []plugin.Column{
-		{Key: "name", Label: "Pool", Sortable: true},
+		{Key: "name", Label: "Pool", Sortable: true, Filterable: true},
 		{Key: "comment", Label: "Comment"},
-		{Key: "members", Label: "Members", Type: plugin.ColumnNumber, Sortable: true},
+		{Key: "members", Label: "Members", Type: plugin.ColumnNumber, Sortable: true, Filterable: true},
 	}
 }
 
 func replicationColumns() []plugin.Column {
 	return []plugin.Column{
-		{Key: "name", Label: "Job", Sortable: true},
-		{Key: "guest", Label: "Guest", Sortable: true},
-		{Key: "source", Label: "Source", Sortable: true},
-		{Key: "target", Label: "Target", Sortable: true},
+		{Key: "name", Label: "Job", Sortable: true, Filterable: true},
+		{Key: "guest", Label: "Guest", Sortable: true, Filterable: true},
+		{Key: "source", Label: "Source", Sortable: true, Filterable: true},
+		{Key: "target", Label: "Target", Sortable: true, Filterable: true},
 		{Key: "schedule", Label: "Schedule"},
-		{Key: "state", Label: "State", Type: plugin.ColumnBadge, Sortable: true, Severities: statusSeverities},
-		{Key: "last_sync", Label: "Last sync", Type: plugin.ColumnDateTime, Sortable: true},
+		{Key: "state", Label: "State", Type: plugin.ColumnBadge, Sortable: true, Filterable: true, Severities: statusSeverities},
+		{Key: "last_sync", Label: "Last sync", Type: plugin.ColumnDateTime, Sortable: true, Filterable: true},
 	}
 }
 
 func logColumns() []plugin.Column {
 	return []plugin.Column{
 		{Key: "n", Label: "#", Type: plugin.ColumnNumber, Width: "5rem"},
-		{Key: "time", Label: "Time", Type: plugin.ColumnDateTime, Sortable: true},
-		{Key: "pri", Label: "Priority", Sortable: true},
+		{Key: "time", Label: "Time", Type: plugin.ColumnDateTime, Sortable: true, Filterable: true},
+		{Key: "pri", Label: "Priority", Sortable: true, Filterable: true},
 		{Key: "t", Label: "Message"},
 	}
 }
 
 func updateColumns() []plugin.Column {
 	return []plugin.Column{
-		{Key: "Package", Label: "Package", Sortable: true},
-		{Key: "CurrentState", Label: "Current", Sortable: true},
-		{Key: "Version", Label: "Version", Sortable: true},
-		{Key: "OldVersion", Label: "Old version", Sortable: true},
+		{Key: "Package", Label: "Package", Sortable: true, Filterable: true},
+		{Key: "CurrentState", Label: "Current", Sortable: true, Filterable: true},
+		{Key: "Version", Label: "Version", Sortable: true, Filterable: true},
+		{Key: "OldVersion", Label: "Old version", Sortable: true, Filterable: true},
 		{Key: "Description", Label: "Description"},
 	}
 }
@@ -139,7 +139,7 @@ func listHAResources(rc *plugin.RequestContext) (any, error) {
 		row["ref"] = plugin.ResourceIdentity{Kind: "ha", Name: sid, UID: sid}
 		rows = append(rows, row)
 	}
-	return pageRows(rc, rows)
+	return plugin.PageRows(rc, rows, plugin.SortKey{Field: "name"})
 }
 
 func listPools(rc *plugin.RequestContext) (any, error) {
@@ -160,7 +160,7 @@ func listPools(rc *plugin.RequestContext) (any, error) {
 		row["ref"] = plugin.ResourceIdentity{Kind: "pool", Name: poolid, UID: poolid}
 		rows = append(rows, row)
 	}
-	return pageRows(rc, rows)
+	return plugin.PageRows(rc, rows, plugin.SortKey{Field: "name"})
 }
 
 func listReplication(rc *plugin.RequestContext) (any, error) {
@@ -181,7 +181,7 @@ func listReplication(rc *plugin.RequestContext) (any, error) {
 		row["ref"] = plugin.ResourceIdentity{Kind: "replication", Name: id, UID: id}
 		rows = append(rows, row)
 	}
-	return pageRows(rc, rows)
+	return plugin.PageRows(rc, rows, plugin.SortKey{Field: "name"})
 }
 
 func nodeSyslog(rc *plugin.RequestContext) (any, error) {
@@ -197,7 +197,7 @@ func nodeSyslog(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return pageRows(rc, logRows(items))
+	return plugin.PageRows(rc, logRows(items), plugin.SortKey{Field: "name"})
 }
 
 func nodeUpdates(rc *plugin.RequestContext) (any, error) {
@@ -220,7 +220,7 @@ func nodeUpdates(rc *plugin.RequestContext) (any, error) {
 		row["ref"] = plugin.ResourceIdentity{Kind: "package", Namespace: node, Name: name, UID: name}
 		rows = append(rows, row)
 	}
-	return pageRows(rc, rows)
+	return plugin.PageRows(rc, rows, plugin.SortKey{Field: "name"})
 }
 
 func logRows(items []plugin.TableRow) []plugin.TableRow {

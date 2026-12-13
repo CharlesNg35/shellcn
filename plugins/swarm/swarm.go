@@ -141,22 +141,22 @@ func overviewMetricsConfig() plugin.MetricsConfig {
 
 func serviceColumns() []plugin.Column {
 	return []plugin.Column{
-		{Key: "name", Label: "Name", Sortable: true},
-		{Key: "mode", Label: "Mode", Type: plugin.ColumnBadge, Sortable: true},
+		{Key: "name", Label: "Name", Sortable: true, Filterable: true},
+		{Key: "mode", Label: "Mode", Type: plugin.ColumnBadge, Sortable: true, Filterable: true},
 		{Key: "replicas", Label: "Replicas"},
-		{Key: "image", Label: "Image", Sortable: true},
+		{Key: "image", Label: "Image", Sortable: true, Filterable: true},
 		{Key: "ports", Label: "Ports"},
-		{Key: "stack", Label: "Stack", Sortable: true},
-		{Key: "createdAt", Label: "Created", Type: plugin.ColumnDateTime, Sortable: true},
+		{Key: "stack", Label: "Stack", Sortable: true, Filterable: true},
+		{Key: "createdAt", Label: "Created", Type: plugin.ColumnDateTime, Sortable: true, Filterable: true},
 	}
 }
 
 func taskColumns() []plugin.Column {
 	return []plugin.Column{
-		{Key: "name", Label: "Task", Sortable: true},
-		{Key: "node", Label: "Node", Sortable: true},
-		{Key: "desiredState", Label: "Desired", Sortable: true},
-		{Key: "state", Label: "State", Type: plugin.ColumnBadge, Sortable: true, Severities: stateSeverities},
+		{Key: "name", Label: "Task", Sortable: true, Filterable: true},
+		{Key: "node", Label: "Node", Sortable: true, Filterable: true},
+		{Key: "desiredState", Label: "Desired", Sortable: true, Filterable: true},
+		{Key: "state", Label: "State", Type: plugin.ColumnBadge, Sortable: true, Filterable: true, Severities: stateSeverities},
 		{Key: "image", Label: "Image"},
 		{Key: "error", Label: "Error"},
 	}
@@ -186,8 +186,8 @@ func serviceResource() plugin.ResourceType {
 
 func stackResource() plugin.ResourceType {
 	columns := []plugin.Column{
-		{Key: "name", Label: "Stack", Sortable: true},
-		{Key: "services", Label: "Services", Type: plugin.ColumnNumber, Sortable: true},
+		{Key: "name", Label: "Stack", Sortable: true, Filterable: true},
+		{Key: "services", Label: "Services", Type: plugin.ColumnNumber, Sortable: true, Filterable: true},
 	}
 	return plugin.ResourceType{
 		Kind: "stack", Title: "Stacks", List: plugin.DataSource{RouteID: "swarm.stacks.list"}, Watch: swarmWatch("stack"), Columns: columns,
@@ -208,12 +208,12 @@ func stackResource() plugin.ResourceType {
 
 func nodeResource() plugin.ResourceType {
 	columns := []plugin.Column{
-		{Key: "name", Label: "Hostname", Sortable: true},
-		{Key: "role", Label: "Role", Type: plugin.ColumnBadge, Sortable: true},
-		{Key: "availability", Label: "Availability", Type: plugin.ColumnBadge, Sortable: true, Severities: availabilitySeverities},
-		{Key: "state", Label: "State", Type: plugin.ColumnBadge, Sortable: true, Severities: stateSeverities},
-		{Key: "leader", Label: "Leader", Type: plugin.ColumnBool, Sortable: true},
-		{Key: "engine", Label: "Engine", Sortable: true},
+		{Key: "name", Label: "Hostname", Sortable: true, Filterable: true},
+		{Key: "role", Label: "Role", Type: plugin.ColumnBadge, Sortable: true, Filterable: true},
+		{Key: "availability", Label: "Availability", Type: plugin.ColumnBadge, Sortable: true, Filterable: true, Severities: availabilitySeverities},
+		{Key: "state", Label: "State", Type: plugin.ColumnBadge, Sortable: true, Filterable: true, Severities: stateSeverities},
+		{Key: "leader", Label: "Leader", Type: plugin.ColumnBool, Sortable: true, Filterable: true},
+		{Key: "engine", Label: "Engine", Sortable: true, Filterable: true},
 		{Key: "address", Label: "Address"},
 	}
 	return plugin.ResourceType{

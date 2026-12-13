@@ -3,6 +3,7 @@ package postgresql
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -25,62 +26,47 @@ func tableRows(rc *plugin.RequestContext) (any, error) {
 		return nil, err
 	}
 	limit := sqldb.PageLimit(req.Limit, s.opts.RowLimit)
-	offset, err := cursorOffset(req.Cursor)
+	offset, err := plugin.OffsetCursor(req.Cursor)
 	if err != nil {
 		return nil, err
 	}
+	var cols []string
+	if sqldb.NeedsViewColumns(req) {
+		if cols, err = relationColumns(rc.Ctx, pool, s.opts.QueryTimeout, schema, table); err != nil {
+			return nil, err
+		}
+	}
 	qualified := sqldb.Qualified(schema, table)
-	// Free-text search (the grid's filter box): match the whole row's text form,
-	// so any column containing the term matches without naming columns.
-	filter := req.Search()
-	where := ""
-	if filter != "" {
-		where = " WHERE t::text ILIKE "
+	where, args, next, err := rowsWhere(req, cols, s.opts.RedactPatterns)
+	if err != nil {
+		return nil, err
 	}
 	// COUNT(*) is a full sequential scan in PostgreSQL, so the total is only
 	// computed on request; otherwise an over-fetched row answers "is there more".
 	var total *int
 	if sqldb.ExactCountRequested(req) {
-		countArgs := []any{}
-		countSQL := "SELECT COUNT(*) FROM " + qualified + " AS t"
-		if filter != "" {
-			countSQL += where + "$1"
-			countArgs = append(countArgs, "%"+filter+"%")
-		}
 		var n int
-		if err := pool.QueryRow(rc.Ctx, countSQL, countArgs...).Scan(&n); err != nil {
+		if err := pool.QueryRow(rc.Ctx, "SELECT COUNT(*) FROM "+qualified+where, args...).Scan(&n); err != nil {
 			return nil, pgErr(err)
 		}
 		total = &n
 	}
-	orderBy := ""
-	if len(req.Sort) > 0 {
-		col, err := pgIdent.Existing(req.Sort[0].Field)
-		if err != nil {
-			return nil, err
-		}
-		dir := "ASC"
-		if req.Sort[0].Desc {
-			dir = "DESC"
-		}
-		orderBy = " ORDER BY " + sqldb.QuoteIdent(col) + " " + dir
+	pk, err := primaryKeyColumns(rc.Ctx, pool, s.opts.QueryTimeout, schema, table)
+	if err != nil {
+		return nil, err
 	}
-	dataArgs := []any{sqldb.OverFetch(limit), offset}
-	dataWhere := ""
-	if filter != "" {
-		dataWhere = where + "$3"
-		dataArgs = append(dataArgs, "%"+filter+"%")
+	orderBy, err := dialect.OrderBy(req.Sort, sqldb.TieBreak(pk, s.opts.RedactPatterns))
+	if err != nil {
+		return nil, err
 	}
-	sqlText := "SELECT * FROM " + qualified + " AS t" + dataWhere + orderBy + " LIMIT $1 OFFSET $2"
+	dataArgs := append(args, sqldb.OverFetch(limit), offset)
+	sqlText := "SELECT * FROM " + qualified + where + orderBy +
+		" LIMIT " + sqldb.DollarPlaceholder(next) + " OFFSET " + sqldb.DollarPlaceholder(next+1)
 	fetched, err := queryRows(rc.Ctx, pool, s.opts.QueryTimeout, sqlText, dataArgs)
 	if err != nil {
 		return nil, err
 	}
 	rows, more := sqldb.TrimOverFetch(fetched, limit)
-	pk, err := primaryKeyColumns(rc.Ctx, pool, s.opts.QueryTimeout, schema, table)
-	if err != nil {
-		return nil, err
-	}
 	attachRowKeys(rows, pk, s.opts.RedactPatterns)
 	fks, err := foreignKeys(rc.Ctx, pool, s.opts.QueryTimeout, paramOf(rc, "database"), schema, table)
 	if err != nil {
@@ -89,6 +75,33 @@ func tableRows(rc *plugin.RequestContext) (any, error) {
 	attachForeignKeys(rows, fks)
 	redactRows(rows, s.opts.RedactPatterns)
 	return sqldb.OffsetPage(rows, offset, more, total), nil
+}
+
+// rowsWhere is the grid page's WHERE clause and its bound args, numbered from
+// $1; next is the first free placeholder. Sort and filter fields must be real,
+// non-redacted columns of cols, and the free-text search reads only the
+// non-redacted ones.
+func rowsWhere(req plugin.PageRequest, cols, patterns []string) (where string, args []any, next int, err error) {
+	if err := sqldb.CheckViewColumns(req, cols, patterns); err != nil {
+		return "", nil, 0, err
+	}
+	conds := []string{}
+	search, args := dialect.SearchClause("TEXT", sqldb.SearchableColumns(cols, patterns), req.Search(), 1)
+	if search != "" {
+		conds = append(conds, search)
+	}
+	colWhere, colArgs, next, err := dialect.WhereClause("TEXT", req.Where, len(args)+1)
+	if err != nil {
+		return "", nil, 0, err
+	}
+	if colWhere != "" {
+		conds = append(conds, colWhere)
+		args = append(args, colArgs...)
+	}
+	if len(conds) > 0 {
+		where = " WHERE " + strings.Join(conds, " AND ")
+	}
+	return where, args, next, nil
 }
 
 // foreignKeys maps each FK column of a table to the ResourceIdentity of the table it
@@ -139,6 +152,26 @@ func attachRowKeys(rows []plugin.TableRow, pk, patterns []string) {
 		}
 		r["_key"] = key
 	}
+}
+
+// relationColumns returns a table's or view's column names in order: the only
+// fields a grid page may sort, filter or search on.
+func relationColumns(ctx context.Context, pool *pgxpool.Pool, timeout time.Duration, schema, table string) ([]string, error) {
+	rows, err := queryRows(ctx, pool, timeout, `
+SELECT a.attname AS name
+FROM pg_attribute a
+JOIN pg_class c ON c.oid = a.attrelid
+JOIN pg_namespace n ON n.oid = c.relnamespace
+WHERE n.nspname = $1 AND c.relname = $2 AND a.attnum > 0 AND NOT a.attisdropped
+ORDER BY a.attnum`, []any{schema, table})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, fmt.Sprint(r["name"]))
+	}
+	return out, nil
 }
 
 func primaryKeyColumns(ctx context.Context, pool *pgxpool.Pool, timeout time.Duration, schema, table string) ([]string, error) {

@@ -26,7 +26,7 @@ func listIndexes(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return pageRows(rc, rows)
+	return plugin.PageRows(rc, rows)
 }
 
 func indexRows(ctx context.Context, s *Session, database, collection string) ([]plugin.TableRow, error) {

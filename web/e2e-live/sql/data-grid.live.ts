@@ -1,0 +1,297 @@
+import type { Locator, Page } from "@playwright/test";
+import {
+  expandTree,
+  expect,
+  expectRow,
+  grid,
+  main,
+  openTreeItem,
+  test,
+} from "../smoke";
+import { snap, snapOverlay } from "../snap";
+
+async function openCustomers(page: Page): Promise<void> {
+  await expandTree(page, ["Databases", "shop", "public"]);
+  await openTreeItem(page, "customers");
+  await expectRow(page, "user1@example.test");
+}
+
+function cell(page: Page, column: string, row = 0): Locator {
+  return grid(page)
+    .locator(`tbody tr >> nth=${row}`)
+    .locator(`td[data-col="${column}"]`);
+}
+
+function header(page: Page, column: string): Locator {
+  return grid(page).locator(`thead th[data-col-head="${column}"]`);
+}
+
+async function clipboard(page: Page): Promise<string> {
+  return page.evaluate(() => navigator.clipboard.readText());
+}
+
+test.use({ permissions: ["clipboard-read", "clipboard-write"] });
+
+test("data grid: per-column filter on postgresql narrows rows server-side", async ({
+  page,
+  connectLive,
+}) => {
+  await connectLive("postgresql");
+  await openCustomers(page);
+  await snap(page, "customers");
+
+  const country = header(page, "country");
+  await country.hover();
+  await country.getByRole("button", { name: "Filter country" }).click();
+  const popover = page.locator('[data-test="column-filter-popover"]');
+  await expect(popover).toBeVisible();
+  await popover.getByRole("combobox").click();
+  await page.getByRole("option", { name: "=", exact: true }).click();
+  await popover.locator('[data-test="column-filter-value"]').fill("FR");
+  await popover.locator('[data-test="column-filter-apply"]').click();
+
+  const chips = main(page).locator('[data-test="active-filters"]');
+  await expect(chips).toContainText("country = FR");
+  await expect(cell(page, "country", 0)).toHaveText("FR");
+  const countries = await grid(page)
+    .locator('tbody td[data-col="country"]')
+    .allInnerTexts();
+  expect(new Set(countries.map((t) => t.trim()))).toEqual(new Set(["FR"]));
+  await snap(page, "filtered-by-country");
+
+  await chips.locator('[data-test="remove-filter"]').click();
+  await expect(chips).toBeHidden();
+  await expect
+    .poll(
+      async () =>
+        new Set(
+          await grid(page)
+            .locator('tbody td[data-col="country"]')
+            .allInnerTexts(),
+        ).size,
+    )
+    .toBeGreaterThan(1);
+});
+
+test("data grid: multi-sort by two columns", async ({ page, connectLive }) => {
+  await connectLive("postgresql");
+  await openCustomers(page);
+  await header(page, "country").click();
+  await expect(cell(page, "country", 0)).toHaveText("BR");
+  await header(page, "id").click({ modifiers: ["ControlOrMeta"] });
+  await header(page, "id").click({ modifiers: ["ControlOrMeta"] });
+  await expect(header(page, "country")).toHaveAttribute(
+    "aria-sort",
+    "ascending",
+  );
+  await expect(header(page, "id")).toHaveAttribute("aria-sort", "descending");
+  const ids = (
+    await grid(page).locator('tbody td[data-col="id"]').allInnerTexts()
+  )
+    .slice(0, 5)
+    .map((t) => Number(t.replace(/\D/g, "")));
+  expect(ids).toEqual([...ids].sort((a, b) => b - a));
+});
+
+test("data grid: copy cells, rows and INSERT statements", async ({
+  page,
+  connectLive,
+}) => {
+  await connectLive("postgresql");
+  await openCustomers(page);
+
+  await cell(page, "email", 0).click();
+  await page.keyboard.press("ControlOrMeta+c");
+  await expect.poll(() => clipboard(page)).toBe("user1@example.test");
+
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Shift+ArrowDown");
+  await page.keyboard.press("ControlOrMeta+c");
+  await expect.poll(() => clipboard(page)).toBe("Customer 1\nCustomer 2");
+
+  await cell(page, "email", 1).click({ button: "right" });
+  const menu = page.locator('[data-test="grid-context-menu"]');
+  await expect(menu).toBeVisible();
+  await snapOverlay(page, "context-menu");
+  await menu.getByRole("menuitem", { name: "Copy" }).hover();
+  await menu.getByRole("menuitem", { name: "As SQL INSERT" }).click();
+  await expect
+    .poll(() => clipboard(page))
+    .toMatch(
+      /^INSERT INTO "public"\."customers" \("id", .*'user2@example\.test'.*, NULL \/\* redacted \*\/\);$/,
+    );
+});
+
+test("data grid: redacted columns never match, sort or filter", async ({
+  page,
+  connectLive,
+}) => {
+  await connectLive("postgresql");
+  const first = page.waitForRequest((r) =>
+    r.url().includes("/x/postgresql.table.rows"),
+  );
+  await openCustomers(page);
+  const rowsURL = new URL((await first).url());
+
+  // The api_token column is masked, and offers no sort or filter control.
+  await expect(cell(page, "api_token", 0)).toHaveText("***");
+  await header(page, "api_token").hover();
+  await expect(
+    header(page, "api_token").locator('[data-test="column-filter-button"]'),
+  ).toHaveCount(0);
+
+  async function status(query: Record<string, string>) {
+    const url = new URL(rowsURL);
+    for (const [k, v] of Object.entries(query)) url.searchParams.append(k, v);
+    const res = await page.request.get(url.toString());
+    return { status: res.status(), body: await res.text() };
+  }
+  // The table alias would be the whole row, redacted columns included.
+  const hostile: Record<string, string>[] = [
+    { "where.t": "contains:zq-hidden" },
+    { sort: "-t" },
+    { "where.api_token": "starts:zq" },
+    { sort: "api_token" },
+    { "where.nope": "eq:1" },
+  ];
+  for (const query of hostile) {
+    const res = await status(query);
+    expect(res.status, JSON.stringify(query)).toBe(400);
+    expect(res.body).not.toContain("zq-hidden");
+  }
+  const search = await status({ filter: "zq-hidden-7" });
+  expect(search.status).toBe(200);
+  expect(JSON.parse(search.body).items).toHaveLength(0);
+  const plain = await status({ filter: "user7@example.test" });
+  expect(JSON.parse(plain.body).items.length).toBeGreaterThan(0);
+
+  await main(page).getByPlaceholder("Filter…").fill("zq-hidden-7");
+  await expect(grid(page).locator("tbody tr[data-rid]")).toHaveCount(0);
+});
+
+test("data grid: context menu filters by a cell value and opens the value viewer", async ({
+  page,
+  connectLive,
+}) => {
+  await connectLive("postgresql");
+  await openCustomers(page);
+  await cell(page, "country", 0).click({ button: "right" });
+  const menu = page.locator('[data-test="grid-context-menu"]');
+  const first = (await cell(page, "country", 0).innerText()).trim();
+  await menu
+    .getByRole("menuitem", { name: `Filter: country = ${first}` })
+    .click();
+  await expect(
+    main(page).locator('[data-test="active-filters"]'),
+  ).toContainText(`country = ${first}`);
+
+  await cell(page, "full_name", 0).click({ button: "right" });
+  await menu.getByRole("menuitem", { name: "View row" }).click();
+  const viewer = page.locator('[data-test="value-viewer"]');
+  await expect(viewer).toBeVisible();
+  await expect(viewer).toContainText("email");
+  await snapOverlay(page, "row-viewer");
+  await page.keyboard.press("Escape");
+  await expect(viewer).toBeHidden();
+});
+
+test("data grid: column chooser, pin and width persist per table", async ({
+  page,
+  connectLive,
+}) => {
+  await connectLive("postgresql");
+  await openCustomers(page);
+  const chooser = main(page).locator('[data-test="column-chooser"]');
+  await chooser.click();
+  await page.getByRole("option", { name: "full_name" }).click();
+  await page.keyboard.press("Escape");
+  await expect(header(page, "full_name")).toHaveCount(0);
+
+  await header(page, "email").hover();
+  await header(page, "email")
+    .getByRole("button", { name: "Column options for email" })
+    .click();
+  await page.getByRole("menuitem", { name: "Pin column" }).click();
+  await expect(header(page, "email")).toHaveAttribute("data-sticky", "left");
+
+  const handle = header(page, "email").locator(
+    '[data-test="column-resize-handle"]',
+  );
+  const before = (await header(page, "email").boundingBox())!.width;
+  await handle.focus();
+  await page.keyboard.press("Shift+ArrowRight");
+  await expect
+    .poll(async () => (await header(page, "email").boundingBox())!.width)
+    .toBeGreaterThan(before + 40);
+
+  await openTreeItem(page, "orders");
+  await expectRow(page, "pending");
+  await openTreeItem(page, "customers");
+  await expectRow(page, "user1@example.test");
+  await expect(header(page, "full_name")).toHaveCount(0);
+  await expect(header(page, "email")).toHaveAttribute("data-sticky", "left");
+  expect((await header(page, "email").boundingBox())!.width).toBeGreaterThan(
+    before + 40,
+  );
+
+  await chooser.click();
+  await page.locator('[data-test="column-layout-reset"]').click();
+  await page.keyboard.press("Escape");
+  await expect(header(page, "full_name")).toHaveCount(1);
+});
+
+test("data grid: keyboard only", async ({ page, connectLive }) => {
+  await connectLive("postgresql");
+  await openCustomers(page);
+  const search = main(page).getByRole("searchbox", { name: "Filter rows" });
+  await search.focus();
+  let reached = false;
+  for (let i = 0; i < 40 && !reached; i++) {
+    await page.keyboard.press("Tab");
+    reached = await page.evaluate(
+      () => document.activeElement?.matches("td[data-col]") ?? false,
+    );
+  }
+  expect(reached).toBe(true);
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowRight");
+  const focused = () =>
+    page.evaluate(() => {
+      const el = document.activeElement as HTMLElement;
+      return `${el.closest("tr")?.rowIndex}:${el.dataset.col}`;
+    });
+  expect(await focused()).toBe("2:email");
+  await snapOverlay(page, "keyboard-focus");
+  await page.keyboard.press("Shift+F10");
+  const menu = page.locator('[data-test="grid-row-menu"]');
+  await expect(menu).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  // The menu returns focus to the cell; Enter edits an editable cell.
+  await expect
+    .poll(() => page.evaluate(() => document.activeElement?.tagName))
+    .toBe("TD");
+  await page.keyboard.press("Enter");
+  const editor = grid(page).locator('td[data-p-cell-editing="true"] input');
+  await expect(editor).toBeFocused();
+  await expect(editor).toHaveValue("user2@example.test");
+  await page.keyboard.press("Escape");
+  await expect(editor).toHaveCount(0);
+});
+
+test("data grid: export all rows pages past the loaded page", async ({
+  page,
+  connectLive,
+}) => {
+  await connectLive("postgresql");
+  await openCustomers(page);
+  await main(page).locator('[data-test="table-export"]').click();
+  const menu = page.locator('[data-test="table-export-menu"]');
+  await expect(menu.getByText("All rows in this view")).toBeVisible();
+  const download = page.waitForEvent("download");
+  await menu.getByRole("menuitem", { name: "Export all rows as CSV" }).click();
+  const chunks = await (await (await download).createReadStream()).toArray();
+  const lines = Buffer.concat(chunks).toString("utf8").trim().split("\n");
+  expect(lines.length - 1).toBeGreaterThan(50);
+  await expect(page.getByText(/^Exported [\d,]+ rows$/)).toBeVisible();
+});

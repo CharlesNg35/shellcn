@@ -116,9 +116,9 @@ func snippetsTab() plugin.Panel {
 		Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "ssh.snippet.list"},
 		Config: plugin.TableConfig{
 			Columns: []plugin.Column{
-				{Key: "name", Label: "Name", Sortable: true},
+				{Key: "name", Label: "Name", Sortable: true, Filterable: true},
 				{Key: "body", Label: "Command"},
-				{Key: "updatedAt", Label: "Updated", Type: plugin.ColumnDateTime, Sortable: true},
+				{Key: "updatedAt", Label: "Updated", Type: plugin.ColumnDateTime, Sortable: true, Filterable: true},
 			},
 			ActionIDs:    []string{"ssh.snippet.create"},
 			RowActionIDs: []string{"ssh.snippet.run", "ssh.snippet.delete"},

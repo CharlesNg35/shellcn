@@ -8,6 +8,7 @@ import (
 	"github.com/charlesng35/shellcn/plugins/shared/sqldb"
 	"github.com/charlesng35/shellcn/sdk/plugin"
 	"github.com/charlesng35/shellcn/sdk/plugintest"
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 func TestManifestRegistersAndStaysDirectOnly(t *testing.T) {
@@ -92,8 +93,103 @@ func TestDisplayValueFormatsBSONIDs(t *testing.T) {
 	if got := displayValue("id", uuidBytes); got != "205a115f-64e3-4adc-8d38-4aef75c58bf9" {
 		t.Fatalf("uuid byte display: got %#v", got)
 	}
-	if got := displayValue("tags", uuidBytes); got != `[32,90,17,95,100,227,74,220,141,56,74,239,117,197,139,249]` {
-		t.Fatalf("non-id array should stay JSON: got %#v", got)
+	if got, ok := displayValue("tags", uuidBytes).([]any); !ok || len(got) != len(uuidBytes) {
+		t.Fatalf("non-id array should stay structured: got %#v", got)
+	}
+}
+
+func TestDisplayValueUnwrapsExtendedJSONScalars(t *testing.T) {
+	cases := map[string]struct {
+		in   any
+		want any
+	}{
+		"decimal": {map[string]any{"$numberDecimal": "1.01"}, "1.01"},
+		"date":    {map[string]any{"$date": "2024-02-02T01:00:00Z"}, "2024-02-02T01:00:00Z"},
+		"farDate": {map[string]any{"$date": map[string]any{"$numberLong": "-62198755200000"}}, "-62198755200000"},
+		"oid":     {map[string]any{"$oid": "64b64c2f9f1b2c3d4e5f6789"}, "64b64c2f9f1b2c3d4e5f6789"},
+		"long":    {map[string]any{"$numberLong": "9007199254740993"}, "9007199254740993"},
+	}
+	for name, c := range cases {
+		if got := displayValue("balance", c.in); got != c.want {
+			t.Errorf("%s: got %#v, want %#v", name, got, c.want)
+		}
+	}
+	nested := displayValue("address", map[string]any{"city": "Zürich", "since": map[string]any{"$date": "2020-01-01T00:00:00Z"}})
+	m, ok := nested.(map[string]any)
+	if !ok || m["city"] != "Zürich" || m["since"] != "2020-01-01T00:00:00Z" {
+		t.Fatalf("nested document should stay structured with unwrapped leaves: %#v", nested)
+	}
+}
+
+func TestWhereDocumentTypesValues(t *testing.T) {
+	doc, err := whereDocument([]plugin.ColumnFilter{
+		{Field: "balance", Op: plugin.FilterGt, Value: "10"},
+		{Field: "name", Op: plugin.FilterStarts, Value: "a.b"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	and, ok := doc["$and"].([]any)
+	if !ok || len(and) != 2 {
+		t.Fatalf("doc = %#v", doc)
+	}
+	if gt := and[0].(bson.M)["balance"].(bson.M)["$gt"]; gt != int64(10) {
+		t.Fatalf("gt value = %#v", gt)
+	}
+	if re := and[1].(bson.M)["name"].(bson.M)["$regex"]; re != `^a\.b` {
+		t.Fatalf("regex = %#v", re)
+	}
+	if _, err := whereDocument([]plugin.ColumnFilter{{Field: "$where", Op: plugin.FilterEq, Value: "1"}}); err == nil {
+		t.Fatal("operator field must be rejected")
+	}
+}
+
+func TestInferColumnsUnionsFieldsInOrder(t *testing.T) {
+	cols := inferColumns([]bson.D{
+		{{Key: "_id", Value: bson.NewObjectID()}, {Key: "name", Value: "a"}, {Key: "note", Value: nil}},
+		{{Key: "_id", Value: bson.NewObjectID()}, {Key: "balance", Value: bson.Decimal128{}}, {Key: "note", Value: "x"}, {Key: "at", Value: bson.DateTime(0)}},
+	})
+	want := []string{"_id", "name", "note", "balance", "at"}
+	if len(cols) != len(want) {
+		t.Fatalf("cols = %v", cols)
+	}
+	for i, c := range cols {
+		if c["name"] != want[i] {
+			t.Fatalf("col %d = %v", i, c["name"])
+		}
+	}
+	if cols[2]["columnType"] != plugin.ColumnText || cols[3]["columnType"] != plugin.ColumnNumber || cols[4]["columnType"] != plugin.ColumnDateTime {
+		t.Fatalf("types = %v", cols)
+	}
+}
+
+func TestSortAndWhereRejectOperatorFields(t *testing.T) {
+	for _, field := range []string{"$natural", "$where", "a.$b", "", "a..b"} {
+		if _, err := sortDocument([]plugin.SortKey{{Field: field}}); !errors.Is(err, plugin.ErrInvalidInput) {
+			t.Fatalf("sort %q: err = %v", field, err)
+		}
+		if _, err := whereDocument([]plugin.ColumnFilter{{Field: field, Op: plugin.FilterEq, Value: "1"}}); !errors.Is(err, plugin.ErrInvalidInput) {
+			t.Fatalf("where %q: err = %v", field, err)
+		}
+	}
+	doc, err := sortDocument([]plugin.SortKey{{Field: "address.city", Desc: true}})
+	if err != nil || len(doc) != 2 || doc[0].Key != "address.city" || doc[1].Key != "_id" {
+		t.Fatalf("sort = %v, %v", doc, err)
+	}
+}
+
+func TestInferColumnsLeavesMixedTypesUntyped(t *testing.T) {
+	cols := inferColumns([]bson.D{
+		{{Key: "_id", Value: "a"}, {Key: "value", Value: int32(1)}, {Key: "n", Value: nil}},
+		{{Key: "_id", Value: "b"}, {Key: "value", Value: "two"}, {Key: "n", Value: int64(2)}},
+		{{Key: "_id", Value: "c"}, {Key: "value", Value: int32(3)}, {Key: "n", Value: int32(3)}},
+	})
+	types := map[string]any{}
+	for _, c := range cols {
+		types[c["name"].(string)] = c["columnType"]
+	}
+	if types["value"] != plugin.ColumnType("") || types["n"] != plugin.ColumnNumber {
+		t.Fatalf("types = %v", types)
 	}
 }
 

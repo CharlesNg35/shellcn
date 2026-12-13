@@ -106,7 +106,7 @@ ORDER BY d.datname`, nil)
 		name := fmt.Sprint(r["name"])
 		r["ref"] = plugin.ResourceIdentity{Kind: "database", Name: name, UID: name}
 	}
-	return pageRows(rc, rows)
+	return plugin.PageRows(rc, rows)
 }
 
 func databaseOverview(rc *plugin.RequestContext) (any, error) {
@@ -151,7 +151,7 @@ ORDER BY n.nspname`, nil)
 		name := fmt.Sprint(r["name"])
 		r["ref"] = plugin.ResourceIdentity{Kind: "schema", Scope: database, Name: name, UID: database + "." + name}
 	}
-	return pageRows(rc, rows)
+	return plugin.PageRows(rc, rows)
 }
 
 func schemaOverview(rc *plugin.RequestContext) (any, error) {
@@ -244,7 +244,7 @@ ORDER BY n.nspname, c.relname`, []any{kinds, schema})
 		name, ns := fmt.Sprint(r["name"]), fmt.Sprint(r["schema"])
 		r["ref"] = plugin.ResourceIdentity{Kind: refKind, Scope: database, Namespace: ns, Name: name, UID: database + "." + ns + "." + name}
 	}
-	return pageRows(rc, rows)
+	return plugin.PageRows(rc, rows)
 }
 
 func listFunctions(rc *plugin.RequestContext) (any, error) {
@@ -275,7 +275,7 @@ ORDER BY n.nspname, p.proname`, []any{schema})
 		name, ns, oid := fmt.Sprint(r["name"]), fmt.Sprint(r["schema"]), fmt.Sprint(r["oid"])
 		r["ref"] = plugin.ResourceIdentity{Kind: "function", Scope: database, Namespace: ns, Name: name, UID: oid}
 	}
-	return pageRows(rc, rows)
+	return plugin.PageRows(rc, rows)
 }
 
 func listSequences(rc *plugin.RequestContext) (any, error) {
@@ -301,7 +301,7 @@ ORDER BY sequence_schema, sequence_name`, []any{schema})
 		name, ns := fmt.Sprint(r["name"]), fmt.Sprint(r["schema"])
 		r["ref"] = plugin.ResourceIdentity{Kind: "sequence", Scope: database, Namespace: ns, Name: name, UID: database + "." + ns + "." + name}
 	}
-	return pageRows(rc, rows)
+	return plugin.PageRows(rc, rows)
 }
 
 func tableColumnsRoute(rc *plugin.RequestContext) (any, error) {
@@ -328,8 +328,9 @@ ORDER BY ordinal_position`, []any{schema, table})
 		dbType := fmt.Sprint(rows[i]["type"])
 		readOnly := fmt.Sprint(rows[i]["identity"]) != "" && rows[i]["identity"] != nil
 		sqldb.AnnotateTableColumn(rows[i], dbType, readOnly)
+		sqldb.MarkRedactedColumn(rows[i], s.opts.RedactPatterns)
 	}
-	return pageRows(rc, rows)
+	return plugin.PageRows(rc, rows)
 }
 
 func tableIndexes(rc *plugin.RequestContext) (any, error) {
@@ -357,7 +358,7 @@ ORDER BY i.relname`, []any{schema, table})
 		rows[i]["schema"] = schema
 		rows[i]["table"] = table
 	}
-	return pageRows(rc, rows)
+	return plugin.PageRows(rc, rows)
 }
 
 func tableConstraints(rc *plugin.RequestContext) (any, error) {
@@ -385,7 +386,7 @@ ORDER BY con.conname`, []any{schema, table})
 		rows[i]["schema"] = schema
 		rows[i]["table"] = table
 	}
-	return pageRows(rc, rows)
+	return plugin.PageRows(rc, rows)
 }
 
 func functionDefinition(rc *plugin.RequestContext) (any, error) {

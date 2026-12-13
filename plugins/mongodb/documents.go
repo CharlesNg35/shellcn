@@ -30,10 +30,19 @@ func listDocuments(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	filter, err := filterDocument(req.Search())
+	search, err := filterDocument(req.Search())
 	if err != nil {
 		return nil, err
 	}
+	where, err := whereDocument(req.Where)
+	if err != nil {
+		return nil, err
+	}
+	order, err := sortDocument(req.Sort)
+	if err != nil {
+		return nil, err
+	}
+	filter := andFilters(search, where)
 	if err := readOnlyQuery(s, filter); err != nil {
 		return nil, err
 	}
@@ -50,11 +59,7 @@ func listDocuments(rc *plugin.RequestContext) (any, error) {
 	if keyset {
 		findOpts.SetSort(bson.D{{Key: "_id", Value: 1}})
 	} else {
-		dir := int32(1)
-		if req.Sort[0].Desc {
-			dir = -1
-		}
-		findOpts.SetSort(bson.D{{Key: req.Sort[0].Field, Value: dir}})
+		findOpts.SetSort(order)
 	}
 	if keyset && strings.HasPrefix(req.Cursor, documentCursorPrefix) {
 		after, err := decodeDocumentCursor(req.Cursor)
@@ -66,7 +71,7 @@ func listDocuments(rc *plugin.RequestContext) (any, error) {
 			return nil, err
 		}
 	} else {
-		if offset, err = offsetCursor(req.Cursor); err != nil {
+		if offset, err = plugin.OffsetCursor(req.Cursor); err != nil {
 			return nil, err
 		}
 		findOpts.SetSkip(int64(offset))

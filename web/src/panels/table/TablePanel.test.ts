@@ -93,6 +93,7 @@ describe("TablePanel", () => {
     expect(w.findAll("thead th").map((t) => t.text())).toEqual([
       "Name",
       "State",
+      "Row menu",
     ]);
     expect(w.findAll("tbody tr")).toHaveLength(2);
 
@@ -163,11 +164,19 @@ describe("TablePanel", () => {
     await flushPromises();
 
     const cell = w.get('[data-test="table-cell-value"]');
-    expect(cell.classes()).toContain("truncate");
+    const text = cell.get("[data-cell-text]");
+    expect(text.classes()).toContain("truncate");
+    expect(cell.attributes("title")).toBeUndefined();
+    Object.defineProperty(text.element, "scrollWidth", { value: 400 });
+    Object.defineProperty(text.element, "clientWidth", { value: 160 });
+    await text.trigger("mouseover");
     expect(cell.attributes("title")).toBe(longValue);
-    expect(cell.attributes("style")).toContain("max-width: 12rem");
-    expect(w.get("thead th").attributes("style")).toContain("width: 12rem");
-    expect(w.get("thead th").attributes("style")).toContain("min-width: 12rem");
+    expect(w.get('[data-test="data-grid"]').attributes("style")).toContain(
+      "--cw-0: 192px",
+    );
+    expect(w.get("thead th").attributes("style")).toContain(
+      "width: var(--cw-0)",
+    );
   });
 
   it("shows old and zero dates as stored, never as an empty dash", async () => {
@@ -235,7 +244,9 @@ describe("TablePanel", () => {
     });
     await flushPromises();
 
-    expect(w.get("thead th").attributes("style")).toContain("width: 3rem");
+    expect(w.get('[data-test="data-grid"]').attributes("style")).toContain(
+      "--cw-0: 44px",
+    );
     expect(w.find('[data-test="table-cell-value"] svg').exists()).toBe(true);
   });
 
@@ -264,8 +275,8 @@ describe("TablePanel", () => {
     await flushPromises();
 
     const cells = w.findAll('[data-test="table-cell-value"]');
-    expect(cells[0].find("svg").exists()).toBe(false);
-    expect(cells[1].find("svg").exists()).toBe(true);
+    expect(cells[0].classes()).not.toContain("hover:bg-primary-50");
+    expect(cells[1].classes()).toContain("hover:bg-primary-50");
   });
 
   it("summarizes structured values and opens JSON editing explicitly", async () => {
@@ -312,7 +323,7 @@ describe("TablePanel", () => {
     });
     await flushPromises();
 
-    expect(w.text()).toContain("{2 keys}");
+    expect(w.text()).toContain("{labels: {…}, replicas: 2}");
     expect(w.text()).not.toContain("[object Object]");
     const edit = [...document.body.querySelectorAll("button")].find(
       (b) => b.getAttribute("aria-label") === "Edit JSON",
@@ -379,8 +390,10 @@ describe("TablePanel", () => {
     await new Promise((r) => setTimeout(r, 300));
     await flushPromises();
     first.findComponent({ name: "DataTable" }).vm.$emit("sort", {
-      sortField: "name",
-      sortOrder: -1,
+      multiSortMeta: [
+        { field: "name", order: -1 },
+        { field: "state", order: 1 },
+      ],
     });
     await flushPromises();
     first.findComponent({ name: "DataTable" }).vm.$emit("page", {
@@ -398,8 +411,11 @@ describe("TablePanel", () => {
       "beta",
     );
     const dt = second.findComponent({ name: "DataTable" });
-    expect(dt.props("sortField")).toBe("name");
-    expect(dt.props("sortOrder")).toBe(-1);
+    expect(dt.props("multiSortMeta")).toEqual([
+      { field: "name", order: -1 },
+      { field: "state", order: 1 },
+    ]);
+    expect(urls.at(-1)).toContain("sort=-name&sort=state");
     expect(dt.props("first")).toBe(2);
     expect(dt.props("rows")).toBe(100);
     expect(urls.at(-1)).toContain("filter=beta");
@@ -650,15 +666,15 @@ describe("TablePanel", () => {
       },
     });
     await flushPromises();
-    const cells = w
-      .findAll('[data-test="table-cell-value"]')
-      .map((c) => [c.text(), c.attributes("title")]);
+    const values = w.findAll('[data-test="table-cell-value"]');
+    for (const v of values) await v.trigger("mouseover");
+    const cells = values.map((c) => [c.text(), c.attributes("title")]);
     expect(cells).toEqual([
-      ["9007199254740993", "9007199254740993"],
-      ["NULL", "NULL"],
+      ["9007199254740993", undefined],
+      ["NULL", undefined],
       ["", "Empty string"],
-      ["false", "false"],
-      ["2024-03-01", "2024-03-01"],
+      ["false", undefined],
+      ["2024-03-01", undefined],
     ]);
     w.unmount();
   });
@@ -1004,7 +1020,7 @@ describe("TablePanel staged edits", () => {
     await flushPromises();
     const cells = w
       .findAll("tbody tr")
-      .map((r) => r.findAll("td").at(-1)?.text());
+      .map((r) => r.findAll("td[data-col]").at(-1)?.text());
     expect(cells).toEqual(["true", "false", "true"]);
     w.unmount();
   });
@@ -1108,6 +1124,40 @@ describe("TablePanel staged edits", () => {
     await vi.advanceTimersByTimeAsync(1000);
     expect(calls).toBe(2);
     expect(w.text()).toContain("alpha-refreshed");
+    w.unmount();
+  });
+
+  it("tints rows a live refresh changed, then fades them back", async () => {
+    vi.useFakeTimers();
+    let calls = 0;
+    installFetch(() => {
+      calls += 1;
+      return {
+        body: {
+          items: [
+            row("a", "alpha", calls === 1 ? "running" : "exited"),
+            row("b", "beta"),
+          ],
+          nextCursor: "",
+          total: 2,
+        },
+      };
+    });
+    const w = mount(TablePanel, {
+      props: {
+        connectionId: "c1",
+        source: { routeId: "server_monitor.processes" },
+        config: { columns, refreshIntervalMs: 1000 },
+      },
+    });
+    await flushPromises();
+    const tinted = () =>
+      w.findAll("tbody tr").map((tr) => tr.classes().includes("bg-amber-50"));
+    expect(tinted()).toEqual([false, false]);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(tinted()).toEqual([true, false]);
+    await vi.advanceTimersByTimeAsync(1700);
+    expect(tinted()).toEqual([false, false]);
     w.unmount();
   });
 
@@ -1232,10 +1282,12 @@ describe("TablePanel staged edits", () => {
     });
     await flushPromises();
     const tr = w.find("tbody tr");
-    expect(tr.attributes("tabindex")).toBe("0");
     // PT merge must keep the preset row styling, not clobber it.
     expect(tr.classes()).toContain("cursor-pointer");
-    await tr.trigger("keydown", { key: "Enter" });
+    const cell = tr.find("td[data-col]");
+    expect(cell.attributes("tabindex")).toBe("0");
+    (cell.element as HTMLElement).focus();
+    await cell.trigger("keydown", { key: "Enter" });
     await flushPromises();
     expect(w.emitted("select")).toBeFalsy();
     expect(document.body.textContent).toContain("nginx");

@@ -74,7 +74,7 @@ export async function openTreeItem(page: Page, name: string): Promise<void> {
 }
 
 export function grid(page: Page): Locator {
-  return main(page).getByRole("table").last();
+  return main(page).getByRole("grid").last();
 }
 
 export async function expectRow(

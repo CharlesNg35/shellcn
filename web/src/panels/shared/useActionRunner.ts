@@ -1,0 +1,361 @@
+import { computed, ref, shallowRef } from "vue";
+import { useToast } from "primevue/usetoast";
+import { ApiError } from "@/api/client";
+import { fetchDoc, resolveBody, runFormAction } from "@/api/dataSource";
+import { resolveBrowserURL } from "@/api/proxy";
+import type { Action, Row } from "@/types/projection";
+import { useDialogOpener } from "../core/closeGuard";
+import { useDockStore, type DockItem } from "@/stores/dock";
+import { confirmTone, isDangerous, needsConfirmation } from "./actionRules";
+import {
+  confirmHeader,
+  confirmMessage,
+  confirmPhrase,
+  recordIdentity,
+  targetLabel,
+  type ActionTarget,
+} from "./actionTarget";
+import type { ConfirmView } from "./ActionConfirmDialog.vue";
+import { runBulk } from "./runBulk";
+
+export type { ActionTarget };
+
+export interface ActionRunnerOptions {
+  connectionId: () => string;
+  scope?: () => Record<string, string> | null | undefined;
+  onDone?: (action: Action, result?: Record<string, unknown>) => void;
+}
+
+interface FieldErrorSink {
+  showErrors: (fields: ApiError["fields"]) => void;
+}
+
+export function targetOf(record: Row): ActionTarget {
+  return { resource: record.ref ?? null, record };
+}
+
+// formParams turns an input form's scalar values into query params, for
+// actions that open something (a URL) rather than post a body.
+export function formParams(
+  body?: Record<string, unknown>,
+): Record<string, string> {
+  const params: Record<string, string> = {};
+  for (const [key, value] of Object.entries(body ?? {})) {
+    if (value === undefined || value === null || value === "") continue;
+    if (
+      typeof value === "string" ||
+      typeof value === "number" ||
+      typeof value === "boolean"
+    ) {
+      params[key] = String(value);
+    }
+  }
+  return params;
+}
+
+function opensPanel(action: Action): boolean {
+  return Boolean(
+    action.panel && (action.open === "dock" || action.open === "dialog"),
+  );
+}
+
+// useActionRunner is the one executor for manifest actions, shared by the
+// action bar and the row menus: it opens panels, asks for confirmation or
+// input, runs single and bulk calls, opens URLs through the proxy origin and
+// reports the outcome. The host renders ActionConfirmDialog from its state and
+// binds the dialog with bindDialog so server field errors land on the form.
+export function useActionRunner(opts: ActionRunnerOptions) {
+  const toast = useToast();
+  const dock = useDockStore();
+  const openDialog = useDialogOpener();
+
+  const pending = shallowRef<Action | null>(null);
+  const targets = shallowRef<ActionTarget[]>([]);
+  const busy = ref(false);
+  const busyAction = ref<string | null>(null);
+  const error = ref<string | null>(null);
+  let dialog: FieldErrorSink | null = null;
+
+  const first = computed<ActionTarget>(
+    () => targets.value[0] ?? { resource: null, record: null },
+  );
+  const view = computed<ConfirmView | null>(() => {
+    const action = pending.value;
+    if (!action) return null;
+    const list = targets.value;
+    const phrase = confirmPhrase(action, list);
+    return {
+      header: confirmHeader(action, list),
+      message: confirmMessage(action, list),
+      phrase,
+      tone: confirmTone(action, phrase),
+      targets:
+        list.length > 1
+          ? list.map((t) => targetLabel(action, t)).filter(Boolean)
+          : [],
+      dangerous: isDangerous(action),
+    };
+  });
+
+  function bindDialog(el: unknown): void {
+    dialog = (el as FieldErrorSink | null) ?? null;
+  }
+
+  function params(action: Action, t: ActionTarget): Record<string, string> {
+    const base = { ...(opts.scope?.() ?? {}) };
+    if (action.params) return { ...base, ...action.params };
+    const ref = t.resource;
+    if (!ref) return base;
+    const out: Record<string, string> = {
+      ...base,
+      kind: ref.kind,
+      name: ref.name,
+      uid: ref.uid,
+    };
+    if (ref.namespace) out.namespace = ref.namespace;
+    if (ref.scope) out.scope = ref.scope;
+    return out;
+  }
+
+  function body(
+    action: Action,
+    t: ActionTarget,
+    form?: Record<string, unknown>,
+  ): Record<string, unknown> {
+    const templated = action.body
+      ? resolveBody(action.body, { resource: t.resource, record: t.record })
+      : {};
+    return { ...templated, ...(form ?? {}) };
+  }
+
+  function dockKey(action: Action): string {
+    const t = first.value;
+    if (t.resource?.uid) return t.resource.uid;
+    const identity = t.record ? recordIdentity(t.record) : null;
+    if (identity) return identity;
+    const p = params(action, t);
+    const sig = Object.keys(p)
+      .sort()
+      .map((k) => `${k}=${p[k]}`)
+      .join("&");
+    return sig || "connection";
+  }
+
+  function dockItem(action: Action): DockItem {
+    const t = first.value;
+    const ref = t.resource;
+    return {
+      id: `${action.id}:${dockKey(action)}`,
+      title: ref?.name ? `${ref.name} · ${action.label}` : action.label,
+      icon: action.icon,
+      panel: action.panel as string,
+      source: {
+        routeId: action.routeId,
+        method: action.method,
+        params: params(action, t),
+      },
+      config: action.config,
+      resource: ref,
+      record: t.record,
+      requiresConfirm: action.requiresConfirm || action.critical || undefined,
+      critical: action.critical || undefined,
+    };
+  }
+
+  function openPanel(action: Action): void {
+    if (action.open === "dialog")
+      void openDialog(opts.connectionId(), dockItem(action));
+    else dock.open(opts.connectionId(), dockItem(action));
+  }
+
+  function runOne(
+    action: Action,
+    t: ActionTarget,
+    form?: Record<string, unknown>,
+  ): Promise<Record<string, unknown>> {
+    return runFormAction(
+      opts.connectionId(),
+      action.routeId,
+      { resource: t.resource, record: t.record },
+      body(action, t, form),
+      params(action, t),
+      action.method ?? "POST",
+    ) as Promise<Record<string, unknown>>;
+  }
+
+  function fail(action: Action, e: unknown): void {
+    const message = (e as Error).message;
+    error.value = message;
+    if (e instanceof ApiError && e.fields.length) dialog?.showErrors(e.fields);
+    toast.add({
+      severity: "error",
+      summary: `${action.label} failed`,
+      detail: message,
+      life: 6000,
+    });
+  }
+
+  function start(action: Action): void {
+    busy.value = true;
+    busyAction.value = action.id;
+    error.value = null;
+  }
+  function finish(): void {
+    busy.value = false;
+    busyAction.value = null;
+  }
+
+  async function openURL(
+    action: Action,
+    form?: Record<string, unknown>,
+  ): Promise<void> {
+    start(action);
+    const t = first.value;
+    const p = { ...params(action, t), ...formParams(form) };
+    const ctx = { resource: t.resource, record: t.record };
+    try {
+      const result: unknown =
+        (action.method ?? "GET") === "GET"
+          ? await fetchDoc(
+              opts.connectionId(),
+              { routeId: action.routeId, params: p },
+              ctx,
+            )
+          : await runFormAction(
+              opts.connectionId(),
+              action.routeId,
+              ctx,
+              body(action, t),
+              p,
+              action.method ?? "POST",
+            );
+      const raw =
+        result && typeof result === "object"
+          ? (result as Record<string, unknown>).url
+          : undefined;
+      if (typeof raw === "string" && raw) {
+        window.open(
+          await resolveBrowserURL(raw),
+          "_blank",
+          "noopener,noreferrer",
+        );
+      }
+      pending.value = null;
+    } catch (e) {
+      fail(action, e);
+    } finally {
+      finish();
+    }
+  }
+
+  async function executeBulk(
+    action: Action,
+    list: ActionTarget[],
+    form?: Record<string, unknown>,
+  ): Promise<void> {
+    const { succeeded, failed } = await runBulk(list, (t) =>
+      runOne(action, t, form),
+    );
+    const total = list.length;
+    if (failed.length === 0) {
+      pending.value = null;
+      toast.add({
+        severity: "success",
+        summary: `${action.label}: ${total} items succeeded.`,
+        life: 4000,
+      });
+    } else {
+      const names = failed
+        .slice(0, 3)
+        .map(
+          (f) =>
+            `${targetLabel(action, f.target) || "item"}: ${f.error.message}`,
+        )
+        .join("\n");
+      const more = failed.length > 3 ? `\n…and ${failed.length - 3} more` : "";
+      error.value = `${failed.length} of ${total} failed.`;
+      toast.add({
+        severity: succeeded.length ? "warn" : "error",
+        summary: `${action.label}: ${succeeded.length} of ${total} succeeded`,
+        detail: names + more,
+        life: 8000,
+      });
+      if (succeeded.length) pending.value = null;
+    }
+    if (succeeded.length) opts.onDone?.(action);
+  }
+
+  async function execute(
+    action: Action,
+    form?: Record<string, unknown>,
+  ): Promise<void> {
+    start(action);
+    const list = targets.value;
+    try {
+      if (list.length > 1) {
+        await executeBulk(action, list, form);
+        return;
+      }
+      const t = first.value;
+      const result = await runOne(action, t, form);
+      pending.value = null;
+      toast.add({
+        severity: "success",
+        summary: `${confirmHeader(action, [t])} succeeded.`,
+        life: 4000,
+      });
+      opts.onDone?.(action, result);
+    } catch (e) {
+      fail(action, e);
+    } finally {
+      finish();
+    }
+  }
+
+  function run(action: Action, on: ActionTarget[]): void {
+    targets.value = on;
+    error.value = null;
+    if (opensPanel(action)) {
+      if (action.requiresConfirm || action.critical) pending.value = action;
+      else openPanel(action);
+      return;
+    }
+    if (action.input || needsConfirmation(action)) {
+      pending.value = action;
+      return;
+    }
+    if (action.open === "url") void openURL(action);
+    else void execute(action);
+  }
+
+  function submit(form?: Record<string, unknown>): void {
+    const action = pending.value;
+    if (!action) return;
+    if (opensPanel(action)) {
+      pending.value = null;
+      openPanel(action);
+    } else if (action.open === "url") void openURL(action, form);
+    else void execute(action, form);
+  }
+
+  function cancel(): void {
+    pending.value = null;
+    error.value = null;
+  }
+
+  return {
+    pending,
+    targets,
+    first,
+    view,
+    busy,
+    busyAction,
+    error,
+    bindDialog,
+    run,
+    submit,
+    cancel,
+  };
+}
+
+export type ActionRunner = ReturnType<typeof useActionRunner>;

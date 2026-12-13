@@ -166,8 +166,12 @@ export function queryParams(
     for (const [k, v] of Object.entries(page.filter ?? {})) {
       sp.set(k === "q" ? "filter" : `filter.${k}`, v);
     }
-    const sort = page.sort?.[0];
-    if (sort) sp.set("sort", `${sort.desc ? "-" : ""}${sort.field}`);
+    for (const sort of page.sort ?? []) {
+      sp.append("sort", `${sort.desc ? "-" : ""}${sort.field}`);
+    }
+    for (const f of page.where ?? []) {
+      sp.set(`where.${f.field}`, `${f.op}:${f.value ?? ""}`);
+    }
   }
   return sp;
 }
@@ -187,8 +191,8 @@ export function routeURL(
   return withQuery(routePath(connectionId, routeId), queryParams(resolved));
 }
 
-async function getJSON<T>(url: string): Promise<T> {
-  const res = await apiFetch(url);
+async function getJSON<T>(url: string, signal?: AbortSignal): Promise<T> {
+  const res = await apiFetch(url, { signal });
   return (await res.json()) as T;
 }
 
@@ -197,13 +201,14 @@ export async function fetchPage<T = unknown>(
   ds: DataSource,
   ctx: ResolveContext = {},
   page?: PageRequest,
+  signal?: AbortSignal,
 ): Promise<Page<T>> {
   const params = withScope(connectionId, resolveParams(ds.params, ctx));
   const url = withQuery(
     routePath(connectionId, ds.routeId),
     queryParams(params, page),
   );
-  const result = await track(connectionId, getJSON<Page<T>>(url));
+  const result = await track(connectionId, getJSON<Page<T>>(url, signal));
   return { ...result, items: result.items ?? [] };
 }
 
