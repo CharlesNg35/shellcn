@@ -280,6 +280,8 @@ func PanelConfigSchemas() PanelConfigSchemaMap {
 				prop("originalKey", stringProp()),
 				prop("saveToast", saveToast()),
 				prop("saveDismiss", enum("close")),
+				prop("saveLabel", stringProp()),
+				prop("reviewBeforeSave", boolProp()),
 			),
 		},
 		PanelDiff: {

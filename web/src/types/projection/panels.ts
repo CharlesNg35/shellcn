@@ -270,6 +270,8 @@ export interface CodeEditorConfig {
   originalKey?: string;
   saveToast?: SaveToast;
   saveDismiss?: SaveDismiss;
+  saveLabel?: string;
+  reviewBeforeSave?: boolean;
 }
 
 export interface StreamControl {

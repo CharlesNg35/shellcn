@@ -3357,6 +3357,102 @@ describe("streaming stub panels", () => {
     w.unmount();
   });
 
+  it("with review before save, Deploy checks and shows the diff, and only the review applies", async () => {
+    const calls: { body: Record<string, unknown> }[] = [];
+    vi.unstubAllGlobals();
+    vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+    installFetch((_url, init) => {
+      const body = JSON.parse((init?.body as string) ?? "{}");
+      calls.push({ body });
+      if (body.dryRun) return { body: { ok: true, valid: true } };
+      return { body: { ok: true, content: body.content } };
+    });
+    const w = mount(CodeEditorPanel, {
+      attachTo: document.body,
+      props: {
+        connectionId: "c1",
+        config: {
+          language: "yaml",
+          initialContent: "services:\n  web:\n    image: nginx:1\n",
+          saveRouteId: "docker.compose.apply",
+          saveMethod: "POST",
+          dryRunKey: "dryRun",
+          refreshField: "content",
+          saveLabel: "Deploy",
+          reviewBeforeSave: true,
+        },
+      },
+    });
+    await flushPromises();
+    const deploy = () => w.get('[data-test="editor-save"]');
+    expect(deploy().text()).toBe("Deploy");
+    expect(deploy().attributes("disabled")).toBeDefined();
+    expect(w.text()).not.toContain("Review changes");
+
+    mockCodeMirror.value = "services:\n  web:\n    image: nginx:2\n";
+    mockCodeMirror.onChange?.(mockCodeMirror.value);
+    await nextTick();
+    await deploy().trigger("click");
+    await flushPromises();
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.body).toMatchObject({ dryRun: true });
+    expect(mockCodeMirror.diffOptions).toMatchObject({
+      original: "services:\n  web:\n    image: nginx:1\n",
+      modified: "services:\n  web:\n    image: nginx:2\n",
+    });
+    const apply = document.body.querySelector<HTMLButtonElement>(
+      '[data-test="review-save"]',
+    );
+    expect(apply?.textContent).toContain("Deploy");
+    apply!.click();
+    await flushPromises();
+    expect(calls).toHaveLength(2);
+    expect(calls[1]!.body).toMatchObject({
+      content: "services:\n  web:\n    image: nginx:2\n",
+    });
+    expect(calls[1]!.body.dryRun).toBeUndefined();
+    w.unmount();
+  });
+
+  it("shows a rejected check in full and opens no diff", async () => {
+    vi.unstubAllGlobals();
+    vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+    installFetch(() => ({
+      status: 400,
+      body: {
+        error:
+          "invalid input: validating /srv/shop/compose.yaml: services.web additional properties 'imag' not allowed",
+      },
+    }));
+    const w = mount(CodeEditorPanel, {
+      props: {
+        connectionId: "c1",
+        config: {
+          language: "yaml",
+          initialContent: "services: {}\n",
+          saveRouteId: "docker.compose.apply",
+          saveMethod: "POST",
+          dryRunKey: "dryRun",
+          refreshField: "content",
+          reviewBeforeSave: true,
+        },
+      },
+    });
+    await flushPromises();
+    mockCodeMirror.value = "services:\n  web:\n    imag: x\n";
+    mockCodeMirror.onChange?.(mockCodeMirror.value);
+    await nextTick();
+    await w.get('[data-test="editor-save"]').trigger("click");
+    await flushPromises();
+
+    const banner = w.get('[data-test="editor-save-error"]');
+    expect(banner.attributes("role")).toBe("alert");
+    expect(banner.text()).toContain("additional properties 'imag' not allowed");
+    expect(mockCodeMirror.diffOptions).toBeNull();
+    w.unmount();
+  });
+
   it("opens a code editor diff only after content changes", async () => {
     const w = mount(CodeEditorPanel, {
       props: {

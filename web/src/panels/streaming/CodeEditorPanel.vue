@@ -63,7 +63,11 @@ const { isDark } = useTheme();
 
 const language = computed(() => editorConfig.value?.language ?? "plaintext");
 const saveRouteId = computed(() => editorConfig.value?.saveRouteId);
-const privilegedSave = usePrivilegedSave(props);
+const saveLabel = computed(() => editorConfig.value?.saveLabel || "Save");
+const reviewFirst = computed(() =>
+  Boolean(editorConfig.value?.reviewBeforeSave),
+);
+const privilegedSave = usePrivilegedSave(props, () => saveLabel.value);
 const editable = computed(() => Boolean(saveRouteId.value));
 const canPreview = computed(() =>
   Boolean(
@@ -246,6 +250,12 @@ function saveBody(extra?: Record<string, unknown>): Record<string, unknown> {
   const original =
     originalKey && props.source ? { [originalKey]: originalText.value } : {};
   return { ...base, ...original, ...(extra ?? {}) };
+}
+
+// saveFromReview applies what the review dialog just showed.
+async function saveFromReview(): Promise<void> {
+  showDiff.value = false;
+  await save();
 }
 
 // review prefers a dry-run server preview (would-be result after defaulting),
@@ -437,18 +447,12 @@ onUnmounted(() => {
       }}</span>
       <div class="flex min-w-0 flex-1 items-center justify-end gap-2">
         <span
-          v-if="saveError"
-          class="min-w-0 flex-1 truncate text-xs text-red-500"
-          :title="saveError"
-          >{{ saveError }}</span
-        >
-        <span
-          v-else-if="saved && !changed"
+          v-if="saved && !changed && !saveError"
           class="min-w-0 truncate text-xs text-emerald-500"
           >{{ editorConfig?.saveToast?.summary ?? "Saved" }}</span
         >
         <Button
-          v-if="changed"
+          v-if="changed && !reviewFirst"
           type="button"
           severity="secondary"
           variant="outlined"
@@ -466,17 +470,39 @@ onUnmounted(() => {
         </Button>
         <Button
           type="button"
-          label="Save"
+          :label="saveLabel"
           class="shrink-0"
-          :loading="saving"
+          data-test="editor-save"
+          :loading="saving || (reviewFirst && previewing)"
           :disabled="
             saving ||
             !privilegedSave.ready.value ||
-            (requiresChange && !changed)
+            ((requiresChange || reviewFirst) && !changed)
           "
-          @click="save()"
+          @click="reviewFirst ? review() : save()"
         />
       </div>
+    </div>
+    <div
+      v-if="saveError"
+      role="alert"
+      data-test="editor-save-error"
+      class="flex items-start justify-between gap-2 border-b border-red-300 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-300"
+    >
+      <pre
+        class="m-0 max-h-40 min-w-0 flex-1 overflow-auto font-mono text-xs leading-relaxed whitespace-pre-wrap"
+        >{{ saveError }}</pre>
+      <Button
+        type="button"
+        severity="secondary"
+        variant="text"
+        size="small"
+        aria-label="Dismiss error"
+        class="shrink-0"
+        @click="saveError = null"
+      >
+        <AppIcon :icon="{ type: 'lucide', value: 'x' }" :size="14" />
+      </Button>
     </div>
     <div
       v-if="externalChanged"
@@ -585,6 +611,23 @@ onUnmounted(() => {
           collapse-unchanged
         />
       </div>
+      <template v-if="editable && changed" #footer>
+        <Button
+          type="button"
+          severity="secondary"
+          variant="text"
+          label="Keep editing"
+          @click="showDiff = false"
+        />
+        <Button
+          type="button"
+          :label="saveLabel"
+          data-test="review-save"
+          :loading="saving"
+          :disabled="saving || !privilegedSave.ready.value"
+          @click="saveFromReview"
+        />
+      </template>
     </Dialog>
     <PrivilegedSaveDialog
       :save="privilegedSave"
