@@ -36,7 +36,109 @@ func newTestHub(t *testing.T, factory func(rv string) watch.Interface) (*watchHu
 		mu.Unlock()
 		return factory(opts.ResourceVersion), nil
 	}
+	h.listRVFn = func(context.Context, feedKey) (string, error) { return listedRV, nil }
 	return h, &resumes
+}
+
+const listedRV = "1000"
+
+// apiserverWatch mimics the apiserver: a watch from an empty resourceVersion
+// first replays every existing object as ADDED.
+func apiserverWatch(existing int) func(rv string) watch.Interface {
+	return func(rv string) watch.Interface {
+		fw := watch.NewFakeWithChanSize(existing+8, false)
+		if rv == "" {
+			for i := range existing {
+				fw.Add(cmObj("cm-"+strconv.Itoa(i), strconv.Itoa(i+1)))
+			}
+		}
+		return fw
+	}
+}
+
+func TestWatchHubStartsFromTheListedVersionSoASlowSubscriberSurvivesABigCollection(t *testing.T) {
+	var mu sync.Mutex
+	starts := []string{}
+	replay := apiserverWatch(1000)
+	h, _ := newTestHub(t, func(rv string) watch.Interface {
+		mu.Lock()
+		starts = append(starts, rv)
+		mu.Unlock()
+		return replay(rv)
+	})
+	key := feedKey{GVR: schema.GroupVersionResource{Version: "v1", Resource: "configmaps"}}
+
+	ch, cancel := h.Subscribe(key)
+	defer cancel()
+
+	received := 0
+	deadline := time.After(500 * time.Millisecond)
+	for done := false; !done; {
+		select {
+		case _, ok := <-ch:
+			if !ok {
+				t.Fatalf("slow subscriber was cut off after %d events", received)
+			}
+			received++
+			time.Sleep(time.Millisecond)
+		case <-deadline:
+			done = true
+		}
+	}
+	if received != 0 {
+		t.Fatalf("subscriber got %d replayed events, want none", received)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(starts) != 1 || starts[0] != listedRV {
+		t.Fatalf("upstream watches started from %q, want one from the listed version %q", starts, listedRV)
+	}
+}
+
+func TestWatchHubClosesSubscribersWhenItsVersionExpires(t *testing.T) {
+	var mu sync.Mutex
+	watchers := []*watch.FakeWatcher{}
+	replay := apiserverWatch(1000)
+	h, resumes := newTestHub(t, func(rv string) watch.Interface {
+		fw := replay(rv).(*watch.FakeWatcher)
+		mu.Lock()
+		watchers = append(watchers, fw)
+		mu.Unlock()
+		return fw
+	})
+	key := feedKey{GVR: schema.GroupVersionResource{Version: "v1", Resource: "configmaps"}}
+
+	ch, cancel := h.Subscribe(key)
+	defer cancel()
+	waitUntil(t, func() bool { mu.Lock(); defer mu.Unlock(); return len(watchers) == 1 })
+	mu.Lock()
+	first := watchers[0]
+	mu.Unlock()
+	first.Error(&metav1.Status{Status: metav1.StatusFailure, Code: 410, Reason: metav1.StatusReasonExpired})
+
+	select {
+	case _, ok := <-ch:
+		if ok {
+			t.Fatal("subscriber got an event after its feed lost its place, want its stream closed")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("subscriber stream stayed open after the feed's version expired")
+	}
+	waitUntil(t, func() bool { mu.Lock(); defer mu.Unlock(); return len(watchers) == 2 })
+	if got := *resumes; got[1] != listedRV {
+		t.Fatalf("feed restarted from %q, want the listed version %q", got[1], listedRV)
+	}
+}
+
+func waitUntil(t *testing.T, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatal("condition not met in time")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
 }
 
 func TestWatchHubFanOut(t *testing.T) {

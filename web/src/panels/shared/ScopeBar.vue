@@ -302,9 +302,15 @@ function startWatches(): void {
   for (const f of props.scope) {
     if (!f.watchSource) continue;
     stops.push(
-      watchResource(props.connectionId, f.watchSource, {}, (ev) => {
-        if (!applyOptionEvent(f, ev)) void loadOptions();
-      }),
+      watchResource(
+        props.connectionId,
+        f.watchSource,
+        {},
+        (ev) => {
+          if (!applyOptionEvent(f, ev)) void loadOptions();
+        },
+        { onResync: () => void loadOptions() },
+      ),
     );
   }
 }

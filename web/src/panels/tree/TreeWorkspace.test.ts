@@ -494,6 +494,7 @@ describe("TreeWorkspace", () => {
         record: expect.objectContaining({ state: "running" }),
       },
       expect.any(Function),
+      { onResync: expect.any(Function) },
     );
     expect(capturedRow?.state).toBe("running");
 

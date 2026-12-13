@@ -1837,6 +1837,61 @@ describe("TablePanel staged edits", () => {
     w.unmount();
   });
 
+  it("relists once a fetch in flight lands when its socket reopens mid-fetch", async () => {
+    const sockets: FakeSocket[] = [];
+    vi.stubGlobal(
+      "WebSocket",
+      class extends FakeSocket {
+        constructor() {
+          super();
+          sockets.push(this);
+        }
+      },
+    );
+    let release: (() => void) | undefined;
+    let lists = 0;
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+      const json = (body: unknown) =>
+        new Response(JSON.stringify(body), {
+          headers: { "Content-Type": "application/json" },
+        });
+      if (String(input).endsWith("/tickets")) return json({ ticket: "t1" });
+      if (++lists === 2) await new Promise<void>((r) => (release = r));
+      return json({ items: [row("a", "alpha")], nextCursor: "", total: 1 });
+    });
+
+    const w = mount(TablePanel, {
+      props: {
+        connectionId: "c1",
+        source: { routeId: "kubernetes.resource.list" },
+        config: { columns, watch: { routeId: "kubernetes.resource.watch" } },
+      },
+    });
+    await flushPromises();
+    sockets[0].emit("open", {});
+    await w
+      .findAll("button")
+      .find((button) => button.text().includes("Refresh"))!
+      .trigger("click");
+    await flushPromises();
+    expect(release).toBeDefined();
+
+    sockets[0].emit("close", {});
+    await vi.waitFor(() => expect(sockets).toHaveLength(2), {
+      timeout: 4_000,
+    });
+    sockets[1].emit("open", {});
+    await new Promise((r) => setTimeout(r, 150));
+    expect(lists).toBe(2);
+
+    release!();
+    await flushPromises();
+    await new Promise((r) => setTimeout(r, 300));
+    await flushPromises();
+    expect(lists).toBe(3);
+    w.unmount();
+  });
+
   it("appends a live-added row instead of prepending it (no row-jump)", async () => {
     const sockets: FakeSocket[] = [];
     vi.stubGlobal(

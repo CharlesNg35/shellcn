@@ -382,6 +382,12 @@ vueWatch(
       next.source,
       { resource: next.ref, record: activeDetailRow.value ?? null },
       applyActiveDetailEvent,
+      {
+        onResync: () => {
+          const v = activeView.value;
+          if (v?.kind === "detail") void refreshRestoredDetail(v);
+        },
+      },
     );
   },
   { immediate: true },

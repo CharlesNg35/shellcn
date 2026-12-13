@@ -1199,7 +1199,10 @@ async function load(targetFirst = first.value): Promise<void> {
     if (seq === loadSeq) error.value = (e as Error).message;
   } finally {
     fetchWindow.close();
-    if (seq === loadSeq) loading.value = false;
+    if (seq === loadSeq) {
+      loading.value = false;
+      runPendingResync();
+    }
   }
 }
 
@@ -1725,14 +1728,33 @@ function scheduleWatchRefresh(): void {
   if (!active.value || watchRefreshHandle) return;
   watchRefreshHandle = setTimeout(() => {
     watchRefreshHandle = undefined;
-    void refresh();
+    resync();
   }, 100);
+}
+
+// A fetch already in flight listed before the gap closed, so the relist waits
+// for it rather than being skipped.
+let resyncPending = false;
+
+function resync(): void {
+  if (loading.value || refreshing.value) {
+    resyncPending = true;
+    return;
+  }
+  void refresh();
+}
+
+function runPendingResync(): void {
+  if (!resyncPending) return;
+  resyncPending = false;
+  scheduleWatchRefresh();
 }
 
 const MAX_PENDING_EVENTS = 500;
 
 function applyEvent(ev: ResourceEvent): void {
   if (String(ev.type).toLowerCase() === "deleted") deletes.record(ev.ref?.uid);
+  else deletes.forget(ev.ref?.uid);
   if (pendingCount.value > 0) return; // don't clobber buffered staged edits
   // rAF is throttled while the document is occluded; fall back to a refetch
   // rather than letting the socket grow the buffer without bound.
@@ -1896,6 +1918,7 @@ async function refresh(): Promise<void> {
   } finally {
     fetchWindow.close();
     refreshing.value = false;
+    runPendingResync();
   }
 }
 
