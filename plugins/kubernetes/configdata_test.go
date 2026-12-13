@@ -20,7 +20,7 @@ func configFixtures() (*corev1.ConfigMap, *corev1.Secret) {
 		BinaryData: map[string][]byte{"blob": {0xff, 0x00}},
 	}
 	sec := &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Name: "app", Namespace: "live"},
+		ObjectMeta: metav1.ObjectMeta{Name: "app", Namespace: "live", ResourceVersion: "7"},
 		Data:       map[string][]byte{"password": []byte("s3cret"), "cert": {0xff, 0xfe}},
 	}
 	return cm, sec
@@ -87,12 +87,18 @@ func TestRevealAndEditASecretValue(t *testing.T) {
 		t.Fatalf("binary reveal = %v, want base64", got)
 	}
 
-	stale := "old"
-	if _, err := callRoute(t, s, secretStore.setValue, keyParams("password"), body(t, map[string]any{"content": "new", "original": stale})); !errors.Is(err, plugin.ErrConflict) {
-		t.Fatalf("stale save: err = %v, want ErrConflict", err)
+	at := func(rv string) map[string]string {
+		p := keyParams("password")
+		p["resourceVersion"] = rv
+		return p
 	}
-	orig := "s3cret"
-	res, err := callRoute(t, s, secretStore.setValue, keyParams("password"), body(t, map[string]any{"content": "n3w", "original": orig}))
+	if _, err := callRoute(t, s, secretStore.setValue, at("6"), body(t, map[string]any{"content": "new"})); !errors.Is(err, plugin.ErrConflict) {
+		t.Fatalf("stale version: err = %v, want ErrConflict", err)
+	}
+	if _, err := callRoute(t, s, secretStore.setValue, keyParams("password"), body(t, map[string]any{"content": "new"})); !errors.Is(err, plugin.ErrInvalidInput) {
+		t.Fatalf("no version: err = %v, want ErrInvalidInput", err)
+	}
+	res, err := callRoute(t, s, secretStore.setValue, at("7"), body(t, map[string]any{"content": "n3w"}))
 	if err != nil || res.(map[string]any)["content"] != "n3w" {
 		t.Fatalf("save = %v, %v", res, err)
 	}
@@ -100,11 +106,37 @@ func TestRevealAndEditASecretValue(t *testing.T) {
 	if string(stored.Data["password"]) != "n3w" || string(stored.Data["cert"]) != "\xff\xfe" {
 		t.Fatalf("stored = %v", stored.Data)
 	}
-	if _, err := callRoute(t, s, secretStore.setValue, keyParams("password"), body(t, map[string]any{"content": "forced", "original": stale, "force": true})); err != nil {
+	if _, err := callRoute(t, s, secretStore.setValue, at("1"), body(t, map[string]any{"content": "forced", "force": true})); err != nil {
 		t.Fatalf("forced save: %v", err)
 	}
 	if _, err := callRoute(t, s, secretStore.setValue, keyParams("cert"), body(t, map[string]any{"content": "x"})); !errors.Is(err, plugin.ErrInvalidInput) {
 		t.Fatalf("binary save: err = %v", err)
+	}
+}
+
+// A save must not tell a caller whether a guessed Secret value is right: the
+// conflict check ignores any client-sent original value.
+func TestSecretSaveIsNoValueOracle(t *testing.T) {
+	for _, guess := range []string{"hunter2", "s3cret"} {
+		cm, sec := configFixtures()
+		s, _, _ := fakeSession(t, cm, sec)
+		p := keyParams("password")
+		p["resourceVersion"] = "6"
+		_, err := callRoute(t, s, secretStore.setValue, p, body(t, map[string]any{"content": guess, "original": guess}))
+		if !errors.Is(err, plugin.ErrConflict) || strings.Contains(err.Error(), "s3cret") {
+			t.Errorf("guess %q: err = %v, want the same version conflict for every guess", guess, err)
+		}
+	}
+}
+
+func TestConfigMapSaveStillChecksTheLoadedValue(t *testing.T) {
+	cm, sec := configFixtures()
+	s, _, _ := fakeSession(t, cm, sec)
+	if _, err := callRoute(t, s, configMapStore.setValue, keyParams("b"), body(t, map[string]any{"content": "y", "original": "stale"})); !errors.Is(err, plugin.ErrConflict) {
+		t.Fatalf("stale ConfigMap save: err = %v", err)
+	}
+	if _, err := callRoute(t, s, configMapStore.setValue, keyParams("b"), body(t, map[string]any{"content": "y", "original": "x"})); err != nil {
+		t.Fatalf("ConfigMap save: %v", err)
 	}
 }
 
@@ -134,6 +166,12 @@ func TestSecretRevealIsPrivilegedAndAudited(t *testing.T) {
 	routes := map[string]plugin.Route{}
 	for _, r := range Routes() {
 		routes[r.ID] = r
+	}
+	if set := routes["kubernetes.secret.value.set"]; set.Permission != permRevealSecrets || set.Risk != plugin.RiskPrivileged {
+		t.Fatalf("saving a Secret value needs the reveal grant: %+v", set)
+	}
+	if set := routes["kubernetes.configmap.value.set"]; set.Permission != permWrite || set.Risk != plugin.RiskWrite {
+		t.Fatalf("configmap value.set = %+v", set)
 	}
 	reveal := routes["kubernetes.secret.reveal"]
 	if !reveal.RevealsSecret || reveal.Risk != plugin.RiskPrivileged || reveal.Permission != permRevealSecrets || reveal.AuditEvent == "" {

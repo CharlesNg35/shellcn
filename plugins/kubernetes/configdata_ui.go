@@ -57,6 +57,18 @@ func configDataActions() []plugin.Action {
 			edit.Icon = lucide("eye")
 			edit.Confirm = true
 			edit.ConfirmText = "Show this Secret value in clear text? The reveal is recorded in the audit log."
+			edit.Target = "${record.key} in ${record.name}"
+			// The save is checked on the Secret's resourceVersion, never on the
+			// loaded plaintext, and closes the editor so the next edit starts
+			// from the refreshed row's version.
+			cfg := edit.Config.(plugin.CodeEditorConfig)
+			cfg.OriginalKey = ""
+			cfg.SaveParams = map[string]string{
+				"namespace": "${record.namespace}", "name": "${record.name}",
+				"key": "${record.key}", "resourceVersion": "${record.resourceVersion}",
+			}
+			cfg.SaveDismiss = plugin.SaveDismissClose
+			edit.Config = cfg
 		}
 		out = append(out,
 			edit,

@@ -619,3 +619,20 @@ func TestSecretDataNotesHiddenValuesAndAudit(t *testing.T) {
 		}
 	}
 }
+
+func TestSecretEditorSendsAVersionNotTheLoadedValue(t *testing.T) {
+	for _, a := range configDataActions() {
+		if a.ID != "kubernetes.secret.edit" {
+			continue
+		}
+		cfg := a.Config.(plugin.CodeEditorConfig)
+		if cfg.OriginalKey != "" || cfg.SaveParams["resourceVersion"] != "${record.resourceVersion}" || cfg.SaveDismiss != plugin.SaveDismissClose {
+			t.Fatalf("secret editor config = %+v", cfg)
+		}
+		if a.Target != "${record.key} in ${record.name}" {
+			t.Fatalf("target = %q", a.Target)
+		}
+		return
+	}
+	t.Fatal("kubernetes.secret.edit not declared")
+}

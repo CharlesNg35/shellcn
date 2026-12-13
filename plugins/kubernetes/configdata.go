@@ -58,6 +58,21 @@ func (c configStore) update(ctx context.Context, s *Session, o configObject) err
 	return apiErr(err)
 }
 
+func (o configObject) resourceVersion() string {
+	if o.secret != nil {
+		return o.secret.ResourceVersion
+	}
+	return o.cm.ResourceVersion
+}
+
+func (o configObject) setResourceVersion(rv string) {
+	if o.secret != nil {
+		o.secret.ResourceVersion = rv
+	} else {
+		o.cm.ResourceVersion = rv
+	}
+}
+
 // value returns key's raw bytes and whether the key exists.
 func (o configObject) value(key string) ([]byte, bool) {
 	if o.secret != nil {
@@ -156,7 +171,7 @@ func (c configStore) keys(rc *plugin.RequestContext) (any, error) {
 	rows := []Row{}
 	for _, key := range o.keys() {
 		v, _ := o.value(key)
-		row := Row{"key": key, "size": int64(len(v)), "binary": o.binary(key), "namespace": ns, "name": name}
+		row := Row{"key": key, "size": int64(len(v)), "binary": o.binary(key), "namespace": ns, "name": name, "resourceVersion": o.resourceVersion()}
 		if !c.secret && !o.binary(key) {
 			row["preview"] = preview(string(v))
 		}
@@ -233,14 +248,41 @@ func (c configStore) setValue(rc *plugin.RequestContext) (any, error) {
 	if o.binary(key) {
 		return nil, fmt.Errorf("%w: %q holds binary data; edit it through the YAML tab", plugin.ErrInvalidInput, key)
 	}
-	if req.Original != nil && !req.Force && *req.Original != string(current) {
-		return nil, fmt.Errorf("%w: %q changed on the server since you loaded it", plugin.ErrConflict, key)
+	if err := c.checkUnchanged(rc, o, key, current, req); err != nil {
+		return nil, err
 	}
 	o.set(key, []byte(req.Content))
 	if err := c.update(rc.Ctx, s, o); err != nil {
 		return nil, err
 	}
 	return map[string]any{"ok": true, "content": req.Content}, nil
+}
+
+// checkUnchanged refuses a save over a concurrent change. A Secret is checked
+// on the resourceVersion its editor loaded, never on a client-sent value, so
+// the save route cannot confirm a guessed secret; the API server enforces the
+// same version on update. ConfigMap values are visible anyway and compare
+// directly, so edits to other keys don't conflict.
+func (c configStore) checkUnchanged(rc *plugin.RequestContext, o configObject, key string, current []byte, req configValueRequest) error {
+	if req.Force {
+		return nil
+	}
+	changed := fmt.Errorf("%w: %q changed on the server since you loaded it", plugin.ErrConflict, key)
+	if !c.secret {
+		if req.Original != nil && *req.Original != string(current) {
+			return changed
+		}
+		return nil
+	}
+	rv := rc.Param("resourceVersion")
+	if rv == "" {
+		return fmt.Errorf("%w: resourceVersion is required", plugin.ErrInvalidInput)
+	}
+	if rv != o.resourceVersion() {
+		return changed
+	}
+	o.setResourceVersion(rv)
+	return nil
 }
 
 type configAddRequest struct {
@@ -303,11 +345,15 @@ func configDataRoutes() []plugin.Route {
 		store        configStore
 		readPerm     string
 		readRisk     plugin.RiskLevel
+		// Editing a Secret starts from its revealed value, so saving needs the
+		// same grant as revealing.
+		setPerm string
+		setRisk plugin.RiskLevel
 	}
 	var out []plugin.Route
 	for _, sp := range []spec{
-		{"kubernetes.configmap", "/configmaps", configMapStore, permRead, plugin.RiskSafe},
-		{"kubernetes.secret", "/secrets", secretStore, permRevealSecrets, plugin.RiskPrivileged},
+		{"kubernetes.configmap", "/configmaps", configMapStore, permRead, plugin.RiskSafe, permWrite, plugin.RiskWrite},
+		{"kubernetes.secret", "/secrets", secretStore, permRevealSecrets, plugin.RiskPrivileged, permRevealSecrets, plugin.RiskPrivileged},
 	} {
 		valueID := sp.prefix + ".value"
 		if sp.store.secret {
@@ -316,7 +362,7 @@ func configDataRoutes() []plugin.Route {
 		out = append(out,
 			plugin.Route{ID: sp.prefix + ".keys", Method: plugin.MethodGet, Path: sp.path + "/keys", Permission: permRead, Risk: plugin.RiskSafe, AuditEvent: sp.prefix + ".keys", Handle: sp.store.keys},
 			plugin.Route{ID: valueID, Method: plugin.MethodGet, Path: sp.path + "/value", Permission: sp.readPerm, Risk: sp.readRisk, RevealsSecret: sp.store.secret, AuditEvent: valueID, Handle: sp.store.value},
-			plugin.Route{ID: sp.prefix + ".value.set", Method: plugin.MethodPut, Path: sp.path + "/value", Permission: permWrite, Risk: plugin.RiskWrite, AuditEvent: sp.prefix + ".value.set", Handle: sp.store.setValue},
+			plugin.Route{ID: sp.prefix + ".value.set", Method: plugin.MethodPut, Path: sp.path + "/value", Permission: sp.setPerm, Risk: sp.setRisk, AuditEvent: sp.prefix + ".value.set", Handle: sp.store.setValue},
 			plugin.Route{ID: sp.prefix + ".key.add", Method: plugin.MethodPost, Path: sp.path + "/keys", Permission: permWrite, Risk: plugin.RiskWrite, AuditEvent: sp.prefix + ".key.add", Input: addKeySchema(sp.store.secret), Handle: sp.store.addKey},
 			plugin.Route{ID: sp.prefix + ".key.remove", Method: plugin.MethodDelete, Path: sp.path + "/keys", Permission: permWrite, Risk: plugin.RiskDestructive, AuditEvent: sp.prefix + ".key.remove", Handle: sp.store.removeKey},
 		)
