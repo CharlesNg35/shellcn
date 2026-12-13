@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { installOverlayEscape } from "./overlayEscape";
+import { claimEscape, installOverlayEscape } from "./overlayEscape";
 
 function escapeOn(target: Element): void {
   target.dispatchEvent(
@@ -137,6 +137,18 @@ describe("installOverlayEscape", () => {
 
     expect(dialogEscape).toHaveBeenCalledOnce();
     expect(dialogEscape.mock.calls[0][0].code).toBe("Escape");
+    vi.useRealTimers();
+  });
+
+  it("keeps an Escape a closed combobox claimed for itself", async () => {
+    vi.useFakeTimers();
+    const input = dialog.querySelector("input")!;
+    input.addEventListener("keydown", (e) => claimEscape(e));
+
+    escapeOn(input);
+    await vi.runAllTimersAsync();
+
+    expect(dialogEscape).not.toHaveBeenCalled();
     vi.useRealTimers();
   });
 

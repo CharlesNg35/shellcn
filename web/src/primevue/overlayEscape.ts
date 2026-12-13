@@ -70,6 +70,16 @@ function closedComboboxInSurface(target: EventTarget | null): boolean {
   );
 }
 
+const claimed = new WeakSet<Event>();
+
+// A component that uses Escape for itself while its popup is closed (an
+// autocomplete cancelling a pending search, say) claims it, so the closed
+// combobox's Escape is not handed on to the dialog around it.
+export function claimEscape(event: Event): void {
+  claimed.add(event);
+  event.stopPropagation();
+}
+
 export function installOverlayEscape(doc: Document = document): () => void {
   let consumed = false;
   let swallowed: KeyboardEvent | null = null;
@@ -87,6 +97,7 @@ export function installOverlayEscape(doc: Document = document): () => void {
     view.setTimeout(() => {
       if (swallowed !== event) return;
       swallowed = null;
+      if (claimed.has(event)) return;
       doc.dispatchEvent(
         new KeyboardEvent("keydown", { key: "Escape", code: "Escape" }),
       );
