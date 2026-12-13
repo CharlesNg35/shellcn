@@ -20,6 +20,7 @@ const (
 	defaultPort       = 27017
 	defaultTimeout    = 10 * time.Second
 	defaultPoolSize   = 8
+	maxPoolSize       = 50
 	defaultDocLimit   = 500
 	credentialIDField = "credential_id"
 	authCertField     = "auth_client_cert_id"
@@ -92,7 +93,7 @@ func configSchema() plugin.Schema {
 			fields.ReadOnlyToggle("Blocks inserts, updates, deletes, collection drops, and write commands."),
 			{Key: "require_write_confirmation", Label: "Confirm write commands", Type: plugin.FieldToggle, Default: true, Help: "Requires confirmation before write and administrative MongoDB commands execute from the console."},
 			fields.Timeout("timeout", "Command timeout", defaultTimeout),
-			fields.Limit("pool_size", "Pool size", defaultPoolSize, 50),
+			fields.Limit("pool_size", "Pool size", defaultPoolSize, maxPoolSize),
 			fields.Limit("document_limit", "Document limit", defaultDocLimit, plugin.MaxPageLimit),
 		}},
 	}}
@@ -147,7 +148,7 @@ func parseOptions(cfg plugin.ConnectConfig) (optionsData, error) {
 		ReadOnly:          cfg.BoolOr("read_only", true),
 		RequireConfirm:    cfg.BoolOr("require_write_confirmation", true),
 		Timeout:           cfg.Duration("timeout", defaultTimeout),
-		PoolSize:          cfg.IntIn("pool_size", defaultPoolSize, 1, 0),
+		PoolSize:          cfg.IntIn("pool_size", defaultPoolSize, 1, maxPoolSize),
 		DocumentLimit:     limit,
 	}, nil
 }

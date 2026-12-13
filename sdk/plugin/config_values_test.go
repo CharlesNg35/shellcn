@@ -13,6 +13,7 @@ func TestConnectConfigReaders(t *testing.T) {
 		"limit": float64(250), "huge": float64(9000), "zero": float64(0), "neg": -4, "text": "12",
 		"timeout": "45s", "secs": float64(15), "fraction": 1.5, "badd": "soon", "negd": "-3s",
 		"hosts": "a:1, b:2\n\n c:3\t",
+		"enormous": 1e19, "tiny": -1e19, "overflow": 1e12, "longstr": "99999999h", "year": "9000h",
 	}}
 	if got := cfg.StringOr("name", "x"); got != "primary" {
 		t.Errorf("StringOr trims: %q", got)
@@ -22,18 +23,20 @@ func TestConnectConfigReaders(t *testing.T) {
 			t.Errorf("StringOr(%s) = %q, want def", key, got)
 		}
 	}
-	ints := map[string]int{"limit": 250, "huge": 500, "zero": 50, "neg": 50, "text": 50, "missing": 50}
+	ints := map[string]int{
+		"limit": 250, "huge": 500, "zero": 1, "neg": 1, "enormous": 500, "tiny": 1,
+		"fraction": 1, "text": 50, "missing": 50, "name": 50,
+	}
 	for key, want := range ints {
 		if got := cfg.IntIn(key, 50, 1, 500); got != want {
 			t.Errorf("IntIn(%s) = %d, want %d", key, got, want)
 		}
 	}
-	if got := cfg.IntIn("huge", 50, 1, 0); got != 9000 {
-		t.Errorf("IntIn without a cap = %d", got)
-	}
 	durations := map[string]time.Duration{
 		"timeout": 45 * time.Second, "secs": 15 * time.Second, "fraction": 1500 * time.Millisecond,
-		"badd": time.Minute, "negd": time.Minute, "zero": time.Minute, "missing": time.Minute,
+		"text": 12 * time.Second, "overflow": MaxConfigDuration, "year": MaxConfigDuration,
+		"badd": time.Minute, "negd": time.Minute, "zero": time.Minute, "neg": time.Minute,
+		"tiny": time.Minute, "longstr": time.Minute, "missing": time.Minute,
 	}
 	for key, want := range durations {
 		if got := cfg.Duration(key, time.Minute); got != want {

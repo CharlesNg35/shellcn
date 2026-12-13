@@ -20,6 +20,7 @@ const (
 	defaultPort       = 6379
 	defaultTimeout    = 5 * time.Second
 	defaultPoolSize   = 8
+	maxPoolSize       = 50
 	defaultScanCount  = 200
 	defaultValueLimit = 500
 	credentialIDField = "credential_id"
@@ -72,7 +73,7 @@ func configSchema() plugin.Schema {
 			fields.ReadOnlyToggle("Blocks writes and deletes from the key browser and terminal when enabled."),
 			{Key: "require_write_confirmation", Label: "Confirm write commands", Type: plugin.FieldToggle, Default: true, Help: "Requires confirmation before write, delete, and administrative Redis commands execute from the command console."},
 			fields.Timeout("timeout", "Command timeout", defaultTimeout),
-			fields.Limit("pool_size", "Pool size", defaultPoolSize, 50),
+			fields.Limit("pool_size", "Pool size", defaultPoolSize, maxPoolSize),
 			{Key: "scan_count", Label: "Scan count", Type: plugin.FieldNumber, Default: defaultScanCount, Validators: []plugin.Validator{{Type: plugin.ValidatorMin, Value: 10}, {Type: plugin.ValidatorMax, Value: plugin.MaxPageLimit}}},
 			fields.Limit("value_limit", "Collection read limit", defaultValueLimit, plugin.MaxPageLimit),
 			{Key: "key_pattern", Label: "Key pattern", Type: plugin.FieldText, Default: "*", Help: "Default SCAN pattern for the key browser."},
@@ -119,7 +120,7 @@ func parseOptions(cfg plugin.ConnectConfig) (options, error) {
 		ReadOnly:          cfg.BoolOr("read_only", true),
 		RequireConfirm:    cfg.BoolOr("require_write_confirmation", true),
 		Timeout:           cfg.Duration("timeout", defaultTimeout),
-		PoolSize:          cfg.IntIn("pool_size", defaultPoolSize, 1, 0),
+		PoolSize:          cfg.IntIn("pool_size", defaultPoolSize, 1, maxPoolSize),
 		ScanCount:         scanCount,
 		ValueLimit:        valueLimit,
 		KeyPattern:        pattern,

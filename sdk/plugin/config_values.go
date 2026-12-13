@@ -2,6 +2,8 @@ package plugin
 
 import (
 	"fmt"
+	"math"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -15,33 +17,45 @@ func (c ConnectConfig) StringOr(key, def string) string {
 	return def
 }
 
-// IntIn returns the number at key capped at high (no cap when high <= 0), or
-// def when it is absent, not a number, or below low.
+// IntIn returns the number at key clamped to [low, high], or def when it is
+// absent or not a number. A fraction is truncated. Both bounds are required;
+// pick a real ceiling for counts such as pool sizes.
 func (c ConnectConfig) IntIn(key string, def, low, high int) int {
 	n, ok := numberValue(c.Config[key])
-	if !ok || int(n) < low {
+	if !ok || math.IsNaN(n) {
 		return def
 	}
-	if high > 0 && int(n) > high {
-		return high
-	}
-	return int(n)
+	return int(max(float64(low), min(float64(high), math.Trunc(n))))
 }
 
-// Duration reads a Go duration ("30s", "5m") or a bare number of seconds at
-// key; def when it is absent, does not parse, or is not positive.
+// MaxConfigDuration is the longest duration Duration returns; a longer value
+// is clamped to it.
+const MaxConfigDuration = 365 * 24 * time.Hour
+
+// Duration reads a Go duration ("30s", "5m") or a number of seconds (10 or
+// "10") at key, clamped to MaxConfigDuration. It returns def when the value is
+// absent, unreadable (including a duration string too large to represent), or
+// not positive, so it never returns a negative or zero duration.
 func (c ConnectConfig) Duration(key string, def time.Duration) time.Duration {
+	var seconds float64
 	switch v := c.Config[key].(type) {
 	case string:
-		if d, err := time.ParseDuration(strings.TrimSpace(v)); err == nil && d > 0 {
-			return d
+		raw := strings.TrimSpace(v)
+		if d, err := time.ParseDuration(raw); err == nil {
+			seconds = d.Seconds()
+		} else if n, err := strconv.ParseFloat(raw, 64); err == nil {
+			seconds = n
 		}
 	default:
-		if n, ok := numberValue(v); ok && n > 0 {
-			return time.Duration(n * float64(time.Second))
-		}
+		seconds, _ = numberValue(v)
 	}
-	return def
+	if math.IsNaN(seconds) || seconds <= 0 {
+		return def
+	}
+	if seconds >= MaxConfigDuration.Seconds() {
+		return MaxConfigDuration
+	}
+	return time.Duration(seconds * float64(time.Second))
 }
 
 // List splits the string at key into its entries (see SplitList).
