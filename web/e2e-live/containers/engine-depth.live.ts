@@ -145,6 +145,51 @@ test("docker depth: prune preview lists exactly what goes, then prunes", async (
   docker("exec", engine, "docker", "volume", "rm", "live-late");
 });
 
+test("docker depth: a prune over more than one confirm deletes exactly the 1000 it listed", async ({
+  page,
+  connectLive,
+}) => {
+  test.setTimeout(240_000);
+  const count = () =>
+    docker(
+      "exec",
+      engine,
+      "sh",
+      "-c",
+      "docker volume ls -q | grep -c '^bulk-' || true",
+    ).trim();
+  const all = () =>
+    Number(
+      docker("exec", engine, "sh", "-c", "docker volume ls -q | wc -l").trim(),
+    );
+  docker(
+    "exec",
+    engine,
+    "sh",
+    "-c",
+    "docker volume ls -q | grep '^bulk-' | xargs -r docker volume rm >/dev/null; for i in $(seq 1 1004); do echo bulk-$i; done | xargs -P 16 -n 50 sh -c 'for v; do docker volume create $v >/dev/null; done' _",
+  );
+  expect(count()).toBe("1004");
+  const before = all();
+  await connectLive("docker");
+  await openTreeItem(page, "Volumes");
+  await main(page).getByRole("button", { name: "Prune unused" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText(/^\d+ volumes match\./)).toBeVisible({
+    timeout: 30_000,
+  });
+  await dialog.getByRole("textbox").fill("1000");
+  await dialog.getByRole("button", { name: "Delete 1000 volumes" }).click();
+  await expect.poll(all, { timeout: 120_000 }).toBe(before - 1000);
+  docker(
+    "exec",
+    engine,
+    "sh",
+    "-c",
+    "docker volume ls -q | grep '^bulk-' | xargs -r docker volume rm >/dev/null",
+  );
+});
+
 test("docker depth: image pull streams progress to a done state", async ({
   page,
   connectLive,
@@ -257,25 +302,53 @@ test("swarm depth: secrets and configs with their services, one-click node avail
   );
 });
 
-test("docker depth: closing an exec terminal leaves no shell running in the container", async ({
-  page,
-  connectLive,
-}) => {
-  const top = () =>
-    docker("exec", engine, "docker", "top", "live-idle", "-o", "pid,args")
-      .trim()
-      .split("\n")
-      .slice(1);
-  const marker = `sleep ${7000 + Math.floor(Math.random() * 999)}`;
-  const before = top().length;
+function idleTop(): string[] {
+  return docker("exec", engine, "docker", "top", "live-idle", "-o", "pid,args")
+    .trim()
+    .split("\n")
+    .slice(1);
+}
+
+async function openIdleExec(
+  page: import("@playwright/test").Page,
+  connectLive: (protocol: "docker") => Promise<unknown>,
+) {
   await connectLive("docker");
   await openTreeItem(page, "Containers");
   await row(page, "live-idle").getByRole("gridcell").nth(1).click();
   await main(page).getByRole("tab", { name: "Exec" }).click();
   await waitConnected(page);
+}
+
+const uniqueSleep = () => `sleep ${7000 + Math.floor(Math.random() * 999)}`;
+
+test("docker depth: closing an exec terminal leaves no shell running in the container", async ({
+  page,
+  connectLive,
+}) => {
+  const marker = uniqueSleep();
+  const before = idleTop().length;
+  await openIdleExec(page, connectLive);
   await typeInTerminal(page, marker);
-  await expect.poll(() => top().join("\n")).toContain(marker);
+  await expect.poll(() => idleTop().join("\n")).toContain(marker);
   await page.getByRole("button", { name: /^Close .*live-idle/ }).click();
-  await expect.poll(() => top(), { timeout: 15_000 }).toHaveLength(before);
-  expect(top().join("\n")).not.toContain(marker);
+  await expect.poll(idleTop, { timeout: 15_000 }).toHaveLength(before);
+  expect(idleTop().join("\n")).not.toContain(marker);
+});
+
+test("docker depth: closing an exec terminal ends a shell that ignores hangup but keeps its nohup job", async ({
+  page,
+  connectLive,
+}) => {
+  const job = uniqueSleep();
+  const before = idleTop().length;
+  await openIdleExec(page, connectLive);
+  await typeInTerminal(page, `nohup ${job} >/dev/null 2>&1 &`);
+  await typeInTerminal(page, `trap "" HUP`);
+  await expect.poll(() => idleTop().join("\n")).toContain(job);
+  expect(idleTop()).toHaveLength(before + 2);
+  await page.getByRole("button", { name: /^Close .*live-idle/ }).click();
+  await expect.poll(idleTop, { timeout: 15_000 }).toHaveLength(before + 1);
+  expect(idleTop().join("\n")).toContain(job);
+  docker("exec", engine, "docker", "exec", "live-idle", "pkill", "-f", job);
 });
