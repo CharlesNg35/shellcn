@@ -50,6 +50,8 @@ type ProjectedAction struct {
 	SuccessText     string            `json:"successText,omitempty"`
 	PromptInput     bool              `json:"promptInput,omitempty"`
 	Preview         *ActionPreview    `json:"preview,omitempty"`
+	// ShowOnce lists the result paths the renderer shows once, from the route.
+	ShowOnce []string `json:"showOnce,omitempty"`
 }
 
 // ProjectedRecording tells the browser which recording options a plugin offers
@@ -188,6 +190,7 @@ func BuildProjection(m Manifest, routes map[string]Route) Projection {
 				if rt.Input.HasFields() {
 					pa.Input = rt.Input
 				}
+				pa.ShowOnce = rt.ShowOnce
 			}
 			p.Actions = append(p.Actions, pa)
 		}

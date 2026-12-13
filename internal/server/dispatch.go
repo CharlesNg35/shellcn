@@ -269,6 +269,7 @@ func (s *Server) acquireSession(ctx context.Context, res resolved) (*session.Han
 	if err != nil {
 		return nil, err
 	}
+	s.trackCredentialedSession(res)
 	if gate, ok := handle.Session().(plugin.RouteGate); ok {
 		if reason, blocked := gate.BlockedRoutes()[res.route.ID]; blocked {
 			return nil, fmt.Errorf("%w: %s", plugin.ErrForbidden, reason)
@@ -425,7 +426,7 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request, res resolved)
 		s.writeDownload(w, r, dl)
 		return
 	}
-	if res.route.RevealsSecret || !res.route.Redaction().Empty() {
+	if res.route.RevealsSecret || len(res.route.ShowOnce) > 0 || !res.route.Redaction().Empty() {
 		w.Header().Set("Cache-Control", "no-store")
 	}
 	writeJSON(w, http.StatusOK, result)
@@ -853,11 +854,15 @@ func (s *Server) serveStream(w http.ResponseWriter, r *http.Request, res resolve
 			cancel()
 		}()
 	})()
+	terminal := s.streamKind(res) == plugin.StreamTerminal
 	wire := streamWire(c.Subprotocol(), func(typ websocket.MessageType) net.Conn {
 		nc := websocket.NetConn(streamCtx, c, typ)
 		// NetConn lifts the read limit; without one a single frame can be as
 		// large as the client likes and reach a plugin's recursive parser.
 		c.SetReadLimit(s.streamMessageLimit())
+		if terminal && typ == websocket.MessageText {
+			return newCreditConn(streamCtx, nc, terminalCreditWindow)
+		}
 		return nc
 	})
 	conn := newActiveConn(wire)

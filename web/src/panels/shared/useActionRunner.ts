@@ -34,6 +34,7 @@ import { withAction } from "@/composables/toastAction";
 import type { ConfirmView } from "./ActionConfirmDialog.vue";
 import { runBulk, type BulkFailure } from "./runBulk";
 import { isOutcome, previewOutcome } from "./previewOutcome";
+import { showOnceResult, takeShowOnce } from "./showOnce";
 
 export type { ActionTarget };
 
@@ -516,9 +517,17 @@ export function useActionRunner(opts: ActionRunnerOptions) {
         return;
       }
       const t = first.value;
-      const result = await runOne(action, t, form, confirmed?.get(t)?.expected);
+      const raw = await runOne(action, t, form, confirmed?.get(t)?.expected);
       pending.value = null;
-      if (action.preview || isOutcome(result)) reportPreview(action, result);
+      const { secrets, rest } = takeShowOnce(raw, action.showOnce ?? []);
+      const result = rest as Record<string, unknown>;
+      if (secrets.length)
+        showOnceResult.value = {
+          title: `${confirmHeader(action, [t])} succeeded`,
+          secrets,
+        };
+      else if (action.preview || isOutcome(result))
+        reportPreview(action, result);
       else
         toast.add({
           severity: "success",

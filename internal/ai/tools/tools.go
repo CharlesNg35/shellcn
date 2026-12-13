@@ -128,7 +128,7 @@ func Build(src RouteSource, protocol string, allowed map[plugin.RiskLevel]bool, 
 	streams := textObservableStreams(manifest)
 	_, canObserveStreams := invoker.(StreamInvoker)
 	for _, r := range plg.Routes() {
-		if r.RevealsSecret {
+		if r.RevealsSecret || len(r.ShowOnce) > 0 {
 			continue
 		}
 		if r.IsStream() {

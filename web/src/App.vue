@@ -14,6 +14,7 @@ import {
   askForConfirmation,
   pendingConfirmation,
 } from "./panels/shared/heldConfirmation";
+import { showOnceResult } from "./panels/shared/showOnceState";
 import AppIcon from "./components/AppIcon.vue";
 import AppRouteLoader from "./components/AppRouteLoader.vue";
 import ChunkLoadError from "./components/ChunkLoadError.vue";
@@ -33,6 +34,9 @@ const BulkResultDialog = defineAsyncComponent(
 );
 const HeldConfirmationDialog = defineAsyncComponent(
   () => import("./panels/shared/HeldConfirmationDialog.vue"),
+);
+const ShowOnceDialog = defineAsyncComponent(
+  () => import("./panels/shared/ShowOnceDialog.vue"),
 );
 
 const toast = useToast();
@@ -160,6 +164,7 @@ onUnmounted(() => {
   <AppToast />
   <BulkResultDialog v-if="bulkResult" />
   <HeldConfirmationDialog v-if="pendingConfirmation" />
+  <ShowOnceDialog v-if="showOnceResult" />
   <WasmStage v-if="stagesWanted.wasm" />
   <WebProxyStage v-if="stagesWanted.webProxy" />
   <ConfirmDialog>
