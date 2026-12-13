@@ -69,10 +69,11 @@ test("open/close cycles release browser memory and server goroutines", async ({
     if (i % 5 === 4) samples.push((await measureHeap(page)).usedBytes);
   }
   console.log("heap MB per 5 cycles:", samples.map(megabytes).join(", "));
+  // A leaked terminal costs about 0.5 MB a cycle. What still creeps up is V8's
+  // compiled code and Chrome's performance-timeline entries, so the heap may
+  // rise a little in every batch; the bound is on the total.
   const growth = samples.at(-1)! - samples[0];
-  expect(growth, "heap growth over 25 cycles").toBeLessThan(5 * 1048576);
-  const monotonic = samples.every((v, i) => i === 0 || v > samples[i - 1]);
-  expect(monotonic, "heap grew after every batch").toBe(false);
+  expect(growth, "heap growth over 25 cycles").toBeLessThan(2 * 1048576);
 
   await main.getByRole("button", { name: "Disconnect" }).click();
   const ws = await settle(

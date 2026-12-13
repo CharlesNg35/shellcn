@@ -2,652 +2,527 @@
 import {
   computed,
   nextTick,
-  onBeforeUnmount,
-  onMounted,
-  reactive,
   ref,
-  useId,
+  shallowReactive,
   watch,
+  type ComponentPublicInstance,
 } from "vue";
-import Button from "primevue/button";
-import { useTimeoutFn } from "@vueuse/core";
-import ContextMenu from "primevue/contextmenu";
-import Message from "primevue/message";
-import Select from "primevue/select";
-import type { MenuItem } from "primevue/menuitem";
-import { useStream } from "@/composables/useStream";
-import { useTheme } from "@/composables/useTheme";
-import AppIcon from "@/components/AppIcon.vue";
+import TabPanel from "primevue/tabpanel";
+import TabPanels from "primevue/tabpanels";
+import Tabs from "primevue/tabs";
 import RecordingControls from "@/components/recordings/RecordingControls.vue";
-import PanelLoader from "@/components/PanelLoader.vue";
-import AppAlert from "@/components/AppAlert.vue";
+import PanelError from "../shared/PanelError.vue";
 import type { PanelProps } from "../core/types";
-import type { DataSource, TerminalPanelConfig } from "@/types/projection";
+import { channelKey } from "@/api/dataSource";
+import { useStreamChannelsStore } from "@/stores/streamChannels";
 import type { ChannelStatus } from "@/stores/streamChannels";
-import { useStreamControls } from "../shared/useStreamControls";
-import TerminalToolbar from "./terminal/TerminalToolbar.vue";
-import TerminalSearchBar from "./terminal/TerminalSearchBar.vue";
-import TerminalConnectionNotice from "./terminal/TerminalConnectionNotice.vue";
-import { TerminalOutput, type FlowSignal } from "./terminal/flowControl";
+import type { RecordingPolicy, TerminalPanelConfig } from "@/types/projection";
+import { RecordingPolicy as RecordingPolicyEnum } from "@/types/projection";
+import { useConfirmAction } from "@/composables/useConfirmAction";
+import TerminalGridNode from "./terminal/TerminalGridNode.vue";
+import TerminalPane from "./terminal/TerminalPane.vue";
+import TerminalWorkspaceBar from "./terminal/TerminalWorkspaceBar.vue";
+import TerminalBroadcastBanner from "./terminal/TerminalBroadcastBanner.vue";
+import TerminalSnippetPalette from "./terminal/TerminalSnippetPalette.vue";
 import {
   isMacPlatform,
-  PANE_COMMANDS,
   shortcutLabel,
   TerminalCommand,
-  terminalShortcut,
 } from "./terminal/keymap";
+import { paneIds, type TerminalGridDirection } from "./terminal/gridLayout";
 import { useTerminalPreferences } from "./terminal/preferences";
-import { useXterm } from "./terminal/useXterm";
-import { useTerminalSearch } from "./terminal/useTerminalSearch";
-import { useTerminalClipboard } from "./terminal/useTerminalClipboard";
-import { useCopyOnSelect } from "./terminal/useCopyOnSelect";
-import { terminalTranscript } from "./terminal/bufferText";
-import { exportText } from "../shared/exportData";
-import { usePanelLive } from "@/composables/panelLifecycle";
-import { useToast } from "primevue/usetoast";
-import { useEventListener } from "@vueuse/core";
-import { useConfirmAction } from "@/composables/useConfirmAction";
-import { useAutoReconnect } from "./terminal/useAutoReconnect";
-import { connectionState } from "./terminal/connectionState";
-import { usePendingInput } from "./pendingInput";
-import { pasteBytes, useUserInput } from "./terminal/useUserInput";
+import {
+  activeTab as currentTab,
+  addTab,
+  allPanes,
+  closePane as closePaneIn,
+  closeTab as closeTabIn,
+  cyclePane,
+  cycleTab,
+  DEFAULT_MAX_PANES,
+  focusPane as focusPaneIn,
+  freshWorkspace,
+  movePane,
+  resizeSplit,
+  selectTab,
+  splitPane as splitPaneIn,
+  tabOf,
+  toggleMaximize,
+  type DropSide,
+  type TerminalWorkspace,
+  type WorkspaceTabView,
+} from "./terminal/workspace";
+import { useTerminalWorkspaceStore } from "./terminal/workspaceStore";
 
-const props = withDefaults(
-  defineProps<
-    PanelProps & {
-      streamKeySuffix?: string;
-      recordingEnabled?: boolean;
-      recordingDisabledReason?: string | null;
-      autofocus?: boolean;
-      paneCommands?: boolean;
-      broadcastPanes?: number;
-    }
-  >(),
-  {
-    streamKeySuffix: undefined,
-    recordingEnabled: true,
-    recordingDisabledReason: null,
-    autofocus: true,
-    paneCommands: false,
-    broadcastPanes: 0,
-  },
-);
-const emit = defineEmits<{
-  recordingChange: [recording: boolean];
-  streamStatusChange: [status: ChannelStatus];
-  paneCommand: [command: TerminalCommand];
-  input: [data: string, pasted?: string];
-}>();
-
-const { isDark, theme } = useTheme();
-const toast = useToast();
-const mac = isMacPlatform();
+const props = defineProps<PanelProps>();
+const streams = useStreamChannelsStore();
+const store = useTerminalWorkspaceStore();
 const prefs = useTerminalPreferences();
-const readerHintId = useId();
-const screenReaderMode = computed(
-  () => prefs.preferences.value.screenReaderMode,
-);
-const copyOnSelect = computed(() => prefs.preferences.value.copyOnSelect);
-
-const cfg = computed(() => props.config as TerminalPanelConfig | undefined);
-const zoomEnabled = computed(() => cfg.value?.zoom === true);
-const searchEnabled = computed(() => cfg.value?.search === true);
-const streamControls = computed(() => cfg.value?.controls ?? []);
-
-// A reactive copy of the source so a control can change its params and
-// reconnect, re-parameterizing the session.
-const liveSource = reactive<DataSource>({
-  routeId: props.source?.routeId ?? "",
-  method: props.source?.method,
-  params: { ...(props.source?.params ?? {}) },
-});
-const streamSource = props.source ? liveSource : undefined;
-
-const {
-  values: controlValues,
-  options: controlOptions,
-  load: loadControls,
-  visible: controlVisible,
-  applyTo: applyControls,
-} = useStreamControls(props.connectionId, streamControls, {
-  resource: props.resource,
-  record: props.record,
-});
-
-const recording = computed(() => props.recording ?? null);
-const showRecording = computed(
-  () => !!recording.value && recording.value.policy !== "disabled",
-);
-
-const output = new TerminalOutput(sendFlowSignal);
-const { status, error, closeCode, failureStatus, send, reconnect } = useStream(
-  props.connectionId,
-  streamSource,
-  { resource: props.resource, record: props.record },
-  (frame) => output.write(frame),
-  { keySuffix: props.streamKeySuffix },
-);
-const input = usePendingInput(status, send);
-
-function sendControl(payload: Record<string, unknown>): boolean {
-  return send(`\0${JSON.stringify(payload)}`);
-}
-function sendFlowSignal(signal: FlowSignal): boolean {
-  return status.value === "open" && sendControl({ type: signal });
-}
-
-const container = ref<HTMLElement | null>(null);
-const columns = ref<number | undefined>();
-const xterm = useXterm({
-  container,
-  output,
-  fontSize: prefs.fontSize,
-  fontFamily: prefs.fontFamily,
-  display: prefs.display,
-  dark: isDark,
-  screenReaderMode,
-  onData: (data) => {
-    input.write(data);
-    if (userInput.isUser(data)) {
-      emit("input", data, userInput.pastedText() ?? undefined);
-    }
-  },
-  onKey: handleKey,
-  onResize: (cols) => {
-    columns.value = cols;
-    sendResize();
-  },
-});
-const term = xterm.term;
-const userInput = useUserInput(container, term);
 const { confirmDanger } = useConfirmAction();
-const search = useTerminalSearch(term, isDark);
-const clipboard = useTerminalClipboard(
-  term,
-  () => (mac ? "⌘V" : shortcutLabel(TerminalCommand.Paste, false)),
-  pasteText,
+const mac = isMacPlatform();
+
+const cfg = computed(
+  () => (props.config as TerminalPanelConfig | undefined) ?? {},
+);
+const maxPanes = computed(() =>
+  Math.max(
+    1,
+    Math.min(
+      DEFAULT_MAX_PANES,
+      Math.floor(cfg.value.maxPanes || DEFAULT_MAX_PANES),
+    ),
+  ),
+);
+const paneConfig = computed<Record<string, unknown> & TerminalPanelConfig>(
+  () => ({
+    zoom: cfg.value.zoom,
+    search: cfg.value.search,
+    controls: cfg.value.controls,
+  }),
 );
 
-// Every paste goes through here, so it is known to be the user's and a
-// multi-line one is confirmed before it runs in several shells at once.
-function pasteText(text: string): void {
-  if (!text) return;
-  const panes = props.broadcastPanes;
-  const lines = text.replace(/\r\n?/g, "\n").replace(/\n$/, "").split("\n");
-  if (panes < 2 || !/[\r\n]/.test(text)) {
-    userInput.paste(text);
+const baseKey = computed(() =>
+  props.source
+    ? channelKey(props.connectionId, props.source, {
+        resource: props.resource,
+        record: props.record,
+      })
+    : null,
+);
+
+const ws = ref<TerminalWorkspace>(
+  (baseKey.value && store.get(baseKey.value)) || freshWorkspace(),
+);
+watch(
+  ws,
+  (state) => {
+    if (baseKey.value) store.save(baseKey.value, state);
+  },
+  { immediate: true },
+);
+
+const tab = computed(() => currentTab(ws.value));
+const panes = computed(() => allPanes(ws.value));
+const tabPanes = computed(() => paneIds(tab.value.layout));
+const activePaneId = computed(() => tab.value.activePaneId);
+const paneStatuses = ref<Record<string, ChannelStatus>>({});
+const paneTitles = ref<Record<string, string>>({});
+const paneColumns = ref<Record<string, number>>({});
+const broadcastTabs = ref<Record<string, boolean>>({});
+const broadcast = computed(
+  () => !!broadcastTabs.value[tab.value.id] && tabPanes.value.length > 1,
+);
+const snippetsOpen = ref(false);
+const recordingActive = ref(false);
+
+const hosts = shallowReactive<Record<string, HTMLElement>>({});
+interface PaneHandle {
+  focus(): void;
+  sendInput(data: string, pasted?: string): void;
+  paste(text: string, run?: boolean): void;
+}
+const handles: Record<string, PaneHandle | undefined> = {};
+
+function registerPane(
+  paneId: string,
+  el: Element | ComponentPublicInstance | null,
+): void {
+  if (el && "sendInput" in el) handles[paneId] = el as unknown as PaneHandle;
+  else delete handles[paneId];
+}
+
+function registerHost(paneId: string, el: HTMLElement | null): void {
+  if (el) hosts[paneId] = el;
+  else if (hosts[paneId] && !hosts[paneId].isConnected) delete hosts[paneId];
+}
+
+function paneLabel(paneId: string): string {
+  const owner = tabOf(ws.value, paneId);
+  const index = owner ? paneIds(owner.layout).indexOf(paneId) : -1;
+  return paneTitles.value[paneId] || `Shell ${index + 1}`;
+}
+
+const regionLabels = computed(() =>
+  Object.fromEntries(panes.value.map((id) => [id, paneLabel(id)])),
+);
+
+function tone(status: ChannelStatus | undefined): WorkspaceTabView["tone"] {
+  if (status === "open") return "ok";
+  if (status === "connecting" || status === undefined) return "pending";
+  return "down";
+}
+
+const tabViews = computed<WorkspaceTabView[]>(() =>
+  ws.value.tabs.map((t, index) => {
+    const ids = paneIds(t.layout);
+    const tones = ids.map((id) => tone(paneStatuses.value[id]));
+    return {
+      id: t.id,
+      title: paneTitles.value[t.activePaneId] || `Terminal ${index + 1}`,
+      panes: ids.length,
+      tone: tones.includes("down")
+        ? "down"
+        : tones.includes("pending")
+          ? "pending"
+          : "ok",
+    };
+  }),
+);
+
+const recordingPolicy = computed<RecordingPolicy>(
+  () => props.recording?.policy ?? RecordingPolicyEnum.Disabled,
+);
+const showRecording = computed(
+  () =>
+    !!props.source && recordingPolicy.value !== RecordingPolicyEnum.Disabled,
+);
+// A recording captures one terminal session, so the workspace stays at one
+// pane while it runs (or while the policy records every session).
+const recordingLocksLayout = computed(
+  () =>
+    recordingPolicy.value === RecordingPolicyEnum.Auto || recordingActive.value,
+);
+const atCapacity = computed(() => panes.value.length >= maxPanes.value);
+const canGrow = computed(
+  () => !!props.source && !atCapacity.value && !recordingLocksLayout.value,
+);
+const growBlockedReason = computed(() => {
+  if (recordingLocksLayout.value)
+    return "Stop recording before opening more terminals.";
+  if (atCapacity.value)
+    return `This terminal allows ${maxPanes.value} session${maxPanes.value === 1 ? "" : "s"} at once.`;
+  return null;
+});
+const recordingDisabledReason = computed(() =>
+  panes.value.length === 1
+    ? null
+    : "Recording is unavailable when more than one terminal is open.",
+);
+
+function closeStream(paneId: string): void {
+  if (baseKey.value) streams.close(`${baseKey.value}:${paneId}`);
+  delete paneStatuses.value[paneId];
+  delete paneTitles.value[paneId];
+  delete paneColumns.value[paneId];
+  delete hosts[paneId];
+}
+
+function update(next: TerminalWorkspace): void {
+  const before = new Set(panes.value);
+  ws.value = next;
+  const after = new Set(allPanes(next));
+  for (const id of before) if (!after.has(id)) closeStream(id);
+  for (const id of Object.keys(broadcastTabs.value)) {
+    if (!next.tabs.some((t) => t.id === id)) delete broadcastTabs.value[id];
+  }
+}
+
+function focusActive(): void {
+  const id = activePaneId.value;
+  void nextTick(() => handles[id]?.focus());
+}
+
+function split(direction: TerminalGridDirection): void {
+  if (!canGrow.value) return;
+  update(splitPaneIn(ws.value, activePaneId.value, direction));
+  focusActive();
+}
+
+function newTab(): void {
+  if (!canGrow.value) return;
+  update(addTab(ws.value));
+  focusActive();
+}
+
+function closePane(paneId = activePaneId.value): void {
+  update(closePaneIn(ws.value, paneId));
+  focusActive();
+}
+
+function closeTab(tabId: string): void {
+  const target = ws.value.tabs.find((t) => t.id === tabId);
+  if (!target) return;
+  const count = paneIds(target.layout).length;
+  const close = () => {
+    update(closeTabIn(ws.value, tabId));
+    focusActive();
+  };
+  if (count < 2) {
+    close();
     return;
   }
   confirmDanger({
-    header: "Paste into every pane?",
-    message: `Broadcast is on, so ${lines.length === 1 ? "this line" : `these ${lines.length} lines`} will be pasted into all ${panes} panes, where each may run as a command.`,
-    acceptLabel: "Paste",
-    accept: () => {
-      userInput.paste(text);
-      term.value?.focus();
-    },
+    header: "Close terminal tab?",
+    message: `This ends the ${count} shells in this tab.`,
+    acceptLabel: "Close tab",
+    accept: close,
   });
 }
 
-useEventListener(
-  container,
-  "paste",
-  (event: ClipboardEvent) => {
-    const text = event.clipboardData?.getData("text/plain");
-    if (text === undefined) return;
-    event.preventDefault();
-    event.stopPropagation();
-    pasteText(text);
-  },
-  { capture: true },
-);
-useCopyOnSelect(container, term, copyOnSelect, (text) => {
-  void clipboard.copySilently(text);
-});
-const searchBar = ref<InstanceType<typeof TerminalSearchBar> | null>(null);
-const toolbar = ref<InstanceType<typeof TerminalToolbar> | null>(null);
-const leaveShortcut = shortcutLabel(TerminalCommand.FocusToolbar, mac);
-
-let lastSize = "";
-function sendResize(): void {
-  const t = term.value;
-  if (!t || status.value !== "open") return;
-  const size = `${t.cols}x${t.rows}:${theme.value}`;
-  if (size === lastSize) return;
-  if (
-    sendControl({
-      type: "resize",
-      cols: t.cols,
-      rows: t.rows,
-      theme: theme.value,
-    })
-  ) {
-    lastSize = size;
-  }
+function onSelectTab(tabId: string): void {
+  update(selectTab(ws.value, tabId));
+  focusActive();
 }
 
-const userReconnecting = ref(false);
-const auto = useAutoReconnect({
-  status,
-  closeCode,
-  failureStatus,
-  busy: userReconnecting,
-  reconnect: reconnectStream,
-});
-const state = computed(() =>
-  connectionState({
-    status: status.value,
-    phase: auto.phase.value,
-    secondsLeft: auto.secondsLeft.value,
-    online: auto.online.value,
-    closeCode: closeCode.value,
-  }),
-);
-const hadSession = ref(false);
-// A quick first connect should not flash a notice; a slow one gets feedback
-// inside the terminal rather than only in the toolbar.
-const slowOpen = ref(false);
-const openingTimer = useTimeoutFn(() => (slowOpen.value = true), 500, {
-  immediate: false,
-});
-watch(
-  () => status.value === "connecting" && !hadSession.value,
-  (waiting) => {
-    if (waiting) {
-      openingTimer.start();
-      return;
-    }
-    openingTimer.stop();
-    slowOpen.value = false;
-  },
-  { immediate: true },
-);
-
-async function reconnectStream(): Promise<void> {
-  output.reset();
-  await reconnect();
-}
-
-async function onReconnect(): Promise<void> {
-  auto.cancel();
-  userReconnecting.value = true;
-  try {
-    await reconnectStream();
-  } finally {
-    userReconnecting.value = false;
-  }
-}
-
-// Switching a control reconnects into the new selection; reset the buffer so
-// the previous session's output does not bleed into the new one.
-async function onControlChange(): Promise<void> {
-  applyControls(liveSource);
-  term.value?.reset();
-  hadSession.value = false;
-  await onReconnect();
-}
-
-watch(
-  status,
-  (next, prev) => {
-    emit("streamStatusChange", next);
-    if (next !== "open") return;
-    lastSize = "";
-    if (hadSession.value && prev !== "open") {
-      term.value?.write("\r\n\x1b[2m── reconnected ──\x1b[0m\r\n");
-    }
-    hadSession.value = true;
-    void nextTick(() => {
-      xterm.fit();
-      sendResize();
-    });
-  },
-  { immediate: true },
-);
-watch(theme, () => sendResize());
-
-function commandEnabled(command: TerminalCommand): boolean {
-  if (PANE_COMMANDS.has(command)) return props.paneCommands;
-  if (command === TerminalCommand.Find) return searchEnabled.value;
-  if (
-    command === TerminalCommand.ZoomIn ||
-    command === TerminalCommand.ZoomOut ||
-    command === TerminalCommand.ZoomReset
-  ) {
-    return zoomEnabled.value;
-  }
-  return true;
-}
-
-function handleKey(event: KeyboardEvent): boolean {
-  const command = terminalShortcut(event, mac);
-  if (!command || !commandEnabled(command)) return true;
-  // The browser's own Ctrl+Shift+V fires a paste event xterm already handles,
-  // without a clipboard permission prompt.
-  if (command === TerminalCommand.Paste) return false;
-  event.preventDefault();
-  void runCommand(command);
-  return false;
-}
-
-async function runCommand(command: TerminalCommand): Promise<void> {
-  if (PANE_COMMANDS.has(command)) {
-    emit("paneCommand", command);
+function onFocusPane(paneId: string): void {
+  if (activePaneId.value === paneId && tab.value === tabOf(ws.value, paneId))
     return;
-  }
+  ws.value = focusPaneIn(ws.value, paneId);
+}
+
+function onMove(paneId: string, targetId: string, side: DropSide): void {
+  update(movePane(ws.value, paneId, targetId, side));
+  focusActive();
+}
+
+function toggleBroadcast(): void {
+  if (tabPanes.value.length < 2) return;
+  broadcastTabs.value = {
+    ...broadcastTabs.value,
+    [tab.value.id]: !broadcastTabs.value[tab.value.id],
+  };
+}
+
+function runCommand(command: TerminalCommand): void {
   switch (command) {
-    case TerminalCommand.Find:
-      if (search.open.value) await searchBar.value?.focus();
-      else await search.show();
+    case TerminalCommand.SplitRight:
+      split("horizontal");
       return;
-    case TerminalCommand.Copy:
-      await clipboard.copy();
-      break;
-    case TerminalCommand.Paste:
-      await clipboard.paste();
-      break;
-    case TerminalCommand.Clear:
-      term.value?.clear();
-      break;
-    case TerminalCommand.SaveOutput:
-      saveOutput();
-      break;
+    case TerminalCommand.SplitDown:
+      split("vertical");
+      return;
+    case TerminalCommand.ClosePane:
+      closePane();
+      return;
+    case TerminalCommand.NextPane:
+      ws.value = cyclePane(ws.value, 1);
+      focusActive();
+      return;
+    case TerminalCommand.PreviousPane:
+      ws.value = cyclePane(ws.value, -1);
+      focusActive();
+      return;
+    case TerminalCommand.Maximize:
+      ws.value = toggleMaximize(ws.value, activePaneId.value);
+      focusActive();
+      return;
+    case TerminalCommand.NewTab:
+      newTab();
+      return;
+    case TerminalCommand.NextTab:
+      ws.value = cycleTab(ws.value, 1);
+      focusActive();
+      return;
+    case TerminalCommand.PreviousTab:
+      ws.value = cycleTab(ws.value, -1);
+      focusActive();
+      return;
+    case TerminalCommand.Broadcast:
+      toggleBroadcast();
+      return;
+    case TerminalCommand.Snippets:
+      if (cfg.value.snippets) snippetsOpen.value = true;
+      return;
     case TerminalCommand.ZoomIn:
       prefs.zoomBy(1);
-      break;
+      return;
     case TerminalCommand.ZoomOut:
       prefs.zoomBy(-1);
-      break;
+      return;
     case TerminalCommand.ZoomReset:
       prefs.resetZoom();
-      break;
-    case TerminalCommand.FocusToolbar:
-      toolbar.value?.focus();
       return;
   }
-  term.value?.focus();
 }
 
-const panelLive = usePanelLive();
-function saveOutput(): void {
-  const text = term.value ? terminalTranscript(term.value) : "";
-  if (!text) {
-    toast.add({
-      severity: "info",
-      summary: "Nothing to save",
-      detail: "The terminal has no output yet.",
-      life: 2500,
-    });
+function onPaneCommand(command: TerminalCommand): void {
+  runCommand(command);
+}
+
+// What the user types in the active pane is mirrored raw into the tab's other
+// panes, as with iTerm's "broadcast input": each pane's own shell decides what
+// it means. It goes through each pane's input queue, so a pane still connecting
+// gets all of it once open rather than whatever arrives after.
+function onPaneInput(paneId: string, data: string, pasted?: string): void {
+  if (!broadcast.value || paneId !== activePaneId.value) return;
+  for (const other of tabPanes.value) {
+    if (other !== paneId) handles[other]?.sendInput(data, pasted);
+  }
+}
+
+const broadcastAnnouncement = ref("");
+watch(broadcast, (on) => {
+  broadcastAnnouncement.value = on
+    ? `Broadcast on: typing goes to all ${tabPanes.value.length} panes`
+    : "Broadcast off";
+});
+
+function onSnippet(text: string, run: boolean): void {
+  handles[activePaneId.value]?.paste(text, run);
+}
+
+function requestReset(): void {
+  const count = panes.value.length;
+  const reset = () => {
+    update(freshWorkspace(ws.value.seq));
+    broadcastTabs.value = {};
+    focusActive();
+  };
+  if (count <= 1) {
+    reset();
     return;
   }
-  exportText(panelLive.title.value || "terminal", text);
-}
-
-function closeSearch(): void {
-  search.hide();
-  term.value?.focus();
-}
-
-const contextMenu = ref<InstanceType<typeof ContextMenu> | null>(null);
-const contextItems = computed<MenuItem[]>(() => [
-  {
-    label: "Copy",
-    icon: "copy",
-    command: () => void runCommand(TerminalCommand.Copy),
-  },
-  {
-    label: "Paste",
-    icon: "clipboard-paste",
-    visible: clipboard.canRead.value,
-    command: () => void runCommand(TerminalCommand.Paste),
-  },
-  {
-    label: "Select all",
-    icon: "text-select",
-    command: () => term.value?.selectAll(),
-  },
-  { separator: true },
-  {
-    label: "Find…",
-    icon: "search",
-    visible: searchEnabled.value,
-    command: () => void runCommand(TerminalCommand.Find),
-  },
-  {
-    label: "Clear",
-    icon: "eraser",
-    command: () => void runCommand(TerminalCommand.Clear),
-  },
-  {
-    label: "Save output",
-    icon: "file-down",
-    command: () => void runCommand(TerminalCommand.SaveOutput),
-  },
-]);
-// Without a secure context the async clipboard API is missing, so the browser's
-// own menu (whose Copy and Paste act on xterm's selection textarea) stays.
-function onContextMenu(event: MouseEvent): void {
-  if (!term.value || globalThis.isSecureContext !== true) return;
-  event.preventDefault();
-  contextMenu.value?.show(event);
-}
-
-onMounted(() => {
-  void loadControls();
-  void xterm.mount().then(() => {
-    columns.value = term.value?.cols;
-    if (props.autofocus) term.value?.focus();
-    if (searchEnabled.value) void search.preload();
+  confirmDanger({
+    header: "Reset terminal workspace?",
+    message: `This closes all ${count} terminals and their sessions, then starts fresh.`,
+    acceptLabel: "Reset",
+    accept: reset,
   });
-});
-// Focus sits on xterm's helper textarea, and screen readers announce the
-// focused element's description, not one on an ancestor.
+}
+
+function shownLayout(tabId: string) {
+  const t = ws.value.tabs.find((x) => x.id === tabId)!;
+  return t.maximizedPaneId
+    ? { type: "leaf" as const, id: t.maximizedPaneId }
+    : t.layout;
+}
+
 watch(
-  [term, screenReaderMode],
-  ([t, readerMode]) => {
-    const input = t?.textarea;
-    if (!input) return;
-    if (readerMode) input.removeAttribute("aria-describedby");
-    else input.setAttribute("aria-describedby", readerHintId);
+  [baseKey, activePaneId],
+  ([key, paneId]) => {
+    if (key) streams.setPreferredTerminalTarget(key, paneId);
   },
   { immediate: true },
 );
-watch(searchEnabled, (enabled) => {
-  if (enabled) void search.preload();
-  else if (search.open.value) closeSearch();
-});
-onBeforeUnmount(() => output.dispose());
-
-// Broadcast input meant for a session that has since ended would run in
-// whichever shell replaces it, so it is dropped rather than queued. Only the
-// mirrored input is dropped: what the user types here still reaches the next
-// session. A paste is framed for this terminal's own paste mode.
-const missedBroadcast = ref(false);
-function receiveBroadcast(data: string, pasted?: string): void {
-  if (hadSession.value && status.value !== "open") {
-    missedBroadcast.value = true;
-    return;
-  }
-  const t = term.value;
-  input.write(
-    pasted !== undefined && t
-      ? pasteBytes(pasted, t.modes.bracketedPasteMode)
-      : data,
-  );
-}
-watch(status, (next) => {
-  if (next === "open") missedBroadcast.value = false;
-});
-
-defineExpose({
-  focus: () => term.value?.focus(),
-  sendInput: receiveBroadcast,
-});
 </script>
 
 <template>
-  <div
-    class="flex h-full min-h-0 flex-col bg-surface-0 text-surface-800 dark:bg-surface-950 dark:text-surface-100"
+  <PanelError v-if="!source" message="No terminal stream route configured." />
+  <Tabs
+    v-else
+    :value="ws.activeTabId"
+    scrollable
+    :pt="{
+      root: 'flex h-full min-h-0 flex-col bg-surface-0 dark:bg-surface-950',
+    }"
+    @update:value="onSelectTab(String($event))"
   >
-    <TerminalToolbar
-      ref="toolbar"
-      :state="state"
-      :reason="error"
-      :font-size="prefs.fontSize.value"
-      :zoom-enabled="zoomEnabled"
-      :search-enabled="searchEnabled"
-      :search-open="search.open.value"
+    <TerminalWorkspaceBar
+      :tabs="tabViews"
+      :active-tab-id="ws.activeTabId"
       :mac="mac"
-      :can-paste="clipboard.canRead.value"
-      :columns="columns"
-      :pane-commands="paneCommands"
-      :broadcasting="broadcastPanes > 0"
+      :can-add-tab="canGrow"
+      :can-split="canGrow"
+      :split-blocked-reason="growBlockedReason"
+      :panes="tabPanes.length"
+      :hidden-panes="tab.maximizedPaneId ? tabPanes.length - 1 : 0"
+      :broadcast="broadcast"
+      :snippets="!!cfg.snippets"
+      :zoom="cfg.zoom === true"
+      :font-size="prefs.fontSize.value"
+      :columns="paneColumns[activePaneId]"
+      @close="closeTab"
       @command="runCommand"
-      @reconnect="onReconnect"
+      @reset="requestReset"
     >
-      <template #controls>
-        <template v-for="ctrl in streamControls" :key="ctrl.param">
-          <Select
-            v-if="controlVisible(ctrl.param)"
-            v-model="controlValues[ctrl.param]"
-            :options="controlOptions[ctrl.param] ?? []"
-            option-label="label"
-            option-value="value"
-            :placeholder="ctrl.label"
-            :aria-label="ctrl.label"
-            size="small"
-            class="h-7 w-40 max-w-full min-w-0"
-            @change="onControlChange"
-          />
-        </template>
-      </template>
-      <template v-if="showRecording && source" #recording>
+      <template v-if="showRecording && recording" #recording>
         <RecordingControls
           :connection-id="connectionId"
           :source="source"
           :resource="resource"
-          :descriptor="recording!"
-          :disabled-reason="recordingEnabled ? null : recordingDisabledReason"
-          :stream-status="status"
-          @recording-change="emit('recordingChange', $event)"
+          :descriptor="recording"
+          :disabled-reason="recordingDisabledReason"
+          :stream-status="paneStatuses[activePaneId]"
+          @recording-change="recordingActive = $event"
         />
-      </template>
-    </TerminalToolbar>
-
-    <AppAlert
-      v-if="missedBroadcast || input.discarding.value"
-      tone="warning"
-      class="rounded-none"
-      :title="
-        missedBroadcast
-          ? 'Broadcast input not delivered'
-          : 'Input discarded while connecting'
-      "
-    >
-      <template v-if="missedBroadcast">
-        This pane's session is not connected, so input broadcast from another
-        pane was not sent to it. Reconnecting starts a fresh shell.
-      </template>
-      <template v-else>
-        Too much was typed before the session opened. Type again once it is
-        connected.
-      </template>
-    </AppAlert>
-
-    <div class="relative min-h-0 flex-1">
-      <PanelLoader
-        v-if="xterm.loading.value && !xterm.failed.value"
-        label="Loading terminal"
-        class="absolute inset-0"
-      />
-      <Transition
-        enter-active-class="motion-safe:transition-opacity motion-safe:duration-200"
-        enter-from-class="opacity-0"
-        leave-active-class="motion-safe:transition-opacity motion-safe:duration-150"
-        leave-to-class="opacity-0"
-      >
-        <div
-          v-if="slowOpen && !xterm.loading.value"
-          class="pointer-events-none absolute inset-x-0 top-6 z-10 flex justify-center"
-          data-test="terminal-opening"
+        <span
+          class="mx-1 h-4 w-px bg-surface-200 dark:bg-surface-700"
           aria-hidden="true"
-        >
-          <span
-            class="flex items-center gap-2 rounded-full border border-surface-200 bg-surface-0/90 px-3 py-1 text-xs text-surface-600 shadow-sm dark:border-surface-700 dark:bg-surface-900/90 dark:text-surface-300"
-          >
-            <span
-              class="h-1.5 w-1.5 rounded-full bg-amber-400 motion-safe:animate-pulse"
-            />
-            Opening session…
-          </span>
-        </div>
-      </Transition>
-      <div
-        v-if="xterm.failed.value"
-        class="absolute inset-0 z-10 flex items-center justify-center p-4"
-      >
-        <Message severity="error" class="max-w-md">
-          <div class="flex flex-col gap-2">
-            <span role="alert">The terminal failed to load.</span>
-            <Button
-              type="button"
-              size="small"
-              label="Retry"
-              class="self-start"
-              @click="xterm.mount"
-            />
-          </div>
-        </Message>
-      </div>
-      <div
-        ref="container"
-        role="application"
-        aria-label="Terminal session"
-        aria-roledescription="terminal"
-        :aria-describedby="screenReaderMode ? undefined : readerHintId"
-        class="xterm-host absolute inset-0 overflow-hidden py-1 pl-2"
-        @contextmenu="onContextMenu"
-      />
-      <p v-if="!screenReaderMode" :id="readerHintId" class="sr-only">
-        Screen reader mode is off, so terminal output is not read aloud. Turn it
-        on in Terminal settings. Press {{ leaveShortcut }} to move from the
-        terminal to its toolbar.
-      </p>
-      <TerminalSearchBar
-        v-if="search.open.value"
-        ref="searchBar"
-        v-model:query="search.query.value"
-        v-model:options="search.options.value"
-        :matches="search.matches.value"
-        :error="search.error.value"
-        :busy="search.probing.value"
-        class="absolute top-2 right-4 z-20"
-        @next="search.next"
-        @previous="search.previous"
-        @close="closeSearch"
-      />
-      <div
-        v-if="state.blocking"
-        class="pointer-events-none absolute inset-x-0 bottom-4 z-20 flex justify-center"
-      >
-        <TerminalConnectionNotice
-          :state="state"
-          :phase="auto.phase.value"
-          :reason="error"
-          :busy="userReconnecting"
-          @reconnect="onReconnect"
-          @cancel="auto.cancel"
-        />
-      </div>
-    </div>
-    <ContextMenu ref="contextMenu" :model="contextItems">
-      <template #itemicon="{ item }">
-        <AppIcon
-          v-if="typeof item.icon === 'string'"
-          :icon="{ type: 'lucide', value: item.icon }"
-          :size="14"
         />
       </template>
-    </ContextMenu>
-  </div>
+    </TerminalWorkspaceBar>
+    <TerminalBroadcastBanner
+      v-if="broadcast"
+      :panes="tabPanes.length"
+      :stop-shortcut="shortcutLabel(TerminalCommand.Broadcast, mac)"
+      @stop="runCommand(TerminalCommand.Broadcast)"
+    />
+    <span class="sr-only" aria-live="assertive">{{
+      broadcastAnnouncement
+    }}</span>
+
+    <TabPanels :pt="{ root: 'flex min-h-0 flex-1 flex-col' }">
+      <TabPanel
+        v-for="t in ws.tabs"
+        :key="t.id"
+        :value="t.id"
+        :pt="{
+          root: {
+            class: [
+              'min-h-0 flex-1 bg-surface-200 outline-none dark:bg-surface-800',
+              { 'p-px': paneIds(t.layout).length > 1 && !t.maximizedPaneId },
+            ],
+          },
+        }"
+        tabindex="-1"
+        data-terminal-tab-panel
+      >
+        <TerminalGridNode
+          :node="shownLayout(t.id)"
+          :active-pane-id="t.activePaneId"
+          :split-sizes="t.splitSizes"
+          :pane-titles="regionLabels"
+          :register-host="registerHost"
+          :broadcasting="!!broadcastTabs[t.id] && paneIds(t.layout).length > 1"
+          @focus="onFocusPane"
+          @resize="
+            (splitId, sizes) => (ws = resizeSplit(ws, t.id, splitId, sizes))
+          "
+          @move="onMove"
+        />
+      </TabPanel>
+    </TabPanels>
+    <div class="hidden" aria-hidden="true">
+      <template v-for="paneId in panes" :key="paneId">
+        <Teleport :to="hosts[paneId] ?? 'body'" :disabled="!hosts[paneId]">
+          <TerminalPane
+            :ref="(el) => registerPane(paneId, el)"
+            :connection-id="connectionId"
+            :source="source"
+            :resource="resource"
+            :record="record"
+            :config="paneConfig"
+            :recording="null"
+            :stream-key-suffix="paneId"
+            :title="paneLabel(paneId)"
+            :active="paneId === activePaneId"
+            :autofocus="paneId === activePaneId"
+            :pane-count="
+              paneIds(tabOf(ws, paneId)?.layout ?? { type: 'leaf', id: paneId })
+                .length
+            "
+            :maximized="tabOf(ws, paneId)?.maximizedPaneId === paneId"
+            :broadcast-panes="
+              broadcast && tabPanes.includes(paneId) ? tabPanes.length : 0
+            "
+            @pane-command="onPaneCommand"
+            @input="(data, pasted) => onPaneInput(paneId, data, pasted)"
+            @stream-status-change="paneStatuses[paneId] = $event"
+            @title-change="paneTitles[paneId] = $event"
+            @columns="paneColumns[paneId] = $event"
+          />
+        </Teleport>
+      </template>
+    </div>
+    <TerminalSnippetPalette
+      v-if="cfg.snippets"
+      v-model:visible="snippetsOpen"
+      :connection-id="connectionId"
+      :config="cfg.snippets"
+      :target="paneLabel(activePaneId)"
+      :mac="mac"
+      @insert="onSnippet"
+      @update:visible="!$event && focusActive()"
+    />
+  </Tabs>
 </template>

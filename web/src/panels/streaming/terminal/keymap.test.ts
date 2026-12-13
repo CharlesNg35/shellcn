@@ -4,6 +4,7 @@ import {
   shortcutLabel,
   TerminalCommand,
   terminalShortcut,
+  terminalShortcutHelp,
 } from "./keymap";
 
 function key(
@@ -157,5 +158,45 @@ describe("shortcut labels and platform", () => {
     expect(isMacPlatform({ platform: "Linux x86_64", userAgent: "" })).toBe(
       false,
     );
+  });
+});
+
+describe("terminal shortcut help", () => {
+  it("claims the workspace keys with Ctrl+Shift, never a bare Ctrl chord", () => {
+    const shift = (code: string) =>
+      key(code, { ctrlKey: true, shiftKey: true });
+    expect(terminalShortcut(shift("Enter"), false)).toBe(
+      TerminalCommand.NewTab,
+    );
+    expect(terminalShortcut(shift("PageDown"), false)).toBe(
+      TerminalCommand.NextTab,
+    );
+    expect(terminalShortcut(shift("PageUp"), false)).toBe(
+      TerminalCommand.PreviousTab,
+    );
+    expect(terminalShortcut(shift("KeyZ"), false)).toBe(
+      TerminalCommand.Maximize,
+    );
+    expect(terminalShortcut(shift("KeyG"), false)).toBe(
+      TerminalCommand.Snippets,
+    );
+    expect(terminalShortcut(key("KeyG", { ctrlKey: true }), false)).toBeNull();
+  });
+
+  it("lists every key in the app cheat sheet's shape, snippets only when offered", () => {
+    const help = terminalShortcutHelp(false);
+    expect(help.every((entry) => entry.section === "Terminal")).toBe(true);
+    expect(help.find((e) => e.label === "Maximize pane")?.keys).toEqual([
+      "Ctrl+Shift+Z",
+    ]);
+    expect(
+      terminalShortcutHelp(false, { snippets: false }).some(
+        (e) => e.label === "Insert a snippet",
+      ),
+    ).toBe(false);
+    expect(
+      terminalShortcutHelp(true).find((e) => e.label === "Copy selection")
+        ?.keys,
+    ).toEqual(["⌘C"]);
   });
 });

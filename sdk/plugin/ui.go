@@ -5,7 +5,6 @@ type PanelType string
 
 const (
 	PanelTerminal      PanelType = "terminal"
-	PanelTerminalGrid  PanelType = "terminal_grid"
 	PanelFileBrowser   PanelType = "file_browser"
 	PanelTable         PanelType = "table"
 	PanelMetrics       PanelType = "metrics"
@@ -54,7 +53,6 @@ func (GraphConfig) panelConfig()         {}
 func (TraceConfig) panelConfig()         {}
 func (KVConfig) panelConfig()            {}
 func (TerminalConfig) panelConfig()      {}
-func (TerminalGridConfig) panelConfig()  {}
 func (CodeEditorConfig) panelConfig()    {}
 func (DiffConfig) panelConfig()          {}
 func (DocumentConfig) panelConfig()      {}
@@ -629,19 +627,32 @@ type KVConfig struct {
 }
 
 // TerminalConfig opts a terminal panel into extra controls. Off by default so a
-// plugin enables only what its terminal needs.
+// plugin enables only what its terminal needs. Every terminal panel is a
+// workspace: the user can split it into panes and open more terminal tabs, each
+// its own stream session on the same route.
 type TerminalConfig struct {
 	Zoom   bool `json:"zoom,omitempty"`   // font-size +/- controls and Ctrl/⌘ +/-/0
 	Search bool `json:"search,omitempty"` // scrollback find with match navigation
 	// Controls re-parameterize the session and reconnect
 	Controls []StreamControl `json:"controls,omitempty"`
+	// MaxPanes caps the sessions open at once across all panes and tabs; 0 means
+	// the core default (16) and 1 keeps the terminal to a single session.
+	MaxPanes int `json:"maxPanes,omitempty"`
+	// Snippets feeds the in-terminal snippet palette.
+	Snippets *TerminalSnippets `json:"snippets,omitempty"`
 }
 
-type TerminalGridConfig struct {
-	MaxPanes     int  `json:"maxPanes,omitempty"`
-	DefaultPanes int  `json:"defaultPanes,omitempty"`
-	Zoom         bool `json:"zoom,omitempty"`
-	Search       bool `json:"search,omitempty"`
+// MaxTerminalPanes is the most sessions one terminal panel may hold open.
+const MaxTerminalPanes = 16
+
+// TerminalSnippets names the routes behind the terminal's snippet palette.
+// ListRouteID is a GET route returning rows with id, name and body. RunRouteID,
+// when set, is called with the snippet's id as {id} before the body is typed and
+// returns the text to type as "command", so running one is permission-checked
+// and audited; without it the listed body is typed as is.
+type TerminalSnippets struct {
+	ListRouteID string `json:"listRouteId"`
+	RunRouteID  string `json:"runRouteId,omitempty"`
 }
 
 type CodeEditorConfig struct {

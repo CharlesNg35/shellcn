@@ -1,4 +1,7 @@
-import { isMacPlatform } from "@/panels/streaming/terminal/keymap";
+import {
+  isMacPlatform,
+  terminalShortcutHelp,
+} from "@/panels/streaming/terminal/keymap";
 
 export const isMac = isMacPlatform();
 
@@ -75,6 +78,7 @@ export function shortcutHelp(mac = isMac): ShortcutHelp[] {
       label: "Close the palette or a dialog",
       section: "Command palette",
     },
+    ...terminalShortcutHelp(mac),
   ];
 }
 

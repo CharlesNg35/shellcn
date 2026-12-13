@@ -16,15 +16,37 @@ import (
 
 // Session holds all mutable per-connection SSH state.
 type Session struct {
-	client *ssh.Client
-	mu     sync.Mutex
-	sftp   *sftp.Client
-	names  filesystem.IDNames
+	mu          sync.Mutex
+	sftp        *sftp.Client
+	sftpSession *ssh.Session
+	sftpRelease func()
+	// sftpGone is closed once the SFTP client's channel has shut down.
+	sftpGone chan struct{}
+	names    filesystem.IDNames
+
+	// redial opens another authenticated connection to the same host.
+	redial func(context.Context) (*ssh.Client, error)
+	// ctx ends when the session closes, aborting the dials it owns.
+	ctx           context.Context
+	cancel        context.CancelFunc
+	poolMu        sync.Mutex
+	primary       *pooledClient
+	overflow      []*pooledClient
+	perConnection int
+	// dialing counts extra connections being dialed, so concurrent opens
+	// never exceed maxOverflowClients.
+	dialing int
+	// dialed is closed when an in-flight dial finishes, waking opens that
+	// found every connection slot reserved.
+	dialed      chan struct{}
+	primaryDial *dialCall
+	closed      bool
 }
 
 // NewSession wraps an authenticated SSH client.
 func NewSession(client *ssh.Client) *Session {
-	return &Session{client: client}
+	ctx, cancel := context.WithCancel(context.Background())
+	return &Session{primary: newPooledClient(client), ctx: ctx, cancel: cancel}
 }
 
 // Unwrap returns the shared SSH/SFTP session from the core session handle.
@@ -43,23 +65,98 @@ func Unwrap(sess plugin.Session) (*Session, error) {
 	return nil, fmt.Errorf("%w: SSH/SFTP session unavailable", plugin.ErrUnavailable)
 }
 
-// Filesystem opens SFTP lazily over the existing SSH client.
+// Filesystem opens SFTP lazily on a pooled session channel, and again after
+// the channel it used has gone (a dropped connection).
 func (s *Session) Filesystem() (*sftp.Client, error) {
+	if client := s.openSFTP(); client != nil {
+		return client, nil
+	}
+	// The channel opens without s.mu, so a redial behind it never holds up
+	// Close or another file browser call.
+	sshSess, release, err := s.openChannel(s.ctx)
+	if err != nil {
+		var mismatch *hostKeyChangedError
+		if errors.As(err, &mismatch) {
+			return nil, err
+		}
+		return nil, fmt.Errorf("%w: open the file browser: %s", plugin.ErrUnavailable, plugin.UserMessage(err))
+	}
+	client, err := startSFTP(sshSess)
+	if err != nil {
+		_ = sshSess.Close()
+		release()
+		return nil, fmt.Errorf("%w: open the file browser: %v", plugin.ErrUnavailable, err)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.sftp != nil {
-		return s.sftp, nil
+	if current := s.liveSFTP(); current != nil || s.ctx.Err() != nil {
+		_ = client.Close()
+		_ = sshSess.Close()
+		release()
+		if current == nil {
+			return nil, errConnectionLost
+		}
+		return current, nil
 	}
-	client, err := sftp.NewClient(s.client)
-	if err != nil {
-		return nil, fmt.Errorf("%w: open sftp subsystem: %v", plugin.ErrUnavailable, err)
-	}
-	s.sftp = client
+	gone := make(chan struct{})
+	go func() {
+		_ = client.Wait()
+		close(gone)
+	}()
+	s.sftp, s.sftpSession, s.sftpRelease, s.sftpGone = client, sshSess, release, gone
 	return client, nil
 }
 
+func (s *Session) openSFTP() *sftp.Client {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.liveSFTP()
+}
+
+// liveSFTP returns the open SFTP client, dropping one whose channel has gone
+// (a dropped connection). Callers hold s.mu.
+func (s *Session) liveSFTP() *sftp.Client {
+	if s.sftp == nil {
+		return nil
+	}
+	select {
+	case <-s.sftpGone:
+		_ = s.dropSFTP()
+		return nil
+	default:
+		return s.sftp
+	}
+}
+
+func startSFTP(sshSess *ssh.Session) (*sftp.Client, error) {
+	stdin, err := sshSess.StdinPipe()
+	if err != nil {
+		return nil, err
+	}
+	stdout, err := sshSess.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	if err := sshSess.RequestSubsystem("sftp"); err != nil {
+		return nil, fmt.Errorf("the server has no SFTP subsystem: %v", err)
+	}
+	return sftp.NewClientPipe(stdout, stdin)
+}
+
+// dropSFTP closes the SFTP client and frees its channel. Callers hold s.mu.
+func (s *Session) dropSFTP() error {
+	if s.sftp == nil {
+		return nil
+	}
+	err := s.sftp.Close()
+	_ = s.sftpSession.Close()
+	s.sftpRelease()
+	s.sftp, s.sftpSession, s.sftpRelease, s.sftpGone = nil, nil, nil, nil
+	return err
+}
+
 func (s *Session) HealthCheck(context.Context) error {
-	_, _, err := s.client.SendRequest("keepalive@openssh.com", true, nil)
+	_, _, err := s.primaryClient().SendRequest("keepalive@openssh.com", true, nil)
 	return err
 }
 
@@ -74,37 +171,40 @@ func (s *Session) OpenChannel(ctx context.Context, req plugin.ChannelRequest) (p
 
 func (s *Session) Close() error {
 	s.mu.Lock()
-	fs := s.sftp
-	s.sftp = nil
+	err := s.dropSFTP()
 	s.mu.Unlock()
-	var err error
-	if fs != nil {
-		err = fs.Close()
-	}
-	if cerr := s.client.Close(); cerr != nil && err == nil {
+	if cerr := s.closePool(); cerr != nil && err == nil {
 		err = cerr
 	}
 	return err
 }
 
 func (s *Session) openTerminal(ctx context.Context, params map[string]string) (plugin.Channel, error) {
-	sshSess, err := s.client.NewSession()
+	sshSess, release, err := s.openChannel(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("%w: open terminal: %v", plugin.ErrUnavailable, err)
+		return nil, err
 	}
-	stdin, err := sshSess.StdinPipe()
+	ch, err := startShell(ctx, sshSess, params)
 	if err != nil {
 		_ = sshSess.Close()
+		release()
+		return nil, err
+	}
+	ch.release = release
+	return ch, nil
+}
+
+func startShell(ctx context.Context, sshSess *ssh.Session, params map[string]string) (*terminalChannel, error) {
+	stdin, err := sshSess.StdinPipe()
+	if err != nil {
 		return nil, err
 	}
 	stdout, err := sshSess.StdoutPipe()
 	if err != nil {
-		_ = sshSess.Close()
 		return nil, err
 	}
 	stderr, err := sshSess.StderrPipe()
 	if err != nil {
-		_ = sshSess.Close()
 		return nil, err
 	}
 	cols, rows := terminalSize(params)
@@ -114,11 +214,9 @@ func (s *Session) openTerminal(ctx context.Context, params map[string]string) (p
 		ssh.TTY_OP_OSPEED: 14400,
 	}
 	if err := sshSess.RequestPty("xterm-256color", rows, cols, modes); err != nil {
-		_ = sshSess.Close()
 		return nil, fmt.Errorf("%w: request pty: %v", plugin.ErrUnavailable, err)
 	}
 	if err := sshSess.Shell(); err != nil {
-		_ = sshSess.Close()
 		return nil, fmt.Errorf("%w: start shell: %v", plugin.ErrUnavailable, err)
 	}
 	outR, outW := io.Pipe()
@@ -156,6 +254,7 @@ type terminalChannel struct {
 	outW    *io.PipeWriter
 	done    chan struct{}
 	once    sync.Once
+	release func()
 }
 
 func (c *terminalChannel) Kind() plugin.StreamKind { return plugin.StreamTerminal }
@@ -182,6 +281,9 @@ func (c *terminalChannel) Close() error {
 		_ = c.session.Close()
 		err = c.out.Close()
 		<-c.done
+		if c.release != nil {
+			c.release()
+		}
 	})
 	return err
 }
@@ -202,11 +304,27 @@ func (c *terminalChannel) copyOutput(readers ...io.Reader) {
 	case <-c.ctx.Done():
 	case err := <-wait:
 		if err != nil && !errors.Is(err, io.EOF) {
-			_ = c.outW.CloseWithError(err)
+			_ = c.outW.CloseWithError(shellEnded(err))
 			wg.Wait()
 			return
 		}
 	}
 	wg.Wait()
 	_ = c.outW.Close()
+}
+
+// shellEnded words why a shell's session ended for the person at the terminal.
+func shellEnded(err error) error {
+	var missing *ssh.ExitMissingError
+	if errors.As(err, &missing) {
+		return errConnectionLost
+	}
+	var exit *ssh.ExitError
+	if errors.As(err, &exit) {
+		if exit.Signal() != "" {
+			return fmt.Errorf("the shell was ended by signal %s", exit.Signal())
+		}
+		return fmt.Errorf("the shell exited with status %d", exit.ExitStatus())
+	}
+	return err
 }

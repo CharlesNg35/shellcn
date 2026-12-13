@@ -522,6 +522,15 @@ export const primeVuePassthrough = {
     emptyMessage: "px-3 py-2 text-sm text-muted-color",
   },
 
+  listbox: {
+    root: "flex min-h-0 flex-col rounded-md border border-surface-200 bg-surface-0 text-sm outline-none dark:border-surface-800 dark:bg-surface-950",
+    listContainer: "min-h-0 overflow-auto p-1",
+    list: "flex flex-col gap-0.5 outline-none",
+    option:
+      "cursor-pointer rounded-md px-2.5 py-1.5 text-surface-700 transition-colors data-[p-focused=true]:bg-surface-100 data-[p-selected=true]:bg-primary-50 data-[p-selected=true]:text-primary-800 dark:text-surface-200 dark:data-[p-focused=true]:bg-surface-800 dark:data-[p-selected=true]:bg-primary-500/15 dark:data-[p-selected=true]:text-primary-200",
+    emptyMessage: "px-3 py-6 text-center text-sm text-surface-400",
+  },
+
   checkbox,
   radiobutton: radioButton,
   multiselect: {
@@ -664,8 +673,14 @@ export const primeVuePassthrough = {
         props?.layout === "vertical" ? "flex-col" : "flex-row",
       ),
     gutter:
-      "shrink-0 bg-surface-200 transition-colors hover:bg-primary-300 dark:bg-surface-800 dark:hover:bg-primary-700",
-    gutterHandle: "rounded-full bg-surface-400 dark:bg-surface-600",
+      "flex shrink-0 items-center justify-center bg-surface-200 transition-colors hover:bg-primary-300 dark:bg-surface-800 dark:hover:bg-primary-700",
+    // PrimeVue sizes the handle (not the gutter) to gutterSize along the split
+    // axis; a fixed cross length keeps it a short grip in both orientations.
+    gutterHandle: ({ props }: { props?: { layout?: string } }) =>
+      cn(
+        "rounded-full bg-surface-400 dark:bg-surface-600",
+        props?.layout === "vertical" ? "w-6" : "h-6",
+      ),
   },
 
   splitterpanel: {
