@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, useTemplateRef } from "vue";
 import { useLocalStorage } from "@vueuse/core";
 import Button from "primevue/button";
 import VirtualScroller from "primevue/virtualscroller";
 import AppIcon from "@/components/AppIcon.vue";
 import FileTransferRow from "./FileTransferRow.vue";
 import { useTransferStore } from "./useTransferStore";
+import { useToastClearance } from "@/composables/useToastClearance";
 import { isActive, TransferState, type Transfer } from "./types";
 
 const ROW_HEIGHT = 44;
@@ -13,6 +14,7 @@ const ROW_HEIGHT = 44;
 const props = defineProps<{ connectionId: string }>();
 const store = useTransferStore();
 const expanded = useLocalStorage("shellcn.files.transfersOpen", true);
+useToastClearance(useTemplateRef<HTMLElement>("tray"));
 
 // Newest first, so what was just started is on top.
 const items = computed(() => store.forConnection(props.connectionId).reverse());
@@ -70,6 +72,7 @@ const overall = computed(() => {
 <template>
   <section
     v-if="items.length"
+    ref="tray"
     class="shrink-0 border-t border-surface-200 bg-surface-0 dark:border-surface-800 dark:bg-surface-900"
     aria-label="Transfers"
   >
