@@ -1,3 +1,4 @@
+import { liveShot } from "../screens";
 import { expect, test } from "../smoke";
 
 test("the activity table fits its column at narrow widths without sideways scrolling", async ({
@@ -12,5 +13,6 @@ test("the activity table fits its column at narrow widths without sideways scrol
       (el) => el.scrollWidth - el.clientWidth,
     );
     expect(overflow, `${width}px`).toBeLessThanOrEqual(1);
+    if (width === 700) await liveShot(page, "activity-700");
   }
 });
