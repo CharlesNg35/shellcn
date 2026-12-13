@@ -5,6 +5,7 @@ import { authApi, type AuthUser, type SessionDTO } from "../api/auth";
 import { Role } from "../constants/roles";
 import "./graphPositions";
 import { resetSession } from "./session";
+import { clearStoredScope } from "./scope";
 
 export type { AuthUser };
 
@@ -105,6 +106,9 @@ export const useAuthStore = defineStore("auth", () => {
       await authApi.logout();
     } finally {
       clear();
+      // Saved scopes outlive the store, so they're cleared even when no scope
+      // store was created in this page load.
+      clearStoredScope();
       resetSession();
     }
   }

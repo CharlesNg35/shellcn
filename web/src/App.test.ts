@@ -6,6 +6,7 @@ import { installFetch } from "./test/fetchMock";
 import { useAuthStore } from "./stores/auth";
 import { ApiError, reportApiError } from "./api/client";
 import App from "./App.vue";
+import { SCOPE_STORAGE_PREFIX } from "./stores/scope";
 
 const addToast = vi.hoisted(() => vi.fn());
 
@@ -229,5 +230,24 @@ describe("App shell", () => {
     reportApiError(new ApiError(0, message));
     await flushPromises();
     expect(addToast).toHaveBeenCalledTimes(2);
+  });
+
+  it("forgets saved scope filters when the session expires", async () => {
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const auth = useAuthStore();
+    auth.user = { id: "u", username: "op", roles: ["viewer"] };
+    auth.ready = true;
+    localStorage.setItem(`${SCOPE_STORAGE_PREFIX}a`, '{"namespace":"prod"}');
+
+    const router = testRouter();
+    router.push("/");
+    await router.isReady();
+    mount(App, { global: { plugins: [pinia, router] } });
+    await flushPromises();
+
+    reportApiError(new ApiError(401, "session expired", true));
+    await flushPromises();
+    expect(localStorage.getItem(`${SCOPE_STORAGE_PREFIX}a`)).toBeNull();
   });
 });
