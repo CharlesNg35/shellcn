@@ -2,6 +2,21 @@ name: Live e2e
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "web/**"
+      - "internal/**"
+      - "plugins/**"
+      - "sdk/**"
+      - "cmd/**"
+      - "test/live/**"
+      - "go.mod"
+      - "go.sum"
+      - "Makefile"
+      - ".github/workflows/live-e2e.yml"
+      - ".github/actions/**"
+  push:
+    branches: [main]
     paths:
       - "web/**"
       - "internal/**"
@@ -23,10 +38,54 @@ permissions:
 
 concurrency:
   group: live-e2e-${{ github.head_ref || github.ref }}
-  cancel-in-progress: true
+  # Every merge to main gets its own full run; a newer PR push replaces the old one.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Picks the profiles a pull request can affect (test/live/select-profiles.sh);
+  # main, the nightly run and manual runs take every profile. It always succeeds,
+  # so a run whose live jobs are all skipped still concludes success.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.pick.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # A pull_request checkout is the merge commit; its first parent is the base.
+          fetch-depth: 2
+      - name: Check live spec layout
+        env:
+          # Warn-only until every spec sits in a profile folder; then drop this.
+          LIVE_SPEC_GUARD: warn
+        run: test/live/check-specs.sh
+      - id: pick
+        env:
+          EVENT: ${{ github.event_name }}
+          DRAFT: ${{ github.event.pull_request.draft }}
+        run: |
+          if [[ $EVENT == pull_request && $DRAFT == true ]]; then
+            matrix='[]'
+            echo "Draft pull request: no live run until it is marked ready for review." >> "$GITHUB_STEP_SUMMARY"
+          elif [[ $EVENT == pull_request ]]; then
+            git diff --name-only HEAD^1 HEAD > "$RUNNER_TEMP/changed.txt"
+            matrix=$(test/live/select-profiles.sh < "$RUNNER_TEMP/changed.txt")
+            {
+              echo "Profiles: $(test/live/select-profiles.sh --profiles < "$RUNNER_TEMP/changed.txt")"
+              echo
+              echo "$(wc -l < "$RUNNER_TEMP/changed.txt") changed files."
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            matrix=$(test/live/select-profiles.sh --all < /dev/null)
+            echo "Profiles: all ($EVENT)" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "$matrix"
+
   build:
+    needs: changes
+    if: needs.changes.outputs.matrix != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -52,7 +111,8 @@ jobs:
           retention-days: 3
 
   live:
-    needs: build
+    needs: [changes, build]
+    if: needs.changes.outputs.matrix != '[]'
     name: live (${{ matrix.profile }} ${{ matrix.shard }}/${{ matrix.shards }})
     # Playwright has no browser builds for the ubuntu-latest (26.04) image yet.
     runs-on: ubuntu-24.04
@@ -60,24 +120,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { profile: shell, shard: 1, shards: 2 }
-          - { profile: shell, shard: 2, shards: 2 }
-          - { profile: sql, shard: 1, shards: 2 }
-          - { profile: sql, shard: 2, shards: 2 }
-          - { profile: nosql, shard: 1, shards: 2 }
-          - { profile: nosql, shard: 2, shards: 2 }
-          - { profile: files, shard: 1, shards: 3 }
-          - { profile: files, shard: 2, shards: 3 }
-          - { profile: files, shard: 3, shards: 3 }
-          - { profile: containers, shard: 1, shards: 3 }
-          - { profile: containers, shard: 2, shards: 3 }
-          - { profile: containers, shard: 3, shards: 3 }
-          - { profile: desktop, shard: 1, shards: 2 }
-          - { profile: desktop, shard: 2, shards: 2 }
-          - { profile: k8s, shard: 1, shards: 1 }
-          - { profile: directory, shard: 1, shards: 1 }
-          - { profile: proxmox, shard: 1, shards: 1 }
+        include: ${{ fromJSON(needs.changes.outputs.matrix) }}
     env:
       LIVE_WAIT_TIMEOUT: "900"
       LIVE_KEEP: "1"
