@@ -154,7 +154,7 @@ func Connect(ctx context.Context, cfg plugin.ConnectConfig, opts Options) (plugi
 		}
 		if err := conn.Login(opts.Username, opts.Password); err != nil {
 			_ = conn.Quit()
-			return nil, fmt.Errorf("%w: ftp login failed: %v", plugin.ErrUnauthorized, err)
+			return nil, plugin.LoginError("ftp login failed", err)
 		}
 		return conn, nil
 	}

@@ -70,7 +70,7 @@ func (p *Plugin) Connect(ctx context.Context, cfg plugin.ConnectConfig) (plugin.
 	}}).DialConn(ctx, conn, addr)
 	if err != nil {
 		_ = conn.Close()
-		return nil, fmt.Errorf("%w: smb login failed: %v", plugin.ErrUnauthorized, err)
+		return nil, plugin.LoginError("smb login failed", err)
 	}
 	share, err := session.Mount(opts.Share)
 	if err != nil {

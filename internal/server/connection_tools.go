@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -45,6 +47,9 @@ type connectionTestResult struct {
 	LatencyMs int64         `json:"latencyMs,omitempty"`
 	Cause     connerr.Cause `json:"cause,omitempty"`
 	Message   string        `json:"message,omitempty"`
+	// Trust is set when the target is reachable but its identity is not
+	// pinned yet; the user trusts it from the connect screen.
+	Trust *plugin.TrustChallenge `json:"trust,omitempty"`
 }
 
 // handleTestConnection opens a throwaway session for an unsaved (or edited)
@@ -83,7 +88,7 @@ func (s *Server) handleTestConnection(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, key := range connTestTargetKeys {
 		if v, ok := draft.Config[key]; ok && v != nil && fmt.Sprint(v) != "" {
-			params[key] = fmt.Sprint(v)
+			params[key] = redactURL(fmt.Sprint(v))
 		}
 	}
 	cfg, plg, err := s.deps.Connector.Build(ctx, user, draft)
@@ -148,9 +153,15 @@ func (s *Server) runConnectionTest(ctx context.Context, protocol string, buildEr
 	}
 	if err != nil {
 		s.deps.Logger.Info("connection test failed", "protocol", protocol, "err", err)
-		return connectionTestResult{
+		res := connectionTestResult{
 			OK: false, Cause: connerr.Classify(err), Message: connerr.Clean(cleanAgentError(err).Error()),
-		}, err
+		}
+		var untrusted *plugin.UntrustedError
+		if errors.As(err, &untrusted) {
+			challenge := untrusted.Challenge
+			res.Trust = &challenge
+		}
+		return res, err
 	}
 	return connectionTestResult{OK: true, LatencyMs: time.Since(started).Milliseconds()}, nil
 }
@@ -215,4 +226,17 @@ func (s *Server) handleSetConnectionFavorite(w http.ResponseWriter, r *http.Requ
 	}
 	s.auditConnEvent(ctx, user, conn.ID, connFavoriteEvent, plugin.RiskSafe, models.AuditAllowed, nil)
 	writeJSON(w, http.StatusOK, favoriteRequest{Favorite: req.Favorite})
+}
+
+// redactURL hides the password of a URL-shaped config value
+// ("https://user:secret@host/") before it is written to the audit log.
+func redactURL(v string) string {
+	if !strings.Contains(v, "://") {
+		return v
+	}
+	u, err := url.Parse(v)
+	if err != nil {
+		return "[unparseable url]"
+	}
+	return u.Redacted()
 }

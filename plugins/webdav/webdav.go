@@ -66,7 +66,7 @@ func (p *Plugin) Connect(_ context.Context, cfg plugin.ConnectConfig) (plugin.Se
 		},
 	})
 	if err := client.Connect(); err != nil {
-		return nil, fmt.Errorf("%w: webdav connect failed: %v", plugin.ErrUnauthorized, err)
+		return nil, plugin.LoginError("webdav connect failed", err)
 	}
 	return &Session{fs: &Client{client: client, root: opts.RootPath}}, nil
 }

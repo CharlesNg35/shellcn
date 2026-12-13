@@ -96,7 +96,7 @@ func dialSSH(ctx context.Context, dialer plugin.NetTransport, addr string, cfg *
 		if errors.As(err, &mismatch) {
 			return nil, mismatch
 		}
-		return nil, fmt.Errorf("%w: ssh handshake failed: %w", plugin.ErrUnauthorized, err)
+		return nil, plugin.LoginError("ssh handshake failed", err)
 	}
 	return ssh.NewClient(cc, chans, reqs), nil
 }

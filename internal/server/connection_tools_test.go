@@ -41,6 +41,9 @@ func (dialPlugin) Connect(ctx context.Context, cfg plugin.ConnectConfig) (plugin
 	if cfg.Config["password"] != "s3cret" {
 		return nil, fmt.Errorf("%w: FATAL: password authentication failed for user \"app\" (SQLSTATE 28P01)", plugin.ErrUnavailable)
 	}
+	if cfg.Config["host"] == "untrusted" {
+		return nil, &plugin.UntrustedError{Challenge: plugin.TrustChallenge{Field: "cert", Kind: "certificate", Value: "AB:CD"}}
+	}
 	var d net.Dialer
 	conn, err := d.DialContext(ctx, "tcp", fmt.Sprint(cfg.Config["host"]))
 	if err != nil {
@@ -57,6 +60,10 @@ type testResult struct {
 	LatencyMs int64  `json:"latencyMs"`
 	Cause     string `json:"cause"`
 	Message   string `json:"message"`
+	Trust     *struct {
+		Field string `json:"field"`
+		Value string `json:"value"`
+	} `json:"trust"`
 }
 
 func decodeTest(t *testing.T, resp apiResp) testResult {
@@ -228,6 +235,11 @@ type summary struct {
 	Name        string `json:"name"`
 	Environment string `json:"environment"`
 	Favorite    bool   `json:"favorite"`
+	Access      string `json:"access"`
+	CanManage   bool   `json:"canManage"`
+	OwnerName   string `json:"ownerName"`
+	SharedWith  bool   `json:"sharedWithMe"`
+	SharedBy    bool   `json:"sharedByMe"`
 }
 
 func listConnections(t *testing.T, h *harness, user string) map[string]summary {
@@ -418,7 +430,38 @@ func TestListConnectionsReturnsThousandsWithBoundedQueries(t *testing.T) {
 	if elapsed > 3*time.Second {
 		t.Fatalf("listing %d connections took %s", len(list), elapsed)
 	}
-	if !strings.HasPrefix(list["theirs-bulk-0000"].Name, "theirs-") {
-		t.Fatal("shared connection missing from the list")
+	theirs := list["theirs-bulk-0000"]
+	if !strings.HasPrefix(theirs.Name, "theirs-") || !theirs.SharedWith || theirs.SharedBy ||
+		theirs.CanManage || theirs.Access != string(models.AccessView) || theirs.OwnerName == "" {
+		t.Fatalf("shared-with-me entry = %+v", theirs)
+	}
+	if mine := list["bulk-0010"]; !mine.SharedBy || mine.SharedWith || !mine.CanManage {
+		t.Fatalf("shared-by-me entry = %+v", mine)
+	}
+	if mine := list["bulk-0011"]; mine.SharedBy || mine.SharedWith {
+		t.Fatalf("unshared entry = %+v", mine)
+	}
+}
+
+func TestConnectionTestReportsAnUntrustedIdentityWithItsChallenge(t *testing.T) {
+	h := newHarness(t, withDialPlugin)
+	res := decodeTest(t, h.do(t, http.MethodPost, "/api/connections/test", "op",
+		strings.NewReader(`{"protocol":"dialer","transport":"direct","config":{"host":"untrusted","password":"s3cret"}}`)))
+	if res.OK || res.Cause != "untrusted" || res.Trust == nil || res.Trust.Value != "AB:CD" || res.Trust.Field != "cert" {
+		t.Fatalf("result = %+v", res)
+	}
+}
+
+func TestConnectionTestRedactsURLCredentialsInTheAudit(t *testing.T) {
+	h := newHarness(t, withDialPlugin)
+	decodeTest(t, h.do(t, http.MethodPost, "/api/connections/test", "op",
+		strings.NewReader(`{"protocol":"dialer","transport":"direct","config":{"host":"http://leakuser:LeakPass99@127.0.0.1:1/dav/","password":"s3cret"}}`)))
+	rows, err := h.store.Audit.List(context.Background(), store.AuditFilter{Event: "connection.test"})
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("audit rows = %d (%v)", len(rows), err)
+	}
+	host := rows[0].Params["host"]
+	if strings.Contains(host, "LeakPass99") || !strings.Contains(host, "127.0.0.1:1") {
+		t.Fatalf("audit host = %q", host)
 	}
 }
