@@ -284,6 +284,68 @@ func TestConnectionUpdateAuthz(t *testing.T) {
 	}
 }
 
+func TestAdminOnlySettingsNeedAnAdministratorAndAreAudited(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+
+	resp := h.do(t, http.MethodPost, "/api/connections", "op",
+		strings.NewReader(`{"name":"op-roots","protocol":"tester","config":{"host":"h","roots":"/srv"}}`))
+	if resp.Status != http.StatusForbidden || !strings.Contains(string(resp.Body), "Only an administrator can set or change Host roots") {
+		t.Fatalf("operator create with an admin-only setting: want 403 naming it, got %d (%s)", resp.Status, resp.Body)
+	}
+	id := createConnID(t, h.do(t, http.MethodPost, "/api/connections", "op",
+		strings.NewReader(`{"name":"op-plain","protocol":"tester","config":{"host":"h"}}`)))
+	resp = h.do(t, http.MethodPut, "/api/connections/"+id, "op",
+		strings.NewReader(`{"name":"op-plain","config":{"host":"h","roots":"/srv"}}`))
+	if resp.Status != http.StatusForbidden {
+		t.Fatalf("operator update of an admin-only setting: want 403, got %d (%s)", resp.Status, resp.Body)
+	}
+	resp = h.do(t, http.MethodPost, "/api/connections/test", "op",
+		strings.NewReader(`{"protocol":"tester","config":{"host":"h","roots":"/srv"}}`))
+	if resp.Status != http.StatusForbidden {
+		t.Fatalf("operator test with an admin-only setting: want 403, got %d (%s)", resp.Status, resp.Body)
+	}
+
+	resp = h.do(t, http.MethodPost, "/api/connections", "admin",
+		strings.NewReader(`{"name":"admin-roots","protocol":"tester","config":{"host":"h","roots":"/srv"}}`))
+	if resp.Status != http.StatusCreated {
+		t.Fatalf("admin create: want 201, got %d (%s)", resp.Status, resp.Body)
+	}
+	adminConn := createConnID(t, resp)
+	resp = h.do(t, http.MethodPut, "/api/connections/"+adminConn, "admin",
+		strings.NewReader(`{"name":"admin-roots","config":{"host":"h2","roots":"/srv\n/opt/stacks"}}`))
+	if resp.Status != http.StatusOK {
+		t.Fatalf("admin update: want 200, got %d (%s)", resp.Status, resp.Body)
+	}
+	resp = h.do(t, http.MethodPut, "/api/connections/"+adminConn, "admin",
+		strings.NewReader(`{"name":"admin-roots-2","config":{"host":"h3","roots":"/srv\n/opt/stacks"}}`))
+	if resp.Status != http.StatusOK {
+		t.Fatalf("admin update without a roots change: want 200, got %d (%s)", resp.Status, resp.Body)
+	}
+
+	created, _ := h.store.Audit.List(ctx, store.AuditFilter{Event: "connection.create"})
+	updated, _ := h.store.Audit.List(ctx, store.AuditFilter{Event: "connection.update"})
+	changes := map[string]string{}
+	for _, row := range append(created, updated...) {
+		if row.ConnectionID == adminConn && row.Result == models.AuditAllowed {
+			changes[row.Params["admin_only_changes"]] = row.Risk
+		}
+	}
+	want := map[string]string{
+		`roots: "" -> "/srv"`:                  "privileged",
+		`roots: "/srv" -> "/srv\n/opt/stacks"`: "privileged",
+		"":                                     "write",
+	}
+	if len(changes) != len(want) {
+		t.Fatalf("audited changes = %#v, want %#v", changes, want)
+	}
+	for k, risk := range want {
+		if changes[k] != risk {
+			t.Fatalf("audited changes = %#v, want %#v", changes, want)
+		}
+	}
+}
+
 func TestDisconnectConnectionSessionClosesOnlyCurrentUserSession(t *testing.T) {
 	h := newHarness(t)
 

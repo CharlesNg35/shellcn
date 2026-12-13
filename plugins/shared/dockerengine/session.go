@@ -38,6 +38,9 @@ type Session struct {
 	net plugin.NetTransport
 	// bridge fronts the agent tunnel as a local socket so the exec hijack works.
 	bridge *loopback.Bridge
+	// composeRoots are the host folders the Compose editor may open, set by an
+	// administrator on the connection.
+	composeRoots []string
 }
 
 // Client exposes the moby client so plugin-specific handlers (swarm services,
@@ -87,11 +90,12 @@ func Connect(ctx context.Context, cfg plugin.ConnectConfig, defaultSocket string
 		return nil, fmt.Errorf("%w: create docker client: %v", plugin.ErrUnavailable, err)
 	}
 	s := &Session{
-		cli:      cli,
-		endpoint: ep,
-		connID:   cfg.ConnectionID,
-		net:      cfg.Net,
-		bridge:   bridge,
+		cli:          cli,
+		endpoint:     ep,
+		connID:       cfg.ConnectionID,
+		composeRoots: ComposeRoots(cfg.String(ComposeRootsKey)),
+		net:          cfg.Net,
+		bridge:       bridge,
 		http: &http.Client{Transport: &http.Transport{
 			DialContext: dial,
 		}},

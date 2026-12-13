@@ -63,3 +63,22 @@ func TestValidatePinFields(t *testing.T) {
 		t.Errorf("nested pin findings = %v", got)
 	}
 }
+
+func TestValidateAdminOnlyFields(t *testing.T) {
+	cases := map[string]struct {
+		field Field
+		bad   bool
+	}{
+		"text":       {Field{Key: "roots", Type: FieldTextarea, AdminOnly: true}, false},
+		"secret":     {Field{Key: "roots", Type: FieldPassword, Secret: true, AdminOnly: true}, true},
+		"credential": {Field{Key: "roots", Type: FieldCredentialRef, AdminOnly: true}, true},
+		"toggle":     {Field{Key: "roots", Type: FieldToggle, AdminOnly: true}, true},
+	}
+	for name, tc := range cases {
+		var got []string
+		validateFieldRules("config", tc.field.Key, tc.field, func(format string, _ ...any) { got = append(got, format) })
+		if bad := len(got) == 1 && strings.Contains(got[0], "admin-only"); bad != tc.bad || (!tc.bad && len(got) != 0) {
+			t.Errorf("%s: findings = %v, want refused %v", name, got, tc.bad)
+		}
+	}
+}

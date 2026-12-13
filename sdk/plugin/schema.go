@@ -142,7 +142,13 @@ type Field struct {
 	// Pin marks a top-level, non-secret text field that stores a server
 	// identity the user accepts from a trust challenge (UntrustedError); a
 	// challenge may only write to such a field, through its validators.
-	Pin         bool                `json:"pin,omitempty"`
+	Pin bool `json:"pin,omitempty"`
+	// AdminOnly marks a top-level, non-secret text or textarea connection
+	// setting that widens
+	// what the connection can reach (e.g. host folders it may open). Only a
+	// platform administrator may set or change it, and the core audits each
+	// change with its old and new value.
+	AdminOnly   bool                `json:"adminOnly,omitempty"`
 	Credential  *CredentialSelector `json:"credential,omitempty"`
 	VisibleWhen *Condition          `json:"visibleWhen,omitempty"`
 	Validators  []Validator         `json:"validators,omitempty"`

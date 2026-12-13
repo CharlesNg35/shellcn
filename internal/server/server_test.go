@@ -83,6 +83,7 @@ func (testPlugin) Manifest() plugin.Manifest {
 		Config: plugin.Schema{Groups: []plugin.Group{{Name: "Basic", Fields: []plugin.Field{
 			{Key: "host", Label: "Host", Type: plugin.FieldText, Required: true, VisibleWhen: &directOnly},
 			{Key: "read_only", Label: "Read-only", Type: plugin.FieldToggle, Default: true},
+			{Key: "roots", Label: "Host roots", Type: plugin.FieldTextarea, AdminOnly: true},
 			{Key: "direct_secret", Label: "Direct secret", Type: plugin.FieldPassword, Secret: true, VisibleWhen: &directOnly},
 			{Key: "password", Label: "Password", Type: plugin.FieldPassword, Secret: true},
 			{

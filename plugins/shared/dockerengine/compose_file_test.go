@@ -2,6 +2,7 @@ package dockerengine
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,7 +16,7 @@ import (
 // composeScriptRun runs composeApplyScript under sh with a stub docker on
 // PATH that logs its argv and fails `config` or `up` when told to.
 type composeScriptRun struct {
-	dir, main, other, log string
+	root, dir, main, other, log, mountinfo string
 }
 
 func newComposeScriptRun(t *testing.T) composeScriptRun {
@@ -39,7 +40,12 @@ exit 0
 	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(stub), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	r := composeScriptRun{dir: dir, main: filepath.Join(dir, "compose.yaml"), other: filepath.Join(dir, "compose.override.yaml"), log: filepath.Join(dir, "docker.log")}
+	r := composeScriptRun{
+		root: filepath.Dir(dir), dir: dir, main: filepath.Join(dir, "compose.yaml"),
+		other: filepath.Join(dir, "compose.override.yaml"), log: filepath.Join(dir, "docker.log"),
+		mountinfo: filepath.Join(t.TempDir(), "mountinfo"),
+	}
+	r.mounts(t, "0:42 "+r.root+" ro", "0:42 "+dir+" rw")
 	if err := os.WriteFile(r.main, []byte("services:\n  web:\n    image: nginx:1\n"), 0o640); err != nil {
 		t.Fatal(err)
 	}
@@ -51,8 +57,8 @@ func (r composeScriptRun) run(t *testing.T, edited, original string, dry, force 
 	candidate, orig := filepath.Join(r.dir, "candidate.yaml"), filepath.Join(r.dir, "original.yaml")
 	_ = os.WriteFile(candidate, []byte(edited), 0o600)
 	_ = os.WriteFile(orig, []byte(original), 0o600)
-	script := strings.NewReplacer(composeCandidate, candidate, composeOriginal, orig, composeHostRoot, "").Replace(composeApplyScript)
-	cmd := exec.Command("sh", "-c", script, "sh", "shop", r.dir, r.main, flag(dry), flag(force), r.other)
+	script := strings.NewReplacer(composeCandidate, candidate, composeOriginal, orig, composeMountInfo, r.mountinfo).Replace(composeApplyScript)
+	cmd := exec.Command("sh", "-c", script, "sh", "shop", r.root, r.dir, r.main, flag(dry), flag(force), r.other)
 	cmd.Env = append([]string{"PATH=" + filepath.Join(r.dir, "bin") + ":/usr/bin:/bin", "STUB_LOG=" + r.log}, env...)
 	out, err := cmd.CombinedOutput()
 	var exit *exec.ExitError
@@ -65,9 +71,35 @@ func (r composeScriptRun) run(t *testing.T, edited, original string, dry, force 
 	return 0, string(out)
 }
 
-// onTestHost runs a helper script against this machine's root, where the
-// helper sees the Docker host's root under composeHostRoot.
-func onTestHost(script string) string { return strings.ReplaceAll(script, composeHostRoot, "") }
+// mounts writes the helper's mount table as the kernel would list it: the
+// root's mount ("dev host-path options") at composeRootMount, then the
+// project directory's at r.dir.
+func (r composeScriptRun) mounts(t *testing.T, root, project string) {
+	t.Helper()
+	line := func(id int, spec, at string) string {
+		f := strings.Fields(spec)
+		return fmt.Sprintf("%d 1 %s %s %s %s,relatime - ext4 /dev/sda1 rw\n", id, f[0], f[1], at, f[2])
+	}
+	info := "1 0 0:1 / / rw - overlay overlay rw\n" + line(2, root, composeRootMount) + line(3, project, r.dir)
+	if err := os.WriteFile(r.mountinfo, []byte(info), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// read runs the read script for file and returns its exit code and output.
+func (r composeScriptRun) read(t *testing.T, file string) (int, string) {
+	t.Helper()
+	script := strings.ReplaceAll(composeReadScript, composeMountInfo, r.mountinfo)
+	out, err := exec.Command("sh", "-c", script, "sh", r.root, r.dir, file).CombinedOutput()
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		return exit.ExitCode(), string(out)
+	}
+	if err != nil {
+		t.Fatalf("run script: %v", err)
+	}
+	return 0, string(out)
+}
 
 func (r composeScriptRun) calls() string {
 	b, _ := os.ReadFile(r.log)
@@ -169,6 +201,7 @@ func TestComposeProjectWithoutAFileOnTheHostIsNotEditable(t *testing.T) {
 	c := summaryContainer("web", "web", "running", "img", nil, nil)
 	c["Labels"] = map[string]string{ComposeProjectLabel: "bare"}
 	_, s := newCountingDaemon(t, map[string]any{"/containers/json": []map[string]any{c}})
+	s.composeRoots = []string{"/srv"}
 	if _, err := s.composeProjectFor(t.Context(), "bare"); !errors.Is(err, plugin.ErrNotSupported) {
 		t.Fatalf("err = %v, want not supported for a project with no compose file label", err)
 	}
@@ -223,6 +256,9 @@ func TestComposeEditorStaysInsideTheProjectDirectory(t *testing.T) {
 		{"/srv/shop/", []string{"/srv/shop/compose.yaml"}, false},
 		{"/srv/shop", []string{"/srv/shop/.env"}, false},
 		{"/srv/shop", []string{"/srv/shop/compose.yaml", "/srv/shop/secrets.txt"}, false},
+		{"/srv/my shop", []string{"/srv/my shop/compose.yaml"}, false},
+		{"/tmp/shop", []string{"/tmp/shop/compose.yaml"}, false},
+		{"/shellcn-root/shop", []string{"/shellcn-root/shop/compose.yaml"}, false},
 	} {
 		if err := composePathsConfined(composeProject{workdir: tc.wd, files: tc.files}); (err == nil) != tc.ok {
 			t.Errorf("confined(%q, %q) = %v, want ok %v", tc.wd, tc.files, err, tc.ok)
@@ -250,6 +286,7 @@ func TestComposeEditorRefusesProjectsInHostSystemDirectories(t *testing.T) {
 		c := summaryContainer("x", "x", "running", "img", nil, nil)
 		c["Labels"] = map[string]string{ComposeProjectLabel: "zz", ComposeWorkingDirLabel: tc.wd, ComposeConfigFilesLabel: tc.file}
 		_, s := newCountingDaemon(t, map[string]any{"/containers/json": []map[string]any{c}})
+		s.composeRoots = []string{"/etc", "/root", "/var", "/home", "/proc", "/lib64", "/run", "/usr"}
 		_, err := s.composeProjectFor(t.Context(), "zz")
 		if err == nil {
 			t.Errorf("labels working_dir=%s config_files=%s: editable, want refused", tc.wd, tc.file)
@@ -257,18 +294,106 @@ func TestComposeEditorRefusesProjectsInHostSystemDirectories(t *testing.T) {
 	}
 }
 
-func TestComposeEditorRefusesAProjectDirectoryThatSymlinksIntoTheSystem(t *testing.T) {
-	r := newComposeScriptRun(t)
-	link := filepath.Join(r.dir, "etc-link")
-	if err := os.Symlink("/etc", link); err != nil {
-		t.Fatal(err)
+func TestComposeEditorIsOffUntilAnAdministratorSetsRoots(t *testing.T) {
+	c := summaryContainer("web", "web", "running", "img", nil, nil)
+	c["Labels"] = map[string]string{ComposeProjectLabel: "shop", ComposeWorkingDirLabel: "/srv/shop", ComposeConfigFilesLabel: "/srv/shop/compose.yaml"}
+	_, s := newCountingDaemon(t, map[string]any{"/containers/json": []map[string]any{c}})
+	_, err := s.composeProjectFor(t.Context(), "shop")
+	if !errors.Is(err, plugin.ErrNotSupported) || !strings.Contains(plugin.UserMessage(err), "Compose project roots") || !strings.Contains(plugin.UserMessage(err), "administrator") {
+		t.Fatalf("err = %v (%q), want it to say an administrator sets Compose project roots", err, plugin.UserMessage(err))
 	}
-	out, err := exec.Command("sh", "-c", onTestHost(composeReadScript), "sh", link, filepath.Join(link, "passwd")).CombinedOutput()
-	var exit *exec.ExitError
-	if !errors.As(err, &exit) || exit.ExitCode() != composeExitSystem || strings.Contains(string(out), "root:") {
-		t.Fatalf("read exit %v, output %q: want it refused as a system directory", err, out)
+}
+
+func TestComposeEditorOpensOnlyProjectsInsideAConfiguredRoot(t *testing.T) {
+	for _, tc := range []struct {
+		wd, root string
+	}{
+		{"/srv/stacks/shop", "/srv/stacks"},
+		{"/srv/stacks", "/srv/stacks"},
+		{"/srv/stacks/team/a/shop", "/srv/stacks/team"},
+		{"/srv/stacksfake/shop", ""},
+		{"/srv/other/shop", ""},
+		{"/opt/shop", ""},
+	} {
+		c := summaryContainer("x", "x", "running", "img", nil, nil)
+		c["Labels"] = map[string]string{ComposeProjectLabel: "zz", ComposeWorkingDirLabel: tc.wd, ComposeConfigFilesLabel: tc.wd + "/compose.yaml"}
+		_, s := newCountingDaemon(t, map[string]any{"/containers/json": []map[string]any{c}})
+		s.composeRoots = []string{"/srv/stacks", "/srv/stacks/team"}
+		p, err := s.composeProjectFor(t.Context(), "zz")
+		if tc.root == "" {
+			if !errors.Is(err, plugin.ErrForbidden) || !strings.Contains(plugin.UserMessage(err), "outside this connection's Compose project roots") {
+				t.Errorf("%s: err = %v, want refused as outside the roots", tc.wd, err)
+			}
+			continue
+		}
+		if err != nil || p.root != tc.root {
+			t.Errorf("%s: root %q, err %v; want root %s", tc.wd, p.root, err, tc.root)
+		}
 	}
-	if err := composeApplyError(composeExitSystem, "", "/srv/x/compose.yaml"); !errors.Is(err, plugin.ErrForbidden) {
+}
+
+func TestComposeRootsMustBePlainHostFolders(t *testing.T) {
+	for _, raw := range []string{"srv/stacks", "/", "/srv/stacks/", "/srv/a/../b", "/etc", "/var/lib/docker/volumes", "/home/ana/.config", "/srv/my stacks", "/tmp", "/shellcn-root"} {
+		fields, err := CheckComposeRoots(t.Context(), map[string]any{ComposeRootsKey: "/srv/ok\n" + raw})
+		if err != nil || len(fields) != 1 || fields[0].Field != ComposeRootsKey || !strings.Contains(fields[0].Message, raw) || strings.Contains(fields[0].Message, "/srv/ok") {
+			t.Errorf("%q: fields %+v, err %v; want only it refused", raw, fields, err)
+		}
+	}
+	if fields, err := CheckComposeRoots(t.Context(), map[string]any{ComposeRootsKey: " /srv/stacks \n\n/opt/compose\n"}); err != nil || len(fields) != 0 {
+		t.Fatalf("plain roots refused: %+v %v", fields, err)
+	}
+	if got := ComposeRoots(" /srv/stacks \n\n/opt/compose\n"); strings.Join(got, ",") != "/srv/stacks,/opt/compose" {
+		t.Fatalf("roots = %q", got)
+	}
+	f := ComposeRootsField()
+	if !f.AdminOnly || f.Secret || f.Type != plugin.FieldTextarea {
+		t.Fatalf("field = %+v, want an admin-only, non-secret textarea", f)
+	}
+}
+
+func TestComposeHelperMountsOnlyTheRootAndTheProject(t *testing.T) {
+	p := composeProject{root: "/srv/stacks", workdir: "/srv/stacks/shop"}
+	read := (helperRun{}).mounts(p)
+	if len(read) != 2 ||
+		read[0].Source != "/srv/stacks" || read[0].Target != composeRootMount || !read[0].ReadOnly ||
+		read[1].Source != "/srv/stacks/shop" || read[1].Target != "/srv/stacks/shop" || !read[1].ReadOnly {
+		t.Fatalf("read mounts = %+v, want the root and the project, both read-only", read)
+	}
+	write := (helperRun{writable: true}).mounts(p)
+	if !write[0].ReadOnly || write[1].ReadOnly {
+		t.Fatalf("write mounts = %+v, want the root read-only and the project read-write", write)
+	}
+}
+
+func TestComposeHelperChecksTheMountsBeforeOpeningAnything(t *testing.T) {
+	for name, tc := range map[string]struct {
+		root, project string
+		ok            bool
+	}{
+		"the project folder under the root":                  {"0:42 {root} ro", "0:42 {dir} rw", true},
+		"a root on its own filesystem":                       {"0:7 / ro", "0:7 /{rel} rw", true},
+		"a root on a filesystem mounted above it":            {"0:7 /stacks-base ro", "0:7 /stacks-base/{rel} rw", false},
+		"a host path seen through a parent mount":            {"0:7 /var/lib/x{root} ro", "0:7 /var/lib/x{dir} rw", true},
+		"a project folder that is a symlink out of the root": {"0:42 {root} ro", "0:42 /etc rw", false},
+		"a project folder linked to another project":         {"0:42 {root} ro", "0:42 {root}/other rw", false},
+		"a project folder on another filesystem":             {"0:42 {root} ro", "0:43 {dir} rw", false},
+		"a root that is a symlink to /etc":                   {"0:42 /etc ro", "0:42 /etc/{rel} rw", false},
+		"a root mounted read-write":                          {"0:42 {root} rw", "0:42 {dir} rw", false},
+	} {
+		r := newComposeScriptRun(t)
+		fill := strings.NewReplacer("{root}", r.root, "{dir}", r.dir, "{rel}", filepath.Base(r.dir)).Replace
+		r.mounts(t, fill(tc.root), fill(tc.project))
+		code, out := r.read(t, r.main)
+		if tc.ok != (code == 0) || (!tc.ok && (code != composeExitMount || out != "")) {
+			t.Errorf("%s: read exit %d (%q), want ok %v", name, code, out, tc.ok)
+		}
+		if !tc.ok {
+			if code, _ := r.run(t, "services: {}\n", loadedCompose, false, true); code != composeExitMount || r.calls() != "" || r.mainFile(t) != loadedCompose {
+				t.Errorf("%s: apply exit %d, calls %q: want refused before any docker call or write", name, code, r.calls())
+			}
+		}
+	}
+	if err := composeApplyError(composeExitMount, "", "/srv/x/compose.yaml"); !errors.Is(err, plugin.ErrForbidden) {
 		t.Fatalf("err = %v, want forbidden", err)
 	}
 }
@@ -279,60 +404,160 @@ func TestComposeReadScriptRefusesAFileThatIsNotYAML(t *testing.T) {
 	if err := os.WriteFile(env, []byte("TOKEN=secret\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	out, err := exec.Command("sh", "-c", onTestHost(composeReadScript), "sh", r.dir, env).CombinedOutput()
-	var exit *exec.ExitError
-	if !errors.As(err, &exit) || exit.ExitCode() != composeExitOutside || strings.Contains(string(out), "secret") {
-		t.Fatalf("read exit %v, output %q: want a non-YAML file refused", err, out)
+	if code, out := r.read(t, env); code != composeExitOutside || strings.Contains(out, "secret") {
+		t.Fatalf("read exit %d, output %q: want a non-YAML file refused", code, out)
 	}
 }
 
-func TestComposeHelperMountsTheProjectReadOnlyUnlessItWrites(t *testing.T) {
-	if m := (helperRun{}).projectMount("/srv/shop"); !m.ReadOnly || m.Source != "/srv/shop" || m.Target != "/srv/shop" {
-		t.Fatalf("read mount = %+v, want the project directory read-only", m)
+func TestComposeEditorRefusesAComposeFileThatLinksOutOfTheProject(t *testing.T) {
+	for name, target := range map[string]func(r composeScriptRun) string{
+		"a symlink outside the root":           func(composeScriptRun) string { return filepath.Join(t.TempDir(), "secret.yml") },
+		"a symlink to another project":         func(r composeScriptRun) string { return filepath.Join(r.root, "other", "compose.yml") },
+		"a relative symlink climbing out":      func(composeScriptRun) string { return "../other/compose.yml" },
+		"a symlink into a system tree":         func(composeScriptRun) string { return "/etc/hostname" },
+		"a symlink to a non-YAML project file": func(r composeScriptRun) string { return filepath.Join(r.dir, "secrets.txt") },
+	} {
+		r := newComposeScriptRun(t)
+		dest := target(r)
+		abs := dest
+		if !filepath.IsAbs(abs) {
+			abs = filepath.Join(r.dir, abs)
+		}
+		if !strings.HasPrefix(abs, "/etc/") {
+			_ = os.MkdirAll(filepath.Dir(abs), 0o755)
+			if err := os.WriteFile(abs, []byte("SECRET\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		before, _ := os.ReadFile(abs)
+		_ = os.Remove(r.main)
+		if err := os.Symlink(dest, r.main); err != nil {
+			t.Fatal(err)
+		}
+		if code, out := r.read(t, r.main); code != composeExitOutside || strings.Contains(out, "SECRET") || out != "" {
+			t.Errorf("%s: read exit %d, output %q: want refused without content", name, code, out)
+		}
+		if code, _ := r.run(t, "services: {}\n", string(before), false, true); code != composeExitOutside || r.calls() != "" {
+			t.Errorf("%s: apply exit %d, calls %q: want refused before any check or write", name, code, r.calls())
+		}
+		if after, _ := os.ReadFile(abs); string(after) != string(before) {
+			t.Errorf("%s: the link's target was written: %q", name, after)
+		}
 	}
-	if m := (helperRun{writable: true}).projectMount("/srv/shop"); m.ReadOnly {
-		t.Fatalf("write mount = %+v, want read-write", m)
-	}
-}
-
-func TestComposeEditorRefusesAComposeFileThatSymlinksOutOfTheProject(t *testing.T) {
-	r := newComposeScriptRun(t)
-	outside := filepath.Join(t.TempDir(), "secret")
-	if err := os.WriteFile(outside, []byte("root:x:0:0\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Remove(r.main); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(outside, r.main); err != nil {
-		t.Fatal(err)
-	}
-
-	read := exec.Command("sh", "-c", onTestHost(composeReadScript), "sh", r.dir, r.main)
-	out, err := read.CombinedOutput()
-	var exit *exec.ExitError
-	if !errors.As(err, &exit) || exit.ExitCode() != composeExitOutside || strings.Contains(string(out), "root:x") {
-		t.Fatalf("read exit %v, output %q: want it refused without the outside file's content", err, out)
-	}
-
-	code, _ := r.run(t, "services: {}\n", "root:x:0:0\n", false, true)
-	if code != composeExitOutside || r.calls() != "" {
-		t.Fatalf("apply exit %d, docker calls %q: want it refused before any check or write", code, r.calls())
-	}
-	if b, _ := os.ReadFile(outside); string(b) != "root:x:0:0\n" {
-		t.Fatalf("the outside file was written: %q", b)
-	}
-	if err := composeApplyError(code, "", r.main); !errors.Is(err, plugin.ErrNotSupported) {
+	if err := composeApplyError(composeExitOutside, "", "/srv/x/compose.yaml"); !errors.Is(err, plugin.ErrNotSupported) {
 		t.Fatalf("err = %v, want not supported", err)
+	}
+}
+
+func TestComposeEditorRefusesAHardLinkedComposeFile(t *testing.T) {
+	r := newComposeScriptRun(t)
+	outside := filepath.Join(t.TempDir(), "secret.yml")
+	if err := os.WriteFile(outside, []byte("SECRET\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Remove(r.main)
+	if err := os.Link(outside, r.main); err != nil {
+		t.Skip("hard links across these folders are not possible here")
+	}
+	if code, out := r.read(t, r.main); code != composeExitOutside || strings.Contains(out, "SECRET") {
+		t.Fatalf("read exit %d, output %q: want a hard-linked file refused", code, out)
+	}
+}
+
+func TestComposeEditorReadsAFileThroughALinkInsideTheProject(t *testing.T) {
+	r := newComposeScriptRun(t)
+	sub := filepath.Join(r.dir, "deploy")
+	if err := os.Mkdir(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(r.main, filepath.Join(sub, "compose.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("deploy/compose.yaml", r.main); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := r.read(t, r.main); code != 0 || out != loadedCompose {
+		t.Fatalf("read exit %d = %q, want the linked file inside the project", code, out)
 	}
 }
 
 func TestComposeReadScriptReadsAFileInsideTheProject(t *testing.T) {
 	r := newComposeScriptRun(t)
-	out, err := exec.Command("sh", "-c", onTestHost(composeReadScript), "sh", r.dir, r.main).Output()
-	if err != nil || string(out) != loadedCompose {
-		t.Fatalf("read = %q, %v; want the file", out, err)
+	if code, out := r.read(t, r.main); code != 0 || out != loadedCompose {
+		t.Fatalf("read exit %d = %q; want the file", code, out)
 	}
+}
+
+// TestComposeEditorWinsNoSwapRace swaps a project subfolder between a real
+// folder and a symlink out of the project while the helper reads and writes
+// through it: a check of the path followed by a separate open would
+// sometimes follow the link, opening first and checking the open file never
+// does.
+func TestComposeEditorWinsNoSwapRace(t *testing.T) {
+	if testing.Short() {
+		t.Skip("swap race runs many shells")
+	}
+	r := newComposeScriptRun(t)
+	outside := t.TempDir()
+	secret := filepath.Join(outside, "compose.yaml")
+	if err := os.WriteFile(secret, []byte("SECRET: 1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	realDir, link, sub := filepath.Join(r.dir, "real"), filepath.Join(r.dir, "link"), filepath.Join(r.dir, "sub")
+	if err := os.Mkdir(realDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(realDir, "compose.yaml"), []byte(loadedCompose), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("real", sub); err != nil {
+		t.Fatal(err)
+	}
+	stop := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		tmp := filepath.Join(r.dir, "swap")
+		for i := 0; ; i++ {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			target := "real"
+			if i%2 == 1 {
+				target = outside
+			}
+			_ = os.Remove(tmp)
+			_ = os.Symlink(target, tmp)
+			_ = os.Rename(tmp, sub)
+		}
+	}()
+	file := filepath.Join(sub, "compose.yaml")
+	reads, leaks, ok := 1500, 0, 0
+	for range reads {
+		code, out := r.read(t, file)
+		if strings.Contains(out, "SECRET") {
+			leaks++
+		}
+		if code == 0 {
+			ok++
+		}
+	}
+	r.main = file
+	writes := 300
+	for range writes {
+		r.run(t, "services: {}\n", "", false, true)
+	}
+	close(stop)
+	<-done
+	if b, _ := os.ReadFile(secret); leaks != 0 || string(b) != "SECRET: 1\n" {
+		t.Fatalf("%d of %d reads leaked the outside file, outside file now %q", leaks, reads, b)
+	}
+	t.Logf("%d of %d reads went through the real folder, 0 leaked; %d writes left the outside file untouched", ok, reads, writes)
 }
 
 func TestComposeApplyReportsTheReplacedFilesHash(t *testing.T) {
@@ -385,30 +610,5 @@ func TestComposeEditorRefusesRemoteIncludeAndExtendsSources(t *testing.T) {
 	local := "include:\n  - ./db/compose.yaml\n  - path: ../shared/compose.yaml\nservices:\n  web:\n    image: nginx\n    extends:\n      file: base.yaml\n      service: web\n"
 	if err := refuseRemoteSources(local); err != nil {
 		t.Fatalf("local sources refused: %v", err)
-	}
-}
-
-func TestComposeEditorFollowsSymlinksOnTheHostNotInTheHelper(t *testing.T) {
-	r := newComposeScriptRun(t)
-	data := t.TempDir()
-	if err := os.WriteFile(filepath.Join(data, "compose.yaml"), []byte(loadedCompose), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	link := filepath.Join(r.dir, "stack")
-	if err := os.Symlink(data, link); err != nil {
-		t.Fatal(err)
-	}
-	out, err := exec.Command("sh", "-c", onTestHost(composeReadScript), "sh", link, filepath.Join(link, "compose.yaml")).Output()
-	if err != nil || string(out) != loadedCompose {
-		t.Fatalf("read through a project directory symlinked to an ordinary one = %q, %v; want the file", out, err)
-	}
-	nested := filepath.Join(data, "deep")
-	if err := os.Symlink("../../../../../../../../etc", nested); err != nil {
-		t.Fatal(err)
-	}
-	out, err = exec.Command("sh", "-c", onTestHost(composeReadScript), "sh", nested, filepath.Join(nested, "hostname.yml")).CombinedOutput()
-	var exit *exec.ExitError
-	if !errors.As(err, &exit) || exit.ExitCode() != composeExitSystem {
-		t.Fatalf("read exit %v, output %q: want a relative symlink into /etc refused", err, out)
 	}
 }

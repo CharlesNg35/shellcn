@@ -91,5 +91,10 @@ func (p *Plugin) Connect(ctx context.Context, cfg plugin.ConnectConfig) (plugin.
 }
 
 func configSchema() plugin.Schema {
-	return plugin.Schema{}
+	return plugin.Schema{Groups: []plugin.Group{{Name: "Compose", Fields: []plugin.Field{dockerengine.ComposeRootsField()}}}}
+}
+
+// CheckConfig refuses Compose project roots that are not plain host folders.
+func (p *Plugin) CheckConfig(ctx context.Context, config map[string]any) ([]plugin.FieldError, error) {
+	return dockerengine.CheckComposeRoots(ctx, config)
 }
