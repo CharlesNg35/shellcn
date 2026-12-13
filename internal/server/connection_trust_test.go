@@ -9,6 +9,7 @@ import (
 
 	"github.com/charlesng35/shellcn/internal/models"
 	"github.com/charlesng35/shellcn/internal/server"
+	"github.com/charlesng35/shellcn/internal/store"
 	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
@@ -165,5 +166,33 @@ func TestTrustOnlyWritesDeclaredPinsThroughTheirValidators(t *testing.T) {
 				t.Fatalf("config changed: %v", stored.Config)
 			}
 		})
+	}
+}
+
+func TestTrustAuditRecordsPreviousAndNewPin(t *testing.T) {
+	h := newHarness(t, func(d *server.Deps) { d.Plugins.MustRegister(pinPlugin{}) })
+	presented := "SHA256:" + strings.Repeat("AB:", 60) + "CD"
+	_ = h.store.Connections.Create(context.Background(), &models.Connection{
+		ID: "c-pin", Name: "pin", Protocol: "pinned", OwnerID: "op", Transport: "direct",
+		Config: map[string]any{"pin": "SHA256:00:11", "challenge_value": presented},
+	})
+	if got := keepalive(t, h, "op"); got.Trust == nil || !got.Trust.Mismatch {
+		t.Fatalf("connect = %+v, want a mismatch challenge", got)
+	}
+	resp := h.do(t, http.MethodPost, "/api/connections/c-pin/session/trust", "op", strings.NewReader(`{"value":"`+presented+`"}`))
+	if resp.Status != http.StatusOK {
+		t.Fatalf("trust: status=%d body=%s", resp.Status, resp.Body)
+	}
+
+	rows, err := h.store.Audit.List(context.Background(), store.AuditFilter{Event: "connection.trust"})
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("audit rows = %d (%v)", len(rows), err)
+	}
+	p := rows[0].Params
+	if p["previous"] != "SHA256:00:11" || p["field"] != "pin" || p["kind"] != "certificate" {
+		t.Fatalf("audit params = %#v", p)
+	}
+	if !strings.HasPrefix(p["new"], "sha256:") || len(p["new"]) != len("sha256:")+64 {
+		t.Fatalf("long pin not digested: %q", p["new"])
 	}
 }

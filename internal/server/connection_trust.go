@@ -1,12 +1,16 @@
 package server
 
 import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/charlesng35/shellcn/internal/audit"
 	"github.com/charlesng35/shellcn/internal/models"
 	"github.com/charlesng35/shellcn/internal/session"
 	"github.com/charlesng35/shellcn/sdk/plugin"
@@ -49,13 +53,41 @@ func (s *Server) handleTrustConnectionIdentity(w http.ResponseWriter, r *http.Re
 		writeError(w, s.deps.Logger, err)
 		return
 	}
+	params := trustAuditParams(conn.Config[snap.Trust.Field], snap.Trust)
 	updated, err := s.deps.Connections.TrustServerIdentity(ctx, conn, snap.Trust.Field, snap.Trust.Value)
 	if err != nil {
-		s.auditConnEvent(ctx, user, conn.ID, connTrustEvent, plugin.RiskWrite, models.AuditError, err)
+		s.auditTrust(ctx, user, conn.ID, params, models.AuditError, err)
 		writeError(w, s.deps.Logger, err)
 		return
 	}
 	s.deps.Sessions.CloseConnection(conn.ID)
-	s.auditConnEvent(ctx, user, conn.ID, connTrustEvent, plugin.RiskWrite, models.AuditAllowed, nil)
+	s.auditTrust(ctx, user, conn.ID, params, models.AuditAllowed, nil)
 	writeJSON(w, http.StatusOK, s.deps.Connections.Detail(ctx, user.ID, updated))
+}
+
+// maxAuditPin keeps fingerprints verbatim but stores a digest of anything
+// longer, such as a whole certificate, so the audit log stays readable.
+const maxAuditPin = 128
+
+func (s *Server) auditTrust(ctx context.Context, user models.User, connID string, params map[string]string, result models.AuditResult, err error) {
+	s.deps.Audit.Record(ctx, audit.Event{
+		User: user, Event: connTrustEvent, ConnectionID: connID, RouteID: connTrustEvent,
+		Risk: string(plugin.RiskWrite), Result: result, Params: params, Err: err,
+	})
+}
+
+func trustAuditParams(previous any, c *plugin.TrustChallenge) map[string]string {
+	params := map[string]string{"field": c.Field, "kind": c.Kind, "new": auditPin(c.Value)}
+	if old, ok := previous.(string); ok && old != "" {
+		params["previous"] = auditPin(old)
+	}
+	return params
+}
+
+func auditPin(v string) string {
+	if len(v) <= maxAuditPin {
+		return v
+	}
+	sum := sha256.Sum256([]byte(v))
+	return "sha256:" + hex.EncodeToString(sum[:])
 }
