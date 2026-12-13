@@ -6,7 +6,6 @@ import { userStorageKey } from "@/composables/useUserStorage";
 import { createRouter, createMemoryHistory } from "vue-router";
 import { installFetch } from "../test/fetchMock";
 import { useConnectionsStore } from "../stores/connections";
-import { useAuthStore } from "../stores/auth";
 import { Role } from "../constants/roles";
 import ConnectionSidebar from "./ConnectionSidebar.vue";
 import type { ConnectionSummary } from "../types/projection";
