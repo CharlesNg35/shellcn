@@ -54,6 +54,9 @@ func (s *UserService) Create(ctx context.Context, in NewUserInput) (models.User,
 	if username == "" {
 		return models.User{}, fmt.Errorf("%w: username is required", plugin.ErrInvalidInput)
 	}
+	if err := models.CheckLength("username", username, models.MaxUsernameLength); err != nil {
+		return models.User{}, err
+	}
 	if err := ValidatePassword(in.Password); err != nil {
 		return models.User{}, err
 	}

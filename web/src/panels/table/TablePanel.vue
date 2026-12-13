@@ -36,8 +36,10 @@ import {
   fetchPage,
   interpolate,
   runAction,
+  startStreamedExport,
   watch as watchResource,
   type ResolveContext,
+  type StreamedExportSpec,
 } from "@/api/dataSource";
 import { createDeleteTracker } from "./deletesDuringFetch";
 import type {
@@ -132,6 +134,7 @@ import SkeletonList from "@/components/SkeletonList.vue";
 import ActionBar from "../shared/ActionBar.vue";
 import ResourceContextMenu from "../shared/ResourceContextMenu.vue";
 import { useResourceContextMenu } from "../shared/useResourceContextMenu";
+import { actionsByIds } from "../shared/actionRules";
 import { badgeClassFor } from "../shared/severity";
 import PanelError from "../shared/PanelError.vue";
 import FormField from "../form/FormField.vue";
@@ -157,7 +160,8 @@ function countOf(n: number, word: string): string {
   return `${n} ${word}${n === 1 ? "" : "s"}`;
 }
 const workspace = useWorkspaceStore();
-const { density, defaultPageSize, toggleDensity } = useTablePreferences();
+const { density, densityLocked, defaultPageSize, toggleDensity } =
+  useTablePreferences();
 
 // The grid's own row identity lives in the NUL-prefixed envelope space, so it
 // never shadows a user column.
@@ -382,7 +386,22 @@ const layout = useColumnLayout({
 const visibleColumns = layout.visible;
 
 const canExport = computed(() => Boolean(tableConfig.value?.exportable));
-function exportPageFetch(
+function startExport(
+  spec: StreamedExportSpec,
+  onError: (message: string) => void,
+): Promise<string> {
+  const { filter, sort, where } = pageRequest(0);
+  return startStreamedExport(
+    props.connectionId,
+    liveSource.value!,
+    resolveContext(),
+    { filter, sort, where },
+    spec,
+    { onError: (e) => onError(e.message) },
+  );
+}
+
+function viewPageFetch(
   cursor: string,
   limit: number,
   signal: AbortSignal,
@@ -397,7 +416,7 @@ function exportPageFetch(
 }
 
 // "Load all" walks the whole view into the grid instead of one page.
-const loadAll = useLoadAll(exportPageFetch);
+const loadAll = useLoadAll(viewPageFetch);
 const canLoadAll = computed(
   () =>
     first.value > 0 || hasMore.value || (total.value ?? 0) > rows.value.length,
@@ -1516,9 +1535,7 @@ const detailTitle = computed(() =>
 );
 
 function resolveActions(ids: string[]): Action[] {
-  return ids
-    .map((id) => props.actions?.find((a) => a.id === id))
-    .filter((a): a is Action => Boolean(a));
+  return actionsByIds(props.actions, ids);
 }
 
 async function onActionDone(
@@ -2138,7 +2155,8 @@ onUnmounted(() => {
       v-if="toolbarNeeded"
       ref="toolbar"
       data-test="table-toolbar"
-      class="flex items-center gap-3 border-b border-surface-200 px-4 py-2 dark:border-surface-800"
+      class="flex items-center gap-3 border-b border-surface-200 px-4 dark:border-surface-800"
+      :class="densityLocked ? 'py-1' : 'py-2'"
       :data-compact="compact || undefined"
     >
       <div v-if="!compact" class="max-w-72 min-w-36 flex-1">
@@ -2202,6 +2220,7 @@ onUnmounted(() => {
         :layout="layout"
         :show-columns="columns.length > 1"
         :density="density"
+        :density-locked="densityLocked"
         :loading="loading"
         :exportable="canExport"
         :export-name="source?.routeId ?? 'export'"
@@ -2210,7 +2229,8 @@ onUnmounted(() => {
         :first="first"
         :total="total"
         :has-more="hasMore"
-        :fetch-page="exportPageFetch"
+        :connection-id="connectionId"
+        :start-export="startExport"
         :auto-refresh="
           autoRefresh.configured.value
             ? {

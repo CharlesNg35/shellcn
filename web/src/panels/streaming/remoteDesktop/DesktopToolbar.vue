@@ -278,7 +278,10 @@ function focusFirst(): void {
               </p>
             </div>
             <div class="flex flex-col gap-1.5">
-              <label :for="qualityId" class="font-medium"
+              <label
+                :id="`${qualityId}-label`"
+                :for="qualityId"
+                class="font-medium"
                 >Picture quality</label
               >
               <Select
@@ -289,7 +292,7 @@ function focusFirst(): void {
                 option-label="label"
                 option-value="value"
                 size="small"
-                aria-label="Picture quality"
+                :aria-labelledby="`${qualityId}-label`"
               />
             </div>
           </div>

@@ -7,6 +7,7 @@ export const ConnectCause = {
   Unreachable: "unreachable",
   Protocol: "protocol",
   Untrusted: "untrusted",
+  IdentityChanged: "identity_changed",
 } as const;
 export type ConnectCause = (typeof ConnectCause)[keyof typeof ConnectCause];
 
@@ -48,6 +49,10 @@ const views: Record<ConnectCause, Omit<ConnectErrorView, "detail">> = {
   untrusted: {
     title: "Server identity not verified",
     hint: "The server is reachable but its identity is not trusted yet. Connect to review the fingerprint and trust it.",
+  },
+  identity_changed: {
+    title: "Server identity changed",
+    hint: "The server presented a different identity from the one pinned. This may be an attack; connect to compare the fingerprints before trusting it.",
   },
 };
 

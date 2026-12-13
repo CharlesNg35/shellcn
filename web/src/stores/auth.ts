@@ -7,17 +7,34 @@ import "./graphPositions";
 import { resetSession } from "./session";
 import { clearStoredScope, setScopeOwner } from "./scope";
 import { purgeUserStorage } from "../lib/userStorage";
+import { createAuthChannel } from "./authChannel";
 
 export type { AuthUser };
+
+// A network blip (a Wi-Fi or VPN switch, a gateway restart) during the
+// session check is retried before the app decides anything about the session.
+export const BOOT_RETRY_DELAYS_MS = [250, 1000];
+
+function transient(e: unknown): boolean {
+  return e instanceof ApiError && (e.status === 0 || e.status >= 500);
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 export const useAuthStore = defineStore("auth", () => {
   const user = ref<AuthUser | null>(null);
   const ready = ref(false);
+  // The session check never reached the server, so whether the user is
+  // signed in is unknown: the app shows a retry instead of the login page.
+  const unreachable = ref(false);
   // Set to true after sign-in when the user should be nudged to enable 2FA.
   const mfaReminder = ref(false);
   // Challenge token carried between the password and second-factor login steps.
   const pendingMfaToken = ref<string | null>(null);
   let bootstrapPromise: Promise<void> | null = null;
+  const siblings = createAuthChannel(() => user.value?.id ?? "");
 
   const isAuthenticated = computed(() => user.value !== null);
   const roles = computed<Role[]>(() => user.value?.roles ?? []);
@@ -49,11 +66,24 @@ export const useAuthStore = defineStore("auth", () => {
     pendingMfaToken.value = null;
   }
 
+  async function me(): Promise<SessionDTO> {
+    for (const delay of BOOT_RETRY_DELAYS_MS) {
+      try {
+        return await authApi.me();
+      } catch (e) {
+        if (!transient(e)) throw e;
+        await sleep(delay);
+      }
+    }
+    return authApi.me();
+  }
+
   async function bootstrap(): Promise<void> {
     try {
-      apply(await authApi.me());
+      apply(await me());
     } catch (e) {
       clear();
+      unreachable.value = transient(e);
       // A reload with an expired session never reaches logout or the 401
       // handler, so saved filters and preferences are dropped here too. Any
       // other failure (a restart, a network blip) says nothing about the session.
@@ -82,14 +112,20 @@ export const useAuthStore = defineStore("auth", () => {
       pendingMfaToken.value = result.mfaToken;
       return { mfaRequired: true };
     }
-    if (result.session) apply(result.session);
+    if (result.session) {
+      apply(result.session);
+      siblings.announce(result.session.user.id);
+    }
     return { mfaRequired: false };
   }
 
   async function completeMfa(code: string): Promise<void> {
     if (!pendingMfaToken.value) throw new Error("no pending sign-in");
     const result = await authApi.loginMfa(pendingMfaToken.value, code);
-    if (result.session) apply(result.session);
+    if (result.session) {
+      apply(result.session);
+      siblings.announce(result.session.user.id);
+    }
   }
 
   function cancelMfa(): void {
@@ -120,12 +156,14 @@ export const useAuthStore = defineStore("auth", () => {
       // store was created in this page load.
       clearStoredScope();
       resetSession();
+      siblings.announce("");
     }
   }
 
   return {
     user,
     ready,
+    unreachable,
     mfaReminder,
     isAuthenticated,
     isAdmin,

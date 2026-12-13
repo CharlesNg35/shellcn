@@ -841,6 +841,46 @@ component** reused unchanged by `sftp`, the SSH Files tab, `ftp`/`ftps`, `webdav
   `X-Content-Type-Options: nosniff` + `Content-Security-Policy: sandbox`; ranges
   are clamped; path traversal is validated server-side; every read/download is
   audited.
+- **Streamed export:** a table's "all rows" export runs on the server
+  (`internal/export`), never in the tab. The grid posts its list request
+  (route id + query string) with a format (CSV, NDJSON or a JSON array), its
+  columns and a row cap to `POST /api/connections/{id}/exports`. The core checks
+  that request like the list request it repeats: only `GET`, `safe`-risk,
+  non-stream routes that don't reveal secrets. It answers with a single-use link
+  that lives 60 s and is bound to the user, the connection and the browser
+  session; the request itself (filters included) stays on the server with the
+  job, so the link carries only its id. The mint runs on the instance holding
+  the connection's session (it opens one if none is held), so the download,
+  status and cancel meet the same job. The browser downloads from that link, so the file streams to disk.
+  - The core pages through the route itself: it follows the cursor, falls back
+    to offsets only for a route that never gives one but gives a total, and
+    takes a route that returns everything at once in one call. Pages are paced
+    at ten per second.
+  - An empty page that still carries a cursor does not end the export (sparse
+    SCANs and filtered windows return those); 50 in a row fail it. A cursor
+    seen before, or an offset route that returns the same page again, fails it
+    too, so a misbehaving route never yields a silently wrong file.
+  - Offset paging reads a moving target: rows written during the export can be
+    skipped or repeated. When the source's total moves, the export's status
+    says so and the finishing toast warns.
+  - Each page is masked through the same path as the list response. Row
+    envelope keys are dropped. CSV keeps exact numbers and quotes cells that
+    would read as formulas.
+  - Exports stop at the row cap (100 000 by default, 1 000 000 at most); one
+    is truncated only if a row remains past the cap. A file known to be cut
+    when it starts (the source's total exceeds the cap) is named
+    `…-truncated-…`, and a truncated NDJSON file ends with a
+    `{"$export":{"truncated":true,"rows":N}}` line. The outcome reaches a toast
+    and the notification history even after the user leaves the view.
+  - Authorization runs again when the download starts, then every 50 pages or
+    60 s. If access is lost, the response is aborted so the browser marks the
+    file failed.
+  - A user runs at most two exports per instance (`429`). Each export has a
+    status (`GET …/exports/{exportId}`) and can be cancelled
+    (`DELETE …/exports/{exportId}`).
+  - One `data.export` audit event records the route, format, row count and
+    outcome (complete, truncated, aborted or failed).
+  - Core lists, such as the audit log, call `export.Serve` with their own pager.
 
 ---
 
@@ -935,7 +975,9 @@ has ended."), which viewers treat as final (no Reconnect; the connection shows
 as disconnected once the server confirms), and leaves exactly one denied audit
 row however many checks reach that verdict. The plugin sessions its user may no
 longer use are closed too. Signing out ends the streams that browser session
-opened; the same user's other devices keep theirs.
+opened; the same user's other devices keep theirs. The check itself treats a
+signed-out browser session as ended, so a stream that registers just after the
+sign-out still ends at its first check.
 
 When the store cannot answer, the two kinds of check differ on purpose. The
 periodic check fails open, so a database failover does not cut every terminal,
@@ -1416,6 +1458,11 @@ NOTIFY/COPY), `gorm.io/driver/mysql`. `casbin` (RBAC/ABAC), `embed` (frontend),
 VueUse, **PrimeVue in unstyled / pass-through mode** + Tailwind (DataTable virtual
 scroll, Tree, Tabs, Splitter), xterm.js (terminal), noVNC (remote desktop),
 CodeMirror (code/SQL/YAML).
+
+**PrimeVue stays on 4.5.x.** 4.5.x is the last MIT-licensed line; PrimeVue 5 is
+proprietary and incompatible with the project's licence, so the frontend does
+not upgrade to it. Revisit only for an MIT fork or another headless kit behind
+the same pass-through preset.
 
 **Build:** `vite build` → `web/dist` → embedded via `web/embed.go` → `go build`
 → one binary.
