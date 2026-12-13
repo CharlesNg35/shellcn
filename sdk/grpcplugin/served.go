@@ -15,6 +15,8 @@ import (
 // the Pipe; a conn nobody dials would otherwise hold its server forever.
 const PipeAcceptTimeout = 30 * time.Second
 
+const gracefulStopTimeout = 5 * time.Second
+
 // Served is one gRPC server on a brokered id. Stop is idempotent and may come
 // before the peer dials, in which case the server stops as soon as it exists.
 type Served struct {
@@ -49,7 +51,13 @@ func (sv *Served) start(broker *goplugin.GRPCBroker, register func(*grpc.Server)
 }
 
 // Stop stops the server and every RPC it is serving.
-func (sv *Served) Stop() {
+func (sv *Served) Stop() { sv.stop(false) }
+
+// finish stops the server once its RPCs have flushed what they sent, falling
+// back to a hard stop if a peer holds it open.
+func (sv *Served) finish() { sv.stop(true) }
+
+func (sv *Served) stop(graceful bool) {
 	sv.mu.Lock()
 	if sv.stopped {
 		sv.mu.Unlock()
@@ -59,9 +67,16 @@ func (sv *Served) Stop() {
 	s := sv.srv
 	close(sv.done)
 	sv.mu.Unlock()
-	if s != nil {
-		s.Stop()
+	if s == nil {
+		return
 	}
+	if !graceful {
+		s.Stop()
+		return
+	}
+	hard := time.AfterFunc(gracefulStopTimeout, s.Stop)
+	s.GracefulStop()
+	hard.Stop()
 }
 
 // Done is closed once Stop has been called.
@@ -98,6 +113,6 @@ type onePipe struct {
 
 func (p *onePipe) Pipe(stream pluginv1.Conn_PipeServer) error {
 	p.once.Do(func() { close(p.opened) })
-	defer func() { go p.served.Stop() }()
+	defer func() { go p.served.finish() }()
 	return p.ConnServer.Pipe(stream)
 }
