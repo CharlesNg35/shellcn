@@ -143,22 +143,22 @@ function openPalette(): void {
           <div
             v-for="s in stats"
             :key="s.label"
-            class="flex items-center gap-3 rounded-lg border border-surface-200 px-4 py-3 dark:border-surface-800"
+            class="relative min-w-0 rounded-lg border border-surface-200 py-3 pr-4 pl-11 dark:border-surface-800"
           >
-            <AppIcon
-              :icon="{ type: 'lucide', value: s.icon }"
-              :size="18"
-              class="shrink-0 text-muted-color"
-              :class="s.tone"
-            />
-            <div class="min-w-0">
-              <dt class="truncate text-xs text-muted-color">{{ s.label }}</dt>
-              <dd
-                class="text-lg font-semibold text-surface-900 tabular-nums dark:text-surface-0"
-              >
-                {{ s.value }}
-              </dd>
-            </div>
+            <dt class="truncate text-xs text-muted-color">
+              <AppIcon
+                :icon="{ type: 'lucide', value: s.icon }"
+                :size="18"
+                class="absolute top-1/2 left-4 -translate-y-1/2 text-muted-color"
+                :class="s.tone"
+              />
+              {{ s.label }}
+            </dt>
+            <dd
+              class="text-lg font-semibold text-surface-900 tabular-nums dark:text-surface-0"
+            >
+              {{ s.value }}
+            </dd>
           </div>
         </dl>
 

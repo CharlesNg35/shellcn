@@ -22,7 +22,6 @@ import AppIcon from "./AppIcon.vue";
 import ConnectionSidebarItem from "./ConnectionSidebarItem.vue";
 import ConnectionFolderDialog from "./ConnectionFolderDialog.vue";
 import ConnectionFolderRow from "./sidebar/ConnectionFolderRow.vue";
-import { environmentMeta } from "./identity/environment";
 import {
   buildConnectionTree,
   collectLayout,
@@ -530,17 +529,11 @@ function onTreeKey(event: KeyboardEvent): void {
   else focusIndex.value = index;
 }
 
-// The name repeats the row's visible text (name, environment, protocol) so
-// speech input can target what is on screen.
-function rowLabel(row: SidebarRow): string {
-  if (row.kind === "folder")
-    return `${row.folder.name}, ${row.count} connection${row.count === 1 ? "" : "s"}`;
-  const c = row.connection;
-  const env = c.environment ? environmentMeta(c.environment)?.short : undefined;
-  return [
-    c.name,
-    [env, conns.pluginTitle(c.protocol)].filter(Boolean).join(" "),
-  ].join(", ");
+// A connection row takes its name from its content, so it always matches what
+// is on screen; a folder row adds its count.
+function rowLabel(row: SidebarRow): string | undefined {
+  if (row.kind === "connection") return undefined;
+  return `${row.folder.name}, ${row.count} connection${row.count === 1 ? "" : "s"}`;
 }
 
 defineExpose({ rows, focusRow });

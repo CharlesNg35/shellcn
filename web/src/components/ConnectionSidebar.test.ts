@@ -152,10 +152,10 @@ describe("ConnectionSidebar", () => {
     expect(connectionButton.text()).toContain("Prod DB");
     const statusId = connectionButton.attributes("aria-describedby")!;
     expect(wrapper.get(`[id="${statusId}"]`).classes()).toContain("sr-only");
-    // The row's name carries its visible text, protocol line included.
-    expect(
-      wrapper.get('[data-row-key="c:c-prod"]').attributes("aria-label"),
-    ).toBe("Prod DB, postgres");
+    // The row is named by its content, so the name matches what is on screen.
+    const row = wrapper.get('[data-row-key="c:c-prod"]');
+    expect(row.attributes("aria-label")).toBeUndefined();
+    expect(row.text()).toContain("postgres");
 
     const folderButton = wrapper.get('[data-folder-id="f2"] button');
     expect(folderButton.attributes("aria-label")).toBe("Collapse Databases");

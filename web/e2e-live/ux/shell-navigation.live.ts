@@ -348,13 +348,13 @@ test("on a Mac, Option keys type text and tab keys use Ctrl", async ({
   await tabs.locator('[data-test="view-tab"]').first().focus();
   await page.keyboard.press("Control+Digit1");
   await expect(tabs.locator('[data-test="view-tab"]').first()).toHaveAttribute(
-    "aria-selected",
-    "true",
+    "aria-current",
+    "page",
   );
   await page.keyboard.press("Control+Digit2");
   await expect(tabs.locator('[data-test="view-tab"]').nth(1)).toHaveAttribute(
-    "aria-selected",
-    "true",
+    "aria-current",
+    "page",
   );
   await page.keyboard.press("Control+KeyW");
   await expect(tabs.locator('[data-test="view-tab"]')).toHaveCount(1);
