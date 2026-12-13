@@ -94,7 +94,10 @@ export function removeNginx(name: string): void {
     "pod,configmap",
     name,
     "--ignore-not-found",
-    "--wait=false",
+    // Wait for the pod to go: the next deploy of the same name (a repeated
+    // spec) would otherwise patch a pod that is still terminating.
+    "--grace-period=1",
+    "--timeout=90s",
   );
 }
 

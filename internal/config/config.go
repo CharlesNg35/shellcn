@@ -230,7 +230,7 @@ func Load(paths ...string) (*Config, error) {
 	if _, err := cfg.Server.ParsedTrustedProxies(); err != nil {
 		return nil, err
 	}
-	if _, err := cfg.Server.ParsedPublicURL(); err != nil {
+	if err := cfg.checkPublicURLApart(); err != nil {
 		return nil, err
 	}
 	return &cfg, nil

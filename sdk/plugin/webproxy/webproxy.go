@@ -23,6 +23,10 @@ import (
 // requests (bundler chunks, dynamic imports, CSS) under the proxy prefix.
 const SWFile = "__shellcn_sw.js"
 
+// swLoadBoundMS is how long the shim waits for the page's load event before
+// registering the gateway worker anyway, for pages whose load never fires.
+const swLoadBoundMS = "10000"
+
 // PrefixCookieName marks the active proxy prefix for same-origin root navigation
 // recovery in the gateway fallback. The value is not secret.
 const PrefixCookieName = "shellcn_webproxy_prefix"
@@ -651,7 +655,7 @@ document.addEventListener("click",function(e){var t=e.target;var a=t&&t.closest?
 document.addEventListener("submit",function(e){var f=e.target;if(!f||f.tagName!=="FORM")return;var raw=f.getAttribute("action");if(!raw)return;var g=fix(raw);if(g!==raw)f.setAttribute("action",g);},true);
 var appsw=false;
 try{if(navigator.serviceWorker&&navigator.serviceWorker.register){try{var swc=navigator.serviceWorker;var oswr=swc.register.bind(swc);var swr=function(u,o){try{if(String(u&&u.href||u).indexOf("` + SWFile + `")<0)appsw=true;u=fixu(u);if(o&&typeof o.scope==="string"){var n={};for(var k in o)n[k]=o[k];n.scope=fix(o.scope);o=n;}else if(o&&o.scope&&typeof o.scope.href==="string"){var n2={};for(var k2 in o)n2[k2]=o[k2];n2.scope=fixu(o.scope);o=n2;}}catch(e){}return oswr(u,o);};try{swc.register=swr;}catch(e){}try{Object.defineProperty(swc,"register",{configurable:true,value:swr});}catch(e){}}catch(e){}}}catch(e){}
-try{if(navigator.serviceWorker){var gsw=p+"/` + SWFile + `";var gate=function(){if(appsw)return;navigator.serviceWorker.getRegistration(p+"/").then(function(r){var w=r&&(r.active||r.waiting||r.installing);if(appsw||(w&&w.scriptURL.indexOf(gsw)<0))return;return navigator.serviceWorker.register(gsw).then(function(){if(appsw||navigator.serviceWorker.controller)return;var k="scnsw:"+p;if(!sessionStorage.getItem(k)){sessionStorage.setItem(k,"1");navigator.serviceWorker.ready.then(function(){if(!appsw)location.reload();});}});}).catch(function(){});};var later=function(){setTimeout(gate,0);};if(document.readyState==="complete")later();else window.addEventListener("load",later);}}catch(e){}
+try{if(navigator.serviceWorker){var gsw=p+"/` + SWFile + `";var gated=false;var gate=function(){if(gated||appsw)return;gated=true;navigator.serviceWorker.getRegistration(p+"/").then(function(r){var w=r&&(r.active||r.waiting||r.installing);if(appsw||(w&&w.scriptURL.indexOf(gsw)<0))return;return navigator.serviceWorker.register(gsw).then(function(){if(appsw||navigator.serviceWorker.controller)return;var k="scnsw:"+p;if(!sessionStorage.getItem(k)){sessionStorage.setItem(k,"1");navigator.serviceWorker.ready.then(function(){if(!appsw)location.reload();});}});}).catch(function(){});};var later=function(){setTimeout(gate,0);};if(document.readyState==="complete")later();else{window.addEventListener("load",later);setTimeout(gate,` + swLoadBoundMS + `);}}}catch(e){}
 })();</script>`
 	if i := headInsertIndex(html); i >= 0 {
 		return html[:i] + shim + html[i:]

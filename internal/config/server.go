@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"net"
 	"net/netip"
 	"net/url"
 	"strings"
@@ -58,4 +59,47 @@ func (c ServerConfig) ParsedPublicURL() (*url.URL, error) {
 		return nil, fmt.Errorf("server.public_url %q: only a scheme and host are allowed", c.PublicURL)
 	}
 	return &url.URL{Scheme: u.Scheme, Host: u.Host}, nil
+}
+
+// checkPublicURLApart refuses a public URL that the proxy origin would also
+// serve: the app trusts its public origin, so a proxied app there would pass
+// the app's cross-origin and WebSocket origin checks.
+func (c Config) checkPublicURLApart() error {
+	public, err := c.Server.ParsedPublicURL()
+	if err != nil || public == nil {
+		return err
+	}
+	proxy, err := c.Proxy.ParsedOrigin()
+	if err != nil {
+		return err
+	}
+	pubHost, pubPort := hostPort(public.Scheme, public.Host)
+	if proxy == nil {
+		listen, err := c.Proxy.ListenAddr(c.Server.Addr)
+		if err != nil {
+			return err
+		}
+		if _, port, err := net.SplitHostPort(listen); err == nil && port == pubPort {
+			return fmt.Errorf("config: server.public_url %q uses port %s, where proxied apps are served; set proxy.origin or move proxy.addr", c.Server.PublicURL, port)
+		}
+		return nil
+	}
+	proxyHost, proxyPort := hostPort(proxy.Scheme, proxy.Host)
+	under := proxy.Wildcard && strings.HasSuffix(pubHost, "."+proxyHost)
+	if pubPort == proxyPort && (pubHost == proxyHost && !proxy.Wildcard || under) {
+		return fmt.Errorf("config: server.public_url %q is inside proxy.origin %q; proxied apps must be on another origin", c.Server.PublicURL, c.Proxy.Origin)
+	}
+	return nil
+}
+
+func hostPort(scheme, hostport string) (string, string) {
+	host, port, err := net.SplitHostPort(hostport)
+	if err != nil {
+		host = hostport
+		port = "80"
+		if scheme == "https" {
+			port = "443"
+		}
+	}
+	return strings.ToLower(strings.Trim(host, "[]")), port
 }
