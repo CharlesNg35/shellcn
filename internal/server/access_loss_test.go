@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -482,4 +483,38 @@ func TestTheSweepEndsStreamsWhoseCredentialWasUnsharedElsewhere(t *testing.T) {
 		t.Fatalf("delete credential grant: %v", err)
 	}
 	expectAccessEnded(t, c, "a stream whose credential was unshared elsewhere")
+}
+
+// A plugin session signed in with a borrowed credential serves every route
+// without signing in again, so with no stream open the sweep still has to end
+// it once the credential is unshared elsewhere.
+func TestTheSweepClosesASessionWhoseCredentialWasUnsharedElsewhere(t *testing.T) {
+	h := newHarness(t, func(d *server.Deps) { d.LiveRecheckInterval = 50 * time.Millisecond })
+	credID := createCredID(t, h, "op", `{"name":"shared","kind":"db_password","values":{"username":"app","password":"v"}}`)
+	r := h.do(t, http.MethodPost, "/api/credentials/"+credID+"/grants", "op", strings.NewReader(`{"subjectId":"op2","access":"view"}`))
+	if r.Status != http.StatusCreated {
+		t.Fatalf("share credential: %d %s", r.Status, r.Body)
+	}
+	shareID := createConnID(t, r)
+	r = h.do(t, http.MethodPost, "/api/connections", "op2", strings.NewReader(`{"name":"borrowed","protocol":"tester","config":{"host":"h","credential_id":"`+credID+`"}}`))
+	if r.Status != http.StatusCreated {
+		t.Fatalf("create connection: %d %s", r.Status, r.Body)
+	}
+	connID := createConnID(t, r)
+	if r := h.do(t, http.MethodGet, "/api/connections/"+connID+"/x/tester.list", "op2", nil); r.Status != http.StatusOK {
+		t.Fatalf("route before the revoke: %d %s", r.Status, r.Body)
+	}
+	key := session.Key{ConnectionID: connID, ActorScope: "op2"}
+	if !slices.Contains(h.pluginSessions.Keys(), key) {
+		t.Fatal("the route opened no plugin session")
+	}
+	if err := h.store.CredentialGrants.Delete(context.Background(), shareID); err != nil {
+		t.Fatalf("delete credential grant: %v", err)
+	}
+	if !waitUntil(t, 3*time.Second, func() bool { return !slices.Contains(h.pluginSessions.Keys(), key) }) {
+		t.Fatal("a session signed in with an unshared credential is still open")
+	}
+	if r := h.do(t, http.MethodGet, "/api/connections/"+connID+"/x/tester.list", "op2", nil); r.Status == http.StatusOK {
+		t.Fatalf("a route after the revoke: %d, want it refused", r.Status)
+	}
 }

@@ -990,7 +990,11 @@ signed in with that credential, close. Each stream records the credentials its
 connection signed in with when it opened, and the access check (right after a
 stream registers, and in the periodic sweep) asks whether the connection's
 owner may still use each of them, cached per owner and credential. So a revoke
-that lands mid-dial, or on another instance, still ends the stream. The revoke
+that lands mid-dial, or on another instance, still ends the stream. A plugin
+session signed in with a reusable credential serves every route without
+signing in again, so the sweep checks those sessions too, with or without a
+stream open (it runs while any is open), and closes one whose connection's
+owner lost a credential; like a stream, it survives up to 5 failed lookups. The revoke
 itself is the fast path: it rechecks the streams that recorded the credential,
 failing closed, and the plugin sessions of the connections that reference it,
 or every session when those connections cannot be listed.

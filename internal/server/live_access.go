@@ -76,9 +76,19 @@ func (s *Server) finish(ctx context.Context, ls *liveStream, err error) {
 type liveStreams struct {
 	mu      sync.Mutex
 	streams map[*liveStream]struct{}
-	// idle is closed when the last stream leaves, which stops the sweeper; it
-	// is nil while no sweeper runs.
+	// sessions are the plugin sessions signed in with a reusable credential.
+	// Every route reuses such a session without signing in again, so the
+	// sweep must recheck them as it does streams.
+	sessions   map[session.Key]*sweptSession
+	generation uint64
+	// idle is closed when the last stream and session leave, which stops the
+	// sweeper; it is nil while no sweeper runs.
 	idle chan struct{}
+}
+
+type sweptSession struct {
+	added          uint64
+	lookupFailures int
 }
 
 // add registers a stream. A non-nil idle means the caller must start a sweeper
@@ -90,19 +100,99 @@ func (l *liveStreams) add(ls *liveStream) (untrack func(), idle chan struct{}) {
 		l.streams = map[*liveStream]struct{}{}
 	}
 	l.streams[ls] = struct{}{}
-	if l.idle == nil {
-		l.idle = make(chan struct{})
-		idle = l.idle
-	}
 	return func() {
 		l.mu.Lock()
 		defer l.mu.Unlock()
 		delete(l.streams, ls)
-		if len(l.streams) == 0 && l.idle != nil {
-			close(l.idle)
-			l.idle = nil
+		l.idleIfEmptyLocked()
+	}, l.startSweeperLocked()
+}
+
+func (l *liveStreams) startSweeperLocked() chan struct{} {
+	if l.idle != nil {
+		return nil
+	}
+	l.idle = make(chan struct{})
+	return l.idle
+}
+
+func (l *liveStreams) idleIfEmptyLocked() {
+	if len(l.streams) == 0 && len(l.sessions) == 0 && l.idle != nil {
+		close(l.idle)
+		l.idle = nil
+	}
+}
+
+func (l *liveStreams) tracksSession(key session.Key) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	_, ok := l.sessions[key]
+	return ok
+}
+
+// addSession registers a credentialed plugin session; a non-nil idle means
+// the caller must start a sweeper.
+func (l *liveStreams) addSession(key session.Key) (idle chan struct{}) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.sessions == nil {
+		l.sessions = map[session.Key]*sweptSession{}
+	}
+	if _, ok := l.sessions[key]; !ok {
+		l.generation++
+		l.sessions[key] = &sweptSession{added: l.generation}
+	}
+	return l.startSweeperLocked()
+}
+
+// sweptSessions returns the tracked sessions still open, dropping those that
+// closed. open is read after the generation is taken, so a session added
+// since is kept even though open does not list it.
+func (l *liveStreams) sweptSessions(open func() []session.Key) []session.Key {
+	l.mu.Lock()
+	since := l.generation
+	l.mu.Unlock()
+	live := map[session.Key]bool{}
+	for _, k := range open() {
+		live[k] = true
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	var keys []session.Key
+	for k, ss := range l.sessions {
+		switch {
+		case live[k]:
+			keys = append(keys, k)
+		case ss.added <= since:
+			delete(l.sessions, k)
 		}
-	}, idle
+	}
+	l.idleIfEmptyLocked()
+	return keys
+}
+
+// sessionLookupFailed counts a failed periodic check of a session and reports
+// whether it has failed too often to stay open.
+func (l *liveStreams) sessionLookupFailed(key session.Key, failed bool) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	ss, ok := l.sessions[key]
+	if !ok {
+		return false
+	}
+	if !failed {
+		ss.lookupFailures = 0
+		return false
+	}
+	ss.lookupFailures++
+	return ss.lookupFailures >= maxLookupFailures
+}
+
+func (l *liveStreams) forgetSession(key session.Key) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	delete(l.sessions, key)
+	l.idleIfEmptyLocked()
 }
 
 func (l *liveStreams) matching(match func(*liveStream) bool) []*liveStream {
@@ -158,6 +248,7 @@ func (s *Server) sweepLiveStreams(idle <-chan struct{}) {
 			return
 		case <-tick.C:
 			s.recheckStreams(context.Background(), s.live.all(), periodicCheck)
+			s.recheckSweptSessions(context.Background())
 		}
 	}
 }
@@ -406,25 +497,80 @@ func (s *Server) closeLostSessions(ctx context.Context, match func(userID, conne
 	}
 }
 
+// trackCredentialedSession puts a plugin session that signed in with a
+// reusable credential under the periodic sweep.
+func (s *Server) trackCredentialedSession(res resolved) {
+	key := session.Key{ConnectionID: res.conn.ID, ActorScope: res.user.ID}
+	if s.live.tracksSession(key) || len(s.credentialRefs(res.conn)) == 0 {
+		return
+	}
+	if idle := s.live.addSession(key); idle != nil {
+		go s.sweepLiveStreams(idle)
+	}
+}
+
+// recheckSweptSessions closes the credentialed plugin sessions whose
+// connection may no longer be used. Like a stream, a session survives a few
+// failed lookups.
+func (s *Server) recheckSweptSessions(ctx context.Context) {
+	if s.deps.Sessions == nil {
+		return
+	}
+	lookup := newAccessLookup(s)
+	checkCtx, cancel := context.WithTimeout(ctx, s.liveRecheckTimeout())
+	defer cancel()
+	for _, key := range s.live.sweptSessions(s.deps.Sessions.Keys) {
+		denied, err := lookup.sessionVerdict(checkCtx, key)
+		if err != nil {
+			s.deps.Logger.Warn("plugin session access recheck failed", "connection", key.ConnectionID, "err", err)
+		}
+		if denied || s.live.sessionLookupFailed(key, err != nil) {
+			s.deps.Sessions.Close(key)
+			s.live.forgetSession(key)
+		}
+	}
+}
+
 // mayUseConnection is the connection-level part of authorisation: an enabled
-// user who owns the connection or holds a grant on it. Any store error counts
+// user who owns the connection or holds a grant on it, and whose connection's
+// owner may still use the credentials it signs in with. Any store error counts
 // as no.
 func (a *accessLookup) mayUseConnection(ctx context.Context, key session.Key) bool {
+	denied, err := a.sessionVerdict(ctx, key)
+	return !denied && err == nil
+}
+
+// sessionVerdict tells a denial apart from a store that could not answer.
+func (a *accessLookup) sessionVerdict(ctx context.Context, key session.Key) (denied bool, lookup error) {
 	user, err := a.user(ctx, key.ActorScope)
-	if err != nil || user.Disabled || len(user.Roles) == 0 {
-		return false
+	if errors.Is(err, store.ErrNotFound) {
+		return true, nil
+	} else if err != nil {
+		return false, err
+	}
+	if user.Disabled || len(user.Roles) == 0 {
+		return true, nil
 	}
 	conn, err := a.conn(ctx, key.ConnectionID)
-	if err != nil {
-		return false
+	if errors.Is(err, store.ErrNotFound) {
+		return true, nil
+	} else if err != nil {
+		return false, err
 	}
 	if conn.OwnerID != user.ID {
-		if g, err := a.grant(ctx, conn.ID, user.ID); err != nil || g == nil {
-			return false
+		g, err := a.grant(ctx, conn.ID, user.ID)
+		if err != nil {
+			return false, err
+		}
+		if g == nil {
+			return true, nil
 		}
 	}
 	lost, err := a.lostCredential(ctx, conn.OwnerID, a.s.credentialRefs(conn))
-	return err == nil && lost == ""
+	if err != nil {
+		return false, err
+	}
+	return lost != "", nil
 }
 
 // The triggers below run after the change is saved and off the request, so a
