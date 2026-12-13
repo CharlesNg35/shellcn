@@ -15,7 +15,10 @@ interface FakeWindow {
   location: { reload: ReturnType<typeof vi.fn> };
   addEventListener: Window["addEventListener"];
   setTimeout: Window["setTimeout"];
+  performance: { getEntriesByType: (type: string) => unknown[] };
 }
+
+let resources = 0;
 
 function runGuard(): FakeWindow {
   document.body.innerHTML = `<div id="app">${splashMarkup}</div>`;
@@ -30,6 +33,10 @@ function runGuard(): FakeWindow {
     }) as Window["addEventListener"],
     setTimeout: ((fn: () => void, ms: number) =>
       window.setTimeout(fn, ms)) as Window["setTimeout"],
+    performance: {
+      getEntriesByType: (type) =>
+        type === "resource" ? Array.from({ length: resources }) : [],
+    },
   };
   new Function("window", guardSource)(w);
   cleanups.push(...listeners);
@@ -49,6 +56,7 @@ describe("boot guard", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     sessionStorage.clear();
+    resources = 0;
   });
   afterEach(() => {
     cleanups.forEach((c) => c());
@@ -88,6 +96,30 @@ describe("boot guard", () => {
     vi.advanceTimersByTime(30_000);
     expect(w.location.reload).not.toHaveBeenCalled();
     expect(splash().hasAttribute("data-failed")).toBe(true);
+  });
+
+  it("says a slow load is still going before it offers Retry", () => {
+    runGuard();
+    const slow = document.getElementById("boot-slow")!;
+    expect(slow.textContent).toBe("");
+    vi.advanceTimersByTime(8_000);
+    expect(splash().hasAttribute("data-slow")).toBe(true);
+    expect(slow.getAttribute("role")).toBe("status");
+    expect(slow.textContent).toMatch(/Still loading/);
+    expect(splash().hasAttribute("data-failed")).toBe(false);
+  });
+
+  it("keeps waiting while files are still arriving, then offers Retry once they stop", () => {
+    const w = runGuard();
+    resources = 5;
+    vi.advanceTimersByTime(30_000);
+    expect(splash().hasAttribute("data-failed")).toBe(false);
+    resources = 9;
+    vi.advanceTimersByTime(30_000);
+    expect(splash().hasAttribute("data-failed")).toBe(false);
+    vi.advanceTimersByTime(30_000);
+    expect(splash().hasAttribute("data-failed")).toBe(true);
+    expect(w.location.reload).not.toHaveBeenCalled();
   });
 
   it("stands down once the app has mounted", () => {

@@ -1,5 +1,5 @@
 import { expect, test } from "../smoke";
-import { snapCurrent } from "../snap";
+import { snapCurrent, snapOverlay } from "../snap";
 
 // A chunk that fails to download, at boot or on a later navigation, must end
 // in a clear error with a retry, never in a loader that spins for good.
@@ -24,7 +24,7 @@ test("a chunk that fails at boot shows an error and Retry recovers", async ({
   ).toBeVisible();
   // One automatic reload, then the error instead of a loop.
   expect(blocked).toBe(2);
-  await snapCurrent(page, "chunk-error-boot");
+  await snapOverlay(page, "chunk-error-boot");
 
   await page.unroute(/\/assets\/HomeView-[^/]+\.js$/);
   await error.getByRole("button", { name: "Retry" }).click();
@@ -76,7 +76,7 @@ test("an entry chunk that fails to load leaves the splash for an error and Retry
   const splash = page.locator("#boot-splash");
   const alert = splash.getByRole("alert");
   await expect(
-    alert.getByRole("heading", { name: "ShellCN could not load" }),
+    alert.getByRole("heading", { name: "ShellCN could not finish loading" }),
   ).toBeVisible({ timeout: 30_000 });
   // One automatic reload, then the error instead of a loop.
   expect(blocked).toBe(2);
@@ -89,6 +89,27 @@ test("an entry chunk that fails to load leaves the splash for an error and Retry
 
   await page.unroute(entry);
   await retry.click();
+  await expect(
+    page.getByRole("heading", { name: /^Welcome back/ }),
+  ).toBeVisible({ timeout: 30_000 });
+  await expect(splash).toHaveCount(0);
+});
+
+test("a slow entry chunk says it is still loading, then the app comes up", async ({
+  page,
+}) => {
+  const entry = /\/assets\/index-[^/]+\.js$/;
+  await page.route(entry, async (route) => {
+    await new Promise((done) => setTimeout(done, 11_000));
+    await route.continue();
+  });
+  await page.goto("/");
+  const splash = page.locator("#boot-splash");
+  await expect(splash.getByText(/Still loading/)).toBeVisible({
+    timeout: 15_000,
+  });
+  await expect(splash.getByRole("alert")).toBeHidden();
+  await snapOverlay(page, "boot-slow");
   await expect(
     page.getByRole("heading", { name: /^Welcome back/ }),
   ).toBeVisible({ timeout: 30_000 });
@@ -127,7 +148,7 @@ test("a server that never answers the session check offers Retry, not the login 
     error.getByText(/did not answer while checking your session/),
   ).toBeVisible({ timeout: 30_000 });
   await expect(page).not.toHaveURL(/\/login/);
-  await snapCurrent(page, "session-check-unreachable");
+  await snapOverlay(page, "session-check-unreachable");
 
   await page.unroute(me);
   await error.getByRole("button", { name: "Retry" }).click();

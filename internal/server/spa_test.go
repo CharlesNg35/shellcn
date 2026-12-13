@@ -53,6 +53,33 @@ func TestSPAHandlerServesRealAssets(t *testing.T) {
 	}
 }
 
+func TestSPAHandlerCachesHashedAssetsAndRevalidatesTheShell(t *testing.T) {
+	s := &Server{deps: Deps{StaticFS: fstest.MapFS{
+		"index.html":           &fstest.MapFile{Data: []byte("spa shell")},
+		"boot.css":             &fstest.MapFile{Data: []byte("css")},
+		"assets/index-abc.js":  &fstest.MapFile{Data: []byte("asset")},
+		"assets/nested":        &fstest.MapFile{Mode: 0o755 | fs.ModeDir},
+		"assets/nested/x-1.js": &fstest.MapFile{Data: []byte("child")},
+	}}}
+
+	cases := map[string]string{
+		"/":                     shellCache,
+		"/index.html":           shellCache,
+		"/connections/c1":       shellCache,
+		"/assets/nested":        shellCache,
+		"/boot.css":             shellCache,
+		"/assets/index-abc.js":  hashedAssetCache,
+		"/assets/nested/x-1.js": hashedAssetCache,
+	}
+	for path, want := range cases {
+		rec := httptest.NewRecorder()
+		s.spaHandler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if got := rec.Header().Get("Cache-Control"); got != want {
+			t.Errorf("%s: Cache-Control = %q, want %q", path, got, want)
+		}
+	}
+}
+
 func TestProxyFallbackRedirectsEscapedNavigation(t *testing.T) {
 	s := &Server{deps: Deps{StaticFS: fstest.MapFS{
 		"index.html": &fstest.MapFile{Data: []byte("spa shell")},
