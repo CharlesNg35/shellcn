@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
-import { docker, targetContainer } from "./docker";
-import { uniqueName } from "./fixtures";
+import { docker, targetContainer } from "../docker";
+import { uniqueName } from "../fixtures";
 import {
   expandTree,
   expect,
@@ -9,7 +9,7 @@ import {
   main,
   openTreeItem,
   test,
-} from "./smoke";
+} from "../smoke";
 
 const secret = uniqueName("live-integrity");
 
@@ -67,7 +67,7 @@ test("editing a Secret's YAML keeps its data and refuses stale saves", async ({
   await expect(editor).not.toContainText("czNjcmV0");
 
   await replaceWord(page, "first", "second");
-  await main(page).getByRole("button", { name: "Save" }).click();
+  await main(page).getByRole("button", { name: "Save", exact: true }).click();
   await expect(main(page).getByText("Applied")).toBeVisible();
   expect(secretField(".metadata.labels.app")).toBe("second");
   expect(secretField(".data.password")).toBe("czNjcmV0");
@@ -75,7 +75,7 @@ test("editing a Secret's YAML keeps its data and refuses stale saves", async ({
   await replaceWord(page, "second", "mine");
   kubectl("label", "secret", secret, "app=theirs", "--overwrite");
   await expect(main(page).getByText(/changed on the server/)).toBeVisible();
-  await main(page).getByRole("button", { name: "Save" }).click();
+  await main(page).getByRole("button", { name: "Save", exact: true }).click();
   const conflict = main(page).getByRole("alert").filter({
     hasText: "changed on the server since you loaded it",
   });
