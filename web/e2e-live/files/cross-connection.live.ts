@@ -64,7 +64,7 @@ test("files: a selection copies to another connection and moves back, keeping bo
   await select(right, name).click();
   await selectionAction(page, "Move to other pane", right);
   const conflict = page.getByRole("dialog", {
-    name: "Replace existing files?",
+    name: /^Replace existing (files|folders|items)\?$/,
   });
   await expect(conflict).toBeVisible({ timeout: 20_000 });
   await snapOverlay(page, "cross-connection-conflict");

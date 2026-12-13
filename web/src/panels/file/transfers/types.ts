@@ -56,6 +56,8 @@ export interface Transfer {
   // A copy or move to another connection lands there; files and current
   // follow its progress, since its total size is not known up front.
   targetConnectionId?: string;
+  // Every entry it carries is a folder.
+  isDir?: boolean;
   files?: number;
   current?: string;
   startedAt?: number;

@@ -32,6 +32,8 @@ type transferStatus struct {
 	Bytes   int64           `json:"bytes"`
 	// Current is the file being copied.
 	Current string `json:"current,omitempty"`
+	// Final marks a failure a retry would meet again.
+	Final   bool `json:"final,omitempty"`
 	userID  string
 	endedAt time.Time
 	cancel  context.CancelFunc

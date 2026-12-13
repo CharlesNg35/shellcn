@@ -18,7 +18,7 @@ import {
   handOffDownload,
 } from "./download";
 import type { PickedFolderTree } from "./folderEntries";
-import { runCrossTransfer } from "./crossTransfer";
+import { CrossTransferFailed, runCrossTransfer } from "./crossTransfer";
 import {
   isActive,
   TransferState,
@@ -196,6 +196,7 @@ export const useTransferStore = defineStore("fileTransfers", () => {
         finish(t, TransferState.Conflict, describeFileError(e));
       } else {
         finish(t, TransferState.Failed, describeFileError(e));
+        if (e instanceof CrossTransferFailed && e.final) t.fatal = true;
       }
     } finally {
       job.controller = undefined;
@@ -453,6 +454,8 @@ export const useTransferStore = defineStore("fileTransfers", () => {
     name: string,
     keepBoth?: Transfer["keepBoth"],
   ): void {
+    // Once the server took the job, a retry continues into what it left.
+    let started = false;
     const job: Job = {
       overwrite: false,
       keepBoth: false,
@@ -465,12 +468,18 @@ export const useTransferStore = defineStore("fileTransfers", () => {
             : "fail";
         let landed = false;
         try {
-          const st = await runCrossTransfer(req, conflict, signal, (s) => {
-            t.loaded = s.bytes;
-            t.files = s.files;
-            t.current = s.current;
-            landed = landed || s.files + s.folders > 0;
-          });
+          const st = await runCrossTransfer(
+            started ? { ...req, resume: true } : req,
+            conflict,
+            signal,
+            (s) => {
+              started = true;
+              t.loaded = s.bytes;
+              t.files = s.files;
+              t.current = s.current;
+              landed = landed || s.files + s.folders > 0;
+            },
+          );
           t.size = st.bytes;
         } finally {
           // Whatever landed shows, even when the transfer then failed.
@@ -496,6 +505,7 @@ export const useTransferStore = defineStore("fileTransfers", () => {
         state: TransferState.Queued,
         keepBoth,
         targetConnectionId: req.target.connectionId,
+        isDir: req.items.every((i) => i.isDir),
       },
       job,
     );

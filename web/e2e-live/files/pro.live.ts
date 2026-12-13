@@ -134,7 +134,9 @@ test("files: a double-clicked folder opens once and repeated uploads never dupli
   await uploadText(page, "once.txt", "1");
   await expect(row(page, "once.txt")).toBeVisible();
   await uploadText(page, "once.txt", "1");
-  const replace = page.getByRole("dialog", { name: "Replace existing files?" });
+  const replace = page.getByRole("dialog", {
+    name: /^Replace existing (files|folders|items)\?$/,
+  });
   await replace.getByRole("button", { name: "Skip" }).click();
   await expect(row(page, "once.txt")).toHaveCount(1);
 });

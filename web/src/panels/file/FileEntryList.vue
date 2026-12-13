@@ -282,7 +282,7 @@ function onCheckClick(event: MouseEvent, index: number): void {
       aria-label="Files"
       :aria-rowcount="entries.length + 1"
       :aria-multiselectable="selectable || undefined"
-      class="flex min-h-0 flex-1 flex-col overflow-x-auto"
+      class="flex min-h-0 flex-1 flex-col overflow-x-auto select-none"
     >
       <FileListHeader
         :columns="cols.columns.value"

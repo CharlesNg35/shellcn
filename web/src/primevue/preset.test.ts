@@ -602,4 +602,25 @@ describe("primeVuePassthrough", () => {
     }
     wrapper.unmount();
   });
+
+  it("names a Select option by what it shows, not by its label alone", async () => {
+    const wrapper = mount(Select, {
+      attachTo: document.body,
+      props: {
+        options: [{ label: "db", kind: "Postgres" }],
+        optionLabel: "label",
+        appendTo: "self",
+        modelValue: null,
+      },
+      slots: {
+        option: `<template #option="{ option }">{{ option.label }} {{ option.kind }}</template>`,
+      },
+    });
+    await wrapper.find('[data-pc-section="dropdown"]').trigger("click");
+    await new Promise((r) => setTimeout(r, 0));
+    const item = document.querySelector('[role="option"]')!;
+    expect(item.getAttribute("aria-label")).toBeNull();
+    expect(item.textContent).toContain("db Postgres");
+    wrapper.unmount();
+  });
 });

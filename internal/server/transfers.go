@@ -52,6 +52,9 @@ type transferRequest struct {
 	Target   fileBrowserEnd `json:"target"`
 	Folder   string         `json:"folder"`
 	Conflict string         `json:"conflict"`
+	// Resume retries a transfer into what its earlier attempt left: folders
+	// it made are merged, and files already there at their size are skipped.
+	Resume bool `json:"resume"`
 }
 
 // browserEnd is one side of a transfer, resolved against its manifest.
@@ -252,7 +255,7 @@ func (s *Server) handleStartTransfer(w http.ResponseWriter, r *http.Request) {
 	}
 	run := &transferRun{s: s, user: user, src: src, dst: dst, req: req}
 	run.staged = req.Conflict == conflictOverwrite && (req.Mode == "move" || s.mayStage(ctx, user, src, dst))
-	if req.Conflict == conflictFail {
+	if req.Conflict == conflictFail && !req.Resume {
 		taken, err := run.existingNames(ctx)
 		if err != nil {
 			writeError(w, s.deps.Logger, err)
@@ -294,9 +297,12 @@ func (s *Server) handleStartTransfer(w http.ResponseWriter, r *http.Request) {
 			outcome = transferCancelled
 		case err != nil:
 			outcome = transferFailed
-			msg = plainMessage(err)
+			msg = plainMessage(err, run.knownNames())
 		}
 		s.transfers.finish(id, outcome, msg, time.Now())
+		if final(err) {
+			s.transfers.update(id, func(st *transferStatus) { st.Final = true })
+		}
 		slot.release()
 		st, _ := s.transfers.status(id, user.ID)
 		run.audit(context.WithoutCancel(jobCtx), st, err)
@@ -366,9 +372,21 @@ func clashMessage(taken []string, folder string) string {
 	return fmt.Sprintf("%s and %d more already exist in %s", taken[0], len(taken)-1, folder)
 }
 
+// final reports a failure that the same transfer, tried again, meets again.
+func final(err error) bool {
+	for _, sentinel := range []error{plugin.ErrTooLarge, plugin.ErrInvalidInput, plugin.ErrForbidden, plugin.ErrNotSupported} {
+		if errors.Is(err, sentinel) {
+			return true
+		}
+	}
+	return false
+}
+
 // plainMessage is the client's error text without the sentinel's
-// "conflict: "-style prefix, for a status the user reads as a sentence.
-func plainMessage(err error) string {
+// "conflict: "-style prefix, for a status the user reads as a sentence. It
+// starts with a capital only when it starts with prose: a file, folder or
+// connection name keeps its case, since names are case-sensitive.
+func plainMessage(err error, names map[string]bool) string {
 	msg, _ := clientError(err)
 	for _, sentinel := range []error{
 		plugin.ErrInvalidInput, plugin.ErrNotFound, plugin.ErrUnauthorized, plugin.ErrForbidden, plugin.ErrConflict,
@@ -378,8 +396,10 @@ func plainMessage(err error) string {
 			msg = strings.TrimPrefix(msg, sentinel.Error()+": ")
 		}
 	}
-	if msg != "" {
-		msg = strings.ToUpper(msg[:1]) + msg[1:]
+	first, _, _ := strings.Cut(msg, " ")
+	first = strings.TrimRight(first, ":;,")
+	if first == "" || names[first] || strings.IndexFunc(first, func(r rune) bool { return r < 'a' || r > 'z' }) >= 0 {
+		return msg
 	}
-	return msg
+	return strings.ToUpper(msg[:1]) + msg[1:]
 }

@@ -23,6 +23,9 @@ export interface CrossTransferRequest {
   target: FileBrowserEnd;
   folder: string;
   conflict: TransferConflict;
+  // A retry: continue into what the earlier attempt left instead of asking
+  // about it.
+  resume?: boolean;
 }
 
 export interface CrossTransferStatus {
@@ -34,6 +37,8 @@ export interface CrossTransferStatus {
   folders: number;
   bytes: number;
   current?: string;
+  // The failure would happen again on a retry.
+  final?: boolean;
 }
 
 const base = `${API_BASE}/transfers`;

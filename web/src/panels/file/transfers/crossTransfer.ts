@@ -9,6 +9,15 @@ import {
 
 export const CROSS_TRANSFER_POLL_MS = 500;
 
+// A transfer the server ended as failed; final when retrying cannot help.
+export class CrossTransferFailed extends Error {
+  readonly final: boolean;
+  constructor(message: string, final: boolean) {
+    super(message);
+    this.final = final;
+  }
+}
+
 function wait(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
     const timer = setTimeout(resolve, ms);
@@ -41,7 +50,10 @@ export async function runCrossTransfer(
       if (st.outcome === "cancelled")
         throw new DOMException("cancelled", "AbortError");
       if (st.outcome === "failed")
-        throw new Error(st.error || "The transfer failed.");
+        throw new CrossTransferFailed(
+          st.error || "The transfer failed.",
+          Boolean(st.final),
+        );
       return st;
     }
   } finally {

@@ -40,6 +40,10 @@ type transferRun struct {
 	// distinct records source folders already shown not to be the target
 	// folder seen through another connection.
 	distinct map[string]bool
+	// landed caches, when resuming, the file sizes of each target folder.
+	landed map[string]map[string]int64
+	// seen holds the entry names walked, so a message naming one keeps its case.
+	seen map[string]bool
 }
 
 // listedEntry is the part of a file browser's listing entry a transfer reads.
@@ -153,6 +157,28 @@ func (t *transferRun) existingNames(ctx context.Context) ([]string, error) {
 	return out, nil
 }
 
+// knownNames are the file, folder and connection names a message may start with.
+func (t *transferRun) knownNames() map[string]bool {
+	out := map[string]bool{t.src.conn.Name: true, t.dst.conn.Name: true}
+	for _, p := range append([]string{t.req.Folder}, itemPaths(t.req.Items)...) {
+		for _, seg := range strings.Split(p, "/") {
+			out[seg] = true
+		}
+	}
+	for n := range t.seen {
+		out[n] = true
+	}
+	return out
+}
+
+func itemPaths(items []transferItem) []string {
+	out := make([]string, 0, len(items))
+	for _, it := range items {
+		out = append(out, it.Path)
+	}
+	return out
+}
+
 func (t *transferRun) run(ctx context.Context) error {
 	for _, it := range t.req.Items {
 		e := listedEntry{Name: path.Base(it.Path), Path: it.Path, IsDir: it.IsDir, Size: it.Size}
@@ -171,6 +197,10 @@ func (t *transferRun) item(ctx context.Context, e listedEntry, folder string, de
 		return err
 	}
 	t.entries++
+	if t.seen == nil {
+		t.seen = map[string]bool{}
+	}
+	t.seen[e.Name] = true
 	if t.entries > transferMaxEntries || depth > transferMaxDepth {
 		return fmt.Errorf("%w: the selection holds more than %d entries or folders deeper than %d", plugin.ErrTooLarge, transferMaxEntries, transferMaxDepth)
 	}
@@ -198,7 +228,7 @@ func (t *transferRun) folder(ctx context.Context, e listedEntry, folder string, 
 	body, _ := json.Marshal(map[string]string{"name": e.Name})
 	err := t.do(ctx, t.dst, t.dst.browser.Config.Routes.Mkdir, t.dst.with(t.dst.pathParam(), folder), routeCall{body: body})
 	merging := errors.Is(err, plugin.ErrConflict) || errors.Is(err, plugin.ErrAlreadyExists)
-	if err != nil && (!merging || t.req.Conflict == conflictFail) {
+	if err != nil && (!merging || (t.req.Conflict == conflictFail && !t.req.Resume)) {
 		return err
 	}
 	t.s.transfers.update(t.id, func(st *transferStatus) { st.Folders++ })
@@ -257,6 +287,9 @@ func (t *transferRun) file(ctx context.Context, e listedEntry, folder string) er
 		return last, nil
 	}
 
+	if done, err := t.alreadyThere(ctx, e, folder); err != nil || done {
+		return err
+	}
 	replacing := t.req.Conflict == conflictOverwrite
 	name := e.Name
 	if replacing && t.staged {
@@ -294,6 +327,38 @@ func (t *transferRun) file(ctx context.Context, e listedEntry, folder string) er
 		return nil
 	}
 	return t.removeSource(ctx, e)
+}
+
+// alreadyThere reports, when resuming, a file an earlier attempt already
+// copied: the target holds it at the source's size. A move keeps such a
+// source, since this attempt did not see the copy made.
+func (t *transferRun) alreadyThere(ctx context.Context, e listedEntry, folder string) (bool, error) {
+	if !t.req.Resume || t.req.Conflict != conflictFail || e.Size == nil {
+		return false, nil
+	}
+	sizes, ok := t.landed[folder]
+	if !ok {
+		sizes = map[string]int64{}
+		if err := t.list(ctx, t.dst, folder, func(entry listedEntry) error {
+			if !entry.IsDir && entry.Size != nil {
+				sizes[entry.Name] = *entry.Size
+			}
+			return nil
+		}); err != nil {
+			return false, err
+		}
+		if t.landed == nil {
+			t.landed = map[string]map[string]int64{}
+		}
+		t.landed[folder] = sizes
+	}
+	if size, ok := sizes[e.Name]; !ok || size != *e.Size {
+		return false, nil
+	}
+	if t.moving() {
+		t.kept = append(t.kept, e.Path)
+	}
+	return true, nil
 }
 
 // verify checks what the upload made of the file before anything relies on

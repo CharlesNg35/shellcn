@@ -133,6 +133,53 @@ describe("cross-connection transfers", () => {
     expect(store.transfers[0]!.error).toContain("disk full");
   });
 
+  it("retry into what the first attempt left, without asking about it", async () => {
+    const sent = server([
+      {
+        id: "j1",
+        done: true,
+        outcome: "failed",
+        error: "the connection dropped",
+        files: 1,
+        folders: 1,
+        bytes: 3,
+      },
+    ]);
+    const store = useTransferStore();
+    store.crossTransfer({ ...req, items: [{ path: "/d", isDir: true }] }, "d");
+    await vi.advanceTimersByTimeAsync(CROSS_TRANSFER_POLL_MS);
+    const t = store.transfers[0]!;
+    expect(t.state).toBe(TransferState.Failed);
+    expect(t.fatal).toBeFalsy();
+    store.retry(t.id);
+    await vi.advanceTimersByTimeAsync(0);
+    const posts = sent.filter((s) => s.method === "POST");
+    expect(posts.map((p) => p.body?.resume)).toEqual([undefined, true]);
+    expect(posts[1]!.body?.conflict).toBe("fail");
+  });
+
+  it("offer no retry for a failure that would happen again", async () => {
+    server([
+      {
+        id: "j1",
+        done: true,
+        outcome: "failed",
+        error: "big.bin is larger than b accepts in one file",
+        final: true,
+        files: 0,
+        folders: 0,
+        bytes: 0,
+      },
+    ]);
+    const store = useTransferStore();
+    store.crossTransfer(req, "big.bin");
+    await vi.advanceTimersByTimeAsync(CROSS_TRANSFER_POLL_MS);
+    const t = store.transfers[0]!;
+    expect(t.state).toBe(TransferState.Failed);
+    expect(t.fatal).toBe(true);
+    expect(t.error).toContain("big.bin is larger");
+  });
+
   it("cancel on the server when the user cancels", async () => {
     const sent = server([
       { id: "j1", done: false, files: 0, folders: 0, bytes: 0 },

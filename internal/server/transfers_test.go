@@ -280,6 +280,7 @@ func transferBody(mode, conflict, folder string, items ...string) string {
 }
 
 type transferState struct {
+	Final   bool   `json:"final"`
 	Done    bool   `json:"done"`
 	Outcome string `json:"outcome"`
 	Error   string `json:"error"`
@@ -604,6 +605,58 @@ func TestAMoveOfAFileWithNoSizeIsConfirmedByTheTarget(t *testing.T) {
 				t.Fatalf("source present = %v", ok)
 			}
 		})
+	}
+}
+
+func resumed(body string) string {
+	return strings.Replace(body, `"mode":`, `"resume":true,"mode":`, 1)
+}
+
+func TestARetryResumesIntoWhatItsFirstAttemptLeft(t *testing.T) {
+	h := newTransferHarness(t)
+	a, b := diskFor("m-a"), diskFor("m-b")
+	a.put("/d/a.txt", []byte("aaa"))
+	a.put("/d/b.txt", []byte("bbbb"))
+	b.put("/in/d/a.txt", []byte("aaa"))
+
+	if resp := h.do(t, http.MethodPost, "/api/transfers", "op", strings.NewReader(transferBody("copy", "fail", "/in", "/d/"))); resp.Status != http.StatusConflict {
+		t.Fatalf("a fresh copy into the leftover: %d %s", resp.Status, resp.Body)
+	}
+	st := runTransfer(t, h, "op", resumed(transferBody("copy", "fail", "/in", "/d/")))
+	if st.Outcome != "complete" || st.Files != 1 {
+		t.Fatalf("status %+v", st)
+	}
+	if got, _ := b.get("/in/d/b.txt"); string(got) != "bbbb" {
+		t.Fatalf("b.txt = %q", got)
+	}
+	if _, ok := b.get("/in/d (2)"); ok {
+		t.Fatal("a second copy was started")
+	}
+
+	b.put("/in/d/b.txt", []byte("other"))
+	st = runTransfer(t, h, "op", resumed(transferBody("copy", "fail", "/in", "/d/")))
+	if st.Outcome != "failed" || !strings.Contains(st.Error, "b.txt exists") {
+		t.Fatalf("a different file in the way: %+v", st)
+	}
+	if got, _ := b.get("/in/d/b.txt"); string(got) != "other" {
+		t.Fatalf("the different file: %q", got)
+	}
+}
+
+func TestAFailureARetryWouldMeetAgainIsFinal(t *testing.T) {
+	h := newTransferHarness(t)
+	diskFor("m-a").put("/big.bin", []byte("x"))
+	body := strings.Replace(transferBody("copy", "fail", "/", "/big.bin"), `"isDir":false`, `"isDir":false,"size":1099511627776`, 1)
+	st := runTransfer(t, h, "op", body)
+	if st.Outcome != "failed" || !st.Final || !strings.HasPrefix(st.Error, "big.bin is larger") {
+		t.Fatalf("too large: %+v", st)
+	}
+
+	diskFor("m-a").put("/a.txt", []byte("0123456789"))
+	diskFor("m-a").shortBy = 4
+	st = runTransfer(t, h, "op", transferBody("copy", "fail", "/", "/a.txt"))
+	if st.Outcome != "failed" || st.Final {
+		t.Fatalf("a short read may pass on a retry: %+v", st)
 	}
 }
 

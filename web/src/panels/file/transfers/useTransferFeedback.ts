@@ -53,12 +53,23 @@ export function useTransferFeedback(
     },
   );
 
+  // What the clashing entries are, so a folder is never called a file.
+  const conflictNoun = computed(() => {
+    const list = conflicts.value;
+    const one = list.every((t) => t.isDir)
+      ? "folder"
+      : list.some((t) => t.isDir)
+        ? "item"
+        : "file";
+    return { one, many: `${one}s`, count: list.length };
+  });
+
   const conflictMessage = computed(() => {
     const list = conflicts.value;
     if (!list.length) return "";
     if (list.length === 1)
       return list[0]!.error ?? `${list[0]!.name} already exists`;
-    return `${list.length} files already exist here, among them ${list[0]!.name}`;
+    return `${list.length} ${conflictNoun.value.many} already exist here, among them ${list[0]!.name}`;
   });
 
   // Keep both is offered only when every conflict's route supports it; it is
@@ -96,6 +107,7 @@ export function useTransferFeedback(
   return {
     conflicts,
     conflictMessage,
+    conflictNoun,
     keepBothMode,
     replaceConflicts,
     keepBothConflicts,

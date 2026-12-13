@@ -921,6 +921,10 @@ component** reused unchanged by `sftp`, the SSH Files tab, `ftp`/`ftps`, `webdav
     refused up front.
   - A name clash answers 409 with the clashing names before anything is
     written. Folders are walked to 64 levels and 100 000 entries.
+  - A retry sends `resume`: it continues into what the earlier attempt left,
+    merging the folders it made and skipping files already there at their
+    size, without asking about them. A failure a retry would meet again (too
+    large, refused, not supported) is marked `final`, and no retry is offered.
   - With several gateway instances the job runs on the instance holding the
     two sessions (the start is forwarded there; two ends held by different
     instances answer 503). A `transfer:<id>` lease lets status and cancel

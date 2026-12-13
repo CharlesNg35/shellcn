@@ -194,14 +194,17 @@ const renameTaken = computed(() =>
 
   <FileConfirmDialog
     :visible="props.transferFeedback.conflicts.value.length > 0"
-    header="Replace existing files?"
+    :header="`Replace existing ${props.transferFeedback.conflictNoun.value.many}?`"
     confirm-label="Replace"
     cancel-label="Skip"
     @update:visible="(open) => !open && props.transferFeedback.skipConflicts()"
     @confirm="props.transferFeedback.replaceConflicts"
   >
     {{ props.transferFeedback.conflictMessage.value }}. Replace the existing
-    {{ props.transferFeedback.conflicts.value.length === 1 ? "file" : "files"
+    {{
+      props.transferFeedback.conflictNoun.value.count === 1
+        ? props.transferFeedback.conflictNoun.value.one
+        : props.transferFeedback.conflictNoun.value.many
     }}<template v-if="props.transferFeedback.keepBothMode.value"
       >, skip them, or keep both under a numbered name.</template
     ><template v-else> or skip them.</template>
