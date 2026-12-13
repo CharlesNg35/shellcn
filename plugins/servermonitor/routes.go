@@ -12,6 +12,10 @@ import (
 const permRead = "server_monitor.read"
 
 func Routes() []plugin.Route {
+	return append(readRoutes(), controlRoutes()...)
+}
+
+func readRoutes() []plugin.Route {
 	return []plugin.Route{
 		{ID: "server_monitor.overview", Method: plugin.MethodGet, Path: "/overview", Permission: permRead, Risk: plugin.RiskSafe, AuditEvent: "server_monitor.overview", Handle: Overview},
 		{ID: "server_monitor.processes", Method: plugin.MethodGet, Path: "/processes", Permission: permRead, Risk: plugin.RiskSafe, AuditEvent: "server_monitor.processes", Handle: Processes},
@@ -22,6 +26,7 @@ func Routes() []plugin.Route {
 		{ID: "server_monitor.connections", Method: plugin.MethodGet, Path: "/connections", Permission: permRead, Risk: plugin.RiskSafe, AuditEvent: "server_monitor.connections", Handle: Connections},
 		{ID: "server_monitor.users", Method: plugin.MethodGet, Path: "/users", Permission: permRead, Risk: plugin.RiskSafe, AuditEvent: "server_monitor.users", Handle: Users},
 		{ID: "server_monitor.sensors", Method: plugin.MethodGet, Path: "/sensors", Permission: permRead, Risk: plugin.RiskSafe, AuditEvent: "server_monitor.sensors", Handle: Sensors},
+		{ID: "server_monitor.drives", Method: plugin.MethodGet, Path: "/drives", Permission: permRead, Risk: plugin.RiskSafe, AuditEvent: "server_monitor.drives", Handle: Drives},
 		{ID: "server_monitor.cpu", Method: plugin.MethodGet, Path: "/cpu", Permission: permRead, Risk: plugin.RiskSafe, AuditEvent: "server_monitor.cpu", Handle: CPUInfo},
 		{ID: "server_monitor.metrics", Method: plugin.MethodWS, Path: "/metrics", Permission: permRead, Risk: plugin.RiskSafe, AuditEvent: "server_monitor.metrics", Stream: Metrics},
 	}
@@ -69,6 +74,16 @@ func Sensors(rc *plugin.RequestContext) (any, error) {
 
 func CPUInfo(rc *plugin.RequestContext) (any, error) {
 	return rowsPage(rc, func(ctx context.Context, b hostmonitor.Backend) ([]hostmonitor.Row, error) { return b.CPUInfo(ctx) })
+}
+
+func Drives(rc *plugin.RequestContext) (any, error) {
+	return rowsPage(rc, func(ctx context.Context, b hostmonitor.Backend) ([]hostmonitor.Row, error) {
+		rows, err := b.Drives(ctx)
+		if err != nil {
+			return nil, hostErr(err)
+		}
+		return rows, nil
+	})
 }
 
 func rowsPage(rc *plugin.RequestContext, fetch func(context.Context, hostmonitor.Backend) ([]hostmonitor.Row, error)) (any, error) {

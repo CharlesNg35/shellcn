@@ -18,12 +18,12 @@ func (p *Plugin) Manifest() plugin.Manifest {
 		Name:        "server_monitor",
 		Version:     "0.1.0",
 		Title:       "Server Monitor",
-		Description: "Cross-platform host monitor for CPU, memory, disks, network interfaces, processes, services, and live utilization.",
+		Description: "Cross-platform host monitor: live CPU, memory, disk and network use, drives and SMART health, sensors, and processes and services you can signal, renice, start, stop and read the journal of.",
 		Icon:        plugin.Lucide("activity"),
 		Category:    plugin.CategoryObservability,
 		Config:      configSchema(),
 		Capabilities: []plugin.Capability{
-			"host", "metrics", "processes", "services", "disks", "disk_io", "network", "connections", "sessions", "sensors", "cpu",
+			"host", "metrics", "processes", "services", "disks", "drives", "disk_io", "network", "connections", "sessions", "sensors", "cpu",
 		},
 		SupportedTransports: []plugin.Transport{plugin.TransportAgent},
 		Agent: &plugin.AgentProfile{
@@ -34,7 +34,7 @@ func (p *Plugin) Manifest() plugin.Manifest {
 				ConnectURL: plugin.ArtifactConnectURL{LocalhostHost: "host.docker.internal"},
 				Template: "docker run -d --restart unless-stopped --name " + plugin.AgentBinary + " " +
 					"{{if .LocalhostHostRequired}}--add-host={{.LocalhostHost}}:host-gateway {{end}}" +
-					"--pid=host " +
+					"--pid=host --network host --user 0 " +
 					"-e HOST_PROC=/host/proc -e HOST_SYS=/host/sys -e HOST_ETC=/host/etc " +
 					"-e SHELLCN_CONNECT_URL={{shellquote .ConnectURL}} " +
 					"{{if .Insecure}}-e SHELLCN_INSECURE=1 {{end}}" +
@@ -59,7 +59,11 @@ func (p *Plugin) Manifest() plugin.Manifest {
 		},
 		Layout:  plugin.LayoutTabs,
 		Tabs:    tabs(),
-		Streams: []plugin.Stream{{ID: "server_monitor.metrics", Kind: plugin.StreamMetrics, RouteID: "server_monitor.metrics"}},
+		Actions: actions(),
+		Streams: []plugin.Stream{
+			{ID: "server_monitor.metrics", Kind: plugin.StreamMetrics, RouteID: "server_monitor.metrics"},
+			{ID: "server_monitor.service.journal", Kind: plugin.StreamLogs, RouteID: "server_monitor.service.journal"},
+		},
 	}
 }
 
@@ -93,7 +97,7 @@ func configSchema() plugin.Schema {
 }
 
 func tabs() []plugin.Panel {
-	return []plugin.Panel{
+	out := []plugin.Panel{
 		{
 			Key: "overview", Label: "Overview", Icon: plugin.Lucide("layout-dashboard"), Type: plugin.PanelDashboard,
 			Config: plugin.DashboardConfig{Cells: []plugin.Panel{
@@ -114,17 +118,9 @@ func tabs() []plugin.Panel {
 				},
 			}},
 		},
-		{Key: "processes", Label: "Processes", Icon: plugin.Lucide("list-tree"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "server_monitor.processes"}, Config: liveTableConfig(processColumns(), 10000, sortBy("cpuPct"))},
-		{Key: "services", Label: "Services", Icon: plugin.Lucide("settings"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "server_monitor.services"}, Config: liveTableConfig(serviceColumns(), 10000, nil)},
-		{Key: "disks", Label: "Filesystems", Icon: plugin.Lucide("hard-drive"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "server_monitor.disks"}, Config: liveTableConfig(diskColumns(), 10000, sortBy("usedPct"))},
-		{Key: "io", Label: "Disk IO", Icon: plugin.Lucide("activity"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "server_monitor.disk_io"}, Config: liveTableConfig(diskIOColumns(), 3000, sortBy("writeBytes"))},
-		{Key: "network", Label: "Interfaces", Icon: plugin.Lucide("network"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "server_monitor.network"}, Config: liveTableConfig(networkColumns(), 3000, sortBy("bytesRecv"))},
-		{Key: "connections", Label: "Connections", Icon: plugin.Lucide("radio-tower"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "server_monitor.connections"}, Config: liveTableConfig(connectionColumns(), 10000, nil)},
-		{Key: "sessions", Label: "Sessions", Icon: plugin.Lucide("users"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "server_monitor.users"}, Config: liveTableConfig(userColumns(), 15000, nil)},
-		{Key: "sensors", Label: "Sensors", Icon: plugin.Lucide("thermometer"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "server_monitor.sensors"}, Config: liveTableConfig(sensorColumns(), 5000, sortBy("temperature"))},
-		{Key: "cpu", Label: "CPU", Icon: plugin.Lucide("cpu"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "server_monitor.cpu"}, Config: tableConfig(cpuColumns())},
-		{Key: "system", Label: "System", Icon: plugin.Lucide("server"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "server_monitor.overview"}, Config: systemDetailConfig()},
 	}
+	out = append(out, tableTabs()...)
+	return append(out, plugin.Panel{Key: "system", Label: "System", Icon: plugin.Lucide("server"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "server_monitor.overview"}, Config: systemDetailConfig()})
 }
 
 // systemOverviewConfig is the host's static facts in one flat strip; live usage
@@ -147,7 +143,32 @@ func systemOverviewConfig() plugin.ObjectDetailConfig {
 }
 
 func systemDetailConfig() plugin.ObjectDetailConfig {
-	return plugin.ObjectDetailConfig{RawToggle: true}
+	f := func(key, label string) plugin.ObjectDetailField {
+		return plugin.ObjectDetailField{Key: key, Label: label}
+	}
+	typed := func(key, label string, t plugin.ColumnType) plugin.ObjectDetailField {
+		return plugin.ObjectDetailField{Key: key, Label: label, Type: t}
+	}
+	return plugin.ObjectDetailConfig{
+		RawToggle: true,
+		Sections: []plugin.ObjectDetailSection{
+			{Title: "Operating system", Fields: []plugin.ObjectDetailField{
+				{Key: "hostname", Label: "Hostname", Copy: true},
+				f("platform", "Distribution"), f("platformVersion", "Version"), f("platformFamily", "Family"),
+				f("kernelVersion", "Kernel"), f("kernelArch", "Architecture"),
+				typed("bootTime", "Booted", plugin.ColumnDateTime), typed("uptimeSeconds", "Uptime", plugin.ColumnDuration),
+				f("virtualizationSystem", "Virtualization"), f("virtualizationRole", "Virtualization role"),
+			}},
+			{Title: "Hardware", Fields: []plugin.ObjectDetailField{
+				f("cpuModel", "CPU"), f("cpuVendor", "Vendor"), f("cpuCores", "Logical cores"), f("cpuMhz", "Clock (MHz)"),
+				typed("memTotal", "Memory", plugin.ColumnBytes), typed("swapTotal", "Swap", plugin.ColumnBytes),
+			}},
+			{Title: "Agent", Fields: []plugin.ObjectDetailField{
+				f("agentVersion", "Version"), typed("readOnly", "Read-only", plugin.ColumnBool),
+				f("processes", "Processes"), f("sessions", "Sessions"),
+			}},
+		},
+	}
 }
 
 // cpuMemConfig shows current CPU and memory use as meters and charts both
@@ -176,158 +197,6 @@ func throughputConfig() plugin.MetricsConfig {
 			{Key: "diskReadRate", Label: "Read", Unit: "bytes/s", Group: "Disk"},
 			{Key: "diskWriteRate", Label: "Write", Unit: "bytes/s", Group: "Disk"},
 		},
-	}
-}
-
-func tableConfig(columns []plugin.Column) plugin.TableConfig {
-	return plugin.TableConfig{Columns: columns, EmptyText: "No records reported by this host.", Exportable: true, RowClick: plugin.RowClickDetail}
-}
-
-func liveTableConfig(columns []plugin.Column, intervalMs int, sort *plugin.SortKey) plugin.TableConfig {
-	return plugin.TableConfig{
-		Columns:           columns,
-		RefreshIntervalMs: intervalMs,
-		DefaultSort:       sort,
-		EmptyText:         emptyTextFor(columns),
-		Exportable:        true,
-		RowClick:          plugin.RowClickDetail,
-	}
-}
-
-func emptyTextFor(columns []plugin.Column) string {
-	for _, column := range columns {
-		switch column.Key {
-		case "pid":
-			return "No processes reported by this host."
-		case "unit":
-			return "No services reported by this host."
-		case "mountpoint":
-			return "No filesystems reported by this host."
-		case "localAddr":
-			return "No network connections reported by this host."
-		case "sensor":
-			return "No sensor readings reported by this host."
-		}
-	}
-	return "No records reported by this host."
-}
-
-func sortBy(field string) *plugin.SortKey { return &plugin.SortKey{Field: field, Desc: true} }
-
-func prec(n int) *int { return &n }
-
-func processColumns() []plugin.Column {
-	return []plugin.Column{
-		{Key: "pid", Label: "PID", Type: plugin.ColumnNumber, Sortable: true, Filterable: true},
-		{Key: "name", Label: "Name", Sortable: true, Filterable: true},
-		{Key: "status", Label: "Status", Type: plugin.ColumnBadge, Sortable: true, Filterable: true},
-		{Key: "user", Label: "User", Sortable: true, Filterable: true},
-		{Key: "cpuPct", Label: "CPU", Type: plugin.ColumnPercent, Precision: prec(1), Sortable: true, Filterable: true},
-		{Key: "memPct", Label: "Mem", Type: plugin.ColumnPercent, Precision: prec(1), Sortable: true, Filterable: true},
-		{Key: "rss", Label: "RSS", Type: plugin.ColumnBytes, Sortable: true, Filterable: true},
-		{Key: "threads", Label: "Threads", Type: plugin.ColumnNumber, Sortable: true, Filterable: true},
-		{Key: "createdAt", Label: "Started", Type: plugin.ColumnDateTime, Sortable: true, Filterable: true},
-		{Key: "cmdline", Label: "Command"},
-	}
-}
-
-func serviceColumns() []plugin.Column {
-	return []plugin.Column{
-		{Key: "unit", Label: "Unit", Sortable: true, Filterable: true},
-		{Key: "active", Label: "Active", Type: plugin.ColumnBadge, Sortable: true, Filterable: true, Severities: map[string]plugin.Severity{
-			"running": plugin.SeveritySuccess, "active": plugin.SeveritySuccess,
-			"stopped": plugin.SeveritySecondary, "inactive": plugin.SeveritySecondary,
-			"failed": plugin.SeverityDanger,
-		}},
-		{Key: "sub", Label: "State", Sortable: true, Filterable: true},
-		{Key: "load", Label: "Load", Sortable: true, Filterable: true},
-		{Key: "description", Label: "Description"},
-	}
-}
-
-func diskColumns() []plugin.Column {
-	return []plugin.Column{
-		{Key: "device", Label: "Device", Sortable: true, Filterable: true},
-		{Key: "mountpoint", Label: "Mount", Sortable: true, Filterable: true},
-		{Key: "fstype", Label: "FS", Sortable: true, Filterable: true},
-		{Key: "usedPct", Label: "Used", Type: plugin.ColumnPercent, Precision: prec(1), Sortable: true, Filterable: true},
-		{Key: "total", Label: "Total", Type: plugin.ColumnBytes, Sortable: true, Filterable: true},
-		{Key: "used", Label: "Used", Type: plugin.ColumnBytes, Sortable: true, Filterable: true},
-		{Key: "free", Label: "Free", Type: plugin.ColumnBytes, Sortable: true, Filterable: true},
-		{Key: "inodesUsedPct", Label: "Inodes", Type: plugin.ColumnPercent, Precision: prec(1), Sortable: true, Filterable: true},
-	}
-}
-
-func diskIOColumns() []plugin.Column {
-	return []plugin.Column{
-		{Key: "name", Label: "Device", Sortable: true, Filterable: true},
-		{Key: "readBytes", Label: "Read", Type: plugin.ColumnBytes, Sortable: true, Filterable: true},
-		{Key: "writeBytes", Label: "Written", Type: plugin.ColumnBytes, Sortable: true, Filterable: true},
-		{Key: "readCount", Label: "Reads", Type: plugin.ColumnNumber, Sortable: true, Filterable: true},
-		{Key: "writeCount", Label: "Writes", Type: plugin.ColumnNumber, Sortable: true, Filterable: true},
-		{Key: "readTime", Label: "Read time", Type: plugin.ColumnNumber, Sortable: true, Filterable: true},
-		{Key: "writeTime", Label: "Write time", Type: plugin.ColumnNumber, Sortable: true, Filterable: true},
-		{Key: "ioTime", Label: "IO time", Type: plugin.ColumnNumber, Sortable: true, Filterable: true},
-	}
-}
-
-func networkColumns() []plugin.Column {
-	return []plugin.Column{
-		{Key: "name", Label: "Name", Sortable: true, Filterable: true},
-		{Key: "addresses", Label: "Addresses"},
-		{Key: "mtu", Label: "MTU", Type: plugin.ColumnNumber, Sortable: true, Filterable: true},
-		{Key: "bytesRecv", Label: "In", Type: plugin.ColumnBytes, Sortable: true, Filterable: true},
-		{Key: "bytesSent", Label: "Out", Type: plugin.ColumnBytes, Sortable: true, Filterable: true},
-		{Key: "packetsRecv", Label: "Packets in", Type: plugin.ColumnNumber, Sortable: true, Filterable: true},
-		{Key: "packetsSent", Label: "Packets out", Type: plugin.ColumnNumber, Sortable: true, Filterable: true},
-		{Key: "flags", Label: "Flags"},
-	}
-}
-
-func connectionColumns() []plugin.Column {
-	return []plugin.Column{
-		{Key: "pid", Label: "PID", Type: plugin.ColumnNumber, Sortable: true, Filterable: true},
-		{Key: "localAddr", Label: "Local", Sortable: true, Filterable: true},
-		{Key: "remoteAddr", Label: "Remote", Sortable: true, Filterable: true},
-		{Key: "status", Label: "Status", Type: plugin.ColumnBadge, Sortable: true, Filterable: true, Severities: map[string]plugin.Severity{
-			"established": plugin.SeveritySuccess,
-			"listen":      plugin.SeverityInfo,
-			"time_wait":   plugin.SeveritySecondary,
-			"close_wait":  plugin.SeverityWarn,
-		}},
-		{Key: "family", Label: "Family", Type: plugin.ColumnNumber, Sortable: true, Filterable: true},
-		{Key: "type", Label: "Type", Type: plugin.ColumnNumber, Sortable: true, Filterable: true},
-		{Key: "uids", Label: "UIDs"},
-	}
-}
-
-func userColumns() []plugin.Column {
-	return []plugin.Column{
-		{Key: "user", Label: "User", Sortable: true, Filterable: true},
-		{Key: "terminal", Label: "Terminal", Sortable: true, Filterable: true},
-		{Key: "host", Label: "Host", Sortable: true, Filterable: true},
-		{Key: "startedAt", Label: "Started", Type: plugin.ColumnDateTime, Sortable: true, Filterable: true},
-	}
-}
-
-func sensorColumns() []plugin.Column {
-	return []plugin.Column{
-		{Key: "sensor", Label: "Sensor", Sortable: true, Filterable: true},
-		{Key: "temperature", Label: "Temp °C", Type: plugin.ColumnNumber, Precision: prec(1), Sortable: true, Filterable: true},
-		{Key: "high", Label: "High", Type: plugin.ColumnNumber, Precision: prec(1), Sortable: true, Filterable: true},
-		{Key: "critical", Label: "Critical", Type: plugin.ColumnNumber, Precision: prec(1), Sortable: true, Filterable: true},
-	}
-}
-
-func cpuColumns() []plugin.Column {
-	return []plugin.Column{
-		{Key: "cpu", Label: "CPU", Type: plugin.ColumnNumber, Sortable: true, Filterable: true},
-		{Key: "modelName", Label: "Model", Sortable: true, Filterable: true},
-		{Key: "vendor", Label: "Vendor", Sortable: true, Filterable: true},
-		{Key: "mhz", Label: "MHz", Type: plugin.ColumnNumber, Sortable: true, Filterable: true},
-		{Key: "cores", Label: "Cores", Type: plugin.ColumnNumber, Sortable: true, Filterable: true},
-		{Key: "cacheSize", Label: "Cache (KiB)", Type: plugin.ColumnNumber, Sortable: true, Filterable: true},
-		{Key: "flags", Label: "Flags"},
 	}
 }
 
