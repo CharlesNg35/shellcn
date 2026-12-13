@@ -331,10 +331,13 @@ func listBlocking(rc *plugin.RequestContext) (any, error) {
 SELECT b.pid, b.usename AS "user", b.state, b.query, b.backend_type,
        count(*) AS waiting,
        string_agg(w.pid::text, ', ' ORDER BY w.pid) AS waiting_pids,
-       max(EXTRACT(EPOCH FROM clock_timestamp() - w.state_change))::float8 AS waiting_seconds,
-       (array_agg(w.query ORDER BY w.state_change))[1] AS waiting_query,
+       max(EXTRACT(EPOCH FROM clock_timestamp() - ws.since))::float8 AS waiting_seconds,
+       (array_agg(w.query ORDER BY ws.since))[1] AS waiting_query,
        b.pid = pg_backend_pid() AS own, `+signalAllowed("b")+` AS allowed
 FROM pg_stat_activity w
+CROSS JOIN LATERAL (
+  SELECT COALESCE((SELECT min(l.waitstart) FROM pg_locks l WHERE l.pid = w.pid AND NOT l.granted), w.state_change) AS since
+) AS ws
 CROSS JOIN LATERAL (SELECT DISTINCT unnest(pg_blocking_pids(w.pid)) AS pid) AS blocker
 JOIN pg_stat_activity b ON b.pid = blocker.pid
 WHERE w.wait_event_type = 'Lock'

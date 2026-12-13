@@ -70,16 +70,19 @@ func TestSessionActivityIntegration(t *testing.T) {
 		_, err := victimTx.Exec(ctx, `SELECT pg_sleep(30)`)
 		sleepDone <- err
 	}()
+	// The waiter is busy for 2 s before it queues on the lock, so its wait is
+	// measured from the lock request (waitstart), not from the statement start.
+	waiterStarted := time.Now()
 	waitDone := make(chan error, 1)
 	go func() {
-		_, err := waiter.Exec(ctx, `SELECT count(*) FROM shellcn_activity_lock`)
+		_, err := waiter.Exec(ctx, `DO $$ BEGIN PERFORM pg_sleep(2); PERFORM count(*) FROM shellcn_activity_lock; END $$`)
 		waitDone <- err
 	}()
 	second := dial(ctx, t, dsn)
 	secondPID := second.PgConn().PID()
 	secondDone := make(chan error, 1)
 	go func() {
-		_, err := second.Exec(ctx, `SELECT count(*) FROM shellcn_activity_lock`)
+		_, err := second.Exec(ctx, `DO $$ BEGIN PERFORM pg_sleep(2); PERFORM count(*) FROM shellcn_activity_lock; END $$`)
 		secondDone <- err
 	}()
 
@@ -114,6 +117,9 @@ func TestSessionActivityIntegration(t *testing.T) {
 	}
 	if got := blockerRows[0]; intValue(got["waiting"]) != 2 || got["waiting_pids"] != fmt.Sprintf("%d, %d", min(waiterPID, secondPID), max(waiterPID, secondPID)) {
 		t.Fatalf("blocker row should aggregate waiters %d and %d: %#v", waiterPID, secondPID, got)
+	}
+	if waited, sinceStart := floatValue(blockerRows[0]["waiting_seconds"]), time.Since(waiterStarted).Seconds(); waited > sinceStart-1.5 {
+		t.Fatalf("waiting_seconds %.2f counts the waiter's busy time (statement started %.2f s ago)", waited, sinceStart)
 	}
 	victimDetail, err := call(rw, sessionDetail, map[string]string{"pid": fmt.Sprint(victimPID)})
 	if err != nil || intValue(victimDetail.(plugin.TableRow)["blocking"]) != 2 {
@@ -315,4 +321,11 @@ func TestSessionSignalsFollowServerRules(t *testing.T) {
 	}
 	_, _ = admin.Exec(ctx, fmt.Sprintf(`SELECT pg_cancel_backend(%d)`, superPID))
 	<-superDone
+}
+
+func floatValue(v any) float64 {
+	if f, ok := v.(float64); ok {
+		return f
+	}
+	return float64(intValue(v))
 }
