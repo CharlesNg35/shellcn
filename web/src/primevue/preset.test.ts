@@ -430,6 +430,7 @@ describe("primeVuePassthrough", () => {
     expect(show.attributes("role")).toBe("button");
     expect(show.attributes("tabindex")).toBe("0");
     expect(show.attributes("aria-label")).toBe("Show password");
+    expect(show.attributes("aria-hidden")).toBe("false");
 
     await show.trigger("keydown", { key: "Enter" });
     await new Promise((r) => requestAnimationFrame(() => r(null)));

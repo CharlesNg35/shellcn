@@ -13,7 +13,7 @@ export const fieldSurface = cn(
 export const fieldLabel =
   "text-sm font-medium wrap-break-word text-surface-700 dark:text-surface-200";
 export const fieldHelp =
-  "text-xs leading-relaxed wrap-break-word text-surface-500 dark:text-surface-400";
+  "text-xs leading-relaxed wrap-break-word text-muted-color";
 export const fieldError =
   "flex items-start gap-1 text-xs wrap-break-word text-rose-600 dark:text-rose-400";
 const focusRing =
@@ -56,9 +56,9 @@ export const searchInputClass = cn(
 );
 export const searchFieldClass = "relative block w-full";
 export const searchIconLeftClass =
-  "pointer-events-none absolute inset-y-0 left-3 flex items-center justify-center text-surface-400";
+  "pointer-events-none absolute inset-y-0 left-3 flex items-center justify-center text-muted-color";
 export const searchIconRightClass =
-  "pointer-events-none absolute inset-y-0 right-3 flex items-center justify-center text-surface-400";
+  "pointer-events-none absolute inset-y-0 right-3 flex items-center justify-center text-muted-color";
 
 export const dialogRoot = (maxWidth = "max-w-md"): string =>
   cn(
@@ -87,13 +87,13 @@ export const opsDetailRow =
   "grid min-h-9 min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-0.5 px-4 py-1.5 text-sm @md:grid-cols-[minmax(7rem,10rem)_minmax(0,1fr)_auto]";
 export const opsUsageRow =
   "grid min-w-0 grid-cols-1 gap-2 px-4 py-2 text-sm @md:grid-cols-[minmax(7rem,10rem)_minmax(0,1fr)] @md:gap-3";
-export const opsDetailLabel = "text-surface-500 dark:text-surface-400";
+export const opsDetailLabel = "text-muted-color";
 export const opsDetailValue =
   "min-w-[8ch] wrap-break-word whitespace-pre-wrap text-surface-900 dark:text-surface-100";
 export const opsUsageValue =
   "text-right text-xs font-medium text-surface-600 tabular-nums dark:text-surface-300";
 export const opsUsageCaption =
-  "mt-1 flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-surface-500 dark:text-surface-400";
+  "mt-1 flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-muted-color";
 export const opsStatGrid =
   "grid grid-cols-[repeat(auto-fit,minmax(10rem,1fr))] gap-3";
 export const opsStatTile =
@@ -103,11 +103,8 @@ const buttonBase =
   "inline-flex min-w-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md text-sm font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-primary-500/40 disabled:pointer-events-none disabled:opacity-50";
 
 const segmentOption =
-  "inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded text-surface-500 transition-colors hover:bg-surface-100 hover:text-surface-800 data-[p-checked=true]:bg-surface-100 data-[p-checked=true]:text-surface-900 dark:hover:bg-surface-800 dark:hover:text-surface-100 dark:data-[p-checked=true]:bg-surface-800 dark:data-[p-checked=true]:text-surface-0";
+  "inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded text-muted-color transition-colors hover:bg-surface-100 hover:text-surface-800 data-[p-checked=true]:bg-surface-100 data-[p-checked=true]:text-surface-900 dark:hover:bg-surface-800 dark:hover:text-surface-100 dark:data-[p-checked=true]:bg-surface-800 dark:data-[p-checked=true]:text-surface-0";
 
-// A local pcToggleButton pass-through replaces the preset's option classes, so
-// SelectButtons with text options build theirs from this to keep hover and
-// checked styles.
 const PASSWORD_TOGGLE =
   '[data-pc-section="maskicon"],[data-pc-section="unmaskicon"]';
 
@@ -116,9 +113,11 @@ const PASSWORD_TOGGLE =
 function passwordToggle(label: string) {
   return {
     class:
-      "absolute right-3 top-1/2 -translate-y-1/2 cursor-pointer rounded-sm text-surface-400 transition-colors outline-none hover:text-surface-600 focus-visible:ring-2 focus-visible:ring-primary-500/40 dark:hover:text-surface-300",
+      "absolute right-3 top-1/2 -translate-y-1/2 cursor-pointer rounded-sm text-muted-color transition-colors outline-none hover:text-surface-600 focus-visible:ring-2 focus-visible:ring-primary-500/40 dark:hover:text-surface-300",
     role: "button",
     tabindex: 0,
+    // The icon component hides itself from assistive tech; as a control it must not be.
+    "aria-hidden": "false",
     "aria-label": label,
     onKeydown(e: KeyboardEvent) {
       if (e.key !== "Enter" && e.key !== " ") return;
@@ -133,6 +132,9 @@ function passwordToggle(label: string) {
   };
 }
 
+// A local pcToggleButton pass-through replaces the preset's option classes, so
+// SelectButtons with text options build theirs from this to keep hover and
+// checked styles.
 export function segmentTextOption(extra = ""): string {
   return cn(segmentOption, "w-auto px-2 text-xs font-medium", extra);
 }
@@ -291,7 +293,7 @@ const selectFilterHeader =
 const selectFilterContainer = "relative flex w-full min-w-0 items-center";
 const selectFilterInput = searchInputClass;
 const selectFilterIconContainer =
-  "pointer-events-none absolute inset-y-0 left-3 flex items-center justify-center text-surface-400";
+  "pointer-events-none absolute inset-y-0 left-3 flex items-center justify-center text-muted-color";
 const selectFilterIcon = "h-4 w-4";
 const overlayTransition = {
   enterFromClass: "opacity-0 scale-95",
@@ -433,7 +435,7 @@ const paginator = {
   prevIcon: "h-4 w-4",
   nextIcon: "h-4 w-4",
   lastIcon: "h-4 w-4",
-  current: "px-2 text-xs text-surface-500 dark:text-surface-400",
+  current: "px-2 text-xs text-muted-color",
   pcRowPerPageDropdown: {
     root: cn(
       "flex min-w-20 items-center justify-between text-sm transition duration-150",
@@ -442,7 +444,7 @@ const paginator = {
     ),
     label:
       "min-w-0 flex-1 truncate px-2.5 py-1.5 text-left text-surface-800 dark:text-surface-100",
-    dropdown: "shrink-0 px-2 text-surface-400",
+    dropdown: "shrink-0 px-2 text-muted-color",
     overlay,
     transition: overlayTransition,
     listContainer: "max-h-60 overflow-auto p-1",
@@ -498,7 +500,7 @@ export const primeVuePassthrough = {
         "min-w-0 flex-1 truncate text-left text-surface-800 dark:text-surface-100",
         fieldSize[sizeKey(o)],
       ),
-    dropdown: "shrink-0 px-2 text-surface-400",
+    dropdown: "shrink-0 px-2 text-muted-color",
     loadingIcon: "h-4 w-4 animate-spin",
     overlay: selectOverlay,
     transition: overlayTransition,
@@ -509,7 +511,7 @@ export const primeVuePassthrough = {
     pcFilter: { root: selectFilterInput },
     pcFilterIconContainer: { root: selectFilterIconContainer },
     filterIcon: selectFilterIcon,
-    emptyMessage: "px-3 py-2 text-sm text-surface-400",
+    emptyMessage: "px-3 py-2 text-sm text-muted-color",
   },
 
   checkbox,
@@ -522,8 +524,8 @@ export const primeVuePassthrough = {
     ),
     labelContainer: "min-w-0 flex-1 overflow-hidden",
     label:
-      "flex min-h-9 flex-wrap items-center gap-1.5 px-2 py-1.5 text-left text-surface-500 dark:text-surface-400",
-    dropdown: "shrink-0 px-2 text-surface-400",
+      "flex min-h-9 flex-wrap items-center gap-1.5 px-2 py-1.5 text-left text-muted-color",
+    dropdown: "shrink-0 px-2 text-muted-color",
     loadingIcon: "h-4 w-4 animate-spin",
     overlay: selectOverlay,
     transition: overlayTransition,
@@ -538,11 +540,11 @@ export const primeVuePassthrough = {
       "flex cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm text-surface-700 transition-colors data-[p-focused=true]:bg-surface-100 dark:text-surface-200 dark:data-[p-focused=true]:bg-surface-800",
     optionLabel: "min-w-0 flex-1 truncate",
     pcOptionCheckbox: checkbox,
-    emptyMessage: "px-3 py-2 text-sm text-surface-400",
+    emptyMessage: "px-3 py-2 text-sm text-muted-color",
     pcChip: {
       root: "inline-flex items-center gap-1 rounded bg-surface-100 py-0.5 pl-2 pr-1 text-xs text-surface-700 dark:bg-surface-800 dark:text-surface-200",
       removeIcon:
-        "h-3.5 w-3.5 cursor-pointer text-surface-400 transition-colors hover:text-surface-700 dark:hover:text-surface-200",
+        "h-3.5 w-3.5 cursor-pointer text-muted-color transition-colors hover:text-surface-700 dark:hover:text-surface-200",
     },
   },
 
@@ -559,20 +561,20 @@ export const primeVuePassthrough = {
     input:
       "w-full min-w-16 bg-transparent px-0.5 py-1 text-sm text-surface-800 outline-none placeholder:text-surface-400 dark:text-surface-100",
     dropdown:
-      "absolute right-0 top-0 flex h-full items-center px-2 text-surface-400",
+      "absolute right-0 top-0 flex h-full items-center px-2 text-muted-color",
     loader:
-      "absolute right-2 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-surface-400 data-[p-has-dropdown=true]:right-8",
+      "absolute right-2 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-muted-color data-[p-has-dropdown=true]:right-8",
     overlay,
     transition: overlayTransition,
     listContainer: "max-h-60 overflow-auto p-1",
     option,
     optionLabel: "min-w-0 flex-1 truncate",
-    emptyMessage: "px-3 py-2 text-sm text-surface-400",
+    emptyMessage: "px-3 py-2 text-sm text-muted-color",
     pcChip: {
       root: "inline-flex max-w-full items-center gap-1 rounded bg-surface-100 py-0.5 pl-2 pr-1 text-xs text-surface-700 dark:bg-surface-800 dark:text-surface-200 data-[p-focused=true]:ring-2 data-[p-focused=true]:ring-primary-500/40",
       label: "min-w-0 truncate",
       removeIcon:
-        "h-3.5 w-3.5 shrink-0 cursor-pointer text-surface-400 transition-colors hover:text-surface-700 dark:hover:text-surface-200",
+        "h-3.5 w-3.5 shrink-0 cursor-pointer text-muted-color transition-colors hover:text-surface-700 dark:hover:text-surface-200",
     },
   },
 
@@ -603,7 +605,7 @@ export const primeVuePassthrough = {
     nodeContent:
       "mx-1 my-px flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1.5 transition-colors hover:bg-surface-100 data-[p-selected=true]:bg-primary-50 data-[p-selected=true]:text-primary-700 dark:hover:bg-surface-800 dark:data-[p-selected=true]:bg-primary-500/10 dark:data-[p-selected=true]:text-primary-200",
     nodeToggleButton:
-      "flex h-5 w-5 shrink-0 items-center justify-center rounded text-surface-400 transition-colors hover:bg-surface-200 hover:text-surface-700 data-[p-leaf=true]:invisible dark:hover:bg-surface-700 dark:hover:text-surface-100",
+      "flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted-color transition-colors hover:bg-surface-200 hover:text-surface-700 data-[p-leaf=true]:invisible dark:hover:bg-surface-700 dark:hover:text-surface-100",
     nodeLabel: "flex-1 truncate text-surface-700 dark:text-surface-200",
     nodeChildren: "pl-3",
   },
@@ -620,7 +622,7 @@ export const primeVuePassthrough = {
     root: "flex flex-col",
     event: "flex min-h-16",
     eventOpposite:
-      "w-36 min-w-0 max-w-48 shrink pr-4 text-right text-xs text-surface-500 dark:text-surface-400",
+      "w-36 min-w-0 max-w-48 shrink pr-4 text-right text-xs text-muted-color",
     eventSeparator: "flex shrink-0 flex-col items-center",
     eventMarker:
       "z-10 flex h-6 w-6 items-center justify-center rounded-full border border-surface-300 bg-surface-0 text-surface-500 dark:border-surface-700 dark:bg-surface-950 dark:text-surface-300",
@@ -715,7 +717,7 @@ export const primeVuePassthrough = {
     itemContent:
       "flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-surface-700 transition-colors hover:bg-surface-100 dark:text-surface-200 dark:hover:bg-surface-800",
     itemLink: "flex min-w-0 flex-1 items-center gap-2",
-    itemIcon: "h-3.5 w-3.5 shrink-0 text-surface-500",
+    itemIcon: "h-3.5 w-3.5 shrink-0 text-muted-color",
     itemLabel: "min-w-0 flex-1 truncate",
     submenu: cn(overlay, "absolute z-[1101] mt-0 min-w-44"),
     separator: "my-1 border-t border-surface-200 dark:border-surface-800",
@@ -753,10 +755,10 @@ export const primeVuePassthrough = {
     content: dialogContent,
     footer: dialogFooter,
     pcMaximizeButton: {
-      root: "rounded-md p-1 text-surface-400 transition-colors hover:bg-surface-100 hover:text-surface-600 dark:hover:bg-surface-800 dark:hover:text-surface-200",
+      root: "rounded-md p-1 text-muted-color transition-colors hover:bg-surface-100 hover:text-surface-600 dark:hover:bg-surface-800 dark:hover:text-surface-200",
     },
     pcCloseButton: {
-      root: "rounded-md p-1 text-surface-400 transition-colors hover:bg-surface-100 hover:text-surface-600 dark:hover:bg-surface-800 dark:hover:text-surface-200",
+      root: "rounded-md p-1 text-muted-color transition-colors hover:bg-surface-100 hover:text-surface-600 dark:hover:bg-surface-800 dark:hover:text-surface-200",
     },
     transition: dialogTransition,
   },
@@ -805,7 +807,7 @@ export const primeVuePassthrough = {
     body: "p-4",
     caption: "mb-3",
     title: "text-base font-semibold text-surface-900 dark:text-surface-0",
-    subtitle: "mt-1 text-sm text-surface-500 dark:text-surface-400",
+    subtitle: "mt-1 text-sm text-muted-color",
     content: "text-sm",
     footer: "mt-4 flex items-center justify-end gap-2",
   },
@@ -835,7 +837,7 @@ export const primeVuePassthrough = {
   },
 
   divider: {
-    root: "my-3 flex items-center border-0 text-xs font-medium text-surface-400 before:h-px before:flex-1 before:bg-surface-200 after:h-px after:flex-1 after:bg-surface-200 dark:before:bg-surface-800 dark:after:bg-surface-800",
+    root: "my-3 flex items-center border-0 text-xs font-medium text-muted-color before:h-px before:flex-1 before:bg-surface-200 after:h-px after:flex-1 after:bg-surface-200 dark:before:bg-surface-800 dark:after:bg-surface-800",
     content:
       "mx-3 inline-flex shrink-0 items-center gap-1 bg-surface-0 px-1 dark:bg-surface-950",
   },
@@ -854,13 +856,13 @@ export const primeVuePassthrough = {
     root: "relative block w-full",
     pcInputText: { root: inputBase },
     dropdown:
-      "absolute right-0 top-0 flex h-full items-center px-2 text-surface-400 transition-colors hover:text-surface-700 dark:hover:text-surface-200",
+      "absolute right-0 top-0 flex h-full items-center px-2 text-muted-color transition-colors hover:text-surface-700 dark:hover:text-surface-200",
     dropdownIcon: "h-4 w-4",
     inputIconContainer:
-      "absolute right-3 top-1/2 -translate-y-1/2 text-surface-400",
+      "absolute right-3 top-1/2 -translate-y-1/2 text-muted-color",
     inputIcon: "h-4 w-4",
     clearIcon:
-      "absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 cursor-pointer text-surface-400 hover:text-surface-700 dark:hover:text-surface-200",
+      "absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 cursor-pointer text-muted-color hover:text-surface-700 dark:hover:text-surface-200",
     panel: overlay,
     transition: overlayTransition,
     calendarContainer: "p-2",
@@ -881,7 +883,7 @@ export const primeVuePassthrough = {
     selectYear:
       "rounded px-2 py-1 text-sm transition-colors hover:bg-surface-100 dark:hover:bg-surface-800",
     dayView: "w-full border-collapse",
-    weekDay: "text-xs font-medium text-surface-400",
+    weekDay: "text-xs font-medium text-muted-color",
     dayCell: "p-0.5 text-center",
     day: "mx-auto flex h-8 w-8 items-center justify-center rounded-md text-sm transition-colors hover:bg-surface-100 data-[p-selected=true]:bg-primary-500 data-[p-selected=true]:text-white data-[p-today=true]:font-semibold dark:hover:bg-surface-800",
     monthView: "grid grid-cols-3 gap-1 p-2",
@@ -952,11 +954,11 @@ export const primeVuePassthrough = {
       bodyCell:
         "border-b border-surface-100 px-[var(--grid-px,1rem)] py-[var(--grid-py,0.5rem)] text-surface-700 outline-none focus-visible:shadow-[inset_0_0_0_2px_var(--p-primary-500)] data-[in-range=true]:bg-primary-50 data-[sticky]:sticky data-[sticky]:z-[1] data-[sticky]:bg-surface-0 group-hover/row:data-[sticky]:bg-surface-50 dark:border-surface-800/60 dark:text-surface-200 dark:data-[in-range=true]:bg-primary-500/15 dark:data-[sticky]:bg-surface-950 dark:group-hover/row:data-[sticky]:bg-surface-900",
       columnHeaderContent: "flex items-center gap-1",
-      sortIcon: "h-3.5 w-3.5 text-surface-400",
+      sortIcon: "h-3.5 w-3.5 text-muted-color",
     },
     bodyRow:
       "group/row cursor-pointer outline-none transition-colors hover:bg-surface-50 focus-visible:bg-primary-50/70 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary-500 data-[p-selected=true]:bg-primary-50/70 dark:hover:bg-surface-900 dark:focus-visible:bg-primary-500/15 dark:data-[p-selected=true]:bg-primary-500/10",
-    emptyMessageCell: "px-4 py-6 text-center text-surface-400",
+    emptyMessageCell: "px-4 py-6 text-center text-muted-color",
     pcRowCheckbox: checkbox,
     pcHeaderCheckbox: checkbox,
   },
