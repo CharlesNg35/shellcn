@@ -762,7 +762,13 @@
             "delete": {
               "type": "string"
             },
+            "details": {
+              "type": "string"
+            },
             "download": {
+              "type": "string"
+            },
+            "link": {
               "type": "string"
             },
             "mkdir": {
@@ -790,6 +796,13 @@
           "properties": {
             "fieldName": {
               "type": "string"
+            },
+            "keepBoth": {
+              "type": "string",
+              "enum": [
+                "exclusive",
+                "checked"
+              ]
             },
             "maxBytes": {
               "type": "number"

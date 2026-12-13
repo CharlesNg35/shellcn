@@ -44,6 +44,11 @@ type Options struct {
 	RootPath  string
 	TLSMode   TLSMode
 	VerifyTLS bool
+	// PassiveMin and PassiveMax bound the data ports the server may offer;
+	// zero leaves that end open.
+	PassiveMin  int
+	PassiveMax  int
+	DisableEPSV bool
 }
 
 type Session struct {
@@ -86,6 +91,7 @@ type Client struct {
 	// on servers whose machine listings (MLSD) follow links.
 	listerMu sync.Mutex
 	lister   *ftplib.ServerConn
+	info     *connInfo
 }
 
 type ftpControlConn struct {
@@ -104,7 +110,7 @@ func (c ftpControlConn) Write(b []byte) (int, error) {
 // clientTLSConfig shares one session cache between the control connection and
 // every data connection: servers such as vsftpd (require_ssl_reuse) refuse a
 // data channel that does not resume the control channel's TLS session.
-func clientTLSConfig(opts Options) *tls.Config {
+func clientTLSConfig(opts Options, info *connInfo) *tls.Config {
 	if opts.TLSMode == TLSNone {
 		return nil
 	}
@@ -112,6 +118,10 @@ func clientTLSConfig(opts Options) *tls.Config {
 		ServerName:         opts.Host,
 		InsecureSkipVerify: !opts.VerifyTLS,
 		ClientSessionCache: tls.NewLRUClientSessionCache(8),
+		VerifyConnection: func(cs tls.ConnectionState) error {
+			info.recordTLS(cs)
+			return nil
+		},
 	}
 }
 
@@ -120,8 +130,14 @@ func Connect(ctx context.Context, cfg plugin.ConnectConfig, opts Options) (plugi
 		return nil, err
 	}
 	addr := net.JoinHostPort(opts.Host, strconv.Itoa(opts.Port))
-	tlsConfig := clientTLSConfig(opts)
+	info := &connInfo{opts: opts}
+	tlsConfig := clientTLSConfig(opts, info)
 	dial := func(network, address string) (net.Conn, error) {
+		if address != addr {
+			if err := checkDataPort(address, opts); err != nil {
+				return nil, err
+			}
+		}
 		dialCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 		defer cancel()
 		conn, err := cfg.Net.DialContext(dialCtx, network, address)
@@ -142,6 +158,7 @@ func Connect(ctx context.Context, cfg plugin.ConnectConfig, opts Options) (plugi
 			ftplib.DialWithDialFunc(dial),
 			ftplib.DialWithTimeout(15 * time.Second),
 			ftplib.DialWithShutTimeout(10 * time.Second),
+			ftplib.DialWithDisabledEPSV(opts.DisableEPSV),
 		}
 		if opts.TLSMode == TLSImplicit {
 			ftpOpts = append(ftpOpts, ftplib.DialWithTLS(tlsConfig))
@@ -162,7 +179,7 @@ func Connect(ctx context.Context, cfg plugin.ConnectConfig, opts Options) (plugi
 	if err != nil {
 		return nil, err
 	}
-	return NewSession(&Client{conn: conn, root: opts.RootPath, dial: login}), nil
+	return NewSession(&Client{conn: conn, root: opts.RootPath, dial: login, info: info}), nil
 }
 
 func normalizeOptions(cfg plugin.ConnectConfig, opts *Options) error {
@@ -219,7 +236,8 @@ func normalizeOptions(cfg plugin.ConnectConfig, opts *Options) error {
 		opts.RootPath = "/"
 	}
 	opts.VerifyTLS = cfg.BoolOr("verify_tls", opts.VerifyTLS)
-	return nil
+	opts.DisableEPSV = !cfg.BoolOr("epsv", true)
+	return passiveRange(cfg, opts)
 }
 
 func (c *Client) Home(context.Context) (string, error) {

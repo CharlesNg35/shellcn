@@ -29,10 +29,20 @@ import {
 // rest wait in line.
 export const MAX_CONCURRENT_TRANSFERS = 3;
 
+// A transfer's name with its last segment swapped, so a file inside an
+// uploaded folder keeps its folder.
+function renamed(display: string, name: string): string {
+  const slash = display.lastIndexOf("/");
+  return slash < 0 ? name : `${display.slice(0, slash + 1)}${name}`;
+}
+
 interface Job {
   run: (signal: AbortSignal, t: Transfer) => Promise<void>;
   controller?: AbortController;
   overwrite: boolean;
+  // The server keeps the existing file and writes this one under the first
+  // free "name (n).ext", reporting the name it used.
+  keepBoth: boolean;
   // Called when an upload lands, so a browser showing its folder refreshes.
   changed: string[];
 }
@@ -169,7 +179,8 @@ export const useTransferStore = defineStore("fileTransfers", () => {
         e instanceof ApiError &&
         e.status === 409 &&
         t.kind === "upload" &&
-        !job.overwrite
+        !job.overwrite &&
+        !job.keepBoth
       ) {
         finish(t, TransferState.Conflict, describeFileError(e));
       } else {
@@ -201,6 +212,7 @@ export const useTransferStore = defineStore("fileTransfers", () => {
   ): Job {
     const job: Job = {
       overwrite: false,
+      keepBoth: false,
       changed,
       run: async (signal, t) => {
         await ensureDir(dir);
@@ -209,7 +221,8 @@ export const useTransferStore = defineStore("fileTransfers", () => {
           [target.pathParam]: dir,
         };
         if (job.overwrite) params.overwrite = "1";
-        await uploadFiles(
+        else if (job.keepBoth) params.keep_both = "1";
+        const result = await uploadFiles(
           target.connectionId,
           target.routeId,
           target.ctx,
@@ -225,6 +238,10 @@ export const useTransferStore = defineStore("fileTransfers", () => {
             },
           },
         );
+        const used = (result as { names?: unknown }).names;
+        const name = Array.isArray(used) ? used[0] : undefined;
+        if (typeof name === "string" && name !== file.name)
+          t.name = renamed(t.name, name);
       },
     };
     return job;
@@ -258,6 +275,7 @@ export const useTransferStore = defineStore("fileTransfers", () => {
         state: tooLarge ? TransferState.Failed : TransferState.Queued,
         error: tooLarge,
         fatal: Boolean(tooLarge),
+        keepBoth: target.keepBoth,
       },
       uploadJob(target, file, dir, ensureDir, changed),
     );
@@ -372,7 +390,7 @@ export const useTransferStore = defineStore("fileTransfers", () => {
           handedOff: true,
           finishedAt: Date.now(),
         },
-        { overwrite: false, changed: [], run: async () => {} },
+        { overwrite: false, keepBoth: false, changed: [], run: async () => {} },
       );
       return;
     }
@@ -388,6 +406,7 @@ export const useTransferStore = defineStore("fileTransfers", () => {
       },
       {
         overwrite: false,
+        keepBoth: false,
         changed: [],
         run: (signal, t) =>
           downloadWithProgress(url, name, signal, (loaded, total) => {
@@ -436,6 +455,19 @@ export const useTransferStore = defineStore("fileTransfers", () => {
       if (t.state === TransferState.Conflict) replace(t.id);
   }
 
+  function keepBoth(id: string): void {
+    const t = find(id);
+    const job = jobs.get(id);
+    if (!t?.keepBoth || !job || t.state !== TransferState.Conflict) return;
+    job.keepBoth = true;
+    retry(id);
+  }
+
+  function keepBothAll(connectionId: string): void {
+    for (const t of forConnection(connectionId))
+      if (t.state === TransferState.Conflict) keepBoth(t.id);
+  }
+
   function remove(id: string): void {
     const t = find(id);
     if (!t) return;
@@ -479,6 +511,8 @@ export const useTransferStore = defineStore("fileTransfers", () => {
     retry,
     replace,
     replaceAll,
+    keepBoth,
+    keepBothAll,
     remove,
     clearFinished,
     cancelAll,

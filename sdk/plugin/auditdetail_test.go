@@ -42,7 +42,7 @@ func TestAuditDetailKeepsAtMostTheKeyCapButUpdatesKnownKeys(t *testing.T) {
 
 func TestAuditDetailRefusesTheCoreAuditKeys(t *testing.T) {
 	rc := NewRequestContext(context.Background(), User{}, nil, nil, nil, nil)
-	for _, k := range []string{"path", "Connection", "connection_id", "actor", "user.id", "RISK", "source"} {
+	for _, k := range []string{"path", "Connection", "connection_id", "actor", "user.id", "RISK", "source", "time", "Timestamp", "remote_addr", "id", "params"} {
 		rc.AuditDetail(k, "spoof")
 	}
 	rc.AuditDetail("paths", "/srv/a")
@@ -59,11 +59,22 @@ func TestAuditDetailIsSafeForConcurrentUse(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			rc.AuditDetail(fmt.Sprintf("k%02d", i), "x")
-			_ = rc.AuditDetails()
 		}()
 	}
 	wg.Wait()
 	if n := len(rc.AuditDetails()); n != 16 {
 		t.Fatalf("kept %d keys, want 16", n)
+	}
+}
+
+func TestAuditDetailAfterTheGatewayReadItIsDropped(t *testing.T) {
+	rc := NewRequestContext(context.Background(), User{}, nil, nil, nil, nil)
+	rc.AuditDetail("paths", "/srv/a")
+	if got := rc.AuditDetails(); got["paths"] != "/srv/a" {
+		t.Fatalf("details = %v", got)
+	}
+	rc.AuditDetail("late", "x")
+	if got := rc.AuditDetails(); len(got) != 1 {
+		t.Fatalf("a detail recorded after the read was kept: %v", got)
 	}
 }

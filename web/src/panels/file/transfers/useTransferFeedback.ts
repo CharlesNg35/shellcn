@@ -1,3 +1,4 @@
+import type { KeepBothMode } from "@/types/projection";
 import { computed, ref, watch } from "vue";
 import type { FileFeedback } from "../composables/useFileFeedback";
 import { TransferState, type Transfer } from "./types";
@@ -54,8 +55,21 @@ export function useTransferFeedback(
     return `${list.length} files already exist here, among them ${list[0]!.name}`;
   });
 
+  // Keep both is offered only when every conflict's route supports it; it is
+  // "checked" (best effort) as soon as one of them cannot create exclusively.
+  const keepBothMode = computed<KeepBothMode | undefined>(() => {
+    const list = conflicts.value;
+    if (!list.length || list.some((t) => !t.keepBoth)) return undefined;
+    return list.some((t) => t.keepBoth === "checked") ? "checked" : "exclusive";
+  });
+
   function replaceConflicts(): void {
     for (const t of conflicts.value) store.replace(t.id);
+    raised.value = [];
+  }
+
+  function keepBothConflicts(): void {
+    for (const t of conflicts.value) store.keepBoth(t.id);
     raised.value = [];
   }
 
@@ -64,5 +78,12 @@ export function useTransferFeedback(
     raised.value = [];
   }
 
-  return { conflicts, conflictMessage, replaceConflicts, skipConflicts };
+  return {
+    conflicts,
+    conflictMessage,
+    keepBothMode,
+    replaceConflicts,
+    keepBothConflicts,
+    skipConflicts,
+  };
 }

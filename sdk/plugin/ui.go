@@ -305,6 +305,13 @@ type FileBrowserRoutes struct {
 	// the "q" param. It answers {items, truncated, reason, scanned} and bounds
 	// its own walk (depth, results, time).
 	Search string `json:"search,omitempty"`
+	// Details answers protocol facts for the path param as titled sections
+	// of label/value rows ({sections: [{title, rows: [{label, value, mono}]}]}),
+	// shown under an entry's properties.
+	Details string `json:"details,omitempty"`
+	// Link answers a time-limited direct URL for the file in the path param
+	// ({url, expiresIn}), from the "expiry" param in seconds.
+	Link string `json:"link,omitempty"`
 }
 
 // MaxUploadBytes is the gateway's per-request upload cap. A file browser's
@@ -318,7 +325,23 @@ type FileUploadConfig struct {
 	FieldName string `json:"fieldName,omitempty"`
 	Multiple  bool   `json:"multiple,omitempty"`
 	MaxBytes  int64  `json:"maxBytes,omitempty"`
+	// KeepBoth says the route accepts keep_both=1: a file whose name is taken
+	// is written under the first free "name (n).ext" in one upload, and the
+	// answer lists the names used ({names: [...]}). Empty means unsupported.
+	KeepBoth KeepBothMode `json:"keepBoth,omitempty"`
 }
+
+// KeepBothMode is how firmly an upload route reserves a kept copy's name.
+type KeepBothMode string
+
+const (
+	// KeepBothExclusive creates the copy with an exclusive create, so two
+	// uploads can never land on the same name.
+	KeepBothExclusive KeepBothMode = "exclusive"
+	// KeepBothChecked re-checks the name right before the write; two uploads
+	// racing for the same name can still overwrite one another.
+	KeepBothChecked KeepBothMode = "checked"
+)
 
 type FormPanelConfig struct {
 	SubmitRouteID string            `json:"submitRouteId,omitempty"`

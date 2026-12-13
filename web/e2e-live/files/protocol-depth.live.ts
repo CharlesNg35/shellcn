@@ -1,0 +1,96 @@
+import type { Page } from "@playwright/test";
+import type { LiveProtocol } from "../connections";
+import { uniqueName } from "../fixtures";
+import { snapOverlay } from "../snap";
+import { expect, main, test } from "../smoke";
+import { newFolder, openFolder, uploadText } from "./browser";
+
+// Where each target lets the test user write, and a fact its details must
+// show.
+const targets: Record<string, { start: string | null; fact: RegExp }> = {
+  sftp: { start: "data", fact: /Owner\s*\d+|Owner\s*\w+ \(\d+\)/ },
+  ftp: { start: null, fact: /Encryption\s*None/ },
+  ftps: { start: null, fact: /TLS\s*Version\s*TLS 1\.[23]/ },
+  smb: { start: null, fact: /Attributes\s*Archive|Created/ },
+  s3: { start: null, fact: /Storage class\s*STANDARD/ },
+  webdav: { start: null, fact: /ETag/ },
+};
+
+async function openProperties(page: Page, name: string): Promise<void> {
+  await main(page).getByRole("row", { name, exact: true }).click({
+    button: "right",
+  });
+  await page.getByRole("menuitem", { name: /Properties/ }).click();
+}
+
+for (const [protocol, { start, fact }] of Object.entries(targets)) {
+  test(`${protocol}: properties show the protocol's own facts, and a conflicting upload can keep both`, async ({
+    page,
+    connectLive,
+    issues,
+  }) => {
+    // The second upload is refused as a conflict on purpose.
+    issues.allow(/status of 409 \(Conflict\)/);
+    await connectLive(protocol as LiveProtocol);
+    if (start) await openFolder(page, start);
+    const work = uniqueName("depth");
+    await newFolder(page, work);
+    await openFolder(page, work);
+    await uploadText(page, "report.txt", "first");
+    await expect(
+      main(page).getByRole("row", { name: "report.txt", exact: true }),
+    ).toBeVisible();
+
+    await openProperties(page, "report.txt");
+    const dialog = page.getByRole("dialog", { name: "report.txt properties" });
+    const details = dialog.locator('[data-test="file-details"]');
+    await expect(details).toHaveAttribute("aria-busy", "false");
+    await expect(details).toContainText(fact);
+    await snapOverlay(page, "properties");
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+
+    await uploadText(page, "report.txt", "second");
+    const conflict = page.getByRole("dialog", {
+      name: "Replace existing files?",
+    });
+    await expect(conflict).toContainText("keep both");
+    await snapOverlay(page, "conflict");
+    await conflict.getByRole("button", { name: "Keep both" }).click();
+    await expect(
+      main(page).getByRole("row", { name: "report (2).txt", exact: true }),
+    ).toBeVisible();
+    await expect(
+      main(page).getByRole("row", { name: "report.txt", exact: true }),
+    ).toBeVisible();
+  });
+}
+
+test("s3: a share link downloads the object without signing in", async ({
+  page,
+  connectLive,
+}) => {
+  await connectLive("s3");
+  const work = uniqueName("link");
+  await newFolder(page, work);
+  await openFolder(page, work);
+  await uploadText(page, "shared.txt", "hello from a link");
+  await main(page)
+    .getByRole("row", { name: "shared.txt", exact: true })
+    .click({ button: "right" });
+  await page.getByRole("menuitem", { name: /Share link/ }).click();
+  const dialog = page.getByRole("dialog", { name: "Share shared.txt" });
+  await dialog.getByRole("button", { name: "Create link" }).click();
+  const link = dialog.getByRole("textbox", { name: "Link" });
+  await expect(link).toHaveValue(/X-Amz-Expires=3600/);
+  await snapOverlay(page, "share-link");
+  const res = await page.request
+    .get(await link.inputValue(), { timeout: 10_000 })
+    .catch(() => null);
+  test.skip(
+    !res,
+    "the object store's address is not reachable from the test runner",
+  );
+  expect(res!.status()).toBe(200);
+  expect(await res!.text()).toBe("hello from a link");
+});

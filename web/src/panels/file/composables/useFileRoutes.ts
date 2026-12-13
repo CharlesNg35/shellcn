@@ -19,6 +19,8 @@ export interface FileRoutes {
   chown: ComputedRef<string | undefined>;
   archive: ComputedRef<string | undefined>;
   search: ComputedRef<string | undefined>;
+  details: ComputedRef<string | undefined>;
+  link: ComputedRef<string | undefined>;
   writable: ComputedRef<boolean>;
   canUpload: ComputedRef<boolean>;
   canMkdir: ComputedRef<boolean>;
@@ -66,6 +68,8 @@ export function useFileRoutes(
   const chown = route("chown");
   const archive = route("archive");
   const search = route("search");
+  const details = route("details");
+  const link = route("link");
   const upload = computed(() => config.value?.upload?.routeId);
 
   const blocked = useBlockedRoutes(() => props.connectionId);
@@ -126,6 +130,8 @@ export function useFileRoutes(
     chown,
     archive,
     search,
+    details,
+    link,
     writable,
     canUpload,
     canMkdir,

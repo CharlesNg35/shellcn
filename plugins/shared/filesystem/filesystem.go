@@ -177,6 +177,7 @@ func RoutesFor(spec Spec) []plugin.Route {
 		route("chown", plugin.MethodPost, "", "write", plugin.RiskDestructive, chownSchema(), h.chown),
 		route("archive", plugin.MethodPost, "", "read", plugin.RiskSafe, pathsSchema("Archive"), h.archive),
 		route("search", plugin.MethodGet, "/{path}", "read", plugin.RiskSafe, nil, h.search),
+		route("details", plugin.MethodGet, "/{path}", "read", plugin.RiskSafe, nil, h.details),
 	}
 }
 
@@ -203,6 +204,12 @@ func WithChmod(prefix string) FilesOption {
 	return func(c *plugin.FileBrowserConfig) { c.Routes.Chmod = prefix + ".files.chmod" }
 }
 
+// WithExclusiveCreate marks a backend whose kept upload copies are created
+// exclusively (ExclusiveWriter), so two uploads never land on one name.
+func WithExclusiveCreate() FilesOption {
+	return func(c *plugin.FileBrowserConfig) { c.Upload.KeepBoth = plugin.KeepBothExclusive }
+}
+
 func WithArchive(prefix string) FilesOption {
 	return func(c *plugin.FileBrowserConfig) { c.Routes.Archive = prefix + ".files.archive" }
 }
@@ -224,6 +231,7 @@ func FilesTab(prefix string, opts ...FilesOption) plugin.Panel {
 			FieldName: "files",
 			Multiple:  true,
 			MaxBytes:  plugin.MaxUploadBytes,
+			KeepBoth:  plugin.KeepBothChecked,
 		},
 		Writable: true,
 	}
@@ -514,6 +522,9 @@ func (h handlers) upload(rc *plugin.RequestContext) (any, error) {
 		if names[i], err = cleanName(file.Filename); err != nil {
 			return nil, err
 		}
+	}
+	if Flag(rc.Param("keep_both")) {
+		return uploadKeepingBoth(rc.Ctx, fs, dir, files, names)
 	}
 	existing, err := checkUploadTargets(rc.Ctx, fs, dir, names, Flag(rc.Param("overwrite")))
 	if err != nil {

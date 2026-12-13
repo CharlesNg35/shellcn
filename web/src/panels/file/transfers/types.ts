@@ -1,3 +1,4 @@
+import type { KeepBothMode } from "@/types/projection";
 import type { ResolveContext } from "@/api/dataSource";
 
 export const TransferState = {
@@ -26,6 +27,7 @@ export interface TransferTarget {
 export interface UploadTarget extends TransferTarget {
   fieldName: string;
   maxBytes?: number;
+  keepBoth?: KeepBothMode;
   mkdirRouteId?: string;
 }
 
@@ -48,6 +50,8 @@ export interface Transfer {
   handedOff?: boolean;
   // Retrying cannot help (the file is over the upload limit).
   fatal?: boolean;
+  // An upload whose route can keep the existing file and land as a copy.
+  keepBoth?: KeepBothMode;
   startedAt?: number;
   finishedAt?: number;
 }

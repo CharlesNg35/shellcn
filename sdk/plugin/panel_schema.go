@@ -460,6 +460,8 @@ func fileBrowserRoutes() PanelConfigProperty {
 			prop("chown", stringProp()),
 			prop("archive", stringProp()),
 			prop("search", stringProp()),
+			prop("details", stringProp()),
+			prop("link", stringProp()),
 		),
 	}
 }
@@ -472,6 +474,7 @@ func fileUpload() PanelConfigProperty {
 			prop("fieldName", stringProp()),
 			prop("multiple", boolProp()),
 			prop("maxBytes", number()),
+			prop("keepBoth", enum(string(KeepBothExclusive), string(KeepBothChecked))),
 		),
 	}
 }

@@ -11,6 +11,7 @@ const emit = defineEmits<{
   cancel: [];
   retry: [];
   replace: [];
+  keepBoth: [];
   remove: [];
 }>();
 
@@ -133,6 +134,16 @@ const canRetry = computed(
       label="Replace"
       :aria-label="`Replace the existing ${t.name}`"
       @click="emit('replace')"
+    />
+    <Button
+      v-if="t.state === TransferState.Conflict && t.keepBoth"
+      type="button"
+      size="small"
+      text
+      severity="secondary"
+      label="Keep both"
+      :aria-label="`Keep the existing ${t.name} and upload a numbered copy`"
+      @click="emit('keepBoth')"
     />
     <Button
       v-if="canRetry"

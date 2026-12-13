@@ -24,6 +24,7 @@ const counts = computed(() => {
     active: 0,
     queued: 0,
     conflicts: 0,
+    keepBoth: 0,
     failed: 0,
     cancelled: 0,
     done: 0,
@@ -32,6 +33,7 @@ const counts = computed(() => {
     if (t.state === TransferState.Queued) c.queued += 1;
     if (isActive(t)) c.active += 1;
     if (t.state === TransferState.Conflict) c.conflicts += 1;
+    if (t.state === TransferState.Conflict && t.keepBoth) c.keepBoth += 1;
     if (t.state === TransferState.Failed) c.failed += 1;
     if (t.state === TransferState.Done) c.done += 1;
     if (t.state === TransferState.Cancelled) c.cancelled += 1;
@@ -122,6 +124,15 @@ const live = computed(() =>
         @click="store.replaceAll(connectionId)"
       />
       <Button
+        v-if="counts.conflicts && counts.keepBoth === counts.conflicts"
+        type="button"
+        size="small"
+        severity="secondary"
+        outlined
+        :label="counts.conflicts === 1 ? 'Keep both' : 'Keep all'"
+        @click="store.keepBothAll(connectionId)"
+      />
+      <Button
         v-if="counts.active"
         type="button"
         size="small"
@@ -198,6 +209,7 @@ const live = computed(() =>
               @cancel="store.cancel(t.id)"
               @retry="store.retry(t.id)"
               @replace="store.replace(t.id)"
+              @keep-both="store.keepBoth(t.id)"
               @remove="store.remove(t.id)"
             />
           </ul>

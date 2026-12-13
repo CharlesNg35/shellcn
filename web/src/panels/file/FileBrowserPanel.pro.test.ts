@@ -53,6 +53,10 @@ function mountPanel(
     urls.push(url);
     if (init?.body) bodies.push(JSON.parse(String(init.body)));
     if (url.includes("t.files.copy")) return { body: { ok: true } };
+    if (url.includes("t.object.presign"))
+      return {
+        body: { url: "https://bucket.s3/file2.txt?sig=1", expiresIn: 86400 },
+      };
     if (url.includes("t.files.search"))
       return {
         body: {
@@ -263,6 +267,45 @@ describe("FileBrowserPanel browsing", () => {
     await new Promise((r) => setTimeout(r, 50));
     await flushPromises();
     expect(document.activeElement).toBe(row.element);
+  });
+
+  it("shares a time-limited link to a file, never to a folder", async () => {
+    const w = mountPanel(false, {
+      routes: { ...config.routes, link: "t.object.presign" },
+    });
+    await flushPromises();
+    const menu = () =>
+      document.querySelector('[data-test="grid-context-menu"]');
+    await w.get('[role="row"][aria-label="app"]').trigger("contextmenu");
+    await flushPromises();
+    expect(menu()?.textContent).not.toContain("Share link");
+
+    await w.get('[role="row"][aria-label="file2.txt"]').trigger("contextmenu");
+    await flushPromises();
+    const item = [
+      ...menu()!.querySelectorAll<HTMLElement>("[role=menuitem]"),
+    ].find((el) => el.textContent?.includes("Share link"))!;
+    (item.querySelector<HTMLElement>("a, div") ?? item).click();
+    await flushPromises();
+    expect(document.body.textContent).toContain("Share file2.txt");
+
+    const expiry = document.querySelector('[data-test="file-link-expiry"]');
+    expect(expiry?.textContent).toContain("1 hour");
+    (
+      document.querySelector('[data-test="file-link-create"]') as HTMLElement
+    ).click();
+    await flushPromises();
+    const sent = new URL(
+      urls.find((u) => u.includes("t.object.presign"))!,
+      "http://h",
+    );
+    expect(sent.searchParams.get("p.path")).toBe("/srv/file2.txt");
+    expect(sent.searchParams.get("p.expiry")).toBe("3600");
+    const result = document.querySelector('[data-test="file-link-result"]');
+    expect(result?.querySelector("input")?.value).toBe(
+      "https://bucket.s3/file2.txt?sig=1",
+    );
+    expect(result?.textContent).toContain("Expires");
   });
 
   it("splits into two panes with F7 and copies a selection to the other one", async () => {

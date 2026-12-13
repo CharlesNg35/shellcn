@@ -7,6 +7,7 @@ import InputText from "primevue/inputtext";
 import type { FileEntry } from "@/types/projection";
 import { formatBytes, formatDate, kindLabel, octalMode } from "./fileTypes";
 import { parentPath } from "./composables/useDirectoryListing";
+import FileDetailSections from "./FileDetailSections.vue";
 import type { PropertiesChange } from "./composables/useFileActions";
 
 const props = defineProps<{
@@ -14,6 +15,8 @@ const props = defineProps<{
   canChmod: boolean;
   canChown: boolean;
   busy?: boolean;
+  // Route URL answering the backend's protocol facts for this entry.
+  detailsUrl?: string;
 }>();
 const visible = defineModel<boolean>("visible", { default: false });
 const emit = defineEmits<{ apply: [change: PropertiesChange] }>();
@@ -89,10 +92,11 @@ function submit(): void {
 <template>
   <Dialog v-model:visible="visible" modal :header="`${entry.name} properties`">
     <form
-      class="flex w-[28rem] max-w-full flex-col gap-5"
+      class="flex max-w-full flex-col gap-5"
+      :class="detailsUrl ? 'w-[34rem]' : 'w-[28rem]'"
       @submit.prevent="submit"
     >
-      <dl class="grid grid-cols-[7rem_1fr] gap-x-3 gap-y-1.5 text-sm">
+      <dl class="grid grid-cols-[8.5rem_1fr] gap-x-3 gap-y-1.5 text-sm">
         <template v-for="[label, value] in facts" :key="label">
           <dt class="text-muted-color">{{ label }}</dt>
           <dd
@@ -107,6 +111,12 @@ function submit(): void {
           </dd>
         </template>
       </dl>
+
+      <FileDetailSections
+        v-if="detailsUrl && visible"
+        :key="detailsUrl"
+        :url="detailsUrl"
+      />
 
       <fieldset v-if="initialMode" class="space-y-2">
         <legend

@@ -14,7 +14,7 @@ func TestClientTLSConfigResumesSessionOnDataConnections(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	cfg := clientTLSConfig(Options{Host: "127.0.0.1", TLSMode: TLSExplicit})
+	cfg := clientTLSConfig(Options{Host: "127.0.0.1", TLSMode: TLSExplicit}, &connInfo{})
 	addr := srv.Listener.Addr().String()
 
 	control, err := tls.Dial("tcp", addr, cfg)
@@ -43,7 +43,7 @@ func TestClientTLSConfigResumesSessionOnDataConnections(t *testing.T) {
 }
 
 func TestClientTLSConfigNoneWithoutTLS(t *testing.T) {
-	if cfg := clientTLSConfig(Options{TLSMode: TLSNone}); cfg != nil {
+	if cfg := clientTLSConfig(Options{TLSMode: TLSNone}, &connInfo{}); cfg != nil {
 		t.Fatalf("plain FTP got a TLS config: %+v", cfg)
 	}
 }

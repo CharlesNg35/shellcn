@@ -10,6 +10,7 @@ const props = withDefaults(
   defineProps<{
     header: string;
     confirmLabel?: string;
+    cancelLabel?: string;
     busy?: boolean;
     // When set, the user types it before the confirm button enables.
     phrase?: string;
@@ -17,6 +18,7 @@ const props = withDefaults(
   }>(),
   {
     confirmLabel: "Delete",
+    cancelLabel: "Cancel",
     busy: false,
     phrase: "",
     phraseHint: "Type it exactly as shown.",
@@ -65,13 +67,14 @@ function confirm(): void {
     <div class="flex justify-end gap-2">
       <Button
         type="button"
-        label="Cancel"
+        :label="cancelLabel"
         severity="secondary"
         outlined
         :autofocus="!phrase"
         :disabled="busy"
         @click="visible = false"
       />
+      <slot name="actions" />
       <Button
         type="button"
         :label="confirmLabel"

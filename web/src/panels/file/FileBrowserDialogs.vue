@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import Button from "primevue/button";
 import Dialog from "primevue/dialog";
 import type { DataSource } from "@/types/projection";
+import { routeURL } from "@/api/dataSource";
 import { dialogRoot } from "@/primevue/preset";
 import FileChmodDialog from "./FileChmodDialog.vue";
 import FileConfirmDialog from "./FileConfirmDialog.vue";
@@ -38,6 +40,17 @@ const a = props.actions;
 const selected = computed(() => props.preview.selected.value);
 const operation = computed(() => props.feedback.operation.value);
 const count = computed(() => props.selection.count.value);
+const detailsUrl = computed(() => {
+  const routeId = props.routes.details.value;
+  const entry = selected.value;
+  if (!routeId || !entry) return undefined;
+  return routeURL(
+    props.connectionId,
+    routeId,
+    props.routes.ctx.value,
+    props.routes.params(entry.path),
+  );
+});
 const renameTaken = computed(() =>
   props.siblingNames.filter((n) => n !== selected.value?.name),
 );
@@ -115,6 +128,7 @@ const renameTaken = computed(() =>
     :entry="selected"
     :can-chmod="props.routes.canChmod.value"
     :can-chown="props.routes.canChown.value"
+    :details-url="detailsUrl"
     :busy="operation === 'chmod' || operation === 'chown'"
     @apply="a.applyProperties"
   />
@@ -182,14 +196,34 @@ const renameTaken = computed(() =>
     :visible="props.transferFeedback.conflicts.value.length > 0"
     header="Replace existing files?"
     confirm-label="Replace"
+    cancel-label="Skip"
     @update:visible="(open) => !open && props.transferFeedback.skipConflicts()"
     @confirm="props.transferFeedback.replaceConflicts"
   >
-    {{ props.transferFeedback.conflictMessage.value }}. Uploading replaces the
-    existing
-    {{
-      props.transferFeedback.conflicts.value.length === 1 ? "file" : "files"
-    }}.
+    {{ props.transferFeedback.conflictMessage.value }}. Replace the existing
+    {{ props.transferFeedback.conflicts.value.length === 1 ? "file" : "files"
+    }}<template v-if="props.transferFeedback.keepBothMode.value"
+      >, skip the upload, or keep both under a numbered name.</template
+    ><template v-else> or skip the upload.</template>
+    <span
+      v-if="props.transferFeedback.keepBothMode.value === 'checked'"
+      class="mt-2 block text-xs text-muted-color"
+      data-test="keep-both-best-effort"
+    >
+      Keep both is best-effort on this protocol: the numbered name is checked
+      just before the upload, so an upload racing for the same name could still
+      replace it.
+    </span>
+    <template #actions>
+      <Button
+        v-if="props.transferFeedback.keepBothMode.value"
+        type="button"
+        label="Keep both"
+        severity="secondary"
+        data-test="conflict-keep-both"
+        @click="props.transferFeedback.keepBothConflicts"
+      />
+    </template>
   </FileConfirmDialog>
 
   <FileOperationDialog
