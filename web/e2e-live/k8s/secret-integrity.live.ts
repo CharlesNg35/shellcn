@@ -63,7 +63,7 @@ test("editing a Secret's YAML keeps its data and refuses stale saves", async ({
   await main(page).getByRole("tab", { name: "YAML" }).click();
 
   const editor = main(page).getByRole("textbox", { name: "Code editor" });
-  await expect(editor).toContainText("password: <redacted>");
+  await expect(editor).toContainText(/password: <redacted:[0-9a-f]{12}>/);
   await expect(editor).not.toContainText("czNjcmV0");
 
   await replaceWord(page, "first", "second");
