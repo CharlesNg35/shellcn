@@ -561,18 +561,21 @@ func hasEdge(g sqldb.GraphPayload, source, target string) bool {
 }
 
 // A role granted SELECT on only some columns sees only those columns in the
-// relation graph, never the names of the columns it cannot read.
+// relation graph, never the names of the columns it cannot read, not even as
+// the ends of a foreign key.
 func assertColumnPrivilegesLimitTheGraph(ctx context.Context, t *testing.T, cfg map[string]any, pool *pgxpool.Pool) {
 	t.Helper()
 	const role = "shellcn_colpriv"
 	if _, err := pool.Exec(ctx, `DROP ROLE IF EXISTS `+role+`; CREATE ROLE `+role+` LOGIN PASSWORD 'colpriv';
-GRANT SELECT (id, name) ON public.shellcn_people TO `+role); err != nil {
+GRANT SELECT (id, name) ON public.shellcn_people TO `+role+`;
+CREATE TABLE IF NOT EXISTS public.shellcn_colpriv_notes (id serial PRIMARY KEY, author_id int REFERENCES public.shellcn_people(id));
+GRANT SELECT (id) ON public.shellcn_colpriv_notes TO `+role); err != nil {
 		t.Fatalf("create column-privileged role: %v", err)
 	}
 	t.Cleanup(func() {
 		cctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		_, _ = pool.Exec(cctx, `REVOKE ALL ON public.shellcn_people FROM `+role+`; DROP ROLE IF EXISTS `+role)
+		_, _ = pool.Exec(cctx, `DROP TABLE IF EXISTS public.shellcn_colpriv_notes; REVOKE ALL ON public.shellcn_people FROM `+role+`; DROP ROLE IF EXISTS `+role)
 	})
 	limited := maps.Clone(cfg)
 	limited["username"], limited["password"] = role, "colpriv"
@@ -591,6 +594,11 @@ GRANT SELECT (id, name) ON public.shellcn_people TO `+role); err != nil {
 	}
 	if key := graphFieldKey(payload, "public.shellcn_people", "password"); key != "<missing>" {
 		t.Fatalf("a column without SELECT must not be listed, got key %q", key)
+	}
+	for _, e := range payload.Edges {
+		if e.SourceField == "author_id" || strings.Contains(e.Label, "author_id") {
+			t.Fatalf("a foreign key on a column without SELECT must not be drawn: %#v", e)
+		}
 	}
 }
 
