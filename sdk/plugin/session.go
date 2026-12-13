@@ -41,6 +41,15 @@ func (c ConnectConfig) Bool(key string) bool {
 	return v
 }
 
+// BoolOr returns a toggle's value, or def when it is absent or not a boolean,
+// for toggles that default to on (read-only, confirm writes).
+func (c ConnectConfig) BoolOr(key string, def bool) bool {
+	if v, ok := c.Config[key].(bool); ok {
+		return v
+	}
+	return def
+}
+
 // Int returns a typed config value; JSON numbers decode to float64, handled here.
 func (c ConnectConfig) Int(key string) (int, bool) {
 	switch v := c.Config[key].(type) {

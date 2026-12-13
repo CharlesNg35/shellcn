@@ -1,0 +1,81 @@
+package plugin
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestRedactResultKeyPatterns(t *testing.T) {
+	doc := map[string]any{"config": map[string]any{
+		"ldap_password": "p", "KEYSTORE_Password": "k", "api_token": "t", "port": 9042, "empty_password": "",
+	}}
+	got, err := RedactResult(doc, Redaction{Paths: []string{"config.*password*", "config.*token"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := got.(map[string]any)["config"].(map[string]any)
+	for _, k := range []string{"ldap_password", "KEYSTORE_Password", "api_token"} {
+		if cfg[k] != RedactedValue {
+			t.Errorf("%s = %v, want masked", k, cfg[k])
+		}
+	}
+	if cfg["port"] != float64(9042) || cfg["empty_password"] != "" {
+		t.Errorf("unmatched or unset values changed: %#v", cfg)
+	}
+}
+
+func TestRedactResultRowConditional(t *testing.T) {
+	page := map[string]any{"items": []any{
+		map[string]any{"name": "ldap_bind_password", "value": "hunter2"},
+		map[string]any{"name": "cluster_name", "value": "prod"},
+		map[string]any{"name": "token", "value": "abc", "sensitive": true},
+	}}
+	rules := Redaction{When: []RedactWhen{
+		{Field: "value", When: Condition{AnyOf: []Rule{{Field: "name", Op: OpContains, Value: "password"}, {Field: "sensitive", Op: OpEq, Value: true}}}},
+	}}
+	got, err := RedactResult(page, rules)
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := got.(map[string]any)["items"].([]any)
+	want := []any{RedactedValue, "prod", RedactedValue}
+	for i, item := range items {
+		if v := item.(map[string]any)["value"]; v != want[i] {
+			t.Errorf("row %d value = %v, want %v", i, v, want[i])
+		}
+	}
+	if !EchoesRedactedValue([]byte(`{"name":"cluster_name","value":"********"}`), rules) {
+		t.Error("a write echoing the mask into a conditional field must be refused")
+	}
+	if !rules.covers("value") || rules.covers("name") {
+		t.Error("covers must report the conditional field only")
+	}
+}
+
+func TestValidateRedactionRules(t *testing.T) {
+	noop := func(*RequestContext) (any, error) { return nil, nil }
+	cases := map[string]struct {
+		route Route
+		want  string
+	}{
+		"glob last":      {Route{ID: "g", Method: MethodGet, Redact: []string{"config.*password*"}, Handle: noop}, ""},
+		"glob not last":  {Route{ID: "g", Method: MethodGet, Redact: []string{"*.password"}, Handle: noop}, "dot-separated"},
+		"bad glob":       {Route{ID: "g", Method: MethodGet, Redact: []string{"config.[pass"}, Handle: noop}, "dot-separated"},
+		"conditional":    {Route{ID: "c", Method: MethodGet, RedactWhen: []RedactWhen{{Field: "value", When: Condition{AllOf: []Rule{{Field: "sensitive", Op: OpEq, Value: true}}}}}, Handle: noop}, ""},
+		"no field":       {Route{ID: "c", Method: MethodGet, RedactWhen: []RedactWhen{{When: Condition{AllOf: []Rule{{Field: "s", Op: OpEq, Value: true}}}}}, Handle: noop}, "must name the field"},
+		"no condition":   {Route{ID: "c", Method: MethodGet, RedactWhen: []RedactWhen{{Field: "value"}}, Handle: noop}, "needs a condition"},
+		"conditional ws": {Route{ID: "c", Method: MethodWS, RedactWhen: []RedactWhen{{Field: "v", When: Condition{AllOf: []Rule{{Field: "s", Op: OpEq, Value: true}}}}}}, "stream"},
+		"bad rule path":  {Route{ID: "c", Method: MethodGet, RedactWhen: []RedactWhen{{Path: "a..b", Field: "v", When: Condition{AllOf: []Rule{{Field: "s", Op: OpEq, Value: true}}}}}, Handle: noop}, "path"},
+	}
+	for name, tc := range cases {
+		var got []string
+		validateRedaction(tc.route, func(format string, args ...any) { got = append(got, format) })
+		joined := strings.Join(got, "\n")
+		if tc.want == "" && len(got) > 0 {
+			t.Errorf("%s: unexpected %v", name, got)
+		}
+		if tc.want != "" && !strings.Contains(joined, tc.want) {
+			t.Errorf("%s: %v does not mention %q", name, got, tc.want)
+		}
+	}
+}

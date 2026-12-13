@@ -12,5 +12,23 @@
   },
   { "name": "critical dock panel", "action": { "risk": "privileged", "critical": true, "open": "dock", "panel": "terminal" }, "typed": true },
   { "name": "destructive", "action": { "risk": "destructive" }, "typed": false },
-  { "name": "write", "action": { "risk": "write" }, "typed": false }
+  { "name": "write", "action": { "risk": "write" }, "typed": false },
+  {
+    "name": "destructive critical when the input matches",
+    "action": { "risk": "destructive", "criticalWhen": { "allOf": [{ "field": "all", "op": "eq", "value": true }] } },
+    "input": { "all": true },
+    "typed": true
+  },
+  {
+    "name": "destructive not critical when the input does not match",
+    "action": { "risk": "destructive", "criticalWhen": { "allOf": [{ "field": "all", "op": "eq", "value": true }] } },
+    "input": { "all": false, "ids": ["a"] },
+    "typed": false
+  },
+  {
+    "name": "critical when a dry run is off",
+    "action": { "risk": "destructive", "criticalWhen": { "not": { "allOf": [{ "field": "dry_run", "op": "eq", "value": true }] } } },
+    "input": { "dry_run": false },
+    "typed": true
+  }
 ]

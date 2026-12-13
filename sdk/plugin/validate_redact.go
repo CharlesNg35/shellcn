@@ -2,25 +2,53 @@ package plugin
 
 import (
 	"fmt"
+	"path"
 	"regexp"
 	"strings"
 )
 
-var redactSegment = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+var (
+	redactSegment = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+	redactPattern = regexp.MustCompile(`^[A-Za-z0-9_*?\[\]-]+$`)
+)
 
 // validateRedaction checks a route's redaction contract: redaction is only
 // enforced on request/response routes, paths name object keys, and a route
 // that reveals a secret is an explicit, privileged read.
+func validRedactPath(p string, globLast bool) bool {
+	segments := strings.Split(p, ".")
+	for i, segment := range segments {
+		if globLast && i == len(segments)-1 {
+			if _, err := path.Match(segment, ""); err != nil || !redactPattern.MatchString(segment) {
+				return false
+			}
+			continue
+		}
+		if !redactSegment.MatchString(segment) {
+			return false
+		}
+	}
+	return true
+}
+
 func validateRedaction(rt Route, add func(string, ...any)) {
-	if len(rt.Redact) > 0 && rt.Method == MethodWS {
+	if !rt.Redaction().Empty() && rt.Method == MethodWS {
 		add("route %q redacts a stream; stream frames are not redacted, so serve the value through a request route", rt.ID)
 	}
-	for _, path := range rt.Redact {
-		for _, segment := range strings.Split(path, ".") {
-			if !redactSegment.MatchString(segment) {
-				add("route %q redact path %q must be dot-separated object keys (lists are traversed automatically)", rt.ID, path)
-				break
-			}
+	for _, p := range rt.Redact {
+		if !validRedactPath(p, true) {
+			add("route %q redact path %q must be dot-separated object keys, the last one optionally a glob such as *password* (lists are traversed automatically)", rt.ID, p)
+		}
+	}
+	for i, rule := range rt.RedactWhen {
+		if rule.Path != "" && !validRedactPath(rule.Path, false) {
+			add("route %q redactWhen[%d] path %q must be dot-separated object keys", rt.ID, i, rule.Path)
+		}
+		if !redactSegment.MatchString(rule.Field) {
+			add("route %q redactWhen[%d] must name the field to mask", rt.ID, i)
+		}
+		if len(conditionFields(&rule.When)) == 0 {
+			add("route %q redactWhen[%d] needs a condition over the row's fields", rt.ID, i)
 		}
 	}
 	if rt.RevealsSecret {
@@ -36,7 +64,7 @@ func validateRedaction(rt Route, add func(string, ...any)) {
 // checkRedactedSource rejects a redacting route as the source of a panel that
 // can edit and save its data, which would write the mask over the secret.
 func checkRedactedSource(ctx string, typ PanelType, config PanelConfig, source *DataSource, routes map[string]Route, add func(string, ...any)) {
-	if source == nil || len(routes[source.RouteID].Redact) == 0 || readOnlyPanel(typ, config) {
+	if source == nil || routes[source.RouteID].Redaction().Empty() || readOnlyPanel(typ, config) {
 		return
 	}
 	add("%s source %q redacts values and cannot feed an editable %s panel", ctx, source.RouteID, typ)

@@ -14,6 +14,7 @@ func TestNeedsTypedConfirmMatchesSharedCases(t *testing.T) {
 	var cases []struct {
 		Name   string          `json:"name"`
 		Action ProjectedAction `json:"action"`
+		Input  map[string]any  `json:"input"`
 		Typed  bool            `json:"typed"`
 	}
 	if err := json.Unmarshal(raw, &cases); err != nil {
@@ -23,7 +24,7 @@ func TestNeedsTypedConfirmMatchesSharedCases(t *testing.T) {
 		t.Fatal("no typed-confirm cases")
 	}
 	for _, c := range cases {
-		if got := NeedsTypedConfirm(c.Action); got != c.Typed {
+		if got := NeedsTypedConfirm(c.Action, c.Input); got != c.Typed {
 			t.Errorf("%s: NeedsTypedConfirm = %v, want %v", c.Name, got, c.Typed)
 		}
 	}

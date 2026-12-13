@@ -13,7 +13,7 @@ func TestRedactResultObjectPageAndPaths(t *testing.T) {
 		Password string         `json:"password"`
 		Auth     map[string]any `json:"auth"`
 	}
-	got, err := RedactResult(secretRow{Name: "a", Password: "p", Auth: map[string]any{"token": "t", "user": "u"}}, []string{"password", "auth.token"})
+	got, err := RedactResult(secretRow{Name: "a", Password: "p", Auth: map[string]any{"token": "t", "user": "u"}}, Redaction{Paths: []string{"password", "auth.token"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -23,7 +23,7 @@ func TestRedactResultObjectPageAndPaths(t *testing.T) {
 	}
 
 	page := Page[map[string]any]{Items: []map[string]any{{"name": "a", "password": "p"}, {"name": "b"}}}
-	got, err = RedactResult(page, []string{"password"})
+	got, err = RedactResult(page, Redaction{Paths: []string{"password"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +36,7 @@ func TestRedactResultObjectPageAndPaths(t *testing.T) {
 	}
 
 	same := map[string]any{"password": "p"}
-	if got, _ := RedactResult(same, nil); !reflect.DeepEqual(got, same) {
+	if got, _ := RedactResult(same, Redaction{}); !reflect.DeepEqual(got, same) {
 		t.Fatalf("no keys should leave the result untouched")
 	}
 }
@@ -87,7 +87,7 @@ func TestRedactResultTraversesNestedLists(t *testing.T) {
 		},
 		"items": []any{map[string]any{"nics": []any{map[string]any{"auth": map[string]any{"psk": "z"}}}}},
 	}
-	got, err := RedactResult(doc, []string{"nics.auth.psk"})
+	got, err := RedactResult(doc, Redaction{Paths: []string{"nics.auth.psk"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +175,7 @@ func TestActionPanelsCannotEditRedactedSources(t *testing.T) {
 }
 
 func TestRedactResultLeavesUnsetValuesAlone(t *testing.T) {
-	got, err := RedactResult(map[string]any{"password": nil, "secret": "", "token": "t"}, []string{"password", "secret", "token"})
+	got, err := RedactResult(map[string]any{"password": nil, "secret": "", "token": "t"}, Redaction{Paths: []string{"password", "secret", "token"}})
 	if err != nil {
 		t.Fatal(err)
 	}

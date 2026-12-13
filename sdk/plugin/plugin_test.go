@@ -247,11 +247,44 @@ func TestValidateRejectsBadManifests(t *testing.T) {
 		{"action without a label", "action \"a\" is missing a Label", func(m *plugin.Manifest, _ *[]plugin.Route) {
 			m.Actions = []plugin.Action{{ID: "a", RouteID: "x.list", IconOnly: true}}
 		}},
-		{"action target with a foreign token", "action \"a\" target \"${response.id}\" may only use ${record.*} and ${resource.*}", func(m *plugin.Manifest, _ *[]plugin.Route) {
+		{"action target with a foreign token", "action \"a\" target \"${response.id}\": tokens are ${record.*}, ${resource.*}, ${panel.*}, ${input.*} or ${connection.*}", func(m *plugin.Manifest, _ *[]plugin.Route) {
 			m.Actions = []plugin.Action{{ID: "a", Label: "A", RouteID: "x.list", Target: "${response.id}"}}
 		}},
-		{"action confirm phrase with a bare token", "action \"a\" confirmPhrase \"${pid}\" may only use ${record.*} and ${resource.*}", func(m *plugin.Manifest, _ *[]plugin.Route) {
+		{"action confirm phrase with a bare token", "action \"a\" confirmPhrase \"${pid}\": tokens are", func(m *plugin.Manifest, _ *[]plugin.Route) {
 			m.Actions = []plugin.Action{{ID: "a", Label: "A", RouteID: "x.list", ConfirmPhrase: "${pid}"}}
+		}},
+		{"confirm text with an unknown resource key", "${resource.*} names a resource identity key", func(m *plugin.Manifest, _ *[]plugin.Route) {
+			m.Actions = []plugin.Action{{ID: "a", Label: "A", RouteID: "x.list", ConfirmText: "Drop ${resource.database}?"}}
+		}},
+		{"confirm phrase with an unknown connection key", "${connection.*} names id, name or protocol", func(m *plugin.Manifest, _ *[]plugin.Route) {
+			m.Actions = []plugin.Action{{ID: "a", Label: "A", RouteID: "x.list", ConfirmPhrase: "${connection.host}"}}
+		}},
+		{"input token without an input schema", "${input.*} needs a route with an Input schema", func(m *plugin.Manifest, _ *[]plugin.Route) {
+			m.Actions = []plugin.Action{{ID: "a", Label: "A", RouteID: "x.list", ConfirmPhrase: "${input.selector}"}}
+		}},
+		{"input token naming an undeclared field", "${input.selector} is not a field of the route's Input", func(m *plugin.Manifest, rs *[]plugin.Route) {
+			(*rs)[0].Input = &plugin.Schema{Groups: []plugin.Group{{Name: "x", Fields: []plugin.Field{{Key: "ids", Label: "IDs", Type: plugin.FieldText}}}}}
+			m.Actions = []plugin.Action{{ID: "a", Label: "A", RouteID: "x.list", ConfirmPhrase: "${input.selector}"}}
+		}},
+		{"criticalWhen on a write route", "has criticalWhen but its risk is \"write\"", func(_ *plugin.Manifest, rs *[]plugin.Route) {
+			(*rs)[0].Risk = plugin.RiskWrite
+			(*rs)[0].Input = &plugin.Schema{Groups: []plugin.Group{{Name: "x", Fields: []plugin.Field{{Key: "all", Label: "All", Type: plugin.FieldToggle}}}}}
+			(*rs)[0].CriticalWhen = &plugin.Condition{AllOf: []plugin.Rule{{Field: "all", Op: plugin.OpEq, Value: true}}}
+		}},
+		{"criticalWhen together with critical", "sets both critical and criticalWhen", func(_ *plugin.Manifest, rs *[]plugin.Route) {
+			(*rs)[0].Risk = plugin.RiskDestructive
+			(*rs)[0].Critical = true
+			(*rs)[0].Input = &plugin.Schema{Groups: []plugin.Group{{Name: "x", Fields: []plugin.Field{{Key: "all", Label: "All", Type: plugin.FieldToggle}}}}}
+			(*rs)[0].CriticalWhen = &plugin.Condition{AllOf: []plugin.Rule{{Field: "all", Op: plugin.OpEq, Value: true}}}
+		}},
+		{"criticalWhen over an undeclared field", "criticalWhen references \"everything\", which is not a field of its Input", func(_ *plugin.Manifest, rs *[]plugin.Route) {
+			(*rs)[0].Risk = plugin.RiskDestructive
+			(*rs)[0].Input = &plugin.Schema{Groups: []plugin.Group{{Name: "x", Fields: []plugin.Field{{Key: "all", Label: "All", Type: plugin.FieldToggle}}}}}
+			(*rs)[0].CriticalWhen = &plugin.Condition{Not: &plugin.Condition{AllOf: []plugin.Rule{{Field: "everything", Op: plugin.OpEq, Value: true}}}}
+		}},
+		{"criticalWhen without an input", "has criticalWhen but no Input schema", func(_ *plugin.Manifest, rs *[]plugin.Route) {
+			(*rs)[0].Risk = plugin.RiskDestructive
+			(*rs)[0].CriticalWhen = &plugin.Condition{AllOf: []plugin.Rule{{Field: "all", Op: plugin.OpEq, Value: true}}}
 		}},
 		{"action references unknown route", "references unknown route", func(m *plugin.Manifest, _ *[]plugin.Route) {
 			m.Actions = []plugin.Action{{ID: "a", Label: "A", RouteID: "ghost"}}

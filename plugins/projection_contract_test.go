@@ -87,7 +87,7 @@ func TestTypedRowActionsNameTheirTarget(t *testing.T) {
 	for _, p := range allTestPlugins(t) {
 		proj := plugintest.Projection(t, p)
 		for _, a := range proj.Actions {
-			if !a.Bulk || a.Critical || !plugin.NeedsTypedConfirm(a) {
+			if !a.Bulk || a.Critical || !plugin.NeedsTypedConfirm(a, nil) {
 				continue
 			}
 			if a.Target == "" || a.ConfirmPhrase == "" {
