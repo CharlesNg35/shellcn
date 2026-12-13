@@ -22,6 +22,7 @@ import (
 	"github.com/x90skysn3k/grdp/protocol/tpkt"
 	"github.com/x90skysn3k/grdp/protocol/x224"
 
+	"github.com/charlesng35/shellcn/plugins/shared/rfb"
 	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
@@ -67,6 +68,7 @@ type rdpOptions struct {
 // before the connection starts so no early update or error is lost.
 type rdpHandlers struct {
 	bitmap func([]pdu.BitmapData)
+	cursor func(*rfb.Cursor)
 	closed func(error)
 	// clipboard receives text copied on the remote desktop.
 	clipboard func(string)
@@ -123,7 +125,11 @@ func dialRDP(ctx context.Context, o rdpOptions, h rdpHandlers) (*rdpClient, erro
 	secLayer.SetPwd(o.password)
 	secLayer.SetDomain(o.domain)
 	c.tpkt.SetFastPathListener(secLayer)
-	secLayer.SetFastPathListener(c.pdu)
+	if h.cursor != nil {
+		secLayer.SetFastPathListener(newPointerTap(c.pdu, h.cursor))
+	} else {
+		secLayer.SetFastPathListener(c.pdu)
+	}
 
 	result := make(chan error, 1)
 	report := func(err error) {

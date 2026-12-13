@@ -1,7 +1,9 @@
 import { createLiveConnection } from "../connections";
 import { openConnection } from "../fixtures";
 import { expect, expectPaintedCanvas, main, test } from "../smoke";
+import type { Page } from "@playwright/test";
 import {
+  canvas,
   canvasHash,
   clickRemote,
   expectTargetExists,
@@ -124,4 +126,68 @@ test("rdp: pasted text is typed as US keys, shifted symbols included", async ({
   await typeThroughToolbar(page, "echo 'Typed-OK: ~|{}?' > /tmp/live-uni\n");
   await expectTargetFile("rdp", "/tmp/live-uni", "Typed-OK: ~\\|\\{\\}\\?");
   await shot(page, "rdp-unicode-typed");
+});
+
+async function hoverRemote(page: Page, x: number, y: number): Promise<void> {
+  const box = await canvas(page).boundingBox();
+  if (!box) throw new Error("desktop canvas has no box");
+  await page.mouse.move(
+    box.x + (box.width * x) / 1280,
+    box.y + (box.height * y) / 800,
+    { steps: 8 },
+  );
+}
+
+function canvasCursor(page: Page): Promise<string> {
+  return canvas(page).evaluate((el) => (el as HTMLElement).style.cursor);
+}
+
+test("rdp: the remote's own pointer shapes reach the browser", async ({
+  page,
+  connectLive,
+}) => {
+  await connectLive("rdp");
+  await expectPaintedCanvas(page);
+
+  // xterm's I-beam over the terminal, twm's root cursor outside it.
+  await hoverRemote(page, 300, 200);
+  await expect
+    .poll(() => canvasCursor(page), { timeout: 15_000 })
+    .toMatch(/^url\("?data:image\/png/);
+  await page.waitForTimeout(500);
+  const overText = await canvasCursor(page);
+  await hoverRemote(page, 1150, 720);
+  await expect
+    .poll(() => canvasCursor(page), { timeout: 15_000 })
+    .not.toBe(overText);
+  const overRoot = await canvasCursor(page);
+  expect(overRoot).toMatch(/^url\("?data:image\/png/);
+
+  // Show both shapes large so the screenshot proves what the browser draws.
+  await page.evaluate(
+    ([text, root]) => {
+      const strip = document.createElement("div");
+      strip.dataset.test = "cursor-proof";
+      strip.style.cssText =
+        "position:fixed;right:16px;bottom:16px;z-index:99999;display:flex;gap:24px;padding:16px;background:#fff;color:#000;font:14px sans-serif;border:1px solid #888";
+      for (const [label, cursor] of [
+        ["over xterm", text],
+        ["over the root window", root],
+      ]) {
+        const cell = document.createElement("figure");
+        cell.style.margin = "0";
+        const img = document.createElement("img");
+        img.src = /url\("?([^")]+)"?\)/.exec(cursor)![1];
+        img.style.cssText =
+          "width:96px;height:96px;image-rendering:pixelated;background:#9cf";
+        const caption = document.createElement("figcaption");
+        caption.textContent = label;
+        cell.append(img, caption);
+        strip.append(cell);
+      }
+      document.body.append(strip);
+    },
+    [overText, overRoot],
+  );
+  await shot(page, "rdp-cursor-shapes");
 });

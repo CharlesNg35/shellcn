@@ -386,3 +386,38 @@ func TestOnlyTheShownLogonOwnsTheClipboard(t *testing.T) {
 		t.Fatal("after the resize logon only generation 2 is shown, so only its copies reach the browser")
 	}
 }
+
+func TestARedialsPointerWaitsForItsFirstPicture(t *testing.T) {
+	d, dialer, _ := newTestDesktop(t)
+	var mu sync.Mutex
+	var shown *rfb.Cursor
+	d.pointer = func(c *rfb.Cursor) { mu.Lock(); shown = c; mu.Unlock() }
+	current := func() *rfb.Cursor { mu.Lock(); defer mu.Unlock(); return shown }
+	_, first := dialer.client(0)
+	beam := &rfb.Cursor{W: 1, H: 1, RGBA: []byte{0, 0, 0, 255}}
+	first.cursor(beam)
+	if got := current(); got != beam {
+		t.Fatal("the connection on screen did not set its pointer")
+	}
+
+	release := make(chan struct{})
+	dialer.mu.Lock()
+	dialer.block = release
+	dialer.mu.Unlock()
+	d.RequestResize(1000, 700)
+	eventually(t, func() bool { d.mu.Lock(); defer d.mu.Unlock(); return d.resizing })
+	next := d.handlers(d.pendingGenForTest())
+	next.cursor(nil)
+	if got := current(); got != beam {
+		t.Fatal("a redial's pointer replaced the one on screen before its first picture")
+	}
+	next.bitmap(nil)
+	if got := current(); got != nil {
+		t.Fatal("the redial's pointer was not applied with its first picture")
+	}
+	first.cursor(beam)
+	if got := current(); got != nil {
+		t.Fatal("the replaced connection still changes the pointer")
+	}
+	close(release)
+}
