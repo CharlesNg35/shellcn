@@ -24,13 +24,11 @@ const stackNamespaceLabel = "com.docker.stack.namespace"
 
 // Routes wires Swarm-namespaced route IDs to the orchestration handlers.
 func Routes() []plugin.Route {
-	return []plugin.Route{
+	routes := []plugin.Route{
 		{ID: "swarm.overview.list", Method: plugin.MethodGet, Path: "/overview", Permission: "swarm.services.read", Risk: plugin.RiskSafe, AuditEvent: "swarm.overview.list", Handle: dockerengine.OverviewList},
 		{ID: "swarm.overview.metrics", Method: plugin.MethodWS, Path: "/overview/metrics", Permission: "swarm.services.read", Risk: plugin.RiskSafe, AuditEvent: "swarm.overview.metrics", Stream: overviewMetrics},
-		{ID: "swarm.services.tree", Method: plugin.MethodGet, Path: "/tree/services", Permission: "swarm.services.read", Risk: plugin.RiskSafe, AuditEvent: "swarm.services.tree", Handle: treeServices},
 		{ID: "swarm.stacks.tree", Method: plugin.MethodGet, Path: "/tree/stacks", Permission: "swarm.stacks.read", Risk: plugin.RiskSafe, AuditEvent: "swarm.stacks.tree", Handle: treeStacks},
 		{ID: "swarm.nodes.tree", Method: plugin.MethodGet, Path: "/tree/nodes", Permission: "swarm.nodes.read", Risk: plugin.RiskSafe, AuditEvent: "swarm.nodes.tree", Handle: treeSwarmNodes},
-		{ID: "swarm.tasks.tree", Method: plugin.MethodGet, Path: "/tree/tasks", Permission: "swarm.tasks.read", Risk: plugin.RiskSafe, AuditEvent: "swarm.tasks.tree", Handle: treeTasks},
 		{ID: "swarm.services.list", Method: plugin.MethodGet, Path: "/services", Permission: "swarm.services.read", Risk: plugin.RiskSafe, AuditEvent: "swarm.services.list", Handle: listServices},
 		{ID: "swarm.stacks.list", Method: plugin.MethodGet, Path: "/stacks", Permission: "swarm.stacks.read", Risk: plugin.RiskSafe, AuditEvent: "swarm.stacks.list", Handle: listStacks},
 		{ID: "swarm.nodes.list", Method: plugin.MethodGet, Path: "/nodes", Permission: "swarm.nodes.read", Risk: plugin.RiskSafe, AuditEvent: "swarm.nodes.list", Handle: listNodes},
@@ -51,6 +49,8 @@ func Routes() []plugin.Route {
 		{ID: "swarm.service.remove", Method: plugin.MethodDelete, Path: "/services/{id}", Permission: "swarm.services.delete", Risk: plugin.RiskDestructive, AuditEvent: "swarm.service.remove", Handle: removeService},
 		{ID: "swarm.service.scale", Method: plugin.MethodPost, Path: "/services/{id}/scale", Permission: "swarm.services.write", Risk: plugin.RiskWrite, AuditEvent: "swarm.service.scale", Input: scaleSchema(), Handle: scaleService},
 		{ID: "swarm.service.update", Method: plugin.MethodPost, Path: "/services/{id}/update", Permission: "swarm.services.write", Risk: plugin.RiskWrite, AuditEvent: "swarm.service.update", Input: serviceUpdateSchema(), Handle: updateService},
+		{ID: "swarm.service.restart", Method: plugin.MethodPost, Path: "/services/{id}/restart", Permission: "swarm.services.write", Risk: plugin.RiskWrite, AuditEvent: "swarm.service.restart", Handle: restartService},
+		{ID: "swarm.node.availability", Method: plugin.MethodPost, Path: "/nodes/{id}/availability/{availability}", Permission: "swarm.nodes.write", Risk: plugin.RiskWrite, AuditEvent: "swarm.node.availability", Handle: setNodeAvailability},
 		{ID: "swarm.service.rollback", Method: plugin.MethodPost, Path: "/services/{id}/rollback", Permission: "swarm.services.write", Risk: plugin.RiskWrite, AuditEvent: "swarm.service.rollback", Handle: rollbackService},
 		{ID: "swarm.node.update", Method: plugin.MethodPost, Path: "/nodes/{id}/update", Permission: "swarm.nodes.write", Risk: plugin.RiskWrite, AuditEvent: "swarm.node.update", Input: nodeUpdateSchema(), Handle: updateNode},
 		{ID: "swarm.stack.deploy", Method: plugin.MethodPost, Path: "/stacks/deploy", Permission: "swarm.stacks.write", Risk: plugin.RiskWrite, AuditEvent: "swarm.stack.deploy", Input: stackDeploySchema(), Handle: deployStack},
@@ -59,6 +59,7 @@ func Routes() []plugin.Route {
 		{ID: "swarm.events.watch", Method: plugin.MethodWS, Path: "/events", Permission: "swarm.services.read", Risk: plugin.RiskSafe, AuditEvent: "swarm.events.watch", Stream: watchSwarmEvents},
 		{ID: "swarm.events.timeline.watch", Method: plugin.MethodWS, Path: "/events/timeline", Permission: "swarm.services.read", Risk: plugin.RiskSafe, AuditEvent: "swarm.events.timeline.watch", Stream: dockerengine.DockerTimelineWatch},
 	}
+	return append(routes, payloadRoutes()...)
 }
 
 func client(rc *plugin.RequestContext) (*dockerclient.Client, error) {
@@ -146,20 +147,12 @@ func listStacks(rc *plugin.RequestContext) (any, error) {
 	return dockerengine.PageRows(rc, rows)
 }
 
-func treeServices(rc *plugin.RequestContext) (any, error) {
-	return buildTree(rc, "service", plugin.Lucide("workflow"), listServices)
-}
-
 func treeStacks(rc *plugin.RequestContext) (any, error) {
-	return buildTree(rc, "stack", plugin.Lucide("layers"), listStacks)
+	return buildTree(rc, "stack", icon("layers"), listStacks)
 }
 
 func treeSwarmNodes(rc *plugin.RequestContext) (any, error) {
-	return buildTree(rc, "node", plugin.Lucide("server"), listNodes)
-}
-
-func treeTasks(rc *plugin.RequestContext) (any, error) {
-	return buildTree(rc, "task", plugin.Lucide("list-checks"), listTasks)
+	return buildTree(rc, "node", icon("server"), listNodes)
 }
 
 func serviceOverview(rc *plugin.RequestContext) (any, error) {
