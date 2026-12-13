@@ -140,6 +140,23 @@ describe("installOverlayEscape", () => {
     vi.useRealTimers();
   });
 
+  it("hands a popover the Escape that a closed select inside it swallowed", async () => {
+    vi.useFakeTimers();
+    dialog.remove();
+    const popover = document.createElement("div");
+    popover.setAttribute("data-pc-name", "popover");
+    popover.innerHTML = '<input role="combobox" aria-expanded="false">';
+    document.body.appendChild(popover);
+    const input = popover.querySelector("input")!;
+    input.addEventListener("keydown", (e) => e.stopPropagation());
+
+    escapeOn(input);
+    await vi.runAllTimersAsync();
+
+    expect(dialogEscape).toHaveBeenCalledOnce();
+    vi.useRealTimers();
+  });
+
   it("closes the dialog only once when a closed select lets Escape through", async () => {
     vi.useFakeTimers();
     escapeOn(dialog.querySelector("input")!);

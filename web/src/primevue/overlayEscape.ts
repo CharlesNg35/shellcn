@@ -2,6 +2,7 @@ import type { Plugin } from "vue";
 
 const SURFACES = '[data-pc-name="dialog"],[data-pc-name="drawer"]';
 const APP_ROOT = "#app";
+const ESCAPE_LAYERS = `${SURFACES},[data-pc-name="popover"]`;
 
 function shown(el: HTMLElement): boolean {
   if (typeof el.checkVisibility === "function") return el.checkVisibility();
@@ -58,14 +59,14 @@ export function escapeOwnedByOverlay(target: EventTarget | null): boolean {
 }
 
 // PrimeVue's Select and MultiSelect stop Escape even while closed, so a dialog
-// never hears it when one of them has focus. A closed combobox has nothing of
-// its own to close, so its Escape belongs to the dialog around it.
+// or popover never hears it when one of them has focus. A closed combobox has
+// nothing of its own to close, so its Escape belongs to the layer around it.
 function closedComboboxInSurface(target: EventTarget | null): boolean {
   return (
     target instanceof Element &&
     target.getAttribute("role") === "combobox" &&
     target.getAttribute("aria-expanded") !== "true" &&
-    target.closest(SURFACES) !== null
+    target.closest(ESCAPE_LAYERS) !== null
   );
 }
 

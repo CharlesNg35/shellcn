@@ -35,6 +35,10 @@ import {
   MAX_HIDDEN_STATEFUL_TABS,
   useKeptTabNotices,
 } from "../panels/core/useKeptTabNotices";
+import {
+  rememberDrawerOpener,
+  returnDrawerFocus,
+} from "@/primevue/overlayFocus";
 
 const conns = useConnectionsStore();
 const connectionSessions = useConnectionSessionsStore();
@@ -191,6 +195,8 @@ async function onConnectionSaved(payload: {
           leaveActiveClass:
             'transition-transform duration-150 ease-in motion-reduce:transition-none',
           leaveToClass: '-translate-x-full',
+          onBeforeEnter: rememberDrawerOpener,
+          onAfterLeave: returnDrawerFocus,
         },
       }"
       aria-label="Navigation"
