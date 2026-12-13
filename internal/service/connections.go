@@ -455,28 +455,50 @@ func SaveConnectionFolderOrder(ctx context.Context, folderStore store.Connection
 
 // ReferencesCredential reports whether any connection config uses credentialID.
 func (s *ConnectionService) ReferencesCredential(ctx context.Context, credentialID string) (bool, error) {
+	conns, err := s.ReferencingCredential(ctx, credentialID)
+	return len(conns) > 0, err
+}
+
+// ReferencingCredential lists the connections whose config uses credentialID.
+func (s *ConnectionService) ReferencingCredential(ctx context.Context, credentialID string) ([]models.Connection, error) {
 	conns, err := s.conns.List(ctx)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
+	var out []models.Connection
 	for _, c := range conns {
-		if m, ok := s.plugins.Manifest(c.Protocol); ok {
-			config := m.Config.VisibleValues(
-				m.Config.ValuesWithDefaults(c.Config),
-				connectionSchemaContext(c.Protocol, c.Transport),
-			)
-			for _, key := range credentialRefKeys(m.Config) {
-				if id, _ := config[key].(string); id == credentialID {
-					return true, nil
-				}
-			}
-			continue
-		}
-		if id, _ := c.Config[plugin.CredentialRefField].(string); id == credentialID {
-			return true, nil
+		if s.usesCredential(c, credentialID) {
+			out = append(out, c)
 		}
 	}
-	return false, nil
+	return out, nil
+}
+
+func (s *ConnectionService) usesCredential(c models.Connection, credentialID string) bool {
+	return slices.Contains(s.CredentialRefs(c), credentialID)
+}
+
+// CredentialRefs lists the reusable credentials a connection signs in with:
+// the ones its visible config references, as the connector resolves them.
+func (s *ConnectionService) CredentialRefs(c models.Connection) []string {
+	m, ok := s.plugins.Manifest(c.Protocol)
+	if !ok {
+		if id, _ := c.Config[plugin.CredentialRefField].(string); id != "" {
+			return []string{id}
+		}
+		return nil
+	}
+	config := m.Config.VisibleValues(
+		m.Config.ValuesWithDefaults(c.Config),
+		connectionSchemaContext(c.Protocol, c.Transport),
+	)
+	var ids []string
+	for _, key := range credentialRefKeys(m.Config) {
+		if id, _ := config[key].(string); id != "" {
+			ids = append(ids, id)
+		}
+	}
+	return ids
 }
 
 // Detail projects a connection to its non-secret edit view, marking each secret

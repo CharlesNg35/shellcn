@@ -269,6 +269,7 @@ func (s *Server) acquireSession(ctx context.Context, res resolved) (*session.Han
 	if err != nil {
 		return nil, err
 	}
+	s.trackCredentialedSession(res)
 	if gate, ok := handle.Session().(plugin.RouteGate); ok {
 		if reason, blocked := gate.BlockedRoutes()[res.route.ID]; blocked {
 			return nil, fmt.Errorf("%w: %s", plugin.ErrForbidden, reason)

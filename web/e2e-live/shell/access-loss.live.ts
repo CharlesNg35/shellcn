@@ -1,6 +1,8 @@
 import type { Page } from "@playwright/test";
 import { createOperator, signIn } from "../users";
 import { connectionId, csrfToken } from "../k8s/proxy";
+import { live } from "../env";
+import { probedConfigValue } from "../manifest";
 import { liveShot } from "../screens";
 import { openConnection } from "../fixtures";
 import {
@@ -180,4 +182,82 @@ test("a revoked grantee's shell ends for good and the connection shows disconnec
   expect(await offeredReconnect(grantee.page)).toBe(false);
   await liveShot(grantee.page, "access-loss-revoked");
   await grantee.context.close();
+});
+
+test("unsharing a credential ends the shell that signed in with it", async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(240_000);
+  const t = live.targets.ssh;
+  const csrf = { "X-CSRF-Token": await csrfToken(page) };
+  const cred = await page.request.post("/api/credentials", {
+    headers: csrf,
+    data: {
+      name: uniqueName("al-cred"),
+      kind: "ssh_password",
+      values: { username: t.user, password: t.password },
+    },
+  });
+  expect(cred.status(), await cred.text()).toBe(201);
+  const credId = ((await cred.json()) as { id: string }).id;
+  const password = "holder-pass-123456";
+  const user = await createOperator(page, password);
+  const shared = await page.request.post(`/api/credentials/${credId}/grants`, {
+    headers: csrf,
+    data: { subjectId: user.id, access: "view" },
+  });
+  expect(shared.status(), await shared.text()).toBe(201);
+  const shareId = ((await shared.json()) as { id: string }).id;
+
+  // The holder builds a connection that signs in with the shared credential.
+  const holder = await signIn(browser, user.username, password);
+  const config = {
+    host: t.host,
+    port: t.port,
+    user: t.user,
+    auth: "stored_password",
+    credential_password_id: credId,
+  };
+  const name = uniqueName("al-borrowed");
+  const created = await holder.page.request.post("/api/connections", {
+    headers: { "X-CSRF-Token": await csrfToken(holder.page) },
+    data: {
+      name,
+      protocol: "ssh",
+      transport: "direct",
+      config: {
+        ...config,
+        host_key: await probedConfigValue(
+          holder.page.request,
+          await csrfToken(holder.page),
+          "ssh",
+          "host_key",
+          config,
+        ),
+      },
+    },
+  });
+  expect(created.status(), await created.text()).toBe(201);
+  await holder.page.reload();
+  await openConnection(holder.page, name);
+  await waitForPrompt(holder.page);
+  await typeInTerminal(holder.page, "echo borrowed-$((6*7))");
+  await terminalShows(holder.page, "borrowed-42");
+  await watchForReconnect(holder.page);
+
+  const revoked = await page.request.delete(
+    `/api/credentials/${credId}/grants/${shareId}`,
+    { headers: csrf },
+  );
+  expect(revoked.status(), await revoked.text()).toBeLessThan(300);
+
+  // The connection stays the holder's, but its session is gone: it shows as
+  // disconnected and nothing offers to reconnect a shell that cannot sign in.
+  await expect(
+    main(holder.page).getByRole("button", { name: "Connect", exact: true }),
+  ).toBeVisible({ timeout: 15_000 });
+  expect(await offeredReconnect(holder.page)).toBe(false);
+  await liveShot(holder.page, "access-loss-credential-unshared");
+  await holder.context.close();
 });
