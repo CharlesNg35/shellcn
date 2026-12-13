@@ -18,8 +18,6 @@ import {
   viewport,
 } from "./desktop";
 
-test.use({ video: "on" });
-
 const screens = resolve(live.root, "tmp/screens/remote-desktop-pro");
 mkdirSync(screens, { recursive: true });
 

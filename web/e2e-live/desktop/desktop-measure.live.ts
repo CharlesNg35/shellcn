@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { CDPSession, Page } from "@playwright/test";
 import { createLiveConnection, type LiveProtocol } from "../connections";
@@ -26,7 +26,6 @@ test.skip(
   !process.env.LIVE_MEASURE,
   "set LIVE_MEASURE=1 to run desktop measurements",
 );
-test.use({ video: "on" });
 
 const phase = process.env.LIVE_MEASURE_PHASE ?? "run";
 const soakSeconds = Number(process.env.LIVE_MEASURE_SOAK_SECONDS ?? 600);
@@ -43,6 +42,10 @@ const targets: Array<{
   { label: "vnc", protocol: "vnc", service: "vnc", port: 5900 },
   { label: "rdp", protocol: "rdp", service: "rdp", port: 3389 },
 ];
+
+function loadAverage(): string {
+  return readFileSync("/proc/loadavg", "utf8").split(" ").slice(0, 3).join(" ");
+}
 
 function median(values: number[]): number {
   const ok = values.filter((v) => v >= 0).sort((a, b) => a - b);
@@ -320,6 +323,7 @@ for (const target of targets) {
     page,
   }) => {
     test.setTimeout((soakSeconds + 900) * 1000);
+    const loadStart = loadAverage();
     await restartTarget(target.service, target.port);
     const conn = await createLiveConnection(page, target.protocol);
     const cdp = await page.context().newCDPSession(page);
@@ -348,6 +352,7 @@ for (const target of targets) {
     await clickRemote(page, 300, 200);
     await viewport(page).focus();
     await clickRemote(page, 300, 200);
+    const latencyLoad = loadAverage();
     const keys = await keyLatency(page, 12);
     const mouse = await mouseLatency(page, 8);
 
@@ -465,11 +470,13 @@ for (const target of targets) {
     const result = {
       phase,
       target: target.label,
+      loadAverage: { start: loadStart, end: loadAverage() },
       firstFrameMs: {
         cold: firstFrames[0],
         warmMedian: median(firstFrames.slice(1)),
         all: firstFrames,
       },
+      latencyLoadAverage: latencyLoad,
       keyLatencyMs: { median: median(keys), all: keys },
       mouseLatencyMs: { median: median(mouse), all: mouse },
       drag: { ...drag, tabCpuPercent: Math.round(dragTabCpu * 1000) / 10 },
