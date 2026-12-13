@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import { computed, useId } from "vue";
+import { computed, ref, useId } from "vue";
 import { useRouter } from "vue-router";
 import Button from "primevue/button";
+import { useResizeObserver } from "@vueuse/core";
 import AppIcon from "../AppIcon.vue";
 import { useAuthStore } from "../../stores/auth";
 import { useConnectionsStore } from "../../stores/connections";
 import { useConnectionDialogsStore } from "../../stores/connectionDialogs";
-import { quickStartPlugins } from "./quickStart";
+import { fullRowCount, quickStartPlugins } from "./quickStart";
 
 const QUICK_START = 8;
 
@@ -17,7 +18,24 @@ const router = useRouter();
 const headingId = useId();
 const quickId = useId();
 
-const quick = computed(() => quickStartPlugins(conns.plugins, QUICK_START));
+const grid = ref<HTMLElement | null>(null);
+const columns = ref(0);
+
+// The grid auto-fills its width, so the resolved track list is the column
+// count the tiles actually get at this size.
+useResizeObserver(grid, () => {
+  if (!grid.value) return;
+  columns.value = getComputedStyle(grid.value)
+    .gridTemplateColumns.split(" ")
+    .filter(Boolean).length;
+});
+
+const quick = computed(() =>
+  quickStartPlugins(
+    conns.plugins,
+    fullRowCount(conns.plugins.length, columns.value, QUICK_START),
+  ),
+);
 const more = computed(() => conns.plugins.length - quick.value.length);
 
 function browseProtocols(): void {
@@ -89,6 +107,7 @@ function browseProtocols(): void {
         Start with a protocol
       </h3>
       <ul
+        ref="grid"
         :aria-labelledby="quickId"
         class="grid grid-cols-[repeat(auto-fill,minmax(13rem,1fr))] gap-2"
       >
@@ -121,7 +140,7 @@ function browseProtocols(): void {
         class="self-start"
         @click="dialogs.openCreate()"
       >
-        All {{ conns.plugins.length }} protocols
+        Browse all {{ conns.plugins.length }} protocols
       </Button>
     </div>
   </section>

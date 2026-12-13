@@ -25,3 +25,17 @@ export function quickStartPlugins(
   }
   return picked;
 }
+
+// Whole rows of cols tiles, about target in all, so the grid never ends on a
+// partial row; fewer plugins than one full grid fall back to the full rows
+// they can fill, or to all of them when they fill none.
+export function fullRowCount(
+  available: number,
+  cols: number,
+  target: number,
+): number {
+  if (cols <= 1) return Math.min(available, target);
+  const want = Math.ceil(target / cols) * cols;
+  if (available >= want) return want;
+  return Math.floor(available / cols) * cols || available;
+}
