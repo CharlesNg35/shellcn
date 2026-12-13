@@ -15,7 +15,9 @@ import (
 // StaticApp is a complete plugin for an app that runs entirely in the user's
 // browser as a wasm panel: the gateway only serves its files and holds no
 // connection. Files holds the assets at their asset paths; Entry (default
-// "app.js") and Boot scripts must be among Assets.
+// "app.js") and Boot scripts must be among Assets; Validate checks that and
+// that every asset is in Files. ModTime is the assets' modification time for
+// HTTP caching (zero: when the process started).
 type StaticApp struct {
 	Name         string
 	Version      string
@@ -32,6 +34,29 @@ type StaticApp struct {
 	AriaLabel    string
 	Instructions string
 	Files        fs.FS
+	ModTime      time.Time
+}
+
+var processStart = time.Now()
+
+// Validate reports an Entry or Boot script missing from Assets, or an asset
+// missing from Files.
+func (a StaticApp) Validate() error {
+	var problems []string
+	for _, name := range append([]string{a.entry()}, a.Boot...) {
+		if !slices.Contains(a.Assets, name) {
+			problems = append(problems, fmt.Sprintf("%q is not in Assets", name))
+		}
+	}
+	for _, name := range a.Assets {
+		if _, err := fs.Stat(a.Files, name); err != nil {
+			problems = append(problems, fmt.Sprintf("asset %q is not in Files", name))
+		}
+	}
+	if len(problems) > 0 {
+		return fmt.Errorf("%w: static app %s: %s", ErrInvalidInput, a.Name, strings.Join(problems, "; "))
+	}
+	return nil
 }
 
 func (a StaticApp) Manifest() Manifest {
@@ -91,6 +116,13 @@ func (a StaticApp) entry() string {
 	return a.Entry
 }
 
+func (a StaticApp) modTime() time.Time {
+	if a.ModTime.IsZero() {
+		return processStart
+	}
+	return a.ModTime
+}
+
 func (a StaticApp) assetRoute() string { return a.Name + ".asset" }
 
 func (a StaticApp) serveAsset(rc *RequestContext) (any, error) {
@@ -108,7 +140,7 @@ func (a StaticApp) serveAsset(rc *RequestContext) (any, error) {
 		Size:    int64(len(data)),
 		Inline:  true,
 		Body:    io.NopCloser(bytes.NewReader(data)),
-		ModTime: time.Now(),
+		ModTime: a.modTime(),
 	}, nil
 }
 

@@ -115,6 +115,31 @@ describe("SchemaForm", () => {
     w.unmount();
   });
 
+  it("keeps the open state of two folded groups with the same name apart", async () => {
+    const twin: Schema = {
+      groups: [
+        {
+          name: "Advanced",
+          collapsed: true,
+          fields: [{ key: "a", label: "A", type: "text" }],
+        },
+        {
+          name: "Advanced",
+          collapsed: true,
+          fields: [{ key: "b", label: "B", type: "text" }],
+        },
+      ],
+    };
+    const w = mount(SchemaForm, { props: { schema: twin } });
+    await vi.dynamicImportSettled();
+    await flushPromises();
+    const toggles = w.findAll('button[aria-label="Advanced"]');
+    expect(toggles).toHaveLength(2);
+    await toggles[0].trigger("click");
+    expect(toggles[0].attributes("aria-expanded")).toBe("true");
+    expect(toggles[1].attributes("aria-expanded")).toBe("false");
+  });
+
   it("emits validated values on submit", async () => {
     const w = mount(SchemaForm, { props: { schema, submitLabel: "Save" } });
     await flushPromises();

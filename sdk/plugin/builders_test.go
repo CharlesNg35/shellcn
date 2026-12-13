@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/url"
+	"strings"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -154,11 +155,77 @@ func TestStaticAppIsAValidPluginServingOnlyItsAssets(t *testing.T) {
 			t.Errorf("%q = %v, want not found", p, err)
 		}
 	}
+	if err := app.Validate(); err != nil {
+		t.Fatalf("Validate = %v", err)
+	}
+	again, _ := get("app.js")
+	first, _ := get("boot.js")
+	if !again.(*plugin.Download).ModTime.Equal(first.(*plugin.Download).ModTime) || again.(*plugin.Download).ModTime.IsZero() {
+		t.Fatal("every asset must carry one fixed modification time")
+	}
+	fixed := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	app.ModTime = fixed
+	pinned, err := app.Routes()[0].Handle(plugin.NewRequestContext(context.Background(), plugin.User{}, nil, nil, url.Values{"p.path": {"app.js"}}, nil))
+	if err != nil || !pinned.(*plugin.Download).ModTime.Equal(fixed) {
+		t.Fatalf("a declared ModTime must be served: %v", err)
+	}
 	sess, err := app.Connect(context.Background(), plugin.ConnectConfig{})
 	if err != nil || sess.HealthCheck(context.Background()) != nil {
 		t.Fatalf("Connect = %v", err)
 	}
 	if _, err := sess.OpenChannel(context.Background(), plugin.ChannelRequest{}); !errors.Is(err, plugin.ErrNotSupported) {
 		t.Fatalf("OpenChannel = %v", err)
+	}
+}
+
+func TestRunningCancelsOneByValueAndEndsOnClose(t *testing.T) {
+	var r plugin.Running[string]
+	a, releaseA := r.BeginWith(context.Background(), time.Hour, "a")
+	defer releaseA()
+	b, releaseB := r.BeginWith(context.Background(), 0, "b")
+	defer releaseB()
+	if got := r.Cancel(func(v string) bool { return v == "a" }); len(got) != 1 || got[0] != "a" {
+		t.Fatalf("Cancel = %v", got)
+	}
+	if !errors.Is(context.Cause(a), plugin.ErrCancelled) || b.Err() != nil {
+		t.Fatalf("a = %v, b = %v", context.Cause(a), b.Err())
+	}
+	done := r.Done()
+	if r.Closed() {
+		t.Fatal("closed before Close")
+	}
+	if got := r.Close(); len(got) != 1 || got[0] != "b" {
+		t.Fatalf("Close = %v", got)
+	}
+	<-done
+	if !r.Closed() || !errors.Is(context.Cause(b), plugin.ErrCancelled) {
+		t.Fatal("Close must cancel what runs")
+	}
+	late, releaseLate := r.Begin(context.Background(), time.Hour)
+	defer releaseLate()
+	if !errors.Is(context.Cause(late), plugin.ErrCancelled) || r.Len() != 0 {
+		t.Fatal("work begun after Close must start cancelled and untracked")
+	}
+	timed, releaseTimed := (&plugin.Running[int]{}).Begin(context.Background(), time.Nanosecond)
+	defer releaseTimed()
+	<-timed.Done()
+	if errors.Is(context.Cause(timed), plugin.ErrCancelled) {
+		t.Fatal("a timeout is not a cancel")
+	}
+}
+
+func TestStaticAppValidateNamesWhatIsMissing(t *testing.T) {
+	app := staticApp()
+	app.Entry = "main.js"
+	app.Boot = append(app.Boot, "extra.js")
+	app.Assets = append(app.Assets, "gone.js")
+	err := app.Validate()
+	if !errors.Is(err, plugin.ErrInvalidInput) {
+		t.Fatalf("Validate = %v", err)
+	}
+	for _, want := range []string{`"main.js" is not in Assets`, `"extra.js" is not in Assets`, `asset "gone.js" is not in Files`} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("Validate = %v, want it to say %s", err, want)
+		}
 	}
 }
