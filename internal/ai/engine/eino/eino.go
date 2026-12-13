@@ -116,23 +116,23 @@ func (p *Provider) runTurn(ctx context.Context, cm model.ToolCallingChatModel, r
 
 	for step := 0; step < maxSteps; step++ {
 		if err := ctx.Err(); err != nil {
-			out <- engine.StreamEvent{Type: engine.EventError, Err: err.Error()}
+			out <- errorEvent(err)
 			return
 		}
 
 		sr, err := cm.Stream(ctx, msgs, opts...)
 		if err != nil {
-			out <- engine.StreamEvent{Type: engine.EventError, Err: err.Error()}
+			out <- errorEvent(err)
 			return
 		}
 		chunks, ferr := drain(sr, out)
 		if ferr != nil {
-			out <- engine.StreamEvent{Type: engine.EventError, Err: ferr.Error()}
+			out <- errorEvent(ferr)
 			return
 		}
 		full, err := schema.ConcatMessages(chunks)
 		if err != nil {
-			out <- engine.StreamEvent{Type: engine.EventError, Err: err.Error()}
+			out <- errorEvent(err)
 			return
 		}
 

@@ -113,7 +113,10 @@ type StreamEvent struct {
 	Input    map[string]any `json:"input,omitempty"`
 	Output   any            `json:"output,omitempty"`
 	Err      string         `json:"err,omitempty"`
-	Usage    *Usage         `json:"usage,omitempty"`
+	// Detail is an error's raw provider wording, kept for the server log and
+	// never sent to the browser.
+	Detail string `json:"-"`
+	Usage  *Usage `json:"usage,omitempty"`
 	// Subagent, when set, marks a tool event as nested work performed by a
 	// subagent (the UI prefixes it and styles it distinctly).
 	Subagent     string                 `json:"subagent,omitempty"`

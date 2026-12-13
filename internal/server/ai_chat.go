@@ -322,6 +322,9 @@ func (s *Server) handleAITurn(w http.ResponseWriter, r *http.Request) {
 		Confirm:          confirmer,
 	}
 	if err := s.chat.Run(audit.WithSource(turnCtx, audit.SourceAI, turnID), in, func(ev engine.StreamEvent) {
+		if ev.Type == engine.EventError && ev.Detail != "" {
+			s.deps.Logger.Warn("ai provider error", "connection", conn.ID, "turn", turnID, "detail", ev.Detail)
+		}
 		writeFrame(ev)
 	}); err != nil {
 		writeFrame(engine.StreamEvent{Type: engine.EventError, Err: err.Error()})
