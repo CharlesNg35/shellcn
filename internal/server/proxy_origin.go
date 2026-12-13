@@ -13,7 +13,6 @@ import (
 	"strings"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/go-chi/chi/v5/middleware"
 
 	"github.com/charlesng35/shellcn/internal/auth"
 	"github.com/charlesng35/shellcn/internal/models"
@@ -34,8 +33,8 @@ func (s *Server) ProxyHandler() http.Handler { return s.proxyRouter }
 
 func (s *Server) proxyRoutes() chi.Router {
 	r := chi.NewRouter()
-	r.Use(middleware.Recoverer)
 	r.Use(telemetry.RequestIDMiddleware)
+	r.Use(s.recoverPanics)
 	r.Use(s.withRemoteAddr)
 	if s.deps.AccessLog {
 		r.Use(s.accessLog)

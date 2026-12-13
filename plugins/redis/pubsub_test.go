@@ -2,6 +2,7 @@ package redis
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -54,5 +55,34 @@ func TestPubsubLineIsBounded(t *testing.T) {
 	line := pubsubLine(&redisclient.Message{Channel: "c", Payload: strings.Repeat("é", pubsubPayloadLimit)})
 	if len(line) > pubsubPayloadLimit+64 || !strings.Contains(line, "bytes)") {
 		t.Fatalf("long payload not cut: %d bytes", len(line))
+	}
+}
+
+// A feed that panics ends the stream with an error, never a silent stall.
+func TestSubscribeEndsWhenItsFeedPanics(t *testing.T) {
+	formatPubsub = func(*redisclient.Message) string { panic("formatter broke") }
+	t.Cleanup(func() { formatPubsub = pubsubLine })
+	s, m := memorySession(t, 100)
+	client := &slowClient{ctx: context.Background()}
+	done := make(chan error, 1)
+	go func() {
+		rc := plugin.NewRequestContext(context.Background(), plugin.User{ID: "u1"}, s, map[string]string{"channel": "orders"}, nil, nil)
+		done <- subscribeStream(rc, client)
+	}()
+	deadline := time.Now().Add(5 * time.Second)
+	for !strings.Contains(client.String(), "Subscribed to") {
+		if time.Now().After(deadline) {
+			t.Fatalf("no subscription banner: %q", client.String())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	m.Publish("orders", "order 42")
+	select {
+	case err := <-done:
+		if !errors.Is(err, plugin.ErrPanicked) {
+			t.Fatalf("stream ended with %v, want ErrPanicked", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the stream stayed open after its feed panicked")
 	}
 }

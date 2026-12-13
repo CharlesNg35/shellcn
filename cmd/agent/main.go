@@ -32,6 +32,7 @@ import (
 	"github.com/charlesng35/shellcn/internal/telemetry"
 	"github.com/charlesng35/shellcn/internal/transport"
 	"github.com/charlesng35/shellcn/plugins/shared/hostmonitor"
+	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
 // version is overridden at build time via -ldflags "-X main.version=...".
@@ -201,12 +202,12 @@ func serve(ctx context.Context, logger *slog.Logger, connectURL, token string, i
 
 	tunnelCtx, tunnelCancel := context.WithCancel(ctx)
 	defer tunnelCancel()
-	go func() {
+	plugin.Go("agent tunnel keepalive", func() {
 		if err := transport.KeepAliveWebSocket(tunnelCtx, c); err != nil {
 			tunnelCancel()
 			_ = c.CloseNow()
 		}
-	}()
+	})
 
 	nc := transport.TunnelConn(tunnelCtx, c, transport.DefaultTunnelMessageLimit)
 
@@ -230,7 +231,7 @@ func serve(ctx context.Context, logger *slog.Logger, connectURL, token string, i
 		if err != nil {
 			return err
 		}
-		go proxyStream(logger, stream, target)
+		plugin.Go("agent stream proxy", func() { proxyStream(logger, stream, target) })
 	}
 }
 
@@ -244,9 +245,21 @@ var sharedHostMonitor = sync.OnceValue(func() *hostmonitor.Local {
 	opts := hostMonitorOptions
 	opts.History = history
 	local := hostmonitor.NewLocal(opts)
-	go history.Run(context.Background(), local, hostHistoryInterval)
+	plugin.Go("agent host history", func() { runHostHistory(history, local) })
 	return local
 })
+
+// runHostHistory keeps sampling host history: a panic in one run is logged and
+// sampling restarts after an interval instead of stopping for good.
+func runHostHistory(history *hostmonitor.History, local *hostmonitor.Local) {
+	for {
+		_ = plugin.Safely("agent host history", func() error {
+			history.Run(context.Background(), local, hostHistoryInterval)
+			return nil
+		})
+		time.Sleep(hostHistoryInterval)
+	}
+}
 
 const (
 	hostHistoryWindow   = time.Hour
@@ -258,10 +271,10 @@ func serveHostMonitor(ctx context.Context, logger *slog.Logger, sess *yamux.Sess
 		Handler:           hostmonitor.Handler(sharedHostMonitor()),
 		ReadHeaderTimeout: 30 * time.Second,
 	}
-	go func() {
+	plugin.Go("agent host monitor close", func() {
 		<-ctx.Done()
 		_ = srv.Close()
-	}()
+	})
 
 	logger.Info("host_monitor online", "read_only", hostMonitorOptions.ReadOnly)
 
@@ -283,10 +296,10 @@ func serveHTTPProxy(ctx context.Context, logger *slog.Logger, sess *yamux.Sessio
 
 	srv := &http.Server{Handler: proxy, ReadHeaderTimeout: 30 * time.Second}
 
-	go func() {
+	plugin.Go("agent http proxy close", func() {
 		<-ctx.Done()
 		_ = srv.Close()
-	}()
+	})
 
 	logger.Info("http_proxy online", "upstream", target.Address)
 
@@ -486,13 +499,13 @@ func proxyStream(logger *slog.Logger, stream net.Conn, target transport.AgentPro
 	if ys, ok := stream.(*yamux.Stream); ok {
 		stopped := make(chan struct{})
 		defer close(stopped)
-		go func() {
+		plugin.Go("agent stream close watch", func() {
 			select {
 			case <-ys.Session().CloseChan():
 				_ = up.Close()
 			case <-stopped:
 			}
-		}()
+		})
 	}
 
 	var wg sync.WaitGroup
@@ -501,15 +514,15 @@ func proxyStream(logger *slog.Logger, stream net.Conn, target transport.AgentPro
 	// reverse flowing (so an upload's stdin EOF doesn't kill stdout/exit). A read
 	// error is the stream dying (reset, or the target's write side gone): tear the
 	// target down so the reverse copy can't hang on it.
-	go func() {
+	plugin.Go("agent copy to target", func() {
 		defer wg.Done()
 		if _, err := io.Copy(up, stream); err != nil {
 			_ = up.Close()
 			return
 		}
 		halfCloseWrite(up)
-	}()
-	go func() { defer wg.Done(); _, _ = io.Copy(stream, up); halfCloseWrite(stream) }()
+	})
+	plugin.Go("agent copy from target", func() { defer wg.Done(); _, _ = io.Copy(stream, up); halfCloseWrite(stream) })
 	wg.Wait()
 }
 
@@ -527,7 +540,7 @@ func halfCloseWrite(c net.Conn) {
 // both directions, returning when either side closes.
 func pumpDatagrams(stream, up net.Conn) {
 	done := make(chan struct{}, 2)
-	go func() {
+	plugin.Go("agent datagrams to target", func() {
 		defer func() { done <- struct{}{} }()
 		for {
 			dg, err := transport.ReadDatagram(stream)
@@ -538,8 +551,8 @@ func pumpDatagrams(stream, up net.Conn) {
 				return
 			}
 		}
-	}()
-	go func() {
+	})
+	plugin.Go("agent datagrams from target", func() {
 		defer func() { done <- struct{}{} }()
 		buf := make([]byte, 65535)
 		for {
@@ -551,6 +564,6 @@ func pumpDatagrams(stream, up net.Conn) {
 				return
 			}
 		}
-	}()
+	})
 	<-done
 }
