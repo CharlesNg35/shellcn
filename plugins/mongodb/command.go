@@ -2,116 +2,13 @@ package mongodb
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"fmt"
-	"io"
 	"sort"
-	"strconv"
-	"time"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
 
-	"github.com/charlesng35/shellcn/plugins/shared/sqldb"
 	"github.com/charlesng35/shellcn/sdk/plugin"
 )
-
-func commandStream(rc *plugin.RequestContext, client plugin.ClientStream) error {
-	s, err := mongoSession(rc)
-	if err != nil {
-		return err
-	}
-	dec := json.NewDecoder(client)
-	enc := json.NewEncoder(client)
-	for {
-		var req sqldb.QueryRequest
-		if err := dec.Decode(&req); err != nil {
-			if client.Context().Err() != nil || errors.Is(err, io.EOF) {
-				return nil
-			}
-			if err := enc.Encode(map[string]any{"error": "Invalid MongoDB command request."}); err != nil {
-				return err
-			}
-			continue
-		}
-		database := stringDefault(rc.Param("database"), s.opts.Database)
-		result, err := executeCommandRequest(client.Context(), s, database, req)
-		rc.Audit(commandAuditResult(err), commandAuditParams(req.Query, result, err), err)
-		if err != nil {
-			payload := map[string]any{"error": err.Error(), "requestId": req.RequestID}
-			var confirmErr confirmationError
-			if errors.As(err, &confirmErr) {
-				payload["requiresConfirmation"] = true
-				payload["confirmMessage"] = "This MongoDB command can change data, schema, or server state. Review it before running."
-			}
-			if err := enc.Encode(payload); err != nil {
-				return err
-			}
-			continue
-		}
-		if err := enc.Encode(result); err != nil {
-			return err
-		}
-	}
-}
-
-func completionRoute(*plugin.RequestContext) (any, error) {
-	commands := []string{
-		`{"find": "collection", "filter": {}, "limit": 50}`,
-		`{"aggregate": "collection", "pipeline": []}`,
-		`{"count": "collection", "query": {}}`,
-		`{"distinct": "collection", "key": "field", "query": {}}`,
-		`{"listCollections": 1}`,
-		`{"dbStats": 1}`,
-		`{"serverStatus": 1}`,
-		`{"currentOp": 1, "$all": true}`,
-		`{"buildInfo": 1}`,
-	}
-	items := make([]sqldb.CompletionItem, 0, len(commands))
-	for _, command := range commands {
-		items = append(items, sqldb.CompletionItem{Label: command, Type: "keyword", Apply: command})
-	}
-	return items, nil
-}
-
-func executeCommandRequest(parent context.Context, s *Session, database string, req sqldb.QueryRequest) (sqldb.QueryResult, error) {
-	command, err := parseDocument(req.Query)
-	if err != nil {
-		return sqldb.QueryResult{}, err
-	}
-	name := commandName(command)
-	if name == "" {
-		return sqldb.QueryResult{}, fmt.Errorf("%w: command document is empty", plugin.ErrInvalidInput)
-	}
-	if s.opts.ReadOnly && !isReadOnlyCommand(command) {
-		return sqldb.QueryResult{}, fmt.Errorf("%w: read-only mode blocks write commands", plugin.ErrForbidden)
-	}
-	if s.opts.RequireConfirm && !req.Confirm && !isReadOnlyCommand(command) {
-		return sqldb.QueryResult{}, confirmationError{message: "command requires confirmation"}
-	}
-	ctx, cancel := commandContext(parent, s)
-	defer cancel()
-	start := time.Now()
-	var out bson.M
-	if err := s.client.Database(database).RunCommand(ctx, command).Decode(&out); err != nil {
-		return sqldb.QueryResult{}, mongoErr(err)
-	}
-	columns, rows := commandRows(out)
-	result := sqldb.QueryResult{
-		RequestID:  req.RequestID,
-		Columns:    columns,
-		Rows:       rows,
-		RowCount:   int64(len(rows)),
-		ElapsedMS:  time.Since(start).Milliseconds(),
-		Statement:  req.Query,
-		CommandTag: name,
-	}
-	if cursorHasMore(out) {
-		result.Truncated = true
-		result.RowLimit = len(rows)
-	}
-	return result, nil
-}
 
 // cursorHasMore reports a cursor the server kept open: only the first batch
 // was returned and the rest needs getMore.
@@ -260,25 +157,6 @@ func commandAuditResult(err error) plugin.AuditResult {
 		return plugin.AuditDenied
 	}
 	return plugin.AuditError
-}
-
-func commandAuditParams(command string, result sqldb.QueryResult, err error) map[string]string {
-	params := map[string]string{"command": commandNameForAudit(command), "hash": sqldb.QueryHash(command)}
-	if result.ElapsedMS > 0 {
-		params["elapsedMs"] = strconv.FormatInt(result.ElapsedMS, 10)
-	}
-	if err != nil {
-		params["error"] = err.Error()
-	}
-	return params
-}
-
-func commandNameForAudit(raw string) string {
-	doc, err := parseDocument(raw)
-	if err != nil {
-		return ""
-	}
-	return commandName(doc)
 }
 
 func commandContext(parent context.Context, s *Session) (context.Context, context.CancelFunc) {
