@@ -140,6 +140,8 @@ test("terminal tabs keep their shells, and a pane maximizes and moves", async ({
   await expect(tabs.getByRole("tab")).toHaveCount(2);
   await allConnected(page, 1);
   await snap(page, "two-terminal-tabs");
+  // The theme toggle took focus for the second-theme shot.
+  await focusPane(page, 0);
   expect(await openSockets(page)).toBe(2);
 
   await page.keyboard.press("Control+Shift+PageUp");
@@ -173,6 +175,7 @@ test("terminal tabs keep their shells, and a pane maximizes and moves", async ({
   await expect(panes(page)).toHaveCount(1);
   await expect(panes(page).first()).toHaveAttribute("data-pane-id", left!);
   await snap(page, "maximized-pane");
+  await focusPane(page, 0);
   await page.getByRole("button", { name: "Restore pane" }).click();
   await expect(panes(page)).toHaveCount(2);
 
@@ -213,6 +216,7 @@ test("the snippet palette types a saved snippet into the active pane", async ({
   await palette.getByRole("textbox").fill(snippet);
   await expect(palette.getByRole("option")).toHaveCount(1);
   await snapCurrent(page, "snippet-palette");
+  await palette.getByRole("textbox").focus();
   await page.keyboard.press("Control+Enter");
   await expect(palette).toBeHidden();
   await paneFinds(page, 0, "snippet-9");
