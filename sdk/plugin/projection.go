@@ -1,5 +1,7 @@
 package plugin
 
+import "slices"
+
 // Summary is the lightweight catalog entry the connection list needs.
 type Summary struct {
 	Name        string       `json:"name"`
@@ -83,6 +85,9 @@ type Projection struct {
 	Streams             []Stream               `json:"streams,omitempty"`
 	Recording           []ProjectedRecording   `json:"recording,omitempty"`
 	PanelConfigSchemas  PanelConfigSchemaMap   `json:"panelConfigSchemas,omitempty"`
+	// PrivilegedRoutes are the write routes a panel save must have the user
+	// confirm by typing a phrase, as a privileged action does.
+	PrivilegedRoutes []string `json:"privilegedRoutes,omitempty"`
 }
 
 // BuildProjection derives the browser projection from a validated manifest and
@@ -110,6 +115,8 @@ func BuildProjection(m Manifest, routes map[string]Route) Projection {
 		Streams:             m.Streams,
 		PanelConfigSchemas:  PanelConfigSchemas(),
 	}
+
+	p.PrivilegedRoutes = privilegedWrites(routes)
 
 	if m.Agent != nil {
 		p.Agent = &ProjectedAgentProfile{
@@ -180,4 +187,15 @@ func nonNil[T any](s []T) []T {
 		return []T{}
 	}
 	return s
+}
+
+func privilegedWrites(routes map[string]Route) []string {
+	var ids []string
+	for id, rt := range routes {
+		if rt.Risk == RiskPrivileged && rt.Method != MethodGet && !rt.IsStream() {
+			ids = append(ids, id)
+		}
+	}
+	slices.Sort(ids)
+	return ids
 }

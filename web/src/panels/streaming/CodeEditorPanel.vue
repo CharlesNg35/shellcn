@@ -17,6 +17,8 @@ import { useDirtyGuard } from "../shared/useDirtyGuard";
 import { useCloseGuard } from "../core/closeGuard";
 import { useNotify } from "@/composables/useNotify";
 import { useConnectionInvalidationRefresh } from "../shared/useConnectionInvalidationRefresh";
+import ActionConfirmDialog from "../shared/ActionConfirmDialog.vue";
+import { usePrivilegedSave } from "../shared/usePrivilegedSave";
 
 const props = defineProps<PanelProps>();
 const emit = defineEmits<{ close: [] }>();
@@ -61,6 +63,11 @@ const { isDark } = useTheme();
 
 const language = computed(() => editorConfig.value?.language ?? "plaintext");
 const saveRouteId = computed(() => editorConfig.value?.saveRouteId);
+const privilegedSave = usePrivilegedSave({
+  connectionId: () => props.connectionId,
+  resource: () => props.resource,
+  label: () => "Save",
+});
 const editable = computed(() => Boolean(saveRouteId.value));
 const canPreview = computed(() =>
   Boolean(
@@ -328,6 +335,7 @@ async function reloadAfterConflict(): Promise<void> {
 async function save(force = false): Promise<void> {
   const routeId = saveRouteId.value;
   if (!routeId) return;
+  if (!(await privilegedSave.confirm(routeId))) return;
   syncTextFromEditor();
   saving.value = true;
   saveError.value = null;
@@ -577,5 +585,17 @@ onUnmounted(() => {
         />
       </div>
     </Dialog>
+    <ActionConfirmDialog
+      :action="privilegedSave.action.value"
+      :busy="false"
+      :error="null"
+      :connection-id="connectionId"
+      :resource="resource ?? null"
+      :record="record ?? null"
+      :target-count="1"
+      :view="privilegedSave.view.value"
+      @submit="privilegedSave.accept"
+      @cancel="privilegedSave.cancel"
+    />
   </div>
 </template>

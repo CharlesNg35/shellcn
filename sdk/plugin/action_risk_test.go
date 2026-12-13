@@ -62,3 +62,16 @@ func TestRiskRank(t *testing.T) {
 		t.Error("an unknown level must rank 0")
 	}
 }
+
+func TestProjectionListsPrivilegedWrites(t *testing.T) {
+	m, routes := sampleManifest()
+	noop := func(*plugin.RequestContext) (any, error) { return nil, nil }
+	routes = append(routes,
+		plugin.Route{ID: "sample.config.save", Method: plugin.MethodPut, Path: "/config", Permission: "sample.admin", Risk: plugin.RiskPrivileged, AuditEvent: "sample.config.save", Handle: noop},
+		plugin.Route{ID: "sample.config.read", Method: plugin.MethodGet, Path: "/config", Permission: "sample.admin", Risk: plugin.RiskPrivileged, AuditEvent: "sample.config.read", Handle: noop},
+	)
+	got := plugin.BuildProjection(m, routeMap(routes)).PrivilegedRoutes
+	if len(got) != 1 || got[0] != "sample.config.save" {
+		t.Fatalf("PrivilegedRoutes = %v; want only the privileged write (not reads, not the shell stream)", got)
+	}
+}

@@ -109,6 +109,11 @@ manifest, but they are listed with each field.
   except actions that only open a dock or dialog panel, open a URL or type into
   a terminal. The default phrase is the resource name, then the record's
   `ref.name`/`id`/`uid`/`_id`/`name`/`key`.
+- **Privileged panel saves.** A `FormPanelConfig.SubmitRouteID` or
+  `CodeEditorConfig.SaveRouteID` naming a `RiskPrivileged` route now makes the
+  user type the resource name (else the connection name) before the save, as a
+  privileged action does. The projection carries those routes in
+  `privilegedRoutes`.
 - **Bad cursors.** `OffsetCursor` answers `ErrInvalidCursor` ("invalid
   cursor", still `ErrInvalidInput`) instead of "cursor must be an offset", and
   ignores surrounding spaces.

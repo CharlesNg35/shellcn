@@ -11,12 +11,24 @@ import { useUnsavedChangesWarning } from "@/composables/useUnsavedChangesWarning
 import { useCloseGuard } from "@/panels/core/closeGuard";
 import type { FieldError } from "./collect";
 import { ApiError } from "@/api/client";
+import ActionConfirmDialog from "../shared/ActionConfirmDialog.vue";
+import { usePrivilegedSave } from "../shared/usePrivilegedSave";
 
 const props = defineProps<PanelProps>();
 const emit = defineEmits<{ close: [] }>();
 const toast = useToast();
 
 const formConfig = computed(() => props.config as FormPanelConfig | undefined);
+const submitLabel = computed(
+  () =>
+    formConfig.value?.submitLabel ??
+    (formConfig.value?.submitRouteId ? "Save" : undefined),
+);
+const privilegedSave = usePrivilegedSave({
+  connectionId: () => props.connectionId,
+  resource: () => props.resource,
+  label: () => submitLabel.value ?? "Save",
+});
 const schema = ref<Schema | null>(null);
 const loading = ref(true);
 const submitting = ref(false);
@@ -53,6 +65,7 @@ async function load(): Promise<void> {
 async function submit(value: Record<string, unknown>): Promise<void> {
   const routeId = formConfig.value?.submitRouteId;
   if (!routeId) return;
+  if (!(await privilegedSave.confirm(routeId))) return;
   submitting.value = true;
   try {
     await runFormAction(
@@ -102,15 +115,24 @@ watch(() => [props.connectionId, props.resource?.uid], load, {
       v-else-if="schema"
       ref="formRef"
       :schema="schema"
-      :submit-label="
-        formConfig?.submitLabel ??
-        (formConfig?.submitRouteId ? 'Save' : undefined)
-      "
+      :submit-label="submitLabel"
       :busy="submitting"
       :connection-id="connectionId"
       :resource="resource"
       :record="record"
       @submit="submit"
+    />
+    <ActionConfirmDialog
+      :action="privilegedSave.action.value"
+      :busy="false"
+      :error="null"
+      :connection-id="connectionId"
+      :resource="resource ?? null"
+      :record="record ?? null"
+      :target-count="1"
+      :view="privilegedSave.view.value"
+      @submit="privilegedSave.accept"
+      @cancel="privilegedSave.cancel"
     />
   </div>
 </template>

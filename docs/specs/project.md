@@ -309,6 +309,11 @@ Design points the code must honor:
   typed phrase by it. The validator rejects one below the route's. The gateway
   still authorizes, audits and serves the AI tools by the route's risk: the
   action's risk is a confirmation, not a permission.
+- **Privileged panel saves are typed.** The projection lists the privileged
+  write routes (`privilegedRoutes`); a form panel submit or code editor save
+  through one asks the user to type the resource name (else the connection
+  name) first, in the same dialog a privileged action uses. A preview (dry run)
+  does not ask.
 - **Connection header** keeps the title readable: when showing the header
   actions' labels would squeeze the title, they fold to icons (label kept as
   tooltip and accessible name); the title truncates with an ellipsis.
