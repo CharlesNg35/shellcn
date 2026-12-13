@@ -427,6 +427,9 @@
         "refreshField": {
           "type": "string"
         },
+        "reviewBeforeSave": {
+          "type": "boolean"
+        },
         "saveBodyKey": {
           "type": "string"
         },
@@ -438,6 +441,9 @@
         },
         "saveExtra": {
           "type": "object"
+        },
+        "saveLabel": {
+          "type": "string"
         },
         "saveMethod": {
           "type": "string",
