@@ -1,83 +1,31 @@
 import { resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import type { Locator, Page } from "@playwright/test";
-import { live } from "./env";
-import { snap, snapCurrent } from "./snap";
-import { startPerf } from "./perf";
+import { live } from "../env";
+import { snap, snapCurrent } from "../snap";
+import { startPerf } from "../perf";
 import {
   createConnection,
   expect,
   openConnection,
   test,
   uniqueName,
-} from "./fixtures";
+} from "../fixtures";
+import {
+  main,
+  editor,
+  runButton,
+  openConsole,
+  write,
+  statementTabs,
+  grid,
+} from "../console-helpers";
 
 test.describe.configure({ mode: "serial" });
 
 const pg = live.targets.postgres;
 const my = live.targets.mysql;
-const mongo = live.targets.mongo;
 const pgName = uniqueName("live-pg-console");
 const myName = uniqueName("live-my-console");
-const mongoName = uniqueName("live-mongo-console");
-
-async function openTreeItem(page: Page, path: string[]): Promise<void> {
-  const tree = page.getByRole("tree");
-  for (const label of path.slice(0, -1)) {
-    const item = tree.getByRole("treeitem", { name: label, exact: true });
-    await item.first().waitFor();
-    if ((await item.first().getAttribute("aria-expanded")) !== "true") {
-      await item.first().locator("button").first().click();
-    }
-  }
-  await tree
-    .getByRole("treeitem", { name: path.at(-1)!, exact: true })
-    .first()
-    .click();
-}
-
-function main(page: Page): Locator {
-  return page.getByRole("main");
-}
-
-function editor(page: Page, name = "SQL editor"): Locator {
-  return main(page).getByRole("textbox", { name });
-}
-
-function runButton(page: Page, name = "Run query"): Locator {
-  return main(page).getByRole("button", { name, exact: true });
-}
-
-async function openConsole(
-  page: Page,
-  connection: string,
-  path: string[],
-  tab = "SQL",
-  editorName = "SQL editor",
-): Promise<void> {
-  await openConnection(page, connection);
-  await openTreeItem(page, path);
-  await main(page).getByRole("tab", { name: tab, exact: true }).click();
-  await expect(editor(page, editorName)).toBeVisible();
-  await expect(
-    runButton(page, editorName === "SQL editor" ? "Run query" : "Run"),
-  ).toBeEnabled();
-}
-
-async function write(page: Page, text: string, name = "SQL editor") {
-  await editor(page, name).click();
-  await page.keyboard.press("ControlOrMeta+a");
-  await page.keyboard.insertText(text);
-  await page.keyboard.press("Escape");
-}
-
-function statementTabs(page: Page): Locator {
-  return main(page).locator('[data-test="query-statement-tab"]');
-}
-
-function grid(page: Page): Locator {
-  return main(page).getByRole("table").last();
-}
 
 test.beforeAll(async ({ browser }) => {
   const page = await browser.newPage();
@@ -96,13 +44,6 @@ test.beforeAll(async ({ browser }) => {
     database: "shop",
     username: my.user,
     password: my.password,
-  });
-  await createConnection(page, "MongoDB", mongoName, {
-    host: mongo.host,
-    port: mongo.port,
-    database: mongo.database,
-    username: mongo.user,
-    password: mongo.password,
   });
   await page.close();
 });
@@ -384,90 +325,6 @@ test.describe("MySQL console", () => {
   });
 });
 
-test.describe("MongoDB shell", () => {
-  test("runs mongosh statements at the cursor", async ({ page }) => {
-    await page.setViewportSize({ width: 1280, height: 800 });
-    await openConsole(
-      page,
-      mongoName,
-      ["Databases", "shop"],
-      "Console",
-      "MongoDB shell editor",
-    );
-    await write(
-      page,
-      "db.edge_types.countDocuments({});\ndb.edge_types.find({}).sort({ _id: 1 }).limit(2)",
-      "MongoDB shell editor",
-    );
-    await page.keyboard.press("ControlOrMeta+End");
-    await page.keyboard.press("ControlOrMeta+Enter");
-    await expect(grid(page).locator("tbody tr")).toHaveCount(2);
-
-    await write(
-      page,
-      "db.edge_types.find({ a: nope })",
-      "MongoDB shell editor",
-    );
-    await page.keyboard.press("ControlOrMeta+Enter");
-    const pane = main(page).locator('[data-test="query-error-pane"]');
-    await expect(pane).toBeVisible();
-    await expect(pane).not.toContainText("invalid input:");
-    await snap(page, "mongo-shell");
-  });
-
-  // Regression: a deeply nested literal once overflowed the server's stack
-  // and took the whole process down. The connection is read-only (the
-  // default), so any user with access could do it.
-  test("refuses deep nesting, oversized messages and server-side JS without falling over", async ({
-    page,
-  }) => {
-    test.setTimeout(180_000);
-    await openConsole(
-      page,
-      mongoName,
-      ["Databases", "shop"],
-      "Console",
-      "MongoDB shell editor",
-    );
-    const pane = main(page).locator('[data-test="query-error-pane"]');
-    // A multi-megabyte line wraps far past the viewport, so the editor is
-    // focused rather than clicked.
-    const replace = async (text: string) => {
-      await editor(page, "MongoDB shell editor").focus();
-      await page.keyboard.press("ControlOrMeta+a");
-      await page.keyboard.insertText(text);
-    };
-    const alive = async () => {
-      await replace("db.edge_types.countDocuments({})");
-      await page.keyboard.press("ControlOrMeta+Enter");
-      // countDocuments answers with the command's n and ok fields.
-      await expect(grid(page).locator("tbody tr")).toHaveCount(2);
-      await expect(pane).toBeHidden();
-    };
-
-    await replace(`db.x.find({ a: ${"[".repeat(2_000_000)} })`);
-    await page.keyboard.press("ControlOrMeta+Enter");
-    await expect(pane).toContainText("nest deeper than 100 levels", {
-      timeout: 60_000,
-    });
-    await alive();
-
-    await replace('db.edge_types.find({ $where: "sleep(100) || true" })');
-    await page.keyboard.press("ControlOrMeta+Enter");
-    await expect(pane).toContainText("server-side JavaScript");
-
-    await replace(`db.x.find({ a: "${"x".repeat(5 * 1024 * 1024)}" })`);
-    await page.keyboard.press("ControlOrMeta+Enter");
-    await expect(pane).toContainText("connection to the database was lost", {
-      timeout: 60_000,
-    });
-    const reconnect = main(page).getByRole("button", { name: "Reconnect" });
-    if (await reconnect.isVisible()) await reconnect.click();
-    await expect(runButton(page, "Run")).toBeEnabled({ timeout: 30_000 });
-    await alive();
-  });
-});
-
 // Reads the slot's own control-plane database, read-only, so the check sees
 // rows the API no longer exposes.
 function connectionRows(connectionId: string): Record<string, number> {
@@ -499,7 +356,7 @@ test.describe("Deleting a console connection", () => {
   test("removes its query history and every other connection-scoped row", async ({
     page,
   }) => {
-    await openConnection(page, mongoName);
+    await openConnection(page, pgName);
     const id = new URL(page.url()).pathname.split("/c/")[1]?.split("/")[0];
     expect(id).toBeTruthy();
     expect(connectionRows(id!).query_history_entries).toBeGreaterThan(0);

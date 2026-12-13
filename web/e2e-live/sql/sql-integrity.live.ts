@@ -1,17 +1,17 @@
 import type { Locator, Page } from "@playwright/test";
-import { live } from "./env";
-import { snap, snapCurrent } from "./snap";
+import { live } from "../env";
+import { snap, snapCurrent } from "../snap";
 import {
   activateWorkbenchTab,
   openSqlTab as openWorkbenchSqlTab,
-} from "./lifecycle-helpers";
+} from "../lifecycle-helpers";
 import {
   createConnection,
   expect,
   openConnection,
   test,
   uniqueName,
-} from "./fixtures";
+} from "../fixtures";
 
 // A zone west of UTC makes any browser-side date shift visible.
 test.use({ timezoneId: "America/New_York" });
