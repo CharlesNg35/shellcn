@@ -24,7 +24,7 @@ async function sample(page: Page, label: string): Promise<Sample> {
     measureDom(page),
     probeServer(),
   ]);
-  const stats = await serverStats(page.request);
+  const stats = await serverStats();
   const s = {
     label,
     heapMB: megabytes(heap.usedBytes),
