@@ -37,7 +37,7 @@ func (p *Plugin) Manifest() plugin.Manifest {
 				ExpireRouteID: "redis.key.expire", RenameRouteID: "redis.key.rename", CopyRouteID: "redis.key.copy",
 				OriginalKey: "original",
 			}},
-			{Key: "console", Label: "Console", Icon: plugin.Lucide("terminal"), Type: plugin.PanelTerminal, Source: &plugin.DataSource{RouteID: "redis.terminal", Method: plugin.MethodWS}, Config: plugin.TerminalConfig{Zoom: true, Search: true}},
+			{Key: "console", Label: "Console", Icon: plugin.Lucide("terminal"), Type: plugin.PanelTerminal, Source: &plugin.DataSource{RouteID: "redis.terminal", Method: plugin.MethodWS}, Config: plugin.TerminalConfig{Zoom: true, Search: true, Confirm: true}},
 			{Key: "memory", Label: "Memory", Icon: plugin.Lucide("memory-stick"), Type: plugin.PanelDashboard, Config: memoryDashboard()},
 			{Key: "slowlog", Label: "Slow log", Icon: plugin.Lucide("timer"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "redis.slowlog.list"}, Config: slowlogTableConfig()},
 			{Key: "monitor", Label: "Monitor", Icon: plugin.Lucide("activity"), Type: plugin.PanelLogStream, Source: &plugin.DataSource{RouteID: "redis.monitor", Method: plugin.MethodWS}},

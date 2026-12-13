@@ -78,6 +78,7 @@ const paneConfig = computed<Record<string, unknown> & TerminalPanelConfig>(
     zoom: cfg.value.zoom,
     search: cfg.value.search,
     controls: cfg.value.controls,
+    confirm: cfg.value.confirm,
   }),
 );
 

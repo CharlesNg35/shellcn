@@ -713,6 +713,10 @@ type TerminalConfig struct {
 	MaxPanes int `json:"maxPanes,omitempty"`
 	// Snippets feeds the in-terminal snippet palette.
 	Snippets *TerminalSnippets `json:"snippets,omitempty"`
+	// Confirm lets the stream ask the user through a confirmation dialog
+	// (TerminalBridge.Confirm). Only a stream that escapes everything else it
+	// writes may declare it, so its upstream cannot open dialogs of its own.
+	Confirm bool `json:"confirm,omitempty"`
 }
 
 // MaxTerminalPanes is the most sessions one terminal panel may hold open.

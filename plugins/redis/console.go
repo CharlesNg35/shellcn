@@ -30,6 +30,9 @@ type asker func(held confirmationError) bool
 type consoleHandler struct {
 	run      func(command string, ask asker) string
 	complete func(line string, pos int) (string, int, string)
+	// dialog asks through the panel's confirmation dialog (its manifest
+	// declares TerminalConfig.Confirm) instead of a prompt on the line.
+	dialog bool
 }
 
 // runConsole is a line-editing REPL over the terminal panel: x/term provides
@@ -78,7 +81,24 @@ func runConsole(client plugin.ClientStream, banner, prompt string, h consoleHand
 		}
 		tabs.onTab = func() { line.AutoCompleteCallback = complete }
 	}
+	askInDialog := func(held confirmationError) bool {
+		if err := writeConsole(out, ansiYellow+held.message+ansiReset+"\n"+dim("Waiting for your answer in the dialog; Ctrl+C cancels.")+"\n"); err != nil {
+			return false
+		}
+		ok, err := bridge.Confirm(client.Context(), plugin.TerminalConfirm{
+			Title:   "Run " + held.name + "?",
+			Message: held.message,
+			Command: escapeReply(held.line, false),
+			Button:  "Run " + held.name,
+			Phrase:  held.phrase,
+			Danger:  held.danger,
+		})
+		return err == nil && ok
+	}
 	ask := func(held confirmationError) bool {
+		if h.dialog {
+			return askInDialog(held)
+		}
 		question := held.message + "\n"
 		answer := "Run it? [y/N] "
 		if held.phrase != "" {

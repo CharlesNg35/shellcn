@@ -330,6 +330,7 @@ class FakeWS {
 }
 
 import TerminalPanel from "./TerminalPanel.vue";
+import TerminalPane from "./terminal/TerminalPane.vue";
 import LogStreamPanel from "./LogStreamPanel.vue";
 import MetricsPanel from "./MetricsPanel.vue";
 import CodeEditorPanel from "./CodeEditorPanel.vue";
@@ -530,6 +531,21 @@ describe("streaming stub panels", () => {
     expect(streamSockets()).toHaveLength(2);
     expect(streamSockets()[0].closed).toBe(true);
     second.unmount();
+  });
+
+  it("hands the confirm option down to every pane", async () => {
+    const w = mount(TerminalPanel, {
+      props: { ...props, config: { confirm: true } },
+      global: { plugins: [pinia] },
+    });
+    await flushPromises();
+    const panes = w.findAllComponents(TerminalPane);
+    expect(panes.length).toBeGreaterThan(0);
+    for (const pane of panes)
+      expect((pane.props("config") as { confirm?: boolean }).confirm).toBe(
+        true,
+      );
+    w.unmount();
   });
 
   it("sends terminal resize controls with the current theme", async () => {

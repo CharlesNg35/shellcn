@@ -185,6 +185,11 @@ type liveConsole struct {
 
 func startConsole(t *testing.T) *liveConsole {
 	t.Helper()
+	return startConsoleWith(t, false)
+}
+
+func startConsoleWith(t *testing.T, dialog bool) *liveConsole {
+	t.Helper()
 	r, w := io.Pipe()
 	c := &liveConsole{t: t, in: w, client: &consoleClient{in: r, ctx: context.Background()}, done: make(chan error, 1)}
 	h := consoleHandler{run: func(command string, ask asker) string {
@@ -194,8 +199,9 @@ func startConsole(t *testing.T) *liveConsole {
 			if strings.HasPrefix(command, "FLUSHDB") {
 				name = "FLUSHDB"
 			}
-			held = confirmationError{message: name + " is a dangerous command.", phrase: name}
+			held = confirmationError{message: name + " is a dangerous command.", phrase: name, danger: true}
 		}
+		held.name, held.line = strings.Fields(command)[0], command
 		if !strings.HasPrefix(command, "GET") && !ask(held) {
 			return "Cancelled."
 		}
@@ -203,7 +209,7 @@ func startConsole(t *testing.T) *liveConsole {
 		c.ran = append(c.ran, command)
 		c.mu.Unlock()
 		return "OK"
-	}}
+	}, dialog: dialog}
 	go func() { c.done <- runConsole(c.client, "hello\n", "redis:0> ", h) }()
 	c.waitFor("redis:0> ", 1)
 	return c

@@ -21,6 +21,8 @@ const (
 	TerminalControlResize = "resize"
 	TerminalControlPause  = "pause"
 	TerminalControlResume = "resume"
+	// TerminalControlConfirm answers a TerminalBridge.Confirm dialog.
+	TerminalControlConfirm = "confirm"
 )
 
 // MaxTerminalDimension caps the columns and rows a client may request.
@@ -31,6 +33,11 @@ type TerminalControl struct {
 	Cols  int        `json:"cols,omitempty"`
 	Rows  int        `json:"rows,omitempty"`
 	Theme PanelTheme `json:"theme,omitempty"`
+	// ID, OK and Phrase answer a confirmation: the prompt's id, whether the user
+	// confirmed, and the phrase they typed.
+	ID     string `json:"id,omitempty"`
+	OK     bool   `json:"ok,omitempty"`
+	Phrase string `json:"phrase,omitempty"`
 }
 
 // Size returns the requested terminal size clamped to 1..MaxTerminalDimension;
@@ -80,6 +87,7 @@ type TerminalBridge struct {
 	resize   func(cols, rows int)
 	gate     flowGate
 	received atomic.Int64
+	confirms confirmWaiters
 }
 
 // NewTerminalBridge wires client to an upstream; resize may be nil when the
@@ -158,7 +166,7 @@ func (b *TerminalBridge) readFrames(queue *inputQueue, sizes *latestSize) error 
 			frame := buf[:n]
 			if len(frame) > 1 && frame[0] == 0 {
 				b.control(frame[1:], sizes)
-			} else {
+			} else if frame = b.confirms.interrupt(frame); len(frame) > 0 {
 				b.received.Add(int64(len(frame)))
 				if qerr := queue.push(frame); qerr != nil {
 					return qerr
@@ -185,6 +193,8 @@ func (b *TerminalBridge) control(frame []byte, sizes *latestSize) {
 		if cols, rows, ok := msg.Size(); ok && b.resize != nil {
 			sizes.set(cols, rows)
 		}
+	case TerminalControlConfirm:
+		b.confirms.answer(msg)
 	}
 }
 

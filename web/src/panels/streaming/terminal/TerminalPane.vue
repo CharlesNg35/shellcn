@@ -16,6 +16,8 @@ import Message from "primevue/message";
 import Select from "primevue/select";
 import type { MenuItem } from "primevue/menuitem";
 import { useStream } from "@/composables/useStream";
+import ActionConfirmDialog from "../../shared/ActionConfirmDialog.vue";
+import { TERMINAL_CONFIRM_OSC, useTerminalConfirm } from "./useTerminalConfirm";
 import { useTheme } from "@/composables/useTheme";
 import AppIcon from "@/components/AppIcon.vue";
 import PanelLoader from "@/components/PanelLoader.vue";
@@ -138,6 +140,11 @@ function sendFlowSignal(signal: FlowSignal): boolean {
   return status.value === "open" && sendControl({ type: signal });
 }
 
+const confirm = useTerminalConfirm(
+  computed(() => status.value === "open"),
+  sendControl,
+);
+
 const container = ref<HTMLElement | null>(null);
 // Unlike hadSession, a control switch does not reset this: the pane did reach
 // the server once.
@@ -169,6 +176,9 @@ const xterm = useXterm({
     if (!isLayoutDragging()) scheduleResize();
   },
   onTitle: (title) => emit("titleChange", title),
+  osc: cfg.value?.confirm
+    ? { [TERMINAL_CONFIRM_OSC]: confirm.handle }
+    : undefined,
 });
 const term = xterm.term;
 const userInput = useUserInput(container, term);
@@ -691,6 +701,18 @@ defineExpose({
         />
       </div>
     </div>
+    <ActionConfirmDialog
+      v-if="cfg?.confirm"
+      :action="confirm.action.value"
+      :view="confirm.view.value"
+      :busy="false"
+      :error="null"
+      :connection-id="connectionId"
+      :resource="null"
+      :record="null"
+      @submit="confirm.answer(true)"
+      @cancel="confirm.answer(false)"
+    />
     <ContextMenu ref="contextMenu" :model="contextItems">
       <template #itemicon="{ item }">
         <AppIcon

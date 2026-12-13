@@ -45,6 +45,10 @@ type confirmationError struct {
 	// phrase is what the user types to run a dangerous command (its name),
 	// as the typed confirmation of critical actions; empty asks y/N.
 	phrase string
+	// name and line are the command and the line that runs it, for the dialog.
+	name   string
+	line   string
+	danger bool
 }
 
 func (e confirmationError) Error() string { return e.message }
@@ -78,7 +82,13 @@ func runCommand(parent context.Context, s *Session, client *redisclient.Client, 
 		return out, fmt.Errorf("%w: read-only mode blocks %s", plugin.ErrForbidden, out.name)
 	}
 	if !confirm && (risk == riskDangerous || (risk == riskWrite && s.opts.RequireConfirm)) {
-		return out, confirmationError{message: confirmQuestion(table, out.name, risk), phrase: dangerPhrase(out.name, risk)}
+		return out, confirmationError{
+			message: confirmQuestion(table, out.name, risk),
+			phrase:  dangerPhrase(out.name, risk),
+			name:    out.name,
+			line:    line,
+			danger:  risk == riskDangerous,
+		}
 	}
 	ctx, cancel := commandContext(parent, s)
 	defer cancel()
@@ -132,6 +142,7 @@ func serveConsole(rc *plugin.RequestContext, client plugin.ClientStream, s *Sess
 	table := s.commands.get(client.Context(), s.client)
 	tx := &multiQueue{}
 	return runConsole(client, fmt.Sprintf(consoleBanner, db), redisPrompt(db), consoleHandler{
+		dialog:   true,
 		complete: table.completeLine,
 		run: func(line string, ask asker) string {
 			return consoleLine(client.Context(), rc, s, conn, table, tx, line, ask)
