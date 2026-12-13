@@ -10,6 +10,7 @@ import { expandTree, expect, main, openTreeItem, test } from "../smoke";
 
 test("postgresql table form validates nested columns and drop needs the typed name", async ({
   page,
+  sqlTables,
 }) => {
   const manifest = await pluginManifest(page.request, "postgresql");
   const name = uniqueName("forms-pg");
@@ -29,6 +30,7 @@ test("postgresql table form validates nested columns and drop needs the typed na
   const form = page.getByRole("dialog", { name: /Create table/ });
   await expect(form).toBeVisible();
   const table = uniqueName("forms_tbl").replace(/-/g, "_");
+  sqlTables("postgres", table);
   await (await fieldControl(form, "name")).fill(table);
 
   await form.getByRole("button", { name: "Create table", exact: true }).click();

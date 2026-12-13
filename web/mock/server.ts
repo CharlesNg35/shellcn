@@ -1,4 +1,4 @@
-import type { Plugin, ViteDevServer, Connect } from "vite";
+import type { Plugin, Connect, PreviewServer, ViteDevServer } from "vite";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Duplex } from "node:stream";
 import { readFileSync, readdirSync } from "node:fs";
@@ -1528,26 +1528,29 @@ function driveSocket(ws: WebSocket, routeId: string): void {
 export function mockApiPlugin(): Plugin {
   const wss = new WebSocketServer({ noServer: true });
 
+  // The same API backs the dev server and `vite preview`, which serves a
+  // built bundle: e2e runs use preview, so no test waits on an on-demand
+  // compile or a dependency re-optimization reload.
+  function attach(server: ViteDevServer | PreviewServer): void {
+    server.middlewares.use((req, res, next) =>
+      handleHTTP(req, res, next as Connect.NextFunction),
+    );
+    server.httpServer?.on(
+      "upgrade",
+      (req: IncomingMessage, socket: Duplex, head: Buffer) => {
+        const url = new URL(req.url ?? "/", "http://localhost");
+        const match = url.pathname.match(
+          /^\/api\/connections\/[^/]+\/x\/([^/]+)$/,
+        );
+        if (!match) return; // let Vite's HMR socket handle its own upgrades
+        wss.handleUpgrade(req, socket, head, (ws) => driveSocket(ws, match[1]));
+      },
+    );
+  }
+
   return {
     name: "shellcn-mock-api",
-    configureServer(server: ViteDevServer) {
-      server.middlewares.use((req, res, next) =>
-        handleHTTP(req, res, next as Connect.NextFunction),
-      );
-
-      server.httpServer?.on(
-        "upgrade",
-        (req: IncomingMessage, socket: Duplex, head: Buffer) => {
-          const url = new URL(req.url ?? "/", "http://localhost");
-          const match = url.pathname.match(
-            /^\/api\/connections\/[^/]+\/x\/([^/]+)$/,
-          );
-          if (!match) return; // let Vite's HMR socket handle its own upgrades
-          wss.handleUpgrade(req, socket, head, (ws) =>
-            driveSocket(ws, match[1]),
-          );
-        },
-      );
-    },
+    configureServer: attach,
+    configurePreviewServer: attach,
   };
 }

@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { LiveProtocol } from "../connections";
+import type { SqlEngine } from "../sqlTables";
 import { liveShot } from "../screens";
 import { fieldControl } from "../fixtures";
 import {
@@ -13,6 +14,7 @@ import {
 } from "../smoke";
 
 interface Target {
+  engine: SqlEngine;
   protocol: LiveProtocol;
   path: string[];
   container: string;
@@ -20,11 +22,13 @@ interface Target {
 
 const targets: Record<string, Target> = {
   postgresql: {
+    engine: "postgres",
     protocol: "postgresql-writable",
     path: ["Databases", "shop", "public"],
     container: "public",
   },
   mysql: {
+    engine: "mysql",
     protocol: "mysql-writable",
     path: ["Databases", "shop"],
     container: "shop",
@@ -49,10 +53,12 @@ for (const [engine, target] of Object.entries(targets)) {
   test(`${engine}: create, browse and rename a table with an unusual name`, async ({
     page,
     connectLive,
+    sqlTables,
   }) => {
     const suffix = Date.now().toString(36).slice(-4);
     const table = `Q3 Report ✓ ${suffix}`;
     const renamed = `Q3 "Final" ${suffix}`;
+    sqlTables(target.engine, table, renamed);
     const column = `Unit "Price"`;
 
     await connectLive(target.protocol);
