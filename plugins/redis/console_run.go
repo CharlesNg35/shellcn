@@ -104,6 +104,9 @@ func confirmQuestion(table *commandTable, name string, risk commandRisk) string 
 // serveConsole runs the Redis console on a connection of its own, so MULTI,
 // WATCH and CLIENT SETNAME behave as in redis-cli.
 func serveConsole(rc *plugin.RequestContext, client plugin.ClientStream, s *Session, db int) error {
+	if err := s.ensureOpen(); err != nil {
+		return err
+	}
 	opts := *s.client.Options()
 	opts.DB = db
 	opts.PoolSize = 1

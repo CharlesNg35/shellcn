@@ -115,7 +115,7 @@ func addInfo(t *commandTable, raw any, parent string) {
 	spec := &commandSpec{name: name}
 	for _, f := range list(fields[2]) {
 		switch strings.ToLower(fmt.Sprint(f)) {
-		case "write":
+		case "write", "may_replicate":
 			spec.write = true
 		case "readonly":
 			spec.readOnly = true

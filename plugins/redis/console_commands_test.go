@@ -22,6 +22,7 @@ func testTable() *commandTable {
 			[]any{"config|get", int64(-3), []any{"admin", "noscript", "loading", "stale"}, int64(0), int64(0), int64(0), []any{"@admin", "@slow", "@dangerous"}},
 			[]any{"config|set", int64(-4), []any{"admin", "noscript", "loading", "stale"}, int64(0), int64(0), int64(0), []any{"@admin", "@slow", "@dangerous"}},
 		}},
+		[]any{"eval", int64(-3), []any{"noscript", "stale", "may_replicate"}, int64(0), int64(0), int64(0), []any{"@slow", "@scripting"}},
 		[]any{"save", int64(1), []any{"admin", "noscript"}, int64(0), int64(0), int64(0), []any{"@admin", "@slow", "@dangerous"}},
 	}
 	for _, entry := range info {
