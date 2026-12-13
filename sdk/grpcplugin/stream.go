@@ -32,7 +32,7 @@ func (s *server) OpenStream(_ context.Context, req *pluginv1.StreamStart) (*plug
 		}
 		return route.Stream(rc, client)
 	})
-	return &pluginv1.BrokerRef{BrokerId: ServeConn(s.broker, srv)}, nil
+	return &pluginv1.BrokerRef{BrokerId: ServeConn(s.broker, srv).ID}, nil
 }
 
 // resizableChannel and serverInitChannel are the optional Channel capabilities
@@ -72,7 +72,7 @@ func (s *server) OpenChannel(ctx context.Context, req *pluginv1.ChannelRequest) 
 		Bridge(ch, conn)
 		return nil
 	})
-	info.BrokerId = ServeConn(s.broker, srv)
+	info.BrokerId = ServeConn(s.broker, srv, untracked{cs, info.ChannelId, ch}).ID
 	return info, nil
 }
 
@@ -106,3 +106,15 @@ func (c *clientStream) Read(p []byte) (int, error)  { return c.conn.Read(p) }
 func (c *clientStream) Write(p []byte) (int, error) { return c.conn.Write(p) }
 func (c *clientStream) Close() error                { return c.conn.Close() }
 func (c *clientStream) Context() context.Context    { return c.ctx }
+
+// untracked releases a channel whose brokered conn was never opened.
+type untracked struct {
+	cs *connState
+	id string
+	ch plugin.Channel
+}
+
+func (u untracked) Close() error {
+	u.cs.untrackChannel(u.id)
+	return u.ch.Close()
+}

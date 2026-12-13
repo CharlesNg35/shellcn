@@ -25,5 +25,5 @@ func (s *server) ServeHTTPProxy(_ context.Context, req *pluginv1.ProxyRequest) (
 	srv := NewPipeServer(func(_ context.Context, conn net.Conn) error {
 		return http.Serve(newSingleConnListener(conn), http.HandlerFunc(proxier.ServeHTTPProxy))
 	})
-	return &pluginv1.BrokerRef{BrokerId: ServeConn(s.broker, srv)}, nil
+	return &pluginv1.BrokerRef{BrokerId: ServeConn(s.broker, srv).ID}, nil
 }

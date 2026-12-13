@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -170,11 +171,11 @@ func TestExternalPluginBoundary(t *testing.T) {
 				purge = a
 			}
 		}
-		if purge.CriticalWhen == nil || purge.ConfirmPhrase != "${input.selector}" {
+		if purge.CriticalWhen == nil || purge.ConfirmPhrase != "${connection.name}" {
 			t.Fatalf("purge action = %+v", purge)
 		}
-		if plugin.NeedsTypedConfirm(purge, map[string]any{"selector": "app=web"}) {
-			t.Error("a scoped purge must not ask for the typed phrase")
+		if plugin.NeedsTypedConfirm(purge, map[string]any{"ids": "user:1, user:2"}) {
+			t.Error("deleting named keys must not ask for the typed phrase")
 		}
 		if !plugin.NeedsTypedConfirm(purge, map[string]any{"all": true}) {
 			t.Error("purging everything must ask for the typed phrase")
@@ -239,6 +240,61 @@ func TestExternalPluginBoundary(t *testing.T) {
 	})
 }
 
+// TestExternalPluginReleasesBrokeredServers fails when a probe's dialled conn
+// or a session's Host service outlives its request.
+func TestExternalPluginReleasesBrokeredServers(t *testing.T) {
+	h := newBoundaryHarness(t)
+	target := fingerprintServer(t)
+	users := []string{"admin", "op", "op2"}
+	probes := 0
+	probe := func() {
+		user := users[probes%len(users)]
+		probes++
+		resp := h.do(t, http.MethodPost, "/api/plugins/boundary/config/probe", user, strings.NewReader(
+			`{"field":"pin","transport":"direct","config":{"host":"`+target+`"}}`))
+		if resp.Status != http.StatusOK {
+			t.Fatalf("probe: %d %s", resp.Status, resp.Body)
+		}
+	}
+	cycle := func() {
+		if s := keepaliveConn(t, h, "c-bnd"); s.State != "connected" {
+			t.Fatalf("connect = %+v", s)
+		}
+		if resp := h.do(t, http.MethodDelete, "/api/connections/c-bnd/session", "op", nil); resp.Status >= 300 {
+			t.Fatalf("disconnect: %d %s", resp.Status, resp.Body)
+		}
+	}
+	probe()
+	cycle()
+	baseline := settledGoroutines(0)
+
+	for range 20 {
+		probe()
+	}
+	for range 30 {
+		cycle()
+	}
+	if got := settledGoroutines(baseline + 8); got > baseline+8 {
+		t.Fatalf("goroutines %d after 20 probes and 30 sessions, baseline %d", got, baseline)
+	}
+}
+
+// settledGoroutines waits up to 10s for the goroutine count to drop to at
+// most limit (or, with limit 0, to stop changing) and returns it.
+func settledGoroutines(limit int) int {
+	deadline := time.Now().Add(10 * time.Second)
+	last := -1
+	for {
+		runtime.GC()
+		n := runtime.NumGoroutine()
+		if (limit > 0 && n <= limit) || (limit == 0 && n == last) || time.Now().After(deadline) {
+			return n
+		}
+		last = n
+		time.Sleep(200 * time.Millisecond)
+	}
+}
+
 func TestExternalPluginOnAnOlderProtocolIsRefusedClearly(t *testing.T) {
 	dir := buildBoundaryPlugin(t, "-X main.protocol=1")
 	m := extplugin.NewManager(dir)
@@ -254,7 +310,7 @@ func TestExternalPluginOnAnOlderProtocolIsRefusedClearly(t *testing.T) {
 		t.Fatalf("failures = %+v", failures)
 	}
 	msg := failures[0].Error
-	for _, want := range []string{`plugin "boundary"`, "shellcn-plugin-boundary", "plugin protocol 1", "requires plugin protocol 2", grpcplugin.ProtocolSDKVersion} {
+	for _, want := range []string{`plugin "boundary"`, "shellcn-plugin-boundary", "speaks plugin protocol 1", "requires plugin protocol 2", "a local ShellCN SDK checkout", grpcplugin.ProtocolSDKVersion} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("refusal %q does not mention %q", msg, want)
 		}

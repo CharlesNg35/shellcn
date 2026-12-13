@@ -9,7 +9,6 @@ import (
 	"time"
 
 	goplugin "github.com/hashicorp/go-plugin"
-	"google.golang.org/grpc"
 
 	"github.com/charlesng35/shellcn/sdk/gen/pluginv1"
 )
@@ -272,17 +271,6 @@ func NewConnBridge(target net.Conn) pluginv1.ConnServer {
 		Bridge(target, conn)
 		return nil
 	})
-}
-
-// ServeConn registers srv on a fresh brokered id and returns it for the peer to Dial.
-func ServeConn(broker *goplugin.GRPCBroker, srv pluginv1.ConnServer) uint32 {
-	id := broker.NextId()
-	go broker.AcceptAndServe(id, func(opts []grpc.ServerOption) *grpc.Server {
-		s := grpc.NewServer(opts...)
-		pluginv1.RegisterConnServer(s, srv)
-		return s
-	})
-	return id
 }
 
 // DialConn dials a brokered Conn served under id and presents it as a net.Conn.

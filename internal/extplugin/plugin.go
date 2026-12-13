@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"net/url"
-	"sync"
 	"time"
 
 	goplugin "github.com/hashicorp/go-plugin"
@@ -97,51 +96,30 @@ func (g *grpcPlugin) Connect(ctx context.Context, cfg plugin.ConnectConfig) (plu
 
 // serveHost serves a Host service backed by the core's transport and storage
 // so the plugin reaches its target through the gateway, not on its own. The
-// service lives until stop; its id is 0 when there is nothing to serve.
+// service and the conns dialled through it live until stop; its id is 0 when
+// there is nothing to serve.
 func (g *grpcPlugin) serveHost(broker *goplugin.GRPCBroker, net plugin.NetTransport, storage plugin.Storage) *hostService {
-	hs := &hostService{}
 	if broker == nil || (net == nil && storage == nil) {
-		return hs
+		return &hostService{}
 	}
-	hs.id = broker.NextId()
 	host := newHostServer(net, storage, broker, g.audit)
-	go broker.AcceptAndServe(hs.id, func(opts []grpc.ServerOption) *grpc.Server {
-		s := grpc.NewServer(opts...)
-		pluginv1.RegisterHostServer(s, host)
-		hs.serve(s)
-		return s
-	})
-	return hs
+	served := grpcplugin.Serve(broker, func(s *grpc.Server) { pluginv1.RegisterHostServer(s, host) })
+	return &hostService{id: served.ID, served: served, host: host}
 }
 
-// hostService is one brokered Host service. Stop may come before the plugin
-// dials it, in which case the server is stopped as soon as it is created.
+// hostService is one brokered Host service and the conns served through it.
 type hostService struct {
-	id uint32
-
-	mu      sync.Mutex
-	srv     *grpc.Server
-	stopped bool
-}
-
-func (h *hostService) serve(s *grpc.Server) {
-	h.mu.Lock()
-	h.srv = s
-	stopped := h.stopped
-	h.mu.Unlock()
-	if stopped {
-		go s.Stop()
-	}
+	id     uint32
+	served *grpcplugin.Served
+	host   *hostServer
 }
 
 func (h *hostService) stop() {
-	h.mu.Lock()
-	h.stopped = true
-	s := h.srv
-	h.mu.Unlock()
-	if s != nil {
-		s.Stop()
+	if h.served == nil {
+		return
 	}
+	h.served.Stop()
+	h.host.stopConns()
 }
 
 func (g *grpcPlugin) bind(r *plugin.Route) {

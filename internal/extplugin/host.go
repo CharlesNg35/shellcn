@@ -3,6 +3,8 @@ package extplugin
 import (
 	"context"
 	"fmt"
+	"io"
+	"sync"
 	"time"
 
 	goplugin "github.com/hashicorp/go-plugin"
@@ -24,10 +26,44 @@ type hostServer struct {
 	storage   plugin.Storage
 	broker    *goplugin.GRPCBroker
 	audit     AuditFunc
+
+	connMu sync.Mutex
+	conns  map[uint32]*grpcplugin.Served
 }
 
 func newHostServer(transport plugin.NetTransport, storage plugin.Storage, broker *goplugin.GRPCBroker, audit AuditFunc) *hostServer {
-	return &hostServer{transport: transport, storage: storage, broker: broker, audit: audit}
+	return &hostServer{
+		transport: transport, storage: storage, broker: broker, audit: audit,
+		conns: map[uint32]*grpcplugin.Served{},
+	}
+}
+
+// serveConn serves one brokered conn and tracks it until it stops, so stopping
+// the Host service also stops conns the plugin is still holding.
+func (h *hostServer) serveConn(srv pluginv1.ConnServer, owned ...io.Closer) uint32 {
+	sv := grpcplugin.ServeConn(h.broker, srv, owned...)
+	h.connMu.Lock()
+	h.conns[sv.ID] = sv
+	h.connMu.Unlock()
+	go func() {
+		<-sv.Done()
+		h.connMu.Lock()
+		delete(h.conns, sv.ID)
+		h.connMu.Unlock()
+	}()
+	return sv.ID
+}
+
+func (h *hostServer) stopConns() {
+	h.connMu.Lock()
+	conns := make([]*grpcplugin.Served, 0, len(h.conns))
+	for _, sv := range h.conns {
+		conns = append(conns, sv)
+	}
+	h.connMu.Unlock()
+	for _, sv := range conns {
+		sv.Stop()
+	}
 }
 
 func (h *hostServer) DialTarget(ctx context.Context, req *pluginv1.DialRequest) (*pluginv1.BrokerRef, error) {
@@ -38,7 +74,7 @@ func (h *hostServer) DialTarget(ctx context.Context, req *pluginv1.DialRequest) 
 	if err != nil {
 		return nil, grpcplugin.StatusFromError(err)
 	}
-	return &pluginv1.BrokerRef{BrokerId: grpcplugin.ServeConn(h.broker, grpcplugin.NewConnBridge(conn))}, nil
+	return &pluginv1.BrokerRef{BrokerId: h.serveConn(grpcplugin.NewConnBridge(conn), conn)}, nil
 }
 
 func (h *hostServer) HTTPProxyEndpoint(context.Context, *pluginv1.SessionHandle) (*pluginv1.ProxyEndpoint, error) {
@@ -64,7 +100,7 @@ func (h *hostServer) OpenHTTPConn(context.Context, *pluginv1.SessionHandle) (*pl
 	if err != nil {
 		return nil, grpcplugin.StatusFromError(err)
 	}
-	return &pluginv1.BrokerRef{BrokerId: grpcplugin.ServeConn(h.broker, bridge)}, nil
+	return &pluginv1.BrokerRef{BrokerId: h.serveConn(bridge)}, nil
 }
 
 func (h *hostServer) Audit(_ context.Context, rec *pluginv1.AuditRecord) (*pluginv1.Empty, error) {
