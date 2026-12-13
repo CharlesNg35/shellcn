@@ -57,6 +57,7 @@ func (TerminalConfig) panelConfig()      {}
 func (TerminalGridConfig) panelConfig()  {}
 func (CodeEditorConfig) panelConfig()    {}
 func (DiffConfig) panelConfig()          {}
+func (DocumentConfig) panelConfig()      {}
 func (QueryEditorConfig) panelConfig()   {}
 func (HTTPClientConfig) panelConfig()    {}
 func (RemoteDesktopConfig) panelConfig() {}
@@ -645,6 +646,14 @@ type DiffConfig struct {
 	CollapseUnchanged bool     `json:"collapseUnchanged,omitempty"`
 }
 
+// DocumentConfig configures a document panel. ContentField names a string
+// field of the payload to show as read-only text (highlighted by Language)
+// instead of the JSON tree, e.g. a table's DDL.
+type DocumentConfig struct {
+	ContentField string `json:"contentField,omitempty"`
+	Language     string `json:"language,omitempty"`
+}
+
 type QueryEditorConfig struct {
 	Language          string            `json:"language,omitempty"`
 	Label             string            `json:"label,omitempty"`
@@ -658,6 +667,15 @@ type QueryEditorConfig struct {
 	CompletionRouteID string            `json:"completionRouteId,omitempty"`
 	CompletionParams  map[string]string `json:"completionParams,omitempty"`
 	Exportable        bool              `json:"exportable,omitempty"`
+	// Controls pick the stream params a console runs in, such as the database
+	// or schema; a change reopens the stream. An option source may refer to
+	// another control's value as ${control.<param>}.
+	Controls []StreamControl `json:"controls,omitempty"`
+	// RunAtCursor declares that the stream splits statements and honours the
+	// request's cursor, so the editor can run only the statement under it.
+	RunAtCursor bool `json:"runAtCursor,omitempty"`
+	// Explain declares that the stream answers explain requests with a plan.
+	Explain bool `json:"explain,omitempty"`
 }
 
 type HeaderDefault struct {

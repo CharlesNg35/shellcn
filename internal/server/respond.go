@@ -78,7 +78,7 @@ func cleanAgentError(err error) error {
 func writeError(w http.ResponseWriter, log *slog.Logger, err error) {
 	err = cleanAgentError(err)
 	status := statusFor(err)
-	msg := err.Error()
+	msg := plugin.UserMessage(err)
 	if status >= 500 && status != http.StatusServiceUnavailable && status != http.StatusNotImplemented {
 		if log != nil {
 			log.Error("request failed", "err", err)
