@@ -1,4 +1,4 @@
-import type { Component } from "vue";
+import { readonly, ref, type Component, type Ref } from "vue";
 import * as coreIcons from "./lucideCoreIcons";
 
 export const FALLBACK_ICON = "circle";
@@ -100,3 +100,17 @@ export async function iconExists(name: string): Promise<boolean> {
 export const fallbackIcon: Component = resolved.get(
   toPascalCase(FALLBACK_ICON),
 )!;
+
+const onlineCount = ref(0);
+let watchingOnline = false;
+
+// Counts the browser's returns online through one listener for the whole app,
+// so icons that fell back while offline can fetch again without each icon
+// adding a window listener of its own.
+export function onlineReturns(): Readonly<Ref<number>> {
+  if (!watchingOnline && typeof window !== "undefined") {
+    window.addEventListener("online", () => onlineCount.value++);
+    watchingOnline = true;
+  }
+  return readonly(onlineCount);
+}

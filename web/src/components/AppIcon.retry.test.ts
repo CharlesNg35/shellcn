@@ -38,4 +38,16 @@ describe("AppIcon offline recovery", () => {
     expect(w.find("[data-icon=rocket]").exists()).toBe(true);
     w.unmount();
   });
+
+  it("listens for the browser coming online once, not once per icon", () => {
+    const add = vi.spyOn(window, "addEventListener");
+    const icons = Array.from({ length: 5 }, () =>
+      mount(AppIcon, { props: { icon: { type: "lucide", value: "anchor" } } }),
+    );
+    expect(
+      add.mock.calls.filter(([type]) => type === "online").length,
+    ).toBeLessThanOrEqual(1);
+    for (const icon of icons) icon.unmount();
+    add.mockRestore();
+  });
 });
