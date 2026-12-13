@@ -11,6 +11,12 @@ const RELOAD_KEY = "shellcn:chunk-reload";
 const RELOAD_GUARD_MS = 60_000;
 
 export const chunkError = ref<Error | null>(null);
+let reloading = false;
+
+export function resetChunkErrors(): void {
+  chunkError.value = null;
+  reloading = false;
+}
 
 export function isChunkLoadError(err: unknown): boolean {
   return err instanceof Error && CHUNK_ERROR.test(err.message);
@@ -31,10 +37,11 @@ export function handleChunkError(
   err: unknown,
   reload: () => void = () => window.location.reload(),
 ): void {
-  if (!isChunkLoadError(err)) return;
+  if (!isChunkLoadError(err) || reloading) return;
   if (!reloadedRecently()) {
     try {
       sessionStorage.setItem(RELOAD_KEY, String(Date.now()));
+      reloading = true;
       reload();
       return;
     } catch {
@@ -54,8 +61,12 @@ export function retryAfterChunkError(): void {
 }
 
 export function installChunkErrorHandling(router: Router): () => void {
-  const onPreloadError = (e: Event) =>
-    handleChunkError((e as Event & { payload?: unknown }).payload);
+  // A failed preload also fails the import a navigation is waiting on; the
+  // router then reloads onto that page, so this one waits a tick to defer.
+  const onPreloadError = (e: Event) => {
+    const payload = (e as Event & { payload?: unknown }).payload;
+    window.setTimeout(() => handleChunkError(payload), 0);
+  };
   window.addEventListener("vite:preloadError", onPreloadError);
   // Reload at the page the user was going to, so a second failure there
   // shows the error instead of landing back where the click came from.

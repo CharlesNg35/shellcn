@@ -545,7 +545,15 @@ function onNodeMenuHide(): void {
   nodeMenuReturn = null;
   void nextTick(() => {
     const active = document.activeElement;
-    if (node?.isConnected && (!active || active === document.body)) {
+    const lost =
+      !active ||
+      active === document.body ||
+      Boolean(
+        active.closest(
+          '[data-test="grid-context-menu"], [data-test="grid-row-menu"]',
+        ),
+      );
+    if (node?.isConnected && lost) {
       node.focus();
     }
   });

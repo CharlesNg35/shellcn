@@ -1,5 +1,5 @@
 import { expect, test } from "../smoke";
-import { snap } from "../snap";
+import { snapCurrent } from "../snap";
 
 // A chunk that fails to download, at boot or on a later navigation, must end
 // in a clear error with a retry, never in a loader that spins for good.
@@ -24,7 +24,7 @@ test("a chunk that fails at boot shows an error and Retry recovers", async ({
   ).toBeVisible();
   // One automatic reload, then the error instead of a loop.
   expect(blocked).toBe(2);
-  await snap(page, "chunk-error-boot");
+  await snapCurrent(page, "chunk-error-boot");
 
   await page.unroute(/\/assets\/HomeView-[^/]+\.js$/);
   await error.getByRole("button", { name: "Retry" }).click();

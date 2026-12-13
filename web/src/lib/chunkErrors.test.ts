@@ -5,6 +5,7 @@ import {
   handleChunkError,
   installChunkErrorHandling,
   isChunkLoadError,
+  resetChunkErrors,
 } from "./chunkErrors";
 
 const failed = () =>
@@ -14,7 +15,7 @@ const failed = () =>
 
 beforeEach(() => {
   sessionStorage.clear();
-  chunkError.value = null;
+  resetChunkErrors();
 });
 
 afterEach(() => vi.useRealTimers());
@@ -39,7 +40,11 @@ describe("chunk load errors", () => {
     handleChunkError(failed(), reload);
     expect(reload).toHaveBeenCalledTimes(1);
     expect(chunkError.value).toBeNull();
+    // A second failure in the same page waits for the reload under way.
+    handleChunkError(failed(), reload);
+    expect(reload).toHaveBeenCalledTimes(1);
 
+    resetChunkErrors(); // the reloaded page
     handleChunkError(failed(), reload);
     expect(reload).toHaveBeenCalledTimes(1);
     expect(chunkError.value?.message).toContain("View-abc123");
@@ -49,6 +54,7 @@ describe("chunk load errors", () => {
     vi.useFakeTimers();
     const reload = vi.fn();
     handleChunkError(failed(), reload);
+    resetChunkErrors();
     vi.advanceTimersByTime(61_000);
     handleChunkError(failed(), reload);
     expect(reload).toHaveBeenCalledTimes(2);
@@ -81,7 +87,7 @@ describe("chunk load errors", () => {
       payload: failed(),
     });
     window.dispatchEvent(event);
-    expect(chunkError.value).not.toBeNull();
+    await vi.waitFor(() => expect(chunkError.value).not.toBeNull());
     uninstall();
   });
 
