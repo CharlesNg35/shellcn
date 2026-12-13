@@ -97,7 +97,7 @@ const root = ref<HTMLElement | null>(null);
 const hosts = shallowReactive<Record<string, HTMLElement>>({});
 interface PaneTerminal {
   focus(): void;
-  sendInput(data: string): void;
+  sendInput(data: string, pasted?: string): void;
 }
 const terminals: Record<string, PaneTerminal | undefined> = {};
 const broadcast = ref(false);
@@ -249,10 +249,10 @@ function toggleBroadcast(): void {
 // as with iTerm's "broadcast input": each pane's own shell decides what it
 // means. It goes through each pane's input queue, so a pane still connecting
 // gets all of it once open rather than whatever arrives after.
-function onPaneInput(paneId: string, data: string): void {
+function onPaneInput(paneId: string, data: string, pasted?: string): void {
   if (!broadcast.value || paneId !== activePaneId.value) return;
   for (const other of panes.value) {
-    if (other !== paneId) terminals[other]?.sendInput(data);
+    if (other !== paneId) terminals[other]?.sendInput(data, pasted);
   }
 }
 
@@ -540,7 +540,7 @@ watch(
             pane-commands
             :broadcast-panes="broadcast ? paneCount : 0"
             @pane-command="onPaneCommand"
-            @input="onPaneInput(paneId, $event)"
+            @input="(data, pasted) => onPaneInput(paneId, data, pasted)"
             @stream-status-change="onPaneStatusChange(paneId, $event)"
           />
         </Teleport>

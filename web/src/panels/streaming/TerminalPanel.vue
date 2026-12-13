@@ -50,7 +50,7 @@ import { useConfirmAction } from "@/composables/useConfirmAction";
 import { useAutoReconnect } from "./terminal/useAutoReconnect";
 import { connectionState } from "./terminal/connectionState";
 import { usePendingInput } from "./pendingInput";
-import { useUserInput } from "./terminal/useUserInput";
+import { pasteBytes, useUserInput } from "./terminal/useUserInput";
 
 const props = withDefaults(
   defineProps<
@@ -76,7 +76,7 @@ const emit = defineEmits<{
   recordingChange: [recording: boolean];
   streamStatusChange: [status: ChannelStatus];
   paneCommand: [command: TerminalCommand];
-  input: [data: string];
+  input: [data: string, pasted?: string];
 }>();
 
 const { isDark, theme } = useTheme();
@@ -147,7 +147,9 @@ const xterm = useXterm({
   screenReaderMode,
   onData: (data) => {
     input.write(data);
-    if (userInput.isUser(data)) emit("input", data);
+    if (userInput.isUser(data)) {
+      emit("input", data, userInput.pastedText() ?? undefined);
+    }
   },
   onKey: handleKey,
   onResize: (cols) => {
@@ -455,9 +457,30 @@ watch(searchEnabled, (enabled) => {
 });
 onBeforeUnmount(() => output.dispose());
 
+// Broadcast input meant for a session that has since dropped would run in
+// whichever shell replaces it, so it is discarded rather than queued. A paste
+// is framed for this terminal's own paste mode, not the source pane's.
+const missedBroadcast = ref(false);
+function receiveBroadcast(data: string, pasted?: string): void {
+  if (hadSession.value && status.value !== "open") {
+    missedBroadcast.value = true;
+    input.discard();
+    return;
+  }
+  const t = term.value;
+  input.write(
+    pasted !== undefined && t
+      ? pasteBytes(pasted, t.modes.bracketedPasteMode)
+      : data,
+  );
+}
+watch(status, (next) => {
+  if (next === "open") missedBroadcast.value = false;
+});
+
 defineExpose({
   focus: () => term.value?.focus(),
-  sendInput: (data: string) => input.write(data),
+  sendInput: receiveBroadcast,
 });
 </script>
 
@@ -514,10 +537,20 @@ defineExpose({
       v-if="input.discarding.value"
       tone="warning"
       class="rounded-none"
-      title="Input discarded while connecting"
+      :title="
+        missedBroadcast
+          ? 'Broadcast input not delivered'
+          : 'Input discarded while connecting'
+      "
     >
-      Too much was typed before the session opened. Type again once it is
-      connected.
+      <template v-if="missedBroadcast">
+        This session dropped, so input broadcast from another pane was not sent
+        to the shell that replaces it.
+      </template>
+      <template v-else>
+        Too much was typed before the session opened. Type again once it is
+        connected.
+      </template>
     </AppAlert>
 
     <div class="relative min-h-0 flex-1">
