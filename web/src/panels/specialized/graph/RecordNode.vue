@@ -3,10 +3,12 @@ import { computed, inject, ref, type Ref } from "vue";
 import { Position } from "@xyflow/vue";
 import AppIcon from "@/components/AppIcon.vue";
 import {
+  FIELD_ANCHOR,
   GRAPH_COMPACT,
-  HEADER_H,
   MAX_NODE_FIELDS,
+  NODE_ANCHOR,
   ROW_H,
+  fieldAnchorTop,
   fieldKeys,
   sourceHandleId,
   targetHandleId,
@@ -38,7 +40,8 @@ const bodyHeight = computed(
 
 // Edges anchor to these by class and data attributes, which is all Vue Flow
 // measures. The diagram is not connectable, so plain elements replace its
-// Handle components and their per-handle listeners and edge watchers.
+// Handle components and their per-handle listeners and edge watchers. The
+// geometry must match recordHandles, which declares it before mounting.
 interface Anchor {
   key: string;
   id?: string;
@@ -47,10 +50,14 @@ interface Anchor {
   top?: string;
 }
 
+const anchorBox = (side: number) => ({
+  width: `${side}px`,
+  height: `${side}px`,
+});
+
 const anchors = computed<Anchor[]>(() => {
   const index = new Map(rows.value.map((f, i) => [f.name, i]));
-  const top = (name: string) =>
-    `${HEADER_H + index.get(name)! * ROW_H + ROW_H / 2}px`;
+  const top = (name: string) => `${fieldAnchorTop(index.get(name)!)}px`;
   return [
     { key: "target", type: "target", position: Position.Left },
     { key: "source", type: "source", position: Position.Right },
@@ -84,15 +91,15 @@ const anchors = computed<Anchor[]>(() => {
       v-for="a in anchors"
       :key="a.key"
       class="vue-flow__handle nodrag nopan record-handle"
-      :class="[
-        `vue-flow__handle-${a.position}`,
-        a.type,
-        { 'record-field-handle': a.top },
-      ]"
+      :class="[`vue-flow__handle-${a.position}`, a.type]"
       :data-handleid="a.id"
       :data-nodeid="id"
       :data-handlepos="a.position"
-      :style="a.top ? { top: a.top } : undefined"
+      :style="
+        a.top
+          ? { top: a.top, ...anchorBox(FIELD_ANCHOR) }
+          : anchorBox(NODE_ANCHOR)
+      "
       aria-hidden="true"
     />
     <div class="record-head">
@@ -271,15 +278,9 @@ const anchors = computed<Anchor[]>(() => {
   font-size: 10.5px;
 }
 .record-handle {
-  width: 7px;
-  height: 7px;
   min-width: 0;
   min-height: 0;
   background: var(--p-primary-color);
   border: none;
-}
-.record-field-handle {
-  width: 6px;
-  height: 6px;
 }
 </style>

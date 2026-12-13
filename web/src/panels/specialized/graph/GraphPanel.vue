@@ -12,6 +12,7 @@ import { useElementSize, useMediaQuery, watchDebounced } from "@vueuse/core";
 import Button from "primevue/button";
 import {
   Background,
+  ControlButton,
   Controls,
   MiniMap,
   VueFlow,
@@ -26,6 +27,7 @@ import {
   type Viewport,
 } from "@xyflow/vue";
 import "@xyflow/vue/style.css";
+import AppIcon from "@/components/AppIcon.vue";
 import { useNotify } from "@/composables/useNotify";
 import { useTheme } from "@/composables/useTheme";
 import { graphPositionsKey } from "@/stores/graphPositions";
@@ -728,7 +730,18 @@ useConnectionInvalidationRefresh({
           />
         </template>
         <Background :gap="16" />
-        <Controls :show-interactive="!compactCanvas" />
+        <Controls :show-interactive="!compactCanvas">
+          <!-- Vue Flow's own fit waits until every node has been measured,
+               which never happens while off-screen nodes stay unmounted. -->
+          <template #control-fit-view>
+            <ControlButton label="Fit View" @click="fitAll(true)">
+              <AppIcon
+                :icon="{ type: 'lucide', value: 'maximize' }"
+                :size="12"
+              />
+            </ControlButton>
+          </template>
+        </Controls>
         <MiniMap
           v-if="!compactCanvas"
           pannable

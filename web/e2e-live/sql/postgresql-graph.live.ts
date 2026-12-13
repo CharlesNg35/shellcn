@@ -399,3 +399,87 @@ test("postgresql ER diagram: the selected node is outlined in primary in both th
   expect(await g.transform()).toBe(moved);
   await page.setViewportSize(size);
 });
+
+// Ends of every edge drawn inside the pane that do not sit on an anchor of
+// a mounted node, in screen pixels.
+async function detachedEdgeEnds(page: Page): Promise<string[]> {
+  return main(page)
+    .locator(".vue-flow")
+    .evaluate((flow) => {
+      const pane = flow.getBoundingClientRect();
+      const inside = (p: DOMPoint) =>
+        p.x > pane.left + 24 &&
+        p.x < pane.right - 24 &&
+        p.y > pane.top + 24 &&
+        p.y < pane.bottom - 24;
+      const anchors = [...flow.querySelectorAll(".vue-flow__handle")].map(
+        (h) => {
+          const r = h.getBoundingClientRect();
+          const source = h.classList.contains("source");
+          return { x: source ? r.right : r.left, y: r.top + r.height / 2 };
+        },
+      );
+      const misses: string[] = [];
+      for (const path of flow.querySelectorAll<SVGPathElement>(
+        ".vue-flow__edge-path",
+      )) {
+        const ctm = path.getScreenCTM();
+        if (!ctm) continue;
+        const ends = [0, path.getTotalLength()].map((at) =>
+          path.getPointAtLength(at).matrixTransform(ctm),
+        );
+        for (const p of ends) {
+          if (!inside(p)) continue;
+          const hit = anchors.some(
+            (a) => Math.abs(a.x - p.x) < 1.5 && Math.abs(a.y - p.y) < 1.5,
+          );
+          if (!hit) misses.push(`${Math.round(p.x)},${Math.round(p.y)}`);
+        }
+      }
+      return misses;
+    });
+}
+
+test("postgresql ER diagram: expanding mounts only on-screen nodes, edges stay on their anchors", async ({
+  page,
+  connectLive,
+}) => {
+  await connectLive("postgresql");
+  await openRelationships(page, "shop");
+  await expect(counts(page)).toContainText("150 of 169 nodes");
+
+  await main(page)
+    .locator(".vue-flow")
+    .evaluate((flow) => {
+      const w = window as unknown as { peakMounted: number };
+      w.peakMounted = 0;
+      const count = () => {
+        w.peakMounted = Math.max(
+          w.peakMounted,
+          flow.querySelectorAll(".vue-flow__node").length,
+        );
+      };
+      count();
+      new MutationObserver(count).observe(flow, {
+        childList: true,
+        subtree: true,
+      });
+    });
+  await main(page).getByRole("button", { name: "Show all 169" }).click();
+  await expect(counts(page)).toContainText("169 nodes");
+  await expect(
+    main(page).locator(`[data-test="graph-laying-out"]`),
+  ).toHaveCount(0);
+
+  const peak = await page.evaluate(
+    () => (window as unknown as { peakMounted: number }).peakMounted,
+  );
+  expect(peak).toBeLessThan(80);
+  await expect.poll(() => detachedEdgeEnds(page)).toEqual([]);
+
+  await main(page).getByRole("button", { name: "Fit View" }).click();
+  await expect
+    .poll(() => main(page).locator(".vue-flow__node").count())
+    .toBeGreaterThan(100);
+  await expect.poll(() => detachedEdgeEnds(page)).toEqual([]);
+});

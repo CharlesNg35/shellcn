@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  HEADER_H,
   MAX_NODE_FIELDS,
+  ROW_H,
   edgeColor,
   fieldKeys,
   hubNeighbourhood,
@@ -48,6 +50,63 @@ describe("toFlowNodes", () => {
     const out = toFlowNodes(nodes, edges, new Map());
     expect(out[0].data.outFields).toEqual(["customer_id"]);
     expect(out[1].data.inFields).toEqual(["id"]);
+  });
+
+  it("declares record anchors and size up front so off-screen nodes never mount to be measured", () => {
+    const nodes: GraphNode[] = [
+      { id: "orders", fields: [{ name: "id" }, { name: "customer_id" }] },
+      { id: "customers", fields: [{ name: "id" }] },
+      { id: "n1", label: "Person" },
+    ];
+    const edges = [
+      {
+        source: "orders",
+        target: "customers",
+        sourceField: "customer_id",
+        targetField: "id",
+      },
+    ];
+    const [orders, customers, plain] = toFlowNodes(nodes, edges, new Map());
+    expect(orders.initialWidth).toBe(240);
+    expect(orders.initialHeight).toBe(HEADER_H + 2 * ROW_H + 2);
+    const middle = (HEADER_H + 2 * ROW_H + 2) / 2;
+    expect(orders.handles).toEqual([
+      {
+        id: null,
+        type: "target",
+        position: "left",
+        x: -2.5,
+        y: middle - 3.5,
+        width: 7,
+        height: 7,
+      },
+      {
+        id: null,
+        type: "source",
+        position: "right",
+        x: 235.5,
+        y: middle - 3.5,
+        width: 7,
+        height: 7,
+      },
+      {
+        id: "out:customer_id",
+        type: "source",
+        position: "right",
+        x: 236,
+        y: 1 + HEADER_H + ROW_H + ROW_H / 2 - 3,
+        width: 6,
+        height: 6,
+      },
+    ]);
+    expect(customers.handles?.[2]).toMatchObject({
+      id: "in:id",
+      type: "target",
+      x: -2,
+      y: 1 + HEADER_H + ROW_H / 2 - 3,
+    });
+    expect(plain.handles).toBeUndefined();
+    expect(plain.initialWidth).toBeGreaterThan(0);
   });
 });
 

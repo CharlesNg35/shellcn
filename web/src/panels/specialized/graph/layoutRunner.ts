@@ -1,9 +1,10 @@
 import { layoutGraph, type LayoutEdge, type LayoutNode } from "./layout";
 import type { GraphLayoutMode, Point } from "./types";
 
-// Below this, layout finishes in a frame or two and stays on the main thread so
-// nodes and positions arrive together without an intermediate state.
-export const WORKER_THRESHOLD = 300;
+// Layered layout grows super-linearly: about 30 ms at 40 nodes, 400 ms at 150
+// and seconds past 300. Below this it finishes within a couple of frames and
+// stays on the main thread so nodes and positions arrive together.
+export const WORKER_THRESHOLD = 40;
 
 export interface LayoutJob {
   nodes: LayoutNode[];
