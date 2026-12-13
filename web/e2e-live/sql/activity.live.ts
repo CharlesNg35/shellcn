@@ -204,7 +204,7 @@ test("postgresql activity: cancel and terminate reach the server", async ({
   );
 
   await openActivity(page, "Summary");
-  await expect(main(page).getByText("Max connections")).toBeVisible();
+  await expect(main(page).getByText(/\d+ sessions, max \d+/)).toBeVisible();
   await snap(page, "pg-activity-summary");
 
   await openTreeItem(page, "Roles");
@@ -338,7 +338,7 @@ test("mysql activity: kill query and kill connection reach the server", async ({
   ).toBeVisible();
   await snap(page, "mysql-processlist");
   await main(page).getByRole("tab", { name: "Summary" }).click();
-  await expect(main(page).getByText("Max connections")).toBeVisible();
+  await expect(main(page).getByText(/\d+ connected, max \d+/)).toBeVisible();
   await snap(page, "mysql-activity-summary");
 
   await openTreeItem(page, "Users");

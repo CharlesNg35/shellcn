@@ -189,7 +189,7 @@ func activitySummaryConfig() plugin.ObjectDetailConfig {
 		Sections: []plugin.ObjectDetailSection{
 			{Title: "Connections", Layout: plugin.SectionStats, Fields: []plugin.ObjectDetailField{
 				{Key: "usage", Label: "Client sessions", Type: plugin.ColumnPercent, Usage: &plugin.UsageSpec{
-					UsedKey: "total", TotalKey: "max_connections",
+					UsedKey: "total", TotalKey: "max_connections", TotalLabel: "sessions, max",
 					UsedType: plugin.ColumnNumber, TotalType: plugin.ColumnNumber, WarnAt: 80, CriticalAt: 95,
 				}},
 				{Key: "active", Label: "Active", Type: plugin.ColumnNumber},

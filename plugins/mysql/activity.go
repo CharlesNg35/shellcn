@@ -176,8 +176,8 @@ func activitySummaryConfig() plugin.ObjectDetailConfig {
 	return plugin.ObjectDetailConfig{
 		Sections: []plugin.ObjectDetailSection{
 			{Title: "Connections", Layout: plugin.SectionStats, Fields: []plugin.ObjectDetailField{
-				{Key: "usage", Label: "Connected", Type: plugin.ColumnPercent, Usage: &plugin.UsageSpec{
-					UsedKey: "threads_connected", TotalKey: "max_connections",
+				{Key: "usage", Label: "Connections", Type: plugin.ColumnPercent, Usage: &plugin.UsageSpec{
+					UsedKey: "threads_connected", TotalKey: "max_connections", TotalLabel: "connected, max",
 					UsedType: plugin.ColumnNumber, TotalType: plugin.ColumnNumber, WarnAt: 80, CriticalAt: 95,
 				}},
 				{Key: "threads_running", Label: "Running", Type: plugin.ColumnNumber},
