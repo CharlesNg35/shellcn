@@ -6,6 +6,7 @@ import { installFetch } from "@/test/fetchMock";
 import type { FileBrowserConfig } from "@/types/projection";
 import FileBrowserPanel from "./FileBrowserPanel.vue";
 import FileToolbar from "./FileToolbar.vue";
+import ResourceContextMenu from "../shared/ResourceContextMenu.vue";
 
 vi.mock("../../codemirror", () => ({
   createCodeMirrorEditor: () => ({ value: "", view: { destroy() {} } }),
@@ -40,7 +41,7 @@ const config: FileBrowserConfig & Record<string, unknown> = {
 
 let urls: string[] = [];
 
-function mountPanel() {
+function mountPanel(realTransitions = false) {
   urls = [];
   installFetch((url) => {
     urls.push(url);
@@ -81,6 +82,7 @@ function mountPanel() {
   });
   return mount(FileBrowserPanel, {
     attachTo: document.body,
+    global: realTransitions ? { stubs: { transition: false } } : {},
     props: {
       connectionId: "c1",
       source: { routeId: "t.files.list", params: { path: "/srv" } },
@@ -217,8 +219,8 @@ describe("FileBrowserPanel browsing", () => {
     expect(aborted).toBe(true);
   });
 
-  it("opens the shared row menu by right-click and from the keyboard", async () => {
-    const w = mountPanel();
+  it("opens the shared row menu by right-click and from the keyboard, and gives focus back on close", async () => {
+    const w = mountPanel(true);
     await flushPromises();
     const row = w.get('button[aria-label="Select file2.txt"]');
     await row.trigger("contextmenu");
@@ -233,5 +235,12 @@ describe("FileBrowserPanel browsing", () => {
     await flushPromises();
     const popup = document.querySelector('[data-test="grid-row-menu"]');
     expect(popup?.textContent).toContain("Copy path");
+
+    (document.activeElement as HTMLElement | null)?.blur();
+    w.findComponent(ResourceContextMenu).vm.hide();
+    await flushPromises();
+    await new Promise((r) => setTimeout(r, 50));
+    await flushPromises();
+    expect(document.activeElement).toBe(row.element);
   });
 });
