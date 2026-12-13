@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from "vue";
+import { computed, nextTick, onUnmounted, ref, watch } from "vue";
 import Button from "primevue/button";
 import { fetchDoc } from "@/api/dataSource";
+import type { DocumentPanelConfig } from "@/types/projection";
 import type { PanelProps } from "../core/types";
 import PanelError from "../shared/PanelError.vue";
 import SkeletonList from "@/components/SkeletonList.vue";
@@ -9,6 +10,11 @@ import CodeTextEditor from "../shared/CodeTextEditor.vue";
 import JsonNode from "./JsonNode.vue";
 import AppIcon from "@/components/AppIcon.vue";
 import { useRefreshableSource } from "../shared/useRefreshableSource";
+import {
+  documentContent,
+  documentExtension,
+  isFindShortcut,
+} from "./documentText";
 
 const props = defineProps<PanelProps>();
 
@@ -18,8 +24,15 @@ const props = defineProps<PanelProps>();
 const MAX_TREE_BYTES = 1_000_000;
 const LAZY_TREE_BYTES = 64_000;
 
+const docConfig = computed(
+  () => props.config as DocumentPanelConfig | undefined,
+);
+const contentField = computed(() => docConfig.value?.contentField ?? "");
+const textMode = computed(() => contentField.value !== "");
+
 const copied = ref(false);
 const mode = ref<"tree" | "raw">("tree");
+const editorRef = ref<InstanceType<typeof CodeTextEditor> | null>(null);
 let copiedTimer: ReturnType<typeof setTimeout> | undefined;
 
 async function loadDocument(): Promise<unknown> {
@@ -48,13 +61,19 @@ function clearCopiedTimer(): void {
   copiedTimer = undefined;
 }
 
-const pretty = computed(() =>
-  doc.value === null ? "" : JSON.stringify(doc.value, null, 2),
+const pretty = computed(() => {
+  if (textMode.value) return documentContent(doc.value, contentField.value);
+  return doc.value === null ? "" : JSON.stringify(doc.value, null, 2);
+});
+const editorLanguage = computed(() =>
+  textMode.value ? (docConfig.value?.language ?? "plaintext") : "json",
 );
 const treeAvailable = computed(() => pretty.value.length <= MAX_TREE_BYTES);
 const lazyTree = computed(() => pretty.value.length > LAZY_TREE_BYTES);
 const view = computed<"tree" | "raw">(() =>
-  mode.value === "tree" && treeAvailable.value ? "tree" : "raw",
+  !textMode.value && mode.value === "tree" && treeAvailable.value
+    ? "tree"
+    : "raw",
 );
 
 let downloadUrl = "";
@@ -68,13 +87,18 @@ function releaseDownload(): void {
 // every refresh just to sit in an href.
 function download(): void {
   releaseDownload();
+  const extension = textMode.value
+    ? documentExtension(docConfig.value?.language)
+    : "json";
   const blob = new Blob([pretty.value], {
-    type: "application/json;charset=utf-8",
+    type: textMode.value
+      ? "text/plain;charset=utf-8"
+      : "application/json;charset=utf-8",
   });
   downloadUrl = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = downloadUrl;
-  link.download = "document.json";
+  link.download = `${props.resource?.name || "document"}.${extension}`;
   link.rel = "noopener";
   link.click();
   setTimeout(releaseDownload, 0);
@@ -88,6 +112,23 @@ async function copy(): Promise<void> {
   copiedTimer = window.setTimeout(() => {
     copied.value = false;
   }, 1500);
+}
+
+async function find(): Promise<void> {
+  if (view.value === "tree") {
+    mode.value = "raw";
+    await nextTick();
+  }
+  editorRef.value?.openSearch();
+}
+
+// The editor's own search keymap handles Ctrl+F while it has focus; this
+// covers the toolbar and the tree, which has no search of its own.
+function onKeydown(event: KeyboardEvent): void {
+  if (event.defaultPrevented || !isFindShortcut(event)) return;
+  if (showInitialLoader.value || blockingError.value) return;
+  event.preventDefault();
+  void find();
 }
 
 watch(
@@ -114,12 +155,13 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="flex h-full flex-col">
+  <div class="flex h-full flex-col" @keydown="onKeydown">
     <div
       class="flex shrink-0 items-center justify-between gap-2 overflow-x-auto border-b border-surface-200 px-3 py-2 dark:border-surface-800"
     >
       <div class="flex shrink-0 items-center gap-2">
         <Button
+          v-if="!textMode"
           type="button"
           severity="secondary"
           size="small"
@@ -146,6 +188,20 @@ onUnmounted(() => {
           />
           Refresh
         </Button>
+        <Button
+          type="button"
+          severity="secondary"
+          size="small"
+          text
+          title="Find in document (Ctrl+F)"
+          aria-keyshortcuts="Control+F Meta+F"
+          data-test="document-find"
+          :disabled="showInitialLoader || !!blockingError"
+          @click="find"
+        >
+          <AppIcon :icon="{ type: 'lucide', value: 'search' }" :size="14" />
+          Find
+        </Button>
       </div>
       <div class="flex shrink-0 items-center gap-2">
         <Button
@@ -153,6 +209,7 @@ onUnmounted(() => {
           severity="secondary"
           size="small"
           :label="copied ? 'Copied' : 'Copy'"
+          data-test="document-copy"
           @click="copy"
         />
         <Button
@@ -185,10 +242,11 @@ onUnmounted(() => {
       </div>
       <CodeTextEditor
         v-else
+        ref="editorRef"
         :value="pretty"
-        language="json"
+        :language="editorLanguage"
         readonly
-        aria-label="Raw JSON document"
+        :aria-label="textMode ? 'Document text' : 'Raw JSON document'"
       />
     </div>
   </div>

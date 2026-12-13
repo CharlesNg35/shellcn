@@ -62,7 +62,22 @@ async function mountEditor(): Promise<void> {
   } finally {
     if (run === mountRun) loading.value = false;
   }
+  if (run === mountRun && searchRequested) openSearch();
 }
+
+// A search asked for while the editor is still loading opens once it mounts.
+let searchRequested = false;
+
+function openSearch(): void {
+  if (!editor || !codeMirror) {
+    searchRequested = true;
+    return;
+  }
+  searchRequested = false;
+  codeMirror.openEditorSearch(editor);
+}
+
+defineExpose({ openSearch });
 
 function syncEditorValue(value: string): void {
   codeMirror?.setEditorValue(editor, value);

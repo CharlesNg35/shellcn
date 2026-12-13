@@ -1,10 +1,8 @@
 package postgresql
 
 import (
-	"database/sql"
 	"fmt"
 	"strconv"
-	"strings"
 
 	"github.com/charlesng35/shellcn/plugins/shared/sqldb"
 	"github.com/charlesng35/shellcn/sdk/plugin"
@@ -388,62 +386,6 @@ ORDER BY con.conname`, []any{schema, table})
 		rows[i]["table"] = table
 	}
 	return pageRows(rc, rows)
-}
-
-func tableDDL(rc *plugin.RequestContext) (any, error) {
-	schema, table, err := tableIdent(rc)
-	if err != nil {
-		return nil, err
-	}
-	s, pool, err := dbPool(rc)
-	if err != nil {
-		return nil, err
-	}
-	cols, err := queryRows(rc.Ctx, pool, s.opts.QueryTimeout, `
-SELECT column_name AS name, data_type AS type, is_nullable = 'YES' AS nullable, column_default AS default
-FROM information_schema.columns
-WHERE table_schema = $1 AND table_name = $2
-ORDER BY ordinal_position`, []any{schema, table})
-	if err != nil {
-		return nil, err
-	}
-	if len(cols) == 0 {
-		return nil, plugin.ErrNotFound
-	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "CREATE TABLE %s (\n", sqldb.Qualified(schema, table))
-	for i, c := range cols {
-		line := "    " + sqldb.QuoteIdent(fmt.Sprint(c["name"])) + " " + fmt.Sprint(c["type"])
-		if c["nullable"] == false {
-			line += " NOT NULL"
-		}
-		if d, ok := c["default"].(string); ok && d != "" {
-			line += " DEFAULT " + d
-		}
-		if i < len(cols)-1 {
-			line += ","
-		}
-		b.WriteString(line)
-		b.WriteString("\n")
-	}
-	b.WriteString(");")
-	return plugin.TableRow{"schema": schema, "name": table, "definition": b.String()}, nil
-}
-
-func viewDefinition(rc *plugin.RequestContext) (any, error) {
-	schema, table, err := tableIdent(rc)
-	if err != nil {
-		return nil, err
-	}
-	_, pool, err := dbPool(rc)
-	if err != nil {
-		return nil, err
-	}
-	var def sql.NullString
-	if err := pool.QueryRow(rc.Ctx, `SELECT pg_get_viewdef(format('%I.%I', $1::text, $2::text)::regclass, true)`, schema, table).Scan(&def); err != nil {
-		return nil, pgErr(err)
-	}
-	return plugin.TableRow{"schema": schema, "name": table, "definition": def.String}, nil
 }
 
 func functionDefinition(rc *plugin.RequestContext) (any, error) {
