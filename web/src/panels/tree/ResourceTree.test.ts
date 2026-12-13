@@ -65,7 +65,7 @@ describe("ResourceTree", () => {
     expect(tree.classes()).toEqual(
       expect.arrayContaining(["h-full", "min-h-0"]),
     );
-    expect(Object.keys(tree.props("pt") ?? {})).toEqual(["node"]);
+    expect(tree.props("pt")).toBeUndefined();
   });
 
   it("emits select-list with the kind for a list-opening node", async () => {
@@ -326,7 +326,7 @@ describe("ResourceTree", () => {
     ]);
   });
 
-  it("names a badged group with its visible count", async () => {
+  it("names items from their own row rather than a bare aria-label", async () => {
     installFetch((url) =>
       String(url).includes("count")
         ? { body: { value: 12 } }
@@ -341,9 +341,13 @@ describe("ResourceTree", () => {
       { key: "views", label: "Views" },
     ] as TreeGroup[]);
     await flushPromises();
-    const names = w
-      .findAll('[role="treeitem"]')
-      .map((li) => li.attributes("aria-label"));
-    expect(names).toEqual(["Tables 12", "Views"]);
+    const items = w.findAll('[role="treeitem"]');
+    expect(items.map((li) => li.attributes("aria-label"))).toEqual([
+      undefined,
+      undefined,
+    ]);
+    expect(items[0].find('[data-pc-section="nodecontent"]').text()).toMatch(
+      /Tables\s*12/,
+    );
   });
 });

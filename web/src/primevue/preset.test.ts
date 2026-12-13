@@ -12,13 +12,9 @@ import Password from "primevue/password";
 import InputText from "primevue/inputtext";
 import { opsUsageCaption, opsUsageRow, primeVuePassthrough } from "./preset";
 
-const treeToggle = (o: object = {}) =>
+const treeToggle = () =>
   String(
-    (
-      primeVuePassthrough.tree.nodeToggleButton as (o: object) => {
-        class: string;
-      }
-    )(o).class,
+    (primeVuePassthrough.tree.nodeToggleButton as { class: string }).class,
   );
 
 describe("primeVuePassthrough", () => {
@@ -152,8 +148,16 @@ describe("primeVuePassthrough", () => {
     const toggles = wrapper.findAll('[data-pc-section="nodetogglebutton"]');
     expect(toggles[0].attributes("data-p-leaf")).toBe("false");
     expect(toggles[1].attributes("data-p-leaf")).toBe("true");
-    expect(toggles[0].attributes("aria-label")).toBe("Expand Branch");
-    expect(toggles[1].attributes("aria-hidden")).toBe("true");
+    expect(toggles.map((t) => t.attributes("aria-hidden"))).toEqual([
+      "true",
+      "true",
+    ]);
+    const items = wrapper.findAll('[role="treeitem"]');
+    expect(items.map((i) => i.attributes("aria-label"))).toEqual([
+      undefined,
+      undefined,
+    ]);
+    expect(items[0].text()).toBe("Branch");
 
     const fallbackIcon = wrapper.get('[data-pc-section="nodeicon"]');
     expect(fallbackIcon.classes()).toEqual([]);

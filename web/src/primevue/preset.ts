@@ -633,25 +633,20 @@ export const primeVuePassthrough = {
 
   tree: {
     root: "overflow-y-auto p-2 text-sm",
-    node: "",
+    // An item is named from its own row, the way the tree pattern expects.
+    // Tree's own aria-label repeats the bare label, which axe rejects once an
+    // expanded item's visible text takes in its children; browsers leave the
+    // nested group out of a name from content.
+    node: { "aria-label": undefined },
     nodeContent:
       "mx-1 my-px flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1.5 transition-colors hover:bg-surface-100 data-[p-selected=true]:bg-primary-50 data-[p-selected=true]:text-primary-700 dark:hover:bg-surface-800 dark:data-[p-selected=true]:bg-primary-500/10 dark:data-[p-selected=true]:text-primary-200",
-    // The toggle is out of the tab order (the treeitem owns aria-expanded), but
-    // a pointer target still needs a name.
-    nodeToggleButton: (o: {
-      context?: {
-        expanded?: boolean;
-        leaf?: boolean;
-        node?: { label?: string };
-      };
-    }) => ({
+    // Pointer-only: it is out of the tab order and the treeitem owns
+    // aria-expanded, so it stays out of the item's name.
+    nodeToggleButton: {
       class:
         "flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted-color transition-colors hover:bg-surface-200 hover:text-surface-700 data-[p-leaf=true]:invisible dark:hover:bg-surface-700 dark:hover:text-surface-100",
-      "aria-label": o.context?.leaf
-        ? undefined
-        : `${o.context?.expanded ? "Collapse" : "Expand"} ${o.context?.node?.label ?? ""}`.trim(),
-      "aria-hidden": o.context?.leaf ? "true" : undefined,
-    }),
+      "aria-hidden": "true",
+    },
     nodeLabel: "flex-1 truncate text-surface-700 dark:text-surface-200",
     nodeChildren: "pl-3",
   },

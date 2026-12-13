@@ -17,15 +17,6 @@ export interface A11yViolation {
 
 const WCAG_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
-// axe counts an expanded treeitem's nested group as its visible text, so a
-// correctly labelled parent node reads as a label/content mismatch.
-function isFalsePositive(id: string, html: string): boolean {
-  return (
-    id === "label-content-name-mismatch" &&
-    /^<li[^>]*role="treeitem"[^>]*aria-expanded="true"/.test(html)
-  );
-}
-
 export async function a11yViolations(
   page: Page,
   options: A11yOptions = {},
@@ -44,11 +35,8 @@ export async function a11yViolations(
       id: v.id,
       impact: v.impact,
       help: v.help,
-      targets: v.nodes
-        .filter((n) => !isFalsePositive(v.id, n.html))
-        .map((n) => n.target.join(" ")),
-    }))
-    .filter((v) => v.targets.length > 0);
+      targets: v.nodes.map((n) => n.target.join(" ")),
+    }));
 }
 
 // Fails on any serious or critical WCAG issue in the light and then the dark
