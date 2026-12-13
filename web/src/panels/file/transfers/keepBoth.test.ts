@@ -4,6 +4,8 @@ import { createPinia, setActivePinia } from "pinia";
 import { ApiError } from "@/api/client";
 import { TransferState, type UploadTarget } from "./types";
 import { useTransferStore } from "./useTransferStore";
+import { useTransferFeedback } from "./useTransferFeedback";
+import type { FileFeedback } from "../composables/useFileFeedback";
 
 const sent: Record<string, string>[] = [];
 let answer: (name: string, params: Record<string, string>) => unknown;
@@ -112,5 +114,45 @@ describe("keep both", () => {
       ["report (3).pdf", TransferState.Done],
       ["new.txt", TransferState.Done],
     ]);
+  });
+});
+
+describe("keep both in the conflict prompt", () => {
+  const feedback = {
+    notifySuccess: vi.fn(),
+    notifyInfo: vi.fn(),
+    notifyError: vi.fn(),
+  } as unknown as FileFeedback;
+
+  async function conflictsFor(...targets: UploadTarget[]) {
+    const store = useTransferStore();
+    const prompt = useTransferFeedback(() => "c1", feedback);
+    store.upload(
+      targets[0]!,
+      "/srv",
+      targets.map(() => new File(["x"], "report.pdf")),
+    );
+    await flushPromises();
+    for (const [i, t] of store.forConnection("c1").entries())
+      t.keepBoth = targets[i]!.keepBoth;
+    return prompt;
+  }
+
+  it("says keep both is best-effort where the protocol cannot create exclusively", async () => {
+    expect((await conflictsFor(target)).keepBothMode.value).toBe("exclusive");
+    setActivePinia(createPinia());
+    expect(
+      (await conflictsFor({ ...target, keepBoth: "checked" })).keepBothMode
+        .value,
+    ).toBe("checked");
+  });
+
+  it("is not offered when one conflict's route cannot keep both", async () => {
+    const prompt = await conflictsFor(target, {
+      ...target,
+      keepBoth: undefined,
+    });
+    expect(prompt.conflicts.value).toHaveLength(2);
+    expect(prompt.keepBothMode.value).toBeUndefined();
   });
 });

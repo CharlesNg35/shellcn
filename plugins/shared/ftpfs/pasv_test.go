@@ -38,7 +38,7 @@ func pasvRedirectServer(t *testing.T, pasvHost string, pasvPort int) string {
 				return
 			}
 			go func(c net.Conn) {
-				defer c.Close()
+				defer func() { _ = c.Close() }()
 				w := func(s string) { _, _ = fmt.Fprintf(c, "%s\r\n", s) }
 				w("220 evil")
 				r := bufio.NewReader(c)
