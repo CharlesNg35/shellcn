@@ -212,7 +212,7 @@ func (s *Schema) RequestValues(values map[string]any) map[string]any {
 	for _, group := range s.Groups {
 		for _, field := range group.Fields {
 			usable := field.Default != nil && !templated(field.Default)
-			if v, ok := out[field.Key]; ok && !(usable && v == "") {
+			if v, ok := out[field.Key]; ok && (!usable || v != "") {
 				continue
 			}
 			delete(out, field.Key)
