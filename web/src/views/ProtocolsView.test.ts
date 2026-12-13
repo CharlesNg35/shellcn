@@ -70,7 +70,10 @@ vi.mock("../stores/connections", () => ({
 
 const TabsStub = defineComponent({
   name: "TestTabs",
-  props: { value: { type: String, default: "builtin" } },
+  props: {
+    value: { type: String, default: "builtin" },
+    lazy: { type: Boolean, default: false },
+  },
   emits: ["update:value"],
   template: '<div data-test="tabs" :data-value="value"><slot /></div>',
 });
@@ -111,6 +114,8 @@ describe("ProtocolsView", () => {
     expect(wrapper.find('[data-test="tabs"]').attributes("data-value")).toBe(
       "market",
     );
+    // Inactive tabs must not render their tables.
+    expect(wrapper.findComponent(TabsStub).props("lazy")).toBe(true);
 
     wrapper.findComponent(TabsStub).vm.$emit("update:value", "external");
     await flushPromises();
