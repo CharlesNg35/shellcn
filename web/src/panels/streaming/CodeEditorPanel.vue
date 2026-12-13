@@ -551,8 +551,7 @@ onUnmounted(() => {
     <pre
       v-else-if="useFallback"
       class="m-0 min-h-0 flex-1 overflow-auto p-4 font-mono text-xs leading-relaxed text-surface-700 dark:text-surface-200"
-      >{{ text }}</pre
-    >
+      >{{ text }}</pre>
     <div
       v-show="!loading && !error && !useFallback"
       ref="container"
