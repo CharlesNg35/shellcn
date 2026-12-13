@@ -69,7 +69,8 @@ func (boundary) Manifest() plugin.Manifest {
 var purgeInput = &plugin.Schema{Groups: []plugin.Group{{Name: "Purge", Fields: []plugin.Field{
 	{
 		Key: "ids", Label: "Key IDs", Type: plugin.FieldText, Placeholder: "user:1, user:2",
-		Help: "Comma-separated keys to delete.",
+		Help:        "Comma-separated keys to delete.",
+		VisibleWhen: &plugin.Condition{AllOf: []plugin.Rule{{Field: "all", Op: plugin.OpNeq, Value: true}}},
 	},
 	{Key: "all", Label: "Purge every key", Type: plugin.FieldToggle},
 }}}}
