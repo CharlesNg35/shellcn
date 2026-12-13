@@ -349,6 +349,13 @@ func TestAHangingStoreReadDoesNotStallOtherUsersRevocations(t *testing.T) {
 	}
 	expectAccessEnded(t, revoked, "a revoked grantee's stream while another user's read hangs")
 	expectAccessEnded(t, hung, "a stream whose access could not be read for five sweeps")
+	// The session that stream used fails the same check, so it closes too.
+	if !waitUntil(t, 3*time.Second, func() bool {
+		_, ok := h.pluginSessions.Status(session.Key{ConnectionID: "c-op", ActorScope: "op"})
+		return !ok
+	}) {
+		t.Fatal("the session of a stream ended for unreadable access stayed open")
+	}
 }
 
 func TestATriggeredCheckEndsWhenTheStoreHangs(t *testing.T) {

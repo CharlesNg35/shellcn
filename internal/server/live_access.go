@@ -146,10 +146,17 @@ func (l *liveStreams) idleIfEmptyLocked() {
 	}
 }
 
-func (l *liveStreams) tracksSession(key session.Key) bool {
+// touchSession reports whether key is tracked, marking it as just acquired: a
+// session that idled out and was acquired again between a sweep's listing and
+// its pruning must not be dropped from the sweep.
+func (l *liveStreams) touchSession(key session.Key) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	_, ok := l.sessions[key]
+	ss, ok := l.sessions[key]
+	if ok {
+		l.generation++
+		ss.added = l.generation
+	}
 	return ok
 }
 
@@ -534,6 +541,7 @@ func (s *Server) recheckStreams(ctx context.Context, streams []*liveStream, mode
 			ls.lookupFailures.Store(0)
 		case mode == triggeredCheck || ls.lookupFailures.Add(1) >= maxLookupFailures:
 			s.finish(ctx, ls, fmt.Errorf("%w: access could not be verified: %w", plugin.ErrForbidden, err))
+			lost[session.Key{ConnectionID: ls.res.conn.ID, ActorScope: ls.res.user.ID}] = true
 		default:
 			s.deps.Logger.Warn("live stream access recheck failed", "route", ls.res.route.ID, "err", err)
 		}
@@ -568,7 +576,7 @@ func (s *Server) closeLostSessions(ctx context.Context, match func(userID, conne
 // reusable credential under the periodic sweep.
 func (s *Server) trackCredentialedSession(res resolved) {
 	key := session.Key{ConnectionID: res.conn.ID, ActorScope: res.user.ID}
-	if s.live.tracksSession(key) || len(s.credentialRefs(res.conn)) == 0 {
+	if s.live.touchSession(key) || len(s.credentialRefs(res.conn)) == 0 {
 		return
 	}
 	if idle := s.live.addSession(key); idle != nil {

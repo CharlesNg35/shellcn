@@ -253,10 +253,14 @@ test("unsharing a credential ends the shell that signed in with it", async ({
   expect(revoked.status(), await revoked.text()).toBeLessThan(300);
 
   // The connection stays the holder's, but its session is gone: it shows as
-  // disconnected and nothing offers to reconnect a shell that cannot sign in.
+  // disconnected with the reason, and nothing offers to reconnect the shell.
+  await expect(main(holder.page).getByText("Not connected")).toBeVisible({
+    timeout: 15_000,
+  });
+  await expect(main(holder.page).getByText("Access ended")).toBeVisible();
   await expect(
-    main(holder.page).getByRole("button", { name: "Connect", exact: true }),
-  ).toBeVisible({ timeout: 15_000 });
+    main(holder.page).getByText(/the credential it signs in with, was removed/),
+  ).toBeVisible();
   expect(await offeredReconnect(holder.page)).toBe(false);
   await liveShot(holder.page, "access-loss-credential-unshared");
   await holder.context.close();

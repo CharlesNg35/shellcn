@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/charlesng35/shellcn/internal/session"
+
 	"github.com/charlesng35/shellcn/internal/audit"
 	"github.com/charlesng35/shellcn/internal/auth"
 	"github.com/charlesng35/shellcn/internal/models"
@@ -110,5 +112,27 @@ func TestAStreamOfASignedOutSessionEndsAtItsFirstCheck(t *testing.T) {
 	s.recheckStreams(context.Background(), []*liveStream{ls}, periodicCheck)
 	if closes.Load() != 1 {
 		t.Fatal("a stream of a signed-out browser session stayed open")
+	}
+}
+
+// A session that idles out and is acquired again while a sweep lists the open
+// sessions is missing from that listing, but must stay under the sweep.
+func TestASessionReacquiredDuringASweepStaysSwept(t *testing.T) {
+	var l liveStreams
+	key := session.Key{ConnectionID: "c", ActorScope: "u"}
+	l.addSession(key)
+	kept := l.sweptSessions(func() []session.Key {
+		l.touchSession(key)
+		return nil
+	})
+	if len(kept) != 0 {
+		t.Fatalf("swept %v, want nothing this round", kept)
+	}
+	if !l.touchSession(key) {
+		t.Fatal("a session acquired again during the sweep was dropped from it")
+	}
+	l.sweptSessions(func() []session.Key { return nil })
+	if l.touchSession(key) {
+		t.Fatal("a session gone for a whole sweep was kept")
 	}
 }
