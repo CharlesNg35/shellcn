@@ -34,7 +34,7 @@ func (s *ConnectionService) TrustServerIdentity(ctx context.Context, conn models
 	conn.Config = config
 	conn.UpdatedAt = time.Now()
 	if err := s.conns.Update(ctx, &conn); err != nil {
-		return models.Connection{}, err
+		return models.Connection{}, conflictMessage(err)
 	}
 	return conn, nil
 }

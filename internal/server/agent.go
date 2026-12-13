@@ -150,7 +150,9 @@ func (s *Server) handleAgentState(w http.ResponseWriter, r *http.Request) {
 		writeError(w, s.deps.Logger, err)
 		return
 	}
-	if !s.canAdminConnection(user, conn) {
+	// The state is only whether the agent is connected, which anyone who may
+	// open the connection needs to see before connecting.
+	if !s.canAccessConnection(ctx, user, conn) {
 		writeError(w, s.deps.Logger, plugin.ErrForbidden)
 		return
 	}

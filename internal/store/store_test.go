@@ -62,6 +62,7 @@ func TestStoreSuite(t *testing.T) {
 		t.Run(f.name, func(t *testing.T) {
 			t.Run("users", func(t *testing.T) { testUsers(t, f.open(t)) })
 			t.Run("connections", func(t *testing.T) { testConnections(t, f.open(t)) })
+			t.Run("connectionVersions", func(t *testing.T) { testConnectionVersions(t, f.open(t)) })
 			t.Run("credentials", func(t *testing.T) { testCredentials(t, f.open(t)) })
 			t.Run("grants", func(t *testing.T) { testGrants(t, f.open(t)) })
 			t.Run("credentialReference", func(t *testing.T) { testCredentialReference(t, f.open(t)) })
@@ -945,5 +946,29 @@ func testAIMessagesDeleteFrom(t *testing.T, s *store.Store) {
 	m := &models.AIMessage{ID: "m4", ConversationID: "cv", Seq: -1, Role: "assistant"}
 	if err := s.AIMessages.Append(ctx, m); err != nil || m.Seq != 3 {
 		t.Fatalf("next append seq = %d, %v; want 3", m.Seq, err)
+	}
+}
+
+func testConnectionVersions(t *testing.T, s *store.Store) {
+	ctx := context.Background()
+	if err := s.Connections.Create(ctx, &models.Connection{ID: "cv", Name: "v", Protocol: "p", OwnerID: "o", Config: map[string]any{"host": "a"}}); err != nil {
+		t.Fatal(err)
+	}
+	first, _ := s.Connections.Get(ctx, "cv")
+	second, _ := s.Connections.Get(ctx, "cv")
+	first.Config = map[string]any{"host": "b"}
+	if err := s.Connections.Update(ctx, &first); err != nil || first.Version != 1 {
+		t.Fatalf("first update: version %d, err %v", first.Version, err)
+	}
+	second.Config = map[string]any{"host": "c"}
+	if err := s.Connections.Update(ctx, &second); !errors.Is(err, models.ErrConflict) || second.Version != 0 {
+		t.Fatalf("stale update: version %d, err %v; want a conflict", second.Version, err)
+	}
+	got, _ := s.Connections.Get(ctx, "cv")
+	if got.Config["host"] != "b" || got.Version != 1 {
+		t.Fatalf("stored = %+v, want the first update kept", got)
+	}
+	if err := s.Connections.Update(ctx, &models.Connection{ID: "missing"}); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("missing: %v", err)
 	}
 }

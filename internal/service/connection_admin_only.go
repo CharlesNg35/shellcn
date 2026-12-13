@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"reflect"
@@ -62,6 +63,16 @@ func fieldLabel(schema plugin.Schema, key string) string {
 	return key
 }
 
+// IsAdminOnlyField reports whether a protocol's config field is admin-only.
+func (s *ConnectionService) IsAdminOnlyField(protocol, key string) bool {
+	m, ok := s.plugins.Manifest(protocol)
+	if !ok {
+		return false
+	}
+	_, ok = adminOnlyKeys(m.Config)[key]
+	return ok
+}
+
 // HasAdminOnly reports whether a protocol declares any admin-only setting.
 func (s *ConnectionService) HasAdminOnly(protocol string) bool {
 	m, ok := s.plugins.Manifest(protocol)
@@ -93,17 +104,21 @@ func (s *ConnectionService) AdminSettingsDetail(conn models.Connection) Connecti
 	return ConnectionDetail{
 		ID: conn.ID, Name: conn.Name, Protocol: conn.Protocol, Transport: conn.Transport,
 		OwnerID: conn.OwnerID, Config: config, Secrets: map[string]string{},
-		Recording: map[string]string{}, AdminSettingsOnly: true,
+		Recording: map[string]string{}, AdminSettingsOnly: true, Version: conn.Version,
 	}
 }
 
 // UpdateAdminSettings changes only admin-only settings of a connection, for
 // an administrator who does not own it. A value for any other setting must
 // equal the stored one; a change to it is refused.
-func (s *ConnectionService) UpdateAdminSettings(ctx context.Context, existing models.Connection, values map[string]any) (models.Connection, error) {
+// It reports whether anything changed; an unchanged request stores nothing.
+func (s *ConnectionService) UpdateAdminSettings(ctx context.Context, existing models.Connection, values map[string]any, version *int64) (models.Connection, bool, error) {
+	if err := checkVersion(existing, version); err != nil {
+		return models.Connection{}, false, err
+	}
 	m, ok := s.plugins.Manifest(existing.Protocol)
 	if !ok {
-		return models.Connection{}, fmt.Errorf("%w: unknown protocol %q", plugin.ErrInvalidInput, existing.Protocol)
+		return models.Connection{}, false, fmt.Errorf("%w: unknown protocol %q", plugin.ErrInvalidInput, existing.Protocol)
 	}
 	adminKeys := adminOnlyKeys(m.Config)
 	changed := map[string]any{}
@@ -114,7 +129,7 @@ func (s *ConnectionService) UpdateAdminSettings(ctx context.Context, existing mo
 		}
 		same := reflect.DeepEqual(v, existing.Config[key]) || (isBlank(v) && isBlank(existing.Config[key]))
 		if !same {
-			return models.Connection{}, errOnlyAdminSettings
+			return models.Connection{}, false, errOnlyAdminSettings
 		}
 	}
 	var fields []plugin.Field
@@ -122,20 +137,23 @@ func (s *ConnectionService) UpdateAdminSettings(ctx context.Context, existing mo
 		fields = append(fields, adminKeys[key])
 	}
 	if err := (plugin.Schema{Groups: []plugin.Group{{Fields: fields}}}).ValidateValues(changed, nil); err != nil {
-		return models.Connection{}, err
+		return models.Connection{}, false, err
+	}
+	if len(AdminOnlyChanges(m.Config, existing.Config, mergedWith(existing.Config, changed))) == 0 {
+		return existing, false, nil
 	}
 	config := map[string]any{}
 	maps.Copy(config, existing.Config)
 	maps.Copy(config, changed)
 	if err := s.checkPluginConfig(ctx, m.Name, config); err != nil {
-		return models.Connection{}, err
+		return models.Connection{}, false, err
 	}
 	existing.Config = config
 	existing.UpdatedAt = time.Now()
 	if err := s.conns.Update(ctx, &existing); err != nil {
-		return models.Connection{}, err
+		return models.Connection{}, false, conflictMessage(err)
 	}
-	return existing, nil
+	return existing, true, nil
 }
 
 var errOnlyAdminSettings = plugin.Explain(plugin.ErrForbidden, "An administrator can change only the admin settings of another user's connection; its owner changes the rest.")
@@ -143,3 +161,26 @@ var errOnlyAdminSettings = plugin.Explain(plugin.ErrForbidden, "An administrator
 // ErrOnlyAdminSettings is the refusal of a non-admin-only change by an
 // administrator who does not own the connection.
 func ErrOnlyAdminSettings() error { return errOnlyAdminSettings }
+
+func mergedWith(base, changes map[string]any) map[string]any {
+	out := map[string]any{}
+	maps.Copy(out, base)
+	maps.Copy(out, changes)
+	return out
+}
+
+var errConnectionChanged = plugin.Explain(plugin.ErrConflict, "This connection was changed by someone else. Reload to see the latest.")
+
+func checkVersion(existing models.Connection, version *int64) error {
+	if version != nil && *version != existing.Version {
+		return errConnectionChanged
+	}
+	return nil
+}
+
+func conflictMessage(err error) error {
+	if errors.Is(err, models.ErrConflict) {
+		return errConnectionChanged
+	}
+	return err
+}

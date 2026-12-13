@@ -66,8 +66,8 @@ function confirm(): void {
   emit("apply", result.value.value);
   toast.add({
     severity: "success",
-    summary: `${props.field.label} pinned`,
-    detail: result.value.details?.[0]?.value,
+    summary: `${props.field.label} filled in`,
+    detail: "Save the connection to keep it.",
     life: 4000,
   });
   result.value = null;
@@ -133,7 +133,20 @@ function confirm(): void {
             </dd>
           </template>
         </dl>
-        <Message v-if="comparison === 'match'" severity="success">
+        <Message
+          v-if="result.note"
+          :severity="
+            comparison === 'match'
+              ? 'success'
+              : comparison === 'changed'
+                ? 'error'
+                : 'warn'
+          "
+          data-test="probe-note"
+        >
+          {{ result.note }}
+        </Message>
+        <Message v-else-if="comparison === 'match'" severity="success">
           This matches the key already pinned for this connection.
         </Message>
         <Message v-else-if="comparison === 'changed'" severity="error">

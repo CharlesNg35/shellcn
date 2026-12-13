@@ -41,6 +41,7 @@ function dialogButton(text: string): HTMLButtonElement | undefined {
 async function runProbe(
   match: string | undefined,
   pinned: string,
+  note?: string,
 ): Promise<{
   bodies: Record<string, unknown>[];
   text: string;
@@ -53,6 +54,7 @@ async function runProbe(
       body: {
         value: probed,
         match,
+        note,
         details: [{ label: "Fingerprint", value: "SHA256:abc" }],
       },
     };
@@ -108,6 +110,16 @@ describe("FieldProbe", () => {
     expect(text).not.toContain("intercepting");
     expect(buttons).toContain("Done");
     expect(buttons).not.toContain("Trust and pin");
+  });
+
+  it("shows the plugin's own advice instead of the host-key wording", async () => {
+    for (const match of ["new", "same", "changed"]) {
+      const { text } = await runProbe(match, probed, "Check each folder.");
+      expect(text).toContain("Check each folder.");
+      expect(text).not.toMatch(
+        /Compare the fingerprint|intercepting|key already/,
+      );
+    }
   });
 
   it("warns about a changed key only when the server says it changed", async () => {

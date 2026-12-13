@@ -50,7 +50,7 @@ func (s *Server) handleProbeConfig(w http.ResponseWriter, r *http.Request) {
 			Risk: string(plugin.RiskSafe), Result: result, Params: params, Err: err,
 		})
 	}
-	if err := s.authorizeProbe(r, user, protocol, req.ConnectionID); err != nil {
+	if err := s.authorizeProbe(r, user, protocol, req.ConnectionID, req.Field); err != nil {
 		record(models.AuditDenied, err)
 		writeError(w, s.deps.Logger, err)
 		return
@@ -94,7 +94,14 @@ func (s *Server) probeError(err error) error {
 	return errProbeUnreachable
 }
 
-func (s *Server) authorizeProbe(r *http.Request, user models.User, protocol, connID string) error {
+// authorizeProbe lets the connection's owner, or anyone who may create one,
+// probe a field. An admin-only field is probed only by an administrator, who
+// may also probe it on a connection shared with them.
+func (s *Server) authorizeProbe(r *http.Request, user models.User, protocol, connID, field string) error {
+	adminOnly := s.deps.Connections.IsAdminOnlyField(protocol, field)
+	if adminOnly && !user.HasRole(models.RoleAdmin) {
+		return plugin.ErrForbidden
+	}
 	if connID == "" {
 		if !canCreate(user) {
 			return plugin.ErrForbidden
@@ -105,8 +112,11 @@ func (s *Server) authorizeProbe(r *http.Request, user models.User, protocol, con
 	if err != nil {
 		return err
 	}
-	if !s.canAdminConnection(user, conn) || conn.Protocol != protocol {
+	if conn.Protocol != protocol {
 		return plugin.ErrForbidden
 	}
-	return nil
+	if s.canAdminConnection(user, conn) || (adminOnly && s.canAdminSettings(r.Context(), user, conn)) {
+		return nil
+	}
+	return plugin.ErrForbidden
 }

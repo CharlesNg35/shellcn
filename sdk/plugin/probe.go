@@ -41,6 +41,10 @@ type ProbeResult struct {
 	Summary string        `json:"summary,omitempty"`
 	Details []ProbeDetail `json:"details,omitempty"`
 	Match   ProbeMatch    `json:"match,omitempty"`
+	// Note is the plugin's advice on checking this result before applying it.
+	// When set it replaces the core's default advice, which is written for
+	// pinning a server's identity key.
+	Note string `json:"note,omitempty"`
 }
 
 // ProbeRequest carries the non-secret config the user has entered so far

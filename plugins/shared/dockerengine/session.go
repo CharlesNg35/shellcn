@@ -41,6 +41,7 @@ type Session struct {
 	// composeRoots are the host folders the Compose editor may open, set by an
 	// administrator on the connection.
 	composeRoots []string
+	composePins  map[string]rootPin
 }
 
 // Client exposes the moby client so plugin-specific handlers (swarm services,
@@ -93,7 +94,8 @@ func Connect(ctx context.Context, cfg plugin.ConnectConfig, defaultSocket string
 		cli:          cli,
 		endpoint:     ep,
 		connID:       cfg.ConnectionID,
-		composeRoots: ComposeRoots(cfg.String(ComposeRootsKey)),
+		composeRoots: usableRoots(cfg.String(ComposeRootsKey)),
+		composePins:  composeRootPins(cfg.String(ComposeRootPinsKey)),
 		net:          cfg.Net,
 		bridge:       bridge,
 		http: &http.Client{Transport: &http.Transport{

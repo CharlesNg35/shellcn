@@ -14,7 +14,6 @@ import {
   openConnection,
   selectConnection,
   test as base,
-  type FieldValue,
 } from "./fixtures";
 
 export { expect };
@@ -25,11 +24,7 @@ export { expect };
 // dropped after the test whether it passed or not, so no run leaves its tables
 // for the next one to page through.
 export const test = base.extend<{
-  // extra fills further connection settings, e.g. an admin-only one.
-  connectLive: (
-    protocol: LiveProtocol,
-    extra?: Record<string, FieldValue>,
-  ) => Promise<LiveConnection>;
+  connectLive: (protocol: LiveProtocol) => Promise<LiveConnection>;
   sqlTables: (engine: SqlEngine, ...names: string[]) => void;
 }>({
   // Playwright reads a fixture's dependencies from its destructured first
@@ -57,8 +52,8 @@ export const test = base.extend<{
   },
   connectLive: async ({ page }, use) => {
     const agents: string[] = [];
-    await use(async (protocol, extra) => {
-      const conn = await createLiveConnection(page, protocol, extra);
+    await use(async (protocol) => {
+      const conn = await createLiveConnection(page, protocol);
       if (conn.agent) {
         await selectConnection(page, conn.name);
         await enrollAgent(page, conn.agent, protocol, (c) => agents.push(c));

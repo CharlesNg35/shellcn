@@ -17,6 +17,7 @@ import (
 // PATH that logs its argv and fails `config` or `up` when told to.
 type composeScriptRun struct {
 	root, dir, main, other, log, mountinfo string
+	pin                                    rootPin
 }
 
 func newComposeScriptRun(t *testing.T) composeScriptRun {
@@ -45,6 +46,7 @@ exit 0
 		other: filepath.Join(dir, "compose.override.yaml"), log: filepath.Join(dir, "docker.log"),
 		mountinfo: filepath.Join(t.TempDir(), "mountinfo"),
 	}
+	r.pin = rootPin{dev: "0:42", folder: r.root}
 	r.mounts(t, "0:42 "+r.root+" ro", "0:42 "+dir+" rw")
 	if err := os.WriteFile(r.main, []byte("services:\n  web:\n    image: nginx:1\n"), 0o640); err != nil {
 		t.Fatal(err)
@@ -58,7 +60,7 @@ func (r composeScriptRun) run(t *testing.T, edited, original string, dry, force 
 	_ = os.WriteFile(candidate, []byte(edited), 0o600)
 	_ = os.WriteFile(orig, []byte(original), 0o600)
 	script := strings.NewReplacer(composeCandidate, candidate, composeOriginal, orig, composeMountInfo, r.mountinfo).Replace(composeApplyScript)
-	cmd := exec.Command("sh", "-c", script, "sh", "shop", r.root, r.dir, r.main, flag(dry), flag(force), r.other)
+	cmd := exec.Command("sh", "-c", script, "sh", "shop", r.root, r.pin.dev, r.pin.folder, r.dir, r.main, flag(dry), flag(force), r.other)
 	cmd.Env = append([]string{"PATH=" + filepath.Join(r.dir, "bin") + ":/usr/bin:/bin", "STUB_LOG=" + r.log}, env...)
 	out, err := cmd.CombinedOutput()
 	var exit *exec.ExitError
@@ -90,7 +92,7 @@ func (r composeScriptRun) mounts(t *testing.T, root, project string) {
 func (r composeScriptRun) read(t *testing.T, file string) (int, string) {
 	t.Helper()
 	script := strings.ReplaceAll(composeReadScript, composeMountInfo, r.mountinfo)
-	out, err := exec.Command("sh", "-c", script, "sh", r.root, r.dir, file).CombinedOutput()
+	out, err := exec.Command("sh", "-c", script, "sh", r.root, r.pin.dev, r.pin.folder, r.dir, file).CombinedOutput()
 	var exit *exec.ExitError
 	if errors.As(err, &exit) {
 		return exit.ExitCode(), string(out)
@@ -202,6 +204,7 @@ func TestComposeProjectWithoutAFileOnTheHostIsNotEditable(t *testing.T) {
 	c["Labels"] = map[string]string{ComposeProjectLabel: "bare"}
 	_, s := newCountingDaemon(t, map[string]any{"/containers/json": []map[string]any{c}})
 	s.composeRoots = []string{"/srv"}
+	s.composePins = composeRootPins("/srv 8:1 /srv")
 	if _, err := s.composeProjectFor(t.Context(), "bare"); !errors.Is(err, plugin.ErrNotSupported) {
 		t.Fatalf("err = %v, want not supported for a project with no compose file label", err)
 	}
@@ -319,6 +322,7 @@ func TestComposeEditorOpensOnlyProjectsInsideAConfiguredRoot(t *testing.T) {
 		c["Labels"] = map[string]string{ComposeProjectLabel: "zz", ComposeWorkingDirLabel: tc.wd, ComposeConfigFilesLabel: tc.wd + "/compose.yaml"}
 		_, s := newCountingDaemon(t, map[string]any{"/containers/json": []map[string]any{c}})
 		s.composeRoots = []string{"/srv/stacks", "/srv/stacks/team"}
+		s.composePins = composeRootPins("/srv/stacks 8:1 /srv/stacks\n/srv/stacks/team 8:1 /srv/stacks/team")
 		p, err := s.composeProjectFor(t.Context(), "zz")
 		if tc.root == "" {
 			if !errors.Is(err, plugin.ErrForbidden) || !strings.Contains(plugin.UserMessage(err), "outside this connection's Compose project roots") {
@@ -334,13 +338,30 @@ func TestComposeEditorOpensOnlyProjectsInsideAConfiguredRoot(t *testing.T) {
 
 func TestComposeRootsMustBePlainHostFolders(t *testing.T) {
 	for _, raw := range []string{"srv/stacks", "/", "/srv/stacks/", "/srv/a/../b", "/etc", "/var/lib/docker/volumes", "/home/ana/.config", "/srv/my stacks", "/tmp", "/shellcn-root"} {
-		fields, err := CheckComposeRoots(t.Context(), map[string]any{ComposeRootsKey: "/srv/ok\n" + raw})
+		fields, err := CheckComposeRoots(t.Context(), map[string]any{ComposeRootsKey: "/srv/ok\n" + raw, ComposeRootPinsKey: "/srv/ok 8:1 /srv/ok"})
 		if err != nil || len(fields) != 1 || fields[0].Field != ComposeRootsKey || !strings.Contains(fields[0].Message, raw) || strings.Contains(fields[0].Message, "/srv/ok") {
 			t.Errorf("%q: fields %+v, err %v; want only it refused", raw, fields, err)
 		}
 	}
-	if fields, err := CheckComposeRoots(t.Context(), map[string]any{ComposeRootsKey: " /srv/stacks \n\n/opt/compose\n"}); err != nil || len(fields) != 0 {
-		t.Fatalf("plain roots refused: %+v %v", fields, err)
+	pins := "/srv/stacks 8:1 /srv/stacks\n/opt/compose 8:2 /var/lib/lxc/ct/rootfs/opt/compose"
+	if fields, err := CheckComposeRoots(t.Context(), map[string]any{ComposeRootsKey: " /srv/stacks \n\n/opt/compose\n", ComposeRootPinsKey: pins}); err != nil || len(fields) != 0 {
+		t.Fatalf("plain pinned roots refused: %+v %v", fields, err)
+	}
+	for name, pins := range map[string]string{
+		"no pins":                          "",
+		"one root unpinned":                "/srv/stacks 8:1 /srv/stacks",
+		"a pin at a filesystem top":        "/srv/stacks 8:1 /srv/stacks\n/opt/compose 8:2 /",
+		"a malformed device":               "/srv/stacks 8:1 /srv/stacks\n/opt/compose sda /compose",
+		"a relative folder":                "/srv/stacks 8:1 /srv/stacks\n/opt/compose 8:2 compose",
+		"a root pinned to a link's target": "/srv/stacks 8:1 /srv/stacks\n/opt/compose 8:2 /etc",
+	} {
+		fields, _ := CheckComposeRoots(t.Context(), map[string]any{ComposeRootsKey: "/srv/stacks\n/opt/compose", ComposeRootPinsKey: pins})
+		if len(fields) != 1 || fields[0].Field != ComposeRootPinsKey || !strings.Contains(fields[0].Message, "Pin roots") {
+			t.Errorf("%s: fields %+v, want the pins refused", name, fields)
+		}
+	}
+	if p := ComposeRootPinsField(); !p.AdminOnly || p.Probe == nil || p.Probe.Label != "Pin roots" || p.Probe.Requires[0] != ComposeRootsKey {
+		t.Fatalf("pins field = %+v, want an admin-only field filled by Pin roots", p)
 	}
 	if got := ComposeRoots(" /srv/stacks \n\n/opt/compose\n"); strings.Join(got, ",") != "/srv/stacks,/opt/compose" {
 		t.Fatalf("roots = %q", got)
@@ -365,23 +386,27 @@ func TestComposeHelperMountsOnlyTheRootAndTheProject(t *testing.T) {
 	}
 }
 
-func TestComposeHelperChecksTheMountsBeforeOpeningAnything(t *testing.T) {
+func TestComposeHelperChecksTheMountsAgainstThePinBeforeOpeningAnything(t *testing.T) {
 	for name, tc := range map[string]struct {
-		root, project string
-		ok            bool
+		pin, root, project string
+		ok                 bool
 	}{
-		"the project folder under the root":                  {"0:42 {root} ro", "0:42 {dir} rw", true},
-		"a root on its own filesystem":                       {"0:7 / ro", "0:7 /{rel} rw", true},
-		"a root on a filesystem mounted above it":            {"0:7 /stacks-base ro", "0:7 /stacks-base/{rel} rw", false},
-		"a host path seen through a parent mount":            {"0:7 /var/lib/x{root} ro", "0:7 /var/lib/x{dir} rw", true},
-		"a project folder that is a symlink out of the root": {"0:42 {root} ro", "0:42 /etc rw", false},
-		"a project folder linked to another project":         {"0:42 {root} ro", "0:42 {root}/other rw", false},
-		"a project folder on another filesystem":             {"0:42 {root} ro", "0:43 {dir} rw", false},
-		"a root that is a symlink to /etc":                   {"0:42 /etc ro", "0:42 /etc/{rel} rw", false},
-		"a root mounted read-write":                          {"0:42 {root} rw", "0:42 {dir} rw", false},
+		"the project folder under the pinned root":           {"0:42 {root}", "0:42 {root} ro", "0:42 {dir} rw", true},
+		"a host path seen through a parent mount":            {"0:7 /var/lib/x{root}", "0:7 /var/lib/x{root} ro", "0:7 /var/lib/x{dir} rw", true},
+		"a root pinned at the top of its filesystem":         {"0:7 /", "0:7 / ro", "0:7 /{rel} rw", false},
+		"a root since replaced by a symlink to /etc":         {"0:42 {root}", "0:42 /etc ro", "0:42 /etc/{rel} rw", false},
+		"a root since replaced by another filesystem's top":  {"0:42 {root}", "0:9 / ro", "0:9 /{rel} rw", false},
+		"a root whose folder only ends like the pinned one":  {"0:42 {root}", "0:42 /x{root} ro", "0:42 /x{dir} rw", false},
+		"the pinned folder on another device":                {"0:42 {root}", "0:43 {root} ro", "0:43 {dir} rw", false},
+		"a project folder that is a symlink out of the root": {"0:42 {root}", "0:42 {root} ro", "0:42 /etc rw", false},
+		"a project folder linked to another project":         {"0:42 {root}", "0:42 {root} ro", "0:42 {root}/other rw", false},
+		"a project folder on another filesystem":             {"0:42 {root}", "0:42 {root} ro", "0:43 {dir} rw", false},
+		"a root mounted read-write":                          {"0:42 {root}", "0:42 {root} rw", "0:42 {dir} rw", false},
 	} {
 		r := newComposeScriptRun(t)
 		fill := strings.NewReplacer("{root}", r.root, "{dir}", r.dir, "{rel}", filepath.Base(r.dir)).Replace
+		pin := strings.Fields(fill(tc.pin))
+		r.pin = rootPin{dev: pin[0], folder: pin[1]}
 		r.mounts(t, fill(tc.root), fill(tc.project))
 		code, out := r.read(t, r.main)
 		if tc.ok != (code == 0) || (!tc.ok && (code != composeExitMount || out != "")) {
@@ -610,5 +635,31 @@ func TestComposeEditorRefusesRemoteIncludeAndExtendsSources(t *testing.T) {
 	local := "include:\n  - ./db/compose.yaml\n  - path: ../shared/compose.yaml\nservices:\n  web:\n    image: nginx\n    extends:\n      file: base.yaml\n      service: web\n"
 	if err := refuseRemoteSources(local); err != nil {
 		t.Fatalf("local sources refused: %v", err)
+	}
+}
+
+func TestComposeEditorRefusesAnUnpinnedRoot(t *testing.T) {
+	c := summaryContainer("web", "web", "running", "img", nil, nil)
+	c["Labels"] = map[string]string{ComposeProjectLabel: "shop", ComposeWorkingDirLabel: "/srv/stacks/shop", ComposeConfigFilesLabel: "/srv/stacks/shop/compose.yaml"}
+	_, s := newCountingDaemon(t, map[string]any{"/containers/json": []map[string]any{c}})
+	s.composeRoots = []string{"/srv/stacks"}
+	for _, pins := range []string{"", "/srv/stacks 8:1 /", "/opt 8:1 /opt", "/srv/stacks 8:1 /etc"} {
+		s.composePins = composeRootPins(pins)
+		_, err := s.composeProjectFor(t.Context(), "shop")
+		if !errors.Is(err, plugin.ErrForbidden) || !strings.Contains(plugin.UserMessage(err), "Pin roots") {
+			t.Errorf("pins %q: err = %v, want refused until pinned", pins, err)
+		}
+	}
+	if got := usableRoots("/srv/stacks\n/etc\nrel\n/\n/tmp/x"); strings.Join(got, ",") != "/srv/stacks" {
+		t.Fatalf("usable roots = %q, want only the plain folder", got)
+	}
+}
+
+func TestPinRootsNeedsUsableRoots(t *testing.T) {
+	for _, roots := range []string{"", "/etc", "/srv/a\nrel"} {
+		_, err := ProbeComposeRoots(t.Context(), plugin.ProbeRequest{Field: ComposeRootPinsKey, Config: map[string]any{ComposeRootsKey: roots}}, "/var/run/docker.sock")
+		if !errors.Is(err, plugin.ErrInvalidInput) {
+			t.Errorf("roots %q: err = %v, want invalid input before reaching the host", roots, err)
+		}
 	}
 }

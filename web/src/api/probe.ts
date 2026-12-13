@@ -5,6 +5,7 @@ export interface ProbeResult {
   summary?: string;
   details?: { label: string; value: string }[];
   match?: "new" | "same" | "changed";
+  note?: string;
 }
 
 export interface ProbeRequest {

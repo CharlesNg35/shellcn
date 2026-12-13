@@ -8,6 +8,7 @@ import PrimeVue from "primevue/config";
 import Dialog from "primevue/dialog";
 import ConfirmDialog from "primevue/confirmdialog";
 import { installFetch } from "@/test/fetchMock";
+import { setApiErrorHandler } from "@/api/client";
 import { useConnectionStatusStore } from "@/stores/connectionStatus";
 import { primeVuePassthrough } from "@/primevue/preset";
 import { cleanupConnection } from "@/stores/connectionCleanup";
@@ -3048,6 +3049,33 @@ describe("streaming stub panels", () => {
     await flushPromises();
     expect(w.find('[data-test="skeleton-list"]').exists()).toBe(false);
     expect(w.find(".shellcn-codemirror-host").exists()).toBe(true);
+    w.unmount();
+  });
+
+  it("shows a document the connection cannot serve in the panel, without an app-wide error", async () => {
+    vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+    installFetch(() => ({
+      status: 501,
+      body: { error: "Compose file editing is off for this connection." },
+    }));
+    const reported: number[] = [];
+    setApiErrorHandler((err) => reported.push(err.status));
+
+    const w = mount(CodeEditorPanel, {
+      props: {
+        connectionId: "c1",
+        source: { routeId: "docker.compose.file" },
+        config: { language: "yaml" },
+      },
+    });
+    await flushPromises();
+    await flushPromises();
+
+    expect(w.find('[role="alert"]').text()).toContain(
+      "Compose file editing is off for this connection.",
+    );
+    expect(reported).toEqual([]);
+    setApiErrorHandler(null);
     w.unmount();
   });
 

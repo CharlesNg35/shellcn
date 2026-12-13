@@ -279,15 +279,11 @@ export interface LiveConnection {
 export async function createLiveConnection(
   page: Page,
   protocol: LiveProtocol,
-  extra: Record<string, FieldValue> = {},
 ): Promise<LiveConnection> {
   const spec: ConnectionSpec = connectionSpecs[protocol];
   const manifest = await pluginManifest(page.request, spec.plugin);
   const name = uniqueName(`live-${protocol}`);
-  await createConnection(page, manifest.title, name, {
-    ...spec.fields(manifest),
-    ...extra,
-  });
+  await createConnection(page, manifest.title, name, spec.fields(manifest));
   return {
     name,
     plugin: spec.plugin,

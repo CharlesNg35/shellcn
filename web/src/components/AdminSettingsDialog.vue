@@ -22,6 +22,9 @@ const loading = ref(false);
 const busy = ref(false);
 const name = ref("");
 const owner = ref("");
+const protocol = ref("");
+const transport = ref("");
+const version = ref<number | undefined>();
 const schema = ref<Schema | null>(null);
 const model = ref<Record<string, unknown>>({});
 const formRef = ref<InstanceType<typeof SchemaForm> | null>(null);
@@ -36,6 +39,9 @@ async function load(): Promise<void> {
   try {
     const detail = await connectionsApi.get(props.connectionId);
     name.value = detail.name;
+    protocol.value = detail.protocol;
+    transport.value = detail.transport;
+    version.value = detail.version;
     owner.value =
       conns.connections.find((c) => c.id === props.connectionId)?.ownerName ??
       "";
@@ -69,10 +75,19 @@ async function save(value: Record<string, unknown>): Promise<void> {
     await connectionsApi.updateAdminSettings(props.connectionId, {
       name: name.value,
       config: value,
+      version: version.value,
     });
     notify.success("Admin settings saved", name.value);
     emit("update:visible", false);
   } catch (e) {
+    if (e instanceof ApiError && e.status === 409 && !e.fields.length) {
+      notify.stale(
+        "Could not save admin settings",
+        e.message,
+        () => void load(),
+      );
+      return;
+    }
     if (e instanceof ApiError && e.fields.length) {
       formRef.value?.showErrors(e.fields);
     }
@@ -108,8 +123,9 @@ async function save(value: Record<string, unknown>): Promise<void> {
         ref="formRef"
         :schema="schema"
         :model-value="model"
-        :busy="busy"
-        submit-label="Save admin settings"
+        :protocol="protocol"
+        :probe-transport="transport"
+        :probe-connection-id="connectionId"
         @update:model-value="model = $event"
         @submit="save"
       />
@@ -121,6 +137,14 @@ async function save(value: Record<string, unknown>): Promise<void> {
         label="Cancel"
         :disabled="busy"
         @click="emit('update:visible', false)"
+      />
+      <Button
+        label="Save admin settings"
+        data-test="admin-settings-save"
+        :loading="busy"
+        :disabled="busy || loading || !schema"
+        :aria-busy="busy ? true : undefined"
+        @click="formRef?.submit()"
       />
     </template>
   </Dialog>

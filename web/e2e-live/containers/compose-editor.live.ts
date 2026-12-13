@@ -7,6 +7,8 @@ import {
   openTreeItem,
   test,
 } from "../smoke";
+import { openConnection } from "../fixtures";
+import { connectionId } from "../k8s/proxy";
 import { snap, snapOverlay } from "../snap";
 import type { Page } from "@playwright/test";
 
@@ -15,7 +17,7 @@ const project = "live-edit";
 const root = "/srv/stacks";
 const dir = `${root}/${project}`;
 const file = `${dir}/compose.yaml`;
-const roots = { compose_roots: `${root}\n/srv/linkroot` };
+const roots = `${root}\n/srv/linkroot`;
 const secret = "SECRET-HASH";
 
 const service = (name: string) =>
@@ -58,6 +60,49 @@ function plant(name: string, wd: string, files: string): void {
   onHost(
     `docker run -d --name ${name} --label com.docker.compose.project=${name} --label com.docker.compose.project.working_dir=${wd} --label com.docker.compose.project.config_files=${files} --label com.docker.compose.service=s alpine:3.20 sleep 2147483647 >/dev/null`,
   );
+}
+
+// pinRoots sets the Compose project roots on the connection's edit form,
+// pins them through the agent and reconnects. The agent must be online, so
+// roots are set once the connection exists.
+async function pinRoots(page: Page, name: string, shot?: string) {
+  const view = main(page);
+  await view.getByRole("button", { name: "Disconnect" }).click();
+  await view
+    .getByRole("button", { name: "Edit connection", exact: true })
+    .click();
+  const form = page.getByRole("dialog", { name: "Edit connection" });
+  await form
+    .getByRole("textbox", { name: "Compose project roots" })
+    .fill(roots);
+  await form.getByRole("button", { name: "Save changes" }).click();
+  await expect(form).toContainText("Pin roots to record what", {
+    timeout: 15_000,
+  });
+  await form.getByRole("button", { name: "Pin roots" }).click();
+  const review = page.getByRole("dialog", { name: "Review root pins" });
+  await expect(review).toContainText("/srv/linkroot", { timeout: 60_000 });
+  if (shot) await snapOverlay(page, shot);
+  await review.getByRole("button", { name: "Use these pins" }).click();
+  await expect(form.getByRole("textbox", { name: "Root pins" })).toHaveValue(
+    new RegExp(`^${root} \\d+:\\d+ /`),
+  );
+  await form.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByText("Connection updated").first()).toBeVisible();
+  await openConnection(page, name);
+  await expect(view.getByRole("button", { name: "Disconnect" })).toBeVisible({
+    timeout: 30_000,
+  });
+}
+
+async function send(page: Page, url: string, data: unknown) {
+  const me = (await (await page.request.get("/api/auth/me")).json()) as {
+    csrfToken?: string;
+  };
+  return page.request.post(url, {
+    headers: { "X-CSRF-Token": me.csrfToken ?? "" },
+    data,
+  });
 }
 
 async function openProject(page: Page): Promise<void> {
@@ -113,12 +158,15 @@ test("docker compose editor: an invalid edit is refused, a valid one is reviewed
   issues,
 }) => {
   test.setTimeout(180_000);
-  // The refused edit is a 400 from the check, which the browser logs.
+  // The refused edit is a 400 from the check, and the unpinned save a 400 from
+  // the form, which the browser logs.
   issues.allow(/status of 400 \(Bad Request\)/);
   down();
   startProject();
+  onHost("mkdir -p /srv/linkroot");
   await page.setViewportSize({ width: 1440, height: 900 });
-  await connectLive("docker", roots);
+  const conn = await connectLive("docker");
+  await pinRoots(page, conn.name, "pin-roots-review");
   await openEditor(page);
   const view = main(page);
   const editor = view.getByRole("textbox", { name: "Code editor" });
@@ -193,6 +241,10 @@ test("docker compose editor: off until an administrator sets the project roots",
   });
   await expect(view).toContainText("An administrator can turn it on");
   await expect(view).not.toContainText("image: alpine:3.20");
+  // The editor says it inline; no app-wide error toast repeats it, and no
+  // owner-only poll adds one.
+  await page.waitForTimeout(3_000);
+  await expect(page.locator('.shell-toast[role="alert"]')).toHaveCount(0);
   await snap(page, "roots-not-set");
 });
 
@@ -205,6 +257,11 @@ test("docker compose editor: projects outside the roots, links out of a root, a 
   issues.allow(/status of [45]\d\d/);
   down();
   startProject();
+  onHost("mkdir -p /srv/linkroot");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const conn = await connectLive("docker");
+  await pinRoots(page, conn.name);
+  // Once pinned, the second root is swapped for a link to /etc.
   const s = `root:${secret}:1::::::`;
   onHost(
     [
@@ -217,7 +274,7 @@ test("docker compose editor: projects outside the roots, links out of a root, a 
       `ln -sfn /etc ${root}/zzlink`,
       `mkdir -p ${root}/zzother && cp /etc/zz-secret ${root}/zzother/compose.yml && ln -sfn ${root}/zzother ${root}/zzsib`,
       `mkdir -p ${root}/zzfl && ln -sfn /etc/zz-secret.yml ${root}/zzfl/compose.yml`,
-      "ln -sfn /etc /srv/linkroot",
+      "rmdir /srv/linkroot && ln -sfn /etc /srv/linkroot",
       `mkdir -p ${root}/zzrace/real && printf 'services: {}\\n' > ${root}/zzrace/real/compose.yml`,
     ].join(" && "),
   );
@@ -232,8 +289,6 @@ test("docker compose editor: projects outside the roots, links out of a root, a 
   plant("zzrootlink", "/srv/linkroot", "/srv/linkroot/zz-secret.yml");
   plant("zzrace", `${root}/zzrace`, `${root}/zzrace/sub/compose.yml`);
 
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await connectLive("docker", roots);
   const fileURL = await openEditor(page);
   expect(fileURL).not.toBe("");
   const refusals: string[] = [];
@@ -244,6 +299,18 @@ test("docker compose editor: projects outside the roots, links out of a root, a 
     refusals.push(`${name}: ${status} ${body}`);
   }
   console.log(refusals.join("\n"));
+
+  // Pinning again now that the root is a link is refused, so the link's
+  // target cannot become the pin.
+  const repin = await send(page, "/api/plugins/docker/config/probe", {
+    field: "compose_root_pins",
+    transport: "agent",
+    connectionId: await connectionId(page, conn.name),
+    config: { compose_roots: roots },
+  });
+  const repinBody = await repin.text();
+  expect(repin.status(), repinBody).toBe(400);
+  expect(repinBody).toContain("is a link to another folder");
 
   // Swap the project's subfolder between a real folder and a link out of the
   // root while reading through it.

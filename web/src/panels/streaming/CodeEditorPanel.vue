@@ -135,10 +135,13 @@ async function load(): Promise<void> {
   }
   error.value = null;
   try {
-    const doc = await fetchDoc(props.connectionId, props.source, {
-      resource: props.resource,
-      record: props.record,
-    });
+    // A load failure is shown in the panel with a retry, not as a toast.
+    const doc = await fetchDoc(
+      props.connectionId,
+      props.source,
+      { resource: props.resource, record: props.record },
+      { handled: true },
+    );
     if (request !== loadRequest) return;
     text.value = typeof doc === "string" ? doc : JSON.stringify(doc, null, 2);
     originalText.value = text.value;

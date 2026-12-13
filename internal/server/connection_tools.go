@@ -68,7 +68,7 @@ func (s *Server) handleTestConnection(w http.ResponseWriter, r *http.Request) {
 			Risk: string(plugin.RiskSafe), Result: result, Params: params, Err: err,
 		})
 	}
-	if err := s.authorizeProbe(r, user, req.Protocol, req.ConnectionID); err != nil {
+	if err := s.authorizeProbe(r, user, req.Protocol, req.ConnectionID, ""); err != nil {
 		record(models.AuditDenied, err)
 		writeError(w, s.deps.Logger, err)
 		return
