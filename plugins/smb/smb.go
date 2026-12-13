@@ -46,6 +46,7 @@ func (p *Plugin) Manifest() plugin.Manifest {
 			filesystem.WithChmod(protocolName),
 			filesystem.WithArchive(protocolName),
 			filesystem.WithDetails(protocolName),
+			filesystem.WithExclusiveCreate(),
 		)},
 	}
 }

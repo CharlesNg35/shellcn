@@ -189,6 +189,7 @@ func filesTab(prefix string) plugin.Panel {
 				FieldName: "files",
 				Multiple:  true,
 				MaxBytes:  plugin.MaxUploadBytes,
+				KeepBoth:  plugin.KeepBothExclusive,
 			},
 			Writable: true,
 		},

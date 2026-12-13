@@ -135,7 +135,9 @@ func AdminRoutes(protocol string) []plugin.Route {
 		{ID: routeID(protocol, "bucket.versioning"), Method: plugin.MethodGet, Path: "/buckets/{bucket}/versioning", Permission: protocol + ".buckets.read", Risk: plugin.RiskSafe, AuditEvent: routeID(protocol, "bucket.versioning"), Handle: getVersioning},
 		{ID: routeID(protocol, "bucket.versioning.set"), Method: plugin.MethodPut, Path: "/buckets/{bucket}/versioning", Permission: protocol + ".buckets.write", Risk: plugin.RiskWrite, AuditEvent: routeID(protocol, "bucket.versioning.set"), Input: versioningSchema(), Handle: setVersioning},
 		{ID: routeID(protocol, "bucket.versions"), Method: plugin.MethodGet, Path: "/buckets/{bucket}/versions", Permission: protocol + ".buckets.read", Risk: plugin.RiskSafe, AuditEvent: routeID(protocol, "bucket.versions"), Handle: listVersions},
-		{ID: routeID(protocol, "object.presign"), Method: plugin.MethodGet, Path: "/presign/{path}", Permission: protocol + ".files.read", Risk: plugin.RiskSafe, AuditEvent: routeID(protocol, "object.presign"), Handle: presignObject},
+		// Privileged: a link keeps working for up to 7 days after the user's
+		// access is revoked, and its downloads are not audited.
+		{ID: routeID(protocol, "object.presign"), Method: plugin.MethodGet, Path: "/presign/{path}", Permission: protocol + ".files.read", Risk: plugin.RiskPrivileged, AuditEvent: routeID(protocol, "object.presign"), Handle: presignObject},
 	}
 }
 

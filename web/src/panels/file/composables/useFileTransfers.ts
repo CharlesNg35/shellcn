@@ -67,6 +67,7 @@ export function useFileTransfers(options: FileTransfersOptions) {
       pathParam: routes.pathParam.value,
       fieldName: uploadFieldName.value,
       maxBytes: maxUploadBytes.value,
+      keepBoth: uploadConfig.value?.keepBoth,
       mkdirRouteId: routes.canMkdir.value ? routes.mkdir.value : undefined,
     };
   }

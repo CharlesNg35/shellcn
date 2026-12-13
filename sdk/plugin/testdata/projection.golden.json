@@ -797,6 +797,13 @@
             "fieldName": {
               "type": "string"
             },
+            "keepBoth": {
+              "type": "string",
+              "enum": [
+                "exclusive",
+                "checked"
+              ]
+            },
             "maxBytes": {
               "type": "number"
             },

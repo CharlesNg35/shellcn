@@ -224,7 +224,12 @@ export interface FileUploadConfig {
   fieldName?: string;
   multiple?: boolean;
   maxBytes?: number;
+  // The route accepts keep_both=1 and answers {names}: "exclusive" reserves
+  // the copy's name with an exclusive create, "checked" only re-checks it.
+  keepBoth?: KeepBothMode;
 }
+
+export type KeepBothMode = "exclusive" | "checked";
 
 export const FileOperation = {
   Move: "move",

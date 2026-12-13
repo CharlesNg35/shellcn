@@ -10,7 +10,6 @@ import {
 import { registerConnectionCleanup } from "@/stores/connectionCleanup";
 import { registerSessionCleanup } from "@/stores/session";
 import { describeFileError } from "../composables/useFileFeedback";
-import { copyName } from "../fileName";
 import { formatBytes } from "../fileTypes";
 import {
   BUFFERED_DOWNLOAD_LIMIT,
@@ -30,9 +29,6 @@ import {
 // rest wait in line.
 export const MAX_CONCURRENT_TRANSFERS = 3;
 
-// How far "keep both" counts before it reports the conflict after all.
-const MAX_COPY_INDEX = 99;
-
 // A transfer's name with its last segment swapped, so a file inside an
 // uploaded folder keeps its folder.
 function renamed(display: string, name: string): string {
@@ -44,9 +40,9 @@ interface Job {
   run: (signal: AbortSignal, t: Transfer) => Promise<void>;
   controller?: AbortController;
   overwrite: boolean;
-  // Above zero, the upload keeps the existing file and lands as the first
-  // free "name (n).ext" from this n on.
-  copyIndex: number;
+  // The server keeps the existing file and writes this one under the first
+  // free "name (n).ext", reporting the name it used.
+  keepBoth: boolean;
   // Called when an upload lands, so a browser showing its folder refreshes.
   changed: string[];
 }
@@ -183,7 +179,8 @@ export const useTransferStore = defineStore("fileTransfers", () => {
         e instanceof ApiError &&
         e.status === 409 &&
         t.kind === "upload" &&
-        !job.overwrite
+        !job.overwrite &&
+        !job.keepBoth
       ) {
         finish(t, TransferState.Conflict, describeFileError(e));
       } else {
@@ -215,7 +212,7 @@ export const useTransferStore = defineStore("fileTransfers", () => {
   ): Job {
     const job: Job = {
       overwrite: false,
-      copyIndex: 0,
+      keepBoth: false,
       changed,
       run: async (signal, t) => {
         await ensureDir(dir);
@@ -224,40 +221,27 @@ export const useTransferStore = defineStore("fileTransfers", () => {
           [target.pathParam]: dir,
         };
         if (job.overwrite) params.overwrite = "1";
-        const send = (f: File) =>
-          uploadFiles(
-            target.connectionId,
-            target.routeId,
-            target.ctx,
-            [f],
-            params,
-            target.fieldName,
-            {
-              signal,
-              onProgress: (p) => {
-                t.loaded = p.loaded;
-                if (p.processing && t.state === TransferState.Running)
-                  t.state = TransferState.Processing;
-              },
+        else if (job.keepBoth) params.keep_both = "1";
+        const result = await uploadFiles(
+          target.connectionId,
+          target.routeId,
+          target.ctx,
+          [file],
+          params,
+          target.fieldName,
+          {
+            signal,
+            onProgress: (p) => {
+              t.loaded = p.loaded;
+              if (p.processing && t.state === TransferState.Running)
+                t.state = TransferState.Processing;
             },
-          );
-        if (!job.copyIndex) return void (await send(file));
-        for (; ; job.copyIndex++) {
-          const name = copyName(file.name, job.copyIndex);
-          try {
-            await send(
-              new File([file], name, {
-                type: file.type,
-                lastModified: file.lastModified,
-              }),
-            );
-            t.name = renamed(t.name, name);
-            return;
-          } catch (e) {
-            const taken = e instanceof ApiError && e.status === 409;
-            if (!taken || job.copyIndex >= MAX_COPY_INDEX) throw e;
-          }
-        }
+          },
+        );
+        const used = (result as { names?: unknown }).names;
+        const name = Array.isArray(used) ? used[0] : undefined;
+        if (typeof name === "string" && name !== file.name)
+          t.name = renamed(t.name, name);
       },
     };
     return job;
@@ -291,6 +275,7 @@ export const useTransferStore = defineStore("fileTransfers", () => {
         state: tooLarge ? TransferState.Failed : TransferState.Queued,
         error: tooLarge,
         fatal: Boolean(tooLarge),
+        keepBoth: target.keepBoth,
       },
       uploadJob(target, file, dir, ensureDir, changed),
     );
@@ -405,7 +390,7 @@ export const useTransferStore = defineStore("fileTransfers", () => {
           handedOff: true,
           finishedAt: Date.now(),
         },
-        { overwrite: false, copyIndex: 0, changed: [], run: async () => {} },
+        { overwrite: false, keepBoth: false, changed: [], run: async () => {} },
       );
       return;
     }
@@ -421,7 +406,7 @@ export const useTransferStore = defineStore("fileTransfers", () => {
       },
       {
         overwrite: false,
-        copyIndex: 0,
+        keepBoth: false,
         changed: [],
         run: (signal, t) =>
           downloadWithProgress(url, name, signal, (loaded, total) => {
@@ -473,8 +458,8 @@ export const useTransferStore = defineStore("fileTransfers", () => {
   function keepBoth(id: string): void {
     const t = find(id);
     const job = jobs.get(id);
-    if (!t || !job || t.state !== TransferState.Conflict) return;
-    job.copyIndex = Math.max(job.copyIndex, 2);
+    if (!t?.keepBoth || !job || t.state !== TransferState.Conflict) return;
+    job.keepBoth = true;
     retry(id);
   }
 

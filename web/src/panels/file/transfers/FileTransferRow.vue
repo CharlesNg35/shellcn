@@ -136,7 +136,7 @@ const canRetry = computed(
       @click="emit('replace')"
     />
     <Button
-      v-if="t.state === TransferState.Conflict"
+      v-if="t.state === TransferState.Conflict && t.keepBoth"
       type="button"
       size="small"
       text

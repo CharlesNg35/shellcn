@@ -17,17 +17,3 @@ export function stemRange(name: string, isDir: boolean): [number, number] {
   const dot = name.lastIndexOf(".");
   return isDir || dot <= 0 ? [0, name.length] : [0, dot];
 }
-
-const DOUBLE_EXTENSIONS = [".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst"];
-
-// The name a kept copy gets: "report (2).pdf", "archive (2).tar.gz",
-// ".env (2)". The suffix goes before the extension so the type survives.
-export function copyName(name: string, n: number): string {
-  const lower = name.toLowerCase();
-  const double = DOUBLE_EXTENSIONS.find(
-    (ext) => lower.endsWith(ext) && lower.length > ext.length,
-  );
-  const dot = double ? name.length - double.length : name.lastIndexOf(".");
-  if (dot <= 0) return `${name} (${n})`;
-  return `${name.slice(0, dot)} (${n})${name.slice(dot)}`;
-}

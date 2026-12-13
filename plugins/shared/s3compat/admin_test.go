@@ -133,8 +133,8 @@ func TestAdminRoutesMetadata(t *testing.T) {
 	if r := byID["minio.bucket.versioning.set"]; r.Risk != plugin.RiskWrite || r.Input == nil {
 		t.Errorf("versioning.set must be write with an input schema: %+v", r)
 	}
-	if r := byID["minio.object.presign"]; r.Risk != plugin.RiskSafe {
-		t.Errorf("presign must be safe: %+v", r)
+	if r := byID["minio.object.presign"]; r.Risk != plugin.RiskPrivileged || r.Method != plugin.MethodGet {
+		t.Errorf("a share link outlives revoked access, so presign must be a privileged GET: %+v", r)
 	}
 	for _, r := range routes {
 		if r.Permission == "" || r.AuditEvent == "" {
