@@ -901,10 +901,12 @@ type Action struct {
 	RouteID string            `json:"routeId"`
 	Params  map[string]string `json:"params,omitempty"`
 	Body    map[string]any    `json:"body,omitempty"`
-	// Risk raises the risk the browser confirms this action with above its
-	// route's, e.g. a destructive "Drop replica" over a write "exec" route. It
-	// never lowers it, and the gateway still authorizes and audits by the
-	// route's risk.
+	// Risk is a presentation hint only: it raises the risk the browser shows
+	// and confirms this action with above its route's, e.g. a destructive
+	// "Drop replica" over a write "exec" route, and never lowers it. It is not
+	// a protection: authorization, audit and which routes the AI tools may
+	// call (and whether they ask first) all follow the route's Risk. To guard
+	// an operation, give it a route with the right Risk or CriticalWhen.
 	Risk        RiskLevel `json:"risk,omitempty"`
 	Confirm     bool      `json:"confirm,omitempty"`
 	ConfirmText string    `json:"confirmText,omitempty"`

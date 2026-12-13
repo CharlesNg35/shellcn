@@ -1,6 +1,7 @@
 package plugin
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"net/http"
@@ -47,11 +48,19 @@ func HTTPStatusFor(err error) (int, bool) {
 
 // ErrorForHTTPStatus wraps message (the status text when blank) in the typed
 // error an upstream's HTTP status means, so the browser gets the matching
-// status back. overrides add or replace statuses for one upstream. A status
-// below 400 is no error; an unmapped one is ErrUnavailable naming the status.
+// status back. overrides add or replace statuses for one upstream. A 2xx and
+// 304 Not Modified are no error. Another 3xx is an unexpected redirect (often
+// to a login page), and an unmapped status is ErrUnavailable naming it; a
+// client that follows redirects never passes a 3xx here.
 func ErrorForHTTPStatus(status int, message string, overrides map[int]error) error {
-	if status < http.StatusBadRequest {
+	if (status >= 200 && status < 300) || status == http.StatusNotModified {
 		return nil
+	}
+	if status >= 300 && status < 400 {
+		if sentinel := errorForStatus(status, overrides); sentinel != nil {
+			return fmt.Errorf("%w: %s", sentinel, cmp.Or(message, http.StatusText(status)))
+		}
+		return fmt.Errorf("%w: upstream answered with an unexpected redirect (%d)", ErrUnavailable, status)
 	}
 	if message == "" {
 		message = http.StatusText(status)

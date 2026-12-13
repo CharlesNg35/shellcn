@@ -28,6 +28,10 @@ func TestErrorForHTTPStatus(t *testing.T) {
 	}{
 		{http.StatusOK, "", nil, nil, ""},
 		{http.StatusNotModified, "", nil, nil, ""},
+		{http.StatusFound, "", nil, ErrUnavailable, "unavailable: upstream answered with an unexpected redirect (302)"},
+		{http.StatusPermanentRedirect, "", nil, ErrUnavailable, "unavailable: upstream answered with an unexpected redirect (308)"},
+		{http.StatusSwitchingProtocols, "", nil, ErrUnavailable, "unavailable: upstream returned 101: Switching Protocols"},
+		{http.StatusFound, "login", map[int]error{http.StatusFound: ErrForbidden}, ErrForbidden, "forbidden: login"},
 		{http.StatusNotFound, "no such index", nil, ErrNotFound, "not found: no such index"},
 		{http.StatusConflict, "", nil, ErrConflict, "conflict: Conflict"},
 		{http.StatusUnprocessableEntity, "bad field", nil, ErrInvalidInput, "invalid input: bad field"},
