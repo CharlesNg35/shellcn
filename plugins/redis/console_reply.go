@@ -84,7 +84,7 @@ func writeReply(b *strings.Builder, value any, indent string, status bool) {
 		}
 		writeMap(b, m, indent)
 	default:
-		b.WriteString(fmt.Sprint(v))
+		fmt.Fprint(b, v)
 	}
 }
 

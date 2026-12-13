@@ -316,6 +316,7 @@ watch(
       @reconnect="runner.reconnect"
     />
     <QueryToolbar
+      v-model:manual-commit="manualCommit"
       :controls="controls"
       :values="context.values"
       :options="context.options.value"
@@ -332,7 +333,6 @@ watch(
       :can-explain="canExplain"
       :can-format="formattable"
       :in-transaction="inTransaction"
-      v-model:manual-commit="manualCommit"
       :read-only="streamInfo?.readOnly === true"
       :transactions="streamInfo?.transactions === true"
       @select="selectContext"

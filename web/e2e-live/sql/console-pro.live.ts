@@ -1,0 +1,160 @@
+import type { Page } from "@playwright/test";
+import { docker, targetContainer } from "../docker";
+import { live } from "../env";
+import { snap } from "../snap";
+import { openSqlTab, sqlRunButton } from "../lifecycle-helpers";
+import {
+  createConnection,
+  expect,
+  openConnection,
+  test,
+  uniqueName,
+} from "../fixtures";
+import { expandTree } from "../smoke";
+
+test.describe.configure({ mode: "serial" });
+
+const pg = live.targets.postgres;
+const name = uniqueName("live-console-pro");
+const TABLE = "console_pro_tx";
+
+function psql(sql: string): string {
+  return docker(
+    "exec",
+    targetContainer("postgres"),
+    "psql",
+    "-U",
+    pg.user,
+    "-d",
+    pg.database,
+    "-tAc",
+    sql,
+  ).trim();
+}
+
+function main(page: Page) {
+  return page.getByRole("main");
+}
+
+function editor(page: Page) {
+  return main(page).getByRole("textbox", { name: "SQL editor" });
+}
+
+async function write(page: Page, text: string): Promise<void> {
+  await editor(page).click();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.insertText(text);
+  await page.keyboard.press("Escape");
+}
+
+async function run(page: Page, text: string, confirm = false): Promise<void> {
+  await write(page, text);
+  await sqlRunButton(page).click();
+  if (confirm) {
+    const dialog = page.getByRole("dialog", { name: "Confirm execution" });
+    await dialog.getByRole("button", { name: "Run query" }).click();
+    await expect(dialog).toBeHidden();
+  }
+}
+
+async function open(page: Page): Promise<void> {
+  await openConnection(page, name);
+  await expandTree(page, ["Databases"]);
+  await openSqlTab(page, "shop");
+}
+
+test.beforeAll(async ({ browser }) => {
+  psql(`DROP TABLE IF EXISTS ${TABLE}; CREATE TABLE ${TABLE} (id int)`);
+  const page = await browser.newPage();
+  await createConnection(page, "PostgreSQL", name, {
+    host: pg.host,
+    port: pg.port,
+    database: pg.database,
+    username: pg.user,
+    password: pg.password,
+    read_only: { toggle: false },
+  });
+  await page.close();
+});
+
+test.afterAll(() => {
+  psql(`DROP TABLE IF EXISTS ${TABLE}`);
+});
+
+test("completes columns with their types and shows a function's signature", async ({
+  page,
+}) => {
+  await open(page);
+  await write(page, "SELECT  FROM customers");
+  await editor(page).press("Home");
+  for (let i = 0; i < 7; i++) await page.keyboard.press("ArrowRight");
+  await page.keyboard.type("ema");
+  const popup = page.locator(".cm-tooltip-autocomplete");
+  await expect(popup).toBeVisible();
+  await expect(popup.getByText("email", { exact: true })).toBeVisible();
+  await expect(popup).toContainText(/text|character varying/);
+  await snap(page, "completion-typed-columns");
+  await page.keyboard.press("Escape");
+
+  await write(page, "");
+  await page.keyboard.type("SELECT left(");
+  const signature = page.locator(".cm-shellcn-signature");
+  await expect(signature).toBeVisible();
+  await expect(signature).toContainText("left(");
+  await expect(page.locator(".cm-shellcn-signature-active")).toHaveCount(1);
+  await snap(page, "signature-help");
+});
+
+test("marks a server error at its position with the message on hover", async ({
+  page,
+}) => {
+  await open(page);
+  await run(page, "SELECT 1;\nSELECT nope_column FROM customers;");
+  const mark = main(page).locator(".cm-lintRange-error").first();
+  await expect(mark).toBeVisible();
+  await mark.hover();
+  await expect(page.locator(".cm-tooltip-lint")).toContainText("nope_column");
+  await snap(page, "server-error-diagnostic");
+});
+
+test("manual commit keeps changes until commit or rollback", async ({
+  page,
+}) => {
+  await open(page);
+  const mode = main(page).getByRole("combobox", { name: "Transaction mode" });
+  await mode.click();
+  await page.getByRole("option", { name: "Manual commit" }).click();
+
+  await run(page, `INSERT INTO ${TABLE} VALUES (1)`, true);
+  const controls = main(page).locator(
+    '[data-test="query-transaction-controls"]',
+  );
+  await expect(controls).toBeVisible();
+  expect(psql(`SELECT count(*) FROM ${TABLE}`)).toBe("0");
+  await snap(page, "manual-commit-open-transaction");
+  await controls.getByRole("button", { name: "Roll back" }).click();
+  await expect(controls).toBeHidden();
+  expect(psql(`SELECT count(*) FROM ${TABLE}`)).toBe("0");
+
+  await run(page, `INSERT INTO ${TABLE} VALUES (2)`, true);
+  await expect(controls).toBeVisible();
+  await controls.getByRole("button", { name: "Commit" }).click();
+  await expect(controls).toBeHidden();
+  expect(psql(`SELECT count(*) FROM ${TABLE}`)).toBe("1");
+});
+
+test("shows a result as JSON with folding", async ({ page }) => {
+  await open(page);
+  await run(
+    page,
+    "SELECT 1 AS id, json_build_object('a', 1, 'b', json_build_array(1, 2)) AS doc",
+  );
+  const views = main(page).locator('[data-test="query-result-view"]');
+  await views.getByText("JSON", { exact: true }).click();
+  const json = main(page).locator('[data-test="query-result-json"]');
+  await expect(json).toContainText('"doc"');
+  await expect(json.locator(".cm-foldGutter")).toBeVisible();
+  await snap(page, "result-json-view");
+  await views.getByText("Grid", { exact: true }).click();
+  await expect(json).toBeHidden();
+});

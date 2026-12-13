@@ -391,7 +391,7 @@ func columns(items []string, per int) string {
 		if i > 0 && i%per == 0 {
 			b.WriteString("\n")
 		}
-		b.WriteString(fmt.Sprintf("%-*s", width+2, s))
+		fmt.Fprintf(&b, "%-*s", width+2, s)
 	}
 	return strings.TrimRight(b.String(), " ")
 }

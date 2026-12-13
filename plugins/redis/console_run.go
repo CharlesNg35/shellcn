@@ -114,12 +114,12 @@ func serveConsole(rc *plugin.RequestContext, client plugin.ClientStream, s *Sess
 	return runConsole(client, fmt.Sprintf(consoleBanner, db), redisPrompt(db), consoleHandler{
 		complete: table.completeLine,
 		run: func(line string, ask asker) string {
-			return consoleLine(rc, client.Context(), s, conn, table, line, ask)
+			return consoleLine(client.Context(), rc, s, conn, table, line, ask)
 		},
 	})
 }
 
-func consoleLine(rc *plugin.RequestContext, ctx context.Context, s *Session, conn *redisclient.Client, table *commandTable, line string, ask asker) string {
+func consoleLine(ctx context.Context, rc *plugin.RequestContext, s *Session, conn *redisclient.Client, table *commandTable, line string, ask asker) string {
 	args, _ := parseCommand(line)
 	if len(args) > 0 {
 		switch strings.ToUpper(args[0]) {
