@@ -286,8 +286,11 @@ Design points the code must honor:
   it matches (delete-all or delete-by-filter, not delete-by-ids; a real run, not
   a dry run), so one route serves both without a split. Only destructive routes
   may declare it, never together with `Critical`, and only over declared input
-  fields. The renderer re-evaluates it as the user fills the form and the AI
-  tools evaluate it over the tool call's arguments. A
+  fields. It is judged on the values the handler reads (`Schema.RequestValues`:
+  declared defaults, an absent toggle as `false`, then the request), so
+  omitting a field cannot skip the gate. The renderer re-evaluates it as the
+  user fills the form; the AI tools send the same defaulted body and ask even
+  under auto-approve when it matches. `${input.*}` may not name a secret field. A
   privileged bulk action that gets the typed confirmation (`plugin.NeedsTypedConfirm`,
   shared with the renderer through `sdk/plugin/testdata/typed_confirm_cases.json`)
   must declare both `Target` and `ConfirmPhrase`.
@@ -345,15 +348,20 @@ in-process vs out — so the core and frontend cannot tell them apart.
   the connection service and the probe endpoint detect them as for a built-in
   plugin; a field probe declared without a prober is refused at registration in
   both cases. A probe reaches its target through a short-lived `Host` service
-  backed by the core transport, like a session. Session capabilities (the HTTP
+  backed by the core transport, like a session. Checks and probes are bounded
+  at 30 s. Every brokered conn (a dialled target, a stream, a channel) is
+  served for exactly one pipe: its server stops when the pipe ends, when the
+  Host service it was dialled through stops, or after 30 s if never opened. Session capabilities (the HTTP
   proxy) and channel capabilities (resize, desktop init) are re-exposed the same
   way.
 - **Typed errors cross the boundary, mapped in one place**
   (`sdk/grpcplugin/errors.go`). Each class (`canceled`, `deadline_exceeded`,
   `invalid_input`, `not_found`, `unauthorized`, `forbidden`, `already_exists`,
-  `conflict`, `unavailable`, `not_supported`, `too_large`) has one gRPC code and
-  rides in a `pluginv1.ErrorDetail` with the per-field errors of a
-  `ValidationError` and the challenge of an `UntrustedError`. The receiving side
+  `conflict`, `unavailable`, `agent_unavailable`, `not_supported`, `too_large`)
+  has a gRPC code and travels as its kind in a `pluginv1.ErrorDetail`, with the
+  per-field errors of a `ValidationError` and the challenge of an
+  `UntrustedError`. A refining class (`agent_unavailable` refines
+  `unavailable`) shares its parent's code; the kind carries the refinement. The receiving side
   rebuilds the same typed error with the sender's message unchanged, so the HTTP
   status, the safe message, form field errors and trust-on-first-use behave
   exactly as for a built-in plugin; only an unclassified fault is a hidden 500.
@@ -1137,13 +1145,20 @@ ID/name/kind, never material.
 
 Secrets a **target** returns (a token in a config listing, a password column) are
 masked by the core, not the plugin: `Route.Redact` lists dotted response paths
-whose last segment may be a case-insensitive glob over key names
-(`config.*password*`), and `Route.RedactWhen` masks one field of the objects
-whose own values match a `Condition` (a name/value table: mask `value` where
-`name` contains `password` or `sensitive` is true). Masking applies to HTTP and AI
-tool results, a write echoing the mask is refused, a redacting route may only feed
-read-only panels and never a stream, and `ObjectDetailField.Reveal` names an
-audited, privileged route that returns one value on request.
+whose last segment may be a case-insensitive glob over key names, `*` spanning
+`/` and `.` (`config.*password*` masks `app/db/password`), and `Route.RedactWhen`
+masks one field of the objects whose own values match a `Condition`, comparing
+strings regardless of case (a name/value table: mask `value` where `name`
+contains `password`, which also catches `DB_PASSWORD`, or `sensitive` is true).
+Masking applies to HTTP and AI tool results, a write echoing the mask is
+refused, a redacting route may only feed read-only panels and never a stream, a
+detail field marked `Redacted` needs an unconditional `Redact` path, and
+`ObjectDetailField.Reveal` names an audited, privileged route that returns one
+value on request.
+
+A trust challenge (`UntrustedError`) may only write to a config field the
+plugin marks `Pin: true` (top-level, non-secret text), and the accepted value
+passes that field's validators before it is stored.
 
 ### 9.4 Egress / SSRF
 

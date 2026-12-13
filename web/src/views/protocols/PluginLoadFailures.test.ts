@@ -10,7 +10,7 @@ describe("PluginLoadFailures", () => {
           {
             file: "shellcn-plugin-acme",
             error:
-              'plugin "acme" (shellcn-plugin-acme) was built with ShellCN SDK v0.1.26 (plugin protocol 1); this gateway requires plugin protocol 2',
+              'plugin "acme" (shellcn-plugin-acme) was built with ShellCN SDK v0.1.26, which speaks plugin protocol 1; this gateway requires plugin protocol 2',
           },
         ],
       },

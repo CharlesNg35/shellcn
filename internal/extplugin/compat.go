@@ -22,11 +22,12 @@ const sdkModule = "github.com/charlesng35/shellcn/sdk"
 var legacyProtocols = []int{1}
 
 // IncompatibleError refuses a plugin binary built for another plugin protocol.
+// SDK describes the SDK the binary was built with, as sdkOf reads it.
 type IncompatibleError struct {
-	Plugin     string
-	Binary     string
-	SDKVersion string
-	Protocol   int
+	Plugin   string
+	Binary   string
+	SDK      string
+	Protocol int
 }
 
 func (e *IncompatibleError) Error() string {
@@ -34,15 +35,15 @@ func (e *IncompatibleError) Error() string {
 	if e.Plugin != "" {
 		name = fmt.Sprintf("%q (%s)", e.Plugin, e.Binary)
 	}
-	sdk := "an unknown ShellCN SDK"
-	if e.SDKVersion != "" {
-		sdk = "ShellCN SDK " + e.SDKVersion
+	sdk := e.SDK
+	if sdk == "" {
+		sdk = "an unknown ShellCN SDK"
 	}
 	advice := "Rebuild it against the current SDK or install a release made for this gateway."
 	if e.Protocol > grpcplugin.ProtocolVersion {
 		advice = "Upgrade the gateway, or install a plugin release made for this gateway."
 	}
-	return fmt.Sprintf("plugin %s was built with %s (plugin protocol %d); this gateway requires plugin protocol %d (SDK %s or later). %s",
+	return fmt.Sprintf("plugin %s was built with %s, which speaks plugin protocol %d; this gateway requires plugin protocol %d (SDK %s or later). %s",
 		name, sdk, e.Protocol, grpcplugin.ProtocolVersion, grpcplugin.ProtocolSDKVersion, advice)
 }
 
@@ -62,7 +63,7 @@ func handshakePlugins() map[int]goplugin.PluginSet {
 // the error refusing it. The manifest RPC is unchanged across versions, so the
 // name is read from it on a best-effort basis.
 func refuseLegacy(path string, protocol int, dispensed *grpcplugin.Client) error {
-	err := &IncompatibleError{Binary: filepath.Base(path), SDKVersion: sdkVersionOf(path), Protocol: protocol}
+	err := &IncompatibleError{Binary: filepath.Base(path), SDK: sdkOf(path), Protocol: protocol}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if info, ierr := fetchInfo(ctx, &clientRef{client: dispensed.Plugin}); ierr == nil {
@@ -81,12 +82,12 @@ func incompatibleSpawn(path string, err error) error {
 		return err
 	}
 	protocol, _ := strconv.Atoi(m[1])
-	return &IncompatibleError{Binary: filepath.Base(path), SDKVersion: sdkVersionOf(path), Protocol: protocol}
+	return &IncompatibleError{Binary: filepath.Base(path), SDK: sdkOf(path), Protocol: protocol}
 }
 
-// sdkVersionOf reads the SDK version a plugin binary was built with from its
-// Go build info, without running it.
-func sdkVersionOf(path string) string {
+// sdkOf describes the SDK a plugin binary was built with, from its Go build
+// info, without running it.
+func sdkOf(path string) string {
 	info, err := buildinfo.ReadFile(path)
 	if err != nil {
 		return ""
@@ -97,11 +98,11 @@ func sdkVersionOf(path string) string {
 		}
 		switch {
 		case dep.Replace == nil:
-			return dep.Version
-		case dep.Replace.Version != "":
-			return dep.Replace.Version
+			return "ShellCN SDK " + dep.Version
+		case dep.Replace.Version != "" && dep.Replace.Version != "(devel)":
+			return "ShellCN SDK " + dep.Replace.Version
 		default:
-			return "from a local checkout (" + dep.Replace.Path + ")"
+			return "a locally replaced ShellCN SDK"
 		}
 	}
 	return ""

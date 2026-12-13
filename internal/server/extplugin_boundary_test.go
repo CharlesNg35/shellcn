@@ -327,7 +327,7 @@ func TestExternalPluginOnAnOlderProtocolIsRefusedClearly(t *testing.T) {
 		t.Fatalf("failures = %+v", failures)
 	}
 	msg := failures[0].Error
-	for _, want := range []string{`plugin "boundary"`, "shellcn-plugin-boundary", "speaks plugin protocol 1", "requires plugin protocol 2", "a local ShellCN SDK checkout", grpcplugin.ProtocolSDKVersion} {
+	for _, want := range []string{`plugin "boundary"`, "shellcn-plugin-boundary", "speaks plugin protocol 1", "requires plugin protocol 2", "a locally replaced ShellCN SDK", grpcplugin.ProtocolSDKVersion} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("refusal %q does not mention %q", msg, want)
 		}
