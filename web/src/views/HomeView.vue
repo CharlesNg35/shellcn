@@ -130,7 +130,11 @@ function openPalette(): void {
               >{{ paletteHint }}</kbd
             >
           </Button>
-          <Button v-if="auth.canCreate" @click="dialogs.openCreate()">
+          <!-- The empty state carries its own primary call to action. -->
+          <Button
+            v-if="auth.canCreate && (!conns.loaded || conns.connections.length)"
+            @click="dialogs.openCreate()"
+          >
             <AppIcon :icon="{ type: 'lucide', value: 'plus' }" :size="15" />
             New connection
           </Button>

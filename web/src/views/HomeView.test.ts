@@ -130,6 +130,10 @@ describe("HomeView", () => {
       await empty.find('[data-test="home-empty-create"]').trigger("click");
       expect(dialogs.protocol).toBeNull();
       expect(empty.text()).not.toContain("Manage protocols");
+      // One primary action: the header's button gives way to the empty state's.
+      expect(
+        wrapper.findAll("button").filter((b) => b.text() === "New connection"),
+      ).toHaveLength(1);
     });
 
     it("tells a viewer to ask for access instead", async () => {
