@@ -10,8 +10,9 @@ import {
 } from "vue";
 import { mount } from "@vue/test-utils";
 import {
-  TOASTER_TOP,
+  TOASTER_GAP,
   useToastClearance,
+  useToastHeadroom,
   useToastLift,
   useToastPlacement,
 } from "./useToastClearance";
@@ -130,10 +131,70 @@ describe("toast clearance", () => {
 
     await dock.setProps({ box: rect(900 - 400, 260, 1280) });
     await settle();
-    expect(16 + 400 + stack.value).toBeLessThanOrEqual(900 - TOASTER_TOP);
+    expect(16 + 400 + stack.value).toBeLessThanOrEqual(900 - TOASTER_GAP);
     expect(placement.flipped.value).toBe(false);
     expect(placement.lift.value).toBe(400);
     dock.unmount();
+    scope.stop();
+  });
+
+  it("holds its side while held, and settles once released", async () => {
+    const scope = effectScope();
+    const stack = ref(3 * 64 + 2 * 14);
+    const hold = ref(false);
+    const placement = scope.run(() =>
+      useToastPlacement(372, stack, 16, { hold }),
+    )!;
+    const dock = mount(Region, {
+      props: { box: rect(900 - 400, 260, 1280) },
+      attachTo: document.body,
+    });
+    await settle();
+    expect(placement.flipped.value).toBe(false);
+
+    hold.value = true;
+    await dock.setProps({ box: rect(200, 260, 1280) });
+    await settle();
+    expect(placement.flipped.value).toBe(false);
+
+    hold.value = false;
+    await nextTick();
+    expect(placement.flipped.value).toBe(true);
+    dock.unmount();
+    scope.stop();
+  });
+
+  it("sits a flipped toaster below the header in its column", async () => {
+    const scope = effectScope();
+    const placement = scope.run(() => useToastPlacement(372, 64, 16))!;
+    expect(placement.top.value).toBe(TOASTER_GAP);
+    const Header = defineComponent({
+      props: { box: { type: Object as PropType<DOMRect>, required: true } },
+      setup(props) {
+        useToastHeadroom(useTemplateRef<HTMLElement>("el"));
+        return () =>
+          h("header", {
+            ref: "el",
+            onVnodeMounted: (v) => {
+              (v.el as HTMLElement).getBoundingClientRect = () => props.box;
+            },
+          });
+      },
+    });
+    const box = (bottom: number) =>
+      ({ ...rect(0, 260, 1280), bottom, height: bottom }) as DOMRect;
+    const header = mount(Header, {
+      props: { box: box(62) },
+      attachTo: document.body,
+    });
+    await settle();
+    expect(placement.top.value).toBe(62 + TOASTER_GAP);
+    await header.setProps({ box: box(40) });
+    await settle();
+    expect(placement.top.value).toBe(40 + TOASTER_GAP);
+    header.unmount();
+    await settle();
+    expect(placement.top.value).toBe(TOASTER_GAP);
     scope.stop();
   });
 });
