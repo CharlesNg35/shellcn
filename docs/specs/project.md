@@ -1060,6 +1060,11 @@ password change ends every other session) fails the check, so a stolen cookie
 loses its open shells too; the browser that changed the password keeps a new
 session and opens new streams.
 
+A stream opened by a browser session ends when that session expires, with 4401
+("Your session has expired. Sign in again to reconnect.") and one denied audit
+row: a timer set when the stream registers ends it on time, and every check
+also refuses a stream whose session has expired. Viewers treat 4401 as final.
+
 A stream that fails the check closes with 4403 ("Your access to this connection
 has ended."), which viewers treat as final (no Reconnect; the connection shows
 as disconnected once the server confirms), and leaves exactly one denied audit

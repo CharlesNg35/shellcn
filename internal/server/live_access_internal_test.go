@@ -26,7 +26,7 @@ func TestAStreamEndedTwiceIsClosedAndAuditedOnce(t *testing.T) {
 	rec := &countingAudit{}
 	s := New(Deps{Audit: rec})
 	var closes atomic.Int32
-	ls := &liveStream{close: func() { closes.Add(1) }}
+	ls := &liveStream{close: func(streamEnd) { closes.Add(1) }}
 	ls.res.route = plugin.Route{ID: "x.stream"}
 	var wg sync.WaitGroup
 	for range 8 {
@@ -66,7 +66,7 @@ func TestAStuckStoreHoldsAFewReadsPerCheckNotOnePerUser(t *testing.T) {
 	var streams []*liveStream
 	var closes atomic.Int32
 	for i := range 12 {
-		ls := &liveStream{close: func() { closes.Add(1) }}
+		ls := &liveStream{close: func(streamEnd) { closes.Add(1) }}
 		ls.res.user.ID = fmt.Sprintf("user-%d", i)
 		ls.res.route = plugin.Route{ID: "x.stream"}
 		streams = append(streams, ls)
@@ -104,7 +104,7 @@ func TestAStreamOfASignedOutSessionEndsAtItsFirstCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 	var closes atomic.Int32
-	ls := &liveStream{authSession: sess.ID, close: func() { closes.Add(1) }}
+	ls := &liveStream{authSession: sess.ID, close: func(streamEnd) { closes.Add(1) }}
 	ls.res.user.ID = "u"
 	ls.res.route = plugin.Route{ID: "x.stream"}
 	s.recheckStreams(context.Background(), []*liveStream{ls}, periodicCheck)

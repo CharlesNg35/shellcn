@@ -518,3 +518,23 @@ func TestTheSweepClosesASessionWhoseCredentialWasUnsharedElsewhere(t *testing.T)
 		t.Fatalf("a route after the revoke: %d, want it refused", r.Status)
 	}
 }
+
+// A stream outliving the browser session that opened it would keep a shell
+// open for someone who could no longer even load the page. It ends at the
+// session's expiry with 4401, which viewers treat as "sign in again".
+func TestAStreamEndsWhenTheBrowserSessionThatOpenedItExpires(t *testing.T) {
+	short := auth.NewSessionManager(1500 * time.Millisecond)
+	h := newHarness(t, func(d *server.Deps) { d.SessionMgr = short })
+	h.sessions["op"] = short.Create("op")
+	c := openSink(t, h, "op", "c-op")
+	expectStillOpen(t, c, "a stream before its session expires")
+	if code := endsWithin(c, 3*time.Second); code != 4401 {
+		t.Fatalf("a stream whose session expired: close status %d, want 4401", code)
+	}
+	// The audit is read through a fresh admin session, as the old ones expired.
+	h.sessions["admin"] = short.Create("admin")
+	waitUntil(t, time.Second, func() bool { return deniedRows(t, h, "op", "tester.sink") == 1 })
+	if n := deniedRows(t, h, "op", "tester.sink"); n != 1 {
+		t.Fatalf("denied audit rows for the expired stream = %d, want 1", n)
+	}
+}

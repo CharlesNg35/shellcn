@@ -851,22 +851,19 @@ func (s *Server) serveStream(w http.ResponseWriter, r *http.Request, res resolve
 
 	streamCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	var accessEnded atomic.Bool
+	var accessEnded atomic.Pointer[streamEnd]
 	// The close frame goes out before the handler stops, or cancelling the
 	// stream's context would drop the socket without it.
-	closeWith := func(code websocket.StatusCode, reason string) func() {
-		return func() {
-			go func() {
-				_ = c.Close(code, reason)
-				cancel()
-			}()
-		}
+	closeWith := func(code websocket.StatusCode, reason string) {
+		go func() {
+			_ = c.Close(code, reason)
+			cancel()
+		}()
 	}
-	endAccess := closeWith(accessEndedStatus, accessEndedReason)
-	defer s.trackLiveStream(streamCtx, res, settings, func() {
-		accessEnded.Store(true)
-		endAccess()
-	}, closeWith(websocket.StatusServiceRestart, settingsChangedReason))()
+	defer s.trackLiveStream(streamCtx, res, settings, func(end streamEnd) {
+		accessEnded.Store(&end)
+		closeWith(end.code, end.reason)
+	}, func() { closeWith(websocket.StatusServiceRestart, settingsChangedReason) })()
 	terminal := s.streamKind(res) == plugin.StreamTerminal
 	wire := streamWire(c.Subprotocol(), func(typ websocket.MessageType) net.Conn {
 		nc := websocket.NetConn(streamCtx, c, typ)
