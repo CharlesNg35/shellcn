@@ -53,30 +53,47 @@ func podPorts(o obj) string {
 }
 
 func deploymentRow(o obj) Row {
-	status := "Available"
-	if i64(o, "status", "availableReplicas") < i64(o, "spec", "replicas") {
-		status = "Unavailable"
-	}
-	for _, c := range slice(o, "status", "conditions") {
-		cm, ok := c.(obj)
-		if !ok || str(cm, "status") != "True" {
-			continue
-		}
-		switch str(cm, "type") {
-		case "Progressing":
-			status = "Progressing"
-		case "ReplicaFailure":
-			status = "Failed"
-		case "Available":
-			status = "Available"
-		}
-	}
 	return Row{
-		"status":    status,
+		"status":    deploymentStatus(o),
 		"ready":     fmt.Sprintf("%d/%d", i64(o, "status", "readyReplicas"), i64(o, "spec", "replicas")),
 		"upToDate":  i64(o, "status", "updatedReplicas"),
 		"available": i64(o, "status", "availableReplicas"),
+		"paused":    boolField(o, "spec", "paused"),
 	}
+}
+
+// deploymentStatus summarizes a Deployment like `kubectl rollout status`. The
+// Progressing condition stays True after a rollout completes (reason
+// NewReplicaSetAvailable), so only its in-flight reasons count as progressing.
+func deploymentStatus(o obj) string {
+	if boolField(o, "spec", "paused") {
+		return "Paused"
+	}
+	progressing := false
+	for _, c := range slice(o, "status", "conditions") {
+		cm, ok := c.(obj)
+		if !ok {
+			continue
+		}
+		switch {
+		case str(cm, "type") == "ReplicaFailure" && str(cm, "status") == "True":
+			return "Failed"
+		case str(cm, "type") == "Progressing" && str(cm, "reason") == "ProgressDeadlineExceeded":
+			return "Failed"
+		case str(cm, "type") == "Progressing" && str(cm, "status") == "True" && str(cm, "reason") != "NewReplicaSetAvailable":
+			progressing = true
+		}
+	}
+	want := i64(o, "spec", "replicas")
+	updated := i64(o, "status", "updatedReplicas")
+	available := i64(o, "status", "availableReplicas")
+	if progressing || updated < want || i64(o, "status", "replicas") > updated {
+		return "Progressing"
+	}
+	if available < want {
+		return "Unavailable"
+	}
+	return "Available"
 }
 
 func statefulSetRow(o obj) Row {

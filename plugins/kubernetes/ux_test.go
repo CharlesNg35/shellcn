@@ -3,6 +3,7 @@ package kubernetes
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -509,6 +510,69 @@ func TestWatchFrameMapsEventTypeToRendererContract(t *testing.T) {
 		frame := watchFrame(kind{name: "pod", namespaced: true}, watch.Event{Type: eventType, Object: obj})
 		if frame == nil || frame.Type != want {
 			t.Fatalf("watch frame type: want %q, got %+v", want, frame)
+		}
+	}
+}
+
+func projectedActions() map[string]plugin.ProjectedAction {
+	routes := map[string]plugin.Route{}
+	for _, r := range Routes() {
+		routes[r.ID] = r
+	}
+	out := map[string]plugin.ProjectedAction{}
+	for _, a := range plugin.BuildProjection(New().Manifest(), routes).Actions {
+		out[a.ID] = a
+	}
+	return out
+}
+
+func TestDestructiveActionsNeedTypedConfirmation(t *testing.T) {
+	actions := projectedActions()
+	for _, id := range []string{"kubernetes.resource.delete", "kubernetes.customresource.delete", "kubernetes.node.drain"} {
+		if !plugin.NeedsTypedConfirm(actions[id]) {
+			t.Errorf("%s must ask the user to type the target", id)
+		}
+	}
+	for _, id := range []string{"kubernetes.node.cordon", "kubernetes.rollout.pause", "kubernetes.cronjob.suspend"} {
+		if plugin.NeedsTypedConfirm(actions[id]) {
+			t.Errorf("%s is reversible and should not need typing", id)
+		}
+	}
+}
+
+func TestRolloutActionsAreWiredToHistoryKinds(t *testing.T) {
+	actions := projectedActions()
+	for _, name := range []string{"deployment", "statefulset", "daemonset"} {
+		k, _ := kindByName(name)
+		if !slices.Contains(k.actionIDs, "kubernetes.rollout.undo") {
+			t.Errorf("%s lacks rollout undo", name)
+		}
+		var history *plugin.Panel
+		for i := range k.detailTabs {
+			if k.detailTabs[i].Key == "history" {
+				history = &k.detailTabs[i]
+			}
+		}
+		if history == nil || history.Source.RouteID != "kubernetes.rollout.history" {
+			t.Fatalf("%s has no History tab", name)
+		}
+		cfg, ok := history.Config.(plugin.TableConfig)
+		if !ok || !slices.Contains(cfg.RowActionIDs, "kubernetes.rollout.rollback") {
+			t.Errorf("%s history rows cannot roll back", name)
+		}
+	}
+	rb := actions["kubernetes.rollout.rollback"]
+	if rb.Params["revision"] != "${record.revision}" || rb.Params["name"] != "${record.workload}" || !rb.RequiresConfirm {
+		t.Errorf("rollback action = %+v", rb)
+	}
+	dep, _ := kindByName("deployment")
+	if !slices.Contains(dep.actionIDs, "kubernetes.rollout.pause") || !slices.Contains(dep.actionIDs, "kubernetes.rollout.resume") {
+		t.Error("deployments must pause and resume")
+	}
+	for _, name := range []string{"replicaset", "replicationcontroller"} {
+		k, _ := kindByName(name)
+		if slices.Contains(k.actionIDs, "kubernetes.resource.restart") {
+			t.Errorf("%s has no rolling restart", name)
 		}
 	}
 }

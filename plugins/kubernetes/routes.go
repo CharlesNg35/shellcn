@@ -26,16 +26,23 @@ func Routes() []plugin.Route {
 		{ID: "kubernetes.resource.watch", Method: plugin.MethodWS, Path: "/resources/{kind}/watch", Permission: permRead, Risk: plugin.RiskSafe, AuditEvent: "kubernetes.resource.watch", Stream: WatchResource},
 		{ID: "kubernetes.resource.object.watch", Method: plugin.MethodWS, Path: "/resources/{kind}/object/watch", Permission: permRead, Risk: plugin.RiskSafe, AuditEvent: "kubernetes.resource.object.watch", Stream: WatchObject},
 
-		{ID: "kubernetes.resource.delete", Method: plugin.MethodDelete, Path: "/resources/{kind}/delete", Permission: permDelete, Risk: plugin.RiskDestructive, AuditEvent: "kubernetes.resource.delete", Handle: DeleteResource},
+		{ID: "kubernetes.resource.delete", Method: plugin.MethodDelete, Path: "/resources/{kind}/delete", Permission: permDelete, Risk: plugin.RiskDestructive, Critical: true, AuditEvent: "kubernetes.resource.delete", Handle: DeleteResource},
 		{ID: "kubernetes.resource.scale", Method: plugin.MethodPost, Path: "/resources/{kind}/scale", Permission: permWrite, Risk: plugin.RiskWrite, AuditEvent: "kubernetes.resource.scale", Input: scaleSchema(), Handle: ScaleResource},
 		{ID: "kubernetes.resource.restart", Method: plugin.MethodPost, Path: "/resources/{kind}/restart", Permission: permWrite, Risk: plugin.RiskWrite, AuditEvent: "kubernetes.resource.restart", Handle: RestartResource},
 
 		{ID: "kubernetes.node.cordon", Method: plugin.MethodPost, Path: "/nodes/cordon", Permission: permWrite, Risk: plugin.RiskWrite, AuditEvent: "kubernetes.node.cordon", Handle: CordonNode},
 		{ID: "kubernetes.node.uncordon", Method: plugin.MethodPost, Path: "/nodes/uncordon", Permission: permWrite, Risk: plugin.RiskWrite, AuditEvent: "kubernetes.node.uncordon", Handle: UncordonNode},
-		{ID: "kubernetes.node.drain", Method: plugin.MethodPost, Path: "/nodes/drain", Permission: permDelete, Risk: plugin.RiskDestructive, AuditEvent: "kubernetes.node.drain", Input: drainSchema(), Handle: DrainNode},
+		{ID: "kubernetes.node.drain", Method: plugin.MethodPost, Path: "/nodes/drain", Permission: permDelete, Risk: plugin.RiskDestructive, Critical: true, AuditEvent: "kubernetes.node.drain", Input: drainSchema(), Handle: DrainNode},
 
-		{ID: "kubernetes.rollout.undo", Method: plugin.MethodPost, Path: "/resources/{kind}/rollout-undo", Permission: permWrite, Risk: plugin.RiskWrite, AuditEvent: "kubernetes.rollout.undo", Handle: RolloutUndo},
+		{ID: "kubernetes.rollout.undo", Method: plugin.MethodPost, Path: "/resources/{kind}/rollout-undo", Permission: permWrite, Risk: plugin.RiskWrite, AuditEvent: "kubernetes.rollout.undo", Handle: RolloutRollback},
+		{ID: "kubernetes.rollout.history", Method: plugin.MethodGet, Path: "/resources/{kind}/rollout-history", Permission: permRead, Risk: plugin.RiskSafe, AuditEvent: "kubernetes.rollout.history", Handle: RolloutHistory},
+		{ID: "kubernetes.rollout.rollback", Method: plugin.MethodPost, Path: "/resources/{kind}/rollout-rollback", Permission: permWrite, Risk: plugin.RiskWrite, AuditEvent: "kubernetes.rollout.rollback", Handle: RolloutRollback},
+		{ID: "kubernetes.rollout.pause", Method: plugin.MethodPost, Path: "/resources/{kind}/rollout-pause", Permission: permWrite, Risk: plugin.RiskWrite, AuditEvent: "kubernetes.rollout.pause", Handle: PauseRollout},
+		{ID: "kubernetes.rollout.resume", Method: plugin.MethodPost, Path: "/resources/{kind}/rollout-resume", Permission: permWrite, Risk: plugin.RiskWrite, AuditEvent: "kubernetes.rollout.resume", Handle: ResumeRollout},
 		{ID: "kubernetes.cronjob.trigger", Method: plugin.MethodPost, Path: "/resources/{kind}/trigger", Permission: permWrite, Risk: plugin.RiskWrite, AuditEvent: "kubernetes.cronjob.trigger", Handle: TriggerCronJob},
+		{ID: "kubernetes.cronjob.suspend", Method: plugin.MethodPost, Path: "/resources/{kind}/suspend", Permission: permWrite, Risk: plugin.RiskWrite, AuditEvent: "kubernetes.cronjob.suspend", Handle: SuspendCronJob},
+		{ID: "kubernetes.cronjob.resume", Method: plugin.MethodPost, Path: "/resources/{kind}/resume", Permission: permWrite, Risk: plugin.RiskWrite, AuditEvent: "kubernetes.cronjob.resume", Handle: ResumeCronJob},
+		{ID: "kubernetes.cronjob.jobs", Method: plugin.MethodGet, Path: "/resources/{kind}/jobs", Permission: permRead, Risk: plugin.RiskSafe, AuditEvent: "kubernetes.cronjob.jobs", Handle: CronJobJobs},
 
 		{ID: "kubernetes.resource.yaml", Method: plugin.MethodGet, Path: "/resources/{kind}/yaml", Permission: permRead, Risk: plugin.RiskSafe, AuditEvent: "kubernetes.resource.yaml", Handle: GetYAML},
 		{ID: "kubernetes.resource.yaml.watch", Method: plugin.MethodWS, Path: "/resources/{kind}/yaml/watch", Permission: permRead, Risk: plugin.RiskSafe, AuditEvent: "kubernetes.resource.yaml.watch", Stream: WatchObjectYAML},

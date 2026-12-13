@@ -1,10 +1,8 @@
 package kubernetes
 
 import (
-	"encoding/json"
 	"fmt"
 	"regexp"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -108,75 +106,6 @@ func evictablePod(p *corev1.Pod, force bool) bool {
 		return false
 	}
 	return true
-}
-
-// RolloutUndo rolls a Deployment back to its previous revision: it finds the
-// owned ReplicaSet with the highest revision below the Deployment's current one
-// and patches the Deployment's pod template back to that ReplicaSet's template.
-func RolloutUndo(rc *plugin.RequestContext) (any, error) {
-	s, err := sess(rc)
-	if err != nil {
-		return nil, err
-	}
-	name := rc.Param("name")
-	if err := validateName(name); err != nil {
-		return nil, err
-	}
-	ns := rc.Param("namespace")
-	if err := validateNamespace(ns); err != nil {
-		return nil, err
-	}
-
-	dep, err := s.clientset.AppsV1().Deployments(ns).Get(rc.Ctx, name, metav1.GetOptions{})
-	if err != nil {
-		return nil, apiErr(err)
-	}
-	sel, err := metav1.LabelSelectorAsSelector(dep.Spec.Selector)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %v", plugin.ErrInvalidInput, err)
-	}
-	rsList, err := s.clientset.AppsV1().ReplicaSets(ns).List(rc.Ctx, metav1.ListOptions{LabelSelector: sel.String()})
-	if err != nil {
-		return nil, apiErr(err)
-	}
-
-	prev, err := previousReplicaSet(dep, rsList.Items)
-	if err != nil {
-		return nil, err
-	}
-
-	template := rolloutUndoTemplate(prev.Spec.Template)
-	patch, err := json.Marshal(map[string]any{"spec": map[string]any{"template": template}})
-	if err != nil {
-		return nil, fmt.Errorf("%w: %v", plugin.ErrInvalidInput, err)
-	}
-	if _, err := s.clientset.AppsV1().Deployments(ns).Patch(rc.Ctx, name, types.StrategicMergePatchType, patch, metav1.PatchOptions{}); err != nil {
-		return nil, apiErr(err)
-	}
-	return map[string]any{"ok": true, "revision": revisionOf(prev.Annotations)}, nil
-}
-
-// previousReplicaSet selects the ReplicaSet to roll back to: the one owned by dep
-// with the highest revision strictly below dep's current revision.
-func previousReplicaSet(dep *appsv1.Deployment, all []appsv1.ReplicaSet) (*appsv1.ReplicaSet, error) {
-	current := revisionOf(dep.Annotations)
-	owned := make([]appsv1.ReplicaSet, 0, len(all))
-	for i := range all {
-		rs := all[i]
-		if metav1.IsControlledBy(&rs, dep) {
-			owned = append(owned, rs)
-		}
-	}
-	sort.Slice(owned, func(i, j int) bool {
-		return revisionOf(owned[i].Annotations) > revisionOf(owned[j].Annotations)
-	})
-	for i := range owned {
-		rev := revisionOf(owned[i].Annotations)
-		if rev > 0 && rev < current {
-			return &owned[i], nil
-		}
-	}
-	return nil, fmt.Errorf("%w: no previous revision to roll back to", plugin.ErrNotFound)
 }
 
 // revisionOf reads the rollout revision from an object's annotations (0 if unset
