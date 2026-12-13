@@ -1,0 +1,4 @@
+project: sdk
+kind: Changed
+body: '**No repeated classification in user messages.** `UserMessage` drops a "not found: ", "already exists: ", "conflict: " or "not supported: " prefix when the rest says the same again in whole words ("not found: collection users not found" reads "collection users not found"); a prefix before a bare noun (`not found: protocol "x"`) or a name that only contains the words (`already exists: table exists_log`) stays.'
+time: 2026-12-13T22:00:06.000000000Z
