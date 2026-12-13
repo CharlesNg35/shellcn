@@ -51,7 +51,9 @@ test("table controls: postgresql sessions filter and pause", async ({
 
   // The choice survives reopening the table.
   await page.reload();
-  await main(page).getByRole("button", { name: "Connect", exact: true }).click();
+  await main(page)
+    .getByRole("button", { name: "Connect", exact: true })
+    .click();
   await expect(
     main(page).getByRole("button", { name: "Disconnect" }),
   ).toBeVisible({ timeout: 30_000 });

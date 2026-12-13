@@ -2283,6 +2283,7 @@ onUnmounted(() => {
             gridClasses.tableContainer,
             scrollRight && !compact && 'pb-10',
           ]"
+          :style="gridWidth ? { '--grid-view-w': `${gridWidth}px` } : undefined"
           data-test="grid-scroller"
           @click="onBodyClick"
           @contextmenu="onBodyContextMenu"

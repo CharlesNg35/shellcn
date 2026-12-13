@@ -90,8 +90,8 @@ defineExpose({ scrollToIndex });
       :style="{ height: `${padBottom}px` }"
     />
     <tr v-if="!rows.length">
-      <td :colspan="colCount" :class="gridClasses.emptyMessageCell">
-        {{ emptyText }}
+      <td :colspan="colCount" :class="gridClasses.gridEmptyCell">
+        <div :class="gridClasses.gridEmptyMessage">{{ emptyText }}</div>
       </td>
     </tr>
   </tbody>
