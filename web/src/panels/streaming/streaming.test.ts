@@ -1,7 +1,7 @@
 /* eslint-disable vue/one-component-per-file */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { defineComponent, h, KeepAlive, nextTick, ref } from "vue";
-import { mount, flushPromises, enableAutoUnmount } from "@vue/test-utils";
+import { mount, flushPromises } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { seedConnection } from "@/test/seedConnection";
 import PrimeVue from "primevue/config";
@@ -348,8 +348,6 @@ function streamSockets(): FakeWS[] {
     ws.url.includes("/api/connections/c1/x/docker.container.exec"),
   );
 }
-
-enableAutoUnmount(afterEach);
 
 let pinia: ReturnType<typeof createPinia>;
 let canvasOps: string[];

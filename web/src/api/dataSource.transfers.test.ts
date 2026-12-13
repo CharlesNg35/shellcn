@@ -12,7 +12,6 @@ import type { ApiError } from "./client";
 afterEach(() => {
   vi.unstubAllGlobals();
   SlowXHR.reset();
-  document.body.innerHTML = "";
 });
 
 const file = () => new File(["hello"], "hello.txt");

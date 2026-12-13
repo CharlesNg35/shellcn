@@ -23,7 +23,6 @@ const mounted: { unmount: () => void }[] = [];
 
 afterEach(() => {
   mounted.splice(0).forEach((w) => w.unmount());
-  document.body.innerHTML = "";
 });
 
 function install(kind: "hash" | "zset" = "hash"): void {

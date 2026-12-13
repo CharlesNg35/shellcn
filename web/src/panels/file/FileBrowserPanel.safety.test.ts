@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils";
+import { mount, flushPromises } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { installFetch, type MockResult } from "@/test/fetchMock";
 import { SlowXHR } from "@/test/slowXhr";
@@ -103,14 +103,8 @@ const listCalls = (calls: Call[]) =>
 
 beforeEach(() => setActivePinia(createPinia()));
 afterEach(() => {
-  document.body.innerHTML = "";
   vi.unstubAllGlobals();
 });
-// A panel left mounted keeps reacting to shared localStorage keys: when a
-// later test opens the second pane, every earlier panel opens one too.
-// Registered after the hook above because after-hooks run in reverse, so
-// panels unmount while their DOM is still attached.
-enableAutoUnmount(afterEach);
 
 describe("FileBrowserPanel safety", () => {
   it("drops selected items the filter hides, so bulk actions match the count", async () => {

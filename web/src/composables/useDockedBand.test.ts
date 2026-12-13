@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   defineComponent,
   h,
@@ -59,10 +59,6 @@ const Shell = defineComponent({
 function bandOf(wrapper: ReturnType<typeof mount>): number {
   return (wrapper.vm as unknown as { band: number }).band;
 }
-
-afterEach(() => {
-  document.body.innerHTML = "";
-});
 
 describe("docked band", () => {
   it("falls back when the open panel docks nothing at its bottom", async () => {

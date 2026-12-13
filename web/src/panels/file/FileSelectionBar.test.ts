@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ref } from "vue";
 import { flushPromises, mount } from "@vue/test-utils";
 import FileSelectionBar from "./FileSelectionBar.vue";
@@ -31,10 +31,6 @@ function menuItem(label: string): HTMLElement | undefined {
     ...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]'),
   ].find((el) => el.textContent?.includes(label));
 }
-
-afterEach(() => {
-  document.body.innerHTML = "";
-});
 
 describe("FileSelectionBar", () => {
   it("shows every action in a wide bar", () => {

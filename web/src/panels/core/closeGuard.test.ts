@@ -1,6 +1,6 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent, h, nextTick, ref } from "vue";
-import { enableAutoUnmount, mount } from "@vue/test-utils";
+import { mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import {
   closeScopeKey,
@@ -46,8 +46,6 @@ function mountIn(scope: string | null) {
 function confirmCloseOf(w: ReturnType<typeof mountIn>): ConfirmClose {
   return (w.vm as unknown as { confirmClose: ConfirmClose }).confirmClose;
 }
-
-enableAutoUnmount(afterEach);
 
 describe("close guards", () => {
   beforeEach(() => {

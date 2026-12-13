@@ -14,7 +14,6 @@ async function settle(): Promise<void> {
 
 afterEach(() => {
   usePreferencesState().reset();
-  document.body.innerHTML = "";
 });
 
 describe("editor keymap preference", () => {
