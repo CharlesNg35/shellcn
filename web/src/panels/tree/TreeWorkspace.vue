@@ -362,6 +362,21 @@ function applyActiveDetailEvent(ev: ResourceEvent): void {
 
 let stopDetailWatch: (() => void) | undefined;
 
+// A reopened watch may have missed updates to the open object; its row is
+// re-read in place, so the detail (and any live tab in it) stays mounted.
+async function resyncActiveDetail(): Promise<void> {
+  const v = activeView.value;
+  const resource = v?.ref ? resourceByKind.value.get(v.ref.kind) : undefined;
+  if (v?.kind !== "detail" || !v.ref || !resource) return;
+  const row = await refetchDetailRow(
+    props.connectionId,
+    resource,
+    v.ref,
+    v.listParams,
+  );
+  if (row) mergeLiveDetailRow(row);
+}
+
 function stopActiveDetailWatch(): void {
   stopDetailWatch?.();
   stopDetailWatch = undefined;
@@ -382,12 +397,7 @@ vueWatch(
       next.source,
       { resource: next.ref, record: activeDetailRow.value ?? null },
       applyActiveDetailEvent,
-      {
-        onResync: () => {
-          const v = activeView.value;
-          if (v?.kind === "detail") void refreshRestoredDetail(v);
-        },
-      },
+      { onResync: () => void resyncActiveDetail() },
     );
   },
   { immediate: true },
