@@ -23,24 +23,28 @@ type QueryPolicy struct {
 	RequireConfirm bool
 	ConfirmMessage string
 	// Writes reports whether a query changes anything; read-only mode
-	// blocks those. Nil means nothing writes.
+	// blocks those. With ReadOnly set and Writes nil, every query counts as
+	// a write and is refused: the policy fails closed.
 	Writes func(query string) bool
-	// NeedsReview reports whether a query needs confirming first. Nil
-	// falls back to Writes.
+	// NeedsReview reports whether a query needs confirming first. Nil falls
+	// back to Writes; with RequireConfirm set and neither given, every query
+	// needs confirming.
 	NeedsReview func(query string) bool
 }
 
 // Check returns ErrReadOnly for a write on a read-only connection and
-// ErrNeedsConfirmation for an unconfirmed query that needs review.
+// ErrNeedsConfirmation for an unconfirmed query that needs review. A policy
+// that asks for ReadOnly or RequireConfirm without a classifier treats every
+// query as a write or as needing review.
 func (p QueryPolicy) Check(query string, confirmed bool) error {
-	if p.ReadOnly && p.Writes != nil && p.Writes(query) {
+	if p.ReadOnly && (p.Writes == nil || p.Writes(query)) {
 		return ErrReadOnly
 	}
 	review := p.NeedsReview
 	if review == nil {
 		review = p.Writes
 	}
-	if p.RequireConfirm && !confirmed && review != nil && review(query) {
+	if p.RequireConfirm && !confirmed && (review == nil || review(query)) {
 		return ErrNeedsConfirmation
 	}
 	return nil

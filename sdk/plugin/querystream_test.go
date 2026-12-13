@@ -154,8 +154,21 @@ func TestQueryStreamHooks(t *testing.T) {
 }
 
 func TestQueryPolicyCheck(t *testing.T) {
-	if err := (QueryPolicy{ReadOnly: true, RequireConfirm: true}).Check("anything", false); err != nil {
-		t.Errorf("a policy without predicates blocked a query: %v", err)
+	if err := (QueryPolicy{}).Check("anything", false); err != nil {
+		t.Errorf("an open policy blocked a query: %v", err)
+	}
+	if err := (QueryPolicy{ReadOnly: true}).Check("SELECT 1", false); !errors.Is(err, ErrReadOnly) {
+		t.Errorf("read-only without Writes must refuse every query: %v", err)
+	}
+	if err := (QueryPolicy{RequireConfirm: true}).Check("SELECT 1", false); !errors.Is(err, ErrNeedsConfirmation) {
+		t.Errorf("confirm without a classifier must ask for every query: %v", err)
+	}
+	if err := (QueryPolicy{RequireConfirm: true}).Check("SELECT 1", true); err != nil {
+		t.Errorf("a confirmed query was refused: %v", err)
+	}
+	reads := func(string) bool { return false }
+	if err := (QueryPolicy{ReadOnly: true, RequireConfirm: true, Writes: reads}).Check("SELECT 1", false); err != nil {
+		t.Errorf("a classified read was refused: %v", err)
 	}
 	p := QueryPolicy{RequireConfirm: true, Writes: func(string) bool { return true }}
 	if err := p.Check("w", false); !errors.Is(err, ErrNeedsConfirmation) {
