@@ -59,8 +59,75 @@
           </svg>
         </div>
         <div class="boot-spin" role="status" aria-label="Loading"></div>
+        <div id="boot-error" role="alert">
+          <h1>ShellCN could not load</h1>
+          <p>
+            The app's files did not download. Check your connection, then retry.
+          </p>
+          <button id="boot-retry" type="button">Retry</button>
+        </div>
       </div>
     </div>
+    <!-- Boot guard: a failed entry chunk never runs the app's own chunk-error
+         handling, so it lives here. Same policy as src/lib/chunkErrors.ts:
+         reload once, then show the error with Retry. -->
+    <script data-boot-guard>
+      (function (w) {
+        var KEY = "shellcn:chunk-reload";
+        var GUARD_MS = 60000;
+        var WAIT_MS = 30000;
+        var d = w.document;
+        var failed = false;
+        function splash() {
+          return d.getElementById("boot-splash");
+        }
+        function reloadedRecently() {
+          try {
+            var at = Number(w.sessionStorage.getItem(KEY) || 0);
+            return Date.now() - at < GUARD_MS;
+          } catch (e) {
+            return true;
+          }
+        }
+        function fail(mayReload) {
+          if (failed || !splash()) return;
+          failed = true;
+          if (mayReload && !reloadedRecently()) {
+            try {
+              w.sessionStorage.setItem(KEY, String(Date.now()));
+              w.location.reload();
+              return;
+            } catch (e) {}
+          }
+          splash().setAttribute("data-failed", "");
+          var retry = d.getElementById("boot-retry");
+          retry.addEventListener("click", function () {
+            try {
+              w.sessionStorage.removeItem(KEY);
+            } catch (e) {}
+            w.location.reload();
+          });
+          retry.focus();
+        }
+        w.addEventListener(
+          "error",
+          function (e) {
+            var t = e.target;
+            if (!t || !t.tagName) return;
+            if (
+              t.tagName === "SCRIPT" ||
+              (t.tagName === "LINK" && /stylesheet|modulepreload/.test(t.rel))
+            )
+              fail(true);
+          },
+          true,
+        );
+        // A load that hangs without an error shows the same Retry.
+        w.setTimeout(function () {
+          fail(false);
+        }, WAIT_MS);
+      })(window);
+    </script>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

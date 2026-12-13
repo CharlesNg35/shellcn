@@ -6,11 +6,12 @@ import type { Router } from "vue-router";
 const CHUNK_ERROR =
   /Failed to fetch dynamically imported module|error loading dynamically imported module|Importing a module script failed|Unable to preload CSS|Loading (CSS )?chunk .* failed/i;
 
-const RELOAD_KEY = "shellcn:chunk-reload";
+// index.html's boot guard applies the same policy before any bundle loads.
+export const RELOAD_KEY = "shellcn:chunk-reload";
 // A reload that fails again within this window is not retried on its own. The
 // guard is never cleared by a navigation that works: the reloaded page boots
 // fine and only then loads the panel chunk that keeps failing.
-const RELOAD_GUARD_MS = 60_000;
+export const RELOAD_GUARD_MS = 60_000;
 
 export const chunkError = ref<Error | null>(null);
 let reloading = false;
