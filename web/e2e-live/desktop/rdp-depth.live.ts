@@ -12,6 +12,7 @@ import {
   shot,
   toolbar,
   typeThroughToolbar,
+  viewport,
 } from "./desktop";
 
 test.use({ video: "on" });
@@ -109,12 +110,46 @@ test("rdp: a start program runs instead of the desktop shell", async ({
   await shot(page, "rdp-start-program");
 });
 
-// Waits for popover and hint transitions so a screenshot shows the settled UI.
-async function settled(page: Page): Promise<void> {
-  await expect(page.getByTestId("desktop-capture-hint")).toHaveCount(0);
+// In Fit, the canvas is the remote desktop scaled to the largest size the
+// panel holds, centred.
+async function expectFitsPanel(page: Page, label: string): Promise<void> {
+  await animationsDone(page);
+  const canvas = viewport(page).locator("canvas").first();
+  await expect
+    .poll(
+      async () => {
+        const panel = await viewport(page).boundingBox();
+        const box = await canvas.boundingBox();
+        if (!panel || !box) return "not laid out";
+        const scale = Math.min(panel.width / 1280, panel.height / 800);
+        const w = 1280 * scale;
+        const h = 800 * scale;
+        const cx = panel.x + panel.width / 2 - (box.x + box.width / 2);
+        const cy = panel.y + panel.height / 2 - (box.y + box.height / 2);
+        const ok =
+          Math.abs(box.width - w) <= 2 &&
+          Math.abs(box.height - h) <= 2 &&
+          Math.abs(cx) <= 2 &&
+          Math.abs(cy) <= 2;
+        return ok
+          ? "fits"
+          : `canvas ${Math.round(box.width)}x${Math.round(box.height)} off-centre ${Math.round(cx)},${Math.round(cy)}; want ${Math.round(w)}x${Math.round(h)} in ${Math.round(panel.width)}x${Math.round(panel.height)}`;
+      },
+      { timeout: 10_000, message: `Fit at ${label}` },
+    )
+    .toBe("fits");
+}
+
+async function animationsDone(page: Page): Promise<void> {
   await page.evaluate(() =>
     Promise.allSettled(document.getAnimations().map((a) => a.finished)),
   );
+}
+
+// Waits for popover and hint transitions so a screenshot shows the settled UI.
+async function settled(page: Page): Promise<void> {
+  await expect(page.getByTestId("desktop-capture-hint")).toHaveCount(0);
+  await animationsDone(page);
 }
 
 async function pickDisplay(
@@ -188,7 +223,16 @@ for (const theme of ["dark", "light"] as const) {
         .getByRole("button", { name: "Display settings" })
         .click();
       await expect(display).toBeHidden();
+      await expectFitsPanel(page, `${width}`);
     }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expectFitsPanel(page, "1440 again");
+    const sidebar = page.getByRole("button", { name: "Collapse sidebar" });
+    await sidebar.click();
+    await expectFitsPanel(page, "1440 with the sidebar collapsed");
+    await shot(page, `display-fit-${theme}-sidebar-collapsed`);
+    await page.getByRole("button", { name: "Expand sidebar" }).click();
+    await expectFitsPanel(page, "1440 with the sidebar expanded");
     await page.evaluate(() => localStorage.removeItem("shellcn.theme"));
   });
 }
