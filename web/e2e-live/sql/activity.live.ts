@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { mkdirSync } from "node:fs";
 import type { Locator, Page } from "@playwright/test";
 import { docker, targetContainer } from "../docker";
 import { live } from "../env";
@@ -23,6 +24,9 @@ function victim(service: string, args: string[]): Victim {
   );
   return { proc, output: () => out, exited };
 }
+
+const shots = `${live.root}/tmp/screens/actions-backend`;
+mkdirSync(shots, { recursive: true });
 
 function pgSleep(marker: string): Victim {
   return victim("postgres", [
@@ -281,6 +285,71 @@ test("postgresql activity: blocking chain names the blocker", async ({
   expect(await holder.exited).not.toBe(0);
   expect(await waiter.exited).toBe(0);
   expect(await secondWaiter.exited).toBe(0);
+});
+
+// One target ending on its own between selection and confirm must not stop
+// the others: every target runs, the toast says how many succeeded, and the
+// details name the one that failed with the server's reason.
+test("postgresql activity: a bulk terminate runs every target and reports each failure", async ({
+  page,
+  connectLive,
+  issues,
+}) => {
+  issues.allow(/status of 404 \(Not Found\)/);
+  const markers = ["live-bulk-a", "live-bulk-b", "live-bulk-c"];
+  const victims = markers.map((m) => pgSleep(m));
+  running.push(...victims);
+  await connectLive("postgresql-writable");
+  await openActivity(page, "Active sessions");
+  for (const m of markers) {
+    await expect(row(page, m)).toBeVisible({ timeout: 20_000 });
+    await row(page, m).getByRole("checkbox").check();
+  }
+  await expect(main(page).getByText("3 selected")).toBeVisible();
+  const ids = markers.map((m) => serverId("postgres", m));
+  const goneId = ids[1];
+
+  await main(page).getByRole("button", { name: "Terminate session" }).click();
+  const dialog = page.getByRole("dialog", { name: /Terminate session/ });
+  await expect(dialog).toBeVisible();
+  const listed = dialog.getByRole("list", { name: "Selected items" });
+  for (const id of ids) await expect(listed).toContainText(id);
+  await expect(
+    dialog.getByRole("button", { name: "Terminate session 3 items" }),
+  ).toBeDisabled();
+  await page.screenshot({ path: `${shots}/bulk-01-confirm-names-targets.png` });
+
+  docker(
+    "exec",
+    targetContainer("postgres"),
+    "psql",
+    "-U",
+    "postgres",
+    "-tAc",
+    `SELECT pg_terminate_backend(${goneId})`,
+  );
+  await typeConfirmation(dialog, "3");
+  await dialog
+    .getByRole("button", { name: "Terminate session 3 items" })
+    .click();
+
+  const toast = page.getByRole("alert").filter({ hasText: "2 of 3 succeeded" });
+  await expect(toast).toBeVisible({ timeout: 20_000 });
+  await page.screenshot({ path: `${shots}/bulk-02-partial-toast.png` });
+  expect(await victims[0].exited).not.toBe(0);
+  expect(await victims[2].exited).not.toBe(0);
+
+  await toast.getByRole("button", { name: "View details" }).click();
+  const details = page.getByRole("dialog", {
+    name: "Terminate session: 2 of 3 succeeded",
+  });
+  await expect(details).toBeVisible();
+  const failed = details.getByRole("row").filter({ hasText: goneId });
+  await expect(failed).toContainText(/ended|not found|no longer/i);
+  await expect(details.getByText("Succeeded", { exact: true })).toHaveCount(2);
+  await page.screenshot({ path: `${shots}/bulk-03-details.png` });
+  await details.getByRole("button", { name: "Done" }).click();
+  await expect(details).toBeHidden();
 });
 
 test("postgresql activity: a read-only connection offers no signals", async ({

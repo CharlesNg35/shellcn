@@ -8,9 +8,11 @@ import {
   nextTick,
 } from "vue";
 import ToastEventBus from "primevue/toasteventbus";
+import Button from "primevue/button";
 import AppIcon from "./AppIcon.vue";
 import { useToastLift } from "../composables/useToastClearance";
 import { useNotificationsStore } from "../stores/notifications";
+import type { ToastAction } from "../composables/toastAction";
 import type { Icon } from "../types/projection";
 
 // Sonner-style toaster: a collapsed stack that fans out on hover/focus. We
@@ -23,6 +25,7 @@ interface ToastMessage {
   detail?: string;
   life?: number;
   sticky?: boolean;
+  action?: ToastAction;
 }
 interface Item {
   id: number;
@@ -31,6 +34,7 @@ interface Item {
   detail?: string;
   life: number;
   sticky: boolean;
+  action?: ToastAction;
   mounted: boolean;
   removing: boolean;
 }
@@ -114,6 +118,7 @@ function add(msg: ToastMessage): void {
     detail: msg.detail,
     life: msg.life ?? 3000,
     sticky: Boolean(msg.sticky),
+    action: msg.action,
     mounted: false,
     removing: false,
   };
@@ -156,6 +161,11 @@ function dismiss(id: number): void {
     items.value = items.value.filter((x) => x.id !== id);
     delete heights[id];
   }, LEAVE_MS);
+}
+
+function runAction(item: Item): void {
+  item.action?.run();
+  dismiss(item.id);
 }
 
 function onExpand(): void {
@@ -280,9 +290,21 @@ onBeforeUnmount(() => {
         >
           {{ item.summary }}
         </p>
-        <p v-if="item.detail" class="mt-0.5 wrap-break-word text-muted-color">
+        <p
+          v-if="item.detail"
+          class="mt-0.5 wrap-break-word whitespace-pre-line text-muted-color"
+        >
           {{ item.detail }}
         </p>
+        <Button
+          v-if="item.action"
+          type="button"
+          variant="link"
+          size="small"
+          class="-ml-2"
+          :label="item.action.label"
+          @click="runAction(item)"
+        />
       </div>
       <button
         type="button"

@@ -39,6 +39,25 @@ export function recordIdentity(record: Row): string | null {
   return null;
 }
 
+// targetKey identifies what a call acts on, so a selection that holds the
+// same object twice (one row per waiter on a lock) runs it once.
+function targetKey(target: ActionTarget): string {
+  if (target.resource?.uid) return `uid:${target.resource.uid}`;
+  const identity = target.record ? recordIdentity(target.record) : null;
+  if (identity) return `id:${identity}`;
+  return `row:${JSON.stringify(target.record ?? target.resource)}`;
+}
+
+export function uniqueTargets(targets: ActionTarget[]): ActionTarget[] {
+  const seen = new Set<string>();
+  return targets.filter((t) => {
+    const key = targetKey(t);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 function fill(
   template: string | undefined,
   target: ActionTarget,

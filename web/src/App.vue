@@ -7,6 +7,7 @@ import { setApiErrorHandler, type ApiError } from "./api/client";
 import { useAuthStore } from "./stores/auth";
 import { clearStoredScope } from "./stores/scope";
 import AppToast from "./components/AppToast.vue";
+import BulkResultDialog from "./panels/shared/BulkResultDialog.vue";
 import AppIcon from "./components/AppIcon.vue";
 import AppRouteLoader from "./components/AppRouteLoader.vue";
 import WasmStage from "./panels/wasm/WasmStage.vue";
@@ -121,6 +122,7 @@ onUnmounted(() => {
     </Transition>
   </template>
   <AppToast />
+  <BulkResultDialog />
   <WasmStage />
   <WebProxyStage />
   <ConfirmDialog>

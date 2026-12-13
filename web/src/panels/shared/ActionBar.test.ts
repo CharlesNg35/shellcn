@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import ConfirmationEventBus from "primevue/confirmationeventbus";
+import ToastEventBus from "primevue/toasteventbus";
 import type { ConfirmationOptions } from "primevue/confirmationoptions";
 import { mount, flushPromises } from "@vue/test-utils";
 import { setActivePinia, createPinia } from "pinia";
@@ -7,6 +8,8 @@ import Dialog from "primevue/dialog";
 import { installFetch } from "@/test/fetchMock";
 import { useDockStore } from "@/stores/dock";
 import ActionBar from "./ActionBar.vue";
+import BulkResultDialog from "./BulkResultDialog.vue";
+import { bulkResult } from "./bulkResult";
 import { RiskLevel, type Action } from "@/types/projection";
 
 const stop: Action = {
@@ -952,6 +955,73 @@ describe("ActionBar", () => {
     expect(posted).toHaveLength(3);
     expect(w.emitted("done")).toHaveLength(1);
     w.unmount();
+  });
+
+  it("runs every bulk target, reports n of m and lists each failure", async () => {
+    const calls: number[] = [];
+    installFetch((_url, init) => {
+      const body = init?.body ? JSON.parse(init.body as string) : {};
+      calls.push(body.key?.id);
+      return body.key?.id === 1 || body.key?.id === 4
+        ? { status: 409, body: { error: `row ${body.key.id} is locked` } }
+        : { body: { ok: true } };
+    });
+    const toasts: Record<string, unknown>[] = [];
+    const onAdd = (m: unknown) => toasts.push(m as Record<string, unknown>);
+    ToastEventBus.on("add", onAdd);
+    const del: Action = {
+      id: "del",
+      label: "Delete",
+      routeId: "t.row.delete",
+      method: "DELETE",
+      risk: RiskLevel.Write,
+      requiresConfirm: false,
+      target: "${record.name}",
+      body: { key: "${record._key}" },
+      bulk: true,
+    };
+    const records = [1, 2, 3, 4, 5].map((id) => ({
+      name: `row-${id}`,
+      _key: { id },
+    }));
+    const w = mount(ActionBar, {
+      attachTo: document.body,
+      props: {
+        connectionId: "c1",
+        actions: [del],
+        records: [...records, records[2]],
+      },
+    });
+    await w.find("button").trigger("click");
+    await flushPromises();
+    ToastEventBus.off("add", onAdd);
+
+    expect(calls.sort()).toEqual([1, 2, 3, 4, 5]);
+    expect(w.emitted("done")).toHaveLength(1);
+    const toast = toasts.at(-1)!;
+    expect(toast.summary).toBe("Delete: 3 of 5 succeeded");
+    expect(toast.detail).toBe("row-1: row 1 is locked\nrow-4: row 4 is locked");
+
+    w.unmount();
+    const results = mount(BulkResultDialog, { attachTo: document.body });
+    (toast.action as { run: () => void }).run();
+    await flushPromises();
+    const dialog = document.body.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain("Delete: 3 of 5 succeeded");
+    const rows = [...dialog.querySelectorAll("tbody tr")].map((r) =>
+      [...r.querySelectorAll("td")].map((c) => c.textContent?.trim()).join(" "),
+    );
+    expect(rows).toEqual([
+      "row-1 row 1 is locked",
+      "row-4 row 4 is locked",
+      "row-2 Succeeded",
+      "row-3 Succeeded",
+      "row-5 Succeeded",
+    ]);
+    dialogButton("Done")!.click();
+    await flushPromises();
+    expect(bulkResult.value).toBeNull();
+    results.unmount();
   });
 
   it("keeps one dock tab per record identity while the record updates", async () => {

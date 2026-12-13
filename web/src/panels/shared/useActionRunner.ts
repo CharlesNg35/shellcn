@@ -15,9 +15,12 @@ import {
   isCritical,
   recordIdentity,
   targetLabel,
+  uniqueTargets,
   type ActionTarget,
   type ConfirmContext,
 } from "./actionTarget";
+import { showBulkResult, type BulkResult } from "./bulkResult";
+import { withAction } from "@/composables/toastAction";
 import type { ConfirmView } from "./ActionConfirmDialog.vue";
 import { runBulk } from "./runBulk";
 
@@ -57,6 +60,18 @@ export function formParams(
     }
   }
   return params;
+}
+
+const LISTED_FAILURES = 3;
+
+// nameOf keeps every target listed, so a bulk list always matches its count.
+function nameOf(
+  action: Action,
+  t: ActionTarget,
+  index: number,
+  ctx: ConfirmContext = {},
+): string {
+  return targetLabel(action, t, ctx) || `Item ${index + 1}`;
 }
 
 function opensPanel(action: Action): boolean {
@@ -112,9 +127,7 @@ export function useActionRunner(opts: ActionRunnerOptions) {
       phrase,
       tone: confirmTone(action, phrase),
       targets:
-        list.length > 1
-          ? list.map((t) => targetLabel(action, t, ctx)).filter(Boolean)
-          : [],
+        list.length > 1 ? list.map((t, i) => nameOf(action, t, i, ctx)) : [],
       dangerous: isDangerous(action),
       critical,
     };
@@ -301,25 +314,37 @@ export function useActionRunner(opts: ActionRunnerOptions) {
       pending.value = null;
       toast.add({
         severity: "success",
-        summary: `${action.label}: ${total} items succeeded.`,
+        summary: `${action.label}: all ${total} items succeeded.`,
         life: 4000,
       });
     } else {
-      const names = failed
-        .slice(0, 3)
-        .map(
-          (f) =>
-            `${targetLabel(action, f.target) || "item"}: ${f.error.message}`,
-        )
-        .join("\n");
-      const more = failed.length > 3 ? `\n…and ${failed.length - 3} more` : "";
+      const errors = new Map(failed.map((f) => [f.target, f.error.message]));
+      const result: BulkResult = {
+        action: action.label,
+        outcomes: list.map((t, i) => ({
+          name: nameOf(action, t, i),
+          error: errors.get(t),
+        })),
+      };
+      const lines = result.outcomes
+        .filter((o) => o.error)
+        .slice(0, LISTED_FAILURES)
+        .map((o) => `${o.name}: ${o.error}`);
+      if (failed.length > LISTED_FAILURES) {
+        lines.push(`…and ${failed.length - LISTED_FAILURES} more`);
+      }
       error.value = `${failed.length} of ${total} failed.`;
-      toast.add({
-        severity: succeeded.length ? "warn" : "error",
-        summary: `${action.label}: ${succeeded.length} of ${total} succeeded`,
-        detail: names + more,
-        life: 8000,
-      });
+      toast.add(
+        withAction(
+          {
+            severity: succeeded.length ? "warn" : "error",
+            summary: `${action.label}: ${succeeded.length} of ${total} succeeded`,
+            detail: lines.join("\n"),
+            life: 10000,
+          },
+          { label: "View details", run: () => showBulkResult(result) },
+        ),
+      );
       if (succeeded.length) pending.value = null;
     }
     if (succeeded.length) opts.onDone?.(action);
@@ -354,7 +379,9 @@ export function useActionRunner(opts: ActionRunnerOptions) {
 
   function run(action: Action, on: ActionTarget[]): void {
     const panel = opts.panel?.() ?? null;
-    targets.value = on.map((t) => ({ ...t, panel: t.panel ?? panel }));
+    targets.value = uniqueTargets(
+      on.map((t) => ({ ...t, panel: t.panel ?? panel })),
+    );
     form.value = {};
     error.value = null;
     if (opensPanel(action)) {

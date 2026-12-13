@@ -6,6 +6,7 @@ import {
   confirmPhrase,
   isCritical,
   targetLabel,
+  uniqueTargets,
   type ActionTarget,
 } from "./actionTarget";
 
@@ -25,6 +26,17 @@ function session(pid: number, usename: string): ActionTarget {
 }
 
 describe("action targets", () => {
+  it("runs a target selected twice only once", () => {
+    const targets = [
+      session(7, "a"),
+      { resource: null, record: { pid: 9, usename: "b", _key: { pid: 9 } } },
+      { resource: null, record: { pid: 9, usename: "b", _key: { pid: 9 } } },
+      { resource: { kind: "pod", name: "x", uid: "u1" }, record: null },
+      { resource: { kind: "pod", name: "x", uid: "u1" }, record: null },
+    ];
+    expect(uniqueTargets(targets)).toHaveLength(3);
+  });
+
   it("names a row from the manifest's target template", () => {
     expect(targetLabel(terminate, session(1234, "alice"))).toBe("1234 (alice)");
   });
