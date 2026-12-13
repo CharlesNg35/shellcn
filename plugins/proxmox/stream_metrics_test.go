@@ -45,10 +45,26 @@ func (c *metricsClient) frames(t *testing.T) []map[string]any {
 		if err := json.Unmarshal([]byte(line), &f); err != nil {
 			t.Fatalf("frame %q: %v", line, err)
 		}
-		out = append(out, f)
+		past, ok := f[plugin.MetricsBackfillKey].([]any)
+		if !ok {
+			out = append(out, f)
+			continue
+		}
+		if len(out) > 0 {
+			t.Fatalf("backfill frame after %d live frames", len(out))
+		}
+		for _, p := range past {
+			frame := p.(map[string]any)
+			frame[fromBackfill] = true
+			out = append(out, frame)
+		}
 	}
 	return out
 }
+
+// fromBackfill marks, in the frames a test reads, those that arrived in the
+// stream's one backfill frame rather than as live samples.
+const fromBackfill = "\x00backfill"
 
 func TestGuestMetricsSurviveAFailedPollAndReportRates(t *testing.T) {
 	interval := metricsInterval
@@ -154,7 +170,7 @@ func rrdRows(t *testing.T, h http.Handler, path string) []map[string]any {
 
 func historyOf(frames []map[string]any) (history, live []map[string]any) {
 	for i, f := range frames {
-		if _, ok := f["uptime"]; ok {
+		if f[fromBackfill] != true {
 			return frames[:i], frames[i:]
 		}
 	}

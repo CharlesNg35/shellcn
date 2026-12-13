@@ -2,7 +2,6 @@ package proxmox
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"sort"
 	"time"
@@ -79,9 +78,9 @@ func metricsLoop(rc *plugin.RequestContext, client plugin.ClientStream, statusPa
 	})
 }
 
-// backfill replays the last hour of the server's own RRD averages, oldest
-// first and each with its own ts, so the chart opens with history. A host that
-// cannot serve RRD data starts with live samples instead.
+// backfill sends the last hour of the server's own RRD averages as one
+// backfill frame, oldest first and each with its own ts, so the chart opens
+// with history. A host that cannot serve RRD data starts with live samples.
 func backfill(ctx context.Context, s *Session, client plugin.ClientStream, rrdPath string) error {
 	rrdCtx, cancel := context.WithTimeout(ctx, rrdTimeout)
 	rows, err := s.list(rrdCtx, rrdPath+"?timeframe=hour&cf=AVERAGE")
@@ -89,13 +88,7 @@ func backfill(ctx context.Context, s *Session, client plugin.ClientStream, rrdPa
 	if err != nil {
 		return nil
 	}
-	enc := json.NewEncoder(client)
-	for _, f := range rrdFrames(rows, time.Now()) {
-		if err := enc.Encode(f); err != nil {
-			return err
-		}
-	}
-	return nil
+	return plugin.WriteMetricsBackfill(client, rrdFrames(rows, time.Now()))
 }
 
 // rrdRates maps RRD columns, already averaged per second, to the rate series
