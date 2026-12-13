@@ -377,13 +377,21 @@ describe("ObjectDetailPanel density and detail", () => {
   }
 
   it("lays short properties out in two columns and lets long ones span", async () => {
-    const w = await mountWith({ name: "web", labels: { app: "web" } }, [
-      { key: "name", label: "Name" },
-      { key: "labels", label: "Labels", type: "json" },
-    ]);
+    const w = await mountWith(
+      { name: "web", kind: "pod", labels: { app: "web" }, node: "n1" },
+      [
+        { key: "name", label: "Name" },
+        { key: "kind", label: "Kind" },
+        { key: "labels", label: "Labels", type: "json" },
+        { key: "node", label: "Node" },
+      ],
+    );
     expect(w.get("dl").classes()).toContain("@4xl:grid-cols-2");
     expect(row(w, "Name").classes()).not.toContain("@4xl:col-span-2");
+    expect(row(w, "Kind").classes()).not.toContain("@4xl:col-span-2");
     expect(row(w, "Labels").classes()).toContain("@4xl:col-span-2");
+    // Alone in its row, a short property spans it, so its divider does too.
+    expect(row(w, "Node").classes()).toContain("@4xl:col-span-2");
   });
 
   it("shows an empty badge as a plain dash and colours a state by severity", async () => {

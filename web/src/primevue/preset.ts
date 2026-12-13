@@ -376,11 +376,15 @@ const peerFocusRing =
   "peer-focus-visible:ring-2 peer-focus-visible:ring-primary-500 peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-surface-0 dark:peer-focus-visible:ring-offset-surface-900";
 
 // PrimeVue sets aria-level on every menu item, which ARIA does not allow on
-// menuitem; the pass-through runs after it, so undefined drops it.
+// menuitem, and names it by aria-label, its label alone, though an item can
+// also show its shortcut and the name must hold all the visible text. The
+// pass-through runs after both, so undefined drops them and the item is named
+// by its content.
 const menuItem = {
   class:
     "relative data-[p-disabled=true]:pointer-events-none data-[p-disabled=true]:opacity-40 [&[data-p-focused=true]>div]:bg-surface-100 dark:[&[data-p-focused=true]>div]:bg-surface-800",
   "aria-level": undefined,
+  "aria-label": undefined,
 };
 
 // PrimeVue marks a partly checked box on its root only (data-p-indeterminate),
@@ -391,7 +395,7 @@ export const checkbox = {
   input: "peer absolute inset-0 cursor-pointer opacity-0",
   box: cn(
     peerFocusRing,
-    "flex h-4 w-4 items-center justify-center rounded border border-surface-300 bg-surface-0 transition-colors hover:border-surface-400 dark:border-surface-500 dark:bg-surface-950 dark:hover:border-surface-400 data-[p~=checked]:border-primary-500 data-[p~=checked]:bg-primary-500 data-[p~=checked]:text-white data-[p~=checked]:hover:border-primary-600 data-[p~=checked]:hover:bg-primary-600 dark:data-[p~=checked]:border-primary-500 dark:data-[p~=checked]:bg-primary-500 dark:data-[p~=checked]:hover:border-primary-600 dark:data-[p~=checked]:hover:bg-primary-600 group-data-[p-indeterminate=true]/checkbox:border-primary-500 group-data-[p-indeterminate=true]/checkbox:bg-primary-500 group-data-[p-indeterminate=true]/checkbox:hover:border-primary-600 group-data-[p-indeterminate=true]/checkbox:hover:bg-primary-600",
+    "flex h-4 w-4 items-center justify-center rounded border border-surface-500 bg-surface-0 transition-colors hover:border-surface-600 dark:border-surface-500 dark:bg-surface-950 dark:hover:border-surface-400 data-[p~=checked]:border-primary-500 data-[p~=checked]:bg-primary-500 data-[p~=checked]:text-white data-[p~=checked]:hover:border-primary-600 data-[p~=checked]:hover:bg-primary-600 dark:data-[p~=checked]:border-primary-500 dark:data-[p~=checked]:bg-primary-500 dark:data-[p~=checked]:hover:border-primary-600 dark:data-[p~=checked]:hover:bg-primary-600 group-data-[p-indeterminate=true]/checkbox:border-primary-500 group-data-[p-indeterminate=true]/checkbox:bg-primary-500 group-data-[p-indeterminate=true]/checkbox:hover:border-primary-600 group-data-[p-indeterminate=true]/checkbox:hover:bg-primary-600",
   ),
   icon: "h-3 w-3 text-white",
 };
@@ -401,7 +405,7 @@ const radioButton = {
   input: "peer absolute inset-0 cursor-pointer opacity-0",
   box: cn(
     peerFocusRing,
-    "flex h-4 w-4 items-center justify-center rounded-full border border-surface-300 bg-surface-0 transition-colors hover:border-surface-400 dark:border-surface-500 dark:bg-surface-950 dark:hover:border-surface-400 data-[p~=checked]:border-primary-500 data-[p~=checked]:bg-primary-500 data-[p~=checked]:hover:border-primary-600 data-[p~=checked]:hover:bg-primary-600 dark:data-[p~=checked]:border-primary-500 dark:data-[p~=checked]:bg-primary-500 dark:data-[p~=checked]:hover:border-primary-600 dark:data-[p~=checked]:hover:bg-primary-600",
+    "flex h-4 w-4 items-center justify-center rounded-full border border-surface-500 bg-surface-0 transition-colors hover:border-surface-600 dark:border-surface-500 dark:bg-surface-950 dark:hover:border-surface-400 data-[p~=checked]:border-primary-500 data-[p~=checked]:bg-primary-500 data-[p~=checked]:hover:border-primary-600 data-[p~=checked]:hover:bg-primary-600 dark:data-[p~=checked]:border-primary-500 dark:data-[p~=checked]:bg-primary-500 dark:data-[p~=checked]:hover:border-primary-600 dark:data-[p~=checked]:hover:bg-primary-600",
   ),
   icon: "h-2 w-2 rounded-full bg-white",
 };

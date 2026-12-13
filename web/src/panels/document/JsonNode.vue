@@ -55,7 +55,7 @@ const preview = computed(() => {
       @toggle="onToggle"
     >
       <summary
-        class="cursor-pointer text-surface-700 select-none dark:text-surface-200"
+        class="min-h-6 cursor-pointer py-0.5 text-surface-700 select-none dark:text-surface-200"
       >
         <span
           v-if="name !== undefined"
@@ -80,7 +80,7 @@ const preview = computed(() => {
         <button
           v-if="hiddenCount > 0"
           type="button"
-          class="cursor-pointer text-primary-600 hover:underline dark:text-primary-300"
+          class="min-h-6 cursor-pointer text-primary-600 hover:underline dark:text-primary-300"
           @click="showMore"
         >
           Show {{ hiddenCount }} more
