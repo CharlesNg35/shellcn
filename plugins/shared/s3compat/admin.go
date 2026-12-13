@@ -531,5 +531,5 @@ func mapAdminError(err error) error {
 			return fmt.Errorf("%w: %s", plugin.ErrInvalidInput, apiErr.ErrorMessage())
 		}
 	}
-	return fmt.Errorf("%w: %v", plugin.ErrUnavailable, err)
+	return fmt.Errorf("%w: %w", plugin.ErrUnavailable, err)
 }

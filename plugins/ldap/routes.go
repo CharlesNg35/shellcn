@@ -816,7 +816,7 @@ func ldapErr(err error) error {
 	case ldapv3.IsErrorWithCode(err, ldapv3.LDAPResultInsufficientAccessRights):
 		return fmt.Errorf("%w: insufficient access rights", plugin.ErrForbidden)
 	default:
-		return fmt.Errorf("%w: %v", plugin.ErrUnavailable, err)
+		return fmt.Errorf("%w: %w", plugin.ErrUnavailable, err)
 	}
 }
 

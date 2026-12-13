@@ -100,5 +100,5 @@ func mongoErr(err error) error {
 	if errors.Is(err, mongo.ErrNoDocuments) {
 		return plugin.ErrNotFound
 	}
-	return fmt.Errorf("%w: %v", plugin.ErrUnavailable, err)
+	return fmt.Errorf("%w: %w", plugin.ErrUnavailable, err)
 }

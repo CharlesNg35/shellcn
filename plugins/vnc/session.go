@@ -51,7 +51,7 @@ func (s *Session) dial(ctx context.Context) (*authedConn, error) {
 	}
 	if err != nil {
 		_ = conn.Close()
-		return nil, fmt.Errorf("%w: %v", plugin.ErrUnavailable, err)
+		return nil, fmt.Errorf("%w: %w", plugin.ErrUnavailable, err)
 	}
 	return &authedConn{conn: conn, serverInit: serverInit}, nil
 }

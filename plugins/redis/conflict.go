@@ -65,7 +65,7 @@ func wireValue(value any) any {
 func canonicalJSON(value any) ([]byte, error) {
 	raw, err := json.Marshal(value)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", plugin.ErrUnavailable, err)
+		return nil, fmt.Errorf("%w: %w", plugin.ErrUnavailable, err)
 	}
 	return canonicalRaw(raw)
 }

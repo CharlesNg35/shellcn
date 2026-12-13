@@ -1379,7 +1379,7 @@ func DockerErr(err error) error {
 	case cerrdefs.IsConflict(err):
 		return fmt.Errorf("%w: %v", plugin.ErrConflict, err)
 	case cerrdefs.IsUnavailable(err):
-		return fmt.Errorf("%w: %v", plugin.ErrUnavailable, err)
+		return fmt.Errorf("%w: %w", plugin.ErrUnavailable, err)
 	default:
 		return err
 	}

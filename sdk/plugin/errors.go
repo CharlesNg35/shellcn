@@ -3,6 +3,7 @@ package plugin
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 )
 
@@ -60,9 +61,29 @@ func UserMessage(err error) string {
 	}
 	var explained *explainedError
 	if errors.As(err, &explained) && msg == explained.Error() {
-		return explained.msg
+		return withoutResolver(explained.msg)
 	}
-	return msg
+	return withoutResolver(msg)
+}
+
+// A failed Go name lookup names the resolver it asked ("lookup db on
+// 10.0.0.2:53: ...") and, on a timeout, the socket it used ("dial udp
+// 10.0.0.2:53", "read udp 172.17.0.3:39283->127.0.0.11:53"). Both are the
+// host's own infrastructure, not the connection's, and the text survives a
+// cause flattened with %v or sent across the plugin boundary as a string.
+const lookupHostPort = `(?:\[[^\]\s]+\]|[^\s:\[\]]+):\d+`
+
+var (
+	resolverAddress = regexp.MustCompile(`(lookup [^\s:]+) on ` + lookupHostPort + `:`)
+	lookupTransport = regexp.MustCompile(`(lookup [^\s:]+): (?:dial|read|write) (?:udp|tcp)[46]? ` + lookupHostPort + `(?:->` + lookupHostPort + `)?:`)
+)
+
+func withoutResolver(msg string) string {
+	if !strings.Contains(msg, "lookup ") {
+		return msg
+	}
+	msg = resolverAddress.ReplaceAllString(msg, "$1:")
+	return lookupTransport.ReplaceAllString(msg, "$1:")
 }
 
 // Explain classifies an error with a sentinel (which sets the HTTP status)

@@ -340,7 +340,7 @@ func (s *Session) execCapture(ctx context.Context, id string, command []string, 
 	}
 	var stdout, stderr bytes.Buffer
 	if _, err := stdcopy.StdCopy(&stdout, &stderr, resp.Reader); err != nil {
-		return stdout.Bytes(), fmt.Errorf("%w: %v", plugin.ErrUnavailable, err)
+		return stdout.Bytes(), fmt.Errorf("%w: %w", plugin.ErrUnavailable, err)
 	}
 	// Wait for the exec to actually finish before trusting the exit code. Over the
 	// agent loopback bridge a streamed write half-closes stdin, and the bridge

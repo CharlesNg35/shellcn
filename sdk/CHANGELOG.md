@@ -4,6 +4,9 @@
 
 - **Reserved audit keys.** `rc.AuditDetail` drops keys that stand for the core's own audit fields (`path`, `connection`, `actor`, `user`, `route`, `event`, `risk`, `result`, `error`, `source`, `session`, `ip` and their `_id` forms, in any case or with any separator). `plugin.IsReservedAuditKey(key)` reports them. The gateway drops them again for every plugin, in-process or external, so a plugin cannot pose as the request's path, connection or actor.
 - **Concurrent audit detail.** `rc.AuditDetail` is safe to call from several goroutines of one handler, and `AuditDetails()` returns a copy.
+- **Lookup addresses stay out of client text.** `UserMessage` and `PublicError` drop the resolver and local socket a failed name lookup names: `lookup db on 10.0.0.2:53: read udp 172.17.0.3:39283->10.0.0.2:53: i/o timeout` reads `lookup db: i/o timeout`, also when the cause was flattened into text.
+- **A classified cancellation keeps its status.** A `context.Canceled` wrapped in an SDK sentinel takes that sentinel's status (`ErrUnavailable` → 503); only an unclassified cancellation is 499, the client having gone away.
+- **Timeouts are 504 where the deadline stays in the chain.** `fmt.Errorf("%w: %w", plugin.ErrUnavailable, err)` over a context deadline is 504 with the cause `timeout`, and its detail is hidden; flattened with `%v`, the same failure stays 503 with its text. The built-in plugins' unavailable wrappers now keep the cause, so their timeouts move from 503 to 504.
 
 ## v0.2.0
 
@@ -19,7 +22,7 @@ Requirements: Go 1.26.12 or later; grpc 1.83.
 ### Upgrade checklist
 
 1. `go get github.com/charlesng35/shellcn/sdk@v0.2.0 && go mod tidy`.
-2. Fix the compile errors under "Breaking: Go API" (three removals and two
+2. Fix the compile errors under "Breaking: Go API" (four removals and two
    type changes).
 3. Run your manifest test (`plugintest.ValidatePlugin`) and fix what the
    stricter validation reports ("Breaking: manifest validation").
@@ -79,6 +82,7 @@ to `TerminalDrainGrace` (2 s). For an upstream that is not a `Channel`, use
 | `grpcplugin.ServeConn(broker, srv) uint32` | `ServeConn(broker, srv, owned ...io.Closer) *Served`: use `.ID` for the broker id. The server serves one Pipe and stops itself; `owned` is closed if the peer never opens it. `grpcplugin.Serve` serves any services the same way. Only plugins that broker their own conns call it. |
 | `RemoteDesktopConfig.Audio` | Removed (it was never wired). `ViewOnlyField` names a bool config field that makes the plugin drop input. |
 | `Schema.ValidateValues` returned the first problem as plain text | Returns `*ValidationError` carrying every `FieldError`. Match it with `errors.Is(err, plugin.ErrInvalidInput)` or `plugin.FieldErrorsFrom(err)`, never on the text. |
+| `plugin.PanelTerminalGrid` (`"terminal_grid"`) and `TerminalGridConfig` | Removed: one terminal panel now splits into panes and tabs itself. Use `PanelTerminal` with `TerminalConfig{MaxPanes: n, Zoom: ..., Search: ...}`; `DefaultPanes` is gone (the panel opens one pane). |
 | `WarnAt`/`CriticalAt float64` on `UsageSpec`, `MetricGauge` and `MetricSeries`, where 0 meant unset | `*float64`: write `WarnAt: plugin.Threshold(80)`. nil is unset and 0 is a threshold like any other, so "critical at 0 free" can be expressed; the JSON carries `0` when set. |
 
 ### Breaking: manifest validation

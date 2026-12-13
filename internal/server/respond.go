@@ -6,9 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net"
 	"net/http"
-	"strings"
 
 	"github.com/charlesng35/shellcn/internal/auth"
 	"github.com/charlesng35/shellcn/internal/connerr"
@@ -37,14 +35,20 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 }
 
 // statusFor maps a sentinel error to an HTTP status (the boundary normalization).
+// A cancellation a plugin classified (its own session closing under
+// ErrUnavailable) keeps the plugin's status; only a bare one means the client
+// went away.
 func statusFor(err error) int {
+	status, classified := plugin.HTTPStatusFor(err)
 	switch {
 	case errors.Is(err, context.Canceled):
+		if classified {
+			return status
+		}
 		return statusClientClosedRequest
 	case errors.Is(err, context.DeadlineExceeded):
 		return http.StatusGatewayTimeout
-	}
-	if status, ok := plugin.HTTPStatusFor(err); ok {
+	case classified:
 		return status
 	}
 	switch {
@@ -66,29 +70,13 @@ func statusFor(err error) int {
 }
 
 // cleanAgentError replaces a noisy tunnel dial failure (internal URL +
-// "session shutdown") with a clear, client-safe message, and drops the
-// gateway's own resolver address from a failed name lookup.
+// "session shutdown") with a clear, client-safe message.
 func cleanAgentError(err error) error {
 	if errors.Is(err, transport.ErrAgentUnavailable) {
 		return fmt.Errorf("%w: %s", plugin.ErrUnavailable, plugin.AgentOfflineMessage)
 	}
-	var dns *net.DNSError
-	if errors.As(err, &dns) && dns.Server != "" {
-		safe := "lookup " + dns.Name + ": " + dns.Err
-		return &rewordedError{msg: strings.Replace(err.Error(), dns.Error(), safe, 1), err: err}
-	}
 	return err
 }
-
-// rewordedError shows a cleaned message while keeping the original chain for
-// errors.Is and errors.As.
-type rewordedError struct {
-	msg string
-	err error
-}
-
-func (e *rewordedError) Error() string { return e.msg }
-func (e *rewordedError) Unwrap() error { return e.err }
 
 // userMessage is the one wording of an error shown to people, whether it ends
 // a request or closes a stream.

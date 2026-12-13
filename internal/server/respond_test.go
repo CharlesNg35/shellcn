@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -70,6 +69,17 @@ func TestWriteErrorContextCanceledIsClientClosed(t *testing.T) {
 	}
 }
 
+// A plugin whose own session closed mid-request classifies the cancellation;
+// that is the target being unavailable, not the client hanging up.
+func TestWriteErrorClassifiedCancelKeepsThePluginStatus(t *testing.T) {
+	rec := httptest.NewRecorder()
+	writeError(rec, nil, fmt.Errorf("%w: %w", plugin.ErrUnavailable, context.Canceled))
+
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status: want %d, got %d", http.StatusServiceUnavailable, rec.Code)
+	}
+}
+
 func TestWriteErrorDeadlineExceededIsGatewayTimeout(t *testing.T) {
 	rec := httptest.NewRecorder()
 	writeError(rec, nil, fmt.Errorf("upstream request: %w", context.DeadlineExceeded))
@@ -83,19 +93,19 @@ func TestWriteErrorDeadlineExceededIsGatewayTimeout(t *testing.T) {
 }
 
 // A failed lookup names the gateway's own resolver; the client sees only the
-// name it asked for, and the error keeps its class.
+// name it asked for, whether the cause stayed in the chain or was flattened
+// into text.
 func TestWriteErrorDropsTheResolverAddress(t *testing.T) {
 	dns := &net.DNSError{Err: "no such host", Name: "db.internal", Server: "10.0.0.2:53", IsNotFound: true}
-	err := fmt.Errorf("%w: dial tcp: %w", plugin.ErrUnavailable, dns)
-
-	rec := httptest.NewRecorder()
-	writeError(rec, nil, err)
-	body := rec.Body.String()
-	if rec.Code != http.StatusServiceUnavailable || strings.Contains(body, "10.0.0.2") || !strings.Contains(body, "lookup db.internal: no such host") {
-		t.Fatalf("status %d body %s", rec.Code, body)
-	}
-	var got *net.DNSError
-	if cleaned := cleanAgentError(err); !errors.As(cleaned, &got) || !errors.Is(cleaned, plugin.ErrUnavailable) {
-		t.Fatalf("the cleaned error lost its chain: %v", cleaned)
+	for _, err := range []error{
+		fmt.Errorf("%w: dial tcp: %w", plugin.ErrUnavailable, dns),
+		fmt.Errorf("%w: %v", plugin.ErrUnavailable, dns),
+	} {
+		rec := httptest.NewRecorder()
+		writeError(rec, nil, err)
+		body := rec.Body.String()
+		if rec.Code != http.StatusServiceUnavailable || strings.Contains(body, "10.0.0.2") || !strings.Contains(body, "lookup db.internal: no such host") {
+			t.Errorf("status %d body %s", rec.Code, body)
+		}
 	}
 }
