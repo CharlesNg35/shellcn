@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   fullyOnScreen,
   nearestInDirection,
-  nearestOnScreen,
+  bestOnScreen,
+  visibleFraction,
   partlyOnScreen,
   type Box,
 } from "./navigation";
@@ -64,12 +65,23 @@ describe("on-screen helpers", () => {
     expect(fullyOnScreen(edge, { ...screen, zoom: 0.5 })).toBe(true);
   });
 
-  it("picks the nearest node fully on screen, then one partly on it", () => {
-    expect(nearestOnScreen(away, [left, edge, away], screen)).toBe("left");
-    const tight = { ...screen, width: 120 };
-    expect(nearestOnScreen(away, [edge, away], tight)).toBe(null);
-    expect(nearestOnScreen(away, [edge, away], { ...screen, width: 260 })).toBe(
-      "edge",
-    );
+  it("measures how much of a node is visible, net of overlays", () => {
+    expect(visibleFraction(left, screen)).toBe(1);
+    expect(visibleFraction(edge, screen)).toBeCloseTo(0.5);
+    const minimap = { left: 50, top: 0, right: 300, bottom: 100 };
+    expect(
+      visibleFraction(left, { ...screen, occluded: [minimap] }),
+    ).toBeCloseTo(0.5);
+  });
+
+  it("hands over to the most visible, most central node", () => {
+    const centre: Box = { id: "centre", x: 100, y: 25, width: 100, height: 50 };
+    expect(bestOnScreen([left, edge, centre, away], screen)).toBe("centre");
+    expect(bestOnScreen([edge, left], screen)).toBe("left");
+    const minimap = { left: 0, top: 0, right: 120, bottom: 100 };
+    expect(
+      bestOnScreen([left, centre], { ...screen, occluded: [minimap] }),
+    ).toBe("centre");
+    expect(bestOnScreen([away], screen)).toBeNull();
   });
 });

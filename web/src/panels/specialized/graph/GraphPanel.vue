@@ -393,10 +393,26 @@ function nodeBoxes(): Box[] {
 }
 
 function screen(): Screen {
+  const frame = graphFrame.value?.getBoundingClientRect();
+  const minimap = graphFrame.value
+    ?.querySelector(".vue-flow__minimap")
+    ?.getBoundingClientRect();
   return {
     ...viewport.value,
-    width: frameWidth.value,
-    height: frameHeight.value,
+    // Measured now: the details strip may have just taken height from it.
+    width: frame?.width ?? frameWidth.value,
+    height: frame?.height ?? frameHeight.value,
+    occluded:
+      frame && minimap
+        ? [
+            {
+              left: minimap.left - frame.left,
+              top: minimap.top - frame.top,
+              right: minimap.right - frame.left,
+              bottom: minimap.bottom - frame.top,
+            },
+          ]
+        : [],
   };
 }
 
@@ -441,10 +457,15 @@ function closeDetails(): boolean {
   return true;
 }
 
-function openNode(id: string): void {
+// The details strip takes height from the canvas, which can push the node
+// off screen and unmount it, so it is brought back into view.
+async function openNode(id: string): Promise<void> {
   selectedId.value = id;
   const node = getNode(id);
   if (node) addSelectedNodes([node]);
+  await nextTick();
+  const box = nodeBoxes().find((b) => b.id === id);
+  if (box) await reveal(box);
 }
 
 // Zooms about the focused node so it keeps its place on screen and stays

@@ -307,13 +307,21 @@ test("postgresql ER diagram: focus and the tab stop survive zooming and panning 
   await page.screenshot({ path: testInfo.outputPath("zoomed-on-node.png") });
 
   const frame = (await g.canvas.boundingBox())!;
-  await g.panBy(frame.width * 0.75);
-  await expect(
-    main(page).locator(`.vue-flow__node[data-id="${id}"]`),
-  ).toHaveCount(0);
-  await expect(stops).toHaveCount(1);
+  const zoomedNode = main(page).locator(`.vue-flow__node[data-id="${id}"]`);
+  for (let i = 0; i < 4 && (await zoomedNode.count()) > 0; i++) {
+    await g.panBy(frame.width * 0.75);
+  }
+  await expect(zoomedNode).toHaveCount(0);
+  // Exactly one stop: a node on screen, or the frame while none holds it.
+  await expect
+    .poll(() =>
+      main(page)
+        .locator('.vue-flow__node[tabindex="0"], .graph-frame[tabindex="0"]')
+        .count(),
+    )
+    .toBe(1);
   expect(await g.tabIntoGraph()).toBeGreaterThan(0);
-  await expect.poll(g.focused).not.toBe("BODY");
+  await expect.poll(g.focused).toMatch(/\./);
   const landed = await g.focused();
   expect(landed).not.toBe(id);
 

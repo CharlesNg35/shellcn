@@ -3,7 +3,7 @@ import type { Node } from "@xyflow/vue";
 import {
   ARROW_DIRECTIONS,
   nearestInDirection,
-  nearestOnScreen,
+  bestOnScreen,
   partlyOnScreen,
   type Box,
   type Screen,
@@ -18,7 +18,7 @@ interface GraphKeyboardOptions {
   updateNode: (id: string, update: Partial<Node>) => void;
   // Brings an off-screen node into view: only on-screen nodes are mounted.
   reveal: (box: Box) => Promise<void>;
-  open: (id: string) => void;
+  open: (id: string) => void | Promise<void>;
   // Closes what Enter opened; false when nothing was open.
   dismiss: () => boolean;
   // `around` is the focused node, which a zoom keeps in place on screen.
@@ -113,13 +113,13 @@ export function useGraphKeyboard(o: GraphKeyboardOptions) {
     engaged = false;
   }
 
-  // The active node left the viewport: the tab stop moves to the nearest
-  // node still on screen, and so does focus when it was lost with the node.
+  // The active node left the viewport: the tab stop moves to the node best
+  // placed on screen, and so does focus when it was lost with the node.
   function handOff(screen: Screen): void {
     const boxes = o.boxes();
     const current = boxes.find((b) => b.id === activeId.value);
     if (!current || partlyOnScreen(current, screen)) return;
-    const next = nearestOnScreen(current, boxes, screen);
+    const next = bestOnScreen(boxes, screen);
     if (!next) return;
     if (engaged && focusLost()) void focus(next);
     else setActive(next);
@@ -145,7 +145,7 @@ export function useGraphKeyboard(o: GraphKeyboardOptions) {
       if (next) void focus(next);
     } else if (event.key === "Enter") {
       if (!id) return;
-      o.open(id);
+      void o.open(id);
     } else if (event.key === "Escape") {
       if (!o.dismiss()) return;
     } else if (zoomKey(event)) {
