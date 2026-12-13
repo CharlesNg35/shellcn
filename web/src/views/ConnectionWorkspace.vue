@@ -387,7 +387,14 @@ const tabPanelId = `${useId()}-tabpanel`;
           class="mr-1"
           @click="disconnect"
         >
-          <span class="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+          <span
+            class="h-1.5 w-1.5 rounded-full bg-emerald-400 @max-[52rem]:hidden"
+          />
+          <AppIcon
+            :icon="{ type: 'lucide', value: 'unplug' }"
+            :size="14"
+            class="hidden @max-[52rem]:inline"
+          />
           <span class="@max-[52rem]:hidden">Disconnect</span>
         </Button>
         <AiChatLauncher

@@ -2,8 +2,17 @@ package rfb
 
 import (
 	"context"
+	"fmt"
 	"io"
+
+	"github.com/charlesng35/shellcn/sdk/plugin"
 )
+
+// ErrClosedBeforePicture reports an upstream that authenticated and then hung
+// up before sending anything, as a server still starting up does. It is
+// unavailability, so viewers retry instead of treating it as a session the
+// remote ended.
+var ErrClosedBeforePicture = fmt.Errorf("%w: the remote desktop closed before sending a picture", plugin.ErrUnavailable)
 
 // BridgeDesktop connects a browser RFB client to an already-authenticated
 // upstream VNC session: it completes the gateway-side handshake (Security
@@ -18,7 +27,13 @@ func BridgeDesktop(ctx context.Context, client, upstream io.ReadWriter, serverIn
 		return err
 	}
 	errc := make(chan error, 2)
-	go func() { _, err := io.Copy(client, upstream); errc <- err }()
+	go func() {
+		n, err := io.Copy(client, upstream)
+		if n == 0 && ignoreEOF(err) == nil {
+			err = ErrClosedBeforePicture
+		}
+		errc <- err
+	}()
 	go func() {
 		if viewOnly {
 			errc <- FilterViewOnly(upstream, client)

@@ -3,7 +3,8 @@ import { useIntervalFn } from "@vueuse/core";
 import type { RemoteDesktopStats } from "./types";
 
 export interface ConnectionRate {
-  bytesPerSecond: number;
+  // Null until two samples exist.
+  bytesPerSecond: number | null;
   width: number;
   height: number;
 }
@@ -28,7 +29,7 @@ export function useConnectionRate(
     const elapsed = last ? (now - last.at) / 1000 : 0;
     const delta = last ? current.bytesReceived - last.bytes : 0;
     rate.value = {
-      bytesPerSecond: elapsed > 0 ? Math.max(0, delta / elapsed) : 0,
+      bytesPerSecond: elapsed > 0 ? Math.max(0, delta / elapsed) : null,
       width: current.width,
       height: current.height,
     };

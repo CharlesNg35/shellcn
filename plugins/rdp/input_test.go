@@ -24,6 +24,8 @@ func (f *fakeSender) send(kind uint16, events ...pdu.InputEventsInterface) {
 			f.events = append(f.events, sentEvent{kind, ev.KeyboardFlags, ev.Unicode})
 		case *pdu.PointerEvent:
 			f.events = append(f.events, sentEvent{kind, ev.PointerFlags, 0})
+		case *pdu.SynchronizeEvent:
+			f.events = append(f.events, sentEvent{kind, 0, 0})
 		}
 	}
 }
@@ -59,7 +61,7 @@ func TestKeysymFallbackSendsExtendedAndUnicodeKeys(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			out := &fakeSender{}
-			(&bridge{out: out}).KeyEvent(tc.down, tc.keysym)
+			(&bridge{out: out, unicodeText: true}).KeyEvent(tc.down, tc.keysym)
 			if !reflect.DeepEqual(out.events, tc.want) {
 				t.Fatalf("events = %+v, want %+v", out.events, tc.want)
 			}
@@ -80,7 +82,7 @@ func TestShortcutsUsePhysicalKeys(t *testing.T) {
 		{pdu.INPUT_EVENT_SCANCODE, 0, 0x2e},
 		{pdu.INPUT_EVENT_SCANCODE, pdu.KBDFLAGS_RELEASE, 0x2e},
 		{pdu.INPUT_EVENT_SCANCODE, pdu.KBDFLAGS_RELEASE, 0x1d},
-		{pdu.INPUT_EVENT_UNICODE, 0, 'c'},
+		{pdu.INPUT_EVENT_SCANCODE, 0, 0x2e},
 	}
 	if !reflect.DeepEqual(out.events, want) {
 		t.Fatalf("events = %+v, want %+v", out.events, want)
@@ -153,16 +155,54 @@ func TestPointerButtonsSendEdgesOnly(t *testing.T) {
 	}
 }
 
-func TestTypeTextSendsUnicodeAndEnter(t *testing.T) {
+func TestTypedTextUsesUSScancodesWithShift(t *testing.T) {
+	scan := func(flags, code uint16) sentEvent { return sentEvent{pdu.INPUT_EVENT_SCANCODE, flags, code} }
+	up := uint16(pdu.KBDFLAGS_RELEASE)
 	out := &fakeSender{}
-	(&bridge{out: out}).TypeText("é\r\n")
+	b := &bridge{out: out}
+	for _, keysym := range []uint32{0x41, 0x7e, 0x61, 0xe9} { // A ~ a é
+		b.KeyEvent(true, keysym)
+		b.KeyEvent(false, keysym)
+	}
 	want := []sentEvent{
+		scan(0, 0x2a), scan(0, 0x1e), scan(up, 0x1e), scan(up, 0x2a),
+		scan(0, 0x2a), scan(0, 0x29), scan(up, 0x29), scan(up, 0x2a),
+		scan(0, 0x1e), scan(up, 0x1e),
 		{pdu.INPUT_EVENT_UNICODE, 0, 0xe9},
-		{pdu.INPUT_EVENT_UNICODE, pdu.KBDFLAGS_RELEASE, 0xe9},
-		{pdu.INPUT_EVENT_SCANCODE, 0, 0x1c},
-		{pdu.INPUT_EVENT_SCANCODE, pdu.KBDFLAGS_RELEASE, 0x1c},
+		{pdu.INPUT_EVENT_UNICODE, up, 0xe9},
 	}
 	if !reflect.DeepEqual(out.events, want) {
 		t.Fatalf("events = %+v, want %+v", out.events, want)
+	}
+}
+
+func TestTypedCapitalWhileShiftIsHeldAddsNoShift(t *testing.T) {
+	out := &fakeSender{}
+	b := &bridge{out: out}
+	b.ScancodeEvent(true, 0xffe1, 0x2a)
+	b.KeyEvent(true, 0x41)
+	want := []sentEvent{{pdu.INPUT_EVENT_SCANCODE, 0, 0x2a}, {pdu.INPUT_EVENT_SCANCODE, 0, 0x1e}}
+	if !reflect.DeepEqual(out.events, want) {
+		t.Fatalf("events = %+v, want %+v", out.events, want)
+	}
+}
+
+func TestResetKeyboardSyncsAndReleasesModifiers(t *testing.T) {
+	out := &fakeSender{}
+	resetKeyboard(out, 0)
+	if out.events[0] != (sentEvent{pdu.INPUT_EVENT_SYNC, 0, 0}) {
+		t.Fatalf("first event = %+v, want a synchronize event", out.events[0])
+	}
+	released := map[uint16]int{}
+	for _, ev := range out.events[1:] {
+		if ev.kind != pdu.INPUT_EVENT_SCANCODE || ev.flags&pdu.KBDFLAGS_RELEASE == 0 {
+			t.Fatalf("unexpected event %+v", ev)
+		}
+		released[ev.code]++
+	}
+	for _, code := range []uint16{0x1d, 0x38, 0x2a, 0x36, 0x5b, 0x5c} {
+		if released[code] == 0 {
+			t.Errorf("modifier %#x not released", code)
+		}
 	}
 }

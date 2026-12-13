@@ -10,6 +10,12 @@ import (
 )
 
 const (
+	fieldKeyboard   = "keyboard_layout"
+	keyboardUS      = "en-us"
+	keyboardUnicode = "unicode"
+)
+
+const (
 	defaultPort   = 3389
 	defaultWidth  = 1280
 	defaultHeight = 800
@@ -59,7 +65,7 @@ func configSchema(protocol string) plugin.Schema {
 			{Key: fieldTLSFingerprint, Label: "Pinned certificate fingerprint", Type: plugin.FieldText, Pin: true, Placeholder: "SHA256:AB:CD:...", Help: "Leave empty to review and trust the fingerprint on first connect.", VisibleWhen: &plugin.Condition{AllOf: []plugin.Rule{{Field: fieldTLSMode, Op: plugin.OpEq, Value: tlsModePinned}}}},
 		}},
 		{Name: "Display", Fields: []plugin.Field{
-			{Key: "resolution", Label: "Desktop size", Type: plugin.FieldSelect, Default: "1280x800", Help: "Initial remote desktop size. The browser scales this fixed session to fit the panel.", Options: []plugin.Option{
+			{Key: "resolution", Label: "Desktop size", Type: plugin.FieldSelect, Default: "1280x800", Help: "Remote desktop size at connect. Choose Match panel size in the desktop's Display settings to follow the panel instead.", Options: []plugin.Option{
 				{Label: "1280 x 800", Value: "1280x800"},
 				{Label: "1600 x 900", Value: "1600x900"},
 				{Label: "1920 x 1080", Value: "1920x1080"},
@@ -68,6 +74,10 @@ func configSchema(protocol string) plugin.Schema {
 				{Label: "1366 x 768", Value: "1366x768"},
 				{Label: "1024 x 768", Value: "1024x768"},
 			}},
+			{Key: fieldKeyboard, Label: "Remote keyboard layout", Type: plugin.FieldSelect, Default: keyboardUS, Options: []plugin.Option{
+				{Label: "English (US)", Value: keyboardUS},
+				{Label: "Other layout (type characters as Unicode)", Value: keyboardUnicode},
+			}, Help: "How typed characters reach the remote: text sent with Type it, and input from an IME or a phone keyboard. US keys work with every RDP server but put characters at US key positions on a remote set to another layout (AZERTY, QWERTZ); Unicode types them exactly but some servers (FreeRDP, xrdp) drop characters they cannot map. Physical keys always follow your own layout."},
 			{Key: "view_only", Label: "View only", Type: plugin.FieldToggle, Default: false, Help: "The gateway drops keyboard, mouse, clipboard and resize input, so nobody can act on this desktop through ShellCN."},
 		}},
 	}}
@@ -83,6 +93,7 @@ type connectOptions struct {
 	Height   int
 	TLS      tlsPolicy
 	ViewOnly bool
+	Unicode  bool
 }
 
 // parseResolution turns "1920x1080" into width/height, falling back to the
@@ -129,6 +140,7 @@ func parseConnectOptions(cfg plugin.ConnectConfig) (connectOptions, error) {
 		Height:   h,
 		TLS:      policy,
 		ViewOnly: cfg.Bool("view_only"),
+		Unicode:  cfg.String(fieldKeyboard) == keyboardUnicode,
 	}
 	if auth == "credential" {
 		if secret := cfg.CredentialValueFor(plugin.CredentialRefField, "password"); secret != "" {
@@ -166,14 +178,15 @@ func connect(cfg plugin.ConnectConfig) (plugin.Session, error) {
 		dial = cfg.Net.DialContext
 	}
 	return &Session{opts: rdpOptions{
-		addr:     net.JoinHostPort(opts.Host, strconv.Itoa(opts.Port)),
-		domain:   opts.Domain,
-		user:     opts.User,
-		password: opts.Password,
-		width:    opts.Width,
-		height:   opts.Height,
-		tls:      opts.TLS,
-		dial:     dial,
-		viewOnly: opts.ViewOnly,
+		addr:        net.JoinHostPort(opts.Host, strconv.Itoa(opts.Port)),
+		domain:      opts.Domain,
+		user:        opts.User,
+		password:    opts.Password,
+		width:       opts.Width,
+		height:      opts.Height,
+		tls:         opts.TLS,
+		dial:        dial,
+		viewOnly:    opts.ViewOnly,
+		unicodeText: opts.Unicode,
 	}}, nil
 }
