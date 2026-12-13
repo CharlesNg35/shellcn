@@ -38,3 +38,38 @@ export async function measureDom(page: Page): Promise<DomCounters> {
     await cdp.detach();
   }
 }
+
+export interface DomCounts {
+  nodes: number;
+  attached: number;
+  bodyChildren: number;
+  listeners: number;
+  heapMb: number;
+}
+
+// Chromium-only: after a full GC, the live DOM nodes, JS event listeners and
+// heap the page holds; detached nodes still referenced count too.
+export async function domCounts(page: Page): Promise<DomCounts> {
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    await cdp.send("HeapProfiler.collectGarbage");
+    await cdp.send("HeapProfiler.collectGarbage");
+    await cdp.send("Performance.enable");
+    const { metrics } = await cdp.send("Performance.getMetrics");
+    const metric = (name: string) =>
+      metrics.find((m) => m.name === name)?.value ?? 0;
+    const { attached, bodyChildren } = await page.evaluate(() => ({
+      attached: document.getElementsByTagName("*").length,
+      bodyChildren: document.body.childElementCount,
+    }));
+    return {
+      nodes: metric("Nodes"),
+      attached,
+      bodyChildren,
+      listeners: metric("JSEventListeners"),
+      heapMb: megabytes(metric("JSHeapUsedSize")),
+    };
+  } finally {
+    await cdp.detach();
+  }
+}
