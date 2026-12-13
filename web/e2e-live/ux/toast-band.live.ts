@@ -103,6 +103,24 @@ test("toast band: the files Load more bar at 200% zoom stays clear", async ({
   await shot(page, "files-load-more-200");
 });
 
+// The shell dock, opened from the connection header; the strip carries the
+// collapse toggle in either state.
+async function openShellDock(page: Page): Promise<Locator> {
+  await main(page)
+    .getByRole("button", { name: /Docker shell/i })
+    .first()
+    .click();
+  await page
+    .getByRole("dialog", { name: "Docker shell" })
+    .getByRole("button", { name: "Docker shell" })
+    .click();
+  const dock = page.locator("[data-bottom-dock]").filter({
+    has: page.getByRole("button", { name: /^(Collapse|Expand) dock$/ }),
+  });
+  await expect(dock).toBeVisible({ timeout: 30_000 });
+  return dock;
+}
+
 // The toaster's bottom offset against the top of the lowest visible docked
 // bar, both measured from the viewport's bottom edge.
 async function toasterClearance(page: Page) {
@@ -127,16 +145,8 @@ test("toast band: a paginator that drops when the bottom dock collapses stays cl
   connectLive,
 }) => {
   await connectLive("docker");
-  await main(page)
-    .getByRole("button", { name: /Docker shell/i })
-    .first()
-    .click();
-  await page
-    .getByRole("dialog", { name: "Docker shell" })
-    .getByRole("button", { name: "Docker shell" })
-    .click();
+  await openShellDock(page);
   const collapse = page.getByRole("button", { name: "Collapse dock" });
-  await expect(collapse).toBeVisible({ timeout: 30_000 });
   await openTreeItem(page, "Containers");
   await expect(main(page).locator("tbody tr[data-rid]").first()).toBeVisible({
     timeout: 30_000,
@@ -160,4 +170,39 @@ test("toast band: a paginator that drops when the bottom dock collapses stays cl
   await expect
     .poll(async () => (await toasterClearance(page)).toaster)
     .toBe(open.toaster);
+});
+
+test("toast band: an open bottom dock keeps its tab strip clear", async ({
+  page,
+  connectLive,
+}) => {
+  await connectLive("docker");
+  await openTreeItem(page, "Images");
+  await expectRow(page, "alpine");
+  const dock = await openShellDock(page);
+
+  // A click opens the image; focus the cell to copy it instead.
+  const cell = grid(page)
+    .locator("tbody tr >> nth=0")
+    .locator("td[data-col]")
+    .first();
+  await cell.focus();
+  await page.keyboard.press("ControlOrMeta+c");
+  const toast = page.locator(".shell-toast", { hasText: "Copied" });
+  await expect(toast).toBeVisible();
+  await expectToastClearsDock(toast, dock);
+  // The grid's pager rests on the dock and stays clear as well.
+  const pager = page.locator("[data-bottom-dock]").first();
+  await expect(pager).toBeVisible();
+  await expectToastClearsDock(toast, pager);
+  await shot(page, "docker-open-dock");
+
+  await page.mouse.move(0, 0);
+  await expect(toast).toHaveCount(0, { timeout: 15_000 });
+  await page.getByRole("button", { name: "Collapse dock" }).click();
+  await cell.focus();
+  await page.keyboard.press("ControlOrMeta+c");
+  await expect(toast).toBeVisible();
+  await expectToastClearsDock(toast, dock);
+  await shot(page, "docker-collapsed-dock");
 });
