@@ -175,3 +175,15 @@ func TestWebTunnelRoutesCarryRisk(t *testing.T) {
 		t.Fatalf("missing routes: %v", want)
 	}
 }
+
+func TestTunnelsTabOffersOpenOnEveryRow(t *testing.T) {
+	cfg := TunnelsTab("ssh").Config.(plugin.TableConfig)
+	if len(cfg.InlineActionIDs) != 1 || cfg.InlineActionIDs[0] != "ssh.tunnel.open" {
+		t.Fatalf("inline actions = %v, want the open action", cfg.InlineActionIDs)
+	}
+	for _, col := range cfg.Columns {
+		if col.Key == "createdAt" && col.Type != plugin.ColumnRelativeTime {
+			t.Fatalf("createdAt type = %q, want relative time", col.Type)
+		}
+	}
+}

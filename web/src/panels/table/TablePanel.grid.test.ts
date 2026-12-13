@@ -213,6 +213,18 @@ describe("TablePanel grid", () => {
     w.unmount();
   });
 
+  it("shows an inline action as a labeled button on every row and runs it for that row", async () => {
+    const w = mountGrid({ inlineActionIds: ["restart"] });
+    await flushPromises();
+    const buttons = w.findAll('[data-test="row-inline-action"]');
+    expect(buttons).toHaveLength(2);
+    expect(buttons[1].text()).toBe("Restart");
+    await buttons[1].trigger("click");
+    await flushPromises();
+    expect(urls.some((u) => u.includes("c.restart"))).toBe(true);
+    w.unmount();
+  });
+
   it("offers a ⋮ menu on every row", async () => {
     const w = mountGrid({ menuActionIds: ["restart"] });
     await flushPromises();

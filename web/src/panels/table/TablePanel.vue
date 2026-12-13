@@ -136,6 +136,7 @@ import { badgeClassFor } from "../shared/severity";
 import PanelError from "../shared/PanelError.vue";
 import FormField from "../form/FormField.vue";
 import AppIcon from "@/components/AppIcon.vue";
+import { targetOf } from "../shared/useActionRunner";
 import { useDirtyGuard } from "../shared/useDirtyGuard";
 import { useCloseGuard } from "@/panels/core/closeGuard";
 import { useConnectionInvalidationRefresh } from "../shared/useConnectionInvalidationRefresh";
@@ -329,11 +330,15 @@ const menuActions = computed(() => {
   return [
     ...rowActions.value,
     ...resolveActions(tableConfig.value?.menuActionIds ?? []),
+    ...resolveActions(tableConfig.value?.inlineActionIds ?? []),
   ].filter(
     (a) =>
       a.routeId !== builtInDelete && !seen.has(a.id) && Boolean(seen.add(a.id)),
   );
 });
+const inlineActions = computed(() =>
+  resolveActions(tableConfig.value?.inlineActionIds ?? []),
+);
 const emptyText = computed(() => tableConfig.value?.emptyText ?? "No rows.");
 const note = computed(() => tableConfig.value?.note ?? "");
 
@@ -962,11 +967,15 @@ const bindings = useColumnBindings({
   showDelete: showDeleteColumn,
   showDetail: showDetailColumn,
   showMenu: showMenuColumn,
+  inlineActions: computed(() =>
+    rows.value.length ? inlineActions.value.length : 0,
+  ),
 });
 const {
   selectBinding,
   deleteBinding,
   detailBinding,
+  inlineBinding,
   menuBinding,
   columnBindings,
 } = bindings;
@@ -1005,11 +1014,15 @@ provideGrid({
   selectBinding,
   deleteBinding,
   detailBinding,
+  inlineBinding,
   menuBinding,
   selectable,
   showDelete: showDeleteColumn,
   showDetail: showDetailColumn,
   showMenu: showMenuColumn,
+  inlineActions,
+  busyAction: computed(() => rowMenu.runner.busyAction.value),
+  runInline: (action, row) => rowMenu.runner.run(action, [targetOf(row)]),
   staged,
   rid,
   rowClass,

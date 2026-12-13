@@ -125,16 +125,16 @@ test("a web tunnel opens a page only the SSH server can reach", async ({
     .getByRole("button", { name: /^(Save|Create|New tunnel)$/ })
     .click();
   await expect(form).toBeHidden();
+  await expect(
+    page.locator(".shell-toast", { hasText: 'Tunnel "Loopback app" created' }),
+  ).toBeVisible();
 
   const row = main.locator("tbody tr").filter({ hasText: "Loopback app" });
   await expect(row).toContainText(`localhost:${tunnelPort}`);
+  await expect(row.locator('td[data-col="createdAt"]')).toHaveText(/^\d+s$/);
   await snap(page, "tunnels-list");
 
-  await row.locator('[data-test="row-menu-button"]').click();
-  await page
-    .locator('[data-test="grid-row-menu"]')
-    .getByRole("menuitem", { name: "Open" })
-    .click();
+  await row.getByRole("button", { name: "Open", exact: true }).click();
   const confirm = page.getByRole("dialog");
   await expect(confirm).toContainText("Every request through it is audited");
   await snapOverlay(page, "tunnel-open-confirm");
@@ -148,4 +148,18 @@ test("a web tunnel opens a page only the SSH server can reach", async ({
     path: `${live.root}/tmp/screens/ssh-depth/tunnel-opened.png`,
   });
   await opened.close();
+
+  await row.locator('[data-test="row-menu-button"]').click();
+  await page
+    .locator('[data-test="grid-row-menu"]')
+    .getByRole("menuitem", { name: "Delete" })
+    .click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: /^Delete/ })
+    .click();
+  await expect(
+    page.locator(".shell-toast", { hasText: 'Tunnel "Loopback app" deleted' }),
+  ).toBeVisible();
+  await expect(main.getByText(/No web tunnels/)).toBeVisible();
 });

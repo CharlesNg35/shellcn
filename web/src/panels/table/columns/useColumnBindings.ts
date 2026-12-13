@@ -3,6 +3,7 @@ import type { Column as ColumnSpec } from "@/types/projection";
 
 export const SELECT_COL_PX = 44;
 export const ACTION_COL_PX = 44;
+export const INLINE_ACTION_PX = 96;
 
 export interface ColumnBinding {
   style: Record<string, string>;
@@ -18,6 +19,7 @@ export interface ColumnBindingOptions {
   showDelete: Ref<boolean>;
   showDetail: Ref<boolean>;
   showMenu: Ref<boolean>;
+  inlineActions: Ref<number>;
 }
 
 const STICKY_LEFT = { "data-sticky": "left" };
@@ -63,8 +65,9 @@ export function useColumnBindings(o: ColumnBindingOptions) {
   );
 
   // Grid columns in order: the checkbox, the data columns, then delete,
-  // detail and the row menu. aria-colindex counts them all so a screen reader
-  // names a cell's position the same way whichever columns are in view.
+  // detail, inline actions and the row menu. aria-colindex counts them all so
+  // a screen reader names a cell's position the same way whichever columns
+  // are in view.
   const leadColumns = computed(() => (o.selectable.value ? 1 : 0));
   const trailingIndex = computed(() => {
     let next = leadColumns.value + o.columns.value.length + 1;
@@ -72,23 +75,30 @@ export function useColumnBindings(o: ColumnBindingOptions) {
     return {
       delete: take(o.showDelete.value),
       detail: take(o.showDetail.value),
+      inline: take(o.inlineActions.value > 0),
       menu: take(o.showMenu.value),
       count: next - 1,
     };
   });
+
+  const inlineWidth = computed(() =>
+    o.inlineActions.value ? o.inlineActions.value * INLINE_ACTION_PX + 8 : 0,
+  );
 
   const extraWidth = computed(
     () =>
       (o.selectable.value ? SELECT_COL_PX : 0) +
       (o.showDelete.value ? ACTION_COL_PX : 0) +
       (o.showDetail.value ? ACTION_COL_PX : 0) +
-      (o.showMenu.value ? ACTION_COL_PX : 0),
+      (o.showMenu.value ? ACTION_COL_PX : 0) +
+      inlineWidth.value,
   );
   // The fixed columns that scroll with the data, after the last data column.
   const trailingWidth = computed(
     () =>
       (o.showDelete.value ? ACTION_COL_PX : 0) +
-      (o.showDetail.value ? ACTION_COL_PX : 0),
+      (o.showDetail.value ? ACTION_COL_PX : 0) +
+      inlineWidth.value,
   );
 
   // The pinned row-menu column at the right edge; overlays keep clear of it.
@@ -106,6 +116,11 @@ export function useColumnBindings(o: ColumnBindingOptions) {
   );
   const detailBinding = computed(() =>
     fixedBinding(ACTION_COL_PX, null, trailingIndex.value.detail, {
+      cell: { class: "text-right" },
+    }),
+  );
+  const inlineBinding = computed(() =>
+    fixedBinding(inlineWidth.value, null, trailingIndex.value.inline, {
       cell: { class: "text-right" },
     }),
   );
@@ -174,6 +189,7 @@ export function useColumnBindings(o: ColumnBindingOptions) {
     selectBinding,
     deleteBinding,
     detailBinding,
+    inlineBinding,
     menuBinding,
     columnBindings,
   };

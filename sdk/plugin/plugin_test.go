@@ -276,6 +276,17 @@ func TestValidateRejectsBadManifests(t *testing.T) {
 				Sections: []plugin.ObjectDetailSection{{Fields: []plugin.ObjectDetailField{{Key: "n", Precision: &nine}}}},
 			}}}
 		}},
+		{"table inline action must exist", "inlineActionIds references unknown action \"ghost\"", func(m *plugin.Manifest, _ *[]plugin.Route) {
+			m.Tabs = []plugin.Panel{{Key: "table", Label: "Table", Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "x.list"}, Config: plugin.TableConfig{
+				InlineActionIDs: []string{"ghost"},
+			}}}
+		}},
+		{"table inline actions are bounded", "inlineActionIds: at most 2", func(m *plugin.Manifest, _ *[]plugin.Route) {
+			m.Actions = []plugin.Action{{ID: "x.a", Label: "A", RouteID: "x.list"}}
+			m.Tabs = []plugin.Panel{{Key: "table", Label: "Table", Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "x.list"}, Config: plugin.TableConfig{
+				InlineActionIDs: []string{"x.a", "x.a", "x.a"},
+			}}}
+		}},
 		{"table watch source must be stream", "invalid stream method", func(m *plugin.Manifest, _ *[]plugin.Route) {
 			m.Tabs = []plugin.Panel{{Key: "table", Label: "Table", Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "x.list"}, Config: plugin.TableConfig{
 				Watch: &plugin.DataSource{RouteID: "x.list"},

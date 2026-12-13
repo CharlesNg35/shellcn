@@ -6,6 +6,7 @@ import {
   type Ref,
 } from "vue";
 import type {
+  Action,
   Column as ColumnSpec,
   Icon,
   ResourceIdentity,
@@ -23,11 +24,16 @@ export interface GridContext {
   selectBinding: ComputedRef<ColumnBinding>;
   deleteBinding: ComputedRef<ColumnBinding>;
   detailBinding: ComputedRef<ColumnBinding>;
+  inlineBinding: ComputedRef<ColumnBinding>;
   menuBinding: ComputedRef<ColumnBinding>;
   selectable: Ref<boolean>;
   showDelete: Ref<boolean>;
   showDetail: Ref<boolean>;
   showMenu: Ref<boolean>;
+  // A row's main actions, shown as buttons beside its menu.
+  inlineActions: ComputedRef<Action[]>;
+  busyAction: ComputedRef<string | null>;
+  runInline: (action: Action, row: Row) => void;
   staged: Ref<boolean>;
   rid: (row: Row) => string;
   rowClass: (row: Row) => string;

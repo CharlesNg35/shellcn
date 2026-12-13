@@ -224,6 +224,10 @@ const (
 	RowClickNone     RowClickAction = "none"
 )
 
+// MaxInlineActions bounds TableConfig.InlineActionIDs, so every row keeps
+// room for its data.
+const MaxInlineActions = 2
+
 // TableConfig drives the generic table panel. Editable tables use RowKey plus
 // Insert/Update/Delete routes with uniform mutation bodies.
 type TableConfig struct {
@@ -236,6 +240,10 @@ type TableConfig struct {
 	// right-click menu (with the row as the action's resource), next to the
 	// RowActionIDs.
 	MenuActionIDs []string `json:"menuActionIds,omitempty"`
+	// InlineActionIDs are a row's main actions (Open, Connect), shown as a
+	// labeled button on every row instead of only in its ⋮ menu, where they
+	// stay too. At most MaxInlineActions.
+	InlineActionIDs []string `json:"inlineActionIds,omitempty"`
 	// Selectable makes rows selectable (checkboxes) even without RowActionIDs —
 	// for a browse table where actions live in the detail view, not a row bar.
 	// Declaring RowActionIDs implies it.

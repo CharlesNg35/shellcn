@@ -176,6 +176,7 @@ export interface TablePanelConfig {
   actionIds?: string[];
   rowActionIds?: string[];
   menuActionIds?: string[];
+  inlineActionIds?: string[];
   selectable?: boolean;
   editable?: boolean;
   rowKey?: string[];

@@ -3,6 +3,7 @@ import { interpolate, type ConnectionFacts } from "@/api/dataSource";
 import { isVisible } from "../form/condition";
 import { requestValues } from "../form/defaults";
 import { countNoun } from "@/lib/plural";
+import { pastParticiple } from "@/lib/verbs";
 import { isDangerous } from "./actionRules";
 import {
   ActionEffectType,
@@ -208,6 +209,50 @@ export function confirmHeader(
   return action.noun && actionVerb(action) === action.label && !action.verb
     ? `${action.label} ${action.noun.one} ${named}`
     : `${action.label} ${named}`;
+}
+
+function capitalize(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+// outcomeWords splits an action into the verb it performs and what it acts
+// on: the declared noun, else the rest of a "<verb> <thing>" label.
+function outcomeWords(action: Action): {
+  done: string | null;
+  subject: string;
+} {
+  if (action.noun)
+    return {
+      done: pastParticiple(actionVerb(action)),
+      subject: action.noun.one,
+    };
+  const [verb = "", ...rest] = action.label.split(" ");
+  return { done: pastParticiple(verb), subject: rest.join(" ") };
+}
+
+// successSummary words a finished action as its outcome: 'Tunnel "web"
+// created', "Table created", '"web-1" paused', "3 sessions terminated". An
+// action whose verb has no known past form reads "<title>: done".
+export function successSummary(
+  action: Action,
+  targets: ActionTarget[],
+  ctx: ConfirmContext = {},
+): string {
+  const fallback = `${confirmHeader(action, targets, ctx)}: done`;
+  const { done, subject } = outcomeWords(action);
+  if (!done) return fallback;
+  if (targets.length > 1) {
+    return action.noun
+      ? `${capitalize(countNoun(targets.length, action.noun))} ${done}`
+      : fallback;
+  }
+  const target = targets[0];
+  // A bare verb ("Pause") on a resource names it: '"web-1" paused'.
+  const named =
+    namedTarget(action, target, ctx) ||
+    (!subject && target ? fallbackName(target) : "");
+  const words = [subject, named && `"${named}"`].filter(Boolean).join(" ");
+  return words ? `${capitalize(words)} ${done}` : fallback;
 }
 
 // With a declared noun the dialog asks the question and ConfirmText states

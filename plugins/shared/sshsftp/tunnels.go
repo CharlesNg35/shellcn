@@ -84,19 +84,25 @@ func TunnelsTab(prefix string) plugin.Panel {
 				{Key: "name", Label: "Name", Sortable: true, Filterable: true},
 				{Key: "target", Label: "Target on the server", Filterable: true},
 				{Key: "scheme", Label: "Protocol", Sortable: true},
-				{Key: "createdAt", Label: "Created", Type: plugin.ColumnDateTime, Sortable: true},
+				{Key: "createdAt", Label: "Created", Type: plugin.ColumnRelativeTime, Sortable: true},
 			},
-			ActionIDs:    []string{prefix + ".tunnel.create"},
-			RowActionIDs: []string{prefix + ".tunnel.open", prefix + ".tunnel.delete"},
-			EmptyText:    "No web tunnels. Add one to open a web app that only the server can reach, like ssh -L.",
+			ActionIDs:       []string{prefix + ".tunnel.create"},
+			InlineActionIDs: []string{prefix + ".tunnel.open"},
+			RowActionIDs:    []string{prefix + ".tunnel.delete"},
+			EmptyText:       "No web tunnels. Add one to open a web app that only the server can reach, like ssh -L.",
 		},
 	}
 }
 
+var tunnelNoun = plugin.Noun{One: "tunnel", Other: "tunnels"}
+
 // TunnelActions are the Tunnels tab's actions.
 func TunnelActions(prefix string) []plugin.Action {
 	return []plugin.Action{
-		{ID: prefix + ".tunnel.create", Label: "New tunnel", Icon: plugin.Lucide("plus"), RouteID: prefix + ".tunnel.create"},
+		{
+			ID: prefix + ".tunnel.create", Label: "New tunnel", Icon: plugin.Lucide("plus"), RouteID: prefix + ".tunnel.create",
+			Noun: &tunnelNoun, Target: "${input.name}",
+		},
 		{
 			ID: prefix + ".tunnel.open", Label: "Open", Icon: plugin.Lucide("external-link"), RouteID: prefix + ".tunnel.open", Open: plugin.OpenURL,
 			Params: map[string]string{"id": "${record.id}"}, Confirm: true, Target: "${record.name} (${record.target})",
@@ -104,7 +110,7 @@ func TunnelActions(prefix string) []plugin.Action {
 		},
 		{
 			ID: prefix + ".tunnel.delete", Label: "Delete", Icon: plugin.Lucide("trash"), RouteID: prefix + ".tunnel.delete",
-			Params: map[string]string{"id": "${record.id}"}, Confirm: true, Bulk: true, Noun: &plugin.Noun{One: "tunnel", Other: "tunnels"},
+			Params: map[string]string{"id": "${record.id}"}, Confirm: true, Bulk: true, Noun: &tunnelNoun, Target: "${record.name}",
 		},
 	}
 }
