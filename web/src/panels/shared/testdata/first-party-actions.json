@@ -818,7 +818,8 @@
   {
     "plugin": "proxmox",
     "id": "act.qemu.backup.restore",
-    "label": "Restore"
+    "label": "Restore",
+    "target": "${option.vmid}"
   },
   {
     "plugin": "proxmox",
@@ -890,7 +891,8 @@
   {
     "plugin": "proxmox",
     "id": "act.lxc.backup.restore",
-    "label": "Restore"
+    "label": "Restore",
+    "target": "${option.vmid}"
   },
   {
     "plugin": "proxmox",
