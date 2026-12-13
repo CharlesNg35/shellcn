@@ -6,6 +6,8 @@ import (
 	"net/netip"
 	"net/url"
 	"strings"
+
+	"github.com/charlesng35/shellcn/internal/weborigin"
 )
 
 // trustNoProxy is the trusted_proxies entry that believes no forwarded headers.
@@ -58,12 +60,14 @@ func (c ServerConfig) ParsedPublicURL() (*url.URL, error) {
 	if (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" || u.User != nil {
 		return nil, fmt.Errorf("server.public_url %q: only a scheme and host are allowed", c.PublicURL)
 	}
-	return &url.URL{Scheme: u.Scheme, Host: u.Host}, nil
+	// Browsers send Origin in lower case, and exact-origin checks compare it as is.
+	return &url.URL{Scheme: strings.ToLower(u.Scheme), Host: strings.ToLower(u.Host)}, nil
 }
 
-// checkPublicURLApart refuses a public URL that the proxy origin would also
-// serve: the app trusts its public origin, so a proxied app there would pass
-// the app's cross-origin and WebSocket origin checks.
+// checkPublicURLApart refuses a public URL whose origin the proxy origin would
+// also serve: the app trusts its public origin for writes and WebSockets, so a
+// proxied app there would pass those checks. Origins compare as browsers draw
+// them (scheme, host, effective port), the same way the trust is applied.
 func (c Config) checkPublicURLApart() error {
 	public, err := c.Server.ParsedPublicURL()
 	if err != nil || public == nil {
@@ -73,33 +77,28 @@ func (c Config) checkPublicURLApart() error {
 	if err != nil {
 		return err
 	}
-	pubHost, pubPort := hostPort(public.Scheme, public.Host)
+	pub, ok := weborigin.From(public.Scheme, public.Host)
+	if !ok {
+		return fmt.Errorf("config: server.public_url %q is not an http(s) origin", c.Server.PublicURL)
+	}
 	if proxy == nil {
+		// Proxied apps are then served on the proxy listener's port of the
+		// host the browser used, with the app's scheme.
 		listen, err := c.Proxy.ListenAddr(c.Server.Addr)
 		if err != nil {
 			return err
 		}
-		if _, port, err := net.SplitHostPort(listen); err == nil && port == pubPort {
+		if _, port, err := net.SplitHostPort(listen); err == nil && port == pub.Port {
 			return fmt.Errorf("config: server.public_url %q uses port %s, where proxied apps are served; set proxy.origin or move proxy.addr", c.Server.PublicURL, port)
 		}
 		return nil
 	}
-	proxyHost, proxyPort := hostPort(proxy.Scheme, proxy.Host)
-	under := proxy.Wildcard && strings.HasSuffix(pubHost, "."+proxyHost)
-	if pubPort == proxyPort && (pubHost == proxyHost && !proxy.Wildcard || under) {
+	served, ok := weborigin.From(proxy.Scheme, proxy.Host)
+	if !ok {
+		return fmt.Errorf("config: proxy.origin %q is not an http(s) origin", c.Proxy.Origin)
+	}
+	if (!proxy.Wildcard && pub == served) || (proxy.Wildcard && pub.Under(served)) {
 		return fmt.Errorf("config: server.public_url %q is inside proxy.origin %q; proxied apps must be on another origin", c.Server.PublicURL, c.Proxy.Origin)
 	}
 	return nil
-}
-
-func hostPort(scheme, hostport string) (string, string) {
-	host, port, err := net.SplitHostPort(hostport)
-	if err != nil {
-		host = hostport
-		port = "80"
-		if scheme == "https" {
-			port = "443"
-		}
-	}
-	return strings.ToLower(strings.Trim(host, "[]")), port
 }

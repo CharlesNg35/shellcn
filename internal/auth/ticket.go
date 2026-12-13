@@ -6,12 +6,14 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
 
 	"github.com/charlesng35/shellcn/internal/app"
 	"github.com/charlesng35/shellcn/internal/livelease"
+	"github.com/charlesng35/shellcn/internal/weborigin"
 )
 
 // DefaultTicketTTL is the short lifetime of a WS ticket.
@@ -179,9 +181,10 @@ func sameAudience(got, want []string) bool {
 	return true
 }
 
-// CheckWSOrigin reports whether the request's Origin header is same-site with
-// the Host (or matches an explicit allowlist). A missing Origin is rejected for
-// cross-origin safety on the WS upgrade path.
+// CheckWSOrigin reports whether the request's Origin header names the Host it
+// was sent to, or is one of the allowed origins (scheme://host[:port], compared
+// as whole origins). A missing Origin is rejected for cross-origin safety on
+// the WS upgrade path.
 func CheckWSOrigin(r *http.Request, allowed []string) bool {
 	origin := r.Header.Get("Origin")
 	if origin == "" {
@@ -191,11 +194,15 @@ func CheckWSOrigin(r *http.Request, allowed []string) bool {
 	if err != nil {
 		return false
 	}
-	if u.Host == r.Host {
+	if u.Host != "" && strings.EqualFold(u.Host, r.Host) {
 		return true
 	}
+	got, ok := weborigin.Parse(origin)
+	if !ok {
+		return false
+	}
 	for _, a := range allowed {
-		if u.Host == a {
+		if want, ok := weborigin.Parse(a); ok && want == got {
 			return true
 		}
 	}
