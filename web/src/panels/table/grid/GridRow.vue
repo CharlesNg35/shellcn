@@ -3,7 +3,7 @@ import { ref, watch } from "vue";
 import Button from "primevue/button";
 import Checkbox from "primevue/checkbox";
 import AppIcon from "@/components/AppIcon.vue";
-import { gridClasses } from "@/primevue/preset";
+import { checkbox, gridClasses } from "@/primevue/preset";
 import {
   ColumnType,
   type Column as ColumnSpec,
@@ -77,7 +77,16 @@ const CELL = gridClasses.bodyCell;
       :style="g.selectBinding.value.style"
       data-selection-cell
     >
+      <!-- A row mounting mid-scroll draws the box alone; the real checkbox,
+           the costliest part of a row to mount, follows when scrolling pauses. -->
+      <span v-if="bare" aria-hidden="true" :class="checkbox.root">
+        <span
+          :class="checkbox.box"
+          :data-p="selected ? 'checked' : undefined"
+        />
+      </span>
       <Checkbox
+        v-else
         binary
         :model-value="selected"
         aria-label="Select row"

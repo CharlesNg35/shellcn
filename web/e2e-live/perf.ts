@@ -1,5 +1,14 @@
-import type { Page } from "@playwright/test";
+import { test, type Page } from "@playwright/test";
 import { measureHeap } from "./heap";
+
+// perfSpec makes the calling spec file run untraced. Playwright's trace
+// recorder snapshots the DOM in the page's main thread on every action, which
+// on a long grid or log is a 50–90 ms long task the spec would measure as the
+// app's own. `trace` can only be set through test.use (test.extend cannot
+// override it), so a perf spec calls this once at its top level.
+export function perfSpec(): void {
+  test.use({ trace: "off" });
+}
 
 export interface PerfReport {
   longTasks: number;

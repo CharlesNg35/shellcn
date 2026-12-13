@@ -1,12 +1,14 @@
 import type { Page } from "@playwright/test";
 import { measureDom, measureHeap, megabytes } from "../heap";
 import { serverStats, trackWebSockets } from "../lifecycle-helpers";
-import { startPerf } from "../perf";
+import { perfSpec, startPerf } from "../perf";
 import { probeServer } from "../server";
 import { snap } from "../snap";
 import { expect, main, test } from "../smoke";
 import { seedLogTargets } from "../containers/logTargets";
 import { logViewport, openContainerTab } from "../observability";
+
+perfSpec();
 
 interface Sample {
   label: string;
