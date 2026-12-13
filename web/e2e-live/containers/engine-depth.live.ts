@@ -1,0 +1,250 @@
+import { docker, targetContainer } from "../docker";
+import { expect, expectRow, grid, main, openTreeItem, test } from "../smoke";
+import { snap, snapCurrent } from "../snap";
+
+const engine = targetContainer("docker");
+
+function row(page: import("@playwright/test").Page, text: string) {
+  return grid(page).getByRole("row").filter({ hasText: text }).first();
+}
+
+test("docker depth: overview engine and disk usage, health and ports, volume users", async ({
+  page,
+  connectLive,
+}) => {
+  docker(
+    "exec",
+    engine,
+    "sh",
+    "-c",
+    "docker rm -f live-health >/dev/null 2>&1; docker run -d --name live-health -p 18080:80 --health-cmd 'true' --health-interval 1s alpine:3.20 sleep 2147483647",
+  );
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await connectLive("docker");
+  await openTreeItem(page, "Overview");
+
+  const overview = main(page);
+  await expect(overview.getByText("Local volumes").first()).toBeVisible({
+    timeout: 30_000,
+  });
+  await expect(overview.getByText("Build cache").first()).toBeVisible();
+  await expect(overview.getByText(/API version/i).first()).toBeVisible();
+  await snap(page, "overview");
+
+  await openTreeItem(page, "Containers");
+  await expectRow(page, "live-health");
+  await expect(row(page, "live-health")).toContainText("healthy", {
+    timeout: 30_000,
+  });
+  await expect(row(page, "live-health")).toContainText("18080->80/tcp");
+  await expect(row(page, "live-stopped")).toContainText(/exited/i);
+  await snap(page, "containers");
+
+  await openTreeItem(page, "Volumes");
+  await expect(row(page, "live-vol")).toContainText("live-idle", {
+    timeout: 20_000,
+  });
+  await snap(page, "volumes");
+});
+
+test("docker depth: bulk stop and start over selected containers", async ({
+  page,
+  connectLive,
+}) => {
+  docker(
+    "exec",
+    engine,
+    "sh",
+    "-c",
+    "for n in 1 2; do docker rm -f live-bulk-$n >/dev/null 2>&1; docker run -d --name live-bulk-$n alpine:3.20 sleep 2147483647 >/dev/null; done",
+  );
+  await connectLive("docker");
+  await openTreeItem(page, "Containers");
+  await expectRow(page, "live-bulk-2");
+  for (const name of ["live-bulk-1", "live-bulk-2"]) {
+    await row(page, name).getByRole("checkbox").check();
+  }
+  await main(page).getByRole("button", { name: "Lifecycle" }).click();
+  await page.getByRole("menuitem", { name: /^Stop/ }).click();
+  const confirm = page.getByRole("dialog");
+  if (await confirm.isVisible().catch(() => false)) {
+    await confirm.getByRole("button", { name: /^Stop/ }).last().click();
+  }
+  await expect
+    .poll(
+      () =>
+        docker(
+          "exec",
+          engine,
+          "docker",
+          "ps",
+          "--filter",
+          "name=live-bulk",
+          "-q",
+        ),
+      { timeout: 30_000 },
+    )
+    .toBe("");
+  await expect(row(page, "live-bulk-1")).toContainText(/exited/i, {
+    timeout: 20_000,
+  });
+  await snap(page, "after-bulk-stop");
+  docker(
+    "exec",
+    engine,
+    "sh",
+    "-c",
+    "docker rm -f live-bulk-1 live-bulk-2 >/dev/null",
+  );
+});
+
+test("docker depth: prune preview lists exactly what goes, then prunes", async ({
+  page,
+  connectLive,
+}) => {
+  docker(
+    "exec",
+    engine,
+    "sh",
+    "-c",
+    "docker volume rm live-orphan >/dev/null 2>&1; docker volume create live-orphan >/dev/null",
+  );
+  await connectLive("docker");
+  await openTreeItem(page, "Volumes");
+  await expectRow(page, "live-orphan");
+  await main(page).getByRole("button", { name: "Prune unused" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText("live-orphan")).toBeVisible({
+    timeout: 20_000,
+  });
+  await expect(dialog.getByText("live-vol", { exact: true })).toHaveCount(0);
+  await snapCurrent(page, "volume-prune-preview");
+
+  await dialog.getByRole("button", { name: "Delete volumes" }).click();
+  const confirm = page.getByRole("dialog").last();
+  const phrase = confirm.getByRole("textbox");
+  if (await phrase.isVisible().catch(() => false)) {
+    const want = (
+      await confirm.locator("code, strong").first().textContent()
+    )?.trim();
+    await phrase.fill(want ?? "Delete volumes");
+  }
+  await snapCurrent(page, "volume-prune-confirm");
+  await confirm.getByRole("button", { name: "Delete volumes" }).last().click();
+  await expect
+    .poll(() => docker("exec", engine, "docker", "volume", "ls", "-q"), {
+      timeout: 30_000,
+    })
+    .not.toContain("live-orphan");
+  expect(docker("exec", engine, "docker", "volume", "ls", "-q")).toContain(
+    "live-vol",
+  );
+});
+
+test("docker depth: image pull streams progress to a done state", async ({
+  page,
+  connectLive,
+}) => {
+  docker(
+    "exec",
+    engine,
+    "sh",
+    "-c",
+    "docker image rm busybox:1.36 >/dev/null 2>&1 || true",
+  );
+  await connectLive("docker");
+  await openTreeItem(page, "Images");
+  await expectRow(page, "alpine");
+  await expect(row(page, "alpine")).toContainText("3.20");
+  await main(page).getByRole("button", { name: "Pull image" }).click();
+  const form = page.getByRole("dialog");
+  await form.getByRole("combobox").first().fill("busybox:1.36");
+  await snapCurrent(page, "pull-form");
+  await form.getByRole("button", { name: /Pull/ }).last().click();
+  await expect(page.getByText(/Pulled .*busybox:1\.36/)).toBeVisible({
+    timeout: 120_000,
+  });
+  await snap(page, "pull-done");
+  expect(
+    docker("exec", engine, "docker", "image", "ls", "-q", "busybox:1.36"),
+  ).not.toBe("");
+});
+
+test("swarm depth: secrets and configs with their services, one-click node availability", async ({
+  page,
+  connectLive,
+}) => {
+  docker(
+    "exec",
+    engine,
+    "sh",
+    "-c",
+    "docker config rm live-conf >/dev/null 2>&1; printf 'listen 80;' | docker config create live-conf - >/dev/null",
+  );
+  await connectLive("swarm");
+  await openTreeItem(page, "Secrets");
+  await main(page).getByRole("button", { name: "Create secret" }).click();
+  const form = page.getByRole("dialog");
+  const name = `live_secret_${Date.now()}`;
+  await form.getByLabel("Name").fill(name);
+  await form.getByLabel("Value").fill("s3cr3t-value");
+  await snapCurrent(page, "secret-create");
+  await form
+    .getByRole("button", { name: /Create secret|Run|Submit/ })
+    .last()
+    .click();
+  await expectRow(page, name);
+  expect(
+    docker("exec", engine, "docker", "secret", "ls", "--format", "{{.Name}}"),
+  ).toContain(name);
+  await snap(page, "secrets");
+  docker("exec", engine, "docker", "secret", "rm", name);
+
+  await openTreeItem(page, "Configs");
+  await expectRow(page, "live-conf");
+  await row(page, "live-conf").getByRole("cell").nth(1).click();
+  await main(page).getByRole("tab", { name: "Data" }).click();
+  await expect(main(page).getByText("listen 80;")).toBeVisible({
+    timeout: 20_000,
+  });
+  await snap(page, "config-data");
+
+  await openTreeItem(page, "Nodes");
+  await expectRow(page, /ready/i);
+  const node = grid(page).getByRole("row").nth(1);
+  await node.getByRole("checkbox").check();
+  await main(page).getByRole("button", { name: "Availability" }).click();
+  await page.getByRole("menuitem", { name: "Drain" }).click();
+  const confirm = page.getByRole("dialog");
+  const phrase = confirm.getByRole("textbox");
+  if (await phrase.isVisible().catch(() => false)) {
+    const want = (
+      await confirm.locator("code, strong").first().textContent()
+    )?.trim();
+    await phrase.fill(want ?? "");
+  }
+  await confirm.getByRole("button", { name: "Drain" }).last().click();
+  await expect
+    .poll(
+      () =>
+        docker(
+          "exec",
+          engine,
+          "docker",
+          "node",
+          "ls",
+          "--format",
+          "{{.Availability}}",
+        ),
+      { timeout: 30_000 },
+    )
+    .toBe("Drain");
+  await snap(page, "node-drained");
+  docker(
+    "exec",
+    engine,
+    "sh",
+    "-c",
+    "docker node update --availability active $(docker node ls -q) >/dev/null",
+  );
+});
