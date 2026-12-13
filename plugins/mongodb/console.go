@@ -126,6 +126,9 @@ func runConsole(parent context.Context, s *Session, database string, req sqldb.Q
 		names[i] = name
 	}
 	for i, cmd := range commands {
+		if err := refuseSystemDrop(database, cmd); err != nil {
+			return sqldb.QueryResult{}, names, &consoleError{err: err, index: i, span: spans[i]}
+		}
 		if err := readOnlyQuery(s, cmd.command); err != nil {
 			return sqldb.QueryResult{}, names, &consoleError{err: err, index: i, span: spans[i]}
 		}
@@ -162,6 +165,18 @@ func runConsole(parent context.Context, s *Session, database string, req sqldb.Q
 		RowLimit:    last.RowLimit,
 		Statements:  results,
 	}, names, nil
+}
+
+// refuseSystemDrop keeps the console from dropping admin, config or local,
+// which the drop-database action refuses too.
+func refuseSystemDrop(database string, cmd shellCommand) error {
+	if cmd.admin {
+		database = "admin"
+	}
+	if strings.EqualFold(commandName(cmd.command), "dropDatabase") && isInternalDatabase(database) {
+		return fmt.Errorf("%w: %s is a system database and cannot be dropped", plugin.ErrForbidden, database)
+	}
+	return nil
 }
 
 func runShellCommand(parent context.Context, s *Session, database string, cmd shellCommand, text string) (sqldb.StatementResult, error) {

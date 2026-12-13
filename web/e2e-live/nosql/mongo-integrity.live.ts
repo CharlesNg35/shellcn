@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { docker, targetContainer } from "../docker";
 import { live } from "../env";
+import { snapOverlay } from "../snap";
 import {
   createConnection,
   expect,
@@ -261,4 +262,46 @@ test("saving over a field someone else added is a conflict", async ({
       "db.edge_types.updateOne({ _id: 1 }, { $unset: { added_live: '' } })",
     );
   }
+});
+
+test("drops a database only after its name is typed, and lists no system database to drop", async ({
+  page,
+}) => {
+  const db = `drop_${Date.now().toString(36)}`;
+  mongosh(`db.getSiblingDB("${db}").things.insertOne({ a: 1 })`);
+  await openConnection(page, writable);
+  const tree = page.getByRole("tree");
+  const databases = tree.getByRole("treeitem", {
+    name: "Databases",
+    exact: true,
+  });
+  await databases.first().waitFor();
+  await databases.first().getByText("Databases", { exact: true }).click();
+  const main = page.getByRole("main");
+  const row = main.getByRole("row").filter({ hasText: db }).first();
+  await expect(row).toBeVisible({ timeout: 20_000 });
+
+  // System databases are never listed, so they can't be picked for a drop;
+  // the server refuses them anyway.
+  for (const system of ["admin", "config", "local"])
+    await expect(
+      main
+        .getByRole("row")
+        .filter({ hasText: new RegExp(`^\\s*${system}\\b`) }),
+    ).toHaveCount(0);
+
+  await row.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Drop database" }).click();
+  const dialog = page.getByRole("dialog", { name: "Drop database" });
+  await expect(dialog).toContainText("permanently deleted");
+  const run = dialog.getByRole("button", { name: /Drop/ });
+  await expect(run).toBeDisabled();
+  await dialog.getByRole("textbox").fill(db);
+  await snapOverlay(page, "mongo-drop-database-typed");
+  await run.click();
+  await expect(dialog).toBeHidden();
+  await expect(main.getByRole("row").filter({ hasText: db })).toHaveCount(0, {
+    timeout: 20_000,
+  });
+  expect(mongosh(`db.getMongo().getDBNames().includes("${db}")`)).toBe("false");
 });
