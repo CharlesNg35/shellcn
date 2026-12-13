@@ -557,6 +557,7 @@ defineExpose({
       :pane-count="paneCount"
       :maximized="maximized"
       :broadcasting="broadcastPanes > 0"
+      :notice-shown="state.blocking"
       @command="runCommand"
       @reconnect="onReconnect"
     >

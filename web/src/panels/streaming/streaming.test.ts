@@ -2465,7 +2465,20 @@ describe("streaming stub panels", () => {
     await flushPromises();
     useStreamChannelsStore().closeForConnection("c1");
     await flushPromises();
-    expect(w.get('[data-test="terminal-status"]').text()).toBe("Disconnected");
+    const status = w.get('[data-test="terminal-status"]');
+    expect(status.text()).toBe("Disconnected");
+    // The card carries the state and Reconnect; the header keeps only its dot.
+    expect(status.classes()).toContain("sr-only");
+    expect(
+      w.get('[data-test="terminal-status-dot"]').attributes("aria-label"),
+    ).toBe("Disconnected");
+    expect(
+      w
+        .findAll('button[aria-label="Reconnect"]')
+        .filter(
+          (b) => !b.element.closest('[data-test="terminal-connection-notice"]'),
+        ),
+    ).toHaveLength(0);
     await w
       .get('[data-test="terminal-connection-notice"] button')
       .trigger("click");

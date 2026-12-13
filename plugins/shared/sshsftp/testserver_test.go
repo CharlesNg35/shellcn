@@ -29,7 +29,9 @@ type sshTestServer struct {
 	// OpenSSH's MaxSessions does.
 	maxSessions int64
 	connsMu     sync.Mutex
-	conns       []*ssh.ServerConn
+	// conns are the raw connections, registered before the handshake so a
+	// drop right after a client connects still cuts that connection.
+	conns []net.Conn
 }
 
 // dropConnections cuts every live connection, as a network drop or a killed
@@ -92,6 +94,9 @@ func (s *sshTestServer) serve() {
 		if err != nil {
 			return
 		}
+		s.connsMu.Lock()
+		s.conns = append(s.conns, conn)
+		s.connsMu.Unlock()
 		go s.handleConn(conn)
 	}
 }
@@ -104,9 +109,6 @@ func (s *sshTestServer) handleConn(conn net.Conn) {
 		return
 	}
 	go ssh.DiscardRequests(reqs)
-	s.connsMu.Lock()
-	s.conns = append(s.conns, sc)
-	s.connsMu.Unlock()
 	go func() {
 		<-s.done
 		_ = sc.Close()

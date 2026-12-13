@@ -73,6 +73,7 @@ func transportFailed(err error) bool {
 // before opening on it, so its last channel closing meanwhile cannot close it.
 func (s *Session) openChannel(ctx context.Context) (*ssh.Session, func(), error) {
 	redials := 0
+	refused := false
 	for attempt := 0; attempt <= maxOverflowClients+2; attempt++ {
 		primary, candidates, err := s.candidates()
 		if err != nil {
@@ -97,6 +98,7 @@ func (s *Session) openChannel(ctx context.Context) (*ssh.Session, func(), error)
 			}
 			s.unreserve(pc)
 			if channelRefused(err) {
+				refused = true
 				s.noteRefusal(pc)
 				continue
 			}
@@ -123,10 +125,17 @@ func (s *Session) openChannel(ctx context.Context) (*ssh.Session, func(), error)
 			return sess, release, err
 		}
 	}
+	if !refused {
+		return nil, nil, errPoolBusy
+	}
 	s.poolMu.Lock()
 	defer s.poolMu.Unlock()
 	return nil, nil, s.sessionsExhausted()
 }
+
+// errPoolBusy ends an open whose connections kept changing under it, without
+// the server ever refusing a session.
+var errPoolBusy = fmt.Errorf("%w: the SSH connections kept changing while opening a session; try again", plugin.ErrUnavailable)
 
 // errRetryOpen means the connections changed while an open was trying them,
 // so one may have room now: look again.
@@ -181,7 +190,7 @@ func (s *Session) markLive(pc *pooledClient) {
 
 // openOnExtraConnection dials another connection for a channel the ones in
 // tried (the number of extra connections the caller saw) all refused.
-func (s *Session) openOnExtraConnection(ctx context.Context, tried int) (*ssh.Session, func(), error) {
+func (s *Session) openOnExtraConnection(ctx context.Context, tried int) (sess *ssh.Session, release func(), err error) {
 	s.poolMu.Lock()
 	if len(s.overflow) != tried {
 		s.poolMu.Unlock()
@@ -190,10 +199,10 @@ func (s *Session) openOnExtraConnection(ctx context.Context, tried int) (*ssh.Se
 	if s.redial == nil || len(s.overflow)+s.dialing >= maxOverflowClients {
 		dialed := s.dialed
 		inFlight := s.dialing > 0
-		err := s.sessionsExhausted()
+		exhausted := s.sessionsExhausted()
 		s.poolMu.Unlock()
 		if !inFlight {
-			return nil, nil, err
+			return nil, nil, exhausted
 		}
 		select {
 		case <-dialed:
@@ -208,79 +217,126 @@ func (s *Session) openOnExtraConnection(ctx context.Context, tried int) (*ssh.Se
 	}
 	s.poolMu.Unlock()
 
-	client, err := s.redial(ctx)
-	var sess *ssh.Session
-	if err == nil {
-		sess, err = client.NewSession()
-		if err != nil {
-			_ = client.Close()
+	var client *ssh.Client
+	defer func() {
+		s.poolMu.Lock()
+		defer s.poolMu.Unlock()
+		s.dialing--
+		close(s.dialed)
+		s.dialed = nil
+		if s.dialing > 0 {
+			s.dialed = make(chan struct{})
 		}
+		if sess == nil {
+			if err != nil && s.closed {
+				err = errConnectionLost
+			}
+			return
+		}
+		if s.closed {
+			_ = sess.Close()
+			_ = client.Close()
+			sess, release, err = nil, nil, errConnectionLost
+			return
+		}
+		extra := newPooledClient(client)
+		extra.open, extra.live = 1, 1
+		s.overflow = append(s.overflow, extra)
+		release = s.releaser(extra)
+	}()
+
+	dialCtx, stop := s.boundToSession(ctx)
+	defer stop()
+	client, err = s.redial(dialCtx)
+	if err != nil {
+		return nil, nil, redialFailed("open another connection to the server", err)
 	}
-	s.poolMu.Lock()
-	defer s.poolMu.Unlock()
-	s.dialing--
-	close(s.dialed)
-	s.dialed = nil
-	if s.dialing > 0 {
-		s.dialed = make(chan struct{})
-	}
-	switch {
-	case err != nil && channelRefused(err):
-		return nil, nil, s.sessionsExhausted()
-	case err != nil:
-		return nil, nil, fmt.Errorf("%w: open another connection to the server: %v", plugin.ErrUnavailable, err)
-	case s.closed:
+	if sess, err = client.NewSession(); err != nil {
 		_ = client.Close()
-		return nil, nil, errConnectionLost
+		if channelRefused(err) {
+			s.poolMu.Lock()
+			defer s.poolMu.Unlock()
+			return nil, nil, s.sessionsExhausted()
+		}
+		return nil, nil, fmt.Errorf("%w: open an SSH session: %v", plugin.ErrUnavailable, err)
 	}
-	extra := newPooledClient(client)
-	extra.open, extra.live = 1, 1
-	s.overflow = append(s.overflow, extra)
-	return sess, s.releaser(extra), nil
+	return sess, nil, nil
+}
+
+// boundToSession ends ctx when the session closes too, so Close aborts dials.
+func (s *Session) boundToSession(ctx context.Context) (context.Context, func()) {
+	ctx, cancel := context.WithCancel(ctx)
+	stop := context.AfterFunc(s.ctx, cancel)
+	return ctx, func() {
+		stop()
+		cancel()
+	}
+}
+
+// redialFailed keeps a changed host key typed, so it reaches the person as
+// the host-key trust flow rather than a generic reconnect error.
+func redialFailed(what string, err error) error {
+	var mismatch *hostKeyChangedError
+	if errors.As(err, &mismatch) {
+		return mismatch
+	}
+	return fmt.Errorf("%w: %s: %v", plugin.ErrUnavailable, what, err)
 }
 
 // replacePrimary redials a dropped primary connection once, however many
-// opens find it dead at the same time. Channels still open on the old
-// connection end with it.
+// opens find it dead at the same time. The dial belongs to the session, not to
+// the open that started it, so one caller giving up never fails the others;
+// each caller still stops waiting when its own ctx ends. Channels still open
+// on the old connection end with it.
 func (s *Session) replacePrimary(ctx context.Context, dead *pooledClient) error {
 	s.poolMu.Lock()
 	if s.primary != dead {
 		s.poolMu.Unlock()
 		return nil
 	}
-	if d := s.primaryDial; d != nil {
-		s.poolMu.Unlock()
-		select {
-		case <-d.done:
-			return d.err
-		case <-ctx.Done():
-			return ctx.Err()
+	d := s.primaryDial
+	if d == nil {
+		if s.redial == nil || s.closed {
+			s.poolMu.Unlock()
+			return errConnectionLost
 		}
+		d = &dialCall{done: make(chan struct{})}
+		s.primaryDial = d
+		go s.dialPrimary(d, dead)
 	}
-	if s.redial == nil || s.closed {
-		s.poolMu.Unlock()
-		return errConnectionLost
-	}
-	d := &dialCall{done: make(chan struct{})}
-	s.primaryDial = d
 	s.poolMu.Unlock()
+	select {
+	case <-d.done:
+		return d.err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
 
-	client, err := s.redial(ctx)
-	s.poolMu.Lock()
-	s.primaryDial = nil
-	switch {
-	case err != nil:
-		d.err = fmt.Errorf("%w: reconnect to the server: %v", plugin.ErrUnavailable, err)
-	case s.closed:
-		_ = client.Close()
-		d.err = errConnectionLost
-	default:
-		_ = dead.client.Close()
-		s.primary = newPooledClient(client)
-	}
-	s.poolMu.Unlock()
-	close(d.done)
-	return d.err
+func (s *Session) dialPrimary(d *dialCall, dead *pooledClient) {
+	var client *ssh.Client
+	var err error
+	defer func() {
+		s.poolMu.Lock()
+		s.primaryDial = nil
+		switch {
+		case s.closed:
+			if client != nil {
+				_ = client.Close()
+			}
+			d.err = errConnectionLost
+		case err != nil:
+			d.err = redialFailed("reconnect to the server", err)
+		case client == nil:
+			d.err = errConnectionLost
+		default:
+			_ = dead.client.Close()
+			s.primary = newPooledClient(client)
+		}
+		s.poolMu.Unlock()
+		close(d.done)
+	}()
+	client, err = s.redial(s.ctx)
 }
 
 type dialCall struct {
@@ -312,9 +368,9 @@ func (s *Session) releaser(pc *pooledClient) func() {
 	return func() {
 		once.Do(func() {
 			s.poolMu.Lock()
+			defer s.poolMu.Unlock()
 			pc.live--
-			s.poolMu.Unlock()
-			s.unreserve(pc)
+			s.unreserveLocked(pc)
 		})
 	}
 }
@@ -324,6 +380,10 @@ func (s *Session) releaser(pc *pooledClient) func() {
 func (s *Session) unreserve(pc *pooledClient) {
 	s.poolMu.Lock()
 	defer s.poolMu.Unlock()
+	s.unreserveLocked(pc)
+}
+
+func (s *Session) unreserveLocked(pc *pooledClient) {
 	pc.open--
 	if pc == s.primary || pc.open > 0 {
 		return
@@ -349,6 +409,7 @@ func (s *Session) closePool() error {
 	primary, overflow := s.primary, s.overflow
 	s.overflow = nil
 	s.poolMu.Unlock()
+	s.cancel()
 	for _, extra := range overflow {
 		_ = extra.client.Close()
 	}

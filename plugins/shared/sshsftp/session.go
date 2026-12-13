@@ -25,7 +25,10 @@ type Session struct {
 	names    filesystem.IDNames
 
 	// redial opens another authenticated connection to the same host.
-	redial        func(context.Context) (*ssh.Client, error)
+	redial func(context.Context) (*ssh.Client, error)
+	// ctx ends when the session closes, aborting the dials it owns.
+	ctx           context.Context
+	cancel        context.CancelFunc
 	poolMu        sync.Mutex
 	primary       *pooledClient
 	overflow      []*pooledClient
@@ -42,7 +45,8 @@ type Session struct {
 
 // NewSession wraps an authenticated SSH client.
 func NewSession(client *ssh.Client) *Session {
-	return &Session{primary: newPooledClient(client)}
+	ctx, cancel := context.WithCancel(context.Background())
+	return &Session{primary: newPooledClient(client), ctx: ctx, cancel: cancel}
 }
 
 // Unwrap returns the shared SSH/SFTP session from the core session handle.
@@ -64,18 +68,17 @@ func Unwrap(sess plugin.Session) (*Session, error) {
 // Filesystem opens SFTP lazily on a pooled session channel, and again after
 // the channel it used has gone (a dropped connection).
 func (s *Session) Filesystem() (*sftp.Client, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.sftp != nil {
-		select {
-		case <-s.sftpGone:
-			_ = s.dropSFTP()
-		default:
-			return s.sftp, nil
-		}
+	if client := s.openSFTP(); client != nil {
+		return client, nil
 	}
-	sshSess, release, err := s.openChannel(context.Background())
+	// The channel opens without s.mu, so a redial behind it never holds up
+	// Close or another file browser call.
+	sshSess, release, err := s.openChannel(s.ctx)
 	if err != nil {
+		var mismatch *hostKeyChangedError
+		if errors.As(err, &mismatch) {
+			return nil, err
+		}
 		return nil, fmt.Errorf("%w: open the file browser: %s", plugin.ErrUnavailable, plugin.UserMessage(err))
 	}
 	client, err := startSFTP(sshSess)
@@ -84,6 +87,17 @@ func (s *Session) Filesystem() (*sftp.Client, error) {
 		release()
 		return nil, fmt.Errorf("%w: open the file browser: %v", plugin.ErrUnavailable, err)
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if current := s.liveSFTP(); current != nil || s.ctx.Err() != nil {
+		_ = client.Close()
+		_ = sshSess.Close()
+		release()
+		if current == nil {
+			return nil, errConnectionLost
+		}
+		return current, nil
+	}
 	gone := make(chan struct{})
 	go func() {
 		_ = client.Wait()
@@ -91,6 +105,27 @@ func (s *Session) Filesystem() (*sftp.Client, error) {
 	}()
 	s.sftp, s.sftpSession, s.sftpRelease, s.sftpGone = client, sshSess, release, gone
 	return client, nil
+}
+
+func (s *Session) openSFTP() *sftp.Client {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.liveSFTP()
+}
+
+// liveSFTP returns the open SFTP client, dropping one whose channel has gone
+// (a dropped connection). Callers hold s.mu.
+func (s *Session) liveSFTP() *sftp.Client {
+	if s.sftp == nil {
+		return nil
+	}
+	select {
+	case <-s.sftpGone:
+		_ = s.dropSFTP()
+		return nil
+	default:
+		return s.sftp
+	}
 }
 
 func startSFTP(sshSess *ssh.Session) (*sftp.Client, error) {

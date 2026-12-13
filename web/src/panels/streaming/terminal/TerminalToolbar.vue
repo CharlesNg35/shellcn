@@ -19,6 +19,9 @@ const props = defineProps<{
   mac: boolean;
   canPaste: boolean;
   broadcasting?: boolean;
+  // The pane's connection card is showing its state and Reconnect, so the
+  // header keeps only the dot and gives the title the room.
+  noticeShown?: boolean;
 }>();
 const emit = defineEmits<{
   command: [command: TerminalCommand];
@@ -81,9 +84,12 @@ function tip(label: string, command?: TerminalCommand) {
       :title="reason ?? undefined"
     >
       <span
+        v-tooltip.bottom="reason ? `${state.label}: ${reason}` : state.label"
+        role="img"
+        :aria-label="state.label"
         class="h-2 w-2 shrink-0 rounded-full"
         :class="toneClass[state.tone]"
-        aria-hidden="true"
+        data-test="terminal-status-dot"
       />
       <span
         class="min-w-0 truncate font-medium"
@@ -97,7 +103,7 @@ function tip(label: string, command?: TerminalCommand) {
       >
       <span
         class="shrink-0 truncate text-muted-color"
-        :class="{ 'sr-only': state.tone === 'ok' }"
+        :class="{ 'sr-only': state.tone === 'ok' || noticeShown }"
         aria-hidden="true"
         data-test="terminal-status"
         >{{ state.label }}</span
@@ -120,7 +126,7 @@ function tip(label: string, command?: TerminalCommand) {
       </Tag>
     </div>
     <Button
-      v-if="state.tone !== 'ok'"
+      v-if="state.tone !== 'ok' && !noticeShown"
       v-tooltip.bottom="tip('Reconnect')"
       type="button"
       text
