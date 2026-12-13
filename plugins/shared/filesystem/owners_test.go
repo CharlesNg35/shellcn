@@ -42,6 +42,8 @@ type namedFS struct {
 	reads atomic.Int32
 }
 
+func (n *namedFS) Filesystem() (Client, error) { return n, nil }
+
 func (n *namedFS) OwnerNames(ctx context.Context) (map[int]string, map[int]string) {
 	return n.names.Load(ctx, func(ctx context.Context, p string) (io.ReadCloser, error) {
 		n.reads.Add(1)

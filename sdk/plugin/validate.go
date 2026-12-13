@@ -854,6 +854,7 @@ func checkPanelConfigRoutes(
 		checkWriteRouteID(ctx+" routes.move", c.Routes.Move)
 		checkWriteRouteID(ctx+" routes.copy", c.Routes.Copy)
 		checkWriteRouteID(ctx+" routes.chmod", c.Routes.Chmod)
+		checkWriteRouteID(ctx+" routes.chown", c.Routes.Chown)
 		checkRouteID(ctx+" routes.archive", c.Routes.Archive)
 		if c.Routes.Search != "" {
 			checkReadSource(ctx+" routes.search", DataSource{RouteID: c.Routes.Search})

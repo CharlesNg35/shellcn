@@ -259,7 +259,10 @@ type FileBrowserRoutes struct {
 	Move     string `json:"move,omitempty"`
 	Copy     string `json:"copy,omitempty"`
 	Chmod    string `json:"chmod,omitempty"`
-	Archive  string `json:"archive,omitempty"`
+	// Chown changes owner and group from {paths, owner, group}; owner and
+	// group take a name or a numeric id, and an empty one is left as is.
+	Chown   string `json:"chown,omitempty"`
+	Archive string `json:"archive,omitempty"`
 	// Search finds entries by name below the folder in the path param, from
 	// the "q" param. It answers {items, truncated, reason, scanned} and bounds
 	// its own walk (depth, results, time).

@@ -453,6 +453,7 @@ func fileBrowserRoutes() PanelConfigProperty {
 			prop("move", stringProp()),
 			prop("copy", stringProp()),
 			prop("chmod", stringProp()),
+			prop("chown", stringProp()),
 			prop("archive", stringProp()),
 			prop("search", stringProp()),
 		),

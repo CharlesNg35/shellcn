@@ -753,6 +753,9 @@
             "chmod": {
               "type": "string"
             },
+            "chown": {
+              "type": "string"
+            },
             "copy": {
               "type": "string"
             },
