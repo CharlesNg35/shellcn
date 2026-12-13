@@ -490,6 +490,13 @@ tables declare column types/empty states; etc.) — errors block release.
 `graph`/`trace`/`kv`/`http_client` all stay route-bound with generic payloads (the
 frontend never branches on plugin name); see their `*Config` in `sdk/plugin/ui.go`.
 
+*Documents.* A `document` panel shows its payload as a JSON tree with a raw view.
+`DocumentConfig.contentField` instead shows one string field of the payload as
+read-only text highlighted as `language`, which is how table DDL, view and routine
+definitions and LDIF render. Ctrl/Cmd+F searches either view. PostgreSQL rebuilds
+table DDL from the catalog (columns with identity/generated/serial, every
+constraint, non-constraint indexes, comments); MySQL returns `SHOW CREATE …`.
+
 *Concurrent edits in `code_editor`.* A save route that sets
 `CodeEditorConfig.originalKey` gets, next to the edited content, the text the
 editor loaded under that body key. The contract between the route and the editor:
@@ -539,6 +546,45 @@ says the statement did not complete. A malformed request
 frame is answered with an error frame. Closing the session closes the client, so a
 stream blocked writing to a stalled peer ends promptly. Cancel routes need the
 `requestId` of the request to stop.
+
+*MongoDB shell.* The MongoDB console accepts mongosh-style statements
+(`db.users.find({ age: { $gt: 30 } }).sort({ age: -1 })`, `aggregate`, the
+CRUD and index methods, `db.runCommand`, `show dbs`/`show collections`) as
+well as raw Extended JSON command documents. The plugin translates each
+statement into the command document it runs. Arguments must be literals
+(relaxed JSON plus `ObjectId`, `ISODate`, `NumberLong`, `NumberInt`,
+`NumberDecimal`, `UUID`, `Timestamp` and `/regex/`), so nothing is evaluated.
+Read-only mode, confirmation and audit see the translated command. A `find`
+without `.limit()` returns 50 documents.
+
+*Query history and saved queries.* The core keeps each user's query-editor
+history and saved queries per connection (`/api/connections/{id}/query-history`
+and `/saved-queries`), behind the connection's `connection.use` access. Both are
+private to their owner: other users, admins included, never list or change them.
+Query text can carry secrets, so it is encrypted with the vault above the store,
+never logged and never audited; search decrypts and filters in memory, which the
+caps keep cheap (500 history entries per user and connection, oldest pruned on
+write; 500 saved queries; 256 KiB per query). Re-running the newest query of the
+same scope moves it up instead of adding a duplicate. The scope is an opaque key
+the editor chooses (for example the route and database) to filter history.
+
+*Query console.* `QueryEditorConfig` adds three generic switches. `runAtCursor`
+lets the editor send the whole text plus a UTF-16 `cursor` offset; the server picks
+the statement under it with the same lexer that splits scripts, so the client never
+parses SQL. A selection is sent as its own text. Every statement result carries its
+`range` in the sent text, and error frames carry `statementRange` and, where the
+database reports a position (PostgreSQL's error position, MySQL's "at line N"),
+`errorRange`; the editor marks both. `explain` enables `explain: "plan" | "analyze"`
+requests on the same stream, so audit, read-only mode, confirmation and the pinned
+connection all apply: the plugin's `Explainer` rewrites the single statement
+(PostgreSQL `EXPLAIN (FORMAT JSON)`, MySQL `EXPLAIN FORMAT=TREE` / `EXPLAIN ANALYZE`)
+and parses the answer into a generic plan tree (`plan` on the result frame).
+`EXPLAIN ANALYZE` runs the statement, so it is classified like the statement itself
+and a write is refused in read-only mode. `controls` are pickers (database, schema)
+whose values become stream params; a picker's options source may depend on another
+picker through `${control.<param>}`, and changing a value reconnects the stream.
+Error text from plugins goes through `plugin.UserMessage`, which strips the sentinel
+prefixes (`unavailable:`, `invalid input:`) before it reaches the user.
 
 *Close guards.* Every closable host of a connection carries a close scope: a
 workbench view, dock item, dock dialog or top-level tab. Any panel inside can call
