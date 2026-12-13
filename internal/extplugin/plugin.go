@@ -26,6 +26,7 @@ type grpcPlugin struct {
 	audit    AuditFunc
 	manifest plugin.Manifest
 	routes   []plugin.Route
+	caps     *pluginv1.Capabilities
 }
 
 // pluginInfo is what a subprocess declares about itself at load time.
@@ -46,11 +47,11 @@ func newPlugin(ctx context.Context, ref *clientRef, audit AuditFunc) (plugin.Plu
 	if err != nil {
 		return nil, err
 	}
-	g := &grpcPlugin{ref: ref, audit: audit, manifest: info.manifest, routes: info.routes}
+	g := &grpcPlugin{ref: ref, audit: audit, manifest: info.manifest, routes: info.routes, caps: info.capabilities}
 	for i := range g.routes {
 		g.bind(&g.routes[i])
 	}
-	return withCapabilities(g, info.capabilities), nil
+	return g, nil
 }
 
 func fetchInfo(ctx context.Context, ref *clientRef) (pluginInfo, error) {

@@ -822,7 +822,7 @@ func (s *ConnectionService) checkPluginConfig(ctx context.Context, protocol stri
 	if !ok {
 		return nil
 	}
-	checker, ok := plg.(plugin.ConfigChecker)
+	checker, ok := pluginregistry.ConfigCheckerOf(plg)
 	if !ok {
 		return nil
 	}
