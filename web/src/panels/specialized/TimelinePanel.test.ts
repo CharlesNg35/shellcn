@@ -8,6 +8,7 @@ const watchCalls = vi.hoisted(
     [] as {
       ctx: { record?: Record<string, unknown> };
       onEvent: (ev: unknown) => void;
+      onResync?: () => void;
       stop: ReturnType<typeof vi.fn>;
     }[],
 );
@@ -19,9 +20,10 @@ vi.mock("../../api/dataSource", () => ({
     _source: unknown,
     ctx: { record?: Record<string, unknown> },
     onEvent: (ev: unknown) => void,
+    opts?: { onResync?: () => void },
   ) => {
     const stop = vi.fn();
-    watchCalls.push({ ctx, onEvent, stop });
+    watchCalls.push({ ctx, onEvent, onResync: opts?.onResync, stop });
     return stop;
   },
 }));
@@ -154,6 +156,26 @@ describe("TimelinePanel", () => {
     expect(watchCalls[1].ctx.record).toEqual({ id: "b" });
     wrapper.unmount();
     expect(watchCalls[1].stop).toHaveBeenCalledTimes(1);
+  });
+
+  it("relists when its watch reopens after a drop", async () => {
+    fetchPage.mockResolvedValue({ items: [] });
+    const wrapper = mount(TimelinePanel, {
+      props: {
+        connectionId: "c1",
+        source: { routeId: "x.events" },
+        config: { watch: { routeId: "x.events.watch", method: "WS" } },
+      },
+      global: { stubs: { AppIcon: true } },
+    });
+    await flushPromises();
+    const before = fetchPage.mock.calls.length;
+
+    watchCalls[0].onResync?.();
+    await flushPromises();
+
+    expect(fetchPage.mock.calls.length).toBe(before + 1);
+    wrapper.unmount();
   });
 
   it("keeps same-second events with different bodies apart and shows the resource", async () => {

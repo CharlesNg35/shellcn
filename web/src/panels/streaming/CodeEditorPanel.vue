@@ -158,8 +158,10 @@ function onServerPush(ev: ResourceEvent): void {
     return;
   }
   deletedOnServer.value = false;
-  const next = ev.resource;
-  if (typeof next !== "string") return;
+  if (typeof ev.resource === "string") acceptServerText(ev.resource);
+}
+
+function acceptServerText(next: string): void {
   syncTextFromEditor();
   if (next === originalText.value) return;
   if (!changed.value) {
@@ -183,6 +185,39 @@ function reloadFromServer(): void {
   saved.value = false;
 }
 
+// A reopened watch may have missed pushes; the current document goes through
+// the same path as a push, so unsaved edits are never overwritten. A resync
+// during a load or save waits for it rather than being dropped.
+let resyncPending = false;
+
+async function resyncFromServer(): Promise<void> {
+  if (!props.source) return;
+  if (loading.value || saving.value) {
+    resyncPending = true;
+    return;
+  }
+  try {
+    const doc = await fetchDoc(props.connectionId, props.source, {
+      resource: props.resource,
+      record: props.record,
+    });
+    acceptServerText(
+      typeof doc === "string" ? doc : JSON.stringify(doc, null, 2),
+    );
+  } catch {
+    return;
+  }
+}
+
+watch(
+  () => loading.value || saving.value,
+  (busy) => {
+    if (busy || !resyncPending) return;
+    resyncPending = false;
+    void resyncFromServer();
+  },
+);
+
 function startWatch(): void {
   const source = editorConfig.value?.watch;
   if (stopWatch || !source) return;
@@ -191,6 +226,7 @@ function startWatch(): void {
     source,
     { resource: props.resource, record: props.record },
     onServerPush,
+    { onResync: () => void resyncFromServer() },
   );
 }
 

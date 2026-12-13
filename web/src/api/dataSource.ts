@@ -621,9 +621,15 @@ export async function prepareStream(
   return { key, url: streamUrl(connectionId, ds.routeId, params, ticket) };
 }
 
+const SYNCED_FRAME = "synced";
+
 export interface WatchOptions {
   socketFactory?: (url: string) => SocketLike;
   reconnectMs?: number;
+  // Called when whatever the events maintain must be reloaded: events may have
+  // been missed. For a synced watch that is each "synced" frame (first open
+  // and every reopen, once the stream is live); otherwise a reopen after a drop.
+  onResync?: () => void;
 }
 
 export function watch(
@@ -639,6 +645,7 @@ export function watch(
   let stopped = false;
   let socket: SocketLike | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let dropped = false;
 
   async function connect(): Promise<void> {
     if (stopped) return;
@@ -652,19 +659,33 @@ export function watch(
       // A replaced socket can still fire a late close or error; acting on it
       // would open a second socket that stop() no longer reaches.
       const onDrop = () => {
-        if (socket === current) scheduleReconnect();
+        if (socket !== current) return;
+        dropped = true;
+        scheduleReconnect();
       };
+      current.addEventListener("open", () => {
+        if (socket !== current || !dropped || ds.synced) return;
+        dropped = false;
+        opts.onResync?.();
+      });
       current.addEventListener("message", (ev) => {
         if (socket !== current) return;
+        let frame: ResourceEvent;
         try {
-          onEvent(JSON.parse((ev as { data: string }).data) as ResourceEvent);
+          frame = JSON.parse((ev as { data: string }).data) as ResourceEvent;
         } catch {
           return;
         }
+        if ((frame.type as string) === SYNCED_FRAME) {
+          opts.onResync?.();
+          return;
+        }
+        onEvent(frame);
       });
       current.addEventListener("close", onDrop);
       current.addEventListener("error", onDrop);
     } catch {
+      dropped = true;
       scheduleReconnect();
     }
   }

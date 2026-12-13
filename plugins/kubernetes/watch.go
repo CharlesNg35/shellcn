@@ -43,6 +43,12 @@ func WatchResource(rc *plugin.RequestContext, client plugin.ClientStream) error 
 			if !ok {
 				return nil
 			}
+			if ev.Type == watchSynced {
+				if err := sendSynced(enc); err != nil {
+					return nil
+				}
+				continue
+			}
 			frame := watchFrame(k, ev)
 			if frame == nil {
 				continue
@@ -122,6 +128,12 @@ func streamObject(rc *plugin.RequestContext, client plugin.ClientStream, s *Sess
 			if !ok {
 				return nil
 			}
+			if ev.Type == watchSynced {
+				if err := sendSynced(enc); err != nil {
+					return nil
+				}
+				continue
+			}
 			u, ok := ev.Object.(interface{ UnstructuredContent() map[string]any })
 			if !ok {
 				continue
@@ -166,6 +178,10 @@ func watchFrame(k kind, ev watch.Event) *plugin.ResourceEvent {
 		},
 		Resource: row,
 	}
+}
+
+func sendSynced(enc *json.Encoder) error {
+	return enc.Encode(plugin.ResourceEvent{Type: plugin.ResourceEventSynced})
 }
 
 func resourceEventType(t watch.EventType) string {

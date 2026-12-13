@@ -504,6 +504,9 @@
             },
             "routeId": {
               "type": "string"
+            },
+            "synced": {
+              "type": "boolean"
             }
           },
           "required": [
@@ -559,6 +562,9 @@
                   },
                   "routeId": {
                     "type": "string"
+                  },
+                  "synced": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -726,6 +732,9 @@
                   },
                   "routeId": {
                     "type": "string"
+                  },
+                  "synced": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -1033,6 +1042,9 @@
                   },
                   "routeId": {
                     "type": "string"
+                  },
+                  "synced": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -1356,6 +1368,9 @@
             },
             "routeId": {
               "type": "string"
+            },
+            "synced": {
+              "type": "boolean"
             }
           },
           "required": [
@@ -1424,6 +1439,9 @@
                   },
                   "routeId": {
                     "type": "string"
+                  },
+                  "synced": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -1545,6 +1563,9 @@
                   },
                   "routeId": {
                     "type": "string"
+                  },
+                  "synced": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -1816,6 +1837,9 @@
             },
             "routeId": {
               "type": "string"
+            },
+            "synced": {
+              "type": "boolean"
             }
           },
           "required": [
@@ -1863,6 +1887,9 @@
             },
             "routeId": {
               "type": "string"
+            },
+            "synced": {
+              "type": "boolean"
             }
           },
           "required": [
@@ -1908,6 +1935,9 @@
             },
             "routeId": {
               "type": "string"
+            },
+            "synced": {
+              "type": "boolean"
             }
           },
           "required": [
@@ -1995,6 +2025,9 @@
             },
             "routeId": {
               "type": "string"
+            },
+            "synced": {
+              "type": "boolean"
             }
           },
           "required": [
@@ -2025,6 +2058,9 @@
             },
             "routeId": {
               "type": "string"
+            },
+            "synced": {
+              "type": "boolean"
             }
           },
           "required": [
@@ -2085,6 +2121,9 @@
                   },
                   "routeId": {
                     "type": "string"
+                  },
+                  "synced": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -2176,6 +2215,9 @@
             },
             "routeId": {
               "type": "string"
+            },
+            "synced": {
+              "type": "boolean"
             }
           },
           "required": [
@@ -2233,6 +2275,9 @@
                   },
                   "routeId": {
                     "type": "string"
+                  },
+                  "synced": {
+                    "type": "boolean"
                   }
                 },
                 "required": [

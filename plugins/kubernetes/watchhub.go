@@ -30,7 +30,8 @@ type watchHub struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 
-	watchFn func(ctx context.Context, key feedKey, opts metav1.ListOptions) (watch.Interface, error)
+	watchFn  func(ctx context.Context, key feedKey, opts metav1.ListOptions) (watch.Interface, error)
+	listRVFn func(ctx context.Context, key feedKey) (string, error)
 
 	mu    sync.Mutex
 	feeds map[feedKey]*feed
@@ -40,7 +41,27 @@ func newWatchHub(s *Session) *watchHub {
 	ctx, cancel := context.WithCancel(context.Background())
 	h := &watchHub{s: s, ctx: ctx, cancel: cancel, feeds: map[feedKey]*feed{}}
 	h.watchFn = h.dynamicWatch
+	h.listRVFn = h.dynamicListRV
 	return h
+}
+
+// dynamicListRV reads the collection's current resourceVersion with a one-item
+// list, so a watch can start there instead of replaying every object as ADDED.
+func (h *watchHub) dynamicListRV(ctx context.Context, key feedKey) (string, error) {
+	ri := h.s.Dynamic().Resource(key.GVR)
+	opts := metav1.ListOptions{FieldSelector: key.FieldSelector, LabelSelector: key.LabelSelector, Limit: 1}
+	if key.Namespace != "" {
+		list, err := ri.Namespace(key.Namespace).List(ctx, opts)
+		if err != nil {
+			return "", err
+		}
+		return list.GetResourceVersion(), nil
+	}
+	list, err := ri.List(ctx, opts)
+	if err != nil {
+		return "", err
+	}
+	return list.GetResourceVersion(), nil
 }
 
 func (h *watchHub) dynamicWatch(ctx context.Context, key feedKey, opts metav1.ListOptions) (watch.Interface, error) {
@@ -83,6 +104,10 @@ func (h *watchHub) Subscribe(key feedKey) (<-chan watch.Event, func()) {
 
 const watchFeedBuffer = 128
 
+// watchSynced tells a subscriber the feed's watch is established: every change
+// from here on reaches it, so a list taken now is a safe base.
+const watchSynced watch.EventType = "SYNCED"
+
 type feed struct {
 	hub    *watchHub
 	key    feedKey
@@ -92,6 +117,7 @@ type feed struct {
 	mu   sync.Mutex
 	subs map[int]chan watch.Event
 	seq  int
+	live bool
 }
 
 func newFeed(h *watchHub, key feedKey) *feed {
@@ -105,6 +131,9 @@ func (f *feed) add() (<-chan watch.Event, int) {
 	id := f.seq
 	f.seq++
 	ch := make(chan watch.Event, watchFeedBuffer)
+	if f.live {
+		ch <- watch.Event{Type: watchSynced}
+	}
 	f.subs[id] = ch
 	return ch, id
 }
@@ -123,36 +152,75 @@ func (f *feed) remove(id int) int {
 
 func (f *feed) stop() { f.cancel() }
 
-// broadcast drops the oldest event for a subscriber whose buffer is full rather
-// than blocking the shared upstream; the UI re-syncs on the next event or reconnect.
+// markLive announces an established watch to every subscriber that joined
+// while the feed had none; resuming from the last version keeps it live.
+func (f *feed) markLive() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.live {
+		return
+	}
+	f.live = true
+	f.sendLocked(watch.Event{Type: watchSynced})
+}
+
+// broadcast never blocks the shared upstream. A subscriber too slow to keep up
+// is cut off rather than silently losing events: a lost delete would leave a
+// row that no later event removes, while a closed stream makes the client
+// reconnect and relist.
 func (f *feed) broadcast(ev watch.Event) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	for _, ch := range f.subs {
+	f.sendLocked(ev)
+}
+
+func (f *feed) sendLocked(ev watch.Event) {
+	for id, ch := range f.subs {
 		select {
 		case ch <- ev:
 		default:
-			select {
-			case <-ch:
-			default:
-			}
-			select {
-			case ch <- ev:
-			default:
-			}
+			delete(f.subs, id)
+			close(ch)
 		}
 	}
 }
 
-// run establishes the upstream watch and resumes from the last resourceVersion
-// across the apiserver's periodic closes; a 410/Expired drops the RV and restarts
-// from current.
+// closeAll ends every subscriber's stream so each reconnects and relists; used
+// when the feed lost its place and can't deliver the events in between.
+func (f *feed) closeAll() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.live = false
+	for id, ch := range f.subs {
+		delete(f.subs, id)
+		close(ch)
+	}
+}
+
+// run starts the upstream watch from a listed resourceVersion (an empty one
+// would replay every object as ADDED and overrun subscribers) and resumes from
+// the last seen one across the apiserver's periodic closes. Subscribers hear
+// watchSynced once the watch is up. When the feed can't establish or loses its
+// place (listing fails, the version expires) they are closed to relist.
 func (f *feed) run() {
 	var lastRV string
 	backoff := 250 * time.Millisecond
 	for {
 		if f.ctx.Err() != nil {
 			return
+		}
+		if lastRV == "" {
+			rv, err := f.hub.listRVFn(f.ctx, f.key)
+			if err != nil {
+				// Starting later would silently skip whatever changes meanwhile.
+				f.closeAll()
+				if !f.sleep(backoff) {
+					return
+				}
+				backoff = nextBackoff(backoff)
+				continue
+			}
+			lastRV = rv
 		}
 		w, err := f.hub.watchFn(f.ctx, f.key, metav1.ListOptions{
 			FieldSelector:       f.key.FieldSelector,
@@ -163,6 +231,7 @@ func (f *feed) run() {
 		if err != nil {
 			if apierrors.IsResourceExpired(err) || apierrors.IsGone(err) {
 				lastRV = ""
+				f.closeAll()
 				continue
 			}
 			if !f.sleep(backoff) {
@@ -172,22 +241,28 @@ func (f *feed) run() {
 			continue
 		}
 		backoff = 250 * time.Millisecond
-		lastRV = f.drain(w, lastRV)
+		f.markLive()
+		rv, lost := f.drain(w, lastRV)
 		w.Stop()
+		lastRV = rv
+		if lost {
+			lastRV = ""
+			f.closeAll()
+		}
 	}
 }
 
-func (f *feed) drain(w watch.Interface, lastRV string) string {
+func (f *feed) drain(w watch.Interface, lastRV string) (string, bool) {
 	for {
 		select {
 		case <-f.ctx.Done():
-			return lastRV
+			return lastRV, false
 		case ev, ok := <-w.ResultChan():
 			if !ok {
-				return lastRV
+				return lastRV, false
 			}
 			if ev.Type == watch.Error {
-				return "" // stale RV: restart from current
+				return lastRV, true
 			}
 			if rv := resourceVersionOf(ev.Object); rv != "" {
 				lastRV = rv

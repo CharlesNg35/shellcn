@@ -80,6 +80,7 @@ describe("ScopeBar", () => {
       },
       {},
       expect.any(Function),
+      { onResync: expect.any(Function) },
     );
 
     onEvent?.({

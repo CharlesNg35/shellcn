@@ -379,6 +379,30 @@ test.describe("kubernetes pro", () => {
       .toBe("");
   });
 
+  test("an open object deleted elsewhere is marked gone in place", async ({
+    page,
+    connectLive,
+  }) => {
+    const name = uniqueName("gone").toLowerCase();
+    live("create", "configmap", name, "--from-literal=mode=fast");
+    await connectLive("kubernetes");
+    await expandTree(page, ["Config"]);
+    await openTreeItem(page, "Config Maps");
+    await openRow(page, name);
+    await tab(page, "Data");
+    await expect(row(page, "mode")).toContainText("fast");
+    await expect(main(page).locator('[data-test="detail-gone"]')).toHaveCount(
+      0,
+    );
+
+    live("delete", "configmap", name);
+    const gone = main(page).locator('[data-test="detail-gone"]');
+    await expect(gone).toBeVisible({ timeout: 30_000 });
+    await expect(gone).toContainText("no longer exists");
+    await expect(main(page).getByRole("heading", { name })).toBeVisible();
+    await snapCurrent(page, "detail-gone");
+  });
+
   test("pod containers and node conditions", async ({ page, connectLive }) => {
     await connectLive("kubernetes");
     await expandTree(page, ["Workloads"]);

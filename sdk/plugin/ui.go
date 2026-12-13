@@ -95,6 +95,10 @@ type DataSource struct {
 	RouteID string            `json:"routeId"`
 	Method  Method            `json:"method,omitempty"`
 	Params  map[string]string `json:"params,omitempty"`
+	// Synced marks a watch route that sends a ResourceEventSynced frame once
+	// its stream is live; the client relists on that frame (first open and
+	// every reopen) rather than when the socket opens.
+	Synced bool `json:"synced,omitempty"`
 }
 
 // ColumnType selects a cell renderer for a table column.
@@ -903,6 +907,10 @@ type ResourceIdentity struct {
 	Name      string `json:"name"`
 	UID       string `json:"uid"`
 }
+
+// ResourceEventSynced is the Type of a control frame a watch route sends once
+// it streams every change from now on; anything listed before may be stale.
+const ResourceEventSynced = "synced"
 
 // ResourceEvent is emitted by watch streams to patch a resource list.
 type ResourceEvent struct {

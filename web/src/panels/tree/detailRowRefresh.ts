@@ -38,6 +38,21 @@ export async function refetchDetailRow(
   ref: ResourceIdentity,
   listParams?: Record<string, string>,
 ): Promise<Row | undefined> {
+  try {
+    return await lookupDetailRow(connectionId, resource, ref, listParams);
+  } catch {
+    return undefined;
+  }
+}
+
+// lookupDetailRow is refetchDetailRow that tells a failed lookup (it throws)
+// apart from an object the list no longer has (undefined).
+export async function lookupDetailRow(
+  connectionId: string,
+  resource: ResourceType,
+  ref: ResourceIdentity,
+  listParams?: Record<string, string>,
+): Promise<Row | undefined> {
   const source = {
     ...resource.list,
     params: { ...resource.list.params, ...listParams },
@@ -52,9 +67,5 @@ export async function refetchDetailRow(
     return page.items.find((row) => sameResource(row, ref));
   };
   const run = async () => (await lookup({ q: ref.name })) ?? (await lookup());
-  try {
-    return await withTimeout(run(), DETAIL_REFRESH_TIMEOUT_MS);
-  } catch {
-    return undefined;
-  }
+  return withTimeout(run(), DETAIL_REFRESH_TIMEOUT_MS);
 }

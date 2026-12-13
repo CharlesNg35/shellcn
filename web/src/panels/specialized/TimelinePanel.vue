@@ -130,6 +130,7 @@ function startWatch(): void {
     source,
     { resource: props.resource, record: props.record },
     mergeEvent,
+    { onResync: () => void load() },
   );
 }
 function stopWatching(): void {

@@ -28,7 +28,7 @@ import { useMediaQuery } from "@vueuse/core";
 import WorkbenchTabStrip from "./WorkbenchTabStrip.vue";
 import { refSubtitle, viewForGroup } from "./treeNavigation";
 import { useTabHost } from "@/composables/useTabHost";
-import { refetchDetailRow } from "./detailRowRefresh";
+import { lookupDetailRow, refetchDetailRow } from "./detailRowRefresh";
 import { detailGateFields } from "./detailGateFields";
 import { useConnectionInvalidationRefresh } from "../shared/useConnectionInvalidationRefresh";
 import { useCloseConfirm } from "../core/closeGuard";
@@ -331,15 +331,10 @@ function applyActiveDetailEvent(ev: ResourceEvent): void {
   if (v?.kind !== "detail" || !v.ref) return;
   if (ev.ref.kind !== v.ref.kind || ev.ref.uid !== v.ref.uid) return;
   if (String(ev.type).toLowerCase() === "deleted") {
-    const key = resourceKey(v.ref);
-    if (key && liveDetailRows.value[key]) {
-      const rest = { ...liveDetailRows.value };
-      delete rest[key];
-      liveDetailRows.value = rest;
-    }
-    refreshTree();
+    markDetailGone(v.ref);
     return;
   }
+  setDetailGone(v.ref, false);
   if (
     !ev.resource ||
     typeof ev.resource !== "object" ||
@@ -362,6 +357,60 @@ function applyActiveDetailEvent(ev: ResourceEvent): void {
 
 let stopDetailWatch: (() => void) | undefined;
 
+// A reopened watch may have missed updates to the open object; its row is
+// re-read in place, so the detail (and any live tab in it) stays mounted. An
+// object the list no longer has was deleted during the gap.
+async function resyncActiveDetail(): Promise<void> {
+  const v = activeView.value;
+  const resource = v?.ref ? resourceByKind.value.get(v.ref.kind) : undefined;
+  if (v?.kind !== "detail" || !v.ref || !resource) return;
+  let row: Row | undefined;
+  try {
+    row = await lookupDetailRow(
+      props.connectionId,
+      resource,
+      v.ref,
+      v.listParams,
+    );
+  } catch {
+    return;
+  }
+  if (!row) {
+    markDetailGone(v.ref);
+    return;
+  }
+  setDetailGone(v.ref, false);
+  mergeLiveDetailRow(row);
+}
+
+const goneDetails = ref<Record<string, boolean>>({});
+
+function setDetailGone(id: ResourceIdentity, gone: boolean): void {
+  const key = resourceKey(id);
+  if (!key || Boolean(goneDetails.value[key]) === gone) return;
+  const next = { ...goneDetails.value };
+  if (gone) next[key] = true;
+  else delete next[key];
+  goneDetails.value = next;
+}
+
+function markDetailGone(id: ResourceIdentity): void {
+  const key = resourceKey(id);
+  if (key && liveDetailRows.value[key]) {
+    const rest = { ...liveDetailRows.value };
+    delete rest[key];
+    liveDetailRows.value = rest;
+  }
+  setDetailGone(id, true);
+  refreshTree();
+}
+
+const activeDetailGone = computed(() => {
+  const v = activeView.value;
+  const key = v?.kind === "detail" ? resourceKey(v.ref) : undefined;
+  return Boolean(key && goneDetails.value[key]);
+});
+
 function stopActiveDetailWatch(): void {
   stopDetailWatch?.();
   stopDetailWatch = undefined;
@@ -382,6 +431,7 @@ vueWatch(
       next.source,
       { resource: next.ref, record: activeDetailRow.value ?? null },
       applyActiveDetailEvent,
+      { onResync: () => void resyncActiveDetail() },
     );
   },
   { immediate: true },
@@ -644,6 +694,7 @@ onBeforeUnmount(() => {
             :detail-action-ids="activeDetailResource.actions?.detail ?? []"
             :row="activeDetailRow"
             :actions="actions"
+            :gone="activeDetailGone"
             @select="openDetail"
             @action-done="onDetailActionDone"
           />

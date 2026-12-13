@@ -1728,6 +1728,219 @@ describe("TablePanel staged edits", () => {
     w.unmount();
   });
 
+  it("keeps a row deleted while its page was loading off the table", async () => {
+    const sockets: FakeSocket[] = [];
+    vi.stubGlobal(
+      "WebSocket",
+      class extends FakeSocket {
+        constructor() {
+          super();
+          sockets.push(this);
+        }
+      },
+    );
+    let release: (() => void) | undefined;
+    let lists = 0;
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+      const url = String(input);
+      const json = (body: unknown) =>
+        new Response(JSON.stringify(body), {
+          headers: { "Content-Type": "application/json" },
+        });
+      if (url.endsWith("/tickets")) return json({ ticket: "t1" });
+      // The second listing is taken before the delete but lands after it.
+      if (++lists > 1) await new Promise<void>((r) => (release = r));
+      return json({
+        items: [row("a", "alpha"), row("b", "beta")],
+        nextCursor: "",
+        total: 2,
+      });
+    });
+
+    const w = mount(TablePanel, {
+      props: {
+        connectionId: "c1",
+        source: { routeId: "kubernetes.resource.list" },
+        config: { columns, watch: { routeId: "kubernetes.resource.watch" } },
+      },
+    });
+    await flushPromises();
+    expect(w.text()).toContain("beta");
+
+    await w
+      .findAll("button")
+      .find((button) => button.text().includes("Refresh"))!
+      .trigger("click");
+    await flushPromises();
+    expect(release).toBeDefined();
+
+    sockets.at(-1)!.emit("message", {
+      data: JSON.stringify({
+        type: "deleted",
+        ref: { kind: "pod", name: "beta", uid: "b" },
+      }),
+    });
+    await new Promise((r) => setTimeout(r, 50));
+    release!();
+    await flushPromises();
+    await new Promise((r) => setTimeout(r, 50));
+
+    expect(w.text()).toContain("alpha");
+    expect(w.text()).not.toContain("beta");
+    w.unmount();
+  });
+
+  it("relists when its watch socket reopens after a drop", async () => {
+    const sockets: FakeSocket[] = [];
+    vi.stubGlobal(
+      "WebSocket",
+      class extends FakeSocket {
+        constructor() {
+          super();
+          sockets.push(this);
+        }
+      },
+    );
+    const urls: string[] = [];
+    installFetch((url) => {
+      urls.push(url);
+      if (url.endsWith("/tickets")) return { body: { ticket: "t1" } };
+      return {
+        body: { items: [row("a", "alpha")], nextCursor: "", total: 1 },
+      };
+    });
+    const lists = () => urls.filter((u) => !u.endsWith("/tickets")).length;
+
+    const w = mount(TablePanel, {
+      props: {
+        connectionId: "c1",
+        source: { routeId: "kubernetes.resource.list" },
+        config: { columns, watch: { routeId: "kubernetes.resource.watch" } },
+      },
+    });
+    await flushPromises();
+    expect(sockets).toHaveLength(1);
+    sockets[0].emit("open", {});
+    const before = lists();
+
+    sockets[0].emit("close", {});
+    await vi.waitFor(() => expect(sockets).toHaveLength(2), {
+      timeout: 4_000,
+    });
+    await flushPromises();
+    expect(lists()).toBe(before);
+    sockets[1].emit("open", {});
+    await new Promise((r) => setTimeout(r, 150));
+    await flushPromises();
+
+    expect(lists()).toBe(before + 1);
+    w.unmount();
+  });
+
+  it("relists once a fetch in flight lands when its socket reopens mid-fetch", async () => {
+    const sockets: FakeSocket[] = [];
+    vi.stubGlobal(
+      "WebSocket",
+      class extends FakeSocket {
+        constructor() {
+          super();
+          sockets.push(this);
+        }
+      },
+    );
+    let release: (() => void) | undefined;
+    let lists = 0;
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+      const json = (body: unknown) =>
+        new Response(JSON.stringify(body), {
+          headers: { "Content-Type": "application/json" },
+        });
+      if (String(input).endsWith("/tickets")) return json({ ticket: "t1" });
+      if (++lists === 2) await new Promise<void>((r) => (release = r));
+      return json({ items: [row("a", "alpha")], nextCursor: "", total: 1 });
+    });
+
+    const w = mount(TablePanel, {
+      props: {
+        connectionId: "c1",
+        source: { routeId: "kubernetes.resource.list" },
+        config: { columns, watch: { routeId: "kubernetes.resource.watch" } },
+      },
+    });
+    await flushPromises();
+    sockets[0].emit("open", {});
+    await w
+      .findAll("button")
+      .find((button) => button.text().includes("Refresh"))!
+      .trigger("click");
+    await flushPromises();
+    expect(release).toBeDefined();
+
+    sockets[0].emit("close", {});
+    await vi.waitFor(() => expect(sockets).toHaveLength(2), {
+      timeout: 4_000,
+    });
+    sockets[1].emit("open", {});
+    await new Promise((r) => setTimeout(r, 150));
+    expect(lists).toBe(2);
+
+    release!();
+    await flushPromises();
+    await new Promise((r) => setTimeout(r, 300));
+    await flushPromises();
+    expect(lists).toBe(3);
+    w.unmount();
+  });
+
+  it("relists on first open once its synced watch reports live, not on socket open", async () => {
+    const sockets: FakeSocket[] = [];
+    vi.stubGlobal(
+      "WebSocket",
+      class extends FakeSocket {
+        constructor() {
+          super();
+          sockets.push(this);
+        }
+      },
+    );
+    let lists = 0;
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+      const json = (body: unknown) =>
+        new Response(JSON.stringify(body), {
+          headers: { "Content-Type": "application/json" },
+        });
+      if (String(input).endsWith("/tickets")) return json({ ticket: "t1" });
+      lists++;
+      const items =
+        lists === 1
+          ? [row("a", "alpha")]
+          : [row("a", "alpha"), row("b", "beta")];
+      return json({ items, nextCursor: "", total: items.length });
+    });
+
+    const w = mount(TablePanel, {
+      props: {
+        connectionId: "c1",
+        source: { routeId: "kubernetes.resource.list" },
+        config: {
+          columns,
+          watch: { routeId: "kubernetes.resource.watch", synced: true },
+        },
+      },
+    });
+    await flushPromises();
+    sockets[0].emit("open", {});
+    await new Promise((r) => setTimeout(r, 150));
+    expect(lists).toBe(1);
+    expect(w.text()).not.toContain("beta");
+
+    sockets[0].emit("message", { data: JSON.stringify({ type: "synced" }) });
+    await vi.waitFor(() => expect(lists).toBe(2));
+    await flushPromises();
+    expect(w.text()).toContain("beta");
+    w.unmount();
+  });
+
   it("appends a live-added row instead of prepending it (no row-jump)", async () => {
     const sockets: FakeSocket[] = [];
     vi.stubGlobal(

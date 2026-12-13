@@ -521,6 +521,7 @@ func dataSource() PanelConfigProperty {
 			prop("routeId", stringProp()),
 			prop("method", enum("GET", "POST", "PUT", "PATCH", "DELETE", "WS")),
 			prop("params", stringMap()),
+			prop("synced", boolProp()),
 		),
 		Required: []string{"routeId"},
 	}

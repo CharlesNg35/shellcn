@@ -36,6 +36,7 @@ import {
   watch as watchResource,
   type ResolveContext,
 } from "@/api/dataSource";
+import { createDeleteTracker } from "./deletesDuringFetch";
 import type {
   Action,
   ColumnFilter,
@@ -1159,6 +1160,8 @@ async function confirmRowReplacement(
   });
 }
 
+const deletes = createDeleteTracker();
+
 async function load(targetFirst = first.value): Promise<void> {
   if (!props.source) return;
   if (blockPendingRowReplacement()) return;
@@ -1167,6 +1170,7 @@ async function load(targetFirst = first.value): Promise<void> {
   selection.value = [];
   stagedEdits.clear();
   const seq = ++loadSeq;
+  const fetchWindow = deletes.open();
   try {
     await loadDynamicColumns();
     const page = await fetchPage<Row>(
@@ -1176,11 +1180,15 @@ async function load(targetFirst = first.value): Promise<void> {
       pageRequest(targetFirst),
     );
     if (seq !== loadSeq) return;
-    page.items.forEach(assignRid);
+    const { items, pruned } = fetchWindow.prune(
+      page.items,
+      (r) => rowRef(r)?.uid,
+    );
+    items.forEach(assignRid);
     rememberNextCursor(targetFirst, page);
-    rows.value = page.items;
+    rows.value = items;
     hasMore.value = Boolean(page.nextCursor);
-    total.value = page.total;
+    total.value = page.total === undefined ? undefined : page.total - pruned;
     first.value = targetFirst;
     announcer.announce(
       page.total === undefined
@@ -1190,7 +1198,11 @@ async function load(targetFirst = first.value): Promise<void> {
   } catch (e) {
     if (seq === loadSeq) error.value = (e as Error).message;
   } finally {
-    if (seq === loadSeq) loading.value = false;
+    fetchWindow.close();
+    if (seq === loadSeq) {
+      loading.value = false;
+      runPendingResync();
+    }
   }
 }
 
@@ -1716,13 +1728,33 @@ function scheduleWatchRefresh(): void {
   if (!active.value || watchRefreshHandle) return;
   watchRefreshHandle = setTimeout(() => {
     watchRefreshHandle = undefined;
-    void refresh();
+    resync();
   }, 100);
+}
+
+// A fetch already in flight listed before the gap closed, so the relist waits
+// for it rather than being skipped.
+let resyncPending = false;
+
+function resync(): void {
+  if (loading.value || refreshing.value) {
+    resyncPending = true;
+    return;
+  }
+  void refresh();
+}
+
+function runPendingResync(): void {
+  if (!resyncPending) return;
+  resyncPending = false;
+  scheduleWatchRefresh();
 }
 
 const MAX_PENDING_EVENTS = 500;
 
 function applyEvent(ev: ResourceEvent): void {
+  if (String(ev.type).toLowerCase() === "deleted") deletes.record(ev.ref?.uid);
+  else deletes.forget(ev.ref?.uid);
   if (pendingCount.value > 0) return; // don't clobber buffered staged edits
   // rAF is throttled while the document is occluded; fall back to a refetch
   // rather than letting the socket grow the buffer without bound.
@@ -1805,7 +1837,9 @@ function startWatch(): void {
   if (!active.value) return;
   const ds = refreshMs.value > 0 ? undefined : watchSource.value;
   stopWatch = ds
-    ? watchResource(props.connectionId, ds, resolveContext(), applyEvent)
+    ? watchResource(props.connectionId, ds, resolveContext(), applyEvent, {
+        onResync: scheduleWatchRefresh,
+      })
     : undefined;
 }
 
@@ -1856,6 +1890,7 @@ async function refresh(): Promise<void> {
   const source = props.source;
   if (!source) return;
   const seq = ++loadSeq;
+  const fetchWindow = deletes.open();
   refreshing.value = true;
   try {
     const page = await fetchPage<Row>(
@@ -1865,21 +1900,25 @@ async function refresh(): Promise<void> {
       pageRequest(first.value),
     );
     if (seq !== loadSeq) return;
-    page.items.forEach(assignRid);
+    const { items, pruned } = fetchWindow.prune(
+      page.items,
+      (r) => rowRef(r)?.uid,
+    );
+    items.forEach(assignRid);
     rememberNextCursor(first.value, page);
     const keep = new Set(selection.value.map(rid));
-    flash.compare(rows.value, page.items);
-    rows.value = page.items;
-    selection.value = keep.size
-      ? page.items.filter((r) => keep.has(rid(r)))
-      : [];
+    flash.compare(rows.value, items);
+    rows.value = items;
+    selection.value = keep.size ? items.filter((r) => keep.has(rid(r))) : [];
     hasMore.value = Boolean(page.nextCursor);
-    total.value = page.total;
+    total.value = page.total === undefined ? undefined : page.total - pruned;
     error.value = null;
   } catch {
     return;
   } finally {
+    fetchWindow.close();
     refreshing.value = false;
+    runPendingResync();
   }
 }
 

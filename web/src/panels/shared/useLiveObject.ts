@@ -72,7 +72,11 @@ export function useLiveObject<T>(
   let stop: (() => void) | null = null;
   function start(): void {
     if (stop || !watchSource) return;
-    stop = watchResource(connectionId, watchSource, ctx, onEvent);
+    stop = watchResource(connectionId, watchSource, ctx, onEvent, {
+      onResync: () => {
+        if (accept()) void base.load();
+      },
+    });
   }
   function halt(): void {
     stop?.();

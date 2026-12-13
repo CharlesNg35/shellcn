@@ -391,6 +391,78 @@ describe("dataSource resolver", () => {
     expect(sockets[1].closed).toBe(true);
   });
 
+  it("asks for a resync only when a socket reopens after a drop", async () => {
+    installFetch(() => ({ body: { ticket: "t1" } }));
+    const sockets: FakeSocket[] = [];
+    const onResync = vi.fn();
+    const stop = watch(
+      "conn",
+      { routeId: "docker.container.watch" },
+      {},
+      () => undefined,
+      {
+        socketFactory: (url) => {
+          const s = new FakeSocket(url);
+          sockets.push(s);
+          return s;
+        },
+        reconnectMs: 10,
+        onResync,
+      },
+    );
+
+    await waitFor(() => sockets.length === 1);
+    sockets[0].emit("open");
+    expect(onResync).not.toHaveBeenCalled();
+
+    sockets[0].emit("close");
+    await waitFor(() => sockets.length === 2);
+    expect(onResync).not.toHaveBeenCalled();
+    sockets[1].emit("open");
+    expect(onResync).toHaveBeenCalledTimes(1);
+
+    stop();
+  });
+
+  it("resyncs a synced watch on each synced frame, first open included, not on open", async () => {
+    installFetch(() => ({ body: { ticket: "t1" } }));
+    const sockets: FakeSocket[] = [];
+    const onResync = vi.fn();
+    const onEvent = vi.fn();
+    const stop = watch(
+      "conn",
+      { routeId: "kubernetes.resource.watch", synced: true },
+      {},
+      onEvent,
+      {
+        socketFactory: (url) => {
+          const s = new FakeSocket(url);
+          sockets.push(s);
+          return s;
+        },
+        reconnectMs: 10,
+        onResync,
+      },
+    );
+    const synced = { data: JSON.stringify({ type: "synced", ref: {} }) };
+
+    await waitFor(() => sockets.length === 1);
+    sockets[0].emit("open");
+    expect(onResync).not.toHaveBeenCalled();
+    sockets[0].emit("message", synced);
+    expect(onResync).toHaveBeenCalledTimes(1);
+    expect(onEvent).not.toHaveBeenCalled();
+
+    sockets[0].emit("close");
+    await waitFor(() => sockets.length === 2);
+    sockets[1].emit("open");
+    expect(onResync).toHaveBeenCalledTimes(1);
+    sockets[1].emit("message", synced);
+    expect(onResync).toHaveBeenCalledTimes(2);
+
+    stop();
+  });
+
   it("ignores a replaced socket's late close so no orphan socket opens", async () => {
     vi.useFakeTimers();
     installFetch(() => ({ body: { ticket: "t1" } }));
