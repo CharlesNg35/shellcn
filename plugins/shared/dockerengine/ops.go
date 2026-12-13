@@ -433,13 +433,13 @@ func tarDockerfile(name, content string) (io.Reader, error) {
 	tw := tar.NewWriter(&buf)
 	body := []byte(content)
 	if err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0o600, Size: int64(len(body))}); err != nil {
-		return nil, fmt.Errorf("%w: build context: %v", plugin.ErrUnavailable, err)
+		return nil, fmt.Errorf("%w: build context: %w", plugin.ErrUnavailable, err)
 	}
 	if _, err := tw.Write(body); err != nil {
-		return nil, fmt.Errorf("%w: build context: %v", plugin.ErrUnavailable, err)
+		return nil, fmt.Errorf("%w: build context: %w", plugin.ErrUnavailable, err)
 	}
 	if err := tw.Close(); err != nil {
-		return nil, fmt.Errorf("%w: build context: %v", plugin.ErrUnavailable, err)
+		return nil, fmt.Errorf("%w: build context: %w", plugin.ErrUnavailable, err)
 	}
 	return &buf, nil
 }

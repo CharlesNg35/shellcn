@@ -222,7 +222,7 @@ func privateKeyAuth(pem, passphrase string) ([]ssh.AuthMethod, error) {
 		signer, err = ssh.ParsePrivateKey([]byte(pem))
 	}
 	if err != nil {
-		return nil, fmt.Errorf("%w: parse private key: %v", plugin.ErrInvalidInput, err)
+		return nil, fmt.Errorf("%w: parse private key: %w", plugin.ErrInvalidInput, err)
 	}
 	return []ssh.AuthMethod{ssh.PublicKeys(signer)}, nil
 }

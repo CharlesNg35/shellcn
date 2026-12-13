@@ -11,10 +11,16 @@ linters:
     - bodyclose
     - depguard
     - dupl
+    - errorlint
     - misspell
     - revive
     - unconvert
   settings:
+    errorlint:
+      errorf: true
+      errorf-multi: true
+      asserts: true
+      comparison: true
     dupl:
       threshold: 150
     depguard:

@@ -158,7 +158,7 @@ func libpodDo(rc *plugin.RequestContext, method, path string) (*http.Response, e
 	}
 	req, err := http.NewRequestWithContext(rc.Ctx, method, libpodPrefix+path, nil)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", plugin.ErrInvalidInput, err)
+		return nil, fmt.Errorf("%w: %w", plugin.ErrInvalidInput, err)
 	}
 	resp, err := s.HTTPClient().Do(req)
 	if err != nil {

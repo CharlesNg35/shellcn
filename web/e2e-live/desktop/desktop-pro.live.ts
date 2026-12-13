@@ -6,6 +6,7 @@ import { createLiveConnection, type LiveProtocol } from "../connections";
 import { a11yViolations } from "../a11y";
 import { openConnection } from "../fixtures";
 import { live } from "../env";
+import { killTarget, startTarget } from "../faults";
 import { fast3g, slow3g, throttle } from "../network";
 import { expect, expectPaintedCanvas, main, test } from "../smoke";
 import {
@@ -15,6 +16,7 @@ import {
   onTarget,
   openDisplay,
   restartTarget,
+  targetUp,
   toolbar,
   typeThroughToolbar,
   viewport,
@@ -101,6 +103,31 @@ test("desktop: a session the remote ends stays closed with a clear notice", asyn
   await notice.getByRole("button", { name: "Reconnect" }).click();
   await expectPaintedCanvas(page);
   await expect(status(page)).toHaveText("Connected");
+});
+
+test("rdp: a server killed mid-session shows the loss, never a silent end", async ({
+  page,
+  issues,
+}) => {
+  test.setTimeout(150_000);
+  issues.allow(/WebSocket|ERR_|Failed to load resource/);
+  await connect(page, "rdp");
+  try {
+    killTarget("rdp");
+    const notice = main(page).locator('[data-test="desktop-notice"]');
+    await expect(notice).toBeVisible({ timeout: 45_000 });
+    await expect(notice).toContainText(/ended|lost|closed|unavailable/i);
+    await expect(
+      notice.getByRole("button", { name: "Reconnect" }),
+    ).toBeVisible();
+    await expect(status(page)).not.toHaveText("Connected");
+    await shot(page, "rdp-server-killed");
+  } finally {
+    startTarget("rdp");
+    await expect
+      .poll(() => targetUp("rdp", 3389), { timeout: 60_000 })
+      .toBe("up");
+  }
 });
 
 test("rdp: match panel size resizes the remote desktop and follows the window", async ({

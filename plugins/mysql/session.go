@@ -35,7 +35,7 @@ func connect(ctx context.Context, cfg plugin.ConnectConfig) (plugin.Session, err
 	}
 	connector, err := mysqldriver.NewConnector(driverCfg)
 	if err != nil {
-		return nil, fmt.Errorf("%w: invalid MySQL connection config: %v", plugin.ErrInvalidInput, err)
+		return nil, fmt.Errorf("%w: invalid MySQL connection config: %w", plugin.ErrInvalidInput, err)
 	}
 	db := sql.OpenDB(connector)
 	db.SetMaxOpenConns(opts.MaxConns)
