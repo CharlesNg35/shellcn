@@ -12,15 +12,36 @@ import (
 // DELIMITER lines are honoured the way the mysql client does.
 // Comment-only fragments are dropped.
 func SplitStatements(syntax Syntax, script string) []string {
+	spans := SplitStatementSpans(syntax, script)
+	out := make([]string, len(spans))
+	for i, sp := range spans {
+		out[i] = sp.Text
+	}
+	return out
+}
+
+// StatementSpan is one statement of a script: its trimmed text and the byte
+// range that text occupies in the script.
+type StatementSpan struct {
+	Text  string
+	Start int
+	End   int
+}
+
+// SplitStatementSpans is SplitStatements with each statement's position.
+func SplitStatementSpans(syntax Syntax, script string) []StatementSpan {
 	tokens := tokenize(syntax, script)
-	var out []string
+	var out []StatementSpan
 	delimiter := ";"
 	start := 0
 	var stmt []token
 	depth := 0
 	flush := func(end int) {
 		if hasSignificant(stmt) {
-			out = append(out, strings.TrimSpace(script[start:end]))
+			raw := script[start:end]
+			text := strings.TrimSpace(raw)
+			lead := start + strings.Index(raw, text)
+			out = append(out, StatementSpan{Text: text, Start: lead, End: lead + len(text)})
 		}
 		stmt = stmt[:0]
 		depth = 0

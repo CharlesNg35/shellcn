@@ -1,0 +1,157 @@
+package sqldb
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/charlesng35/shellcn/sdk/plugin"
+)
+
+func TestSplitStatementSpansPointIntoTheScript(t *testing.T) {
+	script := "  SELECT 1;\n-- note\nSELECT $$a;b$$ ;  \n\nSELECT 'é'"
+	spans := SplitStatementSpans(PostgresSyntax, script)
+	want := []string{"SELECT 1", "-- note\nSELECT $$a;b$$", "SELECT 'é'"}
+	if len(spans) != len(want) {
+		t.Fatalf("spans = %#v", spans)
+	}
+	for i, sp := range spans {
+		if sp.Text != want[i] || script[sp.Start:sp.End] != sp.Text {
+			t.Fatalf("span %d = %#v, want %q", i, sp, want[i])
+		}
+	}
+}
+
+func TestStatementAtPicksTheStatementUnderTheCursor(t *testing.T) {
+	script := "SELECT 1;   \nSELECT 2;\n\n\nSELECT 3"
+	spans := SplitStatementSpans(PostgresSyntax, script)
+	cases := []struct {
+		cursor int
+		want   int
+	}{
+		{0, 0},
+		{3, 0},
+		{len("SELECT 1;"), 0},
+		{len("SELECT 1;   "), 0},
+		{strings.Index(script, "SELECT 2") + 2, 1},
+		{strings.Index(script, "SELECT 2;") + len("SELECT 2;"), 1},
+		{strings.Index(script, "\n\n") + 1, 2},
+		{len(script), 2},
+	}
+	for _, c := range cases {
+		if got := StatementAt(script, spans, c.cursor); got != c.want {
+			t.Fatalf("cursor %d: got %d want %d", c.cursor, got, c.want)
+		}
+	}
+}
+
+func TestUTF16OffsetsCountSurrogatePairs(t *testing.T) {
+	s := "a😀b"
+	if utf16Len(s) != 4 {
+		t.Fatalf("utf16Len = %d", utf16Len(s))
+	}
+	if got := byteOffset(s, 3); s[got:] != "b" {
+		t.Fatalf("byteOffset(3) = %d", got)
+	}
+	if RuneOffset("aéb", 3) != len("aé") {
+		t.Fatalf("RuneOffset = %d", RuneOffset("aéb", 3))
+	}
+}
+
+func TestQueryStreamRunsOnlyTheStatementAtTheCursor(t *testing.T) {
+	conn, in, out, _ := serveFake(t, QueryStream{Syntax: PostgresSyntax, RowLimit: 10})
+	script := "SELECT 1;\n😀 ;\nSELECT 2;\nSELECT 3"
+	cursor := utf16Len(script[:strings.Index(script, "SELECT 2")+1])
+	frame := send(t, in, out, QueryRequest{Query: script, Cursor: &cursor})
+	if frame["error"] != nil {
+		t.Fatalf("frame = %#v", frame)
+	}
+	if got := strings.Join(conn.ran, "|"); got != "SELECT 2" {
+		t.Fatalf("ran %q, want only the statement at the cursor", got)
+	}
+	stmts := frame["statements"].([]any)
+	r := stmts[0].(map[string]any)["range"].(map[string]any)
+	from := utf16Len(script[:strings.Index(script, "SELECT 2")])
+	if r["from"] != float64(from) || r["to"] != float64(from+len("SELECT 2")) {
+		t.Fatalf("range = %#v, want from %d", r, from)
+	}
+}
+
+func TestQueryStreamErrorFrameLocatesTheError(t *testing.T) {
+	locate := func(_ error, statement string) (ErrorLocation, bool) {
+		if strings.Contains(statement, "boom") {
+			return ErrorLocation{Offset: strings.Index(statement, "boom")}, true
+		}
+		return ErrorLocation{}, false
+	}
+	_, in, out, _ := serveFake(t, QueryStream{Syntax: PostgresSyntax, Locate: locate})
+	script := "SELECT 1;\nSELECT boom FROM t"
+	frame := send(t, in, out, QueryRequest{Query: script})
+	sr := frame["statementRange"].(map[string]any)
+	er := frame["errorRange"].(map[string]any)
+	at := strings.Index(script, "boom")
+	if sr["from"] != float64(strings.Index(script, "SELECT boom")) || er["from"] != float64(at) || er["to"] != float64(at+4) {
+		t.Fatalf("statementRange=%#v errorRange=%#v", sr, er)
+	}
+}
+
+func TestQueryStreamErrorFrameDropsSentinelPrefixes(t *testing.T) {
+	q := QueryStream{Syntax: PostgresSyntax}
+	frame := q.errorFrame("r", fmt.Errorf("%w: ERROR: relation \"nope\" does not exist", plugin.ErrUnavailable))
+	if frame.Error != `ERROR: relation "nope" does not exist` {
+		t.Fatalf("error = %q", frame.Error)
+	}
+}
+
+type fakeExplainer struct{}
+
+func (fakeExplainer) Statement(statement string, mode ExplainMode) (string, error) {
+	if mode == ExplainAnalyze {
+		return "EXPLAIN ANALYZE " + statement, nil
+	}
+	return "EXPLAIN " + statement, nil
+}
+
+func (fakeExplainer) Parse(result StatementResult, mode ExplainMode) (*Plan, error) {
+	if len(result.Rows) == 0 {
+		return nil, errors.New("no plan")
+	}
+	return &Plan{Analyze: mode == ExplainAnalyze, Nodes: []PlanNode{{Title: result.Statement}}}, nil
+}
+
+func TestQueryStreamExplainRunsTheExplainStatement(t *testing.T) {
+	conn, in, out, _ := serveFake(t, QueryStream{Syntax: PostgresSyntax, Explainer: fakeExplainer{}})
+	cursor := 1
+	frame := send(t, in, out, QueryRequest{Query: "SELECT 1; SELECT 2", Cursor: &cursor, Explain: ExplainPlan})
+	plan, ok := frame["plan"].(map[string]any)
+	if !ok || frame["error"] != nil {
+		t.Fatalf("frame = %#v", frame)
+	}
+	if got := strings.Join(conn.ran, "|"); got != "EXPLAIN SELECT 1" {
+		t.Fatalf("ran %q", got)
+	}
+	if plan["nodes"].([]any)[0].(map[string]any)["title"] != "EXPLAIN SELECT 1" {
+		t.Fatalf("plan = %#v", plan)
+	}
+}
+
+func TestQueryStreamExplainAnalyzeRespectsReadOnlyMode(t *testing.T) {
+	conn, in, out, _ := serveFake(t, QueryStream{Syntax: PostgresSyntax, ReadOnly: true, Explainer: fakeExplainer{}})
+	frame := send(t, in, out, QueryRequest{Query: "DELETE FROM t", Explain: ExplainAnalyze})
+	if !strings.Contains(fmt.Sprint(frame["error"]), "read-only") || len(conn.ran) != 0 {
+		t.Fatalf("frame = %#v ran=%v", frame, conn.ran)
+	}
+	frame = send(t, in, out, QueryRequest{Query: "SELECT 1; SELECT 2", Explain: ExplainPlan})
+	if !strings.Contains(fmt.Sprint(frame["error"]), "one statement") {
+		t.Fatalf("frame = %#v", frame)
+	}
+}
+
+func TestQueryStreamExplainNeedsAnExplainer(t *testing.T) {
+	_, in, out, _ := serveFake(t, QueryStream{Syntax: PostgresSyntax})
+	frame := send(t, in, out, QueryRequest{Query: "SELECT 1", Explain: ExplainPlan})
+	if !strings.Contains(fmt.Sprint(frame["error"]), "plan") {
+		t.Fatalf("frame = %#v", frame)
+	}
+}
