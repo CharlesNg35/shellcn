@@ -107,6 +107,14 @@ export function useUserInput(
         pasting = null;
       }
     },
+    // Types text as if from the keyboard (e.g. the Enter that runs an
+    // inserted snippet).
+    type(text: string): void {
+      const t = term.value;
+      if (!t || !text) return;
+      expect(text);
+      t.input(text, true);
+    },
     // The pasted text when data is the paste in progress, so each target can
     // frame it for its own paste mode.
     pastedText(): string | null {

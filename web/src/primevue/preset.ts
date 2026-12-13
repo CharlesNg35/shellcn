@@ -514,6 +514,15 @@ export const primeVuePassthrough = {
     emptyMessage: "px-3 py-2 text-sm text-muted-color",
   },
 
+  listbox: {
+    root: "flex min-h-0 flex-col rounded-md border border-surface-200 bg-surface-0 text-sm outline-none dark:border-surface-800 dark:bg-surface-950",
+    listContainer: "min-h-0 overflow-auto p-1",
+    list: "flex flex-col gap-0.5 outline-none",
+    option:
+      "cursor-pointer rounded-md px-2.5 py-1.5 text-surface-700 transition-colors data-[p-focused=true]:bg-surface-100 data-[p-selected=true]:bg-primary-50 data-[p-selected=true]:text-primary-800 dark:text-surface-200 dark:data-[p-focused=true]:bg-surface-800 dark:data-[p-selected=true]:bg-primary-500/15 dark:data-[p-selected=true]:text-primary-200",
+    emptyMessage: "px-3 py-6 text-center text-sm text-surface-400",
+  },
+
   checkbox,
   radiobutton: radioButton,
   multiselect: {

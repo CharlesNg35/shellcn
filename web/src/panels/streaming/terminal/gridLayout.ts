@@ -55,12 +55,13 @@ export function splitTree(
   paneId: string,
   direction: TerminalGridDirection,
   next: TerminalGridLayoutNode,
+  splitId = `split-${next.id}`,
 ): TerminalGridLayoutNode {
   if (node.type === "leaf") {
     if (node.id !== paneId) return node;
     return {
       type: "split",
-      id: `split-${next.id}`,
+      id: splitId,
       direction,
       children: [node, next],
     };
@@ -68,7 +69,7 @@ export function splitTree(
   return normalizeSplit({
     ...node,
     children: node.children.map((child) =>
-      splitTree(child, paneId, direction, next),
+      splitTree(child, paneId, direction, next, splitId),
     ),
   });
 }
@@ -85,20 +86,4 @@ export function removeLeaf(
   if (children.length === 0) return null;
   if (children.length === 1) return children[0];
   return normalizeSplit({ ...node, children });
-}
-
-function aspectRatio(width: number, height: number): number {
-  const min = Math.max(1, Math.min(width, height));
-  return Math.max(width, height) / min;
-}
-
-// Splits along the axis that leaves both halves closest to square.
-export function squarestDirection(
-  width: number,
-  height: number,
-): TerminalGridDirection {
-  if (width <= 0 || height <= 0) return TerminalGridDirection.Horizontal;
-  return aspectRatio(width / 2, height) <= aspectRatio(width, height / 2)
-    ? TerminalGridDirection.Horizontal
-    : TerminalGridDirection.Vertical;
 }
