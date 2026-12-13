@@ -3,7 +3,7 @@ import type { Page } from "@playwright/test";
 import { live } from "../env";
 import type { LiveProtocol } from "../connections";
 import { uniqueName } from "../fixtures";
-import { snapOverlay } from "../snap";
+import { snapCurrent, snapOverlay } from "../snap";
 import { expect, main, test } from "../smoke";
 import { newFolder, openFolder, uploadText } from "./browser";
 
@@ -140,3 +140,18 @@ function curlStatus(args: string[]): number {
   );
   return Number(out.trim());
 }
+
+test("s3: Ctrl+L on the Files tab edits the path of the panel it shows", async ({
+  page,
+  connectLive,
+}) => {
+  await connectLive("s3");
+  const tab = main(page).getByRole("tab", { name: "Files" });
+  await tab.focus();
+  await page.keyboard.press("ControlOrMeta+l");
+  const path = main(page).getByRole("textbox", { name: "Folder path" });
+  await expect(path).toBeFocused();
+  await snapCurrent(page, "location-from-tab");
+  await page.keyboard.press("Escape");
+  await expect(path).toBeHidden();
+});

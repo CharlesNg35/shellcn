@@ -48,6 +48,7 @@ import { useFileUploads } from "./composables/useFileUploads";
 import { usePaneDrop } from "./composables/usePaneDrop";
 import { useSearchNavigation } from "./composables/useSearchNavigation";
 import { usePaneKeys } from "./composables/usePaneKeys";
+import { PanelCommand, usePanelCommand } from "@/composables/panelCommands";
 
 export interface PanePeer {
   cwd: string;
@@ -252,6 +253,12 @@ function editPath(): void {
   void crumbs.value?.edit();
 }
 
+const locationCommand = usePanelCommand(
+  panelEl,
+  PanelCommand.Location,
+  editPath,
+);
+
 const onPanelKeydown = usePaneKeys({
   editPath,
   toggleDual: () => emit("toggle-dual"),
@@ -354,7 +361,10 @@ defineExpose({
     ref="panelEl"
     class="relative flex h-full min-w-0 flex-col"
     @keydown="onPanelKeydown"
-    @focusin="emit('focus')"
+    @focusin="
+      locationCommand.focused();
+      emit('focus');
+    "
   >
     <FileDropOverlay
       :active="uploads.dropActive.value"
