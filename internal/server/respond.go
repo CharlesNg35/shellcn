@@ -68,9 +68,15 @@ func statusFor(err error) int {
 // "session shutdown") with a clear, client-safe message.
 func cleanAgentError(err error) error {
 	if errors.Is(err, transport.ErrAgentUnavailable) {
-		return fmt.Errorf("%w: the agent for this connection is offline", plugin.ErrUnavailable)
+		return fmt.Errorf("%w: %s", plugin.ErrUnavailable, plugin.AgentOfflineMessage)
 	}
 	return err
+}
+
+// userMessage is the one wording of an error shown to people, whether it ends
+// a request or closes a stream.
+func userMessage(err error) string {
+	return plugin.UserMessage(cleanAgentError(err))
 }
 
 // writeError normalizes any error to a JSON envelope + status. Genuine server
@@ -78,9 +84,9 @@ func cleanAgentError(err error) error {
 // client-actionable states — 503 (unavailable) and 501 (not supported) — carry
 // their message through, since it tells the user what to do, not a server fault.
 func writeError(w http.ResponseWriter, log *slog.Logger, err error) {
+	msg := userMessage(err)
 	err = cleanAgentError(err)
 	status := statusFor(err)
-	msg := plugin.UserMessage(err)
 	if status >= 500 && status != http.StatusServiceUnavailable && status != http.StatusNotImplemented {
 		if log != nil {
 			log.Error("request failed", "err", err)

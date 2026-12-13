@@ -38,7 +38,7 @@ func ServeMetrics(rc *RequestContext, client ClientStream, interval time.Duratio
 			return nil
 		}
 		if err != nil {
-			frame = map[string]any{"metricsAvailable": false, "message": err.Error()}
+			frame = map[string]any{"metricsAvailable": false, "message": UserMessage(err)}
 			wait = min(max(wait*2, interval), max(MaxMetricsBackoff, interval))
 		} else {
 			wait = interval

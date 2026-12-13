@@ -81,6 +81,9 @@ type connectionDTO struct {
 func (s *Server) handleListConnections(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	user, _ := userFrom(ctx)
+	if s.catalogNotModified(w, r, user) {
+		return
+	}
 
 	access, err := s.loadConnectionAccess(ctx, user)
 	if err != nil {

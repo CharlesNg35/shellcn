@@ -1,12 +1,24 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
-import { defineComponent, h } from "vue";
+import { defineComponent, h, ref } from "vue";
 import { createPinia, setActivePinia } from "pinia";
 import MetricsPanel from "./MetricsPanel.vue";
 import type { ChartSeries } from "./metrics/seriesBuffer";
 import { nextAnimationFrame } from "@/test/animationFrame";
 
-beforeEach(() => setActivePinia(createPinia()));
+const streamStatus = ref("open");
+vi.mock("@/composables/useStream", () => ({
+  useStream: () => ({
+    status: streamStatus,
+    error: ref(null),
+    reconnect: async () => undefined,
+  }),
+}));
+
+beforeEach(() => {
+  setActivePinia(createPinia());
+  streamStatus.value = "open";
+});
 
 const stubs = {
   StreamStatusBar: true,
@@ -127,5 +139,19 @@ describe("MetricsPanel", () => {
     ]);
     expect(received[1].data.map((p) => p.y)).toEqual([null, 12, null]);
     expect(w.text()).toContain("agent down");
+  });
+
+  it("leaves the reason to the status bar once the stream has dropped", async () => {
+    const w = mountPanel({ series: [{ key: "cpu", label: "CPU" }] });
+    const vm = w.vm as unknown as { onFrame: (raw: string) => void };
+    vm.onFrame(
+      '{"ts":1765000003000,"metricsAvailable":false,"message":"the agent for this connection is offline"}',
+    );
+    await flushPromises();
+    expect(w.text()).toContain("the agent for this connection is offline");
+
+    streamStatus.value = "error";
+    await flushPromises();
+    expect(w.text()).not.toContain("the agent for this connection is offline");
   });
 });

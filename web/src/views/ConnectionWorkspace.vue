@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, useId, watch } from "vue";
 import { useRouter } from "vue-router";
+import { useConnectionPresence } from "../composables/useConnectionPresence";
 import Tabs from "primevue/tabs";
 import TabList from "primevue/tablist";
 import Tab from "primevue/tab";
@@ -90,12 +91,14 @@ function askDelete(): void {
 
 async function onDelete(): Promise<void> {
   try {
-    await connectionsApi.remove(props.id);
-    clearGraphPositions(props.id);
-    clearStoredScope(props.id);
-    await conns.refresh();
-    notify.success("Connection deleted");
+    const id = props.id;
+    await connectionsApi.remove(id);
+    clearGraphPositions(id);
+    clearStoredScope(id);
+    connectionSessions.forget(id);
     await router.push({ name: "home" });
+    notify.success("Connection deleted");
+    await conns.refresh();
   } catch (e) {
     if (e instanceof ApiError && e.status === 409) {
       notify.error("Could not delete", e.message);
@@ -178,6 +181,8 @@ watch(
 );
 
 const connected = computed(() => ws.isConnected(props.id));
+const presence = useConnectionPresence(connection);
+const presenceId = useId();
 const connectTrust = computed(() => {
   const status = liveStatus.get(props.id);
   return status?.state === "error" ? status.trust : undefined;
@@ -382,19 +387,25 @@ const tabPanelId = `${useId()}-tabpanel`;
           v-if="connected"
           severity="secondary"
           size="small"
-          title="Close the live session"
+          :title="`${presence.label.value}. Close the live session`"
           aria-label="Disconnect"
+          :aria-describedby="presenceId"
           class="mr-1"
           @click="disconnect"
         >
           <span
-            class="h-1.5 w-1.5 rounded-full bg-emerald-400 @max-[52rem]:hidden"
+            class="h-1.5 w-1.5 rounded-full @max-[52rem]:hidden"
+            :class="presence.dotClass.value"
+            data-test="session-presence"
           />
           <AppIcon
             :icon="{ type: 'lucide', value: 'unplug' }"
             :size="14"
             class="hidden @max-[52rem]:inline"
           />
+          <span :id="presenceId" class="sr-only">{{
+            presence.label.value
+          }}</span>
           <span class="@max-[52rem]:hidden">Disconnect</span>
         </Button>
         <AiChatLauncher

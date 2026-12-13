@@ -13,7 +13,7 @@ import (
 // NewMemory returns a fully in-memory Store for unit tests — no DB, no gorm.
 func NewMemory() *Store {
 	messages := &memAIMessageStore{m: map[string][]models.AIMessage{}}
-	return &Store{
+	return withCatalogVersions(&Store{
 		Users:                &memUserStore{users: map[string]models.User{}, hashes: map[string]string{}},
 		Connections:          &memConnectionStore{m: map[string]models.Connection{}},
 		ConnectionFolders:    &memConnectionFolderStore{m: map[string]models.ConnectionFolder{}},
@@ -35,7 +35,10 @@ func NewMemory() *Store {
 		LiveStateLeases:      &memLiveStateLeaseStore{m: map[string]models.LiveStateLease{}},
 		QueryHistory:         &memQueryHistoryStore{m: map[string]models.QueryHistoryEntry{}},
 		SavedQueries:         &memSavedQueryStore{m: map[string]models.SavedQuery{}},
-	}
+		// Seeded from the clock so a restarted process never revalidates an ETag
+		// minted for data it no longer holds.
+		CatalogVersions: &memCatalogVersionStore{m: map[string]int64{models.CatalogScopeGlobal: time.Now().UnixNano()}},
+	})
 }
 
 type memLiveStateLeaseStore struct {

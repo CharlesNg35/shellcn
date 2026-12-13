@@ -868,7 +868,7 @@ func discardWebSocketReads(ctx context.Context, c *websocket.Conn, cancel contex
 
 // streamCloseReason fits an error into a WebSocket close reason.
 func streamCloseReason(err error) string {
-	msg := plugin.UserMessage(err)
+	msg := userMessage(err)
 	const maxCloseReasonBytes = 120
 	if len(msg) <= maxCloseReasonBytes {
 		return msg

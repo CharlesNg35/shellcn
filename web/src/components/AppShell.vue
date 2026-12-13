@@ -14,6 +14,7 @@ import { useKeymap } from "../composables/useKeymap";
 import { useTheme } from "../composables/useTheme";
 import { usePaletteState } from "../composables/usePaletteState";
 import { useCatalogRefresh } from "../composables/useCatalogRefresh";
+import { useConnectionGone } from "../composables/useConnectionGone";
 import LiveKeepAlive from "../panels/core/LiveKeepAlive";
 import AppIcon from "./AppIcon.vue";
 import AppLogo from "./AppLogo.vue";
@@ -44,6 +45,7 @@ onMounted(async () => {
 onUnmounted(() => connectionSessions.stop());
 
 useCatalogRefresh();
+useConnectionGone();
 
 const ws = useWorkspaceStore();
 useLiveSessionLifecycle();

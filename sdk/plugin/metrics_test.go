@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"sync"
 	"testing"
@@ -51,8 +52,11 @@ func TestServeMetricsSurvivesFailedSamplesAndStampsTime(t *testing.T) {
 	var calls int
 	sample := func(context.Context, time.Time) (map[string]any, error) {
 		calls++
-		if calls == 2 || calls == 3 {
+		if calls == 2 {
 			return nil, errors.New("agent hiccup")
+		}
+		if calls == 3 {
+			return nil, fmt.Errorf("%w: %w", plugin.ErrAgentUnavailable, errors.New("session shutdown"))
 		}
 		return map[string]any{"cpu": float64(calls)}, nil
 	}
@@ -78,6 +82,9 @@ func TestServeMetricsSurvivesFailedSamplesAndStampsTime(t *testing.T) {
 	}
 	if frames[1]["metricsAvailable"] != false || frames[1]["message"] != "agent hiccup" {
 		t.Fatalf("failed sample frame = %v", frames[1])
+	}
+	if frames[2]["message"] != plugin.AgentOfflineMessage {
+		t.Fatalf("a lost agent must read as offline, not its tunnel error: %v", frames[2])
 	}
 	if frames[3]["cpu"] != float64(4) || frames[3]["metricsAvailable"] != nil {
 		t.Fatalf("recovered frame = %v", frames[3])
