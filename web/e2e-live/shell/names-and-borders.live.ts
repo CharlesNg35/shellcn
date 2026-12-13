@@ -49,7 +49,7 @@ test("a file's context menu names each item with its shortcut, and checkboxes ke
     await page.keyboard.press("Escape");
     await row.click({ button: "right" });
     await expect(
-      page.getByRole("menuitem", { name: /^Rename\s*F2$/ }),
+      page.getByRole("menuitem", { name: /^Rename ?, F2$/ }),
     ).toBeVisible();
   };
   await openMenu();
