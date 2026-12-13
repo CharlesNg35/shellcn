@@ -115,8 +115,12 @@ describe("TablePanel auto-refresh", () => {
 
     const pause = w.get('[data-test="table-auto-refresh-pause"]');
     expect(pause.attributes("aria-pressed")).toBe("false");
+    expect(pause.attributes("aria-label")).toBe("Pause auto-refresh, 1 s");
+    expect(pause.text()).toBe("1 s");
     await pause.trigger("click");
     expect(pause.attributes("aria-pressed")).toBe("true");
+    expect(pause.attributes("aria-label")).toBe("Pause auto-refresh, Paused");
+    expect(pause.text()).toBe("Paused");
     await vi.advanceTimersByTimeAsync(5000);
     expect(reads()).toBe(start + 1);
 

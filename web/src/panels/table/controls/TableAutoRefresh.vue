@@ -23,6 +23,13 @@ const pauseLabel = computed(() =>
     ? `Resume auto-refresh (every ${every.value})`
     : `Pause auto-refresh (every ${every.value})`,
 );
+// Speech-input users say what they see, so the visible text stays a contiguous
+// part of the name; axe drops parentheticals before comparing.
+const pauseName = computed(() =>
+  props.iconOnly
+    ? pauseLabel.value
+    : `Pause auto-refresh, ${props.paused ? "Paused" : every.value}`,
+);
 const items = computed<MenuItem[]>(() =>
   props.choices.map((ms) => ({
     label: `Every ${formatInterval(ms)}`,
@@ -40,7 +47,7 @@ const items = computed<MenuItem[]>(() =>
       size="small"
       severity="secondary"
       variant="text"
-      :aria-label="pauseLabel"
+      :aria-label="pauseName"
       :aria-pressed="paused"
       data-test="table-auto-refresh-pause"
       @click="emit('togglePause')"
