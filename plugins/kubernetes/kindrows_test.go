@@ -55,3 +55,60 @@ func TestDeploymentStatusFollowsTheRollout(t *testing.T) {
 		t.Error("rows must expose paused for the pause/resume actions")
 	}
 }
+
+func TestContainerRowsDescribeStateAndLastTermination(t *testing.T) {
+	pod := obj{
+		"spec": obj{
+			"initContainers": []any{obj{"name": "init", "image": "busybox"}},
+			"containers": []any{
+				obj{
+					"name": "web", "image": "nginx", "ports": []any{obj{"containerPort": int64(80), "name": "http"}},
+					"resources": obj{"requests": obj{"cpu": "100m"}, "limits": obj{"memory": "128Mi"}},
+				},
+				obj{"name": "new", "image": "app"},
+			},
+		},
+		"status": obj{
+			"initContainerStatuses": []any{obj{"name": "init", "state": obj{"terminated": obj{"reason": "Completed", "exitCode": int64(0), "finishedAt": "2026-01-01T00:00:00Z"}}}},
+			"containerStatuses": []any{obj{
+				"name": "web", "ready": true, "restartCount": int64(3),
+				"state":     obj{"running": obj{"startedAt": "2026-01-01T00:01:00Z"}},
+				"lastState": obj{"terminated": obj{"reason": "OOMKilled", "exitCode": int64(137)}},
+			}},
+		},
+	}
+	rows := containerRows(pod)
+	if len(rows) != 3 {
+		t.Fatalf("rows = %v", rows)
+	}
+	if rows[0]["type"] != "init" || rows[0]["state"] != "Completed" {
+		t.Errorf("init row = %v", rows[0])
+	}
+	web := rows[1]
+	if web["state"] != "Running" || web["lastState"] != "OOMKilled (exit 137)" || web["restarts"] != int64(3) ||
+		web["ports"] != "http:80/tcp" || web["cpu"] != "100m / —" || web["memory"] != "— / 128Mi" || web["since"] != "2026-01-01T00:01:00Z" {
+		t.Errorf("web row = %v", web)
+	}
+	if rows[2]["state"] != "Waiting" || rows[2]["ready"] != false {
+		t.Errorf("container without status = %v", rows[2])
+	}
+}
+
+func TestNodeConditionsJudgeHealth(t *testing.T) {
+	node := obj{"status": obj{"conditions": []any{
+		obj{"type": "MemoryPressure", "status": "False"},
+		obj{"type": "DiskPressure", "status": "True"},
+		obj{"type": "Ready", "status": "True"},
+		obj{"type": "PIDPressure", "status": "Unknown"},
+	}}}
+	want := []string{"Healthy", "Unhealthy", "Healthy", "Unknown"}
+	for i, r := range conditionRows(node) {
+		if r["health"] != want[i] {
+			t.Errorf("%v: health = %v, want %s", r["type"], r["health"], want[i])
+		}
+	}
+	tainted := obj{"spec": obj{"taints": []any{obj{"key": "dedicated", "value": "gpu", "effect": "NoSchedule"}, obj{"key": "node.kubernetes.io/unschedulable", "effect": "NoSchedule"}}}}
+	if got := nodeTaints(tainted); got != "dedicated=gpu:NoSchedule, node.kubernetes.io/unschedulable:NoSchedule" {
+		t.Errorf("taints = %q", got)
+	}
+}

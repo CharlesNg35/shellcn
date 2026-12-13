@@ -365,7 +365,7 @@ var kinds = []kind{
 	{
 		name: "node", title: "Nodes", category: "cluster", icon: "server",
 		gvr:     schema.GroupVersionResource{Version: "v1", Resource: "nodes"},
-		columns: []plugin.Column{nameCol(), col("status", "Status", statusBadge(nodeSeverities)), col("roles", "Roles"), col("version", "Version"), ageCol()},
+		columns: []plugin.Column{nameCol(), col("status", "Status", statusBadge(nodeSeverities)), col("roles", "Roles"), col("cpu", "CPU", notSort), col("memory", "Memory", func(c *plugin.Column) { c.Type = plugin.ColumnBytes }), col("pods", "Pods", notSort), col("taints", "Taints", num), col("internalIP", "Internal IP", notSort), col("version", "Version"), ageCol()},
 		extra:   nodeRow, noCreate: true, noDelete: true, actionIDs: []string{"kubernetes.node.cordon", "kubernetes.node.uncordon", "kubernetes.node.drain"}, detailTabs: nodeDetailTabs(),
 	},
 	{

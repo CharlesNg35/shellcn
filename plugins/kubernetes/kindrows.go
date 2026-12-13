@@ -284,6 +284,11 @@ func nodeRow(o obj) Row {
 		"roles":         joinStrings(roles),
 		"version":       str(o, "status", "nodeInfo", "kubeletVersion"),
 		"unschedulable": unschedulable,
+		"cpu":           str(o, "status", "allocatable", "cpu"),
+		"memory":        quantityBytes(o, "status", "allocatable", "memory"),
+		"pods":          str(o, "status", "allocatable", "pods"),
+		"taints":        int64(len(slice(o, "spec", "taints"))),
+		"internalIP":    nodeAddress(o, "InternalIP"),
 	}
 }
 

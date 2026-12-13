@@ -76,6 +76,8 @@ func baseRoutes() []plugin.Route {
 		{ID: "kubernetes.cluster.metrics", Method: plugin.MethodWS, Path: "/overview/metrics", Permission: permRead, Risk: plugin.RiskSafe, AuditEvent: "kubernetes.cluster.metrics", Stream: ClusterMetrics},
 		{ID: "kubernetes.node.metrics", Method: plugin.MethodWS, Path: "/nodes/metrics", Permission: permRead, Risk: plugin.RiskSafe, AuditEvent: "kubernetes.node.metrics", Stream: NodeMetrics},
 		{ID: "kubernetes.pod.metrics", Method: plugin.MethodWS, Path: "/pods/metrics", Permission: permRead, Risk: plugin.RiskSafe, AuditEvent: "kubernetes.pod.metrics", Stream: PodMetrics},
+		{ID: "kubernetes.pod.container.status", Method: plugin.MethodGet, Path: "/pods/container-status", Permission: permRead, Risk: plugin.RiskSafe, AuditEvent: "kubernetes.pod.container.status", Handle: PodContainerStatus},
+		{ID: "kubernetes.node.conditions", Method: plugin.MethodGet, Path: "/nodes/conditions", Permission: permRead, Risk: plugin.RiskSafe, AuditEvent: "kubernetes.node.conditions", Handle: NodeConditions},
 		{ID: "kubernetes.node.pods", Method: plugin.MethodGet, Path: "/nodes/pods", Permission: permRead, Risk: plugin.RiskSafe, AuditEvent: "kubernetes.node.pods", Handle: NodePods},
 		{ID: "kubernetes.workload.pods", Method: plugin.MethodGet, Path: "/resources/{kind}/pods", Permission: permRead, Risk: plugin.RiskSafe, AuditEvent: "kubernetes.workload.pods", Handle: WorkloadPods},
 

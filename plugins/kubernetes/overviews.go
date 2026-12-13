@@ -148,6 +148,7 @@ func podsTableConfig() plugin.TableConfig {
 // nodeDetailTabs adds live Metrics + scheduled Pods to a node's detail.
 func nodeDetailTabs() []plugin.Panel {
 	return []plugin.Panel{
+		nodeConditionsTab(),
 		{
 			Key: "metrics", Label: "Metrics", Icon: lucide("activity"), Type: plugin.PanelMetrics,
 			Source: &plugin.DataSource{RouteID: "kubernetes.node.metrics", Method: plugin.MethodWS, Params: map[string]string{"name": "${resource.name}"}},
