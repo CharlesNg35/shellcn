@@ -9,9 +9,11 @@ import { useNotify } from "@/composables/useNotify";
 import { useDockStore } from "@/stores/dock";
 import { useDialogOpener } from "./closeGuard";
 import { useStreamChannelsStore } from "@/stores/streamChannels";
+import { useWorkspaceInvalidationStore } from "@/stores/workspaceInvalidation";
 import {
   ActionEffectType,
   PanelType,
+  RiskLevel,
   type Action,
   type ActionEffect,
   type OpenPanelEffect,
@@ -50,11 +52,24 @@ export function useActionSuccess(runtime: ActionSuccessRuntime) {
     action: Action,
     result?: Record<string, unknown>,
   ): Promise<void> {
+    invalidateAfterChange(action);
     selectSuccessTab(action);
 
     for (const effect of action.onSuccess?.effects ?? []) {
       await runEffect(action, effect, result);
     }
+  }
+
+  // A change made from a header or palette action leaves the open tables stale;
+  // they refresh the same way they do after an assistant's change.
+  function invalidateAfterChange(action: Action): void {
+    if (action.risk === RiskLevel.Safe || action.open) return;
+    useWorkspaceInvalidationStore().invalidate({
+      connectionId: runtime.connectionId(),
+      routeId: action.routeId,
+      risk: action.risk,
+      source: "ui",
+    });
   }
 
   function selectSuccessTab(action: Action): void {

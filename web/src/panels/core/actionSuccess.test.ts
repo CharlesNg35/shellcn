@@ -8,6 +8,7 @@ vi.mock("@/composables/useNotify", () => ({
 
 import { useActionSuccess } from "./actionSuccess";
 import { useDockStore } from "@/stores/dock";
+import { useWorkspaceInvalidationStore } from "@/stores/workspaceInvalidation";
 import { PanelType } from "@/types/projection";
 
 describe("useActionSuccess open_panel effect", () => {
@@ -66,5 +67,45 @@ describe("useActionSuccess open_panel effect", () => {
       requiresConfirm: true,
       restoreTitle: "Debug",
     });
+  });
+});
+
+describe("useActionSuccess invalidation", () => {
+  beforeEach(() => setActivePinia(createPinia()));
+
+  const runtime = {
+    connectionId: () => "c1",
+    tabs: computed(() => []),
+    resolvePanel: () => PanelType.Table,
+    selectTab: () => {},
+  };
+
+  it("marks the connection's panels stale after a change", async () => {
+    await useActionSuccess(runtime).run({
+      id: "add",
+      label: "Add member",
+      routeId: "r.add",
+      risk: "write",
+    } as never);
+    const store = useWorkspaceInvalidationStore();
+    expect(store.version("c1")).toBe(1);
+    expect(store.last("c1")).toMatchObject({ routeId: "r.add", source: "ui" });
+  });
+
+  it("leaves panels alone after a read or an action that only opens something", async () => {
+    await useActionSuccess(runtime).run({
+      id: "view",
+      label: "View",
+      routeId: "r.get",
+      risk: "safe",
+    } as never);
+    await useActionSuccess(runtime).run({
+      id: "dl",
+      label: "Export",
+      routeId: "r.url",
+      risk: "write",
+      open: "url",
+    } as never);
+    expect(useWorkspaceInvalidationStore().version("c1")).toBe(0);
   });
 });
