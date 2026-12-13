@@ -38,6 +38,7 @@ func (p *Plugin) Manifest() plugin.Manifest {
 			filesystem.WithCopy(protocolName),
 			filesystem.WithArchive(protocolName),
 			filesystem.WithDetails(protocolName),
+			filesystem.WithExclusiveCreate(),
 			filesystem.WithLink(s3compat.LinkRouteID(protocolName)),
 		), s3compat.BucketTab(protocolName)},
 		Actions: s3compat.Actions(protocolName),

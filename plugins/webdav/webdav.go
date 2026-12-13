@@ -57,19 +57,30 @@ func (p *Plugin) Connect(_ context.Context, cfg plugin.ConnectConfig) (plugin.Se
 	if err != nil {
 		return nil, err
 	}
-	client := gowebdav.NewClient(opts.URL, opts.Username, opts.Password)
-	client.SetTimeout(30 * time.Second)
-	client.SetTransport(&http.Transport{
+	transport := &http.Transport{
 		DialContext: cfg.Net.DialContext,
 		TLSClientConfig: &tls.Config{
 			ServerName:         opts.ServerName,
 			InsecureSkipVerify: !opts.VerifyTLS,
 		},
-	})
+	}
+	newClient := func() *gowebdav.Client {
+		c := gowebdav.NewClient(opts.URL, opts.Username, opts.Password)
+		c.SetTimeout(30 * time.Second)
+		c.SetTransport(transport)
+		return c
+	}
+	client := newClient()
 	if err := client.Connect(); err != nil {
 		return nil, plugin.LoginError("webdav connect failed", err)
 	}
-	return &Session{fs: &Client{client: client, root: opts.RootPath}}, nil
+	exclusive := newClient()
+	exclusive.SetInterceptor(func(method string, rq *http.Request) {
+		if method == http.MethodPut {
+			rq.Header.Set("If-None-Match", "*")
+		}
+	})
+	return &Session{fs: &Client{client: client, exclusive: exclusive, root: opts.RootPath}}, nil
 }
 
 func configSchema() plugin.Schema {
@@ -182,7 +193,10 @@ func (s *Session) Close() error {
 
 type Client struct {
 	client *gowebdav.Client
-	root   string
+	// exclusive sends every PUT with If-None-Match: *, so the server refuses
+	// to create over anything already at the path.
+	exclusive *gowebdav.Client
+	root      string
 }
 
 func (c *Client) Home(context.Context) (string, error) {
@@ -207,6 +221,17 @@ func (c *Client) OpenRange(_ context.Context, p string, offset, length int64) (i
 
 func (c *Client) Write(_ context.Context, p string, r io.Reader) error {
 	return c.client.WriteStream(p, r, 0o644)
+}
+
+// WriteNew asks the server to create the file only when nothing exists at
+// the path yet. Not every server honours If-None-Match (rclone ignores it), so
+// keep both stays a checked create on WebDAV.
+func (c *Client) WriteNew(_ context.Context, p string, r io.Reader) error {
+	err := c.exclusive.WriteStream(p, r, 0o644)
+	if gowebdav.IsErrCode(err, http.StatusPreconditionFailed) {
+		return fmt.Errorf("create %s: %w", p, os.ErrExist)
+	}
+	return err
 }
 
 func (c *Client) Mkdir(_ context.Context, p string) error {

@@ -1,4 +1,6 @@
+import { execFileSync } from "node:child_process";
 import type { Page } from "@playwright/test";
+import { live } from "../env";
 import type { LiveProtocol } from "../connections";
 import { uniqueName } from "../fixtures";
 import { snapOverlay } from "../snap";
@@ -7,13 +9,22 @@ import { newFolder, openFolder, uploadText } from "./browser";
 
 // Where each target lets the test user write, and a fact its details must
 // show.
-const targets: Record<string, { start: string | null; fact: RegExp }> = {
-  sftp: { start: "data", fact: /Owner\s*\d+|Owner\s*\w+ \(\d+\)/ },
-  ftp: { start: null, fact: /Encryption\s*None/ },
-  ftps: { start: null, fact: /TLS\s*Version\s*TLS 1\.[23]/ },
-  smb: { start: null, fact: /Attributes\s*Archive|Created/ },
-  s3: { start: null, fact: /Storage class\s*STANDARD/ },
-  webdav: { start: null, fact: /ETag/ },
+// exclusive: the protocol creates a kept copy exclusively, so the conflict
+// prompt carries no best-effort note.
+const targets: Record<
+  string,
+  { start: string | null; fact: RegExp; exclusive: boolean }
+> = {
+  sftp: {
+    start: "data",
+    fact: /Owner\s*\d+|Owner\s*\w+ \(\d+\)/,
+    exclusive: true,
+  },
+  ftp: { start: null, fact: /Encryption\s*None/, exclusive: false },
+  ftps: { start: null, fact: /TLS\s*Version\s*TLS 1\.[23]/, exclusive: false },
+  smb: { start: null, fact: /Attributes\s*Archive|Created/, exclusive: true },
+  s3: { start: null, fact: /Storage class\s*STANDARD/, exclusive: true },
+  webdav: { start: null, fact: /ETag/, exclusive: false },
 };
 
 async function openProperties(page: Page, name: string): Promise<void> {
@@ -23,7 +34,7 @@ async function openProperties(page: Page, name: string): Promise<void> {
   await page.getByRole("menuitem", { name: /Properties/ }).click();
 }
 
-for (const [protocol, { start, fact }] of Object.entries(targets)) {
+for (const [protocol, { start, fact, exclusive }] of Object.entries(targets)) {
   test(`${protocol}: properties show the protocol's own facts, and a conflicting upload can keep both`, async ({
     page,
     connectLive,
@@ -55,6 +66,9 @@ for (const [protocol, { start, fact }] of Object.entries(targets)) {
       name: "Replace existing files?",
     });
     await expect(conflict).toContainText("keep both");
+    await expect(
+      conflict.locator('[data-test="keep-both-best-effort"]'),
+    ).toHaveCount(exclusive ? 0 : 1);
     await snapOverlay(page, "conflict");
     await conflict.getByRole("button", { name: "Keep both" }).click();
     await expect(
@@ -94,3 +108,35 @@ test("s3: a share link downloads the object without signing in", async ({
   expect(res!.status()).toBe(200);
   expect(await res!.text()).toBe("hello from a link");
 });
+
+// Keep both is exclusive on S3 only if the server refuses a PUT with
+// If-None-Match: * over an existing object. Ask the live target directly.
+test("the s3 target refuses a conditional create over an existing object", () => {
+  const s3 = live.targets.s3;
+  const url = `${s3.endpoint}/${s3.bucket}/${uniqueName("cond")}.txt`;
+  const put = () =>
+    curlStatus([
+      "--aws-sigv4",
+      "aws:amz:us-east-1:s3",
+      "--user",
+      `${s3.accessKey}:${s3.secretKey}`,
+      "-H",
+      "If-None-Match: *",
+      "-X",
+      "PUT",
+      "--data-binary",
+      "x",
+      url,
+    ]);
+  expect(put()).toBe(200);
+  expect(put()).toBe(412);
+});
+
+function curlStatus(args: string[]): number {
+  const out = execFileSync(
+    "curl",
+    ["-s", "-o", "/dev/null", "-w", "%{http_code}", ...args],
+    { encoding: "utf8" },
+  );
+  return Number(out.trim());
+}

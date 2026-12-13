@@ -341,6 +341,37 @@ func (c *Client) Write(ctx context.Context, p string, r io.Reader) error {
 	return err
 }
 
+// WriteNew creates the object only when no object has the key yet
+// (If-None-Match: *), so two uploads can never land on the same key. The
+// condition rides on the single PUT or on the multipart completion, so large
+// bodies still upload in parts.
+func (c *Client) WriteNew(ctx context.Context, p string, r io.Reader) error {
+	_, err := c.uploader.UploadObject(ctx, &transfermanager.UploadObjectInput{
+		Bucket: aws.String(c.bucket),
+		Key:    aws.String(c.key(p)),
+		Body:   r,
+	}, func(o *transfermanager.Options) { o.S3 = createOnly{o.S3} })
+	var api smithy.APIError
+	if errors.As(err, &api) && (api.ErrorCode() == "PreconditionFailed" || api.ErrorCode() == "ConditionalRequestConflict") {
+		return fmt.Errorf("create %s: %w", p, os.ErrExist)
+	}
+	return err
+}
+
+// createOnly makes every object write the transfer manager sends conditional
+// on the key being absent.
+type createOnly struct{ transfermanager.S3APIClient }
+
+func (c createOnly) PutObject(ctx context.Context, in *awss3.PutObjectInput, opts ...func(*awss3.Options)) (*awss3.PutObjectOutput, error) {
+	in.IfNoneMatch = aws.String("*")
+	return c.S3APIClient.PutObject(ctx, in, opts...)
+}
+
+func (c createOnly) CompleteMultipartUpload(ctx context.Context, in *awss3.CompleteMultipartUploadInput, opts ...func(*awss3.Options)) (*awss3.CompleteMultipartUploadOutput, error) {
+	in.IfNoneMatch = aws.String("*")
+	return c.S3APIClient.CompleteMultipartUpload(ctx, in, opts...)
+}
+
 // WritesAtomically is true: an object is replaced only when its upload
 // completes.
 func (c *Client) WritesAtomically() bool { return true }
