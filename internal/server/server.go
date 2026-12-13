@@ -125,6 +125,8 @@ type Server struct {
 	health       sync.Map
 	shuttingDown atomic.Bool
 	live         liveStreams
+	// settingsGen counts, per connection, the saves that reset its sessions.
+	settingsGen sync.Map
 }
 
 // BeginShutdown marks the server as going away, so streams that end while the
