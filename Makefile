@@ -10,7 +10,8 @@ SITE_DIR := site
 VERSION ?= $(shell git describe --tags --exact-match 2>/dev/null || echo v0.1.0-dev)
 GO_LDFLAGS ?= -s -w -X main.version=$(VERSION)
 GO_SOURCE_DIRS := cmd internal plugins sdk
-GOFUMPT_VERSION ?= v0.12.0
+# Must match the gofumpt bundled in the pinned golangci-lint (v2.12 → v0.9.2), or fmt and lint disagree.
+GOFUMPT_VERSION ?= v0.9.2
 
 help:
 	@echo "ShellCN — make targets"

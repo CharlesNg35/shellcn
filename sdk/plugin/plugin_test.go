@@ -130,11 +130,11 @@ func TestValidateRejectsBadManifests(t *testing.T) {
 	noop := func(_ *plugin.RequestContext) (any, error) { return nil, nil }
 	base := func() (plugin.Manifest, []plugin.Route) {
 		return plugin.Manifest{
-			APIVersion: plugin.CurrentAPIVersion, Name: "x", Title: "X",
-			Category: plugin.CategoryOther, Layout: plugin.LayoutTabs, SupportedTransports: []plugin.Transport{plugin.TransportDirect},
-		}, []plugin.Route{
-			{ID: "x.list", Method: plugin.MethodGet, Permission: "x.read", Risk: plugin.RiskSafe, Handle: noop},
-		}
+				APIVersion: plugin.CurrentAPIVersion, Name: "x", Title: "X",
+				Category: plugin.CategoryOther, Layout: plugin.LayoutTabs, SupportedTransports: []plugin.Transport{plugin.TransportDirect},
+			}, []plugin.Route{
+				{ID: "x.list", Method: plugin.MethodGet, Permission: "x.read", Risk: plugin.RiskSafe, Handle: noop},
+			}
 	}
 
 	tests := []struct {
@@ -622,25 +622,25 @@ func TestValidateRejectsBadCanvasPanel(t *testing.T) {
 	stream := func(_ *plugin.RequestContext, _ plugin.ClientStream) error { return nil }
 	base := func() (plugin.Manifest, []plugin.Route) {
 		return plugin.Manifest{
-			APIVersion: plugin.CurrentAPIVersion,
-			Name:       "canvas",
-			Title:      "Canvas",
-			Category:   plugin.CategoryOther,
-			Layout:     plugin.LayoutTabs,
-			SupportedTransports: []plugin.Transport{
-				plugin.TransportDirect,
-			},
-			Tabs: []plugin.Panel{{
-				Key:    "surface",
-				Label:  "Surface",
-				Type:   plugin.PanelCanvas,
-				Source: &plugin.DataSource{RouteID: "canvas.stream", Method: plugin.MethodWS},
-				Config: plugin.CanvasConfig{},
-			}},
-			Streams: []plugin.Stream{{ID: "canvas.stream", Kind: plugin.StreamCanvas, RouteID: "canvas.stream"}},
-		}, []plugin.Route{
-			{ID: "canvas.stream", Method: plugin.MethodWS, Permission: "canvas.read", Risk: plugin.RiskSafe, Stream: stream},
-		}
+				APIVersion: plugin.CurrentAPIVersion,
+				Name:       "canvas",
+				Title:      "Canvas",
+				Category:   plugin.CategoryOther,
+				Layout:     plugin.LayoutTabs,
+				SupportedTransports: []plugin.Transport{
+					plugin.TransportDirect,
+				},
+				Tabs: []plugin.Panel{{
+					Key:    "surface",
+					Label:  "Surface",
+					Type:   plugin.PanelCanvas,
+					Source: &plugin.DataSource{RouteID: "canvas.stream", Method: plugin.MethodWS},
+					Config: plugin.CanvasConfig{},
+				}},
+				Streams: []plugin.Stream{{ID: "canvas.stream", Kind: plugin.StreamCanvas, RouteID: "canvas.stream"}},
+			}, []plugin.Route{
+				{ID: "canvas.stream", Method: plugin.MethodWS, Permission: "canvas.read", Risk: plugin.RiskSafe, Stream: stream},
+			}
 	}
 	tests := []struct {
 		name string
@@ -679,34 +679,34 @@ func TestValidateRejectsBadWasmPanel(t *testing.T) {
 	noop := func(_ *plugin.RequestContext) (any, error) { return nil, nil }
 	base := func() (plugin.Manifest, []plugin.Route) {
 		return plugin.Manifest{
-			APIVersion: plugin.CurrentAPIVersion,
-			Name:       "wasm",
-			Title:      "WASM",
-			Category:   plugin.CategoryOther,
-			Layout:     plugin.LayoutTabs,
-			SupportedTransports: []plugin.Transport{
-				plugin.TransportDirect,
-			},
-			Tabs: []plugin.Panel{{
-				Key:   "app",
-				Label: "App",
-				Type:  plugin.PanelWasm,
-				Config: plugin.WasmConfig{
-					Entry: "app.wasm",
-					Assets: []plugin.WasmAsset{
-						{Path: "app.wasm", Source: plugin.DataSource{RouteID: "wasm.asset"}},
-					},
-					Bridge: plugin.WasmBridge{
-						Routes:  []plugin.WasmBridgeRoute{{RouteID: "wasm.state", Method: plugin.MethodGet}},
-						Streams: []plugin.WasmBridgeStream{{RouteID: "wasm.events"}},
-					},
+				APIVersion: plugin.CurrentAPIVersion,
+				Name:       "wasm",
+				Title:      "WASM",
+				Category:   plugin.CategoryOther,
+				Layout:     plugin.LayoutTabs,
+				SupportedTransports: []plugin.Transport{
+					plugin.TransportDirect,
 				},
-			}},
-		}, []plugin.Route{
-			{ID: "wasm.asset", Method: plugin.MethodGet, Permission: "wasm.read", Risk: plugin.RiskSafe, Handle: noop},
-			{ID: "wasm.state", Method: plugin.MethodGet, Permission: "wasm.read", Risk: plugin.RiskSafe, Handle: noop},
-			{ID: "wasm.events", Method: plugin.MethodWS, Permission: "wasm.read", Risk: plugin.RiskSafe, Stream: stream},
-		}
+				Tabs: []plugin.Panel{{
+					Key:   "app",
+					Label: "App",
+					Type:  plugin.PanelWasm,
+					Config: plugin.WasmConfig{
+						Entry: "app.wasm",
+						Assets: []plugin.WasmAsset{
+							{Path: "app.wasm", Source: plugin.DataSource{RouteID: "wasm.asset"}},
+						},
+						Bridge: plugin.WasmBridge{
+							Routes:  []plugin.WasmBridgeRoute{{RouteID: "wasm.state", Method: plugin.MethodGet}},
+							Streams: []plugin.WasmBridgeStream{{RouteID: "wasm.events"}},
+						},
+					},
+				}},
+			}, []plugin.Route{
+				{ID: "wasm.asset", Method: plugin.MethodGet, Permission: "wasm.read", Risk: plugin.RiskSafe, Handle: noop},
+				{ID: "wasm.state", Method: plugin.MethodGet, Permission: "wasm.read", Risk: plugin.RiskSafe, Handle: noop},
+				{ID: "wasm.events", Method: plugin.MethodWS, Permission: "wasm.read", Risk: plugin.RiskSafe, Stream: stream},
+			}
 	}
 	tests := []struct {
 		name string
