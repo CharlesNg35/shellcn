@@ -396,6 +396,7 @@ export function useActionRunner(opts: ActionRunnerOptions) {
     list: ActionTarget[],
     succeeded: number,
     failed: BulkFailure<ActionTarget>[],
+    form: Record<string, unknown> | undefined,
   ): void {
     const total = list.length;
     const title = selectionTitle(action, total);
@@ -461,7 +462,7 @@ export function useActionRunner(opts: ActionRunnerOptions) {
       if (prompt) prompts.set(f.target, prompt);
     }
     if (prompts.size === 0 || confirmed) {
-      reportBulk(action, list, succeeded.length, failed);
+      reportBulk(action, list, succeeded.length, failed, form);
       return;
     }
     const rest = list.filter((t) => !prompts.has(t));
@@ -471,6 +472,7 @@ export function useActionRunner(opts: ActionRunnerOptions) {
         rest,
         succeeded.length,
         failed.filter((f) => !prompts.has(f.target)),
+        form,
       );
     }
     askAgain(action, prompts);
