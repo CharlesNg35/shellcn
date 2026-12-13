@@ -73,8 +73,10 @@ func auditTimeParam(value, name string) (time.Time, error) {
 	return t, nil
 }
 
-// writeAuditPage serves a paginated audit slice for one user.
-func (s *Server) writeAuditPage(w http.ResponseWriter, r *http.Request, userID string) {
+// writeAuditPage serves a paginated audit slice for one user. withErrors is
+// for admins only: a row's error is the internal text a 5xx or a stream's 1011
+// hides from the client behind a ref.
+func (s *Server) writeAuditPage(w http.ResponseWriter, r *http.Request, userID string, withErrors bool) {
 	limit := defaultAuditPageSize
 	if v, err := strconv.Atoi(r.URL.Query().Get("limit")); err == nil && v > 0 && v <= maxAuditPageSize {
 		limit = v
@@ -101,7 +103,11 @@ func (s *Server) writeAuditPage(w http.ResponseWriter, r *http.Request, userID s
 	}
 	items := make([]auditEntryDTO, 0, len(entries))
 	for _, e := range entries {
-		items = append(items, toAuditEntryDTO(e))
+		dto := toAuditEntryDTO(e)
+		if !withErrors {
+			dto.Error = ""
+		}
+		items = append(items, dto)
 	}
 	writeJSON(w, http.StatusOK, auditPage{Items: items, Total: total})
 }
@@ -112,7 +118,7 @@ func (s *Server) handleAdminUserAudit(w http.ResponseWriter, r *http.Request) {
 		writeError(w, s.deps.Logger, err)
 		return
 	}
-	s.writeAuditPage(w, r, user.ID)
+	s.writeAuditPage(w, r, user.ID, true)
 }
 
 type userConnectionDTO struct {
