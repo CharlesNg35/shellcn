@@ -2,6 +2,7 @@ package dockerengine
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -70,15 +71,72 @@ func TestComposeStopReportsAndAuditsAPartialFailureByContainer(t *testing.T) {
 	_, s := composeDaemon(t, "db")
 	rc := rcFor(s, map[string]string{"project": "shop"})
 	res, err := ComposeStop(rc)
-	if !errors.Is(err, plugin.ErrConflict) || !strings.Contains(err.Error(), "could not stop 1 of 2 containers: db (cannot stop)") {
-		t.Fatalf("err = %v, want a conflict naming db and its reason", err)
+	if !errors.Is(err, plugin.ErrConflict) || !strings.Contains(err.Error(), "could not stop 1 of 2 containers: db (internal error)") {
+		t.Fatalf("err = %v, want a conflict naming db with only the public text of its failure", err)
 	}
 	if got := res.(ComposeResult); got.OK || got.Affected != 2 || got.Succeeded != 1 {
 		t.Fatalf("result = %+v, want 1 of 2 and not ok", got)
 	}
 	audit := rc.AuditDetails()
 	if audit["done"] != "1: web" || audit["failed"] != "1: db (cannot stop)" {
-		t.Fatalf("audit = %v, want web done and db failed with its reason", audit)
+		t.Fatalf("audit = %v, want web done and db failed with the daemon's own reason", audit)
+	}
+}
+
+func composeStopWith(t *testing.T, web, db func(http.ResponseWriter, *http.Request)) (*plugin.RequestContext, error) {
+	t.Helper()
+	_, s := newCountingDaemon(t, map[string]any{
+		"/containers/json":          []map[string]any{composeFixture("web", "shop", "running"), composeFixture("db", "shop", "running")},
+		"POST /containers/web/stop": web,
+		"POST /containers/db/stop":  db,
+	})
+	rc := rcFor(s, map[string]string{"project": "shop"})
+	_, err := ComposeStop(rc)
+	return rc, err
+}
+
+func answer(code int, msg string) func(http.ResponseWriter, *http.Request) {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(code)
+		if msg != "" {
+			_, _ = w.Write([]byte(`{"message":"` + msg + `"}`))
+		}
+	}
+}
+
+func TestComposeKeepsADaemonInternalErrorOutOfTheClientText(t *testing.T) {
+	const secret = "INTERNAL-DETAIL /var/lib/docker/overlay2/abc"
+	rc, err := composeStopWith(t, answer(http.StatusNoContent, ""), answer(http.StatusInternalServerError, secret))
+	msg, _ := plugin.PublicError(err, nil)
+	if strings.Contains(msg, "INTERNAL-DETAIL") || strings.Contains(msg, "/var/lib/docker") || !strings.Contains(msg, "db (internal error)") {
+		t.Fatalf("client text = %q, want db's failure without the daemon's internal text", msg)
+	}
+	if !strings.Contains(rc.AuditDetails()["failed"], secret) {
+		t.Fatalf("audit = %v, want the daemon's full text kept for operators", rc.AuditDetails())
+	}
+}
+
+func TestComposeRunWhereEveryContainerFailedTheSameWayKeepsThatClass(t *testing.T) {
+	_, err := composeStopWith(t, answer(http.StatusServiceUnavailable, "daemon going away"), answer(http.StatusServiceUnavailable, "daemon going away"))
+	if !errors.Is(err, plugin.ErrUnavailable) || errors.Is(err, plugin.ErrConflict) {
+		t.Fatalf("err = %v, want unavailable (503), not a conflict", err)
+	}
+
+	_, mixed := composeStopWith(t, answer(http.StatusServiceUnavailable, "daemon going away"), answer(http.StatusNotFound, "No such container: db"))
+	if !errors.Is(mixed, plugin.ErrConflict) {
+		t.Fatalf("err = %v, want a conflict when containers failed in different ways", mixed)
+	}
+}
+
+func TestComposeRunAgainstAnOfflineAgentSaysTheAgentIsOffline(t *testing.T) {
+	_, s := composeDaemon(t, "")
+	rc := rcFor(s, map[string]string{"project": "shop"})
+	_, err := composeEach(rc, "stop", func(*Session, string) error {
+		return fmt.Errorf("%w: %w", plugin.ErrAgentUnavailable, errors.New("yamux: session shutdown"))
+	})
+	msg, ref := plugin.PublicError(err, nil)
+	if status, _ := plugin.HTTPStatusFor(err); status != http.StatusServiceUnavailable || msg != plugin.AgentOfflineMessage || ref != "" {
+		t.Fatalf("status %d, client text %q (ref %q), want 503 saying the agent is offline", status, msg, ref)
 	}
 }
 

@@ -291,10 +291,12 @@ func ComposeDown(rc *plugin.RequestContext) (any, error) {
 	})
 }
 
-// composeEach applies op to every container of the project. A partial run
-// fails as a conflict naming each container that failed and why, never as
-// one container's own error class, and the audit event records which
-// containers were done and which failed.
+// composeEach applies op to every container of the project. The audit
+// records which containers were done and which failed with the daemon's own
+// words; the client sees each failure only as the public text of its class.
+// When every container failed the same way (the daemon or the agent is down,
+// access is denied) the run keeps that class; a mixed or partial run is a
+// conflict naming each failed container.
 func composeEach(rc *plugin.RequestContext, verb string, op func(*Session, string) error) (any, error) {
 	s, err := sess(rc)
 	if err != nil {
@@ -305,10 +307,14 @@ func composeEach(rc *plugin.RequestContext, verb string, op func(*Session, strin
 		return nil, err
 	}
 	res := ComposeResult{Affected: len(members)}
-	var done, failed []string
+	var done, failed, shown []string
+	var errs []error
 	for _, m := range members {
 		if err := op(s, m.id); err != nil {
+			cerr := DockerErr(err)
+			errs = append(errs, cerr)
 			failed = append(failed, m.name+" ("+daemonReason(err)+")")
+			shown = append(shown, m.name+" ("+publicReason(cerr)+")")
 			continue
 		}
 		done = append(done, m.name)
@@ -316,11 +322,34 @@ func composeEach(rc *plugin.RequestContext, verb string, op func(*Session, strin
 	}
 	rc.AuditDetail("done", plugin.AuditCountedList(done))
 	rc.AuditDetail("failed", plugin.AuditCountedList(failed))
-	if len(failed) > 0 {
-		return res, fmt.Errorf("%w: could not %s %d of %d containers: %s", plugin.ErrConflict, verb, len(failed), res.Affected, plugin.AuditList(failed))
+	switch {
+	case len(errs) == 0:
+		res.OK = true
+		return res, nil
+	case len(errs) == len(members) && sameClass(errs):
+		return res, fmt.Errorf("could not %s any of the %d containers: %w", verb, len(members), errs[0])
 	}
-	res.OK = true
-	return res, nil
+	return res, fmt.Errorf("%w: could not %s %d of %d containers: %s", plugin.ErrConflict, verb, len(failed), res.Affected, plugin.AuditList(shown))
+}
+
+// publicReason is what a client may read about one container's failure: the
+// message of a class the API exposes (not found, unavailable, the agent is
+// offline), never an internal error's own text.
+func publicReason(err error) string {
+	if status, ok := plugin.HTTPStatusFor(err); ok && plugin.ExposesStatus(status) {
+		return plugin.UserMessage(err)
+	}
+	return "internal error"
+}
+
+func sameClass(errs []error) bool {
+	first, _ := plugin.HTTPStatusFor(errs[0])
+	for _, err := range errs[1:] {
+		if status, _ := plugin.HTTPStatusFor(err); status != first {
+			return false
+		}
+	}
+	return true
 }
 
 type composeMember struct{ id, name string }
