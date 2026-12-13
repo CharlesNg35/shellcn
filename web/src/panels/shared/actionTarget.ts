@@ -198,8 +198,10 @@ export function confirmHeader(
   if (targets.length > 1) return selectionTitle(action, targets.length);
   const named = namedTarget(action, targets[0], ctx);
   if (!named) return action.label;
-  return action.noun
-    ? `${actionVerb(action)} ${action.noun.one} ${named}`
+  // A bare-verb label ("Remove") gains its noun; a label that already names
+  // the thing ("Cancel query") stays as the title.
+  return action.noun && actionVerb(action) === action.label && !action.verb
+    ? `${action.label} ${action.noun.one} ${named}`
     : `${action.label} ${named}`;
 }
 

@@ -101,6 +101,12 @@ describe("action targets", () => {
     expect(selectionTitle(cancel, 1)).toBe(
       "Cancel the running query of 1 session",
     );
+    expect(confirmHeader(cancel, [session(7, "a")])).toBe("Cancel query 7 (a)");
+    expect(
+      confirmHeader({ ...named, label: "Remove", target: undefined }, [
+        { resource: { kind: "c", name: "web-1", uid: "u" }, record: null },
+      ]),
+    ).toBe("Remove session web-1");
     const remove: Action = {
       ...named,
       label: "Remove",
