@@ -278,6 +278,7 @@ func networkResource() plugin.ResourceType {
 		{Key: "internal", Label: "Internal", Type: plugin.ColumnBool, Sortable: true, Filterable: true},
 		{Key: "attachable", Label: "Attachable", Type: plugin.ColumnBool, Sortable: true, Filterable: true},
 		{Key: "ingress", Label: "Ingress", Type: plugin.ColumnBool, Sortable: true, Filterable: true},
+		{Key: "createdAt", Label: "Created", Type: plugin.ColumnDateTime, Sortable: true, Filterable: true},
 	}
 	return plugin.ResourceType{
 		Kind: "network", Title: "Networks", List: plugin.DataSource{RouteID: "podman.networks.list"}, Watch: listWatch("network"), Columns: columns,
