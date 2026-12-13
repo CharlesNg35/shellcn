@@ -9,6 +9,7 @@ import { clearStoredScope } from "./stores/scope";
 import { purgeUserStorage } from "./lib/userStorage";
 import AppToast from "./components/AppToast.vue";
 import { bulkResult } from "./panels/shared/bulkResult";
+import { showOnceResult } from "./panels/shared/showOnce";
 import AppIcon from "./components/AppIcon.vue";
 import AppRouteLoader from "./components/AppRouteLoader.vue";
 import WasmStage from "./panels/wasm/WasmStage.vue";
@@ -18,6 +19,9 @@ import { encodeRedirectTarget } from "./router/redirect";
 // The bulk result table loads only once a run has results to show.
 const BulkResultDialog = defineAsyncComponent(
   () => import("./panels/shared/BulkResultDialog.vue"),
+);
+const ShowOnceDialog = defineAsyncComponent(
+  () => import("./panels/shared/ShowOnceDialog.vue"),
 );
 
 const toast = useToast();
@@ -132,6 +136,7 @@ onUnmounted(() => {
   </template>
   <AppToast />
   <BulkResultDialog v-if="bulkResult" />
+  <ShowOnceDialog v-if="showOnceResult" />
   <WasmStage />
   <WebProxyStage />
   <ConfirmDialog>

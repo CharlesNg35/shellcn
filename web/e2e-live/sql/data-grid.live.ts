@@ -134,7 +134,7 @@ test("data grid: redacted columns never match, sort or filter", async ({
   const rowsURL = new URL((await first).url());
 
   // The api_token column is masked, and offers no sort or filter control.
-  await expect(cell(page, "api_token", 0)).toHaveText("***");
+  await expect(cell(page, "api_token", 0)).toHaveText("********");
   await header(page, "api_token").hover();
   await expect(
     header(page, "api_token").locator('[data-test="column-filter-button"]'),

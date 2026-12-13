@@ -142,6 +142,46 @@ const CELL = gridClasses.bodyCell;
           :icon="g.iconCell(row, col)!"
           :size="16"
         />
+        <template v-else-if="g.reveal.canReveal(row, col)">
+          <span
+            class="min-w-0 truncate font-mono"
+            data-cell-text
+            :aria-label="
+              g.reveal.revealedValue(row, col) === undefined
+                ? 'Hidden value'
+                : undefined
+            "
+            >{{ g.reveal.revealedValue(row, col) ?? g.fitText(row, col) }}</span
+          >
+          <Button
+            v-if="!bare"
+            type="button"
+            size="small"
+            text
+            rounded
+            severity="secondary"
+            :loading="g.reveal.revealing(row, col)"
+            :title="
+              g.reveal.revealedValue(row, col) === undefined ? 'Reveal' : 'Hide'
+            "
+            :aria-label="`${g.reveal.revealedValue(row, col) === undefined ? 'Reveal' : 'Hide'} ${col.label || col.key}`"
+            :aria-pressed="g.reveal.revealedValue(row, col) !== undefined"
+            data-test="cell-reveal"
+            :pt="ROW_ICON_PT"
+            @click.stop="g.reveal.toggle(row, col)"
+          >
+            <AppIcon
+              :icon="{
+                type: 'lucide',
+                value:
+                  g.reveal.revealedValue(row, col) === undefined
+                    ? 'eye'
+                    : 'eye-off',
+              }"
+              :size="13"
+            />
+          </Button>
+        </template>
         <span v-else class="min-w-0 truncate" data-cell-text>{{
           g.fitText(row, col)
         }}</span>

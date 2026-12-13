@@ -138,7 +138,7 @@ func TestDialectMatchesNullKeyWithoutBinding(t *testing.T) {
 }
 
 func TestMarkRedactedColumnTurnsOffSortAndFilter(t *testing.T) {
-	patterns := DefaultRedactColumnPatterns()
+	patterns := plugin.DefaultColumnMask()
 	secret := plugin.TableRow{"name": "api_token"}
 	AnnotateTableColumn(secret, "text", false)
 	MarkRedactedColumn(secret, patterns)
@@ -229,27 +229,11 @@ func TestIdentifierListValueAcceptsArrayAndString(t *testing.T) {
 	}
 }
 
-func TestRedactRowsByColumnPattern(t *testing.T) {
-	rows := [][]any{{"alice", "plain", "t1"}}
-	got := RedactRows([]string{"username", "password_hash", "api_key"}, rows, DefaultRedactColumnPatterns())
-	if got[0][0] != "alice" || got[0][1] != RedactedValue || got[0][2] != RedactedValue {
-		t.Fatalf("unexpected redaction: %#v", got)
-	}
-	if rows[0][1] != "plain" {
-		t.Fatalf("redaction mutated source rows: %#v", rows)
-	}
-}
-
-func TestDefaultRedactionMatchesSecretsNotSessionSettings(t *testing.T) {
-	patterns := DefaultRedactColumnPatterns()
-	for _, column := range []string{"session", "session_id", "sessionid", "session_key", "session_token", "session_data", "session_hash", "user_session", "auth_session", "sso_session", "admin_session", "browserSession", "oauth_session", "remember_session", "PHPSESSID", "auth_cookie"} {
-		if !RedactColumn(column, patterns) {
-			t.Errorf("%q is not redacted", column)
-		}
-	}
+func TestDefaultMaskSkipsSessionSettings(t *testing.T) {
+	mask := plugin.DefaultColumnMask()
 	for _, column := range []string{"@@session.transaction_read_only", "@@SESSION.sql_mode", "session_user", "last_session_at", "sessions_count"} {
-		if RedactColumn(column, patterns) {
-			t.Errorf("%q is redacted", column)
+		if mask.Masks(column) {
+			t.Errorf("%q is masked", column)
 		}
 	}
 }

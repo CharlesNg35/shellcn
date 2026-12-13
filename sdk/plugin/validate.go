@@ -762,6 +762,7 @@ func validateLayout(m Manifest, routes map[string]Route, actionIDs map[string]bo
 		if rt.ColumnsSource != nil {
 			checkReadSource(fmt.Sprintf("resource %q columnsSource", rt.Kind), *rt.ColumnsSource)
 		}
+		checkRevealColumns(fmt.Sprintf("resource %q", rt.Kind), rt.Columns, routes, add)
 		checkActionIDs(fmt.Sprintf("resource %q toolbar", rt.Kind), rt.Actions.Toolbar)
 		checkActionIDs(fmt.Sprintf("resource %q row", rt.Kind), rt.Actions.Row)
 		checkActionIDs(fmt.Sprintf("resource %q detail", rt.Kind), rt.Actions.Detail)
@@ -791,6 +792,9 @@ func validateLayout(m Manifest, routes map[string]Route, actionIDs map[string]bo
 // masked by its source route, so the value never reaches the browser, and its
 // reveal route to be a GET route.
 func checkRedactedFields(ctx string, p Panel, routes map[string]Route, add func(string, ...any)) {
+	if table, ok := p.Config.(TableConfig); ok {
+		checkRevealColumns(ctx, table.Columns, routes, add)
+	}
 	cfg, ok := p.Config.(ObjectDetailConfig)
 	if !ok {
 		return
@@ -811,6 +815,25 @@ func checkRedactedFields(ctx string, p Panel, routes map[string]Route, add func(
 			if p.Source == nil || !routes[p.Source.RouteID].Redaction().alwaysCovers(f.Key) {
 				add("%s field %q is redacted but its source route does not always redact it (a Redact path; a RedactWhen rule may leave it in clear)", ctx, f.Key)
 			}
+		}
+	}
+}
+
+// checkRevealColumns requires a column's reveal route to be a RevealsSecret
+// route, and the column to be one the backend masks.
+func checkRevealColumns(ctx string, cols []Column, routes map[string]Route, add func(string, ...any)) {
+	for _, col := range cols {
+		if col.Reveal == "" {
+			if len(col.RevealParams) > 0 {
+				add("%s column %q has revealParams but no reveal route", ctx, col.Key)
+			}
+			continue
+		}
+		if rt, ok := routes[col.Reveal]; !ok || !rt.RevealsSecret {
+			add("%s column %q reveal must reference a route marked RevealsSecret", ctx, col.Key)
+		}
+		if !col.Redacted {
+			add("%s column %q has a reveal route but is not redacted", ctx, col.Key)
 		}
 	}
 }

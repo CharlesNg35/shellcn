@@ -389,7 +389,7 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request, res resolved)
 		s.writeDownload(w, r, dl)
 		return
 	}
-	if res.route.RevealsSecret || !res.route.Redaction().Empty() {
+	if res.route.RevealsSecret || len(res.route.ShowOnce) > 0 || !res.route.Redaction().Empty() {
 		w.Header().Set("Cache-Control", "no-store")
 	}
 	writeJSON(w, http.StatusOK, result)

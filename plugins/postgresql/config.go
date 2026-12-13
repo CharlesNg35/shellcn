@@ -13,7 +13,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/charlesng35/shellcn/plugins/shared/dbcred"
-	"github.com/charlesng35/shellcn/plugins/shared/sqldb"
 	"github.com/charlesng35/shellcn/sdk/plugin"
 	"github.com/charlesng35/shellcn/sdk/plugin/fields"
 )
@@ -48,7 +47,7 @@ type options struct {
 	RowLimit          int
 	MaxConns          int
 	ApplicationName   string
-	RedactPatterns    []string
+	MaskedColumns     plugin.ColumnMask
 }
 
 func configSchema() plugin.Schema {
@@ -132,6 +131,10 @@ func parseOptions(cfg plugin.ConnectConfig) (options, error) {
 	rowLimit := cfg.IntIn("row_limit", defaultRowLimit, 1, plugin.MaxPageLimit)
 	maxConns := cfg.IntIn("max_connections", defaultMaxConns, 1, 20)
 	timeout := cfg.Duration("query_timeout", defaultTimeout)
+	masked, err := plugin.ParseColumnMask(cfg.String("redact_columns"))
+	if err != nil {
+		return options{}, err
+	}
 	return options{
 		Host:              host,
 		Port:              port,
@@ -147,7 +150,7 @@ func parseOptions(cfg plugin.ConnectConfig) (options, error) {
 		RowLimit:          rowLimit,
 		MaxConns:          maxConns,
 		ApplicationName:   plugin.DefaultClientName,
-		RedactPatterns:    sqldb.ParsePatterns(cfg.String("redact_columns"), sqldb.DefaultRedactColumnPatterns()),
+		MaskedColumns:     masked,
 	}, nil
 }
 

@@ -11,7 +11,6 @@ import (
 	mysqldriver "github.com/go-sql-driver/mysql"
 
 	"github.com/charlesng35/shellcn/plugins/shared/dbcred"
-	"github.com/charlesng35/shellcn/plugins/shared/sqldb"
 	"github.com/charlesng35/shellcn/sdk/plugin"
 	"github.com/charlesng35/shellcn/sdk/plugin/fields"
 )
@@ -43,7 +42,7 @@ type options struct {
 	QueryTimeout      time.Duration
 	RowLimit          int
 	MaxConns          int
-	RedactPatterns    []string
+	MaskedColumns     plugin.ColumnMask
 }
 
 func configSchema() plugin.Schema {
@@ -102,6 +101,10 @@ func parseOptions(cfg plugin.ConnectConfig) (options, error) {
 	clientCertificate := dbcred.ApplyClientCertificateCredential(cfg, clientCertField, "", tlsMode, "").ClientCertificate
 	rowLimit := cfg.IntIn("row_limit", defaultRowLimit, 1, plugin.MaxPageLimit)
 	maxConns := cfg.IntIn("max_connections", defaultMaxConns, 1, 20)
+	masked, err := plugin.ParseColumnMask(cfg.String("redact_columns"))
+	if err != nil {
+		return options{}, err
+	}
 	return options{
 		Host:              host,
 		Port:              port,
@@ -116,7 +119,7 @@ func parseOptions(cfg plugin.ConnectConfig) (options, error) {
 		QueryTimeout:      cfg.Duration("query_timeout", defaultTimeout),
 		RowLimit:          rowLimit,
 		MaxConns:          maxConns,
-		RedactPatterns:    sqldb.ParsePatterns(cfg.String("redact_columns"), sqldb.DefaultRedactColumnPatterns()),
+		MaskedColumns:     masked,
 	}, nil
 }
 

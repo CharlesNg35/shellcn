@@ -1294,7 +1294,35 @@ Masking applies to HTTP and AI tool results, a write echoing the mask is
 refused, a redacting route may only feed read-only panels and never a stream, a
 detail field marked `Redacted` needs an unconditional `Redact` path, and
 `ObjectDetailField.Reveal` names an audited, privileged route that returns one
-value on request.
+value on request. A table `Column.Reveal` does the same for one cell: the grid
+shows the mask with a Reveal button, calls the route with `RevealParams`
+interpolated against the row, and drops revealed values whenever the rows
+reload.
+
+Some secrets sit inside a value that should stay readable. `Route.RedactCredentials`
+lists paths (the same syntax) whose strings keep their text but lose their
+embedded credentials (`plugin.MaskCredentials`): the password of a URL's
+userinfo (`postgres://app:********@db/prod`) and password, token, key, secret
+and signature values in a connection string or query. The user name stays
+visible. The same route restrictions apply, and a write echoing the masked
+text is refused.
+
+Result columns known only at run time (a query editor, a data grid) are masked
+by name with a `plugin.ColumnMask`: regular expressions over column names,
+`DefaultColumnMask` when the connection names none. `ParseColumnMask` rejects a
+pattern that does not compile, and a mask built from one masks every column, so
+a typo never turns masking off. A masked column cannot be sorted, filtered or
+searched, and a table whose primary key is masked stays read-only.
+
+A secret a write creates (an API key, a token, recovery codes) is shown once:
+`Route.ShowOnce` lists its result paths. The renderer lifts those values out of
+the result before anything else sees it and shows them in one dialog with copy
+buttons and a warning that they cannot be retrieved again; closing it drops
+them. The response is sent with `Cache-Control: no-store`, the AI is never
+offered the route, and the core audits request parameters only, so the value
+stays out of the audit as long as the plugin keeps it out of its audit details.
+Only a non-GET, non-stream route may show a secret once, and its actions cannot
+be bulk.
 
 A trust challenge (`UntrustedError`) may only write to a config field the
 plugin marks `Pin: true` (top-level, non-secret text), and the accepted value

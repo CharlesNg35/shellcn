@@ -78,6 +78,17 @@ type Route struct {
 	// RedactWhen masks a field only in the objects whose values match a
 	// condition (name/value tables). The same route restrictions apply.
 	RedactWhen []RedactWhen `json:"redactWhen,omitempty"`
+	// RedactCredentials lists response paths (Redact's syntax) whose string
+	// values keep their text but have embedded credentials masked, see
+	// MaskCredentials: a connection URL, a DSN, an env value. The same route
+	// restrictions apply.
+	RedactCredentials []string `json:"redactCredentials,omitempty"`
+	// ShowOnce lists response paths (Redact's syntax) holding a secret the
+	// user sees once, such as a created API key or token: the renderer shows it
+	// with a copy button and drops it when closed, the response is never
+	// cached, and the AI is never offered the route. The plugin must keep the
+	// value out of its audit details.
+	ShowOnce []string `json:"showOnce,omitempty"`
 	// RevealsSecret marks a GET route returning a redacted value on explicit
 	// request. It must be privileged; the core never offers it to the AI and
 	// sends its response with Cache-Control: no-store.

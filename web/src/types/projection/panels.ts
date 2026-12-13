@@ -100,6 +100,9 @@ export interface Column {
   primaryKey?: boolean;
   foreignKey?: string;
   redacted?: boolean;
+  // reveal is a route returning {"value"} for one row's redacted cell.
+  reveal?: string;
+  revealParams?: Record<string, string>;
   minWidth?: string;
   maxWidth?: string;
   priority?: ColumnPriority;
@@ -750,6 +753,8 @@ export interface Action {
   confirmTextOne?: string;
   promptInput?: boolean;
   preview?: ActionPreview;
+  // showOnce lists result paths holding a secret shown to the user once.
+  showOnce?: string[];
 }
 
 // ActionPreview lists what a confirmed action will affect, inside its confirm.

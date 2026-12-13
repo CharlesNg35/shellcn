@@ -37,7 +37,7 @@ func queryStream(rc *plugin.RequestContext, client plugin.ClientStream) error {
 		ConfirmMessage: "This PostgreSQL statement can change data or schema. Review it before running.",
 		Timeout:        s.opts.QueryTimeout,
 		RowLimit:       s.opts.RowLimit,
-		RedactPatterns: s.opts.RedactPatterns,
+		MaskedColumns:  s.opts.MaskedColumns,
 		Requests:       s.requests,
 		Locate:         locateError,
 		Explainer:      explainer{},
