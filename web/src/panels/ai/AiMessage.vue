@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import AiMarkdown from "./AiMarkdown.vue";
 import AiToolBadges from "./AiToolBadges.vue";
 import AiReasoning from "./AiReasoning.vue";
@@ -15,6 +15,16 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ retry: [] }>();
 const isUser = () => props.message.role === "user";
+const cornerButton =
+  "size-7 p-0 text-surface-400 hover:text-surface-700 dark:hover:text-surface-100";
+// A failed or stopped answer offers Retry next to its notice instead.
+const canRegenerate = computed(
+  () =>
+    Boolean(props.canRetry) &&
+    !props.streaming &&
+    !props.message.error &&
+    !props.message.stopped,
+);
 
 const copied = ref(false);
 async function copy(): Promise<void> {
@@ -111,22 +121,43 @@ async function copy(): Promise<void> {
             />
           </span>
         </Message>
-        <Button
+        <div
           v-if="message.content && !streaming"
-          type="button"
-          text
-          rounded
-          severity="secondary"
-          size="small"
-          class="absolute top-1 right-1 size-7 p-0 text-surface-400 transition-opacity group-focus-within:opacity-100 hover:text-surface-700 focus-visible:opacity-100 dark:hover:text-surface-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100"
-          :aria-label="copied ? 'Copied' : 'Copy message'"
-          @click="copy"
+          class="absolute top-1 right-1 flex items-center transition-opacity group-focus-within:opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100"
         >
-          <AppIcon
-            :icon="{ type: 'lucide', value: copied ? 'check' : 'copy' }"
-            :size="13"
-          />
-        </Button>
+          <Button
+            v-if="canRegenerate"
+            v-tooltip.top="'Regenerate'"
+            type="button"
+            text
+            rounded
+            severity="secondary"
+            size="small"
+            :class="cornerButton"
+            aria-label="Regenerate answer"
+            @click="emit('retry')"
+          >
+            <AppIcon
+              :icon="{ type: 'lucide', value: 'refresh-cw' }"
+              :size="13"
+            />
+          </Button>
+          <Button
+            type="button"
+            text
+            rounded
+            severity="secondary"
+            size="small"
+            :class="cornerButton"
+            :aria-label="copied ? 'Copied' : 'Copy message'"
+            @click="copy"
+          >
+            <AppIcon
+              :icon="{ type: 'lucide', value: copied ? 'check' : 'copy' }"
+              :size="13"
+            />
+          </Button>
+        </div>
       </template>
     </div>
   </div>

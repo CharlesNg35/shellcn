@@ -115,6 +115,15 @@ function mapStored(m: AiStoredMessage): AiMessage {
   };
 }
 
+const requestFrame = (cb: () => void): number =>
+  typeof requestAnimationFrame === "function"
+    ? requestAnimationFrame(cb)
+    : window.setTimeout(cb, 16);
+const cancelFrame = (id: number): void =>
+  typeof cancelAnimationFrame === "function"
+    ? cancelAnimationFrame(id)
+    : window.clearTimeout(id);
+
 let seq = 0;
 const nextId = (): string => `m-${Date.now()}-${seq++}`;
 
@@ -227,8 +236,6 @@ export const useAiChatStore = defineStore("aiChat", () => {
       return;
     }
 
-    st.error = null;
-    st.pendingConfirm = null;
     st.messages.push({
       id: nextId(),
       role: "user",
@@ -237,6 +244,19 @@ export const useAiChatStore = defineStore("aiChat", () => {
       toolCalls: [],
       workspaceContext,
     });
+    startTurn(connId, { content: text, workspaceContext });
+  }
+
+  interface TurnRequest {
+    content: string;
+    workspaceContext?: AiWorkspaceContext;
+    regenerate?: boolean;
+  }
+
+  function startTurn(connId: string, request: TurnRequest): void {
+    const st = state(connId);
+    st.error = null;
+    st.pendingConfirm = null;
     const assistant: AiMessage = {
       id: nextId(),
       role: "assistant",
@@ -249,19 +269,31 @@ export const useAiChatStore = defineStore("aiChat", () => {
     st.runState = "starting";
     st.turnId = "";
     st.abort = new AbortController();
-    void runTurn(connId, text, assistant, st.abort, workspaceContext);
+    void runTurn(connId, request, assistant, st.abort);
   }
 
   async function runTurn(
     connId: string,
-    content: string,
+    request: TurnRequest,
     assistant: AiMessage,
     controller: AbortController,
-    workspaceContext?: AiWorkspaceContext,
   ): Promise<void> {
     const st = state(connId);
     const live = () => byConn[connId] === st;
+    const owns = () => live() && st.current?.id === assistant.id;
     let completed = false;
+    // Deltas can arrive far faster than the screen refreshes; applying them
+    // once per frame keeps markdown, layout and scrolling to one pass a frame.
+    let pendingText = "";
+    let frame = 0;
+    const flushText = (): void => {
+      if (frame) cancelFrame(frame);
+      frame = 0;
+      const text = pendingText;
+      pendingText = "";
+      if (text && owns()) apply(connId, { type: "text_delta", text });
+    };
+    const { content, workspaceContext, regenerate } = request;
     try {
       await streamAiTurn(
         connId,
@@ -270,6 +302,7 @@ export const useAiChatStore = defineStore("aiChat", () => {
           providerId: st.providerId,
           conversationId: st.activeId ?? "",
           ...(workspaceContext ? { workspaceContext } : {}),
+          ...(regenerate ? { regenerate } : {}),
         },
         {
           signal: controller.signal,
@@ -281,6 +314,13 @@ export const useAiChatStore = defineStore("aiChat", () => {
           },
           onEvent: (event) => {
             if (!live()) return;
+            if (event.type === "text_delta") {
+              if (!owns()) return;
+              pendingText += event.text ?? "";
+              if (!frame) frame = requestFrame(flushText);
+              return;
+            }
+            flushText();
             if (event.type === "done") completed = true;
             if (!isTurnMetaEvent(event) && st.current?.id !== assistant.id)
               return;
@@ -289,6 +329,7 @@ export const useAiChatStore = defineStore("aiChat", () => {
         },
       );
     } catch (err) {
+      flushText();
       const cur = st.current;
       if (!isAbort(err) && live() && cur?.id === assistant.id) {
         cur.error =
@@ -296,6 +337,7 @@ export const useAiChatStore = defineStore("aiChat", () => {
         st.error = cur.error;
       }
     } finally {
+      flushText();
       if (st.abort === controller) st.abort = null;
       if (
         live() &&
@@ -565,16 +607,29 @@ export const useAiChatStore = defineStore("aiChat", () => {
     if (next) send(connId, next.text, next.workspaceContext);
   }
 
+  // retry answers the last prompt again in place of its answer. A saved
+  // conversation is rewound server-side; an unsaved one is simply re-sent.
   function retry(connId: string, assistantId: string): void {
     const st = state(connId);
     if (st.runState !== "idle") return;
-    const at = st.messages.findIndex((m) => m.id === assistantId);
-    for (let i = at - 1; i >= 0; i--) {
-      if (st.messages[i].role === "user") {
-        send(connId, st.messages[i].content, st.messages[i].workspaceContext);
-        return;
-      }
+    const last = st.messages.at(-1);
+    if (last?.id !== assistantId || last.role !== "assistant") return;
+    let promptAt = st.messages.length - 1;
+    while (promptAt >= 0 && st.messages[promptAt].role !== "user") promptAt--;
+    if (promptAt < 0) return;
+    const prompt = st.messages[promptAt];
+    st.messages = st.messages.slice(0, promptAt + 1);
+    if (!st.activeId) {
+      st.messages = st.messages.slice(0, promptAt);
+      send(connId, prompt.content, prompt.workspaceContext);
+      return;
     }
+    ensureProviderSelection(connId, st);
+    startTurn(connId, {
+      content: "",
+      workspaceContext: prompt.workspaceContext,
+      regenerate: true,
+    });
   }
 
   function dequeue(connId: string, index: number): void {

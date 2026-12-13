@@ -98,6 +98,8 @@ export interface AiTurnRequest {
   providerId: string;
   conversationId: string;
   workspaceContext?: AiWorkspaceContext;
+  // Answers the conversation's last prompt again, replacing its answer.
+  regenerate?: boolean;
 }
 
 export interface AiWorkspaceContext {
