@@ -62,6 +62,7 @@ const CELL = gridClasses.bodyCell;
     :data-rid="rid"
     :aria-rowindex="position"
     :data-p-selected="selected || undefined"
+    :aria-selected="g.selectable.value ? selected : undefined"
     :data-menu-open="menuOpen || undefined"
     :class="[
       gridClasses.bodyRow,

@@ -1017,6 +1017,11 @@ const allSelected = computed(
 );
 function toggleAll(checked: boolean): void {
   selection.value = checked ? [...rows.value] : [];
+  announcer.announce(
+    checked
+      ? `${countOf(rows.value.length, "row")} selected`
+      : "No rows selected",
+  );
 }
 
 provideGrid({
@@ -1368,10 +1373,23 @@ const totalRecords = computed(
     total.value ??
     first.value + rows.value.length + (hasMore.value ? pageSize.value : 0),
 );
+// Row checkboxes and header controls are out of the Tab order, so the grid
+// tells a screen reader which keys reach them.
+const gridKeysHelp = computed(() =>
+  [
+    "Arrow keys move",
+    "Enter or F2 opens a cell or a column header's controls",
+    selectable.value ? "Space selects a row" : "",
+    "Shift+F10 opens actions",
+  ]
+    .filter(Boolean)
+    .join(", "),
+);
 // The table is an interactive grid: one roving cell focus, cells selectable.
 // An unknown total reports -1, as WAI-ARIA asks.
 const gridProps = computed(() => ({
   role: "grid",
+  "aria-description": gridKeysHelp.value,
   "aria-multiselectable": true,
   "aria-rowcount": total.value === undefined ? -1 : total.value + 1,
   "aria-colcount": bindings.colCount.value,
@@ -1412,9 +1430,13 @@ function toggleSelection(row: Row): void {
 
 function toggleInSelection(row: Row): void {
   const id = rid(row);
-  selection.value = selection.value.some((r) => rid(r) === id)
+  const was = selection.value.some((r) => rid(r) === id);
+  selection.value = was
     ? selection.value.filter((r) => rid(r) !== id)
     : [...selection.value, row];
+  announcer.announce(
+    `Row ${was ? "deselected" : "selected"}, ${countOf(selection.value.length, "row")} selected`,
+  );
 }
 
 function rowOfEvent(e: Event): Row | undefined {

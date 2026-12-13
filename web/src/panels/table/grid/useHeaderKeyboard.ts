@@ -40,10 +40,27 @@ export function useHeaderKeyboard(
     return Boolean(first);
   }
 
+  // A menu opened from the cell returns focus to its button when it closes;
+  // that button is out of the Tab order, so focus goes back to the cell.
+  let menuFrom: HTMLElement | null = null;
+
   function openMenu(th: HTMLElement): boolean {
     const menu = th.querySelector<HTMLElement>('[aria-haspopup="menu"]');
-    menu?.click();
-    return Boolean(menu);
+    if (!menu) return false;
+    menuFrom = th;
+    menu.click();
+    return true;
+  }
+
+  function onFocusin(e: FocusEvent): void {
+    const from = menuFrom;
+    menuFrom = null;
+    const target = e.target as HTMLElement | null;
+    if (from && target !== from && target && from.contains(target)) {
+      from.focus();
+      return;
+    }
+    roving.onFocusin(e);
   }
 
   function onCellKey(e: KeyboardEvent, th: HTMLElement): boolean {
@@ -102,5 +119,5 @@ export function useHeaderKeyboard(
     );
   }
 
-  return { onKeydown, onFocusin: roving.onFocusin, focusCell };
+  return { onKeydown, onFocusin, focusCell };
 }

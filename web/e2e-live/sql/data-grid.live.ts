@@ -341,6 +341,19 @@ test("data grid: the header is one tab stop that arrows walk", async ({
   await snapOverlay(page, "header-menu-keyboard");
   await page.keyboard.press("Escape");
   await expect(menu).toBeHidden();
+  await expect.poll(async () => (await active()).head).toBe("email");
+
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press(" ");
+  const row = grid(page).locator("tbody tr[data-rid]").first();
+  await expect(row).toHaveAttribute("aria-selected", "true");
+  await expect(main(page).locator('[data-test="grid-announcer"]')).toHaveText(
+    "Row selected, 1 row selected",
+  );
+  await expect(grid(page)).toHaveAttribute(
+    "aria-description",
+    /Space selects a row/,
+  );
 });
 
 test("data grid: export all rows streams from the server, masked", async ({

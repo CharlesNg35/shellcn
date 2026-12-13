@@ -173,20 +173,21 @@ describe("TablePanel grid", () => {
     w.unmount();
   });
 
-  it("marks the focused cell and range selected and announces the range", async () => {
+  it("marks the copy range off aria-selected and announces it", async () => {
     const w = mountGrid();
     await flushPromises();
     const start = w.get('tr[data-rid="k:a"] td[data-col="name"]');
     (start.element as HTMLElement).focus();
     await flushPromises();
-    expect(start.attributes("aria-selected")).toBe("true");
+    expect(start.attributes("aria-selected")).toBeUndefined();
 
     await start.trigger("keydown", { key: "ArrowRight", shiftKey: true });
     await w
       .get('tr[data-rid="k:a"] td[data-col="state"]')
       .trigger("keydown", { key: "ArrowDown", shiftKey: true });
     await flushPromises();
-    expect(w.findAll('td[aria-selected="true"]')).toHaveLength(4);
+    expect(w.findAll('td[data-in-range="true"]')).toHaveLength(4);
+    expect(w.findAll("td[aria-selected]")).toHaveLength(0);
     expect(w.get('[data-test="grid-announcer"]').text()).toBe(
       "2 rows by 2 columns selected",
     );
@@ -194,7 +195,7 @@ describe("TablePanel grid", () => {
     await w
       .get('tr[data-rid="k:b"] td[data-col="state"]')
       .trigger("keydown", { key: "Escape" });
-    expect(w.findAll('td[aria-selected="true"]')).toHaveLength(1);
+    expect(w.findAll('td[data-in-range="true"]')).toHaveLength(0);
     w.unmount();
   });
 
@@ -420,6 +421,31 @@ describe("TablePanel grid", () => {
     expect(urls.at(-1)).toContain("sort=-cpu");
   });
 
+  it("exposes row selection on the row and announces it", async () => {
+    const w = mountGrid({ selectable: true });
+    await flushPromises();
+    const a = w.get('tr[data-rid="k:a"]');
+    const b = w.get('tr[data-rid="k:b"]');
+    expect(a.attributes("aria-selected")).toBe("false");
+    const cell = a.get('td[data-col="name"]');
+    (cell.element as HTMLElement).focus();
+    await cell.trigger("keydown", { key: " " });
+    await flushPromises();
+    expect(a.attributes("aria-selected")).toBe("true");
+    expect(b.attributes("aria-selected")).toBe("false");
+    const announcer = w.get('[data-test="grid-announcer"]');
+    expect(announcer.text()).toBe("Row selected, 1 row selected");
+    expect(w.get('[role="grid"]').attributes("aria-description")).toContain(
+      "Space selects a row",
+    );
+
+    await cell.trigger("keydown", { key: " " });
+    await flushPromises();
+    expect(a.attributes("aria-selected")).toBe("false");
+    expect(announcer.text()).toBe("Row deselected, 0 rows selected");
+    w.unmount();
+  });
+
   describe("header keyboard", () => {
     const head = (w: ReturnType<typeof mountGrid>, key: string) =>
       w.get(
@@ -470,6 +496,31 @@ describe("TablePanel grid", () => {
         .trigger("keydown", { key: "ArrowUp" });
       await flushPromises();
       expect(active()).toBe(head(w, "state").element);
+      w.unmount();
+    });
+
+    it("returns focus to the header cell when its column menu closes", async () => {
+      const w = mountGrid();
+      await flushPromises();
+      const name = head(w, "name");
+      (name.element as HTMLElement).focus();
+      await name.trigger("keydown", { key: "F10", shiftKey: true });
+      await flushPromises();
+      // The closing menu hands focus back to the button that opened it.
+      (
+        name.get('[aria-label="Column options for Name"]')
+          .element as HTMLElement
+      ).focus();
+      expect(active()).toBe(name.element);
+
+      await name.trigger("keydown", { key: "F2" });
+      (
+        name.get('[aria-label="Column options for Name"]')
+          .element as HTMLElement
+      ).focus();
+      expect(active().getAttribute("aria-label")).toBe(
+        "Column options for Name",
+      );
       w.unmount();
     });
 
