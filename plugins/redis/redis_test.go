@@ -201,10 +201,10 @@ func TestCommandSafetyStopsBeforeRedis(t *testing.T) {
 		t.Fatalf("expected read-only forbidden error, got %v", err)
 	}
 	var held confirmationError
-	if _, err := runCommand(ctx, &Session{opts: options{RequireConfirm: true}}, nil, nil, "DEL k", false); !errors.As(err, &held) || held.dangerous {
+	if _, err := runCommand(ctx, &Session{opts: options{RequireConfirm: true}}, nil, nil, "DEL k", false); !errors.As(err, &held) || held.phrase != "" {
 		t.Fatalf("expected a plain confirmation for a write, got %v", err)
 	}
-	if _, err := runCommand(ctx, &Session{}, nil, nil, "FLUSHDB", false); !errors.As(err, &held) || !held.dangerous {
+	if _, err := runCommand(ctx, &Session{}, nil, nil, "FLUSHDB", false); !errors.As(err, &held) || held.phrase != "FLUSHDB" {
 		t.Fatalf("FLUSHDB must always be confirmed, got %v", err)
 	}
 }

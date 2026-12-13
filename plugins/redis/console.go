@@ -2,11 +2,13 @@ package redis
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"strings"
 	"sync"
 
 	"golang.org/x/term"
+	"golang.org/x/text/unicode/norm"
 
 	"github.com/charlesng35/shellcn/sdk/plugin"
 )
@@ -58,9 +60,9 @@ func runConsole(client plugin.ClientStream, banner, prompt string, h consoleHand
 	}
 	ask := func(held confirmationError) bool {
 		question := held.message + "\n"
-		answer := `Type "yes" to run it: `
-		if !held.dangerous {
-			answer = "Run it? [y/N] "
+		answer := "Run it? [y/N] "
+		if held.phrase != "" {
+			answer = fmt.Sprintf("Type %s to run it: ", held.phrase)
 		}
 		if err := writeConsole(out, "\x1b[33m"+question+"\x1b[0m"); err != nil {
 			return false
@@ -73,10 +75,10 @@ func runConsole(client plugin.ClientStream, banner, prompt string, h consoleHand
 		if err != nil || keys.cancelled(reply) {
 			return false
 		}
-		reply = strings.ToLower(strings.TrimSpace(reply))
-		if held.dangerous {
-			return reply == "yes"
+		if held.phrase != "" {
+			return canonicalPhrase(reply) == canonicalPhrase(held.phrase)
 		}
+		reply = strings.ToLower(strings.TrimSpace(reply))
 		return reply == "y" || reply == "yes"
 	}
 	go func() { _ = stdinW.CloseWithError(bridge.CopyInput(stdinW)) }()
@@ -218,4 +220,10 @@ func writeConsole(w io.Writer, text string) error {
 	normalized := strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\n", "\r\n")
 	_, err := io.WriteString(w, normalized)
 	return err
+}
+
+// canonicalPhrase compares a typed confirmation the way the confirm dialog
+// does: trimmed and NFC-normalized, otherwise exact.
+func canonicalPhrase(s string) string {
+	return norm.NFC.String(strings.TrimSpace(s))
 }

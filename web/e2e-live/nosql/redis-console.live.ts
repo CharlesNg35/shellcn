@@ -187,7 +187,7 @@ test("completes commands on Tab, explains them and prints replies like redis-cli
     .toBe(1);
 });
 
-test("asks before writes and makes dangerous commands typed-confirm", async ({
+test("asks before writes and makes dangerous commands typed-confirm by name", async ({
   page,
 }) => {
   await openConsole(page, writable);
@@ -206,7 +206,7 @@ test("asks before writes and makes dangerous commands typed-confirm", async ({
   await terminal(page).click();
   await page.keyboard.type("FLUSHDB");
   await page.keyboard.press("Enter");
-  await expect.poll(() => matchCount(page, 'Type "yes" to run it')).toBe(1);
+  await expect.poll(() => matchCount(page, "Type FLUSHDB to run it")).toBe(1);
   await closeFind(page);
   await terminal(page).click();
   await page.keyboard.type("y");

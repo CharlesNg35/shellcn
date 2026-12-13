@@ -169,7 +169,7 @@ func TestConsoleKeepsReadingControlsWhileOutputIsPaused(t *testing.T) {
 func TestConsoleAsksBeforeADangerousCommandAndKeepsAnswersOutOfHistory(t *testing.T) {
 	var ran []string
 	h := consoleHandler{run: func(command string, ask asker) string {
-		if strings.HasPrefix(command, "FLUSHDB") && !ask(confirmationError{message: "FLUSHDB is a dangerous command.", dangerous: true}) {
+		if strings.HasPrefix(command, "FLUSHDB") && !ask(confirmationError{message: "FLUSHDB is a dangerous command.", phrase: "FLUSHDB"}) {
 			return "Cancelled."
 		}
 		ran = append(ran, command)
@@ -177,17 +177,17 @@ func TestConsoleAsksBeforeADangerousCommandAndKeepsAnswersOutOfHistory(t *testin
 	}}
 	out := runHandler(t, h,
 		"FLUSHDB\r", "y\r",
-		"FLUSHDB\r", "yes\r",
+		"FLUSHDB\r", " FLUSHDB \r",
 		"\x1b[A", "\x1b[A", "\r", "no\r",
 		"exit\r",
 	)
 	if strings.Join(ran, "|") != "FLUSHDB" {
 		t.Fatalf("ran %q: only the second FLUSHDB was confirmed with yes", ran)
 	}
-	if !strings.Contains(out, `Type "yes" to run it: `) || !strings.Contains(out, "Cancelled.") {
+	if !strings.Contains(out, "Type FLUSHDB to run it: ") || !strings.Contains(out, "Cancelled.") {
 		t.Fatalf("no typed confirmation prompt: %q", out)
 	}
-	if strings.Contains(out, "redis:0> yes") {
+	if strings.Contains(out, "redis:0>  FLUSHDB ") {
 		t.Fatalf("the answer was recalled from history: %q", out)
 	}
 }

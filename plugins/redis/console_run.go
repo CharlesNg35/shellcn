@@ -41,8 +41,10 @@ type commandOutcome struct {
 
 // confirmationError holds a command back until the user confirms it.
 type confirmationError struct {
-	message   string
-	dangerous bool
+	message string
+	// phrase is what the user types to run a dangerous command (its name),
+	// as the typed confirmation of critical actions; empty asks y/N.
+	phrase string
 }
 
 func (e confirmationError) Error() string { return e.message }
@@ -71,7 +73,7 @@ func runCommand(parent context.Context, s *Session, client *redisclient.Client, 
 		return out, fmt.Errorf("%w: read-only mode blocks %s", plugin.ErrForbidden, out.name)
 	}
 	if !confirm && (risk == riskDangerous || (risk == riskWrite && s.opts.RequireConfirm)) {
-		return out, confirmationError{message: confirmQuestion(table, out.name, risk), dangerous: risk == riskDangerous}
+		return out, confirmationError{message: confirmQuestion(table, out.name, risk), phrase: dangerPhrase(out.name, risk)}
 	}
 	ctx, cancel := commandContext(parent, s)
 	defer cancel()
@@ -87,6 +89,13 @@ func runCommand(parent context.Context, s *Session, client *redisclient.Client, 
 	}
 	out.status = isStatusReply(strings.ToUpper(args[0]), out.value, risk == riskRead)
 	return out, nil
+}
+
+func dangerPhrase(name string, risk commandRisk) string {
+	if risk != riskDangerous {
+		return ""
+	}
+	return name
 }
 
 func confirmQuestion(table *commandTable, name string, risk commandRisk) string {
