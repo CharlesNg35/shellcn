@@ -11,6 +11,7 @@ import (
 
 	"github.com/charlesng35/shellcn/internal/models"
 	"github.com/charlesng35/shellcn/internal/service"
+	"github.com/charlesng35/shellcn/internal/store"
 )
 
 func jsonBody(t *testing.T, v any) *bytes.Reader {
@@ -83,7 +84,7 @@ func TestQueryHistoryRecordListSearchAndDedupe(t *testing.T) {
 		t.Fatalf("second page = %+v", rest)
 	}
 
-	stored, err := h.store.QueryHistory.List(context.Background(), "op", "c-op")
+	stored, err := h.store.QueryHistory.Page(context.Background(), "op", "c-op", store.HistoryQuery{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +134,7 @@ func TestQueryHistoryCapAndSizeLimit(t *testing.T) {
 			t.Fatalf("record %d: %d %s", i, resp.Status, resp.Body)
 		}
 	}
-	stored, _ := h.store.QueryHistory.List(context.Background(), "op", "c-op")
+	stored, _ := h.store.QueryHistory.Page(context.Background(), "op", "c-op", store.HistoryQuery{})
 	if len(stored) != service.MaxQueryHistoryEntries {
 		t.Fatalf("kept %d entries, want %d", len(stored), service.MaxQueryHistoryEntries)
 	}

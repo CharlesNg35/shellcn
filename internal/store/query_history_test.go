@@ -27,9 +27,20 @@ func testQueryHistory(t *testing.T, s *store.Store) {
 		t.Fatal(err)
 	}
 
-	list, err := s.QueryHistory.List(ctx, "u1", "c1")
+	list, err := s.QueryHistory.Page(ctx, "u1", "c1", store.HistoryQuery{})
 	if err != nil || len(list) != 5 || list[0].ID != "h4" || list[4].ID != "h0" {
 		t.Fatalf("list = %+v, %v", list, err)
+	}
+
+	page, err := s.QueryHistory.Page(ctx, "u1", "c1", store.HistoryQuery{Before: "h3", Limit: 2})
+	if err != nil || len(page) != 2 || page[0].ID != "h2" || page[1].ID != "h1" {
+		t.Fatalf("page after h3 = %+v, %v", page, err)
+	}
+	if _, err := s.QueryHistory.Page(ctx, "u1", "c1", store.HistoryQuery{Before: "other"}); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("paging after another user's entry = %v", err)
+	}
+	if got, err := s.QueryHistory.Get(ctx, "u2", "h1"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("another user read %+v, %v", got, err)
 	}
 
 	touched := list[4]
@@ -39,7 +50,7 @@ func testQueryHistory(t *testing.T, s *store.Store) {
 	if err := s.QueryHistory.Touch(ctx, &touched); err != nil {
 		t.Fatal(err)
 	}
-	list, _ = s.QueryHistory.List(ctx, "u1", "c1")
+	list, _ = s.QueryHistory.Page(ctx, "u1", "c1", store.HistoryQuery{})
 	if list[0].ID != "h0" || list[0].Status != models.QueryStatusError || list[0].RowCount != 7 {
 		t.Fatalf("touch did not move the entry up: %+v", list[0])
 	}
@@ -47,7 +58,7 @@ func testQueryHistory(t *testing.T, s *store.Store) {
 	if err := s.QueryHistory.Prune(ctx, "u1", "c1", 2); err != nil {
 		t.Fatal(err)
 	}
-	list, _ = s.QueryHistory.List(ctx, "u1", "c1")
+	list, _ = s.QueryHistory.Page(ctx, "u1", "c1", store.HistoryQuery{})
 	if len(list) != 2 || list[0].ID != "h0" || list[1].ID != "h4" {
 		t.Fatalf("prune kept %+v", list)
 	}
@@ -61,11 +72,23 @@ func testQueryHistory(t *testing.T, s *store.Store) {
 	if err := s.QueryHistory.DeleteAll(ctx, "u1", "c1"); err != nil {
 		t.Fatal(err)
 	}
-	if list, _ := s.QueryHistory.List(ctx, "u1", "c1"); len(list) != 0 {
+	if list, _ := s.QueryHistory.Page(ctx, "u1", "c1", store.HistoryQuery{}); len(list) != 0 {
 		t.Fatalf("delete all left %+v", list)
 	}
-	if list, _ := s.QueryHistory.List(ctx, "u2", "c1"); len(list) != 1 {
+	if list, _ := s.QueryHistory.Page(ctx, "u2", "c1", store.HistoryQuery{}); len(list) != 1 {
 		t.Fatalf("delete all touched another user: %+v", list)
+	}
+	if err := s.QueryHistory.Create(ctx, &models.QueryHistoryEntry{ID: "kept", OwnerID: "u2", ConnectionID: "c2", CreatedAt: base}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.QueryHistory.DeleteByConnection(ctx, "c1"); err != nil {
+		t.Fatal(err)
+	}
+	if list, _ := s.QueryHistory.Page(ctx, "u2", "c1", store.HistoryQuery{}); len(list) != 0 {
+		t.Fatalf("connection cleanup left %+v", list)
+	}
+	if list, _ := s.QueryHistory.Page(ctx, "u2", "c2", store.HistoryQuery{}); len(list) != 1 {
+		t.Fatalf("connection cleanup touched another connection: %+v", list)
 	}
 }
 

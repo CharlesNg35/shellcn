@@ -17,11 +17,33 @@ func (s *gormQueryHistoryStore) Create(ctx context.Context, e *models.QueryHisto
 	return s.db.WithContext(ctx).Create(e).Error
 }
 
-func (s *gormQueryHistoryStore) List(ctx context.Context, ownerID, connectionID string) ([]models.QueryHistoryEntry, error) {
+func (s *gormQueryHistoryStore) Get(ctx context.Context, ownerID, id string) (models.QueryHistoryEntry, error) {
+	var e models.QueryHistoryEntry
+	if err := s.db.WithContext(ctx).First(&e, "id = ? AND owner_id = ?", id, ownerID).Error; err != nil {
+		return models.QueryHistoryEntry{}, normNotFound(err)
+	}
+	return e, nil
+}
+
+func (s *gormQueryHistoryStore) Page(ctx context.Context, ownerID, connectionID string, q HistoryQuery) ([]models.QueryHistoryEntry, error) {
+	tx := s.db.WithContext(ctx).Where("owner_id = ? AND connection_id = ?", ownerID, connectionID)
+	if q.Scope != "" {
+		tx = tx.Where("scope = ?", q.Scope)
+	}
+	if q.Before != "" {
+		var last models.QueryHistoryEntry
+		err := s.db.WithContext(ctx).Select("id", "created_at").
+			First(&last, "id = ? AND owner_id = ? AND connection_id = ?", q.Before, ownerID, connectionID).Error
+		if err != nil {
+			return nil, normNotFound(err)
+		}
+		tx = tx.Where("created_at < ? OR (created_at = ? AND id < ?)", last.CreatedAt, last.CreatedAt, last.ID)
+	}
+	if q.Limit > 0 {
+		tx = tx.Limit(q.Limit)
+	}
 	var list []models.QueryHistoryEntry
-	err := s.db.WithContext(ctx).
-		Where("owner_id = ? AND connection_id = ?", ownerID, connectionID).
-		Order("created_at DESC").Order("id DESC").Find(&list).Error
+	err := tx.Order("created_at DESC").Order("id DESC").Find(&list).Error
 	return list, err
 }
 
@@ -43,6 +65,10 @@ func (s *gormQueryHistoryStore) DeleteAll(ctx context.Context, ownerID, connecti
 	return s.db.WithContext(ctx).
 		Where("owner_id = ? AND connection_id = ?", ownerID, connectionID).
 		Delete(&models.QueryHistoryEntry{}).Error
+}
+
+func (s *gormQueryHistoryStore) DeleteByConnection(ctx context.Context, connectionID string) error {
+	return s.db.WithContext(ctx).Where("connection_id = ?", connectionID).Delete(&models.QueryHistoryEntry{}).Error
 }
 
 func (s *gormQueryHistoryStore) Prune(ctx context.Context, ownerID, connectionID string, keep int) error {
@@ -87,6 +113,10 @@ func (s *gormSavedQueryStore) Update(ctx context.Context, q *models.SavedQuery) 
 	return rowsOrNotFound(res)
 }
 
+func (s *gormSavedQueryStore) DeleteByConnection(ctx context.Context, connectionID string) error {
+	return s.db.WithContext(ctx).Where("connection_id = ?", connectionID).Delete(&models.SavedQuery{}).Error
+}
+
 func (s *gormSavedQueryStore) Delete(ctx context.Context, ownerID, id string) error {
 	return rowsOrNotFound(s.db.WithContext(ctx).
 		Where("id = ? AND owner_id = ?", id, ownerID).
@@ -124,10 +154,40 @@ func (s *memQueryHistoryStore) list(ownerID, connectionID string) []models.Query
 	return list
 }
 
-func (s *memQueryHistoryStore) List(_ context.Context, ownerID, connectionID string) ([]models.QueryHistoryEntry, error) {
+func (s *memQueryHistoryStore) Get(_ context.Context, ownerID, id string) (models.QueryHistoryEntry, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.list(ownerID, connectionID), nil
+	e, ok := s.m[id]
+	if !ok || e.OwnerID != ownerID {
+		return models.QueryHistoryEntry{}, ErrNotFound
+	}
+	return e, nil
+}
+
+func (s *memQueryHistoryStore) Page(_ context.Context, ownerID, connectionID string, q HistoryQuery) ([]models.QueryHistoryEntry, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if q.Before != "" {
+		if last, ok := s.m[q.Before]; !ok || last.OwnerID != ownerID || last.ConnectionID != connectionID {
+			return nil, ErrNotFound
+		}
+	}
+	out := []models.QueryHistoryEntry{}
+	skipping := q.Before != ""
+	for _, e := range s.list(ownerID, connectionID) {
+		if skipping {
+			skipping = e.ID != q.Before
+			continue
+		}
+		if q.Scope != "" && e.Scope != q.Scope {
+			continue
+		}
+		if q.Limit > 0 && len(out) == q.Limit {
+			break
+		}
+		out = append(out, e)
+	}
+	return out, nil
 }
 
 func (s *memQueryHistoryStore) Touch(_ context.Context, e *models.QueryHistoryEntry) error {
@@ -158,6 +218,17 @@ func (s *memQueryHistoryStore) DeleteAll(_ context.Context, ownerID, connectionI
 	defer s.mu.Unlock()
 	for id, e := range s.m {
 		if e.OwnerID == ownerID && e.ConnectionID == connectionID {
+			delete(s.m, id)
+		}
+	}
+	return nil
+}
+
+func (s *memQueryHistoryStore) DeleteByConnection(_ context.Context, connectionID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for id, e := range s.m {
+		if e.ConnectionID == connectionID {
 			delete(s.m, id)
 		}
 	}
@@ -226,6 +297,17 @@ func (s *memSavedQueryStore) Update(_ context.Context, q *models.SavedQuery) err
 	}
 	cur.Name, cur.Scope, cur.QueryCiphertext, cur.UpdatedAt = q.Name, q.Scope, q.QueryCiphertext, q.UpdatedAt
 	s.m[q.ID] = cur
+	return nil
+}
+
+func (s *memSavedQueryStore) DeleteByConnection(_ context.Context, connectionID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for id, q := range s.m {
+		if q.ConnectionID == connectionID {
+			delete(s.m, id)
+		}
+	}
 	return nil
 }
 

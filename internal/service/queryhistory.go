@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -23,6 +24,7 @@ const (
 	MaxSavedQueryNameLen   = 120
 	DefaultHistoryPage     = 50
 	MaxHistoryPage         = 200
+	historySearchBatch     = 50
 )
 
 // QueryHistoryService keeps each user's query-editor history and saved
@@ -137,11 +139,12 @@ func (s *QueryHistoryService) Record(ctx context.Context, ownerID, connectionID 
 		ElapsedMS: max(in.ElapsedMS, 0), RowCount: max(in.RowCount, 0), Statements: max(in.Statements, 0),
 		CreatedAt: s.now(),
 	}
-	list, err := s.history.List(ctx, ownerID, connectionID)
+	latest, err := s.history.Page(ctx, ownerID, connectionID, store.HistoryQuery{Scope: scope, Limit: 1})
 	if err != nil {
 		return models.QueryHistoryItem{}, err
 	}
-	if latest, ok := latestInScope(list, scope); ok {
+	if len(latest) == 1 {
+		latest := latest[0]
 		if text, err := s.decrypt(ctx, latest.QueryCiphertext); err == nil && text == query {
 			entry.ID = latest.ID
 			entry.QueryCiphertext = latest.QueryCiphertext
@@ -158,21 +161,10 @@ func (s *QueryHistoryService) Record(ctx context.Context, ownerID, connectionID 
 	if err := s.history.Create(ctx, &entry); err != nil {
 		return models.QueryHistoryItem{}, err
 	}
-	if len(list)+1 > MaxQueryHistoryEntries {
-		if err := s.history.Prune(ctx, ownerID, connectionID, MaxQueryHistoryEntries); err != nil {
-			return models.QueryHistoryItem{}, err
-		}
+	if err := s.history.Prune(ctx, ownerID, connectionID, MaxQueryHistoryEntries); err != nil {
+		return models.QueryHistoryItem{}, err
 	}
 	return historyItem(entry, query), nil
-}
-
-func latestInScope(list []models.QueryHistoryEntry, scope string) (models.QueryHistoryEntry, bool) {
-	for _, e := range list {
-		if e.Scope == scope {
-			return e, true
-		}
-	}
-	return models.QueryHistoryEntry{}, false
 }
 
 func historyItem(e models.QueryHistoryEntry, query string) models.QueryHistoryItem {
@@ -190,50 +182,53 @@ func (s *QueryHistoryService) List(ctx context.Context, ownerID, connectionID st
 		limit = DefaultHistoryPage
 	}
 	limit = min(limit, MaxHistoryPage)
-	list, err := s.history.List(ctx, ownerID, connectionID)
-	if err != nil {
-		return HistoryPage{}, err
-	}
 	needle := strings.ToLower(strings.TrimSpace(f.Search))
 	page := HistoryPage{Items: []models.QueryHistoryItem{}}
-	skipping := f.Before != ""
-	for _, e := range list {
-		if skipping {
-			if e.ID == f.Before {
-				skipping = false
-			}
-			continue
-		}
-		if f.Scope != "" && e.Scope != f.Scope {
-			continue
-		}
-		query, err := s.decrypt(ctx, e.QueryCiphertext)
-		if err != nil {
-			continue
-		}
-		if needle != "" && !strings.Contains(strings.ToLower(query), needle) {
-			continue
-		}
-		if len(page.Items) == limit {
-			page.HasMore = true
-			break
-		}
-		page.Items = append(page.Items, historyItem(e, query))
+	// Without a search the store pages directly; a search decrypts batch by
+	// batch, so memory stays bounded by the batch, not the whole history.
+	batch := limit + 1
+	if needle != "" {
+		batch = historySearchBatch
 	}
-	return page, nil
+	q := store.HistoryQuery{Scope: f.Scope, Before: f.Before, Limit: batch}
+	for {
+		list, err := s.history.Page(ctx, ownerID, connectionID, q)
+		if errors.Is(err, store.ErrNotFound) {
+			return page, nil
+		}
+		if err != nil {
+			return HistoryPage{}, err
+		}
+		for _, e := range list {
+			query, err := s.decrypt(ctx, e.QueryCiphertext)
+			if err != nil {
+				continue
+			}
+			if needle != "" && !strings.Contains(strings.ToLower(query), needle) {
+				continue
+			}
+			if len(page.Items) == limit {
+				page.HasMore = true
+				return page, nil
+			}
+			page.Items = append(page.Items, historyItem(e, query))
+		}
+		if len(list) < batch {
+			return page, nil
+		}
+		q.Before = list[len(list)-1].ID
+	}
 }
 
 func (s *QueryHistoryService) Delete(ctx context.Context, ownerID, connectionID, id string) error {
-	list, err := s.history.List(ctx, ownerID, connectionID)
+	e, err := s.history.Get(ctx, ownerID, id)
 	if err != nil {
 		return err
 	}
-	for _, e := range list {
-		if e.ID == id {
-			return s.history.Delete(ctx, ownerID, id)
-		}
+	if e.ConnectionID != connectionID {
+		return store.ErrNotFound
 	}
-	return store.ErrNotFound
+	return s.history.Delete(ctx, ownerID, id)
 }
 
 func (s *QueryHistoryService) Clear(ctx context.Context, ownerID, connectionID string) error {
