@@ -118,7 +118,7 @@ const title = computed(() =>
       v-if="sortable && !sorted"
       :icon="{ type: 'lucide', value: 'arrow-up-down' }"
       :size="12"
-      class="mx-0.5 text-muted-color @max-[8rem]/th:hidden"
+      class="mx-0.5 text-muted-color @max-[6rem]/th:hidden"
       aria-hidden="true"
       data-test="sort-hint"
     />
@@ -132,7 +132,7 @@ const title = computed(() =>
       :aria-label="`Filter ${col.label}`"
       aria-pressed="false"
       data-test="column-filter-button"
-      :pt="{ root: 'p-1 @max-[8rem]/th:hidden' }"
+      :pt="{ root: 'p-1 @max-[6rem]/th:hidden' }"
       @click.stop="emit('filter', $event)"
     >
       <AppIcon :icon="{ type: 'lucide', value: 'filter' }" :size="12" />

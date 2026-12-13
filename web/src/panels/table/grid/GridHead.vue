@@ -81,7 +81,14 @@ function onHeadKey(e: KeyboardEvent, col: ColumnSpec): void {
         @click="onHeadClick($event, col)"
         @keydown="onHeadKey($event, col)"
       >
-        <div :class="[gridClasses.columnHeaderContent, 'w-full min-w-0']">
+        <!-- Table cells cannot be size containers, so the header's own
+             content box is the one narrow-header queries read. -->
+        <div
+          :class="[
+            gridClasses.columnHeaderContent,
+            '@container/th w-full min-w-0',
+          ]"
+        >
           <slot name="header" :col="col" />
           <span
             v-if="sortIndex(col.key) >= 0"
