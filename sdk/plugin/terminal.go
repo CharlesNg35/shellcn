@@ -190,8 +190,15 @@ func (b *TerminalBridge) control(frame []byte, sizes *latestSize) {
 
 type bridgeOutput struct{ b *TerminalBridge }
 
+// Write fails once the client is gone, even if the pause was lifted on the
+// way out: input ending releases the gate, and that must not let output
+// through to a client nobody is reading.
 func (o bridgeOutput) Write(p []byte) (int, error) {
-	if err := o.b.gate.wait(o.b.client.Context()); err != nil {
+	ctx := o.b.client.Context()
+	if err := o.b.gate.wait(ctx); err != nil {
+		return 0, err
+	}
+	if err := ctx.Err(); err != nil {
 		return 0, err
 	}
 	return o.b.client.Write(p)
