@@ -17,13 +17,21 @@ const expanded = useLocalStorage("shellcn.files.transfersOpen", true);
 // Newest first, so what was just started is on top.
 const items = computed(() => store.forConnection(props.connectionId).reverse());
 const counts = computed(() => {
-  const c = { active: 0, queued: 0, conflicts: 0, failed: 0, done: 0 };
+  const c = {
+    active: 0,
+    queued: 0,
+    conflicts: 0,
+    failed: 0,
+    cancelled: 0,
+    done: 0,
+  };
   for (const t of items.value) {
     if (t.state === TransferState.Queued) c.queued += 1;
     if (isActive(t)) c.active += 1;
     if (t.state === TransferState.Conflict) c.conflicts += 1;
     if (t.state === TransferState.Failed) c.failed += 1;
     if (t.state === TransferState.Done) c.done += 1;
+    if (t.state === TransferState.Cancelled) c.cancelled += 1;
   }
   return c;
 });
@@ -42,7 +50,8 @@ const summary = computed(() => {
       `${c.conflicts} already ${c.conflicts === 1 ? "exists" : "exist"}`,
     );
   if (c.failed) parts.push(`${c.failed} failed`);
-  if (!parts.length) parts.push(`${c.done} done`);
+  if (c.cancelled) parts.push(`${c.cancelled} cancelled`);
+  if (!c.active && c.done) parts.push(`${c.done} done`);
   return parts.join(" · ");
 });
 

@@ -345,7 +345,6 @@ function restoreSelection(): void {
 // someone else changed the key in the meantime; the user then picks whose
 // version wins.
 const conflictOpen = ref(false);
-const conflictMessage = ref("");
 
 async function save(force = false): Promise<void> {
   const entry = selected.value;
@@ -381,7 +380,6 @@ async function save(force = false): Promise<void> {
     await loadDetail(keys.find(entry.key) ?? entry);
   } catch (e) {
     if (e instanceof ApiError && e.status === 409 && !force) {
-      conflictMessage.value = e.message.replace(/^conflict: /, "");
       conflictOpen.value = true;
       return;
     }
@@ -738,7 +736,9 @@ onUnmounted(() => {
             <span v-if="detail.ttl != null && detail.ttl > 0">
               · expires in {{ formatTTL(detail.ttl) }}</span
             >
-            <span v-else-if="detail.ttl != null"> · no expiry</span>
+            <span v-else-if="config?.expireRouteId || detail.ttl != null">
+              · no expiry</span
+            >
           </p>
         </div>
         <div
@@ -907,7 +907,6 @@ onUnmounted(() => {
     <KVConflictDialog
       v-model:visible="conflictOpen"
       :key-name="selected ? keyLabel(selected) : ''"
-      :message="conflictMessage"
       :busy="saving"
       @reload="reloadAfterConflict"
       @overwrite="save(true)"

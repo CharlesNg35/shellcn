@@ -4,7 +4,7 @@ import Dialog from "primevue/dialog";
 import AppIcon from "@/components/AppIcon.vue";
 import { dialogRoot } from "@/primevue/preset";
 
-defineProps<{ keyName: string; message: string; busy: boolean }>();
+defineProps<{ keyName: string; busy: boolean }>();
 const visible = defineModel<boolean>("visible", { default: false });
 const emit = defineEmits<{ reload: []; overwrite: [] }>();
 </script>
@@ -27,12 +27,6 @@ const emit = defineEmits<{ reload: []; overwrite: [] }>();
           Someone else changed
           <span class="font-mono break-all">{{ keyName }}</span> after you
           loaded it. Saving now would replace their change.
-        </p>
-        <p
-          v-if="message"
-          class="text-xs text-surface-500 dark:text-surface-400"
-        >
-          {{ message }}
         </p>
         <p class="text-xs text-surface-500 dark:text-surface-400">
           Reload shows the current value and discards your edits. Overwrite
