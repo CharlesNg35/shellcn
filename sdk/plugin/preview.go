@@ -65,43 +65,27 @@ func PreviewIDs(rc *RequestContext) ([]string, error) {
 	return out, nil
 }
 
-// previewAuditItems bounds each list a previewed action writes to its audit
-// event; the counts stay exact.
-const previewAuditItems = 50
+// AuditListItems bounds how many items AuditList writes; callers keep the
+// exact count in the text or in another key.
+const AuditListItems = 50
 
-// previewAuditTail leaves room for " … and N more" inside AuditDetailMaxValue.
-const previewAuditTail = 24
+// auditListRoom leaves room inside AuditDetailMaxValue for a caller's "N: "
+// prefix and the " … and N more" tail.
+const auditListRoom = 40
 
-// AuditPreview records on the route's audit event, through AuditDetail, what a
-// previewed confirm asked for and what it did: "requested" (the ids), "done"
-// (the names acted on) and "skipped" (each name with its reason). Each reads
-// "N: a, b, … and M more", whole items only, within the detail value cap.
-// Call it once, after the per-item work is done.
-func AuditPreview(rc *RequestContext, requested []string, out PreviewOutcome) {
-	skipped := make([]string, len(out.Skipped))
-	for i, s := range out.Skipped {
-		name := s.Name
-		if name == "" {
-			name = s.ID
-		}
-		skipped[i] = name + " (" + s.Reason + ")"
-	}
-	rc.AuditDetail("requested", auditList(requested))
-	rc.AuditDetail("done", auditList(out.Done))
-	rc.AuditDetail("skipped", auditList(skipped))
-}
-
-func auditList(items []string) string {
+// AuditList joins items for an audit detail value: "a, b, c", or
+// "a, b … and 7 more" past AuditListItems items or the value cap. It keeps
+// whole items only, so a cut never leaves half a name or path.
+func AuditList(items []string) string {
 	var b strings.Builder
-	b.WriteString(strconv.Itoa(len(items)))
 	shown := 0
 	for _, it := range items {
 		sep := ", "
 		if shown == 0 {
-			sep = ": "
+			sep = ""
 		}
-		if shown == previewAuditItems ||
-			utf8.RuneCountInString(b.String())+utf8.RuneCountInString(sep+it)+previewAuditTail > AuditDetailMaxValue {
+		if shown == AuditListItems ||
+			utf8.RuneCountInString(b.String())+utf8.RuneCountInString(sep+it)+auditListRoom > AuditDetailMaxValue {
 			break
 		}
 		b.WriteString(sep + it)
@@ -111,4 +95,31 @@ func auditList(items []string) string {
 		fmt.Fprintf(&b, " … and %d more", rest)
 	}
 	return b.String()
+}
+
+// AuditCountedList is AuditList with the exact count in front: "3: a, b, c",
+// or "0" for none.
+func AuditCountedList(items []string) string {
+	if len(items) == 0 {
+		return "0"
+	}
+	return strconv.Itoa(len(items)) + ": " + AuditList(items)
+}
+
+// AuditPreview records on the route's audit event, through AuditDetail, what a
+// previewed confirm asked for and what it did: "requested" (the ids), "done"
+// (the names acted on) and "skipped" (each name with its reason), each as an
+// AuditCountedList. Call it once, after the per-item work is done.
+func AuditPreview(rc *RequestContext, requested []string, out PreviewOutcome) {
+	skipped := make([]string, len(out.Skipped))
+	for i, s := range out.Skipped {
+		name := s.Name
+		if name == "" {
+			name = s.ID
+		}
+		skipped[i] = name + " (" + s.Reason + ")"
+	}
+	rc.AuditDetail("requested", AuditCountedList(requested))
+	rc.AuditDetail("done", AuditCountedList(out.Done))
+	rc.AuditDetail("skipped", AuditCountedList(skipped))
 }
