@@ -144,8 +144,20 @@ func (s *Session) dropSFTP() error {
 	return err
 }
 
+// HealthCheck passes while any pooled connection answers, so a dropped
+// primary never ends terminals still running on extra connections; that
+// primary is redialed in the background instead.
 func (s *Session) HealthCheck(context.Context) error {
-	_, _, err := s.primaryClient().SendRequest("keepalive@openssh.com", true, nil)
+	primary, live := s.liveConnections()
+	err := errConnectionLost
+	for _, pc := range live {
+		if _, _, err = pc.client.SendRequest("keepalive@openssh.com", true, nil); err == nil {
+			if pc != primary {
+				go func() { _ = s.replacePrimary(s.ctx, primary) }()
+			}
+			return nil
+		}
+	}
 	return err
 }
 
@@ -159,6 +171,9 @@ func (s *Session) OpenChannel(ctx context.Context, req plugin.ChannelRequest) (p
 }
 
 func (s *Session) Close() error {
+	// Cancelling first aborts dials in flight and keeps a racing Filesystem
+	// from installing a client after the drop below.
+	s.cancel()
 	s.mu.Lock()
 	err := s.dropSFTP()
 	s.mu.Unlock()
