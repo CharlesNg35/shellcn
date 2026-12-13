@@ -1,6 +1,6 @@
 import { computed, ref, type Ref } from "vue";
 import { useStyleTag } from "@vueuse/core";
-import type { Edge } from "@vue-flow/core";
+import type { Edge } from "@xyflow/vue";
 
 function attr(value: string): string {
   return `"${value.replace(/["\\]/g, "\\$&").replace(/\n/g, "\\a ")}"`;

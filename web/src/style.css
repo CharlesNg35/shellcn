@@ -1,3 +1,7 @@
+/* Vue Flow ships its styles in an `xyflow` layer; ordering it below Tailwind's
+   components and utilities lets classes on the canvas win over its defaults. */
+@layer theme, base, xyflow, components, utilities;
+
 @import "tailwindcss";
 @import "tailwindcss-primeui";
 

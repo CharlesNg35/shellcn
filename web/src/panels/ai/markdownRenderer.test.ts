@@ -68,6 +68,14 @@ function streamIn(doc: string, step: number): void {
   }
 }
 
+describe("renderMarkdown links", () => {
+  it("links schemed URLs but leaves bare file names as text", () => {
+    const html = renderMarkdown("Edit config.md, then open https://x.test");
+    expect(html).toContain('<a href="https://x.test">');
+    expect(html).not.toContain('href="http://config.md"');
+  });
+});
+
 describe("hasLinkReferences", () => {
   it("detects reference definitions but not inline links or code", () => {
     expect(hasLinkReferences("See [a][1].\n\n[1]: https://x.test")).toBe(true);

@@ -1,5 +1,3 @@
-/* eslint-disable vue/one-component-per-file */
-import { defineComponent } from "vue";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 import ToastService from "primevue/toastservice";
@@ -17,11 +15,17 @@ const flow = vi.hoisted(() => ({
 }));
 
 vi.mock("@/composables/useNotify", () => ({ useNotify: () => notify }));
-vi.mock("@vue-flow/core", async () => {
-  const { defineComponent: define, ref: vueRef, watch } = await import("vue");
+vi.mock("@xyflow/vue", async () => {
+  const {
+    computed,
+    defineComponent: define,
+    ref: vueRef,
+    watch,
+  } = await import("vue");
+  const stub = define({ template: "<div />" });
   return {
     VueFlow: define({
-      props: ["nodes", "edges", "id", "onlyRenderVisibleElements"],
+      props: ["nodes", "edges", "onlyRenderVisibleElements"],
       emits: ["node-click", "node-double-click"],
       setup(props) {
         watch(
@@ -33,31 +37,25 @@ vi.mock("@vue-flow/core", async () => {
       template:
         '<div data-test="graph" class="vue-flow"><button v-for="n in nodes" :key="n.id" type="button" :data-node="n.id" @click="$emit(\'node-click\', { node: n })" @dblclick="$emit(\'node-double-click\', { node: n })">{{ n.data.label }}</button><slot /></div>',
     }),
+    Background: stub,
+    Controls: stub,
+    MiniMap: stub,
     Handle: define({ props: ["type", "position", "id"], template: "<div />" }),
     Position: { Left: "left", Right: "right", Top: "top", Bottom: "bottom" },
     MarkerType: { ArrowClosed: "arrowclosed" },
-    useVueFlow: () => ({
-      findNode: vi.fn(() => undefined),
-      getNodes: vueRef([]),
+    setupVueFlow: () => ({
+      getNode: vi.fn(() => undefined),
       getEdges: vueRef([]),
       addSelectedNodes: vi.fn(),
+      updateEdge: vi.fn(),
       setViewport: vi.fn(() => Promise.resolve(true)),
-      dimensions: vueRef({ width: 800, height: 600 }),
       viewport: vueRef({ x: 0, y: 0, zoom: 1 }),
+      viewportInitialized: computed(() => true),
     }),
     getSmoothStepPath: () => ["M0 0 L10 10", 5, 5, 0, 0],
-    getTransformForBounds: () => ({ x: 0, y: 0, zoom: 1 }),
+    getViewportForBounds: () => ({ x: 0, y: 0, zoom: 1 }),
   };
 });
-vi.mock("@vue-flow/background", () => ({
-  Background: defineComponent({ template: "<div />" }),
-}));
-vi.mock("@vue-flow/controls", () => ({
-  Controls: defineComponent({ template: "<div />" }),
-}));
-vi.mock("@vue-flow/minimap", () => ({
-  MiniMap: defineComponent({ template: "<div />" }),
-}));
 
 function json(body: unknown): Response {
   return new Response(JSON.stringify(body), {

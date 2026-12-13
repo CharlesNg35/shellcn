@@ -1,14 +1,17 @@
-import MarkdownIt from "markdown-it";
+import markdownit, {
+  type Env,
+  type MarkdownIt,
+  type RendererRule,
+  type Token,
+} from "markdown-it";
 import DOMPurify from "dompurify";
 import hljs from "highlight.js/lib/common";
-import type { RenderRule } from "markdown-it/lib/renderer.mjs";
-import type Token from "markdown-it/lib/token.mjs";
 
 function escapeHtml(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
-const md: MarkdownIt = new MarkdownIt({
+const md: MarkdownIt = markdownit({
   html: false,
   linkify: true,
   breaks: true,
@@ -24,7 +27,7 @@ const md: MarkdownIt = new MarkdownIt({
   },
 });
 
-const renderToken: RenderRule = (tokens, idx, options, _, self) =>
+const renderToken: RendererRule = (tokens, idx, options, _, self) =>
   self.renderToken(tokens, idx, options);
 
 const renderTableOpen = md.renderer.rules.table_open || renderToken;
@@ -40,7 +43,7 @@ export const CODE_COPY_CLASS = "ai-code-copy";
 
 // v-html content cannot host components, so code blocks carry a plain button
 // that the markdown host handles through one delegated click listener.
-function withCopyButton(rule: RenderRule): RenderRule {
+function withCopyButton(rule: RendererRule): RendererRule {
   return (tokens, idx, options, env, self) =>
     `<div class="ai-code"><button type="button" class="${CODE_COPY_CLASS}" aria-label="Copy code">Copy</button>${rule(tokens, idx, options, env, self)}</div>`;
 }
@@ -66,7 +69,7 @@ const REFERENCE_DEFINITION = /^ {0,3}\[[^\]\n]+\]:[ \t]*\S/m;
 // the definition streamed in need one full render to resolve their links.
 export function hasLinkReferences(source: string): boolean {
   if (!REFERENCE_DEFINITION.test(source)) return false;
-  const env: { references?: Record<string, unknown> } = {};
+  const env: Env = {};
   md.parse(source, env);
   return Object.keys(env.references ?? {}).length > 0;
 }

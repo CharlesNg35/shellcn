@@ -1,22 +1,30 @@
 <script setup lang="ts">
-import { computed, nextTick, provide, ref, useId, watch } from "vue";
+import {
+  computed,
+  nextTick,
+  provide,
+  ref,
+  shallowRef,
+  useId,
+  watch,
+} from "vue";
 import { useElementSize, useMediaQuery } from "@vueuse/core";
 import Button from "primevue/button";
 import {
+  Background,
+  Controls,
+  MiniMap,
   VueFlow,
-  getTransformForBounds,
-  useVueFlow,
-  type NodeChange,
+  getViewportForBounds,
+  setupVueFlow,
+  type Edge,
+  type Node,
+  type NodeChangeset,
   type NodeDragEvent,
   type NodeMouseEvent,
-} from "@vue-flow/core";
-import { Background } from "@vue-flow/background";
-import { Controls } from "@vue-flow/controls";
-import { MiniMap } from "@vue-flow/minimap";
-import "@vue-flow/core/dist/style.css";
-import "@vue-flow/core/dist/theme-default.css";
-import "@vue-flow/controls/dist/style.css";
-import "@vue-flow/minimap/dist/style.css";
+  type Padding,
+} from "@xyflow/vue";
+import "@xyflow/vue/style.css";
 import { useNotify } from "@/composables/useNotify";
 import { useTheme } from "@/composables/useTheme";
 import { graphPositionsKey } from "@/stores/graphPositions";
@@ -35,6 +43,7 @@ import {
   MAX_GRAPH_NODES,
   nodeSize,
   toFlowEdges,
+  type RecordNodeData,
   toFlowNodes,
 } from "./model";
 import { DEFAULT_ASPECT } from "./layout";
@@ -54,13 +63,14 @@ const notify = useNotify();
 
 const flowId = `graph-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
 const {
-  findNode,
+  getNode,
   getEdges,
   addSelectedNodes,
+  updateEdge,
   setViewport,
-  dimensions,
   viewport,
-} = useVueFlow(flowId);
+  viewportInitialized,
+} = setupVueFlow({ id: flowId });
 
 const source = useGraphSource(props, {
   prepare: (next) => layout.prepare(next),
@@ -127,6 +137,12 @@ const flowNodes = computed(() =>
 const flowEdges = computed(() =>
   toFlowEdges(slice.value.nodes, slice.value.edges, hiddenAtBuild),
 );
+// Vue Flow owns node and edge state (selection, drag, measured size) through
+// v-model; a new slice or layout replaces it wholesale.
+const nodes = shallowRef<Node<RecordNodeData>[]>([]);
+const edges = shallowRef<Edge[]>([]);
+watch(flowNodes, (next) => (nodes.value = next), { immediate: true });
+watch(flowEdges, (next) => (edges.value = next), { immediate: true });
 const highlight = useGraphHighlight(flowId, flowEdges, hidden, selectedId);
 provide(
   GRAPH_COMPACT,
@@ -246,7 +262,7 @@ function toggleLabel(label: string): void {
   hiddenAtBuild = next;
   for (const edge of getEdges.value) {
     const hide = next.has((edge.data as { label?: string })?.label ?? "");
-    if (edge.hidden !== hide) edge.hidden = hide;
+    if (Boolean(edge.hidden) !== hide) updateEdge(edge.id, { hidden: hide });
   }
 }
 
@@ -283,14 +299,15 @@ function layoutBounds(ids?: string[]) {
 async function fitBounds(
   ids: string[] | undefined,
   maxZoom: number,
-  padding: number,
+  padding: Padding,
   animate: boolean,
 ): Promise<boolean> {
   await nextTick();
-  const { width, height } = dimensions.value;
+  const width = frameWidth.value;
+  const height = frameHeight.value;
   const bounds = layoutBounds(ids);
-  if (!width || !height || !bounds) return false;
-  const t = getTransformForBounds(
+  if (!viewportInitialized.value || !width || !height || !bounds) return false;
+  const next = getViewportForBounds(
     bounds,
     width,
     height,
@@ -298,12 +315,12 @@ async function fitBounds(
     maxZoom,
     padding,
   );
-  await setViewport(t, { duration: animate ? duration() : 0 });
+  await setViewport(next, { duration: animate ? duration() : 0 });
   return true;
 }
 
 async function fitAll(animate = false): Promise<void> {
-  pendingFit = !(await fitBounds(undefined, 1, 0.08, animate));
+  pendingFit = !(await fitBounds(undefined, 1, "4%", animate));
 }
 
 function onPaneReady(): void {
@@ -313,13 +330,13 @@ function onPaneReady(): void {
 async function focusNode(id: string): Promise<void> {
   selectedId.value = id;
   if (view.value !== "diagram") view.value = "diagram";
-  for (let i = 0; i < 30 && !dimensions.value.width; i++) {
+  for (let i = 0; i < 30 && !viewportInitialized.value; i++) {
     await new Promise((r) => requestAnimationFrame(r));
   }
   pendingFit = false;
-  await fitBounds([id], 1.2, 0.6, true);
+  await fitBounds([id], 1.2, "19%", true);
   await nextTick();
-  const node = findNode(id);
+  const node = getNode(id);
   if (node) addSelectedNodes([node]);
   const el = graphFrame.value?.querySelector<HTMLElement>(
     `.vue-flow__node[data-id="${CSS.escape(id)}"]`,
@@ -332,9 +349,8 @@ function locateNode(id: string): void {
   else void focusNode(id);
 }
 
-function onNodesChange(changes: NodeChange[]): void {
-  for (const change of changes) {
-    if (change.type !== "select") continue;
+function onNodesChange(changes: NodeChangeset): void {
+  for (const change of changes.getByType("select")) {
     if (change.selected) selectedId.value = change.id;
     else if (selectedId.value === change.id) selectedId.value = null;
   }
@@ -470,13 +486,15 @@ useConnectionInvalidationRefresh({
       />
       <VueFlow
         v-else
-        :id="flowId"
-        :nodes="flowNodes"
-        :edges="flowEdges"
+        v-model:nodes="nodes"
+        v-model:edges="edges"
         :min-zoom="0.05"
         :max-zoom="2"
         :nodes-connectable="false"
         :edges-focusable="false"
+        :edges-reconnectable="false"
+        :delete-key-code="null"
+        :force-color-mode="isDark ? 'dark' : 'light'"
         only-render-visible-elements
         class="graph-canvas h-full bg-surface-50 dark:bg-surface-950"
         @node-click="onNodeClick"
@@ -485,7 +503,7 @@ useConnectionInvalidationRefresh({
         @node-mouse-enter="onNodeEnter"
         @node-mouse-leave="onNodeLeave"
         @nodes-change="onNodesChange"
-        @pane-ready="onPaneReady"
+        @init="onPaneReady"
       >
         <PanelError
           v-if="source.error.value"

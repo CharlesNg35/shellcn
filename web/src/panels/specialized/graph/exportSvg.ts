@@ -1,4 +1,4 @@
-import { Position, getSmoothStepPath } from "@vue-flow/core";
+import { Position, getSmoothStepPath } from "@xyflow/vue";
 import {
   HEADER_H,
   MAX_NODE_FIELDS,
