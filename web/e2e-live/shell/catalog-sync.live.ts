@@ -27,7 +27,7 @@ test("the sidebar follows connections created, renamed and deleted elsewhere wit
   test.setTimeout(180_000);
   await page.goto("/");
   await expect(
-    page.getByRole("searchbox", { name: "Search connections" }),
+    page.getByRole("searchbox", { name: "Filter connections" }),
   ).toBeVisible();
   const headers = await csrf(page);
 
