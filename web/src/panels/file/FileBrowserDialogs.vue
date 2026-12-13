@@ -203,15 +203,15 @@ const renameTaken = computed(() =>
     {{ props.transferFeedback.conflictMessage.value }}. Replace the existing
     {{ props.transferFeedback.conflicts.value.length === 1 ? "file" : "files"
     }}<template v-if="props.transferFeedback.keepBothMode.value"
-      >, skip the upload, or keep both under a numbered name.</template
-    ><template v-else> or skip the upload.</template>
+      >, skip them, or keep both under a numbered name.</template
+    ><template v-else> or skip them.</template>
     <span
       v-if="props.transferFeedback.keepBothMode.value === 'checked'"
       class="mt-2 block text-xs text-muted-color"
       data-test="keep-both-best-effort"
     >
       Keep both is best-effort on this protocol: the numbered name is checked
-      just before the upload, so an upload racing for the same name could still
+      just before writing, so another write racing for the same name could still
       replace it.
     </span>
     <template #actions>

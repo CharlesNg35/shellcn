@@ -54,6 +54,9 @@ test("files: a selection copies to another connection and moves back, keeping bo
   await expect(right.getByRole("row", { name, exact: true })).toBeVisible({
     timeout: 20_000,
   });
+  await expect(
+    page.getByText(`Copied ${name} to ${s3.name}.`).first(),
+  ).toBeVisible();
   await snap(page, "cross-connection-copied");
 
   // Moving it back lands on the original: the user decides, and keeping both

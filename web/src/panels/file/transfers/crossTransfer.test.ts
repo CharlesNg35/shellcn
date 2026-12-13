@@ -79,6 +79,11 @@ describe("cross-connection transfers", () => {
     expect(t.state).toBe(TransferState.Done);
     expect(t.size).toBe(4);
     expect(changed).toEqual(["b:/in", "a:/"]);
+    expect(store.settled).toMatchObject({
+      kind: "move",
+      names: ["r.txt"],
+      targetConnectionId: "b",
+    });
   });
 
   it("hold on a name clash, then keep both when asked", async () => {

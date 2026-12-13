@@ -1,5 +1,6 @@
 import type { KeepBothMode } from "@/types/projection";
 import { computed, ref, watch } from "vue";
+import { useConnectionsStore } from "@/stores/connections";
 import type { FileFeedback } from "../composables/useFileFeedback";
 import { TransferState, type Transfer } from "./types";
 import { useTransferStore } from "./useTransferStore";
@@ -15,6 +16,7 @@ export function useTransferFeedback(
   feedback: FileFeedback,
 ) {
   const store = useTransferStore();
+  const connections = useConnectionsStore();
   const raised = ref<Transfer[]>([]);
   // A conflict replaced or removed from the transfer list no longer asks.
   const conflicts = computed(() =>
@@ -33,7 +35,7 @@ export function useTransferFeedback(
         );
       if ((outcome.kind === "copy" || outcome.kind === "move") && outcome.done)
         feedback.notifySuccess(
-          `${outcome.kind === "copy" ? "Copied" : "Moved"} ${outcome.done} ${plural(outcome.done, "selection", "selections")} to the other connection.`,
+          `${outcome.kind === "copy" ? "Copied" : "Moved"} ${outcome.names.join(", ")} to ${connections.byId(outcome.targetConnectionId ?? "")?.name ?? "the other connection"}.`,
         );
       if (outcome.kind === "upload" && outcome.cancelled && !outcome.done)
         feedback.notifyInfo("Upload cancelled. Nothing was written.");

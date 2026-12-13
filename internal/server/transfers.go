@@ -198,7 +198,7 @@ func (s *Server) handleStartTransfer(w http.ResponseWriter, r *http.Request) {
 		}
 		if len(taken) > 0 {
 			writeJSON(w, http.StatusConflict, map[string]any{
-				"error":     fmt.Sprintf("%d of these already exist in %s", len(taken), req.Folder),
+				"error":     clashMessage(taken, req.Folder),
 				"conflicts": taken,
 			})
 			return
@@ -306,4 +306,11 @@ func (t *transferRun) audit(ctx context.Context, st transferStatus, err error) {
 			Params: params, Err: err,
 		})
 	}
+}
+
+func clashMessage(taken []string, folder string) string {
+	if len(taken) == 1 {
+		return fmt.Sprintf("%s already exists in %s", taken[0], folder)
+	}
+	return fmt.Sprintf("%s and %d more already exist in %s", taken[0], len(taken)-1, folder)
 }

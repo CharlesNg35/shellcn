@@ -59,6 +59,10 @@ export interface BatchOutcome {
   failed: Transfer[];
   cancelled: number;
   conflicts: Transfer[];
+  // The names of the transfers that finished, and where a cross-connection
+  // batch landed.
+  names: string[];
+  targetConnectionId?: string;
   seq: number;
 }
 
@@ -148,6 +152,10 @@ export const useTransferStore = defineStore("fileTransfers", () => {
       cancelled: fresh.filter((t) => t.state === TransferState.Cancelled)
         .length,
       conflicts: fresh.filter((t) => t.state === TransferState.Conflict),
+      names: fresh
+        .filter((t) => t.state === TransferState.Done)
+        .map((t) => t.name),
+      targetConnectionId: fresh[0]!.targetConnectionId,
       seq: ++changeSeq,
     };
   }
@@ -478,6 +486,7 @@ export const useTransferStore = defineStore("fileTransfers", () => {
         size: 0,
         state: TransferState.Queued,
         keepBoth,
+        targetConnectionId: req.target.connectionId,
       },
       job,
     );

@@ -53,6 +53,8 @@ export interface Transfer {
   fatal?: boolean;
   // An upload whose route can keep the existing file and land as a copy.
   keepBoth?: KeepBothMode;
+  // A copy or move to another connection lands there.
+  targetConnectionId?: string;
   startedAt?: number;
   finishedAt?: number;
 }
