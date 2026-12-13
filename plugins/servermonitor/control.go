@@ -25,7 +25,10 @@ func controlRoutes() []plugin.Route {
 	return []plugin.Route{
 		{ID: "server_monitor.process.signal", Method: plugin.MethodPost, Path: "/processes/{pid}/signal/{signal}", Permission: permSignal, Risk: plugin.RiskPrivileged, AuditEvent: "server_monitor.process.signal", Input: plugin.NoInput(), Handle: SignalProcess},
 		{ID: "server_monitor.process.send_signal", Method: plugin.MethodPost, Path: "/processes/{pid}/send-signal", Permission: permSignal, Risk: plugin.RiskPrivileged, AuditEvent: "server_monitor.process.signal", Input: signalSchema(), Handle: SignalProcess},
-		{ID: "server_monitor.process.renice", Method: plugin.MethodPost, Path: "/processes/{pid}/renice", Permission: permRenice, Risk: plugin.RiskWrite, AuditEvent: "server_monitor.process.renice", Input: reniceSchema(), Handle: ReniceProcess},
+		{ID: "server_monitor.process.renice", Method: plugin.MethodPost, Path: "/processes/{pid}/renice", Permission: permRenice, Risk: plugin.RiskWrite, AuditEvent: "server_monitor.process.renice", Input: reniceSchema(lowerNice), Handle: reniceIn(lowerNice)},
+		// A negative nice value takes CPU time from everything else on the host,
+		// so raising a priority is privileged, like ending a process.
+		{ID: "server_monitor.process.raise_priority", Method: plugin.MethodPost, Path: "/processes/{pid}/raise-priority", Permission: permRenice, Risk: plugin.RiskPrivileged, AuditEvent: "server_monitor.process.renice", Input: reniceSchema(raiseNice), Handle: reniceIn(raiseNice)},
 		{ID: "server_monitor.service.change", Method: plugin.MethodPost, Path: "/services/change", Permission: permService, Risk: plugin.RiskWrite, AuditEvent: "server_monitor.service.control", Handle: serviceControl(hostmonitor.ServiceStartActions)},
 		{ID: "server_monitor.service.interrupt", Method: plugin.MethodPost, Path: "/services/interrupt", Permission: permService, Risk: plugin.RiskPrivileged, AuditEvent: "server_monitor.service.control", Handle: serviceControl(hostmonitor.ServiceStopActions)},
 		{ID: "server_monitor.service.journal", Method: plugin.MethodWS, Path: "/services/journal", Permission: permLogs, Risk: plugin.RiskSafe, AuditEvent: "server_monitor.service.journal", Stream: ServiceJournal},
@@ -54,12 +57,24 @@ var signalLabels = map[string]string{
 	"USR2": "SIGUSR2: user-defined 2",
 }
 
-func reniceSchema() *plugin.Schema {
+// niceRange is the nice values one renice route accepts.
+type niceRange struct {
+	min, max int
+	start    string
+	help     string
+}
+
+var (
+	lowerNice = niceRange{0, hostmonitor.MaxNice, "10", "From 0 (normal) to 19 (lowest priority). Use Raise above normal for a negative value."}
+	raiseNice = niceRange{hostmonitor.MinNice, -1, "-5", "From -20 (highest priority) to -1. The process takes CPU time from everything else on the host, and the agent must run as root."}
+)
+
+func reniceSchema(r niceRange) *plugin.Schema {
 	return &plugin.Schema{Groups: []plugin.Group{{Name: "Priority", Fields: []plugin.Field{
 		{
-			Key: "nice", Label: "Nice value", Type: plugin.FieldStepper, Required: true, Default: "${record.nice}", Step: 1,
-			Validators: []plugin.Validator{{Type: plugin.ValidatorMin, Value: hostmonitor.MinNice}, {Type: plugin.ValidatorMax, Value: hostmonitor.MaxNice}},
-			Help:       "From -20 (highest priority) to 19 (lowest). Raising the priority needs an agent running as root.",
+			Key: "nice", Label: "Nice value", Type: plugin.FieldStepper, Required: true, Default: r.start, Step: 1,
+			Validators: []plugin.Validator{{Type: plugin.ValidatorMin, Value: r.min}, {Type: plugin.ValidatorMax, Value: r.max}},
+			Help:       r.help,
 		},
 	}}}}
 }
@@ -115,7 +130,13 @@ func SignalProcess(rc *plugin.RequestContext) (any, error) {
 	return plugin.TableRow{"ok": true}, nil
 }
 
-func ReniceProcess(rc *plugin.RequestContext) (any, error) {
+// reniceIn sets a nice value within r, so the write route can never raise a
+// priority even if its schema were bypassed.
+func reniceIn(r niceRange) plugin.Handler {
+	return func(rc *plugin.RequestContext) (any, error) { return reniceProcess(rc, r) }
+}
+
+func reniceProcess(rc *plugin.RequestContext, r niceRange) (any, error) {
 	c, err := controller(rc)
 	if err != nil {
 		return nil, err
@@ -131,8 +152,8 @@ func ReniceProcess(rc *plugin.RequestContext) (any, error) {
 		return nil, err
 	}
 	nice, err := strconv.Atoi(body.Nice.String())
-	if err != nil {
-		return nil, plugin.Explain(plugin.ErrInvalidInput, "nice must be a whole number from %d to %d", hostmonitor.MinNice, hostmonitor.MaxNice)
+	if err != nil || nice < r.min || nice > r.max {
+		return nil, plugin.Explain(plugin.ErrInvalidInput, "nice must be a whole number from %d to %d", r.min, r.max)
 	}
 	if err := c.ReniceProcess(rc.Ctx, hostmonitor.ProcessRenice{ProcessTarget: target, Nice: nice}); err != nil {
 		return nil, hostErr(err)

@@ -46,6 +46,7 @@ async function filterRows(page: Page, text: string): Promise<void> {
 test("server monitor: terminate and renice a process the user sees, verified on the host", async ({
   page,
   connectLive,
+  issues,
 }) => {
   await connectLive("server_monitor");
   const container = agentContainer();
@@ -107,6 +108,30 @@ test("server monitor: terminate and renice a process the user sees, verified on 
       ),
     )
     .toBe("10");
+
+  // Raising above normal starves the rest of the host: privileged, typed PID.
+  // The live agent does not run as root, so the host refuses and says why.
+  issues.allow(/status of 403 \(Forbidden\)/);
+  await other.locator('[data-test="row-menu-button"]').click();
+  await rowMenu.getByRole("menuitem", { name: "Raise above normal" }).click();
+  const raise = page.getByRole("dialog");
+  await raise.getByRole("spinbutton").fill("-5");
+  await expect(raise.locator("label strong")).toHaveText(reniced!);
+  await snapOverlay(page, "raise-priority-confirm");
+  await raise.getByRole("textbox").last().fill(reniced!);
+  await raise.getByRole("button", { name: "Raise above normal" }).click();
+  await expect(raise).toContainText("run the agent as root");
+  await snapOverlay(page, "raise-priority-refused");
+  await raise.getByRole("button", { name: "Cancel" }).click();
+  expect(
+    docker(
+      "exec",
+      container,
+      "sh",
+      "-c",
+      `awk '{print $19}' /proc/${reniced}/stat`,
+    ),
+  ).toBe("10");
 });
 
 test("server monitor: every host view reads like a monitoring tool", async ({

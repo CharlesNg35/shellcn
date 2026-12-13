@@ -44,7 +44,7 @@ func liveTable(columns []plugin.Column, intervalMs int, sort *plugin.SortKey, em
 func processTable() plugin.TableConfig {
 	cfg := liveTable(processColumns(), 10000, sortBy("cpuPct"), "No processes reported by this host.")
 	cfg.RowActionIDs = []string{actTerminate, actKill}
-	cfg.MenuActionIDs = []string{actTerminate, actKill, actSendSignal, actRenice}
+	cfg.MenuActionIDs = []string{actTerminate, actKill, actSendSignal, actRenice, actRaisePriority}
 	return cfg
 }
 

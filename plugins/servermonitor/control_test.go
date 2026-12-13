@@ -81,8 +81,11 @@ func startedAt(t *testing.T, pid int) string {
 }
 
 func exited(cmd *exec.Cmd) (syscall.Signal, bool) {
-	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
+	done := make(chan struct{})
+	go func() {
+		_ = cmd.Wait() // a signalled process always reports an error; its status is read below
+		close(done)
+	}()
 	select {
 	case <-done:
 		if ws, ok := cmd.ProcessState.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
@@ -209,7 +212,7 @@ func TestReniceChangesEveryThread(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	_, err := call(sess, ReniceProcess, map[string]string{"pid": strconv.Itoa(pid)},
+	_, err := call(sess, reniceIn(lowerNice), map[string]string{"pid": strconv.Itoa(pid)},
 		url.Values{"p.startedAt": {startedAt(t, pid)}}, `{"nice":12}`)
 	if err != nil {
 		t.Fatalf("renice: %v", err)
@@ -223,6 +226,34 @@ func TestReniceChangesEveryThread(t *testing.T) {
 		fields := strings.Fields(string(stat[bytes.LastIndexByte(stat, ')')+1:]))
 		if fields[16] != "12" {
 			t.Fatalf("thread %s nice = %s, want 12", e.Name(), fields[16])
+		}
+	}
+}
+
+func TestRaisingAPriorityIsPrivilegedAndTheWriteRouteCannotDoIt(t *testing.T) {
+	routes := map[string]plugin.Route{}
+	for _, r := range Routes() {
+		routes[r.ID] = r
+	}
+	if r := routes["server_monitor.process.renice"]; r.Risk != plugin.RiskWrite {
+		t.Fatalf("renice risk = %s, want write", r.Risk)
+	}
+	if r := routes["server_monitor.process.raise_priority"]; r.Risk != plugin.RiskPrivileged {
+		t.Fatalf("raise priority risk = %s, want privileged", r.Risk)
+	}
+	sess := agentSession(t, hostmonitor.Options{ProcessLimit: 5000})
+	started := url.Values{"p.startedAt": {"2026-01-01T00:00:00Z"}}
+	for name, tc := range map[string]struct {
+		handle plugin.Handler
+		body   string
+	}{
+		"negative through the write route": {reniceIn(lowerNice), `{"nice":-5}`},
+		"positive through the raise route": {reniceIn(raiseNice), `{"nice":5}`},
+		"zero through the raise route":     {reniceIn(raiseNice), `{"nice":0}`},
+	} {
+		_, err := call(sess, tc.handle, map[string]string{"pid": "4242"}, started, tc.body)
+		if !errors.Is(err, plugin.ErrInvalidInput) || !strings.Contains(err.Error(), "nice must be") {
+			t.Errorf("%s = %v, want refused", name, err)
 		}
 	}
 }

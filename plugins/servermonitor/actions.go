@@ -7,6 +7,7 @@ const (
 	actKill           = "server_monitor.process.kill"
 	actSendSignal     = "server_monitor.process.send_signal"
 	actRenice         = "server_monitor.process.renice"
+	actRaisePriority  = "server_monitor.process.raise_priority"
 	actServiceStart   = "server_monitor.service.start"
 	actServiceStop    = "server_monitor.service.stop"
 	actServiceRestart = "server_monitor.service.restart"
@@ -65,6 +66,11 @@ func processActions() []plugin.Action {
 		{
 			ID: actRenice, Label: "Change priority", Icon: plugin.Lucide("gauge"), RouteID: "server_monitor.process.renice",
 			Params: params, Target: target, EnabledWhen: when(controllable),
+		},
+		{
+			ID: actRaisePriority, Label: "Raise above normal", Icon: plugin.Lucide("trending-up"), RouteID: "server_monitor.process.raise_priority",
+			Params: params, Target: target, ConfirmPhrase: "${record.pid}", EnabledWhen: when(controllable),
+			Confirm: true, ConfirmText: "A negative nice value lets the process take CPU time from everything else on the host.",
 		},
 	}
 }
