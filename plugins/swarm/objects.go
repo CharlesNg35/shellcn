@@ -141,15 +141,15 @@ func payloadUsers(rc *plugin.RequestContext, cli *dockerclient.Client) (secrets,
 
 func payloadRow(kind, id, name string, labels map[string]string, meta swarm.Meta, users []string) dockerengine.Row {
 	return dockerengine.Row{
-		"id":        id,
-		"name":      name,
-		"usedBy":    strings.Join(users, ", "),
-		"services":  len(users),
-		"stack":     labels[stackNamespaceLabel],
-		"labels":    labels,
-		"createdAt": timeOrEmpty(meta.CreatedAt),
-		"updatedAt": timeOrEmpty(meta.UpdatedAt),
-		"ref":       plugin.ResourceIdentity{Kind: kind, Name: name, UID: id},
+		"id":          id,
+		"name":        name,
+		"usedBy":      strings.Join(users, ", "),
+		"services":    len(users),
+		"stack":       labels[stackNamespaceLabel],
+		"labels":      labels,
+		"createdAt":   timeOrEmpty(meta.CreatedAt),
+		"updatedAt":   timeOrEmpty(meta.UpdatedAt),
+		plugin.RowRef: plugin.ResourceIdentity{Kind: kind, Name: name, UID: id},
 	}
 }
 

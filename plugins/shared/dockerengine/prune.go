@@ -44,12 +44,12 @@ func (w sweep) rows() []Row {
 
 func (w sweep) add(kind, id, name, detail string, size int64, created string) {
 	w.eligible[id] = Row{
-		"id":        id,
-		"name":      name,
-		"detail":    detail,
-		"size":      size,
-		"createdAt": created,
-		"ref":       plugin.ResourceIdentity{Kind: kind, Name: name, UID: id},
+		"id":          id,
+		"name":        name,
+		"detail":      detail,
+		"size":        size,
+		"createdAt":   created,
+		plugin.RowRef: plugin.ResourceIdentity{Kind: kind, Name: name, UID: id},
 	}
 }
 
