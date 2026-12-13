@@ -10,6 +10,7 @@ import type {
 } from "@/types/projection";
 import StatusBadge from "../shared/StatusBadge.vue";
 import EmptyValue from "../shared/EmptyValue.vue";
+import BoolValue from "../shared/BoolValue.vue";
 import { isEmptyValue } from "../shared/severity";
 import {
   opsDetailLabel,
@@ -20,7 +21,8 @@ import {
   opsUsageValue,
 } from "@/primevue/preset";
 import {
-  formatValue,
+  boolValue,
+  formatFieldValue,
   humanize,
   isTimeField,
   isUnsetTime,
@@ -30,6 +32,7 @@ import {
   usageCaption,
   usageMainText,
   usagePercent,
+  usagePercentText,
   usageToneClass,
   valueFor,
 } from "./objectDetailFormat";
@@ -51,7 +54,8 @@ const emit = defineEmits<{
 
 const label = computed(() => props.field.label ?? humanize(props.field.key));
 const value = computed(() => valueFor(props.record, props.field));
-const text = computed(() => formatValue(value.value, props.field.type));
+const text = computed(() => formatFieldValue(value.value, props.field));
+const bool = computed(() => boolValue(value.value, props.field.type));
 const unset = computed(
   () =>
     isEmptyValue(value.value) ||
@@ -98,9 +102,9 @@ const wide = computed(() => isWideField(props.field, value.value));
       </div>
       <div v-if="usageCaption(record, field)" :class="opsUsageCaption">
         <span>{{ usageCaption(record, field) }}</span>
-        <span :class="opsUsageValue"
-          >{{ usagePercent(record, field)?.toFixed(1) ?? "—" }}%</span
-        >
+        <span :class="opsUsageValue">{{
+          usagePercentText(record, field)
+        }}</span>
       </div>
     </dd>
 
@@ -130,6 +134,7 @@ const wide = computed(() => isWideField(props.field, value.value));
         :text="text"
         :severities="field.severities"
       />
+      <BoolValue v-else-if="bool !== null" :value="bool" />
       <Button
         v-else-if="link"
         type="button"
@@ -144,6 +149,11 @@ const wide = computed(() => isWideField(props.field, value.value));
           :size="12"
         />
       </Button>
+      <span
+        v-else-if="unset && field.emptyText"
+        class="text-surface-500 dark:text-surface-400"
+        >{{ field.emptyText }}</span
+      >
       <EmptyValue v-else-if="unset" />
       <time
         v-else-if="time"
@@ -155,21 +165,24 @@ const wide = computed(() => isWideField(props.field, value.value));
       <span v-else>{{ text }}</span>
     </dd>
 
-    <Button
+    <dd
       v-if="field.copy && !field.redacted && !field.usage"
       class="col-start-2 row-start-1 @md:col-auto @md:row-auto"
-      type="button"
-      text
-      rounded
-      severity="secondary"
-      size="small"
-      :aria-label="`Copy ${label}`"
-      @click="emit('copy', field)"
     >
-      <AppIcon
-        :icon="{ type: 'lucide', value: copied ? 'check' : 'copy' }"
-        :size="13"
-      />
-    </Button>
+      <Button
+        type="button"
+        text
+        rounded
+        severity="secondary"
+        size="small"
+        :aria-label="`Copy ${label}`"
+        @click="emit('copy', field)"
+      >
+        <AppIcon
+          :icon="{ type: 'lucide', value: copied ? 'check' : 'copy' }"
+          :size="13"
+        />
+      </Button>
+    </dd>
   </div>
 </template>

@@ -289,6 +289,12 @@ type ObjectDetailField struct {
 	Type  ColumnType `json:"type,omitempty"`
 	Usage *UsageSpec `json:"usage,omitempty"`
 	Copy  bool       `json:"copy,omitempty"`
+	// Unit is appended to a number value ("ops/s"). Precision fixes the
+	// fraction digits of number and percent values; nil lets the renderer pick.
+	Unit      string `json:"unit,omitempty"`
+	Precision *int   `json:"precision,omitempty"`
+	// EmptyText replaces the dash shown when the value is missing ("None running").
+	EmptyText string `json:"emptyText,omitempty"`
 	// Redacted fields are masked by the core: the panel's source route must list
 	// the key in Route.Redact. Reveal optionally names a GET route returning
 	// {"value": ...} so the user can show the value through an audited call.
@@ -309,8 +315,17 @@ type UsageSpec struct {
 	CriticalAt float64    `json:"criticalAt,omitempty"`
 }
 
+// SectionLayout selects how an object-detail section presents its fields.
+type SectionLayout string
+
+const (
+	SectionList  SectionLayout = "list"  // label/value rows (default)
+	SectionStats SectionLayout = "stats" // KPI tiles; usage fields get a meter
+)
+
 type ObjectDetailSection struct {
 	Title  string              `json:"title,omitempty"`
+	Layout SectionLayout       `json:"layout,omitempty"`
 	Fields []ObjectDetailField `json:"fields,omitempty"`
 }
 

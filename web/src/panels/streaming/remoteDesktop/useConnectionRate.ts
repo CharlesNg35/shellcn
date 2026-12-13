@@ -54,9 +54,4 @@ export function useConnectionRate(
   return rate;
 }
 
-export function formatRate(bytesPerSecond: number): string {
-  if (bytesPerSecond < 1024) return `${Math.round(bytesPerSecond)} B/s`;
-  if (bytesPerSecond < 1024 * 1024)
-    return `${(bytesPerSecond / 1024).toFixed(1)} kB/s`;
-  return `${(bytesPerSecond / 1024 / 1024).toFixed(1)} MB/s`;
-}
+export { formatRate } from "@/lib/format";

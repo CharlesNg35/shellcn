@@ -71,7 +71,7 @@ describe("file type mapping", () => {
 
   it("formats sizes", () => {
     expect(formatBytes(512)).toBe("512 B");
-    expect(formatBytes(2048)).toBe("2.0 KB");
+    expect(formatBytes(2048)).toBe("2.0 KiB");
     expect(formatBytes(undefined)).toBe("—");
   });
 

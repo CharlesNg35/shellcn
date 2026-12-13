@@ -1,9 +1,67 @@
 import { describe, expect, it } from "vitest";
 import { ColumnType } from "@/types/projection";
-import { formatValue } from "./objectDetailFormat";
+import {
+  boolValue,
+  formatFieldValue,
+  formatValue,
+  usageCaption,
+  usageMainText,
+} from "./objectDetailFormat";
 
 describe("objectDetailFormat", () => {
   it("formats duration values from seconds", () => {
     expect(formatValue(3_093_695, ColumnType.Duration)).toBe("35d 19h");
+  });
+
+  it("rounds percents instead of printing raw floats", () => {
+    expect(formatValue(3.3112582781456954, ColumnType.Percent)).toBe("3.3%");
+    expect(formatValue("12", ColumnType.Percent)).toBe("12%");
+    expect(formatValue(3.3112, ColumnType.Percent, { precision: 2 })).toBe(
+      "3.31%",
+    );
+  });
+
+  it("groups counts and caps fraction digits on numbers", () => {
+    expect(formatValue(1234567, ColumnType.Number)).toBe("1,234,567");
+    expect(formatValue("1234567", ColumnType.Number)).toBe("1,234,567");
+    expect(formatValue(2.718281828, ColumnType.Number)).toBe("2.72");
+    expect(formatValue(5, ColumnType.Number, { precision: 2 })).toBe("5.00");
+  });
+
+  it("rounds untyped floats but leaves integers and strings alone", () => {
+    expect(formatValue(0.30000000000000004)).toBe("0.3");
+    expect(formatValue(5432)).toBe("5432");
+    expect(formatValue("v8.4.13")).toBe("v8.4.13");
+  });
+
+  it("appends a declared unit to number values", () => {
+    expect(
+      formatFieldValue(1520.5, {
+        key: "ops",
+        type: ColumnType.Number,
+        unit: "ops/s",
+      }),
+    ).toBe("1,520.5 ops/s");
+  });
+
+  it("reads booleans from bool fields and native booleans", () => {
+    expect(boolValue(true)).toBe(true);
+    expect(boolValue("false", ColumnType.Bool)).toBe(false);
+    expect(boolValue(1, ColumnType.Bool)).toBe(true);
+    expect(boolValue("false")).toBeNull();
+    expect(boolValue(1)).toBeNull();
+    expect(formatValue(true)).toBe("Yes");
+    expect(formatValue("false", ColumnType.Bool)).toBe("No");
+  });
+
+  it("states used-of-total once, in the caption under the meter", () => {
+    const field = {
+      key: "mem",
+      type: ColumnType.Bytes,
+      usage: { usedKey: "used", totalKey: "total" },
+    };
+    const record = { used: 512 * 1024 ** 2, total: 1024 ** 3 };
+    expect(usageMainText(record, field)).toBe("50.0%");
+    expect(usageCaption(record, field)).toBe("512.0 MiB of 1.0 GiB");
   });
 });

@@ -674,6 +674,7 @@ func objectDetailSection() PanelConfigProperty {
 		Type: "object",
 		Properties: props(
 			prop("title", stringProp()),
+			prop("layout", enum(string(SectionList), string(SectionStats))),
 			prop("fields", array(objectDetailField())),
 		),
 	}
@@ -688,6 +689,9 @@ func objectDetailField() PanelConfigProperty {
 			prop("type", stringProp()),
 			prop("usage", objectDetailUsage()),
 			prop("copy", boolProp()),
+			prop("unit", stringProp()),
+			prop("precision", number()),
+			prop("emptyText", stringProp()),
 			prop("redacted", boolProp()),
 			prop("reveal", stringProp()),
 			prop("severities", stringMap()),

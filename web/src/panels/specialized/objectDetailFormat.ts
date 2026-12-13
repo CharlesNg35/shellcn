@@ -1,4 +1,11 @@
 export { isUnsetTime, parseTime, relativeTime } from "../shared/timeFormat";
+export { formatBytes, formatDurationSeconds } from "@/lib/format";
+import {
+  formatBytes,
+  formatDurationSeconds,
+  formatNumber,
+  formatPercent,
+} from "@/lib/format";
 import {
   ColumnType,
   type ColumnType as ColumnTypeValue,
@@ -13,46 +20,71 @@ export function humanize(key: string): string {
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 }
 
-export function formatBytes(value: number): string {
-  const units = ["B", "KiB", "MiB", "GiB", "TiB"];
-  let n = value;
-  let i = 0;
-  while (n >= 1024 && i < units.length - 1) {
-    n /= 1024;
-    i += 1;
+export interface NumberFormat {
+  precision?: number;
+  unit?: string;
+}
+
+function withUnit(value: string, unit?: string): string {
+  return unit && value !== "—" ? `${value} ${unit}` : value;
+}
+
+// boolValue reads a boolean from a native boolean, or from a 0/1 or
+// "true"/"false" value when the field is declared bool; otherwise null.
+export function boolValue(
+  value: unknown,
+  type?: ColumnTypeValue,
+): boolean | null {
+  if (typeof value === "boolean") return value;
+  if (type !== ColumnType.Bool) return null;
+  if (typeof value === "number") return value !== 0;
+  if (typeof value === "string") {
+    const v = value.trim().toLowerCase();
+    if (v === "true" || v === "1" || v === "yes") return true;
+    if (v === "false" || v === "0" || v === "no") return false;
   }
-  return `${n.toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
+  return null;
 }
 
-export function formatDurationSeconds(value: number): string {
-  let remaining = Math.max(0, Math.floor(value));
-  const days = Math.floor(remaining / 86400);
-  remaining %= 86400;
-  const hours = Math.floor(remaining / 3600);
-  remaining %= 3600;
-  const minutes = Math.floor(remaining / 60);
-  const seconds = remaining % 60;
-
-  if (days > 0) return `${days}d ${hours}h`;
-  if (hours > 0) return `${hours}h ${minutes}m`;
-  if (minutes > 0) return `${minutes}m ${seconds}s`;
-  return `${seconds}s`;
-}
-
-export function formatValue(value: unknown, type?: ColumnTypeValue): string {
+export function formatValue(
+  value: unknown,
+  type?: ColumnTypeValue,
+  opts: NumberFormat = {},
+): string {
   if (value === undefined || value === null || value === "") return "—";
+  const bool = boolValue(value, type);
+  if (bool !== null) return bool ? "Yes" : "No";
   const numeric = numberValue(value);
   if (type === ColumnType.Bytes && numeric != null) return formatBytes(numeric);
-  if (type === ColumnType.Percent && numeric != null) return `${numeric}%`;
+  if (type === ColumnType.Percent && numeric != null)
+    return formatPercent(numeric, opts.precision);
   if (type === ColumnType.Duration && numeric != null)
     return formatDurationSeconds(numeric);
+  if (type === ColumnType.Number && numeric != null)
+    return withUnit(
+      formatNumber(numeric, { precision: opts.precision }),
+      opts.unit,
+    );
   if (type === ColumnType.DateTime && typeof value === "string") {
     return new Date(value).toLocaleString();
   }
   if (type === ColumnType.Json || typeof value === "object") {
     return JSON.stringify(value, null, 2);
   }
-  return String(value);
+  if (typeof value === "number" && !Number.isInteger(value)) {
+    return withUnit(formatNumber(value, { grouping: false }), opts.unit);
+  }
+  return withUnit(String(value), typeof value === "number" ? opts.unit : "");
+}
+
+export function formatFieldValue(
+  value: unknown,
+  field: ObjectDetailField,
+): string {
+  return formatValue(value, field.type, {
+    precision: field.precision,
+    unit: field.unit,
+  });
 }
 
 function numberValue(value: unknown): number | null {
@@ -71,10 +103,6 @@ function clampPercent(value: number | null): number | null {
 
 export function valueFor(record: Row, field: ObjectDetailField): unknown {
   return record[field.key];
-}
-
-function withUnit(value: string, unit?: string): string {
-  return unit && value !== "—" ? `${value} ${unit}` : value;
 }
 
 function usableTotal(record: Row, totalKey?: string): number | null {
@@ -100,9 +128,18 @@ export function usagePercent(
   return clampPercent((used / total) * 100);
 }
 
+// A meter reading keeps a fixed decimal so it doesn't jitter between updates.
+export function usagePercentText(
+  record: Row,
+  field: ObjectDetailField,
+): string {
+  const percent = usagePercent(record, field);
+  return percent == null ? "—" : formatPercent(percent, field.precision ?? 1);
+}
+
 export function usageMainText(record: Row, field: ObjectDetailField): string {
   const usage = field.usage;
-  if (!usage) return formatValue(valueFor(record, field), field.type);
+  if (!usage) return formatFieldValue(valueFor(record, field), field);
 
   const percent = usagePercent(record, field);
   const usedKey = usage.usedKey || field.key;
@@ -111,7 +148,7 @@ export function usageMainText(record: Row, field: ObjectDetailField): string {
   if (!totalKey) {
     return percent == null
       ? withUnit(used, usage.unit)
-      : `${percent.toFixed(1)}%`;
+      : usagePercentText(record, field);
   }
   if (usableTotal(record, totalKey) == null) {
     return withUnit(used, usage.unit);
@@ -124,10 +161,11 @@ export function usageMainText(record: Row, field: ObjectDetailField): string {
   const label = usage.totalLabel || "of";
   if (!usage.usedKey) {
     if (percent == null) return `${used} ${label} ${total}`;
-    return `${percent.toFixed(1)}% ${label} ${total}`;
+    return `${usagePercentText(record, field)} ${label} ${total}`;
   }
   if (percent == null) return `${used} ${label} ${total}`;
-  return `${percent.toFixed(1)}% (${used} ${label} ${total})`;
+  // The caption under the meter already reads "used of total".
+  return usagePercentText(record, field);
 }
 
 export function usageCaption(record: Row, field: ObjectDetailField): string {

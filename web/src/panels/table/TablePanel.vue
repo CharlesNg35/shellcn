@@ -90,6 +90,8 @@ import {
   stableStringify,
   writableColumns,
 } from "./cellEditing";
+import BoolValue from "../shared/BoolValue.vue";
+import { boolValue } from "../specialized/objectDetailFormat";
 import { isSqlNull } from "./cellDisplay";
 import {
   cellCopyText,
@@ -2185,6 +2187,12 @@ onUnmounted(() => {
                 :value="(data as Row)[col.key]"
                 :text="display(data as Row, col)"
                 :severities="col.severities"
+              />
+              <BoolValue
+                v-else-if="boolValue((data as Row)[col.key], col.type) !== null"
+                :value="boolValue((data as Row)[col.key], col.type)!"
+                :words="['true', 'false']"
+                compact
               />
               <AppIcon
                 v-else-if="col.type === 'icon' && iconCell(data as Row, col)"

@@ -54,7 +54,7 @@ it("says how much was kept when the size cap ended the recording", async () => {
   await nextTick();
   expect(notify.warn).toHaveBeenCalledWith(
     "Recording limit reached",
-    expect.stringContaining("Saved up to 3.0 GB"),
+    expect.stringContaining("Saved up to 3.0 GiB"),
   );
   expect(notify.success).not.toHaveBeenCalled();
 });

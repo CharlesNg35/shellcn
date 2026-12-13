@@ -1022,6 +1022,9 @@ describe("TablePanel staged edits", () => {
       .findAll("tbody tr")
       .map((r) => r.findAll("td[data-col]").at(-1)?.text());
     expect(cells).toEqual(["true", "false", "true"]);
+    expect(
+      w.findAll("tbody [data-bool]").map((b) => b.attributes("data-value")),
+    ).toEqual(["true", "false", "true"]);
     w.unmount();
   });
 

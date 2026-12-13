@@ -1,7 +1,11 @@
 import type { Column as ColumnSpec, Icon, Row } from "@/types/projection";
 import { ColumnType } from "@/types/projection";
-import { formatBytes } from "../../file/fileTypes";
-import { formatDurationSeconds } from "../../specialized/objectDetailFormat";
+import {
+  formatBytes,
+  formatDurationSeconds,
+  formatNumber,
+  formatPercent,
+} from "@/lib/format";
 import { formatDateTimeCell, nullCellText } from "../cellDisplay";
 import { fullCellText, isStructuredValue } from "../cellEditing";
 
@@ -49,9 +53,12 @@ export function inferColumnType(
   return undefined;
 }
 
-function formatNumber(v: number, col: ColumnSpec): string {
-  const n = col.precision != null ? v.toFixed(col.precision) : String(v);
-  return col.type === ColumnType.Percent ? `${n}%` : n;
+// Grid numbers stay ungrouped and, without a declared precision, exact: they
+// are data a user copies and edits, not a summary.
+function numberCell(v: number, col: ColumnSpec): string {
+  if (col.type === ColumnType.Percent) return formatPercent(v, col.precision);
+  if (col.precision == null) return String(v);
+  return formatNumber(v, { precision: col.precision, grouping: false });
 }
 
 export function formatRelativeTime(v: string, now: number): string {
@@ -121,7 +128,7 @@ export function cellText(row: Row, col: ColumnSpec, now: number): string {
       break;
     case ColumnType.Number:
     case ColumnType.Percent:
-      if (typeof v === "number") return formatNumber(v, col);
+      if (typeof v === "number") return numberCell(v, col);
       break;
     case ColumnType.RelativeTime:
       if (typeof v === "string") return formatRelativeTime(v, now);

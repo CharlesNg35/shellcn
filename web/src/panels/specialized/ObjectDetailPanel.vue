@@ -18,8 +18,10 @@ import SkeletonList from "@/components/SkeletonList.vue";
 import AppIcon from "@/components/AppIcon.vue";
 import CodeTextEditor from "../shared/CodeTextEditor.vue";
 import ObjectDetailFieldRow from "./ObjectDetailFieldRow.vue";
+import ObjectDetailStats from "./ObjectDetailStats.vue";
+import { SectionLayout } from "@/types/projection";
 import {
-  formatValue,
+  formatFieldValue,
   humanize,
   isTimeField,
   valueFor,
@@ -145,7 +147,7 @@ async function reveal(field: ObjectDetailField): Promise<void> {
     );
     revealed.value = {
       ...revealed.value,
-      [field.key]: formatValue(res?.value, field.type),
+      [field.key]: formatFieldValue(res?.value, field),
     };
   } catch (err) {
     toast.add({
@@ -160,7 +162,7 @@ async function reveal(field: ObjectDetailField): Promise<void> {
 }
 
 async function copy(field: ObjectDetailField): Promise<void> {
-  const value = formatValue(valueFor(record(), field), field.type);
+  const value = formatFieldValue(valueFor(record(), field), field);
   const label = field.label ?? humanize(field.key);
   if (value === "—") return;
   try {
@@ -259,7 +261,12 @@ onUnmounted(clearCopiedTimer);
             :key="section.title ?? index"
             :header="section.title"
           >
-            <dl class="grid grid-cols-1 @4xl:grid-cols-2 @4xl:gap-x-6">
+            <ObjectDetailStats
+              v-if="section.layout === SectionLayout.Stats"
+              :fields="section.fields ?? []"
+              :record="record()"
+            />
+            <dl v-else class="grid grid-cols-1 @4xl:grid-cols-2 @4xl:gap-x-6">
               <ObjectDetailFieldRow
                 v-for="field in section.fields ?? []"
                 :key="field.key"

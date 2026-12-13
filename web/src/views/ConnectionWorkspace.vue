@@ -350,7 +350,7 @@ async function onActionDone(
         v-if="connected && (scopeFilters.length || headerActions.length)"
         ref="headerBarEl"
         data-test="connection-header-bar"
-        class="flex shrink-0 items-center gap-3 rounded-lg border border-surface-200 bg-surface-50 px-2 py-1 shadow-sm dark:border-surface-700 dark:bg-surface-800/60"
+        class="flex shrink-0 items-center gap-3"
       >
         <ScopeBar
           v-if="scopeFilters.length"

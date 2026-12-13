@@ -86,7 +86,7 @@ describe("FileBrowserPanel data integrity", () => {
     expect(mockEditors.at(-1)!.readOnly).toBe(true);
     expect(w.findAll("button").some((b) => b.text() === "Save")).toBe(false);
     expect(w.text()).toContain("too large to edit inline");
-    expect(w.text()).toContain("50.0 MB");
+    expect(w.text()).toContain("50.0 MiB");
     const download = w.find('a[download="big.log"]');
     expect(download.exists()).toBe(true);
     expect(

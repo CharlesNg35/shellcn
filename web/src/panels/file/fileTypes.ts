@@ -281,18 +281,7 @@ export function sortEntries(
   });
 }
 
-export function formatBytes(bytes?: number): string {
-  if (bytes === undefined) return "—";
-  if (bytes < 1024) return `${bytes} B`;
-  const units = ["KB", "MB", "GB", "TB"];
-  let v = bytes / 1024;
-  let i = 0;
-  while (v >= 1024 && i < units.length - 1) {
-    v /= 1024;
-    i++;
-  }
-  return `${v.toFixed(1)} ${units[i]}`;
-}
+export { formatBytes } from "@/lib/format";
 
 // octalMode turns a permission string (ls style "drwxr-x---" or Go's FileMode
 // form) into a 4-digit octal mode, or null when it can't be read.

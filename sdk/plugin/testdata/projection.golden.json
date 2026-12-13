@@ -1113,11 +1113,17 @@
               "copy": {
                 "type": "boolean"
               },
+              "emptyText": {
+                "type": "string"
+              },
               "key": {
                 "type": "string"
               },
               "label": {
                 "type": "string"
+              },
+              "precision": {
+                "type": "number"
               },
               "redacted": {
                 "type": "boolean"
@@ -1134,6 +1140,9 @@
                 }
               },
               "type": {
+                "type": "string"
+              },
+              "unit": {
                 "type": "string"
               },
               "usage": {
@@ -1195,11 +1204,17 @@
                     "copy": {
                       "type": "boolean"
                     },
+                    "emptyText": {
+                      "type": "string"
+                    },
                     "key": {
                       "type": "string"
                     },
                     "label": {
                       "type": "string"
+                    },
+                    "precision": {
+                      "type": "number"
                     },
                     "redacted": {
                       "type": "boolean"
@@ -1216,6 +1231,9 @@
                       }
                     },
                     "type": {
+                      "type": "string"
+                    },
+                    "unit": {
                       "type": "string"
                     },
                     "usage": {
@@ -1255,6 +1273,13 @@
                     "key"
                   ]
                 }
+              },
+              "layout": {
+                "type": "string",
+                "enum": [
+                  "list",
+                  "stats"
+                ]
               },
               "title": {
                 "type": "string"

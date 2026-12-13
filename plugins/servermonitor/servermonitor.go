@@ -138,7 +138,7 @@ func systemOverviewConfig() plugin.ObjectDetailConfig {
 				{Key: "platformVersion", Label: "Version"},
 				{Key: "uptimeSeconds", Label: "Uptime", Type: plugin.ColumnDuration},
 			}},
-			{Title: "Usage", Fields: []plugin.ObjectDetailField{
+			{Title: "Usage", Layout: plugin.SectionStats, Fields: []plugin.ObjectDetailField{
 				{Key: "cpuPct", Label: "CPU", Type: plugin.ColumnPercent, Usage: &plugin.UsageSpec{PercentKey: "cpuPct", WarnAt: 75, CriticalAt: 90}},
 				{Key: "memPct", Label: "Memory", Type: plugin.ColumnPercent, Usage: &plugin.UsageSpec{PercentKey: "memPct", UsedKey: "memUsed", TotalKey: "memTotal", UsedType: plugin.ColumnBytes, TotalType: plugin.ColumnBytes, WarnAt: 80, CriticalAt: 95}},
 			}},
