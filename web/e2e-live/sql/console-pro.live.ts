@@ -113,11 +113,32 @@ test("completes columns with their types and shows a function's signature", asyn
 });
 
 test("signing out forgets the completion catalog, so the next user loads it fresh", async ({
-  page,
+  browser,
+  baseURL,
 }) => {
+  // Its own sign-in: signing out revokes the session, which the other tests share.
+  const context = await browser.newContext({
+    baseURL,
+    storageState: { cookies: [], origins: [] },
+  });
+  const page = await context.newPage();
+  const signIn = async () => {
+    await page.locator("#login-username").fill(live.admin.username);
+    await page
+      .locator("input[type=password]")
+      .first()
+      .fill(live.admin.password);
+    await page.keyboard.press("Enter");
+    const remindLater = page.getByRole("button", { name: "Remind me later" });
+    const filter = page.getByRole("searchbox", { name: "Filter connections" });
+    await remindLater.or(filter).first().waitFor();
+    if (await remindLater.isVisible()) await remindLater.click();
+  };
+  await page.goto("/");
+  await signIn();
   const loads: string[] = [];
   page.on("request", (request) => {
-    if (new URL(request.url()).pathname.endsWith("/completion"))
+    if (new URL(request.url()).pathname.endsWith(".completion"))
       loads.push(request.url());
   });
   const complete = async () => {
@@ -143,19 +164,12 @@ test("signing out forgets the completion catalog, so the next user loads it fres
   });
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page.locator("#login-username")).toBeVisible();
-  await page.locator("#login-username").fill(live.admin.username);
-  await page.locator("input[type=password]").first().fill(live.admin.password);
-  await page.keyboard.press("Enter");
-  const remindLater = page.getByRole("button", { name: "Remind me later" });
-  const filter = page.getByRole("searchbox", { name: "Filter connections" });
-  await remindLater.or(filter).first().waitFor();
-  if (await remindLater.isVisible()) await remindLater.click();
+  await signIn();
   await selectConnection(page, name, { goto: false });
-  const connect = main(page).getByRole("button", {
-    name: "Connect",
-    exact: true,
-  });
-  if (await connect.isVisible()) await connect.click();
+  // Signing out ends the user's connection sessions, so it connects again.
+  await main(page)
+    .getByRole("button", { name: "Connect", exact: true })
+    .click();
   await expandTree(page, ["Databases"]);
   await openSqlTab(page, "shop");
   expect(
@@ -170,6 +184,7 @@ test("signing out forgets the completion catalog, so the next user loads it fres
       message: "completion loads again after sign-out",
     })
     .toBeGreaterThan(first);
+  await context.close();
 });
 
 test("marks a server error at its position with the message on hover", async ({
