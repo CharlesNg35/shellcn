@@ -1056,4 +1056,35 @@ func testKeyLengths(t *testing.T, s *store.Store) {
 	if err := s.ConnectionPlacements.MoveFolder(ctx, "kl-user", "f1", long); !errors.Is(err, models.ErrInvalidInput) {
 		t.Fatalf("map update to a 192-character folder: want invalid input, got %v", err)
 	}
+	testLegacyLongKeyStaysUpdatable(t, s)
+}
+
+func testLegacyLongKeyStaysUpdatable(t *testing.T, s *store.Store) {
+	ctx := context.Background()
+	raw := store.RawDB(s)
+	if raw.Name() == "mysql" {
+		return
+	}
+	if err := s.Users.Create(ctx, &models.User{ID: "kl-legacy", Username: "kl-legacy"}, "h"); err != nil {
+		t.Fatal(err)
+	}
+	legacy := strings.Repeat("l", 200)
+	if err := raw.Exec("UPDATE users SET username = ? WHERE id = ?", legacy, "kl-legacy").Error; err != nil {
+		t.Fatal(err)
+	}
+	u, err := s.Users.GetByID(ctx, "kl-legacy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.Disabled = true
+	if err := s.Users.Update(ctx, &u); err != nil {
+		t.Fatalf("disabling a user stored before the limit must work: %v", err)
+	}
+	if got, _ := s.Users.GetByID(ctx, "kl-legacy"); !got.Disabled || got.Username != legacy {
+		t.Fatalf("legacy user after update = %+v", got)
+	}
+	u.Username = strings.Repeat("m", 200)
+	if err := s.Users.Update(ctx, &u); !errors.Is(err, models.ErrInvalidInput) {
+		t.Fatalf("renaming to a new over-long name: want invalid input, got %v", err)
+	}
 }

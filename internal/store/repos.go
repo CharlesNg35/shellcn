@@ -6,7 +6,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -585,7 +584,7 @@ func applyPluginStorageFilter(q *gorm.DB, f PluginStorageFilter) *gorm.DB {
 		q = q.Where("item_key IN ?", f.Keys)
 	}
 	if f.KeyPrefix != "" {
-		q = q.Where("substr(item_key, 1, ?) = ?", utf8.RuneCountInString(f.KeyPrefix), f.KeyPrefix)
+		q = wherePrefix(q, "item_key", f.KeyPrefix)
 	}
 	if f.ContentType != "" {
 		q = q.Where("content_type = ?", f.ContentType)
