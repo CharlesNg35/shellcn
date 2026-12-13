@@ -420,4 +420,23 @@ describe("primeVuePassthrough", () => {
       "false",
     );
   });
+
+  it("makes the password reveal toggle a keyboard button that keeps focus", async () => {
+    const wrapper = mount(Password, {
+      props: { feedback: false, toggleMask: true, inputId: "pw3" },
+      attachTo: document.body,
+    });
+    const show = wrapper.get('[data-pc-section="unmaskicon"]');
+    expect(show.attributes("role")).toBe("button");
+    expect(show.attributes("tabindex")).toBe("0");
+    expect(show.attributes("aria-label")).toBe("Show password");
+
+    await show.trigger("keydown", { key: "Enter" });
+    await new Promise((r) => requestAnimationFrame(() => r(null)));
+    expect(wrapper.find("input#pw3").attributes("type")).toBe("text");
+    const hide = wrapper.get('[data-pc-section="maskicon"]');
+    expect(hide.attributes("aria-label")).toBe("Hide password");
+    expect(document.activeElement).toBe(hide.element);
+    wrapper.unmount();
+  });
 });

@@ -108,6 +108,31 @@ const segmentOption =
 // A local pcToggleButton pass-through replaces the preset's option classes, so
 // SelectButtons with text options build theirs from this to keep hover and
 // checked styles.
+const PASSWORD_TOGGLE =
+  '[data-pc-section="maskicon"],[data-pc-section="unmaskicon"]';
+
+// PrimeVue renders the reveal toggle as a bare clickable icon; make it a
+// keyboard-operable button and keep focus on it when the icon swaps.
+function passwordToggle(label: string) {
+  return {
+    class:
+      "absolute right-3 top-1/2 -translate-y-1/2 cursor-pointer rounded-sm text-surface-400 transition-colors outline-none hover:text-surface-600 focus-visible:ring-2 focus-visible:ring-primary-500/40 dark:hover:text-surface-300",
+    role: "button",
+    tabindex: 0,
+    "aria-label": label,
+    onKeydown(e: KeyboardEvent) {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      e.preventDefault();
+      const icon = e.currentTarget as Element;
+      const root = icon.parentElement;
+      icon.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      requestAnimationFrame(() =>
+        root?.querySelector<HTMLElement | SVGElement>(PASSWORD_TOGGLE)?.focus(),
+      );
+    },
+  };
+}
+
 export function segmentTextOption(extra = ""): string {
   return cn(segmentOption, "w-auto px-2 text-xs font-medium", extra);
 }
@@ -456,10 +481,8 @@ export const primeVuePassthrough = {
           : { "aria-expanded": undefined, "aria-haspopup": undefined }),
       }),
     },
-    maskIcon:
-      "absolute right-3 top-1/2 -translate-y-1/2 cursor-pointer text-surface-400 transition-colors hover:text-surface-600 dark:hover:text-surface-300",
-    unmaskIcon:
-      "absolute right-3 top-1/2 -translate-y-1/2 cursor-pointer text-surface-400 transition-colors hover:text-surface-600 dark:hover:text-surface-300",
+    maskIcon: passwordToggle("Hide password"),
+    unmaskIcon: passwordToggle("Show password"),
   },
 
   select: {
