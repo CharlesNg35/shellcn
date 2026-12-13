@@ -119,9 +119,30 @@ func TestPodUsageDegradesWithoutMetricsServer(t *testing.T) {
 	}
 
 	s.metricsSrc = metricsNone
-	s.usage = usageCache{}
+	s.usage.mu.Lock()
+	s.usage.entries = nil
+	s.usage.mu.Unlock()
 	_, _ = callRoute(t, s, ListResource, map[string]string{"kind": "pod", "namespace": "live"}, nil)
 	if got := countActions(mc.Actions(), "list", "pods"); got != 2 {
 		t.Fatal("metrics source none must not call metrics-server")
+	}
+}
+
+func TestPodUsageSurvivesACancelledCaller(t *testing.T) {
+	s, _, _ := fakeSession(t)
+	mc := metricsfake.NewSimpleClientset()
+	gvr := metricsv1beta1.SchemeGroupVersion.WithResource("pods")
+	if err := mc.Tracker().Create(gvr, podMetrics("live", "paa", "250m", "64Mi"), "live"); err != nil {
+		t.Fatal(err)
+	}
+	s.metrics = mc
+	s.metricsSrc = metricsServer
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	s.podUsage(ctx, "live")
+	usage, ok := s.podUsage(context.Background(), "live")
+	if !ok || usage[usageKey("live", "paa")].cpuMilli == 0 {
+		t.Fatalf("usage after a cancelled caller = %v, %v; leaving mid-load must not mark metrics unavailable", usage, ok)
 	}
 }
