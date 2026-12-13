@@ -13,6 +13,7 @@ export const KeyCommand = {
   PrevTab: "prevTab",
   NthTab: "nthTab",
   ToggleSidebar: "toggleSidebar",
+  Location: "location",
 } as const;
 export type KeyCommand = (typeof KeyCommand)[keyof typeof KeyCommand];
 
@@ -40,6 +41,7 @@ export function shortcutKeys(mac = isMac) {
     palette: `${mod} K`,
     paletteAnywhere: `${mod} Shift P`,
     sidebar: `${mod} B`,
+    location: `${mod} L`,
     closeTab: `${tab} W`,
     nextTab: mac ? [`${tab} ]`] : [`${tab} ]`, "Ctrl Tab"],
     prevTab: mac ? [`${tab} [`] : [`${tab} [`, "Ctrl Shift Tab"],
@@ -67,6 +69,11 @@ export function shortcutHelp(mac = isMac): ShortcutHelp[] {
     { keys: k.nextTab, label: "Next tab", section: "Tabs" },
     { keys: k.prevTab, label: "Previous tab", section: "Tabs" },
     { keys: [k.nthTab], label: "Go to tab 1–8", section: "Tabs" },
+    {
+      keys: [k.location],
+      label: "Edit the path of the panel the focused tab shows",
+      section: "Tabs",
+    },
     { keys: [k.lastTab], label: "Go to the last tab", section: "Tabs" },
     {
       keys: ["↑", "↓", "Enter"],
@@ -127,6 +134,7 @@ export function matchKey(e: KeyboardEvent, mac = isMac): KeyMatch | null {
   if (mod && !e.altKey && !e.shiftKey) {
     if (key === "k") return { command: KeyCommand.Palette };
     if (key === "b") return { command: KeyCommand.ToggleSidebar };
+    if (key === "l") return { command: KeyCommand.Location };
   }
   if (!mac && e.ctrlKey && !e.altKey && !e.metaKey && e.key === "Tab") {
     return { command: e.shiftKey ? KeyCommand.PrevTab : KeyCommand.NextTab };

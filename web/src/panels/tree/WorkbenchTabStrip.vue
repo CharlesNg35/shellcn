@@ -16,6 +16,8 @@ const props = defineProps<{
   views: OpenView[];
   activeId?: string;
   isLive?: (view: OpenView) => boolean;
+  // Id of the region that shows the active view.
+  controls?: string;
 }>();
 
 const emit = defineEmits<{
@@ -167,6 +169,7 @@ function subtitle(v: OpenView): string | undefined {
             type="button"
             :title="title(v)"
             :aria-current="v.id === activeId ? 'page' : undefined"
+            :aria-controls="v.id === activeId ? controls : undefined"
             data-test="view-tab"
             :data-active-tab="v.id === activeId ? 'true' : undefined"
             :data-preview-tab="v.preview ? 'true' : undefined"

@@ -5,6 +5,7 @@ import {
   computed,
   onBeforeUnmount,
   ref,
+  useId,
   watch as vueWatch,
   watchEffect,
 } from "vue";
@@ -57,6 +58,7 @@ const props = defineProps<{
   actions: Action[];
   defaultNode?: string;
 }>();
+const viewRegionId = `${useId()}-view`;
 
 const ws = useWorkspaceStore();
 const conns = useConnectionsStore();
@@ -659,6 +661,7 @@ onBeforeUnmount(() => {
         :views="view.views"
         :active-id="view.activeViewId"
         :is-live="liveView"
+        :controls="viewRegionId"
         @activate="ws.activateView(connectionId, $event)"
         @pin="ws.pinView(connectionId, $event)"
         @toggle-pinned="ws.togglePinned(connectionId, $event)"
@@ -667,7 +670,7 @@ onBeforeUnmount(() => {
         @reorder="ws.setViews(connectionId, $event)"
       />
 
-      <div class="min-h-0 flex-1 overflow-hidden">
+      <div :id="viewRegionId" class="min-h-0 flex-1 overflow-hidden">
         <LiveKeepAlive
           :active-key="activeViewKey"
           :keys="openViewKeys"
