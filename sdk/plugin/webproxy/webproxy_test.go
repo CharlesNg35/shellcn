@@ -882,6 +882,59 @@ func TestServeBelievesForwardedHeadersOnlyFromTrustedPeers(t *testing.T) {
 	}
 }
 
+func TestServeAppendsThePeerToXForwardedFor(t *testing.T) {
+	for _, tc := range []struct{ peer, prior, want string }{
+		{"192.0.2.10:51234", "", "192.0.2.10"},
+		{"192.0.2.10:51234", "198.51.100.7", "198.51.100.7, 192.0.2.10"},
+		{"192.0.2.10:51234", "198.51.100.7, 10.0.0.9", "198.51.100.7, 10.0.0.9, 192.0.2.10"},
+		{"broker", "198.51.100.7", "198.51.100.7"},
+		{"broker", "", ""},
+	} {
+		seen := make(chan http.Header, 1)
+		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			seen <- r.Header.Clone()
+			w.WriteHeader(http.StatusNoContent)
+		}))
+		base, _ := url.Parse(upstream.URL)
+		req := httptest.NewRequest(http.MethodGet, "http://gateway.local/proxy/x/app", nil)
+		req.RemoteAddr = tc.peer
+		if tc.prior != "" {
+			req.Header.Set("X-Forwarded-For", tc.prior)
+		}
+		webproxy.Serve(httptest.NewRecorder(), req, webproxy.Options{
+			Base: base, Transport: http.DefaultTransport, UpstreamPath: "/app", PublicPrefix: "/proxy/x",
+		})
+		h := <-seen
+		upstream.Close()
+		if got := h.Get("X-Forwarded-For"); got != tc.want {
+			t.Errorf("peer %s prior %q: X-Forwarded-For = %q, want %q", tc.peer, tc.prior, got, tc.want)
+		}
+	}
+}
+
+func TestServeForwardsOwnHeadersDespiteConnectionTokens(t *testing.T) {
+	seen := make(chan http.Header, 1)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen <- r.Header.Clone()
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer upstream.Close()
+	base, _ := url.Parse(upstream.URL)
+	req := httptest.NewRequest(http.MethodGet, "http://gateway.local/proxy/x/app", nil)
+	req.RemoteAddr = "192.0.2.10:51234"
+	req.Header.Set("Connection", "X-Forwarded-Prefix, Accept-Encoding")
+	webproxy.Serve(httptest.NewRecorder(), req, webproxy.Options{
+		Base: base, Transport: http.DefaultTransport, UpstreamPath: "/app", PublicPrefix: "/proxy/x",
+	})
+	h := <-seen
+	if got := h.Get("X-Forwarded-Prefix"); got != "/proxy/x" {
+		t.Errorf("X-Forwarded-Prefix = %q, want /proxy/x", got)
+	}
+	if got := h.Get("Accept-Encoding"); got != "identity" {
+		t.Errorf("Accept-Encoding = %q, want identity", got)
+	}
+}
+
 func TestServeRefusesAmbiguousRedirects(t *testing.T) {
 	for _, loc := range []string{"http:/api/auth/me", "javascript:alert(1)", "/x/%2e%2e/%2e%2e/api"} {
 		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
