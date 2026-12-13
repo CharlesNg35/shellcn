@@ -3,11 +3,13 @@ package server_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net"
 	"net/http"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -200,6 +202,36 @@ func TestExternalPluginBoundary(t *testing.T) {
 		}
 	})
 
+	t.Run("privileged saves and threshold directions reach the renderer", func(t *testing.T) {
+		resp := h.do(t, http.MethodGet, "/api/plugins/boundary", "op", nil)
+		var proj struct {
+			PrivilegedRoutes []string `json:"privilegedRoutes"`
+			Tabs             []struct {
+				Key    string `json:"key"`
+				Config struct {
+					Gauges []plugin.MetricGauge `json:"gauges"`
+				} `json:"config"`
+			} `json:"tabs"`
+		}
+		if err := json.Unmarshal(resp.Body, &proj); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Contains(proj.PrivilegedRoutes, "boundary.config.apply") || slices.Contains(proj.PrivilegedRoutes, "boundary.shell") {
+			t.Errorf("privilegedRoutes = %v; want the privileged write, not the shell stream", proj.PrivilegedRoutes)
+		}
+		var lowerIsWorse int
+		for _, tab := range proj.Tabs {
+			for _, g := range tab.Config.Gauges {
+				if g.LowerIsWorse {
+					lowerIsWorse++
+				}
+			}
+		}
+		if lowerIsWorse != 2 {
+			t.Errorf("%d gauges kept lowerIsWorse across the plugin boundary, want 2", lowerIsWorse)
+		}
+	})
+
 	t.Run("logs streams are guarded and line-framed", func(t *testing.T) {
 		c := dialRoute(t, h, "c-bnd", "boundary.logs")
 		got := readUntil(t, c, "No more lines")
@@ -216,6 +248,65 @@ func TestExternalPluginBoundary(t *testing.T) {
 			if lines[i] != want[i] {
 				t.Errorf("line %d = %q, want %q", i, lines[i], want[i])
 			}
+		}
+	})
+
+	t.Run("a stream that fails after opening tells the client why", func(t *testing.T) {
+		c := dialRoute(t, h, "c-bnd", "boundary.quota")
+		readUntil(t, c, "reading")
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		for {
+			_, _, err := c.Read(ctx)
+			if err == nil {
+				continue
+			}
+			var ce websocket.CloseError
+			if !errors.As(err, &ce) {
+				t.Fatalf("read: %v, want a close frame", err)
+			}
+			if ce.Code != 4403 || !strings.Contains(ce.Reason, "log quota") {
+				t.Fatalf("close = %d %q, want 4403 with the plugin's reason", ce.Code, ce.Reason)
+			}
+			return
+		}
+	})
+
+	t.Run("an internal stream failure closes with a reference, not its text", func(t *testing.T) {
+		c := dialRoute(t, h, "c-bnd", "boundary.crash")
+		readUntil(t, c, "reading")
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		for {
+			_, _, err := c.Read(ctx)
+			if err == nil {
+				continue
+			}
+			var ce websocket.CloseError
+			if !errors.As(err, &ce) {
+				t.Fatalf("read: %v, want a close frame", err)
+			}
+			if ce.Code != websocket.StatusInternalError || !strings.HasPrefix(ce.Reason, "Internal Server Error (ref ") {
+				t.Fatalf("close = %d %q, want 1011 with the status text and a ref", ce.Code, ce.Reason)
+			}
+			for _, leak := range []string{"10.0.4.7", "admin", "password", "pq:"} {
+				if strings.Contains(ce.Reason, leak) {
+					t.Fatalf("close reason %q leaks %q", ce.Reason, leak)
+				}
+			}
+			ref := strings.TrimSuffix(strings.TrimPrefix(ce.Reason, "Internal Server Error (ref "), ")")
+			own := auditRowWithRef(t, h, "/api/audit/me", "op", "boundary.crash", ref)
+			if own.Error != "" || strings.Contains(string(own.raw), "10.0.4.7") {
+				t.Fatalf("the user's own activity shows the internal error: %s", own.raw)
+			}
+			if admin := auditRowWithRef(t, h, "/api/admin/users/op/audit", "admin", "boundary.crash", ref); !strings.Contains(admin.Error, "10.0.4.7") {
+				t.Fatalf("the admin audit view lost the error: %s", admin.raw)
+			}
+			prompt := strings.Join(h.srv.RecentAuditLines(context.Background(), "op", "c-bnd"), "\n")
+			if strings.Contains(prompt, "10.0.4.7") || !strings.Contains(prompt, "error boundary.crash (ref "+ref+")") {
+				t.Fatalf("the AI prompt's recent operations show the internal error, or lost its ref:\n%s", prompt)
+			}
+			return
 		}
 	})
 

@@ -250,14 +250,18 @@ func PanelConfigSchemas() PanelConfigSchemaMap {
 				prop("originalKey", stringProp()),
 			),
 		},
-		PanelTerminal: {Type: "object", Properties: props(prop("zoom", boolProp()), prop("search", boolProp()), prop("controls", array(streamControl())))},
-		PanelTerminalGrid: {
+		PanelTerminal: {
 			Type: "object",
 			Properties: props(
-				prop("maxPanes", number()),
-				prop("defaultPanes", number()),
 				prop("zoom", boolProp()),
 				prop("search", boolProp()),
+				prop("controls", array(streamControl())),
+				prop("maxPanes", number()),
+				prop("snippets", PanelConfigProperty{
+					Type:       "object",
+					Properties: props(prop("listRouteId", stringProp()), prop("runRouteId", stringProp())),
+					Required:   []string{"listRouteId"},
+				}),
 			),
 		},
 		PanelCodeEditor: {
@@ -453,6 +457,7 @@ func fileBrowserRoutes() PanelConfigProperty {
 			prop("move", stringProp()),
 			prop("copy", stringProp()),
 			prop("chmod", stringProp()),
+			prop("chown", stringProp()),
 			prop("archive", stringProp()),
 			prop("search", stringProp()),
 		),
@@ -671,6 +676,7 @@ func metricItem(withMax, withThresholds bool) PanelConfigProperty {
 	if withThresholds {
 		properties["warnAt"] = number()
 		properties["criticalAt"] = number()
+		properties["lowerIsWorse"] = boolProp()
 	}
 	return PanelConfigProperty{Type: "object", Properties: properties, Required: []string{"key"}}
 }
@@ -719,6 +725,7 @@ func objectDetailUsage() PanelConfigProperty {
 			prop("totalLabel", stringProp()),
 			prop("warnAt", number()),
 			prop("criticalAt", number()),
+			prop("lowerIsWorse", boolProp()),
 		),
 	}
 }

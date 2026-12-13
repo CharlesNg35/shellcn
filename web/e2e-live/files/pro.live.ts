@@ -4,14 +4,16 @@ import { killTarget, startTarget, waitHealthy } from "../faults";
 import { uniqueName } from "../fixtures";
 import { slow3g, throttle } from "../network";
 import { expect, main, test } from "../smoke";
-import { openFolder, uploadText } from "./browser";
+import { keepPreviewOpen, openFolder, uploadText } from "./browser";
+
+test.beforeEach(({ page }) => keepPreviewOpen(page));
 
 function sh(script: string): void {
   docker("exec", targetContainer("sftp"), "sh", "-c", script);
 }
 
 function row(page: Page, label: string) {
-  return main(page).getByRole("button", { name: label, exact: true });
+  return main(page).getByRole("row", { name: label, exact: true });
 }
 
 async function seed(page: Page, work: string): Promise<void> {
@@ -31,15 +33,15 @@ test("files: the keyboard alone browses, selects and goes back up", async ({
   await connectLive("sftp");
   await seed(page, work);
 
-  await row(page, "Open alpha").focus();
+  await row(page, "alpha").focus();
   await page.keyboard.press("ArrowDown");
-  await expect(row(page, "Open beta")).toBeFocused();
+  await expect(row(page, "beta")).toBeFocused();
   await page.keyboard.press("Home");
-  await expect(row(page, "Open alpha")).toBeFocused();
+  await expect(row(page, "alpha")).toBeFocused();
   await page.keyboard.press("End");
-  await expect(row(page, "Select d.txt")).toBeFocused();
+  await expect(row(page, "d.txt")).toBeFocused();
   await page.keyboard.type("c");
-  await expect(row(page, "Select c.txt")).toBeFocused();
+  await expect(row(page, "c.txt")).toBeFocused();
 
   await page.keyboard.press(" ");
   await page.keyboard.press("Shift+ArrowUp");
@@ -52,12 +54,12 @@ test("files: the keyboard alone browses, selects and goes back up", async ({
     main(page).getByRole("region", { name: "Selection actions" }),
   ).toContainText("7");
 
-  await row(page, "Open alpha").focus();
+  await row(page, "alpha").focus();
   await page.keyboard.press("Enter");
-  await expect(row(page, "Select inner.txt")).toBeVisible();
-  await expect(row(page, "Select inner.txt")).toBeFocused();
+  await expect(row(page, "inner.txt")).toBeVisible();
+  await expect(row(page, "inner.txt")).toBeFocused();
   await page.keyboard.press("Backspace");
-  await expect(row(page, "Open alpha")).toBeFocused();
+  await expect(row(page, "alpha")).toBeFocused();
 });
 
 test("files: narrow panels fold sorting into a menu and the split remembers its width", async ({
@@ -67,10 +69,16 @@ test("files: narrow panels fold sorting into a menu and the split remembers its 
   const work = uniqueName("layout");
   await connectLive("sftp");
   await seed(page, work);
-  await row(page, "Select a.txt").click();
+  await row(page, "a.txt").click();
 
-  const gutter = main(page).locator('[data-pc-section="gutter"]');
-  const list = main(page).locator('[data-pc-name="splitterpanel"]').first();
+  // The list/preview splitter, inside the (single) pane's splitter.
+  const gutter = main(page)
+    .locator('[data-pc-section="gutter"]:visible')
+    .last();
+  const list = main(page)
+    .locator('[data-pc-name="splitterpanel"]')
+    .filter({ has: page.getByRole("grid", { name: "Files" }) })
+    .last();
   const before = (await list.boundingBox())!.width;
   const box = (await gutter.boundingBox())!;
   await page.mouse.move(box.x + 2, box.y + box.height / 2);
@@ -85,7 +93,7 @@ test("files: narrow panels fold sorting into a menu and the split remembers its 
     .click();
   await openFolder(page, "data");
   await openFolder(page, work);
-  await row(page, "Select a.txt").click();
+  await row(page, "a.txt").click();
   expect(Math.abs((await list.boundingBox())!.width - after)).toBeLessThan(20);
 
   await page.setViewportSize({ width: 760, height: 900 });
@@ -96,12 +104,12 @@ test("files: narrow panels fold sorting into a menu and the split remembers its 
   await page.getByRole("menuitem", { name: "Size" }).click();
   await main(page).getByRole("button", { name: "More file actions" }).click();
   await page.getByRole("menuitem", { name: "Descending" }).click();
-  await expect(main(page).locator("button[data-row]").first()).toContainText(
-    "empty",
-  );
-  await expect(main(page).locator("button[data-row]").nth(3)).toContainText(
-    "d.txt",
-  );
+  await expect(
+    main(page).locator('[role="row"][data-row]').first(),
+  ).toContainText("empty");
+  await expect(
+    main(page).locator('[role="row"][data-row]').nth(3),
+  ).toContainText("d.txt");
 
   await openFolder(page, "empty");
   await expect(main(page).getByText("Drop files here")).toBeVisible();
@@ -117,18 +125,18 @@ test("files: a double-clicked folder opens once and repeated uploads never dupli
   await connectLive("sftp");
   await seed(page, work);
 
-  await row(page, "Open alpha").dblclick();
-  await expect(row(page, "Select inner.txt")).toBeVisible();
+  await row(page, "alpha").dblclick();
+  await expect(row(page, "inner.txt")).toBeVisible();
   const crumbs = main(page).getByRole("navigation", { name: "Breadcrumb" });
   await expect(crumbs).toContainText(work);
   await expect(crumbs.getByText("alpha", { exact: true })).toHaveCount(1);
 
   await uploadText(page, "once.txt", "1");
-  await expect(row(page, "Select once.txt")).toBeVisible();
+  await expect(row(page, "once.txt")).toBeVisible();
   await uploadText(page, "once.txt", "1");
   const replace = page.getByRole("dialog", { name: "Replace existing files?" });
   await replace.getByRole("button", { name: "Cancel" }).click();
-  await expect(row(page, "Select once.txt")).toHaveCount(1);
+  await expect(row(page, "once.txt")).toHaveCount(1);
 });
 
 test("files: a slow link still loads and a target that goes down fails with a retry", async ({
@@ -144,12 +152,12 @@ test("files: a slow link still loads and a target that goes down fails with a re
 
   const restore = await throttle(page, slow3g);
   await main(page).getByRole("button", { name: "Refresh folder" }).click();
-  await expect(row(page, "Open alpha")).toBeVisible({ timeout: 30_000 });
+  await expect(row(page, "alpha")).toBeVisible({ timeout: 30_000 });
   await restore();
 
   killTarget("sftp");
   try {
-    await row(page, "Open beta").click();
+    await row(page, "beta").click();
     await expect(
       main(page).getByRole("button", { name: /retry/i }).first(),
     ).toBeVisible({ timeout: 90_000 });
@@ -160,8 +168,8 @@ test("files: a slow link still loads and a target that goes down fails with a re
   await expect(async () => {
     const retry = main(page).getByRole("button", { name: /retry/i }).first();
     if (await retry.isVisible()) await retry.click();
-    await expect(row(page, "Open beta")).toBeVisible({ timeout: 5_000 });
+    await expect(row(page, "beta")).toBeVisible({ timeout: 5_000 });
   }).toPass({ timeout: 90_000 });
-  await row(page, "Open beta").click();
+  await row(page, "beta").click();
   await expect(main(page).getByText("This folder is empty.")).toBeVisible();
 });

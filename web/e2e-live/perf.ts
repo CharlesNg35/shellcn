@@ -79,3 +79,33 @@ export async function startPerf(
     };
   };
 }
+
+// Samples the page's CPU while an interaction runs; stop() returns the hottest
+// functions by self time, to find what a slow interaction spends itself on.
+// Function names are only readable on an unminified build.
+export async function startProfile(
+  page: Page,
+  top = 25,
+): Promise<() => Promise<string[]>> {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Profiler.enable");
+  await cdp.send("Profiler.setSamplingInterval", { interval: 200 });
+  await cdp.send("Profiler.start");
+  return async () => {
+    const { profile } = await cdp.send("Profiler.stop");
+    await cdp.detach();
+    const self = new Map<string, number>();
+    const dt = profile.timeDeltas ?? [];
+    const byId = new Map(profile.nodes.map((n) => [n.id, n]));
+    (profile.samples ?? []).forEach((id, i) => {
+      const f = byId.get(id)?.callFrame;
+      if (!f) return;
+      const key = `${f.functionName || "(anon)"} ${f.url.split("/").pop()}:${f.lineNumber}`;
+      self.set(key, (self.get(key) ?? 0) + (dt[i] ?? 0) / 1000);
+    });
+    return [...self.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, top)
+      .map(([k, ms]) => `${Math.round(ms)}ms ${k}`);
+  };
+}

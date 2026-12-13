@@ -38,9 +38,6 @@ func TestManifestDeclaresDockerWorkspace(t *testing.T) {
 	}
 	for _, res := range m.Resources {
 		for _, tab := range res.Detail.Tabs {
-			if tab.Type == plugin.PanelTerminalGrid {
-				t.Fatalf("docker should keep exec sessions as single terminal panels: resource=%s tab=%s", res.Kind, tab.Key)
-			}
 			if tab.Key == "inspect" {
 				if tab.Type != plugin.PanelObjectDetail {
 					t.Fatalf("docker inspect should render object details: resource=%s panel=%s", res.Kind, tab.Type)

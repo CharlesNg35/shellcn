@@ -61,6 +61,8 @@ export interface LayoutFolderItem {
 
 export const connectionsApi = {
   list: () => api.get<ConnectionSummary[]>("/connections"),
+  listIfChanged: (etag: string) =>
+    api.getIfChanged<ConnectionSummary[]>("/connections", etag),
   get: (id: string) => api.get<ConnectionDetail>(`/connections/${id}`),
   create: (body: ConnectionCreate) =>
     api.post<ConnectionSummary>("/connections", body),
@@ -92,6 +94,8 @@ export interface FolderUpdate {
 
 export const connectionFoldersApi = {
   list: () => api.get<ConnectionFolder[]>("/connection-folders"),
+  listIfChanged: (etag: string) =>
+    api.getIfChanged<ConnectionFolder[]>("/connection-folders", etag),
   create: (body: FolderCreate) =>
     api.post<ConnectionFolder>("/connection-folders", body),
   update: (id: string, body: FolderUpdate) =>

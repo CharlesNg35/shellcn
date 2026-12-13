@@ -303,6 +303,17 @@ Design points the code must honor:
   adds `ConfirmTextOne` for a single target. Results report "n of m succeeded"; the
   details dialog, headed by the noun, marks each target with an icon, its error kind (from the HTTP
   status) and the server's sentence.
+- **An action may raise its route's risk.** `Action.Risk` above the route's
+  risk (a destructive "Drop replica" over a write `exec` route) is the risk
+  the projection carries, so the renderer confirms, colours and asks for the
+  typed phrase by it. The validator rejects one below the route's. The gateway
+  still authorizes, audits and serves the AI tools by the route's risk: the
+  action's risk is a confirmation, not a permission.
+- **Privileged panel saves are typed.** The projection lists the privileged
+  write routes (`privilegedRoutes`); a form panel submit or code editor save
+  through one asks the user to type the resource name (else the connection
+  name) first, in the same dialog a privileged action uses. A preview (dry run)
+  does not ask.
 - **Connection header** keeps the title readable: when showing the header
   actions' labels would squeeze the title, they fold to icons (label kept as
   tooltip and accessible name); the title truncates with an ellipsis.
@@ -411,6 +422,12 @@ in-process vs out — so the core and frontend cannot tell them apart.
   shared evaluator** runs identically in Go (server-side `VisibleWhen`) and the
   browser. Convention: absent predicate **fails open** for `EnabledWhen`, so an
   action the user might be able to perform is never hidden.
+- **Hidden means absent for the handler.** The request's own values decide what
+  `VisibleWhen` hides, so the route gate type- and key-checks a hidden field's
+  value and then strips it: a handler only ever reads fields the form would
+  show. Choice fields take single values only (text, number, boolean); options
+  from an `OptionsSource` are checked for membership by the handler with
+  `CheckChoice`.
 - **Field types map to PrimeVue controls** by the renderer (the numeric widget —
   plain/stepper/slider — is the plugin's choice; `min`/`max` come from validators,
   enforced server-side too). Adding a field type is a renderer concern only.
@@ -420,6 +437,16 @@ in-process vs out — so the core and frontend cannot tell them apart.
   keyboard-accessible row list (`MinItems`/`MaxItems`, `+ Add`) whose element is
   another `Field` — so "Create table columns" is a form-builder, not a blob. The
   submitted body is the nested value, so `any`-binding handlers are unchanged.
+  An array of objects may set `Layout: FieldLayoutTable` ("table"): each item
+  is one row with its fields as columns (header labels for sight, a hidden
+  label per control for assistive tech, errors under the cell), the way a
+  database tool edits columns. Validation rejects it unless every item field
+  is single-line (text-like, number, select, toggle, autocomplete, duration).
+  The default add label is sentence case ("Add column").
+  In a table each control's accessible name adds its row ("Nullable, column
+  2"), since the visible label is the shared header. Placeholders are hints:
+  in dark theme they sit a step below muted text so an empty field never
+  reads as filled.
 - **Route-sourced choices:** a `select`/`radio`/`multiselect` may set
   `OptionsSource` (a route) instead of static `Options`; params interpolate from
   the form context (`${resource.*}`, `${record.*}`). Keeps "name an existing
@@ -467,7 +494,7 @@ selectors that use them (registration rejects unused or duplicate kinds).
 
 **Types:** `sdk/plugin/ui.go` (`Layout`, `Panel`, `PanelType`, `PanelConfig`,
 `DataSource`, `Column`, `TableConfig`, `TreeGroup`, `TreeNode`, `TerminalConfig`,
-`TerminalGridConfig`, `MetricsConfig`, `RemoteDesktopConfig`, and the specialized
+`MetricsConfig`, `RemoteDesktopConfig`, and the specialized
 `*Config` structs). `PanelConfig` is a **sealed interface**, so a panel's `Config`
 accepts only a real config struct (assigned directly — no `.Map()` ceremony); its
 JSON is the wire object the renderer reads. The shared panel-config schema is
@@ -481,12 +508,22 @@ once), `single` (one full-bleed panel). A plugin declares a default; the user ma
 override per connection (stored in preferences).
 
 **Panel types** (each is one core component; the renderer branches on none of the
-plugin's identity): `terminal`, `terminal_grid`, `file_browser`, `table`,
+plugin's identity): `terminal`, `file_browser`, `table`,
 `metrics`, `log_stream`, `code_editor`, `diff`, `document`, `query_editor`,
 `remote_desktop`, `form`, `enroll`, `object_detail`, `timeline`, `task_progress`,
 `split`, `canvas`, `wasm`, `graph`, `trace`, `kv`, `http_client`, `dashboard`.
 Adding a panel type (or a file-preview viewer, §6.4) is a one-time core addition,
 like a new `PanelType` — it scales across all plugins without touching them.
+
+**Terminal workspace:** every `terminal` panel is a workspace — terminal tabs, each
+a split grid of panes, every pane its own stream on the same route and session
+(`<channel>:<paneId>`). `TerminalConfig.MaxPanes` caps live shells per connection
+(0 = 16, 1 = a single shell); mandatory terminal recording pins it to one pane.
+`TerminalConfig.Snippets{ListRouteID, RunRouteID}` feeds the in-terminal snippet
+palette: the list route returns rows with `id`, `name`, `body`; the optional run
+route is called with `{id}` and its `command` is typed into the active pane. A
+plugin whose upstream caps sessions per connection (e.g. OpenSSH `MaxSessions`)
+opens extra connections inside its own session to honour the cap.
 
 **Data binding & interpolation** (the load-bearing invariant):
 
@@ -696,7 +733,19 @@ allowed non-WS routes and WS streams; the browser runs it in a sandboxed iframe
 with no same-origin privilege, all data access flowing through the bridge the
 parent enforces. `remote_desktop` exposes an RFB/VNC byte stream (VNC streams raw
 RFB; RDP is decoded by `grdp` into a synthetic RFB stream) and the browser
-lazy-loads noVNC — no plugin-declared browser engine.
+lazy-loads noVNC — no plugin-declared browser engine. `RemoteDesktopConfig.resize`
+lets the panel's "Match panel size" mode send RFB `SetDesktopSize`; the shared
+`rfb.FramebufferServer` answers it through a `DesktopResizer` sink, and the RDP
+plugin, whose library has no display-control channel, reconnects at the new size
+once the panel settles (the "reconnect" resize method): at most one logon every
+3 s, each audited as a `resize-logon` operation of the desktop route, with the
+user's Caps/Num/Scroll Lock state carried over. The RDP "Remote keyboard layout"
+setting defaults to US key positions for characters without a physical key
+(Type it, IME and phone keyboards); a remote with another layout should use
+Unicode. The panel reconnects on
+its own, with backoff, after a network drop (1006), a server restart (1001/1012)
+or an upstream failure (1011); a normal close (1000) means the remote ended the
+session and waits for the user.
 
 ### 6.3 Resources, actions, detail views
 
@@ -727,6 +776,13 @@ identically — the data differs, the renderer does not.
   a relative age with the absolute time on hover (only Go's zero time `0001-01-01T00:00:00Z` reads "—"; the Unix epoch and old dates are real data, and data grids always show dates as stored), and
   links a field to a related resource when the record carries `_links[key]`
   (k8s "Controlled by" and node, a container's image and compose project).
+  Every plain value (not empty, a badge, a boolean, a usage bar or a secret)
+  has a copy button right after the value. It shows while the row is hovered
+  or holds focus, and always on touch screens. The rule is the same for every
+  field; `Copy` no longer changes it. A value holding a long unbroken token
+  (25+ characters: an image reference, digest or path) spans both columns
+  rather than breaking inside the identifier; it wraps only as a last resort
+  (`overflow-wrap: anywhere`), never at each punctuation mark.
 
 ### 6.4 File browser (generic, reused by every fs plugin)
 
@@ -905,6 +961,12 @@ stream/health UI, so "disconnected" is never reasonless.
   that format and escapes line breaks inside the text. Notices about the stream
   itself go through `plugin.WriteLogNotice`; the core guard drops a notice mark
   any source line tries to forge.
+- **Logs windows and resume:** with `LogStreamConfig{Since, Tail}` the viewer
+  sends `since` (a duration, or after a reconnect the RFC 3339 time of the last
+  line it shows, which the source must include) and `tail`; it drops the lines
+  it already has. `plugin.ParseLogWindow` reads both. A source with no follow
+  mode is served by `plugin.FollowLogs`, which polls from the newest time sent
+  and never repeats a line already written at that time.
 - **Concurrency:** plugin structs are stateless singletons; all mutable
   per-connection state lives in the `Session`, and lazily-opened sub-clients (SFTP
   over an existing SSH client) are mutex-guarded.

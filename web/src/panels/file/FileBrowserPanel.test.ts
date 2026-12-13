@@ -4,6 +4,8 @@ import { h, nextTick } from "vue";
 import { createPinia, setActivePinia } from "pinia";
 import ConfirmDialog from "primevue/confirmdialog";
 import { installFetch } from "@/test/fetchMock";
+import { seedConnection } from "@/test/seedConnection";
+import { useConnectionsStore } from "@/stores/connections";
 import type { FileBrowserConfig } from "@/types/projection";
 import FileBrowserPanel from "./FileBrowserPanel.vue";
 import FileToolbar from "./FileToolbar.vue";
@@ -62,7 +64,9 @@ const rootEntries = [
 ];
 
 beforeEach(() => {
+  localStorage.setItem("shellcn.files.preview", "true");
   setActivePinia(createPinia());
+  seedConnection();
   codeMirrorEditors.length = 0;
   installFetch((url) => {
     const u = new URL(url, "http://h");
@@ -175,7 +179,7 @@ async function setBodyInput(placeholder: string, value: string): Promise<void> {
 
 async function dirtyReadme(w: ReturnType<typeof mount>): Promise<void> {
   await w
-    .findAll("li button")
+    .findAll('[role="row"][data-row]')
     .find((b) => b.text().includes("README.md"))!
     .trigger("click");
   await flushPromises();
@@ -197,7 +201,7 @@ describe("FileBrowserPanel", () => {
       },
     });
     await flushPromises();
-    const items = w.findAll("li button");
+    const items = w.findAll('[role="row"][data-row]');
     expect(items[0].text()).toContain("etc"); // directory sorts first
     expect(items[0].attributes("title")).toBe("/etc");
     expect(w.text()).toContain("README.md");
@@ -245,7 +249,7 @@ describe("FileBrowserPanel", () => {
     await flushPromises();
 
     await w
-      .findAll("li button")
+      .findAll('[role="row"][data-row]')
       .find((b) => b.text().includes("README.md"))!
       .trigger("click");
     await flushPromises();
@@ -273,7 +277,7 @@ describe("FileBrowserPanel", () => {
     });
     await flushPromises();
     await w
-      .findAll("li button")
+      .findAll('[role="row"][data-row]')
       .find((b) => b.text().includes("README.md"))!
       .trigger("click");
     await flushPromises();
@@ -315,7 +319,7 @@ describe("FileBrowserPanel", () => {
     });
     await flushPromises();
     await w
-      .findAll("li button")
+      .findAll('[role="row"][data-row]')
       .find((b) => b.text().includes("clip.mp4"))!
       .trigger("click");
     await flushPromises();
@@ -357,7 +361,7 @@ describe("FileBrowserPanel", () => {
     await flushPromises();
 
     await w
-      .findAll("li button")
+      .findAll('[role="row"][data-row]')
       .find((b) => b.text().includes("README.md"))!
       .trigger("click");
     await flushPromises();
@@ -380,7 +384,7 @@ describe("FileBrowserPanel", () => {
       },
     });
     await flushPromises();
-    await w.get('[aria-label="Open etc"]').trigger("click");
+    await w.get('[role="row"][aria-label="etc"]').trigger("click");
     await flushPromises();
     expect(w.text()).toContain("hosts");
   });
@@ -395,16 +399,18 @@ describe("FileBrowserPanel", () => {
       },
     });
     await flushPromises();
-    await w.get('[aria-label="Open etc"]').trigger("keydown", { key: "Enter" });
+    await w
+      .get('[role="row"][aria-label="etc"]')
+      .trigger("keydown", { key: "Enter" });
     await flushPromises();
     expect(w.text()).toContain("hosts");
-    await w.get('[aria-label="Select hosts"]').trigger("keydown", {
+    await w.get('[role="row"][aria-label="hosts"]').trigger("keydown", {
       key: "Backspace",
     });
     await flushPromises();
     await nextTick();
     expect(w.text()).toContain("README.md");
-    expect(document.activeElement?.getAttribute("aria-label")).toBe("Open etc");
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("etc");
     w.unmount();
   });
 
@@ -436,16 +442,14 @@ describe("FileBrowserPanel", () => {
       },
     });
     await flushPromises();
-    const readme = w.get('button[aria-label="Select README.md"]');
+    const readme = w.get('[role="row"][aria-label="README.md"]');
     (readme.element as HTMLElement).focus();
     await readme.trigger("keydown", { key: "Delete" });
     await flushPromises();
     bodyButton("Delete")!.click();
     await flushPromises();
     await vi.waitFor(() =>
-      expect(document.activeElement?.getAttribute("aria-label")).toBe(
-        "Select zz.txt",
-      ),
+      expect(document.activeElement?.getAttribute("aria-label")).toBe("zz.txt"),
     );
     w.unmount();
   });
@@ -459,7 +463,7 @@ describe("FileBrowserPanel", () => {
     await flushPromises();
     await dirtyReadme(w);
 
-    await w.get('[aria-label="Open etc"]').trigger("click");
+    await w.get('[role="row"][aria-label="etc"]').trigger("click");
     await flushPromises();
     bodyButton("Keep editing")!.click();
     await flushPromises();
@@ -479,7 +483,7 @@ describe("FileBrowserPanel", () => {
     await flushPromises();
     await dirtyReadme(w);
 
-    await w.get('[aria-label="Open etc"]').trigger("click");
+    await w.get('[role="row"][aria-label="etc"]').trigger("click");
     await flushPromises();
     bodyButton("Discard changes")!.click();
     await flushPromises();
@@ -596,7 +600,7 @@ describe("FileBrowserPanel", () => {
     expect(JSON.parse(String(mkdir.init?.body))).toEqual({ name: "logs" });
 
     const file = w
-      .findAll("li button")
+      .findAll('[role="row"][data-row]')
       .find((b) => b.text().includes("README.md"));
     await file!.trigger("click");
     await flushPromises();
@@ -621,7 +625,7 @@ describe("FileBrowserPanel", () => {
     expect(JSON.parse(String(rename.init?.body))).toEqual({ name: "NOTES.md" });
 
     const fileAgain = w
-      .findAll("li button")
+      .findAll('[role="row"][data-row]')
       .find((b) => b.text().includes("README.md"));
     await fileAgain!.trigger("click");
     await flushPromises();
@@ -641,7 +645,7 @@ describe("FileBrowserPanel", () => {
     });
 
     const fileForDelete = w
-      .findAll("li button")
+      .findAll('[role="row"][data-row]')
       .find((b) => b.text().includes("README.md"));
     await fileForDelete!.trigger("click");
     await panelButtonByLabel(w, "Delete selected item").trigger("click");
@@ -828,7 +832,7 @@ describe("FileBrowserPanel", () => {
     expect(bodies.sort()).toEqual(["/README.md", "/etc"]);
   });
 
-  it("offers permission presets before applying chmod", async () => {
+  it("offers permission presets and asks for the typed name before applying chmod", async () => {
     const calls: { url: string; init?: RequestInit }[] = [];
     vi.unstubAllGlobals();
     installFetch((url, init) => {
@@ -862,6 +866,22 @@ describe("FileBrowserPanel", () => {
       "Owner read/write, everyone read",
     );
     bodyButton("Apply")!.click();
+    await flushPromises();
+    expect(calls.some((c) => c.url.includes("ssh.sftp.chmod"))).toBe(false);
+
+    const dialog = [...document.body.querySelectorAll('[role="dialog"]')].find(
+      (d) => d.textContent?.includes("Change access"),
+    )!;
+    const confirm = [...dialog.querySelectorAll("button")].find(
+      (b) => b.textContent?.trim() === "Apply",
+    )!;
+    expect(confirm.disabled).toBe(true);
+    const typed = dialog.querySelector<HTMLInputElement>("input")!;
+    typed.value = "README.md";
+    typed.dispatchEvent(new Event("input"));
+    await flushPromises();
+    expect(confirm.disabled).toBe(false);
+    confirm.click();
     await flushPromises();
 
     const chmod = calls.find((c) => c.url.includes("ssh.sftp.chmod"))!;
@@ -903,5 +923,93 @@ describe("FileBrowserPanel", () => {
       'input[aria-label="Operation destination"]',
     ) as HTMLInputElement;
     expect(input.value).toBe("/");
+  });
+
+  it("asks for the typed name once per opened file when its write route is privileged", async () => {
+    seedConnection({ privilegedRoutes: ["ssh.sftp.write"] });
+    const writes: string[] = [];
+    vi.unstubAllGlobals();
+    installFetch((url, init) => {
+      if (url.includes("ssh.sftp.write")) {
+        writes.push(String(init?.body));
+        return { body: { ok: true } };
+      }
+      if (url.includes("sftp.read")) {
+        return {
+          body: {
+            path: "/README.md",
+            mime: "text/plain",
+            encoding: "utf8",
+            content: "# Hello",
+          },
+        };
+      }
+      return { body: { items: rootEntries, nextCursor: "" } };
+    });
+    const w = mount(FileBrowserPanel, {
+      attachTo: document.body,
+      props: {
+        connectionId: "c1",
+        resource: { kind: "container", name: "web", uid: "web" },
+        source: { routeId: "ssh.sftp.list", params: { path: "/" } },
+        config: writableConfig(),
+      },
+    });
+    await flushPromises();
+    const save = async (text: string) => {
+      const editor = codeMirrorEditors.at(-1)!;
+      editor.setValue(text);
+      editor.emitChange();
+      await nextTick();
+      await panelButton(w, "Save").trigger("click");
+      await flushPromises();
+    };
+    const typed = () =>
+      document.body.querySelector('[role="dialog"] input') as HTMLInputElement;
+
+    await dirtyReadme(w);
+    await save("# One");
+    expect(writes).toHaveLength(0);
+    expect(document.body.textContent).toContain("Save web");
+    bodyButton("Cancel")!.click();
+    await flushPromises();
+    expect(writes).toHaveLength(0);
+
+    await panelButton(w, "Save").trigger("click");
+    await flushPromises();
+    typed().value = "web";
+    typed().dispatchEvent(new Event("input"));
+    await flushPromises();
+    typed().dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+    );
+    await flushPromises();
+    expect(writes).toEqual([JSON.stringify({ content: "# One" })]);
+
+    await save("# Two");
+    expect(writes).toHaveLength(2);
+    expect(typed()).toBeNull();
+    w.unmount();
+  });
+
+  it("keeps the editor read-only until the connection's projection is known", async () => {
+    useConnectionsStore().projections = {};
+    const w = mount(FileBrowserPanel, {
+      props: {
+        connectionId: "c1",
+        source: { routeId: "ssh.sftp.list", params: { path: "/" } },
+        config: writableConfig(),
+      },
+    });
+    await flushPromises();
+    await w
+      .findAll('[role="row"][data-row]')
+      .find((b) => b.text().includes("README.md"))!
+      .trigger("click");
+    await flushPromises();
+    await vi.waitFor(() => expect(codeMirrorEditors.length).toBeGreaterThan(0));
+    expect(w.findAll("button").some((b) => b.text().trim() === "Save")).toBe(
+      false,
+    );
   });
 });

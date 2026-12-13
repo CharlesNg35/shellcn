@@ -8,7 +8,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/url"
+	"slices"
 	"time"
 
 	goplugin "github.com/hashicorp/go-plugin"
@@ -135,17 +137,13 @@ func (g *grpcPlugin) bind(r *plugin.Route) {
 	}
 }
 
-// sessionOf unwraps the request session to this plugin's grpcSession. rc.Session
-// is usually the core's borrowed session Handle, which exposes the live session
-// via Session() — the same unwrap convention built-in plugins use.
+// sessionOf unwraps the request session, usually the core's borrowed handle,
+// to this plugin's grpcSession.
 func sessionOf(sess plugin.Session) (*grpcSession, bool) {
-	if h, ok := sess.(interface{ Session() plugin.Session }); ok {
-		sess = h.Session()
-	}
-	switch s := sess.(type) {
-	case *grpcSession:
+	if s, err := plugin.SessionAs[*grpcSession](sess, nil); err == nil {
 		return s, true
-	case *proxySession:
+	}
+	if s, err := plugin.SessionAs[*proxySession](sess, nil); err == nil {
 		return s.grpcSession, true
 	}
 	return nil, false
@@ -167,8 +165,10 @@ func (g *grpcPlugin) invoke(rc *plugin.RequestContext, routeID string) (any, err
 		ProxyPrefix: rc.ProxyPrefix(),
 	})
 	if err != nil {
+		keepAuditDetail(rc, grpcplugin.AuditDetailFromStatus(err))
 		return nil, grpcplugin.ErrorFromStatus(err)
 	}
+	keepAuditDetail(rc, resp.GetAuditDetail())
 	if dl := resp.GetDownload(); dl != nil {
 		return decodeDownload(dl), nil
 	}
@@ -180,6 +180,15 @@ func (g *grpcPlugin) invoke(rc *plugin.RequestContext, routeID string) (any, err
 		return nil, err
 	}
 	return result, nil
+}
+
+// keepAuditDetail hands an external route's audit detail to the core's own
+// audit event. AuditDetail cleans and caps it again: the plugin is not trusted
+// to have done so. Keys go in sorted order so the cap keeps the same ones.
+func keepAuditDetail(rc *plugin.RequestContext, detail map[string]string) {
+	for _, k := range slices.Sorted(maps.Keys(detail)) {
+		rc.AuditDetail(k, detail[k])
+	}
 }
 
 func decodeDownload(dl *pluginv1.DownloadResponse) *plugin.Download {

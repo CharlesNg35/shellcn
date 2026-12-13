@@ -67,7 +67,9 @@ test("vnc: toolbar keys, clipboard both ways, view-only, scaling and keyboard es
   const viewOnly = toolbar(page).getByRole("button", { name: "View only" });
   await viewOnly.click();
   await expect(viewOnly).toHaveAttribute("aria-pressed", "true");
-  await expect(toolbar(page).getByRole("status")).toHaveText("View only");
+  await expect(
+    toolbar(page).getByRole("status").filter({ hasText: "View only" }),
+  ).toBeVisible();
   await clickRemote(page, 300, 200);
   await page.keyboard.type("echo vo > /tmp/live-vo\n");
   await shot(page, "vnc-view-only");
@@ -181,7 +183,7 @@ test("vnc: a restarted target shows the loss and reconnects", async ({
   execFileSync("docker", ["restart", "-t", "1", targetContainer("vnc")], {
     timeout: 60_000,
   });
-  await expect(main(page).getByRole("alert").first()).toBeVisible({
+  await expect(main(page).locator('[data-test="desktop-notice"]')).toBeVisible({
     timeout: 30_000,
   });
   await shot(page, "vnc-target-lost");

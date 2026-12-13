@@ -23,6 +23,7 @@ import {
   type NodeDragEvent,
   type NodeMouseEvent,
   type Padding,
+  type Viewport,
 } from "@xyflow/vue";
 import "@xyflow/vue/style.css";
 import { useNotify } from "@/composables/useNotify";
@@ -41,6 +42,7 @@ import {
   GRAPH_COMPACT,
   INITIAL_NODE_LIMIT,
   MAX_GRAPH_NODES,
+  hubNeighbourhood,
   nodeSize,
   toFlowEdges,
   type RecordNodeData,
@@ -56,6 +58,9 @@ import { useGraphSource, type SliceChange } from "./useGraphSource";
 
 const MAX_FILTER_CHIPS = 12;
 const COMPACT_BELOW_ZOOM = 0.5;
+// A first view never opens below this: a graph too large to fit legibly
+// opens on its most connected node instead, with the minimap for the rest.
+const READABLE_ZOOM = 0.75;
 const LAYOUT_MODES: GraphLayoutMode[] = ["grid", "lr", "tb", "manual"];
 
 const props = defineProps<PanelProps>();
@@ -228,7 +233,7 @@ function onSlice(change: SliceChange, positions: LayoutResult | null): void {
     void fitAll(true);
     return;
   }
-  if (fitOnLoad.value || !loadedBefore) void fitAll();
+  if (fitOnLoad.value || !loadedBefore) void fitInitial();
   loadedBefore = true;
   if (selectedId.value && !selected.value) selectedId.value = null;
 }
@@ -296,6 +301,19 @@ function layoutBounds(ids?: string[]) {
 
 // Fits from the computed layout rather than measured nodes: off-screen nodes
 // are not mounted, so Vue Flow only knows the sizes of what is on screen.
+function viewFor(
+  ids: string[] | undefined,
+  minZoom: number,
+  maxZoom: number,
+  padding: Padding,
+): Viewport | null {
+  const width = frameWidth.value;
+  const height = frameHeight.value;
+  const bounds = layoutBounds(ids);
+  if (!viewportInitialized.value || !width || !height || !bounds) return null;
+  return getViewportForBounds(bounds, width, height, minZoom, maxZoom, padding);
+}
+
 async function fitBounds(
   ids: string[] | undefined,
   maxZoom: number,
@@ -303,18 +321,8 @@ async function fitBounds(
   animate: boolean,
 ): Promise<boolean> {
   await nextTick();
-  const width = frameWidth.value;
-  const height = frameHeight.value;
-  const bounds = layoutBounds(ids);
-  if (!viewportInitialized.value || !width || !height || !bounds) return false;
-  const next = getViewportForBounds(
-    bounds,
-    width,
-    height,
-    0.05,
-    maxZoom,
-    padding,
-  );
+  const next = viewFor(ids, 0.05, maxZoom, padding);
+  if (!next) return false;
   await setViewport(next, { duration: animate ? duration() : 0 });
   return true;
 }
@@ -323,8 +331,21 @@ async function fitAll(animate = false): Promise<void> {
   pendingFit = !(await fitBounds(undefined, 1, "4%", animate));
 }
 
+// Fits everything when that stays legible; otherwise frames the most
+// connected node and its neighbours at a readable zoom.
+async function fitInitial(): Promise<void> {
+  await nextTick();
+  let next = viewFor(undefined, 0.05, 1, "4%");
+  if (next && next.zoom < READABLE_ZOOM) {
+    const hub = hubNeighbourhood(slice.value.nodes, slice.value.edges);
+    next = viewFor(hub, READABLE_ZOOM, 1, "8%");
+  }
+  pendingFit = !next;
+  if (next) await setViewport(next, { duration: 0 });
+}
+
 function onPaneReady(): void {
-  if (pendingFit) void fitAll();
+  if (pendingFit) void fitInitial();
 }
 
 async function focusNode(id: string): Promise<void> {
@@ -515,6 +536,7 @@ useConnectionInvalidationRefresh({
         />
         <template #node-record="recordProps">
           <RecordNode
+            :id="recordProps.id"
             :data="recordProps.data"
             :selected="recordProps.selected"
           />

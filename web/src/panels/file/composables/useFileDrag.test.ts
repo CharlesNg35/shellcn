@@ -1,0 +1,75 @@
+import { describe, expect, it, vi } from "vitest";
+import type { FileEntry } from "@/types/projection";
+import { FILE_DRAG_TYPE, useFileDrag } from "./useFileDrag";
+
+function transfer() {
+  const data = new Map<string, string>();
+  return {
+    data,
+    types: [] as string[],
+    effectAllowed: "",
+    dropEffect: "",
+    setData(type: string, value: string) {
+      data.set(type, value);
+      this.types.push(type);
+    },
+    getData: (type: string) => data.get(type) ?? "",
+  };
+}
+
+const file: FileEntry = {
+  name: "a.txt",
+  path: "/w/a.txt",
+  isDir: false,
+  mime: "text/plain",
+};
+const dir: FileEntry = { name: "box", path: "/w/box", isDir: true };
+
+function drag(selected = new Set<string>(), scope = "s1") {
+  const moveInto = vi.fn();
+  const d = useFileDrag({
+    scope: () => scope,
+    selectedPaths: () => selected,
+    downloadUrl: () => "/api/dl?p=a",
+    canMove: () => true,
+    moveInto,
+  });
+  return { d, moveInto };
+}
+
+describe("useFileDrag", () => {
+  it("offers a desktop download and the selection it belongs to", () => {
+    const { d } = drag(new Set(["/w/a.txt", "/w/b.txt"]));
+    const dt = transfer();
+    d.start({ dataTransfer: dt } as unknown as DragEvent, file);
+    expect(dt.data.get("DownloadURL")).toMatch(
+      /^text\/plain:a\.txt:http:\/\/.+\/api\/dl\?p=a$/,
+    );
+    expect(JSON.parse(dt.data.get(FILE_DRAG_TYPE)!).paths).toEqual([
+      "/w/a.txt",
+      "/w/b.txt",
+    ]);
+  });
+
+  it("moves into a folder row from the same scope only, never into itself", () => {
+    const { d, moveInto } = drag();
+    const dt = transfer();
+    dt.setData(
+      FILE_DRAG_TYPE,
+      JSON.stringify({ scope: "s1", paths: ["/w/a.txt", "/w/box"] }),
+    );
+    const ev = {
+      dataTransfer: dt,
+      preventDefault: vi.fn(),
+      stopPropagation: vi.fn(),
+    } as unknown as DragEvent;
+    d.enter(ev, dir);
+    expect(d.over.value).toBe("/w/box");
+    d.drop(ev, dir);
+    expect(moveInto).toHaveBeenCalledWith(["/w/a.txt"], dir);
+
+    const other = drag(new Set(), "s2");
+    other.d.drop(ev, dir);
+    expect(other.moveInto).not.toHaveBeenCalled();
+  });
+});

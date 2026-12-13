@@ -20,7 +20,7 @@ func (p *Plugin) Manifest() plugin.Manifest {
 		Version:             "0.1.0",
 		Title:               "SFTP",
 		Description:         "File browser over SSH SFTP.",
-		Icon:                plugin.Icon{Type: plugin.IconLucide, Value: "server"},
+		Icon:                plugin.Lucide("server"),
 		Category:            plugin.CategoryFiles,
 		Config:              configSchema(),
 		Capabilities:        []plugin.Capability{"filesystem"},
@@ -79,7 +79,7 @@ func configSchema() plugin.Schema {
 
 func filesTab() plugin.Panel {
 	return plugin.Panel{
-		Key: "files", Label: "Files", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "folder"},
+		Key: "files", Label: "Files", Icon: plugin.Lucide("folder"),
 		Type:   plugin.PanelFileBrowser,
 		Source: &plugin.DataSource{RouteID: "sftp.sftp.list", Params: map[string]string{"path": "."}},
 		Config: plugin.FileBrowserConfig{
@@ -94,6 +94,7 @@ func filesTab() plugin.Panel {
 				Move:     "sftp.sftp.move",
 				Copy:     "sftp.sftp.copy",
 				Chmod:    "sftp.sftp.chmod",
+				Chown:    "sftp.sftp.chown",
 				Archive:  "sftp.sftp.archive",
 				Search:   "sftp.sftp.search",
 			},

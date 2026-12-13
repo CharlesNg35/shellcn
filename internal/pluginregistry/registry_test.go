@@ -226,7 +226,7 @@ func TestRegisterRejectsUXContractErrors(t *testing.T) {
 	m.Actions = []plugin.Action{{
 		ID:      "sample.open",
 		Label:   "Open",
-		Icon:    plugin.Icon{Type: plugin.IconLucide, Value: "external-link"},
+		Icon:    plugin.Lucide("external-link"),
 		RouteID: "sample.open",
 		Open:    plugin.OpenURL,
 	}}
@@ -321,7 +321,7 @@ func sampleManifest() (plugin.Manifest, []plugin.Route) {
 		Version:             "0.1.0",
 		Title:               "Sample",
 		Description:         "A representative plugin.",
-		Icon:                plugin.Icon{Type: plugin.IconLucide, Value: "terminal"},
+		Icon:                plugin.Lucide("terminal"),
 		Category:            plugin.CategoryShell,
 		SupportedTransports: []plugin.Transport{plugin.TransportDirect},
 		CredentialKinds: []plugin.CredentialKindInfo{{

@@ -23,13 +23,7 @@ export const useConnectionsStore = defineStore("connections", () => {
   async function load(): Promise<void> {
     if (loadInflight) return loadInflight;
     loadInflight = (async () => {
-      const [c, f, p] = await Promise.all([
-        connectionsApi.list(),
-        connectionFoldersApi.list(),
-        pluginsApi.list(),
-      ]);
-      connections.value = c;
-      folders.value = f;
+      const [, p] = await Promise.all([fetchCatalog(true), pluginsApi.list()]);
       plugins.value = p;
       loaded.value = true;
     })().finally(() => {
@@ -65,14 +59,34 @@ export const useConnectionsStore = defineStore("connections", () => {
     return plugins.value.find((p) => p.name === protocol)?.title ?? protocol;
   }
 
-  // refresh re-fetches just the connection list after a control-plane mutation.
-  async function refresh(): Promise<void> {
+  // The ETags of the lists we hold, so a revalidation costs a 304 when nothing
+  // changed. Agent reachability is not covered by them.
+  const etags = { connections: "", folders: "" };
+
+  async function fetchCatalog(force: boolean): Promise<void> {
     const [c, f] = await Promise.all([
-      connectionsApi.list(),
-      connectionFoldersApi.list(),
+      connectionsApi.listIfChanged(force ? "" : etags.connections),
+      connectionFoldersApi.listIfChanged(force ? "" : etags.folders),
     ]);
-    connections.value = c;
-    folders.value = f;
+    if (c.changed) {
+      connections.value = c.body;
+      etags.connections = c.etag;
+    }
+    if (f.changed) {
+      folders.value = f.body;
+      etags.folders = f.etag;
+    }
+  }
+
+  // refresh re-reads the catalog unconditionally: after a mutation, and to
+  // pick up agent reachability, which no catalog version covers.
+  function refresh(): Promise<void> {
+    return fetchCatalog(true);
+  }
+
+  // revalidate re-reads only the lists that changed since we last read them.
+  function revalidate(): Promise<void> {
+    return fetchCatalog(false);
   }
 
   async function refreshPlugins(): Promise<void> {
@@ -214,6 +228,8 @@ export const useConnectionsStore = defineStore("connections", () => {
   }
 
   function reset(): void {
+    etags.connections = "";
+    etags.folders = "";
     connections.value = [];
     folders.value = [];
     plugins.value = [];
@@ -232,6 +248,7 @@ export const useConnectionsStore = defineStore("connections", () => {
     reset,
     load,
     refresh,
+    revalidate,
     refreshPlugins,
     createConnection,
     updateConnection,

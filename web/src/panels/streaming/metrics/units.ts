@@ -75,19 +75,51 @@ export function formatMetricText(
 
 export type ThresholdLevel = "ok" | "warn" | "critical";
 
+// hasThreshold tells a set threshold from an absent one; 0 is a threshold.
+export function hasThreshold(at: number | null | undefined): at is number {
+  return typeof at === "number" && Number.isFinite(at);
+}
+
+// thresholdLevel grades a value against its thresholds; a missing threshold is
+// unset, and 0 is one like any other. With lowerIsWorse, reaching a threshold
+// means falling to or below it.
 export function thresholdLevel(
   value: number | null | undefined,
   warnAt?: number,
   criticalAt?: number,
+  lowerIsWorse = false,
 ): ThresholdLevel {
   if (value === null || value === undefined) return "ok";
-  if (criticalAt && value >= criticalAt) return "critical";
-  if (warnAt && value >= warnAt) return "warn";
+  const reached = (at?: number) =>
+    hasThreshold(at) && (lowerIsWorse ? value <= at : value >= at);
+  if (reached(criticalAt)) return "critical";
+  if (reached(warnAt)) return "warn";
   return "ok";
 }
+
+// thresholdLabel names a reached level in words, so it reads even where its
+// colour cannot be seen (an empty bar, a value at 0).
+export function thresholdLabel(
+  level: ThresholdLevel,
+  lowerIsWorse = false,
+): string {
+  if (level === "critical") return "Critical";
+  if (level === "warn") return lowerIsWorse ? "Low" : "High";
+  return "";
+}
+
+export const thresholdTextClass: Record<ThresholdLevel, string> = {
+  ok: "",
+  warn: "text-amber-600 dark:text-amber-400",
+  critical: "text-red-600 dark:text-red-400",
+};
 
 export const thresholdColor: Record<ThresholdLevel, string | null> = {
   ok: null,
   warn: "#f59e0b",
   critical: "#ef4444",
 };
+
+// healthyColor marks a thresholded value that is within bounds, so a palette
+// slot that happens to be amber never reads as a warning.
+export const healthyColor = "#10b981";

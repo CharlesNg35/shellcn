@@ -5,6 +5,8 @@ import { mount, flushPromises } from "@vue/test-utils";
 import { setActivePinia, createPinia } from "pinia";
 import ConfirmDialog from "primevue/confirmdialog";
 import { installFetch } from "@/test/fetchMock";
+import { seedConnection } from "@/test/seedConnection";
+import { useConnectionsStore } from "@/stores/connections";
 import TablePanel from "./TablePanel.vue";
 import { formatDateTimeCell } from "./cellDisplay";
 import { usePreferencesState } from "@/stores/preferences";
@@ -33,6 +35,7 @@ function row(id: string, name: string, state = "running") {
 
 beforeEach(() => {
   setActivePinia(createPinia());
+  seedConnection();
   installFetch((url) => {
     const u = new URL(url, "http://h");
     const cursor = u.searchParams.get("cursor");
@@ -1006,6 +1009,53 @@ describe("TablePanel staged edits", () => {
     await flushPromises();
     const del = calls.find((c) => c.url.includes("db.row.delete"));
     expect(del?.body).toEqual({ key: { name: "alpha" } });
+    w.unmount();
+  });
+
+  it("asks once for the typed name before committing through a privileged route", async () => {
+    seedConnection({ privilegedRoutes: ["db.row.delete"] });
+    const { w, calls } = mountStaged();
+    await flushPromises();
+    for (const b of [...document.body.querySelectorAll("button")].filter((b) =>
+      b.getAttribute("aria-label")?.includes("Delete"),
+    ))
+      (b as HTMLButtonElement).click();
+    await flushPromises();
+
+    bodyButton("Commit")!.click();
+    await flushPromises();
+    expect(calls).toHaveLength(0);
+    const dialogs = document.body.querySelectorAll('[role="dialog"]');
+    expect(dialogs).toHaveLength(1);
+    expect(dialogs[0].textContent).toContain("Commit prod");
+
+    const typed = dialogs[0].querySelector("input") as HTMLInputElement;
+    typed.value = "prod";
+    typed.dispatchEvent(new Event("input"));
+    await flushPromises();
+    typed.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Enter",
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    await flushPromises();
+    expect(calls.filter((c) => c.url.includes("db.row.delete"))).toHaveLength(
+      2,
+    );
+    w.unmount();
+  });
+
+  it("offers no editing until the connection's projection is known", async () => {
+    useConnectionsStore().projections = {};
+    const { w } = mountStaged();
+    await flushPromises();
+    const deletes = [...document.body.querySelectorAll("button")].filter((b) =>
+      b.getAttribute("aria-label")?.includes("Delete"),
+    );
+    expect(deletes).toHaveLength(0);
+    expect(bodyButton("Add row")).toBeUndefined();
     w.unmount();
   });
 

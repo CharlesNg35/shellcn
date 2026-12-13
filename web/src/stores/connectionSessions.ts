@@ -112,11 +112,18 @@ export const useConnectionSessionsStore = defineStore(
       }
     }
 
-    async function closeLiveSession(connectionId: string): Promise<void> {
+    // Drops a connection's live state on this page only, without asking the
+    // server to close anything: for a connection the server says is gone.
+    function forget(connectionId: string): void {
       streams.closeWhere((key) => key.startsWith(`${connectionId}:`));
       ws.setConnected(connectionId, false);
       live.clear(connectionId);
       cleanupConnection(connectionId);
+      if (connectedIds().length === 0) stopHeartbeat();
+    }
+
+    async function closeLiveSession(connectionId: string): Promise<void> {
+      forget(connectionId);
       await closeConnectionSession(connectionId);
     }
 
@@ -215,6 +222,7 @@ export const useConnectionSessionsStore = defineStore(
     return {
       connect,
       disconnect,
+      forget,
       connectedIds,
       keepAlive,
       start,

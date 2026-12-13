@@ -7,7 +7,7 @@ import SelectButton from "primevue/selectbutton";
 import ToggleSwitch from "primevue/toggleswitch";
 import Tooltip from "primevue/tooltip";
 import AppIcon from "@/components/AppIcon.vue";
-import { shortcutLabel, TerminalCommand } from "./keymap";
+import { terminalShortcutHelp } from "./keymap";
 import {
   SCROLLBACK_CHOICES,
   scrollbackMemoryHint,
@@ -20,7 +20,7 @@ const props = withDefaults(
     mac: boolean;
     buttonClass: string;
     columns?: number;
-    paneCommands?: boolean;
+    snippets?: boolean;
   }>(),
   { columns: 120 },
 );
@@ -48,48 +48,10 @@ const scrollbackOptions = SCROLLBACK_CHOICES.map((lines) => ({
   label: `${lines.toLocaleString()} lines`,
 }));
 
-const shortcuts = computed(() => [
-  { label: "Find", keys: shortcutLabel(TerminalCommand.Find, props.mac) },
-  {
-    label: "Copy selection",
-    keys: props.mac ? "⌘C" : shortcutLabel(TerminalCommand.Copy, props.mac),
-  },
-  {
-    label: "Paste",
-    keys: props.mac ? "⌘V" : shortcutLabel(TerminalCommand.Paste, props.mac),
-  },
-  { label: "Clear", keys: shortcutLabel(TerminalCommand.Clear, props.mac) },
-  {
-    label: "Save output",
-    keys: shortcutLabel(TerminalCommand.SaveOutput, props.mac),
-  },
-  {
-    label: "Leave terminal",
-    keys: shortcutLabel(TerminalCommand.FocusToolbar, props.mac),
-  },
-  { label: "Zoom in", keys: shortcutLabel(TerminalCommand.ZoomIn, props.mac) },
-  {
-    label: "Zoom out",
-    keys: shortcutLabel(TerminalCommand.ZoomOut, props.mac),
-  },
-  {
-    label: "Reset zoom",
-    keys: shortcutLabel(TerminalCommand.ZoomReset, props.mac),
-  },
-  ...(props.paneCommands ? paneShortcuts.value : []),
-]);
-const paneShortcuts = computed(() =>
-  [
-    ["Split right", TerminalCommand.SplitRight],
-    ["Split down", TerminalCommand.SplitDown],
-    ["Close pane", TerminalCommand.ClosePane],
-    ["Next pane", TerminalCommand.NextPane],
-    ["Previous pane", TerminalCommand.PreviousPane],
-    ["Broadcast input", TerminalCommand.Broadcast],
-  ].map(([label, command]) => ({
-    label,
-    keys: shortcutLabel(command as TerminalCommand, props.mac),
-  })),
+const shortcuts = computed(() =>
+  terminalShortcutHelp(props.mac, { snippets: props.snippets }).map(
+    ({ label, keys }) => ({ label, keys: keys.join(" ") }),
+  ),
 );
 </script>
 

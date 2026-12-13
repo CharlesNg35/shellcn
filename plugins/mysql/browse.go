@@ -22,7 +22,7 @@ func treeDatabases(rc *plugin.RequestContext) (any, error) {
 		nodes = append(nodes, plugin.TreeNode{
 			Key:            "db:" + name,
 			Label:          name,
-			Icon:           icon("database"),
+			Icon:           plugin.Lucide("database"),
 			Ref:            &plugin.ResourceIdentity{Kind: "database", Name: name, UID: name},
 			ChildrenSource: &plugin.DataSource{RouteID: "mysql.relations.tree", Params: map[string]string{"database": name}},
 		})
@@ -48,7 +48,7 @@ func treeRelations(rc *plugin.RequestContext) (any, error) {
 			if !ok || ref.Kind == "" {
 				continue
 			}
-			nodes = append(nodes, plugin.TreeNode{Key: ref.Kind + ":" + ref.UID, Label: fmt.Sprint(r["name"]), Icon: icon(iconName), Ref: &ref, Leaf: true})
+			nodes = append(nodes, plugin.TreeNode{Key: ref.Kind + ":" + ref.UID, Label: fmt.Sprint(r["name"]), Icon: plugin.Lucide(iconName), Ref: &ref, Leaf: true})
 		}
 	}
 	add(tables, "table-2")
@@ -400,7 +400,7 @@ func treeFromPage(rc *plugin.RequestContext, kind string, iconName string, label
 		nodes = append(nodes, plugin.TreeNode{
 			Key:   kind + ":" + ref.UID,
 			Label: label,
-			Icon:  icon(iconName),
+			Icon:  plugin.Lucide(iconName),
 			Ref:   &ref,
 			Leaf:  true,
 		})

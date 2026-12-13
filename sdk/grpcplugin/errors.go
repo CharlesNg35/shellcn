@@ -44,10 +44,16 @@ var errorClasses = []errorClass{
 // StatusFromError encodes err as a gRPC status that keeps its class, its
 // message, and the per-field errors or trust challenge it carries.
 func StatusFromError(err error) error {
+	return statusWithAudit(err, nil)
+}
+
+// statusWithAudit is StatusFromError carrying a failed route's audit detail,
+// so the gateway records what the request asked for on the error too.
+func statusWithAudit(err error, audit map[string]string) error {
 	if err == nil {
 		return nil
 	}
-	detail := &pluginv1.ErrorDetail{}
+	detail := &pluginv1.ErrorDetail{AuditDetail: audit}
 	code := codes.Unknown
 	for _, c := range errorClasses {
 		if errors.Is(err, c.err) {
@@ -63,7 +69,7 @@ func StatusFromError(err error) error {
 		detail.TrustJson, _ = json.Marshal(ue.Challenge)
 	}
 	st := status.New(code, err.Error())
-	if detail.Kind == "" {
+	if detail.Kind == "" && len(audit) == 0 {
 		return st.Err()
 	}
 	if withDetail, derr := st.WithDetails(detail); derr == nil {
@@ -108,6 +114,21 @@ func ErrorFromStatus(err error) error {
 		}
 	}
 	return &remoteError{msg: st.Message(), cause: cause}
+}
+
+// AuditDetailFromStatus returns the audit detail a failed external route sent
+// with its error, or nil.
+func AuditDetailFromStatus(err error) map[string]string {
+	st, ok := status.FromError(err)
+	if !ok {
+		return nil
+	}
+	for _, d := range st.Details() {
+		if ed, ok := d.(*pluginv1.ErrorDetail); ok {
+			return ed.GetAuditDetail()
+		}
+	}
+	return nil
 }
 
 func classOf(detail *pluginv1.ErrorDetail, code codes.Code) (errorClass, bool) {

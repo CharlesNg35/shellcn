@@ -11,10 +11,6 @@ import (
 // CurrentAPIVersion is the plugin contract version this core supports.
 const CurrentAPIVersion = 2
 
-var validRisks = map[RiskLevel]bool{
-	RiskSafe: true, RiskWrite: true, RiskDestructive: true, RiskPrivileged: true,
-}
-
 var validMethods = map[Method]bool{
 	MethodGet: true, MethodPost: true, MethodPut: true,
 	MethodPatch: true, MethodDelete: true, MethodWS: true,
@@ -173,6 +169,28 @@ func validateCredentialSelectors(schema Schema, catalog CredentialKindCatalog, a
 	return used
 }
 
+// validateTableLayout checks a table layout lays out objects whose fields
+// each fit one cell.
+func validateTableLayout(ctx, where string, f Field, add func(string, ...any)) {
+	switch f.Layout {
+	case "":
+		return
+	case FieldLayoutTable:
+	default:
+		add("%s: field %q has unknown layout %q", ctx, where, f.Layout)
+		return
+	}
+	if f.Item.Type != FieldObject {
+		add("%s: table layout on %q needs object items", ctx, where)
+		return
+	}
+	for _, sub := range f.Item.Fields {
+		if !tableCellTypes[sub.Type] {
+			add("%s: table layout on %q cannot show %q field %q in a cell", ctx, where, sub.Type, sub.Key)
+		}
+	}
+}
+
 // validateSchemaShape checks composite (object/array) field wiring.
 func validateSchemaShape(ctx string, schema Schema, add func(string, ...any)) {
 	var check func(prefix string, fields []Field)
@@ -199,6 +217,7 @@ func validateSchemaShape(ctx string, schema Schema, add func(string, ...any)) {
 				if f.MaxItems != 0 && f.MinItems > f.MaxItems {
 					add("%s: array field %q has minItems > maxItems", ctx, where)
 				}
+				validateTableLayout(ctx, where, f, add)
 				check(where+"[]", []Field{*f.Item})
 			case FieldMap:
 				if f.Item == nil {
@@ -241,7 +260,7 @@ func validateRoutes(pluginName string, routes []Route, add func(string, ...any))
 		if rt.Permission == "" {
 			add("route %q is missing a Permission", rt.ID)
 		}
-		if !validRisks[rt.Risk] {
+		if rt.Risk.Rank() == 0 {
 			add("route %q has invalid risk %q", rt.ID, rt.Risk)
 		}
 		if rt.Critical && rt.Risk != RiskDestructive {
@@ -287,8 +306,12 @@ func validateActions(m Manifest, routes map[string]Route, tabs map[string]bool, 
 		}
 		if a.RouteID == "" {
 			add("action %q is missing a RouteID", a.ID)
-		} else if _, ok := routes[a.RouteID]; !ok {
+		} else if rt, ok := routes[a.RouteID]; !ok {
 			add("action %q references unknown route %q", a.ID, a.RouteID)
+		} else if a.Risk != "" && a.Risk.Rank() == 0 {
+			add("action %q has invalid risk %q", a.ID, a.Risk)
+		} else if a.Risk != "" && a.Risk.Rank() < rt.Risk.Rank() {
+			add("action %q risk %q is below its route's %q; an action may only raise the risk", a.ID, a.Risk, rt.Risk)
 		}
 		if a.OnSuccess != nil && a.OnSuccess.SelectTab != "" && !tabs[a.OnSuccess.SelectTab] {
 			add("action %q onSuccess.selectTab references unknown tab %q", a.ID, a.OnSuccess.SelectTab)
@@ -609,7 +632,7 @@ func validateLayout(m Manifest, routes map[string]Route, actionIDs map[string]bo
 	}
 	checkPanelSource := func(ctx string, panel PanelType, ds *DataSource) {
 		switch panel {
-		case PanelTerminal, PanelTerminalGrid, PanelLogStream, PanelMetrics, PanelQueryEditor, PanelRemoteDesktop, PanelTaskProgress, PanelCanvas:
+		case PanelTerminal, PanelLogStream, PanelMetrics, PanelQueryEditor, PanelRemoteDesktop, PanelTaskProgress, PanelCanvas:
 			checkStreamSource(ctx, ds)
 		default:
 			if ds != nil {
@@ -854,6 +877,7 @@ func checkPanelConfigRoutes(
 		checkWriteRouteID(ctx+" routes.move", c.Routes.Move)
 		checkWriteRouteID(ctx+" routes.copy", c.Routes.Copy)
 		checkWriteRouteID(ctx+" routes.chmod", c.Routes.Chmod)
+		checkWriteRouteID(ctx+" routes.chown", c.Routes.Chown)
 		checkRouteID(ctx+" routes.archive", c.Routes.Archive)
 		if c.Routes.Search != "" {
 			checkReadSource(ctx+" routes.search", DataSource{RouteID: c.Routes.Search})
@@ -895,6 +919,17 @@ func checkPanelConfigRoutes(
 				checkReadSource(fmt.Sprintf("%s control[%d] optionsSource", ctx, i), *ctrl.OptionsSource)
 			}
 		}
+		if c.MaxPanes < 0 || c.MaxPanes > MaxTerminalPanes {
+			add("%s maxPanes must be between 0 and %d", ctx, MaxTerminalPanes)
+		}
+		if c.Snippets != nil {
+			if c.Snippets.ListRouteID == "" {
+				add("%s snippets.listRouteId is required", ctx)
+			} else {
+				checkReadSource(ctx+" snippets.listRouteId", DataSource{RouteID: c.Snippets.ListRouteID})
+			}
+			checkWriteRouteID(ctx+" snippets.runRouteId", c.Snippets.RunRouteID)
+		}
 	case ObjectDetailConfig:
 		if c.Watch != nil {
 			checkStreamSource(ctx+" watch", c.Watch)
@@ -905,12 +940,21 @@ func checkPanelConfigRoutes(
 			default:
 				add("%s section[%d] layout %q is not list or stats", ctx, i, sec.Layout)
 			}
+			checkUsageThresholds(ctx, sec.Fields, add)
 			for _, f := range sec.Fields {
 				if f.Precision != nil && (*f.Precision < 0 || *f.Precision > 6) {
 					add("%s field %q precision %d is outside 0..6", ctx, f.Key, *f.Precision)
 				}
 			}
 		}
+	case MetricsConfig:
+		for _, g := range c.Gauges {
+			checkThresholds(ctx+" gauge "+g.Key, g.WarnAt, g.CriticalAt, g.LowerIsWorse, add)
+		}
+		for _, sr := range c.Series {
+			checkThresholds(ctx+" series "+sr.Key, sr.WarnAt, sr.CriticalAt, sr.LowerIsWorse, add)
+		}
+		checkUsageThresholds(ctx, c.Usage, add)
 	case TimelineConfig:
 		if c.Watch != nil {
 			checkStreamSource(ctx+" watch", c.Watch)
@@ -1112,5 +1156,28 @@ func validateTableColumn(ctx string, col Column, add func(string, ...any)) {
 		if !op.Valid() {
 			add("%s column %q has invalid filter operator %q", ctx, col.Key, op)
 		}
+	}
+}
+
+func checkUsageThresholds(ctx string, fields []ObjectDetailField, add func(string, ...any)) {
+	for _, f := range fields {
+		if f.Usage != nil {
+			checkThresholds(ctx+" usage "+f.Key, f.Usage.WarnAt, f.Usage.CriticalAt, f.Usage.LowerIsWorse, add)
+		}
+	}
+}
+
+// checkThresholds rejects a critical threshold the value reaches before the
+// warning one, which would never show the warning.
+func checkThresholds(ctx string, warn, critical *float64, lowerIsWorse bool, add func(string, ...any)) {
+	if warn == nil || critical == nil {
+		return
+	}
+	w, c := *warn, *critical
+	if lowerIsWorse && c > w {
+		add("%s criticalAt %g is above warnAt %g; with lowerIsWorse the critical threshold is the lower one", ctx, c, w)
+	}
+	if !lowerIsWorse && c < w {
+		add("%s criticalAt %g is below warnAt %g; set lowerIsWorse when a low value is the bad one", ctx, c, w)
 	}
 }

@@ -202,8 +202,7 @@ func TestEveryDecodablePanelTypeSurvives(t *testing.T) {
 		{plugin.PanelTrace, plugin.TraceConfig{ServiceField: "svc"}},
 		{plugin.PanelKV, plugin.KVConfig{KeyParam: "k"}},
 		{plugin.PanelLogStream, plugin.LogStreamConfig{AllowPrevious: true}},
-		{plugin.PanelTerminal, plugin.TerminalConfig{Zoom: true}},
-		{plugin.PanelTerminalGrid, plugin.TerminalGridConfig{MaxPanes: 4}},
+		{plugin.PanelTerminal, plugin.TerminalConfig{Zoom: true, MaxPanes: 4, Snippets: &plugin.TerminalSnippets{ListRouteID: "s.list", RunRouteID: "s.run"}}},
 		{plugin.PanelCodeEditor, plugin.CodeEditorConfig{Language: "go"}},
 		{plugin.PanelDiff, plugin.DiffConfig{Language: "go"}},
 		{plugin.PanelQueryEditor, plugin.QueryEditorConfig{Language: "sql"}},
@@ -259,7 +258,7 @@ func TestNestedManifestTreeSurvives(t *testing.T) {
 			Install: []plugin.InstallArtifact{{Label: "docker", Kind: "sh", Template: "run", Delivery: plugin.DeliveryURL, ConnectURL: plugin.ArtifactConnectURL{LocalhostHost: "h"}}},
 		},
 		Tree: []plugin.TreeGroup{{
-			Key: "g", Label: "G", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "box"},
+			Key: "g", Label: "G", Icon: plugin.Lucide("box"),
 			Source: plugin.DataSource{RouteID: "demo.tree"},
 			Ref:    &plugin.ResourceIdentity{Kind: "thing", Name: "n", UID: "u"},
 			Badge:  &plugin.Badge{Source: &plugin.DataSource{RouteID: "demo.count"}, Severity: plugin.SeverityWarn},

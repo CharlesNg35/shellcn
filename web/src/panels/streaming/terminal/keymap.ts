@@ -14,13 +14,18 @@ export const TerminalCommand = {
   NextPane: "nextPane",
   PreviousPane: "previousPane",
   Broadcast: "broadcast",
+  Maximize: "maximize",
+  NewTab: "newTab",
+  NextTab: "nextTab",
+  PreviousTab: "previousTab",
+  Snippets: "snippets",
   SaveOutput: "saveOutput",
 } as const;
 export type TerminalCommand =
   (typeof TerminalCommand)[keyof typeof TerminalCommand];
 
-// Only a terminal inside a split grid claims these; elsewhere the keys reach
-// the shell untouched.
+// Workspace commands act on the panes and tabs around the terminal rather than
+// on the terminal itself.
 export const PANE_COMMANDS: ReadonlySet<TerminalCommand> = new Set([
   TerminalCommand.SplitRight,
   TerminalCommand.SplitDown,
@@ -28,6 +33,11 @@ export const PANE_COMMANDS: ReadonlySet<TerminalCommand> = new Set([
   TerminalCommand.NextPane,
   TerminalCommand.PreviousPane,
   TerminalCommand.Broadcast,
+  TerminalCommand.Maximize,
+  TerminalCommand.NewTab,
+  TerminalCommand.NextTab,
+  TerminalCommand.PreviousTab,
+  TerminalCommand.Snippets,
 ]);
 
 type KeyLike = Pick<
@@ -45,6 +55,8 @@ const byLetter: Record<string, TerminalCommand> = {
   e: TerminalCommand.SplitDown,
   x: TerminalCommand.ClosePane,
   b: TerminalCommand.Broadcast,
+  z: TerminalCommand.Maximize,
+  g: TerminalCommand.Snippets,
   s: TerminalCommand.SaveOutput,
 };
 
@@ -60,7 +72,13 @@ const byCode: Record<string, TerminalCommand> = {
   KeyE: TerminalCommand.SplitDown,
   KeyX: TerminalCommand.ClosePane,
   KeyB: TerminalCommand.Broadcast,
+  KeyZ: TerminalCommand.Maximize,
+  KeyG: TerminalCommand.Snippets,
   KeyS: TerminalCommand.SaveOutput,
+  Enter: TerminalCommand.NewTab,
+  NumpadEnter: TerminalCommand.NewTab,
+  PageDown: TerminalCommand.NextTab,
+  PageUp: TerminalCommand.PreviousTab,
   BracketRight: TerminalCommand.NextPane,
   BracketLeft: TerminalCommand.PreviousPane,
   Equal: TerminalCommand.ZoomIn,
@@ -136,10 +154,65 @@ const labels: Record<TerminalCommand, string> = {
   nextPane: "]",
   previousPane: "[",
   broadcast: "B",
+  maximize: "Z",
+  newTab: "Enter",
+  nextTab: "PgDn",
+  previousTab: "PgUp",
+  snippets: "G",
   saveOutput: "S",
 };
 
 export function shortcutLabel(command: TerminalCommand, mac: boolean): string {
   if (!mac) return `Ctrl+Shift+${labels[command]}`;
   return `${shiftOnMac.has(command) ? "⇧" : ""}⌘${labels[command]}`;
+}
+
+// Same shape as the app cheat sheet's entries, so the global shortcuts dialog
+// can list the terminal's keys next to its own.
+export interface TerminalShortcutHelp {
+  keys: string[];
+  label: string;
+  section: "Terminal";
+}
+
+const HELP: ReadonlyArray<readonly [string, TerminalCommand]> = [
+  ["Find", TerminalCommand.Find],
+  ["Copy selection", TerminalCommand.Copy],
+  ["Paste", TerminalCommand.Paste],
+  ["Clear", TerminalCommand.Clear],
+  ["Save output", TerminalCommand.SaveOutput],
+  ["Leave terminal", TerminalCommand.FocusToolbar],
+  ["Zoom in", TerminalCommand.ZoomIn],
+  ["Zoom out", TerminalCommand.ZoomOut],
+  ["Reset zoom", TerminalCommand.ZoomReset],
+  ["Split right", TerminalCommand.SplitRight],
+  ["Split down", TerminalCommand.SplitDown],
+  ["Close pane", TerminalCommand.ClosePane],
+  ["Next pane", TerminalCommand.NextPane],
+  ["Previous pane", TerminalCommand.PreviousPane],
+  ["Maximize pane", TerminalCommand.Maximize],
+  ["Broadcast input", TerminalCommand.Broadcast],
+  ["New terminal tab", TerminalCommand.NewTab],
+  ["Next terminal tab", TerminalCommand.NextTab],
+  ["Previous terminal tab", TerminalCommand.PreviousTab],
+  ["Insert a snippet", TerminalCommand.Snippets],
+];
+
+export function terminalShortcutHelp(
+  mac: boolean,
+  { snippets = true }: { snippets?: boolean } = {},
+): TerminalShortcutHelp[] {
+  return HELP.filter(
+    ([, command]) => snippets || command !== TerminalCommand.Snippets,
+  ).map(([label, command]) => ({
+    label,
+    section: "Terminal",
+    keys: [
+      mac && command === TerminalCommand.Copy
+        ? "⌘C"
+        : mac && command === TerminalCommand.Paste
+          ? "⌘V"
+          : shortcutLabel(command, mac),
+    ],
+  }));
 }

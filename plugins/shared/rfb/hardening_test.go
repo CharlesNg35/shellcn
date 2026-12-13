@@ -11,6 +11,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
 func pipe(t *testing.T) (net.Conn, net.Conn) {
@@ -54,6 +56,53 @@ func TestDialVNCCapsFailureReason(t *testing.T) {
 	}
 	if got := len(err.Error()); got > maxReasonLength+100 {
 		t.Fatalf("error carries %d bytes of reason, want at most %d", got, maxReasonLength)
+	}
+}
+
+func failedLogin(t *testing.T, version string, reason []byte) error {
+	t.Helper()
+	srv, cli := pipe(t)
+	go func() {
+		_, _ = srv.Write([]byte(version))
+		_, _ = io.ReadFull(srv, make([]byte, 12))
+		_, _ = srv.Write([]byte{1, secVNCAuth})
+		_, _ = io.ReadFull(srv, make([]byte, 1))
+		_, _ = srv.Write(make([]byte, 16))
+		_, _ = io.ReadFull(srv, make([]byte, 16))
+		writeInt32(srv, 1)
+		if reason != nil {
+			writeInt32(srv, int32(len(reason)))
+			_, _ = srv.Write(reason)
+		}
+	}()
+	_, err := DialVNC(context.Background(), cli, "secret")
+	if !errors.Is(err, plugin.ErrUnauthorized) {
+		t.Fatalf("DialVNC error = %v, want ErrUnauthorized", err)
+	}
+	return err
+}
+
+func TestDialVNCShowsTheServersLoginFailureReason(t *testing.T) {
+	err := failedLogin(t, protocolVersion, []byte("Too many authentication failures\r\n\x1b[31m"))
+	if msg := plugin.UserMessage(err); msg != "the VNC server refused the login: Too many authentication failures [31m" {
+		t.Fatalf("message = %q, want the server's reason on one line", msg)
+	}
+}
+
+func TestDialVNCWithoutAReasonSaysThePasswordWasRejected(t *testing.T) {
+	for name, tc := range map[string]struct {
+		version string
+		reason  []byte
+	}{
+		"3.8 empty reason": {protocolVersion, []byte{}},
+		"3.7 no reason":    {"RFB 003.007\n", nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := failedLogin(t, tc.version, tc.reason)
+			if msg := plugin.UserMessage(err); msg != "the VNC server rejected the password" {
+				t.Fatalf("message = %q", msg)
+			}
+		})
 	}
 }
 
@@ -325,5 +374,27 @@ func waitFor(t *testing.T, cond func() bool) {
 			t.Fatal("condition not met in time")
 		}
 		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func TestBridgeDesktopReportsAnUpstreamThatHangsUpBeforeAPicture(t *testing.T) {
+	browserSide, browser := pipe(t)
+	upstreamSide, upstream := pipe(t)
+	si := buildServerInit(10, 10, "vm")
+	done := make(chan error, 1)
+	go func() { done <- BridgeDesktop(context.Background(), browserSide, upstreamSide, si, false) }()
+
+	clientHandshake(t, browser)
+	if _, err := io.ReadFull(browser, make([]byte, len(si))); err != nil {
+		t.Fatal(err)
+	}
+	_ = upstream.Close()
+	select {
+	case err := <-done:
+		if !errors.Is(err, ErrClosedBeforePicture) || !errors.Is(err, plugin.ErrUnavailable) {
+			t.Fatalf("err = %v, want a retryable closed-before-picture error", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("bridge did not end")
 	}
 }

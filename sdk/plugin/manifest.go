@@ -19,6 +19,9 @@ type Icon struct {
 	Value string   `json:"value"`
 }
 
+// Lucide is the Lucide icon with the given kebab-case name.
+func Lucide(name string) Icon { return Icon{Type: IconLucide, Value: name} }
+
 // Capability is a declarative feature tag, not behavior dispatch.
 type Capability string
 

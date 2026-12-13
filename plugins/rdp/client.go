@@ -50,6 +50,8 @@ type rdpOptions struct {
 	dial     dialer
 	timeout  time.Duration
 	viewOnly bool
+	// unicodeText types toolbar text as Unicode instead of US scancodes.
+	unicodeText bool
 }
 
 // rdpHandlers receive grdp's asynchronous session events. They are registered

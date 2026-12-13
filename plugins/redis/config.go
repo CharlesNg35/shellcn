@@ -2,8 +2,6 @@ package redis
 
 import (
 	"context"
-	"crypto/tls"
-	"crypto/x509"
 	"fmt"
 	"net"
 	"strconv"
@@ -14,6 +12,7 @@ import (
 
 	"github.com/charlesng35/shellcn/plugins/shared/dbcred"
 	"github.com/charlesng35/shellcn/sdk/plugin"
+	"github.com/charlesng35/shellcn/sdk/plugin/fields"
 )
 
 const (
@@ -21,6 +20,7 @@ const (
 	defaultPort       = 6379
 	defaultTimeout    = 5 * time.Second
 	defaultPoolSize   = 8
+	maxPoolSize       = 50
 	defaultScanCount  = 200
 	defaultValueLimit = 500
 	credentialIDField = "credential_id"
@@ -49,13 +49,8 @@ type options struct {
 }
 
 func configSchema() plugin.Schema {
-	passwordAuth := plugin.Condition{AllOf: []plugin.Rule{{Field: "auth", Op: plugin.OpEq, Value: authPassword}, {Field: credentialIDField, Op: plugin.OpEmpty}}}
-	credentialAuth := plugin.Condition{AnyOf: []plugin.Rule{{Field: "auth", Op: plugin.OpEq, Value: authCredential}, {Field: credentialIDField, Op: plugin.OpNotEmpty}}}
-	tlsEnabled := plugin.Condition{AllOf: []plugin.Rule{{Field: "tls_mode", Op: plugin.OpNeq, Value: "disable"}}}
-	verifyTLS := plugin.Condition{AnyOf: []plugin.Rule{
-		{Field: "tls_mode", Op: plugin.OpEq, Value: "verify-ca"},
-		{Field: "tls_mode", Op: plugin.OpEq, Value: "verify-full"},
-	}}
+	passwordAuth := fields.InlineAuth(authPassword, credentialIDField)
+	credentialAuth := fields.StoredAuth(authCredential, credentialIDField)
 	return plugin.Schema{Groups: []plugin.Group{
 		{Name: "Server", Fields: []plugin.Field{
 			{Key: "host", Label: "Host", Type: plugin.FieldText, Required: true, Placeholder: "redis.example.internal"},
@@ -67,31 +62,20 @@ func configSchema() plugin.Schema {
 				{Label: "Password", Value: authPassword},
 				{Label: "Stored password", Value: authCredential},
 			}},
-			{Key: "username", Label: "Username", Type: plugin.FieldText, Placeholder: "default", VisibleWhen: &passwordAuth},
+			{Key: "username", Label: "Username", Type: plugin.FieldText, Placeholder: "default", VisibleWhen: passwordAuth},
 			{Key: credentialIDField, Label: "Stored password", Type: plugin.FieldCredentialRef, Required: true, Credential: &plugin.CredentialSelector{
 				Kind: plugin.CredentialKindDBPassword, Protocols: []string{protocolName},
-			}, VisibleWhen: &credentialAuth, Help: "Reusable Redis password. The stored username can also supply the ACL username."},
-			{Key: "password", Label: "Password", Type: plugin.FieldPassword, Secret: true, VisibleWhen: &passwordAuth},
+			}, VisibleWhen: credentialAuth, Help: "Reusable Redis password. The stored username can also supply the ACL username."},
+			{Key: "password", Label: "Password", Type: plugin.FieldPassword, Secret: true, VisibleWhen: passwordAuth},
 		}},
-		{Name: "TLS", Fields: []plugin.Field{
-			{Key: "tls_mode", Label: "TLS mode", Type: plugin.FieldSelect, Required: true, Default: "disable", Options: []plugin.Option{
-				{Label: "Disable", Value: "disable"},
-				{Label: "Require encryption", Value: "require"},
-				{Label: "Verify CA", Value: "verify-ca"},
-				{Label: "Verify full", Value: "verify-full"},
-			}},
-			{Key: "ca_certificate", Label: "CA certificate", Type: plugin.FieldTextarea, Secret: true, VisibleWhen: &verifyTLS, Help: "PEM CA bundle used for verify-ca and verify-full."},
-			{Key: clientCertField, Label: "Client certificate", Type: plugin.FieldCredentialRef, Credential: &plugin.CredentialSelector{
-				Kind: plugin.CredentialKindTLSClientCert, Protocols: []string{protocolName},
-			}, VisibleWhen: &tlsEnabled, Help: "Optional PEM containing the client certificate and private key."},
-		}},
+		fields.TLSGroup(clientCertField, protocolName),
 		{Name: "Safety", Fields: []plugin.Field{
-			{Key: "read_only", Label: "Read-only mode", Type: plugin.FieldToggle, Default: true, Help: "Blocks writes and deletes from the key browser and terminal when enabled."},
+			fields.ReadOnlyToggle("Blocks writes and deletes from the key browser and terminal when enabled."),
 			{Key: "require_write_confirmation", Label: "Confirm write commands", Type: plugin.FieldToggle, Default: true, Help: "Requires confirmation before write, delete, and administrative Redis commands execute from the command console."},
-			{Key: "timeout", Label: "Command timeout", Type: plugin.FieldDuration, Default: defaultTimeout.String()},
-			{Key: "pool_size", Label: "Pool size", Type: plugin.FieldNumber, Default: defaultPoolSize, Validators: []plugin.Validator{{Type: plugin.ValidatorMin, Value: 1}, {Type: plugin.ValidatorMax, Value: 50}}},
+			fields.Timeout("timeout", "Command timeout", defaultTimeout),
+			fields.Limit("pool_size", "Pool size", defaultPoolSize, maxPoolSize),
 			{Key: "scan_count", Label: "Scan count", Type: plugin.FieldNumber, Default: defaultScanCount, Validators: []plugin.Validator{{Type: plugin.ValidatorMin, Value: 10}, {Type: plugin.ValidatorMax, Value: plugin.MaxPageLimit}}},
-			{Key: "value_limit", Label: "Collection read limit", Type: plugin.FieldNumber, Default: defaultValueLimit, Validators: []plugin.Validator{{Type: plugin.ValidatorMin, Value: 1}, {Type: plugin.ValidatorMax, Value: plugin.MaxPageLimit}}},
+			fields.Limit("value_limit", "Collection read limit", defaultValueLimit, plugin.MaxPageLimit),
 			{Key: "key_pattern", Label: "Key pattern", Type: plugin.FieldText, Default: "*", Help: "Default SCAN pattern for the key browser."},
 		}},
 	}}
@@ -117,15 +101,9 @@ func parseOptions(cfg plugin.ConnectConfig) (options, error) {
 	default:
 		return options{}, fmt.Errorf("%w: unsupported authentication method", plugin.ErrInvalidInput)
 	}
-	tlsMode := stringDefault(cfg.String("tls_mode"), "disable")
-	scanCount := intValue(cfg.Config["scan_count"], defaultScanCount)
-	if scanCount > plugin.MaxPageLimit {
-		scanCount = plugin.MaxPageLimit
-	}
-	valueLimit := intValue(cfg.Config["value_limit"], defaultValueLimit)
-	if valueLimit > plugin.MaxPageLimit {
-		valueLimit = plugin.MaxPageLimit
-	}
+	tlsMode := cfg.StringOr("tls_mode", "disable")
+	scanCount := cfg.IntIn("scan_count", defaultScanCount, 1, plugin.MaxPageLimit)
+	valueLimit := cfg.IntIn("value_limit", defaultValueLimit, 1, plugin.MaxPageLimit)
 	pattern := strings.TrimSpace(cfg.String("key_pattern"))
 	if pattern == "" {
 		pattern = "*"
@@ -139,10 +117,10 @@ func parseOptions(cfg plugin.ConnectConfig) (options, error) {
 		TLSMode:           tlsMode,
 		CACertificate:     cfg.String("ca_certificate"),
 		ClientCertificate: dbcred.ApplyClientCertificateCredential(cfg, clientCertField, "", tlsMode, "").ClientCertificate,
-		ReadOnly:          boolValue(cfg.Config["read_only"], true),
-		RequireConfirm:    boolValue(cfg.Config["require_write_confirmation"], true),
-		Timeout:           durationValue(cfg.Config["timeout"], defaultTimeout),
-		PoolSize:          intValue(cfg.Config["pool_size"], defaultPoolSize),
+		ReadOnly:          cfg.BoolOr("read_only", true),
+		RequireConfirm:    cfg.BoolOr("require_write_confirmation", true),
+		Timeout:           cfg.Duration("timeout", defaultTimeout),
+		PoolSize:          cfg.IntIn("pool_size", defaultPoolSize, 1, maxPoolSize),
 		ScanCount:         scanCount,
 		ValueLimit:        valueLimit,
 		KeyPattern:        pattern,
@@ -150,7 +128,7 @@ func parseOptions(cfg plugin.ConnectConfig) (options, error) {
 }
 
 func clientOptions(opts options, netTransport plugin.NetTransport) (*redisclient.Options, error) {
-	tlsConfig, err := redisTLSConfig(opts)
+	tlsConfig, err := plugin.TLSSettings{Mode: opts.TLSMode, Host: opts.Host, CACertificate: opts.CACertificate, ClientCertificate: opts.ClientCertificate}.Config()
 	if err != nil {
 		return nil, err
 	}
@@ -168,86 +146,4 @@ func clientOptions(opts options, netTransport plugin.NetTransport) (*redisclient
 			return netTransport.DialContext(ctx, network, addr)
 		},
 	}, nil
-}
-
-func redisTLSConfig(opts options) (*tls.Config, error) {
-	switch opts.TLSMode {
-	case "", "disable":
-		return nil, nil
-	case "require", "verify-ca", "verify-full":
-	default:
-		return nil, fmt.Errorf("%w: unsupported TLS mode %q", plugin.ErrInvalidInput, opts.TLSMode)
-	}
-	cfg := &tls.Config{MinVersion: tls.VersionTLS12}
-	if opts.TLSMode == "require" {
-		cfg.InsecureSkipVerify = true //nolint:gosec // explicit Redis TLS mode matching SQL sslmode=require semantics.
-	}
-	if opts.TLSMode == "verify-full" {
-		cfg.ServerName = opts.Host
-	}
-	if opts.CACertificate != "" {
-		pool := x509.NewCertPool()
-		if !pool.AppendCertsFromPEM([]byte(opts.CACertificate)) {
-			return nil, fmt.Errorf("%w: CA certificate is not valid PEM", plugin.ErrInvalidInput)
-		}
-		cfg.RootCAs = pool
-	}
-	if opts.ClientCertificate != "" {
-		cert, err := tls.X509KeyPair([]byte(opts.ClientCertificate), []byte(opts.ClientCertificate))
-		if err != nil {
-			return nil, fmt.Errorf("%w: client certificate credential must contain certificate and private key PEM", plugin.ErrInvalidInput)
-		}
-		cfg.Certificates = []tls.Certificate{cert}
-	}
-	return cfg, nil
-}
-
-func boolValue(v any, def bool) bool {
-	if b, ok := v.(bool); ok {
-		return b
-	}
-	return def
-}
-
-func intValue(v any, def int) int {
-	switch n := v.(type) {
-	case int:
-		if n > 0 {
-			return n
-		}
-	case int64:
-		if n > 0 {
-			return int(n)
-		}
-	case float64:
-		if n > 0 {
-			return int(n)
-		}
-	}
-	return def
-}
-
-func durationValue(v any, def time.Duration) time.Duration {
-	switch t := v.(type) {
-	case string:
-		if d, err := time.ParseDuration(strings.TrimSpace(t)); err == nil && d > 0 {
-			return d
-		}
-	case float64:
-		if t > 0 {
-			return time.Duration(t) * time.Second
-		}
-	case int:
-		if t > 0 {
-			return time.Duration(t) * time.Second
-		}
-	}
-	return def
-}
-
-func stringDefault(v, def string) string {
-	if strings.TrimSpace(v) == "" {
-		return def
-	}
-	return strings.TrimSpace(v)
 }

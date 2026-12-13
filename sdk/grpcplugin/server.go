@@ -159,20 +159,21 @@ func (s *server) Invoke(ctx context.Context, req *pluginv1.InvokeRequest) (*plug
 		WithProxyPrefix(req.GetProxyPrefix())
 	res, err := route.Handle(rc)
 	if err != nil {
-		return nil, StatusFromError(err)
+		return nil, statusWithAudit(err, rc.AuditDetails())
 	}
 	if dl, ok := res.(*plugin.Download); ok {
 		out, err := encodeDownload(dl)
 		if err != nil {
-			return nil, StatusFromError(err)
+			return nil, statusWithAudit(err, rc.AuditDetails())
 		}
+		out.AuditDetail = rc.AuditDetails()
 		return out, nil
 	}
 	data, err := json.Marshal(res)
 	if err != nil {
-		return nil, StatusFromError(err)
+		return nil, statusWithAudit(err, rc.AuditDetails())
 	}
-	return &pluginv1.InvokeResponse{ResultJson: data}, nil
+	return &pluginv1.InvokeResponse{ResultJson: data, AuditDetail: rc.AuditDetails()}, nil
 }
 
 func encodeDownload(dl *plugin.Download) (*pluginv1.InvokeResponse, error) {

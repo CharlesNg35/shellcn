@@ -32,7 +32,7 @@ var errNoContainerShell = fmt.Errorf("%w: this container has no shell or file ut
 // plugin-agnostic.
 func ContainerFilesTab(prefix string) plugin.Panel {
 	return plugin.Panel{
-		Key: "files", Label: "Files", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "folder"},
+		Key: "files", Label: "Files", Icon: plugin.Lucide("folder"),
 		Type:   plugin.PanelFileBrowser,
 		Source: &plugin.DataSource{RouteID: prefix + ".files.list", Params: map[string]string{"id": "${resource.uid}", "path": "/"}},
 		Config: plugin.FileBrowserConfig{

@@ -170,7 +170,7 @@ func dropSchema(rc *plugin.RequestContext) (any, error) {
 	if err := ensureWritable(s); err != nil {
 		return nil, err
 	}
-	name, err := pgIdent.Existing(paramOf(rc, "schema"))
+	name, err := pgIdent.Existing(rc.ParamOrQuery("schema"))
 	if err != nil {
 		return nil, err
 	}

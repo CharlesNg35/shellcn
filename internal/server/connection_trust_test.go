@@ -2,6 +2,8 @@ package server_test
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -30,6 +32,7 @@ func (pinPlugin) Manifest() plugin.Manifest {
 			{Key: "host", Label: "Host", Type: plugin.FieldText},
 			{Key: "challenge_field", Label: "Challenge field", Type: plugin.FieldText},
 			{Key: "challenge_value", Label: "Challenge value", Type: plugin.FieldText},
+			{Key: "challenge_expected", Label: "Challenge expected", Type: plugin.FieldText},
 			{Key: "token", Label: "Token", Type: plugin.FieldPassword, Secret: true},
 		}}}},
 	}
@@ -38,7 +41,10 @@ func (pinPlugin) Manifest() plugin.Manifest {
 func (pinPlugin) Routes() []plugin.Route { return nil }
 
 func (pinPlugin) Connect(_ context.Context, cfg plugin.ConnectConfig) (plugin.Session, error) {
-	s := pinSession{pin: cfg.String("pin"), field: cfg.String("challenge_field"), value: cfg.String("challenge_value")}
+	s := pinSession{
+		pin: cfg.String("pin"), field: cfg.String("challenge_field"),
+		value: cfg.String("challenge_value"), expected: cfg.String("challenge_expected"),
+	}
 	if s.field == "" {
 		s.field = "pin"
 	}
@@ -51,14 +57,15 @@ func (pinPlugin) Connect(_ context.Context, cfg plugin.ConnectConfig) (plugin.Se
 // pinSession challenges for value in field until pin holds it; field and
 // value are configurable so tests can model a plugin that targets the wrong
 // field or offers a malformed identity.
-type pinSession struct{ pin, field, value string }
+type pinSession struct{ pin, field, value, expected string }
 
 func (s pinSession) HealthCheck(context.Context) error {
 	if s.pin == s.value {
 		return nil
 	}
 	return &plugin.UntrustedError{Challenge: plugin.TrustChallenge{
-		Field: s.field, Value: s.value, Kind: "certificate", Subject: "CN=test", Mismatch: s.pin != "",
+		Field: s.field, Value: s.value, Kind: "certificate", Subject: "CN=test",
+		Mismatch: s.pin != "", Expected: s.expected,
 	}}
 }
 
@@ -169,30 +176,43 @@ func TestTrustOnlyWritesDeclaredPinsThroughTheirValidators(t *testing.T) {
 	}
 }
 
-func TestTrustAuditRecordsPreviousAndNewPin(t *testing.T) {
-	h := newHarness(t, func(d *server.Deps) { d.Plugins.MustRegister(pinPlugin{}) })
-	presented := "SHA256:" + strings.Repeat("AB:", 60) + "CD"
-	_ = h.store.Connections.Create(context.Background(), &models.Connection{
-		ID: "c-pin", Name: "pin", Protocol: "pinned", OwnerID: "op", Transport: "direct",
-		Config: map[string]any{"pin": "SHA256:00:11", "challenge_value": presented},
-	})
-	if got := keepalive(t, h, "op"); got.Trust == nil || !got.Trust.Mismatch {
-		t.Fatalf("connect = %+v, want a mismatch challenge", got)
-	}
-	resp := h.do(t, http.MethodPost, "/api/connections/c-pin/session/trust", "op", strings.NewReader(`{"value":"`+presented+`"}`))
-	if resp.Status != http.StatusOK {
-		t.Fatalf("trust: status=%d body=%s", resp.Status, resp.Body)
-	}
+func TestTrustAuditLogsFingerprintsNeverKeyMaterial(t *testing.T) {
+	const rawKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHtexamplekeymaterialexamplekeymaterial12"
+	const oldPrint = "SHA256:nThbg6kXUpJWGl7E1IGOCspRomTxdCARLviKw6E5SY8"
+	presented := "SHA256:" + strings.Repeat("AB:", 31) + "CD"
+	sum := sha256.Sum256([]byte(rawKey))
+	digest := "sha256:" + hex.EncodeToString(sum[:])
 
-	rows, err := h.store.Audit.List(context.Background(), store.AuditFilter{Event: "connection.trust"})
-	if err != nil || len(rows) != 1 {
-		t.Fatalf("audit rows = %d (%v)", len(rows), err)
-	}
-	p := rows[0].Params
-	if p["previous"] != "SHA256:00:11" || p["field"] != "pin" || p["kind"] != "certificate" {
-		t.Fatalf("audit params = %#v", p)
-	}
-	if !strings.HasPrefix(p["new"], "sha256:") || len(p["new"]) != len("sha256:")+64 {
-		t.Fatalf("long pin not digested: %q", p["new"])
+	for name, tc := range map[string]struct{ expected, previous string }{
+		"the plugin's fingerprint of the old pin":      {expected: oldPrint, previous: oldPrint},
+		"a raw stored key the plugin did not describe": {previous: digest},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t, func(d *server.Deps) { d.Plugins.MustRegister(pinPlugin{}) })
+			_ = h.store.Connections.Create(context.Background(), &models.Connection{
+				ID: "c-pin", Name: "pin", Protocol: "pinned", OwnerID: "op", Transport: "direct",
+				Config: map[string]any{"pin": rawKey, "challenge_value": presented, "challenge_expected": tc.expected},
+			})
+			if got := keepalive(t, h, "op"); got.Trust == nil || !got.Trust.Mismatch {
+				t.Fatalf("connect = %+v, want a mismatch challenge", got)
+			}
+			resp := h.do(t, http.MethodPost, "/api/connections/c-pin/session/trust", "op", strings.NewReader(`{"value":"`+presented+`"}`))
+			if resp.Status != http.StatusOK {
+				t.Fatalf("trust: status=%d body=%s", resp.Status, resp.Body)
+			}
+			rows, err := h.store.Audit.List(context.Background(), store.AuditFilter{Event: "connection.trust"})
+			if err != nil || len(rows) != 1 {
+				t.Fatalf("audit rows = %d (%v)", len(rows), err)
+			}
+			p := rows[0].Params
+			if p["previous"] != tc.previous || p["new"] != presented || p["field"] != "pin" {
+				t.Fatalf("audit params = %#v", p)
+			}
+			for _, v := range p {
+				if strings.Contains(v, "AAAAC3") {
+					t.Fatalf("audit params carry key material: %#v", p)
+				}
+			}
+		})
 	}
 }

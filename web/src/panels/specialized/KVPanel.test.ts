@@ -3,8 +3,12 @@ import { flushPromises, mount } from "@vue/test-utils";
 import { installFetch } from "@/test/fetchMock";
 import { createPinia, setActivePinia } from "pinia";
 import KVPanel from "./KVPanel.vue";
+import { seedConnection } from "@/test/seedConnection";
 
-beforeEach(() => setActivePinia(createPinia()));
+beforeEach(() => {
+  setActivePinia(createPinia());
+  seedConnection();
+});
 
 interface ListCall {
   cursor: string;

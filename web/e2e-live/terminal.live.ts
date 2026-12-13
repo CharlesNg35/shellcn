@@ -1,4 +1,5 @@
 import { connectionSpecs } from "./connections";
+import { docker, targetContainer } from "./docker";
 import { pluginManifest } from "./manifest";
 import {
   createConnection,
@@ -192,4 +193,19 @@ test("reconnects after the shell exits", async ({ page }) => {
   await expect(notice).toBeHidden();
   await typeInTerminal(page, "echo back-again-$((5+5))");
   await expectShellPrints(page, "back-again-10");
+});
+
+test("reconnects on the first try after the server drops the connection", async ({
+  page,
+}) => {
+  const notice = page.locator('[data-test="terminal-connection-notice"]');
+  // Ending every per-user sshd cuts the transport under the open session.
+  docker("exec", targetContainer("ssh"), "pkill", "-f", "sshd[a-z.-]*: [^ ]+@");
+  await expect(notice).toBeVisible({ timeout: 20_000 });
+  await expect(notice).not.toContainText(/wait:|EOF|exit status/);
+  await notice.getByRole("button", { name: "Reconnect" }).click();
+  await waitConnected(page);
+  await expect(notice).toBeHidden();
+  await typeInTerminal(page, "echo after-drop-$((4+4))");
+  await expectShellPrints(page, "after-drop-8");
 });

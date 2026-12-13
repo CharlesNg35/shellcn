@@ -1,9 +1,11 @@
 package sqldb
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/charlesng35/shellcn/sdk/plugin"
@@ -120,11 +122,45 @@ func TestQueryStreamErrorFrameLocatesTheError(t *testing.T) {
 	}
 }
 
-func TestQueryStreamErrorFrameDropsSentinelPrefixes(t *testing.T) {
+// errConn fails each statement the way its text names.
+type errConn struct{ fakeConn }
+
+func (c *errConn) Run(_ context.Context, statement string, _ int) (StatementResult, error) {
+	switch statement {
+	case "typed":
+		return StatementResult{}, fmt.Errorf("%w: ERROR: relation \"nope\" does not exist", plugin.ErrUnavailable)
+	default:
+		return StatementResult{}, errors.New("dial tcp 10.0.4.7:5432: password authentication failed for user admin")
+	}
+}
+
+// A console shows a typed driver error without its sentinel prefix; an
+// untyped one is internal and shows only its status and the ref of its audit
+// row.
+func TestQueryStreamErrorFramesFollowThePublicErrorRule(t *testing.T) {
 	q := QueryStream{Syntax: PostgresSyntax}
-	frame := q.errorFrame("r", fmt.Errorf("%w: ERROR: relation \"nope\" does not exist", plugin.ErrUnavailable))
-	if frame.Error != `ERROR: relation "nope" does not exist` {
-		t.Fatalf("error = %q", frame.Error)
+	q.Open = func(context.Context) (QueryConn, error) { return &errConn{}, nil }
+	var mu sync.Mutex
+	var refs []string
+	rc := plugin.NewRequestContext(context.Background(), plugin.User{}, nil, nil, nil, nil).
+		WithAuditHook(func(_ context.Context, _ plugin.AuditResult, params map[string]string, _ error) {
+			mu.Lock()
+			refs = append(refs, params["ref"])
+			mu.Unlock()
+		})
+	client, in, out := newPipeClient(t)
+	done := make(chan struct{})
+	go func() { _ = q.Serve(rc, client); close(done) }()
+	t.Cleanup(func() { _ = in.Close(); <-done })
+
+	if frame := send(t, in, out, QueryRequest{Query: "typed"}); frame["error"] != `ERROR: relation "nope" does not exist` {
+		t.Errorf("typed error = %v", frame["error"])
+	}
+	frame := send(t, in, out, QueryRequest{Query: "dial"})
+	mu.Lock()
+	defer mu.Unlock()
+	if len(refs) != 2 || refs[0] != "" || refs[1] == "" || frame["error"] != "Internal Server Error (ref "+refs[1]+")" {
+		t.Errorf("internal error frame = %v, audited refs %q", frame["error"], refs)
 	}
 }
 

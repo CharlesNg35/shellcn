@@ -32,7 +32,7 @@ func (p *Plugin) Manifest() plugin.Manifest {
 		Version:             "0.1.0",
 		Title:               "SMB",
 		Description:         "File browser for SMB/CIFS shares.",
-		Icon:                plugin.Icon{Type: plugin.IconLucide, Value: "hard-drive"},
+		Icon:                plugin.Lucide("hard-drive"),
 		Category:            plugin.CategoryFiles,
 		Config:              configSchema(),
 		Capabilities:        []plugin.Capability{"filesystem"},

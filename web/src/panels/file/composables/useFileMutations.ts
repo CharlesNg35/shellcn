@@ -1,3 +1,4 @@
+import { ApiError } from "@/api/client";
 import { runAction } from "@/api/dataSource";
 import type { FileEntry } from "@/types/projection";
 import { describeFileError, type FileFeedback } from "./useFileFeedback";
@@ -12,6 +13,9 @@ export interface BulkDeleteResult {
   deleted: number;
   failed: BulkDeleteFailure[];
 }
+
+export type TransferResult =
+  { status: "done" | "failed" } | { status: "conflict"; reason: string };
 
 export interface FileMutationsOptions {
   connectionId: () => string;
@@ -137,5 +141,55 @@ export function useFileMutations(options: FileMutationsOptions) {
     );
   }
 
-  return { mkdir, rename, remove, removeMany, chmod };
+  function chown(
+    paths: string[],
+    owner: string,
+    group: string,
+  ): Promise<boolean> {
+    const routeId = routes.chown.value;
+    if (!routeId || paths.length === 0 || (!owner && !group))
+      return Promise.resolve(false);
+    return feedback.run(
+      "chown",
+      () => action(routeId, { paths, owner, group }, routes.baseParams()),
+      { success: "Ownership updated.", after: options.refresh },
+    );
+  }
+
+  // Moves or copies without asking, as a drag or a pane-to-pane transfer does.
+  // A name already taken at the destination is left for the caller to resolve.
+  async function transfer(
+    kind: "move" | "copy",
+    paths: string[],
+    destination: string,
+  ): Promise<TransferResult> {
+    const routeId = kind === "move" ? routes.move.value : routes.copy.value;
+    if (!routeId || paths.length === 0) return { status: "failed" };
+    let conflict = "";
+    const noun = paths.length === 1 ? "item" : `${paths.length} items`;
+    const ok = await feedback.run(
+      kind,
+      () =>
+        action(
+          routeId,
+          { paths, destination, overwrite: false },
+          routes.baseParams(),
+        ),
+      {
+        success: `${kind === "move" ? "Moved" : "Copied"} ${noun} to ${destination}.`,
+        after: options.refresh,
+        quiet: (e) => {
+          if (!(e instanceof ApiError && e.status === 409)) return false;
+          conflict = describeFileError(e);
+          return true;
+        },
+      },
+    );
+    if (ok) return { status: "done" };
+    return conflict
+      ? { status: "conflict", reason: conflict }
+      : { status: "failed" };
+  }
+
+  return { mkdir, rename, remove, removeMany, chmod, chown, transfer };
 }

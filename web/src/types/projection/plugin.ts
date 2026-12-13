@@ -41,4 +41,6 @@ export interface PluginProjection {
   streams?: Stream[];
   recording?: RecordingCapability[];
   panelConfigSchemas?: Record<string, PanelConfigSchema>;
+  // privilegedRoutes are the write routes a panel save confirms by a typed phrase.
+  privilegedRoutes?: string[];
 }

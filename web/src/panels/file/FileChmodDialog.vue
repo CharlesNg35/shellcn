@@ -96,7 +96,7 @@ function submit(): void {
           :disabled="busy"
         />
       </label>
-      <small v-if="invalid" class="text-danger-500">
+      <small v-if="invalid" class="text-red-600 dark:text-red-400">
         Enter a 3 or 4 digit octal mode (e.g. 0644).
       </small>
       <AppAlert v-if="locksFolders" tone="warning">

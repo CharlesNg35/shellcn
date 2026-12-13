@@ -3,7 +3,6 @@ package rdp
 import (
 	"context"
 	"fmt"
-	"io"
 	"sync/atomic"
 
 	"github.com/x90skysn3k/grdp/core"
@@ -56,15 +55,7 @@ func (s *Session) Close() error { return nil }
 // rdpSession recovers the concrete Session from rc.Session, looking through the
 // core's borrowed Handle (which exposes the live session via Session()).
 func rdpSession(sess plugin.Session) (*Session, error) {
-	if s, ok := sess.(*Session); ok {
-		return s, nil
-	}
-	if h, ok := sess.(interface{ Session() plugin.Session }); ok {
-		if s, ok := h.Session().(*Session); ok {
-			return s, nil
-		}
-	}
-	return nil, fmt.Errorf("%w: rdp session unavailable", plugin.ErrUnavailable)
+	return plugin.SessionAs[*Session](sess, fmt.Errorf("%w: rdp session unavailable", plugin.ErrUnavailable))
 }
 
 // desktopStream connects to the RDP host (credentials stay server-side) and
@@ -76,38 +67,38 @@ func desktopStream(rc *plugin.RequestContext, client plugin.ClientStream) error 
 		return err
 	}
 	fb := rfb.NewFramebufferServer(client, sess.opts.width, sess.opts.height)
-	upstream := make(chan error, 1)
-	g, err := dialRDP(client.Context(), sess.opts, rdpHandlers{
-		bitmap: func(rects []pdu.BitmapData) {
-			for i := range rects {
-				pushBitmap(fb, &rects[i])
-			}
-		},
-		closed: func(e error) { trySend(upstream, e) },
-	})
-	if err != nil {
+	d := newDesktop(client.Context(), sess.opts, fb, dialClient)
+	d.onRedial = func(width, height int, err error) { auditResize(rc, width, height, err) }
+	if err := d.start(); err != nil {
 		return err
 	}
-	defer g.Close()
+	defer d.close()
 
-	served := make(chan error, 1)
-	var sink rfb.InputSink = &bridge{out: g}
+	var sink rfb.InputSink = desktopSink{bridge: &bridge{out: d, unicodeText: sess.opts.unicodeText}, desktop: d}
 	if sess.opts.viewOnly {
 		sink = nil
 	}
+	served := make(chan error, 1)
 	go func() { served <- fb.Serve(sink) }()
+	return d.wait(served)
+}
 
-	select {
-	case <-client.Context().Done():
-		return nil
-	case err := <-served:
-		return err
-	case err := <-upstream:
-		if err == io.EOF {
-			return nil
-		}
-		return err
+// auditResize records a resize logon: the target logs each one, so the
+// gateway's audit does too.
+func auditResize(rc *plugin.RequestContext, width, height int, err error) {
+	params := map[string]string{"operation": "resize-logon", "size": fmt.Sprintf("%dx%d", width, height)}
+	if err != nil {
+		rc.Audit(plugin.AuditError, params, err)
+		return
 	}
+	rc.Audit(plugin.AuditAllowed, params, nil)
+}
+
+// desktopSink is the browser's input path: keys and pointer through the
+// bridge, resize requests to the desktop.
+type desktopSink struct {
+	*bridge
+	*desktop
 }
 
 func pushBitmap(fb *rfb.FramebufferServer, bm *pdu.BitmapData) {

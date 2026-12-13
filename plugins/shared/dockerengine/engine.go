@@ -1,6 +1,7 @@
 package dockerengine
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -224,7 +225,7 @@ func TreeCompose(rc *plugin.RequestContext) (any, error) {
 		nodes = append(nodes, plugin.TreeNode{
 			Key:   "compose:" + name,
 			Label: name,
-			Icon:  plugin.Icon{Type: plugin.IconLucide, Value: "workflow"},
+			Icon:  plugin.Lucide("workflow"),
 			Ref:   &plugin.ResourceIdentity{Kind: "compose", Name: name, UID: name},
 			Leaf:  true,
 			Badge: &plugin.Badge{Value: r["containers"], Severity: plugin.SeverityInfo},
@@ -883,7 +884,7 @@ func (s *Session) openLogs(ctx context.Context, params map[string]string) (plugi
 		Follow:     boolParam(params, "follow", true),
 		Timestamps: boolParam(params, "timestamps", true),
 		Since:      params["since"],
-		Tail:       stringDefault(params["tail"], "200"),
+		Tail:       cmp.Or(params["tail"], "200"),
 	})
 	if err != nil {
 		return nil, DockerErr(err)
@@ -1428,15 +1429,15 @@ func mapKeys[V any](m map[string]V) []string {
 func iconForKind(kind string) plugin.Icon {
 	switch kind {
 	case "container":
-		return plugin.Icon{Type: plugin.IconLucide, Value: "box"}
+		return plugin.Lucide("box")
 	case "image":
-		return plugin.Icon{Type: plugin.IconLucide, Value: "layers"}
+		return plugin.Lucide("layers")
 	case "volume":
-		return plugin.Icon{Type: plugin.IconLucide, Value: "database"}
+		return plugin.Lucide("database")
 	case "network":
-		return plugin.Icon{Type: plugin.IconLucide, Value: "globe"}
+		return plugin.Lucide("globe")
 	default:
-		return plugin.Icon{Type: plugin.IconLucide, Value: "box"}
+		return plugin.Lucide("box")
 	}
 }
 
@@ -1630,13 +1631,6 @@ func portMap(ports network.PortMap) string {
 	}
 	sort.Strings(out)
 	return strings.Join(out, ", ")
-}
-
-func stringDefault(s, fallback string) string {
-	if s == "" {
-		return fallback
-	}
-	return s
 }
 
 func boolParam(params map[string]string, key string, fallback bool) bool {

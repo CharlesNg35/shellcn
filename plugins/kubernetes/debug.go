@@ -18,7 +18,7 @@ const defaultDebugImage = "busybox:1.36"
 // into it via the open_panel effect (passing the name through ${response.container}).
 func debugAction() plugin.Action {
 	return plugin.Action{
-		ID: "kubernetes.pod.debug", Label: "Debug", Icon: lucide("bug"),
+		ID: "kubernetes.pod.debug", Label: "Debug", Icon: plugin.Lucide("bug"),
 		RouteID: "kubernetes.pod.debug.create",
 		Params:  map[string]string{"namespace": "${resource.namespace}", "name": "${resource.name}"},
 		Confirm: true,
@@ -31,7 +31,7 @@ func debugAction() plugin.Action {
 		OnSuccess: &plugin.ActionSuccess{Effects: []plugin.ActionEffect{{
 			Type: plugin.ActionEffectOpenPanel,
 			OpenPanel: &plugin.OpenPanelEffect{
-				Open: plugin.OpenDock, Panel: plugin.PanelTerminal, Title: "Debug · ${response.name}", Icon: lucide("bug"),
+				Open: plugin.OpenDock, Panel: plugin.PanelTerminal, Title: "Debug · ${response.name}", Icon: plugin.Lucide("bug"),
 				Source: &plugin.DataSource{
 					RouteID: "kubernetes.pod.exec", Method: plugin.MethodWS,
 					Params: map[string]string{

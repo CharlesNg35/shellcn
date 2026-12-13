@@ -9,6 +9,8 @@ import SkeletonList from "@/components/SkeletonList.vue";
 import SchemaForm from "./SchemaForm.vue";
 import { useUnsavedChangesWarning } from "@/composables/useUnsavedChangesWarning";
 import { useCloseGuard } from "@/panels/core/closeGuard";
+import PrivilegedSaveDialog from "../shared/PrivilegedSaveDialog.vue";
+import { usePrivilegedSave } from "../shared/usePrivilegedSave";
 import type { FieldError } from "./collect";
 import { ApiError } from "@/api/client";
 
@@ -17,6 +19,15 @@ const emit = defineEmits<{ close: [] }>();
 const toast = useToast();
 
 const formConfig = computed(() => props.config as FormPanelConfig | undefined);
+const submitLabel = computed(
+  () =>
+    formConfig.value?.submitLabel ??
+    (formConfig.value?.submitRouteId ? "Save" : undefined),
+);
+const privilegedSave = usePrivilegedSave(
+  props,
+  () => submitLabel.value ?? "Save",
+);
 const schema = ref<Schema | null>(null);
 const loading = ref(true);
 const submitting = ref(false);
@@ -53,6 +64,7 @@ async function load(): Promise<void> {
 async function submit(value: Record<string, unknown>): Promise<void> {
   const routeId = formConfig.value?.submitRouteId;
   if (!routeId) return;
+  if (!(await privilegedSave.confirm(routeId))) return;
   submitting.value = true;
   try {
     await runFormAction(
@@ -102,15 +114,18 @@ watch(() => [props.connectionId, props.resource?.uid], load, {
       v-else-if="schema"
       ref="formRef"
       :schema="schema"
-      :submit-label="
-        formConfig?.submitLabel ??
-        (formConfig?.submitRouteId ? 'Save' : undefined)
-      "
-      :busy="submitting"
+      :submit-label="submitLabel"
+      :busy="submitting || !privilegedSave.ready.value"
       :connection-id="connectionId"
       :resource="resource"
       :record="record"
       @submit="submit"
+    />
+    <PrivilegedSaveDialog
+      :save="privilegedSave"
+      :connection-id="connectionId"
+      :resource="resource"
+      :record="record"
     />
   </div>
 </template>

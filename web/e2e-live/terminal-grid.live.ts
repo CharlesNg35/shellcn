@@ -13,10 +13,12 @@ const name = uniqueName("live-ssh-grid");
 test.beforeAll(async ({ browser }) => {
   const page = await browser.newPage();
   const manifest = await pluginManifest(page.request, "ssh");
-  await createConnection(page, manifest.title, name, {
-    ...connectionSpecs.ssh.fields(manifest),
-    terminal_layout: { select: "Terminal grid" },
-  });
+  await createConnection(
+    page,
+    manifest.title,
+    name,
+    connectionSpecs.ssh.fields(manifest),
+  );
   await page.close();
 });
 
@@ -56,7 +58,10 @@ test("splitting keeps running panes and closing a pane ends only its shell", asy
     /^1 of 1$/,
   );
 
-  await page.getByRole("button", { name: "Close active pane" }).click();
+  await page
+    .locator('[data-terminal-grid-pane][aria-label$="(active)"]')
+    .getByRole("button", { name: "Close pane" })
+    .click();
   await expect(panes).toHaveCount(1);
 
   // The remaining pane is still a live shell.

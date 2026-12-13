@@ -36,7 +36,10 @@ export function useChart(
     });
     chart.data.datasets.length = next.datasets.length;
     // Streaming updates skip the animation: easing every sample makes a
-    // sliding window wobble and costs a frame of work per update.
+    // sliding window wobble and costs a frame of work per update. A running
+    // animation (the mount one) is stopped first, or it lands on its stale
+    // target and wipes the first sample.
+    chart.stop();
     chart.update("none");
   });
 

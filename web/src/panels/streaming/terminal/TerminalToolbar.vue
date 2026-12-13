@@ -4,22 +4,24 @@ import Button from "primevue/button";
 import Tag from "primevue/tag";
 import Tooltip from "primevue/tooltip";
 import AppIcon from "@/components/AppIcon.vue";
-import TerminalSettings from "./TerminalSettings.vue";
 import { shortcutLabel, TerminalCommand } from "./keymap";
 import type { ConnectionState } from "./connectionState";
 
 const props = defineProps<{
   state: ConnectionState;
   reason?: string | null;
-  fontSize: number;
-  zoomEnabled: boolean;
+  title: string;
+  active?: boolean;
+  paneCount?: number;
+  maximized?: boolean;
   searchEnabled: boolean;
   searchOpen: boolean;
   mac: boolean;
   canPaste: boolean;
-  columns?: number;
-  paneCommands?: boolean;
   broadcasting?: boolean;
+  // The pane's connection card is showing its state and Reconnect, so the
+  // header keeps only the dot and gives the title the room.
+  noticeShown?: boolean;
 }>();
 const emit = defineEmits<{
   command: [command: TerminalCommand];
@@ -28,15 +30,25 @@ const emit = defineEmits<{
 const vTooltip = Tooltip;
 const root = ref<HTMLElement | null>(null);
 
+// Focus moved by a shortcut comes from script, which browsers do not treat as
+// :focus-visible, so the ring is forced until the control loses focus.
+const KEYBOARD_FOCUS = ["ring-2", "ring-primary-500", "ring-inset"];
+
 function focus(): void {
-  root.value
-    ?.querySelector<HTMLElement>("button:not([disabled]), [tabindex='0']")
-    ?.focus();
+  const el = root.value?.querySelector<HTMLElement>(
+    "button:not([disabled]), [tabindex='0']",
+  );
+  if (!el) return;
+  el.classList.add(...KEYBOARD_FOCUS);
+  el.addEventListener("blur", () => el.classList.remove(...KEYBOARD_FOCUS), {
+    once: true,
+  });
+  el.focus();
 }
 defineExpose({ focus });
 
 const iconButton =
-  "flex h-7 w-7 shrink-0 items-center justify-center rounded p-0 text-surface-600 transition-colors hover:bg-surface-100 hover:text-surface-900 dark:text-surface-300 dark:hover:bg-surface-800 dark:hover:text-surface-0";
+  "flex h-6 w-6 shrink-0 items-center justify-center rounded p-0 text-surface-600 transition-colors hover:bg-surface-100 hover:text-surface-900 dark:text-surface-300 dark:hover:bg-surface-800 dark:hover:text-surface-0";
 
 const toneClass: Record<ConnectionState["tone"], string> = {
   ok: "bg-emerald-500",
@@ -56,28 +68,53 @@ function tip(label: string, command?: TerminalCommand) {
   <div
     ref="root"
     role="toolbar"
-    aria-label="Terminal"
-    class="@container flex min-h-9 shrink-0 items-center gap-1 border-b border-surface-200 bg-surface-0 px-2 dark:border-surface-800 dark:bg-surface-950"
+    :aria-label="`${title} controls`"
+    :draggable="(paneCount ?? 1) > 1"
+    :data-pane-drag-handle="(paneCount ?? 1) > 1 ? '' : undefined"
+    class="@container flex h-8 shrink-0 items-center gap-1 border-b px-2 transition-colors motion-reduce:transition-none"
+    :style="(paneCount ?? 1) > 1 ? { cursor: 'grab' } : undefined"
+    :class="
+      active
+        ? 'border-primary-500/60 bg-primary-50/60 dark:border-primary-400/50 dark:bg-primary-950/30'
+        : 'border-surface-200 bg-surface-50 dark:border-surface-800 dark:bg-surface-900'
+    "
   >
     <div
-      class="flex min-w-0 items-center gap-1.5 pr-1 text-xs text-surface-600 dark:text-surface-300"
+      class="flex min-w-0 flex-1 items-center gap-1.5 text-xs"
       :title="reason ?? undefined"
     >
       <span
+        v-tooltip.bottom="reason ? `${state.label}: ${reason}` : state.label"
+        role="img"
+        :aria-label="state.label"
         class="h-2 w-2 shrink-0 rounded-full"
         :class="toneClass[state.tone]"
-        aria-hidden="true"
+        data-test="terminal-status-dot"
       />
-      <span class="truncate" aria-hidden="true" data-test="terminal-status">{{
-        state.label
-      }}</span>
+      <span
+        class="min-w-0 truncate font-medium"
+        :class="
+          active
+            ? 'text-surface-900 dark:text-surface-0'
+            : 'text-surface-600 dark:text-surface-300'
+        "
+        data-test="terminal-title"
+        >{{ title }}</span
+      >
+      <span
+        class="shrink-0 truncate text-muted-color"
+        :class="{ 'sr-only': state.tone === 'ok' || noticeShown }"
+        aria-hidden="true"
+        data-test="terminal-status"
+        >{{ state.label }}</span
+      >
       <span class="sr-only" role="status" aria-live="polite">{{
         state.announcement
       }}</span>
       <Tag
         v-if="broadcasting"
         severity="warn"
-        class="shrink-0 text-[11px]"
+        class="shrink-0 px-1.5 py-0 text-[11px]"
         data-test="terminal-broadcasting"
       >
         <AppIcon
@@ -85,11 +122,11 @@ function tip(label: string, command?: TerminalCommand) {
           :size="12"
           aria-hidden="true"
         />
-        Broadcast
+        <span class="hidden @[22rem]:inline">Broadcast</span>
       </Tag>
     </div>
     <Button
-      v-if="state.tone !== 'ok'"
+      v-if="state.tone !== 'ok' && !noticeShown"
       v-tooltip.bottom="tip('Reconnect')"
       type="button"
       text
@@ -101,9 +138,8 @@ function tip(label: string, command?: TerminalCommand) {
       <AppIcon :icon="{ type: 'lucide', value: 'refresh-cw' }" :size="14" />
     </Button>
 
-    <div class="flex min-w-0 flex-1 items-center justify-end gap-0.5">
+    <div class="flex shrink-0 items-center justify-end gap-0.5">
       <slot name="controls" />
-      <slot name="recording" />
       <Button
         v-if="searchEnabled"
         v-tooltip.bottom="tip('Find', TerminalCommand.Find)"
@@ -115,11 +151,11 @@ function tip(label: string, command?: TerminalCommand) {
         :pt="{ root: iconButton }"
         @click="emit('command', TerminalCommand.Find)"
       >
-        <AppIcon :icon="{ type: 'lucide', value: 'search' }" :size="15" />
+        <AppIcon :icon="{ type: 'lucide', value: 'search' }" :size="14" />
       </Button>
-      <!-- Narrow grid panes keep find and settings; the rest stays reachable from
-           the context menu and the keyboard. -->
-      <div class="hidden items-center gap-0.5 @[26rem]:flex">
+      <!-- Narrow panes keep find, maximize and close; the rest stays reachable
+           from the context menu and the keyboard. -->
+      <div class="hidden items-center gap-0.5 @[30rem]:flex">
         <Button
           v-tooltip.bottom="
             tip('Copy selection', mac ? undefined : TerminalCommand.Copy)
@@ -131,7 +167,7 @@ function tip(label: string, command?: TerminalCommand) {
           :pt="{ root: iconButton }"
           @click="emit('command', TerminalCommand.Copy)"
         >
-          <AppIcon :icon="{ type: 'lucide', value: 'copy' }" :size="15" />
+          <AppIcon :icon="{ type: 'lucide', value: 'copy' }" :size="14" />
         </Button>
         <Button
           v-if="canPaste"
@@ -147,7 +183,7 @@ function tip(label: string, command?: TerminalCommand) {
         >
           <AppIcon
             :icon="{ type: 'lucide', value: 'clipboard-paste' }"
-            :size="15"
+            :size="14"
           />
         </Button>
         <Button
@@ -159,7 +195,7 @@ function tip(label: string, command?: TerminalCommand) {
           :pt="{ root: iconButton }"
           @click="emit('command', TerminalCommand.Clear)"
         >
-          <AppIcon :icon="{ type: 'lucide', value: 'eraser' }" :size="15" />
+          <AppIcon :icon="{ type: 'lucide', value: 'eraser' }" :size="14" />
         </Button>
         <Button
           v-tooltip.bottom="tip('Save output', TerminalCommand.SaveOutput)"
@@ -170,57 +206,45 @@ function tip(label: string, command?: TerminalCommand) {
           :pt="{ root: iconButton }"
           @click="emit('command', TerminalCommand.SaveOutput)"
         >
-          <AppIcon :icon="{ type: 'lucide', value: 'file-down' }" :size="15" />
+          <AppIcon :icon="{ type: 'lucide', value: 'file-down' }" :size="14" />
         </Button>
       </div>
-      <div v-if="zoomEnabled" class="hidden items-center gap-0.5 @[34rem]:flex">
-        <span
-          class="mx-1 h-4 w-px bg-surface-200 dark:bg-surface-800"
-          aria-hidden="true"
-        />
+      <template v-if="(paneCount ?? 1) > 1">
         <Button
-          v-tooltip.bottom="tip('Smaller text', TerminalCommand.ZoomOut)"
+          v-tooltip.bottom="
+            tip(
+              maximized ? 'Restore pane' : 'Maximize pane',
+              TerminalCommand.Maximize,
+            )
+          "
           type="button"
           text
           severity="secondary"
-          aria-label="Zoom out"
+          :aria-label="maximized ? 'Restore pane' : 'Maximize pane'"
+          :aria-pressed="maximized"
           :pt="{ root: iconButton }"
-          @click="emit('command', TerminalCommand.ZoomOut)"
+          @click="emit('command', TerminalCommand.Maximize)"
         >
-          <AppIcon :icon="{ type: 'lucide', value: 'minus' }" :size="14" />
+          <AppIcon
+            :icon="{
+              type: 'lucide',
+              value: maximized ? 'minimize-2' : 'maximize-2',
+            }"
+            :size="14"
+          />
         </Button>
         <Button
-          v-tooltip.bottom="tip('Reset text size', TerminalCommand.ZoomReset)"
+          v-tooltip.bottom="tip('Close pane', TerminalCommand.ClosePane)"
           type="button"
           text
           severity="secondary"
-          :aria-label="`Reset zoom from ${fontSize}px`"
-          :label="`${fontSize}px`"
-          :pt="{
-            root: 'flex h-7 min-w-10 items-center justify-center rounded px-1 transition-colors hover:bg-surface-100 dark:hover:bg-surface-800',
-            label:
-              'text-[11px] tabular-nums text-surface-600 dark:text-surface-300',
-          }"
-          @click="emit('command', TerminalCommand.ZoomReset)"
-        />
-        <Button
-          v-tooltip.bottom="tip('Larger text', TerminalCommand.ZoomIn)"
-          type="button"
-          text
-          severity="secondary"
-          aria-label="Zoom in"
+          aria-label="Close pane"
           :pt="{ root: iconButton }"
-          @click="emit('command', TerminalCommand.ZoomIn)"
+          @click="emit('command', TerminalCommand.ClosePane)"
         >
-          <AppIcon :icon="{ type: 'lucide', value: 'plus' }" :size="14" />
+          <AppIcon :icon="{ type: 'lucide', value: 'x' }" :size="14" />
         </Button>
-      </div>
-      <TerminalSettings
-        :mac="mac"
-        :button-class="iconButton"
-        :columns="columns"
-        :pane-commands="paneCommands"
-      />
+      </template>
     </div>
   </div>
 </template>

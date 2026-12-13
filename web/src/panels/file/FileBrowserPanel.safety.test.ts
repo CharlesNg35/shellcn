@@ -227,7 +227,7 @@ describe("FileBrowserPanel safety", () => {
 
   it("opens a file from the keyboard with Enter", async () => {
     const { w, calls } = await mountPanel();
-    await w.find('button[aria-label="Select notes.txt"]').trigger("keydown", {
+    await w.find('[role="row"][aria-label="notes.txt"]').trigger("keydown", {
       key: "Enter",
     });
     await flushPromises();

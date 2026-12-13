@@ -22,6 +22,7 @@ describe("useKVMembers", () => {
         routes: ref({ list: "kv.members" }),
         keyParams,
         type: ref("zset"),
+        guard: async () => {},
       }),
     )!;
     await flushPromises();

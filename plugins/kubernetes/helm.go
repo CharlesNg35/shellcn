@@ -263,7 +263,7 @@ func helmReleaseResourceType() plugin.ResourceType {
 			Header: plugin.HeaderSpec{Title: "${resource.name}", StatusField: "status", Severities: helmStatusSeverities},
 			Tabs: []plugin.Panel{
 				{
-					Key: "overview", Label: "Overview", Icon: lucide("info"), Type: plugin.PanelObjectDetail,
+					Key: "overview", Label: "Overview", Icon: plugin.Lucide("info"), Type: plugin.PanelObjectDetail,
 					Source: &plugin.DataSource{RouteID: "kubernetes.helm.release", Params: map[string]string{"namespace": "${resource.namespace}", "name": "${resource.name}"}},
 					Config: helmReleaseDetailConfig(),
 				},
@@ -293,6 +293,6 @@ func helmReleaseDetailConfig() plugin.ObjectDetailConfig {
 // TreeHelm lists the Helm sub-items (Releases; Charts/repos are out of scope).
 func TreeHelm(_ *plugin.RequestContext) (any, error) {
 	return plugin.Page[plugin.TreeNode]{Items: []plugin.TreeNode{
-		{Key: "helm:releases", Label: "Releases", Icon: lucide("package"), Leaf: true, ResourceKind: helmKind},
+		{Key: "helm:releases", Label: "Releases", Icon: plugin.Lucide("package"), Leaf: true, ResourceKind: helmKind},
 	}, Total: ptr(1)}, nil
 }

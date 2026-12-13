@@ -11,6 +11,9 @@ export class ApiError extends Error {
   readonly status: number;
   readonly authRequired: boolean;
   readonly fields: ApiFieldError[];
+  // Set when the server says the connection itself is gone for this user
+  // (deleted, or their access revoked), not just a resource inside it.
+  goneConnectionId?: string;
 
   constructor(
     status: number,
@@ -24,6 +27,22 @@ export class ApiError extends Error {
     this.fields = fields;
     this.name = "ApiError";
   }
+}
+
+type ConnectionGoneListener = (connectionId: string) => void;
+const goneListeners = new Set<ConnectionGoneListener>();
+
+export function onConnectionGone(fn: ConnectionGoneListener): () => void {
+  goneListeners.add(fn);
+  return () => goneListeners.delete(fn);
+}
+
+const CONNECTION_PATH = /\/api\/connections\/([^/?#]+)/;
+
+function goneConnectionId(res: Response, url: string): string | undefined {
+  if (res.headers.get("X-ShellCN-Connection") !== "gone") return undefined;
+  const id = CONNECTION_PATH.exec(url)?.[1];
+  return id ? decodeURIComponent(id) : undefined;
 }
 
 let csrfToken = "";
@@ -100,12 +119,39 @@ export async function apiFetch(
     throw err;
   }
 
+  if (res.status === 304 && headers.has("If-None-Match")) return res;
   if (!res.ok) {
     const err = await responseError(res);
+    const url = input instanceof Request ? input.url : String(input);
+    err.goneConnectionId = goneConnectionId(res, url);
     reportApiError(err);
+    if (err.goneConnectionId) {
+      for (const fn of goneListeners) fn(err.goneConnectionId);
+    }
     throw err;
   }
   return res;
+}
+
+export type Revalidated<T> =
+  { changed: false } | { changed: true; body: T; etag: string };
+
+// Re-reads path only if it changed since etag: an unchanged resource costs the
+// server a version check and answers 304 with no body.
+async function getIfChanged<T>(
+  path: string,
+  etag: string,
+): Promise<Revalidated<T>> {
+  const res = await apiFetch(API_BASE + path, {
+    headers: etag ? { "If-None-Match": etag } : undefined,
+    cache: "no-store",
+  });
+  if (res.status === 304) return { changed: false };
+  return {
+    changed: true,
+    body: (await res.json()) as T,
+    etag: res.headers.get("ETag") ?? "",
+  };
 }
 
 async function request<T>(
@@ -128,6 +174,7 @@ async function request<T>(
 
 export const api = {
   get: <T>(path: string) => request<T>("GET", path),
+  getIfChanged,
   post: <T>(path: string, body?: unknown) => request<T>("POST", path, body),
   put: <T>(path: string, body?: unknown) => request<T>("PUT", path, body),
   patch: <T>(path: string, body?: unknown) => request<T>("PATCH", path, body),

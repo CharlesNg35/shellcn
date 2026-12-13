@@ -52,9 +52,6 @@ func TestManifestDeclaresPodmanWorkspace(t *testing.T) {
 			if tab.Type == plugin.PanelHTTPClient {
 				t.Fatalf("podman should not expose a raw API panel: resource=%s tab=%s", res.Kind, tab.Key)
 			}
-			if tab.Type == plugin.PanelTerminalGrid {
-				t.Fatalf("podman should keep exec sessions as single terminal panels: resource=%s tab=%s", res.Kind, tab.Key)
-			}
 			if tab.Key == "inspect" {
 				if tab.Type != plugin.PanelObjectDetail {
 					t.Fatalf("podman inspect should render object details: resource=%s panel=%s", res.Kind, tab.Type)

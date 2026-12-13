@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { KeyCommand, matchKey, shortcutHelp, shortcutKeys } from "./keymap";
+import {
+  shortcutLabel,
+  TerminalCommand,
+} from "@/panels/streaming/terminal/keymap";
 
 function press(
   init: KeyboardEventInit & { code?: string },
@@ -129,5 +133,14 @@ describe("keymap on macOS", () => {
         .flatMap((s) => s.keys)
         .some((k) => k.includes("⌥")),
     ).toBe(false);
+  });
+
+  it("lists the terminal workspace shortcuts in the cheat sheet", () => {
+    const terminal = shortcutHelp(false).filter(
+      (s) => s.section === "Terminal",
+    );
+    expect(terminal.find((s) => s.label === "Split right")?.keys).toEqual([
+      shortcutLabel(TerminalCommand.SplitRight, false),
+    ]);
   });
 });

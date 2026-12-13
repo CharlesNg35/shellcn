@@ -113,12 +113,16 @@ type RequestContext struct {
 	Session Session
 	Storage Storage
 	audit   AuditHook
+	detail  map[string]string
 
 	params map[string]string
 	query  url.Values
 	body   []byte
 	form   url.Values
 	files  map[string][]UploadedFile
+	// formInput is the decoded form once hidden fields are stripped; a nested
+	// value travels as JSON text in form, so stripping it there is not possible.
+	formInput map[string]any
 
 	proxyPrefix string
 }
@@ -165,6 +169,37 @@ func (rc *RequestContext) Audit(result AuditResult, params map[string]string, er
 	}
 }
 
+// AuditDetail adds what the request body asked for to this route's own audit
+// event, which otherwise records only the path parameters. The core merges
+// the detail into that one event; a path parameter keeps its value when both
+// name the same key. External plugins carry it back on the route response.
+//
+// Details must never contain secrets (passwords, tokens, keys, file
+// contents): the audit log is readable by auditors and is not redacted
+// beyond the route's declared secret fields.
+//
+// A key is at most AuditDetailMaxKey characters of [A-Za-z0-9._-]; any other
+// key is dropped. A value loses control and format characters (so it cannot
+// forge lines or reorder text in a log viewer) and is cut to
+// AuditDetailMaxValue runes. At most AuditDetailMaxKeys keys are kept; later
+// new keys are dropped.
+func (rc *RequestContext) AuditDetail(key, value string) {
+	value, ok := CleanAuditDetail(key, value)
+	if !ok {
+		return
+	}
+	if _, exists := rc.detail[key]; !exists && len(rc.detail) >= AuditDetailMaxKeys {
+		return
+	}
+	if rc.detail == nil {
+		rc.detail = map[string]string{}
+	}
+	rc.detail[key] = value
+}
+
+// AuditDetails returns the detail added with AuditDetail.
+func (rc *RequestContext) AuditDetails() map[string]string { return rc.detail }
+
 // NewRequestContext builds a context for the server adapter and for tests.
 func NewRequestContext(ctx context.Context, user User, sess Session, params map[string]string, query url.Values, body []byte) *RequestContext {
 	return &RequestContext{
@@ -197,6 +232,16 @@ func (rc *RequestContext) Param(name string) string {
 		return ""
 	}
 	return rc.params[name]
+}
+
+// ParamOrQuery reads a route value from the path param name or, when the
+// route template does not declare it, the "p.<name>" query value generic
+// panels send.
+func (rc *RequestContext) ParamOrQuery(name string) string {
+	if v := rc.Param(name); v != "" {
+		return v
+	}
+	return rc.Query().Get("p." + name)
 }
 
 // ParamList splits a param that carries several values joined by sep — e.g. a
@@ -267,7 +312,7 @@ func (rc *RequestContext) Bind(dst any) error {
 	body := rc.body
 	if rc.form != nil {
 		var err error
-		body, err = json.Marshal(formValues(rc.form))
+		body, err = json.Marshal(rc.formMap())
 		if err != nil {
 			return fmt.Errorf("%w: %v", ErrInvalidInput, err)
 		}
@@ -284,7 +329,9 @@ func (rc *RequestContext) Bind(dst any) error {
 }
 
 // ValidateSchema applies the manifest-declared input schema at the core wrapper
-// before the handler runs. Handlers still call Bind for typed decoding.
+// before the handler runs, then strips the values of fields the input hides, so
+// Bind, Body and Uploads only carry fields the form would show. Handlers still
+// call Bind for typed decoding.
 func (rc *RequestContext) ValidateSchema(schema *Schema) error {
 	if schema == nil {
 		return nil
@@ -297,7 +344,10 @@ func (rc *RequestContext) ValidateSchema(schema *Schema) error {
 	for field := range rc.files {
 		uploaded[field] = true
 	}
-	return schema.ValidateValues(values, uploaded)
+	if err := schema.ValidateValues(values, uploaded); err != nil {
+		return err
+	}
+	return rc.stripHiddenInput(schema)
 }
 
 func (s Schema) VisibleValues(values map[string]any, context map[string]any) map[string]any {
@@ -345,7 +395,7 @@ func mergedConditionValues(values map[string]any, context map[string]any) map[st
 
 func (rc *RequestContext) inputValues() (map[string]any, error) {
 	if rc.form != nil {
-		return formValues(rc.form), nil
+		return rc.formMap(), nil
 	}
 	if len(rc.body) == 0 {
 		return map[string]any{}, nil
@@ -358,6 +408,13 @@ func (rc *RequestContext) inputValues() (map[string]any, error) {
 		values = map[string]any{}
 	}
 	return values, nil
+}
+
+func (rc *RequestContext) formMap() map[string]any {
+	if rc.formInput != nil {
+		return rc.formInput
+	}
+	return formValues(rc.form)
 }
 
 func formValues(values url.Values) map[string]any {

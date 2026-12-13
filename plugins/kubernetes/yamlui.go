@@ -30,7 +30,7 @@ func yamlTab(k kind) plugin.Panel {
 		getParams["namespace"] = "${resource.namespace}"
 	}
 	return plugin.Panel{
-		Key: "yaml", Label: "YAML", Icon: lucide("file-code"), Type: plugin.PanelCodeEditor,
+		Key: "yaml", Label: "YAML", Icon: plugin.Lucide("file-code"), Type: plugin.PanelCodeEditor,
 		Source: &plugin.DataSource{RouteID: "kubernetes.resource.yaml", Params: getParams},
 		Config: yamlEditorConfig(yamlWatchSource(getParams)),
 	}
@@ -42,7 +42,7 @@ func eventsTab(k kind) plugin.Panel {
 		params["namespace"] = "${resource.namespace}"
 	}
 	return plugin.Panel{
-		Key: "events", Label: "Events", Icon: lucide("bell"), Type: plugin.PanelTimeline,
+		Key: "events", Label: "Events", Icon: plugin.Lucide("bell"), Type: plugin.PanelTimeline,
 		Source: &plugin.DataSource{RouteID: "kubernetes.resource.events", Params: params},
 		Config: eventTimelineConfig(eventsWatchSource(params)),
 	}
@@ -55,7 +55,7 @@ func eventsWatchSource(params map[string]string) *plugin.DataSource {
 func customResourceYAMLTab() plugin.Panel {
 	params := map[string]string{"kind": "${resource.scope}", "namespace": "${resource.namespace}", "name": "${resource.name}"}
 	return plugin.Panel{
-		Key: "yaml", Label: "YAML", Icon: lucide("file-code"), Type: plugin.PanelCodeEditor,
+		Key: "yaml", Label: "YAML", Icon: plugin.Lucide("file-code"), Type: plugin.PanelCodeEditor,
 		Source: &plugin.DataSource{RouteID: "kubernetes.resource.yaml", Params: params},
 		Config: yamlEditorConfig(yamlWatchSource(params)),
 	}
@@ -64,7 +64,7 @@ func customResourceYAMLTab() plugin.Panel {
 func customResourceEventsTab() plugin.Panel {
 	params := map[string]string{"kind": "${resource.scope}", "namespace": "${resource.namespace}", "name": "${resource.name}"}
 	return plugin.Panel{
-		Key: "events", Label: "Events", Icon: lucide("bell"), Type: plugin.PanelTimeline,
+		Key: "events", Label: "Events", Icon: plugin.Lucide("bell"), Type: plugin.PanelTimeline,
 		Source: &plugin.DataSource{RouteID: "kubernetes.resource.events", Params: params},
 		Config: eventTimelineConfig(eventsWatchSource(params)),
 	}
@@ -97,7 +97,7 @@ func createAction(k kind) plugin.Action {
 	cfg.SaveToast = &plugin.SaveToast{Summary: "Created " + k.title}
 	cfg.SaveDismiss = plugin.SaveDismissClose
 	return plugin.Action{
-		ID: "kubernetes.create." + k.name, Label: "Create " + k.title, Icon: lucide("plus"),
+		ID: "kubernetes.create." + k.name, Label: "Create " + k.title, Icon: plugin.Lucide("plus"),
 		RouteID: "kubernetes.resource.template", Open: plugin.OpenDialog, Panel: plugin.PanelCodeEditor,
 		Params: map[string]string{"kind": k.name},
 		Config: cfg,
@@ -114,7 +114,7 @@ func createCustomResourceAction() plugin.Action {
 	cfg.SaveToast = &plugin.SaveToast{Summary: "Created"}
 	cfg.SaveDismiss = plugin.SaveDismissClose
 	return plugin.Action{
-		ID: "kubernetes.create.customresource", Label: "Create", Icon: lucide("plus"),
+		ID: "kubernetes.create.customresource", Label: "Create", Icon: plugin.Lucide("plus"),
 		RouteID: "kubernetes.resource.template", Open: plugin.OpenDialog, Panel: plugin.PanelCodeEditor,
 		Config: cfg,
 	}

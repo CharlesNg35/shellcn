@@ -3,6 +3,7 @@ import {
   MAX_NODE_FIELDS,
   edgeColor,
   fieldKeys,
+  hubNeighbourhood,
   mergeGraph,
   sliceGraph,
   toFlowEdges,
@@ -239,5 +240,22 @@ describe("helpers", () => {
   it("colors edges of the same label identically", () => {
     expect(edgeColor("KNOWS")).toBe(edgeColor("KNOWS"));
     expect(edgeColor(undefined)).toBe("#94a3b8");
+  });
+});
+
+describe("hubNeighbourhood", () => {
+  it("frames the most connected node with its direct neighbours", () => {
+    const nodes = ["a", "b", "c", "d", "e"].map((id) => ({ id }));
+    const edges = [
+      { source: "a", target: "b" },
+      { source: "c", target: "b" },
+      { source: "b", target: "d" },
+      { source: "d", target: "e" },
+    ];
+    expect(hubNeighbourhood(nodes, edges).sort()).toEqual(["a", "b", "c", "d"]);
+  });
+
+  it("falls back to the first node of an edgeless graph", () => {
+    expect(hubNeighbourhood([{ id: "x" }, { id: "y" }], [])).toEqual(["x"]);
   });
 });

@@ -183,6 +183,32 @@ export type RecordNodeData = {
   outFields: string[];
 };
 
+// The most connected node and its direct neighbours: where a first view of a
+// graph too large to fit legibly starts.
+export function hubNeighbourhood(
+  nodes: GraphNode[],
+  edges: GraphEdge[],
+): string[] {
+  const ids = new Set(nodes.map((n) => n.id));
+  const degree = new Map<string, number>();
+  for (const e of edges) {
+    if (!ids.has(e.source) || !ids.has(e.target)) continue;
+    degree.set(e.source, (degree.get(e.source) ?? 0) + 1);
+    degree.set(e.target, (degree.get(e.target) ?? 0) + 1);
+  }
+  let hub = nodes[0]?.id;
+  for (const n of nodes) {
+    if ((degree.get(n.id) ?? 0) > (degree.get(hub ?? "") ?? 0)) hub = n.id;
+  }
+  if (!hub) return [];
+  const around = new Set([hub]);
+  for (const e of edges) {
+    if (e.source === hub && ids.has(e.target)) around.add(e.target);
+    if (e.target === hub && ids.has(e.source)) around.add(e.source);
+  }
+  return [...around];
+}
+
 export const GRAPH_COMPACT = Symbol("graph-compact");
 
 function renderedField(node: GraphNode | undefined, name?: string): boolean {

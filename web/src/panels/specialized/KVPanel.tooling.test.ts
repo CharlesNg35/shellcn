@@ -5,6 +5,7 @@ import { installFetch } from "@/test/fetchMock";
 import { useConnectionStatusStore } from "@/stores/connectionStatus";
 import { ConnectionSessionState } from "@/api/connectionSession";
 import KVPanel from "./KVPanel.vue";
+import { seedConnection } from "@/test/seedConnection";
 
 interface Call {
   url: string;
@@ -73,6 +74,7 @@ function menuItem(label: string): HTMLElement | undefined {
 
 beforeEach(() => {
   setActivePinia(createPinia());
+  seedConnection();
   calls.length = 0;
   writeStatus = 200;
 });
@@ -126,8 +128,11 @@ describe("KVPanel tooling", () => {
     const forced = calls.filter((c) => c.url.includes("kv.write")).at(-1)!;
     expect(forced.body?.force).toBe(true);
     expect(
-      (w.vm as unknown as { $: { setupState: { conflictOpen: boolean } } }).$
-        .setupState.conflictOpen,
+      (
+        w.vm as unknown as {
+          $: { setupState: { writes: { conflictOpen: { value: boolean } } } };
+        }
+      ).$.setupState.writes.conflictOpen.value,
     ).toBe(false);
     w.unmount();
   });

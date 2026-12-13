@@ -2,7 +2,9 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -77,5 +79,23 @@ func TestWriteErrorDeadlineExceededIsGatewayTimeout(t *testing.T) {
 	}
 	if body := rec.Body.String(); strings.Contains(body, "upstream request") {
 		t.Errorf("timeout detail leaked: %s", body)
+	}
+}
+
+// A failed lookup names the gateway's own resolver; the client sees only the
+// name it asked for, and the error keeps its class.
+func TestWriteErrorDropsTheResolverAddress(t *testing.T) {
+	dns := &net.DNSError{Err: "no such host", Name: "db.internal", Server: "10.0.0.2:53", IsNotFound: true}
+	err := fmt.Errorf("%w: dial tcp: %w", plugin.ErrUnavailable, dns)
+
+	rec := httptest.NewRecorder()
+	writeError(rec, nil, err)
+	body := rec.Body.String()
+	if rec.Code != http.StatusServiceUnavailable || strings.Contains(body, "10.0.0.2") || !strings.Contains(body, "lookup db.internal: no such host") {
+		t.Fatalf("status %d body %s", rec.Code, body)
+	}
+	var got *net.DNSError
+	if cleaned := cleanAgentError(err); !errors.As(cleaned, &got) || !errors.Is(cleaned, plugin.ErrUnavailable) {
+		t.Fatalf("the cleaned error lost its chain: %v", cleaned)
 	}
 }

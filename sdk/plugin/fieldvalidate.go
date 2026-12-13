@@ -51,10 +51,11 @@ func (s Schema) ValidateValuesWithContext(values map[string]any, uploaded map[st
 	for _, group := range s.Groups {
 		for _, field := range group.Fields {
 			known[field.Key] = true
+			value := values[field.Key]
 			if !visible(field.VisibleWhen, conditionValues) {
+				v.shape(field.Key, field, value, field.Key)
 				continue
 			}
-			value := values[field.Key]
 			if field.Type == FieldFile {
 				if field.Required && !uploaded[field.Key] && emptyValue(value) {
 					v.add(field.Key, field.Key, requiredMessage(field))
@@ -102,7 +103,9 @@ func (v *fieldValidator) field(top string, field Field, value any, path string) 
 		v.mapField(top, field, value, path)
 	default:
 		if emptyValue(value) {
-			if field.Required {
+			if msg := emptyCompositeError(field, value); msg != "" {
+				v.add(top, path, msg)
+			} else if field.Required {
 				v.add(top, path, requiredMessage(field))
 			}
 			return
@@ -111,6 +114,16 @@ func (v *fieldValidator) field(top string, field Field, value any, path string) 
 			v.add(top, path, msg)
 		}
 	}
+}
+
+// emptyCompositeError refuses [] and {} for a field that takes neither: they
+// count as blank, but a handler binding the field would still receive them.
+func emptyCompositeError(field Field, value any) string {
+	switch value.(type) {
+	case []any, map[string]any:
+		return typeError(field, value)
+	}
+	return ""
 }
 
 // item is how array and map entries are checked: an entry exists, so an
@@ -132,23 +145,91 @@ func (v *fieldValidator) object(top string, field Field, value any, path string,
 		v.add(top, path, "Must be an object.")
 		return
 	}
+	known := make(map[string]bool, len(field.Fields))
+	for _, sub := range field.Fields {
+		known[sub.Key] = true
+	}
+	// Unknown keys are refused before the blank check: an object holding only
+	// unknown keys is blank, yet a handler decoding it would still bind them.
+	for _, key := range sortedKeys(obj) {
+		if !known[key] {
+			v.add(top, path+"."+key, "Unknown field.")
+		}
+	}
+	for _, sub := range field.Fields {
+		if !visible(sub.VisibleWhen, obj) {
+			v.shape(top, sub, obj[sub.Key], path+"."+sub.Key)
+		}
+	}
 	if omitBlank && blankObject(field, obj) {
 		if field.Required {
 			v.add(top, path, requiredMessage(field))
 		}
 		return
 	}
-	known := make(map[string]bool, len(field.Fields))
 	for _, sub := range field.Fields {
-		known[sub.Key] = true
-		if !visible(sub.VisibleWhen, obj) {
-			continue
+		if visible(sub.VisibleWhen, obj) {
+			v.field(top, sub, obj[sub.Key], path+"."+sub.Key)
 		}
-		v.field(top, sub, obj[sub.Key], path+"."+sub.Key)
 	}
-	for _, key := range sortedKeys(obj) {
-		if !known[key] {
-			v.add(top, path+"."+key, "Unknown field.")
+}
+
+// shape checks the value of a hidden field for its type and unknown keys only.
+// A hidden field is never required, but it must not carry what a shown one
+// could not; the route gate strips it before the handler runs.
+func (v *fieldValidator) shape(top string, field Field, value any, path string) {
+	if value == nil {
+		return
+	}
+	switch field.Type {
+	case FieldFile, FieldJSON:
+	case FieldObject:
+		obj, ok := value.(map[string]any)
+		if !ok {
+			v.add(top, path, "Must be an object.")
+			return
+		}
+		known := make(map[string]bool, len(field.Fields))
+		for _, sub := range field.Fields {
+			known[sub.Key] = true
+			v.shape(top, sub, obj[sub.Key], path+"."+sub.Key)
+		}
+		for _, key := range sortedKeys(obj) {
+			if !known[key] {
+				v.add(top, path+"."+key, "Unknown field.")
+			}
+		}
+	case FieldArray:
+		list, ok := value.([]any)
+		if !ok {
+			v.add(top, path, "Must be a list.")
+			return
+		}
+		if field.Item != nil {
+			for i, item := range list {
+				v.shape(top, *field.Item, item, path+"["+strconv.Itoa(i)+"]")
+			}
+		}
+	case FieldMap:
+		m, ok := value.(map[string]any)
+		if !ok {
+			v.add(top, path, "Must be a map.")
+			return
+		}
+		if field.Item != nil {
+			for _, key := range sortedKeys(m) {
+				v.shape(top, *field.Item, m[key], path+"["+strconv.Quote(key)+"]")
+			}
+		}
+	default:
+		if emptyValue(value) {
+			if msg := emptyCompositeError(field, value); msg != "" {
+				v.add(top, path, msg)
+			}
+			return
+		}
+		if msg := typeError(field, value); msg != "" {
+			v.add(top, path, msg)
 		}
 	}
 }
@@ -270,12 +351,59 @@ func typeError(field Field, value any) string {
 		if _, ok := value.(bool); !ok {
 			return "Must be true or false."
 		}
+	case FieldSelect, FieldRadio:
+		if !isScalar(value) {
+			return "Must be a single value."
+		}
 	case FieldMultiSelect:
-		if _, ok := value.([]any); !ok {
+		items, ok := value.([]any)
+		if !ok {
 			return "Must be a list."
+		}
+		for _, item := range items {
+			if !isScalar(item) {
+				return "Each choice must be a single value."
+			}
 		}
 	}
 	return ""
+}
+
+// isScalar reports a text, number or boolean value: what a choice can be. An
+// object such as {"$ne": ""} must never pass as a choice.
+func isScalar(value any) bool {
+	switch value.(type) {
+	case string, bool, float64, float32, int, int64, int32, json.Number:
+		return true
+	}
+	return false
+}
+
+// CheckChoice reports a ValidationError on field when value is not one of
+// allowed (each item, for a list). The gateway checks a field with static
+// Options itself; for one whose options come from an OptionsSource it only
+// checks that the value is a single value (a list of them for a multi-select),
+// so the handler checks membership against the live list with CheckChoice.
+func CheckChoice(field string, value any, allowed []any) error {
+	in := func(item any) bool {
+		for _, a := range allowed {
+			if looseEqual(a, item) {
+				return true
+			}
+		}
+		return false
+	}
+	ok := isScalar(value) && in(value)
+	if items, isList := value.([]any); isList {
+		ok = true
+		for _, item := range items {
+			ok = ok && isScalar(item) && in(item)
+		}
+	}
+	if ok {
+		return nil
+	}
+	return &ValidationError{Fields: []FieldError{{Field: field, Path: field, Message: "Invalid choice."}}}
 }
 
 func optionsAllow(field Field, value any) bool {

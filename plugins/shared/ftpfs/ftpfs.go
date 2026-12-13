@@ -218,7 +218,7 @@ func normalizeOptions(cfg plugin.ConnectConfig, opts *Options) error {
 	if opts.RootPath == "" {
 		opts.RootPath = "/"
 	}
-	opts.VerifyTLS = boolValue(cfg, "verify_tls", opts.VerifyTLS)
+	opts.VerifyTLS = cfg.BoolOr("verify_tls", opts.VerifyTLS)
 	return nil
 }
 
@@ -516,15 +516,4 @@ func (r *lockedReadCloser) Close() error {
 	err := r.ReadCloser.Close()
 	r.once.Do(r.unlock)
 	return err
-}
-
-func boolValue(cfg plugin.ConnectConfig, key string, fallback bool) bool {
-	switch v := cfg.Config[key].(type) {
-	case bool:
-		return v
-	case string:
-		return strings.EqualFold(v, "true")
-	default:
-		return fallback
-	}
 }

@@ -50,14 +50,27 @@ class FakeRFB {
 
 vi.mock("@novnc/novnc", () => ({ default: FakeRFB }));
 
+const sockets: FakeSocket[] = [];
+
 class FakeSocket extends EventTarget {
   binaryType = "blob";
+  constructor() {
+    super();
+    sockets.push(this);
+  }
   send() {}
   close() {}
 }
 
+function dropSocket(code: number): void {
+  sockets
+    .at(-1)!
+    .dispatchEvent(Object.assign(new Event("close"), { code, reason: "" }));
+}
+
 beforeEach(() => {
   rfbs.length = 0;
+  sockets.length = 0;
   vi.stubGlobal("WebSocket", FakeSocket);
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -299,6 +312,99 @@ describe("remote desktop panel toolbar", () => {
         .get('[aria-label="Remote desktop controls"]')
         .element.contains(document.activeElement),
     ).toBe(true);
+    w.unmount();
+  });
+
+  it("reconnects on its own after the connection drops", async () => {
+    const { w, rfb } = await mountPanel();
+    vi.useFakeTimers();
+    try {
+      dropSocket(1006);
+      rfb.emit("disconnect", { clean: true });
+      await flushPromises();
+      expect(w.get('[data-test="desktop-notice"]').text()).toContain(
+        "Reconnecting in",
+      );
+      expect(w.get('[data-testid="desktop-status"]').text()).toContain(
+        "Reconnecting in",
+      );
+
+      await vi.advanceTimersByTimeAsync(1500);
+      await flushPromises();
+      expect(rfbs).toHaveLength(2);
+      rfbs.at(-1)!.emit("connect");
+      await flushPromises();
+      expect(w.find('[data-test="desktop-notice"]').exists()).toBe(false);
+      expect(w.get('[data-testid="desktop-status"]').text()).toContain(
+        "Connected",
+      );
+    } finally {
+      vi.useRealTimers();
+      w.unmount();
+    }
+  });
+
+  it("leaves a session the remote ended closed until the user reconnects", async () => {
+    const { w, rfb } = await mountPanel();
+    vi.useFakeTimers();
+    try {
+      dropSocket(1000);
+      rfb.emit("disconnect", { clean: true });
+      await flushPromises();
+      const notice = w.get('[data-test="desktop-notice"]');
+      expect(notice.text()).toContain("Session ended");
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(rfbs).toHaveLength(1);
+
+      const button = notice
+        .findAll("button")
+        .find((b) => b.text().includes("Reconnect"))!;
+      await button.trigger("click");
+      await flushPromises();
+      expect(rfbs).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+      w.unmount();
+    }
+  });
+
+  it("retries a connection the remote drops before the first picture", async () => {
+    const { w, rfb } = await mountPanel();
+    vi.useFakeTimers();
+    try {
+      dropSocket(1006);
+      rfb.emit("disconnect", { clean: true });
+      await vi.advanceTimersByTimeAsync(1500);
+      await flushPromises();
+      expect(rfbs).toHaveLength(2);
+
+      // The target, still booting, accepts the attempt and closes it cleanly.
+      dropSocket(1000);
+      rfbs.at(-1)!.emit("disconnect", { clean: true });
+      await flushPromises();
+      const notice = w.get('[data-test="desktop-notice"]');
+      expect(notice.text()).not.toContain("Session ended");
+      expect(notice.text()).toContain("Reconnecting in");
+      await vi.advanceTimersByTimeAsync(5000);
+      await flushPromises();
+      expect(rfbs).toHaveLength(3);
+    } finally {
+      vi.useRealTimers();
+      w.unmount();
+    }
+  });
+
+  it("marks keyboard capture once and shows no rate while nothing is measured", async () => {
+    const { w } = await mountPanel();
+    expect(w.get('[data-testid="desktop-toolbar-dock"]').text()).not.toContain(
+      "B/s",
+    );
+    const viewport = w.get('[role="application"]');
+    expect(viewport.classes()).toContain("focus-within:outline-2");
+    (viewport.element as HTMLElement).focus();
+    await flushPromises();
+    expect(w.find('[data-testid="desktop-capture-hint"]').exists()).toBe(true);
+    expect(w.text()).toContain("Ctrl+Alt+Shift");
     w.unmount();
   });
 });

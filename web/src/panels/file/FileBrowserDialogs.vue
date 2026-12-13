@@ -1,0 +1,209 @@
+<script setup lang="ts">
+import { computed } from "vue";
+import Dialog from "primevue/dialog";
+import type { DataSource } from "@/types/projection";
+import { dialogRoot } from "@/primevue/preset";
+import FileChmodDialog from "./FileChmodDialog.vue";
+import FileConfirmDialog from "./FileConfirmDialog.vue";
+import FileNameDialog from "./FileNameDialog.vue";
+import FileOperationDialog from "./FileOperationDialog.vue";
+import FilePreviewPane from "./FilePreviewPane.vue";
+import FilePropertiesDialog from "./FilePropertiesDialog.vue";
+import type { FileActions } from "./composables/useFileActions";
+import type { FileFeedback } from "./composables/useFileFeedback";
+import type { useFilePreview } from "./composables/useFilePreview";
+import type { useFileRoutes } from "./composables/useFileRoutes";
+import type { useFileSelection } from "./composables/useFileSelection";
+import type { useTransferFeedback } from "./transfers/useTransferFeedback";
+
+const props = defineProps<{
+  connectionId: string;
+  source?: DataSource;
+  actions: FileActions;
+  routes: ReturnType<typeof useFileRoutes>;
+  selection: ReturnType<typeof useFileSelection>;
+  preview: ReturnType<typeof useFilePreview>;
+  feedback: FileFeedback;
+  transferFeedback: ReturnType<typeof useTransferFeedback>;
+  siblingNames: string[];
+}>();
+const previewOpen = defineModel<boolean>("previewOpen", { default: false });
+const emit = defineEmits<{
+  retryPreview: [];
+  download: [];
+  operationComplete: [];
+}>();
+
+const a = props.actions;
+const selected = computed(() => props.preview.selected.value);
+const operation = computed(() => props.feedback.operation.value);
+const count = computed(() => props.selection.count.value);
+const renameTaken = computed(() =>
+  props.siblingNames.filter((n) => n !== selected.value?.name),
+);
+</script>
+
+<template>
+  <Dialog
+    v-model:visible="previewOpen"
+    modal
+    :header="selected?.name ?? 'Preview'"
+    :pt="{
+      root: dialogRoot('max-w-5xl'),
+      content: 'min-h-0 overflow-hidden p-0',
+    }"
+  >
+    <div class="h-[70vh] min-h-0">
+      <FilePreviewPane
+        :preview="props.preview"
+        :feedback="props.feedback"
+        @retry="emit('retryPreview')"
+        @download="emit('download')"
+      />
+    </div>
+  </Dialog>
+
+  <FileNameDialog
+    v-model:visible="a.mkdirOpen.value"
+    header="New Folder"
+    submit-label="Create"
+    placeholder="Folder name"
+    :taken="props.siblingNames"
+    :busy="operation === 'mkdir'"
+    @submit="a.createFolder"
+  />
+
+  <FileNameDialog
+    v-model:visible="a.renameOpen.value"
+    header="Rename"
+    submit-label="Rename"
+    placeholder="Name"
+    select-on-focus
+    :taken="renameTaken"
+    :initial="selected?.name ?? ''"
+    :busy="operation === 'rename'"
+    @submit="a.renameSelected"
+  />
+
+  <FileConfirmDialog
+    v-model:visible="a.deleteOpen.value"
+    header="Delete"
+    :busy="operation === 'delete'"
+    @confirm="a.deleteSelected"
+  >
+    <template v-if="selected?.isDir">
+      Delete the folder <strong>{{ selected.name }}</strong> and everything
+      inside it? This cannot be undone.
+    </template>
+    <template v-else>
+      Delete <strong>{{ selected?.name }}</strong>? This cannot be undone.
+    </template>
+  </FileConfirmDialog>
+
+  <FileChmodDialog
+    v-model:visible="a.chmodOpen.value"
+    :count="count"
+    :initial-mode="a.chmodInitialMode.value"
+    :has-folders="a.selectionFolders.value > 0"
+    :busy="operation === 'chmod'"
+    @apply="a.bulkChmod"
+  />
+
+  <FilePropertiesDialog
+    v-if="selected"
+    v-model:visible="a.propertiesOpen.value"
+    :entry="selected"
+    :can-chmod="props.routes.canChmod.value"
+    :can-chown="props.routes.canChown.value"
+    :busy="operation === 'chmod' || operation === 'chown'"
+    @apply="a.applyProperties"
+  />
+
+  <FileConfirmDialog
+    v-model:visible="a.accessOpen.value"
+    header="Change access"
+    confirm-label="Apply"
+    :phrase="a.accessPhrase.value"
+    :phrase-hint="
+      (a.accessChange.value?.names.length ?? 0) > 1
+        ? 'Enter the number of selected items.'
+        : 'Type the name exactly as shown.'
+    "
+    :busy="operation === 'chmod' || operation === 'chown'"
+    @confirm="a.confirmAccess"
+  >
+    <template v-if="a.accessChange.value">
+      <p>
+        Change
+        <template v-if="a.accessChange.value.names.length === 1">
+          <strong>{{ a.accessChange.value.names[0] }}</strong>
+        </template>
+        <template v-else>
+          {{ a.accessChange.value.names.length }} items
+        </template>
+        to:
+      </p>
+      <ul class="mt-1.5 list-disc pl-5">
+        <li v-if="a.accessChange.value.mode">
+          permissions <code>{{ a.accessChange.value.mode }}</code>
+        </li>
+        <li v-if="a.accessChange.value.owner">
+          owner <code>{{ a.accessChange.value.owner }}</code>
+        </li>
+        <li v-if="a.accessChange.value.group">
+          group <code>{{ a.accessChange.value.group }}</code>
+        </li>
+      </ul>
+      <p class="mt-2">
+        A wrong owner or mode can lock users, services or this connection out of
+        these files.
+      </p>
+    </template>
+  </FileConfirmDialog>
+
+  <FileConfirmDialog
+    v-model:visible="a.bulkDeleteOpen.value"
+    header="Delete selection"
+    :busy="operation === 'delete'"
+    @confirm="a.bulkDelete"
+  >
+    Delete {{ count }} {{ count === 1 ? "item" : "items" }}?
+    <template v-if="a.selectionFolders.value">
+      {{
+        a.selectionFolders.value === 1
+          ? "The selected folder is deleted with everything inside it."
+          : `The ${a.selectionFolders.value} selected folders are deleted with everything inside them.`
+      }}
+    </template>
+    This cannot be undone.
+  </FileConfirmDialog>
+
+  <FileConfirmDialog
+    :visible="props.transferFeedback.conflicts.value.length > 0"
+    header="Replace existing files?"
+    confirm-label="Replace"
+    @update:visible="(open) => !open && props.transferFeedback.skipConflicts()"
+    @confirm="props.transferFeedback.replaceConflicts"
+  >
+    {{ props.transferFeedback.conflictMessage.value }}. Uploading replaces the
+    existing
+    {{
+      props.transferFeedback.conflicts.value.length === 1 ? "file" : "files"
+    }}.
+  </FileConfirmDialog>
+
+  <FileOperationDialog
+    v-if="a.operationOpen.value && a.fileOperationRouteId.value"
+    v-model:visible="a.operationOpen.value"
+    :connection-id="props.connectionId"
+    :ctx="props.routes.ctx.value"
+    :route-id="a.fileOperationRouteId.value"
+    :operation="a.fileOperation.value"
+    :paths="a.operationPaths.value"
+    :default-destination="a.destPath.value"
+    :conflict-reason="a.operationConflict.value"
+    :folder-source="props.source"
+    :path-param="props.routes.pathParam.value"
+    @complete="emit('operationComplete')"
+  />
+</template>

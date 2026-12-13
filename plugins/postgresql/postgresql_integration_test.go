@@ -1,6 +1,7 @@
 package postgresql
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"net/url"
@@ -519,7 +520,7 @@ func configFromDSN(t *testing.T, raw string) map[string]any {
 		"database":  strings.TrimPrefix(u.Path, "/"),
 		"username":  u.User.Username(),
 		"password":  password,
-		"tls_mode":  stringDefault(u.Query().Get("sslmode"), "disable"),
+		"tls_mode":  cmp.Or(u.Query().Get("sslmode"), "disable"),
 		"read_only": false,
 	}
 }

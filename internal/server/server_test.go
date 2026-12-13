@@ -148,6 +148,15 @@ func (testPlugin) Routes() []plugin.Route {
 			Handle: func(rc *plugin.RequestContext) (any, error) { return map[string]string{"name": rc.Param("name")}, nil },
 		},
 		{
+			ID: "tester.detail", Method: plugin.MethodPost, Permission: "tester.write", Risk: plugin.RiskWrite, AuditEvent: "tester.detail",
+			Path: "/detail/{name}",
+			Handle: func(rc *plugin.RequestContext) (any, error) {
+				rc.AuditDetail("target", "/srv/a.txt")
+				rc.AuditDetail("name", "spoofed")
+				return nil, plugin.ErrConflict
+			},
+		},
+		{
 			ID: "tester.redact", Method: plugin.MethodGet, Permission: "tester.read", Risk: plugin.RiskSafe, AuditEvent: "tester.redact",
 			Path: "/redact/{password}",
 			Input: &plugin.Schema{Groups: []plugin.Group{{Name: "Params", Fields: []plugin.Field{
@@ -463,24 +472,35 @@ func (agentOnlyPlugin) Connect(context.Context, plugin.ConnectConfig) (plugin.Se
 	return fakeSess{}, nil
 }
 
-// boomPlugin fails to Connect, so any route on it resolves but the session is unavailable.
+// boomPlugin fails to Connect, so any route on it resolves but the session is
+// unavailable; c-boom-raw fails with an untyped, internal error instead.
 type boomPlugin struct{}
 
 func (boomPlugin) Manifest() plugin.Manifest {
 	return plugin.Manifest{
 		APIVersion: plugin.CurrentAPIVersion, Name: "boom", Version: "0", Title: "Boom",
 		Category: plugin.CategoryOther, Layout: plugin.LayoutTabs, SupportedTransports: []plugin.Transport{plugin.TransportDirect},
+		Streams: []plugin.Stream{{ID: "boom.watch", Kind: plugin.StreamLogs, RouteID: "boom.watch"}},
 	}
 }
 
 func (boomPlugin) Routes() []plugin.Route {
-	return []plugin.Route{{
-		ID: "boom.list", Method: plugin.MethodGet, Permission: "boom.read", Risk: plugin.RiskSafe, AuditEvent: "boom.list",
-		Handle: func(*plugin.RequestContext) (any, error) { return "unreached", nil },
-	}}
+	return []plugin.Route{
+		{
+			ID: "boom.list", Method: plugin.MethodGet, Permission: "boom.read", Risk: plugin.RiskSafe, AuditEvent: "boom.list",
+			Handle: func(*plugin.RequestContext) (any, error) { return "unreached", nil },
+		},
+		{
+			ID: "boom.watch", Method: plugin.MethodWS, Permission: "boom.read", Risk: plugin.RiskSafe, AuditEvent: "boom.watch",
+			Stream: func(*plugin.RequestContext, plugin.ClientStream) error { return nil },
+		},
+	}
 }
 
-func (boomPlugin) Connect(context.Context, plugin.ConnectConfig) (plugin.Session, error) {
+func (boomPlugin) Connect(_ context.Context, cfg plugin.ConnectConfig) (plugin.Session, error) {
+	if cfg.ConnectionID == "c-boom-raw" {
+		return nil, errors.New("dial tcp 10.0.9.9:22: ssh: handshake failed for user root")
+	}
 	return nil, plugin.ErrUnavailable
 }
 

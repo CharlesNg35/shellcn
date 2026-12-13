@@ -191,10 +191,10 @@ func TestConsoleRunsOnlyTheStatementAtTheCursorAndChecksAllFirst(t *testing.T) {
 	}
 }
 
-func TestErrorPayloadPointsAtTheFailingInput(t *testing.T) {
+func TestErrorFieldsPointAtTheFailingInput(t *testing.T) {
 	src := "db.c.find({})\n😀; db.c.find({ a: oops })"
 	_, err := executeCommandRequest(context.Background(), &Session{}, "test", sqldb.QueryRequest{Query: src, RequestID: "r"})
-	payload := errorPayload(sqldb.QueryRequest{Query: src, RequestID: "r"}, err)
+	payload := errorFields(sqldb.QueryRequest{Query: src, RequestID: "r"}, err)
 	// "😀" is the second statement and fails first.
 	if payload["statementIndex"] != 1 {
 		t.Fatalf("payload = %#v", payload)
@@ -205,14 +205,11 @@ func TestErrorPayloadPointsAtTheFailingInput(t *testing.T) {
 	}
 	src = "db.c.find({})\ndb.c.find({ a: oops })"
 	_, err = executeCommandRequest(context.Background(), &Session{opts: optionsData{ReadOnly: true}}, "test", sqldb.QueryRequest{Query: src})
-	payload = errorPayload(sqldb.QueryRequest{Query: src}, err)
+	payload = errorFields(sqldb.QueryRequest{Query: src}, err)
 	er := payload["errorRange"].(*sqldb.TextRange)
 	at := strings.Index(src, "oops")
 	if er.From != at || er.To != at+4 || payload["statementIndex"] != 1 {
 		t.Fatalf("errorRange = %#v payload=%#v", er, payload)
-	}
-	if strings.HasPrefix(payload["error"].(string), "invalid input") {
-		t.Fatalf("error keeps the sentinel prefix: %q", payload["error"])
 	}
 }
 

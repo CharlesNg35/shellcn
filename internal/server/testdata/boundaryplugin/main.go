@@ -52,15 +52,30 @@ func (boundary) Manifest() plugin.Manifest {
 			},
 			{Key: "logs", Label: "Logs", Type: plugin.PanelLogStream, Source: &plugin.DataSource{RouteID: "boundary.logs"}},
 			{Key: "shell", Label: "Shell", Type: plugin.PanelTerminal, Source: &plugin.DataSource{RouteID: "boundary.shell"}},
+			{
+				Key: "settings", Label: "Settings", Type: plugin.PanelForm, Source: &plugin.DataSource{RouteID: "boundary.config.form"},
+				Config: plugin.FormPanelConfig{SubmitRouteID: "boundary.config.apply", SubmitLabel: "Apply"},
+			},
+			{
+				Key: "health", Label: "Health", Type: plugin.PanelMetrics, Source: &plugin.DataSource{RouteID: "boundary.health", Method: plugin.MethodWS},
+				Config: plugin.MetricsConfig{Gauges: []plugin.MetricGauge{
+					{Key: "free", Label: "Free space", Unit: "%", WarnAt: plugin.Threshold(20), CriticalAt: plugin.Threshold(5), LowerIsWorse: true},
+					{Key: "hits", Label: "Hit ratio", Unit: "%", WarnAt: plugin.Threshold(90), CriticalAt: plugin.Threshold(75), LowerIsWorse: true},
+					{Key: "load", Label: "Load", Unit: "%", WarnAt: plugin.Threshold(70), CriticalAt: plugin.Threshold(90)},
+				}},
+			},
 		},
 		Actions: []plugin.Action{{
-			ID: "purge", Label: "Purge keys", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "trash-2"}, RouteID: "boundary.purge", Confirm: true,
+			ID: "purge", Label: "Purge keys", Icon: plugin.Lucide("trash-2"), RouteID: "boundary.purge", Confirm: true,
 			Target: "${input.ids}", ConfirmPhrase: "${connection.name}",
 			ConfirmText: "Delete ${input.ids} from ${connection.name}? This cannot be undone.",
 		}},
 		Streams: []plugin.Stream{
 			{ID: "boundary.logs", Kind: plugin.StreamLogs, RouteID: "boundary.logs"},
 			{ID: "boundary.shell", Kind: plugin.StreamTerminal, RouteID: "boundary.shell"},
+			{ID: "boundary.quota", Kind: plugin.StreamLogs, RouteID: "boundary.quota"},
+			{ID: "boundary.crash", Kind: plugin.StreamLogs, RouteID: "boundary.crash"},
+			{ID: "boundary.health", Kind: plugin.StreamMetrics, RouteID: "boundary.health"},
 		},
 	}
 }
@@ -68,7 +83,8 @@ func (boundary) Manifest() plugin.Manifest {
 var purgeInput = &plugin.Schema{Groups: []plugin.Group{{Name: "Purge", Fields: []plugin.Field{
 	{
 		Key: "ids", Label: "Key IDs", Type: plugin.FieldText, Placeholder: "user:1, user:2",
-		Help: "Comma-separated keys to delete.",
+		Help:        "Comma-separated keys to delete.",
+		VisibleWhen: &plugin.Condition{AllOf: []plugin.Rule{{Field: "all", Op: plugin.OpNeq, Value: true}}},
 	},
 	{Key: "all", Label: "Purge every key", Type: plugin.FieldToggle},
 }}}}
@@ -114,6 +130,49 @@ func (boundary) Routes() []plugin.Route {
 		{
 			ID: "boundary.logs", Method: plugin.MethodWS, Path: "/logs", Permission: "boundary.read",
 			Risk: plugin.RiskSafe, AuditEvent: "boundary.logs", Stream: logs,
+		},
+		{
+			ID: "boundary.quota", Method: plugin.MethodWS, Path: "/quota", Permission: "boundary.read",
+			Risk: plugin.RiskSafe, AuditEvent: "boundary.quota",
+			Stream: func(_ *plugin.RequestContext, client plugin.ClientStream) error {
+				if _, err := io.WriteString(client, "reading\n"); err != nil {
+					return err
+				}
+				return fmt.Errorf("%w: the log quota for this source is exhausted", plugin.ErrForbidden)
+			},
+		},
+		{
+			ID: "boundary.crash", Method: plugin.MethodWS, Path: "/crash", Permission: "boundary.read",
+			Risk: plugin.RiskSafe, AuditEvent: "boundary.crash",
+			Stream: func(_ *plugin.RequestContext, client plugin.ClientStream) error {
+				if _, err := io.WriteString(client, "reading\n"); err != nil {
+					return err
+				}
+				return errors.New(`dial tcp 10.0.4.7:5432: pq: password authentication failed for user "admin"`)
+			},
+		},
+		{
+			ID: "boundary.config.form", Method: plugin.MethodGet, Path: "/config/form", Permission: "boundary.read",
+			Risk: plugin.RiskSafe, AuditEvent: "boundary.config.form",
+			Handle: func(*plugin.RequestContext) (any, error) {
+				return plugin.Schema{Groups: []plugin.Group{{Name: "Replication", Fields: []plugin.Field{
+					{Key: "replicas", Label: "Replicas", Type: plugin.FieldNumber, Default: 3},
+				}}}}, nil
+			},
+		},
+		{
+			ID: "boundary.config.apply", Method: plugin.MethodPatch, Path: "/config", Permission: "boundary.exec",
+			Risk: plugin.RiskPrivileged, AuditEvent: "boundary.config.apply",
+			Handle: func(*plugin.RequestContext) (any, error) { return map[string]any{"applied": true}, nil },
+		},
+		{
+			ID: "boundary.health", Method: plugin.MethodWS, Path: "/health", Permission: "boundary.read",
+			Risk: plugin.RiskSafe, AuditEvent: "boundary.health",
+			Stream: func(rc *plugin.RequestContext, client plugin.ClientStream) error {
+				return plugin.ServeMetrics(rc, client, time.Second, func(context.Context, time.Time) (map[string]any, error) {
+					return map[string]any{"free": 12, "hits": 97, "load": 41}, nil
+				})
+			},
 		},
 		{
 			ID: "boundary.shell", Method: plugin.MethodWS, Path: "/shell", Permission: "boundary.exec",

@@ -47,7 +47,7 @@ function onKeydown(e: KeyboardEvent): void {
         placeholder="Ask about this connection..."
         aria-label="Message"
         :pt="{
-          root: 'max-h-36 min-h-[2.5rem] w-full resize-none border-0 bg-transparent px-2 py-2 text-sm leading-5 text-surface-800 outline-none shadow-none placeholder:text-surface-400 focus:ring-0 disabled:opacity-60 dark:text-surface-100',
+          root: 'max-h-36 min-h-[2.5rem] w-full resize-none border-0 bg-transparent px-2 py-2 text-sm leading-5 text-surface-800 outline-none shadow-none placeholder:text-surface-400 dark:placeholder:text-surface-500 focus:ring-0 disabled:opacity-60 dark:text-surface-100',
         }"
         @keydown="onKeydown"
       />

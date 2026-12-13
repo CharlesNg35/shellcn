@@ -435,7 +435,7 @@ describe("ConnectionWorkspace", () => {
               name: "ssh",
               protocol: "ssh",
               transport: "direct",
-              config: { terminal_layout: "single" },
+              config: { log_view: "tail" },
             },
           ],
         };
@@ -457,11 +457,9 @@ describe("ConnectionWorkspace", () => {
                 source: { routeId: "ssh.shell" },
                 variants: [
                   {
-                    panel: PanelType.TerminalGrid,
+                    panel: PanelType.LogStream,
                     visibleWhen: {
-                      allOf: [
-                        { field: "terminal_layout", op: "eq", value: "grid" },
-                      ],
+                      allOf: [{ field: "log_view", op: "eq", value: "follow" }],
                     },
                   },
                 ],
@@ -506,17 +504,17 @@ describe("ConnectionWorkspace", () => {
     const conns = useConnectionsStore();
     conns.connections = conns.connections.map((connection) =>
       connection.id === "c1"
-        ? { ...connection, config: { terminal_layout: "grid" } }
+        ? { ...connection, config: { log_view: "follow" } }
         : connection,
     );
     await nextTick();
 
     expect(wrapper.get('[data-test="panel-host"]').text()).toBe(
-      PanelType.TerminalGrid,
+      PanelType.LogStream,
     );
   });
 
-  it("sends snippet commands to the visible single terminal stream", async () => {
+  it("sends snippet commands to the first pane of a fresh terminal", async () => {
     const ws = useWorkspaceStore();
     const streams = useStreamChannelsStore();
     ws.setConnected("c1", true);
@@ -524,7 +522,9 @@ describe("ConnectionWorkspace", () => {
     ws.setActiveTab("c1", "snippets");
     const sent = vi.fn();
     const source = { routeId: "ssh.shell", params: { cols: "80", rows: "24" } };
-    streams.ensure(channelKey("c1", source), () => openSocket(sent));
+    streams.ensure(`${channelKey("c1", source)}:pane-1`, () =>
+      openSocket(sent),
+    );
     vi.unstubAllGlobals();
     installFetch((url) => {
       if (url.endsWith("/api/connections"))
@@ -535,7 +535,7 @@ describe("ConnectionWorkspace", () => {
               name: "ssh",
               protocol: "ssh",
               transport: "direct",
-              config: { terminal_layout: "single" },
+              config: { log_view: "tail" },
             },
           ],
         };
@@ -614,7 +614,7 @@ describe("ConnectionWorkspace", () => {
     expect(sent).toHaveBeenCalledWith("uptime\n");
   });
 
-  it("sends snippet commands to the active terminal grid pane", async () => {
+  it("sends snippet commands to the active terminal pane", async () => {
     const ws = useWorkspaceStore();
     const streams = useStreamChannelsStore();
     ws.setConnected("c1", true);
@@ -635,7 +635,7 @@ describe("ConnectionWorkspace", () => {
               name: "ssh",
               protocol: "ssh",
               transport: "direct",
-              config: { terminal_layout: "grid" },
+              config: { log_view: "follow" },
             },
           ],
         };
@@ -655,16 +655,6 @@ describe("ConnectionWorkspace", () => {
                 label: "Terminal",
                 panel: PanelType.Terminal,
                 source,
-                variants: [
-                  {
-                    panel: PanelType.TerminalGrid,
-                    visibleWhen: {
-                      allOf: [
-                        { field: "terminal_layout", op: "eq", value: "grid" },
-                      ],
-                    },
-                  },
-                ],
               },
               { key: "snippets", label: "Snippets", panel: PanelType.Table },
             ],

@@ -20,7 +20,7 @@ func (p *Plugin) Manifest() plugin.Manifest {
 		Version:             "0.1.0",
 		Title:               "SSH",
 		Description:         "Secure shell with terminal, SFTP files, and command snippets.",
-		Icon:                plugin.Icon{Type: plugin.IconLucide, Value: "terminal"},
+		Icon:                plugin.Lucide("terminal"),
 		Category:            plugin.CategoryShell,
 		Config:              configSchema("ssh"),
 		Capabilities:        []plugin.Capability{"terminal", "filesystem"},
@@ -35,13 +35,13 @@ func (p *Plugin) Manifest() plugin.Manifest {
 			{
 				ID:      "ssh.snippet.create",
 				Label:   "New snippet",
-				Icon:    plugin.Icon{Type: plugin.IconLucide, Value: "plus"},
+				Icon:    plugin.Lucide("plus"),
 				RouteID: "ssh.snippet.create",
 			},
 			{
 				ID:          "ssh.snippet.run",
 				Label:       "Run",
-				Icon:        plugin.Icon{Type: plugin.IconLucide, Value: "play"},
+				Icon:        plugin.Lucide("play"),
 				RouteID:     "ssh.snippet.run",
 				Params:      map[string]string{"id": "${record.id}"},
 				Confirm:     true,
@@ -61,7 +61,7 @@ func (p *Plugin) Manifest() plugin.Manifest {
 			{
 				ID:      "ssh.snippet.delete",
 				Label:   "Delete",
-				Icon:    plugin.Icon{Type: plugin.IconLucide, Value: "trash"},
+				Icon:    plugin.Lucide("trash"),
 				RouteID: "ssh.snippet.delete",
 				Params:  map[string]string{"id": "${record.id}"},
 				Confirm: true,
@@ -83,36 +83,24 @@ func terminalTab() plugin.Panel {
 	return plugin.Panel{
 		Key:   "terminal",
 		Label: "Terminal",
-		Icon:  plugin.Icon{Type: plugin.IconLucide, Value: "terminal"},
+		Icon:  plugin.Lucide("terminal"),
 		Type:  plugin.PanelTerminal,
 		Source: &plugin.DataSource{
 			RouteID: "ssh.shell",
 			Method:  plugin.MethodWS,
 			Params:  map[string]string{"cols": "80", "rows": "24"},
 		},
-		Config: plugin.TerminalConfig{Zoom: true, Search: true},
-		Variants: []plugin.PanelVariant{{
-			Type: plugin.PanelTerminalGrid,
-			Config: plugin.TerminalGridConfig{
-				MaxPanes:     6,
-				DefaultPanes: 1,
-				Zoom:         true,
-				Search:       true,
-			},
-			VisibleWhen: &plugin.Condition{
-				AllOf: []plugin.Rule{{
-					Field: "terminal_layout",
-					Op:    plugin.OpEq,
-					Value: "grid",
-				}},
-			},
-		}},
+		Config: plugin.TerminalConfig{
+			Zoom:     true,
+			Search:   true,
+			Snippets: &plugin.TerminalSnippets{ListRouteID: "ssh.snippet.list", RunRouteID: "ssh.snippet.run"},
+		},
 	}
 }
 
 func snippetsTab() plugin.Panel {
 	return plugin.Panel{
-		Key: "snippets", Label: "Snippets", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "code"},
+		Key: "snippets", Label: "Snippets", Icon: plugin.Lucide("code"),
 		Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "ssh.snippet.list"},
 		Config: plugin.TableConfig{
 			Columns: []plugin.Column{
@@ -171,18 +159,12 @@ func configSchema(protocol string) plugin.Schema {
 			{Key: "private_key", Label: "Private key", Type: plugin.FieldTextarea, Required: true, Secret: true, Help: "PEM-encoded private key.", VisibleWhen: &plugin.Condition{AllOf: []plugin.Rule{{Field: "auth", Op: plugin.OpEq, Value: "private_key"}}}},
 			{Key: "passphrase", Label: "Key passphrase", Type: plugin.FieldPassword, Secret: true, VisibleWhen: &plugin.Condition{AllOf: []plugin.Rule{{Field: "auth", Op: plugin.OpEq, Value: "private_key"}}}},
 		}},
-		{Name: "Terminal", Fields: []plugin.Field{
-			{Key: "terminal_layout", Label: "Terminal layout", Type: plugin.FieldSelect, Required: true, Default: "single", Options: []plugin.Option{
-				{Label: "Single terminal", Value: "single"},
-				{Label: "Terminal grid", Value: "grid"},
-			}, Help: "Use a single terminal by default. Enable grid only when you need multiple concurrent terminal sessions."},
-		}},
 	}}
 }
 
 func filesTab(prefix string) plugin.Panel {
 	return plugin.Panel{
-		Key: "files", Label: "Files", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "folder"},
+		Key: "files", Label: "Files", Icon: plugin.Lucide("folder"),
 		Type:   plugin.PanelFileBrowser,
 		Source: &plugin.DataSource{RouteID: prefix + ".sftp.list", Params: map[string]string{"path": "."}},
 		Config: plugin.FileBrowserConfig{
@@ -197,6 +179,7 @@ func filesTab(prefix string) plugin.Panel {
 				Move:     prefix + ".sftp.move",
 				Copy:     prefix + ".sftp.copy",
 				Chmod:    prefix + ".sftp.chmod",
+				Chown:    prefix + ".sftp.chown",
 				Archive:  prefix + ".sftp.archive",
 				Search:   prefix + ".sftp.search",
 			},

@@ -5,7 +5,6 @@ type PanelType string
 
 const (
 	PanelTerminal      PanelType = "terminal"
-	PanelTerminalGrid  PanelType = "terminal_grid"
 	PanelFileBrowser   PanelType = "file_browser"
 	PanelTable         PanelType = "table"
 	PanelMetrics       PanelType = "metrics"
@@ -54,7 +53,6 @@ func (GraphConfig) panelConfig()         {}
 func (TraceConfig) panelConfig()         {}
 func (KVConfig) panelConfig()            {}
 func (TerminalConfig) panelConfig()      {}
-func (TerminalGridConfig) panelConfig()  {}
 func (CodeEditorConfig) panelConfig()    {}
 func (DiffConfig) panelConfig()          {}
 func (DocumentConfig) panelConfig()      {}
@@ -259,7 +257,10 @@ type FileBrowserRoutes struct {
 	Move     string `json:"move,omitempty"`
 	Copy     string `json:"copy,omitempty"`
 	Chmod    string `json:"chmod,omitempty"`
-	Archive  string `json:"archive,omitempty"`
+	// Chown changes owner and group from {paths, owner, group}; owner and
+	// group take a name or a numeric id, and an empty one is left as is.
+	Chown   string `json:"chown,omitempty"`
+	Archive string `json:"archive,omitempty"`
 	// Search finds entries by name below the folder in the path param, from
 	// the "q" param. It answers {items, truncated, reason, scanned} and bounds
 	// its own walk (depth, results, time).
@@ -298,7 +299,8 @@ type ObjectDetailField struct {
 	Label string     `json:"label,omitempty"`
 	Type  ColumnType `json:"type,omitempty"`
 	Usage *UsageSpec `json:"usage,omitempty"`
-	Copy  bool       `json:"copy,omitempty"`
+	// Copy is accepted for compatibility; every plain value is copyable.
+	Copy bool `json:"copy,omitempty"`
 	// Unit is appended to a number value ("ops/s"). Precision fixes the
 	// fraction digits of number and percent values; nil lets the renderer pick.
 	Unit      string `json:"unit,omitempty"`
@@ -321,8 +323,11 @@ type UsageSpec struct {
 	TotalType  ColumnType `json:"totalType,omitempty"`
 	Unit       string     `json:"unit,omitempty"`
 	TotalLabel string     `json:"totalLabel,omitempty"`
-	WarnAt     float64    `json:"warnAt,omitempty"`
-	CriticalAt float64    `json:"criticalAt,omitempty"`
+	WarnAt     *float64   `json:"warnAt,omitempty"`
+	CriticalAt *float64   `json:"criticalAt,omitempty"`
+	// LowerIsWorse flips the thresholds: at or below WarnAt warns, at or
+	// below CriticalAt is critical (free space, hit ratio, battery).
+	LowerIsWorse bool `json:"lowerIsWorse,omitempty"`
 }
 
 // SectionLayout selects how an object-detail section presents its fields.
@@ -540,22 +545,27 @@ type MetricStat struct {
 // MetricGauge is one radial/doughnut gauge (current value vs Max; Max 0 = 100,
 // i.e. a percentage).
 type MetricGauge struct {
-	Key        string  `json:"key"`
-	Label      string  `json:"label,omitempty"`
-	Unit       string  `json:"unit,omitempty"`
-	Max        float64 `json:"max,omitempty"`
-	WarnAt     float64 `json:"warnAt,omitempty"`
-	CriticalAt float64 `json:"criticalAt,omitempty"`
+	Key        string   `json:"key"`
+	Label      string   `json:"label,omitempty"`
+	Unit       string   `json:"unit,omitempty"`
+	Max        float64  `json:"max,omitempty"`
+	WarnAt     *float64 `json:"warnAt,omitempty"`
+	CriticalAt *float64 `json:"criticalAt,omitempty"`
+	// LowerIsWorse makes a value at or below the thresholds the bad one.
+	LowerIsWorse bool `json:"lowerIsWorse,omitempty"`
 }
 
 // MetricSeries is one line in the metrics time-series chart. WarnAt and
-// CriticalAt draw threshold lines in the series' own unit.
+// CriticalAt draw threshold lines in the series' own unit; nil is unset, and
+// 0 is a threshold like any other.
 type MetricSeries struct {
-	Key        string  `json:"key"`
-	Label      string  `json:"label,omitempty"`
-	Unit       string  `json:"unit,omitempty"`
-	WarnAt     float64 `json:"warnAt,omitempty"`
-	CriticalAt float64 `json:"criticalAt,omitempty"`
+	Key        string   `json:"key"`
+	Label      string   `json:"label,omitempty"`
+	Unit       string   `json:"unit,omitempty"`
+	WarnAt     *float64 `json:"warnAt,omitempty"`
+	CriticalAt *float64 `json:"criticalAt,omitempty"`
+	// LowerIsWorse makes a value at or below the thresholds the bad one.
+	LowerIsWorse bool `json:"lowerIsWorse,omitempty"`
 }
 
 // MetricsConfig selects the stat, usage, gauge, and series keys rendered from
@@ -625,19 +635,32 @@ type KVConfig struct {
 }
 
 // TerminalConfig opts a terminal panel into extra controls. Off by default so a
-// plugin enables only what its terminal needs.
+// plugin enables only what its terminal needs. Every terminal panel is a
+// workspace: the user can split it into panes and open more terminal tabs, each
+// its own stream session on the same route.
 type TerminalConfig struct {
 	Zoom   bool `json:"zoom,omitempty"`   // font-size +/- controls and Ctrl/⌘ +/-/0
 	Search bool `json:"search,omitempty"` // scrollback find with match navigation
 	// Controls re-parameterize the session and reconnect
 	Controls []StreamControl `json:"controls,omitempty"`
+	// MaxPanes caps the sessions open at once across all panes and tabs; 0 means
+	// the core default (16) and 1 keeps the terminal to a single session.
+	MaxPanes int `json:"maxPanes,omitempty"`
+	// Snippets feeds the in-terminal snippet palette.
+	Snippets *TerminalSnippets `json:"snippets,omitempty"`
 }
 
-type TerminalGridConfig struct {
-	MaxPanes     int  `json:"maxPanes,omitempty"`
-	DefaultPanes int  `json:"defaultPanes,omitempty"`
-	Zoom         bool `json:"zoom,omitempty"`
-	Search       bool `json:"search,omitempty"`
+// MaxTerminalPanes is the most sessions one terminal panel may hold open.
+const MaxTerminalPanes = 16
+
+// TerminalSnippets names the routes behind the terminal's snippet palette.
+// ListRouteID is a GET route returning rows with id, name and body. RunRouteID,
+// when set, is called with the snippet's id as {id} before the body is typed and
+// returns the text to type as "command", so running one is permission-checked
+// and audited; without it the listed body is typed as is.
+type TerminalSnippets struct {
+	ListRouteID string `json:"listRouteId"`
+	RunRouteID  string `json:"runRouteId,omitempty"`
 }
 
 type CodeEditorConfig struct {
@@ -884,14 +907,21 @@ const (
 
 // Action is a UI affordance over a route.
 type Action struct {
-	ID          string            `json:"id"`
-	Label       string            `json:"label"`
-	Icon        Icon              `json:"icon,omitzero"`
-	RouteID     string            `json:"routeId"`
-	Params      map[string]string `json:"params,omitempty"`
-	Body        map[string]any    `json:"body,omitempty"`
-	Confirm     bool              `json:"confirm,omitempty"`
-	ConfirmText string            `json:"confirmText,omitempty"`
+	ID      string            `json:"id"`
+	Label   string            `json:"label"`
+	Icon    Icon              `json:"icon,omitzero"`
+	RouteID string            `json:"routeId"`
+	Params  map[string]string `json:"params,omitempty"`
+	Body    map[string]any    `json:"body,omitempty"`
+	// Risk is a presentation hint only: it raises the risk the browser shows
+	// and confirms this action with above its route's, e.g. a destructive
+	// "Drop replica" over a write "exec" route, and never lowers it. It is not
+	// a protection: authorization, audit and which routes the AI tools may
+	// call (and whether they ask first) all follow the route's Risk. To guard
+	// an operation, give it a route with the right Risk or CriticalWhen.
+	Risk        RiskLevel `json:"risk,omitempty"`
+	Confirm     bool      `json:"confirm,omitempty"`
+	ConfirmText string    `json:"confirmText,omitempty"`
 	// Target names the row or resource an action applies to in its confirm
 	// dialog and result toasts, e.g. "session ${record.pid} (${record.usename})".
 	// ConfirmPhrase is what the user types to confirm a critical or privileged
@@ -1071,3 +1101,7 @@ type FilterOption struct {
 	Value string `json:"value"`
 	Label string `json:"label,omitempty"`
 }
+
+// Threshold sets an optional WarnAt or CriticalAt; nil leaves it unset, so a
+// threshold of 0 (no free space, no healthy replicas) can be expressed.
+func Threshold(v float64) *float64 { return &v }

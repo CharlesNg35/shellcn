@@ -28,21 +28,21 @@ type CategoryInfo struct {
 }
 
 var builtInPluginCategories = []CategoryInfo{
-	{Key: CategoryShell, Label: "Shell & terminal", Icon: Icon{Type: IconLucide, Value: "terminal"}, Order: 10},
-	{Key: CategoryFiles, Label: "Files & storage", Icon: Icon{Type: IconLucide, Value: "folder-open"}, Order: 20},
-	{Key: CategoryContainers, Label: "Containers", Icon: Icon{Type: IconLucide, Value: "boxes"}, Order: 30},
-	{Key: CategoryVirtualization, Label: "Virtualization", Icon: Icon{Type: IconLucide, Value: "server"}, Order: 40},
-	{Key: CategoryRemoteDesktop, Label: "Remote desktop", Icon: Icon{Type: IconLucide, Value: "monitor"}, Order: 50},
-	{Key: CategoryDatabases, Label: "Databases", Icon: Icon{Type: IconLucide, Value: "database"}, Order: 60},
-	{Key: CategoryOrchestration, Label: "Orchestration", Icon: Icon{Type: IconLucide, Value: "ship-wheel"}, Order: 70},
-	{Key: CategoryCloud, Label: "Cloud", Icon: Icon{Type: IconLucide, Value: "cloud"}, Order: 80},
-	{Key: CategoryNetwork, Label: "Network", Icon: Icon{Type: IconLucide, Value: "network"}, Order: 90},
-	{Key: CategorySecurity, Label: "Security", Icon: Icon{Type: IconLucide, Value: "shield"}, Order: 100},
-	{Key: CategoryDevOps, Label: "DevOps & CI", Icon: Icon{Type: IconLucide, Value: "git-branch"}, Order: 110},
-	{Key: CategoryObservability, Label: "Observability", Icon: Icon{Type: IconLucide, Value: "activity"}, Order: 120},
-	{Key: CategorySearch, Label: "Search", Icon: Icon{Type: IconLucide, Value: "search"}, Order: 130},
-	{Key: CategoryMessaging, Label: "Messaging", Icon: Icon{Type: IconLucide, Value: "messages-square"}, Order: 140},
-	{Key: CategoryOther, Label: "Other", Icon: Icon{Type: IconLucide, Value: "plug"}, Order: 1000},
+	{Key: CategoryShell, Label: "Shell & terminal", Icon: Lucide("terminal"), Order: 10},
+	{Key: CategoryFiles, Label: "Files & storage", Icon: Lucide("folder-open"), Order: 20},
+	{Key: CategoryContainers, Label: "Containers", Icon: Lucide("boxes"), Order: 30},
+	{Key: CategoryVirtualization, Label: "Virtualization", Icon: Lucide("server"), Order: 40},
+	{Key: CategoryRemoteDesktop, Label: "Remote desktop", Icon: Lucide("monitor"), Order: 50},
+	{Key: CategoryDatabases, Label: "Databases", Icon: Lucide("database"), Order: 60},
+	{Key: CategoryOrchestration, Label: "Orchestration", Icon: Lucide("ship-wheel"), Order: 70},
+	{Key: CategoryCloud, Label: "Cloud", Icon: Lucide("cloud"), Order: 80},
+	{Key: CategoryNetwork, Label: "Network", Icon: Lucide("network"), Order: 90},
+	{Key: CategorySecurity, Label: "Security", Icon: Lucide("shield"), Order: 100},
+	{Key: CategoryDevOps, Label: "DevOps & CI", Icon: Lucide("git-branch"), Order: 110},
+	{Key: CategoryObservability, Label: "Observability", Icon: Lucide("activity"), Order: 120},
+	{Key: CategorySearch, Label: "Search", Icon: Lucide("search"), Order: 130},
+	{Key: CategoryMessaging, Label: "Messaging", Icon: Lucide("messages-square"), Order: 140},
+	{Key: CategoryOther, Label: "Other", Icon: Lucide("plug"), Order: 1000},
 }
 
 var builtInCategoryByKey = func() map[Category]CategoryInfo {

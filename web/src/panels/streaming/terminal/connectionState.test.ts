@@ -32,6 +32,27 @@ describe("connectionState", () => {
     );
   });
 
+  it("says a stream that never opened could not connect", () => {
+    for (const status of ["closed", "error"] as const) {
+      expect(
+        connectionState({
+          ...base,
+          status,
+          closeCode: 1011,
+          neverConnected: true,
+        }).label,
+      ).toBe("Couldn't connect");
+    }
+    expect(
+      connectionState({
+        ...base,
+        status: "closed",
+        phase: "exhausted",
+        neverConnected: true,
+      }).label,
+    ).toBe("Couldn't connect");
+  });
+
   it("shows the retry countdown and the offline wait", () => {
     const waiting = {
       ...base,

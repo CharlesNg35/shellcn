@@ -166,8 +166,8 @@ func normalizeOptions(cfg plugin.ConnectConfig, opts *Options) error {
 	if opts.SecretKey == "" {
 		return fmt.Errorf("%w: secret access key is required", plugin.ErrInvalidInput)
 	}
-	opts.VerifyTLS = boolValue(cfg, "verify_tls", opts.VerifyTLS)
-	opts.UsePathStyle = boolValue(cfg, "path_style", opts.UsePathStyle)
+	opts.VerifyTLS = cfg.BoolOr("verify_tls", opts.VerifyTLS)
+	opts.UsePathStyle = cfg.BoolOr("path_style", opts.UsePathStyle)
 	return nil
 }
 
@@ -582,17 +582,6 @@ func pathBase(p string) string {
 		return "/"
 	}
 	return path.Base(p)
-}
-
-func boolValue(cfg plugin.ConnectConfig, key string, fallback bool) bool {
-	switch v := cfg.Config[key].(type) {
-	case bool:
-		return v
-	case string:
-		return strings.EqualFold(v, "true")
-	default:
-		return fallback
-	}
 }
 
 func endpointHost(endpoint string) string {

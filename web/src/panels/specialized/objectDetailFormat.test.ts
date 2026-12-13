@@ -4,8 +4,11 @@ import {
   boolValue,
   formatFieldValue,
   formatValue,
+  isWideField,
   usageCaption,
+  usageLevelText,
   usageMainText,
+  usageToneClass,
 } from "./objectDetailFormat";
 
 describe("objectDetailFormat", () => {
@@ -63,5 +66,50 @@ describe("objectDetailFormat", () => {
     const record = { used: 512 * 1024 ** 2, total: 1024 ** 3 };
     expect(usageMainText(record, field)).toBe("50.0%");
     expect(usageCaption(record, field)).toBe("512.0 MiB of 1.0 GiB");
+  });
+
+  it("tones a usage bar by its threshold direction", () => {
+    const field = (lowerIsWorse: boolean) => ({
+      key: "free",
+      usage: { percentKey: "free", warnAt: 20, criticalAt: 5, lowerIsWorse },
+    });
+    expect(usageToneClass({ free: 3 }, field(true))).toContain("bg-rose-500");
+    expect(usageToneClass({ free: 15 }, field(true))).toContain("bg-amber-500");
+    expect(usageToneClass({ free: 60 }, field(true))).toContain(
+      "bg-primary-500",
+    );
+    const used = {
+      key: "used",
+      usage: { percentKey: "used", warnAt: 80, criticalAt: 95 },
+    };
+    expect(usageToneClass({ used: 96 }, used)).toContain("bg-rose-500");
+  });
+
+  it("names a reached level in words, so a critical bar at 0% still reads", () => {
+    const zero = {
+      key: "used",
+      usage: { percentKey: "used", criticalAt: 0 },
+    };
+    expect(usageLevelText({ used: 0 }, zero)).toEqual({
+      label: "Critical",
+      class: "text-red-600 dark:text-red-400",
+    });
+    const free = {
+      key: "free",
+      usage: { percentKey: "free", warnAt: 20, lowerIsWorse: true },
+    };
+    expect(usageLevelText({ free: 10 }, free)?.label).toBe("Low");
+    expect(usageLevelText({ free: 60 }, free)).toBeNull();
+  });
+});
+
+describe("isWideField", () => {
+  it("gives a long identifier the full row instead of breaking it", () => {
+    const field = { key: "image", label: "Image" };
+    expect(isWideField(field, "docker.io/library/alpine:3.20")).toBe(true);
+    expect(isWideField(field, "0c9b63be424c")).toBe(false);
+    expect(isWideField(field, "a short sentence with several words")).toBe(
+      false,
+    );
   });
 });

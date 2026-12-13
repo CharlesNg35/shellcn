@@ -1,65 +1,48 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from "vue";
-import DataTable from "primevue/datatable";
-import Column from "primevue/column";
-import Button from "primevue/button";
-import InputText from "primevue/inputtext";
-import Select from "primevue/select";
-import SelectButton from "primevue/selectbutton";
-import Badge from "primevue/badge";
-import Menu from "primevue/menu";
-import type { MenuItem } from "primevue/menuitem";
-import Tag from "primevue/tag";
 import { useToast } from "primevue/usetoast";
-import { ApiError } from "@/api/client";
-import { fetchDoc, fetchPage, runFormAction } from "@/api/dataSource";
+import { fetchDoc, fetchPage } from "@/api/dataSource";
 import type { KVPanelConfig } from "@/types/projection";
 import type { PanelProps } from "../core/types";
 import CodeTextEditor from "../shared/CodeTextEditor.vue";
-import PanelError from "../shared/PanelError.vue";
-import SkeletonList from "@/components/SkeletonList.vue";
-import AppIcon from "@/components/AppIcon.vue";
 import AppAlert from "@/components/AppAlert.vue";
 import { useDirtyGuard } from "../shared/useDirtyGuard";
 import { useCloseGuard } from "@/panels/core/closeGuard";
 import { useConnectionInvalidationRefresh } from "../shared/useConnectionInvalidationRefresh";
-import { useConfirmAction } from "@/composables/useConfirmAction";
 import { useBlockedRoutes } from "../shared/useBlockedRoutes";
-import { keyLabel, keyParams, structuredValueError } from "./kvValue";
-import type { KVDetail, KVEntry, KVNewKey, KVRow } from "./kv/types";
+import { keyLabel, keyParams } from "./kvValue";
+import type { KVDetail, KVEntry, KVRow } from "./kv/types";
 import { useKVKeys } from "./kv/useKVKeys";
 import { useKVTree } from "./kv/useKVTree";
 import { useKVValue } from "./kv/useKVValue";
-import KVKeyTree from "./kv/KVKeyTree.vue";
 import KVCreateDialog from "./kv/KVCreateDialog.vue";
 import KVMembers from "./kv/KVMembers.vue";
 import type { KVMemberRoutes } from "./kv/useKVMembers";
 import KVConflictDialog from "./kv/KVConflictDialog.vue";
 import KVKeyNameDialog from "./kv/KVKeyNameDialog.vue";
 import KVTtlDialog from "./kv/KVTtlDialog.vue";
-import { naturalCompare } from "@/lib/naturalCompare";
-import { formatDurationSeconds } from "@/lib/format";
 import { useKVKeyOps } from "./kv/useKVKeyOps";
-
-interface RowSelectEvent {
-  data: KVEntry;
-}
+import { useKVWrites } from "./kv/useKVWrites";
+import PrivilegedSaveDialog from "../shared/PrivilegedSaveDialog.vue";
+import {
+  isSaveCancelled,
+  usePrivilegedSave,
+} from "../shared/usePrivilegedSave";
+import KVKeyPane from "./kv/KVKeyPane.vue";
+import KVValueHeader from "./kv/KVValueHeader.vue";
+import KVValueToolbar from "./kv/KVValueToolbar.vue";
 
 // Match semantics belong to the plugin, so the panel only forwards the filter
 // term as `q`.
 const PAGE_SIZE = 200;
-const VIRTUAL_THRESHOLD = 200;
-const TABLE_ROW_HEIGHT = 37;
 
 const props = defineProps<PanelProps>();
 const toast = useToast();
-const { confirmDanger } = useConfirmAction();
 
 const selected = ref<KVEntry | null>(null);
 const tableSelection = ref<KVEntry | null>(null);
 const filterText = ref("");
 const loadingDetail = ref(false);
-const saving = ref(false);
 const createOpen = ref(false);
 const createDialog = ref<InstanceType<typeof KVCreateDialog> | null>(null);
 const view = ref<"list" | "tree">("list");
@@ -79,8 +62,14 @@ const readOnlyConnection = computed(() =>
       "")
     : "",
 );
+const privilegedSave = usePrivilegedSave(props);
+// Writes wait for the projection: until it is known, whether one needs the
+// typed name is not.
 const writable = computed(
-  () => configWritable.value && !readOnlyConnection.value,
+  () =>
+    configWritable.value &&
+    !readOnlyConnection.value &&
+    privilegedSave.ready.value,
 );
 const canCreate = computed(
   () => writable.value && blocked.allowed(config.value?.createRouteId),
@@ -90,36 +79,12 @@ const canDelete = computed(
 );
 const delimiter = computed(() => config.value?.delimiter ?? "");
 const filterActive = computed(() => filterText.value.trim() !== "");
-const viewOptions = [
-  {
-    value: "list",
-    label: "List view",
-    icon: { type: "lucide" as const, value: "list" },
-  },
-  {
-    value: "tree",
-    label: "Tree view",
-    icon: { type: "lucide" as const, value: "folder-tree" },
-  },
-];
 const typeOptions = computed(() =>
   (config.value?.valueTypes ?? []).map((value) => ({ label: value, value })),
 );
 const hasTypes = computed(() => typeOptions.value.length > 0);
 const COLLECTION_TYPES = new Set(["hash", "set", "zset", "list"]);
 const valueView = ref<"members" | "raw">("raw");
-const valueViewOptions = [
-  {
-    label: "Members",
-    value: "members",
-    icon: { type: "lucide" as const, value: "table-2" },
-  },
-  {
-    label: "Raw",
-    value: "raw",
-    icon: { type: "lucide" as const, value: "braces" },
-  },
-];
 const memberRoutes = computed<KVMemberRoutes | null>(() =>
   config.value?.membersRouteId
     ? {
@@ -174,9 +139,8 @@ const keys = useKVKeys({
   onReset: () => tree.reset(),
   onRemoved: () => tree.rebuild(),
 });
-const { entries, error, hasMore, capped, canLoadMore, countLabel } = keys;
+const { entries } = keys;
 const loading = keys.loading;
-const loadingMore = keys.loadingMore;
 const tree = useKVTree({ entries, delimiter, filterActive });
 const hasTree = tree.hasTree;
 const value = useKVValue({ writable, selected });
@@ -190,15 +154,6 @@ const {
   editorLanguage,
   dirty,
 } = value;
-// Pages arrive in scan order; the list reads in natural key order.
-const listEntries = computed(() =>
-  [...entries.value].sort((a, b) => naturalCompare(a.key, b.key)),
-);
-const tableVirtualScroller = computed(() =>
-  entries.value.length > VIRTUAL_THRESHOLD
-    ? { itemSize: TABLE_ROW_HEIGHT }
-    : undefined,
-);
 
 const { confirmBeforeDiscard } = useDirtyGuard({
   isDirty: () => dirty.value,
@@ -214,6 +169,7 @@ function activateEntry(entry: KVEntry | null): void {
 }
 
 function notifyError(summary: string, e: unknown): void {
+  if (isSaveCancelled(e)) return;
   toast.add({
     severity: "error",
     summary,
@@ -256,7 +212,7 @@ function loadMore(): Promise<void> {
 useConnectionInvalidationRefresh({
   connectionId: () => props.connectionId,
   refresh: () => load("keepEdits"),
-  canRefresh: () => !dirty.value && !saving.value && !createOpen.value,
+  canRefresh: () => !dirty.value && !writes.saving.value && !createOpen.value,
 });
 
 async function loadDetail(entry: KVEntry): Promise<void> {
@@ -311,12 +267,12 @@ async function guardedLoadDetail(entry: KVEntry): Promise<boolean> {
   return confirmBeforeDiscard(() => loadDetail(entry));
 }
 
-async function selectRow(event: RowSelectEvent): Promise<void> {
-  if (event.data.key === selected.value?.key) {
+async function selectRow(entry: KVEntry): Promise<void> {
+  if (entry.key === selected.value?.key) {
     tableSelection.value = selected.value;
     return;
   }
-  const selectedChanged = await guardedLoadDetail(event.data);
+  const selectedChanged = await guardedLoadDetail(entry);
   if (!selectedChanged) {
     tableSelection.value = selected.value;
   }
@@ -349,60 +305,6 @@ function restoreSelection(): void {
   tableSelection.value = selected.value;
 }
 
-// A save carries the value as it was loaded, so the server refuses it when
-// someone else changed the key in the meantime; the user then picks whose
-// version wins.
-const conflictOpen = ref(false);
-
-async function save(force = false): Promise<void> {
-  const entry = selected.value;
-  const loaded = detail.value;
-  if (!entry || !editable.value || !config.value?.writeRouteId) return;
-  valueError.value = structuredValueError(type.value, editor.value);
-  if (valueError.value) return;
-  const body: Record<string, unknown> = {
-    key: entry.key,
-    type: type.value,
-    value: editor.value,
-  };
-  const originalKey = config.value.originalKey;
-  if (originalKey && loaded)
-    body[originalKey] = {
-      type: loaded.type ?? entry.type ?? "string",
-      value: loaded.value ?? "",
-    };
-  if (force) body.force = true;
-  saving.value = true;
-  try {
-    await runFormAction(
-      props.connectionId,
-      config.value.writeRouteId,
-      resolveCtx.value,
-      body,
-      keyParams(keyParam.value, entry),
-      "PUT",
-    );
-    conflictOpen.value = false;
-    toast.add({ severity: "success", summary: "Key saved", life: 2200 });
-    keys.upsert({ ...entry, type: type.value });
-    await loadDetail(keys.find(entry.key) ?? entry);
-  } catch (e) {
-    if (e instanceof ApiError && e.status === 409 && !force) {
-      conflictOpen.value = true;
-      return;
-    }
-    notifyError("Save failed", e);
-  } finally {
-    saving.value = false;
-  }
-}
-
-async function reloadAfterConflict(): Promise<void> {
-  conflictOpen.value = false;
-  const entry = selected.value;
-  if (entry) await loadDetail(entry);
-}
-
 const keyOps = useKVKeyOps({
   connectionId: () => props.connectionId,
   config,
@@ -411,156 +313,27 @@ const keyOps = useKVKeyOps({
   selected,
   blocked: blocked.reason,
   writable,
+  guard: privilegedSave.guard,
 });
 
-const keyMenu = ref<InstanceType<typeof Menu> | null>(null);
-const keyMenuItems = computed<MenuItem[]>(() => [
-  {
-    label: "Set expiry…",
-    icon: "timer",
-    visible: Boolean(keyOps.expireRoute.value),
-    command: () => (keyOps.ttlOpen.value = true),
-  },
-  {
-    label: "Rename…",
-    icon: "pencil",
-    visible: Boolean(keyOps.renameRoute.value) && !selected.value?.keyEncoding,
-    command: () => confirmBeforeDiscard(() => keyOps.openName("rename")),
-  },
-  {
-    label: "Duplicate…",
-    icon: "copy",
-    visible: Boolean(keyOps.copyRoute.value) && !selected.value?.keyEncoding,
-    command: () => keyOps.openName("duplicate"),
-  },
-]);
-const hasKeyMenu = computed(() =>
-  keyMenuItems.value.some((item) => item.visible),
-);
-
-async function applyExpiry(seconds: number): Promise<void> {
-  const entry = selected.value;
-  if (!entry) return;
-  try {
-    await keyOps.setExpiry(seconds);
-    keyOps.ttlOpen.value = false;
-    toast.add({
-      severity: "success",
-      summary:
-        seconds > 0
-          ? `Expires in ${formatDurationSeconds(seconds)}`
-          : "Expiry removed",
-      life: 2200,
-    });
-    await reloadDetailKeepingEdits(entry);
-  } catch (e) {
-    notifyError("Could not change the expiry", e);
-  }
-}
-
-// Changing the expiry leaves the value alone, so an unsaved draft survives.
-async function reloadDetailKeepingEdits(entry: KVEntry): Promise<void> {
-  if (!dirty.value) {
-    await loadDetail(entry);
-    return;
-  }
-  const routeId = config.value?.readRouteId;
-  if (!routeId) return;
-  const fresh = await fetchDoc<KVDetail>(
-    props.connectionId,
-    { routeId, params: keyParams(keyParam.value, entry) },
-    resolveCtx.value,
-  ).catch(() => null);
-  if (fresh && detail.value && selected.value?.key === entry.key)
-    value.patch({ ttl: fresh.ttl });
-}
-
-async function applyName(name: string): Promise<void> {
-  const entry = selected.value;
-  if (!entry) return;
-  const renaming = keyOps.nameMode.value === "rename";
-  try {
-    const result = renaming
-      ? await keyOps.renameTo(name)
-      : await keyOps.duplicateTo(name);
-    keyOps.nameOpen.value = false;
-    const created: KVEntry = { key: result.key || name, type: entry.type };
-    if (renaming) keys.remove(entry.key);
-    keys.upsert(created);
-    toast.add({
-      severity: "success",
-      summary: renaming ? "Key renamed" : "Key duplicated",
-      life: 2200,
-    });
-    await loadDetail(keys.find(created.key) ?? created);
-  } catch (e) {
-    notifyError(renaming ? "Rename failed" : "Duplicate failed", e);
-  }
-}
-
-async function createKey(created: KVNewKey): Promise<void> {
-  if (!config.value?.createRouteId) return;
-  const invalid = structuredValueError(created.type, created.value);
-  if (invalid) {
-    notifyError("Create failed", invalid);
-    return;
-  }
-  saving.value = true;
-  try {
-    await runFormAction(
-      props.connectionId,
-      config.value.createRouteId,
-      { resource: props.resource, record: props.record },
-      { key: created.key, type: created.type, value: created.value },
-      { [keyParam.value]: created.key },
-      "PUT",
-    );
-    toast.add({ severity: "success", summary: "Key created", life: 2200 });
+const writes = useKVWrites({
+  connectionId: () => props.connectionId,
+  config,
+  keyParam,
+  ctx: resolveCtx,
+  selected,
+  keys,
+  value,
+  keyOps,
+  loadDetail,
+  activate: activateEntry,
+  notifyError,
+  privileged: privilegedSave,
+  afterCreate: () => {
     createOpen.value = false;
     createDialog.value?.reset();
-    const entry: KVEntry = { key: created.key, type: created.type };
-    keys.upsert(entry);
-    await loadDetail(keys.find(created.key) ?? entry);
-  } catch (e) {
-    notifyError("Create failed", e);
-  } finally {
-    saving.value = false;
-  }
-}
-
-function confirmRemove(): void {
-  const entry = selected.value;
-  if (!entry || !config.value?.deleteRouteId) return;
-  confirmDanger({
-    header: "Delete key?",
-    message: `Delete "${keyLabel(entry)}"? This cannot be undone.`,
-    accept: () => remove(entry),
-  });
-}
-
-async function remove(entry: KVEntry): Promise<void> {
-  if (!config.value?.deleteRouteId) return;
-  saving.value = true;
-  try {
-    await runFormAction(
-      props.connectionId,
-      config.value.deleteRouteId,
-      { resource: props.resource, record: props.record },
-      {},
-      keyParams(keyParam.value, entry),
-      "DELETE",
-    );
-    toast.add({ severity: "success", summary: "Key deleted", life: 2200 });
-    const next = keys.remove(entry.key);
-    value.show(null);
-    activateEntry(null);
-    if (next) await loadDetail(next);
-  } catch (e) {
-    notifyError("Delete failed", e);
-  } finally {
-    saving.value = false;
-  }
-}
+  },
+});
 
 watch(hasTree, (has) => (view.value = has ? "tree" : "list"), {
   immediate: true,
@@ -592,279 +365,65 @@ onUnmounted(() => {
   <div
     class="grid h-full min-h-0 w-full grid-cols-[minmax(12rem,min(22rem,40%))_minmax(0,1fr)] overflow-hidden"
   >
-    <div
-      class="flex min-h-0 min-w-0 flex-col border-r border-surface-200 dark:border-surface-800"
-    >
-      <div
-        class="flex flex-wrap items-center gap-2 border-b border-surface-200 p-3 dark:border-surface-800"
-      >
-        <InputText
-          v-model="filterText"
-          placeholder="Filter keys…"
-          aria-label="Filter keys"
-          class="min-w-0 flex-1 basis-40"
-        />
-        <SelectButton
-          v-if="hasTree"
-          v-model="view"
-          :options="viewOptions"
-          option-label="label"
-          option-value="value"
-          :allow-empty="false"
-          aria-label="Key view"
-          class="shrink-0"
-        >
-          <template #option="{ option }">
-            <AppIcon :icon="option.icon" :size="14" :title="option.label" />
-            <span class="sr-only">{{ option.label }}</span>
-          </template>
-        </SelectButton>
-        <Button
-          type="button"
-          severity="secondary"
-          class="shrink-0"
-          :disabled="loading"
-          @click="guardedLoad"
-        >
-          <AppIcon
-            :icon="{ type: 'lucide', value: 'refresh-cw' }"
-            :size="14"
-            :loading="loading"
-          />
-          Refresh
-        </Button>
-        <Button
-          v-if="configWritable && config?.createRouteId"
-          type="button"
-          label="New"
-          class="shrink-0"
-          :title="readOnlyConnection || undefined"
-          :disabled="saving || !canCreate"
-          @click="createOpen = true"
-        />
-      </div>
-
-      <div
-        v-if="exactKey && !loading"
-        class="border-b border-surface-200 px-3 py-1.5 dark:border-surface-800"
-      >
-        <Button
-          type="button"
-          text
-          size="small"
-          class="max-w-full"
-          :aria-label="`Open key ${exactKey}`"
-          @click="openExactKey"
-        >
-          <AppIcon :icon="{ type: 'lucide', value: 'key-round' }" :size="14" />
-          <span class="truncate">Open “{{ exactKey }}”</span>
-        </Button>
-      </div>
-
-      <PanelError
-        v-if="error && !entries.length"
-        :message="error"
-        retryable
-        @retry="guardedLoad"
-      />
-      <SkeletonList v-else-if="loading && !entries.length" :rows="8" />
-      <template v-else>
-        <PanelError
-          v-if="error"
-          class="border-b border-surface-200 dark:border-surface-800"
-          :message="error"
-          retryable
-          @retry="guardedLoad"
-        />
-        <div
-          v-if="!entries.length"
-          class="min-h-0 flex-1 px-4 py-8 text-center text-sm text-muted-color"
-        >
-          <p>No keys.</p>
-          <p v-if="!filterActive" class="mt-1 text-xs">
-            Large keyspaces load one page at a time — filter to narrow the scan.
-          </p>
-        </div>
-        <KVKeyTree
-          v-else-if="view === 'tree'"
-          :rows="tree.rows.value"
-          :selected-key="selected?.key"
-          :is-expanded="tree.isExpanded"
-          @activate="activateRow"
-        />
-
-        <DataTable
-          v-else
-          v-model:selection="tableSelection"
-          :value="listEntries"
-          data-key="key"
-          scrollable
-          scroll-height="flex"
-          selection-mode="single"
-          class="min-h-0 flex-1"
-          :virtual-scroller-options="tableVirtualScroller"
-          @row-select="selectRow"
-          @row-unselect="restoreSelection"
-        >
-          <Column field="key" header="Key">
-            <template #body="{ data }">{{ keyLabel(data) }}</template>
-          </Column>
-          <Column field="type" header="Type" style="width: 6rem" />
-          <template #empty>No keys.</template>
-        </DataTable>
-
-        <div
-          v-if="entries.length || hasMore"
-          class="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-surface-200 px-3 py-1.5 text-xs text-muted-color dark:border-surface-800"
-        >
-          <span class="tabular-nums">{{ countLabel }}</span>
-          <span v-if="capped && hasMore" class="min-w-0 truncate"
-            >scanning paused — filter to narrow</span
-          >
-          <Button
-            v-else-if="canLoadMore"
-            type="button"
-            text
-            size="small"
-            class="ml-auto"
-            :label="loadingMore ? 'Loading…' : 'Load more'"
-            :disabled="loadingMore || loading"
-            @click="loadMore"
-          />
-        </div>
-      </template>
-    </div>
+    <KVKeyPane
+      v-model:filter="filterText"
+      v-model:view="view"
+      v-model:table-selection="tableSelection"
+      :keys="keys"
+      :tree="tree"
+      :selected="selected"
+      :exact-key="exactKey"
+      :filter-active="filterActive"
+      :can-show-create="configWritable && Boolean(config?.createRouteId)"
+      :can-create="canCreate"
+      :read-only-reason="readOnlyConnection"
+      :busy="writes.saving.value"
+      @refresh="guardedLoad"
+      @create="createOpen = true"
+      @open-exact="openExactKey"
+      @activate="activateRow"
+      @row-select="selectRow"
+      @row-unselect="restoreSelection"
+      @load-more="loadMore"
+    />
 
     <div class="flex min-h-0 min-w-0 flex-col">
-      <div
-        class="flex flex-wrap items-center justify-between gap-3 border-b border-surface-200 px-4 py-3 dark:border-surface-800"
-      >
-        <div class="min-w-0 flex-1">
-          <p class="truncate font-medium text-surface-900 dark:text-surface-0">
-            {{ selected ? keyLabel(selected) : "No key selected" }}
-          </p>
-          <p v-if="selected && detail" class="text-xs text-muted-color">
-            {{ detail.type || "string" }}
-            <span v-if="detail.ttl != null && detail.ttl > 0">
-              · expires in {{ formatDurationSeconds(detail.ttl) }}</span
-            >
-            <span v-else-if="config?.expireRouteId || detail.ttl != null">
-              · no expiry</span
-            >
-          </p>
-        </div>
-        <div
-          v-if="configWritable && selected"
-          class="flex shrink-0 items-center gap-2"
-        >
-          <Tag
-            v-if="readOnlyConnection"
-            severity="secondary"
-            :title="readOnlyConnection"
-            role="note"
-            :aria-label="readOnlyConnection"
-          >
-            <AppIcon :icon="{ type: 'lucide', value: 'lock' }" :size="12" />
-            Read-only
-          </Tag>
-          <Badge
-            v-if="dirty"
-            value="Unsaved"
-            severity="warn"
-            aria-live="polite"
-          />
-          <Button
-            v-if="hasKeyMenu"
-            type="button"
-            severity="secondary"
-            outlined
-            aria-label="Key actions"
-            aria-haspopup="true"
-            title="Expiry, rename and duplicate"
-            :disabled="saving || keyOps.busy.value || !detail"
-            @click="keyMenu?.toggle($event)"
-          >
-            <template #icon>
-              <AppIcon
-                :icon="{ type: 'lucide', value: 'ellipsis' }"
-                :size="15"
-              />
-            </template>
-          </Button>
-          <Menu ref="keyMenu" :model="keyMenuItems" popup>
-            <template #itemicon="{ item }">
-              <AppIcon
-                v-if="typeof item.icon === 'string'"
-                :icon="{ type: 'lucide', value: item.icon }"
-                :size="14"
-                class="mr-2 shrink-0"
-              />
-            </template>
-          </Menu>
-          <Button
-            v-if="config?.deleteRouteId"
-            type="button"
-            label="Delete"
-            severity="danger"
-            outlined
-            :disabled="saving || !canDelete"
-            @click="confirmRemove"
-          />
-          <Button
-            v-if="
-              writable &&
-              config?.writeRouteId &&
-              !readOnlyReason &&
-              !showsMembers
-            "
-            type="button"
-            label="Save"
-            :loading="saving"
-            :disabled="saving || loadingDetail || !detail || !dirty"
-            @click="save()"
-          />
-        </div>
-      </div>
+      <KVValueHeader
+        :config="config"
+        :selected="selected"
+        :detail="detail"
+        :key-ops="keyOps"
+        :can-write="configWritable"
+        :writable="writable"
+        :can-delete="canDelete"
+        :read-only-connection="readOnlyConnection"
+        :read-only-reason="readOnlyReason"
+        :shows-members="showsMembers"
+        :dirty="dirty"
+        :busy="writes.saving.value"
+        :loading-detail="loadingDetail"
+        @save="writes.save()"
+        @delete="writes.confirmRemove"
+        @rename="confirmBeforeDiscard(() => keyOps.openName('rename'))"
+        @expiry="keyOps.ttlOpen.value = true"
+      />
 
       <div v-if="!selected" class="p-6 text-sm text-muted-color">
         Select a key to inspect its value.
       </div>
       <div v-else class="flex min-h-0 flex-1 flex-col gap-3 p-4">
-        <div class="flex flex-wrap items-end gap-3">
-          <div v-if="hasTypes && editable && !showsMembers" class="w-40">
-            <label class="mb-1 block text-xs text-muted-color">Type</label>
-            <Select
-              v-model="type"
-              :options="typeOptions"
-              option-label="label"
-              option-value="value"
-              aria-label="Type"
-            />
-          </div>
-          <Tag
-            v-else-if="detail"
-            :value="detail.type || 'string'"
-            severity="secondary"
-            aria-label="Type"
-          />
-          <SelectButton
-            v-if="
-              memberRoutes && detail && COLLECTION_TYPES.has(detail.type ?? '')
-            "
-            v-model="valueView"
-            :options="valueViewOptions"
-            option-label="label"
-            option-value="value"
-            :allow-empty="false"
-            aria-label="Value view"
-            size="small"
-          >
-            <template #option="{ option }">
-              <AppIcon :icon="option.icon" :size="14" :title="option.label" />
-              <span class="sr-only">{{ option.label }}</span>
-            </template>
-          </SelectButton>
-        </div>
+        <KVValueToolbar
+          v-model:type="type"
+          v-model:value-view="valueView"
+          :detail="detail"
+          :type-options="typeOptions"
+          :pick-type="hasTypes && editable && !showsMembers"
+          :can-switch-view="
+            Boolean(
+              memberRoutes && detail && COLLECTION_TYPES.has(detail.type ?? ''),
+            )
+          "
+        />
         <KVMembers
           v-if="showsMembers && memberRoutes && selectedKeyParams"
           :connection-id="connectionId"
@@ -873,6 +432,7 @@ onUnmounted(() => {
           :key-params="selectedKeyParams"
           :type="detail?.type ?? ''"
           :writable="writable"
+          :guard="privilegedSave.guard"
           @changed="onMembersChanged"
         />
         <template v-else>
@@ -899,29 +459,35 @@ onUnmounted(() => {
       ref="createDialog"
       v-model:visible="createOpen"
       :type-options="typeOptions"
-      :saving="saving"
-      @create="createKey"
+      :saving="writes.saving.value"
+      @create="writes.create"
     />
     <KVTtlDialog
       v-model:visible="keyOps.ttlOpen.value"
       :key-name="selected ? keyLabel(selected) : ''"
       :ttl="detail?.ttl"
       :busy="keyOps.busy.value"
-      @submit="applyExpiry"
+      @submit="writes.applyExpiry"
     />
     <KVKeyNameDialog
       v-model:visible="keyOps.nameOpen.value"
       :mode="keyOps.nameMode.value"
       :current="selected?.key ?? ''"
       :busy="keyOps.busy.value"
-      @submit="applyName"
+      @submit="writes.applyName"
     />
     <KVConflictDialog
-      v-model:visible="conflictOpen"
+      v-model:visible="writes.conflictOpen.value"
       :key-name="selected ? keyLabel(selected) : ''"
-      :busy="saving"
-      @reload="reloadAfterConflict"
-      @overwrite="save(true)"
+      :busy="writes.saving.value"
+      @reload="writes.reloadAfterConflict"
+      @overwrite="writes.save(true)"
+    />
+    <PrivilegedSaveDialog
+      :save="privilegedSave"
+      :connection-id="connectionId"
+      :resource="resource"
+      :record="record"
     />
   </div>
 </template>

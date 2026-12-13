@@ -1,15 +1,10 @@
 <script setup lang="ts">
 import { computed, useId } from "vue";
 import AppIcon from "./AppIcon.vue";
-import { useWorkspaceStore } from "../stores/workspace";
-import {
-  ConnLiveState,
-  useConnectionStatusStore,
-} from "../stores/connectionStatus";
 import { useConnectionsStore } from "../stores/connections";
-import { ConnectionStatus, type ConnectionSummary } from "../types/projection";
+import { useConnectionPresence } from "../composables/useConnectionPresence";
+import type { ConnectionSummary } from "../types/projection";
 import EnvironmentTag from "./identity/EnvironmentTag.vue";
-import { connectErrorView } from "../panels/connect/connectError";
 
 const props = defineProps<{
   connection: ConnectionSummary;
@@ -29,60 +24,11 @@ const pluginTitle = computed(() =>
   conns.pluginTitle(props.connection.protocol),
 );
 
-const ws = useWorkspaceStore();
-const live = useConnectionStatusStore();
-
-const DotState = {
-  Offline: "offline",
-  Error: "error",
-  Connecting: "connecting",
-  Connected: "connected",
-  Idle: "idle",
-} as const;
-type DotState = (typeof DotState)[keyof typeof DotState];
-// The dot reflects the pooled backend session: agent reachability first, then
-// the workspace keepalive/HTTP health state.
-const dotState = computed<DotState>(() => {
-  const c = props.connection;
-  if (c.status === ConnectionStatus.Offline) return DotState.Offline;
-  const state = live.get(c.id)?.state;
-  if (state === ConnLiveState.Error) return DotState.Error;
-  if (!ws.isConnected(c.id)) return DotState.Idle;
-  if (state === ConnLiveState.Connected) return DotState.Connected;
-  return DotState.Connecting;
-});
-
-const dotClass = computed(() => {
-  switch (dotState.value) {
-    case DotState.Connected:
-      return "bg-emerald-400";
-    case DotState.Connecting:
-      return "bg-amber-400 animate-pulse";
-    case DotState.Error:
-    case DotState.Offline:
-      return "bg-rose-400";
-    default:
-      return "bg-surface-300 dark:bg-surface-600";
-  }
-});
+const { dotClass, label: dotTitle } = useConnectionPresence(
+  () => props.connection,
+);
 
 const statusId = useId();
-const dotTitle = computed(() => {
-  switch (dotState.value) {
-    case DotState.Connected:
-      return "Connected";
-    case DotState.Connecting:
-      return "Connecting…";
-    case DotState.Error: {
-      const state = live.get(props.connection.id);
-      return connectErrorView(state?.reason ?? "", state?.cause).title;
-    }
-    case DotState.Offline:
-      return "Agent offline";
-    default:
-      return "Idle";
-  }
-});
 
 function shareTitle(c: ConnectionSummary): string {
   if (c.sharedWithMe) {
@@ -162,7 +108,7 @@ function shareTitle(c: ConnectionSummary): string {
           class="block max-w-full truncate text-surface-800 dark:text-surface-100"
           :title="connection.name"
         >
-          {{ connection.name }}
+          {{ connection.name }}<span class="sr-only">,</span>
         </span>
         <span
           class="flex max-w-full min-w-0 items-center gap-1.5 text-xs"

@@ -1,6 +1,8 @@
 import { docker, targetContainer } from "../docker";
-import { expect, main, openTreeItem, test } from "../smoke";
-import { openFolder } from "../files/browser";
+import { confirmTypedName, expect, main, openTreeItem, test } from "../smoke";
+import { keepPreviewOpen, openFolder } from "../files/browser";
+
+test.beforeEach(({ page }) => keepPreviewOpen(page));
 
 // A container whose exec user is not root, with its config file in a folder
 // that user may not create files in, as in many application images.
@@ -56,16 +58,19 @@ test("docker: saving a writable file in a folder the exec user cannot write keep
   await main(page).getByRole("tab", { name: "Files" }).click();
   await openFolder(page, "srv");
   await openFolder(page, "app");
-  await main(page).getByRole("button", { name: "Select app.conf" }).click();
+  await main(page).getByRole("row", { name: "app.conf", exact: true }).click();
   const editor = main(page).locator(".cm-content").last();
   await expect(editor).toContainText("old");
   await editor.click();
   await page.keyboard.press("ControlOrMeta+a");
   await page.keyboard.insertText("new\n");
   await main(page).getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByText(/saved/i).last()).toBeVisible();
-
-  expect(engine("exec", name, "cat", "/srv/app/app.conf")).toBe("new");
+  await confirmTypedName(page);
+  await expect
+    .poll(() => engine("exec", name, "cat", "/srv/app/app.conf"), {
+      timeout: 20_000,
+    })
+    .toBe("new");
   expect(
     engine("exec", name, "stat", "-c", "%u:%g %a %i", "/srv/app/app.conf"),
   ).toBe(before);

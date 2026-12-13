@@ -77,10 +77,11 @@ async function insecurePage(): Promise<{
   };
 }
 
-// Drags across the top rows of the terminal, where the commands just ran.
+// Drags across the top rows of the terminal, where the commands just ran,
+// starting inside the first cell.
 async function selectTopRows(page: Page): Promise<void> {
   const box = (await terminal(page).boundingBox())!;
-  await page.mouse.move(box.x + 10, box.y + 6);
+  await page.mouse.move(box.x + 2, box.y + 6);
   await page.mouse.down();
   await page.mouse.move(box.x + box.width - 40, box.y + 140, { steps: 8 });
   await page.mouse.up();

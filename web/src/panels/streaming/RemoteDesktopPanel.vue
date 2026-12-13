@@ -9,6 +9,8 @@ import {
   watch,
 } from "vue";
 import Button from "primevue/button";
+import { useEventListener, useTimeoutFn } from "@vueuse/core";
+import { ApiError } from "@/api/client";
 import { prepareStream, resolveParams } from "@/api/dataSource";
 import { registerConnectionCleanup } from "@/stores/connectionCleanup";
 import { useLiveBudgetStore } from "@/stores/liveBudget";
@@ -28,11 +30,20 @@ import {
 import type { PanelProps } from "../core/types";
 import {
   connectRemoteDesktop,
+  preloadRemoteDesktop,
   type RemoteDesktopSession,
   type RemoteDesktopStatus,
 } from "./remoteDesktop/connect";
-import StreamStatusBar from "./StreamStatusBar.vue";
+import ConnectionNotice from "@/components/shared/ConnectionNotice.vue";
 import DesktopToolbar from "./remoteDesktop/DesktopToolbar.vue";
+import {
+  channelStatus,
+  desktopNotice,
+  statusLabel,
+  type DesktopStatus,
+} from "./remoteDesktop/desktopState";
+import { useToolbarReveal } from "@/composables/useToolbarReveal";
+import { useAutoReconnect } from "./terminal/useAutoReconnect";
 import { useDesktopControls } from "./remoteDesktop/useDesktopControls";
 import { ESCAPE_CHORD_LABEL } from "./remoteDesktop/useEscapeChord";
 import { useRecordingFeedback } from "./remoteDesktop/useRecordingFeedback";
@@ -40,9 +51,11 @@ import { useRecordingFeedback } from "./remoteDesktop/useRecordingFeedback";
 const props = defineProps<PanelProps>();
 
 const loaded = ref(false);
-const status = ref("connecting");
+const status = ref<DesktopStatus>("connecting");
 const error = ref<string | null>(null);
 const reconnecting = ref(false);
+const closeCode = ref<number | undefined>(undefined);
+const failureStatus = ref<number | undefined>(undefined);
 const container = ref<HTMLElement | null>(null);
 const root = ref<HTMLElement | null>(null);
 const toolbar = ref<InstanceType<typeof DesktopToolbar> | null>(null);
@@ -79,9 +92,69 @@ const controls = useDesktopControls({
   onEscape: () => toolbar.value?.focusFirst(),
 });
 
+// Close codes from 4000 up carry an HTTP status the server decided on.
+const FINAL_CLOSE_CODES = 4000;
+const channel = computed(() => channelStatus(status.value, closeCode.value));
+const auto = useAutoReconnect({
+  status: computed(() => channel.value.status),
+  closeCode: computed(() => channel.value.closeCode),
+  failureStatus,
+  busy: reconnecting,
+  reconnect: connectRemote,
+});
+const stateInput = computed(() => ({
+  status: status.value,
+  phase: auto.phase.value,
+  attempt: auto.attempt.value,
+  secondsLeft: auto.secondsLeft.value,
+  online: auto.online.value,
+  error: error.value,
+}));
+const notice = computed(() => desktopNotice(stateInput.value));
+const toolbarStatus = computed(() => statusLabel(stateInput.value));
+const noticeAction = computed(() => {
+  const n = notice.value;
+  if (!n || n.action === "none") return undefined;
+  return n.action === "waiting"
+    ? "Reconnect now"
+    : (n.actionLabel ?? "Reconnect");
+});
+const firstConnect = computed(
+  () => status.value === "connecting" && auto.phase.value === "idle",
+);
+
+const dock = ref<HTMLElement | null>(null);
+const reveal = useToolbarReveal(
+  controls.fullscreen.isFullscreen,
+  "shellcn.desktop.toolbar-pinned",
+);
+useEventListener(
+  root,
+  "pointermove",
+  (event: PointerEvent) =>
+    reveal.onPointerMove(
+      event,
+      root.value?.getBoundingClientRect().top ?? 0,
+      dock.value?.getBoundingClientRect().bottom ?? 0,
+    ),
+  { capture: true, passive: true },
+);
+
+// The first time the desktop takes the keyboard, say so and how to get it back.
+const captureHint = ref(false);
+let hintShown = false;
+const hideHint = useTimeoutFn(() => (captureHint.value = false), 4000, {
+  immediate: false,
+});
+
 // The viewport is the tab stop, but noVNC only reads keys on its own canvas.
 function onViewportFocus(event: FocusEvent): void {
   if (event.target === container.value) remoteSession?.focus();
+  if (loaded.value && !hintShown) {
+    hintShown = true;
+    captureHint.value = true;
+    hideHint.start();
+  }
   void controls.clipboard.syncOnFocus();
 }
 
@@ -163,6 +236,7 @@ function disconnectRemote(): void {
 }
 
 function evictRemote(): void {
+  auto.cancel();
   disconnectRemote();
   loaded.value = false;
   status.value = "evicted";
@@ -231,12 +305,26 @@ async function handleEngineStatus(
   ) {
     return;
   }
+  // A close before the first picture is a failed attempt (a target still
+  // booting accepts and drops), not the remote ending a session: retry it.
+  if (
+    status.value === "connecting" &&
+    (nextStatus === "disconnected" || nextStatus === "connection-lost") &&
+    (closeCode.value === undefined || closeCode.value < FINAL_CLOSE_CODES)
+  ) {
+    error.value ??=
+      "The remote desktop closed the connection before showing the screen.";
+    status.value = "error";
+    return;
+  }
   status.value = nextStatus;
 }
 
 async function connectRemote(): Promise<void> {
   // A forced recording on a browser that cannot capture is denied before connect.
   error.value = null;
+  closeCode.value = undefined;
+  failureStatus.value = undefined;
   if (forced.value && unsupported.value) {
     status.value = "recording-unsupported";
     return;
@@ -252,6 +340,7 @@ async function connectRemote(): Promise<void> {
       status.value = "missing-route";
       return;
     }
+    preloadRemoteDesktop();
     const stream = await prepareStream(props.connectionId, props.source, {
       resource: props.resource,
       record: props.record,
@@ -273,6 +362,9 @@ async function connectRemote(): Promise<void> {
         clipboard: (text) => {
           if (run === activeRun) void controls.clipboard.onRemoteCopy(text);
         },
+        closed: (code) => {
+          if (run === activeRun) closeCode.value = code;
+        },
       },
     });
     if (run !== activeRun || disposed) {
@@ -288,13 +380,15 @@ async function connectRemote(): Promise<void> {
     syncFramePause();
   } catch (e) {
     if (run !== activeRun) return;
-    status.value = "error";
+    failureStatus.value = e instanceof ApiError ? e.status : undefined;
     error.value = (e as Error).message || "Remote desktop unavailable";
     loaded.value = false;
+    status.value = "error";
   }
 }
 
 async function onReconnect(): Promise<void> {
+  auto.cancel();
   reconnecting.value = true;
   try {
     await connectRemote();
@@ -322,83 +416,96 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div ref="root" class="flex h-full flex-col bg-black">
-    <DesktopToolbar
-      ref="toolbar"
-      v-model:scale-mode="controls.scaleMode.value"
-      v-model:quality="controls.quality.value"
-      v-model:view-only="controls.viewOnly.value"
-      v-model:clipboard-text="controls.clipboardText.value"
-      v-model:auto-sync-clipboard="controls.autoSyncClipboard.value"
-      :view-only-locked="controls.viewOnlyLocked.value"
-      :ready="loaded"
-      :can-resize="controls.canResize.value"
-      :syncs-clipboard="controls.syncsClipboard.value"
-      :rate="controls.rate.value"
-      :remote-text="controls.clipboard.remoteText.value"
-      :clipboard-error="controls.clipboard.lastError.value"
-      :fullscreen="controls.fullscreen.isFullscreen.value"
-      @combo="controls.sendCombo"
-      @toggle-fullscreen="controls.fullscreen.toggle"
-      @send-clipboard="controls.clipboard.send"
-      @type-text="controls.clipboard.type"
-      @read-local="controls.pasteLocal"
+  <div ref="root" class="relative flex h-full flex-col bg-black">
+    <div
+      ref="dock"
+      :class="
+        reveal.floating.value
+          ? 'absolute inset-x-0 top-0 z-30 transition-transform duration-200 motion-reduce:transition-none'
+          : ''
+      "
+      :style="
+        reveal.floating.value && !reveal.shown.value
+          ? { transform: 'translateY(-100%)' }
+          : undefined
+      "
+      data-testid="desktop-toolbar-dock"
+      @focusin="reveal.onFocusIn"
+      @focusout="reveal.onFocusOut"
     >
-      <div
-        v-if="recordable"
-        class="flex items-center justify-end gap-2 text-xs"
+      <DesktopToolbar
+        ref="toolbar"
+        v-model:scale-mode="controls.scaleMode.value"
+        v-model:quality="controls.quality.value"
+        v-model:view-only="controls.viewOnly.value"
+        v-model:clipboard-text="controls.clipboardText.value"
+        v-model:auto-sync-clipboard="controls.autoSyncClipboard.value"
+        v-model:pinned="reveal.pinned.value"
+        :status="toolbarStatus"
+        :view-only-locked="controls.viewOnlyLocked.value"
+        :ready="loaded"
+        :can-resize="controls.canResize.value"
+        :syncs-clipboard="controls.syncsClipboard.value"
+        :rate="controls.rate.value"
+        :remote-text="controls.clipboard.remoteText.value"
+        :clipboard-error="controls.clipboard.lastError.value"
+        :fullscreen="controls.fullscreen.isFullscreen.value"
+        @combo="controls.sendCombo"
+        @toggle-fullscreen="controls.fullscreen.toggle"
+        @send-clipboard="controls.clipboard.send"
+        @type-text="controls.clipboard.type"
+        @read-local="controls.pasteLocal"
+        @engaged="reveal.engaged.value = $event"
       >
-        <span
-          v-if="recorder.recording.value"
-          class="inline-flex items-center gap-1.5 rounded-full bg-rose-500/10 px-2 py-0.5 font-medium text-rose-300"
-          role="status"
-          aria-label="Recording this desktop session"
+        <div
+          v-if="recordable"
+          class="flex items-center justify-end gap-2 text-xs"
         >
           <span
-            class="h-2 w-2 rounded-full bg-rose-400 motion-safe:animate-pulse"
-            aria-hidden="true"
-          />
-          REC
-        </span>
-        <Button
-          v-if="!forced && !recorder.recording.value"
-          type="button"
-          :disabled="unsupported || !loaded"
-          size="small"
-          severity="secondary"
-          outlined
-          @click="startDesiredRecording"
-        >
-          <span class="h-2 w-2 rounded-full bg-rose-400" aria-hidden="true" />
-          Record
-        </Button>
-        <Button
-          v-if="!forced && recorder.recording.value"
-          type="button"
-          size="small"
-          severity="secondary"
-          outlined
-          @click="stopDesiredRecording"
-        >
-          <AppIcon :icon="{ type: 'lucide', value: 'square' }" :size="12" />
-          Stop
-        </Button>
-        <span v-if="unsupported" class="text-amber-400">
-          Recording unavailable in this browser
-        </span>
-      </div>
-    </DesktopToolbar>
+            v-if="recorder.recording.value"
+            class="inline-flex items-center gap-1.5 rounded-full bg-rose-500/10 px-2 py-0.5 font-medium text-rose-300"
+            role="status"
+            aria-label="Recording this desktop session"
+          >
+            <span
+              class="h-2 w-2 rounded-full bg-rose-400 motion-safe:animate-pulse"
+              aria-hidden="true"
+            />
+            REC
+          </span>
+          <Button
+            v-if="!forced && !recorder.recording.value"
+            type="button"
+            :disabled="unsupported || !loaded"
+            size="small"
+            severity="secondary"
+            outlined
+            @click="startDesiredRecording"
+          >
+            <span class="h-2 w-2 rounded-full bg-rose-400" aria-hidden="true" />
+            Record
+          </Button>
+          <Button
+            v-if="!forced && recorder.recording.value"
+            type="button"
+            size="small"
+            severity="secondary"
+            outlined
+            @click="stopDesiredRecording"
+          >
+            <AppIcon :icon="{ type: 'lucide', value: 'square' }" :size="12" />
+            Stop
+          </Button>
+          <span v-if="unsupported" class="text-amber-400">
+            Recording unavailable in this browser
+          </span>
+        </div>
+      </DesktopToolbar>
+    </div>
 
-    <StreamStatusBar
-      :status="loaded ? 'ready' : status"
-      :error="error"
-      :reconnecting="reconnecting"
-      can-reconnect
-      @reconnect="onReconnect"
-    />
     <div
       ref="container"
-      class="relative min-h-0 flex-1 focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-primary-500"
+      class="relative min-h-0 flex-1 outline-offset-[-2px] focus-within:outline-2 focus-within:outline-primary-500/70 focus-within:outline-solid"
       role="application"
       tabindex="0"
       aria-label="Remote desktop viewport"
@@ -409,67 +516,45 @@ onUnmounted(() => {
         Keys typed here go to the remote machine. Press {{ ESCAPE_CHORD_LABEL }}
         together to return focus to the page.
       </p>
+      <Transition
+        enter-from-class="opacity-0"
+        leave-to-class="opacity-0"
+        enter-active-class="transition-opacity duration-200 motion-reduce:transition-none"
+        leave-active-class="transition-opacity duration-300 motion-reduce:transition-none"
+      >
+        <div
+          v-if="captureHint && loaded"
+          class="pointer-events-none absolute top-3 left-1/2 z-10 -translate-x-1/2 rounded-full bg-surface-900/90 px-3 py-1 text-xs text-surface-100 shadow-lg"
+          aria-hidden="true"
+          data-testid="desktop-capture-hint"
+        >
+          Keyboard goes to the remote desktop · press
+          <kbd class="font-mono">{{ ESCAPE_CHORD_LABEL }}</kbd> to release it
+        </div>
+      </Transition>
       <PanelLoader
-        v-if="!loaded && status === 'connecting'"
+        v-if="!loaded && firstConnect"
         label="Connecting"
         class="absolute inset-0"
       />
-      <p
-        v-if="status === 'recording-unsupported'"
-        class="p-4 text-sm text-amber-400"
-        role="alert"
+      <div
+        v-if="notice && !loaded"
+        class="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-black/60"
       >
-        This connection requires recording, but your browser cannot capture the
-        session. Connection blocked.
-      </p>
-      <p
-        v-else-if="status === 'recording-failed'"
-        class="p-4 text-sm text-amber-400"
-        role="alert"
-      >
-        Recording could not start. Connection blocked.
-      </p>
-      <p
-        v-else-if="status === 'auth-failed'"
-        class="p-4 text-sm text-rose-300"
-        role="alert"
-      >
-        Authentication with the remote desktop failed.
-      </p>
-      <p
-        v-else-if="status === 'credentials-required'"
-        class="p-4 text-sm text-amber-400"
-        role="alert"
-      >
-        The remote desktop requires credentials that were not provided.
-      </p>
-      <p
-        v-else-if="status === 'evicted'"
-        class="p-4 text-sm text-surface-300"
-        role="status"
-      >
-        Disconnected to save resources. Choose Reconnect to resume this desktop.
-      </p>
-      <p
-        v-else-if="status === 'connection-lost'"
-        class="p-4 text-sm text-rose-300"
-        role="alert"
-      >
-        Connection to the remote desktop was lost.
-      </p>
-      <p
-        v-else-if="status === 'disconnected'"
-        class="p-4 text-sm text-surface-300"
-        role="status"
-      >
-        The remote desktop ended the session. Choose Reconnect to open it again.
-      </p>
-      <p
-        v-else-if="status === 'missing-route'"
-        class="p-4 text-sm text-muted-color"
-      >
-        Remote desktop session is waiting for a stream route.
-      </p>
+        <ConnectionNotice
+          data-test="desktop-notice"
+          class="w-[min(26rem,calc(100%-2rem))]"
+          :title="notice.title"
+          :detail="notice.detail"
+          :tone="notice.tone === 'ok' ? 'info' : notice.tone"
+          :busy="notice.busy"
+          :action-label="noticeAction"
+          :retrying="notice.action === 'waiting'"
+          :disabled="reconnecting"
+          @reconnect="onReconnect"
+          @cancel="auto.cancel"
+        />
+      </div>
     </div>
   </div>
 </template>

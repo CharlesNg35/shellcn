@@ -7,7 +7,6 @@ export const PanelType = {
   Table: "table",
   Metrics: "metrics",
   LogStream: "log_stream",
-  TerminalGrid: "terminal_grid",
   CodeEditor: "code_editor",
   Diff: "diff",
   Document: "document",
@@ -180,6 +179,7 @@ export interface FileBrowserRoutes {
   move?: string;
   copy?: string;
   chmod?: string;
+  chown?: string;
   archive?: string;
   search?: string;
 }
@@ -317,6 +317,8 @@ export interface MetricGauge {
   max?: number;
   warnAt?: number;
   criticalAt?: number;
+  // lowerIsWorse makes a value at or below the thresholds the bad one.
+  lowerIsWorse?: boolean;
 }
 
 export interface MetricSeries {
@@ -325,6 +327,8 @@ export interface MetricSeries {
   unit?: string;
   warnAt?: number;
   criticalAt?: number;
+  // lowerIsWorse makes a value at or below the thresholds the bad one.
+  lowerIsWorse?: boolean;
 }
 
 export interface MetricsPanelConfig {
@@ -335,15 +339,17 @@ export interface MetricsPanelConfig {
   history?: number;
 }
 
+export interface TerminalSnippetsConfig {
+  listRouteId: string;
+  runRouteId?: string;
+}
+
 export interface TerminalPanelConfig {
   zoom?: boolean;
   search?: boolean;
   controls?: StreamControl[];
-}
-
-export interface TerminalGridPanelConfig extends TerminalPanelConfig {
   maxPanes?: number;
-  defaultPanes?: number;
+  snippets?: TerminalSnippetsConfig;
 }
 
 export interface KVPanelConfig {
@@ -405,6 +411,8 @@ export interface UsageSpec {
   totalLabel?: string;
   warnAt?: number;
   criticalAt?: number;
+  // lowerIsWorse makes a value at or below the thresholds the bad one.
+  lowerIsWorse?: boolean;
 }
 
 export type MetricUsage = ObjectDetailField;

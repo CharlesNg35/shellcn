@@ -25,7 +25,7 @@ const resource = {
         panel: "terminal",
         variants: [
           {
-            panel: "terminal_grid",
+            panel: "log_stream",
             visibleWhen: {
               any: [{ anyOf: [{ field: "health.status", op: "eq" }] }],
             },

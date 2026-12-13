@@ -8,7 +8,12 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
 const (
@@ -18,6 +23,7 @@ const (
 
 	maxReasonLength = 64 << 10
 	maxNameLength   = 64 << 10
+	maxShownReason  = 200
 )
 
 var errVersion = errors.New("upstream is not an RFB server")
@@ -86,11 +92,7 @@ func dialVNC(conn io.ReadWriter, password string) ([]byte, error) {
 			return nil, fmt.Errorf("read security result: %w", err)
 		}
 		if binary.BigEndian.Uint32(result) != 0 {
-			reason := "invalid password"
-			if minor >= 8 {
-				reason = readReason(conn)
-			}
-			return nil, fmt.Errorf("vnc authentication failed: %s", reason)
+			return nil, authFailure(conn, minor)
 		}
 	}
 
@@ -136,7 +138,7 @@ func negotiateSecurity(conn io.ReadWriter, minor int, password string) (byte, er
 			return 0, fmt.Errorf("vnc server rejected connection: %s", readReason(conn))
 		case secNone, secVNCAuth:
 			if t == secVNCAuth && password == "" {
-				return 0, fmt.Errorf("vnc server requires a password")
+				return 0, fmt.Errorf("%w: the VNC server requires a password", plugin.ErrUnauthorized)
 			}
 			return byte(t), nil
 		default:
@@ -188,9 +190,31 @@ func chooseSecurity(types []byte, password string) (byte, error) {
 		return secNone, nil
 	}
 	if has(secVNCAuth) {
-		return 0, fmt.Errorf("vnc server requires a password")
+		return 0, fmt.Errorf("%w: the VNC server requires a password", plugin.ErrUnauthorized)
 	}
 	return 0, fmt.Errorf("vnc server offered no supported security type (offered %v; supported: None, VNC password)", types)
+}
+
+// authFailure keeps the server's own reason when RFB 3.8 sends one, so a lockout
+// or a session limit is not mistaken for a wrong password.
+func authFailure(conn io.Reader, minor int) error {
+	if minor >= 8 {
+		if reason := displayReason(readReason(conn)); reason != "" && reason != "unknown" {
+			return fmt.Errorf("%w: the VNC server refused the login: %s", plugin.ErrUnauthorized, reason)
+		}
+	}
+	return fmt.Errorf("%w: the VNC server rejected the password", plugin.ErrUnauthorized)
+}
+
+// displayReason makes an untrusted server reason safe to show on one line.
+func displayReason(reason string) string {
+	reason = strings.Join(strings.FieldsFunc(reason, func(r rune) bool {
+		return unicode.IsSpace(r) || unicode.IsControl(r) || r == utf8.RuneError
+	}), " ")
+	if runes := []rune(reason); len(runes) > maxShownReason {
+		reason = string(runes[:maxShownReason]) + "…"
+	}
+	return reason
 }
 
 // readReason reads a length-prefixed failure reason, keeping at most

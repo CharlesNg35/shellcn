@@ -147,19 +147,19 @@ func listStacks(rc *plugin.RequestContext) (any, error) {
 }
 
 func treeServices(rc *plugin.RequestContext) (any, error) {
-	return buildTree(rc, "service", icon("workflow"), listServices)
+	return buildTree(rc, "service", plugin.Lucide("workflow"), listServices)
 }
 
 func treeStacks(rc *plugin.RequestContext) (any, error) {
-	return buildTree(rc, "stack", icon("layers"), listStacks)
+	return buildTree(rc, "stack", plugin.Lucide("layers"), listStacks)
 }
 
 func treeSwarmNodes(rc *plugin.RequestContext) (any, error) {
-	return buildTree(rc, "node", icon("server"), listNodes)
+	return buildTree(rc, "node", plugin.Lucide("server"), listNodes)
 }
 
 func treeTasks(rc *plugin.RequestContext) (any, error) {
-	return buildTree(rc, "task", icon("list-checks"), listTasks)
+	return buildTree(rc, "task", plugin.Lucide("list-checks"), listTasks)
 }
 
 func serviceOverview(rc *plugin.RequestContext) (any, error) {

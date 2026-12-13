@@ -136,6 +136,11 @@ type FramebufferServer struct {
 	cursorSent bool
 	wantQEMU   bool // client advertised the QEMU extended key event
 	qemuSent   bool
+
+	wantExtSize     bool // client advertised ExtendedDesktopSize
+	wantDesktopSize bool
+	extSizeSent     bool
+	sizeReply       *sizeReply
 }
 
 // NewFramebufferServer creates a server for a width×height desktop writing to rw.
@@ -200,14 +205,14 @@ func (s *FramebufferServer) PushPixels(x, y, w, h, stride, srcBytesPerPixel int,
 	if w <= 0 || h <= 0 || stride < w || srcBytesPerPixel <= 0 {
 		return
 	}
-	rc, ok := clipRect(Rect{X: x, Y: y, W: w, H: h}, s.width, s.height)
-	if !ok {
-		return
-	}
 	convert := pixelConverter(srcBytesPerPixel)
 	srcRow := stride * srcBytesPerPixel
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	rc, ok := clipRect(Rect{X: x, Y: y, W: w, H: h}, s.width, s.height)
+	if !ok {
+		return
+	}
 	for dy := rc.Y; dy < rc.Y+rc.H; dy++ {
 		si := (dy-y)*srcRow + (rc.X-x)*srcBytesPerPixel
 		n := rc.W
@@ -307,6 +312,8 @@ func (s *FramebufferServer) readLoop() error {
 			err = s.readClientCutText()
 		case msgQEMU:
 			err = s.readQEMUMessage()
+		case msgSetDesktopSize:
+			err = s.readSetDesktopSize()
 		default:
 			err = fmt.Errorf("unknown rfb client message %d", header[0])
 		}
@@ -357,6 +364,10 @@ func (s *FramebufferServer) readSetEncodings() error {
 			s.zlibLevel = int(enc - pseudoEncodingCompressLevel0)
 		case enc == encZRLE:
 			s.useZRLE = !s.useZlib
+		case enc == encExtendedDesktopSize:
+			s.wantExtSize = true
+		case enc == encDesktopSize:
+			s.wantDesktopSize = true
 		}
 	}
 	s.mu.Unlock()
@@ -460,7 +471,7 @@ func (s *FramebufferServer) writePump(done chan<- struct{}) {
 	for {
 		s.mu.Lock()
 		for {
-			ready := s.closed || (s.requested && (s.full || len(s.dirty) > 0))
+			ready := s.closed || (s.requested && (s.full || len(s.dirty) > 0 || s.sizeReply != nil))
 			if ready {
 				break
 			}
@@ -483,7 +494,8 @@ func (s *FramebufferServer) writePump(done chan<- struct{}) {
 		useZlib := s.useZlib
 		enc.useZRLE = s.useZRLE
 		zlibLevel := s.zlibLevel
-		cursor := s.takeCursorLocked(pf)
+		pseudo := appendPseudo(nil, s.takeSizeRectLocked())
+		pseudo = appendPseudo(pseudo, s.takeCursorLocked(pf))
 		announceQEMU := s.wantQEMU && !s.qemuSent
 		s.qemuSent = s.qemuSent || announceQEMU
 		var update []rectSnapshot
@@ -496,7 +508,7 @@ func (s *FramebufferServer) writePump(done chan<- struct{}) {
 				return
 			}
 		}
-		payload := enc.encode(update, pf, cursor, useZlib, zlibLevel)
+		payload := enc.encode(update, pf, pseudo, useZlib, zlibLevel)
 		if _, err := s.rw.Write(payload); err != nil {
 			s.close()
 			return
@@ -574,24 +586,35 @@ func newUpdateEncoder() *updateEncoder {
 
 // encodeUpdate builds a FramebufferUpdate of Raw rectangles.
 func encodeUpdate(rects []rectSnapshot, pf PixelFormat, cursor []byte) []byte {
-	return newUpdateEncoder().encode(rects, pf, cursor, false, zlib.BestSpeed)
+	return newUpdateEncoder().encode(rects, pf, appendPseudo(nil, cursor), false, zlib.BestSpeed)
 }
 
-func (e *updateEncoder) encode(rects []rectSnapshot, pf PixelFormat, cursor []byte, useZlib bool, zlibLevel int) []byte {
+// appendPseudo collects encoded pseudo-rectangles (cursor, desktop size) that
+// precede the pixel rectangles of an update.
+func appendPseudo(list [][]byte, rect []byte) [][]byte {
+	if len(rect) == 0 {
+		return list
+	}
+	return append(list, rect)
+}
+
+func (e *updateEncoder) encode(rects []rectSnapshot, pf PixelFormat, pseudo [][]byte, useZlib bool, zlibLevel int) []byte {
 	bpp := int(pf.BitsPerPixel) / 8
 	if bpp == 0 {
 		bpp = 4
 	}
-	extra := 0
-	if len(cursor) > 0 {
-		extra = 1
+	pseudoLen := 0
+	for _, p := range pseudo {
+		pseudoLen += len(p)
 	}
-	out := slicesGrow(e.out[:0], updatePayloadSize(rects, bpp, len(cursor)))
+	out := slicesGrow(e.out[:0], updatePayloadSize(rects, bpp, pseudoLen))
 	out = append(out, 0, 0) // message-type 0 + padding
 	var count [2]byte
-	binary.BigEndian.PutUint16(count[:], uint16(len(rects)+extra))
+	binary.BigEndian.PutUint16(count[:], uint16(len(rects)+len(pseudo)))
 	out = append(out, count[:]...)
-	out = append(out, cursor...)
+	for _, p := range pseudo {
+		out = append(out, p...)
+	}
 	for _, rc := range rects {
 		if e.useZRLE && isNativePixelFormat(pf) {
 			if zrle, err := e.zrle.appendRect(appendRectHeader(out, rc.Rect, encZRLE), rc, zlibLevel); err == nil {

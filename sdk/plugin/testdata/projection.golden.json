@@ -753,6 +753,9 @@
             "chmod": {
               "type": "string"
             },
+            "chown": {
+              "type": "string"
+            },
             "copy": {
               "type": "string"
             },
@@ -1057,6 +1060,9 @@
               "label": {
                 "type": "string"
               },
+              "lowerIsWorse": {
+                "type": "boolean"
+              },
               "max": {
                 "type": "number"
               },
@@ -1088,6 +1094,9 @@
               },
               "label": {
                 "type": "string"
+              },
+              "lowerIsWorse": {
+                "type": "boolean"
               },
               "unit": {
                 "type": "string"
@@ -1166,6 +1175,9 @@
                 "properties": {
                   "criticalAt": {
                     "type": "number"
+                  },
+                  "lowerIsWorse": {
+                    "type": "boolean"
                   },
                   "percentKey": {
                     "type": "string"
@@ -1257,6 +1269,9 @@
                       "properties": {
                         "criticalAt": {
                           "type": "number"
+                        },
+                        "lowerIsWorse": {
+                          "type": "boolean"
                         },
                         "percentKey": {
                           "type": "string"
@@ -2042,25 +2057,25 @@
             ]
           }
         },
-        "search": {
-          "type": "boolean"
-        },
-        "zoom": {
-          "type": "boolean"
-        }
-      }
-    },
-    "terminal_grid": {
-      "type": "object",
-      "properties": {
-        "defaultPanes": {
-          "type": "number"
-        },
         "maxPanes": {
           "type": "number"
         },
         "search": {
           "type": "boolean"
+        },
+        "snippets": {
+          "type": "object",
+          "properties": {
+            "listRouteId": {
+              "type": "string"
+            },
+            "runRouteId": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "listRouteId"
+          ]
         },
         "zoom": {
           "type": "boolean"

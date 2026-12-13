@@ -22,6 +22,8 @@ export interface StagedEditsOptions {
     delete?: DataSource;
   };
   mutate: (src: DataSource, body: RowMutation, row: Row) => Promise<void>;
+  // confirm asks once before a commit that writes through these routes.
+  confirm?: (routeIds: string[]) => Promise<boolean>;
   reload: () => Promise<void>;
 }
 
@@ -86,11 +88,15 @@ export function useStagedEdits(opts: StagedEditsOptions) {
   // Each row commits independently: a mid-run failure must leave the rows that
   // did land un-staged, so pressing Commit again never replays a mutation.
   async function commit(): Promise<void> {
+    const { insert, update, delete: del } = opts.sources();
+    const routeIds = [insert, update, del].flatMap((src) =>
+      src ? [src.routeId] : [],
+    );
+    if (opts.confirm && !(await opts.confirm(routeIds))) return;
     committing.value = true;
     const pending = pendingCount.value;
     const failures: Error[] = [];
     const removedIds = new Set<string>();
-    const { insert, update, delete: del } = opts.sources();
     let done = 0;
     try {
       for (const row of opts.rows.value) {

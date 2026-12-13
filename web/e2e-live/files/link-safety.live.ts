@@ -3,11 +3,14 @@ import { uniqueName } from "../fixtures";
 import type { LiveProtocol } from "../connections";
 import { expect, main, test } from "../smoke";
 import {
+  keepPreviewOpen,
   openFolder,
   selectionAction,
   setSelected,
   uploadText,
 } from "./browser";
+
+test.beforeEach(({ page }) => keepPreviewOpen(page));
 
 function sh(service: string, script: string): string {
   return docker("exec", targetContainer(service), "sh", "-c", script).trim();
@@ -83,7 +86,7 @@ test("sftp: replacing a file that is a link replaces the link, not its target", 
     "0",
   );
   await expect(
-    main(page).getByRole("button", { name: "Select foo" }),
+    main(page).getByRole("row", { name: "foo", exact: true }),
   ).toBeVisible();
 });
 

@@ -9,6 +9,7 @@ export interface FileMenuHandlers {
   rename?: (entry: FileEntry) => void;
   remove?: (entry: FileEntry) => void;
   copyPath: (entry: FileEntry) => void;
+  properties?: (entry: FileEntry) => void;
 }
 
 function icon(value: string) {
@@ -49,6 +50,14 @@ export function fileMenuSections(
     appIcon: icon("clipboard-copy"),
     command: () => h.copyPath(entry),
   });
+  if (h.properties)
+    edit.push({
+      key: "properties",
+      label: "Properties",
+      appIcon: icon("info"),
+      shortcut: "Alt+Enter",
+      command: () => h.properties!(entry),
+    });
   const danger: MenuItem[] = h.remove
     ? [
         {

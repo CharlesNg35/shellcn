@@ -48,9 +48,6 @@ export const panelRegistry: Record<string, Component> = {
   [PanelType.Wasm]: lazy(() => import("../wasm/WasmPanel.vue")),
   [PanelType.WebProxy]: lazy(() => import("../web/WebProxyPanel.vue")),
   [PanelType.Terminal]: lazy(() => import("../streaming/TerminalPanel.vue")),
-  [PanelType.TerminalGrid]: lazy(
-    () => import("../streaming/TerminalGridPanel.vue"),
-  ),
   [PanelType.LogStream]: lazy(() => import("../streaming/LogStreamPanel.vue")),
   [PanelType.Metrics]: lazy(() => import("../streaming/MetricsPanel.vue")),
   [PanelType.CodeEditor]: lazy(

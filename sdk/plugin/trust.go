@@ -6,7 +6,9 @@ import "fmt"
 // such as a self-signed certificate. Trusting it stores Value in the
 // connection config field Field, so later connections pin that identity.
 // Mismatch marks an identity that differs from the pinned Expected one: the
-// server changed, or the connection is intercepted.
+// server changed, or the connection is intercepted. Expected is the pinned
+// identity in Value's fingerprint format, never raw key or certificate
+// material, so the two can be compared and audited.
 type TrustChallenge struct {
 	Field       string `json:"field"`
 	Value       string `json:"value"`

@@ -1,7 +1,8 @@
-import { describe, it, expect, afterEach, vi } from "vitest";
+import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 import { mount, flushPromises } from "@vue/test-utils";
 import { installFetch } from "@/test/fetchMock";
 import { createPinia, setActivePinia } from "pinia";
+import { seedConnection } from "@/test/seedConnection";
 import FormPanel from "./FormPanel.vue";
 import { closeScopeKey } from "../core/closeGuard";
 import { closeScope, useCloseGuardsStore } from "@/stores/closeGuards";
@@ -9,6 +10,11 @@ import { closeScope, useCloseGuardsStore } from "@/stores/closeGuards";
 afterEach(() => vi.unstubAllGlobals());
 
 describe("FormPanel", () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    seedConnection();
+  });
+
   it("submits schema values through the manifest-declared route", async () => {
     const calls: { url: string; init?: RequestInit }[] = [];
     installFetch((url, init) => {
@@ -141,5 +147,58 @@ describe("FormPanel", () => {
     expect(guards.reasonsFor(scope)).toEqual(["The form has unsaved changes."]);
     w.unmount();
     expect(guards.isGuarded(scope)).toBe(false);
+  });
+
+  it("asks for the typed name before saving through a privileged route", async () => {
+    seedConnection({ privilegedRoutes: ["acme.config.update"] });
+    const submitted: string[] = [];
+    installFetch((url) => {
+      if (url.includes("acme.config.update")) {
+        submitted.push(url);
+        return { body: {} };
+      }
+      return {
+        body: {
+          groups: [
+            {
+              name: "Basic",
+              fields: [{ key: "name", label: "Name", type: "text" }],
+            },
+          ],
+        },
+      };
+    });
+    const w = mount(FormPanel, {
+      attachTo: document.body,
+      props: {
+        connectionId: "c1",
+        source: { routeId: "acme.config" },
+        resource: { kind: "db", name: "orders", uid: "orders" },
+        config: { submitRouteId: "acme.config.update" },
+      },
+    });
+    await flushPromises();
+    await w.get("input").setValue("api");
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    expect(submitted).toHaveLength(0);
+    expect(document.body.textContent).toContain("Save orders");
+
+    const typed = document.body.querySelector(
+      '[role="dialog"] input',
+    ) as HTMLInputElement;
+    typed.value = "orders";
+    typed.dispatchEvent(new Event("input"));
+    await flushPromises();
+    typed.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Enter",
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    await flushPromises();
+    expect(submitted).toHaveLength(1);
+    w.unmount();
   });
 });

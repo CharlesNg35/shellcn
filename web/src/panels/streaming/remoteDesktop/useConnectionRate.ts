@@ -1,57 +1,34 @@
-import { ref, watch, type Ref } from "vue";
-import { useIntervalFn } from "@vueuse/core";
+import { computed, type Ref } from "vue";
+import { useByteRate } from "@/composables/useByteRate";
 import type { RemoteDesktopStats } from "./types";
 
 export interface ConnectionRate {
-  bytesPerSecond: number;
+  // Null until two samples exist.
+  bytesPerSecond: number | null;
   width: number;
   height: number;
 }
 
-// Samples the session's received byte count once a second while it is live,
-// for the toolbar's throughput and resolution readout.
+// The session's received throughput and resolution while it is live, for the
+// toolbar's readout.
 export function useConnectionRate(
   stats: () => RemoteDesktopStats | null,
   live: Ref<boolean>,
 ) {
-  const rate = ref<ConnectionRate | null>(null);
-  let last: { bytes: number; at: number } | null = null;
-
-  function sample(): void {
-    const current = stats();
-    if (!current) {
-      rate.value = null;
-      last = null;
-      return;
-    }
-    const now = performance.now();
-    const elapsed = last ? (now - last.at) / 1000 : 0;
-    const delta = last ? current.bytesReceived - last.bytes : 0;
-    rate.value = {
-      bytesPerSecond: elapsed > 0 ? Math.max(0, delta / elapsed) : 0,
+  const { rate, measured, samples } = useByteRate(
+    () => stats()?.bytesReceived ?? null,
+    { active: live },
+  );
+  return computed<ConnectionRate | null>(() => {
+    void samples.value;
+    const current = live.value ? stats() : null;
+    if (!current) return null;
+    return {
+      bytesPerSecond: measured.value ? rate.value : null,
       width: current.width,
       height: current.height,
     };
-    last = { bytes: current.bytesReceived, at: now };
-  }
-
-  const { pause, resume } = useIntervalFn(sample, 1000, { immediate: false });
-  watch(
-    live,
-    (on) => {
-      last = null;
-      if (on) {
-        sample();
-        resume();
-      } else {
-        pause();
-        rate.value = null;
-      }
-    },
-    { immediate: true },
-  );
-
-  return rate;
+  });
 }
 
 export { formatRate } from "@/lib/format";

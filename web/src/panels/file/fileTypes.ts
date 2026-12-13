@@ -242,15 +242,21 @@ function dateMs(iso?: string): number {
   return Number.isNaN(ms) ? 0 : ms;
 }
 
+let dateFormat: Intl.DateTimeFormat | undefined;
+
+// One shared formatter: building one per row made scrolling a long list slow.
 export function formatDate(iso?: string): string {
-  if (!dateMs(iso)) return "—";
-  return new Date(iso as string).toLocaleString(undefined, {
+  const ms = dateMs(iso);
+  if (!ms) return "—";
+  dateFormat ??= new Intl.DateTimeFormat(undefined, {
     dateStyle: "short",
     timeStyle: "short",
   });
+  return dateFormat.format(ms);
 }
 
-export type FileSortKey = "name" | "size" | "modified" | "mode" | "owner";
+export type FileSortKey =
+  "name" | "kind" | "size" | "modified" | "mode" | "owner";
 
 function permissionBits(mode?: string): string {
   return mode?.slice(-9) ?? "";
@@ -273,6 +279,7 @@ export function sortEntries(
       cmp = permissionBits(a.mode).localeCompare(permissionBits(b.mode));
     else if (key === "owner")
       cmp = naturalCompare(ownerLabel(a), ownerLabel(b));
+    else if (key === "kind") cmp = naturalCompare(kindLabel(a), kindLabel(b));
     else cmp = naturalCompare(a.name, b.name);
     if (cmp === 0) cmp = naturalCompare(a.name, b.name);
     return cmp * sign;
@@ -308,4 +315,62 @@ export function octalMode(mode?: string): string | null {
   if ("sS".includes(perms[5]!) || prefix.includes("g")) special |= 2;
   if ("tT".includes(perms[8]!) || prefix.includes("t")) special |= 1;
   return `${special}${bits.toString(8).padStart(3, "0")}`;
+}
+
+const KIND_BY_EXT: Record<string, string> = {
+  json: "JSON",
+  jsonc: "JSON",
+  jsonl: "JSON Lines",
+  yaml: "YAML",
+  yml: "YAML",
+  toml: "TOML",
+  md: "Markdown",
+  markdown: "Markdown",
+  csv: "CSV",
+  tsv: "TSV",
+  sql: "SQL",
+  sh: "Shell script",
+  bash: "Shell script",
+  zsh: "Shell script",
+  py: "Python",
+  go: "Go",
+  ts: "TypeScript",
+  tsx: "TypeScript",
+  js: "JavaScript",
+  jsx: "JavaScript",
+  html: "HTML",
+  xml: "XML",
+  log: "Log",
+  txt: "Text",
+  pdf: "PDF",
+  dockerfile: "Dockerfile",
+};
+
+const KIND_BY_VIEWER: Record<ViewerKind, string> = {
+  code: "Text",
+  image: "Image",
+  pdf: "PDF",
+  audio: "Audio",
+  video: "Video",
+  download: "File",
+};
+
+// A short human name for what an entry is, for the Kind column.
+export function kindLabel(entry: FileEntry): string {
+  if (entry.symlink !== undefined && entry.symlink !== "")
+    return entry.isDir ? "Folder link" : "Link";
+  if (entry.isDir) return "Folder";
+  const ext = extensionOf(entry.name);
+  if (KIND_BY_EXT[ext]) return KIND_BY_EXT[ext];
+  if (ARCHIVE_EXT.has(ext)) return "Archive";
+  if (KEY_EXT.has(ext)) return "Key or certificate";
+  const viewer = viewerFor(entry.name, entry.mime);
+  if (viewer === "download" && ext) return `${ext.toUpperCase()} file`;
+  return KIND_BY_VIEWER[viewer];
+}
+
+// The icon for an entry, telling links apart from what they point to.
+export function entryIcon(entry: FileEntry): string {
+  if (entry.symlink) return entry.isDir ? "folder-symlink" : "file-symlink";
+  return iconFor(entry.name, entry.isDir);
 }
