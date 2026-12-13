@@ -131,6 +131,7 @@ func (e Engine) Routes() []plugin.Route {
 		e.get("compose.overview", "/compose/{project}/overview", "compose.read", ComposeOverview),
 		e.get("compose.containers", "/compose/{project}/containers", "compose.read", ComposeContainers),
 		e.get("compose.services", "/compose/{project}/services", "compose.read", ComposeServices),
+		e.ws("compose.logs", "/compose/{project}/logs", "containers.logs", safe, LogsSchema(), ComposeLogsStream),
 		e.do("compose.up", post, "/compose/{project}/up", "compose.write", write, nil, ComposeUp),
 		e.critical(e.do("compose.down", post, "/compose/{project}/down", "compose.delete", destr, nil, ComposeDown)),
 

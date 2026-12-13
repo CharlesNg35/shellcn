@@ -93,8 +93,6 @@ export const opsUsageRow =
 export const opsDetailLabel = "text-muted-color";
 export const opsDetailValue =
   "min-w-[8ch] wrap-break-word whitespace-pre-wrap text-surface-900 dark:text-surface-100";
-export const opsUsageValue =
-  "text-right text-xs font-medium text-surface-600 tabular-nums dark:text-surface-300";
 export const opsUsageCaption =
   "mt-1 flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-muted-color";
 export const opsStatGrid =
@@ -567,14 +565,19 @@ export const primeVuePassthrough = {
   checkbox,
   radiobutton: radioButton,
   multiselect: {
-    root: cn(
-      "flex w-full items-center justify-between text-sm transition duration-150",
-      fieldSurface,
-      focusWithinRing,
-    ),
+    root: (o: SizedOptions) =>
+      cn(
+        "flex w-full items-center justify-between transition duration-150",
+        fieldText[sizeKey(o)],
+        fieldSurface,
+        focusWithinRing,
+      ),
     labelContainer: "min-w-0 flex-1 overflow-hidden",
-    label:
-      "flex min-h-9 flex-wrap items-center gap-1.5 px-2 py-1.5 text-left text-muted-color",
+    label: (o: SizedOptions) =>
+      cn(
+        "flex flex-wrap items-center gap-1.5 px-2 text-left text-muted-color",
+        sizeKey(o) === "small" ? "min-h-7 py-0.5" : "min-h-9 py-1.5",
+      ),
     dropdown: "shrink-0 px-2 text-muted-color",
     loadingIcon: "h-4 w-4 animate-spin",
     overlay: selectOverlay,

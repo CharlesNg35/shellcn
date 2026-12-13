@@ -94,12 +94,11 @@ func TestDashboardConfigMapAndPanelValidate(t *testing.T) {
 
 func TestMetricsConfigMap(t *testing.T) {
 	full := plugin.MetricsConfig{
-		Stats:   []plugin.MetricStat{{Key: "conns", Label: "Connections"}},
-		Gauges:  []plugin.MetricGauge{{Key: "cpu", Label: "CPU", Unit: "%", Max: 100}},
-		Series:  []plugin.MetricSeries{{Key: "cpu", Label: "CPU"}},
-		History: 120,
+		Stats:  []plugin.MetricStat{{Key: "conns", Label: "Connections"}},
+		Gauges: []plugin.MetricGauge{{Key: "cpu", Label: "CPU", Unit: "%", Max: 100}},
+		Series: []plugin.MetricSeries{{Key: "cpu", Label: "CPU"}},
 	}
-	if len(full.Stats) == 0 || len(full.Gauges) == 0 || len(full.Series) == 0 || full.History != 120 {
+	if len(full.Stats) == 0 || len(full.Gauges) == 0 || len(full.Series) == 0 {
 		t.Fatalf("MetricsConfig = %#v", full)
 	}
 }
@@ -263,7 +262,7 @@ func TestValidateRejectsBadManifests(t *testing.T) {
 				Insert:   &plugin.DataSource{RouteID: "x.list"},
 			}}}
 		}},
-		{"object detail section layout must be known", "layout \"grid\" is not list or stats", func(m *plugin.Manifest, _ *[]plugin.Route) {
+		{"object detail section layout must be known", "layout \"grid\" is not list, stats or facts", func(m *plugin.Manifest, _ *[]plugin.Route) {
 			m.Tabs = []plugin.Panel{{Key: "d", Label: "D", Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "x.list"}, Config: plugin.ObjectDetailConfig{
 				Sections: []plugin.ObjectDetailSection{{Layout: "grid"}},
 			}}}

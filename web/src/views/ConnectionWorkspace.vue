@@ -24,6 +24,7 @@ import RoleGate from "../components/RoleGate.vue";
 import PluginUpdateBadge from "../components/PluginUpdateBadge.vue";
 import PanelHost from "../panels/core/PanelHost.vue";
 import LiveKeepAlive from "../panels/core/LiveKeepAlive";
+import { isRebuildablePanel } from "../panels/core/panelRetention";
 import ActionBar from "../panels/shared/ActionBar.vue";
 import ScopeBar from "../panels/shared/ScopeBar.vue";
 import { provideNavigableKinds } from "../panels/core/navigable";
@@ -61,7 +62,7 @@ import {
   useCloseConfirm,
   useDisconnectConfirm,
 } from "../panels/core/closeGuard";
-import { closeScope } from "../stores/closeGuards";
+import { closeScope, useCloseGuardsStore } from "../stores/closeGuards";
 
 const props = defineProps<{ id: string }>();
 const conns = useConnectionsStore();
@@ -248,6 +249,20 @@ const activeTab = computed(() =>
 const tabCacheKeys = computed(() =>
   visibleTabs.value.map((t) => `${props.id}:${t.key}`),
 );
+const rebuildableTabKeys = computed(
+  () =>
+    new Set(
+      visibleTabs.value
+        .filter((t) => isRebuildablePanel(tabPanel(t), tabConfig(t)))
+        .map((t) => `${props.id}:${t.key}`),
+    ),
+);
+const closeGuards = useCloseGuardsStore();
+const isRebuildableTab = (key: string) =>
+  rebuildableTabKeys.value.has(key) &&
+  !closeGuards.isGuarded(
+    closeScope("tab", props.id, key.slice(props.id.length + 1)),
+  );
 
 const resourceKinds = computed(
   () => new Set((projection.value?.resources ?? []).map((r) => r.kind)),
@@ -520,6 +535,7 @@ const tabPanelId = `${useId()}-tabpanel`;
               <LiveKeepAlive
                 :active-key="activeTab ? `${id}:${activeTab.key}` : null"
                 :keys="tabCacheKeys"
+                :disposable="isRebuildableTab"
               >
                 <PanelHost
                   v-if="activeTab"

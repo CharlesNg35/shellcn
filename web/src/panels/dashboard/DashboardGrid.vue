@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import DashboardCellCard from "./DashboardCell.vue";
+import MetricsRangePicker from "../streaming/metrics/MetricsRangePicker.vue";
+import { provideSharedMetricsView } from "../streaming/metrics/metricsRange";
 import { resolvedPanelConfig, resolvedPanelType } from "../core/variants";
 import { isVisible } from "../form/condition";
 import type {
@@ -67,16 +69,30 @@ const visibleCells = computed(() =>
   ),
 );
 
+// Every metrics cell follows one time range and one crosshair, picked once.
+const metricsView = provideSharedMetricsView();
+const hasMetrics = computed(() =>
+  visibleCells.value.some((cell) => cellPanel(cell) === "metrics"),
+);
+
 function onCardAction(action: Action, result?: Record<string, unknown>): void {
   emit("actionDone", action, result);
 }
 </script>
 
 <template>
-  <div class="@container h-full overflow-auto p-4">
+  <div class="@container h-full overflow-auto p-3">
+    <div
+      v-if="hasMetrics"
+      class="mb-2 flex items-center justify-end gap-2"
+      data-test="dashboard-range"
+    >
+      <span class="text-xs text-muted-color">History</span>
+      <MetricsRangePicker v-model="metricsView.range.value" />
+    </div>
     <div
       v-if="visibleCells.length"
-      class="grid grid-cols-1 gap-4 @3xl:grid-cols-2"
+      class="grid grid-cols-1 items-start gap-3 @3xl:grid-cols-2"
     >
       <DashboardCellCard
         v-for="cell in visibleCells"

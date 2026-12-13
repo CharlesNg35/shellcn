@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, onActivated, ref, watch } from "vue";
 import { useVirtualizer } from "@tanstack/vue-virtual";
+import { useEventListener } from "@vueuse/core";
 import Button from "primevue/button";
 import AppIcon from "@/components/AppIcon.vue";
 import LogRow from "./LogRow.vue";
+import { useFixedRows } from "./useFixedRows";
 import type { LogLine } from "./logLine";
 
 const props = defineProps<{
@@ -22,29 +24,50 @@ const ROW_HEIGHT = 18;
 const BOTTOM_SLOP = 24;
 const scrollEl = ref<HTMLElement | null>(null);
 
+// Unwrapped rows all have the same height and use arithmetic windowing;
+// wrapped rows vary and are measured.
+const fixed = useFixedRows(scrollEl, () => props.lines.length, ROW_HEIGHT);
 const virtualizer = useVirtualizer(
   computed(() => ({
-    count: props.lines.length,
+    count: props.wrap ? props.lines.length : 0,
     getScrollElement: () => scrollEl.value,
     estimateSize: () => ROW_HEIGHT,
     getItemKey: (index: number) => props.lines[index]?.id ?? index,
     overscan: 12,
   })),
 );
-const rows = computed(() => virtualizer.value.getVirtualItems());
-const totalSize = computed(() => virtualizer.value.getTotalSize());
+const rows = computed(() =>
+  props.wrap
+    ? virtualizer.value
+        .getVirtualItems()
+        .map((r) => ({ index: r.index, start: r.start }))
+    : fixed.rows.value,
+);
+const totalSize = computed(() =>
+  props.wrap ? virtualizer.value.getTotalSize() : fixed.totalSize.value,
+);
 
 function measure(el: unknown): void {
-  if (el instanceof Element) virtualizer.value.measureElement(el);
+  if (props.wrap && el instanceof Element) virtualizer.value.measureElement(el);
 }
 
 function scrollToBottom(): void {
   const el = scrollEl.value;
   if (el) el.scrollTop = el.scrollHeight;
+  fixed.sync();
 }
 
+// While a pointer is held on the log (dragging the scrollbar, selecting text)
+// new lines do not pull the view, so the scroll the user makes registers.
+const pointerHeld = ref(false);
+useEventListener(window, ["pointerup", "pointercancel"], () => {
+  if (!pointerHeld.value) return;
+  pointerHeld.value = false;
+  stickToBottom();
+});
+
 function stickToBottom(): void {
-  if (!following.value) return;
+  if (!following.value || pointerHeld.value) return;
   void nextTick(scrollToBottom);
 }
 
@@ -62,8 +85,39 @@ onActivated(stickToBottom);
 // Only a scroll the user started can pause or resume following: content
 // growth and programmatic jumps also fire scroll events.
 let userScrollUntil = 0;
-function markUserScroll(): void {
+let userScrolledUp = false;
+function markUserScroll(up = false): void {
   userScrollUntil = performance.now() + 400;
+  userScrolledUp = up;
+}
+// Scrolling up pauses at once: on a fast stream the next append would pull
+// the view back to the bottom before the scroll event could tell.
+function pauseOnUpward(): void {
+  const el = scrollEl.value;
+  if (following.value && el && el.scrollTop > 0) following.value = false;
+}
+function onWheel(event: WheelEvent): void {
+  markUserScroll(event.deltaY < 0);
+  if (event.deltaY < 0) pauseOnUpward();
+}
+let touchY: number | null = null;
+function onTouchStart(event: TouchEvent): void {
+  touchY = event.touches[0]?.clientY ?? null;
+}
+// A finger moving down scrolls the log up.
+function onTouchMove(event: TouchEvent): void {
+  const y = event.touches[0]?.clientY;
+  const up = touchY !== null && y !== undefined && y > touchY;
+  if (y !== undefined) touchY = y;
+  markUserScroll(up);
+  if (up) pauseOnUpward();
+}
+function onPointerDown(): void {
+  pointerHeld.value = true;
+  markUserScroll();
+}
+function onPointerMove(event: PointerEvent): void {
+  if (event.buttons) markUserScroll();
 }
 function onKeydown(event: KeyboardEvent): void {
   if (
@@ -71,7 +125,9 @@ function onKeydown(event: KeyboardEvent): void {
       event.key,
     )
   ) {
-    markUserScroll();
+    const up = ["ArrowUp", "PageUp", "Home"].includes(event.key);
+    markUserScroll(up);
+    if (up) pauseOnUpward();
   }
 }
 let lastTop = 0;
@@ -84,7 +140,9 @@ function onScroll(): void {
   lastTop = el.scrollTop;
   if (performance.now() > userScrollUntil) return;
   if (following.value && movedUp && !atBottom) following.value = false;
-  else if (!following.value && atBottom) following.value = true;
+  else if (!following.value && atBottom && !userScrolledUp) {
+    following.value = true;
+  }
 }
 
 function jumpToLatest(): void {
@@ -118,10 +176,11 @@ defineExpose({ scrollToBottom, jumpToLatest });
       tabindex="0"
       class="absolute inset-0 overflow-auto py-2 font-mono text-xs leading-[18px] text-surface-700 focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:outline-none focus-visible:ring-inset dark:text-surface-200"
       @scroll.passive="onScroll"
-      @wheel.passive="markUserScroll"
-      @touchmove.passive="markUserScroll"
-      @pointerdown="markUserScroll"
-      @pointermove="(e: PointerEvent) => e.buttons && markUserScroll()"
+      @wheel.passive="onWheel"
+      @touchstart.passive="onTouchStart"
+      @touchmove.passive="onTouchMove"
+      @pointerdown="onPointerDown"
+      @pointermove="onPointerMove"
       @keydown="onKeydown"
     >
       <div
@@ -136,8 +195,9 @@ defineExpose({ scrollToBottom, jumpToLatest });
         >
           <div
             v-for="row in rows"
-            :key="String(row.key)"
+            :key="lines[row.index]?.id ?? row.index"
             :ref="measure"
+            :class="wrap ? '' : 'h-[18px]'"
             :data-index="row.index"
             data-test="log-line"
           >

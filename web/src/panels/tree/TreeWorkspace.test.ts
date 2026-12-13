@@ -2,7 +2,8 @@ import { ROW_REF } from "@/types/projection";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mount, flushPromises } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
-import { nextTick } from "vue";
+import { defineComponent, h, nextTick } from "vue";
+import { reportHeldState } from "../core/heldState";
 import TreeWorkspace from "./TreeWorkspace.vue";
 import * as dataSource from "@/api/dataSource";
 import {
@@ -740,5 +741,69 @@ describe("TreeWorkspace", () => {
     expect(pinnedTab.attributes("data-preview-tab")).toBeUndefined();
     expect(pinnedTab.attributes("title")).toBe("Containers");
     expect(pinnedTab.get(".font-medium").classes()).not.toContain("italic");
+  });
+
+  it("keeps a preview tab that holds client state when the next resource opens", async () => {
+    const HoldingDetail = defineComponent({
+      setup() {
+        reportHeldState(
+          () => closeScope("view", "c1", "detail:web"),
+          () => true,
+        );
+        return () => h("div");
+      },
+    });
+    const wrapper = mount(TreeWorkspace, {
+      props: {
+        connectionId: "c1",
+        tree: [],
+        resources: [
+          {
+            kind: "container",
+            title: "Containers",
+            list: { routeId: "x.containers.list" },
+            columns: [],
+            detail: { header: { title: "Container" }, tabs: [] },
+          },
+        ] as never,
+        actions: [],
+      },
+      global: {
+        stubs: {
+          AppIcon: true,
+          ResourceTree: true,
+          VueDraggable: { template: "<div><slot /></div>" },
+          DetailView: HoldingDetail,
+        },
+      },
+    });
+    const ws = useWorkspaceStore();
+    const web = { kind: "container", name: "web", uid: "web" };
+    ws.openPreviewView("c1", {
+      id: "detail:web",
+      title: "web",
+      kind: "detail",
+      ref: web,
+      row: { ref: web },
+    });
+    await nextTick();
+    await flushPromises();
+    expect(
+      ws.view("c1").views.find((v) => v.id === "detail:web")?.preview,
+    ).toBe(false);
+
+    const db = { kind: "container", name: "db", uid: "db" };
+    ws.openPreviewView("c1", {
+      id: "detail:db",
+      title: "db",
+      kind: "detail",
+      ref: db,
+      row: { ref: db },
+    });
+    await nextTick();
+    expect(ws.view("c1").views.map((v) => v.id)).toEqual(
+      expect.arrayContaining(["detail:web", "detail:db"]),
+    );
+    wrapper.unmount();
   });
 });
