@@ -7,6 +7,8 @@ import { PanelType, type Tab } from "@/types/projection";
 export interface FileBrowserTarget {
   key: string;
   label: string;
+  // The protocol's title, so same-named connections can be told apart.
+  protocol: string;
   connectionId: string;
   tab: Tab;
 }
@@ -39,6 +41,7 @@ export function useFileBrowserTargets() {
           list.push({
             key: `${c.id}|${tab.key}`,
             label: tabs.length > 1 ? `${c.name} · ${tab.label}` : c.name,
+            protocol: projections.get(c.protocol)?.title ?? c.protocol,
             connectionId: c.id,
             tab,
           });

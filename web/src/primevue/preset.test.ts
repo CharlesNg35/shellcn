@@ -579,4 +579,27 @@ describe("primeVuePassthrough", () => {
       expect(box).not.toContain("dark:border-surface-600");
     }
   });
+
+  it("keeps a filtered Select's focus sentinels visible to assistive tech", async () => {
+    const wrapper = mount(Select, {
+      attachTo: document.body,
+      props: {
+        options: ["a", "b"],
+        filter: true,
+        appendTo: "self",
+        modelValue: null,
+      },
+    });
+    await wrapper.find('[data-pc-section="dropdown"]').trigger("click");
+    await new Promise((r) => setTimeout(r, 0));
+    const sentinels = document.querySelectorAll(
+      '[data-p-hidden-focusable="true"]',
+    );
+    expect(sentinels.length).toBeGreaterThan(0);
+    for (const el of sentinels) {
+      expect(el.getAttribute("aria-hidden")).toBeNull();
+      expect(el.getAttribute("tabindex")).toBe("0");
+    }
+    wrapper.unmount();
+  });
 });

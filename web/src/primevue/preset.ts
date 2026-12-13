@@ -143,6 +143,12 @@ function passwordToggle(label: string) {
   };
 }
 
+// PrimeVue's list overlays keep focus in with empty sentinel spans that are
+// focusable yet aria-hidden, which hides a focus target from assistive tech
+// (axe aria-hidden-focus). They hold no content and hand focus on at once, so
+// they stay focusable and lose only aria-hidden.
+const focusSentinel = { "aria-hidden": undefined };
+
 // A local pcToggleButton pass-through replaces the preset's option classes, so
 // SelectButtons with text options build theirs from this to keep hover and
 // checked styles.
@@ -570,6 +576,8 @@ export const primeVuePassthrough = {
   },
 
   select: {
+    hiddenFirstFocusableEl: focusSentinel,
+    hiddenLastFocusableEl: focusSentinel,
     root: (o: SizedOptions) =>
       cn(
         "flex w-full min-w-0 items-center justify-between transition duration-150",
@@ -597,6 +605,8 @@ export const primeVuePassthrough = {
   },
 
   listbox: {
+    hiddenFirstFocusableEl: focusSentinel,
+    hiddenLastFocusableEl: focusSentinel,
     root: "flex min-h-0 flex-col rounded-md border border-surface-200 bg-surface-0 text-sm outline-none dark:border-surface-800 dark:bg-surface-950",
     listContainer: "min-h-0 overflow-auto p-1",
     list: "flex flex-col gap-0.5 outline-none",
@@ -608,6 +618,8 @@ export const primeVuePassthrough = {
   checkbox,
   radiobutton: radioButton,
   multiselect: {
+    hiddenFirstFocusableEl: focusSentinel,
+    hiddenLastFocusableEl: focusSentinel,
     root: (o: SizedOptions) =>
       cn(
         "flex w-full items-center justify-between transition duration-150",

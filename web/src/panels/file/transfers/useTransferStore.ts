@@ -463,17 +463,26 @@ export const useTransferStore = defineStore("fileTransfers", () => {
           : job.keepBoth
             ? "keep_both"
             : "fail";
-        const st = await runCrossTransfer(req, conflict, signal, (s) => {
-          t.loaded = s.bytes;
-          t.size = Math.max(t.size, s.bytes);
-        });
-        t.size = st.bytes;
-        announce(req.target.connectionId, [req.folder]);
-        if (req.mode === "move")
-          announce(
-            req.source.connectionId,
-            req.items.map((i) => parentOf(i.path)),
-          );
+        let landed = false;
+        try {
+          const st = await runCrossTransfer(req, conflict, signal, (s) => {
+            t.loaded = s.bytes;
+            t.files = s.files;
+            t.current = s.current;
+            landed = landed || s.files + s.folders > 0;
+          });
+          t.size = st.bytes;
+        } finally {
+          // Whatever landed shows, even when the transfer then failed.
+          if (landed) {
+            announce(req.target.connectionId, [req.folder]);
+            if (req.mode === "move")
+              announce(
+                req.source.connectionId,
+                req.items.map((i) => parentOf(i.path)),
+              );
+          }
+        }
       },
     };
     add(

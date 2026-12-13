@@ -16,10 +16,10 @@ const labelId = `${useId()}-browse`;
 const SAME = "self";
 
 const options = computed(() => [
-  { key: SAME, label: "This connection" },
+  { key: SAME, label: "This connection", protocol: "" },
   ...targets.value
     .filter((t) => t.connectionId !== props.connectionId)
-    .map((t) => ({ key: t.key, label: t.label })),
+    .map((t) => ({ key: t.key, label: t.label, protocol: t.protocol })),
 ]);
 
 const selected = computed({
@@ -49,10 +49,23 @@ const selected = computed({
       :loading="loading"
       filter
       filter-placeholder="Find connection"
+      :filter-fields="['label', 'protocol']"
+      reset-filter-on-hide
       size="small"
       class="min-w-0 flex-1"
       data-test="file-pane-target"
       @show="!targets.length && load()"
-    />
+    >
+      <template #option="{ option }">
+        <span class="flex min-w-0 flex-1 items-baseline justify-between gap-3">
+          <span class="truncate">{{ option.label }}</span>
+          <span
+            v-if="option.protocol"
+            class="shrink-0 text-xs text-muted-color"
+            >{{ option.protocol }}</span
+          >
+        </span>
+      </template>
+    </Select>
   </div>
 </template>

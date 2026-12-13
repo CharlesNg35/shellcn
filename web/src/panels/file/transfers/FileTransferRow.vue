@@ -41,6 +41,14 @@ const detail = computed(() => {
     case TransferState.Queued:
       return "Waiting";
     case TransferState.Running:
+      if (x.kind === "copy" || x.kind === "move")
+        return [
+          formatBytes(x.loaded),
+          x.files ? `${x.files} ${x.files === 1 ? "file" : "files"}` : "",
+          x.current ?? "",
+        ]
+          .filter(Boolean)
+          .join(" · ");
       return x.size > 0
         ? `${formatBytes(x.loaded)} of ${formatBytes(x.size)}`
         : formatBytes(x.loaded);
@@ -152,7 +160,7 @@ const canRetry = computed(
       text
       severity="secondary"
       label="Keep both"
-      :aria-label="`Keep the existing ${t.name} and upload a numbered copy`"
+      :aria-label="`Keep the existing ${t.name} and add the new one under a numbered name`"
       @click="emit('keepBoth')"
     />
     <Button

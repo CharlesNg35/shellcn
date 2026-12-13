@@ -80,8 +80,17 @@ export function useTransferFeedback(
   }
 
   function skipConflicts(): void {
-    for (const t of conflicts.value) store.remove(t.id);
+    const skipped = conflicts.value;
+    for (const t of skipped) store.remove(t.id);
     raised.value = [];
+    if (skipped.length === 1)
+      feedback.notifyInfo(
+        `Skipped ${skipped[0]!.name}: it already exists there. Nothing was written.`,
+      );
+    else if (skipped.length > 1)
+      feedback.notifyInfo(
+        `Skipped ${skipped.length} items that already exist there. Nothing was written for them.`,
+      );
   }
 
   return {

@@ -113,14 +113,6 @@ func (r Result) Outcome(err error) Outcome {
 	}
 }
 
-// Bounds on a misbehaving source: a cursor seen twice is a loop, and a run of
-// empty pages that still hand out a cursor is a stall. A sparse source (a
-// SCAN with a narrow match, a filtered window) may return a few empty pages.
-const (
-	maxEmptyPages = 50
-	maxSeenCursor = 4096
-)
-
 // Option tunes Serve.
 type Option func(*options)
 
@@ -148,12 +140,12 @@ func Serve(ctx context.Context, w http.ResponseWriter, spec Spec, pager Pager, o
 	if err != nil {
 		return res, err
 	}
-	src := &pages{ctx: ctx, pager: pager, pace: rate.NewLimiter(pagePace, pageBurst), seen: map[string]bool{}}
-	if err := src.first(); err != nil {
+	src := NewPages(ctx, pager)
+	if err := src.First(); err != nil {
 		return res, err
 	}
 	if len(spec.Columns) == 0 {
-		spec.Columns = columnsOf(src.rows)
+		spec.Columns = columnsOf(src.Rows)
 	}
 	name := spec.Name
 	if strings.Trim(unsafeName.ReplaceAllString(name, "-"), "-.") == "" {
@@ -188,9 +180,9 @@ func Serve(ctx context.Context, w http.ResponseWriter, spec Spec, pager Pager, o
 		return res, fmt.Errorf("%w: %w", ErrClientGone, err)
 	}
 	for {
-		for i, row := range src.rows {
+		for i, row := range src.Rows {
 			if res.Rows == spec.MaxRows {
-				res.Truncated = i < len(src.rows)
+				res.Truncated = i < len(src.Rows)
 				break
 			}
 			if err := out.row(row); err != nil {
@@ -201,15 +193,15 @@ func Serve(ctx context.Context, w http.ResponseWriter, spec Spec, pager Pager, o
 		if err := flush(); err != nil {
 			return res, err
 		}
-		if res.Truncated || src.next == "" {
+		if res.Truncated || !src.More() {
 			break
 		}
-		if err := src.advance(); err != nil {
+		if err := src.Advance(); err != nil {
 			return res, err
 		}
 		// At the cap, the export is cut only if a row remains.
 		if res.Rows == spec.MaxRows {
-			res.Truncated = len(src.rows) > 0
+			res.Truncated = len(src.Rows) > 0
 			break
 		}
 	}
@@ -217,66 +209,6 @@ func Serve(ctx context.Context, w http.ResponseWriter, spec Spec, pager Pager, o
 		return res, fmt.Errorf("%w: %w", ErrClientGone, err)
 	}
 	return res, flush()
-}
-
-// pages walks a pager: it skips empty pages that still carry a cursor, up to
-// maxEmptyPages in a row, and fails on a cursor it has already followed.
-type pages struct {
-	ctx   context.Context
-	pager Pager
-	pace  *rate.Limiter
-	seen  map[string]bool
-	rows  []map[string]any
-	next  string
-}
-
-func (p *pages) fetch(cursor string) error {
-	if err := p.pace.Wait(p.ctx); err != nil {
-		return err
-	}
-	if err := p.ctx.Err(); err != nil {
-		return err
-	}
-	var err error
-	p.rows, p.next, err = p.pager(p.ctx, cursor, PageSize)
-	return err
-}
-
-func (p *pages) first() error {
-	if err := p.fetch(""); err != nil {
-		return err
-	}
-	return p.skipEmpty()
-}
-
-// advance reads the next page that holds rows, or the end of the list.
-func (p *pages) advance() error {
-	if err := p.follow(); err != nil {
-		return err
-	}
-	return p.skipEmpty()
-}
-
-func (p *pages) follow() error {
-	if p.seen[p.next] {
-		return ErrLoop
-	}
-	if len(p.seen) < maxSeenCursor {
-		p.seen[p.next] = true
-	}
-	return p.fetch(p.next)
-}
-
-func (p *pages) skipEmpty() error {
-	for empty := 0; len(p.rows) == 0 && p.next != ""; empty++ {
-		if empty == maxEmptyPages {
-			return fmt.Errorf("%w: %d empty pages in a row", ErrStalled, maxEmptyPages)
-		}
-		if err := p.follow(); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 func contentType(f Format) string {

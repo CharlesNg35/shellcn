@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"path"
 	"sort"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/charlesng35/shellcn/internal/livelease"
 	"github.com/charlesng35/shellcn/internal/models"
 	"github.com/charlesng35/shellcn/internal/server"
 	"github.com/charlesng35/shellcn/internal/store"
@@ -23,6 +25,11 @@ import (
 type memDisk struct {
 	mu    sync.Mutex
 	files map[string][]byte
+	// Quirks of a real backend, for the tests that need them.
+	emptyFirstPage bool             // every listing starts with an empty page that carries a cursor
+	loopDir        string           // this folder's listing cursor leads back to its first page
+	extra          map[string][]any // extra listing entries per folder (links, odd names)
+	shortBy        int              // downloads end this many bytes early
 }
 
 var (
@@ -76,7 +83,7 @@ func (memFSPlugin) Manifest() plugin.Manifest {
 			Source: &plugin.DataSource{RouteID: "memfs.list", Params: map[string]string{"path": "."}},
 			Config: plugin.FileBrowserConfig{
 				PathParam: "path",
-				Routes:    plugin.FileBrowserRoutes{Download: "memfs.download", Mkdir: "memfs.mkdir", Delete: "memfs.delete"},
+				Routes:    plugin.FileBrowserRoutes{Download: "memfs.download", Mkdir: "memfs.mkdir", Delete: "memfs.delete", Rename: "memfs.rename"},
 				Upload:    plugin.FileUploadConfig{RouteID: "memfs.upload", FieldName: "files", Multiple: true, MaxBytes: plugin.MaxUploadBytes},
 				Writable:  true,
 			},
@@ -106,24 +113,40 @@ func (memFSPlugin) Routes() []plugin.Route {
 	upload := &plugin.Schema{Groups: []plugin.Group{{Name: "Upload", Fields: []plugin.Field{{Key: "files", Label: "Files", Type: plugin.FieldFile, Required: true}}}}}
 	name := &plugin.Schema{Groups: []plugin.Group{{Name: "Folder", Fields: []plugin.Field{{Key: "name", Label: "Name", Type: plugin.FieldText, Required: true}}}}}
 	return []plugin.Route{
-		memRoute("memfs.list", plugin.MethodGet, "memfs.read", plugin.RiskSafe, nil, func(_ *plugin.RequestContext, d *memDisk, dir string) (any, error) {
+		memRoute("memfs.list", plugin.MethodGet, "memfs.read", plugin.RiskSafe, nil, func(rc *plugin.RequestContext, d *memDisk, dir string) (any, error) {
 			d.mu.Lock()
 			defer d.mu.Unlock()
+			cursor := rc.Query().Get("cursor")
+			looping := d.loopDir == dir
+			if (d.emptyFirstPage || looping) && cursor == "" {
+				return plugin.Page[map[string]any]{Items: []map[string]any{}, NextCursor: "rest"}, nil
+			}
 			var items []map[string]any
 			for p, c := range d.files {
 				if p != "/" && path.Dir(p) == dir {
 					items = append(items, map[string]any{"name": path.Base(p), "path": p, "isDir": c == nil, "size": len(c)})
 				}
 			}
+			for _, e := range d.extra[dir] {
+				items = append(items, e.(map[string]any))
+			}
 			sort.Slice(items, func(i, j int) bool { return items[i]["path"].(string) < items[j]["path"].(string) })
-			return plugin.Page[map[string]any]{Items: items}, nil
+			next := ""
+			if looping {
+				next = "rest"
+			}
+			return plugin.Page[map[string]any]{Items: items, NextCursor: next}, nil
 		}),
-		memRoute("memfs.download", plugin.MethodGet, "memfs.read", plugin.RiskSafe, nil, func(_ *plugin.RequestContext, d *memDisk, p string) (any, error) {
+		memRoute("memfs.download", plugin.MethodGet, "memfs.read", plugin.RiskSafe, nil, func(rc *plugin.RequestContext, d *memDisk, p string) (any, error) {
 			c, ok := d.get(p)
 			if !ok || c == nil {
 				return nil, plugin.ErrNotFound
 			}
-			return &plugin.Download{Name: path.Base(p), Size: int64(len(c)), Body: io.NopCloser(strings.NewReader(string(c)))}, nil
+			if err := rc.Require("memfs.read", plugin.RiskSafe); err != nil {
+				return nil, err
+			}
+			body := c[:max(0, len(c)-d.shortBy)]
+			return &plugin.Download{Name: path.Base(p), Size: int64(len(c)), Body: io.NopCloser(strings.NewReader(string(body)))}, nil
 		}),
 		memRoute("memfs.upload", plugin.MethodPost, "memfs.write", plugin.RiskWrite, upload, func(rc *plugin.RequestContext, d *memDisk, dir string) (any, error) {
 			for _, f := range rc.Uploads("files") {
@@ -159,14 +182,41 @@ func (memFSPlugin) Routes() []plugin.Route {
 			d.put(p, nil)
 			return map[string]bool{"ok": true}, nil
 		}),
-		memRoute("memfs.delete", plugin.MethodDelete, "memfs.write", plugin.RiskDestructive, nil, func(_ *plugin.RequestContext, d *memDisk, p string) (any, error) {
+		memRoute("memfs.delete", plugin.MethodDelete, "memfs.write", plugin.RiskDestructive, nil, func(rc *plugin.RequestContext, d *memDisk, p string) (any, error) {
 			d.mu.Lock()
 			defer d.mu.Unlock()
+			if len(d.extra[p]) > 0 && rc.Param("recursive") != "1" {
+				return nil, fmt.Errorf("%w: %s is not empty", plugin.ErrConflict, path.Base(p))
+			}
+			for k := range d.files {
+				if strings.HasPrefix(k, p+"/") && rc.Param("recursive") != "1" {
+					return nil, fmt.Errorf("%w: %s is not empty", plugin.ErrConflict, path.Base(p))
+				}
+			}
 			for k := range d.files {
 				if k == p || strings.HasPrefix(k, p+"/") {
 					delete(d.files, k)
 				}
 			}
+			return map[string]bool{"ok": true}, nil
+		}),
+		memRoute("memfs.rename", plugin.MethodPatch, "memfs.write", plugin.RiskWrite, name, func(rc *plugin.RequestContext, d *memDisk, p string) (any, error) {
+			var req struct{ Name string }
+			if err := rc.Bind(&req); err != nil {
+				return nil, err
+			}
+			d.mu.Lock()
+			defer d.mu.Unlock()
+			to := path.Join(path.Dir(p), req.Name)
+			if _, taken := d.files[to]; taken {
+				return nil, fmt.Errorf("%w: %s exists", plugin.ErrConflict, req.Name)
+			}
+			c, ok := d.files[p]
+			if !ok {
+				return nil, plugin.ErrNotFound
+			}
+			delete(d.files, p)
+			d.files[to] = c
 			return map[string]bool{"ok": true}, nil
 		}),
 	}
@@ -339,5 +389,248 @@ func TestAnotherUserCannotSeeOrCancelATransfer(t *testing.T) {
 	}
 	if got := h.do(t, http.MethodDelete, "/api/transfers/"+started.ID, "op2", nil); got.Status != http.StatusNotFound {
 		t.Fatalf("cancel by another user: %d", got.Status)
+	}
+}
+
+func transferBodyTo(mode, conflict, src, dst, folder string, items ...string) string {
+	return strings.Replace(strings.Replace(transferBody(mode, conflict, folder, items...),
+		`"connectionId":"m-a"`, `"connectionId":"`+src+`"`, 1),
+		`"connectionId":"m-b"`, `"connectionId":"`+dst+`"`, 1)
+}
+
+func TestAMoveReadsPastAnEmptyFirstPage(t *testing.T) {
+	h := newTransferHarness(t)
+	a := diskFor("m-a")
+	a.put("/docs/one.txt", []byte("1"))
+	a.put("/docs/two.txt", []byte("22"))
+	a.emptyFirstPage = true
+	diskFor("m-b").put("/in", nil)
+
+	st := runTransfer(t, h, "op", transferBody("move", "fail", "/in", "/docs/"))
+	if st.Outcome != "complete" || st.Files != 2 {
+		t.Fatalf("status %+v", st)
+	}
+	for p, want := range map[string]string{"/in/docs/one.txt": "1", "/in/docs/two.txt": "22"} {
+		if got, _ := diskFor("m-b").get(p); string(got) != want {
+			t.Fatalf("%s = %q", p, got)
+		}
+	}
+	if _, ok := a.get("/docs"); ok {
+		t.Fatal("the moved folder is still there")
+	}
+}
+
+func TestAMoveWhoseListingLoopsDeletesNothing(t *testing.T) {
+	h := newTransferHarness(t)
+	a := diskFor("m-a")
+	a.put("/docs/one.txt", []byte("1"))
+	a.loopDir = "/docs"
+	diskFor("m-b").put("/in", nil)
+
+	st := runTransfer(t, h, "op", transferBody("move", "keep_both", "/in", "/docs/"))
+	if st.Outcome != "failed" || !strings.Contains(st.Error, "led back") {
+		t.Fatalf("status %+v", st)
+	}
+	if _, ok := a.get("/docs"); !ok {
+		t.Fatal("a move whose listing looped deleted the folder")
+	}
+}
+
+func TestAMoveRefusesItsOwnFolderOnTheSameConnection(t *testing.T) {
+	h := newTransferHarness(t)
+	a := diskFor("m-a")
+	a.put("/a.txt", []byte("only copy"))
+	a.put("/docs/x.txt", []byte("x"))
+	for _, body := range []string{
+		transferBodyTo("move", "overwrite", "m-a", "m-a", "/", "/a.txt"),
+		transferBodyTo("copy", "overwrite", "m-a", "m-a", "/", "/a.txt"),
+		transferBodyTo("move", "keep_both", "m-a", "m-a", "/docs/sub", "/docs/"),
+		transferBodyTo("move", "keep_both", "m-a", "m-a", "/docs", "/docs/"),
+	} {
+		if resp := h.do(t, http.MethodPost, "/api/transfers", "op", strings.NewReader(body)); resp.Status != http.StatusBadRequest {
+			t.Fatalf("overlap: %d %s", resp.Status, resp.Body)
+		}
+	}
+	if got, _ := a.get("/a.txt"); string(got) != "only copy" {
+		t.Fatalf("a.txt = %q", got)
+	}
+}
+
+func TestAMoveRefusesATargetThatIsTheSameFolderThroughAnotherConnection(t *testing.T) {
+	h := newTransferHarness(t)
+	_ = h.store.Connections.Create(context.Background(), &models.Connection{ID: "m-alias", Name: "m-alias", Protocol: "memfs", OwnerID: "op", Transport: "direct"})
+	a := diskFor("m-a")
+	disksMu.Lock()
+	disks["m-alias"] = a
+	disksMu.Unlock()
+	a.put("/share/a.txt", []byte("only copy"))
+
+	resp := h.do(t, http.MethodPost, "/api/transfers", "op", strings.NewReader(transferBodyTo("move", "overwrite", "m-a", "m-alias", "/share", "/share/a.txt")))
+	if resp.Status != http.StatusBadRequest || !strings.Contains(string(resp.Body), "same folder") {
+		t.Fatalf("aliased move: %d %s", resp.Status, resp.Body)
+	}
+	if got, _ := a.get("/share/a.txt"); string(got) != "only copy" {
+		t.Fatalf("a.txt = %q", got)
+	}
+}
+
+func TestAMoveThatReplacesWritesAWholeCopyFirst(t *testing.T) {
+	h := newTransferHarness(t)
+	diskFor("m-a").put("/a.txt", []byte("new"))
+	b := diskFor("m-b")
+	b.put("/in/a.txt", []byte("old"))
+	b.put("/in/other.txt", []byte("o"))
+
+	st := runTransfer(t, h, "op", transferBody("move", "overwrite", "/in", "/a.txt"))
+	if st.Outcome != "complete" {
+		t.Fatalf("status %+v", st)
+	}
+	if got, _ := b.get("/in/a.txt"); string(got) != "new" {
+		t.Fatalf("replaced: %q", got)
+	}
+	if _, ok := diskFor("m-a").get("/a.txt"); ok {
+		t.Fatal("the original is still there")
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for p := range b.files {
+		if strings.HasSuffix(p, ".part") {
+			t.Fatalf("a temporary copy was left: %s", p)
+		}
+	}
+}
+
+func TestAShortReadIsNeverACopy(t *testing.T) {
+	h := newTransferHarness(t)
+	a := diskFor("m-a")
+	a.put("/d/f.txt", []byte("0123456789"))
+	a.shortBy = 4
+	diskFor("m-b").put("/in", nil)
+
+	st := runTransfer(t, h, "op", transferBody("move", "fail", "/in", "/d/"))
+	if st.Outcome != "failed" || !strings.Contains(st.Error, "ended after 6 of 10 bytes") {
+		t.Fatalf("status %+v", st)
+	}
+	if got, _ := a.get("/d/f.txt"); string(got) != "0123456789" {
+		t.Fatalf("the source after a short read: %q", got)
+	}
+}
+
+func TestAMoveKeepsWhatItDidNotTake(t *testing.T) {
+	h := newTransferHarness(t)
+	a := diskFor("m-a")
+	a.put("/d/f.txt", []byte("f"))
+	a.extra = map[string][]any{"/d": {map[string]any{"name": "link", "path": "/d/link", "isDir": true, "symlink": "/etc"}}}
+	diskFor("m-b").put("/in", nil)
+
+	st := runTransfer(t, h, "op", transferBody("move", "fail", "/in", "/d/"))
+	if st.Outcome != "failed" || !strings.HasPrefix(st.Error, "Moved what it could, but kept /d") {
+		t.Fatalf("status %+v", st)
+	}
+	if _, ok := a.get("/d/f.txt"); ok {
+		t.Fatal("a moved file stayed")
+	}
+	if _, ok := a.get("/d"); !ok {
+		t.Fatal("the folder holding a linked folder was deleted")
+	}
+}
+
+func TestATransferRefusesNamesThatLeaveTheFolder(t *testing.T) {
+	h := newTransferHarness(t)
+	a := diskFor("m-a")
+	a.put("/d/f.txt", []byte("f"))
+	a.extra = map[string][]any{"/d": {map[string]any{"name": "..", "path": "/d/..", "isDir": false, "size": 1}}}
+	diskFor("m-b").put("/in", nil)
+	st := runTransfer(t, h, "op", transferBody("move", "fail", "/in", "/d/"))
+	if st.Outcome != "failed" || !strings.Contains(st.Error, "is not a name") {
+		t.Fatalf("status %+v", st)
+	}
+	if _, ok := a.get("/d/f.txt"); !ok {
+		if _, copied := diskFor("m-b").get("/in/d/f.txt"); !copied {
+			t.Fatal("a file was lost")
+		}
+	}
+	if resp := h.do(t, http.MethodPost, "/api/transfers", "op", strings.NewReader(transferBody("copy", "fail", "/in", "/d/.."))); resp.Status != http.StatusBadRequest {
+		t.Fatalf("a top-level .. item: %d", resp.Status)
+	}
+}
+
+// remoteInstance is another gateway instance: it answers health probes and
+// records what was forwarded to it.
+func remoteInstance(t *testing.T, id string) (livelease.InstanceRef, *[]string) {
+	t.Helper()
+	var mu sync.Mutex
+	var got []string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/healthz" {
+			return
+		}
+		mu.Lock()
+		got = append(got, r.Method+" "+r.URL.Path)
+		mu.Unlock()
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = w.Write([]byte(`{"id":"remote"}`))
+	}))
+	t.Cleanup(ts.Close)
+	return livelease.NewInstanceRef(id, ts.URL), &got
+}
+
+func holdSession(t *testing.T, h *harness, connID string, inst livelease.InstanceRef) {
+	t.Helper()
+	leases := livelease.NewStoreLeaseRegistry(h.store.LiveStateLeases)
+	if _, err := leases.Claim(context.Background(), livelease.SessionLeaseKey(connID, "op"), inst, livelease.ClaimOptions{TTL: time.Minute}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestATransferRunsWhereItsSessionsLive(t *testing.T) {
+	h := newTransferHarness(t)
+	diskFor("m-a").put("/a.txt", []byte("A"))
+	other, forwarded := remoteInstance(t, "other")
+	holdSession(t, h, "m-a", other)
+
+	resp := h.do(t, http.MethodPost, "/api/transfers", "op", strings.NewReader(transferBody("copy", "fail", "/", "/a.txt")))
+	if resp.Status != http.StatusAccepted || len(*forwarded) != 1 || (*forwarded)[0] != "POST /api/transfers" {
+		t.Fatalf("start: %d %s forwarded %v", resp.Status, resp.Body, *forwarded)
+	}
+
+	third, _ := remoteInstance(t, "third")
+	holdSession(t, h, "m-b", third)
+	resp = h.do(t, http.MethodPost, "/api/transfers", "op", strings.NewReader(transferBody("copy", "fail", "/", "/a.txt")))
+	if resp.Status != http.StatusServiceUnavailable || !strings.Contains(string(resp.Body), "different gateway instances") {
+		t.Fatalf("split ends: %d %s", resp.Status, resp.Body)
+	}
+}
+
+func TestStatusAndCancelReachTheInstanceRunningTheJob(t *testing.T) {
+	h := newTransferHarness(t)
+	other, forwarded := remoteInstance(t, "other")
+	leases := livelease.NewStoreLeaseRegistry(h.store.LiveStateLeases)
+	if _, err := leases.Claim(context.Background(), "transfer:job-elsewhere", other, livelease.ClaimOptions{TTL: time.Minute}); err != nil {
+		t.Fatal(err)
+	}
+	h.do(t, http.MethodGet, "/api/transfers/job-elsewhere", "op", nil)
+	h.do(t, http.MethodDelete, "/api/transfers/job-elsewhere", "op", nil)
+	if strings.Join(*forwarded, ",") != "GET /api/transfers/job-elsewhere,DELETE /api/transfers/job-elsewhere" {
+		t.Fatalf("forwarded %v", *forwarded)
+	}
+	if got := h.do(t, http.MethodGet, "/api/transfers/nowhere", "op", nil); got.Status != http.StatusNotFound {
+		t.Fatalf("unknown job: %d", got.Status)
+	}
+}
+
+func TestTheTransferLimitHoldsAcrossInstances(t *testing.T) {
+	h := newTransferHarness(t)
+	diskFor("m-a").put("/a.txt", []byte("A"))
+	leases := livelease.NewStoreLeaseRegistry(h.store.LiveStateLeases)
+	other := livelease.NewInstanceRef("other", "http://other.invalid")
+	for n := range 2 {
+		if _, err := leases.Claim(context.Background(), fmt.Sprintf("transfer-slot:op:%d", n), other, livelease.ClaimOptions{TTL: time.Minute}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	resp := h.do(t, http.MethodPost, "/api/transfers", "op", strings.NewReader(transferBody("copy", "fail", "/", "/a.txt")))
+	if resp.Status != http.StatusTooManyRequests {
+		t.Fatalf("over the limit elsewhere: %d %s", resp.Status, resp.Body)
 	}
 }

@@ -149,4 +149,49 @@ describe("cross-connection transfers", () => {
       ),
     ).toBe(true);
   });
+
+  it("shows what landed even when the transfer then fails", async () => {
+    server([
+      {
+        id: "j1",
+        done: false,
+        files: 1,
+        folders: 1,
+        bytes: 3,
+        current: "/d/b.txt",
+      },
+      {
+        id: "j1",
+        done: true,
+        outcome: "failed",
+        error: "Moved what it could, but kept /d",
+        files: 1,
+        folders: 1,
+        bytes: 3,
+      },
+    ]);
+    const store = useTransferStore();
+    const changed: string[] = [];
+    watch(
+      () => store.lastChange,
+      (c) => c && changed.push(`${c.connectionId}:${c.dir}`),
+      { flush: "sync" },
+    );
+    store.crossTransfer(
+      { ...req, mode: "move", items: [{ path: "/d", isDir: true }] },
+      "d",
+    );
+    const t = store.transfers[0]!;
+    await vi.advanceTimersByTimeAsync(CROSS_TRANSFER_POLL_MS);
+    expect(t).toMatchObject({
+      loaded: 3,
+      files: 1,
+      current: "/d/b.txt",
+      size: 0,
+    });
+    await vi.advanceTimersByTimeAsync(CROSS_TRANSFER_POLL_MS);
+    expect(t.state).toBe(TransferState.Failed);
+    expect(t.error).toContain("kept /d");
+    expect(changed).toEqual(["b:/in", "a:/"]);
+  });
 });

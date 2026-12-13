@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"golang.org/x/time/rate"
 )
@@ -217,6 +218,9 @@ func TestAnEmptyPageWithACursorDoesNotEndTheExport(t *testing.T) {
 }
 
 func TestEndlessEmptyPagesFailRatherThanComplete(t *testing.T) {
+	prev := stallAfter
+	stallAfter = 300 * time.Millisecond
+	t.Cleanup(func() { stallAfter = prev })
 	n := 0
 	pager := func(context.Context, string, int) ([]map[string]any, string, error) {
 		n++
@@ -312,5 +316,34 @@ func TestTheFormulaGuardCoversWhitespaceAndFullWidthSigns(t *testing.T) {
 		if got := string(appendCSVField(nil, in, false)); got != want {
 			t.Errorf("%q → %s, want %s", in, got, want)
 		}
+	}
+}
+
+func TestWalkReadsPastEmptyPagesAndCountsEveryRow(t *testing.T) {
+	var got []string
+	n, err := Walk(context.Background(), scripted{"": {0, "A"}, "A": {2, "B"}, "B": {0, "C"}, "C": {1, ""}}.pager(), func(rows []map[string]any) error {
+		for _, r := range rows {
+			got = append(got, r["c"].(string))
+		}
+		return nil
+	})
+	if err != nil || n != 3 || strings.Join(got, "") != "AAC" {
+		t.Fatalf("n %d err %v rows %v", n, err, got)
+	}
+	if _, err := Walk(context.Background(), scripted{"": {1, "A"}, "A": {1, ""}, "B": {1, "A"}}.pager(), func([]map[string]any) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Walk(context.Background(), scripted{"": {1, "A"}, "A": {1, "A"}}.pager(), func([]map[string]any) error { return nil }); !errors.Is(err, ErrLoop) {
+		t.Fatalf("a cursor that repeats: %v", err)
+	}
+}
+
+func TestAnEmptyPageMayComeAsNull(t *testing.T) {
+	page, err := DecodePage([]byte(`{"items":null,"nextCursor":""}`))
+	if err != nil || len(page.Items) != 0 {
+		t.Fatalf("page %+v err %v", page, err)
+	}
+	if _, err := DecodePage([]byte(`{"rows":[]}`)); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("a response without items: %v", err)
 	}
 }

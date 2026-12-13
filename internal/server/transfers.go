@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -8,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"path"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -40,7 +42,7 @@ type fileBrowserEnd struct {
 type transferItem struct {
 	Path  string `json:"path"`
 	IsDir bool   `json:"isDir"`
-	Size  int64  `json:"size"`
+	Size  *int64 `json:"size"`
 }
 
 type transferRequest struct {
@@ -107,8 +109,20 @@ func (r transferRequest) validate() error {
 		return fmt.Errorf("%w: nothing to transfer", plugin.ErrInvalidInput)
 	}
 	for _, it := range r.Items {
-		if it.Path == "" || path.Base(it.Path) == "/" || path.Base(it.Path) == "." {
-			return fmt.Errorf("%w: %q cannot be transferred", plugin.ErrInvalidInput, it.Path)
+		if it.Path == "" {
+			return fmt.Errorf("%w: an item has no path", plugin.ErrInvalidInput)
+		}
+		if err := validName(path.Base(it.Path)); err != nil {
+			return err
+		}
+	}
+	if r.Source.ConnectionID == r.Target.ConnectionID {
+		folder := path.Clean("/" + r.Folder)
+		for _, it := range r.Items {
+			p := path.Clean("/" + it.Path)
+			if folder == p || folder == path.Dir(p) || strings.HasPrefix(folder, p+"/") {
+				return fmt.Errorf("%w: %s cannot go into its own folder or below itself", plugin.ErrInvalidInput, path.Base(p))
+			}
 		}
 	}
 	return nil
@@ -129,11 +143,18 @@ func (r transferRequest) routesFor(src, dst browserEnd) (srcRoutes, dstRoutes []
 		dstRoutes = append(dstRoutes, dstCfg.Routes.Mkdir)
 	}
 	if r.Mode == "move" {
-		srcRoutes = append(srcRoutes, srcCfg.Routes.Delete)
+		// Listing the source folders shows whether the target is the same
+		// storage seen through another connection.
+		srcRoutes = append(srcRoutes, srcCfg.Routes.Delete, src.browser.Source.RouteID)
+		if r.Conflict == conflictOverwrite {
+			// Replacing during a move goes through a temporary copy that is
+			// renamed over the old file.
+			dstRoutes = append(dstRoutes, dstCfg.Routes.Rename, dstCfg.Routes.Delete)
+		}
 	}
 	for _, id := range append(append([]string{}, srcRoutes...), dstRoutes...) {
 		if id == "" {
-			return nil, nil, fmt.Errorf("%w: one of these file browsers cannot do this transfer", plugin.ErrNotSupported)
+			return nil, nil, fmt.Errorf("%w: one of these file browsers cannot do this transfer; to replace files while moving, the target must be able to rename and delete", plugin.ErrNotSupported)
 		}
 	}
 	if !dst.browser.Config.Writable || dstCfg.Upload.FieldName == "" {
@@ -144,13 +165,14 @@ func (r transferRequest) routesFor(src, dst browserEnd) (srcRoutes, dstRoutes []
 
 // handleStartTransfer copies or moves files from one connection's file
 // browser to another's, streaming each file through the gateway. Every step
-// runs as the route it is (download, list, upload, mkdir, delete) on its own
-// connection, so each is authorized and audited on its side.
+// runs as the route it is (download, list, upload, mkdir, rename, delete) on
+// its own connection, so each is authorized and audited on its side.
 func (s *Server) handleStartTransfer(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	user, _ := userFrom(ctx)
+	raw, err := io.ReadAll(io.LimitReader(r.Body, maxJSONBody))
 	var req transferRequest
-	if err := json.NewDecoder(io.LimitReader(r.Body, maxJSONBody)).Decode(&req); err != nil {
+	if err != nil || json.Unmarshal(raw, &req) != nil {
 		writeError(w, s.deps.Logger, plugin.ErrInvalidInput)
 		return
 	}
@@ -168,6 +190,11 @@ func (s *Server) handleStartTransfer(w http.ResponseWriter, r *http.Request) {
 		writeError(w, s.deps.Logger, err)
 		return
 	}
+	// The job runs where both connections' sessions live.
+	r.Body = io.NopCloser(bytes.NewReader(raw))
+	if s.proxyTransferToHolder(w, r, user.ID, src.conn, dst.conn) {
+		return
+	}
 	srcRoutes, dstRoutes, err := req.routesFor(src, dst)
 	if err != nil {
 		writeError(w, s.deps.Logger, err)
@@ -177,8 +204,9 @@ func (s *Server) handleStartTransfer(w http.ResponseWriter, r *http.Request) {
 		end    browserEnd
 		routes []string
 	}{{src, srcRoutes}, {dst, dstRoutes}} {
+		var res resolved
 		for _, id := range check.routes {
-			res, err := s.resolveRoute(ctx, user, check.end.conn.ID, id, check.end.with(check.end.pathParam(), "."))
+			res, err = s.resolveRoute(ctx, user, check.end.conn.ID, id, check.end.with(check.end.pathParam(), "."))
 			if err != nil {
 				if res.route.ID != "" {
 					s.auditEvent(ctx, res, models.AuditDenied, err)
@@ -188,8 +216,24 @@ func (s *Server) handleStartTransfer(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+		// Opening both sessions here claims them for this instance.
+		if _, err := s.acquireSession(ctx, res); err != nil {
+			writeError(w, s.deps.Logger, err)
+			return
+		}
 	}
 	run := &transferRun{s: s, user: user, src: src, dst: dst, req: req}
+	if req.Mode == "move" {
+		aliased, err := run.aliased(ctx)
+		if err != nil {
+			writeError(w, s.deps.Logger, err)
+			return
+		}
+		if aliased {
+			writeError(w, s.deps.Logger, fmt.Errorf("%w: %s on %s holds the same entries as the folder being moved; it looks like the same folder, so moving there could delete the files. Copy instead", plugin.ErrInvalidInput, req.Folder, dst.conn.Name))
+			return
+		}
+	}
 	if req.Conflict == conflictFail {
 		taken, err := run.existingNames(ctx)
 		if err != nil {
@@ -206,36 +250,58 @@ func (s *Server) handleStartTransfer(w http.ResponseWriter, r *http.Request) {
 	}
 
 	jobCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	slot, err := s.claimTransferSlot(ctx, user.ID)
+	if err != nil {
+		cancel()
+		s.writeTransferStartError(w, err)
+		return
+	}
 	id, ok := s.transfers.start(user.ID, cancel, time.Now())
 	if !ok {
 		cancel()
-		writeJSON(w, http.StatusTooManyRequests, errorEnvelope{Error: fmt.Sprintf("you already have %d transfers running; wait for one to finish or cancel it", maxTransfersPerUser)})
+		slot.release()
+		s.writeTransferStartError(w, errTooManyTransfers)
 		return
 	}
 	run.id = id
+	slot.track(ctx, id)
 	go func() {
 		defer cancel()
+		stop := slot.keep(jobCtx)
 		err := run.run(jobCtx)
+		stop()
 		outcome, msg := transferComplete, ""
 		switch {
 		case errors.Is(err, context.Canceled):
 			outcome = transferCancelled
 		case err != nil:
 			outcome = transferFailed
-			msg, _ = clientError(err)
+			msg = plainMessage(err)
 		}
 		s.transfers.finish(id, outcome, msg, time.Now())
+		slot.release()
 		st, _ := s.transfers.status(id, user.ID)
 		run.audit(context.WithoutCancel(jobCtx), st, err)
 	}()
 	writeJSON(w, http.StatusAccepted, map[string]string{"id": id})
 }
 
+func (s *Server) writeTransferStartError(w http.ResponseWriter, err error) {
+	if errors.Is(err, errTooManyTransfers) {
+		writeJSON(w, http.StatusTooManyRequests, errorEnvelope{Error: err.Error()})
+		return
+	}
+	writeError(w, s.deps.Logger, err)
+}
+
 func (s *Server) handleTransferStatus(w http.ResponseWriter, r *http.Request) {
 	user, _ := userFrom(r.Context())
-	st, ok := s.transfers.status(chi.URLParam(r, "transferID"), user.ID)
+	id := chi.URLParam(r, "transferID")
+	st, ok := s.transfers.status(id, user.ID)
 	if !ok {
-		writeError(w, s.deps.Logger, plugin.ErrNotFound)
+		if !s.proxyTransferToJob(w, r, id) {
+			writeError(w, s.deps.Logger, plugin.ErrNotFound)
+		}
 		return
 	}
 	writeJSON(w, http.StatusOK, st)
@@ -243,47 +309,14 @@ func (s *Server) handleTransferStatus(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleCancelTransfer(w http.ResponseWriter, r *http.Request) {
 	user, _ := userFrom(r.Context())
-	if !s.transfers.cancel(chi.URLParam(r, "transferID"), user.ID) {
-		writeError(w, s.deps.Logger, plugin.ErrNotFound)
+	id := chi.URLParam(r, "transferID")
+	if !s.transfers.cancel(id, user.ID) {
+		if !s.proxyTransferToJob(w, r, id) {
+			writeError(w, s.deps.Logger, plugin.ErrNotFound)
+		}
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
-}
-
-// invokeOp runs one route on behalf of a transfer through the normal
-// authorization, validation and audit path. The user is read again each time,
-// so a user disabled meanwhile stops the transfer at its next step.
-func (s *Server) invokeOp(ctx context.Context, userID, connID, routeID string, params map[string]string, query map[string][]string, body []byte, files map[string][]plugin.UploadedFile) (any, error) {
-	user, err := s.deps.Store.Users.GetByID(ctx, userID)
-	if err != nil || user.Disabled {
-		return nil, fmt.Errorf("%w: your account can no longer run this transfer", plugin.ErrForbidden)
-	}
-	res, err := s.resolveRoute(ctx, user, connID, routeID, params)
-	if err != nil {
-		if res.route.ID != "" {
-			s.auditEvent(ctx, res, models.AuditDenied, err)
-			s.incAuthzFailure(err)
-		}
-		return nil, err
-	}
-	if res.route.IsStream() {
-		return nil, plugin.ErrNotSupported
-	}
-	rctx, cancel := routeContext(ctx, res.route)
-	defer cancel()
-	handle, err := s.acquireSession(rctx, res)
-	if err != nil {
-		s.auditEvent(rctx, res, models.AuditError, err)
-		return nil, err
-	}
-	var rc *plugin.RequestContext
-	if files != nil {
-		rc = plugin.NewMultipartRequestContext(rctx, toPluginUser(user), handle, res.params, query, nil, files)
-	} else {
-		rc = plugin.NewRequestContext(rctx, toPluginUser(user), handle, res.params, query, body)
-	}
-	rc = rc.WithStorage(s.pluginStorage(res)).WithProxyPrefix(connProxyPrefix(res.conn.ID))
-	return s.invoke(rctx, res, rc)
 }
 
 func (t *transferRun) audit(ctx context.Context, st transferStatus, err error) {
@@ -313,4 +346,22 @@ func clashMessage(taken []string, folder string) string {
 		return fmt.Sprintf("%s already exists in %s", taken[0], folder)
 	}
 	return fmt.Sprintf("%s and %d more already exist in %s", taken[0], len(taken)-1, folder)
+}
+
+// plainMessage is the client's error text without the sentinel's
+// "conflict: "-style prefix, for a status the user reads as a sentence.
+func plainMessage(err error) string {
+	msg, _ := clientError(err)
+	for _, sentinel := range []error{
+		plugin.ErrInvalidInput, plugin.ErrNotFound, plugin.ErrUnauthorized, plugin.ErrForbidden, plugin.ErrConflict,
+		plugin.ErrUnavailable, plugin.ErrNotSupported, plugin.ErrAlreadyExists, plugin.ErrTooLarge,
+	} {
+		for strings.HasPrefix(msg, sentinel.Error()+": ") {
+			msg = strings.TrimPrefix(msg, sentinel.Error()+": ")
+		}
+	}
+	if msg != "" {
+		msg = strings.ToUpper(msg[:1]) + msg[1:]
+	}
+	return msg
 }
