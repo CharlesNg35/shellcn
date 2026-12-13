@@ -77,4 +77,26 @@ describe("HomeView", () => {
     const wrapper = await mountHome();
     expect(attention(wrapper)).toBe("0");
   });
+
+  it("lists the most recent failures first", async () => {
+    const conns = useConnectionsStore();
+    conns.loaded = true;
+    served = [
+      summary({
+        id: "old",
+        name: "old-db",
+        health: "error",
+        healthAt: "2026-01-01T00:00:00Z",
+      }),
+      summary({
+        id: "new",
+        name: "new-db",
+        health: "error",
+        healthAt: "2026-06-01T00:00:00Z",
+      }),
+    ];
+    const wrapper = await mountHome();
+    const text = wrapper.find('[data-test="home-health"]').text();
+    expect(text.indexOf("new-db")).toBeLessThan(text.indexOf("old-db"));
+  });
 });

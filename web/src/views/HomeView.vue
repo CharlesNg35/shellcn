@@ -45,14 +45,17 @@ const recent = computed(() => pick(recents.ids.value).slice(0, MAX_CARDS));
 const liveSessions = computed(() => pick(ws.connectedOrder));
 // This tab's live state wins; otherwise the server's record of the last
 // session, so the count survives reloads and is the same in every browser.
+// The most recent failures come first.
 const unhealthy = computed(() =>
-  conns.connections.filter((c) => {
-    if (c.status === ConnectionStatus.Offline) return true;
-    const state = live.get(c.id)?.state;
-    if (state === ConnLiveState.Error) return true;
-    if (state === ConnLiveState.Connected) return false;
-    return c.health === "error";
-  }),
+  conns.connections
+    .filter((c) => {
+      if (c.status === ConnectionStatus.Offline) return true;
+      const state = live.get(c.id)?.state;
+      if (state === ConnLiveState.Error) return true;
+      if (state === ConnLiveState.Connected) return false;
+      return c.health === "error";
+    })
+    .sort((a, b) => (b.healthAt ?? "").localeCompare(a.healthAt ?? "")),
 );
 
 // Health recorded by other tabs and browsers since the list was loaded.
