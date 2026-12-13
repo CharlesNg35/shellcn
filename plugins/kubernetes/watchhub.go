@@ -5,6 +5,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/charlesng35/shellcn/sdk/plugin"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -87,7 +88,7 @@ func (h *watchHub) Subscribe(key feedKey) (<-chan watch.Event, func()) {
 	if f == nil {
 		f = newFeed(h, key)
 		h.feeds[key] = f
-		go f.run()
+		plugin.Go("kubernetes watch feed", func() { f.run() })
 	}
 	ch, id := f.add()
 	h.mu.Unlock()

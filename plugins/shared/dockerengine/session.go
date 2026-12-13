@@ -217,7 +217,8 @@ func (c *execChannel) Resize(cols, rows int) error {
 func (c *execChannel) Close() error {
 	c.once.Do(func() {
 		c.resp.Close()
-		go reapExec(c.cli, c.containerID, c.execID, c.marker)
+		cli, containerID, execID, marker := c.cli, c.containerID, c.execID, c.marker
+		plugin.Go("docker exec reap", func() { reapExec(cli, containerID, execID, marker) })
 	})
 	return nil
 }

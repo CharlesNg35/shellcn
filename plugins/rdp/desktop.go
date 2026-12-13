@@ -9,6 +9,7 @@ import (
 	"github.com/x90skysn3k/grdp/protocol/pdu"
 
 	"github.com/charlesng35/shellcn/plugins/shared/rfb"
+	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
 // resizeSettle is how long the panel size must stay put before the desktop is
@@ -302,7 +303,7 @@ func (d *desktop) applyResize() {
 	if !switched {
 		d.fb.Resize(w, h, true)
 	}
-	go d.relock(c, gen, pictured)
+	plugin.Go("rdp lock-key restore", func() { d.relock(c, gen, pictured) })
 }
 
 // relock gives the new logon the lock keys the user had on once it shows its

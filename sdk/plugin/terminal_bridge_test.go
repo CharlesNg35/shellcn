@@ -399,3 +399,22 @@ func TestTerminalBridgeLetsAPasteThroughWhileOutputIsPaused(t *testing.T) {
 		t.Fatalf("upstream received %d bytes, want %d", got, pasteSize)
 	}
 }
+
+type panickingChannel struct{ recordingChannel }
+
+func (*panickingChannel) Read([]byte) (int, error) { panic("upstream reader broke") }
+
+func TestServeTerminalEndsWithAnErrorWhenTheUpstreamPanics(t *testing.T) {
+	client := newPipeClient()
+	defer client.cancel()
+	done := make(chan error, 1)
+	go func() { done <- plugin.ServeTerminal(client, &panickingChannel{}) }()
+	select {
+	case err := <-done:
+		if !errors.Is(err, plugin.ErrPanicked) {
+			t.Fatalf("ServeTerminal after an upstream panic = %v, want ErrPanicked", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("ServeTerminal did not end after its upstream panicked")
+	}
+}

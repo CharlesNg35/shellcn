@@ -349,7 +349,7 @@ func (r *Registry) RegisterTunnel(ctx context.Context, connectionID string, dial
 		}
 		renewCtx, cancel := context.WithCancel(ctx)
 		stop = cancel
-		go renewLease(renewCtx, r.renewInterval, lease)
+		plugin.Go("tunnel lease renewal", func() { renewLease(renewCtx, r.renewInterval, lease) })
 	}
 	r.mu.Lock()
 	r.seq++

@@ -87,7 +87,7 @@ func (s *Session) openTerminal(ctx context.Context, params map[string]string) (p
 		_ = tc.Close()
 		return nil, fmt.Errorf("%w: termproxy auth: %w", plugin.ErrUnavailable, err)
 	}
-	go tc.keepAlive()
+	plugin.Go("proxmox terminal keepalive", func() { tc.keepAlive() })
 	return tc, nil
 }
 

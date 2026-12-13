@@ -367,8 +367,9 @@ func (s *Session) execStream(ctx context.Context, ns, pod, container string, com
 		return nil, err
 	}
 	pr, pw := io.Pipe()
-	go func() {
+	plugin.Go("kubernetes exec stream", func() {
+		defer func() { _ = pw.CloseWithError(plugin.ErrPanicked) }()
 		_ = pw.CloseWithError(executor.StreamWithContext(ctx, remotecommand.StreamOptions{Stdout: pw}))
-	}()
+	})
 	return pr, nil
 }

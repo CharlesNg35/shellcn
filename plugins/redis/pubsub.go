@@ -110,11 +110,11 @@ func subscribeStream(rc *plugin.RequestContext, client plugin.ClientStream) erro
 	}
 	queue := newMonitorQueue(pubsubQueueLimit)
 	messages := ps.Channel(redisclient.WithChannelSize(256))
-	go func() {
+	plugin.Go("redis pubsub feed", func() {
 		for msg := range messages {
 			queue.push(monitorLine(time.Now(), pubsubLine(msg)))
 		}
-	}()
+	})
 	if err := writeMonitorLines(client, []string{monitorLine(time.Now(), "Subscribed to "+subscriptionLabel(channel)+". Messages published from now on appear here.")}, 0); err != nil {
 		return err
 	}
