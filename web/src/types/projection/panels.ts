@@ -103,6 +103,7 @@ export interface Column {
   maxWidth?: string;
   priority?: ColumnPriority;
   truncate?: TruncateMode;
+  textKey?: string;
 }
 
 export const ColumnPriority = { High: "high", Low: "low" } as const;

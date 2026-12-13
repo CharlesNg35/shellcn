@@ -166,6 +166,9 @@ type Column struct {
 	// Truncate picks where a value too long for its cell is cut; the full
 	// value is always offered on hover.
 	Truncate TruncateMode `json:"truncate,omitempty"`
+	// TextKey shows another row field as a badge's text while Key still picks
+	// its colour, e.g. a state-coloured badge reading "Up 2 minutes".
+	TextKey string `json:"textKey,omitempty"`
 }
 
 // ColumnPriority orders which columns give up width: low ones shrink first,
