@@ -48,7 +48,7 @@ func (c *liveConsole) answerDialog(id string, ok bool, phrase string) {
 func TestConsoleAsksThroughTheDialogWhenThePanelHasOne(t *testing.T) {
 	c := startConsoleWith(t, true)
 	c.send("SET k v\r")
-	c.waitFor("Waiting for your answer in the dialog.", 1)
+	c.waitFor("Waiting for your answer in the dialog; Ctrl+C cancels.", 1)
 	prompts := c.prompts()
 	if len(prompts) != 1 || prompts[0].Title != "Run SET?" || prompts[0].Command != "SET k v" || prompts[0].Danger {
 		t.Fatalf("prompt = %+v", prompts)
@@ -57,7 +57,7 @@ func TestConsoleAsksThroughTheDialogWhenThePanelHasOne(t *testing.T) {
 	c.waitFor("OK", 1)
 
 	c.send("FLUSHDB\r")
-	c.waitFor("Waiting for your answer in the dialog.", 2)
+	c.waitFor("Waiting for your answer in the dialog; Ctrl+C cancels.", 2)
 	prompts = c.prompts()
 	flush := prompts[len(prompts)-1]
 	if flush.Phrase != "FLUSHDB" || !flush.Danger || flush.Settled {
@@ -65,6 +65,12 @@ func TestConsoleAsksThroughTheDialogWhenThePanelHasOne(t *testing.T) {
 	}
 	c.answerDialog(flush.ID, false, "")
 	c.waitFor("Cancelled.", 1)
+
+	// A prompt the panel never shows must not wedge the console.
+	c.send("DEL k\r")
+	c.waitFor("Waiting for your answer in the dialog; Ctrl+C cancels.", 3)
+	c.send("\x03")
+	c.waitFor("Cancelled.", 2)
 
 	ran, out := c.finish()
 	if !slices.Equal(ran, []string{"SET k v"}) {
@@ -76,7 +82,7 @@ func TestConsoleAsksThroughTheDialogWhenThePanelHasOne(t *testing.T) {
 			settled++
 		}
 	}
-	if settled != 2 {
+	if settled != 3 {
 		t.Fatalf("each prompt should be settled once, got %d", settled)
 	}
 }

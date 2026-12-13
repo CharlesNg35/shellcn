@@ -186,3 +186,30 @@ func TestConfirmFramesStaySmall(t *testing.T) {
 		t.Fatal("an oversized phrase should be refused")
 	}
 }
+
+func TestConfirmShrinksAFrameThatEscapingWouldGrowPastTheCap(t *testing.T) {
+	hostile := strings.Repeat("\x01<", 3000)
+	client, _, result := startConfirm(t, plugin.TerminalConfirm{Title: "Run SET?", Message: hostile, Command: hostile})
+	client.mu.Lock()
+	m := confirmOSC.FindSubmatch(client.out)
+	client.mu.Unlock()
+	if m == nil || len(m[1]) > plugin.TerminalConfirmMaxFrame {
+		t.Fatalf("the prompt must be sent within %d bytes", plugin.TerminalConfirmMaxFrame)
+	}
+	raw, _ := base64.StdEncoding.DecodeString(string(m[1]))
+	if strings.Contains(string(raw), `\u003c`) || !strings.Contains(string(raw), "<") {
+		t.Fatal("< must reach the panel unescaped")
+	}
+	client.answer(map[string]any{"type": "confirm", "id": client.frames(t)[0].ID, "ok": false})
+	waitResult(t, result)
+}
+
+func TestCtrlCOrCtrlDCancelsAPendingPrompt(t *testing.T) {
+	for _, key := range []string{"\x03", "\x04"} {
+		client, _, result := startConfirm(t, plugin.TerminalConfirm{Title: "DEL k"})
+		client.in <- []byte(key)
+		if waitResult(t, result) {
+			t.Fatalf("%q must cancel, never confirm", key)
+		}
+	}
+}

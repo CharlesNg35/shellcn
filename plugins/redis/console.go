@@ -82,7 +82,7 @@ func runConsole(client plugin.ClientStream, banner, prompt string, h consoleHand
 		tabs.onTab = func() { line.AutoCompleteCallback = complete }
 	}
 	askInDialog := func(held confirmationError) bool {
-		if err := writeConsole(out, ansiYellow+held.message+ansiReset+"\n"+dim("Waiting for your answer in the dialog.")+"\n"); err != nil {
+		if err := writeConsole(out, ansiYellow+held.message+ansiReset+"\n"+dim("Waiting for your answer in the dialog; Ctrl+C cancels.")+"\n"); err != nil {
 			return false
 		}
 		ok, err := bridge.Confirm(client.Context(), plugin.TerminalConfirm{

@@ -166,7 +166,7 @@ func (b *TerminalBridge) readFrames(queue *inputQueue, sizes *latestSize) error 
 			frame := buf[:n]
 			if len(frame) > 1 && frame[0] == 0 {
 				b.control(frame[1:], sizes)
-			} else {
+			} else if frame = b.confirms.interrupt(frame); len(frame) > 0 {
 				b.received.Add(int64(len(frame)))
 				if qerr := queue.push(frame); qerr != nil {
 					return qerr

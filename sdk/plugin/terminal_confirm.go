@@ -1,6 +1,7 @@
 package plugin
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
@@ -65,11 +66,14 @@ type terminalConfirmFrame struct {
 }
 
 // Confirm asks the user through a dialog in the terminal panel and reports
-// whether they confirmed. Keystrokes cannot answer it: the answer is a control
+// whether they confirmed. Keystrokes cannot confirm it: a confirm is a control
 // frame carrying the prompt's random id, which only the panel sees, so a pasted
-// script or keys typed ahead never confirm a command. With a Phrase, the typed
-// phrase is checked here too. It returns false with the context's error when
-// ctx or the client ends first.
+// script or keys typed ahead never confirm a command. Ctrl+C or Ctrl+D cancels
+// it, since a cancel is always safe. With a Phrase, the panel keeps the confirm
+// button off until the phrase is typed; the answer must echo the prompt's
+// phrase. A dialog too large for one frame is never sent and counts as a
+// cancel. It returns false with the context's error when ctx or the client
+// ends first.
 //
 // Use it only on a stream whose terminal panel declares TerminalConfig.Confirm;
 // any other panel ignores the request and Confirm waits until ctx ends.
@@ -85,10 +89,14 @@ func (b *TerminalBridge) Confirm(ctx context.Context, req TerminalConfirm) (bool
 	if err != nil {
 		return false, err
 	}
+	payload, ok := fitConfirmFrame(terminalConfirmFrame{ID: id, TerminalConfirm: &req})
+	if !ok {
+		return false, nil
+	}
 	answers := b.confirms.add(id)
 	defer b.confirms.remove(id)
 	out := b.Output()
-	if err := writeConfirmFrame(out, terminalConfirmFrame{ID: id, TerminalConfirm: &req}); err != nil {
+	if err := writeOSC(out, payload); err != nil {
 		return false, err
 	}
 	// The settle frame closes the dialog however the wait ends, and keeps a
@@ -108,12 +116,55 @@ func (b *TerminalBridge) Confirm(ctx context.Context, req TerminalConfirm) (bool
 }
 
 func writeConfirmFrame(w io.Writer, frame terminalConfirmFrame) error {
-	payload, err := json.Marshal(frame)
+	payload, err := encodeConfirmFrame(frame)
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(w, "\x1b]%d;%s\x07", TerminalConfirmOSC, base64.StdEncoding.EncodeToString(payload))
+	return writeOSC(w, payload)
+}
+
+func writeOSC(w io.Writer, payload string) error {
+	_, err := fmt.Fprintf(w, "\x1b]%d;%s\x07", TerminalConfirmOSC, payload)
 	return err
+}
+
+// encodeConfirmFrame is the base64 JSON the panel decodes. HTML escaping is
+// off: it would grow each <, > and & sixfold for no reason in a terminal.
+func encodeConfirmFrame(frame terminalConfirmFrame) (string, error) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(frame); err != nil {
+		return "", err
+	}
+	return base64.StdEncoding.EncodeToString(bytes.TrimRight(buf.Bytes(), "\n")), nil
+}
+
+// fitConfirmFrame encodes the frame, halving the command and then the message
+// until it fits under TerminalConfirmMaxFrame; false means it never did.
+func fitConfirmFrame(frame terminalConfirmFrame) (string, bool) {
+	req := *frame.TerminalConfirm
+	frame.TerminalConfirm = &req
+	for _, field := range []*string{&req.Command, &req.Message} {
+		for {
+			payload, err := encodeConfirmFrame(frame)
+			if err != nil {
+				return "", false
+			}
+			if len(payload) <= TerminalConfirmMaxFrame {
+				return payload, true
+			}
+			if *field == "" {
+				break
+			}
+			if len(*field) <= 2*len("…") {
+				*field = ""
+			} else {
+				*field = clip(*field, len(*field)/2)
+			}
+		}
+	}
+	return "", false
 }
 
 func confirmID() (string, error) {
@@ -152,6 +203,32 @@ func (w *confirmWaiters) remove(id string) {
 	w.mu.Lock()
 	delete(w.pending, id)
 	w.mu.Unlock()
+}
+
+// interrupt cancels every pending prompt when the frame holds Ctrl+C or
+// Ctrl+D, and returns the frame without those keys so they don't also reach
+// the program once it resumes. With no prompt pending the frame is unchanged.
+func (w *confirmWaiters) interrupt(frame []byte) []byte {
+	if !bytes.ContainsAny(frame, "\x03\x04") {
+		return frame
+	}
+	w.mu.Lock()
+	pending := w.pending
+	w.pending = nil
+	w.mu.Unlock()
+	if len(pending) == 0 {
+		return frame
+	}
+	for _, ch := range pending {
+		ch <- TerminalControl{Type: TerminalControlConfirm}
+	}
+	kept := make([]byte, 0, len(frame))
+	for _, c := range frame {
+		if c != 0x03 && c != 0x04 {
+			kept = append(kept, c)
+		}
+	}
+	return kept
 }
 
 func (w *confirmWaiters) answer(msg TerminalControl) {
