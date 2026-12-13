@@ -20,7 +20,7 @@ jobs:
           version: 12.29.0
       - uses: actions/setup-node@v5
         with:
-          node-version: "24"
+          node-version: "26"
           cache: pnpm
           cache-dependency-path: web/pnpm-lock.yaml
       - uses: actions/setup-go@v6
@@ -38,7 +38,7 @@ jobs:
         run: go test -race ./...
       - name: Install govulncheck
         env:
-          GOVULNCHECK_VERSION: v1.11.0
+          GOVULNCHECK_VERSION: v1.9.0
         run: |
           GOBIN="$RUNNER_TEMP/go/bin" go install "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}"
           echo "$RUNNER_TEMP/go/bin" >> "$GITHUB_PATH"
@@ -66,7 +66,7 @@ jobs:
           version: 12.29.0
       - uses: actions/setup-node@v5
         with:
-          node-version: "24"
+          node-version: "26"
           cache: pnpm
           cache-dependency-path: web/pnpm-lock.yaml
       - run: pnpm -C web install --frozen-lockfile
