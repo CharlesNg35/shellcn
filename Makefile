@@ -88,7 +88,7 @@ lint-go:
 
 lint-web:
 	@echo "Linting frontend..."
-	@cd $(WEB_DIR) && pnpm lint
+	@cd $(WEB_DIR) && pnpm lint && pnpm lint:dup
 
 fmt: fmt-web fmt-go
 
