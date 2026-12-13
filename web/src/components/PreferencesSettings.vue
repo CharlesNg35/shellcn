@@ -246,17 +246,18 @@ const groupTitleClass =
         </div>
         <div :class="rowClass">
           <label for="pref-terminal-size" :class="labelClass">Font size</label>
-          <InputNumber
-            v-model="prefs.terminalFontSize"
-            input-id="pref-terminal-size"
-            :min="MIN_FONT_SIZE"
-            :max="MAX_FONT_SIZE"
-            :allow-empty="false"
-            suffix=" px"
-            show-buttons
-            :pt="{ pcInputText: { root: 'w-24' } }"
-            data-test="pref-terminal-size"
-          />
+          <div class="w-36">
+            <InputNumber
+              v-model="prefs.terminalFontSize"
+              input-id="pref-terminal-size"
+              :min="MIN_FONT_SIZE"
+              :max="MAX_FONT_SIZE"
+              :allow-empty="false"
+              suffix=" px"
+              show-buttons
+              data-test="pref-terminal-size"
+            />
+          </div>
         </div>
       </div>
 
