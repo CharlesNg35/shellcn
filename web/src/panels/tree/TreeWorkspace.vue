@@ -460,10 +460,28 @@ function onListActionDone(): void {
   refreshTree();
 }
 
+// A resource with a watch hears about its own change; any other one has its
+// row refetched, so the detail header shows the state the action left.
+async function refetchActiveDetailRow(): Promise<void> {
+  const v = activeView.value;
+  const resource = activeDetailResource.value;
+  if (v?.kind !== "detail" || !v.ref || !resource || resource.watch) return;
+  const row = await refetchDetailRow(
+    props.connectionId,
+    resource,
+    v.ref,
+    v.listParams,
+  );
+  if (row) mergeLiveDetailRow(row);
+}
+
 function onDetailActionDone(action: Action): void {
   // A changing action already invalidated the workspace, which refreshes the tree.
   if (!invalidatesWorkspace(action)) refreshTree();
-  if (action.onSuccess?.navigate !== "list") return;
+  if (action.onSuccess?.navigate !== "list") {
+    void refetchActiveDetailRow();
+    return;
+  }
   const v = activeView.value;
   if (v?.kind !== "detail" || !v.ref) return;
   const kind = v.ref.kind;
