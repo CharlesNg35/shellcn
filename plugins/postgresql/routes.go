@@ -85,7 +85,6 @@ func pgSession(rc *plugin.RequestContext) (*Session, error) {
 	return unwrap(rc.Session)
 }
 
-
 // dbPool resolves the session plus the pool for the request's target database
 // (the "database" param; empty means the connection's configured database).
 func dbPool(rc *plugin.RequestContext) (*Session, *pgxpool.Pool, error) {

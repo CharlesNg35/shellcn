@@ -101,7 +101,6 @@ func ldapSession(rc *plugin.RequestContext) (*Session, error) {
 	return s, nil
 }
 
-
 func dnParam(rc *plugin.RequestContext) (string, error) {
 	dn := strings.TrimSpace(rc.ParamOrQuery("dn"))
 	if dn == "" {
