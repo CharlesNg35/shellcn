@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
+	"runtime/debug"
 	"sync"
 
 	"golang.org/x/crypto/ssh"
@@ -325,15 +327,19 @@ func (s *Session) replacePrimary(ctx context.Context, dead *pooledClient) error 
 func (s *Session) dialPrimary(d *dialCall, dead *pooledClient) {
 	var client *ssh.Client
 	var err error
+	panicked := false
 	defer func() {
 		// The dial runs on a goroutine the session owns, where no request
 		// handler can recover: a panic becomes every waiter's error instead.
 		if r := recover(); r != nil {
-			client, err = nil, fmt.Errorf("%w: reconnect to the server failed unexpectedly: %v", plugin.ErrUnavailable, r)
+			slog.Error("ssh: redial panicked", "panic", r, "stack", string(debug.Stack()))
+			client, panicked = nil, true
 		}
 		s.poolMu.Lock()
 		s.primaryDial = nil
 		switch {
+		case panicked:
+			d.err = errRedialPanicked
 		case s.closing():
 			if client != nil {
 				_ = client.Close()
@@ -357,6 +363,9 @@ type dialCall struct {
 	done chan struct{}
 	err  error
 }
+
+// errRedialPanicked keeps the panic's value and stack in the log only.
+var errRedialPanicked = fmt.Errorf("%w: reconnecting to the server failed unexpectedly; try again", plugin.ErrUnavailable)
 
 var errConnectionLost = fmt.Errorf("%w: the connection to the server was lost", plugin.ErrUnavailable)
 
@@ -411,10 +420,21 @@ func (s *Session) unreserveLocked(pc *pooledClient) {
 	_ = pc.client.Close()
 }
 
-func (s *Session) primaryClient() *ssh.Client {
+// liveConnections lists the primary and the extra connections still up,
+// primary first, with the primary itself so a dead one can be redialed.
+func (s *Session) liveConnections() (*pooledClient, []*pooledClient) {
 	s.poolMu.Lock()
 	defer s.poolMu.Unlock()
-	return s.primary.client
+	var live []*pooledClient
+	if s.primary.alive() {
+		live = append(live, s.primary)
+	}
+	for _, extra := range s.overflow {
+		if extra.alive() {
+			live = append(live, extra)
+		}
+	}
+	return s.primary, live
 }
 
 func (s *Session) closePool() error {

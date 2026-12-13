@@ -1,9 +1,12 @@
 package sshsftp
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -22,7 +25,28 @@ func connectWith(t *testing.T, srv *sshTestServer, dialer plugin.NetTransport) *
 	return sess.(*Session)
 }
 
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
 func TestRedialPanicFailsEveryWaiterInsteadOfCrashing(t *testing.T) {
+	logs := &syncBuffer{}
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
 	srv := newSSHServer(t)
 	defer srv.Close()
 	s := connectWith(t, srv, pluginNet{})
@@ -48,9 +72,16 @@ func TestRedialPanicFailsEveryWaiterInsteadOfCrashing(t *testing.T) {
 	close(release)
 	for range 3 {
 		err := <-errs
-		if !errors.Is(err, plugin.ErrUnavailable) || !strings.Contains(err.Error(), "dialer bug") {
-			t.Fatalf("open after a panicking redial = %v, want an unavailable error naming the panic", err)
+		if !errors.Is(err, errRedialPanicked) {
+			t.Fatalf("open after a panicking redial = %v, want the fixed unexpected-failure error", err)
 		}
+		if msg := plugin.UserMessage(err); msg != "reconnecting to the server failed unexpectedly; try again" {
+			t.Fatalf("user message = %q", msg)
+		}
+	}
+	logged := logs.String()
+	if !strings.Contains(logged, "ssh: redial panicked") || !strings.Contains(logged, "dialer bug") || !strings.Contains(logged, "dialPrimary") {
+		t.Fatalf("the panic was not logged with its value and stack:\n%s", logged)
 	}
 	s.poolMu.Lock()
 	defer s.poolMu.Unlock()
@@ -133,5 +164,52 @@ func TestSpareExtraServesWhileThePrimaryIsDead(t *testing.T) {
 	case <-g.entered:
 		t.Fatal("dialed although an extra connection had room")
 	default:
+	}
+}
+
+func TestHealthCheckPassesOnExtrasAndRedialsADeadPrimary(t *testing.T) {
+	srv := newSSHServer(t)
+	srv.maxSessions = 2
+	defer srv.Close()
+	s := connectWith(t, srv, pluginNet{})
+	terminals := openTerminals(t, s, 3)
+	s.poolMu.Lock()
+	dead := s.primary
+	s.poolMu.Unlock()
+	_ = dead.client.Close()
+	waitDead(t, s)
+
+	if err := s.HealthCheck(context.Background()); err != nil {
+		t.Fatalf("health check with a live extra connection = %v, want healthy", err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		s.poolMu.Lock()
+		replaced := s.primary != dead && s.primary.alive()
+		s.poolMu.Unlock()
+		if replaced {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the dead primary was not redialed in the background")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if _, err := terminals[2].Write([]byte("x")); err != nil {
+		t.Fatalf("terminal on the extra connection after the health check: %v", err)
+	}
+	if err := s.HealthCheck(context.Background()); err != nil {
+		t.Fatalf("health check after the redial = %v", err)
+	}
+}
+
+func TestHealthCheckFailsWhenNothingAnswers(t *testing.T) {
+	srv := newSSHServer(t)
+	defer srv.Close()
+	s := connectWith(t, srv, pluginNet{})
+	srv.dropConnections()
+	waitDead(t, s)
+	if err := s.HealthCheck(context.Background()); err == nil {
+		t.Fatal("health check with every connection down passed")
 	}
 }
