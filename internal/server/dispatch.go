@@ -822,11 +822,15 @@ func (s *Server) serveStream(w http.ResponseWriter, r *http.Request, res resolve
 			cancel()
 		}()
 	})()
+	terminal := s.streamKind(res) == plugin.StreamTerminal
 	wire := streamWire(c.Subprotocol(), func(typ websocket.MessageType) net.Conn {
 		nc := websocket.NetConn(streamCtx, c, typ)
 		// NetConn lifts the read limit; without one a single frame can be as
 		// large as the client likes and reach a plugin's recursive parser.
 		c.SetReadLimit(s.streamMessageLimit())
+		if terminal && typ == websocket.MessageText {
+			return newCreditConn(streamCtx, nc, terminalCreditWindow)
+		}
 		return nc
 	})
 	conn := newActiveConn(wire)
