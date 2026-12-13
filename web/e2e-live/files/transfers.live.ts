@@ -256,7 +256,7 @@ test("files: hidden files, sortable columns and a typed path", async ({
     "Select file10.txt",
     "Select .secret",
   ]);
-  await expect(main(page).getByText("1000").first()).toBeVisible();
+  await expect(main(page).getByText("tester").first()).toBeVisible();
   await expect(main(page).getByText(/^-rw/).first()).toBeVisible();
   await snap(page, "columns and hidden");
 
