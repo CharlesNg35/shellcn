@@ -6,7 +6,7 @@ import InputNumber from "primevue/inputnumber";
 import RadioButton from "primevue/radiobutton";
 import Select from "primevue/select";
 import { dialogRoot } from "@/primevue/preset";
-import { formatTTL } from "./ttl";
+import { formatDurationSeconds } from "@/lib/format";
 
 const props = defineProps<{
   keyName: string;
@@ -66,7 +66,11 @@ function submit(): void {
     <form class="flex flex-col gap-4" @submit.prevent="submit">
       <p class="truncate text-xs text-surface-500 dark:text-surface-400">
         <span class="font-mono">{{ keyName }}</span> ·
-        {{ ttl && ttl > 0 ? `expires in ${formatTTL(ttl)}` : "never expires" }}
+        {{
+          ttl && ttl > 0
+            ? `expires in ${formatDurationSeconds(ttl)}`
+            : "never expires"
+        }}
       </p>
       <fieldset class="flex flex-col gap-3">
         <legend class="sr-only">Expiry</legend>

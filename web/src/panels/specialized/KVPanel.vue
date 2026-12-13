@@ -38,7 +38,7 @@ import KVConflictDialog from "./kv/KVConflictDialog.vue";
 import KVKeyNameDialog from "./kv/KVKeyNameDialog.vue";
 import KVTtlDialog from "./kv/KVTtlDialog.vue";
 import { naturalCompare } from "@/lib/naturalCompare";
-import { formatTTL } from "./kv/ttl";
+import { formatDurationSeconds } from "@/lib/format";
 import { useKVKeyOps } from "./kv/useKVKeyOps";
 
 interface RowSelectEvent {
@@ -439,7 +439,9 @@ async function applyExpiry(seconds: number): Promise<void> {
     toast.add({
       severity: "success",
       summary:
-        seconds > 0 ? `Expires in ${formatTTL(seconds)}` : "Expiry removed",
+        seconds > 0
+          ? `Expires in ${formatDurationSeconds(seconds)}`
+          : "Expiry removed",
       life: 2200,
     });
     await reloadDetailKeepingEdits(entry);
@@ -734,7 +736,7 @@ onUnmounted(() => {
           <p v-if="selected && detail" class="text-xs text-surface-400">
             {{ detail.type || "string" }}
             <span v-if="detail.ttl != null && detail.ttl > 0">
-              · expires in {{ formatTTL(detail.ttl) }}</span
+              · expires in {{ formatDurationSeconds(detail.ttl) }}</span
             >
             <span v-else-if="config?.expireRouteId || detail.ttl != null">
               · no expiry</span
