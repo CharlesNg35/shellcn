@@ -126,7 +126,7 @@ export interface CodeMirrorDiffOptions {
   collapseUnchanged?: boolean;
 }
 
-interface HighlightPalette {
+export interface HighlightPalette {
   keyword: string; // keywords, modifiers
   func: string; // function names, labels
   property: string; // YAML keys, object props, tags, attribute names
@@ -221,31 +221,36 @@ function buildHighlight(c: HighlightPalette): Extension {
   );
 }
 
-const lightHighlight = buildHighlight({
-  keyword: "#a626a4",
-  func: "#4078f2",
-  property: "#e45649",
-  string: "#50a14f",
-  number: "#986801",
-  type: "#c18401",
-  operator: "#0184bc",
-  comment: "#a0a1a7",
+// Token colours keep 4.5:1 on every layer the editor paints under text
+// (active line, selection, bracket and search matches); codemirror.test.ts
+// checks each combination.
+export const lightTokens: HighlightPalette = {
+  keyword: "#93218f",
+  func: "#2153be",
+  property: "#a02c26",
+  string: "#2b632c",
+  number: "#7a5200",
+  type: "#6b4800",
+  operator: "#005d78",
+  comment: "#565a62",
   variable: "#383a42",
-  invalid: "#e45649",
-});
+  invalid: "#a02c26",
+};
+const lightHighlight = buildHighlight(lightTokens);
 
-const darkHighlight = buildHighlight({
-  keyword: "#c678dd",
-  func: "#61afef",
-  property: "#e06c75",
-  string: "#98c379",
-  number: "#d19a66",
+export const darkTokens: HighlightPalette = {
+  keyword: "#dcabea",
+  func: "#8cc6f5",
+  property: "#f0a5ab",
+  string: "#a6cf8a",
+  number: "#e5bb98",
   type: "#e5c07b",
-  operator: "#56b6c2",
-  comment: "#7d8799",
-  variable: "#abb2bf",
-  invalid: "#e06c75",
-});
+  operator: "#84cfd8",
+  comment: "#b2bac6",
+  variable: "#c3c9d3",
+  invalid: "#f0a5ab",
+};
+const darkHighlight = buildHighlight(darkTokens);
 
 const editorSetup: Extension = [
   lineNumbers(),
@@ -321,7 +326,7 @@ const marksTheme = EditorView.baseTheme({
   ".cm-shellcn-executed-line": { backgroundColor: "rgba(59, 130, 246, 0.08)" },
 });
 
-interface EditorPalette {
+export interface EditorPalette {
   background: string;
   foreground: string;
   caret: string;
@@ -343,6 +348,8 @@ interface EditorPalette {
   completionSelectedForeground: string;
   completionDetail: string;
   completionMatched: string;
+  searchMatch: string;
+  searchMatchSelected: string;
 }
 
 const monoFont = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
@@ -538,12 +545,12 @@ function editorTheme(c: EditorPalette, dark: boolean): Extension {
         cursor: "pointer",
       },
       ".cm-searchMatch": {
-        backgroundColor: "rgba(250, 204, 21, 0.3)",
+        backgroundColor: c.searchMatch,
         outline: "1px solid rgba(234, 179, 8, 0.6)",
         borderRadius: "2px",
       },
       ".cm-searchMatch.cm-searchMatch-selected": {
-        backgroundColor: "rgba(249, 115, 22, 0.45)",
+        backgroundColor: c.searchMatchSelected,
       },
       ".cm-selectionMatch": { backgroundColor: c.matchingBracket },
     },
@@ -551,18 +558,18 @@ function editorTheme(c: EditorPalette, dark: boolean): Extension {
   );
 }
 
-const lightPalette: EditorPalette = {
+export const lightPalette: EditorPalette = {
   background: "#ffffff",
   foreground: "#0f172a",
   caret: "#2563eb",
-  selection: "rgba(37, 99, 235, 0.14)",
-  selectionFocused: "rgba(37, 99, 235, 0.24)",
-  gutterForeground: "#94a3b8",
+  selection: "rgba(37, 99, 235, 0.12)",
+  selectionFocused: "rgba(37, 99, 235, 0.18)",
+  gutterForeground: "#64748b",
   gutterBorder: "#e2e8f0",
   activeLine: "rgba(148, 163, 184, 0.1)",
   activeLineGutterForeground: "#1d4ed8",
   activeLineGutterBackground: "#eff6ff",
-  matchingBracket: "rgba(37, 99, 235, 0.16)",
+  matchingBracket: "rgba(37, 99, 235, 0.14)",
   scrollbarThumb: "#cbd5e1",
   scrollbarThumbHover: "#94a3b8",
   tooltipBackground: "#ffffff",
@@ -574,20 +581,22 @@ const lightPalette: EditorPalette = {
   completionSelectedForeground: "#1d4ed8",
   completionDetail: "#64748b",
   completionMatched: "#1d4ed8",
+  searchMatch: "rgba(250, 204, 21, 0.25)",
+  searchMatchSelected: "rgba(249, 115, 22, 0.12)",
 };
 
-const darkPalette: EditorPalette = {
+export const darkPalette: EditorPalette = {
   background: "#020617",
   foreground: "#e2e8f0",
   caret: "#60a5fa",
-  selection: "rgba(59, 130, 246, 0.24)",
-  selectionFocused: "rgba(59, 130, 246, 0.4)",
-  gutterForeground: "#64748b",
+  selection: "rgba(59, 130, 246, 0.2)",
+  selectionFocused: "rgba(59, 130, 246, 0.28)",
+  gutterForeground: "#8391a7",
   gutterBorder: "#1e293b",
   activeLine: "rgba(148, 163, 184, 0.08)",
   activeLineGutterForeground: "#93c5fd",
   activeLineGutterBackground: "rgba(59, 130, 246, 0.15)",
-  matchingBracket: "rgba(96, 165, 250, 0.28)",
+  matchingBracket: "rgba(96, 165, 250, 0.18)",
   scrollbarThumb: "#334155",
   scrollbarThumbHover: "#475569",
   tooltipBackground: "#0f172a",
@@ -599,6 +608,8 @@ const darkPalette: EditorPalette = {
   completionSelectedForeground: "#93c5fd",
   completionDetail: "#94a3b8",
   completionMatched: "#93c5fd",
+  searchMatch: "rgba(250, 204, 21, 0.12)",
+  searchMatchSelected: "rgba(249, 115, 22, 0.14)",
 };
 
 const lightTheme = editorTheme(lightPalette, false);

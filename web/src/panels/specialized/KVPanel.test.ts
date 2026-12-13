@@ -149,6 +149,18 @@ describe("KVPanel", () => {
     w.unmount();
   });
 
+  it("names the list and tree view toggles", async () => {
+    installKV(() => ({ items: [{ key: "user:1" }], nextCursor: "" }));
+    const w = mountPanel({ delimiter: ":" });
+    await flushPromises();
+    const names = w
+      .get('[aria-label="Key view"]')
+      .findAll("button")
+      .map((b) => b.text());
+    expect(names).toEqual(["List view", "Tree view"]);
+    w.unmount();
+  });
+
   it("restarts paging from the first page when the filter changes", async () => {
     vi.useFakeTimers();
     try {

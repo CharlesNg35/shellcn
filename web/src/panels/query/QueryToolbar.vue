@@ -242,7 +242,7 @@ const shownControls = computed(() =>
           />
           {{ executeLabel }}
           <kbd
-            class="ml-1 hidden rounded bg-white/20 px-1 font-sans text-[10px] font-medium sm:inline"
+            class="ml-1 hidden rounded border border-white/50 px-1 font-sans text-[10px] font-medium sm:inline"
             aria-hidden="true"
             >{{ shortcutLabel(buttonKey) }}</kbd
           >

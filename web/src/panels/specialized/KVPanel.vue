@@ -91,8 +91,16 @@ const canDelete = computed(
 const delimiter = computed(() => config.value?.delimiter ?? "");
 const filterActive = computed(() => filterText.value.trim() !== "");
 const viewOptions = [
-  { value: "list", icon: { type: "lucide" as const, value: "list" } },
-  { value: "tree", icon: { type: "lucide" as const, value: "folder-tree" } },
+  {
+    value: "list",
+    label: "List view",
+    icon: { type: "lucide" as const, value: "list" },
+  },
+  {
+    value: "tree",
+    label: "Tree view",
+    icon: { type: "lucide" as const, value: "folder-tree" },
+  },
 ];
 const typeOptions = computed(() =>
   (config.value?.valueTypes ?? []).map((value) => ({ label: value, value })),
@@ -600,13 +608,15 @@ onUnmounted(() => {
           v-if="hasTree"
           v-model="view"
           :options="viewOptions"
+          option-label="label"
           option-value="value"
           :allow-empty="false"
           aria-label="Key view"
           class="shrink-0"
         >
           <template #option="{ option }">
-            <AppIcon :icon="option.icon" :size="14" />
+            <AppIcon :icon="option.icon" :size="14" :title="option.label" />
+            <span class="sr-only">{{ option.label }}</span>
           </template>
         </SelectButton>
         <Button

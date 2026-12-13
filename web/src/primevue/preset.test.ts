@@ -282,6 +282,20 @@ describe("primeVuePassthrough", () => {
     );
   });
 
+  it("keeps the native file input out of the tab order and a11y tree", () => {
+    expect(primeVuePassthrough.fileupload.input).toEqual({
+      class: "sr-only",
+      tabindex: "-1",
+      "aria-hidden": "true",
+    });
+  });
+
+  it("shows a focus ring on the keyboard-focusable table scroller", () => {
+    expect(primeVuePassthrough.datatable.tableContainer).toContain(
+      "focus-visible:ring-2",
+    );
+  });
+
   it("keeps data tables horizontally scrollable without stretching cells", () => {
     expect(primeVuePassthrough.datatable.tableContainer).toContain(
       "overflow-auto",
