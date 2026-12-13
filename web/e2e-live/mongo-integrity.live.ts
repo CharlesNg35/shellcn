@@ -104,7 +104,10 @@ test("read-only mode blocks an aggregate that writes with $out", async ({
     "read-only",
   );
   await runCommand(page, '{"listCollections":1,"filter":{"name":"live_leak"}}');
-  await expect(page.getByRole("main").getByText("No rows.")).toBeVisible();
+  // An empty result set has no columns, so the console shows its summary.
+  await expect(
+    page.getByRole("main").locator('[data-test="query-result-summary"]'),
+  ).toContainText("listCollections 0");
 });
 
 test("read-only mode refuses server-side JavaScript in the Documents filter", async ({
