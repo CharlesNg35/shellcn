@@ -94,7 +94,7 @@ function submit(): void {
     >
       <dl class="grid grid-cols-[7rem_1fr] gap-x-3 gap-y-1.5 text-sm">
         <template v-for="[label, value] in facts" :key="label">
-          <dt class="text-surface-500 dark:text-surface-400">{{ label }}</dt>
+          <dt class="text-muted-color">{{ label }}</dt>
           <dd
             class="min-w-0 break-all text-surface-900 dark:text-surface-50"
             :class="
@@ -110,7 +110,7 @@ function submit(): void {
 
       <fieldset v-if="initialMode" class="space-y-2">
         <legend
-          class="flex w-full items-center justify-between text-xs font-medium text-surface-500 uppercase dark:text-surface-400"
+          class="flex w-full items-center justify-between text-xs font-medium text-muted-color uppercase"
         >
           Permissions
           <span
@@ -122,7 +122,7 @@ function submit(): void {
         </legend>
         <table class="w-full text-sm">
           <thead>
-            <tr class="text-xs text-surface-500 dark:text-surface-400">
+            <tr class="text-xs text-muted-color">
               <th scope="col" class="w-24 text-left font-normal">
                 <span class="sr-only">Who</span>
               </th>
@@ -159,9 +159,7 @@ function submit(): void {
       </fieldset>
 
       <fieldset v-if="entry.owner || canChown" class="grid grid-cols-2 gap-3">
-        <legend
-          class="mb-2 text-xs font-medium text-surface-500 uppercase dark:text-surface-400"
-        >
+        <legend class="mb-2 text-xs font-medium text-muted-color uppercase">
           Ownership
         </legend>
         <label class="space-y-1 text-sm">

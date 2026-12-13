@@ -158,7 +158,7 @@ const tableVirtualScroller = computed(() =>
       />
       <div
         v-if="!keys.entries.value.length"
-        class="min-h-0 flex-1 px-4 py-8 text-center text-sm text-surface-400"
+        class="min-h-0 flex-1 px-4 py-8 text-center text-sm text-muted-color"
       >
         <p>No keys.</p>
         <p v-if="!filterActive" class="mt-1 text-xs">
@@ -195,7 +195,7 @@ const tableVirtualScroller = computed(() =>
 
       <div
         v-if="keys.entries.value.length || keys.hasMore.value"
-        class="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-surface-200 px-3 py-1.5 text-xs text-surface-400 dark:border-surface-800"
+        class="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-surface-200 px-3 py-1.5 text-xs text-muted-color dark:border-surface-800"
       >
         <span class="tabular-nums">{{ keys.countLabel.value }}</span>
         <span

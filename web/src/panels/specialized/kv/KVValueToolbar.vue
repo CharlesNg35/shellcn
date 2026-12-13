@@ -35,7 +35,7 @@ const viewOptions = [
 <template>
   <div class="flex flex-wrap items-end gap-3">
     <div v-if="pickType" class="w-40">
-      <label class="mb-1 block text-xs text-surface-400">Type</label>
+      <label class="mb-1 block text-xs text-muted-color">Type</label>
       <Select
         v-model="type"
         :options="typeOptions"

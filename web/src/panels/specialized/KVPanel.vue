@@ -394,7 +394,7 @@ onUnmounted(() => {
         @expiry="keyOps.ttlOpen.value = true"
       />
 
-      <div v-if="!selected" class="p-6 text-sm text-surface-400">
+      <div v-if="!selected" class="p-6 text-sm text-muted-color">
         Select a key to inspect its value.
       </div>
       <div v-else class="flex min-h-0 flex-1 flex-col gap-3 p-4">

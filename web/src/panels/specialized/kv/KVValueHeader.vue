@@ -70,7 +70,7 @@ const hasKeyMenu = computed(() =>
       <p class="truncate font-medium text-surface-900 dark:text-surface-0">
         {{ selected ? keyLabel(selected) : "No key selected" }}
       </p>
-      <p v-if="selected && detail" class="text-xs text-surface-400">
+      <p v-if="selected && detail" class="text-xs text-muted-color">
         {{ detail.type || "string" }}
         <span v-if="detail.ttl != null && detail.ttl > 0">
           · expires in {{ formatDurationSeconds(detail.ttl) }}</span

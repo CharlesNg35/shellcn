@@ -106,7 +106,7 @@ const emit = defineEmits<{
           :class="
             props.entry.isDir
               ? 'text-amber-500 dark:text-amber-400'
-              : 'text-surface-400 group-hover:text-surface-600 dark:group-hover:text-surface-300'
+              : 'text-muted-color group-hover:text-surface-600 dark:group-hover:text-surface-300'
           "
         />
         <span
@@ -117,7 +117,7 @@ const emit = defineEmits<{
         </span>
         <span
           v-if="props.entry.symlink"
-          class="min-w-0 shrink truncate text-xs text-surface-400"
+          class="min-w-0 shrink truncate text-xs text-muted-color"
         >
           → {{ props.entry.symlink }}
         </span>
@@ -125,7 +125,7 @@ const emit = defineEmits<{
       <div
         v-else
         role="gridcell"
-        class="truncate px-3 text-xs text-surface-500 tabular-nums dark:text-surface-400"
+        class="truncate px-3 text-xs text-muted-color tabular-nums"
         :class="[
           col.align === 'end' ? 'text-right' : '',
           col.key === 'mode' ? 'font-mono' : '',
