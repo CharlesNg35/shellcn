@@ -2,6 +2,7 @@ package plugin_test
 
 import (
 	"context"
+	"errors"
 	"net/url"
 	"strings"
 	"testing"
@@ -169,5 +170,29 @@ func TestParamOrQuery(t *testing.T) {
 		if got := rc.ParamOrQuery(name); got != want {
 			t.Errorf("ParamOrQuery(%s) = %q, want %q", name, got, want)
 		}
+	}
+}
+
+func TestRequireFailsClosedAndWrapsForbidden(t *testing.T) {
+	rc := plugin.NewRequestContext(context.Background(), testUser(), nil, nil, nil, nil)
+	if err := rc.Require("x.delete", plugin.RiskDestructive); !errors.Is(err, plugin.ErrForbidden) {
+		t.Fatalf("no check attached = %v, want forbidden", err)
+	}
+	var asked []string
+	rc.WithPermissionCheck(func(_ context.Context, perm string, risk plugin.RiskLevel) error {
+		asked = append(asked, perm+"/"+string(risk))
+		if perm == "x.delete" {
+			return errors.New("role may not")
+		}
+		return nil
+	})
+	if err := rc.Require("x.write", plugin.RiskWrite); err != nil {
+		t.Fatalf("allowed = %v", err)
+	}
+	if err := rc.Require("x.delete", plugin.RiskDestructive); !errors.Is(err, plugin.ErrForbidden) {
+		t.Fatalf("denied = %v", err)
+	}
+	if strings.Join(asked, ",") != "x.write/write,x.delete/destructive" {
+		t.Fatalf("asked = %v", asked)
 	}
 }

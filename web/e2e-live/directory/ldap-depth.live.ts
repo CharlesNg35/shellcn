@@ -167,3 +167,46 @@ test("ldap depth: the base entry shows the server and its encryption", async ({
   await openTab(page, "LDIF");
   await expect(main(page).getByText(`dn: ${base}`).first()).toBeVisible();
 });
+
+test("ldap depth: an LDIF import stops at the record the server refuses and says what was applied", async ({
+  page,
+  connectLive,
+}) => {
+  const people = `ou=people,${base}`;
+  const ldif = [
+    `dn: uid=user4,${people}`,
+    "changetype: modify",
+    "replace: description",
+    "description: imported-live",
+    "-",
+    "",
+    `dn: cn=nobody,${people}`,
+    "changetype: delete",
+    "",
+    `dn: uid=user5,${people}`,
+    "changetype: modify",
+    "replace: description",
+    "description: never",
+    "-",
+  ].join("\n");
+  await connectLive("ldap");
+  await expandTree(page, ["Directory"]);
+  await openTreeItem(page, "dc=live");
+  await runAction(page, "Import LDIF");
+  await page.getByRole("dialog").getByLabel("Or paste LDIF").fill(ldif);
+  await snapOverlay(page, "ldif-import");
+  await confirmTypedName(page);
+  const toast = page.getByText("Import LDIF: 1 done, 2 skipped").first();
+  await expect(toast).toBeVisible({ timeout: 20_000 });
+  await page.getByRole("button", { name: "View details" }).first().click();
+  const details = page.getByRole("dialog").last();
+  await expect(details).toContainText(`cn=nobody,${people}`);
+  await expect(details).toContainText("not applied: an earlier record failed");
+  await snapOverlay(page, "ldif-import-result");
+  expect(onServer("(uid=user4)", ["description"])).toContain(
+    "description: imported-live",
+  );
+  expect(onServer("(uid=user5)", ["description"])).not.toContain(
+    "description: never",
+  );
+});

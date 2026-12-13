@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/url"
@@ -88,6 +89,34 @@ func TestLDAPDepthIntegration(t *testing.T) {
 			if err := <-errs; err != nil {
 				t.Fatalf("a concurrent paged search failed: %v", err)
 			}
+		}
+	})
+
+	t.Run("a cancelled load gives up its turn and the next one runs", func(t *testing.T) {
+		big := "ou=big," + ou
+		release, err := s.acquirePaged(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		waiting, cancel := context.WithCancel(ctx)
+		done := make(chan error, 1)
+		go func() {
+			_, err := treeChildren(rc(waiting, s, map[string]string{"dn": big}, nil, nil))
+			done <- err
+		}()
+		cancel()
+		select {
+		case err := <-done:
+			if !errors.Is(err, context.Canceled) {
+				t.Fatalf("cancelled load = %v, want context.Canceled", err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("a cancelled load stayed blocked behind the paged search")
+		}
+		release()
+		res, err := treeChildren(rc(ctx, s, map[string]string{"dn": big}, url.Values{"limit": {"200"}}, nil))
+		if err != nil || len(res.(plugin.Page[plugin.TreeNode]).Items) != 200 {
+			t.Fatalf("the next load after a cancelled one = %v", err)
 		}
 	})
 
@@ -178,7 +207,7 @@ func TestLDAPDepthIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if r := out.(importResult); r.Applied != 1 || r.Failed != 0 {
+		if r := out.(importResult); len(r.Done) != 1 || r.Failed != nil || !r.OK {
 			t.Fatalf("import = %+v", r)
 		}
 		entry, err := lookupEntry(s, person)
@@ -200,12 +229,37 @@ func TestLDAPDepthIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		r := out.(importResult)
-		if r.Applied != 1 || r.Failed != 1 || r.Skipped != 1 {
+		if len(r.Done) != 1 || r.Failed == nil || r.Failed.DN != "cn=missing,"+ou || r.NotTried != 1 || r.OK {
 			t.Fatalf("import = %+v", r)
+		}
+		if len(r.Skipped) != 2 || r.Skipped[1].Reason != notTriedReason || r.Skipped[1].ID != person {
+			t.Fatalf("skipped = %+v", r.Skipped)
 		}
 		entry, _ := lookupEntry(s, person)
 		if got := entry.GetAttributeValue("title"); got != "Engineer" {
 			t.Fatalf("title = %q; the record after the failure must not run", got)
+		}
+	})
+
+	t.Run("an import with a record the user may not apply changes nothing", func(t *testing.T) {
+		ldif := "dn: " + person + "\nchangetype: modify\nreplace: title\ntitle: Denied\n-\n\n" +
+			"dn: " + person + "\nchangetype: delete\n"
+		in, _ := json.Marshal(map[string]any{"ldif": ldif})
+		denyDelete := rc(ctx, s, nil, nil, in).WithPermissionCheck(func(_ context.Context, perm string, _ plugin.RiskLevel) error {
+			if perm == permEntriesDelete {
+				return plugin.ErrForbidden
+			}
+			return nil
+		})
+		if _, err := ldifImport(denyDelete); !errors.Is(err, plugin.ErrForbidden) {
+			t.Fatalf("import = %v, want forbidden", err)
+		}
+		entry, err := lookupEntry(s, person)
+		if err != nil {
+			t.Fatalf("the entry must still exist: %v", err)
+		}
+		if got := entry.GetAttributeValue("title"); got == "Denied" {
+			t.Fatal("a record before the refused one was applied")
 		}
 	})
 

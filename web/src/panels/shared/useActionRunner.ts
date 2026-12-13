@@ -32,7 +32,7 @@ import {
 import { withAction } from "@/composables/toastAction";
 import type { ConfirmView } from "./ActionConfirmDialog.vue";
 import { runBulk } from "./runBulk";
-import { previewOutcome } from "./previewOutcome";
+import { isOutcome, previewOutcome } from "./previewOutcome";
 
 export type { ActionTarget };
 
@@ -415,7 +415,7 @@ export function useActionRunner(opts: ActionRunnerOptions) {
       const t = first.value;
       const result = await runOne(action, t, form);
       pending.value = null;
-      if (action.preview) reportPreview(action, result);
+      if (action.preview || isOutcome(result)) reportPreview(action, result);
       else
         toast.add({
           severity: "success",

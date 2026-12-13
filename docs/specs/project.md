@@ -218,6 +218,13 @@ because JSON numbers decode to `float64`. Typed binding, no assertions. The core
 guarantees the concrete `Session` type per protocol, so
 `rc.Session.(*fooSession)` is safe.
 
+A handler that performs several kinds of operation in one request (an LDIF
+import that adds, renames, deletes and sets passwords) checks each extra
+permission with `rc.Require(permission, risk)`. The core attaches the same
+connection policy it applied to the route. Without that policy attached,
+`Require` refuses (it fails closed). Such a handler validates the whole request
+first and changes nothing when any part is invalid or not permitted.
+
 ### 5.5 Actions & Streams — UI affordances over routes
 
 **Types:** `sdk/plugin/ui.go` (`Action`, `ActionSuccess`, `ActionEffect`,

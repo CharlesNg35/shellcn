@@ -1,6 +1,7 @@
 package ldap
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -28,40 +29,40 @@ type attrMutation struct {
 
 func routes() []plugin.Route {
 	return []plugin.Route{
-		{ID: "ldap.tree.root", Method: plugin.MethodGet, Path: "/tree/root", Permission: "ldap.entries.read", Risk: plugin.RiskSafe, AuditEvent: "ldap.tree.root", Handle: treeRoot},
-		{ID: "ldap.tree.children", Method: plugin.MethodGet, Path: "/tree/children", Permission: "ldap.entries.read", Risk: plugin.RiskSafe, AuditEvent: "ldap.tree.children", Handle: treeChildren},
+		{ID: "ldap.tree.root", Method: plugin.MethodGet, Path: "/tree/root", Permission: permEntriesRead, Risk: plugin.RiskSafe, AuditEvent: "ldap.tree.root", Handle: treeRoot},
+		{ID: "ldap.tree.children", Method: plugin.MethodGet, Path: "/tree/children", Permission: permEntriesRead, Risk: plugin.RiskSafe, AuditEvent: "ldap.tree.children", Handle: treeChildren},
 
-		{ID: "ldap.entries.search", Method: plugin.MethodGet, Path: "/entries", Permission: "ldap.entries.read", Risk: plugin.RiskSafe, AuditEvent: "ldap.entries.search", Handle: searchEntries},
-		{ID: "ldap.entry.children", Method: plugin.MethodGet, Path: "/entries/children", Permission: "ldap.entries.read", Risk: plugin.RiskSafe, AuditEvent: "ldap.entry.children", Handle: childEntries},
-		{ID: "ldap.entries.options", Method: plugin.MethodGet, Path: "/entries/options", Permission: "ldap.entries.read", Risk: plugin.RiskSafe, AuditEvent: "ldap.entries.options", Handle: entryOptions},
-		{ID: "ldap.entry.overview", Method: plugin.MethodGet, Path: "/entries/overview", Permission: "ldap.entries.read", Risk: plugin.RiskSafe, AuditEvent: "ldap.entry.overview", Handle: entryOverview},
-		{ID: "ldap.entry.attributes", Method: plugin.MethodGet, Path: "/entries/attributes", Permission: "ldap.entries.read", Risk: plugin.RiskSafe, AuditEvent: "ldap.entry.attributes", Handle: entryAttributes},
-		{ID: "ldap.entry.ldif", Method: plugin.MethodGet, Path: "/entries/ldif", Permission: "ldap.entries.read", Risk: plugin.RiskSafe, AuditEvent: "ldap.entry.ldif", Handle: entryLDIF},
+		{ID: "ldap.entries.search", Method: plugin.MethodGet, Path: "/entries", Permission: permEntriesRead, Risk: plugin.RiskSafe, AuditEvent: "ldap.entries.search", Handle: searchEntries},
+		{ID: "ldap.entry.children", Method: plugin.MethodGet, Path: "/entries/children", Permission: permEntriesRead, Risk: plugin.RiskSafe, AuditEvent: "ldap.entry.children", Handle: childEntries},
+		{ID: "ldap.entries.options", Method: plugin.MethodGet, Path: "/entries/options", Permission: permEntriesRead, Risk: plugin.RiskSafe, AuditEvent: "ldap.entries.options", Handle: entryOptions},
+		{ID: "ldap.entry.overview", Method: plugin.MethodGet, Path: "/entries/overview", Permission: permEntriesRead, Risk: plugin.RiskSafe, AuditEvent: "ldap.entry.overview", Handle: entryOverview},
+		{ID: "ldap.entry.attributes", Method: plugin.MethodGet, Path: "/entries/attributes", Permission: permEntriesRead, Risk: plugin.RiskSafe, AuditEvent: "ldap.entry.attributes", Handle: entryAttributes},
+		{ID: "ldap.entry.ldif", Method: plugin.MethodGet, Path: "/entries/ldif", Permission: permEntriesRead, Risk: plugin.RiskSafe, AuditEvent: "ldap.entry.ldif", Handle: entryLDIF},
 
-		{ID: "ldap.entry.attr.add", Method: plugin.MethodPost, Path: "/entries/attributes/add", Permission: "ldap.entries.write", Risk: plugin.RiskWrite, AuditEvent: "ldap.entry.attr.add", Handle: addAttribute},
-		{ID: "ldap.entry.attr.update", Method: plugin.MethodPatch, Path: "/entries/attributes", Permission: "ldap.entries.write", Risk: plugin.RiskWrite, AuditEvent: "ldap.entry.attr.update", Handle: updateAttribute},
-		{ID: "ldap.entry.attr.delete", Method: plugin.MethodDelete, Path: "/entries/attributes", Permission: "ldap.entries.write", Risk: plugin.RiskDestructive, AuditEvent: "ldap.entry.attr.delete", Handle: deleteAttribute},
+		{ID: "ldap.entry.attr.add", Method: plugin.MethodPost, Path: "/entries/attributes/add", Permission: permEntriesWrite, Risk: plugin.RiskWrite, AuditEvent: "ldap.entry.attr.add", Handle: addAttribute},
+		{ID: "ldap.entry.attr.update", Method: plugin.MethodPatch, Path: "/entries/attributes", Permission: permEntriesWrite, Risk: plugin.RiskWrite, AuditEvent: "ldap.entry.attr.update", Handle: updateAttribute},
+		{ID: "ldap.entry.attr.delete", Method: plugin.MethodDelete, Path: "/entries/attributes", Permission: permEntriesWrite, Risk: plugin.RiskDestructive, AuditEvent: "ldap.entry.attr.delete", Handle: deleteAttribute},
 
-		{ID: "ldap.entry.add", Method: plugin.MethodPost, Path: "/entries", Permission: "ldap.entries.write", Risk: plugin.RiskWrite, AuditEvent: "ldap.entry.add", Input: entryAddSchema(), Handle: addEntry},
-		{ID: "ldap.entry.rename", Method: plugin.MethodPost, Path: "/entries/rename", Permission: "ldap.entries.write", Risk: plugin.RiskWrite, AuditEvent: "ldap.entry.rename", Input: entryRenameSchema(), Handle: renameEntry},
-		{ID: "ldap.entry.delete", Method: plugin.MethodDelete, Path: "/entries", Permission: "ldap.entries.delete", Risk: plugin.RiskDestructive, AuditEvent: "ldap.entry.delete", Handle: deleteEntry},
-		{ID: "ldap.entry.delete_subtree", Method: plugin.MethodDelete, Path: "/entries/subtree", Permission: "ldap.entries.delete", Risk: plugin.RiskDestructive, Critical: true, AuditEvent: "ldap.entry.delete_subtree", Handle: deleteSubtree},
+		{ID: "ldap.entry.add", Method: plugin.MethodPost, Path: "/entries", Permission: permEntriesWrite, Risk: plugin.RiskWrite, AuditEvent: "ldap.entry.add", Input: entryAddSchema(), Handle: addEntry},
+		{ID: "ldap.entry.rename", Method: plugin.MethodPost, Path: "/entries/rename", Permission: permEntriesWrite, Risk: plugin.RiskWrite, AuditEvent: "ldap.entry.rename", Input: entryRenameSchema(), Handle: renameEntry},
+		{ID: "ldap.entry.delete", Method: plugin.MethodDelete, Path: "/entries", Permission: permEntriesDelete, Risk: plugin.RiskDestructive, AuditEvent: "ldap.entry.delete", Handle: deleteEntry},
+		{ID: "ldap.entry.delete_subtree", Method: plugin.MethodDelete, Path: "/entries/subtree", Permission: permEntriesDelete, Risk: plugin.RiskDestructive, Critical: true, AuditEvent: "ldap.entry.delete_subtree", Handle: deleteSubtree},
 
-		{ID: "ldap.entry.objectclass.add", Method: plugin.MethodPost, Path: "/entries/object-classes", Permission: "ldap.entries.write", Risk: plugin.RiskWrite, AuditEvent: "ldap.entry.objectclass.add", Input: objectClassAddSchema(), Handle: addObjectClass},
-		{ID: "ldap.schema.classes", Method: plugin.MethodGet, Path: "/schema/object-classes", Permission: "ldap.entries.read", Risk: plugin.RiskSafe, AuditEvent: "ldap.schema.classes", Handle: schemaClasses},
+		{ID: "ldap.entry.objectclass.add", Method: plugin.MethodPost, Path: "/entries/object-classes", Permission: permEntriesWrite, Risk: plugin.RiskWrite, AuditEvent: "ldap.entry.objectclass.add", Input: objectClassAddSchema(), Handle: addObjectClass},
+		{ID: "ldap.schema.classes", Method: plugin.MethodGet, Path: "/schema/object-classes", Permission: permEntriesRead, Risk: plugin.RiskSafe, AuditEvent: "ldap.schema.classes", Handle: schemaClasses},
 
-		{ID: "ldap.entry.members", Method: plugin.MethodGet, Path: "/entries/members", Permission: "ldap.entries.read", Risk: plugin.RiskSafe, AuditEvent: "ldap.entry.members", Handle: groupMembers},
-		{ID: "ldap.entry.member_of", Method: plugin.MethodGet, Path: "/entries/member-of", Permission: "ldap.entries.read", Risk: plugin.RiskSafe, AuditEvent: "ldap.entry.member_of", Handle: memberOf},
-		{ID: "ldap.entry.member.add", Method: plugin.MethodPost, Path: "/entries/members", Permission: "ldap.entries.write", Risk: plugin.RiskWrite, AuditEvent: "ldap.entry.member.add", Input: memberAddSchema(), Handle: addMember},
-		{ID: "ldap.entry.member.remove", Method: plugin.MethodDelete, Path: "/entries/members", Permission: "ldap.entries.write", Risk: plugin.RiskDestructive, AuditEvent: "ldap.entry.member.remove", Handle: removeMember},
+		{ID: "ldap.entry.members", Method: plugin.MethodGet, Path: "/entries/members", Permission: permEntriesRead, Risk: plugin.RiskSafe, AuditEvent: "ldap.entry.members", Handle: groupMembers},
+		{ID: "ldap.entry.member_of", Method: plugin.MethodGet, Path: "/entries/member-of", Permission: permEntriesRead, Risk: plugin.RiskSafe, AuditEvent: "ldap.entry.member_of", Handle: memberOf},
+		{ID: "ldap.entry.member.add", Method: plugin.MethodPost, Path: "/entries/members", Permission: permEntriesWrite, Risk: plugin.RiskWrite, AuditEvent: "ldap.entry.member.add", Input: memberAddSchema(), Handle: addMember},
+		{ID: "ldap.entry.member.remove", Method: plugin.MethodDelete, Path: "/entries/members", Permission: permEntriesWrite, Risk: plugin.RiskDestructive, AuditEvent: "ldap.entry.member.remove", Handle: removeMember},
 
-		{ID: "ldap.entry.password", Method: plugin.MethodPost, Path: "/entries/password", Permission: "ldap.entries.password", Risk: plugin.RiskWrite, AuditEvent: "ldap.entry.password", Input: passwordSchema(), Handle: setPassword},
+		{ID: "ldap.entry.password", Method: plugin.MethodPost, Path: "/entries/password", Permission: permEntriesPassword, Risk: plugin.RiskWrite, AuditEvent: "ldap.entry.password", Input: passwordSchema(), Handle: setPassword},
 
-		{ID: "ldap.ldif.export", Method: plugin.MethodGet, Path: "/ldif/export", Permission: "ldap.entries.read", Risk: plugin.RiskSafe, AuditEvent: "ldap.ldif.export", Handle: ldifExportURL},
-		{ID: "ldap.ldif.download", Method: plugin.MethodGet, Path: "/ldif/download", Permission: "ldap.entries.read", Risk: plugin.RiskSafe, AuditEvent: "ldap.ldif.download", Handle: ldifDownload},
-		{ID: "ldap.ldif.import", Method: plugin.MethodPost, Path: "/ldif/import", Permission: "ldap.entries.write", Risk: plugin.RiskDestructive, AuditEvent: "ldap.ldif.import", Input: ldifImportSchema(), Handle: ldifImport},
+		{ID: "ldap.ldif.export", Method: plugin.MethodGet, Path: "/ldif/export", Permission: permEntriesRead, Risk: plugin.RiskSafe, AuditEvent: "ldap.ldif.export", Handle: ldifExportURL},
+		{ID: "ldap.ldif.download", Method: plugin.MethodGet, Path: "/ldif/download", Permission: permEntriesRead, Risk: plugin.RiskSafe, AuditEvent: "ldap.ldif.download", Handle: ldifDownload},
+		{ID: "ldap.ldif.import", Method: plugin.MethodPost, Path: "/ldif/import", Permission: permEntriesWrite, Risk: plugin.RiskDestructive, Critical: true, AuditEvent: "ldap.ldif.import", Input: ldifImportSchema(), Handle: ldifImport},
 
-		{ID: "ldap.server.info", Method: plugin.MethodGet, Path: "/server", Permission: "ldap.entries.read", Risk: plugin.RiskSafe, AuditEvent: "ldap.server.info", Handle: serverInfo},
+		{ID: "ldap.server.info", Method: plugin.MethodGet, Path: "/server", Permission: permEntriesRead, Risk: plugin.RiskSafe, AuditEvent: "ldap.server.info", Handle: serverInfo},
 	}
 }
 
@@ -162,7 +163,7 @@ func treeChildren(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	entries, err := s.children(dn)
+	entries, err := s.children(rc.Ctx, dn)
 	if errors.Is(err, plugin.ErrNotFound) {
 		// A branch deleted since the tree last loaded simply has no children.
 		entries, err = nil, nil
@@ -194,8 +195,8 @@ const browseCap = 10000
 
 // children lists one level, ordered by RDN the way people read it
 // (user2 before user10).
-func (s *Session) children(dn string) ([]*ldapv3.Entry, error) {
-	entries, err := searchLimit(s, dn, ldapv3.ScopeSingleLevel, "(objectClass=*)", structAttrs, max(browseCap, s.opts.SizeLimit))
+func (s *Session) children(ctx context.Context, dn string) ([]*ldapv3.Entry, error) {
+	entries, err := searchLimit(ctx, s, dn, ldapv3.ScopeSingleLevel, "(objectClass=*)", structAttrs, max(browseCap, s.opts.SizeLimit))
 	if err != nil {
 		return nil, err
 	}
@@ -227,7 +228,7 @@ func searchEntries(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	entries, err := search(s, base, ldapv3.ScopeWholeSubtree, filter, structAttrs)
+	entries, err := search(rc.Ctx, s, base, ldapv3.ScopeWholeSubtree, filter, structAttrs)
 	if err != nil {
 		return nil, err
 	}
@@ -247,7 +248,7 @@ func childEntries(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	entries, err := s.children(dn)
+	entries, err := s.children(rc.Ctx, dn)
 	if err != nil {
 		return nil, err
 	}
@@ -278,7 +279,7 @@ func entryOptions(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	entries, err := search(s, base, ldapv3.ScopeWholeSubtree, filter, structAttrs)
+	entries, err := search(rc.Ctx, s, base, ldapv3.ScopeWholeSubtree, filter, structAttrs)
 	if err != nil {
 		return nil, err
 	}
@@ -434,18 +435,24 @@ var structAttrs = []string{"objectClass", "hasSubordinates"}
 // Active Directory's default MaxPageSize of 1000); the control is non-critical,
 // so directories that don't support it just return one bounded page. Paging
 // stops once the size limit is reached.
-func search(s *Session, base string, scope int, filter string, attrs []string) ([]*ldapv3.Entry, error) {
-	return searchLimit(s, base, scope, filter, attrs, s.opts.SizeLimit)
+func search(ctx context.Context, s *Session, base string, scope int, filter string, attrs []string) ([]*ldapv3.Entry, error) {
+	return searchLimit(ctx, s, base, scope, filter, attrs, s.opts.SizeLimit)
 }
 
-func searchLimit(s *Session, base string, scope int, filter string, attrs []string, limit int) ([]*ldapv3.Entry, error) {
+// searchLimit runs one paged search. Paged searches on a session take turns
+// (see Session.paged); a request cancelled while waiting gives up its turn,
+// and one cancelled between pages abandons the server's cursor and stops.
+func searchLimit(ctx context.Context, s *Session, base string, scope int, filter string, attrs []string, limit int) ([]*ldapv3.Entry, error) {
 	pageSize := s.opts.PageSize
 	if pageSize <= 0 || pageSize > limit {
 		pageSize = limit
 	}
 	timeout := int(s.opts.Timeout.Seconds())
-	s.pagedMu.Lock()
-	defer s.pagedMu.Unlock()
+	release, err := s.acquirePaged(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	paging := ldapv3.NewControlPaging(uint32(pageSize))
 	var entries []*ldapv3.Entry
 	for {
@@ -468,6 +475,10 @@ func searchLimit(s *Session, base string, scope int, filter string, attrs []stri
 		cookie := pagingCookie(res)
 		if len(cookie) == 0 {
 			break
+		}
+		if err := ctx.Err(); err != nil {
+			abandonPaging(s, base, scope, filter, attrs, timeout, res)
+			return nil, err
 		}
 		paging.SetCookie(cookie)
 	}

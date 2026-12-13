@@ -174,7 +174,7 @@ func memberOf(rc *plugin.RequestContext) (any, error) {
 		filter += fmt.Sprintf("(memberUid=%s)", ldapv3.EscapeFilter(uid))
 	}
 	filter += ")"
-	groups, err := search(s, s.opts.BaseDN, ldapv3.ScopeWholeSubtree, filter, structAttrs)
+	groups, err := search(rc.Ctx, s, s.opts.BaseDN, ldapv3.ScopeWholeSubtree, filter, structAttrs)
 	if err != nil {
 		return nil, err
 	}

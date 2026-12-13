@@ -1468,6 +1468,57 @@ describe("ActionBar privileged confirmation", () => {
     w.unmount();
   });
 
+  it("reports an action that partly succeeded as a warning with the skipped items, not as a success", async () => {
+    installFetch(() => ({
+      body: {
+        ok: false,
+        done: ["cn=a,dc=x"],
+        skipped: [
+          {
+            id: "cn=b,dc=x",
+            name: "cn=b,dc=x",
+            reason: "line 4: No such object.",
+          },
+          {
+            id: "cn=c,dc=x",
+            name: "cn=c,dc=x",
+            reason: "not applied: an earlier record failed",
+          },
+        ],
+      },
+    }));
+    const toasts: Record<string, unknown>[] = [];
+    const onAdd = (m: unknown) => toasts.push(m as Record<string, unknown>);
+    ToastEventBus.on("add", onAdd);
+    const importAction: Action = {
+      id: "import",
+      label: "Import LDIF",
+      routeId: "res.import",
+      method: "POST",
+      risk: RiskLevel.Write,
+      requiresConfirm: false,
+      noun: { one: "record", other: "records" },
+    };
+    const w = mount(ActionBar, {
+      attachTo: document.body,
+      props: { connectionId: "c1", actions: [importAction] },
+    });
+    await w.find("button").trigger("click");
+    await flushPromises();
+    ToastEventBus.off("add", onAdd);
+    expect(toasts.at(-1)).toMatchObject({
+      severity: "warn",
+      summary: "Import LDIF: 1 done, 2 skipped",
+    });
+    expect(String(toasts.at(-1)!.detail)).toContain(
+      "cn=b,dc=x: line 4: No such object.",
+    );
+    expect(toasts.some((t) => String(t.summary).includes("succeeded"))).toBe(
+      false,
+    );
+    w.unmount();
+  });
+
   it("says when more match than one confirm lists, and counts the listed ones", async () => {
     const page = (from: number, n: number) =>
       Array.from({ length: n }, (_, i) => ({

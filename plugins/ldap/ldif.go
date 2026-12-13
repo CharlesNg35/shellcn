@@ -62,6 +62,10 @@ func writeFolded(w io.Writer, line string) {
 func writeLDIFEntry(w io.Writer, entry *ldapv3.Entry) {
 	writeLDIFLine(w, "dn", []byte(entry.DN))
 	for _, attr := range orderedAttributes(entry) {
+		// Password hashes are not copied out wherever the ACL lets them be read.
+		if passwordAttributes[strings.ToLower(attr.Name)] {
+			continue
+		}
 		for _, v := range attr.ByteValues {
 			writeLDIFLine(w, attr.Name, v)
 		}

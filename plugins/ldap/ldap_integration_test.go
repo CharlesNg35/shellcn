@@ -181,7 +181,8 @@ func hasDN(t *testing.T, res any, err error, dn string) bool {
 }
 
 func rc(ctx context.Context, s *Session, params map[string]string, query url.Values, body []byte) *plugin.RequestContext {
-	return plugin.NewRequestContext(ctx, plugin.User{}, s, params, query, body)
+	return plugin.NewRequestContext(ctx, plugin.User{}, s, params, query, body).
+		WithPermissionCheck(func(context.Context, string, plugin.RiskLevel) error { return nil })
 }
 
 func integrationConfig(ctx context.Context, t *testing.T) map[string]any {

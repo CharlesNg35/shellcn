@@ -62,7 +62,7 @@ func deleteSubtree(rc *plugin.RequestContext) (any, error) {
 	if strings.EqualFold(strings.TrimSpace(dn), strings.TrimSpace(s.opts.BaseDN)) {
 		return nil, plugin.Explain(plugin.ErrForbidden, "The base DN can't be deleted from here; delete the entries below it instead.")
 	}
-	entries, err := searchLimit(s, dn, ldapv3.ScopeWholeSubtree, "(objectClass=*)", []string{"1.1"}, maxSubtreeDelete+1)
+	entries, err := searchLimit(rc.Ctx, s, dn, ldapv3.ScopeWholeSubtree, "(objectClass=*)", []string{"1.1"}, maxSubtreeDelete+1)
 	if err != nil {
 		return nil, err
 	}

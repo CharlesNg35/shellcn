@@ -174,6 +174,15 @@ func (testPlugin) Routes() []plugin.Route {
 			Handle: func(*plugin.RequestContext) (any, error) { return map[string]bool{"ok": true}, nil },
 		},
 		{
+			ID: "tester.escalate", Method: plugin.MethodGet, Path: "/escalate", Permission: "tester.read", Risk: plugin.RiskSafe, AuditEvent: "tester.escalate",
+			Handle: func(rc *plugin.RequestContext) (any, error) {
+				if err := rc.Require("tester.delete", plugin.RiskDestructive); err != nil {
+					return nil, err
+				}
+				return map[string]bool{"ok": true}, nil
+			},
+		},
+		{
 			ID: "tester.gated", Method: plugin.MethodPost, Path: "/gated", Permission: "tester.write", Risk: plugin.RiskWrite, AuditEvent: "tester.gated",
 			Handle: func(*plugin.RequestContext) (any, error) { gatedCalls.Add(1); return map[string]bool{"ok": true}, nil },
 		},

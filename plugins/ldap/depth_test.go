@@ -2,8 +2,10 @@ package ldap
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha512"
 	"encoding/base64"
+	"errors"
 	"strings"
 	"testing"
 
@@ -197,8 +199,8 @@ func TestDepthRoutesCarryPermissionRiskAndConfirm(t *testing.T) {
 	if pw := byID["ldap.entry.password"]; pw.Permission != "ldap.entries.password" || pw.Input == nil || pw.Input.Groups[0].Fields[0].Type != plugin.FieldPassword {
 		t.Fatalf("password route = %+v", pw)
 	}
-	if imp := byID["ldap.ldif.import"]; imp.Risk != plugin.RiskDestructive {
-		t.Fatalf("LDIF import can delete, so it is destructive: %+v", imp)
+	if imp := byID["ldap.ldif.import"]; imp.Risk != plugin.RiskDestructive || !imp.Critical {
+		t.Fatalf("LDIF import can delete, so it is destructive and critical (typed confirm): %+v", imp)
 	}
 	rename := entryRenameSchema().Groups[0].Fields[0]
 	if rename.Key != "new_rdn" || rename.Default != "${resource.name}" {
@@ -228,5 +230,118 @@ func TestRowsMarkTheBaseEntry(t *testing.T) {
 	}
 	if entryRow(&ldapv3.Entry{DN: "ou=x,dc=example,dc=com"}, false, "dc=example,dc=com")["isBase"] != false {
 		t.Fatal("a child is not the base")
+	}
+}
+
+func importRC(denied ...string) (*plugin.RequestContext, *[]string) {
+	var asked []string
+	rc := plugin.NewRequestContext(context.Background(), plugin.User{}, nil, nil, nil, nil).
+		WithPermissionCheck(func(_ context.Context, perm string, risk plugin.RiskLevel) error {
+			key := perm + "/" + string(risk)
+			asked = append(asked, key)
+			for _, d := range denied {
+				if d == key {
+					return errors.New("denied")
+				}
+			}
+			return nil
+		})
+	return rc, &asked
+}
+
+func mustParseLDIF(t *testing.T, text string) []ldifRecord {
+	t.Helper()
+	recs, err := parseLDIF(strings.NewReader(text))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return recs
+}
+
+func TestImportPlanChecksEveryPermissionTheRecordsNeed(t *testing.T) {
+	recs := mustParseLDIF(t, "dn: cn=a,dc=x\nchangetype: modify\nreplace: mail\nmail: a@x\n-\n\n"+
+		"dn: cn=b,dc=x\nchangetype: modrdn\nnewrdn: cn=c\ndeleteoldrdn: 1\n\n"+
+		"dn: cn=d,dc=x\nchangetype: modify\nreplace: userPassword\nuserPassword: s3cret\n-\ndelete: description\n-\n\n"+
+		"dn: cn=e,dc=x\nchangetype: delete\n")
+	rc, asked := importRC()
+	if err := planImport(rc, recs); err != nil {
+		t.Fatal(err)
+	}
+	want := "ldap.entries.write/write,ldap.entries.write/destructive,ldap.entries.password/write,ldap.entries.delete/destructive"
+	if got := strings.Join(*asked, ","); got != want {
+		t.Fatalf("asked %s, want %s", got, want)
+	}
+}
+
+func TestImportPlanRefusesBeforeApplyingAnything(t *testing.T) {
+	for name, tc := range map[string]struct {
+		ldif, denied, want string
+		forbidden          bool
+	}{
+		"delete without the delete permission":     {"dn: cn=a,dc=x\ncn: a\nobjectClass: person\nsn: a\n\ndn: cn=b,dc=x\nchangetype: delete\n", "ldap.entries.delete/destructive", "Line 6 (cn=b,dc=x): deleting entries needs the ldap.entries.delete permission", true},
+		"password without the password permission": {"dn: cn=a,dc=x\nobjectClass: person\nuserPassword: x\n", "ldap.entries.password/write", "setting passwords needs the ldap.entries.password permission", true},
+		"rename to a bad RDN":                      {"dn: cn=a,dc=x\nchangetype: modrdn\nnewrdn: not an rdn\ndeleteoldrdn: 1\n", "", "Line 1: the new RDN", false},
+		"move under a bad superior":                {ldif: "dn: cn=a,dc=x\nchangetype: moddn\nnewrdn: cn=a\ndeleteoldrdn: 0\nnewsuperior: bogus\n", want: "Line 1: the new superior \"bogus\" is not valid"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rc, _ := importRC(tc.denied)
+			err := planImport(rc, mustParseLDIF(t, tc.ldif))
+			if err == nil || !strings.Contains(plugin.UserMessage(err), tc.want) || !strings.Contains(plugin.UserMessage(err), "Nothing was changed") {
+				t.Fatalf("err = %v, want %q", err, tc.want)
+			}
+			if errors.Is(err, plugin.ErrForbidden) != tc.forbidden {
+				t.Fatalf("forbidden = %v, want %v", errors.Is(err, plugin.ErrForbidden), tc.forbidden)
+			}
+		})
+	}
+}
+
+func TestImportPlanFailsClosedWithoutThePolicy(t *testing.T) {
+	rc := plugin.NewRequestContext(context.Background(), plugin.User{}, nil, nil, nil, nil)
+	if err := planImport(rc, mustParseLDIF(t, "dn: cn=a,dc=x\nchangetype: delete\n")); !errors.Is(err, plugin.ErrForbidden) {
+		t.Fatalf("no policy attached = %v, want forbidden", err)
+	}
+}
+
+func TestImportSummaryNamesTheFailureAndWhatWasNotTried(t *testing.T) {
+	r := importResult{PreviewOutcome: plugin.PreviewOutcome{Done: []string{"cn=a"}}, Failed: &importFailure{Line: 4, DN: "cn=b", Reason: "No such object."}, NotTried: 2}
+	if got := importSummary(r); got != "1 record applied. Line 4 (cn=b) failed: No such object.; the 2 records after it were not applied." {
+		t.Fatalf("summary = %q", got)
+	}
+}
+
+func TestSessionPagedTurnHonoursCancellation(t *testing.T) {
+	s := &Session{paged: make(chan struct{}, 1)}
+	release, err := s.acquirePaged(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := s.acquirePaged(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("waiting with a cancelled context = %v", err)
+	}
+	release()
+	again, err := s.acquirePaged(context.Background())
+	if err != nil {
+		t.Fatalf("the turn was not released: %v", err)
+	}
+	again()
+}
+
+func TestLDIFLeavesPasswordHashesOut(t *testing.T) {
+	out := string(entriesLDIF([]*ldapv3.Entry{{DN: "cn=a,dc=x", Attributes: []*ldapv3.EntryAttribute{
+		{Name: "cn", ByteValues: [][]byte{[]byte("a")}},
+		{Name: "userPassword", ByteValues: [][]byte{[]byte("{SSHA}secret")}},
+	}}}))
+	if strings.Contains(out, "userPassword") || strings.Contains(out, "SSHA") || !strings.Contains(out, "cn: a") {
+		t.Fatalf("export = %q", out)
+	}
+}
+
+func TestPastedLDIFIsCapped(t *testing.T) {
+	rc := plugin.NewRequestContext(context.Background(), plugin.User{}, nil, nil, nil, nil)
+	if _, err := importSource(rc, strings.Repeat("x", maxImportBytes+1)); err == nil || !strings.Contains(plugin.UserMessage(err), "32 MiB") {
+		t.Fatalf("oversized paste = %v", err)
 	}
 }

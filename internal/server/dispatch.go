@@ -159,6 +159,14 @@ func (s *Server) authorize(ctx context.Context, user models.User, conn models.Co
 	return s.deps.Policy.Authorize(in)
 }
 
+// permissionCheck lets a handler check a further permission on the same
+// connection, under the same policy as the route itself.
+func (s *Server) permissionCheck(res resolved) plugin.PermissionCheck {
+	return func(ctx context.Context, permission string, risk plugin.RiskLevel) error {
+		return s.authorize(ctx, res.user, res.conn, plugin.Route{Permission: permission, Risk: risk})
+	}
+}
+
 // handleConnectionProxy reverse-proxies a browser request through a connection.
 func (s *Server) handleConnectionProxy(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
@@ -441,7 +449,8 @@ func (s *Server) InvokeRoute(ctx context.Context, user models.User, connID, rout
 	}
 	rc := plugin.NewRequestContext(ctx, toPluginUser(user), handle, res.params, nil, body).
 		WithStorage(s.pluginStorage(res)).
-		WithProxyPrefix(connProxyPrefix(res.conn.ID))
+		WithProxyPrefix(connProxyPrefix(res.conn.ID)).
+		WithPermissionCheck(s.permissionCheck(res))
 	return s.invoke(ctx, res, rc)
 }
 
@@ -611,7 +620,8 @@ func (s *Server) bindRequest(w http.ResponseWriter, r *http.Request, res resolve
 		}
 		return plugin.NewMultipartRequestContext(r.Context(), toPluginUser(res.user), sess, res.params, r.URL.Query(), r.MultipartForm.Value, files).
 			WithStorage(s.pluginStorage(res)).
-			WithProxyPrefix(connProxyPrefix(res.conn.ID)), cleanup, nil
+			WithProxyPrefix(connProxyPrefix(res.conn.ID)).
+			WithPermissionCheck(s.permissionCheck(res)), cleanup, nil
 	}
 
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxJSONBody))
@@ -620,7 +630,8 @@ func (s *Server) bindRequest(w http.ResponseWriter, r *http.Request, res resolve
 	}
 	return plugin.NewRequestContext(r.Context(), toPluginUser(res.user), sess, res.params, r.URL.Query(), body).
 		WithStorage(s.pluginStorage(res)).
-		WithProxyPrefix(connProxyPrefix(res.conn.ID)), func() {}, nil
+		WithProxyPrefix(connProxyPrefix(res.conn.ID)).
+		WithPermissionCheck(s.permissionCheck(res)), func() {}, nil
 }
 
 // connProxyPrefix is the single source of truth for a connection's public
@@ -796,7 +807,8 @@ func (s *Server) serveStream(w http.ResponseWriter, r *http.Request, res resolve
 		WithAuditHook(func(ctx context.Context, result plugin.AuditResult, params map[string]string, err error) {
 			s.auditEventParams(ctx, res, models.AuditResult(result), params, err)
 		}).
-		WithProxyPrefix(connProxyPrefix(res.conn.ID))
+		WithProxyPrefix(connProxyPrefix(res.conn.ID)).
+		WithPermissionCheck(s.permissionCheck(res))
 	err = res.route.Stream(rc, client)
 	// The line framer's partial line goes out through the UTF-8 wire before
 	// the wire itself is flushed and the stream is closed.

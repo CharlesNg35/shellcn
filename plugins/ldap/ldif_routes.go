@@ -72,7 +72,7 @@ func ldifDownload(rc *plugin.RequestContext) (any, error) {
 	if rc.ParamOrQuery("scope") == scopeEntry {
 		scope = ldapv3.ScopeBaseObject
 	}
-	entries, err := searchLimit(s, dn, scope, "(objectClass=*)", []string{"*"}, browseCap)
+	entries, err := searchLimit(rc.Ctx, s, dn, scope, "(objectClass=*)", []string{"*"}, browseCap)
 	if err != nil {
 		return nil, err
 	}
@@ -106,106 +106,6 @@ func sortParentsFirst(entries []*ldapv3.Entry) {
 	sortStable(entries, func(a, b *ldapv3.Entry) bool { return dnDepth(a.DN) < dnDepth(b.DN) })
 }
 
-func ldifImportSchema() *plugin.Schema {
-	return &plugin.Schema{Groups: []plugin.Group{{Name: "LDIF", Fields: []plugin.Field{
-		{Key: "file", Label: "LDIF file", Type: plugin.FieldFile, Help: "A .ldif file of content records (entries to add) or change records (add, modify, delete, modrdn)."},
-		{Key: "ldif", Label: "Or paste LDIF", Type: plugin.FieldTextarea, Placeholder: "dn: uid=jdoe,ou=people,dc=example,dc=org\nchangetype: modify\nreplace: mail\nmail: jdoe@example.org\n-"},
-		{Key: "continue_on_error", Label: "Continue after a failed record", Type: plugin.FieldToggle, Default: false, Help: "Off: stop at the first failure, so later records that depend on it are not applied."},
-	}}}}
-}
-
-type importResult struct {
-	Applied int            `json:"applied"`
-	Failed  int            `json:"failed"`
-	Skipped int            `json:"skipped"`
-	Records []importRecord `json:"records"`
-	Message string         `json:"message"`
-}
-
-type importRecord struct {
-	Line       int    `json:"line"`
-	DN         string `json:"dn"`
-	ChangeType string `json:"changeType"`
-	Error      string `json:"error,omitempty"`
-}
-
-func ldifImport(rc *plugin.RequestContext) (any, error) {
-	s, err := ldapSession(rc)
-	if err != nil {
-		return nil, err
-	}
-	if err := ensureWritable(s); err != nil {
-		return nil, err
-	}
-	var req struct {
-		LDIF            string `json:"ldif"`
-		ContinueOnError bool   `json:"continue_on_error"`
-	}
-	if err := rc.Bind(&req); err != nil {
-		return nil, err
-	}
-	data, err := importSource(rc, req.LDIF)
-	if err != nil {
-		return nil, err
-	}
-	records, err := parseLDIF(bytes.NewReader(data))
-	if err != nil {
-		return nil, plugin.Explain(plugin.ErrInvalidInput, "The LDIF could not be read: %v. Nothing was changed.", err)
-	}
-	if len(records) == 0 {
-		return nil, plugin.Explain(plugin.ErrInvalidInput, "The LDIF has no records.")
-	}
-	out := importResult{Records: make([]importRecord, 0, len(records))}
-	for i, rec := range records {
-		r := importRecord{Line: rec.Line, DN: rec.DN, ChangeType: rec.ChangeType}
-		if err := applyRecord(s, rec); err != nil {
-			r.Error = plugin.UserMessage(ldapErr(err))
-			out.Failed++
-			out.Records = append(out.Records, r)
-			if !req.ContinueOnError {
-				out.Skipped = len(records) - i - 1
-				break
-			}
-			continue
-		}
-		out.Applied++
-		out.Records = append(out.Records, r)
-	}
-	out.Message = importSummary(out)
-	if out.Applied == 0 && out.Failed > 0 {
-		return nil, plugin.Explain(plugin.ErrInvalidInput, "%s", out.Message)
-	}
-	return out, nil
-}
-
-func importSummary(r importResult) string {
-	msg := fmt.Sprintf("%d %s applied", r.Applied, plural(r.Applied, "record", "records"))
-	if r.Failed > 0 {
-		first := ""
-		for _, rec := range r.Records {
-			if rec.Error != "" {
-				first = fmt.Sprintf(" First failure, line %d (%s): %s", rec.Line, rec.DN, rec.Error)
-				break
-			}
-		}
-		msg += fmt.Sprintf(", %d failed", r.Failed)
-		if r.Skipped > 0 {
-			msg += fmt.Sprintf(", %d not tried", r.Skipped)
-		}
-		msg += "." + first
-	} else {
-		msg += "."
-	}
-	return msg
-}
-
-func plural(n int, one, other string) string {
-	if n == 1 {
-		return one
-	}
-	return other
-}
-
 func importSource(rc *plugin.RequestContext, text string) ([]byte, error) {
 	files := rc.Uploads("file")
 	if len(files) > 1 {
@@ -232,40 +132,10 @@ func importSource(rc *plugin.RequestContext, text string) ([]byte, error) {
 	if strings.TrimSpace(text) == "" {
 		return nil, fieldError("ldif", "Choose an LDIF file or paste LDIF.")
 	}
-	return []byte(text), nil
-}
-
-func applyRecord(s *Session, rec ldifRecord) error {
-	switch rec.ChangeType {
-	case "add":
-		req := ldapv3.NewAddRequest(rec.DN, nil)
-		for _, a := range groupAttrs(rec.Attrs) {
-			req.Attribute(a.name, a.values)
-		}
-		return s.conn.Add(req)
-	case "delete":
-		return s.conn.Del(ldapv3.NewDelRequest(rec.DN, nil))
-	case "modrdn", "moddn":
-		return s.conn.ModifyDN(ldapv3.NewModifyDNRequest(rec.DN, rec.NewRDN, rec.DeleteOld, rec.NewSuperior))
-	case "modify":
-		req := ldapv3.NewModifyRequest(rec.DN, nil)
-		for _, m := range rec.Mods {
-			values := make([]string, len(m.Values))
-			for i, v := range m.Values {
-				values[i] = string(v)
-			}
-			switch m.Op {
-			case "add":
-				req.Add(m.Name, values)
-			case "delete":
-				req.Delete(m.Name, values)
-			case "replace":
-				req.Replace(m.Name, values)
-			}
-		}
-		return s.conn.Modify(req)
+	if len(text) > maxImportBytes {
+		return nil, fieldError("ldif", "The pasted LDIF is larger than 32 MiB; split it.")
 	}
-	return fmt.Errorf("%w: unknown changetype %q", plugin.ErrInvalidInput, rec.ChangeType)
+	return []byte(text), nil
 }
 
 type groupedAttr struct {
