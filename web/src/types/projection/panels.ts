@@ -697,6 +697,16 @@ export interface Action {
   verb?: string;
   confirmTextOne?: string;
   promptInput?: boolean;
+  preview?: ActionPreview;
+}
+
+// ActionPreview lists what a confirmed action will affect, inside its confirm.
+export interface ActionPreview {
+  source: DataSource;
+  labelField?: string;
+  detailField?: string;
+  sizeField?: string;
+  emptyText?: string;
 }
 
 export interface Noun {

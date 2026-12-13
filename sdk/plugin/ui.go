@@ -994,6 +994,23 @@ type Action struct {
 	// route's Input first and pass the answers to the panel source as params,
 	// e.g. the image reference of a pull that streams its progress.
 	PromptInput bool `json:"promptInput,omitempty"`
+	// Preview lists what a confirmed action will affect before the user agrees,
+	// e.g. the volumes a prune deletes: the confirm dialog loads it and reads
+	// "3 volumes, 1.2 GiB will be freed" above a compact list of the rows.
+	Preview *ActionPreview `json:"preview,omitempty"`
+}
+
+// ActionPreview is the read-only list behind a confirm. Each row shows
+// LabelField (default "name") and DetailField; SizeField, when set, is summed
+// as bytes into the summary.
+type ActionPreview struct {
+	Source      DataSource `json:"source"`
+	LabelField  string     `json:"labelField,omitempty"`
+	DetailField string     `json:"detailField,omitempty"`
+	SizeField   string     `json:"sizeField,omitempty"`
+	// EmptyText replaces the list when nothing would be affected; the confirm
+	// is then disabled.
+	EmptyText string `json:"emptyText,omitempty"`
 }
 
 // Noun is a thing's singular and plural form, chosen by count.

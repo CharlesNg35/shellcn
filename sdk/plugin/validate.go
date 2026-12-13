@@ -362,6 +362,21 @@ func validateActions(m Manifest, routes map[string]Route, tabs map[string]bool, 
 				add("action %q prompts for input but route %q declares none", a.ID, a.RouteID)
 			}
 		}
+		if pv := a.Preview; pv != nil {
+			rt, ok := routes[pv.Source.RouteID]
+			switch {
+			case !ok:
+				add("action %q preview route %q is not declared", a.ID, pv.Source.RouteID)
+			case rt.Method != MethodGet || rt.Risk != RiskSafe:
+				add("action %q preview route %q must be a safe GET", a.ID, pv.Source.RouteID)
+			}
+			if a.Noun == nil {
+				add("action %q preview needs a noun to count what it lists", a.ID)
+			}
+			if !a.Confirm && !routes[a.RouteID].Critical {
+				add("action %q preview needs a confirm to show it in", a.ID)
+			}
+		}
 	}
 	return ids
 }

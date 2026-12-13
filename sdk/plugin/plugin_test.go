@@ -156,6 +156,40 @@ func TestPromptInputActionNeedsPanelAndRouteInput(t *testing.T) {
 	}
 }
 
+func TestActionPreviewNeedsASafeListANounAndAConfirm(t *testing.T) {
+	noop := func(*plugin.RequestContext) (any, error) { return nil, nil }
+	routes := []plugin.Route{
+		{ID: "x.prune", Method: plugin.MethodPost, Permission: "x.write", Risk: plugin.RiskDestructive, Handle: noop},
+		{ID: "x.prunable", Method: plugin.MethodGet, Permission: "x.read", Risk: plugin.RiskSafe, Handle: noop},
+	}
+	base := plugin.Manifest{
+		APIVersion: plugin.CurrentAPIVersion, Name: "x", Title: "X",
+		Category: plugin.CategoryOther, Layout: plugin.LayoutTabs,
+		SupportedTransports: []plugin.Transport{plugin.TransportDirect},
+	}
+	noun := &plugin.Noun{One: "volume", Other: "volumes"}
+	preview := func(route string) *plugin.ActionPreview {
+		return &plugin.ActionPreview{Source: plugin.DataSource{RouteID: route}, SizeField: "size"}
+	}
+	cases := map[string]plugin.Action{
+		"unsafe list": {ID: "a", Label: "Prune", RouteID: "x.prune", Confirm: true, Noun: noun, Preview: preview("x.prune")},
+		"no noun":     {ID: "a", Label: "Prune", RouteID: "x.prune", Confirm: true, Preview: preview("x.prunable")},
+		"no confirm":  {ID: "a", Label: "Prune", RouteID: "x.prune", Noun: noun, Preview: preview("x.prunable")},
+	}
+	for name, a := range cases {
+		m := base
+		m.Actions = []plugin.Action{a}
+		if err := plugin.Validate(m, routes); err == nil {
+			t.Errorf("%s: preview should be rejected", name)
+		}
+	}
+	ok := base
+	ok.Actions = []plugin.Action{{ID: "a", Label: "Prune", RouteID: "x.prune", Confirm: true, Noun: noun, Preview: preview("x.prunable")}}
+	if err := plugin.Validate(ok, routes); err != nil {
+		t.Fatalf("preview action should validate: %v", err)
+	}
+}
+
 func TestValidateRejectsBadManifests(t *testing.T) {
 	noop := func(_ *plugin.RequestContext) (any, error) { return nil, nil }
 	base := func() (plugin.Manifest, []plugin.Route) {

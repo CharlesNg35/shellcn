@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, useId, watch } from "vue";
+import { computed, nextTick, ref, toRef, useId, watch } from "vue";
 import Dialog from "primevue/dialog";
 import Button from "primevue/button";
 import InputText from "primevue/inputtext";
@@ -11,6 +11,10 @@ import SchemaForm from "../form/SchemaForm.vue";
 import { needsWideDialog } from "../form/layout";
 import { useDirtyGuard } from "./useDirtyGuard";
 import { phraseMatches as matchesPhrase } from "./typedPhrase";
+import ActionPreviewList from "./ActionPreviewList.vue";
+import { useActionPreview } from "./useActionPreview";
+import { actionVerb } from "./actionTarget";
+import { countNoun } from "@/lib/plural";
 
 export interface ConfirmView {
   header: string;
@@ -57,8 +61,37 @@ const typedId = useId();
 const width = computed(() =>
   needsWideDialog(props.action?.input) ? "max-w-4xl" : "max-w-2xl",
 );
+const preview = useActionPreview(
+  toRef(props, "connectionId"),
+  toRef(props, "action"),
+  computed(() => ({ resource: props.resource, record: props.record })),
+);
+// With a preview, what is counted and typed is the listed set, not a selection.
+const previewReady = computed(
+  () =>
+    preview.active.value &&
+    !preview.loading.value &&
+    !preview.error.value &&
+    preview.count.value > 0,
+);
+const message = computed(() =>
+  preview.active.value
+    ? (props.action?.confirmText ?? "")
+    : (props.view?.message ?? ""),
+);
+
 const dangerous = computed(() => Boolean(props.view?.dangerous));
-const phrase = computed(() => props.view?.phrase ?? "");
+const phrase = computed(() =>
+  preview.active.value && props.view?.phrase
+    ? String(preview.count.value)
+    : (props.view?.phrase ?? ""),
+);
+const phraseHelp = computed(() => {
+  const noun = props.action?.noun;
+  if (preview.active.value && noun)
+    return `Enter the number of ${noun.other} listed.`;
+  return props.view?.countHelp || "Type it exactly as shown.";
+});
 const phraseMatches = computed(() => matchesPhrase(typed.value, phrase.value));
 const listedTargets = computed(() =>
   (props.view?.targets ?? []).slice(0, LISTED_TARGETS),
@@ -71,9 +104,13 @@ const warning = computed(() =>
     ? "This cannot be undone."
     : "This runs with elevated privileges on the target.",
 );
-const confirmLabel = computed(
-  () => props.view?.button || props.action?.label || "Confirm",
-);
+const confirmLabel = computed(() => {
+  const action = props.action;
+  if (action?.preview && action.noun && previewReady.value)
+    return `${actionVerb(action)} ${countNoun(preview.count.value, action.noun)}`;
+  return props.view?.button || action?.label || "Confirm";
+});
+const blocked = computed(() => preview.active.value && !previewReady.value);
 
 watch(
   () => props.action,
@@ -100,7 +137,7 @@ function onVisible(open: boolean): void {
 }
 
 function confirm(): void {
-  if (props.busy || !phraseMatches.value) return;
+  if (props.busy || blocked.value || !phraseMatches.value) return;
   if (props.action?.input) formRef.value?.submit();
   else emit("submit");
 }
@@ -147,12 +184,17 @@ defineExpose({
     @show="onShow"
   >
     <div v-if="action" ref="contentEl" class="flex min-w-0 flex-col gap-4">
-      <p
-        v-if="view?.message"
-        class="text-sm text-surface-600 dark:text-surface-300"
-      >
-        {{ view.message }}
+      <p v-if="message" class="text-sm text-surface-600 dark:text-surface-300">
+        {{ message }}
       </p>
+      <ActionPreviewList
+        v-if="preview.active.value"
+        :items="preview.items.value"
+        :loading="preview.loading.value"
+        :error="preview.error.value"
+        :summary="preview.summary.value"
+        :empty-text="preview.emptyText.value"
+      />
       <ul
         v-if="listedTargets.length"
         class="flex flex-col gap-1 rounded-md border border-surface-200 px-3 py-2 font-mono text-xs text-surface-700 dark:border-surface-700 dark:text-surface-200"
@@ -179,7 +221,7 @@ defineExpose({
         @update:model-value="emit('input', $event)"
       />
 
-      <div v-if="phrase" class="flex min-w-0 flex-col gap-1.5">
+      <div v-if="phrase && !blocked" class="flex min-w-0 flex-col gap-1.5">
         <Message severity="error">{{ warning }}</Message>
         <label :for="typedId" :class="fieldLabel">
           Type <strong class="font-mono select-all">{{ phrase }}</strong> to
@@ -194,7 +236,7 @@ defineExpose({
           @keydown.enter.prevent="confirm"
         />
         <p :id="`${typedId}-help`" :class="fieldHelp">
-          {{ view?.countHelp || "Type it exactly as shown." }}
+          {{ phraseHelp }}
         </p>
       </div>
     </div>
@@ -215,7 +257,7 @@ defineExpose({
           :label="confirmLabel"
           :severity="view?.tone"
           :loading="busy"
-          :disabled="busy || !phraseMatches"
+          :disabled="busy || blocked || !phraseMatches"
           :autofocus="!dangerous && !action?.input"
           @click="confirm"
         />

@@ -1395,4 +1395,78 @@ describe("ActionBar privileged confirmation", () => {
     expect(dialogButton("Terminate 2 sessions")).toBeTruthy();
     w.unmount();
   });
+
+  it("confirms a previewed action with a summary, the listed items and a counted button", async () => {
+    installFetch((url, init) => {
+      if (url.includes("res.prunable"))
+        return {
+          body: {
+            items: [
+              { name: "cache", detail: "local", size: 1024 },
+              { name: "scratch", detail: "local", size: 2048 },
+            ],
+          },
+        };
+      posted.push({ url, method: init?.method });
+      return { body: { ok: true } };
+    });
+    const prune: Action = {
+      id: "prune",
+      label: "Delete volumes",
+      routeId: "res.prune",
+      method: "POST",
+      risk: RiskLevel.Destructive,
+      requiresConfirm: true,
+      confirmText: "Their data is permanently deleted.",
+      noun: { one: "volume", other: "volumes" },
+      verb: "Delete",
+      preview: {
+        source: { routeId: "res.prunable" },
+        detailField: "detail",
+        sizeField: "size",
+      },
+    };
+    const w = mount(ActionBar, {
+      attachTo: document.body,
+      props: { connectionId: "c1", actions: [prune] },
+    });
+    await w.find("button").trigger("click");
+    await flushPromises();
+    const dialog = document.body.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain("2 volumes, 3.0 KiB will be freed");
+    expect(dialog.textContent).toContain("scratch");
+    expect(dialogButton("Cancel")).toBeTruthy();
+    dialogButton("Delete 2 volumes")!.click();
+    await flushPromises();
+    expect(posted.map((p) => new URL(p.url, "http://x").pathname)).toEqual([
+      "/api/connections/c1/x/res.prune",
+    ]);
+    w.unmount();
+  });
+
+  it("keeps a previewed action disabled when nothing would be affected", async () => {
+    installFetch(() => ({ body: { items: [] } }));
+    const prune: Action = {
+      id: "prune",
+      label: "Prune networks",
+      routeId: "res.prune",
+      method: "POST",
+      risk: RiskLevel.Destructive,
+      requiresConfirm: true,
+      noun: { one: "network", other: "networks" },
+      preview: {
+        source: { routeId: "res.prunable" },
+        emptyText: "No unused networks.",
+      },
+    };
+    const w = mount(ActionBar, {
+      attachTo: document.body,
+      props: { connectionId: "c1", actions: [prune] },
+    });
+    await w.find("button").trigger("click");
+    await flushPromises();
+    expect(document.body.textContent).toContain("No unused networks.");
+    expect(dialogButton("Prune networks")!.disabled).toBe(true);
+    w.unmount();
+  });
 });
