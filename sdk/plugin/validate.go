@@ -203,6 +203,9 @@ func validateSchemaShape(ctx string, schema Schema, add func(string, ...any)) {
 			}
 			seen[f.Key] = true
 			validateFieldRules(ctx, where, f, add)
+			if f.Layout != "" && f.Type != FieldArray {
+				add("%s: layout %q on %q field %q needs an array field", ctx, f.Layout, f.Type, where)
+			}
 			switch f.Type {
 			case FieldObject:
 				if len(f.Fields) == 0 {

@@ -61,6 +61,13 @@ function removeAt(index: number): void {
     items.value.filter((_, i) => i !== index),
   );
 }
+function move(from: number, to: number): void {
+  if (to < 0 || to >= items.value.length || from === to) return;
+  rows.move(from, to);
+  const next = items.value.slice();
+  next.splice(to, 0, ...next.splice(from, 1));
+  emit("update:modelValue", next);
+}
 function setObject(index: number, key: string, value: unknown): void {
   const next = items.value.slice();
   next[index] = {
@@ -99,6 +106,7 @@ function setScalar(index: number, value: unknown): void {
       :record="record"
       @update="setObject"
       @remove="removeAt"
+      @move="move"
     />
 
     <div

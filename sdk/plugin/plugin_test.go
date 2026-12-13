@@ -270,6 +270,12 @@ func TestValidateRejectsBadManifests(t *testing.T) {
 		{"table layout with a multi-line cell", "cannot show \"textarea\" field \"note\" in a cell", func(m *plugin.Manifest, _ *[]plugin.Route) {
 			m.Config = plugin.Schema{Groups: []plugin.Group{{Name: "g", Fields: []plugin.Field{{Key: "columns", Label: "C", Type: plugin.FieldArray, Layout: plugin.FieldLayoutTable, Item: &plugin.Field{Type: plugin.FieldObject, Fields: []plugin.Field{{Key: "note", Label: "N", Type: plugin.FieldTextarea}}}}}}}}
 		}},
+		{"table layout on a non-array field", "layout \"table\" on \"object\" field \"g.columns\" needs an array field", func(m *plugin.Manifest, _ *[]plugin.Route) {
+			m.Config = plugin.Schema{Groups: []plugin.Group{{Name: "g", Fields: []plugin.Field{{Key: "columns", Label: "C", Type: plugin.FieldObject, Layout: plugin.FieldLayoutTable, Fields: []plugin.Field{{Key: "name", Label: "N", Type: plugin.FieldText}}}}}}}
+		}},
+		{"table layout on a field inside array items", "layout \"table\" on \"text\" field", func(m *plugin.Manifest, _ *[]plugin.Route) {
+			m.Config = plugin.Schema{Groups: []plugin.Group{{Name: "g", Fields: []plugin.Field{{Key: "columns", Label: "C", Type: plugin.FieldArray, Item: &plugin.Field{Type: plugin.FieldObject, Fields: []plugin.Field{{Key: "name", Label: "N", Type: plugin.FieldText, Layout: plugin.FieldLayoutTable}}}}}}}}
+		}},
 		{"unknown field layout", "has unknown layout \"grid\"", func(m *plugin.Manifest, _ *[]plugin.Route) {
 			m.Config = plugin.Schema{Groups: []plugin.Group{{Name: "g", Fields: []plugin.Field{{Key: "columns", Label: "C", Type: plugin.FieldArray, Layout: "grid", Item: &plugin.Field{Type: plugin.FieldText}}}}}}
 		}},

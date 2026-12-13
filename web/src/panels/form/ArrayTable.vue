@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, nextTick, ref, useTemplateRef } from "vue";
 import Button from "primevue/button";
 import {
   FieldType,
@@ -30,7 +30,50 @@ const props = defineProps<{
 const emit = defineEmits<{
   update: [index: number, key: string, value: unknown];
   remove: [index: number];
+  move: [from: number, to: number];
 }>();
+
+// Column order matters (CREATE TABLE), so rows can move with their row
+// actions or Alt+Up/Down; focus follows the moved row and a live region says
+// where it went.
+const table = useTemplateRef<HTMLElement>("table");
+const announcement = ref("");
+
+function focusables(row: number, cell: string): HTMLElement[] {
+  const scope = table.value?.querySelector(
+    `[data-row="${row}"] [data-cell="${cell}"]`,
+  );
+  return [
+    ...(scope?.querySelectorAll<HTMLElement>(
+      "input:not([type=hidden]), textarea, button, [tabindex]:not([tabindex='-1'])",
+    ) ?? []),
+  ].filter((el) => !(el as HTMLButtonElement).disabled);
+}
+
+async function move(from: number, to: number, cell: string): Promise<void> {
+  if (to < 0 || to >= props.items.length) return;
+  emit("move", from, to);
+  announcement.value = `${props.rowLabel} ${from + 1} moved to position ${to + 1} of ${props.items.length}.`;
+  await nextTick();
+  // At the top or bottom the pressed button is disabled; its twin takes focus.
+  const target =
+    focusables(to, cell)[0] ??
+    focusables(to, cell === "up" ? "down" : "up")[0] ??
+    focusables(to, "actions")[0];
+  target?.focus();
+}
+
+function onKeydown(event: KeyboardEvent, index: number): void {
+  if (!event.altKey || (event.key !== "ArrowUp" && event.key !== "ArrowDown"))
+    return;
+  const target = event.target as HTMLElement;
+  // Comboboxes open their popup on Alt+Down; leave them their keys.
+  if (event.defaultPrevented || target.closest("[role=combobox]")) return;
+  event.preventDefault();
+  const cell =
+    target.closest<HTMLElement>("[data-cell]")?.dataset.cell ?? "actions";
+  void move(index, index + (event.key === "ArrowUp" ? -1 : 1), cell);
+}
 
 const narrow = new Set<string>([FieldType.Toggle]);
 const columns = computed(() =>
@@ -42,7 +85,7 @@ const columns = computed(() =>
           ? "minmax(5rem, 0.6fr)"
           : "minmax(8rem, 1fr)",
     ),
-    "2.25rem",
+    "auto",
   ].join(" "),
 );
 
@@ -55,7 +98,9 @@ function values(item: unknown): Record<string, unknown> {
   <div
     class="min-w-0 overflow-x-auto rounded-md border border-surface-200 dark:border-surface-800"
   >
+    <span class="sr-only" aria-live="polite">{{ announcement }}</span>
     <div
+      ref="table"
       class="min-w-0"
       :style="{ display: 'grid', gridTemplateColumns: columns }"
     >
@@ -79,12 +124,18 @@ function values(item: unknown): Record<string, unknown> {
         :key="keys[index]"
         role="group"
         :aria-label="`${rowLabel} ${index + 1}`"
+        :aria-keyshortcuts="
+          items.length > 1 ? 'Alt+ArrowUp Alt+ArrowDown' : undefined
+        "
         class="contents"
         data-test="array-table-row"
+        :data-row="index"
+        @keydown="onKeydown($event, index)"
       >
         <div
           v-for="f in fields"
           :key="f.key"
+          :data-cell="f.key"
           class="flex min-w-0 items-start border-b border-surface-100 px-1.5 py-1.5 dark:border-surface-800/60"
           :class="narrow.has(f.type) ? 'justify-center pt-2.5' : ''"
         >
@@ -103,8 +154,47 @@ function values(item: unknown): Record<string, unknown> {
           />
         </div>
         <div
-          class="flex items-start justify-center border-b border-surface-100 py-1.5 dark:border-surface-800/60"
+          class="flex items-start justify-center gap-0.5 border-b border-surface-100 px-1 py-1.5 dark:border-surface-800/60"
+          data-cell="actions"
         >
+          <span data-cell="up" class="contents">
+            <Button
+              type="button"
+              severity="secondary"
+              variant="text"
+              size="small"
+              :disabled="index === 0"
+              :aria-label="`Move ${rowLabel} ${index + 1} up`"
+              title="Move up (Alt+↑)"
+              @click="move(index, index - 1, 'up')"
+            >
+              <template #icon>
+                <AppIcon
+                  :icon="{ type: 'lucide', value: 'arrow-up' }"
+                  :size="15"
+                />
+              </template>
+            </Button>
+          </span>
+          <span data-cell="down" class="contents">
+            <Button
+              type="button"
+              severity="secondary"
+              variant="text"
+              size="small"
+              :disabled="index === items.length - 1"
+              :aria-label="`Move ${rowLabel} ${index + 1} down`"
+              title="Move down (Alt+↓)"
+              @click="move(index, index + 1, 'down')"
+            >
+              <template #icon>
+                <AppIcon
+                  :icon="{ type: 'lucide', value: 'arrow-down' }"
+                  :size="15"
+                />
+              </template>
+            </Button>
+          </span>
           <Button
             type="button"
             severity="danger"
