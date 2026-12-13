@@ -63,10 +63,23 @@ func TestSessionActionsConfirmAndHideWhenNotSignalable(t *testing.T) {
 		if a.VisibleWhen == nil || len(a.VisibleWhen.AllOf) != 1 || a.VisibleWhen.AllOf[0].Field != "canSignal" {
 			t.Fatalf("action %s must be gated on canSignal: %+v", id, a.VisibleWhen)
 		}
-		if a.OnSuccess != nil && a.OnSuccess.Navigate != "" {
-			t.Fatalf("action %s runs from the activity tables and must not navigate away: %+v", id, a.OnSuccess)
+		// Terminating ends the session, so its own detail returns to the list; a
+		// table inside a tab never navigates. Cancelling leaves the session.
+		want := plugin.NavigateTarget("")
+		if id == "postgresql.session.terminate" {
+			want = plugin.NavigateList
+		}
+		if got := navigation(a); got != want {
+			t.Fatalf("action %s navigates to %q, want %q", id, got, want)
 		}
 	}
+}
+
+func navigation(a plugin.Action) plugin.NavigateTarget {
+	if a.OnSuccess == nil {
+		return ""
+	}
+	return a.OnSuccess.Navigate
 }
 
 func TestSessionTablesRefreshAndOfferSignals(t *testing.T) {

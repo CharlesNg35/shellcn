@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mount, type VueWrapper } from "@vue/test-utils";
+import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
+import { useWorkspaceInvalidationStore } from "@/stores/workspaceInvalidation";
+import type { Action } from "@/types/projection";
 import { createPinia, setActivePinia } from "pinia";
 import DetailView from "./DetailView.vue";
 
@@ -248,5 +250,92 @@ describe("DetailView", () => {
 
     expect(wrapper.text()).toContain("Console");
     expect(wrapper.get('[data-test="panel"]').text()).toBe("table");
+  });
+
+  it("leaves before invalidating when an action removes the resource", async () => {
+    const order: string[] = [];
+    const store = useWorkspaceInvalidationStore();
+    vi.spyOn(store, "invalidate").mockImplementation(() => {
+      order.push("invalidate");
+    });
+    const terminate = {
+      id: "terminate",
+      label: "Terminate",
+      routeId: "x.terminate",
+      risk: "privileged",
+      onSuccess: { navigate: "list" },
+    } as unknown as Action;
+    const keep = { ...terminate, id: "cancel", onSuccess: undefined } as Action;
+    wrapper = mount(DetailView, {
+      props: {
+        connectionId: "c1",
+        row: { name: "s-1" },
+        actions: [terminate, keep],
+        detailActionIds: ["terminate", "cancel"],
+        detail: {
+          header: { title: "${resource.name}" },
+          tabs: [{ key: "overview", label: "Overview", panel: "document" }],
+        },
+        onActionDone: () => order.push("leave"),
+      },
+      global: { stubs: { PanelHost: true, AppIcon: true } },
+    });
+    const bar = wrapper.findComponent({ name: "ActionBar" });
+    bar.vm.$emit("done", terminate);
+    await flushPromises();
+    expect(order).toEqual(["leave", "invalidate"]);
+
+    order.length = 0;
+    bar.vm.$emit("done", keep);
+    await flushPromises();
+    expect(order).toEqual(["invalidate", "leave"]);
+  });
+
+  it("never leaves for an action run from a panel inside a tab", async () => {
+    const order: string[] = [];
+    const store = useWorkspaceInvalidationStore();
+    vi.spyOn(store, "invalidate").mockImplementation(() => {
+      order.push("invalidate");
+    });
+    const terminate = {
+      id: "terminate",
+      label: "Terminate",
+      routeId: "x.terminate",
+      risk: "privileged",
+      onSuccess: { navigate: "list" },
+    } as unknown as Action;
+    const done: Action[] = [];
+    wrapper = mount(DetailView, {
+      props: {
+        connectionId: "c1",
+        row: { name: "server" },
+        actions: [terminate],
+        detail: {
+          header: { title: "${resource.name}" },
+          tabs: [{ key: "sessions", label: "Sessions", panel: "table" }],
+        },
+        onActionDone: (a: Action) => {
+          done.push(a);
+          order.push("done");
+        },
+      },
+      global: {
+        stubs: {
+          PanelHost: {
+            name: "PanelHost",
+            props: ["panel"],
+            emits: ["action-done"],
+            template: "<div />",
+          },
+          AppIcon: true,
+        },
+      },
+    });
+    wrapper
+      .findComponent({ name: "PanelHost" })
+      .vm.$emit("action-done", terminate);
+    await flushPromises();
+    expect(order).toEqual(["invalidate", "done"]);
+    expect(done[0]?.onSuccess?.navigate).toBeUndefined();
   });
 });
