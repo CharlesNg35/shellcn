@@ -1,0 +1,263 @@
+package dockerengine
+
+import (
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+
+	"github.com/charlesng35/shellcn/sdk/plugin"
+)
+
+// composeScriptRun runs composeApplyScript under sh with a stub docker on
+// PATH that logs its argv and fails `config` or `up` when told to.
+type composeScriptRun struct {
+	dir, main, other, log string
+}
+
+func newComposeScriptRun(t *testing.T) composeScriptRun {
+	t.Helper()
+	if _, err := exec.LookPath("cmp"); err != nil {
+		t.Skip("cmp is not installed")
+	}
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "bin")
+	if err := os.Mkdir(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	stub := `#!/bin/sh
+echo "$*" >> "$STUB_LOG"
+case "$*" in
+  *" config -q") [ -n "$FAIL_CONFIG" ] && { echo "validating ` + composeCandidate + `: services.web additional properties 'imag' not allowed" >&2; exit 15; } ;;
+  *" up -d") [ -n "$FAIL_UP" ] && { echo "pull access denied for nope" >&2; exit 1; } ;;
+esac
+exit 0
+`
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(stub), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	r := composeScriptRun{dir: dir, main: filepath.Join(dir, "compose.yaml"), other: filepath.Join(dir, "compose.override.yaml"), log: filepath.Join(dir, "docker.log")}
+	if err := os.WriteFile(r.main, []byte("services:\n  web:\n    image: nginx:1\n"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+func (r composeScriptRun) run(t *testing.T, edited, original string, dry, force bool, env ...string) (int, string) {
+	t.Helper()
+	candidate, orig := filepath.Join(r.dir, "candidate.yaml"), filepath.Join(r.dir, "original.yaml")
+	_ = os.WriteFile(candidate, []byte(edited), 0o600)
+	_ = os.WriteFile(orig, []byte(original), 0o600)
+	script := strings.NewReplacer(composeCandidate, candidate, composeOriginal, orig).Replace(composeApplyScript)
+	cmd := exec.Command("sh", "-c", script, "sh", "shop", r.dir, r.main, flag(dry), flag(force), r.other)
+	cmd.Env = append([]string{"PATH=" + filepath.Join(r.dir, "bin") + ":/usr/bin:/bin", "STUB_LOG=" + r.log}, env...)
+	out, err := cmd.CombinedOutput()
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		return exit.ExitCode(), string(out)
+	}
+	if err != nil {
+		t.Fatalf("run script: %v", err)
+	}
+	return 0, string(out)
+}
+
+func (r composeScriptRun) calls() string {
+	b, _ := os.ReadFile(r.log)
+	return string(b)
+}
+
+func (r composeScriptRun) mainFile(t *testing.T) string {
+	t.Helper()
+	b, err := os.ReadFile(r.main)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+const loadedCompose = "services:\n  web:\n    image: nginx:1\n"
+
+func TestComposeApplyValidatesWithEveryProjectFileThenWritesInPlaceAndDeploys(t *testing.T) {
+	r := newComposeScriptRun(t)
+	before, _ := os.Stat(r.main)
+	edited := "services:\n  web:\n    image: nginx:2\n"
+	if code, out := r.run(t, edited, loadedCompose, false, false); code != 0 {
+		t.Fatalf("exit %d: %s", code, out)
+	}
+	calls := strings.Split(strings.TrimSpace(r.calls()), "\n")
+	if len(calls) != 2 ||
+		!strings.HasPrefix(calls[0], "compose -p shop --project-directory "+r.dir+" -f "+filepath.Join(r.dir, "candidate.yaml")+" -f "+r.other+" config -q") ||
+		calls[1] != "compose -p shop --project-directory "+r.dir+" -f "+r.main+" -f "+r.other+" up -d" {
+		t.Fatalf("docker calls = %q, want config over the edit and the override, then up over the saved file", calls)
+	}
+	if got := r.mainFile(t); got != edited {
+		t.Fatalf("compose file = %q, want the edit", got)
+	}
+	after, _ := os.Stat(r.main)
+	if after.Mode() != before.Mode() || after.Sys().(*syscall.Stat_t).Ino != before.Sys().(*syscall.Stat_t).Ino {
+		t.Fatal("the compose file was replaced, not rewritten in place: its mode or inode changed")
+	}
+}
+
+func TestComposeApplyDryRunOnlyValidates(t *testing.T) {
+	r := newComposeScriptRun(t)
+	if code, out := r.run(t, "services:\n  web:\n    image: nginx:2\n", loadedCompose, true, false); code != 0 {
+		t.Fatalf("exit %d: %s", code, out)
+	}
+	if calls := r.calls(); strings.Count(calls, "\n") != 1 || !strings.Contains(calls, "config -q") {
+		t.Fatalf("docker calls = %q, want only the config check", calls)
+	}
+	if r.mainFile(t) != loadedCompose {
+		t.Fatal("a dry run wrote the compose file")
+	}
+}
+
+func TestComposeApplyRejectsAnInvalidEditWithoutWriting(t *testing.T) {
+	r := newComposeScriptRun(t)
+	code, out := r.run(t, "services:\n  web:\n    imag: x\n", loadedCompose, false, false, "FAIL_CONFIG=1")
+	if code != composeExitInvalid || !strings.Contains(out, "additional properties 'imag' not allowed") {
+		t.Fatalf("exit %d (%s), want the invalid exit with Compose's message", code, out)
+	}
+	if r.mainFile(t) != loadedCompose || strings.Contains(r.calls(), " up ") {
+		t.Fatal("an invalid edit was written or deployed")
+	}
+	err := composeApplyError(code, strings.ReplaceAll(out, composeCandidate, r.main), r.main)
+	if !errors.Is(err, plugin.ErrInvalidInput) || !strings.Contains(err.Error(), r.main+": services.web") {
+		t.Fatalf("err = %v, want invalid input naming the real file, not the temp copy", err)
+	}
+}
+
+func TestComposeApplyRefusesAFileChangedOnTheHostUnlessForced(t *testing.T) {
+	r := newComposeScriptRun(t)
+	edited := "services:\n  web:\n    image: nginx:2\n"
+	stale := "services:\n  web:\n    image: nginx:0\n"
+	code, _ := r.run(t, edited, stale, false, false)
+	if code != composeExitConflict || r.calls() != "" || r.mainFile(t) != loadedCompose {
+		t.Fatalf("exit %d, calls %q: want a conflict before any docker call or write", code, r.calls())
+	}
+	if !errors.Is(composeApplyError(code, "", r.main), plugin.ErrConflict) {
+		t.Fatal("a changed file must map to a conflict")
+	}
+	if code, out := r.run(t, edited, stale, false, true); code != 0 || r.mainFile(t) != edited {
+		t.Fatalf("forced apply exit %d (%s), want it written", code, out)
+	}
+}
+
+func TestComposeApplyReportsASavedFileWhoseUpFailed(t *testing.T) {
+	r := newComposeScriptRun(t)
+	edited := "services:\n  web:\n    image: nope\n"
+	code, out := r.run(t, edited, loadedCompose, false, false, "FAIL_UP=1")
+	if code != composeExitUp || r.mainFile(t) != edited {
+		t.Fatalf("exit %d, want the up failure after the file was written", code)
+	}
+	err := composeApplyError(code, out, r.main)
+	if !errors.Is(err, plugin.ErrUnavailable) || !strings.Contains(err.Error(), "was saved, but `docker compose up` failed: pull access denied") {
+		t.Fatalf("err = %v, want it to say the file was saved and why up failed", err)
+	}
+}
+
+func TestComposeProjectWithoutAFileOnTheHostIsNotEditable(t *testing.T) {
+	c := summaryContainer("web", "web", "running", "img", nil, nil)
+	c["Labels"] = map[string]string{ComposeProjectLabel: "bare"}
+	_, s := newCountingDaemon(t, map[string]any{"/containers/json": []map[string]any{c}})
+	if _, err := s.composeProjectFor(t.Context(), "bare"); !errors.Is(err, plugin.ErrNotSupported) {
+		t.Fatalf("err = %v, want not supported for a project with no compose file label", err)
+	}
+}
+
+func TestComposeEditorIsDeclaredOnlyWhereTheEngineOffersIt(t *testing.T) {
+	with := Engine{Prefix: "docker", Title: "Docker", ComposeEditor: true}
+	routes := map[string]plugin.Route{}
+	for _, r := range with.Routes() {
+		routes[r.ID] = r
+	}
+	apply, ok := routes["docker.compose.apply"]
+	if !ok || apply.Risk != plugin.RiskDestructive || !apply.Critical || apply.Method != plugin.MethodPost || apply.Timeout != composeApplyTimeout {
+		t.Fatalf("apply route = %+v, want a critical destructive POST with the long timeout", apply)
+	}
+	if r := routes["docker.compose.file"]; r.Method != plugin.MethodGet || r.Permission != "docker.compose.read" {
+		t.Fatalf("file route = %+v, want a compose.read GET", r)
+	}
+	tab := with.composeFileTab(map[string]string{"project": "${resource.uid}"})
+	if len(tab) != 1 || tab[0].Type != plugin.PanelCodeEditor {
+		t.Fatalf("compose file tab = %+v", tab)
+	}
+	cfg := tab[0].Config.(plugin.CodeEditorConfig)
+	if cfg.SaveRouteID != "docker.compose.apply" || cfg.DryRunKey == "" || cfg.OriginalKey == "" || !cfg.ReviewBeforeSave || cfg.SaveLabel != "Deploy" {
+		t.Fatalf("editor config = %+v, want review-first Deploy with a dry-run check and conflict guard", cfg)
+	}
+
+	without := Engine{Prefix: "podman", Title: "Podman"}
+	for _, r := range without.Routes() {
+		if strings.HasPrefix(r.ID, "podman.compose.file") || r.ID == "podman.compose.apply" {
+			t.Fatalf("route %s declared without ComposeEditor", r.ID)
+		}
+	}
+	if len(without.composeFileTab(nil)) != 0 {
+		t.Fatal("compose file tab declared without ComposeEditor")
+	}
+}
+
+func TestComposeEditorStaysInsideTheProjectDirectory(t *testing.T) {
+	for _, tc := range []struct {
+		wd    string
+		files []string
+		ok    bool
+	}{
+		{"/srv/shop", []string{"/srv/shop/compose.yaml", "/srv/shop/override.yaml"}, true},
+		{"/", []string{"/etc/shadow"}, false},
+		{"/srv/shop", []string{"/etc/shadow"}, false},
+		{"/srv/shop", []string{"/srv/shop/../../etc/shadow"}, false},
+		{"/srv/shop", []string{"/srv/shopping/compose.yaml"}, false},
+		{"srv/shop", []string{"srv/shop/compose.yaml"}, false},
+		{"/srv/shop/", []string{"/srv/shop/compose.yaml"}, false},
+	} {
+		if got := composePathsConfined(composeProject{workdir: tc.wd, files: tc.files}); got != tc.ok {
+			t.Errorf("confined(%q, %q) = %v, want %v", tc.wd, tc.files, got, tc.ok)
+		}
+	}
+}
+
+func TestComposeEditorRefusesAComposeFileThatSymlinksOutOfTheProject(t *testing.T) {
+	r := newComposeScriptRun(t)
+	outside := filepath.Join(t.TempDir(), "secret")
+	if err := os.WriteFile(outside, []byte("root:x:0:0\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(r.main); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, r.main); err != nil {
+		t.Fatal(err)
+	}
+
+	read := exec.Command("sh", "-c", composeReadScript, "sh", r.dir, r.main)
+	out, err := read.CombinedOutput()
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != composeExitOutside || strings.Contains(string(out), "root:x") {
+		t.Fatalf("read exit %v, output %q: want it refused without the outside file's content", err, out)
+	}
+
+	code, _ := r.run(t, "services: {}\n", "root:x:0:0\n", false, true)
+	if code != composeExitOutside || r.calls() != "" {
+		t.Fatalf("apply exit %d, docker calls %q: want it refused before any check or write", code, r.calls())
+	}
+	if b, _ := os.ReadFile(outside); string(b) != "root:x:0:0\n" {
+		t.Fatalf("the outside file was written: %q", b)
+	}
+	if err := composeApplyError(code, "", r.main); !errors.Is(err, plugin.ErrNotSupported) {
+		t.Fatalf("err = %v, want not supported", err)
+	}
+}
+
+func TestComposeReadScriptReadsAFileInsideTheProject(t *testing.T) {
+	r := newComposeScriptRun(t)
+	out, err := exec.Command("sh", "-c", composeReadScript, "sh", r.dir, r.main).Output()
+	if err != nil || string(out) != loadedCompose {
+		t.Fatalf("read = %q, %v; want the file", out, err)
+	}
+}

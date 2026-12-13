@@ -440,7 +440,7 @@ func (s *Session) ensureHelperImage(ctx context.Context, ref string) error {
 	pullCtx, cancel := context.WithTimeout(ctx, helperPullTimeout)
 	defer cancel()
 	if err := s.pullImage(pullCtx, ref); err != nil {
-		return fmt.Errorf("%w: the volume backup runs a %s helper container, which is not on the host and could not be pulled (%v); pull or load %s on the host, then retry",
+		return fmt.Errorf("%w: this runs a %s helper container, which is not on the host and could not be pulled (%v); pull or load %s on the host, then retry",
 			plugin.ErrUnavailable, ref, err, ref)
 	}
 	return nil

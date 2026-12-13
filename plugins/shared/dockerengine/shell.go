@@ -98,9 +98,11 @@ func (s *Session) pullImage(ctx context.Context, ref string) error {
 	return nil
 }
 
-func engineShellCreateOptions(ep endpoint) dockerclient.ContainerCreateOptions {
-	env := []string{"DOCKER_HOST=unix:///var/run/docker.sock"}
-	binds := []string{"/var/run/docker.sock:/var/run/docker.sock:rw"}
+// engineSocketAccess is how a helper container reaches the engine it runs on:
+// the daemon's unix socket mounted at the default path, or its TCP address.
+func engineSocketAccess(ep endpoint) (env, binds []string) {
+	env = []string{"DOCKER_HOST=unix:///var/run/docker.sock"}
+	binds = []string{"/var/run/docker.sock:/var/run/docker.sock:rw"}
 	if ep.network == "unix" && ep.address != "" {
 		binds = []string{fmt.Sprintf("%s:/var/run/docker.sock:rw", ep.address)}
 	}
@@ -108,6 +110,11 @@ func engineShellCreateOptions(ep endpoint) dockerclient.ContainerCreateOptions {
 		env = []string{fmt.Sprintf("DOCKER_HOST=tcp://%s", ep.address)}
 		binds = nil
 	}
+	return env, binds
+}
+
+func engineShellCreateOptions(ep endpoint) dockerclient.ContainerCreateOptions {
+	env, binds := engineSocketAccess(ep)
 	return dockerclient.ContainerCreateOptions{
 		Name: engineShellName,
 		Config: &container.Config{

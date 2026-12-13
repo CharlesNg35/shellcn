@@ -144,6 +144,11 @@ func (e Engine) Routes() []plugin.Route {
 		e.ws("events.object.watch", "/events/object", "events.read", safe, nil, DockerObjectWatch),
 		e.ws("events.timeline.watch", "/events/timeline", "events.read", safe, nil, DockerTimelineWatch),
 	}
+	if e.ComposeEditor {
+		apply := e.critical(e.do("compose.apply", post, "/compose/{project}/file", "compose.write", destr, nil, ComposeApply))
+		apply.Timeout = composeApplyTimeout
+		routes = append(routes, e.get("compose.file", "/compose/{project}/file", "compose.read", ComposeFile), apply)
+	}
 	if e.EngineShell {
 		routes = append(routes, e.ws("engine.shell", "/engine/shell", "engine.shell", privil, ExecSchema(), EngineShellStream))
 	}
