@@ -9,7 +9,6 @@ import { installFetch } from "@/test/fetchMock";
 import { seedConnection } from "@/test/seedConnection";
 import { useConnectionsStore } from "@/stores/connections";
 import TablePanel from "./TablePanel.vue";
-import { formatDateTimeCell } from "./cellDisplay";
 import { usePreferencesState } from "@/stores/preferences";
 import {
   ColumnType,
@@ -510,7 +509,7 @@ describe("TablePanel", () => {
 
     prefs.update({ density: "compact", defaultPageSize: 100 });
     await flushPromises();
-    const dt = w.findComponent({ name: "DataTable" });
+    const dt = w.findComponent({ name: "Paginator" });
     expect(dt.props("rows")).toBe(100);
     expect(urls.at(-1)).toContain("limit=100");
     expect(
