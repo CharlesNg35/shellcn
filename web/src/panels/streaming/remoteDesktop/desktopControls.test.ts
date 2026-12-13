@@ -367,4 +367,16 @@ describe("remote desktop panel toolbar", () => {
       w.unmount();
     }
   });
+
+  it("marks keyboard capture once and shows no rate before it is measured", async () => {
+    const { w } = await mountPanel();
+    expect(w.get('[data-testid="desktop-readout"]').text()).toContain("— B/s");
+    const viewport = w.get('[role="application"]');
+    expect(viewport.classes()).toContain("focus-within:outline-2");
+    (viewport.element as HTMLElement).focus();
+    await flushPromises();
+    expect(w.find('[data-testid="desktop-capture-hint"]').exists()).toBe(true);
+    expect(w.text()).toContain("Ctrl+Alt+Shift");
+    w.unmount();
+  });
 });

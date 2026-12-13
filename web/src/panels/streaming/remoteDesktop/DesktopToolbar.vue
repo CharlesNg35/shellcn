@@ -93,7 +93,8 @@ const readout = computed(() => {
     props.rate.width && props.rate.height
       ? `${props.rate.width}×${props.rate.height}`
       : "";
-  return [size, formatRate(props.rate.bytesPerSecond)]
+  const rate = props.rate.bytesPerSecond;
+  return [size, rate === null ? "— B/s" : formatRate(rate)]
     .filter(Boolean)
     .join(" · ");
 });

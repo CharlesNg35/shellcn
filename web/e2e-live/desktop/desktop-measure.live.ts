@@ -366,7 +366,8 @@ for (const target of targets) {
     // Long session with constant screen activity.
     onTarget(
       target.service,
-      "DISPLAY=:0 nohup xterm -geometry 110x45+0+0 -e sh -c 'while :; do ls -lR /usr; done' >/dev/null 2>&1 & echo $! > /tmp/live-soak.pid",
+      // xrdp runs each logon on its own display, so flood every display.
+      "for x in /tmp/.X11-unix/X*; do DISPLAY=:${x#/tmp/.X11-unix/X} nohup xterm -geometry 110x45+0+0 -e sh -c 'while :; do ls -lR /usr; done' >/dev/null 2>&1 & echo $! >> /tmp/live-soak.pid; done",
     );
     await page.waitForTimeout(3000);
     const animation = await updatesWhile(page, () => page.waitForTimeout(8000));

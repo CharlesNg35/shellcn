@@ -9,7 +9,7 @@ import {
   watch,
 } from "vue";
 import Button from "primevue/button";
-import { useEventListener } from "@vueuse/core";
+import { useEventListener, useTimeoutFn } from "@vueuse/core";
 import { ApiError } from "@/api/client";
 import { prepareStream, resolveParams } from "@/api/dataSource";
 import { registerConnectionCleanup } from "@/stores/connectionCleanup";
@@ -133,9 +133,21 @@ useEventListener(
   { capture: true, passive: true },
 );
 
+// The first time the desktop takes the keyboard, say so and how to get it back.
+const captureHint = ref(false);
+let hintShown = false;
+const hideHint = useTimeoutFn(() => (captureHint.value = false), 4000, {
+  immediate: false,
+});
+
 // The viewport is the tab stop, but noVNC only reads keys on its own canvas.
 function onViewportFocus(event: FocusEvent): void {
   if (event.target === container.value) remoteSession?.focus();
+  if (loaded.value && !hintShown) {
+    hintShown = true;
+    captureHint.value = true;
+    hideHint.start();
+  }
   void controls.clipboard.syncOnFocus();
 }
 
@@ -475,7 +487,7 @@ onUnmounted(() => {
 
     <div
       ref="container"
-      class="relative min-h-0 flex-1 focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-primary-500"
+      class="relative min-h-0 flex-1 outline-offset-[-2px] focus-within:outline-2 focus-within:outline-primary-500/70 focus-within:outline-solid"
       role="application"
       tabindex="0"
       aria-label="Remote desktop viewport"
@@ -486,6 +498,22 @@ onUnmounted(() => {
         Keys typed here go to the remote machine. Press {{ ESCAPE_CHORD_LABEL }}
         together to return focus to the page.
       </p>
+      <Transition
+        enter-from-class="opacity-0"
+        leave-to-class="opacity-0"
+        enter-active-class="transition-opacity duration-200 motion-reduce:transition-none"
+        leave-active-class="transition-opacity duration-300 motion-reduce:transition-none"
+      >
+        <div
+          v-if="captureHint && loaded"
+          class="pointer-events-none absolute top-3 left-1/2 z-10 -translate-x-1/2 rounded-full bg-surface-900/90 px-3 py-1 text-xs text-surface-100 shadow-lg"
+          aria-hidden="true"
+          data-testid="desktop-capture-hint"
+        >
+          Keyboard goes to the remote desktop · press
+          <kbd class="font-mono">{{ ESCAPE_CHORD_LABEL }}</kbd> to release it
+        </div>
+      </Transition>
       <PanelLoader
         v-if="!loaded && firstConnect"
         label="Connecting"
