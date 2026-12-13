@@ -567,3 +567,132 @@ for (const width of [1920, 1280, 1024, 390]) {
     await snap(page, `settings-${width}`);
   });
 }
+
+test("Settings density and page size change an open table", async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  const manifest = await pluginManifest(page.request, "postgresql");
+  const name = uniqueName("live-prefs");
+  await createConnection(
+    page,
+    manifest.title,
+    name,
+    connectionSpecs.postgresql.fields(),
+  );
+  await page.evaluate(() => localStorage.removeItem("shellcn.preferences"));
+  await openConnection(page, name);
+  await expect(
+    main(page).getByRole("button", { name: "Disconnect" }),
+  ).toBeVisible({ timeout: 30_000 });
+  await expandTree(page, ["Databases", "shop", "public"]);
+  const firstPage = page.waitForResponse((r) => /[?&]limit=50\b/.test(r.url()));
+  await openTreeItem(page, "customers");
+  await firstPage;
+  const table = main(page).getByRole("grid").last();
+  const density = main(page).locator('[data-test="table-density"]');
+  await expect(density).toHaveAttribute("aria-pressed", "false");
+  const rowHeight = async () =>
+    (await table.getByRole("row").nth(1).boundingBox())!.height;
+  const comfortable = await rowHeight();
+
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  await expect(page).toHaveURL(/\/settings/);
+  await page
+    .locator('[data-test="pref-density"]')
+    .getByRole("button", { name: "Compact" })
+    .click();
+  await page.locator("#pref-page-size").click();
+  await page.getByRole("option", { name: "100 rows" }).click();
+  await snapCurrent(page, "settings-compact-100");
+
+  await page.goBack();
+  await expect(density).toHaveAttribute("aria-pressed", "true");
+  await expect
+    .poll(rowHeight, { timeout: 10_000 })
+    .toBeLessThan(comfortable - 4);
+  await expect(main(page).getByText(/^1\s*[–-]\s*100$/)).toBeVisible();
+  await snapCurrent(page, "table-compact-100");
+  await page.evaluate(() => localStorage.removeItem("shellcn.preferences"));
+});
+
+test("a changed SSH host key is a server identity warning with a deliberate trust path", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const ssh = live.targets.ssh;
+  const name = uniqueName("live-keychanged");
+  await page.goto("/");
+  const pinned = `SHA256:${"A".repeat(43)}`;
+  await api(page, "POST", "/connections", {
+    name,
+    protocol: "ssh",
+    transport: "direct",
+    config: {
+      host: ssh.host,
+      port: ssh.port,
+      user: ssh.user,
+      password: ssh.password,
+      host_key: pinned,
+    },
+    preserveCredentials: [],
+    recording: {},
+    environment: "dev",
+  });
+  await openConnection(page, name);
+  const card = main(page);
+  await expect(card.getByText("Server identity changed")).toBeVisible({
+    timeout: 30_000,
+  });
+  await expect(card.getByText("This may be an attack")).toBeVisible();
+  await expect(card.getByTestId("trust-expected")).toContainText(pinned);
+  await expect(card.getByTestId("trust-fingerprint")).toContainText(
+    /SHA256:[A-Za-z0-9+/]{43}/,
+  );
+  await expect(card.getByText("Authentication failed")).toHaveCount(0);
+  await snapCurrent(page, "host-key-changed");
+  await card
+    .getByRole("button", { name: "Trust the new host key and connect" })
+    .click();
+  await expect(card.getByRole("button", { name: "Disconnect" })).toBeVisible({
+    timeout: 30_000,
+  });
+});
+
+test("home keeps connections that need attention across reloads", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const name = uniqueName("live-attention");
+  await page.goto("/");
+  await api(page, "POST", "/connections", {
+    name,
+    protocol: "postgresql",
+    transport: "direct",
+    config: {
+      host: pg.host,
+      port: 1,
+      database: pg.database,
+      username: pg.user,
+      password: pg.password,
+    },
+    preserveCredentials: [],
+    recording: {},
+    environment: "dev",
+  });
+  await openConnection(page, name);
+  await expect(
+    main(page).getByText("Connection refused", { exact: true }),
+  ).toBeVisible({
+    timeout: 30_000,
+  });
+  await page.goto("/");
+  await page.reload();
+  const health = page.locator('[data-test="home-health"]');
+  await expect(health).toContainText(name);
+  const stat = page
+    .locator("dl > div")
+    .filter({ has: page.getByText("Need attention", { exact: true }) });
+  await expect(stat.locator("dd")).not.toHaveText("0");
+  await snap(page, "home-attention-after-reload");
+});
