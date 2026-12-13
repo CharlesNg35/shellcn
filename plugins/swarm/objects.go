@@ -17,12 +17,12 @@ import (
 
 func secretConfigColumns() []plugin.Column {
 	return []plugin.Column{
-		{Key: "name", Label: "Name", Sortable: true},
+		{Key: "name", Label: "Name", Sortable: true, Filterable: true},
 		{Key: "usedBy", Label: "Used by"},
-		{Key: "services", Label: "Services", Type: plugin.ColumnNumber, Sortable: true},
-		{Key: "stack", Label: "Stack", Sortable: true},
-		{Key: "createdAt", Label: "Created", Type: plugin.ColumnRelativeTime, Sortable: true},
-		{Key: "updatedAt", Label: "Updated", Type: plugin.ColumnRelativeTime, Sortable: true},
+		{Key: "services", Label: "Services", Type: plugin.ColumnNumber, Sortable: true, Filterable: true},
+		{Key: "stack", Label: "Stack", Sortable: true, Filterable: true},
+		{Key: "createdAt", Label: "Created", Type: plugin.ColumnRelativeTime, Sortable: true, Filterable: true},
+		{Key: "updatedAt", Label: "Updated", Type: plugin.ColumnRelativeTime, Sortable: true, Filterable: true},
 	}
 }
 

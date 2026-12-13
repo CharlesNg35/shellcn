@@ -3,7 +3,6 @@ package dockerengine
 import (
 	"context"
 	"fmt"
-	"sort"
 	"strings"
 	"time"
 
@@ -21,10 +20,10 @@ import (
 // PrunableColumns are the columns of every prune preview table.
 func PrunableColumns() []plugin.Column {
 	return []plugin.Column{
-		{Key: "name", Label: "Name", Sortable: true},
+		{Key: "name", Label: "Name", Sortable: true, Filterable: true},
 		{Key: "detail", Label: "Detail"},
-		{Key: "size", Label: "Size", Type: plugin.ColumnBytes, Sortable: true},
-		{Key: "createdAt", Label: "Created", Type: plugin.ColumnRelativeTime, Sortable: true},
+		{Key: "size", Label: "Size", Type: plugin.ColumnBytes, Sortable: true, Filterable: true},
+		{Key: "createdAt", Label: "Created", Type: plugin.ColumnRelativeTime, Sortable: true, Filterable: true},
 	}
 }
 
@@ -40,12 +39,7 @@ func prunableRow(kind, id, name, detail string, size int64, created string) Row 
 }
 
 func pageBySize(rc *plugin.RequestContext, rows []Row) (any, error) {
-	sort.SliceStable(rows, func(i, j int) bool {
-		a, _ := rows[i]["size"].(int64)
-		b, _ := rows[j]["size"].(int64)
-		return a > b
-	})
-	return PageRows(rc, rows)
+	return plugin.PageRows(rc, rows, plugin.SortKey{Field: "size", Desc: true})
 }
 
 func isStoppedState(state container.ContainerState) bool {

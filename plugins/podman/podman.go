@@ -83,14 +83,14 @@ func inspectDetailConfig() plugin.ObjectDetailConfig {
 
 func podResource() plugin.ResourceType {
 	columns := []plugin.Column{
-		{Key: "name", Label: "Name", Sortable: true},
-		{Key: "status", Label: "Status", Type: plugin.ColumnBadge, Sortable: true, Severities: dockerengine.StateSeverities()},
-		{Key: "containers", Label: "Containers", Type: plugin.ColumnNumber, Sortable: true},
-		{Key: "createdAt", Label: "Created", Type: plugin.ColumnDateTime, Sortable: true},
+		{Key: "name", Label: "Name", Sortable: true, Filterable: true},
+		{Key: "status", Label: "Status", Type: plugin.ColumnBadge, Sortable: true, Filterable: true, Severities: dockerengine.StateSeverities()},
+		{Key: "containers", Label: "Containers", Type: plugin.ColumnNumber, Sortable: true, Filterable: true},
+		{Key: "createdAt", Label: "Created", Type: plugin.ColumnDateTime, Sortable: true, Filterable: true},
 	}
 	podContainerColumns := []plugin.Column{
-		{Key: "name", Label: "Name", Sortable: true},
-		{Key: "state", Label: "State", Type: plugin.ColumnBadge, Sortable: true, Severities: dockerengine.StateSeverities()},
+		{Key: "name", Label: "Name", Sortable: true, Filterable: true},
+		{Key: "state", Label: "State", Type: plugin.ColumnBadge, Sortable: true, Filterable: true, Severities: dockerengine.StateSeverities()},
 	}
 	return plugin.ResourceType{
 		Kind: "pod", Title: "Pods", List: plugin.DataSource{RouteID: "podman.pods.list"}, Columns: columns,
