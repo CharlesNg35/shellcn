@@ -124,11 +124,11 @@ func parseOptions(cfg plugin.ConnectConfig) (optionsData, error) {
 	if database == "" {
 		database = "admin"
 	}
-	tlsMode := stringDefault(cfg.String("tls_mode"), "disable")
+	tlsMode := cfg.StringOr("tls_mode", "disable")
 	auth := dbcred.ApplyPasswordCredential(cfg, cfg.String("username"), cfg.String("password"))
 	clientCertificate := dbcred.ApplyClientCertificateCredential(cfg, clientCertField, "", tlsMode, "").ClientCertificate
 	authMechanism := strings.TrimSpace(cfg.String("auth_mechanism"))
-	authSource := stringDefault(cfg.String("auth_source"), "admin")
+	authSource := cfg.StringOr("auth_source", "admin")
 	certAuthMode := cfg.String("auth") == authClientCert || cfg.CredentialValueFor(authCertField, "certificate") != ""
 	if certAuthMode {
 		certAuth := dbcred.ApplyClientCertificateCredential(cfg, authCertField, cfg.String("username"), tlsMode, "")
@@ -142,10 +142,7 @@ func parseOptions(cfg plugin.ConnectConfig) (optionsData, error) {
 	if certAuthMode && clientCertificate == "" {
 		return optionsData{}, fmt.Errorf("%w: client certificate is required", plugin.ErrInvalidInput)
 	}
-	limit := intValue(cfg.Config["document_limit"], defaultDocLimit)
-	if limit > plugin.MaxPageLimit {
-		limit = plugin.MaxPageLimit
-	}
+	limit := cfg.IntIn("document_limit", defaultDocLimit, 1, plugin.MaxPageLimit)
 	return optionsData{
 		Host:              host,
 		Port:              port,
@@ -157,10 +154,10 @@ func parseOptions(cfg plugin.ConnectConfig) (optionsData, error) {
 		TLSMode:           tlsMode,
 		CACertificate:     cfg.String("ca_certificate"),
 		ClientCertificate: clientCertificate,
-		ReadOnly:          boolValue(cfg.Config["read_only"], true),
-		RequireConfirm:    boolValue(cfg.Config["require_write_confirmation"], true),
-		Timeout:           durationValue(cfg.Config["timeout"], defaultTimeout),
-		PoolSize:          intValue(cfg.Config["pool_size"], defaultPoolSize),
+		ReadOnly:          cfg.BoolOr("read_only", true),
+		RequireConfirm:    cfg.BoolOr("require_write_confirmation", true),
+		Timeout:           cfg.Duration("timeout", defaultTimeout),
+		PoolSize:          cfg.IntIn("pool_size", defaultPoolSize, 1, 0),
 		DocumentLimit:     limit,
 	}, nil
 }
@@ -231,54 +228,4 @@ func mongoTLSConfig(opts optionsData) (*tls.Config, error) {
 		cfg.Certificates = []tls.Certificate{cert}
 	}
 	return cfg, nil
-}
-
-func boolValue(v any, def bool) bool {
-	if b, ok := v.(bool); ok {
-		return b
-	}
-	return def
-}
-
-func intValue(v any, def int) int {
-	switch n := v.(type) {
-	case int:
-		if n > 0 {
-			return n
-		}
-	case int64:
-		if n > 0 {
-			return int(n)
-		}
-	case float64:
-		if n > 0 {
-			return int(n)
-		}
-	}
-	return def
-}
-
-func durationValue(v any, def time.Duration) time.Duration {
-	switch t := v.(type) {
-	case string:
-		if d, err := time.ParseDuration(strings.TrimSpace(t)); err == nil && d > 0 {
-			return d
-		}
-	case float64:
-		if t > 0 {
-			return time.Duration(t) * time.Second
-		}
-	case int:
-		if t > 0 {
-			return time.Duration(t) * time.Second
-		}
-	}
-	return def
-}
-
-func stringDefault(v, def string) string {
-	if strings.TrimSpace(v) == "" {
-		return def
-	}
-	return strings.TrimSpace(v)
 }

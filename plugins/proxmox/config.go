@@ -86,7 +86,7 @@ func parseConnectOptions(cfg plugin.ConnectConfig) (connectOptions, error) {
 
 	opts := connectOptions{
 		Addr:      net.JoinHostPort(host, strconv.Itoa(port)),
-		VerifyTLS: boolValue(cfg, "verify_tls", false),
+		VerifyTLS: cfg.BoolOr("verify_tls", false),
 	}
 
 	switch strings.TrimSpace(cfg.String("auth")) {
@@ -117,11 +117,4 @@ func parseConnectOptions(cfg plugin.ConnectConfig) (connectOptions, error) {
 		}
 	}
 	return opts, nil
-}
-
-func boolValue(cfg plugin.ConnectConfig, key string, def bool) bool {
-	if v, ok := cfg.Config[key].(bool); ok {
-		return v
-	}
-	return def
 }

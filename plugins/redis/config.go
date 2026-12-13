@@ -117,15 +117,9 @@ func parseOptions(cfg plugin.ConnectConfig) (options, error) {
 	default:
 		return options{}, fmt.Errorf("%w: unsupported authentication method", plugin.ErrInvalidInput)
 	}
-	tlsMode := stringDefault(cfg.String("tls_mode"), "disable")
-	scanCount := intValue(cfg.Config["scan_count"], defaultScanCount)
-	if scanCount > plugin.MaxPageLimit {
-		scanCount = plugin.MaxPageLimit
-	}
-	valueLimit := intValue(cfg.Config["value_limit"], defaultValueLimit)
-	if valueLimit > plugin.MaxPageLimit {
-		valueLimit = plugin.MaxPageLimit
-	}
+	tlsMode := cfg.StringOr("tls_mode", "disable")
+	scanCount := cfg.IntIn("scan_count", defaultScanCount, 1, plugin.MaxPageLimit)
+	valueLimit := cfg.IntIn("value_limit", defaultValueLimit, 1, plugin.MaxPageLimit)
 	pattern := strings.TrimSpace(cfg.String("key_pattern"))
 	if pattern == "" {
 		pattern = "*"
@@ -139,10 +133,10 @@ func parseOptions(cfg plugin.ConnectConfig) (options, error) {
 		TLSMode:           tlsMode,
 		CACertificate:     cfg.String("ca_certificate"),
 		ClientCertificate: dbcred.ApplyClientCertificateCredential(cfg, clientCertField, "", tlsMode, "").ClientCertificate,
-		ReadOnly:          boolValue(cfg.Config["read_only"], true),
-		RequireConfirm:    boolValue(cfg.Config["require_write_confirmation"], true),
-		Timeout:           durationValue(cfg.Config["timeout"], defaultTimeout),
-		PoolSize:          intValue(cfg.Config["pool_size"], defaultPoolSize),
+		ReadOnly:          cfg.BoolOr("read_only", true),
+		RequireConfirm:    cfg.BoolOr("require_write_confirmation", true),
+		Timeout:           cfg.Duration("timeout", defaultTimeout),
+		PoolSize:          cfg.IntIn("pool_size", defaultPoolSize, 1, 0),
 		ScanCount:         scanCount,
 		ValueLimit:        valueLimit,
 		KeyPattern:        pattern,
@@ -200,54 +194,4 @@ func redisTLSConfig(opts options) (*tls.Config, error) {
 		cfg.Certificates = []tls.Certificate{cert}
 	}
 	return cfg, nil
-}
-
-func boolValue(v any, def bool) bool {
-	if b, ok := v.(bool); ok {
-		return b
-	}
-	return def
-}
-
-func intValue(v any, def int) int {
-	switch n := v.(type) {
-	case int:
-		if n > 0 {
-			return n
-		}
-	case int64:
-		if n > 0 {
-			return int(n)
-		}
-	case float64:
-		if n > 0 {
-			return int(n)
-		}
-	}
-	return def
-}
-
-func durationValue(v any, def time.Duration) time.Duration {
-	switch t := v.(type) {
-	case string:
-		if d, err := time.ParseDuration(strings.TrimSpace(t)); err == nil && d > 0 {
-			return d
-		}
-	case float64:
-		if t > 0 {
-			return time.Duration(t) * time.Second
-		}
-	case int:
-		if t > 0 {
-			return time.Duration(t) * time.Second
-		}
-	}
-	return def
-}
-
-func stringDefault(v, def string) string {
-	if strings.TrimSpace(v) == "" {
-		return def
-	}
-	return strings.TrimSpace(v)
 }

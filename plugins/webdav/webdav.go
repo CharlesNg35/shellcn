@@ -126,7 +126,7 @@ func parseOptions(cfg plugin.ConnectConfig) (options, error) {
 		Username:   strings.TrimSpace(cfg.String("username")),
 		Password:   cfg.String("password"),
 		RootPath:   strings.TrimSpace(cfg.String("root_path")),
-		VerifyTLS:  boolValue(cfg, "verify_tls", true),
+		VerifyTLS:  cfg.BoolOr("verify_tls", true),
 	}
 	if opts.Auth == "" {
 		opts.Auth = "password"
@@ -246,15 +246,4 @@ func (c *Client) MapError(err error) error {
 		return plugin.ErrForbidden
 	}
 	return nil
-}
-
-func boolValue(cfg plugin.ConnectConfig, key string, fallback bool) bool {
-	switch v := cfg.Config[key].(type) {
-	case bool:
-		return v
-	case string:
-		return strings.EqualFold(v, "true")
-	default:
-		return fallback
-	}
 }

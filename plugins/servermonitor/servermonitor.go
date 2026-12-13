@@ -327,12 +327,5 @@ func cpuColumns() []plugin.Column {
 }
 
 func intervalFromConfig(cfg plugin.ConnectConfig) time.Duration {
-	seconds, ok := cfg.Int("metrics_interval_seconds")
-	if !ok || seconds <= 0 {
-		seconds = 5
-	}
-	if seconds > 60 {
-		seconds = 60
-	}
-	return time.Duration(seconds) * time.Second
+	return time.Duration(cfg.IntIn("metrics_interval_seconds", 5, 1, 60)) * time.Second
 }

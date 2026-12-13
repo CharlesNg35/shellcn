@@ -458,31 +458,6 @@ func FirstKeyword(statement string) string {
 	return Classify(PostgresSyntax, statement).Keyword
 }
 
-func BoolValue(v any, def bool) bool {
-	if b, ok := v.(bool); ok {
-		return b
-	}
-	return def
-}
-
-func DurationValue(v any, def time.Duration) time.Duration {
-	switch t := v.(type) {
-	case string:
-		if d, err := time.ParseDuration(strings.TrimSpace(t)); err == nil && d > 0 {
-			return d
-		}
-	case float64:
-		if t > 0 {
-			return time.Duration(t) * time.Second
-		}
-	case int:
-		if t > 0 {
-			return time.Duration(t) * time.Second
-		}
-	}
-	return def
-}
-
 func TLSConfig(opts TLSOptions) (*tls.Config, error) {
 	switch opts.Mode {
 	case "", "disable":
@@ -536,15 +511,7 @@ func ParsePatterns(raw string, fallback []string) []string {
 	if raw == "" {
 		return append([]string(nil), fallback...)
 	}
-	parts := strings.FieldsFunc(raw, func(r rune) bool {
-		return r == ',' || r == '\n' || r == '\r' || r == '\t'
-	})
-	out := make([]string, 0, len(parts))
-	for _, part := range parts {
-		if part = strings.TrimSpace(part); part != "" {
-			out = append(out, part)
-		}
-	}
+	out := plugin.SplitList(raw)
 	if len(out) == 0 {
 		return append([]string(nil), fallback...)
 	}

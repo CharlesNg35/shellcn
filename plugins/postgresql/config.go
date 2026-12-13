@@ -119,7 +119,7 @@ func parseOptions(cfg plugin.ConnectConfig) (options, error) {
 	if database == "" {
 		return options{}, fmt.Errorf("%w: database is required", plugin.ErrInvalidInput)
 	}
-	tlsMode := stringDefault(cfg.String("tls_mode"), "disable")
+	tlsMode := cfg.StringOr("tls_mode", "disable")
 	auth := dbcred.ApplyPasswordCredential(cfg, cfg.String("username"), cfg.String("password"))
 	clientCertificate := dbcred.ApplyClientCertificateCredential(cfg, clientCertField, "", tlsMode, "").ClientCertificate
 	certAuthMode := cfg.String("auth") == authClientCert || cfg.CredentialValueFor(authCertField, "certificate") != ""
@@ -137,21 +137,9 @@ func parseOptions(cfg plugin.ConnectConfig) (options, error) {
 		return options{}, fmt.Errorf("%w: username is required", plugin.ErrInvalidInput)
 	}
 
-	rowLimit, ok := cfg.Int("row_limit")
-	if !ok || rowLimit <= 0 {
-		rowLimit = defaultRowLimit
-	}
-	if rowLimit > plugin.MaxPageLimit {
-		rowLimit = plugin.MaxPageLimit
-	}
-	maxConns, ok := cfg.Int("max_connections")
-	if !ok || maxConns <= 0 {
-		maxConns = defaultMaxConns
-	}
-	if maxConns > 20 {
-		maxConns = 20
-	}
-	timeout := sqldb.DurationValue(cfg.Config["query_timeout"], defaultTimeout)
+	rowLimit := cfg.IntIn("row_limit", defaultRowLimit, 1, plugin.MaxPageLimit)
+	maxConns := cfg.IntIn("max_connections", defaultMaxConns, 1, 20)
+	timeout := cfg.Duration("query_timeout", defaultTimeout)
 	return options{
 		Host:              host,
 		Port:              port,
@@ -161,8 +149,8 @@ func parseOptions(cfg plugin.ConnectConfig) (options, error) {
 		TLSMode:           tlsMode,
 		CACertificate:     cfg.String("ca_certificate"),
 		ClientCertificate: clientCertificate,
-		ReadOnly:          sqldb.BoolValue(cfg.Config["read_only"], true),
-		RequireConfirm:    sqldb.BoolValue(cfg.Config["require_destructive_confirmation"], true),
+		ReadOnly:          cfg.BoolOr("read_only", true),
+		RequireConfirm:    cfg.BoolOr("require_destructive_confirmation", true),
 		QueryTimeout:      timeout,
 		RowLimit:          rowLimit,
 		MaxConns:          maxConns,
@@ -213,11 +201,4 @@ func poolConfig(opts options, netTransport plugin.NetTransport) (*pgxpool.Config
 	pc.HealthCheckPeriod = 30 * time.Second
 	pc.MaxConnIdleTime = 5 * time.Minute
 	return pc, nil
-}
-
-func stringDefault(v, def string) string {
-	if strings.TrimSpace(v) == "" {
-		return def
-	}
-	return strings.TrimSpace(v)
 }

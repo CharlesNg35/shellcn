@@ -113,22 +113,10 @@ func parseOptions(cfg plugin.ConnectConfig) (options, error) {
 	if auth.Username == "" {
 		return options{}, fmt.Errorf("%w: username is required", plugin.ErrInvalidInput)
 	}
-	tlsMode := stringDefault(cfg.String("tls_mode"), "disable")
+	tlsMode := cfg.StringOr("tls_mode", "disable")
 	clientCertificate := dbcred.ApplyClientCertificateCredential(cfg, clientCertField, "", tlsMode, "").ClientCertificate
-	rowLimit, ok := cfg.Int("row_limit")
-	if !ok || rowLimit <= 0 {
-		rowLimit = defaultRowLimit
-	}
-	if rowLimit > plugin.MaxPageLimit {
-		rowLimit = plugin.MaxPageLimit
-	}
-	maxConns, ok := cfg.Int("max_connections")
-	if !ok || maxConns <= 0 {
-		maxConns = defaultMaxConns
-	}
-	if maxConns > 20 {
-		maxConns = 20
-	}
+	rowLimit := cfg.IntIn("row_limit", defaultRowLimit, 1, plugin.MaxPageLimit)
+	maxConns := cfg.IntIn("max_connections", defaultMaxConns, 1, 20)
 	return options{
 		Host:              host,
 		Port:              port,
@@ -138,9 +126,9 @@ func parseOptions(cfg plugin.ConnectConfig) (options, error) {
 		TLSMode:           tlsMode,
 		CACertificate:     cfg.String("ca_certificate"),
 		ClientCertificate: clientCertificate,
-		ReadOnly:          sqldb.BoolValue(cfg.Config["read_only"], true),
-		RequireConfirm:    sqldb.BoolValue(cfg.Config["require_destructive_confirmation"], true),
-		QueryTimeout:      sqldb.DurationValue(cfg.Config["query_timeout"], defaultTimeout),
+		ReadOnly:          cfg.BoolOr("read_only", true),
+		RequireConfirm:    cfg.BoolOr("require_destructive_confirmation", true),
+		QueryTimeout:      cfg.Duration("query_timeout", defaultTimeout),
 		RowLimit:          rowLimit,
 		MaxConns:          maxConns,
 		RedactPatterns:    sqldb.ParsePatterns(cfg.String("redact_columns"), sqldb.DefaultRedactColumnPatterns()),
@@ -178,11 +166,4 @@ func driverConfig(opts options, netTransport plugin.NetTransport) (*mysqldriver.
 	}
 	cfg.TLS = tlsConfig
 	return cfg, nil
-}
-
-func stringDefault(v, def string) string {
-	if strings.TrimSpace(v) == "" {
-		return def
-	}
-	return strings.TrimSpace(v)
 }
