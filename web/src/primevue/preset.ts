@@ -2,6 +2,7 @@ import type { ButtonPassThroughMethodOptions } from "primevue/button";
 import { cn } from "../utils/cn";
 import { BOTTOM_DOCK_ATTR } from "../composables/useDockedBand";
 import { onTreeKeydownCapture } from "./treeKeyboard";
+import { onTabPanelFocus } from "./tabPanelFocus";
 import {
   focusIntoPopover,
   rememberDrawerOpener,
@@ -1078,7 +1079,13 @@ export const primeVuePassthrough = {
     root: "-mb-px flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap border-b-2 border-transparent px-3 py-2 text-sm font-medium text-surface-500 transition-colors dark:text-surface-400 hover:text-surface-800 data-[p-active=true]:border-primary-500 data-[p-active=true]:text-surface-900 dark:hover:text-surface-200 dark:data-[p-active=true]:text-surface-0",
   },
   tabpanels: { root: "min-h-0 flex-1 overflow-auto pt-4" },
-  tabpanel: { root: "h-full focus-visible:outline-none" },
+  tabpanel: {
+    root: {
+      class:
+        "h-full rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-inset",
+      onFocus: onTabPanelFocus,
+    },
+  },
 
   datatable: {
     root: gridClasses.root,
