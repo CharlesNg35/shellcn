@@ -466,7 +466,7 @@ func testPluginStorage(t *testing.T, s *store.Store) {
 		t.Fatalf("put second: %v", err)
 	}
 	specialPrefix := *item
-	specialPrefix.ItemKey = `prod/%_literal`
+	specialPrefix.ItemKey = `prod/%_!\literal`
 	specialPrefix.Value = []byte("literal wildcard")
 	specialPrefix.Metadata = map[string]string{"name": "Literal wildcard"}
 	specialPrefix.CreatedAt = baseTime.Add(4 * time.Hour)
@@ -483,7 +483,7 @@ func testPluginStorage(t *testing.T, s *store.Store) {
 	if err != nil {
 		t.Fatalf("list: %v", err)
 	}
-	if len(rows) != 3 || rows[0].ItemKey != `prod/%_literal` || rows[1].ItemKey != "prod/restart" || rows[2].ItemKey != "prod/status" {
+	if len(rows) != 3 || rows[0].ItemKey != `prod/%_!\literal` || rows[1].ItemKey != "prod/restart" || rows[2].ItemKey != "prod/status" {
 		t.Fatalf("unexpected filtered rows: %+v", rows)
 	}
 
@@ -522,12 +522,12 @@ func testPluginStorage(t *testing.T, s *store.Store) {
 		Collection: scope.Collection,
 		Plugin:     scope.Plugin,
 		OwnerID:    scope.OwnerID,
-		KeyPrefix:  `prod/%_`,
+		KeyPrefix:  `prod/%_!\`,
 	})
 	if err != nil {
 		t.Fatalf("list literal prefix: %v", err)
 	}
-	if len(rows) != 1 || rows[0].ItemKey != `prod/%_literal` {
+	if len(rows) != 1 || rows[0].ItemKey != `prod/%_!\literal` {
 		t.Fatalf("prefix should be literal, got %+v", rows)
 	}
 

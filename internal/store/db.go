@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/glebarez/sqlite"
-	"gorm.io/driver/mysql"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
@@ -112,7 +111,7 @@ func dialector(cfg Config) (gorm.Dialector, error) {
 	case DriverPostgres:
 		return postgres.Open(cfg.DSN), nil
 	case DriverMySQL:
-		return mysql.Open(cfg.DSN), nil
+		return newMySQLDialector(cfg.DSN), nil
 	default:
 		return nil, fmt.Errorf("unsupported driver %q", cfg.Driver)
 	}
