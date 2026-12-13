@@ -10,6 +10,9 @@ import type {
 
 export const HEADER_H = 32;
 export const ROW_H = 22;
+export const RECORD_BORDER = 1;
+export const NODE_ANCHOR = 7;
+export const FIELD_ANCHOR = 6;
 const FIELDS_WIDTH = 240;
 const PLAIN_WIDTH = 170;
 const PLAIN_HEIGHT = 42;
@@ -260,6 +263,50 @@ function ariaLabel(node: GraphNode, degree: number): string {
   return parts.join(", ");
 }
 
+export function fieldAnchorTop(row: number): number {
+  return HEADER_H + row * ROW_H + ROW_H / 2;
+}
+
+type NodeHandle = NonNullable<Node["handles"]>[number];
+
+// The anchors RecordNode draws, in the same order and node-relative geometry
+// Vue Flow would measure. Declaring them lets visible-only rendering skip
+// nodes off screen instead of mounting every new node once to measure it.
+export function recordHandles(data: RecordNodeData, size: Size): NodeHandle[] {
+  const left = RECORD_BORDER;
+  const right = size.width - RECORD_BORDER;
+  const middle = size.height / 2;
+  const anchor = (
+    type: "source" | "target",
+    centreY: number,
+    side: number,
+    id: string | null = null,
+  ): NodeHandle => ({
+    id,
+    type,
+    position: type === "source" ? Position.Right : Position.Left,
+    x: (type === "source" ? right : left) - side / 2,
+    y: centreY - side / 2,
+    width: side,
+    height: side,
+  });
+  const rows = new Map(
+    data.fields.slice(0, MAX_NODE_FIELDS).map((f, i) => [f.name, i]),
+  );
+  const fieldY = (name: string) =>
+    RECORD_BORDER + fieldAnchorTop(rows.get(name)!);
+  return [
+    anchor("target", middle, NODE_ANCHOR),
+    anchor("source", middle, NODE_ANCHOR),
+    ...data.inFields.map((name) =>
+      anchor("target", fieldY(name), FIELD_ANCHOR, targetHandleId(name)),
+    ),
+    ...data.outFields.map((name) =>
+      anchor("source", fieldY(name), FIELD_ANCHOR, sourceHandleId(name)),
+    ),
+  ];
+}
+
 export function toFlowNodes(
   nodes: GraphNode[],
   edges: GraphEdge[],
@@ -278,6 +325,9 @@ export function toFlowNodes(
   return nodes.map((node) => {
     const size = nodeSize(node);
     const fielded = Boolean(node.fields?.length);
+    const box = fielded
+      ? { width: size.width, height: size.height + 2 * RECORD_BORDER }
+      : size;
     const data: RecordNodeData = {
       label: nodeLabel(node),
       group: node.group,
@@ -293,6 +343,9 @@ export function toFlowNodes(
       ariaLabel: ariaLabel(node, degree.get(node.id) ?? 0),
       class: fielded ? undefined : "shellcn-graph-node",
       style: { width: `${size.width}px` },
+      initialWidth: box.width,
+      initialHeight: box.height,
+      handles: fielded ? recordHandles(data, box) : undefined,
       sourcePosition: vertical ? Position.Bottom : Position.Right,
       targetPosition: vertical ? Position.Top : Position.Left,
       domAttributes: fielded ? undefined : { title: data.label },
