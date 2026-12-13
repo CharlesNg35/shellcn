@@ -457,14 +457,14 @@ watch(searchEnabled, (enabled) => {
 });
 onBeforeUnmount(() => output.dispose());
 
-// Broadcast input meant for a session that has since dropped would run in
-// whichever shell replaces it, so it is discarded rather than queued. A paste
-// is framed for this terminal's own paste mode, not the source pane's.
+// Broadcast input meant for a session that has since ended would run in
+// whichever shell replaces it, so it is dropped rather than queued. Only the
+// mirrored input is dropped: what the user types here still reaches the next
+// session. A paste is framed for this terminal's own paste mode.
 const missedBroadcast = ref(false);
 function receiveBroadcast(data: string, pasted?: string): void {
   if (hadSession.value && status.value !== "open") {
     missedBroadcast.value = true;
-    input.discard();
     return;
   }
   const t = term.value;
@@ -534,7 +534,7 @@ defineExpose({
     </TerminalToolbar>
 
     <AppAlert
-      v-if="input.discarding.value"
+      v-if="missedBroadcast || input.discarding.value"
       tone="warning"
       class="rounded-none"
       :title="
@@ -544,8 +544,8 @@ defineExpose({
       "
     >
       <template v-if="missedBroadcast">
-        This session dropped, so input broadcast from another pane was not sent
-        to the shell that replaces it.
+        This pane's session is not connected, so input broadcast from another
+        pane was not sent to it. Reconnecting starts a fresh shell.
       </template>
       <template v-else>
         Too much was typed before the session opened. Type again once it is

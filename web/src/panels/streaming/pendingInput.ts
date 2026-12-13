@@ -89,7 +89,6 @@ export function usePendingInput(
   return {
     write,
     clear,
-    discard,
     discarding: computed(() => discarding.value),
     pending: computed(() => queued.value > 0),
   };

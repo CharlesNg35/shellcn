@@ -1582,7 +1582,7 @@ describe("streaming stub panels", () => {
   });
 
   it("drops broadcast input for a pane whose session dropped instead of replaying it into the next shell", async () => {
-    const { w, toggle, right } = await splitGrid();
+    const { w, toggle, left, right } = await splitGrid();
     const [first, second] = streamSockets();
     await toggle.trigger("click");
     first.emit("close", { code: 1006 });
@@ -1601,14 +1601,17 @@ describe("streaming stub panels", () => {
       (ws) => !ws.closed && ws !== first && ws !== second,
     );
     expect(fresh).toHaveLength(1);
+    right.userTypes("echo mirrored\r");
+    // The pane's own typing while it reconnects still reaches the new shell.
+    left.userTypes("echo own\r");
     fresh[0].emit("open");
     await flushPromises();
-    expect(typed(fresh[0])).toEqual([]);
+    expect(typed(fresh[0])).toEqual(["echo own\r"]);
     expect(w.text()).not.toContain("Broadcast input not delivered");
 
     right.userTypes("pwd\r");
     await flushPromises();
-    expect(typed(fresh[0])).toEqual(["pwd\r"]);
+    expect(typed(fresh[0])).toEqual(["echo own\r", "pwd\r"]);
     w.unmount();
   });
 
