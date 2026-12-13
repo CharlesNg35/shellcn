@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { createLiveConnection } from "../connections";
 import { live } from "../env";
-import { snap } from "../snap";
+import { snap, snapOverlay } from "../snap";
 import {
   createConnection,
   expect,
@@ -223,7 +223,8 @@ function confirmDialog(page: Page, command: string) {
 }
 
 // Cancels the confirmation dialogs a pasted script opens, one per held
-// command, until none is left.
+// command, until none is left. Cancelling one can open the next at once, so
+// each wait is for the cancelled command's own dialog to go.
 async function cancelDialogs(page: Page): Promise<number> {
   const dialog = page.getByRole("dialog");
   let cancelled = 0;
@@ -234,11 +235,23 @@ async function cancelDialogs(page: Page): Promise<number> {
       .then(() => true)
       .catch(() => false)
   ) {
+    const command = (
+      await dialog.first().getByRole("listitem").first().innerText()
+    ).trim();
     await dialog.first().getByRole("button", { name: "Cancel" }).click();
-    await expect(dialog).toHaveCount(0);
+    await expect(
+      page
+        .getByRole("dialog")
+        .getByRole("listitem")
+        .filter({ hasText: new RegExp(`^\\s*${escapeRegExp(command)}\\s*$`) }),
+    ).toHaveCount(0);
     cancelled++;
   }
   return cancelled;
+}
+
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 test("a paste never answers the console's confirmation dialog", async ({
@@ -283,7 +296,7 @@ test("asks before writes and makes dangerous commands typed-confirm by name", as
   await page.keyboard.press("Enter");
   const set = confirmDialog(page, "SET");
   await expect(set).toBeVisible();
-  await snap(page, "redis-console-confirm-dialog");
+  await snapOverlay(page, "redis-console-confirm-dialog");
   await set.getByRole("button", { name: "Run SET" }).click();
   await expect(set).toBeHidden();
   await terminal(page).click();
@@ -303,7 +316,7 @@ test("asks before writes and makes dangerous commands typed-confirm by name", as
   await expect(run).toBeDisabled();
   await flush.getByRole("textbox").fill("FLUSHDB");
   await expect(run).toBeEnabled();
-  await snap(page, "redis-console-typed-confirmation");
+  await snapOverlay(page, "redis-console-typed-confirmation");
   await flush.getByRole("button", { name: "Cancel" }).click();
   await expect(flush).toBeHidden();
   await expect.poll(() => matchCount(page, "Cancelled.")).toBe(1);
