@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, watch } from "vue";
+import { ref, watch } from "vue";
 import ActionConfirmDialog from "@/panels/shared/ActionConfirmDialog.vue";
 import { useActionRunner } from "@/panels/shared/useActionRunner";
 import { usePaletteActionStore } from "@/stores/paletteAction";
@@ -14,19 +14,19 @@ const emit = defineEmits<{
 }>();
 
 const store = usePaletteActionStore();
-const request = computed(() =>
-  store.pending?.connectionId === props.connectionId ? store.pending : null,
-);
+const used = ref(false);
 const runner = useActionRunner({
   connectionId: () => props.connectionId,
   onDone: (action, result) => emit("done", action, result),
 });
 
 watch(
-  () => request.value?.nonce,
-  (nonce) => {
-    if (!nonce || !request.value) return;
-    runner.run(request.value.action, [{ resource: null, record: null }]);
+  () => store.pending?.nonce,
+  () => {
+    const req = store.take(props.connectionId);
+    if (!req) return;
+    used.value = true;
+    runner.run(req.action, [{ resource: null, record: null }]);
   },
   { immediate: true },
 );
@@ -34,7 +34,7 @@ watch(
 
 <template>
   <ActionConfirmDialog
-    v-if="request"
+    v-if="used"
     :ref="runner.bindDialog"
     :action="runner.pending.value"
     :busy="runner.busy.value"

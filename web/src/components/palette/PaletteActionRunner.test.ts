@@ -81,4 +81,45 @@ describe("PaletteActionRunner", () => {
     await flushPromises();
     expect(calls.filter((c) => c.method === "POST")).toHaveLength(0);
   });
+
+  it("never replays a handled action when the workspace mounts again", async () => {
+    const first = mount(PaletteActionRunner, {
+      props: { connectionId: "c1" },
+      attachTo: document.body,
+    });
+    usePaletteActionStore().request("c1", action({}));
+    await flushPromises();
+    expect(calls.filter((c) => c.method === "POST")).toHaveLength(1);
+    first.unmount();
+
+    mount(PaletteActionRunner, {
+      props: { connectionId: "c1" },
+      attachTo: document.body,
+    });
+    await flushPromises();
+    expect(calls.filter((c) => c.method === "POST")).toHaveLength(1);
+    expect(usePaletteActionStore().pending).toBeNull();
+  });
+
+  it("does not reopen a cancelled confirmation on remount", async () => {
+    const first = mount(PaletteActionRunner, {
+      props: { connectionId: "c1" },
+      attachTo: document.body,
+    });
+    usePaletteActionStore().request(
+      "c1",
+      action({ requiresConfirm: true, risk: RiskLevel.Destructive }),
+    );
+    await flushPromises();
+    expect(document.body.textContent).toContain("Refresh cache");
+    first.unmount();
+    document.body.innerHTML = "";
+
+    mount(PaletteActionRunner, {
+      props: { connectionId: "c1" },
+      attachTo: document.body,
+    });
+    await flushPromises();
+    expect(document.body.textContent).not.toContain("Refresh cache");
+  });
 });

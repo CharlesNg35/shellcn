@@ -8,8 +8,8 @@ export interface PaletteActionRequest {
   nonce: number;
 }
 
-// A manifest action chosen in the command palette, handed to the runner that
-// executes it through the regular action bar (confirmation, forms, dock).
+// A manifest action chosen in the command palette, handed to the connection's
+// workspace, which takes it exactly once so a remount never replays it.
 export const usePaletteActionStore = defineStore("paletteAction", () => {
   const pending = shallowRef<PaletteActionRequest | null>(null);
   let nonce = 0;
@@ -19,9 +19,12 @@ export const usePaletteActionStore = defineStore("paletteAction", () => {
     pending.value = { connectionId, action, nonce };
   }
 
-  function clear(): void {
+  function take(connectionId: string): PaletteActionRequest | null {
+    const req = pending.value;
+    if (!req || req.connectionId !== connectionId) return null;
     pending.value = null;
+    return req;
   }
 
-  return { pending, request, clear };
+  return { pending, request, take };
 });
