@@ -84,3 +84,21 @@ test("ssh: an oversized paste while connecting is discarded whole", async ({
   await page.keyboard.press("Enter");
   await terminalShows(page, "after-7");
 });
+
+test("ssh: the file browser names owners and groups", async ({
+  page,
+  connectLive,
+}) => {
+  await connectLive("ssh");
+  await main(page).getByRole("tab", { name: "Files" }).click();
+  await main(page).locator("button[data-row]").first().click();
+  await page.keyboard.press("ControlOrMeta+l");
+  await main(page).getByRole("textbox", { name: "Folder path" }).fill("/etc");
+  await page.keyboard.press("Enter");
+  const passwd = main(page).getByRole("button", {
+    name: "Select passwd",
+    exact: true,
+  });
+  await expect(passwd).toBeVisible({ timeout: 20_000 });
+  await expect(passwd).toContainText("root:root");
+});

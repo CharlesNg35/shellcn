@@ -256,7 +256,13 @@ test("files: hidden files, sortable columns and a typed path", async ({
     "Select file10.txt",
     "Select .secret",
   ]);
-  await expect(main(page).getByText("tester").first()).toBeVisible();
+  // The fixture chroots SFTP, so the account files are out of reach and the
+  // owner falls back to its id; shell/ssh.live.ts covers named owners.
+  await expect(
+    main(page)
+      .getByText(/^1000:/)
+      .first(),
+  ).toBeVisible();
   await expect(main(page).getByText(/^-rw/).first()).toBeVisible();
   await snap(page, "columns and hidden");
 
@@ -345,12 +351,16 @@ test("files: sort, typed path and recursive search work from the keyboard alone"
   await page.keyboard.press("Enter");
   await expect(first).toHaveAttribute("aria-label", "Select a.txt");
 
-  await tabTo(page, /^Select a\.txt$/);
+  // The list is one tab stop; arrows move between rows.
+  await tabTo(page, /^(Open|Select) /);
+  await page.keyboard.press("ArrowDown");
+  await expect(row(page, "Select a.txt")).toBeFocused();
   await page.keyboard.press("Shift+F10");
   const rowMenu = page.locator('[data-test="grid-row-menu"]');
   await expect(rowMenu.getByText("Copy path")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(rowMenu).toBeHidden();
+  await expect(row(page, "Select a.txt")).toBeFocused();
 
   await page.keyboard.press("ControlOrMeta+l");
   const path = main(page).getByRole("textbox", { name: "Folder path" });
