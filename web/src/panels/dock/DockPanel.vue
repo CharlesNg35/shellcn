@@ -58,6 +58,7 @@ onBeforeUnmount(onResizeEnd);
 
 <template>
   <div
+    data-bottom-dock
     class="flex max-h-[70%] shrink-0 flex-col border-t border-surface-200 dark:border-surface-800"
     :style="state.collapsed ? undefined : { height: state.height + 'px' }"
   >

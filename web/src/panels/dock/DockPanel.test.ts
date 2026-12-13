@@ -6,6 +6,7 @@ import { createPinia, setActivePinia } from "pinia";
 import DockPanel from "./DockPanel.vue";
 import type { Action } from "@/types/projection";
 import { useDockStore } from "@/stores/dock";
+import { BOTTOM_DOCK_ATTR } from "@/composables/useDockedBand";
 import ConfirmationEventBus from "primevue/confirmationeventbus";
 import type { ConfirmationOptions } from "primevue/confirmationoptions";
 import { provideCloseScope, useCloseGuard } from "@/panels/core/closeGuard";
@@ -103,6 +104,20 @@ describe("DockPanel", () => {
     });
     await nextTick();
     expect(seen).toEqual([actions]);
+  });
+
+  it("marks itself bottom-docked so toasts clear its tab strip", () => {
+    useDockStore().open("c1", {
+      id: "logs",
+      title: "logs",
+      panel: "form",
+      source: { routeId: "x.logs", method: "GET" },
+    });
+    const wrapper = mount(DockPanel, {
+      props: { connectionId: "c1" },
+      global: { stubs: { AppIcon: true, PanelHost: true } },
+    });
+    expect(wrapper.attributes()).toHaveProperty(BOTTOM_DOCK_ATTR);
   });
 
   it("bounds long dock tab labels with a full title", () => {
