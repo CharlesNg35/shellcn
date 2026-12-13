@@ -107,7 +107,9 @@ jobs:
         run: |
           (test/live/registry-mirror.sh pull "${{ matrix.profile }}"; echo $? > "$RUNNER_TEMP/pull.rc") > "$RUNNER_TEMP/pull.log" 2>&1 &
       - uses: ./.github/actions/playwright
+      # A pull the runner killed never writes pull.rc; don't wait out the job.
       - name: Wait for target images
+        timeout-minutes: 15
         run: |
           until [ -f "$RUNNER_TEMP/pull.rc" ]; do sleep 1; done
           cat "$RUNNER_TEMP/pull.log"
