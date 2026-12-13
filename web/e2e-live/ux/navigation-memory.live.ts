@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { live } from "../env";
 import { pageApi, selectConnection, uniqueName } from "../fixtures";
-import { measureMemory, type MemorySample } from "../heap";
+import { measureMemory, writeHeapSnapshot, type MemorySample } from "../heap";
 import { expect, main, test } from "../smoke";
 
 const pg = live.targets.postgres;
@@ -104,6 +104,11 @@ test("app navigation reaches a memory plateau instead of growing", async ({
       .click();
     await settle(page, /\/$/);
     samples.push({ cycle: i, navigations, ...(await measureMemory(page)) });
+    // HEAP_SNAPSHOT_DIR keeps snapshots of the settled and the last cycle.
+    const dir = process.env.HEAP_SNAPSHOT_DIR;
+    if (dir && (i === 15 || i === CYCLES)) {
+      await writeHeapSnapshot(page, `${dir}/nav-cycle-${i}.heapsnapshot`);
+    }
   }
   await testInfo.attach("navigation-memory.json", {
     body: JSON.stringify(samples, null, 2),
