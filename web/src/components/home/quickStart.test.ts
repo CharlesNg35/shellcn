@@ -1,20 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { quickStartPlugins } from "./quickStart";
-import type { PluginSummary } from "../../types/projection";
-
-function plugin(name: string, category: string, order: number): PluginSummary {
-  return {
-    name,
-    title: name.toUpperCase(),
-    icon: { type: "lucide", value: "server" },
-    category: {
-      key: category,
-      label: category,
-      order,
-      icon: { type: "lucide", value: "box" },
-    },
-  };
-}
+import { pluginSummary as plugin } from "@/test/plugins";
 
 describe("quickStartPlugins", () => {
   const catalogue = [

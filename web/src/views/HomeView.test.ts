@@ -7,6 +7,7 @@ import { useConnectionsStore } from "@/stores/connections";
 import { useAuthStore } from "@/stores/auth";
 import { useConnectionDialogsStore } from "@/stores/connectionDialogs";
 import { Role } from "@/constants/roles";
+import { pluginSummary as plugin } from "@/test/plugins";
 import {
   ConnLiveState,
   useConnectionStatusStore,
@@ -105,18 +106,6 @@ describe("HomeView", () => {
   });
 
   describe("with no connections", () => {
-    const plugin = (name: string, key: string, order: number) => ({
-      name,
-      title: name.toUpperCase(),
-      icon: { type: "lucide", value: "server" },
-      category: {
-        key,
-        label: key,
-        order,
-        icon: { type: "lucide", value: "box" },
-      },
-    });
-
     function seed(roles: Role[]) {
       useAuthStore().user = { id: "u", username: "ada", roles } as never;
       const conns = useConnectionsStore();
