@@ -39,35 +39,28 @@ export async function measureDom(page: Page): Promise<DomCounters> {
   }
 }
 
-export interface DomCounts {
+export interface MemorySample {
+  heapMB: number;
   nodes: number;
-  attached: number;
-  bodyChildren: number;
   listeners: number;
-  heapMb: number;
+  documents: number;
+  detachedNodes: number;
 }
 
-// Chromium-only: after a full GC, the live DOM nodes, JS event listeners and
-// heap the page holds; detached nodes still referenced count too.
-export async function domCounts(page: Page): Promise<DomCounts> {
+// Chromium-only: after a forced GC, the heap plus the DOM counters that grow
+// when views are not torn down (nodes, listeners, detached nodes).
+export async function measureMemory(page: Page): Promise<MemorySample> {
+  const heap = await measureHeap(page);
   const cdp = await page.context().newCDPSession(page);
   try {
-    await cdp.send("HeapProfiler.collectGarbage");
-    await cdp.send("HeapProfiler.collectGarbage");
-    await cdp.send("Performance.enable");
-    const { metrics } = await cdp.send("Performance.getMetrics");
-    const metric = (name: string) =>
-      metrics.find((m) => m.name === name)?.value ?? 0;
-    const { attached, bodyChildren } = await page.evaluate(() => ({
-      attached: document.getElementsByTagName("*").length,
-      bodyChildren: document.body.childElementCount,
-    }));
+    const counters = await cdp.send("Memory.getDOMCounters");
+    const { detachedNodes } = await cdp.send("DOM.getDetachedDomNodes");
     return {
-      nodes: metric("Nodes"),
-      attached,
-      bodyChildren,
-      listeners: metric("JSEventListeners"),
-      heapMb: megabytes(metric("JSHeapUsedSize")),
+      heapMB: megabytes(heap.usedBytes),
+      nodes: counters.nodes,
+      listeners: counters.jsEventListeners,
+      documents: counters.documents,
+      detachedNodes: detachedNodes.length,
     };
   } finally {
     await cdp.detach();

@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { startPerf, type PerfReport } from "../perf";
-import { domCounts } from "../heap";
+import { measureMemory } from "../heap";
 import { expandTree, expect, main, openTreeItem, test } from "../smoke";
 
 // Budget from the UX audit: rendering a 500-row result raises no long task.
@@ -181,20 +181,19 @@ test("result grid perf: mongo tab cycling releases what it mounted", async ({
   await expect(main(page).getByText("_id_").first()).toBeVisible();
   await documents.click();
   await expect(firstDoc).toBeVisible();
-  const before = await domCounts(page);
+  const before = await measureMemory(page);
   for (let i = 0; i < TAB_CYCLES; i++) {
     await indexes.click();
     await expect(main(page).getByText("_id_").first()).toBeVisible();
     await documents.click();
     await expect(firstDoc).toBeVisible();
   }
-  const after = await domCounts(page);
+  const after = await measureMemory(page);
   const growth = {
     nodes: after.nodes - before.nodes,
-    attached: after.attached - before.attached,
-    bodyChildren: after.bodyChildren - before.bodyChildren,
     listeners: after.listeners - before.listeners,
-    heapMb: Math.round((after.heapMb - before.heapMb) * 10) / 10,
+    detachedNodes: after.detachedNodes - before.detachedNodes,
+    heapMB: Math.round((after.heapMB - before.heapMB) * 10) / 10,
   };
   report("mongo-tab-cycles", { before, after, growth });
   if (strict) expect(growth.nodes).toBeLessThan(NODE_GROWTH_BUDGET);
