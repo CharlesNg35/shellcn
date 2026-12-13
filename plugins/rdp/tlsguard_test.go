@@ -111,6 +111,9 @@ func TestCertGuardRejectsChangedCertificate(t *testing.T) {
 	if err == nil || !errors.As(guard.Err(), &untrusted) || !untrusted.Challenge.Mismatch {
 		t.Fatalf("handshake = %v, guard = %v; want a mismatch challenge", err, guard.Err())
 	}
+	if got := untrusted.Challenge.Expected; got != certFingerprint(pinned.Leaf) {
+		t.Fatalf("expected = %q, want the pinned fingerprint %q", got, certFingerprint(pinned.Leaf))
+	}
 }
 
 func TestCertGuardCAModeRejectsSelfSigned(t *testing.T) {
