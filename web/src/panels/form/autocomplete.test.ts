@@ -58,4 +58,42 @@ describe("autocomplete field", () => {
     await w.vm.$nextTick();
     expect(ac.props("suggestions")).toEqual(["bigint", "text", "timestamptz"]);
   });
+
+  it("keeps suggestions closed once dismissed, until the user types again", async () => {
+    const field: Field = {
+      key: "vmid",
+      label: "VMID",
+      type: "autocomplete",
+      options: [{ label: "VM 100 (web)", value: "100" }],
+    };
+    const w = mount(FormField, {
+      attachTo: document.body,
+      props: {
+        field,
+        modelValue: "",
+        "onUpdate:modelValue": (v: unknown) => w.setProps({ modelValue: v }),
+      },
+      global: {
+        plugins: [[PrimeVue, { unstyled: true, pt: primeVuePassthrough }]],
+        stubs: { transition: false },
+      },
+    });
+    const input = w.find("input");
+    const listShown = () => document.querySelector('[role="listbox"]') !== null;
+    const settle = () => new Promise((r) => setTimeout(r, 400));
+
+    await input.setValue("10");
+    await settle();
+    expect(listShown()).toBe(true);
+
+    await input.setValue("100");
+    await input.trigger("keydown", { key: "Escape", code: "Escape" });
+    await settle();
+    expect(listShown()).toBe(false);
+
+    await input.setValue("10");
+    await settle();
+    expect(listShown()).toBe(true);
+    w.unmount();
+  });
 });

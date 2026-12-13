@@ -34,6 +34,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{
   "update:modelValue": [value: Record<string, unknown>];
+  "update:optionLabels": [labels: Record<string, string>];
   submit: [
     value: Record<string, unknown>,
     meta: { preserveCredentials: string[] },
@@ -47,6 +48,7 @@ const touched = ref<Record<string, boolean>>({});
 const submitted = ref(false);
 const snapshot = ref("");
 const checks = new Map<symbol, () => FieldError[]>();
+const optionLabels: Record<string, string> = {};
 
 provideFormContext({
   id: useId(),
@@ -62,6 +64,12 @@ provideFormContext({
   registerCheck: (key, check) => {
     checks.set(key, check);
     return () => checks.delete(key);
+  },
+  setOptionLabel: (path, label) => {
+    if (optionLabels[path] === label) return;
+    if (label === undefined) delete optionLabels[path];
+    else optionLabels[path] = label;
+    emit("update:optionLabels", { ...optionLabels });
   },
 });
 

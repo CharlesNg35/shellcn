@@ -46,7 +46,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   submit: [body?: Record<string, unknown>];
   cancel: [];
-  input: [values: Record<string, unknown>];
+  input: [values: Record<string, unknown>, labels: Record<string, string>];
 }>();
 
 const formRef = ref<{
@@ -56,6 +56,16 @@ const formRef = ref<{
 } | null>(null);
 const contentEl = ref<HTMLElement | null>(null);
 const typed = ref("");
+let formValues: Record<string, unknown> = {};
+let optionLabels: Record<string, string> = {};
+function onValues(values: Record<string, unknown>): void {
+  formValues = values;
+  emit("input", formValues, optionLabels);
+}
+function onLabels(labels: Record<string, string>): void {
+  optionLabels = labels;
+  emit("input", formValues, optionLabels);
+}
 const typedId = useId();
 
 const width = computed(() =>
@@ -116,6 +126,8 @@ watch(
   () => props.action,
   () => {
     typed.value = "";
+    formValues = {};
+    optionLabels = {};
   },
 );
 
@@ -221,7 +233,8 @@ defineExpose({
         :resource="resource"
         :record="record"
         @submit="onFormSubmit"
-        @update:model-value="emit('input', $event)"
+        @update:model-value="onValues"
+        @update:option-labels="onLabels"
       />
 
       <div v-if="phrase && !blocked" class="flex min-w-0 flex-col gap-1.5">

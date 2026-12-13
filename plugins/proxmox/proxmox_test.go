@@ -1038,3 +1038,41 @@ func TestIrreversibleActionsAskForTheTypedName(t *testing.T) {
 		}
 	}
 }
+
+func TestRestoreNamesTheGuestItWouldReplace(t *testing.T) {
+	srv := httptest.NewTLSServer(pvefake.New())
+	defer srv.Close()
+	host, port := splitHostPort(t, srv.URL)
+	sess := dialSession(t, host, port)
+
+	routes := map[string]plugin.Route{}
+	for _, r := range Routes() {
+		routes[r.ID] = r
+	}
+	want := map[string][]string{
+		"qemu": {"100=VM 100 (web)", "9000=VM 9000 (debian-template)"},
+		"lxc":  {"200=CT 200 (ct1)"},
+	}
+	for kind, options := range want {
+		for _, a := range New().Manifest().Actions {
+			if a.ID == "act."+kind+".backup.restore" && a.Target != "${option.vmid}" {
+				t.Errorf("%s restore target = %q, want the guest the VMID names", kind, a.Target)
+			}
+		}
+		vmid := schemaField(t, restoreSchema(kind), "vmid")
+		if vmid.Label != "Target VMID" || vmid.OptionsSource == nil {
+			t.Fatalf("%s restore vmid = %+v, want a Target VMID suggesting the node's guests", kind, vmid)
+		}
+		route, ok := routes[vmid.OptionsSource.RouteID]
+		if !ok {
+			t.Fatalf("%s restore vmid options route %q is not registered", kind, vmid.OptionsSource.RouteID)
+		}
+		var got []string
+		for _, row := range callList(t, sess, route.Handle, map[string]string{"node": "pve"}).Items {
+			got = append(got, fmt.Sprint(row["value"], "=", row["label"]))
+		}
+		if fmt.Sprint(got) != fmt.Sprint(options) {
+			t.Errorf("%s guest options = %v, want %v", kind, got, options)
+		}
+	}
+}

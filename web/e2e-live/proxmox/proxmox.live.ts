@@ -24,6 +24,7 @@ async function fakeCalls(api: APIRequestContext): Promise<FakeCall[]> {
 }
 
 const ROLLBACK = "/api2/json/nodes/pve/qemu/100/snapshot/pre-upgrade/rollback";
+const RESTORE = "/api2/json/nodes/pve/qemu";
 
 async function openGuest(page: Page, name: string): Promise<void> {
   await expandTree(page, ["Nodes"]);
@@ -141,6 +142,67 @@ test.describe("proxmox (fake PVE API)", () => {
     await expect.poll(async () => (await rollbacks()).length).toBe(before + 1);
     const call = (await rollbacks()).at(-1)!;
     expect(call.Method).toBe("POST");
+    expect(call.Body).toBe("");
+    await api.dispose();
+  });
+
+  test("restoring over a guest names it and asks for its VMID", async ({
+    page,
+    connectLive,
+    playwright,
+  }) => {
+    const api = await playwright.request.newContext({
+      ignoreHTTPSErrors: true,
+    });
+    const restores = async () =>
+      (await fakeCalls(api)).filter(
+        (c) => c.Method === "POST" && c.Path === RESTORE,
+      );
+    const before = (await restores()).length;
+    await connectLive("proxmox");
+    await openGuest(page, "web");
+    await tab(page, "Backups");
+    await expect(row(page, "vzdump-qemu-100")).toBeVisible({ timeout: 20_000 });
+    await row(page, "vzdump-qemu-100").click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Restore" }).click();
+
+    const dialog = page.getByRole("dialog");
+    const vmid = dialog.getByRole("combobox", { name: "Target VMID" });
+    await vmid.fill("100");
+    await expect(
+      page.getByRole("dialog", { name: "Restore VM 100 (web)" }),
+    ).toBeVisible();
+    await expect(dialog).toContainText(
+      "Restore this backup archive into VM 100 (web). With overwrite on, its disks are replaced.",
+    );
+    await dialog.getByText("Overwrite existing guest").click();
+    const prompt = dialog.locator("label strong");
+    await expect(prompt).toHaveText("100");
+    const go = dialog.getByRole("button", { name: "Restore", exact: true });
+    await expect(go).toBeDisabled();
+
+    // The prompt follows the VMID as it is typed, before the field blurs.
+    await vmid.click();
+    await vmid.press("End");
+    await vmid.pressSequentially("0");
+    await expect(prompt).toHaveText("1000");
+    await expect(vmid).toBeFocused();
+    await vmid.press("Backspace");
+    await expect(prompt).toHaveText("100");
+    const suggestions = page.getByRole("listbox");
+    await expect(suggestions).toContainText("VM 100 (web)");
+    await vmid.press("Escape");
+    await expect(suggestions).toBeHidden();
+    await expect(dialog).toBeVisible();
+
+    await dialog.getByRole("textbox").last().fill("100");
+    await expect(go).toBeEnabled();
+    await snapDialogAtWidths(page, "restore-overwrite-confirm");
+    await go.click();
+    await expect(dialog).toBeHidden({ timeout: 15_000 });
+    await expect.poll(async () => (await restores()).length).toBe(before + 1);
+    const body = JSON.parse((await restores()).at(-1)!.Body);
+    expect(body).toMatchObject({ vmid: "100", force: 1 });
     await api.dispose();
   });
 

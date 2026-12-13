@@ -30,6 +30,8 @@ func Routes() []plugin.Route {
 		{ID: "proxmox.node.list", Method: plugin.MethodGet, Path: "/nodes", Permission: "proxmox.read", Risk: plugin.RiskSafe, AuditEvent: "proxmox.node.list", Handle: listNodes},
 		{ID: "proxmox.node.options", Method: plugin.MethodGet, Path: "/nodes/options", Permission: "proxmox.read", Risk: plugin.RiskSafe, AuditEvent: "proxmox.node.options", Handle: nodeOptions},
 		{ID: "proxmox.node.backup_storage.options", Method: plugin.MethodGet, Path: "/nodes/{node}/backup-storage/options", Permission: "proxmox.read", Risk: plugin.RiskSafe, AuditEvent: "proxmox.node.backup_storage.options", Handle: backupStorageOptions},
+		{ID: "proxmox.qemu.options", Method: plugin.MethodGet, Path: "/nodes/{node}/guest-options/qemu", Permission: "proxmox.read", Risk: plugin.RiskSafe, AuditEvent: "proxmox.qemu.options", Handle: guestOptions("qemu")},
+		{ID: "proxmox.lxc.options", Method: plugin.MethodGet, Path: "/nodes/{node}/guest-options/lxc", Permission: "proxmox.read", Risk: plugin.RiskSafe, AuditEvent: "proxmox.lxc.options", Handle: guestOptions("lxc")},
 		{ID: "proxmox.node.guest_storage.options", Method: plugin.MethodGet, Path: "/nodes/{node}/guest-storage/options", Permission: "proxmox.read", Risk: plugin.RiskSafe, AuditEvent: "proxmox.node.guest_storage.options", Handle: guestStorageOptions},
 		{ID: "proxmox.storage.list", Method: plugin.MethodGet, Path: "/storage", Permission: "proxmox.read", Risk: plugin.RiskSafe, AuditEvent: "proxmox.storage.list", Handle: listStorage},
 		{ID: "proxmox.node.storage", Method: plugin.MethodGet, Path: "/nodes/{node}/storage", Permission: "proxmox.read", Risk: plugin.RiskSafe, AuditEvent: "proxmox.node.storage", Handle: listNodeStorage},
@@ -395,6 +397,36 @@ func nodeOptions(rc *plugin.RequestContext) (any, error) {
 		})
 	}
 	return plugin.PageRows(rc, rows, plugin.SortKey{Field: "name"})
+}
+
+// guestOptions lists the node's guests of one kind by VMID, labelled the way
+// the tree names them, so a restore names the guest it would replace.
+func guestOptions(kind string) plugin.Handler {
+	prefix := map[string]string{"qemu": "VM", "lxc": "CT"}[kind]
+	return func(rc *plugin.RequestContext) (any, error) {
+		s, err := sess(rc)
+		if err != nil {
+			return nil, err
+		}
+		node, err := requireNode(rc)
+		if err != nil {
+			return nil, err
+		}
+		guests, err := guestRows(rc.Ctx, s, kind, node)
+		if err != nil {
+			return nil, err
+		}
+		rows := make([]plugin.TableRow, 0, len(guests))
+		for _, g := range guests {
+			vmid := str(g["vmid"])
+			rows = append(rows, plugin.TableRow{
+				"value": vmid,
+				"label": fmt.Sprintf("%s %s (%s)", prefix, vmid, str(g["name"])),
+				"vmid":  g["vmid"],
+			})
+		}
+		return plugin.PageRows(rc, rows, plugin.SortKey{Field: "vmid"})
+	}
 }
 
 func backupStorageOptions(rc *plugin.RequestContext) (any, error) {

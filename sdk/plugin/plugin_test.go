@@ -363,7 +363,7 @@ func TestValidateRejectsBadManifests(t *testing.T) {
 		{"action verb without a noun", "action \"a\" verb needs a noun", func(m *plugin.Manifest, _ *[]plugin.Route) {
 			m.Actions = []plugin.Action{{ID: "a", Label: "A", RouteID: "x.list", Verb: "Cancel"}}
 		}},
-		{"action target with a foreign token", "action \"a\" target \"${response.id}\": tokens are ${record.*}, ${resource.*}, ${panel.*}, ${input.*} or ${connection.*}", func(m *plugin.Manifest, _ *[]plugin.Route) {
+		{"action target with a foreign token", "action \"a\" target \"${response.id}\": tokens are ${record.*}, ${resource.*}, ${panel.*}, ${input.*}, ${option.*} or ${connection.*}", func(m *plugin.Manifest, _ *[]plugin.Route) {
 			m.Actions = []plugin.Action{{ID: "a", Label: "A", RouteID: "x.list", Target: "${response.id}"}}
 		}},
 		{"action confirm phrase with a bare token", "action \"a\" confirmPhrase \"${pid}\": tokens are", func(m *plugin.Manifest, _ *[]plugin.Route) {
@@ -385,6 +385,14 @@ func TestValidateRejectsBadManifests(t *testing.T) {
 		{"input token naming a secret field", "${input.password} is a secret", func(m *plugin.Manifest, rs *[]plugin.Route) {
 			(*rs)[0].Input = &plugin.Schema{Groups: []plugin.Group{{Name: "x", Fields: []plugin.Field{{Key: "password", Label: "Password", Type: plugin.FieldPassword, Secret: true}}}}}
 			m.Actions = []plugin.Action{{ID: "a", Label: "A", RouteID: "x.list", Target: "user with ${input.password}"}}
+		}},
+		{"option token naming a field without options", "${option.vmid} names a field with Options or an OptionsSource", func(m *plugin.Manifest, rs *[]plugin.Route) {
+			(*rs)[0].Input = &plugin.Schema{Groups: []plugin.Group{{Name: "x", Fields: []plugin.Field{{Key: "vmid", Label: "VMID", Type: plugin.FieldText}}}}}
+			m.Actions = []plugin.Action{{ID: "a", Label: "A", RouteID: "x.list", Target: "${option.vmid}"}}
+		}},
+		{"option token naming an undeclared field", "${option.vmid} is not a field of the route's Input", func(m *plugin.Manifest, rs *[]plugin.Route) {
+			(*rs)[0].Input = &plugin.Schema{Groups: []plugin.Group{{Name: "x", Fields: []plugin.Field{{Key: "ids", Label: "IDs", Type: plugin.FieldText}}}}}
+			m.Actions = []plugin.Action{{ID: "a", Label: "A", RouteID: "x.list", Target: "${option.vmid}"}}
 		}},
 		{"criticalWhen on a write route", "has criticalWhen but its risk is \"write\"", func(_ *plugin.Manifest, rs *[]plugin.Route) {
 			(*rs)[0].Risk = plugin.RiskWrite

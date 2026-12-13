@@ -55,6 +55,31 @@ describe("action targets", () => {
     expect(targetLabel(plain, { resource: null, record: { pid: 1 } })).toBe("");
   });
 
+  it("titles a restore by the guest its VMID would replace", () => {
+    const restore: Action = {
+      id: "restore",
+      label: "Restore",
+      routeId: "restore",
+      risk: RiskLevel.Destructive,
+      requiresConfirm: true,
+      target: "${option.vmid}",
+      confirmPhrase: "${input.vmid}",
+    };
+    const backup = {
+      resource: { kind: "storage", name: "local", uid: "b" },
+      record: null,
+    };
+    expect(
+      confirmHeader(restore, [backup], {
+        input: { vmid: "100" },
+        option: { vmid: "VM 100 (web)" },
+      }),
+    ).toBe("Restore VM 100 (web)");
+    expect(
+      confirmHeader(restore, [backup], { input: { vmid: "300" }, option: {} }),
+    ).toBe("Restore 300");
+  });
+
   it("keeps a target readable when its template cannot resolve", () => {
     expect(
       targetLabel(terminate, {

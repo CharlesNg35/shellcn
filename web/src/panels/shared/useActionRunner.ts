@@ -109,6 +109,7 @@ export function useActionRunner(opts: ActionRunnerOptions) {
   // The values typed into the pending action's form so far, which drive
   // ${input.*} and a criticalWhen condition while the dialog is open.
   const form = shallowRef<Record<string, unknown>>({});
+  const optionLabels = shallowRef<Record<string, string>>({});
   let dialog: FieldErrorSink | null = null;
 
   const first = computed<ActionTarget>(
@@ -118,6 +119,7 @@ export function useActionRunner(opts: ActionRunnerOptions) {
     const conn = connections.byId(opts.connectionId());
     return {
       input: body(action, first.value, form.value),
+      option: optionLabels.value,
       connection: conn
         ? { id: conn.id, name: conn.name, protocol: conn.protocol }
         : null,
@@ -149,8 +151,12 @@ export function useActionRunner(opts: ActionRunnerOptions) {
     };
   });
 
-  function setInput(values: Record<string, unknown>): void {
+  function setInput(
+    values: Record<string, unknown>,
+    labels: Record<string, string> = {},
+  ): void {
     form.value = values;
+    optionLabels.value = labels;
   }
 
   function bindDialog(el: unknown): void {
@@ -437,6 +443,7 @@ export function useActionRunner(opts: ActionRunnerOptions) {
       on.map((t) => ({ ...t, panel: t.panel ?? panel })),
     );
     form.value = {};
+    optionLabels.value = {};
     error.value = null;
     if (opensPanel(action)) {
       if (
@@ -469,6 +476,7 @@ export function useActionRunner(opts: ActionRunnerOptions) {
   function cancel(): void {
     pending.value = null;
     form.value = {};
+    optionLabels.value = {};
     error.value = null;
   }
 

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, toRef, useId } from "vue";
+import { computed, onUnmounted, ref, toRef, useId, watch } from "vue";
 import InputText from "primevue/inputtext";
 import InputNumber from "primevue/inputnumber";
 import Slider from "primevue/slider";
@@ -13,6 +13,7 @@ import ToggleSwitch from "primevue/toggleswitch";
 import Button from "primevue/button";
 import FileUpload from "primevue/fileupload";
 import type { FileUploadSelectEvent } from "primevue/fileupload";
+import type { AutoCompleteCompleteEvent } from "primevue/autocomplete";
 import type {
   CredentialRefState,
   Field,
@@ -102,6 +103,16 @@ const {
   record: toRef(props, "record"),
 });
 
+const optionLabel = computed(() => {
+  const value = props.modelValue;
+  if (value === null || value === undefined || value === "") return undefined;
+  return options.value.find((o) => String(o.value) === String(value))?.label;
+});
+watch(optionLabel, (label) => form?.setOptionLabel(fieldPath.value, label), {
+  immediate: true,
+});
+onUnmounted(() => form?.setOptionLabel(fieldPath.value, undefined));
+
 const editingSecret = ref(false);
 const showSecretValue = computed(
   () => !props.field.secret || !props.secretSet || editingSecret.value,
@@ -132,7 +143,24 @@ function update(value: unknown): void {
 }
 
 const suggestions = ref<string[]>([]);
-function onComplete(event: { query: string }): void {
+function suggestionLabel(value: string): string {
+  const label = options.value.find((o) => String(o.value) === value)?.label;
+  return label && label !== value ? label : "";
+}
+// PrimeVue debounces the search, so a keystroke made just before the list was
+// dismissed (Escape, a click elsewhere) would reopen it. Only typing after the
+// dismissal, or the dropdown button, opens it again.
+let dismissedQuery: string | null = null;
+function onSuggestionsClosed(): void {
+  dismissedQuery = String(props.modelValue ?? "");
+}
+function onTyped(value: unknown): void {
+  dismissedQuery = null;
+  update(value);
+}
+function onComplete(event: AutoCompleteCompleteEvent): void {
+  const fromDropdown = event.originalEvent?.type === "click";
+  if (!fromDropdown && event.query === dismissedQuery) return;
   const all = options.value.map((o) => String(o.value));
   const q = event.query.trim().toLowerCase();
   suggestions.value = q ? all.filter((s) => s.toLowerCase().includes(q)) : all;
@@ -347,6 +375,7 @@ function updateFiles(event: FileUploadSelectEvent): void {
       :invalid="Boolean(shownError)"
       :pt="{ pcInputText: { root: a11y } }"
       :pt-options="{ mergeProps: true }"
+      @input="update(typeof $event.value === 'number' ? $event.value : null)"
       @update:model-value="update"
     />
 
@@ -363,6 +392,7 @@ function updateFiles(event: FileUploadSelectEvent): void {
       :invalid="Boolean(shownError)"
       :pt="{ pcInputText: { root: a11y } }"
       :pt-options="{ mergeProps: true }"
+      @input="update(typeof $event.value === 'number' ? $event.value : null)"
       @update:model-value="update"
     >
       <template #incrementicon>
@@ -429,8 +459,21 @@ function updateFiles(event: FileUploadSelectEvent): void {
       :aria-labelledby="labelId"
       :aria-describedby="describedBy"
       @complete="onComplete"
-      @update:model-value="update"
-    />
+      @before-hide="onSuggestionsClosed"
+      @update:model-value="onTyped"
+    >
+      <template #option="{ option }">
+        <span class="flex min-w-0 items-baseline justify-between gap-3">
+          <span class="truncate">{{ option }}</span>
+          <span
+            v-if="suggestionLabel(option)"
+            class="truncate text-xs text-muted-color"
+          >
+            {{ suggestionLabel(option) }}
+          </span>
+        </span>
+      </template>
+    </AutoComplete>
 
     <ObjectField
       v-else-if="field.type === FieldType.Object"

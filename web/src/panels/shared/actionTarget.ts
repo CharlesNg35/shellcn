@@ -21,9 +21,11 @@ export interface ActionTarget {
 }
 
 // ConfirmContext is what a confirm dialog knows beyond its targets: the
-// values typed into the action's form and the connection.
+// values typed into the action's form, the labels of the options they match,
+// and the connection.
 export interface ConfirmContext {
   input?: Record<string, unknown> | null;
+  option?: Record<string, string> | null;
   connection?: ConnectionFacts | null;
 }
 
