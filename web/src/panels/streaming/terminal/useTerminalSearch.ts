@@ -78,6 +78,8 @@ export function routeAddonRefreshes(
   return true;
 }
 
+let warnedUnrouted = false;
+
 // Scrollback search over xterm's SearchAddon, loaded on first use. Results are
 // re-highlighted when the theme flips so decorations always match the palette.
 export function useTerminalSearch(
@@ -111,6 +113,9 @@ export function useTerminalSearch(
   let writes = 0;
   let verdict: { key: string; writes: number; ok: boolean } | null = null;
   let inFlight: AbortController | null = null;
+  // Without the hook, the addon would re-run a regex unprobed after every write
+  // whenever results are highlighted, so regex searches go undecorated.
+  let routed = true;
 
   const regexActive = () =>
     open.value && options.value.regex && !!query.value && !invalid.value;
@@ -120,7 +125,10 @@ export function useTerminalSearch(
   function searchOptions(incremental: boolean): ISearchOptions {
     return {
       ...options.value,
-      decorations: searchDecorations(dark.value),
+      decorations:
+        routed || !options.value.regex
+          ? searchDecorations(dark.value)
+          : undefined,
       incremental,
     };
   }
@@ -141,7 +149,17 @@ export function useTerminalSearch(
     addon = new SearchAddon();
     owner = t;
     t.loadAddon(addon);
-    routeAddonRefreshes(addon, () => options.value.regex, refreshLater);
+    routed = routeAddonRefreshes(
+      addon,
+      () => options.value.regex,
+      refreshLater,
+    );
+    if (!routed && !warnedUnrouted) {
+      warnedUnrouted = true;
+      console.warn(
+        "Terminal search: the search addon's refresh hook is missing, so regex matches are not highlighted.",
+      );
+    }
     const bump = () => (writes += 1);
     subscriptions = [
       t.onWriteParsed(bump),
