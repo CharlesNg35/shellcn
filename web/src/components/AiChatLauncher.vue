@@ -15,6 +15,7 @@ import { drawerRoot } from "../primevue/preset";
 import { useAiChatStore } from "../stores/aiChat";
 import { useAiProvidersStore } from "../stores/aiProviders";
 import { registerConnectionCleanup } from "../stores/connectionCleanup";
+import { useNotify } from "../composables/useNotify";
 
 const props = defineProps<{
   connectionId: string;
@@ -31,6 +32,28 @@ const visible = computed(
   () => aiProviders.available && props.connected && props.aiMode !== "disabled",
 );
 const chatState = computed(() => aiChat.state(props.connectionId));
+const awaitingApproval = computed(() =>
+  Boolean(chatState.value.pendingConfirm),
+);
+const launcherLabel = computed(() => {
+  if (open.value) return "Close AI assistant";
+  return awaitingApproval.value
+    ? "Open AI assistant, an action is waiting for approval"
+    : "Open AI assistant";
+});
+const panel = ref<{ focusEntry: () => void } | null>(null);
+const notify = useNotify();
+
+// Closing the drawer keeps a pending action pending (the turn waits on it),
+// so say so and keep a marker on the launcher until it is answered.
+function onHide(): void {
+  if (!awaitingApproval.value) return;
+  notify.warn(
+    "Assistant action still waiting",
+    "The assistant is paused until you approve or reject it. Reopen the assistant to answer.",
+  );
+}
+
 const drawerDismissable = computed(
   () => chatState.value.runState === "idle" && !chatState.value.pendingConfirm,
 );
@@ -116,10 +139,17 @@ watch(visible, (next) => {
     rounded
     severity="secondary"
     title="AI assistant"
-    :aria-label="open ? 'Close AI assistant' : 'Open AI assistant'"
+    class="relative"
+    :aria-label="launcherLabel"
     @click="toggle"
   >
     <AppIcon :icon="{ type: 'lucide', value: 'sparkles' }" :size="17" />
+    <span
+      v-if="awaitingApproval && !open"
+      class="absolute top-1 right-1 h-2 w-2 rounded-full bg-amber-500 ring-2 ring-surface-0 dark:ring-surface-900"
+      aria-hidden="true"
+      data-test="ai-awaiting-approval"
+    />
   </Button>
 
   <Drawer
@@ -132,9 +162,12 @@ watch(visible, (next) => {
       header: 'hidden',
       content: 'flex min-h-0 flex-1 flex-col p-0',
     }"
+    @after-show="panel?.focusEntry()"
+    @hide="onHide"
   >
     <AiChatPanel
       v-if="opened"
+      ref="panel"
       :connection-id="connectionId"
       class="h-full"
       @close="open = false"

@@ -3,11 +3,14 @@ import type { AddressInfo } from "node:net";
 
 export interface ChatRequestBody {
   messages: { role: string; content: string }[];
+  tools?: { function: { name: string } }[];
 }
 
 export type Reply =
   | { kind: "answer"; text: string }
-  | { kind: "status"; status: number; message: string };
+  | { kind: "status"; status: number; message: string }
+  // Calls the first offered tool whose name matches.
+  | { kind: "tool"; name: RegExp; args: Record<string, unknown> };
 
 // A minimal OpenAI-compatible endpoint: it answers each chat completion with
 // the next scripted reply and records what the model was sent.
@@ -51,6 +54,31 @@ export class FakeProvider {
             model: "fake-model",
             choices: [{ index: 0, delta, finish_reason: finish }],
           })}\n\n`;
+        if (reply.kind === "tool") {
+          const name =
+            body.tools
+              ?.map((t) => t.function.name)
+              .find((n) => reply.name.test(n)) ?? "missing_tool";
+          res.write(
+            chunk(
+              {
+                role: "assistant",
+                tool_calls: [
+                  {
+                    index: 0,
+                    id: `call_${this.requests.length}`,
+                    type: "function",
+                    function: { name, arguments: JSON.stringify(reply.args) },
+                  },
+                ],
+              },
+              null,
+            ),
+          );
+          res.write(chunk({}, "tool_calls"));
+          res.end("data: [DONE]\n\n");
+          return;
+        }
         res.write(chunk({ role: "assistant", content: reply.text }, null));
         res.write(chunk({}, "stop"));
         res.end("data: [DONE]\n\n");

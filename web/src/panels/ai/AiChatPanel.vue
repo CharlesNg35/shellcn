@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, nextTick, onMounted, ref } from "vue";
 import { useRoute } from "vue-router";
 import Button from "primevue/button";
 import AiMessageList from "./AiMessageList.vue";
@@ -34,6 +34,28 @@ const statusLabel = computed(() => {
   return "";
 });
 const showHistory = ref(false);
+const root = ref<HTMLElement | null>(null);
+
+// Opening the assistant lands on what needs the user: a pending action
+// prompt, else the message box.
+function focusEntry(): void {
+  const target =
+    root.value?.querySelector<HTMLElement>("[data-ai-confirm]") ??
+    root.value?.querySelector<HTMLElement>("textarea:not(:disabled)");
+  target?.focus({ preventScroll: true });
+}
+
+async function resolveConfirm(ok: boolean, remember = false): Promise<void> {
+  const fromPrompt = Boolean(
+    document.activeElement?.closest("[data-ai-confirm]"),
+  );
+  store.resolveConfirm(props.connectionId, ok, { remember });
+  if (!fromPrompt) return;
+  await nextTick();
+  focusEntry();
+}
+
+defineExpose({ focusEntry });
 
 function send(text: string): void {
   const workspaceContext = currentWorkspaceContext();
@@ -51,6 +73,7 @@ function newChat(): void {
   showHistory.value = false;
 }
 onMounted(() => {
+  focusEntry();
   void store.loadProviders();
   void store.loadConversations(props.connectionId);
 });
@@ -75,7 +98,7 @@ function currentWorkspaceContext(): { query: string } | undefined {
 </script>
 
 <template>
-  <div class="flex h-full min-h-0 flex-col">
+  <div ref="root" class="flex h-full min-h-0 flex-col">
     <div
       class="flex min-w-0 items-center gap-2 border-b border-surface-200 px-3 py-2.5 dark:border-surface-800"
     >
@@ -182,11 +205,8 @@ function currentWorkspaceContext(): { query: string } | undefined {
               <AiActionConfirm
                 v-if="st.pendingConfirm"
                 :pending="st.pendingConfirm"
-                @approve="
-                  (remember) =>
-                    store.resolveConfirm(connectionId, true, { remember })
-                "
-                @reject="store.resolveConfirm(connectionId, false)"
+                @approve="(remember) => resolveConfirm(true, remember)"
+                @reject="resolveConfirm(false)"
               />
               <AiQueuedMessages
                 :messages="st.queue.map((queued) => queued.text)"

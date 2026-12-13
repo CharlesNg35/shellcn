@@ -9,6 +9,11 @@ import { useAiChatStore } from "../stores/aiChat";
 import { RiskLevel } from "../types/projection";
 
 const turnControl = vi.fn();
+const addToast = vi.hoisted(() => vi.fn());
+
+vi.mock("primevue/usetoast", () => ({
+  useToast: () => ({ add: addToast }),
+}));
 
 vi.mock("../api/ai", () => ({
   aiApi: {
@@ -29,6 +34,7 @@ const CONN = "conn-1";
 beforeEach(() => {
   localStorage.clear();
   turnControl.mockClear();
+  addToast.mockClear();
   setActivePinia(createPinia());
 });
 
@@ -90,6 +96,42 @@ describe("AiChatLauncher", () => {
     expect(turnControl).toHaveBeenCalledWith(CONN, "turn-1", {
       type: "stop",
     });
+    wrapper.unmount();
+  });
+
+  it("keeps a pending action marked and says so when the drawer closes on it", async () => {
+    const wrapper = mount(AiChatLauncher, {
+      props: { connectionId: CONN, connected: true },
+    });
+    await flushPromises();
+    const launcher = wrapper.get("button");
+    const drawer = wrapper.findComponent(Drawer);
+
+    drawer.vm.$emit("hide");
+    expect(addToast).not.toHaveBeenCalled();
+
+    useAiChatStore().state(CONN).pendingConfirm = {
+      toolId: "t1",
+      toolName: "snippet_create",
+      routeId: "ssh.snippet.create",
+      risk: RiskLevel.Write,
+      destructive: false,
+      params: {},
+      body: {},
+    };
+    await nextTick();
+    expect(launcher.attributes("aria-label")).toMatch(/waiting for approval/);
+    expect(wrapper.find('[data-test="ai-awaiting-approval"]').exists()).toBe(
+      true,
+    );
+
+    drawer.vm.$emit("hide");
+    expect(addToast).toHaveBeenCalledWith(
+      expect.objectContaining({
+        severity: "warn",
+        summary: "Assistant action still waiting",
+      }),
+    );
     wrapper.unmount();
   });
 });
