@@ -139,7 +139,8 @@ manifest, but they are listed with each field.
   errors (`ErrForbidden`, `ErrUnavailable`, ...) still close with their
   message. This covers built-in and external plugins. Only an admin's view of
   a user's audit trail shows the error text; a user's own activity
-  (`/api/audit/me`) never does, for streams and HTTP alike.
+  (`/api/audit/me`) and the AI assistant's view of recent operations never
+  do, for streams and HTTP alike: they show a failure's ref only.
 - **Console errors follow the same rule.** A query console's failure frame
   shows a typed error's message, and an untyped one only when
   `QueryStream.OwnError` says it is the backend's own answer (a syntax error);
