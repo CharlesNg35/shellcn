@@ -176,8 +176,10 @@ export function useKVMembers(options: Options) {
     matchTimer = setTimeout(() => void reload(), MATCH_DELAY_MS);
   });
 
+  // Compared by value: a key list refresh hands over an equal key as a new
+  // object, which must not wipe a member filter the user is typing.
   watch(
-    () => [options.keyParams.value, options.routes.value],
+    () => JSON.stringify([options.keyParams.value, options.routes.value]),
     () => {
       match.value = "";
       if (options.keyParams.value && options.routes.value) void reload();
