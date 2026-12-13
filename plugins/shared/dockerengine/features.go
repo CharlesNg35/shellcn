@@ -62,6 +62,9 @@ func ContainerStats(rc *plugin.RequestContext, stream plugin.ClientStream) error
 	dec := json.NewDecoder(res.Body)
 	enc := json.NewEncoder(stream)
 	var tracker statsTracker
+	if insp, err := s.cli.ContainerInspect(rc.Ctx, id, dockerclient.ContainerInspectOptions{}); err == nil && insp.Container.HostConfig != nil {
+		tracker.unlimited = insp.Container.HostConfig.Memory == 0
+	}
 	for {
 		var sample container.StatsResponse
 		if err := dec.Decode(&sample); err != nil {
@@ -400,10 +403,6 @@ func VolumeBackup(rc *plugin.RequestContext) (any, error) {
 	}, nil
 }
 
-func VolumeBackupURL(rc *plugin.RequestContext) (any, error) {
-	return volumeBackupURL(rc, "docker.volume.backup")
-}
-
 func VolumeBackupURLFor(routeID string) plugin.Handler {
 	return func(rc *plugin.RequestContext) (any, error) {
 		return volumeBackupURL(rc, routeID)
@@ -671,7 +670,7 @@ func ContainerStatsConfig() plugin.MetricsConfig {
 		},
 		Series: []plugin.MetricSeries{
 			{Key: "cpuPct", Label: "CPU", Unit: "%"},
-			{Key: "memPct", Label: "Memory", Unit: "%", WarnAt: plugin.Threshold(80), CriticalAt: plugin.Threshold(95)},
+			{Key: "memUsed", Label: "Memory", Unit: "bytes"},
 			{Key: "netRxRate", Label: "Net in", Unit: "bytes/s"},
 			{Key: "netTxRate", Label: "Net out", Unit: "bytes/s"},
 			{Key: "blkReadRate", Label: "Block read", Unit: "bytes/s"},
@@ -1054,10 +1053,17 @@ var containerRates = []plugin.RatePair{
 type statsTracker struct {
 	prev  container.StatsResponse
 	rates plugin.CounterRates
+	// unlimited marks a container without a memory limit: the daemon then
+	// reports the host's memory as the limit, which is not the container's.
+	unlimited bool
 }
 
 func (t *statsTracker) next(sample container.StatsResponse) map[string]any {
 	frame := statsFrame(sample, t.prev)
+	if t.unlimited {
+		delete(frame, "memLimit")
+		delete(frame, "memPct")
+	}
 	t.prev = sample
 	at := sample.Read
 	if at.IsZero() {

@@ -32,6 +32,7 @@ import {
 import { withAction } from "@/composables/toastAction";
 import type { ConfirmView } from "./ActionConfirmDialog.vue";
 import { runBulk } from "./runBulk";
+import { previewOutcome } from "./previewOutcome";
 
 export type { ActionTarget };
 
@@ -209,18 +210,23 @@ export function useActionRunner(opts: ActionRunnerOptions) {
     return name ? `${name} · ${action.label}` : action.label;
   }
 
-  function dockItem(action: Action): DockItem {
+  function dockItem(action: Action, form?: Record<string, unknown>): DockItem {
     const t = first.value;
     const ref = t.resource;
+    const inputs = action.promptInput ? formParams(form) : {};
+    const inputKey = Object.keys(inputs)
+      .sort()
+      .map((k) => `${k}=${inputs[k]}`)
+      .join("&");
     return {
-      id: `${action.id}:${dockKey(action)}`,
+      id: `${action.id}:${dockKey(action)}${inputKey ? `?${inputKey}` : ""}`,
       title: panelTitle(action, t),
       icon: action.icon,
       panel: action.panel as string,
       source: {
         routeId: action.routeId,
         method: action.method,
-        params: params(action, t),
+        params: { ...params(action, t), ...inputs },
       },
       config: action.config,
       resource: ref,
@@ -230,10 +236,10 @@ export function useActionRunner(opts: ActionRunnerOptions) {
     };
   }
 
-  function openPanel(action: Action): void {
+  function openPanel(action: Action, form?: Record<string, unknown>): void {
     if (action.open === "dialog")
-      void openDialog(opts.connectionId(), dockItem(action));
-    else dock.open(opts.connectionId(), dockItem(action));
+      void openDialog(opts.connectionId(), dockItem(action, form));
+    else dock.open(opts.connectionId(), dockItem(action, form));
   }
 
   function runOne(
@@ -373,6 +379,28 @@ export function useActionRunner(opts: ActionRunnerOptions) {
     if (succeeded.length) opts.onDone?.(action);
   }
 
+  function reportPreview(action: Action, raw: unknown): void {
+    const report = previewOutcome(action, raw, opts.connectionId());
+    const message = {
+      severity: report.severity,
+      summary: report.summary,
+      detail: report.detail,
+      life: report.result ? 10000 : 4000,
+    };
+    if (!report.result) {
+      toast.add(message);
+      return;
+    }
+    const result = report.result;
+    keepBulkResult(result);
+    toast.add(
+      withAction(message, {
+        label: "View details",
+        run: () => showBulkResult(result),
+      }),
+    );
+  }
+
   async function execute(
     action: Action,
     form?: Record<string, unknown>,
@@ -387,11 +415,13 @@ export function useActionRunner(opts: ActionRunnerOptions) {
       const t = first.value;
       const result = await runOne(action, t, form);
       pending.value = null;
-      toast.add({
-        severity: "success",
-        summary: `${confirmHeader(action, [t])} succeeded.`,
-        life: 4000,
-      });
+      if (action.preview) reportPreview(action, result);
+      else
+        toast.add({
+          severity: "success",
+          summary: `${confirmHeader(action, [t])} succeeded.`,
+          life: 4000,
+        });
       opts.onDone?.(action, result);
     } catch (e) {
       fail(action, e);
@@ -409,7 +439,12 @@ export function useActionRunner(opts: ActionRunnerOptions) {
     form.value = {};
     error.value = null;
     if (opensPanel(action)) {
-      if (action.requiresConfirm || action.critical) pending.value = action;
+      if (
+        (action.promptInput && action.input) ||
+        action.requiresConfirm ||
+        action.critical
+      )
+        pending.value = action;
       else openPanel(action);
       return;
     }
@@ -426,7 +461,7 @@ export function useActionRunner(opts: ActionRunnerOptions) {
     if (!action) return;
     if (opensPanel(action)) {
       pending.value = null;
-      openPanel(action);
+      openPanel(action, form);
     } else if (action.open === "url") void openURL(action, form);
     else void execute(action, form);
   }

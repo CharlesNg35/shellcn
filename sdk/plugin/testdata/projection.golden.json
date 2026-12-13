@@ -1742,6 +1742,9 @@
               "sortable": {
                 "type": "boolean"
               },
+              "textKey": {
+                "type": "string"
+              },
               "truncate": {
                 "type": "string",
                 "enum": [

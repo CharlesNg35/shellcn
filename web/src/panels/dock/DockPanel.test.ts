@@ -4,6 +4,7 @@ import { defineComponent, h, nextTick, onMounted, onUnmounted } from "vue";
 import { mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import DockPanel from "./DockPanel.vue";
+import type { Action } from "@/types/projection";
 import { useDockStore } from "@/stores/dock";
 import ConfirmationEventBus from "primevue/confirmationeventbus";
 import type { ConfirmationOptions } from "primevue/confirmationoptions";
@@ -70,6 +71,38 @@ describe("DockPanel", () => {
     ConfirmationEventBus.off("confirm", onConfirm);
     expect(asked).toHaveLength(2);
     expect(dock.state("c1").items).toHaveLength(0);
+  });
+
+  it("hands the connection's actions to the docked panel so its toolbar can resolve them", async () => {
+    const seen: unknown[] = [];
+    const PanelHostStub = defineComponent({
+      props: { actions: { type: Array, default: () => [] } },
+      setup(props) {
+        seen.push(props.actions);
+        return () => h("div");
+      },
+    });
+    const actions: Action[] = [
+      {
+        id: "res.prune",
+        label: "Prune",
+        routeId: "res.prune",
+        risk: "destructive",
+        requiresConfirm: true,
+      },
+    ];
+    useDockStore().open("c1", {
+      id: "preview",
+      title: "Preview",
+      panel: "table",
+      source: { routeId: "res.prunable", method: "GET" },
+    });
+    mount(DockPanel, {
+      props: { connectionId: "c1", actions },
+      global: { stubs: { AppIcon: true, PanelHost: PanelHostStub } },
+    });
+    await nextTick();
+    expect(seen).toEqual([actions]);
   });
 
   it("bounds long dock tab labels with a full title", () => {

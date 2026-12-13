@@ -24,6 +24,7 @@ import GaugeChart from "./metrics/GaugeChart.vue";
 import SeriesChart from "./metrics/SeriesChart.vue";
 import UsageRows from "./metrics/UsageRows.vue";
 import { opsStatGrid, segmentTextOption } from "@/primevue/preset";
+import { useBalancedGrid } from "@/composables/useBalancedGrid";
 
 const props = defineProps<PanelProps>();
 const cfg = computed(
@@ -31,6 +32,8 @@ const cfg = computed(
 );
 
 const stats = computed<MetricStat[]>(() => cfg.value.stats ?? []);
+const statGrid = ref<HTMLElement | null>(null);
+const statColumns = useBalancedGrid(statGrid, () => stats.value.length);
 const gauges = computed<MetricGauge[]>(() => cfg.value.gauges ?? []);
 const usage = computed<MetricUsage[]>(() => cfg.value.usage ?? []);
 const usageMetricKeys = computed(() => {
@@ -175,7 +178,12 @@ async function onReconnect(): Promise<void> {
       <PanelLoader
         v-if="hasMetrics && !receivedSample && !availabilityMessage"
       />
-      <div v-if="stats.length && receivedSample" :class="opsStatGrid">
+      <div
+        v-if="stats.length && receivedSample"
+        ref="statGrid"
+        :class="opsStatGrid"
+        :style="statColumns"
+      >
         <StatCard
           v-for="s in stats"
           :key="s.key"

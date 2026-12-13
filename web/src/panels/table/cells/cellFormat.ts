@@ -108,6 +108,10 @@ function clip(text: string): string {
 
 // cellText is the visible text of a cell; null/empty/missing stay distinct.
 export function cellText(row: Row, col: ColumnSpec, now: number): string {
+  if (col.type === ColumnType.Badge && col.textKey) {
+    const text = row[col.textKey];
+    if (text !== undefined && text !== null && text !== "") return String(text);
+  }
   const v = row[col.key];
   if (v === null) return nullCellText(col);
   if (v === "" && col.nullable !== undefined) return "";

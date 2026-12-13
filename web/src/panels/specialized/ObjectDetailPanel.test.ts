@@ -2,6 +2,7 @@ import { ROW_LINKS, ROW_REF } from "@/types/projection";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 import ObjectDetailPanel from "./ObjectDetailPanel.vue";
+import { embeddedKey } from "../core/embedded";
 
 const fetchDoc = vi.hoisted(() => vi.fn());
 
@@ -456,5 +457,38 @@ describe("ObjectDetailPanel density and detail", () => {
     expect(link.text()).toContain("ReplicaSet/web-7c9");
     await link.trigger("click");
     expect(w.emitted("select")).toEqual([[{ [ROW_REF]: owner }]]);
+  });
+
+  it("renders sections flat and without a refresh bar inside a dashboard card", async () => {
+    fetchDoc.mockResolvedValue({ version: "28.5" });
+    const config = {
+      sections: [
+        { title: "Engine", fields: [{ key: "version", label: "Version" }] },
+      ],
+    };
+    const opts = (embedded: boolean) => ({
+      props: { connectionId: "c1", source: { routeId: "x.info" }, config },
+      global: {
+        stubs: { CodeTextEditor: true, AppIcon: true },
+        provide: embedded ? { [embeddedKey as symbol]: true } : {},
+      },
+    });
+    const card = mount(ObjectDetailPanel, opts(true));
+    expect(card.findComponent({ name: "Panel" }).exists()).toBe(false);
+    await flushPromises();
+    expect(card.find('[data-test="object-detail-flat"]').text()).toContain(
+      "28.5",
+    );
+    expect(card.find('[data-test="object-detail-toolbar"]').exists()).toBe(
+      false,
+    );
+    expect(card.text()).not.toContain("Engine");
+
+    const page = mount(ObjectDetailPanel, opts(false));
+    await flushPromises();
+    expect(page.find('[data-test="object-detail-toolbar"]').exists()).toBe(
+      true,
+    );
+    expect(page.text()).toContain("Engine");
   });
 });

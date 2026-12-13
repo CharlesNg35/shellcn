@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount } from "vue";
 import Button from "primevue/button";
 import { useDockStore } from "@/stores/dock";
+import type { Action } from "@/types/projection";
 import PanelHost from "../core/PanelHost.vue";
 import LiveKeepAlive from "../core/LiveKeepAlive";
 import TabPinButton from "../core/TabPinButton.vue";
@@ -10,7 +11,7 @@ import { useCloseConfirm } from "../core/closeGuard";
 import { closeScope } from "@/stores/closeGuards";
 import AppIcon from "@/components/AppIcon.vue";
 
-const props = defineProps<{ connectionId: string }>();
+const props = defineProps<{ connectionId: string; actions?: Action[] }>();
 const dock = useDockStore();
 const state = computed(() => dock.state(props.connectionId));
 const confirmClose = useCloseConfirm();
@@ -156,6 +157,7 @@ onBeforeUnmount(onResizeEnd);
           :config="active.config"
           :resource="active.resource"
           :record="active.record"
+          :actions="props.actions ?? []"
         />
       </LiveKeepAlive>
     </div>

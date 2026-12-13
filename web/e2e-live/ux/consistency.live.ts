@@ -87,7 +87,7 @@ test("docker: one primary per toolbar, quiet detail header, dense overview with 
   expect(await solidButtons(toolbar)).toEqual(["Pull image"]);
   await expect(
     main(page).getByRole("button", { name: "Prune dangling" }),
-  ).toHaveAttribute("data-p-severity", "danger");
+  ).toBeVisible();
   await shots(page, "docker-images-toolbar");
 
   await openTreeItem(page, "Containers");

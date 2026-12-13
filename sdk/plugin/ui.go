@@ -166,6 +166,9 @@ type Column struct {
 	// Truncate picks where a value too long for its cell is cut; the full
 	// value is always offered on hover.
 	Truncate TruncateMode `json:"truncate,omitempty"`
+	// TextKey shows another row field as a badge's text while Key still picks
+	// its colour, e.g. a state-coloured badge reading "Up 2 minutes".
+	TextKey string `json:"textKey,omitempty"`
 }
 
 // ColumnPriority orders which columns give up width: low ones shrink first,
@@ -990,6 +993,33 @@ type Action struct {
 	// ConfirmTextOne is the consequence for a single target when ConfirmText
 	// reads in the plural ("The backend is killed." vs "Backends are killed.").
 	ConfirmTextOne string `json:"confirmTextOne,omitempty"`
+	// PromptInput makes a panel-opening action (Open dock/dialog) ask for its
+	// route's Input first and pass the answers to the panel source as params,
+	// e.g. the image reference of a pull that streams its progress.
+	PromptInput bool `json:"promptInput,omitempty"`
+	// Preview lists what a confirmed action will affect before the user agrees,
+	// e.g. the volumes a prune deletes: the confirm dialog loads it and reads
+	// "3 volumes, 1.2 GiB will be freed" above a compact list of the rows. The
+	// confirm posts exactly the listed ids (see PreviewIDs), so the route acts
+	// on what the user reviewed and nothing that became eligible since.
+	Preview *ActionPreview `json:"preview,omitempty"`
+}
+
+// ActionPreview is the read-only list behind a confirm. Each row shows
+// LabelField (default "name") and DetailField; SizeField, when set, is summed
+// as bytes into the summary. IDField (default "id") is what the confirm posts.
+type ActionPreview struct {
+	Source      DataSource `json:"source"`
+	IDField     string     `json:"idField,omitempty"`
+	LabelField  string     `json:"labelField,omitempty"`
+	DetailField string     `json:"detailField,omitempty"`
+	SizeField   string     `json:"sizeField,omitempty"`
+	// Done is the outcome's past tense, e.g. "removed" in "2 removed,
+	// 1 skipped: now in use"; empty reads "done".
+	Done string `json:"done,omitempty"`
+	// EmptyText replaces the list when nothing would be affected; the confirm
+	// is then disabled.
+	EmptyText string `json:"emptyText,omitempty"`
 }
 
 // Noun is a thing's singular and plural form, chosen by count.

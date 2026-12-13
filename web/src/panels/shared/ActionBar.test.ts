@@ -207,6 +207,58 @@ describe("ActionBar", () => {
     w.unmount();
   });
 
+  it("asks for a prompt-input panel's form and passes it as source params", async () => {
+    const pull: Action = {
+      id: "image.pull",
+      label: "Pull image",
+      routeId: "engine.image.pull",
+      method: "WS",
+      risk: RiskLevel.Write,
+      requiresConfirm: false,
+      open: "dock",
+      panel: "task_progress",
+      promptInput: true,
+      input: {
+        groups: [
+          {
+            name: "Image",
+            fields: [
+              { key: "image", label: "Image", type: "text", required: true },
+            ],
+          },
+        ],
+      },
+    };
+    const w = mount(ActionBar, {
+      attachTo: document.body,
+      props: { connectionId: "c1", actions: [pull] },
+    });
+    const dock = useDockStore();
+    await w.find("button").trigger("click");
+    await flushPromises();
+    expect(dock.state("c1").items).toHaveLength(0);
+    const input = document.body.querySelector(
+      '[role="dialog"] input',
+    ) as HTMLInputElement;
+    input.value = "alpine:3.20";
+    input.dispatchEvent(new Event("input"));
+    await flushPromises();
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Enter",
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    await flushPromises();
+    const items = dock.state("c1").items;
+    expect(items).toHaveLength(1);
+    expect(items[0].panel).toBe("task_progress");
+    expect(items[0].source.params).toMatchObject({ image: "alpine:3.20" });
+    expect(posted).toHaveLength(0);
+    w.unmount();
+  });
+
   it("asks before opening a confirm-gated dock panel", async () => {
     const shell: Action = {
       id: "engine.shell",
@@ -1341,6 +1393,185 @@ describe("ActionBar privileged confirmation", () => {
       "Enter the number of selected sessions.",
     );
     expect(dialogButton("Terminate 2 sessions")).toBeTruthy();
+    w.unmount();
+  });
+
+  it("confirms a previewed action with a summary, the listed items and a counted button, posting only the listed ids", async () => {
+    installFetch((url, init) => {
+      if (url.includes("res.prunable"))
+        return {
+          body: {
+            items: [
+              { id: "v1", name: "cache", detail: "local", size: 1024 },
+              { id: "v2", name: "scratch", detail: "local", size: 2048 },
+            ],
+            total: 2,
+          },
+        };
+      posted.push({
+        url,
+        method: init?.method,
+        body: init?.body ? JSON.parse(init.body as string) : undefined,
+      });
+      return {
+        body: {
+          ok: true,
+          done: ["cache"],
+          skipped: [{ id: "v2", name: "scratch", reason: "now in use" }],
+        },
+      };
+    });
+    const toasts: Record<string, unknown>[] = [];
+    const onAdd = (m: unknown) => toasts.push(m as Record<string, unknown>);
+    ToastEventBus.on("add", onAdd);
+    const prune: Action = {
+      id: "prune",
+      label: "Prune unused",
+      routeId: "res.prune",
+      method: "POST",
+      risk: RiskLevel.Destructive,
+      requiresConfirm: true,
+      confirmText: "Their data is permanently deleted.",
+      noun: { one: "volume", other: "volumes" },
+      verb: "Delete",
+      preview: {
+        source: { routeId: "res.prunable" },
+        detailField: "detail",
+        sizeField: "size",
+        done: "deleted",
+      },
+    };
+    const w = mount(ActionBar, {
+      attachTo: document.body,
+      props: { connectionId: "c1", actions: [prune] },
+    });
+    await w.find("button").trigger("click");
+    await flushPromises();
+    const dialog = document.body.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain("2 volumes, 3.0 KiB will be freed");
+    expect(dialog.textContent).toContain("scratch");
+    const list = dialog.querySelector('[data-test="preview-list"]')!;
+    expect(list.getAttribute("tabindex")).toBe("0");
+    expect(list.getAttribute("role")).toBe("region");
+    expect(dialogButton("Cancel")).toBeTruthy();
+    dialogButton("Delete 2 volumes")!.click();
+    await flushPromises();
+    ToastEventBus.off("add", onAdd);
+    expect(posted.map((p) => new URL(p.url, "http://x").pathname)).toEqual([
+      "/api/connections/c1/x/res.prune",
+    ]);
+    expect(posted[0].body).toEqual({ ids: ["v1", "v2"] });
+    expect(toasts.at(-1)).toMatchObject({
+      severity: "warn",
+      summary: "Prune unused: 1 deleted, 1 skipped: now in use",
+    });
+    w.unmount();
+  });
+
+  it("says when more match than one confirm lists, and counts the listed ones", async () => {
+    const page = (from: number, n: number) =>
+      Array.from({ length: n }, (_, i) => ({
+        id: `c${from + i}`,
+        name: `c${from + i}`,
+      }));
+    installFetch((url) => {
+      const u = new URL(url, "http://x");
+      const cursor = u.searchParams.get("cursor");
+      return cursor
+        ? { body: { items: page(500, 500), nextCursor: "", total: 1200 } }
+        : { body: { items: page(0, 500), nextCursor: "500", total: 1200 } };
+    });
+    const prune: Action = {
+      id: "prune",
+      label: "Prune stopped",
+      routeId: "res.prune",
+      method: "POST",
+      risk: RiskLevel.Destructive,
+      requiresConfirm: true,
+      critical: true,
+      noun: { one: "container", other: "containers" },
+      verb: "Remove",
+      preview: { source: { routeId: "res.prunable" }, done: "removed" },
+    };
+    const w = mount(ActionBar, {
+      attachTo: document.body,
+      props: { connectionId: "c1", actions: [prune] },
+    });
+    await w.find("button").trigger("click");
+    await flushPromises();
+    const dialog = document.body.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain("1200 containers match");
+    expect(dialog.textContent).toContain(
+      "Only the first 1000 are listed and removed",
+    );
+    expect(dialog.textContent).toContain("Type 1000 to confirm");
+    expect(dialogButton("Remove 1000 containers")).toBeTruthy();
+    w.unmount();
+  });
+
+  it("lists and counts each id once when a source repeats rows across pages", async () => {
+    const page = (from: number, n: number) =>
+      Array.from({ length: n }, (_, i) => ({
+        id: `c${from + i}`,
+        name: `c${from + i}`,
+      }));
+    installFetch((url) => {
+      const cursor = new URL(url, "http://x").searchParams.get("cursor");
+      return cursor
+        ? { body: { items: page(400, 500), nextCursor: "" } }
+        : { body: { items: page(0, 500), nextCursor: "500" } };
+    });
+    const prune: Action = {
+      id: "prune",
+      label: "Prune stopped",
+      routeId: "res.prune",
+      method: "POST",
+      risk: RiskLevel.Destructive,
+      requiresConfirm: true,
+      critical: true,
+      noun: { one: "container", other: "containers" },
+      verb: "Remove",
+      preview: { source: { routeId: "res.prunable" } },
+    };
+    const w = mount(ActionBar, {
+      attachTo: document.body,
+      props: { connectionId: "c1", actions: [prune] },
+    });
+    await w.find("button").trigger("click");
+    await flushPromises();
+    const dialog = document.body.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain("900 containers");
+    expect(dialog.textContent).toContain("Type 900 to confirm");
+    expect(
+      dialog.querySelectorAll('[data-test="preview-list"] li'),
+    ).toHaveLength(900);
+    expect(dialogButton("Remove 900 containers")).toBeTruthy();
+    w.unmount();
+  });
+
+  it("keeps a previewed action disabled when nothing would be affected", async () => {
+    installFetch(() => ({ body: { items: [] } }));
+    const prune: Action = {
+      id: "prune",
+      label: "Prune networks",
+      routeId: "res.prune",
+      method: "POST",
+      risk: RiskLevel.Destructive,
+      requiresConfirm: true,
+      noun: { one: "network", other: "networks" },
+      preview: {
+        source: { routeId: "res.prunable" },
+        emptyText: "No unused networks.",
+      },
+    };
+    const w = mount(ActionBar, {
+      attachTo: document.body,
+      props: { connectionId: "c1", actions: [prune] },
+    });
+    await w.find("button").trigger("click");
+    await flushPromises();
+    expect(document.body.textContent).toContain("No unused networks.");
+    expect(dialogButton("Prune networks")!.disabled).toBe(true);
     w.unmount();
   });
 });

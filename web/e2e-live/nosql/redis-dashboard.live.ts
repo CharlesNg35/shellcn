@@ -16,10 +16,21 @@ test.describe("redis dashboard", () => {
       .count();
     console.log("dashboard cells", await cells.count(), "mounted", mounted);
 
-    await expect(
-      main(page).locator('[data-test="dashboard-cell-reload"]'),
-    ).toHaveCount(0);
-    await main(page).getByRole("button", { name: "Refresh" }).first().click();
+    const mountedCells = main(page).locator(
+      '[data-test="dashboard-cell"][data-mounted]',
+    );
+    for (let i = 0; i < (await mountedCells.count()); i++) {
+      const cell = mountedCells.nth(i);
+      const controls =
+        (await cell.locator('[data-test="dashboard-cell-reload"]').count()) +
+        (await cell.getByRole("button", { name: "Refresh" }).count());
+      expect(controls, `refresh controls in cell ${i}`).toBeLessThanOrEqual(1);
+    }
+    await main(page)
+      .locator('[data-test="dashboard-cell-reload"]')
+      .or(main(page).getByRole("button", { name: "Refresh" }))
+      .first()
+      .click();
     await expect(cells.first()).toBeVisible();
     await page.setViewportSize({ width: 760, height: 900 });
     await shot(page, "dashboard-overview-narrow");

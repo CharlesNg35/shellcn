@@ -21,6 +21,7 @@ import CodeTextEditor from "../shared/CodeTextEditor.vue";
 import ObjectDetailFieldRow from "./ObjectDetailFieldRow.vue";
 import ObjectDetailStats from "./ObjectDetailStats.vue";
 import { SectionLayout } from "@/types/projection";
+import { useEmbedded } from "../core/embedded";
 import {
   formatFieldValue,
   humanize,
@@ -110,6 +111,11 @@ const sections = computed<ObjectDetailSection[]>(() => {
     .map((key) => ({ key, label: humanize(key) }));
   return [{ fields }];
 });
+
+// In a dashboard card the card header already titles and reloads the panel,
+// so sections render flat (a lone one untitled) and the refresh bar is dropped.
+const embedded = useEmbedded();
+const flatTitles = computed(() => sections.value.length > 1);
 
 function redactedRawValue(): unknown {
   const source = doc.value;
@@ -202,7 +208,9 @@ onUnmounted(clearCopiedTimer);
 <template>
   <div class="flex h-full flex-col">
     <div
+      v-if="!embedded"
       class="flex flex-wrap items-center justify-between gap-2 border-b border-surface-200 px-3 py-2 dark:border-surface-800"
+      data-test="object-detail-toolbar"
     >
       <Button
         type="button"
@@ -248,7 +256,11 @@ onUnmounted(clearCopiedTimer);
         readonly
         aria-label="Raw object detail JSON"
       />
-      <div v-else class="h-full overflow-auto p-4">
+      <div
+        v-else
+        class="h-full overflow-auto"
+        :class="embedded ? 'px-4 py-2' : 'p-4'"
+      >
         <PanelError
           v-if="error"
           class="mb-4"
@@ -257,11 +269,22 @@ onUnmounted(clearCopiedTimer);
           @retry="load"
         />
         <div class="@container space-y-4">
-          <Panel
+          <component
+            :is="embedded ? 'section' : Panel"
             v-for="(section, index) in sections"
             :key="section.title ?? index"
-            :header="section.title"
+            v-bind="
+              embedded
+                ? { 'data-test': 'object-detail-flat' }
+                : { header: section.title }
+            "
           >
+            <h3
+              v-if="embedded && flatTitles && section.title"
+              class="mb-1 text-xs font-semibold tracking-wide text-surface-500 uppercase dark:text-surface-400"
+            >
+              {{ section.title }}
+            </h3>
             <ObjectDetailStats
               v-if="section.layout === SectionLayout.Stats"
               :fields="section.fields ?? []"
@@ -282,7 +305,7 @@ onUnmounted(clearCopiedTimer);
                 @open="openRelated"
               />
             </dl>
-          </Panel>
+          </component>
         </div>
       </div>
     </div>

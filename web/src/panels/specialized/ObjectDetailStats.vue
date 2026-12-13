@@ -1,5 +1,7 @@
 <script setup lang="ts">
+import { ref } from "vue";
 import ProgressBar from "primevue/progressbar";
+import { useBalancedGrid } from "@/composables/useBalancedGrid";
 import type { ObjectDetailField, Row } from "@/types/projection";
 import BoolValue from "../shared/BoolValue.vue";
 import { isEmptyValue } from "../shared/severity";
@@ -20,6 +22,9 @@ import {
 
 const props = defineProps<{ fields: ObjectDetailField[]; record: Row }>();
 
+const grid = ref<HTMLElement | null>(null);
+const columns = useBalancedGrid(grid, () => props.fields.length);
+
 function label(field: ObjectDetailField): string {
   return field.label ?? humanize(field.key);
 }
@@ -38,7 +43,7 @@ function main(field: ObjectDetailField): string {
 </script>
 
 <template>
-  <dl :class="opsStatGrid">
+  <dl ref="grid" :class="opsStatGrid" :style="columns">
     <div
       v-for="field in fields"
       :key="field.key"

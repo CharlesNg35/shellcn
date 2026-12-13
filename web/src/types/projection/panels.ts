@@ -103,6 +103,7 @@ export interface Column {
   maxWidth?: string;
   priority?: ColumnPriority;
   truncate?: TruncateMode;
+  textKey?: string;
 }
 
 export const ColumnPriority = { High: "high", Low: "low" } as const;
@@ -696,6 +697,26 @@ export interface Action {
   noun?: Noun;
   verb?: string;
   confirmTextOne?: string;
+  promptInput?: boolean;
+  preview?: ActionPreview;
+}
+
+// ActionPreview lists what a confirmed action will affect, inside its confirm.
+export interface ActionPreview {
+  source: DataSource;
+  idField?: string;
+  labelField?: string;
+  detailField?: string;
+  sizeField?: string;
+  done?: string;
+  emptyText?: string;
+}
+
+// PreviewOutcome is a previewed action's per-item report.
+export interface PreviewOutcome {
+  ok: boolean;
+  done: string[];
+  skipped?: { id: string; name?: string; reason: string }[];
 }
 
 export interface Noun {

@@ -586,6 +586,7 @@ func columnObject() PanelConfigProperty {
 			prop("maxWidth", stringProp()),
 			prop("priority", enum("high", "low")),
 			prop("truncate", enum("end", "middle")),
+			prop("textKey", stringProp()),
 		),
 		Required: []string{"key", "label"},
 	}

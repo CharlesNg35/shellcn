@@ -46,7 +46,7 @@ test("data grid: docker containers have per-row lifecycle actions", async ({
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(dialog).toBeHidden();
 
-  const status = row.locator('td[data-col="status"] [data-pc-name="tag"]');
+  const status = row.locator('td[data-col="state"] [data-pc-name="tag"]');
   if (await status.count()) {
     const clipped = await status.evaluate(
       (el) =>

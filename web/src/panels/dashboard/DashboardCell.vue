@@ -47,7 +47,6 @@ const { stop } = useIntersectionObserver(
 // header would just duplicate it.
 const SELF_REFRESHING = new Set<PanelType>([
   "table",
-  "object_detail",
   "file_browser",
   "timeline",
   "graph",
@@ -56,6 +55,12 @@ const SELF_REFRESHING = new Set<PanelType>([
   "document",
 ]);
 const reloadable = computed(() => !SELF_REFRESHING.has(props.panel));
+// These panels are as tall as their content; the others scroll inside a
+// fixed-height card.
+const CONTENT_SIZED = new Set<PanelType>(["metrics", "object_detail"]);
+const contentSized = computed(
+  () => mounted.value && CONTENT_SIZED.has(props.panel),
+);
 
 const generation = ref(0);
 provide(STREAM_RELOAD, generation);
@@ -96,7 +101,11 @@ function reload(): void {
         </template>
       </Button>
     </header>
-    <div class="min-h-80 min-w-0 flex-1">
+    <div
+      class="min-w-0 flex-1"
+      :class="contentSized ? 'min-h-0' : 'min-h-80'"
+      data-test="dashboard-cell-body"
+    >
       <PanelHost
         v-if="mounted"
         :key="generation"
