@@ -91,6 +91,11 @@ export function useColumnBindings(o: ColumnBindingOptions) {
       (o.showDetail.value ? ACTION_COL_PX : 0),
   );
 
+  // The pinned row-menu column at the right edge; overlays keep clear of it.
+  const stickyRightWidth = computed(() =>
+    o.showMenu.value ? ACTION_COL_PX : 0,
+  );
+
   const selectBinding = computed(() =>
     fixedBinding(SELECT_COL_PX, anyPinned.value ? "left" : null, 1),
   );
@@ -165,6 +170,7 @@ export function useColumnBindings(o: ColumnBindingOptions) {
     colCount: computed(() => trailingIndex.value.count),
     extraWidth,
     trailingWidth,
+    stickyRightWidth,
     selectBinding,
     deleteBinding,
     detailBinding,

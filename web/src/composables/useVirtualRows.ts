@@ -1,4 +1,4 @@
-import { computed, type Ref } from "vue";
+import { computed, onScopeDispose, ref, watch, type Ref } from "vue";
 import { useVirtualizer } from "@tanstack/vue-virtual";
 
 export interface VirtualRowsOptions {
@@ -8,6 +8,8 @@ export interface VirtualRowsOptions {
   enabled: Ref<boolean>;
   overscan?: number;
 }
+
+export const FIRST_PAINT_ROWS = 25;
 
 export interface VisibleRow {
   index: number;
@@ -20,15 +22,46 @@ export function useVirtualRows(o: VirtualRowsOptions) {
   const virtualizer = useVirtualizer(
     computed(() => ({
       count: o.enabled.value ? o.count.value : 0,
-      getScrollElement: () => o.scroller() ?? null,
+      // Observing the scroller reads its rect at once, a forced layout in the
+      // middle of the grid's mount; an unwindowed page needs no observer.
+      getScrollElement: () => (o.enabled.value ? (o.scroller() ?? null) : null),
       estimateSize: () => o.rowHeight.value,
       overscan: o.overscan ?? 10,
     })),
   );
 
+  // When an unwindowed page first fills, a screenful of rows mounts in the
+  // first task and the rest a frame later, so opening a table is two short
+  // tasks instead of one long one. Refreshes and page changes patch in place.
+  const shown = ref(Infinity);
+  let frame = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  function stopStagger(): void {
+    cancelAnimationFrame(frame);
+    clearTimeout(timer);
+  }
+  watch(
+    () => o.count.value,
+    (n, prev) => {
+      if (o.enabled.value || prev || n <= FIRST_PAINT_ROWS) return;
+      stopStagger();
+      shown.value = FIRST_PAINT_ROWS;
+      frame = requestAnimationFrame(() => {
+        timer = setTimeout(() => {
+          shown.value = Infinity;
+        });
+      });
+    },
+    { flush: "sync", immediate: true },
+  );
+  onScopeDispose(stopStagger);
+
   const visible = computed<VisibleRow[]>(() => {
     if (!o.enabled.value)
-      return Array.from({ length: o.count.value }, (_, index) => ({ index }));
+      return Array.from(
+        { length: Math.min(o.count.value, shown.value) },
+        (_, index) => ({ index }),
+      );
     return virtualizer.value.getVirtualItems().map((v) => ({ index: v.index }));
   });
 

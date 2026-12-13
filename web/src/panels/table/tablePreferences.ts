@@ -1,5 +1,9 @@
 import { computed } from "vue";
-import { usePreferencesState, type Density } from "@/stores/preferences";
+import {
+  useDefaultPageSize,
+  usePreferencesState,
+  type Density,
+} from "@/stores/preferences";
 
 export type TableDensity = Density;
 
@@ -19,7 +23,7 @@ export function useTablePreferences() {
   });
   return {
     density,
-    defaultPageSize: computed(() => state.values.value.defaultPageSize),
+    defaultPageSize: useDefaultPageSize(),
     timeZone: computed(() => state.values.value.timeZone),
     toggleDensity: () => {
       density.value = density.value === "compact" ? "comfortable" : "compact";

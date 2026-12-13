@@ -13,6 +13,9 @@ const KEY_ICON_PX = 16;
 const LONG_TEXT_PX = 220;
 // Long text never shrinks below this to make room for other columns.
 export const FLEX_MIN_PX = 180;
+// ...unless going down to this brings whole columns after it into view: a
+// truncated name (full on hover) beats an Age or State hidden off-screen.
+export const FLEX_FLOOR_PX = 120;
 const SAMPLE_ROWS = 60;
 
 const FIXED_PX: Partial<Record<NonNullable<ColumnSpec["type"]>, number>> = {
@@ -167,7 +170,10 @@ export function fitColumns(
       shrink(group, floor, total() - available, out);
       if (total() <= available) break;
     }
-    if (total() > available) snapToEdge(cols, available + trailing, out);
+    if (total() > available) {
+      pullIntoView(cols, available + trailing, out);
+      snapToEdge(cols, available + trailing, out);
+    }
     return out;
   }
 
@@ -192,6 +198,43 @@ export function fitColumns(
     if (!given) break;
   }
   return out;
+}
+
+// pullIntoView narrows the long-text columns in view, down to FLEX_FLOOR_PX,
+// as far as that brings the next whole columns on screen. A high-priority one
+// (the pinned name column) stops at FLEX_MIN_PX: still enough to tell rows
+// apart, the rest on hover.
+function pullIntoView(
+  cols: readonly FitColumn[],
+  available: number,
+  out: Record<string, number>,
+): void {
+  const floor = (c: FitColumn) =>
+    Math.max(c.min, c.priority === "high" ? FLEX_MIN_PX : FLEX_FLOOR_PX);
+  const yields = (c: FitColumn) => c.flex && !c.locked;
+  let used = 0;
+  let cut = 0;
+  while (cut < cols.length && used + out[cols[cut]!.key]! <= available) {
+    used += out[cols[cut]!.key]!;
+    cut++;
+  }
+  let next = cut;
+  let width = used;
+  while (next < cols.length) {
+    const flex = cols.slice(0, next + 1).filter(yields);
+    const room = flex.reduce(
+      (sum, c) => sum + Math.max(0, out[c.key]! - floor(c)),
+      0,
+    );
+    const w = out[cols[next]!.key]!;
+    // Rounding in shrink can leave a pixel or two over; keep that slack.
+    if (width + w + 2 - available > room) break;
+    width += w;
+    next++;
+  }
+  if (next === cut) return;
+  const flex = cols.slice(0, next).filter(yields);
+  shrink(flex, floor, width + 2 - available, out);
 }
 
 // snapToEdge makes the view end on a column boundary when columns overflow,

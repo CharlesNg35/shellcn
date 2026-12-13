@@ -38,3 +38,31 @@ export async function measureDom(page: Page): Promise<DomCounters> {
     await cdp.detach();
   }
 }
+
+export interface MemorySample {
+  heapMB: number;
+  nodes: number;
+  listeners: number;
+  documents: number;
+  detachedNodes: number;
+}
+
+// Chromium-only: after a forced GC, the heap plus the DOM counters that grow
+// when views are not torn down (nodes, listeners, detached nodes).
+export async function measureMemory(page: Page): Promise<MemorySample> {
+  const heap = await measureHeap(page);
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    const counters = await cdp.send("Memory.getDOMCounters");
+    const { detachedNodes } = await cdp.send("DOM.getDetachedDomNodes");
+    return {
+      heapMB: megabytes(heap.usedBytes),
+      nodes: counters.nodes,
+      listeners: counters.jsEventListeners,
+      documents: counters.documents,
+      detachedNodes: detachedNodes.length,
+    };
+  } finally {
+    await cdp.detach();
+  }
+}

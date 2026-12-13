@@ -1148,12 +1148,54 @@ func validateTableConfig(ctx string, c TableConfig, add func(string, ...any)) {
 	for _, col := range c.Columns {
 		validateTableColumn(ctx, col, add)
 	}
+	validateTableControls(ctx, c.Controls, add)
 	if c.SQLCopy != nil {
 		if c.SQLCopy.Quote != SQLQuoteDouble && c.SQLCopy.Quote != SQLQuoteBacktick {
 			add("%s sqlCopy has invalid quote %q", ctx, c.SQLCopy.Quote)
 		}
 		if len(c.SQLCopy.Table) == 0 {
 			add("%s sqlCopy must name a table", ctx)
+		}
+	}
+}
+
+func validateTableControls(ctx string, controls []TableControl, add func(string, ...any)) {
+	seen := map[string]bool{}
+	for i, ctrl := range controls {
+		where := fmt.Sprintf("%s control[%d]", ctx, i)
+		if strings.TrimSpace(ctrl.Param) == "" {
+			add("%s has an empty param", where)
+		} else if seen[ctrl.Param] {
+			add("%s repeats param %q", where, ctrl.Param)
+		}
+		seen[ctrl.Param] = true
+		if strings.TrimSpace(ctrl.Label) == "" {
+			add("%s needs a label", where)
+		}
+		switch ctrl.Type {
+		case "", TableControlToggle:
+			if ctrl.On == "" {
+				add("%s toggle must declare on, the value sent while it is on", where)
+			}
+			if ctrl.Default != "" && ctrl.Default != ctrl.On {
+				add("%s toggle default must be empty or equal on", where)
+			}
+			if len(ctrl.Options) > 0 {
+				add("%s toggle cannot declare options", where)
+			}
+		case TableControlSelect:
+			if len(ctrl.Options) == 0 {
+				add("%s select must declare options", where)
+			}
+			found := ctrl.Default == ""
+			for _, o := range ctrl.Options {
+				found = found || o.Value == ctrl.Default
+			}
+			if !found {
+				add("%s default %q is not one of its options", where, ctrl.Default)
+			}
+		default:
+			add("%s has invalid type %q", where, ctrl.Type)
 		}
 	}
 }

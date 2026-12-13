@@ -18,6 +18,17 @@ describe("StatusBadge", () => {
     expect(w.classes().join(" ")).toContain("bg-surface-100");
   });
 
+  it("colours common lifecycle states when the badge declares no map", () => {
+    const tone = (value: string, severities?: Record<string, "success">) =>
+      mount(StatusBadge, { props: { value, severities } }).classes().join(" ");
+    expect(tone("Running")).toContain("bg-emerald-100");
+    expect(tone("CrashLoopBackOff")).toContain("bg-rose-100");
+    expect(tone("Pending")).toContain("bg-amber-100");
+    expect(tone("master")).toContain("bg-surface-100");
+    // A declared map is authoritative: its omissions stay neutral.
+    expect(tone("failed", { running: "success" })).toContain("bg-surface-100");
+  });
+
   it("renders an empty value as a plain dash, not an empty pill", () => {
     for (const value of ["", null, undefined]) {
       const w = mount(StatusBadge, { props: { value } });

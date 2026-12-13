@@ -61,6 +61,13 @@
   --shell-scrollbar-thumb-hover: rgb(100 116 139 / 0.95);
 }
 
+/* Compact density for every grid; cells read these through the preset. */
+[data-density="compact"] {
+  --grid-py: 2px;
+  --grid-px: 0.625rem;
+  --grid-head-py: 0.3125rem;
+}
+
 html,
 body,
 #app {
@@ -89,6 +96,13 @@ body {
   outline: 2px solid var(--p-primary-500, #3b82f6);
   outline-offset: 2px;
   border-radius: 4px;
+}
+/* Header cells sit flush against their scroller's top edge, which would clip
+   an outset ring. */
+th:focus-visible,
+[role="columnheader"]:focus-visible {
+  outline-offset: -2px;
+  border-radius: 0;
 }
 input:focus-visible,
 textarea:focus-visible,

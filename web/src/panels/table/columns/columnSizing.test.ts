@@ -8,6 +8,7 @@ import {
 } from "@/types/projection";
 import {
   autoColumnWidth,
+  FLEX_FLOOR_PX,
   FLEX_MIN_PX,
   fitColumns,
   MAX_AUTO_COLUMN_PX,
@@ -127,6 +128,63 @@ describe("fitColumns", () => {
       44,
     );
     expect(trailing.a + trailing.b).toBe(430);
+  });
+
+  it("narrows long names toward FLEX_FLOOR_PX to bring whole columns into view", () => {
+    const col = (key: string, px: number, flex = false) => ({
+      key,
+      px,
+      min: 56,
+      max: Infinity,
+      flex,
+      priority: "normal" as const,
+      locked: false,
+    });
+    const pods = [
+      col("name", 300, true),
+      col("ready", 80),
+      col("status", 110),
+      col("restarts", 90),
+      col("cpu", 90),
+      col("memory", 100),
+      col("age", 100),
+    ];
+    const fit = fitColumns(pods, 620);
+    const inView = (w: Record<string, number>) => {
+      let x = 0;
+      return pods.filter((c) => (x += w[c.key]) <= 620).map((c) => c.key);
+    };
+    expect(inView(fit)).toContain("memory");
+    expect(fit.name).toBeGreaterThanOrEqual(FLEX_FLOOR_PX);
+    expect(fit.name).toBeLessThan(FLEX_MIN_PX);
+    // Never below the floor, even when that leaves a column off-screen.
+    expect(fitColumns(pods, 500).name).toBeGreaterThanOrEqual(FLEX_FLOOR_PX);
+  });
+
+  it("narrows a pinned long name no further than FLEX_MIN_PX to bring columns into view", () => {
+    const col = (key: string, px: number, flex = false, high = false) => ({
+      key,
+      px,
+      min: 56,
+      max: Infinity,
+      flex,
+      priority: high ? ("high" as const) : ("normal" as const),
+      locked: false,
+    });
+    const pods = [
+      col("name", 300, true, true),
+      col("ready", 80),
+      col("status", 110),
+      col("restarts", 90),
+      col("cpu", 90),
+      col("memory", 100),
+    ];
+    const fit = fitColumns(pods, 560);
+    let x = 0;
+    const inView = pods.filter((c) => (x += fit[c.key]) <= 560);
+    expect(inView.map((c) => c.key)).toContain("cpu");
+    expect(fit.name).toBeGreaterThanOrEqual(FLEX_MIN_PX);
+    expect(fit.name).toBeLessThan(300);
   });
 
   it("never changes a width the user set", () => {

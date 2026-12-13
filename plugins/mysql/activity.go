@@ -72,8 +72,7 @@ func activityResource() plugin.ResourceType {
 		Detail: plugin.DetailView{
 			Header: plugin.HeaderSpec{Title: "Server activity"},
 			Tabs: []plugin.Panel{
-				{Key: "active", Label: "Active threads", Icon: plugin.Lucide("activity"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mysql.activity.processlist", Params: map[string]string{"state": "active"}}, Config: processTableConfig("No running statements. Sleeping connections are listed under Processlist.")},
-				{Key: "processlist", Label: "Processlist", Icon: plugin.Lucide("list"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mysql.activity.processlist"}, Config: processTableConfig("No connections visible.")},
+				{Key: "processlist", Label: "Processlist", Icon: plugin.Lucide("activity"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mysql.activity.processlist"}, Config: processTableConfig()},
 				{Key: "lockwaits", Label: "Lock waits", Icon: plugin.Lucide("lock"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mysql.activity.lockwaits"}, Config: lockWaitsTableConfig()},
 				{Key: "summary", Label: "Summary", Icon: plugin.Lucide("gauge"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "mysql.activity.summary"}, Config: activitySummaryConfig()},
 			},
@@ -96,8 +95,15 @@ func threadResource() plugin.ResourceType {
 	}
 }
 
-func processTableConfig(empty string) plugin.TableConfig {
-	return plugin.TableConfig{Columns: processColumns(), RowActionIDs: threadActionIDs(), EmptyText: empty, Exportable: true, RefreshIntervalMs: activityRefreshMs}
+func processTableConfig() plugin.TableConfig {
+	return plugin.TableConfig{
+		Columns:           processColumns(),
+		Controls:          []plugin.TableControl{{Param: "state", Label: "Hide sleeping", On: "active", Default: "active"}},
+		RowActionIDs:      threadActionIDs(),
+		EmptyText:         "No running statements. Turn off Hide sleeping to list idle connections too.",
+		Exportable:        true,
+		RefreshIntervalMs: activityRefreshMs,
+	}
 }
 
 func commandSeverities() map[string]plugin.Severity {
@@ -111,13 +117,15 @@ func commandSeverities() map[string]plugin.Severity {
 	}
 }
 
+// processColumns keeps what a thread is doing (command, time, state) ahead of
+// its query text, which yields width first on a narrow panel.
 func processColumns() []plugin.Column {
 	return []plugin.Column{
 		{Key: "id", Label: "ID", Type: plugin.ColumnNumber, Sortable: true, Filterable: true, Width: "6rem"},
 		{Key: "command", Label: "Command", Type: plugin.ColumnBadge, Sortable: true, Filterable: true, Severities: commandSeverities(), Width: "8rem"},
 		{Key: "seconds", Label: "Time", Type: plugin.ColumnDuration, Sortable: true, Filterable: true, Width: "7rem"},
-		{Key: "query", Label: "Query", Width: "28rem"},
 		{Key: "state", Label: "State", Sortable: true, Filterable: true, Width: "12rem"},
+		{Key: "query", Label: "Query", Width: "28rem", Priority: plugin.ColumnPriorityLow},
 		{Key: "trx_state", Label: "Transaction", Type: plugin.ColumnBadge, Severities: map[string]plugin.Severity{"running": plugin.SeverityInfo, "lock wait": plugin.SeverityWarn, "rolling back": plugin.SeverityDanger, trxNeedsProcess: plugin.SeveritySecondary}, Width: "9rem"},
 		{Key: "trx_seconds", Label: "Transaction age", Type: plugin.ColumnDuration, Sortable: true, Filterable: true, Width: "9rem"},
 		{Key: "user", Label: "User", Sortable: true, Filterable: true, Width: "9rem"},

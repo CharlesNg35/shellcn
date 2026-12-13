@@ -879,7 +879,13 @@ in place — good for **low-churn** lists. For **high-churn** tables (process/
 connection lists where nearly every row changes each tick) a plugin sets
 `TableConfig.RefreshIntervalMs`: the renderer re-fetches the current page (same
 sort/filter/cursor) on that cadence, bounding work to one page per tick. Neither →
-manual refresh.
+manual refresh. The user can pause auto-refresh or pick another cadence; the
+manifest's value is the default.
+
+`TableConfig.Controls` declares filters above the rows (an "Active only" toggle,
+a kind select). The control's value is merged into the source params, so the
+plugin filters server-side and the page reloads. The user's choice is
+remembered per table.
 
 ### 7.4 WebSocket authentication
 

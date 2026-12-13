@@ -10,6 +10,7 @@ import {
   reactive,
   ref,
   shallowRef,
+  toRaw,
   useTemplateRef,
   watch as vueWatch,
 } from "vue";
@@ -108,6 +109,9 @@ import {
 import LastBulkResultButton from "../shared/LastBulkResultButton.vue";
 import { nextSort } from "@/lib/nextSort";
 import TableSecondaryControls from "./toolbar/TableSecondaryControls.vue";
+import TableControls from "./controls/TableControls.vue";
+import { useTableControls, withParams } from "./controls/useTableControls";
+import { useAutoRefresh } from "./controls/useAutoRefresh";
 import { useToolbarFit } from "./toolbar/useToolbarFit";
 import ColumnHeader from "./columns/ColumnHeader.vue";
 import ColumnResizeHandle from "./columns/ColumnResizeHandle.vue";
@@ -214,6 +218,20 @@ const deleteError = ref<string | null>(null);
 
 const tableConfig = computed(
   () => props.config as TablePanelConfig | undefined,
+);
+const declaredControls = computed(() => tableConfig.value?.controls ?? []);
+const tableControls = useTableControls(
+  () => declaredControls.value,
+  () =>
+    `${props.source?.routeId ?? ""}|${stableStringify(props.source?.params ?? {})}`,
+);
+// The source every read goes through: the declared params plus the controls.
+const liveSource = computed(() =>
+  withParams(props.source, tableControls.params.value),
+);
+const autoRefresh = useAutoRefresh(
+  () => tableConfig.value?.refreshIntervalMs ?? 0,
+  () => props.source?.routeId ?? "",
 );
 const resolveContext = (): ResolveContext => ({
   resource: props.resource,
@@ -366,7 +384,7 @@ function exportPageFetch(
 ): Promise<Page<Row>> {
   return fetchPage<Row>(
     props.connectionId,
-    props.source!,
+    liveSource.value!,
     resolveContext(),
     { ...pageRequest(0), cursor, limit },
     signal,
@@ -833,7 +851,20 @@ function cellClass(row: Row, col: ColumnSpec): string {
 const colByKey = computed(
   () => new Map(columns.value.map((c) => [c.key, c] as const)),
 );
-const rowByRid = computed(() => new Map(rows.value.map((r) => [rid(r), r])));
+// Indexed over the raw rows so a 1000-row page is not proxied row by row;
+// a lookup returns the reactive row, which edits write through. Rows are
+// always replaced, never spliced, so tracking the ref is enough.
+const ridIndex = computed(() => {
+  const index = new Map<string, number>();
+  toRaw(rows.value).forEach((r, i) => index.set(rid(r), i));
+  return index;
+});
+const rowByRid = computed(() => ({
+  get: (id: string): Row | undefined => {
+    const i = ridIndex.value.get(id);
+    return i === undefined ? undefined : rows.value[i];
+  },
+}));
 
 // One delegated listener titles a cell only while its text is cut off, so the
 // grid carries no per-cell tooltip state and hovering costs one lookup.
@@ -949,21 +980,15 @@ const tableStyle = computed(() => ({
   width: `calc(var(--grid-cols-w) + ${bindings.extraWidth.value}px)`,
   minWidth: "100%",
 }));
-const DENSITY_VARS = {
-  comfortable: {
-    "--grid-py": "0.5rem",
-    "--grid-px": "0.875rem",
-    "--grid-head-py": "0.5rem",
-  },
-  compact: {
-    "--grid-py": "2px",
-    "--grid-px": "0.625rem",
-    "--grid-head-py": "0.3125rem",
-  },
+// Compact padding comes from the data-density rule in style.css.
+const COMFORTABLE_VARS = {
+  "--grid-py": "0.5rem",
+  "--grid-px": "0.875rem",
+  "--grid-head-py": "0.5rem",
 };
 const gridStyle = computed(() => ({
   ...layout.cssVars.value,
-  ...DENSITY_VARS[density.value],
+  ...(density.value === "comfortable" ? COMFORTABLE_VARS : {}),
 }));
 
 // Rows render as plain elements and only rows entering the window mount, so
@@ -1040,6 +1065,10 @@ function applyQueryChange(change: () => void): void {
     saveTableState();
     await load(0);
   });
+}
+
+function setControl(apply: () => void): void {
+  applyQueryChange(apply);
 }
 
 function cycleSort(field: string, multi: boolean): void {
@@ -1175,7 +1204,7 @@ async function load(targetFirst = first.value): Promise<void> {
     await loadDynamicColumns();
     const page = await fetchPage<Row>(
       props.connectionId,
-      props.source,
+      liveSource.value!,
       resolveContext(),
       pageRequest(targetFirst),
     );
@@ -1835,7 +1864,7 @@ function stopResourceWatch(): void {
 function startWatch(): void {
   stopResourceWatch();
   if (!active.value) return;
-  const ds = refreshMs.value > 0 ? undefined : watchSource.value;
+  const ds = autoRefresh.configured.value ? undefined : watchSource.value;
   stopWatch = ds
     ? watchResource(props.connectionId, ds, resolveContext(), applyEvent, {
         onResync: scheduleWatchRefresh,
@@ -1843,13 +1872,13 @@ function startWatch(): void {
     : undefined;
 }
 
-const refreshMs = computed(() => tableConfig.value?.refreshIntervalMs ?? 0);
+const refreshMs = autoRefresh.intervalMs;
 const visibility = useDocumentVisibility();
 const active = ref(true);
 onActivated(() => {
   if (active.value) return;
   active.value = true;
-  if (refreshMs.value === 0 && watchSource.value) {
+  if (!autoRefresh.configured.value && watchSource.value) {
     void refresh();
     startWatch();
   }
@@ -1887,7 +1916,7 @@ useConnectionInvalidationRefresh({
 
 async function refresh(): Promise<void> {
   if (!canAutoRefresh()) return;
-  const source = props.source;
+  const source = liveSource.value;
   if (!source) return;
   const seq = ++loadSeq;
   const fetchWindow = deletes.open();
@@ -1988,7 +2017,8 @@ vueWatch(
 vueWatch(
   () => visibility.value === "visible",
   (visible) => {
-    if (!active.value || refreshMs.value > 0 || !watchSource.value) return;
+    if (!active.value || autoRefresh.configured.value || !watchSource.value)
+      return;
     if (visible) {
       load(first.value);
       startWatch();
@@ -2060,6 +2090,16 @@ onUnmounted(() => {
         >{{ total }} total</span
       >
       <div ref="primaryGroup" class="flex shrink-0 items-center gap-2">
+        <TableControls
+          v-if="declaredControls.length"
+          :controls="declaredControls"
+          :value="tableControls.value"
+          :disabled="loading"
+          @toggle="
+            (ctrl, on) => setControl(() => tableControls.setToggle(ctrl, on))
+          "
+          @select="(ctrl, v) => setControl(() => tableControls.set(ctrl, v))"
+        />
         <Button
           v-if="editable && insertSource"
           type="button"
@@ -2103,7 +2143,18 @@ onUnmounted(() => {
         :total="total"
         :has-more="hasMore"
         :fetch-page="exportPageFetch"
+        :auto-refresh="
+          autoRefresh.configured.value
+            ? {
+                everyMs: autoRefresh.everyMs.value,
+                choices: autoRefresh.choices.value,
+                paused: autoRefresh.paused.value,
+              }
+            : undefined
+        "
         @toggle-density="toggleDensity"
+        @toggle-auto-refresh="autoRefresh.togglePause"
+        @choose-refresh-interval="autoRefresh.choose"
         @refresh="guardedLoad(first)"
       >
         <LastBulkResultButton :connection-id="connectionId" />
@@ -2267,7 +2318,11 @@ onUnmounted(() => {
       <div v-if="rows.length || (!loading && !error)" :class="gridClasses.root">
         <div
           ref="scroller"
-          :class="gridClasses.tableContainer"
+          :class="[
+            gridClasses.tableContainer,
+            scrollRight && !compact && 'pb-10',
+          ]"
+          :style="gridWidth ? { '--grid-view-w': `${gridWidth}px` } : undefined"
           data-test="grid-scroller"
           @click="onBodyClick"
           @contextmenu="onBodyContextMenu"
@@ -2359,10 +2414,11 @@ onUnmounted(() => {
         "
         title="More columns →"
         data-test="scroll-hint"
+        :style="{ right: `${bindings.stickyRightWidth.value + 12}px` }"
         :pt="{
           root: cn(
             compact ? 'bottom-2' : 'bottom-14',
-            'absolute right-3 z-20 flex items-center gap-1 border border-surface-200 bg-surface-0/90 px-2.5 py-1 text-xs font-medium text-surface-600 shadow-md backdrop-blur hover:bg-surface-50 dark:border-surface-700 dark:bg-surface-900/90 dark:text-surface-300 motion-safe:transition-opacity',
+            'absolute z-20 flex items-center gap-1 border border-surface-200 bg-surface-0/90 px-2.5 py-1 text-xs font-medium text-surface-600 shadow-md backdrop-blur hover:bg-surface-50 dark:border-surface-700 dark:bg-surface-900/90 dark:text-surface-300 motion-safe:transition-opacity',
           ),
         }"
         @click="scrollByPage(1)"

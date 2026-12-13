@@ -148,6 +148,7 @@ func PanelConfigSchemas() PanelConfigSchemaMap {
 				prop("columnsSource", dataSource()),
 				prop("watch", dataSource()),
 				prop("refreshIntervalMs", number()),
+				prop("controls", array(tableControl())),
 				prop("defaultSort", sortKey()),
 				prop("actionIds", array(stringProp())),
 				prop("rowActionIds", array(stringProp())),
@@ -536,6 +537,21 @@ func streamControl() PanelConfigProperty {
 			prop("optionsSource", dataSource()),
 		),
 		Required: []string{"param"},
+	}
+}
+
+func tableControl() PanelConfigProperty {
+	return PanelConfigProperty{
+		Type: "object",
+		Properties: props(
+			prop("param", stringProp()),
+			prop("label", stringProp()),
+			prop("type", enum(string(TableControlToggle), string(TableControlSelect))),
+			prop("on", stringProp()),
+			prop("default", stringProp()),
+			prop("options", array(PanelConfigProperty{Type: "object", Properties: props(prop("value", stringProp()), prop("label", stringProp())), Required: []string{"value"}})),
+		),
+		Required: []string{"param", "label"},
 	}
 }
 

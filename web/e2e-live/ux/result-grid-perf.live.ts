@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import { startPerf, type PerfReport } from "../perf";
+import { measureMemory } from "../heap";
 import { expandTree, expect, main, openTreeItem, test } from "../smoke";
 
 // Budget from the UX audit: rendering a 500-row result raises no long task.
@@ -155,4 +156,78 @@ test("result grid perf: mongo documents open and scroll", async ({
   await scrollResults(page);
   // Report only: the collection panel still mounts in one task.
   report("mongo-scroll", await stopScroll());
+});
+
+// Switching a collection's tabs back and forth must not keep what each visit
+// mounted: after GC the page holds about the same nodes and listeners.
+const TAB_CYCLES = 30;
+const NODE_GROWTH_BUDGET = 600;
+
+test("result grid perf: mongo tab cycling releases what it mounted", async ({
+  page,
+  connectLive,
+}) => {
+  test.setTimeout(300_000);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await connectLive("mongodb");
+  await expandTree(page, ["Databases", "shop"]);
+  await openTreeItem(page, "customers");
+  const documents = main(page).getByRole("tab", { name: "Documents" });
+  const indexes = main(page).getByRole("tab", { name: "Indexes" });
+  const firstDoc = main(page).getByText("customer1@example.test").first();
+  await expect(firstDoc).toBeVisible({ timeout: 30_000 });
+  // One warm-up visit so both tabs have mounted once before the baseline.
+  await indexes.click();
+  await expect(main(page).getByText("_id_").first()).toBeVisible();
+  await documents.click();
+  await expect(firstDoc).toBeVisible();
+  const before = await measureMemory(page);
+  for (let i = 0; i < TAB_CYCLES; i++) {
+    await indexes.click();
+    await expect(main(page).getByText("_id_").first()).toBeVisible();
+    await documents.click();
+    await expect(firstDoc).toBeVisible();
+  }
+  const after = await measureMemory(page);
+  const growth = {
+    nodes: after.nodes - before.nodes,
+    listeners: after.listeners - before.listeners,
+    detachedNodes: after.detachedNodes - before.detachedNodes,
+    heapMB: Math.round((after.heapMB - before.heapMB) * 10) / 10,
+  };
+  report("mongo-tab-cycles", { before, after, growth });
+  if (strict) expect(growth.nodes).toBeLessThan(NODE_GROWTH_BUDGET);
+});
+
+// Paging a 1000-row table replaces the whole window of rows; it is reported
+// against the same long-task budget.
+test("table perf: 1000-row page changes", async ({ page, connectLive }) => {
+  test.setTimeout(300_000);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await connectLive("postgresql");
+  await page.evaluate(() =>
+    localStorage.setItem(
+      "shellcn.preferences",
+      JSON.stringify({ defaultPageSize: 1000 }),
+    ),
+  );
+  await expandTree(page, ["Databases", "shop", "public"]);
+  await openTreeItem(page, "customers");
+  const firstRow = main(page).locator("tbody tr[data-rid]").first();
+  await expect(firstRow).toBeVisible({ timeout: 30_000 });
+  const next = main(page).getByRole("button", { name: /next page/i });
+  const reports: PerfReport[] = [];
+  for (let i = 0; i < 5; i++) {
+    const before = await firstRow.innerText();
+    const stop = await startPerf(page);
+    await next.click();
+    await expect(firstRow).not.toHaveText(before, { timeout: 30_000 });
+    await page.waitForTimeout(300);
+    reports.push(await stop());
+  }
+  const longest = reports.map((r) => r.longestMs).sort((a, b) => a - b);
+  report("table-1000-page-changes", {
+    medianLongestMs: longest[Math.floor(longest.length / 2)],
+    worstLongestMs: longest.at(-1),
+  });
 });

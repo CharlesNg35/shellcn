@@ -487,6 +487,11 @@ export const gridClasses = {
   bodyRow:
     "group/row cursor-pointer outline-none transition-colors hover:bg-surface-50 focus-visible:bg-primary-50/70 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary-500 data-[p-selected=true]:bg-primary-50/70 dark:hover:bg-surface-900 dark:focus-visible:bg-primary-500/15 dark:data-[p-selected=true]:bg-primary-500/10",
   emptyMessageCell: "px-4 py-6 text-center text-muted-color",
+  // The grid's own empty row: the message stays in view, centred in it, when
+  // the columns scroll sideways.
+  gridEmptyCell: "p-0 text-muted-color",
+  gridEmptyMessage:
+    "sticky left-0 w-[var(--grid-view-w,100%)] px-4 py-6 text-center",
 } as const;
 
 export const primeVuePassthrough = {

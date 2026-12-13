@@ -99,10 +99,11 @@ test("column sizing: mysql processlist keeps State on screen", async ({
   await connectLive("mysql");
   await openTreeItem(page, "Server activity");
   await main(page).getByRole("tab", { name: "Processlist" }).click();
+  await main(page).getByRole("switch", { name: "Hide sleeping" }).click();
   await expectRow(page, "Daemon");
   // State is the column a reader scans; long Query text must not push it off.
   const state = grid(page).locator('thead th[data-col-head="state"]');
-  for (const width of WIDTHS.slice(1)) {
+  for (const width of WIDTHS) {
     await page.setViewportSize({ width, height: 900 });
     await expect(state).toBeInViewport({ ratio: 1 });
   }
@@ -115,7 +116,7 @@ test("column sizing: postgresql sessions and a wide table", async ({
 }) => {
   await connectLive("postgresql");
   await openTreeItem(page, "Server activity");
-  await main(page).getByRole("tab", { name: "Active sessions" }).click();
+  await main(page).getByRole("tab", { name: "Sessions" }).click();
   await expect(grid(page).locator("tbody tr").first()).toBeVisible();
   await sweep(page, "pg-sessions");
 

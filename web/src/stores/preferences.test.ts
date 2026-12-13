@@ -4,6 +4,8 @@ import { createPinia, setActivePinia } from "pinia";
 import {
   DEFAULT_PREFERENCES,
   sanitizePreferences,
+  useDefaultPageSize,
+  useDensityAttribute,
   usePreferencesStore,
 } from "./preferences";
 import { useTerminalPreferences } from "../panels/streaming/terminal/preferences";
@@ -103,5 +105,22 @@ describe("usePreferencesStore", () => {
     expect(prefs.editorKeymap).toBe("default");
     expect(prefs.theme).toBe("system");
     expect(prefs.terminalFontSize).toBe(14);
+  });
+});
+
+describe("app-wide table preferences", () => {
+  it("mirrors density onto <html> so every grid can read it", () => {
+    useDensityAttribute();
+    const prefs = usePreferencesStore();
+    prefs.density = "compact";
+    expect(document.documentElement.dataset.density).toBe("compact");
+    prefs.density = "comfortable";
+    expect(document.documentElement.dataset.density).toBe("comfortable");
+  });
+
+  it("exposes the default page size to tables outside the panel renderer", () => {
+    const pageSize = useDefaultPageSize();
+    usePreferencesStore().defaultPageSize = 100;
+    expect(pageSize.value).toBe(100);
   });
 });

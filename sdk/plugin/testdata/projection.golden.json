@@ -1849,6 +1849,54 @@
         "compact": {
           "type": "boolean"
         },
+        "controls": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "default": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "on": {
+                "type": "string"
+              },
+              "options": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "label": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "value"
+                  ]
+                }
+              },
+              "param": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "toggle",
+                  "select"
+                ]
+              }
+            },
+            "required": [
+              "param",
+              "label"
+            ]
+          }
+        },
         "defaultSort": {
           "type": "object",
           "properties": {
