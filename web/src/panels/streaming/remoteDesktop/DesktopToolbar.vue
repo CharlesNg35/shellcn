@@ -12,6 +12,7 @@ import DesktopClipboardPanel from "./DesktopClipboardPanel.vue";
 import { KEY_COMBOS, type KeyCombo } from "./keys";
 import { formatRate, type ConnectionRate } from "./useConnectionRate";
 import { ESCAPE_CHORD_LABEL } from "./useEscapeChord";
+import type { Tone } from "./desktopState";
 import type { QualityPreset, ScaleMode } from "./types";
 
 const props = defineProps<{
@@ -23,6 +24,7 @@ const props = defineProps<{
   clipboardError: string | null;
   fullscreen: boolean;
   viewOnlyLocked?: boolean;
+  status: { label: string; tone: Tone };
 }>();
 const emit = defineEmits<{
   combo: [combo: KeyCombo];
@@ -30,6 +32,7 @@ const emit = defineEmits<{
   sendClipboard: [text: string];
   typeText: [text: string];
   readLocal: [];
+  engaged: [open: boolean];
 }>();
 
 const scaleMode = defineModel<ScaleMode>("scaleMode", { required: true });
@@ -39,6 +42,21 @@ const clipboardText = defineModel<string>("clipboardText", { default: "" });
 const autoSyncClipboard = defineModel<boolean>("autoSyncClipboard", {
   default: false,
 });
+const pinned = defineModel<boolean>("pinned", { default: false });
+
+// Open menus and popovers keep an auto-hiding toolbar on screen.
+let openOverlays = 0;
+function overlay(open: boolean): void {
+  openOverlays = Math.max(0, openOverlays + (open ? 1 : -1));
+  emit("engaged", openOverlays > 0);
+}
+
+const dotTone: Record<Tone, string> = {
+  ok: "bg-emerald-500",
+  pending: "bg-amber-400 motion-safe:animate-pulse",
+  info: "bg-surface-400",
+  down: "bg-rose-400",
+};
 
 const keysMenu = ref<InstanceType<typeof Menu> | null>(null);
 const clipboardPopover = ref<InstanceType<typeof Popover> | null>(null);
@@ -102,6 +120,19 @@ function focusFirst(): void {
     >
       <template #start>
         <span
+          class="inline-flex shrink-0 items-center gap-1.5 text-surface-300"
+          role="status"
+          aria-live="polite"
+          data-testid="desktop-status"
+        >
+          <span
+            class="h-2 w-2 rounded-full"
+            :class="dotTone[status.tone]"
+            aria-hidden="true"
+          />
+          {{ status.label }}
+        </span>
+        <span
           v-if="readout"
           class="truncate font-mono text-[11px] text-muted-color tabular-nums"
           data-testid="desktop-readout"
@@ -127,7 +158,13 @@ function focusFirst(): void {
           <AppIcon :icon="{ type: 'lucide', value: 'keyboard' }" :size="15" />
           <span class="hidden sm:inline">Keys</span>
         </Button>
-        <Menu ref="keysMenu" :model="keyItems" popup />
+        <Menu
+          ref="keysMenu"
+          :model="keyItems"
+          popup
+          @show="overlay(true)"
+          @hide="overlay(false)"
+        />
 
         <Button
           size="small"
@@ -144,7 +181,11 @@ function focusFirst(): void {
           />
           <span class="hidden sm:inline">Clipboard</span>
         </Button>
-        <Popover ref="clipboardPopover">
+        <Popover
+          ref="clipboardPopover"
+          @show="overlay(true)"
+          @hide="overlay(false)"
+        >
           <DesktopClipboardPanel
             v-model="clipboardText"
             v-model:auto-sync="autoSyncClipboard"
@@ -197,7 +238,11 @@ function focusFirst(): void {
           />
           <span class="hidden md:inline">Display</span>
         </Button>
-        <Popover ref="displayPopover">
+        <Popover
+          ref="displayPopover"
+          @show="overlay(true)"
+          @hide="overlay(false)"
+        >
           <div class="flex w-72 flex-col gap-3 text-sm">
             <div class="flex flex-col gap-1.5">
               <span :id="scaleLabelId" class="font-medium">Scaling</span>
@@ -244,6 +289,21 @@ function focusFirst(): void {
         <slot />
 
         <Button
+          v-if="fullscreen"
+          size="small"
+          variant="text"
+          severity="secondary"
+          :aria-pressed="pinned"
+          aria-label="Keep toolbar shown"
+          :title="pinned ? 'Let the toolbar hide' : 'Keep the toolbar shown'"
+          @click="pinned = !pinned"
+        >
+          <AppIcon
+            :icon="{ type: 'lucide', value: pinned ? 'pin-off' : 'pin' }"
+            :size="15"
+          />
+        </Button>
+        <Button
           size="small"
           variant="text"
           severity="secondary"
@@ -271,7 +331,11 @@ function focusFirst(): void {
             :size="15"
           />
         </Button>
-        <Popover ref="helpPopover">
+        <Popover
+          ref="helpPopover"
+          @show="overlay(true)"
+          @hide="overlay(false)"
+        >
           <div class="w-72 space-y-2 text-sm">
             <p class="font-medium">Keyboard</p>
             <p>

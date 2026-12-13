@@ -50,14 +50,27 @@ class FakeRFB {
 
 vi.mock("@novnc/novnc", () => ({ default: FakeRFB }));
 
+const sockets: FakeSocket[] = [];
+
 class FakeSocket extends EventTarget {
   binaryType = "blob";
+  constructor() {
+    super();
+    sockets.push(this);
+  }
   send() {}
   close() {}
 }
 
+function dropSocket(code: number): void {
+  sockets
+    .at(-1)!
+    .dispatchEvent(Object.assign(new Event("close"), { code, reason: "" }));
+}
+
 beforeEach(() => {
   rfbs.length = 0;
+  sockets.length = 0;
   vi.stubGlobal("WebSocket", FakeSocket);
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -300,5 +313,58 @@ describe("remote desktop panel toolbar", () => {
         .element.contains(document.activeElement),
     ).toBe(true);
     w.unmount();
+  });
+
+  it("reconnects on its own after the connection drops", async () => {
+    const { w, rfb } = await mountPanel();
+    vi.useFakeTimers();
+    try {
+      dropSocket(1006);
+      rfb.emit("disconnect", { clean: true });
+      await flushPromises();
+      expect(w.get('[data-test="desktop-notice"]').text()).toContain(
+        "Reconnecting in",
+      );
+      expect(w.get('[data-testid="desktop-status"]').text()).toContain(
+        "Reconnecting in",
+      );
+
+      await vi.advanceTimersByTimeAsync(1500);
+      await flushPromises();
+      expect(rfbs).toHaveLength(2);
+      rfbs.at(-1)!.emit("connect");
+      await flushPromises();
+      expect(w.find('[data-test="desktop-notice"]').exists()).toBe(false);
+      expect(w.get('[data-testid="desktop-status"]').text()).toContain(
+        "Connected",
+      );
+    } finally {
+      vi.useRealTimers();
+      w.unmount();
+    }
+  });
+
+  it("leaves a session the remote ended closed until the user reconnects", async () => {
+    const { w, rfb } = await mountPanel();
+    vi.useFakeTimers();
+    try {
+      dropSocket(1000);
+      rfb.emit("disconnect", { clean: true });
+      await flushPromises();
+      const notice = w.get('[data-test="desktop-notice"]');
+      expect(notice.text()).toContain("Session ended");
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(rfbs).toHaveLength(1);
+
+      const button = notice
+        .findAll("button")
+        .find((b) => b.text().includes("Reconnect"))!;
+      await button.trigger("click");
+      await flushPromises();
+      expect(rfbs).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+      w.unmount();
+    }
   });
 });

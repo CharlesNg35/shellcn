@@ -26,6 +26,7 @@ vi.mock("@/api/dataSource", async (original) => ({
 }));
 
 vi.mock("./remoteDesktop/connect", () => ({
+  preloadRemoteDesktop: vi.fn(),
   connectRemoteDesktop: vi.fn(async () => ({
     disconnect: disconnects,
     setPaused: vi.fn(),

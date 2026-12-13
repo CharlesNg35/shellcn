@@ -45,6 +45,7 @@ export async function connectNoVNCDesktop({
     if (ev.data instanceof ArrayBuffer) bytesReceived += ev.data.byteLength;
   });
   socket.addEventListener("close", (ev) => {
+    hooks.closed?.(ev.code);
     if (ev.reason) hooks.error(ev.reason);
   });
 

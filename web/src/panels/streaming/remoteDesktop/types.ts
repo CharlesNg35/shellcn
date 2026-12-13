@@ -27,6 +27,8 @@ export interface RemoteDesktopHooks {
   status(status: RemoteDesktopStatus): void;
   error(message: string): void;
   clipboard?(text: string): void;
+  // The WebSocket close code, reported before the final status.
+  closed?(code: number): void;
 }
 
 export interface RemoteDesktopConnectOptions {
