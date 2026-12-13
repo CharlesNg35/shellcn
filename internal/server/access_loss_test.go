@@ -183,6 +183,17 @@ func TestAStreamRechecksItsAccessPeriodically(t *testing.T) {
 	}
 	expectAccessEnded(t, c, "a stream whose grant was removed elsewhere")
 	expectStillOpen(t, owner, "the owner's stream")
+	// No trigger saw the change, so the stream's own check is what closes the
+	// session: the same path covers a session acquired after a revoke's scan.
+	if !waitUntil(t, 3*time.Second, func() bool {
+		_, ok := h.pluginSessions.Status(session.Key{ConnectionID: "c-op", ActorScope: "viewer"})
+		return !ok
+	}) {
+		t.Fatal("the grantee's upstream session outlived a grant removed elsewhere")
+	}
+	if _, ok := h.pluginSessions.Status(session.Key{ConnectionID: "c-op", ActorScope: "op"}); !ok {
+		t.Fatal("the owner's upstream session was closed")
+	}
 }
 
 // A password change is how a user evicts someone holding a copy of their

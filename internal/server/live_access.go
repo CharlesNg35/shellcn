@@ -292,15 +292,26 @@ func (a *accessLookup) verdict(ctx context.Context, ls *liveStream) (denied, loo
 	return a.s.deps.Policy.Authorize(in), nil
 }
 
+// recheckStreams ends the streams that lost access, then closes the plugin
+// sessions those users can no longer use. A stream's socket is accepted before
+// its plugin session is acquired, so a revoke's own session scan can run before
+// that session exists; only the stream's check, once it registers, sees it.
 func (s *Server) recheckStreams(ctx context.Context, streams []*liveStream, mode checkMode) {
 	lookup := newAccessLookup(s)
 	checkCtx, cancel := context.WithTimeout(ctx, s.liveRecheckTimeout())
 	defer cancel()
+	lost := map[session.Key]bool{}
+	defer func() {
+		if len(lost) > 0 {
+			s.closeLostSessions(ctx, func(u, c string) bool { return lost[session.Key{ConnectionID: c, ActorScope: u}] })
+		}
+	}()
 	for _, ls := range streams {
 		denied, err := lookup.verdict(checkCtx, ls)
 		switch {
 		case denied != nil:
 			s.finish(ctx, ls, denied)
+			lost[session.Key{ConnectionID: ls.res.conn.ID, ActorScope: ls.res.user.ID}] = true
 		case err == nil:
 			ls.lookupFailures.Store(0)
 		case mode == triggeredCheck || ls.lookupFailures.Add(1) >= maxLookupFailures:
@@ -316,6 +327,12 @@ func (s *Server) recheckStreams(ctx context.Context, streams []*liveStream, mode
 // admin action triggers it, so it fails closed when the store cannot answer.
 func (s *Server) recheckLiveAccess(ctx context.Context, match func(userID, connectionID string) bool) {
 	s.recheckStreams(ctx, s.live.matching(func(ls *liveStream) bool { return match(ls.res.user.ID, ls.res.conn.ID) }), triggeredCheck)
+	s.closeLostSessions(ctx, match)
+}
+
+// closeLostSessions closes the matching plugin sessions whose user may no
+// longer use their connection.
+func (s *Server) closeLostSessions(ctx context.Context, match func(userID, connectionID string) bool) {
 	if s.deps.Sessions == nil {
 		return
 	}
