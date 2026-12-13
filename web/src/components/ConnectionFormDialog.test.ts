@@ -244,6 +244,20 @@ describe("ConnectionFormDialog", () => {
     expect(wrapper.findComponent(ProtocolPicker).exists()).toBe(true);
   });
 
+  it("puts focus on Name when it opens on a preset protocol", async () => {
+    installFetch((url) => {
+      if (url.endsWith("/api/plugins/tester")) return { body: projection };
+      return { body: [] };
+    });
+    const wrapper = mount(ConnectionFormDialog, {
+      props: { visible: true, presetProtocol: "tester" },
+      attachTo: document.body,
+    });
+    await flushPromises();
+    expect(document.activeElement?.id).toBe("conn-name");
+    wrapper.unmount();
+  });
+
   it("seeds create config from manifest defaults", async () => {
     let posted: Record<string, unknown> | null = null;
     const withDefaults: PluginProjection = {
