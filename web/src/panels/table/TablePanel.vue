@@ -118,6 +118,7 @@ import { ROW_HEIGHT, useTablePreferences } from "./tablePreferences";
 import { writeClipboardText } from "../streaming/terminal/clipboardWrite";
 import { useNavigableKinds } from "../core/navigable";
 import { useWorkspaceStore } from "@/stores/workspace";
+import { useDockStore } from "@/stores/dock";
 import SkeletonList from "@/components/SkeletonList.vue";
 import ActionBar from "../shared/ActionBar.vue";
 import StatusBadge from "../shared/StatusBadge.vue";
@@ -1820,6 +1821,19 @@ vueWatch(
       startWatch();
     } else {
       stopResourceWatch();
+    }
+  },
+);
+
+// A dialog (an editor, a form) may have changed what this table lists, and its
+// rows may carry versions the next edit relies on, so an unwatched table
+// re-lists once the connection's dialog closes.
+const dock = useDockStore();
+vueWatch(
+  () => Boolean(dock.states[props.connectionId]?.dialog),
+  (open, wasOpen) => {
+    if (wasOpen && !open && active.value && !watchSource.value) {
+      void guardedLoad(first.value);
     }
   },
 );
