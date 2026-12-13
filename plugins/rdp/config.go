@@ -56,7 +56,7 @@ func configSchema(protocol string) plugin.Schema {
 				{Label: "Verify with system certificate authorities", Value: tlsModeCA},
 				{Label: "Do not verify (unsafe)", Value: tlsModeInsecure},
 			}, Help: "Pinning shows the certificate fingerprint on first connect and asks you to trust it; later connections fail if it changes. Without verification anyone on the network path can intercept the password."},
-			{Key: fieldTLSFingerprint, Label: "Pinned certificate fingerprint", Type: plugin.FieldText, Placeholder: "SHA256:AB:CD:...", Help: "Leave empty to review and trust the fingerprint on first connect.", VisibleWhen: &plugin.Condition{AllOf: []plugin.Rule{{Field: fieldTLSMode, Op: plugin.OpEq, Value: tlsModePinned}}}},
+			{Key: fieldTLSFingerprint, Label: "Pinned certificate fingerprint", Type: plugin.FieldText, Pin: true, Placeholder: "SHA256:AB:CD:...", Help: "Leave empty to review and trust the fingerprint on first connect.", VisibleWhen: &plugin.Condition{AllOf: []plugin.Rule{{Field: fieldTLSMode, Op: plugin.OpEq, Value: tlsModePinned}}}},
 		}},
 		{Name: "Display", Fields: []plugin.Field{
 			{Key: "resolution", Label: "Desktop size", Type: plugin.FieldSelect, Default: "1280x800", Help: "Initial remote desktop size. The browser scales this fixed session to fit the panel.", Options: []plugin.Option{

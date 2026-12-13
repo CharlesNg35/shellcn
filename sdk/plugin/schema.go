@@ -136,6 +136,10 @@ type Field struct {
 	OptionValue string              `json:"optionValue,omitempty"`
 	OptionLabel string              `json:"optionLabel,omitempty"`
 	Probe       *FieldProbe         `json:"probe,omitempty"`
+	// Pin marks a top-level, non-secret text field that stores a server
+	// identity the user accepts from a trust challenge (UntrustedError); a
+	// challenge may only write to such a field, through its validators.
+	Pin         bool                `json:"pin,omitempty"`
 	Credential  *CredentialSelector `json:"credential,omitempty"`
 	VisibleWhen *Condition          `json:"visibleWhen,omitempty"`
 	Validators  []Validator         `json:"validators,omitempty"`

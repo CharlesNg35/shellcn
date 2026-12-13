@@ -23,6 +23,9 @@ func validateFieldRules(ctx, where string, f Field, add func(string, ...any)) {
 	if (f.OptionValue != "" || f.OptionLabel != "") && f.OptionsSource == nil {
 		add("%s: field %q declares optionValue/optionLabel without an optionsSource", ctx, where)
 	}
+	if f.Pin && (f.Secret || (f.Type != FieldText && f.Type != FieldTextarea)) {
+		add("%s: field %q is a pin and must be a non-secret text or textarea field", ctx, where)
+	}
 	if f.Probe != nil && strings.TrimSpace(f.Probe.Label) == "" {
 		add("%s: field %q probe is missing a label", ctx, where)
 	}
@@ -64,6 +67,9 @@ func validateProbes(schema Schema, add func(string, ...any)) {
 	forEachField(schema, func(where string, f Field) {
 		if f.Probe != nil && strings.Contains(where, ".") {
 			add("config: field %q declares a probe; probes are only supported on top-level fields", where)
+		}
+		if f.Pin && strings.Contains(where, ".") {
+			add("config: field %q is a pin; pins are only supported on top-level fields", where)
 		}
 	})
 }

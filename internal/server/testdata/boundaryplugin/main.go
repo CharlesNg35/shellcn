@@ -40,7 +40,7 @@ func (boundary) Manifest() plugin.Manifest {
 		SupportedTransports: []plugin.Transport{plugin.TransportDirect},
 		Config: plugin.Schema{Groups: []plugin.Group{{Name: "Server", Fields: []plugin.Field{
 			{Key: "host", Label: "Host", Type: plugin.FieldText, Required: true},
-			{Key: "pin", Label: "Fingerprint", Type: plugin.FieldText, Probe: &plugin.FieldProbe{
+			{Key: "pin", Label: "Fingerprint", Type: plugin.FieldText, Pin: true, Probe: &plugin.FieldProbe{
 				Label: "Fetch fingerprint", Requires: []string{"host"}, Target: []string{"host"},
 			}},
 		}}}},

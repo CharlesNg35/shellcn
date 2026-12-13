@@ -33,3 +33,33 @@ func TestValidateProbesRequiresNonSecretAuditTarget(t *testing.T) {
 		}
 	}
 }
+
+func TestValidatePinFields(t *testing.T) {
+	cases := map[string]struct {
+		field Field
+		want  string
+	}{
+		"text":     {Field{Key: "pin", Type: FieldText, Pin: true}, ""},
+		"textarea": {Field{Key: "pin", Type: FieldTextarea, Pin: true}, ""},
+		"secret":   {Field{Key: "pin", Type: FieldText, Secret: true, Pin: true}, "non-secret"},
+		"toggle":   {Field{Key: "pin", Type: FieldToggle, Pin: true}, "non-secret text"},
+	}
+	for name, tc := range cases {
+		var got []string
+		validateFieldRules("config", tc.field.Key, tc.field, func(format string, _ ...any) { got = append(got, format) })
+		switch {
+		case tc.want == "" && len(got) != 0:
+			t.Errorf("%s: findings = %v", name, got)
+		case tc.want != "" && (len(got) != 1 || !strings.Contains(got[0], tc.want)):
+			t.Errorf("%s: findings = %v, want one containing %q", name, got, tc.want)
+		}
+	}
+	nested := Schema{Groups: []Group{{Name: "g", Fields: []Field{
+		{Key: "tls", Type: FieldObject, Fields: []Field{{Key: "pin", Type: FieldText, Pin: true}}},
+	}}}}
+	var got []string
+	validateProbes(nested, func(format string, _ ...any) { got = append(got, format) })
+	if len(got) != 1 || !strings.Contains(got[0], "top-level") {
+		t.Errorf("nested pin findings = %v", got)
+	}
+}
