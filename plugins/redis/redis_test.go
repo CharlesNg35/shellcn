@@ -144,7 +144,7 @@ func TestRedisClientTableShowsOperationalColumns(t *testing.T) {
 
 func TestOverviewInfoKeysCoverOperationalSummary(t *testing.T) {
 	keys := map[string]bool{}
-	for _, key := range overviewInfoKeys() {
+	for _, key := range append(overviewInfoKeys(), overviewNumericKeys()...) {
 		keys[key] = true
 	}
 	for _, key := range []string{

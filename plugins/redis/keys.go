@@ -92,6 +92,10 @@ func writeKey(rc *plugin.RequestContext) (any, error) {
 		Type     string `json:"type"`
 		Value    any    `json:"value"`
 		Encoding string `json:"encoding"`
+		// Original is the value as the editor loaded it (absent for a new key);
+		// Force replaces whatever is there now.
+		Original *loadedValue `json:"original"`
+		Force    bool         `json:"force"`
 	}
 	if err := rc.Bind(&req); err != nil {
 		return nil, err
@@ -104,9 +108,13 @@ func writeKey(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	expect := req.Original
+	if req.Force {
+		expect = nil
+	}
 	ctx, cancel := commandContext(rc.Ctx, sr.session)
 	defer cancel()
-	if err := writeValue(ctx, sr.session, sr.client, key, kind, value); err != nil {
+	if err := writeValue(ctx, sr.session, sr.client, key, kind, value, expect); err != nil {
 		return nil, err
 	}
 	return actionResult{OK: true}, nil
@@ -291,7 +299,7 @@ func holdsBinary(value any) bool {
 	return false
 }
 
-func readValue(ctx context.Context, s *Session, client *redisclient.Client, key, kind string) (any, bool, error) {
+func readValue(ctx context.Context, s *Session, client redisclient.Cmdable, key, kind string) (any, bool, error) {
 	limit := int64(s.opts.ValueLimit)
 	switch kind {
 	case "string":
@@ -364,7 +372,7 @@ func readValue(ctx context.Context, s *Session, client *redisclient.Client, key,
 
 // readString never buffers more than stringReadLimit bytes of a value, which
 // Redis allows to reach 512 MiB.
-func readString(ctx context.Context, client *redisclient.Client, key string) (any, bool, error) {
+func readString(ctx context.Context, client redisclient.Cmdable, key string) (any, bool, error) {
 	size, err := client.StrLen(ctx, key).Result()
 	if err != nil {
 		return nil, false, redisErr(err)
@@ -394,8 +402,13 @@ func trimPartialRune(s string) string {
 // writeValue replaces a key in one MULTI under WATCH, so other clients never
 // see it missing, its TTL survives to the millisecond, and a concurrent change
 // fails the save instead of being overwritten.
-func writeValue(ctx context.Context, s *Session, client *redisclient.Client, key, kind string, value any) error {
+func writeValue(ctx context.Context, s *Session, client *redisclient.Client, key, kind string, value any, expect *loadedValue) error {
 	err := client.Watch(ctx, func(tx *redisclient.Tx) error {
+		if expect != nil {
+			if err := expect.check(ctx, s, tx, key); err != nil {
+				return err
+			}
+		}
 		if err := ensureFullyLoaded(ctx, s, tx, key); err != nil {
 			return err
 		}

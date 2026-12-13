@@ -18,6 +18,7 @@ type Session struct {
 
 	mu        sync.Mutex
 	dbClients map[int]*redisclient.Client
+	memory    memoryCache
 }
 
 // scopedClient returns a client bound to db, reusing the session's primary
@@ -101,6 +102,25 @@ func (s *Session) Close() error {
 		return nil
 	}
 	return s.client.Close()
+}
+
+const readOnlyReason = "This connection is read-only. Turn off read-only mode in its settings to make changes."
+
+// BlockedRoutes refuses every changing route on a read-only connection. The
+// console stays open because it refuses write commands one by one, and the
+// monitor only reads.
+func (s *Session) BlockedRoutes() map[string]string {
+	if !s.opts.ReadOnly {
+		return nil
+	}
+	blocked := map[string]string{}
+	for _, route := range routes() {
+		if route.Risk == plugin.RiskSafe || route.ID == "redis.terminal" || route.ID == "redis.monitor" || route.ID == "redis.pubsub.subscribe" {
+			continue
+		}
+		blocked[route.ID] = readOnlyReason
+	}
+	return blocked
 }
 
 func (s *Session) ensureOpen() error {
