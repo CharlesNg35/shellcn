@@ -22,8 +22,13 @@ import { useConfirmAction } from "@/composables/useConfirmAction";
 import TerminalGridNode from "./terminal/TerminalGridNode.vue";
 import TerminalPane from "./terminal/TerminalPane.vue";
 import TerminalWorkspaceBar from "./terminal/TerminalWorkspaceBar.vue";
+import TerminalBroadcastBanner from "./terminal/TerminalBroadcastBanner.vue";
 import TerminalSnippetPalette from "./terminal/TerminalSnippetPalette.vue";
-import { isMacPlatform, TerminalCommand } from "./terminal/keymap";
+import {
+  isMacPlatform,
+  shortcutLabel,
+  TerminalCommand,
+} from "./terminal/keymap";
 import { paneIds, type TerminalGridDirection } from "./terminal/gridLayout";
 import { useTerminalPreferences } from "./terminal/preferences";
 import {
@@ -410,6 +415,7 @@ watch(
       :can-split="canGrow"
       :split-blocked-reason="growBlockedReason"
       :panes="tabPanes.length"
+      :hidden-panes="tab.maximizedPaneId ? tabPanes.length - 1 : 0"
       :broadcast="broadcast"
       :snippets="!!cfg.snippets"
       :zoom="cfg.zoom === true"
@@ -435,6 +441,12 @@ watch(
         />
       </template>
     </TerminalWorkspaceBar>
+    <TerminalBroadcastBanner
+      v-if="broadcast"
+      :panes="tabPanes.length"
+      :stop-shortcut="shortcutLabel(TerminalCommand.Broadcast, mac)"
+      @stop="runCommand(TerminalCommand.Broadcast)"
+    />
     <span class="sr-only" aria-live="assertive">{{
       broadcastAnnouncement
     }}</span>
@@ -461,6 +473,7 @@ watch(
           :split-sizes="t.splitSizes"
           :pane-titles="regionLabels"
           :register-host="registerHost"
+          :broadcasting="!!broadcastTabs[t.id] && paneIds(t.layout).length > 1"
           @focus="onFocusPane"
           @resize="
             (splitId, sizes) => (ws = resizeSplit(ws, t.id, splitId, sizes))

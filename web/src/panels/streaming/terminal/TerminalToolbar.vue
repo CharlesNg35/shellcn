@@ -27,10 +27,20 @@ const emit = defineEmits<{
 const vTooltip = Tooltip;
 const root = ref<HTMLElement | null>(null);
 
+// Focus moved by a shortcut comes from script, which browsers do not treat as
+// :focus-visible, so the ring is forced until the control loses focus.
+const KEYBOARD_FOCUS = ["ring-2", "ring-primary-500", "ring-inset"];
+
 function focus(): void {
-  root.value
-    ?.querySelector<HTMLElement>("button:not([disabled]), [tabindex='0']")
-    ?.focus();
+  const el = root.value?.querySelector<HTMLElement>(
+    "button:not([disabled]), [tabindex='0']",
+  );
+  if (!el) return;
+  el.classList.add(...KEYBOARD_FOCUS);
+  el.addEventListener("blur", () => el.classList.remove(...KEYBOARD_FOCUS), {
+    once: true,
+  });
+  el.focus();
 }
 defineExpose({ focus });
 

@@ -661,8 +661,14 @@ export const primeVuePassthrough = {
         props?.layout === "vertical" ? "flex-col" : "flex-row",
       ),
     gutter:
-      "shrink-0 bg-surface-200 transition-colors hover:bg-primary-300 dark:bg-surface-800 dark:hover:bg-primary-700",
-    gutterHandle: "rounded-full bg-surface-400 dark:bg-surface-600",
+      "flex shrink-0 items-center justify-center bg-surface-200 transition-colors hover:bg-primary-300 dark:bg-surface-800 dark:hover:bg-primary-700",
+    // PrimeVue sizes the handle (not the gutter) to gutterSize along the split
+    // axis; a fixed cross length keeps it a short grip in both orientations.
+    gutterHandle: ({ props }: { props?: { layout?: string } }) =>
+      cn(
+        "rounded-full bg-surface-400 dark:bg-surface-600",
+        props?.layout === "vertical" ? "w-6" : "h-6",
+      ),
   },
 
   splitterpanel: {

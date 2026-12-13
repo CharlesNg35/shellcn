@@ -2,7 +2,6 @@
 import Button from "primevue/button";
 import Tab from "primevue/tab";
 import TabList from "primevue/tablist";
-import Tag from "primevue/tag";
 import Tooltip from "primevue/tooltip";
 import AppIcon from "@/components/AppIcon.vue";
 import TerminalSettings from "./TerminalSettings.vue";
@@ -17,6 +16,8 @@ const props = defineProps<{
   canSplit: boolean;
   splitBlockedReason?: string | null;
   panes: number;
+  // Panes of the active tab hidden behind a maximized one.
+  hiddenPanes: number;
   broadcast: boolean;
   snippets: boolean;
   zoom: boolean;
@@ -32,6 +33,10 @@ const vTooltip = Tooltip;
 
 const iconButton =
   "flex h-7 w-7 shrink-0 items-center justify-center rounded p-0 text-surface-600 transition-colors hover:bg-surface-100 hover:text-surface-900 disabled:pointer-events-none disabled:opacity-40 dark:text-surface-300 dark:hover:bg-surface-800 dark:hover:text-surface-0";
+
+// Kept focusable and hoverable (aria-disabled, not disabled) so the tooltip can
+// say why splitting is blocked.
+const blockedButton = `${iconButton} cursor-not-allowed opacity-40 hover:bg-transparent hover:text-surface-600 dark:hover:bg-transparent dark:hover:text-surface-300`;
 
 const toneClass = {
   ok: "bg-emerald-500",
@@ -142,27 +147,34 @@ function onTabKey(event: KeyboardEvent, tabId: string): void {
       text
       severity="secondary"
       aria-label="New terminal tab"
-      :disabled="!canAddTab"
-      :pt="{ root: iconButton }"
-      @click="emit('command', TerminalCommand.NewTab)"
+      :aria-disabled="!canAddTab"
+      :pt="{ root: canAddTab ? iconButton : blockedButton }"
+      @click="canAddTab && emit('command', TerminalCommand.NewTab)"
     >
       <AppIcon :icon="{ type: 'lucide', value: 'plus' }" :size="15" />
     </Button>
 
     <div class="ml-auto flex shrink-0 items-center gap-0.5">
-      <Tag
-        v-if="broadcast"
-        severity="warn"
-        class="mr-1 shrink-0 text-[11px]"
-        data-test="terminal-broadcast"
+      <Button
+        v-if="hiddenPanes > 0"
+        v-tooltip.bottom="
+          tip('Restore the split view', TerminalCommand.Maximize)
+        "
+        type="button"
+        size="small"
+        variant="outlined"
+        severity="secondary"
+        class="mr-1 h-6 shrink-0 gap-1 px-2 text-xs"
+        data-test="terminal-hidden-panes"
+        @click="emit('command', TerminalCommand.Maximize)"
       >
         <AppIcon
-          :icon="{ type: 'lucide', value: 'radio-tower' }"
+          :icon="{ type: 'lucide', value: 'minimize-2' }"
           :size="12"
           aria-hidden="true"
         />
-        Broadcasting to {{ panes }} panes
-      </Tag>
+        +{{ hiddenPanes }} hidden {{ hiddenPanes === 1 ? "pane" : "panes" }}
+      </Button>
       <slot name="recording" />
       <Button
         v-tooltip.bottom="
@@ -176,9 +188,9 @@ function onTabKey(event: KeyboardEvent, tabId: string): void {
         text
         severity="secondary"
         aria-label="Split active pane right"
-        :disabled="!canSplit"
-        :pt="{ root: iconButton }"
-        @click="emit('command', TerminalCommand.SplitRight)"
+        :aria-disabled="!canSplit"
+        :pt="{ root: canSplit ? iconButton : blockedButton }"
+        @click="canSplit && emit('command', TerminalCommand.SplitRight)"
       >
         <AppIcon :icon="{ type: 'lucide', value: 'columns-2' }" :size="15" />
       </Button>
@@ -194,9 +206,9 @@ function onTabKey(event: KeyboardEvent, tabId: string): void {
         text
         severity="secondary"
         aria-label="Split active pane down"
-        :disabled="!canSplit"
-        :pt="{ root: iconButton }"
-        @click="emit('command', TerminalCommand.SplitDown)"
+        :aria-disabled="!canSplit"
+        :pt="{ root: canSplit ? iconButton : blockedButton }"
+        @click="canSplit && emit('command', TerminalCommand.SplitDown)"
       >
         <AppIcon :icon="{ type: 'lucide', value: 'rows-2' }" :size="15" />
       </Button>

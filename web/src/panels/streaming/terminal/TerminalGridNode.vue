@@ -21,6 +21,8 @@ const props = defineProps<{
   registerHost: (paneId: string, el: HTMLElement | null) => void;
   // A leaf at the root is the only pane on screen, so it needs no focus ring.
   nested?: boolean;
+  // Every pane of the tab receives typed input.
+  broadcasting?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -28,6 +30,23 @@ const emit = defineEmits<{
   resize: [splitId: string, sizes: number[]];
   move: [paneId: string, targetId: string, side: DropSide];
 }>();
+
+const BROADCAST_FRAME =
+  "after:ring-amber-500 after:ring-inset before:pointer-events-none before:absolute before:inset-0 before:z-30 before:bg-amber-400/[0.06] before:content-[''] dark:after:ring-amber-400";
+
+// Broadcast frames every receiving pane in amber (thicker on the active one)
+// so nobody types into many shells by mistake; otherwise the active pane of a
+// split gets the focus ring.
+function paneFrame(paneId: string): string {
+  const active = paneId === props.activePaneId;
+  if (props.broadcasting) {
+    return `${BROADCAST_FRAME} ${active ? "after:ring-[3px]" : "after:ring-2"}`;
+  }
+  if (!props.nested) return "";
+  return active
+    ? "after:ring-2 after:ring-primary-500 after:ring-inset dark:after:ring-primary-400"
+    : "after:ring-1 after:ring-surface-200 after:ring-inset dark:after:ring-surface-800";
+}
 
 function evenSizes(count: number): number[] {
   const size = Number((100 / count).toFixed(4));
@@ -162,6 +181,7 @@ const dropClass: Record<DropSide, string> = {
         :split-sizes="splitSizes"
         :pane-titles="paneTitles"
         :register-host="registerHost"
+        :broadcasting="broadcasting"
         nested
         @focus="emit('focus', $event)"
         @resize="(splitId, sizes) => emit('resize', splitId, sizes)"
@@ -180,13 +200,7 @@ const dropClass: Record<DropSide, string> = {
       node.id === activePaneId ? ' (active)' : ''
     }`"
     class="relative h-full min-h-0 min-w-0 overflow-hidden bg-surface-0 after:pointer-events-none after:absolute after:inset-0 after:z-30 after:content-[''] dark:bg-surface-950"
-    :class="
-      !nested
-        ? ''
-        : node.id === activePaneId
-          ? 'after:ring-2 after:ring-primary-500 after:ring-inset dark:after:ring-primary-400'
-          : 'after:ring-1 after:ring-surface-200 after:ring-inset dark:after:ring-surface-800'
-    "
+    :class="paneFrame(node.id)"
     @focusin="emit('focus', node.id)"
     @pointerdown="emit('focus', node.id)"
     @dragstart="onDragStart"

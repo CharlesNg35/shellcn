@@ -435,7 +435,7 @@ describe("ConnectionWorkspace", () => {
               name: "ssh",
               protocol: "ssh",
               transport: "direct",
-              config: { terminal_layout: "single" },
+              config: { log_view: "tail" },
             },
           ],
         };
@@ -459,9 +459,7 @@ describe("ConnectionWorkspace", () => {
                   {
                     panel: PanelType.LogStream,
                     visibleWhen: {
-                      allOf: [
-                        { field: "terminal_layout", op: "eq", value: "grid" },
-                      ],
+                      allOf: [{ field: "log_view", op: "eq", value: "follow" }],
                     },
                   },
                 ],
@@ -506,7 +504,7 @@ describe("ConnectionWorkspace", () => {
     const conns = useConnectionsStore();
     conns.connections = conns.connections.map((connection) =>
       connection.id === "c1"
-        ? { ...connection, config: { terminal_layout: "grid" } }
+        ? { ...connection, config: { log_view: "follow" } }
         : connection,
     );
     await nextTick();
@@ -537,7 +535,7 @@ describe("ConnectionWorkspace", () => {
               name: "ssh",
               protocol: "ssh",
               transport: "direct",
-              config: { terminal_layout: "single" },
+              config: { log_view: "tail" },
             },
           ],
         };
@@ -637,7 +635,7 @@ describe("ConnectionWorkspace", () => {
               name: "ssh",
               protocol: "ssh",
               transport: "direct",
-              config: { terminal_layout: "grid" },
+              config: { log_view: "follow" },
             },
           ],
         };

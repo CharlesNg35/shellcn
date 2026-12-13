@@ -1576,9 +1576,11 @@ describe("streaming stub panels", () => {
     expect(split()).toBe(false);
     await flushPromises();
     expect(w.findAll("[data-terminal-grid-pane]")).toHaveLength(1);
-    expect(
-      w.get('button[aria-label="Split active pane right"]').attributes(),
-    ).toHaveProperty("disabled");
+    const blocked = w.get('button[aria-label="Split active pane right"]');
+    expect(blocked.attributes("aria-disabled")).toBe("true");
+    await blocked.trigger("click");
+    await flushPromises();
+    expect(w.findAll("[data-terminal-grid-pane]")).toHaveLength(1);
     w.unmount();
 
     const open = mount(TerminalPanel, { props });
@@ -1625,11 +1627,27 @@ describe("streaming stub panels", () => {
     expect(w.get('[aria-live="assertive"]').text()).toBe(
       "Broadcast on: typing goes to all 2 panes",
     );
+    const frames = w.findAll("[data-terminal-grid-pane]");
+    expect(
+      frames.every((f) => f.classes().includes("after:ring-amber-500")),
+    ).toBe(true);
     right.userTypes("ls\r");
     expect(typed(second)).toEqual(["a", "ls\r"]);
     expect(typed(first)).toEqual(["ls\r"]);
 
-    await toggle.trigger("click");
+    await w
+      .get('[data-test="terminal-broadcast-banner"]')
+      .get("button")
+      .trigger("click");
+    expect(w.find('[data-test="terminal-broadcast-banner"]').exists()).toBe(
+      false,
+    );
+    expect(toggle.attributes("aria-pressed")).toBe("false");
+    expect(
+      w
+        .findAll("[data-terminal-grid-pane]")
+        .some((f) => f.classes().includes("after:ring-amber-500")),
+    ).toBe(false);
     expect(w.get('[aria-live="assertive"]').text()).toBe("Broadcast off");
     right.userTypes("b");
     expect(typed(first)).toEqual(["ls\r"]);
@@ -1885,8 +1903,8 @@ describe("streaming stub panels", () => {
     expect(
       w
         .get('button[aria-label="Split active pane right"]')
-        .attributes("disabled"),
-    ).toBeDefined();
+        .attributes("aria-disabled"),
+    ).toBe("true");
     expect(streamSockets()).toHaveLength(1);
     w.unmount();
   });
@@ -2005,8 +2023,8 @@ describe("streaming stub panels", () => {
     expect(
       w
         .get('button[aria-label="Split active pane right"]')
-        .attributes("disabled"),
-    ).toBeUndefined();
+        .attributes("aria-disabled"),
+    ).toBe("false");
 
     await w
       .findAll("button")
@@ -2018,8 +2036,8 @@ describe("streaming stub panels", () => {
     expect(
       w
         .get('button[aria-label="Split active pane right"]')
-        .attributes("disabled"),
-    ).toBeDefined();
+        .attributes("aria-disabled"),
+    ).toBe("true");
     w.unmount();
   });
 
@@ -2595,7 +2613,38 @@ describe("streaming stub panels", () => {
     expect(consumed).toBe(true);
     const toolbar = w.get('[role="toolbar"][aria-label="Shell 1 controls"]');
     expect(toolbar.element.contains(document.activeElement)).toBe(true);
-    expect(document.activeElement?.tagName).toBe("BUTTON");
+    const focused = document.activeElement as HTMLElement;
+    expect(focused.tagName).toBe("BUTTON");
+    expect(focused.classList.contains("ring-2")).toBe(true);
+    focused.blur();
+    expect(focused.classList.contains("ring-2")).toBe(false);
+    w.unmount();
+  });
+
+  it("names the panes hidden behind a maximized one and restores them in one click", async () => {
+    const w = mount(TerminalPanel, {
+      props: { ...props, config: { maxPanes: 3 } },
+      attachTo: document.body,
+    });
+    await flushPromises();
+    const splitRight = w.get('button[aria-label="Split active pane right"]');
+    await splitRight.trigger("click");
+    await splitRight.trigger("click");
+    await flushPromises();
+    expect(w.find('[data-test="terminal-hidden-panes"]').exists()).toBe(false);
+
+    await w
+      .findAll('button[aria-label="Maximize pane"]')
+      .at(-1)!
+      .trigger("click");
+    await flushPromises();
+    const chip = w.get('[data-test="terminal-hidden-panes"]');
+    expect(chip.text()).toContain("+2 hidden panes");
+
+    await chip.trigger("click");
+    await flushPromises();
+    expect(w.find('[data-test="terminal-hidden-panes"]').exists()).toBe(false);
+    expect(w.findAll("[data-terminal-grid-pane]")).toHaveLength(3);
     w.unmount();
   });
 
