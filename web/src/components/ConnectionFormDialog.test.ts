@@ -225,6 +225,25 @@ describe("ConnectionFormDialog", () => {
     });
   });
 
+  it("opens straight on a preset protocol's form, and on the picker if it fails", async () => {
+    installFetch((url) => {
+      if (url.endsWith("/api/plugins/tester")) return { body: projection };
+      if (url.endsWith("/api/plugins/broken")) return { status: 500, body: {} };
+      return { body: [] };
+    });
+    const wrapper = mount(ConnectionFormDialog, {
+      props: { visible: true, presetProtocol: "tester" },
+    });
+    await flushPromises();
+    expect(wrapper.findComponent(SchemaForm).text()).toContain("Host");
+    expect(wrapper.findComponent(ProtocolPicker).exists()).toBe(false);
+
+    await wrapper.setProps({ visible: false });
+    await wrapper.setProps({ visible: true, presetProtocol: "broken" });
+    await flushPromises();
+    expect(wrapper.findComponent(ProtocolPicker).exists()).toBe(true);
+  });
+
   it("seeds create config from manifest defaults", async () => {
     let posted: Record<string, unknown> | null = null;
     const withDefaults: PluginProjection = {
