@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ref } from "vue";
 import type { Node } from "@xyflow/vue";
 import { useGraphKeyboard } from "./useGraphKeyboard";
@@ -28,6 +28,7 @@ function setup() {
   const updateNode = vi.fn();
   const open = vi.fn();
   const zoom = vi.fn();
+  const dismiss = vi.fn(() => true);
   const keyboard = useGraphKeyboard({
     frame: ref(frame),
     nodes,
@@ -35,10 +36,15 @@ function setup() {
     updateNode,
     reveal: () => Promise.resolve(),
     open,
+    dismiss,
     zoom,
   });
   nodes.value = keyboard.withTabStop(list, "a");
-  const press = (id: string | null, key: string) => {
+  const press = (
+    id: string | null,
+    key: string,
+    init: KeyboardEventInit = {},
+  ) => {
     const target = id
       ? frame.querySelector<HTMLElement>(`[data-id="${id}"]`)!
       : frame;
@@ -46,15 +52,20 @@ function setup() {
       key,
       bubbles: true,
       cancelable: true,
+      ...init,
     });
     Object.defineProperty(event, "target", { value: target });
     keyboard.onKeydown(event);
     return event;
   };
-  return { frame, nodes, keyboard, updateNode, open, zoom, press };
+  return { frame, nodes, keyboard, updateNode, open, dismiss, zoom, press };
 }
 
 describe("useGraphKeyboard", () => {
+  afterEach(() => {
+    document.body.innerHTML = "";
+  });
+
   it("gives the diagram a single tab stop that keeps other attributes", () => {
     const { nodes } = setup();
     expect(nodes.value.map((n) => n.domAttributes)).toEqual([
@@ -91,8 +102,70 @@ describe("useGraphKeyboard", () => {
     expect(open).toHaveBeenCalledWith("b");
     press(null, "+");
     press(null, "-");
-    press(null, "0");
-    expect(zoom.mock.calls.flat()).toEqual(["in", "out", "fit"]);
+    press(null, "0", { code: "Digit0" });
+    press(null, ")", { code: "Digit0", shiftKey: true });
+    expect(zoom.mock.calls).toEqual([
+      ["in", null],
+      ["out", null],
+      ["first", null],
+      ["fit", null],
+    ]);
+  });
+
+  it("closes the details on Escape, and lets Escape through when nothing is open", () => {
+    const { dismiss, press } = setup();
+    expect(press("a", "Escape").defaultPrevented).toBe(true);
+    dismiss.mockReturnValueOnce(false);
+    expect(press("a", "Escape").defaultPrevented).toBe(false);
+  });
+
+  it("zooms around the focused node", () => {
+    const { zoom, press } = setup();
+    press("b", "+");
+    expect(zoom).toHaveBeenCalledWith("in", "b");
+  });
+
+  it("hands the tab stop to the nearest node on screen when the active one leaves it", async () => {
+    const { frame, keyboard, updateNode } = setup();
+    const a = frame.querySelector<HTMLElement>('[data-id="a"]')!;
+    a.focus();
+    const focusin = new FocusEvent("focusin");
+    Object.defineProperty(focusin, "target", { value: a });
+    keyboard.onFocusIn(focusin);
+    a.remove();
+    expect(document.activeElement).toBe(document.body);
+
+    keyboard.handOff({ x: -150, y: 0, zoom: 1, width: 200, height: 100 });
+
+    expect(keyboard.activeId.value).toBe("b");
+    expect(updateNode).toHaveBeenCalledWith("b", {
+      domAttributes: { title: "b", tabIndex: 0 },
+    });
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(frame.querySelector('[data-id="b"]')),
+    );
+  });
+
+  it("moves only the tab stop when focus was elsewhere", () => {
+    const { keyboard } = setup();
+    keyboard.handOff({ x: -150, y: 0, zoom: 1, width: 200, height: 100 });
+    expect(keyboard.activeId.value).toBe("b");
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it("keeps the tab stop while the active node is still on screen", () => {
+    const { keyboard, updateNode } = setup();
+    keyboard.handOff({ x: 0, y: 0, zoom: 1, width: 400, height: 100 });
+    expect(keyboard.activeId.value).toBe("a");
+    expect(updateNode).not.toHaveBeenCalled();
+  });
+
+  it("returns focus to the active node when what it opened closes", async () => {
+    const { frame, keyboard } = setup();
+    keyboard.restoreFocus();
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(frame.querySelector('[data-id="a"]')),
+    );
   });
 
   it("leaves typing in a field alone", () => {

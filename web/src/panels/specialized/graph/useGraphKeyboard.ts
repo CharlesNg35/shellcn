@@ -1,8 +1,15 @@
 import { ref, type Ref } from "vue";
 import type { Node } from "@xyflow/vue";
-import { ARROW_DIRECTIONS, nearestInDirection, type Box } from "./navigation";
+import {
+  ARROW_DIRECTIONS,
+  nearestInDirection,
+  nearestOnScreen,
+  partlyOnScreen,
+  type Box,
+  type Screen,
+} from "./navigation";
 
-export type ZoomStep = "in" | "out" | "fit";
+export type ZoomStep = "in" | "out" | "first" | "fit";
 
 interface GraphKeyboardOptions {
   frame: Ref<HTMLElement | null>;
@@ -12,20 +19,36 @@ interface GraphKeyboardOptions {
   // Brings an off-screen node into view: only on-screen nodes are mounted.
   reveal: (box: Box) => Promise<void>;
   open: (id: string) => void;
-  zoom: (step: ZoomStep) => void;
+  // Closes what Enter opened; false when nothing was open.
+  dismiss: () => boolean;
+  // `around` is the focused node, which a zoom keeps in place on screen.
+  zoom: (step: ZoomStep, around: string | null) => void;
 }
 
 const ZOOM_KEYS: Record<string, ZoomStep> = {
   "+": "in",
   "=": "in",
   "-": "out",
-  "0": "fit",
+  "0": "first",
 };
+
+function zoomKey(event: KeyboardEvent): ZoomStep | undefined {
+  if (event.code === "Digit0" && event.shiftKey) return "fit";
+  return ZOOM_KEYS[event.key];
+}
+
+function focusLost(): boolean {
+  const el = document.activeElement;
+  return !el || el === document.body || !el.isConnected;
+}
 
 // One tab stop for the whole diagram (roving tabindex): Tab enters on the
 // active node, arrows move between nodes, Tab leaves.
 export function useGraphKeyboard(o: GraphKeyboardOptions) {
   const activeId = ref<string | null>(null);
+  // Whether the keyboard user is working in the diagram: a node they were on
+  // can unmount when it leaves the viewport, which drops focus to <body>.
+  let engaged = false;
 
   // Vue Flow spreads domAttributes over its own `tabIndex`, so the key must
   // match that spelling (the typed `tabindex` would leave both in place).
@@ -72,6 +95,41 @@ export function useGraphKeyboard(o: GraphKeyboardOptions) {
     }
   }
 
+  function onFocusIn(event: FocusEvent): void {
+    const id = (event.target as HTMLElement | null)
+      ?.closest(".vue-flow__node")
+      ?.getAttribute("data-id");
+    engaged = Boolean(id);
+    if (id) setActive(id);
+  }
+
+  function onFocusOut(event: FocusEvent): void {
+    const next = event.relatedTarget;
+    if (next instanceof Element && !o.frame.value?.contains(next))
+      engaged = false;
+  }
+
+  function onPointerDown(): void {
+    engaged = false;
+  }
+
+  // The active node left the viewport: the tab stop moves to the nearest
+  // node still on screen, and so does focus when it was lost with the node.
+  function handOff(screen: Screen): void {
+    const boxes = o.boxes();
+    const current = boxes.find((b) => b.id === activeId.value);
+    if (!current || partlyOnScreen(current, screen)) return;
+    const next = nearestOnScreen(current, boxes, screen);
+    if (!next) return;
+    if (engaged && focusLost()) void focus(next);
+    else setActive(next);
+  }
+
+  // Focus returns to the active node after something it opened closes.
+  function restoreFocus(): void {
+    if (activeId.value && focusLost()) void focus(activeId.value);
+  }
+
   function onKeydown(event: KeyboardEvent): void {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
     const target = event.target as HTMLElement;
@@ -88,8 +146,10 @@ export function useGraphKeyboard(o: GraphKeyboardOptions) {
     } else if (event.key === "Enter") {
       if (!id) return;
       o.open(id);
-    } else if (ZOOM_KEYS[event.key]) {
-      o.zoom(ZOOM_KEYS[event.key]);
+    } else if (event.key === "Escape") {
+      if (!o.dismiss()) return;
+    } else if (zoomKey(event)) {
+      o.zoom(zoomKey(event)!, id);
     } else {
       return;
     }
@@ -98,5 +158,16 @@ export function useGraphKeyboard(o: GraphKeyboardOptions) {
     event.stopPropagation();
   }
 
-  return { activeId, withTabStop, setActive, focus, onKeydown };
+  return {
+    activeId,
+    withTabStop,
+    setActive,
+    focus,
+    handOff,
+    restoreFocus,
+    onKeydown,
+    onFocusIn,
+    onFocusOut,
+    onPointerDown,
+  };
 }
