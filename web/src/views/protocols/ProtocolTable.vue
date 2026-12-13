@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import DataTable from "primevue/datatable";
 import Column from "primevue/column";
-import Select from "primevue/select";
+import { computed, useTemplateRef } from "vue";
+import { useElementSize } from "@vueuse/core";
 import Tag from "primevue/tag";
 import AppIcon from "@/components/AppIcon.vue";
+import AvailabilitySelect from "./AvailabilitySelect.vue";
 import type {
   ProtocolAdminItem,
   ProtocolAvailability,
@@ -26,11 +28,12 @@ const emit = defineEmits<{
   ): void;
 }>();
 
-const availabilityChoices: { label: string; value: ProtocolAvailability }[] = [
-  { label: "Enabled", value: "enabled" },
-  { label: "Admins only", value: "admin_only" },
-  { label: "Disabled", value: "disabled" },
-];
+// Below this width the availability control moves under the capabilities, so
+// the only action never starts off-screen behind a sideways scroll.
+const STACK_BELOW_PX = 672;
+const root = useTemplateRef<HTMLElement>("root");
+const { width } = useElementSize(root);
+const stacked = computed(() => width.value > 0 && width.value < STACK_BELOW_PX);
 
 function transportLabel(p: ProtocolAdminItem): string {
   if (!p.transports?.length) return "—";
@@ -93,7 +96,7 @@ function riskBadge(
 <template>
   <!-- A container so narrow widths fold secondary columns into the protocol
        cell instead of scrolling sideways. -->
-  <div class="@container h-full">
+  <div ref="root" class="@container h-full">
     <DataTable
       :value="props.protocols"
       :loading="props.loading"
@@ -105,10 +108,19 @@ function riskBadge(
           <span class="flex items-center gap-2">
             <AppIcon :icon="(data as ProtocolAdminItem).icon" :size="18" />
             <span class="min-w-0">
-              <span
-                class="block font-medium text-surface-800 dark:text-surface-100"
-                >{{ (data as ProtocolAdminItem).title }}</span
-              >
+              <span class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span
+                  class="font-medium text-surface-800 dark:text-surface-100"
+                  >{{ (data as ProtocolAdminItem).title }}</span
+                >
+                <Tag
+                  v-if="riskBadge(data as ProtocolAdminItem)"
+                  class="@3xl:hidden"
+                  :value="riskBadge(data as ProtocolAdminItem)!.label"
+                  :severity="riskBadge(data as ProtocolAdminItem)!.severity"
+                  :title="riskBadge(data as ProtocolAdminItem)!.title"
+                />
+              </span>
               <span class="block text-xs text-muted-color"
                 >{{ (data as ProtocolAdminItem).name
                 }}<span class="@3xl:hidden">
@@ -166,9 +178,11 @@ function riskBadge(
           }}</span>
         </template>
       </Column>
-      <Column header="Capabilities">
+      <Column
+        :header="stacked ? 'Capabilities and availability' : 'Capabilities'"
+      >
         <template #body="{ data }">
-          <div class="flex flex-wrap items-center gap-1">
+          <div class="flex max-w-56 flex-wrap items-center gap-1">
             <span
               v-for="cap in capabilitySummary(data as ProtocolAdminItem).shown"
               :key="cap"
@@ -204,9 +218,18 @@ function riskBadge(
               >—</span
             >
           </div>
+          <AvailabilitySelect
+            v-if="stacked"
+            class="mt-2 max-w-44"
+            :protocol="data as ProtocolAdminItem"
+            :saving="!!props.saving[(data as ProtocolAdminItem).name]"
+            @change="
+              emit('set-availability', data as ProtocolAdminItem, $event)
+            "
+          />
         </template>
       </Column>
-      <Column header="Risk">
+      <Column header="Risk" :pt="wideOnly" :pt-options="{ mergeProps: true }">
         <template #body="{ data }">
           <Tag
             v-if="riskBadge(data as ProtocolAdminItem)"
@@ -218,20 +241,16 @@ function riskBadge(
         </template>
       </Column>
       <Column
+        v-if="!stacked"
         header="Availability"
         :pt="{ bodyCell: 'w-36 @3xl:w-44' }"
         :pt-options="{ mergeProps: true }"
       >
         <template #body="{ data }">
-          <Select
-            :model-value="(data as ProtocolAdminItem).availability"
-            :options="availabilityChoices"
-            option-label="label"
-            option-value="value"
-            :disabled="props.saving[(data as ProtocolAdminItem).name]"
-            :aria-label="`Availability for ${(data as ProtocolAdminItem).title}`"
-            fluid
-            @update:model-value="
+          <AvailabilitySelect
+            :protocol="data as ProtocolAdminItem"
+            :saving="!!props.saving[(data as ProtocolAdminItem).name]"
+            @change="
               emit('set-availability', data as ProtocolAdminItem, $event)
             "
           />

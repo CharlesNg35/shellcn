@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed } from "vue";
 import IconField from "primevue/iconfield";
 import InputIcon from "primevue/inputicon";
 import InputText from "primevue/inputtext";
@@ -18,21 +18,15 @@ const props = defineProps<{
   loading: boolean;
   installing: Record<string, boolean>;
   uninstalling: Record<string, boolean>;
-  initialQuery?: string;
 }>();
+
+// The owner keeps the search, so it survives the tab unmounting this table.
+const query = defineModel<string>("query", { default: "" });
 
 const emit = defineEmits<{
   (e: "install", entry: MarketEntry): void;
   (e: "uninstall", entry: MarketEntry): void;
 }>();
-
-const query = ref(props.initialQuery ?? "");
-watch(
-  () => props.initialQuery,
-  (value) => {
-    if (value !== undefined) query.value = value;
-  },
-);
 
 const filteredEntries = computed(() => {
   const q = query.value.trim().toLowerCase();
