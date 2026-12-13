@@ -21,12 +21,18 @@ function floats(popup: HTMLElement, surface: Element | null): boolean {
   return false;
 }
 
+// A button that opens a dialog (a notification bell, say) does not own
+// Escape: the dialog it controls closes on its own. A combobox does, whatever
+// its popup is (a date picker's is a dialog).
+const LIST_POPUPS = new Set(["true", "listbox", "menu", "tree", "grid"]);
+
 // An expanded combobox, or an editor with an open completion list
 // (aria-haspopup), owns Escape only while the popup it controls is shown.
 function ownsOpenPopup(target: Element): boolean {
   const expanded =
-    target.getAttribute("aria-expanded") === "true" ||
-    target.hasAttribute("aria-haspopup");
+    (target.getAttribute("role") === "combobox" &&
+      target.getAttribute("aria-expanded") === "true") ||
+    LIST_POPUPS.has(target.getAttribute("aria-haspopup") ?? "");
   const id = target.getAttribute("aria-controls");
   if (!expanded || !id) return false;
   const popup = document.getElementById(id);

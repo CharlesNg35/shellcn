@@ -106,3 +106,30 @@ test("saves the terminal output as a text file", async ({ page }) => {
   const text = await readFile((await download.path())!, "utf8");
   expect(text).toContain("saved-64");
 });
+
+test("the pane toolbar is one tab stop that arrows move through", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const toolbar = page.getByRole("toolbar", { name: /controls$/ }).first();
+  const stops = toolbar.locator('button[tabindex="0"]');
+  await expect(stops).toHaveCount(1);
+  await expect(toolbar.locator('button[tabindex="-1"]').first()).toBeAttached();
+
+  await stops.focus();
+  const first = await page.evaluate(
+    () => document.activeElement?.getAttribute("aria-label") ?? "",
+  );
+  await page.keyboard.press("ArrowRight");
+  const next = await page.evaluate(
+    () => document.activeElement?.getAttribute("aria-label") ?? "",
+  );
+  expect(next).not.toBe(first);
+  await expect(toolbar.locator('button[tabindex="0"]')).toHaveAttribute(
+    "aria-label",
+    next,
+  );
+  await page.keyboard.press("End");
+  await page.keyboard.press("Home");
+  await expect(page.locator(":focus")).toHaveAttribute("aria-label", first);
+});

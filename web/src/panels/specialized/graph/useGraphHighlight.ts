@@ -27,7 +27,8 @@ export function relatedOf(
 }
 
 // Dims everything except the focused node and its direct links through one
-// generated stylesheet, so hovering never re-renders the graph.
+// generated stylesheet, so hovering never re-renders the graph. Dimmed nodes
+// lose their box and colour, not their opacity, so their labels stay legible.
 export function useGraphHighlight(
   scope: string,
   edges: Ref<Edge[]>,
@@ -44,8 +45,11 @@ export function useGraphHighlight(
     const nodeSel = [...related.nodes].map((n) => `[data-id=${attr(n)}]`);
     const edgeSel = related.edges.map((e) => `[data-id=${attr(e)}]`);
     const root = `.${scope}`;
+    const dimmed = `${root} .vue-flow__node:not(${nodeSel.join(",")})`;
     const rules = [
-      `${root} .vue-flow__node:not(${nodeSel.join(",")}) { opacity: 0.3; }`,
+      `${dimmed} .record-node { border-color: transparent; box-shadow: none; filter: grayscale(1); }`,
+      `${dimmed} .record-head { background: transparent; }`,
+      `${dimmed} .record-node * { color: var(--p-text-muted-color); }`,
       edgeSel.length
         ? `${root} .vue-flow__edge:not(${edgeSel.join(",")}) { opacity: 0.12; }`
         : `${root} .vue-flow__edge { opacity: 0.12; }`,

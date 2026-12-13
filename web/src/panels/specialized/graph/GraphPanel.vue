@@ -790,6 +790,7 @@ useConnectionInvalidationRefresh({
   color-scheme: dark;
 }
 .graph-canvas {
+  --xy-background-color: light-dark(var(--p-surface-50), var(--p-surface-950));
   --xy-node-color: light-dark(var(--p-surface-800), var(--p-surface-100));
   --xy-node-background-color: light-dark(
     var(--p-surface-0),
