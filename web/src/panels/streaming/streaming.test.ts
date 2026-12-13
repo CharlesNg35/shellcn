@@ -183,6 +183,8 @@ const mockCodeMirror = vi.hoisted(() => ({
   createdValues: [] as string[],
   completionSets: [] as Array<{ labels: string[]; language?: string }>,
   languageSets: [] as string[],
+  marks: [] as unknown[],
+  selection: { from: 0, to: 0 },
 }));
 const mockNoVnc = vi.hoisted(() => ({
   instances: [] as Array<{ disconnectCalls: number }>,
@@ -217,6 +219,12 @@ vi.mock("../../codemirror", () => ({
   },
   setEditorReadOnly: () => {},
   syncCodeMirrorTheme: () => {},
+  setEditorMarks: (_editor: unknown, marks: unknown[]) => {
+    mockCodeMirror.marks = marks;
+  },
+  editorSelection: () => mockCodeMirror.selection,
+  focusEditorAt: () => {},
+  openEditorSearch: () => {},
 }));
 vi.mock("@novnc/novnc", () => ({
   default: class {
@@ -3276,30 +3284,182 @@ describe("streaming stub panels", () => {
     w.unmount();
   });
 
-  it("truncates long query history chips and keeps the full query as title", async () => {
-    const text =
-      "SELECT * FROM public.github_app_installation_repositories LIMIT 100;";
+  it("runs the statement at the cursor, or the selection, and everything on Run all", async () => {
+    const text = "SELECT 1;\nSELECT 2;";
     mockCodeMirror.value = text;
-    const w = mount(QueryEditorPanel, { props });
+    mockCodeMirror.selection = { from: 12, to: 12 };
+    const w = mount(QueryEditorPanel, {
+      props: { ...props, config: { runAtCursor: true } },
+    });
+    await flushPromises();
+    const ws = FakeWS.instances[0];
+    ws.emit("open");
     await flushPromises();
 
-    FakeWS.instances[0].emit("open");
+    await w.get('[data-test="query-panel"]').trigger("keydown", {
+      key: "Enter",
+      ctrlKey: true,
+    });
+    let sent = JSON.parse(ws.sent.at(-1)!);
+    expect(sent).toMatchObject({ query: text, cursor: 12 });
+    expect(w.get('[data-test="query-run-button"]').attributes("title")).toMatch(
+      /^Run all statements .*(Ctrl\+Enter|⌘↵) runs the statement at the cursor$/,
+    );
+    ws.emit("message", {
+      data: JSON.stringify({
+        requestId: sent.requestId,
+        columns: ["n"],
+        rows: [[2]],
+        statements: [
+          {
+            columns: ["n"],
+            rows: [[2]],
+            statement: "SELECT 2",
+            range: { from: 10, to: 18 },
+          },
+        ],
+      }),
+    });
+    await flushPromises();
+    expect(mockCodeMirror.marks).toEqual([
+      { from: 10, to: 18, kind: "executed" },
+    ]);
+
+    mockCodeMirror.selection = { from: 0, to: 8 };
+    await w.get('[data-test="query-run-button"]').trigger("click");
+    sent = JSON.parse(ws.sent.at(-1)!);
+    expect(sent.query).toBe("SELECT 1");
+    expect(sent.cursor).toBeUndefined();
+    ws.emit("message", {
+      data: JSON.stringify({
+        requestId: sent.requestId,
+        columns: [],
+        rows: [],
+      }),
+    });
     await flushPromises();
 
-    await w
-      .findAll("button")
-      .find((button) => button.text().includes("Execute"))!
-      .trigger("click");
+    mockCodeMirror.selection = { from: 3, to: 3 };
+    await w.get('[data-test="query-panel"]').trigger("keydown", {
+      key: "Enter",
+      ctrlKey: true,
+      shiftKey: true,
+    });
+    sent = JSON.parse(ws.sent.at(-1)!);
+    expect(sent.query).toBe(text);
+    expect(sent.cursor).toBeUndefined();
+    ws.emit("message", {
+      data: JSON.stringify({
+        requestId: sent.requestId,
+        columns: [],
+        rows: [],
+      }),
+    });
     await flushPromises();
 
-    const chip = w.get(`button[title="${text}"]`);
-    expect(chip.classes()).toContain("max-w-72");
-    expect(chip.classes()).toContain("overflow-hidden");
-    expect(chip.text()).toBe(text);
+    await w.get('[data-test="query-run-button"]').trigger("click");
+    sent = JSON.parse(ws.sent.at(-1)!);
+    expect(sent.query).toBe(text);
+    expect(sent.cursor).toBeUndefined();
     w.unmount();
   });
 
-  it("keeps query result export at the beginning of the result toolbar", async () => {
+  it("shows a failed statement in the error pane, marks it and drops the stale result", async () => {
+    mockCodeMirror.value = "SELECT 1;\nSELECT * FROM nope";
+    mockCodeMirror.selection = { from: 0, to: 0 };
+    const w = mount(QueryEditorPanel, { props });
+    await flushPromises();
+    const ws = FakeWS.instances[0];
+    ws.emit("open");
+    await flushPromises();
+    await w.get('[data-test="query-run-button"]').trigger("click");
+    let sent = JSON.parse(ws.sent.at(-1)!);
+    ws.emit("message", {
+      data: JSON.stringify({
+        requestId: sent.requestId,
+        columns: ["n"],
+        rows: [[1]],
+      }),
+    });
+    await flushPromises();
+    expect(w.findAll("tbody tr")).toHaveLength(1);
+
+    await w.get('[data-test="query-run-button"]').trigger("click");
+    sent = JSON.parse(ws.sent.at(-1)!);
+    ws.emit("message", {
+      data: JSON.stringify({
+        requestId: sent.requestId,
+        error: 'ERROR: relation "nope" does not exist (SQLSTATE 42P01)',
+        statementIndex: 0,
+        statementRange: { from: 10, to: 28 },
+        errorRange: { from: 24, to: 28 },
+      }),
+    });
+    await flushPromises();
+    expect(w.find("tbody").exists()).toBe(false);
+    const pane = w.get('[data-test="query-error-pane"]');
+    expect(pane.get('[data-test="query-error-message"]').text()).toBe(
+      'ERROR: relation "nope" does not exist',
+    );
+    expect(pane.text()).toContain("SQLSTATE 42P01");
+    expect(pane.text()).toContain("SELECT * FROM nope");
+    expect(pane.text()).not.toContain("unavailable");
+    expect(mockCodeMirror.marks).toContainEqual({
+      from: 24,
+      to: 28,
+      kind: "error",
+    });
+    expect(pane.find('[data-test="query-error-locate"]').exists()).toBe(true);
+    w.unmount();
+  });
+
+  it("renders an explain plan as an indented tree", async () => {
+    mockCodeMirror.value = "SELECT * FROM t";
+    const w = mount(QueryEditorPanel, {
+      props: { ...props, config: { explain: true, runAtCursor: true } },
+    });
+    await flushPromises();
+    const ws = FakeWS.instances[0];
+    ws.emit("open");
+    await flushPromises();
+    await w.get('[data-test="query-explain-button"]').trigger("click");
+    const sent = JSON.parse(ws.sent.at(-1)!);
+    expect(sent.explain).toBe("plan");
+    ws.emit("message", {
+      data: JSON.stringify({
+        requestId: sent.requestId,
+        columns: [],
+        rows: [],
+        plan: {
+          columns: [{ key: "cost", label: "Cost", numeric: true }],
+          nodes: [
+            {
+              title: "Hash Join",
+              values: { cost: 35.5 },
+              children: [
+                {
+                  title: "Seq Scan",
+                  detail: ["on public.t"],
+                  values: { cost: 20 },
+                },
+              ],
+            },
+          ],
+        },
+      }),
+    });
+    await flushPromises();
+    const nodes = w
+      .findAll('[data-test="query-plan-node"]')
+      .map((n) => n.text());
+    expect(nodes).toEqual(["Hash Join", "Seq Scan"]);
+    expect(w.text()).toContain("on public.t");
+    await w.get('[aria-label="Collapse step"]').trigger("click");
+    expect(w.findAll('[data-test="query-plan-node"]')).toHaveLength(1);
+    w.unmount();
+  });
+
+  it("shows the result summary and export in the result toolbar", async () => {
     const w = mount(QueryEditorPanel, {
       props: { ...props, config: { exportable: true } },
     });
@@ -3316,9 +3476,11 @@ describe("streaming stub panels", () => {
     await flushPromises();
 
     const toolbar = w.get('[data-test="query-result-toolbar"]');
-    expect(toolbar.element.firstElementChild?.textContent).toContain("Export");
-    expect(w.get('[data-test="query-export-button"]').classes()).not.toContain(
-      "ml-auto",
+    expect(toolbar.get('[data-test="query-result-summary"]').text()).toBe(
+      "1 row",
+    );
+    expect(toolbar.find('[data-test="query-export-button"]').exists()).toBe(
+      true,
     );
     w.unmount();
   });
@@ -3576,7 +3738,7 @@ describe("query editor results", () => {
       }),
     });
     await flushPromises();
-    expect(w.text()).toContain("Statement 1: query cancelled");
+    expect(w.text()).toContain("query cancelled");
     w.unmount();
   });
 

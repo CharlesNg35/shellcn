@@ -1,0 +1,147 @@
+import { ref, watch, type Ref } from "vue";
+import { watchDebounced } from "@vueuse/core";
+import {
+  clearHistory,
+  createSaved,
+  deleteHistory,
+  deleteSaved,
+  listHistory,
+  listSaved,
+  recordHistory,
+  updateSaved,
+  type QueryHistoryItem,
+  type RecordQueryRun,
+  type SavedQuery,
+} from "@/api/queryHistory";
+
+const PAGE = 50;
+
+// useQueryHistory backs a console's history and saved-query lists. Lists load
+// only while the drawer is open; recording a run never blocks the editor and
+// a failure to record is silent, since the run itself succeeded.
+export function useQueryHistory(connectionId: string, open: Ref<boolean>) {
+  const search = ref("");
+  const onlyHere = ref(false);
+  const history = ref<QueryHistoryItem[]>([]);
+  const hasMore = ref(false);
+  const saved = ref<SavedQuery[]>([]);
+  const loading = ref(false);
+  const error = ref<string | null>(null);
+  let scope = "";
+  let request = 0;
+
+  function setScope(next: string): void {
+    scope = next;
+  }
+
+  async function refresh(): Promise<void> {
+    const run = ++request;
+    loading.value = true;
+    error.value = null;
+    try {
+      const [page, savedList] = await Promise.all([
+        listHistory(connectionId, {
+          q: search.value,
+          scope: onlyHere.value ? scope : undefined,
+          limit: PAGE,
+        }),
+        listSaved(connectionId, search.value),
+      ]);
+      if (run !== request) return;
+      history.value = page.items;
+      hasMore.value = page.hasMore;
+      saved.value = savedList;
+    } catch (e) {
+      if (run === request) error.value = (e as Error).message;
+    } finally {
+      if (run === request) loading.value = false;
+    }
+  }
+
+  async function loadMore(): Promise<void> {
+    const last = history.value.at(-1);
+    if (!last || !hasMore.value) return;
+    const page = await listHistory(connectionId, {
+      q: search.value,
+      scope: onlyHere.value ? scope : undefined,
+      limit: PAGE,
+      before: last.id,
+    });
+    history.value = [...history.value, ...page.items];
+    hasMore.value = page.hasMore;
+  }
+
+  async function record(run: Omit<RecordQueryRun, "scope">): Promise<void> {
+    if (!run.query.trim()) return;
+    try {
+      const item = await recordHistory(connectionId, { ...run, scope });
+      if (open.value) {
+        history.value = [
+          item,
+          ...history.value.filter((h) => h.id !== item.id),
+        ];
+      }
+    } catch {
+      /* history is best effort */
+    }
+  }
+
+  async function remove(item: QueryHistoryItem): Promise<void> {
+    await deleteHistory(connectionId, item.id);
+    history.value = history.value.filter((h) => h.id !== item.id);
+  }
+
+  async function clear(): Promise<void> {
+    await clearHistory(connectionId);
+    history.value = [];
+    hasMore.value = false;
+  }
+
+  async function save(name: string, query: string): Promise<SavedQuery> {
+    const item = await createSaved(connectionId, { name, query, scope });
+    saved.value = [...saved.value, item].sort((a, b) =>
+      a.name.localeCompare(b.name),
+    );
+    return item;
+  }
+
+  async function overwrite(item: SavedQuery, query: string): Promise<void> {
+    const next = await updateSaved(connectionId, item.id, {
+      name: item.name,
+      scope: item.scope,
+      query,
+    });
+    saved.value = saved.value.map((s) => (s.id === next.id ? next : s));
+  }
+
+  async function unsave(item: SavedQuery): Promise<void> {
+    await deleteSaved(connectionId, item.id);
+    saved.value = saved.value.filter((s) => s.id !== item.id);
+  }
+
+  watch(open, (next) => {
+    if (next) void refresh();
+  });
+  watchDebounced([search, onlyHere], () => open.value && void refresh(), {
+    debounce: 200,
+  });
+
+  return {
+    search,
+    onlyHere,
+    history,
+    hasMore,
+    saved,
+    loading,
+    error,
+    setScope,
+    refresh,
+    loadMore,
+    record,
+    remove,
+    clear,
+    save,
+    overwrite,
+    unsave,
+  };
+}

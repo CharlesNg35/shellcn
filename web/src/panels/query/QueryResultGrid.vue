@@ -2,15 +2,21 @@
 import { computed } from "vue";
 import Column from "primevue/column";
 import DataTable from "primevue/datatable";
-import { cellText, cellTitle, type StatementResult } from "./queryResults";
+import { cellTitle, type StatementResult } from "./queryResults";
+import {
+  cellKind,
+  displayCell,
+  isRightAligned,
+  type CellKind,
+} from "./resultCells";
 
 const props = defineProps<{ result: StatementResult; label?: string }>();
 
 // A plugin that forgets its own row cap must not be able to take the grid down.
 const MAX_RESULT_ROWS = 5000;
 const VIRTUAL_THRESHOLD = 100;
-// Matches the passthrough preset's body cell: py-2 + text-sm line height + border.
-const ROW_HEIGHT = 37;
+// Matches the dense body cell below: py-1 + text-xs line height + border.
+const ROW_HEIGHT = 25;
 
 const rows = computed(() => props.result.rows);
 const capped = computed(() => rows.value.length > MAX_RESULT_ROWS);
@@ -22,9 +28,52 @@ const virtualScroller = computed(() =>
     ? { itemSize: ROW_HEIGHT }
     : undefined,
 );
+const kinds = computed<CellKind[]>(() =>
+  props.result.columns.map((_, j) =>
+    cellKind(
+      props.result.columnTypes?.[j],
+      (rows.value.find((r) => r[j] !== null && r[j] !== undefined) ?? [])[j],
+    ),
+  ),
+);
 
 function value(row: unknown, j: number): unknown {
   return (row as unknown[])[j];
+}
+
+// Local pass-through replaces the preset's cell classes, so the borders and
+// colours are restated here around the denser padding.
+const HEADER_CELL =
+  "relative border-r border-b border-surface-200 px-3 py-1.5 text-left text-xs font-medium whitespace-nowrap text-surface-500 shadow-[inset_0_-1px_0_var(--p-surface-200)] dark:border-surface-800 dark:shadow-[inset_0_-1px_0_var(--p-surface-800)]";
+const BODY_CELL =
+  "border-r border-b border-surface-100 px-3 py-1 whitespace-nowrap text-surface-700 dark:border-surface-800/60 dark:text-surface-200";
+
+// Takes up the spare width so data columns keep their content width.
+const fillerPt = {
+  headerCell: {
+    class:
+      "w-full border-b border-surface-200 shadow-[inset_0_-1px_0_var(--p-surface-200)] dark:border-surface-800 dark:shadow-[inset_0_-1px_0_var(--p-surface-800)]",
+    "aria-hidden": "true",
+  },
+  bodyCell: {
+    class: "w-full border-b border-surface-100 dark:border-surface-800/60",
+    "aria-hidden": "true",
+  },
+};
+
+function cellPt(j: number) {
+  const right = isRightAligned(kinds.value[j]);
+  return {
+    headerCell: { class: `${HEADER_CELL} ${right ? "text-right" : ""}` },
+    bodyCell: {
+      class: `${BODY_CELL} ${right ? "text-right tabular-nums" : ""}`,
+    },
+    columnResizer: {
+      class:
+        "absolute top-0 right-0 z-10 h-full w-1.5 cursor-col-resize hover:bg-primary-500/40",
+    },
+    columnHeaderContent: { class: right ? "justify-end" : "" },
+  };
 }
 </script>
 
@@ -52,11 +101,20 @@ function value(row: unknown, j: number): unknown {
       size="small"
       scrollable
       scroll-height="flex"
+      resizable-columns
+      column-resize-mode="expand"
+      removable-sort
       :virtual-scroller-options="virtualScroller"
       :aria-label="label ?? 'Query results'"
-      class="min-h-0 flex-1 text-xs"
+      class="min-h-0 flex-1 !rounded-none !border-0 text-xs"
     >
-      <Column v-for="(c, j) in result.columns" :key="`${c}-${j}`">
+      <Column
+        v-for="(c, j) in result.columns"
+        :key="`${c}-${j}`"
+        :field="String(j)"
+        sortable
+        :pt="cellPt(j)"
+      >
         <template #header>
           <span class="flex min-w-0 flex-col leading-tight">
             <span class="truncate">{{ c }}</span>
@@ -79,13 +137,19 @@ function value(row: unknown, j: number): unknown {
           <span
             v-else
             class="block max-w-96 truncate"
-            :class="{ 'font-mono': typeof value(data, j) === 'object' }"
+            :class="{
+              'font-mono': kinds[j] === 'json' || kinds[j] === 'binary',
+              'text-sky-700 dark:text-sky-300': kinds[j] === 'bool',
+            }"
             :title="cellTitle(value(data, j))"
-            >{{ cellText(value(data, j)) }}</span
+            >{{ displayCell(value(data, j), kinds[j]) }}</span
           >
         </template>
       </Column>
-      <template #empty>No rows.</template>
+      <Column v-if="result.columns.length" :pt="fillerPt" />
+      <template #empty>
+        <span class="text-xs">No rows.</span>
+      </template>
     </DataTable>
   </div>
 </template>

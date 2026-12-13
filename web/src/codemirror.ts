@@ -7,6 +7,7 @@ import {
   type CompletionResult,
   type CompletionSource,
 } from "@codemirror/autocomplete";
+import { javascript } from "@codemirror/lang-javascript";
 import { json } from "@codemirror/lang-json";
 import {
   Cassandra,
@@ -31,8 +32,25 @@ import {
   StreamLanguage,
   syntaxHighlighting,
 } from "@codemirror/language";
-import { Compartment, EditorState, type Extension } from "@codemirror/state";
 import {
+  highlightSelectionMatches,
+  openSearchPanel,
+  search,
+  searchKeymap,
+} from "@codemirror/search";
+import {
+  Compartment,
+  EditorState,
+  Prec,
+  RangeSetBuilder,
+  StateEffect,
+  StateField,
+  type Extension,
+} from "@codemirror/state";
+import {
+  Decoration,
+  type DecorationSet,
+  type KeyBinding,
   drawSelection,
   dropCursor,
   highlightActiveLine,
@@ -77,7 +95,20 @@ export interface CodeMirrorOptions {
   readOnly?: boolean;
   ariaLabel?: string;
   completions?: CodeMirrorCompletion[];
+  // Bindings that win over the default keymap, e.g. Mod-Enter to run.
+  keys?: KeyBinding[];
   onChange?: (value: string) => void;
+  onSelectionChange?: () => void;
+}
+
+export type EditorMarkKind = "error" | "executed";
+
+export interface EditorMark {
+  from: number;
+  to: number;
+  kind: EditorMarkKind;
+  // Line marks highlight the whole line holding `from`.
+  line?: boolean;
 }
 
 export type CodeMirrorDiffMode = ProjectionDiffMode;
@@ -227,8 +258,68 @@ const editorSetup: Extension = [
   syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
   bracketMatching(),
   highlightActiveLine(),
-  keymap.of([...defaultKeymap, ...historyKeymap]),
+  highlightSelectionMatches(),
+  search({ top: true }),
+  keymap.of([...searchKeymap, ...defaultKeymap, ...historyKeymap]),
 ];
+
+const setMarksEffect = StateEffect.define<EditorMark[]>();
+
+const markDecorations: Record<EditorMarkKind, Decoration> = {
+  error: Decoration.mark({ class: "cm-shellcn-error-mark" }),
+  executed: Decoration.mark({ class: "cm-shellcn-executed-mark" }),
+};
+
+const lineDecorations: Record<EditorMarkKind, Decoration> = {
+  error: Decoration.line({ class: "cm-shellcn-error-line" }),
+  executed: Decoration.line({ class: "cm-shellcn-executed-line" }),
+};
+
+function buildMarks(state: EditorState, marks: EditorMark[]): DecorationSet {
+  const length = state.doc.length;
+  const ranges = marks
+    .map((m) => {
+      const from = Math.max(0, Math.min(m.from, length));
+      const to = Math.max(from, Math.min(m.to, length));
+      if (m.line) {
+        const line = state.doc.lineAt(from);
+        return {
+          from: line.from,
+          to: line.from,
+          deco: lineDecorations[m.kind],
+        };
+      }
+      return to > from ? { from, to, deco: markDecorations[m.kind] } : null;
+    })
+    .filter((r): r is NonNullable<typeof r> => r !== null)
+    .sort((a, b) => a.from - b.from || a.to - b.to);
+  const builder = new RangeSetBuilder<Decoration>();
+  for (const r of ranges) builder.add(r.from, r.to, r.deco);
+  return builder.finish();
+}
+
+// Marks clear on the next edit: positions from a past run no longer apply.
+const marksField = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(value, tr) {
+    for (const effect of tr.effects) {
+      if (effect.is(setMarksEffect)) return buildMarks(tr.state, effect.value);
+    }
+    return tr.docChanged ? Decoration.none : value;
+  },
+  provide: (field) => EditorView.decorations.from(field),
+});
+
+const marksTheme = EditorView.baseTheme({
+  ".cm-shellcn-error-mark": {
+    textDecoration: "underline wavy #ef4444",
+    textDecorationSkipInk: "none",
+    backgroundColor: "rgba(239, 68, 68, 0.14)",
+  },
+  ".cm-shellcn-error-line": { backgroundColor: "rgba(239, 68, 68, 0.12)" },
+  ".cm-shellcn-executed-mark": { backgroundColor: "rgba(59, 130, 246, 0.12)" },
+  ".cm-shellcn-executed-line": { backgroundColor: "rgba(59, 130, 246, 0.08)" },
+});
 
 interface EditorPalette {
   background: string;
@@ -368,6 +459,93 @@ function editorTheme(c: EditorPalette, dark: boolean): Extension {
           color: "inherit",
           opacity: "1",
         },
+      ".cm-panels": {
+        backgroundColor: c.tooltipBackground,
+        color: c.tooltipForeground,
+      },
+      ".cm-panels.cm-panels-top": {
+        borderBottom: `1px solid ${c.gutterBorder}`,
+      },
+      ".cm-panel.cm-search": {
+        display: "flex",
+        flexWrap: "wrap",
+        alignItems: "center",
+        gap: "4px 6px",
+        padding: "6px 32px 6px 10px",
+        fontSize: "12px",
+      },
+      ".cm-panel.cm-search br": { flexBasis: "100%", height: "0" },
+      ".cm-panel.cm-search label": {
+        display: "inline-flex",
+        alignItems: "center",
+        gap: "4px",
+        fontSize: "12px",
+        color: c.completionDetail,
+      },
+      ".cm-panel.cm-search input[type=checkbox]": {
+        accentColor: c.caret,
+        margin: "0",
+      },
+      ".cm-panel.cm-search .cm-textfield": {
+        height: "26px",
+        minWidth: "12em",
+        margin: "0",
+        padding: "0 8px",
+        fontFamily: monoFont,
+        fontSize: "12px",
+        color: c.foreground,
+        backgroundColor: c.background,
+        border: `1px solid ${c.tooltipBorder}`,
+        borderRadius: "6px",
+        outline: "none",
+      },
+      ".cm-panel.cm-search .cm-textfield:focus-visible": {
+        borderColor: c.caret,
+        boxShadow: `0 0 0 2px ${c.selection}`,
+      },
+      ".cm-panel.cm-search .cm-button": {
+        height: "26px",
+        margin: "0",
+        padding: "0 10px",
+        fontSize: "12px",
+        textTransform: "capitalize",
+        color: c.tooltipForeground,
+        backgroundImage: "none",
+        backgroundColor: c.background,
+        border: `1px solid ${c.tooltipBorder}`,
+        borderRadius: "6px",
+        cursor: "pointer",
+      },
+      ".cm-panel.cm-search .cm-button:hover": {
+        backgroundColor: c.completionSelected,
+        color: c.completionSelectedForeground,
+      },
+      ".cm-panel.cm-search .cm-button:focus-visible, .cm-panel.cm-search [name=close]:focus-visible":
+        {
+          outline: `2px solid ${c.caret}`,
+          outlineOffset: "1px",
+        },
+      ".cm-panel.cm-search [name=close]": {
+        top: "50%",
+        right: "8px",
+        transform: "translateY(-50%)",
+        width: "22px",
+        height: "22px",
+        fontSize: "16px",
+        lineHeight: "1",
+        color: c.completionDetail,
+        borderRadius: "4px",
+        cursor: "pointer",
+      },
+      ".cm-searchMatch": {
+        backgroundColor: "rgba(250, 204, 21, 0.3)",
+        outline: "1px solid rgba(234, 179, 8, 0.6)",
+        borderRadius: "2px",
+      },
+      ".cm-searchMatch.cm-searchMatch-selected": {
+        backgroundColor: "rgba(249, 115, 22, 0.45)",
+      },
+      ".cm-selectionMatch": { backgroundColor: c.matchingBracket },
     },
     { dark },
   );
@@ -456,6 +634,10 @@ export function languageExtension(language?: string): Extension {
     case "yaml":
     case "yml":
       return yaml();
+    case "javascript":
+    case "js":
+    case "mongosh":
+      return javascript();
     case "postgres":
     case "postgresql":
     case "mysql":
@@ -589,7 +771,10 @@ function completionExtension(
     const dialect = SQL_DIALECTS[language];
     if (dialect) sources.push(keywordCompletionSource(dialect, true));
   } else {
-    sources.push(completionSource(items.map(toCompletion)));
+    const methods = items.filter((i) => i.type === "method");
+    const others = items.filter((i) => i.type !== "method");
+    if (others.length) sources.push(completionSource(others.map(toCompletion)));
+    if (methods.length) sources.push(memberSource(methods.map(toCompletion)));
   }
   return autocompletion({
     override: sources,
@@ -608,6 +793,15 @@ function completionSource(options: Completion[]) {
       options,
       validFor: /^[\w.$]*$/,
     };
+  };
+}
+
+// memberSource completes methods after a dot, e.g. `db.orders.fi|`.
+function memberSource(options: Completion[]) {
+  return (ctx: CompletionContext): CompletionResult | null => {
+    const member = ctx.matchBefore(/\.[\w$]*/);
+    if (!member) return null;
+    return { from: member.from + 1, options, validFor: /^[\w$]*$/ };
   };
 }
 
@@ -636,6 +830,14 @@ export function createCodeMirrorEditor(
       completions.of(
         completionExtension(options.completions, options.language),
       ),
+      marksField,
+      marksTheme,
+      options.keys?.length ? Prec.highest(keymap.of(options.keys)) : [],
+      options.onSelectionChange
+        ? EditorView.updateListener.of((update) => {
+            if (update.selectionSet) options.onSelectionChange?.();
+          })
+        : [],
     ],
   });
   return {
@@ -783,4 +985,38 @@ export function setEditorCompletions(
       completionExtension(completions, language),
     ),
   });
+}
+
+export function setEditorMarks(
+  editor: CodeMirrorEditor | null,
+  marks: EditorMark[],
+): void {
+  editor?.view.dispatch({ effects: setMarksEffect.of(marks) });
+}
+
+export function openEditorSearch(editor: CodeMirrorEditor | null): void {
+  if (!editor) return;
+  openSearchPanel(editor.view);
+}
+
+// The main selection, or the empty cursor position when nothing is selected.
+export function editorSelection(editor: CodeMirrorEditor | null): {
+  from: number;
+  to: number;
+} {
+  const range = editor?.view.state.selection.main;
+  return { from: range?.from ?? 0, to: range?.to ?? 0 };
+}
+
+export function focusEditorAt(
+  editor: CodeMirrorEditor | null,
+  pos: number,
+): void {
+  if (!editor) return;
+  const at = Math.max(0, Math.min(pos, editor.view.state.doc.length));
+  editor.view.dispatch({
+    selection: { anchor: at },
+    effects: EditorView.scrollIntoView(at, { y: "center" }),
+  });
+  editor.view.focus();
 }
