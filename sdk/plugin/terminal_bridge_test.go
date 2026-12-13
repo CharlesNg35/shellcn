@@ -148,6 +148,26 @@ func TestTerminalBridgePausedOutputEndsWithClient(t *testing.T) {
 	}
 }
 
+// Input ending releases a pause, which raced the paused write above; the write
+// must fail on the gone client either way.
+func TestTerminalBridgeOutputFailsOnceTheClientIsGone(t *testing.T) {
+	client := newPipeClient()
+	bridge := plugin.NewTerminalBridge(client, nil)
+	input := make(keystrokes, 1)
+	copied := make(chan struct{})
+	go func() {
+		_ = bridge.CopyInput(input)
+		close(copied)
+	}()
+	client.send(t, "\x00{\"type\":\"pause\"}")
+	input.sync(t, client)
+	client.cancel()
+	<-copied
+	if _, err := bridge.Output().Write([]byte("x")); err == nil {
+		t.Fatal("a write after the client is gone should fail")
+	}
+}
+
 func TestTerminalBridgeAppliesClampedResize(t *testing.T) {
 	client := newPipeClient()
 	defer client.cancel()
