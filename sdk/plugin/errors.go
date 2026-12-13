@@ -33,12 +33,19 @@ var classifyingSentinels = []error{
 	ErrInvalidInput, ErrUnauthorized, ErrForbidden, ErrUnavailable, ErrTooLarge,
 }
 
+// AgentOfflineMessage is how any failure caused by a lost agent tunnel reads.
+const AgentOfflineMessage = "the agent for this connection is offline"
+
 // UserMessage is an error's text for people: the "unavailable: " style
 // prefixes a wrapped sentinel adds are internal classification, not part of
 // the message. A bare sentinel keeps its own text.
 func UserMessage(err error) string {
 	if err == nil {
 		return ""
+	}
+	// The tunnel's own cause (e.g. "session shutdown") means nothing to a user.
+	if errors.Is(err, ErrAgentUnavailable) {
+		return AgentOfflineMessage
 	}
 	msg := err.Error()
 	for trimmed := true; trimmed; {

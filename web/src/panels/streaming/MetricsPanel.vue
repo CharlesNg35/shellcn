@@ -143,6 +143,12 @@ const { status, error, reconnect } = useStream(
   { replayLimit: SERIES_CAPACITY },
 );
 
+// Once the stream itself has dropped, the status bar says why; the last
+// sample's "unavailable" note would only repeat it.
+const sampleNote = computed(() =>
+  status.value === "open" ? availabilityMessage.value : null,
+);
+
 async function onReconnect(): Promise<void> {
   reconnecting.value = true;
   try {
@@ -163,8 +169,8 @@ async function onReconnect(): Promise<void> {
       @reconnect="onReconnect"
     />
     <div class="min-h-0 flex-1 space-y-4 overflow-auto p-4">
-      <Message v-if="availabilityMessage" severity="warn" :closable="false">{{
-        availabilityMessage
+      <Message v-if="sampleNote" severity="warn" :closable="false">{{
+        sampleNote
       }}</Message>
       <PanelLoader
         v-if="hasMetrics && !receivedSample && !availabilityMessage"

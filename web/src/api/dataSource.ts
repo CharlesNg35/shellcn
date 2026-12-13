@@ -636,16 +636,24 @@ export function watch(
     try {
       const { url } = await prepareStream(connectionId, ds, ctx);
       if (stopped) return;
-      socket = factory(url);
-      socket.addEventListener("message", (ev) => {
+      socket?.close();
+      const current = factory(url);
+      socket = current;
+      // A replaced socket can still fire a late close or error; acting on it
+      // would open a second socket that stop() no longer reaches.
+      const onDrop = () => {
+        if (socket === current) scheduleReconnect();
+      };
+      current.addEventListener("message", (ev) => {
+        if (socket !== current) return;
         try {
           onEvent(JSON.parse((ev as { data: string }).data) as ResourceEvent);
         } catch {
           return;
         }
       });
-      socket.addEventListener("close", scheduleReconnect);
-      socket.addEventListener("error", scheduleReconnect);
+      current.addEventListener("close", onDrop);
+      current.addEventListener("error", onDrop);
     } catch {
       scheduleReconnect();
     }

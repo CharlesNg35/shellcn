@@ -26,7 +26,7 @@ func allModels() []any {
 		&models.AgentEnrollment{}, &models.PolicyRule{}, &models.Invitation{},
 		&models.Recording{}, &models.ProtocolSetting{}, &models.AIProviderConfig{},
 		&models.AIConversation{}, &models.AIMessage{}, &models.LiveStateLease{},
-		&models.QueryHistoryEntry{}, &models.SavedQuery{},
+		&models.QueryHistoryEntry{}, &models.SavedQuery{}, &models.CatalogVersion{},
 	}
 }
 
@@ -120,7 +120,7 @@ func dialector(cfg Config) (gorm.Dialector, error) {
 
 // newGormStore wires the GORM-backed repositories.
 func newGormStore(db *gorm.DB) *Store {
-	return &Store{
+	return withCatalogVersions(&Store{
 		Users:                &gormUserStore{db: db},
 		Connections:          &gormConnectionStore{db: db},
 		ConnectionFolders:    &gormConnectionFolderStore{db: db},
@@ -142,6 +142,7 @@ func newGormStore(db *gorm.DB) *Store {
 		LiveStateLeases:      &gormLiveStateLeaseStore{db: db},
 		QueryHistory:         &gormQueryHistoryStore{db: db},
 		SavedQueries:         &gormSavedQueryStore{db: db},
+		CatalogVersions:      &gormCatalogVersionStore{db: db},
 		close: func() error {
 			sqlDB, err := db.DB()
 			if err != nil {
@@ -149,5 +150,5 @@ func newGormStore(db *gorm.DB) *Store {
 			}
 			return sqlDB.Close()
 		},
-	}
+	})
 }

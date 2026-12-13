@@ -8,12 +8,7 @@ import {
   watch,
 } from "vue";
 import { RouterLink, RouterView, useRoute, useRouter } from "vue-router";
-import {
-  useDocumentVisibility,
-  useIntervalFn,
-  useMediaQuery,
-  useStorage,
-} from "@vueuse/core";
+import { useMediaQuery, useStorage } from "@vueuse/core";
 import Button from "primevue/button";
 import Drawer from "primevue/drawer";
 import { useConnectionsStore } from "../stores/connections";
@@ -26,6 +21,8 @@ import { useRecentConnections } from "../composables/useRecentConnections";
 import { useKeymap } from "../composables/useKeymap";
 import { useTheme } from "../composables/useTheme";
 import { usePaletteState } from "../composables/usePaletteState";
+import { useCatalogRefresh } from "../composables/useCatalogRefresh";
+import { useConnectionGone } from "../composables/useConnectionGone";
 import LiveKeepAlive from "../panels/core/LiveKeepAlive";
 import AppIcon from "./AppIcon.vue";
 import AppLogo from "./AppLogo.vue";
@@ -55,20 +52,8 @@ onMounted(async () => {
 
 onUnmounted(() => connectionSessions.stop());
 
-// Keep the presence dots honest: re-fetch the catalog on a slow cadence so a
-// session opening or closing flips its dot without a manual reload. Paused
-// while the tab is hidden to avoid background churn.
-const visibility = useDocumentVisibility();
-const { pause, resume } = useIntervalFn(
-  () => {
-    if (conns.loaded) void conns.refresh().catch(() => undefined);
-  },
-  15000,
-  { immediate: false },
-);
-watch(visibility, (state) => (state === "visible" ? resume() : pause()), {
-  immediate: true,
-});
+useCatalogRefresh();
+useConnectionGone();
 
 const ws = useWorkspaceStore();
 useLiveSessionLifecycle();

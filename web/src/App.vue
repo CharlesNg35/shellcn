@@ -79,6 +79,8 @@ onMounted(() => {
       }
       return;
     }
+    // A connection that is gone has its own notice (useConnectionGone).
+    if (err.goneConnectionId) return;
     // 503 is a transient/unavailable state (e.g. an offline agent) surfaced
     // inline by callers; toasting it would spam on every poll.
     if (

@@ -208,6 +208,7 @@ func (s *Server) routes() chi.Router {
 
 		api.Group(func(pr chi.Router) {
 			pr.Use(s.requireAuth)
+			pr.Use(s.markConnectionGone)
 			pr.Post("/auth/logout", s.handleLogout)
 			pr.Get("/auth/me", s.handleMe)
 			pr.Get("/version", s.handleVersion)

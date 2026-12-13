@@ -299,6 +299,19 @@ type SavedQueryStore interface {
 	DeleteByConnection(ctx context.Context, connectionID string) error
 }
 
+// CatalogVersions is the global and the user's own catalog version.
+type CatalogVersions struct {
+	Global int64
+	User   int64
+}
+
+// CatalogVersionStore tracks when a connection catalog may have changed, so a
+// client can revalidate it with a single read.
+type CatalogVersionStore interface {
+	Get(ctx context.Context, userID string) (CatalogVersions, error)
+	Bump(ctx context.Context, scope string) error
+}
+
 type LiveStateLeaseStore interface {
 	Claim(ctx context.Context, lease *models.LiveStateLease, replace bool, now time.Time) (models.LiveStateLease, error)
 	Get(ctx context.Context, key string, now time.Time) (models.LiveStateLease, error)
@@ -331,6 +344,7 @@ type Store struct {
 	LiveStateLeases      LiveStateLeaseStore
 	QueryHistory         QueryHistoryStore
 	SavedQueries         SavedQueryStore
+	CatalogVersions      CatalogVersionStore
 
 	close func() error
 }

@@ -17,6 +17,7 @@ func TestUserMessageDropsSentinelPrefixes(t *testing.T) {
 		{fmt.Errorf("%w: protocol %q", ErrNotFound, "x"), `not found: protocol "x"`},
 		{fmt.Errorf("%w: %w", ErrUnavailable, fmt.Errorf("%w: version 1.2", ErrNotSupported)), "not supported: version 1.2"},
 		{errors.New("unavailable: but not wrapped"), "unavailable: but not wrapped"},
+		{fmt.Errorf("%w: %w", ErrAgentUnavailable, errors.New("session shutdown")), AgentOfflineMessage},
 		{nil, ""},
 	}
 	for _, c := range cases {

@@ -26,6 +26,9 @@ type connectionLayoutRequest struct {
 
 func (s *Server) handleListConnectionFolders(w http.ResponseWriter, r *http.Request) {
 	user, _ := userFrom(r.Context())
+	if s.catalogNotModified(w, r, user) {
+		return
+	}
 	folders, err := s.deps.Store.ConnectionFolders.ListByUser(r.Context(), user.ID)
 	if err != nil {
 		writeError(w, s.deps.Logger, err)
