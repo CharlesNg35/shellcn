@@ -749,6 +749,7 @@ export interface Action {
   noun?: Noun;
   verb?: string;
   confirmTextOne?: string;
+  successText?: string;
   promptInput?: boolean;
   preview?: ActionPreview;
 }

@@ -3,7 +3,12 @@ import type { Column as ColumnSpec } from "@/types/projection";
 
 export const SELECT_COL_PX = 44;
 export const ACTION_COL_PX = 44;
-export const INLINE_ACTION_PX = 96;
+
+// inlineActionPx is room for one small labeled button: padding, an optional
+// icon and its label at the small text size, so a longer label still fits.
+export function inlineActionPx(label: string, icon: boolean): number {
+  return Math.ceil(26 + (icon ? 20 : 0) + label.length * 7.5);
+}
 
 export interface ColumnBinding {
   style: Record<string, string>;
@@ -19,7 +24,7 @@ export interface ColumnBindingOptions {
   showDelete: Ref<boolean>;
   showDetail: Ref<boolean>;
   showMenu: Ref<boolean>;
-  inlineActions: Ref<number>;
+  inlineActionWidths: Ref<number[]>;
 }
 
 const STICKY_LEFT = { "data-sticky": "left" };
@@ -75,15 +80,17 @@ export function useColumnBindings(o: ColumnBindingOptions) {
     return {
       delete: take(o.showDelete.value),
       detail: take(o.showDetail.value),
-      inline: take(o.inlineActions.value > 0),
+      inline: take(o.inlineActionWidths.value.length > 0),
       menu: take(o.showMenu.value),
       count: next - 1,
     };
   });
 
-  const inlineWidth = computed(() =>
-    o.inlineActions.value ? o.inlineActions.value * INLINE_ACTION_PX + 8 : 0,
-  );
+  const inlineWidth = computed(() => {
+    const widths = o.inlineActionWidths.value;
+    if (!widths.length) return 0;
+    return widths.reduce((sum, w) => sum + w, 0) + 4 * (widths.length - 1) + 16;
+  });
 
   const extraWidth = computed(
     () =>

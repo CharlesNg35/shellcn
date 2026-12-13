@@ -230,7 +230,7 @@ const CELL = gridClasses.bodyCell;
         v-if="!bare"
         :actions="g.inlineActions.value"
         :row="row"
-        :busy-id="g.busyAction.value"
+        :busy-id="g.inlineBusy(row)"
         @run="(a) => g.runInline(a, row)"
       />
     </td>

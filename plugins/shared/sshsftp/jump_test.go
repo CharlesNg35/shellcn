@@ -107,6 +107,28 @@ func TestJumpHostKeyIsPinned(t *testing.T) {
 	}
 }
 
+// With the server not yet pinned, a wrong jump key must still read as a
+// possible interception of the jump host, not as an unreachable server.
+func TestWrongJumpKeyWithAnUnpinnedServerIsAMismatch(t *testing.T) {
+	jump, target := newSSHServer(t), newSSHServer(t)
+	defer jump.Close()
+	defer target.Close()
+	config := behindJump(target, jump)
+	config[jumpHostKeyField] = ssh.FingerprintSHA256(target.PublicKey)
+	config[hostKeyField] = ""
+	_, err := connectConfig(t, config, pluginNet{})
+	var untrusted *plugin.UntrustedError
+	if !errors.As(err, &untrusted) || !untrusted.Challenge.Mismatch || untrusted.Challenge.Field != jumpHostKeyField {
+		t.Fatalf("connect with a wrong jump key and no server pin = %v, want a jump_host_key mismatch", err)
+	}
+	if errors.Is(err, plugin.ErrUnavailable) {
+		t.Fatalf("a jump key mismatch reads as unavailable: %v", err)
+	}
+	if got := target.handshakes.Load(); got != 0 {
+		t.Fatalf("the server was contacted through an untrusted jump host (%d handshakes)", got)
+	}
+}
+
 func TestServerKeyBehindAJumpHostIsTrustedOnFirstConnect(t *testing.T) {
 	jump, target := newSSHServer(t), newSSHServer(t)
 	defer jump.Close()

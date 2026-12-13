@@ -132,12 +132,15 @@ test("a web tunnel opens a page only the SSH server can reach", async ({
 
   const row = main.locator("tbody tr").filter({ hasText: "Loopback app" });
   await expect(row).toContainText(`localhost:${tunnelPort}`);
-  await expect(row.locator('td[data-col="createdAt"]')).toHaveText(/^\d+s$/);
+  await expect(row.locator('td[data-col="createdAt"]')).toHaveText(
+    /^(just now|\d+s)$/,
+  );
   await snap(page, "tunnels-list");
 
-  await row.getByRole("button", { name: "Open", exact: true }).click();
+  await row.getByRole("button", { name: "Open Loopback app" }).click();
   const confirm = page.getByRole("dialog");
   await expect(confirm).toContainText("Every request through it is audited");
+  await expect(confirm).toContainText(`localhost:${tunnelPort}`);
   await snapOverlay(page, "tunnel-open-confirm");
   const popup = page.waitForEvent("popup");
   await confirm.getByRole("button", { name: "Open", exact: true }).click();
@@ -164,4 +167,30 @@ test("a web tunnel opens a page only the SSH server can reach", async ({
     page.locator(".shell-toast", { hasText: 'Tunnel "Loopback app" deleted' }),
   ).toBeVisible();
   await expect(main.getByText(/No web tunnels/)).toBeVisible();
+
+  // Nothing listens on port 1 of the SSH server: the tab explains why.
+  await main.getByRole("button", { name: "New tunnel" }).click();
+  await form.getByLabel("Name").fill("Nothing here");
+  await form.getByLabel("Port").fill("1");
+  await form
+    .getByRole("button", { name: /^(Save|Create|New tunnel)$/ })
+    .click();
+  await expect(form).toBeHidden();
+  const dead = main.locator("tbody tr").filter({ hasText: "Nothing here" });
+  await dead.getByRole("button", { name: "Open Nothing here" }).click();
+  const deadPopup = page.waitForEvent("popup");
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Open", exact: true })
+    .click();
+  const failed = await deadPopup;
+  await expect(
+    failed.getByRole("heading", { name: "Could not reach the service" }),
+  ).toBeVisible({ timeout: 20_000 });
+  await expect(failed.getByText(/could not open localhost:1/)).toBeVisible();
+  await failed.screenshot({
+    path: `${live.root}/tmp/screens/ssh-depth/tunnel-unreachable.png`,
+    timeout: 15_000,
+  });
+  await failed.close();
 });

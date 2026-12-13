@@ -21,7 +21,7 @@ function context(): GridContext {
     showDetail: ref(false),
     showMenu: ref(true),
     inlineActions: computed(() => []),
-    busyAction: computed(() => null),
+    inlineBusy: () => null,
     runInline: () => {},
     staged: ref(false),
     rid: (row) => String(row.id),

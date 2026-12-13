@@ -110,7 +110,8 @@ func presentedHostKeys(ctx context.Context, dialer plugin.NetTransport, addr str
 			keys = append(keys, key)
 			continue
 		}
-		if errors.Is(err, plugin.ErrUnavailable) {
+		var untrusted *plugin.UntrustedError
+		if errors.Is(err, plugin.ErrUnavailable) || errors.As(err, &untrusted) {
 			return nil, err
 		}
 		lastErr = err
@@ -124,6 +125,12 @@ func presentedHostKeys(ctx context.Context, dialer plugin.NetTransport, addr str
 func presentedHostKey(ctx context.Context, dialer plugin.NetTransport, addr string, algorithms []string) (ssh.PublicKey, error) {
 	conn, err := dialer.DialContext(ctx, "tcp", addr)
 	if err != nil {
+		// A jump host whose key does not match is a possible interception,
+		// reported through the trust flow rather than as a connectivity error.
+		var untrusted *plugin.UntrustedError
+		if errors.As(err, &untrusted) {
+			return nil, err
+		}
 		return nil, fmt.Errorf("%w: could not reach %s: %w", plugin.ErrUnavailable, addr, err)
 	}
 	defer func() { _ = conn.Close() }()

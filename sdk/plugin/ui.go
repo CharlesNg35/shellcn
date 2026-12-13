@@ -1080,6 +1080,11 @@ type Action struct {
 	// ConfirmTextOne is the consequence for a single target when ConfirmText
 	// reads in the plural ("The backend is killed." vs "Backends are killed.").
 	ConfirmTextOne string `json:"confirmTextOne,omitempty"`
+	// SuccessText is the toast after the action succeeds, for a label the
+	// default "<noun> <past-tense verb>" wording cannot read ("Trigger now":
+	// "Job started from ${resource.name}"). It interpolates like Target and
+	// words a single target; a selection keeps the counted wording.
+	SuccessText string `json:"successText,omitempty"`
 	// PromptInput makes a panel-opening action (Open dock/dialog) ask for its
 	// route's Input first and pass the answers to the panel source as params,
 	// e.g. the image reference of a pull that streams its progress.

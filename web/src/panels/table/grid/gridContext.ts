@@ -32,7 +32,7 @@ export interface GridContext {
   showMenu: Ref<boolean>;
   // A row's main actions, shown as buttons beside its menu.
   inlineActions: ComputedRef<Action[]>;
-  busyAction: ComputedRef<string | null>;
+  inlineBusy: (row: Row) => string | null;
   runInline: (action: Action, row: Row) => void;
   staged: Ref<boolean>;
   rid: (row: Row) => string;

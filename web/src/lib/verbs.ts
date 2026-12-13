@@ -1,6 +1,7 @@
 // Past participles of the verbs actions are labeled with. An unknown verb has
 // none, so callers fall back to wording that needs no inflection.
 const PARTICIPLES: Record<string, string> = {
+  activate: "activated",
   add: "added",
   alter: "altered",
   apply: "applied",
@@ -9,6 +10,7 @@ const PARTICIPLES: Record<string, string> = {
   boot: "booted",
   build: "built",
   cancel: "canceled",
+  change: "changed",
   clear: "cleared",
   clone: "cloned",
   close: "closed",
@@ -44,6 +46,7 @@ const PARTICIPLES: Record<string, string> = {
   redeploy: "redeployed",
   remove: "removed",
   rename: "renamed",
+  "roll back": "rolled back",
   replace: "replaced",
   reset: "reset",
   resize: "resized",
@@ -66,6 +69,7 @@ const PARTICIPLES: Record<string, string> = {
   truncate: "truncated",
   trust: "trusted",
   unblock: "unblocked",
+  undo: "undone",
   uncordon: "uncordoned",
   unlock: "unlocked",
   unmount: "unmounted",

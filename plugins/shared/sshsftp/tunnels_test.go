@@ -40,6 +40,7 @@ func tunnelRC(s *Session, storage plugin.Storage, params map[string]string, body
 func proxyGet(s *Session, path string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(http.MethodGet, path, nil)
 	req.Header.Set(plugin.ProxyPrefixHeader, testProxyPrefix)
+	req.Header.Set("Accept", "text/html,*/*")
 	rec := httptest.NewRecorder()
 	s.ServeHTTPProxy(rec, req)
 	return rec
@@ -131,6 +132,9 @@ func TestWebTunnelExplainsAServerThatRefusesForwarding(t *testing.T) {
 	if rec.Code != http.StatusBadGateway {
 		t.Fatalf("refused forwarding = %d %q, want 502", rec.Code, rec.Body.String())
 	}
+	if body := rec.Body.String(); !strings.Contains(body, "could not open") || !strings.Contains(rec.Header().Get("Content-Type"), "text/html") {
+		t.Fatalf("refused forwarding page = %q, want a readable reason", body)
+	}
 }
 
 func TestWebTunnelInputIsValidated(t *testing.T) {
@@ -143,6 +147,10 @@ func TestWebTunnelInputIsValidated(t *testing.T) {
 		{"name": "x", "port": 70000},
 		{"name": "x", "port": 80, "scheme": "ftp"},
 		{"name": "x", "port": 80, "host": "evil.example/@x"},
+		{"name": "x", "port": 80, "host": "localhost:22"},
+		{"name": "x", "port": 80, "host": "db\tinternal"},
+		{"name": "x", "port": 80, "host": "dé.example"},
+		{"name": "x", "port": 80, "host": "-bad.example"},
 		{"name": "  ", "port": 80},
 	} {
 		if _, err := tunnelCreate(tunnelRC(s, storage, nil, body)); !errors.Is(err, plugin.ErrInvalidInput) {
@@ -155,6 +163,38 @@ func TestWebTunnelInputIsValidated(t *testing.T) {
 	}
 	if tun := created.(webTunnel); tun.Host != "localhost" || tun.Scheme != "http" {
 		t.Fatalf("defaults = %+v, want localhost over http", tun)
+	}
+	for _, host := range []string{"10.0.0.5", "::1", "grafana.internal", "my_service"} {
+		if _, err := tunnelCreate(tunnelRC(s, storage, nil, map[string]any{"name": "ok", "port": 80, "host": host})); err != nil {
+			t.Fatalf("host %q: %v", host, err)
+		}
+	}
+}
+
+func TestWebTunnelAuditNamesWhatItReaches(t *testing.T) {
+	srv := newSSHServer(t)
+	defer srv.Close()
+	storage := newTestPluginStorage()
+	s := tunnelSession(t, srv, storage)
+	create := tunnelRC(s, storage, nil, map[string]any{"name": "Metadata", "host": "169.254.169.254", "port": 80})
+	created, err := tunnelCreate(create)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := created.(webTunnel).ID
+	open := tunnelRC(s, storage, map[string]string{"id": id}, nil)
+	if _, err := tunnelOpen(open); err != nil {
+		t.Fatal(err)
+	}
+	del := tunnelRC(s, storage, map[string]string{"id": id}, nil)
+	if _, err := tunnelDelete(del); err != nil {
+		t.Fatal(err)
+	}
+	for name, rc := range map[string]*plugin.RequestContext{"create": create, "open": open, "delete": del} {
+		d := rc.AuditDetails()
+		if d["tunnel"] != id || d["name"] != "Metadata" || d["target"] != "http://169.254.169.254:80" {
+			t.Fatalf("%s audit detail = %v", name, d)
+		}
 	}
 }
 

@@ -406,15 +406,51 @@ describe("success summaries", () => {
     );
   });
 
-  it("falls back to '<title>: done' for a verb it cannot inflect", () => {
+  it("falls back to '<label> succeeded' for a verb it cannot inflect", () => {
     const inspect = act({
       id: "x.inspect",
       label: "Inspect",
       routeId: "x.inspect",
     });
-    expect(successSummary(inspect, [row("x")])).toBe("Inspect: done");
+    expect(successSummary(inspect, [row("x")])).toBe("Inspect succeeded");
     expect(successSummary(terminate, [session(7, "a")])).toBe(
       'Session "7 (a)" terminated',
+    );
+  });
+
+  it("never reads an adverb or a second verb as the thing acted on", () => {
+    for (const label of ["Trigger now", "Backup now", "Rename or move"]) {
+      const a = act({ id: label, label, routeId: label });
+      expect(successSummary(a, [row("x")])).toBe(`${label} succeeded`);
+    }
+    const rollBack = act({
+      id: "k8s.rollback",
+      label: "Roll back to this revision",
+      routeId: "k8s.rollback",
+    });
+    expect(successSummary(rollBack, [row("x")])).toBe(
+      "Roll back to this revision succeeded",
+    );
+    const multiWord = act({ id: "r", label: "Roll back", routeId: "r" });
+    expect(
+      successSummary(multiWord, [
+        { resource: { kind: "vm", name: "vm-1", uid: "1" }, record: null },
+      ]),
+    ).toBe('"vm-1" rolled back');
+  });
+
+  it("uses the declared success text, interpolated for one target", () => {
+    const trigger = act({
+      id: "k8s.cronjob.trigger",
+      label: "Trigger now",
+      routeId: "k8s.cronjob.trigger",
+      successText: "Job started from ${record.name}",
+    });
+    expect(successSummary(trigger, [row("nightly")])).toBe(
+      "Job started from nightly",
+    );
+    expect(successSummary(trigger, [row("a"), row("b")])).toBe(
+      "Trigger now (2 items) succeeded",
     );
   });
 });

@@ -215,39 +215,91 @@ function capitalize(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+// Words that make the rest of a label something other than the thing acted
+// on: "Trigger now", "Rename or move", "Roll back to this revision".
+const NOT_A_SUBJECT = new Set([
+  "again",
+  "all",
+  "and",
+  "as",
+  "back",
+  "down",
+  "for",
+  "from",
+  "here",
+  "in",
+  "into",
+  "now",
+  "of",
+  "off",
+  "on",
+  "onto",
+  "or",
+  "out",
+  "over",
+  "to",
+  "up",
+  "with",
+]);
+
+// verbAndSubject reads "<known verb> <noun phrase>" from a label ("Create
+// table", "Roll back"); anything else has no outcome wording.
+function verbAndSubject(
+  text: string,
+): { done: string; subject: string } | null {
+  const words = text.trim().split(/\s+/);
+  for (const n of [2, 1]) {
+    if (words.length < n) continue;
+    const done = pastParticiple(words.slice(0, n).join(" "));
+    if (!done) continue;
+    const rest = words.slice(n);
+    if (rest.some((w) => NOT_A_SUBJECT.has(w.toLowerCase()))) return null;
+    return { done, subject: rest.join(" ") };
+  }
+  return null;
+}
+
 // outcomeWords splits an action into the verb it performs and what it acts
-// on: the declared noun, else the rest of a "<verb> <thing>" label.
-function outcomeWords(action: Action): {
-  done: string | null;
-  subject: string;
-} {
-  if (action.noun)
-    return {
-      done: pastParticiple(actionVerb(action)),
-      subject: action.noun.one,
-    };
-  const [verb = "", ...rest] = action.label.split(" ");
-  return { done: pastParticiple(verb), subject: rest.join(" ") };
+// on: the declared noun with a verb that is exactly a known one, else a
+// "<verb> <thing>" label.
+function outcomeWords(
+  action: Action,
+): { done: string; subject: string } | null {
+  if (action.noun) {
+    const verb = verbAndSubject(actionVerb(action));
+    return verb && !verb.subject
+      ? { done: verb.done, subject: action.noun.one }
+      : null;
+  }
+  return verbAndSubject(action.label);
 }
 
 // successSummary words a finished action as its outcome: 'Tunnel "web"
-// created', "Table created", '"web-1" paused', "3 sessions terminated". An
-// action whose verb has no known past form reads "<title>: done".
+// created', "Table created", '"web-1" paused', "3 sessions terminated". A
+// declared successText wins; a label that is not "<verb> <thing>" reads
+// "<label> succeeded".
 export function successSummary(
   action: Action,
   targets: ActionTarget[],
   ctx: ConfirmContext = {},
 ): string {
-  const fallback = `${confirmHeader(action, targets, ctx)}: done`;
-  const { done, subject } = outcomeWords(action);
-  if (!done) return fallback;
-  if (targets.length > 1) {
+  const many = targets.length > 1;
+  const fallback = many
+    ? `${selectionTitle(action, targets.length)} succeeded`
+    : `${action.label} succeeded`;
+  if (action.successText && !many) {
+    const text = fill(action.successText, targets[0] ?? NO_TARGET, ctx);
+    if (text) return text;
+  }
+  const outcome = outcomeWords(action);
+  if (!outcome) return fallback;
+  const { done, subject } = outcome;
+  if (many) {
     return action.noun
       ? `${capitalize(countNoun(targets.length, action.noun))} ${done}`
       : fallback;
   }
   const target = targets[0];
-  // A bare verb ("Pause") on a resource names it: '"web-1" paused'.
   const named =
     namedTarget(action, target, ctx) ||
     (!subject && target ? fallbackName(target) : "");

@@ -105,8 +105,8 @@ func TunnelActions(prefix string) []plugin.Action {
 		},
 		{
 			ID: prefix + ".tunnel.open", Label: "Open", Icon: plugin.Lucide("external-link"), RouteID: prefix + ".tunnel.open", Open: plugin.OpenURL,
-			Params: map[string]string{"id": "${record.id}"}, Confirm: true, Target: "${record.name} (${record.target})",
-			ConfirmText: "Opens a service on the SSH server's network in a new tab. Every request through it is audited.",
+			Params: map[string]string{"id": "${record.id}"}, Confirm: true, Target: "${record.name}",
+			ConfirmText: "Opens ${record.target}, a service on the SSH server's network, in a new tab. Every request through it is audited.",
 		},
 		{
 			ID: prefix + ".tunnel.delete", Label: "Delete", Icon: plugin.Lucide("trash"), RouteID: prefix + ".tunnel.delete",
@@ -164,7 +164,16 @@ func tunnelCreate(rc *plugin.RequestContext) (any, error) {
 	}); err != nil {
 		return nil, err
 	}
+	auditTunnel(rc, t)
 	return t, nil
+}
+
+// auditTunnel records what a tunnel reaches, so the trail still names the
+// service after the tunnel is deleted.
+func auditTunnel(rc *plugin.RequestContext, t webTunnel) {
+	rc.AuditDetail("tunnel", t.ID)
+	rc.AuditDetail("name", t.Name)
+	rc.AuditDetail("target", t.Scheme+"://"+t.target())
 }
 
 func (t webTunnel) validate() error {
@@ -172,7 +181,7 @@ func (t webTunnel) validate() error {
 	if t.Name == "" {
 		errs = append(errs, plugin.FieldError{Field: "name", Path: "name", Message: "Enter a name."})
 	}
-	if strings.ContainsAny(t.Host, " /\\@?#") {
+	if !validHost(t.Host) {
 		errs = append(errs, plugin.FieldError{Field: "host", Path: "host", Message: "Enter a host name or IP address."})
 	}
 	if t.Port < 1 || t.Port > 65535 {
@@ -187,11 +196,34 @@ func (t webTunnel) validate() error {
 	return nil
 }
 
+// validHost accepts an IP address or a DNS host name: no port, path,
+// credentials or whitespace.
+func validHost(host string) bool {
+	if net.ParseIP(host) != nil {
+		return true
+	}
+	if len(host) > 253 {
+		return false
+	}
+	for _, label := range strings.Split(strings.TrimSuffix(host, "."), ".") {
+		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for _, r := range label {
+			if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_') {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 func tunnelOpen(rc *plugin.RequestContext) (any, error) {
 	t, err := getTunnel(rc.Ctx, rc.Storage, rc.Param("id"))
 	if err != nil {
 		return nil, err
 	}
+	auditTunnel(rc, t)
 	return map[string]any{"url": rc.ProxyURL("tunnel", t.ID)}, nil
 }
 
@@ -200,6 +232,7 @@ func tunnelDelete(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	auditTunnel(rc, t)
 	if err := rc.Storage.Delete(rc.Ctx, tunnelScope, t.ID); err != nil {
 		return nil, err
 	}
