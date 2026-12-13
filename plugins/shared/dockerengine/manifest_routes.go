@@ -88,6 +88,7 @@ func (e Engine) Routes() []plugin.Route {
 		e.ws("container.exec", "/containers/{id}/exec", "containers.exec", privil, ExecSchema(), ExecStream),
 		e.ws("container.stats", "/containers/{id}/stats", "containers.read", safe, nil, ContainerStats),
 		e.do("container.files.list", get, "/containers/{id}/files/list/{path}", "containers.exec", safe, nil, ContainerFilesList),
+		e.do("container.files.search", get, "/containers/{id}/files/search/{path}", "containers.exec", safe, nil, ContainerFileSearch),
 		e.do("container.files.read", get, "/containers/{id}/files/read/{path}", "containers.exec", safe, nil, ContainerFileRead),
 		e.do("container.files.download", get, "/containers/{id}/files/download/{path}", "containers.exec", safe, nil, ContainerFileDownload),
 		e.do("container.files.write", put, "/containers/{id}/files/write/{path}", "containers.exec", privil, nil, ContainerFileWrite),

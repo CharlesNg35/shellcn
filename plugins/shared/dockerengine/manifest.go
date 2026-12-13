@@ -277,6 +277,7 @@ func (e Engine) networkResource() plugin.ResourceType {
 		{Key: "internal", Label: "Internal", Type: plugin.ColumnBool, Sortable: true, Filterable: true},
 		{Key: "attachable", Label: "Attachable", Type: plugin.ColumnBool, Sortable: true, Filterable: true},
 		{Key: "ingress", Label: "Ingress", Type: plugin.ColumnBool, Sortable: true, Filterable: true},
+		{Key: "createdAt", Label: "Created", Type: plugin.ColumnDateTime, Sortable: true, Filterable: true},
 		{Key: "compose", Label: "Project", Sortable: true, Filterable: true},
 	}
 	return plugin.ResourceType{

@@ -1,7 +1,7 @@
 import { computed, ref, watch, type Ref } from "vue";
 import { fetchPage } from "@/api/dataSource";
 import { countNoun } from "@/lib/plural";
-import { formatBytes } from "@/panels/specialized/objectDetailFormat";
+import { formatBytes } from "@/lib/format";
 import type { Action, ResourceIdentity, Row } from "@/types/projection";
 
 // The preview is what the action will act on; one page is the whole answer
