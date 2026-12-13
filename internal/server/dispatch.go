@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"mime"
 	"net"
 	"net/http"
@@ -28,6 +29,7 @@ import (
 	"github.com/charlesng35/shellcn/internal/recording"
 	"github.com/charlesng35/shellcn/internal/secrets"
 	"github.com/charlesng35/shellcn/internal/session"
+	"github.com/charlesng35/shellcn/internal/telemetry"
 	"github.com/charlesng35/shellcn/internal/transport"
 	"github.com/charlesng35/shellcn/sdk/plugin"
 	"github.com/charlesng35/shellcn/sdk/plugin/webproxy"
@@ -745,7 +747,11 @@ func (s *Server) serveStream(w http.ResponseWriter, r *http.Request, res resolve
 	handle, err := s.acquireSession(ctx, res)
 	if err != nil {
 		s.auditEvent(ctx, res, models.AuditError, err)
-		_ = c.Close(streamFailureStatus(err), streamCloseReason(err))
+		code, reason, internal := streamEndStatus(err, false, telemetry.RequestID(ctx))
+		if internal {
+			s.deps.Logger.Error("stream failed to open", "ref", telemetry.RequestID(ctx), "route", res.route.ID, "err", err)
+		}
+		_ = c.Close(code, reason)
 		return
 	}
 	releaseStream := handle.TrackStream()
@@ -789,23 +795,49 @@ func (s *Server) serveStream(w http.ResponseWriter, r *http.Request, res resolve
 	// the wire itself is flushed and the stream is closed.
 	flushOut()
 	flushStreamWire(wire)
-	code, reason := streamEndStatus(err, s.shuttingDown.Load())
+	ref := telemetry.RequestID(ctx)
+	code, reason, internal := streamEndStatus(err, s.shuttingDown.Load(), ref)
+	if internal {
+		s.deps.Logger.Error("stream failed", "ref", ref, "route", res.route.ID, "err", err)
+		s.auditEventParams(ctx, res, models.AuditError, withRef(res.params, ref), err)
+	}
 	_ = c.Close(code, reason)
+}
+
+// withRef adds the request reference an internal stream failure is reported
+// under, so an operator can find the error behind a generic close reason.
+func withRef(params map[string]string, ref string) map[string]string {
+	out := make(map[string]string, len(params)+1)
+	maps.Copy(out, params)
+	if ref != "" {
+		out["ref"] = ref
+	}
+	return out
 }
 
 // streamEndStatus picks the close frame for a finished stream handler. During
 // shutdown upstream sessions are torn down under the handlers, so their errors
 // are a side effect of the restart and the client is told the server is going
-// away (a retryable close) instead.
-func streamEndStatus(err error, shuttingDown bool) (websocket.StatusCode, string) {
+// away (a retryable close) instead. An internal failure is closed with the
+// status text and ref, as HTTP answers it, and reported as internal so the
+// caller logs and audits the real error.
+func streamEndStatus(err error, shuttingDown bool, ref string) (websocket.StatusCode, string, bool) {
 	switch {
 	case shuttingDown:
-		return websocket.StatusGoingAway, "The server is restarting."
-	case err != nil:
-		return streamFailureStatus(err), streamCloseReason(err)
-	default:
-		return websocket.StatusNormalClosure, ""
+		return websocket.StatusGoingAway, "The server is restarting.", false
+	case err == nil:
+		return websocket.StatusNormalClosure, "", false
 	}
+	err = cleanAgentError(err)
+	status := statusFor(err)
+	if exposesMessage(status) {
+		return streamFailureStatus(err), streamCloseReason(userMessage(err)), false
+	}
+	reason := http.StatusText(status)
+	if ref != "" {
+		reason += " (ref " + ref + ")"
+	}
+	return websocket.StatusInternalError, streamCloseReason(reason), true
 }
 
 // streamFailureStatus closes a stream that failed for a client-side reason
@@ -883,9 +915,8 @@ func discardWebSocketReads(ctx context.Context, c *websocket.Conn, cancel contex
 	}
 }
 
-// streamCloseReason fits an error into a WebSocket close reason.
-func streamCloseReason(err error) string {
-	msg := userMessage(err)
+// streamCloseReason fits a message into a WebSocket close reason.
+func streamCloseReason(msg string) string {
 	const maxCloseReasonBytes = 120
 	if len(msg) <= maxCloseReasonBytes {
 		return msg

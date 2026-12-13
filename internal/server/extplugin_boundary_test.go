@@ -272,6 +272,32 @@ func TestExternalPluginBoundary(t *testing.T) {
 		}
 	})
 
+	t.Run("an internal stream failure closes with a reference, not its text", func(t *testing.T) {
+		c := dialRoute(t, h, "c-bnd", "boundary.crash")
+		readUntil(t, c, "reading")
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		for {
+			_, _, err := c.Read(ctx)
+			if err == nil {
+				continue
+			}
+			var ce websocket.CloseError
+			if !errors.As(err, &ce) {
+				t.Fatalf("read: %v, want a close frame", err)
+			}
+			if ce.Code != websocket.StatusInternalError || !strings.HasPrefix(ce.Reason, "Internal Server Error (ref ") {
+				t.Fatalf("close = %d %q, want 1011 with the status text and a ref", ce.Code, ce.Reason)
+			}
+			for _, leak := range []string{"10.0.4.7", "admin", "password", "pq:"} {
+				if strings.Contains(ce.Reason, leak) {
+					t.Fatalf("close reason %q leaks %q", ce.Reason, leak)
+				}
+			}
+			return
+		}
+	})
+
 	t.Run("terminal streams honour flow control", func(t *testing.T) {
 		c := dialRoute(t, h, "c-bnd", "boundary.shell")
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

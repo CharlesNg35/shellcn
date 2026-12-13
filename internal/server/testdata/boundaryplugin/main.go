@@ -74,6 +74,7 @@ func (boundary) Manifest() plugin.Manifest {
 			{ID: "boundary.logs", Kind: plugin.StreamLogs, RouteID: "boundary.logs"},
 			{ID: "boundary.shell", Kind: plugin.StreamTerminal, RouteID: "boundary.shell"},
 			{ID: "boundary.quota", Kind: plugin.StreamLogs, RouteID: "boundary.quota"},
+			{ID: "boundary.crash", Kind: plugin.StreamLogs, RouteID: "boundary.crash"},
 			{ID: "boundary.health", Kind: plugin.StreamMetrics, RouteID: "boundary.health"},
 		},
 	}
@@ -138,6 +139,16 @@ func (boundary) Routes() []plugin.Route {
 					return err
 				}
 				return fmt.Errorf("%w: the log quota for this source is exhausted", plugin.ErrForbidden)
+			},
+		},
+		{
+			ID: "boundary.crash", Method: plugin.MethodWS, Path: "/crash", Permission: "boundary.read",
+			Risk: plugin.RiskSafe, AuditEvent: "boundary.crash",
+			Stream: func(_ *plugin.RequestContext, client plugin.ClientStream) error {
+				if _, err := io.WriteString(client, "reading\n"); err != nil {
+					return err
+				}
+				return errors.New(`dial tcp 10.0.4.7:5432: pq: password authentication failed for user "admin"`)
 			},
 		},
 		{
