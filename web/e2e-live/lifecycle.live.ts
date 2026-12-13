@@ -82,7 +82,6 @@ async function terminalFind(page: Page, text: string): Promise<void> {
 
 test("closing 30+ live terminal and SQL tabs returns browser and server to baseline", async ({
   page,
-  request,
 }) => {
   test.setTimeout(420_000);
   await page.addInitScript(() =>
@@ -100,7 +99,7 @@ test("closing 30+ live terminal and SQL tabs returns browser and server to basel
 
   const baseline = {
     browser: sockets.live(),
-    server: await serverStats(request),
+    server: await serverStats(),
     ssh: sshSessionPids(),
     heap: await heapUsedAfterGC(page),
   };
@@ -128,7 +127,7 @@ test("closing 30+ live terminal and SQL tabs returns browser and server to basel
     .poll(() => sockets.live(), { timeout: 20_000 })
     .toBe(baseline.browser + opened);
   await expect
-    .poll(async () => (await serverStats(request)).ws, { timeout: 20_000 })
+    .poll(async () => (await serverStats()).ws, { timeout: 20_000 })
     .toBe(baseline.server.ws + opened);
   // Our sessions are the sshd processes that appeared after the baseline;
   // sessions left by earlier runs may still be winding down, so they are
@@ -160,7 +159,7 @@ test("closing 30+ live terminal and SQL tabs returns browser and server to basel
     .poll(() => sockets.live(), { timeout: 20_000 })
     .toBe(baseline.browser);
   await expect
-    .poll(async () => (await serverStats(request)).ws, { timeout: 20_000 })
+    .poll(async () => (await serverStats()).ws, { timeout: 20_000 })
     .toBe(baseline.server.ws);
   await expect
     .poll(
@@ -172,7 +171,7 @@ test("closing 30+ live terminal and SQL tabs returns browser and server to basel
     )
     .toEqual([]);
   await expect
-    .poll(async () => (await serverStats(request)).goroutines, {
+    .poll(async () => (await serverStats()).goroutines, {
       timeout: 30_000,
     })
     .toBeLessThanOrEqual(baseline.server.goroutines + 10);
@@ -204,7 +203,6 @@ test("switching between open tabs keeps the terminal session without reconnectin
 
 test("exceeding the live-session budget visibly disconnects the least recently used tab", async ({
   page,
-  request,
 }) => {
   await page.goto("/");
   await page.getByRole("link", { name: "Settings" }).click();
@@ -215,7 +213,7 @@ test("exceeding the live-session budget visibly disconnects the least recently u
 
   await openWorkspace(page, pgB);
   await expandDatabase(page, "public");
-  const before = (await serverStats(request)).ws;
+  const before = (await serverStats()).ws;
   await openSqlTab(page, "customers");
   await openSqlTab(page, "orders");
   await openSqlTab(page, "edge_types");
@@ -224,7 +222,7 @@ test("exceeding the live-session budget visibly disconnects the least recently u
     page.getByText("Disconnected “public.customers · SQL” to save resources"),
   ).toBeVisible();
   await expect
-    .poll(async () => (await serverStats(request)).ws, { timeout: 10_000 })
+    .poll(async () => (await serverStats()).ws, { timeout: 10_000 })
     .toBe(before + 2);
 
   await activateWorkbenchTab(page, "customers");

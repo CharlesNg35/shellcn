@@ -425,6 +425,10 @@ func run(logger *slog.Logger, cfg *config.Config, dev bool) error {
 		Handler:           srv.ProxyHandler(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
+	metricsServer, err := startMetricsListener(logger, cfg.Server, srv.MetricsHandler())
+	if err != nil {
+		return err
+	}
 	go func() {
 		logger.Info("serving proxied apps", "addr", proxyListener.Addr().String())
 		if err := proxyServer.Serve(proxyListener); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -451,7 +455,11 @@ func run(logger *slog.Logger, cfg *config.Config, dev bool) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	proxyErr := proxyServer.Shutdown(ctx)
-	return errors.Join(httpServer.Shutdown(ctx), proxyErr)
+	var metricsErr error
+	if metricsServer != nil {
+		metricsErr = metricsServer.Shutdown(ctx)
+	}
+	return errors.Join(httpServer.Shutdown(ctx), proxyErr, metricsErr)
 }
 
 func liveStateLeaseCleanupEvery(leaseTTL time.Duration) time.Duration {
@@ -517,4 +525,25 @@ func bootstrapAdmin(ctx context.Context, logger *slog.Logger, st *store.Store, c
 		logger.Info("created initial admin account", "username", admin.Username)
 	}
 	return nil
+}
+
+// startMetricsListener serves /metrics on its own listener, loopback unless
+// configured otherwise, so no reverse proxy route reaches it.
+func startMetricsListener(logger *slog.Logger, cfg config.ServerConfig, handler http.Handler) (*http.Server, error) {
+	addr, err := cfg.MetricsListenAddr()
+	if err != nil || addr == "" || handler == nil {
+		return nil, err
+	}
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return nil, fmt.Errorf("listen metrics %s: %w", addr, err)
+	}
+	server := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
+	go func() {
+		logger.Info("serving metrics", "addr", ln.Addr().String())
+		if err := server.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			logger.Error("metrics listen", "err", err)
+		}
+	}()
+	return server, nil
 }

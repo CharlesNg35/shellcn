@@ -63,10 +63,14 @@ type ServerConfig struct {
 	// bytes. Zero or less means the 1 MiB default; values below 256 KiB are
 	// raised to it, the largest message the tunnel protocol sends.
 	TunnelMessageLimit int64 `mapstructure:"tunnel_message_limit"`
-	// MetricsToken lets a remote Prometheus scrape /metrics with
-	// "Authorization: Bearer <token>". Without it /metrics answers only
-	// clients on the same host.
-	MetricsToken string `mapstructure:"metrics_token"`
+	// MetricsAddr is the dedicated /metrics listener. "auto" (the default)
+	// binds 127.0.0.1 on server.addr's port + 2; empty turns it off.
+	MetricsAddr string `mapstructure:"metrics_addr"`
+	// MetricsToken lets a scraper read /metrics on the main listener with
+	// "Authorization: Bearer <token>". Without it the main listener refuses
+	// every scrape. MetricsTokenFile reads the token from a file instead.
+	MetricsToken     string `mapstructure:"metrics_token"`
+	MetricsTokenFile string `mapstructure:"metrics_token_file"`
 }
 
 type AuthConfig struct {
@@ -244,6 +248,9 @@ func Load(paths ...string) (*Config, error) {
 	if err := cfg.checkPublicURLApart(); err != nil {
 		return nil, err
 	}
+	if err := cfg.Server.resolveMetricsToken(); err != nil {
+		return nil, err
+	}
 	return &cfg, nil
 }
 
@@ -256,7 +263,9 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("server.public_url", "")
 	v.SetDefault("server.stream_message_limit", 0)
 	v.SetDefault("server.tunnel_message_limit", 0)
+	v.SetDefault("server.metrics_addr", MetricsAddrAuto)
 	v.SetDefault("server.metrics_token", "")
+	v.SetDefault("server.metrics_token_file", "")
 	v.SetDefault("proxy.origin", "")
 	v.SetDefault("proxy.addr", "")
 	v.SetDefault("auth.session_ttl", "24h")

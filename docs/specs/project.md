@@ -1211,6 +1211,16 @@ Deployment settings (`proxy.*`, env `SHELLCN_PROXY_*`):
   `proxy-auth` link minted by themselves; following it swaps that connection's
   proxy session to the sender's identity. Both users already reach the same
   proxied app, and the app session is untouched.
+- **Proxy session binding.** Where the browser sends the app session cookie to
+  the proxy origin (port mode, or a proxy origin on the app's host), a proxy
+  grant is accepted only beside app sessions that all belong to its user and
+  include the session that minted it; a planted second app session refuses the
+  request. On a separate proxy origin (subdomains) the app cookie never
+  arrives, so a single planted grant for a connection where the victim holds
+  none is served as its owner (login-CSRF style: requests run with the
+  planter's identity and rights, not the victim's). Binding the code exchange
+  to a per-browser nonce would close this and needs a cookie on the shared
+  parent domain.
 
 ### 9.2 Authorization & action risk
 
@@ -1306,9 +1316,13 @@ included); read/delete are audited separately from the stream route.
 The gateway itself is observable, behind interfaces from day one: `log/slog`
 structured logs (JSON for production, colorized console only for interactive
 local); Prometheus metrics (sessions/channels open, action latency, WS
-connections, failed authorizations, secret-access counts) on `/metrics`, served
-only to loopback clients unless `server.metrics_token` admits a remote scraper
-by bearer token; optional OpenTelemetry
+connections, failed authorizations, secret-access counts) on `/metrics`. The
+dedicated metrics listener (`server.metrics_addr`, default `127.0.0.1` on the
+server port + 2, empty to turn off) serves it to this host without credentials;
+the main listener serves it only to a request bearing `server.metrics_token`
+(set by `SHELLCN_SERVER_METRICS_TOKEN` or `server.metrics_token_file`), and
+never by address, since forwarding headers can be written by the client;
+optional OpenTelemetry
 traces; `/healthz` for gateway/store readiness (per-connection health is
 session-owned).
 
