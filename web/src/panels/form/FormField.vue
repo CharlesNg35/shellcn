@@ -326,7 +326,8 @@ function updateFiles(event: FileUploadSelectEvent): void {
       :max="max"
       :step="step"
       :invalid="Boolean(shownError)"
-      :input-props="a11y"
+      :pt="{ pcInputText: { root: a11y } }"
+      :pt-options="{ mergeProps: true }"
       @update:model-value="update"
     />
 
@@ -341,7 +342,8 @@ function updateFiles(event: FileUploadSelectEvent): void {
       :max="max"
       :step="step"
       :invalid="Boolean(shownError)"
-      :input-props="a11y"
+      :pt="{ pcInputText: { root: a11y } }"
+      :pt-options="{ mergeProps: true }"
       @update:model-value="update"
     >
       <template #incrementicon>

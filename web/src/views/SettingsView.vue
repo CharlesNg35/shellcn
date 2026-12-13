@@ -82,16 +82,30 @@ const linkClass =
           live now.
         </p>
       </div>
-      <InputNumber
-        v-model="liveBudget.limit"
-        input-id="live-session-budget"
-        aria-describedby="live-session-budget-help"
-        :min="MIN_LIVE_SESSION_BUDGET"
-        :max="MAX_LIVE_SESSION_BUDGET"
-        :allow-empty="false"
-        show-buttons
-        :pt="{ pcInputText: { root: 'w-20' } }"
-      />
+      <div class="w-36 shrink-0">
+        <InputNumber
+          v-model="liveBudget.limit"
+          input-id="live-session-budget"
+          :pt="{
+            pcInputText: {
+              root: { 'aria-describedby': 'live-session-budget-help' },
+            },
+          }"
+          :pt-options="{ mergeProps: true }"
+          :min="MIN_LIVE_SESSION_BUDGET"
+          :max="MAX_LIVE_SESSION_BUDGET"
+          :allow-empty="false"
+          show-buttons
+          button-layout="horizontal"
+        >
+          <template #incrementicon>
+            <AppIcon :icon="{ type: 'lucide', value: 'plus' }" :size="14" />
+          </template>
+          <template #decrementicon>
+            <AppIcon :icon="{ type: 'lucide', value: 'minus' }" :size="14" />
+          </template>
+        </InputNumber>
+      </div>
     </div>
 
     <RouterLink :to="{ name: 'profile' }" :class="linkClass">
@@ -204,7 +218,7 @@ const linkClass =
           :class="
             emailEnabled
               ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
-              : 'bg-surface-100 text-surface-500 dark:bg-surface-800'
+              : 'bg-surface-100 text-surface-600 dark:bg-surface-800 dark:text-surface-300'
           "
         >
           {{ emailEnabled ? "Configured" : "Not configured" }}
