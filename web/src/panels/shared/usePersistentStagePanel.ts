@@ -11,6 +11,7 @@ import {
   type Ref,
   type WatchSource,
 } from "vue";
+import { stagesWanted, type StageName } from "./stageDemand";
 
 export interface StageRect {
   top: number;
@@ -20,6 +21,7 @@ export interface StageRect {
 }
 
 export interface PersistentStagePanelOptions<Handle> {
+  stage: StageName;
   stageKey: ComputedRef<string>;
   handle: ComputedRef<Handle | null>;
   watchSource: WatchSource | WatchSource[];
@@ -40,6 +42,7 @@ export interface PersistentStagePanel {
 export function usePersistentStagePanel<Handle>(
   options: PersistentStagePanelOptions<Handle>,
 ): PersistentStagePanel {
+  stagesWanted[options.stage] = true;
   const placeholder = ref<HTMLElement | null>(null);
   const active = ref(true);
   let resizeObserver: ResizeObserver | undefined;

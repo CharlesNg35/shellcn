@@ -79,6 +79,9 @@ describe("keymap on Windows and Linux", () => {
     expect(
       press({ key: "]", code: "BracketRight", altKey: true })?.command,
     ).toBe(KeyCommand.NextTab);
+    expect(press({ key: "\\", code: "Backslash", altKey: true })?.command).toBe(
+      KeyCommand.ToggleTree,
+    );
   });
 
   it("leaves Alt chords to text fields, where AltGr types characters", () => {
