@@ -170,9 +170,13 @@ func TestReplacedConnectionCannotEndOrPaintTheStream(t *testing.T) {
 	default:
 	}
 	_, current := dialer.client(1)
-	current.closed(errors.New("gone"))
+	gone := errors.New("gone")
+	current.closed(gone)
 	select {
-	case <-d.upstream:
+	case err := <-d.upstream:
+		if !errors.Is(err, gone) {
+			t.Fatalf("stream ended with %v, want the live connection's close", err)
+		}
 	default:
 		t.Fatal("the live connection's close must end the stream")
 	}
@@ -190,8 +194,8 @@ func TestFailedRedialKeepsTheSessionAndReportsALossDuringIt(t *testing.T) {
 	_, live := dialer.client(0)
 	live.closed(errors.New("kicked by the new logon"))
 	select {
-	case <-d.upstream:
-		t.Fatal("a close during the redial must wait for its outcome")
+	case err := <-d.upstream:
+		t.Fatalf("a close during the redial must wait for its outcome: %v", err)
 	default:
 	}
 	close(dialer.block)

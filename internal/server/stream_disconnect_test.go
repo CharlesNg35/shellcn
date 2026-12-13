@@ -56,7 +56,10 @@ func TestServerPushStreamsStopWhenClientCloses(t *testing.T) {
 				t.Fatalf("handler still polling 1s after the client closed")
 			}
 			select {
-			case <-closed:
+			case err := <-closed:
+				if err != nil {
+					t.Fatalf("close handshake: %v", err)
+				}
 			case <-time.After(2 * time.Second):
 				t.Fatal("server never answered the close handshake")
 			}

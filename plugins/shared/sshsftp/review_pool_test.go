@@ -118,7 +118,9 @@ func TestReviewLeaderCancelDoesNotFailWaiters(t *testing.T) {
 	}()
 	time.Sleep(200 * time.Millisecond)
 	cancel()
-	<-leaderErr
+	if err := <-leaderErr; err == nil {
+		t.Fatal("the cancelled leader opened a channel")
+	}
 	g.armed.Store(false)
 	close(g.release)
 	if err := <-waiterErr; err != nil {

@@ -314,5 +314,8 @@ func TestSessionSignalsFollowServerRules(t *testing.T) {
 		t.Fatal("cancel did not reach the role's own backend")
 	}
 	_, _ = admin.Exec(ctx, fmt.Sprintf(`SELECT pg_cancel_backend(%d)`, superPID))
-	<-superDone
+	var pgErr *pgconn.PgError
+	if err := <-superDone; !errors.As(err, &pgErr) || pgErr.Code != "57014" {
+		t.Fatalf("superuser query = %v, want it running until the admin cancels it", err)
+	}
 }

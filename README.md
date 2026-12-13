@@ -111,7 +111,7 @@ the single binary. You can override it with `plugins.dir` or `SHELLCN_PLUGINS_DI
 
 ## Build from source
 
-Requires Go 1.26+, Node 24+ (26 LTS recommended) and pnpm 12.
+Requires Go 1.27+, Node 26 LTS and pnpm 12. External plugins need only Go 1.26+ (see `sdk/CHANGELOG.md`).
 
 ```sh
 make build    # single binary at bin/shellcn

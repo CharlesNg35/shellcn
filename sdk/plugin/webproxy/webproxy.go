@@ -13,6 +13,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -86,7 +87,9 @@ type WebSocketOptions struct {
 func Serve(w http.ResponseWriter, r *http.Request, o Options) {
 	prefixMarker := proxyPrefixMarker(r, o.PublicPrefix)
 	proxy := &httputil.ReverseProxy{
-		Director: func(req *http.Request) {
+		Rewrite: func(pr *httputil.ProxyRequest) {
+			req := pr.Out
+			setForwardedFor(req, r)
 			req.URL.Scheme = o.Base.Scheme
 			req.URL.Host = o.Base.Host
 			req.URL.Path = o.UpstreamPath
@@ -109,6 +112,18 @@ func Serve(w http.ResponseWriter, r *http.Request, o Options) {
 	proxy.ServeHTTP(w, r)
 }
 
+// setForwardedFor appends the peer to the inbound X-Forwarded-For chain; a
+// peer without a host:port address (an in-process broker) adds nothing.
+func setForwardedFor(out, in *http.Request) {
+	chain := slices.Clone(in.Header.Values("X-Forwarded-For"))
+	if ip, _, err := net.SplitHostPort(in.RemoteAddr); err == nil {
+		chain = append(chain, ip)
+	}
+	if len(chain) > 0 {
+		out.Header.Set("X-Forwarded-For", strings.Join(chain, ", "))
+	}
+}
+
 func applyWebSocketOptions(req *http.Request, opts WebSocketOptions) {
 	if !strings.EqualFold(req.Header.Get("Upgrade"), "websocket") || req.URL == nil || req.URL.Host == "" {
 		return
@@ -125,7 +140,7 @@ func applyWebSocketOptions(req *http.Request, opts WebSocketOptions) {
 	}
 	if !opts.KeepForwardedHeaders {
 		req.Header.Del("Forwarded")
-		req.Header["X-Forwarded-For"] = nil
+		req.Header.Del("X-Forwarded-For")
 		req.Header.Del("X-Forwarded-Host")
 		req.Header.Del("X-Forwarded-Prefix")
 		req.Header.Del("X-Forwarded-Proto")

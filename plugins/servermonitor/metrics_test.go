@@ -116,7 +116,9 @@ func TestMetricsStreamOpensWithTheAgentHistory(t *testing.T) {
 		time.Sleep(5 * time.Millisecond)
 	}
 	cancel()
-	<-done
+	if err := <-done; err != nil {
+		t.Fatalf("metrics stream after the client left: %v", err)
+	}
 	frames := client.frames(t)
 	if len(frames) < 2 {
 		t.Fatalf("frames = %v", frames)

@@ -18,6 +18,7 @@ type StreamClient struct {
 	out    *bufio.Scanner
 	cancel context.CancelFunc
 	done   chan error
+	err    error
 }
 
 type pipeStream struct {
@@ -92,5 +93,8 @@ func (c *StreamClient) Close() {
 	_ = c.in.Close()
 	c.cancel()
 	c.cancel = nil
-	<-c.done
+	c.err = <-c.done
 }
+
+// Err is what the handler returned, once Close has run.
+func (c *StreamClient) Err() error { return c.err }

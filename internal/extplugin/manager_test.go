@@ -401,7 +401,10 @@ func TestPluginBidiStream(t *testing.T) {
 	cancel()
 	_ = testEnd.Close()
 	select {
-	case <-errCh:
+	case err := <-errCh:
+		if err != nil {
+			t.Fatalf("stream handler after disconnect: %v", err)
+		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("stream handler did not return after disconnect")
 	}
