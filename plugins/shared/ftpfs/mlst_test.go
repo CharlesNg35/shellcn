@@ -95,9 +95,14 @@ func (s *mlstServer) serve(conn net.Conn) {
 		case "LIST":
 			send("drwxr-xr-x 2 u g 4096 Jan 01 00:00 real", "lrwxrwxrwx 1 u g 4 Jan 01 00:00 link -> real", "lrwxrwxrwx 1 u g 4 Jan 01 00:00 a -> b -> real")
 		case "STOR":
-			// vsftpd's answer when the folder may not take a new file.
+			// vsftpd answers 553 when the folder may not take a new file;
+			// other servers answer 550.
 			closeData()
-			reply("553 Could not create file.")
+			if strings.Contains(arg, "/denied/") {
+				reply("550 Permission denied.")
+			} else {
+				reply("553 Could not create file.")
+			}
 		case "RETR":
 			closeData()
 			reply("550 Failed to open file.")
@@ -192,6 +197,10 @@ func TestARefusedUploadIsAPermissionErrorWhileAMissingFileStaysNotFound(t *testi
 	}
 	if !strings.Contains(err.Error(), "Could not create file") {
 		t.Fatalf("err = %v, want the server's reason", err)
+	}
+	err = c.Write(context.Background(), "/denied/.app.conf.shellcn-tmp", strings.NewReader("x"))
+	if !errors.Is(err, plugin.ErrForbidden) || !strings.Contains(err.Error(), "Permission denied") {
+		t.Fatalf("a 550 upload = %v, want a permission refusal", err)
 	}
 	_, err = c.Open(context.Background(), "/gone.txt")
 	if !errors.Is(c.MapError(err), plugin.ErrNotFound) {
