@@ -1,4 +1,4 @@
-import type { APIRequestContext, Page } from "@playwright/test";
+import type { APIRequestContext, Page, Response } from "@playwright/test";
 import { closeAllWorkbenchTabs, serverStats } from "../lifecycle-helpers";
 import { logViewport } from "../observability";
 import { expandTree, expect, grid, main, openTreeItem, test } from "../smoke";
@@ -35,7 +35,7 @@ async function catalogHasAgents(request: APIRequestContext): Promise<boolean> {
   return list.some((c) => c.transport === "agent");
 }
 
-test("cycling a deployment's detail tabs leaves no stream behind, and an idle Logs tab makes no catalog requests", async ({
+test("cycling a deployment's detail tabs leaves no stream behind, and an idle Logs tab only revalidates the catalog", async ({
   page,
   request,
   connectLive,
@@ -82,20 +82,22 @@ test("cycling a deployment's detail tabs leaves no stream behind, and an idle Lo
   expect(afterCycles.ws).toBe(onLogs.ws);
   expect(afterCycles.goroutines).toBeLessThanOrEqual(onLogs.goroutines + 2);
 
+  // An idle workspace only revalidates the catalog: each check is an empty 304
+  // unless something changed. Full reads happen only for agent presence.
   const agents = await catalogHasAgents(page.request);
-  const catalogCalls: string[] = [];
+  const catalogReads: number[] = [];
   const sessionCalls: string[] = [];
-  const onRequest = (req: { url(): string; method(): string }) => {
-    const path = new URL(req.url()).pathname;
+  const onResponse = (res: Response) => {
+    const path = new URL(res.url()).pathname;
     if (path === "/api/connections" || path === "/api/connection-folders")
-      catalogCalls.push(path);
+      catalogReads.push(res.status());
     if (/\/api\/connections\/[^/]+\/session$/.test(path))
-      sessionCalls.push(req.method());
+      sessionCalls.push(res.request().method());
   };
-  page.on("request", onRequest);
+  page.on("response", onResponse);
   await page.waitForTimeout(31_000);
-  page.off("request", onRequest);
-  if (!agents) expect(catalogCalls).toEqual([]);
+  page.off("response", onResponse);
+  if (!agents) expect(catalogReads.filter((s) => s !== 304)).toEqual([]);
   expect(sessionCalls.length).toBeLessThanOrEqual(1);
 
   expect(await closeAllWorkbenchTabs(page)).toBeGreaterThan(0);

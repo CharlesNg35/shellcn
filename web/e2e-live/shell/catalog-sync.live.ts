@@ -1,7 +1,11 @@
 import type { Page } from "@playwright/test";
-import { live } from "../env";
 import { uniqueName } from "../fixtures";
 import { expect, test } from "../smoke";
+
+// Only the catalog is under test, so the connection never has to reach its
+// target: a config that validates without secrets or a pinned host key.
+const CATALOG_PROTOCOL = "redis";
+const config = { host: "127.0.0.1", port: 6390 };
 
 // One revalidation (20 s) plus the request itself; a change must not wait for
 // a reload or a second poll.
@@ -21,24 +25,16 @@ test("the sidebar follows connections created, renamed and deleted elsewhere wit
   page,
 }) => {
   test.setTimeout(180_000);
-  const ssh = live.targets.ssh;
-  const config = {
-    host: ssh.host,
-    port: ssh.port,
-    user: ssh.user,
-    auth: "password",
-    password: ssh.password,
-  };
   await page.goto("/");
   await expect(
-    page.getByRole("textbox", { name: "Search connections" }),
+    page.getByRole("searchbox", { name: "Search connections" }),
   ).toBeVisible();
   const headers = await csrf(page);
 
   const name = uniqueName("catalog-sync");
   const created = await page.request.post("/api/connections", {
     headers,
-    data: { name, protocol: "ssh", transport: "direct", config },
+    data: { name, protocol: CATALOG_PROTOCOL, transport: "direct", config },
   });
   expect(created.status()).toBe(201);
   const { id } = (await created.json()) as { id: string };
@@ -49,11 +45,7 @@ test("the sidebar follows connections created, renamed and deleted elsewhere wit
   const renamed = `${name}-renamed`;
   const updated = await page.request.put(`/api/connections/${id}`, {
     headers,
-    data: {
-      name: renamed,
-      config,
-      preserveCredentials: ["password"],
-    },
+    data: { name: renamed, config },
   });
   expect(updated.status()).toBe(200);
   await expect(row(page, id)).toContainText(renamed, {
@@ -82,41 +74,31 @@ test("the sidebar follows connections created, renamed and deleted elsewhere wit
   await expect(row(page, id)).toHaveCount(0, { timeout: WITHIN_ONE_POLL });
 });
 
-test("opening a connection deleted elsewhere says so and goes home", async ({
+test("an open connection deleted elsewhere says so and goes home", async ({
   page,
 }) => {
   test.setTimeout(120_000);
-  const ssh = live.targets.ssh;
   await page.goto("/");
   const headers = await csrf(page);
   const created = await page.request.post("/api/connections", {
     headers,
     data: {
       name: uniqueName("catalog-gone"),
-      protocol: "ssh",
+      protocol: CATALOG_PROTOCOL,
       transport: "direct",
-      config: {
-        host: ssh.host,
-        port: ssh.port,
-        user: ssh.user,
-        auth: "password",
-        password: ssh.password,
-      },
+      config,
     },
   });
+  expect(created.status()).toBe(201);
   const { id } = (await created.json()) as { id: string };
   await page.goto(`/c/${id}`);
   await expect(row(page, id)).toBeVisible();
 
   await page.request.delete(`/api/connections/${id}`, { headers });
-  await page
-    .getByRole("main")
-    .getByRole("button", { name: "Connect", exact: true })
-    .click();
 
   await expect(
     page.getByText("This connection was deleted or you no longer have access."),
-  ).toBeVisible({ timeout: 15_000 });
+  ).toBeVisible({ timeout: WITHIN_ONE_POLL });
   await expect(page).not.toHaveURL(new RegExp(`/c/${id}`));
   await expect(row(page, id)).toHaveCount(0);
 });
