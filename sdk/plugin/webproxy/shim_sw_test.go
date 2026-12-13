@@ -45,7 +45,8 @@ process.stdin.on("end", async () => {
   g.Element.prototype.setAttribute = noop;
   g.window = { fetch: noop, open: noop, addEventListener(t, f) { if (t === "load") loadListeners.push(f); } };
   g.window.WebSocket = g.window.EventSource = g.window.Worker = undefined;
-  g.setTimeout = (f) => setTimeout(f, 0);
+  // Timers run 100x faster, so the shim's load bound passes within the run.
+  g.setTimeout = (f, ms) => setTimeout(f, (ms || 0) / 100);
   const tick = () => new Promise((r) => setTimeout(r, 5));
   const run = new Function(...Object.keys(g), src);
   run(...Object.values(g));
@@ -53,10 +54,12 @@ process.stdin.on("end", async () => {
   await tick();
   if (scenario === "app-registers") g.navigator.serviceWorker.register("/sw.js");
   await tick();
-  g.document.readyState = "complete";
-  loadListeners.forEach((f) => f());
+  if (scenario !== "load-never-fires") {
+    g.document.readyState = "complete";
+    loadListeners.forEach((f) => f());
+  }
   if (scenario === "app-registers-on-load") g.navigator.serviceWorker.register("/sw.js");
-  await new Promise((r) => setTimeout(r, 20));
+  await new Promise((r) => setTimeout(r, 200));
   console.log(JSON.stringify({ registered, reloaded }));
 });
 `
@@ -99,6 +102,7 @@ func TestShimLeavesTheScopeToTheAppsOwnServiceWorker(t *testing.T) {
 		{"app-registers", []string{"/p/sw.js"}, false},
 		{"app-registers-on-load", []string{"/p/sw.js"}, false},
 		{"existing-app-worker", nil, false},
+		{"load-never-fires", []string{gateway}, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.scenario, func(t *testing.T) {

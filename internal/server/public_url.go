@@ -1,9 +1,6 @@
 package server
 
-import (
-	"net/http"
-	"slices"
-)
+import "net/http"
 
 // secureRequest reports whether browsers reach the app over HTTPS. A
 // configured public URL is authoritative; otherwise the request decides,
@@ -42,7 +39,7 @@ func (s *Server) publicOrigins() []string {
 
 func (s *Server) wsAllowedHosts() []string {
 	if s.deps.PublicURL == nil {
-		return s.deps.AllowedOrigins
+		return nil
 	}
-	return append(slices.Clone(s.deps.AllowedOrigins), s.deps.PublicURL.Host)
+	return []string{s.deps.PublicURL.Host}
 }

@@ -84,8 +84,6 @@ type Deps struct {
 	Dev      bool
 	// AccessLog logs one structured line per API request.
 	AccessLog bool
-	// AllowedOrigins are extra WS origins beyond same-site (usually empty).
-	AllowedOrigins []string
 
 	// ProxyAuth signs the proxy origin's one-time codes and sessions.
 	ProxyAuth *auth.ProxyAuth

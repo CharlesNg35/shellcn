@@ -898,7 +898,10 @@ whatever the request says. An `https` public URL makes the session cookie
 `Secure`, so a browser that reaches the server directly over plain `http` (for
 example by its LAN address) cannot sign in. The public URL's origin is also
 accepted for writes and WebSockets when a proxy rewrites `Host`, as nginx's
-default `proxy_pass` does. Out-of-process plugins receive browser requests only
+default `proxy_pass` does. Because of that trust, startup refuses a public URL that
+the proxy origin would also serve: the same origin, a label under a wildcard
+`proxy.origin`, or the proxy listener's port when no `proxy.origin` is set.
+Out-of-process plugins receive browser requests only
 over the broker conn, which carries the gateway's view of the client.
 
 ### 9.1.1 Proxied web apps run on their own origin
@@ -927,6 +930,14 @@ relayed by a peer instance, §8.5).
 - **The proxied app runs normally.** The panel iframe keeps `allow-same-origin`, so
   module scripts, `fetch`, storage and service workers work, all scoped to the proxy
   origin.
+- **The gateway's service worker.** A page without a worker of its own gets a
+  gateway worker that keeps root-absolute requests under the connection prefix. It
+  is registered after the page's `load` event (or after 10 s if `load` never fires),
+  followed by one reload. An app that registers its own worker at startup or on
+  `load` keeps the scope, and the gateway worker is not installed. An app that
+  registers later, for example after a click, runs its first session under the
+  gateway worker; its own worker then replaces it, because both use the same scope.
+  The app's worker script is served with the same prefix rewriting.
 - **Redirects.** An upstream `Location` is read the way a browser reads it: tabs and
   newlines are dropped, `\` is treated as `/`, default ports are ignored, and dot
   segments are resolved. A target on the public or upstream host is confined to the

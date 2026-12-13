@@ -426,6 +426,10 @@ func volumeBackupURL(rc *plugin.RequestContext, routeID string) (any, error) {
 
 const volumeHelperImage = "busybox:latest"
 
+// helperPullTimeout bounds pulling a missing helper image, so a stalled
+// registry fails the request with an actionable error instead of hanging it.
+var helperPullTimeout = 2 * time.Minute
+
 // ensureHelperImage pulls a helper image the daemon lacks, so a first backup on a
 // fresh host works instead of failing with "No such image".
 func (s *Session) ensureHelperImage(ctx context.Context, ref string) error {
@@ -434,7 +438,9 @@ func (s *Session) ensureHelperImage(ctx context.Context, ref string) error {
 	} else if !cerrdefs.IsNotFound(err) {
 		return DockerErr(err)
 	}
-	if err := s.pullImage(ctx, ref); err != nil {
+	pullCtx, cancel := context.WithTimeout(ctx, helperPullTimeout)
+	defer cancel()
+	if err := s.pullImage(pullCtx, ref); err != nil {
 		return fmt.Errorf("%w: the volume backup runs a %s helper container, which is not on the host and could not be pulled (%v); pull or load %s on the host, then retry",
 			plugin.ErrUnavailable, ref, err, ref)
 	}

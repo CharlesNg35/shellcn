@@ -31,6 +31,11 @@ jobs:
       - run: pnpm -C web build
       - run: go build ./...
       - run: go test -race ./...
+      # sdk/ is its own module, so the root ./... never reaches it; its shim
+      # tests drive the injected JS with node, set up above.
+      - name: Test SDK
+        working-directory: sdk
+        run: go test -race ./...
       - name: Install govulncheck
         env:
           GOVULNCHECK_VERSION: v1.3.0
@@ -46,6 +51,11 @@ jobs:
       - uses: golangci/golangci-lint-action@v9
         with:
           version: v2.12
+      - name: Lint SDK
+        uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.12
+          working-directory: sdk
 
   frontend:
     runs-on: ubuntu-24.04

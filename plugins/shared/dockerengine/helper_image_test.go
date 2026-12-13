@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	dockerclient "github.com/moby/moby/client"
 
@@ -19,6 +20,7 @@ import (
 type helperDaemon struct {
 	present  bool
 	pullFail bool
+	pullHang bool
 	mu       sync.Mutex
 	pulls    []string
 }
@@ -43,6 +45,10 @@ func (d *helperDaemon) session(t *testing.T) *Session {
 			d.mu.Lock()
 			d.pulls = append(d.pulls, r.URL.Query().Get("fromImage")+":"+r.URL.Query().Get("tag"))
 			d.mu.Unlock()
+			if d.pullHang {
+				<-r.Context().Done()
+				return
+			}
 			if d.pullFail {
 				w.WriteHeader(http.StatusInternalServerError)
 				_, _ = w.Write([]byte(`{"message":"registry unreachable"}`))
@@ -91,5 +97,21 @@ func TestVolumeBackupHelperImageIsPulledWhenMissing(t *testing.T) {
 	err := offline.session(t).ensureHelperImage(ctx, volumeHelperImage)
 	if !errors.Is(err, plugin.ErrUnavailable) || !strings.Contains(err.Error(), "pull or load busybox:latest on the host") {
 		t.Fatalf("err = %v, want an actionable unavailable error", err)
+	}
+}
+
+func TestVolumeBackupHelperPullIsBounded(t *testing.T) {
+	prev := helperPullTimeout
+	helperPullTimeout = 50 * time.Millisecond
+	t.Cleanup(func() { helperPullTimeout = prev })
+
+	stalled := &helperDaemon{pullHang: true}
+	start := time.Now()
+	err := stalled.session(t).ensureHelperImage(context.Background(), volumeHelperImage)
+	if !errors.Is(err, plugin.ErrUnavailable) {
+		t.Fatalf("err = %v, want unavailable", err)
+	}
+	if took := time.Since(start); took > 5*time.Second {
+		t.Fatalf("a stalled pull held the request for %v", took)
 	}
 }
