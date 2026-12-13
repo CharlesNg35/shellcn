@@ -491,6 +491,21 @@ async function loadBadges(): Promise<void> {
 }
 
 onMounted(loadBadges);
+
+// The treeitem's name must start with what it shows, badge and retry included,
+// so voice users can say what they see.
+function itemLabel(node: PVNode): string {
+  const label = String(node.label ?? "");
+  if (node.data?.isError) return `Couldn't load. ${label} Retry`;
+  const badge = node.key === undefined ? undefined : badges[node.key];
+  return badge === undefined ? label : `${label} ${badge}`;
+}
+
+const treePt = {
+  node: ({ context }: { context: { node: PVNode } }) => ({
+    "aria-label": itemLabel(context.node),
+  }),
+};
 </script>
 
 <template>
@@ -499,6 +514,8 @@ onMounted(loadBadges);
     selection-mode="single"
     loading-mode="icon"
     class="h-full min-h-0"
+    :pt="treePt"
+    :pt-options="{ mergeProps: true }"
     :expanded-keys="expandedKeys"
     :selection-keys="selectionKeys"
     @node-expand="onNodeExpand"

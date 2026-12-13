@@ -65,7 +65,7 @@ describe("ResourceTree", () => {
     expect(tree.classes()).toEqual(
       expect.arrayContaining(["h-full", "min-h-0"]),
     );
-    expect(tree.props("pt")).toBeUndefined();
+    expect(Object.keys(tree.props("pt") ?? {})).toEqual(["node"]);
   });
 
   it("emits select-list with the kind for a list-opening node", async () => {
@@ -324,5 +324,26 @@ describe("ResourceTree", () => {
     expect(root.children.map((c: { label: string }) => c.label)).toEqual([
       "api",
     ]);
+  });
+
+  it("names a badged group with its visible count", async () => {
+    installFetch((url) =>
+      String(url).includes("count")
+        ? { body: { value: 12 } }
+        : { body: { items: [] } },
+    );
+    const w = mountTree([
+      {
+        key: "tables",
+        label: "Tables",
+        badge: { source: { routeId: "count" } },
+      },
+      { key: "views", label: "Views" },
+    ] as TreeGroup[]);
+    await flushPromises();
+    const names = w
+      .findAll('[role="treeitem"]')
+      .map((li) => li.attributes("aria-label"));
+    expect(names).toEqual(["Tables 12", "Views"]);
   });
 });
