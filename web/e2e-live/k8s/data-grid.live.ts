@@ -41,12 +41,13 @@ test("data grid: kubernetes pods show every declared column with a scroll hint",
   expect(clipped).toBe(false);
 
   const hint = page.locator('[data-test="scroll-hint"]');
-  if (await hint.isVisible()) {
+  const age = grid(page).locator('thead th[data-col-head="age"]');
+  // Each click scrolls one page smoothly; keep paging until the hint goes away.
+  for (let i = 0; i < 6 && (await hint.isVisible()); i++) {
     await hint.click();
-    await expect(
-      grid(page).locator('thead th[data-col-head="age"]'),
-    ).toBeInViewport();
+    await page.waitForTimeout(500);
   }
+  await expect(age).toBeInViewport();
 
   await page.setViewportSize({ width: 1920, height: 1080 });
   await snap(page, "pods-1920");
