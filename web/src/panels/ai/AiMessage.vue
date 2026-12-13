@@ -123,7 +123,7 @@ async function copy(): Promise<void> {
         </Message>
         <div
           v-if="message.content && !streaming"
-          class="absolute top-1 right-1 flex items-center transition-opacity group-focus-within:opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100"
+          class="mt-1 -mb-1 -ml-1.5 flex items-center transition-opacity group-focus-within:opacity-100 motion-reduce:transition-none [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100"
         >
           <Button
             v-if="canRegenerate"
