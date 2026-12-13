@@ -161,8 +161,7 @@ describe("ConnectPanel", () => {
       props: {
         connectionId: "c1",
         connection: direct,
-        errorMessage:
-          "unavailable: dial tcp 127.0.0.1:1: connect: connection refused",
+        errorMessage: "dial tcp 127.0.0.1:1: connect: connection refused",
         errorCause: "refused",
         canEdit: true,
       },
@@ -290,10 +289,42 @@ describe("ConnectPanel", () => {
       },
     });
     await flushPromises();
-    expect(w.text()).toContain("The server certificate changed");
+    expect(w.text()).toContain("Server identity changed");
+    expect(w.text()).toContain("This may be an attack");
     expect(w.text()).toContain("Ask the connection owner");
     expect(
       w.findAllComponents(Button).some((b) => b.text().includes("Trust")),
     ).toBe(false);
+  });
+
+  it("shows the pinned and presented host keys and a deliberate trust path", async () => {
+    const w = mount(ConnectPanel, {
+      props: {
+        connectionId: "c1",
+        connection: { ...direct, canManage: true },
+        canEdit: true,
+        errorMessage: "server host key changed",
+        errorCause: "untrusted",
+        trust: {
+          field: "host_key",
+          value: "SHA256:new",
+          expected: "SHA256:old",
+          kind: "host key",
+          mismatch: true,
+        },
+      },
+    });
+    await flushPromises();
+    expect(w.find('[data-testid="trust-expected"]').text()).toBe("SHA256:old");
+    expect(w.find('[data-testid="trust-fingerprint"]').text()).toBe(
+      "SHA256:new",
+    );
+    expect(w.text()).not.toContain("Authentication failed");
+    const trust = w
+      .findAllComponents(Button)
+      .find((b) => b.text().includes("Trust the new host key"));
+    expect(trust).toBeTruthy();
+    await trust!.trigger("click");
+    expect(w.emitted("trust")?.[0]).toEqual(["SHA256:new"]);
   });
 });

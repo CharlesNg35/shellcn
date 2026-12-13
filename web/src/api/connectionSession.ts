@@ -19,6 +19,7 @@ export interface TrustChallenge {
   issuer?: string;
   notAfter?: string;
   mismatch?: boolean;
+  expected?: string;
   description?: string;
 }
 

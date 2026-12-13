@@ -17,8 +17,23 @@ const { copy, copied } = useClipboard({ legacy: true });
 
 const title = computed(() =>
   props.challenge.mismatch
-    ? `The server ${props.challenge.kind} changed`
+    ? `Server identity changed: the ${props.challenge.kind} is different`
     : `Verify the server ${props.challenge.kind}`,
+);
+
+const fingerprints = computed(() =>
+  [
+    {
+      key: "expected",
+      label: "Pinned (expected)",
+      value: props.challenge.mismatch ? props.challenge.expected : "",
+    },
+    {
+      key: "presented",
+      label: props.challenge.mismatch ? "Presented now" : "SHA-256 fingerprint",
+      value: props.challenge.value,
+    },
+  ].filter((f) => f.value),
 );
 
 const details = computed(() =>
@@ -44,24 +59,28 @@ const details = computed(() =>
   >
     <div class="space-y-3">
       <p v-if="challenge.mismatch">
-        The fingerprint no longer matches the pinned one. This happens when the
-        certificate was renewed, or when someone is intercepting the connection.
-        Only trust it after confirming the change with the server owner.
+        The server presented a different {{ challenge.kind }} than the one
+        pinned for this connection.
+        <strong>This may be an attack:</strong> someone could be intercepting
+        the connection. It also happens after a server is reinstalled or its
+        {{ challenge.kind }} is renewed. Only trust the new one after confirming
+        the change with the server owner.
       </p>
       <p v-else>
         This server is not trusted yet. Compare the fingerprint below with the
         one shown on the server, then trust it to pin it for this connection.
       </p>
-      <div>
+      <div v-for="f in fingerprints" :key="f.key">
         <div class="mb-1 flex items-center justify-between gap-2">
           <span class="text-xs font-medium tracking-wide uppercase opacity-80">
-            SHA-256 fingerprint
+            {{ f.label }}
           </span>
           <Button
+            v-if="f.key === 'presented'"
             size="small"
             variant="text"
             :aria-label="copied ? 'Fingerprint copied' : 'Copy fingerprint'"
-            @click="copy(challenge.value)"
+            @click="copy(f.value ?? '')"
           >
             <AppIcon
               :icon="{ type: 'lucide', value: copied ? 'check' : 'copy' }"
@@ -71,8 +90,10 @@ const details = computed(() =>
         </div>
         <code
           class="block rounded-md bg-surface-0/60 p-2 font-mono text-xs break-all text-surface-900 select-all dark:bg-surface-950/60 dark:text-surface-50"
-          data-testid="trust-fingerprint"
-          >{{ challenge.value }}</code
+          :data-testid="
+            f.key === 'presented' ? 'trust-fingerprint' : 'trust-expected'
+          "
+          >{{ f.value }}</code
         >
       </div>
       <dl
@@ -88,14 +109,18 @@ const details = computed(() =>
         {{ challenge.description }}
       </p>
       <div class="flex justify-end">
+        <span v-if="!challenge.value" class="text-xs opacity-80">
+          The server no longer offers a {{ challenge.kind }} of the pinned type.
+          Fetch and review it in the connection settings.
+        </span>
         <Button
-          v-if="canTrust"
+          v-else-if="canTrust"
           size="small"
           :severity="challenge.mismatch ? 'danger' : undefined"
           :loading="trusting"
           :label="
             challenge.mismatch
-              ? 'Trust new certificate and connect'
+              ? `Trust the new ${challenge.kind} and connect`
               : 'Trust and connect'
           "
           @click="emit('trust', challenge.value)"

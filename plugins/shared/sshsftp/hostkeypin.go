@@ -127,7 +127,19 @@ func (e *hostKeyChangedError) Error() string {
 	return fmt.Sprintf("server host key changed: expected %s, got %s; fetch and review the host key in the connection settings", e.expected, e.got)
 }
 
-func (e *hostKeyChangedError) Unwrap() error { return plugin.ErrUnauthorized }
+// Unwrap exposes the change as an identity mismatch, so it is reported as a
+// possible interception with the trust flow, never as a rejected login.
+func (e *hostKeyChangedError) Unwrap() error {
+	return &plugin.UntrustedError{Challenge: plugin.TrustChallenge{
+		Field:    hostKeyField,
+		Value:    e.got,
+		Expected: e.expected,
+		Kind:     "host key",
+		Mismatch: true,
+		Description: "Compare the new fingerprint with the server's own key " +
+			"(on the server: ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub).",
+	}}
+}
 
 func noCommonHostKeyAlgorithm(err error) bool {
 	var negotiation *ssh.AlgorithmNegotiationError

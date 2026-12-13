@@ -53,6 +53,15 @@ func TestConnectVerifiesPinnedHostKey(t *testing.T) {
 	if !errors.Is(err, plugin.ErrUnauthorized) {
 		t.Fatalf("Connect with mismatched host key error = %v, want ErrUnauthorized", err)
 	}
+	var untrusted *plugin.UntrustedError
+	if !errors.As(err, &untrusted) {
+		t.Fatalf("Connect with mismatched host key error = %v, want an identity challenge", err)
+	}
+	got := untrusted.Challenge
+	if !got.Mismatch || got.Field != "host_key" || got.Value != ssh.FingerprintSHA256(srv.PublicKey) ||
+		got.Expected != "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" {
+		t.Fatalf("challenge = %+v, want a host_key mismatch from the pinned to the presented fingerprint", got)
+	}
 }
 
 func TestConnectRequiresAPinnedHostKey(t *testing.T) {
