@@ -146,6 +146,9 @@ func buildRESTConfig(cfg plugin.ConnectConfig) (*rest.Config, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: parse kubeconfig: %v", plugin.ErrInvalidInput, err)
 	}
+	if err := checkKubeconfig(apiCfg); err != nil {
+		return nil, err
+	}
 	overrides := &clientcmd.ConfigOverrides{}
 	if ctxName := strings.TrimSpace(cfg.String("context")); ctxName != "" {
 		overrides.CurrentContext = ctxName
@@ -154,11 +157,11 @@ func buildRESTConfig(cfg plugin.ConnectConfig) (*rest.Config, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: build kubeconfig: %v", plugin.ErrInvalidInput, err)
 	}
-	// An exec credential plugin would run an arbitrary binary on the gateway when
-	// the client authenticates — reject it so an uploaded kubeconfig can never
-	// execute code here.
-	if restCfg.ExecProvider != nil {
-		return nil, fmt.Errorf("%w: kubeconfig exec credential plugins are not allowed; use a token or client certificate", plugin.ErrInvalidInput)
+	// Belt and braces over checkKubeconfig: nothing the gateway would read or
+	// run may survive into the client config.
+	if restCfg.ExecProvider != nil || restCfg.AuthProvider != nil || restCfg.BearerTokenFile != "" ||
+		restCfg.CertFile != "" || restCfg.KeyFile != "" || restCfg.CAFile != "" || restCfg.Proxy != nil {
+		return nil, fmt.Errorf("%w: kubeconfig refers to gateway files, programs or proxies; paste a self-contained kubeconfig with inline *-data fields", plugin.ErrInvalidInput)
 	}
 	return restCfg, nil
 }
