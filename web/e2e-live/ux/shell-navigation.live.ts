@@ -411,6 +411,11 @@ test("dragging in a long list moves the row picked up, and the menu moves it too
     const scroller = nav.locator("[data-sidebar-scroll-region]");
     const folderRow = nav.locator(`[data-row-key="f:${folderId}"]`);
     await expect(folderRow).toBeVisible();
+    if ((await folderRow.getAttribute("aria-expanded")) !== "true") {
+      await folderRow.focus();
+      await page.keyboard.press("ArrowRight");
+    }
+    await expect(folderRow).toHaveAttribute("aria-expanded", "true");
 
     // Pick up the last connection at the very end of the list…
     const last = ids.at(-1)!;
@@ -466,7 +471,7 @@ test("dragging in a long list moves the row picked up, and the menu moves it too
 
     // Drop it right under the expanded folder: it moves into the folder.
     const folderBox = (await folderRow.boundingBox())!;
-    await page.mouse.move(box.x + 60, folderBox.y + folderBox.height + 8, {
+    await page.mouse.move(box.x + 60, folderBox.y + folderBox.height * 0.8, {
       steps: 8,
     });
     await page.waitForTimeout(300);
