@@ -51,8 +51,7 @@ func runConsole(client plugin.ClientStream, banner, prompt string, h consoleHand
 		// x/term copies the whole line for every key it offers the callback,
 		// which turns a large paste quadratic; so the callback is armed only
 		// when input holds a Tab, and disarms itself once it has handled it.
-		var complete func(string, int, rune) (string, int, bool)
-		complete = func(text string, pos int, key rune) (string, int, bool) {
+		complete := func(text string, pos int, key rune) (string, int, bool) {
 			if key != '\t' {
 				return "", 0, false
 			}
