@@ -44,6 +44,12 @@ function resolveTitle(
   }
 }
 
+// invalidatesWorkspace is true for an action that changes something, as
+// opposed to reading or only opening a panel or URL.
+export function invalidatesWorkspace(action: Action): boolean {
+  return action.risk !== RiskLevel.Safe && !action.open;
+}
+
 export function useActionSuccess(runtime: ActionSuccessRuntime) {
   const notify = useNotify();
   const openDialog = useDialogOpener();
@@ -63,7 +69,7 @@ export function useActionSuccess(runtime: ActionSuccessRuntime) {
   // A change made from a header or palette action leaves the open tables stale;
   // they refresh the same way they do after an assistant's change.
   function invalidateAfterChange(action: Action): void {
-    if (action.risk === RiskLevel.Safe || action.open) return;
+    if (!invalidatesWorkspace(action)) return;
     useWorkspaceInvalidationStore().invalidate({
       connectionId: runtime.connectionId(),
       routeId: action.routeId,

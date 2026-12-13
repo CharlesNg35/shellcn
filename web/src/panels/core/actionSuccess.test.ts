@@ -6,7 +6,7 @@ vi.mock("@/composables/useNotify", () => ({
   useNotify: () => ({ success: () => {}, error: () => {} }),
 }));
 
-import { useActionSuccess } from "./actionSuccess";
+import { invalidatesWorkspace, useActionSuccess } from "./actionSuccess";
 import { useDockStore } from "@/stores/dock";
 import { useWorkspaceInvalidationStore } from "@/stores/workspaceInvalidation";
 import { PanelType } from "@/types/projection";
@@ -107,5 +107,15 @@ describe("useActionSuccess invalidation", () => {
       open: "url",
     } as never);
     expect(useWorkspaceInvalidationStore().version("c1")).toBe(0);
+  });
+});
+
+describe("invalidatesWorkspace", () => {
+  it("is true only for actions that change something", () => {
+    expect(invalidatesWorkspace({ risk: "destructive" } as never)).toBe(true);
+    expect(invalidatesWorkspace({ risk: "safe" } as never)).toBe(false);
+    expect(invalidatesWorkspace({ risk: "write", open: "dock" } as never)).toBe(
+      false,
+    );
   });
 });

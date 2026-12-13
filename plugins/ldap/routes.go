@@ -163,6 +163,10 @@ func treeChildren(rc *plugin.RequestContext) (any, error) {
 		return nil, err
 	}
 	entries, err := s.children(dn)
+	if errors.Is(err, plugin.ErrNotFound) {
+		// A branch deleted since the tree last loaded simply has no children.
+		entries, err = nil, nil
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -440,6 +444,8 @@ func searchLimit(s *Session, base string, scope int, filter string, attrs []stri
 		pageSize = limit
 	}
 	timeout := int(s.opts.Timeout.Seconds())
+	s.pagedMu.Lock()
+	defer s.pagedMu.Unlock()
 	paging := ldapv3.NewControlPaging(uint32(pageSize))
 	var entries []*ldapv3.Entry
 	for {

@@ -15,9 +15,12 @@ import (
 )
 
 type Session struct {
-	conn        *ldapv3.Conn
-	opts        options
-	closed      atomic.Bool
+	conn   *ldapv3.Conn
+	opts   options
+	closed atomic.Bool
+	// pagedMu serializes paged searches: OpenLDAP keeps one paged-results
+	// cursor per connection and fails a second concurrent one.
+	pagedMu     sync.Mutex
 	schemaCache schemaCache
 	dseOnce     sync.Once
 	isAD        bool

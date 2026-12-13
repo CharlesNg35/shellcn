@@ -75,6 +75,29 @@ func TestLDAPDepthIntegration(t *testing.T) {
 		}
 	})
 
+	t.Run("concurrent tree loads share one connection", func(t *testing.T) {
+		big := "ou=big," + ou
+		errs := make(chan error, 6)
+		for range 6 {
+			go func() {
+				_, err := treeChildren(rc(ctx, s, map[string]string{"dn": big}, url.Values{"limit": {"200"}}, nil))
+				errs <- err
+			}()
+		}
+		for range 6 {
+			if err := <-errs; err != nil {
+				t.Fatalf("a concurrent paged search failed: %v", err)
+			}
+		}
+	})
+
+	t.Run("a deleted branch has no children rather than an error", func(t *testing.T) {
+		res, err := treeChildren(rc(ctx, s, map[string]string{"dn": "ou=gone," + ou}, nil, nil))
+		if err != nil || len(res.(plugin.Page[plugin.TreeNode]).Items) != 0 {
+			t.Fatalf("children of a missing branch = %v, %v", res, err)
+		}
+	})
+
 	person := "uid=ana," + ou
 	mustAddEntry(ctx, t, s, ou, addEntryBody{RDN: "uid=ana", ObjectClass: "top,person,organizationalPerson,inetOrgPerson", Attributes: map[string][]string{
 		"cn": {"Ana"}, "sn": {"A"}, "mail": {"a@example.org", "ana@example.org"},
