@@ -81,6 +81,40 @@ export function useConnectionCommands() {
     });
   }
 
+  async function moveTo(c: ConnectionSummary, folderId?: string) {
+    try {
+      await conns.moveToFolder(c.id, folderId);
+      const folder = conns.folders.find((f) => f.id === folderId);
+      notify.success(
+        "Connection moved",
+        `${c.name} → ${folder?.name ?? "main list"}`,
+      );
+    } catch (e) {
+      notify.error("Could not move the connection", (e as Error).message);
+    }
+  }
+
+  function moveItems(c: ConnectionSummary): MenuItem | null {
+    const current = c.folderId || undefined;
+    const targets: MenuItem[] = conns.folders
+      .filter((f) => f.id !== current)
+      .map((f) => ({
+        label: f.name,
+        icon: "folder",
+        command: () => void moveTo(c, f.id),
+      }));
+    if (current) {
+      targets.unshift({
+        label: "Main list",
+        icon: "list",
+        command: () => void moveTo(c, undefined),
+      });
+    }
+    return targets.length
+      ? { label: "Move to folder", icon: "folder-input", items: targets }
+      : null;
+  }
+
   function menuItems(c: ConnectionSummary): MenuItem[] {
     const live = ws.isConnected(c.id);
     const entries: (MenuItem | null)[] = [
@@ -97,6 +131,7 @@ export function useConnectionCommands() {
         icon: c.favorite ? "star-off" : "star",
         command: () => void toggleFavorite(c),
       },
+      moveItems(c),
       { separator: true },
       c.canManage
         ? {
@@ -127,5 +162,13 @@ export function useConnectionCommands() {
     return items;
   }
 
-  return { open, toggleFavorite, duplicate, remove, disconnect, menuItems };
+  return {
+    open,
+    toggleFavorite,
+    duplicate,
+    remove,
+    disconnect,
+    moveTo,
+    menuItems,
+  };
 }

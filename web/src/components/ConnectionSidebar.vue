@@ -148,7 +148,21 @@ const renderedRows = computed(() =>
     ? virtualRows.value
     : rows.value.map((data, index) => ({ data, index })),
 );
-const renderedStart = computed(() => renderedRows.value[0]?.index ?? 0);
+
+// While a drag is in progress the rendered window is frozen: Sortable owns the
+// DOM until the drop, and re-windowing under it would hand it rows that no
+// longer match its indices. The moved row is resolved by key at the drop.
+type Rendered = { data: SidebarRow; index: number }[];
+const frozen = ref<{ rows: Rendered; style: Record<string, string> } | null>(
+  null,
+);
+const shownRows = computed(() => frozen.value?.rows ?? renderedRows.value);
+const shownStyle = computed(() => {
+  if (frozen.value) return frozen.value.style;
+  if (!virtual.value) return undefined;
+  const style = wrapperProps.value.style;
+  return { ...style } as Record<string, string>;
+});
 
 const reorderDisabled = computed(
   () => filtering.value || Boolean(props.collapsed),
@@ -324,19 +338,32 @@ function applyOptimisticLayout(): void {
 }
 
 function onDragStart(): void {
+  frozen.value = {
+    rows: [...renderedRows.value],
+    style: { ...(shownStyle.value ?? {}) },
+  };
   dragging.value = true;
   settling.value = false;
 }
 
 function onDragEnd(event?: { oldIndex?: number; newIndex?: number }): void {
+  const snapshot = frozen.value?.rows ?? renderedRows.value;
+  frozen.value = null;
   dragging.value = false;
   if (reorderDisabled.value) return;
-  const from = event?.oldIndex;
-  const to = event?.newIndex;
-  if (from !== undefined && to !== undefined && from !== to) {
-    const start = renderedStart.value;
-    const moved = rows.value[start + from];
-    tree.value = moveRow(tree.value, rows.value, start + from, start + to);
+  const movedKey =
+    event?.oldIndex === undefined
+      ? undefined
+      : snapshot[event.oldIndex]?.data.key;
+  const targetKey =
+    event?.newIndex === undefined
+      ? undefined
+      : snapshot[event.newIndex]?.data.key;
+  const from = rows.value.findIndex((r) => r.key === movedKey);
+  const to = rows.value.findIndex((r) => r.key === targetKey);
+  if (from >= 0 && to >= 0 && from !== to) {
+    const moved = rows.value[from];
+    tree.value = moveRow(tree.value, rows.value, from, to);
     droppedId.value =
       moved?.kind === "folder" ? moved.folder.id : moved?.connection.id;
     if (droppedId.value) startDropFade();
@@ -361,7 +388,112 @@ function go(connection: ConnectionSummary): void {
   commands.open(connection.id);
 }
 
-defineExpose({ rows });
+// Roving focus over the whole list, not just the rows in the DOM: the
+// focused index moves, the list scrolls it into view, then it takes focus.
+const focusIndex = ref(-1);
+const tabStop = computed(() => {
+  if (focusIndex.value >= 0 && focusIndex.value < rows.value.length) {
+    return focusIndex.value;
+  }
+  return Math.max(0, activeRowIndex());
+});
+
+async function focusRow(index: number): Promise<void> {
+  const el = scrollEl.value;
+  const row = rows.value[index];
+  if (!el || !row) return;
+  focusIndex.value = index;
+  const top = index * ROW_HEIGHT;
+  if (top < el.scrollTop) el.scrollTop = top;
+  else if (top + ROW_HEIGHT > el.scrollTop + el.clientHeight) {
+    el.scrollTop = top + ROW_HEIGHT - el.clientHeight;
+  }
+  await nextTick();
+  await nextTick();
+  Array.from(el.querySelectorAll<HTMLElement>("[data-row-key]"))
+    .find((node) => node.dataset.rowKey === row.key)
+    ?.focus();
+}
+
+function parentIndex(row: SidebarRow): number {
+  if (row.kind !== "connection" || !row.folderId) return -1;
+  return rows.value.findIndex((r) => r.key === `f:${row.folderId}`);
+}
+
+function rowMenu(row: SidebarRow, target: HTMLElement): void {
+  const rect = target.getBoundingClientRect();
+  const at = new MouseEvent("contextmenu", {
+    clientX: rect.left + 24,
+    clientY: rect.bottom,
+  });
+  Object.defineProperty(at, "currentTarget", { value: target });
+  if (row.kind === "connection") openConnectionMenu(at, row.connection);
+  else openFolderMenu(at, row.folder);
+}
+
+function activate(row: SidebarRow): void {
+  if (row.kind === "connection") go(row.connection);
+  else if (props.collapsed) revealFolder(row.folder.id);
+  else toggleFolder(row.folder.id);
+}
+
+function onTreeKey(event: KeyboardEvent): void {
+  const target = event.target as HTMLElement;
+  const key = target.closest<HTMLElement>("[data-row-key]")?.dataset.rowKey;
+  const index = rows.value.findIndex((r) => r.key === key);
+  const row = rows.value[index];
+  if (!row) return;
+  const last = rows.value.length - 1;
+  let next: number | null = null;
+  switch (event.key) {
+    case "ArrowDown":
+      next = Math.min(last, index + 1);
+      break;
+    case "ArrowUp":
+      next = Math.max(0, index - 1);
+      break;
+    case "Home":
+      next = 0;
+      break;
+    case "End":
+      next = last;
+      break;
+    case "ArrowRight":
+      if (row.kind === "folder" && !props.collapsed) {
+        if (!row.expanded) toggleFolder(row.folder.id);
+        else next = Math.min(last, index + 1);
+      }
+      break;
+    case "ArrowLeft":
+      if (row.kind === "folder" && row.expanded) toggleFolder(row.folder.id);
+      else if (parentIndex(row) >= 0) next = parentIndex(row);
+      break;
+    case "Enter":
+    case " ":
+      activate(row);
+      break;
+    case "ContextMenu":
+      rowMenu(row, target);
+      break;
+    case "F10":
+      if (!event.shiftKey) return;
+      rowMenu(row, target);
+      break;
+    default:
+      return;
+  }
+  event.preventDefault();
+  if (next !== null && next !== index) void focusRow(next);
+  else focusIndex.value = index;
+}
+
+function rowLabel(row: SidebarRow): string {
+  return row.kind === "connection"
+    ? row.connection.name
+    : `${row.folder.name}, ${row.count} connection${row.count === 1 ? "" : "s"}`;
+}
+
+defineExpose({ rows, focusRow });
 </script>
 
 <template>
@@ -437,15 +569,17 @@ defineExpose({ rows });
         @scroll="updateScrollShadow"
       >
         <div
-          :style="virtual ? wrapperProps.style : undefined"
-          role="list"
+          :style="shownStyle"
+          role="tree"
           :aria-label="`Connections (${conns.connections.length})`"
+          @keydown="onTreeKey"
         >
           <VueDraggable
-            :model-value="renderedRows"
+            :model-value="shownRows"
             handle=".connection-sidebar-drag-item"
             :disabled="reorderDisabled"
-            :scroll="!virtual"
+            :scroll="true"
+            :scroll-sensitivity="48"
             :animation="150"
             chosen-class="connection-sidebar-sortable-chosen"
             drag-class="connection-sidebar-sortable-drag"
@@ -454,12 +588,24 @@ defineExpose({ rows });
             @end="onDragEnd"
           >
             <div
-              v-for="{ data: row } in renderedRows"
+              v-for="{ data: row, index } in shownRows"
               :key="row.key"
-              role="listitem"
-              class="h-11 pb-1"
+              role="treeitem"
+              class="h-11 rounded-md pb-1 focus-visible:outline-none [&:focus-visible>*]:ring-2 [&:focus-visible>*]:ring-primary-500/50"
               :class="row.depth ? 'pl-4' : ''"
               :data-row-key="row.key"
+              :tabindex="index === tabStop ? 0 : -1"
+              :aria-level="row.depth + 1"
+              :aria-setsize="row.size"
+              :aria-posinset="row.pos"
+              :aria-label="rowLabel(row)"
+              :aria-expanded="row.kind === 'folder' ? row.expanded : undefined"
+              :aria-current="
+                row.kind === 'connection' && activeId === row.connection.id
+                  ? 'page'
+                  : undefined
+              "
+              @focus="focusIndex = index"
             >
               <ConnectionSidebarItem
                 v-if="row.kind === 'connection'"

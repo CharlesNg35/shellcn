@@ -146,6 +146,19 @@ export const useConnectionsStore = defineStore("connections", () => {
     return byId(created.id) ?? created;
   }
 
+  // Puts a connection at the end of a folder (or of the main list), the
+  // keyboard and menu counterpart of dragging it there.
+  async function moveToFolder(id: string, folderId?: string): Promise<void> {
+    const sortOrder =
+      Math.max(
+        -1,
+        ...connections.value
+          .filter((c) => c.id !== id && (c.folderId || undefined) === folderId)
+          .map((c) => c.sortOrder ?? 0),
+      ) + 1;
+    await saveLayout([{ connectionId: id, folderId, sortOrder }]);
+  }
+
   async function deleteFolder(id: string): Promise<void> {
     const deleted = folders.value.find((f) => f.id === id);
     const targetParentId = deleted?.parentId;
@@ -222,6 +235,7 @@ export const useConnectionsStore = defineStore("connections", () => {
     updateFolder,
     deleteFolder,
     saveLayout,
+    moveToFolder,
     setFavorite,
     duplicateConnection,
     projection,

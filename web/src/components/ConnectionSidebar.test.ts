@@ -340,4 +340,81 @@ describe("ConnectionSidebar", () => {
       folders: [{ folderId: "f1", sortOrder: 0 }],
     });
   });
+
+  it("moves the row picked up even when the list scrolls mid-drag", async () => {
+    let saved: { items: { connectionId: string; sortOrder: number }[] } | null =
+      null;
+    installFetch((url, init) => {
+      if (url.endsWith("/api/connections/layout") && init?.method === "PUT") {
+        saved = JSON.parse(String(init.body));
+      }
+      return { body: { ok: true } };
+    });
+    const conns = useConnectionsStore();
+    conns.loaded = true;
+    conns.connections = many(250);
+
+    const wrapper = mountSidebar({ activeId: null, query: "" });
+    await flushPromises();
+    const draggable = wrapper.findComponent({ name: "VueDraggable" });
+    const scroller = wrapper.get("[data-sidebar-scroll-region]");
+
+    draggable.vm.$emit("start");
+    Object.defineProperty(scroller.element, "scrollTop", {
+      value: 6000,
+      configurable: true,
+    });
+    await scroller.trigger("scroll");
+    await flushPromises();
+    expect(wrapper.find('[data-connection-id="c-2"]').exists()).toBe(true);
+
+    draggable.vm.$emit("end", { oldIndex: 2, newIndex: 0 });
+    await vi.waitFor(() => expect(saved).not.toBeNull());
+    const order = [...saved!.items]
+      .sort((a, b) => a.sortOrder - b.sortOrder)
+      .map((i) => i.connectionId);
+    expect(order.slice(0, 4)).toEqual(["c-2", "c-0", "c-1", "c-3"]);
+  });
+
+  it("exposes a tree with positions and roving arrow-key focus", async () => {
+    installFetch(() => ({ body: { ok: true } }));
+    localStorage.setItem(
+      "shellcn:connection-folders:expanded",
+      JSON.stringify({ f2: true }),
+    );
+    const conns = useConnectionsStore();
+    conns.loaded = true;
+    conns.folders = [
+      { id: "f2", name: "Databases", color: "teal", sortOrder: 0 },
+    ];
+    conns.connections = connections;
+
+    const wrapper = mountSidebar({ activeId: null, query: "" });
+    await flushPromises();
+    expect(wrapper.find('[role="tree"]').exists()).toBe(true);
+    const items = wrapper.findAll('[role="treeitem"]');
+    expect(
+      items.map((i) => [
+        i.attributes("aria-level"),
+        i.attributes("aria-posinset"),
+        i.attributes("aria-setsize"),
+        i.attributes("tabindex"),
+      ]),
+    ).toEqual([
+      ["1", "1", "2", "0"],
+      ["2", "1", "1", "-1"],
+      ["1", "2", "2", "-1"],
+    ]);
+    expect(items[0]!.attributes("aria-expanded")).toBe("true");
+
+    await items[0]!.trigger("keydown", { key: "End" });
+    await flushPromises();
+    expect(
+      wrapper.findAll('[role="treeitem"]')[2]!.attributes("tabindex"),
+    ).toBe("0");
+
+    await items[0]!.trigger("keydown", { key: "ArrowLeft" });
+    await flushPromises();
+    expect(wrapper.findAll('[role="treeitem"]')).toHaveLength(2);
+  });
 });

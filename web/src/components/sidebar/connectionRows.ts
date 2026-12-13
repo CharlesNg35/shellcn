@@ -5,7 +5,15 @@ import type {
 } from "../connectionTree";
 import type { ConnectionFolder, ConnectionSummary } from "@/types/projection";
 
-export interface FolderRow {
+// pos and size are the row's 1-based position among its siblings and the
+// sibling count, for aria-posinset and aria-setsize: a virtual list only has
+// a window of rows in the DOM, so assistive tech cannot count them itself.
+interface RowPlace {
+  pos: number;
+  size: number;
+}
+
+export interface FolderRow extends RowPlace {
   kind: "folder";
   key: string;
   depth: 0;
@@ -14,7 +22,7 @@ export interface FolderRow {
   expanded: boolean;
 }
 
-export interface ConnectionRow {
+export interface ConnectionRow extends RowPlace {
   kind: "connection";
   key: string;
   depth: 0 | 1;
@@ -117,13 +125,17 @@ export function flattenRows(
   rail = false,
 ): SidebarRow[] {
   const rows: SidebarRow[] = [];
-  for (const item of tree) {
+  const size = tree.length;
+  for (const [index, item] of tree.entries()) {
+    const pos = index + 1;
     if (item.kind === "connection") {
       rows.push({
         kind: "connection",
         key: `c:${item.connection.id}`,
         depth: 0,
         connection: item.connection,
+        pos,
+        size,
       });
       continue;
     }
@@ -135,9 +147,12 @@ export function flattenRows(
       folder: item,
       count: folderCount(item),
       expanded,
+      pos,
+      size,
     });
     if (!expanded) continue;
-    for (const child of item.children) {
+    const children = item.children.filter((c) => c.kind === "connection");
+    for (const [childIndex, child] of children.entries()) {
       if (child.kind !== "connection") continue;
       rows.push({
         kind: "connection",
@@ -145,6 +160,8 @@ export function flattenRows(
         depth: 1,
         connection: child.connection,
         folderId: item.id,
+        pos: childIndex + 1,
+        size: children.length,
       });
     }
   }

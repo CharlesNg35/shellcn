@@ -121,6 +121,7 @@ function shareTitle(c: ConnectionSummary): string {
       v-if="collapsed"
       v-tooltip.right="connection.name"
       type="button"
+      tabindex="-1"
       class="relative flex h-9 w-9 items-center justify-center rounded-full text-muted-color transition-colors"
       :class="[
         !dragging &&
@@ -151,6 +152,7 @@ function shareTitle(c: ConnectionSummary): string {
       </span>
       <button
         type="button"
+        tabindex="-1"
         class="flex min-w-0 flex-1 flex-col overflow-hidden rounded text-left focus-visible:ring-2 focus-visible:ring-primary-500/40 focus-visible:outline-none"
         :title="connection.name"
         :aria-describedby="statusId"

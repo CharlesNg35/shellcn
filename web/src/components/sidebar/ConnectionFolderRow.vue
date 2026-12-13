@@ -50,6 +50,7 @@ function iconClass(): string {
       class="relative h-9 w-9 p-0"
       :class="iconClass()"
       :aria-label="`Open folder ${folder.name}`"
+      tabindex="-1"
       @click="emit('reveal', folder.id)"
     >
       <AppIcon :icon="{ type: 'lucide', value: 'folder' }" :size="16" />
@@ -86,6 +87,7 @@ function iconClass(): string {
     </span>
     <button
       type="button"
+      tabindex="-1"
       class="flex min-w-0 flex-1 flex-col overflow-hidden rounded text-left font-medium text-surface-800 focus-visible:ring-2 focus-visible:ring-primary-500/40 focus-visible:outline-none dark:text-surface-100"
       :title="folder.name"
       :aria-label="`${expanded ? 'Collapse' : 'Expand'} ${folder.name}`"
@@ -108,6 +110,7 @@ function iconClass(): string {
       class="m-0 -mr-2.25 h-7 w-7 shrink-0 justify-center p-0 opacity-70 transition-opacity group-hover:opacity-100"
       title="Folder actions"
       aria-label="Folder actions"
+      tabindex="-1"
       aria-haspopup="true"
       @click.stop="emit('menu', $event, folder)"
     >
