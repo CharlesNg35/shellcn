@@ -20,6 +20,8 @@ import {
   useResizeObserver,
 } from "@vueuse/core";
 import Paginator, { type PageState } from "primevue/paginator";
+import TableLoadAllBar from "./stream/TableLoadAllBar.vue";
+import { useLoadAll } from "./stream/useLoadAll";
 import Dialog from "primevue/dialog";
 import Button from "primevue/button";
 import InputText from "primevue/inputtext";
@@ -389,6 +391,58 @@ function exportPageFetch(
     { ...pageRequest(0), cursor, limit },
     signal,
   );
+}
+
+// "Load all" walks the whole view into the grid instead of one page.
+const loadAll = useLoadAll(exportPageFetch);
+const canLoadAll = computed(
+  () =>
+    first.value > 0 || hasMore.value || (total.value ?? 0) > rows.value.length,
+);
+
+async function streamAll(): Promise<void> {
+  loading.value = true;
+  error.value = null;
+  selection.value = [];
+  stagedEdits.clear();
+  const seq = ++loadSeq;
+  try {
+    await loadDynamicColumns();
+    if (seq !== loadSeq) return;
+    first.value = 0;
+    await loadAll.stream((items, replace) => {
+      if (seq !== loadSeq) return loadAll.abort();
+      items.forEach(assignRid);
+      if (replace) {
+        rows.value = items;
+        loading.value = false;
+      } else {
+        rows.value.push(...items);
+      }
+      total.value = loadAll.total.value;
+      hasMore.value = false;
+    });
+  } catch (e) {
+    if (seq === loadSeq) error.value = (e as Error).message;
+  } finally {
+    if (seq === loadSeq) loading.value = false;
+  }
+}
+
+function showAll(): void {
+  void confirmRowReplacement(async () => {
+    loadAll.on.value = true;
+    await load(0);
+  });
+}
+
+function showPages(): void {
+  void confirmRowReplacement(async () => {
+    loadAll.exit();
+    first.value = 0;
+    resetCursors();
+    await load(0);
+  });
 }
 
 // --- editing -----------------------------------------------------------------
@@ -1194,6 +1248,7 @@ const deletes = createDeleteTracker();
 async function load(targetFirst = first.value): Promise<void> {
   if (!props.source) return;
   if (blockPendingRowReplacement()) return;
+  if (loadAll.on.value) return streamAll();
   loading.value = true;
   error.value = null;
   selection.value = [];
@@ -1890,6 +1945,8 @@ onDeactivated(() => {
 
 function canAutoRefresh(): boolean {
   if (!props.source || loading.value || committing.value) return false;
+  // Re-reading a whole view on a timer would stream it all again.
+  if (loadAll.on.value) return false;
   if (refreshing.value) return false;
   // The edited cell can unmount without a complete/cancel event, so the flag is
   // only meaningful while its row is still on screen.
@@ -1997,6 +2054,7 @@ vueWatch(
 vueWatch(
   () => stateKey.value,
   () => {
+    loadAll.exit();
     resetCursors();
     restoreTableState();
     layout.reload();
@@ -2378,8 +2436,18 @@ onUnmounted(() => {
             />
           </table>
         </div>
+        <TableLoadAllBar
+          v-if="loadAll.on.value"
+          :phase="loadAll.phase.value"
+          :loaded="loadAll.loaded.value"
+          :total="loadAll.total.value"
+          :error="loadAll.error.value"
+          @stop="loadAll.stop()"
+          @reload="guardedLoad(0)"
+          @pages="showPages"
+        />
         <Paginator
-          v-if="!compact"
+          v-else-if="!compact"
           :first="first"
           :rows="pageSize"
           :total-records="totalRecords"
@@ -2387,7 +2455,20 @@ onUnmounted(() => {
           template="RowsPerPageDropdown FirstPageLink PrevPageLink CurrentPageReport NextPageLink"
           :current-page-report-template="pageReport"
           @page="onPage"
-        />
+        >
+          <template v-if="canLoadAll" #end>
+            <Button
+              type="button"
+              size="small"
+              variant="text"
+              severity="secondary"
+              label="Load all"
+              title="Show every row of this view in one scrolling grid"
+              data-test="table-load-all-start"
+              @click="showAll"
+            />
+          </template>
+        </Paginator>
       </div>
       <div
         v-if="scrollLeft"

@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { startPerf, type PerfReport } from "../perf";
 import { measureMemory } from "../heap";
+import { snap } from "../snap";
 import { expandTree, expect, main, openTreeItem, test } from "../smoke";
 
 // Budget from the UX audit: rendering a 500-row result raises no long task.
@@ -231,3 +232,84 @@ test("table perf: 1000-row page changes", async ({ page, connectLive }) => {
     worstLongestMs: longest.at(-1),
   });
 });
+
+// Peak JS heap while a load streams in, sampled every 50 ms without forcing a
+// GC, so a transient spike shows next to the settled post-GC heap.
+async function startPeakHeap(page: Page): Promise<() => Promise<number>> {
+  await page.evaluate(() => {
+    const w = window as unknown as { __peak: number; __peakTimer: number };
+    const used = () =>
+      (performance as unknown as { memory: { usedJSHeapSize: number } }).memory
+        .usedJSHeapSize;
+    w.__peak = used();
+    w.__peakTimer = window.setInterval(() => {
+      w.__peak = Math.max(w.__peak, used());
+    }, 50);
+  });
+  return () =>
+    page.evaluate(() => {
+      const w = window as unknown as { __peak: number; __peakTimer: number };
+      clearInterval(w.__peakTimer);
+      return Math.round((w.__peak / 1024 / 1024) * 10) / 10;
+    });
+}
+
+// "Load all" streams a whole view past the 1000-row page cap. Orders searched
+// for "paid" is 50,000 rows; customers named "Customer 1…" is 11,111.
+for (const { table, term, rows } of [
+  { table: "customers", term: "Customer 1", rows: 11_111 },
+  { table: "orders", term: "paid", rows: 50_000 },
+]) {
+  test(`table perf: load all ${rows.toLocaleString("en-US")} rows`, async ({
+    page,
+    connectLive,
+  }) => {
+    test.setTimeout(300_000);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await connectLive("postgresql");
+    await expandTree(page, ["Databases", "shop", "public"]);
+    await openTreeItem(page, table);
+    const firstRow = main(page).locator("tbody tr[data-rid]").first();
+    await expect(firstRow).toBeVisible({ timeout: 30_000 });
+    await main(page).getByPlaceholder("Filter…").fill(term);
+    await expect(
+      main(page).getByText(
+        new RegExp(`of (${rows}|${rows.toLocaleString("en-US")})$`),
+      ),
+    ).toBeVisible({ timeout: 30_000 });
+    const before = await measureMemory(page);
+    const peak = await startPeakHeap(page);
+    const stop = await startPerf(page);
+    const t0 = Date.now();
+    await main(page).locator('[data-test="table-load-all-start"]').click();
+    const status = main(page).locator('[data-test="table-load-all-status"]');
+    await expect(status).toHaveText(
+      `All ${rows.toLocaleString("en-US")} rows`,
+      { timeout: 240_000 },
+    );
+    const loadMs = Date.now() - t0;
+    const load = await stop();
+    const peakMB = await peak();
+    const scrollStop = await startPerf(page);
+    await scrollResults(page);
+    const scroll = await scrollStop();
+    const after = await measureMemory(page);
+    report(`load-all-${rows}`, {
+      loadMs,
+      longTasks: load.longTasks,
+      longestMs: load.longestMs,
+      blockingMs: load.blockingMs,
+      heapBeforeMB: before.heapMB,
+      heapPeakMB: peakMB,
+      heapAfterMB: after.heapMB,
+      nodes: after.nodes,
+      scrollFps: scroll.fpsAvg,
+      scrollLongestMs: scroll.longestMs,
+    });
+    expect(await main(page).locator("tbody tr[data-rid]").count()).toBeLessThan(
+      200,
+    );
+    await snap(page, `load-all-${rows}`);
+    if (strict) expect(load.longestMs).toBeLessThan(LONGEST_TASK_MS * 2);
+  });
+}
