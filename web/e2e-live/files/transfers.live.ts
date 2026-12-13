@@ -16,11 +16,19 @@ function row(page: Page, label: string) {
   return main(page).getByRole("button", { name: label, exact: true });
 }
 
-// Toasts sit over the bottom of the panel and pause while hovered, so the
-// pointer moves away until they fade, as a person would wait.
-async function waitForToast(page: Page, text: string): Promise<void> {
-  await page.mouse.move(0, 0);
-  await expect(page.getByText(text)).toHaveCount(0, { timeout: 15_000 });
+// A toast is up and hovered (which pauses it) while the user reaches for a
+// tray button: it must sit above the tray, never over it.
+async function expectToastClearOfTray(page: Page, text: string): Promise<void> {
+  const toast = page.locator(".shell-toast", { hasText: text }).last();
+  await expect(toast).toBeVisible();
+  await toast.hover();
+  await expect
+    .poll(async () => {
+      const t = await toast.boundingBox();
+      const r = await tray(page).boundingBox();
+      return t && r ? Math.round(r.y - (t.y + t.height)) : -1;
+    })
+    .toBeGreaterThanOrEqual(0);
 }
 
 function tray(page: Page) {
@@ -88,8 +96,7 @@ test("transfers: several files upload with their own progress, cancel and retry"
     .click();
   await expect(tray(page)).toContainText("Cancelled");
   await expect(tray(page)).toContainText("3 done", { timeout: 60_000 });
-  await expect(page.getByText("Uploaded 3 files.").last()).toBeVisible();
-  await waitForToast(page, "Uploaded 3 files.");
+  await expectToastClearOfTray(page, "Uploaded 3 files.");
   expect(sh(`ls ${dir}`).split("\n").filter(Boolean).sort()).toEqual([
     "four.bin",
     "one.bin",
