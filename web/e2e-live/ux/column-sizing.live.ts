@@ -136,8 +136,8 @@ test("column sizing: postgresql sessions and a wide table", async ({
   await expect.poll(width).toBe(fitted);
 
   await drag();
-  await main(page).getByTestId("column-chooser").click();
-  await page.getByTestId("column-autofit-all").click();
+  await main(page).locator('[data-test="column-chooser"]').click();
+  await page.locator('[data-test="column-autofit-all"]').click();
   await page.keyboard.press("Escape");
   await expect.poll(width).toBe(fitted);
 });

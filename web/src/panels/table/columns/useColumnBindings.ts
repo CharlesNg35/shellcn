@@ -135,7 +135,7 @@ export function useColumnBindings(o: ColumnBindingOptions) {
         sig,
         style,
         head: {
-          class: "group/th relative",
+          class: "group/th @container/th relative",
           "data-col-head": col.key,
           "aria-colindex": colIndex,
           ...mark,

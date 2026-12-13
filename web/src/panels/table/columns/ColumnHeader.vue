@@ -108,16 +108,17 @@ const title = computed(() =>
       <AppIcon :icon="{ type: 'lucide', value: 'filter' }" :size="12" />
     </Button>
   </span>
-  <!-- Hover tools overlay the header instead of reserving width in it. -->
+  <!-- Hover tools overlay the header instead of reserving width in it; in a
+       narrow header only the menu stays, so a click still sorts. -->
   <span
     class="pointer-events-none absolute inset-y-0 flex items-center gap-0.5 bg-surface-50 px-1 opacity-0 transition-opacity group-focus-within/th:pointer-events-auto group-focus-within/th:opacity-100 group-hover/th:pointer-events-auto group-hover/th:opacity-100 dark:bg-surface-900"
-    :class="numeric ? 'left-1' : 'right-2'"
+    :class="numeric ? 'left-0.5' : 'right-1.5'"
   >
     <AppIcon
       v-if="sortable && !sorted"
       :icon="{ type: 'lucide', value: 'arrow-up-down' }"
       :size="12"
-      class="mx-0.5 text-surface-400"
+      class="mx-0.5 text-surface-400 @max-[8rem]/th:hidden"
       aria-hidden="true"
       data-test="sort-hint"
     />
@@ -131,7 +132,7 @@ const title = computed(() =>
       :aria-label="`Filter ${col.label}`"
       aria-pressed="false"
       data-test="column-filter-button"
-      :pt="{ root: 'p-1' }"
+      :pt="{ root: 'p-1 @max-[8rem]/th:hidden' }"
       @click.stop="emit('filter', $event)"
     >
       <AppIcon :icon="{ type: 'lucide', value: 'filter' }" :size="12" />
@@ -145,7 +146,7 @@ const title = computed(() =>
       :aria-label="`Column options for ${col.label}`"
       aria-haspopup="menu"
       data-test="column-menu-button"
-      :pt="{ root: 'p-1' }"
+      :pt="{ root: 'p-0.5' }"
       @click.stop="emit('menu', $event)"
     >
       <AppIcon

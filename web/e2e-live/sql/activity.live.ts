@@ -185,10 +185,11 @@ test("postgresql activity: a numeric header sorts numerically both ways", async 
     const want = [...got].sort((a, b) => (desc ? b - a : a - b));
     return got.length > 1 && got.every((v, i) => v === want[i]);
   };
-  await header.click();
+  const label = header.getByText("PID", { exact: true });
+  await label.click();
   await expect(header).toHaveAttribute("aria-sort", "ascending");
   await expect.poll(sorted(false)).toBe(true);
-  await header.click();
+  await label.click();
   await expect(header).toHaveAttribute("aria-sort", "descending");
   await expect.poll(sorted(true)).toBe(true);
 });
