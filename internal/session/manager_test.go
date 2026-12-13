@@ -21,13 +21,21 @@ type fakeSession struct {
 	mu        sync.Mutex
 	closed    bool
 	healthErr error
+	checks    int
 	channel   plugin.Channel
 }
 
 func (f *fakeSession) HealthCheck(context.Context) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.checks++
 	return f.healthErr
+}
+
+func (f *fakeSession) healthChecks() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.checks
 }
 
 func (f *fakeSession) setHealthErr(err error) {
@@ -486,5 +494,65 @@ func TestFailureReasonIsTheUserMessage(t *testing.T) {
 	})
 	if snap, _ := m.Status(key); snap.Reason != "the server rejected the password" {
 		t.Fatalf("reason = %q, want it without the error kind", snap.Reason)
+	}
+}
+
+type fakeClock struct {
+	mu sync.Mutex
+	t  time.Time
+}
+
+func (c *fakeClock) now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.t
+}
+
+func (c *fakeClock) advance(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.t = c.t.Add(d)
+}
+
+func TestSweepsHealthCheckEachSessionOncePerHealthInterval(t *testing.T) {
+	clock := &fakeClock{t: time.Unix(1_000_000, 0)}
+	// The janitor's own ticker (5 s) never fires here; the test sweeps on
+	// that cadence by hand.
+	m := session.New(session.Options{HealthInterval: 30 * time.Second, LeaseTTL: 15 * time.Second, IdleTimeout: time.Hour})
+	defer m.Shutdown()
+	session.SetClock(m, clock.now)
+	fs := &fakeSession{}
+	key := session.Key{ConnectionID: "c1", ActorScope: "u1"}
+	if _, err := m.Acquire(context.Background(), key, "u1", connector(fs, nil)); err != nil {
+		t.Fatalf("acquire: %v", err)
+	}
+	if n := fs.healthChecks(); n != 1 {
+		t.Fatalf("health checks after connect = %d, want 1", n)
+	}
+
+	want := map[time.Duration]int{25 * time.Second: 1, 30 * time.Second: 2, 55 * time.Second: 2, 60 * time.Second: 3, 65 * time.Second: 3}
+	for elapsed := 5 * time.Second; elapsed <= 65*time.Second; elapsed += 5 * time.Second {
+		clock.advance(5 * time.Second)
+		session.Sweep(m)
+		if n, ok := want[elapsed]; ok && fs.healthChecks() != n {
+			t.Fatalf("health checks %s after connect = %d, want %d", elapsed, fs.healthChecks(), n)
+		}
+	}
+}
+
+func TestSweepJustShortOfTheIntervalStillChecks(t *testing.T) {
+	clock := &fakeClock{t: time.Unix(1_000_000, 0)}
+	m := session.New(session.Options{HealthInterval: 30 * time.Second, LeaseTTL: 15 * time.Second, IdleTimeout: time.Hour})
+	defer m.Shutdown()
+	session.SetClock(m, clock.now)
+	fs := &fakeSession{}
+	key := session.Key{ConnectionID: "c1", ActorScope: "u1"}
+	if _, err := m.Acquire(context.Background(), key, "u1", connector(fs, nil)); err != nil {
+		t.Fatalf("acquire: %v", err)
+	}
+	clock.advance(30*time.Second - 10*time.Millisecond)
+	session.Sweep(m)
+	if n := fs.healthChecks(); n != 2 {
+		t.Fatalf("health checks = %d, want a sweep a few ms early to still check", n)
 	}
 }

@@ -95,6 +95,19 @@ func (o Options) withDefaults() Options {
 	return o
 }
 
+// tick is how often the janitor sweeps: often enough to renew leases on time,
+// while health checks still wait out HealthInterval per session.
+func (o Options) tick() time.Duration {
+	return min(o.HealthInterval, o.RenewInterval)
+}
+
+// healthDue reports whether a session last checked at last needs a check now.
+// Half a tick of slack keeps a sweep that runs a little early from pushing
+// the check a whole tick later.
+func (o Options) healthDue(last, now time.Time) bool {
+	return now.Sub(last) >= o.HealthInterval-o.tick()/2
+}
+
 type entry struct {
 	mu              sync.Mutex
 	key             Key
@@ -400,11 +413,7 @@ func (e *entry) shutdown() {
 
 func (m *Manager) janitor() {
 	defer m.wg.Done()
-	interval := m.opts.HealthInterval
-	if m.opts.RenewInterval < interval {
-		interval = m.opts.RenewInterval
-	}
-	ticker := time.NewTicker(interval)
+	ticker := time.NewTicker(m.opts.tick())
 	defer ticker.Stop()
 	for {
 		select {
@@ -435,6 +444,7 @@ func (m *Manager) sweep() {
 		sess := e.sess
 		closed := e.closed
 		lease := e.lease
+		lastHealthCheck := e.lastHealthCheck
 		e.mu.Unlock()
 
 		if closed {
@@ -451,7 +461,7 @@ func (m *Manager) sweep() {
 			m.Close(e.key)
 			continue
 		}
-		if sess == nil {
+		if sess == nil || !m.opts.healthDue(lastHealthCheck, checkedAt) {
 			continue
 		}
 		if err := sess.HealthCheck(ctx); err != nil {
