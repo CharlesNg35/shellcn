@@ -343,6 +343,13 @@ test("data grid: the header is one tab stop that arrows walk", async ({
   await expect(menu).toBeHidden();
   await expect.poll(async () => (await active()).head).toBe("email");
 
+  // A menu opened from the keyboard starts on its first item.
+  await page.keyboard.press("Shift+F10");
+  await expect(menu).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(header(page, "email")).toHaveAttribute("aria-sort", "ascending");
+  await expect.poll(async () => (await active()).head).toBe("email");
+
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press(" ");
   const row = grid(page).locator("tbody tr[data-rid]").first();

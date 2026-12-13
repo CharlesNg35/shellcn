@@ -325,6 +325,16 @@ const dialogContent = {
   tabindex: "-1",
   "data-shell-dialog-content": "",
 };
+// A dialog whose body is read-only text and may scroll (nothing inside takes
+// focus) must be a named, focusable region so the keyboard can scroll it.
+export function dialogScrollRegion(label: string) {
+  return {
+    ...dialogContent,
+    tabindex: "0",
+    role: "region",
+    "aria-label": label,
+  };
+}
 const dialogFooter =
   "flex shrink-0 items-center justify-end gap-2 border-t border-surface-200 px-5 py-3.5 dark:border-surface-800";
 // A form dialog opens on its first field; any other dialog opens on its

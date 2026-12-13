@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { a11yViolations } from "../a11y";
 import { connectionSpecs } from "../connections";
 import { live } from "../env";
 import {
@@ -347,6 +348,41 @@ test("on a Mac, Option keys type text and tab keys use Ctrl", async ({
   await expect(sheet).toContainText("⌘ K");
   await expect(sheet).toContainText("Ctrl W");
   await snapCurrent(page, "mac-shortcuts");
+});
+
+test("the shortcut sheet scrolls from the keyboard and passes axe", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await expect(page.locator('[data-test="connection-count"]')).toBeVisible();
+  await page.keyboard.press("Shift+?");
+  const region = page.getByRole("region", { name: "Shortcut list" });
+  await expect(region).toBeVisible();
+  const overflows = await region.evaluate(
+    (el) => el.scrollHeight > el.clientHeight,
+  );
+  if (overflows) {
+    await region.focus();
+    await page.keyboard.press("End");
+    await expect
+      .poll(() => region.evaluate((el) => el.scrollTop))
+      .toBeGreaterThan(0);
+    await expect(region.locator("dt").last()).toBeInViewport();
+    await page.keyboard.press("Home");
+    await expect(region.getByText("Open a column header's menu")).toBeVisible();
+  }
+  for (const dark of [false, true]) {
+    await page.evaluate(
+      (d) => document.documentElement.classList.toggle("dark", d),
+      dark,
+    );
+    expect(
+      await a11yViolations(page, { include: '[role="dialog"]' }),
+      `shortcut sheet (${dark ? "dark" : "light"})`,
+    ).toEqual([]);
+  }
+  await snapCurrent(page, "shortcut-sheet-scrolled");
 });
 
 test("dragging in a long list moves the row picked up, and the menu moves it too", async ({

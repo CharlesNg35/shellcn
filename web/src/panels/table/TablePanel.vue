@@ -1233,7 +1233,19 @@ function openHeaderMenu(event: Event, col: ColumnSpec): void {
     (event.currentTarget as HTMLElement | null)?.closest<HTMLElement>("th") ??
     (event.currentTarget as HTMLElement);
   headerTarget.value = { col, anchor };
+  headerMenuByKey = (event as MouseEvent).detail === 0;
   headerMenu.value?.toggle(event);
+}
+
+// A menu opened from the keyboard starts on its first item (the APG menu
+// button pattern); PrimeVue's popup menu focuses the list with none active.
+let headerMenuByKey = false;
+function onHeaderMenuFocus(e: Event): void {
+  if (!headerMenuByKey) return;
+  headerMenuByKey = false;
+  e.target?.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "ArrowDown", code: "ArrowDown" }),
+  );
 }
 
 const headerItems = computed<MenuItem[]>(() => {
@@ -2576,7 +2588,13 @@ onUnmounted(() => {
       @apply="applyFilter"
       @clear="clearFilter"
     />
-    <Menu ref="headerMenu" :model="headerItems" popup data-test="column-menu">
+    <Menu
+      ref="headerMenu"
+      :model="headerItems"
+      popup
+      data-test="column-menu"
+      @focus="onHeaderMenuFocus"
+    >
       <template #item="{ item, props: ip }">
         <a
           v-bind="ip.action"
