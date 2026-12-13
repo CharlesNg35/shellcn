@@ -291,35 +291,41 @@ func ComposeDown(rc *plugin.RequestContext) (any, error) {
 	})
 }
 
-// composeEach applies op to every container of the project and fails when any
-// container failed, so a partial start or stop is reported instead of passing
-// as done.
+// composeEach applies op to every container of the project. A partial run
+// fails as a conflict naming each container that failed and why, never as
+// one container's own error class, and the audit event records which
+// containers were done and which failed.
 func composeEach(rc *plugin.RequestContext, verb string, op func(*Session, string) error) (any, error) {
 	s, err := sess(rc)
 	if err != nil {
 		return nil, err
 	}
-	ids, err := composeContainerIDs(rc, s, rc.Param("project"))
+	members, err := composeMembers(rc, s, rc.Param("project"))
 	if err != nil {
 		return nil, err
 	}
-	res := ComposeResult{Affected: len(ids)}
-	var first error
-	for _, id := range ids {
-		if err := op(s, id); err != nil {
-			first = cmp.Or(first, DockerErr(err))
+	res := ComposeResult{Affected: len(members)}
+	var done, failed []string
+	for _, m := range members {
+		if err := op(s, m.id); err != nil {
+			failed = append(failed, m.name+" ("+daemonReason(err)+")")
 			continue
 		}
+		done = append(done, m.name)
 		res.Succeeded++
 	}
-	if first != nil {
-		return nil, fmt.Errorf("could not %s %d of %d containers: %w", verb, res.Affected-res.Succeeded, res.Affected, first)
+	rc.AuditDetail("done", plugin.AuditCountedList(done))
+	rc.AuditDetail("failed", plugin.AuditCountedList(failed))
+	if len(failed) > 0 {
+		return res, fmt.Errorf("%w: could not %s %d of %d containers: %s", plugin.ErrConflict, verb, len(failed), res.Affected, plugin.AuditList(failed))
 	}
 	res.OK = true
 	return res, nil
 }
 
-func composeContainerIDs(rc *plugin.RequestContext, s *Session, project string) ([]string, error) {
+type composeMember struct{ id, name string }
+
+func composeMembers(rc *plugin.RequestContext, s *Session, project string) ([]composeMember, error) {
 	project = strings.TrimSpace(project)
 	if project == "" {
 		return nil, fmt.Errorf("%w: compose project is required", plugin.ErrInvalidInput)
@@ -328,16 +334,22 @@ func composeContainerIDs(rc *plugin.RequestContext, s *Session, project string) 
 	if err != nil {
 		return nil, DockerErr(err)
 	}
-	ids := make([]string, 0, len(list.Items))
+	members := make([]composeMember, 0, len(list.Items))
 	for _, c := range list.Items {
 		if c.Labels[ComposeProjectLabel] == project {
-			ids = append(ids, c.ID)
+			members = append(members, composeMember{id: c.ID, name: firstName(c.Names, shortID(c.ID))})
 		}
 	}
-	if len(ids) == 0 {
+	if len(members) == 0 {
 		return nil, fmt.Errorf("%w: no containers for compose project %q", plugin.ErrNotFound, project)
 	}
-	return ids, nil
+	return members, nil
+}
+
+// daemonReason is the daemon's own message for one failed container, without
+// the client's "Error response from daemon" lead-in.
+func daemonReason(err error) string {
+	return strings.TrimPrefix(err.Error(), "Error response from daemon: ")
 }
 
 // normalizeKillSignal upper-cases, normalises (SIG prefix), and validates the

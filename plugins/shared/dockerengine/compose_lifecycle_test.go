@@ -1,6 +1,7 @@
 package dockerengine
 
 import (
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -11,7 +12,7 @@ import (
 	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
-func composeMember(id, project, state string) map[string]any {
+func composeFixture(id, project, state string) map[string]any {
 	c := summaryContainer(id, id, state, "img", nil, nil)
 	c["Labels"] = map[string]string{ComposeProjectLabel: project, "com.docker.compose.service": id}
 	return c
@@ -22,9 +23,9 @@ func composeDaemon(t *testing.T, failing string) (*countingDaemon, *Session) {
 	ok := func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }
 	routes := map[string]any{
 		"/containers/json": []map[string]any{
-			composeMember("web", "shop", "running"),
-			composeMember("db", "shop", "exited"),
-			composeMember("other", "blog", "running"),
+			composeFixture("web", "shop", "running"),
+			composeFixture("db", "shop", "exited"),
+			composeFixture("other", "blog", "running"),
 		},
 	}
 	for _, id := range []string{"web", "db"} {
@@ -65,11 +66,47 @@ func TestComposeLifecycleActsOnEveryProjectMemberOnly(t *testing.T) {
 	}
 }
 
-func TestComposeStopReportsAPartialFailure(t *testing.T) {
+func TestComposeStopReportsAndAuditsAPartialFailureByContainer(t *testing.T) {
 	_, s := composeDaemon(t, "db")
+	rc := rcFor(s, map[string]string{"project": "shop"})
+	res, err := ComposeStop(rc)
+	if !errors.Is(err, plugin.ErrConflict) || !strings.Contains(err.Error(), "could not stop 1 of 2 containers: db (cannot stop)") {
+		t.Fatalf("err = %v, want a conflict naming db and its reason", err)
+	}
+	if got := res.(ComposeResult); got.OK || got.Affected != 2 || got.Succeeded != 1 {
+		t.Fatalf("result = %+v, want 1 of 2 and not ok", got)
+	}
+	audit := rc.AuditDetails()
+	if audit["done"] != "1: web" || audit["failed"] != "1: db (cannot stop)" {
+		t.Fatalf("audit = %v, want web done and db failed with its reason", audit)
+	}
+}
+
+func TestComposePartialFailureIsAConflictWhateverTheFirstContainerSaid(t *testing.T) {
+	gone := func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"message":"No such container: web"}`))
+	}
+	_, s := newCountingDaemon(t, map[string]any{
+		"/containers/json":          []map[string]any{composeFixture("web", "shop", "running"), composeFixture("db", "shop", "running")},
+		"POST /containers/web/stop": gone,
+		"POST /containers/db/stop":  func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) },
+	})
 	_, err := ComposeStop(rcFor(s, map[string]string{"project": "shop"}))
-	if err == nil || !strings.Contains(err.Error(), "could not stop 1 of 2 containers") {
-		t.Fatalf("err = %v, want a 1 of 2 stop failure", err)
+	if !errors.Is(err, plugin.ErrConflict) || errors.Is(err, plugin.ErrNotFound) {
+		t.Fatalf("err = %v, want a conflict, not the first container's not-found", err)
+	}
+}
+
+func TestComposeAuditsEveryContainerDoneOnSuccess(t *testing.T) {
+	_, s := composeDaemon(t, "")
+	rc := rcFor(s, map[string]string{"project": "shop"})
+	if _, err := ComposeRestart(rc); err != nil {
+		t.Fatal(err)
+	}
+	audit := rc.AuditDetails()
+	if !strings.HasPrefix(audit["done"], "2: ") || !strings.Contains(audit["done"], "web") || !strings.Contains(audit["done"], "db") || audit["failed"] != "0" {
+		t.Fatalf("audit = %v, want both containers done and none failed", audit)
 	}
 }
 
