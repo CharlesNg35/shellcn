@@ -1,5 +1,10 @@
 version: "2"
 
+run:
+  # Several worktrees lint at once on the dev host; the default file lock makes
+  # the later runs fail instead of waiting.
+  allow-parallel-runners: true
+
 linters:
   default: standard
   enable:
