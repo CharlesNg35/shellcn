@@ -1,3 +1,4 @@
+import type { TrustChallenge } from "./connectionSession";
 import { api } from "./client";
 import type {
   ConnectionDetail,
@@ -43,6 +44,7 @@ export interface ConnectionTestResult {
   latencyMs?: number;
   cause?: string;
   message?: string;
+  trust?: TrustChallenge;
 }
 
 export interface LayoutItem {

@@ -587,10 +587,20 @@ async function onConfig(
         </p>
         <div
           v-else-if="testView"
-          class="flex min-w-0 items-start gap-1.5 text-sm text-rose-600 dark:text-rose-400"
+          class="flex min-w-0 items-start gap-1.5 text-sm"
+          :class="
+            testResult?.trust
+              ? 'text-amber-700 dark:text-amber-400'
+              : 'text-rose-600 dark:text-rose-400'
+          "
         >
           <AppIcon
-            :icon="{ type: 'lucide', value: 'circle-alert' }"
+            :icon="{
+              type: 'lucide',
+              value: testResult?.trust
+                ? 'shield-question-mark'
+                : 'circle-alert',
+            }"
             :size="15"
             class="mt-0.5 shrink-0"
           />

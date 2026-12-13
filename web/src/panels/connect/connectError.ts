@@ -5,6 +5,8 @@ export const ConnectCause = {
   Auth: "auth",
   TLS: "tls",
   Unreachable: "unreachable",
+  Protocol: "protocol",
+  Untrusted: "untrusted",
 } as const;
 export type ConnectCause = (typeof ConnectCause)[keyof typeof ConnectCause];
 
@@ -39,10 +41,18 @@ const views: Record<ConnectCause, Omit<ConnectErrorView, "detail">> = {
     title: "Network unreachable",
     hint: "No route to the host. Check the network, VPN or the agent this connection goes through.",
   },
+  protocol: {
+    title: "Unexpected response",
+    hint: "Something answered on that port, but not the expected service. Check the port and protocol.",
+  },
+  untrusted: {
+    title: "Server identity not verified",
+    hint: "The server is reachable but its identity is not trusted yet. Connect to review the fingerprint and trust it.",
+  },
 };
 
 const GRPC_PREFIX =
-  /^(?:unavailable|internal|unknown|invalid input|not found|forbidden|deadline exceeded|unauthenticated):\s*/i;
+  /^(?:unavailable|internal|unknown|invalid input|not found|forbidden|deadline exceeded|unauthenticated|unauthorized):\s*/i;
 
 export function cleanMessage(message: string): string {
   let out = message.trim();

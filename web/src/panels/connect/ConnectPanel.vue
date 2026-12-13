@@ -188,7 +188,11 @@ onDeactivated(() => {
         :can-trust="connection?.canManage !== false"
         @trust="emit('trust', $event)"
       />
-      <div v-else-if="errorView" class="w-full text-left" data-test="connect-error">
+      <div
+        v-else-if="errorView"
+        class="w-full text-left"
+        data-test="connect-error"
+      >
         <AppAlert tone="danger" :title="errorView.title">
           <p>{{ errorView.hint }}</p>
           <Button

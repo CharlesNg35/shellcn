@@ -23,7 +23,7 @@ func TestLoginErrorSeparatesTransportFromCredentials(t *testing.T) {
 		{"webdav 401", errors.New("Connect http://h/dav/: 401 Unauthorized"), ErrUnauthorized},
 		{"smb typed refused", refused, ErrUnavailable},
 		{"smb logon failure", errors.New("response error: STATUS_LOGON_FAILURE"), ErrUnauthorized},
-		{"ftp bad login", errors.New("530 Login incorrect."), ErrUnauthorized},
+		{"ftp bad login", errors.New("530 login incorrect"), ErrUnauthorized},
 		{"ftp server hung up", io.ErrUnexpectedEOF, ErrUnavailable},
 		{"ldap bind 49", errors.New(`LDAP Result Code 49 "Invalid Credentials"`), ErrUnauthorized},
 		{"ldap network", errors.New(`LDAP Result Code 200 "Network Error": read tcp 127.0.0.1:1: i/o timeout`), ErrUnavailable},
