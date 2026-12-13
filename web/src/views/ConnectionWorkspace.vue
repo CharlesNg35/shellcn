@@ -574,7 +574,11 @@ const tabPanelId = `${useId()}-tabpanel`;
           />
         </div>
 
-        <DockPanel v-if="dockState.items.length" :connection-id="id" />
+        <DockPanel
+          v-if="dockState.items.length"
+          :connection-id="id"
+          :actions="projection.actions ?? []"
+        />
 
         <Dialog
           :visible="!!dockState.dialog"
@@ -603,6 +607,7 @@ const tabPanelId = `${useId()}-tabpanel`;
               :config="dockState.dialog.config"
               :resource="dockState.dialog.resource"
               :record="dockState.dialog.record"
+              :actions="projection.actions ?? []"
               @close="dock.closeDialog(id)"
             />
           </div>
