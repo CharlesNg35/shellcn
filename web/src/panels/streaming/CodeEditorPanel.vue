@@ -98,6 +98,15 @@ const { confirmBeforeDiscard } = useDirtyGuard({
   message: "This editor has unsaved changes. Discard them and reload?",
 });
 const diffDialogStyle = { width: "88vw" };
+// The diff is as tall as its longer side, up to most of the viewport, so a
+// short review does not open a mostly empty dialog.
+const diffHeight = computed(() => {
+  const lines = Math.max(
+    diffOriginal.value.split("\n").length,
+    diffModified.value.split("\n").length,
+  );
+  return { height: `max(12rem, min(76vh, 56rem, ${lines * 20 + 48}px))` };
+});
 const diffDialogBreakpoints = { "1199px": "94vw", "575px": "100vw" };
 const diffDialogPt = {
   root: dialogRoot("max-w-6xl"),
@@ -675,7 +684,7 @@ onUnmounted(() => {
           {{ editorConfig.reviewNote }}
         </AppAlert>
       </div>
-      <div class="h-[min(76vh,56rem)] min-h-0">
+      <div class="min-h-0" :style="diffHeight">
         <CodeDiffView
           :original="diffOriginal"
           :modified="diffModified"

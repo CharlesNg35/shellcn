@@ -61,15 +61,41 @@ var hostSystemTrees = []string{
 	"/var/lib/docker", "/var/run", "/run",
 }
 
-// composeConfine resolves the edited file and the project directory on the
-// host and stops unless the file is a YAML file really inside the directory
-// and neither lies in a system tree, so a symlink cannot point an edit or a
-// read elsewhere. It applies the same rules as composePathsConfined, after
-// symlinks.
-var composeConfine = `f=$(realpath "$main") && root=$(realpath "$wd") || exit 7
-case "$f" in "$root"/*) ;; *) exit 7 ;; esac
-for x in "$root" "$f"; do case "$x" in ` + systemTreePatterns() + `) exit 8 ;; esac; done
-case "$f" in *.yml|*.yaml) ;; *) exit 7 ;; esac
+// composeHostRoot is where the helper sees the host's root, read-only. Paths
+// are resolved there, not through the project mount: Docker resolves a
+// symlinked mount source on the host, so inside the container a project
+// directory that links to /etc looks like a plain directory.
+const composeHostRoot = "/shellcn-host"
+
+// composeConfine resolves the project directory and the edited file on the
+// host, following each symlink by hand under composeHostRoot, and stops unless
+// the file is a YAML file inside the directory and neither lies in a system
+// tree: the same rules as composePathsConfined, after symlinks. It leaves the
+// file to read in $f (the host view) and the path to write it in $w (through
+// the project mount).
+var composeConfine = `set -f
+resolve() {
+  r= rest=$1 n=0
+  while [ -n "$rest" ]; do
+    c=${rest%%/*}; if [ "$c" = "$rest" ]; then rest=; else rest=${rest#*/}; fi
+    case $c in ''|.) continue ;; ..) r=${r%/*}; continue ;; esac
+    if [ -L "` + composeHostRoot + `$r/$c" ]; then
+      n=$((n+1)); [ $n -gt 40 ] && return 1
+      t=$(readlink "` + composeHostRoot + `$r/$c") || return 1
+      case $t in /*) r= ;; esac
+      rest=$t/$rest
+    else
+      r=$r/$c
+    fi
+  done
+  echo "${r:-/}"
+}
+root=$(resolve "$wd") && hf=$(resolve "$main") || exit 7
+case "$hf" in "$root"/*) ;; *) exit 7 ;; esac
+for x in "$root" "$hf"; do case "$x" in ` + systemTreePatterns() + `) exit 8 ;; esac; done
+case "$hf" in *.yml|*.yaml) ;; *) exit 7 ;; esac
+f=` + composeHostRoot + `$hf w=$wd${hf#"$root"}
+[ -f "$f" ] || exit 7
 `
 
 func systemTreePatterns() string {
@@ -119,7 +145,7 @@ for f do set -- "$@" -f "$f"; shift; done
 docker compose -p "$p" --project-directory "$wd" -f ` + composeCandidate + ` "$@" config -q || exit 3
 [ "$dry" = 1 ] && exit 0
 echo "` + composeBeforeMarker + `$(sha256sum < "$f" | cut -d' ' -f1)"
-cat ` + composeCandidate + ` > "$f" || exit 4
+cat ` + composeCandidate + ` > "$w" || exit 4
 docker compose -p "$p" --project-directory "$wd" -f "$main" "$@" up -d || exit 5`
 
 // composeProject is where a project was started from on the Docker host.
@@ -217,8 +243,11 @@ func (s *Session) runComposeHelper(ctx context.Context, p composeProject, run he
 			AttachStderr: true,
 		},
 		HostConfig: &container.HostConfig{
-			Binds:  binds,
-			Mounts: []mount.Mount{run.projectMount(p.workdir)},
+			Binds: binds,
+			Mounts: []mount.Mount{
+				run.projectMount(p.workdir),
+				{Type: mount.TypeBind, Source: "/", Target: composeHostRoot, ReadOnly: true},
+			},
 		},
 	})
 	if err != nil {

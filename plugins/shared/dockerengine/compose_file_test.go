@@ -51,7 +51,7 @@ func (r composeScriptRun) run(t *testing.T, edited, original string, dry, force 
 	candidate, orig := filepath.Join(r.dir, "candidate.yaml"), filepath.Join(r.dir, "original.yaml")
 	_ = os.WriteFile(candidate, []byte(edited), 0o600)
 	_ = os.WriteFile(orig, []byte(original), 0o600)
-	script := strings.NewReplacer(composeCandidate, candidate, composeOriginal, orig).Replace(composeApplyScript)
+	script := strings.NewReplacer(composeCandidate, candidate, composeOriginal, orig, composeHostRoot, "").Replace(composeApplyScript)
 	cmd := exec.Command("sh", "-c", script, "sh", "shop", r.dir, r.main, flag(dry), flag(force), r.other)
 	cmd.Env = append([]string{"PATH=" + filepath.Join(r.dir, "bin") + ":/usr/bin:/bin", "STUB_LOG=" + r.log}, env...)
 	out, err := cmd.CombinedOutput()
@@ -64,6 +64,10 @@ func (r composeScriptRun) run(t *testing.T, edited, original string, dry, force 
 	}
 	return 0, string(out)
 }
+
+// onTestHost runs a helper script against this machine's root, where the
+// helper sees the Docker host's root under composeHostRoot.
+func onTestHost(script string) string { return strings.ReplaceAll(script, composeHostRoot, "") }
 
 func (r composeScriptRun) calls() string {
 	b, _ := os.ReadFile(r.log)
@@ -259,7 +263,7 @@ func TestComposeEditorRefusesAProjectDirectoryThatSymlinksIntoTheSystem(t *testi
 	if err := os.Symlink("/etc", link); err != nil {
 		t.Fatal(err)
 	}
-	out, err := exec.Command("sh", "-c", composeReadScript, "sh", link, filepath.Join(link, "passwd")).CombinedOutput()
+	out, err := exec.Command("sh", "-c", onTestHost(composeReadScript), "sh", link, filepath.Join(link, "passwd")).CombinedOutput()
 	var exit *exec.ExitError
 	if !errors.As(err, &exit) || exit.ExitCode() != composeExitSystem || strings.Contains(string(out), "root:") {
 		t.Fatalf("read exit %v, output %q: want it refused as a system directory", err, out)
@@ -275,7 +279,7 @@ func TestComposeReadScriptRefusesAFileThatIsNotYAML(t *testing.T) {
 	if err := os.WriteFile(env, []byte("TOKEN=secret\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	out, err := exec.Command("sh", "-c", composeReadScript, "sh", r.dir, env).CombinedOutput()
+	out, err := exec.Command("sh", "-c", onTestHost(composeReadScript), "sh", r.dir, env).CombinedOutput()
 	var exit *exec.ExitError
 	if !errors.As(err, &exit) || exit.ExitCode() != composeExitOutside || strings.Contains(string(out), "secret") {
 		t.Fatalf("read exit %v, output %q: want a non-YAML file refused", err, out)
@@ -304,7 +308,7 @@ func TestComposeEditorRefusesAComposeFileThatSymlinksOutOfTheProject(t *testing.
 		t.Fatal(err)
 	}
 
-	read := exec.Command("sh", "-c", composeReadScript, "sh", r.dir, r.main)
+	read := exec.Command("sh", "-c", onTestHost(composeReadScript), "sh", r.dir, r.main)
 	out, err := read.CombinedOutput()
 	var exit *exec.ExitError
 	if !errors.As(err, &exit) || exit.ExitCode() != composeExitOutside || strings.Contains(string(out), "root:x") {
@@ -325,7 +329,7 @@ func TestComposeEditorRefusesAComposeFileThatSymlinksOutOfTheProject(t *testing.
 
 func TestComposeReadScriptReadsAFileInsideTheProject(t *testing.T) {
 	r := newComposeScriptRun(t)
-	out, err := exec.Command("sh", "-c", composeReadScript, "sh", r.dir, r.main).Output()
+	out, err := exec.Command("sh", "-c", onTestHost(composeReadScript), "sh", r.dir, r.main).Output()
 	if err != nil || string(out) != loadedCompose {
 		t.Fatalf("read = %q, %v; want the file", out, err)
 	}
@@ -381,5 +385,30 @@ func TestComposeEditorRefusesRemoteIncludeAndExtendsSources(t *testing.T) {
 	local := "include:\n  - ./db/compose.yaml\n  - path: ../shared/compose.yaml\nservices:\n  web:\n    image: nginx\n    extends:\n      file: base.yaml\n      service: web\n"
 	if err := refuseRemoteSources(local); err != nil {
 		t.Fatalf("local sources refused: %v", err)
+	}
+}
+
+func TestComposeEditorFollowsSymlinksOnTheHostNotInTheHelper(t *testing.T) {
+	r := newComposeScriptRun(t)
+	data := t.TempDir()
+	if err := os.WriteFile(filepath.Join(data, "compose.yaml"), []byte(loadedCompose), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(r.dir, "stack")
+	if err := os.Symlink(data, link); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command("sh", "-c", onTestHost(composeReadScript), "sh", link, filepath.Join(link, "compose.yaml")).Output()
+	if err != nil || string(out) != loadedCompose {
+		t.Fatalf("read through a project directory symlinked to an ordinary one = %q, %v; want the file", out, err)
+	}
+	nested := filepath.Join(data, "deep")
+	if err := os.Symlink("../../../../../../../../etc", nested); err != nil {
+		t.Fatal(err)
+	}
+	out, err = exec.Command("sh", "-c", onTestHost(composeReadScript), "sh", nested, filepath.Join(nested, "hostname.yml")).CombinedOutput()
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != composeExitSystem {
+		t.Fatalf("read exit %v, output %q: want a relative symlink into /etc refused", err, out)
 	}
 }
