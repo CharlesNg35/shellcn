@@ -582,11 +582,30 @@ export const primeVuePassthrough = {
     inputChip: "min-w-16 flex-1",
     input:
       "w-full min-w-16 bg-transparent px-0.5 py-1 text-sm text-surface-800 outline-none placeholder:text-surface-400 dark:placeholder:text-surface-500 dark:text-surface-100",
-    // PrimeVue leaves the suggestions button without a name.
-    dropdown: {
-      class:
-        "absolute right-0 top-0 flex h-full items-center px-2 text-muted-color",
-      "aria-label": "Show suggestions",
+    // PrimeVue renders this toggle without a name. Named after its field: an
+    // aria-label is reused, and a label referenced by aria-labelledby (which
+    // a <label for> cannot be) is joined after the button's own text.
+    dropdown: (o: {
+      props?: { ariaLabel?: string; ariaLabelledby?: string; inputId?: string };
+    }) => {
+      const p = o.props ?? {};
+      const base = {
+        class:
+          "absolute right-0 top-0 flex h-full items-center px-2 text-muted-color",
+      };
+      if (p.ariaLabel) {
+        return { ...base, "aria-label": `Show ${p.ariaLabel} suggestions` };
+      }
+      if (p.ariaLabelledby && p.inputId) {
+        const id = `${p.inputId}-suggestions`;
+        return {
+          ...base,
+          id,
+          "aria-label": "Show suggestions for",
+          "aria-labelledby": `${id} ${p.ariaLabelledby}`,
+        };
+      }
+      return { ...base, "aria-label": "Show suggestions" };
     },
     loader:
       "absolute right-2 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-muted-color data-[p-has-dropdown=true]:right-8",
@@ -628,25 +647,20 @@ export const primeVuePassthrough = {
 
   tree: {
     root: "overflow-y-auto p-2 text-sm",
-    node: "",
+    // An item is named from its own row, the way the tree pattern expects.
+    // Tree's own aria-label repeats the bare label, which axe rejects once an
+    // expanded item's visible text takes in its children; browsers leave the
+    // nested group out of a name from content.
+    node: { "aria-label": undefined },
     nodeContent:
       "mx-1 my-px flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1.5 transition-colors hover:bg-surface-100 data-[p-selected=true]:bg-primary-50 data-[p-selected=true]:text-primary-700 dark:hover:bg-surface-800 dark:data-[p-selected=true]:bg-primary-500/10 dark:data-[p-selected=true]:text-primary-200",
-    // The toggle is out of the tab order (the treeitem owns aria-expanded), but
-    // a pointer target still needs a name.
-    nodeToggleButton: (o: {
-      context?: {
-        expanded?: boolean;
-        leaf?: boolean;
-        node?: { label?: string };
-      };
-    }) => ({
+    // Pointer-only: it is out of the tab order and the treeitem owns
+    // aria-expanded, so it stays out of the item's name.
+    nodeToggleButton: {
       class:
         "flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted-color transition-colors hover:bg-surface-200 hover:text-surface-700 data-[p-leaf=true]:invisible dark:hover:bg-surface-700 dark:hover:text-surface-100",
-      "aria-label": o.context?.leaf
-        ? undefined
-        : `${o.context?.expanded ? "Collapse" : "Expand"} ${o.context?.node?.label ?? ""}`.trim(),
-      "aria-hidden": o.context?.leaf ? "true" : undefined,
-    }),
+      "aria-hidden": "true",
+    },
     nodeLabel: "flex-1 truncate text-surface-700 dark:text-surface-200",
     nodeChildren: "pl-3",
   },

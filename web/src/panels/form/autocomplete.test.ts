@@ -5,6 +5,7 @@ import PrimeVue from "primevue/config";
 import { primeVuePassthrough } from "@/primevue/preset";
 import FormField from "./FormField.vue";
 import type { Field } from "@/types/projection";
+import { labelledByName } from "@/test/accname";
 
 const typeField: Field = {
   key: "type",
@@ -19,16 +20,18 @@ const typeField: Field = {
 };
 
 describe("autocomplete field", () => {
-  it("names the suggestions button", () => {
+  it("names the suggestions button after its field", () => {
     const w = mount(FormField, {
+      attachTo: document.body,
       props: { field: typeField, modelValue: "" },
       global: {
         plugins: [[PrimeVue, { unstyled: true, pt: primeVuePassthrough }]],
       },
     });
-    expect(
-      w.find('button[aria-haspopup="listbox"]').attributes("aria-label"),
-    ).toBe("Show suggestions");
+    const button = w.find('button[aria-haspopup="listbox"]');
+    const name = labelledByName(button.element);
+    expect(name).toBe(`Show suggestions for ${typeField.label}`);
+    w.unmount();
   });
 
   it("renders an AutoComplete and allows a free-typed custom value", async () => {

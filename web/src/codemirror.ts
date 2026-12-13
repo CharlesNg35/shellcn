@@ -109,7 +109,7 @@ export interface EditorMark {
   from: number;
   to: number;
   kind: EditorMarkKind;
-  // Line marks highlight the whole line holding `from`.
+  // Line marks highlight every line from `from` to `to`.
   line?: boolean;
 }
 
@@ -227,30 +227,30 @@ function buildHighlight(c: HighlightPalette): Extension {
 // (active line, selection, bracket and search matches); codemirror.test.ts
 // checks each combination.
 export const lightTokens: HighlightPalette = {
-  keyword: "#93218f",
-  func: "#2153be",
-  property: "#a02c26",
-  string: "#2b632c",
-  number: "#7a5200",
-  type: "#6b4800",
-  operator: "#005d78",
-  comment: "#565a62",
+  keyword: "#841e81",
+  func: "#1c47a3",
+  property: "#902822",
+  string: "#265727",
+  number: "#694700",
+  type: "#5f4300",
+  operator: "#00546c",
+  comment: "#4a4d54",
   variable: "#383a42",
-  invalid: "#a02c26",
+  invalid: "#902822",
 };
 const lightHighlight = buildHighlight(lightTokens);
 
 export const darkTokens: HighlightPalette = {
-  keyword: "#dcabea",
+  keyword: "#ddadea",
   func: "#8cc6f5",
-  property: "#f0a5ab",
+  property: "#f1acb2",
   string: "#a6cf8a",
   number: "#e5bb98",
   type: "#e5c07b",
   operator: "#84cfd8",
-  comment: "#b2bac6",
+  comment: "#b7bec9",
   variable: "#c3c9d3",
-  invalid: "#f0a5ab",
+  invalid: "#f1acb2",
 };
 const darkHighlight = buildHighlight(darkTokens);
 
@@ -285,20 +285,19 @@ const lineDecorations: Record<EditorMarkKind, Decoration> = {
 function buildMarks(state: EditorState, marks: EditorMark[]): DecorationSet {
   const length = state.doc.length;
   const ranges = marks
-    .map((m) => {
+    .flatMap((m) => {
       const from = Math.max(0, Math.min(m.from, length));
       const to = Math.max(from, Math.min(m.to, length));
       if (m.line) {
-        const line = state.doc.lineAt(from);
-        return {
-          from: line.from,
-          to: line.from,
-          deco: lineDecorations[m.kind],
-        };
+        const first = state.doc.lineAt(from).number;
+        const last = state.doc.lineAt(to).number;
+        return Array.from({ length: last - first + 1 }, (_, i) => {
+          const at = state.doc.line(first + i).from;
+          return { from: at, to: at, deco: lineDecorations[m.kind] };
+        });
       }
-      return to > from ? { from, to, deco: markDecorations[m.kind] } : null;
+      return to > from ? [{ from, to, deco: markDecorations[m.kind] }] : [];
     })
-    .filter((r): r is NonNullable<typeof r> => r !== null)
     .sort((a, b) => a.from - b.from || a.to - b.to);
   const builder = new RangeSetBuilder<Decoration>();
   for (const r of ranges) builder.add(r.from, r.to, r.deco);
@@ -317,15 +316,24 @@ const marksField = StateField.define<DecorationSet>({
   provide: (field) => EditorView.decorations.from(field),
 });
 
+// Faint on purpose: they stack under syntax colours with the active line,
+// selection and search marks (the wavy underline carries the error).
+export const markLayers = {
+  errorMark: "rgba(239, 68, 68, 0.1)",
+  errorLine: "rgba(239, 68, 68, 0.07)",
+  executedMark: "rgba(59, 130, 246, 0.08)",
+  executedLine: "rgba(59, 130, 246, 0.05)",
+};
+
 const marksTheme = EditorView.baseTheme({
   ".cm-shellcn-error-mark": {
     textDecoration: "underline wavy #ef4444",
     textDecorationSkipInk: "none",
-    backgroundColor: "rgba(239, 68, 68, 0.14)",
+    backgroundColor: markLayers.errorMark,
   },
-  ".cm-shellcn-error-line": { backgroundColor: "rgba(239, 68, 68, 0.12)" },
-  ".cm-shellcn-executed-mark": { backgroundColor: "rgba(59, 130, 246, 0.12)" },
-  ".cm-shellcn-executed-line": { backgroundColor: "rgba(59, 130, 246, 0.08)" },
+  ".cm-shellcn-error-line": { backgroundColor: markLayers.errorLine },
+  ".cm-shellcn-executed-mark": { backgroundColor: markLayers.executedMark },
+  ".cm-shellcn-executed-line": { backgroundColor: markLayers.executedLine },
 });
 
 export interface EditorPalette {
@@ -352,6 +360,7 @@ export interface EditorPalette {
   completionMatched: string;
   searchMatch: string;
   searchMatchSelected: string;
+  executedRail: string;
 }
 
 const monoFont = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
@@ -396,6 +405,11 @@ function editorTheme(c: EditorPalette, dark: boolean): Extension {
         borderRight: `1px solid ${c.gutterBorder}`,
       },
       ".cm-activeLine": { backgroundColor: c.activeLine },
+      // The tint alone is too faint to find the run statement; the rail is
+      // the cue, the tint only groups its lines.
+      ".cm-line.cm-shellcn-executed-line": {
+        boxShadow: `inset 2px 0 0 ${c.executedRail}`,
+      },
       ".cm-activeLineGutter": {
         color: c.activeLineGutterForeground,
         backgroundColor: c.activeLineGutterBackground,
@@ -585,6 +599,7 @@ export const lightPalette: EditorPalette = {
   completionMatched: "#1d4ed8",
   searchMatch: "rgba(250, 204, 21, 0.25)",
   searchMatchSelected: "rgba(249, 115, 22, 0.12)",
+  executedRail: "#2563eb",
 };
 
 export const darkPalette: EditorPalette = {
@@ -612,6 +627,7 @@ export const darkPalette: EditorPalette = {
   completionMatched: "#93c5fd",
   searchMatch: "rgba(250, 204, 21, 0.12)",
   searchMatchSelected: "rgba(249, 115, 22, 0.14)",
+  executedRail: "#60a5fa",
 };
 
 const lightTheme = editorTheme(lightPalette, false);

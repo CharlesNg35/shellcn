@@ -119,7 +119,10 @@ export async function expandTree(page: Page, path: string[]): Promise<void> {
     const item = treeItem(page, name);
     await expect(item).toBeVisible({ timeout: 20_000 });
     if ((await item.getAttribute("aria-expanded")) !== "true") {
-      await item.getByRole("button").first().click();
+      await item
+        .locator('[data-pc-section="nodetogglebutton"]')
+        .first()
+        .click();
       await expect(item).toHaveAttribute("aria-expanded", "true", {
         timeout: 20_000,
       });

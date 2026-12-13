@@ -19,6 +19,8 @@ export default mergeConfig(
       include: ["src/**/*.{test,spec}.ts", "e2e-live/**/*.test.ts"],
       exclude: ["e2e/**", "node_modules/**"],
       setupFiles: ["src/test/setup.ts"],
+      // Theme tests read the design tokens from the stylesheet as text.
+      css: { include: [/src\/style\.css/] },
       root: fileURLToPath(new URL("./", import.meta.url)),
     },
   }),

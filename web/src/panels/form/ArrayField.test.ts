@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { mount } from "@vue/test-utils";
 import ArrayField from "./ArrayField.vue";
 import type { Field } from "@/types/projection";
+import { labelledByName } from "@/test/accname";
 
 const objectItem: Field = {
   key: "columns",
@@ -120,6 +121,28 @@ describe("ArrayField table layout", () => {
     expect(w.emitted("update:modelValue")?.at(-1)?.[0]).toEqual([
       { name: "id" },
       { name: "mail", nullable: true },
+    ]);
+    w.unmount();
+  });
+
+  it("names each row's suggestions button after its column and row", () => {
+    const typed: Field = {
+      ...table,
+      item: {
+        ...table.item!,
+        fields: [{ key: "type", label: "Type", type: "autocomplete" }],
+      },
+    };
+    const w = mount(ArrayField, {
+      attachTo: document.body,
+      props: { path: "columns", field: typed, modelValue: [{}, {}] },
+    });
+    const names = w
+      .findAll('[data-pc-section="dropdown"]')
+      .map((b) => labelledByName(b.element));
+    expect(names).toEqual([
+      "Show suggestions for Type, column 1",
+      "Show suggestions for Type, column 2",
     ]);
     w.unmount();
   });

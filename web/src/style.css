@@ -40,9 +40,10 @@
   --p-surface-900: #0f172a;
   --p-surface-950: #020617;
 
-  /* Secondary text (labels, hints, captions). Both ends keep 4.5:1 on the
-     surface-0/50 backgrounds; use text-muted-color, never a raw surface shade. */
-  --p-text-muted-color: var(--p-surface-500);
+  /* Secondary text (labels, hints, captions): between surface-500 and 600 so it
+     keeps 4.5:1 on every hover, focus and selected row surface as well
+     (theme.contrast.test.ts). Use text-muted-color, never a raw surface shade. */
+  --p-text-muted-color: #5b6779;
   --p-text-hover-muted-color: var(--p-surface-700);
 
   --shell-scrollbar-thumb: rgb(148 163 184 / 0.45);
@@ -50,7 +51,7 @@
 }
 
 .dark {
-  --p-text-muted-color: var(--p-surface-400);
+  --p-text-muted-color: #a3b0c2;
   --p-text-hover-muted-color: var(--p-surface-200);
   --shell-scrollbar-thumb: rgb(71 85 105 / 0.6);
   --shell-scrollbar-thumb-hover: rgb(100 116 139 / 0.95);

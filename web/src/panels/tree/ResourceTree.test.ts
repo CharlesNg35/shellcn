@@ -325,4 +325,29 @@ describe("ResourceTree", () => {
       "api",
     ]);
   });
+
+  it("names items from their own row rather than a bare aria-label", async () => {
+    installFetch((url) =>
+      String(url).includes("count")
+        ? { body: { value: 12 } }
+        : { body: { items: [] } },
+    );
+    const w = mountTree([
+      {
+        key: "tables",
+        label: "Tables",
+        badge: { source: { routeId: "count" } },
+      },
+      { key: "views", label: "Views" },
+    ] as TreeGroup[]);
+    await flushPromises();
+    const items = w.findAll('[role="treeitem"]');
+    expect(items.map((li) => li.attributes("aria-label"))).toEqual([
+      undefined,
+      undefined,
+    ]);
+    expect(items[0].find('[data-pc-section="nodecontent"]').text()).toMatch(
+      /Tables\s*12/,
+    );
+  });
 });
