@@ -33,7 +33,7 @@ interface Options {
   type: Ref<string>;
   // guard asks for the typed name before a write through a privileged route,
   // throwing when the user declines.
-  guard?: (routeId: string) => Promise<void>;
+  guard: (routeId: string) => Promise<void>;
 }
 
 // Pages through one collection and changes it a member at a time, so a value
@@ -136,7 +136,7 @@ export function useKVMembers(options: Options) {
     const routes = options.routes.value;
     const params = options.keyParams.value;
     if (!routes?.write || !params) return;
-    await options.guard?.(routes.write);
+    await options.guard(routes.write);
     await runFormAction(
       options.connectionId(),
       routes.write,
@@ -152,7 +152,7 @@ export function useKVMembers(options: Options) {
     const routes = options.routes.value;
     const params = options.keyParams.value;
     if (!routes?.remove || !params) return;
-    await options.guard?.(routes.remove);
+    await options.guard(routes.remove);
     const body: Record<string, unknown> = {
       type: options.type.value,
       member: member.member,

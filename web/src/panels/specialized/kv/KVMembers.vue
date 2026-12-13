@@ -25,7 +25,7 @@ const props = defineProps<{
   keyParams: Record<string, string>;
   type: string;
   writable: boolean;
-  guard?: (routeId: string) => Promise<void>;
+  guard: (routeId: string) => Promise<void>;
 }>();
 const emit = defineEmits<{ changed: [] }>();
 
@@ -37,7 +37,7 @@ const members = useKVMembers({
   routes: toRef(props, "routes"),
   keyParams: toRef(props, "keyParams"),
   type: toRef(props, "type"),
-  guard: (routeId) => props.guard?.(routeId) ?? Promise.resolve(),
+  guard: (routeId) => props.guard(routeId),
 });
 const { items, loading, loadingMore, error, match, hasMore, countLabel } =
   members;

@@ -15,7 +15,7 @@ export interface KVKeyOpsOptions {
   writable: ComputedRef<boolean>;
   // guard asks for the typed name before a write through a privileged route,
   // throwing when the user declines.
-  guard?: (routeId: string) => Promise<void>;
+  guard: (routeId: string) => Promise<void>;
 }
 
 export type KVKeyNameMode = "rename" | "duplicate";
@@ -43,7 +43,7 @@ export function useKVKeyOps(options: KVKeyOpsOptions) {
     method: string,
   ): Promise<{ key?: string; ttl?: number }> {
     const entry = options.selected.value!;
-    await options.guard?.(routeId);
+    await options.guard(routeId);
     busy.value = true;
     try {
       return (await runFormAction(
