@@ -79,7 +79,7 @@ function segmentClass(segment: AnsiSegment): string[] {
   >
     <span
       v-if="timestamps && line.ts !== undefined"
-      class="shrink-0 text-surface-400 tabular-nums select-none dark:text-surface-500"
+      class="shrink-0 text-surface-500 tabular-nums select-none dark:text-surface-400"
       :title="line.tsText"
       data-test="log-time"
       >{{ time }}</span

@@ -206,7 +206,7 @@ async function onReconnect(): Promise<void> {
       >
         <div class="flex items-center justify-between gap-2">
           <h3
-            class="text-xs font-medium tracking-wide text-surface-500 uppercase"
+            class="text-xs font-medium tracking-wide text-surface-500 uppercase dark:text-surface-400"
           >
             History
           </h3>

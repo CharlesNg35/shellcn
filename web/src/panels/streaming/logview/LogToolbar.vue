@@ -140,7 +140,11 @@ const status = computed(() => {
     </SelectButton>
     <span
       class="min-w-24 text-xs tabular-nums"
-      :class="error ? 'text-red-600 dark:text-red-400' : 'text-surface-500'"
+      :class="
+        error
+          ? 'text-red-600 dark:text-red-400'
+          : 'text-surface-500 dark:text-surface-400'
+      "
       role="status"
       aria-live="polite"
       data-test="log-count"
