@@ -221,7 +221,9 @@ guarantees the concrete `Session` type per protocol, so
 A handler that performs several kinds of operation in one request (an LDIF
 import that adds, renames, deletes and sets passwords) checks each extra
 permission with `rc.Require(permission, risk)`. The core attaches the same
-connection policy it applied to the route. Without that policy attached,
+connection policy it applied to the route, at no less than the route's own
+risk: a lower risk passed to `Require` is raised to the route's. Without that
+policy attached,
 `Require` refuses (it fails closed). Such a handler validates the whole request
 first and changes nothing when any part is invalid or not permitted.
 
