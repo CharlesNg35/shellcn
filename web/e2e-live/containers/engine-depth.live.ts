@@ -352,3 +352,104 @@ test("docker depth: closing an exec terminal ends a shell that ignores hangup bu
   expect(idleTop().join("\n")).toContain(job);
   docker("exec", engine, "docker", "exec", "live-idle", "pkill", "-f", job);
 });
+
+const composeDir = (project: string) => `/srv/${project}`;
+
+// A real `docker compose up` from a file, so every container carries the
+// labels Compose writes (working dir, config files, service).
+function composeUp(project: string, services: string[]) {
+  const file = [
+    "services:",
+    ...services.flatMap((s) => [
+      `  ${s}:`,
+      "    image: alpine:3.20",
+      "    command: sleep 2147483647",
+    ]),
+  ].join("\n");
+  const dir = composeDir(project);
+  docker(
+    "exec",
+    engine,
+    "sh",
+    "-c",
+    `mkdir -p ${dir} && printf '%b\\n' '${file}' > ${dir}/compose.yaml && docker compose -p ${project} --project-directory ${dir} -f ${dir}/compose.yaml up -d --quiet-pull >/dev/null`,
+  );
+}
+
+function composeDown(project: string) {
+  const dir = composeDir(project);
+  docker(
+    "exec",
+    engine,
+    "sh",
+    "-c",
+    `docker compose -p ${project} -f ${dir}/compose.yaml down -t 1 >/dev/null 2>&1; rm -rf ${dir}`,
+  );
+}
+
+function runningIn(project: string): string {
+  return docker(
+    "exec",
+    engine,
+    "docker",
+    "ps",
+    "-q",
+    "--filter",
+    `label=com.docker.compose.project=${project}`,
+  );
+}
+
+test("docker depth: a compose project's header offers only the lifecycle its state allows", async ({
+  page,
+  connectLive,
+}) => {
+  const project = "live-shop";
+  composeDown(project);
+  composeUp(project, ["web", "worker"]);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await connectLive("docker");
+  await openTreeItem(page, "Compose");
+  await expect(row(page, project)).toContainText("Running", {
+    timeout: 20_000,
+  });
+  await row(page, project).getByRole("gridcell").nth(1).click();
+
+  const view = main(page);
+  const button = (name: string) =>
+    view.getByRole("button", { name, exact: true });
+  await expect(button("Stop project").first()).toBeVisible({ timeout: 20_000 });
+  await expect(button("Restart project").first()).toBeVisible();
+  await expect(button("Start project")).toHaveCount(0);
+  await expect(
+    view.getByText(composeDir(project), { exact: true }),
+  ).toBeVisible();
+  await expect(
+    view.getByText(`${composeDir(project)}/compose.yaml`, { exact: true }),
+  ).toBeVisible();
+  await snap(page, "compose-running-header");
+
+  await button("Stop project").first().click();
+  const confirm = page.getByRole("dialog");
+  await confirm.getByRole("button", { name: /^Stop/ }).last().click();
+  await expect.poll(() => runningIn(project), { timeout: 30_000 }).toBe("");
+  await expect(button("Start project").first()).toBeVisible({
+    timeout: 20_000,
+  });
+  await expect(button("Stop project")).toHaveCount(0);
+  await expect(button("Restart project")).toHaveCount(0);
+  await snap(page, "compose-stopped-header");
+
+  await button("Start project").first().click();
+  await confirm
+    .getByRole("button", { name: /^Start/ })
+    .last()
+    .click();
+  await expect
+    .poll(() => runningIn(project).split("\n").filter(Boolean).length, {
+      timeout: 30_000,
+    })
+    .toBe(2);
+  await expect(button("Stop project").first()).toBeVisible({ timeout: 20_000 });
+
+  composeDown(project);
+});

@@ -1366,16 +1366,20 @@ func composeRowsFromContainers(items []container.Summary) []Row {
 		if !ok {
 			r = Row{
 				"name":        project,
-				"workingDir":  c.Labels["com.docker.compose.project.working_dir"],
-				"config":      c.Labels["com.docker.compose.project.config_files"],
+				"workingDir":  "",
+				"config":      "",
 				"containers":  0,
 				"running":     0,
 				"services":    0,
-				"status":      "Stopped",
+				"status":      ComposeStopped,
 				plugin.RowRef: plugin.ResourceIdentity{Kind: "compose", Name: project, UID: project},
 			}
 			projects[project] = r
 		}
+		// A member added outside Compose (docker run --label) carries only the
+		// project label, so take each project label from any member that has it.
+		r["workingDir"] = cmp.Or(r["workingDir"].(string), c.Labels[ComposeWorkingDirLabel])
+		r["config"] = cmp.Or(r["config"].(string), c.Labels[ComposeConfigFilesLabel])
 		if services[project] == nil {
 			services[project] = map[string]bool{}
 		}
