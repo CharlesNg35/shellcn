@@ -180,7 +180,11 @@ type ColumnsField struct {
 // array of column objects. The submitted value is the same []ColumnSpec shape
 // ParseDDLColumns reads, so handlers bind it unchanged.
 func ColumnsArrayField(opts ColumnsField) plugin.Field {
-	typeField := plugin.Field{Key: "type", Label: "Type", Type: plugin.FieldText, Required: true, Placeholder: opts.TypePlaceholder}
+	typeField := plugin.Field{Key: "type", Label: "Type", Type: plugin.FieldText, Required: true}
+	// A bare type name as placeholder reads as a chosen value.
+	if opts.TypePlaceholder != "" {
+		typeField.Placeholder = "e.g. " + opts.TypePlaceholder
+	}
 	if len(opts.TypeSuggestions) > 0 {
 		typeField.Type = plugin.FieldAutocomplete
 		for _, t := range opts.TypeSuggestions {
@@ -199,7 +203,7 @@ func ColumnsArrayField(opts ColumnsField) plugin.Field {
 		sub = append(sub, plugin.Field{Key: "unique", Label: "Unique", Type: plugin.FieldToggle})
 	}
 	if opts.Default {
-		sub = append(sub, plugin.Field{Key: "default", Label: "Default expression", Type: plugin.FieldText})
+		sub = append(sub, plugin.Field{Key: "default", Label: "Default", Type: plugin.FieldText, Placeholder: "expression"})
 	}
 	return plugin.Field{
 		Key:       "columns",
@@ -208,6 +212,8 @@ func ColumnsArrayField(opts ColumnsField) plugin.Field {
 		Required:  true,
 		MinItems:  1,
 		ItemLabel: "Column",
+		AddLabel:  "Add column",
+		Layout:    plugin.FieldLayoutTable,
 		Item:      &plugin.Field{Type: plugin.FieldObject, Fields: sub},
 	}
 }

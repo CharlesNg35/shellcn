@@ -153,9 +153,26 @@ type Field struct {
 	MaxItems  int     `json:"maxItems,omitempty"`
 	ItemLabel string  `json:"itemLabel,omitempty"`
 	AddLabel  string  `json:"addLabel,omitempty"`
+	// Layout "table" shows an array of objects as one row per item with its
+	// fields in columns, like a database tool's column editor, instead of a
+	// stacked form per item. The item's fields must all be single-line.
+	Layout FieldLayout `json:"layout,omitempty"`
 	// KeyLabel/KeyPlaceholder label the key input of a map field.
 	KeyLabel       string `json:"keyLabel,omitempty"`
 	KeyPlaceholder string `json:"keyPlaceholder,omitempty"`
+}
+
+// FieldLayout arranges a composite field's items.
+type FieldLayout string
+
+// FieldLayoutTable renders array items as rows of a compact table.
+const FieldLayoutTable FieldLayout = "table"
+
+// tableCellTypes are the field types that fit one table cell.
+var tableCellTypes = map[FieldType]bool{
+	FieldText: true, FieldEmail: true, FieldURL: true, FieldTel: true, FieldNumber: true,
+	FieldStepper: true, FieldPassword: true, FieldSelect: true, FieldToggle: true,
+	FieldDuration: true, FieldAutocomplete: true,
 }
 
 type Group struct {

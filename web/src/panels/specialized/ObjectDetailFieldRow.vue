@@ -68,12 +68,22 @@ const link = computed(() =>
   isEmptyValue(value.value) ? null : props.record._links?.[props.field.key],
 );
 const wide = computed(() => isWideField(props.field, value.value));
+// Every plain value can be copied; a declared copy field shows its button,
+// the others reveal it on hover or focus, as in Lens and the Proxmox UI.
+const copyable = computed(
+  () =>
+    !props.field.redacted &&
+    !props.field.usage &&
+    !unset.value &&
+    props.field.type !== "badge" &&
+    bool.value === null,
+);
 </script>
 
 <template>
   <div
     data-field
-    class="border-b border-surface-100 last:border-b-0 dark:border-surface-800"
+    class="group border-b border-surface-100 last:border-b-0 dark:border-surface-800"
     :class="[
       field.usage ? opsUsageRow : opsDetailRow,
       { '@4xl:col-span-2': wide },
@@ -164,10 +174,15 @@ const wide = computed(() => isWideField(props.field, value.value));
     </dd>
 
     <dd
-      v-if="field.copy && !field.redacted && !field.usage"
+      v-if="copyable"
       class="col-start-2 row-start-1 @md:col-auto @md:row-auto"
     >
       <Button
+        :class="
+          field.copy || copied
+            ? ''
+            : 'transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 motion-reduce:transition-none [@media(hover:hover)]:opacity-0'
+        "
         type="button"
         text
         rounded

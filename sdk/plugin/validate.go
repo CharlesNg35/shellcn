@@ -173,6 +173,28 @@ func validateCredentialSelectors(schema Schema, catalog CredentialKindCatalog, a
 	return used
 }
 
+// validateTableLayout checks a table layout lays out objects whose fields
+// each fit one cell.
+func validateTableLayout(ctx, where string, f Field, add func(string, ...any)) {
+	switch f.Layout {
+	case "":
+		return
+	case FieldLayoutTable:
+	default:
+		add("%s: field %q has unknown layout %q", ctx, where, f.Layout)
+		return
+	}
+	if f.Item.Type != FieldObject {
+		add("%s: table layout on %q needs object items", ctx, where)
+		return
+	}
+	for _, sub := range f.Item.Fields {
+		if !tableCellTypes[sub.Type] {
+			add("%s: table layout on %q cannot show %q field %q in a cell", ctx, where, sub.Type, sub.Key)
+		}
+	}
+}
+
 // validateSchemaShape checks composite (object/array) field wiring.
 func validateSchemaShape(ctx string, schema Schema, add func(string, ...any)) {
 	var check func(prefix string, fields []Field)
@@ -199,6 +221,7 @@ func validateSchemaShape(ctx string, schema Schema, add func(string, ...any)) {
 				if f.MaxItems != 0 && f.MinItems > f.MaxItems {
 					add("%s: array field %q has minItems > maxItems", ctx, where)
 				}
+				validateTableLayout(ctx, where, f, add)
 				check(where+"[]", []Field{*f.Item})
 			case FieldMap:
 				if f.Item == nil {

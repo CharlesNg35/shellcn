@@ -43,7 +43,10 @@ const props = defineProps<{
   connectionId?: string;
   resource?: ResourceIdentity | null;
   record?: Row | null;
+  // hideLabel keeps the label for assistive tech only; compact also moves
+  // help out of view, for a field drawn as a table cell.
   hideLabel?: boolean;
+  compact?: boolean;
   probe?: ProbeContext;
 }>();
 const emit = defineEmits<{ "update:modelValue": [value: unknown] }>();
@@ -161,10 +164,9 @@ function updateFiles(event: FileUploadSelectEvent): void {
     :data-invalid="shownError ? 'true' : undefined"
   >
     <label
-      v-if="!hideLabel"
       :id="labelId"
       :for="isComposite ? undefined : controlId"
-      :class="fieldLabel"
+      :class="hideLabel || compact ? 'sr-only' : fieldLabel"
     >
       {{ field.label }}
       <span v-if="field.required" class="text-rose-500" aria-hidden="true"
@@ -476,7 +478,7 @@ function updateFiles(event: FileUploadSelectEvent): void {
       @apply="update"
     />
 
-    <p v-if="field.help" :id="helpId" :class="fieldHelp">
+    <p v-if="field.help" :id="helpId" :class="compact ? 'sr-only' : fieldHelp">
       {{ field.help }}
     </p>
     <p v-if="shownError" :id="errorId" :class="fieldError">

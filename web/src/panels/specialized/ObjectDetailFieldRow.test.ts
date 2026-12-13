@@ -33,6 +33,28 @@ describe("ObjectDetailFieldRow", () => {
     expect(new Set(children)).toEqual(new Set(["DT", "DD"]));
   });
 
+  it("offers copy for every plain value, declared ones always in view", () => {
+    const copyButton = (w: ReturnType<typeof row>) =>
+      w.find('button[aria-label^="Copy"]');
+    const declared = copyButton(
+      row({ key: "host", label: "Host", copy: true }, { host: "db1" }),
+    );
+    expect(declared.exists()).toBe(true);
+    expect(declared.classes().join(" ")).not.toContain("opacity-0");
+    const plain = copyButton(
+      row({ key: "version", label: "Version" }, { version: "PostgreSQL 17.2" }),
+    );
+    expect(plain.exists()).toBe(true);
+    expect(plain.classes().join(" ")).toContain("opacity-0");
+    for (const [field, record] of [
+      [{ key: "v", label: "V" }, { v: null }],
+      [{ key: "v", label: "V", type: ColumnType.Bool }, { v: true }],
+      [{ key: "v", label: "V", type: "badge" }, { v: "running" }],
+    ] as [ObjectDetailField, Record<string, unknown>][]) {
+      expect(copyButton(row(field, record)).exists()).toBe(false);
+    }
+  });
+
   it("shows the declared empty text in muted type for a missing value", () => {
     const w = row(
       {

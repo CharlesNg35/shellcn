@@ -8,6 +8,7 @@ import type { ApiFieldError } from "@/api/client";
 import type { Action, ResourceIdentity, Row } from "@/types/projection";
 import { dialogRoot, fieldHelp, fieldLabel } from "@/primevue/preset";
 import SchemaForm from "../form/SchemaForm.vue";
+import { needsWideDialog } from "../form/layout";
 import { useDirtyGuard } from "./useDirtyGuard";
 
 export interface ConfirmView {
@@ -52,6 +53,9 @@ const contentEl = ref<HTMLElement | null>(null);
 const typed = ref("");
 const typedId = useId();
 
+const width = computed(() =>
+  needsWideDialog(props.action?.input) ? "max-w-4xl" : "max-w-2xl",
+);
 const dangerous = computed(() => Boolean(props.view?.dangerous));
 const phrase = computed(() => props.view?.phrase ?? "");
 // Both sides are trimmed and NFC-normalized so a name with edge spaces or a
@@ -142,7 +146,7 @@ defineExpose({
     :closable="!busy"
     :close-on-escape="!busy"
     :dismissable-mask="false"
-    :pt="{ root: dialogRoot('max-w-2xl') }"
+    :pt="{ root: dialogRoot(width) }"
     @update:visible="onVisible"
     @show="onShow"
   >

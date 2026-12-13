@@ -20,7 +20,7 @@ const objectItem: Field = {
 };
 
 function addBtn(w: ReturnType<typeof mount>) {
-  return w.findAll("button").find((b) => b.text().includes("Add Column"));
+  return w.findAll("button").find((b) => b.text().includes("Add column"));
 }
 
 describe("ArrayField", () => {
@@ -74,5 +74,59 @@ describe("ArrayField", () => {
     expect(w.emitted("update:modelValue")?.at(-1)?.[0]).toEqual([
       { name: "id" },
     ]);
+  });
+});
+
+describe("ArrayField table layout", () => {
+  const table: Field = { ...objectItem, layout: "table" };
+
+  it("draws one labelled row per item with its fields in columns", async () => {
+    const w = mount(ArrayField, {
+      attachTo: document.body,
+      props: {
+        path: "columns",
+        field: table,
+        modelValue: [{ name: "id" }, { name: "email", nullable: true }],
+      },
+    });
+    const rows = w.findAll('[data-test="array-table-row"]');
+    expect(rows.map((r) => r.attributes("aria-label"))).toEqual([
+      "Column 1",
+      "Column 2",
+    ]);
+    // Every control keeps an accessible name although the header carries
+    // the visible label.
+    for (const input of w.findAll("input")) {
+      const id = input.attributes("id");
+      const labelled = id
+        ? document.querySelector(`label[for="${id}"]`)
+        : document.getElementById(input.attributes("aria-labelledby") ?? "");
+      expect(
+        labelled?.textContent?.trim() || input.attributes("aria-label"),
+      ).toBeTruthy();
+    }
+    expect(w.text()).toContain("Name");
+    expect(w.text()).toContain("Nullable");
+    await rows[1].find("input[type=text], input:not([type])").setValue("mail");
+    expect(w.emitted("update:modelValue")?.at(-1)?.[0]).toEqual([
+      { name: "id" },
+      { name: "mail", nullable: true },
+    ]);
+    w.unmount();
+  });
+
+  it("keeps the stacked form for items without the hint", () => {
+    const w = mount(ArrayField, {
+      props: { path: "f", field: objectItem, modelValue: [{ name: "a" }] },
+    });
+    expect(w.find('[data-test="array-table-row"]').exists()).toBe(false);
+  });
+
+  it("names the add button in sentence case and keeps acronyms", () => {
+    const ssh: Field = { ...objectItem, itemLabel: "SSH key" };
+    const w = mount(ArrayField, {
+      props: { path: "f", field: ssh, modelValue: [] },
+    });
+    expect(w.text()).toContain("Add SSH key");
   });
 });

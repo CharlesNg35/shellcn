@@ -560,8 +560,12 @@ export const primeVuePassthrough = {
     inputChip: "min-w-16 flex-1",
     input:
       "w-full min-w-16 bg-transparent px-0.5 py-1 text-sm text-surface-800 outline-none placeholder:text-surface-400 dark:text-surface-100",
-    dropdown:
-      "absolute right-0 top-0 flex h-full items-center px-2 text-muted-color",
+    // PrimeVue leaves the suggestions button without a name.
+    dropdown: {
+      class:
+        "absolute right-0 top-0 flex h-full items-center px-2 text-muted-color",
+      "aria-label": "Show suggestions",
+    },
     loader:
       "absolute right-2 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-muted-color data-[p-has-dropdown=true]:right-8",
     overlay,

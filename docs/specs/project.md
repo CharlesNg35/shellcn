@@ -420,6 +420,12 @@ in-process vs out — so the core and frontend cannot tell them apart.
   keyboard-accessible row list (`MinItems`/`MaxItems`, `+ Add`) whose element is
   another `Field` — so "Create table columns" is a form-builder, not a blob. The
   submitted body is the nested value, so `any`-binding handlers are unchanged.
+  An array of objects may set `Layout: FieldLayoutTable` ("table"): each item
+  is one row with its fields as columns (header labels for sight, a hidden
+  label per control for assistive tech, errors under the cell), the way a
+  database tool edits columns. Validation rejects it unless every item field
+  is single-line (text-like, number, select, toggle, autocomplete, duration).
+  The default add label is sentence case ("Add column").
 - **Route-sourced choices:** a `select`/`radio`/`multiselect` may set
   `OptionsSource` (a route) instead of static `Options`; params interpolate from
   the form context (`${resource.*}`, `${record.*}`). Keeps "name an existing
