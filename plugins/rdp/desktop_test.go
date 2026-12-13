@@ -321,10 +321,14 @@ func TestADragRedialsOnlyAtTheSizeItEndsOn(t *testing.T) {
 	d.gap = 150 * time.Millisecond
 	d.RequestResize(1000, 700)
 	eventually(t, func() bool { w, _ := fb.Size(); return w == 1000 })
-	// A drag right after a redial: steps faster than the settle time, ending
-	// while the gap since the last redial is still running.
+	time.Sleep(d.gap)
+	// The debounce timer can fire just as a drag step lands: its callback then
+	// runs right after the step, with the gap long over.
 	for w := 1010; w <= 1100; w += 10 {
 		d.RequestResize(w, 700)
+		if w == 1010 {
+			d.applyResize()
+		}
 		time.Sleep(20 * time.Millisecond)
 	}
 	eventually(t, func() bool { w, _ := fb.Size(); return w == 1100 })
