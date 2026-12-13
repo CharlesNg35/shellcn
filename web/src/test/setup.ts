@@ -33,6 +33,17 @@ if (!window.matchMedia) {
   }));
 }
 
+// jsdom's own frame loop can stop for the rest of a file once earlier tests
+// have faked timers; frames on the global setTimeout follow fake timers too.
+window.requestAnimationFrame = (cb) =>
+  setTimeout(() => cb(performance.now()), 16) as unknown as number;
+window.cancelAnimationFrame = (id) => clearTimeout(id);
+
+// jsdom only treats pointers from real input as active, so capturing the
+// synthetic pointers that tests dispatch would throw NotFoundError.
+Element.prototype.setPointerCapture = () => {};
+Element.prototype.releasePointerCapture = () => {};
+
 Object.defineProperty(HTMLCanvasElement.prototype, "getContext", {
   configurable: true,
   value: () => ({
