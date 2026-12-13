@@ -64,8 +64,7 @@ func activityResource() plugin.ResourceType {
 		Detail: plugin.DetailView{
 			Header: plugin.HeaderSpec{Title: "Server activity"},
 			Tabs: []plugin.Panel{
-				{Key: "active", Label: "Active sessions", Icon: plugin.Lucide("activity"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "postgresql.activity.sessions", Params: map[string]string{"state": "active"}}, Config: sessionsTableConfig("No active sessions. Idle connections are listed under All sessions.")},
-				{Key: "sessions", Label: "All sessions", Icon: plugin.Lucide("list"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "postgresql.activity.sessions"}, Config: sessionsTableConfig("No sessions visible.")},
+				{Key: "sessions", Label: "Sessions", Icon: plugin.Lucide("activity"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "postgresql.activity.sessions"}, Config: sessionsTableConfig()},
 				{Key: "blocking", Label: "Blocking", Icon: plugin.Lucide("lock"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "postgresql.activity.blocking"}, Config: blockingTableConfig()},
 				{Key: "summary", Label: "Summary", Icon: plugin.Lucide("gauge"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "postgresql.activity.summary"}, Config: activitySummaryConfig()},
 			},
@@ -90,8 +89,15 @@ func sessionResource() plugin.ResourceType {
 	}
 }
 
-func sessionsTableConfig(empty string) plugin.TableConfig {
-	return plugin.TableConfig{Columns: sessionColumns(), RowActionIDs: sessionActionIDs(), EmptyText: empty, Exportable: true, RefreshIntervalMs: activityRefreshMs}
+func sessionsTableConfig() plugin.TableConfig {
+	return plugin.TableConfig{
+		Columns:           sessionColumns(),
+		Controls:          []plugin.TableControl{{Param: "state", Label: "Active only", On: "active", Default: "active"}},
+		RowActionIDs:      sessionActionIDs(),
+		EmptyText:         "No sessions match. Turn off Active only to list idle connections too.",
+		Exportable:        true,
+		RefreshIntervalMs: activityRefreshMs,
+	}
 }
 
 func blockingTableConfig() plugin.TableConfig {

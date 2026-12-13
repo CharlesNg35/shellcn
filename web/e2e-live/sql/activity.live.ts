@@ -172,7 +172,7 @@ test("postgresql activity: a numeric header sorts numerically both ways", async 
 }) => {
   running.push(pgSleep("live-sort-a"), pgSleep("live-sort-b"));
   await connectLive("postgresql-writable");
-  await openActivity(page, "Active sessions");
+  await openActivity(page, "Sessions");
   await expect(row(page, "live-sort-b")).toBeVisible({ timeout: 20_000 });
   const table = grid(page);
   const header = table.locator('th[data-col-head="pid"]');
@@ -202,7 +202,7 @@ test("postgresql activity: cancel and terminate reach the server", async ({
   const killMe = pgSleep("live-terminate-me");
   running.push(cancelMe, killMe);
   await connectLive("postgresql-writable");
-  await openActivity(page, "Active sessions");
+  await openActivity(page, "Sessions");
   await expect(row(page, "live-cancel-me")).toBeVisible({ timeout: 20_000 });
   await expect(row(page, "live-terminate-me")).toBeVisible();
   await snap(page, "pg-active-sessions");
@@ -331,7 +331,7 @@ test("postgresql activity: a bulk terminate runs every target and reports each f
   const victims = markers.map((m) => pgSleep(m));
   running.push(...victims);
   await connectLive("postgresql-writable");
-  await openActivity(page, "Active sessions");
+  await openActivity(page, "Sessions");
   for (const m of markers) {
     await expect(row(page, m)).toBeVisible({ timeout: 20_000 });
     await row(page, m).getByRole("checkbox").check();
@@ -396,7 +396,7 @@ test("postgresql activity: a read-only connection offers no signals", async ({
   const sleeper = pgSleep("live-read-only");
   running.push(sleeper);
   await connectLive("postgresql");
-  await openActivity(page, "Active sessions");
+  await openActivity(page, "Sessions");
   await row(page, "live-read-only").getByRole("checkbox").check();
   await expect(main(page).getByText("1 selected")).toBeVisible();
   await expect(
@@ -417,7 +417,7 @@ test("mysql activity: kill query and kill connection reach the server", async ({
   const connVictim = mysqlSleep("live-kill-conn");
   running.push(queryVictim, connVictim);
   await connectLive("mysql-writable");
-  await openActivity(page, "Active threads");
+  await openActivity(page, "Processlist");
   await expect(row(page, "live-kill-query")).toBeVisible({ timeout: 20_000 });
   await expect(row(page, "live-kill-conn")).toBeVisible();
   await snap(page, "mysql-active-threads");
@@ -435,7 +435,7 @@ test("mysql activity: kill query and kill connection reach the server", async ({
   expect(await connVictim.exited).not.toBe(0);
   expect(connVictim.output()).toMatch(/Lost connection|server has gone away/);
 
-  await main(page).getByRole("tab", { name: "Processlist" }).click();
+  await main(page).getByRole("switch", { name: "Hide sleeping" }).click();
   await expect(
     grid(page)
       .getByRole("row")
@@ -461,7 +461,7 @@ test("mysql activity: a read-only connection offers no kills", async ({
   const sleeper = mysqlSleep("live-mysql-read-only");
   running.push(sleeper);
   await connectLive("mysql");
-  await openActivity(page, "Active threads");
+  await openActivity(page, "Processlist");
   await row(page, "live-mysql-read-only").getByRole("checkbox").check();
   await expect(main(page).getByText("1 selected")).toBeVisible();
   await expect(

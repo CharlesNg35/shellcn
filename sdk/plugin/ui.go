@@ -238,6 +238,11 @@ type TableConfig struct {
 	// in place — preferred over Watch for high-churn tables where per-row diffs
 	// would flood the client.
 	RefreshIntervalMs int `json:"refreshIntervalMs,omitempty"`
+	// Controls are filters shown above the rows ("Active only", "Hide
+	// sleeping"); each value is merged into the source params and the page
+	// reloads. A refreshing table also lets the user pause or change the
+	// cadence; RefreshIntervalMs is its default.
+	Controls []TableControl `json:"controls,omitempty"`
 	// DefaultSort is the column the table sorts by on first load.
 	DefaultSort *SortKey `json:"defaultSort,omitempty"`
 
@@ -273,6 +278,27 @@ type TableConfig struct {
 	// row menus and declared actions stay. Tables inside dashboard cards and
 	// dialogs are compact on their own when their rows fit one page.
 	Compact bool `json:"compact,omitempty"`
+}
+
+// TableControlType is the kind of control a table offers above its rows.
+type TableControlType string
+
+const (
+	TableControlToggle TableControlType = "toggle"
+	TableControlSelect TableControlType = "select"
+)
+
+// TableControl re-parameterizes a table's source. A toggle sends Param=On
+// while it is on and omits Param while off; a select sends the chosen option's
+// value, and an empty value omits Param. Default is the starting value (On to
+// start a toggle switched on). The user's choice is remembered per table.
+type TableControl struct {
+	Param   string           `json:"param"`
+	Label   string           `json:"label"`
+	Type    TableControlType `json:"type,omitempty"`
+	On      string           `json:"on,omitempty"`
+	Default string           `json:"default,omitempty"`
+	Options []FilterOption   `json:"options,omitempty"`
 }
 
 // FileBrowserConfig wires the generic file browser to plugin routes.

@@ -80,7 +80,7 @@ func TestSessionTablesRefreshAndOfferSignals(t *testing.T) {
 	for _, tab := range activity.Detail.Tabs {
 		tabs[tab.Key] = tab
 	}
-	for _, key := range []string{"active", "sessions", "blocking"} {
+	for _, key := range []string{"sessions", "blocking"} {
 		cfg, ok := tabs[key].Config.(plugin.TableConfig)
 		if !ok {
 			t.Fatalf("activity tab %q missing or not a table", key)
@@ -89,8 +89,9 @@ func TestSessionTablesRefreshAndOfferSignals(t *testing.T) {
 			t.Fatalf("activity tab %q = %+v, want auto refresh and cancel/terminate", key, cfg)
 		}
 	}
-	if tabs["active"].Source.Params["state"] != "active" {
-		t.Fatalf("active tab should hide idle sessions: %+v", tabs["active"].Source)
+	controls := tabs["sessions"].Config.(plugin.TableConfig).Controls
+	if len(controls) != 1 || controls[0].Param != "state" || controls[0].Default != controls[0].On || controls[0].On != "active" {
+		t.Fatalf("sessions should start on active sessions only, behind a toggle: %+v", controls)
 	}
 }
 

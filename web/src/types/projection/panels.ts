@@ -149,11 +149,28 @@ export const RowClickAction = {
 export type RowClickAction =
   (typeof RowClickAction)[keyof typeof RowClickAction];
 
+export const TableControlType = {
+  Toggle: "toggle",
+  Select: "select",
+} as const;
+export type TableControlType =
+  (typeof TableControlType)[keyof typeof TableControlType];
+
+export interface TableControl {
+  param: string;
+  label: string;
+  type?: TableControlType;
+  on?: string;
+  default?: string;
+  options?: { value: string; label?: string }[];
+}
+
 export interface TablePanelConfig {
   columns?: Column[];
   columnsSource?: DataSource;
   watch?: DataSource;
   refreshIntervalMs?: number;
+  controls?: TableControl[];
   defaultSort?: SortKey;
   actionIds?: string[];
   rowActionIds?: string[];

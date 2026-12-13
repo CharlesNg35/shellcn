@@ -72,8 +72,7 @@ func activityResource() plugin.ResourceType {
 		Detail: plugin.DetailView{
 			Header: plugin.HeaderSpec{Title: "Server activity"},
 			Tabs: []plugin.Panel{
-				{Key: "active", Label: "Active threads", Icon: plugin.Lucide("activity"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mysql.activity.processlist", Params: map[string]string{"state": "active"}}, Config: processTableConfig("No running statements. Sleeping connections are listed under Processlist.")},
-				{Key: "processlist", Label: "Processlist", Icon: plugin.Lucide("list"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mysql.activity.processlist"}, Config: processTableConfig("No connections visible.")},
+				{Key: "processlist", Label: "Processlist", Icon: plugin.Lucide("activity"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mysql.activity.processlist"}, Config: processTableConfig()},
 				{Key: "lockwaits", Label: "Lock waits", Icon: plugin.Lucide("lock"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mysql.activity.lockwaits"}, Config: lockWaitsTableConfig()},
 				{Key: "summary", Label: "Summary", Icon: plugin.Lucide("gauge"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "mysql.activity.summary"}, Config: activitySummaryConfig()},
 			},
@@ -96,8 +95,15 @@ func threadResource() plugin.ResourceType {
 	}
 }
 
-func processTableConfig(empty string) plugin.TableConfig {
-	return plugin.TableConfig{Columns: processColumns(), RowActionIDs: threadActionIDs(), EmptyText: empty, Exportable: true, RefreshIntervalMs: activityRefreshMs}
+func processTableConfig() plugin.TableConfig {
+	return plugin.TableConfig{
+		Columns:           processColumns(),
+		Controls:          []plugin.TableControl{{Param: "state", Label: "Hide sleeping", On: "active", Default: "active"}},
+		RowActionIDs:      threadActionIDs(),
+		EmptyText:         "No running statements. Turn off Hide sleeping to list idle connections too.",
+		Exportable:        true,
+		RefreshIntervalMs: activityRefreshMs,
+	}
 }
 
 func commandSeverities() map[string]plugin.Severity {

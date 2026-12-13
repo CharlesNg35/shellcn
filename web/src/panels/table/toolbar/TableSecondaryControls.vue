@@ -10,6 +10,7 @@ import type { ColumnLayout } from "../columns/useColumnLayout";
 import ExportMenu from "../export/ExportMenu.vue";
 import type { ExportAllOptions } from "../export/useExportAll";
 import type { ToolbarTier } from "./useToolbarFit";
+import TableAutoRefresh from "../controls/TableAutoRefresh.vue";
 
 const props = defineProps<{
   tier: ToolbarTier;
@@ -25,9 +26,15 @@ const props = defineProps<{
   total?: number;
   hasMore: boolean;
   fetchPage: ExportAllOptions["fetch"];
+  autoRefresh?: { everyMs: number; choices: number[]; paused: boolean };
 }>();
 
-const emit = defineEmits<{ toggleDensity: []; refresh: [] }>();
+const emit = defineEmits<{
+  toggleDensity: [];
+  refresh: [];
+  toggleAutoRefresh: [];
+  chooseRefreshInterval: [ms: number];
+}>();
 
 const chooser = useTemplateRef<InstanceType<typeof ColumnChooser>>("chooser");
 const exporter = useTemplateRef<InstanceType<typeof ExportMenu>>("exporter");
@@ -67,6 +74,17 @@ const moreItems = computed<MenuItem[]>(() => [
               originalEvent,
               moreAnchor.value ?? undefined,
             ),
+        },
+      ]
+    : []),
+  ...(props.autoRefresh
+    ? [
+        {
+          label: props.autoRefresh.paused
+            ? "Resume auto-refresh"
+            : "Pause auto-refresh",
+          icon: props.autoRefresh.paused ? "play" : "pause",
+          command: () => emit("toggleAutoRefresh"),
         },
       ]
     : []),
@@ -128,6 +146,15 @@ const moreItems = computed<MenuItem[]>(() => [
       :total="total"
       :has-more="hasMore"
       :fetch-page="fetchPage"
+    />
+    <TableAutoRefresh
+      v-if="autoRefresh && !folded"
+      :every-ms="autoRefresh.everyMs"
+      :choices="autoRefresh.choices"
+      :paused="autoRefresh.paused"
+      :icon-only="iconOnly"
+      @toggle-pause="emit('toggleAutoRefresh')"
+      @choose="emit('chooseRefreshInterval', $event)"
     />
     <Button
       v-if="!folded"
