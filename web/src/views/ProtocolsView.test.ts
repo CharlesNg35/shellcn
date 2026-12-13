@@ -19,6 +19,10 @@ const protocolMocks = vi.hoisted(() => ({
     external?: boolean;
   }>,
 }));
+const marketMocks = vi.hoisted(() => ({
+  load: vi.fn(),
+  loadError: { value: null as string | null },
+}));
 
 vi.mock("vue-router", () => ({
   useRoute: () => route,
@@ -48,9 +52,10 @@ vi.mock("../stores/market", () => ({
     enabled: ref(true),
     entries: ref([]),
     loading: ref(false),
+    loadError: ref(marketMocks.loadError.value),
     installing: ref({}),
     uninstalling: ref({}),
-    load: vi.fn(),
+    load: marketMocks.load,
     ensureLoaded: vi.fn(),
     updateFor: () => null,
     install: vi.fn(),
@@ -91,6 +96,36 @@ describe("ProtocolsView", () => {
     protocolMocks.setAvailability.mockResolvedValue(undefined);
     protocolMocks.refreshPlugins.mockResolvedValue(undefined);
     protocolMocks.builtIn = [];
+    marketMocks.load.mockReset();
+    marketMocks.loadError.value = null;
+  });
+
+  it("explains a failed market read and retries it", async () => {
+    marketMocks.loadError.value = "Plugin market timed out — try again";
+    const wrapper = mount(ProtocolsView, {
+      global: {
+        stubs: {
+          Tabs: TabsStub,
+          TabList: { template: "<div><slot /></div>" },
+          Tab: { template: "<button><slot /></button>" },
+          TabPanels: { template: "<div><slot /></div>" },
+          TabPanel: { template: "<section><slot /></section>" },
+          ProtocolTable: { template: "<div />" },
+          MarketTable: { template: "<div />" },
+          AppBreadcrumb: { template: "<nav />" },
+          AppIcon: { template: "<span />" },
+        },
+      },
+    });
+    await flushPromises();
+
+    const alert = wrapper.find('[role="alert"]');
+    expect(alert.text()).toContain("Plugin market timed out — try again");
+    expect(wrapper.text()).not.toContain("Marketplace unavailable");
+
+    marketMocks.load.mockClear();
+    await alert.find("button").trigger("click");
+    expect(marketMocks.load).toHaveBeenCalledTimes(1);
   });
 
   it("selects the Marketplace tab from the route query", async () => {

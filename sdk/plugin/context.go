@@ -158,7 +158,7 @@ func (rc *RequestContext) Require(permission string, risk RiskLevel) error {
 		if errors.Is(err, ErrForbidden) {
 			return err
 		}
-		return fmt.Errorf("%w: %v", ErrForbidden, err)
+		return fmt.Errorf("%w: %v", ErrForbidden, err) //nolint:errorlint // a failed permission check is forbidden, never the cause's status
 	}
 	return nil
 }
@@ -379,16 +379,16 @@ func (rc *RequestContext) Bind(dst any) error {
 		var err error
 		body, err = json.Marshal(rc.formMap())
 		if err != nil {
-			return fmt.Errorf("%w: %v", ErrInvalidInput, err)
+			return fmt.Errorf("%w: %w", ErrInvalidInput, err)
 		}
 	}
 	if len(body) > 0 {
 		if err := json.Unmarshal(body, dst); err != nil {
-			return fmt.Errorf("%w: %v", ErrInvalidInput, err)
+			return fmt.Errorf("%w: %w", ErrInvalidInput, err)
 		}
 	}
 	if err := validate.Struct(dst); err != nil {
-		return fmt.Errorf("%w: %v", ErrInvalidInput, err)
+		return fmt.Errorf("%w: %w", ErrInvalidInput, err)
 	}
 	return nil
 }
@@ -467,7 +467,7 @@ func (rc *RequestContext) inputValues() (map[string]any, error) {
 	}
 	var values map[string]any
 	if err := json.Unmarshal(rc.body, &values); err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrInvalidInput, err)
+		return nil, fmt.Errorf("%w: %w", ErrInvalidInput, err)
 	}
 	if values == nil {
 		values = map[string]any{}

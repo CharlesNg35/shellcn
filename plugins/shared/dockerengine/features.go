@@ -282,7 +282,7 @@ func EventsTimeline(rc *plugin.RequestContext) (any, error) {
 				return PageRows(rc, rows)
 			}
 		case err, ok := <-result.Err:
-			if !ok || err == nil || err == io.EOF || err == context.Canceled || err == context.DeadlineExceeded {
+			if !ok || err == nil || errors.Is(err, io.EOF) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 				sortTimeline(rows)
 				return PageRows(rc, rows)
 			}
@@ -441,7 +441,7 @@ func (s *Session) ensureHelperImage(ctx context.Context, ref string) error {
 	defer cancel()
 	if err := s.pullImage(pullCtx, ref); err != nil {
 		return fmt.Errorf("%w: the volume backup runs a %s helper container, which is not on the host and could not be pulled (%v); pull or load %s on the host, then retry",
-			plugin.ErrUnavailable, ref, err, ref)
+			plugin.ErrUnavailable, ref, err, ref) //nolint:errorlint // a registry auth or not-found cause must not replace the helper-image guidance
 	}
 	return nil
 }
@@ -537,7 +537,7 @@ func DockerEventStream(rc *plugin.RequestContext, client plugin.ClientStream) er
 			if !ok {
 				return nil
 			}
-			if err == nil || err == io.EOF || err == context.Canceled {
+			if err == nil || errors.Is(err, io.EOF) || errors.Is(err, context.Canceled) {
 				return nil
 			}
 			return DockerErr(err)
@@ -573,7 +573,7 @@ func DockerTimelineWatch(rc *plugin.RequestContext, client plugin.ClientStream) 
 			if !ok {
 				return nil
 			}
-			if err == nil || err == io.EOF || err == context.Canceled {
+			if err == nil || errors.Is(err, io.EOF) || errors.Is(err, context.Canceled) {
 				return nil
 			}
 			return DockerErr(err)
@@ -617,7 +617,7 @@ func DockerObjectWatch(rc *plugin.RequestContext, client plugin.ClientStream) er
 			if !ok {
 				return nil
 			}
-			if err == nil || err == io.EOF || err == context.Canceled {
+			if err == nil || errors.Is(err, io.EOF) || errors.Is(err, context.Canceled) {
 				return nil
 			}
 			return DockerErr(err)

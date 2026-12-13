@@ -524,7 +524,7 @@ func mapAdminError(err error) error {
 		return nil
 	}
 	if isNotFound(err) {
-		return fmt.Errorf("%w: %v", plugin.ErrNotFound, err)
+		return fmt.Errorf("%w: %w", plugin.ErrNotFound, err)
 	}
 	var apiErr smithy.APIError
 	if errors.As(err, &apiErr) {

@@ -584,7 +584,7 @@ func applyPluginStorageFilter(q *gorm.DB, f PluginStorageFilter) *gorm.DB {
 		q = q.Where("item_key IN ?", f.Keys)
 	}
 	if f.KeyPrefix != "" {
-		q = q.Where("item_key LIKE ? ESCAPE '\\'", escapeSQLLikePrefix(f.KeyPrefix))
+		q = q.Where("item_key LIKE ? ESCAPE '!'", escapeSQLLikePrefix(f.KeyPrefix))
 	}
 	if f.ContentType != "" {
 		q = q.Where("content_type = ?", f.ContentType)
@@ -604,8 +604,10 @@ func applyPluginStorageFilter(q *gorm.DB, f PluginStorageFilter) *gorm.DB {
 	return q
 }
 
+// escapeSQLLikePrefix escapes with '!' because MySQL reads a backslash inside a
+// string literal as an escape, so ESCAPE '\' does not parse there.
 func escapeSQLLikePrefix(prefix string) string {
-	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(prefix) + "%"
+	return strings.NewReplacer(`!`, `!!`, `%`, `!%`, `_`, `!_`).Replace(prefix) + "%"
 }
 
 type gormPreferenceStore struct{ db *gorm.DB }

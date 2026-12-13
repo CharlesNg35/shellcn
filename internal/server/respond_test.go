@@ -99,7 +99,7 @@ func TestWriteErrorDropsTheResolverAddress(t *testing.T) {
 	dns := &net.DNSError{Err: "no such host", Name: "db.internal", Server: "10.0.0.2:53", IsNotFound: true}
 	for _, err := range []error{
 		fmt.Errorf("%w: dial tcp: %w", plugin.ErrUnavailable, dns),
-		fmt.Errorf("%w: %v", plugin.ErrUnavailable, dns),
+		fmt.Errorf("%w: %v", plugin.ErrUnavailable, dns), //nolint:errorlint // exercises a cause flattened into text
 	} {
 		rec := httptest.NewRecorder()
 		writeError(rec, nil, err)

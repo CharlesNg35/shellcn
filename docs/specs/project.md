@@ -984,6 +984,10 @@ periodic check fails open, so a database failover does not cut every terminal,
 but ends the stream after 5 failed checks in a row. A check an admin action
 triggered fails closed: that action has just changed who may use what.
 
+Each recheck has a deadline (`LiveRecheckTimeout`, 10 s per sweep or triggered
+check; a third of it per store read), and a read that runs out counts as a
+failed read, so one stuck read cannot stall the checks of other users' streams.
+
 Every stream caps a single incoming message at `server.stream_message_limit`
 (default 4 MiB). A larger message closes the stream with status 1009 (message
 too big) before a plugin sees it. The limit is per message, not per stream:

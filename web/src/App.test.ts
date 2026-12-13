@@ -151,6 +151,25 @@ describe("App shell", () => {
     wrapper.unmount();
   });
 
+  it("offers a retry instead of the login page when the session check cannot reach the server", async () => {
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const auth = useAuthStore();
+    auth.ready = true;
+    auth.unreachable = true;
+    const router = testRouter();
+    router.push("/");
+    await router.isReady();
+    const wrapper = mount(App, { global: { plugins: [pinia, router] } });
+    await flushPromises();
+    const alert = wrapper.get('[data-test="chunk-load-error"]');
+    expect(alert.text()).toContain(
+      "did not answer while checking your session",
+    );
+    expect(alert.get("button").text()).toBe("Retry");
+    wrapper.unmount();
+  });
+
   it("renders the shell and the loaded connections", async () => {
     const pinia = createPinia();
     setActivePinia(pinia);

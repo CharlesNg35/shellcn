@@ -48,6 +48,9 @@ func (s *InvitationService) EmailEnabled() bool {
 // Create issues an invitation. It returns the stored record and the raw token,
 // which appears only here (in the acceptURL link) and as a stored hash.
 func (s *InvitationService) Create(ctx context.Context, email string, role models.Role, inviterID, acceptURL string) (models.Invitation, string, bool, error) {
+	if err := models.CheckLength("email", email, models.MaxInvitationEmailLength); err != nil {
+		return models.Invitation{}, "", false, err
+	}
 	tokenBytes := make([]byte, 32)
 	if _, err := rand.Read(tokenBytes); err != nil {
 		return models.Invitation{}, "", false, err

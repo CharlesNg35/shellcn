@@ -171,7 +171,7 @@ func (e *Engine) Prepare(ctx context.Context, info StreamInfo) (*Pending, error)
 	}
 	if sess.forced && capability.Class != plugin.RecordingTerminal && capability.DefaultFormat() != plugin.FormatWebMCanvas {
 		if err := e.startSession(ctx, sess); err != nil {
-			return nil, fmt.Errorf("%w: required recording could not start: %v", plugin.ErrUnavailable, err)
+			return nil, fmt.Errorf("%w: required recording could not start: %v", plugin.ErrUnavailable, err) //nolint:errorlint // the recorder's own cause must not reclassify a refused session start
 		}
 	}
 	return &Pending{engine: e, sess: sess}, nil

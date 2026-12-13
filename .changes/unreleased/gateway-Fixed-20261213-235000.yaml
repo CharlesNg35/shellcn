@@ -1,0 +1,4 @@
+project: gateway
+kind: Fixed
+body: 'The app no longer sticks on the loading splash when a network change drops its files mid-load: it reloads once, then offers Retry. A session check the network drops is retried, and one that never reaches the server shows Retry instead of signing you out.'
+time: 2026-12-13T23:50:00.000000000Z

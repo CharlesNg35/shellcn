@@ -2,7 +2,7 @@ import { userStorageKey } from "../lib/userStorage";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { setActivePinia, createPinia } from "pinia";
 import { installFetch } from "../test/fetchMock";
-import { useAuthStore } from "./auth";
+import { BOOT_RETRY_DELAYS_MS, useAuthStore } from "./auth";
 import { registerSessionCleanup } from "./session";
 import { scopeStorageKey, useScopeStore } from "./scope";
 
@@ -110,16 +110,64 @@ describe("auth store", () => {
     "keeps saved scope filters when bootstrap fails with %s",
     async (_, reply) => {
       localStorage.setItem(scopeStorageKey("u1", "c1"), '{"namespace":"prod"}');
+      vi.useFakeTimers();
       installFetch(reply);
       const auth = useAuthStore();
-      await auth.ensureReady();
+      const ready = auth.ensureReady();
+      await vi.runAllTimersAsync();
+      await ready;
+      vi.useRealTimers();
       expect(auth.isAuthenticated).toBe(false);
+      expect(auth.unreachable).toBe(true);
       expect(localStorage.getItem(scopeStorageKey("u1", "c1"))).toBe(
         '{"namespace":"prod"}',
       );
       localStorage.clear();
     },
   );
+
+  it("retries a session check the network dropped and stays signed in", async () => {
+    vi.useFakeTimers();
+    let calls = 0;
+    installFetch(() => {
+      calls += 1;
+      if (calls === 1) throw new TypeError("Failed to fetch");
+      return { body: session };
+    });
+    const auth = useAuthStore();
+    const ready = auth.ensureReady();
+    await vi.runAllTimersAsync();
+    await ready;
+    vi.useRealTimers();
+    expect(calls).toBe(2);
+    expect(auth.isAuthenticated).toBe(true);
+    expect(auth.unreachable).toBe(false);
+  });
+
+  it("gives up after the retries without treating the user as signed out", async () => {
+    vi.useFakeTimers();
+    const fetch = installFetch(() => {
+      throw new TypeError("Failed to fetch");
+    });
+    const auth = useAuthStore();
+    const ready = auth.ensureReady();
+    await vi.runAllTimersAsync();
+    await ready;
+    vi.useRealTimers();
+    expect(fetch).toHaveBeenCalledTimes(BOOT_RETRY_DELAYS_MS.length + 1);
+    expect(auth.unreachable).toBe(true);
+  });
+
+  it("does not retry a session the server rejected", async () => {
+    const fetch = installFetch(() => ({
+      status: 401,
+      body: { error: "unauthorized" },
+    }));
+    const auth = useAuthStore();
+    await auth.ensureReady();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(auth.unreachable).toBe(false);
+  });
 
   it("saves scope filters under the signed-in user", async () => {
     installFetch((url) => {

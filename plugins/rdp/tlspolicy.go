@@ -40,7 +40,7 @@ func (p tlsPolicy) verifier(host string) func([]*x509.Certificate) error {
 				inter.AddCert(c)
 			}
 			if _, err := chain[0].Verify(x509.VerifyOptions{DNSName: host, Intermediates: inter}); err != nil {
-				return fmt.Errorf("%w: rdp server certificate is not trusted by the system: %v", plugin.ErrUnauthorized, err)
+				return fmt.Errorf("%w: rdp server certificate is not trusted by the system: %w", plugin.ErrUnauthorized, err)
 			}
 			return nil
 		}

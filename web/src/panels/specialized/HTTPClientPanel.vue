@@ -187,7 +187,7 @@ function onKeydown(event: KeyboardEvent): void {
             </Tab>
             <Tab value="body">Body</Tab>
           </TabList>
-          <TabPanels class="px-3 pb-3">
+          <TabPanels class="!mx-0 px-3 pb-3">
             <TabPanel value="params">
               <HTTPKeyValueEditor
                 :rows="params"
