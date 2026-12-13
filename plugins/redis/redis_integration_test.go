@@ -69,7 +69,7 @@ func TestRedisPluginIntegration(t *testing.T) {
 	if table == nil || table.byName["SET"] == nil || !strings.Contains(table.byName["SET"].usage(), "key value") {
 		t.Fatalf("command table from COMMAND/COMMAND DOCS: %+v", table)
 	}
-	result, err := runCommand(ctx, s, s.client, table, "GET shellcn:string", false)
+	result, err := runCommand(ctx, s, s.client, table, nil, "GET shellcn:string", false)
 	if err != nil {
 		t.Fatalf("command: %v", err)
 	}

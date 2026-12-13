@@ -53,7 +53,7 @@ func (e confirmationError) Error() string { return e.message }
 // runs it: read-only mode refuses anything that is not a read, dangerous
 // commands always need confirmation, and with "require confirmation" every
 // write does.
-func runCommand(parent context.Context, s *Session, client *redisclient.Client, table *commandTable, line string, confirm bool) (commandOutcome, error) {
+func runCommand(parent context.Context, s *Session, client *redisclient.Client, table *commandTable, tx *multiQueue, line string, confirm bool) (commandOutcome, error) {
 	if err := s.ensureOpen(); err != nil {
 		return commandOutcome{}, err
 	}
@@ -90,54 +90,13 @@ func runCommand(parent context.Context, s *Session, client *redisclient.Client, 
 	out.value, err = client.Do(ctx, values...).Result()
 	out.elapsed = time.Since(start)
 	if err != nil {
+		tx.failed(table, args)
 		return out, err
 	}
-	if len(args) > 1 && table.canonical(args[0]) == "CONFIG" && strings.EqualFold(args[1], "GET") {
-		out.value = redactConfig(out.value)
-	}
+	out.value = tx.after(table, args, out.value)
 	out.status = isStatusReply(strings.ToUpper(args[0]), out.value, risk == riskRead)
 	return out, nil
 }
-
-// redactConfig hides credential parameters in a CONFIG GET reply: the
-// console never shows a secret the gateway keeps from its users.
-func redactConfig(value any) any {
-	secret := func(name any) bool {
-		n := strings.ToLower(fmt.Sprint(name))
-		return strings.Contains(n, "pass") || n == "masterauth"
-	}
-	switch v := value.(type) {
-	case []any:
-		out := append([]any(nil), v...)
-		for i := 0; i+1 < len(out); i += 2 {
-			if secret(out[i]) && fmt.Sprint(out[i+1]) != "" {
-				out[i+1] = redactedValue
-			}
-		}
-		return out
-	case map[any]any:
-		out := make(map[any]any, len(v))
-		for k, item := range v {
-			if secret(k) && fmt.Sprint(item) != "" {
-				item = redactedValue
-			}
-			out[k] = item
-		}
-		return out
-	case map[string]any:
-		out := make(map[string]any, len(v))
-		for k, item := range v {
-			if secret(k) && fmt.Sprint(item) != "" {
-				item = redactedValue
-			}
-			out[k] = item
-		}
-		return out
-	}
-	return value
-}
-
-const redactedValue = "(redacted)"
 
 func dangerPhrase(name string, risk commandRisk) string {
 	if risk != riskDangerous {
@@ -171,15 +130,16 @@ func serveConsole(rc *plugin.RequestContext, client plugin.ClientStream, s *Sess
 	conn := redisclient.NewClient(&opts)
 	defer func() { _ = conn.Close() }()
 	table := s.commands.get(client.Context(), s.client)
+	tx := &multiQueue{}
 	return runConsole(client, fmt.Sprintf(consoleBanner, db), redisPrompt(db), consoleHandler{
 		complete: table.completeLine,
 		run: func(line string, ask asker) string {
-			return consoleLine(client.Context(), rc, s, conn, table, line, ask)
+			return consoleLine(client.Context(), rc, s, conn, table, tx, line, ask)
 		},
 	})
 }
 
-func consoleLine(ctx context.Context, rc *plugin.RequestContext, s *Session, conn *redisclient.Client, table *commandTable, line string, ask asker) string {
+func consoleLine(ctx context.Context, rc *plugin.RequestContext, s *Session, conn *redisclient.Client, table *commandTable, tx *multiQueue, line string, ask asker) string {
 	args, _ := parseCommand(line)
 	if len(args) > 0 {
 		switch strings.ToUpper(args[0]) {
@@ -190,7 +150,7 @@ func consoleLine(ctx context.Context, rc *plugin.RequestContext, s *Session, con
 		}
 	}
 	confirmed := false
-	out, err := runCommand(ctx, s, conn, table, line, false)
+	out, err := runCommand(ctx, s, conn, table, tx, line, false)
 	var held confirmationError
 	if errors.As(err, &held) {
 		rc.Audit(plugin.AuditDenied, commandAudit(line, out, err, false), err)
@@ -198,7 +158,7 @@ func consoleLine(ctx context.Context, rc *plugin.RequestContext, s *Session, con
 			return dim("Cancelled.") + "\n"
 		}
 		confirmed = true
-		out, err = runCommand(ctx, s, conn, table, line, true)
+		out, err = runCommand(ctx, s, conn, table, tx, line, true)
 	}
 	rc.Audit(commandAuditResult(err), commandAudit(line, out, err, confirmed), err)
 	if err != nil {

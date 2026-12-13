@@ -606,6 +606,10 @@ func TestImplicitCommitNotice(t *testing.T) {
 		{MySQLSyntax, []string{"COMMIT", "CREATE TABLE t (a int)"}, false},
 		{MySQLSyntax, []string{"SELECT 1"}, false},
 		{PostgresSyntax, []string{"CREATE TABLE t (a int)"}, false},
+		{MySQLSyntax, []string{"SET PASSWORD = 'p'"}, true},
+		{MySQLSyntax, []string{"START TRANSACTION"}, true},
+		{MySQLSyntax, []string{"RESET PERSIST"}, false},
+		{PostgresSyntax, []string{"BEGIN"}, false},
 	}
 	for _, c := range cases {
 		if got := implicitCommitNotice(c.syntax, c.statements) != ""; got != c.want {

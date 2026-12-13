@@ -451,31 +451,73 @@ const (
 	TxPrepares
 )
 
-// mysqlImplicitCommits end the open transaction in MySQL as a side effect.
-var mysqlImplicitCommits = map[string]bool{
-	"CREATE": true, "ALTER": true, "DROP": true, "TRUNCATE": true, "RENAME": true,
-	"GRANT": true, "REVOKE": true, "LOCK": true, "UNLOCK": true,
-}
-
-// ImplicitCommit returns the leading keyword of a statement that ends the
-// open transaction as a side effect (MySQL commits before DDL), or "".
+// ImplicitCommit returns the statement kind (e.g. "ALTER", "SET PASSWORD")
+// of a MySQL statement that commits the open transaction as a side effect,
+// following MySQL's "Statements That Cause an Implicit Commit", or "".
+// BEGIN and START TRANSACTION are left to TransactionEffect.
 func ImplicitCommit(syntax Syntax, statement string) string {
 	if syntax != MySQLSyntax {
 		return ""
 	}
 	var words []string
 	for _, t := range tokenize(syntax, statement) {
-		if t.kind == tokWord {
+		if t.kind == tokWord || t.kind == tokNumber {
 			words = append(words, t.upper())
-			if len(words) == 2 {
+			if len(words) == 4 {
 				break
 			}
 		}
 	}
-	if len(words) == 0 || !mysqlImplicitCommits[words[0]] || len(words) > 1 && words[1] == "TEMPORARY" {
-		return ""
+	return mysqlImplicitCommit(append(words, "", "", "")[:4])
+}
+
+func mysqlImplicitCommit(w []string) string {
+	lead, second := w[0], w[1]
+	switch lead {
+	case "CREATE", "DROP":
+		if second == "TEMPORARY" {
+			return ""
+		}
+		return lead
+	case "ALTER", "RENAME", "TRUNCATE", "GRANT", "REVOKE", "FLUSH", "OPTIMIZE", "ANALYZE", "REPAIR", "INSTALL", "UNINSTALL":
+		return lead
+	case "LOCK", "UNLOCK":
+		if second == "TABLES" || second == "TABLE" {
+			return lead + " TABLES"
+		}
+	case "CHECK":
+		if second == "TABLE" {
+			return "CHECK TABLE"
+		}
+	case "CACHE", "LOAD":
+		if second == "INDEX" {
+			return lead + " INDEX"
+		}
+	case "RESET":
+		if second != "PERSIST" {
+			return lead
+		}
+	case "START", "STOP":
+		if second == "REPLICA" || second == "SLAVE" {
+			return lead + " " + second
+		}
+	case "CHANGE":
+		if second == "MASTER" || second == "REPLICATION" {
+			return lead + " " + second
+		}
+	case "SET":
+		if second == "PASSWORD" {
+			return "SET PASSWORD"
+		}
+		rest := w[1:]
+		if rest[0] == "SESSION" || rest[0] == "LOCAL" {
+			rest = rest[1:]
+		}
+		if rest[0] == "AUTOCOMMIT" && (rest[1] == "1" || rest[1] == "ON" || rest[1] == "TRUE") {
+			return "SET autocommit"
+		}
 	}
-	return words[0]
+	return ""
 }
 
 // TransactionEffect reports whether a statement that ran successfully opened
@@ -507,7 +549,7 @@ func TransactionEffect(syntax Syntax, statement string) TxEffect {
 		return TxNone
 	case lead == "COMMIT" || lead == "ROLLBACK" || lead == "END" || lead == "ABORT":
 		return TxEnds
-	case syntax == MySQLSyntax && mysqlImplicitCommits[lead] && second != "TEMPORARY":
+	case ImplicitCommit(syntax, statement) != "":
 		return TxEnds
 	}
 	return TxNone

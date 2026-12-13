@@ -90,7 +90,7 @@ var sharedRisks = map[string]commandRisk{
 	"MULTI":                  riskWrite,
 	"EXEC":                   riskWrite,
 	"PUBLISH c m":            riskWrite,
-	"NOSUCHCOMMAND":          riskWrite,
+	"NOSUCHCOMMAND":          riskDangerous,
 	"SORT l":                 riskDangerous,
 	"SAVE":                   riskDangerous,
 	"MODULE LIST":            riskDangerous,
@@ -143,10 +143,18 @@ func TestClassifyAgainstRedis6FailsClosed(t *testing.T) {
 	})
 }
 
-func TestClassifyWithoutATableUsesTheBuiltInReadList(t *testing.T) {
-	if classifyCommand(nil, []string{"HGET", "h", "f"}) != riskRead || classifyCommand(nil, []string{"EVAL", "x", "0"}) != riskWrite {
-		t.Fatal("without a command table the built-in read list decides")
-	}
+func TestClassifyWithoutATableFailsClosedToTheTypedConfirm(t *testing.T) {
+	checkRisks(t, nil, map[string]commandRisk{
+		"HGET h f":             riskRead,
+		"CONFIG GET maxmemory": riskRead,
+		"CLIENT LIST":          riskRead,
+		"SET k v":              riskWrite,
+		"EVAL x 0":             riskDangerous,
+		"FLUSHDB":              riskDangerous,
+		"XFLUSHDB":             riskDangerous,
+		"CFG SET maxmemory 1":  riskDangerous,
+		"SOMETHINGNEW key":     riskDangerous,
+	})
 }
 
 func TestRenamedCommandsClassifyAsTheirOriginal(t *testing.T) {
@@ -159,17 +167,6 @@ func TestRenamedCommandsClassifyAsTheirOriginal(t *testing.T) {
 	})
 	if got := specName(table, []string{"xconfig", "set", "a", "b"}); got != "XCONFIG SET" {
 		t.Fatalf("typed name = %q", got)
-	}
-}
-
-func TestConfigGetRedactsSecrets(t *testing.T) {
-	flat := redactConfig([]any{"requirepass", "hunter2", "maxmemory", "0", "masterauth", "", "tls-key-file-pass", "x"}).([]any)
-	if flat[1] != redactedValue || flat[3] != "0" || flat[5] != "" || flat[7] != redactedValue {
-		t.Fatalf("flat = %v", flat)
-	}
-	m := redactConfig(map[any]any{"masterauth": "s3cret", "maxmemory": "0"}).(map[any]any)
-	if m["masterauth"] != redactedValue || m["maxmemory"] != "0" {
-		t.Fatalf("map = %v", m)
 	}
 }
 

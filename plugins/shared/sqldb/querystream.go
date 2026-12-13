@@ -481,15 +481,35 @@ func (q QueryStream) opensTransaction(conn QueryConn, req QueryRequest, statemen
 	return TransactionEffect(q.Syntax, statements[0]) == TxNone && !IsTransactionControl(q.Syntax, statements[0])
 }
 
+// beginKeyword names a statement that starts a transaction; MySQL commits
+// the open one first, since transactions do not nest.
+func beginKeyword(syntax Syntax, statement string) string {
+	for _, t := range tokenize(syntax, statement) {
+		if t.kind == tokWord {
+			if w := t.upper(); w != "START" {
+				return w
+			}
+			return "START TRANSACTION"
+		}
+	}
+	return ""
+}
+
 // implicitCommitNotice explains a transaction the database committed on its
 // own, so manual commit never ends one silently.
 func implicitCommitNotice(syntax Syntax, statements []string) string {
 	for _, statement := range statements {
-		if TransactionEffect(syntax, statement) == TxBegins || IsTransactionControl(syntax, statement) && ImplicitCommit(syntax, statement) == "" {
+		lead := ImplicitCommit(syntax, statement)
+		if TransactionEffect(syntax, statement) == TxBegins {
+			if syntax != MySQLSyntax {
+				return ""
+			}
+			lead = beginKeyword(syntax, statement)
+		} else if IsTransactionControl(syntax, statement) && lead == "" {
 			return ""
 		}
-		if lead := ImplicitCommit(syntax, statement); lead != "" {
-			return lead + " committed the open transaction: the database commits implicitly before and after this statement, so Roll back can no longer undo the earlier changes."
+		if lead != "" {
+			return lead + " committed the open transaction: the database commits it implicitly before this statement, so Roll back can no longer undo the earlier changes."
 		}
 	}
 	return ""

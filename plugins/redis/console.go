@@ -3,6 +3,7 @@ package redis
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
 	"strings"
 	"sync"
@@ -35,13 +36,12 @@ type consoleHandler struct {
 // cursor movement, history, UTF-8 editing and bracketed paste, and the panel's
 // resize frames keep its wrapping in step with the browser.
 func runConsole(client plugin.ClientStream, banner, prompt string, h consoleHandler) error {
-	stdin, stdinW := io.Pipe()
-	defer func() { _ = stdin.Close() }()
+	input := newConsoleInput()
+	defer input.CloseWithError(nil)
 	size := &lineSize{}
 	bridge := plugin.NewTerminalBridge(client, size.set)
 	out := bridge.Output()
-	input := &inputFence{w: stdinW}
-	keys := &interrupts{r: stdin}
+	keys := &interrupts{r: input}
 	tabs := &tabWatch{r: keys}
 	var history *skipCancelled
 	var line *term.Terminal
@@ -67,7 +67,9 @@ func runConsole(client plugin.ClientStream, banner, prompt string, h consoleHand
 			if key != '\t' {
 				return "", 0, false
 			}
-			line.AutoCompleteCallback = nil
+			if !tabs.took() {
+				line.AutoCompleteCallback = nil
+			}
 			next, at, show := h.complete(text, pos)
 			if show != "" {
 				_ = writeConsole(line, show+"\n")
@@ -88,13 +90,13 @@ func runConsole(client plugin.ClientStream, banner, prompt string, h consoleHand
 		// Only what is typed after the question counts as the answer: the
 		// rest of a pasted script or keys typed ahead must not confirm it.
 		input.fence(bridge.InputReceived())
-		keys.pending = 0
+		keys.pending, tabs.pending = 0, 0
 		history.skip = true
 		line = newLine(answer)
 		reply, err := line.ReadLine()
 		history.skip = false
 		line = newLine(prompt)
-		keys.pending = 0
+		keys.pending, tabs.pending = 0, 0
 		if errors.Is(err, term.ErrPasteIndicator) || input.pastedSinceFence() {
 			_ = writeConsole(out, ansiDim+"A pasted answer does not confirm; type it."+ansiReset+"\n")
 			return false
@@ -108,7 +110,7 @@ func runConsole(client plugin.ClientStream, banner, prompt string, h consoleHand
 		reply = strings.ToLower(strings.TrimSpace(reply))
 		return reply == "y" || reply == "yes"
 	}
-	go func() { _ = stdinW.CloseWithError(bridge.CopyInput(input)) }()
+	go func() { input.CloseWithError(bridge.CopyInput(input)) }()
 
 	if err := writeConsole(out, banner); err != nil {
 		return err
@@ -129,6 +131,12 @@ func runConsole(client plugin.ClientStream, banner, prompt string, h consoleHand
 			return err
 		}
 		if keys.cancelled(text) {
+			continue
+		}
+		if strings.ContainsRune(text, oversizeMark) {
+			if err := writeConsole(out, fmt.Sprintf("%sA pasted line longer than %d bytes was not run.%s\n", ansiDim, maxPastedLine, ansiReset)); err != nil {
+				return err
+			}
 			continue
 		}
 		command := strings.TrimSpace(text)
@@ -184,19 +192,28 @@ type consoleIO struct {
 	io.Writer
 }
 
-// tabWatch reports a Tab in the input before x/term reads it. x/term reads
-// on the goroutine that handles keys, so onTab may arm the line's callback.
+// tabWatch counts the Tabs in the input before x/term reads them. x/term
+// reads on the goroutine that handles keys, so onTab may arm the line's
+// callback, which takes one Tab back for each it handles.
 type tabWatch struct {
-	r     io.Reader
-	onTab func()
+	r       io.Reader
+	onTab   func()
+	pending int
 }
 
 func (w *tabWatch) Read(p []byte) (int, error) {
 	n, err := w.r.Read(p)
-	if w.onTab != nil && bytes.IndexByte(p[:n], '\t') >= 0 {
+	if tabs := bytes.Count(p[:n], []byte{'\t'}); tabs > 0 && w.onTab != nil {
+		w.pending += tabs
 		w.onTab()
 	}
 	return n, err
+}
+
+// took records one Tab handled and reports whether more are on the way.
+func (w *tabWatch) took() bool {
+	w.pending = max(w.pending-1, 0)
+	return w.pending > 0
 }
 
 // interrupts expands each Ctrl+C into cancelLine and counts the lines it

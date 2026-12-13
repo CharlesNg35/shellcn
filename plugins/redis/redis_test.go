@@ -191,20 +191,20 @@ func TestParseCommand(t *testing.T) {
 
 func TestCommandSafetyStopsBeforeRedis(t *testing.T) {
 	ctx := context.Background()
-	if _, err := runCommand(ctx, &Session{}, nil, nil, "SELECT 1", false); !errors.Is(err, plugin.ErrInvalidInput) {
+	if _, err := runCommand(ctx, &Session{}, nil, nil, nil, "SELECT 1", false); !errors.Is(err, plugin.ErrInvalidInput) {
 		t.Fatalf("SELECT should be handled by the Database scope, got %v", err)
 	}
-	if _, err := runCommand(ctx, &Session{}, nil, nil, "SUBSCRIBE news", false); !errors.Is(err, plugin.ErrInvalidInput) {
+	if _, err := runCommand(ctx, &Session{}, nil, nil, nil, "SUBSCRIBE news", false); !errors.Is(err, plugin.ErrInvalidInput) {
 		t.Fatalf("SUBSCRIBE would take over the console connection, got %v", err)
 	}
-	if _, err := runCommand(ctx, &Session{opts: options{ReadOnly: true}}, nil, nil, "DEL session:1", false); !errors.Is(err, plugin.ErrForbidden) {
+	if _, err := runCommand(ctx, &Session{opts: options{ReadOnly: true}}, nil, nil, nil, "DEL session:1", false); !errors.Is(err, plugin.ErrForbidden) {
 		t.Fatalf("expected read-only forbidden error, got %v", err)
 	}
 	var held confirmationError
-	if _, err := runCommand(ctx, &Session{opts: options{RequireConfirm: true}}, nil, nil, "DEL k", false); !errors.As(err, &held) || held.phrase != "" {
+	if _, err := runCommand(ctx, &Session{opts: options{RequireConfirm: true}}, nil, nil, nil, "DEL k", false); !errors.As(err, &held) || held.phrase != "" {
 		t.Fatalf("expected a plain confirmation for a write, got %v", err)
 	}
-	if _, err := runCommand(ctx, &Session{}, nil, nil, "FLUSHDB", false); !errors.As(err, &held) || held.phrase != "FLUSHDB" {
+	if _, err := runCommand(ctx, &Session{}, nil, nil, nil, "FLUSHDB", false); !errors.As(err, &held) || held.phrase != "FLUSHDB" {
 		t.Fatalf("FLUSHDB must always be confirmed, got %v", err)
 	}
 }
@@ -214,7 +214,7 @@ func TestClosedSessionStopsBeforeSafetyChecks(t *testing.T) {
 	if err := s.Close(); err != nil {
 		t.Fatalf("close: %v", err)
 	}
-	_, err := runCommand(context.Background(), s, nil, nil, "DEL session:1", false)
+	_, err := runCommand(context.Background(), s, nil, nil, nil, "DEL session:1", false)
 	if !errors.Is(err, plugin.ErrUnavailable) {
 		t.Fatalf("expected closed session error, got %v", err)
 	}

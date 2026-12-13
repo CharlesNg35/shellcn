@@ -99,7 +99,7 @@ func TestRenamedCommandKeepsItsRisk(t *testing.T) {
 		"XFLUSHDB":                riskDangerous,
 		"XCONFIG SET maxmemory 1": riskDangerous,
 		"XCONFIG GET maxmemory":   riskRead,
-		"NOSUCHCOMMAND":           riskWrite,
+		"NOSUCHCOMMAND":           riskDangerous,
 	} {
 		args := strings.Fields(line)
 		table.resolve(ctx, client, args[0])

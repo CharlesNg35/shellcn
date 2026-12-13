@@ -53,7 +53,7 @@ func writeReply(b *strings.Builder, value any, indent string, status bool) {
 		b.WriteString(dim("(nil)"))
 	case string:
 		if status {
-			b.WriteString(v)
+			b.WriteString(escapeReply(v, false))
 			return
 		}
 		b.WriteString(quoteReply(v))
@@ -70,7 +70,7 @@ func writeReply(b *strings.Builder, value any, indent string, status bool) {
 	case *big.Int:
 		b.WriteString(dim("(big number) ") + v.String())
 	case error:
-		b.WriteString(ansiRed + "(error) " + v.Error() + ansiReset)
+		b.WriteString(ansiRed + "(error) " + escapeReply(v.Error(), false) + ansiReset)
 	case []any:
 		writeArray(b, v, indent)
 	case []string:
@@ -134,14 +134,20 @@ func writeMap(b *strings.Builder, m map[any]any, indent string) {
 // quoteReply quotes a string like redis-cli, escaping control bytes and
 // invalid UTF-8 but keeping printable Unicode readable.
 func quoteReply(s string) string {
+	return `"` + escapeReply(s, true) + `"`
+}
+
+// escapeReply writes control and invalid bytes as escapes, so no reply text
+// (a script's error or status reply included) can drive the terminal; quote
+// also escapes the quote and backslash of a quoted string.
+func escapeReply(s string, quote bool) string {
 	var b strings.Builder
-	b.WriteByte('"')
 	for i := 0; i < len(s); {
 		r, size := utf8.DecodeRuneInString(s[i:])
 		switch {
 		case r == utf8.RuneError && size == 1:
 			fmt.Fprintf(&b, `\x%02x`, s[i])
-		case r == '"' || r == '\\':
+		case quote && (r == '"' || r == '\\'):
 			b.WriteByte('\\')
 			b.WriteRune(r)
 		case r == '\n':
@@ -161,7 +167,6 @@ func quoteReply(s string) string {
 		}
 		i += size
 	}
-	b.WriteByte('"')
 	return b.String()
 }
 
@@ -173,7 +178,7 @@ func renderReplyError(err error) (string, bool) {
 	}
 	var redisError redisclient.Error
 	if errors.As(err, &redisError) {
-		return ansiRed + "(error) " + redisError.Error() + ansiReset, true
+		return ansiRed + "(error) " + escapeReply(redisError.Error(), false) + ansiReset, true
 	}
 	return "", false
 }

@@ -8,24 +8,37 @@ import (
 
 // answerSettle is how long after a confirmation prompt is shown input still
 // counts as typed ahead: keys already on their way when the prompt was
-// written, which no one could have typed in answer to it. Short enough that
-// no one reading the prompt answers within it.
-var answerSettle = 100 * time.Millisecond
+// written. Everything the server had received by then is dropped exactly;
+// this window only covers keys in flight, so it is a little above a typical
+// round trip and well below the time anyone takes to read the question.
+var answerSettle = 150 * time.Millisecond
 
-// maxPastedLine caps a pasted line as x/term caps a typed one (4096), which
-// it does not do inside a bracketed paste: a huge paste would otherwise be
-// echoed back in full.
+// maxPastedLine is the longest pasted line the console runs, as x/term caps
+// a typed one; it does not cap inside a bracketed paste. A longer pasted line
+// is refused whole rather than cut, since a cut command does something else.
 const maxPastedLine = 4096
 
-// inputFence sits between the terminal bridge and the line editor. fence drops
-// every byte the bridge had received when it was called, whatever arrives in
-// the settle time after it, and the rest of any bracketed paste open in
-// either, so the answer to a confirmation prompt is what the user typed after
-// seeing it: never type-ahead, never a paste.
-type inputFence struct {
-	w io.Writer
+// oversizeMark replaces the rest of a pasted line past maxPastedLine. NUL is
+// dropped from input, so only the console's own input puts it in a line.
+const oversizeMark = '\x00'
 
-	mu       sync.Mutex
+// inputBacklog bounds the keystrokes held for the line editor; past it the
+// bridge waits, so a huge paste is paced rather than buffered.
+const inputBacklog = 64 << 10
+
+// consoleInput carries keystrokes from the terminal bridge to the line
+// editor. fence drops, synchronously, every byte the bridge had received when
+// it was called, whether the editor has read it yet or not; then whatever
+// arrives in the settle time after it, and the rest of any bracketed paste
+// open in either. So the answer to a confirmation prompt is what the user
+// typed after seeing it: never type-ahead, never a paste.
+type consoleInput struct {
+	mu     sync.Mutex
+	ready  *sync.Cond
+	room   *sync.Cond
+	buf    []byte
+	closed error
+
 	offset   int64
 	until    int64
 	settle   time.Time
@@ -36,104 +49,149 @@ type inputFence struct {
 	markerEarly bool
 	// pasted records a paste delivered since the last fence.
 	pasted bool
-	// pastedLine counts the bytes of the current pasted line; clipping drops
-	// the rest of a line past maxPastedLine.
+	// pastedLine counts the bytes of the current pasted line; oversize drops
+	// the rest of a line past maxPastedLine, after one oversizeMark.
 	pastedLine int
-	clipping   bool
+	oversize   bool
 }
 
-func (f *inputFence) fence(received int64) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.until = max(f.until, received)
-	f.settle = time.Now().Add(answerSettle)
-	f.pasted = false
-	if f.inPaste {
-		f.draining = true
+func newConsoleInput() *consoleInput {
+	in := &consoleInput{}
+	in.ready = sync.NewCond(&in.mu)
+	in.room = sync.NewCond(&in.mu)
+	return in
+}
+
+// fence drops everything received so far; received is the bridge's count.
+func (in *consoleInput) fence(received int64) {
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	in.until = max(in.until, received)
+	in.buf = nil
+	in.settle = time.Now().Add(answerSettle)
+	in.pasted = false
+	if in.inPaste {
+		in.draining = true
 	}
 	// The editor that read the start of a marker is replaced, so its tail
 	// would read as typed text.
-	if f.marker.n > 0 {
-		f.markerEarly = true
+	if in.marker.n > 0 {
+		in.markerEarly = true
 	}
-}
-
-// clip reports whether a pasted byte falls past the line cap; the cap cuts at
-// a rune boundary and lifts at the next line.
-func (f *inputFence) clip(b byte) bool {
-	switch {
-	case b == '\r' || b == '\n':
-		f.pastedLine, f.clipping = 0, false
-	case f.clipping:
-	case f.pastedLine >= maxPastedLine && b&0xC0 != 0x80:
-		f.clipping = true
-	default:
-		f.pastedLine++
-	}
-	return f.clipping
+	in.room.Broadcast()
 }
 
 // pastedSinceFence reports a paste delivered after the last fence, even one
 // whose line was then ended by a typed Enter.
-func (f *inputFence) pastedSinceFence() bool {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.pasted
+func (in *consoleInput) pastedSinceFence() bool {
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	return in.pasted
 }
 
-func (f *inputFence) Write(p []byte) (int, error) {
-	f.mu.Lock()
-	settling := time.Now().Before(f.settle)
-	var keep []byte
-	for i, b := range p {
-		early := settling || f.offset < f.until
-		f.offset++
-		if b == 0x1b {
-			f.markerEarly = early
-		}
-		mark := f.marker.feed(b)
-		// A marker begun in the dropped region is dropped whole, so no tail
-		// of it reaches the editor as typed text.
-		drop := early || f.draining || f.markerEarly && (f.marker.n > 0 || mark != 0)
-		switch mark {
-		case pasteStartMark:
-			f.inPaste = true
-			f.pastedLine, f.clipping = 0, false
-			if f.markerEarly {
-				f.draining, drop = true, true
-			} else {
-				f.pasted = true
-			}
-		case pasteEndMark:
-			f.inPaste = false
-			if f.draining {
-				f.draining, drop = false, true
-			}
-		}
-		if early && f.inPaste {
-			f.draining = true
-		}
-		if !drop && f.inPaste && f.marker.n == 0 && mark == 0 {
-			drop = f.clip(b)
-		}
-		switch {
-		case drop && keep == nil:
-			keep = append(make([]byte, 0, len(p)), p[:i]...)
-		case !drop && keep != nil:
-			keep = append(keep, b)
+func (in *consoleInput) Read(p []byte) (int, error) {
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	for len(in.buf) == 0 && in.closed == nil {
+		in.ready.Wait()
+	}
+	if len(in.buf) == 0 {
+		return 0, in.closed
+	}
+	n := copy(p, in.buf)
+	in.buf = in.buf[n:]
+	in.room.Broadcast()
+	return n, nil
+}
+
+// CloseWithError ends input; Read returns err (io.EOF when nil) once the
+// buffer is drained.
+func (in *consoleInput) CloseWithError(err error) {
+	if err == nil {
+		err = io.EOF
+	}
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	if in.closed == nil {
+		in.closed = err
+	}
+	in.ready.Broadcast()
+	in.room.Broadcast()
+}
+
+func (in *consoleInput) Write(p []byte) (int, error) {
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	if in.closed != nil {
+		return 0, io.ErrClosedPipe
+	}
+	settling := time.Now().Before(in.settle)
+	for _, b := range p {
+		if keep, ok := in.filter(b, settling); ok {
+			in.buf = append(in.buf, keep)
 		}
 	}
-	f.mu.Unlock()
-	if keep == nil {
-		keep = p
-	}
-	if len(keep) == 0 {
-		return len(p), nil
-	}
-	if _, err := f.w.Write(keep); err != nil {
-		return 0, err
+	in.ready.Broadcast()
+	for len(in.buf) > inputBacklog && in.closed == nil {
+		in.room.Wait()
 	}
 	return len(p), nil
+}
+
+// filter decides what one input byte becomes: itself, nothing, or the
+// oversize mark that makes the console refuse the line.
+func (in *consoleInput) filter(b byte, settling bool) (byte, bool) {
+	early := settling || in.offset < in.until
+	in.offset++
+	if b == 0x1b {
+		in.markerEarly = early
+	}
+	mark := in.marker.feed(b)
+	// A marker begun in the dropped region is dropped whole, so no tail of
+	// it reaches the editor as typed text.
+	drop := early || in.draining || in.markerEarly && (in.marker.n > 0 || mark != 0)
+	switch mark {
+	case pasteStartMark:
+		in.inPaste = true
+		in.pastedLine, in.oversize = 0, false
+		if in.markerEarly {
+			in.draining, drop = true, true
+		} else {
+			in.pasted = true
+		}
+	case pasteEndMark:
+		in.inPaste = false
+		if in.draining {
+			in.draining, drop = false, true
+		}
+	}
+	if early && in.inPaste {
+		in.draining = true
+	}
+	if drop || b == 0 {
+		return 0, false
+	}
+	if in.inPaste && in.marker.n == 0 && mark == 0 {
+		return in.capLine(b)
+	}
+	return b, true
+}
+
+// capLine passes a pasted byte until its line is too long; then it puts one
+// oversizeMark in the line and drops the rest of it.
+func (in *consoleInput) capLine(b byte) (byte, bool) {
+	switch {
+	case b == '\r' || b == '\n':
+		in.pastedLine, in.oversize = 0, false
+		return b, true
+	case in.oversize:
+		return 0, false
+	case in.pastedLine >= maxPastedLine && b&0xC0 != 0x80:
+		in.oversize = true
+		return oversizeMark, true
+	}
+	in.pastedLine++
+	return b, true
 }
 
 const (

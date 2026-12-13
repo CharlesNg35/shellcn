@@ -508,10 +508,31 @@ func specName(t *commandTable, args []string) string {
 	return name
 }
 
+// plainWrites are commands that change a key or two and nothing more: the
+// writes the console knows without the server's command table. Without it, a
+// command neither here nor among the reads gets the typed confirmation, since
+// it may be a dangerous one under another name.
+var plainWrites = map[string]bool{
+	"SET": true, "SETEX": true, "PSETEX": true, "SETNX": true, "MSET": true, "MSETNX": true,
+	"GETSET": true, "GETDEL": true, "GETEX": true, "APPEND": true, "SETRANGE": true,
+	"INCR": true, "INCRBY": true, "INCRBYFLOAT": true, "DECR": true, "DECRBY": true,
+	"DEL": true, "UNLINK": true, "EXPIRE": true, "PEXPIRE": true, "EXPIREAT": true,
+	"PEXPIREAT": true, "PERSIST": true, "RENAME": true, "RENAMENX": true, "COPY": true,
+	"HSET": true, "HMSET": true, "HSETNX": true, "HDEL": true, "HINCRBY": true, "HINCRBYFLOAT": true,
+	"LPUSH": true, "RPUSH": true, "LPUSHX": true, "RPUSHX": true, "LPOP": true, "RPOP": true,
+	"LSET": true, "LREM": true, "LTRIM": true, "LINSERT": true, "LMOVE": true, "RPOPLPUSH": true,
+	"SADD": true, "SREM": true, "SPOP": true, "SMOVE": true,
+	"ZADD": true, "ZREM": true, "ZINCRBY": true, "ZPOPMIN": true, "ZPOPMAX": true,
+	"XADD": true, "XDEL": true, "XTRIM": true, "XACK": true, "PFADD": true, "SETBIT": true,
+	"PUBLISH": true, "MULTI": true, "EXEC": true, "DISCARD": true, "WATCH": true, "UNWATCH": true,
+}
+
 // classifyCommand fails closed: a read is a command Redis flags readonly or
 // one of the inspection commands; any other is a write, and a write in the
 // @dangerous category, or on the list above, is dangerous. Names are resolved
-// through rename-command aliases, so a renamed FLUSHDB is still dangerous.
+// through rename-command aliases, so a renamed FLUSHDB is still dangerous; a
+// command the server's table cannot place (renamed past COMMAND, unknown, or
+// no table at all) is treated as dangerous too.
 func classifyCommand(t *commandTable, args []string) commandRisk {
 	if len(args) == 0 {
 		return riskRead
@@ -524,23 +545,36 @@ func classifyCommand(t *commandTable, args []string) commandRisk {
 	if dangerousCommands[full] || dangerousCommands[root] {
 		return riskDangerous
 	}
-	if t == nil {
-		if isReadOnlyCommand(append([]string{root}, args[1:]...)) {
-			return riskRead
-		}
-		return riskWrite
-	}
 	if inspectionCommands[full] || inspectionCommands[root] || strings.HasSuffix(full, " HELP") {
 		return riskRead
+	}
+	if t == nil {
+		switch {
+		case isReadOnlyCommand(append([]string{root}, args[1:]...)):
+			return riskRead
+		case plainWrites[root]:
+			return riskWrite
+		}
+		return riskDangerous
 	}
 	spec := t.lookup(args)
 	switch {
 	case spec == nil:
-		return riskWrite
+		return riskDangerous
 	case spec.readOnly && !spec.write && !spec.admin:
 		return riskRead
 	case spec.dangerous:
 		return riskDangerous
 	}
 	return riskWrite
+}
+
+// resolved reports whether the console knows what command args name.
+func (t *commandTable) resolved(args []string) bool {
+	if t == nil {
+		root := strings.ToUpper(args[0])
+		return isReadOnlyCommand(args) || plainWrites[root] || inspectionCommands[root] ||
+			len(args) > 1 && inspectionCommands[root+" "+strings.ToUpper(args[1])] || dangerousCommands[root]
+	}
+	return t.lookup(args) != nil
 }

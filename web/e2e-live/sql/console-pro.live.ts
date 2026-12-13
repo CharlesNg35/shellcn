@@ -7,6 +7,7 @@ import {
   createConnection,
   expect,
   openConnection,
+  selectConnection,
   test,
   uniqueName,
 } from "../fixtures";
@@ -109,6 +110,66 @@ test("completes columns with their types and shows a function's signature", asyn
   await expect(signature).toContainText("left(");
   await expect(page.locator(".cm-shellcn-signature-active")).toHaveCount(1);
   await snap(page, "signature-help");
+});
+
+test("signing out forgets the completion catalog, so the next user loads it fresh", async ({
+  page,
+}) => {
+  const loads: string[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname.endsWith("/completion"))
+      loads.push(request.url());
+  });
+  const complete = async () => {
+    await write(page, "SELECT  FROM customers");
+    await editor(page).press("Home");
+    for (let i = 0; i < 7; i++) await page.keyboard.press("ArrowRight");
+    await page.keyboard.type("ema");
+    const popup = page.locator(".cm-tooltip-autocomplete");
+    await expect(popup.getByText("email", { exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+  };
+
+  await open(page);
+  await complete();
+  await expect.poll(() => loads.length).toBeGreaterThan(0);
+  const first = loads.length;
+  await complete();
+  expect(loads.length, "a cached catalog is reused").toBe(first);
+
+  // The page is never reloaded, so only sign-out can have emptied the cache.
+  await page.evaluate(() => {
+    (window as unknown as { sameDocument: boolean }).sameDocument = true;
+  });
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.locator("#login-username")).toBeVisible();
+  await page.locator("#login-username").fill(live.admin.username);
+  await page.locator("input[type=password]").first().fill(live.admin.password);
+  await page.keyboard.press("Enter");
+  const remindLater = page.getByRole("button", { name: "Remind me later" });
+  const filter = page.getByRole("searchbox", { name: "Filter connections" });
+  await remindLater.or(filter).first().waitFor();
+  if (await remindLater.isVisible()) await remindLater.click();
+  await selectConnection(page, name, { goto: false });
+  const connect = main(page).getByRole("button", {
+    name: "Connect",
+    exact: true,
+  });
+  if (await connect.isVisible()) await connect.click();
+  await expandTree(page, ["Databases"]);
+  await openSqlTab(page, "shop");
+  expect(
+    await page.evaluate(
+      () => (window as unknown as { sameDocument?: boolean }).sameDocument,
+    ),
+  ).toBe(true);
+
+  await complete();
+  await expect
+    .poll(() => loads.length, {
+      message: "completion loads again after sign-out",
+    })
+    .toBeGreaterThan(first);
 });
 
 test("marks a server error at its position with the message on hover", async ({
