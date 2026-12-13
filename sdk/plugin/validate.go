@@ -994,6 +994,15 @@ func checkPanelConfigRoutes(
 		}
 		for _, sr := range c.Series {
 			checkThresholds(ctx+" series "+sr.Key, sr.WarnAt, sr.CriticalAt, sr.LowerIsWorse, add)
+			if sr.ThresholdOf == "" {
+				continue
+			}
+			if sr.ThresholdOf == sr.Key {
+				add("%s series %q thresholdOf names the series itself", ctx, sr.Key)
+			}
+			if sr.WarnAt == nil && sr.CriticalAt == nil {
+				add("%s series %q sets thresholdOf without warnAt or criticalAt", ctx, sr.Key)
+			}
 		}
 		checkUsageThresholds(ctx, c.Usage, add)
 	case TimelineConfig:

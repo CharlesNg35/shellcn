@@ -389,6 +389,9 @@ export interface MetricSeries {
   criticalAt?: number;
   // lowerIsWorse makes a value at or below the thresholds the bad one.
   lowerIsWorse?: boolean;
+  // thresholdOf makes warnAt/criticalAt percentages of this sample field; a
+  // sample without it draws no threshold lines.
+  thresholdOf?: string;
 }
 
 export interface MetricsPanelConfig {

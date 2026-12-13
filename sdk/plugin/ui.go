@@ -673,6 +673,10 @@ type MetricSeries struct {
 	CriticalAt *float64 `json:"criticalAt,omitempty"`
 	// LowerIsWorse makes a value at or below the thresholds the bad one.
 	LowerIsWorse bool `json:"lowerIsWorse,omitempty"`
+	// ThresholdOf makes WarnAt and CriticalAt percentages of this sample field
+	// (a memory limit, a quota) instead of values in the series' unit; a sample
+	// without the field draws no threshold lines.
+	ThresholdOf string `json:"thresholdOf,omitempty"`
 }
 
 // MetricsConfig selects the stat, usage, gauge, and series keys rendered from
