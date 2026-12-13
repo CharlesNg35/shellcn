@@ -20,7 +20,7 @@ func yamlEditorConfig(watch *plugin.DataSource) plugin.CodeEditorConfig {
 }
 
 func yamlWatchSource(params map[string]string) *plugin.DataSource {
-	return &plugin.DataSource{RouteID: "kubernetes.resource.yaml.watch", Method: plugin.MethodWS, Params: params}
+	return &plugin.DataSource{RouteID: "kubernetes.resource.yaml.watch", Method: plugin.MethodWS, Params: params, Synced: true}
 }
 
 // yamlTab is the editable YAML detail tab (loads current object, applies on save).
@@ -49,7 +49,7 @@ func eventsTab(k kind) plugin.Panel {
 }
 
 func eventsWatchSource(params map[string]string) *plugin.DataSource {
-	return &plugin.DataSource{RouteID: "kubernetes.resource.events.watch", Method: plugin.MethodWS, Params: params}
+	return &plugin.DataSource{RouteID: "kubernetes.resource.events.watch", Method: plugin.MethodWS, Params: params, Synced: true}
 }
 
 func customResourceYAMLTab() plugin.Panel {

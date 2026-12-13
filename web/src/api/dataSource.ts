@@ -614,11 +614,14 @@ export async function prepareStream(
   return { key, url: streamUrl(connectionId, ds.routeId, params, ticket) };
 }
 
+const SYNCED_FRAME = "synced";
+
 export interface WatchOptions {
   socketFactory?: (url: string) => SocketLike;
   reconnectMs?: number;
-  // Called when a socket reopens after a drop: events were missed in between,
-  // so whatever the events maintain must be reloaded.
+  // Called when whatever the events maintain must be reloaded: events may have
+  // been missed. For a synced watch that is each "synced" frame (first open
+  // and every reopen, once the stream is live); otherwise a reopen after a drop.
   onResync?: () => void;
 }
 
@@ -654,17 +657,23 @@ export function watch(
         scheduleReconnect();
       };
       current.addEventListener("open", () => {
-        if (socket !== current || !dropped) return;
+        if (socket !== current || !dropped || ds.synced) return;
         dropped = false;
         opts.onResync?.();
       });
       current.addEventListener("message", (ev) => {
         if (socket !== current) return;
+        let frame: ResourceEvent;
         try {
-          onEvent(JSON.parse((ev as { data: string }).data) as ResourceEvent);
+          frame = JSON.parse((ev as { data: string }).data) as ResourceEvent;
         } catch {
           return;
         }
+        if ((frame.type as string) === SYNCED_FRAME) {
+          opts.onResync?.();
+          return;
+        }
+        onEvent(frame);
       });
       current.addEventListener("close", onDrop);
       current.addEventListener("error", onDrop);

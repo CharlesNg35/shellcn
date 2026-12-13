@@ -581,6 +581,71 @@ describe("TreeWorkspace", () => {
     wrapper.unmount();
   });
 
+  it("marks the open object gone when its watch reopens and the list no longer has it", async () => {
+    let onResync: (() => void) | undefined;
+    vi.mocked(dataSource.watch).mockImplementation(
+      (_connectionId, _source, _ctx, _cb, opts) => {
+        onResync = opts?.onResync;
+        return vi.fn();
+      },
+    );
+    const ref = { kind: "container", name: "web", uid: "abc123" };
+    const fetchPage = vi
+      .spyOn(dataSource, "fetchPage")
+      .mockResolvedValue({ items: [] } as never);
+    const wrapper = mount(TreeWorkspace, {
+      props: {
+        connectionId: "c1",
+        tree: [],
+        resources: [
+          {
+            kind: "container",
+            title: "Containers",
+            list: { routeId: "docker.containers.list" },
+            watch: { routeId: "docker.events.watch" },
+            columns: [],
+            detail: { header: { statusField: "state" }, tabs: [] },
+          },
+        ] as never,
+        actions: [],
+      },
+      global: {
+        stubs: {
+          AppIcon: true,
+          Button: { template: "<button><slot /></button>" },
+          ResourceTree: true,
+          VueDraggable: { template: "<div><slot /></div>" },
+          DetailView: {
+            props: ["row", "gone"],
+            template:
+              "<div data-test='detail' :data-gone='String(Boolean(gone))'>{{ row.state }}</div>",
+          },
+        },
+      },
+    });
+    useWorkspaceStore().openPreviewView("c1", {
+      id: "detail:abc123",
+      title: "web",
+      kind: "detail",
+      ref,
+      row: { [ROW_REF]: ref, state: "running", status: "running" },
+    });
+    await nextTick();
+    await flushPromises();
+    expect(wrapper.get("[data-test='detail']").attributes("data-gone")).toBe(
+      "false",
+    );
+
+    onResync?.();
+    await flushPromises();
+
+    const detail = wrapper.get("[data-test='detail']");
+    expect(detail.attributes("data-gone")).toBe("true");
+    expect(detail.text()).toBe("running");
+    fetchPage.mockRestore();
+    wrapper.unmount();
+  });
+
   it("refetches a restored detail row before mounting the detail", async () => {
     const ref = { kind: "container", name: "web", uid: "abc123" };
     let resolvePage: (rows: Row[]) => void = () => {};

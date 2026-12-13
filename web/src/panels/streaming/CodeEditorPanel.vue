@@ -186,9 +186,16 @@ function reloadFromServer(): void {
 }
 
 // A reopened watch may have missed pushes; the current document goes through
-// the same path as a push, so unsaved edits are never overwritten.
+// the same path as a push, so unsaved edits are never overwritten. A resync
+// during a load or save waits for it rather than being dropped.
+let resyncPending = false;
+
 async function resyncFromServer(): Promise<void> {
-  if (!props.source || loading.value || saving.value) return;
+  if (!props.source) return;
+  if (loading.value || saving.value) {
+    resyncPending = true;
+    return;
+  }
   try {
     const doc = await fetchDoc(props.connectionId, props.source, {
       resource: props.resource,
@@ -201,6 +208,15 @@ async function resyncFromServer(): Promise<void> {
     return;
   }
 }
+
+watch(
+  () => loading.value || saving.value,
+  (busy) => {
+    if (busy || !resyncPending) return;
+    resyncPending = false;
+    void resyncFromServer();
+  },
+);
 
 function startWatch(): void {
   const source = editorConfig.value?.watch;

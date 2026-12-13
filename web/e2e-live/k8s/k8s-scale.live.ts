@@ -87,14 +87,15 @@ test("500+ pods list fast with one list call and stay live", async ({
   expect(listCalls.length).toBeLessThanOrEqual(2);
 
   // A watch that replayed all 520 pods would overrun its buffer, be cut off
-  // and reconnect every few seconds, relisting each time.
+  // and reconnect every few seconds, relisting each time. The one relist
+  // allowed is the table re-anchoring once its watch reports synced.
   await page.waitForTimeout(10_000);
   const relists = apiCalls.filter((c) => /kind=pod(&|$)/.test(c)).length;
   console.log(
     `pods: ${podWatches.length} watch socket(s), ${relists} list call(s) after 10 s`,
   );
   expect(podWatches.length).toBe(1);
-  expect(relists).toBe(listCalls.length);
+  expect(relists).toBeLessThanOrEqual(2);
 
   await main(page).getByPlaceholder("Filter…").fill("bulk");
   await expect(grid(page).getByRole("row").nth(1)).toContainText("bulk");

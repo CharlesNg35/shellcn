@@ -98,6 +98,12 @@ func WatchEvents(rc *plugin.RequestContext, client plugin.ClientStream) error {
 			if !ok {
 				return nil
 			}
+			if ev.Type == watchSynced {
+				if err := sendSynced(enc); err != nil {
+					return nil
+				}
+				continue
+			}
 			u, ok := ev.Object.(interface{ UnstructuredContent() map[string]any })
 			if !ok {
 				continue

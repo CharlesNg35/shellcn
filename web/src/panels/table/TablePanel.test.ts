@@ -1892,6 +1892,55 @@ describe("TablePanel staged edits", () => {
     w.unmount();
   });
 
+  it("relists on first open once its synced watch reports live, not on socket open", async () => {
+    const sockets: FakeSocket[] = [];
+    vi.stubGlobal(
+      "WebSocket",
+      class extends FakeSocket {
+        constructor() {
+          super();
+          sockets.push(this);
+        }
+      },
+    );
+    let lists = 0;
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+      const json = (body: unknown) =>
+        new Response(JSON.stringify(body), {
+          headers: { "Content-Type": "application/json" },
+        });
+      if (String(input).endsWith("/tickets")) return json({ ticket: "t1" });
+      lists++;
+      const items =
+        lists === 1
+          ? [row("a", "alpha")]
+          : [row("a", "alpha"), row("b", "beta")];
+      return json({ items, nextCursor: "", total: items.length });
+    });
+
+    const w = mount(TablePanel, {
+      props: {
+        connectionId: "c1",
+        source: { routeId: "kubernetes.resource.list" },
+        config: {
+          columns,
+          watch: { routeId: "kubernetes.resource.watch", synced: true },
+        },
+      },
+    });
+    await flushPromises();
+    sockets[0].emit("open", {});
+    await new Promise((r) => setTimeout(r, 150));
+    expect(lists).toBe(1);
+    expect(w.text()).not.toContain("beta");
+
+    sockets[0].emit("message", { data: JSON.stringify({ type: "synced" }) });
+    await vi.waitFor(() => expect(lists).toBe(2));
+    await flushPromises();
+    expect(w.text()).toContain("beta");
+    w.unmount();
+  });
+
   it("appends a live-added row instead of prepending it (no row-jump)", async () => {
     const sockets: FakeSocket[] = [];
     vi.stubGlobal(

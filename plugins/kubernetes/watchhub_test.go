@@ -2,6 +2,7 @@ package kubernetes
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"sync"
 	"testing"
@@ -68,7 +69,7 @@ func TestWatchHubStartsFromTheListedVersionSoASlowSubscriberSurvivesABigCollecti
 	})
 	key := feedKey{GVR: schema.GroupVersionResource{Version: "v1", Resource: "configmaps"}}
 
-	ch, cancel := h.Subscribe(key)
+	ch, cancel := subscribeLive(t, h, key)
 	defer cancel()
 
 	received := 0
@@ -114,6 +115,7 @@ func TestWatchHubClosesSubscribersWhenItsVersionExpires(t *testing.T) {
 	mu.Lock()
 	first := watchers[0]
 	mu.Unlock()
+	awaitSynced(t, ch)
 	first.Error(&metav1.Status{Status: metav1.StatusFailure, Code: 410, Reason: metav1.StatusReasonExpired})
 
 	select {
@@ -127,6 +129,86 @@ func TestWatchHubClosesSubscribersWhenItsVersionExpires(t *testing.T) {
 	waitUntil(t, func() bool { mu.Lock(); defer mu.Unlock(); return len(watchers) == 2 })
 	if got := *resumes; got[1] != listedRV {
 		t.Fatalf("feed restarted from %q, want the listed version %q", got[1], listedRV)
+	}
+}
+
+// A feed that can't list where to start must not start later at a newer
+// version: whatever changed in between would never reach its subscribers.
+func TestWatchHubClosesSubscribersWhenItCannotListWhereToStart(t *testing.T) {
+	fw := watch.NewFakeWithChanSize(8, false)
+	h, resumes := newTestHub(t, func(string) watch.Interface { return fw })
+	var mu sync.Mutex
+	lists := 0
+	h.listRVFn = func(context.Context, feedKey) (string, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		lists++
+		if lists == 1 {
+			return "", errors.New("apiserver unavailable")
+		}
+		return listedRV, nil
+	}
+	key := feedKey{GVR: schema.GroupVersionResource{Version: "v1", Resource: "configmaps"}}
+
+	early, cancelEarly := h.Subscribe(key)
+	defer cancelEarly()
+	select {
+	case ev, ok := <-early:
+		if ok {
+			t.Fatalf("subscriber got %v while its feed had no watch, want its stream closed", ev.Type)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("subscriber stayed open while its feed backed off, so a change in the gap would be lost silently")
+	}
+
+	ch, cancel := subscribeLive(t, h, key)
+	defer cancel()
+	if got := *resumes; len(got) != 1 || got[0] != listedRV {
+		t.Fatalf("watches started from %q, want one from the listed version", got)
+	}
+	fw.Modify(cmObj("cfg", "1001"))
+	if ev := <-ch; ev.Type != watch.Modified {
+		t.Fatalf("got %v after the synced announcement, want the change", ev.Type)
+	}
+}
+
+// A subscriber that joins a live feed hears synced at once, not after the
+// next change.
+func TestWatchHubAnnouncesSyncedToALateJoiner(t *testing.T) {
+	fw := watch.NewFakeWithChanSize(8, false)
+	h, _ := newTestHub(t, func(string) watch.Interface { return fw })
+	key := feedKey{GVR: schema.GroupVersionResource{Version: "v1", Resource: "configmaps"}}
+
+	_, cancelFirst := subscribeLive(t, h, key)
+	defer cancelFirst()
+	late, cancelLate := h.Subscribe(key)
+	defer cancelLate()
+	awaitSynced(t, late)
+	select {
+	case ev := <-late:
+		t.Fatalf("late joiner got a second %v", ev.Type)
+	case <-time.After(50 * time.Millisecond):
+	}
+}
+
+// subscribeLive subscribes and consumes the feed's synced announcement, so the
+// test reads only the changes that follow.
+func subscribeLive(t *testing.T, h *watchHub, key feedKey) (<-chan watch.Event, func()) {
+	t.Helper()
+	ch, cancel := h.Subscribe(key)
+	awaitSynced(t, ch)
+	return ch, cancel
+}
+
+func awaitSynced(t *testing.T, ch <-chan watch.Event) {
+	t.Helper()
+	select {
+	case ev, ok := <-ch:
+		if !ok || ev.Type != watchSynced {
+			t.Fatalf("first event %v (open=%v), want the synced announcement", ev.Type, ok)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("no synced announcement once the feed's watch started")
 	}
 }
 
@@ -146,8 +228,8 @@ func TestWatchHubFanOut(t *testing.T) {
 	h, _ := newTestHub(t, func(string) watch.Interface { return fw })
 	key := feedKey{GVR: schema.GroupVersionResource{Version: "v1", Resource: "configmaps"}, Namespace: "default"}
 
-	a, cancelA := h.Subscribe(key)
-	b, cancelB := h.Subscribe(key)
+	a, cancelA := subscribeLive(t, h, key)
+	b, cancelB := subscribeLive(t, h, key)
 	defer cancelA()
 	defer cancelB()
 
@@ -169,9 +251,9 @@ func TestWatchHubCutsOffASubscriberThatFallsBehind(t *testing.T) {
 	h, _ := newTestHub(t, func(string) watch.Interface { return fw })
 	key := feedKey{GVR: schema.GroupVersionResource{Version: "v1", Resource: "configmaps"}, Namespace: "default"}
 
-	slow, cancelSlow := h.Subscribe(key)
+	slow, cancelSlow := subscribeLive(t, h, key)
 	defer cancelSlow()
-	fast, cancelFast := h.Subscribe(key)
+	fast, cancelFast := subscribeLive(t, h, key)
 	defer cancelFast()
 
 	drain := func(n int) {
@@ -254,7 +336,7 @@ func TestWatchHubResumesResourceVersion(t *testing.T) {
 	h, resumes := newTestHub(t, factory)
 	key := feedKey{GVR: schema.GroupVersionResource{Version: "v1", Resource: "configmaps"}}
 
-	ch, cancel := h.Subscribe(key)
+	ch, cancel := subscribeLive(t, h, key)
 	defer cancel()
 
 	waitFor := func(n int) {

@@ -12,7 +12,7 @@ func namespaceScope() plugin.ScopeFilter {
 	return plugin.ScopeFilter{
 		Param: "namespace", Label: "Namespace", Icon: plugin.Lucide("layers"), Control: plugin.ScopeAutoComplete,
 		OptionsSource: &plugin.DataSource{RouteID: "kubernetes.resource.list", Params: map[string]string{"kind": "namespace"}},
-		WatchSource:   &plugin.DataSource{RouteID: "kubernetes.resource.watch", Method: plugin.MethodWS, Params: map[string]string{"kind": "namespace"}},
+		WatchSource:   &plugin.DataSource{RouteID: "kubernetes.resource.watch", Method: plugin.MethodWS, Params: map[string]string{"kind": "namespace"}, Synced: true},
 		ValueField:    "name",
 		LabelField:    "name",
 		AllLabel:      "All namespaces",
@@ -54,7 +54,7 @@ func resourceType(k kind) plugin.ResourceType {
 		Kind:    k.name,
 		Title:   k.title,
 		List:    plugin.DataSource{RouteID: "kubernetes.resource.list", Params: map[string]string{"kind": k.name}},
-		Watch:   &plugin.DataSource{RouteID: "kubernetes.resource.watch", Method: plugin.MethodWS, Params: map[string]string{"kind": k.name}},
+		Watch:   &plugin.DataSource{RouteID: "kubernetes.resource.watch", Method: plugin.MethodWS, Params: map[string]string{"kind": k.name}, Synced: true},
 		Columns: k.columns,
 		Actions: plugin.ResourceActions{
 			Toolbar: toolbarActions,
@@ -126,7 +126,7 @@ func crdOverviewTab() plugin.Panel {
 }
 
 func objectWatchSource(params map[string]string) *plugin.DataSource {
-	return &plugin.DataSource{RouteID: "kubernetes.resource.object.watch", Method: plugin.MethodWS, Params: params}
+	return &plugin.DataSource{RouteID: "kubernetes.resource.object.watch", Method: plugin.MethodWS, Params: params, Synced: true}
 }
 
 func actions() []plugin.Action {

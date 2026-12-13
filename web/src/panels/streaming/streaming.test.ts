@@ -3192,6 +3192,67 @@ describe("streaming stub panels", () => {
     w.unmount();
   });
 
+  it("re-reads the document after a save when its watch reports synced mid-save", async () => {
+    vi.unstubAllGlobals();
+    vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+    vi.stubGlobal("WebSocket", FakeWS);
+    FakeWS.instances = [];
+    let reads = 0;
+    let release: (() => void) | undefined;
+    const json = (body: unknown, status = 200) =>
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { "Content-Type": "application/json" },
+      });
+    vi.stubGlobal(
+      "fetch",
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input).includes("/tickets"))
+          return json({ ticket: "t1" }, 201);
+        if (init?.method === "POST") {
+          await new Promise<void>((r) => (release = r));
+          return json({ ok: true });
+        }
+        reads += 1;
+        return json("name: theirs\n");
+      },
+    );
+    mockCodeMirror.value = "name: theirs\n";
+    const w = mount(CodeEditorPanel, {
+      props: {
+        connectionId: "c1",
+        source: { routeId: "kubernetes.resource.yaml" },
+        config: {
+          language: "yaml",
+          saveRouteId: "kubernetes.resource.apply",
+          saveMethod: "POST",
+          watch: { routeId: "kubernetes.resource.yaml.watch", synced: true },
+        },
+      },
+    });
+    await flushPromises();
+    expect(reads).toBe(1);
+    mockCodeMirror.onChange?.("name: mine\n");
+    await flushPromises();
+    await w
+      .findAll("button")
+      .find((b) => b.text().includes("Save"))!
+      .trigger("click");
+    await flushPromises();
+    expect(release).toBeDefined();
+
+    FakeWS.instances[0].emit("message", {
+      data: JSON.stringify({ type: "synced" }),
+    });
+    await flushPromises();
+    expect(reads).toBe(1);
+
+    release!();
+    await flushPromises();
+    await vi.waitFor(() => expect(reads).toBe(2));
+    w.unmount();
+  });
+
   it("asks before Reload in the conflict bar discards edits", async () => {
     vi.unstubAllGlobals();
     vi.stubGlobal("ResizeObserver", FakeResizeObserver);

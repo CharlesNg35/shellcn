@@ -4,6 +4,7 @@ import { computed, ref, useId, watch } from "vue";
 import Tabs from "primevue/tabs";
 import TabList from "primevue/tablist";
 import Tab from "primevue/tab";
+import Message from "primevue/message";
 import { interpolate } from "@/api/dataSource";
 import type {
   Action,
@@ -33,6 +34,8 @@ const props = defineProps<{
   actions: Action[];
   pinned?: boolean;
   closeScope?: string;
+  // The object was deleted on the server; its last state stays on screen.
+  gone?: boolean;
 }>();
 provideCloseScope(() => props.closeScope);
 const emit = defineEmits<{
@@ -202,6 +205,13 @@ async function onActionDone(
         />
       </div>
     </header>
+    <Message
+      v-if="gone"
+      severity="warn"
+      class="mx-5 mt-3"
+      data-test="detail-gone"
+      >This resource no longer exists on the server.</Message
+    >
 
     <!-- A lone tab needs no tab bar — render just its panel below. -->
     <Tabs

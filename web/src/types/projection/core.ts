@@ -60,6 +60,8 @@ export interface DataSource {
   routeId: string;
   method?: Method;
   params?: Record<string, string>;
+  // A watch that sends a "synced" frame once it is live.
+  synced?: boolean;
 }
 
 export interface SortKey {
