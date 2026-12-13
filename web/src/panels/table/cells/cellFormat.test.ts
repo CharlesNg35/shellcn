@@ -16,6 +16,19 @@ import {
 const text: Column = { key: "v", label: "V" };
 
 describe("cellFormat", () => {
+  it("rounds percents and keeps plain numbers exact and ungrouped", () => {
+    const pct: Column = { key: "v", label: "V", type: "percent" };
+    expect(cellText({ v: 3.3112582781456954 } as Row, pct, 0)).toBe("3.3%");
+    expect(cellText({ v: 3.3 } as Row, { ...pct, precision: 2 }, 0)).toBe(
+      "3.30%",
+    );
+    const num: Column = { key: "v", label: "V", type: "number" };
+    expect(cellText({ v: 1234567.125 } as Row, num, 0)).toBe("1234567.125");
+    expect(cellText({ v: 1234.5 } as Row, { ...num, precision: 2 }, 0)).toBe(
+      "1234.50",
+    );
+  });
+
   it("keeps NULL, empty and missing distinct", () => {
     const nullable: Column = { ...text, nullable: true };
     expect(cellText({ v: null } as Row, nullable, 0)).toBe("NULL");

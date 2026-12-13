@@ -32,6 +32,7 @@ import {
   usageCaption,
   usageMainText,
   usagePercent,
+  usagePercentText,
   usageToneClass,
   valueFor,
 } from "./objectDetailFormat";
@@ -101,9 +102,9 @@ const wide = computed(() => isWideField(props.field, value.value));
       </div>
       <div v-if="usageCaption(record, field)" :class="opsUsageCaption">
         <span>{{ usageCaption(record, field) }}</span>
-        <span :class="opsUsageValue"
-          >{{ usagePercent(record, field)?.toFixed(1) ?? "—" }}%</span
-        >
+        <span :class="opsUsageValue">{{
+          usagePercentText(record, field)
+        }}</span>
       </div>
     </dd>
 
@@ -148,6 +149,11 @@ const wide = computed(() => isWideField(props.field, value.value));
           :size="12"
         />
       </Button>
+      <span
+        v-else-if="unset && field.emptyText"
+        class="text-surface-500 dark:text-surface-400"
+        >{{ field.emptyText }}</span
+      >
       <EmptyValue v-else-if="unset" />
       <time
         v-else-if="time"

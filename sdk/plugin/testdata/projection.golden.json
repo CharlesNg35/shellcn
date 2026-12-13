@@ -1113,6 +1113,9 @@
               "copy": {
                 "type": "boolean"
               },
+              "emptyText": {
+                "type": "string"
+              },
               "key": {
                 "type": "string"
               },
@@ -1200,6 +1203,9 @@
                   "properties": {
                     "copy": {
                       "type": "boolean"
+                    },
+                    "emptyText": {
+                      "type": "string"
                     },
                     "key": {
                       "type": "string"

@@ -293,6 +293,8 @@ type ObjectDetailField struct {
 	// fraction digits of number and percent values; nil lets the renderer pick.
 	Unit      string `json:"unit,omitempty"`
 	Precision *int   `json:"precision,omitempty"`
+	// EmptyText replaces the dash shown when the value is missing ("None running").
+	EmptyText string `json:"emptyText,omitempty"`
 	// Redacted fields are masked by the core: the panel's source route must list
 	// the key in Route.Redact. Reveal optionally names a GET route returning
 	// {"value": ...} so the user can show the value through an audited call.

@@ -32,4 +32,19 @@ describe("ObjectDetailFieldRow", () => {
     const children = [...w.element.children].map((c) => c.tagName);
     expect(new Set(children)).toEqual(new Set(["DT", "DD"]));
   });
+
+  it("shows the declared empty text in muted type for a missing value", () => {
+    const w = row(
+      {
+        key: "q",
+        label: "Query",
+        type: ColumnType.Duration,
+        emptyText: "None running",
+      },
+      { q: null },
+    );
+    const dd = w.get("dd span");
+    expect(dd.text()).toBe("None running");
+    expect(dd.classes()).toContain("text-surface-500");
+  });
 });

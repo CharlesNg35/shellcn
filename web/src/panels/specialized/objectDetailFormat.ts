@@ -128,6 +128,15 @@ export function usagePercent(
   return clampPercent((used / total) * 100);
 }
 
+// A meter reading keeps a fixed decimal so it doesn't jitter between updates.
+export function usagePercentText(
+  record: Row,
+  field: ObjectDetailField,
+): string {
+  const percent = usagePercent(record, field);
+  return percent == null ? "—" : formatPercent(percent, field.precision ?? 1);
+}
+
 export function usageMainText(record: Row, field: ObjectDetailField): string {
   const usage = field.usage;
   if (!usage) return formatFieldValue(valueFor(record, field), field);
@@ -139,7 +148,7 @@ export function usageMainText(record: Row, field: ObjectDetailField): string {
   if (!totalKey) {
     return percent == null
       ? withUnit(used, usage.unit)
-      : `${percent.toFixed(1)}%`;
+      : usagePercentText(record, field);
   }
   if (usableTotal(record, totalKey) == null) {
     return withUnit(used, usage.unit);
@@ -152,11 +161,11 @@ export function usageMainText(record: Row, field: ObjectDetailField): string {
   const label = usage.totalLabel || "of";
   if (!usage.usedKey) {
     if (percent == null) return `${used} ${label} ${total}`;
-    return `${percent.toFixed(1)}% ${label} ${total}`;
+    return `${usagePercentText(record, field)} ${label} ${total}`;
   }
   if (percent == null) return `${used} ${label} ${total}`;
   // The caption under the meter already reads "used of total".
-  return `${percent.toFixed(1)}%`;
+  return usagePercentText(record, field);
 }
 
 export function usageCaption(record: Row, field: ObjectDetailField): string {

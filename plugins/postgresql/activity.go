@@ -198,8 +198,8 @@ func activitySummaryConfig() plugin.ObjectDetailConfig {
 				{Key: "waiting_on_locks", Label: "Waiting on locks", Type: plugin.ColumnNumber},
 			}},
 			{Title: "Longest running", Layout: plugin.SectionStats, Fields: []plugin.ObjectDetailField{
-				{Key: "longest_query_seconds", Label: "Query", Type: plugin.ColumnDuration},
-				{Key: "longest_xact_seconds", Label: "Transaction", Type: plugin.ColumnDuration},
+				{Key: "longest_query_seconds", Label: "Query", Type: plugin.ColumnDuration, EmptyText: "None running"},
+				{Key: "longest_xact_seconds", Label: "Transaction", Type: plugin.ColumnDuration, EmptyText: "None open"},
 			}},
 		},
 	}

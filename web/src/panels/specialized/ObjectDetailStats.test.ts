@@ -41,4 +41,35 @@ describe("ObjectDetailStats", () => {
     expect(tiles[1].text()).toContain("12,345");
     expect(tiles[2].find("[data-bool]").attributes("data-value")).toBe("true");
   });
+
+  it("shows a declared empty text and honours the meter precision", () => {
+    const w = mount(ObjectDetailStats, {
+      props: {
+        record: { used: 1, total: 3, longest: null },
+        fields: [
+          {
+            key: "pct",
+            label: "Idle in transaction for a long time",
+            type: ColumnType.Percent,
+            precision: 2,
+            usage: { usedKey: "used", totalKey: "total" },
+          },
+          {
+            key: "longest",
+            label: "Query",
+            type: ColumnType.Duration,
+            emptyText: "None running",
+          },
+        ],
+      },
+    });
+    const [meter, empty] = w.findAll("[data-stat]");
+    expect(meter.text()).toContain("33.33%");
+    expect(meter.get("dt").attributes("title")).toBe(
+      "Idle in transaction for a long time",
+    );
+    expect(meter.get("dt").classes()).toContain("line-clamp-2");
+    expect(empty.text()).toContain("None running");
+    expect(empty.text()).not.toContain("—");
+  });
 });

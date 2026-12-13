@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   formatMetric,
   formatMetricText,
-  formatNumber,
+  formatCompact,
   thresholdLevel,
 } from "./units";
 import { SeriesBuffer } from "./seriesBuffer";
@@ -25,8 +25,8 @@ describe("metric units", () => {
   });
 
   it("compacts large plain numbers", () => {
-    expect(formatNumber(2_500_000)).toBe("2.5M");
-    expect(formatNumber(999)).toBe("999");
+    expect(formatCompact(2_500_000)).toBe("2.5M");
+    expect(formatCompact(999)).toBe("999");
   });
 
   it("classifies values against thresholds", () => {

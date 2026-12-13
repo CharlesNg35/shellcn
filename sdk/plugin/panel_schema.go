@@ -691,6 +691,7 @@ func objectDetailField() PanelConfigProperty {
 			prop("copy", boolProp()),
 			prop("unit", stringProp()),
 			prop("precision", number()),
+			prop("emptyText", stringProp()),
 			prop("redacted", boolProp()),
 			prop("reveal", stringProp()),
 			prop("severities", stringMap()),

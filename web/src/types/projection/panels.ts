@@ -383,6 +383,7 @@ export interface ObjectDetailField {
   copy?: boolean;
   unit?: string;
   precision?: number;
+  emptyText?: string;
   redacted?: boolean;
   reveal?: string;
   severities?: Record<string, Severity>;

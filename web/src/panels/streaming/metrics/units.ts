@@ -24,7 +24,8 @@ export function unitKind(unit: string | undefined): UnitKind {
   }
 }
 
-export function formatNumber(value: number): string {
+// Compact magnitude for chart axes and tiles: 2.5M, 12k.
+export function formatCompact(value: number): string {
   if (!Number.isFinite(value)) return "—";
   const abs = Math.abs(value);
   if (abs >= 1e9) return `${trim(value / 1e9)}B`;
@@ -58,7 +59,7 @@ export function formatMetric(
     case "percent":
       return { value: trim(value), unit: "%" };
     default:
-      return { value: formatNumber(value), unit: unit ?? "" };
+      return { value: formatCompact(value), unit: unit ?? "" };
   }
 }
 
