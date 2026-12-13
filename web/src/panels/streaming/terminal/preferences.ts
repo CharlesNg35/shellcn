@@ -34,10 +34,13 @@ export interface TerminalPreferences {
   cursorStyle: CursorStyle;
   cursorBlink: boolean;
   scrollback: number;
+  // Off by default: it types a hook into every new shell so a file pane can
+  // follow the shell's folder.
+  shellIntegration: boolean;
 }
 
 export type TerminalToggle =
-  "copyOnSelect" | "screenReaderMode" | "cursorBlink";
+  "copyOnSelect" | "screenReaderMode" | "cursorBlink" | "shellIntegration";
 
 export interface TerminalDisplay {
   cursorStyle: CursorStyle;
@@ -55,6 +58,7 @@ const defaults: TerminalPreferences = {
   cursorStyle: "block",
   cursorBlink: true,
   scrollback: 10_000,
+  shellIntegration: false,
 };
 
 function clampFont(size: number): number {

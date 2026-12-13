@@ -16,6 +16,8 @@ import { useLiveBudgetStore } from "@/stores/liveBudget";
 import { useStream } from "@/composables/useStream";
 import { useTerminalWorkspaceStore } from "./terminal/workspaceStore";
 import { useTerminalPreferences } from "./terminal/preferences";
+import { SHELL_INTEGRATION } from "./terminal/osc7";
+import { folderKey, useShellFolderStore } from "@/stores/shellFolders";
 
 const mockSearch = vi.hoisted(() => ({
   instances: [] as Array<{
@@ -29,6 +31,7 @@ const mockTerminal = vi.hoisted(() => ({
   options: [] as Array<Record<string, unknown>>,
   keyHandlers: [] as Array<(e: KeyboardEvent) => boolean>,
   dataHandlers: [] as Array<(data: string) => void>,
+  oscHandlers: [] as Array<{ ident: number; fn: (data: string) => boolean }>,
   writes: [] as string[],
   failOpen: false,
   disposed: 0,
@@ -137,6 +140,12 @@ vi.mock("@xterm/xterm", () => ({
     onTitleChange() {
       return { dispose() {} };
     }
+    parser = {
+      registerOscHandler(ident: number, fn: (data: string) => boolean) {
+        mockTerminal.oscHandlers.push({ ident, fn });
+        return { dispose() {} };
+      },
+    };
     input(data: string) {
       for (const fn of this.dataFns) fn(data);
     }
@@ -467,6 +476,7 @@ beforeEach(() => {
   mockTerminal.instances = [];
   mockTerminal.keyHandlers = [];
   mockTerminal.dataHandlers = [];
+  mockTerminal.oscHandlers = [];
   mockTerminal.rows = [];
   mockTerminal.writes = [];
   mockTerminal.failOpen = false;
@@ -517,6 +527,46 @@ describe("streaming stub panels", () => {
     await flushPromises();
     expect(streamSockets()).toHaveLength(1); // no new socket — resumed
     second.unmount();
+  });
+
+  it("publishes the folder the shell reports for file panes to follow", async () => {
+    const w = mount(TerminalPanel, { props, global: { plugins: [pinia] } });
+    await flushPromises();
+    const osc7 = mockTerminal.oscHandlers.find((h) => h.ident === 7)!;
+    expect(osc7.fn("file://box/srv/my%20app")).toBe(true);
+    expect(useShellFolderStore().folders.get(folderKey("c1", null))).toEqual({
+      host: "box",
+      path: "/srv/my app",
+    });
+    w.unmount();
+  });
+
+  it("types the shell hook only into a declared POSIX shell, and only when opted in", async () => {
+    const prefs = useTerminalPreferences();
+    const hooked = (socket: FakeWS) =>
+      socket.sent.some((m) => m.includes(SHELL_INTEGRATION));
+    async function openWith(config: Record<string, unknown>) {
+      const w = mount(TerminalPanel, {
+        props: { ...props, config },
+        global: { plugins: [pinia] },
+      });
+      await flushPromises();
+      const socket = streamSockets().at(-1)!;
+      socket.emit("open");
+      await flushPromises();
+      const typed = hooked(socket);
+      w.unmount();
+      useStreamChannelsStore().closeForConnection("c1");
+      return typed;
+    }
+    try {
+      expect(await openWith({ shell: "posix" })).toBe(false);
+      prefs.update({ shellIntegration: true });
+      expect(await openWith({})).toBe(false);
+      expect(await openWith({ shell: "posix" })).toBe(true);
+    } finally {
+      prefs.update({ shellIntegration: false });
+    }
   });
 
   it("replaces a failed channel with a fresh ticket on remount", async () => {

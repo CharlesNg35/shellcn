@@ -950,6 +950,9 @@ func checkPanelConfigRoutes(
 				checkReadSource(fmt.Sprintf("%s control[%d] optionsSource", ctx, i), *ctrl.OptionsSource)
 			}
 		}
+		if c.Shell != "" && c.Shell != TerminalShellPOSIX {
+			add("%s shell %q is not %q", ctx, c.Shell, TerminalShellPOSIX)
+		}
 		if c.MaxPanes < 0 || c.MaxPanes > MaxTerminalPanes {
 			add("%s maxPanes must be between 0 and %d", ctx, MaxTerminalPanes)
 		}

@@ -303,6 +303,9 @@ func TestValidateRejectsBadManifests(t *testing.T) {
 		{"terminal pane cap is bounded", "maxPanes must be between 0 and 16", func(m *plugin.Manifest, _ *[]plugin.Route) {
 			m.Tabs = []plugin.Panel{{Key: "term", Label: "Term", Type: plugin.PanelTerminal, Source: &plugin.DataSource{RouteID: "x.list"}, Config: plugin.TerminalConfig{MaxPanes: 17}}}
 		}},
+		{"terminal shell kind is known", "shell \"cisco\" is not \"posix\"", func(m *plugin.Manifest, _ *[]plugin.Route) {
+			m.Tabs = []plugin.Panel{{Key: "term", Label: "Term", Type: plugin.PanelTerminal, Source: &plugin.DataSource{RouteID: "x.list"}, Config: plugin.TerminalConfig{Shell: "cisco"}}}
+		}},
 		{"form submit route must be write method", "invalid write method", func(m *plugin.Manifest, _ *[]plugin.Route) {
 			m.Tabs = []plugin.Panel{{Key: "form", Label: "Form", Type: plugin.PanelForm, Source: &plugin.DataSource{RouteID: "x.list"}, Config: plugin.FormPanelConfig{SubmitRouteID: "x.list"}}}
 		}},

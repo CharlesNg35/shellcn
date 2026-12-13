@@ -39,6 +39,8 @@ import {
 } from "./keymap";
 import { useTerminalPreferences } from "./preferences";
 import { useXterm } from "./useXterm";
+import { OSC_FOLDER, parseOsc7, SHELL_INTEGRATION } from "./osc7";
+import { folderKey, useShellFolderStore } from "@/stores/shellFolders";
 import { isLayoutDragging, onLayoutDragEnd } from "@/lib/layoutDrag";
 import { useTerminalSearch } from "./useTerminalSearch";
 import { useTerminalClipboard } from "./useTerminalClipboard";
@@ -92,6 +94,7 @@ const { isDark, theme } = useTheme();
 const toast = useToast();
 const mac = isMacPlatform();
 const prefs = useTerminalPreferences();
+const shellFolders = useShellFolderStore();
 const readerHintId = useId();
 const screenReaderMode = computed(
   () => prefs.preferences.value.screenReaderMode,
@@ -156,6 +159,22 @@ const compactNotice = computed(
     (paneWidth.value > 0 && paneWidth.value < 320) ||
     (paneHeight.value > 0 && paneHeight.value < 170),
 );
+function oscHandlers(): Record<number, (data: string) => boolean> {
+  const handlers: Record<number, (data: string) => boolean> = {
+    [OSC_FOLDER]: (data) => {
+      const folder = parseOsc7(data);
+      if (folder)
+        shellFolders.report(
+          folderKey(props.connectionId, props.resource),
+          folder,
+        );
+      return true;
+    },
+  };
+  if (cfg.value?.confirm) handlers[TERMINAL_CONFIRM_OSC] = confirm.handle;
+  return handlers;
+}
+
 const xterm = useXterm({
   container,
   output,
@@ -176,9 +195,7 @@ const xterm = useXterm({
     if (!isLayoutDragging()) scheduleResize();
   },
   onTitle: (title) => emit("titleChange", title),
-  osc: cfg.value?.confirm
-    ? { [TERMINAL_CONFIRM_OSC]: confirm.handle }
-    : undefined,
+  osc: oscHandlers(),
 });
 const term = xterm.term;
 const userInput = useUserInput(container, term);
@@ -337,6 +354,17 @@ watch(
     if (hadSession.value && prev !== "open") {
       term.value?.write("\r\n\x1b[2m── reconnected ──\x1b[0m\r\n");
     }
+    // A new shell, not one this pane re-attached to after a remount.
+    // Only into a stream its plugin declares a POSIX shell (never a device
+    // CLI or a database console), and to this pane's channel only: it is
+    // neither broadcast nor focused.
+    if (
+      prev !== undefined &&
+      prev !== "open" &&
+      cfg.value?.shell === "posix" &&
+      prefs.preferences.value.shellIntegration
+    )
+      input.write(`${SHELL_INTEGRATION}\r`);
     hadSession.value = true;
     void nextTick(() => {
       xterm.fit();

@@ -2193,6 +2193,12 @@
         "search": {
           "type": "boolean"
         },
+        "shell": {
+          "type": "string",
+          "enum": [
+            "posix"
+          ]
+        },
         "snippets": {
           "type": "object",
           "properties": {

@@ -747,7 +747,18 @@ type TerminalConfig struct {
 	// (TerminalBridge.Confirm). Only a stream that escapes everything else it
 	// writes may declare it, so its upstream cannot open dialogs of its own.
 	Confirm bool `json:"confirm,omitempty"`
+	// Shell declares what the stream runs. Only a TerminalShellPOSIX stream
+	// gets text typed into it on the user's behalf when a session starts (the
+	// shell folder hook); leave it empty unless every session is a POSIX shell,
+	// not a device CLI, a database console or a Windows shell.
+	Shell TerminalShell `json:"shell,omitempty"`
 }
+
+// TerminalShell names what a terminal stream runs.
+type TerminalShell string
+
+// TerminalShellPOSIX is an interactive POSIX shell (sh, bash, zsh).
+const TerminalShellPOSIX TerminalShell = "posix"
 
 // MaxTerminalPanes is the most sessions one terminal panel may hold open.
 const MaxTerminalPanes = 16

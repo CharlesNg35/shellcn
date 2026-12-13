@@ -28,6 +28,7 @@ const emit = defineEmits<{
   close: [tabId: string];
   command: [command: TerminalCommand];
   reset: [];
+  shellIntegration: [];
 }>();
 const vTooltip = Tooltip;
 
@@ -309,6 +310,7 @@ function onTabKey(event: KeyboardEvent, tabId: string): void {
         :button-class="iconButton"
         :columns="columns"
         :snippets="snippets"
+        @shell-integration="emit('shellIntegration')"
       />
     </div>
   </div>
