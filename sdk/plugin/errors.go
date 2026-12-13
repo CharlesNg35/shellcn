@@ -19,9 +19,12 @@ var (
 	ErrTooLarge      = errors.New("too large")
 )
 
-var sentinels = []error{
-	ErrInvalidInput, ErrNotFound, ErrUnauthorized, ErrForbidden, ErrConflict,
-	ErrUnavailable, ErrNotSupported, ErrAlreadyExists, ErrTooLarge,
+// classifyingSentinels prefix a message that already says what went wrong
+// (a driver's or server's own text). The others ("not found", "already
+// exists", "conflict", "not supported") often precede a bare noun such as
+// `protocol "x"` and carry the meaning, so they stay.
+var classifyingSentinels = []error{
+	ErrInvalidInput, ErrUnauthorized, ErrForbidden, ErrUnavailable, ErrTooLarge,
 }
 
 // UserMessage is an error's text for people: the "unavailable: " style
@@ -34,7 +37,7 @@ func UserMessage(err error) string {
 	msg := err.Error()
 	for trimmed := true; trimmed; {
 		trimmed = false
-		for _, s := range sentinels {
+		for _, s := range classifyingSentinels {
 			prefix := s.Error() + ": "
 			if strings.HasPrefix(msg, prefix) && len(msg) > len(prefix) && errors.Is(err, s) {
 				msg = msg[len(prefix):]
