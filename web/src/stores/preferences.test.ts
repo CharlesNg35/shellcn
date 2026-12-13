@@ -37,13 +37,13 @@ describe("sanitizePreferences", () => {
 describe("usePreferencesStore", () => {
   it("persists changes and exposes them to readers", async () => {
     const prefs = usePreferencesStore();
-    prefs.defaultPageSize = 200;
+    prefs.defaultPageSize = 250;
     prefs.dateFormat = "iso";
     await nextTick();
     const stored = JSON.parse(localStorage.getItem("shellcn.preferences")!);
-    expect(stored.defaultPageSize).toBe(200);
+    expect(stored.defaultPageSize).toBe(250);
     expect(stored.dateFormat).toBe("iso");
-    expect(prefs.defaultPageSize).toBe(200);
+    expect(prefs.defaultPageSize).toBe(250);
   });
 
   it("applies density to the document element", async () => {

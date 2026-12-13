@@ -17,7 +17,8 @@ function toDate(value: Date | string | number): Date | null {
   return parseTime(value);
 }
 
-function zoneOption(timeZone: string): string | undefined {
+// The Intl timeZone option for a preference value; undefined is the browser's.
+export function zoneOption(timeZone: string): string | undefined {
   if (timeZone === LOCAL_TIME_ZONE) return undefined;
   if (timeZone === UTC_TIME_ZONE) return "UTC";
   return timeZone;

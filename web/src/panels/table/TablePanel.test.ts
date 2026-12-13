@@ -7,6 +7,7 @@ import ConfirmDialog from "primevue/confirmdialog";
 import { installFetch } from "@/test/fetchMock";
 import TablePanel from "./TablePanel.vue";
 import { formatDateTimeCell } from "./cellDisplay";
+import { usePreferencesState } from "@/stores/preferences";
 import {
   ColumnType,
   RiskLevel,
@@ -480,6 +481,44 @@ describe("TablePanel", () => {
     expect(urls.at(-1)).toContain("cursor=2");
     expect(urls.at(-1)).toContain("limit=100");
     second.unmount();
+  });
+
+  it("follows the density and default page size preferences until a table picks its own", async () => {
+    const urls: string[] = [];
+    installFetch((url) => {
+      urls.push(url);
+      return {
+        body: { items: [row("a", "alpha")], nextCursor: "", total: 1 },
+      };
+    });
+    const prefs = usePreferencesState();
+    prefs.update({ density: "comfortable", defaultPageSize: 50 });
+    const w = mount(TablePanel, {
+      props: {
+        connectionId: "c1",
+        source: { routeId: "docker.container.list" },
+        config: { columns },
+      },
+    });
+    await flushPromises();
+    expect(urls.at(-1)).toContain("limit=50");
+
+    prefs.update({ density: "compact", defaultPageSize: 100 });
+    await flushPromises();
+    const dt = w.findComponent({ name: "DataTable" });
+    expect(dt.props("rows")).toBe(100);
+    expect(urls.at(-1)).toContain("limit=100");
+    expect(
+      w.find('[data-test="table-density"]').attributes("aria-pressed"),
+    ).toBe("true");
+
+    dt.vm.$emit("page", { first: 0, rows: 25 });
+    await flushPromises();
+    prefs.update({ defaultPageSize: 250 });
+    await flushPromises();
+    expect(dt.props("rows")).toBe(25);
+    prefs.reset();
+    w.unmount();
   });
 
   it("emits the full row on click", async () => {

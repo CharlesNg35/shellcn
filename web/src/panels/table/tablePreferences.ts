@@ -1,7 +1,7 @@
 import { computed } from "vue";
-import { createGlobalState, useLocalStorage } from "@vueuse/core";
+import { usePreferencesState, type Density } from "@/stores/preferences";
 
-export type TableDensity = "comfortable" | "compact";
+export type TableDensity = Density;
 
 // Row heights per density; the virtual scroller needs them exact.
 export const ROW_HEIGHT: Record<TableDensity, number> = {
@@ -9,24 +9,20 @@ export const ROW_HEIGHT: Record<TableDensity, number> = {
   compact: 27,
 };
 
-// One density for every grid, persisted per browser like the terminal's
-// preferences, so switching it once applies everywhere.
-export const useTablePreferences = createGlobalState(() => {
-  const stored = useLocalStorage<{ density: TableDensity }>(
-    "shellcn.table.preferences",
-    { density: "comfortable" },
-    { mergeDefaults: true },
-  );
+// The grid reads density, page size and time zone from the user's
+// preferences; the grid's own density toggle writes the same preference.
+export function useTablePreferences() {
+  const state = usePreferencesState();
   const density = computed<TableDensity>({
-    get: () => (stored.value.density === "compact" ? "compact" : "comfortable"),
-    set: (d) => {
-      stored.value = { ...stored.value, density: d };
-    },
+    get: () => state.values.value.density,
+    set: (d) => state.update({ density: d }),
   });
   return {
     density,
+    defaultPageSize: computed(() => state.values.value.defaultPageSize),
+    timeZone: computed(() => state.values.value.timeZone),
     toggleDensity: () => {
       density.value = density.value === "compact" ? "comfortable" : "compact";
     },
   };
-});
+}
