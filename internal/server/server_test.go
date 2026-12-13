@@ -530,6 +530,7 @@ func newHarness(t *testing.T, opts ...func(*server.Deps)) *harness {
 		Enrollments: enrollments, Tunnels: tunnels, Leases: leases, Instance: instance, Protocols: service.NewProtocolService(st.ProtocolSettings),
 		Users: users, TwoFactor: twoFactor, Invitations: invitations,
 		Recording: recEngine, Recordings: recordings,
+		QueryHistory: service.NewQueryHistoryService(st.QueryHistory, st.SavedQueries, vault),
 		AI: aiconfig.New(st.AIProviders, vault, config.AIConfig{
 			Kind: "openai", Name: "Shared", APIKey: "sk-global-secret", Model: "gpt-4o",
 		}),

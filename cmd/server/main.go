@@ -390,6 +390,7 @@ func run(logger *slog.Logger, cfg *config.Config, dev bool) error {
 		Recording:         recEngine,
 		Recordings:        recordings,
 		RecordingMaxChunk: cfg.Recordings.MaxChunkBytes,
+		QueryHistory:      service.NewQueryHistoryService(st.QueryHistory, st.SavedQueries, vault),
 		AI:                aiConfig,
 		ModelRegistry:     modelRegistry,
 		Audit:             auditWriter,

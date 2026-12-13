@@ -243,6 +243,29 @@ type AIMessageStore interface {
 	DeleteByConversation(ctx context.Context, conversationID string) error
 }
 
+// QueryHistoryStore persists query-editor runs (user + connection scoped).
+// Lists are newest first.
+type QueryHistoryStore interface {
+	Create(ctx context.Context, e *models.QueryHistoryEntry) error
+	List(ctx context.Context, ownerID, connectionID string) ([]models.QueryHistoryEntry, error)
+	// Touch moves an entry to the top again with a new outcome.
+	Touch(ctx context.Context, e *models.QueryHistoryEntry) error
+	Delete(ctx context.Context, ownerID, id string) error
+	DeleteAll(ctx context.Context, ownerID, connectionID string) error
+	// Prune keeps the newest keep entries of the owner and connection.
+	Prune(ctx context.Context, ownerID, connectionID string, keep int) error
+}
+
+// SavedQueryStore persists named queries (user + connection scoped), ordered
+// by name.
+type SavedQueryStore interface {
+	Create(ctx context.Context, q *models.SavedQuery) error
+	Get(ctx context.Context, ownerID, id string) (models.SavedQuery, error)
+	List(ctx context.Context, ownerID, connectionID string) ([]models.SavedQuery, error)
+	Update(ctx context.Context, q *models.SavedQuery) error
+	Delete(ctx context.Context, ownerID, id string) error
+}
+
 type LiveStateLeaseStore interface {
 	Claim(ctx context.Context, lease *models.LiveStateLease, replace bool, now time.Time) (models.LiveStateLease, error)
 	Get(ctx context.Context, key string, now time.Time) (models.LiveStateLease, error)
@@ -273,6 +296,8 @@ type Store struct {
 	AIConversations      AIConversationStore
 	AIMessages           AIMessageStore
 	LiveStateLeases      LiveStateLeaseStore
+	QueryHistory         QueryHistoryStore
+	SavedQueries         SavedQueryStore
 
 	close func() error
 }

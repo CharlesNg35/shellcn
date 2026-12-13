@@ -68,6 +68,8 @@ type Deps struct {
 	Recordings        *service.RecordingService
 	Recording         *recording.Engine
 	RecordingMaxChunk int64
+	// QueryHistory keeps each user's encrypted query history and saved queries.
+	QueryHistory *service.QueryHistoryService
 	// AI owns user providers and the env/config shared-AI provider.
 	AI *aiconfig.Service
 	// ModelRegistry resolves model context windows and live model lists.
@@ -265,6 +267,16 @@ func (s *Server) routes() chi.Router {
 					pr.Put("/connections/{id}/ai/conversations/{cid}", s.handleRenameConversation)
 					pr.Delete("/connections/{id}/ai/conversations/{cid}", s.handleDeleteConversation)
 				}
+			}
+			if s.deps.QueryHistory != nil {
+				pr.Get("/connections/{id}/query-history", s.handleListQueryHistory)
+				pr.Post("/connections/{id}/query-history", s.handleRecordQueryHistory)
+				pr.Delete("/connections/{id}/query-history", s.handleClearQueryHistory)
+				pr.Delete("/connections/{id}/query-history/{entryId}", s.handleDeleteQueryHistory)
+				pr.Get("/connections/{id}/saved-queries", s.handleListSavedQueries)
+				pr.Post("/connections/{id}/saved-queries", s.handleCreateSavedQuery)
+				pr.Put("/connections/{id}/saved-queries/{queryId}", s.handleUpdateSavedQuery)
+				pr.Delete("/connections/{id}/saved-queries/{queryId}", s.handleDeleteSavedQuery)
 			}
 			if s.deps.Connections != nil {
 				pr.Get("/connections/{id}/grants", s.handleListConnectionGrants)
