@@ -27,7 +27,6 @@ export interface XtermOptions {
   // Return false to keep a key event from the terminal (and the remote shell).
   onKey: (event: KeyboardEvent) => boolean;
   onResize: (cols: number, rows: number) => void;
-  onSelection?: (text: string) => void;
 }
 
 // useXterm owns one xterm instance for a component: lazy engine load, a guard
@@ -133,7 +132,6 @@ export function useXterm(options: XtermOptions) {
       subscriptions.push(
         t.onData(options.onData),
         t.onResize(({ cols, rows }) => options.onResize(cols, rows)),
-        t.onSelectionChange(() => options.onSelection?.(t.getSelection())),
       );
       t.open(el);
       term.value = t;

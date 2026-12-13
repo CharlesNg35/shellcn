@@ -1,6 +1,14 @@
 <script setup lang="ts">
-import { computed, ref, shallowReactive, watch } from "vue";
+import {
+  computed,
+  nextTick,
+  ref,
+  shallowReactive,
+  watch,
+  type ComponentPublicInstance,
+} from "vue";
 import Button from "primevue/button";
+import Tag from "primevue/tag";
 import Tooltip from "primevue/tooltip";
 import AppIcon from "@/components/AppIcon.vue";
 import RecordingControls from "@/components/recordings/RecordingControls.vue";
@@ -18,6 +26,11 @@ import { RecordingPolicy as RecordingPolicyEnum } from "@/types/projection";
 import { useConfirmAction } from "@/composables/useConfirmAction";
 import TerminalGridNode from "./TerminalGridNode.vue";
 import TerminalPanel from "./TerminalPanel.vue";
+import {
+  isMacPlatform,
+  shortcutLabel,
+  TerminalCommand,
+} from "./terminal/keymap";
 import {
   leafNode,
   paneIds as collectPaneIds,
@@ -82,6 +95,23 @@ const paneStatuses = ref<Record<string, ChannelStatus>>({});
 const recordingActive = ref(false);
 const root = ref<HTMLElement | null>(null);
 const hosts = shallowReactive<Record<string, HTMLElement>>({});
+interface PaneTerminal {
+  focus(): void;
+  sendInput(data: string): void;
+}
+const terminals: Record<string, PaneTerminal | undefined> = {};
+const broadcast = ref(false);
+const broadcastAnnouncement = ref("");
+const mac = isMacPlatform();
+
+function registerTerminal(
+  paneId: string,
+  el: Element | ComponentPublicInstance | null,
+): void {
+  if (el && "sendInput" in el)
+    terminals[paneId] = el as unknown as PaneTerminal;
+  else delete terminals[paneId];
+}
 
 function registerHost(paneId: string, el: HTMLElement | null): void {
   if (el) hosts[paneId] = el;
@@ -167,14 +197,80 @@ function splitPane(
 
 function closePane(paneId = activePaneId.value): void {
   if (!canClose.value) return;
+  const index = panes.value.indexOf(paneId);
   closePaneStream(paneId);
   const next = removeLeaf(layout.value, paneId);
   if (!next) return;
   layout.value = next;
   if (!panes.value.includes(activePaneId.value)) {
-    activePaneId.value = panes.value[0] ?? "";
+    const list = panes.value;
+    focusPane(list[Math.min(Math.max(index, 0), list.length - 1)] ?? "");
   }
 }
+
+function focusPane(paneId: string): void {
+  activePaneId.value = paneId;
+  void nextTick(() => terminals[paneId]?.focus());
+}
+
+function cyclePane(step: number): void {
+  const list = panes.value;
+  const index = list.indexOf(activePaneId.value);
+  focusPane(list[(index + step + list.length) % list.length]);
+}
+
+function onPaneCommand(command: TerminalCommand): void {
+  switch (command) {
+    case TerminalCommand.SplitRight:
+      splitPane(activePaneId.value, TerminalGridDirection.Horizontal);
+      return;
+    case TerminalCommand.SplitDown:
+      splitPane(activePaneId.value, TerminalGridDirection.Vertical);
+      return;
+    case TerminalCommand.ClosePane:
+      closePane(activePaneId.value);
+      return;
+    case TerminalCommand.NextPane:
+      cyclePane(1);
+      return;
+    case TerminalCommand.PreviousPane:
+      cyclePane(-1);
+      return;
+    case TerminalCommand.Broadcast:
+      toggleBroadcast();
+  }
+}
+
+function toggleBroadcast(): void {
+  broadcast.value = !broadcast.value && !singlePane.value;
+}
+
+// What the user types in the active pane is mirrored raw into every other pane,
+// as with iTerm's "broadcast input": each pane's own shell decides what it
+// means. It goes through each pane's input queue, so a pane still connecting
+// gets all of it once open rather than whatever arrives after.
+function onPaneInput(paneId: string, data: string): void {
+  if (!broadcast.value || paneId !== activePaneId.value) return;
+  for (const other of panes.value) {
+    if (other !== paneId) terminals[other]?.sendInput(data);
+  }
+}
+
+watch(singlePane, (single) => {
+  if (single) broadcast.value = false;
+});
+watch(broadcast, (on) => {
+  broadcastAnnouncement.value = on
+    ? `Broadcast on: typing goes to all ${paneCount.value} panes`
+    : "Broadcast off";
+});
+
+const keys = {
+  splitRight: shortcutLabel(TerminalCommand.SplitRight, mac),
+  splitDown: shortcutLabel(TerminalCommand.SplitDown, mac),
+  closePane: shortcutLabel(TerminalCommand.ClosePane, mac),
+};
+const broadcastLabel = `Broadcast input (${shortcutLabel(TerminalCommand.Broadcast, mac)})`;
 
 function requestReset(): void {
   if (recordingBlocksLayout.value) return;
@@ -204,12 +300,12 @@ function applyDefaultPanes(): void {
 function resetLayout(): void {
   if (recordingBlocksLayout.value) return;
   for (const paneId of panes.value) closePaneStream(paneId);
-  const fresh = freshGridState();
-  seq = fresh.seq;
+  // A fresh id, so no pane of the old layout is reused with its closed stream.
+  const first = nextLeaf();
   splitSizes.value = {};
   paneStatuses.value = {};
-  layout.value = fresh.layout;
-  activePaneId.value = fresh.activePaneId;
+  layout.value = first;
+  activePaneId.value = first.id;
   applyDefaultPanes();
 }
 
@@ -279,6 +375,17 @@ watch(
         >
           {{ paneCount }} / {{ maxPanes }} panes
         </div>
+        <span class="sr-only" role="status" aria-live="assertive">{{
+          broadcastAnnouncement
+        }}</span>
+        <Tag
+          v-if="broadcast"
+          severity="warn"
+          class="shrink-0 text-[11px]"
+          data-test="terminal-broadcast"
+        >
+          Broadcasting to {{ paneCount }} panes
+        </Tag>
       </div>
       <div class="flex shrink-0 items-center gap-0.5">
         <RecordingControls
@@ -297,7 +404,9 @@ watch(
           aria-hidden="true"
         />
         <Button
-          v-tooltip.bottom="tooltip('Split right', splitBlocked)"
+          v-tooltip.bottom="
+            tooltip(`Split right (${keys.splitRight})`, splitBlocked)
+          "
           type="button"
           size="small"
           severity="secondary"
@@ -315,7 +424,9 @@ watch(
           <span class="sr-only">Split right</span>
         </Button>
         <Button
-          v-tooltip.bottom="tooltip('Split down', splitBlocked)"
+          v-tooltip.bottom="
+            tooltip(`Split down (${keys.splitDown})`, splitBlocked)
+          "
           type="button"
           size="small"
           severity="secondary"
@@ -351,7 +462,7 @@ watch(
           <span class="sr-only">Auto split</span>
         </Button>
         <Button
-          v-tooltip.bottom="tooltip('Close pane')"
+          v-tooltip.bottom="tooltip(`Close pane (${keys.closePane})`)"
           type="button"
           size="small"
           severity="secondary"
@@ -364,6 +475,24 @@ watch(
         >
           <AppIcon :icon="{ type: 'lucide', value: 'x' }" :size="14" />
           <span class="sr-only">Close pane</span>
+        </Button>
+        <Button
+          v-tooltip.bottom="broadcastLabel"
+          type="button"
+          size="small"
+          :severity="broadcast ? 'warn' : 'secondary'"
+          text
+          rounded
+          class="h-7 w-7 px-0 py-0"
+          aria-label="Broadcast input to all panes"
+          :aria-pressed="broadcast"
+          :disabled="singlePane"
+          @click="toggleBroadcast"
+        >
+          <AppIcon
+            :icon="{ type: 'lucide', value: 'radio-tower' }"
+            :size="14"
+          />
         </Button>
         <Button
           v-tooltip.bottom="tooltip('Reset layout', layoutBlocked)"
@@ -398,6 +527,7 @@ watch(
       <template v-for="paneId in panes" :key="paneId">
         <Teleport :to="hosts[paneId] ?? 'body'" :disabled="!hosts[paneId]">
           <TerminalPanel
+            :ref="(el) => registerTerminal(paneId, el)"
             :connection-id="connectionId"
             :source="source"
             :resource="resource"
@@ -407,6 +537,10 @@ watch(
             :recording-enabled="false"
             :stream-key-suffix="paneId"
             :autofocus="paneId === activePaneId"
+            pane-commands
+            :broadcast-panes="broadcast ? paneCount : 0"
+            @pane-command="onPaneCommand"
+            @input="onPaneInput(paneId, $event)"
             @stream-status-change="onPaneStatusChange(paneId, $event)"
           />
         </Teleport>

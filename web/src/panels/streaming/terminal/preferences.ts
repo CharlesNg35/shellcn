@@ -10,6 +10,17 @@ export type CursorStyle = (typeof CURSOR_STYLES)[number];
 
 export const SCROLLBACK_CHOICES = [1_000, 10_000, 50_000, 100_000] as const;
 
+// xterm stores each buffer cell as three 32-bit words.
+const BYTES_PER_CELL = 12;
+
+export function scrollbackMemoryHint(lines: number, columns: number): string {
+  const mb = Math.max(
+    1,
+    Math.round((lines * columns * BYTES_PER_CELL) / 2 ** 20),
+  );
+  return `About ${mb} MB per terminal at ${columns} columns; every split pane keeps its own.`;
+}
+
 export interface TerminalPreferences {
   fontSize: number;
   copyOnSelect: boolean;

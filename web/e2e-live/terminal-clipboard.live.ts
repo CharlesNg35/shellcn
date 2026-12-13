@@ -132,8 +132,11 @@ test("copies terminal text on a plain-HTTP page", async () => {
   await page.getByLabel("Copy on select").click();
   await page.keyboard.press("Escape");
   await typeInTerminal(page, "clear; echo picked-$((9*9))");
+  const beforeFind = (await copied()).length;
   await terminalFind(page, "picked-81");
   await closeFind(page);
+  // Find selects its hit, but only a mouse selection is copied.
+  expect((await copied()).length).toBe(beforeFind);
   const beforeSelect = (await copied()).length;
   await selectTopRows(page);
   await expect

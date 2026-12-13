@@ -31,6 +31,7 @@ import TerminalConnectionNotice from "./terminal/TerminalConnectionNotice.vue";
 import { TerminalOutput, type FlowSignal } from "./terminal/flowControl";
 import {
   isMacPlatform,
+  PANE_COMMANDS,
   shortcutLabel,
   TerminalCommand,
   terminalShortcut,
@@ -39,9 +40,17 @@ import { useTerminalPreferences } from "./terminal/preferences";
 import { useXterm } from "./terminal/useXterm";
 import { useTerminalSearch } from "./terminal/useTerminalSearch";
 import { useTerminalClipboard } from "./terminal/useTerminalClipboard";
+import { useCopyOnSelect } from "./terminal/useCopyOnSelect";
+import { terminalTranscript } from "./terminal/bufferText";
+import { exportText } from "../shared/exportData";
+import { usePanelLive } from "@/composables/panelLifecycle";
+import { useToast } from "primevue/usetoast";
+import { useEventListener } from "@vueuse/core";
+import { useConfirmAction } from "@/composables/useConfirmAction";
 import { useAutoReconnect } from "./terminal/useAutoReconnect";
 import { connectionState } from "./terminal/connectionState";
 import { usePendingInput } from "./pendingInput";
+import { useUserInput } from "./terminal/useUserInput";
 
 const props = withDefaults(
   defineProps<
@@ -50,6 +59,8 @@ const props = withDefaults(
       recordingEnabled?: boolean;
       recordingDisabledReason?: string | null;
       autofocus?: boolean;
+      paneCommands?: boolean;
+      broadcastPanes?: number;
     }
   >(),
   {
@@ -57,14 +68,19 @@ const props = withDefaults(
     recordingEnabled: true,
     recordingDisabledReason: null,
     autofocus: true,
+    paneCommands: false,
+    broadcastPanes: 0,
   },
 );
 const emit = defineEmits<{
   recordingChange: [recording: boolean];
   streamStatusChange: [status: ChannelStatus];
+  paneCommand: [command: TerminalCommand];
+  input: [data: string];
 }>();
 
 const { isDark, theme } = useTheme();
+const toast = useToast();
 const mac = isMacPlatform();
 const prefs = useTerminalPreferences();
 const readerHintId = useId();
@@ -121,6 +137,7 @@ function sendFlowSignal(signal: FlowSignal): boolean {
 }
 
 const container = ref<HTMLElement | null>(null);
+const columns = ref<number | undefined>();
 const xterm = useXterm({
   container,
   output,
@@ -128,18 +145,62 @@ const xterm = useXterm({
   display: prefs.display,
   dark: isDark,
   screenReaderMode,
-  onData: input.write,
+  onData: (data) => {
+    input.write(data);
+    if (userInput.isUser(data)) emit("input", data);
+  },
   onKey: handleKey,
-  onResize: () => sendResize(),
-  onSelection: (text) => {
-    if (copyOnSelect.value) void clipboard.copySilently(text);
+  onResize: (cols) => {
+    columns.value = cols;
+    sendResize();
   },
 });
 const term = xterm.term;
+const userInput = useUserInput(container, term);
+const { confirmDanger } = useConfirmAction();
 const search = useTerminalSearch(term, isDark);
-const clipboard = useTerminalClipboard(term, () =>
-  mac ? "⌘V" : shortcutLabel(TerminalCommand.Paste, false),
+const clipboard = useTerminalClipboard(
+  term,
+  () => (mac ? "⌘V" : shortcutLabel(TerminalCommand.Paste, false)),
+  pasteText,
 );
+
+// Every paste goes through here, so it is known to be the user's and a
+// multi-line one is confirmed before it runs in several shells at once.
+function pasteText(text: string): void {
+  if (!text) return;
+  const panes = props.broadcastPanes;
+  const lines = text.replace(/\r\n?/g, "\n").replace(/\n$/, "").split("\n");
+  if (panes < 2 || !/[\r\n]/.test(text)) {
+    userInput.paste(text);
+    return;
+  }
+  confirmDanger({
+    header: "Paste into every pane?",
+    message: `Broadcast is on, so ${lines.length === 1 ? "this line" : `these ${lines.length} lines`} will be pasted into all ${panes} panes, where each may run as a command.`,
+    acceptLabel: "Paste",
+    accept: () => {
+      userInput.paste(text);
+      term.value?.focus();
+    },
+  });
+}
+
+useEventListener(
+  container,
+  "paste",
+  (event: ClipboardEvent) => {
+    const text = event.clipboardData?.getData("text/plain");
+    if (text === undefined) return;
+    event.preventDefault();
+    event.stopPropagation();
+    pasteText(text);
+  },
+  { capture: true },
+);
+useCopyOnSelect(container, term, copyOnSelect, (text) => {
+  void clipboard.copySilently(text);
+});
 const searchBar = ref<InstanceType<typeof TerminalSearchBar> | null>(null);
 const toolbar = ref<InstanceType<typeof TerminalToolbar> | null>(null);
 const leaveShortcut = shortcutLabel(TerminalCommand.FocusToolbar, mac);
@@ -243,6 +304,7 @@ watch(
 watch(theme, () => sendResize());
 
 function commandEnabled(command: TerminalCommand): boolean {
+  if (PANE_COMMANDS.has(command)) return props.paneCommands;
   if (command === TerminalCommand.Find) return searchEnabled.value;
   if (
     command === TerminalCommand.ZoomIn ||
@@ -266,6 +328,10 @@ function handleKey(event: KeyboardEvent): boolean {
 }
 
 async function runCommand(command: TerminalCommand): Promise<void> {
+  if (PANE_COMMANDS.has(command)) {
+    emit("paneCommand", command);
+    return;
+  }
   switch (command) {
     case TerminalCommand.Find:
       if (search.open.value) await searchBar.value?.focus();
@@ -279,6 +345,9 @@ async function runCommand(command: TerminalCommand): Promise<void> {
       break;
     case TerminalCommand.Clear:
       term.value?.clear();
+      break;
+    case TerminalCommand.SaveOutput:
+      saveOutput();
       break;
     case TerminalCommand.ZoomIn:
       prefs.zoomBy(1);
@@ -294,6 +363,21 @@ async function runCommand(command: TerminalCommand): Promise<void> {
       return;
   }
   term.value?.focus();
+}
+
+const panelLive = usePanelLive();
+function saveOutput(): void {
+  const text = term.value ? terminalTranscript(term.value) : "";
+  if (!text) {
+    toast.add({
+      severity: "info",
+      summary: "Nothing to save",
+      detail: "The terminal has no output yet.",
+      life: 2500,
+    });
+    return;
+  }
+  exportText(panelLive.title.value || "terminal", text);
 }
 
 function closeSearch(): void {
@@ -331,6 +415,11 @@ const contextItems = computed<MenuItem[]>(() => [
     icon: "eraser",
     command: () => void runCommand(TerminalCommand.Clear),
   },
+  {
+    label: "Save output",
+    icon: "file-down",
+    command: () => void runCommand(TerminalCommand.SaveOutput),
+  },
 ]);
 // Without a secure context the async clipboard API is missing, so the browser's
 // own menu (whose Copy and Paste act on xterm's selection textarea) stays.
@@ -343,6 +432,7 @@ function onContextMenu(event: MouseEvent): void {
 onMounted(() => {
   void loadControls();
   void xterm.mount().then(() => {
+    columns.value = term.value?.cols;
     if (props.autofocus) term.value?.focus();
     if (searchEnabled.value) void search.preload();
   });
@@ -365,7 +455,10 @@ watch(searchEnabled, (enabled) => {
 });
 onBeforeUnmount(() => output.dispose());
 
-defineExpose({ focus: () => term.value?.focus() });
+defineExpose({
+  focus: () => term.value?.focus(),
+  sendInput: (data: string) => input.write(data),
+});
 </script>
 
 <template>
@@ -382,6 +475,9 @@ defineExpose({ focus: () => term.value?.focus() });
       :search-open="search.open.value"
       :mac="mac"
       :can-paste="clipboard.canRead.value"
+      :columns="columns"
+      :pane-commands="paneCommands"
+      :broadcasting="broadcastPanes > 0"
       @command="runCommand"
       @reconnect="onReconnect"
     >
@@ -489,7 +585,8 @@ defineExpose({ focus: () => term.value?.focus() });
         v-model:query="search.query.value"
         v-model:options="search.options.value"
         :matches="search.matches.value"
-        :invalid="search.invalid.value"
+        :error="search.error.value"
+        :busy="search.probing.value"
         class="absolute top-2 right-4 z-20"
         @next="search.next"
         @previous="search.previous"

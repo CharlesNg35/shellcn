@@ -10,14 +10,20 @@ import AppIcon from "@/components/AppIcon.vue";
 import { shortcutLabel, TerminalCommand } from "./keymap";
 import {
   SCROLLBACK_CHOICES,
+  scrollbackMemoryHint,
   useTerminalPreferences,
   type CursorStyle,
 } from "./preferences";
 
-const props = defineProps<{
-  mac: boolean;
-  buttonClass: string;
-}>();
+const props = withDefaults(
+  defineProps<{
+    mac: boolean;
+    buttonClass: string;
+    columns?: number;
+    paneCommands?: boolean;
+  }>(),
+  { columns: 120 },
+);
 const vTooltip = Tooltip;
 const prefs = useTerminalPreferences();
 const current = prefs.preferences;
@@ -27,6 +33,10 @@ const readerId = useId();
 const cursorLabelId = useId();
 const blinkId = useId();
 const scrollbackId = useId();
+const scrollbackHintId = useId();
+const scrollbackHint = computed(() =>
+  scrollbackMemoryHint(current.value.scrollback, props.columns),
+);
 
 const cursorOptions: { value: CursorStyle; label: string; icon: string }[] = [
   { value: "block", label: "Block cursor", icon: "square" },
@@ -50,6 +60,10 @@ const shortcuts = computed(() => [
   },
   { label: "Clear", keys: shortcutLabel(TerminalCommand.Clear, props.mac) },
   {
+    label: "Save output",
+    keys: shortcutLabel(TerminalCommand.SaveOutput, props.mac),
+  },
+  {
     label: "Leave terminal",
     keys: shortcutLabel(TerminalCommand.FocusToolbar, props.mac),
   },
@@ -62,7 +76,21 @@ const shortcuts = computed(() => [
     label: "Reset zoom",
     keys: shortcutLabel(TerminalCommand.ZoomReset, props.mac),
   },
+  ...(props.paneCommands ? paneShortcuts.value : []),
 ]);
+const paneShortcuts = computed(() =>
+  [
+    ["Split right", TerminalCommand.SplitRight],
+    ["Split down", TerminalCommand.SplitDown],
+    ["Close pane", TerminalCommand.ClosePane],
+    ["Next pane", TerminalCommand.NextPane],
+    ["Previous pane", TerminalCommand.PreviousPane],
+    ["Broadcast input", TerminalCommand.Broadcast],
+  ].map(([label, command]) => ({
+    label,
+    keys: shortcutLabel(command as TerminalCommand, props.mac),
+  })),
+);
 </script>
 
 <template>
@@ -140,22 +168,34 @@ const shortcuts = computed(() => [
           @update:model-value="prefs.toggle('cursorBlink')"
         />
       </div>
-      <div class="flex items-center justify-between gap-3">
-        <label
-          :for="scrollbackId"
-          class="text-surface-700 dark:text-surface-200"
-          >Scrollback</label
+      <div>
+        <div class="flex items-center justify-between gap-3">
+          <span
+            :id="scrollbackId"
+            class="text-surface-700 dark:text-surface-200"
+            >Scrollback</span
+          >
+          <!-- Select's combobox is a span, which a <label for> cannot name. -->
+          <Select
+            :model-value="current.scrollback"
+            :options="scrollbackOptions"
+            option-label="label"
+            option-value="value"
+            size="small"
+            class="w-36"
+            :aria-labelledby="scrollbackId"
+            :pt="{ label: { 'aria-describedby': scrollbackHintId } }"
+            :pt-options="{ mergeProps: true }"
+            @update:model-value="prefs.update({ scrollback: $event })"
+          />
+        </div>
+        <p
+          :id="scrollbackHintId"
+          class="mt-1 text-xs text-surface-500 dark:text-surface-400"
+          data-test="scrollback-memory"
         >
-        <Select
-          :input-id="scrollbackId"
-          :model-value="current.scrollback"
-          :options="scrollbackOptions"
-          option-label="label"
-          option-value="value"
-          size="small"
-          class="w-36"
-          @update:model-value="prefs.update({ scrollback: $event })"
-        />
+          {{ scrollbackHint }}
+        </p>
       </div>
       <div
         class="border-t border-surface-200 pt-3 dark:border-surface-700"

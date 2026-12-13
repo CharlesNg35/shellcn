@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from "vue";
 import Button from "primevue/button";
+import Tag from "primevue/tag";
 import Tooltip from "primevue/tooltip";
 import AppIcon from "@/components/AppIcon.vue";
 import TerminalSettings from "./TerminalSettings.vue";
@@ -16,6 +17,9 @@ const props = defineProps<{
   searchOpen: boolean;
   mac: boolean;
   canPaste: boolean;
+  columns?: number;
+  paneCommands?: boolean;
+  broadcasting?: boolean;
 }>();
 const emit = defineEmits<{
   command: [command: TerminalCommand];
@@ -70,6 +74,19 @@ function tip(label: string, command?: TerminalCommand) {
       <span class="sr-only" role="status" aria-live="polite">{{
         state.announcement
       }}</span>
+      <Tag
+        v-if="broadcasting"
+        severity="warn"
+        class="shrink-0 text-[11px]"
+        data-test="terminal-broadcasting"
+      >
+        <AppIcon
+          :icon="{ type: 'lucide', value: 'radio-tower' }"
+          :size="12"
+          aria-hidden="true"
+        />
+        Broadcast
+      </Tag>
     </div>
     <Button
       v-if="state.tone !== 'ok'"
@@ -144,6 +161,17 @@ function tip(label: string, command?: TerminalCommand) {
         >
           <AppIcon :icon="{ type: 'lucide', value: 'eraser' }" :size="15" />
         </Button>
+        <Button
+          v-tooltip.bottom="tip('Save output', TerminalCommand.SaveOutput)"
+          type="button"
+          text
+          severity="secondary"
+          aria-label="Save output"
+          :pt="{ root: iconButton }"
+          @click="emit('command', TerminalCommand.SaveOutput)"
+        >
+          <AppIcon :icon="{ type: 'lucide', value: 'file-down' }" :size="15" />
+        </Button>
       </div>
       <div v-if="zoomEnabled" class="hidden items-center gap-0.5 @[34rem]:flex">
         <span
@@ -187,7 +215,12 @@ function tip(label: string, command?: TerminalCommand) {
           <AppIcon :icon="{ type: 'lucide', value: 'plus' }" :size="14" />
         </Button>
       </div>
-      <TerminalSettings :mac="mac" :button-class="iconButton" />
+      <TerminalSettings
+        :mac="mac"
+        :button-class="iconButton"
+        :columns="columns"
+        :pane-commands="paneCommands"
+      />
     </div>
   </div>
 </template>
