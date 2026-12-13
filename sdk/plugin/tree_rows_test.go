@@ -1,7 +1,9 @@
 package plugin
 
 import (
+	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -80,5 +82,32 @@ func TestTreeRowsFlatWhenFilteredOrSwitchedOff(t *testing.T) {
 func TestTableTreeParentDefault(t *testing.T) {
 	if (TableTree{}).Parent() != DefaultTreeParentParam || (TableTree{ParentParam: "of"}).Parent() != "of" {
 		t.Fatal("parent param")
+	}
+}
+
+func TestTreeRowsCycleRowsAreRootsOnce(t *testing.T) {
+	rows := append(procRows(),
+		map[string]any{"pid": 70, "ppid": 71, "name": "a", "cpu": 0.0},
+		map[string]any{"pid": 71, "ppid": 70, "name": "b", "cpu": 0.0},
+		map[string]any{"pid": 72, "ppid": 70, "name": "c", "cpu": 0.0},
+	)
+	page, _ := TreeRows(queryRC("/x?sort=pid"), rows, procTree, "ppid")
+	if got := fmt.Sprint(names(page.Items)); got != "[init kthreadd orphan self a b]" {
+		t.Fatalf("roots = %s", got)
+	}
+	page, _ = TreeRows(queryRC("/x?p.parent=70"), rows, procTree, "ppid")
+	if got := fmt.Sprint(names(page.Items)); got != "[c]" {
+		t.Fatalf("children of a = %s, want only c (b is a root)", got)
+	}
+	page, _ = TreeRows(queryRC("/x?p.parent=71"), rows, procTree, "ppid")
+	if len(page.Items) != 0 {
+		t.Fatalf("children of b = %v", names(page.Items))
+	}
+}
+
+func TestTableTreeProjectsItsParentParam(t *testing.T) {
+	b, err := json.Marshal(TableTree{IDKey: "pid"})
+	if err != nil || !strings.Contains(string(b), `"parentParam":"parent"`) {
+		t.Fatalf("json = %s, %v", b, err)
 	}
 }

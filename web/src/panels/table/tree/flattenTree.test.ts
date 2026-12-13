@@ -79,8 +79,19 @@ describe("flattenTree", () => {
       undefined,
       "1",
     ]);
-    expect(items[3]).toMatchObject({ level: 2, posInSet: 3, setSize: 3 });
+    // A paged level's size is unknown, and the load-more row is not an item.
+    expect(items[1]).toMatchObject({ level: 2, posInSet: 1, setSize: -1 });
+    expect(items[3]).toMatchObject({ level: 2, posInSet: 0, setSize: 0 });
     expect(flattenTree([r(1, true)], o)[3]!.row).toBe(items[3]!.row);
+  });
+
+  it("gives paged roots an unknown size", () => {
+    const items = flattenTree([r(1), r(2)], {
+      ...opts([], {}),
+      rootsPaged: true,
+    });
+    expect(items.map((i) => i.setSize)).toEqual([-1, -1]);
+    expect(flattenTree([r(1), r(2)], opts([], {}))[0]!.setSize).toBe(2);
   });
 
   it("stops at a cycle instead of recursing forever", () => {

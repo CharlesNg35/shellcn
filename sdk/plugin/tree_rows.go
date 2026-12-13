@@ -17,24 +17,24 @@ func TreeRows[R ~map[string]any](rc *RequestContext, rows []R, tree TableTree, p
 		return SliceRows(QueryRows(rows, req, defaultSort...), req)
 	}
 
-	ids := make(map[string]bool, len(rows))
+	parentOf := make(map[string]string, len(rows))
 	for _, r := range rows {
-		ids[treeKey(r[tree.IDKey])] = true
+		parentOf[treeKey(r[tree.IDKey])] = treeKey(r[parentKey])
 	}
+	root := make([]bool, len(rows))
 	childCount := make(map[string]int, len(rows))
-	for _, r := range rows {
-		if p := treeKey(r[parentKey]); p != "" && p != treeKey(r[tree.IDKey]) {
-			childCount[p]++
+	for i, r := range rows {
+		self := treeKey(r[tree.IDKey])
+		root[i] = treeRoot(self, parentOf)
+		if !root[i] {
+			childCount[parentOf[self]]++
 		}
 	}
 
 	parent := rc.ParamOrQuery(tree.Parent())
 	level := make([]R, 0)
-	for _, r := range rows {
-		p := treeKey(r[parentKey])
-		self := treeKey(r[tree.IDKey])
-		isRoot := p == "" || p == self || !ids[p]
-		if (parent == "" && isRoot) || (parent != "" && p == parent && p != self) {
+	for i, r := range rows {
+		if (parent == "" && root[i]) || (parent != "" && !root[i] && treeKey(r[parentKey]) == parent) {
 			level = append(level, r)
 		}
 	}
@@ -59,6 +59,30 @@ func treeActive(rc *RequestContext, req PageRequest, tree TableTree) bool {
 		return false
 	}
 	return req.Search() == "" && len(req.Where) == 0
+}
+
+// treeRoot reports whether id starts a tree: it has no parent, its parent is
+// not among the rows (an orphan), or its parent chain loops back to it (a
+// cycle, the self-parent included), so every row is reachable exactly once.
+func treeRoot(id string, parentOf map[string]string) bool {
+	seen := map[string]bool{id: true}
+	for cur := id; ; {
+		p, ok := parentOf[cur]
+		if !ok || p == "" {
+			return cur == id
+		}
+		if _, known := parentOf[p]; !known {
+			return cur == id
+		}
+		if p == id {
+			return true
+		}
+		if seen[p] {
+			return false
+		}
+		seen[p] = true
+		cur = p
+	}
 }
 
 func treeKey(v any) string {

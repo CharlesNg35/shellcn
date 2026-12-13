@@ -32,17 +32,27 @@ export interface FlattenOptions {
   children: ReadonlyMap<string, ChildList>;
   // The stable pseudo row standing for "load more children of parentId".
   moreRow: (parentId: string) => Row;
+  // The roots have further pages, so their level's size is unknown.
+  rootsPaged?: boolean;
 }
 
 // flattenTree lists the rows a tree grid shows, in order: each root, then the
 // children of every expanded row, depth first. A parent whose fetch has more
-// pages ends with a load-more pseudo row. Cycles stop at the first repeat.
+// pages ends with a load-more pseudo row, which is not one of the level's
+// items: it has no position, and a paged level's size is -1 (unknown), as
+// ARIA allows. Cycles stop at the first repeat.
 export function flattenTree(roots: Row[], opts: FlattenOptions): TreeItem[] {
   const out: TreeItem[] = [];
   const seen = new Set<string>();
 
-  function walk(rows: Row[], level: number, parentId?: string, more?: string) {
-    const setSize = rows.length + (more ? 1 : 0);
+  function walk(
+    rows: Row[],
+    level: number,
+    paged: boolean,
+    parentId?: string,
+    more?: string,
+  ) {
+    const setSize = paged ? -1 : rows.length;
     rows.forEach((row, i) => {
       const id = opts.idOf(row);
       const expandable = opts.expandable(row);
@@ -61,15 +71,21 @@ export function flattenTree(roots: Row[], opts: FlattenOptions): TreeItem[] {
       if (!expanded) return;
       seen.add(id);
       if (list?.rows.length)
-        walk(list.rows, level + 1, id, list.nextCursor ? id : undefined);
+        walk(
+          list.rows,
+          level + 1,
+          Boolean(list.nextCursor),
+          id,
+          list.nextCursor ? id : undefined,
+        );
       seen.delete(id);
     });
     if (more) {
       out.push({
         row: opts.moreRow(more),
         level,
-        setSize,
-        posInSet: setSize,
+        setSize: 0,
+        posInSet: 0,
         expandable: false,
         expanded: false,
         loading: Boolean(opts.children.get(more)?.loading),
@@ -79,7 +95,7 @@ export function flattenTree(roots: Row[], opts: FlattenOptions): TreeItem[] {
     }
   }
 
-  walk(roots, 1);
+  walk(roots, 1, Boolean(opts.rootsPaged));
   return out;
 }
 

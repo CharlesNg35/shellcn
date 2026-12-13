@@ -10,7 +10,11 @@ const columns: Column[] = [
   { key: "name", label: "Name" },
   { key: "cpu", label: "CPU" },
 ];
-const tree: TableTree = { idKey: "pid", hasChildrenKey: "kids" };
+const tree: TableTree = {
+  idKey: "pid",
+  hasChildrenKey: "kids",
+  parentParam: "parent",
+};
 const treeView: TableControl = { param: "tree", label: "Tree view", on: "1" };
 
 type Proc = { pid: number; ppid: number; name: string; cpu: number };
@@ -170,6 +174,63 @@ describe("TablePanel tree rows", () => {
     await flushPromises();
     expect(urls.at(-1)!.searchParams.get("p.tree")).toBe("1");
     expect(w.get("table").attributes("role")).toBe("treegrid");
+    w.unmount();
+  });
+
+  it("keeps a selected child through an auto-refresh", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      const w = mountTable({ selectable: true, refreshIntervalMs: 1000 });
+      await flushPromises();
+      await key(w, "init", "ArrowRight");
+      await key(w, "sshd", " ");
+      expect(row(w, "sshd").attributes("data-p-selected")).toBe("true");
+      vi.advanceTimersByTime(1000);
+      await flushPromises();
+      expect(urls.at(-1)!.searchParams.get("p.parent")).toBe("1");
+      expect(row(w, "sshd").attributes("data-p-selected")).toBe("true");
+      expect(w.findAll('tr[data-p-selected="true"]')).toHaveLength(1);
+      w.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("deselects rows a collapse hides and says so", async () => {
+    const w = mountTable({ selectable: true });
+    await flushPromises();
+    await key(w, "init", "ArrowRight");
+    await key(w, "sshd", " ");
+    await key(w, "cron", " ");
+    await key(w, "kthreadd", " ");
+    expect(w.findAll('tr[data-p-selected="true"]')).toHaveLength(3);
+    await key(w, "init", "ArrowLeft");
+    expect(names(w)).toEqual(["init", "kthreadd"]);
+    expect(w.findAll('tr[data-p-selected="true"]')).toHaveLength(1);
+    expect(row(w, "kthreadd").attributes("data-p-selected")).toBe("true");
+    expect(w.get('[data-test="grid-announcer"]').text()).toBe(
+      "Collapsed, 2 hidden rows deselected",
+    );
+    w.unmount();
+  });
+
+  it("gives a paged family an unknown size and the load-more row no position", async () => {
+    childLimit = 1;
+    const w = mountTable({});
+    await flushPromises();
+    expect(w.get('[data-test="grid-announcer"]').text()).toBe(
+      "2 top-level rows",
+    );
+    await key(w, "init", "ArrowRight");
+    expect(row(w, "sshd").attributes()).toMatchObject({
+      "aria-level": "2",
+      "aria-posinset": "1",
+      "aria-setsize": "-1",
+    });
+    const more = w.get("tr[data-tree-more]");
+    expect(more.attributes("aria-level")).toBe("2");
+    expect(more.attributes("aria-posinset")).toBeUndefined();
+    expect(more.attributes("aria-setsize")).toBeUndefined();
     w.unmount();
   });
 });

@@ -1172,15 +1172,24 @@ func validateTableTree(ctx string, t TableTree, controls []TableControl, add fun
 	if strings.TrimSpace(t.IDKey) == "" {
 		add("%s tree must declare idKey", ctx)
 	}
-	if t.WhenParam == "" {
-		return
+	// A child fetch sets the parent param; if a control used it too, every
+	// child fetch would flip that control.
+	parent := t.Parent()
+	if parent == t.WhenParam {
+		add("%s tree parentParam %q must differ from whenParam", ctx, parent)
 	}
+	whenDeclared := t.WhenParam == ""
 	for _, ctrl := range controls {
+		if ctrl.Param == parent {
+			add("%s tree parentParam %q collides with a control's param", ctx, parent)
+		}
 		if ctrl.Param == t.WhenParam {
-			return
+			whenDeclared = true
 		}
 	}
-	add("%s tree whenParam %q must be one of the table's controls", ctx, t.WhenParam)
+	if !whenDeclared {
+		add("%s tree whenParam %q must be one of the table's controls", ctx, t.WhenParam)
+	}
 }
 
 func validateTableControls(ctx string, controls []TableControl, add func(string, ...any)) {

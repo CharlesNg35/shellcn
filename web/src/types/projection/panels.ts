@@ -167,12 +167,13 @@ export interface TableControl {
 }
 
 // Rows shown as a hierarchy: the source's rows are the roots; a row's children
-// come from the same source with `parentParam` (default "parent") set to its
-// `idKey` value. `whenParam` limits the tree to while that control is on.
+// come from the same source with `parentParam` set to its `idKey` value. The
+// SDK always projects `parentParam` (plugin.DefaultTreeParentParam when the
+// plugin declares none). `whenParam` limits the tree to while that control is on.
 export interface TableTree {
   idKey: string;
   hasChildrenKey?: string;
-  parentParam?: string;
+  parentParam: string;
   whenParam?: string;
 }
 

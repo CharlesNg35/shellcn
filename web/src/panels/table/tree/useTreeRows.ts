@@ -9,7 +9,6 @@ import type {
 import { withParams } from "../controls/useTableControls";
 import { flattenTree, type ChildList, type TreeItem } from "./flattenTree";
 
-export const DEFAULT_PARENT_PARAM = "parent";
 // A child fetch asks for the most rows a page may hold; a bigger family pages
 // through its load-more row.
 export const CHILD_PAGE_SIZE = 1000;
@@ -31,6 +30,8 @@ export interface TreeRowsOptions {
   // Gives a fetched row its stable grid id.
   prepare: (row: Row) => void;
   moreRow: (parentId: string) => Row;
+  // Whether the roots have further pages.
+  rootsPaged?: () => boolean;
   onError?: (message: string) => void;
 }
 
@@ -67,6 +68,7 @@ export function useTreeRows(opts: TreeRowsOptions) {
           expanded: expanded.value,
           children: children.value,
           moreRow: opts.moreRow,
+          rootsPaged: opts.rootsPaged?.(),
         })
       : [],
   );
@@ -87,8 +89,8 @@ export function useTreeRows(opts: TreeRowsOptions) {
   }
 
   function childSource(id: string): DataSource | undefined {
-    const param = opts.tree()?.parentParam || DEFAULT_PARENT_PARAM;
-    return withParams(opts.source(), { [param]: id });
+    const param = opts.tree()?.parentParam;
+    return param ? withParams(opts.source(), { [param]: id }) : undefined;
   }
 
   async function fetchFamily(

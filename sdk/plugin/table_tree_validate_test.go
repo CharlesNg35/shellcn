@@ -24,6 +24,8 @@ func TestValidateTableTree(t *testing.T) {
 	for want, tree := range map[string]plugin.TableTree{
 		"must declare idKey":                  {WhenParam: "tree"},
 		"must be one of the table's controls": {IDKey: "pid", WhenParam: "flat"},
+		"must differ from whenParam":          {IDKey: "pid", WhenParam: "tree", ParentParam: "tree"},
+		"collides with a control's param":     {IDKey: "pid", ParentParam: "tree"},
 	} {
 		if err := plugin.Validate(manifest(tree), routes); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%+v: err = %v, want %q", tree, err, want)

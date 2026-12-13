@@ -274,6 +274,7 @@ const tree = useTreeRows({
     fetchPage<Row>(props.connectionId, source, resolveContext(), page),
   prepare: assignRid,
   moreRow,
+  rootsPaged: () => hasMore.value || first.value > 0,
   onError: (message) =>
     toast.add({
       severity: "error",
@@ -290,12 +291,33 @@ const displayRows = computed(() =>
 function isMoreRow(row: Row): boolean {
   return rid(row).startsWith("more:");
 }
+// The selection only holds rows the grid shows, so a bulk action never acts
+// on a row hidden under a collapsed parent or gone from a refreshed family.
+// Returns how many selected rows it dropped.
+function keepSelectionVisible(): number {
+  if (!selection.value.length) return 0;
+  const keep = new Set(selection.value.map(rid));
+  const visible = displayRows.value.filter(
+    (r) => keep.has(rid(r)) && !isMoreRow(r),
+  );
+  const dropped = selection.value.length - visible.length;
+  selection.value = visible;
+  return dropped;
+}
 function toggleTreeRow(row: Row): void {
   const wasOpen = tree.isExpanded(row);
   tree.toggle(row);
-  if (wasOpen) announcer.announce("Collapsed");
-  else if (tree.isExpanded(row)) announcer.announce("Expanded");
+  if (wasOpen) {
+    const dropped = keepSelectionVisible();
+    announcer.announce(
+      dropped
+        ? `Collapsed, ${countOf(dropped, "hidden row")} deselected`
+        : "Collapsed",
+    );
+  } else if (tree.isExpanded(row)) announcer.announce("Expanded");
 }
+// Load all and the row count speak of the roots while a tree is shown.
+const rowNoun = computed(() => (activeTree.value ? "top-level row" : "row"));
 vueWatch(
   () => activeTree.value,
   () => tree.reset(),
@@ -1350,8 +1372,8 @@ async function load(targetFirst = first.value): Promise<void> {
     void tree.refresh();
     announcer.announce(
       page.total === undefined
-        ? `${countOf(page.items.length, "row")} shown`
-        : countOf(page.total, "row"),
+        ? `${countOf(page.items.length, rowNoun.value)} shown`
+        : countOf(page.total, rowNoun.value),
     );
   } catch (e) {
     if (seq === loadSeq) error.value = (e as Error).message;
@@ -2084,14 +2106,14 @@ async function refresh(): Promise<void> {
     );
     items.forEach(assignRid);
     rememberNextCursor(first.value, page);
-    const keep = new Set(selection.value.map(rid));
     flash.compare(rows.value, items);
     rows.value = items;
-    selection.value = keep.size ? items.filter((r) => keep.has(rid(r))) : [];
+    keepSelectionVisible();
     hasMore.value = Boolean(page.nextCursor);
     total.value = page.total === undefined ? undefined : page.total - pruned;
     error.value = null;
     await tree.refresh();
+    keepSelectionVisible();
   } catch {
     return;
   } finally {
@@ -2544,6 +2566,7 @@ onUnmounted(() => {
           :loaded="loadAll.loaded.value"
           :total="loadAll.total.value"
           :error="loadAll.error.value"
+          :noun="`${rowNoun}s`"
           @stop="loadAll.stop()"
           @reload="guardedLoad(0)"
           @pages="showPages"
@@ -2564,8 +2587,8 @@ onUnmounted(() => {
               size="small"
               variant="text"
               severity="secondary"
-              label="Load all"
-              title="Show every row of this view in one scrolling grid"
+              :label="activeTree ? 'Load all top-level rows' : 'Load all'"
+              :title="`Show every ${rowNoun} of this view in one scrolling grid`"
               data-test="table-load-all-start"
               @click="showAll"
             />

@@ -5,7 +5,10 @@ import { useTreeRows, MAX_REFRESHED_PARENTS } from "./useTreeRows";
 
 type Fetch = (s: DataSource, p: PageRequest) => Promise<Page<Row>>;
 
-function setup(fetch: Fetch, tree = { idKey: "pid", hasChildrenKey: "kids" }) {
+function setup(
+  fetch: Fetch,
+  tree = { idKey: "pid", hasChildrenKey: "kids", parentParam: "parent" },
+) {
   const roots = ref<Row[]>([
     { pid: 1, kids: true },
     { pid: 2, kids: false },

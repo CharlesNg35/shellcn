@@ -1,6 +1,9 @@
 package plugin
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
 
 // PanelType selects which core renderer component a tab/detail panel uses.
 type PanelType string
@@ -313,6 +316,14 @@ func (t TableTree) Parent() string {
 		return DefaultTreeParentParam
 	}
 	return t.ParentParam
+}
+
+// MarshalJSON always names the parent param, so the default lives only here.
+func (t TableTree) MarshalJSON() ([]byte, error) {
+	type plain TableTree
+	p := plain(t)
+	p.ParentParam = t.Parent()
+	return json.Marshal(p)
 }
 
 // TableControlType is the kind of control a table offers above its rows.
