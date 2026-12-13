@@ -60,6 +60,10 @@ func TrustedPeer(r *http.Request) bool {
 	if err != nil {
 		return false
 	}
+	return trustedAddr(addr)
+}
+
+func trustedAddr(addr netip.Addr) bool {
 	addr = addr.WithZone("").Unmap()
 	prefixes := defaultTrustedProxies
 	if p := trustedProxies.Load(); p != nil {
@@ -73,22 +77,21 @@ func TrustedPeer(r *http.Request) bool {
 	return false
 }
 
-// ClientIP is the browser's address: the forwarded one when the peer is
-// trusted, otherwise the peer itself.
+// ClientIP is the browser's address. From an untrusted peer it is the peer
+// itself and forwarding headers are ignored. From a trusted proxy it walks the
+// proxy chain from the right, skipping trusted proxies, and takes the first
+// untrusted hop: proxies append, so everything left of that hop may have been
+// written by the client. A chain of only trusted hops yields its nearest hop.
+// X-Forwarded-For is preferred over Forwarded because common proxies append to
+// the former and pass a client-supplied Forwarded through untouched.
 func ClientIP(r *http.Request) string {
 	peer := r.RemoteAddr
 	if h, _, err := net.SplitHostPort(peer); err == nil {
 		peer = h
 	}
 	if TrustedPeer(r) {
-		for _, v := range []string{
-			forwardedParam(r.Header.Get("Forwarded"), "for"),
-			firstListValue(r.Header.Get("X-Forwarded-For")),
-			firstListValue(r.Header.Get("X-Real-IP")),
-		} {
-			if ip := parseForwardedIP(v); ip != "" {
-				return ip
-			}
+		if ip := forwardedClient(forwardedChain(r)); ip != "" {
+			return ip
 		}
 	}
 	if _, err := netip.ParseAddr(strings.Trim(peer, "[]")); err != nil {
@@ -159,4 +162,54 @@ func parseForwardedIP(v string) string {
 		return ""
 	}
 	return addr.String()
+}
+
+// forwardedChain lists the forwarded client hops, oldest first, from the one
+// header a trusted proxy most likely wrote.
+func forwardedChain(r *http.Request) []string {
+	if xff := r.Header.Values("X-Forwarded-For"); len(xff) > 0 {
+		return splitList(strings.Join(xff, ","))
+	}
+	if fwd := r.Header.Values("Forwarded"); len(fwd) > 0 {
+		var hops []string
+		for _, element := range splitList(strings.Join(fwd, ",")) {
+			hops = append(hops, forwardedParam(element, "for"))
+		}
+		return hops
+	}
+	if xri := r.Header.Get("X-Real-IP"); xri != "" {
+		return []string{strings.TrimSpace(xri)}
+	}
+	return nil
+}
+
+func forwardedClient(hops []string) string {
+	nearest := ""
+	for i := len(hops) - 1; i >= 0; i-- {
+		ip := parseForwardedIP(hops[i])
+		if ip == "" {
+			// An unparseable hop (obfuscated "unknown", garbage) ends what
+			// the trusted chain vouches for.
+			return nearest
+		}
+		addr, _ := netip.ParseAddr(ip)
+		if !trustedAddr(addr) {
+			return ip
+		}
+		if nearest == "" {
+			nearest = ip
+		}
+	}
+	return nearest
+}
+
+func splitList(v string) []string {
+	parts := strings.Split(v, ",")
+	out := parts[:0]
+	for _, p := range parts {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
 }

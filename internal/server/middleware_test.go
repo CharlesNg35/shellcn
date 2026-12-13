@@ -5,17 +5,23 @@ import (
 	"testing"
 )
 
-func TestClientIPUsesForwardedHeaderFromTrustedProxy(t *testing.T) {
+func TestClientIPPrefersTheProxysXForwardedForOverAPassedThroughForwarded(t *testing.T) {
 	req, err := http.NewRequest(http.MethodGet, "/", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	req.RemoteAddr = "10.0.1.8:42512"
-	req.Header.Set("Forwarded", `for="203.0.113.24";proto=https`)
+	req.Header.Set("Forwarded", `for="127.0.0.1";proto=https`)
 	req.Header.Set("X-Forwarded-For", "198.51.100.10")
 
+	if got := clientIP(req); got != "198.51.100.10" {
+		t.Fatalf("clientIP = %q, want the X-Forwarded-For client", got)
+	}
+
+	req.Header.Del("X-Forwarded-For")
+	req.Header.Set("Forwarded", `for="203.0.113.24";proto=https`)
 	if got := clientIP(req); got != "203.0.113.24" {
-		t.Fatalf("clientIP = %q, want forwarded client", got)
+		t.Fatalf("clientIP = %q, want the Forwarded client when it is the only chain", got)
 	}
 }
 
@@ -28,7 +34,7 @@ func TestClientIPUsesXForwardedForFromTrustedProxy(t *testing.T) {
 	req.Header.Set("X-Forwarded-For", "203.0.113.24, 10.0.1.8")
 
 	if got := clientIP(req); got != "203.0.113.24" {
-		t.Fatalf("clientIP = %q, want first forwarded client", got)
+		t.Fatalf("clientIP = %q, want the first untrusted hop from the right", got)
 	}
 }
 

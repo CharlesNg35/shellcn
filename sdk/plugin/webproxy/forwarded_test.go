@@ -66,3 +66,35 @@ func TestTrustedProxiesCanBeNarrowedOrWidened(t *testing.T) {
 		t.Fatal("an empty list must trust no proxy, only the broker")
 	}
 }
+
+func TestClientIPWalksTheProxyChainFromTheRight(t *testing.T) {
+	for _, tc := range []struct {
+		name, peer string
+		headers    map[string]string
+		want       string
+	}{
+		{"client-supplied loopback ahead of the real address", "127.0.0.1:1", map[string]string{"X-Forwarded-For": "127.0.0.1, 203.0.113.9"}, "203.0.113.9"},
+		{"spoofed public address ahead of the real one", "127.0.0.1:1", map[string]string{"X-Forwarded-For": "198.51.100.1, 203.0.113.9"}, "203.0.113.9"},
+		{"two trusted proxies after the client", "127.0.0.1:1", map[string]string{"X-Forwarded-For": "203.0.113.9, 10.0.0.4, 10.0.0.5"}, "203.0.113.9"},
+		{"several header lines", "127.0.0.1:1", map[string]string{"X-Forwarded-For": "127.0.0.1"}, "127.0.0.1"},
+		{"client Forwarded passed through beside the proxy's XFF", "127.0.0.1:1", map[string]string{"Forwarded": "for=127.0.0.1", "X-Forwarded-For": "203.0.113.9"}, "203.0.113.9"},
+		{"Forwarded chain alone", "127.0.0.1:1", map[string]string{"Forwarded": `for=127.0.0.1, for="[2001:db8::7]:4711";proto=https`}, "2001:db8::7"},
+		{"only trusted hops yield the nearest", "127.0.0.1:1", map[string]string{"X-Forwarded-For": "127.0.0.1, 10.0.0.4"}, "10.0.0.4"},
+		{"an unknown hop stops the walk", "127.0.0.1:1", map[string]string{"X-Forwarded-For": "203.0.113.9, unknown, 10.0.0.4"}, "10.0.0.4"},
+		{"X-Real-IP when nothing else is sent", "127.0.0.1:1", map[string]string{"X-Real-IP": "203.0.113.9"}, "203.0.113.9"},
+		{"untrusted peer: headers ignored", "198.51.100.20:1", map[string]string{"X-Forwarded-For": "127.0.0.1", "Forwarded": "for=127.0.0.1", "X-Real-IP": "127.0.0.1"}, "198.51.100.20"},
+	} {
+		r := httptest.NewRequest("GET", "http://app.example/", nil)
+		r.RemoteAddr = tc.peer
+		for k, v := range tc.headers {
+			r.Header.Set(k, v)
+		}
+		if tc.name == "several header lines" {
+			r.Header.Add("X-Forwarded-For", "203.0.113.9")
+			tc.want = "203.0.113.9"
+		}
+		if got := webproxy.ClientIP(r); got != tc.want {
+			t.Errorf("%s: ClientIP = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
