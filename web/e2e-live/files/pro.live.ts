@@ -67,6 +67,7 @@ test("files: narrow panels fold sorting into a menu and the split remembers its 
   const work = uniqueName("layout");
   await connectLive("sftp");
   await seed(page, work);
+  await row(page, "Select a.txt").click();
 
   const gutter = main(page).locator('[data-pc-section="gutter"]');
   const list = main(page).locator('[data-pc-name="splitterpanel"]').first();
@@ -84,6 +85,7 @@ test("files: narrow panels fold sorting into a menu and the split remembers its 
     .click();
   await openFolder(page, "data");
   await openFolder(page, work);
+  await row(page, "Select a.txt").click();
   expect(Math.abs((await list.boundingBox())!.width - after)).toBeLessThan(20);
 
   await page.setViewportSize({ width: 760, height: 900 });
