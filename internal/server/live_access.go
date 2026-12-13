@@ -201,8 +201,14 @@ func cached[K comparable, T any](ctx context.Context, read time.Duration, m map[
 }
 
 // bounded returns when load does or when the deadline passes, whichever is
-// first: a read that ignores its context is left to finish on its own.
+// first: a read that ignores its context is left to finish on its own. No read
+// starts once the check's deadline has passed, so a stuck store holds at most
+// about three reads per check rather than one per key.
 func bounded[T any](ctx context.Context, d time.Duration, load func(context.Context) (T, error)) (T, error) {
+	if err := ctx.Err(); err != nil {
+		var zero T
+		return zero, fmt.Errorf("store read: %w", err)
+	}
 	ctx, cancel := context.WithTimeout(ctx, d)
 	defer cancel()
 	done := make(chan lookupResult[T], 1)
