@@ -65,6 +65,44 @@ function mountTable(config: Record<string, unknown>) {
 }
 
 describe("TablePanel controls", () => {
+  it("watches with the same control params it lists with, and rewatches when they change", async () => {
+    const tickets: Record<string, string>[] = [];
+    const sockets: { closed: boolean }[] = [];
+    vi.stubGlobal(
+      "WebSocket",
+      class {
+        closed = false;
+        constructor() {
+          sockets.push(this);
+        }
+        addEventListener(): void {}
+        send(): void {}
+        close(): void {
+          this.closed = true;
+        }
+      },
+    );
+    installFetch((url, init) => {
+      if (url.endsWith("/tickets")) {
+        tickets.push(JSON.parse(String(init?.body)).params);
+        return { body: { ticket: "t" } };
+      }
+      return { body: { items: [], nextCursor: "", total: 0 } };
+    });
+    const w = mountTable({
+      controls: [activeOnly],
+      watch: { routeId: "pg.sessions.watch", params: { db: "shop" } },
+    });
+    await flushPromises();
+    expect(tickets.at(-1)).toEqual({ db: "shop", state: "active" });
+
+    await w.get('[data-test="table-control-state"] input').setValue(false);
+    await flushPromises();
+    expect(sockets[0].closed).toBe(true);
+    expect(tickets.at(-1)).toEqual({ db: "shop" });
+    w.unmount();
+  });
+
   it("sends a toggle's value with the source params and reloads when it flips", async () => {
     const w = mountTable({ controls: [activeOnly] });
     await flushPromises();

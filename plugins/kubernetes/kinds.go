@@ -41,6 +41,10 @@ type kind struct {
 	subgroup    string         // optional nested sub-group within the category
 	listCap     int64          // ceiling per list call (0 = defaultListCap)
 	recentFirst bool           // sort the fetched rows newest-first
+	controls    []plugin.TableControl
+	// selectors maps a control's param to the field it selects on, so the
+	// apiserver filters the list and its watch alike.
+	selectors map[string]fieldFilter
 }
 
 // defaultListCap is the most objects one list call may pull when a kind declares
@@ -389,6 +393,8 @@ var kinds = []kind{
 		noDelete:    true,
 		listCap:     500,
 		recentFirst: true,
+		controls:    []plugin.TableControl{{Param: "type", Label: "Warnings only", On: "Warning"}},
+		selectors:   map[string]fieldFilter{"type": {Field: "type", Values: []string{"Warning"}}},
 	},
 	{
 		// "Definitions" under Custom Resources: the CRDs themselves.
