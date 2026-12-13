@@ -418,6 +418,31 @@ describe("ObjectDetailPanel density and detail", () => {
     expect(row(w, "Finished").find("time").exists()).toBe(false);
   });
 
+  it("keeps real old dates, including the Unix epoch, as times", async () => {
+    const w = await mountWith(
+      {
+        born: "1965-04-02",
+        seen: "1970-01-01T00:00:00Z",
+        first: "0001-01-01",
+      },
+      [
+        { key: "born", label: "Born", type: "datetime" },
+        { key: "seen", label: "Seen", type: "datetime" },
+        { key: "first", label: "First", type: "datetime" },
+      ],
+    );
+    for (const [label, iso] of [
+      ["Born", "1965-04-02"],
+      ["Seen", "1970-01-01T00:00:00Z"],
+      ["First", "0001-01-01"],
+    ]) {
+      const dd = row(w, label).get("dd");
+      expect(dd.find("[aria-hidden]").exists()).toBe(false);
+      expect(dd.get("time").attributes("datetime")).toBe(iso);
+      expect(dd.get("time").text()).toMatch(/years ago$/);
+    }
+  });
+
   it("turns a related object into a link that opens it", async () => {
     const owner = { kind: "replicaset", name: "web-7c9", uid: "rs1" };
     const w = await mountWith(

@@ -17,9 +17,13 @@ describe("timeFormat", () => {
     expect(ago("2026-03-15T09:00:00Z", "fr")).toBe("il y a 3 heures");
   });
 
-  it("treats engine zero times as unset", () => {
+  it("treats only Go's zero time as unset, never a real old date", () => {
     expect(isUnsetTime("0001-01-01T00:00:00Z")).toBe(true);
-    expect(isUnsetTime("1970-01-01T00:00:00Z")).toBe(true);
+    expect(isUnsetTime("0001-01-01")).toBe(false);
+    expect(isUnsetTime("1970-01-01T00:00:00Z")).toBe(false);
+    expect(isUnsetTime(0)).toBe(false);
+    expect(isUnsetTime("1965-04-02")).toBe(false);
+    expect(isUnsetTime("0001-06-01T00:00:00Z")).toBe(false);
     expect(isUnsetTime("2026-03-15T09:00:00Z")).toBe(false);
     expect(parseTime("not a time")).toBeNull();
   });

@@ -1,4 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
+import { docker, targetContainer } from "../docker";
 import { liveShot } from "../screens";
 import {
   expandTree,
@@ -212,3 +213,40 @@ for (const protocol of ["postgresql", "mysql"] as const) {
     await page.keyboard.press("Escape");
   });
 }
+
+test("postgresql grid shows old and epoch dates as stored", async ({
+  page,
+  connectLive,
+}) => {
+  const psql = (sql: string) =>
+    docker(
+      "exec",
+      targetContainer("postgres"),
+      "psql",
+      "-U",
+      "postgres",
+      "-d",
+      "shop",
+      "-tAc",
+      sql,
+    );
+  psql(
+    "DROP TABLE IF EXISTS live_dates; CREATE TABLE live_dates (id int PRIMARY KEY, born date, seen timestamptz, first date); INSERT INTO live_dates VALUES (1, '1965-04-02', '1970-01-01 00:00:00+00', '0001-01-01')",
+  );
+  try {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await connectLive("postgresql");
+    await expandTree(page, ["Databases", "shop", "public"]);
+    await openTreeItem(page, "live_dates");
+    const cells = grid(page).getByRole("row").nth(1).getByRole("cell");
+    await expect(cells.filter({ hasText: "1965-04-02" })).toHaveCount(1, {
+      timeout: 20_000,
+    });
+    await expect(cells.filter({ hasText: "0001-01-01" })).toHaveCount(1);
+    await expect(cells.filter({ hasText: /1969|1970/ })).toHaveCount(1);
+    await expect(cells.filter({ hasText: /^—$/ })).toHaveCount(0);
+    await shots(page, "postgresql-old-dates");
+  } finally {
+    psql("DROP TABLE IF EXISTS live_dates");
+  }
+});

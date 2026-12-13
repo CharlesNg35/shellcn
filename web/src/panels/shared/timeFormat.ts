@@ -4,10 +4,14 @@ export function parseTime(value: unknown): Date | null {
   return Number.isNaN(at.getTime()) ? null : at;
 }
 
-// Engines report "never" as a zero time (Go's 0001-01-01, or the Unix epoch).
+const GO_ZERO_TIME = Date.parse("0001-01-01T00:00:00Z");
+
+// Engines written in Go report "never" as the zero time.Time, serialized as
+// the timestamp 0001-01-01T00:00:00Z. Only that exact instant is unset: the
+// Unix epoch, a date-only 0001-01-01 or any other old date is real data.
 export function isUnsetTime(value: unknown): boolean {
-  const at = parseTime(value);
-  return at !== null && at.getUTCFullYear() < 1971;
+  if (typeof value !== "string" || !value.includes("T")) return false;
+  return Date.parse(value) === GO_ZERO_TIME;
 }
 
 const UNITS: [Intl.RelativeTimeFormatUnit, number][] = [

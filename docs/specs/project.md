@@ -272,7 +272,9 @@ Design points the code must honor:
   `ConfirmPhrase` is what to type (default: the resource name), and
   `ConfirmText` may interpolate the same `${record.*}`/`${resource.*}` tokens;
   bulk confirmations list the selected targets and type their count. A
-  privileged bulk action must declare both `Target` and `ConfirmPhrase`.
+  privileged bulk action that gets the typed confirmation (`plugin.NeedsTypedConfirm`,
+  shared with the renderer through `sdk/plugin/testdata/typed_confirm_cases.json`)
+  must declare both `Target` and `ConfirmPhrase`.
 - **Connection header** keeps the title readable: when showing the header
   actions' labels would squeeze the title, they fold to icons (label kept as
   tooltip and accessible name); the title truncates with an ellipsis.
@@ -595,7 +597,7 @@ identically — the data differs, the renderer does not.
   set `Precision`.
 - **Object detail** lays properties out in two columns on wide panes (JSON,
   usage and long values span both), shows `datetime`/`relative_time` fields as
-  a relative age with the absolute time on hover (a zero time reads "—"), and
+  a relative age with the absolute time on hover (only Go's zero time `0001-01-01T00:00:00Z` reads "—"; the Unix epoch and old dates are real data, and data grids always show dates as stored), and
   links a field to a related resource when the record carries `_links[key]`
   (k8s "Controlled by" and node, a container's image and compose project).
 

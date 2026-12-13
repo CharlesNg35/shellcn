@@ -6,6 +6,7 @@ import { setActivePinia, createPinia } from "pinia";
 import ConfirmDialog from "primevue/confirmdialog";
 import { installFetch } from "@/test/fetchMock";
 import TablePanel from "./TablePanel.vue";
+import { formatDateTimeCell } from "./cellDisplay";
 import {
   ColumnType,
   RiskLevel,
@@ -169,16 +170,22 @@ describe("TablePanel", () => {
     expect(w.get("thead th").attributes("style")).toContain("min-width: 12rem");
   });
 
-  it("shows an engine zero time as a dash", async () => {
+  it("shows old and zero dates as stored, never as an empty dash", async () => {
     vi.unstubAllGlobals();
+    const values = [
+      "1965-04-02",
+      "1970-01-01T00:00:00Z",
+      "0001-01-01",
+      "0001-01-01T00:00:00Z",
+    ];
     installFetch(() => ({
       body: {
-        items: [
-          { ...row("c", "web"), finished: "0001-01-01T00:00:00Z" },
-          { ...row("d", "db"), finished: "1970-01-01T00:00:00Z" },
-        ],
+        items: values.map((finished, i) => ({
+          ...row(`r${i}`, `n${i}`),
+          finished,
+        })),
         nextCursor: "",
-        total: 2,
+        total: values.length,
       },
     }));
     const w = mount(TablePanel, {
@@ -193,8 +200,15 @@ describe("TablePanel", () => {
       },
     });
     await flushPromises();
-    const cells = w.findAll('[data-test="table-cell-value"]');
-    expect(cells.map((c) => c.text())).toEqual(["—", "—"]);
+    const cells = w
+      .findAll('[data-test="table-cell-value"]')
+      .map((c) => c.text());
+    expect(cells).toHaveLength(4);
+    expect(cells).not.toContain("—");
+    expect(cells[0]).toBe("1965-04-02");
+    expect(cells[2]).toBe("0001-01-01");
+    expect(cells[1]).toBe(formatDateTimeCell("1970-01-01T00:00:00Z"));
+    expect(cells[3]).toBe(formatDateTimeCell("0001-01-01T00:00:00Z"));
   });
 
   it("renders icon columns with compact cells", async () => {
