@@ -42,7 +42,7 @@ func activityRoutes() []plugin.Route {
 
 func activityTree() []plugin.TreeGroup {
 	return []plugin.TreeGroup{
-		{Key: "activity", Label: "Server activity", Icon: icon("activity"), Ref: &plugin.ResourceIdentity{Kind: activityKind, Name: "Server activity", UID: activityKind}},
+		{Key: "activity", Label: "Server activity", Icon: plugin.Lucide("activity"), Ref: &plugin.ResourceIdentity{Kind: activityKind, Name: "Server activity", UID: activityKind}},
 	}
 }
 
@@ -55,8 +55,8 @@ func activityActions() []plugin.Action {
 	params := map[string]string{"id": "${resource.uid}"}
 	threadTarget := "${record.id} (${record.user}@${record.host})"
 	return []plugin.Action{
-		{ID: "mysql.thread.kill_query", Label: "Kill query", Icon: icon("circle-stop"), RouteID: "mysql.thread.kill_query", Params: params, Target: threadTarget, Confirm: true, ConfirmText: "Statements are aborted; connections stay open.", ConfirmTextOne: "The statement is aborted; the connection stays open.", VisibleWhen: canKill, Bulk: true, Noun: &plugin.Noun{One: "connection", Other: "connections"}, Verb: "Kill the running statement of"},
-		{ID: "mysql.thread.kill_connection", Label: "Kill connection", Icon: icon("unplug"), RouteID: "mysql.thread.kill_connection", Params: params, Target: threadTarget, ConfirmPhrase: "${record.id}", Confirm: true, ConfirmText: "Open transactions are rolled back and clients are disconnected.", ConfirmTextOne: "Its open transaction is rolled back and the client is disconnected.", VisibleWhen: canKill, Bulk: true, Noun: &plugin.Noun{One: "connection", Other: "connections"}},
+		{ID: "mysql.thread.kill_query", Label: "Kill query", Icon: plugin.Lucide("circle-stop"), RouteID: "mysql.thread.kill_query", Params: params, Target: threadTarget, Confirm: true, ConfirmText: "Statements are aborted; connections stay open.", ConfirmTextOne: "The statement is aborted; the connection stays open.", VisibleWhen: canKill, Bulk: true, Noun: &plugin.Noun{One: "connection", Other: "connections"}, Verb: "Kill the running statement of"},
+		{ID: "mysql.thread.kill_connection", Label: "Kill connection", Icon: plugin.Lucide("unplug"), RouteID: "mysql.thread.kill_connection", Params: params, Target: threadTarget, ConfirmPhrase: "${record.id}", Confirm: true, ConfirmText: "Open transactions are rolled back and clients are disconnected.", ConfirmTextOne: "Its open transaction is rolled back and the client is disconnected.", VisibleWhen: canKill, Bulk: true, Noun: &plugin.Noun{One: "connection", Other: "connections"}},
 	}
 }
 
@@ -72,10 +72,10 @@ func activityResource() plugin.ResourceType {
 		Detail: plugin.DetailView{
 			Header: plugin.HeaderSpec{Title: "Server activity"},
 			Tabs: []plugin.Panel{
-				{Key: "active", Label: "Active threads", Icon: icon("activity"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mysql.activity.processlist", Params: map[string]string{"state": "active"}}, Config: processTableConfig("No running statements. Sleeping connections are listed under Processlist.")},
-				{Key: "processlist", Label: "Processlist", Icon: icon("list"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mysql.activity.processlist"}, Config: processTableConfig("No connections visible.")},
-				{Key: "lockwaits", Label: "Lock waits", Icon: icon("lock"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mysql.activity.lockwaits"}, Config: lockWaitsTableConfig()},
-				{Key: "summary", Label: "Summary", Icon: icon("gauge"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "mysql.activity.summary"}, Config: activitySummaryConfig()},
+				{Key: "active", Label: "Active threads", Icon: plugin.Lucide("activity"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mysql.activity.processlist", Params: map[string]string{"state": "active"}}, Config: processTableConfig("No running statements. Sleeping connections are listed under Processlist.")},
+				{Key: "processlist", Label: "Processlist", Icon: plugin.Lucide("list"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mysql.activity.processlist"}, Config: processTableConfig("No connections visible.")},
+				{Key: "lockwaits", Label: "Lock waits", Icon: plugin.Lucide("lock"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mysql.activity.lockwaits"}, Config: lockWaitsTableConfig()},
+				{Key: "summary", Label: "Summary", Icon: plugin.Lucide("gauge"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "mysql.activity.summary"}, Config: activitySummaryConfig()},
 			},
 		},
 	}
@@ -90,7 +90,7 @@ func threadResource() plugin.ResourceType {
 		Detail: plugin.DetailView{
 			Header: plugin.HeaderSpec{Title: "Connection ${resource.name}"},
 			Tabs: []plugin.Panel{
-				{Key: "overview", Label: "Overview", Icon: icon("info"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "mysql.activity.thread", Params: map[string]string{"id": "${resource.uid}"}}, Config: threadDetailConfig()},
+				{Key: "overview", Label: "Overview", Icon: plugin.Lucide("info"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "mysql.activity.thread", Params: map[string]string{"id": "${resource.uid}"}}, Config: threadDetailConfig()},
 			},
 		},
 	}

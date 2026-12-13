@@ -39,13 +39,9 @@ func (p *Plugin) Connect(ctx context.Context, cfg plugin.ConnectConfig) (plugin.
 	return connect(ctx, cfg)
 }
 
-func icon(name string) plugin.Icon {
-	return plugin.Icon{Type: plugin.IconLucide, Value: name}
-}
-
 func tree() []plugin.TreeGroup {
 	return []plugin.TreeGroup{
-		{Key: "directory", Label: "Directory", Icon: icon("folder-tree"), Source: plugin.DataSource{RouteID: "ldap.tree.root"}, ResourceKind: "entry"},
+		{Key: "directory", Label: "Directory", Icon: plugin.Lucide("folder-tree"), Source: plugin.DataSource{RouteID: "ldap.tree.root"}, ResourceKind: "entry"},
 	}
 }
 
@@ -70,11 +66,11 @@ func entryResource() plugin.ResourceType {
 				"computer": plugin.SeverityWarn, "entry": plugin.SeveritySecondary,
 			}},
 			Tabs: []plugin.Panel{
-				{Key: "overview", Label: "Overview", Icon: icon("info"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "ldap.entry.overview", Params: dnParams}, Config: entryOverviewConfig()},
-				{Key: "attributes", Label: "Attributes", Icon: icon("table"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "ldap.entry.attributes", Params: dnParams}, Config: attributeGridConfig(dnParams)},
-				{Key: "children", Label: "Children", Icon: icon("folder-tree"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "ldap.entry.children", Params: dnParams}, Config: plugin.TableConfig{Columns: entryColumns(), RowActionIDs: []string{"ldap.entry.delete"}, EmptyText: "No child entries.", Exportable: true, RowClick: plugin.RowClickNavigate}},
-				{Key: "subtree", Label: "Subtree search", Icon: icon("search"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "ldap.entries.search", Params: map[string]string{"base": "${resource.uid}"}}, Config: plugin.TableConfig{Columns: entryColumns(), DefaultSort: &plugin.SortKey{Field: "dn"}, EmptyText: "No matching entries. Use the table search box for a name fragment or LDAP filter.", Exportable: true, RowClick: plugin.RowClickNavigate}},
-				{Key: "ldif", Label: "LDIF", Icon: icon("file-text"), Type: plugin.PanelDocument, Source: &plugin.DataSource{RouteID: "ldap.entry.ldif", Params: dnParams}, Config: plugin.DocumentConfig{ContentField: "definition", Language: "ldif"}},
+				{Key: "overview", Label: "Overview", Icon: plugin.Lucide("info"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "ldap.entry.overview", Params: dnParams}, Config: entryOverviewConfig()},
+				{Key: "attributes", Label: "Attributes", Icon: plugin.Lucide("table"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "ldap.entry.attributes", Params: dnParams}, Config: attributeGridConfig(dnParams)},
+				{Key: "children", Label: "Children", Icon: plugin.Lucide("folder-tree"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "ldap.entry.children", Params: dnParams}, Config: plugin.TableConfig{Columns: entryColumns(), RowActionIDs: []string{"ldap.entry.delete"}, EmptyText: "No child entries.", Exportable: true, RowClick: plugin.RowClickNavigate}},
+				{Key: "subtree", Label: "Subtree search", Icon: plugin.Lucide("search"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "ldap.entries.search", Params: map[string]string{"base": "${resource.uid}"}}, Config: plugin.TableConfig{Columns: entryColumns(), DefaultSort: &plugin.SortKey{Field: "dn"}, EmptyText: "No matching entries. Use the table search box for a name fragment or LDAP filter.", Exportable: true, RowClick: plugin.RowClickNavigate}},
+				{Key: "ldif", Label: "LDIF", Icon: plugin.Lucide("file-text"), Type: plugin.PanelDocument, Source: &plugin.DataSource{RouteID: "ldap.entry.ldif", Params: dnParams}, Config: plugin.DocumentConfig{ContentField: "definition", Language: "ldif"}},
 			},
 		},
 	}
@@ -144,8 +140,8 @@ func attributeColumns() []plugin.Column {
 func actions() []plugin.Action {
 	writable := &plugin.Condition{AllOf: []plugin.Rule{{Field: "readOnly", Op: plugin.OpNeq, Value: true}}}
 	return []plugin.Action{
-		{ID: "ldap.entry.add", Label: "Add child entry", Icon: icon("plus"), RouteID: "ldap.entry.add", Params: map[string]string{"parent": "${resource.uid}"}, EnabledWhen: writable, OnSuccess: &plugin.ActionSuccess{SelectTab: "children"}},
-		{ID: "ldap.entry.rename", Label: "Rename or move", Icon: icon("pencil"), RouteID: "ldap.entry.rename", Params: map[string]string{"dn": "${resource.uid}"}, Confirm: true, ConfirmText: "Rename or move this entry? Existing references to its DN may need to be updated.", EnabledWhen: writable},
-		{ID: "ldap.entry.delete", Label: "Delete entry", Icon: icon("trash-2"), RouteID: "ldap.entry.delete", Params: map[string]string{"dn": "${resource.uid}"}, Confirm: true, ConfirmText: "Entries are permanently removed from the directory.", ConfirmTextOne: "The entry is permanently removed from the directory.", EnabledWhen: writable, OnSuccess: &plugin.ActionSuccess{Navigate: plugin.NavigateList}, Bulk: true, Noun: &plugin.Noun{One: "entry", Other: "entries"}},
+		{ID: "ldap.entry.add", Label: "Add child entry", Icon: plugin.Lucide("plus"), RouteID: "ldap.entry.add", Params: map[string]string{"parent": "${resource.uid}"}, EnabledWhen: writable, OnSuccess: &plugin.ActionSuccess{SelectTab: "children"}},
+		{ID: "ldap.entry.rename", Label: "Rename or move", Icon: plugin.Lucide("pencil"), RouteID: "ldap.entry.rename", Params: map[string]string{"dn": "${resource.uid}"}, Confirm: true, ConfirmText: "Rename or move this entry? Existing references to its DN may need to be updated.", EnabledWhen: writable},
+		{ID: "ldap.entry.delete", Label: "Delete entry", Icon: plugin.Lucide("trash-2"), RouteID: "ldap.entry.delete", Params: map[string]string{"dn": "${resource.uid}"}, Confirm: true, ConfirmText: "Entries are permanently removed from the directory.", ConfirmTextOne: "The entry is permanently removed from the directory.", EnabledWhen: writable, OnSuccess: &plugin.ActionSuccess{Navigate: plugin.NavigateList}, Bulk: true, Noun: &plugin.Noun{One: "entry", Other: "entries"}},
 	}
 }

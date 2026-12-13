@@ -224,7 +224,7 @@ func TreeCompose(rc *plugin.RequestContext) (any, error) {
 		nodes = append(nodes, plugin.TreeNode{
 			Key:   "compose:" + name,
 			Label: name,
-			Icon:  plugin.Icon{Type: plugin.IconLucide, Value: "workflow"},
+			Icon:  plugin.Lucide("workflow"),
 			Ref:   &plugin.ResourceIdentity{Kind: "compose", Name: name, UID: name},
 			Leaf:  true,
 			Badge: &plugin.Badge{Value: r["containers"], Severity: plugin.SeverityInfo},
@@ -1428,15 +1428,15 @@ func mapKeys[V any](m map[string]V) []string {
 func iconForKind(kind string) plugin.Icon {
 	switch kind {
 	case "container":
-		return plugin.Icon{Type: plugin.IconLucide, Value: "box"}
+		return plugin.Lucide("box")
 	case "image":
-		return plugin.Icon{Type: plugin.IconLucide, Value: "layers"}
+		return plugin.Lucide("layers")
 	case "volume":
-		return plugin.Icon{Type: plugin.IconLucide, Value: "database"}
+		return plugin.Lucide("database")
 	case "network":
-		return plugin.Icon{Type: plugin.IconLucide, Value: "globe"}
+		return plugin.Lucide("globe")
 	default:
-		return plugin.Icon{Type: plugin.IconLucide, Value: "box"}
+		return plugin.Lucide("box")
 	}
 }
 

@@ -647,16 +647,16 @@ func iconForEntry(classes []string) plugin.Icon {
 	for _, class := range classes {
 		switch strings.ToLower(class) {
 		case "organizationalunit", "organization", "domain", "domaindns", "builtindomain", "dcobject", "container":
-			return icon("folder")
+			return plugin.Lucide("folder")
 		case "groupofnames", "groupofuniquenames", "posixgroup", "group":
-			return icon("users")
+			return plugin.Lucide("users")
 		case "person", "inetorgperson", "organizationalperson", "user", "posixaccount", "foreignsecurityprincipal":
-			return icon("user")
+			return plugin.Lucide("user")
 		case "computer", "device":
-			return icon("monitor")
+			return plugin.Lucide("monitor")
 		}
 	}
-	return icon("file")
+	return plugin.Lucide("file")
 }
 
 func entryTypeForEntry(classes []string) string {

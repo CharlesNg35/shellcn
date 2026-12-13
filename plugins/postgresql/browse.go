@@ -20,7 +20,7 @@ func treeDatabases(rc *plugin.RequestContext) (any, error) {
 		nodes = append(nodes, plugin.TreeNode{
 			Key:            "db:" + name,
 			Label:          name,
-			Icon:           icon("database"),
+			Icon:           plugin.Lucide("database"),
 			Ref:            &plugin.ResourceIdentity{Kind: "database", Name: name, UID: name},
 			ChildrenSource: &plugin.DataSource{RouteID: "postgresql.tree.schemas", Params: map[string]string{"database": name}},
 		})
@@ -41,7 +41,7 @@ func treeSchemas(rc *plugin.RequestContext) (any, error) {
 		nodes = append(nodes, plugin.TreeNode{
 			Key:            "db:" + database + ":schema:" + name,
 			Label:          name,
-			Icon:           icon("folder-tree"),
+			Icon:           plugin.Lucide("folder-tree"),
 			Ref:            &plugin.ResourceIdentity{Kind: "schema", Scope: database, Name: name, UID: database + "." + name},
 			ChildrenSource: &plugin.DataSource{RouteID: "postgresql.tree.relations", Params: map[string]string{"database": database, "schema": name}},
 		})
@@ -79,7 +79,7 @@ ORDER BY c.relname`, []any{schema})
 		nodes = append(nodes, plugin.TreeNode{
 			Key:   "db:" + database + ":rel:" + schema + "." + name,
 			Label: name,
-			Icon:  icon(iconName),
+			Icon:  plugin.Lucide(iconName),
 			Ref:   &plugin.ResourceIdentity{Kind: kind, Scope: database, Namespace: schema, Name: name, UID: database + "." + schema + "." + name},
 			Leaf:  true,
 		})

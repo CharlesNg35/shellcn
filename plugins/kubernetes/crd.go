@@ -65,7 +65,7 @@ func crdNode(o obj) (plugin.TreeNode, bool) {
 	return plugin.TreeNode{
 		Key:          "crd:" + str(o, "metadata", "name"),
 		Label:        str(o, "spec", "names", "kind"),
-		Icon:         lucide("puzzle"),
+		Icon:         plugin.Lucide("puzzle"),
 		Leaf:         true,
 		ResourceKind: customResourceKind,
 		ListParams:   map[string]string{"kind": param},
@@ -142,7 +142,7 @@ func TreeCRDs(rc *plugin.RequestContext) (any, error) {
 	nodes = append(nodes, plugin.TreeNode{
 		Key:          "crd-definitions",
 		Label:        "Definitions",
-		Icon:         lucide("list"),
+		Icon:         plugin.Lucide("list"),
 		Leaf:         true,
 		ResourceKind: "customresourcedefinition",
 	})
@@ -150,7 +150,7 @@ func TreeCRDs(rc *plugin.RequestContext) (any, error) {
 		nodes = append(nodes, plugin.TreeNode{
 			Key:            "crdgroup:" + g,
 			Label:          g,
-			Icon:           lucide("folder"),
+			Icon:           plugin.Lucide("folder"),
 			ChildrenSource: &plugin.DataSource{RouteID: "kubernetes.tree.crdgroup", Params: map[string]string{"group": g}},
 		})
 	}

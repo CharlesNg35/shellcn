@@ -125,7 +125,7 @@ func healthResource() plugin.ResourceType {
 		Detail: plugin.DetailView{
 			Header: plugin.HeaderSpec{Title: "${resource.name}", StatusField: "severity", Severities: map[string]plugin.Severity{"critical": plugin.SeverityDanger, "warning": plugin.SeverityWarn, "info": plugin.SeverityInfo}},
 			Tabs: []plugin.Panel{
-				{Key: "detail", Label: "Detail", Icon: icon("circle-alert"), Type: plugin.PanelObjectDetail, Config: plugin.ObjectDetailConfig{Sections: []plugin.ObjectDetailSection{{Title: "Finding", Fields: []plugin.ObjectDetailField{
+				{Key: "detail", Label: "Detail", Icon: plugin.Lucide("circle-alert"), Type: plugin.PanelObjectDetail, Config: plugin.ObjectDetailConfig{Sections: []plugin.ObjectDetailSection{{Title: "Finding", Fields: []plugin.ObjectDetailField{
 					{Key: "severity", Label: "Severity", Type: plugin.ColumnBadge, Severities: map[string]plugin.Severity{"critical": plugin.SeverityDanger, "warning": plugin.SeverityWarn, "info": plugin.SeverityInfo}},
 					{Key: "title", Label: "Finding"},
 					{Key: "resource", Label: "Resource"},

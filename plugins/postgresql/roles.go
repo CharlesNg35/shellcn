@@ -27,9 +27,9 @@ func roleResource() plugin.ResourceType {
 		Detail: plugin.DetailView{
 			Header: plugin.HeaderSpec{Title: "${resource.name}"},
 			Tabs: []plugin.Panel{
-				{Key: "overview", Label: "Overview", Icon: icon("info"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "postgresql.role.overview", Params: role}, Config: roleDetailConfig()},
-				{Key: "memberships", Label: "Membership", Icon: icon("users"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "postgresql.role.memberships", Params: role}, Config: plugin.TableConfig{Columns: membershipColumns(), EmptyText: "This role is not a member of any role and has no members.", Exportable: true}},
-				{Key: "databases", Label: "Database privileges", Icon: icon("database"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "postgresql.role.databases", Params: role}, Config: plugin.TableConfig{Columns: roleDatabaseColumns(), EmptyText: "No databases visible.", Exportable: true}},
+				{Key: "overview", Label: "Overview", Icon: plugin.Lucide("info"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "postgresql.role.overview", Params: role}, Config: roleDetailConfig()},
+				{Key: "memberships", Label: "Membership", Icon: plugin.Lucide("users"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "postgresql.role.memberships", Params: role}, Config: plugin.TableConfig{Columns: membershipColumns(), EmptyText: "This role is not a member of any role and has no members.", Exportable: true}},
+				{Key: "databases", Label: "Database privileges", Icon: plugin.Lucide("database"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "postgresql.role.databases", Params: role}, Config: plugin.TableConfig{Columns: roleDatabaseColumns(), EmptyText: "No databases visible.", Exportable: true}},
 			},
 		},
 	}

@@ -59,3 +59,9 @@ func TestSessionAs(t *testing.T) {
 		t.Fatal("ErrSessionUnavailable must classify as unavailable")
 	}
 }
+
+func TestLucide(t *testing.T) {
+	if got := Lucide("trash-2"); got != (Icon{Type: IconLucide, Value: "trash-2"}) {
+		t.Fatalf("Lucide = %+v", got)
+	}
+}

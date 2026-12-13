@@ -19,7 +19,7 @@ func (p *Plugin) Manifest() plugin.Manifest {
 		Version:     "0.1.0",
 		Title:       "Server Monitor",
 		Description: "Cross-platform host monitor for CPU, memory, disks, network interfaces, processes, services, and live utilization.",
-		Icon:        plugin.Icon{Type: plugin.IconLucide, Value: "activity"},
+		Icon:        plugin.Lucide("activity"),
 		Category:    plugin.CategoryObservability,
 		Config:      configSchema(),
 		Capabilities: []plugin.Capability{
@@ -95,7 +95,7 @@ func configSchema() plugin.Schema {
 func tabs() []plugin.Panel {
 	return []plugin.Panel{
 		{
-			Key: "overview", Label: "Overview", Icon: lucide("layout-dashboard"), Type: plugin.PanelDashboard,
+			Key: "overview", Label: "Overview", Icon: plugin.Lucide("layout-dashboard"), Type: plugin.PanelDashboard,
 			Config: plugin.DashboardConfig{Cells: []plugin.Panel{
 				{
 					Key: "host", Label: "Host summary", Type: plugin.PanelObjectDetail, Span: 2,
@@ -114,20 +114,18 @@ func tabs() []plugin.Panel {
 				},
 			}},
 		},
-		{Key: "processes", Label: "Processes", Icon: lucide("list-tree"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "server_monitor.processes"}, Config: liveTableConfig(processColumns(), 10000, sortBy("cpuPct"))},
-		{Key: "services", Label: "Services", Icon: lucide("settings"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "server_monitor.services"}, Config: liveTableConfig(serviceColumns(), 10000, nil)},
-		{Key: "disks", Label: "Filesystems", Icon: lucide("hard-drive"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "server_monitor.disks"}, Config: liveTableConfig(diskColumns(), 10000, sortBy("usedPct"))},
-		{Key: "io", Label: "Disk IO", Icon: lucide("activity"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "server_monitor.disk_io"}, Config: liveTableConfig(diskIOColumns(), 3000, sortBy("writeBytes"))},
-		{Key: "network", Label: "Interfaces", Icon: lucide("network"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "server_monitor.network"}, Config: liveTableConfig(networkColumns(), 3000, sortBy("bytesRecv"))},
-		{Key: "connections", Label: "Connections", Icon: lucide("radio-tower"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "server_monitor.connections"}, Config: liveTableConfig(connectionColumns(), 10000, nil)},
-		{Key: "sessions", Label: "Sessions", Icon: lucide("users"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "server_monitor.users"}, Config: liveTableConfig(userColumns(), 15000, nil)},
-		{Key: "sensors", Label: "Sensors", Icon: lucide("thermometer"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "server_monitor.sensors"}, Config: liveTableConfig(sensorColumns(), 5000, sortBy("temperature"))},
-		{Key: "cpu", Label: "CPU", Icon: lucide("cpu"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "server_monitor.cpu"}, Config: tableConfig(cpuColumns())},
-		{Key: "system", Label: "System", Icon: lucide("server"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "server_monitor.overview"}, Config: systemDetailConfig()},
+		{Key: "processes", Label: "Processes", Icon: plugin.Lucide("list-tree"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "server_monitor.processes"}, Config: liveTableConfig(processColumns(), 10000, sortBy("cpuPct"))},
+		{Key: "services", Label: "Services", Icon: plugin.Lucide("settings"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "server_monitor.services"}, Config: liveTableConfig(serviceColumns(), 10000, nil)},
+		{Key: "disks", Label: "Filesystems", Icon: plugin.Lucide("hard-drive"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "server_monitor.disks"}, Config: liveTableConfig(diskColumns(), 10000, sortBy("usedPct"))},
+		{Key: "io", Label: "Disk IO", Icon: plugin.Lucide("activity"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "server_monitor.disk_io"}, Config: liveTableConfig(diskIOColumns(), 3000, sortBy("writeBytes"))},
+		{Key: "network", Label: "Interfaces", Icon: plugin.Lucide("network"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "server_monitor.network"}, Config: liveTableConfig(networkColumns(), 3000, sortBy("bytesRecv"))},
+		{Key: "connections", Label: "Connections", Icon: plugin.Lucide("radio-tower"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "server_monitor.connections"}, Config: liveTableConfig(connectionColumns(), 10000, nil)},
+		{Key: "sessions", Label: "Sessions", Icon: plugin.Lucide("users"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "server_monitor.users"}, Config: liveTableConfig(userColumns(), 15000, nil)},
+		{Key: "sensors", Label: "Sensors", Icon: plugin.Lucide("thermometer"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "server_monitor.sensors"}, Config: liveTableConfig(sensorColumns(), 5000, sortBy("temperature"))},
+		{Key: "cpu", Label: "CPU", Icon: plugin.Lucide("cpu"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "server_monitor.cpu"}, Config: tableConfig(cpuColumns())},
+		{Key: "system", Label: "System", Icon: plugin.Lucide("server"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "server_monitor.overview"}, Config: systemDetailConfig()},
 	}
 }
-
-func lucide(name string) plugin.Icon { return plugin.Icon{Type: plugin.IconLucide, Value: name} }
 
 func systemOverviewConfig() plugin.ObjectDetailConfig {
 	return plugin.ObjectDetailConfig{

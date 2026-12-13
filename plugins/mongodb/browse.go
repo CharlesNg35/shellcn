@@ -32,7 +32,7 @@ func treeDatabases(rc *plugin.RequestContext) (any, error) {
 		nodes = append(nodes, plugin.TreeNode{
 			Key:            "database:" + name,
 			Label:          name,
-			Icon:           icon("database"),
+			Icon:           plugin.Lucide("database"),
 			Ref:            &ref,
 			ChildrenSource: &plugin.DataSource{RouteID: "mongodb.collections.tree", Params: map[string]string{"database": name}},
 		})
@@ -57,7 +57,7 @@ func treeCollections(rc *plugin.RequestContext) (any, error) {
 	for _, item := range page.Items {
 		name, database := fmt.Sprint(item["name"]), fmt.Sprint(item["database"])
 		ref := plugin.ResourceIdentity{Kind: "collection", Namespace: database, Name: name, UID: database + "." + name}
-		nodes = append(nodes, plugin.TreeNode{Key: "collection:" + ref.UID, Label: name, Icon: icon("folder"), Ref: &ref, Leaf: true})
+		nodes = append(nodes, plugin.TreeNode{Key: "collection:" + ref.UID, Label: name, Icon: plugin.Lucide("folder"), Ref: &ref, Leaf: true})
 	}
 	return plugin.Page[plugin.TreeNode]{Items: nodes, NextCursor: page.NextCursor, Total: page.Total}, nil
 }

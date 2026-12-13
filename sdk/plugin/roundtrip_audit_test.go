@@ -259,7 +259,7 @@ func TestNestedManifestTreeSurvives(t *testing.T) {
 			Install: []plugin.InstallArtifact{{Label: "docker", Kind: "sh", Template: "run", Delivery: plugin.DeliveryURL, ConnectURL: plugin.ArtifactConnectURL{LocalhostHost: "h"}}},
 		},
 		Tree: []plugin.TreeGroup{{
-			Key: "g", Label: "G", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "box"},
+			Key: "g", Label: "G", Icon: plugin.Lucide("box"),
 			Source: plugin.DataSource{RouteID: "demo.tree"},
 			Ref:    &plugin.ResourceIdentity{Kind: "thing", Name: "n", UID: "u"},
 			Badge:  &plugin.Badge{Source: &plugin.DataSource{RouteID: "demo.count"}, Severity: plugin.SeverityWarn},

@@ -210,7 +210,7 @@ func treeNodes(rc *plugin.RequestContext) (any, error) {
 		out = append(out, plugin.TreeNode{
 			Key:          "node:" + name,
 			Label:        name,
-			Icon:         icon("server"),
+			Icon:         plugin.Lucide("server"),
 			ResourceKind: "guest",
 			ListParams:   map[string]string{"node": name},
 			Leaf:         true,
@@ -238,7 +238,7 @@ func treeStorage(rc *plugin.RequestContext) (any, error) {
 		out = append(out, plugin.TreeNode{
 			Key:   "storage:" + node + ":" + storage,
 			Label: storage + " (" + node + ")",
-			Icon:  icon("database"),
+			Icon:  plugin.Lucide("database"),
 			Ref:   &plugin.ResourceIdentity{Kind: "storage", Namespace: node, Name: storage, UID: storage},
 			Leaf:  true,
 		})
@@ -1214,8 +1214,6 @@ func memoryPercent(used, maximum any) float64 {
 func refForVolume(kind, node, storage, volid string) plugin.ResourceIdentity {
 	return plugin.ResourceIdentity{Kind: kind, Namespace: node, Name: storage, UID: volid}
 }
-
-func icon(name string) plugin.Icon { return plugin.Icon{Type: plugin.IconLucide, Value: name} }
 
 func rfcTime(v any) string {
 	sec := numInt(v)

@@ -54,7 +54,7 @@ func (boundary) Manifest() plugin.Manifest {
 			{Key: "shell", Label: "Shell", Type: plugin.PanelTerminal, Source: &plugin.DataSource{RouteID: "boundary.shell"}},
 		},
 		Actions: []plugin.Action{{
-			ID: "purge", Label: "Purge keys", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "trash-2"}, RouteID: "boundary.purge", Confirm: true,
+			ID: "purge", Label: "Purge keys", Icon: plugin.Lucide("trash-2"), RouteID: "boundary.purge", Confirm: true,
 			Target: "${input.ids}", ConfirmPhrase: "${connection.name}",
 			ConfirmText: "Delete ${input.ids} from ${connection.name}? This cannot be undone.",
 		}},

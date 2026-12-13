@@ -123,7 +123,7 @@ func clusterResourceType() plugin.ResourceType {
 		Detail: plugin.DetailView{
 			Header: plugin.HeaderSpec{Title: "Cluster Overview"},
 			Tabs: []plugin.Panel{
-				{Key: "dashboard", Label: "Overview", Icon: lucide("layout-dashboard"), Type: plugin.PanelDashboard, Config: dash},
+				{Key: "dashboard", Label: "Overview", Icon: plugin.Lucide("layout-dashboard"), Type: plugin.PanelDashboard, Config: dash},
 			},
 		},
 	}
@@ -150,12 +150,12 @@ func nodeDetailTabs() []plugin.Panel {
 	return []plugin.Panel{
 		nodeConditionsTab(),
 		{
-			Key: "metrics", Label: "Metrics", Icon: lucide("activity"), Type: plugin.PanelMetrics,
+			Key: "metrics", Label: "Metrics", Icon: plugin.Lucide("activity"), Type: plugin.PanelMetrics,
 			Source: &plugin.DataSource{RouteID: "kubernetes.node.metrics", Method: plugin.MethodWS, Params: map[string]string{"name": "${resource.name}"}},
 			Config: nodeMetricsConfig(),
 		},
 		{
-			Key: "pods", Label: "Pods", Icon: lucide("box"), Type: plugin.PanelTable,
+			Key: "pods", Label: "Pods", Icon: plugin.Lucide("box"), Type: plugin.PanelTable,
 			Source: &plugin.DataSource{RouteID: "kubernetes.node.pods", Params: map[string]string{"name": "${resource.name}"}},
 			Config: podsTableConfig(),
 		},
@@ -165,7 +165,7 @@ func nodeDetailTabs() []plugin.Panel {
 // workloadPodsTab adds the owned-Pods table to a workload's detail.
 func workloadPodsTab(kindName string) plugin.Panel {
 	return plugin.Panel{
-		Key: "pods", Label: "Pods", Icon: lucide("box"), Type: plugin.PanelTable,
+		Key: "pods", Label: "Pods", Icon: plugin.Lucide("box"), Type: plugin.PanelTable,
 		Source: &plugin.DataSource{RouteID: "kubernetes.workload.pods", Params: map[string]string{"kind": kindName, "namespace": "${resource.namespace}", "name": "${resource.name}"}},
 		Config: podsTableConfig(),
 	}
@@ -173,7 +173,7 @@ func workloadPodsTab(kindName string) plugin.Panel {
 
 func workloadLogsTab(kindName string) plugin.Panel {
 	return plugin.Panel{
-		Key: "logs", Label: "Logs", Icon: lucide("scroll-text"), Type: plugin.PanelLogStream,
+		Key: "logs", Label: "Logs", Icon: plugin.Lucide("scroll-text"), Type: plugin.PanelLogStream,
 		Source: &plugin.DataSource{
 			RouteID: "kubernetes.workload.logs", Method: plugin.MethodWS,
 			Params: map[string]string{"kind": kindName, "namespace": "${resource.namespace}", "name": "${resource.name}", "follow": "true", "tail": "500", "timestamps": "true"},
@@ -193,7 +193,7 @@ func workloadDetailTabs(kindName string) []plugin.Panel {
 // rolloutHistoryTab lists the workload's revisions, each with a roll back action.
 func rolloutHistoryTab(kindName string) plugin.Panel {
 	return plugin.Panel{
-		Key: "history", Label: "History", Icon: lucide("history"), Type: plugin.PanelTable,
+		Key: "history", Label: "History", Icon: plugin.Lucide("history"), Type: plugin.PanelTable,
 		Source: &plugin.DataSource{RouteID: "kubernetes.rollout.history", Params: map[string]string{"kind": kindName, "namespace": "${resource.namespace}", "name": "${resource.name}"}},
 		Config: plugin.TableConfig{
 			Columns: []plugin.Column{
@@ -211,7 +211,7 @@ func rolloutHistoryTab(kindName string) plugin.Panel {
 
 func rollbackAction() plugin.Action {
 	return plugin.Action{
-		ID: "kubernetes.rollout.rollback", Label: "Roll back to this revision", Icon: lucide("undo-2"),
+		ID: "kubernetes.rollout.rollback", Label: "Roll back to this revision", Icon: plugin.Lucide("undo-2"),
 		RouteID: "kubernetes.rollout.rollback",
 		Params: map[string]string{
 			"kind": "${record.workloadKind}", "namespace": "${record.namespace}",
@@ -227,7 +227,7 @@ func rollbackAction() plugin.Action {
 // cronJobJobsTab lists the Jobs a CronJob created, newest first.
 func cronJobJobsTab() plugin.Panel {
 	return plugin.Panel{
-		Key: "jobs", Label: "Jobs", Icon: lucide("square-check"), Type: plugin.PanelTable,
+		Key: "jobs", Label: "Jobs", Icon: plugin.Lucide("square-check"), Type: plugin.PanelTable,
 		Source: &plugin.DataSource{RouteID: "kubernetes.cronjob.jobs", Params: map[string]string{"kind": "cronjob", "namespace": "${resource.namespace}", "name": "${resource.name}"}},
 		Config: plugin.TableConfig{Columns: jobColumns(), EmptyText: "This CronJob has not created any Jobs yet."},
 	}

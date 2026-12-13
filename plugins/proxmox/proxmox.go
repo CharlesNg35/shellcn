@@ -48,9 +48,9 @@ func (p *Plugin) Manifest() plugin.Manifest {
 		Layout:              plugin.LayoutSidebarTree,
 		DefaultNode:         "overview",
 		Tree: []plugin.TreeGroup{
-			{Key: "overview", Label: "Overview", Icon: icon("layout-dashboard"), Ref: &plugin.ResourceIdentity{Kind: "overview", Name: "Overview", UID: "overview"}},
-			{Key: "nodes", Label: "Nodes", Icon: icon("server"), Source: plugin.DataSource{RouteID: "proxmox.tree.nodes"}, ResourceKind: "node"},
-			{Key: "storage", Label: "Storage", Icon: icon("database"), Source: plugin.DataSource{RouteID: "proxmox.tree.storage"}, ResourceKind: "storage"},
+			{Key: "overview", Label: "Overview", Icon: plugin.Lucide("layout-dashboard"), Ref: &plugin.ResourceIdentity{Kind: "overview", Name: "Overview", UID: "overview"}},
+			{Key: "nodes", Label: "Nodes", Icon: plugin.Lucide("server"), Source: plugin.DataSource{RouteID: "proxmox.tree.nodes"}, ResourceKind: "node"},
+			{Key: "storage", Label: "Storage", Icon: plugin.Lucide("database"), Source: plugin.DataSource{RouteID: "proxmox.tree.storage"}, ResourceKind: "storage"},
 		},
 		Resources: resources(),
 		Actions:   actions(),
@@ -121,7 +121,7 @@ func overviewResource() plugin.ResourceType {
 		Columns: []plugin.Column{{Key: "name", Label: "Name"}},
 		Detail: plugin.DetailView{
 			Header: plugin.HeaderSpec{Title: "Overview"},
-			Tabs:   []plugin.Panel{{Key: "dashboard", Label: "Overview", Icon: icon("layout-dashboard"), Type: plugin.PanelDashboard, Config: dash}},
+			Tabs:   []plugin.Panel{{Key: "dashboard", Label: "Overview", Icon: plugin.Lucide("layout-dashboard"), Type: plugin.PanelDashboard, Config: dash}},
 		},
 	}
 }
@@ -195,13 +195,13 @@ func qemuResource() plugin.ResourceType {
 		Detail: plugin.DetailView{
 			Header: plugin.HeaderSpec{Title: "${resource.name}", StatusField: "status", Severities: statusSeverities},
 			Tabs: []plugin.Panel{
-				{Key: "summary", Label: "Summary", Icon: icon("info"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "proxmox.qemu.overview", Params: guestParams()}, Config: watchedObjectConfig(guestOverviewConfig(), "qemu", "${resource.namespace}", "${resource.uid}")},
-				{Key: "metrics", Label: "Metrics", Icon: icon("activity"), Type: plugin.PanelMetrics, Source: &plugin.DataSource{RouteID: "proxmox.qemu.metrics", Method: plugin.MethodWS, Params: guestParams()}, Config: guestMetricsConfig(), VisibleWhen: instanceOnly()},
-				{Key: "console", Label: "Console", Icon: icon("monitor"), Type: plugin.PanelRemoteDesktop, Source: &plugin.DataSource{RouteID: "proxmox.qemu.console", Method: plugin.MethodWS, Params: guestParams()}, Config: plugin.RemoteDesktopConfig{Resize: true, Clipboard: true}, VisibleWhen: instanceOnly()},
-				{Key: "snapshots", Label: "Snapshots", Icon: icon("camera"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "proxmox.qemu.snapshots", Params: guestParams()}, Config: refreshTableConfig(plugin.TableConfig{Columns: snapshotColumns(), RowActionIDs: []string{"act.qemu.snapshot.rollback", "act.qemu.snapshot.delete"}, EmptyText: "No snapshots for this VM."}, 5000), VisibleWhen: instanceOnly()},
-				{Key: "backups", Label: "Backups", Icon: icon("archive"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "proxmox.qemu.backups", Params: guestParams()}, Config: refreshTableConfig(plugin.TableConfig{Columns: backupColumns(), RowActionIDs: []string{"act.qemu.backup.restore", "act.backup.delete"}, RowClick: plugin.RowClickSelect, EmptyText: "No backup archives found for this VM."}, 10000)},
-				{Key: "network", Label: "Network", Icon: icon("network"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "proxmox.qemu.network", Params: guestParams()}, Config: plugin.TableConfig{Columns: guestNetworkColumns(), EmptyText: "No interfaces reported (the QEMU guest agent may be off).", RefreshIntervalMs: 10000}, VisibleWhen: instanceOnly()},
-				{Key: "hardware", Label: "Hardware", Icon: icon("cpu"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "proxmox.qemu.config", Params: guestParams()}, Config: qemuHardwareConfig()},
+				{Key: "summary", Label: "Summary", Icon: plugin.Lucide("info"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "proxmox.qemu.overview", Params: guestParams()}, Config: watchedObjectConfig(guestOverviewConfig(), "qemu", "${resource.namespace}", "${resource.uid}")},
+				{Key: "metrics", Label: "Metrics", Icon: plugin.Lucide("activity"), Type: plugin.PanelMetrics, Source: &plugin.DataSource{RouteID: "proxmox.qemu.metrics", Method: plugin.MethodWS, Params: guestParams()}, Config: guestMetricsConfig(), VisibleWhen: instanceOnly()},
+				{Key: "console", Label: "Console", Icon: plugin.Lucide("monitor"), Type: plugin.PanelRemoteDesktop, Source: &plugin.DataSource{RouteID: "proxmox.qemu.console", Method: plugin.MethodWS, Params: guestParams()}, Config: plugin.RemoteDesktopConfig{Resize: true, Clipboard: true}, VisibleWhen: instanceOnly()},
+				{Key: "snapshots", Label: "Snapshots", Icon: plugin.Lucide("camera"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "proxmox.qemu.snapshots", Params: guestParams()}, Config: refreshTableConfig(plugin.TableConfig{Columns: snapshotColumns(), RowActionIDs: []string{"act.qemu.snapshot.rollback", "act.qemu.snapshot.delete"}, EmptyText: "No snapshots for this VM."}, 5000), VisibleWhen: instanceOnly()},
+				{Key: "backups", Label: "Backups", Icon: plugin.Lucide("archive"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "proxmox.qemu.backups", Params: guestParams()}, Config: refreshTableConfig(plugin.TableConfig{Columns: backupColumns(), RowActionIDs: []string{"act.qemu.backup.restore", "act.backup.delete"}, RowClick: plugin.RowClickSelect, EmptyText: "No backup archives found for this VM."}, 10000)},
+				{Key: "network", Label: "Network", Icon: plugin.Lucide("network"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "proxmox.qemu.network", Params: guestParams()}, Config: plugin.TableConfig{Columns: guestNetworkColumns(), EmptyText: "No interfaces reported (the QEMU guest agent may be off).", RefreshIntervalMs: 10000}, VisibleWhen: instanceOnly()},
+				{Key: "hardware", Label: "Hardware", Icon: plugin.Lucide("cpu"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "proxmox.qemu.config", Params: guestParams()}, Config: qemuHardwareConfig()},
 			},
 		},
 	}
@@ -218,13 +218,13 @@ func lxcResource() plugin.ResourceType {
 		Detail: plugin.DetailView{
 			Header: plugin.HeaderSpec{Title: "${resource.name}", StatusField: "status", Severities: statusSeverities},
 			Tabs: []plugin.Panel{
-				{Key: "summary", Label: "Summary", Icon: icon("info"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "proxmox.lxc.overview", Params: guestParams()}, Config: watchedObjectConfig(guestOverviewConfig(), "lxc", "${resource.namespace}", "${resource.uid}")},
-				{Key: "metrics", Label: "Metrics", Icon: icon("activity"), Type: plugin.PanelMetrics, Source: &plugin.DataSource{RouteID: "proxmox.lxc.metrics", Method: plugin.MethodWS, Params: guestParams()}, Config: guestMetricsConfig(), VisibleWhen: instanceOnly()},
-				{Key: "console", Label: "Console", Icon: icon("terminal"), Type: plugin.PanelTerminal, Source: &plugin.DataSource{RouteID: "proxmox.lxc.console", Method: plugin.MethodWS, Params: guestParams()}, Config: plugin.TerminalConfig{Zoom: true, Search: true}, VisibleWhen: instanceOnly()},
-				{Key: "snapshots", Label: "Snapshots", Icon: icon("camera"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "proxmox.lxc.snapshots", Params: guestParams()}, Config: refreshTableConfig(plugin.TableConfig{Columns: snapshotColumns(), RowActionIDs: []string{"act.lxc.snapshot.rollback", "act.lxc.snapshot.delete"}, EmptyText: "No snapshots for this container."}, 5000), VisibleWhen: instanceOnly()},
-				{Key: "backups", Label: "Backups", Icon: icon("archive"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "proxmox.lxc.backups", Params: guestParams()}, Config: refreshTableConfig(plugin.TableConfig{Columns: backupColumns(), RowActionIDs: []string{"act.lxc.backup.restore", "act.backup.delete"}, RowClick: plugin.RowClickSelect, EmptyText: "No backup archives found for this container."}, 10000)},
-				{Key: "network", Label: "Network", Icon: icon("network"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "proxmox.lxc.network", Params: guestParams()}, Config: plugin.TableConfig{Columns: guestNetworkColumns(), EmptyText: "No interfaces reported.", RefreshIntervalMs: 10000}, VisibleWhen: instanceOnly()},
-				{Key: "config", Label: "Config", Icon: icon("code"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "proxmox.lxc.config", Params: guestParams()}, Config: lxcConfigDetail()},
+				{Key: "summary", Label: "Summary", Icon: plugin.Lucide("info"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "proxmox.lxc.overview", Params: guestParams()}, Config: watchedObjectConfig(guestOverviewConfig(), "lxc", "${resource.namespace}", "${resource.uid}")},
+				{Key: "metrics", Label: "Metrics", Icon: plugin.Lucide("activity"), Type: plugin.PanelMetrics, Source: &plugin.DataSource{RouteID: "proxmox.lxc.metrics", Method: plugin.MethodWS, Params: guestParams()}, Config: guestMetricsConfig(), VisibleWhen: instanceOnly()},
+				{Key: "console", Label: "Console", Icon: plugin.Lucide("terminal"), Type: plugin.PanelTerminal, Source: &plugin.DataSource{RouteID: "proxmox.lxc.console", Method: plugin.MethodWS, Params: guestParams()}, Config: plugin.TerminalConfig{Zoom: true, Search: true}, VisibleWhen: instanceOnly()},
+				{Key: "snapshots", Label: "Snapshots", Icon: plugin.Lucide("camera"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "proxmox.lxc.snapshots", Params: guestParams()}, Config: refreshTableConfig(plugin.TableConfig{Columns: snapshotColumns(), RowActionIDs: []string{"act.lxc.snapshot.rollback", "act.lxc.snapshot.delete"}, EmptyText: "No snapshots for this container."}, 5000), VisibleWhen: instanceOnly()},
+				{Key: "backups", Label: "Backups", Icon: plugin.Lucide("archive"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "proxmox.lxc.backups", Params: guestParams()}, Config: refreshTableConfig(plugin.TableConfig{Columns: backupColumns(), RowActionIDs: []string{"act.lxc.backup.restore", "act.backup.delete"}, RowClick: plugin.RowClickSelect, EmptyText: "No backup archives found for this container."}, 10000)},
+				{Key: "network", Label: "Network", Icon: plugin.Lucide("network"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "proxmox.lxc.network", Params: guestParams()}, Config: plugin.TableConfig{Columns: guestNetworkColumns(), EmptyText: "No interfaces reported.", RefreshIntervalMs: 10000}, VisibleWhen: instanceOnly()},
+				{Key: "config", Label: "Config", Icon: plugin.Lucide("code"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "proxmox.lxc.config", Params: guestParams()}, Config: lxcConfigDetail()},
 			},
 		},
 	}
@@ -247,13 +247,13 @@ func nodeResource() plugin.ResourceType {
 		Detail: plugin.DetailView{
 			Header: plugin.HeaderSpec{Title: "${resource.name}", StatusField: "status", Severities: statusSeverities},
 			Tabs: []plugin.Panel{
-				{Key: "overview", Label: "Overview", Icon: icon("activity"), Type: plugin.PanelMetrics, Source: &plugin.DataSource{RouteID: "proxmox.node.metrics", Method: plugin.MethodWS, Params: nodeParam}, Config: nodeMetricsConfig()},
-				{Key: "shell", Label: "Shell", Icon: icon("terminal"), Type: plugin.PanelTerminal, Source: &plugin.DataSource{RouteID: "proxmox.node.shell", Method: plugin.MethodWS, Params: nodeParam}, Config: plugin.TerminalConfig{Zoom: true, Search: true}},
-				{Key: "status", Label: "Status", Icon: icon("info"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "proxmox.node.status", Params: nodeParam}, Config: watchedObjectConfig(nodeStatusConfig(), "node", "${resource.uid}", "${resource.uid}")},
-				{Key: "storage", Label: "Storage", Icon: icon("database"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "proxmox.node.storage", Params: nodeParam}, Config: plugin.TableConfig{Columns: storageColumns(), EmptyText: "No storage is available on this node.", Watch: nodeListWatch("storage")}},
-				{Key: "tasks", Label: "Task History", Icon: icon("list"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "proxmox.node.tasks", Params: nodeParam}, Config: plugin.TableConfig{Columns: taskColumns(), RowActionIDs: []string{"act.task.stop"}, RowClick: plugin.RowClickDetail, DefaultSort: &plugin.SortKey{Field: "starttime", Desc: true}, EmptyText: "No recent tasks on this node.", RefreshIntervalMs: 3000}},
-				{Key: "syslog", Label: "Syslog", Icon: icon("scroll-text"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "proxmox.node.syslog", Params: nodeParam}, Config: plugin.TableConfig{Columns: logColumns(), EmptyText: "No syslog lines returned.", RefreshIntervalMs: 5000}},
-				{Key: "updates", Label: "Updates", Icon: icon("package"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "proxmox.node.updates", Params: nodeParam}, Config: plugin.TableConfig{Columns: updateColumns(), EmptyText: "No package updates reported.", RefreshIntervalMs: 30000}},
+				{Key: "overview", Label: "Overview", Icon: plugin.Lucide("activity"), Type: plugin.PanelMetrics, Source: &plugin.DataSource{RouteID: "proxmox.node.metrics", Method: plugin.MethodWS, Params: nodeParam}, Config: nodeMetricsConfig()},
+				{Key: "shell", Label: "Shell", Icon: plugin.Lucide("terminal"), Type: plugin.PanelTerminal, Source: &plugin.DataSource{RouteID: "proxmox.node.shell", Method: plugin.MethodWS, Params: nodeParam}, Config: plugin.TerminalConfig{Zoom: true, Search: true}},
+				{Key: "status", Label: "Status", Icon: plugin.Lucide("info"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "proxmox.node.status", Params: nodeParam}, Config: watchedObjectConfig(nodeStatusConfig(), "node", "${resource.uid}", "${resource.uid}")},
+				{Key: "storage", Label: "Storage", Icon: plugin.Lucide("database"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "proxmox.node.storage", Params: nodeParam}, Config: plugin.TableConfig{Columns: storageColumns(), EmptyText: "No storage is available on this node.", Watch: nodeListWatch("storage")}},
+				{Key: "tasks", Label: "Task History", Icon: plugin.Lucide("list"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "proxmox.node.tasks", Params: nodeParam}, Config: plugin.TableConfig{Columns: taskColumns(), RowActionIDs: []string{"act.task.stop"}, RowClick: plugin.RowClickDetail, DefaultSort: &plugin.SortKey{Field: "starttime", Desc: true}, EmptyText: "No recent tasks on this node.", RefreshIntervalMs: 3000}},
+				{Key: "syslog", Label: "Syslog", Icon: plugin.Lucide("scroll-text"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "proxmox.node.syslog", Params: nodeParam}, Config: plugin.TableConfig{Columns: logColumns(), EmptyText: "No syslog lines returned.", RefreshIntervalMs: 5000}},
+				{Key: "updates", Label: "Updates", Icon: plugin.Lucide("package"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "proxmox.node.updates", Params: nodeParam}, Config: plugin.TableConfig{Columns: updateColumns(), EmptyText: "No package updates reported.", RefreshIntervalMs: 30000}},
 			},
 		},
 	}
@@ -266,7 +266,7 @@ func storageResource() plugin.ResourceType {
 		Detail: plugin.DetailView{
 			Header: plugin.HeaderSpec{Title: "${resource.name}", StatusField: "status", Severities: statusSeverities},
 			Tabs: []plugin.Panel{
-				{Key: "content", Label: "Content", Icon: icon("hard-drive"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "proxmox.storage.content", Params: map[string]string{"node": "${resource.namespace}", "storage": "${resource.uid}"}}, Config: refreshTableConfig(plugin.TableConfig{Columns: contentColumns(), RowActionIDs: []string{"act.qemu.backup.restore", "act.lxc.backup.restore", "act.backup.delete"}, RowClick: plugin.RowClickSelect, EmptyText: "No content to show. If this storage is inactive or offline on the node, its backend (for example a ZFS pool) may be unavailable here."}, 10000)},
+				{Key: "content", Label: "Content", Icon: plugin.Lucide("hard-drive"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "proxmox.storage.content", Params: map[string]string{"node": "${resource.namespace}", "storage": "${resource.uid}"}}, Config: refreshTableConfig(plugin.TableConfig{Columns: contentColumns(), RowActionIDs: []string{"act.qemu.backup.restore", "act.lxc.backup.restore", "act.backup.delete"}, RowClick: plugin.RowClickSelect, EmptyText: "No content to show. If this storage is inactive or offline on the node, its backend (for example a ZFS pool) may be unavailable here."}, 10000)},
 			},
 		},
 	}
@@ -283,8 +283,8 @@ func taskResource() plugin.ResourceType {
 		Detail: plugin.DetailView{
 			Header: plugin.HeaderSpec{Title: "${resource.uid}", StatusField: "status", Severities: statusSeverities},
 			Tabs: []plugin.Panel{
-				{Key: "status", Label: "Status", Icon: icon("info"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "proxmox.task.status", Params: map[string]string{"node": "${resource.namespace}", "upid": "${resource.uid}"}}, Config: watchedObjectConfig(taskStatusConfig(), "task", "${resource.namespace}", "${resource.uid}")},
-				{Key: "log", Label: "Log", Icon: icon("scroll-text"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "proxmox.task.log", Params: map[string]string{"node": "${resource.namespace}", "upid": "${resource.uid}"}}, Config: plugin.TableConfig{Columns: []plugin.Column{{Key: "n", Label: "#", Type: plugin.ColumnNumber, Width: "5rem"}, {Key: "t", Label: "Message"}}, EmptyText: "This task has no log lines.", Watch: &plugin.DataSource{RouteID: "proxmox.task.log.watch", Method: plugin.MethodWS, Params: map[string]string{"node": "${resource.namespace}", "upid": "${resource.uid}"}}}},
+				{Key: "status", Label: "Status", Icon: plugin.Lucide("info"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "proxmox.task.status", Params: map[string]string{"node": "${resource.namespace}", "upid": "${resource.uid}"}}, Config: watchedObjectConfig(taskStatusConfig(), "task", "${resource.namespace}", "${resource.uid}")},
+				{Key: "log", Label: "Log", Icon: plugin.Lucide("scroll-text"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "proxmox.task.log", Params: map[string]string{"node": "${resource.namespace}", "upid": "${resource.uid}"}}, Config: plugin.TableConfig{Columns: []plugin.Column{{Key: "n", Label: "#", Type: plugin.ColumnNumber, Width: "5rem"}, {Key: "t", Label: "Message"}}, EmptyText: "This task has no log lines.", Watch: &plugin.DataSource{RouteID: "proxmox.task.log.watch", Method: plugin.MethodWS, Params: map[string]string{"node": "${resource.namespace}", "upid": "${resource.uid}"}}}},
 			},
 		},
 	}
@@ -514,12 +514,12 @@ func actions() []plugin.Action {
 	acts = append(
 		acts,
 		plugin.Action{
-			ID: "act.node.power", Label: "Power", Icon: icon("power"), RouteID: "proxmox.node.power",
+			ID: "act.node.power", Label: "Power", Icon: plugin.Lucide("power"), RouteID: "proxmox.node.power",
 			Params:  map[string]string{"node": "${resource.uid}"},
 			Confirm: true, ConfirmText: "Reboot or shut down this node? Running guests are affected.",
 		},
 		plugin.Action{
-			ID: "act.task.stop", Label: "Stop", Icon: icon("square"), RouteID: "proxmox.task.stop",
+			ID: "act.task.stop", Label: "Stop", Icon: plugin.Lucide("square"), RouteID: "proxmox.task.stop",
 			Params:      map[string]string{"node": "${resource.namespace}", "upid": "${resource.uid}"},
 			Confirm:     true,
 			EnabledWhen: whenStatus("running"),
@@ -528,7 +528,7 @@ func actions() []plugin.Action {
 		},
 	)
 	return append(acts, plugin.Action{
-		ID: "act.backup.delete", Label: "Delete backup", Icon: icon("trash"), RouteID: "proxmox.backup.delete",
+		ID: "act.backup.delete", Label: "Delete backup", Icon: plugin.Lucide("trash"), RouteID: "proxmox.backup.delete",
 		Params:  map[string]string{"node": "${resource.namespace}", "storage": "${resource.name}", "volume": "${resource.uid}"},
 		Confirm: true, ConfirmText: "This cannot be undone.",
 		VisibleWhen: &plugin.Condition{AllOf: []plugin.Rule{{Field: "content", Op: plugin.OpEq, Value: "backup"}}},
@@ -545,29 +545,29 @@ func whenStatus(statuses ...string) *plugin.Condition {
 func lifecycleActions(kind string) []plugin.Action {
 	gp := guestParams()
 	acts := []plugin.Action{
-		{ID: "act." + kind + ".start", Label: "Start", Icon: icon("play"), RouteID: "proxmox." + kind + ".start", Params: gp, EnabledWhen: whenStatus("stopped"), VisibleWhen: instanceOnly(), Group: "Power"},
-		{ID: "act." + kind + ".shutdown", Label: "Shutdown", Icon: icon("power"), RouteID: "proxmox." + kind + ".shutdown", Params: gp, Confirm: true, ConfirmText: "Gracefully shut down this guest?", EnabledWhen: whenStatus("running"), VisibleWhen: instanceOnly(), Group: "Power"},
-		{ID: "act." + kind + ".reboot", Label: "Reboot", Icon: icon("rotate-cw"), RouteID: "proxmox." + kind + ".reboot", Params: gp, Confirm: true, ConfirmText: "Reboot this guest?", EnabledWhen: whenStatus("running"), VisibleWhen: instanceOnly(), Group: "Power"},
-		{ID: "act." + kind + ".stop", Label: "Stop", Icon: icon("square"), RouteID: "proxmox." + kind + ".stop", Params: gp, Confirm: true, ConfirmText: "Force stop this guest? Unsaved state is lost.", EnabledWhen: whenStatus("running"), VisibleWhen: instanceOnly(), Group: "Power"},
-		{ID: "act." + kind + ".migrate", Label: "Migrate", Icon: icon("route"), RouteID: "proxmox." + kind + ".migrate", Params: gp, VisibleWhen: instanceOnly(), Group: "Manage"},
-		{ID: "act." + kind + ".snapshot.create", Label: "Snapshot", Icon: icon("camera"), RouteID: "proxmox." + kind + ".snapshot.create", Params: gp, OnSuccess: &plugin.ActionSuccess{SelectTab: "snapshots"}, VisibleWhen: instanceOnly(), Group: "Snapshots"},
-		{ID: "act." + kind + ".backup", Label: "Backup now", Icon: icon("archive"), RouteID: "proxmox." + kind + ".backup", Params: gp, OnSuccess: &plugin.ActionSuccess{SelectTab: "backups"}, VisibleWhen: instanceOnly(), Group: "Snapshots"},
-		{ID: "act." + kind + ".clone", Label: "Clone", Icon: icon("copy"), RouteID: "proxmox." + kind + ".clone", Params: gp, Group: "Manage"},
-		{ID: "act." + kind + ".destroy", Label: "Destroy", Icon: icon("trash-2"), RouteID: "proxmox." + kind + ".destroy", Params: gp, Confirm: true, ConfirmText: "Destroy this guest and all its disks? This cannot be undone.", EnabledWhen: whenStatus("stopped")},
+		{ID: "act." + kind + ".start", Label: "Start", Icon: plugin.Lucide("play"), RouteID: "proxmox." + kind + ".start", Params: gp, EnabledWhen: whenStatus("stopped"), VisibleWhen: instanceOnly(), Group: "Power"},
+		{ID: "act." + kind + ".shutdown", Label: "Shutdown", Icon: plugin.Lucide("power"), RouteID: "proxmox." + kind + ".shutdown", Params: gp, Confirm: true, ConfirmText: "Gracefully shut down this guest?", EnabledWhen: whenStatus("running"), VisibleWhen: instanceOnly(), Group: "Power"},
+		{ID: "act." + kind + ".reboot", Label: "Reboot", Icon: plugin.Lucide("rotate-cw"), RouteID: "proxmox." + kind + ".reboot", Params: gp, Confirm: true, ConfirmText: "Reboot this guest?", EnabledWhen: whenStatus("running"), VisibleWhen: instanceOnly(), Group: "Power"},
+		{ID: "act." + kind + ".stop", Label: "Stop", Icon: plugin.Lucide("square"), RouteID: "proxmox." + kind + ".stop", Params: gp, Confirm: true, ConfirmText: "Force stop this guest? Unsaved state is lost.", EnabledWhen: whenStatus("running"), VisibleWhen: instanceOnly(), Group: "Power"},
+		{ID: "act." + kind + ".migrate", Label: "Migrate", Icon: plugin.Lucide("route"), RouteID: "proxmox." + kind + ".migrate", Params: gp, VisibleWhen: instanceOnly(), Group: "Manage"},
+		{ID: "act." + kind + ".snapshot.create", Label: "Snapshot", Icon: plugin.Lucide("camera"), RouteID: "proxmox." + kind + ".snapshot.create", Params: gp, OnSuccess: &plugin.ActionSuccess{SelectTab: "snapshots"}, VisibleWhen: instanceOnly(), Group: "Snapshots"},
+		{ID: "act." + kind + ".backup", Label: "Backup now", Icon: plugin.Lucide("archive"), RouteID: "proxmox." + kind + ".backup", Params: gp, OnSuccess: &plugin.ActionSuccess{SelectTab: "backups"}, VisibleWhen: instanceOnly(), Group: "Snapshots"},
+		{ID: "act." + kind + ".clone", Label: "Clone", Icon: plugin.Lucide("copy"), RouteID: "proxmox." + kind + ".clone", Params: gp, Group: "Manage"},
+		{ID: "act." + kind + ".destroy", Label: "Destroy", Icon: plugin.Lucide("trash-2"), RouteID: "proxmox." + kind + ".destroy", Params: gp, Confirm: true, ConfirmText: "Destroy this guest and all its disks? This cannot be undone.", EnabledWhen: whenStatus("stopped")},
 	}
 	if kind == "qemu" {
 		acts = append(
 			acts,
-			plugin.Action{ID: "act.qemu.suspend", Label: "Suspend", Icon: icon("power-off"), RouteID: "proxmox.qemu.suspend", Params: gp, Confirm: true, ConfirmText: "Suspend this VM to disk?", EnabledWhen: whenStatus("running"), VisibleWhen: instanceOnly(), Group: "Power"},
-			plugin.Action{ID: "act.qemu.resume", Label: "Resume", Icon: icon("play"), RouteID: "proxmox.qemu.resume", Params: gp, VisibleWhen: instanceOnly(), Group: "Power"},
-			plugin.Action{ID: "act.qemu.resize", Label: "Resize disk", Icon: icon("scaling"), RouteID: "proxmox.qemu.resize", Params: gp, VisibleWhen: instanceOnly(), Group: "Manage"},
+			plugin.Action{ID: "act.qemu.suspend", Label: "Suspend", Icon: plugin.Lucide("power-off"), RouteID: "proxmox.qemu.suspend", Params: gp, Confirm: true, ConfirmText: "Suspend this VM to disk?", EnabledWhen: whenStatus("running"), VisibleWhen: instanceOnly(), Group: "Power"},
+			plugin.Action{ID: "act.qemu.resume", Label: "Resume", Icon: plugin.Lucide("play"), RouteID: "proxmox.qemu.resume", Params: gp, VisibleWhen: instanceOnly(), Group: "Power"},
+			plugin.Action{ID: "act.qemu.resize", Label: "Resize disk", Icon: plugin.Lucide("scaling"), RouteID: "proxmox.qemu.resize", Params: gp, VisibleWhen: instanceOnly(), Group: "Manage"},
 		)
 	}
 	snapParams := map[string]string{"node": "${resource.namespace}", "vmid": "${resource.name}", "snapname": "${resource.uid}"}
 	return append(
 		acts,
-		plugin.Action{ID: "act." + kind + ".snapshot.rollback", Label: "Rollback", Icon: icon("rotate-cw"), RouteID: "proxmox." + kind + ".snapshot.rollback", Params: snapParams, Confirm: true, ConfirmText: "Roll back to this snapshot? Current state is lost.", VisibleWhen: instanceOnly()},
-		plugin.Action{ID: "act." + kind + ".snapshot.delete", Label: "Delete", Icon: icon("trash"), RouteID: "proxmox." + kind + ".snapshot.delete", Params: snapParams, Confirm: true, VisibleWhen: instanceOnly(), Bulk: true, Noun: &plugin.Noun{One: "snapshot", Other: "snapshots"}},
-		plugin.Action{ID: "act." + kind + ".backup.restore", Label: "Restore", Icon: icon("upload"), RouteID: "proxmox." + kind + ".restore", Params: map[string]string{"node": "${resource.namespace}", "archive": "${resource.uid}"}, Confirm: true, ConfirmText: "Restore this backup archive. Existing guests can be overwritten only when enabled in the form.", VisibleWhen: &plugin.Condition{AllOf: []plugin.Rule{{Field: "content", Op: plugin.OpEq, Value: "backup"}, {Field: "guestType", Op: plugin.OpEq, Value: kind}}}},
+		plugin.Action{ID: "act." + kind + ".snapshot.rollback", Label: "Rollback", Icon: plugin.Lucide("rotate-cw"), RouteID: "proxmox." + kind + ".snapshot.rollback", Params: snapParams, Confirm: true, ConfirmText: "Roll back to this snapshot? Current state is lost.", VisibleWhen: instanceOnly()},
+		plugin.Action{ID: "act." + kind + ".snapshot.delete", Label: "Delete", Icon: plugin.Lucide("trash"), RouteID: "proxmox." + kind + ".snapshot.delete", Params: snapParams, Confirm: true, VisibleWhen: instanceOnly(), Bulk: true, Noun: &plugin.Noun{One: "snapshot", Other: "snapshots"}},
+		plugin.Action{ID: "act." + kind + ".backup.restore", Label: "Restore", Icon: plugin.Lucide("upload"), RouteID: "proxmox." + kind + ".restore", Params: map[string]string{"node": "${resource.namespace}", "archive": "${resource.uid}"}, Confirm: true, ConfirmText: "Restore this backup archive. Existing guests can be overwritten only when enabled in the form.", VisibleWhen: &plugin.Condition{AllOf: []plugin.Rule{{Field: "content", Op: plugin.OpEq, Value: "backup"}, {Field: "guestType", Op: plugin.OpEq, Value: kind}}}},
 	)
 }

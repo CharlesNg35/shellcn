@@ -24,7 +24,7 @@ const podFileReadLimit = filesystem.InlineEditLimit
 // route, so the per-pod identity flows to each handler.
 func podFilesTab() plugin.Panel {
 	return plugin.Panel{
-		Key: "files", Label: "Files", Icon: lucide("folder"), Type: plugin.PanelFileBrowser,
+		Key: "files", Label: "Files", Icon: plugin.Lucide("folder"), Type: plugin.PanelFileBrowser,
 		Source: &plugin.DataSource{RouteID: "kubernetes.pod.files.list", Params: podRefParams(map[string]string{"path": "/"})},
 		Config: plugin.FileBrowserConfig{
 			PathParam: "path",

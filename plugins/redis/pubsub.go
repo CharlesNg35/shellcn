@@ -33,7 +33,7 @@ func pubsubRoutes() []plugin.Route {
 
 func subscribePanel() plugin.Panel {
 	return plugin.Panel{
-		Key: "subscribe", Label: "Subscribe", Icon: icon("radio"), Type: plugin.PanelLogStream,
+		Key: "subscribe", Label: "Subscribe", Icon: plugin.Lucide("radio"), Type: plugin.PanelLogStream,
 		Source: &plugin.DataSource{RouteID: "redis.pubsub.subscribe", Method: plugin.MethodWS, Params: map[string]string{"channel": allChannels}},
 		Config: plugin.LogStreamConfig{Controls: []plugin.StreamControl{{
 			Param: "channel", Label: "Channel",

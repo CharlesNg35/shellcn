@@ -44,14 +44,10 @@ func (p *Plugin) Connect(ctx context.Context, cfg plugin.ConnectConfig) (plugin.
 	return connect(ctx, cfg)
 }
 
-func icon(name string) plugin.Icon {
-	return plugin.Icon{Type: plugin.IconLucide, Value: name}
-}
-
 func tree() []plugin.TreeGroup {
 	return []plugin.TreeGroup{
-		{Key: "overview", Label: "Overview", Icon: icon("layout-dashboard"), Ref: &plugin.ResourceIdentity{Kind: "server", Name: "MongoDB", UID: "server"}},
-		{Key: "databases", Label: "Databases", Icon: icon("database"), Source: plugin.DataSource{RouteID: "mongodb.databases.tree"}, ResourceKind: "database"},
+		{Key: "overview", Label: "Overview", Icon: plugin.Lucide("layout-dashboard"), Ref: &plugin.ResourceIdentity{Kind: "server", Name: "MongoDB", UID: "server"}},
+		{Key: "databases", Label: "Databases", Icon: plugin.Lucide("database"), Source: plugin.DataSource{RouteID: "mongodb.databases.tree"}, ResourceKind: "database"},
 	}
 }
 
@@ -73,10 +69,10 @@ func serverResource() plugin.ResourceType {
 		Detail: plugin.DetailView{
 			Header: plugin.HeaderSpec{Title: "MongoDB", StatusField: "status", Severities: statusSeverities()},
 			Tabs: []plugin.Panel{
-				{Key: "overview", Label: "Overview", Icon: icon("layout-dashboard"), Type: plugin.PanelDashboard, Config: serverOverviewDashboard()},
-				{Key: "databases", Label: "Databases", Icon: icon("database"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mongodb.databases.list"}, Config: databasesTableConfig()},
-				{Key: "operations", Label: "Operations", Icon: icon("activity"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mongodb.current_ops.list"}, Config: currentOpsTableConfig()},
-				{Key: "console", Label: "Console", Icon: icon("terminal"), Type: plugin.PanelQueryEditor, Source: &plugin.DataSource{RouteID: "mongodb.command", Method: plugin.MethodWS}, Config: commandConfig("show dbs", "")},
+				{Key: "overview", Label: "Overview", Icon: plugin.Lucide("layout-dashboard"), Type: plugin.PanelDashboard, Config: serverOverviewDashboard()},
+				{Key: "databases", Label: "Databases", Icon: plugin.Lucide("database"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mongodb.databases.list"}, Config: databasesTableConfig()},
+				{Key: "operations", Label: "Operations", Icon: plugin.Lucide("activity"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mongodb.current_ops.list"}, Config: currentOpsTableConfig()},
+				{Key: "console", Label: "Console", Icon: plugin.Lucide("terminal"), Type: plugin.PanelQueryEditor, Source: &plugin.DataSource{RouteID: "mongodb.command", Method: plugin.MethodWS}, Config: commandConfig("show dbs", "")},
 			},
 		},
 	}
@@ -99,10 +95,10 @@ func databaseResource() plugin.ResourceType {
 		Detail: plugin.DetailView{
 			Header: plugin.HeaderSpec{Title: "${resource.name}"},
 			Tabs: []plugin.Panel{
-				{Key: "overview", Label: "Overview", Icon: icon("gauge"), Type: plugin.PanelDashboard, Config: databaseOverviewDashboard()},
-				{Key: "collections", Label: "Collections", Icon: icon("folders"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mongodb.collections.list", Params: map[string]string{"database": "${resource.uid}"}}, Config: collectionsTableConfig([]string{"mongodb.collection.create"}, []string{"mongodb.collection.drop"}, "${resource.uid}")},
-				{Key: "operations", Label: "Operations", Icon: icon("activity"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mongodb.current_ops.list", Params: map[string]string{"database": "${resource.uid}"}}, Config: currentOpsTableConfig()},
-				{Key: "console", Label: "Console", Icon: icon("terminal"), Type: plugin.PanelQueryEditor, Source: &plugin.DataSource{RouteID: "mongodb.command", Method: plugin.MethodWS, Params: map[string]string{"database": "${resource.uid}"}}, Config: commandConfig("db.stats()", "${resource.uid}")},
+				{Key: "overview", Label: "Overview", Icon: plugin.Lucide("gauge"), Type: plugin.PanelDashboard, Config: databaseOverviewDashboard()},
+				{Key: "collections", Label: "Collections", Icon: plugin.Lucide("folders"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mongodb.collections.list", Params: map[string]string{"database": "${resource.uid}"}}, Config: collectionsTableConfig([]string{"mongodb.collection.create"}, []string{"mongodb.collection.drop"}, "${resource.uid}")},
+				{Key: "operations", Label: "Operations", Icon: plugin.Lucide("activity"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mongodb.current_ops.list", Params: map[string]string{"database": "${resource.uid}"}}, Config: currentOpsTableConfig()},
+				{Key: "console", Label: "Console", Icon: plugin.Lucide("terminal"), Type: plugin.PanelQueryEditor, Source: &plugin.DataSource{RouteID: "mongodb.command", Method: plugin.MethodWS, Params: map[string]string{"database": "${resource.uid}"}}, Config: commandConfig("db.stats()", "${resource.uid}")},
 			},
 		},
 	}
@@ -121,12 +117,12 @@ func collectionResource() plugin.ResourceType {
 		Detail: plugin.DetailView{
 			Header: plugin.HeaderSpec{Title: "${resource.namespace}.${resource.name}", StatusField: "status", Severities: statusSeverities()},
 			Tabs: []plugin.Panel{
-				{Key: "documents", Label: "Documents", Icon: icon("braces"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mongodb.documents.list", Params: collectionParams()}, Config: documentsTableConfig()},
-				{Key: "indexes", Label: "Indexes", Icon: icon("list-tree"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mongodb.indexes.list", Params: collectionParams()}, Config: indexesTableConfig()},
-				{Key: "operations", Label: "Operations", Icon: icon("activity"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mongodb.current_ops.list", Params: collectionParams()}, Config: currentOpsTableConfig()},
-				{Key: "validation", Label: "Validation", Icon: icon("shield-check"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "mongodb.collection.validation", Params: collectionParams()}, Config: collectionValidationDetailConfig()},
-				{Key: "stats", Label: "Stats", Icon: icon("bar-chart-3"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "mongodb.collection.stats", Params: collectionParams()}, Config: collectionStatsDetailConfig()},
-				{Key: "console", Label: "Console", Icon: icon("terminal"), Type: plugin.PanelQueryEditor, Source: &plugin.DataSource{RouteID: "mongodb.command", Method: plugin.MethodWS, Params: map[string]string{"database": "${resource.namespace}"}}, Config: commandConfig(`db.getCollection("${resource.name}").find({}).limit(50)`, "${resource.namespace}")},
+				{Key: "documents", Label: "Documents", Icon: plugin.Lucide("braces"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mongodb.documents.list", Params: collectionParams()}, Config: documentsTableConfig()},
+				{Key: "indexes", Label: "Indexes", Icon: plugin.Lucide("list-tree"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mongodb.indexes.list", Params: collectionParams()}, Config: indexesTableConfig()},
+				{Key: "operations", Label: "Operations", Icon: plugin.Lucide("activity"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mongodb.current_ops.list", Params: collectionParams()}, Config: currentOpsTableConfig()},
+				{Key: "validation", Label: "Validation", Icon: plugin.Lucide("shield-check"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "mongodb.collection.validation", Params: collectionParams()}, Config: collectionValidationDetailConfig()},
+				{Key: "stats", Label: "Stats", Icon: plugin.Lucide("bar-chart-3"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "mongodb.collection.stats", Params: collectionParams()}, Config: collectionStatsDetailConfig()},
+				{Key: "console", Label: "Console", Icon: plugin.Lucide("terminal"), Type: plugin.PanelQueryEditor, Source: &plugin.DataSource{RouteID: "mongodb.command", Method: plugin.MethodWS, Params: map[string]string{"database": "${resource.namespace}"}}, Config: commandConfig(`db.getCollection("${resource.name}").find({}).limit(50)`, "${resource.namespace}")},
 			},
 		},
 	}
@@ -135,18 +131,18 @@ func collectionResource() plugin.ResourceType {
 func databaseOverviewDashboard() plugin.DashboardConfig {
 	databaseParams := map[string]string{"database": "${resource.uid}"}
 	return plugin.DashboardConfig{Cells: []plugin.Panel{
-		{Key: "summary", Label: "Summary", Icon: icon("info"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "mongodb.database.overview", Params: databaseParams}, Config: databaseOverviewDetailConfig(), Span: 2},
-		{Key: "collections", Label: "Collections", Icon: icon("folders"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mongodb.collections.list", Params: databaseParams}, Config: collectionsTableConfig(nil, []string{"mongodb.collection.drop"}, "${resource.uid}"), Span: 2},
-		{Key: "operations", Label: "Operations", Icon: icon("activity"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mongodb.current_ops.list", Params: databaseParams}, Config: currentOpsTableConfig(), Span: 2},
+		{Key: "summary", Label: "Summary", Icon: plugin.Lucide("info"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "mongodb.database.overview", Params: databaseParams}, Config: databaseOverviewDetailConfig(), Span: 2},
+		{Key: "collections", Label: "Collections", Icon: plugin.Lucide("folders"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mongodb.collections.list", Params: databaseParams}, Config: collectionsTableConfig(nil, []string{"mongodb.collection.drop"}, "${resource.uid}"), Span: 2},
+		{Key: "operations", Label: "Operations", Icon: plugin.Lucide("activity"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mongodb.current_ops.list", Params: databaseParams}, Config: currentOpsTableConfig(), Span: 2},
 	}}
 }
 
 func serverOverviewDashboard() plugin.DashboardConfig {
 	return plugin.DashboardConfig{Cells: []plugin.Panel{
-		{Key: "status", Label: "Status", Icon: icon("server"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "mongodb.server.status"}, Config: serverStatusDetailConfig(), Span: 2},
-		{Key: "metrics", Label: "Traffic", Icon: icon("activity"), Type: plugin.PanelMetrics, Source: &plugin.DataSource{RouteID: "mongodb.server.metrics", Method: plugin.MethodWS}, Config: serverMetricsConfig(), Span: 2},
-		{Key: "health", Label: "Health", Icon: icon("shield-check"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mongodb.health.list"}, Config: healthTableConfig(), Span: 2},
-		{Key: "databases", Label: "Databases", Icon: icon("database"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mongodb.databases.list"}, Config: databasesTableConfig(), Span: 2},
+		{Key: "status", Label: "Status", Icon: plugin.Lucide("server"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "mongodb.server.status"}, Config: serverStatusDetailConfig(), Span: 2},
+		{Key: "metrics", Label: "Traffic", Icon: plugin.Lucide("activity"), Type: plugin.PanelMetrics, Source: &plugin.DataSource{RouteID: "mongodb.server.metrics", Method: plugin.MethodWS}, Config: serverMetricsConfig(), Span: 2},
+		{Key: "health", Label: "Health", Icon: plugin.Lucide("shield-check"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mongodb.health.list"}, Config: healthTableConfig(), Span: 2},
+		{Key: "databases", Label: "Databases", Icon: plugin.Lucide("database"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mongodb.databases.list"}, Config: databasesTableConfig(), Span: 2},
 	}}
 }
 
@@ -233,8 +229,8 @@ func documentResource() plugin.ResourceType {
 			Header:     plugin.HeaderSpec{Title: "${resource.name}"},
 			DefaultTab: "document",
 			Tabs: []plugin.Panel{
-				{Key: "document", Label: "Document", Icon: icon("braces"), Type: plugin.PanelDocument, Source: &plugin.DataSource{RouteID: "mongodb.document.read", Params: map[string]string{"id": "${resource.uid}"}}},
-				{Key: "editor", Label: "Editor", Icon: icon("code"), Type: plugin.PanelCodeEditor, Source: &plugin.DataSource{RouteID: "mongodb.document.source", Params: map[string]string{"id": "${resource.uid}"}}, Config: plugin.CodeEditorConfig{Language: "json", SaveRouteID: "mongodb.document.update", SaveMethod: plugin.MethodPut, OriginalKey: "original", SaveParams: map[string]string{"id": "${resource.uid}"}}},
+				{Key: "document", Label: "Document", Icon: plugin.Lucide("braces"), Type: plugin.PanelDocument, Source: &plugin.DataSource{RouteID: "mongodb.document.read", Params: map[string]string{"id": "${resource.uid}"}}},
+				{Key: "editor", Label: "Editor", Icon: plugin.Lucide("code"), Type: plugin.PanelCodeEditor, Source: &plugin.DataSource{RouteID: "mongodb.document.source", Params: map[string]string{"id": "${resource.uid}"}}, Config: plugin.CodeEditorConfig{Language: "json", SaveRouteID: "mongodb.document.update", SaveMethod: plugin.MethodPut, OriginalKey: "original", SaveParams: map[string]string{"id": "${resource.uid}"}}},
 			},
 		},
 	}
@@ -409,12 +405,12 @@ func statusSeverities() map[string]plugin.Severity {
 
 func actions() []plugin.Action {
 	return []plugin.Action{
-		{ID: "mongodb.database.create", Label: "Create database", Icon: icon("plus"), RouteID: "mongodb.database.create"},
-		{ID: "mongodb.collection.create", Label: "Create collection", Icon: icon("plus"), RouteID: "mongodb.collection.create", Params: map[string]string{"database": "${resource.uid}"}, OnSuccess: &plugin.ActionSuccess{SelectTab: "collections"}},
-		{ID: "mongodb.index.create", Label: "Create index", Icon: icon("plus"), RouteID: "mongodb.index.create", Params: collectionParams(), OnSuccess: &plugin.ActionSuccess{SelectTab: "indexes"}},
-		{ID: "mongodb.index.drop", Label: "Drop index", Icon: icon("trash-2"), RouteID: "mongodb.index.drop", Params: map[string]string{"database": "${record.database}", "collection": "${record.collection}", "name": "${record.name}"}, Confirm: true, OnSuccess: &plugin.ActionSuccess{SelectTab: "indexes"}, Bulk: true, Noun: &plugin.Noun{One: "index", Other: "indexes"}},
-		{ID: "mongodb.collection.drop", Label: "Drop collection", Icon: icon("trash-2"), RouteID: "mongodb.collection.drop", Params: collectionParams(), Confirm: true, ConfirmText: "All documents are permanently deleted.", OnSuccess: &plugin.ActionSuccess{Navigate: plugin.NavigateList}, Bulk: true, Noun: &plugin.Noun{One: "collection", Other: "collections"}},
-		{ID: "mongodb.document.create", Label: "Create document", Icon: icon("plus"), RouteID: "mongodb.document.create", Params: collectionParams(), Open: plugin.OpenDialog, Panel: plugin.PanelCodeEditor, Config: plugin.CodeEditorConfig{Language: "json", InitialContent: "{\n  \"name\": \"value\"\n}", SaveRouteID: "mongodb.document.create", SaveMethod: plugin.MethodPost, SaveParams: collectionParams(), SaveBodyKey: "document"}, OnSuccess: &plugin.ActionSuccess{SelectTab: "documents"}},
-		{ID: "mongodb.document.delete", Label: "Delete document", Icon: icon("trash"), RouteID: "mongodb.document.delete", Params: map[string]string{"id": "${resource.uid}"}, Confirm: true, OnSuccess: &plugin.ActionSuccess{Navigate: plugin.NavigateList}, Bulk: true, Noun: &plugin.Noun{One: "document", Other: "documents"}},
+		{ID: "mongodb.database.create", Label: "Create database", Icon: plugin.Lucide("plus"), RouteID: "mongodb.database.create"},
+		{ID: "mongodb.collection.create", Label: "Create collection", Icon: plugin.Lucide("plus"), RouteID: "mongodb.collection.create", Params: map[string]string{"database": "${resource.uid}"}, OnSuccess: &plugin.ActionSuccess{SelectTab: "collections"}},
+		{ID: "mongodb.index.create", Label: "Create index", Icon: plugin.Lucide("plus"), RouteID: "mongodb.index.create", Params: collectionParams(), OnSuccess: &plugin.ActionSuccess{SelectTab: "indexes"}},
+		{ID: "mongodb.index.drop", Label: "Drop index", Icon: plugin.Lucide("trash-2"), RouteID: "mongodb.index.drop", Params: map[string]string{"database": "${record.database}", "collection": "${record.collection}", "name": "${record.name}"}, Confirm: true, OnSuccess: &plugin.ActionSuccess{SelectTab: "indexes"}, Bulk: true, Noun: &plugin.Noun{One: "index", Other: "indexes"}},
+		{ID: "mongodb.collection.drop", Label: "Drop collection", Icon: plugin.Lucide("trash-2"), RouteID: "mongodb.collection.drop", Params: collectionParams(), Confirm: true, ConfirmText: "All documents are permanently deleted.", OnSuccess: &plugin.ActionSuccess{Navigate: plugin.NavigateList}, Bulk: true, Noun: &plugin.Noun{One: "collection", Other: "collections"}},
+		{ID: "mongodb.document.create", Label: "Create document", Icon: plugin.Lucide("plus"), RouteID: "mongodb.document.create", Params: collectionParams(), Open: plugin.OpenDialog, Panel: plugin.PanelCodeEditor, Config: plugin.CodeEditorConfig{Language: "json", InitialContent: "{\n  \"name\": \"value\"\n}", SaveRouteID: "mongodb.document.create", SaveMethod: plugin.MethodPost, SaveParams: collectionParams(), SaveBodyKey: "document"}, OnSuccess: &plugin.ActionSuccess{SelectTab: "documents"}},
+		{ID: "mongodb.document.delete", Label: "Delete document", Icon: plugin.Lucide("trash"), RouteID: "mongodb.document.delete", Params: map[string]string{"id": "${resource.uid}"}, Confirm: true, OnSuccess: &plugin.ActionSuccess{Navigate: plugin.NavigateList}, Bulk: true, Noun: &plugin.Noun{One: "document", Other: "documents"}},
 	}
 }

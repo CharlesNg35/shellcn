@@ -12,7 +12,7 @@ func tree() []plugin.TreeGroup {
 		{
 			Key:   "overview",
 			Label: "Overview",
-			Icon:  lucide("layout-dashboard"),
+			Icon:  plugin.Lucide("layout-dashboard"),
 			Ref:   &plugin.ResourceIdentity{Kind: clusterKind, Name: "Cluster", UID: clusterKind},
 		},
 		kindGroup("node", "Nodes", "server"),
@@ -27,14 +27,14 @@ func tree() []plugin.TreeGroup {
 		plugin.TreeGroup{
 			Key:    "helm",
 			Label:  "Helm",
-			Icon:   plugin.Icon{Type: plugin.IconLucide, Value: "ship-wheel"},
+			Icon:   plugin.Lucide("ship-wheel"),
 			Source: plugin.DataSource{RouteID: "kubernetes.tree.helm"},
 		},
 		categoryGroup("access"),
 		plugin.TreeGroup{
 			Key:    "customresources",
 			Label:  "Custom Resources",
-			Icon:   plugin.Icon{Type: plugin.IconLucide, Value: "puzzle"},
+			Icon:   plugin.Lucide("puzzle"),
 			Source: plugin.DataSource{RouteID: "kubernetes.tree.crds"},
 		},
 	)
@@ -47,7 +47,7 @@ func kindGroup(kindName, label, icon string) plugin.TreeGroup {
 	return plugin.TreeGroup{
 		Key:          kindName + "s",
 		Label:        label,
-		Icon:         plugin.Icon{Type: plugin.IconLucide, Value: icon},
+		Icon:         plugin.Lucide(icon),
 		ResourceKind: kindName,
 	}
 }
@@ -58,7 +58,7 @@ func categoryGroup(key string) plugin.TreeGroup {
 			return plugin.TreeGroup{
 				Key:    c.key,
 				Label:  c.label,
-				Icon:   plugin.Icon{Type: plugin.IconLucide, Value: c.icon},
+				Icon:   plugin.Lucide(c.icon),
 				Source: plugin.DataSource{RouteID: "kubernetes.tree.category", Params: map[string]string{"category": c.key}},
 			}
 		}
@@ -70,7 +70,7 @@ func kindLeaf(k kind) plugin.TreeNode {
 	return plugin.TreeNode{
 		Key:          "kind:" + k.name,
 		Label:        k.title,
-		Icon:         plugin.Icon{Type: plugin.IconLucide, Value: k.icon},
+		Icon:         plugin.Lucide(k.icon),
 		Leaf:         true,
 		ResourceKind: k.name,
 	}
@@ -92,7 +92,7 @@ func TreeCategory(rc *plugin.RequestContext) (any, error) {
 				nodes = append(nodes, plugin.TreeNode{
 					Key:            cat + ":" + k.subgroup,
 					Label:          subgroupLabels[k.subgroup],
-					Icon:           plugin.Icon{Type: plugin.IconLucide, Value: "folder"},
+					Icon:           plugin.Lucide("folder"),
 					ChildrenSource: &plugin.DataSource{RouteID: "kubernetes.tree.subgroup", Params: map[string]string{"subgroup": k.subgroup}},
 				})
 			}
@@ -104,7 +104,7 @@ func TreeCategory(rc *plugin.RequestContext) (any, error) {
 		nodes = append(nodes, plugin.TreeNode{
 			Key:            "network:gatewayapi",
 			Label:          "Gateway API",
-			Icon:           plugin.Icon{Type: plugin.IconLucide, Value: "globe"},
+			Icon:           plugin.Lucide("globe"),
 			ChildrenSource: &plugin.DataSource{RouteID: "kubernetes.tree.gatewayapi"},
 		})
 	}

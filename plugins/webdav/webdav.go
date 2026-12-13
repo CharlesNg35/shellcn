@@ -31,7 +31,7 @@ func (p *Plugin) Manifest() plugin.Manifest {
 		Version:             "0.1.0",
 		Title:               "WebDAV",
 		Description:         "File browser for WebDAV endpoints.",
-		Icon:                plugin.Icon{Type: plugin.IconLucide, Value: "cloud"},
+		Icon:                plugin.Lucide("cloud"),
 		Category:            plugin.CategoryFiles,
 		Config:              configSchema(),
 		Capabilities:        []plugin.Capability{"filesystem"},

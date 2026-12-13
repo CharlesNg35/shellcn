@@ -11,7 +11,7 @@ func haResource() plugin.ResourceType {
 		Detail: plugin.DetailView{
 			Header: plugin.HeaderSpec{Title: "${resource.name}", StatusField: "state", Severities: statusSeverities},
 			Tabs: []plugin.Panel{
-				{Key: "detail", Label: "Detail", Icon: icon("shield-check"), Type: plugin.PanelObjectDetail, Config: genericInventoryDetail()},
+				{Key: "detail", Label: "Detail", Icon: plugin.Lucide("shield-check"), Type: plugin.PanelObjectDetail, Config: genericInventoryDetail()},
 			},
 		},
 	}
@@ -26,7 +26,7 @@ func poolResource() plugin.ResourceType {
 		Detail: plugin.DetailView{
 			Header: plugin.HeaderSpec{Title: "${resource.name}"},
 			Tabs: []plugin.Panel{
-				{Key: "detail", Label: "Detail", Icon: icon("folder-kanban"), Type: plugin.PanelObjectDetail, Config: genericInventoryDetail()},
+				{Key: "detail", Label: "Detail", Icon: plugin.Lucide("folder-kanban"), Type: plugin.PanelObjectDetail, Config: genericInventoryDetail()},
 			},
 		},
 	}
@@ -41,7 +41,7 @@ func replicationResource() plugin.ResourceType {
 		Detail: plugin.DetailView{
 			Header: plugin.HeaderSpec{Title: "${resource.name}", StatusField: "state", Severities: statusSeverities},
 			Tabs: []plugin.Panel{
-				{Key: "detail", Label: "Detail", Icon: icon("copy-check"), Type: plugin.PanelObjectDetail, Config: genericInventoryDetail()},
+				{Key: "detail", Label: "Detail", Icon: plugin.Lucide("copy-check"), Type: plugin.PanelObjectDetail, Config: genericInventoryDetail()},
 			},
 		},
 	}

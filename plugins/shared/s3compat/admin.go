@@ -30,10 +30,6 @@ const (
 // is portable across both backends.
 var bucketNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$`)
 
-func icon(name string) plugin.Icon {
-	return plugin.Icon{Type: plugin.IconLucide, Value: name}
-}
-
 func routeID(protocol, suffix string) string {
 	return protocol + "." + suffix
 }
@@ -69,7 +65,7 @@ func AWSRegionOptions() []plugin.Option {
 // the account's buckets here.
 func BucketTab(protocol string) plugin.Panel {
 	return plugin.Panel{
-		Key: "buckets", Label: "Buckets", Icon: icon("database"),
+		Key: "buckets", Label: "Buckets", Icon: plugin.Lucide("database"),
 		Type:   plugin.PanelTable,
 		Source: &plugin.DataSource{RouteID: routeID(protocol, "buckets.list")},
 		Config: plugin.TableConfig{
@@ -100,10 +96,10 @@ func bucketColumns() []plugin.Column {
 
 func Actions(protocol string) []plugin.Action {
 	return []plugin.Action{
-		{ID: routeID(protocol, "bucket.create"), Label: "Create bucket", Icon: icon("plus"), RouteID: routeID(protocol, "bucket.create")},
-		{ID: routeID(protocol, "bucket.versions"), Label: "Versions", Icon: icon("layers-3"), RouteID: routeID(protocol, "bucket.versions"), Params: bucketParams(), Open: plugin.OpenDialog, Panel: plugin.PanelTable, Config: bucketVersionsTableConfig()},
-		{ID: routeID(protocol, "bucket.delete"), Label: "Delete", Icon: icon("trash-2"), RouteID: routeID(protocol, "bucket.delete"), Params: bucketParams(), Confirm: true, ConfirmText: "A bucket must be empty to be deleted.", Bulk: true, Noun: &plugin.Noun{One: "bucket", Other: "buckets"}},
-		{ID: routeID(protocol, "bucket.versioning.set"), Label: "Edit versioning", Icon: icon("history"), RouteID: routeID(protocol, "bucket.versioning.set"), Params: bucketParams(), Confirm: true, ConfirmText: "Change bucket versioning? After versioning is enabled, S3 only allows suspending it."},
+		{ID: routeID(protocol, "bucket.create"), Label: "Create bucket", Icon: plugin.Lucide("plus"), RouteID: routeID(protocol, "bucket.create")},
+		{ID: routeID(protocol, "bucket.versions"), Label: "Versions", Icon: plugin.Lucide("layers-3"), RouteID: routeID(protocol, "bucket.versions"), Params: bucketParams(), Open: plugin.OpenDialog, Panel: plugin.PanelTable, Config: bucketVersionsTableConfig()},
+		{ID: routeID(protocol, "bucket.delete"), Label: "Delete", Icon: plugin.Lucide("trash-2"), RouteID: routeID(protocol, "bucket.delete"), Params: bucketParams(), Confirm: true, ConfirmText: "A bucket must be empty to be deleted.", Bulk: true, Noun: &plugin.Noun{One: "bucket", Other: "buckets"}},
+		{ID: routeID(protocol, "bucket.versioning.set"), Label: "Edit versioning", Icon: plugin.Lucide("history"), RouteID: routeID(protocol, "bucket.versioning.set"), Params: bucketParams(), Confirm: true, ConfirmText: "Change bucket versioning? After versioning is enabled, S3 only allows suspending it."},
 	}
 }
 

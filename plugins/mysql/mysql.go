@@ -44,14 +44,10 @@ func (p *Plugin) Connect(ctx context.Context, cfg plugin.ConnectConfig) (plugin.
 	return connect(ctx, cfg)
 }
 
-func icon(name string) plugin.Icon {
-	return plugin.Icon{Type: plugin.IconLucide, Value: name}
-}
-
 func tree() []plugin.TreeGroup {
 	return []plugin.TreeGroup{
-		{Key: "databases", Label: "Databases", Icon: icon("database"), Source: plugin.DataSource{RouteID: "mysql.databases.tree"}, Ref: &plugin.ResourceIdentity{Kind: "server", Name: "Databases", UID: "server"}},
-		{Key: "users", Label: "Users", Icon: icon("users"), Source: plugin.DataSource{RouteID: "mysql.users.tree"}, ResourceKind: "user"},
+		{Key: "databases", Label: "Databases", Icon: plugin.Lucide("database"), Source: plugin.DataSource{RouteID: "mysql.databases.tree"}, Ref: &plugin.ResourceIdentity{Kind: "server", Name: "Databases", UID: "server"}},
+		{Key: "users", Label: "Users", Icon: plugin.Lucide("users"), Source: plugin.DataSource{RouteID: "mysql.users.tree"}, ResourceKind: "user"},
 	}
 }
 
@@ -76,8 +72,8 @@ func serverResource() plugin.ResourceType {
 		Detail: plugin.DetailView{
 			Header: plugin.HeaderSpec{Title: "Databases"},
 			Tabs: []plugin.Panel{
-				{Key: "databases", Label: "Databases", Icon: icon("database"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mysql.databases.list"}, Config: databasesTableConfig([]string{"mysql.database.create"})},
-				{Key: "console", Label: "SQL", Icon: icon("square-terminal"), Type: plugin.PanelQueryEditor, Source: &plugin.DataSource{RouteID: "mysql.query", Method: plugin.MethodWS}, Config: queryConfig("SELECT VERSION();")},
+				{Key: "databases", Label: "Databases", Icon: plugin.Lucide("database"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mysql.databases.list"}, Config: databasesTableConfig([]string{"mysql.database.create"})},
+				{Key: "console", Label: "SQL", Icon: plugin.Lucide("square-terminal"), Type: plugin.PanelQueryEditor, Source: &plugin.DataSource{RouteID: "mysql.query", Method: plugin.MethodWS}, Config: queryConfig("SELECT VERSION();")},
 			},
 		},
 	}
@@ -106,12 +102,12 @@ func databaseResource() plugin.ResourceType {
 		Detail: plugin.DetailView{
 			Header: plugin.HeaderSpec{Title: "${resource.name}"},
 			Tabs: []plugin.Panel{
-				{Key: "overview", Label: "Overview", Icon: icon("gauge"), Type: plugin.PanelDashboard, Config: databaseOverviewDashboard()},
-				{Key: "tables", Label: "Tables", Icon: icon("table-2"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mysql.tables.list", Params: map[string]string{"database": "${resource.uid}"}}, Config: tablesTableConfig([]string{"mysql.table.create"}, []string{"mysql.table.truncate", "mysql.table.drop"})},
-				{Key: "relations", Label: "Relationships", Icon: icon("workflow"), Type: plugin.PanelGraph, Source: &plugin.DataSource{RouteID: "mysql.relations.graph", Params: map[string]string{"database": "${resource.uid}"}}, Config: plugin.GraphConfig{Layout: plugin.GraphLayoutGrid, FitView: true}},
-				{Key: "views", Label: "Views", Icon: icon("panel-top"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mysql.views.list", Params: map[string]string{"database": "${resource.uid}"}}, Config: viewsTableConfig([]string{"mysql.view.drop"})},
-				{Key: "routines", Label: "Routines", Icon: icon("function-square"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mysql.routines.list", Params: map[string]string{"database": "${resource.uid}"}}, Config: routinesTableConfig()},
-				{Key: "query", Label: "SQL", Icon: icon("square-terminal"), Type: plugin.PanelQueryEditor, Source: &plugin.DataSource{RouteID: "mysql.query", Method: plugin.MethodWS, Params: map[string]string{"database": "${resource.uid}"}}, Config: queryConfig("SELECT VERSION();", map[string]string{"database": "${resource.uid}"})},
+				{Key: "overview", Label: "Overview", Icon: plugin.Lucide("gauge"), Type: plugin.PanelDashboard, Config: databaseOverviewDashboard()},
+				{Key: "tables", Label: "Tables", Icon: plugin.Lucide("table-2"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mysql.tables.list", Params: map[string]string{"database": "${resource.uid}"}}, Config: tablesTableConfig([]string{"mysql.table.create"}, []string{"mysql.table.truncate", "mysql.table.drop"})},
+				{Key: "relations", Label: "Relationships", Icon: plugin.Lucide("workflow"), Type: plugin.PanelGraph, Source: &plugin.DataSource{RouteID: "mysql.relations.graph", Params: map[string]string{"database": "${resource.uid}"}}, Config: plugin.GraphConfig{Layout: plugin.GraphLayoutGrid, FitView: true}},
+				{Key: "views", Label: "Views", Icon: plugin.Lucide("panel-top"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mysql.views.list", Params: map[string]string{"database": "${resource.uid}"}}, Config: viewsTableConfig([]string{"mysql.view.drop"})},
+				{Key: "routines", Label: "Routines", Icon: plugin.Lucide("function-square"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mysql.routines.list", Params: map[string]string{"database": "${resource.uid}"}}, Config: routinesTableConfig()},
+				{Key: "query", Label: "SQL", Icon: plugin.Lucide("square-terminal"), Type: plugin.PanelQueryEditor, Source: &plugin.DataSource{RouteID: "mysql.query", Method: plugin.MethodWS, Params: map[string]string{"database": "${resource.uid}"}}, Config: queryConfig("SELECT VERSION();", map[string]string{"database": "${resource.uid}"})},
 			},
 		},
 	}
@@ -129,12 +125,12 @@ func tableResource() plugin.ResourceType {
 		Detail: plugin.DetailView{
 			Header: plugin.HeaderSpec{Title: "${resource.namespace}.${resource.name}"},
 			Tabs: []plugin.Panel{
-				{Key: "data", Label: "Data", Icon: icon("table"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mysql.table.rows", Params: tableParams()}, Config: dataGridConfig()},
-				{Key: "columns", Label: "Columns", Icon: icon("columns-3"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mysql.table.columns", Params: tableParams()}, Config: columnsTableConfig([]string{"mysql.column.add"}, []string{"mysql.column.alter", "mysql.column.drop"})},
-				{Key: "indexes", Label: "Indexes", Icon: icon("key-round"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mysql.table.indexes", Params: tableParams()}, Config: indexesTableConfig([]string{"mysql.index.create"}, []string{"mysql.index.drop"})},
-				{Key: "constraints", Label: "Constraints", Icon: icon("shield-check"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mysql.table.constraints", Params: tableParams()}, Config: constraintsTableConfig([]string{"mysql.constraint.add"}, []string{"mysql.constraint.drop"})},
-				{Key: "ddl", Label: "DDL", Icon: icon("code"), Type: plugin.PanelDocument, Source: &plugin.DataSource{RouteID: "mysql.table.ddl", Params: tableParams()}, Config: sqlDocument()},
-				{Key: "query", Label: "SQL", Icon: icon("square-terminal"), Type: plugin.PanelQueryEditor, Source: &plugin.DataSource{RouteID: "mysql.query", Method: plugin.MethodWS, Params: map[string]string{"database": "${resource.namespace}"}}, Config: queryConfig("SELECT * FROM `${resource.namespace}`.`${resource.name}` LIMIT 100;", map[string]string{"database": "${resource.namespace}"})},
+				{Key: "data", Label: "Data", Icon: plugin.Lucide("table"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mysql.table.rows", Params: tableParams()}, Config: dataGridConfig()},
+				{Key: "columns", Label: "Columns", Icon: plugin.Lucide("columns-3"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mysql.table.columns", Params: tableParams()}, Config: columnsTableConfig([]string{"mysql.column.add"}, []string{"mysql.column.alter", "mysql.column.drop"})},
+				{Key: "indexes", Label: "Indexes", Icon: plugin.Lucide("key-round"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mysql.table.indexes", Params: tableParams()}, Config: indexesTableConfig([]string{"mysql.index.create"}, []string{"mysql.index.drop"})},
+				{Key: "constraints", Label: "Constraints", Icon: plugin.Lucide("shield-check"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mysql.table.constraints", Params: tableParams()}, Config: constraintsTableConfig([]string{"mysql.constraint.add"}, []string{"mysql.constraint.drop"})},
+				{Key: "ddl", Label: "DDL", Icon: plugin.Lucide("code"), Type: plugin.PanelDocument, Source: &plugin.DataSource{RouteID: "mysql.table.ddl", Params: tableParams()}, Config: sqlDocument()},
+				{Key: "query", Label: "SQL", Icon: plugin.Lucide("square-terminal"), Type: plugin.PanelQueryEditor, Source: &plugin.DataSource{RouteID: "mysql.query", Method: plugin.MethodWS, Params: map[string]string{"database": "${resource.namespace}"}}, Config: queryConfig("SELECT * FROM `${resource.namespace}`.`${resource.name}` LIMIT 100;", map[string]string{"database": "${resource.namespace}"})},
 			},
 		},
 	}
@@ -149,9 +145,9 @@ func viewResource() plugin.ResourceType {
 			Detail: []string{"mysql.view.drop"},
 		},
 		Detail: plugin.DetailView{Header: plugin.HeaderSpec{Title: "${resource.namespace}.${resource.name}"}, Tabs: []plugin.Panel{
-			{Key: "data", Label: "Data", Icon: icon("table-properties"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mysql.view.rows", Params: tableParams()}, Config: plugin.TableConfig{Exportable: true, EmptyText: "No rows returned."}},
-			{Key: "definition", Label: "Definition", Icon: icon("code"), Type: plugin.PanelDocument, Source: &plugin.DataSource{RouteID: "mysql.view.definition", Params: tableParams()}, Config: sqlDocument()},
-			{Key: "query", Label: "SQL", Icon: icon("square-terminal"), Type: plugin.PanelQueryEditor, Source: &plugin.DataSource{RouteID: "mysql.query", Method: plugin.MethodWS, Params: map[string]string{"database": "${resource.namespace}"}}, Config: queryConfig("SELECT * FROM `${resource.namespace}`.`${resource.name}` LIMIT 100;", map[string]string{"database": "${resource.namespace}"})},
+			{Key: "data", Label: "Data", Icon: plugin.Lucide("table-properties"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mysql.view.rows", Params: tableParams()}, Config: plugin.TableConfig{Exportable: true, EmptyText: "No rows returned."}},
+			{Key: "definition", Label: "Definition", Icon: plugin.Lucide("code"), Type: plugin.PanelDocument, Source: &plugin.DataSource{RouteID: "mysql.view.definition", Params: tableParams()}, Config: sqlDocument()},
+			{Key: "query", Label: "SQL", Icon: plugin.Lucide("square-terminal"), Type: plugin.PanelQueryEditor, Source: &plugin.DataSource{RouteID: "mysql.query", Method: plugin.MethodWS, Params: map[string]string{"database": "${resource.namespace}"}}, Config: queryConfig("SELECT * FROM `${resource.namespace}`.`${resource.name}` LIMIT 100;", map[string]string{"database": "${resource.namespace}"})},
 		}},
 	}
 }
@@ -161,7 +157,7 @@ func routineResource() plugin.ResourceType {
 		Kind: "routine", Title: "Routines",
 		List: plugin.DataSource{RouteID: "mysql.routines.list"}, Columns: routineColumns(),
 		Detail: plugin.DetailView{Header: plugin.HeaderSpec{Title: "${resource.namespace}.${resource.name}"}, Tabs: []plugin.Panel{
-			{Key: "definition", Label: "Definition", Icon: icon("code"), Type: plugin.PanelDocument, Source: &plugin.DataSource{RouteID: "mysql.routine.definition", Params: map[string]string{"id": "${resource.uid}"}}, Config: sqlDocument()},
+			{Key: "definition", Label: "Definition", Icon: plugin.Lucide("code"), Type: plugin.PanelDocument, Source: &plugin.DataSource{RouteID: "mysql.routine.definition", Params: map[string]string{"id": "${resource.uid}"}}, Config: sqlDocument()},
 		}},
 	}
 }
@@ -182,8 +178,8 @@ func userResource() plugin.ResourceType {
 			Detail:  []string{"mysql.user.grant", "mysql.user.drop"},
 		},
 		Detail: plugin.DetailView{Header: plugin.HeaderSpec{Title: "${resource.name}"}, Tabs: []plugin.Panel{
-			{Key: "overview", Label: "Overview", Icon: icon("info"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "mysql.user.overview", Params: map[string]string{"user": "${resource.name}", "host": "${resource.namespace}"}}, Config: userOverviewDetailConfig()},
-			{Key: "grants", Label: "Grants", Icon: icon("key-round"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mysql.user.grants", Params: map[string]string{"user": "${resource.name}", "host": "${resource.namespace}"}}, Config: plugin.TableConfig{Columns: []plugin.Column{{Key: "grant", Label: "Grant", Width: "60rem"}}, EmptyText: "No grants.", Exportable: true}},
+			{Key: "overview", Label: "Overview", Icon: plugin.Lucide("info"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "mysql.user.overview", Params: map[string]string{"user": "${resource.name}", "host": "${resource.namespace}"}}, Config: userOverviewDetailConfig()},
+			{Key: "grants", Label: "Grants", Icon: plugin.Lucide("key-round"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mysql.user.grants", Params: map[string]string{"user": "${resource.name}", "host": "${resource.namespace}"}}, Config: plugin.TableConfig{Columns: []plugin.Column{{Key: "grant", Label: "Grant", Width: "60rem"}}, EmptyText: "No grants.", Exportable: true}},
 		}},
 	}
 }
@@ -191,7 +187,7 @@ func userResource() plugin.ResourceType {
 func databaseOverviewDashboard() plugin.DashboardConfig {
 	databaseParams := map[string]string{"database": "${resource.uid}"}
 	return plugin.DashboardConfig{Cells: []plugin.Panel{
-		{Key: "summary", Label: "Summary", Icon: icon("info"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "mysql.database.overview", Params: databaseParams}, Config: databaseOverviewDetailConfig(), Span: 2},
+		{Key: "summary", Label: "Summary", Icon: plugin.Lucide("info"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "mysql.database.overview", Params: databaseParams}, Config: databaseOverviewDetailConfig(), Span: 2},
 	}}
 }
 
@@ -323,23 +319,23 @@ func constraintColumns() []plugin.Column {
 func actions() []plugin.Action {
 	userTarget := "${resource.name}@${resource.namespace}"
 	return []plugin.Action{
-		{ID: "mysql.database.create", Label: "Create database", Icon: icon("plus"), RouteID: "mysql.database.create"},
-		{ID: "mysql.table.create", Label: "Create table", Icon: icon("plus"), RouteID: "mysql.table.create", Params: map[string]string{"database": "${resource.uid}"}, OnSuccess: &plugin.ActionSuccess{SelectTab: "tables"}},
-		{ID: "mysql.column.add", Label: "Add column", Icon: icon("columns-3"), RouteID: "mysql.column.add", Params: tableParams(), OnSuccess: &plugin.ActionSuccess{SelectTab: "columns"}},
-		{ID: "mysql.column.drop", Label: "Drop column", Icon: icon("trash"), RouteID: "mysql.column.drop", Params: map[string]string{"database": "${record.database}", "table": "${record.table}", "name": "${record.name}"}, Confirm: true, ConfirmText: "Column data is permanently removed.", OnSuccess: &plugin.ActionSuccess{SelectTab: "columns"}, Bulk: true, Noun: &plugin.Noun{One: "column", Other: "columns"}},
-		{ID: "mysql.index.create", Label: "Create index", Icon: icon("plus"), RouteID: "mysql.index.create", Params: tableParams(), OnSuccess: &plugin.ActionSuccess{SelectTab: "indexes"}},
-		{ID: "mysql.index.drop", Label: "Drop index", Icon: icon("trash"), RouteID: "mysql.index.drop", Params: map[string]string{"database": "${record.database}", "table": "${record.table}", "name": "${record.name}"}, Confirm: true, OnSuccess: &plugin.ActionSuccess{SelectTab: "indexes"}, Bulk: true, Noun: &plugin.Noun{One: "index", Other: "indexes"}},
-		{ID: "mysql.table.row.delete", Label: "Delete row", Icon: icon("trash"), RouteID: "mysql.table.row.delete", Params: tableParams(), Body: map[string]any{"key": "${record._key}"}, Confirm: true, ConfirmText: "This cannot be undone.", VisibleWhen: &plugin.Condition{AllOf: []plugin.Rule{{Field: "_key", Op: plugin.OpNotEmpty}}}, Bulk: true, Noun: &plugin.Noun{One: "row", Other: "rows"}},
-		{ID: "mysql.table.truncate", Label: "Truncate", Icon: icon("eraser"), RouteID: "mysql.table.truncate", Params: tableParams(), Confirm: true, ConfirmText: "Every row is deleted.", Group: "Danger zone", Bulk: true, Noun: &plugin.Noun{One: "table", Other: "tables"}},
-		{ID: "mysql.table.drop", Label: "Drop table", Icon: icon("trash-2"), RouteID: "mysql.table.drop", Params: tableParams(), Confirm: true, ConfirmText: "Table definitions and data are permanently deleted.", OnSuccess: &plugin.ActionSuccess{Navigate: plugin.NavigateList}, Group: "Danger zone", Bulk: true, Noun: &plugin.Noun{One: "table", Other: "tables"}},
-		{ID: "mysql.table.rename", Label: "Rename table", Icon: icon("pencil"), RouteID: "mysql.table.rename", Params: tableParams(), OnSuccess: &plugin.ActionSuccess{Navigate: plugin.NavigateList}},
-		{ID: "mysql.view.drop", Label: "Drop view", Icon: icon("trash-2"), RouteID: "mysql.view.drop", Params: map[string]string{"database": "${resource.namespace}", "view": "${resource.name}"}, Confirm: true, OnSuccess: &plugin.ActionSuccess{Navigate: plugin.NavigateList}, Bulk: true, Noun: &plugin.Noun{One: "view", Other: "views"}},
-		{ID: "mysql.database.drop", Label: "Drop database", Icon: icon("trash-2"), RouteID: "mysql.database.drop", Params: map[string]string{"database": "${resource.uid}"}, Confirm: true, ConfirmText: "All tables, views and data are permanently deleted.", OnSuccess: &plugin.ActionSuccess{Navigate: plugin.NavigateList}, Bulk: true, Noun: &plugin.Noun{One: "database", Other: "databases"}},
-		{ID: "mysql.constraint.add", Label: "Add constraint", Icon: icon("plus"), RouteID: "mysql.constraint.add", Params: tableParams(), OnSuccess: &plugin.ActionSuccess{SelectTab: "constraints"}},
-		{ID: "mysql.constraint.drop", Label: "Drop constraint", Icon: icon("trash"), RouteID: "mysql.constraint.drop", Params: map[string]string{"database": "${record.database}", "table": "${record.table}", "name": "${record.name}", "type": "${record.type}"}, Confirm: true, OnSuccess: &plugin.ActionSuccess{SelectTab: "constraints"}, Bulk: true, Noun: &plugin.Noun{One: "constraint", Other: "constraints"}},
-		{ID: "mysql.column.alter", Label: "Alter column", Icon: icon("pencil"), RouteID: "mysql.column.alter", Params: map[string]string{"database": "${record.database}", "table": "${record.table}", "name": "${record.name}"}, OnSuccess: &plugin.ActionSuccess{SelectTab: "columns"}},
-		{ID: "mysql.user.create", Label: "Create user", Icon: icon("user-plus"), RouteID: "mysql.user.create", Confirm: true, ConfirmText: "Create this MySQL user?", OnSuccess: &plugin.ActionSuccess{Navigate: plugin.NavigateList}},
-		{ID: "mysql.user.grant", Label: "Grant privileges", Icon: icon("shield-plus"), RouteID: "mysql.user.grant", Params: map[string]string{"user": "${resource.name}", "host": "${resource.namespace}"}, Target: userTarget, ConfirmPhrase: userTarget, Confirm: true, ConfirmText: "Grant these privileges to this MySQL user?"},
-		{ID: "mysql.user.drop", Label: "Drop user", Icon: icon("trash-2"), RouteID: "mysql.user.drop", Params: map[string]string{"user": "${resource.name}", "host": "${resource.namespace}"}, Target: userTarget, Confirm: true, ConfirmText: "Their privileges are permanently removed.", ConfirmTextOne: "Its privileges are permanently removed.", OnSuccess: &plugin.ActionSuccess{Navigate: plugin.NavigateList}, Group: "Danger zone", Bulk: true, Noun: &plugin.Noun{One: "user", Other: "users"}},
+		{ID: "mysql.database.create", Label: "Create database", Icon: plugin.Lucide("plus"), RouteID: "mysql.database.create"},
+		{ID: "mysql.table.create", Label: "Create table", Icon: plugin.Lucide("plus"), RouteID: "mysql.table.create", Params: map[string]string{"database": "${resource.uid}"}, OnSuccess: &plugin.ActionSuccess{SelectTab: "tables"}},
+		{ID: "mysql.column.add", Label: "Add column", Icon: plugin.Lucide("columns-3"), RouteID: "mysql.column.add", Params: tableParams(), OnSuccess: &plugin.ActionSuccess{SelectTab: "columns"}},
+		{ID: "mysql.column.drop", Label: "Drop column", Icon: plugin.Lucide("trash"), RouteID: "mysql.column.drop", Params: map[string]string{"database": "${record.database}", "table": "${record.table}", "name": "${record.name}"}, Confirm: true, ConfirmText: "Column data is permanently removed.", OnSuccess: &plugin.ActionSuccess{SelectTab: "columns"}, Bulk: true, Noun: &plugin.Noun{One: "column", Other: "columns"}},
+		{ID: "mysql.index.create", Label: "Create index", Icon: plugin.Lucide("plus"), RouteID: "mysql.index.create", Params: tableParams(), OnSuccess: &plugin.ActionSuccess{SelectTab: "indexes"}},
+		{ID: "mysql.index.drop", Label: "Drop index", Icon: plugin.Lucide("trash"), RouteID: "mysql.index.drop", Params: map[string]string{"database": "${record.database}", "table": "${record.table}", "name": "${record.name}"}, Confirm: true, OnSuccess: &plugin.ActionSuccess{SelectTab: "indexes"}, Bulk: true, Noun: &plugin.Noun{One: "index", Other: "indexes"}},
+		{ID: "mysql.table.row.delete", Label: "Delete row", Icon: plugin.Lucide("trash"), RouteID: "mysql.table.row.delete", Params: tableParams(), Body: map[string]any{"key": "${record._key}"}, Confirm: true, ConfirmText: "This cannot be undone.", VisibleWhen: &plugin.Condition{AllOf: []plugin.Rule{{Field: "_key", Op: plugin.OpNotEmpty}}}, Bulk: true, Noun: &plugin.Noun{One: "row", Other: "rows"}},
+		{ID: "mysql.table.truncate", Label: "Truncate", Icon: plugin.Lucide("eraser"), RouteID: "mysql.table.truncate", Params: tableParams(), Confirm: true, ConfirmText: "Every row is deleted.", Group: "Danger zone", Bulk: true, Noun: &plugin.Noun{One: "table", Other: "tables"}},
+		{ID: "mysql.table.drop", Label: "Drop table", Icon: plugin.Lucide("trash-2"), RouteID: "mysql.table.drop", Params: tableParams(), Confirm: true, ConfirmText: "Table definitions and data are permanently deleted.", OnSuccess: &plugin.ActionSuccess{Navigate: plugin.NavigateList}, Group: "Danger zone", Bulk: true, Noun: &plugin.Noun{One: "table", Other: "tables"}},
+		{ID: "mysql.table.rename", Label: "Rename table", Icon: plugin.Lucide("pencil"), RouteID: "mysql.table.rename", Params: tableParams(), OnSuccess: &plugin.ActionSuccess{Navigate: plugin.NavigateList}},
+		{ID: "mysql.view.drop", Label: "Drop view", Icon: plugin.Lucide("trash-2"), RouteID: "mysql.view.drop", Params: map[string]string{"database": "${resource.namespace}", "view": "${resource.name}"}, Confirm: true, OnSuccess: &plugin.ActionSuccess{Navigate: plugin.NavigateList}, Bulk: true, Noun: &plugin.Noun{One: "view", Other: "views"}},
+		{ID: "mysql.database.drop", Label: "Drop database", Icon: plugin.Lucide("trash-2"), RouteID: "mysql.database.drop", Params: map[string]string{"database": "${resource.uid}"}, Confirm: true, ConfirmText: "All tables, views and data are permanently deleted.", OnSuccess: &plugin.ActionSuccess{Navigate: plugin.NavigateList}, Bulk: true, Noun: &plugin.Noun{One: "database", Other: "databases"}},
+		{ID: "mysql.constraint.add", Label: "Add constraint", Icon: plugin.Lucide("plus"), RouteID: "mysql.constraint.add", Params: tableParams(), OnSuccess: &plugin.ActionSuccess{SelectTab: "constraints"}},
+		{ID: "mysql.constraint.drop", Label: "Drop constraint", Icon: plugin.Lucide("trash"), RouteID: "mysql.constraint.drop", Params: map[string]string{"database": "${record.database}", "table": "${record.table}", "name": "${record.name}", "type": "${record.type}"}, Confirm: true, OnSuccess: &plugin.ActionSuccess{SelectTab: "constraints"}, Bulk: true, Noun: &plugin.Noun{One: "constraint", Other: "constraints"}},
+		{ID: "mysql.column.alter", Label: "Alter column", Icon: plugin.Lucide("pencil"), RouteID: "mysql.column.alter", Params: map[string]string{"database": "${record.database}", "table": "${record.table}", "name": "${record.name}"}, OnSuccess: &plugin.ActionSuccess{SelectTab: "columns"}},
+		{ID: "mysql.user.create", Label: "Create user", Icon: plugin.Lucide("user-plus"), RouteID: "mysql.user.create", Confirm: true, ConfirmText: "Create this MySQL user?", OnSuccess: &plugin.ActionSuccess{Navigate: plugin.NavigateList}},
+		{ID: "mysql.user.grant", Label: "Grant privileges", Icon: plugin.Lucide("shield-plus"), RouteID: "mysql.user.grant", Params: map[string]string{"user": "${resource.name}", "host": "${resource.namespace}"}, Target: userTarget, ConfirmPhrase: userTarget, Confirm: true, ConfirmText: "Grant these privileges to this MySQL user?"},
+		{ID: "mysql.user.drop", Label: "Drop user", Icon: plugin.Lucide("trash-2"), RouteID: "mysql.user.drop", Params: map[string]string{"user": "${resource.name}", "host": "${resource.namespace}"}, Target: userTarget, Confirm: true, ConfirmText: "Their privileges are permanently removed.", ConfirmTextOne: "Its privileges are permanently removed.", OnSuccess: &plugin.ActionSuccess{Navigate: plugin.NavigateList}, Group: "Danger zone", Bulk: true, Noun: &plugin.Noun{One: "user", Other: "users"}},
 	}
 }

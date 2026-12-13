@@ -49,10 +49,10 @@ func sampleManifest() (plugin.Manifest, []plugin.Route) {
 			},
 		}}},
 		Tabs: []plugin.Panel{{
-			Key: "terminal", Label: "Terminal", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "terminal"},
+			Key: "terminal", Label: "Terminal", Icon: plugin.Lucide("terminal"),
 			Type: plugin.PanelTerminal, Source: &plugin.DataSource{RouteID: "sample.shell", Method: plugin.MethodWS},
 		}, {
-			Key: "files", Label: "Files", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "folder"},
+			Key: "files", Label: "Files", Icon: plugin.Lucide("folder"),
 			Type: plugin.PanelFileBrowser, Source: &plugin.DataSource{RouteID: "sample.files.list", Params: map[string]string{"path": "/"}},
 			Config: plugin.FileBrowserConfig{
 				PathParam: "path",
@@ -111,7 +111,7 @@ func sampleManifest() (plugin.Manifest, []plugin.Route) {
 			},
 		}},
 		Actions: []plugin.Action{{
-			ID: "sample.start", Label: "Start", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "play"},
+			ID: "sample.start", Label: "Start", Icon: plugin.Lucide("play"),
 			RouteID: "sample.start", Params: map[string]string{"id": "${resource.uid}"}, Body: map[string]any{"force": "${record.force}"},
 			Confirm: true, ConfirmText: "Start it?", Bulk: true,
 			EnabledWhen: &plugin.Condition{AllOf: []plugin.Rule{{Field: "state", Op: plugin.OpEq, Value: "stopped"}}},
