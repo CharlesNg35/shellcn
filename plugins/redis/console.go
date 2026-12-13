@@ -18,13 +18,21 @@ const keyInterrupt = 0x03
 // abandoned line stays visible and a fresh prompt follows, as in a shell.
 const cancelLine = "\x1b[F^C\r"
 
-// consoleCommand runs one console line and returns the text to print.
-type consoleCommand func(command string) string
+// asker puts a held-back command to the user and reports whether they
+// confirmed it.
+type asker func(held confirmationError) bool
+
+// consoleHandler runs console lines and completes them on Tab. complete
+// returns the new line and cursor plus text to print above the prompt.
+type consoleHandler struct {
+	run      func(command string, ask asker) string
+	complete func(line string, pos int) (string, int, string)
+}
 
 // runConsole is a line-editing REPL over the terminal panel: x/term provides
 // cursor movement, history, UTF-8 editing and bracketed paste, and the panel's
 // resize frames keep its wrapping in step with the browser.
-func runConsole(client plugin.ClientStream, banner, prompt string, run consoleCommand) error {
+func runConsole(client plugin.ClientStream, banner, prompt string, h consoleHandler) error {
 	stdin, stdinW := io.Pipe()
 	defer func() { _ = stdin.Close() }()
 	size := &lineSize{}
@@ -34,7 +42,43 @@ func runConsole(client plugin.ClientStream, banner, prompt string, run consoleCo
 	line := term.NewTerminal(consoleIO{Reader: keys, Writer: out}, prompt)
 	size.attach(line)
 	defer size.stop()
-	line.History = skipCancelled{History: line.History, keys: keys}
+	history := &skipCancelled{History: line.History, keys: keys}
+	line.History = history
+	if h.complete != nil {
+		line.AutoCompleteCallback = func(text string, pos int, key rune) (string, int, bool) {
+			if key != '\t' {
+				return "", 0, false
+			}
+			next, at, show := h.complete(text, pos)
+			if show != "" {
+				_ = writeConsole(line, show+"\n")
+			}
+			return next, at, true
+		}
+	}
+	ask := func(held confirmationError) bool {
+		question := held.message + "\n"
+		answer := `Type "yes" to run it: `
+		if !held.dangerous {
+			answer = "Run it? [y/N] "
+		}
+		if err := writeConsole(out, "\x1b[33m"+question+"\x1b[0m"); err != nil {
+			return false
+		}
+		history.skip = true
+		line.SetPrompt(answer)
+		reply, err := line.ReadLine()
+		line.SetPrompt(prompt)
+		history.skip = false
+		if err != nil || keys.cancelled(reply) {
+			return false
+		}
+		reply = strings.ToLower(strings.TrimSpace(reply))
+		if held.dangerous {
+			return reply == "yes"
+		}
+		return reply == "y" || reply == "yes"
+	}
 	go func() { _ = stdinW.CloseWithError(bridge.CopyInput(stdinW)) }()
 
 	if err := writeConsole(out, banner); err != nil {
@@ -66,7 +110,7 @@ func runConsole(client plugin.ClientStream, banner, prompt string, run consoleCo
 		if command == "" {
 			continue
 		}
-		if err := writeConsole(out, run(command)); err != nil {
+		if err := writeConsole(out, h.run(command, ask)); err != nil {
 			return err
 		}
 	}
@@ -153,14 +197,16 @@ func (k *interrupts) cancelled(line string) bool {
 	return true
 }
 
-// skipCancelled keeps Ctrl+C-cancelled lines out of the history.
+// skipCancelled keeps Ctrl+C-cancelled lines and confirmation answers out of
+// the history.
 type skipCancelled struct {
 	term.History
 	keys *interrupts
+	skip bool
 }
 
-func (h skipCancelled) Add(entry string) {
-	if h.keys.pending > 0 && strings.HasSuffix(entry, "^C") {
+func (h *skipCancelled) Add(entry string) {
+	if h.skip || (h.keys.pending > 0 && strings.HasSuffix(entry, "^C")) {
 		return
 	}
 	h.History.Add(entry)

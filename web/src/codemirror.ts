@@ -98,6 +98,8 @@ export interface CodeMirrorOptions {
   // Code editing extras for editors people write in: bracket closing,
   // folding, multiple cursors, Tab to indent.
   authoring?: boolean;
+  // Fold markers for reading nested documents in a read-only view.
+  folding?: boolean;
   onChange?: (value: string) => void;
   // Cheaper than onChange for large documents: the caller reads the text
   // only when it needs it.
@@ -794,6 +796,9 @@ export function createCodeMirrorEditor(
         options.onChange?.(update.state.doc.toString());
       }),
       options.authoring ? authoringSetup : [],
+      options.folding && !options.authoring
+        ? [foldGutter(), keymap.of(foldKeymap)]
+        : [],
       language.of(languageExtension(options.language)),
       readOnly.of(readOnlyExtension(options.readOnly === true)),
       theme.of(currentCodeMirrorTheme()),

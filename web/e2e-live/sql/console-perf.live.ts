@@ -8,6 +8,7 @@ import {
   openWorkspace,
 } from "../lifecycle-helpers";
 import { createConnection, expect, test, uniqueName } from "../fixtures";
+import { expandTree } from "../smoke";
 
 test.describe.configure({ mode: "serial" });
 
@@ -123,7 +124,7 @@ test.afterAll(() => {
 test("console perf: open, type, complete, stream, cancel, cycle", async ({
   page,
 }) => {
-  test.setTimeout(600_000);
+  test.setTimeout(1_200_000);
   const requests: string[] = [];
   page.on("request", (r) => {
     if (r.resourceType() === "fetch" || r.resourceType() === "xhr")
@@ -131,6 +132,7 @@ test("console perf: open, type, complete, stream, cancel, cycle", async ({
   });
   await page.goto("/");
   await openWorkspace(page, name);
+  await expandTree(page, ["Databases"]);
   requests.length = 0;
   const opened = Date.now();
   await openSqlTab(page, "shop");

@@ -39,18 +39,24 @@ func (c *consoleClient) output() string {
 // returns the commands it ran and what it printed.
 func runScript(t *testing.T, frames ...string) ([]string, string) {
 	t.Helper()
+	var ran []string
+	out := runHandler(t, consoleHandler{run: func(command string, _ asker) string {
+		ran = append(ran, command)
+		return "ok:" + command + "\nline2"
+	}}, frames...)
+	return ran, out
+}
+
+func runHandler(t *testing.T, h consoleHandler, frames ...string) string {
+	t.Helper()
 	readers := make([]io.Reader, len(frames))
 	for i, f := range frames {
 		readers[i] = strings.NewReader(f)
 	}
 	client := &consoleClient{in: io.MultiReader(readers...), ctx: context.Background()}
-	var ran []string
 	done := make(chan error, 1)
 	go func() {
-		done <- runConsole(client, "hello\n", "redis:0> ", func(command string) string {
-			ran = append(ran, command)
-			return "ok:" + command + "\nline2"
-		})
+		done <- runConsole(client, "hello\n", "redis:0> ", h)
 	}()
 	select {
 	case err := <-done:
@@ -60,7 +66,7 @@ func runScript(t *testing.T, frames ...string) ([]string, string) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("console did not finish")
 	}
-	return ran, client.output()
+	return client.output()
 }
 
 func TestConsoleHandlesUTF8AndArrowKeys(t *testing.T) {
@@ -157,5 +163,49 @@ func TestConsoleKeepsReadingControlsWhileOutputIsPaused(t *testing.T) {
 	)
 	if strings.Join(ran, "|") != "ab" {
 		t.Fatalf("commands = %q, want [ab]", ran)
+	}
+}
+
+func TestConsoleAsksBeforeADangerousCommandAndKeepsAnswersOutOfHistory(t *testing.T) {
+	var ran []string
+	h := consoleHandler{run: func(command string, ask asker) string {
+		if strings.HasPrefix(command, "FLUSHDB") && !ask(confirmationError{message: "FLUSHDB is a dangerous command.", dangerous: true}) {
+			return "Cancelled."
+		}
+		ran = append(ran, command)
+		return "OK"
+	}}
+	out := runHandler(t, h,
+		"FLUSHDB\r", "y\r",
+		"FLUSHDB\r", "yes\r",
+		"\x1b[A", "\x1b[A", "\r", "no\r",
+		"exit\r",
+	)
+	if strings.Join(ran, "|") != "FLUSHDB" {
+		t.Fatalf("ran %q: only the second FLUSHDB was confirmed with yes", ran)
+	}
+	if !strings.Contains(out, `Type "yes" to run it: `) || !strings.Contains(out, "Cancelled.") {
+		t.Fatalf("no typed confirmation prompt: %q", out)
+	}
+	if strings.Contains(out, "redis:0> yes") {
+		t.Fatalf("the answer was recalled from history: %q", out)
+	}
+}
+
+func TestConsoleTabCompletesAndPrintsSyntax(t *testing.T) {
+	var ran []string
+	h := consoleHandler{
+		run: func(command string, _ asker) string {
+			ran = append(ran, command)
+			return ""
+		},
+		complete: testTable().completeLine,
+	}
+	out := runHandler(t, h, "hg", "\t", "al", "\t", "\t", "\r", "exit\r")
+	if len(ran) != 1 || strings.TrimSpace(ran[0]) != "HGETALL" {
+		t.Fatalf("ran %q, want the completed command", ran)
+	}
+	if !strings.Contains(out, "HGETALL key") || !strings.Contains(out, "Returns all fields and values") {
+		t.Fatalf("Tab after a complete command should print its syntax: %q", out)
 	}
 }

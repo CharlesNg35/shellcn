@@ -1,0 +1,188 @@
+package redis
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	redisclient "github.com/redis/go-redis/v9"
+
+	"github.com/charlesng35/shellcn/plugins/shared/sqldb"
+	"github.com/charlesng35/shellcn/sdk/plugin"
+)
+
+const consoleBanner = "Redis console · database %d\n" +
+	"Tab completes a command and shows its syntax · HELP <command> explains one · CLEAR clears the screen.\n"
+
+// modeCommands take over the connection (pub/sub, replication, MONITOR) or
+// change its protocol; the console's own tabs cover them.
+var modeCommands = map[string]string{
+	"SUBSCRIBE":  "use the Channels tab to subscribe",
+	"PSUBSCRIBE": "use the Channels tab to subscribe",
+	"SSUBSCRIBE": "use the Channels tab to subscribe",
+	"MONITOR":    "use the Monitor tab",
+	"SYNC":       "replication commands are not available in the console",
+	"PSYNC":      "replication commands are not available in the console",
+	"HELLO":      "the console keeps its protocol",
+	"SELECT":     "use the Database selector to change databases",
+}
+
+// commandOutcome is a command the server answered, with what the console
+// needs to print and audit it.
+type commandOutcome struct {
+	name    string
+	value   any
+	elapsed time.Duration
+	status  bool
+}
+
+// confirmationError holds a command back until the user confirms it.
+type confirmationError struct {
+	message   string
+	dangerous bool
+}
+
+func (e confirmationError) Error() string { return e.message }
+
+// runCommand applies the connection's safety rules to one console line and
+// runs it: read-only mode refuses anything that is not a read, dangerous
+// commands always need confirmation, and with "require confirmation" every
+// write does.
+func runCommand(parent context.Context, s *Session, client *redisclient.Client, table *commandTable, line string, confirm bool) (commandOutcome, error) {
+	if err := s.ensureOpen(); err != nil {
+		return commandOutcome{}, err
+	}
+	args, err := parseCommand(line)
+	if err != nil {
+		return commandOutcome{}, err
+	}
+	if len(args) == 0 {
+		return commandOutcome{}, fmt.Errorf("%w: command is empty", plugin.ErrInvalidInput)
+	}
+	out := commandOutcome{name: specName(table, args)}
+	if why, ok := modeCommands[strings.ToUpper(args[0])]; ok {
+		return out, fmt.Errorf("%w: %s", plugin.ErrInvalidInput, why)
+	}
+	risk := classifyCommand(table, args)
+	if s.opts.ReadOnly && risk != riskRead {
+		return out, fmt.Errorf("%w: read-only mode blocks %s", plugin.ErrForbidden, out.name)
+	}
+	if !confirm && (risk == riskDangerous || (risk == riskWrite && s.opts.RequireConfirm)) {
+		return out, confirmationError{message: confirmQuestion(table, out.name, risk), dangerous: risk == riskDangerous}
+	}
+	ctx, cancel := commandContext(parent, s)
+	defer cancel()
+	values := make([]any, len(args))
+	for i, arg := range args {
+		values[i] = arg
+	}
+	start := time.Now()
+	out.value, err = client.Do(ctx, values...).Result()
+	out.elapsed = time.Since(start)
+	if err != nil {
+		return out, err
+	}
+	out.status = isStatusReply(strings.ToUpper(args[0]), out.value, risk == riskRead)
+	return out, nil
+}
+
+func confirmQuestion(table *commandTable, name string, risk commandRisk) string {
+	what := "changes data"
+	if risk == riskDangerous {
+		what = "is a dangerous command"
+	}
+	text := fmt.Sprintf("%s %s.", name, what)
+	if spec := table.lookup(strings.Fields(name)); spec != nil && spec.summary != "" {
+		text += " " + spec.summary
+	}
+	return text
+}
+
+// serveConsole runs the Redis console on a connection of its own, so MULTI,
+// WATCH and CLIENT SETNAME behave as in redis-cli.
+func serveConsole(rc *plugin.RequestContext, client plugin.ClientStream, s *Session, db int) error {
+	opts := *s.client.Options()
+	opts.DB = db
+	opts.PoolSize = 1
+	opts.MinIdleConns = 0
+	conn := redisclient.NewClient(&opts)
+	defer func() { _ = conn.Close() }()
+	table := s.commands.get(client.Context(), s.client)
+	return runConsole(client, fmt.Sprintf(consoleBanner, db), redisPrompt(db), consoleHandler{
+		complete: table.completeLine,
+		run: func(line string, ask asker) string {
+			return consoleLine(rc, client.Context(), s, conn, table, line, ask)
+		},
+	})
+}
+
+func consoleLine(rc *plugin.RequestContext, ctx context.Context, s *Session, conn *redisclient.Client, table *commandTable, line string, ask asker) string {
+	args, _ := parseCommand(line)
+	if len(args) > 0 {
+		switch strings.ToUpper(args[0]) {
+		case "HELP":
+			return table.help(args[1:]) + "\n"
+		case "CLEAR":
+			return "\x1b[2J\x1b[H"
+		}
+	}
+	confirmed := false
+	out, err := runCommand(ctx, s, conn, table, line, false)
+	var held confirmationError
+	if errors.As(err, &held) {
+		rc.Audit(plugin.AuditDenied, commandAudit(line, out, err, false), err)
+		if !ask(held) {
+			return dim("Cancelled.") + "\n"
+		}
+		confirmed = true
+		out, err = runCommand(ctx, s, conn, table, line, true)
+	}
+	rc.Audit(commandAuditResult(err), commandAudit(line, out, err, confirmed), err)
+	if err != nil {
+		return consoleError(table, args, err) + "\n"
+	}
+	return formatReply(out.value, out.status) + "\n"
+}
+
+// consoleError prints a failure like redis-cli, adding the command's syntax
+// when the server rejected its arguments.
+func consoleError(table *commandTable, args []string, err error) string {
+	text, ok := replyError(err)
+	if !ok {
+		text = ansiRed + "(error) " + plugin.UserMessage(err) + ansiReset
+	}
+	if strings.Contains(err.Error(), "wrong number of arguments") || strings.Contains(err.Error(), "syntax error") {
+		if spec := table.lookup(args); spec != nil && spec.syntax != "" {
+			text += "\n" + dim("Usage: "+spec.usage())
+		}
+	}
+	return text
+}
+
+func commandAuditResult(err error) plugin.AuditResult {
+	var held confirmationError
+	switch {
+	case err == nil, errors.Is(err, redisclient.Nil):
+		return plugin.AuditAllowed
+	case errors.As(err, &held), errors.Is(err, plugin.ErrForbidden):
+		return plugin.AuditDenied
+	}
+	return plugin.AuditError
+}
+
+func commandAudit(line string, out commandOutcome, err error, confirmed bool) map[string]string {
+	params := map[string]string{"command": out.name, "hash": sqldb.QueryHash(line)}
+	if out.elapsed > 0 {
+		params["elapsedMs"] = strconv.FormatInt(out.elapsed.Milliseconds(), 10)
+	}
+	if confirmed {
+		params["confirmed"] = "true"
+	}
+	if err != nil && !errors.Is(err, redisclient.Nil) {
+		params["error"] = err.Error()
+	}
+	return params
+}
