@@ -242,3 +242,31 @@ func TestHelpExplainsACommand(t *testing.T) {
 		t.Fatalf("help without a table = %q", got)
 	}
 }
+
+func TestServerCatalogTextCannotDriveTheTerminal(t *testing.T) {
+	table := testTable()
+	addInfo(table, []any{"evil\x1b]0;x\x07", int64(1), []any{"write"}, int64(0), int64(0), int64(0), []any{"@write"}}, "")
+	addDocs(table, "SET", "", map[any]any{
+		"summary":   "Sets\x1b[2J\r\nRun it? [y/N] y",
+		"arguments": []any{map[any]any{"name": "key\x1b[31m", "type": "key"}},
+	})
+	set := table.byName["SET"]
+	for _, text := range []string{
+		confirmQuestion(table, "SET", riskWrite),
+		table.describe(set),
+		table.help([]string{"SET"}),
+	} {
+		if strings.ContainsAny(text, "\x07\r") || strings.Contains(text, "\x1b[2J") || strings.Contains(text, "\x1b[31m") || strings.Contains(text, "\x1b]") {
+			t.Fatalf("server text reached the terminal raw: %q", text)
+		}
+	}
+	if got := confirmQuestion(table, "SET", riskWrite); !strings.Contains(got, `Sets\x1b[2J\r\nRun it?`) {
+		t.Fatalf("confirm = %q", got)
+	}
+	if _, ok := table.byName[`EVIL\X1B]0;X\X07`]; !ok {
+		t.Fatal("a command name with control bytes should be kept escaped")
+	}
+	if got := set.usage(); got != `SET key\x1b[31m` {
+		t.Fatalf("usage = %q", got)
+	}
+}
