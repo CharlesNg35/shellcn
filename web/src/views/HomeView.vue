@@ -13,7 +13,7 @@ import {
 } from "../stores/connectionStatus";
 import { useRecentConnections } from "../composables/useRecentConnections";
 import { useConnectionCommands } from "../composables/useConnectionCommands";
-import { isMac } from "../composables/keymap";
+import { shortcutKeys } from "../composables/keymap";
 import { usePaletteState } from "../composables/usePaletteState";
 import AppIcon from "../components/AppIcon.vue";
 import AppLogo from "../components/AppLogo.vue";
@@ -55,7 +55,7 @@ const greeting = computed(() => {
   const name = auth.user?.displayName || auth.user?.username || "";
   return name ? `Welcome back, ${name}` : "Welcome back";
 });
-const paletteHint = isMac ? "⌘K" : "Ctrl K";
+const paletteHint = shortcutKeys().palette;
 
 const stats = computed(() => [
   {
@@ -113,7 +113,7 @@ function openPalette(): void {
             <AppIcon :icon="{ type: 'lucide', value: 'search' }" :size="15" />
             Search
             <kbd
-              class="hidden font-mono text-[10px] text-surface-400 sm:inline"
+              class="hidden font-mono text-[10px] text-surface-400 sm:inline pointer-coarse:hidden"
               >{{ paletteHint }}</kbd
             >
           </Button>

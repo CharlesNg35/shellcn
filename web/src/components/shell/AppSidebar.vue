@@ -14,7 +14,7 @@ import AppLogo from "../AppLogo.vue";
 import ThemeToggle from "../ThemeToggle.vue";
 import NotificationCenter from "../NotificationCenter.vue";
 import ConnectionSidebar from "../ConnectionSidebar.vue";
-import { isMac } from "@/composables/keymap";
+import { shortcutKeys } from "@/composables/keymap";
 import {
   searchFieldClass,
   searchIconLeftClass,
@@ -48,7 +48,7 @@ const userLabel = computed(
 const activeId = computed(() =>
   route.name === "connection" ? String(route.params.id) : null,
 );
-const paletteHint = isMac ? "⌘K" : "Ctrl K";
+const paletteHint = shortcutKeys().palette;
 
 const loggingOut = ref(false);
 const confirmSignOut = useSignOutConfirm();
@@ -155,9 +155,10 @@ function setCollapsed(value: boolean): void {
       >
         <AppIcon :icon="{ type: 'lucide', value: 'command' }" :size="14" />
         <span class="flex-1 text-left">Search everything…</span>
-        <kbd class="font-mono text-[10px] text-surface-400">{{
-          paletteHint
-        }}</kbd>
+        <kbd
+          class="font-mono text-[10px] text-surface-400 pointer-coarse:hidden"
+          >{{ paletteHint }}</kbd
+        >
       </Button>
       <IconField :class="searchFieldClass">
         <InputIcon :class="searchIconLeftClass">

@@ -24,6 +24,7 @@ import { detailGateFields } from "./detailGateFields";
 import { useConnectionInvalidationRefresh } from "../shared/useConnectionInvalidationRefresh";
 import { useCloseConfirm } from "../core/closeGuard";
 import { closeScope } from "@/stores/closeGuards";
+import { shortcutKeys } from "@/composables/keymap";
 import type {
   Action,
   ResourceIdentity,
@@ -32,6 +33,8 @@ import type {
   Row,
   TreeGroup,
 } from "@/types/projection";
+
+const paletteHint = shortcutKeys().palette;
 
 const props = defineProps<{
   connectionId: string;
@@ -637,7 +640,7 @@ onBeforeUnmount(() => {
             Press
             <kbd
               class="rounded border border-surface-300 px-1 font-mono text-[11px] dark:border-surface-700"
-              >Ctrl K</kbd
+              >{{ paletteHint }}</kbd
             >
             to search everything.
           </p>

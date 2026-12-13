@@ -2,9 +2,9 @@
 import { computed } from "vue";
 import Dialog from "primevue/dialog";
 import { dialogRoot } from "@/primevue/preset";
-import { SHORTCUTS, isMac } from "@/composables/keymap";
+import { SHORTCUTS, shortcutKeys } from "@/composables/keymap";
 
-const paletteEscape = isMac ? "⌘ Shift P" : "Ctrl Shift P";
+const paletteEscape = shortcutKeys().paletteAnywhere;
 
 const visible = defineModel<boolean>("visible", { required: true });
 

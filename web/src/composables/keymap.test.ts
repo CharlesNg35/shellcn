@@ -1,15 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { KeyCommand, matchKey } from "./keymap";
+import { KeyCommand, matchKey, shortcutHelp, shortcutKeys } from "./keymap";
 
 function press(
   init: KeyboardEventInit & { code?: string },
   target?: Element,
+  mac = false,
 ): ReturnType<typeof matchKey> {
   const event = new KeyboardEvent("keydown", { bubbles: true, ...init });
   if (target) {
     Object.defineProperty(event, "target", { value: target });
   }
-  return matchKey(event);
+  return matchKey(event, mac);
 }
 
 function inside(selector: string, tag = "div"): Element {
@@ -21,7 +22,9 @@ function inside(selector: string, tag = "div"): Element {
   return child;
 }
 
-describe("keymap", () => {
+const input = () => document.createElement("input");
+
+describe("keymap on Windows and Linux", () => {
   it("opens the palette with Ctrl+K and Ctrl+Shift+P", () => {
     expect(press({ key: "k", ctrlKey: true })?.command).toBe(
       KeyCommand.Palette,
@@ -50,12 +53,11 @@ describe("keymap", () => {
     expect(press({ key: "?", shiftKey: true })?.command).toBe(
       KeyCommand.Shortcuts,
     );
-    const input = document.createElement("input");
-    expect(press({ key: "?", shiftKey: true }, input)).toBeNull();
+    expect(press({ key: "?", shiftKey: true }, input())).toBeNull();
   });
 
-  it("maps tab shortcuts by physical key", () => {
-    expect(press({ key: "∑", code: "KeyW", altKey: true })?.command).toBe(
+  it("maps Alt tab shortcuts by physical key outside text fields", () => {
+    expect(press({ key: "w", code: "KeyW", altKey: true })?.command).toBe(
       KeyCommand.CloseTab,
     );
     expect(press({ key: "3", code: "Digit3", altKey: true })).toEqual({
@@ -68,5 +70,64 @@ describe("keymap", () => {
     expect(
       press({ key: "]", code: "BracketRight", altKey: true })?.command,
     ).toBe(KeyCommand.NextTab);
+  });
+
+  it("leaves Alt chords to text fields, where AltGr types characters", () => {
+    expect(press({ key: "w", code: "KeyW", altKey: true }, input())).toBeNull();
+    expect(
+      press({ key: "[", code: "Digit8", altKey: true }, input()),
+    ).toBeNull();
+  });
+});
+
+describe("keymap on macOS", () => {
+  it("uses ⌘ for the palette and sidebar", () => {
+    expect(press({ key: "k", metaKey: true }, undefined, true)?.command).toBe(
+      KeyCommand.Palette,
+    );
+    expect(press({ key: "k", ctrlKey: true }, undefined, true)).toBeNull();
+    expect(
+      press({ key: "P", metaKey: true, shiftKey: true }, inside("xterm"), true)
+        ?.command,
+    ).toBe(KeyCommand.Palette);
+  });
+
+  it("never acts on Option chords, which type characters", () => {
+    for (const [key, code] of [
+      ["[", "Digit5"],
+      ["]", "Digit6"],
+      ["|", "Digit7"],
+      ["∑", "KeyW"],
+      ["“", "BracketLeft"],
+    ]) {
+      expect(press({ key, code, altKey: true }, input(), true)).toBeNull();
+      expect(press({ key, code, altKey: true }, undefined, true)).toBeNull();
+    }
+  });
+
+  it("moves between tabs with Ctrl chords, which type nothing", () => {
+    expect(
+      press({ key: "w", code: "KeyW", ctrlKey: true }, undefined, true)
+        ?.command,
+    ).toBe(KeyCommand.CloseTab);
+    expect(
+      press({ key: "5", code: "Digit5", ctrlKey: true }, undefined, true),
+    ).toEqual({ command: KeyCommand.NthTab, arg: 5 });
+    expect(
+      press({ key: "]", code: "BracketRight", ctrlKey: true }, input(), true)
+        ?.command,
+    ).toBe(KeyCommand.NextTab);
+    expect(press({ key: "Tab", ctrlKey: true }, undefined, true)).toBeNull();
+  });
+
+  it("labels shortcuts the Mac way", () => {
+    expect(shortcutKeys(true).palette).toBe("⌘ K");
+    expect(shortcutKeys(true).closeTab).toBe("Ctrl W");
+    expect(shortcutKeys(false).closeTab).toBe("Alt W");
+    expect(
+      shortcutHelp(true)
+        .flatMap((s) => s.keys)
+        .some((k) => k.includes("⌥")),
+    ).toBe(false);
   });
 });
