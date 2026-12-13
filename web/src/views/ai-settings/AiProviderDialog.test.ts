@@ -273,3 +273,15 @@ describe("AiProviderDialog", () => {
     );
   });
 });
+
+describe("AiProviderDialog labels", () => {
+  it("names the provider select by its visible label", async () => {
+    const w = mountDialog();
+    await flushPromises();
+    expect(w.get("#ai-provider-kind-label").text()).toBe("Provider");
+    const combobox = w.findComponent(Select).get('[role="combobox"]');
+    expect(combobox.attributes("aria-labelledby")).toBe(
+      "ai-provider-kind-label",
+    );
+  });
+});
