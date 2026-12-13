@@ -100,5 +100,6 @@ test("ssh: the file browser names owners and groups", async ({
     exact: true,
   });
   await expect(passwd).toBeVisible({ timeout: 20_000 });
-  await expect(passwd).toContainText("root:root");
+  // Owner and group are both root, which the column shows once.
+  await expect(passwd).toContainText(/r--root\d/);
 });
