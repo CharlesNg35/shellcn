@@ -382,6 +382,40 @@ describe("dataSource resolver", () => {
     expect(sockets[1].closed).toBe(true);
   });
 
+  it("ignores a replaced socket's late close so no orphan socket opens", async () => {
+    vi.useFakeTimers();
+    installFetch(() => ({ body: { ticket: "t1" } }));
+    const sockets: FakeSocket[] = [];
+    const stop = watch(
+      "conn",
+      { routeId: "docker.container.watch" },
+      {},
+      () => {},
+      {
+        socketFactory: (url) => {
+          const s = new FakeSocket(url);
+          sockets.push(s);
+          return s;
+        },
+        reconnectMs: 10,
+      },
+    );
+
+    await vi.waitFor(() => expect(sockets).toHaveLength(1));
+    sockets[0].emit("error");
+    await vi.advanceTimersByTimeAsync(10);
+    await vi.waitFor(() => expect(sockets).toHaveLength(2));
+    expect(sockets[0].closed).toBe(true);
+
+    sockets[0].emit("close");
+    await vi.advanceTimersByTimeAsync(50);
+    expect(sockets).toHaveLength(2);
+
+    stop();
+    expect(sockets.every((s) => s.closed)).toBe(true);
+    vi.useRealTimers();
+  });
+
   it("deduplicates reconnect timers for repeated close/error events", async () => {
     vi.useFakeTimers();
     installFetch(() => ({ body: { ticket: "t1" } }));
