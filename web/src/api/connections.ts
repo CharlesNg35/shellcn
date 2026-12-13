@@ -68,6 +68,12 @@ export const connectionsApi = {
     api.post<ConnectionSummary>("/connections", body),
   update: (id: string, body: ConnectionUpdate) =>
     api.put<ConnectionDetail>(`/connections/${id}`, body),
+  // updateAdminSettings changes only the admin-only settings of a connection
+  // an administrator does not own.
+  updateAdminSettings: (
+    id: string,
+    body: { name: string; config: Record<string, unknown> },
+  ) => api.put<ConnectionDetail>(`/connections/${id}`, body),
   remove: (id: string) => api.del(`/connections/${id}`),
   saveLayout: (items: LayoutItem[], folders: LayoutFolderItem[]) =>
     api.put("/connections/layout", { items, folders }),

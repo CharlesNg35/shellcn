@@ -34,6 +34,9 @@ export interface ConnectionSummary {
   online?: boolean;
   status?: ConnectionStatus;
   canManage?: boolean;
+  // canAdminSettings: an administrator may change this connection's
+  // admin-only settings without owning it.
+  canAdminSettings?: boolean;
   canShare?: boolean;
   access?: ConnectionAccess;
   owned?: boolean;
@@ -117,6 +120,7 @@ export interface ConnectionDetail {
   aiAllowDestructive?: boolean;
   aiAutoApprove?: boolean;
   environment?: ConnectionEnvironment;
+  adminSettingsOnly?: boolean;
 }
 
 export interface CredentialRefState {

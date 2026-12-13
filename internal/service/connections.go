@@ -118,6 +118,9 @@ type ConnectionDetail struct {
 	AIAllowDestructive bool                          `json:"aiAllowDestructive"`
 	AIAutoApprove      bool                          `json:"aiAutoApprove"`
 	Environment        models.Environment            `json:"environment"`
+	// AdminSettingsOnly marks an administrator's view of another user's
+	// connection: Config holds only its admin-only settings.
+	AdminSettingsOnly bool `json:"adminSettingsOnly,omitempty"`
 }
 
 type CredentialRefState struct {

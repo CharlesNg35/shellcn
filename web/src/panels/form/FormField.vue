@@ -90,6 +90,9 @@ const a11y = computed(() => ({
       .join(" ") || undefined,
   "aria-required": ariaRequired.value,
   readonly: locked.value || undefined,
+  class: locked.value
+    ? "cursor-not-allowed bg-surface-100 text-muted-color dark:bg-surface-900"
+    : undefined,
 }));
 const isComposite = computed(
   () =>

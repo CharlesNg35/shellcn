@@ -346,6 +346,81 @@ func TestAdminOnlySettingsNeedAnAdministratorAndAreAudited(t *testing.T) {
 	}
 }
 
+func TestAdminChangesOnlyAdminSettingsOfAnotherUsersConnection(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	id := createConnID(t, h.do(t, http.MethodPost, "/api/connections", "op",
+		strings.NewReader(`{"name":"op-docker","protocol":"tester","config":{"host":"h","password":"s3cret-value"}}`)))
+
+	put := func(user, body string) apiResp {
+		return h.do(t, http.MethodPut, "/api/connections/"+id, user, strings.NewReader(body))
+	}
+	if resp := put("admin", `{"config":{"roots":"/srv"}}`); resp.Status != http.StatusForbidden {
+		t.Fatalf("admin without access: want 403, got %d (%s)", resp.Status, resp.Body)
+	}
+	_ = h.store.Grants.Create(ctx, &models.Grant{ID: "g-admin", ConnectionID: id, SubjectID: "admin", Access: models.AccessView})
+
+	resp := h.do(t, http.MethodGet, "/api/connections/"+id, "admin", nil)
+	if resp.Status != http.StatusOK || !strings.Contains(string(resp.Body), `"adminSettingsOnly":true`) ||
+		strings.Contains(string(resp.Body), `"host"`) || strings.Contains(string(resp.Body), "password") {
+		t.Fatalf("admin view of another's connection: want only its admin settings, got %d (%s)", resp.Status, resp.Body)
+	}
+
+	for _, body := range []string{
+		`{"config":{"host":"evil","roots":"/srv"}}`,
+		`{"config":{"password":"new","roots":"/srv"}}`,
+		`{"name":"renamed","config":{"roots":"/srv"}}`,
+		`{"aiMode":"read_write","config":{"roots":"/srv"}}`,
+		`{"recording":{"terminal":"auto"},"config":{"roots":"/srv"}}`,
+	} {
+		if resp := put("admin", body); resp.Status != http.StatusForbidden || !strings.Contains(string(resp.Body), "only the admin settings") {
+			t.Errorf("admin %s: want 403, got %d (%s)", body, resp.Status, resp.Body)
+		}
+	}
+	if conn, _ := h.store.Connections.Get(ctx, id); conn.Config["host"] != "h" || conn.Config["roots"] != nil || conn.Name != "op-docker" {
+		t.Fatalf("a refused admin change was stored: %+v", conn)
+	}
+
+	if resp := put("admin", `{"name":"op-docker","config":{"host":"h","roots":"/srv/stacks"}}`); resp.Status != http.StatusOK {
+		t.Fatalf("admin setting roots: want 200, got %d (%s)", resp.Status, resp.Body)
+	}
+	conn, _ := h.store.Connections.Get(ctx, id)
+	if conn.Config["roots"] != "/srv/stacks" || conn.Config["host"] != "h" || len(conn.Secrets["password"]) == 0 || conn.OwnerID != "op" {
+		t.Fatalf("after the admin change: %+v", conn)
+	}
+	rows, _ := h.store.Audit.List(ctx, store.AuditFilter{Event: "connection.update"})
+	var allowed, denied int
+	for _, row := range rows {
+		if row.ConnectionID != id {
+			continue
+		}
+		switch row.Result {
+		case models.AuditAllowed:
+			allowed++
+			if row.UserID != "admin" || row.Params["owner"] != "op" || row.Risk != "privileged" ||
+				row.Params["admin_only_changes"] != `roots: "" -> "/srv/stacks"` {
+				t.Fatalf("audit row = %+v, want the admin, the owner and the change", row)
+			}
+		case models.AuditDenied:
+			denied++
+		}
+	}
+	if allowed != 1 || denied != 6 {
+		t.Fatalf("audit rows: %d allowed, %d denied; want 1 and 6", allowed, denied)
+	}
+
+	if resp := put("op", `{"name":"op-docker","config":{"host":"h","roots":"/etc"}}`); resp.Status != http.StatusForbidden {
+		t.Fatalf("owner (operator) changing roots: want 403, got %d (%s)", resp.Status, resp.Body)
+	}
+	if resp := put("op", `{"name":"op-docker2","config":{"host":"h2","roots":"/srv/stacks"}}`); resp.Status != http.StatusOK {
+		t.Fatalf("owner editing other settings with roots unchanged: want 200, got %d (%s)", resp.Status, resp.Body)
+	}
+	_ = h.store.Grants.Create(ctx, &models.Grant{ID: "g-op2", ConnectionID: id, SubjectID: "op2", Access: models.AccessView})
+	if resp := h.do(t, http.MethodPut, "/api/connections/"+id, "op2", strings.NewReader(`{"config":{"roots":"/"}}`)); resp.Status != http.StatusForbidden {
+		t.Fatalf("non-admin grantee: want 403, got %d (%s)", resp.Status, resp.Body)
+	}
+}
+
 func TestDisconnectConnectionSessionClosesOnlyCurrentUserSession(t *testing.T) {
 	h := newHarness(t)
 

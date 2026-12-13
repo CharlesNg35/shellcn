@@ -19,7 +19,7 @@ func ComposeRootsField() plugin.Field {
 	return plugin.Field{
 		Key: ComposeRootsKey, Label: "Compose project roots", Type: plugin.FieldTextarea, AdminOnly: true,
 		Placeholder: "/srv/stacks\n/opt/compose",
-		Help:        "Host folders that hold Compose projects, one absolute path per line. The Compose file editor opens and deploys files only inside these folders, whatever a container's labels claim; leave it empty to keep the editor off. Only an administrator can change this.",
+		Help:        "Host folders that hold Compose projects, one absolute path per line. The Compose file editor opens and deploys files only inside these folders, whatever a container's labels claim; leave it empty to keep the editor off.",
 	}
 }
 
