@@ -206,3 +206,75 @@ test("toast band: an open bottom dock keeps its tab strip clear", async ({
   await expectToastClearsDock(toast, dock);
   await shot(page, "docker-collapsed-dock");
 });
+
+for (const [width, height] of [
+  [1440, 900],
+  [1024, 768],
+]) {
+  test(`toast band: a dock at its tallest flips the toasts to the top at ${width}px`, async ({
+    page,
+    connectLive,
+  }) => {
+    // Connecting needs the full-width shell; the window narrows afterwards.
+    await connectLive("docker");
+    await page.setViewportSize({ width, height });
+    await openTreeItem(page, "Images");
+    await expectRow(page, "alpine");
+    await page.getByRole("button", { name: "Docker shell" }).first().click();
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: "Docker shell" })
+      .click();
+    const dock = page.locator("[data-bottom-dock]").filter({
+      has: page.getByRole("button", { name: /^(Collapse|Expand) dock$/ }),
+    });
+    await expect(dock).toBeVisible({ timeout: 30_000 });
+    const separator = page.getByRole("separator", { name: "Resize dock" });
+    // The shell's terminal takes focus as it connects, so focus each step.
+    const before = (await dock.boundingBox())!.height;
+    for (let i = 0; i < 40; i++) {
+      await separator.focus();
+      await page.keyboard.press("ArrowUp");
+    }
+    await expect
+      .poll(async () => (await dock.boundingBox())!.height)
+      .toBeGreaterThan(before + 150);
+
+    const cell = grid(page)
+      .locator("tbody tr >> nth=0")
+      .locator("td[data-col]")
+      .first();
+    const toaster = page.locator(".shell-toaster");
+    const toasts = page.locator(".shell-toast", { hasText: "Copied" });
+    for (let i = 0; i < 3; i++) {
+      await cell.focus();
+      await page.keyboard.press("ControlOrMeta+c");
+    }
+    await expect(toasts).toHaveCount(3);
+    await expect(toaster).toHaveAttribute("data-placement", "top");
+    const pager = page.locator("[data-bottom-dock]").first();
+    await toasts.first().hover();
+    await expect
+      .poll(async () => {
+        const t = await toaster.boundingBox();
+        const p = await pager.boundingBox();
+        return t && p ? Math.floor(p.y - (t.y + t.height)) : -1;
+      })
+      .toBeGreaterThanOrEqual(0);
+    await shot(page, `docker-tall-dock-${width}`);
+
+    // Shrinking the dock brings the toasts back down, still clear of it.
+    for (let i = 0; i < 40; i++) {
+      await separator.focus();
+      await page.keyboard.press("ArrowDown");
+    }
+    await page.mouse.move(0, 0);
+    await expect(toasts).toHaveCount(0, { timeout: 15_000 });
+    await cell.focus();
+    await page.keyboard.press("ControlOrMeta+c");
+    await expect(toasts).toHaveCount(1);
+    await expect(toaster).toHaveAttribute("data-placement", "bottom");
+    await expectToastClearsDock(toasts.first(), dock);
+    await shot(page, `docker-short-dock-${width}`);
+  });
+}

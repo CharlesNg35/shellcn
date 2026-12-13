@@ -2507,6 +2507,7 @@ onUnmounted(() => {
         "
         title="More columns →"
         data-test="scroll-hint"
+        data-bottom-dock
         :style="{ right: `${bindings.stickyRightWidth.value + 12}px` }"
         :pt="{
           root: cn(
