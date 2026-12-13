@@ -148,7 +148,8 @@ func (rc *RequestContext) WithPermissionCheck(check PermissionCheck) *RequestCon
 // Require checks a permission beyond the route's own, for a handler that
 // performs several kinds of operation in one request (an import that adds,
 // renames and deletes). It fails closed: without the core's check attached it
-// refuses. The error wraps ErrForbidden.
+// refuses. The core checks at no less than the route's own risk. The error
+// wraps ErrForbidden.
 func (rc *RequestContext) Require(permission string, risk RiskLevel) error {
 	if rc.permit == nil {
 		return fmt.Errorf("%w: %s is not available here", ErrForbidden, permission)

@@ -160,9 +160,13 @@ func (s *Server) authorize(ctx context.Context, user models.User, conn models.Co
 }
 
 // permissionCheck lets a handler check a further permission on the same
-// connection, under the same policy as the route itself.
+// connection, under the same policy as the route itself. The risk is never
+// below the route's own, so a handler cannot weaken the check it escalates to.
 func (s *Server) permissionCheck(res resolved) plugin.PermissionCheck {
 	return func(ctx context.Context, permission string, risk plugin.RiskLevel) error {
+		if risk.Rank() < res.route.Risk.Rank() {
+			risk = res.route.Risk
+		}
 		return s.authorize(ctx, res.user, res.conn, plugin.Route{Permission: permission, Risk: risk})
 	}
 }
