@@ -1,9 +1,11 @@
+/* eslint-disable vue/one-component-per-file */
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 import { defineComponent, h, ref } from "vue";
 import { createPinia, setActivePinia } from "pinia";
 import MetricsPanel from "./MetricsPanel.vue";
-import type { ChartSeries } from "./metrics/seriesBuffer";
+import type { SeriesWindow } from "./metrics/seriesBuffer";
+import type { ChartLine } from "./metrics/TimeSeriesChart.vue";
 import { nextAnimationFrame } from "@/test/animationFrame";
 
 const streamStatus = ref("open");
@@ -24,7 +26,11 @@ const stubs = {
   StreamStatusBar: true,
   StatCard: { template: '<div class="stat" />' },
   GaugeChart: { template: '<div class="gauge" />' },
-  SeriesChart: { template: '<div class="series" />' },
+  TimeSeriesChart: {
+    name: "TimeSeriesChart",
+    props: ["data", "hideTitle"],
+    template: '<div class="series" />',
+  },
 };
 
 function mountPanel(config?: Record<string, unknown>) {
@@ -85,7 +91,11 @@ describe("MetricsPanel", () => {
   });
 
   it("aligns series on sample time with gaps for missing values", async () => {
-    let received: ChartSeries[] = [];
+    const received: {
+      title: string;
+      lines: ChartLine[];
+      data: SeriesWindow;
+    }[] = [];
     const w = mount(MetricsPanel, {
       props: {
         connectionId: "c1",
@@ -101,15 +111,19 @@ describe("MetricsPanel", () => {
           StreamStatusBar: true,
           StatCard: true,
           GaugeChart: true,
-          SeriesChart: defineComponent({
+          TimeSeriesChart: defineComponent({
             props: {
-              series: { type: Array, default: () => [] },
-              from: { type: Number, default: 0 },
-              to: { type: Number, default: 0 },
+              title: { type: String, default: "" },
+              lines: { type: Array, default: () => [] },
+              data: { type: Object, default: () => ({}) },
             },
             setup(props) {
               return () => {
-                received = props.series as ChartSeries[];
+                received.push({
+                  title: props.title,
+                  lines: props.lines as ChartLine[],
+                  data: props.data as SeriesWindow,
+                });
                 return h("div", { class: "series" });
               };
             },
@@ -128,16 +142,15 @@ describe("MetricsPanel", () => {
     await nextAnimationFrame();
     await flushPromises();
 
-    expect(received.map((s) => [s.label, s.unit, s.warnAt])).toEqual([
-      ["Net in", "bytes/s", 1e6],
-      ["CPU", "%", undefined],
+    const last = received.slice(-2);
+    expect(last.map((c) => [c.title, c.lines.map((l) => l.warnAt)])).toEqual([
+      ["Net in", [1e6]],
+      ["CPU", [undefined]],
     ]);
-    expect(received[0].data).toEqual([
-      { x: 1765000001000, y: 2048 },
-      { x: 1765000002000, y: 4096 },
-      { x: 1765000003000, y: null },
-    ]);
-    expect(received[1].data.map((p) => p.y)).toEqual([null, 12, null]);
+    expect(last[0].data).toEqual({
+      x: [1765000001000, 1765000002000, 1765000003000],
+      y: { rx: [2048, 4096, null], cpu: [null, 12, null] },
+    });
     expect(w.text()).toContain("agent down");
   });
 
@@ -153,5 +166,65 @@ describe("MetricsPanel", () => {
     streamStatus.value = "error";
     await flushPromises();
     expect(w.text()).not.toContain("the agent for this connection is offline");
+  });
+
+  it("opens with the backfilled history and its newest values", async () => {
+    const w = mountPanel({
+      stats: [{ key: "cpu", label: "CPU", unit: "%" }],
+      series: [{ key: "cpu", label: "CPU", unit: "%" }],
+    });
+    const vm = w.vm as unknown as { onFrame: (raw: string) => void };
+    vm.onFrame(
+      JSON.stringify({
+        backfill: [
+          { ts: 1765000001000, cpu: 10 },
+          { ts: 1765000002000, cpu: 20 },
+        ],
+      }),
+    );
+    await nextAnimationFrame();
+    await flushPromises();
+    expect(w.findAll(".series")).toHaveLength(1);
+    expect(w.findAll(".stat")).toHaveLength(1);
+    expect(w.find('[data-test="metrics-collecting"]').text()).toMatch(
+      /Collecting… 1s of (1m|5m|15m|1h)/,
+    );
+  });
+
+  it("skips a sample that carries none of the charted series", async () => {
+    const w = mountPanel({
+      series: [{ key: "rate", label: "In", unit: "bytes/s" }],
+    });
+    const vm = w.vm as unknown as { onFrame: (raw: string) => void };
+    vm.onFrame('{"ts":1765000001000,"counter":10}');
+    vm.onFrame('{"ts":1765000002000,"rate":5}');
+    await nextAnimationFrame();
+    await flushPromises();
+    const chart = w.findComponent({ name: "TimeSeriesChart" });
+    expect((chart.props("data") as SeriesWindow).x).toEqual([1765000002000]);
+  });
+
+  it("leaves the range picker to a surrounding dashboard and drops a lone chart's title", async () => {
+    const { provideSharedMetricsView } = await import("./metrics/metricsRange");
+    const Host = defineComponent({
+      setup() {
+        provideSharedMetricsView();
+        return () =>
+          h(MetricsPanel, {
+            connectionId: "c1",
+            config: { series: [{ key: "cpu", label: "CPU", unit: "%" }] },
+          });
+      },
+    });
+    const w = mount(Host, { global: { stubs } });
+    const vm = w.findComponent(MetricsPanel).vm as unknown as {
+      onFrame: (raw: string) => void;
+    };
+    vm.onFrame('{"ts":1765000001000,"cpu":5}');
+    await nextAnimationFrame();
+    await flushPromises();
+    expect(w.find('[data-test="metrics-range"]').exists()).toBe(false);
+    const chart = w.findComponent({ name: "TimeSeriesChart" });
+    expect(chart.props("hideTitle")).toBe(true);
   });
 });

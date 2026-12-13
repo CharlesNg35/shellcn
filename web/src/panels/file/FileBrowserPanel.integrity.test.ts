@@ -58,7 +58,6 @@ beforeEach(() => {
   mockEditors.length = 0;
 });
 afterEach(() => {
-  document.body.innerHTML = "";
   vi.unstubAllGlobals();
 });
 

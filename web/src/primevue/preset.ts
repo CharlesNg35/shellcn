@@ -1,6 +1,7 @@
 import type { ButtonPassThroughMethodOptions } from "primevue/button";
 import { cn } from "../utils/cn";
 import { BOTTOM_DOCK_ATTR } from "../composables/useDockedBand";
+import { onTreeKeydownCapture } from "./treeKeyboard";
 
 const invalidSurface =
   "aria-invalid:border-rose-500 aria-invalid:hover:border-rose-600 aria-invalid:focus:ring-rose-500/30 has-[[aria-invalid=true]]:border-rose-500 dark:aria-invalid:border-rose-500 dark:has-[[aria-invalid=true]]:border-rose-500";
@@ -93,8 +94,6 @@ export const opsUsageRow =
 export const opsDetailLabel = "text-muted-color";
 export const opsDetailValue =
   "min-w-[8ch] wrap-break-word whitespace-pre-wrap text-surface-900 dark:text-surface-100";
-export const opsUsageValue =
-  "text-right text-xs font-medium text-surface-600 tabular-nums dark:text-surface-300";
 export const opsUsageCaption =
   "mt-1 flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-muted-color";
 export const opsStatGrid =
@@ -162,9 +161,9 @@ const buttonSolid = {
   secondary:
     "border border-surface-300 bg-surface-0 text-surface-700 shadow-sm hover:bg-surface-100 active:bg-surface-200 dark:border-surface-700 dark:bg-surface-950 dark:text-surface-200 dark:hover:bg-surface-800 dark:active:bg-surface-700",
   success:
-    "bg-emerald-600 text-white shadow-sm hover:bg-emerald-700 active:bg-emerald-800",
-  info: "bg-sky-600 text-white shadow-sm hover:bg-sky-700 active:bg-sky-800",
-  warn: "bg-amber-600 text-white shadow-sm hover:bg-amber-700 active:bg-amber-800",
+    "bg-emerald-700 text-white shadow-sm hover:bg-emerald-800 active:bg-emerald-900",
+  info: "bg-sky-700 text-white shadow-sm hover:bg-sky-800 active:bg-sky-900",
+  warn: "bg-amber-700 text-white shadow-sm hover:bg-amber-800 active:bg-amber-900",
   help: "bg-violet-600 text-white shadow-sm hover:bg-violet-700 active:bg-violet-800",
   danger:
     "bg-rose-600 text-white shadow-sm hover:bg-rose-700 active:bg-rose-800",
@@ -567,14 +566,19 @@ export const primeVuePassthrough = {
   checkbox,
   radiobutton: radioButton,
   multiselect: {
-    root: cn(
-      "flex w-full items-center justify-between text-sm transition duration-150",
-      fieldSurface,
-      focusWithinRing,
-    ),
+    root: (o: SizedOptions) =>
+      cn(
+        "flex w-full items-center justify-between transition duration-150",
+        fieldText[sizeKey(o)],
+        fieldSurface,
+        focusWithinRing,
+      ),
     labelContainer: "min-w-0 flex-1 overflow-hidden",
-    label:
-      "flex min-h-9 flex-wrap items-center gap-1.5 px-2 py-1.5 text-left text-muted-color",
+    label: (o: SizedOptions) =>
+      cn(
+        "flex flex-wrap items-center gap-1.5 px-2 text-left text-muted-color",
+        sizeKey(o) === "small" ? "min-h-7 py-0.5" : "min-h-9 py-1.5",
+      ),
     dropdown: "shrink-0 px-2 text-muted-color",
     loadingIcon: "h-4 w-4 animate-spin",
     overlay: selectOverlay,
@@ -674,7 +678,10 @@ export const primeVuePassthrough = {
   },
 
   tree: {
-    root: "overflow-y-auto p-2 text-sm",
+    root: {
+      class: "overflow-y-auto p-2 text-sm",
+      onKeydownCapture: onTreeKeydownCapture,
+    },
     // An item is named from its own row, the way the tree pattern expects.
     // Tree's own aria-label repeats the bare label, which axe rejects once an
     // expanded item's visible text takes in its children; browsers leave the

@@ -135,9 +135,10 @@ func healthSeverities() map[string]plugin.Severity {
 
 func UsageSeverities() map[string]plugin.Severity {
 	return map[string]plugin.Severity{
-		"in use":  plugin.SeveritySuccess,
-		"unused":  plugin.SeveritySecondary,
-		"unknown": plugin.SeverityWarn,
+		"in use":   plugin.SeveritySuccess,
+		"unused":   plugin.SeveritySecondary,
+		"dangling": plugin.SeverityWarn,
+		"unknown":  plugin.SeverityWarn,
 	}
 }
 

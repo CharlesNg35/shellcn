@@ -89,6 +89,22 @@ describe("buildGraphSvg", () => {
     expect(parse(graph.svg).querySelector("path[marker-end]")).toBeNull();
   });
 
+  it("stays well-formed XML when names hold control characters", () => {
+    const graph = buildGraphSvg({
+      ...input,
+      nodes: [
+        { ...orders, label: "public.or\u0001ders\u001F" },
+        {
+          ...customers,
+          fields: [{ name: "i\u0000d", type: "big\u0008int", key: "pk" }],
+        },
+      ],
+    });
+    const doc = parse(graph.svg);
+    expect(doc.querySelector("parsererror")).toBeNull();
+    expect(doc.documentElement.textContent).toContain("public.or\uFFFDders");
+  });
+
   it("uses the dark palette in dark mode", () => {
     expect(buildGraphSvg({ ...input, dark: true }).background).toBe("#0b1120");
   });

@@ -1,0 +1,12 @@
+ARG BASE=alpine:3.20
+FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS Build
+RUN go version
+
+FROM build AS test
+RUN true
+
+from scratch as empty
+FROM ${BASE}
+FROM $BASE AS runtime
+FROM --platform=linux/amd64 debian:bookworm-slim
+COPY --from=build /src /src

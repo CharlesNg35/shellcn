@@ -1,5 +1,5 @@
-import { config } from "@vue/test-utils";
-import { afterAll, vi } from "vitest";
+import { config, enableAutoUnmount } from "@vue/test-utils";
+import { afterAll, afterEach, vi } from "vitest";
 import PrimeVue from "primevue/config";
 import ToastService from "primevue/toastservice";
 import ConfirmationService from "primevue/confirmationservice";
@@ -117,3 +117,14 @@ config.global.directives = { tooltip: KeyboardTooltip };
 config.global.stubs = {
   RouterLink: { props: ["to"], template: "<a><slot /></a>" },
 };
+
+// Every mounted wrapper is unmounted after its test, so a component left
+// behind cannot keep reacting to shared state (a useLocalStorage key, a
+// document listener) while the next test runs. After-hooks run last-registered
+// first: the unmount runs before the body is emptied, while each component's
+// teleported DOM is still attached. A test file's own after-hooks run before
+// both, so they must not empty the body themselves.
+afterEach(() => {
+  document.body.innerHTML = "";
+});
+enableAutoUnmount(afterEach);

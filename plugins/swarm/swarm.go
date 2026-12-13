@@ -94,10 +94,12 @@ func swarmWatch(kind string) *plugin.DataSource {
 func tree() []plugin.TreeGroup {
 	return []plugin.TreeGroup{
 		{Key: "overview", Label: "Overview", Icon: plugin.Lucide("layout-dashboard"), Ref: dockerengine.OverviewRef()},
-		{Key: "services", Label: "Services", Icon: plugin.Lucide("workflow"), Source: plugin.DataSource{RouteID: "swarm.services.tree"}, ResourceKind: "service"},
+		{Key: "services", Label: "Services", Icon: plugin.Lucide("workflow"), ResourceKind: "service"},
 		{Key: "stacks", Label: "Stacks", Icon: plugin.Lucide("layers"), Source: plugin.DataSource{RouteID: "swarm.stacks.tree"}, ResourceKind: "stack"},
 		{Key: "nodes", Label: "Nodes", Icon: plugin.Lucide("server"), Source: plugin.DataSource{RouteID: "swarm.nodes.tree"}, ResourceKind: "node"},
 		{Key: "tasks", Label: "Tasks", Icon: plugin.Lucide("list-checks"), ResourceKind: "task"},
+		{Key: "secrets", Label: "Secrets", Icon: plugin.Lucide("key-round"), ResourceKind: "secret"},
+		{Key: "configs", Label: "Configs", Icon: plugin.Lucide("file-cog"), ResourceKind: "config"},
 	}
 }
 
@@ -108,6 +110,8 @@ func resources() []plugin.ResourceType {
 		stackResource(),
 		nodeResource(),
 		taskResource(),
+		secretResource(),
+		configResource(),
 	}
 }
 
@@ -168,8 +172,8 @@ func serviceResource() plugin.ResourceType {
 		Watch:   swarmWatch("service"),
 		Columns: serviceColumns(),
 		Actions: plugin.ResourceActions{
-			Row:    []string{"swarm.service.remove"},
-			Detail: []string{"swarm.service.open", "swarm.service.scale", "swarm.service.update", "swarm.service.rollback", "swarm.service.remove"},
+			Row:    []string{"swarm.service.restart", "swarm.service.remove"},
+			Detail: []string{"swarm.service.open", "swarm.service.scale", "swarm.service.update", "swarm.service.restart", "swarm.service.rollback", "swarm.service.remove"},
 		},
 		Detail: plugin.DetailView{
 			Header: plugin.HeaderSpec{Title: "${resource.name}"},
@@ -218,7 +222,8 @@ func nodeResource() plugin.ResourceType {
 	return plugin.ResourceType{
 		Kind: "node", Title: "Nodes", List: plugin.DataSource{RouteID: "swarm.nodes.list"}, Watch: swarmWatch("node"), Columns: columns,
 		Actions: plugin.ResourceActions{
-			Detail: []string{"swarm.node.update"},
+			Row:    []string{"swarm.node.drain", "swarm.node.activate"},
+			Detail: []string{"swarm.node.drain", "swarm.node.pause", "swarm.node.activate", "swarm.node.update"},
 		},
 		Detail: plugin.DetailView{
 			Header: plugin.HeaderSpec{Title: "${resource.name}", StatusField: "state", Severities: stateSeverities},
@@ -326,14 +331,35 @@ func taskOverviewDetailConfig() plugin.ObjectDetailConfig {
 }
 
 func actions() []plugin.Action {
-	return []plugin.Action{
+	actions := []plugin.Action{
 		{ID: "swarm.service.open", Label: "Open port", Icon: plugin.Lucide("external-link"), RouteID: "swarm.service.open", Open: plugin.OpenURL, Params: map[string]string{"id": "${resource.uid}"}, EnabledWhen: &plugin.Condition{AllOf: []plugin.Rule{{Field: "ports", Op: plugin.OpNotEmpty}}}},
 		{ID: "swarm.service.scale", Label: "Scale", Icon: plugin.Lucide("move-vertical"), RouteID: "swarm.service.scale", Params: map[string]string{"id": "${resource.uid}"}, EnabledWhen: &plugin.Condition{AllOf: []plugin.Rule{{Field: "mode", Op: plugin.OpEq, Value: "replicated"}}}, Group: "Manage"},
 		{ID: "swarm.service.update", Label: "Update", Icon: plugin.Lucide("pencil"), RouteID: "swarm.service.update", Params: map[string]string{"id": "${resource.uid}"}, Confirm: true, ConfirmText: "Update this service and trigger a rollout?", Group: "Manage"},
 		{ID: "swarm.service.rollback", Label: "Rollback", Icon: plugin.Lucide("undo-2"), RouteID: "swarm.service.rollback", Params: map[string]string{"id": "${resource.uid}"}, Confirm: true, ConfirmText: "Roll this service back to its previous spec?", Group: "Manage"},
-		{ID: "swarm.service.remove", Label: "Remove", Icon: plugin.Lucide("trash"), RouteID: "swarm.service.remove", Params: map[string]string{"id": "${resource.uid}"}, Confirm: true, ConfirmText: "Running tasks are stopped and removed.", ConfirmTextOne: "Its running tasks are stopped and removed.", OnSuccess: &plugin.ActionSuccess{Navigate: plugin.NavigateList}, Bulk: true, Noun: &plugin.Noun{One: "service", Other: "services"}},
+		{ID: "swarm.service.remove", Label: "Remove", Icon: plugin.Lucide("trash"), RouteID: "swarm.service.remove", Params: map[string]string{"id": "${resource.uid}"}, Confirm: true, ConfirmText: "Running tasks are stopped and removed.", ConfirmTextOne: "Its running tasks are stopped and removed.", Target: "${resource.name}", OnSuccess: &plugin.ActionSuccess{Navigate: plugin.NavigateList}, Bulk: true, Noun: &plugin.Noun{One: "service", Other: "services"}},
+		nodeAvailabilityAction("drain", "drain", "Drain", "log-out", "Its tasks are rescheduled on other nodes.", "pause", "active"),
+		nodeAvailabilityAction("pause", "pause", "Pause", "pause", "No new tasks are scheduled on it; running tasks stay.", "active"),
+		nodeAvailabilityAction("activate", "active", "Activate", "play", "", "drain", "pause"),
+		{ID: "swarm.service.restart", Label: "Restart", Icon: plugin.Lucide("refresh-cw"), RouteID: "swarm.service.restart", Params: map[string]string{"id": "${resource.uid}"}, Confirm: true, ConfirmText: "Every task is replaced in a rolling update.", Target: "${resource.name}", Group: "Manage", Bulk: true, Noun: &plugin.Noun{One: "service", Other: "services"}},
 		{ID: "swarm.node.update", Label: "Update", Icon: plugin.Lucide("settings"), RouteID: "swarm.node.update", Params: map[string]string{"id": "${resource.uid}"}, Confirm: true, ConfirmText: "Update this node's availability or role? Draining reschedules its tasks."},
 		{ID: "swarm.stack.deploy", Label: "Deploy stack", Icon: plugin.Lucide("upload"), RouteID: "swarm.stack.deploy", Confirm: true, ConfirmText: "Create or update stack services from the submitted service specs? Run this from a manager node."},
 		{ID: "swarm.stack.remove", Label: "Remove stack services", Icon: plugin.Lucide("trash"), RouteID: "swarm.stack.remove", Params: map[string]string{"stack": "${resource.uid}"}, Confirm: true, ConfirmText: "Stack-scoped networks and volumes are not removed.", OnSuccess: &plugin.ActionSuccess{Navigate: plugin.NavigateList}, Bulk: true, Noun: &plugin.Noun{One: "stack", Other: "stacks"}, Verb: "Remove every service in"},
 	}
+	return append(actions, payloadActions()...)
+}
+
+// nodeAvailabilityAction is a one-click availability change, offered only from
+// the availabilities it changes.
+func nodeAvailabilityAction(id, availability, label, ic, confirm string, from ...string) plugin.Action {
+	a := plugin.Action{
+		ID: "swarm.node." + id, Label: label, Icon: plugin.Lucide(ic), RouteID: "swarm.node.availability",
+		Params:      map[string]string{"id": "${resource.uid}", "availability": availability},
+		EnabledWhen: &plugin.Condition{AllOf: []plugin.Rule{{Field: "availability", Op: plugin.OpIn, Value: from}}},
+		Target:      "${resource.name}", Group: "Availability", Bulk: true,
+		Noun: &plugin.Noun{One: "node", Other: "nodes"},
+	}
+	if confirm != "" {
+		a.Confirm, a.ConfirmText = true, confirm
+	}
+	return a
 }

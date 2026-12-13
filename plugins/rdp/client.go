@@ -90,7 +90,7 @@ func dialRDP(ctx context.Context, o rdpOptions, h rdpHandlers) (*rdpClient, erro
 	conn, err := o.dial(dialCtx, "tcp", o.addr)
 	cancelDial()
 	if err != nil {
-		return nil, fmt.Errorf("%w: dial rdp host: %v", plugin.ErrUnavailable, err)
+		return nil, fmt.Errorf("%w: dial rdp host: %w", plugin.ErrUnavailable, err)
 	}
 	host, _, _ := net.SplitHostPort(o.addr)
 	gate := newReadGate(conn)
@@ -205,7 +205,7 @@ func (c *rdpClient) classify(err error) error {
 		case core.ErrKindAuth:
 			return fmt.Errorf("%w: the RDP server rejected the username or password", plugin.ErrUnauthorized)
 		case core.ErrKindTimeout:
-			return fmt.Errorf("%w: rdp login timed out: %v", plugin.ErrUnavailable, err)
+			return fmt.Errorf("%w: rdp login timed out: %w", plugin.ErrUnavailable, err)
 		}
 		if closedDuringSignIn(rerr) {
 			return fmt.Errorf("%w: the server closed the connection during sign-in; the credentials may be wrong", plugin.ErrUnauthorized)
@@ -213,9 +213,9 @@ func (c *rdpClient) classify(err error) error {
 	}
 	var nerr net.Error
 	if errors.As(err, &nerr) && nerr.Timeout() {
-		return fmt.Errorf("%w: rdp login timed out: %v", plugin.ErrUnavailable, err)
+		return fmt.Errorf("%w: rdp login timed out: %w", plugin.ErrUnavailable, err)
 	}
-	return fmt.Errorf("%w: rdp connection failed: %v", plugin.ErrUnavailable, err)
+	return fmt.Errorf("%w: rdp connection failed: %w", plugin.ErrUnavailable, err)
 }
 
 // nlaReplyToCredentials is grdp's name for the CredSSP step that waits for the

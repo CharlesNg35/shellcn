@@ -20,6 +20,7 @@ import AppLogo from "../components/AppLogo.vue";
 import SkeletonList from "../components/SkeletonList.vue";
 import HomeSection from "../components/home/HomeSection.vue";
 import ConnectionCard from "../components/home/ConnectionCard.vue";
+import HomeEmptyState from "../components/home/HomeEmptyState.vue";
 import { ConnectionStatus, type ConnectionSummary } from "../types/projection";
 
 const conns = useConnectionsStore();
@@ -129,7 +130,11 @@ function openPalette(): void {
               >{{ paletteHint }}</kbd
             >
           </Button>
-          <Button v-if="auth.canCreate" @click="dialogs.openCreate()">
+          <!-- The empty state carries its own primary call to action. -->
+          <Button
+            v-if="auth.canCreate && (!conns.loaded || conns.connections.length)"
+            @click="dialogs.openCreate()"
+          >
             <AppIcon :icon="{ type: 'lucide', value: 'plus' }" :size="15" />
             New connection
           </Button>
@@ -222,26 +227,7 @@ function openPalette(): void {
         </HomeSection>
       </template>
 
-      <div
-        v-else
-        class="flex flex-col items-center gap-3 rounded-xl border border-dashed border-surface-300 px-6 py-16 text-center dark:border-surface-700"
-      >
-        <AppIcon
-          :icon="{ type: 'lucide', value: 'server' }"
-          :size="28"
-          class="text-muted-color"
-        />
-        <h2 class="text-lg font-semibold text-surface-900 dark:text-surface-0">
-          No connections yet
-        </h2>
-        <p class="max-w-md text-sm text-muted-color">
-          Add a server, database, cluster or desktop to get started.
-        </p>
-        <Button v-if="auth.canCreate" @click="dialogs.openCreate()">
-          <AppIcon :icon="{ type: 'lucide', value: 'plus' }" :size="15" />
-          Add your first connection
-        </Button>
-      </div>
+      <HomeEmptyState v-else />
     </div>
 
     <ContextMenu ref="menu" :model="menuItems">

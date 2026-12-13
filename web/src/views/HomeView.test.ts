@@ -4,6 +4,10 @@ import { createPinia, setActivePinia } from "pinia";
 import { createMemoryHistory, createRouter } from "vue-router";
 import { installFetch } from "@/test/fetchMock";
 import { useConnectionsStore } from "@/stores/connections";
+import { useAuthStore } from "@/stores/auth";
+import { useConnectionDialogsStore } from "@/stores/connectionDialogs";
+import { Role } from "@/constants/roles";
+import { pluginSummary as plugin } from "@/test/plugins";
 import {
   ConnLiveState,
   useConnectionStatusStore,
@@ -39,6 +43,7 @@ async function mountHome() {
     routes: [
       { path: "/", name: "home", component: HomeView },
       { path: "/c/:id", name: "connection", component: HomeView },
+      { path: "/settings/protocols", name: "protocols", component: HomeView },
     ],
   });
   const wrapper = mount(HomeView, { global: { plugins: [router] } });
@@ -98,5 +103,45 @@ describe("HomeView", () => {
     const wrapper = await mountHome();
     const text = wrapper.find('[data-test="home-health"]').text();
     expect(text.indexOf("new-db")).toBeLessThan(text.indexOf("old-db"));
+  });
+
+  describe("with no connections", () => {
+    function seed(roles: Role[]) {
+      useAuthStore().user = { id: "u", username: "ada", roles } as never;
+      const conns = useConnectionsStore();
+      conns.loaded = true;
+      conns.plugins = [
+        plugin("ssh", "shell", 1),
+        plugin("postgresql", "sql", 2),
+      ];
+    }
+
+    it("offers the create dialog, preset per protocol", async () => {
+      seed([Role.Operator]);
+      const wrapper = await mountHome();
+      const empty = wrapper.find('[data-test="home-empty"]');
+      expect(empty.text()).toContain("Create your first connection");
+      const dialogs = useConnectionDialogsStore();
+      await empty
+        .find('[aria-label="New POSTGRESQL connection"]')
+        .trigger("click");
+      expect(dialogs.visible).toBe(true);
+      expect(dialogs.protocol).toBe("postgresql");
+      await empty.find('[data-test="home-empty-create"]').trigger("click");
+      expect(dialogs.protocol).toBeNull();
+      expect(empty.text()).not.toContain("Manage protocols");
+      // One primary action: the header's button gives way to the empty state's.
+      expect(
+        wrapper.findAll("button").filter((b) => b.text() === "New connection"),
+      ).toHaveLength(1);
+    });
+
+    it("tells a viewer to ask for access instead", async () => {
+      seed([Role.Viewer]);
+      const wrapper = await mountHome();
+      const empty = wrapper.find('[data-test="home-empty"]');
+      expect(empty.text()).toContain("No connections shared with you yet");
+      expect(empty.find("button").exists()).toBe(false);
+    });
   });
 });

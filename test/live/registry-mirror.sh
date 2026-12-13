@@ -11,7 +11,8 @@
 # is pulled by its mirror name and retagged; a digest-pinned one (a retag
 # cannot recreate its digest reference) goes through the daemon mirror with an
 # anonymous client config. Either falls back to a plain pull, which keeps the
-# runner's Docker Hub credentials.
+# runner's Docker Hub credentials. Each pull logs where it came from:
+# "mirror hit", "mirror (daemon)", "hub (fallback)" or "registry" (not Hub).
 set -euo pipefail
 
 conf=/etc/docker/daemon.json
@@ -26,10 +27,33 @@ images() {
     "${compose[@]}" config --format json | jq -r '.services[] | select(.build | not) | .image'
     "${compose[@]}" config --format json |
       jq -r '.services[] | select(.build) | "\(.build.context)/\(.build.dockerfile // "Dockerfile")"' |
-      xargs -r awk 'toupper($1) == "FROM" { print $2 }'
+      xargs -r "$0" bases
     # Seeds and agent targets run it.
     echo alpine:3.20
   } | sort -u
+}
+
+# base_images prints the images Dockerfiles start from. It skips flags such as
+# --platform=, earlier stages of the same file, scratch, and names built from
+# an ARG (only the build can resolve those).
+base_images() {
+  awk '
+    FNR == 1 { split("", stages) }
+    toupper($1) == "FROM" {
+      image = ""
+      for (i = 2; i <= NF; i++) if ($i !~ /^--/) { image = $i; break }
+      if (image != "" && !(tolower(image) in stages) && tolower(image) != "scratch" && image !~ /\$/)
+        print image
+      for (j = i + 1; j < NF; j++) if (toupper($j) == "AS") stages[tolower($(j + 1))] = 1
+    }' "$@" | sort -u
+}
+
+# mirror_has reports whether the mirror holds a manifest, asked anonymously
+# the way dockerd asks before it falls back to Docker Hub.
+mirror_has() {
+  curl -fsSI -o /dev/null --max-time 20 \
+    -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json' \
+    "$mirror/v2/$1/manifests/$2"
 }
 
 # hub_path prints library/name or org/name for a Docker Hub reference and
@@ -54,13 +78,17 @@ pull_one() {
     return
   fi
   if [[ $ref == *@* ]]; then
-    anon=$(mktemp -d)
-    if DOCKER_CONFIG=$anon docker pull --quiet "$ref" >/dev/null; then
+    # dockerd falls back to Docker Hub by itself, so only a digest the mirror
+    # holds counts as served by it.
+    if mirror_has "$path" "${ref#*@}"; then
+      anon=$(mktemp -d)
+      if DOCKER_CONFIG=$anon docker pull --quiet "$ref" >/dev/null; then
+        rm -rf "$anon"
+        echo "mirror (daemon): $ref"
+        return
+      fi
       rm -rf "$anon"
-      echo "mirror (daemon): $ref"
-      return
     fi
-    rm -rf "$anon"
   else
     local tag=latest
     [[ ${ref##*/} == *:* ]] && tag=${ref##*:}
@@ -71,8 +99,8 @@ pull_one() {
       return
     fi
   fi
-  echo "mirror miss: $ref, pulling from Docker Hub"
   docker pull --quiet "$ref" >/dev/null
+  echo "hub (fallback): $ref"
 }
 
 case ${1:-} in
@@ -91,6 +119,10 @@ case ${1:-} in
     ;;
   pull-one)
     pull_one "${2:?image}"
+    ;;
+  bases)
+    shift
+    base_images "$@"
     ;;
   report)
     journalctl -u docker --no-pager -o cat |

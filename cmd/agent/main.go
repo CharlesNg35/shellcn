@@ -230,9 +230,22 @@ func serve(ctx context.Context, logger *slog.Logger, connectURL, token string, i
 	}
 }
 
+// The host's metrics history outlives any one tunnel, so a reconnect keeps it.
+var sharedHostMonitor = sync.OnceValue(func() *hostmonitor.Local {
+	history := hostmonitor.NewHistory(hostHistoryWindow)
+	local := hostmonitor.NewLocal(hostmonitor.Options{History: history})
+	go history.Run(context.Background(), local, hostHistoryInterval)
+	return local
+})
+
+const (
+	hostHistoryWindow   = time.Hour
+	hostHistoryInterval = 5 * time.Second
+)
+
 func serveHostMonitor(ctx context.Context, logger *slog.Logger, sess *yamux.Session) error {
 	srv := &http.Server{
-		Handler:           hostmonitor.Handler(hostmonitor.NewLocal(hostmonitor.Options{})),
+		Handler:           hostmonitor.Handler(sharedHostMonitor()),
 		ReadHeaderTimeout: 30 * time.Second,
 	}
 	go func() {

@@ -251,51 +251,110 @@ type ComposeResult struct {
 }
 
 // ComposeUp starts every container belonging to a Compose project. The daemon
-// has no Compose engine, so this orchestrates over the project's existing
-// (label-derived) containers rather than reading a Compose file.
+// has no Compose engine, so the project lifecycle orchestrates over its
+// existing (label-derived) containers rather than reading a Compose file.
 func ComposeUp(rc *plugin.RequestContext) (any, error) {
-	s, err := sess(rc)
-	if err != nil {
-		return nil, err
-	}
-	ids, err := composeContainerIDs(rc, s, rc.Param("project"))
-	if err != nil {
-		return nil, err
-	}
-	res := ComposeResult{OK: true, Affected: len(ids)}
-	for _, id := range ids {
-		if _, err := s.cli.ContainerStart(rc.Ctx, id, dockerclient.ContainerStartOptions{}); err == nil {
-			res.Succeeded++
-		}
-	}
-	return res, nil
+	return composeEach(rc, "start", func(s *Session, id string) error {
+		_, err := s.cli.ContainerStart(rc.Ctx, id, dockerclient.ContainerStartOptions{})
+		return err
+	})
+}
+
+// ComposeStop stops every container of a Compose project, keeping them.
+func ComposeStop(rc *plugin.RequestContext) (any, error) {
+	return composeEach(rc, "stop", func(s *Session, id string) error {
+		_, err := s.cli.ContainerStop(rc.Ctx, id, dockerclient.ContainerStopOptions{})
+		return err
+	})
+}
+
+// ComposeRestart restarts every container of a Compose project.
+func ComposeRestart(rc *plugin.RequestContext) (any, error) {
+	return composeEach(rc, "restart", func(s *Session, id string) error {
+		_, err := s.cli.ContainerRestart(rc.Ctx, id, dockerclient.ContainerRestartOptions{})
+		return err
+	})
 }
 
 // ComposeDown stops and removes every container belonging to a Compose project.
 func ComposeDown(rc *plugin.RequestContext) (any, error) {
-	s, err := sess(rc)
-	if err != nil {
-		return nil, err
-	}
-	ids, err := composeContainerIDs(rc, s, rc.Param("project"))
-	if err != nil {
-		return nil, err
-	}
-	res := ComposeResult{OK: true, Affected: len(ids)}
-	for _, id := range ids {
+	return composeEach(rc, "remove", func(s *Session, id string) error {
 		_, _ = s.cli.ContainerStop(rc.Ctx, id, dockerclient.ContainerStopOptions{})
 		_, err := s.cli.ContainerRemove(rc.Ctx, id, dockerclient.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
 		// A container started with --rm self-removes on stop, so a follow-up
 		// remove can race to a not-found or an in-progress conflict; the
 		// teardown still succeeded.
-		if err == nil || cerrdefs.IsNotFound(err) || cerrdefs.IsConflict(err) {
-			res.Succeeded++
+		if cerrdefs.IsNotFound(err) || cerrdefs.IsConflict(err) {
+			return nil
 		}
-	}
-	return res, nil
+		return err
+	})
 }
 
-func composeContainerIDs(rc *plugin.RequestContext, s *Session, project string) ([]string, error) {
+// composeEach applies op to every container of the project. The audit
+// records which containers were done and which failed with the daemon's own
+// words; the client sees each failure only as the public text of its class.
+// When every container failed the same way (the daemon or the agent is down,
+// access is denied) the run keeps that class; a mixed or partial run is a
+// conflict naming each failed container.
+func composeEach(rc *plugin.RequestContext, verb string, op func(*Session, string) error) (any, error) {
+	s, err := sess(rc)
+	if err != nil {
+		return nil, err
+	}
+	members, err := composeMembers(rc, s, rc.Param("project"))
+	if err != nil {
+		return nil, err
+	}
+	res := ComposeResult{Affected: len(members)}
+	var done, failed, shown []string
+	var errs []error
+	for _, m := range members {
+		if err := op(s, m.id); err != nil {
+			cerr := DockerErr(err)
+			errs = append(errs, cerr)
+			failed = append(failed, m.name+" ("+daemonReason(err)+")")
+			shown = append(shown, m.name+" ("+publicReason(cerr)+")")
+			continue
+		}
+		done = append(done, m.name)
+		res.Succeeded++
+	}
+	rc.AuditDetail("done", plugin.AuditCountedList(done))
+	rc.AuditDetail("failed", plugin.AuditCountedList(failed))
+	switch {
+	case len(errs) == 0:
+		res.OK = true
+		return res, nil
+	case len(errs) == len(members) && sameClass(errs):
+		return res, fmt.Errorf("could not %s any of the %d containers: %w", verb, len(members), errs[0])
+	}
+	return res, fmt.Errorf("%w: could not %s %d of %d containers: %s", plugin.ErrConflict, verb, len(failed), res.Affected, plugin.AuditList(shown))
+}
+
+// publicReason is what a client may read about one container's failure: the
+// message of a class the API exposes (not found, unavailable, the agent is
+// offline), never an internal error's own text.
+func publicReason(err error) string {
+	if status, ok := plugin.HTTPStatusFor(err); ok && plugin.ExposesStatus(status) {
+		return plugin.UserMessage(err)
+	}
+	return "internal error"
+}
+
+func sameClass(errs []error) bool {
+	first, _ := plugin.HTTPStatusFor(errs[0])
+	for _, err := range errs[1:] {
+		if status, _ := plugin.HTTPStatusFor(err); status != first {
+			return false
+		}
+	}
+	return true
+}
+
+type composeMember struct{ id, name string }
+
+func composeMembers(rc *plugin.RequestContext, s *Session, project string) ([]composeMember, error) {
 	project = strings.TrimSpace(project)
 	if project == "" {
 		return nil, fmt.Errorf("%w: compose project is required", plugin.ErrInvalidInput)
@@ -304,16 +363,22 @@ func composeContainerIDs(rc *plugin.RequestContext, s *Session, project string) 
 	if err != nil {
 		return nil, DockerErr(err)
 	}
-	ids := make([]string, 0, len(list.Items))
+	members := make([]composeMember, 0, len(list.Items))
 	for _, c := range list.Items {
 		if c.Labels[ComposeProjectLabel] == project {
-			ids = append(ids, c.ID)
+			members = append(members, composeMember{id: c.ID, name: firstName(c.Names, shortID(c.ID))})
 		}
 	}
-	if len(ids) == 0 {
+	if len(members) == 0 {
 		return nil, fmt.Errorf("%w: no containers for compose project %q", plugin.ErrNotFound, project)
 	}
-	return ids, nil
+	return members, nil
+}
+
+// daemonReason is the daemon's own message for one failed container, without
+// the client's "Error response from daemon" lead-in.
+func daemonReason(err error) string {
+	return strings.TrimPrefix(err.Error(), "Error response from daemon: ")
 }
 
 // normalizeKillSignal upper-cases, normalises (SIG prefix), and validates the

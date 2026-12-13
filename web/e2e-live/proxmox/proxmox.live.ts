@@ -1,4 +1,5 @@
-import type { Page } from "@playwright/test";
+import type { APIRequestContext, Page } from "@playwright/test";
+import { live } from "../env";
 import { snapAtWidths, snapOverlay } from "../snap";
 import { expandTree, expect, grid, main, openTreeItem, test } from "../smoke";
 
@@ -7,6 +8,22 @@ const WIDTHS = [1440, 1024] as const;
 function row(page: Page, text: string | RegExp) {
   return grid(page).getByRole("row").filter({ hasText: text }).first();
 }
+
+interface FakeCall {
+  Method: string;
+  Path: string;
+  Body: string;
+}
+
+// The mutations the fake PVE API received, read from the fake itself.
+async function fakeCalls(api: APIRequestContext): Promise<FakeCall[]> {
+  const { host, port } = live.targets.pve;
+  const res = await api.get(`https://${host}:${port}/_fake/calls`);
+  expect(res.ok()).toBe(true);
+  return res.json();
+}
+
+const ROLLBACK = "/api2/json/nodes/pve/qemu/100/snapshot/pre-upgrade/rollback";
 
 async function openGuest(page: Page, name: string): Promise<void> {
   await expandTree(page, ["Nodes"]);
@@ -81,10 +98,17 @@ test.describe("proxmox (fake PVE API)", () => {
     await snapAtWidths(page, "guest-metrics-1h");
   });
 
-  test("snapshot rollback asks for the snapshot's name", async ({
+  test("snapshot rollback asks for the snapshot's name, then rolls back that snapshot", async ({
     page,
     connectLive,
+    playwright,
   }) => {
+    const api = await playwright.request.newContext({
+      ignoreHTTPSErrors: true,
+    });
+    const rollbacks = async () =>
+      (await fakeCalls(api)).filter((c) => c.Path === ROLLBACK);
+    const before = (await rollbacks()).length;
     await connectLive("proxmox");
     await openGuest(page, "web");
     await tab(page, "Snapshots");
@@ -92,8 +116,11 @@ test.describe("proxmox (fake PVE API)", () => {
     await expect(
       grid(page).getByRole("row").filter({ hasText: "current" }),
     ).toHaveCount(0);
-    await row(page, "pre-upgrade").click({ button: "right" });
-    await page.getByRole("menuitem", { name: "Roll back" }).click();
+    const openRollback = async () => {
+      await row(page, "pre-upgrade").click({ button: "right" });
+      await page.getByRole("menuitem", { name: "Roll back" }).click();
+    };
+    await openRollback();
 
     const dialog = page.getByRole("dialog");
     await expect(dialog).toContainText("Roll back to snapshot pre-upgrade?");
@@ -105,6 +132,16 @@ test.describe("proxmox (fake PVE API)", () => {
     await snapDialogAtWidths(page, "snapshot-rollback-confirm");
     await dialog.getByRole("button", { name: "Cancel" }).click();
     await expect(dialog).toBeHidden();
+    expect(await rollbacks()).toHaveLength(before);
+
+    await openRollback();
+    await dialog.getByRole("textbox").fill("pre-upgrade");
+    await go.click();
+    await expect(dialog).toBeHidden({ timeout: 15_000 });
+    await expect.poll(async () => (await rollbacks()).length).toBe(before + 1);
+    const call = (await rollbacks()).at(-1)!;
+    expect(call.Method).toBe("POST");
+    await api.dispose();
   });
 
   test("node power asks for the node's name", async ({ page, connectLive }) => {

@@ -79,7 +79,6 @@ beforeEach(() => {
   writeStatus = 200;
 });
 afterEach(() => {
-  document.body.innerHTML = "";
   vi.unstubAllGlobals();
 });
 

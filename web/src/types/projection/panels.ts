@@ -103,6 +103,7 @@ export interface Column {
   maxWidth?: string;
   priority?: ColumnPriority;
   truncate?: TruncateMode;
+  textKey?: string;
 }
 
 export const ColumnPriority = { High: "high", Low: "low" } as const;
@@ -337,6 +338,7 @@ export interface MetricSeries {
   key: string;
   label?: string;
   unit?: string;
+  group?: string;
   warnAt?: number;
   criticalAt?: number;
   // lowerIsWorse makes a value at or below the thresholds the bad one.
@@ -348,7 +350,6 @@ export interface MetricsPanelConfig {
   gauges?: MetricGauge[];
   usage?: MetricUsage[];
   series?: MetricSeries[];
-  history?: number;
 }
 
 export interface TerminalSnippetsConfig {
@@ -432,6 +433,7 @@ export type MetricUsage = ObjectDetailField;
 export const SectionLayout = {
   List: "list",
   Stats: "stats",
+  Facts: "facts",
 } as const;
 export type SectionLayout = (typeof SectionLayout)[keyof typeof SectionLayout];
 
@@ -696,6 +698,26 @@ export interface Action {
   noun?: Noun;
   verb?: string;
   confirmTextOne?: string;
+  promptInput?: boolean;
+  preview?: ActionPreview;
+}
+
+// ActionPreview lists what a confirmed action will affect, inside its confirm.
+export interface ActionPreview {
+  source: DataSource;
+  idField?: string;
+  labelField?: string;
+  detailField?: string;
+  sizeField?: string;
+  done?: string;
+  emptyText?: string;
+}
+
+// PreviewOutcome is a previewed action's per-item report.
+export interface PreviewOutcome {
+  ok: boolean;
+  done: string[];
+  skipped?: { id: string; name?: string; reason: string }[];
 }
 
 export interface Noun {

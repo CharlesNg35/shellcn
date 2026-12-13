@@ -351,3 +351,28 @@ describe("ResourceTree", () => {
     );
   });
 });
+
+describe("ResourceTree name", () => {
+  it("names the tree from its connection", async () => {
+    installFetch(() => ({ body: { items: [] } }));
+    const w = mount(ResourceTree, {
+      props: {
+        connectionId: "c1",
+        connectionName: "prod-db",
+        groups: twoGroups,
+      },
+      global: { stubs: { AppIcon: true } },
+    });
+    await flushPromises();
+    expect(w.get('[role="tree"]').attributes("aria-label")).toBe(
+      "Resources, prod-db",
+    );
+  });
+
+  it("falls back to a generic name before the connection is known", async () => {
+    installFetch(() => ({ body: { items: [] } }));
+    const w = mountTree(twoGroups);
+    await flushPromises();
+    expect(w.get('[role="tree"]').attributes("aria-label")).toBe("Resources");
+  });
+});

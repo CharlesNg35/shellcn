@@ -34,10 +34,11 @@ test.describe("container metrics", () => {
     const panel = main(page);
     await expect(panel.getByText("History")).toBeVisible({ timeout: 30_000 });
     await page.waitForTimeout(6000);
-    await expect(panel.locator("canvas").first()).toBeVisible();
+    await expect(
+      panel.locator("[data-test=metrics-chart] canvas").first(),
+    ).toBeVisible();
     const summary = await panel
-      .locator('canvas[aria-label*=":"]')
-      .last()
+      .locator('[data-test=metrics-chart] [role=img][aria-label^="Network"]')
       .getAttribute("aria-label");
     console.log("series summary", summary);
     expect(summary).toMatch(/(B|KiB|MiB)\/s/);

@@ -42,7 +42,7 @@ type authedConn struct {
 func (s *Session) dial(ctx context.Context) (*authedConn, error) {
 	conn, err := s.net.DialContext(ctx, "tcp", s.addr)
 	if err != nil {
-		return nil, fmt.Errorf("%w: dial vnc target: %v", plugin.ErrUnavailable, err)
+		return nil, fmt.Errorf("%w: dial vnc target: %w", plugin.ErrUnavailable, err)
 	}
 	serverInit, err := rfb.DialVNC(ctx, conn, s.password)
 	if errors.Is(err, plugin.ErrUnauthorized) {

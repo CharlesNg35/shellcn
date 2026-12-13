@@ -1,0 +1,81 @@
+import type { Plugin } from "vue";
+
+const SURFACES = '[data-pc-name="dialog"],[data-pc-name="drawer"]';
+const APP_ROOT = "#app";
+
+function shown(el: HTMLElement): boolean {
+  if (typeof el.checkVisibility === "function") return el.checkVisibility();
+  return !el.hidden && el.style.display !== "none";
+}
+
+// A popup floats when it sits outside the dialog (appended to the body) or
+// is positioned over it; a results list laid out inside the dialog, like the
+// command palette's, is part of the dialog and Escape still closes it.
+function floats(popup: HTMLElement, surface: Element | null): boolean {
+  if (!surface?.contains(popup)) return true;
+  for (let el: HTMLElement | null = popup; el && el !== surface;) {
+    const position = getComputedStyle(el).position;
+    if (position === "absolute" || position === "fixed") return true;
+    el = el.parentElement;
+  }
+  return false;
+}
+
+// An expanded combobox, or an editor with an open completion list
+// (aria-haspopup), owns Escape only while the popup it controls is shown.
+function ownsOpenPopup(target: Element): boolean {
+  const expanded =
+    target.getAttribute("aria-expanded") === "true" ||
+    target.hasAttribute("aria-haspopup");
+  const id = target.getAttribute("aria-controls");
+  if (!expanded || !id) return false;
+  const popup = document.getElementById(id);
+  return Boolean(
+    popup && shown(popup) && floats(popup, target.closest(SURFACES)),
+  );
+}
+
+// Escape belongs to the innermost layer: an open listbox, menu, date panel,
+// popover or completion list inside a dialog. Those handle Escape on their
+// own element, but PrimeVue's Dialog and Drawer also close on any Escape
+// reaching the document, so one keypress would close both layers.
+export function escapeOwnedByOverlay(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false;
+  if (ownsOpenPopup(target)) return true;
+  if (target === document.body || target === document.documentElement) {
+    return false;
+  }
+  if (target.closest(SURFACES) || target.closest(APP_ROOT)) return false;
+  return document.querySelector(SURFACES) !== null;
+}
+
+export function installOverlayEscape(doc: Document = document): () => void {
+  let consumed = false;
+  const view = doc.defaultView ?? window;
+
+  // Decided before the overlay's own handler runs, which hides it.
+  const capture = (event: KeyboardEvent): void => {
+    consumed =
+      event.key === "Escape" &&
+      !event.isComposing &&
+      escapeOwnedByOverlay(event.target);
+  };
+  const bubble = (event: KeyboardEvent): void => {
+    if (event.key !== "Escape" || !consumed) return;
+    consumed = false;
+    event.stopPropagation();
+  };
+
+  view.addEventListener("keydown", capture, true);
+  doc.body.addEventListener("keydown", bubble);
+  return () => {
+    view.removeEventListener("keydown", capture, true);
+    doc.body.removeEventListener("keydown", bubble);
+  };
+}
+
+export const OverlayEscape: Plugin = {
+  install() {
+    if (typeof document !== "undefined") installOverlayEscape();
+  },
+};

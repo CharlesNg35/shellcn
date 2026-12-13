@@ -70,7 +70,10 @@ vi.mock("../stores/connections", () => ({
 
 const TabsStub = defineComponent({
   name: "TestTabs",
-  props: { value: { type: String, default: "builtin" } },
+  props: {
+    value: { type: String, default: "builtin" },
+    lazy: { type: Boolean, default: false },
+  },
   emits: ["update:value"],
   template: '<div data-test="tabs" :data-value="value"><slot /></div>',
 });
@@ -111,6 +114,8 @@ describe("ProtocolsView", () => {
     expect(wrapper.find('[data-test="tabs"]').attributes("data-value")).toBe(
       "market",
     );
+    // Inactive tabs must not render their tables.
+    expect(wrapper.findComponent(TabsStub).props("lazy")).toBe(true);
 
     wrapper.findComponent(TabsStub).vm.$emit("update:value", "external");
     await flushPromises();
@@ -118,6 +123,51 @@ describe("ProtocolsView", () => {
     expect(routerReplace).toHaveBeenCalledWith({
       query: { tab: "external" },
     });
+  });
+
+  it("keeps the Marketplace search in the view and the URL, so a tab round-trip keeps it", async () => {
+    vi.useFakeTimers();
+    route.query = { tab: "market", q: "post" };
+    const MarketTableStub = defineComponent({
+      name: "MarketTableStub",
+      props: { query: { type: String, default: "" } },
+      emits: ["update:query"],
+      template: "<div />",
+    });
+    const wrapper = mount(ProtocolsView, {
+      global: {
+        stubs: {
+          Tabs: TabsStub,
+          TabList: { template: "<div><slot /></div>" },
+          Tab: { template: "<button><slot /></button>" },
+          TabPanels: { template: "<div><slot /></div>" },
+          TabPanel: { template: "<section><slot /></section>" },
+          ProtocolTable: { template: "<div />" },
+          MarketTable: MarketTableStub,
+          AppBreadcrumb: { template: "<nav />" },
+          AppIcon: { template: "<span />" },
+        },
+      },
+    });
+    await flushPromises();
+    const table = wrapper.findComponent(MarketTableStub);
+    expect(table.props("query")).toBe("post");
+
+    table.vm.$emit("update:query", "redis");
+    await flushPromises();
+    expect(table.props("query")).toBe("redis");
+    vi.advanceTimersByTime(400);
+    expect(routerReplace).toHaveBeenCalledWith({
+      query: { tab: "market", q: "redis" },
+    });
+
+    table.vm.$emit("update:query", "");
+    await flushPromises();
+    vi.advanceTimersByTime(400);
+    expect(routerReplace).toHaveBeenLastCalledWith({
+      query: { tab: "market" },
+    });
+    vi.useRealTimers();
   });
 
   it("refreshes the protocol catalog after an availability change", async () => {

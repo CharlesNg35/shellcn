@@ -49,8 +49,8 @@ func TestManifestKeepsCompactHostSummaryInOverview(t *testing.T) {
 	if !ok {
 		t.Fatalf("host summary config = %T, want ObjectDetailConfig", hostSummary.Config)
 	}
-	if cfg.RawToggle || len(cfg.Sections) != 2 || !hasUsageField(cfg, "cpuPct") || !hasUsageField(cfg, "memPct") {
-		t.Fatalf("host summary should be compact and include CPU/RAM usage rows: %#v", cfg)
+	if cfg.RawToggle || len(cfg.Sections) != 1 || cfg.Sections[0].Layout != plugin.SectionFacts || hasUsageField(cfg, "cpuPct") {
+		t.Fatalf("host summary should be one flat facts strip without a usage snapshot: %#v", cfg)
 	}
 	var systemTab *plugin.Panel
 	for i := range m.Tabs {
@@ -88,8 +88,8 @@ func TestOverviewDashboardKeepsOriginalReadableShape(t *testing.T) {
 		}
 	}
 	cpumem, ok := cells["cpumem"].Config.(plugin.MetricsConfig)
-	if !ok || len(cpumem.Gauges) != 0 || len(cpumem.Usage) != 0 || len(cpumem.Series) != 2 {
-		t.Fatalf("cpu/memory overview cell should be trends only: %#v", cells["cpumem"].Config)
+	if !ok || len(cpumem.Gauges) != 0 || len(cpumem.Usage) != 2 || len(cpumem.Series) != 2 {
+		t.Fatalf("cpu/memory cell should show live usage meters and trends from one stream: %#v", cells["cpumem"].Config)
 	}
 }
 

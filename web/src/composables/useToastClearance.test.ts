@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
   defineComponent,
   effectScope,
@@ -44,10 +44,6 @@ const Region = defineComponent({
 });
 
 Object.assign(window, { innerWidth: 1280, innerHeight: 900 });
-
-afterEach(() => {
-  document.body.innerHTML = "";
-});
 
 async function settle(): Promise<void> {
   window.dispatchEvent(new Event("resize"));

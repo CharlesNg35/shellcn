@@ -287,3 +287,45 @@ func stampStackNamespace(spec *swarm.ServiceSpec, stack string) {
 	}
 	spec.Labels[stackNamespaceLabel] = stack
 }
+
+// setNodeAvailability is the one-click drain/pause/activate of a node; the
+// target availability comes from the action's params.
+func setNodeAvailability(rc *plugin.RequestContext) (any, error) {
+	cli, err := client(rc)
+	if err != nil {
+		return nil, err
+	}
+	avail, err := parseAvailability(rc.Param("availability"))
+	if err != nil {
+		return nil, err
+	}
+	res, err := cli.NodeInspect(rc.Ctx, rc.Param("id"), dockerclient.NodeInspectOptions{})
+	if err != nil {
+		return nil, dockerengine.DockerErr(err)
+	}
+	node := res.Node
+	node.Spec.Availability = avail
+	if _, err := cli.NodeUpdate(rc.Ctx, node.ID, dockerclient.NodeUpdateOptions{Version: node.Version, Spec: node.Spec}); err != nil {
+		return nil, dockerengine.DockerErr(err)
+	}
+	return dockerengine.ActionResult{OK: true}, nil
+}
+
+// restartService is `docker service update --force`: bumping ForceUpdate
+// replaces every task with the unchanged spec.
+func restartService(rc *plugin.RequestContext) (any, error) {
+	cli, err := client(rc)
+	if err != nil {
+		return nil, err
+	}
+	res, err := cli.ServiceInspect(rc.Ctx, rc.Param("id"), dockerclient.ServiceInspectOptions{})
+	if err != nil {
+		return nil, dockerengine.DockerErr(err)
+	}
+	svc := res.Service
+	svc.Spec.TaskTemplate.ForceUpdate++
+	if _, err := cli.ServiceUpdate(rc.Ctx, svc.ID, dockerclient.ServiceUpdateOptions{Version: svc.Version, Spec: svc.Spec}); err != nil {
+		return nil, dockerengine.DockerErr(err)
+	}
+	return dockerengine.ActionResult{OK: true}, nil
+}

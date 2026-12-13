@@ -216,8 +216,7 @@ func PanelConfigSchemas() PanelConfigSchemaMap {
 				prop("stats", array(metricItem(false, false))),
 				prop("gauges", array(metricItem(true, true))),
 				prop("usage", array(objectDetailField())),
-				prop("series", array(metricItem(false, true))),
-				prop("history", number()),
+				prop("series", array(metricSeriesItem())),
 			),
 		},
 		PanelGraph: {
@@ -586,6 +585,7 @@ func columnObject() PanelConfigProperty {
 			prop("maxWidth", stringProp()),
 			prop("priority", enum("high", "low")),
 			prop("truncate", enum("end", "middle")),
+			prop("textKey", stringProp()),
 		),
 		Required: []string{"key", "label"},
 	}
@@ -686,12 +686,18 @@ func metricItem(withMax, withThresholds bool) PanelConfigProperty {
 	return PanelConfigProperty{Type: "object", Properties: properties, Required: []string{"key"}}
 }
 
+func metricSeriesItem() PanelConfigProperty {
+	item := metricItem(false, true)
+	item.Properties["group"] = stringProp()
+	return item
+}
+
 func objectDetailSection() PanelConfigProperty {
 	return PanelConfigProperty{
 		Type: "object",
 		Properties: props(
 			prop("title", stringProp()),
-			prop("layout", enum(string(SectionList), string(SectionStats))),
+			prop("layout", enum(string(SectionList), string(SectionStats), string(SectionFacts))),
 			prop("fields", array(objectDetailField())),
 		),
 	}

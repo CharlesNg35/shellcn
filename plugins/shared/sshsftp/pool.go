@@ -101,7 +101,7 @@ func (s *Session) openChannel(ctx context.Context) (*ssh.Session, func(), error)
 			s.unreserveAll(candidates[i+1:])
 			// The transport can fail before Wait reports the drop.
 			if redials > 0 || !transportFailed(err) {
-				return nil, nil, fmt.Errorf("%w: open an SSH session: %v", plugin.ErrUnavailable, err)
+				return nil, nil, fmt.Errorf("%w: open an SSH session: %w", plugin.ErrUnavailable, err)
 			}
 			redials++
 			if rerr := s.replacePrimary(ctx, primary); rerr != nil {
@@ -269,7 +269,7 @@ func (s *Session) openOnExtraConnection(ctx context.Context, tried int) (sess *s
 			defer s.poolMu.Unlock()
 			return nil, nil, s.sessionsExhausted()
 		}
-		return nil, nil, fmt.Errorf("%w: open an SSH session: %v", plugin.ErrUnavailable, err)
+		return nil, nil, fmt.Errorf("%w: open an SSH session: %w", plugin.ErrUnavailable, err)
 	}
 	return sess, nil, nil
 }

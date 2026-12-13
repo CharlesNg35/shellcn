@@ -19,7 +19,6 @@ import {
 describe("WasmPanel", () => {
   afterEach(() => {
     disposeWasmStage();
-    document.body.innerHTML = "";
   });
 
   it("renders the iframe in the persistent root stage with sandboxing intact", async () => {

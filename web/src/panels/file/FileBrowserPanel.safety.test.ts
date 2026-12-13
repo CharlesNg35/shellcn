@@ -103,7 +103,6 @@ const listCalls = (calls: Call[]) =>
 
 beforeEach(() => setActivePinia(createPinia()));
 afterEach(() => {
-  document.body.innerHTML = "";
   vi.unstubAllGlobals();
 });
 

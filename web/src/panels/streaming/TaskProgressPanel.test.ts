@@ -181,6 +181,14 @@ describe("TaskProgressPanel", () => {
     expect(w.find('[data-test="task-outcome"]').exists()).toBe(false);
   });
 
+  it("shows no Disconnected bar once a finished task closes its stream", async () => {
+    const w = mountPanel();
+    await send({ status: "done" });
+    mocks.status!.value = "closed";
+    await flushPromises();
+    expect(w.find("stream-status-bar-stub").exists()).toBe(false);
+  });
+
   it("marks a stream that closes without a final status as ended", async () => {
     const w = mountPanel();
     await send({ status: "running" });
@@ -189,6 +197,7 @@ describe("TaskProgressPanel", () => {
     expect(w.get('[data-test="task-status"]').text()).toBe("Stream ended");
     expect(w.find('[data-test="task-cancel"]').exists()).toBe(false);
     expect(w.find('[data-test="task-retry"]').exists()).toBe(true);
+    expect(w.find("stream-status-bar-stub").exists()).toBe(true);
   });
 
   it.each([

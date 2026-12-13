@@ -108,6 +108,15 @@ func serveFake(t *testing.T, q QueryStream) (*fakeConn, *io.PipeWriter, *bufio.S
 
 func serveConn(t *testing.T, q QueryStream, conn QueryConn) (*io.PipeWriter, *bufio.Scanner, *int, <-chan struct{}) {
 	t.Helper()
+	in, out, opens, done := startConn(t, q, conn)
+	if info := readFrame(t, out); info["info"] == nil {
+		t.Fatalf("first frame = %v, want the stream info", info)
+	}
+	return in, out, opens, done
+}
+
+func startConn(t *testing.T, q QueryStream, conn QueryConn) (*io.PipeWriter, *bufio.Scanner, *int, <-chan struct{}) {
+	t.Helper()
 	opens := 0
 	q.Open = func(context.Context) (QueryConn, error) { opens++; return conn, nil }
 	client, in, out := newPipeClient(t)
@@ -256,18 +265,14 @@ func TestClosedSessionRefusesNewPinnedConnections(t *testing.T) {
 	reg := NewRequestRegistry()
 	reg.Close()
 	conn := &fakeConn{}
-	in, out, _, _ := serveConn(t, QueryStream{Syntax: PostgresSyntax, Requests: reg}, conn)
-	raw, _ := json.Marshal(QueryRequest{Query: "SELECT 1", RequestID: "a"})
-	_, _ = in.Write(append(raw, '\n'))
-	if out.Scan() {
-		var frame map[string]any
-		_ = json.Unmarshal(out.Bytes(), &frame)
-		if frame["error"] == nil {
-			t.Fatalf("closed session ran a query: %#v", frame)
-		}
+	_, _, opens, done := startConn(t, QueryStream{Syntax: PostgresSyntax, Requests: reg}, conn)
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("a stream on a closed session kept running")
 	}
-	if len(conn.ran) != 0 {
-		t.Fatalf("closed session ran %v", conn.ran)
+	if *opens != 0 || len(conn.ran) != 0 {
+		t.Fatalf("closed session opened %d connections and ran %v", *opens, conn.ran)
 	}
 }
 
@@ -288,13 +293,14 @@ func TestCancelRequiresARequestID(t *testing.T) {
 // txConn reports an open transaction the way a driver would.
 type txConn struct {
 	fakeConn
-	inTx bool
+	inTx   bool
+	syntax Syntax
 }
 
 func (c *txConn) Run(ctx context.Context, statement string, limit int) (StatementResult, error) {
 	res, err := c.fakeConn.Run(ctx, statement, limit)
 	if err == nil {
-		switch TransactionEffect(PostgresSyntax, statement) {
+		switch TransactionEffect(c.syntax, statement) {
 		case TxBegins:
 			c.inTx = true
 		case TxEnds:
@@ -377,9 +383,15 @@ type stalledClient struct {
 	once   sync.Once
 	closed chan struct{}
 	wrote  chan struct{}
+	// passed is how many frames go through before the client stalls.
+	passed int
 }
 
-func (c *stalledClient) Write([]byte) (int, error) {
+func (c *stalledClient) Write(p []byte) (int, error) {
+	if c.passed > 0 {
+		c.passed--
+		return len(p), nil
+	}
 	select {
 	case c.wrote <- struct{}{}:
 	default:
@@ -401,7 +413,7 @@ func TestSessionCloseEndsAStreamBlockedOnAStalledClient(t *testing.T) {
 	r, w := io.Pipe()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	client := &stalledClient{PipeReader: r, ctx: ctx, cancel: cancel, closed: make(chan struct{}), wrote: make(chan struct{}, 1)}
+	client := &stalledClient{PipeReader: r, ctx: ctx, cancel: cancel, closed: make(chan struct{}), wrote: make(chan struct{}, 1), passed: 1}
 	q := QueryStream{Syntax: PostgresSyntax, Requests: reg, Timeout: time.Minute}
 	q.Open = func(context.Context) (QueryConn, error) { return conn, nil }
 	rc := plugin.NewRequestContext(context.Background(), plugin.User{}, nil, nil, nil, nil)
@@ -514,5 +526,96 @@ func TestQueryStreamKeepsTheFirstRowsWhenADrainTimesOut(t *testing.T) {
 	statements, _ := frame["statements"].([]any)
 	if len(statements) != 1 || len(statements[0].(map[string]any)["rows"].([]any)) != 2 {
 		t.Fatalf("statements = %#v", frame["statements"])
+	}
+}
+
+func TestManualCommitOpensATransactionOnceAndReportsIt(t *testing.T) {
+	conn := &txConn{}
+	in, out, _, _ := serveConn(t, QueryStream{Syntax: PostgresSyntax, Transactions: true}, conn)
+	first := send(t, in, out, QueryRequest{Query: "UPDATE t SET a = 1", RequestID: "a", ManualCommit: true})
+	if first["inTransaction"] != true {
+		t.Fatalf("manual-commit run left no transaction open: %v", first)
+	}
+	send(t, in, out, QueryRequest{Query: "UPDATE t SET a = 2", RequestID: "b", ManualCommit: true})
+	done := send(t, in, out, QueryRequest{Query: "COMMIT", RequestID: "c", ManualCommit: true})
+	if done["inTransaction"] == true {
+		t.Fatalf("COMMIT left the transaction open: %v", done)
+	}
+	conn.mu.Lock()
+	defer conn.mu.Unlock()
+	want := []string{"BEGIN", "UPDATE t SET a = 1", "UPDATE t SET a = 2", "COMMIT"}
+	if strings.Join(conn.ran, "|") != strings.Join(want, "|") {
+		t.Fatalf("ran %q, want %q", conn.ran, want)
+	}
+}
+
+func TestManualCommitIsOffInReadOnlyModeAndForPlans(t *testing.T) {
+	conn := &txConn{}
+	q := QueryStream{Syntax: PostgresSyntax, Transactions: true, ReadOnly: true}
+	if q.opensTransaction(conn, QueryRequest{ManualCommit: true}, []string{"SELECT 1"}) {
+		t.Fatal("read-only stream opened a transaction")
+	}
+	q.ReadOnly = false
+	if q.opensTransaction(conn, QueryRequest{ManualCommit: true, Explain: ExplainPlan}, []string{"SELECT 1"}) {
+		t.Fatal("a plan request opened a transaction")
+	}
+	if q.opensTransaction(conn, QueryRequest{ManualCommit: true}, []string{"BEGIN"}) {
+		t.Fatal("a request that begins its own transaction got another")
+	}
+	if q.opensTransaction(&fakeConn{}, QueryRequest{ManualCommit: true}, []string{"SELECT 1"}) {
+		t.Fatal("a connection without transaction state opened one")
+	}
+}
+
+func TestStreamInfoIsTheFirstFrame(t *testing.T) {
+	client, in, out := newPipeClient(t)
+	q := QueryStream{Syntax: PostgresSyntax, Transactions: true, ReadOnly: true, RowLimit: 500}
+	rc := plugin.NewRequestContext(context.Background(), plugin.User{}, nil, nil, nil, nil)
+	done := make(chan struct{})
+	go func() { _ = q.Serve(rc, client); close(done) }()
+	t.Cleanup(func() { _ = in.Close(); <-done })
+	info, _ := readFrame(t, out)["info"].(map[string]any)
+	if info["readOnly"] != true || info["transactions"] != false || info["rowLimit"] != float64(500) {
+		t.Fatalf("info = %v", info)
+	}
+}
+
+func TestManualCommitWarnsWhenDDLCommitsTheOpenTransaction(t *testing.T) {
+	conn := &txConn{syntax: MySQLSyntax}
+	in, out, _, _ := serveConn(t, QueryStream{Syntax: MySQLSyntax, Transactions: true}, conn)
+	first := send(t, in, out, QueryRequest{Query: "UPDATE t SET a = 1", RequestID: "a", ManualCommit: true})
+	if first["inTransaction"] != true || first["notice"] != nil {
+		t.Fatalf("first run: %v", first)
+	}
+	ddl := send(t, in, out, QueryRequest{Query: "CREATE TABLE u (a int)", RequestID: "b", ManualCommit: true})
+	if ddl["inTransaction"] == true || !strings.Contains(fmt.Sprint(ddl["notice"]), "CREATE committed the open transaction") {
+		t.Fatalf("DDL run: %v", ddl)
+	}
+	again := send(t, in, out, QueryRequest{Query: "CREATE TABLE v (a int)", RequestID: "c", ManualCommit: true})
+	if again["notice"] != nil {
+		t.Fatalf("DDL without an open transaction warned: %v", again)
+	}
+}
+
+func TestImplicitCommitNotice(t *testing.T) {
+	cases := []struct {
+		syntax     Syntax
+		statements []string
+		want       bool
+	}{
+		{MySQLSyntax, []string{"INSERT INTO t VALUES (1)", "ALTER TABLE t ADD b int"}, true},
+		{MySQLSyntax, []string{"CREATE TEMPORARY TABLE t (a int)"}, false},
+		{MySQLSyntax, []string{"COMMIT", "CREATE TABLE t (a int)"}, false},
+		{MySQLSyntax, []string{"SELECT 1"}, false},
+		{PostgresSyntax, []string{"CREATE TABLE t (a int)"}, false},
+		{MySQLSyntax, []string{"SET PASSWORD = 'p'"}, true},
+		{MySQLSyntax, []string{"START TRANSACTION"}, true},
+		{MySQLSyntax, []string{"RESET PERSIST"}, false},
+		{PostgresSyntax, []string{"BEGIN"}, false},
+	}
+	for _, c := range cases {
+		if got := implicitCommitNotice(c.syntax, c.statements) != ""; got != c.want {
+			t.Errorf("%d %q: notice %v, want %v", c.syntax, c.statements, got, c.want)
+		}
 	}
 }

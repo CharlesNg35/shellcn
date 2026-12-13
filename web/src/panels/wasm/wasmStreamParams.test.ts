@@ -9,7 +9,6 @@ import { disposeWasmStage } from "./wasmStage";
 afterEach(() => {
   disposeWasmStage();
   vi.unstubAllGlobals();
-  document.body.innerHTML = "";
 });
 
 it("keeps the manifest-declared stream params when the iframe asks for others", async () => {

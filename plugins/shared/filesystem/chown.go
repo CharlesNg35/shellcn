@@ -79,7 +79,7 @@ func (h handlers) chown(rc *plugin.RequestContext) (any, error) {
 		return nil, err
 	}
 	// Recorded before validation, so a refused attempt still names its targets.
-	rc.AuditDetail("paths", auditList(req.Paths))
+	rc.AuditDetail("paths", plugin.AuditList(req.Paths))
 	rc.AuditDetail("owner", req.Owner)
 	rc.AuditDetail("group", req.Group)
 	paths, err := resolvePaths(req.Paths)
@@ -101,7 +101,7 @@ func (h handlers) chown(rc *plugin.RequestContext) (any, error) {
 	if !setUID && !setGID {
 		return nil, fmt.Errorf("%w: an owner or a group is required", plugin.ErrInvalidInput)
 	}
-	rc.AuditDetail("paths", auditList(paths))
+	rc.AuditDetail("paths", plugin.AuditList(paths))
 	if setUID {
 		rc.AuditDetail("uid", strconv.Itoa(uid))
 	}
@@ -109,7 +109,7 @@ func (h handlers) chown(rc *plugin.RequestContext) (any, error) {
 		rc.AuditDetail("gid", strconv.Itoa(gid))
 	}
 	previous := make([]string, 0, len(paths))
-	defer func() { rc.AuditDetail("previous", auditList(previous)) }()
+	defer func() { rc.AuditDetail("previous", plugin.AuditList(previous)) }()
 	for _, p := range paths {
 		info, err := c.Stat(rc.Ctx, p)
 		if err != nil {

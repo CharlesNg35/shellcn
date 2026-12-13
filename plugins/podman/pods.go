@@ -63,24 +63,6 @@ func listPods(rc *plugin.RequestContext) (any, error) {
 	return dockerengine.PageRows(rc, rows)
 }
 
-func treePods(rc *plugin.RequestContext) (any, error) {
-	res, err := listPods(rc)
-	if err != nil {
-		return nil, err
-	}
-	page := res.(plugin.Page[dockerengine.Row])
-	nodes := make([]plugin.TreeNode, 0, len(page.Items))
-	for _, r := range page.Items {
-		ref, ok := r[plugin.RowRef].(plugin.ResourceIdentity)
-		if !ok {
-			continue
-		}
-		refCopy := ref
-		nodes = append(nodes, plugin.TreeNode{Key: "pod:" + ref.UID, Label: ref.Name, Icon: plugin.Lucide("boxes"), Ref: &refCopy, Leaf: true, Data: r})
-	}
-	return plugin.Page[plugin.TreeNode]{Items: nodes, NextCursor: page.NextCursor, Total: page.Total}, nil
-}
-
 func podOverview(rc *plugin.RequestContext) (any, error) {
 	var p podInspectReport
 	if err := libpodGet(rc, "/pods/"+rc.Param("id")+"/json", &p); err != nil {

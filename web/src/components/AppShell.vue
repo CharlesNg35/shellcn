@@ -31,6 +31,10 @@ import AppSidebar from "./shell/AppSidebar.vue";
 import ConnectionFormDialog from "./ConnectionFormDialog.vue";
 import CommandPalette from "./palette/CommandPalette.vue";
 import ShortcutsDialog from "./palette/ShortcutsDialog.vue";
+import {
+  MAX_HIDDEN_STATEFUL_TABS,
+  useKeptTabNotices,
+} from "../panels/core/useKeptTabNotices";
 
 const conns = useConnectionsStore();
 const connectionSessions = useConnectionSessionsStore();
@@ -67,6 +71,8 @@ const liveWorkspacePaths = computed(() =>
     (id) => router.resolve({ name: "connection", params: { id } }).path,
   ),
 );
+
+const workspaceNotices = useKeptTabNotices("connections");
 
 // Wide screens keep the user's choice; below 1280px the sidebar is a rail that
 // opens over the content, and phones get a drawer instead.
@@ -236,6 +242,8 @@ async function onConnectionSaved(payload: {
         <LiveKeepAlive
           :active-key="Component ? route.path : null"
           :keys="liveWorkspacePaths"
+          :max-stateful="MAX_HIDDEN_STATEFUL_TABS"
+          @limit="workspaceNotices.onLimit"
         >
           <component :is="Component" :key="route.path" />
         </LiveKeepAlive>
@@ -245,6 +253,7 @@ async function onConnectionSaved(payload: {
     <ConnectionFormDialog
       :visible="dialogs.visible"
       :connection-id="dialogs.editId"
+      :preset-protocol="dialogs.protocol"
       @update:visible="(v) => (dialogs.visible = v)"
       @saved="onConnectionSaved"
     />

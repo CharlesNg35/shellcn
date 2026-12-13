@@ -16,8 +16,13 @@ import (
 
 type flakyBackend struct {
 	hostmonitor.Backend
-	mu    sync.Mutex
-	calls int
+	mu      sync.Mutex
+	calls   int
+	history []map[string]any
+}
+
+func (b *flakyBackend) MetricsHistory(context.Context) ([]map[string]any, error) {
+	return b.history, nil
 }
 
 func (b *flakyBackend) Metrics(context.Context) (map[string]any, error) {
@@ -93,5 +98,44 @@ func TestMetricsStreamSurvivesAFailedSample(t *testing.T) {
 		if _, ok := f["ts"]; !ok {
 			t.Fatalf("frame without ts: %v", f)
 		}
+	}
+}
+
+func TestMetricsStreamOpensWithTheAgentHistory(t *testing.T) {
+	past := []map[string]any{{"ts": int64(1000), "cpuPct": 5.0}, {"ts": int64(6000), "cpuPct": 7.0}}
+	s := &Session{backend: &flakyBackend{history: past}, interval: time.Hour}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	client := &lineClient{ctx: ctx}
+	rc := plugin.NewRequestContext(ctx, plugin.User{ID: "u1"}, s, nil, nil, nil)
+	done := make(chan error, 1)
+	go func() { done <- Metrics(rc, client) }()
+
+	deadline := time.Now().Add(3 * time.Second)
+	for len(client.frames(t)) < 2 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	cancel()
+	<-done
+	frames := client.frames(t)
+	if len(frames) < 2 {
+		t.Fatalf("frames = %v", frames)
+	}
+	backfill, ok := frames[0][plugin.MetricsBackfillKey].([]any)
+	if !ok || len(backfill) != 2 || backfill[1].(map[string]any)["cpuPct"] != 7.0 {
+		t.Fatalf("first frame = %v, want the agent history", frames[0])
+	}
+	if frames[1]["cpu"] != 12.5 {
+		t.Fatalf("live frame after the backfill = %v", frames[1])
+	}
+}
+
+func TestSeedRatesLetsTheFirstLiveFrameCarryThroughput(t *testing.T) {
+	var rates plugin.CounterRates
+	seedRates(&rates, []map[string]any{{"ts": float64(1000), "netBytesRecv": float64(1000)}})
+	frame := map[string]any{"netBytesRecv": float64(3000)}
+	rates.Apply(frame, time.UnixMilli(3000), hostmonitor.MetricRates...)
+	if frame["netRecvRate"] != 1000.0 {
+		t.Fatalf("first live frame = %v, want a rate from the recorded counter", frame)
 	}
 }

@@ -231,7 +231,7 @@ func (h handlers) chmod(rc *plugin.RequestContext) (any, error) {
 	if err := rc.Bind(&req); err != nil {
 		return nil, err
 	}
-	rc.AuditDetail("paths", auditList(req.Paths))
+	rc.AuditDetail("paths", plugin.AuditList(req.Paths))
 	rc.AuditDetail("mode", req.Mode)
 	mode, err := parseMode(req.Mode)
 	if err != nil {
@@ -241,10 +241,10 @@ func (h handlers) chmod(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	rc.AuditDetail("paths", auditList(paths))
+	rc.AuditDetail("paths", plugin.AuditList(paths))
 	rc.AuditDetail("mode", fmt.Sprintf("%04o", mode))
 	previous := make([]string, 0, len(paths))
-	defer func() { rc.AuditDetail("previous", auditList(previous)) }()
+	defer func() { rc.AuditDetail("previous", plugin.AuditList(previous)) }()
 	for _, p := range paths {
 		info, err := c.Stat(rc.Ctx, p)
 		if err != nil {

@@ -285,11 +285,13 @@ async function save(): Promise<void> {
     <div class="grid min-w-0 gap-4">
       <div class="grid min-w-0 gap-1.5">
         <label
+          id="ai-provider-kind-label"
           class="text-sm font-medium text-surface-700 dark:text-surface-200"
         >
           Provider
         </label>
         <Select
+          aria-labelledby="ai-provider-kind-label"
           :model-value="form.kind"
           :options="providerKindOptions"
           option-label="label"

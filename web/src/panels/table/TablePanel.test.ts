@@ -54,7 +54,6 @@ beforeEach(() => {
   });
 });
 afterEach(() => {
-  document.body.innerHTML = "";
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
@@ -310,6 +309,40 @@ describe("TablePanel", () => {
       "--cw-0: 44px",
     );
     expect(w.find('[data-test="table-cell-value"] svg').exists()).toBe(true);
+  });
+
+  it("colours a badge by its key and reads its text from textKey", async () => {
+    vi.unstubAllGlobals();
+    installFetch(() => ({
+      body: {
+        items: [
+          { name: "web", state: "exited", status: "Exited (0) 2 hours ago" },
+        ],
+        nextCursor: "",
+        total: 1,
+      },
+    }));
+    const w = mount(TablePanel, {
+      props: {
+        connectionId: "c1",
+        source: { routeId: "x.list" },
+        config: {
+          columns: [
+            { key: "name", label: "Name" },
+            {
+              key: "state",
+              label: "Status",
+              type: "badge",
+              textKey: "status",
+              severities: { exited: "secondary" },
+            },
+          ],
+        },
+      },
+    });
+    await flushPromises();
+    const tag = w.get('td[data-col="state"] [data-pc-name="tag"]');
+    expect(tag.text()).toBe("Exited (0) 2 hours ago");
   });
 
   it("shows an edit affordance only for explicitly editable cells", async () => {

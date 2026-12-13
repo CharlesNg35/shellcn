@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { withRowRef } from "@/types/projection";
 import {
+  computed,
   onActivated,
   onDeactivated,
   onMounted,
@@ -65,11 +66,15 @@ function nodeQualifier(data: NodeData): string {
 
 const props = defineProps<{
   connectionId: string;
+  connectionName?: string;
   groups: TreeGroup[];
   selectedUid?: string;
   selectedGroup?: string;
   refreshKey?: string;
 }>();
+const treeLabel = computed(() =>
+  props.connectionName ? `Resources, ${props.connectionName}` : "Resources",
+);
 const emit = defineEmits<{
   "select-group": [key: string];
   "select-node": [
@@ -499,6 +504,7 @@ onMounted(loadBadges);
     :value="nodes"
     selection-mode="single"
     loading-mode="icon"
+    :aria-label="treeLabel"
     class="h-full min-h-0"
     :expanded-keys="expandedKeys"
     :selection-keys="selectionKeys"

@@ -65,7 +65,23 @@ func (s *Server) resolveLeaseProxyTarget(ctx context.Context, ref livelease.Leas
 	if lastErr == nil {
 		lastErr = fmt.Errorf("no candidate lease URL")
 	}
-	return nil, fmt.Errorf("%w: lease holder is not reachable: %v", plugin.ErrUnavailable, lastErr)
+	return nil, s.leaseHolderUnreachable(lastErr)
+}
+
+// leaseHolderError answers for a peer gateway instance that cannot be reached.
+// Its cause names the peer's internal address, so the cause stays in the chain
+// (for the status and the client's cause) and in the log, never in the text.
+type leaseHolderError struct{ cause error }
+
+func (e *leaseHolderError) Error() string {
+	return plugin.ErrUnavailable.Error() + ": the gateway instance holding this session is not reachable"
+}
+
+func (e *leaseHolderError) Unwrap() []error { return []error{plugin.ErrUnavailable, e.cause} }
+
+func (s *Server) leaseHolderUnreachable(err error) error {
+	s.deps.Logger.Warn("lease holder unreachable", "err", err)
+	return &leaseHolderError{cause: err}
 }
 
 func probeLeaseHolder(ctx context.Context, target *url.URL) error {
@@ -106,7 +122,7 @@ func (s *Server) proxyToLeaseHolder(w http.ResponseWriter, r *http.Request, targ
 			pr.Out.Header.Set(leaseProxyHeader, s.deps.Instance.ID)
 		},
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
-			writeError(w, s.deps.Logger, fmt.Errorf("%w: lease holder proxy failed: %v", plugin.ErrUnavailable, err))
+			writeError(w, s.deps.Logger, s.leaseHolderUnreachable(err))
 		},
 	}
 	proxy.ServeHTTP(w, r)

@@ -1078,9 +1078,6 @@
             ]
           }
         },
-        "history": {
-          "type": "number"
-        },
         "series": {
           "type": "array",
           "items": {
@@ -1088,6 +1085,9 @@
             "properties": {
               "criticalAt": {
                 "type": "number"
+              },
+              "group": {
+                "type": "string"
               },
               "key": {
                 "type": "string"
@@ -1309,7 +1309,8 @@
                 "type": "string",
                 "enum": [
                   "list",
-                  "stats"
+                  "stats",
+                  "facts"
                 ]
               },
               "title": {
@@ -1741,6 +1742,9 @@
               },
               "sortable": {
                 "type": "boolean"
+              },
+              "textKey": {
+                "type": "string"
               },
               "truncate": {
                 "type": "string",

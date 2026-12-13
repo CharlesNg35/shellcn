@@ -441,8 +441,13 @@ in-process vs out — so the core and frontend cannot tell them apart.
   is one row with its fields as columns (header labels for sight, a hidden
   label per control for assistive tech, errors under the cell), the way a
   database tool edits columns. Validation rejects it unless every item field
-  is single-line (text-like, number, select, toggle, autocomplete, duration).
-  The default add label is sentence case ("Add column").
+  is single-line (text-like, number, select, toggle, autocomplete, duration),
+  and rejects a layout on any field that is not an array.
+  The default add label is sentence case ("Add column"). Rows reorder, since
+  order can matter (columns in CREATE TABLE): each row's actions move it up or
+  down and Alt+↑/↓ moves the focused row. Focus stays with the moved row, its
+  nested state moves with it, and a polite live region announces the new
+  position.
   In a table each control's accessible name adds its row ("Nullable, column
   2"), since the visible label is the shared header. Placeholders are hints:
   in dark theme they sit a step below muted text so an empty field never

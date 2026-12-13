@@ -8,14 +8,17 @@ export const useConnectionDialogsStore = defineStore(
   () => {
     const visible = ref(false);
     const editId = ref<string | null>(null);
+    const protocol = ref<string | null>(null);
 
-    function openCreate(): void {
+    function openCreate(preset: string | null = null): void {
       editId.value = null;
+      protocol.value = preset;
       visible.value = true;
     }
 
     function openEdit(id: string): void {
       editId.value = id;
+      protocol.value = null;
       visible.value = true;
     }
 
@@ -23,6 +26,6 @@ export const useConnectionDialogsStore = defineStore(
       visible.value = false;
     }
 
-    return { visible, editId, openCreate, openEdit, close };
+    return { visible, editId, protocol, openCreate, openEdit, close };
   },
 );

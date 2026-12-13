@@ -105,7 +105,7 @@ func Connect(ctx context.Context, cfg plugin.ConnectConfig) (plugin.Session, err
 func dialSSH(ctx context.Context, dialer plugin.NetTransport, addr string, cfg *ssh.ClientConfig) (*ssh.Client, error) {
 	conn, err := dialer.DialContext(ctx, "tcp", addr)
 	if err != nil {
-		return nil, fmt.Errorf("%w: dial ssh target: %v", plugin.ErrUnavailable, err)
+		return nil, fmt.Errorf("%w: dial ssh target: %w", plugin.ErrUnavailable, err)
 	}
 	cc, chans, reqs, err := ssh.NewClientConn(conn, addr, cfg)
 	if err != nil {

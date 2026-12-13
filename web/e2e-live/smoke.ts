@@ -70,7 +70,7 @@ export const test = base.extend<{
 
 // sqlClient runs one statement with the engine's own CLI inside its target
 // container, against the seeded database the specs use.
-function sqlClient(engine: SqlEngine, sql: string): string[] {
+export function sqlClient(engine: SqlEngine, sql: string): string[] {
   if (engine === "postgres") {
     const pg = live.targets.postgres;
     return [

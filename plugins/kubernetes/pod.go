@@ -93,7 +93,6 @@ func podMetricsConfig() plugin.MetricsConfig {
 			{Key: "cpu", Label: "CPU cores"},
 			{Key: "mem", Label: "Memory", Unit: "bytes"},
 		},
-		History: 60,
 	}
 }
 

@@ -717,7 +717,7 @@ func (s *Server) serveStream(w http.ResponseWriter, r *http.Request, res resolve
 	}
 
 	// Reject malformed WS params before any upstream session or recording opens.
-	vc := plugin.NewRequestContext(ctx, toPluginUser(res.user), nil, res.params, r.URL.Query(), nil)
+	vc := plugin.NewRequestContext(ctx, toPluginUser(res.user), nil, res.params, r.URL.Query(), streamInput(res.route.Input, res.params))
 	if err := vc.ValidateSchema(res.route.Input); err != nil {
 		s.auditEvent(ctx, res, models.AuditError, err)
 		writeError(w, s.deps.Logger, err)
@@ -786,6 +786,7 @@ func (s *Server) serveStream(w http.ResponseWriter, r *http.Request, res resolve
 		}()
 	}
 	out, flushOut := s.streamOutput(res, conn)
+	out = s.withMetricsHistory(res, handle, out)
 	client := pending.Attach(&wsClientStream{Conn: out, ctx: streamCtx})
 	if s.streamKind(res) == plugin.StreamLogs {
 		client = plugin.GuardLogStream(client)
@@ -879,15 +880,16 @@ func (s *Server) streamKeepAlivePolicy(res resolved) streamKeepAlivePolicy {
 }
 
 func (s *Server) streamKind(res resolved) plugin.StreamKind {
+	stream, _ := s.stream(res)
+	return stream.Kind
+}
+
+func (s *Server) stream(res resolved) (plugin.Stream, bool) {
 	m, ok := s.deps.Plugins.Manifest(res.conn.Protocol)
 	if !ok {
-		return ""
+		return plugin.Stream{}, false
 	}
-	stream, ok := m.StreamByRoute(res.route.ID)
-	if !ok {
-		return ""
-	}
-	return stream.Kind
+	return m.StreamByRoute(res.route.ID)
 }
 
 func streamKindHasContinuousClientReader(kind plugin.StreamKind) bool {
@@ -1020,4 +1022,38 @@ func (s *Server) streamMessageLimit() int64 {
 		return s.deps.StreamMessageLimit
 	}
 	return DefaultStreamMessageLimit
+}
+
+// streamInput is a stream's input as a JSON body: a WS upgrade has none, so the
+// route's input arrives as params. Params outside the schema (path and scope
+// values) stay out; text fields stay text even when they look numeric.
+func streamInput(schema *plugin.Schema, params map[string]string) []byte {
+	if schema == nil {
+		return nil
+	}
+	values := map[string]any{}
+	for _, group := range schema.Groups {
+		for _, field := range group.Fields {
+			raw, ok := params[field.Key]
+			if !ok {
+				continue
+			}
+			var typed any
+			if textField(field.Type) || json.Unmarshal([]byte(raw), &typed) != nil {
+				typed = raw
+			}
+			values[field.Key] = typed
+		}
+	}
+	body, _ := json.Marshal(values)
+	return body
+}
+
+func textField(t plugin.FieldType) bool {
+	switch t {
+	case plugin.FieldText, plugin.FieldEmail, plugin.FieldURL, plugin.FieldTel, plugin.FieldPassword,
+		plugin.FieldTextarea, plugin.FieldDuration, plugin.FieldCredentialRef, plugin.FieldAutocomplete:
+		return true
+	}
+	return false
 }

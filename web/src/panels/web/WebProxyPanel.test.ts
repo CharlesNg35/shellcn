@@ -44,7 +44,6 @@ describe("WebProxyPanel", () => {
 
   afterEach(() => {
     disposeWebProxyStage();
-    document.body.innerHTML = "";
   });
 
   it("loads the frame from a one-time link on the proxy origin", async () => {

@@ -102,7 +102,6 @@ beforeEach(() => {
   });
 });
 afterEach(() => {
-  document.body.innerHTML = "";
   vi.unstubAllGlobals();
 });
 

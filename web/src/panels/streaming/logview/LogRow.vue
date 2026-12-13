@@ -4,6 +4,7 @@ import Button from "primevue/button";
 import { ansiSegments, type AnsiSegment } from "./ansi";
 import { highlight } from "./logMatcher";
 import type { LogLine } from "./logLine";
+import { looksLikeJson } from "./logJson";
 import {
   formatLogTime,
   levelBadgeClass,
@@ -30,6 +31,10 @@ const segments = computed(() => {
 
 const hidden = computed(() =>
   props.line.full ? props.line.full.length - props.line.text.length : 0,
+);
+
+const structured = computed(
+  () => !hidden.value && looksLikeJson(props.line.text),
 );
 
 const time = computed(() =>
@@ -76,6 +81,7 @@ function segmentClass(segment: AnsiSegment): string[] {
       wrap ? 'items-start' : 'w-max min-w-full',
     ]"
     :data-level="line.level"
+    @dblclick="emit('expand', line)"
   >
     <span
       v-if="timestamps && line.ts !== undefined"
@@ -122,6 +128,16 @@ function segmentClass(segment: AnsiSegment): string[] {
         :label="`… ${hidden.toLocaleString()} more characters`"
         title="Show the full line"
         data-test="log-expand"
+        @click="emit('expand', line)" /><Button
+        v-else-if="structured"
+        type="button"
+        variant="link"
+        size="small"
+        class="ml-2 !p-0 align-baseline text-xs"
+        label="{ }"
+        :aria-label="'Show the line as formatted JSON'"
+        title="Show as formatted JSON"
+        data-test="log-json-open"
         @click="emit('expand', line)"
     /></span>
   </div>
