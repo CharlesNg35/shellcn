@@ -2,6 +2,7 @@ package server_test
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/url"
@@ -236,8 +237,12 @@ func TestEveryExportOutcomeIsAudited(t *testing.T) {
 	h := newExportHarness(t)
 	ctx := context.Background()
 	_, m := mintExport(t, h, "op", `{"routeId":"exporter.offset","format":"ndjson","maxRows":1500}`)
-	if got := fetchExport(t, h, "op", m.Ticket); got.Status != http.StatusOK || strings.Count(string(got.Body), "\n") != 1500 {
+	got := fetchExport(t, h, "op", m.Ticket)
+	if got.Status != http.StatusOK || strings.Count(string(got.Body), "\n") != 1501 || !strings.HasSuffix(string(got.Body), `{"$export":{"truncated":true,"rows":1500}}`+"\n") {
 		t.Fatalf("truncated export: %d, %d lines", got.Status, strings.Count(string(got.Body), "\n"))
+	}
+	if cd := got.Header.Get("Content-Disposition"); !strings.Contains(cd, "-truncated-") {
+		t.Fatalf("a file known to be cut is not named so: %q", cd)
 	}
 	st := h.do(t, http.MethodGet, "/api/connections/c-exp/exports/"+m.ID, "op", nil)
 	if !strings.Contains(string(st.Body), `"outcome":"truncated"`) || !strings.Contains(string(st.Body), `"rows":1500`) {
@@ -280,5 +285,35 @@ func TestAccessLostDuringAnExportAbortsIt(t *testing.T) {
 	rows, _ := h.store.Audit.List(ctx, store.AuditFilter{Event: "data.export"})
 	if len(rows) != 1 || rows[0].Result != models.AuditDenied || rows[0].Params["outcome"] != "failed" {
 		t.Fatalf("audit %+v", rows)
+	}
+}
+
+func TestTheExportLinkCarriesNoFilter(t *testing.T) {
+	h := newExportHarness(t)
+	_, m := mintExport(t, h, "op", `{"routeId":"exporter.cursor","format":"csv","query":"filter=zq-needle"}`)
+	parts := strings.Split(m.Ticket, ".")
+	if len(parts) != 3 {
+		t.Fatalf("ticket %q", m.Ticket)
+	}
+	payload, _ := base64.RawURLEncoding.DecodeString(parts[1])
+	if strings.Contains(string(payload), "zq-needle") || strings.Contains(string(payload), "filter") {
+		t.Fatalf("the link carries the filter: %s", payload)
+	}
+}
+
+func TestADownloadAfterACancelSaysSo(t *testing.T) {
+	h := newExportHarness(t)
+	_, m := mintExport(t, h, "op", `{"routeId":"exporter.cursor","format":"csv"}`)
+	if got := h.do(t, http.MethodDelete, "/api/connections/c-exp/exports/"+m.ID, "op", nil); got.Status != http.StatusNoContent {
+		t.Fatalf("cancel: %d", got.Status)
+	}
+	got := fetchExport(t, h, "op", m.Ticket)
+	if got.Status != http.StatusConflict || !strings.Contains(string(got.Body), "cancelled") {
+		t.Fatalf("after cancel: %d %s", got.Status, got.Body)
+	}
+	for range 2 {
+		if resp, _ := mintExport(t, h, "op", `{"routeId":"exporter.cursor","format":"csv"}`); resp.Status != http.StatusCreated {
+			t.Fatalf("a cancelled export still holds a slot: %d", resp.Status)
+		}
 	}
 }

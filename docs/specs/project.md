@@ -848,14 +848,30 @@ component** reused unchanged by `sftp`, the SSH Files tab, `ftp`/`ftps`, `webdav
   that request like the list request it repeats: only `GET`, `safe`-risk,
   non-stream routes that don't reveal secrets. It answers with a single-use link
   that lives 60 s and is bound to the user, the connection and the browser
-  session. The browser downloads from that link, so the file streams to disk.
+  session; the request itself (filters included) stays on the server with the
+  job, so the link carries only its id. The mint runs on the instance holding
+  the connection's session (it opens one if none is held), so the download,
+  status and cancel meet the same job. The browser downloads from that link, so the file streams to disk.
   - The core pages through the route itself: it follows the cursor, falls back
-    to offsets when a route gives only a total, and takes a route that returns
-    everything at once in one call. Pages are paced at ten per second.
+    to offsets only for a route that never gives one but gives a total, and
+    takes a route that returns everything at once in one call. Pages are paced
+    at ten per second.
+  - An empty page that still carries a cursor does not end the export (sparse
+    SCANs and filtered windows return those); 50 in a row fail it. A cursor
+    seen before, or an offset route that returns the same page again, fails it
+    too, so a misbehaving route never yields a silently wrong file.
+  - Offset paging reads a moving target: rows written during the export can be
+    skipped or repeated. When the source's total moves, the export's status
+    says so and the finishing toast warns.
   - Each page is masked through the same path as the list response. Row
     envelope keys are dropped. CSV keeps exact numbers and quotes cells that
     would read as formulas.
-  - Exports stop at the row cap (100 000 by default, 1 000 000 at most).
+  - Exports stop at the row cap (100 000 by default, 1 000 000 at most); one
+    is truncated only if a row remains past the cap. A file known to be cut
+    when it starts (the source's total exceeds the cap) is named
+    `…-truncated-…`, and a truncated NDJSON file ends with a
+    `{"$export":{"truncated":true,"rows":N}}` line. The outcome reaches a toast
+    and the notification history even after the user leaves the view.
   - Authorization runs again when the download starts, then every 50 pages or
     60 s. If access is lost, the response is aborted so the browser marks the
     file failed.

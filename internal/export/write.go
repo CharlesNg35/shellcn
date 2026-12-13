@@ -3,12 +3,14 @@ package export
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // A row's envelope keys (ref, key, links) start with NUL; they address the
@@ -33,7 +35,7 @@ func columnsOf(rows []map[string]any) []string {
 type rowWriter interface {
 	begin() error
 	row(map[string]any) error
-	end() error
+	end(Result) error
 }
 
 func newWriter(spec Spec, w io.Writer) rowWriter {
@@ -82,16 +84,17 @@ func (c *csvWriter) flushLine() error {
 	return err
 }
 
-func (c *csvWriter) end() error { return nil }
+func (c *csvWriter) end(Result) error { return nil }
 
 var numericText = regexp.MustCompile(`^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$`)
 
 // Spreadsheets run a cell that starts like a formula, so text that could be
 // one is prefixed with a quote to stay text; a plain number cannot be a
-// formula and stays a number.
+// formula and stays a number. Some spreadsheets skip leading whitespace
+// (NBSP included) and read full-width signs, so those count as a start too.
+// The web exporter applies the same rule (web/src/panels/shared/exportData.ts).
 func appendCSVField(dst []byte, s string, number bool) []byte {
-	plain := number || (s == strings.TrimSpace(s) && numericText.MatchString(s))
-	if !plain && s != "" && strings.ContainsRune("=+-@\t\r", rune(s[0])) {
+	if !number && looksLikeFormula(s) {
 		s = "'" + s
 	}
 	if !strings.ContainsAny(s, "\",\n\r\t") && !strings.HasPrefix(s, "'") {
@@ -100,6 +103,17 @@ func appendCSVField(dst []byte, s string, number bool) []byte {
 	dst = append(dst, '"')
 	dst = append(dst, strings.ReplaceAll(s, `"`, `""`)...)
 	return append(dst, '"')
+}
+
+func looksLikeFormula(s string) bool {
+	if s == strings.TrimSpace(s) && numericText.MatchString(s) {
+		return false
+	}
+	if strings.HasPrefix(s, "\t") || strings.HasPrefix(s, "\r") {
+		return true
+	}
+	t := strings.TrimLeftFunc(s, unicode.IsSpace)
+	return t != "" && strings.ContainsRune("=+-@\uFF1D\uFF0B\uFF0D\uFF20", []rune(t)[0])
 }
 
 // cellText renders one value for a CSV cell and reports whether it is a
@@ -190,9 +204,13 @@ func (j *jsonWriter) row(row map[string]any) error {
 	return err
 }
 
-func (j *jsonWriter) end() error {
+func (j *jsonWriter) end(res Result) error {
 	if !j.array {
-		return nil
+		if !res.Truncated {
+			return nil
+		}
+		_, err := fmt.Fprintf(j.w, "{\"$export\":{\"truncated\":true,\"rows\":%d}}\n", res.Rows)
+		return err
 	}
 	tail := "\n]\n"
 	if j.n == 0 {

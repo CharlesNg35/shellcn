@@ -42,7 +42,8 @@ const pageBurst = 3
 var (
 	ErrInvalid    = errors.New("invalid export")
 	ErrClientGone = errors.New("the browser stopped the download")
-	ErrLoop       = errors.New("the list returned the same cursor twice")
+	ErrLoop       = errors.New("the list led back to rows it had already returned")
+	ErrStalled    = errors.New("the list stopped returning rows but never ended")
 )
 
 // Spec says what to export. Columns name the row keys to keep, in order; when
@@ -112,30 +113,61 @@ func (r Result) Outcome(err error) Outcome {
 	}
 }
 
+// Bounds on a misbehaving source: a cursor seen twice is a loop, and a run of
+// empty pages that still hand out a cursor is a stall. A sparse source (a
+// SCAN with a narrow match, a filtered window) may return a few empty pages.
+const (
+	maxEmptyPages = 50
+	maxSeenCursor = 4096
+)
+
+// Option tunes Serve.
+type Option func(*options)
+
+type options struct {
+	total func() (int, bool)
+}
+
+// WithTotal reports the source's row count once the first page is read, so a
+// file Serve already knows it will cut is named as truncated.
+func WithTotal(total func() (int, bool)) Option {
+	return func(o *options) { o.total = total }
+}
+
 // Serve streams every row the pager yields, up to spec.MaxRows. The first page
 // is read before anything is written, so an early failure can still answer
-// with a normal error response.
-func Serve(ctx context.Context, w http.ResponseWriter, spec Spec, pager Pager) (Result, error) {
+// with a normal error response. A truncated NDJSON file ends with a trailer
+// line, {"$export":{"truncated":true,...}}.
+func Serve(ctx context.Context, w http.ResponseWriter, spec Spec, pager Pager, opts ...Option) (Result, error) {
 	var res Result
+	var o options
+	for _, opt := range opts {
+		opt(&o)
+	}
 	spec, err := spec.Normalize()
 	if err != nil {
 		return res, err
 	}
-	pace := rate.NewLimiter(pagePace, pageBurst)
-	if err := pace.Wait(ctx); err != nil {
-		return res, err
-	}
-	rows, next, err := pager(ctx, "", PageSize)
-	if err != nil {
+	src := &pages{ctx: ctx, pager: pager, pace: rate.NewLimiter(pagePace, pageBurst), seen: map[string]bool{}}
+	if err := src.first(); err != nil {
 		return res, err
 	}
 	if len(spec.Columns) == 0 {
-		spec.Columns = columnsOf(rows)
+		spec.Columns = columnsOf(src.rows)
+	}
+	name := spec.Name
+	if strings.Trim(unsafeName.ReplaceAllString(name, "-"), "-.") == "" {
+		name = "export"
+	}
+	if o.total != nil {
+		if total, ok := o.total(); ok && total > spec.MaxRows {
+			name += "-truncated"
+		}
 	}
 
 	h := w.Header()
 	h.Set("Content-Type", contentType(spec.Format))
-	h.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": fileName(spec, time.Now())}))
+	h.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": fileName(Spec{Name: name, Format: spec.Format}, time.Now())}))
 	h.Set("Cache-Control", "no-store")
 	h.Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(http.StatusOK)
@@ -155,11 +187,10 @@ func Serve(ctx context.Context, w http.ResponseWriter, spec Spec, pager Pager) (
 	if err := out.begin(); err != nil {
 		return res, fmt.Errorf("%w: %w", ErrClientGone, err)
 	}
-	cursor := ""
 	for {
-		for _, row := range rows {
+		for i, row := range src.rows {
 			if res.Rows == spec.MaxRows {
-				res.Truncated = true
+				res.Truncated = i < len(src.rows)
 				break
 			}
 			if err := out.row(row); err != nil {
@@ -170,30 +201,82 @@ func Serve(ctx context.Context, w http.ResponseWriter, spec Spec, pager Pager) (
 		if err := flush(); err != nil {
 			return res, err
 		}
-		if next != "" && res.Rows == spec.MaxRows {
-			res.Truncated = true
-		}
-		if res.Truncated || next == "" || len(rows) == 0 {
+		if res.Truncated || src.next == "" {
 			break
 		}
-		if next == cursor {
-			return res, ErrLoop
-		}
-		if err := pace.Wait(ctx); err != nil {
+		if err := src.advance(); err != nil {
 			return res, err
 		}
-		if err := ctx.Err(); err != nil {
-			return res, err
-		}
-		cursor = next
-		if rows, next, err = pager(ctx, cursor, PageSize); err != nil {
-			return res, err
+		// At the cap, the export is cut only if a row remains.
+		if res.Rows == spec.MaxRows {
+			res.Truncated = len(src.rows) > 0
+			break
 		}
 	}
-	if err := out.end(); err != nil {
+	if err := out.end(res); err != nil {
 		return res, fmt.Errorf("%w: %w", ErrClientGone, err)
 	}
 	return res, flush()
+}
+
+// pages walks a pager: it skips empty pages that still carry a cursor, up to
+// maxEmptyPages in a row, and fails on a cursor it has already followed.
+type pages struct {
+	ctx   context.Context
+	pager Pager
+	pace  *rate.Limiter
+	seen  map[string]bool
+	rows  []map[string]any
+	next  string
+}
+
+func (p *pages) fetch(cursor string) error {
+	if err := p.pace.Wait(p.ctx); err != nil {
+		return err
+	}
+	if err := p.ctx.Err(); err != nil {
+		return err
+	}
+	var err error
+	p.rows, p.next, err = p.pager(p.ctx, cursor, PageSize)
+	return err
+}
+
+func (p *pages) first() error {
+	if err := p.fetch(""); err != nil {
+		return err
+	}
+	return p.skipEmpty()
+}
+
+// advance reads the next page that holds rows, or the end of the list.
+func (p *pages) advance() error {
+	if err := p.follow(); err != nil {
+		return err
+	}
+	return p.skipEmpty()
+}
+
+func (p *pages) follow() error {
+	if p.seen[p.next] {
+		return ErrLoop
+	}
+	if len(p.seen) < maxSeenCursor {
+		p.seen[p.next] = true
+	}
+	return p.fetch(p.next)
+}
+
+func (p *pages) skipEmpty() error {
+	for empty := 0; len(p.rows) == 0 && p.next != ""; empty++ {
+		if empty == maxEmptyPages {
+			return fmt.Errorf("%w: %d empty pages in a row", ErrStalled, maxEmptyPages)
+		}
+		if err := p.follow(); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func contentType(f Format) string {

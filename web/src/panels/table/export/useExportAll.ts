@@ -1,4 +1,4 @@
-import { onScopeDispose, ref } from "vue";
+import { ref } from "vue";
 import { useToast } from "primevue/usetoast";
 import {
   cancelStreamedExport,
@@ -71,19 +71,23 @@ export function useExportAll(opts: ExportAllOptions) {
   function report(ctrl: AbortController, st: StreamedExportStatus): void {
     if (!settle(ctrl)) return;
     const rows = st.rows.toLocaleString();
+    const shifted = st.changed
+      ? " Rows changed during the export, so some may be skipped or repeated."
+      : "";
     switch (st.outcome) {
       case "complete":
         toast.add({
-          severity: "success",
+          severity: shifted ? "warn" : "success",
           summary: `Exported ${rows} rows`,
-          life: 4000,
+          detail: shifted.trim() || undefined,
+          life: shifted ? 8000 : 4000,
         });
         break;
       case "truncated":
         toast.add({
           severity: "warn",
           summary: `Exported the first ${rows} rows`,
-          detail: `Stopped at the ${st.maxRows.toLocaleString()}-row limit; narrow the view with a filter to export the rest.`,
+          detail: `Stopped at the ${st.maxRows.toLocaleString()}-row limit; narrow the view with a filter to export the rest.${shifted}`,
           life: 8000,
         });
         break;
@@ -164,8 +168,8 @@ export function useExportAll(opts: ExportAllOptions) {
     toast.add({ severity: "info", summary: "Export cancelled", life: 3000 });
   }
 
-  // Leaving the view stops following the export, not the download itself.
-  onScopeDispose(() => current?.ctrl.abort());
+  // Leaving the view keeps following the export, so how it ended still reaches
+  // the toast and the notification history.
 
   return { running, phase, fetched, run, cancel };
 }

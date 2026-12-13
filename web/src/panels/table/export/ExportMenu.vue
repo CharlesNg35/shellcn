@@ -96,6 +96,10 @@ const items = computed<MenuItem[]>(() => {
           command: () => void exportAll.run("csv"),
         },
         {
+          label: "Export all rows as JSON",
+          command: () => void exportAll.run("json"),
+        },
+        {
           label: "Export all rows as NDJSON",
           command: () => void exportAll.run("ndjson"),
         },

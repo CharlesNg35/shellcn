@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"time"
 
@@ -9,6 +10,7 @@ import (
 
 	"github.com/charlesng35/shellcn/internal/auth"
 	"github.com/charlesng35/shellcn/internal/export"
+	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
 // maxExportsPerUser bounds the exports one user runs at once on an instance,
@@ -28,18 +30,22 @@ const (
 )
 
 type exportStatus struct {
-	ID        string         `json:"id"`
-	State     exportState    `json:"state"`
-	Rows      int            `json:"rows"`
-	Outcome   export.Outcome `json:"outcome,omitempty"`
-	Error     string         `json:"error,omitempty"`
-	MaxRows   int            `json:"maxRows"`
+	ID      string         `json:"id"`
+	State   exportState    `json:"state"`
+	Rows    int            `json:"rows"`
+	Outcome export.Outcome `json:"outcome,omitempty"`
+	Error   string         `json:"error,omitempty"`
+	MaxRows int            `json:"maxRows"`
+	// Changed is set when an offset-paged source reported a different total
+	// during the export: rows may have been skipped or repeated.
+	Changed   bool `json:"changed,omitempty"`
 	expiresAt time.Time
 	endedAt   time.Time
 	userID    string
 	connID    string
 	routeID   string
-	format    export.Format
+	query     string
+	spec      export.Spec
 	cancel    context.CancelFunc
 }
 
@@ -52,7 +58,9 @@ func newExportJobs() *exportJobs { return &exportJobs{jobs: map[string]*exportSt
 
 // reserve claims one of the user's export slots until its link expires or the
 // export ends; ok is false when the user already runs the maximum.
-func (j *exportJobs) reserve(userID, connID, routeID string, spec export.Spec, now time.Time) (string, bool) {
+// The job keeps the request (route, filters, spec) so the download link
+// carries only the job's id.
+func (j *exportJobs) reserve(userID, connID, routeID, query string, spec export.Spec, now time.Time) (string, bool) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	j.pruneLocked(now)
@@ -62,30 +70,40 @@ func (j *exportJobs) reserve(userID, connID, routeID string, spec export.Spec, n
 	id := uuid.NewString()
 	j.jobs[id] = &exportStatus{
 		ID: id, State: exportPreparing, MaxRows: spec.MaxRows, userID: userID, connID: connID,
-		routeID: routeID, format: spec.Format, expiresAt: now.Add(auth.ExportTicketTTL),
+		routeID: routeID, query: query, spec: spec, expiresAt: now.Add(auth.ExportTicketTTL),
 	}
 	return id, true
 }
 
-// start moves a reserved export to running. An export whose reservation this
-// instance never saw (minted on another instance) is admitted only while the
-// user is under the limit here.
-func (j *exportJobs) start(id, userID, connID string, maxRows int, cancel context.CancelFunc) bool {
+var (
+	errExportGone      = fmt.Errorf("%w: this export link is no longer valid; start the export again", plugin.ErrNotFound)
+	errExportCancelled = fmt.Errorf("%w: this export was cancelled", plugin.ErrConflict)
+)
+
+// start moves a reserved export to running and returns its request.
+func (j *exportJobs) start(id, userID, connID string, cancel context.CancelFunc) (exportStatus, error) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	job, ok := j.jobs[id]
 	switch {
-	case !ok && j.activeLocked(userID) >= maxExportsPerUser:
-		return false
-	case !ok:
-		job = &exportStatus{ID: id, MaxRows: maxRows, userID: userID, connID: connID}
-		j.jobs[id] = job
-	case job.userID != userID || job.connID != connID || job.State != exportPreparing:
-		return false
+	case !ok || job.userID != userID || job.connID != connID:
+		return exportStatus{}, errExportGone
+	case job.State == exportDone && job.Outcome == export.Aborted:
+		return exportStatus{}, errExportCancelled
+	case job.State != exportPreparing:
+		return exportStatus{}, errExportGone
 	}
 	job.State = exportRunning
 	job.cancel = cancel
-	return true
+	return *job, nil
+}
+
+func (j *exportJobs) changed(id string) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if job, ok := j.jobs[id]; ok {
+		job.Changed = true
+	}
 }
 
 func (j *exportJobs) progress(id string, rows int) {

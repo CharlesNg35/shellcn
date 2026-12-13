@@ -21,7 +21,7 @@ func serve(t *testing.T, spec Spec, pager Pager) (string, Result, error) {
 	return w.Body.String(), res, err
 }
 
-func pages(all ...[]map[string]any) Pager {
+func pagesOf(all ...[]map[string]any) Pager {
 	return func(_ context.Context, cursor string, _ int) ([]map[string]any, string, error) {
 		i, _ := strconv.Atoi(cursor)
 		next := ""
@@ -37,7 +37,7 @@ func TestCSVGuardsFormulasAndKeepsNumbersExact(t *testing.T) {
 		"a": "=HYPERLINK(1)", "b": json.Number("12345678901234567890.5"), "c": "-5",
 		"d": "x,\"y\"", "e": nil, "f": map[string]any{"k": "<v>"}, "\x00ref": "hidden",
 	}}
-	body, res, err := serve(t, Spec{Format: CSV, Columns: []string{"a", "b", "c", "d", "e", "f"}}, pages(rows))
+	body, res, err := serve(t, Spec{Format: CSV, Columns: []string{"a", "b", "c", "d", "e", "f"}}, pagesOf(rows))
 	if err != nil || res.Rows != 1 || res.Truncated {
 		t.Fatalf("res %+v err %v", res, err)
 	}
@@ -49,7 +49,7 @@ func TestCSVGuardsFormulasAndKeepsNumbersExact(t *testing.T) {
 
 func TestColumnsDefaultToTheFirstPageKeysWithoutTheEnvelope(t *testing.T) {
 	rows := []map[string]any{{"b": 1, "a": 2, "\x00key": "k"}}
-	body, _, _ := serve(t, Spec{Format: NDJSON}, pages(rows))
+	body, _, _ := serve(t, Spec{Format: NDJSON}, pagesOf(rows))
 	if body != "{\"a\":2,\"b\":1}\n" {
 		t.Fatalf("ndjson %q", body)
 	}
@@ -57,7 +57,7 @@ func TestColumnsDefaultToTheFirstPageKeysWithoutTheEnvelope(t *testing.T) {
 
 func TestJSONIsOneArrayInColumnOrder(t *testing.T) {
 	body, _, _ := serve(t, Spec{Format: JSON, Columns: []string{"z", "a"}},
-		pages([]map[string]any{{"a": 1, "z": "x"}}, []map[string]any{{"a": 2}}))
+		pagesOf([]map[string]any{{"a": 1, "z": "x"}}, []map[string]any{{"a": 2}}))
 	if body != "[\n{\"z\":\"x\",\"a\":1},\n{\"z\":null,\"a\":2}\n]\n" {
 		t.Fatalf("json %q", body)
 	}
@@ -69,12 +69,12 @@ func TestJSONIsOneArrayInColumnOrder(t *testing.T) {
 
 func TestAnExportStopsAtItsRowLimit(t *testing.T) {
 	page := []map[string]any{{"n": 1}, {"n": 2}, {"n": 3}}
-	body, res, err := serve(t, Spec{Format: NDJSON, MaxRows: 4}, pages(page, page))
+	body, res, err := serve(t, Spec{Format: NDJSON, MaxRows: 4}, pagesOf(page, page))
 	if err != nil || res.Rows != 4 || !res.Truncated || res.Outcome(err) != Truncated {
 		t.Fatalf("res %+v err %v", res, err)
 	}
-	if strings.Count(body, "\n") != 4 {
-		t.Fatalf("body %q", body)
+	if !strings.HasSuffix(body, "{\"n\":1}\n{\"$export\":{\"truncated\":true,\"rows\":4}}\n") || strings.Count(body, "\n") != 5 {
+		t.Fatalf("a truncated NDJSON file must end with its trailer: %q", body)
 	}
 }
 
@@ -155,7 +155,7 @@ func TestListPagerReadsCursorOffsetAndAllAtOnceRoutes(t *testing.T) {
 	const n = 2*PageSize + 17
 	for _, mode := range []string{"cursor", "offset", "all"} {
 		t.Run(mode, func(t *testing.T) {
-			body, res, err := serve(t, Spec{Format: NDJSON}, ListPager(listRoute(n, mode)))
+			body, res, err := serve(t, Spec{Format: NDJSON}, listPager(listRoute(n, mode)))
 			if err != nil || res.Rows != n || res.Truncated {
 				t.Fatalf("res %+v err %v", res, err)
 			}
@@ -179,5 +179,138 @@ func TestDecodePageKeepsExactNumbersAndRefusesANonList(t *testing.T) {
 	}
 	if _, err := DecodePage([]byte(`{"name":"x"}`)); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("not a list: %v", err)
+	}
+}
+
+func listPager(fetch func(context.Context, string, int) (ListPage, error)) Pager {
+	p, _ := ListPager(fetch)
+	return p
+}
+
+// script serves fixed pages keyed by cursor: each entry is its rows and the
+// next cursor.
+type scripted map[string]struct {
+	n    int
+	next string
+}
+
+func (sc scripted) pager() Pager {
+	return func(_ context.Context, cursor string, _ int) ([]map[string]any, string, error) {
+		p := sc[cursor]
+		rows := make([]map[string]any, p.n)
+		for i := range rows {
+			rows[i] = map[string]any{"c": cursor, "i": i}
+		}
+		return rows, p.next, nil
+	}
+}
+
+func TestAnEmptyPageWithACursorDoesNotEndTheExport(t *testing.T) {
+	_, res, err := serve(t, Spec{Format: NDJSON}, scripted{"": {2, "A"}, "A": {0, "B"}, "B": {0, "C"}, "C": {3, ""}}.pager())
+	if err != nil || res.Rows != 5 || res.Outcome(err) != Complete {
+		t.Fatalf("res %+v err %v", res, err)
+	}
+	_, res, err = serve(t, Spec{Format: NDJSON}, scripted{"": {0, "A"}, "A": {4, ""}}.pager())
+	if err != nil || res.Rows != 4 {
+		t.Fatalf("leading empty page: res %+v err %v", res, err)
+	}
+}
+
+func TestEndlessEmptyPagesFailRatherThanComplete(t *testing.T) {
+	n := 0
+	pager := func(context.Context, string, int) ([]map[string]any, string, error) {
+		n++
+		if n == 1 {
+			return []map[string]any{{"n": 1}}, "c0", nil
+		}
+		return nil, "c" + strconv.Itoa(n), nil
+	}
+	_, res, err := serve(t, Spec{Format: CSV}, pager)
+	if !errors.Is(err, ErrStalled) || res.Outcome(err) != Failed {
+		t.Fatalf("res %+v err %v", res, err)
+	}
+}
+
+func TestACursorCycleFails(t *testing.T) {
+	_, res, err := serve(t, Spec{Format: CSV}, scripted{"": {1, "A"}, "A": {1, "B"}, "B": {1, "A"}}.pager())
+	if !errors.Is(err, ErrLoop) || res.Rows != 3 {
+		t.Fatalf("res %+v err %v", res, err)
+	}
+}
+
+func TestAnOffsetRouteThatIgnoresTheOffsetFails(t *testing.T) {
+	total := 3000
+	repeat := func(context.Context, string, int) (ListPage, error) {
+		items := make([]map[string]any, PageSize)
+		for i := range items {
+			items[i] = map[string]any{"i": i}
+		}
+		return ListPage{Items: items, Total: &total}, nil
+	}
+	_, res, err := serve(t, Spec{Format: CSV}, listPager(repeat))
+	if !errors.Is(err, ErrLoop) || res.Rows != PageSize {
+		t.Fatalf("res %+v err %v", res, err)
+	}
+}
+
+func TestACursorRouteIsNeverPagedByOffset(t *testing.T) {
+	total := 10
+	calls := 0
+	route := func(_ context.Context, cursor string, _ int) (ListPage, error) {
+		calls++
+		if cursor == "" {
+			return ListPage{Items: []map[string]any{{"i": 0}}, NextCursor: "k1", Total: &total}, nil
+		}
+		return ListPage{Items: []map[string]any{{"i": 1}}, Total: &total}, nil
+	}
+	_, res, err := serve(t, Spec{Format: CSV}, listPager(route))
+	if err != nil || res.Rows != 2 || calls != 2 {
+		t.Fatalf("res %+v err %v calls %d", res, err, calls)
+	}
+}
+
+func TestAFullLastPageAtTheLimitIsNotTruncated(t *testing.T) {
+	_, res, err := serve(t, Spec{Format: CSV, MaxRows: 3}, scripted{"": {3, "A"}, "A": {0, ""}}.pager())
+	if err != nil || res.Truncated || res.Outcome(err) != Complete {
+		t.Fatalf("res %+v err %v", res, err)
+	}
+	_, res, _ = serve(t, Spec{Format: CSV, MaxRows: 3}, scripted{"": {3, "A"}, "A": {0, "B"}, "B": {1, ""}}.pager())
+	if !res.Truncated {
+		t.Fatalf("a row past the limit: %+v", res)
+	}
+}
+
+func TestAFileKnownToBeCutIsNamedSo(t *testing.T) {
+	w := httptest.NewRecorder()
+	_, _ = Serve(context.Background(), w, Spec{Format: CSV, MaxRows: 1, Name: "orders"}, scripted{"": {2, ""}}.pager(),
+		WithTotal(func() (int, bool) { return 2, true }))
+	if cd := w.Header().Get("Content-Disposition"); !strings.Contains(cd, "orders-truncated-") {
+		t.Fatalf("disposition %q", cd)
+	}
+}
+
+func TestListStateNoticesATotalThatMoved(t *testing.T) {
+	totals := []int{3, 2}
+	call := 0
+	route := func(context.Context, string, int) (ListPage, error) {
+		total := totals[call]
+		call++
+		return ListPage{Items: []map[string]any{{"i": call}}, Total: &total}, nil
+	}
+	pager, state := ListPager(route)
+	_, _, _ = serve(t, Spec{Format: CSV}, pager)
+	if !state.TotalChanged {
+		t.Fatal("a total that moved went unnoticed")
+	}
+}
+
+func TestTheFormulaGuardCoversWhitespaceAndFullWidthSigns(t *testing.T) {
+	for in, want := range map[string]string{
+		"=1+1": `"'=1+1"`, " =1": `"' =1"`, "\u00a0=1": "\"'\u00a0=1\"", "\uFF1D1": "\"'\uFF1D1\"",
+		"\t=1": "\"'\t=1\"", "@SUM": `"'@SUM"`, "-1": "-1", "+1": "+1", "1e5": "1e5", "plain": "plain", " -5": `"' -5"`,
+	} {
+		if got := string(appendCSVField(nil, in, false)); got != want {
+			t.Errorf("%q → %s, want %s", in, got, want)
+		}
 	}
 }

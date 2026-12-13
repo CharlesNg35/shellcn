@@ -595,6 +595,8 @@ export interface StreamedExportStatus {
   maxRows: number;
   outcome?: StreamedExportOutcome;
   error?: string;
+  // An offset-paged source changed its total during the export.
+  changed?: boolean;
 }
 
 function exportsPath(connectionId: string): string {

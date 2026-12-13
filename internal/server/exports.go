@@ -40,9 +40,7 @@ type exportRequest struct {
 }
 
 type exportTicketBody struct {
-	ID    string      `json:"id"`
-	Query string      `json:"query"`
-	Spec  export.Spec `json:"spec"`
+	ID string `json:"id"`
 }
 
 type exportTicketResponse struct {
@@ -84,6 +82,16 @@ func (s *Server) handleMintExport(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	user, _ := userFrom(ctx)
 	connID := chi.URLParam(r, "id")
+	conn, err := s.deps.Store.Connections.Get(ctx, connID)
+	if err != nil {
+		writeError(w, s.deps.Logger, err)
+		return
+	}
+	// The instance holding the connection's session runs the export, so the
+	// mint, the download, its status and a cancel all meet the same job.
+	if s.proxyIfRemoteLeaseHolder(w, r, conn, user.ID) {
+		return
+	}
 
 	var req exportRequest
 	if err := json.NewDecoder(io.LimitReader(r.Body, maxJSONBody)).Decode(&req); err != nil || req.RouteID == "" {
@@ -112,12 +120,16 @@ func (s *Server) handleMintExport(w http.ResponseWriter, r *http.Request) {
 		writeError(w, s.deps.Logger, err)
 		return
 	}
-	id, ok := s.exports.reserve(user.ID, connID, req.RouteID, spec, time.Now())
+	if _, err := s.acquireSession(ctx, res); err != nil {
+		writeError(w, s.deps.Logger, err)
+		return
+	}
+	id, ok := s.exports.reserve(user.ID, connID, req.RouteID, req.Query, spec, time.Now())
 	if !ok {
 		writeJSON(w, http.StatusTooManyRequests, errorEnvelope{Error: fmt.Sprintf("you already have %d exports running; wait for one to finish or cancel it", maxExportsPerUser)})
 		return
 	}
-	body, _ := json.Marshal(exportTicketBody{ID: id, Query: req.Query, Spec: spec})
+	body, _ := json.Marshal(exportTicketBody{ID: id})
 	token, expires := s.deps.Tickets.MintExport(auth.DownloadTicket{
 		ConnectionID: connID, RouteID: req.RouteID, UserID: user.ID, Session: sessionDigest(ctx), Body: body,
 	})
@@ -149,35 +161,35 @@ func (s *Server) handleExport(w http.ResponseWriter, r *http.Request) {
 		writeError(w, s.deps.Logger, plugin.ErrInvalidInput)
 		return
 	}
-	query, _ := url.ParseQuery(body.Query)
-	res, err := s.resolveRoute(ctx, user, connID, ticket.RouteID, exportParams(query))
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	job, err := s.exports.start(body.ID, user.ID, connID, cancel)
+	if err != nil {
+		writeError(w, s.deps.Logger, err)
+		return
+	}
+	query, _ := url.ParseQuery(job.query)
+	res, err := s.resolveRoute(ctx, user, connID, job.routeID, exportParams(query))
 	if err == nil {
 		err = exportable(res.route)
 	}
 	if err != nil {
 		s.exports.finish(body.ID, 0, export.Failed, "you can no longer read this connection", time.Now())
 		if res.route.ID != "" {
-			s.auditExport(ctx, res, body.Spec, export.Result{}, export.Failed, err)
+			s.auditExport(ctx, res, job.spec, export.Result{}, export.Failed, err)
 			s.incAuthzFailure(err)
 		}
 		writeError(w, s.deps.Logger, err)
 		return
 	}
-
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	if !s.exports.start(body.ID, user.ID, connID, body.Spec.MaxRows, cancel) {
-		writeJSON(w, http.StatusTooManyRequests, errorEnvelope{Error: fmt.Sprintf("you already have %d exports running; wait for one to finish or cancel it", maxExportsPerUser)})
-		return
-	}
-	result, err := s.streamExport(ctx, w, res, query, body)
+	result, err := s.streamExport(ctx, w, res, query, job)
 	outcome := result.Outcome(err)
 	msg := ""
 	if err != nil {
 		msg, _ = clientError(err)
 	}
 	s.exports.finish(body.ID, result.Rows, outcome, msg, time.Now())
-	s.auditExport(context.WithoutCancel(ctx), res, body.Spec, result, outcome, err)
+	s.auditExport(context.WithoutCancel(ctx), res, job.spec, result, outcome, err)
 	switch {
 	case err == nil:
 	case !result.Started:
@@ -189,7 +201,7 @@ func (s *Server) handleExport(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s *Server) streamExport(ctx context.Context, w http.ResponseWriter, res resolved, query url.Values, body exportTicketBody) (export.Result, error) {
+func (s *Server) streamExport(ctx context.Context, w http.ResponseWriter, res resolved, query url.Values, job exportStatus) (export.Result, error) {
 	handle, err := s.acquireSession(ctx, res)
 	if err != nil {
 		return export.Result{}, err
@@ -236,15 +248,18 @@ func (s *Server) streamExport(ctx context.Context, w http.ResponseWriter, res re
 		}
 		return export.DecodePage(raw)
 	}
-	pager := export.ListPager(fetch)
+	pager, state := export.ListPager(fetch)
 	written := 0
 	progress := func(ctx context.Context, cursor string, limit int) ([]map[string]any, string, error) {
 		rows, next, err := pager(ctx, cursor, limit)
 		written += len(rows)
-		s.exports.progress(body.ID, min(written, body.Spec.MaxRows))
+		s.exports.progress(job.ID, min(written, job.spec.MaxRows))
+		if state.TotalChanged {
+			s.exports.changed(job.ID)
+		}
 		return rows, next, err
 	}
-	return export.Serve(ctx, w, body.Spec, progress)
+	return export.Serve(ctx, w, job.spec, progress, export.WithTotal(state.Total))
 }
 
 // stillMayExport repeats the authorization a long export started with,
@@ -325,7 +340,7 @@ func (s *Server) handleCancelExport(w http.ResponseWriter, r *http.Request) {
 	}
 	if withdrawn {
 		res := resolved{user: user, conn: models.Connection{ID: connID}, route: plugin.Route{ID: job.routeID, Risk: plugin.RiskSafe}}
-		s.auditExport(ctx, res, export.Spec{Format: job.format}, export.Result{}, export.Aborted, context.Canceled)
+		s.auditExport(ctx, res, job.spec, export.Result{}, export.Aborted, context.Canceled)
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

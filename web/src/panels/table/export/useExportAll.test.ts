@@ -142,16 +142,29 @@ describe("useExportAll", () => {
     expect(exp.running.value).toBe(false);
   });
 
-  it("stops following when its view goes away", async () => {
-    status.mockResolvedValue({ ...done(undefined, 10), state: "running" });
+  it("keeps following after its view goes away, so the outcome still lands", async () => {
+    status
+      .mockResolvedValueOnce({ ...done(undefined, 10), state: "running" })
+      .mockResolvedValueOnce(done("truncated", EXPORT_MAX_ROWS));
     const { exp, scope } = setup();
     const run = exp.run("csv");
     await vi.advanceTimersByTimeAsync(EXPORT_POLL_MS);
-    const calls = status.mock.calls.length;
     scope.stop();
-    await vi.advanceTimersByTimeAsync(EXPORT_POLL_MS * 5);
+    await vi.advanceTimersByTimeAsync(EXPORT_POLL_MS);
     await run;
-    expect(status.mock.calls.length).toBe(calls);
+    expect(addToast.mock.calls[0][0].severity).toBe("warn");
     expect(cancelExport).not.toHaveBeenCalled();
+  });
+
+  it("warns when the source changed under the export", async () => {
+    status.mockResolvedValue({ ...done("complete", 900), changed: true });
+    const { exp } = setup();
+    const run = exp.run("csv");
+    await vi.advanceTimersByTimeAsync(EXPORT_POLL_MS);
+    await run;
+    expect(addToast.mock.calls[0][0]).toMatchObject({
+      severity: "warn",
+      detail: expect.stringContaining("skipped or repeated"),
+    });
   });
 });
