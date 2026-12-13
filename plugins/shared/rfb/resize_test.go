@@ -32,8 +32,8 @@ type updateRect struct {
 	body []byte
 }
 
-// readUpdate parses one FramebufferUpdate holding Raw and ExtendedDesktopSize
-// rectangles.
+// readUpdate parses one FramebufferUpdate holding Raw, ExtendedDesktopSize and
+// Cursor rectangles.
 func readUpdate(t *testing.T, c net.Conn) []updateRect {
 	t.Helper()
 	head := make([]byte, 4)
@@ -60,6 +60,8 @@ func readUpdate(t *testing.T, c net.Conn) []updateRect {
 			size = r.W * r.H * 4
 		case encExtendedDesktopSize:
 			size = 4 + 16
+		case encCursor:
+			size = r.W*r.H*4 + (r.W+7)/8*r.H
 		default:
 			t.Fatalf("unexpected encoding %d", r.enc)
 		}

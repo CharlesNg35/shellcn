@@ -134,6 +134,7 @@ type FramebufferServer struct {
 	zlibLevel  int
 	wantCursor bool // client advertised the Cursor pseudo-encoding
 	cursorSent bool
+	cursor     *Cursor
 	wantQEMU   bool // client advertised the QEMU extended key event
 	qemuSent   bool
 
@@ -485,7 +486,7 @@ func (s *FramebufferServer) writePump(done chan<- struct{}) {
 	for {
 		s.mu.Lock()
 		for {
-			ready := s.closed || len(s.outbox) > 0 || (s.requested && (s.full || len(s.dirty) > 0 || s.sizeReply != nil))
+			ready := s.closed || len(s.outbox) > 0 || (s.requested && (s.full || len(s.dirty) > 0 || s.sizeReply != nil || (s.wantCursor && !s.cursorSent)))
 			if ready {
 				break
 			}
@@ -552,7 +553,7 @@ func (s *FramebufferServer) takeCursorLocked(pf PixelFormat) []byte {
 		return nil
 	}
 	s.cursorSent = true
-	return encodeCursorRect(pf)
+	return encodeCursorRect(pf, s.cursor)
 }
 
 // snapshotInto copies dirty native framebuffer rows into arena while holding

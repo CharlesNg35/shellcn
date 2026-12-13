@@ -40,6 +40,7 @@ type desktop struct {
 	ctx      context.Context
 	opts     rdpOptions
 	fb       *rfb.FramebufferServer
+	pointer  func(*rfb.Cursor)
 	dial     rdpDialer
 	upstream chan error
 	settle   time.Duration
@@ -84,7 +85,7 @@ type inputClient interface {
 }
 
 func newDesktop(ctx context.Context, opts rdpOptions, fb *rfb.FramebufferServer, dial rdpDialer) *desktop {
-	return &desktop{ctx: ctx, opts: opts, fb: fb, dial: dial, upstream: make(chan error, 1), settle: resizeSettle, gap: resizeGap}
+	return &desktop{ctx: ctx, opts: opts, fb: fb, pointer: fb.SetCursor, dial: dial, upstream: make(chan error, 1), settle: resizeSettle, gap: resizeGap}
 }
 
 // start dials the first connection at the configured size.
@@ -107,11 +108,31 @@ func (d *desktop) start() error {
 }
 
 func (d *desktop) handlers(gen uint64) rdpHandlers {
+	// A logon's pointer can arrive before its first picture, while the
+	// previous logon still owns the screen: it is held until this one paints.
+	var heldMu sync.Mutex
+	var held *rfb.Cursor
+	holding := false
 	return rdpHandlers{
+		cursor: func(c *rfb.Cursor) {
+			if d.current(gen) {
+				d.pointer(c)
+				return
+			}
+			heldMu.Lock()
+			held, holding = c, true
+			heldMu.Unlock()
+		},
 		bitmap: func(rects []pdu.BitmapData) {
 			if !d.paints(gen) {
 				return
 			}
+			heldMu.Lock()
+			if holding {
+				d.pointer(held)
+				held, holding = nil, false
+			}
+			heldMu.Unlock()
 			for i := range rects {
 				pushBitmap(d.fb, &rects[i])
 			}
