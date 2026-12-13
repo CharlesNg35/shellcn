@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import Button from "primevue/button";
 import Checkbox from "primevue/checkbox";
+import { computed, useTemplateRef } from "vue";
+import { useElementSize } from "@vueuse/core";
 import AppIcon from "@/components/AppIcon.vue";
 
 defineProps<{
@@ -28,10 +30,16 @@ const emit = defineEmits<{
   archive: [];
   delete: [];
 }>();
+
+// A half-width pane gets small buttons so the bar stays one or two rows.
+const bar = useTemplateRef<HTMLElement>("bar");
+const { width } = useElementSize(bar);
+const compact = computed(() => width.value > 0 && width.value < 760);
 </script>
 
 <template>
   <div
+    ref="bar"
     class="flex flex-wrap items-center gap-2 border-b border-primary-200 bg-primary-50/70 px-3 py-2 dark:border-primary-800 dark:bg-primary-950/40"
     role="region"
     aria-label="Selection actions"
@@ -59,9 +67,10 @@ const emit = defineEmits<{
 
     <Button
       v-if="canArchive"
+      :size="compact ? 'small' : undefined"
       type="button"
       severity="secondary"
-      class="h-9"
+      :class="compact ? 'h-7' : 'h-9'"
       :disabled="busy"
       title="Download selected as zip"
       @click="emit('archive')"
@@ -71,9 +80,10 @@ const emit = defineEmits<{
     </Button>
     <Button
       v-if="canMove"
+      :size="compact ? 'small' : undefined"
       type="button"
       severity="secondary"
-      class="h-9"
+      :class="compact ? 'h-7' : 'h-9'"
       :disabled="busy"
       title="Move selected items"
       @click="emit('move')"
@@ -83,9 +93,10 @@ const emit = defineEmits<{
     </Button>
     <Button
       v-if="canCopy"
+      :size="compact ? 'small' : undefined"
       type="button"
       severity="secondary"
-      class="h-9"
+      :class="compact ? 'h-7' : 'h-9'"
       :disabled="busy"
       title="Copy selected items"
       @click="emit('copy')"
@@ -97,9 +108,10 @@ const emit = defineEmits<{
       <Button
         v-if="canCopy"
         v-tooltip.bottom="`Copy to ${peerPath}`"
+        :size="compact ? 'small' : undefined"
         type="button"
         severity="secondary"
-        class="h-9"
+        :class="compact ? 'h-7' : 'h-9'"
         :disabled="busy"
         @click="emit('copy-to-peer')"
       >
@@ -109,9 +121,10 @@ const emit = defineEmits<{
       <Button
         v-if="canMove"
         v-tooltip.bottom="`Move to ${peerPath}`"
+        :size="compact ? 'small' : undefined"
         type="button"
         severity="secondary"
-        class="h-9"
+        :class="compact ? 'h-7' : 'h-9'"
         :disabled="busy"
         @click="emit('move-to-peer')"
       >
@@ -124,9 +137,10 @@ const emit = defineEmits<{
     </template>
     <Button
       v-if="canChmod"
+      :size="compact ? 'small' : undefined"
       type="button"
       severity="secondary"
-      class="h-9"
+      :class="compact ? 'h-7' : 'h-9'"
       :disabled="busy"
       title="Change permissions of selected items"
       @click="emit('chmod')"
@@ -136,10 +150,11 @@ const emit = defineEmits<{
     </Button>
     <Button
       v-if="canDelete"
+      :size="compact ? 'small' : undefined"
       type="button"
       severity="danger"
       outlined
-      class="h-9"
+      :class="compact ? 'h-7' : 'h-9'"
       :disabled="busy"
       title="Delete selected items"
       @click="emit('delete')"
@@ -149,10 +164,11 @@ const emit = defineEmits<{
     </Button>
 
     <Button
+      :size="compact ? 'small' : undefined"
       type="button"
       severity="secondary"
       text
-      class="ml-auto h-9"
+      :class="['ml-auto', compact ? 'h-7' : 'h-9']"
       :disabled="busy"
       title="Clear selection"
       @click="emit('clear')"

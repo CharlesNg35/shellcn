@@ -173,9 +173,15 @@ function onKeydown(event: KeyboardEvent, index: number): void {
   if (!action) return;
   event.preventDefault();
   switch (action.kind) {
-    case "focus":
+    case "focus": {
       void focusRow(action.index);
+      // The current file follows the arrows; a folder only takes focus, as
+      // selecting one would open it.
+      const entry = props.entries[action.index];
+      if (entry && !entry.isDir && entry.path !== props.selectedPath)
+        emit("select", entry);
       break;
+    }
     case "open": {
       const entry = props.entries[action.index];
       emit("open", entry);
@@ -204,8 +210,13 @@ function onKeydown(event: KeyboardEvent, index: number): void {
 }
 
 // After navigating, focus lands on the folder just left, or on the first row.
+// With no rows, focus holds on the list itself so the pane's keys (Alt+←,
+// F7, …) keep working instead of falling to the page.
 function focusEntry(path?: string): void {
-  if (!props.entries.length) return;
+  if (!props.entries.length) {
+    root.value?.focus({ preventScroll: true });
+    return;
+  }
   void focusRow(path ? (indexOf.value.get(path) ?? 0) : 0);
 }
 
@@ -213,6 +224,7 @@ function focusEntry(path?: string): void {
 // (the next one when the row it was opened on is gone).
 function focusActive(): void {
   if (props.entries.length) void focusRow(active.value);
+  else root.value?.focus({ preventScroll: true });
 }
 
 defineExpose({ focusEntry, focusActive });
@@ -248,7 +260,8 @@ function onCheckClick(event: MouseEvent, index: number): void {
 <template>
   <div
     ref="root"
-    class="flex h-full min-h-0 flex-col"
+    tabindex="-1"
+    class="flex h-full min-h-0 flex-col outline-none"
     :style="{ '--file-cols': cols.template.value }"
   >
     <SkeletonList v-if="loading" />
@@ -288,6 +301,7 @@ function onCheckClick(event: MouseEvent, index: number): void {
         :items="entries"
         :item-size="ROW_HEIGHT"
         :disabled="!virtualized"
+        :tabindex="-1"
         scroll-height="100%"
         class="min-h-0 flex-1"
         @scroll-index-change="onScrollIndexChange"

@@ -15,7 +15,7 @@ const emit = defineEmits<{ "load-more": [] }>();
 
 <template>
   <div
-    class="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-t border-surface-200 px-3 py-1.5 text-xs text-muted-color dark:border-surface-800"
+    class="flex shrink-0 flex-wrap items-center gap-x-1.5 gap-y-1 border-t border-surface-200 px-3 py-1.5 text-xs text-muted-color dark:border-surface-800"
   >
     <span class="tabular-nums">{{ label }}</span>
     <span v-if="size" class="tabular-nums">· {{ size }}</span>

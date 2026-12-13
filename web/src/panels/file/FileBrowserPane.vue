@@ -308,6 +308,7 @@ const drop = usePaneDrop({
   urlFor: preview.urlFor,
   peerCwd: () => props.peer?.cwd,
   selectedPaths: () => selection.entries.value.map((e) => e.path),
+  focusList: () => body.value?.focusActive(),
 });
 
 watch(

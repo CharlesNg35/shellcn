@@ -34,12 +34,15 @@ function ariaSort(col: FileColumn): "ascending" | "descending" | "none" {
   return props.sortDir === "asc" ? "ascending" : "descending";
 }
 
-// Resizing follows the pointer from where the drag began.
+// Resizing follows the pointer from the column's drawn width, which for the
+// name column can be wider than its set width.
 function startResize(event: PointerEvent, col: FileColumn): void {
   const handle = event.currentTarget as HTMLElement;
   handle.setPointerCapture(event.pointerId);
   const startX = event.clientX;
-  const startWidth = col.width;
+  const startWidth = Math.round(
+    handle.parentElement?.getBoundingClientRect().width || col.width,
+  );
   const onMove = (e: PointerEvent) =>
     emit("resize", col.key, startWidth + e.clientX - startX);
   const onUp = () => {

@@ -20,8 +20,6 @@ export interface FileColumn {
   align?: "end";
   // Present only when some entry carries the value.
   when?: (e: FileEntry) => boolean;
-  // Container width below which the column is dropped.
-  hideBelow?: number;
 }
 
 const COLUMNS: Record<FileColumnKey, FileColumn> = {
@@ -32,7 +30,6 @@ const COLUMNS: Record<FileColumnKey, FileColumn> = {
     sort: "kind",
     width: 120,
     min: 70,
-    hideBelow: 640,
   },
   mode: {
     key: "mode",
@@ -41,7 +38,6 @@ const COLUMNS: Record<FileColumnKey, FileColumn> = {
     width: 104,
     min: 80,
     when: (e) => Boolean(e.mode),
-    hideBelow: 900,
   },
   owner: {
     key: "owner",
@@ -50,7 +46,6 @@ const COLUMNS: Record<FileColumnKey, FileColumn> = {
     width: 120,
     min: 70,
     when: (e) => Boolean(e.owner),
-    hideBelow: 900,
   },
   modified: {
     key: "modified",
@@ -59,7 +54,6 @@ const COLUMNS: Record<FileColumnKey, FileColumn> = {
     width: 150,
     min: 90,
     align: "end",
-    hideBelow: 480,
   },
   size: {
     key: "size",
@@ -70,6 +64,9 @@ const COLUMNS: Record<FileColumnKey, FileColumn> = {
     align: "end",
   },
 };
+
+// When the columns would overflow the list, these go first, in this order.
+const DROP_ORDER: FileColumnKey[] = ["owner", "mode", "kind", "modified"];
 
 const DEFAULT_ORDER: FileColumnKey[] = [
   "name",
@@ -106,22 +103,27 @@ export function useFileColumns(
   const columns = computed<FileColumn[]>(() => {
     const known = order.value.filter((k) => k in COLUMNS);
     const missing = DEFAULT_ORDER.filter((k) => !known.includes(k));
-    const width = containerWidth.value;
-    return [...known, ...missing]
+    let shown = [...known, ...missing]
       .map((k) => COLUMNS[k])
-      .filter(
-        (c) =>
-          present.value.has(c.key) &&
-          (!c.hideBelow || !width || width >= c.hideBelow),
-      )
+      .filter((c) => present.value.has(c.key))
       .map((c) => ({ ...c, width: widths.value[c.key] ?? c.width }));
+    const room = containerWidth.value;
+    const total = () => shown.reduce((sum, c) => sum + c.width, 0);
+    for (const key of DROP_ORDER) {
+      if (!room || total() <= room) break;
+      shown = shown.filter((c) => c.key !== key);
+    }
+    return shown;
   });
 
-  // Fixed widths, then a filler, so a wide panel leaves its spare room after
-  // the last column instead of between the name and the rest.
-  const template = computed(
-    () =>
-      `${columns.value.map((c) => `${c.width}px`).join(" ")} minmax(0, 1fr)`,
+  // The name takes the spare room, its set width being its least, so a wide
+  // panel shows longer names instead of a blank band after the last column.
+  const template = computed(() =>
+    columns.value
+      .map((c) =>
+        c.key === "name" ? `minmax(${c.width}px, 1fr)` : `${c.width}px`,
+      )
+      .join(" "),
   );
 
   function resize(key: FileColumnKey, width: number): void {

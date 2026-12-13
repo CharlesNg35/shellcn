@@ -13,6 +13,7 @@ export interface PaneDropOptions {
   urlFor: (entry: FileEntry) => string;
   peerCwd: () => string | undefined;
   selectedPaths: () => string[];
+  focusList: () => void;
 }
 
 // Moving entries between folders and panes: by dragging, or with the
@@ -41,9 +42,12 @@ export function usePaneDrop(o: PaneDropOptions) {
     void o.actions.moveInto(paths, o.cwd.value);
   }
 
-  function toPeer(kind: "move" | "copy"): void {
+  // The selection bar that held the button may go away, so focus returns to
+  // the list rather than dropping to the page.
+  async function toPeer(kind: "move" | "copy"): Promise<void> {
     const dest = o.peerCwd();
-    if (dest) void o.actions.moveInto(o.selectedPaths(), dest, kind);
+    if (dest) await o.actions.moveInto(o.selectedPaths(), dest, kind);
+    o.focusList();
   }
 
   return { dragScope, downloadUrl, onListDrop, toPeer };

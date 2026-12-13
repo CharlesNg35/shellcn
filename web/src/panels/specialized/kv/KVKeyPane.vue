@@ -46,8 +46,16 @@ const emit = defineEmits<{
 
 const hasTree = computed(() => props.tree.hasTree.value);
 const viewOptions = [
-  { value: "list", icon: { type: "lucide" as const, value: "list" } },
-  { value: "tree", icon: { type: "lucide" as const, value: "folder-tree" } },
+  {
+    value: "list",
+    label: "List view",
+    icon: { type: "lucide" as const, value: "list" },
+  },
+  {
+    value: "tree",
+    label: "Tree view",
+    icon: { type: "lucide" as const, value: "folder-tree" },
+  },
 ];
 // Pages arrive in scan order; the list reads in natural key order.
 const listEntries = computed(() =>
@@ -77,13 +85,15 @@ const tableVirtualScroller = computed(() =>
         v-if="hasTree"
         v-model="view"
         :options="viewOptions"
+        option-label="label"
         option-value="value"
         :allow-empty="false"
         aria-label="Key view"
         class="shrink-0"
       >
         <template #option="{ option }">
-          <AppIcon :icon="option.icon" :size="14" />
+          <AppIcon :icon="option.icon" :size="14" :title="option.label" />
+          <span class="sr-only">{{ option.label }}</span>
         </template>
       </SelectButton>
       <Button

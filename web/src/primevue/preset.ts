@@ -728,6 +728,8 @@ export const primeVuePassthrough = {
     itemContent:
       "flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-surface-700 transition-colors hover:bg-surface-100 dark:text-surface-200 dark:hover:bg-surface-800",
     itemLabel: "min-w-0 flex-1 truncate",
+    submenuLabel:
+      "px-2.5 pt-2 pb-1 text-[11px] font-semibold tracking-wide text-surface-400 uppercase first:pt-1 dark:text-surface-500",
     separator: "my-1 border-t border-surface-200 dark:border-surface-800",
   },
 

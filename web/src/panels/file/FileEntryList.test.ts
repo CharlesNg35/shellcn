@@ -44,6 +44,53 @@ describe("FileEntryList keyboard", () => {
     w.unmount();
   });
 
+  it("names each row by its file and acts on the row from any cell", async () => {
+    const w = render();
+    const row = w.findAll('[role="row"][data-row]')[1]!;
+    expect(row.attributes("aria-label")).toBe("a.txt");
+    const cells = row.findAll('[role="gridcell"]');
+    expect(cells.length).toBeGreaterThan(1);
+    await cells.at(-1)!.trigger("click");
+    expect(w.emitted("select")?.[0]).toEqual([entries[1]]);
+    w.unmount();
+  });
+
+  it("a click on the size cell focuses its row, so ArrowDown moves on from it", async () => {
+    const w = render();
+    const rows = w.findAll('[role="row"][data-row]');
+    const size = rows[1]!.findAll('[role="gridcell"]').at(-1)!;
+    // A real click focuses the nearest focusable ancestor: the row.
+    (rows[1]!.element as HTMLElement).focus();
+    await size.trigger("click");
+    expect(document.activeElement).toBe(rows[1]!.element);
+    expect(w.emitted("select")?.at(-1)).toEqual([entries[1]]);
+    await rows[1]!.trigger("keydown", { key: "ArrowDown" });
+    await nextTick();
+    expect(document.activeElement).toBe(rows[2]!.element);
+    expect(w.emitted("select")?.at(-1)).toEqual([entries[2]]);
+    w.unmount();
+  });
+
+  it("never makes the scroller a tab stop of its own", () => {
+    const many = Array.from({ length: 150 }, (_, i) => ({
+      name: `f${i}.txt`,
+      path: `/f${i}.txt`,
+      isDir: false,
+    }));
+    const w = render({ entries: many });
+    const scroller = w.find('[data-pc-name="virtualscroller"]');
+    expect(scroller.exists()).toBe(true);
+    expect(scroller.attributes("tabindex")).toBe("-1");
+    w.unmount();
+  });
+
+  it("holds focus on the list when a folder is empty, for the pane's keys", () => {
+    const w = render({ entries: [] });
+    (w.vm as unknown as { focusActive: () => void }).focusActive();
+    expect(document.activeElement).toBe(w.element);
+    w.unmount();
+  });
+
   it("extends a checkbox selection with Shift-click", async () => {
     const w = render();
     const boxes = w.findAll("[data-check]");

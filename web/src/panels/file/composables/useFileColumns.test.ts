@@ -26,7 +26,10 @@ describe("useFileColumns", () => {
       "modified",
       "size",
     ]);
-    width.value = 500;
+    // Owner, then permissions, then kind give way until the rest fit.
+    width.value = 700;
+    expect(keys()).toEqual(["name", "kind", "modified", "size"]);
+    width.value = 560;
     expect(keys()).toEqual(["name", "modified", "size"]);
   });
 
@@ -40,7 +43,7 @@ describe("useFileColumns", () => {
       "kind",
       "modified",
     ]);
-    expect(c.template.value.startsWith("140px 84px")).toBe(true);
+    expect(c.template.value.startsWith("minmax(140px, 1fr) 84px")).toBe(true);
 
     await nextTick();
     const again = useFileColumns(ref(plain), ref(1600));
