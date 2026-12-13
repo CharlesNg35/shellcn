@@ -149,13 +149,21 @@ const renderedRows = computed(() =>
     : rows.value.map((data, index) => ({ data, index })),
 );
 
-// While a drag is in progress the rendered window is frozen: Sortable owns the
-// DOM until the drop, and re-windowing under it would hand it rows that no
-// longer match its indices. The moved row is resolved by key at the drop.
+// Sortable owns the DOM from drag start to drop, so nothing re-windows under it.
+// A virtual list renders every row for the drag instead, so edge auto-scroll
+// always reveals real rows and any folder can be reached. Rows outside the
+// window it was in are drawn as light stand-ins. The moved row and the drop
+// target are resolved by key, and the list remounts after the drop because
+// Sortable's DOM moves no longer match Vue's.
 type Rendered = { data: SidebarRow; index: number }[];
-const frozen = ref<{ rows: Rendered; style: Record<string, string> } | null>(
-  null,
-);
+interface DragView {
+  rows: Rendered;
+  style?: Record<string, string>;
+  full?: [number, number];
+}
+const frozen = ref<DragView | null>(null);
+const dragGeneration = ref(0);
+let movedKey: string | undefined;
 const shownRows = computed(() => frozen.value?.rows ?? renderedRows.value);
 const shownStyle = computed(() => {
   if (frozen.value) return frozen.value.style;
@@ -163,6 +171,11 @@ const shownStyle = computed(() => {
   const style = wrapperProps.value.style;
   return { ...style } as Record<string, string>;
 });
+
+function isStandIn(index: number): boolean {
+  const full = frozen.value?.full;
+  return Boolean(full && (index < full[0] || index > full[1]));
+}
 
 const reorderDisabled = computed(
   () => filtering.value || Boolean(props.collapsed),
@@ -337,24 +350,28 @@ function applyOptimisticLayout(): void {
   });
 }
 
-function onDragStart(): void {
-  frozen.value = {
-    rows: [...renderedRows.value],
-    style: { ...(shownStyle.value ?? {}) },
-  };
+function onDragStart(event?: { oldIndex?: number }): void {
+  const windowRows = renderedRows.value;
+  movedKey =
+    event?.oldIndex === undefined
+      ? undefined
+      : windowRows[event.oldIndex]?.data.key;
+  frozen.value = virtual.value
+    ? {
+        rows: rows.value.map((data, index) => ({ data, index })),
+        full: [windowRows[0]?.index ?? 0, windowRows.at(-1)?.index ?? 0],
+      }
+    : { rows: [...windowRows] };
   dragging.value = true;
   settling.value = false;
 }
 
-function onDragEnd(event?: { oldIndex?: number; newIndex?: number }): void {
+function onDragEnd(event?: { newIndex?: number }): void {
   const snapshot = frozen.value?.rows ?? renderedRows.value;
   frozen.value = null;
   dragging.value = false;
+  dragGeneration.value += 1;
   if (reorderDisabled.value) return;
-  const movedKey =
-    event?.oldIndex === undefined
-      ? undefined
-      : snapshot[event.oldIndex]?.data.key;
   const targetKey =
     event?.newIndex === undefined
       ? undefined
@@ -575,6 +592,7 @@ defineExpose({ rows, focusRow });
           @keydown="onTreeKey"
         >
           <VueDraggable
+            :key="dragGeneration"
             :model-value="shownRows"
             handle=".connection-sidebar-drag-item"
             :disabled="reorderDisabled"
@@ -607,8 +625,28 @@ defineExpose({ rows, focusRow });
               "
               @focus="focusIndex = index"
             >
+              <div
+                v-if="isStandIn(index)"
+                class="mx-1 flex h-10 items-center gap-2.5 overflow-hidden rounded-md px-2 text-sm text-surface-700 dark:text-surface-200"
+                data-drag-stand-in
+              >
+                <AppIcon
+                  :icon="
+                    row.kind === 'connection'
+                      ? row.connection.icon
+                      : { type: 'lucide', value: 'folder' }
+                  "
+                  :size="16"
+                  class="shrink-0 text-surface-500"
+                />
+                <span class="truncate">{{
+                  row.kind === "connection"
+                    ? row.connection.name
+                    : row.folder.name
+                }}</span>
+              </div>
               <ConnectionSidebarItem
-                v-if="row.kind === 'connection'"
+                v-else-if="row.kind === 'connection'"
                 :connection="row.connection"
                 :active="activeId === row.connection.id"
                 :dragging="hoverSuppressed"

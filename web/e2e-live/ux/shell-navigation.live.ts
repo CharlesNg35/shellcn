@@ -384,55 +384,109 @@ test("dragging in a long list moves the row picked up, and the menu moves it too
       .map((c) => c.id);
   try {
     ids.push(...(await seed(page, prefix, 0, 220)));
+    const folder = await api<{ id: string }>(
+      page,
+      "POST",
+      "/connection-folders",
+      { name: `${prefix}-folder`, color: "teal" },
+    );
+    folderId = folder.id;
     await api(page, "PUT", "/connections/layout", {
       items: ids.map((connectionId, sortOrder) => ({
         connectionId,
         sortOrder: sortOrder - 1000,
       })),
-      folders: [],
+      folders: [{ folderId, sortOrder: -2000 }],
     });
+    await page.evaluate(
+      (id) =>
+        localStorage.setItem(
+          "shellcn:connection-folders:expanded",
+          JSON.stringify({ [id]: true }),
+        ),
+      folderId,
+    );
     await page.goto("/");
     const nav = page.getByRole("navigation", { name: "Connections" });
     const scroller = nav.locator("[data-sidebar-scroll-region]");
-    const picked = nav.locator(`[data-row-key="c:${ids[3]}"]`);
-    await expect(picked).toBeVisible();
-    const before = await order();
+    const folderRow = nav.locator(`[data-row-key="f:${folderId}"]`);
+    await expect(folderRow).toBeVisible();
 
+    // Pick up the last connection at the very end of the list…
+    const last = ids.at(-1)!;
+    const picked = nav.locator(`[data-row-key="c:${last}"]`);
+    for (let top = 0; !(await picked.count()) && top < 50_000; top += 400) {
+      await scroller.evaluate((el, y) => (el.scrollTop = y), top);
+      await page.waitForTimeout(16);
+    }
+    await picked.scrollIntoViewIfNeeded();
+    await expect(picked).toBeVisible();
+    expect(await scroller.evaluate((el) => el.scrollTop)).toBeGreaterThan(5000);
+    const before = await order();
     const from = (await picked.boundingBox())!;
     const box = (await scroller.boundingBox())!;
+    const visibleRows = () =>
+      scroller.evaluate((el) => {
+        const view = el.getBoundingClientRect();
+        return [...el.querySelectorAll<HTMLElement>("[data-row-key]")].filter(
+          (row) => {
+            const r = row.getBoundingClientRect();
+            return (
+              r.bottom > view.top &&
+              r.top < view.bottom &&
+              (row.textContent ?? "").trim() !== ""
+            );
+          },
+        ).length;
+      });
     await page.mouse.move(from.x + 60, from.y + from.height / 2);
     await page.mouse.down();
-    await page.mouse.move(from.x + 60, from.y + from.height / 2 + 12, {
+    await page.mouse.move(from.x + 60, from.y + from.height / 2 - 12, {
       steps: 4,
     });
-    await page.mouse.move(box.x + 60, box.y + box.height - 6, { steps: 10 });
-    for (let i = 0; i < 30; i++) {
-      await page.mouse.move(box.x + 60, box.y + box.height - 4 - (i % 2));
-      await page.waitForTimeout(50);
+    await page.mouse.move(box.x + 60, box.y + 6, { steps: 10 });
+
+    // …and hold it at the top edge: auto-scroll must show real rows all the
+    // way up to the folder.
+    let midway = 0;
+    for (let i = 0; i < 400; i++) {
+      await page.mouse.move(box.x + 60, box.y + 4 + (i % 2));
+      await page.waitForTimeout(40);
+      const top = await scroller.evaluate((el) => el.scrollTop);
+      if (!midway && top < 4000) {
+        midway = await visibleRows();
+        await snapCurrent(page, "drag-autoscroll-midway");
+      }
+      if (top === 0) break;
     }
-    expect(await scroller.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
-    await page.mouse.move(box.x + 60, box.y + box.height / 2, { steps: 10 });
+    expect(await scroller.evaluate((el) => el.scrollTop)).toBe(0);
+    expect(midway).toBeGreaterThan(5);
+    expect(await visibleRows()).toBeGreaterThan(5);
+    await expect(folderRow).toBeVisible();
+
+    // Drop it right under the expanded folder: it moves into the folder.
+    const folderBox = (await folderRow.boundingBox())!;
+    await page.mouse.move(box.x + 60, folderBox.y + folderBox.height + 8, {
+      steps: 8,
+    });
+    await page.waitForTimeout(300);
     await page.mouse.up();
-    await snapCurrent(page, "drag-long-list");
-
+    await snapCurrent(page, "drag-into-folder");
     await expect
-      .poll(async () => (await order()).indexOf(ids[3]!), { timeout: 10_000 })
-      .not.toBe(3);
+      .poll(
+        async () =>
+          (await api<Summary[]>(page, "GET", "/connections")).find(
+            (c) => c.id === last,
+          )?.folderId,
+        { timeout: 10_000 },
+      )
+      .toBe(folderId);
     const after = await order();
-    expect(after.filter((id) => id !== ids[3])).toEqual(
-      before.filter((id) => id !== ids[3]),
+    expect(after.filter((id) => id !== last)).toEqual(
+      before.filter((id) => id !== last),
     );
+    await expect(nav.locator("[data-drag-stand-in]")).toHaveCount(0);
 
-    const folder = await api<{ id: string }>(
-      page,
-      "POST",
-      "/connection-folders",
-      {
-        name: `${prefix}-folder`,
-        color: "teal",
-      },
-    );
-    folderId = folder.id;
     await page.goto("/");
     const row = nav.locator(`[data-row-key="c:${ids[8]}"]`);
     await expect(row).toBeVisible();

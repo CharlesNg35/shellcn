@@ -279,7 +279,7 @@ describe("ConnectionSidebar", () => {
     const item = () => wrapper.get('[data-connection-id="c-root"]');
     expect(item().classes()).toContain("hover:bg-surface-100");
 
-    draggable.vm.$emit("start");
+    draggable.vm.$emit("start", { oldIndex: 1 });
     await flushPromises();
     expect(item().classes()).not.toContain("hover:bg-surface-100");
 
@@ -328,7 +328,7 @@ describe("ConnectionSidebar", () => {
     // Rows: Production (0), Bastion (1), Prod DB (2). Drop Prod DB right
     // under the expanded folder.
     const draggable = wrapper.findComponent({ name: "VueDraggable" });
-    draggable.vm.$emit("start");
+    draggable.vm.$emit("start", { oldIndex: 2 });
     draggable.vm.$emit("end", { oldIndex: 2, newIndex: 1 });
 
     await vi.waitFor(() => expect(saved).not.toBeNull());
@@ -359,16 +359,25 @@ describe("ConnectionSidebar", () => {
     const draggable = wrapper.findComponent({ name: "VueDraggable" });
     const scroller = wrapper.get("[data-sidebar-scroll-region]");
 
-    draggable.vm.$emit("start");
+    expect(wrapper.find('[data-row-key="c:c-200"]').exists()).toBe(false);
+    draggable.vm.$emit("start", { oldIndex: 2 });
+    await flushPromises();
     Object.defineProperty(scroller.element, "scrollTop", {
       value: 6000,
       configurable: true,
     });
     await scroller.trigger("scroll");
     await flushPromises();
+    // Every row is in the DOM while dragging, so auto-scroll never shows blanks.
+    expect(wrapper.findAll("[data-row-key]")).toHaveLength(250);
+    expect(
+      wrapper.find('[data-row-key="c:c-200"] [data-drag-stand-in]').text(),
+    ).toContain("conn-0200");
     expect(wrapper.find('[data-connection-id="c-2"]').exists()).toBe(true);
 
-    draggable.vm.$emit("end", { oldIndex: 2, newIndex: 0 });
+    wrapper
+      .findComponent({ name: "VueDraggable" })
+      .vm.$emit("end", { newIndex: 0 });
     await vi.waitFor(() => expect(saved).not.toBeNull());
     const order = [...saved!.items]
       .sort((a, b) => a.sortOrder - b.sortOrder)
