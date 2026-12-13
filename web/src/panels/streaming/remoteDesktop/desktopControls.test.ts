@@ -144,6 +144,11 @@ describe("noVNC adapter", () => {
     expect(resizable.rfb.resizeSession).toBe(false);
   });
 
+  it("leaves the letterbox to the panel", async () => {
+    const { rfb } = await connect();
+    expect(rfb.background).toBe("transparent");
+  });
+
   it("maps quality presets to RFB levels", async () => {
     const { session, rfb } = await connect();
     session.setQuality("low");

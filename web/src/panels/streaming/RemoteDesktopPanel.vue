@@ -416,7 +416,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div ref="root" class="relative flex h-full flex-col bg-black">
+  <div ref="root" class="relative flex h-full flex-col bg-surface-950">
     <div
       ref="dock"
       :class="
@@ -505,7 +505,7 @@ onUnmounted(() => {
 
     <div
       ref="container"
-      class="relative min-h-0 flex-1 outline-offset-[-2px] focus-within:outline-2 focus-within:outline-primary-500/70 focus-within:outline-solid"
+      class="relative min-h-0 flex-1 outline-offset-[-2px] focus-within:outline-2 focus-within:outline-primary-500/70 focus-within:outline-solid [&_canvas]:shadow-[0_0_0_1px_var(--p-surface-700),0_8px_32px_rgb(0_0_0/0.45)]"
       role="application"
       tabindex="0"
       aria-label="Remote desktop viewport"

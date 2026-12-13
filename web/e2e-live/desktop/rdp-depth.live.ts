@@ -230,7 +230,39 @@ for (const theme of ["dark", "light"] as const) {
     const sidebar = page.getByRole("button", { name: "Collapse sidebar" });
     await sidebar.click();
     await expectFitsPanel(page, "1440 with the sidebar collapsed");
+    const frame = await viewport(page)
+      .locator("canvas")
+      .first()
+      .evaluate((el) => getComputedStyle(el).boxShadow);
+    expect(frame, "the remote screen has a visible edge").toContain(
+      "rgb(51, 65, 85)",
+    );
+    const letterbox = await viewport(page).evaluate((el) => {
+      for (let n: Element | null = el; n; n = n.parentElement) {
+        const bg = getComputedStyle(n).backgroundColor;
+        if (bg !== "rgba(0, 0, 0, 0)") return bg;
+      }
+      return "none";
+    });
+    expect(letterbox).toBe("rgb(2, 6, 23)");
     await shot(page, `display-fit-${theme}-sidebar-collapsed`);
+    await viewport(page).focus();
+    const actual = await openDisplay(page);
+    await actual.getByRole("button", { name: "Actual size" }).click();
+    await toolbar(page)
+      .getByRole("button", { name: "Display settings" })
+      .click();
+    await expect(actual).toBeHidden();
+    await page.setViewportSize({ width: 1024, height: 700 });
+    await settled(page);
+    await shot(page, `display-actual-${theme}-1024`);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const fit = await openDisplay(page);
+    await fit.getByRole("button", { name: "Fit to panel" }).click();
+    await toolbar(page)
+      .getByRole("button", { name: "Display settings" })
+      .click();
+    await expect(fit).toBeHidden();
     await page.getByRole("button", { name: "Expand sidebar" }).click();
     await expectFitsPanel(page, "1440 with the sidebar expanded");
     await page.evaluate(() => localStorage.removeItem("shellcn.theme"));
