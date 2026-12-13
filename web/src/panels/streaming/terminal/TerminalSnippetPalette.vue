@@ -116,9 +116,7 @@ const runKeys = computed(() => (props.mac ? "⌘↵" : "Ctrl+↵"));
       data-test="snippet-palette"
       @keydown="onKey"
     >
-      <p class="text-xs text-surface-500 dark:text-surface-400">
-        Into {{ target }}.
-      </p>
+      <p class="text-xs text-muted-color">Into {{ target }}.</p>
       <IconField :class="searchFieldClass">
         <InputIcon :class="searchIconLeftClass">
           <AppIcon :icon="{ type: 'lucide', value: 'search' }" :size="14" />
@@ -174,16 +172,15 @@ const runKeys = computed(() => (props.mac ? "⌘↵" : "Ctrl+↵"));
         <template #option="{ option }">
           <div class="flex min-w-0 flex-col gap-0.5">
             <span class="truncate font-medium">{{ option.name }}</span>
-            <code
-              class="truncate font-mono text-xs text-surface-500 dark:text-surface-400"
-              >{{ option.body }}</code
-            >
+            <code class="truncate font-mono text-xs text-muted-color">{{
+              option.body
+            }}</code>
           </div>
         </template>
       </Listbox>
     </div>
     <template #footer>
-      <span class="mr-auto text-xs text-surface-500 dark:text-surface-400">
+      <span class="mr-auto text-xs text-muted-color">
         ↵ inserts · {{ runKeys }} runs
       </span>
       <Button

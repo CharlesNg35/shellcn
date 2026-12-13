@@ -89,6 +89,7 @@ export {
   LogOut,
   Mail,
   Maximize,
+  Maximize2,
   Menu,
   MessageCircle,
   MessageSquare,

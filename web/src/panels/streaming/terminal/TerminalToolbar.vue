@@ -96,7 +96,7 @@ function tip(label: string, command?: TerminalCommand) {
         >{{ title }}</span
       >
       <span
-        class="shrink-0 truncate text-surface-500 dark:text-surface-400"
+        class="shrink-0 truncate text-muted-color"
         :class="{ 'sr-only': state.tone === 'ok' }"
         aria-hidden="true"
         data-test="terminal-status"
