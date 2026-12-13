@@ -235,7 +235,7 @@ const anchors = computed<Anchor[]>(() => {
   border-bottom: none;
 }
 .record-field-more {
-  color: var(--p-surface-500);
+  color: var(--p-text-muted-color);
   font-size: 11px;
 }
 .record-field-name {
@@ -265,7 +265,7 @@ const anchors = computed<Anchor[]>(() => {
 .record-field-type {
   flex: 0 1 auto;
   max-width: 50%;
-  color: var(--p-surface-500);
+  color: var(--p-text-muted-color);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 10.5px;
 }
