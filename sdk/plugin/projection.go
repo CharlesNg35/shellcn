@@ -42,6 +42,8 @@ type ProjectedAction struct {
 	IconOnly        bool              `json:"iconOnly,omitempty"`
 	Group           string            `json:"group,omitempty"`
 	Bulk            bool              `json:"bulk,omitempty"`
+	Noun            *Noun             `json:"noun,omitempty"`
+	Verb            string            `json:"verb,omitempty"`
 }
 
 // ProjectedRecording tells the browser which recording options a plugin offers
@@ -150,6 +152,8 @@ func BuildProjection(m Manifest, routes map[string]Route) Projection {
 				IconOnly:        a.IconOnly,
 				Group:           a.Group,
 				Bulk:            a.Bulk,
+				Noun:            a.Noun,
+				Verb:            a.Verb,
 			}
 			if rt, ok := routes[a.RouteID]; ok {
 				pa.Method = rt.Method

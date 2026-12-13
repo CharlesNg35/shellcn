@@ -2,6 +2,7 @@ import type { MenuItem } from "primevue/menuitem";
 import type { Action, Row } from "@/types/projection";
 import { RiskLevel } from "@/types/projection";
 import { isActionEnabled, isActionShown, riskMenuClass } from "./actionRules";
+import { selectionTitle, uniqueTargets } from "./actionTarget";
 import {
   targetOf,
   useActionRunner,
@@ -24,20 +25,19 @@ export function useResourceContextMenu(opts: ResourceMenuOptions) {
     // Destructive actions trail the menu, after every group, as in the bar.
     const trailing: MenuItem[] = [];
     const groups = new Map<string, MenuItem>();
+    const targets = uniqueTargets(records.map(targetOf));
+    const count = targets.length;
     for (const action of opts.actions()) {
-      if (!isActionShown(action, records.length, records)) continue;
+      if (!isActionShown(action, count, records)) continue;
       const item: MenuItem = {
         key: action.id,
-        label:
-          records.length > 1
-            ? `${action.label} (${records.length})`
-            : action.label,
+        label: count > 1 ? selectionTitle(action, count) : action.label,
         appIcon: action.icon,
         class: riskMenuClass(action.risk),
         disabled:
           !isActionEnabled(action, records) ||
           runner.busyAction.value === action.id,
-        command: () => runner.run(action, records.map(targetOf)),
+        command: () => runner.run(action, targets),
       };
       if (!action.group) {
         (action.risk === RiskLevel.Destructive ? trailing : items).push(item);

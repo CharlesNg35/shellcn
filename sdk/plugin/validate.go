@@ -276,6 +276,12 @@ func validateActions(m Manifest, routes map[string]Route, tabs map[string]bool, 
 			add("action %q is missing a Label", a.ID)
 		}
 		validateConfirmTemplates(a, routes, add)
+		if a.Noun != nil && (a.Noun.One == "" || a.Noun.Other == "") {
+			add("action %q noun needs both its one and other forms", a.ID)
+		}
+		if a.Verb != "" && a.Noun == nil {
+			add("action %q verb needs a noun", a.ID)
+		}
 		if a.RouteID == "" {
 			add("action %q is missing a RouteID", a.ID)
 		} else if _, ok := routes[a.RouteID]; !ok {

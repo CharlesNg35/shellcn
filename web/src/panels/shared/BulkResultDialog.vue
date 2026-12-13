@@ -5,6 +5,8 @@ import DataTable from "primevue/datatable";
 import Column from "primevue/column";
 import Button from "primevue/button";
 import Message from "primevue/message";
+import Tag from "primevue/tag";
+import AppIcon from "@/components/AppIcon.vue";
 import { dialogRoot } from "@/primevue/preset";
 import { bulkResult as result, type BulkTargetOutcome } from "./bulkResult";
 
@@ -29,15 +31,15 @@ const rows = computed(() =>
     :visible="!!result"
     modal
     :header="
-      result ? `${result.action}: ${total - failed} of ${total} succeeded` : ''
+      result ? `${result.title}: ${total - failed} of ${total} succeeded` : ''
     "
     :pt="{ root: dialogRoot('max-w-2xl') }"
     @update:visible="(open: boolean) => !open && close()"
   >
     <div class="flex min-w-0 flex-col gap-3">
       <Message v-if="failed" severity="warn">
-        {{ failed }} of {{ total }} failed. Successful items were not rolled
-        back.
+        {{ failed }} of {{ total }} failed. Successful
+        {{ result?.noun.other }} were not rolled back.
       </Message>
       <DataTable
         :value="rows"
@@ -57,13 +59,34 @@ const rows = computed(() =>
           <template #body="{ data }">
             <span
               v-if="(data as BulkTargetOutcome).error"
-              class="text-sm text-rose-600 dark:text-rose-400"
+              class="flex items-start gap-2 text-sm text-rose-700 dark:text-rose-300"
             >
-              {{ (data as BulkTargetOutcome).error }}
+              <AppIcon
+                :icon="{ type: 'lucide', value: 'circle-x' }"
+                :size="15"
+                class="mt-0.5 shrink-0"
+              />
+              <span class="min-w-0">
+                <Tag
+                  v-if="(data as BulkTargetOutcome).kind"
+                  severity="danger"
+                  :value="(data as BulkTargetOutcome).kind"
+                  class="mr-1.5 align-middle"
+                />
+                {{ (data as BulkTargetOutcome).error }}
+              </span>
             </span>
-            <span v-else class="text-sm text-emerald-600 dark:text-emerald-400"
-              >Succeeded</span
+            <span
+              v-else
+              class="flex items-center gap-2 text-sm text-emerald-700 dark:text-emerald-300"
             >
+              <AppIcon
+                :icon="{ type: 'lucide', value: 'circle-check' }"
+                :size="15"
+                class="shrink-0"
+              />
+              Succeeded
+            </span>
           </template>
         </Column>
       </DataTable>

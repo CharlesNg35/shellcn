@@ -1,12 +1,17 @@
 import { shallowRef } from "vue";
+import type { Noun } from "@/types/projection";
 
 export interface BulkTargetOutcome {
   name: string;
   error?: string;
+  // kind classifies a failure ("Not found"), shown beside its message.
+  kind?: string;
 }
 
 export interface BulkResult {
-  action: string;
+  // title names the run, e.g. "Terminate 3 sessions".
+  title: string;
+  noun: Noun;
   outcomes: BulkTargetOutcome[];
 }
 

@@ -51,5 +51,25 @@ func UserMessage(err error) string {
 			}
 		}
 	}
+	var explained *explainedError
+	if errors.As(err, &explained) && msg == explained.Error() {
+		return explained.msg
+	}
 	return msg
 }
+
+// Explain classifies an error with a sentinel (which sets the HTTP status)
+// while its message is a sentence that reads on its own, e.g.
+// Explain(ErrNotFound, "Session %d has already ended.", pid). UserMessage
+// shows only the sentence; the client derives the kind from the status.
+func Explain(kind error, format string, args ...any) error {
+	return &explainedError{kind: kind, msg: fmt.Sprintf(format, args...)}
+}
+
+type explainedError struct {
+	kind error
+	msg  string
+}
+
+func (e *explainedError) Error() string { return e.kind.Error() + ": " + e.msg }
+func (e *explainedError) Unwrap() error { return e.kind }

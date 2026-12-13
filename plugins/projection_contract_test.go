@@ -3,6 +3,7 @@ package plugins
 import (
 	"encoding/json"
 	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/charlesng35/shellcn/sdk/plugin"
@@ -92,6 +93,25 @@ func TestTypedRowActionsNameTheirTarget(t *testing.T) {
 			}
 			if a.Target == "" || a.ConfirmPhrase == "" {
 				t.Errorf("%s: typed-confirm row action %q needs Target and ConfirmPhrase", proj.Name, a.ID)
+			}
+		}
+	}
+}
+
+// A bulk action names what it acts on, so a selection reads "Remove 3
+// containers" and its confirm text never falls back to "item(s)".
+func TestBulkActionsDeclareTheirNoun(t *testing.T) {
+	for _, p := range allTestPlugins(t) {
+		proj := plugintest.Projection(t, p)
+		for _, a := range proj.Actions {
+			if !a.Bulk {
+				continue
+			}
+			if a.Noun == nil {
+				t.Errorf("%s: bulk action %q needs a Noun", proj.Name, a.ID)
+			}
+			if strings.Contains(a.ConfirmText, "(s)") {
+				t.Errorf("%s: action %q confirm text %q hand-pluralises; declare a Noun and state the consequence", proj.Name, a.ID, a.ConfirmText)
 			}
 		}
 	}

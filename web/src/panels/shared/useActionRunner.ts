@@ -1,6 +1,8 @@
 import { computed, ref, shallowRef } from "vue";
 import { useToast } from "primevue/usetoast";
 import { ApiError } from "@/api/client";
+import { errorKind } from "@/api/errorKind";
+import { ITEM, nounFor } from "@/lib/plural";
 import { fetchDoc, resolveBody, runFormAction } from "@/api/dataSource";
 import { resolveBrowserURL } from "@/api/proxy";
 import type { Action, ResourceIdentity, Row } from "@/types/projection";
@@ -14,6 +16,7 @@ import {
   confirmPhrase,
   isCritical,
   recordIdentity,
+  selectionTitle,
   targetLabel,
   uniqueTargets,
   type ActionTarget,
@@ -121,8 +124,14 @@ export function useActionRunner(opts: ActionRunnerOptions) {
     const ctx = confirmContext(action);
     const phrase = confirmPhrase(action, list, ctx);
     const critical = isCritical(action, ctx.input);
+    const many = list.length > 1;
     return {
       header: confirmHeader(action, list, ctx),
+      button: many ? selectionTitle(action, list.length) : action.label,
+      countHelp:
+        many && phrase
+          ? `Enter the number of selected ${nounFor(list.length, action.noun)}.`
+          : "",
       message: confirmMessage(action, list, ctx),
       phrase,
       tone: confirmTone(action, phrase),
@@ -310,21 +319,27 @@ export function useActionRunner(opts: ActionRunnerOptions) {
       runOne(action, t, form),
     );
     const total = list.length;
+    const title = selectionTitle(action, total);
     if (failed.length === 0) {
       pending.value = null;
       toast.add({
         severity: "success",
-        summary: `${action.label}: all ${total} items succeeded.`,
+        summary: `${title}: all succeeded.`,
         life: 4000,
       });
     } else {
-      const errors = new Map(failed.map((f) => [f.target, f.error.message]));
+      const errors = new Map(failed.map((f) => [f.target, f.error]));
       const result: BulkResult = {
-        action: action.label,
-        outcomes: list.map((t, i) => ({
-          name: nameOf(action, t, i),
-          error: errors.get(t),
-        })),
+        title,
+        noun: action.noun ?? ITEM,
+        outcomes: list.map((t, i) => {
+          const e = errors.get(t);
+          return {
+            name: nameOf(action, t, i),
+            error: e?.message,
+            kind: e ? errorKind(e) : undefined,
+          };
+        }),
       };
       const lines = result.outcomes
         .filter((o) => o.error)
@@ -338,7 +353,7 @@ export function useActionRunner(opts: ActionRunnerOptions) {
         withAction(
           {
             severity: succeeded.length ? "warn" : "error",
-            summary: `${action.label}: ${succeeded.length} of ${total} succeeded`,
+            summary: `${title}: ${succeeded.length} of ${total} succeeded`,
             detail: lines.join("\n"),
             life: 10000,
           },

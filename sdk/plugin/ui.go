@@ -915,6 +915,19 @@ type Action struct {
 	Group string `json:"group,omitempty"`
 	// Bulk allows the action to run against multiple selected row targets.
 	Bulk bool `json:"bulk,omitempty"`
+	// Noun names what the action acts on, so a selection reads "Terminate 3
+	// sessions" rather than "3 items". With a Noun, ConfirmText states the
+	// consequence; the dialog asks the question ("Terminate 3 sessions?").
+	Noun *Noun `json:"noun,omitempty"`
+	// Verb is the label's verb phrase when the label is not "<verb> <noun>",
+	// e.g. "Cancel the queries of" for "Cancel query" on sessions.
+	Verb string `json:"verb,omitempty"`
+}
+
+// Noun is a thing's singular and plural form, chosen by count.
+type Noun struct {
+	One   string `json:"one"`
+	Other string `json:"other"`
 }
 
 // NavigateTarget is where the UI moves after an action succeeds.

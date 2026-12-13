@@ -258,6 +258,12 @@ func TestValidateRejectsBadManifests(t *testing.T) {
 		{"action without a label", "action \"a\" is missing a Label", func(m *plugin.Manifest, _ *[]plugin.Route) {
 			m.Actions = []plugin.Action{{ID: "a", RouteID: "x.list", IconOnly: true}}
 		}},
+		{"action noun without a plural", "action \"a\" noun needs both its one and other forms", func(m *plugin.Manifest, _ *[]plugin.Route) {
+			m.Actions = []plugin.Action{{ID: "a", Label: "A", RouteID: "x.list", Noun: &plugin.Noun{One: "session"}}}
+		}},
+		{"action verb without a noun", "action \"a\" verb needs a noun", func(m *plugin.Manifest, _ *[]plugin.Route) {
+			m.Actions = []plugin.Action{{ID: "a", Label: "A", RouteID: "x.list", Verb: "Cancel"}}
+		}},
 		{"action target with a foreign token", "action \"a\" target \"${response.id}\": tokens are ${record.*}, ${resource.*}, ${panel.*}, ${input.*} or ${connection.*}", func(m *plugin.Manifest, _ *[]plugin.Route) {
 			m.Actions = []plugin.Action{{ID: "a", Label: "A", RouteID: "x.list", Target: "${response.id}"}}
 		}},

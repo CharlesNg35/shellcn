@@ -12,6 +12,11 @@ import { useDirtyGuard } from "./useDirtyGuard";
 
 export interface ConfirmView {
   header: string;
+  // button is the confirm button's label, e.g. "Terminate 3 sessions".
+  button: string;
+  // countHelp explains a typed count, e.g. "Enter the number of selected
+  // sessions."; empty when the phrase is a name.
+  countHelp: string;
   message: string;
   phrase: string;
   targets: string[];
@@ -30,7 +35,6 @@ const props = defineProps<{
   connectionId: string;
   resource: ResourceIdentity | null;
   record: Row | null;
-  targetCount: number;
   view: ConfirmView | null;
 }>();
 const emit = defineEmits<{
@@ -67,10 +71,9 @@ const warning = computed(() =>
     ? "This cannot be undone."
     : "This runs with elevated privileges on the target.",
 );
-const confirmLabel = computed(() => {
-  const label = props.action?.label ?? "Confirm";
-  return props.targetCount > 1 ? `${label} ${props.targetCount} items` : label;
-});
+const confirmLabel = computed(
+  () => props.view?.button || props.action?.label || "Confirm",
+);
 
 watch(
   () => props.action,
@@ -191,11 +194,7 @@ defineExpose({
           @keydown.enter.prevent="confirm"
         />
         <p :id="`${typedId}-help`" :class="fieldHelp">
-          {{
-            targetCount > 1
-              ? "Enter the number of selected items."
-              : "Type it exactly as shown."
-          }}
+          {{ view?.countHelp || "Type it exactly as shown." }}
         </p>
       </div>
     </div>

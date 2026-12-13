@@ -310,12 +310,15 @@ test("postgresql activity: a bulk terminate runs every target and reports each f
   const goneId = ids[1];
 
   await main(page).getByRole("button", { name: "Terminate session" }).click();
-  const dialog = page.getByRole("dialog", { name: /Terminate session/ });
+  const dialog = page.getByRole("dialog", { name: "Terminate 3 sessions" });
   await expect(dialog).toBeVisible();
   const listed = dialog.getByRole("list", { name: "Selected items" });
   for (const id of ids) await expect(listed).toContainText(id);
+  await expect(dialog).toContainText("Terminate 3 sessions?");
+  await expect(dialog).not.toContainText("(s)");
+  await expect(dialog).toContainText("Enter the number of selected sessions.");
   await expect(
-    dialog.getByRole("button", { name: "Terminate session 3 items" }),
+    dialog.getByRole("button", { name: "Terminate 3 sessions" }),
   ).toBeDisabled();
   await page.screenshot({ path: `${shots}/bulk-01-confirm-names-targets.png` });
 
@@ -329,9 +332,7 @@ test("postgresql activity: a bulk terminate runs every target and reports each f
     `SELECT pg_terminate_backend(${goneId})`,
   );
   await typeConfirmation(dialog, "3");
-  await dialog
-    .getByRole("button", { name: "Terminate session 3 items" })
-    .click();
+  await dialog.getByRole("button", { name: "Terminate 3 sessions" }).click();
 
   const toast = page.getByRole("alert").filter({ hasText: "2 of 3 succeeded" });
   await expect(toast).toBeVisible({ timeout: 20_000 });
@@ -341,11 +342,15 @@ test("postgresql activity: a bulk terminate runs every target and reports each f
 
   await toast.getByRole("button", { name: "View details" }).click();
   const details = page.getByRole("dialog", {
-    name: "Terminate session: 2 of 3 succeeded",
+    name: "Terminate 3 sessions: 2 of 3 succeeded",
   });
   await expect(details).toBeVisible();
   const failed = details.getByRole("row").filter({ hasText: goneId });
-  await expect(failed).toContainText(/ended|not found|no longer/i);
+  await expect(failed).toContainText("Not found");
+  await expect(failed).toContainText(
+    `Session ${goneId} has already ended or cannot be signalled.`,
+  );
+  await expect(failed).not.toContainText("not found:");
   await expect(details.getByText("Succeeded", { exact: true })).toHaveCount(2);
   await page.screenshot({ path: `${shots}/bulk-03-details.png` });
   await details.getByRole("button", { name: "Done" }).click();

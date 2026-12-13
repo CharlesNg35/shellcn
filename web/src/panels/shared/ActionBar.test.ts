@@ -644,7 +644,7 @@ describe("ActionBar", () => {
     await w.find("button").trigger("click");
     await flushPromises();
 
-    dialogButton("Delete 2 items")!.click();
+    dialogButton("Delete (2 items)")!.click();
     await flushPromises();
 
     expect(posted).toHaveLength(2);
@@ -957,13 +957,34 @@ describe("ActionBar", () => {
     w.unmount();
   });
 
+  it("treats the same object selected twice as one target", async () => {
+    const rename: Action = {
+      id: "rename",
+      label: "Rename",
+      routeId: "t.rename",
+      risk: RiskLevel.Write,
+      requiresConfirm: false,
+    };
+    const row = { name: "row-1", _key: { id: 1 } };
+    const w = mount(ActionBar, {
+      attachTo: document.body,
+      props: {
+        connectionId: "c1",
+        actions: [rename],
+        records: [row, { ...row }],
+      },
+    });
+    expect(bodyButton("Rename")).toBeTruthy();
+    w.unmount();
+  });
+
   it("runs every bulk target, reports n of m and lists each failure", async () => {
     const calls: number[] = [];
     installFetch((_url, init) => {
       const body = init?.body ? JSON.parse(init.body as string) : {};
       calls.push(body.key?.id);
       return body.key?.id === 1 || body.key?.id === 4
-        ? { status: 409, body: { error: `row ${body.key.id} is locked` } }
+        ? { status: 409, body: { error: `Row ${body.key.id} is locked.` } }
         : { body: { ok: true } };
     });
     const toasts: Record<string, unknown>[] = [];
@@ -979,6 +1000,7 @@ describe("ActionBar", () => {
       target: "${record.name}",
       body: { key: "${record._key}" },
       bulk: true,
+      noun: { one: "row", other: "rows" },
     };
     const records = [1, 2, 3, 4, 5].map((id) => ({
       name: `row-${id}`,
@@ -999,21 +1021,29 @@ describe("ActionBar", () => {
     expect(calls.sort()).toEqual([1, 2, 3, 4, 5]);
     expect(w.emitted("done")).toHaveLength(1);
     const toast = toasts.at(-1)!;
-    expect(toast.summary).toBe("Delete: 3 of 5 succeeded");
-    expect(toast.detail).toBe("row-1: row 1 is locked\nrow-4: row 4 is locked");
+    expect(toast.summary).toBe("Delete 5 rows: 3 of 5 succeeded");
+    expect(toast.detail).toBe(
+      "row-1: Row 1 is locked.\nrow-4: Row 4 is locked.",
+    );
 
     w.unmount();
     const results = mount(BulkResultDialog, { attachTo: document.body });
     (toast.action as { run: () => void }).run();
     await flushPromises();
     const dialog = document.body.querySelector('[role="dialog"]')!;
-    expect(dialog.textContent).toContain("Delete: 3 of 5 succeeded");
+    expect(dialog.textContent).toContain("Delete 5 rows: 3 of 5 succeeded");
+    expect(dialog.textContent).toContain(
+      "Successful rows were not rolled back.",
+    );
+    expect(dialog.querySelectorAll("tbody svg, tbody [data-icon]").length).toBe(
+      5,
+    );
     const rows = [...dialog.querySelectorAll("tbody tr")].map((r) =>
       [...r.querySelectorAll("td")].map((c) => c.textContent?.trim()).join(" "),
     );
     expect(rows).toEqual([
-      "row-1 row 1 is locked",
-      "row-4 row 4 is locked",
+      "row-1 Conflict Row 1 is locked.",
+      "row-4 Conflict Row 4 is locked.",
       "row-2 Succeeded",
       "row-3 Succeeded",
       "row-5 Succeeded",
@@ -1256,7 +1286,14 @@ describe("ActionBar privileged confirmation", () => {
       attachTo: document.body,
       props: {
         connectionId: "c1",
-        actions: [{ ...terminate, bulk: true }],
+        actions: [
+          {
+            ...terminate,
+            bulk: true,
+            noun: { one: "session", other: "sessions" },
+            confirmText: "Clients are disconnected.",
+          },
+        ],
         records: [
           { pid: 1, usename: "a" },
           { pid: 2, usename: "b" },
@@ -1265,11 +1302,17 @@ describe("ActionBar privileged confirmation", () => {
     });
     await w.find("button").trigger("click");
     await flushPromises();
-    const list = document.body.querySelector(
-      '[role="dialog"] [aria-label="Selected items"]',
-    )!;
+    const dialog = document.body.querySelector('[role="dialog"]')!;
+    const list = dialog.querySelector('[aria-label="Selected items"]')!;
     expect(list.textContent).toContain("1 (a)");
     expect(list.textContent).toContain("2 (b)");
+    expect(dialog.textContent).toContain(
+      "Terminate 2 sessions? Clients are disconnected.",
+    );
+    expect(dialog.textContent).toContain(
+      "Enter the number of selected sessions.",
+    );
+    expect(dialogButton("Terminate 2 sessions")).toBeTruthy();
     w.unmount();
   });
 });

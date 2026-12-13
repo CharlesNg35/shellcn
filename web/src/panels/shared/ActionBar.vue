@@ -17,7 +17,7 @@ import {
   primaryActionId,
   riskMenuClass,
 } from "./actionRules";
-import type { ActionTarget } from "./actionTarget";
+import { uniqueTargets, type ActionTarget } from "./actionTarget";
 import { useActionRunner } from "./useActionRunner";
 
 const props = withDefaults(
@@ -99,7 +99,7 @@ type RenderUnit =
   | { kind: "menu"; key: string; label: string; actions: Action[] };
 
 const shownActions = computed(() => {
-  const count = actionTargets().length;
+  const count = uniqueTargets(actionTargets()).length;
   return props.actions.filter((action) =>
     isActionShown(action, count, ruleRecords.value),
   );
@@ -317,7 +317,6 @@ function trigger(action: Action): void {
       :connection-id="connectionId"
       :resource="runner.first.value.resource"
       :record="runner.first.value.record"
-      :target-count="runner.targets.value.length"
       :view="runner.view.value"
       @submit="runner.submit"
       @input="runner.setInput"

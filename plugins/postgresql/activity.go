@@ -43,8 +43,8 @@ func activityActions() []plugin.Action {
 	params := map[string]string{"pid": "${resource.uid}"}
 	sessionTarget := "${record.pid} (${record.user})"
 	return []plugin.Action{
-		{ID: "postgresql.session.cancel", Label: "Cancel query", Icon: icon("circle-stop"), RouteID: "postgresql.session.cancel", Params: params, Target: sessionTarget, Confirm: true, ConfirmText: "Cancel the running query of the selected session(s)? Its transaction is rolled back; the session stays connected.", VisibleWhen: canSignal, Bulk: true},
-		{ID: "postgresql.session.terminate", Label: "Terminate session", Icon: icon("unplug"), RouteID: "postgresql.session.terminate", Params: params, Target: sessionTarget, ConfirmPhrase: "${record.pid}", Confirm: true, ConfirmText: "Terminate the selected session(s)? The backend is killed, its transaction is rolled back and the client is disconnected.", VisibleWhen: canSignal, Bulk: true},
+		{ID: "postgresql.session.cancel", Label: "Cancel query", Icon: icon("circle-stop"), RouteID: "postgresql.session.cancel", Params: params, Target: sessionTarget, Confirm: true, ConfirmText: "Open transactions are rolled back; sessions stay connected.", VisibleWhen: canSignal, Bulk: true, Noun: &plugin.Noun{One: "session", Other: "sessions"}, Verb: "Cancel the running query of"},
+		{ID: "postgresql.session.terminate", Label: "Terminate session", Icon: icon("unplug"), RouteID: "postgresql.session.terminate", Params: params, Target: sessionTarget, ConfirmPhrase: "${record.pid}", Confirm: true, ConfirmText: "Backends are killed, open transactions are rolled back and clients are disconnected.", VisibleWhen: canSignal, Bulk: true, Noun: &plugin.Noun{One: "session", Other: "sessions"}},
 	}
 }
 
@@ -283,7 +283,7 @@ FROM (`+sessionSelect+` WHERE a.pid = $1) d`, []any{pid})
 		return nil, err
 	}
 	if len(rows) == 0 {
-		return nil, fmt.Errorf("%w: session %d has ended", plugin.ErrNotFound, pid)
+		return nil, plugin.Explain(plugin.ErrNotFound, "Session %d has already ended.", pid)
 	}
 	annotateSessions(rows, s.opts.ReadOnly)
 	return rows[0], nil
@@ -417,10 +417,10 @@ WHERE a.pid = $1 AND a.backend_type = ANY($2) AND a.pid <> pg_backend_pid()`, []
 		return nil, err
 	}
 	if len(rows) == 0 {
-		return nil, fmt.Errorf("%w: session %d has ended or cannot be signalled", plugin.ErrNotFound, pid)
+		return nil, plugin.Explain(plugin.ErrNotFound, "Session %d has already ended or cannot be signalled.", pid)
 	}
 	if ok, _ := rows[0]["signalled"].(bool); !ok {
-		return nil, fmt.Errorf("%w: the server refused to signal session %d", plugin.ErrForbidden, pid)
+		return nil, plugin.Explain(plugin.ErrForbidden, "The server refused to signal session %d.", pid)
 	}
 	return actionResult{OK: true}, nil
 }
