@@ -161,6 +161,32 @@ describe("fitColumns", () => {
     expect(fitColumns(pods, 500).name).toBeGreaterThanOrEqual(FLEX_FLOOR_PX);
   });
 
+  it("narrows a pinned long name no further than FLEX_MIN_PX to bring columns into view", () => {
+    const col = (key: string, px: number, flex = false, high = false) => ({
+      key,
+      px,
+      min: 56,
+      max: Infinity,
+      flex,
+      priority: high ? ("high" as const) : ("normal" as const),
+      locked: false,
+    });
+    const pods = [
+      col("name", 300, true, true),
+      col("ready", 80),
+      col("status", 110),
+      col("restarts", 90),
+      col("cpu", 90),
+      col("memory", 100),
+    ];
+    const fit = fitColumns(pods, 560);
+    let x = 0;
+    const inView = pods.filter((c) => (x += fit[c.key]) <= 560);
+    expect(inView.map((c) => c.key)).toContain("cpu");
+    expect(fit.name).toBeGreaterThanOrEqual(FLEX_MIN_PX);
+    expect(fit.name).toBeLessThan(300);
+  });
+
   it("never changes a width the user set", () => {
     const locked = natural.map((c) =>
       c.key === "query" ? { ...c, px: 600, locked: true } : c,

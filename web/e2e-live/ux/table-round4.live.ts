@@ -64,7 +64,7 @@ test("table controls: postgresql sessions filter and pause", async ({
   // A session's state badge in its detail is coloured like the table's.
   await grid(page).locator("tbody tr").first().click();
   const badge = main(page)
-    .getByText(/^(active|idle)$/)
+    .locator('[data-pc-name="tag"]', { hasText: /^(active|idle)$/ })
     .first();
   await expect(badge).toBeVisible();
   await expect(badge).toHaveClass(/emerald|surface/);
@@ -125,10 +125,10 @@ test("grid header: keyboard focus ring stays inside a short viewport", async ({
   page,
   connectLive,
 }) => {
-  await page.setViewportSize({ width: 720, height: 450 });
   await connectLive("postgresql");
   await openTreeItem(page, "Server activity");
   await main(page).getByRole("tab", { name: "Sessions" }).click();
+  await page.setViewportSize({ width: 720, height: 450 });
   const head = grid(page).locator("th[tabindex='0']").first();
   await expect(head).toBeVisible();
   for (const theme of ["light", "dark"]) {

@@ -201,13 +201,17 @@ export function fitColumns(
 }
 
 // pullIntoView narrows the long-text columns in view, down to FLEX_FLOOR_PX,
-// as far as that brings the next whole columns on screen.
+// as far as that brings the next whole columns on screen. A high-priority one
+// (the pinned name column) stops at FLEX_MIN_PX: still enough to tell rows
+// apart, the rest on hover.
 function pullIntoView(
   cols: readonly FitColumn[],
   available: number,
   out: Record<string, number>,
 ): void {
-  const floor = (c: FitColumn) => Math.max(c.min, FLEX_FLOOR_PX);
+  const floor = (c: FitColumn) =>
+    Math.max(c.min, c.priority === "high" ? FLEX_MIN_PX : FLEX_FLOOR_PX);
+  const yields = (c: FitColumn) => c.flex && !c.locked;
   let used = 0;
   let cut = 0;
   while (cut < cols.length && used + out[cols[cut]!.key]! <= available) {
@@ -217,9 +221,7 @@ function pullIntoView(
   let next = cut;
   let width = used;
   while (next < cols.length) {
-    const flex = cols
-      .slice(0, next + 1)
-      .filter((c) => c.flex && !c.locked && c.priority !== "high");
+    const flex = cols.slice(0, next + 1).filter(yields);
     const room = flex.reduce(
       (sum, c) => sum + Math.max(0, out[c.key]! - floor(c)),
       0,
@@ -231,9 +233,7 @@ function pullIntoView(
     next++;
   }
   if (next === cut) return;
-  const flex = cols
-    .slice(0, next)
-    .filter((c) => c.flex && !c.locked && c.priority !== "high");
+  const flex = cols.slice(0, next).filter(yields);
   shrink(flex, floor, width + 2 - available, out);
 }
 
