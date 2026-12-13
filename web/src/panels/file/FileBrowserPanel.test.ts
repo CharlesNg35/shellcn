@@ -1003,10 +1003,11 @@ describe("FileBrowserPanel", () => {
     });
     await flushPromises();
     await w
-      .findAll("li button")
+      .findAll('[role="row"][data-row]')
       .find((b) => b.text().includes("README.md"))!
       .trigger("click");
     await flushPromises();
+    await vi.waitFor(() => expect(codeMirrorEditors.length).toBeGreaterThan(0));
     expect(w.findAll("button").some((b) => b.text().trim() === "Save")).toBe(
       false,
     );
