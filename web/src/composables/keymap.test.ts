@@ -151,4 +151,11 @@ describe("keymap on macOS", () => {
       shortcutLabel(TerminalCommand.SplitRight, false),
     ]);
   });
+
+  it("lists the grid keys that reach row and header controls", () => {
+    const tables = shortcutHelp(true).filter((s) => s.section === "Tables");
+    const keys = tables.flatMap((s) => s.keys);
+    for (const k of ["F2", "Space", "Shift F10", "Alt ↓", "⌘ C"])
+      expect(keys).toContain(k);
+  });
 });
