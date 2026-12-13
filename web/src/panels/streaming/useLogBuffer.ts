@@ -22,7 +22,7 @@ export interface LogBufferOptions {
 // Frames are split into lines and parsed once on arrival; the list is capped
 // by line count and by size (oldest first) and published at most once per
 // animation frame (never while the panel is hidden), so a burst of frames
-// costs one render. Ids only grow, which lets views process just the lines
+// costs one render. Order numbers (`lineOrder`) only grow along the list, which lets views process just the lines
 // added since their last look.
 export function useLogBuffer(
   max: number,
@@ -86,10 +86,11 @@ export function useLogBuffer(
       if (line.ts !== undefined) newestTs = Math.max(newestTs, line.ts);
       store.push(line);
     }
-    // Ids keep growing along the list, and views see new objects for the
-    // shifted lines, so they know to rebuild.
+    // The shifted lines keep their ids (a row's identity) and get new order
+    // numbers, so `seq` keeps growing along the list and a view re-filters
+    // only from the first shifted line on.
     for (let i = reissueFrom; i < store.length; i += 1) {
-      store[i] = { ...store[i], id: seq++ };
+      store[i].seq = seq++;
     }
     trim(max + slack, maxBytes + byteSlack);
     gate.schedule();

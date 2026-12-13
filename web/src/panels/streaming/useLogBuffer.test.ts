@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { defineComponent, h, KeepAlive, nextTick, ref } from "vue";
 import { mount } from "@vue/test-utils";
 import { REORDER_WINDOW, useLogBuffer } from "./useLogBuffer";
+import { lineOrder } from "./logview/logLine";
 import { nextAnimationFrame } from "@/test/animationFrame";
 
 function harness(max: number, maxBytes?: number) {
@@ -113,10 +114,12 @@ describe("useLogBuffer", () => {
     expect(api().lines.value).toEqual([]);
   });
 
-  it("inserts a re-attached source's older lines by time, keeping ids ascending", async () => {
+  it("inserts a re-attached source's older lines by time, with stable ids and ascending order", async () => {
     const { api } = harness(100);
     api().append("[a] 2026-12-12T10:00:01Z a1");
     api().append("[a] 2026-12-12T10:00:04Z a4");
+    await nextAnimationFrame();
+    const before = new Map(api().lines.value.map((l) => [l.text, l.id]));
     api().appendSystem("b reattached");
     api().append(
       "[b] 2026-12-12T10:00:00Z b0\n[b] 2026-12-12T10:00:02Z b2\n[b] 2026-12-12T10:00:05Z b5",
@@ -131,9 +134,15 @@ describe("useLogBuffer", () => {
       "b reattached",
       "b5",
     ]);
-    const ids = shown.map((l) => l.id);
-    expect(ids).toEqual([...ids].sort((x, y) => x - y));
-    expect(new Set(ids).size).toBe(ids.length);
+    const order = shown.map(lineOrder);
+    expect(order).toEqual([...order].sort((x, y) => x - y));
+    expect(new Set(shown.map((l) => l.id)).size).toBe(shown.length);
+    // A shifted line keeps its identity, so its row (and a selection in it)
+    // is not remounted.
+    expect(shown.find((l) => l.text === "a4")!.id).toBe(before.get("a4"));
+    expect(shown.find((l) => l.text === "a1")).toBe(
+      shown.find((l) => l.id === before.get("a1")),
+    );
   });
 
   it("puts lines older than the reorder window at its start", async () => {

@@ -65,25 +65,42 @@ describe("useLogView", () => {
     expect(s.view.visible.value.map((l) => l.text)).toEqual(["a1", "a2"]);
   });
 
-  it("rebuilds a filtered view when the buffer re-issues its tail", async () => {
-    const s = setup(["a1", "b1", "a2"]);
-    s.filter("a");
+  it("re-matches only the shifted tail when a late line is merged in", async () => {
+    const s = setup(["a1", "b1", "a2", "a3"]);
+    const tested: string[] = [];
+    const base = buildMatcher({
+      text: "a",
+      regex: false,
+      caseSensitive: false,
+      levels: [],
+    });
+    s.matcher.value = {
+      ...base,
+      test: (line) => {
+        tested.push(line.text);
+        return base.test(line);
+      },
+    };
     await nextTick();
-    const [a1, b1, a2] = s.lines.value;
-    let seq = 100;
-    const reissue = (line: LogLine) => ({ ...line, id: seq++ });
-    s.lines.value = [
-      reissue(a1),
-      reissue(parseLogLine(0, "a0 late")),
-      reissue(b1),
-      reissue(a2),
-    ];
+    const [a1, b1, a2, a3] = s.lines.value;
+    tested.length = 0;
+    // As the buffer does: the late line goes in after a1 and the lines after
+    // it keep their objects and ids but take new, higher order numbers.
+    const late = parseLogLine(50, "a0 late");
+    late.seq = 100;
+    b1.seq = 101;
+    a2.seq = 102;
+    a3.seq = 103;
+    s.lines.value = [a1, late, b1, a2, a3];
     await nextTick();
     expect(s.view.visible.value.map((l) => l.text)).toEqual([
       "a1",
       "a0 late",
       "a2",
+      "a3",
     ]);
+    expect(s.view.visible.value[2]).toBe(a2);
+    expect(tested).toEqual(["a0 late", "b1", "a2", "a3"]);
   });
 
   it("drops filtered lines that rolled out of the buffer", async () => {

@@ -6,7 +6,11 @@ import { detectLevel, type LogLevel } from "./logLevel";
 export const LINE_DISPLAY_MAX = 16 * 1024;
 
 export interface LogLine {
+  // Stable identity (a row's key) from arrival on.
   id: number;
+  // Position in the list, ascending; it differs from `id` only after a late
+  // line was merged in ahead of it.
+  seq?: number;
   // The message as shown: no source prefix, timestamp or escape sequences, and
   // at most LINE_DISPLAY_MAX characters.
   text: string;
@@ -93,6 +97,10 @@ export function parseLogLine(id: number, raw: string): LogLine {
   const level = detectLevel(line.text);
   if (level) line.level = level;
   return line;
+}
+
+export function lineOrder(line: LogLine): number {
+  return line.seq ?? line.id;
 }
 
 export function systemLine(id: number, text: string): LogLine {
