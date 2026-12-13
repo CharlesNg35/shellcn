@@ -1,6 +1,7 @@
 package kubernetes
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -23,12 +24,49 @@ import (
 // `/{services|pods}/{ns}/{name}/{port}/{rest...}`; generic HTML/redirect/cookie
 // rewriting and the service worker live in the shared webproxy package.
 func (s *Session) ServeHTTPProxy(w http.ResponseWriter, r *http.Request) {
-	kind, ns, name, portSeg, rest, ok := splitProxyTarget(r.URL.Path)
+	target, base, path, rawPath, err := s.proxyContext(plugin.RequestProxyPrefix(r), r.URL.Path, r.URL.EscapedPath())
+	if err != nil {
+		status := http.StatusBadRequest
+		if errors.Is(err, plugin.ErrForbidden) {
+			status = http.StatusForbidden
+		}
+		http.Error(w, err.Error(), status)
+		return
+	}
+	target.serveProxy(w, r, base, path, rawPath)
+}
+
+// proxyContextSeg starts a proxy path that targets a switched-to context:
+// `/context/{name}/{services|pods}/…`.
+const proxyContextSeg = "context"
+
+// proxyContext picks the session a proxy path targets and strips its context
+// segment, matched on the escaped path since a context name may hold a "/".
+func (s *Session) proxyContext(base, path, rawPath string) (*Session, string, string, string, error) {
+	lead := "/" + proxyContextSeg + "/"
+	if !strings.HasPrefix(rawPath, lead) {
+		return s, base, path, rawPath, nil
+	}
+	seg, rawRest, _ := strings.Cut(strings.TrimPrefix(rawPath, lead), "/")
+	name, err := url.PathUnescape(seg)
+	if err != nil || name == "" {
+		return nil, "", "", "", fmt.Errorf("bad proxy context")
+	}
+	target, err := s.forContext(name)
+	if err != nil {
+		return nil, "", "", "", err
+	}
+	rest := strings.TrimPrefix(path, lead+name)
+	return target, base + lead + seg, rest, "/" + rawRest, nil
+}
+
+func (s *Session) serveProxy(w http.ResponseWriter, r *http.Request, base, path, rawPath string) {
+	kind, ns, name, portSeg, rest, ok := splitProxyTarget(path)
 	if !ok {
 		http.Error(w, "unsupported proxy target", http.StatusBadRequest)
 		return
 	}
-	prefix := fmt.Sprintf("%s/%s/%s/%s/%s", plugin.RequestProxyPrefix(r), kind, ns, name, portSeg)
+	prefix := fmt.Sprintf("%s/%s/%s/%s/%s", base, kind, ns, name, portSeg)
 	if rest == webproxy.SWFile {
 		webproxy.ServeWorker(w, prefix)
 		return
@@ -50,7 +88,7 @@ func (s *Session) ServeHTTPProxy(w http.ResponseWriter, r *http.Request) {
 	}
 	// Preserve the original path encoding (route-group chunks carry %5B/%28 etc.)
 	// so the upstream receives the exact filename.
-	_, _, _, _, rawRest, _ := splitProxyTarget(r.URL.EscapedPath())
+	_, _, _, _, rawRest, _ := splitProxyTarget(rawPath)
 	webproxy.Serve(w, r, webproxy.Options{
 		Base:            &url.URL{Scheme: scheme, Host: net.JoinHostPort(name, strconv.Itoa(port))},
 		Transport:       transport,
@@ -112,7 +150,7 @@ func ServiceProxyURL(rc *plugin.RequestContext) (any, error) {
 			return nil, err
 		}
 	}
-	return proxyURLResult(rc, "services", ns, name, portSeg), nil
+	return proxyURLResult(rc, s, "services", ns, name, portSeg), nil
 }
 
 // PodProxyURL is the pod equivalent of ServiceProxyURL: it proxies straight to a
@@ -140,11 +178,15 @@ func PodProxyURL(rc *plugin.RequestContext) (any, error) {
 			return nil, err
 		}
 	}
-	return proxyURLResult(rc, "pods", ns, name, portSeg), nil
+	return proxyURLResult(rc, s, "pods", ns, name, portSeg), nil
 }
 
-func proxyURLResult(rc *plugin.RequestContext, kind, ns, name, portSeg string) map[string]any {
-	return map[string]any{"url": rc.ProxyURL(kind, ns, name, portSeg)}
+func proxyURLResult(rc *plugin.RequestContext, s *Session, kind, ns, name, portSeg string) map[string]any {
+	sub := []string{kind, ns, name, portSeg}
+	if s.parent != nil {
+		sub = append([]string{proxyContextSeg, s.contextName}, sub...)
+	}
+	return map[string]any{"url": rc.ProxyURL(sub...)}
 }
 
 func openPortSchema(optionsRouteID string) *plugin.Schema {

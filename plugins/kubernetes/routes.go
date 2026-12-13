@@ -1,6 +1,10 @@
 package kubernetes
 
-import "github.com/charlesng35/shellcn/sdk/plugin"
+import (
+	"strings"
+
+	"github.com/charlesng35/shellcn/sdk/plugin"
+)
 
 const (
 	permRead         = "kubernetes.resources.read"
@@ -82,6 +86,7 @@ func baseRoutes() []plugin.Route {
 		{ID: "kubernetes.workload.pods", Method: plugin.MethodGet, Path: "/resources/{kind}/pods", Permission: permRead, Risk: plugin.RiskSafe, AuditEvent: "kubernetes.workload.pods", Handle: WorkloadPods},
 
 		{ID: "kubernetes.tree.helm", Method: plugin.MethodGet, Path: "/tree/helm", Permission: permRead, Risk: plugin.RiskSafe, AuditEvent: "kubernetes.tree.helm", Handle: TreeHelm},
+		{ID: "kubernetes.contexts.list", Method: plugin.MethodGet, Path: "/contexts", Permission: permRead, Risk: plugin.RiskSafe, AuditEvent: "kubernetes.contexts.list", Handle: ListContexts},
 		{ID: "kubernetes.helm.releases", Method: plugin.MethodGet, Path: "/helm/releases", Permission: permRead, Risk: plugin.RiskSafe, AuditEvent: "kubernetes.helm.releases", Handle: HelmReleases},
 		{ID: "kubernetes.helm.release", Method: plugin.MethodGet, Path: "/helm/release", Permission: permRead, Risk: plugin.RiskSafe, AuditEvent: "kubernetes.helm.release", Handle: HelmRelease},
 
@@ -92,7 +97,14 @@ func baseRoutes() []plugin.Route {
 	}
 }
 
-func sess(rc *plugin.RequestContext) (*Session, error) { return Unwrap(rc.Session) }
+// sess resolves the session for the request's context scope.
+func sess(rc *plugin.RequestContext) (*Session, error) {
+	s, err := Unwrap(rc.Session)
+	if err != nil {
+		return nil, err
+	}
+	return s.forContext(strings.TrimSpace(rc.Param(contextParam)))
+}
 
 func applySchema() *plugin.Schema {
 	return &plugin.Schema{Groups: []plugin.Group{{

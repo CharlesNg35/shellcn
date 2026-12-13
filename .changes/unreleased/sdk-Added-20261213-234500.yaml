@@ -1,0 +1,4 @@
+project: sdk
+kind: Added
+body: '**`ScopeFilter.HideWithoutChoice`.** The header hides the scope filter while its loaded options offer nothing beyond the `AllLabel` entry, and drops a remembered value the complete list no longer offers, so a stale choice never keeps scoping requests. Option lists of the other sourced filters now reload when any other scope param changes, since they are read under it (namespaces under a chosen kubeconfig context).'
+time: 2026-12-13T23:45:00.000000000Z
