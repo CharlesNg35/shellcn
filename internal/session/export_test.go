@@ -2,8 +2,8 @@ package session
 
 import "time"
 
-// SetClock replaces the manager's clock; call it before any concurrent use.
-func SetClock(m *Manager, now func() time.Time) { m.now = now }
+// NewWithClock starts a manager whose clock is now, set before its janitor runs.
+func NewWithClock(opts Options, now func() time.Time) *Manager { return newManager(opts, now) }
 
 // Sweep runs one janitor pass now.
 func Sweep(m *Manager) { m.sweep() }

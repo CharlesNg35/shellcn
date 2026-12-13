@@ -518,9 +518,8 @@ func TestSweepsHealthCheckEachSessionOncePerHealthInterval(t *testing.T) {
 	clock := &fakeClock{t: time.Unix(1_000_000, 0)}
 	// The janitor's own ticker (5 s) never fires here; the test sweeps on
 	// that cadence by hand.
-	m := session.New(session.Options{HealthInterval: 30 * time.Second, LeaseTTL: 15 * time.Second, IdleTimeout: time.Hour})
+	m := session.NewWithClock(session.Options{HealthInterval: 30 * time.Second, LeaseTTL: 15 * time.Second, IdleTimeout: time.Hour}, clock.now)
 	defer m.Shutdown()
-	session.SetClock(m, clock.now)
 	fs := &fakeSession{}
 	key := session.Key{ConnectionID: "c1", ActorScope: "u1"}
 	if _, err := m.Acquire(context.Background(), key, "u1", connector(fs, nil)); err != nil {
@@ -542,9 +541,8 @@ func TestSweepsHealthCheckEachSessionOncePerHealthInterval(t *testing.T) {
 
 func TestSweepJustShortOfTheIntervalStillChecks(t *testing.T) {
 	clock := &fakeClock{t: time.Unix(1_000_000, 0)}
-	m := session.New(session.Options{HealthInterval: 30 * time.Second, LeaseTTL: 15 * time.Second, IdleTimeout: time.Hour})
+	m := session.NewWithClock(session.Options{HealthInterval: 30 * time.Second, LeaseTTL: 15 * time.Second, IdleTimeout: time.Hour}, clock.now)
 	defer m.Shutdown()
-	session.SetClock(m, clock.now)
 	fs := &fakeSession{}
 	key := session.Key{ConnectionID: "c1", ActorScope: "u1"}
 	if _, err := m.Acquire(context.Background(), key, "u1", connector(fs, nil)); err != nil {
