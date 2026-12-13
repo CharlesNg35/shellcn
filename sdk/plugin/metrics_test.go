@@ -109,7 +109,9 @@ func TestServeMetricsStampsTheTimeTheSampleStarted(t *testing.T) {
 		time.Sleep(5 * time.Millisecond)
 	}
 	cancel()
-	<-done
+	if err := <-done; err != nil {
+		t.Fatalf("ServeMetrics after the client left: %v", err)
+	}
 	frames := client.snapshot()
 	if len(frames) != 1 || frames[0]["ts"] != float64(at.UnixMilli()) {
 		t.Fatalf("frames = %v, want ts %d (when sampling started)", frames, at.UnixMilli())

@@ -303,7 +303,10 @@ func TestProcesslistWithoutProcessPrivilege(t *testing.T) {
 		t.Fatalf("kill own connection: %v", err)
 	}
 	select {
-	case <-sleepDone:
+	case err := <-sleepDone:
+		if err == nil {
+			t.Fatal("SLEEP finished normally, so KILL CONNECTION never reached it")
+		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("KILL CONNECTION did not reach the account's own thread")
 	}

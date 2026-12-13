@@ -299,26 +299,27 @@ func DialConn(broker *goplugin.GRPCBroker, id uint32) (net.Conn, error) {
 // Bridge it leaves local open, so its owner can close it with that reason; the
 // copy reading local ends when the owner closes it.
 func Relay(local io.ReadWriter, peer net.Conn) error {
-	fromPeer := make(chan error, 1)
-	fromLocal := make(chan error, 1)
+	var peerErr error
+	peerDone := make(chan struct{})
+	localDone := make(chan struct{})
 	go func() {
-		_, err := io.Copy(local, peer)
-		fromPeer <- err
+		_, peerErr = io.Copy(local, peer)
+		close(peerDone)
 	}()
 	go func() {
-		_, err := io.Copy(peer, local)
-		fromLocal <- err
+		_, _ = io.Copy(peer, local)
+		close(localDone)
 	}()
 	select {
-	case err := <-fromPeer:
+	case <-peerDone:
 		_ = peer.Close()
-		if st, ok := status.FromError(err); !ok || err == nil || st.Code() == codes.Canceled {
+		if st, ok := status.FromError(peerErr); !ok || peerErr == nil || st.Code() == codes.Canceled {
 			return nil
 		}
-		return ErrorFromStatus(err)
-	case <-fromLocal:
+		return ErrorFromStatus(peerErr)
+	case <-localDone:
 		_ = peer.Close()
-		<-fromPeer
+		<-peerDone
 		return nil
 	}
 }
