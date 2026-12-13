@@ -73,9 +73,14 @@ type Route struct {
 	Stream StreamHandler `json:"-"`
 }
 
-// IsCritical reports whether a request with the given input is critical.
+// IsCritical reports whether a request with the given input is critical,
+// judged on the values the handler will read (Schema.RequestValues).
 func (r Route) IsCritical(input map[string]any) bool {
-	return r.Critical || (r.CriticalWhen != nil && r.CriticalWhen.Matches(input))
+	return isCritical(r.Critical, r.CriticalWhen, r.Input, input)
+}
+
+func isCritical(critical bool, when *Condition, schema *Schema, input map[string]any) bool {
+	return critical || (when != nil && when.Matches(schema.RequestValues(input)))
 }
 
 // IsStream reports whether the route is a WebSocket route.

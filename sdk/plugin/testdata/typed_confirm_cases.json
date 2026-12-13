@@ -30,5 +30,25 @@
     "action": { "risk": "destructive", "criticalWhen": { "not": { "allOf": [{ "field": "dry_run", "op": "eq", "value": true }] } } },
     "input": { "dry_run": false },
     "typed": true
+  },
+  {
+    "name": "an omitted toggle counts as off",
+    "action": {
+      "risk": "destructive",
+      "input": { "groups": [{ "name": "Prune", "fields": [{ "key": "dry_run", "label": "Dry run", "type": "toggle" }] }] },
+      "criticalWhen": { "allOf": [{ "field": "dry_run", "op": "eq", "value": false }] }
+    },
+    "input": {},
+    "typed": true
+  },
+  {
+    "name": "a declared default decides an omitted field",
+    "action": {
+      "risk": "destructive",
+      "input": { "groups": [{ "name": "Prune", "fields": [{ "key": "dry_run", "label": "Dry run", "type": "toggle", "default": true }] }] },
+      "criticalWhen": { "allOf": [{ "field": "dry_run", "op": "eq", "value": false }] }
+    },
+    "input": {},
+    "typed": false
   }
 ]

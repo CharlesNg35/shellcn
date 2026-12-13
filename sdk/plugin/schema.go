@@ -1,5 +1,7 @@
 package plugin
 
+import "strings"
+
 // FieldType enumerates the input widgets a config field can render as.
 type FieldType string
 
@@ -183,6 +185,36 @@ func (s Schema) ValuesWithDefaults(values map[string]any) map[string]any {
 		out[key] = value
 	}
 	return out
+}
+
+// RequestValues is what a handler effectively reads for a request body:
+// top-level defaults that need no browser context (a default templated on
+// ${...} only resolves in the browser), absent toggles as false, then values.
+// Criticality is evaluated on it so a caller that omits a field cannot skip
+// the gate the field's default or zero value would trip.
+func (s *Schema) RequestValues(values map[string]any) map[string]any {
+	out := map[string]any{}
+	if s != nil {
+		for _, group := range s.Groups {
+			for _, field := range group.Fields {
+				switch {
+				case field.Default != nil && !templatedDefault(field.Default):
+					out[field.Key] = field.Default
+				case field.Type == FieldToggle:
+					out[field.Key] = false
+				}
+			}
+		}
+	}
+	for key, value := range values {
+		out[key] = value
+	}
+	return out
+}
+
+func templatedDefault(v any) bool {
+	s, ok := v.(string)
+	return ok && strings.Contains(s, "${")
 }
 
 // HasFileField reports whether the schema can submit browser File values and

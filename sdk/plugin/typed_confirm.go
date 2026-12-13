@@ -7,7 +7,7 @@ package plugin
 // visible terminal. The frontend applies the same rule (shared case table in
 // testdata/typed_confirm_cases.json).
 func NeedsTypedConfirm(a ProjectedAction, input map[string]any) bool {
-	if a.Critical || (a.CriticalWhen != nil && a.CriticalWhen.Matches(input)) {
+	if isCritical(a.Critical, a.CriticalWhen, a.Input, input) {
 		return true
 	}
 	if a.Risk != RiskPrivileged {

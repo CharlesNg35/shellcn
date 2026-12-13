@@ -73,3 +73,24 @@ export function mergeSchemaDefaults(
 ): Record<string, unknown> {
   return { ...schemaDefaults(schema), ...(values ?? {}) };
 }
+
+// requestValues is what a route handler effectively reads for a request body,
+// mirroring the SDK's Schema.RequestValues: top-level defaults that need no
+// browser context, absent toggles as false, then values.
+export function requestValues(
+  schema: Schema | null | undefined,
+  values?: Record<string, unknown> | null,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const group of schema?.groups ?? []) {
+    for (const field of group.fields ?? []) {
+      const d = field.default;
+      if (d != null && !(typeof d === "string" && d.includes("${"))) {
+        out[field.key] = d;
+      } else if (field.type === FieldType.Toggle) {
+        out[field.key] = false;
+      }
+    }
+  }
+  return { ...out, ...(values ?? {}) };
+}

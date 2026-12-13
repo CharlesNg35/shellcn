@@ -1,5 +1,6 @@
 import { interpolate, type ConnectionFacts } from "@/api/dataSource";
 import { isVisible } from "../form/condition";
+import { requestValues } from "../form/defaults";
 import { isDangerous } from "./actionRules";
 import {
   ActionEffectType,
@@ -69,14 +70,15 @@ export function targetLabel(
 }
 
 // isCritical applies the route's criticality to this request: always, or when
-// the request input matches criticalWhen.
+// the values the handler will read match criticalWhen.
 export function isCritical(
   action: Action,
   input?: Record<string, unknown> | null,
 ): boolean {
   if (action.critical) return true;
   return Boolean(
-    action.criticalWhen && isVisible(action.criticalWhen, input ?? {}),
+    action.criticalWhen &&
+    isVisible(action.criticalWhen, requestValues(action.input, input)),
   );
 }
 
