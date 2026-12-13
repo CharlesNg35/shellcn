@@ -146,7 +146,7 @@ function subtitle(v: OpenView): string | undefined {
         v-model="tabs"
         :animation="150"
         ghost-class="opacity-40"
-        role="toolbar"
+        role="group"
         aria-label="Open views"
         class="flex w-max min-w-full items-center gap-1 px-2 py-1"
       >

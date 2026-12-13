@@ -175,7 +175,7 @@ test("relational and cluster plugins land on their overview", async ({
   connectLive,
 }) => {
   await connectLive("postgresql");
-  const tabs = main(page).getByRole("toolbar", { name: "Open views" });
+  const tabs = main(page).getByRole("group", { name: "Open views" });
   await expect(tabs.locator('[aria-current="page"]')).toContainText(
     "Databases",
   );
@@ -317,7 +317,7 @@ test("on a Mac, Option keys type text and tab keys use Ctrl", async ({
   ).toBeVisible({ timeout: 30_000 });
   await expandTree(page, ["Databases", "shop"]);
   await openTreeItem(page, "public");
-  const tabs = main(page).getByRole("toolbar", { name: "Open views" });
+  const tabs = main(page).getByRole("group", { name: "Open views" });
   await tabs.locator("[data-active-tab]").dblclick();
   await openTreeItem(page, "shop");
   await expect(tabs.locator('[data-test="view-tab"]')).toHaveCount(2);

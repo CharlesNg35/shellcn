@@ -162,7 +162,7 @@ function shareTitle(c: ConnectionSummary): string {
           class="block max-w-full truncate text-surface-800 dark:text-surface-100"
           :title="connection.name"
         >
-          {{ connection.name }}
+          {{ connection.name }}<span class="sr-only">,</span>
         </span>
         <span
           class="flex max-w-full min-w-0 items-center gap-1.5 text-xs"
