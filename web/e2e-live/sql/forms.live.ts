@@ -17,7 +17,7 @@ import {
   test,
 } from "../smoke";
 
-test("postgresql table form validates nested columns and drop needs the typed name", async ({
+test("postgresql table form validates nested columns and drop needs the typed name, in the UI and at the gateway", async ({
   page,
   sqlTables,
 }) => {
@@ -123,7 +123,26 @@ test("postgresql table form validates nested columns and drop needs the typed na
   await expect(drop).toBeDisabled();
   await typed.fill(table);
   await expect(drop).toBeEnabled();
+
+  // The gateway enforces the typed name too: the same request without it is
+  // held (428) before the handler runs, and the UI's own request carries it.
+  let heldStatus = 0;
+  let sentConfirmation = "";
+  await page.route("**/x/postgresql.table.drop**", async (route) => {
+    const headers = { ...route.request().headers() };
+    sentConfirmation = headers["x-shellcn-confirm"] ?? "";
+    delete headers["x-shellcn-confirm"];
+    heldStatus = (await route.fetch({ headers })).status();
+    await route.continue();
+  });
+  const dropped = page.waitForResponse((r) =>
+    r.url().includes("/x/postgresql.table.drop"),
+  );
   await drop.click();
+  expect((await dropped).status()).toBe(200);
+  expect(heldStatus).toBe(428);
+  expect(decodeURIComponent(sentConfirmation)).toBe(table);
+  await page.unroute("**/x/postgresql.table.drop**");
   await expect(confirm).toBeHidden({ timeout: 20_000 });
   await expect(
     main(page).getByRole("row").filter({ hasText: table }),

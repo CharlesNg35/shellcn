@@ -290,6 +290,23 @@ Design points the code must honor:
   and `${connection.id|name|protocol}`. `${panel.*}` also resolves in action
   params and bodies. Bulk confirmations list the selected targets and type
   their count.
+- **The gateway enforces the typed confirmation.** A request to a `Critical`
+  route, or one whose input matches `CriticalWhen`, must carry what the person
+  typed in the `X-ShellCN-Confirm` header (percent-encoded, at most 512 bytes);
+  without it the core wrapper answers `428 Precondition Required` before the
+  handler runs, for built-in and external plugins alike. When the request names
+  several targets in its one list of ids, the confirmation must be their
+  count. The header is the caller's text, not a proof a person typed it: it
+  stops blind or scripted calls and is audited as `confirmed`, a key no plugin
+  can write. The renderer sends it after the dialog and answers a 428 by
+  reopening the dialog as critical and retrying; the AI tools send it only
+  after the user approves in chat, never from model output. A download ticket
+  cannot carry it.
+- **Streams confirm in-band.** A WebSocket route cannot be `Critical` (a
+  stream carries no per-operation header). A critical operation inside a
+  stream (a destructive console command, a typed confirm in a terminal) holds
+  the operation and asks over the stream itself, as `QueryStream` does with
+  `QueryPolicy` and its `requiresConfirmation` frame, and audits the answer.
 - **Criticality can depend on the request.** `Route.CriticalWhen` is a
   `Condition` over the route's `Input` values: the request is critical only when
   it matches (delete-all or delete-by-filter, not delete-by-ids; a real run, not

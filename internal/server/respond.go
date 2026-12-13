@@ -41,6 +41,8 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 func statusFor(err error) int {
 	status, classified := plugin.HTTPStatusFor(err)
 	switch {
+	case errors.Is(err, errConfirmationRequired):
+		return http.StatusPreconditionRequired
 	case errors.Is(err, context.Canceled):
 		if classified {
 			return status

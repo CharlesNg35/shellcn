@@ -31,8 +31,9 @@ import {
 } from "./bulkResult";
 import { withAction } from "@/composables/toastAction";
 import type { ConfirmView } from "./ActionConfirmDialog.vue";
-import { runBulk } from "./runBulk";
+import { runBulk, type BulkFailure } from "./runBulk";
 import { isOutcome, previewOutcome } from "./previewOutcome";
+import { PREVIEW_IDS_KEY } from "./useActionPreview";
 
 export type { ActionTarget };
 
@@ -82,6 +83,12 @@ function nameOf(
   ctx: ConfirmContext = {},
 ): string {
   return targetLabel(action, t, ctx) || `Item ${index + 1}`;
+}
+
+// The gateway holds a critical request that came without the typed
+// confirmation (the manifest changed, or the dialog judged it not critical).
+function confirmationRequired(e: unknown): boolean {
+  return e instanceof ApiError && e.status === 428;
 }
 
 function opensPanel(action: Action): boolean {
@@ -252,6 +259,7 @@ export function useActionRunner(opts: ActionRunnerOptions) {
     action: Action,
     t: ActionTarget,
     form?: Record<string, unknown>,
+    confirmation?: string,
   ): Promise<Record<string, unknown>> {
     return runFormAction(
       opts.connectionId(),
@@ -260,7 +268,28 @@ export function useActionRunner(opts: ActionRunnerOptions) {
       body(action, t, form),
       params(action, t),
       action.method ?? "POST",
+      { confirmation },
     ) as Promise<Record<string, unknown>>;
+  }
+
+  // confirmedPhrase is what the dialog asked the person to type: the count of
+  // the listed ids for a previewed confirm, else the view's phrase.
+  function confirmedPhrase(
+    action: Action,
+    form?: Record<string, unknown>,
+  ): string | undefined {
+    const phrase = view.value?.phrase;
+    if (!phrase) return undefined;
+    const ids = action.preview ? form?.[PREVIEW_IDS_KEY] : undefined;
+    return Array.isArray(ids) ? String(ids.length) : phrase;
+  }
+
+  // askAgain reopens the dialog as critical on the targets the gateway held,
+  // so the person types the phrase and the retry carries it.
+  function askAgain(action: Action, held: ActionTarget[], e: unknown): void {
+    targets.value = held;
+    pending.value = { ...action, critical: true };
+    error.value = (e as Error).message;
   }
 
   function fail(action: Action, e: unknown): void {
@@ -328,14 +357,12 @@ export function useActionRunner(opts: ActionRunnerOptions) {
     }
   }
 
-  async function executeBulk(
+  function reportBulk(
     action: Action,
     list: ActionTarget[],
-    form?: Record<string, unknown>,
-  ): Promise<void> {
-    const { succeeded, failed } = await runBulk(list, (t) =>
-      runOne(action, t, form),
-    );
+    succeeded: number,
+    failed: BulkFailure<ActionTarget>[],
+  ): void {
     const total = list.length;
     const title = selectionTitle(action, total);
     if (failed.length === 0) {
@@ -372,17 +399,44 @@ export function useActionRunner(opts: ActionRunnerOptions) {
       toast.add(
         withAction(
           {
-            severity: succeeded.length ? "warn" : "error",
-            summary: `${title}: ${succeeded.length} of ${total} succeeded`,
+            severity: succeeded ? "warn" : "error",
+            summary: `${title}: ${succeeded} of ${total} succeeded`,
             detail: lines.join("\n"),
             life: 10000,
           },
           { label: "View details", run: () => showBulkResult(result) },
         ),
       );
-      if (succeeded.length) pending.value = null;
+      if (succeeded) pending.value = null;
     }
-    if (succeeded.length) opts.onDone?.(action);
+    if (succeeded) opts.onDone?.(action);
+  }
+
+  async function executeBulk(
+    action: Action,
+    list: ActionTarget[],
+    form?: Record<string, unknown>,
+    confirmation?: string,
+  ): Promise<void> {
+    const { succeeded, failed } = await runBulk(list, (t) =>
+      runOne(action, t, form, confirmation),
+    );
+    const held = failed.filter((f) => confirmationRequired(f.error));
+    if (held.length === 0) {
+      reportBulk(action, list, succeeded.length, failed);
+      return;
+    }
+    const heldTargets = held.map((f) => f.target);
+    const rest = list.filter((t) => !heldTargets.includes(t));
+    if (rest.length) {
+      reportBulk(
+        action,
+        rest,
+        succeeded.length,
+        failed.filter((f) => !held.includes(f)),
+      );
+    }
+    askAgain(action, heldTargets, held[0].error);
   }
 
   function reportPreview(action: Action, raw: unknown): void {
@@ -413,13 +467,14 @@ export function useActionRunner(opts: ActionRunnerOptions) {
   ): Promise<void> {
     start(action);
     const list = targets.value;
+    const confirmation = confirmedPhrase(action, form);
     try {
       if (list.length > 1) {
-        await executeBulk(action, list, form);
+        await executeBulk(action, list, form, confirmation);
         return;
       }
       const t = first.value;
-      const result = await runOne(action, t, form);
+      const result = await runOne(action, t, form, confirmation);
       pending.value = null;
       if (action.preview || isOutcome(result)) reportPreview(action, result);
       else
@@ -430,7 +485,8 @@ export function useActionRunner(opts: ActionRunnerOptions) {
         });
       opts.onDone?.(action, result);
     } catch (e) {
-      fail(action, e);
+      if (confirmationRequired(e)) askAgain(action, list, e);
+      else fail(action, e);
     } finally {
       finish();
     }

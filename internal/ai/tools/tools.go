@@ -2,10 +2,12 @@
 package tools
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -27,7 +29,7 @@ const (
 
 // Invoker runs a route as the user through the secure pipeline.
 type Invoker interface {
-	InvokeRoute(ctx context.Context, user models.User, connID, routeID string, params map[string]string, body []byte) (any, error)
+	InvokeRoute(ctx context.Context, user models.User, connID, routeID string, params map[string]string, body []byte, confirmation string) (any, error)
 }
 
 // StreamInvoker observes a read-only stream route through the secure backend.
@@ -44,8 +46,9 @@ type ConfirmRequest struct {
 	Risk        plugin.RiskLevel
 	Destructive bool
 	// Critical routes have a wide blast radius; they are confirmed even when
-	// the user enabled auto-approve, by typing Target (the route's last path
-	// parameter, e.g. the table name) when there is one.
+	// the user enabled auto-approve, by typing Target: the number of targets
+	// for a call that names several in one list, else the route's last path
+	// parameter (e.g. the table name) when there is one.
 	Critical bool
 	Target   string
 	Params   map[string]string
@@ -217,7 +220,16 @@ func (ts *ToolSet) Execute(ctx context.Context, call engine.ToolCall) (any, erro
 		}
 		return clean(result), nil
 	}
-	critical := b.route.IsCritical(body)
+	need := b.route.ConfirmationFor(body)
+	critical := need.Required
+	target := params[b.targetParam]
+	if need.Count > 0 {
+		target = strconv.Itoa(need.Count)
+	}
+	// The gateway runs a critical call only with the phrase the user typed;
+	// it is set here, after the user approved, and nothing the model sends
+	// can stand in for it.
+	confirmation := ""
 	if critical || (requiresConfirmation(b.risk) && !ts.autoApprove) {
 		if ts.confirmer == nil {
 			return nil, fmt.Errorf("tool %q requires user confirmation", call.Name)
@@ -229,7 +241,7 @@ func (ts *ToolSet) Execute(ctx context.Context, call engine.ToolCall) (any, erro
 			Risk:        b.risk,
 			Destructive: b.risk == plugin.RiskDestructive,
 			Critical:    critical,
-			Target:      params[b.targetParam],
+			Target:      target,
 			Params:      params,
 			Body:        body,
 		})
@@ -238,6 +250,9 @@ func (ts *ToolSet) Execute(ctx context.Context, call engine.ToolCall) (any, erro
 		}
 		if !ok {
 			return map[string]any{"declined": true, "note": "The user declined this action; it was not performed."}, nil
+		}
+		if critical {
+			confirmation = cmp.Or(target, call.Name)
 		}
 	}
 
@@ -250,7 +265,7 @@ func (ts *ToolSet) Execute(ctx context.Context, call engine.ToolCall) (any, erro
 	}
 	routeCtx, cancel := context.WithTimeout(ctx, routeToolTimeout)
 	defer cancel()
-	result, err := ts.invoker.InvokeRoute(routeCtx, ts.user, ts.connID, b.routeID, params, raw)
+	result, err := ts.invoker.InvokeRoute(routeCtx, ts.user, ts.connID, b.routeID, params, raw, confirmation)
 	if err != nil {
 		return nil, err
 	}

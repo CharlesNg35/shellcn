@@ -192,6 +192,10 @@ func (testPlugin) Routes() []plugin.Route {
 			},
 		},
 		{
+			ID: "tester.drop", Method: plugin.MethodPost, Path: "/drop/{name}", Permission: "tester.delete", Risk: plugin.RiskDestructive, Critical: true, AuditEvent: "tester.drop",
+			Handle: func(*plugin.RequestContext) (any, error) { dropCalls.Add(1); return map[string]bool{"ok": true}, nil },
+		},
+		{
 			ID: "tester.gated", Method: plugin.MethodPost, Path: "/gated", Permission: "tester.write", Risk: plugin.RiskWrite, AuditEvent: "tester.gated",
 			Handle: func(*plugin.RequestContext) (any, error) { gatedCalls.Add(1); return map[string]bool{"ok": true}, nil },
 		},

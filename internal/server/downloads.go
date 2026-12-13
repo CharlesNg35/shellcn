@@ -93,7 +93,7 @@ func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
 		WithStorage(s.pluginStorage(res)).
 		WithProxyPrefix(connProxyPrefix(res.conn.ID)).
 		WithPermissionCheck(s.permissionCheck(res))
-	result, err := s.invoke(ctx, res, rc)
+	result, err := s.invoke(ctx, res, rc, "")
 	if err != nil {
 		writeError(w, s.deps.Logger, err)
 		return

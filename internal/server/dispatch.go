@@ -275,6 +275,19 @@ func (s *Server) auditEventParams(ctx context.Context, res resolved, result mode
 	})
 }
 
+// withConfirmation records the confirmation a critical request ran with.
+func withConfirmation(params map[string]string, confirmed string) map[string]string {
+	if confirmed == "" {
+		return params
+	}
+	out := make(map[string]string, len(params)+1)
+	for k, v := range params {
+		out[k] = v
+	}
+	out[auditConfirmedKey] = confirmed
+	return out
+}
+
 // withAuditDetails layers a handler's audit detail over the path parameters;
 // a path parameter keeps its value when both name the same key, and a detail
 // that names one of the core's own audit fields is dropped.
@@ -365,6 +378,12 @@ func (s *Server) handleRoute(w http.ResponseWriter, r *http.Request) {
 func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request, res resolved) {
 	ctx, cancel := routeContext(r.Context(), res.route)
 	defer cancel()
+	confirmation, err := requestConfirmation(r)
+	if err != nil {
+		s.auditEvent(ctx, res, models.AuditDenied, err)
+		writeError(w, s.deps.Logger, err)
+		return
+	}
 	handle, err := s.acquireSession(ctx, res)
 	if err != nil {
 		s.auditEvent(ctx, res, models.AuditError, err)
@@ -380,7 +399,7 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request, res resolved)
 	}
 	defer cleanup()
 
-	result, herr := s.invoke(ctx, res, rc)
+	result, herr := s.invoke(ctx, res, rc, confirmation)
 	if herr != nil {
 		writeError(w, s.deps.Logger, herr)
 		return
@@ -395,10 +414,21 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request, res resolved)
 	writeJSON(w, http.StatusOK, result)
 }
 
-// invoke is the shared validation, handler, metrics, and audit core.
-func (s *Server) invoke(ctx context.Context, res resolved, rc *plugin.RequestContext) (any, error) {
+// invoke is the shared validation, confirmation, handler, metrics, and audit
+// core. confirmation is what the person typed to confirm a critical request.
+func (s *Server) invoke(ctx context.Context, res resolved, rc *plugin.RequestContext, confirmation string) (any, error) {
 	if err := rc.ValidateSchema(res.route.Input); err != nil {
 		s.auditEvent(ctx, res, models.AuditError, err)
+		return nil, err
+	}
+	need, err := res.route.RequestConfirmation(rc)
+	if err != nil {
+		s.auditEvent(ctx, res, models.AuditError, err)
+		return nil, err
+	}
+	confirmed, err := checkConfirmation(need, confirmation)
+	if err != nil {
+		s.auditEvent(ctx, res, models.AuditDenied, err)
 		return nil, err
 	}
 	if res.route.Method != plugin.MethodGet && plugin.EchoesRedactedValue(rc.Body(), plugin.RedactionOf(res.plg.Routes())) {
@@ -417,7 +447,7 @@ func (s *Server) invoke(ctx context.Context, res resolved, rc *plugin.RequestCon
 		s.deps.Metrics.ObserveAction(string(res.route.Risk), label, time.Since(start))
 	}
 
-	params := withAuditDetails(res.params, rc.AuditDetails())
+	params := withConfirmation(withAuditDetails(res.params, rc.AuditDetails()), confirmed)
 	if herr != nil {
 		s.auditEventParams(ctx, res, auditResult(herr), params, herr)
 		return nil, herr
@@ -430,8 +460,10 @@ func (s *Server) invoke(ctx context.Context, res resolved, rc *plugin.RequestCon
 }
 
 // InvokeRoute runs one non-streaming plugin route as the given user through the
-// same authorization, validation, and audit path as HTTP dispatch.
-func (s *Server) InvokeRoute(ctx context.Context, user models.User, connID, routeID string, params map[string]string, body []byte) (any, error) {
+// same authorization, validation, confirmation, and audit path as HTTP
+// dispatch. confirmation is what the user typed to approve a critical call,
+// never anything the request itself carries.
+func (s *Server) InvokeRoute(ctx context.Context, user models.User, connID, routeID string, params map[string]string, body []byte, confirmation string) (any, error) {
 	res, err := s.resolveRoute(ctx, user, connID, routeID, params)
 	if err != nil {
 		if res.route.ID != "" {
@@ -455,7 +487,7 @@ func (s *Server) InvokeRoute(ctx context.Context, user models.User, connID, rout
 		WithStorage(s.pluginStorage(res)).
 		WithProxyPrefix(connProxyPrefix(res.conn.ID)).
 		WithPermissionCheck(s.permissionCheck(res))
-	return s.invoke(ctx, res, rc)
+	return s.invoke(ctx, res, rc, cleanConfirmation(confirmation))
 }
 
 func (s *Server) writeDownload(w http.ResponseWriter, r *http.Request, dl *plugin.Download) {

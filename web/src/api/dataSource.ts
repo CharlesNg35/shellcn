@@ -282,6 +282,22 @@ export class UploadCancelledError extends Error {
   }
 }
 
+// CONFIRM_HEADER carries what the person typed to confirm a critical request;
+// the gateway answers 428 without it.
+export const CONFIRM_HEADER = "X-ShellCN-Confirm";
+
+export interface ActionRequestOptions {
+  signal?: AbortSignal;
+  // confirmation is the phrase typed in the confirm dialog.
+  confirmation?: string;
+}
+
+function confirmationHeaders(confirmation?: string): Record<string, string> {
+  return confirmation
+    ? { [CONFIRM_HEADER]: encodeURIComponent(confirmation) }
+    : {};
+}
+
 export async function runAction(
   connectionId: string,
   routeId: string,
@@ -290,6 +306,7 @@ export async function runAction(
   params: Record<string, string> = {},
   method = "POST",
   signal?: AbortSignal,
+  confirmation?: string,
 ): Promise<ActionResult> {
   const resolved = withScope(connectionId, resolveParams(params, ctx));
   const url = withQuery(
@@ -300,7 +317,10 @@ export async function runAction(
     connectionId,
     apiFetch(url, {
       method,
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        ...confirmationHeaders(confirmation),
+      },
       body: JSON.stringify(body ?? {}),
       signal,
     }).then((res) => res.json() as Promise<ActionResult>),
@@ -372,9 +392,19 @@ export async function runFormAction(
   body: Record<string, unknown> = {},
   params: Record<string, string> = {},
   method = "POST",
+  opts: ActionRequestOptions = {},
 ): Promise<ActionResult> {
   if (!bodyHasFile(body)) {
-    return runAction(connectionId, routeId, ctx, body, params, method);
+    return runAction(
+      connectionId,
+      routeId,
+      ctx,
+      body,
+      params,
+      method,
+      opts.signal,
+      opts.confirmation,
+    );
   }
   const form = new FormData();
   for (const [key, value] of Object.entries(body)) {
@@ -382,7 +412,9 @@ export async function runFormAction(
   }
   const res = await apiFetch(routeURL(connectionId, routeId, ctx, params), {
     method,
+    headers: confirmationHeaders(opts.confirmation),
     body: form,
+    signal: opts.signal,
   });
   return (await res.json()) as ActionResult;
 }
