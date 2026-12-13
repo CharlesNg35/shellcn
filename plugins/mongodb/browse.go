@@ -398,3 +398,26 @@ func dropCollection(rc *plugin.RequestContext) (any, error) {
 	}
 	return actionResult{OK: true}, nil
 }
+
+func dropDatabase(rc *plugin.RequestContext) (any, error) {
+	database, err := safeName(rc.Param("database"), "database")
+	if err != nil {
+		return nil, err
+	}
+	if isInternalDatabase(database) {
+		return nil, fmt.Errorf("%w: %s is a system database and cannot be dropped here", plugin.ErrForbidden, database)
+	}
+	s, err := mongoSession(rc)
+	if err != nil {
+		return nil, err
+	}
+	if err := ensureWritable(s); err != nil {
+		return nil, err
+	}
+	ctx, cancel := commandContext(rc.Ctx, s)
+	defer cancel()
+	if err := s.client.Database(database).Drop(ctx); err != nil {
+		return nil, mongoErr(err)
+	}
+	return actionResult{OK: true}, nil
+}
