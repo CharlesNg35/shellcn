@@ -95,6 +95,20 @@ function heldPrompt(e: unknown): ConfirmPrompt | null {
     : null;
 }
 
+// namedContext adds the name a person knows a target by to the value the
+// gateway asks for, when they differ (a VM's id 104 reads "104 (web-prod)");
+// the phrase stays the gateway's.
+function namedContext(
+  prompt: ConfirmPrompt,
+  name: string,
+): NonNullable<ConfirmPrompt["context"]> {
+  const context = prompt.context ?? [];
+  if (!name || name === prompt.expected) return context;
+  return context.map((c) =>
+    c.value === prompt.expected ? { ...c, value: `${c.value} (${name})` } : c,
+  );
+}
+
 function opensPanel(action: Action): boolean {
   return Boolean(
     action.panel && (action.open === "dock" || action.open === "dialog"),
@@ -193,7 +207,10 @@ export function useActionRunner(opts: ActionRunnerOptions) {
           `${label} acts on ${one?.targets?.[0] ?? one?.expected}.`,
       phrase: one ? one.expected : String(all.length),
       held: true,
-      context: one && !count ? (one.context ?? []) : [],
+      context:
+        one && !count
+          ? namedContext(one, targetLabel(action, list[0] ?? {}, ctx))
+          : [],
       targets: count ? names : [],
       dangerous: true,
       critical: true,

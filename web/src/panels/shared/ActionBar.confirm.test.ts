@@ -184,4 +184,60 @@ describe("a critical action confirms with the gateway's phrase", () => {
     expect(sent).toEqual([null, "2"]);
     w.unmount();
   });
+
+  it("names a target the gateway asks for by id, while the phrase stays the id", async () => {
+    installFetch((_url, init) => {
+      const typed = new Headers(init?.headers).get(CONFIRM_HEADER);
+      sent.push(typed);
+      if (typed === "104") return { body: { ok: true } };
+      return {
+        status: 428,
+        body: {
+          error: "confirmation required",
+          confirmation: {
+            expected: "104",
+            action: "Destroy",
+            targets: ["104"],
+            context: [
+              { name: "node", value: "pve" },
+              { name: "vmid", value: "104" },
+            ],
+          },
+        },
+      };
+    });
+    const destroy: Action = {
+      id: "destroy",
+      label: "Destroy",
+      routeId: "g.destroy",
+      method: "DELETE",
+      params: { node: "pve", vmid: "104" },
+      risk: RiskLevel.Destructive,
+      requiresConfirm: true,
+      critical: true,
+    };
+    const w = mount(ActionBar, {
+      attachTo: document.body,
+      props: {
+        connectionId: "c1",
+        actions: [destroy],
+        resource: { kind: "qemu", name: "web-prod", uid: "104" },
+      },
+    });
+    await w.find("button").trigger("click");
+    await flushPromises();
+    const context = document.body.querySelector(
+      '[role="dialog"] p[id$="-context"]',
+    );
+    expect(context?.textContent?.replace(/\s+/g, " ").trim()).toBe(
+      "Affects node pve · vmid 104 (web-prod)",
+    );
+    await type("web-prod");
+    expect(dialogButton("Destroy")!.disabled).toBe(true);
+    await type("104");
+    dialogButton("Destroy")!.click();
+    await flushPromises();
+    expect(sent).toEqual([null, "104"]);
+    w.unmount();
+  });
 });

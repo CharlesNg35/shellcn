@@ -236,3 +236,15 @@ func TestATargetOfOnlyInvisibleCharactersIsRefused(t *testing.T) {
 		}
 	}
 }
+
+func TestTheHeldPromptNeverEchoesAnUndeclaredParam(t *testing.T) {
+	h := newHarness(t)
+	resp := h.critical(t, "tester.drop?p.name=orders&p.password=hunter2&p.token=s3cret", "", "")
+	env := held(t, resp)
+	if c := env.Confirmation.Context; len(c) != 1 || c[0].Name != "name" {
+		t.Fatalf("prompt context %+v, want only the declared path param", c)
+	}
+	if bytes.Contains(resp.Body, []byte("hunter2")) || bytes.Contains(resp.Body, []byte("s3cret")) {
+		t.Fatalf("the 428 echoed an undeclared param: %s", resp.Body)
+	}
+}

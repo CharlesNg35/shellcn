@@ -1,4 +1,4 @@
 project: sdk
-kind: Added
+kind: Breaking
 body: '**A WS route cannot be critical.** Validation rejects `Critical` or `CriticalWhen` on a `MethodWS` route, because a stream carries no per-operation header. A critical operation inside a stream confirms in-band, as `QueryStream` does with `QueryPolicy` and its `requiresConfirmation` frame.'
 time: 2026-12-13T21:47:20.000000000Z

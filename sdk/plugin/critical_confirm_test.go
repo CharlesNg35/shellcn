@@ -162,14 +162,31 @@ func TestATargetOfOnlyFormatCharactersCannotBeConfirmed(t *testing.T) {
 	}
 }
 
-func TestConfirmationShowsEveryRouteParameter(t *testing.T) {
+func TestConfirmationShowsOnlyWhatTheRouteDeclares(t *testing.T) {
+	sent := map[string]string{"table": "users", "schema": "audit", "uid": "7", "password": "hunter2", "blank": " "}
 	r := Route{ID: "t", Path: "/tables/{schema}/{table}", Critical: true}
-	need, err := r.ConfirmationFor(ConfirmRequest{Params: map[string]string{"table": "users", "schema": "audit", "uid": "7", "blank": " "}})
+	need, err := r.ConfirmationFor(ConfirmRequest{Params: sent})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []ConfirmContext{{"schema", "audit"}, {"table", "users"}, {"uid", "7"}}
-	if !slices.Equal(need.Context, want) || need.Expected != "users" {
+	if want := []ConfirmContext{{"schema", "audit"}, {"table", "users"}}; !slices.Equal(need.Context, want) || need.Expected != "users" {
 		t.Fatalf("context %v expected %q, want %v and users", need.Context, need.Expected, want)
+	}
+
+	k := Route{ID: "k", Path: "/resources/{kind}/delete", Critical: true, ConfirmTarget: ConfirmParam("name"), Input: &Schema{Groups: []Group{{Fields: []Field{
+		{Key: "mode", Type: FieldSelect},
+		{Key: "token", Type: FieldPassword},
+		{Key: "apiKey", Type: FieldText, Secret: true},
+		{Key: "force", Type: FieldToggle},
+	}}}}}
+	need, err = k.ConfirmationFor(ConfirmRequest{
+		Params: map[string]string{"kind": "pods", "name": "web-1", "password": "hunter2"},
+		Input:  map[string]any{"mode": "graceful", "token": "t0k", "apiKey": "k3y", "force": true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []ConfirmContext{{"kind", "pods"}, {"name", "web-1"}, {"mode", "graceful"}}; !slices.Equal(need.Context, want) {
+		t.Fatalf("context %v, want %v", need.Context, want)
 	}
 }

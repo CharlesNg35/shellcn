@@ -234,6 +234,32 @@ test.describe("proxmox (fake PVE API)", () => {
     await api.dispose();
   });
 
+  test("destroy asks for the guest's id and names the guest", async ({
+    page,
+    connectLive,
+  }) => {
+    await connectLive("proxmox");
+    await openGuest(page, "ct1");
+    await main(page)
+      .getByRole("button", { name: "Destroy", exact: true })
+      .click();
+
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.locator("label strong")).toHaveText("200");
+    await expect(dialog.locator('p[id$="-context"]')).toContainText(
+      /node\s*pve.*vmid\s*200 \(ct1\)/,
+    );
+    const go = dialog.getByRole("button", { name: "Destroy" });
+    await dialog.getByRole("textbox").last().fill("ct1");
+    await expect(go).toBeDisabled();
+    await snapDialogAtWidths(page, "guest-destroy-confirm");
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(dialog).toBeHidden();
+    await expect(
+      main(page).getByRole("button", { name: "Destroy", exact: true }),
+    ).toBeVisible();
+  });
+
   test("node power asks for the node's name", async ({ page, connectLive }) => {
     await connectLive("proxmox");
     await openTreeItem(page, "Nodes");
