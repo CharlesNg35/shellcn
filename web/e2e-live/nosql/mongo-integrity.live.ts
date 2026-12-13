@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { docker, targetContainer } from "../docker";
 import { live } from "../env";
+import { snap } from "../snap";
 import {
   createConnection,
   expect,
@@ -261,4 +262,47 @@ test("saving over a field someone else added is a conflict", async ({
       "db.edge_types.updateOne({ _id: 1 }, { $unset: { added_live: '' } })",
     );
   }
+});
+
+test("drops a database only after its name is typed, and never a system database", async ({
+  page,
+}) => {
+  const db = `drop_${Date.now().toString(36)}`;
+  mongosh(`db.getSiblingDB("${db}").things.insertOne({ a: 1 })`);
+  await openConnection(page, writable);
+  const tree = page.getByRole("tree");
+  const databases = tree.getByRole("treeitem", {
+    name: "Databases",
+    exact: true,
+  });
+  await databases.first().waitFor();
+  await databases.first().getByText("Databases", { exact: true }).click();
+  const main = page.getByRole("main");
+  const row = main.getByRole("row").filter({ hasText: db }).first();
+  await expect(row).toBeVisible({ timeout: 20_000 });
+
+  const admin = main
+    .getByRole("row")
+    .filter({ hasText: /^\s*admin\b/ })
+    .first();
+  await admin.click({ button: "right" });
+  await expect(
+    page.getByRole("menuitem", { name: "Drop database" }),
+  ).toHaveAttribute("aria-disabled", "true");
+  await page.keyboard.press("Escape");
+
+  await row.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Drop database" }).click();
+  const dialog = page.getByRole("dialog", { name: "Drop database" });
+  await expect(dialog).toContainText("permanently deleted");
+  const run = dialog.getByRole("button", { name: /Drop/ });
+  await expect(run).toBeDisabled();
+  await dialog.getByRole("textbox").fill(db);
+  await snap(page, "mongo-drop-database-typed");
+  await run.click();
+  await expect(dialog).toBeHidden();
+  await expect(main.getByRole("row").filter({ hasText: db })).toHaveCount(0, {
+    timeout: 20_000,
+  });
+  expect(mongosh(`db.getMongo().getDBNames().includes("${db}")`)).toBe("false");
 });
