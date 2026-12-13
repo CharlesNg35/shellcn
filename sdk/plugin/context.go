@@ -167,8 +167,27 @@ func (rc *RequestContext) Audit(result AuditResult, params map[string]string, er
 }
 
 // AuditDetail adds what the request body asked for to this route's own audit
-// event, which otherwise records only the path parameters.
+// event, which otherwise records only the path parameters. The core merges
+// the detail into that one event; a path parameter keeps its value when both
+// name the same key. External plugins carry it back on the route response.
+//
+// Details must never contain secrets (passwords, tokens, keys, file
+// contents): the audit log is readable by auditors and is not redacted
+// beyond the route's declared secret fields.
+//
+// A key is at most AuditDetailMaxKey characters of [A-Za-z0-9._-]; any other
+// key is dropped. A value loses control and format characters (so it cannot
+// forge lines or reorder text in a log viewer) and is cut to
+// AuditDetailMaxValue runes. At most AuditDetailMaxKeys keys are kept; later
+// new keys are dropped.
 func (rc *RequestContext) AuditDetail(key, value string) {
+	value, ok := CleanAuditDetail(key, value)
+	if !ok {
+		return
+	}
+	if _, exists := rc.detail[key]; !exists && len(rc.detail) >= AuditDetailMaxKeys {
+		return
+	}
 	if rc.detail == nil {
 		rc.detail = map[string]string{}
 	}

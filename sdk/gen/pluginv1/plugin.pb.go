@@ -215,8 +215,9 @@ func (x *Capabilities) GetConfigProber() bool {
 type ErrorDetail struct {
 	state           protoimpl.MessageState `protogen:"open.v1"`
 	Kind            string                 `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
-	FieldErrorsJson []byte                 `protobuf:"bytes,2,opt,name=field_errors_json,json=fieldErrorsJson,proto3" json:"field_errors_json,omitempty"` // []plugin.FieldError of a ValidationError
-	TrustJson       []byte                 `protobuf:"bytes,3,opt,name=trust_json,json=trustJson,proto3" json:"trust_json,omitempty"`                     // plugin.TrustChallenge of an UntrustedError
+	FieldErrorsJson []byte                 `protobuf:"bytes,2,opt,name=field_errors_json,json=fieldErrorsJson,proto3" json:"field_errors_json,omitempty"`                                                             // []plugin.FieldError of a ValidationError
+	TrustJson       []byte                 `protobuf:"bytes,3,opt,name=trust_json,json=trustJson,proto3" json:"trust_json,omitempty"`                                                                                 // plugin.TrustChallenge of an UntrustedError
+	AuditDetail     map[string]string      `protobuf:"bytes,4,rep,name=audit_detail,json=auditDetail,proto3" json:"audit_detail,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"` // RequestContext.AuditDetail of a failed route
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -268,6 +269,13 @@ func (x *ErrorDetail) GetFieldErrorsJson() []byte {
 func (x *ErrorDetail) GetTrustJson() []byte {
 	if x != nil {
 		return x.TrustJson
+	}
+	return nil
+}
+
+func (x *ErrorDetail) GetAuditDetail() map[string]string {
+	if x != nil {
+		return x.AuditDetail
 	}
 	return nil
 }
@@ -766,6 +774,7 @@ type InvokeResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	ResultJson    []byte                 `protobuf:"bytes,1,opt,name=result_json,json=resultJson,proto3" json:"result_json,omitempty"`
 	Download      *DownloadResponse      `protobuf:"bytes,2,opt,name=download,proto3" json:"download,omitempty"`
+	AuditDetail   map[string]string      `protobuf:"bytes,3,rep,name=audit_detail,json=auditDetail,proto3" json:"audit_detail,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"` // RequestContext.AuditDetail; never secrets
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -810,6 +819,13 @@ func (x *InvokeResponse) GetResultJson() []byte {
 func (x *InvokeResponse) GetDownload() *DownloadResponse {
 	if x != nil {
 		return x.Download
+	}
+	return nil
+}
+
+func (x *InvokeResponse) GetAuditDetail() map[string]string {
+	if x != nil {
+		return x.AuditDetail
 	}
 	return nil
 }
@@ -1958,12 +1974,16 @@ const file_pluginv1_plugin_proto_rawDesc = "" +
 	"\fcapabilities\x18\x02 \x01(\v2\x16.pluginv1.CapabilitiesR\fcapabilities\"Z\n" +
 	"\fCapabilities\x12%\n" +
 	"\x0econfig_checker\x18\x01 \x01(\bR\rconfigChecker\x12#\n" +
-	"\rconfig_prober\x18\x02 \x01(\bR\fconfigProber\"l\n" +
+	"\rconfig_prober\x18\x02 \x01(\bR\fconfigProber\"\xf7\x01\n" +
 	"\vErrorDetail\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12*\n" +
 	"\x11field_errors_json\x18\x02 \x01(\fR\x0ffieldErrorsJson\x12\x1d\n" +
 	"\n" +
-	"trust_json\x18\x03 \x01(\fR\ttrustJson\"5\n" +
+	"trust_json\x18\x03 \x01(\fR\ttrustJson\x12I\n" +
+	"\faudit_detail\x18\x04 \x03(\v2&.pluginv1.ErrorDetail.AuditDetailEntryR\vauditDetail\x1a>\n" +
+	"\x10AuditDetailEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"5\n" +
 	"\x12CheckConfigRequest\x12\x1f\n" +
 	"\vconfig_json\x18\x01 \x01(\fR\n" +
 	"configJson\"A\n" +
@@ -2012,11 +2032,15 @@ const file_pluginv1_plugin_proto_rawDesc = "" +
 	"\n" +
 	"QueryEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"i\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xf7\x01\n" +
 	"\x0eInvokeResponse\x12\x1f\n" +
 	"\vresult_json\x18\x01 \x01(\fR\n" +
 	"resultJson\x126\n" +
-	"\bdownload\x18\x02 \x01(\v2\x1a.pluginv1.DownloadResponseR\bdownload\"\xa7\x01\n" +
+	"\bdownload\x18\x02 \x01(\v2\x1a.pluginv1.DownloadResponseR\bdownload\x12L\n" +
+	"\faudit_detail\x18\x03 \x03(\v2).pluginv1.InvokeResponse.AuditDetailEntryR\vauditDetail\x1a>\n" +
+	"\x10AuditDetailEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xa7\x01\n" +
 	"\x10DownloadResponse\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
 	"\x04mime\x18\x02 \x01(\tR\x04mime\x12\x12\n" +
@@ -2162,7 +2186,7 @@ func file_pluginv1_plugin_proto_rawDescGZIP() []byte {
 	return file_pluginv1_plugin_proto_rawDescData
 }
 
-var file_pluginv1_plugin_proto_msgTypes = make([]protoimpl.MessageInfo, 38)
+var file_pluginv1_plugin_proto_msgTypes = make([]protoimpl.MessageInfo, 40)
 var file_pluginv1_plugin_proto_goTypes = []any{
 	(*Chunk)(nil),                // 0: pluginv1.Chunk
 	(*Empty)(nil),                // 1: pluginv1.Empty
@@ -2196,75 +2220,79 @@ var file_pluginv1_plugin_proto_goTypes = []any{
 	(*StorageDeleteRequest)(nil), // 29: pluginv1.StorageDeleteRequest
 	(*StorageListRequest)(nil),   // 30: pluginv1.StorageListRequest
 	(*StorageListResponse)(nil),  // 31: pluginv1.StorageListResponse
-	nil,                          // 32: pluginv1.InvokeRequest.ParamsEntry
-	nil,                          // 33: pluginv1.InvokeRequest.QueryEntry
-	nil,                          // 34: pluginv1.StreamStart.ParamsEntry
-	nil,                          // 35: pluginv1.ChannelRequest.ParamsEntry
-	nil,                          // 36: pluginv1.AuditRecord.ParamsEntry
-	nil,                          // 37: pluginv1.StorageItem.MetadataEntry
+	nil,                          // 32: pluginv1.ErrorDetail.AuditDetailEntry
+	nil,                          // 33: pluginv1.InvokeRequest.ParamsEntry
+	nil,                          // 34: pluginv1.InvokeRequest.QueryEntry
+	nil,                          // 35: pluginv1.InvokeResponse.AuditDetailEntry
+	nil,                          // 36: pluginv1.StreamStart.ParamsEntry
+	nil,                          // 37: pluginv1.ChannelRequest.ParamsEntry
+	nil,                          // 38: pluginv1.AuditRecord.ParamsEntry
+	nil,                          // 39: pluginv1.StorageItem.MetadataEntry
 }
 var file_pluginv1_plugin_proto_depIdxs = []int32{
 	3,  // 0: pluginv1.Manifest.capabilities:type_name -> pluginv1.Capabilities
-	32, // 1: pluginv1.InvokeRequest.params:type_name -> pluginv1.InvokeRequest.ParamsEntry
-	33, // 2: pluginv1.InvokeRequest.query:type_name -> pluginv1.InvokeRequest.QueryEntry
-	11, // 3: pluginv1.InvokeRequest.user:type_name -> pluginv1.ActingUser
-	14, // 4: pluginv1.InvokeResponse.download:type_name -> pluginv1.DownloadResponse
-	34, // 5: pluginv1.StreamStart.params:type_name -> pluginv1.StreamStart.ParamsEntry
-	11, // 6: pluginv1.StreamStart.user:type_name -> pluginv1.ActingUser
-	35, // 7: pluginv1.ChannelRequest.params:type_name -> pluginv1.ChannelRequest.ParamsEntry
-	36, // 8: pluginv1.AuditRecord.params:type_name -> pluginv1.AuditRecord.ParamsEntry
-	37, // 9: pluginv1.StorageItem.metadata:type_name -> pluginv1.StorageItem.MetadataEntry
-	24, // 10: pluginv1.StorageGetRequest.scope:type_name -> pluginv1.StorageScope
-	25, // 11: pluginv1.StoragePutRequest.item:type_name -> pluginv1.StorageItem
-	24, // 12: pluginv1.StorageDeleteRequest.scope:type_name -> pluginv1.StorageScope
-	24, // 13: pluginv1.StorageListRequest.scope:type_name -> pluginv1.StorageScope
-	26, // 14: pluginv1.StorageListRequest.filter:type_name -> pluginv1.StorageListFilter
-	25, // 15: pluginv1.StorageListResponse.items:type_name -> pluginv1.StorageItem
-	1,  // 16: pluginv1.Plugin.GetManifest:input_type -> pluginv1.Empty
-	9,  // 17: pluginv1.Plugin.Connect:input_type -> pluginv1.ConnectRequest
-	10, // 18: pluginv1.Plugin.HealthCheck:input_type -> pluginv1.SessionHandle
-	10, // 19: pluginv1.Plugin.Close:input_type -> pluginv1.SessionHandle
-	12, // 20: pluginv1.Plugin.Invoke:input_type -> pluginv1.InvokeRequest
-	15, // 21: pluginv1.Plugin.OpenStream:input_type -> pluginv1.StreamStart
-	16, // 22: pluginv1.Plugin.OpenChannel:input_type -> pluginv1.ChannelRequest
-	18, // 23: pluginv1.Plugin.ResizeChannel:input_type -> pluginv1.ChannelResize
-	19, // 24: pluginv1.Plugin.ServeHTTPProxy:input_type -> pluginv1.ProxyRequest
-	5,  // 25: pluginv1.Plugin.CheckConfig:input_type -> pluginv1.CheckConfigRequest
-	7,  // 26: pluginv1.Plugin.ProbeConfig:input_type -> pluginv1.ProbeConfigRequest
-	0,  // 27: pluginv1.Conn.Pipe:input_type -> pluginv1.Chunk
-	21, // 28: pluginv1.Host.DialTarget:input_type -> pluginv1.DialRequest
-	10, // 29: pluginv1.Host.HTTPProxyEndpoint:input_type -> pluginv1.SessionHandle
-	10, // 30: pluginv1.Host.OpenHTTPConn:input_type -> pluginv1.SessionHandle
-	23, // 31: pluginv1.Host.Audit:input_type -> pluginv1.AuditRecord
-	27, // 32: pluginv1.Host.StorageGet:input_type -> pluginv1.StorageGetRequest
-	28, // 33: pluginv1.Host.StoragePut:input_type -> pluginv1.StoragePutRequest
-	29, // 34: pluginv1.Host.StorageDelete:input_type -> pluginv1.StorageDeleteRequest
-	30, // 35: pluginv1.Host.StorageList:input_type -> pluginv1.StorageListRequest
-	2,  // 36: pluginv1.Plugin.GetManifest:output_type -> pluginv1.Manifest
-	10, // 37: pluginv1.Plugin.Connect:output_type -> pluginv1.SessionHandle
-	1,  // 38: pluginv1.Plugin.HealthCheck:output_type -> pluginv1.Empty
-	1,  // 39: pluginv1.Plugin.Close:output_type -> pluginv1.Empty
-	13, // 40: pluginv1.Plugin.Invoke:output_type -> pluginv1.InvokeResponse
-	20, // 41: pluginv1.Plugin.OpenStream:output_type -> pluginv1.BrokerRef
-	17, // 42: pluginv1.Plugin.OpenChannel:output_type -> pluginv1.ChannelInfo
-	1,  // 43: pluginv1.Plugin.ResizeChannel:output_type -> pluginv1.Empty
-	20, // 44: pluginv1.Plugin.ServeHTTPProxy:output_type -> pluginv1.BrokerRef
-	6,  // 45: pluginv1.Plugin.CheckConfig:output_type -> pluginv1.CheckConfigResponse
-	8,  // 46: pluginv1.Plugin.ProbeConfig:output_type -> pluginv1.ProbeConfigResponse
-	0,  // 47: pluginv1.Conn.Pipe:output_type -> pluginv1.Chunk
-	20, // 48: pluginv1.Host.DialTarget:output_type -> pluginv1.BrokerRef
-	22, // 49: pluginv1.Host.HTTPProxyEndpoint:output_type -> pluginv1.ProxyEndpoint
-	20, // 50: pluginv1.Host.OpenHTTPConn:output_type -> pluginv1.BrokerRef
-	1,  // 51: pluginv1.Host.Audit:output_type -> pluginv1.Empty
-	25, // 52: pluginv1.Host.StorageGet:output_type -> pluginv1.StorageItem
-	25, // 53: pluginv1.Host.StoragePut:output_type -> pluginv1.StorageItem
-	1,  // 54: pluginv1.Host.StorageDelete:output_type -> pluginv1.Empty
-	31, // 55: pluginv1.Host.StorageList:output_type -> pluginv1.StorageListResponse
-	36, // [36:56] is the sub-list for method output_type
-	16, // [16:36] is the sub-list for method input_type
-	16, // [16:16] is the sub-list for extension type_name
-	16, // [16:16] is the sub-list for extension extendee
-	0,  // [0:16] is the sub-list for field type_name
+	32, // 1: pluginv1.ErrorDetail.audit_detail:type_name -> pluginv1.ErrorDetail.AuditDetailEntry
+	33, // 2: pluginv1.InvokeRequest.params:type_name -> pluginv1.InvokeRequest.ParamsEntry
+	34, // 3: pluginv1.InvokeRequest.query:type_name -> pluginv1.InvokeRequest.QueryEntry
+	11, // 4: pluginv1.InvokeRequest.user:type_name -> pluginv1.ActingUser
+	14, // 5: pluginv1.InvokeResponse.download:type_name -> pluginv1.DownloadResponse
+	35, // 6: pluginv1.InvokeResponse.audit_detail:type_name -> pluginv1.InvokeResponse.AuditDetailEntry
+	36, // 7: pluginv1.StreamStart.params:type_name -> pluginv1.StreamStart.ParamsEntry
+	11, // 8: pluginv1.StreamStart.user:type_name -> pluginv1.ActingUser
+	37, // 9: pluginv1.ChannelRequest.params:type_name -> pluginv1.ChannelRequest.ParamsEntry
+	38, // 10: pluginv1.AuditRecord.params:type_name -> pluginv1.AuditRecord.ParamsEntry
+	39, // 11: pluginv1.StorageItem.metadata:type_name -> pluginv1.StorageItem.MetadataEntry
+	24, // 12: pluginv1.StorageGetRequest.scope:type_name -> pluginv1.StorageScope
+	25, // 13: pluginv1.StoragePutRequest.item:type_name -> pluginv1.StorageItem
+	24, // 14: pluginv1.StorageDeleteRequest.scope:type_name -> pluginv1.StorageScope
+	24, // 15: pluginv1.StorageListRequest.scope:type_name -> pluginv1.StorageScope
+	26, // 16: pluginv1.StorageListRequest.filter:type_name -> pluginv1.StorageListFilter
+	25, // 17: pluginv1.StorageListResponse.items:type_name -> pluginv1.StorageItem
+	1,  // 18: pluginv1.Plugin.GetManifest:input_type -> pluginv1.Empty
+	9,  // 19: pluginv1.Plugin.Connect:input_type -> pluginv1.ConnectRequest
+	10, // 20: pluginv1.Plugin.HealthCheck:input_type -> pluginv1.SessionHandle
+	10, // 21: pluginv1.Plugin.Close:input_type -> pluginv1.SessionHandle
+	12, // 22: pluginv1.Plugin.Invoke:input_type -> pluginv1.InvokeRequest
+	15, // 23: pluginv1.Plugin.OpenStream:input_type -> pluginv1.StreamStart
+	16, // 24: pluginv1.Plugin.OpenChannel:input_type -> pluginv1.ChannelRequest
+	18, // 25: pluginv1.Plugin.ResizeChannel:input_type -> pluginv1.ChannelResize
+	19, // 26: pluginv1.Plugin.ServeHTTPProxy:input_type -> pluginv1.ProxyRequest
+	5,  // 27: pluginv1.Plugin.CheckConfig:input_type -> pluginv1.CheckConfigRequest
+	7,  // 28: pluginv1.Plugin.ProbeConfig:input_type -> pluginv1.ProbeConfigRequest
+	0,  // 29: pluginv1.Conn.Pipe:input_type -> pluginv1.Chunk
+	21, // 30: pluginv1.Host.DialTarget:input_type -> pluginv1.DialRequest
+	10, // 31: pluginv1.Host.HTTPProxyEndpoint:input_type -> pluginv1.SessionHandle
+	10, // 32: pluginv1.Host.OpenHTTPConn:input_type -> pluginv1.SessionHandle
+	23, // 33: pluginv1.Host.Audit:input_type -> pluginv1.AuditRecord
+	27, // 34: pluginv1.Host.StorageGet:input_type -> pluginv1.StorageGetRequest
+	28, // 35: pluginv1.Host.StoragePut:input_type -> pluginv1.StoragePutRequest
+	29, // 36: pluginv1.Host.StorageDelete:input_type -> pluginv1.StorageDeleteRequest
+	30, // 37: pluginv1.Host.StorageList:input_type -> pluginv1.StorageListRequest
+	2,  // 38: pluginv1.Plugin.GetManifest:output_type -> pluginv1.Manifest
+	10, // 39: pluginv1.Plugin.Connect:output_type -> pluginv1.SessionHandle
+	1,  // 40: pluginv1.Plugin.HealthCheck:output_type -> pluginv1.Empty
+	1,  // 41: pluginv1.Plugin.Close:output_type -> pluginv1.Empty
+	13, // 42: pluginv1.Plugin.Invoke:output_type -> pluginv1.InvokeResponse
+	20, // 43: pluginv1.Plugin.OpenStream:output_type -> pluginv1.BrokerRef
+	17, // 44: pluginv1.Plugin.OpenChannel:output_type -> pluginv1.ChannelInfo
+	1,  // 45: pluginv1.Plugin.ResizeChannel:output_type -> pluginv1.Empty
+	20, // 46: pluginv1.Plugin.ServeHTTPProxy:output_type -> pluginv1.BrokerRef
+	6,  // 47: pluginv1.Plugin.CheckConfig:output_type -> pluginv1.CheckConfigResponse
+	8,  // 48: pluginv1.Plugin.ProbeConfig:output_type -> pluginv1.ProbeConfigResponse
+	0,  // 49: pluginv1.Conn.Pipe:output_type -> pluginv1.Chunk
+	20, // 50: pluginv1.Host.DialTarget:output_type -> pluginv1.BrokerRef
+	22, // 51: pluginv1.Host.HTTPProxyEndpoint:output_type -> pluginv1.ProxyEndpoint
+	20, // 52: pluginv1.Host.OpenHTTPConn:output_type -> pluginv1.BrokerRef
+	1,  // 53: pluginv1.Host.Audit:output_type -> pluginv1.Empty
+	25, // 54: pluginv1.Host.StorageGet:output_type -> pluginv1.StorageItem
+	25, // 55: pluginv1.Host.StoragePut:output_type -> pluginv1.StorageItem
+	1,  // 56: pluginv1.Host.StorageDelete:output_type -> pluginv1.Empty
+	31, // 57: pluginv1.Host.StorageList:output_type -> pluginv1.StorageListResponse
+	38, // [38:58] is the sub-list for method output_type
+	18, // [18:38] is the sub-list for method input_type
+	18, // [18:18] is the sub-list for extension type_name
+	18, // [18:18] is the sub-list for extension extendee
+	0,  // [0:18] is the sub-list for field type_name
 }
 
 func init() { file_pluginv1_plugin_proto_init() }
@@ -2278,7 +2306,7 @@ func file_pluginv1_plugin_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_pluginv1_plugin_proto_rawDesc), len(file_pluginv1_plugin_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   38,
+			NumMessages:   40,
 			NumExtensions: 0,
 			NumServices:   3,
 		},

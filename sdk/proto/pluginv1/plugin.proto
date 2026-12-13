@@ -91,6 +91,7 @@ message ErrorDetail {
   string kind = 1;
   bytes field_errors_json = 2;  // []plugin.FieldError of a ValidationError
   bytes trust_json = 3;         // plugin.TrustChallenge of an UntrustedError
+  map<string, string> audit_detail = 4;  // RequestContext.AuditDetail of a failed route
 }
 
 message CheckConfigRequest {
@@ -147,6 +148,7 @@ message InvokeRequest {
 message InvokeResponse {
   bytes result_json = 1;
   DownloadResponse download = 2;
+  map<string, string> audit_detail = 3;  // RequestContext.AuditDetail; never secrets
 }
 
 message DownloadResponse {
