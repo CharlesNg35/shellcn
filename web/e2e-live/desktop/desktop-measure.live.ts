@@ -321,8 +321,10 @@ async function reconnectTime(
 for (const target of targets) {
   test(`${target.label}: measure first frame, latency, frame rate, soak, cycles and reconnect`, async ({
     page,
+    issues,
   }) => {
     test.setTimeout((soakSeconds + 900) * 1000);
+    issues.allow(/ERR_INTERNET_DISCONNECTED/);
     const loadStart = loadAverage();
     await restartTarget(target.service, target.port);
     const conn = await createLiveConnection(page, target.protocol);
