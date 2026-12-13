@@ -7,6 +7,7 @@ import {
   defaultColumnType,
 } from "./cellEditing";
 import { formatDateTimeCell, nullCellText } from "./cellDisplay";
+import { usePreferencesState } from "@/stores/preferences";
 
 const col = (editor: Column["editor"], nullable = true): Column => ({
   key: "v",
@@ -81,6 +82,19 @@ describe("formatDateTimeCell", () => {
     expect(formatDateTimeCell("2026-03-29T01:30:00Z", "utc")).toContain(
       "01:30:00",
     );
+  });
+
+  it("uses the time zone chosen in Preferences", () => {
+    const prefs = usePreferencesState();
+    prefs.update({ timeZone: "utc" });
+    expect(formatDateTimeCell("2026-03-29T01:30:00+02:00")).toContain(
+      "23:30:00",
+    );
+    prefs.update({ timeZone: "Asia/Tokyo" });
+    expect(formatDateTimeCell("2026-03-29T01:30:00+02:00")).toContain(
+      "08:30:00",
+    );
+    prefs.reset();
   });
 });
 

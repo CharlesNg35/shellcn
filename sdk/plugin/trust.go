@@ -5,6 +5,8 @@ import "fmt"
 // TrustChallenge describes a server identity the user has not trusted yet,
 // such as a self-signed certificate. Trusting it stores Value in the
 // connection config field Field, so later connections pin that identity.
+// Mismatch marks an identity that differs from the pinned Expected one: the
+// server changed, or the connection is intercepted.
 type TrustChallenge struct {
 	Field       string `json:"field"`
 	Value       string `json:"value"`
@@ -13,6 +15,7 @@ type TrustChallenge struct {
 	Issuer      string `json:"issuer,omitempty"`
 	NotAfter    string `json:"notAfter,omitempty"`
 	Mismatch    bool   `json:"mismatch,omitempty"`
+	Expected    string `json:"expected,omitempty"`
 	Description string `json:"description,omitempty"`
 }
 

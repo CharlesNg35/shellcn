@@ -27,6 +27,7 @@ func (p *Plugin) Manifest() plugin.Manifest {
 		SupportedTransports: []plugin.Transport{plugin.TransportDirect},
 		Layout:              plugin.LayoutSidebarTree,
 		Tree:                append(tree(), activityTree()...),
+		DefaultNode:         "databases",
 		Resources:           append(resources(), activityResources()...),
 		Actions:             append(actions(), activityActions()...),
 		Streams: []plugin.Stream{

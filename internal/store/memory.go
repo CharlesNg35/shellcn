@@ -506,6 +506,18 @@ func (s *memConnectionStore) Get(_ context.Context, id string) (models.Connectio
 	return c, nil
 }
 
+func (s *memConnectionStore) GetMany(_ context.Context, ids []string) ([]models.Connection, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]models.Connection, 0, len(ids))
+	for _, id := range ids {
+		if c, ok := s.m[id]; ok {
+			out = append(out, c)
+		}
+	}
+	return out, nil
+}
+
 func (s *memConnectionStore) ListByOwner(_ context.Context, ownerID string) ([]models.Connection, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -631,7 +643,39 @@ func (s *memConnectionPlacementStore) ListByUser(_ context.Context, userID strin
 func (s *memConnectionPlacementStore) Set(_ context.Context, p *models.ConnectionPlacement) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.m[placementKey(p.UserID, p.ConnectionID)] = *p
+	key := placementKey(p.UserID, p.ConnectionID)
+	cur := s.m[key]
+	next := *p
+	next.Favorite = cur.Favorite
+	next.Health, next.HealthCause, next.HealthAt = cur.Health, cur.HealthCause, cur.HealthAt
+	s.m[key] = next
+	return nil
+}
+
+func (s *memConnectionPlacementStore) SetHealth(_ context.Context, userID, connectionID, health, cause string, at time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := placementKey(userID, connectionID)
+	p, ok := s.m[key]
+	if !ok {
+		p = models.ConnectionPlacement{UserID: userID, ConnectionID: connectionID, UpdatedAt: at}
+	}
+	p.Health, p.HealthCause, p.HealthAt = health, cause, &at
+	s.m[key] = p
+	return nil
+}
+
+func (s *memConnectionPlacementStore) SetFavorite(_ context.Context, userID, connectionID string, favorite bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := placementKey(userID, connectionID)
+	p, ok := s.m[key]
+	if !ok {
+		p = models.ConnectionPlacement{UserID: userID, ConnectionID: connectionID}
+	}
+	p.Favorite = favorite
+	p.UpdatedAt = time.Now()
+	s.m[key] = p
 	return nil
 }
 
@@ -758,6 +802,22 @@ func (s *memGrantStore) Delete(_ context.Context, id string) error {
 	defer s.mu.Unlock()
 	delete(s.m, id)
 	return nil
+}
+
+func (s *memGrantStore) ListByConnections(_ context.Context, connectionIDs []string) ([]models.Grant, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	want := make(map[string]bool, len(connectionIDs))
+	for _, id := range connectionIDs {
+		want[id] = true
+	}
+	var out []models.Grant
+	for _, g := range s.m {
+		if want[g.ConnectionID] {
+			out = append(out, g)
+		}
+	}
+	return out, nil
 }
 
 func (s *memGrantStore) Get(_ context.Context, connectionID, subjectID string) (models.Grant, error) {

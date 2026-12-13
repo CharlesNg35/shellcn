@@ -38,6 +38,7 @@ import ShareDialog from "../components/ShareDialog.vue";
 import AiChatLauncher from "../components/AiChatLauncher.vue";
 import { useConfirmAction } from "../composables/useConfirmAction";
 import { recordingForStream } from "../composables/useRecordingControl";
+import PaletteActionRunner from "../components/palette/PaletteActionRunner.vue";
 import { useActionSuccess } from "../panels/core/actionSuccess";
 import { providePanelConfigSchemas } from "../panels/core/config";
 import { providePanelRecordingResolver } from "../panels/core/recording";
@@ -199,6 +200,7 @@ async function trustAndConnect(value: string): Promise<void> {
   }
 }
 
+const connectCause = computed(() => liveStatus.get(props.id)?.cause);
 const connectError = computed(() => {
   const status = liveStatus.get(props.id);
   return status?.state === "error"
@@ -372,6 +374,7 @@ const tabPanelId = `${useId()}-tabpanel`;
           class="flex-nowrap!"
           @done="onActionDone"
         />
+        <PaletteActionRunner :connection-id="id" @done="onActionDone" />
       </div>
 
       <div class="flex shrink-0 items-center justify-end gap-1">
@@ -452,9 +455,13 @@ const tabPanelId = `${useId()}-tabpanel`;
         :error-message="connectError"
         :trust="connectTrust"
         :trusting="trusting"
+        :error-cause="connectCause"
+        :plugin-title="projection?.title"
+        :can-edit="canManage"
         @trust="trustAndConnect"
         @connect="connect"
         @enroll="showEnroll = true"
+        @edit="showEdit = true"
       />
 
       <div v-else-if="projection" class="flex h-full min-h-0 flex-col">
@@ -543,6 +550,7 @@ const tabPanelId = `${useId()}-tabpanel`;
             :tree="projection.tree ?? []"
             :resources="projection.resources ?? []"
             :actions="projection.actions ?? []"
+            :default-node="projection.defaultNode"
           />
         </div>
 

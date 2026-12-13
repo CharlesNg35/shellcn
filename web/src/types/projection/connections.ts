@@ -46,7 +46,23 @@ export interface ConnectionSummary {
   aiAutoApprove?: boolean;
   folderId?: string;
   sortOrder?: number;
+  environment?: ConnectionEnvironment;
+  favorite?: boolean;
+  /** Outcome of the user's last session, kept by the server across reloads. */
+  health?: "ok" | "error";
+  healthCause?: string;
+  healthAt?: string;
 }
+
+export const ConnectionEnvironment = {
+  None: "",
+  Dev: "dev",
+  Test: "test",
+  Staging: "staging",
+  Prod: "prod",
+} as const;
+export type ConnectionEnvironment =
+  (typeof ConnectionEnvironment)[keyof typeof ConnectionEnvironment];
 
 export const FolderColor = {
   Slate: "slate",
@@ -100,6 +116,7 @@ export interface ConnectionDetail {
   aiMode?: string;
   aiAllowDestructive?: boolean;
   aiAutoApprove?: boolean;
+  environment?: ConnectionEnvironment;
 }
 
 export interface CredentialRefState {

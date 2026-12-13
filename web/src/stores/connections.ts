@@ -61,6 +61,10 @@ export const useConnectionsStore = defineStore("connections", () => {
     return connections.value.find((c) => c.id === id);
   }
 
+  function pluginTitle(protocol: string): string {
+    return plugins.value.find((p) => p.name === protocol)?.title ?? protocol;
+  }
+
   // refresh re-fetches just the connection list after a control-plane mutation.
   async function refresh(): Promise<void> {
     const [c, f] = await Promise.all([
@@ -122,6 +126,41 @@ export const useConnectionsStore = defineStore("connections", () => {
     );
     if (!existing) await refresh();
     return updated;
+  }
+
+  async function setFavorite(id: string, favorite: boolean): Promise<void> {
+    const apply = (value: boolean) => {
+      connections.value = connections.value.map((c) =>
+        c.id === id ? { ...c, favorite: value } : c,
+      );
+    };
+    apply(favorite);
+    try {
+      const res = await connectionsApi.setFavorite(id, favorite);
+      apply(res.favorite);
+    } catch (e) {
+      apply(!favorite);
+      throw e;
+    }
+  }
+
+  async function duplicateConnection(id: string): Promise<ConnectionSummary> {
+    const created = await connectionsApi.duplicate(id);
+    await refresh();
+    return byId(created.id) ?? created;
+  }
+
+  // Puts a connection at the end of a folder (or of the main list), the
+  // keyboard and menu counterpart of dragging it there.
+  async function moveToFolder(id: string, folderId?: string): Promise<void> {
+    const sortOrder =
+      Math.max(
+        -1,
+        ...connections.value
+          .filter((c) => c.id !== id && (c.folderId || undefined) === folderId)
+          .map((c) => c.sortOrder ?? 0),
+      ) + 1;
+    await saveLayout([{ connectionId: id, folderId, sortOrder }]);
   }
 
   async function deleteFolder(id: string): Promise<void> {
@@ -200,8 +239,12 @@ export const useConnectionsStore = defineStore("connections", () => {
     updateFolder,
     deleteFolder,
     saveLayout,
+    moveToFolder,
+    setFavorite,
+    duplicateConnection,
     projection,
     byId,
+    pluginTitle,
   };
 });
 
@@ -235,6 +278,9 @@ function mergeConnectionSummary(
     aiAllowDestructive:
       updated.aiAllowDestructive ?? input.aiAllowDestructive ?? false,
     aiAutoApprove: updated.aiAutoApprove ?? input.aiAutoApprove ?? false,
+    environment: (updated.environment ??
+      input.environment ??
+      existing.environment) as ConnectionSummary["environment"],
   };
 }
 

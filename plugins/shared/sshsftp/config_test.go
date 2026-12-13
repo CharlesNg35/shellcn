@@ -53,6 +53,33 @@ func TestConnectVerifiesPinnedHostKey(t *testing.T) {
 	if !errors.Is(err, plugin.ErrUnauthorized) {
 		t.Fatalf("Connect with mismatched host key error = %v, want ErrUnauthorized", err)
 	}
+	var untrusted *plugin.UntrustedError
+	if !errors.As(err, &untrusted) {
+		t.Fatalf("Connect with mismatched host key error = %v, want an identity challenge", err)
+	}
+	got := untrusted.Challenge
+	if !got.Mismatch || got.Field != "host_key" || got.Value != ssh.FingerprintSHA256(srv.PublicKey) ||
+		got.Expected != "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" {
+		t.Fatalf("challenge = %+v, want a host_key mismatch from the pinned to the presented fingerprint", got)
+	}
+	if !strings.Contains(got.Description, srv.PublicKey.Type()) {
+		t.Fatalf("hint %q does not name the presented key type %s", got.Description, srv.PublicKey.Type())
+	}
+}
+
+func TestHostKeyChangeHint(t *testing.T) {
+	gone := &hostKeyChangedError{expected: "SHA256:x"}
+	if gone.hint() != "" {
+		t.Fatalf("no key presented, hint = %q, want none", gone.hint())
+	}
+	for keyType, file := range map[string]string{
+		"ssh-ed25519": "ssh_host_ed25519_key.pub", "ecdsa-sha2-nistp256": "ssh_host_ecdsa_key.pub", "ssh-rsa": "ssh_host_rsa_key.pub",
+	} {
+		hint := (&hostKeyChangedError{expected: "SHA256:x", got: "SHA256:y", keyType: keyType}).hint()
+		if !strings.Contains(hint, keyType) || !strings.Contains(hint, file) {
+			t.Fatalf("hint for %s = %q, want the type and %s", keyType, hint, file)
+		}
+	}
 }
 
 func TestConnectRequiresAPinnedHostKey(t *testing.T) {

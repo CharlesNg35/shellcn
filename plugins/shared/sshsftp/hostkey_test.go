@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strconv"
+	"strings"
 	"testing"
 
 	"golang.org/x/crypto/ssh"
@@ -50,5 +51,18 @@ func TestProbeHostKeyUnreachable(t *testing.T) {
 	})
 	if !errors.Is(err, plugin.ErrUnavailable) {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+// A changed host key is trusted through the trust challenge, which may only
+// write to a pin field whose validators accept the presented fingerprint.
+func TestHostKeyFieldTakesATrustedFingerprint(t *testing.T) {
+	f := HostKeyField()
+	if !f.Pin {
+		t.Fatal("host_key must be a pin field so a trust challenge can store it")
+	}
+	only := plugin.Schema{Groups: []plugin.Group{{Fields: []plugin.Field{f}}}}
+	if err := only.ValidateValues(map[string]any{hostKeyField: "SHA256:" + strings.Repeat("A", 43)}, nil); err != nil {
+		t.Fatalf("presented fingerprint rejected: %v", err)
 	}
 }

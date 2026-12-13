@@ -12,14 +12,40 @@ const groups: TreeGroup[] = [
   },
 ];
 
-function mountTree() {
+const twoGroups: TreeGroup[] = [
+  ...groups,
+  { key: "overview", label: "Overview" },
+];
+
+function mountTree(list: TreeGroup[] = groups) {
   return mount(ResourceTree, {
-    props: { connectionId: "c1", groups },
+    props: { connectionId: "c1", groups: list },
     global: { stubs: { AppIcon: true } },
   });
 }
 
 describe("ResourceTree", () => {
+  it("expands a lone root group and loads its children", async () => {
+    const requests: string[] = [];
+    installFetch((url) => {
+      requests.push(String(url));
+      return { body: { items: [{ key: "kind:pod", label: "Pods" }] } };
+    });
+    const w = mountTree();
+    await flushPromises();
+    const dt = w.findComponent({ name: "Tree" });
+    expect(dt.props("expandedKeys")).toMatchObject({ workloads: true });
+    expect(requests).toHaveLength(1);
+    expect(dt.props("value")[0].children).toHaveLength(1);
+  });
+
+  it("leaves several root groups collapsed", async () => {
+    installFetch(() => ({ body: { items: [] } }));
+    const w = mountTree(twoGroups);
+    await flushPromises();
+    expect(w.findComponent({ name: "Tree" }).props("expandedKeys")).toEqual({});
+  });
+
   it("emits select-group when a top-level group is clicked", async () => {
     const w = mountTree();
     const dt = w.findComponent({ name: "Tree" });
@@ -145,7 +171,7 @@ describe("ResourceTree", () => {
   });
 
   it("does not change expansion when history restores a selected view", async () => {
-    const w = mountTree();
+    const w = mountTree(twoGroups);
     const dt = w.findComponent({ name: "Tree" });
     await w.setProps({ selectedGroup: "workloads" });
     expect(dt.props("expandedKeys")).toEqual({});
@@ -195,7 +221,7 @@ describe("ResourceTree", () => {
         },
       };
     });
-    const w = mountTree();
+    const w = mountTree(twoGroups);
     const dt = w.findComponent({ name: "Tree" });
     const root = dt.props("value")[0];
 

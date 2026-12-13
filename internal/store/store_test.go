@@ -277,11 +277,15 @@ func testConnections(t *testing.T, s *store.Store) {
 	}
 
 	got.Name = "prod-web-renamed"
+	got.Environment = models.EnvironmentProd
 	if err := s.Connections.Update(ctx, &got); err != nil {
 		t.Fatalf("update: %v", err)
 	}
-	if reloaded, _ := s.Connections.Get(ctx, "c1"); reloaded.Name != "prod-web-renamed" {
-		t.Errorf("update not persisted: %q", reloaded.Name)
+	if reloaded, _ := s.Connections.Get(ctx, "c1"); reloaded.Name != "prod-web-renamed" || reloaded.Environment != models.EnvironmentProd {
+		t.Errorf("update not persisted: %+v", reloaded)
+	}
+	if many, err := s.Connections.GetMany(ctx, []string{"c1", "missing"}); err != nil || len(many) != 1 || many[0].ID != "c1" {
+		t.Errorf("get many: %+v err=%v", many, err)
 	}
 
 	folder := &models.ConnectionFolder{ID: "f1", UserID: "u1", Name: "Production", Color: "blue", SortOrder: 1}
@@ -325,6 +329,22 @@ func testConnections(t *testing.T, s *store.Store) {
 	placements, _ = s.ConnectionPlacements.ListByUser(ctx, "u1")
 	if placements[0].FolderID != "f2" {
 		t.Fatalf("move folder did not update placement: %+v", placements)
+	}
+	if err := s.ConnectionPlacements.SetFavorite(ctx, "u1", "c1", true); err != nil {
+		t.Fatalf("set favourite: %v", err)
+	}
+	if err := s.ConnectionPlacements.Set(ctx, &models.ConnectionPlacement{UserID: "u1", ConnectionID: "c1", SortOrder: 7}); err != nil {
+		t.Fatalf("placement set after favourite: %v", err)
+	}
+	placements, _ = s.ConnectionPlacements.ListByUser(ctx, "u1")
+	if !placements[0].Favorite || placements[0].SortOrder != 7 || placements[0].FolderID != "" {
+		t.Fatalf("favourite and layout must not clobber each other: %+v", placements)
+	}
+	if err := s.ConnectionPlacements.SetFavorite(ctx, "u2", "c1", true); err != nil {
+		t.Fatalf("favourite without placement: %v", err)
+	}
+	if other, _ := s.ConnectionPlacements.ListByUser(ctx, "u2"); len(other) != 1 || !other[0].Favorite || other[0].SortOrder != 0 {
+		t.Fatalf("favourite placement for a new user: %+v", other)
 	}
 
 	if err := s.Connections.Delete(ctx, "c1"); err != nil {
@@ -665,6 +685,9 @@ func testGrants(t *testing.T, s *store.Store) {
 	}
 	if byConn, _ := s.Grants.ListByConnection(ctx, "c1"); len(byConn) != 1 {
 		t.Errorf("by connection: want 1, got %d", len(byConn))
+	}
+	if byConns, _ := s.Grants.ListByConnections(ctx, []string{"c1", "c9"}); len(byConns) != 1 || byConns[0].ID != "g1" {
+		t.Errorf("by connections: %+v", byConns)
 	}
 	if bySub, _ := s.Grants.ListBySubject(ctx, "u2"); len(bySub) != 1 {
 		t.Errorf("by subject: want 1, got %d", len(bySub))

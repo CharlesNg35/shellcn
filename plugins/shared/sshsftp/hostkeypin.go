@@ -112,12 +112,13 @@ func (p hostKeyPin) check(presented ssh.PublicKey) error {
 	if p.matches(presented) {
 		return nil
 	}
-	return &hostKeyChangedError{expected: p.fingerprint, got: ssh.FingerprintSHA256(presented)}
+	return &hostKeyChangedError{expected: p.fingerprint, got: ssh.FingerprintSHA256(presented), keyType: presented.Type()}
 }
 
 type hostKeyChangedError struct {
 	expected string
 	got      string
+	keyType  string
 }
 
 func (e *hostKeyChangedError) Error() string {
@@ -127,7 +128,40 @@ func (e *hostKeyChangedError) Error() string {
 	return fmt.Sprintf("server host key changed: expected %s, got %s; fetch and review the host key in the connection settings", e.expected, e.got)
 }
 
-func (e *hostKeyChangedError) Unwrap() error { return plugin.ErrUnauthorized }
+// Unwrap exposes the change as an identity mismatch, so it is reported as a
+// possible interception with the trust flow, never as a rejected login.
+func (e *hostKeyChangedError) Unwrap() error {
+	return &plugin.UntrustedError{Challenge: plugin.TrustChallenge{
+		Field:       hostKeyField,
+		Value:       e.got,
+		Expected:    e.expected,
+		Kind:        "host key",
+		Mismatch:    true,
+		Description: e.hint(),
+	}}
+}
+
+// hint names the presented key type and the file holding it on the server,
+// so the admin compares the same key; with no key presented there is nothing
+// to compare.
+func (e *hostKeyChangedError) hint() string {
+	if e.got == "" {
+		return ""
+	}
+	family := hostKeyFile(e.keyType)
+	return fmt.Sprintf("The server now presents its %s key. Compare this fingerprint with that key on the server: ssh-keygen -lf /etc/ssh/ssh_host_%s_key.pub", e.keyType, family)
+}
+
+func hostKeyFile(keyType string) string {
+	switch {
+	case strings.Contains(keyType, "ed25519"):
+		return "ed25519"
+	case strings.HasPrefix(keyType, "ecdsa"):
+		return "ecdsa"
+	default:
+		return "rsa"
+	}
+}
 
 func noCommonHostKeyAlgorithm(err error) bool {
 	var negotiation *ssh.AlgorithmNegotiationError

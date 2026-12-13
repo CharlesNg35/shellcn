@@ -51,7 +51,9 @@ export interface TableViewState {
   sort: SortKey[];
   where: ColumnFilter[];
   first: number;
-  pageSize: number;
+  // Set only once the user picks a size for this table; otherwise the table
+  // follows the default page size preference.
+  pageSize?: number;
   columns?: ColumnLayoutState;
 }
 

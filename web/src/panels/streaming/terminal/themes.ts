@@ -21,6 +21,14 @@ export const TERMINAL_FONT_FAMILY = [
   '"Noto Color Emoji"',
 ].join(", ");
 
+export function terminalFontFamily(custom?: string): string {
+  const family = custom?.trim();
+  if (!family) return TERMINAL_FONT_FAMILY;
+  const quoted =
+    /[\s]/.test(family) && !/["',]/.test(family) ? `"${family}"` : family;
+  return `${quoted}, ${TERMINAL_FONT_FAMILY}`;
+}
+
 export const darkTerminalTheme: ITheme = {
   background: "#020617",
   foreground: "#e2e8f0",

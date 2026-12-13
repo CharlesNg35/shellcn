@@ -4,10 +4,12 @@ import { createMemoryHistory, createRouter } from "vue-router";
 import { createPinia, setActivePinia } from "pinia";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installFetch } from "../test/fetchMock";
+import { useDesktopViewport } from "../test/viewport";
 import { useAuthStore } from "../stores/auth";
 import AppShell from "./AppShell.vue";
 
 beforeEach(() => {
+  useDesktopViewport();
   setActivePinia(createPinia());
   const auth = useAuthStore();
   auth.user = { id: "u", username: "op", roles: ["viewer"] };
@@ -40,13 +42,16 @@ describe("AppShell", () => {
     );
     await flushPromises();
 
-    const iconShell = wrapper.get('input[aria-label="Search connections"]')
+    const iconShell = wrapper.get('input[aria-label="Filter connections"]')
       .element.previousElementSibling as HTMLElement;
     expect(iconShell.className).toContain("inset-y-0");
     expect(iconShell.className).toContain("items-center");
     expect(
-      wrapper.get('input[aria-label="Search connections"]').classes(),
+      wrapper.get('input[aria-label="Filter connections"]').classes(),
     ).toContain("h-9");
+    expect(wrapper.find('button[aria-label="Collapse sidebar"]').exists()).toBe(
+      true,
+    );
   });
 
   it("does not remount the active workspace on query-only navigation", async () => {
@@ -95,5 +100,6 @@ describe("AppShell", () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 });

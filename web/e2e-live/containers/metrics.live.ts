@@ -1,6 +1,7 @@
 import { docker, targetContainer } from "../docker";
 import { seedLogTargets } from "./logTargets";
 import { expect, main, test } from "../smoke";
+import { setTheme } from "../snap";
 import { openContainerTab, shot } from "../observability";
 
 function dockerStatsMemPercent(): number {
@@ -53,9 +54,9 @@ test.describe("container metrics", () => {
     expect(ours).toBeGreaterThan(0);
     console.log("docker stats mem%", dockerStatsMemPercent());
 
-    await page.getByRole("button", { name: "Switch to dark theme" }).click();
+    await setTheme(page, "dark");
     await page.waitForTimeout(800);
     await shot(page, "metrics-container-stats-dark");
-    await page.getByRole("button", { name: "Switch to light theme" }).click();
+    await setTheme(page, "light");
   });
 });

@@ -322,6 +322,9 @@ func TestValidateRejectsBadManifests(t *testing.T) {
 		{"header action references unknown action", "headerAction \"ghost\" references unknown action", func(m *plugin.Manifest, _ *[]plugin.Route) {
 			m.HeaderActions = []string{"ghost"}
 		}},
+		{"default node names no tree group", "default node \"ghost\" is not a tree group", func(m *plugin.Manifest, _ *[]plugin.Route) {
+			m.DefaultNode = "ghost"
+		}},
 		{"scope filter missing label", "is missing a label", func(m *plugin.Manifest, _ *[]plugin.Route) {
 			m.Scope = []plugin.ScopeFilter{{Param: "ns", OptionsSource: &plugin.DataSource{RouteID: "x.list"}}}
 		}},

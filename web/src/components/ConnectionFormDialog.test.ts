@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { mount, flushPromises } from "@vue/test-utils";
+import { type VueWrapper, mount, flushPromises } from "@vue/test-utils";
 import { setActivePinia, createPinia } from "pinia";
 import Select from "primevue/select";
 import InputText from "primevue/inputtext";
@@ -64,7 +64,79 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
+// The environment picker is always present; these tests are about the
+// transport and recording selects.
+function formSelects(wrapper: VueWrapper) {
+  return wrapper
+    .findAllComponents(Select)
+    .filter((s) => s.props("inputId") !== "conn-environment");
+}
+
 describe("ConnectionFormDialog", () => {
+  it("tests the unsaved connection without saving it and shows the cause", async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    let ok = false;
+    installFetch((url, init) => {
+      if (url.endsWith("/api/plugins/tester")) return { body: projection };
+      if (url.endsWith("/api/connections/test")) {
+        bodies.push(JSON.parse(String(init?.body)));
+        return {
+          body: ok
+            ? { ok: true, latencyMs: 12 }
+            : {
+                ok: false,
+                cause: "auth",
+                message: "password authentication failed",
+              },
+        };
+      }
+      return { body: [] };
+    });
+    const conns = useConnectionsStore();
+    conns.plugins = [
+      {
+        name: "tester",
+        title: "Tester",
+        icon: { type: "lucide", value: "box" },
+        category: projection.category,
+      },
+    ];
+    const wrapper = mount(ConnectionFormDialog, { props: { visible: true } });
+    await flushPromises();
+    await wrapper
+      .findComponent(ProtocolPicker)
+      .vm.$emit("update:modelValue", "tester");
+    await flushPromises();
+    wrapper
+      .findComponent(SchemaForm)
+      .vm.$emit("update:modelValue", { host: "db.local", password: "pw" });
+    await flushPromises();
+
+    const testButton = () =>
+      wrapper
+        .findAllComponents({ name: "Button" })
+        .find((b) => b.text().includes("Test connection"))!;
+    await testButton().trigger("click");
+    await flushPromises();
+
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]).toMatchObject({
+      protocol: "tester",
+      transport: "direct",
+    });
+    const footer = () =>
+      document.querySelector('[data-test="connection-test-result"]')
+        ?.textContent ?? "";
+    expect(footer()).toContain("Authentication failed");
+
+    ok = true;
+    await testButton().trigger("click");
+    await flushPromises();
+    expect(footer()).toContain("Connection succeeded");
+    expect(footer()).toContain("12 ms");
+    expect(conns.connections).toHaveLength(0);
+  });
+
   it("links admins to the Marketplace from the protocol picker", async () => {
     installFetch(() => ({ body: [] }));
     const auth = useAuthStore();
@@ -260,7 +332,7 @@ describe("ConnectionFormDialog", () => {
     // Dialog content is teleported, so assert via the component tree: the
     // protocol is a card picker (not a Select) and a single transport hides that
     // select, leaving just the one recording-policy select.
-    const selects = wrapper.findAllComponents(Select);
+    const selects = formSelects(wrapper);
     expect(selects).toHaveLength(1);
     const recordingSelect = selects[selects.length - 1];
     recordingSelect.vm.$emit("update:modelValue", "auto");
@@ -296,7 +368,7 @@ describe("ConnectionFormDialog", () => {
     await flushPromises();
     // Protocol is a card picker and there's no recording select for an
     // unsupported plugin, so no Select is rendered at all.
-    expect(wrapper.findAllComponents(Select)).toHaveLength(0);
+    expect(formSelects(wrapper)).toHaveLength(0);
   });
 
   it("shows the selected transport badge in the protocol header", async () => {
@@ -325,7 +397,7 @@ describe("ConnectionFormDialog", () => {
     expect(wrapper.findComponent(Tag).attributes("aria-label")).toBe(
       "Transport: Direct",
     );
-    expect(wrapper.findAllComponents(Select)).toHaveLength(0);
+    expect(formSelects(wrapper)).toHaveLength(0);
   });
 
   it("updates the transport badge when the selector changes", async () => {
@@ -359,7 +431,7 @@ describe("ConnectionFormDialog", () => {
       "Transport: Direct",
     );
 
-    wrapper.findComponent(Select).vm.$emit("update:modelValue", "agent");
+    formSelects(wrapper)[0]!.vm.$emit("update:modelValue", "agent");
     await flushPromises();
 
     expect(wrapper.findComponent(Tag).props("value")).toBe("Agent");
@@ -466,7 +538,7 @@ describe("ConnectionFormDialog", () => {
 
     const form = wrapper.findComponent(SchemaForm);
     expect(form.text()).toContain("Endpoint");
-    wrapper.findComponent(Select).vm.$emit("update:modelValue", "agent");
+    formSelects(wrapper)[0]!.vm.$emit("update:modelValue", "agent");
     await flushPromises();
     expect(form.text()).not.toContain("Endpoint");
 

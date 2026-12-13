@@ -4,9 +4,12 @@ import Button from "primevue/button";
 import { useAgentState } from "@/composables/useAgentState";
 import AppIcon from "@/components/AppIcon.vue";
 import AppAlert from "@/components/AppAlert.vue";
+import EnvironmentTag from "@/components/identity/EnvironmentTag.vue";
+import { isProduction } from "@/components/identity/environment";
 import type { ConnectionSummary } from "@/types/projection";
 import type { TrustChallenge } from "@/api/connectionSession";
 import TrustChallengeCard from "./TrustChallengeCard.vue";
+import { connectErrorView } from "./connectError";
 
 const props = defineProps<{
   connectionId: string;
@@ -15,15 +18,27 @@ const props = defineProps<{
   errorMessage?: string;
   trust?: TrustChallenge;
   trusting?: boolean;
+  errorCause?: string;
+  pluginTitle?: string;
+  canEdit?: boolean;
 }>();
 const emit = defineEmits<{
   connect: [];
   enroll: [];
   trust: [value: string];
+  edit: [];
 }>();
 
 const isAgent = computed(() => props.connection?.transport === "agent");
 const connectionError = computed(() => props.errorMessage?.trim() ?? "");
+const errorView = computed(() =>
+  connectionError.value
+    ? connectErrorView(connectionError.value, props.errorCause)
+    : null,
+);
+const showDetails = ref(false);
+watch(connectionError, () => (showDetails.value = false));
+const prod = computed(() => isProduction(props.connection?.environment));
 const active = ref(true);
 
 const agent = useAgentState(toRef(props, "connectionId"));
@@ -101,10 +116,28 @@ onDeactivated(() => {
         <h2 class="text-lg font-semibold text-surface-900 dark:text-surface-0">
           Not connected
         </h2>
-        <p class="text-sm wrap-break-word text-muted-color">
-          {{ connection?.name ?? connectionId }} · {{ connection?.protocol }}
+        <p
+          class="flex flex-wrap items-center justify-center gap-1.5 text-sm wrap-break-word text-muted-color"
+        >
+          <EnvironmentTag
+            v-if="connection?.environment"
+            :environment="connection.environment"
+          />
+          <span
+            >{{ connection?.name ?? connectionId }} ·
+            {{ pluginTitle ?? connection?.protocol }}</span
+          >
         </p>
       </div>
+
+      <AppAlert
+        v-if="prod"
+        tone="warning"
+        title="Production environment"
+        class="w-full text-left"
+      >
+        Changes made here affect production systems.
+      </AppAlert>
 
       <!-- Agent reachability: a session can only open once the tunnel is up. -->
       <div
@@ -123,14 +156,28 @@ onDeactivated(() => {
           :disabled="!canConnect || connecting"
           :severity="gated || checking ? 'secondary' : undefined"
           :outlined="gated || checking"
+          data-test="connect-button"
           @click="emit('connect')"
         >
           <AppIcon
-            :icon="{ type: 'lucide', value: 'play' }"
+            :icon="{
+              type: 'lucide',
+              value: errorView ? 'rotate-cw' : 'play',
+            }"
             :size="16"
             :loading="connecting"
           />
-          Connect
+          {{ errorView ? "Retry" : "Connect" }}
+        </Button>
+        <Button
+          v-if="errorView && canEdit"
+          severity="secondary"
+          outlined
+          data-test="edit-connection"
+          @click="emit('edit')"
+        >
+          <AppIcon :icon="{ type: 'lucide', value: 'pencil' }" :size="15" />
+          Edit connection
         </Button>
       </div>
 
@@ -141,13 +188,39 @@ onDeactivated(() => {
         :can-trust="connection?.canManage !== false"
         @trust="emit('trust', $event)"
       />
-      <AppAlert
-        v-else-if="connectionError"
-        tone="danger"
-        title="Could not connect"
+      <div
+        v-else-if="errorView"
+        class="w-full text-left"
+        data-test="connect-error"
       >
-        {{ connectionError }}
-      </AppAlert>
+        <AppAlert tone="danger" :title="errorView.title">
+          <p>{{ errorView.hint }}</p>
+          <Button
+            v-if="errorView.detail"
+            text
+            size="small"
+            severity="secondary"
+            class="mt-1 -ml-2"
+            :aria-expanded="showDetails"
+            aria-controls="connect-error-detail"
+            @click="showDetails = !showDetails"
+          >
+            <AppIcon
+              :icon="{
+                type: 'lucide',
+                value: showDetails ? 'chevron-down' : 'chevron-right',
+              }"
+              :size="14"
+            />
+            Technical details
+          </Button>
+          <pre
+            v-show="showDetails"
+            id="connect-error-detail"
+            class="mt-1 max-h-40 overflow-auto rounded bg-surface-950/5 p-2 font-mono text-xs whitespace-pre-wrap dark:bg-black/30"
+            >{{ errorView.detail }}</pre>
+        </AppAlert>
+      </div>
 
       <p v-if="gated" class="text-xs text-muted-color">
         Connect becomes available once the agent is online.

@@ -9,6 +9,9 @@ import Tooltip from "primevue/tooltip";
 import { useRouter } from "vue-router";
 import { ApiError } from "../api/client";
 import { connectionsApi } from "../api/connections";
+import type { ConnectionTestResult } from "../api/connections";
+import { connectErrorView } from "../panels/connect/connectError";
+import { ENVIRONMENTS } from "./identity/environment";
 import { useAiProvidersStore } from "../stores/aiProviders";
 import { useConnectionsStore } from "../stores/connections";
 import { useNotify } from "../composables/useNotify";
@@ -25,6 +28,7 @@ import {
   btnPrimary,
   btnGhost,
   fieldError,
+  fieldHelp,
   fieldLabel,
 } from "../primevue/preset";
 import { RecordingFormat, TRANSPORT_DIRECT } from "../types/projection";
@@ -62,8 +66,21 @@ const recordingModel = ref<Record<string, string>>({});
 const aiMode = ref("");
 const aiAllowDestructive = ref(false);
 const aiAutoApprove = ref(false);
+const environment = ref("");
 const loading = ref(false);
 const busy = ref(false);
+const testing = ref(false);
+const testResult = ref<ConnectionTestResult | null>(null);
+const testStale = ref(false);
+const environmentChoices = [
+  { label: "None", value: "" },
+  ...ENVIRONMENTS.map((e) => ({ label: e.label, value: e.value })),
+];
+const testView = computed(() => {
+  const r = testResult.value;
+  if (!r || r.ok) return null;
+  return connectErrorView(r.message ?? "", r.cause);
+});
 
 // AI availability comes from the shared, cached provider store (loaded lazily
 // when the dialog opens) instead of a per-instance fetch on every mount.
@@ -71,6 +88,10 @@ const aiProviders = useAiProvidersStore();
 const aiConfigured = computed(() => aiProviders.available);
 const formRef = ref<{
   submit: () => void;
+  collect: () => {
+    value: Record<string, unknown>;
+    preserveCredentials: string[];
+  } | null;
   validate: () => boolean;
   showErrors: (fields: ApiError["fields"]) => void;
   isDirty: () => boolean;
@@ -141,6 +162,9 @@ function reset(): void {
   aiMode.value = "";
   aiAllowDestructive.value = false;
   aiAutoApprove.value = false;
+  environment.value = "";
+  testResult.value = null;
+  testStale.value = false;
 }
 
 async function selectPlugin(nextProtocol: string): Promise<void> {
@@ -178,6 +202,7 @@ async function loadForEdit(id: string): Promise<void> {
     aiMode.value = detail.aiMode ?? "";
     aiAllowDestructive.value = detail.aiAllowDestructive ?? false;
     aiAutoApprove.value = detail.aiAutoApprove ?? false;
+    environment.value = detail.environment ?? "";
     protocol.value = detail.protocol;
     projection.value = await conns.projection(detail.protocol);
     configModel.value = mergeSchemaDefaults(
@@ -227,6 +252,39 @@ function requestSubmit(): void {
   formRef.value?.submit();
 }
 
+async function testConnection(): Promise<void> {
+  const collected = formRef.value?.collect();
+  if (!collected || !protocol.value) return;
+  testing.value = true;
+  testStale.value = false;
+  try {
+    testResult.value = await connectionsApi.test({
+      protocol: protocol.value,
+      transport: transport.value,
+      connectionId: props.connectionId ?? undefined,
+      config: collected.value,
+      preserveCredentials: collected.preserveCredentials,
+    });
+  } catch (e) {
+    if (e instanceof ApiError && e.fields.length) {
+      formRef.value?.showErrors(e.fields);
+    }
+    testResult.value = { ok: false, message: (e as Error).message };
+  } finally {
+    testing.value = false;
+  }
+}
+
+// A stale result stays in place (dimmed) so the footer never shifts under the
+// pointer while the user is editing.
+watch(
+  [configModel, transport],
+  () => {
+    if (!testing.value) testStale.value = true;
+  },
+  { deep: true },
+);
+
 async function onConfig(
   config: Record<string, unknown>,
   meta: { preserveCredentials?: string[] } = {},
@@ -243,6 +301,7 @@ async function onConfig(
         aiMode: aiMode.value,
         aiAllowDestructive: aiAllowDestructive.value,
         aiAutoApprove: aiAutoApprove.value,
+        environment: environment.value,
       });
       notify.success("Connection updated", updated.name);
       emit("saved", { id: props.connectionId, created: false });
@@ -257,6 +316,7 @@ async function onConfig(
         aiMode: aiMode.value,
         aiAllowDestructive: aiAllowDestructive.value,
         aiAutoApprove: aiAutoApprove.value,
+        environment: environment.value,
       });
       notify.success("Connection created", created.name);
       emit("saved", { id: created.id, created: true });
@@ -288,6 +348,8 @@ async function onConfig(
     :pt="{
       root: dialogRoot('max-w-lg'),
       content: 'min-h-0 max-h-[70vh] overflow-auto p-5',
+      footer:
+        'flex shrink-0 flex-col gap-2 border-t border-surface-200 px-5 py-3.5 dark:border-surface-800',
     }"
     @update:visible="onVisibleChange"
   >
@@ -396,6 +458,26 @@ async function onConfig(
           </p>
         </div>
 
+        <div class="flex min-w-0 flex-col gap-1.5">
+          <label for="conn-environment" :class="fieldLabel">
+            Environment
+          </label>
+          <Select
+            input-id="conn-environment"
+            :model-value="environment"
+            :options="environmentChoices"
+            option-label="label"
+            placeholder="None"
+            option-value="value"
+            aria-describedby="conn-environment-help"
+            @update:model-value="environment = $event"
+          />
+          <p id="conn-environment-help" :class="fieldHelp">
+            Tags the connection everywhere it appears. Production shows a
+            warning before you connect.
+          </p>
+        </div>
+
         <div
           v-if="transportChoices.length > 1"
           class="flex min-w-0 flex-col gap-1.5"
@@ -483,7 +565,79 @@ async function onConfig(
     </div>
 
     <template #footer>
-      <div class="flex justify-end gap-2">
+      <div
+        class="flex w-full min-w-0 flex-col gap-2 transition-opacity"
+        :class="testStale ? 'opacity-60' : ''"
+        aria-live="polite"
+        data-test="connection-test-result"
+        :data-stale="testStale || undefined"
+      >
+        <p
+          v-if="testResult?.ok"
+          class="flex items-center gap-1.5 text-sm text-emerald-700 dark:text-emerald-400"
+        >
+          <AppIcon
+            :icon="{ type: 'lucide', value: 'circle-check' }"
+            :size="15"
+          />
+          Connection succeeded<span v-if="testResult.latencyMs !== undefined">
+            in {{ testResult.latencyMs }} ms</span
+          ><span v-if="testStale" class="text-muted-color">
+            · settings changed, test again</span
+          >
+        </p>
+        <div
+          v-else-if="testView"
+          class="flex min-w-0 items-start gap-1.5 text-sm"
+          :class="
+            testResult?.trust
+              ? 'text-amber-700 dark:text-amber-400'
+              : 'text-rose-600 dark:text-rose-400'
+          "
+        >
+          <AppIcon
+            :icon="{
+              type: 'lucide',
+              value: testResult?.trust
+                ? 'shield-question-mark'
+                : 'circle-alert',
+            }"
+            :size="15"
+            class="mt-0.5 shrink-0"
+          />
+          <span class="min-w-0">
+            <span class="font-medium">{{ testView.title }}.</span>
+            {{ testView.hint }}
+            <span v-if="testStale" class="text-muted-color"
+              >Settings changed, test again.</span
+            >
+            <span
+              v-if="testView.detail"
+              class="mt-0.5 block truncate text-xs text-muted-color"
+              :title="testView.detail"
+              >{{ testView.detail }}</span
+            >
+          </span>
+        </div>
+      </div>
+      <div class="flex w-full flex-wrap justify-end gap-2">
+        <Button
+          v-if="projection"
+          type="button"
+          severity="secondary"
+          outlined
+          class="mr-auto"
+          data-test="test-connection"
+          :disabled="busy || testing"
+          @click="testConnection"
+        >
+          <AppIcon
+            :icon="{ type: 'lucide', value: 'plug-zap' }"
+            :size="15"
+            :loading="testing"
+          />
+          {{ testing ? "Testing…" : "Test connection" }}
+        </Button>
         <Button
           type="button"
           :disabled="busy"

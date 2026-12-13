@@ -38,6 +38,8 @@ type UserStore interface {
 type ConnectionStore interface {
 	Create(ctx context.Context, c *models.Connection) error
 	Get(ctx context.Context, id string) (models.Connection, error)
+	// GetMany returns the connections that exist among ids, in no particular order.
+	GetMany(ctx context.Context, ids []string) ([]models.Connection, error)
 	ListByOwner(ctx context.Context, ownerID string) ([]models.Connection, error)
 	List(ctx context.Context) ([]models.Connection, error)
 	Update(ctx context.Context, c *models.Connection) error
@@ -56,7 +58,12 @@ type ConnectionFolderStore interface {
 // ConnectionPlacementStore persists per-user connection ordering and foldering.
 type ConnectionPlacementStore interface {
 	ListByUser(ctx context.Context, userID string) ([]models.ConnectionPlacement, error)
+	// Set upserts the folder and order of a placement; it never changes Favorite.
 	Set(ctx context.Context, p *models.ConnectionPlacement) error
+	// SetFavorite upserts only the favourite flag of a placement.
+	SetFavorite(ctx context.Context, userID, connectionID string, favorite bool) error
+	// SetHealth upserts only the health of a placement.
+	SetHealth(ctx context.Context, userID, connectionID, health, cause string, at time.Time) error
 	Delete(ctx context.Context, userID, connectionID string) error
 	DeleteByConnection(ctx context.Context, connectionID string) error
 	ClearFolder(ctx context.Context, userID, folderID string) error
@@ -78,6 +85,8 @@ type GrantStore interface {
 	Delete(ctx context.Context, id string) error
 	Get(ctx context.Context, connectionID, subjectID string) (models.Grant, error)
 	ListByConnection(ctx context.Context, connectionID string) ([]models.Grant, error)
+	// ListByConnections returns the grants on any of the given connections.
+	ListByConnections(ctx context.Context, connectionIDs []string) ([]models.Grant, error)
 	ListBySubject(ctx context.Context, subjectID string) ([]models.Grant, error)
 	DeleteByConnection(ctx context.Context, connectionID string) error
 }

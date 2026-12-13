@@ -75,7 +75,11 @@ func Connect(ctx context.Context, cfg plugin.ConnectConfig) (plugin.Session, err
 		var mismatch *hostKeyChangedError
 		switch {
 		case errors.As(err, &mismatch):
-			changed = mismatch
+			// The first family tried is the preferred one; later families
+			// would replace its key with, say, the RSA key.
+			if changed.got == "" {
+				changed = mismatch
+			}
 		case !noCommonHostKeyAlgorithm(err):
 			return nil, err
 		}
@@ -96,7 +100,7 @@ func dialSSH(ctx context.Context, dialer plugin.NetTransport, addr string, cfg *
 		if errors.As(err, &mismatch) {
 			return nil, mismatch
 		}
-		return nil, fmt.Errorf("%w: ssh handshake failed: %w", plugin.ErrUnauthorized, err)
+		return nil, plugin.LoginError("ssh handshake failed", err)
 	}
 	return ssh.NewClient(cc, chans, reqs), nil
 }

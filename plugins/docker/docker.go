@@ -74,6 +74,7 @@ func (p *Plugin) Manifest() plugin.Manifest {
 		Layout:        plugin.LayoutSidebarTree,
 		HeaderActions: headerActionIDs(),
 		Tree:          tree(),
+		DefaultNode:   "overview",
 		Resources:     resources(),
 		Actions:       actions(),
 		Streams: []plugin.Stream{

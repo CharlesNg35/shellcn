@@ -440,6 +440,9 @@ watch(
   () => props.groups,
   async () => {
     resetRootNodes();
+    const [only, ...rest] = nodes.value;
+    // A lone root has nothing to choose between, so it opens straight away.
+    if (only && !rest.length && !only.leaf) expandNode(only);
     await reloadExpanded(nodes.value);
   },
   { immediate: true },

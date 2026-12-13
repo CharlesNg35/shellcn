@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 
 	"github.com/charlesng35/shellcn/internal/audit"
+	"github.com/charlesng35/shellcn/internal/connerr"
 	"github.com/charlesng35/shellcn/internal/livelease"
 	"github.com/charlesng35/shellcn/internal/models"
 	"github.com/charlesng35/shellcn/internal/service"
@@ -32,20 +34,22 @@ const (
 const connStatusOffline = "offline"
 
 type connectionWriteRequest struct {
-	Name                string            `json:"name"`
-	Protocol            string            `json:"protocol"`
-	Transport           string            `json:"transport"`
-	Config              map[string]any    `json:"config"`
-	PreserveCredentials []string          `json:"preserveCredentials"`
-	Recording           map[string]string `json:"recording"`
-	AIMode              models.AIMode     `json:"aiMode"`
-	AIAllowDestructive  bool              `json:"aiAllowDestructive"`
-	AIAutoApprove       bool              `json:"aiAutoApprove"`
+	Name                string             `json:"name"`
+	Protocol            string             `json:"protocol"`
+	Transport           string             `json:"transport"`
+	Config              map[string]any     `json:"config"`
+	PreserveCredentials []string           `json:"preserveCredentials"`
+	Recording           map[string]string  `json:"recording"`
+	AIMode              models.AIMode      `json:"aiMode"`
+	AIAllowDestructive  bool               `json:"aiAllowDestructive"`
+	AIAutoApprove       bool               `json:"aiAutoApprove"`
+	Environment         models.Environment `json:"environment"`
 }
 
 type connectionSessionDTO struct {
 	State           string                 `json:"state"`
 	Reason          string                 `json:"reason,omitempty"`
+	Cause           connerr.Cause          `json:"cause,omitempty"`
 	Trust           *plugin.TrustChallenge `json:"trust,omitempty"`
 	Channels        int                    `json:"channels"`
 	Streams         int                    `json:"streams"`
@@ -61,7 +65,7 @@ func (s *Server) toConnectionDTO(c models.Connection) connectionDTO {
 		ID: c.ID, Name: c.Name, Protocol: c.Protocol,
 		Transport: c.Transport, Recording: c.Recording,
 		AIMode: c.AIMode, AIAllowDestructive: c.AIAllowDestructive,
-		AIAutoApprove: c.AIAutoApprove,
+		AIAutoApprove: c.AIAutoApprove, Environment: c.Environment,
 	}
 	// A direct transport is always dialable on demand; an agent transport is
 	// reachable only while its tunnel is registered. `online` gates the enroll
@@ -138,7 +142,7 @@ func (s *Server) handleCreateConnection(w http.ResponseWriter, r *http.Request) 
 		Name: req.Name, Protocol: req.Protocol, Transport: req.Transport,
 		Config: req.Config, ActorID: user.ID, Recording: req.Recording,
 		AIMode: req.AIMode, AIAllowDestructive: req.AIAllowDestructive,
-		AIAutoApprove: req.AIAutoApprove,
+		AIAutoApprove: req.AIAutoApprove, Environment: req.Environment,
 	})
 	if err != nil {
 		s.auditConnEvent(ctx, user, "", connCreateEvent, plugin.RiskWrite, models.AuditError, err)
@@ -146,9 +150,7 @@ func (s *Server) handleCreateConnection(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	s.auditConnEvent(ctx, user, conn.ID, connCreateEvent, plugin.RiskWrite, models.AuditAllowed, nil)
-	dto := s.toConnectionDTO(conn)
-	s.decorateConnectionAccess(ctx, user, conn, &dto, map[string]string{})
-	writeJSON(w, http.StatusCreated, dto)
+	writeJSON(w, http.StatusCreated, s.connectionSummary(ctx, user, conn))
 }
 
 func (s *Server) handleConnectionDetail(w http.ResponseWriter, r *http.Request) {
@@ -190,7 +192,7 @@ func (s *Server) handleUpdateConnection(w http.ResponseWriter, r *http.Request) 
 		ActorID: user.ID, PreserveCredentials: req.PreserveCredentials,
 		Recording: req.Recording,
 		AIMode:    req.AIMode, AIAllowDestructive: req.AIAllowDestructive,
-		AIAutoApprove: req.AIAutoApprove,
+		AIAutoApprove: req.AIAutoApprove, Environment: req.Environment,
 	})
 	if err != nil {
 		s.auditConnEvent(ctx, user, conn.ID, connUpdateEvent, plugin.RiskWrite, models.AuditError, err)
@@ -272,13 +274,57 @@ func (s *Server) handleKeepaliveConnectionSession(w http.ResponseWriter, r *http
 	handle, err := s.acquireSession(ctx, res)
 	if err != nil {
 		if snap, ok := s.deps.Sessions.Status(session.Key{ConnectionID: conn.ID, ActorScope: user.ID}); ok {
+			s.recordHealth(ctx, user.ID, snap)
 			writeJSON(w, http.StatusOK, s.connectionSessionDTO(snap))
 			return
 		}
 		writeError(w, s.deps.Logger, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, s.connectionSessionDTO(handle.Snapshot()))
+	snap := handle.Snapshot()
+	s.recordHealth(ctx, user.ID, snap)
+	writeJSON(w, http.StatusOK, s.connectionSessionDTO(snap))
+}
+
+// recordHealth keeps the outcome of the user's session on the connection, so
+// every browser of theirs shows the same health, also after a reload. The
+// heartbeat repeats the same outcome, so only a change is written.
+func (s *Server) recordHealth(ctx context.Context, userID string, snap session.Snapshot) {
+	var health string
+	var cause connerr.Cause
+	switch snap.State {
+	case session.StateConnected:
+		health = models.ConnectionHealthOK
+	case session.StateError:
+		health, cause = models.ConnectionHealthError, snap.Cause
+	default:
+		return
+	}
+	key := healthKey(snap.Key.ConnectionID, userID)
+	mark := health + "\x00" + string(cause)
+	if prev, ok := s.health.Load(key); ok && prev == mark {
+		return
+	}
+	if err := s.deps.Store.ConnectionPlacements.SetHealth(ctx, userID, snap.Key.ConnectionID, health, string(cause), time.Now()); err != nil {
+		s.deps.Logger.Warn("record connection health", "connection", snap.Key.ConnectionID, "err", err)
+		return
+	}
+	s.health.Store(key, mark)
+}
+
+func healthKey(connectionID, userID string) string {
+	return connectionID + "\x00" + userID
+}
+
+// forgetHealth drops a deleted connection from the write-dedupe cache.
+func (s *Server) forgetHealth(connectionID string) {
+	prefix := healthKey(connectionID, "")
+	s.health.Range(func(key, _ any) bool {
+		if strings.HasPrefix(key.(string), prefix) {
+			s.health.Delete(key)
+		}
+		return true
+	})
 }
 
 func (s *Server) connectionSessionDTO(snap session.Snapshot) connectionSessionDTO {
@@ -287,6 +333,9 @@ func (s *Server) connectionSessionDTO(snap session.Snapshot) connectionSessionDT
 		Channels: snap.Channels, Streams: snap.Streams,
 		LastSeen:      snap.LastUsed.UTC().Format(time.RFC3339),
 		BlockedRoutes: snap.BlockedRoutes,
+	}
+	if snap.State == session.StateError {
+		dto.Cause = snap.Cause
 	}
 	if !snap.LastHealthCheck.IsZero() {
 		dto.LastHealthCheck = snap.LastHealthCheck.UTC().Format(time.RFC3339)
@@ -327,6 +376,7 @@ func (s *Server) handleDisconnectConnectionSession(w http.ResponseWriter, r *htt
 // Best-effort — the connection is already gone, so failures are logged not fatal.
 func (s *Server) cleanupConnectionDependents(ctx context.Context, connID string) {
 	s.deps.Sessions.CloseConnection(connID)
+	s.forgetHealth(connID)
 	if s.deps.Tunnels != nil {
 		s.deps.Tunnels.Remove(connID)
 	}

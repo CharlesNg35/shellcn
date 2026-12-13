@@ -70,6 +70,7 @@ func sampleManifest() (plugin.Manifest, []plugin.Route) {
 		Tree: []plugin.TreeGroup{{
 			Key: "containers", Label: "Containers", Source: plugin.DataSource{RouteID: "sample.list"}, ResourceKind: "container",
 		}},
+		DefaultNode: "containers",
 		Resources: []plugin.ResourceType{{
 			Kind: "container", Title: "Containers", List: plugin.DataSource{RouteID: "sample.list"},
 			Columns: []plugin.Column{{Key: "name", Label: "Name", Sortable: true, Type: plugin.ColumnText}}, Actions: plugin.ResourceActions{Detail: []string{"sample.start"}}, Detail: plugin.DetailView{
@@ -233,7 +234,7 @@ func TestProjectionMatchesContract(t *testing.T) {
 	if err := json.Unmarshal(b, &raw); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
-	for _, key := range []string{"apiVersion", "name", "version", "title", "description", "icon", "category", "config", "capabilities", "supportedTransports", "layout", "tabs", "tree", "resources", "actions", "streams"} {
+	for _, key := range []string{"apiVersion", "name", "version", "title", "description", "icon", "category", "config", "capabilities", "supportedTransports", "layout", "tabs", "tree", "defaultNode", "resources", "actions", "streams"} {
 		if _, ok := raw[key]; !ok {
 			t.Errorf("projection missing required key %q", key)
 		}

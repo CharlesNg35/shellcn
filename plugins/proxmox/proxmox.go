@@ -46,6 +46,7 @@ func (p *Plugin) Manifest() plugin.Manifest {
 		CredentialKinds:     credentialKinds(),
 		SupportedTransports: []plugin.Transport{plugin.TransportDirect},
 		Layout:              plugin.LayoutSidebarTree,
+		DefaultNode:         "overview",
 		Tree: []plugin.TreeGroup{
 			{Key: "overview", Label: "Overview", Icon: icon("layout-dashboard"), Ref: &plugin.ResourceIdentity{Kind: "overview", Name: "Overview", UID: "overview"}},
 			{Key: "nodes", Label: "Nodes", Icon: icon("server"), Source: plugin.DataSource{RouteID: "proxmox.tree.nodes"}, ResourceKind: "node"},

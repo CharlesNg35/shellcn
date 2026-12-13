@@ -97,15 +97,20 @@ export async function createConnection(
   await expect(dialog).toBeHidden();
 }
 
+// The sidebar renders only the rows in view, so narrow it like a user would,
+// then pick the row named "Open <name>" (its protocol line follows the name).
 export async function selectConnection(
   page: Page,
   name: string,
+  { goto = true }: { goto?: boolean } = {},
 ): Promise<void> {
-  await page.goto("/");
-  // The sidebar renders only what is in view, so a long-lived slot with
-  // hundreds of connections needs the list filtered to the one wanted.
-  await page.getByPlaceholder("Search connections").fill(name);
-  await page.getByRole("button", { name }).first().click();
+  if (goto) await page.goto("/");
+  await page.getByRole("searchbox", { name: "Filter connections" }).fill(name);
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  await page
+    .getByRole("navigation", { name: "Connections" })
+    .getByRole("button", { name: new RegExp(`^Open ${escaped}(\\s|$)`) })
+    .click();
 }
 
 export async function openConnection(page: Page, name: string): Promise<void> {

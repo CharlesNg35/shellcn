@@ -13,13 +13,14 @@ import type { FitAddon } from "@xterm/addon-fit";
 import type { TerminalOutput } from "./flowControl";
 import { terminalLogger } from "./logger";
 import type { TerminalDisplay } from "./preferences";
-import { TERMINAL_FONT_FAMILY, terminalTheme } from "./themes";
+import { terminalFontFamily, terminalTheme } from "./themes";
 import { acquireWebglContext, releaseWebglContext } from "./webglBudget";
 
 export interface XtermOptions {
   container: Ref<HTMLElement | null>;
   output: TerminalOutput;
   fontSize: Ref<number>;
+  fontFamily?: Ref<string>;
   display: Ref<TerminalDisplay>;
   dark: Ref<boolean>;
   screenReaderMode: Ref<boolean>;
@@ -114,7 +115,7 @@ export function useXterm(options: XtermOptions) {
       const t = new Terminal({
         ...options.display.value,
         allowProposedApi: true,
-        fontFamily: TERMINAL_FONT_FAMILY,
+        fontFamily: terminalFontFamily(options.fontFamily?.value),
         fontSize: options.fontSize.value,
         logger: terminalLogger,
         screenReaderMode: options.screenReaderMode.value,
@@ -172,6 +173,14 @@ export function useXterm(options: XtermOptions) {
     term.value.options.fontSize = size;
     fitNow();
   });
+  watch(
+    () => options.fontFamily?.value,
+    (family) => {
+      if (!term.value) return;
+      term.value.options.fontFamily = terminalFontFamily(family);
+      fitNow();
+    },
+  );
   watch(options.display, (display) => {
     if (term.value) Object.assign(term.value.options, display);
   });

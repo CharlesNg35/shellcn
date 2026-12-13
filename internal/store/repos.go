@@ -141,6 +141,31 @@ func (s *gormConnectionStore) Get(ctx context.Context, id string) (models.Connec
 	return c, nil
 }
 
+// inChunk bounds IN (...) lists below every supported database's bind limit.
+const inChunk = 500
+
+func chunked(ids []string, fn func(part []string) error) error {
+	for start := 0; start < len(ids); start += inChunk {
+		if err := fn(ids[start:min(start+inChunk, len(ids))]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *gormConnectionStore) GetMany(ctx context.Context, ids []string) ([]models.Connection, error) {
+	out := make([]models.Connection, 0, len(ids))
+	err := chunked(ids, func(part []string) error {
+		var list []models.Connection
+		if err := s.db.WithContext(ctx).Where("id IN ?", part).Find(&list).Error; err != nil {
+			return err
+		}
+		out = append(out, list...)
+		return nil
+	})
+	return out, err
+}
+
 func (s *gormConnectionStore) ListByOwner(ctx context.Context, ownerID string) ([]models.Connection, error) {
 	var list []models.Connection
 	if err := s.db.WithContext(ctx).Where("owner_id = ?", ownerID).Order("name").Find(&list).Error; err != nil {
@@ -159,7 +184,7 @@ func (s *gormConnectionStore) List(ctx context.Context) ([]models.Connection, er
 
 func (s *gormConnectionStore) Update(ctx context.Context, c *models.Connection) error {
 	res := s.db.WithContext(ctx).Model(&models.Connection{}).Where("id = ?", c.ID).
-		Select("name", "protocol", "transport", "shared", "config", "secrets", "recording", "retention_days", "ai_mode", "ai_allow_destructive", "ai_auto_approve").Updates(c)
+		Select("name", "protocol", "transport", "shared", "config", "secrets", "recording", "retention_days", "ai_mode", "ai_allow_destructive", "ai_auto_approve", "environment").Updates(c)
 	return rowsOrNotFound(res)
 }
 
@@ -214,6 +239,28 @@ func (s *gormConnectionPlacementStore) Set(ctx context.Context, p *models.Connec
 		Columns:   []clause.Column{{Name: "user_id"}, {Name: "connection_id"}},
 		DoUpdates: clause.AssignmentColumns([]string{"folder_id", "sort_order", "updated_at"}),
 	}).Create(p).Error
+}
+
+func (s *gormConnectionPlacementStore) SetFavorite(ctx context.Context, userID, connectionID string, favorite bool) error {
+	p := models.ConnectionPlacement{
+		UserID: userID, ConnectionID: connectionID,
+		Favorite: favorite, UpdatedAt: time.Now(),
+	}
+	return s.db.WithContext(ctx).Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "user_id"}, {Name: "connection_id"}},
+		DoUpdates: clause.AssignmentColumns([]string{"favorite", "updated_at"}),
+	}).Create(&p).Error
+}
+
+func (s *gormConnectionPlacementStore) SetHealth(ctx context.Context, userID, connectionID, health, cause string, at time.Time) error {
+	p := models.ConnectionPlacement{
+		UserID: userID, ConnectionID: connectionID,
+		Health: health, HealthCause: cause, HealthAt: &at, UpdatedAt: at,
+	}
+	return s.db.WithContext(ctx).Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "user_id"}, {Name: "connection_id"}},
+		DoUpdates: clause.AssignmentColumns([]string{"health", "health_cause", "health_at"}),
+	}).Create(&p).Error
 }
 
 func (s *gormConnectionPlacementStore) Delete(ctx context.Context, userID, connectionID string) error {
@@ -294,6 +341,19 @@ func (s *gormGrantStore) ListByConnection(ctx context.Context, connectionID stri
 		return nil, err
 	}
 	return list, nil
+}
+
+func (s *gormGrantStore) ListByConnections(ctx context.Context, connectionIDs []string) ([]models.Grant, error) {
+	var out []models.Grant
+	err := chunked(connectionIDs, func(part []string) error {
+		var list []models.Grant
+		if err := s.db.WithContext(ctx).Where("connection_id IN ?", part).Find(&list).Error; err != nil {
+			return err
+		}
+		out = append(out, list...)
+		return nil
+	})
+	return out, err
 }
 
 func (s *gormGrantStore) ListBySubject(ctx context.Context, subjectID string) ([]models.Grant, error) {

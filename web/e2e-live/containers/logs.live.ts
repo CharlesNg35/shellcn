@@ -4,6 +4,7 @@ import { docker, targetContainer } from "../docker";
 import { measureHeap, megabytes } from "../heap";
 import { probeServer } from "../server";
 import { expect, main, test } from "../smoke";
+import { setTheme } from "../snap";
 import {
   expectLinesFlowing,
   logCount,
@@ -104,11 +105,11 @@ test.describe("container logs", () => {
     await page.setViewportSize({ width: 760, height: 900 });
     await shot(page, "logs-narrow");
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.getByRole("button", { name: "Switch to dark theme" }).click();
+    await setTheme(page, "dark");
     await follow(page).click();
     await page.waitForTimeout(800);
     await shot(page, "logs-dark");
-    await page.getByRole("button", { name: "Switch to light theme" }).click();
+    await setTheme(page, "light");
   });
 
   test("downloads the filtered lines under the container name", async ({

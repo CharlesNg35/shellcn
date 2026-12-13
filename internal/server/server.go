@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -111,8 +112,10 @@ type Server struct {
 	proxyRouter  chi.Router
 	loginLimiter *rateLimiter
 	probeLimiter *rateLimiter
+	testLimiter  *rateLimiter
 	chat         *ai.Service
 	aiTurns      *aiTurnRegistry
+	health       sync.Map
 	shuttingDown atomic.Bool
 }
 
@@ -131,7 +134,7 @@ func New(d Deps) *Server {
 	}
 	// ~5 login attempts/min per IP with a small burst — generous for humans,
 	// punishing for online password guessing.
-	s := &Server{deps: d, loginLimiter: newRateLimiter(rate.Every(12*time.Second), 5), probeLimiter: newRateLimiter(rate.Every(6*time.Second), 10), aiTurns: newAITurnRegistry()}
+	s := &Server{deps: d, loginLimiter: newRateLimiter(rate.Every(12*time.Second), 5), probeLimiter: newRateLimiter(rate.Every(6*time.Second), 10), testLimiter: newRateLimiter(rate.Every(6*time.Second), 10), aiTurns: newAITurnRegistry()}
 
 	// Build chat here because it calls back into the server route invoker.
 	if d.AI != nil {
@@ -232,10 +235,13 @@ func (s *Server) routes() chi.Router {
 			if s.deps.Connections != nil {
 				pr.Post("/connections", s.handleCreateConnection)
 				pr.Post("/plugins/{name}/config/probe", s.handleProbeConfig)
+				pr.Post("/connections/test", s.handleTestConnection)
 				pr.Put("/connections/layout", s.handleSaveConnectionLayout)
 				pr.Get("/connections/{id}", s.handleConnectionDetail)
 				pr.Put("/connections/{id}", s.handleUpdateConnection)
 				pr.Delete("/connections/{id}", s.handleDeleteConnection)
+				pr.Post("/connections/{id}/duplicate", s.handleDuplicateConnection)
+				pr.Put("/connections/{id}/favorite", s.handleSetConnectionFavorite)
 				pr.Get("/connections/{id}/session", s.handleConnectionSessionStatus)
 				pr.Post("/connections/{id}/session", s.handleKeepaliveConnectionSession)
 				pr.Delete("/connections/{id}/session", s.handleDisconnectConnectionSession)

@@ -61,6 +61,56 @@ describe("TreeWorkspace", () => {
     });
   }
 
+  it("lands on the manifest's default node when nothing is open", async () => {
+    const wrapper = mount(TreeWorkspace, {
+      props: {
+        connectionId: "c1",
+        defaultNode: "overview",
+        tree: [
+          { key: "databases", label: "Databases" },
+          {
+            key: "overview",
+            label: "Overview",
+            ref: { kind: "server", uid: "srv", name: "Server" },
+          },
+        ],
+        resources: [
+          {
+            kind: "server",
+            title: "Server",
+            list: { routeId: "srv.list" },
+            detail: { tabs: [] },
+          } as never,
+        ],
+        actions: [],
+      },
+      global: {
+        stubs: { AppIcon: true, ResourceTree: true, DetailView: true },
+      },
+    });
+    await flushPromises();
+    const ws = useWorkspaceStore();
+    expect(ws.activeView("c1")?.id).toBe("detail:srv");
+    wrapper.unmount();
+  });
+
+  it("does not replace open views with the default node", async () => {
+    const ws = useWorkspaceStore();
+    ws.openView("c1", { id: "list:x", title: "X", kind: "list" });
+    mount(TreeWorkspace, {
+      props: {
+        connectionId: "c1",
+        defaultNode: "overview",
+        tree: [{ key: "overview", label: "Overview" }],
+        resources: [],
+        actions: [],
+      },
+      global: { stubs: { AppIcon: true, ResourceTree: true } },
+    });
+    await flushPromises();
+    expect(ws.view("c1").views.map((v) => v.id)).toEqual(["list:x"]);
+  });
+
   it("scrolls the active workbench tab into view when a tab is appended", async () => {
     const wrapper = mountWorkspace();
     const ws = useWorkspaceStore();
@@ -88,7 +138,6 @@ describe("TreeWorkspace", () => {
     expect(scrollIntoView).toHaveBeenCalledWith({
       block: "nearest",
       inline: "nearest",
-      behavior: "smooth",
     });
   });
 
@@ -108,7 +157,7 @@ describe("TreeWorkspace", () => {
     await flushPromises();
 
     const tab = wrapper.get(
-      "button[title='public.github_app_installation_repositories - production / analytics ']",
+      "button[title='public.github_app_installation_repositories - production / analytics']",
     );
     expect(tab.classes()).toContain("max-w-60");
     // Named by its visible title and subtitle, so the name always contains them.

@@ -251,7 +251,24 @@ function onKeydown(event: KeyboardEvent): void {
   onSubmit();
 }
 
-defineExpose({ submit: onSubmit, validate, showErrors, isDirty, markClean });
+function collect(): {
+  value: Record<string, unknown>;
+  preserveCredentials: string[];
+} | null {
+  const { value, preserveCredentials, valid } = runValidation();
+  if (valid) return { value, preserveCredentials };
+  void nextTick(() => focusFirstInvalid(formEl.value));
+  return null;
+}
+
+defineExpose({
+  submit: onSubmit,
+  collect,
+  validate,
+  showErrors,
+  isDirty,
+  markClean,
+});
 </script>
 
 <template>

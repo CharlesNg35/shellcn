@@ -90,7 +90,7 @@ func bind(conn *ldapv3.Conn, opts options) error {
 		return nil
 	}
 	if err := conn.Bind(opts.BindDN, opts.Password); err != nil {
-		return fmt.Errorf("%w: bind failed: %v", plugin.ErrUnauthorized, err)
+		return plugin.LoginError("bind failed", err)
 	}
 	return nil
 }

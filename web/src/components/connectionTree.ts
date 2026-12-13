@@ -11,8 +11,3 @@ export interface ConnectionNode {
 }
 
 export type ConnectionTreeItem = ConnectionFolderNode | ConnectionNode;
-
-export interface ConnectionFolderMenuAction {
-  key: "rename" | "delete";
-  folder: ConnectionFolder;
-}

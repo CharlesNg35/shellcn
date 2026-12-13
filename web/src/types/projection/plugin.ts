@@ -33,6 +33,7 @@ export interface PluginProjection {
   layout: Layout;
   tabs?: Tab[];
   tree?: TreeGroup[];
+  defaultNode?: string;
   resources?: ResourceType[];
   actions?: Action[];
   headerActions?: string[];

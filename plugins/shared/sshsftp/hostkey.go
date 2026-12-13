@@ -24,7 +24,7 @@ const (
 // fingerprint, and pins it once the user confirms.
 func HostKeyField() plugin.Field {
 	return plugin.Field{
-		Key: hostKeyField, Label: "Host key", Type: plugin.FieldTextarea, Required: true,
+		Key: hostKeyField, Label: "Host key", Type: plugin.FieldTextarea, Required: true, Pin: true,
 		Placeholder: "ssh-ed25519 AAAA… or SHA256:…",
 		Help:        "The server's key is pinned so a changed or spoofed server is refused. Fetch it and compare the fingerprint with one from a trusted source, or paste an OpenSSH public key, known_hosts line, or SHA256 fingerprint.",
 		Probe: &plugin.FieldProbe{

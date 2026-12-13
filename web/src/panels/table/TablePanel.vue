@@ -114,6 +114,7 @@ import { describeFilter, valueFilter } from "./filters/filterOps";
 import { toSQLInsert, toTSV } from "./selection/copyFormats";
 import { useGridKeyboard, type CellRange } from "./selection/useGridKeyboard";
 import { useStagedEdits } from "./editing/useStagedEdits";
+import { PAGE_SIZES } from "@/stores/preferences";
 import { ROW_HEIGHT, useTablePreferences } from "./tablePreferences";
 import { writeClipboardText } from "../streaming/terminal/clipboardWrite";
 import { useNavigableKinds } from "../core/navigable";
@@ -145,7 +146,7 @@ function countOf(n: number, word: string): string {
   return `${n} ${word}${n === 1 ? "" : "s"}`;
 }
 const workspace = useWorkspaceStore();
-const { density, toggleDensity } = useTablePreferences();
+const { density, defaultPageSize, toggleDensity } = useTablePreferences();
 
 const RID = "__rid";
 let ridSeq = 0;
@@ -186,7 +187,12 @@ const filterText = ref("");
 const sort = ref<SortKey[]>([]);
 const where = ref<ColumnFilter[]>([]);
 const first = ref(0);
-const pageSize = ref(50);
+const pageSizeOptions = [...PAGE_SIZES];
+const MAX_PAGE_SIZE = PAGE_SIZES[PAGE_SIZES.length - 1];
+const pageSizeOverride = ref<number | undefined>();
+const pageSize = computed(() =>
+  Math.min(pageSizeOverride.value ?? defaultPageSize.value, MAX_PAGE_SIZE),
+);
 const columnState = shallowRef<ColumnLayoutState>({});
 const cursorsByFirst = reactive(new Map<number, string>());
 const selection = ref<Row[]>([]);
@@ -223,8 +229,6 @@ function defaultSort(): SortKey[] {
 
 // Larger pages scroll virtually and stutter on wide rows; "Export all" covers
 // reading more than a page at once.
-const PAGE_SIZES = [25, 50, 100, 250];
-const MAX_PAGE_SIZE = PAGE_SIZES[PAGE_SIZES.length - 1];
 
 function restoreTableState(): void {
   const state = workspace.tableState(stateKey.value, {
@@ -232,13 +236,12 @@ function restoreTableState(): void {
     sort: defaultSort(),
     where: [],
     first: 0,
-    pageSize: 50,
   });
   filterText.value = state.filterText;
   sort.value = state.sort;
   where.value = state.where;
   first.value = state.first;
-  pageSize.value = Math.min(state.pageSize, MAX_PAGE_SIZE);
+  pageSizeOverride.value = state.pageSize;
   columnState.value = state.columns ?? {};
 }
 
@@ -249,7 +252,7 @@ function saveTableState(): void {
     sort: sort.value,
     where: where.value,
     first: first.value,
-    pageSize: pageSize.value,
+    pageSize: pageSizeOverride.value,
     columns: columnState.value,
   });
 }
@@ -1079,7 +1082,7 @@ function onPage(e: DataTablePageEvent): void {
   void confirmRowReplacement(async () => {
     if (e.rows !== pageSize.value) resetCursors();
     first.value = e.first;
-    pageSize.value = e.rows;
+    pageSizeOverride.value = e.rows;
     saveTableState();
     await load(e.first);
   });
@@ -1571,7 +1574,7 @@ function hasServerViewState(): boolean {
     sort.value.length ||
     where.value.length ||
     first.value > 0 ||
-    pageSize.value !== 50,
+    pageSizeOverride.value !== undefined,
   );
 }
 
@@ -1838,7 +1841,12 @@ vueWatch(
   },
 );
 
-vueWatch([filterText, first, pageSize], () => saveTableState());
+vueWatch([filterText, first, pageSizeOverride], () => saveTableState());
+vueWatch(defaultPageSize, () => {
+  if (pageSizeOverride.value === undefined && active.value) {
+    applyQueryChange(() => {});
+  }
+});
 
 let debounce: ReturnType<typeof setTimeout> | undefined;
 function onFilter(): void {
@@ -2121,7 +2129,7 @@ onUnmounted(() => {
         :first="first"
         :rows="pageSize"
         :total-records="totalRecords"
-        :rows-per-page-options="PAGE_SIZES"
+        :rows-per-page-options="pageSizeOptions"
         paginator-template="RowsPerPageDropdown FirstPageLink PrevPageLink CurrentPageReport NextPageLink"
         :current-page-report-template="pageReport"
         sort-mode="multiple"

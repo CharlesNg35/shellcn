@@ -1,37 +1,51 @@
-import { ref } from "vue";
+import { computed, watchEffect } from "vue";
+import {
+  createGlobalState,
+  useLocalStorage,
+  usePreferredDark,
+} from "@vueuse/core";
 
-type Theme = "light" | "dark";
-const STORAGE_KEY = "shellcn.theme";
+export const THEME_MODES = ["light", "dark", "system"] as const;
+export type ThemeMode = (typeof THEME_MODES)[number];
+export type Theme = "light" | "dark";
 
-function initial(): Theme {
-  const stored = localStorage.getItem(STORAGE_KEY);
-  if (stored === "light" || stored === "dark") return stored;
-  return window.matchMedia?.("(prefers-color-scheme: dark)").matches
-    ? "dark"
-    : "light";
+// Kept as a raw string under this key: index.html reads it before first paint.
+export const THEME_STORAGE_KEY = "shellcn.theme";
+
+function normalizeMode(value: unknown): ThemeMode {
+  return THEME_MODES.includes(value as ThemeMode)
+    ? (value as ThemeMode)
+    : "system";
 }
 
-const theme = ref<Theme>("dark");
-const isDark = ref(true);
+export const useTheme = createGlobalState(() => {
+  const stored = useLocalStorage<string>(THEME_STORAGE_KEY, "system");
+  const prefersDark = usePreferredDark();
 
-function apply(next: Theme): void {
-  theme.value = next;
-  isDark.value = next === "dark";
-  document.documentElement.classList.toggle("dark", isDark.value);
-  localStorage.setItem(STORAGE_KEY, next);
-}
+  const mode = computed<ThemeMode>(() => normalizeMode(stored.value));
+  const isDark = computed(
+    () =>
+      mode.value === "dark" || (mode.value === "system" && prefersDark.value),
+  );
+  const theme = computed<Theme>(() => (isDark.value ? "dark" : "light"));
 
-let started = false;
+  watchEffect(
+    () => {
+      if (typeof document === "undefined") return;
+      document.documentElement.classList.toggle("dark", isDark.value);
+    },
+    { flush: "sync" },
+  );
 
-export function useTheme() {
-  if (!started) {
-    started = true;
-    apply(initial());
+  function set(next: ThemeMode): void {
+    stored.value = normalizeMode(next);
   }
+
   return {
+    mode,
     isDark,
     theme,
-    toggle: () => apply(isDark.value ? "light" : "dark"),
-    set: apply,
+    set,
+    toggle: () => set(isDark.value ? "light" : "dark"),
   };
-}
+});

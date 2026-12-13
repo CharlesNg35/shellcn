@@ -19,6 +19,7 @@ export interface TrustChallenge {
   issuer?: string;
   notAfter?: string;
   mismatch?: boolean;
+  expected?: string;
   description?: string;
 }
 
@@ -26,6 +27,7 @@ export interface ConnectionSession {
   state: ConnectionSessionState;
   reason?: string;
   trust?: TrustChallenge;
+  cause?: string;
   channels: number;
   streams: number;
   lastSeen?: string;

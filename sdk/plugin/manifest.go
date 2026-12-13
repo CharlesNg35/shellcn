@@ -112,12 +112,15 @@ type Manifest struct {
 	SupportedTransports []Transport
 	Agent               *AgentProfile
 
-	Layout    Layout
-	Tabs      []Panel
-	Tree      []TreeGroup
-	Resources []ResourceType
-	Actions   []Action
-	Streams   []Stream
+	Layout Layout
+	Tabs   []Panel
+	Tree   []TreeGroup
+	// DefaultNode names the tree group opened when a workspace has no open view,
+	// so a connection lands on its overview instead of a blank page.
+	DefaultNode string
+	Resources   []ResourceType
+	Actions     []Action
+	Streams     []Stream
 
 	// HeaderActions reference Actions shown in the connection workspace header.
 	HeaderActions []string

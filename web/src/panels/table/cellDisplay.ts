@@ -1,14 +1,14 @@
+import { usePreferencesState } from "@/stores/preferences";
 import type { Column as ColumnSpec } from "@/types/projection";
-
-export type TimeZoneMode = "local" | "utc";
+import { zoneOption } from "@/utils/datetime";
 
 const ZONED =
   /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)(Z|[+-]\d{2}(?::?\d{2})?(?::?\d{2})?)$/i;
 
-const formatters = new Map<TimeZoneMode, Intl.DateTimeFormat>();
+const formatters = new Map<string, Intl.DateTimeFormat>();
 
-function formatter(mode: TimeZoneMode): Intl.DateTimeFormat {
-  let f = formatters.get(mode);
+function formatter(timeZone: string): Intl.DateTimeFormat {
+  let f = formatters.get(timeZone);
   if (!f) {
     f = new Intl.DateTimeFormat(undefined, {
       year: "numeric",
@@ -19,9 +19,9 @@ function formatter(mode: TimeZoneMode): Intl.DateTimeFormat {
       second: "2-digit",
       hourCycle: "h23",
       timeZoneName: "shortOffset",
-      ...(mode === "utc" ? { timeZone: "UTC" } : {}),
+      timeZone: zoneOption(timeZone),
     });
-    formatters.set(mode, f);
+    formatters.set(timeZone, f);
   }
   return f;
 }
@@ -35,16 +35,17 @@ function isoOffset(zone: string): string {
 // Dates and timestamps without a zone are calendar values: converting them
 // through the browser's zone shifts them, so they are shown as sent. Only a
 // value carrying an offset names an instant, and it is shown with an explicit
-// offset so the reader knows which zone the digits are in.
+// offset so the reader knows which zone the digits are in, in the time zone
+// chosen in Preferences.
 export function formatDateTimeCell(
   value: string,
-  mode: TimeZoneMode = "local",
+  timeZone: string = usePreferencesState().values.value.timeZone,
 ): string {
   const match = ZONED.exec(value.trim());
   if (!match) return value;
   const at = new Date(`${match[1]}T${match[2]}${isoOffset(match[3])}`);
   if (Number.isNaN(at.getTime())) return value;
-  return formatter(mode).format(at);
+  return formatter(timeZone).format(at);
 }
 
 // Data-grid columns declare nullability; there NULL is a value of its own and

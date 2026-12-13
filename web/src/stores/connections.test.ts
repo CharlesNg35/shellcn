@@ -203,4 +203,28 @@ describe("connections store", () => {
       aiAllowDestructive: false,
     });
   });
+
+  it("moves a connection to the end of a folder", async () => {
+    let body: unknown = null;
+    installFetch((url, init) => {
+      if (url.endsWith("/api/connections/layout")) {
+        body = JSON.parse(String(init?.body));
+      }
+      return { body: { ok: true } };
+    });
+    const store = useConnectionsStore();
+    const icon = { type: "lucide" as const, value: "server" };
+    const base = { protocol: "ssh", icon, transport: "direct" as const };
+    store.connections = [
+      { ...base, id: "a", name: "A", folderId: "f1", sortOrder: 4 },
+      { ...base, id: "b", name: "B", folderId: "f1", sortOrder: 7 },
+      { ...base, id: "c", name: "C", sortOrder: 0 },
+    ];
+    await store.moveToFolder("c", "f1");
+    expect(body).toEqual({
+      items: [{ connectionId: "c", folderId: "f1", sortOrder: 8 }],
+      folders: [],
+    });
+    expect(store.byId("c")).toMatchObject({ folderId: "f1", sortOrder: 8 });
+  });
 });

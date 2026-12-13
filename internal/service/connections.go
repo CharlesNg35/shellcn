@@ -49,6 +49,14 @@ type ConnectionInput struct {
 	AIMode             models.AIMode
 	AIAllowDestructive bool
 	AIAutoApprove      bool
+	Environment        models.Environment
+}
+
+func validateEnvironment(env models.Environment) error {
+	if !env.Valid() {
+		return fmt.Errorf("%w: invalid environment %q", plugin.ErrInvalidInput, env)
+	}
+	return nil
 }
 
 // normalizeAIMode clears mutation options unless the mode is read_write.
@@ -107,6 +115,7 @@ type ConnectionDetail struct {
 	AIMode             models.AIMode                 `json:"aiMode"`
 	AIAllowDestructive bool                          `json:"aiAllowDestructive"`
 	AIAutoApprove      bool                          `json:"aiAutoApprove"`
+	Environment        models.Environment            `json:"environment"`
 }
 
 type CredentialRefState struct {
@@ -134,6 +143,26 @@ const defaultFolderColor = "slate"
 
 // Create validates, encrypts inline secrets, and persists a new connection.
 func (s *ConnectionService) Create(ctx context.Context, ownerID string, in ConnectionInput) (models.Connection, error) {
+	conn, err := s.draftNew(ctx, ownerID, in)
+	if err != nil {
+		return models.Connection{}, err
+	}
+	if err := s.conns.Create(ctx, &conn); err != nil {
+		return models.Connection{}, err
+	}
+	return conn, nil
+}
+
+// Draft validates in exactly as Create (existing nil) or Update would and
+// returns the resulting connection without storing it, e.g. to test it.
+func (s *ConnectionService) Draft(ctx context.Context, ownerID string, existing *models.Connection, in ConnectionInput) (models.Connection, error) {
+	if existing != nil {
+		return s.draftUpdate(ctx, *existing, in)
+	}
+	return s.draftNew(ctx, ownerID, in)
+}
+
+func (s *ConnectionService) draftNew(ctx context.Context, ownerID string, in ConnectionInput) (models.Connection, error) {
 	m, ok := s.plugins.Manifest(in.Protocol)
 	if !ok {
 		return models.Connection{}, fmt.Errorf("%w: unknown protocol %q", plugin.ErrInvalidInput, in.Protocol)
@@ -169,6 +198,9 @@ func (s *ConnectionService) Create(ctx context.Context, ownerID string, in Conne
 	if err != nil {
 		return models.Connection{}, err
 	}
+	if err := validateEnvironment(in.Environment); err != nil {
+		return models.Connection{}, err
+	}
 
 	config, plain := splitSecrets(m.Config, visibleConfig)
 	enc, err := secrets.EncryptMap(ctx, s.vault, plain)
@@ -189,11 +221,9 @@ func (s *ConnectionService) Create(ctx context.Context, ownerID string, in Conne
 		AIMode:             aiMode,
 		AIAllowDestructive: aiAllowDestructive,
 		AIAutoApprove:      aiAutoApprove,
+		Environment:        in.Environment,
 		CreatedAt:          now,
 		UpdatedAt:          now,
-	}
-	if err := s.conns.Create(ctx, &conn); err != nil {
-		return models.Connection{}, err
 	}
 	return conn, nil
 }
@@ -201,6 +231,17 @@ func (s *ConnectionService) Create(ctx context.Context, ownerID string, in Conne
 // Update re-validates and persists connection changes. Blank secrets keep the
 // stored ciphertext.
 func (s *ConnectionService) Update(ctx context.Context, existing models.Connection, in ConnectionInput) (models.Connection, error) {
+	updated, err := s.draftUpdate(ctx, existing, in)
+	if err != nil {
+		return models.Connection{}, err
+	}
+	if err := s.conns.Update(ctx, &updated); err != nil {
+		return models.Connection{}, err
+	}
+	return updated, nil
+}
+
+func (s *ConnectionService) draftUpdate(ctx context.Context, existing models.Connection, in ConnectionInput) (models.Connection, error) {
 	m, ok := s.plugins.Manifest(existing.Protocol)
 	if !ok {
 		return models.Connection{}, fmt.Errorf("%w: unknown protocol %q", plugin.ErrInvalidInput, existing.Protocol)
@@ -249,6 +290,9 @@ func (s *ConnectionService) Update(ctx context.Context, existing models.Connecti
 	if err != nil {
 		return models.Connection{}, err
 	}
+	if err := validateEnvironment(in.Environment); err != nil {
+		return models.Connection{}, err
+	}
 
 	config, plain := splitSecrets(m.Config, visibleConfig)
 	enc := map[string][]byte{}
@@ -272,10 +316,8 @@ func (s *ConnectionService) Update(ctx context.Context, existing models.Connecti
 	existing.AIMode = aiMode
 	existing.AIAllowDestructive = aiAllowDestructive
 	existing.AIAutoApprove = aiAutoApprove
+	existing.Environment = in.Environment
 	existing.UpdatedAt = time.Now()
-	if err := s.conns.Update(ctx, &existing); err != nil {
-		return models.Connection{}, err
-	}
 	return existing, nil
 }
 
@@ -459,7 +501,7 @@ func (s *ConnectionService) Detail(ctx context.Context, userID string, conn mode
 		Transport: conn.Transport, OwnerID: conn.OwnerID,
 		Config: config, Secrets: state, Credentials: credentialStates, Recording: recording,
 		AIMode: conn.AIMode, AIAllowDestructive: conn.AIAllowDestructive,
-		AIAutoApprove: conn.AIAutoApprove,
+		AIAutoApprove: conn.AIAutoApprove, Environment: conn.Environment,
 	}
 }
 
