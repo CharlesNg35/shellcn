@@ -696,7 +696,14 @@ allowed non-WS routes and WS streams; the browser runs it in a sandboxed iframe
 with no same-origin privilege, all data access flowing through the bridge the
 parent enforces. `remote_desktop` exposes an RFB/VNC byte stream (VNC streams raw
 RFB; RDP is decoded by `grdp` into a synthetic RFB stream) and the browser
-lazy-loads noVNC — no plugin-declared browser engine.
+lazy-loads noVNC — no plugin-declared browser engine. `RemoteDesktopConfig.resize`
+lets the panel's "Match panel size" mode send RFB `SetDesktopSize`; the shared
+`rfb.FramebufferServer` answers it through a `DesktopResizer` sink, and the RDP
+plugin, whose library has no display-control channel, reconnects at the new size
+once the panel settles (the "reconnect" resize method). The panel reconnects on
+its own, with backoff, after a network drop (1006), a server restart (1001/1012)
+or an upstream failure (1011); a normal close (1000) means the remote ended the
+session and waits for the user.
 
 ### 6.3 Resources, actions, detail views
 
