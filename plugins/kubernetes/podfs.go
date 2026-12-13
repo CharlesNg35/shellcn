@@ -35,6 +35,7 @@ func podFilesTab() plugin.Panel {
 				Mkdir:    "kubernetes.pod.files.mkdir",
 				Rename:   "kubernetes.pod.files.rename",
 				Delete:   "kubernetes.pod.files.delete",
+				Search:   "kubernetes.pod.files.search",
 			},
 			Upload:   plugin.FileUploadConfig{RouteID: "kubernetes.pod.files.upload", FieldName: "files", Multiple: true, MaxBytes: plugin.MaxUploadBytes},
 			Writable: true,
@@ -101,6 +102,18 @@ func PodFilesList(rc *plugin.RequestContext) (any, error) {
 		return nil, err
 	}
 	return filesystem.FilePage{Items: items, Path: dir}, nil
+}
+
+func PodFileSearch(rc *plugin.RequestContext) (any, error) {
+	s, ns, pod, container, err := podFileTarget(rc)
+	if err != nil {
+		return nil, err
+	}
+	q, err := filesystem.ParseSearch(rc)
+	if err != nil {
+		return nil, err
+	}
+	return execfs.Search(rc.Ctx, s.execFor(ns, pod, container), podPath(rc.Param("path")), q)
 }
 
 func PodFileRead(rc *plugin.RequestContext) (any, error) {

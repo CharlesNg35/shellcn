@@ -51,6 +51,7 @@ func Routes() []plugin.Route {
 		{ID: "kubernetes.pod.debug.create", Method: plugin.MethodPost, Path: "/pods/debug", Permission: "kubernetes.pods.exec", Risk: plugin.RiskPrivileged, AuditEvent: "kubernetes.pod.debug.create", Input: debugSchema(), Handle: DebugCreate},
 
 		{ID: "kubernetes.pod.files.list", Method: plugin.MethodGet, Path: "/pods/files/list/{path}", Permission: "kubernetes.pods.exec", Risk: plugin.RiskSafe, AuditEvent: "kubernetes.pod.files.list", Handle: PodFilesList},
+		{ID: "kubernetes.pod.files.search", Method: plugin.MethodGet, Path: "/pods/files/search/{path}", Permission: "kubernetes.pods.exec", Risk: plugin.RiskSafe, AuditEvent: "kubernetes.pod.files.search", Handle: PodFileSearch},
 		{ID: "kubernetes.pod.files.read", Method: plugin.MethodGet, Path: "/pods/files/read/{path}", Permission: "kubernetes.pods.exec", Risk: plugin.RiskSafe, AuditEvent: "kubernetes.pod.files.read", Handle: PodFileRead},
 		{ID: "kubernetes.pod.files.download", Method: plugin.MethodGet, Path: "/pods/files/download/{path}", Permission: "kubernetes.pods.exec", Risk: plugin.RiskSafe, AuditEvent: "kubernetes.pod.files.download", Handle: PodFileDownload},
 		{ID: "kubernetes.pod.files.write", Method: plugin.MethodPut, Path: "/pods/files/write/{path}", Permission: "kubernetes.pods.exec", Risk: plugin.RiskPrivileged, AuditEvent: "kubernetes.pod.files.write", Handle: PodFileWrite},

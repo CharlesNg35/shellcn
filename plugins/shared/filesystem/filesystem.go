@@ -82,6 +82,12 @@ type PathChecker interface {
 	CheckPath(p string) error
 }
 
+// RootLabeler is an optional Client capability naming the root folder in the
+// path bar, such as an object store's bucket.
+type RootLabeler interface {
+	RootLabel() string
+}
+
 // Linker is an optional Client capability that resolves a symlink's target.
 type Linker interface {
 	ReadLink(ctx context.Context, p string) (string, error)
@@ -100,6 +106,8 @@ type FileEntry struct {
 	ModTime time.Time `json:"modTime,omitzero"`
 	Mode    string    `json:"mode,omitempty"`
 	Symlink string    `json:"symlink,omitempty"`
+	Owner   string    `json:"owner,omitempty"`
+	Group   string    `json:"group,omitempty"`
 }
 
 type FileContent struct {
@@ -120,6 +128,7 @@ type FilePage struct {
 	Total      *int        `json:"total,omitempty"`
 	Path       string      `json:"path"`
 	Truncated  bool        `json:"truncated,omitempty"`
+	RootLabel  string      `json:"rootLabel,omitempty"`
 }
 
 // Spec names a file route set: Prefix and Group form the route IDs
@@ -166,6 +175,7 @@ func RoutesFor(spec Spec) []plugin.Route {
 		route("copy", plugin.MethodPost, "", "write", plugin.RiskWrite, fileOperationSchema("Copy"), h.copyEntries),
 		route("chmod", plugin.MethodPost, "", "write", plugin.RiskWrite, chmodSchema(), h.chmod),
 		route("archive", plugin.MethodPost, "", "read", plugin.RiskSafe, pathsSchema("Archive"), h.archive),
+		route("search", plugin.MethodGet, "/{path}", "read", plugin.RiskSafe, nil, h.search),
 	}
 }
 
@@ -206,6 +216,7 @@ func FilesTab(prefix string, opts ...FilesOption) plugin.Panel {
 			Mkdir:    prefix + ".files.mkdir",
 			Rename:   prefix + ".files.rename",
 			Delete:   prefix + ".files.delete",
+			Search:   prefix + ".files.search",
 		},
 		Upload: plugin.FileUploadConfig{
 			RouteID:   prefix + ".files.upload",
@@ -278,32 +289,49 @@ func (h handlers) list(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	var page FilePage
 	if pager, ok := fs.(DirPager); ok {
-		return listPage(rc.Ctx, fs, pager, p, req)
+		page, err = listPage(rc.Ctx, fs, pager, p, req)
+	} else {
+		var infos []os.FileInfo
+		if infos, err = fs.ReadDir(rc.Ctx, p); err == nil {
+			page = pageEntries(p, dirEntries(rc.Ctx, fs, p, infos), req)
+		}
 	}
-	infos, err := fs.ReadDir(rc.Ctx, p)
 	if err != nil {
 		return nil, mapClientError(fs, err)
 	}
-	entries := dirEntries(rc.Ctx, fs, p, infos)
-	return pageEntries(p, entries, req), nil
+	if labeler, ok := fs.(RootLabeler); ok {
+		page.RootLabel = labeler.RootLabel()
+	}
+	return page, nil
 }
 
 // listPage asks a cursor-native backend for a single bounded page. Entries are
 // sorted within the page only: a global sort would mean draining the directory.
-func listPage(ctx context.Context, fs Client, pager DirPager, p string, req plugin.PageRequest) (any, error) {
+func listPage(ctx context.Context, fs Client, pager DirPager, p string, req plugin.PageRequest) (FilePage, error) {
 	infos, next, err := pager.ReadDirPage(ctx, p, req.Cursor, pageLimit(req.Limit))
 	if err != nil {
-		return nil, mapClientError(fs, err)
+		return FilePage{}, err
 	}
 	return FilePage{Items: dirEntries(ctx, fs, p, infos), NextCursor: next, Path: p, Truncated: next != ""}, nil
 }
 
 func dirEntries(ctx context.Context, fs Client, dir string, infos []os.FileInfo) []FileEntry {
 	linker, _ := fs.(Linker)
+	owners, _ := fs.(Chowner)
+	var users, groups map[int]string
+	if namer, ok := fs.(OwnerNamer); ok && owners != nil {
+		users, groups = namer.OwnerNames(ctx)
+	}
 	entries := make([]FileEntry, 0, len(infos))
 	for _, info := range infos {
 		entry := fileEntry(joinRemote(dir, info.Name()), info)
+		if owners != nil {
+			if uid, gid, ok := owners.Owner(info); ok {
+				entry.Owner, entry.Group = idLabel(users, uid), idLabel(groups, gid)
+			}
+		}
 		if isLink(info) {
 			if linker != nil {
 				if target, err := linker.ReadLink(ctx, entry.Path); err == nil {

@@ -254,6 +254,10 @@ type FileBrowserRoutes struct {
 	Copy     string `json:"copy,omitempty"`
 	Chmod    string `json:"chmod,omitempty"`
 	Archive  string `json:"archive,omitempty"`
+	// Search finds entries by name below the folder in the path param, from
+	// the "q" param. It answers {items, truncated, reason, scanned} and bounds
+	// its own walk (depth, results, time).
+	Search string `json:"search,omitempty"`
 }
 
 // MaxUploadBytes is the gateway's per-request upload cap. A file browser's
@@ -602,6 +606,16 @@ type KVConfig struct {
 	MembersRouteID      string `json:"membersRouteId,omitempty"`
 	MemberWriteRouteID  string `json:"memberWriteRouteId,omitempty"`
 	MemberDeleteRouteID string `json:"memberDeleteRouteId,omitempty"`
+	// ExpireRouteID sets or clears a key's expiry from {"ttl": seconds}; a ttl
+	// of 0 or less removes it. RenameRouteID and CopyRouteID take {"to": key}
+	// and refuse to replace an existing key.
+	ExpireRouteID string `json:"expireRouteId,omitempty"`
+	RenameRouteID string `json:"renameRouteId,omitempty"`
+	CopyRouteID   string `json:"copyRouteId,omitempty"`
+	// OriginalKey makes saves send the value the editor loaded under this body
+	// key, so the write route can refuse (409) to replace a concurrent change.
+	// A body with "force": true skips the check.
+	OriginalKey string `json:"originalKey,omitempty"`
 }
 
 // TerminalConfig opts a terminal panel into extra controls. Off by default so a

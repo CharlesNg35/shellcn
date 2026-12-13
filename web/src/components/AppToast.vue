@@ -9,6 +9,7 @@ import {
 } from "vue";
 import ToastEventBus from "primevue/toasteventbus";
 import AppIcon from "./AppIcon.vue";
+import { useToastLift } from "../composables/useToastClearance";
 import type { Icon } from "../types/projection";
 
 // Sonner-style toaster: a collapsed stack that fans out on hover/focus. We
@@ -70,6 +71,8 @@ const GAP = 14; // px between toasts when expanded
 const SCALE_STEP = 0.055; // per-depth shrink when collapsed
 const LEAVE_MS = 260; // must match the leave transition in style.css
 const DEFAULT_HEIGHT = 64; // fallback until a toast is measured
+const BOTTOM = 16; // px gap to the viewport edge, as right-4/bottom-4
+const COLUMN = 356 + BOTTOM; // w-89 plus the right gutter
 
 const items = ref<Item[]>([]); // newest first: index 0 is the front toast
 const expanded = ref(false);
@@ -179,8 +182,10 @@ const totalHeight = computed(() => {
 const frontHeight = computed(() =>
   items.value[0] ? heightOf(items.value[0].id) : 0,
 );
+const lift = useToastLift(COLUMN);
 const containerStyle = computed(() => ({
   height: `${expanded.value ? totalHeight.value : frontHeight.value}px`,
+  bottom: `${BOTTOM + lift.value}px`,
 }));
 
 function cardStyle(item: Item, index: number): Record<string, string | number> {
@@ -240,7 +245,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div
-    class="shell-toaster fixed right-4 bottom-4 z-[1200] w-89 max-w-[calc(100vw-2rem)]"
+    class="shell-toaster fixed right-4 z-[1200] w-89 max-w-[calc(100vw-2rem)]"
     :class="items.length ? 'pointer-events-auto' : 'pointer-events-none'"
     :style="containerStyle"
     @pointerenter="onExpand"

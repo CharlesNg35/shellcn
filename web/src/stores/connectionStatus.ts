@@ -25,6 +25,8 @@ export interface ConnLive {
 // it. Individual stream closes stay local to their panel.
 export const useConnectionStatusStore = defineStore("connectionStatus", () => {
   const live = reactive<Record<string, ConnLive>>({});
+  // Routes the connected backend session refuses outright, with the reason.
+  const blocked = reactive<Record<string, Record<string, string>>>({});
 
   function connecting(id: string): void {
     // Don't downgrade an already-established connection back to "connecting".
@@ -48,6 +50,8 @@ export const useConnectionStatusStore = defineStore("connectionStatus", () => {
     switch (session.state) {
       case ConnectionSessionState.Connected:
         connected(id);
+        if (session.blockedRoutes) blocked[id] = session.blockedRoutes;
+        else delete blocked[id];
         return;
       case ConnectionSessionState.Connecting:
         connecting(id);
@@ -62,14 +66,20 @@ export const useConnectionStatusStore = defineStore("connectionStatus", () => {
 
   function clear(id: string): void {
     delete live[id];
+    delete blocked[id];
   }
 
   function get(id: string): ConnLive | undefined {
     return live[id];
   }
 
+  function blockedReason(id: string, routeId?: string): string | undefined {
+    return routeId ? blocked[id]?.[routeId] : undefined;
+  }
+
   function reset(): void {
     for (const id of Object.keys(live)) delete live[id];
+    for (const id of Object.keys(blocked)) delete blocked[id];
   }
 
   registerSessionCleanup("connectionStatus", reset);
@@ -82,6 +92,7 @@ export const useConnectionStatusStore = defineStore("connectionStatus", () => {
     applySession,
     clear,
     get,
+    blockedReason,
     reset,
   };
 });

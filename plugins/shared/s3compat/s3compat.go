@@ -191,6 +191,11 @@ func (c *Client) Home(context.Context) (string, error) {
 	return "/", nil
 }
 
+// RootLabel names the bucket the browser's root folder is.
+func (c *Client) RootLabel() string {
+	return c.bucket
+}
+
 // ReadDir collects a whole prefix through bounded pages. The file browser pages
 // through ReadDirPage instead; this serves the recursive walks that need every
 // child, and refuses a prefix past maxWalkEntries rather than growing unbounded.

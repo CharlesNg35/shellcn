@@ -186,6 +186,8 @@ func ParseLs(dir, out string) []filesystem.FileEntry {
 			Size:    size,
 			Mode:    fields[0],
 			Symlink: symlink,
+			Owner:   fields[2],
+			Group:   fields[3],
 		}
 		if !isDir {
 			entry.MIME = filesystem.MimeFor(entry.Path)

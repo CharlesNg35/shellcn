@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/pkg/sftp"
 
 	"github.com/charlesng35/shellcn/plugins/shared/filesystem"
 	"github.com/charlesng35/shellcn/sdk/plugin"
@@ -84,14 +83,6 @@ func terminalParams(q url.Values) map[string]string {
 		}
 	}
 	return params
-}
-
-func fsSession(rc *plugin.RequestContext) (*sftp.Client, error) {
-	s, err := Unwrap(rc.Session)
-	if err != nil {
-		return nil, err
-	}
-	return s.Filesystem()
 }
 
 func snippetList() plugin.Handler {

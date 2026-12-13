@@ -95,6 +95,7 @@ func filesTab() plugin.Panel {
 				Copy:     "sftp.sftp.copy",
 				Chmod:    "sftp.sftp.chmod",
 				Archive:  "sftp.sftp.archive",
+				Search:   "sftp.sftp.search",
 			},
 			Upload: plugin.FileUploadConfig{
 				RouteID:   "sftp.sftp.upload",

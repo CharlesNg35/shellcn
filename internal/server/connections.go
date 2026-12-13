@@ -52,6 +52,7 @@ type connectionSessionDTO struct {
 	LastSeen        string                 `json:"lastSeen,omitempty"`
 	LastHealthCheck string                 `json:"lastHealthCheck,omitempty"`
 	IdleExpiresIn   int64                  `json:"idleExpiresIn,omitempty"`
+	BlockedRoutes   map[string]string      `json:"blockedRoutes,omitempty"`
 }
 
 // toConnectionDTO projects a stored connection for the client.
@@ -284,7 +285,8 @@ func (s *Server) connectionSessionDTO(snap session.Snapshot) connectionSessionDT
 	dto := connectionSessionDTO{
 		State: string(snap.State), Reason: snap.Reason, Trust: snap.Trust,
 		Channels: snap.Channels, Streams: snap.Streams,
-		LastSeen: snap.LastUsed.UTC().Format(time.RFC3339),
+		LastSeen:      snap.LastUsed.UTC().Format(time.RFC3339),
+		BlockedRoutes: snap.BlockedRoutes,
 	}
 	if !snap.LastHealthCheck.IsZero() {
 		dto.LastHealthCheck = snap.LastHealthCheck.UTC().Format(time.RFC3339)

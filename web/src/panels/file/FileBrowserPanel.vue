@@ -1,6 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue";
-import { useDropZone, useElementSize, useLocalStorage } from "@vueuse/core";
+import {
+  useClipboard,
+  useDebounceFn,
+  useDropZone,
+  useElementSize,
+  useFileDialog,
+  useLocalStorage,
+} from "@vueuse/core";
 import Dialog from "primevue/dialog";
 import type { FileUploadUploaderEvent } from "primevue/fileupload";
 import Select from "primevue/select";
@@ -23,6 +30,10 @@ import FileEntryList from "./FileEntryList.vue";
 import FileNameDialog from "./FileNameDialog.vue";
 import FileOperationDialog from "./FileOperationDialog.vue";
 import FilePane from "./FilePane.vue";
+import FileSearchResults from "./FileSearchResults.vue";
+import FileTransferTray from "./transfers/FileTransferTray.vue";
+import { useTransferFeedback } from "./transfers/useTransferFeedback";
+import { useTransferStore } from "./transfers/useTransferStore";
 import FileSelectionBar from "./FileSelectionBar.vue";
 import FileStatusBar from "./FileStatusBar.vue";
 import FileToolbar from "./FileToolbar.vue";
@@ -34,6 +45,8 @@ import {
   useDirectoryListing,
   type FileListPage,
 } from "./composables/useDirectoryListing";
+import { useFileContextMenu } from "./composables/useFileContextMenu";
+import ResourceContextMenu from "../shared/ResourceContextMenu.vue";
 import { useFileFeedback } from "./composables/useFileFeedback";
 import {
   useFileMutations,
@@ -41,10 +54,11 @@ import {
 } from "./composables/useFileMutations";
 import { useFilePreview } from "./composables/useFilePreview";
 import { useFileRoutes } from "./composables/useFileRoutes";
+import { useFileSearch } from "./composables/useFileSearch";
 import { useFileSelection } from "./composables/useFileSelection";
 import { useFileTransfers } from "./composables/useFileTransfers";
 import { useFileView } from "./composables/useFileView";
-import { octalMode } from "./fileTypes";
+import { isHidden, octalMode } from "./fileTypes";
 
 const props = defineProps<PanelProps>();
 
@@ -96,6 +110,7 @@ const listing = useDirectoryListing({
     preview.reset();
     selection.clear();
     view.filter.value = "";
+    search.close();
   },
   onError: feedback.notifyError,
 });
@@ -123,7 +138,29 @@ const transfers = useFileTransfers({
   routes,
   feedback,
   cwd: () => cwd.value,
-  afterUpload: refresh,
+});
+const transferStore = useTransferStore();
+const transferFeedback = useTransferFeedback(connectionId, feedback);
+const search = useFileSearch({ connectionId, routes });
+
+// Uploads finish after the user may have moved on, so a folder refreshes only
+// when it is the one on screen.
+const refreshAfterUpload = useDebounceFn(() => refresh(), 300);
+watch(
+  () => transferStore.lastChange,
+  (change) => {
+    if (change?.connectionId === props.connectionId && change.dir === cwd.value)
+      void refreshAfterUpload();
+  },
+);
+
+const folderDialog = useFileDialog({
+  directory: true,
+  multiple: true,
+  reset: true,
+});
+folderDialog.onChange((files) => {
+  if (files?.length) transfers.uploadPickedFolder([...files]);
 });
 const mutations = useFileMutations({
   connectionId,
@@ -161,22 +198,19 @@ const selectionFolders = computed(
 );
 
 const canRename = computed(
-  () =>
-    routes.writable.value &&
-    Boolean(routes.rename.value) &&
-    Boolean(selected.value),
+  () => routes.canRename.value && Boolean(selected.value),
 );
 const canDelete = computed(
-  () =>
-    routes.writable.value &&
-    Boolean(routes.remove.value) &&
-    Boolean(selected.value),
+  () => routes.canBulkDelete.value && Boolean(selected.value),
+);
+const canDownload = computed(() =>
+  Boolean(routes.download.value && selected.value && !selected.value.isDir),
 );
 
 const panelEl = ref<HTMLElement | null>(null);
 const { isOverDropZone } = useDropZone(panelEl, {
-  onDrop: (files) => {
-    if (files?.length && routes.canUpload.value) void transfers.upload(files);
+  onDrop: (files, event) => {
+    if (routes.canUpload.value) void transfers.uploadDrop(event, files);
   },
   multiple: transfers.multipleUpload.value,
 });
@@ -191,9 +225,15 @@ const splitSizes = useLocalStorage<number[]>("shellcn.files.split", [30, 70]);
 const splitPreviewHidden = computed(
   () => panelWidth.value > 0 && panelWidth.value < 672,
 );
+// The preview pane opens with a file and closes with it, so the list has the
+// whole width while browsing.
+const previewShown = computed(
+  () =>
+    !splitPreviewHidden.value &&
+    Boolean(selected.value && !selected.value.isDir),
+);
 
 const statusLabel = computed(() => {
-  if (transfers.progress.value) return `Uploading ${transfers.label.value}`;
   if (operation.value === "save") return "Saving file";
   if (operation.value === "mkdir") return "Creating folder";
   if (operation.value === "rename") return "Renaming item";
@@ -273,7 +313,90 @@ useConnectionInvalidationRefresh({
 
 function upload(event: FileUploadUploaderEvent): void {
   const files = Array.isArray(event.files) ? event.files : [event.files];
-  void transfers.upload(files);
+  transfers.upload(files);
+}
+
+function downloadSelected(): void {
+  if (selected.value) transfers.download(selected.value);
+}
+
+function closePreview(): void {
+  void confirmBeforeDiscard(() => preview.reset());
+}
+
+const crumbs = ref<InstanceType<typeof FileCrumbs> | null>(null);
+
+function onPanelKeydown(event: KeyboardEvent): void {
+  if (
+    (event.ctrlKey || event.metaKey) &&
+    !event.altKey &&
+    event.key.toLowerCase() === "l"
+  ) {
+    event.preventDefault();
+    void crumbs.value?.edit();
+  }
+}
+
+function startSearch(term: string): void {
+  void search.run(term, cwd.value);
+}
+
+function closeSearch(): void {
+  search.close();
+  void nextTick(() => entryList.value?.focusActive());
+}
+
+async function openSearchHit(entry: FileEntry): Promise<void> {
+  search.close();
+  view.filter.value = "";
+  await guardedLoadList(entry.path);
+  entryList.value?.focusEntry();
+}
+
+// A file found by search is shown in its folder, selected.
+async function revealSearchHit(entry: FileEntry): Promise<void> {
+  const parent = entry.path.slice(0, entry.path.lastIndexOf("/")) || "/";
+  await confirmBeforeDiscard(async () => {
+    search.close();
+    await loadList(parent);
+    if (isHidden(entry)) view.showHidden.value = true;
+    const found = entries.value.find((e) => e.path === entry.path);
+    if (found) {
+      await selectEntry(found);
+      await nextTick();
+      entryList.value?.focusEntry(found.path);
+    }
+  });
+}
+
+const { copy: copyText } = useClipboard({ legacy: true });
+const contextMenu = ref<InstanceType<typeof ResourceContextMenu> | null>(null);
+const fileMenu = useFileContextMenu(
+  () => props.connectionId,
+  () => ({
+    open: (entry) => void openEntry(entry),
+    download: routes.download.value
+      ? (entry) => transfers.download(entry)
+      : undefined,
+    rename: routes.canRename.value
+      ? (entry) => void renameFromList(entry)
+      : undefined,
+    remove: routes.canBulkDelete.value
+      ? (entry) => void deleteFromList(entry)
+      : undefined,
+    copyPath: (entry) =>
+      void copyText(entry.path).then(
+        () => feedback.notifySuccess("Path copied."),
+        (e) => feedback.notifyError(e),
+      ),
+  }),
+);
+
+function onEntryContext(event: Event, entry: FileEntry): void {
+  fileMenu.build(entry);
+  if (event instanceof KeyboardEvent)
+    contextMenu.value?.openAt(event.currentTarget as HTMLElement);
+  else contextMenu.value?.showAt(event);
 }
 
 async function createFolder(name: string): Promise<void> {
@@ -378,22 +501,37 @@ watch(
 </script>
 
 <template>
-  <div ref="panelEl" class="relative flex h-full flex-col">
+  <div
+    ref="panelEl"
+    class="relative flex h-full flex-col"
+    @keydown="onPanelKeydown"
+  >
     <div
       v-if="dropActive"
       role="status"
-      :aria-label="`Drop files to upload to ${cwd}`"
+      :aria-label="`Drop files or folders to upload to ${cwd}`"
       class="pointer-events-none absolute inset-0 z-10 m-2 flex flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed border-primary-400 bg-primary-50/80 text-primary-700 dark:border-primary-500 dark:bg-primary-950/70 dark:text-primary-200"
     >
       <AppIcon :icon="{ type: 'lucide', value: 'upload-cloud' }" :size="32" />
-      <p class="text-sm font-medium">Drop files to upload here</p>
+      <p class="text-sm font-medium">
+        {{
+          transfers.canUploadFolders.value
+            ? "Drop files or folders to upload here"
+            : "Drop files to upload here"
+        }}
+      </p>
       <p class="text-xs opacity-80">{{ cwd }}</p>
     </div>
     <p class="sr-only" role="status" aria-live="polite">
       {{ dropActive ? `Drop files to upload to ${cwd}` : "" }}
     </p>
 
-    <FileCrumbs :path="cwd" @navigate="guardedLoadList">
+    <FileCrumbs
+      ref="crumbs"
+      :path="cwd"
+      :root-label="listing.rootLabel.value"
+      @navigate="guardedLoadList"
+    >
       <template #leading>
         <template v-for="ctrl in controls" :key="ctrl.param">
           <div v-if="controlVisible(ctrl.param)" class="w-36 shrink-0">
@@ -422,31 +560,35 @@ watch(
       v-model:filter="view.filter.value"
       v-model:sort-key="view.sortKey.value"
       v-model:sort-dir="view.sortDir.value"
+      v-model:show-hidden="view.showHidden.value"
       :can-upload="routes.canUpload.value"
+      :can-upload-folder="transfers.canUploadFolders.value"
       :can-mkdir="routes.canMkdir.value"
       :can-rename="canRename"
       :can-delete="canDelete"
-      :can-show-rename="routes.writable.value && Boolean(routes.rename.value)"
+      :can-show-rename="routes.canRename.value"
       :can-show-delete="
-        routes.writable.value &&
-        Boolean(routes.remove.value) &&
+        routes.canBulkDelete.value &&
         !(routes.selectable.value && selection.hasSelection.value)
       "
-      :download-href="preview.downloadHref.value"
-      :download-name="selected?.name"
+      :can-download="canDownload"
+      :can-search="routes.canSearch.value"
       :multiple-upload="transfers.multipleUpload.value"
-      :max-upload-bytes="transfers.maxUploadBytes.value"
+      :upload-title="transfers.uploadTitle.value"
       :upload-field-name="transfers.uploadFieldName.value"
       :mutating="mutating"
       :loading="listing.loading.value"
       :status-label="statusLabel"
-      :upload-progress="transfers.progress.value"
+      :hidden-count="view.hiddenCount.value"
+      :blocked-reason="routes.blockedReason.value"
       @upload="upload"
+      @upload-folder="folderDialog.open()"
       @mkdir="mkdirOpen = true"
       @rename="renameOpen = true"
       @delete="deleteOpen = true"
+      @download="downloadSelected"
       @refresh="guardedLoadList(cwd)"
-      @cancel-upload="transfers.cancelUpload"
+      @search="startSearch"
     />
 
     <div
@@ -485,7 +627,11 @@ watch(
     </div>
 
     <FileSelectionBar
-      v-if="routes.selectable.value && selection.hasSelection.value"
+      v-if="
+        !search.active.value &&
+        routes.selectable.value &&
+        selection.hasSelection.value
+      "
       :count="selection.count.value"
       :all-selected="selection.allSelected.value"
       :some-selected="selection.hasSelection.value"
@@ -504,10 +650,32 @@ watch(
       @delete="bulkDeleteOpen = true"
     />
 
-    <template v-if="viewMode === 'split'">
-      <div
-        v-if="splitPreviewHidden"
-        class="min-h-0 flex-1 bg-surface-50/40 dark:bg-surface-950/30"
+    <FileSearchResults
+      v-if="search.active.value"
+      class="min-h-0 flex-1"
+      :term="search.term.value"
+      :root="search.root.value"
+      :running="search.running.value"
+      :error="search.error.value"
+      :result="search.result.value"
+      @open="openSearchHit"
+      @reveal="revealSearchHit"
+      @cancel="search.cancel"
+      @close="closeSearch"
+      @retry="startSearch(search.term.value)"
+    />
+
+    <Splitter
+      v-else-if="viewMode === 'split'"
+      class="min-h-0 flex-1"
+      :class="previewShown ? '' : '[&>[data-pc-section=gutter]]:hidden'"
+      :gutter-size="4"
+      @resizeend="previewShown && (splitSizes = $event.sizes)"
+    >
+      <SplitterPanel
+        :size="previewShown ? splitSizes[0] : 100"
+        :min-size="15"
+        class="min-w-0 bg-surface-50/40 dark:bg-surface-950/30"
       >
         <FileEntryList
           ref="entryList"
@@ -518,74 +686,54 @@ watch(
           :empty-text="view.emptyText.value"
           :selectable="routes.selectable.value"
           :selected-paths="selection.paths.value"
+          :all-selected="selection.allSelected.value"
+          :some-selected="selection.hasSelection.value"
           :has-more="listing.canLoadMore.value"
           :can-upload="routes.canUpload.value"
+          :sort-key="view.sortKey.value"
+          :sort-dir="view.sortDir.value"
           @select="selectEntry"
           @open="openEntry"
           @retry="guardedLoadList(cwd)"
           @toggle="selection.toggle"
+          @toggle-all="selection.toggleAll"
           @load-more="listing.loadMore"
           @up="goUp"
           @select-range="selectRange"
           @select-all="selectAllVisible"
           @rename="renameFromList"
           @delete="deleteFromList"
+          @sort="view.sortBy"
+          @context="onEntryContext"
         />
-      </div>
-      <Splitter
-        v-else
-        class="min-h-0 flex-1"
-        :gutter-size="4"
-        @resizeend="splitSizes = $event.sizes"
+      </SplitterPanel>
+      <SplitterPanel
+        :size="previewShown ? splitSizes[1] : 0"
+        :min-size="30"
+        class="min-w-0"
+        :class="previewShown ? '' : 'hidden'"
       >
-        <SplitterPanel
-          :size="splitSizes[0]"
-          :min-size="15"
-          class="bg-surface-50/40 dark:bg-surface-950/30"
-        >
-          <FileEntryList
-            ref="entryList"
-            :entries="view.filtered.value"
-            :selected-path="selected?.path"
-            :loading="listing.loading.value"
-            :error="listing.error.value"
-            :empty-text="view.emptyText.value"
-            :selectable="routes.selectable.value"
-            :selected-paths="selection.paths.value"
-            :has-more="listing.canLoadMore.value"
-            :can-upload="routes.canUpload.value"
-            @select="selectEntry"
-            @open="openEntry"
-            @retry="guardedLoadList(cwd)"
-            @toggle="selection.toggle"
-            @load-more="listing.loadMore"
-            @up="goUp"
-            @select-range="selectRange"
-            @select-all="selectAllVisible"
-            @rename="renameFromList"
-            @delete="deleteFromList"
-          />
-        </SplitterPanel>
-        <SplitterPanel :size="splitSizes[1]" :min-size="30" class="min-w-0">
-          <FilePane
-            v-model:edit-content="preview.editContent.value"
-            :selected="selected"
-            :content="preview.content.value"
-            :can-edit="preview.canEdit.value"
-            :stream-src="preview.streamSrc.value"
-            :language="preview.language.value"
-            :loading="preview.loading.value"
-            :error="preview.error.value"
-            :mutating="mutating"
-            :saving="operation === 'save'"
-            :dirty="preview.dirty.value"
-            :download-href="preview.downloadHref.value"
-            @save="preview.save"
-            @retry="retryContent"
-          />
-        </SplitterPanel>
-      </Splitter>
-    </template>
+        <FilePane
+          v-model:edit-content="preview.editContent.value"
+          :selected="selected"
+          :content="preview.content.value"
+          :can-edit="preview.canEdit.value"
+          :stream-src="preview.streamSrc.value"
+          :language="preview.language.value"
+          :loading="preview.loading.value"
+          :error="preview.error.value"
+          :mutating="mutating"
+          :saving="operation === 'save'"
+          :dirty="preview.dirty.value"
+          :download-href="preview.downloadHref.value"
+          closable
+          @save="preview.save"
+          @retry="retryContent"
+          @download="downloadSelected"
+          @close="closePreview"
+        />
+      </SplitterPanel>
+    </Splitter>
 
     <FileEntryGrid
       v-else
@@ -607,13 +755,30 @@ watch(
     />
 
     <FileStatusBar
-      v-if="!listing.loading.value && (entries.length || listing.hasMore.value)"
+      v-if="
+        !search.active.value &&
+        !listing.loading.value &&
+        (entries.length || listing.hasMore.value)
+      "
       :label="listing.countLabel.value"
       :capped="listing.capped.value"
       :has-more="listing.hasMore.value"
       :can-load-more="listing.canLoadMore.value"
       :loading-more="listing.loadingMore.value"
       @load-more="listing.loadMore"
+    >
+      <span v-if="view.hiddenCount.value" class="min-w-0 truncate">
+        · {{ view.hiddenCount.value }} hidden
+      </span>
+    </FileStatusBar>
+
+    <FileTransferTray :connection-id="props.connectionId" />
+
+    <ResourceContextMenu
+      ref="contextMenu"
+      :connection-id="props.connectionId"
+      :menu="fileMenu.menu"
+      :model="fileMenu.items.value"
     />
 
     <Dialog
@@ -641,6 +806,7 @@ watch(
           :download-href="preview.downloadHref.value"
           @save="preview.save"
           @retry="retryContent"
+          @download="downloadSelected"
         />
       </div>
     </Dialog>
@@ -709,14 +875,15 @@ watch(
     </FileConfirmDialog>
 
     <FileConfirmDialog
-      :visible="Boolean(transfers.conflict.value)"
+      :visible="transferFeedback.conflicts.value.length > 0"
       header="Replace existing files?"
       confirm-label="Replace"
-      @update:visible="(open) => !open && (transfers.conflict.value = null)"
-      @confirm="transfers.replaceExisting"
+      @update:visible="(open) => !open && transferFeedback.skipConflicts()"
+      @confirm="transferFeedback.replaceConflicts"
     >
-      {{ transfers.conflict.value?.message }}. Uploading replaces the existing
-      {{ transfers.conflict.value?.files.length === 1 ? "file" : "files" }}.
+      {{ transferFeedback.conflictMessage.value }}. Uploading replaces the
+      existing
+      {{ transferFeedback.conflicts.value.length === 1 ? "file" : "files" }}.
     </FileConfirmDialog>
 
     <FileOperationDialog

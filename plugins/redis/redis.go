@@ -34,17 +34,78 @@ func (p *Plugin) Manifest() plugin.Manifest {
 				ValueTypes:     []string{"string", "hash", "list", "set", "zset"},
 				Delimiter:      ":",
 				MembersRouteID: "redis.key.members", MemberWriteRouteID: "redis.key.member.write", MemberDeleteRouteID: "redis.key.member.delete",
+				ExpireRouteID: "redis.key.expire", RenameRouteID: "redis.key.rename", CopyRouteID: "redis.key.copy",
+				OriginalKey: "original",
 			}},
 			{Key: "console", Label: "Console", Icon: icon("terminal"), Type: plugin.PanelTerminal, Source: &plugin.DataSource{RouteID: "redis.terminal", Method: plugin.MethodWS}, Config: plugin.TerminalConfig{Zoom: true, Search: true}},
+			{Key: "memory", Label: "Memory", Icon: icon("memory-stick"), Type: plugin.PanelDashboard, Config: memoryDashboard()},
+			{Key: "slowlog", Label: "Slow log", Icon: icon("timer"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "redis.slowlog.list"}, Config: slowlogTableConfig()},
 			{Key: "monitor", Label: "Monitor", Icon: icon("activity"), Type: plugin.PanelLogStream, Source: &plugin.DataSource{RouteID: "redis.monitor", Method: plugin.MethodWS}},
 			{Key: "clients", Label: "Clients", Icon: icon("users"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "redis.clients.list"}, Config: clientsTableConfig()},
 			{Key: "channels", Label: "Channels", Icon: icon("radio-tower"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "redis.channels.list"}, Config: channelsTableConfig()},
+			subscribePanel(),
 			{Key: "info", Label: "Info", Icon: icon("file-text"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "redis.info"}, Config: infoDetailConfig()},
 		},
+		Actions: clientActions(),
 		Streams: []plugin.Stream{
 			{ID: "redis.terminal", Kind: plugin.StreamTerminal, RouteID: "redis.terminal"},
 			{ID: "redis.monitor", Kind: plugin.StreamLogs, RouteID: "redis.monitor"},
+			{ID: "redis.pubsub.subscribe", Kind: plugin.StreamLogs, RouteID: "redis.pubsub.subscribe"},
 		},
+	}
+}
+
+func memoryDashboard() plugin.DashboardConfig {
+	return plugin.DashboardConfig{Cells: []plugin.Panel{
+		{Key: "bigkeys", Label: "Biggest keys (sample of up to 10,000 keys)", Icon: icon("key-round"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "redis.memory.keys"}, Config: bigKeysTableConfig(), Span: 2},
+		{Key: "prefixes", Label: "Memory by key prefix", Icon: icon("folder-tree"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "redis.memory.prefixes"}, Config: prefixTableConfig(), Span: 2},
+	}}
+}
+
+func bigKeysTableConfig() plugin.TableConfig {
+	return plugin.TableConfig{
+		Columns: []plugin.Column{
+			{Key: "key", Label: "Key", Sortable: true, Width: "24rem"},
+			{Key: "type", Label: "Type", Type: plugin.ColumnBadge, Sortable: true, Width: "7rem"},
+			{Key: "memory", Label: "Memory", Type: plugin.ColumnBytes, Sortable: true, Width: "8rem"},
+			{Key: "share", Label: "Share of sample", Type: plugin.ColumnPercent, Precision: oneDecimal(), Sortable: true, Width: "9rem"},
+			{Key: "items", Label: "Items", Type: plugin.ColumnNumber, Sortable: true, Width: "7rem"},
+			{Key: "ttl", Label: "TTL", Type: plugin.ColumnDuration, Sortable: true, Width: "7rem"},
+		},
+		EmptyText:   "No keys found in this database.",
+		Exportable:  true,
+		DefaultSort: &plugin.SortKey{Field: "memory", Desc: true},
+	}
+}
+
+func prefixTableConfig() plugin.TableConfig {
+	return plugin.TableConfig{
+		Columns: []plugin.Column{
+			{Key: "prefix", Label: "Prefix", Sortable: true},
+			{Key: "keys", Label: "Keys", Type: plugin.ColumnNumber, Sortable: true, Width: "8rem"},
+			{Key: "memory", Label: "Memory", Type: plugin.ColumnBytes, Sortable: true, Width: "8rem"},
+			{Key: "share", Label: "Share of sample", Type: plugin.ColumnPercent, Precision: oneDecimal(), Sortable: true, Width: "9rem"},
+		},
+		EmptyText:   "No keys found in this database.",
+		Exportable:  true,
+		DefaultSort: &plugin.SortKey{Field: "memory", Desc: true},
+	}
+}
+
+func slowlogTableConfig() plugin.TableConfig {
+	return plugin.TableConfig{
+		Columns: []plugin.Column{
+			{Key: "id", Label: "ID", Type: plugin.ColumnNumber, Sortable: true, Width: "6rem"},
+			{Key: "time", Label: "Logged", Type: plugin.ColumnDateTime, Sortable: true, Width: "12rem"},
+			{Key: "duration", Label: "Duration (µs)", Type: plugin.ColumnNumber, Sortable: true, Width: "9rem"},
+			{Key: "command", Label: "Command", Width: "32rem"},
+			{Key: "client", Label: "Client", Sortable: true, Width: "11rem"},
+			{Key: "name", Label: "Client name", Sortable: true},
+		},
+		EmptyText:         "No slow commands logged. Redis logs commands slower than slowlog-log-slower-than.",
+		Exportable:        true,
+		RefreshIntervalMs: 10000,
+		DefaultSort:       &plugin.SortKey{Field: "id", Desc: true},
 	}
 }
 
@@ -104,15 +165,37 @@ func overviewDetailConfig() plugin.ObjectDetailConfig {
 				{Key: "database", Label: "Database", Type: plugin.ColumnNumber},
 				{Key: "readOnly", Label: "Read only", Type: plugin.ColumnBool},
 			}},
-			{Title: "Activity", Layout: plugin.SectionStats, Fields: []plugin.ObjectDetailField{
+			{Title: "Server", Fields: []plugin.ObjectDetailField{
 				{Key: "role", Label: "Role", Type: plugin.ColumnBadge},
+				{Key: "redis_version", Label: "Version", Copy: true},
+				{Key: "redis_mode", Label: "Mode", Type: plugin.ColumnBadge},
+				{Key: "uptime_in_seconds", Label: "Uptime", Type: plugin.ColumnDuration},
+			}},
+			{Title: "Memory", Fields: []plugin.ObjectDetailField{
+				{Key: "used_memory", Label: "Used", Type: plugin.ColumnBytes},
+				{Key: "used_memory_peak", Label: "Peak", Type: plugin.ColumnBytes},
+				{Key: "maxmemory", Label: "Limit", Type: plugin.ColumnBytes},
+				{Key: "maxmemory_policy", Label: "Eviction policy"},
+			}},
+			{Title: "Keys", Fields: []plugin.ObjectDetailField{
+				{Key: "keys", Label: "Keys in database", Type: plugin.ColumnNumber},
+				{Key: "expires", Label: "With expiry", Type: plugin.ColumnNumber},
+				{Key: "hit_ratio", Label: "Hit ratio", Type: plugin.ColumnPercent},
+				{Key: "evicted_keys", Label: "Evicted", Type: plugin.ColumnNumber},
+			}},
+			{Title: "Activity", Layout: plugin.SectionStats, Fields: []plugin.ObjectDetailField{
 				{Key: "connected_clients", Label: "Clients", Type: plugin.ColumnNumber},
+				{Key: "blocked_clients", Label: "Blocked clients", Type: plugin.ColumnNumber},
 				{Key: "instantaneous_ops_per_sec", Label: "Throughput", Type: plugin.ColumnNumber, Unit: "ops/s"},
-				{Key: "used_memory", Label: "Memory", Type: plugin.ColumnBytes},
 				{Key: "total_commands_processed", Label: "Commands", Type: plugin.ColumnNumber},
 			}},
 		},
 	}
+}
+
+func oneDecimal() *int {
+	n := 1
+	return &n
 }
 
 // overviewDashboard keeps the first page compact. Full server INFO, clients,
@@ -126,6 +209,7 @@ func overviewDashboard() plugin.DashboardConfig {
 func clientsTableConfig() plugin.TableConfig {
 	return plugin.TableConfig{
 		Columns:           clientColumns(),
+		RowActionIDs:      []string{"redis.client.kill"},
 		EmptyText:         "No connected clients.",
 		Exportable:        true,
 		RefreshIntervalMs: 5000,

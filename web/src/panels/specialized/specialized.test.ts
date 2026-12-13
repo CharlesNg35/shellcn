@@ -5,7 +5,10 @@ import Button from "primevue/button";
 import ConfirmDialog from "primevue/confirmdialog";
 import { installFetch } from "@/test/fetchMock";
 import TracePanel from "./TracePanel.vue";
+import { createPinia, setActivePinia } from "pinia";
 import KVPanel from "./KVPanel.vue";
+
+beforeEach(() => setActivePinia(createPinia()));
 import HTTPClientPanel from "./HTTPClientPanel.vue";
 import DiffPanel from "./DiffPanel.vue";
 

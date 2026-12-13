@@ -237,6 +237,13 @@ export const smallSecondaryButtonClass = cn(
   "cursor-pointer",
 );
 
+// A sortable column heading in a custom list: flat text that keeps the
+// button focus ring.
+export const columnHeaderButtonClass = cn(
+  buttonBase,
+  "shrink-0 cursor-pointer gap-1 rounded px-0 py-0.5 text-xs text-surface-500 hover:text-surface-800 dark:text-surface-400 dark:hover:text-surface-100",
+);
+
 const overlay =
   "mt-1.5 origin-top overflow-hidden rounded-lg border border-surface-200 bg-surface-0 p-1 shadow-lg ring-1 ring-surface-950/5 dark:border-surface-700 dark:bg-surface-900 dark:ring-surface-0/5";
 const selectOverlay = cn(overlay, "p-0");

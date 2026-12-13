@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"sort"
 	"strconv"
@@ -15,6 +16,7 @@ import (
 
 	redisclient "github.com/redis/go-redis/v9"
 
+	"github.com/charlesng35/shellcn/plugins/shared/natsort"
 	"github.com/charlesng35/shellcn/plugins/shared/sqldb"
 	"github.com/charlesng35/shellcn/sdk/plugin"
 )
@@ -113,6 +115,12 @@ const (
 type keyScanner func(ctx context.Context, cursor uint64, match string, count int64) ([]string, uint64, error)
 
 func routes() []plugin.Route {
+	out := append(baseRoutes(), keyOpRoutes()...)
+	out = append(out, adminRoutes()...)
+	return append(out, pubsubRoutes()...)
+}
+
+func baseRoutes() []plugin.Route {
 	return []plugin.Route{
 		{ID: "redis.overview", Method: plugin.MethodGet, Path: "/overview", Permission: "redis.read", Risk: plugin.RiskSafe, AuditEvent: "redis.overview", Handle: overview},
 		{ID: "redis.info", Method: plugin.MethodGet, Path: "/info", Permission: "redis.read", Risk: plugin.RiskSafe, AuditEvent: "redis.info", Handle: infoRoute},
@@ -248,17 +256,52 @@ func overview(rc *plugin.RequestContext) (any, error) {
 			out[key] = v
 		}
 	}
+	for _, key := range overviewNumericKeys() {
+		if n, err := strconv.ParseFloat(sections[key], 64); err == nil {
+			out[key] = n
+		}
+	}
+	keys := int64(0)
 	if v, ok := sections[db]; ok {
 		out["keyspace"] = v
+		fields := parseInfoFields(v)
+		keys, _ = strconv.ParseInt(fields["keys"], 10, 64)
+		if expires, err := strconv.ParseInt(fields["expires"], 10, 64); err == nil {
+			out["expires"] = expires
+		}
+	}
+	out["keys"] = keys
+	if ratio, ok := hitRatio(sections["keyspace_hits"], sections["keyspace_misses"]); ok {
+		out["hit_ratio"] = ratio
 	}
 	return out, nil
+}
+
+// overviewNumericKeys are the INFO fields the overview shows typed (bytes,
+// durations, counts), so they travel as numbers.
+func overviewNumericKeys() []string {
+	return []string{
+		"uptime_in_seconds", "connected_clients", "blocked_clients", "instantaneous_ops_per_sec",
+		"used_memory", "used_memory_peak", "maxmemory", "total_commands_processed",
+		"keyspace_hits", "keyspace_misses", "evicted_keys", "expired_keys",
+	}
+}
+
+// hitRatio is the share of key lookups that found their key, in percent.
+func hitRatio(hits, misses string) (float64, bool) {
+	h, errH := strconv.ParseFloat(hits, 64)
+	m, errM := strconv.ParseFloat(misses, 64)
+	if errH != nil || errM != nil || h+m == 0 {
+		return 0, false
+	}
+	return math.Round(h*1000/(h+m)) / 10, true
 }
 
 func overviewInfoKeys() []string {
 	return []string{
 		"redis_version", "redis_mode", "role",
 		"connected_clients", "blocked_clients", "tracking_clients",
-		"used_memory", "used_memory_peak", "used_memory_human", "used_memory_peak_human", "mem_fragmentation_ratio",
+		"used_memory_human", "used_memory_peak_human", "mem_fragmentation_ratio", "maxmemory_policy",
 		"total_commands_processed", "instantaneous_ops_per_sec", "keyspace_hits", "keyspace_misses",
 	}
 }
@@ -348,7 +391,7 @@ func listKeys(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	sort.SliceStable(items, func(i, j int) bool { return items[i].Key < items[j].Key })
+	sort.SliceStable(items, func(i, j int) bool { return natsort.Less(items[i].Key, items[j].Key) })
 	nextCursor := ""
 	if next != 0 {
 		nextCursor = strconv.FormatUint(next, 10)
@@ -437,6 +480,9 @@ func listClients(rc *plugin.RequestContext) (any, error) {
 		return nil, redisErr(err)
 	}
 	rows := parseClientList(raw)
+	for _, row := range rows {
+		row["_id"] = fmt.Sprint(row["id"])
+	}
 	return plugin.PageRows(rc, rows)
 }
 

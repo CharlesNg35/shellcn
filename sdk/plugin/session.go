@@ -89,6 +89,14 @@ type Plugin interface {
 	Connect(ctx context.Context, cfg ConnectConfig) (Session, error)
 }
 
+// RouteGate is an optional Session capability: the routes this connection
+// refuses outright, keyed by route ID, with the reason shown to the user (a
+// read-only connection refuses its writes). The core rejects them before the
+// handler runs, and panels disable the matching controls with the reason.
+type RouteGate interface {
+	BlockedRoutes() map[string]string
+}
+
 // HTTPProxy is an optional Session capability for browser-accessible upstreams.
 type HTTPProxy interface {
 	ServeHTTPProxy(w http.ResponseWriter, r *http.Request)

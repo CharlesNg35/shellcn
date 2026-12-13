@@ -1,6 +1,7 @@
 import { computed, type ComputedRef, type Ref } from "vue";
 import type { FileBrowserConfig } from "@/types/projection";
 import type { PanelProps } from "../../core/types";
+import { useBlockedRoutes } from "../../shared/useBlockedRoutes";
 
 export interface FileRoutes {
   config: ComputedRef<FileBrowserConfig | undefined>;
@@ -16,14 +17,19 @@ export interface FileRoutes {
   copy: ComputedRef<string | undefined>;
   chmod: ComputedRef<string | undefined>;
   archive: ComputedRef<string | undefined>;
+  search: ComputedRef<string | undefined>;
   writable: ComputedRef<boolean>;
   canUpload: ComputedRef<boolean>;
   canMkdir: ComputedRef<boolean>;
+  canRename: ComputedRef<boolean>;
+  canWrite: ComputedRef<boolean>;
   canBulkDelete: ComputedRef<boolean>;
   canMove: ComputedRef<boolean>;
   canCopy: ComputedRef<boolean>;
   canChmod: ComputedRef<boolean>;
   canArchive: ComputedRef<boolean>;
+  canSearch: ComputedRef<boolean>;
+  blockedReason: ComputedRef<string | undefined>;
   selectable: ComputedRef<boolean>;
   ctx: ComputedRef<{
     resource: PanelProps["resource"];
@@ -56,17 +62,27 @@ export function useFileRoutes(
   const copy = route("copy");
   const chmod = route("chmod");
   const archive = route("archive");
+  const search = route("search");
   const upload = computed(() => config.value?.upload?.routeId);
 
+  const blocked = useBlockedRoutes(() => props.connectionId);
   const writableRoute = (id: Ref<string | undefined>) =>
-    computed(() => writable.value && Boolean(id.value));
+    computed(() => writable.value && blocked.allowed(id.value));
+  // A session that refuses this browser's writes (a read-only connection)
+  // says why once, for the whole toolbar.
+  const blockedReason = computed(() =>
+    writable.value ? blocked.reason(upload.value ?? mkdir.value) : undefined,
+  );
   const canUpload = writableRoute(upload);
   const canMkdir = writableRoute(mkdir);
+  const canRename = writableRoute(rename);
+  const canWrite = writableRoute(write);
   const canBulkDelete = writableRoute(remove);
   const canMove = writableRoute(move);
   const canCopy = writableRoute(copy);
   const canChmod = writableRoute(chmod);
   const canArchive = computed(() => Boolean(archive.value));
+  const canSearch = computed(() => Boolean(search.value));
   const selectable = computed(
     () =>
       canBulkDelete.value ||
@@ -103,14 +119,19 @@ export function useFileRoutes(
     copy,
     chmod,
     archive,
+    search,
     writable,
     canUpload,
     canMkdir,
+    canRename,
+    canWrite,
     canBulkDelete,
     canMove,
     canCopy,
     canChmod,
     canArchive,
+    canSearch,
+    blockedReason,
     selectable,
     ctx,
     params,

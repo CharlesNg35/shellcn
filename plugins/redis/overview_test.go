@@ -19,7 +19,7 @@ var infoSections = map[string]string{
 	"replication": "role:master\r\nconnected_slaves:0\r\n",
 	"clients":     "connected_clients:3\r\nblocked_clients:0\r\n",
 	"memory":      "used_memory:1048576\r\nused_memory_human:1.00M\r\n",
-	"stats":       "instantaneous_ops_per_sec:4\r\nkeyspace_hits:7\r\n",
+	"stats":       "instantaneous_ops_per_sec:4\r\nkeyspace_hits:7\r\nkeyspace_misses:0\r\n",
 	"keyspace":    "db0:keys=2,expires=0,avg_ttl=0\r\n",
 }
 
@@ -107,7 +107,37 @@ func TestOverviewReportsTheServerRole(t *testing.T) {
 	if got["role"] != "master" {
 		t.Fatalf("overview role = %v, want master from INFO replication", got["role"])
 	}
-	if got["redis_version"] != "7.4.1" || got["used_memory"] != "1048576" {
+	if got["redis_version"] != "7.4.1" || got["used_memory"] != float64(1048576) {
 		t.Fatalf("overview lost other sections: %#v", got)
+	}
+}
+
+func TestOverviewReportsKeysMemoryAndHitRatio(t *testing.T) {
+	client := redisclient.NewClient(&redisclient.Options{Addr: fakeInfoServer(t), Protocol: 2, DisableIdentity: true})
+	t.Cleanup(func() { _ = client.Close() })
+	s := &Session{client: client, opts: options{Timeout: 5 * time.Second}}
+
+	out, err := callRoute(s, overview, nil, nil)
+	if err != nil {
+		t.Fatalf("overview: %v", err)
+	}
+	got := out.(map[string]any)
+	if got["keys"] != int64(2) || got["expires"] != int64(0) {
+		t.Fatalf("key counts = %v/%v, want 2/0 from the db0 keyspace line", got["keys"], got["expires"])
+	}
+	if got["used_memory"] != float64(1048576) || got["connected_clients"] != float64(3) {
+		t.Fatalf("typed fields must be numbers: %#v", got)
+	}
+	if got["hit_ratio"] != float64(100) {
+		t.Fatalf("hit ratio = %v, want 100 (7 hits, no misses)", got["hit_ratio"])
+	}
+}
+
+func TestHitRatioRoundsToOneDecimal(t *testing.T) {
+	if r, ok := hitRatio("2", "1"); !ok || r != 66.7 {
+		t.Fatalf("hitRatio(2,1) = %v %v, want 66.7", r, ok)
+	}
+	if _, ok := hitRatio("0", "0"); ok {
+		t.Fatal("no lookups has no ratio")
 	}
 }

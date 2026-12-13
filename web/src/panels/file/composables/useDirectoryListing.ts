@@ -1,7 +1,10 @@
 import { computed, ref, shallowRef } from "vue";
 import type { FileEntry, Page } from "@/types/projection";
 
-export type FileListPage = Page<FileEntry> & { path?: string };
+export type FileListPage = Page<FileEntry> & {
+  path?: string;
+  rootLabel?: string;
+};
 
 // A directory can hold far more entries than a tab can render: the panel takes
 // one page on open and every further page needs an explicit "Load more" (or a
@@ -36,6 +39,7 @@ export function useDirectoryListing(options: DirectoryListingOptions) {
   const loadingMore = ref(false);
   const cursor = ref<string | undefined>(undefined);
   const error = ref<string | null>(null);
+  const rootLabel = ref<string | undefined>(undefined);
   let request = 0;
 
   const hasMore = computed(() => cursor.value !== undefined);
@@ -64,6 +68,7 @@ export function useDirectoryListing(options: DirectoryListingOptions) {
       entries.value = page.items;
       cursor.value = page.nextCursor || undefined;
       cwd.value = resolvedListPath(path, page);
+      rootLabel.value = page.rootLabel || undefined;
     } catch (e) {
       if (current !== request) return;
       error.value = (e as Error).message;
@@ -99,6 +104,7 @@ export function useDirectoryListing(options: DirectoryListingOptions) {
     loading,
     loadingMore,
     error,
+    rootLabel,
     hasMore,
     capped,
     canLoadMore,
