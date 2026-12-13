@@ -183,8 +183,14 @@ func PanelConfigSchemas() PanelConfigSchemaMap {
 				prop("tail", boolProp()),
 			),
 		},
-		PanelDocument: {Type: "object", Properties: props()},
-		PanelEnroll:   {Type: "object", Properties: props()},
+		PanelDocument: {
+			Type: "object",
+			Properties: props(
+				prop("contentField", stringProp()),
+				prop("language", stringProp()),
+			),
+		},
+		PanelEnroll: {Type: "object", Properties: props()},
 		PanelForm: {
 			Type: "object",
 			Properties: props(
@@ -292,6 +298,9 @@ func PanelConfigSchemas() PanelConfigSchemaMap {
 				prop("completionRouteId", stringProp()),
 				prop("completionParams", stringMap()),
 				prop("exportable", boolProp()),
+				prop("controls", array(streamControl())),
+				prop("runAtCursor", boolProp()),
+				prop("explain", boolProp()),
 			),
 		},
 		PanelHTTPClient: {

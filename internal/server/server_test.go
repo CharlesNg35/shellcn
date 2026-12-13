@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -222,6 +223,14 @@ func (testPlugin) Routes() []plugin.Route {
 				n, _ := c.Read(buf)
 				_, _ = c.Write(buf[:n])
 				return nil
+			},
+		},
+		{
+			ID: "tester.sink", Method: plugin.MethodWS, Permission: "tester.read", Risk: plugin.RiskSafe, AuditEvent: "tester.sink",
+			Stream: func(_ *plugin.RequestContext, c plugin.ClientStream) error {
+				n, err := io.Copy(io.Discard, c)
+				_, _ = c.Write([]byte("read " + strconv.FormatInt(n, 10)))
+				return err
 			},
 		},
 		{
@@ -530,6 +539,7 @@ func newHarness(t *testing.T, opts ...func(*server.Deps)) *harness {
 		Enrollments: enrollments, Tunnels: tunnels, Leases: leases, Instance: instance, Protocols: service.NewProtocolService(st.ProtocolSettings),
 		Users: users, TwoFactor: twoFactor, Invitations: invitations,
 		Recording: recEngine, Recordings: recordings,
+		QueryHistory: service.NewQueryHistoryService(st.QueryHistory, st.SavedQueries, vault),
 		AI: aiconfig.New(st.AIProviders, vault, config.AIConfig{
 			Kind: "openai", Name: "Shared", APIKey: "sk-global-secret", Model: "gpt-4o",
 		}),

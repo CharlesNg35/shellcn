@@ -81,6 +81,10 @@ func queryStream(rc *plugin.RequestContext, client plugin.ClientStream) error {
 		return err
 	}
 	database := paramOf(rc, "database")
+	schema, err := pgIdent.Optional(paramOf(rc, "schema"))
+	if err != nil {
+		return err
+	}
 	return sqldb.QueryStream{
 		Syntax:         sqldb.PostgresSyntax,
 		ReadOnly:       s.opts.ReadOnly,
@@ -90,8 +94,10 @@ func queryStream(rc *plugin.RequestContext, client plugin.ClientStream) error {
 		RowLimit:       s.opts.RowLimit,
 		RedactPatterns: s.opts.RedactPatterns,
 		Requests:       s.requests,
+		Locate:         locateError,
+		Explainer:      explainer{},
 		Open: func(ctx context.Context) (sqldb.QueryConn, error) {
-			return s.openQueryConn(ctx, database)
+			return s.openQueryConn(ctx, database, schema)
 		},
 	}.Serve(rc, client)
 }
@@ -105,7 +111,9 @@ type queryConn struct {
 	ownTx bool
 }
 
-func (s *Session) openQueryConn(ctx context.Context, database string) (*queryConn, error) {
+// openQueryConn connects to database with schema first on the search path,
+// so a console opened on a schema resolves its unqualified names there.
+func (s *Session) openQueryConn(ctx context.Context, database, schema string) (*queryConn, error) {
 	cfg, err := s.connConfig(database)
 	if err != nil {
 		return nil, err
@@ -114,8 +122,20 @@ func (s *Session) openQueryConn(ctx context.Context, database string) (*queryCon
 	if err != nil {
 		return nil, fmt.Errorf("%w: open PostgreSQL query connection: %v", plugin.ErrUnavailable, err)
 	}
+	if schema != "" {
+		if _, err := conn.Exec(ctx, setSearchPath, schema); err != nil {
+			_ = conn.Close(ctx)
+			return nil, pgErr(err)
+		}
+	}
 	return &queryConn{conn: conn}, nil
 }
+
+// setSearchPath puts the chosen schema first and keeps the default path's
+// "$user" and public around it, without naming public twice.
+const setSearchPath = `SELECT set_config('search_path',
+	'"$user", ' || format('%I', $1::text) || CASE WHEN $1::text = 'public' THEN '' ELSE ', public' END,
+	false)`
 
 func (c *queryConn) Broken() bool { return c.conn.IsClosed() }
 

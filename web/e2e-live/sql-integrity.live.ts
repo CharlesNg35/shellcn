@@ -114,7 +114,7 @@ test.describe("PostgreSQL", () => {
       "BEGIN",
     ]) {
       await runSql(page, sql);
-      await expect(page.getByRole("main").getByRole("status")).toContainText(
+      await expect(page.getByRole("main").getByRole("alert")).toContainText(
         "read-only",
       );
     }
@@ -286,7 +286,7 @@ test.describe("PostgreSQL", () => {
     const cancel = page.getByRole("button", { name: "Cancel query" });
     await expect(cancel).toBeVisible();
     await cancel.click();
-    await expect(page.getByRole("main").getByRole("status")).toContainText(
+    await expect(page.getByRole("main").getByRole("alert")).toContainText(
       "query cancelled",
       { timeout: 5_000 },
     );
@@ -390,7 +390,7 @@ test.describe("PostgreSQL", () => {
     );
     await expect(
       page.locator('[data-test="query-result-toolbar"]'),
-    ).toContainText("UPDATE 1");
+    ).toContainText("1 row updated");
   });
 });
 

@@ -32,6 +32,8 @@ func NewMemory() *Store {
 		AIConversations:      &memAIConversationStore{m: map[string]models.AIConversation{}},
 		AIMessages:           &memAIMessageStore{m: map[string][]models.AIMessage{}},
 		LiveStateLeases:      &memLiveStateLeaseStore{m: map[string]models.LiveStateLease{}},
+		QueryHistory:         &memQueryHistoryStore{m: map[string]models.QueryHistoryEntry{}},
+		SavedQueries:         &memSavedQueryStore{m: map[string]models.SavedQuery{}},
 	}
 }
 

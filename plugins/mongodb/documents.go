@@ -395,6 +395,9 @@ func parseExtJSON(raw string) (bson.M, error) {
 	if raw == "" {
 		return nil, fmt.Errorf("%w: document is empty", plugin.ErrInvalidInput)
 	}
+	if err := checkNesting(raw); err != nil {
+		return nil, err
+	}
 	var doc bson.M
 	if err := bson.UnmarshalExtJSON([]byte(raw), false, &doc); err != nil {
 		return nil, fmt.Errorf("%w: invalid MongoDB Extended JSON: %v", plugin.ErrInvalidInput, err)

@@ -42,6 +42,9 @@ export interface ResolveContext {
   // response carries an action's JSON result so a follow-up panel's params can
   // reference ${response.x} (see the open_panel action effect).
   response?: Record<string, unknown> | null;
+  // controls carries a panel's picker values, so one picker's option source
+  // can follow another (${control.database}).
+  controls?: Record<string, string> | null;
 }
 
 function withScope(
@@ -84,6 +87,9 @@ export function lookupRaw(expr: string, ctx: ResolveContext): unknown {
   }
   if (expr.startsWith("response.")) {
     return lookupPath(ctx.response, expr.slice("response.".length));
+  }
+  if (expr.startsWith("control.")) {
+    return ctx.controls?.[expr.slice("control.".length)];
   }
   return undefined;
 }

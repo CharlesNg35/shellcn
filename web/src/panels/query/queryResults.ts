@@ -1,3 +1,30 @@
+export interface TextRange {
+  from: number;
+  to: number;
+  line?: boolean;
+}
+
+export interface PlanColumn {
+  key: string;
+  label: string;
+  numeric?: boolean;
+}
+
+export interface PlanNode {
+  title: string;
+  detail?: string[];
+  values?: Record<string, unknown>;
+  children?: PlanNode[];
+}
+
+export interface QueryPlan {
+  analyze?: boolean;
+  columns: PlanColumn[];
+  nodes: PlanNode[];
+  summary?: { label: string; value: string }[];
+  raw?: string;
+}
+
 export interface StatementResult {
   columns: string[];
   columnTypes?: string[];
@@ -8,6 +35,7 @@ export interface StatementResult {
   commandTag?: string;
   truncated?: boolean;
   rowLimit?: number;
+  range?: TextRange;
 }
 
 export interface QueryFrame extends Partial<StatementResult> {
@@ -16,7 +44,10 @@ export interface QueryFrame extends Partial<StatementResult> {
   requiresConfirmation?: boolean;
   confirmMessage?: string;
   statementIndex?: number;
+  statementRange?: TextRange;
+  errorRange?: TextRange;
   statements?: StatementResult[];
+  plan?: QueryPlan;
   inTransaction?: boolean;
   transactionPrepared?: boolean;
   // Interim frame while the rest of a result past the row limit is read and
@@ -53,17 +84,51 @@ export function statementResults(frame: QueryFrame): StatementResult[] {
       commandTag: frame.commandTag,
       truncated: frame.truncated,
       rowLimit: frame.rowLimit,
+      range: frame.range,
     },
   ];
 }
 
+const WRITE_TAG =
+  /^(insert|update|delete|replace|merge|create|drop|alter|rename)\b/i;
+
 export function resultSummary(result: StatementResult): string {
   if (result.truncated && result.rowLimit) {
-    return `first ${result.rowLimit} rows`;
+    return `first ${result.rowLimit.toLocaleString()} rows`;
   }
-  if (result.commandTag) return result.commandTag;
+  const tag = result.commandTag?.trim();
+  // A write that also returns rows (RETURNING, a Mongo write's reply) is
+  // summarised by what it changed.
+  if (tag && (result.columns.length === 0 || WRITE_TAG.test(tag))) {
+    return affectedSummary(tag);
+  }
   const count = result.rowCount ?? result.rows.length;
-  return `${count} ${count === 1 ? "row" : "rows"}`;
+  return `${count.toLocaleString()} ${count === 1 ? "row" : "rows"}`;
+}
+
+// A DML tag such as "UPDATE 3" or "INSERT 0 2" reads as the rows it changed.
+function affectedSummary(tag: string): string {
+  const match = /^(INSERT|UPDATE|DELETE|MERGE|REPLACE|COPY)\b.*?(\d+)$/i.exec(
+    tag.trim(),
+  );
+  if (!match) return tag;
+  const count = Number(match[2]);
+  const verb = match[1].toUpperCase();
+  const past: Record<string, string> = {
+    INSERT: "inserted",
+    UPDATE: "updated",
+    DELETE: "deleted",
+    MERGE: "merged",
+    REPLACE: "replaced",
+    COPY: "copied",
+  };
+  return `${count.toLocaleString()} ${count === 1 ? "row" : "rows"} ${past[verb]}`;
+}
+
+export function elapsedLabel(ms: number | undefined): string {
+  if (ms == null) return "";
+  if (ms < 1000) return `${ms} ms`;
+  return `${(ms / 1000).toFixed(ms < 10_000 ? 2 : 1)} s`;
 }
 
 // Large values are capped for the grid; the full value stays in the result

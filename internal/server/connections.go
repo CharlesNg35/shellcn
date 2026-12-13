@@ -338,6 +338,13 @@ func (s *Server) cleanupConnectionDependents(ctx context.Context, connID string)
 			}
 		}
 	}
+	// Query text can carry secrets; it must not outlive the connection.
+	if err := s.deps.Store.QueryHistory.DeleteByConnection(ctx, connID); err != nil {
+		s.deps.Logger.Warn("cleanup query history failed", "connection", connID, "err", err)
+	}
+	if err := s.deps.Store.SavedQueries.DeleteByConnection(ctx, connID); err != nil {
+		s.deps.Logger.Warn("cleanup saved queries failed", "connection", connID, "err", err)
+	}
 	if enrs, err := s.deps.Store.Enrollments.ListByConnection(ctx, connID); err == nil {
 		for _, e := range enrs {
 			if e.Status == models.EnrollmentPending || e.Status == models.EnrollmentOnline {

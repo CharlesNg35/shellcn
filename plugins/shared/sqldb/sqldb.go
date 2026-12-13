@@ -30,6 +30,10 @@ type QueryRequest struct {
 	Query     string `json:"query"`
 	Confirm   bool   `json:"confirm,omitempty"`
 	RequestID string `json:"requestId,omitempty"`
+	// Cursor, in UTF-16 code units, runs only the statement it sits in.
+	Cursor *int `json:"cursor,omitempty"`
+	// Explain shows the plan of the one statement instead of its rows.
+	Explain ExplainMode `json:"explain,omitempty"`
 }
 
 type QueryResult struct {
@@ -44,6 +48,8 @@ type QueryResult struct {
 	Truncated   bool              `json:"truncated,omitempty"`
 	RowLimit    int               `json:"rowLimit,omitempty"`
 	Statements  []StatementResult `json:"statements,omitempty"`
+	// Plan answers an explain request.
+	Plan *Plan `json:"plan,omitempty"`
 	// InTransaction reports a transaction left open on the tab's connection.
 	InTransaction bool `json:"inTransaction,omitempty"`
 	// TransactionPrepared reports that the open transaction is prepared and
@@ -63,6 +69,8 @@ type StatementResult struct {
 	// rest was never transferred.
 	Truncated bool `json:"truncated,omitempty"`
 	RowLimit  int  `json:"rowLimit,omitempty"`
+	// Range is where the statement sits in the request query.
+	Range *TextRange `json:"range,omitempty"`
 }
 
 type ColumnSpec struct {

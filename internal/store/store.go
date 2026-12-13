@@ -243,6 +243,43 @@ type AIMessageStore interface {
 	DeleteByConversation(ctx context.Context, conversationID string) error
 }
 
+// QueryHistoryStore persists query-editor runs (user + connection scoped).
+// Lists are newest first.
+type QueryHistoryStore interface {
+	Create(ctx context.Context, e *models.QueryHistoryEntry) error
+	Get(ctx context.Context, ownerID, id string) (models.QueryHistoryEntry, error)
+	// Page returns entries newest first; a zero Limit returns them all.
+	Page(ctx context.Context, ownerID, connectionID string, q HistoryQuery) ([]models.QueryHistoryEntry, error)
+	// Touch moves an entry to the top again with a new outcome.
+	Touch(ctx context.Context, e *models.QueryHistoryEntry) error
+	Delete(ctx context.Context, ownerID, id string) error
+	DeleteAll(ctx context.Context, ownerID, connectionID string) error
+	// Prune keeps the newest keep entries of the owner and connection.
+	Prune(ctx context.Context, ownerID, connectionID string, keep int) error
+	// DeleteByConnection removes every user's entries for a connection.
+	DeleteByConnection(ctx context.Context, connectionID string) error
+}
+
+// HistoryQuery selects a page of history. An empty Scope matches every
+// scope; Before is the id of the last entry of the previous page.
+type HistoryQuery struct {
+	Scope  string
+	Before string
+	Limit  int
+}
+
+// SavedQueryStore persists named queries (user + connection scoped), ordered
+// by name.
+type SavedQueryStore interface {
+	Create(ctx context.Context, q *models.SavedQuery) error
+	Get(ctx context.Context, ownerID, id string) (models.SavedQuery, error)
+	List(ctx context.Context, ownerID, connectionID string) ([]models.SavedQuery, error)
+	Update(ctx context.Context, q *models.SavedQuery) error
+	Delete(ctx context.Context, ownerID, id string) error
+	// DeleteByConnection removes every user's saved queries for a connection.
+	DeleteByConnection(ctx context.Context, connectionID string) error
+}
+
 type LiveStateLeaseStore interface {
 	Claim(ctx context.Context, lease *models.LiveStateLease, replace bool, now time.Time) (models.LiveStateLease, error)
 	Get(ctx context.Context, key string, now time.Time) (models.LiveStateLease, error)
@@ -273,6 +310,8 @@ type Store struct {
 	AIConversations      AIConversationStore
 	AIMessages           AIMessageStore
 	LiveStateLeases      LiveStateLeaseStore
+	QueryHistory         QueryHistoryStore
+	SavedQueries         SavedQueryStore
 
 	close func() error
 }

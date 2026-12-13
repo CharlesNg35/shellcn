@@ -677,7 +677,14 @@
     },
     "document": {
       "type": "object",
-      "properties": {}
+      "properties": {
+        "contentField": {
+          "type": "string"
+        },
+        "language": {
+          "type": "string"
+        }
+      }
     },
     "enroll": {
       "type": "object",
@@ -1315,11 +1322,61 @@
         "completionRouteId": {
           "type": "string"
         },
+        "controls": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "label": {
+                "type": "string"
+              },
+              "optionsSource": {
+                "type": "object",
+                "properties": {
+                  "method": {
+                    "type": "string",
+                    "enum": [
+                      "GET",
+                      "POST",
+                      "PUT",
+                      "PATCH",
+                      "DELETE",
+                      "WS"
+                    ]
+                  },
+                  "params": {
+                    "type": "object",
+                    "properties": {
+                      "*": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "routeId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "routeId"
+                ]
+              },
+              "param": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "param"
+            ]
+          }
+        },
         "emptyText": {
           "type": "string"
         },
         "executeLabel": {
           "type": "string"
+        },
+        "explain": {
+          "type": "boolean"
         },
         "exportable": {
           "type": "boolean"
@@ -1332,6 +1389,9 @@
         },
         "language": {
           "type": "string"
+        },
+        "runAtCursor": {
+          "type": "boolean"
         },
         "runningLabel": {
           "type": "string"

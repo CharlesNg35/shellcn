@@ -75,7 +75,7 @@ func serverResource() plugin.ResourceType {
 				{Key: "overview", Label: "Overview", Icon: icon("layout-dashboard"), Type: plugin.PanelDashboard, Config: serverOverviewDashboard()},
 				{Key: "databases", Label: "Databases", Icon: icon("database"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mongodb.databases.list"}, Config: databasesTableConfig()},
 				{Key: "operations", Label: "Operations", Icon: icon("activity"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mongodb.current_ops.list"}, Config: currentOpsTableConfig()},
-				{Key: "console", Label: "Console", Icon: icon("terminal"), Type: plugin.PanelQueryEditor, Source: &plugin.DataSource{RouteID: "mongodb.command", Method: plugin.MethodWS}, Config: commandConfig(`{"serverStatus": 1}`)},
+				{Key: "console", Label: "Console", Icon: icon("terminal"), Type: plugin.PanelQueryEditor, Source: &plugin.DataSource{RouteID: "mongodb.command", Method: plugin.MethodWS}, Config: commandConfig("show dbs", "")},
 			},
 		},
 	}
@@ -101,7 +101,7 @@ func databaseResource() plugin.ResourceType {
 				{Key: "overview", Label: "Overview", Icon: icon("gauge"), Type: plugin.PanelDashboard, Config: databaseOverviewDashboard()},
 				{Key: "collections", Label: "Collections", Icon: icon("folders"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mongodb.collections.list", Params: map[string]string{"database": "${resource.uid}"}}, Config: collectionsTableConfig([]string{"mongodb.collection.create"}, []string{"mongodb.collection.drop"}, "${resource.uid}")},
 				{Key: "operations", Label: "Operations", Icon: icon("activity"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mongodb.current_ops.list", Params: map[string]string{"database": "${resource.uid}"}}, Config: currentOpsTableConfig()},
-				{Key: "console", Label: "Console", Icon: icon("terminal"), Type: plugin.PanelQueryEditor, Source: &plugin.DataSource{RouteID: "mongodb.command", Method: plugin.MethodWS, Params: map[string]string{"database": "${resource.uid}"}}, Config: commandConfig(`{"serverStatus": 1}`)},
+				{Key: "console", Label: "Console", Icon: icon("terminal"), Type: plugin.PanelQueryEditor, Source: &plugin.DataSource{RouteID: "mongodb.command", Method: plugin.MethodWS, Params: map[string]string{"database": "${resource.uid}"}}, Config: commandConfig("db.stats()", "${resource.uid}")},
 			},
 		},
 	}
@@ -125,7 +125,7 @@ func collectionResource() plugin.ResourceType {
 				{Key: "operations", Label: "Operations", Icon: icon("activity"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mongodb.current_ops.list", Params: collectionParams()}, Config: currentOpsTableConfig()},
 				{Key: "validation", Label: "Validation", Icon: icon("shield-check"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "mongodb.collection.validation", Params: collectionParams()}, Config: collectionValidationDetailConfig()},
 				{Key: "stats", Label: "Stats", Icon: icon("bar-chart-3"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "mongodb.collection.stats", Params: collectionParams()}, Config: collectionStatsDetailConfig()},
-				{Key: "console", Label: "Console", Icon: icon("terminal"), Type: plugin.PanelQueryEditor, Source: &plugin.DataSource{RouteID: "mongodb.command", Method: plugin.MethodWS, Params: map[string]string{"database": "${resource.namespace}"}}, Config: commandConfig(`{"find": "${resource.name}", "filter": {}, "limit": 50}`)},
+				{Key: "console", Label: "Console", Icon: icon("terminal"), Type: plugin.PanelQueryEditor, Source: &plugin.DataSource{RouteID: "mongodb.command", Method: plugin.MethodWS, Params: map[string]string{"database": "${resource.namespace}"}}, Config: commandConfig(`db.getCollection("${resource.name}").find({}).limit(50)`, "${resource.namespace}")},
 			},
 		},
 	}
@@ -282,17 +282,27 @@ func currentOpsTableConfig() plugin.TableConfig {
 	return plugin.TableConfig{Columns: currentOpColumns(), EmptyText: "No current operations.", Exportable: true, RefreshIntervalMs: 3000, DefaultSort: &plugin.SortKey{Field: "secsRunning", Desc: true}, RowClick: plugin.RowClickDetail}
 }
 
-func commandConfig(initial string) plugin.QueryEditorConfig {
-	return plugin.QueryEditorConfig{
-		Language:          "json",
-		Label:             "MongoDB command",
-		ExecuteLabel:      "Run command",
+// commandConfig is a mongosh-style console; raw command documents still work.
+func commandConfig(initial, database string) plugin.QueryEditorConfig {
+	cfg := plugin.QueryEditorConfig{
+		Language:          "mongosh",
+		Label:             "MongoDB shell",
+		ExecuteLabel:      "Run",
 		RunningLabel:      "Running...",
-		EmptyText:         "Run a MongoDB command document to see results.",
+		EmptyText:         `Run a shell statement such as db.customers.find({ status: "active" }) to see results.`,
 		InitialQuery:      initial,
 		CompletionRouteID: "mongodb.completion",
 		Exportable:        true,
+		RunAtCursor:       true,
+		Controls: []plugin.StreamControl{{
+			Param: "database", Label: "Database",
+			OptionsSource: &plugin.DataSource{RouteID: "mongodb.console.databases"},
+		}},
 	}
+	if database != "" {
+		cfg.CompletionParams = map[string]string{"database": database}
+	}
+	return cfg
 }
 
 func collectionColumns() []plugin.Column {

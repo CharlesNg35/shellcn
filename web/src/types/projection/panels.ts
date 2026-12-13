@@ -224,6 +224,13 @@ export interface DiffPanelConfig {
   collapseUnchanged?: boolean;
 }
 
+// A document panel shows the payload as a JSON tree, or the string field named
+// by contentField as read-only text highlighted as `language`.
+export interface DocumentPanelConfig {
+  contentField?: string;
+  language?: string;
+}
+
 export interface QueryEditorConfig {
   language?: string;
   label?: string;
@@ -237,6 +244,9 @@ export interface QueryEditorConfig {
   completionRouteId?: string;
   completionParams?: Record<string, string>;
   exportable?: boolean | null;
+  controls?: StreamControl[];
+  runAtCursor?: boolean;
+  explain?: boolean;
 }
 
 export interface GraphPanelConfig {

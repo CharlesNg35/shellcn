@@ -71,6 +71,8 @@ func TestStoreSuite(t *testing.T) {
 			t.Run("pluginStorage", func(t *testing.T) { testPluginStorage(t, f.open(t)) })
 			t.Run("liveStateLeases", func(t *testing.T) { testLiveStateLeases(t, f.open(t)) })
 			t.Run("aiProviders", func(t *testing.T) { testAIProviders(t, f.open(t)) })
+			t.Run("queryHistory", func(t *testing.T) { testQueryHistory(t, f.open(t)) })
+			t.Run("savedQueries", func(t *testing.T) { testSavedQueries(t, f.open(t)) })
 		})
 	}
 }

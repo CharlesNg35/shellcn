@@ -4,6 +4,29 @@ import { ChannelStatus } from "@/stores/streamChannels";
 // Enough for a typed command or a short paste.
 export const PENDING_INPUT_LIMIT = 4096;
 export const PENDING_INPUT_RETRY_MS = 50;
+// The server caps one stream message (4 MiB by default), so a large paste goes
+// out in pieces. 256 Ki UTF-16 units stay under 1 MiB of UTF-8.
+export const INPUT_CHUNK = 256 * 1024;
+
+// splitInput cuts data into INPUT_CHUNK pieces without splitting a surrogate
+// pair, and without starting a piece with NUL, which marks a control message.
+export function splitInput(data: string, size = INPUT_CHUNK): string[] {
+  const parts: string[] = [];
+  let start = 0;
+  while (data.length - start > size) {
+    let end = start + size;
+    while (end > start + 1) {
+      const code = data.charCodeAt(end);
+      const lowSurrogate = code >= 0xdc00 && code <= 0xdfff;
+      if (!lowSurrogate && data[end] !== "\0") break;
+      end--;
+    }
+    parts.push(data.slice(start, end));
+    start = end;
+  }
+  parts.push(data.slice(start));
+  return parts;
+}
 
 export interface PendingInputOptions {
   limit?: number;
@@ -54,20 +77,37 @@ export function usePendingInput(
     options.onDiscard?.();
   }
 
+  function enqueue(parts: string[]): void {
+    for (const part of parts) {
+      queue.push(part);
+      queued.value += part.length;
+    }
+    flush();
+  }
+
   function write(data: string): void {
     if (discarding.value) return;
     const state = status.value;
     if (state !== ChannelStatus.Connecting && state !== ChannelStatus.Open) {
       return;
     }
-    if (state === ChannelStatus.Open && !queue.length && send(data)) return;
+    const parts = splitInput(data);
+    if (state === ChannelStatus.Open && !queue.length) {
+      let sent = 0;
+      while (sent < parts.length && send(parts[sent])) sent++;
+      if (sent === parts.length) return;
+      // Part of a paste is already out; the rest must follow, whatever its
+      // size, or the shell would run a truncated paste.
+      if (sent > 0) {
+        enqueue(parts.slice(sent));
+        return;
+      }
+    }
     if (queued.value + data.length > limit) {
       discard();
       return;
     }
-    queue.push(data);
-    queued.value += data.length;
-    flush();
+    enqueue(parts);
   }
 
   watch(

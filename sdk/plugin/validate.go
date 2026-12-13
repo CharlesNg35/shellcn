@@ -894,6 +894,11 @@ func checkPanelConfigRoutes(
 	case QueryEditorConfig:
 		checkWriteRouteID(ctx+" cancelRouteId", c.CancelRouteID)
 		checkRouteID(ctx+" completionRouteId", c.CompletionRouteID)
+		for i, ctrl := range c.Controls {
+			if ctrl.OptionsSource != nil {
+				checkReadSource(fmt.Sprintf("%s control[%d] optionsSource", ctx, i), *ctrl.OptionsSource)
+			}
+		}
 	case CanvasConfig:
 		switch c.ScaleMode {
 		case "", CanvasScaleResize, CanvasScaleFit, CanvasScaleScroll:

@@ -50,13 +50,13 @@ async function openCollection(page: Page, connection: string, name: string) {
 async function runCommand(page: Page, command: string, confirm = false) {
   const main = page.getByRole("main");
   await main.getByRole("tab", { name: "Console" }).click();
-  await main.getByRole("textbox", { name: "MongoDB command editor" }).click();
+  await main.getByRole("textbox", { name: "MongoDB shell editor" }).click();
   await page.keyboard.press("ControlOrMeta+a");
   await page.keyboard.insertText(command);
-  await main.getByRole("button", { name: "Run command" }).click();
+  await main.getByRole("button", { name: "Run", exact: true }).click();
   if (confirm) {
     const dialog = page.getByRole("dialog", { name: "Confirm execution" });
-    await dialog.getByRole("button", { name: "Run command" }).click();
+    await dialog.getByRole("button", { name: "Run", exact: true }).click();
     await expect(dialog).toBeHidden();
   }
 }
@@ -86,7 +86,7 @@ test("read-only mode blocks an aggregate that writes with $out", async ({
     page,
     '{"aggregate":"edge_types","pipeline":[{"$out":"live_leak"}],"cursor":{}}',
   );
-  await expect(page.getByRole("main").getByRole("status")).toContainText(
+  await expect(page.getByRole("main").getByRole("alert")).toContainText(
     "read-only",
   );
   await runCommand(page, '{"listCollections":1,"filter":{"name":"live_leak"}}');

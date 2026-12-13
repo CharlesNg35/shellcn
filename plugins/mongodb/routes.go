@@ -51,6 +51,7 @@ func routes() []plugin.Route {
 		{ID: "mongodb.document.delete", Method: plugin.MethodDelete, Path: "/documents/{id}", Permission: "mongodb.documents.delete", Risk: plugin.RiskDestructive, AuditEvent: "mongodb.document.delete", Handle: deleteDocument},
 		{ID: "mongodb.command", Method: plugin.MethodWS, Path: "/command", Permission: "mongodb.command.execute", Risk: plugin.RiskPrivileged, AuditEvent: "mongodb.command", Stream: commandStream},
 		{ID: "mongodb.completion", Method: plugin.MethodGet, Path: "/completion", Permission: "mongodb.databases.read", Risk: plugin.RiskSafe, AuditEvent: "mongodb.completion", Handle: completionRoute},
+		{ID: "mongodb.console.databases", Method: plugin.MethodGet, Path: "/console/databases", Permission: "mongodb.databases.read", Risk: plugin.RiskSafe, AuditEvent: "mongodb.console.databases", Handle: consoleDatabases},
 	}
 }
 

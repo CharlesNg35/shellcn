@@ -729,7 +729,11 @@ func (s *Server) serveStream(w http.ResponseWriter, r *http.Request, res resolve
 	streamCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	wire := streamWire(c.Subprotocol(), func(typ websocket.MessageType) net.Conn {
-		return websocket.NetConn(streamCtx, c, typ)
+		nc := websocket.NetConn(streamCtx, c, typ)
+		// NetConn lifts the read limit; without one a single frame can be as
+		// large as the client likes and reach a plugin's recursive parser.
+		c.SetReadLimit(s.streamMessageLimit())
+		return nc
 	})
 	conn := newActiveConn(wire)
 	if keepAlive := s.streamKeepAlivePolicy(res); keepAlive.enabled {
@@ -855,7 +859,7 @@ func discardWebSocketReads(ctx context.Context, c *websocket.Conn, cancel contex
 
 // streamCloseReason fits an error into a WebSocket close reason.
 func streamCloseReason(err error) string {
-	msg := err.Error()
+	msg := plugin.UserMessage(err)
 	const maxCloseReasonBytes = 120
 	if len(msg) <= maxCloseReasonBytes {
 		return msg
@@ -942,4 +946,15 @@ func (s *Server) handleMintTicket(w http.ResponseWriter, r *http.Request) {
 		ConnectionID: connID, RouteID: req.RouteID, Params: req.Params, UserID: user.ID,
 	})
 	writeJSON(w, http.StatusCreated, ticketResponse{Ticket: token, ExpiresAt: expires})
+}
+
+// DefaultStreamMessageLimit fits the largest query an editor accepts (256 KiB)
+// and pasted terminal input with ample room.
+const DefaultStreamMessageLimit int64 = 4 << 20
+
+func (s *Server) streamMessageLimit() int64 {
+	if s.deps.StreamMessageLimit > 0 {
+		return s.deps.StreamMessageLimit
+	}
+	return DefaultStreamMessageLimit
 }

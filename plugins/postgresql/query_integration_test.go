@@ -233,13 +233,30 @@ INSERT INTO public.%[1]s VALUES
 		if !strings.Contains(fmt.Sprint(frame["error"]), "read-only") {
 			t.Fatalf("frame = %#v", frame)
 		}
-		conn, err := ro.openQueryConn(ctx, "")
+		conn, err := ro.openQueryConn(ctx, "", "")
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer func() { _ = conn.Close() }()
 		if _, err := conn.Run(ctx, "DELETE FROM public."+table, 10); err == nil || !strings.Contains(err.Error(), "read-only transaction") {
 			t.Fatalf("server accepted a write in read-only mode: %v", err)
+		}
+	})
+
+	t.Run("a console schema keeps $user and public on the search path", func(t *testing.T) {
+		for schema, want := range map[string]string{
+			"public":     `"$user", public`,
+			"Mixed Case": `"$user", "Mixed Case", public`,
+		} {
+			conn, err := s.openQueryConn(ctx, "", schema)
+			if err != nil {
+				t.Fatal(err)
+			}
+			res, err := conn.Run(ctx, "SHOW search_path", 10)
+			_ = conn.Close()
+			if err != nil || len(res.Rows) != 1 || fmt.Sprint(res.Rows[0][0]) != want {
+				t.Fatalf("%s: search_path = %+v, %v; want %s", schema, res.Rows, err, want)
+			}
 		}
 	})
 

@@ -384,6 +384,8 @@ function credentials(): Json[] {
 }
 
 const grantsState: Record<string, Json[]> = {};
+const queryHistoryState: Record<string, Json[]> = {};
+const savedQueriesState: Record<string, Json[]> = {};
 let recordingsState: Json[] | null = null;
 const recordingBlobs: Record<string, Buffer[]> = {};
 const mockUsers: Json[] = [
@@ -465,6 +467,10 @@ function resetControlPlaneState(): void {
   invitationsState = [];
   twoFactorState.enabled = false;
   for (const key of Object.keys(grantsState)) delete grantsState[key];
+  for (const key of Object.keys(queryHistoryState))
+    delete queryHistoryState[key];
+  for (const key of Object.keys(savedQueriesState))
+    delete savedQueriesState[key];
   for (const key of Object.keys(recordingBlobs)) delete recordingBlobs[key];
   agentOnlineAt.clear();
 }
@@ -1060,6 +1066,113 @@ function handleHTTP(
         grantsState[key].push(grant);
         send(res, 201, grant);
       });
+    }
+  }
+  const historyMatch = path.match(
+    /^\/api\/connections\/([^/]+)\/query-history(?:\/([^/]+))?$/,
+  );
+  if (historyMatch) {
+    const [, connId, entryId] = historyMatch;
+    const list = (queryHistoryState[connId] ??= []);
+    if (method === "GET" && !entryId) {
+      const q = url.searchParams.get("q")?.toLowerCase() ?? "";
+      const scope = url.searchParams.get("scope") ?? "";
+      const limit = Number(url.searchParams.get("limit")) || 50;
+      const items = list.filter(
+        (e) =>
+          (!scope || e.scope === scope) &&
+          String(e.query).toLowerCase().includes(q),
+      );
+      return send(res, 200, {
+        items: items.slice(0, limit),
+        hasMore: items.length > limit,
+      });
+    }
+    if (method === "POST" && !entryId) {
+      return void readBody(req).then((raw) => {
+        const body = raw as Json;
+        const entry: Json = {
+          elapsedMs: 0,
+          rowCount: 0,
+          statements: 0,
+          status: "ok",
+          ...body,
+          id: uid("qh"),
+          createdAt: new Date().toISOString(),
+        };
+        queryHistoryState[connId] = [
+          entry,
+          ...list.filter(
+            (e) => !(e.query === body.query && e.scope === body.scope),
+          ),
+        ].slice(0, 500);
+        send(res, 201, entry);
+      });
+    }
+    if (method === "DELETE") {
+      queryHistoryState[connId] = entryId
+        ? list.filter((e) => e.id !== entryId)
+        : [];
+      res.statusCode = 204;
+      return void res.end();
+    }
+  }
+  const savedMatch = path.match(
+    /^\/api\/connections\/([^/]+)\/saved-queries(?:\/([^/]+))?$/,
+  );
+  if (savedMatch) {
+    const [, connId, queryId] = savedMatch;
+    const list = (savedQueriesState[connId] ??= []);
+    if (method === "GET" && !queryId) {
+      const q = url.searchParams.get("q")?.toLowerCase() ?? "";
+      return send(
+        res,
+        200,
+        list.filter((s) => `${s.name}\n${s.query}`.toLowerCase().includes(q)),
+      );
+    }
+    if ((method === "POST" && !queryId) || (method === "PUT" && queryId)) {
+      return void readBody(req).then((raw) => {
+        const body = raw as Json;
+        const name = String(body.name ?? "").trim();
+        if (!name) {
+          return send(res, 400, {
+            error: "invalid input: name: Name is required.",
+            fields: [
+              { field: "name", path: "name", message: "Name is required." },
+            ],
+          });
+        }
+        const taken = list.some(
+          (s) =>
+            s.id !== queryId &&
+            String(s.name).toLowerCase() === name.toLowerCase(),
+        );
+        if (taken) {
+          return send(res, 409, {
+            error: "conflict: a saved query with this name already exists",
+          });
+        }
+        const now = new Date().toISOString();
+        const prev = list.find((s) => s.id === queryId);
+        const saved: Json = {
+          createdAt: prev?.createdAt ?? now,
+          ...body,
+          name,
+          id: queryId ?? uid("sq"),
+          updatedAt: now,
+        };
+        savedQueriesState[connId] = [
+          ...list.filter((s) => s.id !== queryId),
+          saved,
+        ].sort((a, b) => String(a.name).localeCompare(String(b.name)));
+        send(res, queryId ? 200 : 201, saved);
+      });
+    }
+    if (method === "DELETE" && queryId) {
+      savedQueriesState[connId] = list.filter((s) => s.id !== queryId);
+      res.statusCode = 204;
+      return void res.end();
     }
   }
   const grantDeleteMatch = path.match(

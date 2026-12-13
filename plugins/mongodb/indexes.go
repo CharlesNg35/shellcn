@@ -213,6 +213,9 @@ func indexKeys(value any) (bson.D, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: index keys must be a JSON object", plugin.ErrInvalidInput)
 	}
+	if err := checkNesting(string(raw)); err != nil {
+		return nil, err
+	}
 	var keys bson.D
 	if err := bson.UnmarshalExtJSON(raw, false, &keys); err != nil || len(keys) == 0 {
 		return nil, fmt.Errorf("%w: index keys must be a non-empty field-to-direction map", plugin.ErrInvalidInput)

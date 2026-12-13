@@ -1,7 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { effectScope, nextTick, ref } from "vue";
 import { ChannelStatus } from "@/stores/streamChannels";
-import { PENDING_INPUT_RETRY_MS, usePendingInput } from "./pendingInput";
+import {
+  INPUT_CHUNK,
+  PENDING_INPUT_RETRY_MS,
+  splitInput,
+  usePendingInput,
+} from "./pendingInput";
 
 function setup(initial: ChannelStatus = ChannelStatus.Connecting, limit = 16) {
   const status = ref<ChannelStatus>(initial);
@@ -91,6 +96,44 @@ describe("usePendingInput", () => {
     allow();
     await vi.advanceTimersByTimeAsync(PENDING_INPUT_RETRY_MS);
     expect(sent).toEqual(["a", "\r"]);
+    scope.stop();
+  });
+});
+
+describe("splitInput", () => {
+  it("keeps surrogate pairs whole and never starts a piece with NUL", () => {
+    expect(splitInput("abcdef", 4)).toEqual(["abcd", "ef"]);
+    expect(splitInput("abc😀def", 4)).toEqual(["abc", "😀de", "f"]);
+    expect(splitInput("abc\0def", 3)).toEqual(["ab", "c\0d", "ef"]);
+    expect(splitInput("short")).toEqual(["short"]);
+  });
+
+  it("sends a paste larger than one message in pieces, in order", () => {
+    const { input, sent } = setup(ChannelStatus.Open);
+    const paste = "x".repeat(INPUT_CHUNK * 2 + 5);
+    input.write(paste);
+    expect(sent.map((s) => s.length)).toEqual([INPUT_CHUNK, INPUT_CHUNK, 5]);
+    expect(sent.join("")).toBe(paste);
+  });
+
+  it("finishes a paste that started even past the pending limit", () => {
+    vi.useFakeTimers();
+    const sent: string[] = [];
+    const discarded = vi.fn();
+    let calls = 0;
+    const paste = "y".repeat(INPUT_CHUNK * 3);
+    const scope = effectScope();
+    const input = scope.run(() =>
+      usePendingInput(
+        ref(ChannelStatus.Open),
+        (d) => (++calls === 2 ? false : (sent.push(d), true)),
+        { limit: 16, onDiscard: discarded },
+      ),
+    )!;
+    input.write(paste);
+    vi.advanceTimersByTime(PENDING_INPUT_RETRY_MS);
+    expect(discarded).not.toHaveBeenCalled();
+    expect(sent.join("")).toBe(paste);
     scope.stop();
   });
 });

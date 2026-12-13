@@ -1,78 +1,50 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
-import { useStorage } from "@vueuse/core";
-import Button from "primevue/button";
-import Dialog from "primevue/dialog";
-import Menu from "primevue/menu";
-import Tab from "primevue/tab";
-import TabList from "primevue/tablist";
-import Tabs from "primevue/tabs";
-import Tag from "primevue/tag";
-import { fetchDoc, interpolate, runAction } from "@/api/dataSource";
-import { exportMatrix, type ExportFormat } from "../shared/exportData";
-import type { QueryEditorConfig } from "@/types/projection";
-import { useStream } from "@/composables/useStream";
+import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
+import { fetchDoc, interpolate } from "@/api/dataSource";
+import { exportMatrix } from "../shared/exportData";
+import type { DataSource, QueryEditorConfig } from "@/types/projection";
 import type { PanelProps } from "../core/types";
 import SkeletonList from "@/components/SkeletonList.vue";
 import StreamStatusBar from "./StreamStatusBar.vue";
-import { useTheme } from "@/composables/useTheme";
-import type { CodeMirrorCompletion, CodeMirrorEditor } from "@/codemirror";
+import type { CodeMirrorCompletion } from "@/codemirror";
 import { useDirtyGuard } from "../shared/useDirtyGuard";
-import { useAliveGuard } from "@/composables/panelLifecycle";
-import { instanceStreamSuffix } from "../shared/streamInstance";
 import { useNotify } from "@/composables/useNotify";
-import { useCloseGuard } from "../core/closeGuard";
-import QueryResultGrid from "./QueryResultGrid.vue";
-import {
-  answersRequest,
-  newRequestId,
-  resultSummary,
-  statementResults,
-  type QueryFrame,
-  type StatementResult,
-} from "./queryResults";
+import QueryToolbar from "../query/QueryToolbar.vue";
+import QueryResultsArea from "../query/QueryResultsArea.vue";
+import QueryHistoryDrawer from "../query/QueryHistoryDrawer.vue";
+import QuerySaveDialog from "../query/QuerySaveDialog.vue";
+import QueryConfirmDialog from "../query/QueryConfirmDialog.vue";
+import QueryEditorResizer from "../query/QueryEditorResizer.vue";
+import { useQueryContext } from "../query/useQueryContext";
+import { useQueryHistory } from "../query/useQueryHistory";
+import { useEditorResize } from "../query/useEditorResize";
+import { useQueryCodeEditor } from "../query/useQueryCodeEditor";
+import { useQueryRun } from "../query/useQueryRun";
+import { useQuerySaving } from "../query/useQuerySaving";
+import { canFormat, formatQuery } from "../query/formatQuery";
+import { QUERY_KEYS, shortcutLabel } from "../query/queryShortcuts";
+import type { StatementResult } from "../query/queryResults";
 
 const props = defineProps<PanelProps>();
 const queryConfig = computed(
   () => props.config as QueryEditorConfig | undefined,
 );
+const ctx = { resource: props.resource, record: props.record };
+const notify = useNotify();
 
 function initialQuery(): string {
   const raw = queryConfig.value?.initialQuery ?? "";
   try {
-    return interpolate(raw, { resource: props.resource, record: props.record });
+    return interpolate(raw, ctx);
   } catch {
     return raw;
   }
 }
 
 const query = ref(initialQuery());
-const results = ref<StatementResult[] | null>(null);
-const activeIndex = ref(0);
-const pendingRequest = ref<string | null>(null);
-const inTransaction = ref(false);
-const transactionPrepared = ref(false);
-const cancelling = ref(false);
-const history = ref<string[]>([]);
-const running = ref(false);
-const drainedRows = ref<number | null>(null);
-const drainStatus = computed(() => {
-  if (drainedRows.value === null) return "";
-  const kept = results.value?.at(-1)?.rows.length ?? 0;
-  return `Showing ${kept.toLocaleString()} rows · discarding the rest… (${drainedRows.value.toLocaleString()} read)`;
-});
-const error = ref<string | null>(null);
-const container = ref<HTMLElement | null>(null);
-const editorLoading = ref(true);
-const useFallback = ref(false);
-const reconnecting = ref(false);
-const pendingConfirmation = ref(false);
-const confirmationMessage = ref("");
-const completionItems = ref<CodeMirrorCompletion[]>([]);
-let editor: CodeMirrorEditor | null = null;
-let codeMirror: typeof import("@/codemirror") | null = null;
-let completionRequest = 0;
-const { isDark } = useTheme();
+const baselineQuery = ref(query.value);
+const historyOpen = ref(false);
+
 const editorLanguage = computed(
   () => queryConfig.value?.language ?? "plaintext",
 );
@@ -86,136 +58,119 @@ const emptyText = computed(
 );
 const canExport = computed(() => queryConfig.value?.exportable === true);
 const canCancel = computed(() => Boolean(queryConfig.value?.cancelRouteId));
-const activeResult = computed(
-  () => results.value?.[activeIndex.value] ?? results.value?.at(-1) ?? null,
+const runAtCursor = computed(() => queryConfig.value?.runAtCursor === true);
+const canExplain = computed(() => queryConfig.value?.explain === true);
+const formattable = computed(() => canFormat(editorLanguage.value));
+
+// Pickers (database, schema, …) re-parameterize a copy of the source.
+const controls = computed(() => queryConfig.value?.controls ?? []);
+const context = useQueryContext(
+  props.connectionId,
+  controls,
+  props.source,
+  ctx,
 );
-const notify = useNotify();
-
-function setInTransaction(open: boolean, prepared = false): void {
-  inTransaction.value = open;
-  transactionPrepared.value = open && prepared;
-}
-const baselineQuery = ref(query.value);
-
-// The editor keeps a compact default (~5 lines) so results own most of the
-// panel; the drag handle below it stores the preferred height per browser.
-const MIN_EDITOR_HEIGHT = 72;
-const MAX_EDITOR_HEIGHT = 640;
-const DEFAULT_EDITOR_HEIGHT = 120;
-const editorHeight = useStorage(
-  "shellcn:query-editor:height",
-  DEFAULT_EDITOR_HEIGHT,
-);
-const resizing = ref(false);
-
-function setEditorHeight(value: number): void {
-  const next = Number.isFinite(value)
-    ? Math.round(value)
-    : DEFAULT_EDITOR_HEIGHT;
-  editorHeight.value = Math.min(
-    MAX_EDITOR_HEIGHT,
-    Math.max(MIN_EDITOR_HEIGHT, next),
-  );
-}
-
-// Sanitize whatever was persisted before the first render.
-setEditorHeight(editorHeight.value);
-
-let resizeStartY = 0;
-let resizeStartHeight = 0;
-let resizeCapture: { el: HTMLElement; pointerId: number } | null = null;
-let cursorBefore = "";
-let userSelectBefore = "";
-
-function onResizeMove(event: PointerEvent): void {
-  setEditorHeight(resizeStartHeight + event.clientY - resizeStartY);
-}
-
-function stopResize(): void {
-  if (resizeCapture?.el.hasPointerCapture?.(resizeCapture.pointerId)) {
-    resizeCapture.el.releasePointerCapture(resizeCapture.pointerId);
-  }
-  resizeCapture = null;
-  if (resizing.value) {
-    document.documentElement.style.cursor = cursorBefore;
-    document.body.style.userSelect = userSelectBefore;
-  }
-  resizing.value = false;
-  window.removeEventListener("pointermove", onResizeMove);
-  window.removeEventListener("pointerup", stopResize);
-  window.removeEventListener("pointercancel", stopResize);
-}
-
-function startResize(event: PointerEvent): void {
-  const el = event.currentTarget;
-  if (el instanceof HTMLElement && el.setPointerCapture) {
-    el.setPointerCapture(event.pointerId);
-    resizeCapture = { el, pointerId: event.pointerId };
-  }
-  resizeStartY = event.clientY;
-  resizeStartHeight = editorHeight.value;
-  cursorBefore = document.documentElement.style.cursor;
-  userSelectBefore = document.body.style.userSelect;
-  document.documentElement.style.cursor = "row-resize";
-  document.body.style.userSelect = "none";
-  resizing.value = true;
-  window.addEventListener("pointermove", onResizeMove);
-  window.addEventListener("pointerup", stopResize);
-  window.addEventListener("pointercancel", stopResize);
-}
-
-function onResizeKeydown(event: KeyboardEvent): void {
-  if (event.key === "ArrowUp") {
-    event.preventDefault();
-    setEditorHeight(editorHeight.value - 16);
-  } else if (event.key === "ArrowDown") {
-    event.preventDefault();
-    setEditorHeight(editorHeight.value + 16);
-  } else if (event.key === "Home") {
-    event.preventDefault();
-    setEditorHeight(DEFAULT_EDITOR_HEIGHT);
-  }
-}
-
-function resetEditorHeight(): void {
-  setEditorHeight(DEFAULT_EDITOR_HEIGHT);
-}
-
-// CodeMirror caches viewport/gutter geometry, so nudge it after every resize.
-watch(editorHeight, async () => {
-  await nextTick();
-  editor?.view.requestMeasure();
+const liveSource = reactive<DataSource>({
+  routeId: props.source?.routeId ?? "",
+  method: props.source?.method,
+  params: { ...(props.source?.params ?? {}) },
 });
 
-function syncQueryFromEditor(): void {
-  if (editor) query.value = codeMirror?.editorValue(editor) ?? query.value;
+function scopeKey(): string {
+  const parts = [props.source?.routeId ?? ""];
+  for (const ctrl of controls.value)
+    parts.push(context.values[ctrl.param] ?? "");
+  return parts.join("|");
 }
 
-function queryDirty(): boolean {
-  return query.value !== baselineQuery.value;
+function scopeLabel(scope: string): string {
+  return scope.split("|").slice(1).filter(Boolean).join(" · ");
 }
 
-// Unsaved query text alone does not hold the tab: only work that closing
-// would lose or leave behind on the server does.
-useCloseGuard(() => {
-  if (transactionPrepared.value)
-    return "The query editor has a prepared transaction; it stays on the server until it is committed or rolled back.";
-  if (inTransaction.value)
-    return "The query editor has an open transaction that will be rolled back.";
-  return null;
+const history = useQueryHistory(props.connectionId, historyOpen);
+watch(
+  () => scopeKey(),
+  (key) => history.setScope(key),
+  { immediate: true },
+);
+
+const editorKeys = [
+  { key: QUERY_KEYS.run, run: () => (runner.run("run"), true) },
+  { key: QUERY_KEYS.runAll, run: () => (runner.run("all"), true) },
+  {
+    key: QUERY_KEYS.explain,
+    run: () => {
+      if (canExplain.value) runner.run("explain");
+      return canExplain.value;
+    },
+  },
+  {
+    key: QUERY_KEYS.format,
+    run: () => {
+      if (formattable.value) void formatEditor();
+      return formattable.value;
+    },
+  },
+  { key: QUERY_KEYS.history, run: () => (openHistory(), true) },
+];
+
+const editor = useQueryCodeEditor({
+  query,
+  language: editorLanguage,
+  ariaLabel: computed(() => `${editorLabel.value} editor`),
+  keys: editorKeys,
+  loadCompletions,
+});
+const { loading: editorLoading, fallback: useFallback, hasSelection } = editor;
+
+const runner = useQueryRun({
+  connectionId: props.connectionId,
+  source: props.source ? liveSource : undefined,
+  ctx,
+  panelKey: props.panelKey,
+  config: queryConfig,
+  query,
+  baselineQuery,
+  editor,
+  record: history.record,
+});
+const {
+  results,
+  plan,
+  failure,
+  activeTab,
+  running,
+  cancelling,
+  inTransaction,
+  runningFor,
+  drainStatus,
+  pendingConfirmation,
+  confirmationMessage,
+  status,
+  streamError,
+  reconnecting,
+} = runner;
+
+const editorResize = useEditorResize("shellcn:query-editor:height");
+const editorHeight = editorResize.height;
+watch(editorHeight, async () => {
+  await nextTick();
+  editor.remeasure();
 });
 
 const { confirmBeforeDiscard } = useDirtyGuard({
-  isDirty: queryDirty,
+  isDirty: () => query.value !== baselineQuery.value,
   header: "Discard unsaved query changes?",
   message: "The current query has unsaved changes. Discard them and continue?",
 });
 
-// Export the current result set — only when the plugin opts in via the manifest.
-const exportMenu = ref<{ toggle: (event: Event) => void } | null>(null);
-function runExport(format: ExportFormat): void {
-  const result = activeResult.value;
-  if (!result) return;
+const saving = useQuerySaving(history, () => {
+  editor.sync();
+  return query.value;
+});
+const { saveOpen, saveText } = saving;
+
+function runExport(result: StatementResult, format: "csv" | "json"): void {
   exportMatrix(
     props.source?.routeId ?? "query",
     result.columns,
@@ -223,160 +178,60 @@ function runExport(format: ExportFormat): void {
     format,
   );
 }
-const exportItems = [
-  { label: "Export CSV", command: () => runExport("csv") },
-  { label: "Export JSON", command: () => runExport("json") },
-];
 
-function showResults(list: StatementResult[]): void {
-  results.value = list.length ? list : null;
-  activeIndex.value = Math.max(0, list.length - 1);
-}
-
-function onFrame(raw: string): void {
-  let frame: QueryFrame;
+async function formatEditor(): Promise<void> {
+  editor.sync();
+  const sel = editor.selection();
+  const range = sel && sel.to > sel.from ? sel : undefined;
+  const text = range ? query.value.slice(range.from, range.to) : query.value;
   try {
-    frame = JSON.parse(raw) as QueryFrame;
-  } catch {
-    return;
-  }
-  if (!answersRequest(frame, pendingRequest.value)) return;
-  if (frame.progress) {
-    showResults(statementResults(frame));
-    drainedRows.value = frame.rowsRead ?? 0;
-    return;
-  }
-  drainedRows.value = null;
-  pendingRequest.value = null;
-  running.value = false;
-  cancelling.value = false;
-  setInTransaction(
-    frame.inTransaction === true,
-    frame.transactionPrepared === true,
-  );
-  if (frame.error) {
-    const index = frame.statementIndex;
-    error.value =
-      index != null ? `Statement ${index + 1}: ${frame.error}` : frame.error;
-    if (frame.statements?.length) showResults(frame.statements);
-    pendingConfirmation.value = frame.requiresConfirmation === true;
-    confirmationMessage.value =
-      frame.confirmMessage ??
-      "This operation requires confirmation before it can run.";
-    return;
-  }
-  showResults(statementResults(frame));
-  error.value = null;
-  pendingConfirmation.value = false;
-  confirmationMessage.value = "";
-}
-
-const {
-  status,
-  error: streamError,
-  send,
-  reconnect,
-} = useStream(
-  props.connectionId,
-  props.source,
-  { resource: props.resource, record: props.record },
-  onFrame,
-  {
-    keySuffix: instanceStreamSuffix(props.panelKey),
-    replayLimit: 1,
-    keepLive: () => inTransaction.value,
-  },
-);
-const { alive } = useAliveGuard();
-
-// A dropped stream takes its pinned database connection with it: the pending
-// request gets no answer and an open transaction is rolled back by the server.
-watch(status, (next) => {
-  if (next === "open" || (!pendingRequest.value && !inTransaction.value)) {
-    return;
-  }
-  drainedRows.value = null;
-  const lostTransaction = inTransaction.value;
-  const lostPrepared = transactionPrepared.value;
-  pendingRequest.value = null;
-  running.value = false;
-  cancelling.value = false;
-  setInTransaction(false);
-  error.value = lostPrepared
-    ? "The connection to the database was lost; the prepared transaction stays on the server until it is committed or rolled back."
-    : lostTransaction
-      ? "The connection to the database was lost; the open transaction was rolled back."
-      : "The connection to the database was lost before the query finished.";
-});
-
-async function onReconnect(): Promise<void> {
-  reconnecting.value = true;
-  try {
-    await reconnect();
-  } finally {
-    reconnecting.value = false;
-  }
-}
-
-function run(confirm = false): void {
-  if (status.value !== "open") {
-    error.value = "The query stream is not connected yet.";
-    return;
-  }
-  syncQueryFromEditor();
-  const text = query.value.trim();
-  if (!text) return;
-  baselineQuery.value = query.value;
-  history.value = [text, ...history.value.filter((q) => q !== text)].slice(
-    0,
-    8,
-  );
-  const requestId = newRequestId();
-  pendingRequest.value = requestId;
-  running.value = true;
-  drainedRows.value = null;
-  error.value = null;
-  pendingConfirmation.value = false;
-  if (!send(JSON.stringify({ query: query.value, confirm, requestId }))) {
-    pendingRequest.value = null;
-    running.value = false;
-    error.value = "The query stream is not ready. Reconnect and try again.";
-  }
-}
-
-// The server answers a cancelled request with its own error frame, which is
-// what ends the running state.
-async function cancel(): Promise<void> {
-  const routeId = queryConfig.value?.cancelRouteId;
-  const requestId = pendingRequest.value;
-  if (!routeId || !requestId) return;
-  cancelling.value = true;
-  try {
-    await runAction(
-      props.connectionId,
-      routeId,
-      { resource: props.resource, record: props.record },
-      { requestId },
-      queryConfig.value?.cancelParams ?? props.source?.params ?? {},
-      "POST",
-    );
+    const formatted = await formatQuery(text, editorLanguage.value);
+    if (formatted !== text) editor.replace(formatted, range);
   } catch (e) {
-    cancelling.value = false;
-    error.value = (e as Error).message;
+    notify.warn("Could not format the query", (e as Error).message);
   }
+}
+
+function openHistory(): void {
+  historyOpen.value = true;
+}
+
+function applyQuery(text: string): void {
+  editor.setValue(text);
+  baselineQuery.value = text;
+}
+
+function useQueryText(text: string): void {
+  void confirmBeforeDiscard(() => applyQuery(text)).then(() => editor.focus());
+}
+
+async function selectContext(param: string, value: string): Promise<void> {
+  if (inTransaction.value || context.values[param] === value) return;
+  await context.select(param, value);
+  liveSource.params = {
+    ...(props.source?.params ?? {}),
+    ...context.params.value,
+  };
+  runner.clear();
+  await runner.reconnect();
+  void editor.refreshCompletions();
 }
 
 async function loadCompletions(): Promise<CodeMirrorCompletion[]> {
   const routeId = queryConfig.value?.completionRouteId;
   if (!routeId) return [];
+  const base =
+    queryConfig.value?.completionParams ?? props.source?.params ?? {};
+  const params = { ...base };
+  for (const key of Object.keys(context.params.value)) {
+    if (key in params || key === "database")
+      params[key] = context.params.value[key];
+  }
   try {
     const items = await fetchDoc<CodeMirrorCompletion[]>(
       props.connectionId,
-      {
-        routeId,
-        params: queryConfig.value?.completionParams ?? props.source?.params,
-      },
-      { resource: props.resource, record: props.record },
+      { routeId, params },
+      ctx,
     );
     return Array.isArray(items) ? items : [];
   } catch {
@@ -384,63 +239,20 @@ async function loadCompletions(): Promise<CodeMirrorCompletion[]> {
   }
 }
 
-async function refreshCompletions(): Promise<void> {
-  const request = ++completionRequest;
-  const items = await loadCompletions();
-  if (request !== completionRequest || !alive()) return;
-  completionItems.value = items;
-  codeMirror?.setEditorCompletions(editor, items, editorLanguage.value);
-}
-
-function applyQuery(text: string): void {
-  query.value = text;
-  baselineQuery.value = text;
-  codeMirror?.setEditorValue(editor, text);
-}
-
-async function recall(text: string): Promise<void> {
-  await confirmBeforeDiscard(() => applyQuery(text));
-}
-
-function confirmExecution(): void {
-  pendingConfirmation.value = false;
-  run(true);
-}
-
-onMounted(async () => {
-  await nextTick();
-  if (!alive()) return;
-  if (!container.value) {
-    useFallback.value = true;
-    editorLoading.value = false;
-    return;
+// The same shortcuts work with focus on the toolbar or the results.
+function onPanelKeydown(event: KeyboardEvent): void {
+  if (event.defaultPrevented) return;
+  const mod = event.ctrlKey || event.metaKey;
+  if (mod && event.key === "Enter") {
+    event.preventDefault();
+    runner.run(event.shiftKey ? "all" : "run");
+  } else if (mod && !event.shiftKey && event.key.toLowerCase() === "h") {
+    event.preventDefault();
+    openHistory();
   }
-  editorLoading.value = true;
-  try {
-    const helpers = await import("@/codemirror");
-    if (!alive() || !container.value) return;
-    codeMirror = helpers;
-    editor = helpers.createCodeMirrorEditor(container.value, {
-      value: query.value,
-      language: editorLanguage.value,
-      ariaLabel: `${editorLabel.value} editor`,
-      completions: completionItems.value,
-      onChange(value) {
-        query.value = value;
-      },
-    });
-    editor.view.requestMeasure();
-  } catch {
-    if (alive()) useFallback.value = true;
-  } finally {
-    if (alive()) editorLoading.value = false;
-  }
-  if (alive() && !useFallback.value) void refreshCompletions();
-});
+}
 
-watch(isDark, () => {
-  codeMirror?.syncCodeMirrorTheme(editor);
-});
+onMounted(() => void context.load());
 
 watch(
   () =>
@@ -457,106 +269,53 @@ watch(
   async () => {
     await confirmBeforeDiscard(async () => {
       applyQuery(initialQuery());
-      codeMirror?.setEditorLanguage(editor, editorLanguage.value);
-      results.value = null;
-      pendingRequest.value = null;
-      running.value = false;
-      error.value = null;
-      pendingConfirmation.value = false;
-      confirmationMessage.value = "";
-      await refreshCompletions();
+      editor.setLanguage(editorLanguage.value);
+      runner.reset();
+      await editor.refreshCompletions();
     });
   },
 );
-
-onUnmounted(() => {
-  if (transactionPrepared.value) {
-    notify.warn(
-      "Prepared transaction left on the server",
-      "The query tab was closed; commit or roll the prepared transaction back with XA COMMIT or XA ROLLBACK.",
-    );
-  } else if (inTransaction.value) {
-    notify.warn(
-      "Open transaction rolled back",
-      "The query tab was closed while a transaction was open.",
-    );
-  }
-  setInTransaction(false);
-  stopResize();
-  completionRequest += 1;
-  try {
-    editor?.view.destroy();
-  } catch {
-    /* already disposed */
-  }
-  editor = null;
-});
 </script>
 
 <template>
-  <div class="flex h-full flex-col">
+  <div
+    class="flex h-full flex-col"
+    data-test="query-panel"
+    @keydown="onPanelKeydown"
+  >
     <StreamStatusBar
       :status="status"
       :error="streamError"
       :reconnecting="reconnecting"
       can-reconnect
-      @reconnect="onReconnect"
+      @reconnect="runner.reconnect"
     />
-    <div
-      class="flex items-center justify-between gap-2 border-b border-surface-200 px-3 py-1.5 dark:border-surface-800"
-    >
-      <span class="min-w-0 truncate text-xs text-surface-400">{{
-        editorLabel
-      }}</span>
-      <div class="flex min-w-0 flex-1 items-center justify-end gap-2">
-        <Tag
-          v-if="inTransaction"
-          severity="warn"
-          value="Open transaction"
-          title="Changes are not committed yet. COMMIT or ROLLBACK before closing this tab."
-          data-test="query-open-transaction"
-          class="shrink-0"
-        />
-        <span
-          v-if="error"
-          role="status"
-          aria-live="polite"
-          class="min-w-0 flex-1 truncate text-xs text-red-500"
-          :title="error"
-          >{{ error }}</span
-        >
-        <span
-          v-else-if="running && drainStatus"
-          role="status"
-          aria-live="polite"
-          data-test="query-draining"
-          class="min-w-0 flex-1 truncate text-xs text-surface-500"
-          :title="drainStatus"
-          >{{ drainStatus }}</span
-        >
-        <Button
-          v-if="running && canCancel"
-          type="button"
-          size="small"
-          severity="secondary"
-          outlined
-          class="shrink-0"
-          :loading="cancelling"
-          @click="cancel"
-        >
-          {{ cancelLabel }}
-        </Button>
-        <Button
-          type="button"
-          size="small"
-          class="shrink-0"
-          :label="executeLabel"
-          :loading="running"
-          :disabled="running || status !== 'open'"
-          @click="run()"
-        />
-      </div>
-    </div>
+    <QueryToolbar
+      :controls="controls"
+      :values="context.values"
+      :options="context.options.value"
+      :loading="context.loading.value"
+      :context-locked="inTransaction || running"
+      :execute-label="executeLabel"
+      :cancel-label="cancelLabel"
+      :running="running"
+      :cancelling="cancelling"
+      :can-cancel="canCancel"
+      :can-run="!running && status === 'open'"
+      :run-at-cursor="runAtCursor"
+      :has-selection="hasSelection"
+      :can-explain="canExplain"
+      :can-format="formattable"
+      :in-transaction="inTransaction"
+      @select="selectContext"
+      @run="runner.run('run')"
+      @run-all="runner.run('all')"
+      @explain="(analyze) => runner.run(analyze ? 'analyze' : 'explain')"
+      @format="formatEditor"
+      @cancel="runner.cancel"
+      @history="openHistory"
+      @save="saving.openSave()"
+    />
 
     <div
       data-test="query-editor-pane"
@@ -567,134 +326,87 @@ onUnmounted(() => {
       <textarea
         v-else-if="useFallback"
         v-model="query"
+        :aria-label="`${editorLabel} editor`"
         class="h-full w-full resize-none bg-surface-0 p-3 font-mono text-xs outline-none dark:bg-surface-950"
       />
       <div
         v-show="!editorLoading && !useFallback"
-        ref="container"
+        :ref="editor.container"
         class="shellcn-codemirror-host h-full"
       />
     </div>
 
-    <div
-      data-test="query-editor-resizer"
-      role="separator"
-      aria-orientation="horizontal"
-      aria-label="Resize query editor"
-      title="Drag to resize the editor (double-click to reset)"
-      tabindex="0"
-      :aria-valuemin="MIN_EDITOR_HEIGHT"
-      :aria-valuemax="MAX_EDITOR_HEIGHT"
-      :aria-valuenow="editorHeight"
-      class="group relative h-2.5 shrink-0 cursor-row-resize touch-none border-y border-surface-200 bg-surface-50 transition-colors hover:bg-primary-500/10 focus-visible:bg-primary-500/15 focus-visible:outline-none dark:border-surface-800 dark:bg-surface-900"
-      :class="{ 'bg-primary-500/10 dark:bg-primary-500/10': resizing }"
-      @pointerdown="startResize"
-      @dblclick="resetEditorHeight"
-      @keydown="onResizeKeydown"
-    >
-      <span
-        class="pointer-events-none absolute top-1/2 left-1/2 h-0.5 w-8 -translate-x-1/2 -translate-y-1/2 rounded-full bg-surface-300 transition-colors group-hover:bg-primary-500/70 group-focus-visible:bg-primary-500/70 dark:bg-surface-700"
-        :class="{ 'bg-primary-500/80 dark:bg-primary-500/80': resizing }"
-      />
-    </div>
+    <QueryEditorResizer :resize="editorResize" />
 
-    <div
-      v-if="history.length"
-      class="max-h-16 overflow-y-auto border-b border-surface-200 px-3 py-2 dark:border-surface-800"
+    <p
+      v-if="running && drainStatus"
+      role="status"
+      aria-live="polite"
+      data-test="query-draining"
+      class="shrink-0 border-b border-surface-200 px-3 py-1 text-xs text-surface-500 dark:border-surface-800"
     >
-      <div class="flex flex-wrap gap-2">
-        <Button
-          v-for="item in history"
-          :key="item"
-          type="button"
-          size="small"
-          severity="secondary"
-          outlined
-          :label="item"
-          :title="item"
-          class="max-w-72 overflow-hidden"
-          @click="recall(item)"
-        />
-      </div>
-    </div>
+      {{ drainStatus }}
+    </p>
 
-    <div
-      v-if="activeResult"
-      data-test="query-result-toolbar"
-      class="flex shrink-0 items-center gap-2 border-b border-surface-200 px-3 py-2 text-xs text-surface-500 dark:border-surface-800"
+    <QueryResultsArea
+      v-model:active="activeTab"
+      :results="results"
+      :failure="failure"
+      :plan="plan"
+      :running="running"
+      :running-for="runningFor"
+      :exportable="canExport"
+      :label="`${editorLabel} results`"
+      :empty-text="emptyText"
+      @locate="runner.locateError"
+      @export="runExport"
     >
-      <template v-if="canExport && activeResult.rows.length">
-        <Button
-          type="button"
-          text
-          size="small"
-          label="Export"
-          title="Export results"
-          aria-haspopup="true"
-          data-test="query-export-button"
-          @click="exportMenu?.toggle($event)"
-        />
-        <Menu ref="exportMenu" :model="exportItems" popup />
+      <template #empty-hint>
+        <p class="text-xs text-surface-400">
+          <kbd class="font-sans">{{ shortcutLabel("run") }}</kbd>
+          {{
+            runAtCursor ? "runs the statement at the cursor" : "runs the query"
+          }}
+          ·
+          <kbd class="font-sans">{{ shortcutLabel("runAll") }}</kbd>
+          runs everything
+        </p>
       </template>
-      <span>
-        {{ resultSummary(activeResult) }}
-        <span v-if="activeResult.elapsedMs != null">
-          · {{ activeResult.elapsedMs }} ms</span
-        >
-      </span>
-    </div>
+    </QueryResultsArea>
 
-    <Tabs
-      v-if="results && results.length > 1"
-      :value="activeIndex"
-      scrollable
-      class="shrink-0"
-      @update:value="activeIndex = Number($event)"
-    >
-      <TabList>
-        <Tab
-          v-for="(r, i) in results"
-          :key="i"
-          :value="i"
-          :title="r.statement"
-          data-test="query-statement-tab"
-        >
-          <span class="text-xs">{{ i + 1 }} · {{ resultSummary(r) }}</span>
-        </Tab>
-      </TabList>
-    </Tabs>
+    <QueryHistoryDrawer
+      v-model:visible="historyOpen"
+      v-model:search="history.search.value"
+      v-model:only-here="history.onlyHere.value"
+      :history="history.history.value"
+      :saved="history.saved.value"
+      :has-more="history.hasMore.value"
+      :loading="history.loading.value"
+      :error="history.error.value"
+      :scope-label="scopeLabel"
+      @use="useQueryText"
+      @remove="saving.removeHistory"
+      @clear="saving.clearHistory"
+      @load-more="history.loadMore"
+      @save-history="(item) => saving.openSave(item.query)"
+      @overwrite="saving.overwriteSaved"
+      @unsave="saving.unsave"
+      @retry="history.refresh"
+    />
 
-    <div class="flex min-h-0 flex-1 flex-col overflow-hidden">
-      <QueryResultGrid
-        v-if="activeResult"
-        :key="activeIndex"
-        :result="activeResult"
-        :label="`${editorLabel} results`"
-      />
-      <p v-else class="p-4 text-sm text-surface-400">{{ emptyText }}</p>
-    </div>
+    <QuerySaveDialog
+      :ref="saving.saveDialog"
+      v-model:visible="saveOpen"
+      :query="saveText"
+      :suggestion="saving.suggestName(saveText)"
+      @save="saving.saveQuery"
+    />
 
-    <Dialog
-      :visible="pendingConfirmation"
-      modal
-      header="Confirm execution"
-      @update:visible="(v) => !v && (pendingConfirmation = false)"
-    >
-      <p class="mb-4 text-sm text-surface-500" role="alert">
-        {{ confirmationMessage }}
-      </p>
-      <div class="flex justify-end gap-2">
-        <Button
-          type="button"
-          severity="secondary"
-          @click="pendingConfirmation = false"
-        >
-          Cancel
-        </Button>
-        <Button type="button" severity="danger" @click="confirmExecution">
-          {{ executeLabel }}
-        </Button>
-      </div>
-    </Dialog>
+    <QueryConfirmDialog
+      v-model:visible="pendingConfirmation"
+      :message="confirmationMessage"
+      :execute-label="executeLabel"
+      @confirm="runner.confirmExecution"
+    />
   </div>
 </template>

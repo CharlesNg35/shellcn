@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"sync"
 	"time"
 
@@ -70,18 +71,26 @@ type QueryStream struct {
 	RedactPatterns []string
 	Requests       *RequestRegistry
 	Open           func(ctx context.Context) (QueryConn, error)
+	// Locate finds where a driver error points inside the failed statement.
+	Locate func(err error, statement string) (ErrorLocation, bool)
+	// Explainer serves explain requests; without one they are not supported.
+	Explainer Explainer
 }
 
 // QueryErrorFrame is sent when a request fails or needs confirmation.
 type QueryErrorFrame struct {
-	RequestID            string            `json:"requestId,omitempty"`
-	Error                string            `json:"error"`
-	RequiresConfirmation bool              `json:"requiresConfirmation,omitempty"`
-	ConfirmMessage       string            `json:"confirmMessage,omitempty"`
-	StatementIndex       *int              `json:"statementIndex,omitempty"`
-	Statements           []StatementResult `json:"statements,omitempty"`
-	InTransaction        bool              `json:"inTransaction,omitempty"`
-	TransactionPrepared  bool              `json:"transactionPrepared,omitempty"`
+	RequestID            string `json:"requestId,omitempty"`
+	Error                string `json:"error"`
+	RequiresConfirmation bool   `json:"requiresConfirmation,omitempty"`
+	ConfirmMessage       string `json:"confirmMessage,omitempty"`
+	StatementIndex       *int   `json:"statementIndex,omitempty"`
+	// StatementRange is where the failed statement sits in the request query,
+	// ErrorRange the part of it the error points at.
+	StatementRange      *TextRange        `json:"statementRange,omitempty"`
+	ErrorRange          *TextRange        `json:"errorRange,omitempty"`
+	Statements          []StatementResult `json:"statements,omitempty"`
+	InTransaction       bool              `json:"inTransaction,omitempty"`
+	TransactionPrepared bool              `json:"transactionPrepared,omitempty"`
 }
 
 // QueryProgressFrame is sent while a statement is read past the row limit:
@@ -154,14 +163,24 @@ func (q QueryStream) Serve(rc *plugin.RequestContext, client plugin.ClientStream
 		if req.RequestID == "" {
 			req.RequestID = uuid.NewString()
 		}
-		statements := SplitStatements(q.Syntax, req.Query)
+		spans, err := q.selectStatements(req)
+		if err != nil {
+			if err := enc.Encode(QueryErrorFrame{RequestID: req.RequestID, Error: plugin.UserMessage(err)}); err != nil {
+				return err
+			}
+			continue
+		}
+		statements := make([]string, len(spans))
+		for i, sp := range spans {
+			statements[i] = sp.Text
+		}
 		if conn != nil && conn.Broken() {
 			release()
 		}
 		if conn == nil && len(statements) > 0 && q.Open != nil {
 			opened, err := q.open(client.Context())
 			if err != nil {
-				if err := enc.Encode(QueryErrorFrame{RequestID: req.RequestID, Error: err.Error()}); err != nil {
+				if err := enc.Encode(QueryErrorFrame{RequestID: req.RequestID, Error: plugin.UserMessage(err)}); err != nil {
 					return err
 				}
 				continue
@@ -169,23 +188,41 @@ func (q QueryStream) Serve(rc *plugin.RequestContext, client plugin.ClientStream
 			conn = opened
 		}
 		progress := func(frame QueryProgressFrame) { _ = enc.Encode(frame) }
-		result, err := q.execute(client.Context(), conn, req, statements, progress)
+		run := statements
+		if req.Explain != "" {
+			run, err = q.explainStatements(statements, req.Explain)
+		}
+		var result QueryResult
+		if err == nil {
+			result, err = q.execute(client.Context(), conn, req, run, progress)
+		}
+		if err == nil && req.Explain != "" {
+			result, err = q.explainResult(result, req.Explain)
+		}
 		if isClosed(sessionDone) {
 			_ = client.Close()
 			return nil
 		}
+		auditQuery := req.Query
+		if req.Cursor != nil || req.Explain != "" {
+			auditQuery = strings.Join(run, ";\n")
+		}
 		rc.Audit(queryAuditResult(err), AuditParams(QueryAudit{
-			Query:          req.Query,
-			Statements:     statements,
+			Query:          auditQuery,
+			Statements:     run,
 			Confirmed:      req.Confirm,
 			ReadOnlyMode:   q.ReadOnly,
-			RequiresReview: StatementsNeedConfirmation(q.Syntax, statements),
+			RequiresReview: StatementsNeedConfirmation(q.Syntax, run),
 			RowCount:       result.RowCount,
 			ElapsedMS:      result.ElapsedMS,
 			CommandTag:     result.CommandTag,
 		}), err)
 		if err != nil {
 			frame := q.errorFrame(req.RequestID, err)
+			if frame.RequiresConfirmation && req.Explain == ExplainAnalyze {
+				frame.ConfirmMessage = analyzeConfirmMessage
+			}
+			q.locateError(&frame, req.Query, spans, run, err)
 			frame.InTransaction = conn != nil && inTransaction(conn)
 			frame.TransactionPrepared = conn != nil && transactionPrepared(conn)
 			if err := enc.Encode(frame); err != nil {
@@ -193,6 +230,7 @@ func (q QueryStream) Serve(rc *plugin.RequestContext, client plugin.ClientStream
 			}
 			continue
 		}
+		placeStatements(result.Statements, req.Query, spans)
 		result.InTransaction = inTransaction(conn)
 		result.TransactionPrepared = transactionPrepared(conn)
 		if err := enc.Encode(result); err != nil {
@@ -267,7 +305,7 @@ func isClosed(ch <-chan struct{}) bool {
 }
 
 func (q QueryStream) errorFrame(requestID string, err error) QueryErrorFrame {
-	frame := QueryErrorFrame{RequestID: requestID, Error: err.Error()}
+	frame := QueryErrorFrame{RequestID: requestID, Error: plugin.UserMessage(err)}
 	if errors.Is(err, ErrNeedsConfirmation) {
 		frame.RequiresConfirmation = true
 		frame.ConfirmMessage = q.ConfirmMessage

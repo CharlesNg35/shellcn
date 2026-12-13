@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/charlesng35/shellcn/plugins/shared/sqldb"
@@ -155,10 +156,15 @@ func pgErr(err error) error {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return plugin.ErrNotFound
 	}
+	sentinel := plugin.ErrUnavailable
 	if deniedByServer(err) {
-		return fmt.Errorf("%w: %v", plugin.ErrForbidden, err)
+		sentinel = plugin.ErrForbidden
 	}
-	return fmt.Errorf("%w: %v", plugin.ErrUnavailable, err)
+	var driver *pgconn.PgError
+	if errors.As(err, &driver) {
+		return sqldb.DriverError(sentinel, err, driver)
+	}
+	return sqldb.DriverError(sentinel, err, nil)
 }
 
 func tableIdent(rc *plugin.RequestContext) (string, string, error) {
