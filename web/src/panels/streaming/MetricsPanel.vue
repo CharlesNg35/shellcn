@@ -77,6 +77,8 @@ const span = shallowRef(chartSpan(undefined, Date.now(), range.value));
 const reconnecting = ref(false);
 const receivedSample = ref(false);
 const availabilityMessage = ref<string | null>(null);
+// A partial sample charts what it has and names what is missing.
+const partialMessage = ref<string | null>(null);
 
 const latestRaw: Record<string, number> = {};
 const staleness = useStaleWhileOffline(() => props.connectionId);
@@ -162,6 +164,12 @@ function onFrame(raw: string, meta?: StreamFrame): void {
       ? frame.message
       : "Live metrics are unavailable."
     : null;
+  partialMessage.value =
+    !unavailable && frame.metricsPartial === true
+      ? typeof frame.message === "string"
+        ? frame.message
+        : "Some metrics could not be read."
+      : null;
   liveSeen = true;
   const ts = sampleTime(frame.ts, meta?.receivedAt).getTime();
   if (keepLatest(frame)) {
@@ -206,7 +214,9 @@ const { status, error, reconnect } = useStream(
 // Once the stream itself has dropped, the status bar says why; the last
 // sample's "unavailable" note would only repeat it.
 const sampleNote = computed(() =>
-  status.value === "open" ? availabilityMessage.value : null,
+  status.value === "open"
+    ? (availabilityMessage.value ?? partialMessage.value)
+    : null,
 );
 
 async function onReconnect(): Promise<void> {

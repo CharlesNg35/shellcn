@@ -16,8 +16,9 @@ const LogNoticeMark = "\x1e"
 const noticeMark byte = 0x1e
 
 // GuardLogStream wraps a logs stream so nothing a source logs can pose as a
-// notice: the mark is dropped wherever a written line (or a carriage-return
-// redraw of it) starts, and only WriteLogNotice puts one on the wire.
+// notice or a resume cursor: either mark is dropped wherever a written line
+// (or a carriage-return redraw of it) starts, and only WriteLogNotice and
+// WriteLogCursor put one on the wire.
 func GuardLogStream(cs ClientStream) ClientStream {
 	if _, ok := cs.(*logStream); ok {
 		return cs
@@ -47,7 +48,7 @@ func (s *logStream) Write(p []byte) (int, error) {
 	var out []byte
 	start := s.segmentStart
 	for i, b := range p {
-		if start && b == noticeMark {
+		if start && (b == noticeMark || b == cursorMark) {
 			if out == nil {
 				out = append(make([]byte, 0, len(p)), p[:i]...)
 			}
@@ -71,7 +72,7 @@ func (s *logStream) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-func (s *logStream) writeNotice(line string) error {
+func (s *logStream) writeControl(line string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !s.lineEnded {
@@ -87,7 +88,7 @@ func (s *logStream) writeNotice(line string) error {
 func WriteLogNotice(w io.Writer, format string, args ...any) error {
 	line := LogNoticeMark + strings.ReplaceAll(fmt.Sprintf(format, args...), "\n", " ") + "\n"
 	if g, ok := w.(*logStream); ok {
-		return g.writeNotice(line)
+		return g.writeControl(line)
 	}
 	_, err := io.WriteString(w, line)
 	return err

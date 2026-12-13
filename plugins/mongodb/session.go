@@ -11,6 +11,7 @@ import (
 )
 
 type Session struct {
+	plugin.NoChannels
 	client *mongo.Client
 	opts   optionsData
 }
@@ -47,10 +48,6 @@ func (s *Session) HealthCheck(ctx context.Context) error {
 		return connectError("MongoDB ping", err)
 	}
 	return nil
-}
-
-func (s *Session) OpenChannel(context.Context, plugin.ChannelRequest) (plugin.Channel, error) {
-	return nil, plugin.ErrNotSupported
 }
 
 func (s *Session) Close() error {

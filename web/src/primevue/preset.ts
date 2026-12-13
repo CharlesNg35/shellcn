@@ -974,6 +974,25 @@ export const primeVuePassthrough = {
     transition: overlayTransition,
   },
 
+  fieldset: {
+    root: "flex min-w-0 flex-col",
+    legend:
+      "mb-1 text-xs font-semibold tracking-wide text-surface-500 uppercase dark:text-surface-400",
+    toggleButton:
+      "-mx-1 inline-flex cursor-pointer items-center gap-1.5 rounded-md px-1 py-0.5 uppercase hover:text-surface-800 focus-visible:ring-2 focus-visible:ring-primary-500/40 focus-visible:outline-none dark:hover:text-surface-100",
+    toggleIcon: "h-3 w-3",
+    contentContainer: "min-w-0",
+    content: "flex min-w-0 flex-col gap-4 pt-3",
+    transition: {
+      enterFromClass: "opacity-0",
+      enterActiveClass:
+        "transition-opacity duration-150 ease-out motion-reduce:transition-none",
+      leaveActiveClass:
+        "transition-opacity duration-100 ease-in motion-reduce:transition-none",
+      leaveToClass: "opacity-0",
+    },
+  },
+
   toolbar: {
     root: "flex flex-wrap items-center justify-between gap-3 rounded-md border border-surface-200 bg-surface-0 px-3 py-2 dark:border-surface-800 dark:bg-surface-950",
     start: "flex min-w-0 items-center gap-2",

@@ -12,6 +12,7 @@ import (
 )
 
 type Session struct {
+	plugin.NoChannels
 	client *redisclient.Client
 	opts   options
 	closed atomic.Bool
@@ -75,10 +76,6 @@ func (s *Session) HealthCheck(ctx context.Context) error {
 		return connectError("Redis ping", err)
 	}
 	return nil
-}
-
-func (s *Session) OpenChannel(context.Context, plugin.ChannelRequest) (plugin.Channel, error) {
-	return nil, plugin.ErrNotSupported
 }
 
 func (s *Session) Close() error {

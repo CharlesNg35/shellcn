@@ -15,6 +15,7 @@ import (
 )
 
 type Session struct {
+	plugin.NoChannels
 	db       *sql.DB
 	opts     options
 	net      plugin.NetTransport
@@ -66,8 +67,4 @@ func (s *Session) HealthCheck(ctx context.Context) error {
 func (s *Session) Close() error {
 	s.requests.Close()
 	return s.db.Close()
-}
-
-func (s *Session) OpenChannel(context.Context, plugin.ChannelRequest) (plugin.Channel, error) {
-	return nil, plugin.ErrNotSupported
 }

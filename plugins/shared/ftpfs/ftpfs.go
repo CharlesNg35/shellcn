@@ -52,6 +52,7 @@ type Options struct {
 }
 
 type Session struct {
+	plugin.NoChannels
 	client *Client
 }
 
@@ -67,10 +68,6 @@ func (s *Session) HealthCheck(context.Context) error {
 	s.client.mu.Lock()
 	defer s.client.mu.Unlock()
 	return s.client.conn.NoOp()
-}
-
-func (s *Session) OpenChannel(context.Context, plugin.ChannelRequest) (plugin.Channel, error) {
-	return nil, plugin.ErrNotSupported
 }
 
 func (s *Session) Close() error {

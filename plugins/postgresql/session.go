@@ -17,6 +17,7 @@ import (
 // database in the cluster, so pools are opened lazily per database (keyed by
 // name) and reused; the configured database is the default when none is named.
 type Session struct {
+	plugin.NoChannels
 	opts   options
 	net    plugin.NetTransport
 	baseDB string
@@ -138,8 +139,4 @@ func (s *Session) Close() error {
 		pool.Close()
 	}
 	return nil
-}
-
-func (s *Session) OpenChannel(context.Context, plugin.ChannelRequest) (plugin.Channel, error) {
-	return nil, plugin.ErrNotSupported
 }

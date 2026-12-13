@@ -431,6 +431,10 @@ in-process vs out — so the core and frontend cannot tell them apart.
   shared evaluator** runs identically in Go (server-side `VisibleWhen`) and the
   browser. Convention: absent predicate **fails open** for `EnabledWhen`, so an
   action the user might be able to perform is never hidden.
+- **Collapsed groups.** A `Group` with `Collapsed` renders folded under its
+  name (a toggleable fieldset) for optional settings most connections leave
+  alone, such as timeouts and limits under "Advanced". Its fields stay in the
+  form and are submitted as usual; a validation error inside opens it.
 - **Hidden means absent for the handler.** The request's own values decide what
   `VisibleWhen` hides, so the route gate type- and key-checks a hidden field's
   value and then strips it: a handler only ever reads fields the form would
@@ -747,7 +751,10 @@ A panel whose stream must also survive live-budget eviction passes `keepLive` to
 `Source`): read-only route-backed `Assets`, an `Entry`, and a `Bridge` naming
 allowed non-WS routes and WS streams; the browser runs it in a sandboxed iframe
 with no same-origin privilege, all data access flowing through the bridge the
-parent enforces. `remote_desktop` exposes an RFB/VNC byte stream (VNC streams raw
+parent enforces. Keyboard and pointer input always reach the frame;
+`WasmCapabilities` adds `audio` (autoplay), `fullscreen`, `gamepad` and
+`pointerLock`. `plugin.StaticApp` is a whole plugin for such an app: it serves
+the declared asset files and nothing else, and holds no connection. `remote_desktop` exposes an RFB/VNC byte stream (VNC streams raw
 RFB; RDP is decoded by `grdp` into a synthetic RFB stream) and the browser
 lazy-loads noVNC — no plugin-declared browser engine. `RemoteDesktopConfig.resize`
 lets the panel's "Match panel size" mode send RFB `SetDesktopSize`; the shared
@@ -1068,7 +1075,16 @@ stream/health UI, so "disconnected" is never reasonless.
   line it shows, which the source must include) and `tail`; it drops the lines
   it already has. `plugin.ParseLogWindow` reads both. A source with no follow
   mode is served by `plugin.FollowLogs`, which polls from the newest time sent
-  and never repeats a line already written at that time.
+  and never repeats a line already written at that time. A change feed with its
+  own position (a sequence, a revision) sends it with `plugin.WriteLogCursor`; the
+  viewer keeps the newest, never shows it, and sends it back as `cursor` on a
+  resume (`LogWindow.Cursor`). `plugin.FollowLogsFrom` polls such a feed. The core
+  guard keeps a source from forging a cursor line as it does a notice.
+- **Partial metrics samples.** A metrics sampler that read only some of its
+  sources returns what it has with `plugin.PartialSample(cause)`; the frame is
+  sent with `metricsPartial: true` and the cause as `message`, and the panel
+  charts it with a note naming what is missing. A sample with no values stays
+  `metricsAvailable: false`.
 - **Concurrency:** plugin structs are stateless singletons; all mutable
   per-connection state lives in the `Session`, and lazily-opened sub-clients (SFTP
   over an existing SSH client) are mutex-guarded.
