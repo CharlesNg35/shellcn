@@ -8,7 +8,7 @@ import {
   useId,
   watch,
 } from "vue";
-import { useElementSize, useMediaQuery } from "@vueuse/core";
+import { useElementSize, useMediaQuery, watchDebounced } from "@vueuse/core";
 import Button from "primevue/button";
 import {
   Background,
@@ -53,7 +53,14 @@ import type { LayoutResult } from "./layoutRunner";
 import type { GraphLayoutMode, GraphView } from "./types";
 import { useGraphExport, type GraphExportFormat } from "./useGraphExport";
 import { useGraphHighlight } from "./useGraphHighlight";
+import { useGraphKeyboard, type ZoomStep } from "./useGraphKeyboard";
 import { useGraphLayout } from "./useGraphLayout";
+import {
+  fullyOnScreen,
+  partlyOnScreen,
+  type Box,
+  type Screen,
+} from "./navigation";
 import { useGraphSource, type SliceChange } from "./useGraphSource";
 
 const MAX_FILTER_CHIPS = 12;
@@ -61,6 +68,9 @@ const COMPACT_BELOW_ZOOM = 0.5;
 // A first view never opens below this: a graph too large to fit legibly
 // opens on its most connected node instead, with the minimap for the rest.
 const READABLE_ZOOM = 0.75;
+const MIN_ZOOM = 0.05;
+const MAX_ZOOM = 2;
+const ZOOM_FACTOR = 1.2;
 const LAYOUT_MODES: GraphLayoutMode[] = ["grid", "lr", "tb", "manual"];
 
 const props = defineProps<PanelProps>();
@@ -71,8 +81,13 @@ const {
   getNode,
   getEdges,
   addSelectedNodes,
+  removeSelectedNodes,
   updateEdge,
   setViewport,
+  setCenter,
+  updateNode,
+  zoomIn,
+  zoomOut,
   viewport,
   viewportInitialized,
 } = setupVueFlow({ id: flowId });
@@ -127,6 +142,8 @@ const compactCanvas = computed(
 );
 let pendingFit = true;
 let loadedBefore = false;
+// Until the user pans or zooms, a resized panel refits the first view.
+let userMoved = false;
 // Filter toggles flip `hidden` on Vue Flow's own edges; rebuilding the edge
 // list would re-render every edge.
 let hiddenAtBuild: ReadonlySet<string> = hidden.value;
@@ -146,13 +163,35 @@ const flowEdges = computed(() =>
 // v-model; a new slice or layout replaces it wholesale.
 const nodes = shallowRef<Node<RecordNodeData>[]>([]);
 const edges = shallowRef<Edge[]>([]);
-watch(flowNodes, (next) => (nodes.value = next), { immediate: true });
+const keyboard = useGraphKeyboard({
+  frame: graphFrame,
+  nodes,
+  boxes: nodeBoxes,
+  updateNode: (id, update) => updateNode(id, update),
+  reveal,
+  open: openNode,
+  dismiss: closeDetails,
+  zoom: zoomStep,
+});
+watch(
+  flowNodes,
+  (next) => {
+    const hub = hubNeighbourhood(slice.value.nodes, slice.value.edges)[0];
+    nodes.value = keyboard.withTabStop(next, selectedId.value ?? hub);
+  },
+  { immediate: true },
+);
 watch(flowEdges, (next) => (edges.value = next), { immediate: true });
 const highlight = useGraphHighlight(flowId, flowEdges, hidden, selectedId);
 provide(
   GRAPH_COMPACT,
   computed(() => viewport.value.zoom < COMPACT_BELOW_ZOOM),
 );
+
+const ariaLabels = {
+  "node.a11yDescription.default":
+    "Arrow keys move between nodes, Enter opens a node's details, plus and minus zoom around the node, zero returns to the first view, Shift+zero fits the whole graph.",
+};
 
 const edgeLabels = computed(() => {
   const labels = new Set<string>();
@@ -321,7 +360,7 @@ async function fitBounds(
   animate: boolean,
 ): Promise<boolean> {
   await nextTick();
-  const next = viewFor(ids, 0.05, maxZoom, padding);
+  const next = viewFor(ids, MIN_ZOOM, maxZoom, padding);
   if (!next) return false;
   await setViewport(next, { duration: animate ? duration() : 0 });
   return true;
@@ -329,20 +368,148 @@ async function fitBounds(
 
 async function fitAll(animate = false): Promise<void> {
   pendingFit = !(await fitBounds(undefined, 1, "4%", animate));
+  userMoved = false;
 }
 
 // Fits everything when that stays legible; otherwise frames the most
 // connected node and its neighbours at a readable zoom.
-async function fitInitial(): Promise<void> {
+async function fitInitial(animate = false): Promise<void> {
   await nextTick();
-  let next = viewFor(undefined, 0.05, 1, "4%");
+  userMoved = false;
+  let next = viewFor(undefined, MIN_ZOOM, 1, "4%");
   if (next && next.zoom < READABLE_ZOOM) {
     const hub = hubNeighbourhood(slice.value.nodes, slice.value.edges);
     next = viewFor(hub, READABLE_ZOOM, 1, "8%");
   }
   pendingFit = !next;
-  if (next) await setViewport(next, { duration: 0 });
+  if (next) await setViewport(next, { duration: animate ? duration() : 0 });
 }
+
+function nodeBoxes(): Box[] {
+  return slice.value.nodes.flatMap((node) => {
+    const p = getNode(node.id)?.position ?? layout.positions.value.get(node.id);
+    return p ? [{ id: node.id, x: p.x, y: p.y, ...nodeSize(node) }] : [];
+  });
+}
+
+function screen(): Screen {
+  const frame = graphFrame.value?.getBoundingClientRect();
+  const minimap = graphFrame.value
+    ?.querySelector(".vue-flow__minimap")
+    ?.getBoundingClientRect();
+  return {
+    ...viewport.value,
+    // Measured now: the details strip may have just taken height from it.
+    width: frame?.width ?? frameWidth.value,
+    height: frame?.height ?? frameHeight.value,
+    occluded:
+      frame && minimap
+        ? [
+            {
+              left: minimap.left - frame.left,
+              top: minimap.top - frame.top,
+              right: minimap.right - frame.left,
+              bottom: minimap.bottom - frame.top,
+            },
+          ]
+        : [],
+  };
+}
+
+async function reveal(box: Box): Promise<void> {
+  if (fullyOnScreen(box, screen())) return;
+  userMoved = true;
+  await setCenter(box.x + box.width / 2, box.y + box.height / 2, {
+    zoom: viewport.value.zoom,
+    duration: duration(),
+  });
+}
+
+// While the active node is off screen it is unmounted and holds no tab stop,
+// so the frame takes it and passes focus on to the node.
+const activeOnScreen = computed(() => {
+  const id = keyboard.activeId.value;
+  if (!id || !frameWidth.value) return true;
+  const node = slice.value.nodes.find((n) => n.id === id);
+  const p = layout.positions.value.get(id);
+  if (!node || !p) return true;
+  return partlyOnScreen({ id, ...p, ...nodeSize(node) }, screen());
+});
+
+function onFrameFocus(event: FocusEvent): void {
+  if (event.target !== graphFrame.value || !keyboard.activeId.value) return;
+  void keyboard.focus(keyboard.activeId.value);
+}
+
+function onMoveStart(event: { event: unknown }): void {
+  if (event.event) userMoved = true;
+}
+
+function onMoveEnd(): void {
+  keyboard.handOff(screen());
+}
+
+function closeDetails(): boolean {
+  if (!selectedId.value) return false;
+  const node = getNode(selectedId.value);
+  if (node) removeSelectedNodes([node]);
+  selectedId.value = null;
+  return true;
+}
+
+// The details strip takes height from the canvas, which can push the node
+// off screen and unmount it, so it is brought back into view.
+async function openNode(id: string): Promise<void> {
+  selectedId.value = id;
+  const node = getNode(id);
+  if (node) addSelectedNodes([node]);
+  await nextTick();
+  const box = nodeBoxes().find((b) => b.id === id);
+  if (box) await reveal(box);
+}
+
+// Zooms about the focused node so it keeps its place on screen and stays
+// mounted; without one, about the centre.
+function zoomStep(step: ZoomStep, around: string | null): void {
+  if (step === "fit") return void fitAll(true);
+  if (step === "first") return void fitInitial(true);
+  userMoved = true;
+  const box = around ? nodeBoxes().find((b) => b.id === around) : undefined;
+  if (!box) {
+    if (step === "in") void zoomIn({ duration: duration() });
+    else void zoomOut({ duration: duration() });
+    return;
+  }
+  const { x, y, zoom } = viewport.value;
+  const next = Math.min(
+    MAX_ZOOM,
+    Math.max(MIN_ZOOM, step === "in" ? zoom * ZOOM_FACTOR : zoom / ZOOM_FACTOR),
+  );
+  const cx = box.x + box.width / 2;
+  const cy = box.y + box.height / 2;
+  void setViewport(
+    {
+      x: cx * zoom + x - cx * next,
+      y: cy * zoom + y - cy * next,
+      zoom: next,
+    },
+    { duration: duration() },
+  );
+}
+
+watch(selectedId, (id) => {
+  if (!id) void nextTick(keyboard.restoreFocus);
+});
+
+watchDebounced(
+  [panelWidth, panelHeight],
+  () => {
+    if (userMoved || pendingFit || view.value !== "diagram" || !hasNodes.value)
+      return;
+    void fitInitial();
+  },
+  { debounce: 150 },
+);
 
 function onPaneReady(): void {
   if (pendingFit) void fitInitial();
@@ -350,11 +517,13 @@ function onPaneReady(): void {
 
 async function focusNode(id: string): Promise<void> {
   selectedId.value = id;
+  keyboard.setActive(id);
   if (view.value !== "diagram") view.value = "diagram";
   for (let i = 0; i < 30 && !viewportInitialized.value; i++) {
     await new Promise((r) => requestAnimationFrame(r));
   }
   pendingFit = false;
+  userMoved = true;
   await fitBounds([id], 1.2, "19%", true);
   await nextTick();
   const node = getNode(id);
@@ -379,6 +548,7 @@ function onNodesChange(changes: NodeChangeset): void {
 
 function onNodeClick(event: { node: { id: string } }): void {
   selectedId.value = event.node.id;
+  keyboard.setActive(event.node.id);
 }
 
 function onDragStop(event: NodeDragEvent): void {
@@ -469,7 +639,20 @@ useConnectionInvalidationRefresh({
       @toggle="toggleLabel"
     />
 
-    <div ref="graphFrame" class="relative min-h-0 flex-1">
+    <div
+      ref="graphFrame"
+      class="graph-frame relative min-h-0 flex-1"
+      :role="view === 'diagram' && hasNodes ? 'group' : undefined"
+      :aria-label="view === 'diagram' && hasNodes ? 'Diagram' : undefined"
+      :tabindex="
+        view === 'diagram' && hasNodes && !activeOnScreen ? 0 : undefined
+      "
+      @keydown.capture="keyboard.onKeydown"
+      @focus="onFrameFocus"
+      @focusin="keyboard.onFocusIn"
+      @focusout="keyboard.onFocusOut"
+      @pointerdown="keyboard.onPointerDown"
+    >
       <div
         v-if="layout.computing.value"
         class="absolute inset-x-0 top-0 z-10 flex items-center gap-2 border-b border-surface-200 bg-surface-0/90 px-3 py-1.5 text-xs text-surface-600 dark:border-surface-800 dark:bg-surface-900/90 dark:text-surface-300"
@@ -509,14 +692,15 @@ useConnectionInvalidationRefresh({
         v-else
         v-model:nodes="nodes"
         v-model:edges="edges"
-        :min-zoom="0.05"
-        :max-zoom="2"
+        :min-zoom="MIN_ZOOM"
+        :max-zoom="MAX_ZOOM"
         :nodes-connectable="false"
         :edges-focusable="false"
         :edges-reconnectable="false"
         :delete-key-code="null"
         :force-color-mode="isDark ? 'dark' : 'light'"
         attribution-position="top-right"
+        :aria-label-config="ariaLabels"
         only-render-visible-elements
         class="graph-canvas h-full bg-surface-50 dark:bg-surface-950"
         @node-click="onNodeClick"
@@ -526,6 +710,8 @@ useConnectionInvalidationRefresh({
         @node-mouse-leave="onNodeLeave"
         @nodes-change="onNodesChange"
         @init="onPaneReady"
+        @move-start="onMoveStart"
+        @move-end="onMoveEnd"
       >
         <PanelError
           v-if="source.error.value"
@@ -543,7 +729,13 @@ useConnectionInvalidationRefresh({
         </template>
         <Background :gap="16" />
         <Controls :show-interactive="!compactCanvas" />
-        <MiniMap v-if="!compactCanvas" pannable zoomable />
+        <MiniMap
+          v-if="!compactCanvas"
+          pannable
+          zoomable
+          mask-stroke-color="var(--p-primary-color)"
+          :mask-stroke-width="2"
+        />
       </VueFlow>
       <p
         v-if="canExpand && view === 'diagram' && hasNodes"
@@ -562,7 +754,7 @@ useConnectionInvalidationRefresh({
       :expanding="source.expanding.value"
       @focus="focusNode"
       @expand="expandNode"
-      @close="selectedId = null"
+      @close="closeDetails"
     />
   </div>
 </template>
@@ -576,27 +768,66 @@ useConnectionInvalidationRefresh({
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.dark .graph-canvas .vue-flow__node-default {
-  color: var(--p-surface-100);
-  background: var(--p-surface-900);
+/* The canvas follows the app's .dark class, so light-dark() picks each pair
+   without .dark overrides. */
+.graph-canvas.vue-flow {
+  color-scheme: light;
 }
-.dark .graph-canvas .vue-flow__minimap {
-  background: var(--p-surface-900);
+.dark .graph-canvas.vue-flow {
+  color-scheme: dark;
 }
-.dark .graph-canvas .vue-flow__minimap-mask {
-  fill: rgb(0 0 0 / 0.55);
+.graph-canvas {
+  --xy-node-color: light-dark(var(--p-surface-800), var(--p-surface-100));
+  --xy-node-background-color: light-dark(
+    var(--p-surface-0),
+    var(--p-surface-900)
+  );
+  --xy-minimap-background-color: light-dark(
+    var(--p-surface-0),
+    var(--p-surface-900)
+  );
+  --xy-minimap-mask-background-color: light-dark(
+    rgb(15 23 42 / 0.12),
+    rgb(0 0 0 / 0.55)
+  );
+  --xy-minimap-node-background-color: light-dark(
+    var(--p-surface-500),
+    var(--p-surface-700)
+  );
+  --xy-controls-button-color: light-dark(
+    var(--p-surface-700),
+    var(--p-surface-100)
+  );
+  --xy-controls-button-color-hover: light-dark(
+    var(--p-surface-900),
+    var(--p-surface-0)
+  );
+  --xy-controls-button-background-color: light-dark(
+    var(--p-surface-0),
+    var(--p-surface-800)
+  );
+  --xy-controls-button-background-color-hover: light-dark(
+    var(--p-surface-100),
+    var(--p-surface-700)
+  );
+  --xy-controls-button-border-color: light-dark(
+    var(--p-surface-200),
+    var(--p-surface-700)
+  );
 }
-.dark .graph-canvas .vue-flow__minimap-node {
-  fill: var(--p-surface-700);
+/* Outranks Vue Flow's own `.selectable:focus-visible { outline: none }`. */
+.graph-canvas .vue-flow__node.vue-flow__node:focus-visible {
+  outline: 2px solid var(--p-primary-color);
+  outline-offset: 3px;
+  border-radius: 8px;
 }
-.dark .graph-canvas .vue-flow__controls-button {
-  color: var(--p-surface-100);
-  fill: var(--p-surface-100);
-  background: var(--p-surface-800);
-  border-bottom-color: var(--p-surface-700);
+.graph-frame:focus-visible {
+  outline: 2px solid var(--p-primary-color);
+  outline-offset: -2px;
 }
-.dark .graph-canvas .vue-flow__controls-button:hover {
-  background: var(--p-surface-700);
+.graph-canvas .vue-flow__minimap {
+  border: 1px solid light-dark(var(--p-surface-300), var(--p-surface-700));
+  border-radius: 6px;
 }
 .graph-canvas .vue-flow__attribution {
   --xy-attribution-background-color: transparent;

@@ -127,3 +127,275 @@ test("postgresql ER diagram: keyboard selects nodes", async ({
     main(page).getByRole("region", { name: "Node details" }),
   ).toContainText("public.customers");
 });
+
+test("postgresql ER diagram: one tab stop, arrow navigation, zoom keys and a focus ring", async ({
+  page,
+  connectLive,
+}, testInfo) => {
+  await connectLive("postgresql");
+  await openRelationships(page, "shop");
+  const stops = main(page).locator('.vue-flow__node[tabindex="0"]');
+  await expect(stops).toHaveCount(1);
+  const scale = () =>
+    main(page)
+      .locator(".vue-flow__viewport")
+      .evaluate((v) => new DOMMatrix(getComputedStyle(v).transform).a);
+  const focusedId = () =>
+    page.evaluate(() => document.activeElement?.getAttribute("data-id"));
+
+  await page.keyboard.press("Shift");
+  await stops.focus();
+  const first = await focusedId();
+  expect(first).toBeTruthy();
+  await expect(main(page).locator(".vue-flow__node:focus-visible")).toHaveCSS(
+    "outline-style",
+    "solid",
+  );
+
+  for (const key of ["ArrowRight", "ArrowDown", "ArrowLeft"]) {
+    const before = await focusedId();
+    await page.keyboard.press(key);
+    await expect.poll(focusedId).not.toBe(before);
+  }
+  const current = await focusedId();
+  await expect(stops).toHaveCount(1);
+  await expect(stops).toHaveAttribute("data-id", current!);
+
+  await page.keyboard.press("Enter");
+  await expect(
+    main(page).getByRole("region", { name: "Node details" }),
+  ).toContainText(current!);
+
+  for (const theme of ["light", "dark"]) {
+    await page.evaluate(
+      (dark) => document.documentElement.classList.toggle("dark", dark),
+      theme === "dark",
+    );
+    await main(page).locator(`.vue-flow__node[data-id="${current}"]`).focus();
+    await main(page).screenshot({
+      path: testInfo.outputPath(`graph-keyboard.${theme}.png`),
+    });
+  }
+  await page.evaluate(() => document.documentElement.classList.remove("dark"));
+
+  const start = await scale();
+  await page.keyboard.press("+");
+  await expect.poll(scale).toBeGreaterThan(start);
+  const zoomed = await scale();
+  await page.keyboard.press("-");
+  await expect.poll(scale).toBeLessThan(zoomed);
+  await page.keyboard.press("Shift+0");
+  await expect.poll(scale).toBeLessThan(0.3);
+  await page.keyboard.press("0");
+  await expect.poll(scale).toBeGreaterThanOrEqual(0.75);
+});
+
+function graphHelpers(page: Page) {
+  const canvas = main(page).locator(".vue-flow").first();
+  const scale = () =>
+    main(page)
+      .locator(".vue-flow__viewport")
+      .evaluate((v) => new DOMMatrix(getComputedStyle(v).transform).a);
+  const focused = () =>
+    page.evaluate(() => {
+      const el = document.activeElement;
+      return el?.classList.contains("vue-flow__node")
+        ? el.getAttribute("data-id")
+        : (el?.tagName ?? null);
+    });
+  // The visible node nearest the canvas's right edge.
+  const edgeNode = async () => {
+    const frame = (await canvas.boundingBox())!;
+    const boxes = await main(page)
+      .locator(".vue-flow__node")
+      .evaluateAll((nodes) =>
+        nodes.map((n) => {
+          const r = n.getBoundingClientRect();
+          return {
+            id: n.getAttribute("data-id")!,
+            right: r.right,
+            left: r.left,
+          };
+        }),
+      );
+    const inside = boxes.filter(
+      (b) => b.left >= frame.x && b.right <= frame.x + frame.width,
+    );
+    inside.sort((a, b) => b.right - a.right);
+    return main(page).locator(`.vue-flow__node[data-id="${inside[0].id}"]`);
+  };
+  const tabIntoGraph = async () => {
+    await main(page).getByRole("combobox", { name: "Find node" }).focus();
+    for (let i = 0; i < 20; i++) {
+      await page.keyboard.press("Tab");
+      const inGraph = await page.evaluate(() =>
+        Boolean(
+          document.activeElement?.closest(".vue-flow__node") ||
+          document.activeElement?.classList.contains("graph-frame"),
+        ),
+      );
+      if (inGraph) return i + 1;
+    }
+    return -1;
+  };
+  const transform = () =>
+    main(page)
+      .locator(".vue-flow__viewport")
+      .evaluate((v) => getComputedStyle(v).transform);
+  // Drags the empty pane (not a node, the minimap or the controls) by dx.
+  const panBy = async (dx: number) => {
+    const frame = (await canvas.boundingBox())!;
+    const start = await page.evaluate(
+      ({ x, y, w, h }) => {
+        for (let fy = 0.2; fy < 0.9; fy += 0.05) {
+          for (let fx = 0.05; fx < 0.2; fx += 0.03) {
+            const px = x + w * fx;
+            const py = y + h * fy;
+            const el = document.elementFromPoint(px, py);
+            if (
+              el?.closest(".vue-flow") &&
+              !el.closest(
+                ".vue-flow__node, .vue-flow__minimap, .vue-flow__controls, .vue-flow__panel",
+              )
+            )
+              return { px, py };
+          }
+        }
+        return null;
+      },
+      { x: frame.x, y: frame.y, w: frame.width, h: frame.height },
+    );
+    expect(start).not.toBeNull();
+    await page.mouse.move(start!.px, start!.py);
+    await page.mouse.down();
+    await page.mouse.move(start!.px + dx, start!.py, { steps: 10 });
+    await page.mouse.up();
+  };
+  return {
+    canvas,
+    scale,
+    transform,
+    focused,
+    edgeNode,
+    tabIntoGraph,
+    panBy,
+  };
+}
+
+test("postgresql ER diagram: focus and the tab stop survive zooming and panning a node out of view", async ({
+  page,
+  connectLive,
+}, testInfo) => {
+  await connectLive("postgresql");
+  await openRelationships(page, "shop");
+  const g = graphHelpers(page);
+  const stops = main(page).locator('.vue-flow__node[tabindex="0"]');
+
+  await main(page).getByRole("button", { name: "Fit View" }).click();
+  await expect.poll(g.scale).toBeLessThan(0.3);
+  const node = await g.edgeNode();
+  const id = await node.getAttribute("data-id");
+  await page.keyboard.press("Shift");
+  await node.focus();
+  for (let i = 0; i < 8; i++) {
+    const before = await g.scale();
+    await page.keyboard.press("+");
+    await expect.poll(g.scale).toBeGreaterThan(before);
+    await expect.poll(g.focused).toBe(id);
+  }
+  await expect(stops).toHaveCount(1);
+  await page.screenshot({ path: testInfo.outputPath("zoomed-on-node.png") });
+
+  const frame = (await g.canvas.boundingBox())!;
+  const zoomedNode = main(page).locator(`.vue-flow__node[data-id="${id}"]`);
+  for (let i = 0; i < 4 && (await zoomedNode.count()) > 0; i++) {
+    await g.panBy(frame.width * 0.75);
+  }
+  await expect(zoomedNode).toHaveCount(0);
+  // Exactly one stop: a node on screen, or the frame while none holds it.
+  await expect
+    .poll(() =>
+      main(page)
+        .locator('.vue-flow__node[tabindex="0"], .graph-frame[tabindex="0"]')
+        .count(),
+    )
+    .toBe(1);
+  expect(await g.tabIntoGraph()).toBeGreaterThan(0);
+  await expect.poll(g.focused).toMatch(/\./);
+  const landed = await g.focused();
+  expect(landed).not.toBe(id);
+
+  await page.keyboard.press("Enter");
+  const details = main(page).getByRole("region", { name: "Node details" });
+  await expect(details).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(details).toHaveCount(0);
+  await expect.poll(g.focused).toBe(landed);
+});
+
+test("postgresql ER diagram: the frame takes the tab stop while no node holds it, and focusing it brings the node back", async ({
+  page,
+  connectLive,
+}) => {
+  await connectLive("postgresql");
+  await openRelationships(page, "shop");
+  const g = graphHelpers(page);
+  await main(page).getByRole("button", { name: "Fit View" }).click();
+  await expect.poll(g.scale).toBeLessThan(0.3);
+  const frame = (await g.canvas.boundingBox())!;
+  const mounted = main(page).locator(".vue-flow__node");
+  for (let i = 0; i < 8 && (await mounted.count()) > 0; i++) {
+    await g.panBy(frame.width * 0.75);
+  }
+  await expect(mounted).toHaveCount(0);
+  await expect(main(page).locator(".graph-frame")).toHaveAttribute(
+    "tabindex",
+    "0",
+  );
+
+  expect(await g.tabIntoGraph()).toBeGreaterThan(0);
+  await expect.poll(g.focused).toMatch(/^(?!BODY$|DIV$|null$).+\./);
+  await expect(main(page).locator(".graph-frame")).not.toHaveAttribute(
+    "tabindex",
+    "0",
+  );
+});
+
+test("postgresql ER diagram: the selected node is outlined in primary in both themes, and a resized panel refits until the user moves", async ({
+  page,
+  connectLive,
+}, testInfo) => {
+  await connectLive("postgresql");
+  await openRelationships(page, "shop");
+  const g = graphHelpers(page);
+  const node = await g.edgeNode();
+  await node.click();
+  const record = node.locator(".record-node");
+  await expect(record).toHaveCSS("border-top-color", "rgb(37, 99, 235)");
+  await page.evaluate(() => document.documentElement.classList.add("dark"));
+  await expect(record).toHaveCSS("border-top-color", "rgb(96, 165, 250)");
+  await expect(main(page).locator(".vue-flow__minimap")).not.toHaveCSS(
+    "background-color",
+    "rgb(255, 255, 255)",
+  );
+  await main(page).screenshot({
+    path: testInfo.outputPath("selected-dark.png"),
+  });
+  await page.evaluate(() => document.documentElement.classList.remove("dark"));
+  await page.keyboard.press("Escape");
+
+  const size = page.viewportSize()!;
+  const before = await g.transform();
+  await page.setViewportSize({ width: 1100, height: size.height - 150 });
+  await expect.poll(g.transform).not.toBe(before);
+  await page.setViewportSize(size);
+  await expect.poll(g.transform).toBe(before);
+
+  await g.panBy(120);
+  const moved = await g.transform();
+  expect(moved).not.toBe(before);
+  await page.setViewportSize({ width: 1100, height: size.height - 150 });
+  await page.waitForTimeout(500);
+  expect(await g.transform()).toBe(moved);
+  await page.setViewportSize(size);
+});

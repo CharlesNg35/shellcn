@@ -62,6 +62,7 @@ const shownRelations = computed(() => relations.value.slice(0, MAX_RELATIONS));
   <section
     class="@container max-h-48 shrink-0 overflow-auto border-t border-surface-200 p-3 text-sm dark:border-surface-800"
     aria-label="Node details"
+    @keydown.esc.stop="emit('close')"
   >
     <div class="flex items-start justify-between gap-2">
       <div class="min-w-0">

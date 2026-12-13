@@ -167,7 +167,8 @@ const anchors = computed<Anchor[]>(() => {
   border-color: var(--p-surface-700);
   background: var(--p-surface-900);
 }
-.record-node-selected {
+.record-node-selected,
+.dark .record-node-selected {
   border-color: var(--p-primary-color);
   box-shadow: 0 0 0 2px
     color-mix(in srgb, var(--p-primary-color) 35%, transparent);

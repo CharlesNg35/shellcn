@@ -26,6 +26,9 @@
   --p-primary-800: #1e40af;
   --p-primary-900: #1e3a8a;
   --p-primary-950: #172554;
+  /* The accent for borders, rings and marks; unstyled PrimeVue leaves it
+     undefined, so a var() of it would otherwise drop the whole declaration. */
+  --p-primary-color: var(--p-primary-600);
 
   --p-surface-0: #ffffff;
   --p-surface-50: #f8fafc;
@@ -51,6 +54,7 @@
 }
 
 .dark {
+  --p-primary-color: var(--p-primary-400);
   --p-text-muted-color: #a3b0c2;
   --p-text-hover-muted-color: var(--p-surface-200);
   --shell-scrollbar-thumb: rgb(71 85 105 / 0.6);
