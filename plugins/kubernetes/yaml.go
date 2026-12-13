@@ -28,32 +28,29 @@ func GetYAML(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, apiErr(err)
 	}
-	return editableYAML(o, k.redact)
+	return editableYAML(o, s.masker(k.redact))
 }
 
-// redactedValue stands in for every Secret value in the editor. It is not valid
-// base64, so it can never be mistaken for a real value; on save it means "keep
-// the stored value".
-const redactedValue = "<redacted>"
-
 // editableYAML renders an object for the editor: server-managed fields are
-// stripped and redacted kinds show their keys with masked values.
-func editableYAML(o *unstructured.Unstructured, redact bool) (string, error) {
+// stripped and, with a masker, values are masked but keys kept. A masked value
+// is not valid base64, so it is never mistaken for a real one; on save it means
+// "keep the stored value".
+func editableYAML(o *unstructured.Unstructured, m *secretMasker) (string, error) {
 	cleanForEdit(o)
-	if redact {
-		maskData(o)
+	if m != nil {
+		maskData(o, m)
 	}
 	return toYAML(o)
 }
 
-func maskData(o *unstructured.Unstructured) {
+func maskData(o *unstructured.Unstructured, m *secretMasker) {
 	unstructured.RemoveNestedField(o.Object, "stringData")
 	data, found, _ := unstructured.NestedMap(o.Object, "data")
 	if !found {
 		return
 	}
-	for key := range data {
-		data[key] = redactedValue
+	for key, value := range data {
+		data[key] = m.mask(value)
 	}
 	_ = unstructured.SetNestedMap(o.Object, data, "data")
 }
@@ -74,7 +71,7 @@ func restoreMaskedData(o, live *unstructured.Unstructured) error {
 		return nil
 	}
 	for key, value := range data {
-		if value != redactedValue {
+		if !isMasked(value) {
 			continue
 		}
 		stored, ok := liveData[key]
@@ -278,7 +275,7 @@ func (s *Session) applyManifest(rc *plugin.RequestContext, o, original *unstruct
 	if err != nil {
 		return nil, apiErr(err)
 	}
-	content, err := editableYAML(applied, redact)
+	content, err := editableYAML(applied, s.masker(redact))
 	if err != nil {
 		return nil, err
 	}
@@ -310,12 +307,19 @@ func matchingManifest(docs []map[string]any, o *unstructured.Unstructured) *unst
 
 // changedSince reports whether the live object differs from what the editor
 // loaded, ignoring the fields the editor never shows (status, resourceVersion).
-func changedSince(live, original *unstructured.Unstructured, redact bool) bool {
-	liveText, err := editableYAML(live.DeepCopy(), redact)
+// A Secret's original carries its values only as masked digests, so it is
+// compared as loaded rather than masked again.
+func changedSince(live, original *unstructured.Unstructured, m *secretMasker) bool {
+	liveText, err := editableYAML(live.DeepCopy(), m)
 	if err != nil {
 		return true
 	}
-	originalText, err := editableYAML(original.DeepCopy(), redact)
+	o := original.DeepCopy()
+	cleanForEdit(o)
+	if m != nil {
+		unstructured.RemoveNestedField(o.Object, "stringData")
+	}
+	originalText, err := toYAML(o)
 	if err != nil {
 		return true
 	}
@@ -347,7 +351,7 @@ func (s *Session) replaceOrCreate(rc *plugin.RequestContext, target dynamic.Reso
 		return nil, err
 	}
 	for attempt := 0; ; attempt++ {
-		if original != nil && changedSince(live, original, redact) {
+		if original != nil && changedSince(live, original, s.masker(redact)) {
 			return nil, fmt.Errorf("%w: %s %q changed on the server since it was loaded; reload it, compare, or overwrite", plugin.ErrConflict, live.GetKind(), o.GetName())
 		}
 		next := o.DeepCopy()
@@ -370,7 +374,7 @@ func (s *Session) replaceOrCreate(rc *plugin.RequestContext, target dynamic.Reso
 func rejectMasked(o *unstructured.Unstructured) error {
 	data, _, _ := unstructured.NestedMap(o.Object, "data")
 	for key, value := range data {
-		if value == redactedValue {
+		if isMasked(value) {
 			return fmt.Errorf("%w: data.%s has no stored value; enter a base64 value", plugin.ErrInvalidInput, key)
 		}
 	}

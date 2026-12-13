@@ -62,6 +62,7 @@ type Session struct {
 	hub          *watchHub                  // lazy; multiplexes resource watches
 	usage        usageCache                 // short-lived metrics-server pod usage
 	children     map[string]*Session        // lazy; one per switched-to context
+	maskKey      []byte                     // lazy; keys the digests of masked Secret values
 }
 
 // liveHub returns the per-session watch multiplexer, started on first use.

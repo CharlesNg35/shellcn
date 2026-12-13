@@ -99,7 +99,7 @@ func WatchObjectYAML(rc *plugin.RequestContext, client plugin.ClientStream) erro
 		return err
 	}
 	return streamObject(rc, client, s, k, name, func(o obj) any {
-		content, err := editableYAML(&unstructured.Unstructured{Object: o}, k.redact)
+		content, err := editableYAML(&unstructured.Unstructured{Object: o}, s.masker(k.redact))
 		if err != nil {
 			return ""
 		}
