@@ -86,6 +86,10 @@ func (s *UserService) Get(ctx context.Context, id string) (models.User, error) {
 	return s.users.GetByID(ctx, id)
 }
 
+func (s *UserService) GetByUsername(ctx context.Context, username string) (models.User, error) {
+	return s.users.GetByUsername(ctx, username)
+}
+
 // UpdateUserInput changes an account's profile, roles, and enabled state.
 type UpdateUserInput struct {
 	Email       string

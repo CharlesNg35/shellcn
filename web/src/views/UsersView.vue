@@ -25,7 +25,7 @@ import type { AdminUser, InvitationSummary } from "../types/projection";
 const auth = useAuthStore();
 const notify = useNotify();
 const router = useRouter();
-const { confirmDanger } = useConfirmAction();
+const { confirmDanger, confirmAction } = useConfirmAction();
 
 const crumbs = [
   { label: "Settings", to: { name: "settings" } },
@@ -100,6 +100,25 @@ async function setActive(u: AdminUser, active: boolean): Promise<void> {
     await loadUsers();
   } catch (e) {
     notify.error("Could not update account", (e as Error).message);
+  }
+}
+
+function askUnlockLogin(u: AdminUser): void {
+  confirmAction({
+    header: "Unlock sign-in",
+    message: `Let "${u.username}" try a password again now? Sign-in was locked after repeated failed passwords.`,
+    acceptLabel: "Unlock",
+    accept: () => unlockLogin(u),
+  });
+}
+
+async function unlockLogin(u: AdminUser): Promise<void> {
+  try {
+    await adminUsersApi.unlockLogin(u.id);
+    notify.success("Sign-in unlocked", u.username);
+    await loadUsers();
+  } catch (e) {
+    notify.error("Could not unlock sign-in", (e as Error).message);
   }
 }
 
@@ -212,11 +231,31 @@ async function revokeInvite(inv: InvitationSummary): Promise<void> {
                       (data as AdminUser).disabled ? "Deactivated" : "Active"
                     }}
                   </span>
+                  <span
+                    v-if="(data as AdminUser).loginLocked"
+                    class="ml-2 text-amber-700 dark:text-amber-400"
+                    >· Sign-in locked</span
+                  >
                 </template>
               </Column>
               <Column header="" :pt="{ bodyCell: 'text-right' }">
                 <template #body="{ data }">
                   <div class="flex items-center justify-end gap-1">
+                    <Button
+                      v-if="(data as AdminUser).loginLocked"
+                      text
+                      rounded
+                      severity="secondary"
+                      size="small"
+                      title="Unlock sign-in"
+                      :aria-label="`Unlock sign-in for ${(data as AdminUser).username}`"
+                      @click.stop="askUnlockLogin(data as AdminUser)"
+                    >
+                      <AppIcon
+                        :icon="{ type: 'lucide', value: 'lock-open' }"
+                        :size="16"
+                      />
+                    </Button>
                     <Button
                       v-if="
                         canManageActive(data as AdminUser) &&

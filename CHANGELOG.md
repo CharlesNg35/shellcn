@@ -39,10 +39,16 @@ changelog in `sdk/CHANGELOG.md`.
   only sets `X-Real-IP` passed a client's own `X-Forwarded-For` through.
   Behind HAProxy's `option forwarded`, set `client_ip_header: forwarded`.
   IPv4-mapped IPv6 addresses are now recorded as IPv4.
-- **Sign-in lockout per account.** Ten failed passwords for one username within
-  15 minutes lock sign-in for that username for 30 seconds, doubling with each
-  further lockout up to 15 minutes, whatever address the attempts come from.
-  Unknown usernames are treated the same, so the lockout does not reveal which
-  accounts exist. Lockouts are audited (`auth.login.locked`), and an admin can
-  lift one early with `POST /api/admin/users/{id}/unlock-login`
-  (`user.login.unlock`).
+- **Sign-in lockout per account.** Ten failed passwords for one account within
+  15 minutes lock its sign-in for 30 seconds, doubling with each further
+  lockout up to 15 minutes, whatever address the attempts come from. The
+  backoff starts over only after 15 quiet minutes past the last lockout. A name
+  the database resolves (MySQL's default collation also matches accented and
+  full-width spellings) counts against that account; unknown names are
+  NFKC-normalised and case-folded and tracked the same way, so the lockout does
+  not reveal which accounts exist. Lockouts are audited (`auth.login.locked`).
+  An admin lifts one early with **Unlock sign-in** on the Users page (or
+  `POST /api/admin/users/{id}/unlock-login`, audited as `user.login.unlock`).
+  The state is held in memory per instance: restarting ShellCN clears every
+  lockout, which is the recovery when the only admin is locked out, and each
+  instance of a multi-instance deployment keeps its own count.

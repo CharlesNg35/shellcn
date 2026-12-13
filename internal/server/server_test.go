@@ -20,6 +20,9 @@ import (
 	"testing"
 	"testing/iotest"
 	"time"
+	"unicode"
+
+	"golang.org/x/text/unicode/norm"
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
@@ -1941,7 +1944,7 @@ func TestLoginLockoutTreatsUnknownAndKnownUsersAlike(t *testing.T) {
 		t.Fatalf("ten failures lock the account, even against the right password from a new address: %v", known)
 	}
 
-	if r := h.do(t, http.MethodPost, "/api/admin/users/u-lock/unlock-login", "admin", nil); r.Status != http.StatusNoContent {
+	if r := h.do(t, http.MethodPost, "/api/admin/users/u-lock/unlock-login", "admin", nil); r.Status != http.StatusOK || !strings.Contains(string(r.Body), `"loginLocked":false`) {
 		t.Fatalf("admin unlock: %d %s", r.Status, r.Body)
 	}
 	if got := loginFrom(t, h, "192.0.2.201", "lockme", "s3cret-pw"); got != http.StatusOK {
@@ -1958,5 +1961,60 @@ func TestLoginLockoutTreatsUnknownAndKnownUsersAlike(t *testing.T) {
 	}
 	if !locked || !unlocked {
 		t.Fatalf("lockout and unlock must be audited: locked=%v unlocked=%v", locked, unlocked)
+	}
+}
+
+// accentFoldingUsers matches usernames the way MySQL's default
+// utf8mb4_0900_ai_ci collation does: ignoring case, width and accents.
+type accentFoldingUsers struct{ store.UserStore }
+
+func foldLikeCollation(s string) string {
+	var b strings.Builder
+	for _, r := range norm.NFKD.String(strings.ToLower(s)) {
+		if !unicode.Is(unicode.Mn, r) {
+			b.WriteRune(r)
+		}
+	}
+	return norm.NFKC.String(b.String())
+}
+
+func (u accentFoldingUsers) GetByUsername(ctx context.Context, username string) (models.User, error) {
+	all, err := u.List(ctx)
+	if err != nil {
+		return models.User{}, err
+	}
+	for _, user := range all {
+		if foldLikeCollation(user.Username) == foldLikeCollation(username) {
+			return user, nil
+		}
+	}
+	return models.User{}, store.ErrNotFound
+}
+
+func TestLoginLockoutCountsCollationVariantsAgainstOneAccount(t *testing.T) {
+	var users accentFoldingUsers
+	h := newHarness(t, func(d *server.Deps) {
+		users = accentFoldingUsers{d.Store.Users}
+		d.Users = service.NewUserService(users)
+		d.Auth = auth.NewLocalAuthenticator(users)
+	})
+	hash, _ := auth.HashPassword("s3cret-pw")
+	if err := h.store.Users.Create(context.Background(), &models.User{ID: "u-fold", Username: "boss", Roles: []models.Role{models.RoleViewer}}, hash); err != nil {
+		t.Fatal(err)
+	}
+	if got := loginFrom(t, h, "192.0.2.1", "bóss", "s3cret-pw"); got != http.StatusOK {
+		t.Fatalf("the folding store must resolve an accented name: %d", got)
+	}
+	variants := []string{"bóss", "BÖSS", "ｂｏｓｓ", "bōss", "bȯss", "boss", "Bòss", "ＢＯＳＳ", "bôss", "bõss"}
+	for i, name := range variants {
+		if got := loginFrom(t, h, fmt.Sprintf("192.0.2.%d", i+10), name, "wrong"); got != http.StatusUnauthorized {
+			t.Fatalf("failure %d (%q): got %d", i, name, got)
+		}
+	}
+	if got := loginFrom(t, h, "192.0.2.99", "boss", "s3cret-pw"); got != http.StatusTooManyRequests {
+		t.Fatalf("ten failures spread over spellings of one account must lock it: %d", got)
+	}
+	if got := loginFrom(t, h, "192.0.2.98", "bößs", "s3cret-pw"); got != http.StatusUnauthorized {
+		t.Fatalf("an unknown name stays on its own budget: %d", got)
 	}
 }

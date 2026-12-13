@@ -17,7 +17,7 @@ export function useConfirmAction() {
     confirm = null;
   }
 
-  function confirmDanger(options: ConfirmDangerOptions): void {
+  function ask(options: ConfirmDangerOptions, danger: boolean): void {
     if (!confirm) {
       if (window.confirm(options.message)) void options.accept();
       return;
@@ -28,12 +28,22 @@ export function useConfirmAction() {
       defaultFocus: "reject",
       rejectProps: { label: "Cancel", severity: "secondary", text: true },
       acceptProps: {
-        label: options.acceptLabel ?? "Delete",
-        severity: "danger",
+        label: options.acceptLabel ?? (danger ? "Delete" : "Confirm"),
+        severity: danger ? "danger" : undefined,
       },
       accept: options.accept,
     });
   }
 
-  return { confirmDanger };
+  function confirmDanger(options: ConfirmDangerOptions): void {
+    ask(options, true);
+  }
+
+  // A confirmation for a consequential but non-destructive action, with a
+  // primary accept button.
+  function confirmAction(options: ConfirmDangerOptions): void {
+    ask(options, false);
+  }
+
+  return { confirmDanger, confirmAction };
 }

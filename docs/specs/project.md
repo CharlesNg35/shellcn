@@ -1117,10 +1117,17 @@ proxies to the first untrusted hop; a chain of only trusted hops gives the
 deepest one, the LAN client. Other forwarding headers are ignored, because a
 proxy only rewrites the header it is configured for and passes the rest from
 the client. Besides the per-address login limit, failed passwords are limited
-per username (10 in 15 minutes, then a lockout from 30 s doubling to 15 min,
-for unknown names too so it reveals no accounts; audited, and an admin can
-lift it), so a trust list that is too wide never leaves password guessing
-unlimited. Without its proxy listed, ShellCN will see plain HTTP: the session cookie loses
+per account (10 in 15 minutes, then a lockout from 30 s doubling to 15 min,
+reset only after 15 quiet minutes past the last lock), so a trust list that is
+too wide never leaves password guessing unlimited. The key is the account the
+store resolves the name to, so collation variants (accents, full width) share
+one budget; unknown names are keyed by their NFKC case fold, so the answers do
+not reveal which accounts exist. Lockouts are audited and an admin can lift
+one from the Users page. The state is in memory and per instance: a restart
+clears it (the recovery when the only admin is locked out), and N instances
+allow N times the guesses. Keeping one account locked costs an attacker about
+ten requests per 15 minutes; that is the accepted trade-off of a per-account
+lockout. Without its proxy listed, ShellCN will see plain HTTP: the session cookie loses
 `Secure` and `__Host-`, and agent commands and invitation links use `ws://` and
 `http://`. `server.public_url` (e.g. `https://shellcn.example.com`), when set, is
 read as browsers send it (an IDN host becomes punycode; a trailing dot is refused

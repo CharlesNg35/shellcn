@@ -97,7 +97,8 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, s.deps.Logger, plugin.ErrInvalidInput)
 		return
 	}
-	if s.loginLockout.locked(req.Username) {
+	lockKey := s.lockoutKey(ctx, req.Username)
+	if s.loginLockout.locked(lockKey) {
 		s.auditAuth(ctx, models.User{Username: req.Username}, loginEvent, models.AuditDenied, errLoginLocked)
 		writeJSON(w, http.StatusTooManyRequests, errorEnvelope{Error: tooManyAttempts})
 		return
@@ -112,14 +113,14 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		}
 		s.auditAuth(ctx, models.User{Username: req.Username}, loginEvent, models.AuditDenied, err)
 		if errors.Is(err, auth.ErrInvalidCredentials) {
-			if d := s.loginLockout.fail(req.Username); d > 0 {
+			if d := s.loginLockout.fail(lockKey); d > 0 {
 				s.auditAuth(ctx, models.User{Username: req.Username}, loginLockedEvent, models.AuditDenied, fmt.Errorf("%w for %s after repeated failed passwords", errLoginLocked, d))
 			}
 		}
 		writeError(w, s.deps.Logger, err)
 		return
 	}
-	s.loginLockout.clear(req.Username)
+	s.loginLockout.clear(lockKey)
 	// 2FA-enabled accounts get a challenge, not a session — the session is only
 	// minted once the second factor is verified.
 	if user.TOTPEnabled && s.deps.TwoFactor != nil {

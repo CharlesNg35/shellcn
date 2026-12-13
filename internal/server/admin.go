@@ -35,9 +35,10 @@ type adminUserDTO struct {
 	Disabled         bool          `json:"disabled"`
 	Protected        bool          `json:"protected"`
 	TwoFactorEnabled bool          `json:"twoFactorEnabled"`
+	LoginLocked      bool          `json:"loginLocked"`
 }
 
-func toAdminUserDTO(u models.User) adminUserDTO {
+func (s *Server) toAdminUserDTO(u models.User) adminUserDTO {
 	roles := u.Roles
 	if roles == nil {
 		roles = []models.Role{}
@@ -45,6 +46,7 @@ func toAdminUserDTO(u models.User) adminUserDTO {
 	return adminUserDTO{
 		ID: u.ID, Username: u.Username, Email: u.Email, DisplayName: u.DisplayName,
 		Roles: roles, Disabled: u.Disabled, Protected: u.Protected, TwoFactorEnabled: u.TOTPEnabled,
+		LoginLocked: s.loginLockout.locked(userLockoutKey(u.ID)),
 	}
 }
 
@@ -73,7 +75,7 @@ func (s *Server) handleAdminListUsers(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]adminUserDTO, 0, len(list))
 	for _, u := range list {
-		out = append(out, toAdminUserDTO(u))
+		out = append(out, s.toAdminUserDTO(u))
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -110,7 +112,7 @@ func (s *Server) handleAdminCreateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.auditAdminEvent(ctx, actor, userCreateEvent, models.AuditAllowed, map[string]string{"username": user.Username}, nil)
-	writeJSON(w, http.StatusCreated, toAdminUserDTO(user))
+	writeJSON(w, http.StatusCreated, s.toAdminUserDTO(user))
 }
 
 type updateUserRequest struct {
@@ -169,7 +171,7 @@ func (s *Server) handleAdminUpdateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.auditAdminEvent(ctx, actor, userUpdateEvent, models.AuditAllowed, map[string]string{"username": updated.Username}, nil)
-	writeJSON(w, http.StatusOK, toAdminUserDTO(updated))
+	writeJSON(w, http.StatusOK, s.toAdminUserDTO(updated))
 }
 
 func (s *Server) handleAdminGetUser(w http.ResponseWriter, r *http.Request) {
@@ -178,7 +180,7 @@ func (s *Server) handleAdminGetUser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, s.deps.Logger, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, toAdminUserDTO(user))
+	writeJSON(w, http.StatusOK, s.toAdminUserDTO(user))
 }
 
 // Accounts are deactivated, never hard-deleted: the audit trail and any owned
@@ -233,7 +235,7 @@ func (s *Server) setUserActive(w http.ResponseWriter, r *http.Request, active bo
 		return
 	}
 	s.auditAdminEvent(ctx, actor, event, models.AuditAllowed, map[string]string{"username": updated.Username}, nil)
-	writeJSON(w, http.StatusOK, toAdminUserDTO(updated))
+	writeJSON(w, http.StatusOK, s.toAdminUserDTO(updated))
 }
 
 // handleAdminResetTwoFactor clears a locked-out user's 2FA.
@@ -276,7 +278,7 @@ func (s *Server) handleAdminResetTwoFactor(w http.ResponseWriter, r *http.Reques
 		writeError(w, s.deps.Logger, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, toAdminUserDTO(updated))
+	writeJSON(w, http.StatusOK, s.toAdminUserDTO(updated))
 }
 
 // ---- search users by username or email (admin) --------------------------------
@@ -450,7 +452,7 @@ func (s *Server) handleAdminUnlockLogin(w http.ResponseWriter, r *http.Request) 
 		writeError(w, s.deps.Logger, err)
 		return
 	}
-	s.loginLockout.clear(target.Username)
+	s.loginLockout.clear(userLockoutKey(target.ID))
 	s.auditAdminEvent(ctx, actor, loginUnlockEvent, models.AuditAllowed, map[string]string{"username": target.Username}, nil)
-	w.WriteHeader(http.StatusNoContent)
+	writeJSON(w, http.StatusOK, s.toAdminUserDTO(target))
 }
