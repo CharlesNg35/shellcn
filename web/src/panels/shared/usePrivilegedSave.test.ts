@@ -19,7 +19,10 @@ function setup(resourceName = "") {
   };
   return usePrivilegedSave({
     connectionId: () => "c1",
-    resource: () => (resourceName ? { kind: "db", name: resourceName } : null),
+    resource: () =>
+      resourceName
+        ? { kind: "db", name: resourceName, uid: resourceName }
+        : null,
     label: () => "Apply",
   });
 }

@@ -181,7 +181,7 @@ describe("FormPanel", () => {
       props: {
         connectionId: "c1",
         source: { routeId: "acme.config" },
-        resource: { kind: "db", name: "orders" },
+        resource: { kind: "db", name: "orders", uid: "orders" },
         config: { submitRouteId: "acme.config.update" },
       },
     });
