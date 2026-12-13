@@ -149,7 +149,7 @@ func buildCommandTable(command, docs any) (*commandTable, error) {
 		return nil, fmt.Errorf("COMMAND returned no commands")
 	}
 	for _, kv := range pairs(docs) {
-		addDocs(t, strings.ToUpper(fmt.Sprint(kv[0])), "", kv[1])
+		addDocs(t, strings.ToUpper(serverText(kv[0])), "", kv[1])
 	}
 	for name := range t.byName {
 		t.names = append(t.names, name)
@@ -165,7 +165,7 @@ func addInfo(t *commandTable, raw any, parent string) {
 	if len(fields) < 3 {
 		return
 	}
-	name := strings.ToUpper(fmt.Sprint(fields[0]))
+	name := strings.ToUpper(serverText(fields[0]))
 	if parent != "" {
 		name = parent + " " + strings.TrimPrefix(name, parent+"|")
 	}
@@ -209,20 +209,27 @@ func addDocs(t *commandTable, name, parent string, raw any) {
 	for _, kv := range pairs(raw) {
 		switch fmt.Sprint(kv[0]) {
 		case "summary":
-			spec.summary = fmt.Sprint(kv[1])
+			spec.summary = serverText(kv[1])
 		case "since":
-			spec.since = fmt.Sprint(kv[1])
+			spec.since = serverText(kv[1])
 		case "complexity":
-			spec.complexity = fmt.Sprint(kv[1])
+			spec.complexity = serverText(kv[1])
 		case "arguments":
 			spec.syntax = argsSyntax(list(kv[1]), " ")
 		case "subcommands":
 			spec.container = true
 			for _, sub := range pairs(kv[1]) {
-				addDocs(t, strings.ToUpper(fmt.Sprint(sub[0])), full, sub[1])
+				addDocs(t, strings.ToUpper(serverText(sub[0])), full, sub[1])
 			}
 		}
 	}
+}
+
+// serverText is text the server's command catalog supplies (names, summaries,
+// argument names). It reaches the terminal in confirmation prompts, hints and
+// HELP, so it is escaped like a reply and cannot drive the terminal.
+func serverText(v any) string {
+	return escapeReply(fmt.Sprint(v), false)
 }
 
 // pairs reads a RESP3 map or a RESP2 flat key/value array.
@@ -274,13 +281,13 @@ func argSyntax(raw any) string {
 	for _, kv := range pairs(raw) {
 		switch fmt.Sprint(kv[0]) {
 		case "name":
-			name = fmt.Sprint(kv[1])
+			name = serverText(kv[1])
 		case "type":
 			typ = fmt.Sprint(kv[1])
 		case "token":
-			token = fmt.Sprint(kv[1])
+			token = serverText(kv[1])
 		case "display_text":
-			display = fmt.Sprint(kv[1])
+			display = serverText(kv[1])
 		case "flags":
 			for _, f := range list(kv[1]) {
 				flags = append(flags, fmt.Sprint(f))
