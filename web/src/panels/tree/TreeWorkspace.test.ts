@@ -726,11 +726,9 @@ describe("TreeWorkspace", () => {
     const ref = { kind: "vm", name: "web", uid: "101" };
     for (const watched of [false, true]) {
       setActivePinia(createPinia());
-      const fetchPage = vi
-        .spyOn(dataSource, "fetchPage")
-        .mockResolvedValue({
-          items: [{ [ROW_REF]: ref, state: "stopped" }],
-        } as never);
+      const fetchPage = vi.spyOn(dataSource, "fetchPage").mockResolvedValue({
+        items: [{ [ROW_REF]: ref, state: "stopped" }],
+      } as never);
       const wrapper = mount(TreeWorkspace, {
         props: {
           connectionId: "c1",
