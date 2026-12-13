@@ -68,6 +68,8 @@ function typesIntoTerminal(action: Action): boolean {
 // Privileged mutations (kill a session, debug a pod, grant privileges) are as
 // irreversible as a critical drop, so both ask the user to type the target.
 // Privileged panels and downloads only open something; their confirm suffices.
+// The SDK's NeedsTypedConfirm mirrors this, pinned by the shared cases in
+// sdk/plugin/testdata/typed_confirm_cases.json.
 export function needsTypedConfirm(action: Action): boolean {
   if (action.critical) return true;
   return (

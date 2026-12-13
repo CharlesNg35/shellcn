@@ -54,25 +54,58 @@ async function runSelectionAction(
   page: Page,
   text: string,
   action: string,
+  phrase?: string,
 ): Promise<void> {
   await row(page, text).getByRole("checkbox").check();
   await main(page).getByRole("button", { name: action }).click();
   const dialog = page.getByRole("dialog", { name: action });
   await expect(dialog).toBeVisible();
-  await typeConfirmation(dialog);
+  if (phrase) await typeConfirmation(dialog, phrase);
+  else await expect(dialog.locator("label strong")).toHaveCount(0);
   await dialog.getByRole("button", { name: action, exact: true }).click();
   await expect(dialog).toBeHidden({ timeout: 15_000 });
 }
 
-// Privileged signals ask for the target's id; type exactly what the dialog
-// names, as a user would.
-async function typeConfirmation(dialog: Locator): Promise<void> {
-  const phrase = dialog.locator("label strong");
-  if (!(await phrase.count())) return;
-  await dialog
-    .getByRole("textbox")
-    .last()
-    .fill(await phrase.innerText());
+// The dialog must ask for the victim's own id (read from the server, not the
+// UI), named in its title; typing it is what enables the signal.
+async function typeConfirmation(
+  dialog: Locator,
+  phrase: string,
+): Promise<void> {
+  await expect(dialog.locator("label strong")).toHaveText(phrase);
+  await expect(dialog).toHaveAccessibleName(new RegExp(`\\b${phrase}\\b`));
+  await dialog.getByRole("textbox").last().fill(phrase);
+}
+
+// The server-side id of the backend (postgres pid) or thread (mysql id)
+// running the statement tagged with marker.
+function serverId(service: "postgres" | "mysql", marker: string): string {
+  const id =
+    service === "postgres"
+      ? docker(
+          "exec",
+          targetContainer("postgres"),
+          "psql",
+          "-U",
+          "postgres",
+          "-d",
+          "shop",
+          "-tAc",
+          `SELECT pid FROM pg_stat_activity WHERE query LIKE '%/* ${marker} */%' AND pid <> pg_backend_pid()`,
+        )
+      : docker(
+          "exec",
+          targetContainer("mysql"),
+          "mysql",
+          "-uroot",
+          "-pmy-pass",
+          "-N",
+          "-e",
+          `SELECT ID FROM information_schema.PROCESSLIST WHERE INFO LIKE '%/* ${marker} */%' AND ID <> CONNECTION_ID()`,
+        );
+  const ids = id.split("\n").filter((l) => /^\d+$/.test(l.trim()));
+  expect(ids, `one ${service} backend runs ${marker}`).toHaveLength(1);
+  return ids[0].trim();
 }
 
 async function openActivity(page: Page, tab: string): Promise<void> {
@@ -161,7 +194,7 @@ test("postgresql activity: cancel and terminate reach the server", async ({
   await expect(
     dialog.getByRole("button", { name: "Terminate session", exact: true }),
   ).toBeDisabled();
-  await typeConfirmation(dialog);
+  await typeConfirmation(dialog, serverId("postgres", "live-terminate-me"));
   await dialog
     .getByRole("button", { name: "Terminate session", exact: true })
     .click();
@@ -239,7 +272,12 @@ test("postgresql activity: blocking chain names the blocker", async ({
   await expect(blocker).toHaveCount(1, { timeout: 20_000 });
   await expect(blocker).toContainText(/\d+, \d+/, { timeout: 20_000 });
   await snap(page, "pg-blocking");
-  await runSelectionAction(page, "live-holder", "Terminate session");
+  await runSelectionAction(
+    page,
+    "live-holder",
+    "Terminate session",
+    serverId("postgres", "live-holder"),
+  );
   expect(await holder.exited).not.toBe(0);
   expect(await waiter.exited).toBe(0);
   expect(await secondWaiter.exited).toBe(0);
@@ -282,7 +320,12 @@ test("mysql activity: kill query and kill connection reach the server", async ({
   expect(await queryVictim.exited).toBe(0);
   expect(queryVictim.output()).toMatch(/\b1\b/);
 
-  await runSelectionAction(page, "live-kill-conn", "Kill connection");
+  await runSelectionAction(
+    page,
+    "live-kill-conn",
+    "Kill connection",
+    serverId("mysql", "live-kill-conn"),
+  );
   expect(await connVictim.exited).not.toBe(0);
   expect(connVictim.output()).toMatch(/Lost connection|server has gone away/);
 

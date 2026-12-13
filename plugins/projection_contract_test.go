@@ -79,18 +79,19 @@ func TestHeaderActionsShowTheirLabel(t *testing.T) {
 	}
 }
 
-// A privileged bulk action kills or reconfigures rows the user picked from a
-// list (sessions, threads); its confirmation must name each one and ask for
-// something typed that identifies it.
-func TestPrivilegedRowActionsNameTheirTarget(t *testing.T) {
+// A privileged row action the renderer guards with a typed confirmation (kill
+// a session or thread picked from a list) must name each row and say what to
+// type, rather than fall back to an opaque row identity. Critical drops type
+// the resource name, which is the default phrase.
+func TestTypedRowActionsNameTheirTarget(t *testing.T) {
 	for _, p := range allTestPlugins(t) {
 		proj := plugintest.Projection(t, p)
 		for _, a := range proj.Actions {
-			if !a.Bulk || a.Risk != plugin.RiskPrivileged {
+			if !a.Bulk || a.Critical || !plugin.NeedsTypedConfirm(a) {
 				continue
 			}
 			if a.Target == "" || a.ConfirmPhrase == "" {
-				t.Errorf("%s: privileged row action %q needs Target and ConfirmPhrase", proj.Name, a.ID)
+				t.Errorf("%s: typed-confirm row action %q needs Target and ConfirmPhrase", proj.Name, a.ID)
 			}
 		}
 	}

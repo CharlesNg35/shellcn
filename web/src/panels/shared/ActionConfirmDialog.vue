@@ -190,7 +190,7 @@ defineExpose({
           {{
             targetCount > 1
               ? "Enter the number of selected items."
-              : "Enter the exact name of the target."
+              : "Type it exactly as shown."
           }}
         </p>
       </div>
