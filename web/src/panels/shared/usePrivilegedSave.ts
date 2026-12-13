@@ -76,3 +76,5 @@ export function usePrivilegedSave(opts: {
     cancel: () => settle(false),
   };
 }
+
+export type PrivilegedSave = ReturnType<typeof usePrivilegedSave>;

@@ -9,10 +9,10 @@ import SkeletonList from "@/components/SkeletonList.vue";
 import SchemaForm from "./SchemaForm.vue";
 import { useUnsavedChangesWarning } from "@/composables/useUnsavedChangesWarning";
 import { useCloseGuard } from "@/panels/core/closeGuard";
+import PrivilegedSaveDialog from "../shared/PrivilegedSaveDialog.vue";
+import { usePrivilegedSave } from "../shared/usePrivilegedSave";
 import type { FieldError } from "./collect";
 import { ApiError } from "@/api/client";
-import ActionConfirmDialog from "../shared/ActionConfirmDialog.vue";
-import { usePrivilegedSave } from "../shared/usePrivilegedSave";
 
 const props = defineProps<PanelProps>();
 const emit = defineEmits<{ close: [] }>();
@@ -122,17 +122,11 @@ watch(() => [props.connectionId, props.resource?.uid], load, {
       :record="record"
       @submit="submit"
     />
-    <ActionConfirmDialog
-      :action="privilegedSave.action.value"
-      :busy="false"
-      :error="null"
+    <PrivilegedSaveDialog
+      :save="privilegedSave"
       :connection-id="connectionId"
-      :resource="resource ?? null"
-      :record="record ?? null"
-      :target-count="1"
-      :view="privilegedSave.view.value"
-      @submit="privilegedSave.accept"
-      @cancel="privilegedSave.cancel"
+      :resource="resource"
+      :record="record"
     />
   </div>
 </template>

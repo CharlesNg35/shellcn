@@ -17,7 +17,7 @@ import { useDirtyGuard } from "../shared/useDirtyGuard";
 import { useCloseGuard } from "../core/closeGuard";
 import { useNotify } from "@/composables/useNotify";
 import { useConnectionInvalidationRefresh } from "../shared/useConnectionInvalidationRefresh";
-import ActionConfirmDialog from "../shared/ActionConfirmDialog.vue";
+import PrivilegedSaveDialog from "../shared/PrivilegedSaveDialog.vue";
 import { usePrivilegedSave } from "../shared/usePrivilegedSave";
 
 const props = defineProps<PanelProps>();
@@ -585,17 +585,11 @@ onUnmounted(() => {
         />
       </div>
     </Dialog>
-    <ActionConfirmDialog
-      :action="privilegedSave.action.value"
-      :busy="false"
-      :error="null"
+    <PrivilegedSaveDialog
+      :save="privilegedSave"
       :connection-id="connectionId"
-      :resource="resource ?? null"
-      :record="record ?? null"
-      :target-count="1"
-      :view="privilegedSave.view.value"
-      @submit="privilegedSave.accept"
-      @cancel="privilegedSave.cancel"
+      :resource="resource"
+      :record="record"
     />
   </div>
 </template>
