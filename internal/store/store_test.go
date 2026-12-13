@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -69,6 +71,7 @@ func TestStoreSuite(t *testing.T) {
 			t.Run("policies", func(t *testing.T) { testPolicies(t, f.open(t)) })
 			t.Run("recordings", func(t *testing.T) { testRecordings(t, f.open(t)) })
 			t.Run("pluginStorage", func(t *testing.T) { testPluginStorage(t, f.open(t)) })
+			t.Run("exactKeys", func(t *testing.T) { testExactKeys(t, f.open(t)) })
 			t.Run("liveStateLeases", func(t *testing.T) { testLiveStateLeases(t, f.open(t)) })
 			t.Run("aiProviders", func(t *testing.T) { testAIProviders(t, f.open(t)) })
 			t.Run("queryHistory", func(t *testing.T) { testQueryHistory(t, f.open(t)) })
@@ -945,5 +948,73 @@ func testAIMessagesDeleteFrom(t *testing.T, s *store.Store) {
 	m := &models.AIMessage{ID: "m4", ConversationID: "cv", Seq: -1, Role: "assistant"}
 	if err := s.AIMessages.Append(ctx, m); err != nil || m.Seq != 3 {
 		t.Fatalf("next append seq = %d, %v; want 3", m.Seq, err)
+	}
+}
+
+// Keys compare exactly on every backend: MySQL's default collations would fold
+// case and accents and MariaDB's would ignore trailing spaces, so one user or
+// item could overwrite or answer for another.
+func testExactKeys(t *testing.T, s *store.Store) {
+	ctx := context.Background()
+	for i, name := range []string{"Alice", "alice", "émile", "emile"} {
+		u := &models.User{ID: fmt.Sprintf("exact-u%d", i), Username: name}
+		if err := s.Users.Create(ctx, u, "h"); err != nil {
+			t.Fatalf("create %q: %v", name, err)
+		}
+	}
+	if _, err := s.Users.GetByUsername(ctx, "ALICE"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("ALICE must not find Alice, got %v", err)
+	}
+	if got, err := s.Users.GetByUsername(ctx, "emile"); err != nil || got.ID != "exact-u3" {
+		t.Fatalf("emile must find only emile: %+v %v", got, err)
+	}
+
+	keys := []string{"Key", "key", "é", "e", "a", "a "}
+	for _, k := range keys {
+		item := &models.PluginStorageItem{
+			Collection: "exact", Plugin: "ssh", ConnectionID: "c1", OwnerID: "u1",
+			ItemKey: k, Value: []byte(k),
+		}
+		if err := s.PluginStorage.Put(ctx, item); err != nil {
+			t.Fatalf("put %q: %v", k, err)
+		}
+	}
+	scope := store.PluginStorageFilter{Collection: "exact", Plugin: "ssh", ConnectionID: "c1", OwnerID: "u1"}
+	rows, err := s.PluginStorage.List(ctx, scope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != len(keys) {
+		t.Fatalf("want %d distinct items, got %d: %+v", len(keys), len(rows), rows)
+	}
+	for _, k := range keys {
+		f := scope
+		f.Key = k
+		got, err := s.PluginStorage.Get(ctx, f)
+		if err != nil || got.ItemKey != k || string(got.Value) != k {
+			t.Fatalf("get %q: %q=%q %v", k, got.ItemKey, got.Value, err)
+		}
+	}
+}
+
+// A server left in a lax sql_mode would truncate an over-long value into a
+// key it shares with another; the store forces strict mode so it is refused.
+func TestMySQLRefusesOverLongValuesOnALaxServer(t *testing.T) {
+	dsn := os.Getenv("TEST_MYSQL_DSN")
+	if dsn == "" {
+		t.Skip("TEST_MYSQL_DSN not set")
+	}
+	sep := "?"
+	if strings.Contains(dsn, "?") {
+		sep = "&"
+	}
+	s, err := store.Open(store.Config{Driver: store.DriverMySQL, DSN: dsn + sep + "sql_mode=%27%27"})
+	if err != nil {
+		t.Fatalf("open mysql: %v", err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	long := strings.Repeat("x", 300)
+	if err := s.Users.Create(context.Background(), &models.User{ID: "lax-u1", Username: long}, "h"); err == nil {
+		t.Fatal("a 300-character username must be refused, not truncated")
 	}
 }

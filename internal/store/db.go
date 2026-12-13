@@ -73,7 +73,11 @@ func Open(cfg Config) (*Store, error) {
 		}
 	}
 
-	if err := db.AutoMigrate(allModels()...); err != nil {
+	migrate := db
+	if cfg.Driver == DriverMySQL {
+		migrate = db.Set("gorm:table_options", mysqlTableOptions(db))
+	}
+	if err := migrate.AutoMigrate(allModels()...); err != nil {
 		return nil, fmt.Errorf("auto-migrate: %w", err)
 	}
 
@@ -111,7 +115,7 @@ func dialector(cfg Config) (gorm.Dialector, error) {
 	case DriverPostgres:
 		return postgres.Open(cfg.DSN), nil
 	case DriverMySQL:
-		return newMySQLDialector(cfg.DSN), nil
+		return newMySQLDialector(cfg.DSN)
 	default:
 		return nil, fmt.Errorf("unsupported driver %q", cfg.Driver)
 	}

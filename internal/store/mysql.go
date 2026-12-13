@@ -2,7 +2,9 @@ package store
 
 import (
 	"fmt"
+	"strings"
 
+	mysqldriver "github.com/go-sql-driver/mysql"
 	"gorm.io/driver/mysql"
 	"gorm.io/gorm"
 	"gorm.io/gorm/schema"
@@ -23,8 +25,39 @@ type keyedMySQL struct {
 	*mysql.Dialector
 }
 
-func newMySQLDialector(dsn string) gorm.Dialector {
-	return keyedMySQL{mysql.Open(dsn).(*mysql.Dialector)}
+// mysqlSQLMode makes an over-long or invalid value an error rather than a
+// silent truncation, whatever the server's own default.
+const mysqlSQLMode = "'STRICT_ALL_TABLES,NO_ENGINE_SUBSTITUTION'"
+
+func newMySQLDialector(dsn string) (gorm.Dialector, error) {
+	strict, err := strictMySQLDSN(dsn)
+	if err != nil {
+		return nil, err
+	}
+	return keyedMySQL{mysql.Open(strict).(*mysql.Dialector)}, nil
+}
+
+func strictMySQLDSN(dsn string) (string, error) {
+	cfg, err := mysqldriver.ParseDSN(dsn)
+	if err != nil {
+		return "", fmt.Errorf("mysql dsn: %w", err)
+	}
+	if cfg.Params == nil {
+		cfg.Params = map[string]string{}
+	}
+	cfg.Params["sql_mode"] = mysqlSQLMode
+	return cfg.FormatDSN(), nil
+}
+
+// mysqlTableOptions gives every table a binary, no-pad collation, so keys and
+// lookups compare exactly as on Postgres and SQLite: "Key" and "key", "é" and
+// "e", "a" and "a " stay distinct.
+func mysqlTableOptions(db *gorm.DB) string {
+	collation := "utf8mb4_0900_bin"
+	if d, ok := db.Dialector.(keyedMySQL); ok && strings.Contains(d.ServerVersion, "MariaDB") {
+		collation = "utf8mb4_nopad_bin"
+	}
+	return "DEFAULT CHARSET=utf8mb4 COLLATE=" + collation
 }
 
 func (d keyedMySQL) Migrator(db *gorm.DB) gorm.Migrator {

@@ -7,8 +7,11 @@ import (
 	"sync"
 	"testing"
 
+	mysqldriver "github.com/go-sql-driver/mysql"
 	"gorm.io/driver/mysql"
 	"gorm.io/gorm/schema"
+
+	"github.com/charlesng35/shellcn/internal/models"
 )
 
 const (
@@ -63,4 +66,46 @@ func keyBytes(columnType string) (int, error) {
 		return 0, fmt.Errorf("%s cannot be indexed without a length; give the field a size", columnType)
 	}
 	return fixedColumnBytes, nil
+}
+
+func TestMySQLDSNForcesStrictMode(t *testing.T) {
+	got, err := strictMySQLDSN("u:p@tcp(db:3306)/shellcn?parseTime=true&sql_mode=%27%27")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := mysqldriver.ParseDSN(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Params["sql_mode"] != mysqlSQLMode || !cfg.ParseTime || cfg.DBName != "shellcn" || cfg.Addr != "db:3306" {
+		t.Fatalf("strict DSN lost or kept the wrong settings: %s", got)
+	}
+	if _, err := strictMySQLDSN("not a dsn"); err == nil {
+		t.Fatal("an invalid DSN must fail")
+	}
+}
+
+// The limits the services enforce must fit the columns MySQL gets, or a value
+// they accept would be refused there alone.
+func TestModelLimitsFitTheMySQLKeyColumns(t *testing.T) {
+	cache := &sync.Map{}
+	check := func(model any, column string, limit int) {
+		t.Helper()
+		sch, err := schema.Parse(model, cache, schema.NamingStrategy{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		f := sch.LookUpField(column)
+		if f == nil {
+			t.Fatalf("%s has no column %s", sch.Table, column)
+		}
+		if got := keyColumnChars(f); got < limit {
+			t.Errorf("%s.%s holds %d characters, below the %d the services accept", sch.Table, column, got, limit)
+		}
+	}
+	check(&models.User{}, "username", models.MaxUsernameLength)
+	check(&models.Invitation{}, "email", models.MaxInvitationEmailLength)
+	for _, c := range []string{"collection", "plugin", "connection_id", "owner_id", "item_key"} {
+		check(&models.PluginStorageItem{}, c, models.MaxPluginStorageScopeLength)
+	}
 }

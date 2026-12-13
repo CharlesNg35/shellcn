@@ -35,7 +35,17 @@ func (i PluginStorageItem) Validate() error {
 		return fmt.Errorf("%w: plugin storage owner_id is required", ErrInvalidInput)
 	case i.ItemKey == "":
 		return fmt.Errorf("%w: plugin storage key is required", ErrInvalidInput)
-	default:
-		return nil
 	}
+	for _, f := range []struct{ name, value string }{
+		{"plugin storage collection", i.Collection},
+		{"plugin storage plugin", i.Plugin},
+		{"plugin storage connection_id", i.ConnectionID},
+		{"plugin storage owner_id", i.OwnerID},
+		{"plugin storage key", i.ItemKey},
+	} {
+		if err := CheckLength(f.name, f.value, MaxPluginStorageScopeLength); err != nil {
+			return err
+		}
+	}
+	return nil
 }

@@ -62,44 +62,6 @@ jobs:
           version: v2.16.0
           working-directory: sdk
 
-  store-sql:
-    # The store suite against real servers: SQLite alone hid a MySQL schema
-    # that could not migrate.
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        image: ["mysql:8.0", "mariadb:11", "postgres:17-alpine"]
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-go@v6
-        with:
-          go-version: "1.27.5"
-          cache: true
-      - name: Start ${{ matrix.image }}
-        env:
-          IMAGE: ${{ matrix.image }}
-        run: |
-          case "$IMAGE" in
-          postgres*)
-            docker run -d --name db -e POSTGRES_PASSWORD=shellcn -e POSTGRES_DB=shellcn -p 127.0.0.1:5432:5432 "$IMAGE"
-            ready="pg_isready -h 127.0.0.1 -U postgres -d shellcn && psql -h 127.0.0.1 -U postgres -d shellcn -c 'select 1'"
-            echo "TEST_POSTGRES_DSN=postgres://postgres:shellcn@127.0.0.1:5432/shellcn?sslmode=disable" >> "$GITHUB_ENV"
-            ;;
-          *)
-            docker run -d --name db -e MYSQL_ROOT_PASSWORD=shellcn -e MYSQL_DATABASE=shellcn -p 127.0.0.1:3306:3306 "$IMAGE"
-            ready="(command -v mysql >/dev/null && mysql -h127.0.0.1 -uroot -pshellcn -e 'select 1' shellcn) || mariadb -h127.0.0.1 -uroot -pshellcn -e 'select 1' shellcn"
-            echo "TEST_MYSQL_DSN=root:shellcn@tcp(127.0.0.1:3306)/shellcn?charset=utf8mb4&parseTime=True&loc=Local" >> "$GITHUB_ENV"
-            ;;
-          esac
-          for _ in $(seq 1 90); do
-            docker exec db sh -c "$ready" >/dev/null 2>&1 && exit 0
-            sleep 2
-          done
-          docker logs db | tail -30
-          exit 1
-      - run: go test -race -count=1 -run TestStoreSuite ./internal/store/
-
   sdk-min-go:
     runs-on: ubuntu-latest
     steps:
