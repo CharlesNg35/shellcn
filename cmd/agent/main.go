@@ -252,18 +252,28 @@ var sharedHostMonitor = sync.OnceValue(func() *hostmonitor.Local {
 // runHostHistory keeps sampling host history: a panic in one run is logged and
 // sampling restarts after an interval instead of stopping for good.
 func runHostHistory(history *hostmonitor.History, local *hostmonitor.Local) {
+	delay := hostHistoryInterval
 	for {
-		_ = plugin.Safely("agent host history", func() error {
+		started := time.Now()
+		err := plugin.Safely("agent host history", func() error {
 			history.Run(context.Background(), local, hostHistoryInterval)
 			return nil
 		})
-		time.Sleep(hostHistoryInterval)
+		if time.Since(started) > hostHistoryMaxBackoff {
+			delay = hostHistoryInterval
+		}
+		slog.Warn("host history sampling stopped; restarting", "err", err, "in", delay)
+		time.Sleep(delay)
+		delay = min(delay*2, hostHistoryMaxBackoff)
 	}
 }
 
 const (
 	hostHistoryWindow   = time.Hour
 	hostHistoryInterval = 5 * time.Second
+	// hostHistoryMaxBackoff caps the wait before restarting sampling that
+	// keeps stopping.
+	hostHistoryMaxBackoff = 5 * time.Minute
 )
 
 func serveHostMonitor(ctx context.Context, logger *slog.Logger, sess *yamux.Session) error {
