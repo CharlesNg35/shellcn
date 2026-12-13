@@ -118,6 +118,16 @@ func (demoPlugin) Routes() []plugin.Route {
 			Handle: func(*plugin.RequestContext) (any, error) { return nil, nil },
 		},
 		{
+			ID: "demo.prune", Method: plugin.MethodPost, Risk: plugin.RiskDestructive, Permission: "demo.delete", AuditEvent: "demo.prune",
+			Path: "/prune",
+			Input: &plugin.Schema{Groups: []plugin.Group{{Name: "Prune", Fields: []plugin.Field{
+				{Key: "dry_run", Label: "Dry run", Type: plugin.FieldToggle},
+				{Key: "keep", Label: "Keep", Type: plugin.FieldNumber, Default: 3},
+			}}}},
+			CriticalWhen: &plugin.Condition{AllOf: []plugin.Rule{{Field: "dry_run", Op: plugin.OpEq, Value: false}}},
+			Handle:       func(*plugin.RequestContext) (any, error) { return nil, nil },
+		},
+		{
 			ID: "demo.token.reveal", Method: plugin.MethodGet, Risk: plugin.RiskPrivileged, Permission: "demo.read", AuditEvent: "demo.token.reveal",
 			Path: "/token", RevealsSecret: true,
 			Handle: func(*plugin.RequestContext) (any, error) { return map[string]any{"value": "s3cret"}, nil },
@@ -759,6 +769,51 @@ func TestBuildNeverExposesSecretRevealRoutes(t *testing.T) {
 	}
 	if ts.Has("demo_token_reveal") {
 		t.Fatal("a route that reveals a secret must never become an AI tool")
+	}
+}
+
+// An omitted toggle reaches the handler as false, so criticalWhen must judge
+// the request on that value, not on the missing key.
+func TestCriticalWhenJudgesTheValuesTheHandlerReads(t *testing.T) {
+	reg := registry(t)
+	all := map[plugin.RiskLevel]bool{plugin.RiskSafe: true, plugin.RiskWrite: true, plugin.RiskDestructive: true}
+	inv := &recordingInvoker{result: map[string]any{"ok": true}}
+	cf := &recordingConfirmer{approve: true}
+	ts := mustBuild(t, reg, all, inv).WithAutoApprove().WithConfirmer(cf)
+
+	if _, err := ts.Execute(context.Background(), engine.ToolCall{ID: "tc1", Name: "demo_prune", Input: map[string]any{}}); err != nil {
+		t.Fatal(err)
+	}
+	if len(cf.calls) != 1 || !cf.calls[0].Critical {
+		t.Fatalf("a real prune ran without the critical confirmation: %#v", cf.calls)
+	}
+	var sent map[string]any
+	if err := json.Unmarshal(inv.lastBody, &sent); err != nil {
+		t.Fatal(err)
+	}
+	if sent["dry_run"] != false || sent["keep"] != float64(3) {
+		t.Fatalf("body = %v, want the input defaults the browser would send", sent)
+	}
+
+	if _, err := ts.Execute(context.Background(), engine.ToolCall{ID: "tc2", Name: "demo_prune", Input: map[string]any{"dry_run": true}}); err != nil {
+		t.Fatal(err)
+	}
+	if len(cf.calls) != 1 {
+		t.Fatalf("a dry run under auto-approve asked again: %#v", cf.calls)
+	}
+
+	if _, err := ts.Execute(context.Background(), engine.ToolCall{ID: "tc3", Name: "demo_prune", Input: map[string]any{"dry_run": nil, "keep": nil}}); err != nil {
+		t.Fatal(err)
+	}
+	if len(cf.calls) != 2 || !cf.calls[1].Critical {
+		t.Fatalf("a null dry_run skipped the critical confirmation: %#v", cf.calls)
+	}
+	sent = nil
+	if err := json.Unmarshal(inv.lastBody, &sent); err != nil {
+		t.Fatal(err)
+	}
+	if sent["dry_run"] != false || sent["keep"] != float64(3) {
+		t.Fatalf("body = %v, want nulls replaced as absent values", sent)
 	}
 }
 

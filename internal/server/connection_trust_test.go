@@ -23,7 +23,12 @@ func (pinPlugin) Manifest() plugin.Manifest {
 		APIVersion: plugin.CurrentAPIVersion, Name: "pinned", Version: "0", Title: "Pinned",
 		Category: plugin.CategoryOther, Layout: plugin.LayoutTabs, SupportedTransports: []plugin.Transport{plugin.TransportDirect},
 		Config: plugin.Schema{Groups: []plugin.Group{{Name: "Security", Fields: []plugin.Field{
-			{Key: "pin", Label: "Pin", Type: plugin.FieldText},
+			{Key: "pin", Label: "Pin", Type: plugin.FieldText, Pin: true, Validators: []plugin.Validator{
+				{Type: plugin.ValidatorRegex, Value: "^SHA256:[A-F0-9:]+$", Message: "must be a SHA256 fingerprint"},
+			}},
+			{Key: "host", Label: "Host", Type: plugin.FieldText},
+			{Key: "challenge_field", Label: "Challenge field", Type: plugin.FieldText},
+			{Key: "challenge_value", Label: "Challenge value", Type: plugin.FieldText},
 			{Key: "token", Label: "Token", Type: plugin.FieldPassword, Secret: true},
 		}}}},
 	}
@@ -32,17 +37,27 @@ func (pinPlugin) Manifest() plugin.Manifest {
 func (pinPlugin) Routes() []plugin.Route { return nil }
 
 func (pinPlugin) Connect(_ context.Context, cfg plugin.ConnectConfig) (plugin.Session, error) {
-	return pinSession{pin: cfg.String("pin")}, nil
+	s := pinSession{pin: cfg.String("pin"), field: cfg.String("challenge_field"), value: cfg.String("challenge_value")}
+	if s.field == "" {
+		s.field = "pin"
+	}
+	if s.value == "" {
+		s.value = servedFingerprint
+	}
+	return s, nil
 }
 
-type pinSession struct{ pin string }
+// pinSession challenges for value in field until pin holds it; field and
+// value are configurable so tests can model a plugin that targets the wrong
+// field or offers a malformed identity.
+type pinSession struct{ pin, field, value string }
 
 func (s pinSession) HealthCheck(context.Context) error {
-	if s.pin == servedFingerprint {
+	if s.pin == s.value {
 		return nil
 	}
 	return &plugin.UntrustedError{Challenge: plugin.TrustChallenge{
-		Field: "pin", Value: servedFingerprint, Kind: "certificate", Subject: "CN=test", Mismatch: s.pin != "",
+		Field: s.field, Value: s.value, Kind: "certificate", Subject: "CN=test", Mismatch: s.pin != "",
 	}}
 }
 
@@ -121,5 +136,34 @@ func TestTrustRequiresConnectionAdmin(t *testing.T) {
 	resp := h.do(t, http.MethodPost, "/api/connections/c-pin/session/trust", "op2", strings.NewReader(`{"value":"`+servedFingerprint+`"}`))
 	if resp.Status != http.StatusForbidden && resp.Status != http.StatusNotFound {
 		t.Fatalf("trust by a non-owner: status=%d, want 403", resp.Status)
+	}
+}
+
+func TestTrustOnlyWritesDeclaredPinsThroughTheirValidators(t *testing.T) {
+	cases := map[string]map[string]any{
+		"a field that is not a pin": {"challenge_field": "host", "challenge_value": "evil.example"},
+		"a malformed identity":      {"challenge_value": "not-a-fingerprint"},
+	}
+	for name, config := range cases {
+		t.Run(name, func(t *testing.T) {
+			h := newTrustHarness(t)
+			conn, _ := h.store.Connections.Get(context.Background(), "c-pin")
+			conn.Config = config
+			if err := h.store.Connections.Update(context.Background(), &conn); err != nil {
+				t.Fatal(err)
+			}
+			challenge := keepalive(t, h, "op").Trust
+			if challenge == nil {
+				t.Fatal("no trust challenge")
+			}
+			resp := h.do(t, http.MethodPost, "/api/connections/c-pin/session/trust", "op", strings.NewReader(`{"value":"`+challenge.Value+`"}`))
+			if resp.Status != http.StatusBadRequest {
+				t.Fatalf("trust: status=%d body=%s, want 400", resp.Status, resp.Body)
+			}
+			stored, _ := h.store.Connections.Get(context.Background(), "c-pin")
+			if stored.Config["host"] != config["host"] || stored.Config["pin"] != nil {
+				t.Fatalf("config changed: %v", stored.Config)
+			}
+		})
 	}
 }

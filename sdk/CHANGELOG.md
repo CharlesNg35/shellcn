@@ -1,0 +1,144 @@
+# ShellCN SDK changelog
+
+## v0.2.0
+
+Changes since **sdk/v0.1.26**. This is the first release on **plugin
+protocol 2** and **manifest API 2**. A plugin built against an older SDK is
+refused by a v0.2 gateway with a message naming the plugin, its SDK and
+protocol, and the required ones (in the gateway log and on Settings →
+Protocols → Installed plugins). Rebuild every plugin against v0.2.0 and release
+it with the gateway; there is no compatibility mode.
+
+Requirements: Go 1.26.12 or later; grpc 1.83.
+
+### Upgrade checklist
+
+1. `go get github.com/charlesng35/shellcn/sdk@v0.2.0 && go mod tidy`.
+2. Fix the compile errors under "Breaking: Go API" (at most three removals).
+3. Run your manifest test (`plugintest.ValidatePlugin`) and fix what the
+   stricter validation reports ("Breaking: manifest validation").
+4. Read "Behaviour changes", then adopt the new APIs where they replace
+   hand-written code.
+
+### Breaking: wire protocol
+
+| v0.1.26 | v0.2.0 |
+|---|---|
+| `grpcplugin.ProtocolVersion = 1` | `2`. A protocol 1 plugin is refused: `plugin "x" (shellcn-plugin-x) was built with ShellCN SDK v0.1.26, which speaks plugin protocol 1; this gateway requires plugin protocol 2 (SDK v0.2.0 or later). Rebuild it against the current SDK or install a release made for this gateway.` Marketplace index entries must carry `protocolVersion: 2`. |
+| `plugin.CurrentAPIVersion = 1` | `2`. Manifests that set `APIVersion: plugin.CurrentAPIVersion` only recompile; a literal `1` must change. |
+| Errors crossed as a bare gRPC code: `ErrConflict` came back as `AlreadyExists`, timeouts and cancellations became hidden 500s, and the message gained a doubled prefix (`not found: not found: …`) | One map (`grpcplugin/errors.go`) for every class, carried in a `pluginv1.ErrorDetail` with a `ValidationError`'s fields and an `UntrustedError`'s challenge. The gateway answers with the same status and message as for a built-in plugin. |
+| An external plugin's config could only be checked by its schema | Config checks, field probes and trust challenges cross the boundary (new `CheckConfig`/`ProbeConfig` RPCs; the manifest response declares the capabilities). |
+| Brokered conns lived until the plugin exited | Each brokered conn stops when its stream ends, when the Host service it was dialled through stops, or after 30 s if never opened. A stream handler's error after the stream opened ends the stream with that error. |
+
+### Breaking: Go API
+
+These are the only removals and signature changes against v0.1.26.
+
+**`plugin.CopyTerminalInput` is removed.** It consumed the panel's pause and
+resume frames without holding output back. `ServeTerminal` replaces the whole
+copy loop (telnet, nomad and surrealdb in contrib):
+
+```go
+// v0.1.26
+errc := make(chan error, 2)
+go func() {
+	_, err := io.Copy(client, ch)
+	errc <- err
+}()
+go func() {
+	errc <- plugin.CopyTerminalInput(ch, client)
+}()
+select {
+case <-client.Context().Done():
+	return nil
+case err := <-errc:
+	if err == io.EOF {
+		return nil
+	}
+	return err
+}
+
+// v0.2.0
+return plugin.ServeTerminal(client, ch)
+```
+
+`ServeTerminal` honours `pause`/`resume`, applies resizes, and when input ends
+first it half-closes the upstream (`CloseWrite`) and drains its output for up
+to `TerminalDrainGrace` (2 s). For an upstream that is not a `Channel`, use
+`NewTerminalBridge(client, resize)` with `Output()` and `CopyInput(w)`.
+
+| v0.1.26 | v0.2.0 |
+|---|---|
+| `plugin.WebProxyCapabilitySameOrigin` | Removed: proxied apps always run on their own isolated origin, and validation rejects `"same_origin"`. Delete the capability. |
+| `grpcplugin.ServeConn(broker, srv) uint32` | `ServeConn(broker, srv, owned ...io.Closer) *Served`: use `.ID` for the broker id. The server serves one Pipe and stops itself; `owned` is closed if the peer never opens it. `grpcplugin.Serve` serves any services the same way. Only plugins that broker their own conns call it. |
+| `RemoteDesktopConfig.Audio` | Removed (it was never wired). `ViewOnlyField` names a bool config field that makes the plugin drop input. |
+| `Schema.ValidateValues` returned the first problem as plain text | Returns `*ValidationError` carrying every `FieldError`. Match it with `errors.Is(err, plugin.ErrInvalidInput)` or `plugin.FieldErrorsFrom(err)`, never on the text. |
+
+### Breaking: manifest validation
+
+A binary that compiles can still be refused at registration, because the
+gateway validates every plugin with its own SDK. The following rules restrict
+fields that existed in v0.1.26:
+
+| Rule | v0.1.26 | v0.2.0 |
+|---|---|---|
+| File browser upload cap | `FileUploadConfig{RouteID: ..., FieldName: "files"}` | `MaxBytes` between 1 byte and 128 MiB (`plugin.MaxUploadBytes`) whenever `RouteID` is set. |
+| Portable regex validators | `^[^\s\x00]{1,250}$` | No `\s`/`\S`, inline flags, `(?P<..>)`, `\A`, `\z`, `\Q..\E`, `\p{..}`, POSIX classes or `\x{..}`, because the browser evaluates the same pattern. Write `[^\x00-\x20\x7f]` or `[ \t\r\n\f\v]`. |
+| Action `Label` | could be empty | Required. |
+| Action `ConfirmText` tokens | unchecked | `${...}` tokens must be one of those listed under "Confirm templates" below. |
+| Graph layout | any string | `""`, `grid`, `lr`, `tb` or `manual`; `expandRouteId` must be a readable route. |
+
+The new fields below are validated as well. Those rules can't break a v0.1.26
+manifest, but they are listed with each field.
+
+### Behaviour changes (no compile error)
+
+- **Validation semantics match the browser.** `eq`/`in` compare canonical
+  strings (`22` equals `"22"`), `min`/`max` on strings count code points, an
+  unknown nested object key is an error, and a whitespace-only string is
+  empty.
+- **Sorting.** `rc.Page()` reads every repeated `sort` param into
+  `PageRequest.Sort` (up to `MaxSortKeys`, 8; more is a 400), and `SortRows`
+  orders by all of them. It used to keep only the first.
+- **Logs streams are guarded** wherever the handler runs (in the plugin process
+  for external plugins). A `0x1e` at the start of a source line is dropped, and
+  only `WriteLogNotice` emits a notice line.
+- **Terminal panel.** It sends `pause`/`resume` frames and clamps sizes to
+  1..1000.
+- **Typed confirmation.** `RiskPrivileged` routes make the user type a phrase,
+  except actions that only open a dock or dialog panel, open a URL or type into
+  a terminal. The default phrase is the resource name, then the record's
+  `ref.name`/`id`/`uid`/`_id`/`name`/`key`.
+
+### New APIs
+
+| Area | Use |
+|---|---|
+| Errors | `ErrTooLarge` (413), `ErrAgentUnavailable` (503, "the agent for this connection is offline"; also `ErrUnavailable`), `UserMessage(err)` for display text, `ValidationError`/`FieldError`/`FieldErrorsFrom`. All of them cross the plugin boundary unchanged. |
+| Critical routes | `Route.Critical: true` makes every request critical: the user types the phrase, and AI tools ask even under auto-approve. Only on `RiskDestructive` routes. |
+| Conditional criticality | `Route{Risk: RiskDestructive, Input: ..., CriticalWhen: &plugin.Condition{AnyOf: []plugin.Rule{{Field: "all", Op: plugin.OpEq, Value: true}}}}`: delete-all is critical, delete-by-ids is not, on one route. It is judged on the values the handler reads (`Schema.RequestValues`: a null, or `""` for a field with a default, counts as absent; then the defaults of shown fields; then an absent toggle as `false`), in the browser and in the AI tools alike; the AI tools send that same body. `Route.IsCritical(input)`, `NeedsTypedConfirm(action, input)` and `Condition.Matches(values)` evaluate it. Not together with `Critical`, and only over `Input` fields. |
+| Confirm templates | `Action{Target: "${input.ids}", ConfirmPhrase: "${connection.name}", ConfirmText: "Delete ${input.ids} from ${connection.name}?"}`. The tokens are `${record.<field>}`, `${resource.<kind\|scope\|namespace\|name\|uid>}` (the object the action targets: the row's `ref` on a row action), `${panel.<same keys>}` (the resource the hosting panel shows, also usable in params and bodies), `${input.<non-secret Input field>}` and `${connection.<id\|name\|protocol>}`. A token that does not resolve falls back to the default wording. A literal `ConfirmPhrase` (`"flush_all"`) works with no target at all. |
+| Redaction | `Route.Redact: []string{"config.*password*", "auth.token"}` masks values before they leave the gateway (HTTP and AI tools); every segment matches regardless of case, and the last one may be a glob in which `*` spans `/` and `.` (it matches `app/db/password`). For name/value rows use `Route.RedactWhen: []plugin.RedactWhen{{Field: "value", When: plugin.Condition{AnyOf: []plugin.Rule{{Field: "name", Op: plugin.OpContains, Value: "password"}, {Field: "sensitive", Op: plugin.OpEq, Value: true}}}}}`. String comparisons in `When` ignore case, so this masks `DB_PASSWORD` and `Password`. A write that echoes the mask back is refused. `RedactResult(result, rt.Redaction())`, `EchoesRedactedValue(body, plugin.RedactionOf(routes))`. |
+| Secret detail fields | `ObjectDetailField{Redacted: true}` requires an unconditional `Redact` path on the source route; a `RedactWhen` rule does not count. `Reveal` names a `GET`, `RiskPrivileged`, `RevealsSecret` route returning `{"value": ...}`. |
+| Logs lines | `plugin.WriteLogLine(client, plugin.LogLine{Source: pod, At: ts, Text: msg})` writes `[source] <RFC 3339> text` with line breaks escaped, the format the viewer parses. Notices: `plugin.WriteLogNotice(client, "No messages yet")`. `LogStreamConfig{Since: true, Tail: true}` when the source honours `since`/`tail`. |
+| Config | `cfg.BoolOr("read_only", true)` for toggles that default to on. |
+| Config checks | `CheckConfig(ctx, config) ([]FieldError, error)` (`ConfigChecker`) adds per-field errors the schema cannot express at save. |
+| Probes | `Field.Probe` (top-level fields, a label, non-secret `Target` keys) with `ProbeConfig(ctx, req)` (`ConfigProber`): the form fetches a server identity through the gateway for the user to confirm. |
+| Trust on first use | Return `&plugin.UntrustedError{Challenge: plugin.TrustChallenge{Field: "tls_fingerprint", Value: fp, Kind: "certificate"}}` from `HealthCheck`; the user reviews and pins it. `Field.Pin: true` must mark the target field (a top-level, non-secret text field), and the value passes the field's validators. |
+| Metrics | `plugin.ServeMetrics(rc, client, interval, sample)` (stamps `ts` at sample start, backs off on errors), `CounterRates` with `RatePair`. |
+| Table data | `PageRows(rc, rows, defaultSort...)` (filter, multi-sort and page in memory), `QueryRows`, `SliceRows`, `OffsetCursor`, `WhereRows`, `CompareCells`, `ColumnFilter`/`ParseColumnFilter`, `Column.Filterable`, `PageRequest.Where`, `TableConfig.MenuActionIDs`, `TableConfig.SQLCopy`. |
+| Panels | `PanelDocument` + `DocumentConfig`, `QueryEditorConfig{Controls, RunAtCursor, Explain}`, `CodeEditorConfig.OriginalKey` (409 on a concurrent change; `force` overrides), `KVConfig.Members*RouteID`, `GraphLayoutLR`/`TB`, `RemoteDesktopConfig.ViewOnlyField`, `Field.OptionValue`/`OptionLabel`. |
+| Terminal | `ServeTerminal(client, ch)`, `NewTerminalBridge`, `TerminalDrainGrace`. |
+| Tests | `plugintest.OpenStream(t, rc, handler)` with `Send`/`Next`/`Request`, instead of hand-written pipes. |
+| webproxy (in-process) | `ClientIP`, `ClientHost`, `ClientProto`, `SetTrustedProxies`, `StripGatewayCookies`, `DropGatewaySetCookies`. |
+
+### Not in this release
+
+- Partial-string masking (URL userinfo), `Reveal` for table cells, show-once
+  responses for created keys and tokens, and column-pattern masking for query
+  results stay plugin-side.
+- `Since` takes a duration or a time only (no cursor), and there is no shared
+  `tail` helper.
+- Metric thresholds assume that higher is worse.
+- The server does not re-check typed confirmation on HTTP requests; it is part
+  of the confirm dialog. The AI tools enforce criticality on the server.

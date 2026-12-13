@@ -14,7 +14,7 @@ function entry(overrides: Partial<MarketEntry> = {}): MarketEntry {
     maintainers: ["ShellCN"],
     latest: {
       version: "0.1.0",
-      apiVersion: 1,
+      apiVersion: 2,
       protocolVersion: 1,
       platforms: ["linux/amd64"],
       icon: { type: "lucide", value: "database" },

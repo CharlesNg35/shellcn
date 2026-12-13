@@ -1437,6 +1437,7 @@ function onGridDblClick(e: MouseEvent): void {
 const rowMenu = useResourceContextMenu({
   connectionId: () => props.connectionId,
   scope: () => props.source?.params,
+  panel: () => props.resource,
   onDone: (action, result) => void onActionDone(action, result),
   actions: () => menuActions.value,
 });
@@ -2008,6 +2009,7 @@ onUnmounted(() => {
         :resource="selection.length === 1 ? (selection[0]?.ref ?? null) : null"
         :record="selection.length === 1 ? selection[0] : null"
         :records="selection"
+        :panel="resource"
         :max-inline="2"
         @done="onActionDone"
       />

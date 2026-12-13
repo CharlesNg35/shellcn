@@ -25,7 +25,7 @@ func newBrokerTransport(broker *goplugin.GRPCBroker, host pluginv1.HostClient) *
 func (t *brokerTransport) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
 	ref, err := t.host.DialTarget(ctx, &pluginv1.DialRequest{Network: network, Address: address})
 	if err != nil {
-		return nil, err
+		return nil, ErrorFromStatus(err)
 	}
 	return DialConn(t.broker, ref.GetBrokerId())
 }
@@ -39,7 +39,7 @@ func (t *brokerTransport) HTTP() (string, http.RoundTripper, bool) {
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			ref, err := t.host.OpenHTTPConn(ctx, &pluginv1.SessionHandle{})
 			if err != nil {
-				return nil, err
+				return nil, ErrorFromStatus(err)
 			}
 			return DialConn(t.broker, ref.GetBrokerId())
 		},

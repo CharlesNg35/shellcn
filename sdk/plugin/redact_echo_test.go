@@ -3,7 +3,7 @@ package plugin
 import "testing"
 
 func TestEchoesRedactedValue(t *testing.T) {
-	keys := RedactedKeys([]Route{{Redact: []string{"token"}}, {Redact: []string{"nics.psk"}}})
+	keys := RedactionOf([]Route{{Redact: []string{"token"}}, {Redact: []string{"nics.psk"}}})
 	cases := map[string]struct {
 		body string
 		want bool

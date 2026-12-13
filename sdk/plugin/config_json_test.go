@@ -109,7 +109,7 @@ func TestOpenPanelEffectConfigRoundTrip(t *testing.T) {
 func TestGraphConfigExportableNullDecodesAsDefault(t *testing.T) {
 	var got plugin.Manifest
 	if err := json.Unmarshal([]byte(`{
-		"apiVersion": 1,
+		"apiVersion": 2,
 		"name": "demo",
 		"tabs": [{
 			"key": "graph",

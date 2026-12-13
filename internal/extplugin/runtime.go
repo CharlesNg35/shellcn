@@ -12,7 +12,9 @@ import (
 // LoadOne spawns and registers a single freshly-installed plugin binary at
 // runtime (the marketplace install path).
 func (m *Manager) LoadOne(ctx context.Context, reg *pluginregistry.Registry, path string) error {
-	return m.load(ctx, reg, path)
+	err := m.load(ctx, reg, path)
+	m.recordLoad(path, err)
+	return err
 }
 
 // Update swaps a loaded plugin for the new binary at path: the new subprocess

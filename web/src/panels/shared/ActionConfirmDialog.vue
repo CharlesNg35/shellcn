@@ -16,6 +16,8 @@ export interface ConfirmView {
   phrase: string;
   targets: string[];
   dangerous: boolean;
+  // critical is the action's criticality for the input typed so far.
+  critical: boolean;
   tone: "danger" | "warn" | undefined;
 }
 
@@ -34,6 +36,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   submit: [body?: Record<string, unknown>];
   cancel: [];
+  input: [values: Record<string, unknown>];
 }>();
 
 const formRef = ref<{
@@ -60,7 +63,7 @@ const moreTargets = computed(() =>
   Math.max(0, (props.view?.targets.length ?? 0) - LISTED_TARGETS),
 );
 const warning = computed(() =>
-  props.action?.critical
+  props.view?.critical
     ? "This cannot be undone."
     : "This runs with elevated privileges on the target.",
 );
@@ -170,6 +173,7 @@ defineExpose({
         :resource="resource"
         :record="record"
         @submit="onFormSubmit"
+        @update:model-value="emit('input', $event)"
       />
 
       <div v-if="phrase" class="flex min-w-0 flex-col gap-1.5">

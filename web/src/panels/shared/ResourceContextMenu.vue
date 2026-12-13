@@ -110,6 +110,7 @@ const runner = props.menu.runner;
     :target-count="runner.targets.value.length"
     :view="runner.view.value"
     @submit="runner.submit"
+    @input="runner.setInput"
     @cancel="runner.cancel"
   />
 </template>

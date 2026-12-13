@@ -28,6 +28,7 @@ vi.mock("vue-router", () => ({
 vi.mock("../composables/useProtocolsAdmin", () => ({
   useProtocolsAdmin: () => ({
     pluginsDir: ref("plugins.d"),
+    failed: ref([]),
     loading: ref(false),
     saving: ref({}),
     builtIn: ref(protocolMocks.builtIn),

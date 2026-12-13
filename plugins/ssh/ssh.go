@@ -136,8 +136,8 @@ func (p *Plugin) Connect(ctx context.Context, cfg plugin.ConnectConfig) (plugin.
 }
 
 // CheckConfig rejects an unusable host key pin when the connection is saved.
-func (p *Plugin) CheckConfig(config map[string]any) []plugin.FieldError {
-	return sshsftp.CheckHostKeyConfig(config)
+func (p *Plugin) CheckConfig(_ context.Context, config map[string]any) ([]plugin.FieldError, error) {
+	return sshsftp.CheckHostKeyConfig(config), nil
 }
 
 // ProbeConfig fetches the server host key for trust-on-first-use pinning.

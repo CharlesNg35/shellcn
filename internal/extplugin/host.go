@@ -2,11 +2,12 @@ package extplugin
 
 import (
 	"context"
+	"fmt"
+	"io"
+	"sync"
 	"time"
 
 	goplugin "github.com/hashicorp/go-plugin"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
 
 	"github.com/charlesng35/shellcn/sdk/gen/pluginv1"
 	"github.com/charlesng35/shellcn/sdk/grpcplugin"
@@ -25,47 +26,81 @@ type hostServer struct {
 	storage   plugin.Storage
 	broker    *goplugin.GRPCBroker
 	audit     AuditFunc
+
+	connMu sync.Mutex
+	conns  map[uint32]*grpcplugin.Served
 }
 
 func newHostServer(transport plugin.NetTransport, storage plugin.Storage, broker *goplugin.GRPCBroker, audit AuditFunc) *hostServer {
-	return &hostServer{transport: transport, storage: storage, broker: broker, audit: audit}
+	return &hostServer{
+		transport: transport, storage: storage, broker: broker, audit: audit,
+		conns: map[uint32]*grpcplugin.Served{},
+	}
+}
+
+// serveConn serves one brokered conn and tracks it until it stops, so stopping
+// the Host service also stops conns the plugin is still holding.
+func (h *hostServer) serveConn(srv pluginv1.ConnServer, owned ...io.Closer) uint32 {
+	sv := grpcplugin.ServeConn(h.broker, srv, owned...)
+	h.connMu.Lock()
+	h.conns[sv.ID] = sv
+	h.connMu.Unlock()
+	go func() {
+		<-sv.Done()
+		h.connMu.Lock()
+		delete(h.conns, sv.ID)
+		h.connMu.Unlock()
+	}()
+	return sv.ID
+}
+
+func (h *hostServer) stopConns() {
+	h.connMu.Lock()
+	conns := make([]*grpcplugin.Served, 0, len(h.conns))
+	for _, sv := range h.conns {
+		conns = append(conns, sv)
+	}
+	h.connMu.Unlock()
+	for _, sv := range conns {
+		sv.Stop()
+	}
 }
 
 func (h *hostServer) DialTarget(ctx context.Context, req *pluginv1.DialRequest) (*pluginv1.BrokerRef, error) {
 	if h.transport == nil {
-		return nil, status.Error(codes.Unavailable, "connection has no transport")
+		return nil, grpcplugin.StatusFromError(fmt.Errorf("%w: connection has no transport", plugin.ErrUnavailable))
 	}
 	conn, err := h.transport.DialContext(ctx, req.GetNetwork(), req.GetAddress())
 	if err != nil {
 		return nil, grpcplugin.StatusFromError(err)
 	}
-	return &pluginv1.BrokerRef{BrokerId: grpcplugin.ServeConn(h.broker, grpcplugin.NewConnBridge(conn))}, nil
+	return &pluginv1.BrokerRef{BrokerId: h.serveConn(grpcplugin.NewConnBridge(conn), conn)}, nil
 }
 
 func (h *hostServer) HTTPProxyEndpoint(context.Context, *pluginv1.SessionHandle) (*pluginv1.ProxyEndpoint, error) {
 	if h.transport == nil {
-		return nil, status.Error(codes.Unavailable, "connection has no L7 transport")
+		return nil, grpcplugin.StatusFromError(fmt.Errorf("%w: connection has no L7 transport", plugin.ErrUnavailable))
 	}
 	base, _, ok := h.transport.HTTP()
 	if !ok {
-		return nil, status.Error(codes.Unavailable, "connection has no L7 transport")
+		return nil, grpcplugin.StatusFromError(fmt.Errorf("%w: connection has no L7 transport", plugin.ErrUnavailable))
 	}
 	return &pluginv1.ProxyEndpoint{BaseUrl: base}, nil
 }
 
 func (h *hostServer) OpenHTTPConn(context.Context, *pluginv1.SessionHandle) (*pluginv1.BrokerRef, error) {
 	if h.transport == nil {
-		return nil, status.Error(codes.Unavailable, "connection has no L7 transport")
+		return nil, grpcplugin.StatusFromError(fmt.Errorf("%w: connection has no L7 transport", plugin.ErrUnavailable))
 	}
 	base, rt, ok := h.transport.HTTP()
 	if !ok {
-		return nil, status.Error(codes.Unavailable, "connection has no L7 transport")
+		return nil, grpcplugin.StatusFromError(fmt.Errorf("%w: connection has no L7 transport", plugin.ErrUnavailable))
 	}
 	bridge, err := grpcplugin.NewHTTPProxyBridge(base, rt)
 	if err != nil {
 		return nil, grpcplugin.StatusFromError(err)
 	}
-	return &pluginv1.BrokerRef{BrokerId: grpcplugin.ServeConn(h.broker, bridge)}, nil
+	return &pluginv1.BrokerRef{BrokerId: h.serveConn(bridge)}, nil
 }
 
 func (h *hostServer) Audit(_ context.Context, rec *pluginv1.AuditRecord) (*pluginv1.Empty, error) {
@@ -77,7 +112,7 @@ func (h *hostServer) Audit(_ context.Context, rec *pluginv1.AuditRecord) (*plugi
 
 func (h *hostServer) StorageGet(ctx context.Context, req *pluginv1.StorageGetRequest) (*pluginv1.StorageItem, error) {
 	if h.storage == nil {
-		return nil, status.Error(codes.Unavailable, "plugin storage unavailable")
+		return nil, grpcplugin.StatusFromError(fmt.Errorf("%w: plugin storage unavailable", plugin.ErrUnavailable))
 	}
 	item, err := h.storage.Get(ctx, pluginStorageScope(req.GetScope()), req.GetKey())
 	if err != nil {
@@ -88,7 +123,7 @@ func (h *hostServer) StorageGet(ctx context.Context, req *pluginv1.StorageGetReq
 
 func (h *hostServer) StoragePut(ctx context.Context, req *pluginv1.StoragePutRequest) (*pluginv1.StorageItem, error) {
 	if h.storage == nil {
-		return nil, status.Error(codes.Unavailable, "plugin storage unavailable")
+		return nil, grpcplugin.StatusFromError(fmt.Errorf("%w: plugin storage unavailable", plugin.ErrUnavailable))
 	}
 	item, err := h.storage.Put(ctx, req.GetCollection(), pluginStorageItem(req.GetItem()))
 	if err != nil {
@@ -99,7 +134,7 @@ func (h *hostServer) StoragePut(ctx context.Context, req *pluginv1.StoragePutReq
 
 func (h *hostServer) StorageDelete(ctx context.Context, req *pluginv1.StorageDeleteRequest) (*pluginv1.Empty, error) {
 	if h.storage == nil {
-		return nil, status.Error(codes.Unavailable, "plugin storage unavailable")
+		return nil, grpcplugin.StatusFromError(fmt.Errorf("%w: plugin storage unavailable", plugin.ErrUnavailable))
 	}
 	if err := h.storage.Delete(ctx, pluginStorageScope(req.GetScope()), req.GetKey()); err != nil {
 		return nil, grpcplugin.StatusFromError(err)
@@ -109,7 +144,7 @@ func (h *hostServer) StorageDelete(ctx context.Context, req *pluginv1.StorageDel
 
 func (h *hostServer) StorageList(ctx context.Context, req *pluginv1.StorageListRequest) (*pluginv1.StorageListResponse, error) {
 	if h.storage == nil {
-		return nil, status.Error(codes.Unavailable, "plugin storage unavailable")
+		return nil, grpcplugin.StatusFromError(fmt.Errorf("%w: plugin storage unavailable", plugin.ErrUnavailable))
 	}
 	items, err := h.storage.List(ctx, pluginStorageScope(req.GetScope()), pluginStorageListFilter(req.GetFilter()))
 	if err != nil {

@@ -5,7 +5,6 @@ package transport
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -23,7 +22,7 @@ import (
 
 // ErrAgentUnavailable is returned when an agent-transport connection has no live
 // tunnel registered (the agent has not connected, or has gone offline).
-var ErrAgentUnavailable = errors.New("transport: agent tunnel unavailable")
+var ErrAgentUnavailable = plugin.ErrAgentUnavailable
 
 // DialFunc is a context-aware L4 dialer.
 type DialFunc func(ctx context.Context, network, addr string) (net.Conn, error)

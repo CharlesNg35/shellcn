@@ -67,7 +67,7 @@ type RouteSource interface {
 type binding struct {
 	routeID          string
 	risk             plugin.RiskLevel
-	critical         bool
+	route            plugin.Route
 	targetParam      string
 	params           map[string]bool
 	bodyDefaults     map[string]any
@@ -157,7 +157,7 @@ func Build(src RouteSource, protocol string, allowed map[plugin.RiskLevel]bool, 
 		ts.byName[name] = binding{
 			routeID:          r.ID,
 			risk:             r.Risk,
-			critical:         r.Critical,
+			route:            r,
 			targetParam:      lastParam(params),
 			params:           paramsSet,
 			bodyDefaults:     contracts.bodyDefaults[r.ID],
@@ -201,6 +201,9 @@ func (ts *ToolSet) Execute(ctx context.Context, call engine.ToolCall) (any, erro
 	if err := normalizeStructuredFields(body, b.structuredFields); err != nil {
 		return nil, fmt.Errorf("tool %q: %w", call.Name, err)
 	}
+	if !b.stream && b.route.Input != nil {
+		body = b.route.Input.RequestValues(body)
+	}
 	if err := requireBodyFields(body, b.requiredBody); err != nil {
 		return nil, fmt.Errorf("tool %q: %w", call.Name, err)
 	}
@@ -214,7 +217,8 @@ func (ts *ToolSet) Execute(ctx context.Context, call engine.ToolCall) (any, erro
 		}
 		return clean(result), nil
 	}
-	if b.critical || (requiresConfirmation(b.risk) && !ts.autoApprove) {
+	critical := b.route.IsCritical(body)
+	if critical || (requiresConfirmation(b.risk) && !ts.autoApprove) {
 		if ts.confirmer == nil {
 			return nil, fmt.Errorf("tool %q requires user confirmation", call.Name)
 		}
@@ -224,7 +228,7 @@ func (ts *ToolSet) Execute(ctx context.Context, call engine.ToolCall) (any, erro
 			RouteID:     b.routeID,
 			Risk:        b.risk,
 			Destructive: b.risk == plugin.RiskDestructive,
-			Critical:    b.critical,
+			Critical:    critical,
 			Target:      params[b.targetParam],
 			Params:      params,
 			Body:        body,

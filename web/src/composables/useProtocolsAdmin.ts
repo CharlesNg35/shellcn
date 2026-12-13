@@ -2,6 +2,7 @@ import { computed, ref } from "vue";
 import { adminProtocolsApi } from "../api/admin";
 import { useNotify } from "./useNotify";
 import type {
+  PluginLoadFailure,
   ProtocolAdminItem,
   ProtocolAvailability,
 } from "../types/projection";
@@ -12,6 +13,7 @@ export function useProtocolsAdmin() {
 
   const protocols = ref<ProtocolAdminItem[]>([]);
   const pluginsDir = ref("");
+  const failed = ref<PluginLoadFailure[]>([]);
   const loading = ref(true);
   const saving = ref<Record<string, boolean>>({});
 
@@ -24,6 +26,7 @@ export function useProtocolsAdmin() {
       const res = await adminProtocolsApi.list();
       protocols.value = res.protocols;
       pluginsDir.value = res.dir;
+      failed.value = res.failed ?? [];
     } finally {
       loading.value = false;
     }
@@ -51,6 +54,7 @@ export function useProtocolsAdmin() {
   return {
     protocols,
     pluginsDir,
+    failed,
     loading,
     saving,
     builtIn,

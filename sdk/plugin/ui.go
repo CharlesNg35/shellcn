@@ -75,12 +75,15 @@ type StreamKind string
 
 const (
 	StreamTerminal StreamKind = "terminal"
-	StreamLogs     StreamKind = "logs"
-	StreamQuery    StreamKind = "query"
-	StreamDesktop  StreamKind = "desktop"
-	StreamMetrics  StreamKind = "metrics"
-	StreamTask     StreamKind = "task"
-	StreamCanvas   StreamKind = "canvas"
+	// StreamLogs carries newline-terminated lines, written with WriteLogLine
+	// so the viewer finds each line's source and timestamp. The core guards the
+	// stream (GuardLogStream): only WriteLogNotice can emit a notice line.
+	StreamLogs    StreamKind = "logs"
+	StreamQuery   StreamKind = "query"
+	StreamDesktop StreamKind = "desktop"
+	StreamMetrics StreamKind = "metrics"
+	StreamTask    StreamKind = "task"
+	StreamCanvas  StreamKind = "canvas"
 	// StreamResource is a server-push watch of resource state: list deltas for a
 	// table/tree or object snapshots for a detail/editor.
 	StreamResource StreamKind = "resource"

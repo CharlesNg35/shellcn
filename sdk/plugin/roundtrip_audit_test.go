@@ -122,7 +122,7 @@ func TestSplitPanelSizeLostOnRoundTrip(t *testing.T) {
 func TestUnknownPanelTypeConfigSilentlyDropped(t *testing.T) {
 	var got plugin.Manifest
 	err := json.Unmarshal([]byte(`{
-		"APIVersion": 1,
+		"APIVersion": 2,
 		"Name": "demo",
 		"Tabs": [{"key":"t","panel":"tabel","config":{"columns":[{"key":"id","label":"ID"}]}}]
 	}`), &got)
@@ -366,7 +366,7 @@ func TestNestedManifestTreeSurvives(t *testing.T) {
 // pending a decision on adding enum validation to plugin.Validate.
 func TestMalformedEnumsDecodeAndValidateClean(t *testing.T) {
 	raw := []byte(`{
-		"APIVersion": 1,
+		"APIVersion": 2,
 		"Name": "demo",
 		"Title": "Demo",
 		"Category": "other",

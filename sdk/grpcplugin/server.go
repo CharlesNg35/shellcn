@@ -3,6 +3,7 @@ package grpcplugin
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/url"
 	"strconv"
@@ -10,8 +11,6 @@ import (
 	"sync/atomic"
 
 	goplugin "github.com/hashicorp/go-plugin"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
 
 	"github.com/charlesng35/shellcn/sdk/gen/pluginv1"
 	"github.com/charlesng35/shellcn/sdk/plugin"
@@ -84,7 +83,7 @@ func (s *server) GetManifest(context.Context, *pluginv1.Empty) (*pluginv1.Manife
 	if err != nil {
 		return nil, StatusFromError(err)
 	}
-	return &pluginv1.Manifest{Json: data}, nil
+	return &pluginv1.Manifest{Json: data, Capabilities: CapabilitiesOf(s.impl)}, nil
 }
 
 func (s *server) Connect(ctx context.Context, req *pluginv1.ConnectRequest) (*pluginv1.SessionHandle, error) {
@@ -94,16 +93,16 @@ func (s *server) Connect(ctx context.Context, req *pluginv1.ConnectRequest) (*pl
 		ActorScope:   req.GetActorScope(),
 		Transport:    plugin.Transport(req.GetTransport()),
 	}
-	if raw := req.GetConfigJson(); len(raw) > 0 {
-		if err := json.Unmarshal(raw, &cfg.Config); err != nil {
-			return nil, status.Error(codes.InvalidArgument, err.Error())
-		}
+	config, err := decodeConfig(req.GetConfigJson())
+	if err != nil {
+		return nil, err
 	}
+	cfg.Config = config
 	var host pluginv1.HostClient
 	if id := req.GetHostBrokerId(); id != 0 && s.broker != nil {
 		cc, err := s.broker.Dial(id)
 		if err != nil {
-			return nil, status.Error(codes.Unavailable, err.Error())
+			return nil, StatusFromError(fmt.Errorf("%w: %v", plugin.ErrUnavailable, err))
 		}
 		host = pluginv1.NewHostClient(cc)
 		cfg.Net = newBrokerTransport(s.broker, host)
@@ -117,13 +116,14 @@ func (s *server) Connect(ctx context.Context, req *pluginv1.ConnectRequest) (*pl
 	s.mu.Lock()
 	s.sessions[id] = &connState{session: sess, host: host}
 	s.mu.Unlock()
-	return &pluginv1.SessionHandle{SessionId: id}, nil
+	_, proxy := sess.(plugin.HTTPProxy)
+	return &pluginv1.SessionHandle{SessionId: id, HttpProxy: proxy}, nil
 }
 
 func (s *server) HealthCheck(ctx context.Context, h *pluginv1.SessionHandle) (*pluginv1.Empty, error) {
 	cs := s.conn(h.GetSessionId())
 	if cs == nil {
-		return nil, status.Error(codes.NotFound, "unknown session")
+		return nil, StatusFromError(fmt.Errorf("%w: unknown session", plugin.ErrNotFound))
 	}
 	if err := cs.session.HealthCheck(ctx); err != nil {
 		return nil, StatusFromError(err)
@@ -147,11 +147,11 @@ func (s *server) Invoke(ctx context.Context, req *pluginv1.InvokeRequest) (*plug
 	id := req.GetSessionId()
 	cs := s.conn(id)
 	if cs == nil {
-		return nil, status.Error(codes.NotFound, "unknown session")
+		return nil, StatusFromError(fmt.Errorf("%w: unknown session", plugin.ErrNotFound))
 	}
 	route, ok := s.routes[req.GetRouteId()]
 	if !ok || route.Handle == nil {
-		return nil, status.Error(codes.NotFound, "unknown route")
+		return nil, StatusFromError(fmt.Errorf("%w: unknown route", plugin.ErrNotFound))
 	}
 	rc := plugin.NewRequestContext(ctx, actingUser(req.GetUser()), cs.session, req.GetParams(), queryValues(req.GetQuery()), req.GetBody()).
 		WithStorage(newHostStorage(cs.host)).

@@ -4,6 +4,7 @@ import {
   confirmHeader,
   confirmMessage,
   confirmPhrase,
+  isCritical,
   targetLabel,
   type ActionTarget,
 } from "./actionTarget";
@@ -156,5 +157,89 @@ describe("action targets", () => {
         { resource: { kind: "c", name: "web", uid: "u" }, record: null },
       ]),
     ).toBe("");
+  });
+});
+
+describe("confirm templates beyond the row", () => {
+  const flush: Action = {
+    id: "flush",
+    label: "Flush all",
+    routeId: "x.flush",
+    risk: RiskLevel.Destructive,
+    critical: true,
+    requiresConfirm: true,
+    confirmPhrase: "flush_all",
+  };
+
+  it("asks for a literal phrase on a toolbar action with no target", () => {
+    expect(confirmPhrase(flush, [])).toBe("flush_all");
+  });
+
+  it("asks for the connection name on a connection-wide action", () => {
+    const action = { ...flush, confirmPhrase: "${connection.name}" };
+    expect(
+      confirmPhrase(action, [], {
+        connection: { id: "c1", name: "prod-cache", protocol: "acme" },
+      }),
+    ).toBe("prod-cache");
+  });
+
+  it("asks the user to retype what they entered in the form", () => {
+    const action: Action = {
+      ...flush,
+      confirmPhrase: "${input.selector}",
+      confirmText: "Delete every series matching ${input.selector}?",
+    };
+    const ctx = { input: { selector: 'up{job="api"}' } };
+    expect(confirmPhrase(action, [], ctx)).toBe('up{job="api"}');
+    expect(confirmMessage(action, [], ctx)).toBe(
+      'Delete every series matching up{job="api"}?',
+    );
+  });
+
+  it("names the connection when a templated text cannot resolve", () => {
+    const action: Action = {
+      ...flush,
+      confirmText: "Delete ${input.ids} from ${connection.name}?",
+    };
+    const connection = { id: "c1", name: "prod-cache", protocol: "acme" };
+    expect(confirmMessage(action, [], { input: {}, connection })).toBe(
+      'Run "Flush all" on prod-cache?',
+    );
+  });
+
+  it("names the panel's resource from a row action", () => {
+    const action: Action = {
+      ...flush,
+      target: "${record.name} in ${panel.name}",
+      confirmPhrase: "${record.name}",
+    };
+    const row: ActionTarget = {
+      resource: null,
+      record: { name: "idx_users" },
+      panel: { kind: "table", name: "users", uid: "t1" },
+    };
+    expect(targetLabel(action, row)).toBe("idx_users in users");
+  });
+
+  it("is critical only for the input criticalWhen matches", () => {
+    const purge: Action = {
+      id: "purge",
+      label: "Delete vectors",
+      routeId: "x.purge",
+      risk: RiskLevel.Destructive,
+      requiresConfirm: true,
+      criticalWhen: { allOf: [{ field: "all", op: "eq", value: true }] },
+    };
+    const index = {
+      resource: { kind: "index", name: "docs", uid: "i" },
+      record: null,
+    };
+    expect(isCritical(purge, { all: false, ids: ["a"] })).toBe(false);
+    expect(confirmPhrase(purge, [index], { input: { ids: ["a"] } })).toBe("");
+    expect(isCritical(purge, { all: true })).toBe(true);
+    expect(confirmPhrase(purge, [index], { input: { all: true } })).toBe(
+      "docs",
+    );
   });
 });

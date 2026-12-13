@@ -45,7 +45,7 @@ func (s *scriptedClient) Write([]byte) (int, error) { return 0, io.ErrClosedPipe
 func (s *scriptedClient) Close() error              { return nil }
 func (s *scriptedClient) Context() context.Context  { return context.Background() }
 
-func TestCopyTerminalInputSplitsControlFrames(t *testing.T) {
+func TestTerminalBridgeSplitsControlFrames(t *testing.T) {
 	ch := &recordingChannel{}
 	client := &scriptedClient{frames: [][]byte{
 		[]byte("ls"),
@@ -54,7 +54,7 @@ func TestCopyTerminalInputSplitsControlFrames(t *testing.T) {
 		[]byte("\x00{\"type\":\"unknown\"}"), // non-resize control: swallowed, not input
 	}}
 
-	if err := plugin.CopyTerminalInput(ch, client); err != io.EOF {
+	if err := plugin.NewTerminalBridge(client, resizeOf(ch)).CopyInput(ch); err != io.EOF {
 		t.Fatalf("copy: %v", err)
 	}
 	if got := string(ch.wrote); got != "ls\r" {
@@ -102,4 +102,8 @@ func TestProxyURL(t *testing.T) {
 	if got := rc2.ProxyURL(); got != "/api/connections/c1/proxy/" {
 		t.Fatalf("normalized proxy url = %q", got)
 	}
+}
+
+func resizeOf(ch *recordingChannel) func(cols, rows int) {
+	return func(cols, rows int) { _ = ch.Resize(cols, rows) }
 }

@@ -42,15 +42,26 @@ type Route struct {
 	// Critical marks a destructive operation with a wide blast radius (drop a
 	// database, delete a namespace); the UI asks the user to type the target's
 	// name before running it.
-	Critical   bool    `json:"critical,omitempty"`
-	AuditEvent string  `json:"auditEvent"`
-	Input      *Schema `json:"input,omitempty"`
+	Critical bool `json:"critical,omitempty"`
+	// CriticalWhen makes a destructive route critical only for the requests
+	// whose input matches, e.g. delete-all or delete-by-filter but not
+	// delete-by-ids, or a real run but not a dry run. It is evaluated over the
+	// request body (the route Input's values), by the renderer and the AI
+	// tools alike. Use Critical for a route that is always critical.
+	CriticalWhen *Condition `json:"criticalWhen,omitempty"`
+	AuditEvent   string     `json:"auditEvent"`
+	Input        *Schema    `json:"input,omitempty"`
 	// Redact lists response keys the core replaces with RedactedValue before
 	// the response leaves the server. A dotted path descends into objects and
-	// applies to every element of a list on the way. Only non-stream routes
+	// applies to every element of a list on the way; the last segment may be
+	// a case-insensitive glob over key names ("config.*password*"). Only
+	// non-stream routes
 	// feeding read-only panels may redact (a masked value must never be edited
 	// and saved back).
 	Redact []string `json:"redact,omitempty"`
+	// RedactWhen masks a field only in the objects whose values match a
+	// condition (name/value tables). The same route restrictions apply.
+	RedactWhen []RedactWhen `json:"redactWhen,omitempty"`
 	// RevealsSecret marks a GET route returning a redacted value on explicit
 	// request. It must be privileged; the core never offers it to the AI and
 	// sends its response with Cache-Control: no-store.
@@ -60,6 +71,16 @@ type Route struct {
 
 	Handle Handler       `json:"-"`
 	Stream StreamHandler `json:"-"`
+}
+
+// IsCritical reports whether a request with the given input is critical,
+// judged on the values the handler will read (Schema.RequestValues).
+func (r Route) IsCritical(input map[string]any) bool {
+	return isCritical(r.Critical, r.CriticalWhen, r.Input, input)
+}
+
+func isCritical(critical bool, when *Condition, schema *Schema, input map[string]any) bool {
+	return critical || (when != nil && when.Matches(schema.RequestValues(input)))
 }
 
 // IsStream reports whether the route is a WebSocket route.

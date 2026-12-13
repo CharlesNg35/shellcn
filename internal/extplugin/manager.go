@@ -8,6 +8,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -16,6 +18,7 @@ import (
 
 	"github.com/charlesng35/shellcn/internal/pluginregistry"
 	"github.com/charlesng35/shellcn/sdk/grpcplugin"
+	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
 const (
@@ -32,8 +35,15 @@ type Manager struct {
 	logger hclog.Logger
 	audit  AuditFunc
 
-	mu      sync.Mutex
-	managed []*managed
+	mu       sync.Mutex
+	managed  []*managed
+	failures map[string]LoadFailure
+}
+
+// LoadFailure is a plugin binary that was found but could not be loaded.
+type LoadFailure struct {
+	File  string
+	Error string
 }
 
 // Option configures a Manager.
@@ -87,6 +97,31 @@ func (m *Manager) Loaded() []Loaded {
 	return out
 }
 
+// Failures returns the plugin binaries that failed to load, sorted by file.
+func (m *Manager) Failures() []LoadFailure {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]LoadFailure, 0, len(m.failures))
+	for _, f := range m.failures {
+		out = append(out, f)
+	}
+	slices.SortFunc(out, func(a, b LoadFailure) int { return strings.Compare(a.File, b.File) })
+	return out
+}
+
+func (m *Manager) recordLoad(path string, err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err == nil {
+		delete(m.failures, path)
+		return
+	}
+	if m.failures == nil {
+		m.failures = make(map[string]LoadFailure)
+	}
+	m.failures[path] = LoadFailure{File: filepath.Base(path), Error: plugin.UserMessage(err)}
+}
+
 func NewManager(dir string, opts ...Option) *Manager {
 	m := &Manager{dir: dir, logger: hclog.NewNullLogger()}
 	for _, o := range opts {
@@ -116,7 +151,9 @@ func (m *Manager) LoadAll(ctx context.Context, reg *pluginregistry.Registry) err
 			continue
 		}
 		path := filepath.Join(m.dir, e.Name())
-		if err := m.load(ctx, reg, path); err != nil {
+		err = m.load(ctx, reg, path)
+		m.recordLoad(path, err)
+		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", e.Name(), err))
 		}
 	}
@@ -150,7 +187,7 @@ func (m *Manager) load(ctx context.Context, reg *pluginregistry.Registry, path s
 func (m *Manager) spawn(path string) (*goplugin.Client, *grpcplugin.Client, error) {
 	client := goplugin.NewClient(&goplugin.ClientConfig{
 		HandshakeConfig:  grpcplugin.Handshake,
-		Plugins:          grpcplugin.Plugins(nil),
+		VersionedPlugins: handshakePlugins(),
 		Cmd:              exec.Command(path),
 		AllowedProtocols: []goplugin.Protocol{goplugin.ProtocolGRPC},
 		AutoMTLS:         true,
@@ -159,7 +196,7 @@ func (m *Manager) spawn(path string) (*goplugin.Client, *grpcplugin.Client, erro
 	rpc, err := client.Client()
 	if err != nil {
 		client.Kill()
-		return nil, nil, err
+		return nil, nil, incompatibleSpawn(path, err)
 	}
 	raw, err := rpc.Dispense(grpcplugin.PluginName)
 	if err != nil {
@@ -170,6 +207,11 @@ func (m *Manager) spawn(path string) (*goplugin.Client, *grpcplugin.Client, erro
 	if !ok {
 		client.Kill()
 		return nil, nil, fmt.Errorf("unexpected plugin type %T", raw)
+	}
+	if v := client.NegotiatedVersion(); v != grpcplugin.ProtocolVersion {
+		err := refuseLegacy(path, v, dispensed)
+		client.Kill()
+		return nil, nil, err
 	}
 	return client, dispensed, nil
 }

@@ -27,7 +27,7 @@ import { Layout, PanelType, RiskLevel } from "../types/projection";
 import ConnectionWorkspace from "./ConnectionWorkspace.vue";
 
 const projection: PluginProjection = {
-  apiVersion: 1,
+  apiVersion: 2,
   name: "docker",
   version: "0.1.0",
   title: "Docker",

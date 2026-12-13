@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"time"
 
+	goplugin "github.com/hashicorp/go-plugin"
 	"google.golang.org/grpc"
 
 	"github.com/charlesng35/shellcn/sdk/gen/pluginv1"
@@ -25,6 +26,13 @@ type grpcPlugin struct {
 	routes   []plugin.Route
 }
 
+// pluginInfo is what a subprocess declares about itself at load time.
+type pluginInfo struct {
+	manifest     plugin.Manifest
+	routes       []plugin.Route
+	capabilities *pluginv1.Capabilities
+}
+
 // New fetches and reconstructs the manifest once, binding each route to a gRPC
 // shim that forwards to the subprocess.
 func New(ctx context.Context, client pluginv1.PluginClient) (plugin.Plugin, error) {
@@ -32,20 +40,28 @@ func New(ctx context.Context, client pluginv1.PluginClient) (plugin.Plugin, erro
 }
 
 func newPlugin(ctx context.Context, ref *clientRef, audit AuditFunc) (plugin.Plugin, error) {
-	client, _ := ref.get()
-	resp, err := client.GetManifest(ctx, &pluginv1.Empty{})
-	if err != nil {
-		return nil, grpcplugin.ErrorFromStatus(err)
-	}
-	manifest, routes, err := grpcplugin.DecodeManifest(resp.GetJson())
+	info, err := fetchInfo(ctx, ref)
 	if err != nil {
 		return nil, err
 	}
-	g := &grpcPlugin{ref: ref, audit: audit, manifest: manifest, routes: routes}
+	g := &grpcPlugin{ref: ref, audit: audit, manifest: info.manifest, routes: info.routes}
 	for i := range g.routes {
 		g.bind(&g.routes[i])
 	}
-	return g, nil
+	return withCapabilities(g, info.capabilities), nil
+}
+
+func fetchInfo(ctx context.Context, ref *clientRef) (pluginInfo, error) {
+	client, _ := ref.get()
+	resp, err := client.GetManifest(ctx, &pluginv1.Empty{})
+	if err != nil {
+		return pluginInfo{}, grpcplugin.ErrorFromStatus(err)
+	}
+	manifest, routes, err := grpcplugin.DecodeManifest(resp.GetJson())
+	if err != nil {
+		return pluginInfo{}, err
+	}
+	return pluginInfo{manifest: manifest, routes: routes, capabilities: resp.GetCapabilities()}, nil
 }
 
 func (g *grpcPlugin) Manifest() plugin.Manifest { return g.manifest }
@@ -64,23 +80,46 @@ func (g *grpcPlugin) Connect(ctx context.Context, cfg plugin.ConnectConfig) (plu
 		Transport:    string(cfg.Transport),
 		ConfigJson:   config,
 	}
-	// Serve a per-connection Host service backed by the core's transport so the
-	// plugin reaches its target through the gateway, not on its own.
-	if broker != nil && (cfg.Net != nil || cfg.Storage != nil) {
-		id := broker.NextId()
-		host := newHostServer(cfg.Net, cfg.Storage, broker, g.audit)
-		go broker.AcceptAndServe(id, func(opts []grpc.ServerOption) *grpc.Server {
-			s := grpc.NewServer(opts...)
-			pluginv1.RegisterHostServer(s, host)
-			return s
-		})
-		req.HostBrokerId = id
-	}
+	host := g.serveHost(broker, cfg.Net, cfg.Storage)
+	req.HostBrokerId = host.id
 	resp, err := client.Connect(ctx, req)
 	if err != nil {
+		host.stop()
 		return nil, grpcplugin.ErrorFromStatus(err)
 	}
-	return &grpcSession{id: resp.GetSessionId(), ref: g.ref}, nil
+	sess := &grpcSession{id: resp.GetSessionId(), ref: g.ref, host: host}
+	if resp.GetHttpProxy() {
+		return &proxySession{sess}, nil
+	}
+	return sess, nil
+}
+
+// serveHost serves a Host service backed by the core's transport and storage
+// so the plugin reaches its target through the gateway, not on its own. The
+// service and the conns dialled through it live until stop; its id is 0 when
+// there is nothing to serve.
+func (g *grpcPlugin) serveHost(broker *goplugin.GRPCBroker, net plugin.NetTransport, storage plugin.Storage) *hostService {
+	if broker == nil || (net == nil && storage == nil) {
+		return &hostService{}
+	}
+	host := newHostServer(net, storage, broker, g.audit)
+	served := grpcplugin.Serve(broker, func(s *grpc.Server) { pluginv1.RegisterHostServer(s, host) })
+	return &hostService{id: served.ID, served: served, host: host}
+}
+
+// hostService is one brokered Host service and the conns served through it.
+type hostService struct {
+	id     uint32
+	served *grpcplugin.Served
+	host   *hostServer
+}
+
+func (h *hostService) stop() {
+	if h.served == nil {
+		return
+	}
+	h.served.Stop()
+	h.host.stopConns()
 }
 
 func (g *grpcPlugin) bind(r *plugin.Route) {
@@ -100,13 +139,14 @@ func (g *grpcPlugin) bind(r *plugin.Route) {
 // is usually the core's borrowed session Handle, which exposes the live session
 // via Session() — the same unwrap convention built-in plugins use.
 func sessionOf(sess plugin.Session) (*grpcSession, bool) {
-	if s, ok := sess.(*grpcSession); ok {
-		return s, true
-	}
 	if h, ok := sess.(interface{ Session() plugin.Session }); ok {
-		if s, ok := h.Session().(*grpcSession); ok {
-			return s, true
-		}
+		sess = h.Session()
+	}
+	switch s := sess.(type) {
+	case *grpcSession:
+		return s, true
+	case *proxySession:
+		return s.grpcSession, true
 	}
 	return nil, false
 }

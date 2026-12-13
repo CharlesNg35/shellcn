@@ -25,7 +25,7 @@ vi.mock("vue-router", () => ({
 import ConnectionFormDialog from "./ConnectionFormDialog.vue";
 
 const projection: PluginProjection = {
-  apiVersion: 1,
+  apiVersion: 2,
   name: "tester",
   version: "0",
   title: "Tester",

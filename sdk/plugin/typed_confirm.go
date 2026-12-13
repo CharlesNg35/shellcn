@@ -1,12 +1,13 @@
 package plugin
 
 // NeedsTypedConfirm reports whether the renderer makes the user type the
-// target before running a. Critical actions always do; privileged ones do
-// unless they only open a panel, download a file or type text into a visible
-// terminal. The frontend applies the same rule (shared case table in
+// target before running a with the given request input. Critical actions
+// (always, or because the input matches CriticalWhen) always do; privileged
+// ones do unless they only open a panel, download a file or type text into a
+// visible terminal. The frontend applies the same rule (shared case table in
 // testdata/typed_confirm_cases.json).
-func NeedsTypedConfirm(a ProjectedAction) bool {
-	if a.Critical {
+func NeedsTypedConfirm(a ProjectedAction, input map[string]any) bool {
+	if isCritical(a.Critical, a.CriticalWhen, a.Input, input) {
 		return true
 	}
 	if a.Risk != RiskPrivileged {

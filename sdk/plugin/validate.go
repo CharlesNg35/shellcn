@@ -5,12 +5,11 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
-	"slices"
 	"strings"
 )
 
 // CurrentAPIVersion is the plugin contract version this core supports.
-const CurrentAPIVersion = 1
+const CurrentAPIVersion = 2
 
 var validRisks = map[RiskLevel]bool{
 	RiskSafe: true, RiskWrite: true, RiskDestructive: true, RiskPrivileged: true,
@@ -247,6 +246,7 @@ func validateRoutes(pluginName string, routes []Route, add func(string, ...any))
 		if rt.Critical && rt.Risk != RiskDestructive {
 			add("route %q is critical but its risk is %q; only destructive routes can be critical", rt.ID, rt.Risk)
 		}
+		validateCriticalWhen(rt, add)
 		validateRedaction(rt, add)
 		if rt.Method == MethodWS {
 			if rt.Stream == nil {
@@ -274,8 +274,7 @@ func validateActions(m Manifest, routes map[string]Route, tabs map[string]bool, 
 		if a.Label == "" {
 			add("action %q is missing a Label", a.ID)
 		}
-		validateTargetTemplate(a.ID, "target", a.Target, add)
-		validateTargetTemplate(a.ID, "confirmPhrase", a.ConfirmPhrase, add)
+		validateConfirmTemplates(a, routes, add)
 		if a.RouteID == "" {
 			add("action %q is missing a RouteID", a.ID)
 		} else if _, ok := routes[a.RouteID]; !ok {
@@ -324,20 +323,6 @@ func validateActions(m Manifest, routes map[string]Route, tabs map[string]bool, 
 		}
 	}
 	return ids
-}
-
-var templateToken = regexp.MustCompile(`\$\{([^}]*)\}`)
-
-// validateTargetTemplate keeps confirm templates to the row and resource the
-// dialog is about; anything else could never resolve before the action runs.
-func validateTargetTemplate(actionID, name, tmpl string, add func(string, ...any)) {
-	for _, m := range templateToken.FindAllStringSubmatch(tmpl, -1) {
-		expr := strings.TrimSpace(m[1])
-		if !strings.HasPrefix(expr, "record.") && !strings.HasPrefix(expr, "resource.") {
-			add("action %q %s %q may only use ${record.*} and ${resource.*}", actionID, name, tmpl)
-			return
-		}
-	}
 }
 
 // validateHeaderActions checks the header references existing actions.
@@ -745,8 +730,8 @@ func checkRedactedFields(ctx string, p Panel, routes map[string]Route, add func(
 			if cfg.Watch != nil {
 				add("%s field %q is redacted but the panel watches a stream, which cannot be redacted", ctx, f.Key)
 			}
-			if p.Source == nil || !slices.Contains(routes[p.Source.RouteID].Redact, f.Key) {
-				add("%s field %q is redacted but its source route does not list it in Redact", ctx, f.Key)
+			if p.Source == nil || !routes[p.Source.RouteID].Redaction().alwaysCovers(f.Key) {
+				add("%s field %q is redacted but its source route does not always redact it (a Redact path; a RedactWhen rule may leave it in clear)", ctx, f.Key)
 			}
 		}
 	}

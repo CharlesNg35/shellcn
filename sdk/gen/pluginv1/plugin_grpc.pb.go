@@ -28,6 +28,8 @@ const (
 	Plugin_OpenChannel_FullMethodName    = "/pluginv1.Plugin/OpenChannel"
 	Plugin_ResizeChannel_FullMethodName  = "/pluginv1.Plugin/ResizeChannel"
 	Plugin_ServeHTTPProxy_FullMethodName = "/pluginv1.Plugin/ServeHTTPProxy"
+	Plugin_CheckConfig_FullMethodName    = "/pluginv1.Plugin/CheckConfig"
+	Plugin_ProbeConfig_FullMethodName    = "/pluginv1.Plugin/ProbeConfig"
 )
 
 // PluginClient is the client API for Plugin service.
@@ -59,6 +61,13 @@ type PluginClient interface {
 	// ServeHTTPProxy lets the plugin serve a reverse-proxied browser request over
 	// a raw brokered conn (redirects, assets, and WebSocket upgrades included).
 	ServeHTTPProxy(ctx context.Context, in *ProxyRequest, opts ...grpc.CallOption) (*BrokerRef, error)
+	// CheckConfig runs the plugin's save-time config checks. Served only when
+	// the manifest declares the config_checker capability.
+	CheckConfig(ctx context.Context, in *CheckConfigRequest, opts ...grpc.CallOption) (*CheckConfigResponse, error)
+	// ProbeConfig answers a connection-form field probe. Served only when the
+	// manifest declares the config_prober capability; the probe reaches its
+	// target through the Host service named by host_broker_id.
+	ProbeConfig(ctx context.Context, in *ProbeConfigRequest, opts ...grpc.CallOption) (*ProbeConfigResponse, error)
 }
 
 type pluginClient struct {
@@ -159,6 +168,26 @@ func (c *pluginClient) ServeHTTPProxy(ctx context.Context, in *ProxyRequest, opt
 	return out, nil
 }
 
+func (c *pluginClient) CheckConfig(ctx context.Context, in *CheckConfigRequest, opts ...grpc.CallOption) (*CheckConfigResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CheckConfigResponse)
+	err := c.cc.Invoke(ctx, Plugin_CheckConfig_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *pluginClient) ProbeConfig(ctx context.Context, in *ProbeConfigRequest, opts ...grpc.CallOption) (*ProbeConfigResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ProbeConfigResponse)
+	err := c.cc.Invoke(ctx, Plugin_ProbeConfig_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // PluginServer is the server API for Plugin service.
 // All implementations must embed UnimplementedPluginServer
 // for forward compatibility.
@@ -188,6 +217,13 @@ type PluginServer interface {
 	// ServeHTTPProxy lets the plugin serve a reverse-proxied browser request over
 	// a raw brokered conn (redirects, assets, and WebSocket upgrades included).
 	ServeHTTPProxy(context.Context, *ProxyRequest) (*BrokerRef, error)
+	// CheckConfig runs the plugin's save-time config checks. Served only when
+	// the manifest declares the config_checker capability.
+	CheckConfig(context.Context, *CheckConfigRequest) (*CheckConfigResponse, error)
+	// ProbeConfig answers a connection-form field probe. Served only when the
+	// manifest declares the config_prober capability; the probe reaches its
+	// target through the Host service named by host_broker_id.
+	ProbeConfig(context.Context, *ProbeConfigRequest) (*ProbeConfigResponse, error)
 	mustEmbedUnimplementedPluginServer()
 }
 
@@ -224,6 +260,12 @@ func (UnimplementedPluginServer) ResizeChannel(context.Context, *ChannelResize) 
 }
 func (UnimplementedPluginServer) ServeHTTPProxy(context.Context, *ProxyRequest) (*BrokerRef, error) {
 	return nil, status.Error(codes.Unimplemented, "method ServeHTTPProxy not implemented")
+}
+func (UnimplementedPluginServer) CheckConfig(context.Context, *CheckConfigRequest) (*CheckConfigResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CheckConfig not implemented")
+}
+func (UnimplementedPluginServer) ProbeConfig(context.Context, *ProbeConfigRequest) (*ProbeConfigResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ProbeConfig not implemented")
 }
 func (UnimplementedPluginServer) mustEmbedUnimplementedPluginServer() {}
 func (UnimplementedPluginServer) testEmbeddedByValue()                {}
@@ -408,6 +450,42 @@ func _Plugin_ServeHTTPProxy_Handler(srv interface{}, ctx context.Context, dec fu
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Plugin_CheckConfig_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CheckConfigRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PluginServer).CheckConfig(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Plugin_CheckConfig_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PluginServer).CheckConfig(ctx, req.(*CheckConfigRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Plugin_ProbeConfig_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ProbeConfigRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PluginServer).ProbeConfig(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Plugin_ProbeConfig_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PluginServer).ProbeConfig(ctx, req.(*ProbeConfigRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // Plugin_ServiceDesc is the grpc.ServiceDesc for Plugin service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -450,6 +528,14 @@ var Plugin_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ServeHTTPProxy",
 			Handler:    _Plugin_ServeHTTPProxy_Handler,
+		},
+		{
+			MethodName: "CheckConfig",
+			Handler:    _Plugin_CheckConfig_Handler,
+		},
+		{
+			MethodName: "ProbeConfig",
+			Handler:    _Plugin_ProbeConfig_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

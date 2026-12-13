@@ -2,11 +2,9 @@ package grpcplugin
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"strconv"
-
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
 
 	"github.com/charlesng35/shellcn/sdk/gen/pluginv1"
 	"github.com/charlesng35/shellcn/sdk/plugin"
@@ -17,11 +15,11 @@ import (
 func (s *server) OpenStream(_ context.Context, req *pluginv1.StreamStart) (*pluginv1.BrokerRef, error) {
 	cs := s.conn(req.GetSessionId())
 	if cs == nil {
-		return nil, status.Error(codes.NotFound, "unknown session")
+		return nil, StatusFromError(fmt.Errorf("%w: unknown session", plugin.ErrNotFound))
 	}
 	route, ok := s.routes[req.GetRouteId()]
 	if !ok || route.Stream == nil {
-		return nil, status.Error(codes.NotFound, "unknown stream route")
+		return nil, StatusFromError(fmt.Errorf("%w: unknown stream route", plugin.ErrNotFound))
 	}
 	srv := NewPipeServer(func(ctx context.Context, conn net.Conn) error {
 		rc := plugin.NewRequestContext(ctx, actingUser(req.GetUser()), cs.session, req.GetParams(), nil, nil).
@@ -34,7 +32,7 @@ func (s *server) OpenStream(_ context.Context, req *pluginv1.StreamStart) (*plug
 		}
 		return route.Stream(rc, client)
 	})
-	return &pluginv1.BrokerRef{BrokerId: ServeConn(s.broker, srv)}, nil
+	return &pluginv1.BrokerRef{BrokerId: ServeConn(s.broker, srv).ID}, nil
 }
 
 // resizableChannel and serverInitChannel are the optional Channel capabilities
@@ -50,7 +48,7 @@ type (
 func (s *server) OpenChannel(ctx context.Context, req *pluginv1.ChannelRequest) (*pluginv1.ChannelInfo, error) {
 	cs := s.conn(req.GetSessionId())
 	if cs == nil {
-		return nil, status.Error(codes.NotFound, "unknown session")
+		return nil, StatusFromError(fmt.Errorf("%w: unknown session", plugin.ErrNotFound))
 	}
 	ch, err := cs.session.OpenChannel(ctx, plugin.ChannelRequest{
 		Kind:   plugin.StreamKind(req.GetKind()),
@@ -74,7 +72,7 @@ func (s *server) OpenChannel(ctx context.Context, req *pluginv1.ChannelRequest) 
 		Bridge(ch, conn)
 		return nil
 	})
-	info.BrokerId = ServeConn(s.broker, srv)
+	info.BrokerId = ServeConn(s.broker, srv, untracked{cs, info.ChannelId, ch}).ID
 	return info, nil
 }
 
@@ -82,15 +80,15 @@ func (s *server) OpenChannel(ctx context.Context, req *pluginv1.ChannelRequest) 
 func (s *server) ResizeChannel(_ context.Context, req *pluginv1.ChannelResize) (*pluginv1.Empty, error) {
 	cs := s.conn(req.GetSessionId())
 	if cs == nil {
-		return nil, status.Error(codes.NotFound, "unknown session")
+		return nil, StatusFromError(fmt.Errorf("%w: unknown session", plugin.ErrNotFound))
 	}
 	ch := cs.channel(req.GetChannelId())
 	if ch == nil {
-		return nil, status.Error(codes.NotFound, "unknown channel")
+		return nil, StatusFromError(fmt.Errorf("%w: unknown channel", plugin.ErrNotFound))
 	}
 	resizer, ok := ch.(resizableChannel)
 	if !ok {
-		return nil, status.Error(codes.Unimplemented, "channel is not resizable")
+		return nil, StatusFromError(fmt.Errorf("%w: channel is not resizable", plugin.ErrNotSupported))
 	}
 	if err := resizer.Resize(int(req.GetCols()), int(req.GetRows())); err != nil {
 		return nil, StatusFromError(err)
@@ -108,3 +106,15 @@ func (c *clientStream) Read(p []byte) (int, error)  { return c.conn.Read(p) }
 func (c *clientStream) Write(p []byte) (int, error) { return c.conn.Write(p) }
 func (c *clientStream) Close() error                { return c.conn.Close() }
 func (c *clientStream) Context() context.Context    { return c.ctx }
+
+// untracked releases a channel whose brokered conn was never opened.
+type untracked struct {
+	cs *connState
+	id string
+	ch plugin.Channel
+}
+
+func (u untracked) Close() error {
+	u.cs.untrackChannel(u.id)
+	return u.ch.Close()
+}

@@ -11,6 +11,7 @@ import AppBreadcrumb from "../components/AppBreadcrumb.vue";
 import AppPage from "../components/AppPage.vue";
 import ProtocolTable from "./protocols/ProtocolTable.vue";
 import MarketTable from "./protocols/MarketTable.vue";
+import PluginLoadFailures from "./protocols/PluginLoadFailures.vue";
 import { storeToRefs } from "pinia";
 import { useProtocolsAdmin } from "../composables/useProtocolsAdmin";
 import { useConfirmAction } from "../composables/useConfirmAction";
@@ -50,6 +51,7 @@ const { confirmDanger } = useConfirmAction();
 
 const {
   pluginsDir,
+  failed,
   loading,
   saving,
   builtIn,
@@ -154,6 +156,19 @@ onMounted(() => {
             <AppIcon :icon="{ type: 'lucide', value: 'puzzle' }" :size="14" />
             Installed plugins
             <span class="text-surface-400">({{ external.length }})</span>
+            <span
+              v-if="failed.length"
+              class="inline-flex text-amber-500"
+              :title="`${failed.length} plugin(s) failed to load`"
+            >
+              <AppIcon
+                :icon="{ type: 'lucide', value: 'triangle-alert' }"
+                :size="14"
+              />
+              <span class="sr-only"
+                >{{ failed.length }} plugin(s) failed to load</span
+              >
+            </span>
           </Tab>
           <Tab value="market">
             <AppIcon :icon="{ type: 'lucide', value: 'store' }" :size="14" />
@@ -175,6 +190,7 @@ onMounted(() => {
           </TabPanel>
 
           <TabPanel value="external">
+            <PluginLoadFailures :failures="failed" class="mb-4" />
             <div
               v-if="!loading && !external.length"
               class="flex min-h-112 flex-col items-center justify-center gap-2 py-12 text-center"

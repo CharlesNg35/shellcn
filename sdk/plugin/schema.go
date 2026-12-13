@@ -1,5 +1,7 @@
 package plugin
 
+import "strings"
+
 // FieldType enumerates the input widgets a config field can render as.
 type FieldType string
 
@@ -131,9 +133,13 @@ type Field struct {
 	OptionsSource *DataSource `json:"optionsSource,omitempty"`
 	// OptionValue/OptionLabel name the source row keys used as an option's
 	// value and label; they default to value|name|key and label|name.
-	OptionValue string              `json:"optionValue,omitempty"`
-	OptionLabel string              `json:"optionLabel,omitempty"`
-	Probe       *FieldProbe         `json:"probe,omitempty"`
+	OptionValue string      `json:"optionValue,omitempty"`
+	OptionLabel string      `json:"optionLabel,omitempty"`
+	Probe       *FieldProbe `json:"probe,omitempty"`
+	// Pin marks a top-level, non-secret text field that stores a server
+	// identity the user accepts from a trust challenge (UntrustedError); a
+	// challenge may only write to such a field, through its validators.
+	Pin         bool                `json:"pin,omitempty"`
 	Credential  *CredentialSelector `json:"credential,omitempty"`
 	VisibleWhen *Condition          `json:"visibleWhen,omitempty"`
 	Validators  []Validator         `json:"validators,omitempty"`
@@ -183,6 +189,85 @@ func (s Schema) ValuesWithDefaults(values map[string]any) map[string]any {
 		out[key] = value
 	}
 	return out
+}
+
+// RequestValues is what a handler effectively reads for a request body, as
+// the browser's form would send it: the values given, where null (and "" for
+// a field with a default) counts as absent; then the defaults of top-level
+// fields the form shows (a default templated on ${...} only resolves in the
+// browser and is skipped); then absent toggles as false, which is how a
+// handler reads them. Criticality is evaluated on it, so a caller that omits
+// or nulls a field cannot skip the gate the field's default would trip.
+func (s *Schema) RequestValues(values map[string]any) map[string]any {
+	out := make(map[string]any, len(values))
+	for key, value := range values {
+		if value != nil {
+			out[key] = value
+		}
+	}
+	if s == nil {
+		return out
+	}
+	var defaulted []Field
+	for _, group := range s.Groups {
+		for _, field := range group.Fields {
+			usable := field.Default != nil && !templated(field.Default)
+			if v, ok := out[field.Key]; ok && (!usable || v != "") {
+				continue
+			}
+			delete(out, field.Key)
+			if usable {
+				out[field.Key] = field.Default
+				defaulted = append(defaulted, field)
+			}
+		}
+	}
+	for _, field := range defaulted {
+		if field.VisibleWhen != nil && !field.VisibleWhen.Matches(out) {
+			delete(out, field.Key)
+		}
+	}
+	for _, group := range s.Groups {
+		for _, field := range group.Fields {
+			if _, ok := out[field.Key]; !ok && field.Type == FieldToggle {
+				out[field.Key] = false
+			}
+		}
+	}
+	return out
+}
+
+// templated reports whether a default holds a ${...} token at any depth.
+func templated(v any) bool {
+	switch t := v.(type) {
+	case string:
+		return strings.Contains(t, "${")
+	case map[string]any:
+		for _, item := range t {
+			if templated(item) {
+				return true
+			}
+		}
+	case map[string]string:
+		for _, item := range t {
+			if strings.Contains(item, "${") {
+				return true
+			}
+		}
+	case []any:
+		for _, item := range t {
+			if templated(item) {
+				return true
+			}
+		}
+	case []string:
+		for _, item := range t {
+			if strings.Contains(item, "${") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // HasFileField reports whether the schema can submit browser File values and

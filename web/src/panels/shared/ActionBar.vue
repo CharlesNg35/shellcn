@@ -26,6 +26,8 @@ const props = withDefaults(
     actions: Action[];
     resource?: ResourceIdentity | null;
     record?: Row | null;
+    // panel is the resource the hosting panel shows (${panel.*} in actions).
+    panel?: ResourceIdentity | null;
     resources?: ResourceIdentity[] | null;
     records?: Row[] | null;
     scope?: Record<string, string> | null;
@@ -42,6 +44,7 @@ const props = withDefaults(
     folded: false,
     resource: null,
     record: null,
+    panel: undefined,
     resources: null,
     records: null,
     scope: null,
@@ -84,6 +87,9 @@ const emit = defineEmits<{
 const runner = useActionRunner({
   connectionId: () => props.connectionId,
   scope: () => props.scope,
+  // Without an explicit panel, the bar's own resource is the panel's (a
+  // toolbar or a detail header).
+  panel: () => (props.panel === undefined ? props.resource : props.panel),
   onDone: (action, result) => emit("done", action, result),
 });
 const { busyAction } = runner;
@@ -314,6 +320,7 @@ function trigger(action: Action): void {
       :target-count="runner.targets.value.length"
       :view="runner.view.value"
       @submit="runner.submit"
+      @input="runner.setInput"
       @cancel="runner.cancel"
     />
   </div>

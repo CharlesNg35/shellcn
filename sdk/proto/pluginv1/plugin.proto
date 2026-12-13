@@ -28,6 +28,13 @@ service Plugin {
   // ServeHTTPProxy lets the plugin serve a reverse-proxied browser request over
   // a raw brokered conn (redirects, assets, and WebSocket upgrades included).
   rpc ServeHTTPProxy(ProxyRequest) returns (BrokerRef);
+  // CheckConfig runs the plugin's save-time config checks. Served only when
+  // the manifest declares the config_checker capability.
+  rpc CheckConfig(CheckConfigRequest) returns (CheckConfigResponse);
+  // ProbeConfig answers a connection-form field probe. Served only when the
+  // manifest declares the config_prober capability; the probe reaches its
+  // target through the Host service named by host_broker_id.
+  rpc ProbeConfig(ProbeConfigRequest) returns (ProbeConfigResponse);
 }
 
 // Conn is a raw byte stream bridged over the GRPCBroker. The side holding the
@@ -67,6 +74,41 @@ message Empty {}
 // contract is owned by the Go types in sdk/plugin and never duplicated here.
 message Manifest {
   bytes json = 1;
+  Capabilities capabilities = 2;
+}
+
+// Capabilities declares the optional plugin interfaces the subprocess
+// implements, so the host adapter exposes exactly the same ones.
+message Capabilities {
+  bool config_checker = 1;
+  bool config_prober = 2;
+}
+
+// ErrorDetail rides in a gRPC status's details so a typed error keeps its
+// meaning across the boundary. kind names the error class; the JSON payloads
+// are the sdk/plugin types, never duplicated here.
+message ErrorDetail {
+  string kind = 1;
+  bytes field_errors_json = 2;  // []plugin.FieldError of a ValidationError
+  bytes trust_json = 3;         // plugin.TrustChallenge of an UntrustedError
+}
+
+message CheckConfigRequest {
+  bytes config_json = 1;
+}
+
+message CheckConfigResponse {
+  bytes field_errors_json = 1;  // []plugin.FieldError; empty when the config passes
+}
+
+message ProbeConfigRequest {
+  string field = 1;
+  bytes config_json = 2;
+  uint32 host_broker_id = 3;
+}
+
+message ProbeConfigResponse {
+  bytes result_json = 1;        // plugin.ProbeResult
 }
 
 message ConnectRequest {
@@ -80,6 +122,7 @@ message ConnectRequest {
 
 message SessionHandle {
   string session_id = 1;
+  bool http_proxy = 2;          // set by Connect when the session serves an HTTP proxy
 }
 
 // ActingUser is the lean identity for handler context; authorization is already

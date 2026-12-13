@@ -12,6 +12,10 @@ import (
 // pinned by the shared vectors in testdata/conditions.json. Change both sides
 // together.
 
+// Matches evaluates the condition against values with the same semantics as
+// the browser; a nil condition always matches.
+func (c *Condition) Matches(values map[string]any) bool { return visible(c, values) }
+
 func visible(cond *Condition, values map[string]any) bool {
 	if cond == nil {
 		return true
