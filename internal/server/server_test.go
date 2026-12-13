@@ -299,7 +299,26 @@ func (testPlugin) Routes() []plugin.Route {
 	}
 }
 
-func (testPlugin) Connect(context.Context, plugin.ConnectConfig) (plugin.Session, error) {
+// heldDials holds a connection's plugin connect, once its credentials are
+// resolved, until the test releases it, so a test can change access while a
+// dial is in flight.
+var heldDials sync.Map
+
+type heldDial struct {
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (testPlugin) Connect(ctx context.Context, cfg plugin.ConnectConfig) (plugin.Session, error) {
+	if v, ok := heldDials.LoadAndDelete(cfg.ConnectionID); ok {
+		held := v.(heldDial)
+		close(held.entered)
+		select {
+		case <-held.release:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
 	return fakeSess{}, nil
 }
 

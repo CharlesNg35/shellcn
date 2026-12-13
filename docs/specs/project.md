@@ -986,8 +986,14 @@ A connection resolves its reusable credentials through its owner, so unsharing
 a credential from a user ends the use of every connection that user owns and
 that signs in with it: its streams close with 4403 for every user of the
 connection (one denied audit row each), and its upstream sessions, which
-signed in with that credential, close. It runs right after the revoke, off the
-request.
+signed in with that credential, close. Each stream records the credentials its
+connection signed in with when it opened, and the access check (right after a
+stream registers, and in the periodic sweep) asks whether the connection's
+owner may still use each of them, cached per owner and credential. So a revoke
+that lands mid-dial, or on another instance, still ends the stream. The revoke
+itself is the fast path: it rechecks the streams that recorded the credential,
+failing closed, and the plugin sessions of the connections that reference it,
+or every session when those connections cannot be listed.
 
 When the store cannot answer, the two kinds of check differ on purpose. The
 periodic check fails open, so a database failover does not cut every terminal,

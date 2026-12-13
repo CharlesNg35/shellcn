@@ -33,6 +33,11 @@ func openSink(t *testing.T, h *harness, user, connID string) *liveSink {
 	if err != nil {
 		t.Fatalf("open as %s: %v", user, err)
 	}
+	return watchSink(t, c)
+}
+
+func watchSink(t *testing.T, c *websocket.Conn) *liveSink {
+	t.Helper()
 	t.Cleanup(func() { _ = c.CloseNow() })
 	s := &liveSink{closed: make(chan websocket.StatusCode, 1)}
 	go func() {
@@ -406,4 +411,75 @@ func TestRevokingASharedCredentialEndsTheConnectionsThatSignInWithIt(t *testing.
 	if n := deniedRows(t, h, "op2", "tester.sink"); n != 1 {
 		t.Fatalf("denied audit rows for the holder's ended stream = %d, want 1", n)
 	}
+}
+
+// The revoke's own scan finds only streams already open; one whose dial was in
+// flight registers after it and must still end at its first check.
+func TestACredentialUnsharedMidDialEndsTheStreamItOpened(t *testing.T) {
+	h := newHarness(t)
+	credID := createCredID(t, h, "op", `{"name":"shared","kind":"db_password","values":{"username":"app","password":"v"}}`)
+	r := h.do(t, http.MethodPost, "/api/credentials/"+credID+"/grants", "op", strings.NewReader(`{"subjectId":"op2","access":"view"}`))
+	if r.Status != http.StatusCreated {
+		t.Fatalf("share credential: %d %s", r.Status, r.Body)
+	}
+	shareID := createConnID(t, r)
+	r = h.do(t, http.MethodPost, "/api/connections", "op2", strings.NewReader(`{"name":"borrowed","protocol":"tester","config":{"host":"h","credential_id":"`+credID+`"}}`))
+	if r.Status != http.StatusCreated {
+		t.Fatalf("create connection: %d %s", r.Status, r.Body)
+	}
+	connID := createConnID(t, r)
+
+	held := heldDial{entered: make(chan struct{}), release: make(chan struct{})}
+	heldDials.Store(connID, held)
+	t.Cleanup(func() { heldDials.Delete(connID) })
+	tok := h.mintTicket(t, "op2", connID, "tester.sink", nil)
+	type dialed struct {
+		c   *websocket.Conn
+		err error
+	}
+	done := make(chan dialed, 1)
+	go func() {
+		c, err := h.dialWS(t, "op2", "/api/connections/"+connID+"/x/tester.sink?ticket="+tok)
+		done <- dialed{c, err}
+	}()
+
+	// The connector has resolved the credential; the plugin is still dialing.
+	select {
+	case <-held.entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the dial never reached the plugin")
+	}
+	if r := h.do(t, http.MethodDelete, "/api/credentials/"+credID+"/grants/"+shareID, "op", nil); r.Status != http.StatusOK {
+		t.Fatalf("revoke credential: %d %s", r.Status, r.Body)
+	}
+	// Let the revoke's scan run to its end while the dial is still held.
+	time.Sleep(200 * time.Millisecond)
+	close(held.release)
+	d := <-done
+	if d.err != nil {
+		t.Fatalf("dial: %v", d.err)
+	}
+	expectAccessEnded(t, watchSink(t, d.c), "a stream whose dial was in flight when its credential was unshared")
+}
+
+// A credential unshared on another instance, or straight in the store, fires
+// no trigger here; the periodic check still ends the streams that use it.
+func TestTheSweepEndsStreamsWhoseCredentialWasUnsharedElsewhere(t *testing.T) {
+	h := newHarness(t, func(d *server.Deps) { d.LiveRecheckInterval = 50 * time.Millisecond })
+	credID := createCredID(t, h, "op", `{"name":"shared","kind":"db_password","values":{"username":"app","password":"v"}}`)
+	r := h.do(t, http.MethodPost, "/api/credentials/"+credID+"/grants", "op", strings.NewReader(`{"subjectId":"op2","access":"view"}`))
+	if r.Status != http.StatusCreated {
+		t.Fatalf("share credential: %d %s", r.Status, r.Body)
+	}
+	shareID := createConnID(t, r)
+	r = h.do(t, http.MethodPost, "/api/connections", "op2", strings.NewReader(`{"name":"borrowed","protocol":"tester","config":{"host":"h","credential_id":"`+credID+`"}}`))
+	if r.Status != http.StatusCreated {
+		t.Fatalf("create connection: %d %s", r.Status, r.Body)
+	}
+	c := openSink(t, h, "op2", createConnID(t, r))
+	expectStillOpen(t, c, "the holder's stream while the credential is shared")
+	if err := h.store.CredentialGrants.Delete(context.Background(), shareID); err != nil {
+		t.Fatalf("delete credential grant: %v", err)
+	}
+	expectAccessEnded(t, c, "a stream whose credential was unshared elsewhere")
 }

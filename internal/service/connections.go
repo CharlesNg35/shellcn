@@ -475,21 +475,30 @@ func (s *ConnectionService) ReferencingCredential(ctx context.Context, credentia
 }
 
 func (s *ConnectionService) usesCredential(c models.Connection, credentialID string) bool {
+	return slices.Contains(s.CredentialRefs(c), credentialID)
+}
+
+// CredentialRefs lists the reusable credentials a connection signs in with:
+// the ones its visible config references, as the connector resolves them.
+func (s *ConnectionService) CredentialRefs(c models.Connection) []string {
 	m, ok := s.plugins.Manifest(c.Protocol)
 	if !ok {
-		id, _ := c.Config[plugin.CredentialRefField].(string)
-		return id == credentialID
+		if id, _ := c.Config[plugin.CredentialRefField].(string); id != "" {
+			return []string{id}
+		}
+		return nil
 	}
 	config := m.Config.VisibleValues(
 		m.Config.ValuesWithDefaults(c.Config),
 		connectionSchemaContext(c.Protocol, c.Transport),
 	)
+	var ids []string
 	for _, key := range credentialRefKeys(m.Config) {
-		if id, _ := config[key].(string); id == credentialID {
-			return true
+		if id, _ := config[key].(string); id != "" {
+			ids = append(ids, id)
 		}
 	}
-	return false
+	return ids
 }
 
 // Detail projects a connection to its non-secret edit view, marking each secret

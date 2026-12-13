@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"net/http"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -52,7 +53,10 @@ const (
 // liveStream is an open stream the core re-authorises when access changes:
 // authorisation is otherwise checked only when a stream opens.
 type liveStream struct {
-	res            resolved
+	res resolved
+	// credentials are the reusable credentials the connection signed in with
+	// when the stream opened; their owner must still be allowed to use them.
+	credentials    []string
 	authSession    string
 	sessionVersion int
 	close          func()
@@ -121,7 +125,7 @@ func (l *liveStreams) all() []*liveStream {
 // access may have changed between authorisation and the stream going live.
 // closeStream must close the stream.
 func (s *Server) trackLiveStream(ctx context.Context, res resolved, closeStream func()) func() {
-	ls := &liveStream{res: res, close: closeStream}
+	ls := &liveStream{res: res, close: closeStream, credentials: s.credentialRefs(res.conn)}
 	if sess, ok := sessionFrom(ctx); ok {
 		ls.authSession = sess.ID
 		ls.sessionVersion = sess.SessionVersion
@@ -170,11 +174,12 @@ func (s *Server) liveRecheckTimeout() time.Duration {
 // Every read is bounded by the per-read timeout and by the recheck's deadline,
 // and one that runs out counts as a failed read.
 type accessLookup struct {
-	s      *Server
-	read   time.Duration
-	users  map[string]lookupResult[models.User]
-	conns  map[string]lookupResult[models.Connection]
-	grants map[[2]string]lookupResult[*models.Grant]
+	s           *Server
+	read        time.Duration
+	users       map[string]lookupResult[models.User]
+	conns       map[string]lookupResult[models.Connection]
+	grants      map[[2]string]lookupResult[*models.Grant]
+	credentials map[[2]string]lookupResult[bool]
 }
 
 type lookupResult[T any] struct {
@@ -189,8 +194,53 @@ func newAccessLookup(s *Server) *accessLookup {
 		users:  map[string]lookupResult[models.User]{},
 		conns:  map[string]lookupResult[models.Connection]{},
 		grants: map[[2]string]lookupResult[*models.Grant]{},
+
+		credentials: map[[2]string]lookupResult[bool]{},
 	}
 }
+
+func (s *Server) credentialRefs(conn models.Connection) []string {
+	if s.deps.Connections == nil {
+		return nil
+	}
+	return s.deps.Connections.CredentialRefs(conn)
+}
+
+// credentialUsable reports whether owner may still use the credential; an
+// error means the store did not answer.
+func (a *accessLookup) credentialUsable(ctx context.Context, owner, credentialID string) (bool, error) {
+	return cached(ctx, a.read, a.credentials, [2]string{owner, credentialID}, func(ctx context.Context) (bool, error) {
+		err := a.s.deps.Credentials.EnsureUsable(ctx, owner, credentialID)
+		switch {
+		case err == nil:
+			return true, nil
+		case errors.Is(err, models.ErrForbidden), errors.Is(err, store.ErrNotFound):
+			return false, nil
+		default:
+			return false, err
+		}
+	})
+}
+
+// lostCredential names the first of credentials the connection's owner may no
+// longer use, or "" when every one is still theirs.
+func (a *accessLookup) lostCredential(ctx context.Context, owner string, credentials []string) (string, error) {
+	if a.s.deps.Credentials == nil {
+		return "", nil
+	}
+	for _, id := range credentials {
+		ok, err := a.credentialUsable(ctx, owner, id)
+		if err != nil {
+			return "", err
+		}
+		if !ok {
+			return id, nil
+		}
+	}
+	return "", nil
+}
+
+var errCredentialLost = fmt.Errorf("%w: the credential this connection signs in with is no longer available to its owner", plugin.ErrForbidden)
 
 func cached[K comparable, T any](ctx context.Context, read time.Duration, m map[K]lookupResult[T], key K, load func(context.Context) (T, error)) (T, error) {
 	if r, ok := m[key]; ok {
@@ -289,7 +339,17 @@ func (a *accessLookup) verdict(ctx context.Context, ls *liveStream) (denied, loo
 			in.HasGrant, in.GrantAccess = true, g.Access
 		}
 	}
-	return a.s.deps.Policy.Authorize(in), nil
+	if err := a.s.deps.Policy.Authorize(in); err != nil {
+		return err, nil
+	}
+	lost, err := a.lostCredential(ctx, conn.OwnerID, ls.credentials)
+	if err != nil {
+		return nil, err
+	}
+	if lost != "" {
+		return errCredentialLost, nil
+	}
+	return nil, nil
 }
 
 // recheckStreams ends the streams that lost access, then closes the plugin
@@ -358,11 +418,13 @@ func (a *accessLookup) mayUseConnection(ctx context.Context, key session.Key) bo
 	if err != nil {
 		return false
 	}
-	if conn.OwnerID == user.ID {
-		return true
+	if conn.OwnerID != user.ID {
+		if g, err := a.grant(ctx, conn.ID, user.ID); err != nil || g == nil {
+			return false
+		}
 	}
-	g, err := a.grant(ctx, conn.ID, user.ID)
-	return err == nil && g != nil
+	lost, err := a.lostCredential(ctx, conn.OwnerID, a.s.credentialRefs(conn))
+	return err == nil && lost == ""
 }
 
 // The triggers below run after the change is saved and off the request, so a
@@ -394,36 +456,34 @@ func (s *Server) endSignedOutStreams(ctx context.Context, authSession string) {
 }
 
 // endCredentialUse runs after a credential stops being shared with a user. A
-// connection resolves its credentials through its owner, so every connection
-// that user owns and that references the credential has lost it: its streams
-// end (for every user of the connection) and its upstream sessions, which
-// signed in with that credential, close. It runs off the request; any doubt
-// about the owner's access ends the connection's use, as a triggered check does.
+// connection resolves its credentials through its owner, so the connections
+// that user owns and that sign in with it have lost it. Each open stream
+// recorded the credentials its connection signed in with, so those streams are
+// rechecked (failing closed) without listing connections; the plugin sessions
+// to recheck come from the listing, or are all of them when it fails. The same
+// check runs right after a stream registers and in the periodic sweep, which
+// covers a revoke mid-dial and one made on another instance.
 func (s *Server) endCredentialUse(ctx context.Context, credentialID, formerHolder string) {
-	if s.deps.Connections == nil || s.deps.Credentials == nil {
-		return
-	}
 	ctx = context.WithoutCancel(ctx)
 	go func() {
-		conns, err := s.deps.Connections.ReferencingCredential(ctx, credentialID)
-		if err != nil {
-			s.deps.Logger.Warn("credential revoke: listing connections failed", "credential", credentialID, "err", err)
-			return
-		}
-		for _, conn := range conns {
-			if conn.OwnerID != formerHolder {
-				continue
-			}
-			if err := s.deps.Credentials.EnsureUsable(ctx, conn.OwnerID, credentialID); err == nil {
-				continue
-			}
-			lost := fmt.Errorf("%w: the credential this connection signs in with is no longer shared with its owner", plugin.ErrForbidden)
-			for _, ls := range s.live.matching(func(ls *liveStream) bool { return ls.res.conn.ID == conn.ID }) {
-				s.finish(ctx, ls, lost)
-			}
-			if s.deps.Sessions != nil {
-				s.deps.Sessions.CloseConnection(conn.ID)
+		s.recheckStreams(ctx, s.live.matching(func(ls *liveStream) bool {
+			return slices.Contains(ls.credentials, credentialID)
+		}), triggeredCheck)
+		match := func(string, string) bool { return true }
+		if s.deps.Connections != nil {
+			conns, err := s.deps.Connections.ReferencingCredential(ctx, credentialID)
+			if err != nil {
+				s.deps.Logger.Warn("credential revoke: listing connections failed; rechecking every session", "credential", credentialID, "err", err)
+			} else {
+				affected := map[string]bool{}
+				for _, c := range conns {
+					if c.OwnerID == formerHolder {
+						affected[c.ID] = true
+					}
+				}
+				match = func(_, connectionID string) bool { return affected[connectionID] }
 			}
 		}
+		s.closeLostSessions(ctx, match)
 	}()
 }
