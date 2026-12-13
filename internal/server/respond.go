@@ -35,14 +35,20 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 }
 
 // statusFor maps a sentinel error to an HTTP status (the boundary normalization).
+// A cancellation a plugin classified (its own session closing under
+// ErrUnavailable) keeps the plugin's status; only a bare one means the client
+// went away.
 func statusFor(err error) int {
+	status, classified := plugin.HTTPStatusFor(err)
 	switch {
 	case errors.Is(err, context.Canceled):
+		if classified {
+			return status
+		}
 		return statusClientClosedRequest
 	case errors.Is(err, context.DeadlineExceeded):
 		return http.StatusGatewayTimeout
-	}
-	if status, ok := plugin.HTTPStatusFor(err); ok {
+	case classified:
 		return status
 	}
 	switch {

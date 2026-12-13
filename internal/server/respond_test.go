@@ -69,6 +69,17 @@ func TestWriteErrorContextCanceledIsClientClosed(t *testing.T) {
 	}
 }
 
+// A plugin whose own session closed mid-request classifies the cancellation;
+// that is the target being unavailable, not the client hanging up.
+func TestWriteErrorClassifiedCancelKeepsThePluginStatus(t *testing.T) {
+	rec := httptest.NewRecorder()
+	writeError(rec, nil, fmt.Errorf("%w: %w", plugin.ErrUnavailable, context.Canceled))
+
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status: want %d, got %d", http.StatusServiceUnavailable, rec.Code)
+	}
+}
+
 func TestWriteErrorDeadlineExceededIsGatewayTimeout(t *testing.T) {
 	rec := httptest.NewRecorder()
 	writeError(rec, nil, fmt.Errorf("upstream request: %w", context.DeadlineExceeded))

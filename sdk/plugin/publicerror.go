@@ -30,13 +30,16 @@ func PublicError(err error, own func(error) bool) (message, ref string) {
 }
 
 func errorStatus(err error) int {
+	status, classified := HTTPStatusFor(err)
 	switch {
 	case errors.Is(err, context.Canceled):
+		if classified {
+			return status
+		}
 		return 499
 	case errors.Is(err, context.DeadlineExceeded):
 		return http.StatusGatewayTimeout
-	}
-	if status, ok := HTTPStatusFor(err); ok {
+	case classified:
 		return status
 	}
 	return http.StatusInternalServerError
