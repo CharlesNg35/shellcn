@@ -230,6 +230,31 @@ test("a refused connection explains itself, tests and recovers", async ({
   ).toBeVisible({ timeout: 30_000 });
 });
 
+for (const [plugin, label] of [
+  ["postgresql", "PostgreSQL"],
+  ["mysql", "MySQL"],
+] as const) {
+  test(`${label} with a wrong password says the credentials were rejected`, async ({
+    page,
+  }) => {
+    const manifest = await pluginManifest(page.request, plugin);
+    const name = uniqueName(`live-badauth-${plugin}`);
+    await createConnection(page, manifest.title, name, {
+      ...connectionSpecs[plugin].fields(),
+      password: "definitely-not-the-password",
+    });
+    await selectConnection(page, name);
+    await main(page)
+      .getByRole("button", { name: "Connect", exact: true })
+      .click();
+    const alert = page.locator('[data-test="connect-error"]');
+    await expect(alert).toContainText("Authentication failed", {
+      timeout: 30_000,
+    });
+    await snap(page, `connect-auth-${plugin}`);
+  });
+}
+
 test("the keyboard reaches everything without stealing terminal keys", async ({
   page,
   connectLive,
