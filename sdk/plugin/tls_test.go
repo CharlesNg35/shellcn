@@ -109,7 +109,7 @@ func handshake(t *testing.T, s TLSSettings, server tls.Certificate) error {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer ln.Close()
+	defer func() { _ = ln.Close() }()
 	go func() {
 		c, err := ln.Accept()
 		if err != nil {
@@ -123,7 +123,7 @@ func handshake(t *testing.T, s TLSSettings, server tls.Certificate) error {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
 	return tls.Client(conn, cfg).Handshake()
 }
