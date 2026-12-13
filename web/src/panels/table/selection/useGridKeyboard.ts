@@ -194,11 +194,31 @@ export function useGridKeyboard(opts: GridKeyboardOptions) {
     focusCell({ row: f.row + dRow, col: f.col + dCol }, e.shiftKey);
   }
 
+  // Runs in the capture phase on the focused cell itself, ahead of the
+  // DataTable's own cell handlers: those assume a cell in edit mode and throw
+  // on Tab/Enter for a cell that is merely focused.
   function onKeyDown(e: KeyboardEvent): void {
-    if (isEditingTarget(e.target)) return;
-    const cell = (e.target as HTMLElement | null)?.closest?.<HTMLElement>(CELL);
+    const target = e.target as HTMLElement | null;
+    if (!target?.matches?.(CELL)) {
+      // Tabbing past a row checkbox reaches the same DataTable handler.
+      const td = target?.closest?.("tbody td");
+      if (
+        e.key === "Tab" &&
+        td &&
+        td.getAttribute("data-p-cell-editing") !== "true"
+      )
+        e.stopPropagation();
+      return;
+    }
+    if (target.getAttribute("data-p-cell-editing") === "true") return;
+    handleKey(e, target);
+    if (e.defaultPrevented || e.key === "Tab" || e.key === "Enter")
+      e.stopPropagation();
+  }
+
+  function handleKey(e: KeyboardEvent, cell: HTMLElement): void {
     const f = focused.value;
-    if (!cell || !f) return;
+    if (!f) return;
     const mod = e.ctrlKey || e.metaKey;
     const lastRow = opts.rows.value.length - 1;
     const lastCol = opts.columns.value.length - 1;
@@ -301,14 +321,14 @@ export function useGridKeyboard(opts: GridKeyboardOptions) {
     if (!root) return;
     root.addEventListener("focusin", onFocusIn);
     root.addEventListener("mousedown", onMouseDown);
-    root.addEventListener("keydown", onKeyDown);
+    root.addEventListener("keydown", onKeyDown, true);
     root.addEventListener("copy", onCopy);
   }
   function unbind(): void {
     if (!bound) return;
     bound.removeEventListener("focusin", onFocusIn);
     bound.removeEventListener("mousedown", onMouseDown);
-    bound.removeEventListener("keydown", onKeyDown);
+    bound.removeEventListener("keydown", onKeyDown, true);
     bound.removeEventListener("copy", onCopy);
     bound = null;
   }

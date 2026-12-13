@@ -493,6 +493,11 @@ async function onCellEditComplete(
   }
 }
 
+function onCellEditCancel(): void {
+  editingRid.value = null;
+  refocusCell();
+}
+
 function onCellEditInit(e: DataTableCellEditInitEvent): void {
   editingRid.value = rid(e.data as Row) || null;
 }
@@ -724,7 +729,7 @@ function cellClass(row: Row, col: ColumnSpec): string {
   if (col.type === ColumnType.Icon)
     return "flex h-5 min-w-0 items-center justify-center";
   const base = cn(
-    "group/cell flex h-5 min-w-0 items-center gap-1",
+    "group/cell relative flex h-5 min-w-0 items-center gap-1",
     numericKeys.value.has(col.key) && "justify-end tabular-nums",
     canEditCell(col) &&
       "-mx-1.5 rounded px-1.5 transition-colors hover:bg-primary-50 focus-within:bg-primary-50 dark:hover:bg-primary-500/10 dark:focus-within:bg-primary-500/10",
@@ -769,6 +774,10 @@ function onCellHover(e: MouseEvent): void {
 
 const SELECT_COL_PX = 44;
 const ACTION_COL_PX = 44;
+// Row buttons stay within the compact row height so virtual scrolling can
+// rely on a fixed row size.
+const ROW_ICON_BUTTON =
+  "inline-flex h-5 w-5 items-center justify-center rounded text-surface-500 outline-none transition-colors hover:bg-surface-200 hover:text-surface-900 focus-visible:ring-2 focus-visible:ring-primary-500/50 dark:text-surface-400 dark:hover:bg-surface-700 dark:hover:text-surface-50";
 const showMenuColumn = computed(() => rows.value.length > 0);
 const showDeleteColumn = computed(
   () => editable.value && Boolean(deleteSource.value || staged.value),
@@ -1374,7 +1383,7 @@ const keyboard = useGridKeyboard({
   rid,
   onActivate: (row, col, cell) => {
     if (canJsonEditCell(col)) openJsonEdit(row, col);
-    else if (canInlineEditCell(col)) cell.click();
+    else if (canInlineEditCell(col)) startCellEdit(cell);
     else if (rowClickable(row)) activateRow(row);
     else viewCell(row, col);
   },
@@ -1383,6 +1392,7 @@ const keyboard = useGridKeyboard({
   },
   onMenu: (cell, row, col) => {
     prepareMenu(row, col);
+    menuFromKeyboard = true;
     void nextTick(() => contextMenu.value?.openAt(cell));
   },
   copyText: rangeText,
@@ -1410,6 +1420,36 @@ function refocusCell(): void {
   if (f) void nextTick(() => keyboard.focusCell(f));
 }
 
+// As in every SQL client, a click selects a cell and a double-click, Enter or
+// F2 edits it. The DataTable opens its editor on any cell click, so plain
+// clicks stop here and only an explicit edit gets through.
+let editClick = false;
+function startCellEdit(cell: HTMLElement): void {
+  editClick = true;
+  cell.click();
+  editClick = false;
+}
+function onGridClickCapture(e: MouseEvent): void {
+  if (!editableCells.value || editClick) return;
+  const target = e.target as HTMLElement | null;
+  const cell = target?.closest<HTMLElement>("td[data-col]");
+  if (!cell || cell.getAttribute("data-p-cell-editing") === "true") return;
+  if (isInteractiveTarget(target)) return;
+  // An open editor completes on the document click, which must not be cut off.
+  if (gridRoot.value?.querySelector('td[data-p-cell-editing="true"]')) return;
+  e.stopPropagation();
+  cell.focus();
+}
+function onGridDblClick(e: MouseEvent): void {
+  const cell = (e.target as HTMLElement | null)?.closest<HTMLElement>(
+    "td[data-col]",
+  );
+  const col = cell && colByKey.value.get(cell.dataset.col ?? "");
+  if (!cell || !col || !canInlineEditCell(col)) return;
+  if (cell.getAttribute("data-p-cell-editing") === "true") return;
+  startCellEdit(cell);
+}
+
 // --- row menu ----------------------------------------------------------------
 
 const rowMenu = useResourceContextMenu({
@@ -1430,6 +1470,7 @@ const contextMenuSelection = ref<Row | null>(null);
 // Acting on a row inside the checked selection acts on the whole selection,
 // as in every file manager; outside it, only on that row.
 function prepareMenu(row: Row, col: ColumnSpec | null): void {
+  menuFromKeyboard = false;
   const inSelection = selection.value.some((r) => rid(r) === rid(row));
   menuTarget.value = {
     row,
@@ -1450,6 +1491,19 @@ function onRowContextMenu(e: DataTableRowContextMenuEvent): void {
 function onRowMenuButton(event: Event, row: Row): void {
   prepareMenu(row, null);
   contextMenu.value?.toggleAt(event);
+}
+
+// A menu opened from the keyboard hands focus back to its cell when it closes
+// without moving focus anywhere else (Escape, or an item that opens nothing).
+let menuFromKeyboard = false;
+function onMenuHide(): void {
+  contextMenuSelection.value = null;
+  if (!menuFromKeyboard) return;
+  menuFromKeyboard = false;
+  void nextTick(() => {
+    const active = document.activeElement;
+    if (!active || active === document.body) refocusCell();
+  });
 }
 
 const menuModel = computed<MenuItem[]>(() => {
@@ -2051,6 +2105,8 @@ onUnmounted(() => {
       data-test="data-grid"
       :data-density="density"
       @scroll.capture="onGridScroll"
+      @click.capture="onGridClickCapture"
+      @dblclick="onGridDblClick"
       @mouseover="onCellHover"
     >
       <PanelError
@@ -2099,7 +2155,7 @@ onUnmounted(() => {
         @row-click="onRowClick"
         @row-contextmenu="onRowContextMenu"
         @cell-edit-init="onCellEditInit"
-        @cell-edit-cancel="editingRid = null"
+        @cell-edit-cancel="onCellEditCancel"
         @cell-edit-complete="onCellEditComplete"
       >
         <Column
@@ -2118,7 +2174,10 @@ onUnmounted(() => {
           :header-style="widthStyle(col)"
           :body-style="widthStyle(col)"
           :pt="{
-            headerCell: { class: 'relative', 'data-col-head': col.key },
+            headerCell: {
+              class: 'group/th relative',
+              'data-col-head': col.key,
+            },
             columnHeaderContent: 'min-w-0 w-full',
             bodyCell: bodyCellPT(col),
           }"
@@ -2199,7 +2258,7 @@ onUnmounted(() => {
                 aria-label="Edit JSON"
                 tabindex="-1"
                 :pt="{
-                  root: 'ml-auto shrink-0 p-0.5 opacity-0 transition-opacity group-hover/cell:opacity-100 focus:opacity-100',
+                  root: 'absolute top-1/2 right-0 -translate-y-1/2 bg-surface-0 p-0.5 opacity-0 transition-opacity group-hover/cell:opacity-100 focus:opacity-100 dark:bg-surface-900',
                 }"
                 @click.stop="openJsonEdit(data as Row, col)"
               >
@@ -2210,7 +2269,7 @@ onUnmounted(() => {
               </Button>
               <AppIcon
                 v-else-if="canInlineEditCell(col) && !linkRef(data as Row, col)"
-                class="ml-auto shrink-0 opacity-0 transition-opacity group-hover/cell:opacity-70"
+                class="pointer-events-none absolute top-1/2 right-1 -translate-y-1/2 opacity-0 transition-opacity group-hover/cell:opacity-70"
                 :icon="{ type: 'lucide', value: 'pencil' }"
                 :size="13"
               />
@@ -2293,6 +2352,7 @@ onUnmounted(() => {
               :aria-label="
                 staged && isDeleted(data as Row) ? 'Undo delete' : 'Delete row'
               "
+              :pt="{ root: ROW_ICON_BUTTON }"
               @click.stop="onDeleteClick(data as Row)"
             >
               <AppIcon
@@ -2301,7 +2361,8 @@ onUnmounted(() => {
                   value:
                     staged && isDeleted(data as Row) ? 'rotate-ccw' : 'trash-2',
                 }"
-                :size="15"
+                :size="14"
+                :class="staged && isDeleted(data as Row) ? '' : 'text-red-500'"
               />
             </Button>
           </template>
@@ -2320,6 +2381,7 @@ onUnmounted(() => {
               rounded
               severity="secondary"
               title="View details"
+              :pt="{ root: ROW_ICON_BUTTON }"
               aria-label="View details"
               @click.stop="detailRow = data as Row"
             >
@@ -2336,7 +2398,7 @@ onUnmounted(() => {
           align-frozen="right"
           :header-style="fixedStyle(ACTION_COL_PX)"
           :body-style="fixedStyle(ACTION_COL_PX)"
-          :pt="{ bodyCell: 'py-0 text-right', headerCell: 'p-0' }"
+          :pt="{ bodyCell: 'text-right', headerCell: 'p-0' }"
         >
           <template #header>
             <span class="sr-only">Row menu</span>
@@ -2352,7 +2414,7 @@ onUnmounted(() => {
               :aria-label="`Actions for ${rowTitle(data as Row)}`"
               title="More"
               data-test="row-menu-button"
-              :pt="{ root: 'p-1' }"
+              :pt="{ root: ROW_ICON_BUTTON }"
               @click.stop="onRowMenuButton($event, data as Row)"
             >
               <AppIcon
@@ -2379,7 +2441,7 @@ onUnmounted(() => {
         title="More columns →"
         data-test="scroll-hint"
         :pt="{
-          root: 'absolute top-1/2 right-12 z-[4] -translate-y-1/2 border border-surface-200 bg-surface-0/90 p-1.5 shadow-md backdrop-blur hover:bg-surface-50 dark:border-surface-700 dark:bg-surface-900/90 motion-safe:transition-opacity',
+          root: 'absolute top-1 right-12 z-20 border border-surface-200 bg-surface-0/90 p-1.5 shadow-md backdrop-blur hover:bg-surface-50 dark:border-surface-700 dark:bg-surface-900/90 motion-safe:transition-opacity',
         }"
         @click="scrollByPage(1)"
       >
@@ -2417,7 +2479,7 @@ onUnmounted(() => {
       :connection-id="connectionId"
       :menu="rowMenu"
       :model="menuModel"
-      @hide="contextMenuSelection = null"
+      @hide="onMenuHide"
     />
 
     <Dialog

@@ -55,7 +55,7 @@ const title = computed(() =>
 
 <template>
   <span
-    class="group/head flex min-w-0 flex-1 items-center gap-1 rounded-sm"
+    class="flex min-w-0 flex-1 items-center gap-1 rounded-sm"
     :class="[
       numeric ? 'flex-row-reverse text-right' : '',
       dropping ? 'ring-2 ring-primary-500/60' : '',
@@ -83,10 +83,10 @@ const title = computed(() =>
       class="shrink-0 text-sky-500"
       aria-label="Foreign key"
     />
-    <span class="min-w-0 truncate">{{ col.label }}</span>
+    <span class="min-w-[2ch] truncate">{{ col.label }}</span>
     <span
       v-if="col.dataType"
-      class="shrink-0 truncate text-[10px] font-normal text-surface-400 @max-lg:hidden"
+      class="min-w-0 shrink-[4] truncate text-[10px] font-normal text-surface-400"
       >{{ col.dataType }}</span
     >
     <AppIcon
@@ -96,50 +96,57 @@ const title = computed(() =>
       class="shrink-0 text-surface-400"
       aria-label="Pinned"
     />
-    <span
-      class="ml-auto flex shrink-0 items-center"
-      :class="numeric ? 'mr-auto ml-0' : ''"
+    <Button
+      v-if="filter"
+      type="button"
+      size="small"
+      variant="text"
+      rounded
+      :aria-label="`Edit filter on ${col.label}`"
+      aria-pressed="true"
+      data-test="column-filter-button"
+      :pt="{ root: 'shrink-0 p-0.5 text-primary-600 dark:text-primary-400' }"
+      @click.stop="emit('filter', $event)"
     >
-      <Button
-        v-if="filterable"
-        type="button"
-        size="small"
-        variant="text"
-        rounded
-        :severity="filter ? undefined : 'secondary'"
-        :aria-label="
-          filter ? `Edit filter on ${col.label}` : `Filter ${col.label}`
-        "
-        :aria-pressed="Boolean(filter)"
-        data-test="column-filter-button"
-        :pt="{
-          root: filter
-            ? 'p-1 text-primary-600 dark:text-primary-400'
-            : 'p-1 opacity-0 transition-opacity group-hover/head:opacity-100 focus-visible:opacity-100',
-        }"
-        @click.stop="emit('filter', $event)"
-      >
-        <AppIcon :icon="{ type: 'lucide', value: 'filter' }" :size="12" />
-      </Button>
-      <Button
-        type="button"
-        size="small"
-        variant="text"
-        rounded
-        severity="secondary"
-        :aria-label="`Column options for ${col.label}`"
-        aria-haspopup="menu"
-        data-test="column-menu-button"
-        :pt="{
-          root: 'p-1 opacity-0 transition-opacity group-hover/head:opacity-100 focus-visible:opacity-100',
-        }"
-        @click.stop="emit('menu', $event)"
-      >
-        <AppIcon
-          :icon="{ type: 'lucide', value: 'ellipsis-vertical' }"
-          :size="12"
-        />
-      </Button>
-    </span>
+      <AppIcon :icon="{ type: 'lucide', value: 'filter' }" :size="12" />
+    </Button>
+  </span>
+  <!-- Hover tools overlay the header instead of reserving width in it. -->
+  <span
+    class="pointer-events-none absolute inset-y-0 flex items-center gap-0.5 bg-surface-50 px-1 opacity-0 transition-opacity group-focus-within/th:pointer-events-auto group-focus-within/th:opacity-100 group-hover/th:pointer-events-auto group-hover/th:opacity-100 dark:bg-surface-900"
+    :class="numeric ? 'left-1' : 'right-2'"
+  >
+    <Button
+      v-if="filterable && !filter"
+      type="button"
+      size="small"
+      variant="text"
+      rounded
+      severity="secondary"
+      :aria-label="`Filter ${col.label}`"
+      aria-pressed="false"
+      data-test="column-filter-button"
+      :pt="{ root: 'p-1' }"
+      @click.stop="emit('filter', $event)"
+    >
+      <AppIcon :icon="{ type: 'lucide', value: 'filter' }" :size="12" />
+    </Button>
+    <Button
+      type="button"
+      size="small"
+      variant="text"
+      rounded
+      severity="secondary"
+      :aria-label="`Column options for ${col.label}`"
+      aria-haspopup="menu"
+      data-test="column-menu-button"
+      :pt="{ root: 'p-1' }"
+      @click.stop="emit('menu', $event)"
+    >
+      <AppIcon
+        :icon="{ type: 'lucide', value: 'ellipsis-vertical' }"
+        :size="12"
+      />
+    </Button>
   </span>
 </template>

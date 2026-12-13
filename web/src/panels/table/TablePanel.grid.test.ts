@@ -176,6 +176,53 @@ describe("TablePanel grid", () => {
     w.unmount();
   });
 
+  it("selects an editable cell on click and edits it on double-click", async () => {
+    const w = mountGrid({
+      columns: [
+        { key: "name", label: "Name", readOnly: true },
+        { key: "state", label: "State", editable: true, editor: "text" },
+      ],
+      editable: true,
+      rowKey: ["name"],
+      update: { routeId: "c.update", method: "POST" },
+    });
+    await flushPromises();
+    const td = w.get('tr[data-rid="k:a"] td[data-col="state"]');
+    await td.trigger("click");
+    expect(td.attributes("data-p-cell-editing")).toBe("false");
+    expect(document.activeElement).toBe(td.element);
+    await td.trigger("dblclick");
+    await flushPromises();
+    expect(td.attributes("data-p-cell-editing")).toBe("true");
+    w.unmount();
+  });
+
+  it("renders user fields named _id, label and ref in inferred columns", async () => {
+    vi.unstubAllGlobals();
+    installFetch(() => ({
+      body: {
+        items: [
+          { _id: "d1", label: "L", ref: "r-1", n: 2 },
+          { _id: "d2", label: "M", extra: true },
+        ],
+        nextCursor: "",
+      },
+    }));
+    const w = mount(TablePanel, {
+      props: { connectionId: "c1", source: { routeId: "m.docs" } },
+    });
+    await flushPromises();
+    expect(
+      w
+        .findAll("thead th[data-col-head]")
+        .map((t) => t.attributes("data-col-head")),
+    ).toEqual(["_id", "label", "ref", "n", "extra"]);
+    expect(
+      w.get('td[data-col="n"] [data-test="table-cell-value"]').classes(),
+    ).toContain("justify-end");
+    w.unmount();
+  });
+
   it("switches density for every grid", async () => {
     const w = mountGrid();
     await flushPromises();

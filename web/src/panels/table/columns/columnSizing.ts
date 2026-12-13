@@ -3,8 +3,9 @@ import { ColumnType } from "@/types/projection";
 
 export const MIN_COLUMN_PX = 56;
 export const MAX_AUTO_COLUMN_PX = 420;
-const CELL_PADDING_PX = 28;
-const HEADER_CHROME_PX = 40;
+const CELL_PADDING_PX = 32;
+// Cell padding, sort icon, a key icon and gaps around the header label.
+const HEADER_CHROME_PX = 84;
 const SAMPLE_ROWS = 60;
 
 const FIXED_PX: Partial<Record<NonNullable<ColumnSpec["type"]>, number>> = {
@@ -27,7 +28,7 @@ function context(): CanvasRenderingContext2D | null {
   if (measureCtx) {
     const family =
       getComputedStyle(document.body).fontFamily || "ui-sans-serif";
-    measureCtx.font = `13px ${family}`;
+    measureCtx.font = `500 14px ${family}`;
   }
   return measureCtx;
 }
@@ -56,7 +57,11 @@ export function autoColumnWidth(
   render: (row: Row, col: ColumnSpec) => string,
 ): number {
   const fixed = FIXED_PX[col.type ?? ColumnType.Text];
-  const header = textWidth(col.label) + HEADER_CHROME_PX;
+  const header = !col.label
+    ? 0
+    : textWidth(col.label) +
+      (col.dataType ? textWidth(col.dataType) * 0.75 + 6 : 0) +
+      HEADER_CHROME_PX;
   if (fixed) return Math.max(fixed, Math.min(header, MAX_AUTO_COLUMN_PX));
   let widest = 0;
   const n = Math.min(rows.length, SAMPLE_ROWS);
