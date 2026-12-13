@@ -2,6 +2,7 @@
 import { computed, ref, shallowRef, watch } from "vue";
 import Message from "primevue/message";
 import { useStream } from "@/composables/useStream";
+import { onConnectionRecovered } from "@/composables/useConnectionPresence";
 import { useRenderGate } from "@/composables/panelLifecycle";
 import type { StreamFrame } from "@/stores/streamChannels";
 import { sampleTime } from "./metrics/sampleTime";
@@ -201,6 +202,15 @@ async function onReconnect(): Promise<void> {
     reconnecting.value = false;
   }
 }
+
+// The server backs off between failed samples; once the agent is back, reopen
+// rather than keep showing its outage until the next attempt.
+onConnectionRecovered(
+  () => props.connectionId,
+  () => {
+    if (availabilityMessage.value) void onReconnect();
+  },
+);
 
 defineExpose({ onFrame });
 </script>

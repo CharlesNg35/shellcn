@@ -325,6 +325,41 @@ describe("ConnectionWorkspace", () => {
     prompt.mockRestore();
   });
 
+  it("says the agent is offline in words, and drops it when the agent returns", async () => {
+    useWorkspaceStore().setConnected("c1", true);
+    const wrapper = mount(ConnectionWorkspace, {
+      props: { id: "c1" },
+      global: {
+        plugins: [router()],
+        stubs: {
+          AppIcon: true,
+          DetailView: true,
+          ResourceTree: true,
+          TablePanel: TablePanelStub,
+        },
+      },
+    });
+    await flushPromises();
+    const conns = useConnectionsStore();
+    expect(wrapper.find('[data-test="agent-offline"]').exists()).toBe(false);
+
+    conns.connections = conns.connections.map((c) => ({
+      ...c,
+      status: "offline",
+    }));
+    await flushPromises();
+    const pill = wrapper.get('[data-test="agent-offline"]');
+    expect(pill.text()).toBe("Agent offline");
+    expect(pill.attributes("role")).toBe("status");
+
+    conns.connections = conns.connections.map((c) => ({
+      ...c,
+      status: undefined,
+    }));
+    await flushPromises();
+    expect(wrapper.find('[data-test="agent-offline"]').exists()).toBe(false);
+  });
+
   it("closes the backend plugin session when disconnecting", async () => {
     const ws = useWorkspaceStore();
     ws.setConnected("c1", true);

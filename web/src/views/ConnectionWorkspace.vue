@@ -2,11 +2,15 @@
 import { rowRef, type ResourceIdentity } from "@/types/projection";
 import { computed, ref, useId, watch } from "vue";
 import { useRouter } from "vue-router";
-import { useConnectionPresence } from "../composables/useConnectionPresence";
+import {
+  PresenceState,
+  useConnectionPresence,
+} from "../composables/useConnectionPresence";
 import Tabs from "primevue/tabs";
 import TabList from "primevue/tablist";
 import Tab from "primevue/tab";
 import Button from "primevue/button";
+import Tag from "primevue/tag";
 import { ApiError } from "../api/client";
 import { connectionsApi } from "../api/connections";
 import { clearGraphPositions } from "../stores/graphPositions";
@@ -185,6 +189,9 @@ watch(
 const connected = computed(() => ws.isConnected(props.id));
 const presence = useConnectionPresence(connection);
 const presenceId = useId();
+const agentOffline = computed(
+  () => presence.state.value === PresenceState.Offline,
+);
 const connectTrust = computed(() => {
   const status = liveStatus.get(props.id);
   return status?.state === "error" ? status.trust : undefined;
@@ -399,6 +406,19 @@ const tabPanelId = `${useId()}-tabpanel`;
       </div>
 
       <div class="flex shrink-0 items-center justify-end gap-1">
+        <Tag
+          v-if="agentOffline"
+          :value="presence.label.value"
+          severity="danger"
+          rounded
+          role="status"
+          class="mr-1 shrink-0"
+          data-test="agent-offline"
+        >
+          <template #icon>
+            <AppIcon :icon="{ type: 'lucide', value: 'unplug' }" :size="14" />
+          </template>
+        </Tag>
         <Button
           v-if="connected"
           severity="secondary"

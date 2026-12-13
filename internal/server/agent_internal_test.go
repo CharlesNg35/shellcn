@@ -23,7 +23,7 @@ func TestEnrollmentRejectionClassification(t *testing.T) {
 
 func TestAgentLossReadsTheSameOnStreamsAsOnRequests(t *testing.T) {
 	err := fmt.Errorf("%w: %w", transport.ErrAgentUnavailable, errors.New("session shutdown"))
-	want := "the agent for this connection is offline"
+	want := "The agent for this connection is offline"
 	if _, got, _ := streamEndStatus(err, false, "ref"); got != want {
 		t.Errorf("stream close reason = %q, want %q", got, want)
 	}

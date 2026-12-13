@@ -7,19 +7,23 @@ import MetricsPanel from "./MetricsPanel.vue";
 import type { SeriesWindow } from "./metrics/seriesBuffer";
 import type { ChartLine } from "./metrics/TimeSeriesChart.vue";
 import { nextAnimationFrame } from "@/test/animationFrame";
+import { useConnectionsStore } from "@/stores/connections";
+import { ConnectionStatus, type ConnectionSummary } from "@/types/projection";
 
 const streamStatus = ref("open");
+const reconnect = vi.fn(async () => undefined);
 vi.mock("@/composables/useStream", () => ({
   useStream: () => ({
     status: streamStatus,
     error: ref(null),
-    reconnect: async () => undefined,
+    reconnect: () => reconnect(),
   }),
 }));
 
 beforeEach(() => {
   setActivePinia(createPinia());
   streamStatus.value = "open";
+  reconnect.mockClear();
 });
 
 const stubs = {
@@ -158,14 +162,43 @@ describe("MetricsPanel", () => {
     const w = mountPanel({ series: [{ key: "cpu", label: "CPU" }] });
     const vm = w.vm as unknown as { onFrame: (raw: string) => void };
     vm.onFrame(
-      '{"ts":1765000003000,"metricsAvailable":false,"message":"the agent for this connection is offline"}',
+      '{"ts":1765000003000,"metricsAvailable":false,"message":"The agent for this connection is offline"}',
     );
     await flushPromises();
-    expect(w.text()).toContain("the agent for this connection is offline");
+    expect(w.text()).toContain("The agent for this connection is offline");
 
     streamStatus.value = "error";
     await flushPromises();
-    expect(w.text()).not.toContain("the agent for this connection is offline");
+    expect(w.text()).not.toContain("The agent for this connection is offline");
+  });
+
+  it("retries at once when the agent comes back instead of waiting out the backoff", async () => {
+    const conns = useConnectionsStore();
+    const summary = (status?: ConnectionStatus) =>
+      ({
+        id: "c1",
+        name: "box",
+        protocol: "ssh",
+        transport: "agent",
+        status,
+      }) as ConnectionSummary;
+    conns.connections = [summary(ConnectionStatus.Offline)];
+    const w = mountPanel({ series: [{ key: "cpu", label: "CPU" }] });
+    const vm = w.vm as unknown as { onFrame: (raw: string) => void };
+    vm.onFrame(
+      '{"ts":1765000003000,"metricsAvailable":false,"message":"The agent for this connection is offline"}',
+    );
+
+    conns.connections = [summary()];
+    await flushPromises();
+    expect(reconnect).toHaveBeenCalledTimes(1);
+
+    vm.onFrame('{"ts":1765000004000,"cpu":3}');
+    conns.connections = [summary(ConnectionStatus.Offline)];
+    await flushPromises();
+    conns.connections = [summary()];
+    await flushPromises();
+    expect(reconnect).toHaveBeenCalledTimes(1);
   });
 
   it("opens with the backfilled history and its newest values", async () => {

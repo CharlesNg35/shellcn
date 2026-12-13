@@ -1,9 +1,10 @@
-import { computed, toValue, type MaybeRefOrGetter } from "vue";
+import { computed, toValue, watch, type MaybeRefOrGetter } from "vue";
 import {
   ConnLiveState,
   useConnectionStatusStore,
 } from "../stores/connectionStatus";
 import { useWorkspaceStore } from "../stores/workspace";
+import { useConnectionsStore } from "../stores/connections";
 import { connectErrorView } from "../panels/connect/connectError";
 import { ConnectionStatus, type ConnectionSummary } from "../types/projection";
 
@@ -68,4 +69,19 @@ export function useConnectionPresence(
   });
 
   return { state, dotClass, label };
+}
+
+// Runs fn when a connection's agent comes back, so anything waiting out a
+// backoff for it can retry at once instead of trailing the presence dots.
+export function onConnectionRecovered(
+  connectionId: MaybeRefOrGetter<string>,
+  fn: () => void,
+): void {
+  const conns = useConnectionsStore();
+  const { state } = useConnectionPresence(() =>
+    conns.byId(toValue(connectionId)),
+  );
+  watch(state, (next, prev) => {
+    if (prev === PresenceState.Offline && next !== PresenceState.Offline) fn();
+  });
 }
