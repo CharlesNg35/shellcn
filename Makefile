@@ -1,4 +1,4 @@
-.PHONY: help install build build-go build-agent build-web ensure-web-dist test test-web test-e2e live-e2e test-cover lint lint-go lint-web fmt format fmt-go fmt-web tidy run dev dev-web dev-site dev-api dev-server clean tools proto
+.PHONY: help install build build-go build-agent build-web ensure-web-dist test test-web test-e2e live-e2e test-cover lint lint-go lint-web fmt format fmt-go fmt-web fmt-check fmt-check-go fmt-check-web install-gofumpt tidy run dev dev-web dev-site dev-api dev-server clean tools proto
 
 BIN_DIR ?= bin
 APP_NAME ?= shellcn
@@ -10,6 +10,7 @@ SITE_DIR := site
 VERSION ?= $(shell git describe --tags --exact-match 2>/dev/null || echo v0.1.0-dev)
 GO_LDFLAGS ?= -s -w -X main.version=$(VERSION)
 GO_SOURCE_DIRS := cmd internal plugins sdk
+GOFUMPT_VERSION ?= v0.12.0
 
 help:
 	@echo "ShellCN — make targets"
@@ -22,6 +23,7 @@ help:
 	@echo "  lint        Lint frontend + Go"
 	@echo "  fmt         Format frontend + Go"
 	@echo "  format      Alias for fmt"
+	@echo "  fmt-check   Fail if fmt would change anything (CI)"
 	@echo "  dev         Run API + web dev servers concurrently"
 	@echo "  dev-api     Run the Go API (--dev) with live reload"
 	@echo "  dev-web     Run the Vite dev server"
@@ -100,6 +102,16 @@ fmt-go:
 fmt-web:
 	@cd $(WEB_DIR) && pnpm format
 
+# fmt-check fails when `make fmt` would change anything (CI runs it).
+fmt-check: fmt-check-web fmt-check-go
+
+fmt-check-go:
+	@if ! command -v gofumpt >/dev/null 2>&1; then echo "gofumpt not found (run 'make tools')"; exit 1; fi
+	@out=$$(gofumpt -l $(GO_SOURCE_DIRS)); if [ -n "$$out" ]; then echo "Go files need 'make fmt':"; echo "$$out"; exit 1; fi
+
+fmt-check-web:
+	@cd $(WEB_DIR) && pnpm format:check
+
 tidy:
 	@go mod tidy
 
@@ -130,10 +142,13 @@ clean:
 
 tools:
 	@go install github.com/bokwoon95/wgo@latest
-	@go install mvdan.cc/gofumpt@latest
+	@$(MAKE) --no-print-directory install-gofumpt
 	@go install github.com/bufbuild/buf/cmd/buf@latest
 	@go install google.golang.org/protobuf/cmd/protoc-gen-go@latest
 	@go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@latest
+
+install-gofumpt:
+	@go install mvdan.cc/gofumpt@$(GOFUMPT_VERSION)
 
 proto:
 	@echo "Generating plugin protobuf stubs..."
