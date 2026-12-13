@@ -130,13 +130,19 @@ func (p *Provider) runTurn(ctx context.Context, cm model.ToolCallingChatModel, r
 			out <- errorEvent(ferr)
 			return
 		}
+		if len(chunks) == 0 {
+			out <- errorEvent(errEmptyResponse)
+			return
+		}
 		full, err := schema.ConcatMessages(chunks)
 		if err != nil {
 			out <- errorEvent(err)
 			return
 		}
 
-		if len(full.ToolCalls) == 0 {
+		// A model may ask for a tool on a request that offered none (a title,
+		// say); with nothing to run it, the text it gave is the answer.
+		if len(full.ToolCalls) == 0 || exec == nil {
 			truncated := full.ResponseMeta != nil && full.ResponseMeta.FinishReason == "length"
 			out <- engine.StreamEvent{Type: engine.EventDone, Usage: usageOf(full), Truncated: truncated}
 			return
