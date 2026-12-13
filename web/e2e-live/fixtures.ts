@@ -102,6 +102,9 @@ export async function selectConnection(
   name: string,
 ): Promise<void> {
   await page.goto("/");
+  // The sidebar renders only what is in view, so a long-lived slot with
+  // hundreds of connections needs the list filtered to the one wanted.
+  await page.getByPlaceholder("Search connections").fill(name);
   await page.getByRole("button", { name }).first().click();
 }
 
