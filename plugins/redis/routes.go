@@ -16,6 +16,7 @@ import (
 
 	redisclient "github.com/redis/go-redis/v9"
 
+	"github.com/charlesng35/shellcn/plugins/shared/natsort"
 	"github.com/charlesng35/shellcn/plugins/shared/sqldb"
 	"github.com/charlesng35/shellcn/sdk/plugin"
 )
@@ -390,7 +391,7 @@ func listKeys(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	sort.SliceStable(items, func(i, j int) bool { return naturalLess(items[i].Key, items[j].Key) })
+	sort.SliceStable(items, func(i, j int) bool { return natsort.Less(items[i].Key, items[j].Key) })
 	nextCursor := ""
 	if next != 0 {
 		nextCursor = strconv.FormatUint(next, 10)
