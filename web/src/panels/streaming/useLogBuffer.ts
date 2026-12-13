@@ -11,6 +11,7 @@ import {
 export type { LogLine } from "./logview/logLine";
 
 export const LOG_BUFFER_BYTES = 48 * 1024 * 1024;
+export const REORDER_WINDOW = 2000;
 
 export interface LogBufferOptions {
   // Upper bound on the retained lines' approximate heap size.
@@ -69,15 +70,47 @@ export function useLogBuffer(
     return splitFrame(frame).map((raw) => parseLogLine(0, raw));
   }
 
+  // The newest timestamp retained; a line older than it is a late arrival.
+  let newestTs = -Infinity;
+
   function push(parsed: LogLine[]): void {
     if (!parsed.length) return;
+    let reissueFrom = Infinity;
     for (const line of parsed) {
-      line.id = seq++;
       bytes += lineBytes(line);
+      line.id = seq++;
+      if (line.source && line.ts !== undefined && line.ts < newestTs) {
+        reissueFrom = Math.min(reissueFrom, insertLate(line));
+        continue;
+      }
+      if (line.ts !== undefined) newestTs = Math.max(newestTs, line.ts);
       store.push(line);
+    }
+    // Ids keep growing along the list, and views see new objects for the
+    // shifted lines, so they know to rebuild.
+    for (let i = reissueFrom; i < store.length; i += 1) {
+      store[i] = { ...store[i], id: seq++ };
     }
     trim(max + slack, maxBytes + byteSlack);
     gate.schedule();
+  }
+
+  // A source that re-attaches replays lines older than ones other sources
+  // already sent. Such a line goes in by time among the newest REORDER_WINDOW
+  // lines (at that window's start when older still), never ahead of its own
+  // source's lines, and after the notices that precede its place.
+  function insertLate(line: LogLine): number {
+    const floor = Math.max(0, store.length - REORDER_WINDOW);
+    let i = store.length;
+    while (i > floor) {
+      const prev = store[i - 1];
+      if (prev.source === line.source) break;
+      if (prev.ts !== undefined && prev.ts <= line.ts!) break;
+      i -= 1;
+    }
+    while (i < store.length && store[i].ts === undefined) i += 1;
+    store.splice(i, 0, line);
+    return i;
   }
 
   function append(frame: string): void {
@@ -91,6 +124,7 @@ export function useLogBuffer(
   function clear(): void {
     store = [];
     bytes = 0;
+    newestTs = -Infinity;
     lines.value = [];
   }
 
