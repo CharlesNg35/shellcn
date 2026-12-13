@@ -7,6 +7,10 @@ import {
   getCsrfToken,
   reportApiError,
 } from "./client";
+import {
+  isFinalCloseCode,
+  isFinalHttpFailure,
+} from "../composables/streamFailure";
 import { useConnectionStatusStore } from "../stores/connectionStatus";
 import { useScopeStore } from "../stores/scope";
 import type { SocketLike } from "../stores/streamChannels";
@@ -626,9 +630,13 @@ const SYNCED_FRAME = "synced";
 export interface WatchOptions {
   socketFactory?: (url: string) => SocketLike;
   // First reconnect delay; it doubles on each failed attempt up to
-  // maxReconnectMs and resets once a socket opens.
+  // maxReconnectMs, with ±20% jitter so many tabs don't reconnect in lockstep.
+  // It resets only once a socket has carried a frame or stayed open stableMs:
+  // a server that accepts and closes at once still backs off.
   reconnectMs?: number;
   maxReconnectMs?: number;
+  stableMs?: number;
+  random?: () => number;
   // Called when whatever the events maintain must be reloaded: events may have
   // been missed. For a synced watch that is each "synced" frame (first open
   // and every reopen, once the stream is live); otherwise a reopen after a drop.
@@ -646,11 +654,20 @@ export function watch(
     opts.socketFactory ?? ((url: string) => new WebSocket(url) as SocketLike);
   const reconnectMs = opts.reconnectMs ?? 2000;
   const maxReconnectMs = opts.maxReconnectMs ?? 30_000;
+  const stableMs = opts.stableMs ?? 10_000;
+  const random = opts.random ?? Math.random;
   let delay = reconnectMs;
   let stopped = false;
   let socket: SocketLike | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let stableTimer: ReturnType<typeof setTimeout> | undefined;
   let dropped = false;
+
+  function markStable(): void {
+    clearTimeout(stableTimer);
+    stableTimer = undefined;
+    delay = reconnectMs;
+  }
 
   async function connect(): Promise<void> {
     if (stopped) return;
@@ -663,20 +680,29 @@ export function watch(
       socket = current;
       // A replaced socket can still fire a late close or error; acting on it
       // would open a second socket that stop() no longer reaches.
-      const onDrop = () => {
+      const onDrop = (ev?: unknown) => {
         if (socket !== current) return;
+        clearTimeout(stableTimer);
+        stableTimer = undefined;
         dropped = true;
+        // Access ended or the request is refused: retrying can't succeed.
+        if (isFinalCloseCode((ev as { code?: number } | undefined)?.code)) {
+          stopped = true;
+          return;
+        }
         scheduleReconnect();
       };
       current.addEventListener("open", () => {
         if (socket !== current) return;
-        delay = reconnectMs;
+        clearTimeout(stableTimer);
+        stableTimer = setTimeout(markStable, stableMs);
         if (!dropped || ds.synced) return;
         dropped = false;
         opts.onResync?.();
       });
       current.addEventListener("message", (ev) => {
         if (socket !== current) return;
+        if (stableTimer) markStable();
         let frame: ResourceEvent;
         try {
           frame = JSON.parse((ev as { data: string }).data) as ResourceEvent;
@@ -691,15 +717,19 @@ export function watch(
       });
       current.addEventListener("close", onDrop);
       current.addEventListener("error", onDrop);
-    } catch {
+    } catch (e) {
       dropped = true;
+      if (e instanceof ApiError && isFinalHttpFailure(e.status)) {
+        stopped = true;
+        return;
+      }
       scheduleReconnect();
     }
   }
 
   function scheduleReconnect(): void {
     if (stopped || timer) return;
-    timer = setTimeout(connect, delay);
+    timer = setTimeout(connect, delay * (0.8 + 0.4 * random()));
     delay = Math.min(delay * 2, maxReconnectMs);
   }
 
@@ -708,6 +738,7 @@ export function watch(
   return () => {
     stopped = true;
     if (timer) clearTimeout(timer);
+    clearTimeout(stableTimer);
     socket?.close();
   };
 }
