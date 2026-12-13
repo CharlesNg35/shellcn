@@ -138,9 +138,15 @@ onUnmounted(() => {
     <template #message="{ message }">
       <div class="flex items-start gap-3">
         <AppIcon
-          :icon="{ type: 'lucide', value: 'triangle-alert' }"
+          :icon="{
+            type: 'lucide',
+            value: message.icon === 'info' ? 'info' : 'triangle-alert',
+          }"
           :size="20"
-          class="mt-0.5 shrink-0 text-rose-500"
+          class="mt-0.5 shrink-0"
+          :class="
+            message.icon === 'info' ? 'text-primary-500' : 'text-rose-500'
+          "
         />
         <p class="text-sm text-surface-600 dark:text-surface-300">
           {{ message.message }}
