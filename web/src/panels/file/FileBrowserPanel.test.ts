@@ -829,7 +829,7 @@ describe("FileBrowserPanel", () => {
     expect(bodies.sort()).toEqual(["/README.md", "/etc"]);
   });
 
-  it("offers permission presets before applying chmod", async () => {
+  it("offers permission presets and asks for the typed name before applying chmod", async () => {
     const calls: { url: string; init?: RequestInit }[] = [];
     vi.unstubAllGlobals();
     installFetch((url, init) => {
@@ -863,6 +863,22 @@ describe("FileBrowserPanel", () => {
       "Owner read/write, everyone read",
     );
     bodyButton("Apply")!.click();
+    await flushPromises();
+    expect(calls.some((c) => c.url.includes("ssh.sftp.chmod"))).toBe(false);
+
+    const dialog = [...document.body.querySelectorAll('[role="dialog"]')].find(
+      (d) => d.textContent?.includes("Change access"),
+    )!;
+    const confirm = [...dialog.querySelectorAll("button")].find(
+      (b) => b.textContent?.trim() === "Apply",
+    )!;
+    expect(confirm.disabled).toBe(true);
+    const typed = dialog.querySelector<HTMLInputElement>("input")!;
+    typed.value = "README.md";
+    typed.dispatchEvent(new Event("input"));
+    await flushPromises();
+    expect(confirm.disabled).toBe(false);
+    confirm.click();
     await flushPromises();
 
     const chmod = calls.find((c) => c.url.includes("ssh.sftp.chmod"))!;

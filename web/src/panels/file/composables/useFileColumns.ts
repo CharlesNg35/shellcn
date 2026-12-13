@@ -60,6 +60,9 @@ const COLUMNS: Record<FileColumnKey, FileColumn> = {
   },
 };
 
+// The rows sit beside the scroller's vertical scrollbar.
+const SCROLLBAR_GUTTER = 16;
+
 // When the columns would overflow the list, these go first, in this order.
 const DROP_ORDER: FileColumnKey[] = ["owner", "mode", "kind", "modified"];
 
@@ -102,11 +105,22 @@ export function useFileColumns(
       .map((k) => COLUMNS[k])
       .filter((c) => present.value.has(c.key))
       .map((c) => ({ ...c, width: widths.value[c.key] ?? c.width }));
-    const room = containerWidth.value;
+    if (!containerWidth.value) return shown;
+    const room = containerWidth.value - SCROLLBAR_GUTTER;
     const total = () => shown.reduce((sum, c) => sum + c.width, 0);
     for (const key of DROP_ORDER) {
-      if (!room || total() <= room) break;
+      if (total() <= room) break;
       shown = shown.filter((c) => c.key !== key);
+    }
+    // Past the last column that can go, the name gives up width down to its
+    // least, so Size stays inside a narrow pane.
+    const over = total() - room;
+    if (over > 0) {
+      shown = shown.map((c) =>
+        c.key === "name"
+          ? { ...c, width: Math.max(COLUMNS.name.min, c.width - over) }
+          : c,
+      );
     }
     return shown;
   });

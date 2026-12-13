@@ -14,6 +14,9 @@ export interface BulkDeleteResult {
   failed: BulkDeleteFailure[];
 }
 
+export type TransferResult =
+  { status: "done" | "failed" } | { status: "conflict"; reason: string };
+
 export interface FileMutationsOptions {
   connectionId: () => string;
   routes: FileRoutes;
@@ -159,10 +162,10 @@ export function useFileMutations(options: FileMutationsOptions) {
     kind: "move" | "copy",
     paths: string[],
     destination: string,
-  ): Promise<"done" | "conflict" | "failed"> {
+  ): Promise<TransferResult> {
     const routeId = kind === "move" ? routes.move.value : routes.copy.value;
-    if (!routeId || paths.length === 0) return "failed";
-    let conflict = false;
+    if (!routeId || paths.length === 0) return { status: "failed" };
+    let conflict = "";
     const noun = paths.length === 1 ? "item" : `${paths.length} items`;
     const ok = await feedback.run(
       kind,
@@ -175,11 +178,17 @@ export function useFileMutations(options: FileMutationsOptions) {
       {
         success: `${kind === "move" ? "Moved" : "Copied"} ${noun} to ${destination}.`,
         after: options.refresh,
-        quiet: (e) => (conflict = e instanceof ApiError && e.status === 409),
+        quiet: (e) => {
+          if (!(e instanceof ApiError && e.status === 409)) return false;
+          conflict = describeFileError(e);
+          return true;
+        },
       },
     );
-    if (ok) return "done";
-    return conflict ? "conflict" : "failed";
+    if (ok) return { status: "done" };
+    return conflict
+      ? { status: "conflict", reason: conflict }
+      : { status: "failed" };
   }
 
   return { mkdir, rename, remove, removeMany, chmod, chown, transfer };

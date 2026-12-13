@@ -9,6 +9,7 @@ import type { Action, ResourceIdentity, Row } from "@/types/projection";
 import { dialogRoot, fieldHelp, fieldLabel } from "@/primevue/preset";
 import SchemaForm from "../form/SchemaForm.vue";
 import { useDirtyGuard } from "./useDirtyGuard";
+import { phraseMatches as matchesPhrase } from "./typedPhrase";
 
 export interface ConfirmView {
   header: string;
@@ -54,12 +55,7 @@ const typedId = useId();
 
 const dangerous = computed(() => Boolean(props.view?.dangerous));
 const phrase = computed(() => props.view?.phrase ?? "");
-// Both sides are trimmed and NFC-normalized so a name with edge spaces or a
-// decomposed accent can still be typed.
-const canonical = (s: string) => s.trim().normalize("NFC");
-const phraseMatches = computed(
-  () => !phrase.value || canonical(typed.value) === canonical(phrase.value),
-);
+const phraseMatches = computed(() => matchesPhrase(typed.value, phrase.value));
 const listedTargets = computed(() =>
   (props.view?.targets ?? []).slice(0, LISTED_TARGETS),
 );

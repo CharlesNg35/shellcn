@@ -261,6 +261,22 @@ func (s *Server) auditEventParams(ctx context.Context, res resolved, result mode
 	})
 }
 
+// withAuditDetails layers a handler's audit detail over the path parameters;
+// a path parameter keeps its value when both name the same key.
+func withAuditDetails(params, details map[string]string) map[string]string {
+	if len(details) == 0 {
+		return params
+	}
+	out := make(map[string]string, len(params)+len(details))
+	for k, v := range details {
+		out[k] = v
+	}
+	for k, v := range params {
+		out[k] = v
+	}
+	return out
+}
+
 func routeSecretKeys(route plugin.Route) map[string]bool {
 	if route.Input == nil {
 		return nil
@@ -384,11 +400,12 @@ func (s *Server) invoke(ctx context.Context, res resolved, rc *plugin.RequestCon
 		s.deps.Metrics.ObserveAction(string(res.route.Risk), label, time.Since(start))
 	}
 
+	params := withAuditDetails(res.params, rc.AuditDetails())
 	if herr != nil {
-		s.auditEvent(ctx, res, auditResult(herr), herr)
+		s.auditEventParams(ctx, res, auditResult(herr), params, herr)
 		return nil, herr
 	}
-	s.auditEvent(ctx, res, models.AuditAllowed, nil)
+	s.auditEventParams(ctx, res, models.AuditAllowed, params, nil)
 	if _, isDownload := result.(*plugin.Download); isDownload {
 		return result, nil
 	}

@@ -78,6 +78,25 @@ describe("FileOperationDialog", () => {
     expect(w.emitted("complete")).toHaveLength(1);
   });
 
+  it("says why it opened when a direct move hit a name clash", async () => {
+    const calls: { url: string; init?: RequestInit }[] = [];
+    installFetch((url, init) => {
+      calls.push({ url, init });
+      return { body: { ok: true } };
+    });
+
+    mountDialog({ conflictReason: "README.md already exists in /archive" });
+    await nextTick();
+    expect(document.body.textContent).toContain(
+      "README.md already exists in /archive",
+    );
+    bodyButton("Replace existing").click();
+    await flushPromises();
+    expect(JSON.parse(String(calls.at(-1)?.init?.body))).toMatchObject({
+      overwrite: true,
+    });
+  });
+
   it("selects a destination from the folder tree", async () => {
     const calls: { url: string; init?: RequestInit }[] = [];
     installFetch((url, init) => {

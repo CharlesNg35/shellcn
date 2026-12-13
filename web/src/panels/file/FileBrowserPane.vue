@@ -58,7 +58,11 @@ const props = defineProps<
     dual?: boolean;
   }
 >();
-const emit = defineEmits<{ "toggle-dual": []; focus: [] }>();
+const emit = defineEmits<{
+  "toggle-dual": [];
+  focus: [];
+  "switch-pane": [];
+}>();
 
 const controls = computed(
   () => (props.config as FileBrowserConfig | undefined)?.controls ?? [],
@@ -251,6 +255,11 @@ const onPanelKeydown = usePaneKeys({
   up: nav.up,
   properties: () =>
     selected.value && actions.propertiesFromList(selected.value),
+  switchPane: () => {
+    if (!props.dual) return false;
+    emit("switch-pane");
+    return true;
+  },
 });
 
 const searchNav = useSearchNavigation({
@@ -320,7 +329,12 @@ watch(
   { immediate: true },
 );
 
-defineExpose({ cwd, refresh, editPath });
+defineExpose({
+  cwd,
+  refresh,
+  editPath,
+  focusList: () => body.value?.focusActive(),
+});
 </script>
 
 <template>

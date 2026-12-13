@@ -26,6 +26,9 @@ func chownSchema() *plugin.Schema {
 	}}}}
 }
 
+// maxID is the largest usable id: (uint32)-1 means "leave unchanged" to chown.
+const maxID = 1<<32 - 2
+
 // lookupID turns a name or a number into an id. Names resolve through the
 // server's own account files when the backend can read them.
 func lookupID(raw string, names map[int]string, kind string) (int, bool, error) {
@@ -33,11 +36,17 @@ func lookupID(raw string, names map[int]string, kind string) (int, bool, error) 
 	if raw == "" {
 		return 0, false, nil
 	}
-	if id, err := strconv.Atoi(raw); err == nil {
-		if id < 0 {
+	if strings.HasPrefix(raw, "-") {
+		if _, err := strconv.ParseInt(raw, 10, 64); err == nil {
 			return 0, false, fmt.Errorf("%w: %s id must not be negative", plugin.ErrInvalidInput, kind)
 		}
-		return id, true, nil
+	}
+	if isDigits(raw) {
+		id, err := strconv.ParseUint(raw, 10, 32)
+		if err != nil || id > maxID {
+			return 0, false, fmt.Errorf("%w: %s id must be at most %d", plugin.ErrInvalidInput, kind, uint64(maxID))
+		}
+		return int(id), true, nil
 	}
 	for id, name := range names {
 		if name == raw {
@@ -45,6 +54,15 @@ func lookupID(raw string, names map[int]string, kind string) (int, bool, error) 
 		}
 	}
 	return 0, false, fmt.Errorf("%w: unknown %s %q", plugin.ErrInvalidInput, kind, raw)
+}
+
+func isDigits(s string) bool {
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return s != ""
 }
 
 func (h handlers) chown(rc *plugin.RequestContext) (any, error) {
@@ -79,23 +97,35 @@ func (h handlers) chown(rc *plugin.RequestContext) (any, error) {
 	if !setUID && !setGID {
 		return nil, fmt.Errorf("%w: an owner or a group is required", plugin.ErrInvalidInput)
 	}
+	rc.AuditDetail("paths", auditList(paths))
+	rc.AuditDetail("owner", req.Owner)
+	rc.AuditDetail("group", req.Group)
+	if setUID {
+		rc.AuditDetail("uid", strconv.Itoa(uid))
+	}
+	if setGID {
+		rc.AuditDetail("gid", strconv.Itoa(gid))
+	}
+	previous := make([]string, 0, len(paths))
+	defer func() { rc.AuditDetail("previous", auditList(previous)) }()
 	for _, p := range paths {
+		info, err := c.Stat(rc.Ctx, p)
+		if err != nil {
+			return nil, mapClientError(c, err)
+		}
+		curUID, curGID, known := chowner.Owner(info)
+		if !known && (!setUID || !setGID) {
+			return nil, errUnsupported("changing only the owner or only the group")
+		}
 		u, g := uid, gid
-		if !setUID || !setGID {
-			info, err := c.Stat(rc.Ctx, p)
-			if err != nil {
-				return nil, mapClientError(c, err)
-			}
-			curUID, curGID, known := chowner.Owner(info)
-			if !known {
-				return nil, errUnsupported("changing only the owner or only the group")
-			}
-			if !setUID {
-				u = curUID
-			}
-			if !setGID {
-				g = curGID
-			}
+		if !setUID {
+			u = curUID
+		}
+		if !setGID {
+			g = curGID
+		}
+		if known {
+			previous = append(previous, fmt.Sprintf("%s=%d:%d", p, curUID, curGID))
 		}
 		if err := chowner.Chown(rc.Ctx, p, u, g); err != nil {
 			return nil, mapClientError(c, err)

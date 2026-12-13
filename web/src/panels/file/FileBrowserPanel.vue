@@ -25,6 +25,10 @@ function peerOf(pane: typeof left): PanePeer | null {
 const leftPeer = computed(() => peerOf(right));
 const rightPeer = computed(() => peerOf(left));
 
+function focusPane(side: "left" | "right"): void {
+  (side === "left" ? left : right).value?.focusList();
+}
+
 async function toggleDual(): Promise<void> {
   dual.value = !dual.value;
   await nextTick();
@@ -56,6 +60,7 @@ async function toggleDual(): Promise<void> {
         :peer="leftPeer"
         @toggle-dual="toggleDual"
         @focus="focused = 'left'"
+        @switch-pane="focusPane('right')"
       />
     </SplitterPanel>
     <SplitterPanel
@@ -79,6 +84,7 @@ async function toggleDual(): Promise<void> {
         :peer="rightPeer"
         @toggle-dual="toggleDual"
         @focus="focused = 'right'"
+        @switch-pane="focusPane('left')"
       />
     </SplitterPanel>
   </Splitter>

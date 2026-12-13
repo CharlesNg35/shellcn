@@ -3,7 +3,7 @@ import { docker, targetContainer } from "../docker";
 import { uniqueName } from "../fixtures";
 import { snap, snapCurrent } from "../snap";
 import { expect, main, test } from "../smoke";
-import { openFolder } from "./browser";
+import { confirmAccess, openFolder, selectionAction } from "./browser";
 
 function sh(script: string): string {
   return docker("exec", targetContainer("sftp"), "sh", "-c", script).trim();
@@ -161,6 +161,8 @@ test("files: rename checks the name and properties change mode and group", async
   await props.getByPlaceholder("name or id").nth(1).fill(gid);
   await snapCurrent(page, "properties");
   await props.getByRole("button", { name: "Apply" }).click();
+  await snap(page, "access-confirm");
+  await confirmAccess(page, "a.txt");
   await expect(props).toBeHidden();
   await expect
     .poll(() => sh(`stat -c '%a %g' ${dir}/a.txt`))
@@ -188,15 +190,66 @@ test("files: F7 opens a second pane and a selection copies across", async ({
     .getByRole("checkbox", { name: "Select a.txt", exact: true })
     .click();
   await snap(page, "dual-pane");
-  await left.getByRole("button", { name: "Copy to other pane" }).click();
+  await selectionAction(page, "Copy to other pane", left);
   await expect(
     right.getByRole("row", { name: "a.txt", exact: true }),
   ).toBeVisible();
   expect(sh(`cat ${dir}/beta/a.txt`)).toBe("hello");
 
+  // F6 hops between the panes without tabbing through the other toolbar.
+  await row(page, "b.bin").first().focus();
+  await page.keyboard.press("F6");
+  await expect(right.locator(":focus")).toHaveCount(1);
+  await page.keyboard.press("F6");
+  await expect(left.locator(":focus")).toHaveCount(1);
+
   await page.keyboard.press("F7");
   await expect(right).toBeHidden();
 });
+
+for (const width of [1024, 1280, 1440]) {
+  test(`files: a half pane at ${width}px keeps the selection bar on one row and Size in view`, async ({
+    page,
+    connectLive,
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await connectLive("sftp");
+    await seed(page, uniqueName(`half${width}`));
+    await row(page, "a.txt").focus();
+    await page.keyboard.press("F7");
+    const left = main(page).getByRole("region", { name: "Left pane" });
+    await expect(
+      main(page).getByRole("region", { name: "Right pane" }),
+    ).toBeVisible();
+    await left
+      .getByRole("checkbox", { name: "Select a.txt", exact: true })
+      .click();
+    await left
+      .getByRole("checkbox", { name: "Select b.bin", exact: true })
+      .click();
+
+    const bar = left.getByRole("region", { name: "Selection actions" });
+    await expect(bar.getByRole("button", { name: /Delete/ })).toBeVisible();
+    await expect(bar.getByRole("button", { name: /Clear/ })).toBeVisible();
+    expect((await bar.boundingBox())!.height).toBeLessThan(60);
+
+    const grid = left.getByRole("grid", { name: "Files" });
+    const size = left.getByRole("columnheader", { name: /size/i });
+    const gridBox = (await grid.boundingBox())!;
+    const sizeBox = (await size.boundingBox())!;
+    expect(sizeBox.x + sizeBox.width).toBeLessThanOrEqual(
+      gridBox.x + gridBox.width + 1,
+    );
+    await snap(page, `dual-selection-${width}`);
+
+    await selectionAction(page, "Permissions", left);
+    await expect(
+      page.getByRole("dialog", { name: /permissions/i }),
+    ).toBeVisible();
+    await snapCurrent(page, `dual-chmod-${width}`);
+    await page.keyboard.press("Escape");
+  });
+}
 
 test("files: dragging a row onto a folder moves it there", async ({
   page,

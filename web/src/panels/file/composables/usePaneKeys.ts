@@ -5,6 +5,8 @@ export interface PaneKeyHandlers {
   forward: () => unknown;
   up: () => unknown;
   properties: () => unknown;
+  // Moves focus to the other pane; false when there is no other pane.
+  switchPane: () => boolean;
 }
 
 const TEXT_ENTRY =
@@ -15,8 +17,10 @@ function inTextEntry(target: EventTarget | null): boolean {
 }
 
 // File-manager keys that work anywhere in the pane: Ctrl/⌘+L edits the path,
-// F7 toggles the second pane, Alt+←/→/↑ walk the history and Alt+Enter shows
-// properties. Alt chords stand down in text fields, where they edit text.
+// F7 toggles the second pane, F6 and Ctrl+Tab switch between the two panes,
+// Alt+←/→/↑ walk the history and Alt+Enter shows properties. Alt chords stand
+// down in text fields, where they edit text. With one pane, F6 and Ctrl+Tab
+// keep their browser and workbench meaning.
 export function usePaneKeys(handlers: PaneKeyHandlers) {
   return function onKeydown(event: KeyboardEvent): void {
     const mod = event.ctrlKey || event.metaKey;
@@ -28,6 +32,13 @@ export function usePaneKeys(handlers: PaneKeyHandlers) {
     if (event.key === "F7" && !mod && !event.altKey && !event.shiftKey) {
       event.preventDefault();
       handlers.toggleDual();
+      return;
+    }
+    const paneSwitch =
+      (event.key === "F6" && !mod && !event.altKey && !event.shiftKey) ||
+      (event.key === "Tab" && event.ctrlKey && !event.metaKey && !event.altKey);
+    if (paneSwitch) {
+      if (handlers.switchPane()) event.preventDefault();
       return;
     }
     if (!event.altKey || mod || inTextEntry(event.target)) return;

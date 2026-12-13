@@ -20,19 +20,13 @@ const starts: Partial<Record<LiveProtocol, string | null>> = {
 const fileRows = (page: Page) => main(page).locator('[role="row"][data-row]');
 
 // The file panel only: the workspace chrome around it is checked elsewhere.
-// The upload Button is the control; FileUpload's native input behind it only
-// receives the chosen files.
 const PANEL =
   '[data-pc-name="splitter"]:has([role="grid"][aria-label="Files"])';
-const UPLOAD_INPUT = 'input[type="file"]';
 
 // label-content-name-mismatch is experimental in axe, so it is asked for by
 // name on top of the WCAG rule set.
 async function rowViolations(page: Page): Promise<string[]> {
-  const wcag = await a11yViolations(page, {
-    include: PANEL,
-    exclude: UPLOAD_INPUT,
-  });
+  const wcag = await a11yViolations(page, { include: PANEL });
   const naming = await new AxeBuilder({ page })
     .include(PANEL)
     .withRules(["label-content-name-mismatch"])

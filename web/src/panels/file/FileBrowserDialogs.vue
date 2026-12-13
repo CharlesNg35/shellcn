@@ -120,6 +120,48 @@ const renameTaken = computed(() =>
   />
 
   <FileConfirmDialog
+    v-model:visible="a.accessOpen.value"
+    header="Change access"
+    confirm-label="Apply"
+    :phrase="a.accessPhrase.value"
+    :phrase-hint="
+      (a.accessChange.value?.names.length ?? 0) > 1
+        ? 'Enter the number of selected items.'
+        : 'Type the name exactly as shown.'
+    "
+    :busy="operation === 'chmod' || operation === 'chown'"
+    @confirm="a.confirmAccess"
+  >
+    <template v-if="a.accessChange.value">
+      <p>
+        Change
+        <template v-if="a.accessChange.value.names.length === 1">
+          <strong>{{ a.accessChange.value.names[0] }}</strong>
+        </template>
+        <template v-else>
+          {{ a.accessChange.value.names.length }} items
+        </template>
+        to:
+      </p>
+      <ul class="mt-1.5 list-disc pl-5">
+        <li v-if="a.accessChange.value.mode">
+          permissions <code>{{ a.accessChange.value.mode }}</code>
+        </li>
+        <li v-if="a.accessChange.value.owner">
+          owner <code>{{ a.accessChange.value.owner }}</code>
+        </li>
+        <li v-if="a.accessChange.value.group">
+          group <code>{{ a.accessChange.value.group }}</code>
+        </li>
+      </ul>
+      <p class="mt-2">
+        A wrong owner or mode can lock users, services or this connection out of
+        these files.
+      </p>
+    </template>
+  </FileConfirmDialog>
+
+  <FileConfirmDialog
     v-model:visible="a.bulkDeleteOpen.value"
     header="Delete selection"
     :busy="operation === 'delete'"
@@ -159,6 +201,7 @@ const renameTaken = computed(() =>
     :operation="a.fileOperation.value"
     :paths="a.operationPaths.value"
     :default-destination="a.destPath.value"
+    :conflict-reason="a.operationConflict.value"
     :folder-source="props.source"
     :path-param="props.routes.pathParam.value"
     @complete="emit('operationComplete')"

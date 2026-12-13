@@ -29,8 +29,16 @@ describe("useFileColumns", () => {
     // Owner, then permissions, then kind give way until the rest fit.
     width.value = 700;
     expect(keys()).toEqual(["name", "kind", "modified", "size"]);
-    width.value = 560;
+    width.value = 580;
     expect(keys()).toEqual(["name", "modified", "size"]);
+  });
+
+  it("narrows the name so Size stays inside a pane too narrow for both at full width", () => {
+    const c = useFileColumns(ref(owned), ref(380));
+    expect(c.columns.value.map((col) => col.key)).toEqual(["name", "size"]);
+    const [name, size] = c.columns.value;
+    expect(name!.width + size!.width).toBe(380 - 16);
+    expect(c.template.value).toBe("minmax(280px, 1fr) 84px");
   });
 
   it("resizes within a minimum, reorders, remembers both, and resets", async () => {

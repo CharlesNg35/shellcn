@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { expect, main } from "../smoke";
 
 export async function openFolder(page: Page, name: string): Promise<void> {
@@ -40,14 +40,29 @@ export async function setSelected(
     .setChecked(checked);
 }
 
+// A narrow selection bar folds all but Delete and Clear into "More".
 export async function selectionAction(
   page: Page,
   label: string,
+  scope: Locator = main(page),
 ): Promise<void> {
-  await main(page)
-    .getByRole("region", { name: "Selection actions" })
-    .getByRole("button", { name: label, exact: true })
-    .click();
+  const bar = scope.getByRole("region", { name: "Selection actions" });
+  const more = bar.getByRole("button", { name: "More selection actions" });
+  if (await more.isVisible()) {
+    await more.click();
+    await page.getByRole("menuitem", { name: label, exact: true }).click();
+    return;
+  }
+  await bar.getByRole("button", { name: label, exact: true }).click();
+}
+
+// Types the name (or the item count) a permissions or ownership change asks
+// for, then applies it.
+export async function confirmAccess(page: Page, phrase: string): Promise<void> {
+  const dialog = page.getByRole("dialog", { name: "Change access" });
+  await dialog.getByRole("textbox").fill(phrase);
+  await dialog.getByRole("button", { name: "Apply" }).click();
+  await expect(dialog).toBeHidden();
 }
 
 function python(script: string, ...args: string[]): string {

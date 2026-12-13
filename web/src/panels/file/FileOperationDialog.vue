@@ -44,6 +44,8 @@ const props = defineProps<{
   defaultDestination?: string;
   folderSource?: DataSource;
   pathParam?: string;
+  // Set when the dialog opens because a direct move or copy hit a name clash.
+  conflictReason?: string;
 }>();
 
 const emit = defineEmits<{
@@ -53,8 +55,8 @@ const emit = defineEmits<{
 const destination = ref(props.defaultDestination ?? "");
 const active = ref(false);
 const finished = ref(false);
-const failed = ref(false);
 // Set when the destination already holds items of the same name.
+const failed = ref(false);
 const conflict = ref(false);
 const statusText = ref("");
 const folderNodes = ref<FolderNode[]>([]);
@@ -299,6 +301,9 @@ watch(
     if (!visible.value) return;
     destination.value = props.defaultDestination ?? "";
     reset();
+    conflict.value = Boolean(props.conflictReason);
+    failed.value = conflict.value;
+    statusText.value = props.conflictReason ?? "";
     void openFolderRoot(props.defaultDestination);
   },
   { immediate: true },

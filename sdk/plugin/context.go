@@ -113,6 +113,7 @@ type RequestContext struct {
 	Session Session
 	Storage Storage
 	audit   AuditHook
+	detail  map[string]string
 
 	params map[string]string
 	query  url.Values
@@ -164,6 +165,18 @@ func (rc *RequestContext) Audit(result AuditResult, params map[string]string, er
 		rc.audit(rc.Ctx, result, params, err)
 	}
 }
+
+// AuditDetail adds what the request body asked for to this route's own audit
+// event, which otherwise records only the path parameters.
+func (rc *RequestContext) AuditDetail(key, value string) {
+	if rc.detail == nil {
+		rc.detail = map[string]string{}
+	}
+	rc.detail[key] = value
+}
+
+// AuditDetails returns the detail added with AuditDetail.
+func (rc *RequestContext) AuditDetails() map[string]string { return rc.detail }
 
 // NewRequestContext builds a context for the server adapter and for tests.
 func NewRequestContext(ctx context.Context, user User, sess Session, params map[string]string, query url.Values, body []byte) *RequestContext {

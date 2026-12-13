@@ -11,6 +11,13 @@ export interface PropertiesChange {
   group?: string;
 }
 
+// A permissions or ownership change waiting for the typed confirmation:
+// either can lock users, services or the connection itself out.
+export interface AccessChange extends PropertiesChange {
+  paths: string[];
+  names: string[];
+}
+
 export interface FileActionsOptions {
   routes: ReturnType<typeof useFileRoutes>;
   selection: ReturnType<typeof useFileSelection>;
@@ -36,8 +43,22 @@ export function useFileActions(options: FileActionsOptions) {
   const fileOperationRouteId = ref("");
   const destPath = ref("");
   const operationPaths = ref<string[]>([]);
+  // Why the operation dialog opened on its own: the destination already holds
+  // an item of the same name.
+  const operationConflict = ref("");
   const deleteFailures = ref<BulkDeleteFailure[]>([]);
   const deleteAttempted = ref(0);
+  const accessChange = ref<AccessChange | null>(null);
+  const accessOpen = computed({
+    get: () => accessChange.value !== null,
+    set: (open: boolean) => {
+      if (!open) accessChange.value = null;
+    },
+  });
+  const accessPhrase = computed(() => {
+    const names = accessChange.value?.names ?? [];
+    return names.length === 1 ? (names[0] ?? "") : String(names.length);
+  });
 
   const anyOpen = computed(
     () =>
@@ -47,7 +68,8 @@ export function useFileActions(options: FileActionsOptions) {
       chmodOpen.value ||
       bulkDeleteOpen.value ||
       operationOpen.value ||
-      propertiesOpen.value,
+      propertiesOpen.value ||
+      accessOpen.value,
   );
 
   const chmodInitialMode = computed(() => {
@@ -150,23 +172,41 @@ export function useFileActions(options: FileActionsOptions) {
     selection.select(result.failed.map((f) => f.entry.path));
   }
 
-  async function applyProperties(change: PropertiesChange): Promise<void> {
+  function applyProperties(change: PropertiesChange): void {
     const entry = selected.value;
-    if (!entry) return;
+    if (!entry || !(change.mode || change.owner || change.group)) return;
+    accessChange.value = {
+      ...change,
+      paths: [entry.path],
+      names: [entry.name],
+    };
+  }
+
+  function bulkChmod(mode: string): void {
+    const list = selection.entries.value;
+    if (!list.length) return;
+    accessChange.value = {
+      mode,
+      paths: list.map((e) => e.path),
+      names: list.map((e) => e.name),
+    };
+  }
+
+  async function confirmAccess(): Promise<void> {
+    const change = accessChange.value;
+    if (!change) return;
     let ok = true;
-    if (change.mode) ok = await mutations.chmod([entry.path], change.mode);
+    if (change.mode) ok = await mutations.chmod(change.paths, change.mode);
     if (ok && (change.owner || change.group))
       ok = await mutations.chown(
-        [entry.path],
+        change.paths,
         change.owner ?? "",
         change.group ?? "",
       );
-    if (ok) propertiesOpen.value = false;
-  }
-
-  async function bulkChmod(mode: string): Promise<void> {
-    const paths = selection.entries.value.map((e) => e.path);
-    if (await mutations.chmod(paths, mode)) chmodOpen.value = false;
+    if (!ok) return;
+    accessChange.value = null;
+    propertiesOpen.value = false;
+    chmodOpen.value = false;
   }
 
   function beginFileOperation(
@@ -177,6 +217,7 @@ export function useFileActions(options: FileActionsOptions) {
   ): void {
     if (!routeId) return;
     operationPaths.value = paths;
+    operationConflict.value = "";
     destPath.value = destination;
     fileOperation.value = kind;
     fileOperationRouteId.value = routeId;
@@ -191,10 +232,11 @@ export function useFileActions(options: FileActionsOptions) {
     kind: "move" | "copy" = "move",
   ): Promise<void> {
     const result = await mutations.transfer(kind, paths, destination);
-    if (result !== "conflict") return;
+    if (result.status !== "conflict") return;
     const routeId = kind === "move" ? routes.move.value : routes.copy.value;
     const op = kind === "move" ? FileOperation.Move : FileOperation.Copy;
     beginFileOperation(op, routeId, paths, destination);
+    operationConflict.value = result.reason;
   }
 
   return {
@@ -209,6 +251,7 @@ export function useFileActions(options: FileActionsOptions) {
     fileOperationRouteId,
     destPath,
     operationPaths,
+    operationConflict,
     deleteFailures,
     deleteAttempted,
     anyOpen,
@@ -225,6 +268,10 @@ export function useFileActions(options: FileActionsOptions) {
     bulkDelete,
     bulkChmod,
     applyProperties,
+    accessChange,
+    accessOpen,
+    accessPhrase,
+    confirmAccess,
     beginFileOperation,
     moveInto,
   };

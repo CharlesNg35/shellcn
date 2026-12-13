@@ -232,3 +232,21 @@ func TestHTTPDispatchRecordsHTTPSource(t *testing.T) {
 	}
 	t.Fatal("missing allowed audit row")
 }
+
+func TestInvokeRouteAuditsHandlerDetailUnderPathParams(t *testing.T) {
+	h := newHarness(t)
+	_, err := h.srv.InvokeRoute(context.Background(), h.user(t, "op"), "c-op", "tester.detail", map[string]string{"name": "real"}, nil)
+	if !errors.Is(err, plugin.ErrConflict) {
+		t.Fatalf("invoke tester.detail: %v", err)
+	}
+	for _, r := range auditRows(t, h, "c-op") {
+		if r.RouteID != "tester.detail" {
+			continue
+		}
+		if r.Params["target"] != "/srv/a.txt" || r.Params["name"] != "real" {
+			t.Fatalf("audit params = %v, want the handler's target and the path's name", r.Params)
+		}
+		return
+	}
+	t.Fatal("missing audit row for tester.detail")
+}
