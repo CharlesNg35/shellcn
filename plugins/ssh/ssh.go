@@ -198,6 +198,7 @@ func filesTab(prefix string) plugin.Panel {
 				Copy:     prefix + ".sftp.copy",
 				Chmod:    prefix + ".sftp.chmod",
 				Archive:  prefix + ".sftp.archive",
+				Search:   prefix + ".sftp.search",
 			},
 			Upload: plugin.FileUploadConfig{
 				RouteID:   prefix + ".sftp.upload",

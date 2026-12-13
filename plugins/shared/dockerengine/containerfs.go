@@ -44,6 +44,7 @@ func ContainerFilesTab(prefix string) plugin.Panel {
 				Mkdir:    prefix + ".files.mkdir",
 				Rename:   prefix + ".files.rename",
 				Delete:   prefix + ".files.delete",
+				Search:   prefix + ".files.search",
 			},
 			Upload:   plugin.FileUploadConfig{RouteID: prefix + ".files.upload", FieldName: "files", Multiple: true, MaxBytes: plugin.MaxUploadBytes},
 			Writable: true,
@@ -104,6 +105,18 @@ func ContainerFilesList(rc *plugin.RequestContext) (any, error) {
 		return nil, err
 	}
 	return filesystem.FilePage{Items: items, Path: dir}, nil
+}
+
+func ContainerFileSearch(rc *plugin.RequestContext) (any, error) {
+	s, id, err := containerFileTarget(rc)
+	if err != nil {
+		return nil, err
+	}
+	q, err := filesystem.ParseSearch(rc)
+	if err != nil {
+		return nil, err
+	}
+	return execfs.Search(rc.Ctx, s.execFor(id), containerFilePath(rc.Param("path")), q)
 }
 
 func ContainerFileRead(rc *plugin.RequestContext) (any, error) {
