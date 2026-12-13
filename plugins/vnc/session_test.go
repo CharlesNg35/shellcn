@@ -23,7 +23,42 @@ func (f fakeNetTransport) DialContext(ctx context.Context, network, addr string)
 
 func (fakeNetTransport) HTTP() (string, http.RoundTripper, bool) { return "", nil, false }
 
-func TestHealthCheckAuthenticatesAndClosesProbe(t *testing.T) {
+func TestHealthCheckHandsItsConnectionToTheNextChannel(t *testing.T) {
+	srv, cli := net.Pipe()
+	closed := make(chan struct{})
+	go serveVNCNoAuth(t, srv, closed)
+
+	dials := 0
+	s := &Session{
+		net: fakeNetTransport{dial: func(context.Context, string, string) (net.Conn, error) {
+			dials++
+			return cli, nil
+		}},
+		addr: "127.0.0.1:5900",
+	}
+	if err := s.HealthCheck(context.Background()); err != nil {
+		t.Fatalf("health check: %v", err)
+	}
+	ch, err := s.OpenChannel(context.Background(), plugin.ChannelRequest{Kind: plugin.StreamDesktop})
+	if err != nil {
+		t.Fatalf("open channel: %v", err)
+	}
+	if dials != 1 {
+		t.Fatalf("dials = %d, want the health check's connection reused", dials)
+	}
+	init := ch.(interface{ ServerInit() []byte }).ServerInit()
+	if binary.BigEndian.Uint16(init[0:]) != 800 {
+		t.Fatalf("server init = %v", init)
+	}
+	_ = ch.Close()
+	select {
+	case <-closed:
+	case <-time.After(10 * time.Second):
+		t.Fatal("closing the channel should close the upstream connection")
+	}
+}
+
+func TestSessionCloseDropsAnUnusedHealthCheckConnection(t *testing.T) {
 	srv, cli := net.Pipe()
 	closed := make(chan struct{})
 	go serveVNCNoAuth(t, srv, closed)
@@ -37,10 +72,14 @@ func TestHealthCheckAuthenticatesAndClosesProbe(t *testing.T) {
 	if err := s.HealthCheck(context.Background()); err != nil {
 		t.Fatalf("health check: %v", err)
 	}
+	_ = s.Close()
 	select {
 	case <-closed:
 	case <-time.After(10 * time.Second):
-		t.Fatal("health check should close the probe connection")
+		t.Fatal("session close should close the unused probe connection")
+	}
+	if c := s.takeSpare(); c != nil {
+		t.Fatal("a closed session must not hand out a connection")
 	}
 }
 

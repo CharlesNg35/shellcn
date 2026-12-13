@@ -4,36 +4,39 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net"
+	"sync"
+	"time"
 
 	"github.com/charlesng35/shellcn/plugins/shared/rfb"
 	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
-// Session holds the per-connection VNC dial parameters. VNC keeps no persistent
-// upstream socket; each desktop channel dials fresh and authenticates.
+// How long an authenticated health-check connection waits to become the
+// next desktop channel. Opening a desktop checks health first, and VNC
+// servers are slow to greet a new client (x11vnc: 0.2 s, over 1 s right
+// after another viewer left), so reusing it saves a whole handshake.
+const spareTTL = 5 * time.Second
+
+// Session holds the per-connection VNC dial parameters. Each desktop channel
+// gets its own authenticated upstream socket.
 type Session struct {
 	net      plugin.NetTransport
 	addr     string
 	password string
 	viewOnly bool
+
+	mu    sync.Mutex
+	spare *authedConn
 }
 
-func (s *Session) HealthCheck(ctx context.Context) error {
-	conn, err := s.net.DialContext(ctx, "tcp", s.addr)
-	if err != nil {
-		return fmt.Errorf("%w: dial vnc target: %v", plugin.ErrUnavailable, err)
-	}
-	defer func() { _ = conn.Close() }()
-	if _, err := rfb.DialVNC(ctx, conn, s.password); err != nil {
-		return fmt.Errorf("%w: %v", plugin.ErrUnavailable, err)
-	}
-	return nil
+type authedConn struct {
+	conn       net.Conn
+	serverInit []byte
+	timer      *time.Timer
 }
 
-func (s *Session) OpenChannel(ctx context.Context, req plugin.ChannelRequest) (plugin.Channel, error) {
-	if req.Kind != plugin.StreamDesktop {
-		return nil, plugin.ErrNotSupported
-	}
+func (s *Session) dial(ctx context.Context) (*authedConn, error) {
 	conn, err := s.net.DialContext(ctx, "tcp", s.addr)
 	if err != nil {
 		return nil, fmt.Errorf("%w: dial vnc target: %v", plugin.ErrUnavailable, err)
@@ -43,10 +46,68 @@ func (s *Session) OpenChannel(ctx context.Context, req plugin.ChannelRequest) (p
 		_ = conn.Close()
 		return nil, fmt.Errorf("%w: %v", plugin.ErrUnavailable, err)
 	}
-	return &desktopChannel{conn: conn, serverInit: serverInit, viewOnly: s.viewOnly}, nil
+	return &authedConn{conn: conn, serverInit: serverInit}, nil
 }
 
-func (s *Session) Close() error { return nil }
+func (s *Session) HealthCheck(ctx context.Context) error {
+	c, err := s.dial(ctx)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.dropSpareLocked()
+	s.spare = c
+	c.timer = time.AfterFunc(spareTTL, func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.spare == c {
+			s.dropSpareLocked()
+		}
+	})
+	return nil
+}
+
+func (s *Session) takeSpare() *authedConn {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c := s.spare
+	if c != nil {
+		c.timer.Stop()
+		s.spare = nil
+	}
+	return c
+}
+
+func (s *Session) dropSpareLocked() {
+	if s.spare == nil {
+		return
+	}
+	s.spare.timer.Stop()
+	_ = s.spare.conn.Close()
+	s.spare = nil
+}
+
+func (s *Session) OpenChannel(ctx context.Context, req plugin.ChannelRequest) (plugin.Channel, error) {
+	if req.Kind != plugin.StreamDesktop {
+		return nil, plugin.ErrNotSupported
+	}
+	c := s.takeSpare()
+	if c == nil {
+		var err error
+		if c, err = s.dial(ctx); err != nil {
+			return nil, err
+		}
+	}
+	return &desktopChannel{conn: c.conn, serverInit: c.serverInit, viewOnly: s.viewOnly}, nil
+}
+
+func (s *Session) Close() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.dropSpareLocked()
+	return nil
+}
 
 // desktopChannel carries the authenticated upstream RFB byte stream.
 type desktopChannel struct {
