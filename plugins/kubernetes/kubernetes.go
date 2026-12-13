@@ -58,6 +58,7 @@ func (p *Plugin) Manifest() plugin.Manifest {
 		},
 		Layout:        plugin.LayoutSidebarTree,
 		Tree:          tree(),
+		DefaultNode:   "overview",
 		Resources:     resources(),
 		Actions:       actions(),
 		HeaderActions: headerActionIDs(),

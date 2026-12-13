@@ -99,6 +99,7 @@ func ValidateWithCredentialKinds(m Manifest, routes []Route, existing Credential
 	routesByID := validateRoutes(m.Name, routes, add)
 	actionIDs := validateActions(m, routesByID, collectTabKeys(m), add)
 	validateHeaderActions(m, actionIDs, add)
+	validateDefaultNode(m, add)
 	validateScope(m, routesByID, add)
 	streamsByID := validateStreams(m, routesByID, add)
 	validateLayout(m, routesByID, actionIDs, add)
@@ -323,6 +324,19 @@ func validateActions(m Manifest, routes map[string]Route, tabs map[string]bool, 
 		}
 	}
 	return ids
+}
+
+// validateDefaultNode checks the landing node is one of the tree groups.
+func validateDefaultNode(m Manifest, add func(string, ...any)) {
+	if m.DefaultNode == "" {
+		return
+	}
+	for _, g := range m.Tree {
+		if g.Key == m.DefaultNode {
+			return
+		}
+	}
+	add("default node %q is not a tree group", m.DefaultNode)
 }
 
 // validateHeaderActions checks the header references existing actions.

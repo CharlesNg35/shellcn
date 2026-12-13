@@ -159,6 +159,7 @@
       "resourceKind": "container"
     }
   ],
+  "defaultNode": "containers",
   "resources": [
     {
       "kind": "container",

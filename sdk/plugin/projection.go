@@ -72,6 +72,7 @@ type Projection struct {
 	Layout              Layout                 `json:"layout"`
 	Tabs                []Panel                `json:"tabs,omitempty"`
 	Tree                []TreeGroup            `json:"tree,omitempty"`
+	DefaultNode         string                 `json:"defaultNode,omitempty"`
 	Resources           []ResourceType         `json:"resources,omitempty"`
 	Actions             []ProjectedAction      `json:"actions,omitempty"`
 	HeaderActions       []string               `json:"headerActions,omitempty"`
@@ -99,6 +100,7 @@ func BuildProjection(m Manifest, routes map[string]Route) Projection {
 		Layout:              m.Layout,
 		Tabs:                m.Tabs,
 		Tree:                m.Tree,
+		DefaultNode:         m.DefaultNode,
 		Resources:           inheritSeverities(m.Resources),
 		HeaderActions:       m.HeaderActions,
 		Scope:               m.Scope,

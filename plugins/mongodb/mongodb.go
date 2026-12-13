@@ -27,6 +27,7 @@ func (p *Plugin) Manifest() plugin.Manifest {
 		SupportedTransports: []plugin.Transport{plugin.TransportDirect},
 		Layout:              plugin.LayoutSidebarTree,
 		Tree:                tree(),
+		DefaultNode:         "overview",
 		Resources:           resources(),
 		Actions:             actions(),
 		Streams: []plugin.Stream{
