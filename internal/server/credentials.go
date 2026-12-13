@@ -89,6 +89,7 @@ func (s *Server) handleUpdateCredential(w http.ResponseWriter, r *http.Request) 
 		writeError(w, s.deps.Logger, err)
 		return
 	}
+	s.releaseAllIdle()
 	s.auditCredEvent(ctx, user, cred.ID, credUpdateEvent, plugin.RiskWrite, models.AuditAllowed, nil)
 	writeJSON(w, http.StatusOK, updated.Summary())
 }

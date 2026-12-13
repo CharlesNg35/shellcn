@@ -6,8 +6,10 @@ import { createLiveConnection, type LiveProtocol } from "../connections";
 import { a11yViolations } from "../a11y";
 import { openConnection } from "../fixtures";
 import { live } from "../env";
+import { fast3g, slow3g, throttle } from "../network";
 import { expect, expectPaintedCanvas, main, test } from "../smoke";
 import {
+  canvasHash,
   clickRemote,
   expectTargetExists,
   expectTargetFile,
@@ -263,4 +265,124 @@ test("rdp: Caps Lock stays on across a resize logon on FreeRDP too", async ({
   await page.keyboard.press("Enter");
   await expectTargetExists("rdp-nla", "/tmp/live-caps-Q");
   await shot(page, "rdp-nla-caps-after-resize");
+});
+
+// Chromium keeps an open WebSocket through CDP's offline mode, so a dropped
+// link is simulated by closing the desktop's socket from the page.
+async function dropDesktopSocket(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const sockets = (window as unknown as { __sockets: WebSocket[] }).__sockets;
+    const open = sockets.filter(
+      (ws) => ws.readyState === WebSocket.OPEN && ws.url.includes("/x/"),
+    );
+    open.at(-1)?.close(4000, "link dropped");
+  });
+}
+
+test("vnc: Reconnect after a dropped link is back on a live desktop quickly", async ({
+  page,
+  issues,
+}) => {
+  test.setTimeout(180_000);
+  issues.allow(/WebSocket|link dropped/);
+  await page.addInitScript(() => {
+    const sockets: WebSocket[] = [];
+    (window as unknown as { __sockets: WebSocket[] }).__sockets = sockets;
+    const desc = Object.getOwnPropertyDescriptor(
+      WebSocket.prototype,
+      "binaryType",
+    );
+    if (!desc?.set || !desc.get) return;
+    const { get, set } = desc;
+    Object.defineProperty(WebSocket.prototype, "binaryType", {
+      configurable: true,
+      get() {
+        return get.call(this);
+      },
+      set(value: BinaryType) {
+        if (!sockets.includes(this)) sockets.push(this);
+        set.call(this, value);
+      },
+    });
+  });
+  await connect(page, "vnc");
+  const times: number[] = [];
+  for (let i = 0; i < 7; i++) {
+    await page.waitForTimeout(2_000);
+    await dropDesktopSocket(page);
+    const reconnect = main(page)
+      .locator('[data-test="desktop-notice"]')
+      .getByRole("button", { name: "Reconnect" });
+    await expect(reconnect).toBeVisible({ timeout: 10_000 });
+    const t0 = Date.now();
+    await reconnect.click();
+    await expect(status(page)).toHaveText("Connected", { timeout: 30_000 });
+    await expectPaintedCanvas(page);
+    times.push(Date.now() - t0);
+  }
+  times.sort((a, b) => a - b);
+  const median = times[Math.floor(times.length / 2)];
+  console.log(
+    `vnc Reconnect to a live desktop: ${JSON.stringify(times)} ms, median ${median} ms`,
+  );
+  await shot(page, "vnc-after-dropped-link");
+});
+
+test("vnc: a page reload is back on a live desktop quickly", async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  await connect(page, "vnc");
+  const times: number[] = [];
+  for (let i = 0; i < 7; i++) {
+    await page.waitForTimeout(2_000);
+    const t0 = Date.now();
+    await page.reload();
+    if (
+      !(await status(page)
+        .getByText("Connected", { exact: true })
+        .isVisible()
+        .catch(() => false))
+    ) {
+      const start = main(page)
+        .getByRole("button", { name: /^(Connect|Reconnect)$/ })
+        .first();
+      await start.click({ timeout: 30_000 });
+    }
+    await expect(status(page)).toHaveText("Connected", { timeout: 30_000 });
+    await expectPaintedCanvas(page);
+    times.push(Date.now() - t0);
+  }
+  times.sort((a, b) => a - b);
+  const median = times[Math.floor(times.length / 2)];
+  console.log(
+    `vnc page reload to a live desktop: ${JSON.stringify(times)} ms, median ${median} ms`,
+  );
+});
+
+test("vnc: the desktop connects on a 3G link and takes input on a slow one", async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  const conn = await createLiveConnection(page, "vnc");
+  await page.goto("/");
+  let restore = await throttle(page, fast3g);
+  try {
+    await openConnection(page, conn.name);
+    await expectPaintedCanvas(page);
+    await expect(status(page)).toHaveText("Connected", { timeout: 60_000 });
+    await restore();
+    restore = await throttle(page, slow3g);
+    const before = await canvasHash(page);
+    await clickRemote(page, 300, 200);
+    await viewport(page).focus();
+    await page.keyboard.type("echo slow-link-ok");
+    await page.keyboard.press("Enter");
+    await expect
+      .poll(() => canvasHash(page), { timeout: 60_000 })
+      .not.toBe(before);
+    await shot(page, "vnc-slow-3g");
+  } finally {
+    await restore();
+  }
 });

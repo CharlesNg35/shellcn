@@ -357,6 +357,28 @@ func (m *Manager) CloseConnection(connectionID string) {
 	}
 }
 
+// ReleaseIdle asks every live session whose key matches to drop the upstream
+// connections it keeps ready ahead of use (see plugin.IdleReleaser). The
+// sessions themselves stay open.
+func (m *Manager) ReleaseIdle(match func(Key) bool) {
+	m.mu.Lock()
+	var releasers []plugin.IdleReleaser
+	for key, e := range m.sessions {
+		if !match(key) {
+			continue
+		}
+		e.mu.Lock()
+		if r, ok := e.sess.(plugin.IdleReleaser); ok && !e.closed {
+			releasers = append(releasers, r)
+		}
+		e.mu.Unlock()
+	}
+	m.mu.Unlock()
+	for _, r := range releasers {
+		r.ReleaseIdle()
+	}
+}
+
 // Shutdown stops the janitor and closes every live session.
 func (m *Manager) Shutdown() {
 	close(m.stop)

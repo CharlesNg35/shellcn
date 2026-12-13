@@ -167,6 +167,7 @@ func (s *Server) handleAdminUpdateUser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, s.deps.Logger, err)
 		return
 	}
+	s.releaseIdleFor(updated.ID)
 	s.auditAdminEvent(ctx, actor, userUpdateEvent, models.AuditAllowed, map[string]string{"username": updated.Username}, nil)
 	writeJSON(w, http.StatusOK, toAdminUserDTO(updated))
 }
@@ -231,6 +232,7 @@ func (s *Server) setUserActive(w http.ResponseWriter, r *http.Request, active bo
 		writeError(w, s.deps.Logger, err)
 		return
 	}
+	s.releaseIdleFor(updated.ID)
 	s.auditAdminEvent(ctx, actor, event, models.AuditAllowed, map[string]string{"username": updated.Username}, nil)
 	writeJSON(w, http.StatusOK, toAdminUserDTO(updated))
 }

@@ -559,3 +559,33 @@ func TestSweepJustShortOfTheIntervalStillChecks(t *testing.T) {
 		t.Fatalf("health checks = %d, want a sweep a few ms early to still check", n)
 	}
 }
+
+type releasingSession struct {
+	fakeSession
+	released atomic.Int32
+}
+
+func (r *releasingSession) ReleaseIdle() { r.released.Add(1) }
+
+func TestReleaseIdleReachesOnlyMatchingSessionsAndKeepsThemOpen(t *testing.T) {
+	m := session.New(session.Options{})
+	defer m.Shutdown()
+	var hits int32
+	mine, theirs, plain := &releasingSession{}, &releasingSession{}, &fakeSession{}
+	acquire := func(conn, user string, s plugin.Session) {
+		t.Helper()
+		if _, err := m.Acquire(context.Background(), session.Key{ConnectionID: conn, ActorScope: user}, user, connector(s, &hits)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	acquire("c1", "u1", mine)
+	acquire("c1", "u2", theirs)
+	acquire("c2", "u1", plain)
+	m.ReleaseIdle(func(k session.Key) bool { return k.ActorScope == "u1" })
+	if mine.released.Load() != 1 || theirs.released.Load() != 0 {
+		t.Fatalf("released: u1 %d, u2 %d", mine.released.Load(), theirs.released.Load())
+	}
+	if mine.isClosed() || plain.isClosed() || m.Stats().Sessions != 3 {
+		t.Fatal("releasing idle connections must not close the sessions")
+	}
+}

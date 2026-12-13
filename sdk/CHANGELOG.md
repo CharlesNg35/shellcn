@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **`plugin.IdleReleaser`.** A session that keeps authenticated upstream connections ready ahead of use (for example one dialled as a viewer leaves, for the reconnect) implements `ReleaseIdle()`. The gateway calls it when the session's user signs out, is deactivated or has their account changed, when a grant on the connection is revoked, and when a credential changes. The session must close those connections and drop any still being opened. In-process sessions only.
 - **Reserved audit keys.** `rc.AuditDetail` drops keys that stand for the core's own audit fields (`path`, `connection`, `actor`, `user`, `route`, `event`, `risk`, `result`, `error`, `source`, `session`, `ip` and their `_id` forms, in any case or with any separator). `plugin.IsReservedAuditKey(key)` reports them. The gateway drops them again for every plugin, in-process or external, so a plugin cannot pose as the request's path, connection or actor.
 - **Concurrent audit detail.** `rc.AuditDetail` is safe to call from several goroutines of one handler, and `AuditDetails()` returns a copy.
 - **Lookup addresses stay out of client text.** `UserMessage` and `PublicError` drop the resolver and local socket a failed name lookup names: `lookup db on 10.0.0.2:53: read udp 172.17.0.3:39283->10.0.0.2:53: i/o timeout` reads `lookup db: i/o timeout`, also when the cause was flattened into text.

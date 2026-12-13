@@ -154,6 +154,7 @@ func (s *Server) handleDeleteConnectionGrant(w http.ResponseWriter, r *http.Requ
 		writeError(w, s.deps.Logger, err)
 		return
 	}
+	s.releaseIdleOnConnection(conn.ID)
 	s.auditConnEvent(ctx, user, conn.ID, connGrantDeleteEvent, plugin.RiskWrite, models.AuditAllowed, nil)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
@@ -241,6 +242,7 @@ func (s *Server) handleDeleteCredentialGrant(w http.ResponseWriter, r *http.Requ
 		writeError(w, s.deps.Logger, err)
 		return
 	}
+	s.releaseAllIdle()
 	s.auditCredEvent(ctx, user, cred.ID, credGrantDeleteEvent, plugin.RiskWrite, models.AuditAllowed, nil)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }

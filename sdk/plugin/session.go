@@ -91,6 +91,14 @@ type Session interface {
 	Close() error
 }
 
+// IdleReleaser is implemented by a session that keeps authenticated upstream
+// connections ready ahead of use. The core calls ReleaseIdle when its user
+// signs out, loses access or has a credential changed, and the session must
+// close those connections and not hand out any that were still being opened.
+type IdleReleaser interface {
+	ReleaseIdle()
+}
+
 // Plugin is a stateless, compiled-in protocol implementation.
 type Plugin interface {
 	Manifest() Manifest
