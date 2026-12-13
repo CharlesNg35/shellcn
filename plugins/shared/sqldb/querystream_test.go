@@ -108,6 +108,15 @@ func serveFake(t *testing.T, q QueryStream) (*fakeConn, *io.PipeWriter, *bufio.S
 
 func serveConn(t *testing.T, q QueryStream, conn QueryConn) (*io.PipeWriter, *bufio.Scanner, *int, <-chan struct{}) {
 	t.Helper()
+	in, out, opens, done := startConn(t, q, conn)
+	if info := readFrame(t, out); info["info"] == nil {
+		t.Fatalf("first frame = %v, want the stream info", info)
+	}
+	return in, out, opens, done
+}
+
+func startConn(t *testing.T, q QueryStream, conn QueryConn) (*io.PipeWriter, *bufio.Scanner, *int, <-chan struct{}) {
+	t.Helper()
 	opens := 0
 	q.Open = func(context.Context) (QueryConn, error) { opens++; return conn, nil }
 	client, in, out := newPipeClient(t)
@@ -115,9 +124,6 @@ func serveConn(t *testing.T, q QueryStream, conn QueryConn) (*io.PipeWriter, *bu
 	done := make(chan struct{})
 	go func() { _ = q.Serve(rc, client); close(done) }()
 	t.Cleanup(func() { _ = in.Close(); <-done })
-	if info := readFrame(t, out); info["info"] == nil {
-		t.Fatalf("first frame = %v, want the stream info", info)
-	}
 	return in, out, &opens, done
 }
 
@@ -259,18 +265,14 @@ func TestClosedSessionRefusesNewPinnedConnections(t *testing.T) {
 	reg := NewRequestRegistry()
 	reg.Close()
 	conn := &fakeConn{}
-	in, out, _, _ := serveConn(t, QueryStream{Syntax: PostgresSyntax, Requests: reg}, conn)
-	raw, _ := json.Marshal(QueryRequest{Query: "SELECT 1", RequestID: "a"})
-	_, _ = in.Write(append(raw, '\n'))
-	if out.Scan() {
-		var frame map[string]any
-		_ = json.Unmarshal(out.Bytes(), &frame)
-		if frame["error"] == nil {
-			t.Fatalf("closed session ran a query: %#v", frame)
-		}
+	_, _, opens, done := startConn(t, QueryStream{Syntax: PostgresSyntax, Requests: reg}, conn)
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("a stream on a closed session kept running")
 	}
-	if len(conn.ran) != 0 {
-		t.Fatalf("closed session ran %v", conn.ran)
+	if *opens != 0 || len(conn.ran) != 0 {
+		t.Fatalf("closed session opened %d connections and ran %v", *opens, conn.ran)
 	}
 }
 

@@ -145,6 +145,9 @@ func (q QueryStream) Serve(rc *plugin.RequestContext, client plugin.ClientStream
 		}
 	}
 	defer release()
+	if q.Requests.isClosed() {
+		return errSessionClosed
+	}
 	sessionDone := q.Requests.done()
 	// Closing the client unblocks a write to a peer that stopped reading, so
 	// the connection and its transaction locks are released promptly.
