@@ -84,3 +84,5 @@ export function useEditorResize(storageKey: string) {
 
   return { height, resizing, start, onKeydown, reset };
 }
+
+export type EditorResize = ReturnType<typeof useEditorResize>;

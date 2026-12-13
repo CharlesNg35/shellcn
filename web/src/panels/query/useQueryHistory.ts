@@ -145,3 +145,5 @@ export function useQueryHistory(connectionId: string, open: Ref<boolean>) {
     unsave,
   };
 }
+
+export type QueryHistory = ReturnType<typeof useQueryHistory>;
