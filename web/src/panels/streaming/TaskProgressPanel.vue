@@ -96,6 +96,9 @@ watch(phase, (next, prev) => {
 });
 
 const terminal = computed(() => isTerminal(phase.value));
+// A task that reported its outcome closes its stream on purpose; only a stream
+// that ended without one is worth a connection status and a reconnect.
+const finished = computed(() => terminal.value && phase.value !== "ended");
 const shownPercent = computed(() =>
   phase.value === "succeeded" ? 100 : percent.value,
 );
@@ -212,6 +215,7 @@ const emptyText = computed(() =>
 <template>
   <div class="flex h-full flex-col bg-surface-0 dark:bg-surface-950">
     <StreamStatusBar
+      v-if="!finished"
       :status="status"
       :error="error"
       :reconnecting="reconnecting"
