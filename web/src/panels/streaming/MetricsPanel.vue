@@ -3,6 +3,7 @@ import { computed, ref, shallowRef, watch } from "vue";
 import Message from "primevue/message";
 import { useStream } from "@/composables/useStream";
 import { onConnectionRecovered } from "@/composables/useConnectionPresence";
+import { useStaleWhileOffline } from "@/composables/useStaleWhileOffline";
 import { useRenderGate } from "@/composables/panelLifecycle";
 import type { StreamFrame } from "@/stores/streamChannels";
 import { sampleTime } from "./metrics/sampleTime";
@@ -78,6 +79,9 @@ const receivedSample = ref(false);
 const availabilityMessage = ref<string | null>(null);
 
 const latestRaw: Record<string, number> = {};
+const staleness = useStaleWhileOffline(() => props.connectionId);
+const stale = staleness.stale;
+const staleCaption = staleness.caption;
 let liveSeen = false;
 let buffer = new SeriesBuffer(
   series.value.map((s) => s.key),
@@ -132,7 +136,10 @@ function onBackfill(frames: unknown[]): void {
   }
   buffer.merge(samples);
   // Until a live frame arrives, the newest past sample is the current value.
-  if (newest && !liveSeen && keepLatest(newest)) receivedSample.value = true;
+  if (newest && !liveSeen && keepLatest(newest)) {
+    receivedSample.value = true;
+    staleness.markSeen(newestTs);
+  }
   gate.schedule();
 }
 
@@ -156,8 +163,11 @@ function onFrame(raw: string, meta?: StreamFrame): void {
       : "Live metrics are unavailable."
     : null;
   liveSeen = true;
-  if (keepLatest(frame)) receivedSample.value = true;
   const ts = sampleTime(frame.ts, meta?.receivedAt).getTime();
+  if (keepLatest(frame)) {
+    receivedSample.value = true;
+    if (!unavailable) staleness.markSeen(ts);
+  }
   // An unavailable sample still advances time, as a gap in every series; a
   // sample carrying none of the charted series (a source's first frame, before
   // it has a rate) adds nothing.
@@ -245,6 +255,8 @@ defineExpose({ onFrame });
           :label="s.label ?? s.key"
           :value="latest[s.key] ?? null"
           :unit="s.unit"
+          :stale="stale"
+          :stale-caption="staleCaption"
         />
       </div>
       <div
@@ -262,12 +274,16 @@ defineExpose({ onFrame });
           :critical-at="g.criticalAt"
           :lower-is-worse="g.lowerIsWorse"
           :color-index="i"
+          :stale="stale"
+          :stale-caption="staleCaption"
         />
       </div>
       <UsageRows
         v-if="usage.length && !availabilityMessage && receivedSample"
         :fields="usage"
         :values="latestRow"
+        :stale="stale"
+        :stale-caption="staleCaption"
       />
       <section v-if="showCharts" class="space-y-2" aria-label="Metric history">
         <div

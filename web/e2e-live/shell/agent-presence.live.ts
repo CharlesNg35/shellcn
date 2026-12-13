@@ -29,16 +29,20 @@ test("a lost agent reads as such in the header and the metric cells, and both re
   await connectLive("server_monitor");
   const pill = main(page).locator('[data-test="agent-offline"]');
   const notes = main(page).getByText(OFFLINE);
-  await expect(main(page).getByText("Host summary")).toBeVisible({
-    timeout: 20_000,
-  });
+  const staleCaptions = main(page).locator('[data-test="stale-caption"]');
+  await expect(
+    main(page).locator('[data-test="object-detail-facts"]'),
+  ).toBeVisible({ timeout: 20_000 });
   await expect(pill).toHaveCount(0);
+  await expect(main(page).locator("[data-stale]")).toHaveCount(0);
 
   const agent = agentContainer();
   docker("stop", agent);
   try {
     await expect(pill).toHaveText("Agent offline", { timeout: 45_000 });
     await expect(notes.first()).toBeVisible({ timeout: 30_000 });
+    await expect(staleCaptions.first()).toContainText("Last seen");
+    await expect(main(page).locator("[data-stale]").first()).toBeVisible();
     // Long enough for the metrics backoff to reach its 30 s cap, so recovery
     // below proves the retry is driven by presence, not by the next attempt.
     await page.waitForTimeout(35_000);
@@ -54,6 +58,8 @@ test("a lost agent reads as such in the header and the metric cells, and both re
   const back = Date.now();
   await expect(notes).toHaveCount(0, { timeout: 10_000 });
   expect(Date.now() - back).toBeLessThan(10_000);
+  await expect(staleCaptions).toHaveCount(0);
+  await expect(main(page).locator("[data-stale]")).toHaveCount(0);
   await page.setViewportSize({ width: 1440, height: 900 });
   await liveShot(page, "agent-back-1440");
 });

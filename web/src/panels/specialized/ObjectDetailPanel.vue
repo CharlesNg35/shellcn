@@ -31,6 +31,7 @@ import {
 } from "./objectDetailFormat";
 import { useRelativeClock } from "../shared/useRelativeClock";
 import { useLiveObject } from "../shared/useLiveObject";
+import { useStaleWhileOffline } from "@/composables/useStaleWhileOffline";
 import { useToast } from "primevue/usetoast";
 
 const props = defineProps<PanelProps>();
@@ -95,6 +96,11 @@ const {
   loadDetail,
   { initialValue: () => null, active: usePanelActive() },
 );
+
+const staleness = useStaleWhileOffline(() => props.connectionId);
+watch(doc, (next) => {
+  if (next !== null && !staleness.stale.value) staleness.markSeen();
+});
 
 function clearCopiedTimer(): void {
   if (copiedTimer) clearTimeout(copiedTimer);
@@ -302,6 +308,8 @@ onUnmounted(clearCopiedTimer);
                 v-if="section.layout === SectionLayout.Stats"
                 :fields="section.fields ?? []"
                 :record="record()"
+                :stale="staleness.stale.value"
+                :stale-caption="staleness.caption.value"
               />
               <dl v-else class="grid grid-cols-1 @4xl:grid-cols-2 @4xl:gap-x-6">
                 <ObjectDetailFieldRow

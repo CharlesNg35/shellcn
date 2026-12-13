@@ -201,6 +201,44 @@ describe("MetricsPanel", () => {
     expect(reconnect).toHaveBeenCalledTimes(1);
   });
 
+  it("mutes the agent's last values with when they were seen while it is offline", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-13T10:00:00Z"));
+    const conns = useConnectionsStore();
+    const summary = (status?: ConnectionStatus) =>
+      ({
+        id: "c1",
+        name: "box",
+        protocol: "ssh",
+        transport: "agent",
+        status,
+      }) as ConnectionSummary;
+    conns.connections = [summary()];
+    const w = mountPanel({
+      usage: [{ key: "cpu", label: "CPU", type: "percent" }],
+    });
+    const vm = w.vm as unknown as { onFrame: (raw: string) => void };
+    vm.onFrame(`{"ts":${Date.now()},"cpu":56.7}`);
+    await nextAnimationFrame();
+    await flushPromises();
+    expect(w.find("[data-stale]").exists()).toBe(false);
+
+    vi.setSystemTime(new Date("2026-12-13T10:02:00Z"));
+    conns.connections = [summary(ConnectionStatus.Offline)];
+    await flushPromises();
+    expect(w.find("[data-stale]").exists()).toBe(true);
+    expect(w.get('[data-test="stale-caption"]').text()).toBe(
+      "Last seen 2 minutes ago",
+    );
+    expect(w.text()).toContain("56.7");
+
+    conns.connections = [summary()];
+    await flushPromises();
+    expect(w.find("[data-stale]").exists()).toBe(false);
+    expect(w.find('[data-test="stale-caption"]').exists()).toBe(false);
+    vi.useRealTimers();
+  });
+
   it("opens with the backfilled history and its newest values", async () => {
     const w = mountPanel({
       stats: [{ key: "cpu", label: "CPU", unit: "%" }],

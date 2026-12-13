@@ -4,6 +4,7 @@ import { flushPromises, mount } from "@vue/test-utils";
 import ObjectDetailPanel from "./ObjectDetailPanel.vue";
 import { embeddedKey, provideEmbedded } from "../core/embedded";
 import { defineComponent, h } from "vue";
+import { createPinia, setActivePinia } from "pinia";
 
 const fetchDoc = vi.hoisted(() => vi.fn());
 
@@ -19,6 +20,7 @@ vi.mock("../../api/dataSource", async () => {
 
 describe("ObjectDetailPanel", () => {
   beforeEach(() => {
+    setActivePinia(createPinia());
     fetchDoc.mockReset();
   });
 
@@ -349,6 +351,7 @@ describe("ObjectDetailPanel", () => {
 
 describe("ObjectDetailPanel density and detail", () => {
   beforeEach(() => {
+    setActivePinia(createPinia());
     fetchDoc.mockReset();
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-12-12T12:00:00Z"));
