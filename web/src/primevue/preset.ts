@@ -454,7 +454,13 @@ const paginator = {
 
 export const primeVuePassthrough = {
   inputtext: {
-    root: (o: SizedOptions) => cn(inputBaseNoPad, fieldSize[sizeKey(o)]),
+    // Search inputs keep only the app's own clear button, never the native one.
+    root: (o: SizedOptions) =>
+      cn(
+        inputBaseNoPad,
+        fieldSize[sizeKey(o)],
+        "[&::-webkit-search-cancel-button]:appearance-none",
+      ),
   },
   breadcrumb: {
     root: "w-full",
