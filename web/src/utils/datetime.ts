@@ -3,24 +3,18 @@ import {
   UTC_TIME_ZONE,
   type DateFormat,
 } from "../stores/preferences";
+import { parseTime, relativeTime } from "../panels/shared/timeFormat";
 
 export interface DateTimePrefs {
   dateFormat: DateFormat;
   timeZone: string;
 }
 
-const RELATIVE_UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
-  ["year", 365 * 24 * 3600],
-  ["month", 30 * 24 * 3600],
-  ["week", 7 * 24 * 3600],
-  ["day", 24 * 3600],
-  ["hour", 3600],
-  ["minute", 60],
-];
-
 function toDate(value: Date | string | number): Date | null {
-  const date = value instanceof Date ? value : new Date(value);
-  return Number.isNaN(date.getTime()) ? null : date;
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? null : value;
+  }
+  return parseTime(value);
 }
 
 function zoneOption(timeZone: string): string | undefined {
@@ -59,16 +53,8 @@ export function formatRelative(
 ): string {
   const date = toDate(value);
   if (!date) return "";
-  const seconds = Math.round((date.getTime() - now) / 1000);
-  const abs = Math.abs(seconds);
-  if (abs < 45) return "just now";
-  const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
-  for (const [unit, size] of RELATIVE_UNITS) {
-    if (abs >= size || unit === "minute") {
-      return rtf.format(Math.round(seconds / size), unit);
-    }
-  }
-  return rtf.format(seconds, "second");
+  if (Math.abs(date.getTime() - now) < 45_000) return "just now";
+  return relativeTime(date, new Date(now));
 }
 
 // Formats a timestamp the way the user asked for in Preferences, so every
