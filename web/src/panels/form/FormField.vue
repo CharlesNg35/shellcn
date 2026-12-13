@@ -412,6 +412,7 @@ function updateFiles(event: FileUploadSelectEvent): void {
       dropdown
       :placeholder="field.placeholder"
       :invalid="Boolean(shownError)"
+      :aria-labelledby="labelId"
       :aria-describedby="describedBy"
       @complete="onComplete"
       @update:model-value="update"

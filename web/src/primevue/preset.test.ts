@@ -300,6 +300,13 @@ describe("primeVuePassthrough", () => {
       "Show Namespace suggestions",
     );
     expect(dropdown({})["aria-label"]).toBe("Show suggestions");
+    expect(
+      dropdown({ props: { ariaLabelledby: "f-label", inputId: "f" } }),
+    ).toMatchObject({
+      id: "f-suggestions",
+      "aria-label": "Show suggestions for",
+      "aria-labelledby": "f-suggestions f-label",
+    });
   });
 
   it("keeps the native file input out of the tab order and a11y tree", () => {
