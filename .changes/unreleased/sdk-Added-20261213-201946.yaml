@@ -1,0 +1,4 @@
+project: sdk
+kind: Added
+body: '**`plugintest.StreamClient.Err`.** After `Close`, `Err()` returns what the stream handler returned, so a test can assert a clean end after a client disconnect.'
+time: 2026-12-13T20:19:46.281017836Z

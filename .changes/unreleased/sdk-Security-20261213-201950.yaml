@@ -1,0 +1,4 @@
+project: sdk
+kind: Security
+body: '**Lookup addresses stay out of client text.** `UserMessage` and `PublicError` drop the resolver and local socket a failed name lookup names: `lookup db on 10.0.0.2:53: read udp 172.17.0.3:39283->10.0.0.2:53: i/o timeout` reads `lookup db: i/o timeout`, also when the cause was flattened into text.'
+time: 2026-12-13T20:19:50.70189781Z

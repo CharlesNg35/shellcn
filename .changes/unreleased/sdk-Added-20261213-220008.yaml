@@ -1,0 +1,4 @@
+project: sdk
+kind: Added
+body: '**Pausable auto-refresh.** A table with `RefreshIntervalMs` lets the user pause auto-refresh or choose another cadence; `RefreshIntervalMs` is the default. No manifest change is needed.'
+time: 2026-12-13T22:00:08.000000000Z
