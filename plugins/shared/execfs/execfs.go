@@ -116,10 +116,10 @@ func write(ctx context.Context, run Exec, p string, r io.Reader, size int64, lin
 		return fmt.Errorf("%w: %s was not written completely; the original is unchanged", plugin.ErrUnavailable, path.Base(p))
 	}
 	if buf := markedLine(out, markBuffer); buf != "" {
-		return fmt.Errorf("%w: the new content could not be held in the temporary folder %s (%v); %s is unchanged", plugin.ErrUnavailable, buf, err, path.Base(p))
+		return fmt.Errorf("%w: the new content could not be held in the temporary folder %s (%v); %s is unchanged", plugin.ErrUnavailable, buf, err, path.Base(p)) //nolint:errorlint // the file is unchanged, so this is unavailable whatever the copy failed with
 	}
 	if kept := markedLine(out, markKept); kept != "" {
-		return fmt.Errorf("%w: %s could not be rewritten (%v); the complete new content is kept at %s", plugin.ErrUnavailable, path.Base(p), err, kept)
+		return fmt.Errorf("%w: %s could not be rewritten (%v); the complete new content is kept at %s", plugin.ErrUnavailable, path.Base(p), err, kept) //nolint:errorlint // the content is kept, so this is unavailable whatever the rename failed with
 	}
 	return err
 }

@@ -54,6 +54,7 @@ const handle = computed(() =>
 );
 
 const { setPlaceholder } = usePersistentStagePanel({
+  stage: "webProxy",
   stageKey,
   handle,
   watchSource: () => [

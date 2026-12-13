@@ -17,19 +17,19 @@ func apiErr(err error) error {
 	}
 	switch {
 	case apierrors.IsNotFound(err):
-		return fmt.Errorf("%w: %v", plugin.ErrNotFound, err)
+		return fmt.Errorf("%w: %w", plugin.ErrNotFound, err)
 	case apierrors.IsAlreadyExists(err):
-		return fmt.Errorf("%w: %v", plugin.ErrAlreadyExists, err)
+		return fmt.Errorf("%w: %w", plugin.ErrAlreadyExists, err)
 	case apierrors.IsConflict(err):
-		return fmt.Errorf("%w: %v", plugin.ErrConflict, err)
+		return fmt.Errorf("%w: %w", plugin.ErrConflict, err)
 	case apierrors.IsUnauthorized(err):
-		return fmt.Errorf("%w: %v", plugin.ErrUnauthorized, err)
+		return fmt.Errorf("%w: %w", plugin.ErrUnauthorized, err)
 	case apierrors.IsForbidden(err):
-		return fmt.Errorf("%w: %v", plugin.ErrForbidden, err)
+		return fmt.Errorf("%w: %w", plugin.ErrForbidden, err)
 	case apierrors.IsInvalid(err), apierrors.IsBadRequest(err):
-		return fmt.Errorf("%w: %v", plugin.ErrInvalidInput, err)
+		return fmt.Errorf("%w: %w", plugin.ErrInvalidInput, err)
 	case apierrors.IsMethodNotSupported(err), apierrors.IsNotAcceptable(err), apierrors.IsUnsupportedMediaType(err):
-		return fmt.Errorf("%w: %v", plugin.ErrNotSupported, err)
+		return fmt.Errorf("%w: %w", plugin.ErrNotSupported, err)
 	case apierrors.IsServiceUnavailable(err), apierrors.IsServerTimeout(err), apierrors.IsTimeout(err):
 		return fmt.Errorf("%w: %w", plugin.ErrUnavailable, err)
 	}
@@ -38,7 +38,7 @@ func apiErr(err error) error {
 	var status apierrors.APIStatus
 	if stderrors.As(err, &status) {
 		if code := status.Status().Code; code >= 400 && code < 500 {
-			return fmt.Errorf("%w: %v", plugin.ErrInvalidInput, err)
+			return fmt.Errorf("%w: %w", plugin.ErrInvalidInput, err)
 		}
 	}
 	return err

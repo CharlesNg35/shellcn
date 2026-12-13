@@ -267,6 +267,6 @@ func hostErr(err error) error {
 	case errors.Is(err, hostmonitor.ErrFailed):
 		return plugin.Explain(plugin.ErrConflict, "%s", reason(hostmonitor.ErrFailed))
 	default:
-		return fmt.Errorf("%w: host monitor agent: %v", plugin.ErrUnavailable, err)
+		return fmt.Errorf("%w: host monitor agent: %v", plugin.ErrUnavailable, err) //nolint:errorlint // an unclassified agent failure is unavailable, whatever its cause carries
 	}
 }

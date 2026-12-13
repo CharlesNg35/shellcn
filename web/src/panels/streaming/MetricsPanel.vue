@@ -57,7 +57,6 @@ const visibleGauges = computed<MetricGauge[]>(() =>
   gauges.value.filter((gauge) => !usageMetricKeys.value.has(gauge.key)),
 );
 const series = computed(() => cfg.value.series ?? []);
-const groups = computed(() => chartGroups(series.value));
 const hasMetrics = computed(
   () =>
     stats.value.length +
@@ -71,6 +70,22 @@ const RETENTION_MS = 3_600_000;
 const { range, syncKey, shared } = useMetricsView();
 
 const latest = shallowRef<Record<string, number>>({});
+// Thresholds relative to a sample field follow that field, read through a
+// string so the charts rebuild only when a base value actually changes.
+const thresholdBases = computed(() => {
+  const keys = [
+    ...new Set(
+      series.value.flatMap((s) => (s.thresholdOf ? [s.thresholdOf] : [])),
+    ),
+  ];
+  return JSON.stringify(keys.map((k) => [k, latest.value[k] ?? null]));
+});
+const groups = computed(() => {
+  const bases = new Map<string, number | null>(
+    JSON.parse(thresholdBases.value),
+  );
+  return chartGroups(series.value, (k) => bases.get(k) ?? undefined);
+});
 const chartData = shallowRef<SeriesWindow>({ x: [], y: {} });
 const windowEnd = ref(Date.now());
 const span = shallowRef(chartSpan(undefined, Date.now(), range.value));

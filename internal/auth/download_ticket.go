@@ -10,7 +10,13 @@ import (
 	"github.com/charlesng35/shellcn/internal/livelease"
 )
 
-const downloadPurpose = "download_ticket"
+const (
+	downloadPurpose = "download_ticket"
+	exportPurpose   = "export_ticket"
+)
+
+// ExportTicketTTL bounds how long an export link stays redeemable.
+const ExportTicketTTL = 60 * time.Second
 
 // DownloadTicket captures a route invocation (params plus request body) that a
 // browser replays as a plain GET, so a file built by a POST route can stream
@@ -21,6 +27,9 @@ type DownloadTicket struct {
 	UserID       string
 	Params       map[string]string
 	Body         []byte
+	// Session, when set, binds the ticket to one browser session: a digest of
+	// it, never the session token itself.
+	Session string
 }
 
 type downloadClaims struct {
@@ -28,19 +37,31 @@ type downloadClaims struct {
 	Route   string            `json:"route"`
 	Params  map[string]string `json:"params,omitempty"`
 	Body    []byte            `json:"body,omitempty"`
+	Session string            `json:"sid,omitempty"`
 	jwt.RegisteredClaims
 }
 
 // MintDownload issues a single-use download ticket bound to its user and
 // connection.
 func (s *TicketStore) MintDownload(t DownloadTicket) (token string, expiresAt time.Time) {
+	return s.mintRoute(downloadPurpose, s.ttl, t)
+}
+
+// MintExport issues a single-use export ticket bound to its user, connection
+// and browser session, valid for ExportTicketTTL.
+func (s *TicketStore) MintExport(t DownloadTicket) (token string, expiresAt time.Time) {
+	return s.mintRoute(exportPurpose, ExportTicketTTL, t)
+}
+
+func (s *TicketStore) mintRoute(purpose string, ttl time.Duration, t DownloadTicket) (token string, expiresAt time.Time) {
 	now := time.Now()
-	expiresAt = now.Add(s.ttl)
+	expiresAt = now.Add(ttl)
 	claims := downloadClaims{
-		Purpose: downloadPurpose,
+		Purpose: purpose,
 		Route:   t.RouteID,
 		Params:  cloneParams(t.Params),
 		Body:    t.Body,
+		Session: t.Session,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Issuer:    ticketIssuer,
 			Subject:   t.UserID,
@@ -61,6 +82,16 @@ func (s *TicketStore) MintDownload(t DownloadTicket) (token string, expiresAt ti
 // RedeemDownload validates and consumes a download ticket for the given
 // connection and user. Any failure returns ErrTicketInvalid.
 func (s *TicketStore) RedeemDownload(tokenString, connectionID, userID string) (DownloadTicket, error) {
+	return s.redeemRoute(downloadPurpose, tokenString, connectionID, userID, "")
+}
+
+// RedeemExport validates and consumes an export ticket for the given
+// connection, user and browser session.
+func (s *TicketStore) RedeemExport(tokenString, connectionID, userID, session string) (DownloadTicket, error) {
+	return s.redeemRoute(exportPurpose, tokenString, connectionID, userID, session)
+}
+
+func (s *TicketStore) redeemRoute(purpose, tokenString, connectionID, userID, session string) (DownloadTicket, error) {
 	claims := &downloadClaims{}
 	token, err := jwt.ParseWithClaims(tokenString, claims, func(token *jwt.Token) (any, error) {
 		if token.Method != jwt.SigningMethodHS256 {
@@ -70,7 +101,8 @@ func (s *TicketStore) RedeemDownload(tokenString, connectionID, userID string) (
 	}, jwt.WithIssuer(ticketIssuer), jwt.WithAudience(connectionID))
 	if err != nil ||
 		!token.Valid ||
-		claims.Purpose != downloadPurpose ||
+		claims.Purpose != purpose ||
+		claims.Session != session ||
 		claims.Subject != userID ||
 		claims.Route == "" ||
 		claims.ID == "" ||
@@ -93,5 +125,6 @@ func (s *TicketStore) RedeemDownload(tokenString, connectionID, userID string) (
 		UserID:       userID,
 		Params:       claims.Params,
 		Body:         claims.Body,
+		Session:      claims.Session,
 	}, nil
 }

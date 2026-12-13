@@ -463,7 +463,7 @@ func DefaultRedactColumnPatterns() []string {
 		`(?i)private[_-]?key`,
 		`(?i)credential`,
 		`(?i)session$`,
-		`(?i)session[_-]?(id|key|token|data|hash)$`,
+		`(?i)session[_-]?(id|key|token|data|hash|payload|value|blob|state)$`,
 		`(?i)sessid`,
 		`(?i)cookie`,
 	}

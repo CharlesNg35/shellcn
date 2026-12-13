@@ -42,5 +42,6 @@ const headingId = useId();
     >
       <slot />
     </div>
+    <slot name="footer" />
   </section>
 </template>

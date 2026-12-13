@@ -19,12 +19,19 @@ export function useCatalogRefresh(): void {
     conns.connections.some((c) => c.transport === TRANSPORT_AGENT),
   );
 
+  // A sibling tab that read the catalog within the period already shared the
+  // result, so this tab skips its own request.
+  const fresh = (ms: number, full = false) =>
+    conns.sharedWithin(ms * 0.9, full);
+
   function revalidate(): void {
-    if (conns.loaded) void conns.revalidate().catch(() => undefined);
+    if (!conns.loaded || fresh(CATALOG_REVALIDATE_MS)) return;
+    void conns.revalidate().catch(() => undefined);
   }
 
   function refreshPresence(): void {
-    if (conns.loaded) void conns.refresh().catch(() => undefined);
+    if (!conns.loaded || fresh(AGENT_PRESENCE_MS, true)) return;
+    void conns.refresh().catch(() => undefined);
   }
 
   const catalog = useIntervalFn(revalidate, CATALOG_REVALIDATE_MS, {

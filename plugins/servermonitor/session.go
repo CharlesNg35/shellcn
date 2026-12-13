@@ -34,7 +34,7 @@ func Connect(ctx context.Context, cfg plugin.ConnectConfig) (plugin.Session, err
 func (s *Session) HealthCheck(ctx context.Context) error {
 	_, err := s.backend.Overview(ctx)
 	if err != nil {
-		return fmt.Errorf("%w: server monitor: %v", plugin.ErrUnavailable, err)
+		return fmt.Errorf("%w: server monitor: %v", plugin.ErrUnavailable, err) //nolint:errorlint // a failed health check is unreachable whatever the backend classified
 	}
 	return nil
 }

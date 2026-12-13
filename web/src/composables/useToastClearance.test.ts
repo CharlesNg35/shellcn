@@ -4,11 +4,17 @@ import {
   effectScope,
   h,
   nextTick,
+  ref,
   useTemplateRef,
   type PropType,
 } from "vue";
 import { mount } from "@vue/test-utils";
-import { useToastClearance, useToastLift } from "./useToastClearance";
+import {
+  TOASTER_TOP,
+  useToastClearance,
+  useToastLift,
+  useToastPlacement,
+} from "./useToastClearance";
 
 function rect(top: number, left: number, right: number): DOMRect {
   return {
@@ -103,6 +109,31 @@ describe("toast clearance", () => {
     expect(lift.value).toBe(48);
     await region.setProps({ band: 96 });
     expect(lift.value).toBe(96);
+    scope.stop();
+  });
+
+  it("flips the toaster to the top when its stack no longer fits above a tall dock", async () => {
+    const scope = effectScope();
+    const stack = ref(64);
+    const placement = scope.run(() => useToastPlacement(372, stack, 16))!;
+    const dock = mount(Region, {
+      props: { box: rect(200, 260, 1280) },
+      attachTo: document.body,
+    });
+    await settle();
+    expect(placement.flipped.value).toBe(false);
+    expect(placement.lift.value).toBe(700);
+
+    stack.value = 3 * 64 + 2 * 14;
+    expect(placement.flipped.value).toBe(true);
+    expect(placement.lift.value).toBe(0);
+
+    await dock.setProps({ box: rect(900 - 400, 260, 1280) });
+    await settle();
+    expect(16 + 400 + stack.value).toBeLessThanOrEqual(900 - TOASTER_TOP);
+    expect(placement.flipped.value).toBe(false);
+    expect(placement.lift.value).toBe(400);
+    dock.unmount();
     scope.stop();
   });
 });

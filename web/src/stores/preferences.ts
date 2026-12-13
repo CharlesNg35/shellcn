@@ -25,6 +25,8 @@ export interface StoredPreferences {
   dateFormat: DateFormat;
   timeZone: string;
   editorKeymap: EditorKeymap;
+  // Below 1280px the app sidebar folds to a rail unless the user pins it open.
+  sidebarPinned: boolean;
 }
 
 export const DEFAULT_PREFERENCES: StoredPreferences = {
@@ -33,6 +35,7 @@ export const DEFAULT_PREFERENCES: StoredPreferences = {
   dateFormat: "locale",
   timeZone: LOCAL_TIME_ZONE,
   editorKeymap: "default",
+  sidebarPinned: false,
 };
 
 const STORAGE_KEY = "shellcn.preferences";
@@ -69,6 +72,7 @@ export function sanitizePreferences(
     dateFormat: oneOf(DATE_FORMATS, value.dateFormat, d.dateFormat),
     timeZone: isValidTimeZone(value.timeZone) ? value.timeZone : d.timeZone,
     editorKeymap: oneOf(EDITOR_KEYMAPS, value.editorKeymap, d.editorKeymap),
+    sidebarPinned: value.sidebarPinned === true,
   };
 }
 

@@ -48,6 +48,7 @@ const handle = computed(() =>
 );
 
 const { setPlaceholder } = usePersistentStagePanel({
+  stage: "wasm",
   stageKey,
   handle,
   watchSource: () => [

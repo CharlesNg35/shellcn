@@ -213,6 +213,40 @@ describe("TablePanel grid", () => {
     w.unmount();
   });
 
+  it("shows an inline action as a labeled button on every row and runs it for that row", async () => {
+    const w = mountGrid({ inlineActionIds: ["restart"] });
+    await flushPromises();
+    const buttons = w.findAll('[data-test="row-inline-action"]');
+    expect(buttons).toHaveLength(2);
+    expect(buttons[1].text()).toBe("Restart");
+    await buttons[1].trigger("click");
+    await flushPromises();
+    expect(urls.some((u) => u.includes("c.restart"))).toBe(true);
+    w.unmount();
+  });
+
+  it("names each inline button by its row and shows only the clicked row busy", async () => {
+    const w = mountGrid({ inlineActionIds: ["restart"] });
+    await flushPromises();
+    let buttons = w.findAll('[data-test="row-inline-action"]');
+    expect(buttons.map((b) => b.attributes("aria-label"))).toEqual([
+      "Restart alpha",
+      "Restart beta",
+    ]);
+    const listed = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input).includes("c.restart")
+        ? new Promise(() => {})
+        : listed(input, init),
+    );
+    await buttons[1].trigger("click");
+    await flushPromises();
+    buttons = w.findAll('[data-test="row-inline-action"]');
+    expect(buttons[1].attributes("disabled")).toBeDefined();
+    expect(buttons[0].attributes("disabled")).toBeUndefined();
+    w.unmount();
+  });
+
   it("offers a ⋮ menu on every row", async () => {
     const w = mountGrid({ menuActionIds: ["restart"] });
     await flushPromises();

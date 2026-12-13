@@ -71,9 +71,9 @@ async function onDelete(r: RecordingSummary): Promise<void> {
 }
 
 const statusSeverity: Record<RecordingStatus, string> = {
-  [RecordingStatus.Finalized]: "text-emerald-600 dark:text-emerald-400",
-  [RecordingStatus.Active]: "text-sky-600 dark:text-sky-400",
-  [RecordingStatus.Pending]: "text-amber-600 dark:text-amber-400",
+  [RecordingStatus.Finalized]: "text-emerald-700 dark:text-emerald-400",
+  [RecordingStatus.Active]: "text-sky-700 dark:text-sky-400",
+  [RecordingStatus.Pending]: "text-amber-700 dark:text-amber-400",
   [RecordingStatus.Failed]: "text-rose-600 dark:text-rose-300",
   [RecordingStatus.Discarded]: "text-muted-color",
 };

@@ -6,6 +6,7 @@ import { RECORDINGS_PAGE_SIZE, recordingsApi } from "../api/recordings";
 import AppIcon from "../components/AppIcon.vue";
 import AppPage from "../components/AppPage.vue";
 import SkeletonList from "../components/SkeletonList.vue";
+import PanelError from "../panels/shared/PanelError.vue";
 import RecordingsTable from "../components/recordings/RecordingsTable.vue";
 import type { RecordingFilters, RecordingSummary } from "../types/projection";
 
@@ -83,7 +84,12 @@ watch(filters, reload);
       </span>
     </div>
 
-    <p v-if="error" class="text-sm text-red-500">{{ error }}</p>
+    <PanelError
+      v-if="error"
+      :message="`Recordings could not be loaded: ${error}`"
+      retryable
+      @retry="reload"
+    />
     <SkeletonList v-else-if="loading && !hasItems" :rows="6" />
 
     <div

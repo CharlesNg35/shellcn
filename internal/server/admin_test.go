@@ -44,6 +44,7 @@ func TestAdminCreateUser(t *testing.T) {
 		`{"username":"b","role":"superuser","password":"pw"}`, // invalid role
 		`{"username":"","role":"viewer","password":"pw"}`,     // missing username
 		`{"username":"c","role":"viewer"}`,                    // missing password
+		`{"username":"` + strings.Repeat("u", 192) + `","role":"viewer","password":"s3cret-pw"}`,
 	} {
 		if resp := h.do(t, http.MethodPost, "/api/admin/users", "admin", strings.NewReader(body)); resp.Status != http.StatusBadRequest {
 			t.Errorf("invalid create %q: want 400, got %d", body, resp.Status)
@@ -145,6 +146,16 @@ func TestAdminResetTwoFactorRules(t *testing.T) {
 	_ = h.store.Users.SetTwoFactor(ctx, "admin2", []byte("s"), true, nil)
 	if s := reset("admin2", "root"); s != http.StatusOK {
 		t.Errorf("root reset admin: want 200, got %d", s)
+	}
+}
+
+func TestInvitationRejectsAnOverLongEmail(t *testing.T) {
+	h := newHarness(t)
+	email := strings.Repeat("e", 180) + "@example.com"
+	resp := h.do(t, http.MethodPost, "/api/admin/invitations", "admin",
+		strings.NewReader(`{"email":"`+email+`","role":"viewer"}`))
+	if resp.Status != http.StatusBadRequest || !strings.Contains(string(resp.Body), "longer than 191") {
+		t.Fatalf("over-long email: want 400 naming the limit, got %d %s", resp.Status, resp.Body)
 	}
 }
 

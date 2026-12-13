@@ -15,6 +15,7 @@ import ListChips from "../../shared/ListChips.vue";
 import { listItems } from "../../shared/listValue";
 import { boolValue } from "../../specialized/objectDetailFormat";
 import GridCellEditor from "./GridCellEditor.vue";
+import RowInlineActions from "../RowInlineActions.vue";
 import TreeToggle from "../tree/TreeToggle.vue";
 import { treeCellPadding } from "../tree/treeIndent";
 import { useGrid } from "./gridContext";
@@ -259,6 +260,20 @@ const CELL = gridClasses.bodyCell;
           :size="15"
         />
       </Button>
+    </td>
+    <td
+      v-if="g.showMenu.value && g.inlineActions.value.length"
+      v-bind="g.inlineBinding.value.cell"
+      :class="CELL"
+      :style="g.inlineBinding.value.style"
+    >
+      <RowInlineActions
+        v-if="!bare"
+        :actions="g.inlineActions.value"
+        :row="row"
+        :busy-id="g.inlineBusy(row)"
+        @run="(a) => g.runInline(a, row)"
+      />
     </td>
     <td
       v-if="g.showMenu.value"

@@ -18,6 +18,7 @@ const props = defineProps<{
   modelValue?: string;
   state?: CredentialRefState;
   inputId?: string;
+  labelledBy?: string;
   invalid?: boolean;
   describedBy?: string;
 }>();
@@ -117,6 +118,7 @@ watch(() => [props.selector, requestProtocol.value], load, { immediate: true });
     <Select
       v-else
       :input-id="inputId"
+      :aria-labelledby="labelledBy"
       :invalid="invalid"
       :aria-describedby="describedBy"
       :model-value="modelValue"
