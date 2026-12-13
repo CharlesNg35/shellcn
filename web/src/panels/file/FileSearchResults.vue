@@ -7,7 +7,7 @@ import AppAlert from "@/components/AppAlert.vue";
 import PanelError from "../shared/PanelError.vue";
 import type { FileEntry, FileSearchResult } from "@/types/projection";
 import { naturalCompare } from "@/lib/naturalCompare";
-import { formatBytes, iconFor } from "./fileTypes";
+import { entryIcon, formatBytes } from "./fileTypes";
 import { relativeTo, SEARCH_LIMIT_TEXT } from "./composables/useFileSearch";
 import FileEmptyState from "./FileEmptyState.vue";
 
@@ -41,17 +41,39 @@ const heading = computed(() => {
   return `${n} ${n === 1 ? "match" : "matches"} for “${props.term}” in ${props.root}`;
 });
 
+// One tab stop for the list; arrows, Home and End move it, Enter or Space
+// acts on the focused match.
 const list = ref<HTMLElement | null>(null);
-function onKeydown(event: KeyboardEvent): void {
-  if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-  const rows = [
-    ...(list.value?.querySelectorAll<HTMLElement>("button[data-hit]") ?? []),
-  ];
-  const at = rows.indexOf(document.activeElement as HTMLElement);
-  const next = rows[at + (event.key === "ArrowDown" ? 1 : -1)];
-  if (!next) return;
-  event.preventDefault();
-  next.focus();
+const active = ref(0);
+
+function activate(entry: FileEntry): void {
+  if (entry.isDir) emit("open", entry);
+  else emit("reveal", entry);
+}
+
+function focusHit(index: number): void {
+  const n = items.value.length;
+  if (!n) return;
+  active.value = Math.max(0, Math.min(n - 1, index));
+  list.value
+    ?.querySelector<HTMLElement>(`[data-hit="${active.value}"]`)
+    ?.focus();
+}
+
+function onKeydown(event: KeyboardEvent, index: number): void {
+  const moves: Record<string, number> = {
+    ArrowDown: index + 1,
+    ArrowUp: index - 1,
+    Home: 0,
+    End: items.value.length - 1,
+  };
+  if (event.key in moves) {
+    event.preventDefault();
+    focusHit(moves[event.key]!);
+  } else if (event.key === "Enter" || event.key === " ") {
+    event.preventDefault();
+    activate(items.value[index]!);
+  }
 }
 
 function parentLabel(entry: FileEntry): string {
@@ -121,55 +143,52 @@ function parentLabel(entry: FileEntry): string {
       <ul
         v-else
         ref="list"
-        class="divide-y divide-surface-100 dark:divide-surface-800/70"
+        role="listbox"
         aria-label="Matches"
-        @keydown="onKeydown"
+        class="divide-y divide-surface-100 dark:divide-surface-800/70"
       >
         <li
-          v-for="entry in items"
+          v-for="(entry, i) in items"
           :key="entry.path"
-          class="group flex items-center hover:bg-surface-100 dark:hover:bg-surface-800"
+          role="option"
+          :data-hit="i"
+          :aria-selected="i === active"
+          :aria-label="entry.path"
+          :tabindex="i === active ? 0 : -1"
+          :title="
+            entry.isDir
+              ? `Open ${entry.path}`
+              : `Show ${entry.path} in its folder`
+          "
+          class="group flex cursor-default items-center gap-2 px-3 py-2 text-sm outline-none select-none hover:bg-surface-100 focus-visible:ring-2 focus-visible:ring-primary-500/35 focus-visible:ring-inset dark:hover:bg-surface-800"
+          @click="activate(entry)"
+          @focus="active = i"
+          @keydown="onKeydown($event, i)"
         >
-          <button
-            type="button"
-            data-hit
-            class="flex w-full min-w-0 items-center gap-2 px-3 py-2 text-left text-sm focus-visible:ring-2 focus-visible:ring-primary-500/35 focus-visible:outline-none focus-visible:ring-inset"
-            :aria-label="
-              entry.isDir ? `Open ${entry.path}` : `Show ${entry.path}`
+          <AppIcon
+            :icon="{ type: 'lucide', value: entryIcon(entry) }"
+            :size="16"
+            class="shrink-0"
+            :class="
+              entry.isDir
+                ? 'text-amber-500 dark:text-amber-400'
+                : 'text-surface-400'
             "
-            :title="entry.path"
-            @click="entry.isDir ? emit('open', entry) : emit('reveal', entry)"
+          />
+          <span class="min-w-0 truncate text-surface-700 dark:text-surface-200">
+            {{ entry.name }}
+          </span>
+          <span
+            v-if="parentLabel(entry)"
+            class="min-w-0 flex-1 truncate text-xs text-surface-400"
+            >in {{ parentLabel(entry) }}</span
           >
-            <AppIcon
-              :icon="{
-                type: 'lucide',
-                value: iconFor(entry.name, entry.isDir),
-              }"
-              :size="16"
-              class="shrink-0"
-              :class="
-                entry.isDir
-                  ? 'text-amber-500 dark:text-amber-400'
-                  : 'text-surface-400'
-              "
-            />
-            <span
-              class="min-w-0 truncate text-surface-700 dark:text-surface-200"
-            >
-              {{ entry.name }}
-            </span>
-            <span
-              v-if="parentLabel(entry)"
-              class="min-w-0 flex-1 truncate text-xs text-surface-400"
-              >in {{ parentLabel(entry) }}</span
-            >
-            <span v-else class="flex-1" />
-            <span
-              v-if="!entry.isDir && entry.size !== undefined"
-              class="shrink-0 text-xs text-surface-400 tabular-nums"
-              >{{ formatBytes(entry.size) }}</span
-            >
-          </button>
+          <span v-else class="flex-1" />
+          <span
+            v-if="!entry.isDir && entry.size !== undefined"
+            class="shrink-0 text-xs text-surface-400 tabular-nums"
+            >{{ formatBytes(entry.size) }}</span
+          >
         </li>
       </ul>
     </div>

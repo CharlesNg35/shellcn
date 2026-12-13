@@ -204,7 +204,9 @@ describe("FileBrowserPanel browsing", () => {
     expect(w.text()).toContain("1 match for “conf” in /srv");
     expect(w.text()).toContain("Deeper folders were not searched");
 
-    await w.get('button[aria-label="Show /srv/app/app.conf"]').trigger("click");
+    await w
+      .get('[role="option"][aria-label="/srv/app/app.conf"]')
+      .trigger("click");
     await flushPromises();
     expect(w.find('[aria-label="Search results"]').exists()).toBe(false);
     expect(

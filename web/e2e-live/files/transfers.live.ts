@@ -210,7 +210,7 @@ test("files: recursive search finds names in subfolders and shows a hit in place
   await snap(page, "search results");
 
   await results
-    .getByRole("button", { name: `Show /data/${work}/a/b/c/Target.conf` })
+    .getByRole("option", { name: `/data/${work}/a/b/c/Target.conf` })
     .click();
   await expect(results).toBeHidden();
   await expect(
