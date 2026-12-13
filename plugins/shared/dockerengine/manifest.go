@@ -14,6 +14,9 @@ type Engine struct {
 	// EngineShell offers a daemon shell in a helper container with the socket
 	// mounted.
 	EngineShell bool
+	// ComposeEditor offers editing a Compose project's file on the host, then
+	// validating and deploying it, through a helper container on the socket.
+	ComposeEditor bool
 	// StartStates and StopStates are the container states the Start and
 	// Stop/Restart/Kill actions are offered in.
 	StartStates []string
@@ -316,12 +319,37 @@ func (e Engine) composeResource() plugin.ResourceType {
 		},
 		Detail: plugin.DetailView{
 			Header: plugin.HeaderSpec{Title: "${resource.name}", StatusField: "status", Severities: ComposeSeverities()},
-			Tabs: []plugin.Panel{
+			Tabs: append([]plugin.Panel{
 				e.overviewTab("compose", ComposeOverviewDetailConfig(), project),
 				{Key: "containers", Label: "Containers", Icon: plugin.Lucide("box"), Type: plugin.PanelTable, Source: e.source("compose.containers", project), Config: plugin.TableConfig{Columns: ContainerColumns(), EmptyText: "No containers found in this project.", RefreshIntervalMs: 5000}},
 				{Key: "services", Label: "Services", Icon: plugin.Lucide("workflow"), Type: plugin.PanelTable, Source: e.source("compose.services", project), Config: plugin.TableConfig{Columns: composeServiceColumns(), EmptyText: "No Compose services found in this project.", RefreshIntervalMs: 5000}},
 				{Key: "logs", Label: "Logs", Icon: plugin.Lucide("scroll-text"), Type: plugin.PanelLogStream, Source: &plugin.DataSource{RouteID: e.id("compose.logs"), Method: plugin.MethodWS, Params: map[string]string{"project": "${resource.uid}", "tail": "200", "follow": "true", "timestamps": "true"}}, Config: plugin.LogStreamConfig{Since: true, Tail: true}},
-			},
+			}, e.composeFileTab(project)...),
 		},
 	}
+}
+
+// composeFileTab edits the project's Compose file: Review shows the diff after
+// `docker compose config` accepts the edit, and Deploy writes it and runs up.
+func (e Engine) composeFileTab(project map[string]string) []plugin.Panel {
+	if !e.ComposeEditor {
+		return nil
+	}
+	return []plugin.Panel{{
+		Key: "file", Label: "Compose file", Icon: plugin.Lucide("file-code"), Type: plugin.PanelCodeEditor,
+		Source:      e.source("compose.file", project),
+		VisibleWhen: &plugin.Condition{AllOf: []plugin.Rule{{Field: "config", Op: plugin.OpNotEmpty}}},
+		Config: plugin.CodeEditorConfig{
+			Language:         "yaml",
+			SaveRouteID:      e.id("compose.apply"),
+			SaveMethod:       plugin.MethodPost,
+			SaveParams:       project,
+			RefreshField:     "content",
+			DryRunKey:        "dryRun",
+			OriginalKey:      "original",
+			SaveLabel:        "Deploy",
+			ReviewBeforeSave: true,
+			SaveToast:        &plugin.SaveToast{Summary: "Deployed"},
+		},
+	}}
 }

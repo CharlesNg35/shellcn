@@ -10,7 +10,7 @@ import (
 
 type Plugin struct{}
 
-var engine = dockerengine.Engine{Prefix: "docker", Title: "Docker", EngineShell: true}
+var engine = dockerengine.Engine{Prefix: "docker", Title: "Docker", EngineShell: true, ComposeEditor: true}
 
 func New() *Plugin { return &Plugin{} }
 

@@ -124,7 +124,7 @@ func TestManifestDeclaresDockerWorkspace(t *testing.T) {
 		t.Fatal("missing compose resource")
 		return
 	}
-	wantComposeTabs := []string{"overview", "containers", "services", "logs"}
+	wantComposeTabs := []string{"overview", "containers", "services", "logs", "file"}
 	if len(composeRes.Detail.Tabs) != len(wantComposeTabs) {
 		t.Fatalf("compose detail tabs = %d, want %d", len(composeRes.Detail.Tabs), len(wantComposeTabs))
 	}
