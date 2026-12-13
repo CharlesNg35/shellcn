@@ -1,0 +1,5 @@
+# Dev-only advisories in @vue/test-utils > js-beautify: its CLI is the only
+# user of glob and editorconfig's minimatch, and tests never run that CLI.
+overrides:
+  "js-beautify>glob": "^14.0.6"
+  "editorconfig>minimatch": "^11.0.8"
