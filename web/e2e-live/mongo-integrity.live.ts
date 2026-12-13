@@ -172,7 +172,7 @@ test("saving a document from the editor keeps every BSON type", async ({
 
   await editor.getByText("trailing", { exact: false }).first().dblclick();
   await page.keyboard.insertText("edited");
-  await main.getByRole("button", { name: "Save" }).click();
+  await main.getByRole("button", { name: "Save", exact: true }).click();
   await expect(main.getByText("Saved")).toBeVisible();
   await page
     .getByRole("tree")
@@ -238,7 +238,7 @@ test("saving over a field someone else added is a conflict", async ({
   try {
     await editor.getByText("trailing", { exact: false }).first().dblclick();
     await page.keyboard.insertText("mine");
-    await main.getByRole("button", { name: "Save" }).click();
+    await main.getByRole("button", { name: "Save", exact: true }).click();
     const conflict = main.locator('[data-test="save-conflict"]');
     await expect(conflict).toContainText("changed on the server");
     expect(
