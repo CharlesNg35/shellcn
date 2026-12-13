@@ -903,7 +903,9 @@ export const primeVuePassthrough = {
 
   popover: {
     root: "z-50 mt-1.5 rounded-lg border border-surface-200 bg-surface-0 shadow-lg ring-1 ring-surface-950/5 dark:border-surface-700 dark:bg-surface-900 dark:ring-surface-0/5",
-    content: "p-3",
+    // Taller content scrolls inside: the page scrolling or the window
+    // resizing would close the popover.
+    content: "max-h-[calc(100dvh-6rem)] overflow-y-auto overscroll-contain p-3",
     transition: overlayTransition,
   },
 
