@@ -742,13 +742,7 @@ test("a palette action runs once and never replays when the workspace comes back
   await page.getByRole("link", { name: "Settings", exact: true }).click();
   await expect(page).toHaveURL(/\/settings/);
 
-  await page
-    .getByRole("searchbox", { name: "Filter connections" })
-    .fill(conn.name);
-  await page
-    .getByRole("navigation", { name: "Connections" })
-    .getByRole("button", { name: `Open ${conn.name}`, exact: true })
-    .click();
+  await selectConnection(page, conn.name, { goto: false });
   await main(page)
     .getByRole("button", { name: "Connect", exact: true })
     .click();

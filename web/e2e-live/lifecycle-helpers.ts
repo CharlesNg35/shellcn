@@ -1,6 +1,6 @@
 import type { APIRequestContext, Locator, Page } from "@playwright/test";
 import { docker, targetContainer } from "./docker";
-import { expect } from "./fixtures";
+import { expect, selectConnection } from "./fixtures";
 import { measureHeap } from "./heap";
 import { parseMetrics } from "./server";
 
@@ -62,11 +62,7 @@ export function newPids(now: Set<number>, before: Set<number>): number[] {
 }
 
 export async function openWorkspace(page: Page, name: string): Promise<void> {
-  await page.getByRole("searchbox", { name: "Filter connections" }).fill(name);
-  await page
-    .getByRole("navigation", { name: "Connections" })
-    .getByRole("button", { name: `Open ${name}`, exact: true })
-    .click();
+  await selectConnection(page, name, { goto: false });
   const main = page.getByRole("main");
   const connect = main.getByRole("button", { name: "Connect", exact: true });
   const disconnect = main.getByRole("button", { name: "Disconnect" });
