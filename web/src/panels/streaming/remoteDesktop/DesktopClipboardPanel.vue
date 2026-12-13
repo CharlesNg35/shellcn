@@ -4,10 +4,12 @@ import Button from "primevue/button";
 import Textarea from "primevue/textarea";
 import ToggleSwitch from "primevue/toggleswitch";
 import { useClipboard } from "@vueuse/core";
+import { CLIPBOARD_LIMIT_LABEL, tooLargeToSend } from "./clipboardLimit";
 
 const props = defineProps<{
   syncsClipboard: boolean;
   remoteText: string;
+  remoteTooLarge?: boolean;
   error: string | null;
   disabled?: boolean;
 }>();
@@ -22,10 +24,14 @@ const autoSync = defineModel<boolean>("autoSync", { default: false });
 const inputId = useId();
 const autoSyncId = useId();
 const { copy, copied } = useClipboard({ legacy: true });
-const sent = ref<"clipboard" | "typed" | null>(null);
+const sent = ref<"clipboard" | "typed" | "too-large" | null>(null);
 
 function deliver(kind: "clipboard" | "typed"): void {
   if (!text.value) return;
+  if (kind === "clipboard" && tooLargeToSend(text.value)) {
+    sent.value = "too-large";
+    return;
+  }
   if (kind === "clipboard") emit("send", text.value);
   else emit("type", text.value);
   sent.value = kind;
@@ -77,6 +83,10 @@ function deliver(kind: "clipboard" | "typed"): void {
         <template v-if="sent === 'clipboard'"
           >Sent. Paste it on the remote side (usually Ctrl+V).</template
         >
+        <span v-else-if="sent === 'too-large'" class="text-rose-500"
+          >Too large to send: the clipboard limit is
+          {{ CLIPBOARD_LIMIT_LABEL }}. Nothing was sent.</span
+        >
         <template v-else-if="sent === 'typed'"
           >Typed into the focused remote field.</template
         >
@@ -104,7 +114,9 @@ function deliver(kind: "clipboard" | "typed"): void {
         class="max-h-28 overflow-auto rounded-md bg-surface-100 p-2 text-xs break-all whitespace-pre-wrap dark:bg-surface-800"
         data-testid="remote-clipboard"
         >{{
-          props.remoteText || "Nothing copied on the remote side yet."
+          props.remoteTooLarge
+            ? `The last remote copy is larger than ${CLIPBOARD_LIMIT_LABEL}, too large to show or sync. Copy less on the remote side.`
+            : props.remoteText || "Nothing copied on the remote side yet."
         }}</pre>
       <div class="mt-1 flex items-start justify-between gap-3">
         <label :for="autoSyncId" class="text-surface-700 dark:text-surface-200">

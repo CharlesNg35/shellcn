@@ -39,6 +39,9 @@ func credentialKinds() []plugin.CredentialKindInfo {
 	}
 }
 
+// RDP carries the start program and folder in 512-byte UTF-16 fields.
+var startPathLimit = []plugin.Validator{{Type: plugin.ValidatorMax, Value: 255, Message: "At most 255 characters."}}
+
 func configSchema(protocol string) plugin.Schema {
 	hostValidators := []plugin.Validator{{Type: plugin.ValidatorRegex, Value: `^[^ \t\r\n\f\v/]+$`, Message: "Enter a host name or IP address, not a URL."}}
 	return plugin.Schema{Groups: []plugin.Group{
@@ -81,8 +84,8 @@ func configSchema(protocol string) plugin.Schema {
 		}},
 		{Name: "Session", Fields: []plugin.Field{
 			{Key: fieldKeyboard, Label: "Remote keyboard layout", Type: plugin.FieldSelect, Default: keyboardUS, Options: keyboardOptions(), Help: "The layout the remote session uses for your keys; pick the one your own keyboard has. On any layout but English (US), text sent with Type it and input from an IME or a phone keyboard is typed as Unicode, which some servers (FreeRDP, xrdp) drop for characters they cannot map."},
-			{Key: fieldStartProgram, Label: "Start program", Type: plugin.FieldText, Placeholder: "C:\\Windows\\System32\\notepad.exe", Help: "Runs this program instead of the desktop shell when the session starts. The server must allow it (Windows: the \"Start a program on connection\" policy)."},
-			{Key: fieldStartFolder, Label: "Start in folder", Type: plugin.FieldText, Placeholder: "C:\\Users\\Public", VisibleWhen: &plugin.Condition{AllOf: []plugin.Rule{{Field: fieldStartProgram, Op: plugin.OpNotEmpty}}}},
+			{Key: fieldStartProgram, Label: "Start program", Type: plugin.FieldText, Placeholder: "C:\\Windows\\System32\\notepad.exe", Validators: startPathLimit, Help: "Runs this program instead of the desktop shell when the session starts, at most 255 characters with its arguments. The server must allow it (Windows: the \"Start a program on connection\" policy)."},
+			{Key: fieldStartFolder, Label: "Start in folder", Type: plugin.FieldText, Validators: startPathLimit, Placeholder: "C:\\Users\\Public", VisibleWhen: &plugin.Condition{AllOf: []plugin.Rule{{Field: fieldStartProgram, Op: plugin.OpNotEmpty}}}},
 		}},
 	}}
 }

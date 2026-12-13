@@ -1,5 +1,5 @@
 import { computed, ref, watch, type Ref } from "vue";
-import { useLocalStorage } from "@vueuse/core";
+import { useUserStorage } from "@/composables/useUserStorage";
 import type { RemoteDesktopPanelConfig } from "@/types/projection";
 import type { KeyCombo } from "./keys";
 import type { RemoteDesktopSession } from "./types";
@@ -35,9 +35,16 @@ export function useDesktopControls(opts: Options) {
       if (!viewOnlyLocked.value) prefs.viewOnly.value = on;
     },
   });
-  const clipboardSync = useLocalStorage<Record<string, boolean>>(
-    "shellcn.desktop.clipboard-sync",
+  const clipboardSync = useUserStorage<Record<string, boolean>>(
+    "desktop.clipboard-sync",
     {},
+    {
+      key: "shellcn.desktop.clipboard-sync",
+      read: (value) =>
+        value && typeof value === "object"
+          ? (value as Record<string, boolean>)
+          : undefined,
+    },
   );
   const autoSyncClipboard = computed<boolean>({
     get: () =>

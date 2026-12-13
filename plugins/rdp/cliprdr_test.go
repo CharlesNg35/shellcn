@@ -190,18 +190,33 @@ func TestDataRequestWithoutLocalTextFails(t *testing.T) {
 	}
 }
 
-func TestOversizedClipboardIsDropped(t *testing.T) {
+func TestOversizedRemoteCopyArrivesCutAndTheChannelKeepsWorking(t *testing.T) {
 	s := newClipServer(t)
 	ready(s, true)
 	s.take()
-	s.deliver(clipPDU(cbFormatList, 0, append(binary.LittleEndian.AppendUint32(nil, cfUnicodeText), 0, 0)), channelChunk)
-	pdu := binary.LittleEndian.AppendUint32(nil, maxClipboardBytes+1)
-	pdu = binary.LittleEndian.AppendUint32(pdu, channelFlagFirst)
-	s.c.receive(append(pdu, clipPDU(cbFormatDataResponse, cbResponseOK, utf16le("x"))...))
-	pdu = binary.LittleEndian.AppendUint32(nil, maxClipboardBytes+1)
-	pdu = binary.LittleEndian.AppendUint32(pdu, channelFlagLast)
-	s.c.receive(append(pdu, 0, 0))
-	if len(s.remote) != 0 {
-		t.Fatalf("oversized clipboard reached the browser: %q", s.remote)
+	list := append(binary.LittleEndian.AppendUint32(nil, cfUnicodeText), 0, 0)
+	s.deliver(clipPDU(cbFormatList, 0, list), channelChunk)
+	huge := strings.Repeat("x", 3<<20)
+	s.deliver(clipPDU(cbFormatDataResponse, cbResponseOK, utf16le(huge)), channelChunk)
+	if len(s.remote) != 1 {
+		t.Fatalf("%d remote copies, want the cut one", len(s.remote))
+	}
+	if n := len(s.remote[0]); n < 1<<20 || n >= len(huge) {
+		t.Fatalf("cut copy is %d bytes, want at least the 1 MiB the browser shows as too large", n)
+	}
+	s.deliver(clipPDU(cbFormatList, 0, list), channelChunk)
+	s.deliver(clipPDU(cbFormatDataResponse, cbResponseOK, utf16le("still ok")), channelChunk)
+	if len(s.remote) != 2 || s.remote[1] != "still ok" {
+		t.Fatalf("after an oversized copy the clipboard stopped: %q", s.remote[1:])
+	}
+}
+
+func TestOversizedNonTextMessagesAreDropped(t *testing.T) {
+	s := newClipServer(t)
+	ready(s, true)
+	s.take()
+	s.deliver(clipPDU(cbFormatList, 0, make([]byte, maxClipboardBytes+10)), channelChunk)
+	if kinds := s.take(); len(kinds) != 0 {
+		t.Fatalf("a cut format list was answered: %v", kinds)
 	}
 }

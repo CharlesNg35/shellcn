@@ -21,6 +21,7 @@ const props = defineProps<{
   syncsClipboard: boolean;
   rate: ConnectionRate | null;
   remoteText: string;
+  remoteTooLarge?: boolean;
   clipboardError: string | null;
   fullscreen: boolean;
   viewOnlyLocked?: boolean;
@@ -192,6 +193,7 @@ function focusFirst(): void {
             v-model:auto-sync="autoSyncClipboard"
             :syncs-clipboard="syncsClipboard"
             :remote-text="remoteText"
+            :remote-too-large="remoteTooLarge"
             :error="clipboardError"
             :disabled="!ready || viewOnly"
             @send="emit('sendClipboard', $event)"

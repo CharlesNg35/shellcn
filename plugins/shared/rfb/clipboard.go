@@ -34,17 +34,36 @@ var errClipboardTooLarge = errors.New("clipboard text exceeds the size limit")
 // SetRemoteClipboard offers text copied on the remote desktop to the browser.
 // A browser that speaks Extended Clipboard is notified and fetches the UTF-8
 // text; any other gets plain cut text with characters outside ISO 8859-1
-// replaced by "?".
+// replaced by "?". A desktop served without a clipboard sink (view only)
+// never offers it.
 func (s *FramebufferServer) SetRemoteClipboard(text string) {
 	text = truncateUTF8(text, maxCutText)
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.served && !s.takesClipboardLocked() {
+		return
+	}
+	s.remoteText = &text
+	if s.served {
+		s.offerRemoteTextLocked()
+	}
+}
+
+func (s *FramebufferServer) takesClipboardLocked() bool {
+	_, ok := s.sink.(ClipboardSink)
+	return ok
+}
+
+func (s *FramebufferServer) offerRemoteTextLocked() {
+	if !s.takesClipboardLocked() {
+		s.remoteText = nil
+		return
+	}
 	if s.extClip {
-		s.remoteText = &text
 		s.queueLocked(extendedCutText(clipActionNotify|clipFormatText, nil))
 		return
 	}
-	s.queueLocked(serverCutText(latin1Bytes(text)))
+	s.queueLocked(serverCutText(latin1Bytes(*s.remoteText)))
 }
 
 // queueLocked hands a message to the write pump, which sends it between
@@ -55,7 +74,7 @@ func (s *FramebufferServer) queueLocked(msg []byte) {
 }
 
 func (s *FramebufferServer) enableExtendedClipboardLocked() {
-	if _, ok := s.sink.(ClipboardSink); !ok || s.extClip {
+	if !s.takesClipboardLocked() || s.extClip {
 		return
 	}
 	s.extClip = true
@@ -64,9 +83,13 @@ func (s *FramebufferServer) enableExtendedClipboardLocked() {
 	s.queueLocked(extendedCutText(clipActionCaps|clipActionRequest|clipActionPeek|clipActionNotify|clipActionProvide|clipFormatText, caps))
 }
 
-// readExtendedCutText handles an Extended Clipboard message of n bytes.
+// readExtendedCutText handles an Extended Clipboard message of n bytes. One
+// from a client that never negotiated the extension is read and dropped.
 func (s *FramebufferServer) readExtendedCutText(n int64) error {
-	if n < 4 || n > maxCutText {
+	s.mu.Lock()
+	negotiated := s.extClip
+	s.mu.Unlock()
+	if !negotiated || n < 4 || n > maxCutText {
 		_, err := io.CopyN(io.Discard, s.rw, n)
 		return err
 	}
@@ -75,6 +98,12 @@ func (s *FramebufferServer) readExtendedCutText(n int64) error {
 		return err
 	}
 	flags := binary.BigEndian.Uint32(body)
+	if flags&clipActionCaps != 0 {
+		// The sizes a client declares bound only unsolicited Provide messages.
+		// Remote text is always announced with Notify and provided on request,
+		// so they never constrain it.
+		return nil
+	}
 	actions, text := flags&clipActionMask, flags&clipFormatText != 0
 	switch actions {
 	case clipActionNotify:

@@ -1,20 +1,31 @@
 import { computed, ref, type Ref } from "vue";
-import { useLocalStorage } from "@vueuse/core";
+import { useUserStorage } from "@/composables/useUserStorage";
 
 const RECENT_LIMIT = 8;
 
+function asFolderMap(value: unknown): Record<string, string[]> | undefined {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, string[]>)
+    : undefined;
+}
+
 // Browser-style back/forward over visited folders, plus recent and bookmarked
-// folders remembered per connection.
+// folders remembered per connection for the signed-in user.
 export function useFolderHistory(storageKey: () => string, cwd: Ref<string>) {
   const back = ref<string[]>([]);
   const forward = ref<string[]>([]);
-  const recent = useLocalStorage<Record<string, string[]>>(
-    "shellcn.files.recent",
+  const recent = useUserStorage<Record<string, string[]>>(
+    "files.recent",
     {},
+    {
+      key: "shellcn.files.recent",
+      read: asFolderMap,
+    },
   );
-  const bookmarks = useLocalStorage<Record<string, string[]>>(
-    "shellcn.files.bookmarks",
+  const bookmarks = useUserStorage<Record<string, string[]>>(
+    "files.bookmarks",
     {},
+    { key: "shellcn.files.bookmarks", read: asFolderMap },
   );
 
   const recentFolders = computed(() =>

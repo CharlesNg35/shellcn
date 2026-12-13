@@ -144,6 +144,7 @@ type FramebufferServer struct {
 
 	extClip    bool    // client speaks Extended Clipboard and the sink takes text
 	remoteText *string // remote clipboard text awaiting the client's request
+	served     bool    // Serve has set the sink
 	outbox     [][]byte
 }
 
@@ -164,6 +165,10 @@ func NewFramebufferServer(rw io.ReadWriter, width, height int) *FramebufferServe
 func (s *FramebufferServer) Serve(sink InputSink) error {
 	s.mu.Lock()
 	s.sink = sink
+	s.served = true
+	if s.remoteText != nil {
+		s.offerRemoteTextLocked()
+	}
 	s.mu.Unlock()
 	if err := ServerHandshakeNone(s.rw); err != nil {
 		return err

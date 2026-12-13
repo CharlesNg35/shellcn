@@ -150,3 +150,54 @@ func TestExtendedClipboardRefusesAnInflationBomb(t *testing.T) {
 		t.Fatalf("clipboard = %q, want only the well-formed text", clip)
 	}
 }
+
+func TestExtendedMessagesNeedNegotiation(t *testing.T) {
+	sink := &recordingSink{}
+	s, cli := startClipboard(t, sink, encRaw)
+	send(t, cli, clientProvide(t, "smuggled"))
+	s.SetRemoteClipboard("after")
+	if got := readCutText(t, cli); got.extended || string(got.body) != "after" {
+		t.Fatalf("got %+v, want the plain cut text that follows", got)
+	}
+	if _, _, clip := sink.snapshot(); len(clip) != 0 {
+		t.Fatalf("an unnegotiated provide reached the sink: %q", clip)
+	}
+}
+
+func TestRemoteTextIsNeverProvidedUnasked(t *testing.T) {
+	s, cli := startClipboard(t, &recordingSink{}, encRaw, pseudoEncodingExtendedClipboard)
+	readCutText(t, cli)
+	// noVNC's caps: text with an unsolicited size of 0.
+	send(t, cli, clientExtended(clipActionCaps|clipActionRequest|clipActionNotify|clipActionProvide|clipFormatText, binary.BigEndian.AppendUint32(nil, 0)))
+	s.SetRemoteClipboard("0123456789")
+	if n := readCutText(t, cli); n.flags != clipActionNotify|clipFormatText {
+		t.Fatalf("remote copy sent with %#x, want a notify the client answers with a request", n.flags)
+	}
+	send(t, cli, clientExtended(clipActionRequest|clipFormatText, nil))
+	if p := readCutText(t, cli); p.flags != clipActionProvide|clipFormatText {
+		t.Fatalf("answer flags %#x, want provide text", p.flags)
+	}
+}
+
+func TestViewOnlyDesktopNeverOffersRemoteText(t *testing.T) {
+	s, cli := startClipboard(t, nil, encRaw, pseudoEncodingExtendedClipboard)
+	s.SetRemoteClipboard("secret")
+	_ = cli.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
+	if n, _ := cli.Read(make([]byte, 64)); n != 0 {
+		t.Fatalf("a view-only desktop sent %d bytes of clipboard", n)
+	}
+}
+
+func TestRemoteTextSetBeforeServeIsOfferedOnce(t *testing.T) {
+	srv, cli := pipe(t)
+	s := NewFramebufferServer(srv, 4, 4)
+	s.SetRemoteClipboard("early")
+	go func() { _ = s.Serve(&recordingSink{}) }()
+	clientHandshake(t, cli)
+	if _, err := io.ReadFull(cli, make([]byte, 24+len("ShellCN"))); err != nil {
+		t.Fatal(err)
+	}
+	if got := readCutText(t, cli); string(got.body) != "early" {
+		t.Fatalf("got %+v, want the early copy", got)
+	}
+}

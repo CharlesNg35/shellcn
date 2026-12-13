@@ -1,6 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { mount, flushPromises } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
+import { useAuthStore } from "@/stores/auth";
+import { userStorageKey } from "@/composables/useUserStorage";
 import { createRouter, createMemoryHistory } from "vue-router";
 import { installFetch } from "../test/fetchMock";
 import { useConnectionsStore } from "../stores/connections";
@@ -70,6 +72,7 @@ const scrollTopDescriptor = Object.getOwnPropertyDescriptor(
 beforeEach(() => {
   setActivePinia(createPinia());
   localStorage.clear();
+  useAuthStore().user = { id: "u1", username: "u1", roles: [] };
   scrollTops = [];
   Object.defineProperty(Element.prototype, "scrollTop", {
     configurable: true,
@@ -165,7 +168,9 @@ describe("ConnectionSidebar", () => {
     );
     expect(
       JSON.parse(
-        localStorage.getItem("shellcn:connection-folders:expanded") ?? "{}",
+        localStorage.getItem(
+          userStorageKey("u1", "connection-folders.expanded"),
+        ) ?? "{}",
       ),
     ).toMatchObject({ f2: true });
   });
@@ -314,7 +319,7 @@ describe("ConnectionSidebar", () => {
       return { body: { ok: true } };
     });
     localStorage.setItem(
-      "shellcn:connection-folders:expanded",
+      userStorageKey("u1", "connection-folders.expanded"),
       JSON.stringify({ f1: true }),
     );
     const conns = useConnectionsStore();
@@ -396,7 +401,7 @@ describe("ConnectionSidebar", () => {
   it("exposes a tree with positions and roving arrow-key focus", async () => {
     installFetch(() => ({ body: { ok: true } }));
     localStorage.setItem(
-      "shellcn:connection-folders:expanded",
+      userStorageKey("u1", "connection-folders.expanded"),
       JSON.stringify({ f2: true }),
     );
     const conns = useConnectionsStore();

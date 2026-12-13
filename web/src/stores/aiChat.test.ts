@@ -1,5 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { setActivePinia, createPinia } from "pinia";
+import { useAuthStore } from "@/stores/auth";
+import { userStorageKey } from "@/composables/useUserStorage";
 import { computed, nextTick, watch } from "vue";
 import { nextAnimationFrame } from "../test/animationFrame";
 import type {
@@ -72,6 +74,7 @@ beforeEach(() => {
   localStorage.clear();
   setActivePinia(createPinia());
   listConversations.mockClear();
+  useAuthStore().user = { id: "u1", username: "u1", roles: [] };
   getConversation.mockReset();
   messages.mockReset();
   renameConversation.mockReset();
@@ -774,6 +777,7 @@ describe("aiChat store", () => {
     store.setProvider(CONN, "p2");
 
     setActivePinia(createPinia());
+    useAuthStore().user = { id: "u1", username: "u1", roles: [] };
     const next = useAiChatStore();
     await next.loadProviders();
 
@@ -782,7 +786,7 @@ describe("aiChat store", () => {
 
   it("falls back when the remembered provider no longer exists", async () => {
     localStorage.setItem(
-      "shellcn:ai:selected-provider",
+      userStorageKey("u1", "ai.selected-provider"),
       JSON.stringify({ [CONN]: "p-missing" }),
     );
     listProviders.mockResolvedValue([
@@ -804,7 +808,10 @@ describe("aiChat store", () => {
     expect(store.state(CONN).providerId).toBe("p-new");
     await nextTick();
     expect(
-      JSON.parse(localStorage.getItem("shellcn:ai:selected-provider") ?? "{}"),
+      JSON.parse(
+        localStorage.getItem(userStorageKey("u1", "ai.selected-provider")) ??
+          "{}",
+      ),
     ).toMatchObject({ [CONN]: "p-new" });
   });
 

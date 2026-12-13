@@ -1,62 +1,71 @@
-import { computed, ref, type Ref } from "vue";
-import { useLocalStorage } from "@vueuse/core";
+import { computed, ref, watch, type Ref } from "vue";
+import { useUserStorage } from "@/composables/useUserStorage";
+import { useAuthStore } from "@/stores/auth";
 import type { QualityPreset, ScaleMode } from "./types";
 
 const SCALE_MODES: ScaleMode[] = ["fit", "actual", "remote"];
 const QUALITY_PRESETS: QualityPreset[] = ["high", "balanced", "low"];
 
-interface ConnectionDisplay {
+interface DisplayChoice {
   scale?: ScaleMode;
   quality?: QualityPreset;
 }
 
+interface DisplayPreferences {
+  last: DisplayChoice;
+  connections: Record<string, DisplayChoice>;
+}
+
 // Scaling and quality are remembered per connection, like a saved client
 // profile: a slow site keeps "low" while a LAN host stays sharp. The last
-// choice anywhere is the default for connections without their own.
-// View-only is per session because it guards one specific desktop.
+// choice anywhere is the default for connections without their own. Both
+// belong to the signed-in user. View-only is per session because it guards
+// one specific desktop.
 export function useDesktopPreferences(
   canResize: Ref<boolean>,
   connectionId: () => string,
 ) {
-  const lastScale = useLocalStorage<ScaleMode>("shellcn.desktop.scale", "fit");
-  const lastQuality = useLocalStorage<QualityPreset>(
-    "shellcn.desktop.quality",
-    "balanced",
-  );
-  const perConnection = useLocalStorage<Record<string, ConnectionDisplay>>(
-    "shellcn.desktop.display",
-    {},
-  );
+  const stored = useUserStorage<DisplayPreferences>("desktop.display", {
+    last: {},
+    connections: {},
+  });
   const viewOnly = ref(false);
+  // The last choice is read once, so an open desktop never rescales because
+  // another one changed.
+  const opened = ref<DisplayChoice>({ ...stored.value.last });
+  watch(
+    () => useAuthStore().user?.id,
+    () => (opened.value = { ...stored.value.last }),
+    { flush: "sync" },
+  );
 
-  const own = () => perConnection.value[connectionId()] ?? {};
-  const remember = (change: ConnectionDisplay) => {
+  const own = () => stored.value.connections?.[connectionId()] ?? {};
+  const remember = (change: DisplayChoice) => {
     const id = connectionId();
-    perConnection.value = {
-      ...perConnection.value,
-      [id]: { ...perConnection.value[id], ...change },
+    const connections = stored.value.connections ?? {};
+    stored.value = {
+      last: { ...stored.value.last, ...change },
+      connections: { ...connections, [id]: { ...connections[id], ...change } },
     };
   };
 
   const scaleMode = computed<ScaleMode>({
     get() {
-      const stored = own().scale ?? lastScale.value;
-      const mode = SCALE_MODES.includes(stored) ? stored : "fit";
+      const choice = own().scale ?? opened.value.scale ?? "fit";
+      const mode = SCALE_MODES.includes(choice) ? choice : "fit";
       return mode === "remote" && !canResize.value ? "fit" : mode;
     },
     set(mode) {
-      lastScale.value = mode;
       remember({ scale: mode });
     },
   });
 
   const quality = computed<QualityPreset>({
     get() {
-      const stored = own().quality ?? lastQuality.value;
-      return QUALITY_PRESETS.includes(stored) ? stored : "balanced";
+      const choice = own().quality ?? opened.value.quality ?? "balanced";
+      return QUALITY_PRESETS.includes(choice) ? choice : "balanced";
     },
     set(preset) {
-      lastQuality.value = preset;
       remember({ quality: preset });
     },
   });

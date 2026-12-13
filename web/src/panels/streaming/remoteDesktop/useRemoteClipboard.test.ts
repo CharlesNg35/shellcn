@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CLIPBOARD_LIMIT_BYTES } from "./clipboardLimit";
 import { useRemoteClipboard } from "./useRemoteClipboard";
 
 describe("useRemoteClipboard", () => {
@@ -59,5 +60,38 @@ describe("useRemoteClipboard", () => {
     );
     clip.send("typed by hand");
     expect(sendClipboard).toHaveBeenCalledWith("typed by hand");
+  });
+
+  it("shows an over-limit remote copy as too large instead of stale text", async () => {
+    const clip = useRemoteClipboard(
+      () => target,
+      () => true,
+    );
+    await clip.onRemoteCopy("before");
+    await clip.onRemoteCopy("x".repeat(CLIPBOARD_LIMIT_BYTES));
+    expect(clip.remoteTooLarge.value).toBe(true);
+    expect(clip.remoteText.value).toBe("");
+    expect(writeText).toHaveBeenCalledTimes(1);
+    await clip.onRemoteCopy("small again");
+    expect(clip.remoteTooLarge.value).toBe(false);
+    expect(clip.remoteText.value).toBe("small again");
+  });
+
+  it("refuses to send text over the limit", () => {
+    const clip = useRemoteClipboard(
+      () => target,
+      () => false,
+    );
+    expect(clip.send("€".repeat(Math.floor(CLIPBOARD_LIMIT_BYTES / 3)))).toBe(
+      true,
+    );
+    sendClipboard.mockClear();
+    expect(
+      clip.send("€".repeat(Math.floor(CLIPBOARD_LIMIT_BYTES / 3) + 1)),
+    ).toBe(false);
+    expect(clip.send("\n".repeat(CLIPBOARD_LIMIT_BYTES / 2))).toBe(false);
+    expect(sendClipboard).not.toHaveBeenCalled();
+    expect(clip.send("fits")).toBe(true);
+    expect(sendClipboard).toHaveBeenCalledWith("fits");
   });
 });

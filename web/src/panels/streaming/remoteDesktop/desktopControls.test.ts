@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
+import { useAuthStore } from "@/stores/auth";
+import { userStorageKey } from "@/composables/useUserStorage";
 import { KEY_COMBOS, keysymFor } from "./keys";
 import { connectNoVNCDesktop } from "./novncClient";
 import type { RemoteDesktopHooks } from "./types";
@@ -208,6 +210,7 @@ describe("remote desktop panel toolbar", () => {
   ) {
     const pinia = createPinia();
     setActivePinia(pinia);
+    useAuthStore().user = { id: "u1", username: "u1", roles: [] };
     const { useConnectionsStore } = await import("@/stores/connections");
     useConnectionsStore().connections = [
       {
@@ -247,7 +250,10 @@ describe("remote desktop panel toolbar", () => {
   }
 
   it("applies saved preferences when the desktop connects and toggles view-only", async () => {
-    localStorage.setItem("shellcn.desktop.scale", "actual");
+    localStorage.setItem(
+      userStorageKey("u1", "desktop.display"),
+      JSON.stringify({ last: { scale: "actual" }, connections: {} }),
+    );
     const { w, rfb } = await mountPanel();
     expect(rfb.scaleViewport).toBe(false);
 

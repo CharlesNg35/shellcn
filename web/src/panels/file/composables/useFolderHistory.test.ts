@@ -1,8 +1,12 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { createPinia, setActivePinia } from "pinia";
 import { ref } from "vue";
 import { useFolderHistory } from "./useFolderHistory";
 
-beforeEach(() => localStorage.clear());
+beforeEach(() => {
+  localStorage.clear();
+  setActivePinia(createPinia());
+});
 
 describe("useFolderHistory", () => {
   it("goes back and forward like a browser and drops forward on a new visit", () => {

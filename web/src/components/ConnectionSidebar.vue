@@ -3,11 +3,11 @@ import { computed, nextTick, onMounted, ref, toRef, watch } from "vue";
 import {
   refDebounced,
   useEventListener,
-  useStorage,
   useTimeoutFn,
   useVirtualList,
 } from "@vueuse/core";
 import { VueDraggable } from "vue-draggable-plus";
+import { useUserStorage } from "@/composables/useUserStorage";
 import Button from "primevue/button";
 import ContextMenu from "primevue/contextmenu";
 import Menu from "primevue/menu";
@@ -73,11 +73,16 @@ const { start: startDropFade, stop: stopDropFade } = useTimeoutFn(
   { immediate: false },
 );
 
-const expanded = useStorage<Record<string, boolean>>(
-  "shellcn:connection-folders:expanded",
+const expanded = useUserStorage<Record<string, boolean>>(
+  "connection-folders.expanded",
   {},
-  localStorage,
-  { mergeDefaults: true },
+  {
+    key: "shellcn:connection-folders:expanded",
+    read: (value) =>
+      value && typeof value === "object"
+        ? (value as Record<string, boolean>)
+        : undefined,
+  },
 );
 const activeOnly = ref(false);
 const searchQuery = refDebounced(toRef(props, "query"), 150);

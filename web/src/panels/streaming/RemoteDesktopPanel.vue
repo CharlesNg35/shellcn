@@ -448,6 +448,7 @@ onUnmounted(() => {
         :syncs-clipboard="controls.syncsClipboard.value"
         :rate="controls.rate.value"
         :remote-text="controls.clipboard.remoteText.value"
+        :remote-too-large="controls.clipboard.remoteTooLarge.value"
         :clipboard-error="controls.clipboard.lastError.value"
         :fullscreen="controls.fullscreen.isFullscreen.value"
         @combo="controls.sendCombo"

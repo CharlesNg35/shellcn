@@ -1,8 +1,18 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { nextTick, ref } from "vue";
+import { createPinia, setActivePinia } from "pinia";
+import { useAuthStore } from "@/stores/auth";
 import { useDesktopPreferences } from "./useDesktopPreferences";
 
-afterEach(() => localStorage.clear());
+function signIn(id: string): void {
+  useAuthStore().user = { id, username: id, roles: [] };
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  setActivePinia(createPinia());
+  signIn("alice");
+});
 
 describe("desktop display preferences", () => {
   it("remembers scaling and quality per connection", () => {
@@ -27,12 +37,26 @@ describe("desktop display preferences", () => {
     );
   });
 
-  it("keeps an earlier global choice and falls back from resize", () => {
-    localStorage.setItem("shellcn.desktop.scale", "remote");
+  it("keeps an earlier choice and falls back from resize", () => {
+    useDesktopPreferences(ref(true), () => "y").scaleMode.value = "remote";
     const canResize = ref(false);
     const prefs = useDesktopPreferences(canResize, () => "x");
     expect(prefs.scaleMode.value).toBe("fit");
     canResize.value = true;
     expect(prefs.scaleMode.value).toBe("remote");
+  });
+
+  it("keeps one user's choices from the next user of the browser", async () => {
+    const canResize = ref(true);
+    const prefs = useDesktopPreferences(canResize, () => "lan");
+    prefs.quality.value = "low";
+    prefs.scaleMode.value = "actual";
+    await nextTick();
+    expect(JSON.stringify(localStorage)).toContain("lan");
+    signIn("bob");
+    await nextTick();
+    expect(prefs.quality.value).toBe("balanced");
+    expect(prefs.scaleMode.value).toBe("fit");
+    expect(JSON.stringify(localStorage)).not.toContain("lan");
   });
 });

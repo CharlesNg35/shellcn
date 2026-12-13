@@ -2,6 +2,7 @@ package rdp
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/x90skysn3k/grdp/protocol/sec"
@@ -91,5 +92,24 @@ func TestSessionSettingsParse(t *testing.T) {
 	}
 	if performanceFlags(speedLow)&sec.PERF_DISABLE_THEMING == 0 || performanceFlags(speedLAN)&sec.PERF_DISABLE_WALLPAPER != 0 {
 		t.Fatal("speed presets do not match their labels")
+	}
+}
+
+func TestStartProgramIsLimitedToWhatRDPCarries(t *testing.T) {
+	schema := configSchema("rdp")
+	values := func(program, folder string) map[string]any {
+		return map[string]any{
+			"host": "rdp.example", "port": 3389, "auth": "password", "username": "u", "password": "p",
+			fieldTLSMode: tlsModeInsecure, fieldStartProgram: program, fieldStartFolder: folder,
+		}
+	}
+	if err := schema.ValidateValues(values(strings.Repeat("a", 255), strings.Repeat("b", 255)), nil); err != nil {
+		t.Fatalf("255 characters is allowed: %v", err)
+	}
+	for _, tc := range []map[string]any{values(strings.Repeat("a", 256), ""), values("app.exe", strings.Repeat("b", 256))} {
+		err := schema.ValidateValues(tc, nil)
+		if !errors.Is(err, plugin.ErrInvalidInput) {
+			t.Fatalf("256 characters should be refused, got %v", err)
+		}
 	}
 }

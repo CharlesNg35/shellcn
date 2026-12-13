@@ -108,6 +108,11 @@ test("rdp: a start program runs instead of the desktop shell", async ({
   ).toBe("none");
   await expect(main(page).locator("canvas")).toBeVisible();
   await shot(page, "rdp-start-program");
+  await expect
+    .poll(async () => (await page.request.get("/api/audit/me")).text(), {
+      message: "the logon's audit row names the start program",
+    })
+    .toContain("/usr/local/bin/live-start-program");
 });
 
 // In Fit, the canvas is the remote desktop scaled to the largest size the

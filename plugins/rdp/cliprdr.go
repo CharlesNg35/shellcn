@@ -40,8 +40,8 @@ const (
 	cfUnicodeText = 13
 )
 
-// maxClipboardBytes bounds a reassembled clipboard PDU: 1 MiB of text as
-// UTF-16 plus framing.
+// maxClipboardBytes bounds a reassembled clipboard PDU: 1 Mi UTF-16 code
+// units, at least the 1 MiB of UTF-8 the browser is given, plus framing.
 const maxClipboardBytes = 2<<20 + 64
 
 // cliprdr is the client end of the RDP clipboard for one connection. Remote
@@ -51,11 +51,17 @@ type cliprdr struct {
 	send     func([]byte)
 	onRemote func(string)
 
-	mu        sync.Mutex
-	assembly  []byte
+	mu         sync.Mutex
+	assembly   []byte
+	assembling bool
+	// cut marks a message longer than maxClipboardBytes: only its start is
+	// kept, and a remote copy that long is delivered cut.
+	cut       bool
 	ready     bool
 	longNames bool
 	local     *string
+	// requested is the format of the one outstanding data request. A newer
+	// format list replaces it, so only the latest remote copy is delivered.
 	requested uint32
 }
 
@@ -73,40 +79,35 @@ func (c *cliprdr) setLocal(text string) {
 	}
 }
 
-// receive takes one channel PDU, reassembling chunked messages.
+// receive takes one channel PDU, reassembling chunked messages. At most
+// maxClipboardBytes of a message are kept.
 func (c *cliprdr) receive(pdu []byte) {
 	if len(pdu) < 8 {
 		return
 	}
-	total := binary.LittleEndian.Uint32(pdu)
 	flags := binary.LittleEndian.Uint32(pdu[4:])
 	data := pdu[8:]
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if flags&channelFlagFirst != 0 {
-		c.assembly = c.assembly[:0]
-		if total > maxClipboardBytes {
-			c.assembly = nil
-			return
-		}
+		c.assembly, c.assembling, c.cut = c.assembly[:0], true, false
 	}
-	if c.assembly == nil && flags&channelFlagFirst == 0 {
+	if !c.assembling {
 		return
 	}
-	if len(c.assembly)+len(data) > maxClipboardBytes {
-		c.assembly = nil
-		return
+	if room := maxClipboardBytes - len(c.assembly); len(data) > room {
+		data, c.cut = data[:room], true
 	}
 	c.assembly = append(c.assembly, data...)
 	if flags&channelFlagLast == 0 {
 		return
 	}
-	msg := c.assembly
-	c.assembly = nil
-	c.handleLocked(msg)
+	msg, cut := c.assembly, c.cut
+	c.assembly, c.assembling, c.cut = nil, false, false
+	c.handleLocked(msg, cut)
 }
 
-func (c *cliprdr) handleLocked(msg []byte) {
+func (c *cliprdr) handleLocked(msg []byte, cut bool) {
 	if len(msg) < 8 {
 		return
 	}
@@ -114,10 +115,16 @@ func (c *cliprdr) handleLocked(msg []byte) {
 	flags := binary.LittleEndian.Uint16(msg[2:])
 	size := binary.LittleEndian.Uint32(msg[4:])
 	body := msg[8:]
-	if uint32(len(body)) < size {
+	switch {
+	case cut && kind != cbFormatDataResponse:
 		return
+	case cut:
+		// The start of an over-long copy: the browser shows it as too large.
+	case uint32(len(body)) < size:
+		return
+	default:
+		body = body[:size]
 	}
-	body = body[:size]
 	switch kind {
 	case cbClipCaps:
 		c.longNames = serverWantsLongNames(body)
