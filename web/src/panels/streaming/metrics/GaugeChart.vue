@@ -5,7 +5,12 @@ import type { ChartData, ChartOptions } from "chart.js";
 import { useTheme } from "@/composables/useTheme";
 import { seriesColor } from "./chartTheme";
 import { useChart } from "./useChart";
-import { formatMetric, thresholdColor, thresholdLevel } from "./units";
+import {
+  formatMetric,
+  healthyColor,
+  thresholdColor,
+  thresholdLevel,
+} from "./units";
 
 const props = withDefaults(
   defineProps<{
@@ -42,7 +47,11 @@ const level = computed(() =>
   ),
 );
 const color = computed(
-  () => thresholdColor[level.value] ?? seriesColor(props.colorIndex),
+  () =>
+    thresholdColor[level.value] ??
+    (props.warnAt || props.criticalAt
+      ? healthyColor
+      : seriesColor(props.colorIndex)),
 );
 
 const pct = computed(() => {
@@ -123,7 +132,7 @@ const display = computed(() => {
       "
       data-test="gauge-level"
     >
-      {{ level === "critical" ? "Critical" : "High" }}
+      {{ level === "critical" ? "Critical" : lowerIsWorse ? "Low" : "High" }}
     </p>
   </div>
 </template>

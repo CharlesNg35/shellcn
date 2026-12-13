@@ -10,6 +10,7 @@ function mountGauge(props: {
   colorIndex?: number;
   warnAt?: number;
   criticalAt?: number;
+  lowerIsWorse?: boolean;
 }) {
   return mount(GaugeChart, { props, global: { stubs: { Chart: true } } });
 }
@@ -68,5 +69,26 @@ describe("GaugeChart", () => {
       criticalAt: 95,
     });
     expect(crit.get('[data-test="gauge-level"]').text()).toBe("Critical");
+  });
+
+  it("says Low when a falling value is the bad one", () => {
+    const low = mountGauge({
+      label: "Free space",
+      value: 12,
+      unit: "%",
+      warnAt: 20,
+      criticalAt: 5,
+      lowerIsWorse: true,
+    });
+    expect(low.get('[data-test="gauge-level"]').text()).toBe("Low");
+    const fine = mountGauge({
+      label: "Free space",
+      value: 60,
+      unit: "%",
+      warnAt: 20,
+      criticalAt: 5,
+      lowerIsWorse: true,
+    });
+    expect(fine.find('[data-test="gauge-level"]').exists()).toBe(false);
   });
 });

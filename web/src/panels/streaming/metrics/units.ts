@@ -97,3 +97,7 @@ export const thresholdColor: Record<ThresholdLevel, string | null> = {
   warn: "#f59e0b",
   critical: "#ef4444",
 };
+
+// healthyColor marks a thresholded value that is within bounds, so a palette
+// slot that happens to be amber never reads as a warning.
+export const healthyColor = "#10b981";
