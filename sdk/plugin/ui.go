@@ -1195,6 +1195,8 @@ type ResourceType struct {
 	// name/label) for lists whose columns are only known at runtime. The list's
 	// scoping params are merged in, so one generic type can serve many shapes.
 	ColumnsSource *DataSource `json:"columnsSource,omitempty"`
+	// Controls re-parameterize the list and its watch, as on TableConfig.
+	Controls []TableControl `json:"controls,omitempty"`
 	// Actions groups this resource's actions by render surface (toolbar / row /
 	// detail). The single action contract for a resource.
 	Actions ResourceActions `json:"actions,omitzero"`

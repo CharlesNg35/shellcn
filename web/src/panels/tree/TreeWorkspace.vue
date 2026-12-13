@@ -714,6 +714,7 @@ onBeforeUnmount(() => {
             :config="{
               columns: activeListResource.columns,
               columnsSource: activeColumnsSource,
+              controls: activeListResource.controls,
               watch: activeListResource.watch,
               actionIds: activeListResource.actions?.toolbar ?? [],
               rowActionIds: activeListResource.actions?.row ?? [],

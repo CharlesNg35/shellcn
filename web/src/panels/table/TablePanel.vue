@@ -308,7 +308,10 @@ function pageRequest(targetFirst: number): PageRequest {
   };
 }
 
-const watchSource = computed(() => tableConfig.value?.watch);
+// A watch streams what the list shows, so it carries the same control params.
+const watchSource = computed(() =>
+  withParams(tableConfig.value?.watch, tableControls.params.value),
+);
 const globalActions = computed(() =>
   resolveActions(tableConfig.value?.actionIds ?? []),
 );
@@ -2010,6 +2013,13 @@ vueWatch(
     startWatch();
   },
   { immediate: true },
+);
+
+vueWatch(
+  () => stableStringify(tableControls.params.value),
+  () => {
+    if (stopWatch) startWatch();
+  },
 );
 
 // Pause the live watch while the tab is hidden; on return, re-list to catch up on
