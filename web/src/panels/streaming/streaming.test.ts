@@ -3322,6 +3322,7 @@ describe("streaming stub panels", () => {
     });
     await flushPromises();
     expect(mockCodeMirror.marks).toEqual([
+      { from: 10, to: 18, kind: "executed", line: true },
       { from: 10, to: 18, kind: "executed" },
     ]);
 

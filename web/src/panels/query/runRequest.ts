@@ -41,11 +41,16 @@ function shift(range: TextRange, base: number): TextRange {
 // failed statement and the exact spot of the error when the driver gave one.
 export function frameMarks(frame: QueryFrame, base: number): EditorMark[] {
   const marks: EditorMark[] = [];
-  for (const s of frame.statements ?? []) {
-    if (s.range) marks.push({ ...shift(s.range, base), kind: "executed" });
-  }
-  if (frame.range && !frame.statements?.length) {
-    marks.push({ ...shift(frame.range, base), kind: "executed" });
+  const executed = (frame.statements ?? [])
+    .map((s) => s.range)
+    .filter((r): r is TextRange => Boolean(r));
+  if (frame.range && !executed.length) executed.push(frame.range);
+  for (const range of executed) {
+    const r = shift(range, base);
+    // The line mark carries the rail that finds the statement; the text mark
+    // only tints it.
+    marks.push({ ...r, kind: "executed", line: true });
+    marks.push({ ...r, kind: "executed" });
   }
   if (frame.errorRange) {
     marks.push({ ...shift(frame.errorRange, base), kind: "error" });

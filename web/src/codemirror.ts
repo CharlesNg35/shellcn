@@ -109,7 +109,7 @@ export interface EditorMark {
   from: number;
   to: number;
   kind: EditorMarkKind;
-  // Line marks highlight the whole line holding `from`.
+  // Line marks highlight every line from `from` to `to`.
   line?: boolean;
 }
 
@@ -285,20 +285,19 @@ const lineDecorations: Record<EditorMarkKind, Decoration> = {
 function buildMarks(state: EditorState, marks: EditorMark[]): DecorationSet {
   const length = state.doc.length;
   const ranges = marks
-    .map((m) => {
+    .flatMap((m) => {
       const from = Math.max(0, Math.min(m.from, length));
       const to = Math.max(from, Math.min(m.to, length));
       if (m.line) {
-        const line = state.doc.lineAt(from);
-        return {
-          from: line.from,
-          to: line.from,
-          deco: lineDecorations[m.kind],
-        };
+        const first = state.doc.lineAt(from).number;
+        const last = state.doc.lineAt(to).number;
+        return Array.from({ length: last - first + 1 }, (_, i) => {
+          const at = state.doc.line(first + i).from;
+          return { from: at, to: at, deco: lineDecorations[m.kind] };
+        });
       }
-      return to > from ? { from, to, deco: markDecorations[m.kind] } : null;
+      return to > from ? [{ from, to, deco: markDecorations[m.kind] }] : [];
     })
-    .filter((r): r is NonNullable<typeof r> => r !== null)
     .sort((a, b) => a.from - b.from || a.to - b.to);
   const builder = new RangeSetBuilder<Decoration>();
   for (const r of ranges) builder.add(r.from, r.to, r.deco);

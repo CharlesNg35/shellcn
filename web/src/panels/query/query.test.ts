@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { computed, nextTick } from "vue";
 import { buildRunRequest, frameMarks, ranText } from "./runRequest";
+import { createCodeMirrorEditor, setEditorMarks } from "@/codemirror";
 import { hottest, planRows } from "./planRows";
 import { resultSummary } from "./queryResults";
 import { canFormat, formatQuery } from "./formatQuery";
@@ -56,6 +57,7 @@ describe("frameMarks and ranText", () => {
       5,
     );
     expect(marks).toEqual([
+      { from: 5, to: 13, kind: "executed", line: true },
       { from: 5, to: 13, kind: "executed" },
       { from: 15, to: 15, kind: "error", line: true },
     ]);
@@ -67,6 +69,31 @@ describe("frameMarks and ranText", () => {
       statements: [{ columns: [], rows: [], range: { from: 10, to: 18 } }],
     };
     expect(ranText(text, frame, req)).toBe("SELECT 2");
+  });
+});
+
+describe("executed marks in the editor", () => {
+  it("rails every line of a multi-line executed statement", () => {
+    const parent = document.body.appendChild(document.createElement("div"));
+    const editor = createCodeMirrorEditor(parent, {
+      value: "SELECT 1;\nSELECT\n  2;\nSELECT 3;",
+    });
+    setEditorMarks(
+      editor,
+      frameMarks(
+        {
+          statements: [{ columns: [], rows: [], range: { from: 10, to: 20 } }],
+        },
+        0,
+      ),
+    );
+    const railed = [
+      ...parent.querySelectorAll(".cm-line.cm-shellcn-executed-line"),
+    ].map((l) => l.textContent);
+    expect(railed).toEqual(["SELECT", "  2;"]);
+    expect(parent.querySelector(".cm-shellcn-executed-mark")).not.toBeNull();
+    editor.view.destroy();
+    parent.remove();
   });
 });
 
