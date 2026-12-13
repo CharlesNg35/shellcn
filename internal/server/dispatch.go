@@ -833,7 +833,7 @@ func streamEndStatus(err error, shuttingDown bool, ref string) (websocket.Status
 	}
 	err = cleanAgentError(err)
 	status := statusFor(err)
-	if exposesMessage(status) {
+	if plugin.ExposesStatus(status) {
 		return streamFailureStatus(err), streamCloseReason(userMessage(err)), false
 	}
 	reason := http.StatusText(status)

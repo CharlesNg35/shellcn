@@ -53,13 +53,19 @@ func (p QueryPolicy) Check(query string, confirmed bool) error {
 // QueryStream serves a query-editor WebSocket: each JSON frame is one Req,
 // answered by one frame. Every request is checked against Policy, run and
 // audited; a failure is answered as {"error", "requestId",
-// "requiresConfirmation", "confirmMessage"} plus ErrorFields.
+// "requiresConfirmation", "confirmMessage"} plus ErrorFields. The error text
+// follows PublicError: the backend's own errors (OwnError) and typed client
+// errors read as they are, an internal one only as its status and a ref that
+// its audit row carries.
 type QueryStream[Req any] struct {
 	Policy QueryPolicy
-	// Query is the text and confirmation flag Policy judges; nil skips the
-	// policy, for a Run that checks it per statement itself.
+	// Query is the text and confirmation flag Policy judges. A policy with
+	// ReadOnly or RequireConfirm needs it: without it every request is refused.
 	Query func(Req) (text string, confirmed bool)
 	Run   func(ctx context.Context, req Req) (any, error)
+	// OwnError reports whether an untyped error is the backend's own answer
+	// (a syntax or constraint error), which a console exists to show.
+	OwnError func(error) bool
 	// AuditParams describe a request in the audit trail; nil records the
 	// query text.
 	AuditParams func(req Req, result any, err error) map[string]string
@@ -98,9 +104,17 @@ func (s QueryStream[Req]) Serve(rc *RequestContext, client ClientStream) error {
 			continue
 		}
 		result, err := s.handle(client.Context(), req)
-		rc.Audit(AuditResultFor(err, append([]func(error) bool{ErrorIs(ErrNeedsConfirmation)}, s.Denied...)...), s.auditParams(req, result, err), err)
+		params := s.auditParams(req, result, err)
+		var message, ref string
 		if err != nil {
-			result = s.failure(id.RequestID, req, err)
+			message, ref = PublicError(err, s.OwnError)
+			if ref != "" {
+				params = withErrorRef(params, ref)
+			}
+		}
+		rc.Audit(AuditResultFor(err, append([]func(error) bool{ErrorIs(ErrNeedsConfirmation)}, s.Denied...)...), params, err)
+		if err != nil {
+			result = s.failure(id.RequestID, req, err, message)
 		}
 		if err := enc.Encode(result); err != nil {
 			return err
@@ -114,6 +128,8 @@ func (s QueryStream[Req]) handle(ctx context.Context, req Req) (any, error) {
 		if err := s.Policy.Check(text, confirmed); err != nil {
 			return nil, err
 		}
+	} else if s.Policy.ReadOnly || s.Policy.RequireConfirm {
+		return nil, fmt.Errorf("%w: this console has a query policy but no query to check", ErrNotSupported)
 	}
 	if s.Run == nil {
 		return nil, fmt.Errorf("%w: this console runs nothing", ErrNotSupported)
@@ -132,8 +148,8 @@ func (s QueryStream[Req]) auditParams(req Req, result any, err error) map[string
 	return params
 }
 
-func (s QueryStream[Req]) failure(requestID string, req Req, err error) map[string]any {
-	frame := map[string]any{"error": UserMessage(err)}
+func (s QueryStream[Req]) failure(requestID string, req Req, err error, message string) map[string]any {
+	frame := map[string]any{"error": message}
 	if s.ErrorFields != nil {
 		maps.Copy(frame, s.ErrorFields(req, err))
 	}
@@ -147,4 +163,11 @@ func (s QueryStream[Req]) failure(requestID string, req Req, err error) map[stri
 		}
 	}
 	return frame
+}
+
+func withErrorRef(params map[string]string, ref string) map[string]string {
+	out := make(map[string]string, len(params)+1)
+	maps.Copy(out, params)
+	out["ref"] = ref
+	return out
 }

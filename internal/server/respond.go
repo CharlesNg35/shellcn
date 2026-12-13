@@ -78,13 +78,6 @@ func userMessage(err error) string {
 	return plugin.UserMessage(cleanAgentError(err))
 }
 
-// exposesMessage reports whether an error with this status may show its own
-// message to the client. Other 5xx are internal failures whose text can name
-// hosts, users or socket paths, so the client only gets the status text.
-func exposesMessage(status int) bool {
-	return status < 500 || status == http.StatusServiceUnavailable || status == http.StatusNotImplemented
-}
-
 // writeError normalizes any error to a JSON envelope + status. Genuine server
 // faults (500/502/504) are logged and their detail hidden; the deliberate,
 // client-actionable states — 503 (unavailable) and 501 (not supported) — carry
@@ -93,7 +86,7 @@ func writeError(w http.ResponseWriter, log *slog.Logger, err error) {
 	msg := userMessage(err)
 	err = cleanAgentError(err)
 	status := statusFor(err)
-	if !exposesMessage(status) {
+	if !plugin.ExposesStatus(status) {
 		if log != nil {
 			log.Error("request failed", "err", err)
 		}

@@ -60,7 +60,9 @@ func transactionPrepared(conn QueryConn) bool {
 }
 
 // QueryStream serves a query-editor WebSocket: each frame is a QueryRequest,
-// answered by one result or error frame carrying the same requestId.
+// answered by one result or error frame carrying the same requestId. Error
+// text follows plugin.PublicError, so a driver's errors must be typed (as
+// DriverError does) to read as they are.
 type QueryStream struct {
 	Syntax         Syntax
 	ReadOnly       bool
@@ -165,7 +167,7 @@ func (q QueryStream) Serve(rc *plugin.RequestContext, client plugin.ClientStream
 		}
 		spans, err := q.selectStatements(req)
 		if err != nil {
-			if err := enc.Encode(QueryErrorFrame{RequestID: req.RequestID, Error: plugin.UserMessage(err)}); err != nil {
+			if err := enc.Encode(QueryErrorFrame{RequestID: req.RequestID, Error: q.publicError(rc, err)}); err != nil {
 				return err
 			}
 			continue
@@ -180,7 +182,7 @@ func (q QueryStream) Serve(rc *plugin.RequestContext, client plugin.ClientStream
 		if conn == nil && len(statements) > 0 && q.Open != nil {
 			opened, err := q.open(client.Context())
 			if err != nil {
-				if err := enc.Encode(QueryErrorFrame{RequestID: req.RequestID, Error: plugin.UserMessage(err)}); err != nil {
+				if err := enc.Encode(QueryErrorFrame{RequestID: req.RequestID, Error: q.publicError(rc, err)}); err != nil {
 					return err
 				}
 				continue
@@ -207,7 +209,7 @@ func (q QueryStream) Serve(rc *plugin.RequestContext, client plugin.ClientStream
 		if req.Cursor != nil || req.Explain != "" {
 			auditQuery = strings.Join(run, ";\n")
 		}
-		rc.Audit(queryAuditResult(err), AuditParams(QueryAudit{
+		params := AuditParams(QueryAudit{
 			Query:          auditQuery,
 			Statements:     run,
 			Confirmed:      req.Confirm,
@@ -216,9 +218,17 @@ func (q QueryStream) Serve(rc *plugin.RequestContext, client plugin.ClientStream
 			RowCount:       result.RowCount,
 			ElapsedMS:      result.ElapsedMS,
 			CommandTag:     result.CommandTag,
-		}), err)
+		})
+		var message string
 		if err != nil {
-			frame := q.errorFrame(req.RequestID, err)
+			var ref string
+			if message, ref = plugin.PublicError(err, nil); ref != "" {
+				params["ref"] = ref
+			}
+		}
+		rc.Audit(queryAuditResult(err), params, err)
+		if err != nil {
+			frame := q.errorFrame(req.RequestID, err, message)
 			if frame.RequiresConfirmation && req.Explain == ExplainAnalyze {
 				frame.ConfirmMessage = analyzeConfirmMessage
 			}
@@ -304,8 +314,18 @@ func isClosed(ch <-chan struct{}) bool {
 	}
 }
 
-func (q QueryStream) errorFrame(requestID string, err error) QueryErrorFrame {
-	frame := QueryErrorFrame{RequestID: requestID, Error: plugin.UserMessage(err)}
+// publicError is the text for a failure outside a run; an internal one is
+// audited under the ref it shows.
+func (q QueryStream) publicError(rc *plugin.RequestContext, err error) string {
+	message, ref := plugin.PublicError(err, nil)
+	if ref != "" {
+		rc.Audit(plugin.AuditError, map[string]string{"ref": ref}, err)
+	}
+	return message
+}
+
+func (q QueryStream) errorFrame(requestID string, err error, message string) QueryErrorFrame {
+	frame := QueryErrorFrame{RequestID: requestID, Error: message}
 	if errors.Is(err, ErrNeedsConfirmation) {
 		frame.RequiresConfirmation = true
 		frame.ConfirmMessage = q.ConfirmMessage

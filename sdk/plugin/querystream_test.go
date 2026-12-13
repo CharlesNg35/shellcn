@@ -86,7 +86,7 @@ func TestQueryStreamAppliesThePolicyAndAuditsEveryRequest(t *testing.T) {
 	if frames[0]["ran"] != "get a" || frames[2]["ran"] != "drop t" {
 		t.Errorf("allowed queries did not run: %v", frames)
 	}
-	if frames[1]["requiresConfirmation"] != true || frames[1]["confirmMessage"] != "Review it first." || frames[1]["requestId"] != "2" {
+	if frames[1]["requiresConfirmation"] != true || frames[1]["confirmMessage"] != "Review it first." || frames[1]["requestId"] != "2" || frames[1]["error"] != ErrNeedsConfirmation.Error() {
 		t.Errorf("unconfirmed drop = %v", frames[1])
 	}
 	if frames[3]["error"] != "server went away" || frames[3]["requestId"] != "4" || frames[3]["requiresConfirmation"] != nil {
@@ -150,6 +150,52 @@ func TestQueryStreamHooks(t *testing.T) {
 	frames, audits := runQueryStream(t, stream, `{"query":"x"}`)
 	if frames[0]["statementIndex"] != float64(0) || audits[0].result != AuditDenied || audits[0].params["failed"] != "true" {
 		t.Fatalf("frames %v audits %v", frames, audits)
+	}
+}
+
+// A console shows the backend's own errors, but an internal one only as its
+// status and the ref its audit row carries.
+func TestQueryStreamHidesInternalErrorsBehindARef(t *testing.T) {
+	errSyntax := errors.New(`syntax error at or near "selec"`)
+	stream := QueryStream[consoleRequest]{
+		Run: func(_ context.Context, r consoleRequest) (any, error) {
+			if r.Query == "selec" {
+				return nil, fmt.Errorf("statement 1: %w", errSyntax)
+			}
+			return nil, errors.New("dial tcp 10.0.4.7:27017: auth failed for admin")
+		},
+		Query:    func(r consoleRequest) (string, bool) { return r.Query, r.Confirm },
+		OwnError: func(err error) bool { return errors.Is(err, errSyntax) },
+	}
+	frames, audits := runQueryStream(t, stream, `{"query":"selec"}
+{"query":"find"}`)
+	if frames[0]["error"] != `statement 1: syntax error at or near "selec"` || audits[0].params["ref"] != "" {
+		t.Errorf("the database's own error = %v, audit %v", frames[0], audits[0].params)
+	}
+	ref := audits[1].params["ref"]
+	if ref == "" || frames[1]["error"] != "Internal Server Error (ref "+ref+")" || audits[1].params["query"] != "find" {
+		t.Errorf("internal error frame = %v, audit %v", frames[1], audits[1].params)
+	}
+}
+
+// A console with a policy but no Query to judge refuses instead of running
+// unchecked.
+func TestQueryStreamWithAPolicyNeedsQuery(t *testing.T) {
+	for _, policy := range []QueryPolicy{{ReadOnly: true}, {RequireConfirm: true}} {
+		ran := false
+		stream := QueryStream[consoleRequest]{
+			Policy: policy,
+			Run:    func(context.Context, consoleRequest) (any, error) { ran = true; return map[string]any{}, nil },
+		}
+		frames, _ := runQueryStream(t, stream, `{"query":"drop t"}`)
+		if ran || !strings.Contains(fmt.Sprint(frames[0]["error"]), "no query to check") {
+			t.Errorf("%+v: ran=%v frames=%v", policy, ran, frames)
+		}
+	}
+	ran := false
+	open := QueryStream[consoleRequest]{Run: func(context.Context, consoleRequest) (any, error) { ran = true; return map[string]any{}, nil }}
+	if runQueryStream(t, open, `{"query":"x"}`); !ran {
+		t.Error("a console without a policy must still run")
 	}
 }
 
