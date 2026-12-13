@@ -3,7 +3,8 @@ import { useToast } from "primevue/usetoast";
 import { ApiError } from "@/api/client";
 import { fetchDoc, resolveBody, runFormAction } from "@/api/dataSource";
 import { resolveBrowserURL } from "@/api/proxy";
-import type { Action, Row } from "@/types/projection";
+import type { Action, ResourceIdentity, Row } from "@/types/projection";
+import { useConnectionsStore } from "@/stores/connections";
 import { useDialogOpener } from "../core/closeGuard";
 import { useDockStore, type DockItem } from "@/stores/dock";
 import { confirmTone, isDangerous, needsConfirmation } from "./actionRules";
@@ -11,9 +12,11 @@ import {
   confirmHeader,
   confirmMessage,
   confirmPhrase,
+  isCritical,
   recordIdentity,
   targetLabel,
   type ActionTarget,
+  type ConfirmContext,
 } from "./actionTarget";
 import type { ConfirmView } from "./ActionConfirmDialog.vue";
 import { runBulk } from "./runBulk";
@@ -23,6 +26,9 @@ export type { ActionTarget };
 export interface ActionRunnerOptions {
   connectionId: () => string;
   scope?: () => Record<string, string> | null | undefined;
+  // panel is the resource the hosting panel shows, reachable from every
+  // action as ${panel.*} (a row action's ${resource.*} is the row).
+  panel?: () => ResourceIdentity | null | undefined;
   onDone?: (action: Action, result?: Record<string, unknown>) => void;
 }
 
@@ -68,34 +74,55 @@ export function useActionRunner(opts: ActionRunnerOptions) {
   const toast = useToast();
   const dock = useDockStore();
   const openDialog = useDialogOpener();
+  const connections = useConnectionsStore();
 
   const pending = shallowRef<Action | null>(null);
   const targets = shallowRef<ActionTarget[]>([]);
   const busy = ref(false);
   const busyAction = ref<string | null>(null);
   const error = ref<string | null>(null);
+  // The values typed into the pending action's form so far, which drive
+  // ${input.*} and a criticalWhen condition while the dialog is open.
+  const form = shallowRef<Record<string, unknown>>({});
   let dialog: FieldErrorSink | null = null;
 
   const first = computed<ActionTarget>(
     () => targets.value[0] ?? { resource: null, record: null },
   );
+  function confirmContext(action: Action): ConfirmContext {
+    const conn = connections.byId(opts.connectionId());
+    return {
+      input: body(action, first.value, form.value),
+      connection: conn
+        ? { id: conn.id, name: conn.name, protocol: conn.protocol }
+        : null,
+    };
+  }
+
   const view = computed<ConfirmView | null>(() => {
     const action = pending.value;
     if (!action) return null;
     const list = targets.value;
-    const phrase = confirmPhrase(action, list);
+    const ctx = confirmContext(action);
+    const phrase = confirmPhrase(action, list, ctx);
+    const critical = isCritical(action, ctx.input);
     return {
-      header: confirmHeader(action, list),
-      message: confirmMessage(action, list),
+      header: confirmHeader(action, list, ctx),
+      message: confirmMessage(action, list, ctx),
       phrase,
       tone: confirmTone(action, phrase),
       targets:
         list.length > 1
-          ? list.map((t) => targetLabel(action, t)).filter(Boolean)
+          ? list.map((t) => targetLabel(action, t, ctx)).filter(Boolean)
           : [],
       dangerous: isDangerous(action),
+      critical,
     };
   });
+
+  function setInput(values: Record<string, unknown>): void {
+    form.value = values;
+  }
 
   function bindDialog(el: unknown): void {
     dialog = (el as FieldErrorSink | null) ?? null;
@@ -123,7 +150,11 @@ export function useActionRunner(opts: ActionRunnerOptions) {
     form?: Record<string, unknown>,
   ): Record<string, unknown> {
     const templated = action.body
-      ? resolveBody(action.body, { resource: t.resource, record: t.record })
+      ? resolveBody(action.body, {
+          resource: t.resource,
+          record: t.record,
+          panel: t.panel,
+        })
       : {};
     return { ...templated, ...(form ?? {}) };
   }
@@ -176,7 +207,7 @@ export function useActionRunner(opts: ActionRunnerOptions) {
     return runFormAction(
       opts.connectionId(),
       action.routeId,
-      { resource: t.resource, record: t.record },
+      { resource: t.resource, record: t.record, panel: t.panel },
       body(action, t, form),
       params(action, t),
       action.method ?? "POST",
@@ -212,7 +243,7 @@ export function useActionRunner(opts: ActionRunnerOptions) {
     start(action);
     const t = first.value;
     const p = { ...params(action, t), ...formParams(form) };
-    const ctx = { resource: t.resource, record: t.record };
+    const ctx = { resource: t.resource, record: t.record, panel: t.panel };
     try {
       const result: unknown =
         (action.method ?? "GET") === "GET"
@@ -313,7 +344,9 @@ export function useActionRunner(opts: ActionRunnerOptions) {
   }
 
   function run(action: Action, on: ActionTarget[]): void {
-    targets.value = on;
+    const panel = opts.panel?.() ?? null;
+    targets.value = on.map((t) => ({ ...t, panel: t.panel ?? panel }));
+    form.value = {};
     error.value = null;
     if (opensPanel(action)) {
       if (action.requiresConfirm || action.critical) pending.value = action;
@@ -340,6 +373,7 @@ export function useActionRunner(opts: ActionRunnerOptions) {
 
   function cancel(): void {
     pending.value = null;
+    form.value = {};
     error.value = null;
   }
 
@@ -352,6 +386,7 @@ export function useActionRunner(opts: ActionRunnerOptions) {
     busyAction,
     error,
     bindDialog,
+    setInput,
     run,
     submit,
     cancel,

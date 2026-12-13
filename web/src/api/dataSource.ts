@@ -45,6 +45,19 @@ export interface ResolveContext {
   // controls carries a panel's picker values, so one picker's option source
   // can follow another (${control.database}).
   controls?: Record<string, string> | null;
+  // panel is the resource the hosting panel shows, the same on its toolbar,
+  // its rows and its detail (${panel.name}); resource is the action's target.
+  panel?: ResourceIdentity | null;
+  // input carries an action's form values (${input.selector}).
+  input?: Record<string, unknown> | null;
+  // connection names the connection (${connection.name}).
+  connection?: ConnectionFacts | null;
+}
+
+export interface ConnectionFacts {
+  id: string;
+  name: string;
+  protocol: string;
 }
 
 function withScope(
@@ -90,6 +103,17 @@ export function lookupRaw(expr: string, ctx: ResolveContext): unknown {
   }
   if (expr.startsWith("control.")) {
     return ctx.controls?.[expr.slice("control.".length)];
+  }
+  if (expr.startsWith("panel.")) {
+    const key = expr.slice("panel.".length) as keyof ResourceIdentity;
+    return ctx.panel?.[key];
+  }
+  if (expr.startsWith("input.")) {
+    return lookupPath(ctx.input, expr.slice("input.".length));
+  }
+  if (expr.startsWith("connection.")) {
+    const key = expr.slice("connection.".length) as keyof ConnectionFacts;
+    return ctx.connection?.[key];
   }
   return undefined;
 }

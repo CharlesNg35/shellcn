@@ -641,6 +641,8 @@ export interface Action {
   body?: Record<string, unknown>;
   risk: RiskLevel;
   critical?: boolean;
+  // criticalWhen makes the action critical only for input matching it.
+  criticalWhen?: Condition;
   requiresConfirm: boolean;
   confirmText?: string;
   target?: string;

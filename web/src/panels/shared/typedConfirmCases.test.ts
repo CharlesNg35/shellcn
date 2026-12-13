@@ -6,6 +6,7 @@ import raw from "../../../../sdk/plugin/testdata/typed_confirm_cases.json?raw";
 interface Case {
   name: string;
   action: Partial<Action>;
+  input?: Record<string, unknown>;
   typed: boolean;
 }
 
@@ -20,6 +21,6 @@ describe("typed confirmation shared cases", () => {
       requiresConfirm: true,
       ...c.action,
     } as Action;
-    expect(needsTypedConfirm(action)).toBe(c.typed);
+    expect(needsTypedConfirm(action, c.input)).toBe(c.typed);
   });
 });
