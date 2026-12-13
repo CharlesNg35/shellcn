@@ -1,9 +1,10 @@
-import { api, ApiError } from "./client";
+import { api } from "./client";
 
 // A per-user value kept on the server, so it follows the user across browsers
-// and nobody else sees it. Keys are a lowercase namespace plus dot-separated
-// parts (`dashboard.main`). A value kept on a connection needs access to it
-// and is deleted with the connection.
+// and nobody else sees it. Values are plain text: UI choices, never secrets.
+// Keys are a lowercase namespace plus dot-separated parts (`dashboard.main`).
+// A value kept on a connection needs access to it and is deleted with the
+// connection.
 export interface ServerPreference<T = unknown> {
   key: string;
   value: T;
@@ -24,17 +25,15 @@ function path(key: string, scope: PreferenceScope): string {
   return `${base(scope)}/${encodeURIComponent(key)}`;
 }
 
-// Resolves to undefined when the key was never saved.
+// Resolves to undefined when the key was never saved. It reads through the
+// prefix list, which answers 200 either way, so an unsaved key is not a failed
+// request in the browser console.
 export async function getPreference<T>(
   key: string,
   scope: PreferenceScope = {},
 ): Promise<ServerPreference<T> | undefined> {
-  try {
-    return await api.get<ServerPreference<T>>(path(key, scope));
-  } catch (err) {
-    if (err instanceof ApiError && err.status === 404) return undefined;
-    throw err;
-  }
+  const items = await listPreferences<T>(key, scope);
+  return items.find((item) => item.key === key);
 }
 
 export async function listPreferences<T = unknown>(

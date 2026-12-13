@@ -38,21 +38,28 @@ describe("server preferences api", () => {
     setCsrfToken("");
   });
 
-  it("reads one key and treats a missing key as unset", async () => {
+  it("reads one key through the prefix list and treats a missing key as unset", async () => {
     const fetchMock = stubFetch({
-      key: "dashboard.c1.main",
-      value: { order: ["cpu"] },
-      updatedAt: "2026-12-13T00:00:00Z",
+      items: [
+        { key: "dashboard.c1.main-2", value: 1, updatedAt: "" },
+        {
+          key: "dashboard.c1.main",
+          value: { order: ["cpu"] },
+          updatedAt: "2026-12-13T00:00:00Z",
+        },
+      ],
     });
     const pref = await getPreference<{ order: string[] }>("dashboard.c1.main");
-    expect(call(fetchMock).url).toBe("/api/me/preferences/dashboard.c1.main");
+    expect(call(fetchMock).url).toBe(
+      "/api/me/preferences?prefix=dashboard.c1.main",
+    );
     expect(pref?.value.order).toEqual(["cpu"]);
 
-    stubFetch({ error: "record not found" }, 404);
+    stubFetch({ items: [] });
     expect(await getPreference("dashboard.c1.main")).toBeUndefined();
   });
 
-  it("does not hide other failures", async () => {
+  it("does not hide failures", async () => {
     stubFetch({ error: "boom" }, 500);
     await expect(getPreference("dashboard.c1.main")).rejects.toMatchObject({
       status: 500,

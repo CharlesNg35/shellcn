@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/charlesng35/shellcn/internal/auth"
@@ -31,6 +33,16 @@ func prefAudit(t *testing.T, h *harness, event string) []models.AuditEntry {
 		t.Fatal(err)
 	}
 	return rows
+}
+
+func onlyKey(rows []models.AuditEntry, key string) []models.AuditEntry {
+	var out []models.AuditEntry
+	for _, r := range rows {
+		if r.Params["key"] == key {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 func TestPreferencesRoundTripPerUser(t *testing.T) {
@@ -92,7 +104,12 @@ func TestPreferencesAuditOnlyRealChanges(t *testing.T) {
 		}
 	}
 	putPref(t, h, "op", key, `{"value":{ "order" : [ "cpu" ] }}`)
-	rows := prefAudit(t, h, "preference.update")
+	putPref(t, h, "op", "layout.sizes", `{"value": {"a": 1, "b": 2.0}}`)
+	putPref(t, h, "op", "layout.sizes", `{"value": {"b": 2, "a": 1.0}}`)
+	if rows := prefAudit(t, h, "preference.update"); len(rows) != 2 {
+		t.Fatalf("reordered keys and 1 vs 1.0 must be the same value: %d rows", len(rows))
+	}
+	rows := onlyKey(prefAudit(t, h, "preference.update"), key)
 	if len(rows) != 1 {
 		t.Fatalf("saving the same value again must not audit: %d rows", len(rows))
 	}
@@ -106,13 +123,13 @@ func TestPreferencesAuditOnlyRealChanges(t *testing.T) {
 	}
 
 	putPref(t, h, "op", key, `{"value": {"order": ["mem", "cpu"]}}`)
-	if rows := prefAudit(t, h, "preference.update"); len(rows) != 2 {
+	if rows := onlyKey(prefAudit(t, h, "preference.update"), key); len(rows) != 2 {
 		t.Fatalf("a real change must audit once: %d rows", len(rows))
 	}
 
 	h.do(t, http.MethodDelete, "/api/me/preferences/"+key, "op", nil)
 	h.do(t, http.MethodDelete, "/api/me/preferences/"+key, "op", nil)
-	if rows := prefAudit(t, h, "preference.delete"); len(rows) != 1 {
+	if rows := onlyKey(prefAudit(t, h, "preference.delete"), key); len(rows) != 1 {
 		t.Fatalf("deleting a missing key must not audit: %d rows", len(rows))
 	}
 }
@@ -228,7 +245,64 @@ func TestConnectionPreferencesFollowAccessAndTheConnection(t *testing.T) {
 	if err := h.store.DeleteConnectionData(context.Background(), "c-op"); err != nil {
 		t.Fatal(err)
 	}
-	if n, _ := h.store.Preferences.Count(context.Background(), "op"); n != 0 {
-		t.Fatalf("deleting the connection left %d preferences", n)
+	if left, _ := h.store.Preferences.List(context.Background(), "op", "c-op", ""); len(left) != 0 {
+		t.Fatalf("deleting the connection left %d preferences", len(left))
+	}
+}
+
+func TestPreferencesCapHoldsUnderConcurrentWrites(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	for i := range service.MaxPreferencesPerUser - 5 {
+		p := models.Preference{UserID: "op", Key: fmt.Sprintf("fill.k%d", i), Value: "1"}
+		if err := h.store.Preferences.Set(ctx, &p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var wg sync.WaitGroup
+	var accepted atomic.Int64
+	for i := range 40 {
+		wg.Go(func() {
+			if putPref(t, h, "op", fmt.Sprintf("race.k%d", i), `{"value": 1}`).Status == http.StatusOK {
+				accepted.Add(1)
+			}
+		})
+	}
+	wg.Wait()
+	all, _ := h.store.Preferences.List(ctx, "op", "", "")
+	if accepted.Load() != 5 || len(all) != service.MaxPreferencesPerUser {
+		t.Fatalf("accepted %d, stored %d; want 5 and %d", accepted.Load(), len(all), service.MaxPreferencesPerUser)
+	}
+}
+
+func TestConnectionKeysDoNotUseTheUsersOwnCap(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	for i := range service.MaxPreferencesPerUser {
+		p := models.Preference{UserID: "op", Key: fmt.Sprintf("fill.k%d", i), Value: "1"}
+		if err := h.store.Preferences.Set(ctx, &p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	base := "/api/connections/c-op/preferences/"
+	if resp := h.do(t, http.MethodPut, base+"dashboard.main", "op", strings.NewReader(`{"value": 1}`)); resp.Status != http.StatusOK {
+		t.Fatalf("a connection key with the own keys full: %d %s", resp.Status, resp.Body)
+	}
+	for i := range service.MaxPreferencesPerConnection - 1 {
+		p := models.Preference{UserID: "op", Key: fmt.Sprintf("@c-op/fill.k%d", i), ConnectionID: "c-op", Value: "1"}
+		if err := h.store.Preferences.Set(ctx, &p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if resp := h.do(t, http.MethodPut, base+"dashboard.more", "op", strings.NewReader(`{"value": 1}`)); resp.Status != http.StatusRequestEntityTooLarge {
+		t.Fatalf("over the connection cap: %d %s", resp.Status, resp.Body)
+	}
+}
+
+func TestMissingPreferenceSaysSoPlainly(t *testing.T) {
+	h := newHarness(t)
+	resp := h.do(t, http.MethodGet, "/api/me/preferences/never.saved", "op", nil)
+	if resp.Status != http.StatusNotFound || strings.Contains(string(resp.Body), "record") {
+		t.Fatalf("missing key: %d %s", resp.Status, resp.Body)
 	}
 }

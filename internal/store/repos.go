@@ -618,16 +618,41 @@ func (s *gormPreferenceStore) List(ctx context.Context, userID, connectionID, pr
 	var list []models.Preference
 	q := s.db.WithContext(ctx).Where("user_id = ? AND connection_id = ?", userID, connectionID)
 	if prefix != "" {
-		q = q.Where("pref_key LIKE ? ESCAPE '\\'", escapeSQLLikePrefix(prefix))
+		q = wherePrefix(q, "pref_key", prefix)
 	}
 	err := q.Order("pref_key").Find(&list).Error
 	return list, err
 }
 
-func (s *gormPreferenceStore) Count(ctx context.Context, userID string) (int64, error) {
-	var n int64
-	err := s.db.WithContext(ctx).Model(&models.Preference{}).Where("user_id = ?", userID).Count(&n).Error
-	return n, err
+var preferenceUserLocks sync.Map
+
+func (s *gormPreferenceStore) Put(ctx context.Context, p *models.Preference, limit int) error {
+	// The process lock covers SQLite, which has no row locks; the user row lock
+	// covers other instances on a shared database.
+	mu, _ := preferenceUserLocks.LoadOrStore(p.UserID, &sync.Mutex{})
+	mu.(*sync.Mutex).Lock()
+	defer mu.(*sync.Mutex).Unlock()
+	p.UpdatedAt = time.Now()
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var owner []models.User
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id").Where("id = ?", p.UserID).Find(&owner).Error; err != nil {
+			return err
+		}
+		var exists int64
+		if err := tx.Model(&models.Preference{}).Where("user_id = ? AND pref_key = ?", p.UserID, p.Key).Count(&exists).Error; err != nil {
+			return err
+		}
+		if exists == 0 {
+			var n int64
+			if err := tx.Model(&models.Preference{}).Where("user_id = ? AND connection_id = ?", p.UserID, p.ConnectionID).Count(&n).Error; err != nil {
+				return err
+			}
+			if n >= int64(limit) {
+				return ErrLimitReached
+			}
+		}
+		return tx.Save(p).Error
+	})
 }
 
 func (s *gormPreferenceStore) Set(ctx context.Context, p *models.Preference) error {

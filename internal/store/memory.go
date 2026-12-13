@@ -1250,16 +1250,23 @@ func (s *memPreferenceStore) List(_ context.Context, userID, connectionID, prefi
 	return list, nil
 }
 
-func (s *memPreferenceStore) Count(_ context.Context, userID string) (int64, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	var n int64
-	for _, p := range s.m {
-		if p.UserID == userID {
-			n++
+func (s *memPreferenceStore) Put(_ context.Context, p *models.Preference, limit int) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.m[prefKey(p.UserID, p.Key)]; !ok {
+		n := 0
+		for _, other := range s.m {
+			if other.UserID == p.UserID && other.ConnectionID == p.ConnectionID {
+				n++
+			}
+		}
+		if n >= limit {
+			return ErrLimitReached
 		}
 	}
-	return n, nil
+	p.UpdatedAt = time.Now()
+	s.m[prefKey(p.UserID, p.Key)] = *p
+	return nil
 }
 
 func (s *memPreferenceStore) Set(_ context.Context, p *models.Preference) error {

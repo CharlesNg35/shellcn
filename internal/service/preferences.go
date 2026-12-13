@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -19,9 +20,14 @@ import (
 // since MySQL keeps a string primary key in 191 characters.
 const MaxPreferenceKeyLen = 128
 
+const MaxPreferenceBytes = 16 << 10
+
+// MaxPreferencesPerUser caps the user's own keys and MaxPreferencesPerConnection
+// each connection's keys, apart, so keys left on a connection the user can no
+// longer reach never use up the user's own room.
 const (
-	MaxPreferenceBytes    = 16 << 10
-	MaxPreferencesPerUser = 500
+	MaxPreferencesPerUser       = 500
+	MaxPreferencesPerConnection = 100
 )
 
 // A key is a lowercase namespace followed by up to six dot-separated parts,
@@ -51,7 +57,8 @@ func (sc PreferenceScope) clientKey(stored string) string {
 	return strings.TrimPrefix(stored, sc.storedKey(""))
 }
 
-// Preference is one stored value as the API returns it.
+// Preference is one stored value as the API returns it. Values are kept in
+// plain text: they are for UI choices, never for secrets.
 type Preference struct {
 	Key       string          `json:"key"`
 	Value     json.RawMessage `json:"value"`
@@ -75,6 +82,9 @@ func GetPreference(ctx context.Context, prefs store.PreferenceStore, sc Preferen
 		return Preference{}, invalidPreferenceKey()
 	}
 	p, err := prefs.Get(ctx, sc.UserID, sc.storedKey(key))
+	if errors.Is(err, store.ErrNotFound) {
+		return Preference{}, fmt.Errorf("%w: no preference saved under this key", plugin.ErrNotFound)
+	}
 	if err != nil {
 		return Preference{}, err
 	}
@@ -104,36 +114,77 @@ func SetPreference(ctx context.Context, prefs store.PreferenceStore, sc Preferen
 	if !ValidPreferenceKey(key) {
 		return Preference{}, false, invalidPreferenceKey()
 	}
-	var compact bytes.Buffer
-	if len(value) == 0 || json.Compact(&compact, value) != nil {
+	canonical, err := canonicalJSON(value)
+	if err != nil {
 		return Preference{}, false, fmt.Errorf("%w: preference value must be JSON", plugin.ErrInvalidInput)
 	}
-	if compact.Len() > MaxPreferenceBytes {
+	if len(canonical) > MaxPreferenceBytes {
 		return Preference{}, false, fmt.Errorf("%w: preference value is larger than %d bytes", plugin.ErrTooLarge, MaxPreferenceBytes)
 	}
 	stored := sc.storedKey(key)
 	current, err := prefs.Get(ctx, sc.UserID, stored)
-	switch {
-	case err == nil:
-		if current.Value == compact.String() {
-			return sc.toPreference(current), false, nil
-		}
-	case errors.Is(err, store.ErrNotFound):
-		n, err := prefs.Count(ctx, sc.UserID)
-		if err != nil {
-			return Preference{}, false, err
-		}
-		if n >= MaxPreferencesPerUser {
-			return Preference{}, false, fmt.Errorf("%w: at most %d preferences per user", plugin.ErrTooLarge, MaxPreferencesPerUser)
-		}
-	default:
+	if err == nil && current.Value == string(canonical) {
+		return sc.toPreference(current), false, nil
+	}
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return Preference{}, false, err
 	}
-	p := models.Preference{UserID: sc.UserID, Key: stored, ConnectionID: sc.ConnectionID, Value: compact.String()}
-	if err := prefs.Set(ctx, &p); err != nil {
+	p := models.Preference{UserID: sc.UserID, Key: stored, ConnectionID: sc.ConnectionID, Value: string(canonical)}
+	if err := prefs.Put(ctx, &p, sc.limit()); err != nil {
+		if errors.Is(err, store.ErrLimitReached) {
+			return Preference{}, false, fmt.Errorf("%w: at most %d preferences here", plugin.ErrTooLarge, sc.limit())
+		}
 		return Preference{}, false, err
 	}
 	return sc.toPreference(p), true, nil
+}
+
+func (sc PreferenceScope) limit() int {
+	if sc.ConnectionID == "" {
+		return MaxPreferencesPerUser
+	}
+	return MaxPreferencesPerConnection
+}
+
+// canonicalJSON gives one spelling per value: object keys sorted, numbers in
+// their shortest form (1.0 and 1 are the same), no whitespace. Two writes of
+// the same value then compare equal however the client built them.
+func canonicalJSON(raw json.RawMessage) ([]byte, error) {
+	if len(bytes.TrimSpace(raw)) == 0 {
+		return nil, errors.New("empty")
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var v any
+	if err := dec.Decode(&v); err != nil {
+		return nil, err
+	}
+	if dec.More() {
+		return nil, errors.New("trailing data")
+	}
+	return json.Marshal(normalizeNumbers(v))
+}
+
+func normalizeNumbers(v any) any {
+	switch t := v.(type) {
+	case json.Number:
+		if i, err := t.Int64(); err == nil {
+			return json.Number(strconv.FormatInt(i, 10))
+		}
+		if f, err := t.Float64(); err == nil {
+			return json.Number(strconv.FormatFloat(f, 'g', -1, 64))
+		}
+		return t
+	case map[string]any:
+		for k, item := range t {
+			t[k] = normalizeNumbers(item)
+		}
+	case []any:
+		for i, item := range t {
+			t[i] = normalizeNumbers(item)
+		}
+	}
+	return v
 }
 
 // DeletePreference removes key and reports whether it existed.
