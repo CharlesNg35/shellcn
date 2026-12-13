@@ -40,9 +40,9 @@ func (p *Plugin) Manifest() plugin.Manifest {
 			Icon:   icon,
 			Type:   plugin.PanelRemoteDesktop,
 			Source: &plugin.DataSource{RouteID: "rdp.desktop", Method: plugin.MethodWS},
-			// grdp has no display-control or clipboard channel: the desktop size
-			// is fixed at connect and pasted text is typed as Unicode input.
-			Config: plugin.RemoteDesktopConfig{ViewOnlyField: "view_only"},
+			// grdp has no clipboard channel, so pasted text is typed; resizing
+			// reconnects at the new size.
+			Config: plugin.RemoteDesktopConfig{Resize: true, ViewOnlyField: "view_only"},
 		}},
 		Streams: []plugin.Stream{{ID: "rdp.desktop", Kind: plugin.StreamDesktop, RouteID: "rdp.desktop"}},
 		Recording: []plugin.RecordingCapability{{

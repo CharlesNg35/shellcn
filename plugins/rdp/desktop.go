@@ -1,0 +1,220 @@
+package rdp
+
+import (
+	"context"
+	"io"
+	"sync"
+	"time"
+
+	"github.com/x90skysn3k/grdp/protocol/pdu"
+
+	"github.com/charlesng35/shellcn/plugins/shared/rfb"
+)
+
+// resizeSettle is how long the panel size must stay put before the desktop is
+// redialed at the new size; every redial is a fresh RDP logon.
+const resizeSettle = 600 * time.Millisecond
+
+type rdpDialer func(ctx context.Context, o rdpOptions, h rdpHandlers) (inputClient, error)
+
+func dialClient(ctx context.Context, o rdpOptions, h rdpHandlers) (inputClient, error) {
+	c, err := dialRDP(ctx, o, h)
+	if err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+// desktop owns the RDP connection behind one browser stream. grdp has no
+// display-control channel, so a resize request reconnects at the new size,
+// which RDP servers treat as a reconnect to the same logon session; the
+// browser keeps its socket and just receives the new desktop size.
+type desktop struct {
+	ctx      context.Context
+	opts     rdpOptions
+	fb       *rfb.FramebufferServer
+	dial     rdpDialer
+	upstream chan error
+	settle   time.Duration
+
+	mu       sync.Mutex
+	client   inputClient
+	gen      uint64
+	resizing bool
+	lostErr  error
+	want     [2]int
+	timer    *time.Timer
+	closed   bool
+}
+
+// inputClient is the live RDP connection as the desktop uses it.
+type inputClient interface {
+	inputSender
+	Close()
+}
+
+func newDesktop(ctx context.Context, opts rdpOptions, fb *rfb.FramebufferServer, dial rdpDialer) *desktop {
+	return &desktop{ctx: ctx, opts: opts, fb: fb, dial: dial, upstream: make(chan error, 1), settle: resizeSettle}
+}
+
+// start dials the first connection at the configured size.
+func (d *desktop) start() error {
+	c, err := d.dial(d.ctx, d.opts, d.handlers(1))
+	if err != nil {
+		return err
+	}
+	resetKeyboard(c)
+	d.mu.Lock()
+	d.client, d.gen = c, 1
+	d.mu.Unlock()
+	return nil
+}
+
+func (d *desktop) handlers(gen uint64) rdpHandlers {
+	return rdpHandlers{
+		bitmap: func(rects []pdu.BitmapData) {
+			if !d.current(gen) {
+				return
+			}
+			for i := range rects {
+				pushBitmap(d.fb, &rects[i])
+			}
+		},
+		closed: func(e error) { d.lost(gen, e) },
+	}
+}
+
+func (d *desktop) current(gen uint64) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.gen == gen
+}
+
+// lost reports an upstream end, unless it comes from a connection that was
+// already replaced, or from the one being replaced while the redial runs.
+func (d *desktop) lost(gen uint64, e error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if gen != d.gen {
+		return
+	}
+	if d.resizing {
+		d.lostErr = e
+		return
+	}
+	trySend(d.upstream, e)
+}
+
+func (d *desktop) send(kind uint16, events ...pdu.InputEventsInterface) {
+	d.mu.Lock()
+	c := d.client
+	d.mu.Unlock()
+	if c != nil {
+		c.send(kind, events...)
+	}
+}
+
+// RequestResize records the browser's wanted size and redials once it settles.
+func (d *desktop) RequestResize(width, height int) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.closed {
+		return
+	}
+	d.want = [2]int{width, height}
+	if d.timer == nil {
+		d.timer = time.AfterFunc(d.settle, d.applyResize)
+		return
+	}
+	d.timer.Reset(d.settle)
+}
+
+func (d *desktop) applyResize() {
+	d.mu.Lock()
+	if d.closed {
+		d.mu.Unlock()
+		return
+	}
+	if d.resizing {
+		d.timer.Reset(d.settle)
+		d.mu.Unlock()
+		return
+	}
+	w, h := d.want[0], d.want[1]
+	if cw, ch := d.fb.Size(); cw == w && ch == h {
+		d.mu.Unlock()
+		d.fb.Resize(w, h, true)
+		return
+	}
+	d.resizing = true
+	gen := d.gen + 1
+	d.mu.Unlock()
+
+	opts := d.opts
+	opts.width, opts.height = sessionSize(w, h)
+	c, err := d.dial(d.ctx, opts, d.handlers(gen))
+
+	d.mu.Lock()
+	d.resizing = false
+	lostErr := d.lostErr
+	d.lostErr = nil
+	if err != nil || d.closed {
+		if lostErr != nil && !d.closed {
+			trySend(d.upstream, lostErr)
+		}
+		d.mu.Unlock()
+		if c != nil {
+			c.Close()
+		}
+		d.fb.RejectResize()
+		return
+	}
+	resetKeyboard(c)
+	old := d.client
+	d.client, d.gen = c, gen
+	d.mu.Unlock()
+	if old != nil {
+		old.Close()
+	}
+	d.fb.Resize(w, h, true)
+}
+
+// sessionSize rounds the width up to a multiple of four, which every RDP
+// server accepts; the extra columns fall outside the browser's framebuffer.
+func sessionSize(w, h int) (int, int) {
+	return (w + 3) &^ 3, h
+}
+
+// close ends the desktop and its connection; a redial still in flight closes
+// its result.
+func (d *desktop) close() {
+	d.mu.Lock()
+	d.closed = true
+	if d.timer != nil {
+		d.timer.Stop()
+	}
+	c := d.client
+	d.client = nil
+	d.gen++
+	d.mu.Unlock()
+	if c != nil {
+		resetKeyboard(c)
+		c.Close()
+	}
+}
+
+// wait blocks until the browser leaves, the framebuffer server stops, or the
+// upstream session ends.
+func (d *desktop) wait(served <-chan error) error {
+	select {
+	case <-d.ctx.Done():
+		return nil
+	case err := <-served:
+		return err
+	case err := <-d.upstream:
+		if err == io.EOF {
+			return nil
+		}
+		return err
+	}
+}
