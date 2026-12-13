@@ -227,3 +227,27 @@ jobs:
           name: live-e2e-report
           path: web/playwright-report/
           retention-days: 14
+
+  # The live profiles pin the latest server of each engine; this nightly job
+  # runs the SQL plugins' integration suites on the oldest supported versions too.
+  db-versions:
+    if: ${{ github.event_name != 'pull_request' }}
+    name: db (${{ matrix.engine }} ${{ matrix.image }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { engine: postgresql, image: "postgres:13-alpine" }
+          - { engine: postgresql, image: "postgres:17-alpine" }
+          - { engine: mysql, image: "mysql:8.0" }
+          - { engine: mysql, image: "mysql:8.4" }
+          - { engine: mysql, image: "mariadb:11" }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.26.12"
+          cache: true
+      - run: test/dbversions/run.sh "${{ matrix.engine }}" "${{ matrix.image }}"
