@@ -111,7 +111,9 @@ describe("action targets", () => {
     expect(selectionTitle(cancel, 1)).toBe(
       "Cancel the running query of 1 session",
     );
-    expect(confirmHeader(cancel, [session(7, "a")])).toBe("Cancel query 7 (a)");
+    expect(confirmHeader(cancel, [session(7, "a")])).toBe(
+      "Cancel the running query of session 7 (a)",
+    );
     expect(
       confirmHeader({ ...named, label: "Remove", target: undefined }, [
         { resource: { kind: "c", name: "web-1", uid: "u" }, record: null },
@@ -129,6 +131,39 @@ describe("action targets", () => {
         { resource: { kind: "c", name: "web-1", uid: "u" }, record: null },
       ]),
     ).toBe("Remove container web-1?");
+  });
+
+  it("titles one target from the verb, noun and name, as its question reads", () => {
+    const rollback: Action = {
+      id: "snap.rollback",
+      label: "Roll back",
+      routeId: "snap.rollback",
+      risk: RiskLevel.Destructive,
+      critical: true,
+      requiresConfirm: true,
+      noun: { one: "snapshot", other: "snapshots" },
+      verb: "Roll back to",
+      confirmText: "Everything since it was taken is lost.",
+    };
+    const snap = {
+      resource: { kind: "snapshot", name: "pre-upgrade", uid: "pre-upgrade" },
+      record: null,
+    };
+    expect(confirmHeader(rollback, [snap])).toBe(
+      "Roll back to snapshot pre-upgrade",
+    );
+    expect(confirmMessage(rollback, [snap])).toBe(
+      "Roll back to snapshot pre-upgrade? Everything since it was taken is lost.",
+    );
+    expect(
+      confirmHeader(rollback, [
+        snap,
+        { ...snap, resource: { ...snap.resource, uid: "b" } },
+      ]),
+    ).toBe("Roll back to 2 snapshots");
+    expect(confirmHeader({ ...rollback, noun: undefined }, [snap])).toBe(
+      "Roll back pre-upgrade",
+    );
   });
 
   it("titles a dangerous action with its resource, but not a toolbar write", () => {

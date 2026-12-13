@@ -3,7 +3,7 @@ import { mkdirSync } from "node:fs";
 import type { Locator, Page } from "@playwright/test";
 import { docker, targetContainer } from "../docker";
 import { live } from "../env";
-import { snap } from "../snap";
+import { snap, snapOverlay } from "../snap";
 import { expect, grid, main, openTreeItem, test } from "../smoke";
 
 interface Victim {
@@ -54,16 +54,20 @@ function row(page: Page, text: string) {
   return grid(page).getByRole("row").filter({ hasText: text }).first();
 }
 
+// title is the dialog's name when it reads differently from the button, e.g.
+// a declared verb ("Cancel the running query of session 42 (postgres)").
 async function runSelectionAction(
   page: Page,
   text: string,
   action: string,
   phrase?: string,
+  title: string | RegExp = action,
 ): Promise<void> {
   await row(page, text).getByRole("checkbox").check();
   await main(page).getByRole("button", { name: action }).click();
-  const dialog = page.getByRole("dialog", { name: action });
+  const dialog = page.getByRole("dialog", { name: title });
   await expect(dialog).toBeVisible();
+  if (title !== action) await snapOverlay(page, `${action} confirm`);
   if (phrase) await typeConfirmation(dialog, phrase);
   else await expect(dialog.locator("label strong")).toHaveCount(0);
   await dialog.getByRole("button", { name: action, exact: true }).click();
@@ -207,7 +211,13 @@ test("postgresql activity: cancel and terminate reach the server", async ({
   await expect(row(page, "live-terminate-me")).toBeVisible();
   await snap(page, "pg-active-sessions");
 
-  await runSelectionAction(page, "live-cancel-me", "Cancel query");
+  await runSelectionAction(
+    page,
+    "live-cancel-me",
+    "Cancel query",
+    undefined,
+    /^Cancel the running query of session \d+ \(postgres\)$/,
+  );
   expect(await cancelMe.exited).not.toBe(0);
   expect(cancelMe.output()).toContain(
     "canceling statement due to user request",
@@ -422,7 +432,13 @@ test("mysql activity: kill query and kill connection reach the server", async ({
   await expect(row(page, "live-kill-conn")).toBeVisible();
   await snap(page, "mysql-active-threads");
 
-  await runSelectionAction(page, "live-kill-query", "Kill query");
+  await runSelectionAction(
+    page,
+    "live-kill-query",
+    "Kill query",
+    undefined,
+    /^Kill the running statement of connection \d+ \(root@/,
+  );
   expect(await queryVictim.exited).toBe(0);
   expect(queryVictim.output()).toMatch(/\b1\b/);
 

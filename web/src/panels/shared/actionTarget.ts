@@ -193,19 +193,24 @@ function namedTarget(
   );
 }
 
+// One target reads as the verb, noun and name ("Roll back to snapshot
+// pre-upgrade"), the same words as a selection's title; without a noun, the
+// label and name.
+function actionPhrase(action: Action, count: number, name: string): string {
+  if (count > 1) return selectionTitle(action, count);
+  const subject = action.noun ? [action.noun.one, name] : [name];
+  const verb = action.noun ? actionVerb(action) : action.label;
+  return [verb, ...subject].filter(Boolean).join(" ");
+}
+
 export function confirmHeader(
   action: Action,
   targets: ActionTarget[],
   ctx: ConfirmContext = {},
 ): string {
-  if (targets.length > 1) return selectionTitle(action, targets.length);
-  const named = namedTarget(action, targets[0], ctx);
-  if (!named) return action.label;
-  // A bare-verb label ("Remove") gains its noun; a label that already names
-  // the thing ("Cancel query") stays as the title.
-  return action.noun && actionVerb(action) === action.label && !action.verb
-    ? `${action.label} ${action.noun.one} ${named}`
-    : `${action.label} ${named}`;
+  const named = targets.length > 1 ? "" : namedTarget(action, targets[0], ctx);
+  if (!named && targets.length <= 1) return action.label;
+  return actionPhrase(action, targets.length, named);
 }
 
 // With a declared noun the dialog asks the question and ConfirmText states
@@ -215,11 +220,13 @@ function nounQuestion(
   targets: ActionTarget[],
   ctx: ConfirmContext = {},
 ): string {
-  const noun = action.noun!;
-  if (targets.length > 1) return `${selectionTitle(action, targets.length)}?`;
   const target = targets[0];
-  const name = target ? targetLabel(action, target, ctx) : "";
-  return `${actionVerb(action)} ${name ? `${noun.one} ${name}` : `this ${noun.one}`}?`;
+  const name =
+    targets.length === 1 && target ? targetLabel(action, target, ctx) : "";
+  if (targets.length <= 1 && !name) {
+    return `${actionVerb(action)} this ${action.noun!.one}?`;
+  }
+  return `${actionPhrase(action, targets.length, name)}?`;
 }
 
 export function confirmMessage(
