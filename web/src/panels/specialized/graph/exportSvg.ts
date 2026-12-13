@@ -67,8 +67,14 @@ export interface GraphSvg {
   background: string;
 }
 
+// XML 1.0 forbids C0 control characters other than tab, LF and CR, so a
+// table name holding one would make the whole export unparseable.
+// eslint-disable-next-line no-control-regex
+const XML_INVALID = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g;
+
 function esc(text: string): string {
   return text
+    .replace(XML_INVALID, "\uFFFD")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
