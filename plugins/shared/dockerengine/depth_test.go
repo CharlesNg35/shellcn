@@ -348,6 +348,9 @@ func TestPrunePreviewsListExactlyWhatThePruneRemoves(t *testing.T) {
 	if names(vols) != "orphan" || vols[0]["size"] != int64(777) || vols[0]["detail"] != "local · demo" {
 		t.Errorf("prunable volumes = %+v, want orphan sized 777", vols)
 	}
+	if ref, ok := plugin.RefOf(vols[0]); !ok || ref != (plugin.ResourceIdentity{Kind: "volume", Name: "orphan", UID: "orphan"}) {
+		t.Errorf("prunable volume ref = %+v (%v), want the volume's identity in the row envelope", ref, ok)
+	}
 	res, err = PrunableNetworks(rcFor(s, nil))
 	if got := names(pageItems(t, res, err)); got != "idle" {
 		t.Errorf("prunable networks = %s, want idle", got)

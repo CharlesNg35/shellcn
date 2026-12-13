@@ -105,13 +105,18 @@ func TestSecretsAndConfigsShowTheirServicesButNeverSecretData(t *testing.T) {
 			t.Fatalf("secret row leaks data: %+v", r)
 		}
 	}
-
+	if ref, ok := plugin.RefOf(rows[0]); !ok || ref.Kind != "secret" || ref.UID == "" {
+		t.Fatalf("secret row ref = %+v (%v), want its identity in the row envelope", ref, ok)
+	}
 	cfg, err := configOverview(rc(map[string]string{"id": "cfg1"}, ""))
 	if err != nil {
 		t.Fatalf("config overview: %v", err)
 	}
 	if row := cfg.(dockerengine.Row); row["data"] != "server {}" || row["usedBy"] != "web" {
 		t.Fatalf("config overview = %+v, want decoded data used by web", row)
+	}
+	if ref, ok := plugin.RefOf(cfg.(dockerengine.Row)); !ok || ref != (plugin.ResourceIdentity{Kind: "config", Name: ref.Name, UID: "cfg1"}) {
+		t.Fatalf("config row ref = %+v (%v), want its identity in the row envelope", ref, ok)
 	}
 
 	if _, err := createSecret(rc(nil, `{"name":"api_key","data":"s3cr3t","labels":{"team":"ops"}}`)); err != nil {
