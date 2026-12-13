@@ -144,6 +144,7 @@ manifest, but they are listed with each field.
 | Config checks | `CheckConfig(ctx, config) ([]FieldError, error)` (`ConfigChecker`) adds per-field errors the schema cannot express at save. |
 | Probes | `Field.Probe` (top-level fields, a label, non-secret `Target` keys) with `ProbeConfig(ctx, req)` (`ConfigProber`): the form fetches a server identity through the gateway for the user to confirm. |
 | Trust on first use | Return `&plugin.UntrustedError{Challenge: plugin.TrustChallenge{Field: "tls_fingerprint", Value: fp, Kind: "certificate"}}` from `HealthCheck`; the user reviews and pins it. `Field.Pin: true` must mark the target field (a top-level, non-secret text field), and the value passes the field's validators. |
+| Logs windows | `w, err := plugin.ParseLogWindow(rc, time.Now(), 200)` reads the viewer's `since` (a duration, an RFC 3339 resume time, or `all`; `w.Ago` keeps a duration for sources with a relative window) and `tail` (up to `MaxLogTail`, or `all`). For a source read by polling, `plugin.FollowLogs(rc, client, w, 5*time.Second, fetch)` writes the window's last `Tail` lines, then polls `fetch(ctx, since)` from the newest time sent and writes only lines not sent yet, so the source may return lines at exactly `since`. |
 | Metrics | `plugin.ServeMetrics(rc, client, interval, sample)` (stamps `ts` at sample start, backs off on errors), `CounterRates` with `RatePair`. |
 | Table data | `PageRows(rc, rows, defaultSort...)` (filter, multi-sort and page in memory), `QueryRows`, `SliceRows`, `OffsetCursor`, `TokenCursor{Token, Offset}.Encode()` / `DecodeTokenCursor` (an upstream continuation token plus rows into its page; a bare number is read as an offset), `ScanBudget(rc, limit)` (how far a bounded scan must read to reach the requested page), `ErrInvalidCursor`, `WhereRows`, `CompareCells`, `ColumnFilter`/`ParseColumnFilter`, `Column.Filterable`, `PageRequest.Where`, `TableConfig.MenuActionIDs`, `TableConfig.SQLCopy`. |
 | Panels | `PanelDocument` + `DocumentConfig`, `QueryEditorConfig{Controls, RunAtCursor, Explain}`, `CodeEditorConfig.OriginalKey` (409 on a concurrent change; `force` overrides), `KVConfig.Members*RouteID`, `GraphLayoutLR`/`TB`, `RemoteDesktopConfig.ViewOnlyField`, `Field.OptionValue`/`OptionLabel`. |
@@ -156,8 +157,6 @@ manifest, but they are listed with each field.
 - Partial-string masking (URL userinfo), `Reveal` for table cells, show-once
   responses for created keys and tokens, and column-pattern masking for query
   results stay plugin-side.
-- `Since` takes a duration or a time only (no cursor), and there is no shared
-  `tail` helper.
 - Metric thresholds assume that higher is worse.
 - The server does not re-check typed confirmation on HTTP requests; it is part
   of the confirm dialog. The AI tools enforce criticality on the server.

@@ -928,6 +928,12 @@ stream/health UI, so "disconnected" is never reasonless.
   that format and escapes line breaks inside the text. Notices about the stream
   itself go through `plugin.WriteLogNotice`; the core guard drops a notice mark
   any source line tries to forge.
+- **Logs windows and resume:** with `LogStreamConfig{Since, Tail}` the viewer
+  sends `since` (a duration, or after a reconnect the RFC 3339 time of the last
+  line it shows, which the source must include) and `tail`; it drops the lines
+  it already has. `plugin.ParseLogWindow` reads both. A source with no follow
+  mode is served by `plugin.FollowLogs`, which polls from the newest time sent
+  and never repeats a line already written at that time.
 - **Concurrency:** plugin structs are stateless singletons; all mutable
   per-connection state lives in the `Session`, and lazily-opened sub-clients (SFTP
   over an existing SSH client) are mutex-guarded.
