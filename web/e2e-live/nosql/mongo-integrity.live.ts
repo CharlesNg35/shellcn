@@ -264,7 +264,7 @@ test("saving over a field someone else added is a conflict", async ({
   }
 });
 
-test("drops a database only after its name is typed, and never a system database", async ({
+test("drops a database only after its name is typed, and lists no system database to drop", async ({
   page,
 }) => {
   const db = `drop_${Date.now().toString(36)}`;
@@ -281,15 +281,14 @@ test("drops a database only after its name is typed, and never a system database
   const row = main.getByRole("row").filter({ hasText: db }).first();
   await expect(row).toBeVisible({ timeout: 20_000 });
 
-  const admin = main
-    .getByRole("row")
-    .filter({ hasText: /^\s*admin\b/ })
-    .first();
-  await admin.click({ button: "right" });
-  await expect(
-    page.getByRole("menuitem", { name: "Drop database" }),
-  ).toHaveAttribute("aria-disabled", "true");
-  await page.keyboard.press("Escape");
+  // System databases are never listed, so they can't be picked for a drop;
+  // the server refuses them anyway.
+  for (const system of ["admin", "config", "local"])
+    await expect(
+      main
+        .getByRole("row")
+        .filter({ hasText: new RegExp(`^\\s*${system}\\b`) }),
+    ).toHaveCount(0);
 
   await row.click({ button: "right" });
   await page.getByRole("menuitem", { name: "Drop database" }).click();

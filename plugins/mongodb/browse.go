@@ -416,6 +416,15 @@ func dropDatabase(rc *plugin.RequestContext) (any, error) {
 	}
 	ctx, cancel := commandContext(rc.Ctx, s)
 	defer cancel()
+	// MongoDB answers ok to dropping a name it doesn't have; refuse instead,
+	// so a mistyped or case-varied name is never reported as a drop.
+	found, err := s.client.ListDatabaseNames(ctx, bson.D{{Key: "name", Value: database}})
+	if err != nil {
+		return nil, mongoErr(err)
+	}
+	if len(found) == 0 {
+		return nil, fmt.Errorf("%w: database %s does not exist", plugin.ErrNotFound, database)
+	}
 	if err := s.client.Database(database).Drop(ctx); err != nil {
 		return nil, mongoErr(err)
 	}
