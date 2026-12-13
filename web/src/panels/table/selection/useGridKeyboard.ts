@@ -23,6 +23,7 @@ export interface GridKeyboardOptions {
   onCopied?: (range: CellRange) => void;
   scrollToRow?: (index: number) => void;
   onRangeChange?: (rows: number, cols: number) => void;
+  onLeaveTop?: (col: number) => void;
 }
 
 const PAGE_STEP = 10;
@@ -237,6 +238,11 @@ export function useGridKeyboard(opts: GridKeyboardOptions) {
     const lastCol = opts.columns.value.length - 1;
     switch (e.key) {
       case "ArrowUp":
+        if (!mod && !e.shiftKey && f.row === 0 && opts.onLeaveTop) {
+          e.preventDefault();
+          opts.onLeaveTop(f.col);
+          return;
+        }
         return mod ? move(e, -f.row, 0) : move(e, -1, 0);
       case "ArrowDown":
         return mod ? move(e, lastRow - f.row, 0) : move(e, 1, 0);

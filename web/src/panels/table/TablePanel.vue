@@ -1076,6 +1076,7 @@ const rowHeight = computed(() => ROW_HEIGHT[density.value]);
 const gridRoot = useTemplateRef<HTMLElement>("gridRoot");
 const scroller = useTemplateRef<HTMLElement>("scroller");
 const gridBody = useTemplateRef<InstanceType<typeof GridBody>>("gridBody");
+const gridHead = useTemplateRef<InstanceType<typeof GridHead>>("gridHead");
 const scrollLeft = ref(false);
 const scrollRight = ref(false);
 // Data columns whose middle lies past the right edge of the viewport.
@@ -1656,6 +1657,7 @@ const keyboard = useGridKeyboard({
       `${countOf(r, "row")} by ${countOf(c, "column")} selected`,
     ),
   scrollToRow: (index) => gridBody.value?.scrollToIndex(index),
+  onLeaveTop: (col) => gridHead.value?.focusCell(col),
 });
 
 function refocusCell(): void {
@@ -2421,12 +2423,14 @@ onUnmounted(() => {
             :style="tableStyle"
           >
             <GridHead
+              ref="gridHead"
               :columns="visibleColumns"
               :sort="sort"
               :all-selected="allSelected"
               :some-selected="selection.length > 0"
               @sort="cycleSort"
               @toggle-all="toggleAll"
+              @enter-body="(col) => keyboard.focusCell({ row: 0, col })"
             >
               <template #header="{ col }">
                 <ColumnHeader

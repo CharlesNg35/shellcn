@@ -1,9 +1,11 @@
 <script setup lang="ts">
+import { useTemplateRef } from "vue";
 import Checkbox from "primevue/checkbox";
 import AppIcon from "@/components/AppIcon.vue";
 import { gridClasses } from "@/primevue/preset";
 import type { Column as ColumnSpec, SortKey } from "@/types/projection";
 import { useGrid } from "./gridContext";
+import { HEAD_CONTROL, useHeaderKeyboard } from "./useHeaderKeyboard";
 
 const props = defineProps<{
   columns: ColumnSpec[];
@@ -14,6 +16,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   sort: [field: string, multi: boolean];
   toggleAll: [checked: boolean];
+  enterBody: [col: number];
 }>();
 
 const g = useGrid();
@@ -31,35 +34,58 @@ function ariaSort(
   return s.desc ? "descending" : "ascending";
 }
 
-const INTERACTIVE =
-  'button,a,input,select,textarea,[role="button"],[role="separator"],[role="checkbox"]';
-
 function onHeadClick(e: MouseEvent, col: ColumnSpec): void {
   if (!col.sortable) return;
-  if ((e.target as Element | null)?.closest?.(INTERACTIVE)) return;
+  if ((e.target as Element | null)?.closest?.(HEAD_CONTROL)) return;
   emit("sort", col.key, e.ctrlKey || e.metaKey);
 }
 
-function onHeadKey(e: KeyboardEvent, col: ColumnSpec): void {
-  if (!col.sortable || e.target !== e.currentTarget) return;
-  if (e.key !== "Enter" && e.key !== " ") return;
-  e.preventDefault();
-  emit("sort", col.key, e.ctrlKey || e.metaKey);
+const row = useTemplateRef<HTMLElement>("row");
+const headKeys = useHeaderKeyboard(row, {
+  activate: (th, e) => {
+    const col = columnOf(th);
+    if (col?.sortable) {
+      emit("sort", col.key, e.ctrlKey || e.metaKey);
+      return true;
+    }
+    if (col || e.key !== " ") return false;
+    th.querySelector<HTMLElement>("input")?.click();
+    return true;
+  },
+  enterBody: (th) => emit("enterBody", Number(th.dataset.colIndex ?? 0)),
+});
+
+function columnOf(th: HTMLElement): ColumnSpec | undefined {
+  const i = th.dataset.colIndex;
+  return i === undefined ? undefined : props.columns[Number(i)];
 }
+
+function focusCell(col: number): void {
+  headKeys.focusCell(`[data-col-index="${col}"]`);
+}
+
+defineExpose({ focusCell });
 </script>
 
 <template>
   <thead :class="gridClasses.thead">
-    <tr aria-rowindex="1">
+    <tr
+      ref="row"
+      aria-rowindex="1"
+      @keydown="headKeys.onKeydown"
+      @focusin="headKeys.onFocusin"
+    >
       <th
         v-if="g.selectable.value"
         v-bind="g.selectBinding.value.head"
         :class="gridClasses.headerCell"
         :style="g.selectBinding.value.style"
+        data-head-cell
         scope="col"
       >
         <Checkbox
           binary
+          :tabindex="-1"
           :model-value="allSelected"
           :indeterminate="someSelected && !allSelected"
           aria-label="Select all rows on this page"
@@ -67,7 +93,7 @@ function onHeadKey(e: KeyboardEvent, col: ColumnSpec): void {
         />
       </th>
       <th
-        v-for="col in columns"
+        v-for="(col, i) in columns"
         :key="col.key"
         v-bind="g.columnBinding(col.key).head"
         :class="[
@@ -76,10 +102,10 @@ function onHeadKey(e: KeyboardEvent, col: ColumnSpec): void {
         ]"
         :style="g.columnBinding(col.key).style"
         :aria-sort="ariaSort(col)"
-        :tabindex="col.sortable ? 0 : undefined"
+        :data-col-index="i"
+        data-head-cell
         scope="col"
         @click="onHeadClick($event, col)"
-        @keydown="onHeadKey($event, col)"
       >
         <!-- Table cells cannot be size containers, so the header's own
              content box is the one narrow-header queries read. -->

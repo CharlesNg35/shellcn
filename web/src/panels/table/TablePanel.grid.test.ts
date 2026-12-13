@@ -419,4 +419,82 @@ describe("TablePanel grid", () => {
     expect(urls.at(-1)).toContain("sort=name");
     expect(urls.at(-1)).toContain("sort=-cpu");
   });
+
+  describe("header keyboard", () => {
+    const head = (w: ReturnType<typeof mountGrid>, key: string) =>
+      w.get(
+        `thead th[data-col-index="${["name", "state", "cpu"].indexOf(key)}"]`,
+      );
+    const active = () => document.activeElement as HTMLElement;
+
+    it("is one tab stop, so Tab goes on from the header to the rows", async () => {
+      const w = mountGrid({ selectable: true });
+      await flushPromises();
+      const tabbable = [
+        ...(w.element as HTMLElement).querySelectorAll<HTMLElement>("thead *"),
+      ].filter((el) => el.tabIndex >= 0);
+      expect(tabbable).toHaveLength(1);
+      expect(tabbable[0]!.matches("th[data-head-cell]")).toBe(true);
+      const controls = (w.element as HTMLElement).querySelectorAll<HTMLElement>(
+        'thead button, thead [role="separator"], thead input',
+      );
+      expect(controls.length).toBeGreaterThan(0);
+      for (const c of controls) expect(c.tabIndex).toBe(-1);
+      const rowStops = [
+        ...(w.element as HTMLElement).querySelectorAll<HTMLElement>("tbody *"),
+      ].filter((el) => el.tabIndex >= 0);
+      expect(rowStops).toHaveLength(1);
+      expect(rowStops[0]!.matches("td[data-col]")).toBe(true);
+      w.unmount();
+    });
+
+    it("moves between headers with the arrows, down into the column and back up", async () => {
+      const w = mountGrid();
+      await flushPromises();
+      (head(w, "name").element as HTMLElement).focus();
+      await head(w, "name").trigger("keydown", { key: "ArrowRight" });
+      expect(active()).toBe(head(w, "state").element);
+      expect(head(w, "state").attributes("tabindex")).toBe("0");
+      expect(head(w, "name").attributes("tabindex")).toBe("-1");
+
+      await head(w, "state").trigger("keydown", { key: "End" });
+      expect(active()).toBe(head(w, "cpu").element);
+      await head(w, "cpu").trigger("keydown", { key: "ArrowLeft" });
+      await head(w, "state").trigger("keydown", { key: "ArrowDown" });
+      await flushPromises();
+      expect(active().dataset.col).toBe("state");
+      expect(active().closest("tr")?.dataset.rid).toBe("k:a");
+
+      await w
+        .get('tr[data-rid="k:a"] td[data-col="state"]')
+        .trigger("keydown", { key: "ArrowUp" });
+      await flushPromises();
+      expect(active()).toBe(head(w, "state").element);
+      w.unmount();
+    });
+
+    it("hands F2 to a header's controls until Escape, and sorts on Enter", async () => {
+      const w = mountGrid();
+      await flushPromises();
+      const name = head(w, "name");
+      (name.element as HTMLElement).focus();
+      await name.trigger("keydown", { key: "F2" });
+      expect(active().getAttribute("aria-label")).toBe("Filter Name");
+      await name.find('[aria-label="Filter Name"]').trigger("keydown", {
+        key: "ArrowRight",
+      });
+      expect(active().getAttribute("aria-label")).toBe(
+        "Column options for Name",
+      );
+      await name
+        .find('[aria-label="Column options for Name"]')
+        .trigger("keydown", { key: "Escape" });
+      expect(active()).toBe(name.element);
+
+      await name.trigger("keydown", { key: "Enter" });
+      await flushPromises();
+      expect(head(w, "name").attributes("aria-sort")).toBe("ascending");
+      w.unmount();
+    });
+  });
 });

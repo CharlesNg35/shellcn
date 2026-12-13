@@ -88,6 +88,7 @@ const CELL = gridClasses.bodyCell;
       <Checkbox
         v-else
         binary
+        :tabindex="-1"
         :model-value="selected"
         aria-label="Select row"
         @update:model-value="g.toggleInSelection(row)"
@@ -182,6 +183,7 @@ const CELL = gridClasses.bodyCell;
           g.staged.value && g.isDeleted(row) ? 'Undo delete' : 'Delete row'
         "
         :pt="ROW_ICON_PT"
+        tabindex="-1"
         @click.stop="g.onDeleteClick(row)"
       >
         <AppIcon
@@ -211,6 +213,7 @@ const CELL = gridClasses.bodyCell;
         title="View details"
         aria-label="View details"
         :pt="ROW_ICON_PT"
+        tabindex="-1"
         @click.stop="g.openDetail(row)"
       >
         <AppIcon
@@ -237,6 +240,7 @@ const CELL = gridClasses.bodyCell;
         title="Row actions"
         data-test="row-menu-button"
         :pt="ROW_ICON_PT"
+        tabindex="-1"
         @click.stop="g.onRowMenuButton($event, row)"
       >
         <AppIcon
