@@ -4,6 +4,10 @@ import { measureMemory } from "../heap";
 import { snap } from "../snap";
 import { expandTree, expect, main, openTreeItem, test } from "../smoke";
 
+// Tracing snapshots the DOM in the page's main thread on every action, which
+// a long grid turns into a long task of its own; measured runs go untraced.
+test.use({ trace: "off" });
+
 // Budget from the UX audit: rendering a 500-row result raises no long task.
 // It is checked on the median run, so one burst of host contention does
 // not fail it; the worst run is reported next to it.
@@ -214,9 +218,12 @@ test("table perf: 1000-row page changes", async ({ page, connectLive }) => {
   );
   await expandTree(page, ["Databases", "shop", "public"]);
   await openTreeItem(page, "customers");
-  const firstRow = main(page).locator("tbody tr[data-rid]").first();
+  const firstRow = page.locator("main tbody tr[data-rid]").first();
   await expect(firstRow).toBeVisible({ timeout: 30_000 });
-  const next = main(page).getByRole("button", { name: /next page/i });
+  // CSS locators only: a role query (main(page) included) walks the 1000-row
+  // DOM in the page's main thread and would be measured as the app's own
+  // long task.
+  const next = page.locator('main button[aria-label="Next Page"]');
   const reports: PerfReport[] = [];
   for (let i = 0; i < 5; i++) {
     const before = await firstRow.innerText();
@@ -227,10 +234,12 @@ test("table perf: 1000-row page changes", async ({ page, connectLive }) => {
     reports.push(await stop());
   }
   const longest = reports.map((r) => r.longestMs).sort((a, b) => a - b);
+  const median = longest[Math.floor(longest.length / 2)]!;
   report("table-1000-page-changes", {
-    medianLongestMs: longest[Math.floor(longest.length / 2)],
+    medianLongestMs: median,
     worstLongestMs: longest.at(-1),
   });
+  if (strict) expect(median).toBeLessThan(LONGEST_TASK_MS);
 });
 
 // Peak JS heap while a load streams in, read over CDP every 100 ms without
