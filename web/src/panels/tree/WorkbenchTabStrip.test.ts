@@ -42,7 +42,8 @@ describe("WorkbenchTabStrip", () => {
 
   it("offers close others / to the right, skipping pinned tabs", async () => {
     const w = mountStrip();
-    const first = w.findAll('[data-test="view-tab"]')[0]!.element.parentElement!;
+    const first = w.findAll('[data-test="view-tab"]')[0]!.element
+      .parentElement!;
     first.dispatchEvent(
       new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
     );

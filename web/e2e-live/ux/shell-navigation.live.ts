@@ -182,9 +182,7 @@ test("relational and cluster plugins land on their overview", async ({
   await snap(page, "postgres-landing");
 
   await connectLive("kubernetes");
-  await expect(tabs.locator('[aria-current="page"]')).toContainText(
-    "Overview",
-  );
+  await expect(tabs.locator('[aria-current="page"]')).toContainText("Overview");
   await expect(
     main(page).getByRole("treeitem", { name: "Overview", exact: true }),
   ).toBeVisible();

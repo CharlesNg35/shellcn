@@ -134,6 +134,7 @@ export {
   Share2,
   Shield,
   ShieldCheck,
+  ShieldQuestionMark,
   ShipWheel,
   SlidersHorizontal,
   Sparkles,
