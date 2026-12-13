@@ -1,6 +1,7 @@
 package plugin
 
 import (
+	"fmt"
 	"regexp"
 	"strings"
 )
@@ -25,9 +26,13 @@ func validateConfirmTemplates(a Action, routes map[string]Route, add func(string
 	if rt, ok := routes[a.RouteID]; ok {
 		input = rt.Input
 	}
-	for _, t := range []struct{ name, tmpl string }{
+	checks := []struct{ name, tmpl string }{
 		{"target", a.Target}, {"confirmPhrase", a.ConfirmPhrase}, {"confirmText", a.ConfirmText},
-	} {
+	}
+	for i, n := range a.ConfirmNotes {
+		checks = append(checks, struct{ name, tmpl string }{fmt.Sprintf("confirmNotes[%d]", i), n.Text})
+	}
+	for _, t := range checks {
 		for _, m := range templateToken.FindAllStringSubmatch(t.tmpl, -1) {
 			if msg := confirmTokenProblem(strings.TrimSpace(m[1]), input); msg != "" {
 				add("action %q %s %q: %s", a.ID, t.name, t.tmpl, msg)

@@ -351,14 +351,16 @@ func cloneSchema(kind string) *plugin.Schema {
 func restoreSchema(kind string) *plugin.Schema {
 	storageContent := "images"
 	archiveHelp := "Backup volume id, e.g. local:backup/vzdump-qemu-100-....vma.zst"
+	storageHelp := "Leave empty to restore each disk to the storage it was backed up from."
 	if kind == "lxc" {
 		storageContent = "rootdir"
 		archiveHelp = "Backup volume id, e.g. local:backup/vzdump-lxc-100-....tar.zst"
+		storageHelp = "Leave empty to restore to the storage named local."
 	}
 	return &plugin.Schema{Groups: []plugin.Group{{Name: "Restore", Fields: []plugin.Field{
 		{Key: "vmid", Label: "Target VMID", Type: plugin.FieldAutocomplete, Required: true, Help: "A free VMID for a new guest, or an existing one on this node with overwrite on.", OptionsSource: &plugin.DataSource{RouteID: "proxmox." + kind + ".options", Params: map[string]string{"node": "${resource.namespace}"}}, Validators: []plugin.Validator{{Type: plugin.ValidatorRegex, Value: `^[1-9][0-9]{2,8}$`, Message: "a VMID from 100 to 999999999"}}},
 		{Key: "archive", Label: "Backup archive", Type: plugin.FieldText, Required: true, Default: "${resource.uid}", Help: archiveHelp},
-		{Key: "storage", Label: "Target storage", Type: plugin.FieldSelect, OptionsSource: &plugin.DataSource{RouteID: "proxmox.node.guest_storage.options", Params: map[string]string{"node": "${resource.namespace}", "content": storageContent}}},
+		{Key: "storage", Label: "Target storage", Type: plugin.FieldSelect, OptionsSource: &plugin.DataSource{RouteID: "proxmox.node.guest_storage.options", Params: map[string]string{"node": "${resource.namespace}", "content": storageContent}}, Help: storageHelp},
 		{Key: "force", Label: "Overwrite existing guest", Type: plugin.FieldToggle, Help: "Replace the guest with this VMID and its disks."},
 	}}}}
 }

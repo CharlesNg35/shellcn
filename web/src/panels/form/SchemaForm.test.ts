@@ -54,6 +54,37 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("SchemaForm", () => {
+  it("shows a group heading only when the form has several groups", () => {
+    const one = mount(SchemaForm, {
+      props: {
+        schema: {
+          groups: [
+            {
+              name: "Restore",
+              fields: [{ key: "a", label: "A", type: "text" }],
+            },
+          ],
+        },
+      },
+    });
+    expect(one.get("legend").classes()).toContain("sr-only");
+    expect(one.get("legend").text()).toBe("Restore");
+    one.unmount();
+    const two = mount(SchemaForm, {
+      props: {
+        schema: {
+          groups: [
+            { name: "One", fields: [{ key: "a", label: "A", type: "text" }] },
+            { name: "Two", fields: [{ key: "b", label: "B", type: "text" }] },
+          ],
+        },
+      },
+    });
+    for (const legend of two.findAll("legend"))
+      expect(legend.classes()).not.toContain("sr-only");
+    two.unmount();
+  });
+
   it("shows/hides fields by structured condition", async () => {
     const pw = mount(SchemaForm, {
       props: { schema, modelValue: { auth: "password" } },

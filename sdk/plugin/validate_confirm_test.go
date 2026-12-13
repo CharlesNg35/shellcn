@@ -64,7 +64,7 @@ func TestConfirmNotesValidateAndProject(t *testing.T) {
 		}
 		return plugin.Validate(m, []plugin.Route{{ID: "x.restore", Method: plugin.MethodPost, Permission: "x.write", Risk: plugin.RiskDestructive, Input: in, Handle: noop}})
 	}
-	if err := build([]plugin.ConfirmNote{{When: overwrite, Text: "Its disks are replaced."}}, input); err != nil {
+	if err := build([]plugin.ConfirmNote{{When: overwrite, Text: "${input.force} replaces its disks."}}, input); err != nil {
 		t.Fatalf("valid notes rejected: %v", err)
 	}
 	for name, tc := range map[string]struct {
@@ -75,6 +75,7 @@ func TestConfirmNotesValidateAndProject(t *testing.T) {
 		"no text":       {[]plugin.ConfirmNote{{When: overwrite}}, input},
 		"unknown field": {[]plugin.ConfirmNote{{When: &plugin.Condition{AllOf: []plugin.Rule{{Field: "nope", Op: plugin.OpEq, Value: true}}}, Text: "x"}}, input},
 		"no input":      {[]plugin.ConfirmNote{{When: overwrite, Text: "x"}}, nil},
+		"unknown token": {[]plugin.ConfirmNote{{When: overwrite, Text: "${input.nope} is replaced."}}, input},
 	} {
 		if err := build(tc.notes, tc.in); err == nil {
 			t.Errorf("%s: accepted", name)

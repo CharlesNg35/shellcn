@@ -303,8 +303,13 @@ defineExpose({
       :key="group.name"
       class="flex min-w-0 flex-col gap-4"
     >
+      <!-- A lone group's name repeats the dialog title; it stays for screen readers. -->
       <legend
-        class="mb-1 text-xs font-semibold tracking-wide text-surface-500 uppercase dark:text-surface-400"
+        :class="
+          visibleGroups.length === 1
+            ? 'sr-only'
+            : 'mb-1 text-xs font-semibold tracking-wide text-surface-500 uppercase dark:text-surface-400'
+        "
       >
         {{ group.name }}
       </legend>

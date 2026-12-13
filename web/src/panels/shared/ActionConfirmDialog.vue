@@ -24,6 +24,9 @@ export interface ConfirmView {
   // sessions."; empty when the phrase is a name.
   countHelp: string;
   message: string;
+  // consequence is what the action replaces or destroys for the input typed
+  // so far; it leads the warning when a phrase is asked for.
+  consequence?: string;
   phrase: string;
   targets: string[];
   dangerous: boolean;
@@ -84,11 +87,15 @@ const previewReady = computed(
     !preview.error.value &&
     preview.count.value > 0,
 );
-const message = computed(() =>
-  preview.active.value
-    ? (props.action?.confirmText ?? "")
-    : (props.view?.message ?? ""),
-);
+const asksPhrase = computed(() => Boolean(phrase.value) && !blocked.value);
+const message = computed(() => {
+  if (preview.active.value) return props.action?.confirmText ?? "";
+  const base = props.view?.message ?? "";
+  const consequence = props.view?.consequence ?? "";
+  return asksPhrase.value
+    ? base
+    : [base, consequence].filter(Boolean).join(" ");
+});
 
 const dangerous = computed(() => Boolean(props.view?.dangerous));
 const phrase = computed(() =>
@@ -110,9 +117,14 @@ const moreTargets = computed(() =>
   Math.max(0, (props.view?.targets.length ?? 0) - LISTED_TARGETS),
 );
 const warning = computed(() =>
-  props.view?.critical
-    ? "This cannot be undone."
-    : "This runs with elevated privileges on the target.",
+  [
+    props.view?.consequence,
+    props.view?.critical
+      ? "This cannot be undone."
+      : "This runs with elevated privileges on the target.",
+  ]
+    .filter(Boolean)
+    .join(" "),
 );
 const confirmLabel = computed(() => {
   const action = props.action;

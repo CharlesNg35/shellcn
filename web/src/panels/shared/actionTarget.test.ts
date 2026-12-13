@@ -4,6 +4,7 @@ import {
   actionVerb,
   selectionTitle,
   confirmHeader,
+  confirmConsequence,
   confirmMessage,
   confirmPhrase,
   isCritical,
@@ -91,7 +92,7 @@ describe("action targets", () => {
       confirmNotes: [
         {
           when: { allOf: [{ field: "force", op: "eq", value: true }] },
-          text: "Its disks are replaced.",
+          text: "${option.vmid} and its current disks are replaced.",
         },
       ],
       input: {
@@ -107,16 +108,17 @@ describe("action targets", () => {
       },
     };
     const option = { vmid: "VM 100 (web)" };
-    expect(
-      confirmMessage(restore, [], { input: { vmid: "100" }, option }),
-    ).toBe("Restore this backup archive into VM 100 (web).");
-    expect(
-      confirmMessage(restore, [], {
-        input: { vmid: "100", force: true },
-        option,
-      }),
-    ).toBe(
-      "Restore this backup archive into VM 100 (web). Its disks are replaced.",
+    const off = { input: { vmid: "100" }, option };
+    const on = { input: { vmid: "100", force: true }, option };
+    expect(confirmMessage(restore, [], off)).toBe(
+      "Restore this backup archive into VM 100 (web).",
+    );
+    expect(confirmConsequence(restore, [], off)).toBe("");
+    expect(confirmMessage(restore, [], on)).toBe(
+      "Restore this backup archive into VM 100 (web).",
+    );
+    expect(confirmConsequence(restore, [], on)).toBe(
+      "VM 100 (web) and its current disks are replaced.",
     );
   });
 

@@ -189,15 +189,24 @@ test.describe("proxmox (fake PVE API)", () => {
     await expect(dialog).toContainText(
       "Restore this backup archive into VM 100 (web).",
     );
-    await expect(dialog).not.toContainText("Its disks are replaced.");
-    await dialog.getByText("Overwrite existing guest").click();
+    await expect(dialog).not.toContainText("disks are replaced");
     await expect(dialog).toContainText(
-      "Restore this backup archive into VM 100 (web). Its disks are replaced.",
+      "Leave empty to restore each disk to the storage it was backed up from.",
+    );
+    await dialog.getByText("Overwrite existing guest").click();
+    await expect(
+      dialog.getByText(
+        "VM 100 (web) and its current disks are replaced. This cannot be undone.",
+      ),
+    ).toBeVisible();
+    await expect(dialog).not.toContainText(
+      "into VM 100 (web). VM 100 (web) and its",
     );
     const prompt = dialog.locator("label strong");
     await expect(prompt).toHaveText("100");
     const go = dialog.getByRole("button", { name: "Restore", exact: true });
     await expect(go).toBeDisabled();
+    await snapDialogAtWidths(page, "restore-awaiting-confirm");
 
     // The prompt follows the VMID as it is typed, before the field blurs.
     await vmid.click();
