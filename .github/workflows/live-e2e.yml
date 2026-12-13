@@ -95,18 +95,17 @@ jobs:
           cache: pnpm
           cache-dependency-path: web/pnpm-lock.yaml
       - run: pnpm -C web install --frozen-lockfile
-      - name: Pull Docker Hub images through the mirror
-        run: sudo test/live/registry-mirror.sh enable "$LIVE_REGISTRY_MIRROR"
+      - name: Route Docker Hub pulls through the mirror
+        run: |
+          # Key names only: a credential here is also sent to the mirror.
+          jq -c '{auths: (.auths // {} | keys), credsStore, credHelpers: (.credHelpers // {} | keys)}' ~/.docker/config.json || echo "no client Docker config"
+          sudo --preserve-env=LIVE_REGISTRY_MIRROR test/live/registry-mirror.sh enable
       - name: Install browser and pull target images in parallel
         run: |
-          (docker compose -f test/live/compose.yml --profile "${{ matrix.profile }}" pull --ignore-buildable --quiet &&
-            docker pull --quiet alpine:3.20) &
+          test/live/registry-mirror.sh pull "${{ matrix.profile }}" &
           pull=$!
           pnpm -C web exec playwright install --with-deps chromium
           wait "$pull"
-          echo "::group::Pull endpoints"
-          sudo test/live/registry-mirror.sh pulls
-          echo "::endgroup::"
       - uses: actions/download-artifact@v5
         with:
           name: live-binaries
@@ -117,7 +116,7 @@ jobs:
       - name: Pull endpoints (images built and pulled during the run)
         if: always()
         run: |
-          sudo test/live/registry-mirror.sh pulls
+          sudo test/live/registry-mirror.sh report
           for c in $(docker ps -q --filter label=com.docker.compose.project=shellcn-live-0 --filter label=com.docker.compose.service=docker); do
             docker exec "$c" docker info --format 'nested dockerd mirrors: {{.RegistryConfig.Mirrors}}' || true
           done
