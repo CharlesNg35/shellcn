@@ -4,10 +4,12 @@ import { createMemoryHistory, createRouter } from "vue-router";
 import { createPinia, setActivePinia } from "pinia";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installFetch } from "../test/fetchMock";
+import { useDesktopViewport } from "../test/viewport";
 import { useAuthStore } from "../stores/auth";
 import AppShell from "./AppShell.vue";
 
 beforeEach(() => {
+  useDesktopViewport();
   setActivePinia(createPinia());
   const auth = useAuthStore();
   auth.user = { id: "u", username: "op", roles: ["viewer"] };
@@ -98,5 +100,6 @@ describe("AppShell", () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 });

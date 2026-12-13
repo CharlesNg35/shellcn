@@ -218,8 +218,7 @@ onDeactivated(() => {
             v-show="showDetails"
             id="connect-error-detail"
             class="mt-1 max-h-40 overflow-auto rounded bg-surface-950/5 p-2 font-mono text-xs whitespace-pre-wrap dark:bg-black/30"
-            >{{ errorView.detail }}</pre
-          >
+            >{{ errorView.detail }}</pre>
         </AppAlert>
       </div>
 

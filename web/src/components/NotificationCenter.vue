@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, useId } from "vue";
-import { useNow } from "@vueuse/core";
+import { useIntervalFn, useNow } from "@vueuse/core";
 import Badge from "primevue/badge";
 import Button from "primevue/button";
 import Drawer from "primevue/drawer";
@@ -25,7 +25,7 @@ const store = useNotificationsStore();
 const open = ref(false);
 const drawerId = useId();
 const titleId = useId();
-const now = useNow({ interval: 30_000 });
+const now = useNow({ scheduler: (cb) => useIntervalFn(cb, 30_000) });
 
 const unread = computed(() => store.unreadCount);
 const badgeValue = computed(() => (unread.value > 99 ? "99+" : unread.value));

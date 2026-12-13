@@ -5,6 +5,7 @@ import { createPinia, setActivePinia } from "pinia";
 import { installFetch } from "./test/fetchMock";
 import { useAuthStore } from "./stores/auth";
 import { ApiError, reportApiError } from "./api/client";
+import { useDesktopViewport } from "./test/viewport";
 import App from "./App.vue";
 import { scopeStorageKey } from "./stores/scope";
 
@@ -89,6 +90,7 @@ function testRouter(): Router {
 }
 
 beforeEach(() => {
+  useDesktopViewport();
   localStorage.clear();
   addToast.mockClear();
   installFetch((url) => {
