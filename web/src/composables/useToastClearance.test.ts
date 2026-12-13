@@ -30,7 +30,9 @@ const Region = defineComponent({
     band: { type: Number, default: undefined },
   },
   setup(props) {
-    useToastClearance(useTemplateRef<HTMLElement>("el"), { band: props.band });
+    useToastClearance(useTemplateRef<HTMLElement>("el"), {
+      band: () => props.band,
+    });
     return () =>
       h("div", {
         ref: "el",
@@ -91,6 +93,20 @@ describe("toast clearance", () => {
     });
     await settle();
     expect(lift.value).toBe(48);
+    scope.stop();
+  });
+
+  it("follows a band that changes, such as a footer growing with zoom", async () => {
+    const scope = effectScope();
+    const lift = scope.run(() => useToastLift(372))!;
+    const region = mount(Region, {
+      props: { box: rect(0, 260, 1280), band: 48 },
+      attachTo: document.body,
+    });
+    await settle();
+    expect(lift.value).toBe(48);
+    await region.setProps({ band: 96 });
+    expect(lift.value).toBe(96);
     scope.stop();
   });
 });

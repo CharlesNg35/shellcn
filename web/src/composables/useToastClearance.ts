@@ -1,4 +1,11 @@
-import { computed, onBeforeUnmount, shallowReactive, type Ref } from "vue";
+import {
+  computed,
+  onBeforeUnmount,
+  shallowReactive,
+  toValue,
+  type MaybeRefOrGetter,
+  type Ref,
+} from "vue";
 import {
   useElementBounding,
   useWindowSize,
@@ -14,7 +21,7 @@ interface Region {
 export interface ToastClearanceOptions {
   // Clear only this many pixels up from the element's bottom edge, e.g. the
   // footer row of a content area, instead of the whole element.
-  band?: number;
+  band?: MaybeRefOrGetter<number | undefined>;
 }
 
 const regions = shallowReactive(new Set<Region>());
@@ -28,15 +35,22 @@ export function useToastClearance(
 ): void {
   const { top, bottom, right, height } = useElementBounding(target);
   const band = options.band;
-  const region: Region = band
-    ? {
-        top: computed(() => bottom.value - Math.min(band, height.value)),
-        right,
-        height: computed(() => Math.min(band, height.value)),
-      }
-    : { top, right, height };
+  const region: Region =
+    band === undefined
+      ? { top, right, height }
+      : {
+          top: computed(
+            () => bottom.value - clamp(toValue(band), height.value),
+          ),
+          right,
+          height: computed(() => clamp(toValue(band), height.value)),
+        };
   regions.add(region);
   onBeforeUnmount(() => regions.delete(region));
+}
+
+function clamp(band: number | undefined, height: number): number {
+  return band ? Math.min(band, height) : height;
 }
 
 // useToastLift returns how far a bottom-right toaster of the given width
