@@ -149,6 +149,82 @@ function memberSource(options: Completion[]): CompletionSource {
   };
 }
 
+const IDENT = String.raw`(?:"[^"]+"|\x60[^\x60]+\x60|[\w$]+)`;
+const TABLE_REF = new RegExp(
+  String.raw`\b(?:from|join|update|into)\s+(${IDENT}(?:\.${IDENT})?)((?:\s*(?:as\s+)?[\w$]+)?(?:\s*,\s*${IDENT}(?:\.${IDENT})?(?:\s+(?:as\s+)?[\w$]+)?)*)`,
+  "gi",
+);
+const MORE_REFS = new RegExp(String.raw`,\s*(${IDENT}(?:\.${IDENT})?)`, "g");
+const STATEMENT_SCAN = 20_000;
+
+function unquote(name: string): string {
+  return /^["\x60].*["\x60]$/.test(name) ? name.slice(1, -1) : name;
+}
+
+// statementTables lists the tables a statement reads or writes (FROM, JOIN,
+// UPDATE, INTO and comma lists), as written: "name" or "ns.name".
+export function statementTables(statement: string): string[] {
+  const out = new Set<string>();
+  for (const m of statement.matchAll(TABLE_REF)) {
+    out.add(m[1].split(".").map(unquote).join("."));
+    for (const more of (m[2] ?? "").matchAll(MORE_REFS)) {
+      out.add(more[1].split(".").map(unquote).join("."));
+    }
+  }
+  return [...out];
+}
+
+function statementAround(ctx: CompletionContext): string {
+  const doc = ctx.state.doc;
+  const from = Math.max(0, ctx.pos - STATEMENT_SCAN);
+  const to = Math.min(doc.length, ctx.pos + STATEMENT_SCAN);
+  const before = doc.sliceString(from, ctx.pos);
+  const after = doc.sliceString(ctx.pos, to);
+  const start = before.lastIndexOf(";") + 1;
+  const end = after.indexOf(";");
+  return before.slice(start) + (end < 0 ? after : after.slice(0, end));
+}
+
+// statementColumnSource offers the columns of the statement's tables for a
+// bare word, e.g. `SELECT ema| FROM customers`, ranked above everything else.
+function statementColumnSource(
+  catalog: CompletionCatalog,
+): CompletionSource | null {
+  const byTable = new Map<string, Completion[]>();
+  const byName = new Map<string, string[]>();
+  for (const item of catalog.items) {
+    if (item.type !== "column" || !item.parent) continue;
+    let list = byTable.get(item.parent);
+    if (!list) {
+      byTable.set(item.parent, (list = []));
+      const name = item.parent.slice(item.parent.indexOf(".") + 1);
+      byName.set(name, [...(byName.get(name) ?? []), item.parent]);
+    }
+    list.push({ ...toCompletion(item), boost: 4 });
+  }
+  if (!byTable.size) return null;
+  const resolve = (ref: string): string[] => {
+    if (byTable.has(ref)) return [ref];
+    const own = `${catalog.defaultNamespace ?? ""}.${ref}`;
+    if (byTable.has(own)) return [own];
+    return byName.get(ref) ?? [];
+  };
+  return (ctx: CompletionContext): CompletionResult | null => {
+    const word = ctx.matchBefore(/[A-Za-z_][\w$]*/);
+    if (!word && !ctx.explicit) return null;
+    const from = word?.from ?? ctx.pos;
+    if (from > 0 && ctx.state.doc.sliceString(from - 1, from) === ".") {
+      return null;
+    }
+    const options: Completion[] = [];
+    for (const ref of statementTables(statementAround(ctx))) {
+      for (const key of resolve(ref)) options.push(...byTable.get(key)!);
+    }
+    if (!options.length) return null;
+    return { from, options, validFor: /^[\w$]*$/ };
+  };
+}
+
 export interface CompletionSetup {
   catalog: CompletionCatalog;
   dialect?: SQLDialect;
@@ -170,6 +246,8 @@ export function completionExtension(setup: CompletionSetup): Extension {
         }),
       );
     }
+    const columns = statementColumnSource(catalog);
+    if (columns) sources.push(columns);
     const loose = catalog.items
       .filter(
         (i) =>

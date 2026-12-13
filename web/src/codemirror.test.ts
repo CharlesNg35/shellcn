@@ -6,7 +6,11 @@ import {
   lightTokens,
   markLayers,
 } from "./codemirror";
-import { buildSqlSchema, signatureIndex } from "./codemirrorCompletion";
+import {
+  buildSqlSchema,
+  signatureIndex,
+  statementTables,
+} from "./codemirrorCompletion";
 import { callAt } from "./codemirrorSignature";
 import { contrast, paint, parse } from "./test/contrast";
 
@@ -190,5 +194,23 @@ describe("editor colors", () => {
         paint(p.background, [p.activeLineGutterBackground]),
       ),
     ).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+describe("statementTables", () => {
+  it("finds the tables a statement reads or writes", () => {
+    expect(statementTables("SELECT ema FROM customers")).toEqual(["customers"]);
+    expect(
+      statementTables(
+        'SELECT * FROM shop.orders o JOIN "Line Items" li ON li.id = o.id',
+      ),
+    ).toEqual(["shop.orders", "Line Items"]);
+    expect(statementTables("SELECT 1 FROM a x, b AS y, c WHERE 1")).toEqual([
+      "a",
+      "b",
+      "c",
+    ]);
+    expect(statementTables("UPDATE accounts SET ")).toEqual(["accounts"]);
+    expect(statementTables("INSERT INTO `logs` (")).toEqual(["logs"]);
   });
 });
