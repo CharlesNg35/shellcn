@@ -130,7 +130,7 @@ func (s *Session) authHeader(h http.Header) {
 
 func (s *Session) HealthCheck(ctx context.Context) error {
 	if err := s.do(ctx, func(c *pmox.Client) error { _, err := c.Version(ctx); return err }); err != nil {
-		return fmt.Errorf("%w: reach proxmox api: %v", plugin.ErrUnavailable, err)
+		return fmt.Errorf("%w: reach proxmox api: %v", plugin.ErrUnavailable, err) //nolint:errorlint // a failed health check is unreachable whatever s.do classified
 	}
 	return nil
 }
@@ -161,7 +161,7 @@ func loginTicket(ctx context.Context, httpc *http.Client, baseURL, username, pas
 	form := url.Values{"username": {username}, "password": {password}}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+"/access/ticket", strings.NewReader(form.Encode()))
 	if err != nil {
-		return "", "", fmt.Errorf("%w: build login request: %v", plugin.ErrUnavailable, err)
+		return "", "", fmt.Errorf("%w: build login request: %w", plugin.ErrUnavailable, err)
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	resp, err := httpc.Do(req)

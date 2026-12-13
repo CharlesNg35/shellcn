@@ -19,6 +19,7 @@ import {
   isCritical,
   recordIdentity,
   selectionTitle,
+  successSummary,
   targetLabel,
   uniqueTargets,
   type ActionTarget,
@@ -344,7 +345,7 @@ export function useActionRunner(opts: ActionRunnerOptions) {
       pending.value = null;
       toast.add({
         severity: "success",
-        summary: `${title}: all succeeded.`,
+        summary: successSummary(action, list, { input: form }),
         life: 4000,
       });
     } else {
@@ -427,7 +428,7 @@ export function useActionRunner(opts: ActionRunnerOptions) {
       else
         toast.add({
           severity: "success",
-          summary: `${confirmHeader(action, [t])} succeeded.`,
+          summary: successSummary(action, [t], { input: form }),
           life: 4000,
         });
       opts.onDone?.(action, result);

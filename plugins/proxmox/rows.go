@@ -53,17 +53,17 @@ func mapErr(err error) error {
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return err
 	case errors.Is(err, pmox.ErrNotFound):
-		return fmt.Errorf("%w: %v", plugin.ErrNotFound, err)
+		return fmt.Errorf("%w: %w", plugin.ErrNotFound, err)
 	case errors.Is(err, pmox.ErrNotAuthorized):
-		return fmt.Errorf("%w: %v", plugin.ErrForbidden, err)
+		return fmt.Errorf("%w: %w", plugin.ErrForbidden, err)
 	case errors.Is(err, pmox.ErrTimeout):
 		return fmt.Errorf("%w: %w", plugin.ErrUnavailable, err)
 	case strings.HasPrefix(err.Error(), "bad request:"):
-		return fmt.Errorf("%w: %v", plugin.ErrInvalidInput, err)
+		return fmt.Errorf("%w: %w", plugin.ErrInvalidInput, err)
 	default:
 		// %v: a failed re-login carries ErrUnauthorized, which would answer
 		// 401 for an upstream credential the person cannot fix by signing in.
-		return fmt.Errorf("%w: proxmox api: %v", plugin.ErrUnavailable, err)
+		return fmt.Errorf("%w: proxmox api: %v", plugin.ErrUnavailable, err) //nolint:errorlint // mapErr default: an unclassified API failure is unavailable, not its cause's status
 	}
 }
 

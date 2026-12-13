@@ -25,6 +25,7 @@ export function useLogView(
   const visible = shallowRef<LogLine[]>([]);
   const snapshot = shallowRef<LogLine[] | null>(null);
   let lastId = -1;
+  let lastLine: LogLine | undefined;
   let appliedMatcher: LogMatcher | null = null;
 
   const source = computed(() => snapshot.value ?? lines.value);
@@ -32,7 +33,8 @@ export function useLogView(
   function rebuild(src: LogLine[]): void {
     const m = matcher.value;
     visible.value = m.active ? src.filter(m.test) : src;
-    lastId = src.length ? src[src.length - 1].id : -1;
+    lastLine = src[src.length - 1];
+    lastId = lastLine?.id ?? -1;
     appliedMatcher = m;
   }
 
@@ -42,11 +44,16 @@ export function useLogView(
       rebuild(src);
       return;
     }
+    const start = firstIndexAfter(src, lastId);
+    // The buffer re-issues its tail when late lines are merged in by time.
+    if (lastLine && src[start - 1] !== lastLine) {
+      rebuild(src);
+      return;
+    }
     const prev = visible.value;
     const oldest = src.length ? src[0].id : Infinity;
     let drop = 0;
     while (drop < prev.length && prev[drop].id < oldest) drop += 1;
-    const start = firstIndexAfter(src, lastId);
     const added: LogLine[] = [];
     for (let i = start; i < src.length; i += 1) {
       if (m.test(src[i])) added.push(src[i]);
@@ -56,8 +63,10 @@ export function useLogView(
         ? prev.slice(drop).concat(added)
         : prev.concat(added);
     }
-    if (src.length) lastId = src[src.length - 1].id;
-    if (!src.length) visible.value = [];
+    if (src.length) {
+      lastLine = src[src.length - 1];
+      lastId = lastLine.id;
+    } else visible.value = [];
   }
 
   watch(lines, (all) => {

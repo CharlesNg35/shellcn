@@ -1123,6 +1123,9 @@
               "lowerIsWorse": {
                 "type": "boolean"
               },
+              "thresholdOf": {
+                "type": "string"
+              },
               "unit": {
                 "type": "string"
               },
@@ -1955,6 +1958,12 @@
           "type": "boolean"
         },
         "hiddenColumns": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "inlineActionIds": {
           "type": "array",
           "items": {
             "type": "string"

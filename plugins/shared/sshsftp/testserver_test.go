@@ -28,7 +28,14 @@ type sshTestServer struct {
 	// maxSessions, when set, refuses more open sessions per connection, as
 	// OpenSSH's MaxSessions does.
 	maxSessions int64
-	connsMu     sync.Mutex
+	// noForwarding refuses direct-tcpip channels, as AllowTcpForwarding no does.
+	noForwarding atomic.Bool
+	// silent stops answering global requests, as a black-holed path does.
+	silent    atomic.Bool
+	requestMu sync.Mutex
+	// sessionRequests records every session request type the client sent.
+	sessionRequests []string
+	connsMu         sync.Mutex
 	// conns are the raw connections, registered before the handshake so a
 	// drop right after a client connects still cuts that connection.
 	conns []net.Conn
@@ -108,13 +115,17 @@ func (s *sshTestServer) handleConn(conn net.Conn) {
 		_ = conn.Close()
 		return
 	}
-	go ssh.DiscardRequests(reqs)
+	go s.answerGlobal(reqs)
 	go func() {
 		<-s.done
 		_ = sc.Close()
 	}()
 	var open atomic.Int64
 	for ch := range chans {
+		if ch.ChannelType() == "direct-tcpip" {
+			go s.forward(ch)
+			continue
+		}
 		if ch.ChannelType() != "session" {
 			_ = ch.Reject(ssh.UnknownChannelType, "session only")
 			continue
@@ -135,9 +146,62 @@ func (s *sshTestServer) handleConn(conn net.Conn) {
 	}
 }
 
+func (s *sshTestServer) answerGlobal(reqs <-chan *ssh.Request) {
+	for req := range reqs {
+		if req.WantReply && !s.silent.Load() {
+			_ = req.Reply(false, nil)
+		}
+	}
+}
+
+// forward serves a direct-tcpip channel by dialing the requested address.
+func (s *sshTestServer) forward(newCh ssh.NewChannel) {
+	if s.noForwarding.Load() {
+		_ = newCh.Reject(ssh.Prohibited, "administratively prohibited")
+		return
+	}
+	var target struct {
+		Host       string
+		Port       uint32
+		OriginHost string
+		OriginPort uint32
+	}
+	if err := ssh.Unmarshal(newCh.ExtraData(), &target); err != nil {
+		_ = newCh.Reject(ssh.ConnectionFailed, "bad request")
+		return
+	}
+	conn, err := net.Dial("tcp", net.JoinHostPort(target.Host, strconv.Itoa(int(target.Port))))
+	if err != nil {
+		_ = newCh.Reject(ssh.ConnectionFailed, err.Error())
+		return
+	}
+	ch, reqs, err := newCh.Accept()
+	if err != nil {
+		_ = conn.Close()
+		return
+	}
+	go ssh.DiscardRequests(reqs)
+	go func() {
+		_, _ = io.Copy(ch, conn)
+		_ = ch.CloseWrite()
+		_ = ch.Close()
+	}()
+	_, _ = io.Copy(conn, ch)
+	_ = conn.Close()
+}
+
+func (s *sshTestServer) requests() []string {
+	s.requestMu.Lock()
+	defer s.requestMu.Unlock()
+	return append([]string(nil), s.sessionRequests...)
+}
+
 func (s *sshTestServer) handleSession(ch ssh.Channel, reqs <-chan *ssh.Request) {
 	defer func() { _ = ch.Close() }()
 	for req := range reqs {
+		s.requestMu.Lock()
+		s.sessionRequests = append(s.sessionRequests, req.Type)
+		s.requestMu.Unlock()
 		switch req.Type {
 		case "pty-req", "window-change":
 			_ = req.Reply(true, nil)

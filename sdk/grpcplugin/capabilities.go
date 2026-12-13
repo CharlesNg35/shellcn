@@ -74,7 +74,7 @@ func decodeConfig(raw []byte) (map[string]any, error) {
 		return config, nil
 	}
 	if err := json.Unmarshal(raw, &config); err != nil {
-		return nil, StatusFromError(fmt.Errorf("%w: %v", plugin.ErrInvalidInput, err))
+		return nil, StatusFromError(fmt.Errorf("%w: %w", plugin.ErrInvalidInput, err))
 	}
 	return config, nil
 }

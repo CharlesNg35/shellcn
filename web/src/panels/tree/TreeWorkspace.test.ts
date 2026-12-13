@@ -722,6 +722,64 @@ describe("TreeWorkspace", () => {
     wrapper.unmount();
   });
 
+  it("refetches the detail row after an action on a resource without a watch, and not with one", async () => {
+    const ref = { kind: "vm", name: "web", uid: "101" };
+    for (const watched of [false, true]) {
+      setActivePinia(createPinia());
+      const fetchPage = vi.spyOn(dataSource, "fetchPage").mockResolvedValue({
+        items: [{ [ROW_REF]: ref, state: "stopped" }],
+      } as never);
+      const wrapper = mount(TreeWorkspace, {
+        props: {
+          connectionId: "c1",
+          tree: [],
+          resources: [
+            {
+              kind: "vm",
+              title: "VMs",
+              list: { routeId: "x.vms.list" },
+              ...(watched ? { watch: { routeId: "x.vms.watch" } } : {}),
+              columns: [],
+              detail: { header: { statusField: "state" }, tabs: [] },
+            },
+          ] as never,
+          actions: [],
+        },
+        global: {
+          stubs: {
+            AppIcon: true,
+            Button: { template: "<button><slot /></button>" },
+            ResourceTree: true,
+            VueDraggable: { template: "<div><slot /></div>" },
+            DetailView: {
+              props: ["row"],
+              emits: ["actionDone"],
+              template:
+                "<button data-test='done' @click=\"$emit('actionDone', { id: 'x.vm.stop', label: 'Stop' })\">{{ row.state }}</button>",
+            },
+          },
+        },
+      });
+      useWorkspaceStore().openView("c1", {
+        id: "detail:101",
+        title: "web",
+        kind: "detail",
+        ref,
+        row: { [ROW_REF]: ref, state: "running" },
+      });
+      await flushPromises();
+      fetchPage.mockClear();
+      await wrapper.get("[data-test='done']").trigger("click");
+      await flushPromises();
+      expect(fetchPage).toHaveBeenCalledTimes(watched ? 0 : 1);
+      expect(wrapper.get("[data-test='done']").text()).toBe(
+        watched ? "running" : "stopped",
+      );
+      wrapper.unmount();
+      fetchPage.mockRestore();
+    }
+  });
+
   it("refreshes the resource tree after a list action completes", async () => {
     let treeRefreshKey = "";
     const wrapper = mount(TreeWorkspace, {

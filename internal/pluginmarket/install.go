@@ -46,7 +46,7 @@ func (s *Service) Install(ctx context.Context, e Entry, v Version, dir string) (
 		break
 	}
 	if errs != nil {
-		return "", fmt.Errorf("%w: download failed: %v", plugin.ErrUnavailable, errors.Join(errs...))
+		return "", fmt.Errorf("%w: download failed: %w", plugin.ErrUnavailable, errors.Join(errs...))
 	}
 
 	if err := tmp.Chmod(0o755); err != nil {

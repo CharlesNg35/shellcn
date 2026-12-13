@@ -180,8 +180,12 @@ func (s *Server) handleConnectionProxy(w http.ResponseWriter, r *http.Request) {
 		writeError(w, s.deps.Logger, err)
 		return
 	}
-	// Proxying can reach internal services, so it is privileged.
-	res := resolved{user: user, conn: conn, route: proxyRoute}
+	// Proxying can reach internal services, so it is privileged. Each request
+	// is audited with the path it asks for; the query is left out, since apps
+	// carry tokens there.
+	res := resolved{user: user, conn: conn, route: proxyRoute, params: map[string]string{
+		"path": proxyAuditPath("/" + chi.URLParam(r, "*")),
+	}}
 	if err := s.authorize(ctx, user, conn, proxyRoute); err != nil {
 		s.auditEvent(ctx, res, models.AuditDenied, err)
 		s.incAuthzFailure(err)
@@ -220,6 +224,16 @@ func (s *Server) handleConnectionProxy(w http.ResponseWriter, r *http.Request) {
 	webproxy.StripGatewayCookies(rp.Header)
 	s.auditEvent(ctx, res, models.AuditAllowed, nil)
 	proxier.ServeHTTPProxy(w, rp)
+}
+
+const proxyAuditPathMax = 512
+
+func proxyAuditPath(path string) string {
+	path = strings.ToValidUTF8(path, "?")
+	if r := []rune(path); len(r) > proxyAuditPathMax {
+		return string(r[:proxyAuditPathMax]) + "…"
+	}
+	return path
 }
 
 // checkProtocolAvailable blocks opening a session for a protocol an admin has

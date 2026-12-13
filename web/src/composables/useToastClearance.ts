@@ -59,7 +59,7 @@ function clamp(band: number | undefined, height: number): number {
 
 // useToastLift returns how far a bottom-right toaster of the given width
 // (gutter included) must rise to clear every registered element beneath it.
-export function useToastLift(width: number) {
+export function useToastLift(width: number): Readonly<Ref<number>> {
   const viewport = useWindowSize();
   return computed(() => {
     const columnLeft = viewport.width.value - width;
@@ -68,7 +68,28 @@ export function useToastLift(width: number) {
       if (!r.height.value || r.right.value <= columnLeft) continue;
       lift = Math.max(lift, viewport.height.value - r.top.value);
     }
-    // Keep the toaster on screen even beside a very tall region.
-    return Math.min(Math.max(0, lift), viewport.height.value * 0.6);
+    return Math.max(0, lift);
   });
+}
+
+// The app header's height plus a gap: a flipped toaster sits below it.
+export const TOASTER_TOP = 80;
+
+// useToastPlacement keeps the toaster bottom-right, lifted above docked
+// regions, until a stack of the given height no longer fits above them (a
+// tall dock and its pager); then it flips to the top-right under the header.
+export function useToastPlacement(
+  width: number,
+  stackHeight: MaybeRefOrGetter<number>,
+  edge: number,
+) {
+  const viewport = useWindowSize();
+  const raw = useToastLift(width);
+  const flipped = computed(
+    () =>
+      edge + raw.value + toValue(stackHeight) >
+      viewport.height.value - TOASTER_TOP,
+  );
+  const lift = computed(() => (flipped.value ? 0 : raw.value));
+  return { lift, flipped };
 }

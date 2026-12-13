@@ -29,6 +29,10 @@ const defaultLiveRecheck = time.Minute
 // cut every terminal, but an outage must not keep streams unchecked for ever.
 const maxLookupFailures = 5
 
+// defaultLiveRecheckTimeout bounds one recheck (a sweep or a triggered check)
+// so a store read that never returns cannot stall enforcement for everyone.
+const defaultLiveRecheckTimeout = 10 * time.Second
+
 const accessEndedReason = "Your access to this connection has ended."
 
 // accessEndedStatus is 4000 + 403, which viewers treat as final: retrying a
@@ -154,10 +158,20 @@ func (s *Server) sweepLiveStreams(idle <-chan struct{}) {
 	}
 }
 
+func (s *Server) liveRecheckTimeout() time.Duration {
+	if s.deps.LiveRecheckTimeout > 0 {
+		return s.deps.LiveRecheckTimeout
+	}
+	return defaultLiveRecheckTimeout
+}
+
 // accessLookup caches the store reads of one recheck, so a batch costs one
 // user, connection and grant read per distinct key rather than per stream.
+// Every read is bounded by the per-read timeout and by the recheck's deadline,
+// and one that runs out counts as a failed read.
 type accessLookup struct {
 	s      *Server
+	read   time.Duration
 	users  map[string]lookupResult[models.User]
 	conns  map[string]lookupResult[models.Connection]
 	grants map[[2]string]lookupResult[*models.Grant]
@@ -171,32 +185,62 @@ type lookupResult[T any] struct {
 func newAccessLookup(s *Server) *accessLookup {
 	return &accessLookup{
 		s:      s,
+		read:   s.liveRecheckTimeout() / 3,
 		users:  map[string]lookupResult[models.User]{},
 		conns:  map[string]lookupResult[models.Connection]{},
 		grants: map[[2]string]lookupResult[*models.Grant]{},
 	}
 }
 
-func cached[K comparable, T any](m map[K]lookupResult[T], key K, load func() (T, error)) (T, error) {
+func cached[K comparable, T any](ctx context.Context, read time.Duration, m map[K]lookupResult[T], key K, load func(context.Context) (T, error)) (T, error) {
 	if r, ok := m[key]; ok {
 		return r.value, r.err
 	}
-	v, err := load()
+	v, err := bounded(ctx, read, load)
 	m[key] = lookupResult[T]{v, err}
 	return v, err
 }
 
+// bounded returns when load does or when the deadline passes, whichever is
+// first: a read that ignores its context is left to finish on its own. No read
+// starts once the check's deadline has passed, so a stuck store holds at most
+// about three reads per check rather than one per key.
+func bounded[T any](ctx context.Context, d time.Duration, load func(context.Context) (T, error)) (T, error) {
+	if err := ctx.Err(); err != nil {
+		var zero T
+		return zero, fmt.Errorf("store read: %w", err)
+	}
+	ctx, cancel := context.WithTimeout(ctx, d)
+	defer cancel()
+	done := make(chan lookupResult[T], 1)
+	go func() {
+		v, err := load(ctx)
+		done <- lookupResult[T]{v, err}
+	}()
+	select {
+	case r := <-done:
+		return r.value, r.err
+	case <-ctx.Done():
+		var zero T
+		return zero, fmt.Errorf("store read: %w", ctx.Err())
+	}
+}
+
 func (a *accessLookup) user(ctx context.Context, id string) (models.User, error) {
-	return cached(a.users, id, func() (models.User, error) { return a.s.deps.Store.Users.GetByID(ctx, id) })
+	return cached(ctx, a.read, a.users, id, func(ctx context.Context) (models.User, error) {
+		return a.s.deps.Store.Users.GetByID(ctx, id)
+	})
 }
 
 func (a *accessLookup) conn(ctx context.Context, id string) (models.Connection, error) {
-	return cached(a.conns, id, func() (models.Connection, error) { return a.s.deps.Store.Connections.Get(ctx, id) })
+	return cached(ctx, a.read, a.conns, id, func(ctx context.Context) (models.Connection, error) {
+		return a.s.deps.Store.Connections.Get(ctx, id)
+	})
 }
 
 // grant is nil when the user holds none; an error means the store did not answer.
 func (a *accessLookup) grant(ctx context.Context, connID, userID string) (*models.Grant, error) {
-	return cached(a.grants, [2]string{connID, userID}, func() (*models.Grant, error) {
+	return cached(ctx, a.read, a.grants, [2]string{connID, userID}, func(ctx context.Context) (*models.Grant, error) {
 		g, err := a.s.deps.Store.Grants.Get(ctx, connID, userID)
 		if errors.Is(err, store.ErrNotFound) {
 			return nil, nil
@@ -250,8 +294,10 @@ func (a *accessLookup) verdict(ctx context.Context, ls *liveStream) (denied, loo
 
 func (s *Server) recheckStreams(ctx context.Context, streams []*liveStream, mode checkMode) {
 	lookup := newAccessLookup(s)
+	checkCtx, cancel := context.WithTimeout(ctx, s.liveRecheckTimeout())
+	defer cancel()
 	for _, ls := range streams {
-		denied, err := lookup.verdict(ctx, ls)
+		denied, err := lookup.verdict(checkCtx, ls)
 		switch {
 		case denied != nil:
 			s.finish(ctx, ls, denied)
@@ -274,8 +320,10 @@ func (s *Server) recheckLiveAccess(ctx context.Context, match func(userID, conne
 		return
 	}
 	lookup := newAccessLookup(s)
+	checkCtx, cancel := context.WithTimeout(ctx, s.liveRecheckTimeout())
+	defer cancel()
 	for _, key := range s.deps.Sessions.Keys() {
-		if match(key.ActorScope, key.ConnectionID) && !lookup.mayUseConnection(ctx, key) {
+		if match(key.ActorScope, key.ConnectionID) && !lookup.mayUseConnection(checkCtx, key) {
 			s.deps.Sessions.Close(key)
 		}
 	}

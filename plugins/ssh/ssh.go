@@ -30,8 +30,9 @@ func (p *Plugin) Manifest() plugin.Manifest {
 			terminalTab(),
 			filesTab("ssh"),
 			snippetsTab(),
+			sshsftp.TunnelsTab("ssh"),
 		},
-		Actions: []plugin.Action{
+		Actions: append([]plugin.Action{
 			{
 				ID:      "ssh.snippet.create",
 				Label:   "New snippet",
@@ -68,7 +69,7 @@ func (p *Plugin) Manifest() plugin.Manifest {
 				Bulk:    true,
 				Noun:    &plugin.Noun{One: "snippet", Other: "snippets"},
 			},
-		},
+		}, sshsftp.TunnelActions("ssh")...),
 		Streams: []plugin.Stream{
 			{ID: "ssh.shell", Kind: plugin.StreamTerminal, RouteID: "ssh.shell"},
 		},
@@ -116,7 +117,7 @@ func snippetsTab() plugin.Panel {
 }
 
 func (p *Plugin) Routes() []plugin.Route {
-	return sshsftp.Routes("ssh", "ssh", true)
+	return append(sshsftp.Routes("ssh", "ssh", true), sshsftp.TunnelRoutes("ssh", "ssh")...)
 }
 
 func (p *Plugin) Connect(ctx context.Context, cfg plugin.ConnectConfig) (plugin.Session, error) {
@@ -159,6 +160,8 @@ func configSchema(protocol string) plugin.Schema {
 			{Key: "private_key", Label: "Private key", Type: plugin.FieldTextarea, Required: true, Secret: true, Help: "PEM-encoded private key.", VisibleWhen: &plugin.Condition{AllOf: []plugin.Rule{{Field: "auth", Op: plugin.OpEq, Value: "private_key"}}}},
 			{Key: "passphrase", Label: "Key passphrase", Type: plugin.FieldPassword, Secret: true, VisibleWhen: &plugin.Condition{AllOf: []plugin.Rule{{Field: "auth", Op: plugin.OpEq, Value: "private_key"}}}},
 		}},
+		sshsftp.JumpHostGroup(protocol),
+		sshsftp.ConnectionGroup(),
 	}}
 }
 

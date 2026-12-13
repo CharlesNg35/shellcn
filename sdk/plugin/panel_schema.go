@@ -153,6 +153,7 @@ func PanelConfigSchemas() PanelConfigSchemaMap {
 				prop("actionIds", array(stringProp())),
 				prop("rowActionIds", array(stringProp())),
 				prop("menuActionIds", array(stringProp())),
+				prop("inlineActionIds", array(stringProp())),
 				prop("selectable", boolProp()),
 				prop("editable", boolProp()),
 				prop("rowKey", array(stringProp())),
@@ -711,6 +712,7 @@ func metricItem(withMax, withThresholds bool) PanelConfigProperty {
 func metricSeriesItem() PanelConfigProperty {
 	item := metricItem(false, true)
 	item.Properties["group"] = stringProp()
+	item.Properties["thresholdOf"] = stringProp()
 	return item
 }
 

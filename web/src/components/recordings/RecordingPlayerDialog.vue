@@ -81,7 +81,12 @@ const downloadName = computed(() => {
       </div>
     </template>
     <div v-if="recording" class="flex flex-col gap-3">
-      <CastPlayer v-if="isTerminal" :src="src" />
+      <CastPlayer
+        v-if="isTerminal"
+        :src="src"
+        :download-src="downloadSrc"
+        :download-name="downloadName"
+      />
       <VideoPlayer
         v-else
         :src="src"

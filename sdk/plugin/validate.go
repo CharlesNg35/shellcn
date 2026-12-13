@@ -896,6 +896,10 @@ func checkPanelConfigRoutes(
 		checkActionIDs(ctx+" actionIds", c.ActionIDs)
 		checkActionIDs(ctx+" rowActionIds", c.RowActionIDs)
 		checkActionIDs(ctx+" menuActionIds", c.MenuActionIDs)
+		checkActionIDs(ctx+" inlineActionIds", c.InlineActionIDs)
+		if len(c.InlineActionIDs) > MaxInlineActions {
+			add("%s inlineActionIds: at most %d", ctx, MaxInlineActions)
+		}
 	case FileBrowserConfig:
 		checkRouteID(ctx+" routes.read", c.Routes.Read)
 		checkRouteID(ctx+" routes.download", c.Routes.Download)
@@ -991,6 +995,15 @@ func checkPanelConfigRoutes(
 		}
 		for _, sr := range c.Series {
 			checkThresholds(ctx+" series "+sr.Key, sr.WarnAt, sr.CriticalAt, sr.LowerIsWorse, add)
+			if sr.ThresholdOf == "" {
+				continue
+			}
+			if sr.ThresholdOf == sr.Key {
+				add("%s series %q thresholdOf names the series itself", ctx, sr.Key)
+			}
+			if sr.WarnAt == nil && sr.CriticalAt == nil {
+				add("%s series %q sets thresholdOf without warnAt or criticalAt", ctx, sr.Key)
+			}
 		}
 		checkUsageThresholds(ctx, c.Usage, add)
 	case TimelineConfig:

@@ -15,7 +15,7 @@ var identityKeys = map[string]bool{"kind": true, "scope": true, "namespace": tru
 var connectionKeys = map[string]bool{"id": true, "name": true, "protocol": true}
 
 // validateConfirmTemplates checks the tokens of an action's Target,
-// ConfirmPhrase and ConfirmText. They resolve in the confirm dialog, from:
+// ConfirmPhrase, ConfirmText and SuccessText. They resolve in the confirm dialog, from:
 // ${record.*} the row, ${resource.*} the object the action targets (the row's
 // ref on a row action, the shown resource otherwise), ${panel.*} the resource
 // the hosting panel shows, ${input.*} the values typed into the action's
@@ -27,7 +27,10 @@ func validateConfirmTemplates(a Action, routes map[string]Route, add func(string
 		input = rt.Input
 	}
 	checks := []struct{ name, tmpl string }{
-		{"target", a.Target}, {"confirmPhrase", a.ConfirmPhrase}, {"confirmText", a.ConfirmText},
+		{"target", a.Target},
+		{"confirmPhrase", a.ConfirmPhrase},
+		{"confirmText", a.ConfirmText},
+		{"successText", a.SuccessText},
 	}
 	for i, n := range a.ConfirmNotes {
 		checks = append(checks, struct{ name, tmpl string }{fmt.Sprintf("confirmNotes[%d]", i), n.Text})

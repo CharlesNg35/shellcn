@@ -518,6 +518,7 @@ func actions() []plugin.Action {
 			Params:  map[string]string{"node": "${resource.uid}"},
 			Confirm: true, ConfirmText: "Running guests are affected.",
 			Noun: &plugin.Noun{One: "node", Other: "nodes"}, Verb: "Reboot or shut down",
+			SuccessText: "Power command sent to ${resource.name}",
 		},
 		plugin.Action{
 			ID: "act.task.stop", Label: "Stop", Icon: plugin.Lucide("square"), RouteID: "proxmox.task.stop",
@@ -552,7 +553,7 @@ func lifecycleActions(kind string) []plugin.Action {
 		{ID: "act." + kind + ".stop", Label: "Stop", Icon: plugin.Lucide("square"), RouteID: "proxmox." + kind + ".stop", Params: gp, Confirm: true, ConfirmText: "Force stop this guest? Unsaved state is lost.", EnabledWhen: whenStatus("running"), VisibleWhen: instanceOnly(), Group: "Power"},
 		{ID: "act." + kind + ".migrate", Label: "Migrate", Icon: plugin.Lucide("route"), RouteID: "proxmox." + kind + ".migrate", Params: gp, VisibleWhen: instanceOnly(), Group: "Manage"},
 		{ID: "act." + kind + ".snapshot.create", Label: "Snapshot", Icon: plugin.Lucide("camera"), RouteID: "proxmox." + kind + ".snapshot.create", Params: gp, OnSuccess: &plugin.ActionSuccess{SelectTab: "snapshots"}, VisibleWhen: instanceOnly(), Group: "Snapshots"},
-		{ID: "act." + kind + ".backup", Label: "Backup now", Icon: plugin.Lucide("archive"), RouteID: "proxmox." + kind + ".backup", Params: gp, OnSuccess: &plugin.ActionSuccess{SelectTab: "backups"}, VisibleWhen: instanceOnly(), Group: "Snapshots"},
+		{ID: "act." + kind + ".backup", Label: "Backup now", Icon: plugin.Lucide("archive"), RouteID: "proxmox." + kind + ".backup", Params: gp, OnSuccess: &plugin.ActionSuccess{SelectTab: "backups"}, VisibleWhen: instanceOnly(), Group: "Snapshots", SuccessText: "Backup of ${resource.name} started"},
 		{ID: "act." + kind + ".clone", Label: "Clone", Icon: plugin.Lucide("copy"), RouteID: "proxmox." + kind + ".clone", Params: gp, Group: "Manage"},
 		{ID: "act." + kind + ".destroy", Label: "Destroy", Icon: plugin.Lucide("trash-2"), RouteID: "proxmox." + kind + ".destroy", Params: gp, Confirm: true, ConfirmText: "Destroy this guest and all its disks? This cannot be undone.", EnabledWhen: whenStatus("stopped")},
 	}
@@ -568,7 +569,7 @@ func lifecycleActions(kind string) []plugin.Action {
 	snapshot := &plugin.Noun{One: "snapshot", Other: "snapshots"}
 	return append(
 		acts,
-		plugin.Action{ID: "act." + kind + ".snapshot.rollback", Label: "Roll back", Icon: plugin.Lucide("rotate-ccw"), RouteID: "proxmox." + kind + ".snapshot.rollback", Params: snapParams, Confirm: true, ConfirmText: "Everything since it was taken is lost.", VisibleWhen: instanceOnly(), Noun: snapshot, Verb: "Roll back to"},
+		plugin.Action{ID: "act." + kind + ".snapshot.rollback", Label: "Roll back", Icon: plugin.Lucide("rotate-ccw"), RouteID: "proxmox." + kind + ".snapshot.rollback", Params: snapParams, Confirm: true, ConfirmText: "Everything since it was taken is lost.", VisibleWhen: instanceOnly(), Noun: snapshot, Verb: "Roll back to", SuccessText: "Rolled back to snapshot ${resource.name}"},
 		plugin.Action{ID: "act." + kind + ".snapshot.delete", Label: "Delete", Icon: plugin.Lucide("trash"), RouteID: "proxmox." + kind + ".snapshot.delete", Params: snapParams, Confirm: true, VisibleWhen: instanceOnly(), Bulk: true, Noun: snapshot},
 		plugin.Action{ID: "act." + kind + ".backup.restore", Label: "Restore", Icon: plugin.Lucide("upload"), RouteID: "proxmox." + kind + ".restore", Params: map[string]string{"node": "${resource.namespace}", "archive": "${resource.uid}"}, Confirm: true, Target: "${option.vmid}", ConfirmText: "Restore this backup archive into ${option.vmid}.", ConfirmNotes: []plugin.ConfirmNote{{When: overwrites(), Text: "${option.vmid} and its current disks are replaced."}}, ConfirmPhrase: "${input.vmid}", VisibleWhen: &plugin.Condition{AllOf: []plugin.Rule{{Field: "content", Op: plugin.OpEq, Value: "backup"}, {Field: "guestType", Op: plugin.OpEq, Value: kind}}}},
 	)

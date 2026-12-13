@@ -35,7 +35,7 @@ func TestTerminalControlSizeClamps(t *testing.T) {
 func TestTerminalBridgeKeepsLoneNUL(t *testing.T) {
 	ch := &recordingChannel{}
 	client := &scriptedClient{frames: [][]byte{{0}, []byte("a")}}
-	if err := plugin.NewTerminalBridge(client, resizeOf(ch)).CopyInput(ch); err != io.EOF {
+	if err := plugin.NewTerminalBridge(client, resizeOf(ch)).CopyInput(ch); !errors.Is(err, io.EOF) {
 		t.Fatalf("copy: %v", err)
 	}
 	if got := string(ch.wrote); got != "\x00a" {

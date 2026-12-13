@@ -171,7 +171,7 @@ func (s *Session) deploymentRevisions(ctx context.Context, ref workloadRef) ([]r
 	}
 	sel, err := metav1.LabelSelectorAsSelector(dep.Spec.Selector)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", plugin.ErrInvalidInput, err)
+		return nil, fmt.Errorf("%w: %w", plugin.ErrInvalidInput, err)
 	}
 	list, err := s.clientset.AppsV1().ReplicaSets(ref.namespace).List(ctx, metav1.ListOptions{LabelSelector: sel.String()})
 	if err != nil {
@@ -266,7 +266,7 @@ func (s *Session) revisionOwner(ctx context.Context, ref workloadRef) (metav1.Ob
 	}
 	sel, err := metav1.LabelSelectorAsSelector(ls)
 	if err != nil {
-		return nil, "", "", fmt.Errorf("%w: %v", plugin.ErrInvalidInput, err)
+		return nil, "", "", fmt.Errorf("%w: %w", plugin.ErrInvalidInput, err)
 	}
 	return owner, sel.String(), current, nil
 }

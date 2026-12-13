@@ -74,6 +74,8 @@ onMounted(() => {
   removeErrorGuard = router.onError(stopRouteLoading);
 
   setApiErrorHandler((err: ApiError) => {
+    // Until the session check settles, failures are the boot screen's to show.
+    if (!auth.ready) return;
     if (err.status === 401 && err.authRequired) {
       // Only a session that expired sends the user to sign in. Signed out,
       // the router guard decides: an invitation link is public, and during
@@ -141,7 +143,10 @@ onUnmounted(() => {
       <AppRouteLoader v-if="routeLoading" label="Loading view" />
     </Transition>
   </template>
-  <ChunkLoadError v-if="chunkError" />
+  <ChunkLoadError
+    v-if="chunkError || auth.unreachable"
+    :reason="chunkError ? 'chunk' : 'server'"
+  />
   <AppToast />
   <BulkResultDialog v-if="bulkResult" />
   <WasmStage v-if="stagesWanted.wasm" />
