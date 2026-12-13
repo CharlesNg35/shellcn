@@ -8,7 +8,8 @@ import (
 
 // DeleteConnectionData removes the rows a deleted connection leaves in other
 // tables: its grants and placements, plugin storage, AI chats, query history
-// and saved queries (chats and queries can quote secrets), and preferences. Audit
+// and saved queries (chats and queries can quote secrets), preferences and
+// unredeemed download tickets. Audit
 // entries, recordings and agent enrollments are records of what happened and
 // stay. It keeps going past a failure and reports every one.
 func (s *Store) DeleteConnectionData(ctx context.Context, connectionID string) error {
@@ -25,5 +26,6 @@ func (s *Store) DeleteConnectionData(ctx context.Context, connectionID string) e
 	note("delete query history", s.QueryHistory.DeleteByConnection(ctx, connectionID))
 	note("delete saved queries", s.SavedQueries.DeleteByConnection(ctx, connectionID))
 	note("delete preferences", s.Preferences.DeleteByConnection(ctx, connectionID))
+	note("delete download tickets", s.DownloadTickets.DeleteByConnection(ctx, connectionID))
 	return errors.Join(errs...)
 }

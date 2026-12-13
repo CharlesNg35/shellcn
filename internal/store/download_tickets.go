@@ -16,6 +16,7 @@ import (
 type DownloadTicketStore interface {
 	Create(ctx context.Context, t *models.DownloadTicket, now time.Time) error
 	Take(ctx context.Context, ticketHash string, now time.Time) (models.DownloadTicket, error)
+	DeleteByConnection(ctx context.Context, connectionID string) error
 }
 
 type gormDownloadTicketStore struct{ db *gorm.DB }
@@ -55,6 +56,10 @@ func (s *gormDownloadTicketStore) Take(ctx context.Context, ticketHash string, n
 	return t, nil
 }
 
+func (s *gormDownloadTicketStore) DeleteByConnection(ctx context.Context, connectionID string) error {
+	return s.db.WithContext(ctx).Where("connection_id = ?", connectionID).Delete(&models.DownloadTicket{}).Error
+}
+
 type memDownloadTicketStore struct {
 	mu sync.Mutex
 	m  map[string]models.DownloadTicket
@@ -82,4 +87,15 @@ func (s *memDownloadTicketStore) Take(_ context.Context, ticketHash string, now 
 		return models.DownloadTicket{}, ErrNotFound
 	}
 	return t, nil
+}
+
+func (s *memDownloadTicketStore) DeleteByConnection(_ context.Context, connectionID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for k, v := range s.m {
+		if v.ConnectionID == connectionID {
+			delete(s.m, k)
+		}
+	}
+	return nil
 }
