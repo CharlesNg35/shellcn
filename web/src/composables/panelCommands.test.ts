@@ -28,7 +28,26 @@ function workspace(ran: string[], panes = ["left", "right"]): Component {
       });
       return () =>
         h("div", [
-          h("button", { id: "tab", "aria-controls": "region" }, "Files"),
+          h(
+            "button",
+            {
+              id: "tab",
+              role: "tab",
+              "aria-selected": "true",
+              "aria-controls": "region",
+            },
+            "Files",
+          ),
+          h(
+            "button",
+            {
+              id: "unselected",
+              role: "tab",
+              "aria-selected": "false",
+              "aria-controls": "region",
+            },
+            "Logs",
+          ),
           h("button", { id: "plain" }, "Other"),
           h(
             "div",
@@ -78,5 +97,13 @@ describe("panel commands from a tab", () => {
     expect(ctrlL(empty.get("#tab").element).defaultPrevented).toBe(false);
     empty.unmount();
     expect(ran).toEqual([]);
+  });
+
+  it("leaves the key to the browser on a focused tab that is not selected", () => {
+    const ran: string[] = [];
+    const w = mount(workspace(ran), { attachTo: document.body });
+    expect(ctrlL(w.get("#unselected").element).defaultPrevented).toBe(false);
+    expect(ran).toEqual([]);
+    w.unmount();
   });
 });

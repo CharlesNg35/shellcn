@@ -43,9 +43,14 @@ export function usePanelCommand(
   return { focused: () => (reg.focusedAt = ++clock) };
 }
 
+// A tab that is focused but not selected does not show its region, so a
+// command from it has no panel to run in.
 function controlledRegion(from: EventTarget | null): HTMLElement | null {
   if (!(from instanceof Element)) return null;
-  const id = from.closest("[aria-controls]")?.getAttribute("aria-controls");
+  const control = from.closest("[aria-controls]");
+  if (!control || control.getAttribute("aria-selected") === "false")
+    return null;
+  const id = control.getAttribute("aria-controls");
   return id ? document.getElementById(id) : null;
 }
 
