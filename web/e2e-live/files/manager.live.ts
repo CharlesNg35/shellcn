@@ -161,7 +161,7 @@ test("files: rename checks the name and properties change mode and group", async
   await props.getByPlaceholder("name or id").nth(1).fill(gid);
   await snapCurrent(page, "properties");
   await props.getByRole("button", { name: "Apply" }).click();
-  await snap(page, "access-confirm");
+  await snapCurrent(page, "access-confirm");
   await confirmAccess(page, "a.txt");
   await expect(props).toBeHidden();
   await expect
@@ -212,9 +212,10 @@ for (const width of [1024, 1280, 1440]) {
     page,
     connectLive,
   }) => {
-    await page.setViewportSize({ width, height: 800 });
+    // The harness connects through the full sidebar, which 1024 folds away.
     await connectLive("sftp");
     await seed(page, uniqueName(`half${width}`));
+    await page.setViewportSize({ width, height: 800 });
     await row(page, "a.txt").focus();
     await page.keyboard.press("F7");
     const left = main(page).getByRole("region", { name: "Left pane" });
@@ -234,7 +235,7 @@ for (const width of [1024, 1280, 1440]) {
     expect((await bar.boundingBox())!.height).toBeLessThan(60);
 
     const grid = left.getByRole("grid", { name: "Files" });
-    const size = left.getByRole("columnheader", { name: /size/i });
+    const size = left.getByRole("columnheader", { name: /Sort by size/ });
     const gridBox = (await grid.boundingBox())!;
     const sizeBox = (await size.boundingBox())!;
     expect(sizeBox.x + sizeBox.width).toBeLessThanOrEqual(
