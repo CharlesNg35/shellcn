@@ -50,10 +50,35 @@ function focusables(row: number, cell: string): HTMLElement[] {
   ].filter((el) => !(el as HTMLButtonElement).disabled);
 }
 
+// rowName names a row by its first filled text field ("created_at"), since
+// its number changes as it moves.
+function rowName(index: number): string {
+  const values = (props.items[index] ?? {}) as Record<string, unknown>;
+  for (const f of props.fields) {
+    const v = values[f.key];
+    if (f.type === FieldType.Text && typeof v === "string" && v.trim())
+      return v.trim();
+  }
+  return `${props.rowLabel} ${index + 1}`;
+}
+
+// A live region does not repeat identical text, so clear it first.
+async function announce(text: string): Promise<void> {
+  announcement.value = "";
+  await nextTick();
+  announcement.value = text;
+}
+
 async function move(from: number, to: number, cell: string): Promise<void> {
-  if (to < 0 || to >= props.items.length) return;
+  const name = rowName(from);
+  if (to < 0 || to >= props.items.length) {
+    void announce(`${name} is already ${to < 0 ? "first" : "last"}.`);
+    return;
+  }
   emit("move", from, to);
-  announcement.value = `${props.rowLabel} ${from + 1} moved to position ${to + 1} of ${props.items.length}.`;
+  void announce(
+    `${name} moved to position ${to + 1} of ${props.items.length}.`,
+  );
   await nextTick();
   // At the top or bottom the pressed button is disabled; its twin takes focus.
   const target =

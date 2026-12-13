@@ -201,11 +201,54 @@ describe("ArrayField table layout", () => {
         "Move Column 2 down",
       );
       expect(w.find("[aria-live=polite]").text()).toBe(
-        "Column 1 moved to position 2 of 3.",
+        "id moved to position 2 of 3.",
       );
       await button(w, "Move Column 3 up").trigger("click");
       await settle();
       expect(order(w)).toEqual(["email", "created", "id"]);
+      w.unmount();
+    });
+
+    it("names the moved row by its first text field, else by its number", async () => {
+      const w = mountTable(["", "email"]);
+      const live = () => w.find("[aria-live=polite]").text();
+      await button(w, "Move Column 2 up").trigger("click");
+      await settle();
+      expect(live()).toBe("email moved to position 1 of 2.");
+      await button(w, "Move Column 2 up").trigger("click");
+      await settle();
+      expect(live()).toBe("Column 2 moved to position 1 of 2.");
+      w.unmount();
+    });
+
+    it("says a row is already first or last instead of doing nothing silently", async () => {
+      const w = mountTable(["id", "email"]);
+      const live = () => w.find("[aria-live=polite]").text();
+      const rows = w.findAll('[data-test="array-table-row"]');
+      const first = rows[0].find("input[type=text], input:not([type])");
+      await first.trigger("keydown", { key: "ArrowUp", altKey: true });
+      await settle();
+      expect(live()).toBe("id is already first.");
+      expect(order(w)).toEqual(["id", "email"]);
+      // Pressing again clears and re-sets the text so it is read again.
+      const seen: string[] = [];
+      const region = w.find("[aria-live=polite]").element;
+      const observer = new MutationObserver(() =>
+        seen.push(region.textContent ?? ""),
+      );
+      observer.observe(region, {
+        childList: true,
+        characterData: true,
+        subtree: true,
+      });
+      await first.trigger("keydown", { key: "ArrowUp", altKey: true });
+      await settle();
+      observer.disconnect();
+      expect(seen).toEqual(["", "id is already first."]);
+      const last = rows[1].find("input[type=text], input:not([type])");
+      await last.trigger("keydown", { key: "ArrowDown", altKey: true });
+      await settle();
+      expect(live()).toBe("email is already last.");
       w.unmount();
     });
 
