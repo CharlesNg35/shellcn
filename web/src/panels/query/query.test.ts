@@ -5,6 +5,7 @@ import { hottest, planRows } from "./planRows";
 import { resultSummary } from "./queryResults";
 import { canFormat, formatQuery } from "./formatQuery";
 import { useQueryContext } from "./useQueryContext";
+import { fitsHistory, MAX_HISTORY_QUERY_BYTES } from "./useQueryHistory";
 import type { StreamControl } from "@/types/projection";
 
 const fetchPage = vi.hoisted(() => vi.fn());
@@ -182,5 +183,15 @@ describe("useQueryContext", () => {
     await ctx.select("database", "app");
     await nextTick();
     expect(ctx.params.value).toEqual({ database: "app", schema: "app_s" });
+  });
+});
+
+describe("fitsHistory", () => {
+  it("counts bytes, not characters, against the server's cap", () => {
+    expect(fitsHistory("x".repeat(MAX_HISTORY_QUERY_BYTES))).toBe(true);
+    expect(fitsHistory("x".repeat(MAX_HISTORY_QUERY_BYTES + 1))).toBe(false);
+    expect(fitsHistory("é".repeat(MAX_HISTORY_QUERY_BYTES / 2 + 1))).toBe(
+      false,
+    );
   });
 });

@@ -19,6 +19,14 @@ const PAGE = 50;
 // useQueryHistory backs a console's history and saved-query lists. Lists load
 // only while the drawer is open; recording a run never blocks the editor and
 // a failure to record is silent, since the run itself succeeded.
+// The server keeps queries up to 256 KiB; a larger one is not worth a
+// request that can only be refused.
+export const MAX_HISTORY_QUERY_BYTES = 256 * 1024;
+
+export function fitsHistory(query: string): boolean {
+  return new TextEncoder().encode(query).length <= MAX_HISTORY_QUERY_BYTES;
+}
+
 export function useQueryHistory(connectionId: string, open: Ref<boolean>) {
   const search = ref("");
   const onlyHere = ref(false);
@@ -72,7 +80,7 @@ export function useQueryHistory(connectionId: string, open: Ref<boolean>) {
   }
 
   async function record(run: Omit<RecordQueryRun, "scope">): Promise<void> {
-    if (!run.query.trim()) return;
+    if (!run.query.trim() || !fitsHistory(run.query)) return;
     try {
       const item = await recordHistory(connectionId, { ...run, scope });
       if (open.value) {
