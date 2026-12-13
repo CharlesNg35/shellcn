@@ -190,10 +190,6 @@ func pipelineWrites(value any) bool {
 	return false
 }
 
-func commandAuditResult(err error) plugin.AuditResult {
-	return plugin.AuditResultFor(err, plugin.ErrorAs[confirmationError])
-}
-
 func commandContext(parent context.Context, s *Session) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(parent, s.opts.Timeout)
 }

@@ -2,10 +2,8 @@ package mongodb
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"strconv"
 	"strings"
 	"time"
@@ -39,31 +37,21 @@ func commandStream(rc *plugin.RequestContext, client plugin.ClientStream) error 
 	if err != nil {
 		return err
 	}
-	dec := json.NewDecoder(client)
-	enc := json.NewEncoder(client)
-	for {
-		var req sqldb.QueryRequest
-		if err := dec.Decode(&req); err != nil {
-			if client.Context().Err() != nil || errors.Is(err, io.EOF) {
-				return nil
-			}
-			if err := enc.Encode(map[string]any{"error": "Invalid MongoDB command request."}); err != nil {
-				return err
-			}
-			continue
-		}
-		result, names, err := runConsole(client.Context(), s, database, req)
-		rc.Audit(commandAuditResult(err), commandAuditParams(names, req.Query, result, err), err)
-		if err != nil {
-			if err := enc.Encode(errorPayload(req, err)); err != nil {
-				return err
-			}
-			continue
-		}
-		if err := enc.Encode(result); err != nil {
-			return err
-		}
-	}
+	var names []string
+	return plugin.QueryStream[sqldb.QueryRequest]{
+		Policy: plugin.QueryPolicy{ConfirmMessage: confirmMessage},
+		Run: func(ctx context.Context, req sqldb.QueryRequest) (any, error) {
+			var result sqldb.QueryResult
+			var err error
+			result, names, err = runConsole(ctx, s, database, req)
+			return result, err
+		},
+		AuditParams: func(req sqldb.QueryRequest, result any, err error) map[string]string {
+			r, _ := result.(sqldb.QueryResult)
+			return commandAuditParams(names, req.Query, r, err)
+		},
+		ErrorFields: errorFields,
+	}.Serve(rc, client)
 }
 
 // consoleDatabase is the database the console runs in: the stream's
@@ -79,30 +67,25 @@ func consoleDatabase(rc *plugin.RequestContext, s *Session) (string, error) {
 	return safeName(database, "database")
 }
 
-func errorPayload(req sqldb.QueryRequest, err error) map[string]any {
-	payload := map[string]any{"error": plugin.UserMessage(err), "requestId": req.RequestID}
-	var confirmErr confirmationError
-	if errors.As(err, &confirmErr) {
-		payload["requiresConfirmation"] = true
-		payload["confirmMessage"] = confirmMessage
-	}
+// errorFields says where a failed console request went wrong.
+func errorFields(req sqldb.QueryRequest, err error) map[string]any {
 	var ce *consoleError
 	if !errors.As(err, &ce) {
-		return payload
+		return nil
 	}
-	payload["statementIndex"] = ce.index
+	fields := map[string]any{"statementIndex": ce.index}
 	if len(ce.completed) > 0 {
-		payload["statements"] = ce.completed
+		fields["statements"] = ce.completed
 	}
 	if ce.span.End > ce.span.Start {
-		payload["statementRange"] = unitRange(req.Query, ce.span.Start, ce.span.End)
+		fields["statementRange"] = unitRange(req.Query, ce.span.Start, ce.span.End)
 	}
 	var se *shellError
 	if errors.As(err, &se) {
 		from := ce.span.Start + se.offset
-		payload["errorRange"] = unitRange(req.Query, from, from+se.length)
+		fields["errorRange"] = unitRange(req.Query, from, from+se.length)
 	}
-	return payload
+	return fields
 }
 
 // executeCommandRequest runs console input: one or more shell statements or

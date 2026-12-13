@@ -113,7 +113,7 @@ func (e *queryError) Error() string { return e.err.Error() }
 func (e *queryError) Unwrap() error { return e.err }
 
 // ErrNeedsConfirmation marks a request held back until the user confirms it.
-var ErrNeedsConfirmation = errors.New("statement requires confirmation")
+var ErrNeedsConfirmation = plugin.ErrNeedsConfirmation
 
 // Serve owns its pinned connection: only this goroutine runs statements on it
 // and closes it, since database connections are not safe for concurrent use.

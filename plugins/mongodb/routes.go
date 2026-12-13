@@ -20,6 +20,8 @@ type confirmationError struct {
 
 func (e confirmationError) Error() string { return e.message }
 
+func (confirmationError) Is(target error) bool { return target == plugin.ErrNeedsConfirmation }
+
 const mongoNamePattern = `^[^$/\\\x00][^/\\\x00]*$`
 
 func routes() []plugin.Route {
