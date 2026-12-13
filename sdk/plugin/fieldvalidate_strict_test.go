@@ -76,3 +76,122 @@ func TestValidateSchemaRefusesEmptyCompositesForScalars(t *testing.T) {
 		}
 	}
 }
+
+func choiceSchema() *plugin.Schema {
+	return &plugin.Schema{Groups: []plugin.Group{{Fields: []plugin.Field{
+		{Key: "mode", Type: plugin.FieldSelect, Options: []plugin.Option{{Label: "A", Value: "a"}, {Label: "B", Value: "b"}}},
+		{Key: "kind", Type: plugin.FieldRadio, Options: []plugin.Option{{Label: "X", Value: "x"}}},
+		{Key: "ns", Type: plugin.FieldSelect, OptionsSource: &plugin.DataSource{RouteID: "x.namespaces"}},
+		{Key: "dyn", Type: plugin.FieldMultiSelect, OptionsSource: &plugin.DataSource{RouteID: "x.namespaces"}},
+	}}}}
+}
+
+func TestChoicesMustBeSingleValues(t *testing.T) {
+	refused := map[string]string{
+		`{"mode":[]}`:           "Must be a single value.",
+		`{"mode":{}}`:           "Must be a single value.",
+		`{"kind":{}}`:           "Must be a single value.",
+		`{"mode":"c"}`:          "Invalid choice.",
+		`{"ns":{"$ne":""}}`:     "Must be a single value.",
+		`{"ns":[]}`:             "Must be a single value.",
+		`{"dyn":[{"$gt":""}]}`:  "Each choice must be a single value.",
+		`{"dyn":[["a"]]}`:       "Each choice must be a single value.",
+		`{"dyn":{"$in":["a"]}}`: "Must be a list.",
+	}
+	for body, want := range refused {
+		rc := plugin.NewRequestContext(context.Background(), testUser(), nil, nil, nil, []byte(body))
+		err := rc.ValidateSchema(choiceSchema())
+		if !errors.Is(err, plugin.ErrInvalidInput) || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: err = %v, want %q", body, err, want)
+		}
+	}
+	for _, body := range []string{`{"mode":"a"}`, `{"ns":"default"}`, `{"ns":5}`, `{"dyn":["a",1,true]}`, `{"dyn":[]}`, `{"mode":""}`} {
+		rc := plugin.NewRequestContext(context.Background(), testUser(), nil, nil, nil, []byte(body))
+		if err := rc.ValidateSchema(choiceSchema()); err != nil {
+			t.Errorf("%s: %v", body, err)
+		}
+	}
+}
+
+func TestCheckChoiceChecksMembershipForDynamicOptions(t *testing.T) {
+	live := []any{"default", "kube-system"}
+	if err := plugin.CheckChoice("ns", "default", live); err != nil {
+		t.Fatal(err)
+	}
+	if err := plugin.CheckChoice("dyn", []any{"default", "kube-system"}, live); err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range []any{"prod", map[string]any{"$ne": ""}, []any{"default", "prod"}, nil} {
+		err := plugin.CheckChoice("ns", v, live)
+		if fe := plugin.FieldErrorsFrom(err); len(fe) != 1 || fe[0].Field != "ns" {
+			t.Errorf("%v: %v", v, err)
+		}
+	}
+}
+
+func hiddenSchema() *plugin.Schema {
+	adv := &plugin.Condition{AllOf: []plugin.Rule{{Field: "adv", Op: plugin.OpEq, Value: true}}}
+	return &plugin.Schema{Groups: []plugin.Group{{Fields: []plugin.Field{
+		{Key: "adv", Type: plugin.FieldToggle},
+		{Key: "name", Type: plugin.FieldText},
+		{Key: "hiddenText", Type: plugin.FieldText, VisibleWhen: adv},
+		{Key: "hidden", Type: plugin.FieldObject, VisibleWhen: adv, Fields: []plugin.Field{
+			{Key: "x", Type: plugin.FieldText},
+		}},
+		{Key: "opts", Type: plugin.FieldObject, Fields: []plugin.Field{
+			{Key: "all", Type: plugin.FieldToggle},
+			{Key: "inner", Type: plugin.FieldObject, VisibleWhen: &plugin.Condition{AllOf: []plugin.Rule{{Field: "all", Op: plugin.OpEq, Value: true}}}, Fields: []plugin.Field{
+				{Key: "all", Type: plugin.FieldToggle},
+			}},
+		}},
+		{Key: "big", Type: plugin.FieldNumber},
+	}}}}
+}
+
+// The request decides what is hidden, so a hidden field is still type- and
+// key-checked, and its value never reaches the handler.
+func TestHiddenFieldsAreCheckedAndStripped(t *testing.T) {
+	refused := map[string]string{
+		`{"hidden":{"ALL":true,"x":"a"}}`:              "Unknown field.",
+		`{"hidden":{"x":5}}`:                           "Must be text.",
+		`{"hiddenText":{"$ne":1}}`:                     "Must be text.",
+		`{"opts":{"all":false,"inner":{"ALL":true}}}`:  "Unknown field.",
+		`{"opts":{"all":false,"inner":{"all":"yes"}}}`: "Must be true or false.",
+	}
+	for body, want := range refused {
+		rc := plugin.NewRequestContext(context.Background(), testUser(), nil, nil, nil, []byte(body))
+		err := rc.ValidateSchema(hiddenSchema())
+		if !errors.Is(err, plugin.ErrInvalidInput) || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: err = %v, want %q", body, err, want)
+		}
+	}
+
+	rc := plugin.NewRequestContext(context.Background(), testUser(), nil, nil, nil, []byte(
+		`{"name":"n","hiddenText":"smuggled","hidden":{"x":"a"},"opts":{"all":false,"inner":{"all":true}},"big":9007199254740993}`))
+	if err := rc.ValidateSchema(hiddenSchema()); err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]any
+	dec := json.NewDecoder(strings.NewReader(string(rc.Body())))
+	dec.UseNumber()
+	if err := dec.Decode(&got); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := got["hiddenText"]; ok {
+		t.Errorf("hidden text reached the handler: %s", rc.Body())
+	}
+	if _, ok := got["hidden"]; ok {
+		t.Errorf("hidden object reached the handler: %s", rc.Body())
+	}
+	if opts := got["opts"].(map[string]any); opts["inner"] != nil {
+		t.Errorf("hidden nested object reached the handler: %s", rc.Body())
+	}
+	if got["name"] != "n" || got["big"].(json.Number).String() != "9007199254740993" {
+		t.Errorf("shown values changed: %s", rc.Body())
+	}
+
+	shown := plugin.NewRequestContext(context.Background(), testUser(), nil, nil, nil, []byte(`{"adv":true,"hiddenText":"kept"}`))
+	if err := shown.ValidateSchema(hiddenSchema()); err != nil || !strings.Contains(string(shown.Body()), "kept") {
+		t.Errorf("a shown field was stripped: %v %s", err, shown.Body())
+	}
+}

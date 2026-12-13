@@ -83,4 +83,18 @@ describe("collectField", () => {
     expect(messages(multi, [])).toEqual([]);
     expect(messages(text, "")).toEqual([]);
   });
+
+  it("refuses a choice that is not a single value, as the gateway does", () => {
+    const select: Field = { key: "ns", label: "Namespace", type: "select" };
+    const multi: Field = { key: "dyn", label: "Items", type: "multiselect" };
+    const messages = (f: Field, v: unknown) =>
+      collectField(f, v).errors.map((e) => e.message);
+    expect(messages(select, { $ne: "" })).toEqual(["Must be a single value."]);
+    expect(messages(select, [])).toEqual(["Must be a single value."]);
+    expect(messages(select, "default")).toEqual([]);
+    expect(messages(multi, [{ $gt: "" }])).toEqual([
+      "Each choice must be a single value.",
+    ]);
+    expect(messages(multi, ["a", 1])).toEqual([]);
+  });
 });

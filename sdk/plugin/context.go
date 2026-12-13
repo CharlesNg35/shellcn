@@ -326,7 +326,9 @@ func (rc *RequestContext) Bind(dst any) error {
 }
 
 // ValidateSchema applies the manifest-declared input schema at the core wrapper
-// before the handler runs. Handlers still call Bind for typed decoding.
+// before the handler runs, then strips the values of fields the input hides, so
+// Bind, Body and Uploads only carry fields the form would show. Handlers still
+// call Bind for typed decoding.
 func (rc *RequestContext) ValidateSchema(schema *Schema) error {
 	if schema == nil {
 		return nil
@@ -339,7 +341,10 @@ func (rc *RequestContext) ValidateSchema(schema *Schema) error {
 	for field := range rc.files {
 		uploaded[field] = true
 	}
-	return schema.ValidateValues(values, uploaded)
+	if err := schema.ValidateValues(values, uploaded); err != nil {
+		return err
+	}
+	return rc.stripHiddenInput(schema)
 }
 
 func (s Schema) VisibleValues(values map[string]any, context map[string]any) map[string]any {
