@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { docker, targetContainer } from "../docker";
 import { live } from "../env";
-import { snap } from "../snap";
+import { snapOverlay } from "../snap";
 import {
   createConnection,
   expect,
@@ -297,7 +297,7 @@ test("drops a database only after its name is typed, and lists no system databas
   const run = dialog.getByRole("button", { name: /Drop/ });
   await expect(run).toBeDisabled();
   await dialog.getByRole("textbox").fill(db);
-  await snap(page, "mongo-drop-database-typed");
+  await snapOverlay(page, "mongo-drop-database-typed");
   await run.click();
   await expect(dialog).toBeHidden();
   await expect(main.getByRole("row").filter({ hasText: db })).toHaveCount(0, {
