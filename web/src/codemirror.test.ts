@@ -81,6 +81,23 @@ describe("editor colors", () => {
     },
   );
 
+  it.each(schemes)(
+    "marks the $name executed line with a rail at 3:1 on every layer",
+    ({ palette: p }) => {
+      const line = markLayers.executedLine;
+      for (const under of [
+        [line],
+        [p.activeLine, line],
+        [p.selectionFocused, line],
+        [p.activeLine, p.selectionFocused, line],
+      ]) {
+        expect(
+          contrast(parse(p.executedRail).rgb, paint(p.background, under)),
+        ).toBeGreaterThanOrEqual(3);
+      }
+    },
+  );
+
   it.each(schemes)("keeps $name gutter numbers readable", ({ palette: p }) => {
     expect(
       contrast(parse(p.gutterForeground).rgb, paint(p.background, [])),

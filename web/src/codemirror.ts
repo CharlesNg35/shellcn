@@ -361,6 +361,7 @@ export interface EditorPalette {
   completionMatched: string;
   searchMatch: string;
   searchMatchSelected: string;
+  executedRail: string;
 }
 
 const monoFont = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
@@ -405,6 +406,11 @@ function editorTheme(c: EditorPalette, dark: boolean): Extension {
         borderRight: `1px solid ${c.gutterBorder}`,
       },
       ".cm-activeLine": { backgroundColor: c.activeLine },
+      // The tint alone is too faint to find the run statement; the rail is
+      // the cue, the tint only groups its lines.
+      ".cm-line.cm-shellcn-executed-line": {
+        boxShadow: `inset 2px 0 0 ${c.executedRail}`,
+      },
       ".cm-activeLineGutter": {
         color: c.activeLineGutterForeground,
         backgroundColor: c.activeLineGutterBackground,
@@ -594,6 +600,7 @@ export const lightPalette: EditorPalette = {
   completionMatched: "#1d4ed8",
   searchMatch: "rgba(250, 204, 21, 0.25)",
   searchMatchSelected: "rgba(249, 115, 22, 0.12)",
+  executedRail: "#2563eb",
 };
 
 export const darkPalette: EditorPalette = {
@@ -621,6 +628,7 @@ export const darkPalette: EditorPalette = {
   completionMatched: "#93c5fd",
   searchMatch: "rgba(250, 204, 21, 0.12)",
   searchMatchSelected: "rgba(249, 115, 22, 0.14)",
+  executedRail: "#60a5fa",
 };
 
 const lightTheme = editorTheme(lightPalette, false);
