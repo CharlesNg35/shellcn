@@ -117,7 +117,7 @@ func singularTitle(title string) string {
 		return title
 	case strings.HasSuffix(title, "ies"):
 		return strings.TrimSuffix(title, "ies") + "y"
-	case strings.HasSuffix(title, "sses"), strings.HasSuffix(title, "esses"):
+	case strings.HasSuffix(title, "sses"):
 		return strings.TrimSuffix(title, "es")
 	default:
 		return strings.TrimSuffix(title, "s")

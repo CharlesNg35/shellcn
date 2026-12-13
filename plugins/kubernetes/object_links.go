@@ -99,7 +99,7 @@ func kindRow(k kind, o obj) Row {
 func linkInvolvedObject(row Row, o obj) {
 	involvedKind, name := str(o, "involvedObject", "kind"), str(o, "involvedObject", "name")
 	k, known := kindByName(strings.ToLower(involvedKind))
-	if !known || name == "" {
+	if !known || name == "" || apiGroup(str(o, "involvedObject", "apiVersion")) != k.gvr.Group {
 		return
 	}
 	id := plugin.ResourceIdentity{Kind: k.name, Name: name, UID: str(o, "involvedObject", "uid")}
@@ -107,4 +107,15 @@ func linkInvolvedObject(row Row, o obj) {
 		id.Namespace = str(o, "involvedObject", "namespace")
 	}
 	addLink(row, "object", id)
+}
+
+// apiGroup is the group of an apiVersion: "apps/v1" is "apps", "v1" the core
+// group "". A custom resource whose Kind matches a built-in one (a Knative
+// Service) must not link to the built-in object of the same name.
+func apiGroup(apiVersion string) string {
+	group, _, found := strings.Cut(apiVersion, "/")
+	if !found {
+		return ""
+	}
+	return group
 }
