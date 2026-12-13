@@ -1,13 +1,13 @@
 import type { Page } from "@playwright/test";
-import { docker, targetContainer } from "./docker";
-import { live } from "./env";
+import { docker, targetContainer } from "../docker";
+import { live } from "../env";
 import {
   createConnection,
   expect,
   openConnection,
   test,
   uniqueName,
-} from "./fixtures";
+} from "../fixtures";
 
 test.describe.configure({ mode: "serial" });
 
