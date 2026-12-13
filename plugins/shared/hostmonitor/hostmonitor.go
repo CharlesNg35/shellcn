@@ -9,7 +9,9 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"sort"
 	"strconv"
@@ -41,6 +43,7 @@ type Backend interface {
 	Users(context.Context) ([]Row, error)
 	Sensors(context.Context) ([]Row, error)
 	CPUInfo(context.Context) ([]Row, error)
+	Drives(context.Context) ([]Row, error)
 }
 
 type Options struct {
@@ -48,10 +51,16 @@ type Options struct {
 	ConnectionLimit int
 	// History, when set, is served as the host's recent metrics.
 	History *History
+	// ReadOnly refuses every Controller call: the agent only observes.
+	ReadOnly bool
+	// Version is the agent's build version, reported in the overview.
+	Version string
 }
 
 type Local struct {
-	opts Options
+	opts      Options
+	diskRates *counterRates
+	netRates  *counterRates
 }
 
 func NewLocal(opts Options) *Local {
@@ -61,13 +70,15 @@ func NewLocal(opts Options) *Local {
 	if opts.ConnectionLimit <= 0 {
 		opts.ConnectionLimit = 1000
 	}
-	return &Local{opts: opts}
+	return &Local{opts: opts, diskRates: newCounterRates(), netRates: newCounterRates()}
 }
 
 func (l *Local) Overview(ctx context.Context) (map[string]any, error) {
 	out := map[string]any{
-		"os":         runtime.GOOS,
-		"kernelArch": runtime.GOARCH,
+		"os":           runtime.GOOS,
+		"kernelArch":   runtime.GOARCH,
+		"agentVersion": l.opts.Version,
+		"readOnly":     l.opts.ReadOnly,
 	}
 	if info, err := host.InfoWithContext(ctx); err == nil {
 		out["hostname"] = info.Hostname
@@ -218,21 +229,28 @@ func (l *Local) Processes(ctx context.Context) ([]Row, error) {
 		cmdline, _ := p.CmdlineWithContext(ctx)
 		created, _ := p.CreateTimeWithContext(ctx)
 		threads, _ := p.NumThreadsWithContext(ctx)
+		ppid, _ := p.PpidWithContext(ctx)
+		nice, _ := p.NiceWithContext(ctx)
 		memPct, _ := p.MemoryPercentWithContext(ctx)
 		cpuPct, _ := p.CPUPercentWithContext(ctx)
 		rows = append(rows, Row{
-			"_id":       strconv.Itoa(int(p.Pid)),
-			"pid":       p.Pid,
-			"name":      name,
-			"status":    strings.Join(status, ","),
-			"user":      user,
-			"cpuPct":    cpuPct,
-			"memPct":    memPct,
-			"rss":       entry.rss,
-			"vms":       entry.vms,
-			"threads":   threads,
-			"createdAt": unixMillis(created),
-			"cmdline":   cmdline,
+			"_id":  strconv.Itoa(int(p.Pid)),
+			"pid":  p.Pid,
+			"ppid": ppid,
+			"nice": nice,
+			// Without a start time a reused PID cannot be told apart, so
+			// the process is not offered for signals.
+			"controllable": !l.opts.ReadOnly && created > 0,
+			"name":         name,
+			"status":       strings.Join(status, ","),
+			"user":         user,
+			"cpuPct":       cpuPct,
+			"memPct":       memPct,
+			"rss":          entry.rss,
+			"vms":          entry.vms,
+			"threads":      threads,
+			"createdAt":    unixMillis(created),
+			"cmdline":      cmdline,
 		})
 	}
 	return rows, nil
@@ -241,7 +259,7 @@ func (l *Local) Processes(ctx context.Context) ([]Row, error) {
 func (l *Local) Services(ctx context.Context) ([]Row, error) {
 	switch runtime.GOOS {
 	case "linux":
-		return linuxServices(ctx)
+		return l.linuxServices(ctx)
 	case "darwin":
 		return darwinServices(ctx)
 	case "windows":
@@ -251,7 +269,7 @@ func (l *Local) Services(ctx context.Context) ([]Row, error) {
 	}
 }
 
-func linuxServices(ctx context.Context) ([]Row, error) {
+func (l *Local) linuxServices(ctx context.Context) ([]Row, error) {
 	path, err := exec.LookPath("systemctl")
 	if err != nil {
 		return []Row{}, nil
@@ -261,6 +279,7 @@ func linuxServices(ctx context.Context) ([]Row, error) {
 	if err != nil {
 		return []Row{}, nil
 	}
+	startup := unitFileStates(ctx, path)
 	lines := strings.Split(string(out), "\n")
 	rows := make([]Row, 0, len(lines))
 	for _, line := range lines {
@@ -273,16 +292,34 @@ func linuxServices(ctx context.Context) ([]Row, error) {
 			desc = strings.Join(fields[4:], " ")
 		}
 		rows = append(rows, Row{
-			"_id":         fields[0],
-			"unit":        fields[0],
-			"name":        strings.TrimSuffix(fields[0], ".service"),
-			"load":        fields[1],
-			"active":      fields[2],
-			"sub":         fields[3],
-			"description": desc,
+			"_id":          fields[0],
+			"unit":         fields[0],
+			"name":         strings.TrimSuffix(fields[0], ".service"),
+			"load":         fields[1],
+			"active":       fields[2],
+			"sub":          fields[3],
+			"description":  desc,
+			"startup":      startup[fields[0]],
+			"controllable": !l.opts.ReadOnly,
 		})
 	}
 	return rows, nil
+}
+
+// unitFileStates maps each service unit to its unit-file state (enabled,
+// disabled, static, masked…), which list-units does not report.
+func unitFileStates(ctx context.Context, systemctl string) map[string]string {
+	out, err := exec.CommandContext(ctx, systemctl, "list-unit-files", "--type=service", "--no-legend", "--no-pager", "--plain").Output()
+	states := map[string]string{}
+	if err != nil {
+		return states
+	}
+	for _, line := range strings.Split(string(out), "\n") {
+		if fields := strings.Fields(line); len(fields) >= 2 {
+			states[fields[0]] = fields[1]
+		}
+	}
+	return states
 }
 
 func darwinServices(ctx context.Context) ([]Row, error) {
@@ -370,6 +407,9 @@ func windowsServices(ctx context.Context) ([]Row, error) {
 
 func (l *Local) Disks(ctx context.Context) ([]Row, error) {
 	parts, err := disk.PartitionsWithContext(ctx, false)
+	if err == nil && len(parts) == 0 {
+		parts, err = containerFilesystems(ctx)
+	}
 	if err != nil {
 		return []Row{}, nil
 	}
@@ -390,72 +430,158 @@ func (l *Local) Disks(ctx context.Context) ([]Row, error) {
 			row["inodesTotal"] = usage.InodesTotal
 			row["inodesUsed"] = usage.InodesUsed
 			row["inodesUsedPct"] = usage.InodesUsedPercent
+			if usage.Total > 0 {
+				row["status"] = usageStatus(max(usage.UsedPercent, usage.InodesUsedPercent))
+			}
 		}
 		rows = append(rows, row)
 	}
 	return rows, nil
 }
 
+// DiskIO reports each block device's cumulative counters and its current
+// throughput, IOPS and busy time.
 func (l *Local) DiskIO(ctx context.Context) ([]Row, error) {
-	ios, err := disk.IOCountersWithContext(ctx)
+	totals, rates, err := l.diskRates.measure(ctx, readDiskCounters)
 	if err != nil {
 		return []Row{}, nil
 	}
-	rows := make([]Row, 0, len(ios))
-	for name, io := range ios {
-		rows = append(rows, Row{
+	rows := make([]Row, 0, len(totals))
+	for name, c := range totals {
+		r := rates[name]
+		row := Row{
 			"_id":        name,
 			"name":       name,
-			"readCount":  io.ReadCount,
-			"writeCount": io.WriteCount,
-			"readBytes":  io.ReadBytes,
-			"writeBytes": io.WriteBytes,
-			"readTime":   io.ReadTime,
-			"writeTime":  io.WriteTime,
-			"ioTime":     io.IoTime,
-			"serial":     io.SerialNumber,
-			"label":      io.Label,
-		})
+			"readCount":  c["readCount"],
+			"writeCount": c["writeCount"],
+			"readBytes":  c["readBytes"],
+			"writeBytes": c["writeBytes"],
+			"readTime":   float64(c["readTime"]) / 1000,
+			"writeTime":  float64(c["writeTime"]) / 1000,
+			"ioTime":     float64(c["ioTime"]) / 1000,
+		}
+		if r != nil {
+			row["readRate"] = r["readBytes"]
+			row["writeRate"] = r["writeBytes"]
+			row["readIops"] = r["readCount"]
+			row["writeIops"] = r["writeCount"]
+			// ioTime counts milliseconds the device was busy, so its rate per
+			// second over 1000 ms is the share of time the device was busy.
+			row["utilPct"] = min(r["ioTime"]/10, 100)
+		}
+		rows = append(rows, row)
 	}
 	sort.Slice(rows, func(i, j int) bool { return fmt.Sprint(rows[i]["name"]) < fmt.Sprint(rows[j]["name"]) })
 	return rows, nil
 }
 
+func readDiskCounters(ctx context.Context) (map[string]map[string]uint64, error) {
+	ios, err := disk.IOCountersWithContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]map[string]uint64, len(ios))
+	for name, io := range ios {
+		out[name] = map[string]uint64{
+			"readCount": io.ReadCount, "writeCount": io.WriteCount,
+			"readBytes": io.ReadBytes, "writeBytes": io.WriteBytes,
+			"readTime": io.ReadTime, "writeTime": io.WriteTime, "ioTime": io.IoTime,
+		}
+	}
+	return out, nil
+}
+
+// Networks reports each interface with its addresses, link state, cumulative
+// counters and current receive/transmit rates.
 func (l *Local) Networks(ctx context.Context) ([]Row, error) {
 	ifaces, err := gnet.InterfacesWithContext(ctx)
 	if err != nil {
 		return []Row{}, nil
 	}
-	counters, _ := gnet.IOCountersWithContext(ctx, true)
-	byName := map[string]gnet.IOCountersStat{}
-	for _, c := range counters {
-		byName[c.Name] = c
-	}
+	totals, rates, _ := l.netRates.measure(ctx, readNetCounters)
 	rows := make([]Row, 0, len(ifaces))
 	for _, iface := range ifaces {
 		addrs := make([]string, 0, len(iface.Addrs))
 		for _, addr := range iface.Addrs {
 			addrs = append(addrs, addr.Addr)
 		}
-		io := byName[iface.Name]
-		rows = append(rows, Row{
+		c := totals[iface.Name]
+		row := Row{
 			"_id":         iface.Name,
 			"name":        iface.Name,
+			"state":       linkState(iface.Flags),
 			"mtu":         iface.MTU,
 			"hardware":    iface.HardwareAddr,
 			"flags":       strings.Join(iface.Flags, ","),
 			"addresses":   strings.Join(addrs, ", "),
-			"bytesRecv":   io.BytesRecv,
-			"bytesSent":   io.BytesSent,
-			"packetsRecv": io.PacketsRecv,
-			"packetsSent": io.PacketsSent,
-			"errorsIn":    io.Errin,
-			"errorsOut":   io.Errout,
-			"dropsIn":     io.Dropin,
-			"dropsOut":    io.Dropout,
-		})
+			"bytesRecv":   c["bytesRecv"],
+			"bytesSent":   c["bytesSent"],
+			"packetsRecv": c["packetsRecv"],
+			"packetsSent": c["packetsSent"],
+			"errors":      c["errorsIn"] + c["errorsOut"],
+			"drops":       c["dropsIn"] + c["dropsOut"],
+		}
+		if speed := linkSpeedMbps(iface.Name); speed > 0 {
+			row["speedMbps"] = speed
+			row["speed"] = speedLabel(speed)
+		}
+		if r := rates[iface.Name]; r != nil {
+			row["recvRate"] = r["bytesRecv"]
+			row["sentRate"] = r["bytesSent"]
+		}
+		rows = append(rows, row)
 	}
 	return rows, nil
+}
+
+// speedLabel writes a link speed the way NICs are named: 100 Mb/s, 2.5 Gb/s.
+func speedLabel(mbps float64) string {
+	if mbps >= 1000 {
+		return strconv.FormatFloat(mbps/1000, 'f', -1, 64) + " Gb/s"
+	}
+	return strconv.FormatFloat(mbps, 'f', -1, 64) + " Mb/s"
+}
+
+func readNetCounters(ctx context.Context) (map[string]map[string]uint64, error) {
+	counters, err := gnet.IOCountersWithContext(ctx, true)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]map[string]uint64, len(counters))
+	for _, c := range counters {
+		out[c.Name] = map[string]uint64{
+			"bytesRecv": c.BytesRecv, "bytesSent": c.BytesSent,
+			"packetsRecv": c.PacketsRecv, "packetsSent": c.PacketsSent,
+			"errorsIn": c.Errin, "errorsOut": c.Errout, "dropsIn": c.Dropin, "dropsOut": c.Dropout,
+		}
+	}
+	return out, nil
+}
+
+func linkState(flags []string) string {
+	for _, f := range flags {
+		if f == "up" {
+			return "up"
+		}
+	}
+	return "down"
+}
+
+// linkSpeedMbps is the negotiated link speed, 0 when the interface reports
+// none (virtual, wireless, down).
+func linkSpeedMbps(name string) float64 {
+	if runtime.GOOS != "linux" {
+		return 0
+	}
+	b, err := os.ReadFile(filepath.Join(sysRoot(), "class", "net", name, "speed"))
+	if err != nil {
+		return 0
+	}
+	mbps, err := strconv.ParseFloat(strings.TrimSpace(string(b)), 64)
+	if err != nil || mbps <= 0 {
+		return 0
+	}
+	return mbps
 }
 
 func (l *Local) Connections(ctx context.Context) ([]Row, error) {
@@ -509,7 +635,7 @@ func (l *Local) Users(ctx context.Context) ([]Row, error) {
 
 func (l *Local) Sensors(ctx context.Context) ([]Row, error) {
 	temps, err := sensors.TemperaturesWithContext(ctx)
-	if err != nil {
+	if err != nil && len(temps) == 0 {
 		return []Row{}, nil
 	}
 	rows := make([]Row, 0, len(temps))
@@ -524,9 +650,77 @@ func (l *Local) Sensors(ctx context.Context) ([]Row, error) {
 			"temperature": t.Temperature,
 			"high":        t.High,
 			"critical":    t.Critical,
+			"status":      sensorStatus(t.Temperature, t.High, t.Critical),
 		})
 	}
 	return rows, nil
+}
+
+// sensorStatus rates a reading against the limits its chip reports; a chip
+// that reports none is "ok" at any temperature.
+func sensorStatus(temp, high, critical float64) string {
+	switch {
+	case critical > 0 && temp >= critical:
+		return "critical"
+	case high > 0 && temp >= high:
+		return "high"
+	default:
+		return "ok"
+	}
+}
+
+// pseudoFilesystems hold no user data; they are left out of the list.
+var pseudoFilesystems = map[string]bool{
+	"proc": true, "sysfs": true, "devpts": true, "devtmpfs": true, "tmpfs": true, "cgroup": true, "cgroup2": true,
+	"mqueue": true, "debugfs": true, "tracefs": true, "securityfs": true, "pstore": true, "bpf": true,
+	"configfs": true, "fusectl": true, "hugetlbfs": true, "autofs": true, "binfmt_misc": true, "nsfs": true,
+	"rpc_pipefs": true, "efivarfs": true, "ramfs": true, "squashfs": true,
+}
+
+// containerFilesystems lists a container's own filesystems (an overlay root,
+// volumes), which the physical-device listing leaves out. Each device is shown
+// once, at its shortest mount point, so bind-mounted files such as
+// /etc/hosts don't each get a row.
+func containerFilesystems(ctx context.Context) ([]disk.PartitionStat, error) {
+	all, err := disk.PartitionsWithContext(ctx, true)
+	if err != nil {
+		return nil, err
+	}
+	byDevice := map[string]disk.PartitionStat{}
+	for _, p := range all {
+		if pseudoFilesystems[p.Fstype] || !isDir(p.Mountpoint) {
+			continue
+		}
+		if cur, ok := byDevice[p.Device]; !ok || len(p.Mountpoint) < len(cur.Mountpoint) {
+			byDevice[p.Device] = p
+		}
+	}
+	out := make([]disk.PartitionStat, 0, len(byDevice))
+	for _, p := range byDevice {
+		out = append(out, p)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Mountpoint < out[j].Mountpoint })
+	return out, nil
+}
+
+// isDir is false for files bind-mounted into a container (/etc/hosts and
+// the like), which share a filesystem the list already shows.
+func isDir(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
+}
+
+// usageStatus rates how full a filesystem is (space or inodes, whichever is
+// fuller).
+func usageStatus(pct float64) string {
+	switch {
+	case pct >= 95:
+		return "critical"
+	case pct >= 85:
+		return "warn"
+	default:
+		return "ok"
+	}
 }
 
 func (l *Local) CPUInfo(ctx context.Context) ([]Row, error) {
@@ -671,6 +865,7 @@ func Handler(backend Backend) http.Handler {
 	mux.HandleFunc("/users", jsonEndpoint(backend.Users))
 	mux.HandleFunc("/sensors", jsonEndpoint(backend.Sensors))
 	mux.HandleFunc("/cpu", jsonEndpoint(backend.CPUInfo))
+	registerControl(mux, backend)
 	return mux
 }
 

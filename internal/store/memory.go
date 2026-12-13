@@ -1452,7 +1452,7 @@ func (s *memEnrollmentStore) UpdateToken(_ context.Context, id, tokenHash string
 	return nil
 }
 
-func (s *memEnrollmentStore) Consume(_ context.Context, id string, now time.Time) (bool, error) {
+func (s *memEnrollmentStore) Consume(_ context.Context, id string, now time.Time, agentVersion string) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	e, ok := s.m[id]
@@ -1469,6 +1469,7 @@ func (s *memEnrollmentStore) Consume(_ context.Context, id string, now time.Time
 		return false, nil
 	}
 	e.Status = models.EnrollmentOnline
+	e.AgentVersion = agentVersion
 	e.UpdatedAt = now
 	s.m[id] = e
 	return true, nil

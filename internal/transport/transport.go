@@ -257,9 +257,12 @@ type TunnelRegistry interface {
 
 // Registry is the concurrent in-memory tunnel registry.
 type Registry struct {
-	mu            sync.RWMutex
-	seq           uint64
-	dialers       map[string]registration
+	mu      sync.RWMutex
+	seq     uint64
+	dialers map[string]registration
+	// superseded holds, per connection, how to close tunnels a newer tunnel
+	// replaced that have not ended yet.
+	superseded    map[string]map[uint64]func()
 	leaseRegistry livelease.LeaseRegistry
 	instance      livelease.InstanceRef
 	leaseTTL      time.Duration
@@ -273,6 +276,7 @@ type registration struct {
 	dial  DialFunc
 	lease livelease.Lease
 	stop  context.CancelFunc
+	close func()
 }
 
 type RegistryOption func(*Registry)
@@ -298,7 +302,7 @@ func WithRenewInterval(interval time.Duration) RegistryOption {
 
 // NewRegistry returns an empty tunnel registry.
 func NewRegistry(opts ...RegistryOption) *Registry {
-	r := &Registry{dialers: make(map[string]registration), leaseTTL: 15 * time.Second, renewInterval: 5 * time.Second}
+	r := &Registry{dialers: make(map[string]registration), superseded: make(map[string]map[uint64]func()), leaseTTL: 15 * time.Second, renewInterval: 5 * time.Second}
 	for _, opt := range opts {
 		opt(r)
 	}
@@ -326,6 +330,12 @@ type TunnelRelease struct {
 
 // Register binds an agent dialer for the lifetime of one tunnel.
 func (r *Registry) Register(ctx context.Context, connectionID string, dial DialFunc) (*TunnelRegistration, error) {
+	return r.RegisterTunnel(ctx, connectionID, dial, nil)
+}
+
+// RegisterTunnel is Register for a tunnel that closeTunnel can end, so a
+// later CloseSuperseded can drop it once a newer tunnel has replaced it.
+func (r *Registry) RegisterTunnel(ctx context.Context, connectionID string, dial DialFunc, closeTunnel func()) (*TunnelRegistration, error) {
 	var lease livelease.Lease
 	var stop context.CancelFunc
 	if r.leaseRegistry != nil {
@@ -344,7 +354,13 @@ func (r *Registry) Register(ctx context.Context, connectionID string, dial DialF
 	r.mu.Lock()
 	r.seq++
 	id := r.seq
-	r.dialers[connectionID] = registration{id: id, dial: dial, lease: lease, stop: stop}
+	if prev, ok := r.dialers[connectionID]; ok && prev.close != nil {
+		if r.superseded[connectionID] == nil {
+			r.superseded[connectionID] = map[uint64]func(){}
+		}
+		r.superseded[connectionID][prev.id] = prev.close
+	}
+	r.dialers[connectionID] = registration{id: id, dial: dial, lease: lease, stop: stop, close: closeTunnel}
 	r.mu.Unlock()
 	return &TunnelRegistration{registry: r, connectionID: connectionID, id: id, lease: lease, stopRenewal: stop}, nil
 }
@@ -363,6 +379,7 @@ func (r *TunnelRegistration) Release() TunnelRelease {
 		stop = cur.stop
 		lease = cur.lease
 	}
+	reg.forgetSuperseded(r.connectionID, r.id)
 	reg.mu.Unlock()
 
 	if stop != nil {
@@ -397,6 +414,27 @@ func renewLease(ctx context.Context, interval time.Duration, lease livelease.Lea
 				return
 			}
 		}
+	}
+}
+
+func (r *Registry) forgetSuperseded(connectionID string, id uint64) {
+	if old := r.superseded[connectionID]; old != nil {
+		delete(old, id)
+		if len(old) == 0 {
+			delete(r.superseded, connectionID)
+		}
+	}
+}
+
+// CloseSuperseded ends a connection's tunnels that a newer tunnel replaced,
+// e.g. the old agent's after its enrollment was revoked by a new one.
+func (r *Registry) CloseSuperseded(connectionID string) {
+	r.mu.Lock()
+	old := r.superseded[connectionID]
+	delete(r.superseded, connectionID)
+	r.mu.Unlock()
+	for _, closeTunnel := range old {
+		closeTunnel()
 	}
 }
 

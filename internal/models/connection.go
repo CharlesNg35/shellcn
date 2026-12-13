@@ -150,6 +150,8 @@ type AgentEnrollment struct {
 	ConnectionID string `gorm:"index"`
 	TokenHash    string `gorm:"uniqueIndex"` // never the raw token
 	Status       AgentEnrollmentStatus
+	// AgentVersion is the build version the agent last reported.
+	AgentVersion string
 	ExpiresAt    time.Time
 	CreatedAt    time.Time
 	UpdatedAt    time.Time

@@ -43,11 +43,13 @@ func main() {
 		connectURL  string
 		token       string
 		insecure    bool
+		readOnly    bool
 	)
 	flag.BoolVar(&showVersion, "version", false, "print version and exit")
 	flag.StringVar(&connectURL, "connect", os.Getenv("SHELLCN_CONNECT_URL"), "gateway agent-connect URL (wss://host/api/agent/connect)")
 	flag.StringVar(&token, "token", os.Getenv("SHELLCN_ENROLL_TOKEN"), "enrollment token")
 	flag.BoolVar(&insecure, "insecure", os.Getenv("SHELLCN_INSECURE") == "1", "DEVELOPMENT ONLY: allow ws:// and skip TLS verification")
+	flag.BoolVar(&readOnly, "read-only", os.Getenv("SHELLCN_READ_ONLY") == "1", "host monitor: report only; refuse process signals, renice and service changes")
 	flag.Parse()
 
 	if showVersion {
@@ -70,6 +72,8 @@ func main() {
 	if insecure {
 		logger.Warn("insecure mode: TLS verification disabled and plaintext ws:// permitted — do not use in production")
 	}
+
+	hostMonitorOptions = hostmonitor.Options{ReadOnly: readOnly, Version: version}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -176,7 +180,7 @@ func serve(ctx context.Context, logger *slog.Logger, connectURL, token string, i
 	hctx, hcancel := context.WithTimeout(ctx, 10*time.Second)
 	defer hcancel()
 
-	if err := wsjson.Write(hctx, c, transport.AgentHello{Token: token, Forward: true}); err != nil {
+	if err := wsjson.Write(hctx, c, transport.AgentHello{Token: token, Forward: true, Version: version}); err != nil {
 		return fmt.Errorf("handshake write: %w", err)
 	}
 
@@ -230,10 +234,16 @@ func serve(ctx context.Context, logger *slog.Logger, connectURL, token string, i
 	}
 }
 
+// hostMonitorOptions configures the host_monitor mode from the command line;
+// main sets it before the first tunnel opens.
+var hostMonitorOptions hostmonitor.Options
+
 // The host's metrics history outlives any one tunnel, so a reconnect keeps it.
 var sharedHostMonitor = sync.OnceValue(func() *hostmonitor.Local {
 	history := hostmonitor.NewHistory(hostHistoryWindow)
-	local := hostmonitor.NewLocal(hostmonitor.Options{History: history})
+	opts := hostMonitorOptions
+	opts.History = history
+	local := hostmonitor.NewLocal(opts)
 	go history.Run(context.Background(), local, hostHistoryInterval)
 	return local
 })
@@ -253,7 +263,7 @@ func serveHostMonitor(ctx context.Context, logger *slog.Logger, sess *yamux.Sess
 		_ = srv.Close()
 	}()
 
-	logger.Info("host_monitor online")
+	logger.Info("host_monitor online", "read_only", hostMonitorOptions.ReadOnly)
 
 	if err := srv.Serve(yamuxListener{sess: sess}); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
