@@ -222,3 +222,69 @@ func TestHelmRollbackIsCritical(t *testing.T) {
 	}
 	t.Fatal("no kubernetes.helm.rollback route")
 }
+
+const helmSecretValues = `{
+	"replicaCount": 2,
+	"postgresql": {"auth": {"username": "app", "password": "S3cretPG!", "postgresPassword": "rootpw"}},
+	"apiToken": "tok-abc",
+	"secrets": {"stripe": "sk_live_1", "list": ["a1", "b2"]},
+	"env": [{"name": "DB_PASSWORD", "value": "envpw"}, {"name": "LOG_LEVEL", "value": "debug"}],
+	"tls": {"privateKey": "-----BEGIN KEY-----"}
+}`
+
+func TestHelmValuesMaskSecretsByKeyName(t *testing.T) {
+	sess := connectTo(t, helmRevisionServer(t, []string{"deployed"}, helmSecretValues))
+	out, err := HelmValues(rc(sess, map[string]string{"namespace": "prod", "name": "web"}))
+	if err != nil {
+		t.Fatalf("values: %v", err)
+	}
+	content := out.(string)
+	for _, secret := range []string{"S3cretPG!", "rootpw", "tok-abc", "sk_live_1", "a1", "b2", "envpw", "BEGIN KEY"} {
+		if strings.Contains(content, secret) {
+			t.Errorf("masked values leak %q:\n%s", secret, content)
+		}
+	}
+	for _, kept := range []string{"replicaCount: 2", "username: app", "name: DB_PASSWORD", "value: debug", helmMaskedNote} {
+		if !strings.Contains(content, kept) {
+			t.Errorf("masked values lost %q:\n%s", kept, content)
+		}
+	}
+	if got := strings.Count(content, plugin.RedactedValue); got != 8 {
+		t.Errorf("masked %d values, want 8:\n%s", got, content)
+	}
+}
+
+func TestHelmValuesRevealShowsEverything(t *testing.T) {
+	sess := connectTo(t, helmRevisionServer(t, []string{"deployed"}, helmSecretValues))
+	out, err := HelmValuesReveal(rc(sess, map[string]string{"namespace": "prod", "name": "web"}))
+	if err != nil {
+		t.Fatalf("reveal: %v", err)
+	}
+	content := out.(string)
+	if !strings.Contains(content, "password: S3cretPG!") || !strings.Contains(content, "value: envpw") || strings.Contains(content, plugin.RedactedValue) {
+		t.Fatalf("revealed values = %s", content)
+	}
+}
+
+func TestHelmValuesRoutesGuardTheReveal(t *testing.T) {
+	routes := map[string]plugin.Route{}
+	for _, r := range New().Routes() {
+		routes[r.ID] = r
+	}
+	if r := routes["kubernetes.helm.values"]; r.Permission != permRead || r.RevealsSecret {
+		t.Fatalf("masked values route = %+v", r)
+	}
+	r, ok := routes["kubernetes.helm.values.reveal"]
+	if !ok || r.Permission != permRevealSecrets || r.Risk != plugin.RiskPrivileged || !r.RevealsSecret || r.AuditEvent == "" {
+		t.Fatalf("reveal route = %+v, want the Secret reveal's grant, privileged, audited", r)
+	}
+	for _, a := range New().Manifest().Actions {
+		if a.ID == "kubernetes.helm.values.reveal" {
+			if !a.Confirm || a.RouteID != r.ID {
+				t.Fatalf("reveal action = %+v, want a confirm on the reveal route", a)
+			}
+			return
+		}
+	}
+	t.Fatal("no reveal values action")
+}

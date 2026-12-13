@@ -253,9 +253,10 @@ func HelmRelease(rc *plugin.RequestContext) (any, error) {
 // Secrets, not a Kubernetes API kind, so it has its own routes).
 func helmReleaseResourceType() plugin.ResourceType {
 	return plugin.ResourceType{
-		Kind:  helmKind,
-		Title: "Releases",
-		List:  plugin.DataSource{RouteID: "kubernetes.helm.releases"},
+		Kind:    helmKind,
+		Title:   "Releases",
+		List:    plugin.DataSource{RouteID: "kubernetes.helm.releases"},
+		Actions: plugin.ResourceActions{Detail: []string{"kubernetes.helm.values.reveal"}},
 		Columns: []plugin.Column{
 			nameCol(), nsCol(), col("revision", "Rev", num), col("status", "Status", statusBadge(helmStatusSeverities)),
 			col("chart", "Chart"), col("appVersion", "App version"), col("updatedAt", "Updated", func(c *plugin.Column) { c.Type = plugin.ColumnDateTime }),
@@ -276,6 +277,20 @@ func helmReleaseResourceType() plugin.ResourceType {
 				},
 			},
 		},
+	}
+}
+
+// helmRevealValuesAction shows a release's values unmasked, behind the same
+// grant, confirm and audit as revealing a Secret value.
+func helmRevealValuesAction() plugin.Action {
+	return plugin.Action{
+		ID: "kubernetes.helm.values.reveal", Label: "Reveal values", Icon: plugin.Lucide("eye"),
+		RouteID: "kubernetes.helm.values.reveal", Open: plugin.OpenDialog, Panel: plugin.PanelCodeEditor,
+		Params:      map[string]string{"namespace": "${record.namespace}", "name": "${record.name}"},
+		Target:      "${record.name}",
+		Confirm:     true,
+		ConfirmText: "Show this release's values in clear text, secrets included? The reveal is recorded in the audit log.",
+		Config:      plugin.CodeEditorConfig{Language: "yaml"},
 	}
 }
 

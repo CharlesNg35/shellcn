@@ -92,6 +92,16 @@ func HelmHistory(rc *plugin.RequestContext) (any, error) {
 // HelmValues returns the user-supplied values of a release's current revision
 // as YAML, as `helm get values` does.
 func HelmValues(rc *plugin.RequestContext) (any, error) {
+	return helmValues(rc, false)
+}
+
+// HelmValuesReveal is HelmValues with nothing masked; its route is privileged
+// and audited like a Secret reveal.
+func HelmValuesReveal(rc *plugin.RequestContext) (any, error) {
+	return helmValues(rc, true)
+}
+
+func helmValues(rc *plugin.RequestContext, reveal bool) (any, error) {
 	s, ns, name, err := helmTarget(rc)
 	if err != nil {
 		return nil, err
@@ -107,13 +117,19 @@ func HelmValues(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	content := "# No user-supplied values: the chart's defaults apply.\n"
-	if len(rel.Config) > 0 {
-		out, err := yaml.Marshal(rel.Config)
-		if err != nil {
-			return nil, err
-		}
-		content = string(out)
+	if len(rel.Config) == 0 {
+		return "# No user-supplied values: the chart's defaults apply.\n", nil
 	}
-	return content, nil
+	values, masked := any(rel.Config), 0
+	if !reveal {
+		values, masked = maskSecretValues(rel.Config)
+	}
+	out, err := yaml.Marshal(values)
+	if err != nil {
+		return nil, err
+	}
+	if masked > 0 {
+		return helmMaskedNote + string(out), nil
+	}
+	return string(out), nil
 }

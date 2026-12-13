@@ -68,7 +68,7 @@ function storeRevision(
       templates: [],
       values: { color: "white" },
     },
-    config: { color },
+    config: { color, db: { user: "app", password: `pw-${color}` } },
     manifest: manifest(color),
   };
   const payload = gzipSync(JSON.stringify(release)).toString("base64");
@@ -156,7 +156,29 @@ test("a Helm release shows its values and history, and rolls back to an earlier 
     timeout: 20_000,
   });
   await expect(main(page).getByText('"content"')).toHaveCount(0);
+  const values = main(page).getByRole("textbox", { name: "Code editor" });
+  await expect(values).toContainText("password: '********'");
+  await expect(values).toContainText("user: app");
+  await expect(values).not.toContainText("pw-blue");
   await snap(page, "helm-values");
+
+  await main(page).getByRole("button", { name: "Reveal values" }).click();
+  const confirm = page.getByRole("dialog", {
+    name: new RegExp(`^Reveal values ${RELEASE}`),
+  });
+  await expect(confirm).toContainText("audit log");
+  await snapCurrent(page, "helm-reveal-confirm");
+  await confirm.getByRole("button", { name: "Reveal values" }).click();
+  const revealed = page.getByRole("dialog", {
+    name: `${RELEASE} · Reveal values`,
+    exact: true,
+  });
+  await expect(
+    revealed.getByRole("textbox", { name: "Code editor" }),
+  ).toContainText("password: pw-blue", { timeout: 20_000 });
+  await snapCurrent(page, "helm-values-revealed");
+  await page.keyboard.press("Escape");
+  await expect(revealed).toBeHidden();
 
   await main(page).getByRole("tab", { name: "History", exact: true }).click();
   await expect(row(page, "demo-0.2.0")).toBeVisible({ timeout: 20_000 });
