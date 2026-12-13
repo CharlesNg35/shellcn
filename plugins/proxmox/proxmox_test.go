@@ -1022,4 +1022,19 @@ func TestIrreversibleActionsAskForTheTypedName(t *testing.T) {
 			t.Errorf("%s is recoverable or bulk and should not need typing", id)
 		}
 	}
+	for _, kind := range []string{"qemu", "lxc"} {
+		restore := actions["act."+kind+".backup.restore"]
+		if restore.Risk != plugin.RiskDestructive {
+			t.Errorf("%s restore risk = %q, want destructive: it can replace a guest", kind, restore.Risk)
+		}
+		if plugin.NeedsTypedConfirm(restore, map[string]any{"vmid": 300, "archive": "a"}) {
+			t.Errorf("%s restore to a new VMID should not need typing", kind)
+		}
+		if !plugin.NeedsTypedConfirm(restore, map[string]any{"vmid": 100, "archive": "a", "force": true}) {
+			t.Errorf("%s restore over an existing guest must ask for its VMID", kind)
+		}
+		if restore.ConfirmPhrase != "${input.vmid}" {
+			t.Errorf("%s restore phrase = %q, want the VMID being overwritten", kind, restore.ConfirmPhrase)
+		}
+	}
 }
