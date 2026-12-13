@@ -220,15 +220,7 @@ for (const [width, height] of [
     await page.setViewportSize({ width, height });
     await openTreeItem(page, "Images");
     await expectRow(page, "alpine");
-    await page.getByRole("button", { name: "Docker shell" }).first().click();
-    await page
-      .getByRole("dialog")
-      .getByRole("button", { name: "Docker shell" })
-      .click();
-    const dock = page.locator("[data-bottom-dock]").filter({
-      has: page.getByRole("button", { name: /^(Collapse|Expand) dock$/ }),
-    });
-    await expect(dock).toBeVisible({ timeout: 30_000 });
+    const dock = await openShellDock(page);
     const separator = page.getByRole("separator", { name: "Resize dock" });
     // The shell's terminal takes focus as it connects, so focus each step.
     const before = (await dock.boundingBox())!.height;
