@@ -968,17 +968,23 @@ function measureScroll(): void {
   scrollLeft.value = el.scrollLeft > 1;
   scrollRight.value = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
 }
-let scrollFrame = 0;
+// A scroll event is read at once, in the capture phase: layout is still clean
+// there, while a read after the virtual window patches the rows would force a
+// layout every frame.
 function onGridScroll(): void {
+  measureScroll();
+}
+let scrollFrame = 0;
+function scheduleMeasure(): void {
   if (scrollFrame) return;
   scrollFrame = requestAnimationFrame(() => {
     scrollFrame = 0;
     measureScroll();
   });
 }
-useResizeObserver(gridRoot, onGridScroll);
+useResizeObserver(gridRoot, scheduleMeasure);
 vueWatch([layout.cssVars, () => rows.value.length], () =>
-  nextTick(onGridScroll),
+  nextTick(scheduleMeasure),
 );
 
 function scrollByPage(dir: 1 | -1): void {

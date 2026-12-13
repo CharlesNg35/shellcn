@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ref, watch } from "vue";
 import Button from "primevue/button";
 import Checkbox from "primevue/checkbox";
 import AppIcon from "@/components/AppIcon.vue";
@@ -16,7 +17,7 @@ import { useGrid } from "./gridContext";
 
 // Props are plain values on purpose: a row whose props are unchanged is not
 // re-rendered when the virtual window moves or a sibling row changes.
-defineProps<{
+const props = defineProps<{
   row: Row;
   rid: string;
   // aria-rowindex: the row's place in the whole result; the header row is 1.
@@ -26,7 +27,18 @@ defineProps<{
   menuOpen: boolean;
   editingKey: string | null;
   height?: number;
+  // Set while the list scrolls: a row mounting then skips its action buttons
+  // and links until scrolling pauses. Rows already on screen keep theirs.
+  lite?: boolean;
 }>();
+
+const bare = ref(Boolean(props.lite));
+watch(
+  () => props.lite,
+  (lite) => {
+    if (!lite) bare.value = false;
+  },
+);
 
 const g = useGrid();
 
@@ -82,7 +94,7 @@ const CELL = gridClasses.bodyCell;
       <GridCellEditor v-if="editingKey === col.key" :col="col" />
       <span v-else data-test="table-cell-value" :class="g.cellClass(row, col)">
         <Button
-          v-if="g.linkRef(row, col)"
+          v-if="!bare && g.linkRef(row, col)"
           type="button"
           size="small"
           text
@@ -118,7 +130,7 @@ const CELL = gridClasses.bodyCell;
           g.display(row, col)
         }}</span>
         <Button
-          v-if="g.canJsonEditCell(col) && !g.linkRef(row, col)"
+          v-if="!bare && g.canJsonEditCell(col) && !g.linkRef(row, col)"
           type="button"
           size="small"
           text
@@ -141,7 +153,7 @@ const CELL = gridClasses.bodyCell;
       :style="g.deleteBinding.value.style"
     >
       <Button
-        v-if="g.canDelete(row)"
+        v-if="!bare && g.canDelete(row)"
         type="button"
         size="small"
         text
@@ -174,6 +186,7 @@ const CELL = gridClasses.bodyCell;
       :style="g.detailBinding.value.style"
     >
       <Button
+        v-if="!bare"
         type="button"
         size="small"
         text
@@ -197,6 +210,7 @@ const CELL = gridClasses.bodyCell;
       :style="g.menuBinding.value.style"
     >
       <Button
+        v-if="!bare"
         type="button"
         size="small"
         text

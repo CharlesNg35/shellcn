@@ -24,7 +24,7 @@ const g = useGrid();
 
 // Only this component re-renders as the window moves; rows whose props are
 // unchanged are skipped, so a scroll step mounts just the rows coming in.
-const { visible, padTop, padBottom, scrollToIndex } = useVirtualRows({
+const { visible, padTop, padBottom, scrolling, scrollToIndex } = useVirtualRows({
   scroller: props.scroller,
   count: computed(() => props.rows.length),
   rowHeight: computed(() => props.rowHeight),
@@ -52,6 +52,7 @@ defineExpose({ scrollToIndex });
           editing && editing.rid === g.rid(rows[v.index]!) ? editing.key : null
         "
         :height="virtual ? rowHeight : undefined"
+        :lite="scrolling"
       />
     </template>
     <tr

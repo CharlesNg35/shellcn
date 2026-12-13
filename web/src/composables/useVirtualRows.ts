@@ -44,9 +44,15 @@ export function useVirtualRows(o: VirtualRowsOptions) {
     return Math.max(0, virtualizer.value.getTotalSize() - (last?.end ?? 0));
   });
 
+  // True while the user scrolls a windowed list (until a short pause), so
+  // rows can defer costly decorations to when the list is at rest.
+  const scrolling = computed(
+    () => o.enabled.value && virtualizer.value.isScrolling,
+  );
+
   function scrollToIndex(index: number): void {
     if (o.enabled.value) virtualizer.value.scrollToIndex(index);
   }
 
-  return { visible, padTop, padBottom, scrollToIndex };
+  return { visible, padTop, padBottom, scrolling, scrollToIndex };
 }

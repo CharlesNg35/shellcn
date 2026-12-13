@@ -400,6 +400,43 @@ test.describe("PostgreSQL", () => {
   });
 });
 
+test.describe("exact inserts", () => {
+  const table = ["Databases", "shop", "public", "edge_types"];
+  const ID = "9007199254740995";
+  const EXACT = "12345678901234567890.0123456789";
+
+  test("the add-row dialog sends bigint and numeric values digit for digit", async ({
+    page,
+  }) => {
+    await openConnection(page, writablePg);
+    await openTreeItem(page, table);
+    const main = page.getByRole("main");
+    await main.getByRole("button", { name: "Add row" }).first().click();
+    const dialog = page.getByRole("dialog", { name: "Add row" });
+    await dialog.getByLabel("id", { exact: true }).fill(ID);
+    await dialog.getByLabel("exact", { exact: true }).fill("12abc");
+    await dialog.getByLabel("label", { exact: true }).fill("insert-exact");
+    await dialog.getByRole("button", { name: "Add row" }).click();
+    await expect(dialog.getByText("Must be a number.")).toBeVisible();
+    await dialog.getByLabel("exact", { exact: true }).fill(EXACT);
+    await dialog.getByRole("button", { name: "Add row" }).click();
+    await expect(dialog).toBeHidden();
+    const commit = page.getByRole("button", { name: "Commit" });
+    if (await commit.isVisible().catch(() => false)) await commit.click();
+
+    await main.getByRole("tab", { name: "SQL" }).click();
+    await runSql(
+      page,
+      "SELECT id::text || '|' || exact::text FROM edge_types WHERE label = 'insert-exact'",
+    );
+    await expectSingleValue(page, `${ID}|${EXACT}`);
+    await runSql(page, `DELETE FROM edge_types WHERE id = ${ID}`, true);
+    await expect(
+      page.locator('[data-test="query-result-toolbar"]'),
+    ).toContainText("1 row deleted");
+  });
+});
+
 test.describe("unsaved edits", () => {
   test("staged grid edits hold their tab like an open transaction", async ({
     page,
