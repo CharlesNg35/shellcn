@@ -30,7 +30,7 @@ const fingerprints = computed(() =>
     },
     {
       key: "presented",
-      label: props.challenge.mismatch ? "Presented now" : "SHA-256 fingerprint",
+      label: props.challenge.mismatch ? "Presented now" : "Fingerprint",
       value: props.challenge.value,
     },
   ].filter((f) => f.value),

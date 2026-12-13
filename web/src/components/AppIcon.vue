@@ -9,6 +9,7 @@ import {
   type Component,
 } from "vue";
 import DOMPurify from "dompurify";
+import { useEventListener } from "@vueuse/core";
 import {
   FALLBACK_ICON,
   cachedLucideIcon,
@@ -80,25 +81,29 @@ const glyphComponent = shallowRef<Component>(
 );
 const glyphLoading = ref(false);
 
-watch(
-  glyphName,
-  async (name) => {
-    const cached = cachedLucideIcon(name);
-    if (cached) {
-      glyphComponent.value = cached;
-      glyphLoading.value = false;
-      return;
-    }
-    glyphComponent.value = fallbackGlyph();
-    glyphLoading.value = true;
-    const loaded =
-      (await loadLucideIcon(name)) ?? (await loadLucideIcon(props.fallback));
-    if (name !== glyphName.value) return;
-    glyphComponent.value = loaded ?? fallbackIcon;
+async function showGlyph(name: string): Promise<void> {
+  const cached = cachedLucideIcon(name);
+  if (cached) {
+    glyphComponent.value = cached;
     glyphLoading.value = false;
-  },
-  { immediate: true },
-);
+    return;
+  }
+  glyphComponent.value = fallbackGlyph();
+  glyphLoading.value = true;
+  const loaded =
+    (await loadLucideIcon(name)) ?? (await loadLucideIcon(props.fallback));
+  if (name !== glyphName.value) return;
+  glyphComponent.value = loaded ?? fallbackIcon;
+  glyphLoading.value = false;
+}
+
+watch(glyphName, showGlyph, { immediate: true });
+
+// An icon chunk that failed while offline is fetched again once the browser is
+// back online, instead of keeping the fallback until the icon remounts.
+useEventListener(window, "online", () => {
+  if (!cachedLucideIcon(glyphName.value)) void showGlyph(glyphName.value);
+});
 
 // Sanitize raw inline SVG (svg profile only — no HTML/MathML, scripts and event
 // handlers stripped) before it is ever injected into the DOM.

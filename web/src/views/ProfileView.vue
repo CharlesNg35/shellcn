@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import InputText from "primevue/inputtext";
 import Password from "primevue/password";
 import Button from "primevue/button";
@@ -23,6 +23,20 @@ const newPassword = ref("");
 const confirmPassword = ref("");
 const pwError = ref<string | null>(null);
 const savingPassword = ref(false);
+
+const profileChanged = computed(
+  () =>
+    displayName.value.trim() !== (auth.user?.displayName ?? "") ||
+    email.value.trim() !== (auth.user?.email ?? ""),
+);
+const tooShort = computed(
+  () => newPassword.value.length > 0 && newPassword.value.length < 8,
+);
+const mismatch = computed(
+  () =>
+    confirmPassword.value.length > 0 &&
+    confirmPassword.value !== newPassword.value,
+);
 
 async function saveProfile(): Promise<void> {
   savingProfile.value = true;
@@ -127,7 +141,7 @@ async function savePassword(): Promise<void> {
           type="button"
           label="Save profile"
           :loading="savingProfile"
-          :disabled="savingProfile"
+          :disabled="savingProfile || !profileChanged"
           :pt="{ root: btnPrimary }"
           @click="saveProfile"
         />
@@ -169,8 +183,19 @@ async function savePassword(): Promise<void> {
           input-id="new-pw"
           :feedback="false"
           toggle-mask
-          :input-props="{ autocomplete: 'new-password' }"
+          :invalid="tooShort"
+          :input-props="{
+            autocomplete: 'new-password',
+            'aria-describedby': 'new-pw-hint',
+          }"
         />
+        <p
+          id="new-pw-hint"
+          class="text-xs"
+          :class="tooShort ? 'text-red-500' : 'text-muted-color'"
+        >
+          At least 8 characters.
+        </p>
       </div>
 
       <div class="flex min-w-0 flex-col gap-1.5">
@@ -184,8 +209,15 @@ async function savePassword(): Promise<void> {
           input-id="confirm-pw"
           :feedback="false"
           toggle-mask
-          :input-props="{ autocomplete: 'new-password' }"
+          :invalid="mismatch"
+          :input-props="{
+            autocomplete: 'new-password',
+            'aria-describedby': mismatch ? 'confirm-pw-error' : undefined,
+          }"
         />
+        <p v-if="mismatch" id="confirm-pw-error" class="text-xs text-red-500">
+          The passwords do not match.
+        </p>
       </div>
 
       <p v-if="pwError" class="text-xs text-red-500" role="alert">
@@ -197,7 +229,13 @@ async function savePassword(): Promise<void> {
           type="button"
           label="Update password"
           :loading="savingPassword"
-          :disabled="savingPassword || !currentPassword || !newPassword"
+          :disabled="
+            savingPassword ||
+            !currentPassword ||
+            !newPassword ||
+            tooShort ||
+            mismatch
+          "
           :pt="{ root: btnPrimary }"
           @click="savePassword"
         />

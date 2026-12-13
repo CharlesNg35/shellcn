@@ -542,16 +542,19 @@ export async function downloadRoute(
   frame.setAttribute("aria-hidden", "true");
   const cleanup = () => frame.remove();
   const timer = window.setTimeout(cleanup, DOWNLOAD_FRAME_TTL);
+  // A started download leaves the frame's document empty (WebKit still fires
+  // load for an attachment); only an error page has a body to report.
   frame.addEventListener("load", () => {
-    window.clearTimeout(timer);
-    let text = "";
+    let text: string | null = null;
     try {
       text = frame.contentDocument?.body?.textContent ?? "";
     } catch {
       // A cross-origin error page is unreadable; report it generically.
     }
+    if (text !== null && !text.trim()) return;
+    window.clearTimeout(timer);
     cleanup();
-    options.onError?.(apiErrorFromResponse(400, "Download failed", text));
+    options.onError?.(apiErrorFromResponse(400, "Download failed", text ?? ""));
   });
   frame.src = `${API_BASE}/connections/${connectionId}/downloads?ticket=${encodeURIComponent(ticket)}`;
   document.body.appendChild(frame);

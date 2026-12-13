@@ -216,6 +216,36 @@ describe("ConnectionWorkspace", () => {
     );
   });
 
+  it("names the plugin without a dangling separator when the transport is unset", async () => {
+    vi.unstubAllGlobals();
+    installFetch((url) => {
+      if (url.endsWith("/api/connections")) {
+        return {
+          body: [
+            { id: "c1", name: "docker", protocol: "docker", transport: "" },
+          ],
+        };
+      }
+      if (url.endsWith("/api/connections/c1/session")) {
+        return { body: { state: "idle", channels: 0, streams: 0 } };
+      }
+      if (url.endsWith("/api/connection-folders")) return { body: [] };
+      if (url.endsWith("/api/plugins/docker")) return { body: projection };
+      if (url.endsWith("/api/plugins")) return { body: [] };
+      return { status: 404, body: { error: "not found" } };
+    });
+    const wrapper = mount(ConnectionWorkspace, {
+      props: { id: "c1" },
+      global: {
+        plugins: [router()],
+        stubs: { AppIcon: true, PanelHost: true, ResourceTree: true },
+      },
+    });
+    await flushPromises();
+    const subtitle = wrapper.get('p[title="Docker"]');
+    expect(subtitle.text()).toBe("Docker");
+  });
+
   it("ignores selectable table refs that are not declared resources", async () => {
     const ws = useWorkspaceStore();
     ws.setConnected("c1", true);
