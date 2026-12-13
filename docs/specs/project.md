@@ -755,8 +755,8 @@ replayed against `pod-B`.
 
 Every stream caps a single incoming message at `server.stream_message_limit`
 (default 4 MiB). A larger message closes the stream with status 1009 (message
-too big) before a plugin sees it; the limit is per message, so terminal and file
-streams are unaffected by their total size.
+too big) before a plugin sees it. The limit is per message, not per stream:
+the terminal sends a large paste in pieces of at most 256 Ki characters.
 
 ### 7.5 Stream failures carry a meaningful reason
 
