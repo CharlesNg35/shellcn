@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -102,7 +103,7 @@ func (s *Session) dialWS(ctx context.Context, path string) (*websocket.Conn, err
 		_ = resp.Body.Close()
 	}
 	if err != nil {
-		return nil, fmt.Errorf("%w: dial proxmox console: %w", plugin.ErrUnavailable, err)
+		return nil, fmt.Errorf("%w: dial proxmox console: %w", plugin.ErrUnavailable, withoutConsoleURLSecrets(err))
 	}
 	c.SetReadLimit(-1) // RFB framebuffer updates routinely exceed the 32 KiB default.
 	return c, nil
@@ -212,4 +213,21 @@ func (t *termChannel) keepAlive() {
 func (t *termChannel) Close() error {
 	t.once.Do(t.cancel)
 	return t.c.Close(websocket.StatusNormalClosure, "")
+}
+
+// The console URL's query carries the one-shot vncticket, and a dial error
+// quotes that URL; the text is rewritten without the query or any userinfo,
+// keeping the chain for the status and the cause.
+var consoleURL = regexp.MustCompile(`((?:wss?|https?)://)(?:[^/\s"@]*@)?([^\s"?]*)(?:\?[^\s"]*)?`)
+
+type scrubbedError struct {
+	msg string
+	err error
+}
+
+func (e *scrubbedError) Error() string { return e.msg }
+func (e *scrubbedError) Unwrap() error { return e.err }
+
+func withoutConsoleURLSecrets(err error) error {
+	return &scrubbedError{msg: consoleURL.ReplaceAllString(err.Error(), "$1$2"), err: err}
 }
