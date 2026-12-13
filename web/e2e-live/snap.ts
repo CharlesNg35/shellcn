@@ -18,13 +18,24 @@ async function currentTheme(page: Page): Promise<Theme> {
   return dark ? "dark" : "light";
 }
 
+// Picks a theme from the header theme menu, as a user would.
+export async function pickTheme(page: Page, theme: Theme): Promise<void> {
+  const toggle = page.locator('[data-test="theme-toggle"]:visible').first();
+  // On phones the toggle lives in the navigation drawer.
+  const drawer = !(await toggle.count());
+  if (drawer)
+    await page.getByRole("button", { name: "Open navigation" }).click();
+  await toggle.click();
+  await page
+    .getByRole("menuitem", { name: new RegExp(`^${theme}`, "i") })
+    .click();
+  if (drawer) await page.keyboard.press("Escape");
+}
+
 // Flips the theme through the real toggle, as a user would.
 export async function setTheme(page: Page, theme: Theme): Promise<void> {
   if ((await currentTheme(page)) === theme) return;
-  await page
-    .getByRole("button", { name: `Switch to ${theme} theme` })
-    .first()
-    .click();
+  await pickTheme(page, theme);
   await expect(page.locator("html")).toHaveClass(
     theme === "dark" ? /\bdark\b/ : /^(?!.*\bdark\b)/,
   );

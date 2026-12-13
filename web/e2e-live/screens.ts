@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Page } from "@playwright/test";
 import { live } from "./env";
+import { pickTheme } from "./snap";
 
 // Screenshots for visual review land in LIVE_SCREENS_DIR (default
 // tmp/screens/live); set LIVE_SCREENS=0 to skip them.
@@ -17,9 +18,10 @@ async function toggleTheme(page: Page): Promise<void> {
       document.documentElement.classList.toggle("dark"),
     );
   } else {
-    await page
-      .getByRole("button", { name: /^Switch to (dark|light) theme$/ })
-      .click();
+    const dark = await page.evaluate(() =>
+      document.documentElement.classList.contains("dark"),
+    );
+    await pickTheme(page, dark ? "light" : "dark");
   }
   await page.waitForTimeout(200);
 }

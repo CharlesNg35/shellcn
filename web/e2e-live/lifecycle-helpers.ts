@@ -62,7 +62,11 @@ export function newPids(now: Set<number>, before: Set<number>): number[] {
 }
 
 export async function openWorkspace(page: Page, name: string): Promise<void> {
-  await page.locator("aside").getByRole("button", { name }).first().click();
+  await page.getByRole("searchbox", { name: "Filter connections" }).fill(name);
+  await page
+    .getByRole("navigation", { name: "Connections" })
+    .getByRole("button", { name: `Open ${name}`, exact: true })
+    .click();
   const main = page.getByRole("main");
   const connect = main.getByRole("button", { name: "Connect", exact: true });
   const disconnect = main.getByRole("button", { name: "Disconnect" });

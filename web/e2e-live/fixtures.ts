@@ -102,10 +102,12 @@ export async function selectConnection(
   name: string,
 ): Promise<void> {
   await page.goto("/");
-  // The sidebar renders only what is in view, so a long-lived slot with
-  // hundreds of connections needs the list filtered to the one wanted.
-  await page.getByPlaceholder("Search connections").fill(name);
-  await page.getByRole("button", { name }).first().click();
+  // The sidebar renders only the rows in view, so narrow it like a user would.
+  await page.getByRole("searchbox", { name: "Filter connections" }).fill(name);
+  await page
+    .getByRole("navigation", { name: "Connections" })
+    .getByRole("button", { name: `Open ${name}`, exact: true })
+    .click();
 }
 
 export async function openConnection(page: Page, name: string): Promise<void> {
