@@ -286,6 +286,15 @@ test("data grid: export all rows streams from the server, masked", async ({
   await connectLive("postgresql");
   await openCustomers(page);
 
+  const done = (format: string) =>
+    page
+      .getByText(
+        new RegExp(
+          `^Exported [\\d,]+ rows of \\S*customers\\b.* \\(${format}\\)$`,
+        ),
+      )
+      .first();
+
   async function exportAll(format: "CSV" | "NDJSON"): Promise<string> {
     await main(page).locator('[data-test="table-export"]').click();
     const menu = page.locator('[data-test="table-export-menu"]');
@@ -296,10 +305,10 @@ test("data grid: export all rows streams from the server, masked", async ({
       .click();
     const file = await download;
     expect(file.suggestedFilename()).toMatch(
-      new RegExp(`\\.${format.toLowerCase()}$`),
+      new RegExp(`customers.*\\.${format.toLowerCase()}$`),
     );
     const chunks = await (await file.createReadStream()).toArray();
-    await expect(page.getByText(/^Exported [\d,]+ rows$/)).toBeVisible();
+    await expect(done(format)).toBeVisible();
     return Buffer.concat(chunks).toString("utf8");
   }
 
@@ -311,7 +320,7 @@ test("data grid: export all rows streams from the server, masked", async ({
   expect(lines.length - 1).toBeGreaterThan(50);
   expect(csv).not.toContain("zq-hidden");
 
-  await page.getByText(/^Exported [\d,]+ rows$/).waitFor({ state: "hidden" });
+  await done("CSV").waitFor({ state: "hidden" });
   const ndjson = await exportAll("NDJSON");
   const rows = ndjson
     .trim()
@@ -322,4 +331,19 @@ test("data grid: export all rows streams from the server, masked", async ({
   expect(Object.keys(rows[0])).toEqual(columns);
   const masked = (v: unknown) => v === null || /^\*+$/.test(String(v));
   expect(rows.every((r) => masked(r.api_token))).toBe(true);
+
+  await done("NDJSON").waitFor({ state: "hidden" });
+  await page.getByRole("link", { name: "Credentials" }).click();
+  await page.getByRole("button", { name: /^Notifications/ }).click();
+  // Each entry's text starts with its severity for screen readers.
+  const bell = page.getByRole("dialog", { name: /^Notifications/ });
+  const entry = (format: string) =>
+    bell.getByText(
+      new RegExp(
+        `Exported [\\d,]+ rows of \\S*customers\\b.* \\(${format}\\)$`,
+      ),
+    );
+  await expect(entry("NDJSON")).toBeVisible();
+  await expect(entry("CSV")).toBeVisible();
+  await snapOverlay(page, "export-bell-after-leaving");
 });

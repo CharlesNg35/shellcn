@@ -129,7 +129,8 @@ type options struct {
 }
 
 // WithTotal reports the source's row count once the first page is read, so a
-// file Serve already knows it will cut is named as truncated.
+// file Serve already knows it will cut is named as truncated even when the
+// first page is short of the cap.
 func WithTotal(total func() (int, bool)) Option {
 	return func(o *options) { o.total = total }
 }
@@ -159,10 +160,16 @@ func Serve(ctx context.Context, w http.ResponseWriter, spec Spec, pager Pager, o
 	if strings.Trim(unsafeName.ReplaceAllString(name, "-"), "-.") == "" {
 		name = "export"
 	}
-	if o.total != nil {
-		if total, ok := o.total(); ok && total > spec.MaxRows {
-			name += "-truncated"
-		}
+	cut, err := cutAtFirstPage(src, spec.MaxRows)
+	if err != nil {
+		return res, err
+	}
+	if !cut && o.total != nil {
+		total, ok := o.total()
+		cut = ok && total > spec.MaxRows
+	}
+	if cut {
+		name += "-truncated"
 	}
 
 	h := w.Header()
@@ -213,10 +220,33 @@ func Serve(ctx context.Context, w http.ResponseWriter, spec Spec, pager Pager, o
 			break
 		}
 	}
+	if cut && res.Rows == spec.MaxRows {
+		res.Truncated = true
+	}
 	if err := out.end(res); err != nil {
 		return res, fmt.Errorf("%w: %w", ErrClientGone, err)
 	}
 	return res, flush()
+}
+
+// cutAtFirstPage settles, before anything is written, whether a first page
+// that already fills the cap is the whole export: it peeks at the next page
+// and, either way, leaves only the first page to write. A cut found later can
+// no longer rename the file; the NDJSON trailer and the job outcome carry it.
+func cutAtFirstPage(src *pages, maxRows int) (bool, error) {
+	if len(src.rows) < maxRows {
+		return false, nil
+	}
+	if len(src.rows) > maxRows || src.next == "" {
+		return len(src.rows) > maxRows, nil
+	}
+	first := src.rows
+	if err := src.advance(); err != nil {
+		return false, err
+	}
+	cut := len(src.rows) > 0
+	src.rows, src.next = first, ""
+	return cut, nil
 }
 
 // pages walks a pager: it skips empty pages that still carry a cursor, up to

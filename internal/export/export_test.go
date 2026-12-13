@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http/httptest"
+	"os"
 	"strconv"
 	"strings"
 	"testing"
@@ -289,6 +290,26 @@ func TestAFileKnownToBeCutIsNamedSo(t *testing.T) {
 	}
 }
 
+func TestAFirstPageThatFillsTheCapNamesTheFileOnlyWhenRowsRemain(t *testing.T) {
+	for _, c := range []struct {
+		pages scripted
+		cut   bool
+	}{
+		{scripted{"": {3, "A"}, "A": {1, ""}}, true},
+		{scripted{"": {3, "A"}, "A": {0, "B"}, "B": {2, ""}}, true},
+		{scripted{"": {3, "A"}, "A": {0, ""}}, false},
+		{scripted{"": {3, ""}}, false},
+		{scripted{"": {4, ""}}, true},
+	} {
+		w := httptest.NewRecorder()
+		res, err := Serve(context.Background(), w, Spec{Format: CSV, MaxRows: 3, Name: "orders"}, c.pages.pager())
+		named := strings.Contains(w.Header().Get("Content-Disposition"), "orders-truncated-")
+		if err != nil || named != c.cut || res.Truncated != c.cut || res.Rows != 3 {
+			t.Errorf("%v: named %v truncated %v rows %d err %v", c.pages, named, res.Truncated, res.Rows, err)
+		}
+	}
+}
+
 func TestListStateNoticesATotalThatMoved(t *testing.T) {
 	totals := []int{3, 2}
 	call := 0
@@ -304,13 +325,28 @@ func TestListStateNoticesATotalThatMoved(t *testing.T) {
 	}
 }
 
-func TestTheFormulaGuardCoversWhitespaceAndFullWidthSigns(t *testing.T) {
-	for in, want := range map[string]string{
-		"=1+1": `"'=1+1"`, " =1": `"' =1"`, "\u00a0=1": "\"'\u00a0=1\"", "\uFF1D1": "\"'\uFF1D1\"",
-		"\t=1": "\"'\t=1\"", "@SUM": `"'@SUM"`, "-1": "-1", "+1": "+1", "1e5": "1e5", "plain": "plain", " -5": `"' -5"`,
-	} {
-		if got := string(appendCSVField(nil, in, false)); got != want {
-			t.Errorf("%q → %s, want %s", in, got, want)
+// testdata/formula.json is shared with the web exporter's tests, so both
+// guards answer the same.
+func TestTheFormulaGuardMatchesTheSharedVectors(t *testing.T) {
+	raw, err := os.ReadFile("testdata/formula.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var vec struct{ Formula, Plain []string }
+	if err := json.Unmarshal(raw, &vec); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range vec.Formula {
+		if !looksLikeFormula(s) {
+			t.Errorf("%q should be guarded", s)
 		}
+	}
+	for _, s := range vec.Plain {
+		if looksLikeFormula(s) {
+			t.Errorf("%q should stay as is", s)
+		}
+	}
+	if got := string(appendCSVField(nil, "\uFEFF=1", false)); got != "\"'\uFEFF=1\"" {
+		t.Errorf("BOM formula → %q", got)
 	}
 }
