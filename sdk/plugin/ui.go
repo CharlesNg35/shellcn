@@ -298,7 +298,8 @@ type ObjectDetailField struct {
 	Label string     `json:"label,omitempty"`
 	Type  ColumnType `json:"type,omitempty"`
 	Usage *UsageSpec `json:"usage,omitempty"`
-	Copy  bool       `json:"copy,omitempty"`
+	// Copy is accepted for compatibility; every plain value is copyable.
+	Copy bool `json:"copy,omitempty"`
 	// Unit is appended to a number value ("ops/s"). Precision fixes the
 	// fraction digits of number and percent values; nil lets the renderer pick.
 	Unit      string `json:"unit,omitempty"`

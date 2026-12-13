@@ -105,8 +105,17 @@ describe("ArrayField table layout", () => {
         labelled?.textContent?.trim() || input.attributes("aria-label"),
       ).toBeTruthy();
     }
-    expect(w.text()).toContain("Name");
-    expect(w.text()).toContain("Nullable");
+    const names = w.findAll("input").map((input) => {
+      const id = input.attributes("id");
+      const label = id ? document.querySelector(`label[for="${id}"]`) : null;
+      return label?.textContent?.replace(/\s+/g, " ").trim();
+    });
+    expect(names).toEqual([
+      "Name, column 1",
+      "Nullable, column 1",
+      "Name, column 2",
+      "Nullable, column 2",
+    ]);
     await rows[1].find("input[type=text], input:not([type])").setValue("mail");
     expect(w.emitted("update:modelValue")?.at(-1)?.[0]).toEqual([
       { name: "id" },

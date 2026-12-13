@@ -4,6 +4,7 @@ import {
   boolValue,
   formatFieldValue,
   formatValue,
+  isWideField,
   usageCaption,
   usageMainText,
 } from "./objectDetailFormat";
@@ -63,5 +64,16 @@ describe("objectDetailFormat", () => {
     const record = { used: 512 * 1024 ** 2, total: 1024 ** 3 };
     expect(usageMainText(record, field)).toBe("50.0%");
     expect(usageCaption(record, field)).toBe("512.0 MiB of 1.0 GiB");
+  });
+});
+
+describe("isWideField", () => {
+  it("gives a long identifier the full row instead of breaking it", () => {
+    const field = { key: "image", label: "Image" };
+    expect(isWideField(field, "docker.io/library/alpine:3.20")).toBe(true);
+    expect(isWideField(field, "0c9b63be424c")).toBe(false);
+    expect(isWideField(field, "a short sentence with several words")).toBe(
+      false,
+    );
   });
 });

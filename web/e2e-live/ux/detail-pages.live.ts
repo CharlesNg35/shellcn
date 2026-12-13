@@ -105,10 +105,27 @@ test("postgresql detail pages and the create-table form", async ({ page }) => {
     .locator("[data-field]")
     .filter({ hasText: "Server version" });
   await version.hover();
-  await expect(
-    version.getByRole("button", { name: "Copy Server version" }),
-  ).toBeVisible();
-  await liveShot(page, `${phase}-pg-database-copy-on-hover`);
+  const copyVersion = version.getByRole("button", {
+    name: "Copy Server version",
+  });
+  await expect(copyVersion).toHaveCSS("opacity", "1");
+  // The button follows the value instead of sitting at the row's far edge.
+  const userRow = main(page)
+    .locator("[data-field]")
+    .filter({ hasText: "User" });
+  await userRow.hover();
+  const gap = await userRow.evaluate((row) => {
+    const value = row.querySelector("dd span")!.getBoundingClientRect();
+    const copy = row
+      .querySelector('button[aria-label^="Copy"]')!
+      .getBoundingClientRect();
+    return copy.left - value.right;
+  });
+  expect(gap).toBeLessThan(24);
+  await liveShot(page, `${phase}-pg-database-copy-on-hover`, async () => {
+    await version.hover();
+    await page.waitForTimeout(250);
+  });
 
   await expandTree(page, ["shop"]);
   await openTreeItem(page, "public");
@@ -169,6 +186,17 @@ test("postgresql detail pages and the create-table form", async ({ page }) => {
   expect(overflow).toBeLessThanOrEqual(0);
   expect(dialogA11y).toEqual([]);
   await expect(form.getByRole("group", { name: "Column 5" })).toHaveCount(1);
+  // Each control names its row, since the visible label is the header.
+  await expect(
+    form.getByRole("textbox", { name: "Name, column 2", exact: true }),
+  ).toHaveCount(1);
+  await expect(
+    form.getByRole("switch", { name: "Nullable, column 2", exact: true }),
+  ).toHaveCount(1);
+  record({
+    page: "pg-create-table-names",
+    row2: await form.getByRole("group", { name: "Column 2" }).ariaSnapshot(),
+  });
   await form.getByRole("button", { name: "Remove Column 5" }).click();
   await expect(form.getByRole("group", { name: "Column 5" })).toHaveCount(0);
   await form.getByRole("button", { name: "Create table", exact: true }).click();
@@ -199,4 +227,18 @@ test("docker container detail", async ({ page, connectLive }) => {
     a11y: await axe(page, "main"),
   });
   await shots(page, "docker-container");
+  // An image reference stays on one line when the pane has room for it.
+  const image = main(page)
+    .locator("[data-field]")
+    .filter({ hasText: "Image" })
+    .first()
+    .getByRole("button", { name: /^Open / });
+  // Count rendered line boxes of the reference text itself.
+  const lines = await image.evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el.querySelector("span")!);
+    return new Set([...range.getClientRects()].map((r) => Math.round(r.top)))
+      .size;
+  });
+  expect(lines).toBe(1);
 });

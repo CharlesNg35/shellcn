@@ -68,8 +68,10 @@ const link = computed(() =>
   isEmptyValue(value.value) ? null : props.record._links?.[props.field.key],
 );
 const wide = computed(() => isWideField(props.field, value.value));
-// Every plain value can be copied; a declared copy field shows its button,
-// the others reveal it on hover or focus, as in Lens and the Proxmox UI.
+// Every plain value can be copied. The button follows the value and shows
+// while its row is hovered or holds focus; touch screens always show it.
+const copyReveal =
+  "transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 motion-reduce:transition-none [@media(hover:hover)]:opacity-0";
 const copyable = computed(
   () =>
     !props.field.redacted &&
@@ -118,71 +120,71 @@ const copyable = computed(
       </div>
     </dd>
 
-    <dd v-else :class="[opsDetailValue, 'col-start-1 @md:col-auto']">
-      <span
-        v-if="field.redacted && revealed !== undefined"
-        class="font-mono break-all"
-        >{{ revealed }}</span
-      >
-      <span
-        v-else-if="field.redacted"
-        class="inline-flex items-center gap-2 font-mono text-muted-color"
-        ><span aria-label="Hidden value">********</span>
-        <Button
-          v-if="field.reveal"
-          type="button"
-          variant="text"
-          size="small"
-          label="Reveal"
-          :loading="revealing"
-          :aria-label="`Reveal ${label}`"
-          @click="emit('reveal', field)"
-      /></span>
-      <StatusBadge
-        v-else-if="field.type === 'badge'"
-        :value="value"
-        :text="text"
-        :severities="field.severities"
-      />
-      <BoolValue v-else-if="bool !== null" :value="bool" />
-      <Button
-        v-else-if="link"
-        type="button"
-        variant="link"
-        :aria-label="`Open ${text}`"
-        class="max-w-full justify-start text-left whitespace-normal!"
-        @click="emit('open', link)"
-      >
-        <span class="break-all">{{ text }}</span>
-        <AppIcon
-          :icon="{ type: 'lucide', value: 'arrow-up-right' }"
-          :size="12"
-        />
-      </Button>
-      <span v-else-if="unset && field.emptyText" class="text-muted-color">{{
-        field.emptyText
-      }}</span>
-      <EmptyValue v-else-if="unset" />
-      <time
-        v-else-if="time"
-        :datetime="String(value)"
-        :title="time.toLocaleString()"
-        class="tabular-nums"
-        >{{ relativeTime(time, now ?? new Date()) }}</time
-      >
-      <span v-else>{{ text }}</span>
-    </dd>
-
     <dd
-      v-if="copyable"
-      class="col-start-2 row-start-1 @md:col-auto @md:row-auto"
+      v-else
+      :class="[
+        opsDetailValue,
+        'col-start-1 flex items-start gap-1 @md:col-auto',
+      ]"
     >
+      <div class="min-w-0">
+        <span
+          v-if="field.redacted && revealed !== undefined"
+          class="font-mono break-all"
+          >{{ revealed }}</span
+        >
+        <span
+          v-else-if="field.redacted"
+          class="inline-flex items-center gap-2 font-mono text-muted-color"
+          ><span aria-label="Hidden value">********</span>
+          <Button
+            v-if="field.reveal"
+            type="button"
+            variant="text"
+            size="small"
+            label="Reveal"
+            :loading="revealing"
+            :aria-label="`Reveal ${label}`"
+            @click="emit('reveal', field)"
+        /></span>
+        <StatusBadge
+          v-else-if="field.type === 'badge'"
+          :value="value"
+          :text="text"
+          :severities="field.severities"
+        />
+        <BoolValue v-else-if="bool !== null" :value="bool" />
+        <Button
+          v-else-if="link"
+          type="button"
+          variant="link"
+          :aria-label="`Open ${text}`"
+          class="max-w-full justify-start text-left whitespace-normal!"
+          @click="emit('open', link)"
+        >
+          <span class="[overflow-wrap:anywhere]">{{ text }}</span>
+          <AppIcon
+            :icon="{ type: 'lucide', value: 'arrow-up-right' }"
+            :size="12"
+          />
+        </Button>
+        <span v-else-if="unset && field.emptyText" class="text-muted-color">{{
+          field.emptyText
+        }}</span>
+        <EmptyValue v-else-if="unset" />
+        <time
+          v-else-if="time"
+          :datetime="String(value)"
+          :title="time.toLocaleString()"
+          class="tabular-nums"
+          >{{ relativeTime(time, now ?? new Date()) }}</time
+        >
+        <span v-else>{{ text }}</span>
+      </div>
       <Button
-        :class="
-          field.copy || copied
-            ? ''
-            : 'transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 motion-reduce:transition-none [@media(hover:hover)]:opacity-0'
-        "
+        v-if="copyable"
+        class="-my-1 shrink-0"
+        :class="copied ? '' : copyReveal"
         type="button"
         text
         rounded

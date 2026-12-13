@@ -26,8 +26,14 @@ async function toggleTheme(page: Page): Promise<void> {
   await page.waitForTimeout(200);
 }
 
-// Captures the page in both themes and leaves the theme as it was.
-export async function liveShot(page: Page, name: string): Promise<void> {
+// Captures the page in both themes and leaves the theme as it was. prepare
+// runs before each capture, e.g. to hover again after the theme toggle moved
+// the pointer.
+export async function liveShot(
+  page: Page,
+  name: string,
+  prepare?: () => Promise<void>,
+): Promise<void> {
   if (!enabled) return;
   mkdirSync(dir, { recursive: true });
   const dark = await page.evaluate(() =>
@@ -35,8 +41,10 @@ export async function liveShot(page: Page, name: string): Promise<void> {
   );
   const first = dark ? "dark" : "light";
   const second = dark ? "light" : "dark";
+  await prepare?.();
   await page.screenshot({ path: resolve(dir, `${name}-${first}.png`) });
   await toggleTheme(page);
+  await prepare?.();
   await page.screenshot({ path: resolve(dir, `${name}-${second}.png`) });
   await toggleTheme(page);
 }

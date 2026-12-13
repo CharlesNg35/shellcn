@@ -47,6 +47,9 @@ const props = defineProps<{
   // help out of view, for a field drawn as a table cell.
   hideLabel?: boolean;
   compact?: boolean;
+  // labelContext extends the label where the visible one is a shared header,
+  // e.g. "Nullable, column 2"; only used with a visually hidden label.
+  labelContext?: string;
   probe?: ProbeContext;
 }>();
 const emit = defineEmits<{ "update:modelValue": [value: unknown] }>();
@@ -168,7 +171,7 @@ function updateFiles(event: FileUploadSelectEvent): void {
       :for="isComposite ? undefined : controlId"
       :class="hideLabel || compact ? 'sr-only' : fieldLabel"
     >
-      {{ field.label }}
+      {{ labelContext ? `${field.label}, ${labelContext}` : field.label }}
       <span v-if="field.required" class="text-rose-500" aria-hidden="true"
         >*</span
       >

@@ -189,7 +189,7 @@ function focusInput(): void {
           autocomplete="off"
           spellcheck="false"
           :pt="{
-            root: 'h-12 w-full border-0 bg-transparent px-0 text-sm text-surface-900 outline-none placeholder:text-surface-400 focus:ring-0 dark:text-surface-0',
+            root: 'h-12 w-full border-0 bg-transparent px-0 text-sm text-surface-900 outline-none placeholder:text-surface-400 dark:placeholder:text-surface-500 focus:ring-0 dark:text-surface-0',
           }"
           @keydown="onKeydown"
         />

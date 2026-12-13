@@ -33,19 +33,22 @@ describe("ObjectDetailFieldRow", () => {
     expect(new Set(children)).toEqual(new Set(["DT", "DD"]));
   });
 
-  it("offers copy for every plain value, declared ones always in view", () => {
+  it("offers copy right after every plain value, on the same reveal rule", () => {
     const copyButton = (w: ReturnType<typeof row>) =>
       w.find('button[aria-label^="Copy"]');
-    const declared = copyButton(
-      row({ key: "host", label: "Host", copy: true }, { host: "db1" }),
-    );
-    expect(declared.exists()).toBe(true);
-    expect(declared.classes().join(" ")).not.toContain("opacity-0");
-    const plain = copyButton(
-      row({ key: "version", label: "Version" }, { version: "PostgreSQL 17.2" }),
-    );
-    expect(plain.exists()).toBe(true);
-    expect(plain.classes().join(" ")).toContain("opacity-0");
+    for (const field of [
+      { key: "host", label: "Host", copy: true },
+      { key: "host", label: "Host" },
+    ] as ObjectDetailField[]) {
+      const w = row(field, { host: "db1" });
+      const button = copyButton(w);
+      expect(button.exists()).toBe(true);
+      expect(button.classes().join(" ")).toContain(
+        "[@media(hover:hover)]:opacity-0",
+      );
+      // The button shares the value's cell, so it sits beside the value.
+      expect(button.element.closest("dd")?.textContent).toContain("db1");
+    }
     for (const [field, record] of [
       [{ key: "v", label: "V" }, { v: null }],
       [{ key: "v", label: "V", type: ColumnType.Bool }, { v: true }],

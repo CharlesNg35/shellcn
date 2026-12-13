@@ -11,6 +11,7 @@ import AppIcon from "@/components/AppIcon.vue";
 import FormField from "./FormField.vue";
 import { isVisible } from "./condition";
 import { childPath, itemPath } from "./formContext";
+import { midSentence } from "./layout";
 
 // ArrayTable draws an array of objects as one row per item with its fields in
 // columns, the way a database tool edits table columns. Each control keeps its
@@ -97,6 +98,7 @@ function values(item: unknown): Record<string, unknown> {
             :resource="resource"
             :record="record"
             compact
+            :label-context="`${midSentence(rowLabel)} ${index + 1}`"
             @update:model-value="emit('update', index, f.key, $event)"
           />
         </div>

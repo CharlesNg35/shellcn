@@ -40,8 +40,10 @@ function sizeKey(options: SizedOptions): keyof typeof fieldSize {
   return size === "small" || size === "large" ? size : "normal";
 }
 
+// Dark placeholders sit a step below muted text so an empty field never
+// reads as filled; placeholders are hints, exempt from the 4.5:1 rule.
 const inputBaseNoPad = cn(
-  "w-full text-surface-800 outline-none transition duration-150 placeholder:text-surface-400 disabled:cursor-not-allowed disabled:bg-surface-100 disabled:text-surface-400 dark:text-surface-100 dark:disabled:bg-surface-800 dark:disabled:text-surface-500",
+  "w-full text-surface-800 outline-none transition duration-150 placeholder:text-surface-400 dark:placeholder:text-surface-500 disabled:cursor-not-allowed disabled:bg-surface-100 disabled:text-surface-400 dark:text-surface-100 dark:disabled:bg-surface-800 dark:disabled:text-surface-500",
   fieldSurface,
   focusRing,
 );
@@ -50,7 +52,7 @@ const inputBase = cn(inputBaseNoPad, fieldSize.normal);
 export const inputClass = inputBase;
 
 export const searchInputClass = cn(
-  "h-9 w-full py-1.5 pl-9 pr-3 text-sm leading-5 text-surface-800 outline-none transition duration-150 placeholder:text-surface-400 dark:text-surface-100",
+  "h-9 w-full py-1.5 pl-9 pr-3 text-sm leading-5 text-surface-800 outline-none transition duration-150 placeholder:text-surface-400 dark:placeholder:text-surface-500 dark:text-surface-100",
   fieldSurface,
   focusRing,
 );
@@ -559,7 +561,7 @@ export const primeVuePassthrough = {
     chipItem: "min-w-0",
     inputChip: "min-w-16 flex-1",
     input:
-      "w-full min-w-16 bg-transparent px-0.5 py-1 text-sm text-surface-800 outline-none placeholder:text-surface-400 dark:text-surface-100",
+      "w-full min-w-16 bg-transparent px-0.5 py-1 text-sm text-surface-800 outline-none placeholder:text-surface-400 dark:placeholder:text-surface-500 dark:text-surface-100",
     // PrimeVue leaves the suggestions button without a name.
     dropdown: {
       class:

@@ -4,6 +4,7 @@ import Button from "primevue/button";
 import type { Field, ResourceIdentity, Row } from "@/types/projection";
 import ArrayTable from "./ArrayTable.vue";
 import FieldGroup from "./FieldGroup.vue";
+import { midSentence } from "./layout";
 import FormField from "./FormField.vue";
 import AppIcon from "@/components/AppIcon.vue";
 import { defaultForField } from "./defaults";
@@ -31,12 +32,9 @@ const rowLabel = computed(() => props.field.itemLabel ?? "Item");
 const tabular = computed(
   () => props.field.layout === "table" && isObjectItem.value,
 );
-// Sentence case ("Add column"); an acronym item label ("SSH key") is kept.
 const addLabel = computed(() => {
   if (props.field.addLabel) return props.field.addLabel;
-  const label = rowLabel.value;
-  const acronym = label.length > 1 && label[1] === label[1].toUpperCase();
-  return `Add ${acronym ? label : label[0].toLowerCase() + label.slice(1)}`;
+  return `Add ${midSentence(rowLabel.value)}`;
 });
 const atMax = computed(
   () =>
