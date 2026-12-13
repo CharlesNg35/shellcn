@@ -150,16 +150,19 @@ const renderedRows = computed(() =>
 );
 
 // Sortable owns the DOM from drag start to drop, so nothing re-windows under it.
-// A virtual list renders every row for the drag instead, so edge auto-scroll
-// always reveals real rows and any folder can be reached. Rows outside the
-// window it was in are drawn as light stand-ins. The moved row and the drop
-// target are resolved by key, and the list remounts after the drop because
-// Sortable's DOM moves no longer match Vue's.
+// A virtual list renders a bounded reach around its window for the drag
+// instead, unpadded, with scrollTop shifted to match: the scrollable extent is
+// exactly the rendered rows, so edge auto-scroll always shows real rows and
+// stops at the reach. Rows outside the old window are plain-text stand-ins.
+// The moved row and the drop target are resolved by key, and the list
+// remounts after the drop because Sortable's DOM moves no longer match Vue's.
+const DRAG_REACH = 300;
 type Rendered = { data: SidebarRow; index: number }[];
 interface DragView {
   rows: Rendered;
   style?: Record<string, string>;
   full?: [number, number];
+  shift?: number;
 }
 const frozen = ref<DragView | null>(null);
 const dragGeneration = ref(0);
@@ -356,21 +359,43 @@ function onDragStart(event?: { oldIndex?: number }): void {
     event?.oldIndex === undefined
       ? undefined
       : windowRows[event.oldIndex]?.data.key;
-  frozen.value = virtual.value
-    ? {
-        rows: rows.value.map((data, index) => ({ data, index })),
-        full: [windowRows[0]?.index ?? 0, windowRows.at(-1)?.index ?? 0],
-      }
-    : { rows: [...windowRows] };
+  if (virtual.value) {
+    const first = windowRows[0]?.index ?? 0;
+    const last = windowRows.at(-1)?.index ?? 0;
+    const lo = Math.max(0, first - DRAG_REACH);
+    const hi = Math.min(rows.value.length, last + DRAG_REACH + 1);
+    frozen.value = {
+      rows: rows.value
+        .slice(lo, hi)
+        .map((data, i) => ({ data, index: lo + i })),
+      full: [first, last],
+      shift: lo * ROW_HEIGHT,
+    };
+    shiftScroll(-lo * ROW_HEIGHT);
+  } else {
+    frozen.value = { rows: [...windowRows] };
+  }
   dragging.value = true;
   settling.value = false;
 }
 
+// Moves the scroll position with the rows once they are re-laid out, so the
+// row under the pointer stays put.
+function shiftScroll(by: number): void {
+  if (!by) return;
+  void nextTick(() => {
+    const el = scrollEl.value;
+    if (el) el.scrollTop += by;
+  });
+}
+
 function onDragEnd(event?: { newIndex?: number }): void {
   const snapshot = frozen.value?.rows ?? renderedRows.value;
+  const shift = frozen.value?.shift ?? 0;
   frozen.value = null;
   dragging.value = false;
   dragGeneration.value += 1;
+  shiftScroll(shift);
   if (reorderDisabled.value) return;
   const targetKey =
     event?.newIndex === undefined
@@ -629,23 +654,14 @@ defineExpose({ rows, focusRow });
             >
               <div
                 v-if="isStandIn(index)"
-                class="mx-1 flex h-10 items-center gap-2.5 overflow-hidden rounded-md px-2 text-sm text-surface-700 dark:text-surface-200"
+                class="mx-1 flex h-10 items-center truncate rounded-md pr-2 pl-9 text-sm text-surface-700 dark:text-surface-200"
                 data-drag-stand-in
               >
-                <AppIcon
-                  :icon="
-                    row.kind === 'connection'
-                      ? row.connection.icon
-                      : { type: 'lucide', value: 'folder' }
-                  "
-                  :size="16"
-                  class="shrink-0 text-surface-500"
-                />
-                <span class="truncate">{{
+                {{
                   row.kind === "connection"
                     ? row.connection.name
                     : row.folder.name
-                }}</span>
+                }}
               </div>
               <ConnectionSidebarItem
                 v-else-if="row.kind === 'connection'"

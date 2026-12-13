@@ -352,7 +352,7 @@ describe("ConnectionSidebar", () => {
     });
     const conns = useConnectionsStore();
     conns.loaded = true;
-    conns.connections = many(250);
+    conns.connections = many(400);
 
     const wrapper = mountSidebar({ activeId: null, query: "" });
     await flushPromises();
@@ -368,8 +368,12 @@ describe("ConnectionSidebar", () => {
     });
     await scroller.trigger("scroll");
     await flushPromises();
-    // Every row is in the DOM while dragging, so auto-scroll never shows blanks.
-    expect(wrapper.findAll("[data-row-key]")).toHaveLength(250);
+    // A bounded reach around the window is in the DOM while dragging, so
+    // auto-scroll shows real rows without rendering the whole catalogue.
+    const rendered = wrapper.findAll("[data-row-key]").length;
+    expect(rendered).toBeGreaterThan(300);
+    expect(rendered).toBeLessThan(400);
+    expect(wrapper.find('[data-row-key="c:c-399"]').exists()).toBe(false);
     expect(
       wrapper.find('[data-row-key="c:c-200"] [data-drag-stand-in]').text(),
     ).toContain("conn-0200");
