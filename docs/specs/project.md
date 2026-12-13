@@ -447,7 +447,9 @@ in-process vs out — so the core and frontend cannot tell them apart.
   order can matter (columns in CREATE TABLE): each row's actions move it up or
   down and Alt+↑/↓ moves the focused row. Focus stays with the moved row, its
   nested state moves with it, and a polite live region announces the new
-  position.
+  position, naming the row by its first filled text field ("created_at moved
+  to position 2 of 3") or else its number; at either end it says the row is
+  already first or last.
   In a table each control's accessible name adds its row ("Nullable, column
   2"), since the visible label is the shared header. Placeholders are hints:
   in dark theme they sit a step below muted text so an empty field never

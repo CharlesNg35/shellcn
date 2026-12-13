@@ -83,7 +83,7 @@ test("postgresql table form validates nested columns and drop needs the typed na
   await expect(moved).toHaveValue("email");
   await expect(moved).toBeFocused();
   await expect(
-    form.getByText("Column 2 moved to position 1 of 3."),
+    form.getByText("email moved to position 1 of 3."),
   ).toBeAttached();
   await form.getByRole("button", { name: "Move Column 3 up" }).click();
   await expect(
