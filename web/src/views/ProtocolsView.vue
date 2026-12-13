@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from "vue";
+import { onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import { watchDebounced } from "@vueuse/core";
 import Tabs from "primevue/tabs";
 import TabList from "primevue/tablist";
 import Tab from "primevue/tab";
@@ -42,9 +43,28 @@ function normalizeTab(value: unknown): ProtocolsTab {
 
 const tab = ref<ProtocolsTab>(normalizeTab(route.query.tab));
 
-// The workspace update indicator deep-links here with ?tab=market&q=<plugin>.
-const marketQuery = computed(() =>
-  typeof route.query.q === "string" ? route.query.q : "",
+// The workspace update indicator deep-links here with ?tab=market&q=<plugin>;
+// the search lives here and in the URL, so a tab round-trip or reload keeps it.
+function routeSearch(): string {
+  return typeof route.query.q === "string" ? route.query.q : "";
+}
+const marketQuery = ref(routeSearch());
+watch(
+  () => route.query.q,
+  () => {
+    marketQuery.value = routeSearch();
+  },
+);
+watchDebounced(
+  marketQuery,
+  (value) => {
+    if (value === routeSearch()) return;
+    const query = { ...route.query };
+    if (value) query.q = value;
+    else delete query.q;
+    void router.replace({ query });
+  },
+  { debounce: 300 },
 );
 const conns = useConnectionsStore();
 const { confirmDanger } = useConfirmAction();
@@ -138,6 +158,7 @@ onMounted(() => {
 
       <Tabs
         :value="tab"
+        lazy
         scrollable
         :pt="{
           root: 'flex min-w-0 flex-col',
@@ -207,7 +228,7 @@ onMounted(() => {
                 Install a plugin from the Marketplace, or drop a private plugin
                 binary into
                 <code
-                  class="rounded bg-surface-100 px-1 py-0.5 dark:bg-surface-800"
+                  class="rounded bg-surface-100 px-1 py-0.5 text-surface-700 dark:bg-surface-800 dark:text-surface-200"
                   >{{ pluginsDir }}</code
                 >
                 on the server and restart the gateway.
@@ -244,7 +265,7 @@ onMounted(() => {
               <p class="max-w-sm text-sm text-muted-color">
                 The plugin registry is disabled or unreachable. Configure
                 <code
-                  class="rounded bg-surface-100 px-1 py-0.5 dark:bg-surface-800"
+                  class="rounded bg-surface-100 px-1 py-0.5 text-surface-700 dark:bg-surface-800 dark:text-surface-200"
                   >plugins.market</code
                 >
                 on the server to enable it.
@@ -256,7 +277,7 @@ onMounted(() => {
                 :loading="marketLoading"
                 :installing="installing"
                 :uninstalling="uninstalling"
-                :initial-query="marketQuery"
+                v-model:query="marketQuery"
                 @install="install"
                 @uninstall="confirmUninstall"
               />
