@@ -115,4 +115,20 @@ describe("downloadRoute", () => {
     expect(errors[0]?.message).toContain("larger than 2048 MiB");
     expect(document.querySelector("iframe")).toBeNull();
   });
+
+  it("does not report a started download as a failure when the frame loads empty", async () => {
+    installFetch(() => ({ status: 201, body: { ticket: "t" } }));
+    const errors: ApiError[] = [];
+
+    await downloadRoute("conn", "x.archive", {}, {}, undefined, {
+      onError: (e) => errors.push(e),
+    });
+
+    const frame = document.querySelector("iframe")!;
+    Object.defineProperty(frame, "contentDocument", {
+      value: { body: { textContent: "" } },
+    });
+    frame.dispatchEvent(new Event("load"));
+    expect(errors).toEqual([]);
+  });
 });
