@@ -1,12 +1,12 @@
-import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
-import { MergeView, unifiedMergeView } from "@codemirror/merge";
 import {
-  autocompletion,
-  type Completion,
-  type CompletionContext,
-  type CompletionResult,
-  type CompletionSource,
-} from "@codemirror/autocomplete";
+  defaultKeymap,
+  history,
+  historyKeymap,
+  indentWithTab,
+} from "@codemirror/commands";
+import { MergeView, unifiedMergeView } from "@codemirror/merge";
+import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
+import { lintGutter, setDiagnostics, type Diagnostic } from "@codemirror/lint";
 import { javascript } from "@codemirror/lang-javascript";
 import { json } from "@codemirror/lang-json";
 import {
@@ -16,17 +16,16 @@ import {
   MySQL,
   PLSQL,
   PostgreSQL,
-  keywordCompletionSource,
-  schemaCompletionSource,
   sql,
   SQLite,
   type SQLDialect,
-  type SQLNamespace,
 } from "@codemirror/lang-sql";
 import { yaml } from "@codemirror/lang-yaml";
 import {
   bracketMatching,
   defaultHighlightStyle,
+  foldGutter,
+  foldKeymap,
   HighlightStyle,
   indentOnInput,
   StreamLanguage,
@@ -51,6 +50,7 @@ import {
   Decoration,
   type DecorationSet,
   type KeyBinding,
+  crosshairCursor,
   drawSelection,
   dropCursor,
   highlightActiveLine,
@@ -58,8 +58,11 @@ import {
   highlightSpecialChars,
   keymap,
   lineNumbers,
+  rectangularSelection,
   EditorView,
 } from "@codemirror/view";
+import type { CompletionCatalog } from "@/types/completion";
+import { completionExtension } from "./codemirrorCompletion";
 import { tags } from "@lezer/highlight";
 import { editorKeymapSync } from "./codemirrorKeymap";
 import { dockerFile } from "@codemirror/legacy-modes/mode/dockerfile";
@@ -84,22 +87,21 @@ export interface CodeMirrorEditor {
   completions: Compartment;
 }
 
-export interface CodeMirrorCompletion {
-  label: string;
-  type?: string;
-  detail?: string;
-  apply?: string;
-}
-
 export interface CodeMirrorOptions {
   value: string;
   language?: string;
   readOnly?: boolean;
   ariaLabel?: string;
-  completions?: CodeMirrorCompletion[];
+  completions?: CompletionCatalog;
   // Bindings that win over the default keymap, e.g. Mod-Enter to run.
   keys?: KeyBinding[];
+  // Code editing extras for editors people write in: bracket closing,
+  // folding, multiple cursors, Tab to indent.
+  authoring?: boolean;
   onChange?: (value: string) => void;
+  // Cheaper than onChange for large documents: the caller reads the text
+  // only when it needs it.
+  onDocChanged?: () => void;
   onSelectionChange?: () => void;
 }
 
@@ -111,6 +113,8 @@ export interface EditorMark {
   kind: EditorMarkKind;
   // Line marks highlight every line from `from` to `to`.
   line?: boolean;
+  // Error marks become diagnostics with this message (hover, F8).
+  message?: string;
 }
 
 export type CodeMirrorDiffMode = ProjectionDiffMode;
@@ -285,6 +289,7 @@ const lineDecorations: Record<EditorMarkKind, Decoration> = {
 function buildMarks(state: EditorState, marks: EditorMark[]): DecorationSet {
   const length = state.doc.length;
   const ranges = marks
+    .filter((m) => m.line || !(m.kind === "error" && m.message))
     .flatMap((m) => {
       const from = Math.max(0, Math.min(m.from, length));
       const to = Math.max(from, Math.min(m.to, length));
@@ -331,6 +336,7 @@ const marksTheme = EditorView.baseTheme({
     textDecorationSkipInk: "none",
     backgroundColor: markLayers.errorMark,
   },
+  ".cm-lintRange.cm-shellcn-error-mark": { backgroundImage: "none" },
   ".cm-shellcn-error-line": { backgroundColor: markLayers.errorLine },
   ".cm-shellcn-executed-mark": { backgroundColor: markLayers.executedMark },
   ".cm-shellcn-executed-line": { backgroundColor: markLayers.executedLine },
@@ -739,100 +745,29 @@ const SQL_LANGUAGES = new Set([
   "cql",
 ]);
 
-function toCompletion(item: CodeMirrorCompletion): Completion {
-  return {
-    label: item.label,
-    type: item.type,
-    detail: item.detail,
-    apply: item.apply,
-  };
-}
-
-// buildSqlSchema turns the flat completion catalog into a lang-sql namespace
-// (table -> columns, plus schema -> table -> columns), enabling context-aware
-// completion: tables after FROM/JOIN and columns after `table.`/`schema.table.`.
-export function buildSqlSchema(
-  items: CodeMirrorCompletion[],
-): Record<string, SQLNamespace> {
-  const tables: Record<string, Set<string>> = {};
-  const schemas: Record<string, Record<string, Set<string>>> = {};
-  const ensure = (rec: Record<string, Set<string>>, key: string) =>
-    (rec[key] ??= new Set<string>());
-  for (const item of items) {
-    if ((item.type === "table" || item.type === "view") && item.detail) {
-      ensure(tables, item.label);
-      (schemas[item.detail] ??= {})[item.label] ??= new Set();
-    } else if (item.type === "property" && item.detail) {
-      const dot = item.detail.indexOf(".");
-      const schema = dot >= 0 ? item.detail.slice(0, dot) : "";
-      const relation = dot >= 0 ? item.detail.slice(dot + 1) : item.detail;
-      ensure(tables, relation).add(item.label);
-      if (schema) ensure((schemas[schema] ??= {}), relation).add(item.label);
-    }
-  }
-  const out: Record<string, SQLNamespace> = {};
-  for (const [table, cols] of Object.entries(tables)) out[table] = [...cols];
-  for (const [schema, rels] of Object.entries(schemas)) {
-    out[schema] = Object.fromEntries(
-      Object.entries(rels).map(([rel, cols]) => [rel, [...cols]]),
-    );
-  }
-  return out;
-}
-
-function completionExtension(
-  items?: CodeMirrorCompletion[],
-  language?: string,
+function editorCompletions(
+  catalog: CompletionCatalog | undefined,
+  language: string | undefined,
 ): Extension {
-  if (!items?.length) return [];
-  const sources: CompletionSource[] = [];
-  if (language && SQL_LANGUAGES.has(language)) {
-    const schema = buildSqlSchema(items);
-    if (Object.keys(schema).length) {
-      sources.push(schemaCompletionSource({ schema }));
-    }
-    // Keep keywords/functions (and a flat fallback) from the catalog; the schema
-    // source already owns tables/columns, so drop those to avoid duplicates.
-    const extras = items.filter(
-      (i) => i.type !== "table" && i.type !== "view" && i.type !== "property",
-    );
-    if (extras.length) sources.push(completionSource(extras.map(toCompletion)));
-    const dialect = SQL_DIALECTS[language];
-    if (dialect) sources.push(keywordCompletionSource(dialect, true));
-  } else {
-    const methods = items.filter((i) => i.type === "method");
-    const others = items.filter((i) => i.type !== "method");
-    if (others.length) sources.push(completionSource(others.map(toCompletion)));
-    if (methods.length) sources.push(memberSource(methods.map(toCompletion)));
-  }
-  return autocompletion({
-    override: sources,
-    activateOnTyping: true,
-    activateOnTypingDelay: 150,
-    maxRenderedOptions: 80,
+  const normalized = (language ?? "").toLowerCase();
+  const isSql = SQL_LANGUAGES.has(normalized);
+  if (!catalog?.items.length && !isSql) return [];
+  return completionExtension({
+    catalog: catalog ?? { items: [] },
+    dialect: SQL_DIALECTS[normalized],
+    sql: isSql,
   });
 }
 
-function completionSource(options: Completion[]) {
-  return (ctx: CompletionContext): CompletionResult | null => {
-    const word = ctx.matchBefore(/[A-Za-z_][\w.$]*/);
-    if (!word && !ctx.explicit) return null;
-    return {
-      from: word?.from ?? ctx.pos,
-      options,
-      validFor: /^[\w.$]*$/,
-    };
-  };
-}
-
-// memberSource completes methods after a dot, e.g. `db.orders.fi|`.
-function memberSource(options: Completion[]) {
-  return (ctx: CompletionContext): CompletionResult | null => {
-    const member = ctx.matchBefore(/\.[\w$]*/);
-    if (!member) return null;
-    return { from: member.from + 1, options, validFor: /^[\w$]*$/ };
-  };
-}
+const authoringSetup: Extension = [
+  EditorState.allowMultipleSelections.of(true),
+  rectangularSelection(),
+  crosshairCursor(),
+  closeBrackets(),
+  foldGutter(),
+  lintGutter(),
+  keymap.of([...closeBracketsKeymap, ...foldKeymap, indentWithTab]),
+];
 
 export function createCodeMirrorEditor(
   parent: HTMLElement,
@@ -854,14 +789,15 @@ export function createCodeMirrorEditor(
         "aria-label": options.ariaLabel ?? "Code editor",
       }),
       EditorView.updateListener.of((update) => {
-        if (update.docChanged) options.onChange?.(update.state.doc.toString());
+        if (!update.docChanged) return;
+        options.onDocChanged?.();
+        options.onChange?.(update.state.doc.toString());
       }),
+      options.authoring ? authoringSetup : [],
       language.of(languageExtension(options.language)),
       readOnly.of(readOnlyExtension(options.readOnly === true)),
       theme.of(currentCodeMirrorTheme()),
-      completions.of(
-        completionExtension(options.completions, options.language),
-      ),
+      completions.of(editorCompletions(options.completions, options.language)),
       marksField,
       marksTheme,
       options.keys?.length ? Prec.highest(keymap.of(options.keys)) : [],
@@ -1011,21 +947,41 @@ export function syncCodeMirrorTheme(editor: CodeMirrorEditor | null): void {
 
 export function setEditorCompletions(
   editor: CodeMirrorEditor | null,
-  completions: CodeMirrorCompletion[],
+  catalog: CompletionCatalog,
   language?: string,
 ): void {
   editor?.view.dispatch({
     effects: editor.completions.reconfigure(
-      completionExtension(completions, language),
+      editorCompletions(catalog, language),
     ),
   });
+}
+
+function diagnosticsOf(marks: EditorMark[], length: number): Diagnostic[] {
+  return marks
+    .filter((m) => m.kind === "error" && m.message)
+    .map((m) => {
+      const from = Math.max(0, Math.min(m.from, length));
+      return {
+        from,
+        to: Math.max(from, Math.min(m.to, length)),
+        severity: "error",
+        message: m.message!,
+        markClass: "cm-shellcn-error-mark",
+      };
+    });
 }
 
 export function setEditorMarks(
   editor: CodeMirrorEditor | null,
   marks: EditorMark[],
 ): void {
-  editor?.view.dispatch({ effects: setMarksEffect.of(marks) });
+  if (!editor) return;
+  const { state } = editor.view;
+  const diagnostics = diagnosticsOf(marks, state.doc.length);
+  editor.view.dispatch(setDiagnostics(state, diagnostics), {
+    effects: setMarksEffect.of(marks),
+  });
 }
 
 export function openEditorSearch(editor: CodeMirrorEditor | null): void {

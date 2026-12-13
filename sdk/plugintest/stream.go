@@ -71,13 +71,13 @@ func (c *StreamClient) Next() map[string]any {
 }
 
 // Request sends one frame and returns the reply, skipping interim frames
-// marked "progress".
+// marked "progress" and stream "info" frames.
 func (c *StreamClient) Request(frame any) map[string]any {
 	c.t.Helper()
 	c.Send(frame)
 	for {
 		reply := c.Next()
-		if reply["progress"] != true {
+		if reply["progress"] != true && reply["info"] == nil {
 			return reply
 		}
 	}

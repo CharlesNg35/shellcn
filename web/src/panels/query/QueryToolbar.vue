@@ -25,7 +25,16 @@ const props = defineProps<{
   canExplain: boolean;
   canFormat: boolean;
   inTransaction: boolean;
+  readOnly: boolean;
+  transactions: boolean;
 }>();
+
+const manualCommit = defineModel<boolean>("manualCommit", { default: false });
+
+const commitModes = [
+  { label: "Auto-commit", value: false },
+  { label: "Manual commit", value: true },
+];
 
 const emit = defineEmits<{
   select: [param: string, value: string];
@@ -36,6 +45,8 @@ const emit = defineEmits<{
   cancel: [];
   history: [];
   save: [];
+  commit: [];
+  rollback: [];
 }>();
 
 // The button runs the selection, or every statement; the statement at the
@@ -140,13 +151,63 @@ const shownControls = computed(() =>
         />
       </span>
       <Tag
-        v-if="inTransaction"
-        severity="warn"
-        value="Open transaction"
-        title="Changes are not committed yet. COMMIT or ROLLBACK before closing this tab."
-        data-test="query-open-transaction"
+        v-if="readOnly"
+        severity="info"
+        title="This connection is read-only: statements that change data or schema are refused."
+        data-test="query-read-only"
         class="shrink-0"
+      >
+        <AppIcon :icon="{ type: 'lucide', value: 'lock' }" :size="12" />
+        Read-only
+      </Tag>
+      <Select
+        v-else-if="transactions"
+        v-model="manualCommit"
+        :options="commitModes"
+        option-label="label"
+        option-value="value"
+        aria-label="Transaction mode"
+        title="Auto-commit makes every statement permanent at once; manual commit keeps changes in a transaction until you commit or roll back."
+        :disabled="inTransaction || running"
+        size="small"
+        class="!w-36 shrink-0"
+        data-test="query-commit-mode"
       />
+      <span
+        v-if="inTransaction"
+        class="flex shrink-0 items-center gap-1"
+        data-test="query-transaction-controls"
+      >
+        <Tag
+          severity="warn"
+          value="Open transaction"
+          title="Changes are not committed yet. Commit or roll back before closing this tab."
+          data-test="query-open-transaction"
+        />
+        <Button
+          type="button"
+          size="small"
+          severity="success"
+          :disabled="running"
+          data-test="query-commit"
+          @click="emit('commit')"
+        >
+          <AppIcon :icon="{ type: 'lucide', value: 'check' }" :size="14" />
+          Commit
+        </Button>
+        <Button
+          type="button"
+          size="small"
+          severity="danger"
+          outlined
+          :disabled="running"
+          data-test="query-rollback"
+          @click="emit('rollback')"
+        >
+          <AppIcon :icon="{ type: 'lucide', value: 'undo-2' }" :size="14" />
+          Roll back
+        </Button>
+      </span>
     </div>
     <div class="flex shrink-0 items-center gap-1">
       <Button

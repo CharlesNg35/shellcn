@@ -115,6 +115,9 @@ func serveConn(t *testing.T, q QueryStream, conn QueryConn) (*io.PipeWriter, *bu
 	done := make(chan struct{})
 	go func() { _ = q.Serve(rc, client); close(done) }()
 	t.Cleanup(func() { _ = in.Close(); <-done })
+	if info := readFrame(t, out); info["info"] == nil {
+		t.Fatalf("first frame = %v, want the stream info", info)
+	}
 	return in, out, &opens, done
 }
 
@@ -377,9 +380,15 @@ type stalledClient struct {
 	once   sync.Once
 	closed chan struct{}
 	wrote  chan struct{}
+	// passed is how many frames go through before the client stalls.
+	passed int
 }
 
-func (c *stalledClient) Write([]byte) (int, error) {
+func (c *stalledClient) Write(p []byte) (int, error) {
+	if c.passed > 0 {
+		c.passed--
+		return len(p), nil
+	}
 	select {
 	case c.wrote <- struct{}{}:
 	default:
@@ -401,7 +410,7 @@ func TestSessionCloseEndsAStreamBlockedOnAStalledClient(t *testing.T) {
 	r, w := io.Pipe()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	client := &stalledClient{PipeReader: r, ctx: ctx, cancel: cancel, closed: make(chan struct{}), wrote: make(chan struct{}, 1)}
+	client := &stalledClient{PipeReader: r, ctx: ctx, cancel: cancel, closed: make(chan struct{}), wrote: make(chan struct{}, 1), passed: 1}
 	q := QueryStream{Syntax: PostgresSyntax, Requests: reg, Timeout: time.Minute}
 	q.Open = func(context.Context) (QueryConn, error) { return conn, nil }
 	rc := plugin.NewRequestContext(context.Background(), plugin.User{}, nil, nil, nil, nil)
@@ -514,5 +523,56 @@ func TestQueryStreamKeepsTheFirstRowsWhenADrainTimesOut(t *testing.T) {
 	statements, _ := frame["statements"].([]any)
 	if len(statements) != 1 || len(statements[0].(map[string]any)["rows"].([]any)) != 2 {
 		t.Fatalf("statements = %#v", frame["statements"])
+	}
+}
+
+func TestManualCommitOpensATransactionOnceAndReportsIt(t *testing.T) {
+	conn := &txConn{}
+	in, out, _, _ := serveConn(t, QueryStream{Syntax: PostgresSyntax, Transactions: true}, conn)
+	first := send(t, in, out, QueryRequest{Query: "UPDATE t SET a = 1", RequestID: "a", ManualCommit: true})
+	if first["inTransaction"] != true {
+		t.Fatalf("manual-commit run left no transaction open: %v", first)
+	}
+	send(t, in, out, QueryRequest{Query: "UPDATE t SET a = 2", RequestID: "b", ManualCommit: true})
+	done := send(t, in, out, QueryRequest{Query: "COMMIT", RequestID: "c", ManualCommit: true})
+	if done["inTransaction"] == true {
+		t.Fatalf("COMMIT left the transaction open: %v", done)
+	}
+	conn.mu.Lock()
+	defer conn.mu.Unlock()
+	want := []string{"BEGIN", "UPDATE t SET a = 1", "UPDATE t SET a = 2", "COMMIT"}
+	if strings.Join(conn.ran, "|") != strings.Join(want, "|") {
+		t.Fatalf("ran %q, want %q", conn.ran, want)
+	}
+}
+
+func TestManualCommitIsOffInReadOnlyModeAndForPlans(t *testing.T) {
+	conn := &txConn{}
+	q := QueryStream{Syntax: PostgresSyntax, Transactions: true, ReadOnly: true}
+	if q.opensTransaction(conn, QueryRequest{ManualCommit: true}, []string{"SELECT 1"}) {
+		t.Fatal("read-only stream opened a transaction")
+	}
+	q.ReadOnly = false
+	if q.opensTransaction(conn, QueryRequest{ManualCommit: true, Explain: ExplainPlan}, []string{"SELECT 1"}) {
+		t.Fatal("a plan request opened a transaction")
+	}
+	if q.opensTransaction(conn, QueryRequest{ManualCommit: true}, []string{"BEGIN"}) {
+		t.Fatal("a request that begins its own transaction got another")
+	}
+	if q.opensTransaction(&fakeConn{}, QueryRequest{ManualCommit: true}, []string{"SELECT 1"}) {
+		t.Fatal("a connection without transaction state opened one")
+	}
+}
+
+func TestStreamInfoIsTheFirstFrame(t *testing.T) {
+	client, in, out := newPipeClient(t)
+	q := QueryStream{Syntax: PostgresSyntax, Transactions: true, ReadOnly: true, RowLimit: 500}
+	rc := plugin.NewRequestContext(context.Background(), plugin.User{}, nil, nil, nil, nil)
+	done := make(chan struct{})
+	go func() { _ = q.Serve(rc, client); close(done) }()
+	t.Cleanup(func() { _ = in.Close(); <-done })
+	info, _ := readFrame(t, out)["info"].(map[string]any)
+	if info["readOnly"] != true || info["transactions"] != false || info["rowLimit"] != float64(500) {
+		t.Fatalf("info = %v", info)
 	}
 }

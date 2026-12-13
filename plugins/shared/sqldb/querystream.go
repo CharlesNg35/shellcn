@@ -77,6 +77,21 @@ type QueryStream struct {
 	Locate func(err error, statement string) (ErrorLocation, bool)
 	// Explainer serves explain requests; without one they are not supported.
 	Explainer Explainer
+	// Transactions offers manual commit: the connection reports whether a
+	// transaction is open, and requests may ask for one to be opened.
+	Transactions bool
+}
+
+// QueryStreamInfo is the first frame of a query-editor stream: what the
+// session allows, so the editor shows the read-only badge and the commit mode.
+type QueryStreamInfo struct {
+	Info StreamInfo `json:"info"`
+}
+
+type StreamInfo struct {
+	ReadOnly     bool `json:"readOnly"`
+	Transactions bool `json:"transactions"`
+	RowLimit     int  `json:"rowLimit,omitempty"`
 }
 
 // QueryErrorFrame is sent when a request fails or needs confirmation.
@@ -141,6 +156,10 @@ func (q QueryStream) Serve(rc *plugin.RequestContext, client plugin.ClientStream
 		}
 	}()
 	enc := json.NewEncoder(client)
+	info := StreamInfo{ReadOnly: q.ReadOnly, Transactions: q.Transactions && !q.ReadOnly, RowLimit: q.RowLimit}
+	if err := enc.Encode(QueryStreamInfo{Info: info}); err != nil {
+		return err
+	}
 	requests := readRequests(client)
 	for {
 		var req QueryRequest
@@ -389,6 +408,11 @@ func (q QueryStream) execute(parent context.Context, conn QueryConn, req QueryRe
 		}
 		return res, err
 	}
+	if q.opensTransaction(conn, req, statements) {
+		if _, err := conn.Run(ctx, q.Syntax.BeginStatement(), 0); err != nil {
+			return QueryResult{RequestID: req.RequestID}, &queryError{err: err, index: 0}
+		}
+	}
 	results := make([]StatementResult, 0, len(statements))
 	if progress != nil {
 		ctx = WithDrainReporter(ctx, func(kept StatementResult, rowsRead int64) {
@@ -439,6 +463,18 @@ func (q QueryStream) execute(parent context.Context, conn QueryConn, req QueryRe
 	out.Truncated = last.Truncated
 	out.RowLimit = last.RowLimit
 	return out, nil
+}
+
+// opensTransaction reports a manual-commit request that needs a transaction
+// opened first: none is open and the request does not manage one itself.
+func (q QueryStream) opensTransaction(conn QueryConn, req QueryRequest, statements []string) bool {
+	if !req.ManualCommit || !q.Transactions || q.ReadOnly || req.Explain == ExplainPlan {
+		return false
+	}
+	if _, ok := conn.(TransactionState); !ok || inTransaction(conn) {
+		return false
+	}
+	return TransactionEffect(q.Syntax, statements[0]) == TxNone && !IsTransactionControl(q.Syntax, statements[0])
 }
 
 func queryAuditResult(err error) plugin.AuditResult {

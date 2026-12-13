@@ -1,32 +1,114 @@
 import { describe, expect, it } from "vitest";
 import {
-  buildSqlSchema,
   darkPalette,
   darkTokens,
   lightPalette,
   lightTokens,
   markLayers,
 } from "./codemirror";
+import { buildSqlSchema, signatureIndex } from "./codemirrorCompletion";
+import { callAt } from "./codemirrorSignature";
 import { contrast, paint, parse } from "./test/contrast";
 
 describe("buildSqlSchema", () => {
-  it("groups columns under their table and schema for context-aware completion", () => {
-    const schema = buildSqlSchema([
-      { label: "public", type: "namespace", detail: "schema" },
-      { label: "users", type: "table", detail: "public" },
-      { label: "id", type: "property", detail: "public.users" },
-      { label: "email", type: "property", detail: "public.users" },
-      { label: "SELECT", type: "keyword" },
+  it("nests typed columns under their table and namespace", () => {
+    const schema = buildSqlSchema({
+      defaultNamespace: "public",
+      items: [
+        { label: "public", type: "namespace", detail: "schema" },
+        { label: "users", type: "table", detail: "table", parent: "public" },
+        {
+          label: "id",
+          type: "column",
+          detail: "bigint",
+          parent: "public.users",
+        },
+        {
+          label: "email",
+          type: "column",
+          detail: "text",
+          parent: "public.users",
+        },
+        { label: "SELECT", type: "keyword" },
+      ],
+    }) as unknown as Record<
+      string,
+      {
+        children: Record<
+          string,
+          { children: { label: string; detail?: string }[] }
+        >;
+      }
+    >;
+    const columns = schema.public.children.users.children;
+    expect(columns.map((c) => [c.label, c.detail])).toEqual([
+      ["id", "bigint"],
+      ["email", "text"],
     ]);
-    // Unqualified table -> columns (for `users.` completion).
-    expect(schema.users).toEqual(["id", "email"]);
-    // Schema -> table -> columns (for `public.users.` completion).
-    expect(schema.public).toEqual({ users: ["id", "email"] });
+  });
+
+  it("keeps columns whose table entry came later", () => {
+    const schema = buildSqlSchema({
+      items: [
+        { label: "id", type: "column", parent: "s.t" },
+        { label: "t", type: "view", parent: "s" },
+      ],
+    }) as unknown as Record<
+      string,
+      { children: Record<string, { children: unknown[] }> }
+    >;
+    expect(schema.s.children.t.children).toHaveLength(1);
   });
 
   it("ignores non-relational catalog entries", () => {
-    const schema = buildSqlSchema([{ label: "SELECT", type: "keyword" }]);
-    expect(Object.keys(schema)).toHaveLength(0);
+    expect(
+      Object.keys(
+        buildSqlSchema({ items: [{ label: "SELECT", type: "keyword" }] }),
+      ),
+    ).toHaveLength(0);
+  });
+});
+
+describe("signature help", () => {
+  it("finds the innermost open call and the argument under the cursor", () => {
+    expect(callAt("SELECT round(price, ")).toMatchObject({
+      name: "round",
+      argument: 1,
+    });
+    expect(callAt("SELECT coalesce(a, lower(b")).toMatchObject({
+      name: "lower",
+      argument: 0,
+    });
+    expect(callAt("SELECT lower(b), ")).toBeNull();
+  });
+
+  it("ignores parentheses and commas inside strings and comments", () => {
+    expect(callAt("SELECT concat('a,(b', -- x(, y\n c")).toMatchObject({
+      name: "concat",
+      argument: 1,
+    });
+  });
+
+  it("resets at a statement boundary", () => {
+    expect(callAt("SELECT f(1;\nSELECT ")).toBeNull();
+  });
+
+  it("reports the absolute position of the parenthesis", () => {
+    expect(callAt("x f(", 10)?.open).toBe(13);
+  });
+
+  it("indexes overloads by bare, case-folded name", () => {
+    const index = signatureIndex(
+      {
+        items: [
+          { label: "ROUND", type: "function", signatures: [{ params: ["x"] }] },
+          { label: "db.stats", type: "function", signatures: [{ params: [] }] },
+        ],
+      },
+      false,
+    );
+    expect(index.get("round")?.signatures).toHaveLength(1);
+    expect(index.get("stats")?.name).toBe("stats");
   });
 });
 

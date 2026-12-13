@@ -32,6 +32,9 @@ type QueryRequest struct {
 	Cursor *int `json:"cursor,omitempty"`
 	// Explain shows the plan of the one statement instead of its rows.
 	Explain ExplainMode `json:"explain,omitempty"`
+	// ManualCommit opens a transaction before the first statement when none
+	// is open, so changes wait for an explicit COMMIT or ROLLBACK.
+	ManualCommit bool `json:"manualCommit,omitempty"`
 }
 
 type QueryResult struct {
@@ -214,13 +217,6 @@ func ColumnsArrayField(opts ColumnsField) plugin.Field {
 		Layout:    plugin.FieldLayoutTable,
 		Item:      &plugin.Field{Type: plugin.FieldObject, Fields: sub},
 	}
-}
-
-type CompletionItem struct {
-	Label  string `json:"label"`
-	Type   string `json:"type,omitempty"`
-	Detail string `json:"detail,omitempty"`
-	Apply  string `json:"apply,omitempty"`
 }
 
 type QueryAudit struct {

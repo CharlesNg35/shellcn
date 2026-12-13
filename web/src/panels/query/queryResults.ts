@@ -38,7 +38,15 @@ export interface StatementResult {
   range?: TextRange;
 }
 
+// What the stream's session allows, sent once when it opens.
+export interface QueryStreamInfo {
+  readOnly: boolean;
+  transactions: boolean;
+  rowLimit?: number;
+}
+
 export interface QueryFrame extends Partial<StatementResult> {
+  info?: QueryStreamInfo;
   requestId?: string;
   error?: string;
   requiresConfirmation?: boolean;

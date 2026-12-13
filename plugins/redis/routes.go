@@ -136,7 +136,6 @@ func baseRoutes() []plugin.Route {
 		{ID: "redis.channels.list", Method: plugin.MethodGet, Path: "/channels", Permission: "redis.pubsub.read", Risk: plugin.RiskSafe, AuditEvent: "redis.channels.list", Handle: listChannels},
 		{ID: "redis.terminal", Method: plugin.MethodWS, Path: "/terminal", Permission: "redis.command.execute", Risk: plugin.RiskPrivileged, AuditEvent: "redis.terminal", Stream: terminalStream},
 		{ID: "redis.monitor", Method: plugin.MethodWS, Path: "/monitor", Permission: "redis.monitor.read", Risk: plugin.RiskPrivileged, AuditEvent: "redis.monitor", Stream: monitorStream},
-		{ID: "redis.completion", Method: plugin.MethodGet, Path: "/completion", Permission: "redis.read", Risk: plugin.RiskSafe, AuditEvent: "redis.completion", Handle: completionRoute},
 	}
 }
 
@@ -693,20 +692,6 @@ func writeMonitorLines(w io.Writer, lines []string, dropped int) error {
 	}
 	_, err := io.WriteString(w, b.String())
 	return err
-}
-
-func completionRoute(*plugin.RequestContext) (any, error) {
-	commands := []string{
-		"GET", "SET", "DEL", "EXISTS", "EXPIRE", "TTL", "TYPE", "SCAN", "KEYS",
-		"HGETALL", "HGET", "HSET", "HDEL", "LRANGE", "LPUSH", "RPUSH", "LPOP", "RPOP",
-		"SMEMBERS", "SADD", "SREM", "ZRANGE", "ZADD", "ZREM", "XINFO", "XRANGE",
-		"INFO", "CLIENT LIST", "PUBSUB CHANNELS", "PING",
-	}
-	items := make([]sqldb.CompletionItem, 0, len(commands))
-	for _, command := range commands {
-		items = append(items, sqldb.CompletionItem{Label: command, Type: "keyword"})
-	}
-	return items, nil
 }
 
 func executeCommandRequest(parent context.Context, s *Session, req sqldb.QueryRequest) (sqldb.QueryResult, error) {

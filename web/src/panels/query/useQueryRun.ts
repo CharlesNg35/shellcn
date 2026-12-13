@@ -23,6 +23,7 @@ import {
   statementResults,
   type QueryFrame,
   type QueryPlan,
+  type QueryStreamInfo,
   type StatementResult,
 } from "./queryResults";
 import type { QueryCodeEditor } from "./useQueryCodeEditor";
@@ -67,6 +68,8 @@ export function useQueryRun(opts: Options) {
   const pendingConfirmation = ref(false);
   const confirmationMessage = ref("");
   const reconnecting = ref(false);
+  const streamInfo = ref<QueryStreamInfo | null>(null);
+  const manualCommit = ref(false);
   let lastRequest: (RunRequest & { mode: RunMode }) | null = null;
 
   const runningFor = computed(() =>
@@ -163,6 +166,13 @@ export function useQueryRun(opts: Options) {
     request: Pending | null,
     elapsed: number,
   ): void {
+    if (request?.mode === "tx") {
+      const committed = /^\s*commit/i.test(request.query);
+      notify.success(
+        committed ? "Transaction committed" : "Transaction rolled back",
+      );
+      return;
+    }
     failure.value = null;
     pendingConfirmation.value = false;
     confirmationMessage.value = "";
@@ -196,6 +206,11 @@ export function useQueryRun(opts: Options) {
     } catch {
       return;
     }
+    if (frame.info) {
+      streamInfo.value = frame.info;
+      if (!frame.info.transactions) manualCommit.value = false;
+      return;
+    }
     const request = pending.value;
     if (!answersRequest(frame, request?.requestId ?? null)) return;
     if (frame.progress) {
@@ -210,7 +225,9 @@ export function useQueryRun(opts: Options) {
       frame.inTransaction === true,
       frame.transactionPrepared === true,
     );
-    if (frame.error)
+    if (frame.error && request?.mode === "tx") {
+      notify.error("Could not end the transaction", frame.error);
+    } else if (frame.error)
       onError({ ...frame, error: frame.error }, request, elapsed);
     else onResult(frame, request, elapsed);
   }
@@ -269,6 +286,9 @@ export function useQueryRun(opts: Options) {
     };
     if (req.cursor !== undefined) payload.cursor = req.cursor;
     if (req.explain) payload.explain = req.explain;
+    if (manualCommit.value && streamInfo.value?.transactions) {
+      payload.manualCommit = true;
+    }
     if (!send(JSON.stringify(payload))) {
       stopRunning();
       fail("The query stream is not ready. Reconnect and try again.");
@@ -294,6 +314,18 @@ export function useQueryRun(opts: Options) {
     if (!req.query.trim()) return;
     editor.setMarks([]);
     dispatch(req, mode, false);
+  }
+
+  // endTransaction commits or rolls back the open transaction, keeping the
+  // results on screen.
+  function endTransaction(action: "commit" | "rollback"): void {
+    if (running.value || !inTransaction.value || status.value !== "open")
+      return;
+    dispatch(
+      { query: action === "commit" ? "COMMIT" : "ROLLBACK", base: 0 },
+      "tx",
+      true,
+    );
   }
 
   function confirmExecution(): void {
@@ -384,8 +416,11 @@ export function useQueryRun(opts: Options) {
     status,
     streamError,
     reconnecting,
+    streamInfo,
+    manualCommit,
     reconnect,
     run,
+    endTransaction,
     confirmExecution,
     cancel,
     locateError,
