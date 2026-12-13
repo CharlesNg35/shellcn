@@ -52,6 +52,18 @@ func (boundary) Manifest() plugin.Manifest {
 			},
 			{Key: "logs", Label: "Logs", Type: plugin.PanelLogStream, Source: &plugin.DataSource{RouteID: "boundary.logs"}},
 			{Key: "shell", Label: "Shell", Type: plugin.PanelTerminal, Source: &plugin.DataSource{RouteID: "boundary.shell"}},
+			{
+				Key: "settings", Label: "Settings", Type: plugin.PanelForm, Source: &plugin.DataSource{RouteID: "boundary.config.form"},
+				Config: plugin.FormPanelConfig{SubmitRouteID: "boundary.config.apply", SubmitLabel: "Apply"},
+			},
+			{
+				Key: "health", Label: "Health", Type: plugin.PanelMetrics, Source: &plugin.DataSource{RouteID: "boundary.health", Method: plugin.MethodWS},
+				Config: plugin.MetricsConfig{Gauges: []plugin.MetricGauge{
+					{Key: "free", Label: "Free space", Unit: "%", WarnAt: 20, CriticalAt: 5, LowerIsWorse: true},
+					{Key: "hits", Label: "Hit ratio", Unit: "%", WarnAt: 90, CriticalAt: 75, LowerIsWorse: true},
+					{Key: "load", Label: "Load", Unit: "%", WarnAt: 70, CriticalAt: 90},
+				}},
+			},
 		},
 		Actions: []plugin.Action{{
 			ID: "purge", Label: "Purge keys", Icon: plugin.Lucide("trash-2"), RouteID: "boundary.purge", Confirm: true,
@@ -62,6 +74,7 @@ func (boundary) Manifest() plugin.Manifest {
 			{ID: "boundary.logs", Kind: plugin.StreamLogs, RouteID: "boundary.logs"},
 			{ID: "boundary.shell", Kind: plugin.StreamTerminal, RouteID: "boundary.shell"},
 			{ID: "boundary.quota", Kind: plugin.StreamLogs, RouteID: "boundary.quota"},
+			{ID: "boundary.health", Kind: plugin.StreamMetrics, RouteID: "boundary.health"},
 		},
 	}
 }
@@ -125,6 +138,29 @@ func (boundary) Routes() []plugin.Route {
 					return err
 				}
 				return fmt.Errorf("%w: the log quota for this source is exhausted", plugin.ErrForbidden)
+			},
+		},
+		{
+			ID: "boundary.config.form", Method: plugin.MethodGet, Path: "/config/form", Permission: "boundary.read",
+			Risk: plugin.RiskSafe, AuditEvent: "boundary.config.form",
+			Handle: func(*plugin.RequestContext) (any, error) {
+				return plugin.Schema{Groups: []plugin.Group{{Name: "Replication", Fields: []plugin.Field{
+					{Key: "replicas", Label: "Replicas", Type: plugin.FieldNumber, Default: 3},
+				}}}}, nil
+			},
+		},
+		{
+			ID: "boundary.config.apply", Method: plugin.MethodPatch, Path: "/config", Permission: "boundary.exec",
+			Risk: plugin.RiskPrivileged, AuditEvent: "boundary.config.apply",
+			Handle: func(*plugin.RequestContext) (any, error) { return map[string]any{"applied": true}, nil },
+		},
+		{
+			ID: "boundary.health", Method: plugin.MethodWS, Path: "/health", Permission: "boundary.read",
+			Risk: plugin.RiskSafe, AuditEvent: "boundary.health",
+			Stream: func(rc *plugin.RequestContext, client plugin.ClientStream) error {
+				return plugin.ServeMetrics(rc, client, time.Second, func(context.Context, time.Time) (map[string]any, error) {
+					return map[string]any{"free": 12, "hits": 97, "load": 41}, nil
+				})
 			},
 		},
 		{

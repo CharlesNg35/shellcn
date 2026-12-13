@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -198,6 +199,36 @@ func TestExternalPluginBoundary(t *testing.T) {
 		}
 		if !plugin.NeedsTypedConfirm(purge, map[string]any{"all": true}) {
 			t.Error("purging everything must ask for the typed phrase")
+		}
+	})
+
+	t.Run("privileged saves and threshold directions reach the renderer", func(t *testing.T) {
+		resp := h.do(t, http.MethodGet, "/api/plugins/boundary", "op", nil)
+		var proj struct {
+			PrivilegedRoutes []string `json:"privilegedRoutes"`
+			Tabs             []struct {
+				Key    string `json:"key"`
+				Config struct {
+					Gauges []plugin.MetricGauge `json:"gauges"`
+				} `json:"config"`
+			} `json:"tabs"`
+		}
+		if err := json.Unmarshal(resp.Body, &proj); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Contains(proj.PrivilegedRoutes, "boundary.config.apply") || slices.Contains(proj.PrivilegedRoutes, "boundary.shell") {
+			t.Errorf("privilegedRoutes = %v; want the privileged write, not the shell stream", proj.PrivilegedRoutes)
+		}
+		var lowerIsWorse int
+		for _, tab := range proj.Tabs {
+			for _, g := range tab.Config.Gauges {
+				if g.LowerIsWorse {
+					lowerIsWorse++
+				}
+			}
+		}
+		if lowerIsWorse != 2 {
+			t.Errorf("%d gauges kept lowerIsWorse across the plugin boundary, want 2", lowerIsWorse)
 		}
 	})
 
