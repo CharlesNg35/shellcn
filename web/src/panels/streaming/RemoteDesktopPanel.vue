@@ -520,7 +520,7 @@ onUnmounted(() => {
         enter-from-class="opacity-0"
         leave-to-class="opacity-0"
         enter-active-class="transition-opacity duration-200 motion-reduce:transition-none"
-        leave-active-class="transition-opacity duration-300 motion-reduce:transition-none"
+        leave-active-class="transition-opacity duration-75 motion-reduce:transition-none"
       >
         <div
           v-if="captureHint && loaded && !reveal.engaged.value"

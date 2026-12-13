@@ -43,12 +43,17 @@ describe("DesktopToolbar", () => {
     });
     await wrapper.get('[aria-label="Display settings"]').trigger("click");
     await flushPromises();
-    const labels = [
-      ...document.body.querySelectorAll(
-        '[data-pc-name="pctogglebutton"] [data-pc-section="content"]',
-      ),
-    ].map((el) => el.textContent?.trim());
-    expect(labels).toContain("Actual size");
+    const segments = [
+      ...document.body.querySelectorAll('[data-pc-name="pctogglebutton"]'),
+    ];
+    const shown = segments.map(
+      (el) => el.querySelector('[aria-hidden="true"]')?.textContent,
+    );
+    const named = segments.map(
+      (el) => el.querySelector(".sr-only")?.textContent,
+    );
+    expect(shown).toEqual(["Fit", "Actual", "Match"]);
+    expect(named).toEqual(["Fit to panel", "Actual size", "Match panel size"]);
     const checked = document.body.querySelector(
       '[data-pc-name="pctogglebutton"][data-p-checked="true"]',
     );

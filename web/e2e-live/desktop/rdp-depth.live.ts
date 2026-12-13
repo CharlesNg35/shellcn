@@ -43,8 +43,7 @@ test("rdp: clipboard both ways with Unicode text", async ({ page }) => {
   );
   const remote = (await openClipboard(page)).getByTestId("remote-clipboard");
   await expect(remote).toContainText("rémote € copy", { timeout: 15_000 });
-  await expect(page.getByTestId("desktop-capture-hint")).toHaveCount(0);
-  await page.waitForTimeout(300);
+  await settled(page);
   await shot(page, "rdp-clipboard-unicode");
   await page.keyboard.press("Escape");
 });
@@ -110,6 +109,14 @@ test("rdp: a start program runs instead of the desktop shell", async ({
   await shot(page, "rdp-start-program");
 });
 
+// Waits for popover and hint transitions so a screenshot shows the settled UI.
+async function settled(page: Page): Promise<void> {
+  await expect(page.getByTestId("desktop-capture-hint")).toHaveCount(0);
+  await page.evaluate(() =>
+    Promise.allSettled(document.getAnimations().map((a) => a.finished)),
+  );
+}
+
 async function pickDisplay(
   page: Page,
   scale: string,
@@ -147,5 +154,41 @@ test("desktop: scaling and quality are remembered per connection", async ({
   await expect(
     display.getByRole("button", { name: "Actual size" }),
   ).toHaveAttribute("aria-pressed", "true");
+  await settled(page);
   await shot(page, "display-settings-remembered");
 });
+
+for (const theme of ["dark", "light"] as const) {
+  test(`desktop: display popover reads clearly in ${theme} at 1440 and 1024`, async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await page.goto("/");
+    await page.evaluate((t) => localStorage.setItem("shellcn.theme", t), theme);
+    const conn = await createLiveConnection(page, "rdp");
+    await openConnection(page, conn.name);
+    await expectPaintedCanvas(page);
+    await clickRemote(page, 300, 200);
+    for (const width of [1440, 1024]) {
+      await page.setViewportSize({ width, height: 900 });
+      const display = await openDisplay(page);
+      await settled(page);
+      for (const name of ["Fit to panel", "Actual size", "Match panel size"]) {
+        const segment = display.getByRole("button", { name });
+        const box = await segment.boundingBox();
+        expect(box!.height, `${name} stays on one line`).toBeLessThan(40);
+      }
+      const opacity = await display.evaluate(
+        (el) =>
+          getComputedStyle(el.closest("[data-pc-name=popover]") ?? el).opacity,
+      );
+      expect(opacity).toBe("1");
+      await shot(page, `display-popover-${theme}-${width}`);
+      await toolbar(page)
+        .getByRole("button", { name: "Display settings" })
+        .click();
+      await expect(display).toBeHidden();
+    }
+    await page.evaluate(() => localStorage.removeItem("shellcn.theme"));
+  });
+}
