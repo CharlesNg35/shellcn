@@ -1,6 +1,7 @@
 package mysql
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
@@ -252,8 +253,12 @@ func listUsers(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	status, err := userStatusColumns(rc.Ctx, s)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := queryRows(rc.Ctx, s, `
-SELECT User AS `+"`user`"+`, Host AS host, plugin, false AS locked
+SELECT User AS `+"`user`"+`, Host AS host, plugin, `+status+`
 FROM mysql.user
 ORDER BY User, Host`, nil)
 	if err != nil {
@@ -266,6 +271,33 @@ ORDER BY User, Host`, nil)
 	return plugin.PageRows(rc, rows)
 }
 
+// userStatusColumns selects the account lock and password expiry where the
+// server's mysql.user has them (MySQL 5.7+); other servers report them unknown.
+func userStatusColumns(ctx context.Context, s *Session) (string, error) {
+	rows, err := queryRows(ctx, s, `
+SELECT COLUMN_NAME AS name FROM information_schema.COLUMNS
+WHERE TABLE_SCHEMA = 'mysql' AND TABLE_NAME = 'user'
+  AND COLUMN_NAME IN ('account_locked', 'password_expired', 'password_lifetime')`, nil)
+	if err != nil {
+		return "", err
+	}
+	has := map[string]bool{}
+	for _, r := range rows {
+		has[strings.ToLower(fmt.Sprint(r["name"]))] = true
+	}
+	pick := func(column, expr, fallback string) string {
+		if has[column] {
+			return expr
+		}
+		return fallback
+	}
+	return strings.Join([]string{
+		pick("account_locked", "account_locked = 'Y' AS locked", "NULL AS locked"),
+		pick("password_expired", "password_expired = 'Y' AS password_expired", "NULL AS password_expired"),
+		pick("password_lifetime", "password_lifetime", "NULL AS password_lifetime"),
+	}, ", "), nil
+}
+
 func userOverview(rc *plugin.RequestContext) (any, error) {
 	user := strings.TrimSpace(rc.Param("user"))
 	host := strings.TrimSpace(rc.Param("host"))
@@ -276,8 +308,12 @@ func userOverview(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	status, err := userStatusColumns(rc.Ctx, s)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := queryRows(rc.Ctx, s, `
-SELECT User AS `+"`user`"+`, Host AS host, plugin, false AS locked
+SELECT User AS `+"`user`"+`, Host AS host, plugin, `+status+`
 FROM mysql.user
 WHERE User = ? AND Host = ?`, []any{user, host})
 	if err != nil {
@@ -408,26 +444,33 @@ func treeFromPage(rc *plugin.RequestContext, kind string, iconName string, label
 	return plugin.Page[plugin.TreeNode]{Items: nodes, NextCursor: page.NextCursor, Total: page.Total}, nil
 }
 
+func splitRoutineID(id string) ([3]string, bool) {
+	for _, routineType := range []string{"FUNCTION", "PROCEDURE"} {
+		if database, routine, ok := strings.Cut(id, ":"+routineType+":"); ok {
+			return [3]string{database, routineType, routine}, true
+		}
+	}
+	return [3]string{}, false
+}
+
 func routineID(database, routineType, routine string) string {
 	return database + ":" + strings.ToUpper(routineType) + ":" + routine
 }
 
+// parseRoutineID splits an id built by routineID. Database and routine names
+// may contain ':', so the type segment is located rather than split on.
 func parseRoutineID(id string) (string, string, string, error) {
-	parts := strings.Split(id, ":")
-	if len(parts) != 3 {
+	parts, ok := splitRoutineID(id)
+	if !ok {
 		return "", "", "", fmt.Errorf("%w: routine id is invalid", plugin.ErrInvalidInput)
 	}
 	database, err := myIdent.Existing(parts[0])
 	if err != nil {
 		return "", "", "", err
 	}
-	routineType := strings.ToUpper(strings.TrimSpace(parts[1]))
-	if routineType != "FUNCTION" && routineType != "PROCEDURE" {
-		return "", "", "", fmt.Errorf("%w: routine type is invalid", plugin.ErrInvalidInput)
-	}
 	routine, err := myIdent.Existing(parts[2])
 	if err != nil {
 		return "", "", "", err
 	}
-	return database, routineType, routine, nil
+	return database, parts[1], routine, nil
 }
