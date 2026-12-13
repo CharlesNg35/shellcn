@@ -172,6 +172,7 @@ func userResource() plugin.ResourceType {
 			{Key: "host", Label: "Host", Sortable: true, Filterable: true},
 			{Key: "plugin", Label: "Auth plugin"},
 			{Key: "locked", Label: "Locked", Type: plugin.ColumnBool},
+			{Key: "password_expired", Label: "Password expired", Type: plugin.ColumnBool},
 		},
 		Actions: plugin.ResourceActions{
 			Toolbar: []string{"mysql.user.create"},
@@ -218,6 +219,8 @@ func userOverviewDetailConfig() plugin.ObjectDetailConfig {
 				{Key: "host", Label: "Host", Copy: true},
 				{Key: "plugin", Label: "Auth plugin"},
 				{Key: "locked", Label: "Locked", Type: plugin.ColumnBool},
+				{Key: "password_expired", Label: "Password expired", Type: plugin.ColumnBool},
+				{Key: "password_lifetime", Label: "Password lifetime (days)", Type: plugin.ColumnNumber, EmptyText: "Server default"},
 			}},
 		},
 	}

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/url"
 	"os"
@@ -312,6 +313,19 @@ CREATE TABLE IF NOT EXISTS shellcn_people (
 
 	if _, err := grantUser(rowMutationRC(ctx, s, userParams, map[string]any{"privileges": []any{"SELECT", "INSERT"}, "scope": database + ".*"})); err != nil {
 		t.Fatalf("grant user: %v", err)
+	}
+	if _, err := s.db.ExecContext(ctx, "ALTER USER "+quoteDefault(itUser)+"@"+quoteDefault("%")+" PASSWORD EXPIRE ACCOUNT LOCK"); err != nil {
+		t.Fatalf("lock user: %v", err)
+	}
+	overview, err := userOverview(plugin.NewRequestContext(ctx, plugin.User{}, s, userParams, nil, nil))
+	if err != nil {
+		t.Fatalf("user overview: %v", err)
+	}
+	status := overview.(plugin.TableRow)
+	for _, key := range []string{"locked", "password_expired"} {
+		if got := fmt.Sprint(status[key]); got != "1" && got != "true" {
+			t.Fatalf("%s = %#v for a locked user with an expired password", key, status[key])
+		}
 	}
 	grants, err := s.db.QueryContext(ctx, "SHOW GRANTS FOR "+quoteDefault(itUser)+"@"+quoteDefault("%"))
 	if err != nil {
