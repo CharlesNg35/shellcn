@@ -13,6 +13,8 @@ declare -A shards=([shell]=1 [sql]=1 [nosql]=1 [files]=2 [containers]=3 [desktop
 
 profile_of() {
   case $1 in
+    # Unit tests and the mocked e2e suite are never part of the binary or a live run.
+    *_test.go | *.test.ts | web/e2e/*) ;;
     plugins/ssh/* | plugins/servermonitor/*) echo shell ;;
     plugins/postgresql/* | plugins/mysql/*) echo sql ;;
     plugins/mongodb/* | plugins/redis/*) echo nosql ;;
