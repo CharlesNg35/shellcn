@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { RiskLevel, type Action } from "@/types/projection";
 import {
+  actionVerb,
+  selectionTitle,
   confirmHeader,
   confirmMessage,
   confirmPhrase,
   isCritical,
   targetLabel,
+  uniqueTargets,
   type ActionTarget,
 } from "./actionTarget";
 
@@ -25,6 +28,17 @@ function session(pid: number, usename: string): ActionTarget {
 }
 
 describe("action targets", () => {
+  it("runs a target selected twice only once", () => {
+    const targets = [
+      session(7, "a"),
+      { resource: null, record: { pid: 9, usename: "b", _key: { pid: 9 } } },
+      { resource: null, record: { pid: 9, usename: "b", _key: { pid: 9 } } },
+      { resource: { kind: "pod", name: "x", uid: "u1" }, record: null },
+      { resource: { kind: "pod", name: "x", uid: "u1" }, record: null },
+    ];
+    expect(uniqueTargets(targets)).toHaveLength(3);
+  });
+
   it("names a row from the manifest's target template", () => {
     expect(targetLabel(terminate, session(1234, "alice"))).toBe("1234 (alice)");
   });
@@ -55,8 +69,66 @@ describe("action targets", () => {
       "Terminate session 1234 (alice)",
     );
     expect(confirmHeader(terminate, [session(1, "a"), session(2, "b")])).toBe(
-      "Terminate session: 2 items",
+      "Terminate session (2 items)",
     );
+  });
+
+  it("names a selection with the action's declared noun", () => {
+    const noun = { one: "session", other: "sessions" };
+    const named: Action = {
+      ...terminate,
+      noun,
+      confirmText: "Clients are disconnected.",
+    };
+    const two = [session(1, "a"), session(2, "b")];
+    expect(actionVerb(named)).toBe("Terminate");
+    expect(selectionTitle(named, 3)).toBe("Terminate 3 sessions");
+    expect(confirmHeader(named, two)).toBe("Terminate 2 sessions");
+    expect(confirmHeader(named, [session(7, "a")])).toBe(
+      "Terminate session 7 (a)",
+    );
+    expect(confirmMessage(named, two)).toBe(
+      "Terminate 2 sessions? Clients are disconnected.",
+    );
+    expect(confirmMessage(named, [session(7, "a")])).toBe(
+      "Terminate session 7 (a)? Clients are disconnected.",
+    );
+    const singular: Action = {
+      ...named,
+      confirmTextOne: "The client is disconnected.",
+    };
+    expect(confirmMessage(singular, [session(7, "a")])).toBe(
+      "Terminate session 7 (a)? The client is disconnected.",
+    );
+    expect(confirmMessage(singular, two)).toBe(
+      "Terminate 2 sessions? Clients are disconnected.",
+    );
+    const cancel: Action = {
+      ...named,
+      label: "Cancel query",
+      verb: "Cancel the running query of",
+    };
+    expect(selectionTitle(cancel, 1)).toBe(
+      "Cancel the running query of 1 session",
+    );
+    expect(confirmHeader(cancel, [session(7, "a")])).toBe("Cancel query 7 (a)");
+    expect(
+      confirmHeader({ ...named, label: "Remove", target: undefined }, [
+        { resource: { kind: "c", name: "web-1", uid: "u" }, record: null },
+      ]),
+    ).toBe("Remove session web-1");
+    const remove: Action = {
+      ...named,
+      label: "Remove",
+      target: undefined,
+      confirmText: undefined,
+      noun: { one: "container", other: "containers" },
+    };
+    expect(
+      confirmMessage(remove, [
+        { resource: { kind: "c", name: "web-1", uid: "u" }, record: null },
+      ]),
+    ).toBe("Remove container web-1?");
   });
 
   it("titles a dangerous action with its resource, but not a toolbar write", () => {
@@ -83,7 +155,7 @@ describe("action targets", () => {
       "End backend 1234? Its open transaction rolls back.",
     );
     expect(confirmMessage(terminate, [session(1, "a"), session(2, "b")])).toBe(
-      'Run "Terminate session" on 2 selected items?',
+      'Run "Terminate session" on 2 items?',
     );
   });
 

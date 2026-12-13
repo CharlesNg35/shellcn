@@ -295,6 +295,14 @@ Design points the code must honor:
   privileged bulk action that gets the typed confirmation (`plugin.NeedsTypedConfirm`,
   shared with the renderer through `sdk/plugin/testdata/typed_confirm_cases.json`)
   must declare both `Target` and `ConfirmPhrase`.
+  A bulk action declares its `Noun` (`{One: "session", Other: "sessions"}`,
+  chosen by `Intl.PluralRules`) and, when its label is not "<verb> <noun>", a
+  `Verb`; the dialog then asks the question ("Terminate 3 sessions?", button
+  "Terminate 3 sessions") and `ConfirmText` states only the consequence, so one
+  text reads for one target and many; a consequence that reads in the plural
+  adds `ConfirmTextOne` for a single target. Results report "n of m succeeded"; the
+  details dialog, headed by the noun, marks each target with an icon, its error kind (from the HTTP
+  status) and the server's sentence.
 - **Connection header** keeps the title readable: when showing the header
   actions' labels would squeeze the title, they fold to icons (label kept as
   tooltip and accessible name); the title truncates with an ellipsis.
@@ -655,7 +663,9 @@ and a write is refused in read-only mode. `controls` are pickers (database, sche
 whose values become stream params; a picker's options source may depend on another
 picker through `${control.<param>}`, and changing a value reconnects the stream.
 Error text from plugins goes through `plugin.UserMessage`, which strips the sentinel
-prefixes (`unavailable:`, `invalid input:`) before it reaches the user.
+prefixes (`unavailable:`, `invalid input:`) before it reaches the user. A handler
+whose message is a full sentence returns `plugin.Explain(kind, "Session %d has
+already ended.", pid)`: the kind sets the status and the user sees only the sentence.
 
 *Close guards.* Every closable host of a connection carries a close scope: a
 workbench view, dock item, dock dialog or top-level tab. Any panel inside can call

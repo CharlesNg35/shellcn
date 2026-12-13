@@ -107,7 +107,6 @@ const runner = props.menu.runner;
     :connection-id="connectionId"
     :resource="runner.first.value.resource"
     :record="runner.first.value.record"
-    :target-count="runner.targets.value.length"
     :view="runner.view.value"
     @submit="runner.submit"
     @input="runner.setInput"

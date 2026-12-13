@@ -673,6 +673,14 @@ export interface Action {
   iconOnly?: boolean;
   group?: string;
   bulk?: boolean;
+  noun?: Noun;
+  verb?: string;
+  confirmTextOne?: string;
+}
+
+export interface Noun {
+  one: string;
+  other: string;
 }
 
 export const OpenTarget = {

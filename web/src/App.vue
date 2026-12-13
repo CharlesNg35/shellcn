@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from "vue";
+import { defineAsyncComponent, onMounted, onUnmounted, ref } from "vue";
 import { RouterView, useRouter } from "vue-router";
 import { useToast } from "primevue/usetoast";
 import ConfirmDialog from "primevue/confirmdialog";
@@ -7,11 +7,17 @@ import { setApiErrorHandler, type ApiError } from "./api/client";
 import { useAuthStore } from "./stores/auth";
 import { clearStoredScope } from "./stores/scope";
 import AppToast from "./components/AppToast.vue";
+import { bulkResult } from "./panels/shared/bulkResult";
 import AppIcon from "./components/AppIcon.vue";
 import AppRouteLoader from "./components/AppRouteLoader.vue";
 import WasmStage from "./panels/wasm/WasmStage.vue";
 import WebProxyStage from "./panels/web/WebProxyStage.vue";
 import { encodeRedirectTarget } from "./router/redirect";
+
+// The bulk result table loads only once a run has results to show.
+const BulkResultDialog = defineAsyncComponent(
+  () => import("./panels/shared/BulkResultDialog.vue"),
+);
 
 const toast = useToast();
 const router = useRouter();
@@ -121,6 +127,7 @@ onUnmounted(() => {
     </Transition>
   </template>
   <AppToast />
+  <BulkResultDialog v-if="bulkResult" />
   <WasmStage />
   <WebProxyStage />
   <ConfirmDialog>

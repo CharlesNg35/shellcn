@@ -522,17 +522,18 @@ func actions() []plugin.Action {
 			ID: "act.task.stop", Label: "Stop", Icon: icon("square"), RouteID: "proxmox.task.stop",
 			Params:      map[string]string{"node": "${resource.namespace}", "upid": "${resource.uid}"},
 			Confirm:     true,
-			ConfirmText: "Stop this running Proxmox task?",
 			EnabledWhen: whenStatus("running"),
 			Bulk:        true,
+			Noun:        &plugin.Noun{One: "task", Other: "tasks"},
 		},
 	)
 	return append(acts, plugin.Action{
 		ID: "act.backup.delete", Label: "Delete backup", Icon: icon("trash"), RouteID: "proxmox.backup.delete",
 		Params:  map[string]string{"node": "${resource.namespace}", "storage": "${resource.name}", "volume": "${resource.uid}"},
-		Confirm: true, ConfirmText: "Delete this backup archive? This cannot be undone.",
+		Confirm: true, ConfirmText: "This cannot be undone.",
 		VisibleWhen: &plugin.Condition{AllOf: []plugin.Rule{{Field: "content", Op: plugin.OpEq, Value: "backup"}}},
 		Bulk:        true,
+		Noun:        &plugin.Noun{One: "backup archive", Other: "backup archives"}, Verb: "Delete",
 	})
 }
 
@@ -566,7 +567,7 @@ func lifecycleActions(kind string) []plugin.Action {
 	return append(
 		acts,
 		plugin.Action{ID: "act." + kind + ".snapshot.rollback", Label: "Rollback", Icon: icon("rotate-cw"), RouteID: "proxmox." + kind + ".snapshot.rollback", Params: snapParams, Confirm: true, ConfirmText: "Roll back to this snapshot? Current state is lost.", VisibleWhen: instanceOnly()},
-		plugin.Action{ID: "act." + kind + ".snapshot.delete", Label: "Delete", Icon: icon("trash"), RouteID: "proxmox." + kind + ".snapshot.delete", Params: snapParams, Confirm: true, ConfirmText: "Delete this snapshot?", VisibleWhen: instanceOnly(), Bulk: true},
+		plugin.Action{ID: "act." + kind + ".snapshot.delete", Label: "Delete", Icon: icon("trash"), RouteID: "proxmox." + kind + ".snapshot.delete", Params: snapParams, Confirm: true, VisibleWhen: instanceOnly(), Bulk: true, Noun: &plugin.Noun{One: "snapshot", Other: "snapshots"}},
 		plugin.Action{ID: "act." + kind + ".backup.restore", Label: "Restore", Icon: icon("upload"), RouteID: "proxmox." + kind + ".restore", Params: map[string]string{"node": "${resource.namespace}", "archive": "${resource.uid}"}, Confirm: true, ConfirmText: "Restore this backup archive. Existing guests can be overwritten only when enabled in the form.", VisibleWhen: &plugin.Condition{AllOf: []plugin.Rule{{Field: "content", Op: plugin.OpEq, Value: "backup"}, {Field: "guestType", Op: plugin.OpEq, Value: kind}}}},
 	)
 }

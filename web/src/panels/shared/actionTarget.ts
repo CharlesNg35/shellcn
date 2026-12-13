@@ -1,6 +1,7 @@
 import { interpolate, type ConnectionFacts } from "@/api/dataSource";
 import { isVisible } from "../form/condition";
 import { requestValues } from "../form/defaults";
+import { countNoun } from "@/lib/plural";
 import { isDangerous } from "./actionRules";
 import {
   ActionEffectType,
@@ -37,6 +38,25 @@ export function recordIdentity(record: Row): string | null {
     if (typeof v === "string" || typeof v === "number") return String(v);
   }
   return null;
+}
+
+// targetKey identifies what a call acts on, so a selection that holds the
+// same object twice (one row per waiter on a lock) runs it once.
+function targetKey(target: ActionTarget): string {
+  if (target.resource?.uid) return `uid:${target.resource.uid}`;
+  const identity = target.record ? recordIdentity(target.record) : null;
+  if (identity) return `id:${identity}`;
+  return `row:${JSON.stringify(target.record ?? target.resource)}`;
+}
+
+export function uniqueTargets(targets: ActionTarget[]): ActionTarget[] {
+  const seen = new Set<string>();
+  return targets.filter((t) => {
+    const key = targetKey(t);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 function fill(
@@ -135,20 +155,68 @@ export function confirmPhrase(
   return isCritical(action, ctx.input) ? action.label : "";
 }
 
+// actionVerb is the label's verb phrase: the declared verb, or the label
+// without its trailing noun ("Terminate session" acting on sessions).
+export function actionVerb(action: Action): string {
+  if (action.verb) return action.verb;
+  const one = action.noun?.one;
+  const label = action.label;
+  if (one && label.toLowerCase().endsWith(` ${one.toLowerCase()}`)) {
+    return label.slice(0, -one.length - 1);
+  }
+  return label;
+}
+
+// selectionTitle names a bulk run: "Terminate 3 sessions", or without a
+// declared noun "Remove (3 items)".
+export function selectionTitle(action: Action, count: number): string {
+  return action.noun
+    ? `${actionVerb(action)} ${countNoun(count, action.noun)}`
+    : `${action.label} (${countNoun(count)})`;
+}
+
+// A toolbar's resource is the list's parent, so only a dangerous action is
+// titled with it by default; a declared target always names the row.
+function namedTarget(
+  action: Action,
+  target: ActionTarget | undefined,
+  ctx: ConfirmContext = {},
+): string {
+  if (!target) return "";
+  return (
+    fill(action.target, target, ctx) ||
+    (isDangerous(action) ? target.resource?.name : "") ||
+    ""
+  );
+}
+
 export function confirmHeader(
   action: Action,
   targets: ActionTarget[],
   ctx: ConfirmContext = {},
 ): string {
-  if (targets.length > 1) return `${action.label}: ${targets.length} items`;
-  const target = targets[0] ?? NO_TARGET;
-  // A toolbar's resource is the list's parent, so only a dangerous action is
-  // titled with it by default; a declared target always names the row.
-  const named =
-    fill(action.target, target, ctx) ||
-    (isDangerous(action) ? target.resource?.name : "") ||
-    "";
-  return named ? `${action.label} ${named}` : action.label;
+  if (targets.length > 1) return selectionTitle(action, targets.length);
+  const named = namedTarget(action, targets[0], ctx);
+  if (!named) return action.label;
+  // A bare-verb label ("Remove") gains its noun; a label that already names
+  // the thing ("Cancel query") stays as the title.
+  return action.noun && actionVerb(action) === action.label && !action.verb
+    ? `${action.label} ${action.noun.one} ${named}`
+    : `${action.label} ${named}`;
+}
+
+// With a declared noun the dialog asks the question and ConfirmText states
+// the consequence, so one text serves one target and many.
+function nounQuestion(
+  action: Action,
+  targets: ActionTarget[],
+  ctx: ConfirmContext = {},
+): string {
+  const noun = action.noun!;
+  if (targets.length > 1) return `${selectionTitle(action, targets.length)}?`;
+  const target = targets[0];
+  const name = target ? targetLabel(action, target, ctx) : "";
+  return `${actionVerb(action)} ${name ? `${noun.one} ${name}` : `this ${noun.one}`}?`;
 }
 
 export function confirmMessage(
@@ -156,10 +224,21 @@ export function confirmMessage(
   targets: ActionTarget[],
   ctx: ConfirmContext = {},
 ): string {
+  if (action.noun) {
+    const consequence =
+      targets.length === 1 && targets[0]
+        ? fill(action.confirmTextOne ?? action.confirmText, targets[0], ctx)
+        : action.confirmText?.includes("${")
+          ? ""
+          : (action.confirmText ?? "");
+    return [nounQuestion(action, targets, ctx), consequence]
+      .filter(Boolean)
+      .join(" ");
+  }
   const templated = action.confirmText?.includes("${");
   if (action.confirmText && !templated) return action.confirmText;
   if (targets.length > 1) {
-    return `Run "${action.label}" on ${targets.length} selected items?`;
+    return `Run "${action.label}" on ${countNoun(targets.length)}?`;
   }
   const target = targets[0];
   if (action.confirmText) {

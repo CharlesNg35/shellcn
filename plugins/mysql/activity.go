@@ -55,8 +55,8 @@ func activityActions() []plugin.Action {
 	params := map[string]string{"id": "${resource.uid}"}
 	threadTarget := "${record.id} (${record.user}@${record.host})"
 	return []plugin.Action{
-		{ID: "mysql.thread.kill_query", Label: "Kill query", Icon: icon("circle-stop"), RouteID: "mysql.thread.kill_query", Params: params, Target: threadTarget, Confirm: true, ConfirmText: "Kill the running statement of the selected connection(s)? The statement is aborted; the connection stays open.", VisibleWhen: canKill, Bulk: true},
-		{ID: "mysql.thread.kill_connection", Label: "Kill connection", Icon: icon("unplug"), RouteID: "mysql.thread.kill_connection", Params: params, Target: threadTarget, ConfirmPhrase: "${record.id}", Confirm: true, ConfirmText: "Kill the selected connection(s)? Open transactions are rolled back and the client is disconnected.", VisibleWhen: canKill, Bulk: true},
+		{ID: "mysql.thread.kill_query", Label: "Kill query", Icon: icon("circle-stop"), RouteID: "mysql.thread.kill_query", Params: params, Target: threadTarget, Confirm: true, ConfirmText: "Statements are aborted; connections stay open.", ConfirmTextOne: "The statement is aborted; the connection stays open.", VisibleWhen: canKill, Bulk: true, Noun: &plugin.Noun{One: "connection", Other: "connections"}, Verb: "Kill the running statement of"},
+		{ID: "mysql.thread.kill_connection", Label: "Kill connection", Icon: icon("unplug"), RouteID: "mysql.thread.kill_connection", Params: params, Target: threadTarget, ConfirmPhrase: "${record.id}", Confirm: true, ConfirmText: "Open transactions are rolled back and clients are disconnected.", ConfirmTextOne: "Its open transaction is rolled back and the client is disconnected.", VisibleWhen: canKill, Bulk: true, Noun: &plugin.Noun{One: "connection", Other: "connections"}},
 	}
 }
 
@@ -241,7 +241,7 @@ func threadDetail(rc *plugin.RequestContext) (any, error) {
 		return nil, err
 	}
 	if len(rows) == 0 {
-		return nil, fmt.Errorf("%w: connection %d has ended", plugin.ErrNotFound, id)
+		return nil, plugin.Explain(plugin.ErrNotFound, "Connection %d has already ended.", id)
 	}
 	annotateThreads(rows, s.opts.ReadOnly)
 	return rows[0], nil
@@ -399,15 +399,15 @@ func killThread(rc *plugin.RequestContext, verb string) (any, error) {
 		return nil, err
 	}
 	if len(rows) == 0 {
-		return nil, fmt.Errorf("%w: connection %d has ended or cannot be killed", plugin.ErrNotFound, id)
+		return nil, plugin.Explain(plugin.ErrNotFound, "Connection %d has already ended or cannot be killed.", id)
 	}
 	if unsignalableUsers[fmt.Sprint(rows[0]["user"])] || unsignalableCommands[fmt.Sprint(rows[0]["command"])] {
-		return nil, fmt.Errorf("%w: connection %d is a server thread", plugin.ErrForbidden, id)
+		return nil, plugin.Explain(plugin.ErrForbidden, "Connection %d is a server thread and cannot be killed.", id)
 	}
 	if _, err := conn.ExecContext(ctx, verb+strconv.FormatUint(id, 10)); err != nil {
 		var me *mysqldriver.MySQLError
 		if errors.As(err, &me) && me.Number == errUnknownThread {
-			return nil, fmt.Errorf("%w: connection %d has ended", plugin.ErrNotFound, id)
+			return nil, plugin.Explain(plugin.ErrNotFound, "Connection %d has already ended.", id)
 		}
 		return nil, mysqlErr(err)
 	}

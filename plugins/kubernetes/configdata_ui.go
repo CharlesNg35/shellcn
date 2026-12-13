@@ -81,6 +81,7 @@ func configDataActions() []plugin.Action {
 				Params: keyParams, Target: "${record.key}", Confirm: true,
 				ConfirmText: "Remove this key? Pods that read it pick up the change or fail on their next start.",
 				Bulk:        true,
+				Noun:        &plugin.Noun{One: "key", Other: "keys"},
 			},
 		)
 	}

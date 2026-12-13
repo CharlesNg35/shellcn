@@ -25,3 +25,19 @@ func TestUserMessageDropsSentinelPrefixes(t *testing.T) {
 		}
 	}
 }
+
+func TestUserMessageShowsAnExplainedSentenceAlone(t *testing.T) {
+	err := Explain(ErrNotFound, "Session %d has already ended.", 42)
+	if !errors.Is(err, ErrNotFound) {
+		t.Fatal("Explain lost its kind")
+	}
+	if got := UserMessage(err); got != "Session 42 has already ended." {
+		t.Fatalf("UserMessage = %q", got)
+	}
+	if got := UserMessage(fmt.Errorf("%w: %w", ErrUnavailable, err)); got != "Session 42 has already ended." {
+		t.Fatalf("under a classifying prefix: %q", got)
+	}
+	if got := UserMessage(fmt.Errorf("terminate: %w", err)); got != "terminate: not found: Session 42 has already ended." {
+		t.Fatalf("added context is kept: %q", got)
+	}
+}
