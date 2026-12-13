@@ -60,7 +60,7 @@ func ContainerStats(rc *plugin.RequestContext, stream plugin.ClientStream) error
 
 	dec := json.NewDecoder(res.Body)
 	enc := json.NewEncoder(stream)
-	var prev container.StatsResponse
+	var tracker statsTracker
 	for {
 		var sample container.StatsResponse
 		if err := dec.Decode(&sample); err != nil {
@@ -69,8 +69,7 @@ func ContainerStats(rc *plugin.RequestContext, stream plugin.ClientStream) error
 			}
 			return DockerErr(err)
 		}
-		frame := statsFrame(sample, prev)
-		prev = sample
+		frame := tracker.next(sample)
 		if err := enc.Encode(frame); err != nil {
 			return nil
 		}
@@ -671,7 +670,11 @@ func ContainerStatsConfig() plugin.MetricsConfig {
 		},
 		Series: []plugin.MetricSeries{
 			{Key: "cpuPct", Label: "CPU", Unit: "%"},
-			{Key: "memPct", Label: "Memory", Unit: "%"},
+			{Key: "memPct", Label: "Memory", Unit: "%", WarnAt: 80, CriticalAt: 95},
+			{Key: "netRxRate", Label: "Net in", Unit: "bytes/s"},
+			{Key: "netTxRate", Label: "Net out", Unit: "bytes/s"},
+			{Key: "blkReadRate", Label: "Block read", Unit: "bytes/s"},
+			{Key: "blkWriteRate", Label: "Block write", Unit: "bytes/s"},
 		},
 		History: 60,
 	}
@@ -1036,6 +1039,34 @@ func eventIcon(msg events.Message) string {
 	}
 }
 
+// containerRates turns the cumulative network and block IO counters of a
+// stats sample into per-second rates.
+var containerRates = []plugin.RatePair{
+	{Counter: "netRx", Rate: "netRxRate"},
+	{Counter: "netTx", Rate: "netTxRate"},
+	{Counter: "blockRead", Rate: "blkReadRate"},
+	{Counter: "blockWrite", Rate: "blkWriteRate"},
+}
+
+// statsTracker turns consecutive stats samples into frames stamped with the
+// sample time and carrying IO rates.
+type statsTracker struct {
+	prev  container.StatsResponse
+	rates plugin.CounterRates
+}
+
+func (t *statsTracker) next(sample container.StatsResponse) map[string]any {
+	frame := statsFrame(sample, t.prev)
+	t.prev = sample
+	at := sample.Read
+	if at.IsZero() {
+		at = time.Now()
+	}
+	frame["ts"] = at.UnixMilli()
+	t.rates.Apply(frame, at, containerRates...)
+	return frame
+}
+
 func statsFrame(sample, prev container.StatsResponse) map[string]any {
 	frame := map[string]any{"metricsAvailable": true}
 	cpuPct := cpuPercent(sample, prev)
@@ -1078,10 +1109,18 @@ func cpuPercent(sample, prev container.StatsResponse) float64 {
 	return (cpuDelta / systemDelta) * online * 100
 }
 
+// memoryUsage matches `docker stats`: usage minus the inactive page cache,
+// read from total_inactive_file on cgroup v1 and inactive_file on cgroup v2.
 func memoryUsage(stats container.MemoryStats) uint64 {
 	usage := stats.Usage
-	if cache, ok := stats.Stats["cache"]; ok && usage > cache {
-		return usage - cache
+	if v, ok := stats.Stats["total_inactive_file"]; ok {
+		if v < usage {
+			return usage - v
+		}
+		return usage
+	}
+	if v, ok := stats.Stats["inactive_file"]; ok && v < usage {
+		return usage - v
 	}
 	return usage
 }

@@ -34,6 +34,8 @@ export interface StreamFrame {
 export interface ChannelOptions {
   title?: string;
   bufferLimit?: number;
+  // Caps the replay buffer's approximate heap size as well as its frame count.
+  bufferBytes?: number;
 }
 
 const WS_OPEN = 1;
@@ -51,6 +53,9 @@ interface Channel {
   socket: SocketLike | null;
   listeners: Set<Listener>;
   buffer: RingBuffer<StreamFrame>;
+  bufferBytes?: number;
+  // UTF-16 code units held in `buffer`.
+  buffered: number;
   refs: number;
   graceTimer?: ReturnType<typeof setTimeout>;
   title?: string;
@@ -59,6 +64,22 @@ interface Channel {
 function frameText(ev: unknown): string {
   const data = (ev as { data?: unknown }).data;
   return typeof data === "string" ? data : String(data ?? "");
+}
+
+// The newest frame is always kept, so a re-attached panel sees the latest one.
+function remember(channel: Channel, frame: StreamFrame): void {
+  const evicted = channel.buffer.push(frame);
+  channel.buffered += frame.data.length - (evicted?.data.length ?? 0);
+  const max = channel.bufferBytes;
+  if (!max) return;
+  while (channel.buffered * 2 > max && channel.buffer.size > 1) {
+    channel.buffered -= channel.buffer.shift()?.data.length ?? 0;
+  }
+}
+
+function forget(channel: Channel): void {
+  channel.buffer.clear();
+  channel.buffered = 0;
 }
 
 function bufferLimit(options: ChannelOptions): number {
@@ -84,6 +105,8 @@ export const useStreamChannelsStore = defineStore("streamChannels", () => {
       socket: null,
       listeners: new Set(),
       buffer: new RingBuffer<StreamFrame>(bufferLimit(options)),
+      bufferBytes: options.bufferBytes,
+      buffered: 0,
       refs: 0,
       title: options.title,
     };
@@ -135,7 +158,7 @@ export const useStreamChannelsStore = defineStore("streamChannels", () => {
         data: frameText(ev),
         receivedAt: Date.now(),
       };
-      channel.buffer.push(frame);
+      remember(channel, frame);
       for (const fn of channel.listeners) fn(frame.data, frame);
     });
 
@@ -162,7 +185,7 @@ export const useStreamChannelsStore = defineStore("streamChannels", () => {
     const channel = channels.get(key) ?? createChannel(key, options);
     if (options.title) channel.title = options.title;
     if (isLive(key)) return;
-    channel.buffer.clear();
+    forget(channel);
     openSocket(key, channel, factory);
   }
 
@@ -175,7 +198,7 @@ export const useStreamChannelsStore = defineStore("streamChannels", () => {
   ): void {
     const channel = channels.get(key) ?? createChannel(key, options);
     if (options.title) channel.title = options.title;
-    channel.buffer.clear();
+    forget(channel);
     openSocket(key, channel, factory);
   }
 
@@ -305,7 +328,7 @@ export const useStreamChannelsStore = defineStore("streamChannels", () => {
     channel.socket = null;
     socket?.close();
     channel.listeners.clear();
-    channel.buffer.clear();
+    forget(channel);
     delete statuses[key];
     delete reasons[key];
     delete closeCodes[key];

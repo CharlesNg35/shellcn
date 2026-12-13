@@ -6,18 +6,26 @@ import AppIcon from "@/components/AppIcon.vue";
 
 const errorTitleId = useId();
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     status?: string;
     error?: string | null;
     reconnecting?: boolean;
     canReconnect?: boolean;
+    // Replaces the status label, for a state the panel knows better.
+    note?: string;
+    // An expected end rather than a failure: neutral tone, polite announcement.
+    settled?: boolean;
+    reconnectLabel?: string;
   }>(),
   {
     status: "connecting",
     error: null,
     reconnecting: false,
     canReconnect: false,
+    note: undefined,
+    settled: false,
+    reconnectLabel: "Reconnect",
   },
 );
 
@@ -59,6 +67,9 @@ function label(status: string): string {
 }
 
 function tone(status: string): string {
+  if (props.settled) {
+    return "bg-surface-400";
+  }
   if (status === "open" || status === "ready") {
     return "bg-emerald-500";
   }
@@ -82,7 +93,7 @@ function reconnectable(status: string): boolean {
 }
 
 function liveTone(status: string): "assertive" | "polite" {
-  return status === "connecting" || status === "evicted"
+  return props.settled || status === "connecting" || status === "evicted"
     ? "polite"
     : "assertive";
 }
@@ -106,11 +117,10 @@ function liveTone(status: string): "assertive" | "polite" {
       />
       <span
         class="font-medium"
-        :role="
-          status === 'connecting' || status === 'evicted' ? 'status' : 'alert'
-        "
+        :role="liveTone(status) === 'polite' ? 'status' : 'alert'"
         :aria-live="liveTone(status)"
-        >{{ label(status) }}</span
+        data-test="stream-status-label"
+        >{{ note ?? label(status) }}</span
       >
       <Button
         v-if="error"
@@ -158,7 +168,7 @@ function liveTone(status: string): "assertive" | "polite" {
       @click="emit('reconnect')"
     >
       <AppIcon :icon="{ type: 'lucide', value: 'refresh-cw' }" :size="14" />
-      {{ reconnecting ? "Reconnecting..." : "Reconnect" }}
+      {{ reconnecting ? "Reconnecting..." : reconnectLabel }}
     </Button>
   </div>
 </template>

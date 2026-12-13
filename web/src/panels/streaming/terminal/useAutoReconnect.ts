@@ -1,6 +1,7 @@
 import { computed, onScopeDispose, ref, watch, type Ref } from "vue";
 import { useDocumentVisibility, useOnline } from "@vueuse/core";
 import type { ChannelStatus } from "@/stores/streamChannels";
+import { isFinalHttpFailure } from "@/composables/streamFailure";
 
 export const RECONNECT_BASE_MS = 1000;
 export const RECONNECT_MAX_MS = 30_000;
@@ -16,18 +17,6 @@ export type ReconnectPhase = "idle" | "waiting" | "reconnecting" | "exhausted";
 export function reconnectDelay(attempt: number, random = Math.random): number {
   const base = Math.min(RECONNECT_MAX_MS, RECONNECT_BASE_MS * 2 ** attempt);
   return Math.round(base * (0.8 + random() * 0.4));
-}
-
-// A refused ticket (401, 403, 404, 422…) fails the same way on every retry; only
-// timeouts, rate limits, server errors and network failures may clear up.
-function isFinalHttpFailure(http: number | undefined): boolean {
-  return (
-    http !== undefined &&
-    http >= 400 &&
-    http < 500 &&
-    http !== 408 &&
-    http !== 429
-  );
 }
 
 export function isRetryableDrop(

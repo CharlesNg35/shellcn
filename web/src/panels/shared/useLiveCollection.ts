@@ -21,7 +21,13 @@ export function useLiveCollection(opts: LiveCollectionOptions): {
   apply: (ev: ResourceEvent) => void;
 } {
   function apply(ev: ResourceEvent): void {
-    const row = ev.resource as Row | undefined;
+    const resource = ev.resource as Row | undefined;
+    // Carry the event's identity on the stored row, so later events for the
+    // same object find it through keyOf.
+    const row =
+      resource && ev.ref?.uid && !("ref" in resource)
+        ? { ...resource, ref: ev.ref }
+        : resource;
     const key = ev.ref?.uid ?? (row ? opts.keyOf(row) : undefined);
     if (!key) return;
     // Mutate in place so Vue patches the touched row instead of rediffing a

@@ -35,6 +35,21 @@ describe("RingBuffer", () => {
     expect(ring.toArray()).toEqual(["b"]);
   });
 
+  it("reports the item a full push overwrote and shifts the oldest", () => {
+    const ring = new RingBuffer<string>(2);
+    expect(ring.push("a")).toBeUndefined();
+    expect(ring.push("b")).toBeUndefined();
+    expect(ring.push("c")).toBe("a");
+    expect(ring.shift()).toBe("b");
+    expect(ring.toArray()).toEqual(["c"]);
+    expect(ring.push("d")).toBeUndefined();
+    expect(ring.toArray()).toEqual(["c", "d"]);
+    ring.shift();
+    ring.shift();
+    expect(ring.shift()).toBeUndefined();
+    expect(ring.size).toBe(0);
+  });
+
   it("rejects a non-positive capacity", () => {
     expect(() => new RingBuffer(0)).toThrow(RangeError);
   });

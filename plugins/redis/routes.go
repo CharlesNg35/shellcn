@@ -498,19 +498,27 @@ func monitorStream(rc *plugin.RequestContext, client plugin.ClientStream) error 
 		return err
 	}
 	mc := newMonitorConn(s, db)
-	lines := make(chan string, 256)
-	monitor := mc.conn.Monitor(client.Context(), lines)
+	feed := make(chan string, 256)
+	monitor := mc.conn.Monitor(client.Context(), feed)
 	if err := monitor.Err(); err != nil {
 		mc.Close()
 		return redisErr(err)
 	}
+	queue := newMonitorQueue(monitorQueueLimit)
+	stopDrain := make(chan struct{})
+	drained := make(chan struct{})
+	go drainMonitorFeed(feed, queue, stopDrain, drained)
 	monitor.Start()
 	// Closing the dedicated connection is what unblocks the monitor reader, which
 	// otherwise parks in a blocking read holding Stop()'s mutex on an idle server.
-	// Registered last so it runs first: Close before Stop on teardown.
-	defer monitor.Stop()
-	defer mc.Close()
-	if err := writeLogFrame(client, fmt.Sprintf("Redis MONITOR started. Showing server-wide command traffic; selected database is %d.", db)); err != nil {
+	// Close runs before Stop, and the feed keeps draining until the reader is gone.
+	defer func() {
+		mc.Close()
+		monitor.Stop()
+		close(stopDrain)
+		<-drained
+	}()
+	if err := writeMonitorLines(client, []string{monitorLine(time.Now(), fmt.Sprintf("Redis MONITOR started. Showing server-wide command traffic; selected database is %d.", db))}, 0); err != nil {
 		return err
 	}
 	ticker := time.NewTicker(time.Second)
@@ -523,14 +531,9 @@ func monitorStream(rc *plugin.RequestContext, client plugin.ClientStream) error 
 			if err := monitor.Err(); err != nil {
 				return redisErr(err)
 			}
-		case line, ok := <-lines:
-			if !ok {
-				return nil
-			}
-			if line == "" {
-				continue
-			}
-			if err := writeLogFrame(client, line); err != nil {
+		case <-queue.ready:
+			lines, dropped := queue.take()
+			if err := writeMonitorLines(client, lines, dropped); err != nil {
 				if client.Context().Err() != nil || errors.Is(err, io.ErrClosedPipe) {
 					return nil
 				}
@@ -540,18 +543,106 @@ func monitorStream(rc *plugin.RequestContext, client plugin.ClientStream) error 
 	}
 }
 
-func writeLogFrame(w io.Writer, line string) error {
-	frame, err := json.Marshal(struct {
-		TS   string `json:"ts,omitempty"`
-		Line string `json:"line"`
-	}{
-		TS:   time.Now().UTC().Format(time.RFC3339),
-		Line: line,
-	})
-	if err != nil {
-		return err
+// monitorQueueLimit bounds the MONITOR lines waiting for a slow viewer; the
+// Redis connection is always read so the server never buffers for us.
+var monitorQueueLimit = 10000
+
+// drainMonitorFeed moves go-redis's MONITOR feed into the bounded queue. The
+// go-redis reader blocks on a full channel, so this keeps receiving after the
+// stream ends until the reader has been quiet long enough to have exited.
+func drainMonitorFeed(feed <-chan string, queue *monitorQueue, stop <-chan struct{}, done chan<- struct{}) {
+	defer close(done)
+	for {
+		select {
+		case line := <-feed:
+			if line != "" && line != "OK" {
+				at, text := splitMonitorTime(line, time.Now())
+				queue.push(monitorLine(at, text))
+			}
+		case <-stop:
+			for {
+				select {
+				case <-feed:
+				case <-time.After(200 * time.Millisecond):
+					return
+				}
+			}
+		}
 	}
-	_, err = w.Write(frame)
+}
+
+type monitorQueue struct {
+	mu      sync.Mutex
+	lines   []string
+	limit   int
+	dropped int
+	ready   chan struct{}
+}
+
+func newMonitorQueue(limit int) *monitorQueue {
+	return &monitorQueue{limit: limit, ready: make(chan struct{}, 1)}
+}
+
+func (q *monitorQueue) push(line string) {
+	q.mu.Lock()
+	if len(q.lines) >= q.limit {
+		q.dropped++
+	} else {
+		q.lines = append(q.lines, line)
+	}
+	q.mu.Unlock()
+	select {
+	case q.ready <- struct{}{}:
+	default:
+	}
+}
+
+func (q *monitorQueue) take() ([]string, int) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	lines, dropped := q.lines, q.dropped
+	q.lines, q.dropped = nil, 0
+	return lines, dropped
+}
+
+// MONITOR prefixes each command with the server's epoch time
+// ("1700000000.123456 [0 127.0.0.1:5000] ..."); it becomes the line timestamp.
+func splitMonitorTime(line string, fallback time.Time) (time.Time, string) {
+	head, rest, ok := strings.Cut(line, " ")
+	if !ok {
+		return fallback, line
+	}
+	sec, frac, _ := strings.Cut(head, ".")
+	s, err := strconv.ParseInt(sec, 10, 64)
+	if err != nil || s <= 0 {
+		return fallback, line
+	}
+	var ns int64
+	if frac != "" {
+		if ns, err = strconv.ParseInt((frac + "000000000")[:9], 10, 64); err != nil {
+			return fallback, line
+		}
+	}
+	return time.Unix(s, ns), rest
+}
+
+func monitorLine(at time.Time, line string) string {
+	return at.UTC().Format(time.RFC3339Nano) + " " + strings.ReplaceAll(line, "\n", " ")
+}
+
+func writeMonitorLines(w io.Writer, lines []string, dropped int) error {
+	var b strings.Builder
+	for _, line := range lines {
+		b.WriteString(line)
+		b.WriteByte('\n')
+	}
+	if dropped > 0 {
+		fmt.Fprintf(&b, "%s [shellcn] %d lines dropped: the viewer could not keep up\n", time.Now().UTC().Format(time.RFC3339Nano), dropped)
+	}
+	if b.Len() == 0 {
+		return nil
+	}
+	_, err := io.WriteString(w, b.String())
 	return err
 }
 

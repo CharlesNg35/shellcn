@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { flushPromises, mount } from "@vue/test-utils";
+import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils";
 import HTTPClientPanel from "./HTTPClientPanel.vue";
 
 vi.mock("../../codemirror", () => ({
@@ -41,6 +41,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
   document.body.innerHTML = "";
 });
+// Registered last so it runs first: a mounted TabList keeps a timer that
+// would otherwise fire after the environment is torn down.
+enableAutoUnmount(afterEach);
 
 describe("HTTPClientPanel", () => {
   it("sends the composed request with params and enabled headers", async () => {

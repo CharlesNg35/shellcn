@@ -195,7 +195,7 @@ func qemuResource() plugin.ResourceType {
 			Header: plugin.HeaderSpec{Title: "${resource.name}", StatusField: "status", Severities: statusSeverities},
 			Tabs: []plugin.Panel{
 				{Key: "summary", Label: "Summary", Icon: icon("info"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "proxmox.qemu.overview", Params: guestParams()}, Config: watchedObjectConfig(guestOverviewConfig(), "qemu", "${resource.namespace}", "${resource.uid}")},
-				{Key: "metrics", Label: "Metrics", Icon: icon("activity"), Type: plugin.PanelMetrics, Source: &plugin.DataSource{RouteID: "proxmox.qemu.metrics", Method: plugin.MethodWS, Params: guestParams()}, Config: cpuMemMetrics(), VisibleWhen: instanceOnly()},
+				{Key: "metrics", Label: "Metrics", Icon: icon("activity"), Type: plugin.PanelMetrics, Source: &plugin.DataSource{RouteID: "proxmox.qemu.metrics", Method: plugin.MethodWS, Params: guestParams()}, Config: guestMetricsConfig(), VisibleWhen: instanceOnly()},
 				{Key: "console", Label: "Console", Icon: icon("monitor"), Type: plugin.PanelRemoteDesktop, Source: &plugin.DataSource{RouteID: "proxmox.qemu.console", Method: plugin.MethodWS, Params: guestParams()}, Config: plugin.RemoteDesktopConfig{Resize: true, Clipboard: true}, VisibleWhen: instanceOnly()},
 				{Key: "snapshots", Label: "Snapshots", Icon: icon("camera"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "proxmox.qemu.snapshots", Params: guestParams()}, Config: refreshTableConfig(plugin.TableConfig{Columns: snapshotColumns(), RowActionIDs: []string{"act.qemu.snapshot.rollback", "act.qemu.snapshot.delete"}, EmptyText: "No snapshots for this VM."}, 5000), VisibleWhen: instanceOnly()},
 				{Key: "backups", Label: "Backups", Icon: icon("archive"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "proxmox.qemu.backups", Params: guestParams()}, Config: refreshTableConfig(plugin.TableConfig{Columns: backupColumns(), RowActionIDs: []string{"act.qemu.backup.restore", "act.backup.delete"}, RowClick: plugin.RowClickSelect, EmptyText: "No backup archives found for this VM."}, 10000)},
@@ -218,7 +218,7 @@ func lxcResource() plugin.ResourceType {
 			Header: plugin.HeaderSpec{Title: "${resource.name}", StatusField: "status", Severities: statusSeverities},
 			Tabs: []plugin.Panel{
 				{Key: "summary", Label: "Summary", Icon: icon("info"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "proxmox.lxc.overview", Params: guestParams()}, Config: watchedObjectConfig(guestOverviewConfig(), "lxc", "${resource.namespace}", "${resource.uid}")},
-				{Key: "metrics", Label: "Metrics", Icon: icon("activity"), Type: plugin.PanelMetrics, Source: &plugin.DataSource{RouteID: "proxmox.lxc.metrics", Method: plugin.MethodWS, Params: guestParams()}, Config: cpuMemMetrics(), VisibleWhen: instanceOnly()},
+				{Key: "metrics", Label: "Metrics", Icon: icon("activity"), Type: plugin.PanelMetrics, Source: &plugin.DataSource{RouteID: "proxmox.lxc.metrics", Method: plugin.MethodWS, Params: guestParams()}, Config: guestMetricsConfig(), VisibleWhen: instanceOnly()},
 				{Key: "console", Label: "Console", Icon: icon("terminal"), Type: plugin.PanelTerminal, Source: &plugin.DataSource{RouteID: "proxmox.lxc.console", Method: plugin.MethodWS, Params: guestParams()}, Config: plugin.TerminalConfig{Zoom: true, Search: true}, VisibleWhen: instanceOnly()},
 				{Key: "snapshots", Label: "Snapshots", Icon: icon("camera"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "proxmox.lxc.snapshots", Params: guestParams()}, Config: refreshTableConfig(plugin.TableConfig{Columns: snapshotColumns(), RowActionIDs: []string{"act.lxc.snapshot.rollback", "act.lxc.snapshot.delete"}, EmptyText: "No snapshots for this container."}, 5000), VisibleWhen: instanceOnly()},
 				{Key: "backups", Label: "Backups", Icon: icon("archive"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "proxmox.lxc.backups", Params: guestParams()}, Config: refreshTableConfig(plugin.TableConfig{Columns: backupColumns(), RowActionIDs: []string{"act.lxc.backup.restore", "act.backup.delete"}, RowClick: plugin.RowClickSelect, EmptyText: "No backup archives found for this container."}, 10000)},
@@ -246,7 +246,7 @@ func nodeResource() plugin.ResourceType {
 		Detail: plugin.DetailView{
 			Header: plugin.HeaderSpec{Title: "${resource.name}", StatusField: "status", Severities: statusSeverities},
 			Tabs: []plugin.Panel{
-				{Key: "overview", Label: "Overview", Icon: icon("activity"), Type: plugin.PanelMetrics, Source: &plugin.DataSource{RouteID: "proxmox.node.metrics", Method: plugin.MethodWS, Params: nodeParam}, Config: cpuMemMetrics()},
+				{Key: "overview", Label: "Overview", Icon: icon("activity"), Type: plugin.PanelMetrics, Source: &plugin.DataSource{RouteID: "proxmox.node.metrics", Method: plugin.MethodWS, Params: nodeParam}, Config: nodeMetricsConfig()},
 				{Key: "shell", Label: "Shell", Icon: icon("terminal"), Type: plugin.PanelTerminal, Source: &plugin.DataSource{RouteID: "proxmox.node.shell", Method: plugin.MethodWS, Params: nodeParam}, Config: plugin.TerminalConfig{Zoom: true, Search: true}},
 				{Key: "status", Label: "Status", Icon: icon("info"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "proxmox.node.status", Params: nodeParam}, Config: watchedObjectConfig(nodeStatusConfig(), "node", "${resource.uid}", "${resource.uid}")},
 				{Key: "storage", Label: "Storage", Icon: icon("database"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "proxmox.node.storage", Params: nodeParam}, Config: plugin.TableConfig{Columns: storageColumns(), EmptyText: "No storage is available on this node.", Watch: nodeListWatch("storage")}},
@@ -464,8 +464,32 @@ func mountFields() []plugin.ObjectDetailField {
 	return fields
 }
 
-// cpuMemMetrics declares compact CPU/Memory usage rows plus history lines.
-func cpuMemMetrics() plugin.MetricsConfig {
+func cpuMemUsage() []plugin.MetricUsage {
+	return []plugin.MetricUsage{
+		{Key: "cpu", Label: "CPU usage", Type: plugin.ColumnPercent, Usage: &plugin.UsageSpec{PercentKey: "cpu", TotalKey: "cpuTotal", TotalType: plugin.ColumnNumber, TotalLabel: "of", Unit: "CPU(s)", WarnAt: 75, CriticalAt: 90}},
+		{Key: "mem", Label: "Memory usage", Type: plugin.ColumnPercent, Usage: &plugin.UsageSpec{PercentKey: "mem", UsedKey: "memUsed", TotalKey: "memTotal", UsedType: plugin.ColumnBytes, TotalType: plugin.ColumnBytes, WarnAt: 80, CriticalAt: 95}},
+	}
+}
+
+func cpuMemSeries() []plugin.MetricSeries {
+	return []plugin.MetricSeries{
+		{Key: "cpu", Label: "CPU", Unit: "%", WarnAt: 75, CriticalAt: 90},
+		{Key: "mem", Label: "Memory", Unit: "%", WarnAt: 80, CriticalAt: 95},
+	}
+}
+
+// nodeMetricsConfig declares a node's CPU/memory usage rows and history.
+func nodeMetricsConfig() plugin.MetricsConfig {
+	return plugin.MetricsConfig{
+		Stats:  []plugin.MetricStat{{Key: "uptime", Label: "Uptime", Unit: "s"}},
+		Usage:  cpuMemUsage(),
+		Series: cpuMemSeries(),
+	}
+}
+
+// guestMetricsConfig adds a guest's disk and network throughput to the CPU and
+// memory view: cumulative totals as stats, per-second rates as series.
+func guestMetricsConfig() plugin.MetricsConfig {
 	return plugin.MetricsConfig{
 		Stats: []plugin.MetricStat{
 			{Key: "uptime", Label: "Uptime", Unit: "s"},
@@ -474,14 +498,13 @@ func cpuMemMetrics() plugin.MetricsConfig {
 			{Key: "netIn", Label: "Net in", Unit: "bytes"},
 			{Key: "netOut", Label: "Net out", Unit: "bytes"},
 		},
-		Usage: []plugin.MetricUsage{
-			{Key: "cpu", Label: "CPU usage", Type: plugin.ColumnPercent, Usage: &plugin.UsageSpec{PercentKey: "cpu", TotalKey: "cpuTotal", TotalType: plugin.ColumnNumber, TotalLabel: "of", Unit: "CPU(s)", WarnAt: 75, CriticalAt: 90}},
-			{Key: "mem", Label: "Memory usage", Type: plugin.ColumnPercent, Usage: &plugin.UsageSpec{PercentKey: "mem", UsedKey: "memUsed", TotalKey: "memTotal", UsedType: plugin.ColumnBytes, TotalType: plugin.ColumnBytes, WarnAt: 80, CriticalAt: 95}},
-		},
-		Series: []plugin.MetricSeries{
-			{Key: "cpu", Label: "CPU", Unit: "%"},
-			{Key: "mem", Label: "Memory", Unit: "%"},
-		},
+		Usage: cpuMemUsage(),
+		Series: append(cpuMemSeries(),
+			plugin.MetricSeries{Key: "netInRate", Label: "Net in", Unit: "bytes/s"},
+			plugin.MetricSeries{Key: "netOutRate", Label: "Net out", Unit: "bytes/s"},
+			plugin.MetricSeries{Key: "diskReadRate", Label: "Disk read", Unit: "bytes/s"},
+			plugin.MetricSeries{Key: "diskWriteRate", Label: "Disk write", Unit: "bytes/s"},
+		),
 	}
 }
 

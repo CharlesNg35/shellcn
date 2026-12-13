@@ -519,7 +519,7 @@ describe("streaming stub panels", () => {
 
   it("replaces empty streaming loaders after the stream opens", async () => {
     const cases = [
-      { comp: LogStreamPanel, text: "No log frames yet." },
+      { comp: LogStreamPanel, text: "Waiting for log lines…" },
       { comp: CanvasPanel, text: "No canvas frames yet." },
       { comp: TaskProgressPanel, text: "No task output yet." },
     ];

@@ -12,7 +12,7 @@ const ev = (type: ResourceEvent["type"], uid: string): ResourceEvent => ({
   ref: { kind: "thing", name: uid, uid },
   resource: row(uid),
 });
-const keyOf = (r: Row) => (r.ref as { uid: string }).uid;
+const keyOf = (r: Row) => (r.ref as { uid: string } | undefined)?.uid ?? "";
 
 describe("useLiveCollection", () => {
   it("prepends new entries and upserts by uid", () => {
@@ -36,5 +36,15 @@ describe("useLiveCollection", () => {
     apply(ev("added", "c"));
     apply(ev("added", "d"));
     expect(rows.value.map(keyOf)).toEqual(["d", "c"]); // capped at 2
+  });
+
+  it("updates a row whose payload carries no identity of its own", () => {
+    const rows = ref<Row[]>([]);
+    const { apply } = useLiveCollection({ rows, keyOf });
+    const identity = { kind: "thing", name: "x", uid: "x" };
+    apply({ type: "added", ref: identity, resource: { label: "one" } });
+    apply({ type: "updated", ref: identity, resource: { label: "two" } });
+    expect(rows.value).toHaveLength(1);
+    expect(rows.value[0].label).toBe("two");
   });
 });

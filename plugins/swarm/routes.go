@@ -454,6 +454,7 @@ func serviceLogsStream(rc *plugin.RequestContext, stream plugin.ClientStream) er
 		ShowStderr: true,
 		Follow:     boolParam(rc, "follow", true),
 		Timestamps: boolParam(rc, "timestamps", true),
+		Since:      stringParam(rc, "since", ""),
 		Tail:       stringParam(rc, "tail", "200"),
 	})
 	if err != nil {

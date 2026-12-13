@@ -55,6 +55,9 @@ type server struct {
 	impl   plugin.Plugin
 	broker *goplugin.GRPCBroker
 	routes map[string]plugin.Route
+	// logRoutes are the routes behind a logs stream, whose output is guarded
+	// here, where the handler runs.
+	logRoutes map[string]bool
 
 	mu       sync.Mutex
 	sessions map[string]*connState
@@ -67,7 +70,13 @@ func newServer(impl plugin.Plugin, broker *goplugin.GRPCBroker) *server {
 	for _, r := range impl.Routes() {
 		routes[r.ID] = r
 	}
-	return &server{impl: impl, broker: broker, routes: routes, sessions: make(map[string]*connState)}
+	logRoutes := make(map[string]bool)
+	for _, st := range impl.Manifest().Streams {
+		if st.Kind == plugin.StreamLogs {
+			logRoutes[st.RouteID] = true
+		}
+	}
+	return &server{impl: impl, broker: broker, routes: routes, logRoutes: logRoutes, sessions: make(map[string]*connState)}
 }
 
 func (s *server) GetManifest(context.Context, *pluginv1.Empty) (*pluginv1.Manifest, error) {

@@ -177,6 +177,7 @@ func workloadLogsTab(kindName string) plugin.Panel {
 			RouteID: "kubernetes.workload.logs", Method: plugin.MethodWS,
 			Params: map[string]string{"kind": kindName, "namespace": "${resource.namespace}", "name": "${resource.name}", "follow": "true", "tail": "500", "timestamps": "true"},
 		},
+		Config: plugin.LogStreamConfig{Since: true, Tail: true},
 	}
 }
 

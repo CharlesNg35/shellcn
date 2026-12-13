@@ -1,0 +1,92 @@
+import {
+  formatBytes,
+  formatDurationSeconds,
+} from "../../specialized/objectDetailFormat";
+
+export type UnitKind = "bytes" | "rate" | "percent" | "seconds" | "plain";
+
+export function unitKind(unit: string | undefined): UnitKind {
+  switch ((unit ?? "").trim()) {
+    case "bytes":
+    case "B":
+      return "bytes";
+    case "bytes/s":
+    case "B/s":
+      return "rate";
+    case "%":
+    case "percent":
+      return "percent";
+    case "seconds":
+    case "s":
+      return "seconds";
+    default:
+      return "plain";
+  }
+}
+
+export function formatNumber(value: number): string {
+  if (!Number.isFinite(value)) return "—";
+  const abs = Math.abs(value);
+  if (abs >= 1e9) return `${trim(value / 1e9)}B`;
+  if (abs >= 1e6) return `${trim(value / 1e6)}M`;
+  if (abs >= 1e4) return `${trim(value / 1e3)}k`;
+  if (Number.isInteger(value)) return String(value);
+  if (abs < 1) return value.toFixed(3).replace(/0+$/, "").replace(/\.$/, "");
+  return trim(value);
+}
+
+function trim(value: number): string {
+  return value.toFixed(1).replace(/\.0$/, "");
+}
+
+// The value and the unit suffix to show next to it; byte and duration units
+// fold their own magnitude into the value.
+export function formatMetric(
+  value: number | null | undefined,
+  unit: string | undefined,
+): { value: string; unit: string } {
+  if (value === null || value === undefined || !Number.isFinite(value)) {
+    return { value: "—", unit: "" };
+  }
+  switch (unitKind(unit)) {
+    case "bytes":
+      return { value: formatBytes(Math.max(0, value)), unit: "" };
+    case "rate":
+      return { value: `${formatBytes(Math.max(0, value))}/s`, unit: "" };
+    case "seconds":
+      return { value: formatDurationSeconds(value), unit: "" };
+    case "percent":
+      return { value: trim(value), unit: "%" };
+    default:
+      return { value: formatNumber(value), unit: unit ?? "" };
+  }
+}
+
+export function formatMetricText(
+  value: number | null | undefined,
+  unit: string | undefined,
+): string {
+  const out = formatMetric(value, unit);
+  if (out.value === "—") return out.value;
+  if (!out.unit) return out.value;
+  return out.unit === "%" ? `${out.value}%` : `${out.value} ${out.unit}`;
+}
+
+export type ThresholdLevel = "ok" | "warn" | "critical";
+
+export function thresholdLevel(
+  value: number | null | undefined,
+  warnAt?: number,
+  criticalAt?: number,
+): ThresholdLevel {
+  if (value === null || value === undefined) return "ok";
+  if (criticalAt && value >= criticalAt) return "critical";
+  if (warnAt && value >= warnAt) return "warn";
+  return "ok";
+}
+
+export const thresholdColor: Record<ThresholdLevel, string | null> = {
+  ok: null,
+  warn: "#f59e0b",
+  critical: "#ef4444",
+};

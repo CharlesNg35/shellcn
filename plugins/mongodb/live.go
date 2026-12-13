@@ -64,7 +64,7 @@ func mongoWatchedRows(rc *plugin.RequestContext, s *Session, kind string) (map[s
 	var err error
 	switch kind {
 	case "server":
-		doc, err := serverStatusDoc(rc, s)
+		doc, err := serverStatusDoc(rc.Ctx, s)
 		if err != nil {
 			return nil, err
 		}

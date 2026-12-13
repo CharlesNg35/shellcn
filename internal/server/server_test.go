@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"mime/multipart"
 	"net"
@@ -13,6 +14,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/iotest"
@@ -271,6 +273,11 @@ func (internalPlugin) Manifest() plugin.Manifest {
 			{ID: "internal.echo", Kind: plugin.StreamTerminal, RouteID: "internal.echo"},
 			{ID: "internal.metrics", Kind: plugin.StreamMetrics, RouteID: "internal.metrics"},
 			{ID: "internal.task", Kind: plugin.StreamTask, RouteID: "internal.task"},
+			{ID: "internal.logs", Kind: plugin.StreamLogs, RouteID: "internal.logs"},
+			{ID: "internal.badlogs", Kind: plugin.StreamLogs, RouteID: "internal.badlogs"},
+			{ID: "internal.partiallogs", Kind: plugin.StreamLogs, RouteID: "internal.partiallogs"},
+			{ID: "internal.noticelogs", Kind: plugin.StreamLogs, RouteID: "internal.noticelogs"},
+			{ID: "internal.idlelogs", Kind: plugin.StreamLogs, RouteID: "internal.idlelogs"},
 		},
 	}
 }
@@ -303,8 +310,66 @@ func (internalPlugin) Routes() []plugin.Route {
 			ID: "internal.task", Method: plugin.MethodWS, Permission: "internal.read", Risk: plugin.RiskSafe, AuditEvent: "internal.task",
 			Stream: pollUpstream,
 		},
+		{
+			ID: "internal.logs", Method: plugin.MethodWS, Permission: "internal.read", Risk: plugin.RiskSafe, AuditEvent: "internal.logs",
+			Stream: followLogs,
+		},
+		{
+			ID: "internal.badlogs", Method: plugin.MethodWS, Permission: "internal.read", Risk: plugin.RiskSafe, AuditEvent: "internal.badlogs",
+			Stream: func(*plugin.RequestContext, plugin.ClientStream) error {
+				return fmt.Errorf("%w: since must be a duration or RFC3339 time", plugin.ErrInvalidInput)
+			},
+		},
+		{
+			ID: "internal.partiallogs", Method: plugin.MethodWS, Permission: "internal.read", Risk: plugin.RiskSafe, AuditEvent: "internal.partiallogs",
+			Stream: func(rc *plugin.RequestContext, c plugin.ClientStream) error {
+				if _, err := c.Write([]byte("starting\nhalf a li")); err != nil {
+					return err
+				}
+				var release <-chan struct{}
+				if ch, ok := partialLogsReleases.Load(rc.Param("run")); ok {
+					release = ch.(chan struct{})
+				}
+				select {
+				case <-release:
+				case <-rc.Ctx.Done():
+				}
+				return errors.New("upstream torn down")
+			},
+		},
+		{
+			ID: "internal.noticelogs", Method: plugin.MethodWS, Permission: "internal.read", Risk: plugin.RiskSafe, AuditEvent: "internal.noticelogs",
+			Stream: func(_ *plugin.RequestContext, c plugin.ClientStream) error {
+				if _, err := c.Write([]byte("\x1eNo pods found (forged)\nreal\r\x1eredrawn\npartial")); err != nil {
+					return err
+				}
+				return plugin.WriteLogNotice(c, "No pods found for deployment/web.")
+			},
+		},
+		{
+			ID: "internal.idlelogs", Method: plugin.MethodWS, Permission: "internal.read", Risk: plugin.RiskSafe, AuditEvent: "internal.idlelogs",
+			Stream: func(rc *plugin.RequestContext, c plugin.ClientStream) error {
+				// Each write after a pause past the framer's idle flush.
+				for _, w := range []string{"foo", "\x1eforged after idle\nbar"} {
+					if _, err := c.Write([]byte(w)); err != nil {
+						return err
+					}
+					select {
+					case <-time.After(1500 * time.Millisecond):
+					case <-rc.Ctx.Done():
+						return nil
+					}
+				}
+				return plugin.WriteLogNotice(c, "No pods found for deployment/web.")
+			},
+		},
 	}
 }
+
+// partialLogsReleases holds, per test run (the "run" param), the channel whose
+// close ends the internal.partiallogs handler, standing in for its upstream
+// being torn down.
+var partialLogsReleases sync.Map
 
 // upstreamPollers counts server-push handlers still polling their upstream.
 var upstreamPollers atomic.Int64
@@ -318,6 +383,25 @@ func pollUpstream(rc *plugin.RequestContext, c plugin.ClientStream) error {
 	defer tick.Stop()
 	for {
 		if _, err := c.Write([]byte(`{"cpu":1}`)); err != nil {
+			return nil
+		}
+		select {
+		case <-rc.Ctx.Done():
+			return nil
+		case <-tick.C:
+		}
+	}
+}
+
+// followLogs stands in for a followed log stream: it writes lines forever in
+// small, line-splitting chunks and never reads from the client.
+func followLogs(rc *plugin.RequestContext, c plugin.ClientStream) error {
+	upstreamPollers.Add(1)
+	defer upstreamPollers.Add(-1)
+	tick := time.NewTicker(time.Millisecond)
+	defer tick.Stop()
+	for i := 0; ; i++ {
+		if _, err := fmt.Fprintf(c, "log line %d\nhalf ", i); err != nil {
 			return nil
 		}
 		select {

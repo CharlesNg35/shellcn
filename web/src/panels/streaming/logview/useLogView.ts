@@ -1,0 +1,88 @@
+import { computed, shallowRef, watch, type Ref } from "vue";
+import type { LogMatcher } from "./logMatcher";
+import type { LogLine } from "./logLine";
+
+function firstIndexAfter(lines: LogLine[], id: number): number {
+  let lo = 0;
+  let hi = lines.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (lines[mid].id <= id) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+// The rows the viewer shows. While following it tracks the buffer and only
+// matches lines added since the last update, so a filter costs O(new lines)
+// per frame. While paused it holds the snapshot taken when following stopped,
+// so rows don't slide under the reader as the buffer rolls.
+export function useLogView(
+  lines: Ref<LogLine[]>,
+  matcher: Ref<LogMatcher>,
+  following: Ref<boolean>,
+) {
+  const visible = shallowRef<LogLine[]>([]);
+  const snapshot = shallowRef<LogLine[] | null>(null);
+  let lastId = -1;
+  let appliedMatcher: LogMatcher | null = null;
+
+  const source = computed(() => snapshot.value ?? lines.value);
+
+  function rebuild(src: LogLine[]): void {
+    const m = matcher.value;
+    visible.value = m.active ? src.filter(m.test) : src;
+    lastId = src.length ? src[src.length - 1].id : -1;
+    appliedMatcher = m;
+  }
+
+  function update(src: LogLine[]): void {
+    const m = matcher.value;
+    if (m !== appliedMatcher || !m.active) {
+      rebuild(src);
+      return;
+    }
+    const prev = visible.value;
+    const oldest = src.length ? src[0].id : Infinity;
+    let drop = 0;
+    while (drop < prev.length && prev[drop].id < oldest) drop += 1;
+    const start = firstIndexAfter(src, lastId);
+    const added: LogLine[] = [];
+    for (let i = start; i < src.length; i += 1) {
+      if (m.test(src[i])) added.push(src[i]);
+    }
+    if (drop || added.length) {
+      visible.value = drop
+        ? prev.slice(drop).concat(added)
+        : prev.concat(added);
+    }
+    if (src.length) lastId = src[src.length - 1].id;
+    if (!src.length) visible.value = [];
+  }
+
+  watch(lines, (all) => {
+    if (!all.length && snapshot.value) snapshot.value = [];
+  });
+  watch(source, update, { immediate: true });
+  watch(matcher, () => rebuild(source.value));
+
+  watch(
+    following,
+    (on) => {
+      if (on) snapshot.value = null;
+      else snapshot.value = lines.value;
+      rebuild(source.value);
+    },
+    { immediate: false },
+  );
+
+  const newLines = computed(() => {
+    const snap = snapshot.value;
+    const all = lines.value;
+    if (!snap || !all.length) return 0;
+    const last = snap.length ? snap[snap.length - 1].id : -1;
+    return Math.max(0, all[all.length - 1].id - last);
+  });
+
+  return { visible, newLines };
+}

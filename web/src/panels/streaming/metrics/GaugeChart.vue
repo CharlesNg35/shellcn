@@ -5,6 +5,7 @@ import type { ChartData, ChartOptions } from "chart.js";
 import { useTheme } from "@/composables/useTheme";
 import { seriesColor } from "./chartTheme";
 import { useChart } from "./useChart";
+import { formatMetric, thresholdColor, thresholdLevel } from "./units";
 
 const props = withDefaults(
   defineProps<{
@@ -13,8 +14,16 @@ const props = withDefaults(
     max?: number;
     unit?: string;
     colorIndex?: number;
+    warnAt?: number;
+    criticalAt?: number;
   }>(),
-  { max: 100, unit: "", colorIndex: 0 },
+  {
+    max: 100,
+    unit: "",
+    colorIndex: 0,
+    warnAt: undefined,
+    criticalAt: undefined,
+  },
 );
 
 const { isDark } = useTheme();
@@ -22,7 +31,12 @@ const reducedMotion = usePreferredReducedMotion();
 const animationDuration = computed(() =>
   reducedMotion.value === "reduce" ? 0 : 400,
 );
-const color = computed(() => seriesColor(props.colorIndex));
+const level = computed(() =>
+  thresholdLevel(props.value, props.warnAt, props.criticalAt),
+);
+const color = computed(
+  () => thresholdColor[level.value] ?? seriesColor(props.colorIndex),
+);
 
 const pct = computed(() => {
   if (props.value === null) return 0;
@@ -63,7 +77,7 @@ useChart(
 const display = computed(() => {
   if (props.value === null) return { value: "—", unit: "" };
   if (props.unit && props.unit !== "%") {
-    return { value: String(Math.round(props.value)), unit: props.unit };
+    return formatMetric(props.value, props.unit);
   }
   return { value: String(Math.round(pct.value)), unit: "%" };
 });
@@ -91,6 +105,18 @@ const display = computed(() => {
     </div>
     <p class="mt-2 text-sm font-medium text-surface-600 dark:text-surface-300">
       {{ label }}
+    </p>
+    <p
+      v-if="level !== 'ok'"
+      class="mt-0.5 text-xs font-medium"
+      :class="
+        level === 'critical'
+          ? 'text-red-600 dark:text-red-400'
+          : 'text-amber-600 dark:text-amber-400'
+      "
+      data-test="gauge-level"
+    >
+      {{ level === "critical" ? "Critical" : "High" }}
     </p>
   </div>
 </template>

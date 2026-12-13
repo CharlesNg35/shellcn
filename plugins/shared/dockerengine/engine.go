@@ -809,7 +809,7 @@ func LogsStream(rc *plugin.RequestContext, client plugin.ClientStream) error {
 	}
 	defer func() { _ = ch.Close() }()
 	_, err = io.Copy(client, ch)
-	if err == io.EOF {
+	if err == io.EOF || rc.Ctx.Err() != nil || client.Context().Err() != nil {
 		return nil
 	}
 	return err
@@ -1440,8 +1440,8 @@ func containerNetworkOptions() []plugin.Option {
 
 func LogsSchema() *plugin.Schema {
 	return &plugin.Schema{Groups: []plugin.Group{{Name: "Logs", Fields: []plugin.Field{
-		{Key: "tail", Label: "Tail", Type: plugin.FieldNumber, Default: 200, Validators: []plugin.Validator{{Type: plugin.ValidatorMin, Value: 0}, {Type: plugin.ValidatorMax, Value: 10000}}},
-		{Key: "since", Label: "Since", Type: plugin.FieldText, Placeholder: "10m, 2026-06-13T12:00:00Z"},
+		{Key: "tail", Label: "Tail", Type: plugin.FieldText, Default: "200", Placeholder: "200 or all", Validators: []plugin.Validator{{Type: plugin.ValidatorRegex, Value: `^(all|10000|[0-9]{1,4})$`, Message: "Tail is a line count up to 10000, or all"}}},
+		{Key: "since", Label: "Since", Type: plugin.FieldText, Placeholder: "10m, 2026-06-13T12:00:00Z", Validators: []plugin.Validator{{Type: plugin.ValidatorRegex, Value: `^[0-9A-Za-z:.+-]{0,40}$`, Message: "Since is a duration such as 15m or an RFC 3339 time"}}},
 		{Key: "follow", Label: "Follow", Type: plugin.FieldToggle, Default: true},
 		{Key: "timestamps", Label: "Timestamps", Type: plugin.FieldToggle, Default: true},
 	}}}}

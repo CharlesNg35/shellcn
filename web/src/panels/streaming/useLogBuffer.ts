@@ -1,45 +1,106 @@
 import { shallowRef, type Ref } from "vue";
-import { RingBuffer } from "@/lib/ringBuffer";
 import { useRenderGate } from "@/composables/panelLifecycle";
+import {
+  lineBytes,
+  parseLogLine,
+  splitFrame,
+  systemLine,
+  type LogLine,
+} from "./logview/logLine";
 
-export interface LogLine {
-  id: number;
-  text: string;
-  search: string;
+export type { LogLine } from "./logview/logLine";
+
+export const LOG_BUFFER_BYTES = 48 * 1024 * 1024;
+
+export interface LogBufferOptions {
+  // Upper bound on the retained lines' approximate heap size.
+  maxBytes?: number;
+  onFlush?: () => void;
 }
 
-// Lines land in a bounded ring and are published at most once per animation
-// frame, so a burst of thousands of frames costs one render; nothing is
-// rendered while the panel is hidden. Lines carry a stable id so rolling the cap
-// patches the two ends of the list instead of rediffing every row.
+// Frames are split into lines and parsed once on arrival; the list is capped
+// by line count and by size (oldest first) and published at most once per
+// animation frame (never while the panel is hidden), so a burst of frames
+// costs one render. Ids only grow, which lets views process just the lines
+// added since their last look.
 export function useLogBuffer(
   max: number,
-  onFlush?: () => void,
+  options: LogBufferOptions = {},
 ): {
   lines: Ref<LogLine[]>;
-  append: (text: string) => void;
+  parse: (frame: string) => LogLine[];
+  push: (parsed: LogLine[]) => void;
+  append: (frame: string) => void;
+  appendSystem: (text: string) => void;
+  // Every retained line, including ones not yet published to `lines`.
+  snapshot: () => readonly LogLine[];
   clear: () => void;
 } {
+  const maxBytes = options.maxBytes ?? LOG_BUFFER_BYTES;
   const lines = shallowRef<LogLine[]>([]);
-  const ring = new RingBuffer<LogLine>(max);
+  // Trimming in slack-sized steps keeps the per-line cost O(1) amortized.
+  const slack = Math.max(64, Math.floor(max / 4));
+  const byteSlack = Math.floor(maxBytes / 8);
+  let store: LogLine[] = [];
+  let bytes = 0;
   let seq = 0;
 
-  // A fresh array each time: PrimeVue's VirtualScroller only recomputes its
-  // scroll extent when it sees a new items reference.
+  function trim(countLimit: number, byteLimit: number): void {
+    if (store.length <= countLimit && bytes <= byteLimit) return;
+    let drop = Math.max(0, store.length - max);
+    let freed = 0;
+    for (let i = 0; i < drop; i += 1) freed += lineBytes(store[i]);
+    while (drop < store.length && bytes - freed > maxBytes) {
+      freed += lineBytes(store[drop]);
+      drop += 1;
+    }
+    store = store.slice(drop);
+    bytes -= freed;
+  }
+
   const gate = useRenderGate(() => {
-    lines.value = ring.toArray();
-    onFlush?.();
+    trim(max, maxBytes);
+    // A fresh array each time, so consumers see a new reference.
+    lines.value = store.slice();
+    options.onFlush?.();
   });
 
-  function append(text: string): void {
-    ring.push({ id: seq++, text, search: text.toLowerCase() });
+  function parse(frame: string): LogLine[] {
+    return splitFrame(frame).map((raw) => parseLogLine(0, raw));
+  }
+
+  function push(parsed: LogLine[]): void {
+    if (!parsed.length) return;
+    for (const line of parsed) {
+      line.id = seq++;
+      bytes += lineBytes(line);
+      store.push(line);
+    }
+    trim(max + slack, maxBytes + byteSlack);
     gate.schedule();
   }
 
+  function append(frame: string): void {
+    push(parse(frame));
+  }
+
+  function appendSystem(text: string): void {
+    push([systemLine(0, text)]);
+  }
+
   function clear(): void {
-    ring.clear();
+    store = [];
+    bytes = 0;
     lines.value = [];
   }
 
-  return { lines, append, clear };
+  return {
+    lines,
+    parse,
+    push,
+    append,
+    appendSystem,
+    snapshot: () => store,
+    clear,
+  };
 }

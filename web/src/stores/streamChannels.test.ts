@@ -254,6 +254,20 @@ describe("stream channel lifecycle", () => {
     expect(store.frames("c:k")[0].receivedAt).toBe(1_000);
   });
 
+  it("bounds the replay buffer by size and always keeps the newest frame", () => {
+    const store = useStreamChannelsStore();
+    const socket = new FakeSocket();
+    store.ensure("c:k", () => socket, { bufferLimit: 256, bufferBytes: 200 });
+    for (let i = 0; i < 10; i += 1) {
+      socket.emit("message", { data: `${i}`.padEnd(40, ".") });
+    }
+    expect(store.buffer("c:k").map((f) => f[0])).toEqual(["8", "9"]);
+    socket.emit("message", { data: "x".repeat(500) });
+    expect(store.buffer("c:k")).toEqual(["x".repeat(500)]);
+    socket.emit("message", { data: "y" });
+    expect(store.buffer("c:k")).toEqual(["y"]);
+  });
+
   it("evicts the least recently used hidden channel past the budget", () => {
     const budget = useLiveBudgetStore();
     budget.limit = 2;

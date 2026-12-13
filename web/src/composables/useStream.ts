@@ -1,4 +1,13 @@
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import {
+  computed,
+  inject,
+  onMounted,
+  onUnmounted,
+  ref,
+  watch,
+  type InjectionKey,
+  type Ref,
+} from "vue";
 import { ApiError } from "../api/client";
 import {
   channelKey,
@@ -14,12 +23,20 @@ import { useConnectionStatusStore } from "../stores/connectionStatus";
 import type { DataSource } from "../types/projection";
 import { usePanelActive, usePanelLive } from "./panelLifecycle";
 
+// Provided by a container that can reload its panel (a dashboard cell): a
+// panel mounted after a reload opens a fresh channel instead of re-attaching
+// the live one and replaying its buffer.
+export const STREAM_RELOAD: InjectionKey<Readonly<Ref<number>>> =
+  Symbol("stream-reload");
+
 export interface UseStreamOptions {
   keySuffix?: string;
   replayLimit?: number;
   // Holds the session like a user pin while true, e.g. while closing it would
   // roll back an open transaction; the live budget never evicts it.
   keepLive?: () => boolean;
+  // Caps the replayed frames by approximate heap size too.
+  replayBytes?: number;
 }
 
 export type StreamFrameHandler = (data: string, frame: StreamFrame) => void;
@@ -141,6 +158,7 @@ export function useStream(
       const channelOptions = {
         title: panel.title.value,
         bufferLimit: options.replayLimit,
+        bufferBytes: options.replayBytes,
       };
       if (force) store.reopen(handleKey, factory, channelOptions);
       else store.ensure(handleKey, factory, channelOptions);
@@ -154,7 +172,8 @@ export function useStream(
 
   watch([active, pinned], syncPresence);
 
-  onMounted(() => void connect());
+  const reloads = inject(STREAM_RELOAD, null);
+  onMounted(() => void connect((reloads?.value ?? 0) > 0));
 
   onUnmounted(() => {
     disposed = true;

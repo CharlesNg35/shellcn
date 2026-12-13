@@ -3,9 +3,8 @@ import Chart from "chart.js/auto";
 import type { ChartData, ChartOptions, ChartType } from "chart.js";
 
 // Owns one persistent Chart.js instance and mutates it in place on data/option
-// changes, so a streaming chart animates the diff instead of being rebuilt every
-// frame. (PrimeVue's <Chart> destroys and recreates on every data change, which
-// is why a live series flickers with no transition.)
+// changes instead of rebuilding it every frame. (PrimeVue's <Chart> destroys and
+// recreates on every data change, which makes a live series flicker.)
 export function useChart(
   canvas: Ref<HTMLCanvasElement | null>,
   type: ChartType,
@@ -36,7 +35,9 @@ export function useChart(
       else chart!.data.datasets.push(ds);
     });
     chart.data.datasets.length = next.datasets.length;
-    chart.update();
+    // Streaming updates skip the animation: easing every sample makes a
+    // sliding window wobble and costs a frame of work per update.
+    chart.update("none");
   });
 
   watch(options, (next) => {

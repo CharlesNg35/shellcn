@@ -178,14 +178,26 @@ func TestVolumeDriverAndContainerNetworkUseAutocomplete(t *testing.T) {
 
 func TestStreamSchemasConstrainTerminalAndLogInputs(t *testing.T) {
 	logTail := requireSchemaField(t, LogsSchema(), "tail")
-	if logTail.Default != 200 {
+	if logTail.Default != "200" {
 		t.Fatalf("log tail default = %#v, want 200", logTail.Default)
 	}
-	if err := LogsSchema().ValidateValues(map[string]any{"tail": float64(-1)}, nil); err == nil {
-		t.Fatal("logs schema accepted a negative tail")
+	for _, bad := range []string{"-1", "10001", "1e3", "all lines"} {
+		if err := LogsSchema().ValidateValues(map[string]any{"tail": bad}, nil); err == nil {
+			t.Fatalf("logs schema accepted tail %q", bad)
+		}
 	}
-	if err := LogsSchema().ValidateValues(map[string]any{"tail": float64(10001)}, nil); err == nil {
-		t.Fatal("logs schema accepted an excessive tail")
+	for _, ok := range []string{"0", "200", "10000", "all"} {
+		if err := LogsSchema().ValidateValues(map[string]any{"tail": ok}, nil); err != nil {
+			t.Fatalf("logs schema rejected tail %q: %v", ok, err)
+		}
+	}
+	for _, ok := range []string{"15m", "1h30m", "2026-06-13T12:00:00Z", "2026-06-13T12:00:00.5+02:00"} {
+		if err := LogsSchema().ValidateValues(map[string]any{"since": ok}, nil); err != nil {
+			t.Fatalf("logs schema rejected since %q: %v", ok, err)
+		}
+	}
+	if err := LogsSchema().ValidateValues(map[string]any{"since": "5m; rm"}, nil); err == nil {
+		t.Fatal("logs schema accepted a malformed since")
 	}
 
 	cols := requireSchemaField(t, ExecSchema(), "cols")

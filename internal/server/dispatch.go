@@ -719,7 +719,7 @@ func (s *Server) serveStream(w http.ResponseWriter, r *http.Request, res resolve
 	handle, err := s.acquireSession(ctx, res)
 	if err != nil {
 		s.auditEvent(ctx, res, models.AuditError, err)
-		_ = c.Close(websocket.StatusInternalError, streamCloseReason(err))
+		_ = c.Close(streamFailureStatus(err), streamCloseReason(err))
 		return
 	}
 	releaseStream := handle.TrackStream()
@@ -743,15 +743,23 @@ func (s *Server) serveStream(w http.ResponseWriter, r *http.Request, res resolve
 			}
 		}()
 	}
-	client := pending.Attach(&wsClientStream{Conn: conn, ctx: streamCtx})
+	out, flushOut := s.streamOutput(res, conn)
+	client := pending.Attach(&wsClientStream{Conn: out, ctx: streamCtx})
+	if s.streamKind(res) == plugin.StreamLogs {
+		client = plugin.GuardLogStream(client)
+	}
 
 	rc := plugin.NewRequestContext(streamCtx, toPluginUser(res.user), handle, res.params, r.URL.Query(), nil).
 		WithAuditHook(func(ctx context.Context, result plugin.AuditResult, params map[string]string, err error) {
 			s.auditEventParams(ctx, res, models.AuditResult(result), params, err)
 		}).
 		WithProxyPrefix(connProxyPrefix(res.conn.ID))
-	code, reason := streamEndStatus(res.route.Stream(rc, client), s.shuttingDown.Load())
+	err = res.route.Stream(rc, client)
+	// The line framer's partial line goes out through the UTF-8 wire before
+	// the wire itself is flushed and the stream is closed.
+	flushOut()
 	flushStreamWire(wire)
+	code, reason := streamEndStatus(err, s.shuttingDown.Load())
 	_ = c.Close(code, reason)
 }
 
@@ -764,10 +772,29 @@ func streamEndStatus(err error, shuttingDown bool) (websocket.StatusCode, string
 	case shuttingDown:
 		return websocket.StatusGoingAway, "The server is restarting."
 	case err != nil:
-		return websocket.StatusInternalError, streamCloseReason(err)
+		return streamFailureStatus(err), streamCloseReason(err)
 	default:
 		return websocket.StatusNormalClosure, ""
 	}
+}
+
+// streamFailureStatus closes a stream that failed for a client-side reason
+// with 4000 + its HTTP status (4400, 4403, 4404, ...), so viewers can tell a
+// failure that will repeat from one worth retrying (1011).
+func streamFailureStatus(err error) websocket.StatusCode {
+	if status := statusFor(cleanAgentError(err)); status >= 400 && status < 500 {
+		return websocket.StatusCode(4000 + status)
+	}
+	return websocket.StatusInternalError
+}
+
+// streamOutput frames log streams into whole lines; other kinds pass through.
+func (s *Server) streamOutput(res resolved, conn net.Conn) (net.Conn, func()) {
+	if s.streamKind(res) != plugin.StreamLogs {
+		return conn, func() {}
+	}
+	lines := newLineFrameConn(conn)
+	return lines, func() { _ = lines.Flush() }
 }
 
 type streamKeepAlivePolicy struct {
@@ -776,15 +803,23 @@ type streamKeepAlivePolicy struct {
 }
 
 func (s *Server) streamKeepAlivePolicy(res resolved) streamKeepAlivePolicy {
+	kind := s.streamKind(res)
+	if kind == "" {
+		return streamKeepAlivePolicy{}
+	}
+	return streamKindKeepAlivePolicy(kind)
+}
+
+func (s *Server) streamKind(res resolved) plugin.StreamKind {
 	m, ok := s.deps.Plugins.Manifest(res.conn.Protocol)
 	if !ok {
-		return streamKeepAlivePolicy{}
+		return ""
 	}
 	stream, ok := m.StreamByRoute(res.route.ID)
 	if !ok {
-		return streamKeepAlivePolicy{}
+		return ""
 	}
-	return streamKindKeepAlivePolicy(stream.Kind)
+	return stream.Kind
 }
 
 func streamKindHasContinuousClientReader(kind plugin.StreamKind) bool {

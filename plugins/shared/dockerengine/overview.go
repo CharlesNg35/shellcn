@@ -2,7 +2,6 @@ package dockerengine
 
 import (
 	"context"
-	"encoding/json"
 	"time"
 
 	"github.com/charlesng35/shellcn/sdk/plugin"
@@ -29,21 +28,9 @@ func OverviewList(_ *plugin.RequestContext) (any, error) {
 // MetricsLoop streams frames on a fixed cadence until the client or request
 // context closes. A frame builder that can't reach its data returns what it has.
 func MetricsLoop(rc *plugin.RequestContext, stream plugin.ClientStream, frame func(context.Context) map[string]any) error {
-	enc := json.NewEncoder(stream)
-	ticker := time.NewTicker(overviewInterval)
-	defer ticker.Stop()
-	for {
-		if err := enc.Encode(frame(rc.Ctx)); err != nil {
-			return nil
-		}
-		select {
-		case <-stream.Context().Done():
-			return nil
-		case <-rc.Ctx.Done():
-			return nil
-		case <-ticker.C:
-		}
-	}
+	return plugin.ServeMetrics(rc, stream, overviewInterval, func(ctx context.Context, _ time.Time) (map[string]any, error) {
+		return frame(ctx), nil
+	})
 }
 
 // OverviewMetricsConfig declares the environment count tiles.

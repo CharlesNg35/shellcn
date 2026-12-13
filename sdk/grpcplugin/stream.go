@@ -28,7 +28,11 @@ func (s *server) OpenStream(_ context.Context, req *pluginv1.StreamStart) (*plug
 			WithStorage(newHostStorage(cs.host)).
 			WithAuditHook(cs.auditHook(req.GetSessionId())).
 			WithProxyPrefix(req.GetProxyPrefix())
-		return route.Stream(rc, &clientStream{conn: conn, ctx: ctx})
+		var client plugin.ClientStream = &clientStream{conn: conn, ctx: ctx}
+		if s.logRoutes[route.ID] {
+			client = plugin.GuardLogStream(client)
+		}
+		return route.Stream(rc, client)
 	})
 	return &pluginv1.BrokerRef{BrokerId: ServeConn(s.broker, srv)}, nil
 }

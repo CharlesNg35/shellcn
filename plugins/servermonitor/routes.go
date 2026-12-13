@@ -2,7 +2,6 @@ package servermonitor
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"sort"
 	"strconv"
@@ -92,46 +91,23 @@ func Metrics(rc *plugin.RequestContext, client plugin.ClientStream) error {
 	if err != nil {
 		return err
 	}
-	enc := json.NewEncoder(client)
-	ticker := time.NewTicker(s.interval)
-	defer ticker.Stop()
-	var prev map[string]any
-	var prevAt time.Time
-	for {
-		frame, err := s.backend.Metrics(rc.Ctx)
+	var rates plugin.CounterRates
+	return plugin.ServeMetrics(rc, client, s.interval, func(ctx context.Context, at time.Time) (map[string]any, error) {
+		frame, err := s.backend.Metrics(ctx)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		now := time.Now()
-		if dt := now.Sub(prevAt).Seconds(); prev != nil && dt > 0 {
-			addRate(frame, prev, "netBytesRecv", "netRecvRate", dt)
-			addRate(frame, prev, "netBytesSent", "netSentRate", dt)
-			addRate(frame, prev, "diskReadBytes", "diskReadRate", dt)
-			addRate(frame, prev, "diskWriteBytes", "diskWriteRate", dt)
-		}
-		prev, prevAt = frame, now
-		if err := enc.Encode(frame); err != nil {
-			return nil
-		}
-		select {
-		case <-client.Context().Done():
-			return nil
-		case <-rc.Ctx.Done():
-			return nil
-		case <-ticker.C:
-		}
-	}
+		rates.Apply(frame, at, metricRates...)
+		return frame, nil
+	})
 }
 
-// addRate derives a per-second rate from a monotonic counter and the previous
-// frame, so cumulative byte totals become a meaningful live series. A counter
-// reset (reboot/wrap) yields a negative delta and is skipped.
-func addRate(frame, prev map[string]any, cumKey, rateKey string, dt float64) {
-	cur, ok1 := number(frame[cumKey])
-	old, ok2 := number(prev[cumKey])
-	if ok1 && ok2 && cur >= old {
-		frame[rateKey] = (cur - old) / dt
-	}
+// metricRates turns the host's cumulative byte counters into live rates.
+var metricRates = []plugin.RatePair{
+	{Counter: "netBytesRecv", Rate: "netRecvRate"},
+	{Counter: "netBytesSent", Rate: "netSentRate"},
+	{Counter: "diskReadBytes", Rate: "diskReadRate"},
+	{Counter: "diskWriteBytes", Rate: "diskWriteRate"},
 }
 
 func pageRows(rc *plugin.RequestContext, rows []hostmonitor.Row) (plugin.Page[hostmonitor.Row], error) {

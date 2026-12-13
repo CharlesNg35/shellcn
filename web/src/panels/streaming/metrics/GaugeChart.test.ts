@@ -8,6 +8,8 @@ function mountGauge(props: {
   max?: number;
   unit?: string;
   colorIndex?: number;
+  warnAt?: number;
+  criticalAt?: number;
 }) {
   return mount(GaugeChart, { props, global: { stubs: { Chart: true } } });
 }
@@ -29,5 +31,42 @@ describe("GaugeChart", () => {
   it("renders a dash when there is no value yet", () => {
     const w = mountGauge({ label: "CPU", value: null });
     expect(w.text()).toContain("—");
+  });
+
+  it("formats byte gauges with their unit", () => {
+    const w = mountGauge({
+      label: "Memory",
+      value: 1536,
+      max: 4096,
+      unit: "bytes",
+    });
+    expect(w.text()).toContain("1.5 KiB");
+  });
+
+  it("flags values past the warning and critical thresholds", () => {
+    const calm = mountGauge({
+      label: "CPU",
+      value: 50,
+      unit: "%",
+      warnAt: 80,
+      criticalAt: 95,
+    });
+    expect(calm.find('[data-test="gauge-level"]').exists()).toBe(false);
+    const warn = mountGauge({
+      label: "CPU",
+      value: 85,
+      unit: "%",
+      warnAt: 80,
+      criticalAt: 95,
+    });
+    expect(warn.get('[data-test="gauge-level"]').text()).toBe("High");
+    const crit = mountGauge({
+      label: "CPU",
+      value: 97,
+      unit: "%",
+      warnAt: 80,
+      criticalAt: 95,
+    });
+    expect(crit.get('[data-test="gauge-level"]').text()).toBe("Critical");
   });
 });

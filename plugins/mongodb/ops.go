@@ -1,7 +1,7 @@
 package mongodb
 
 import (
-	"encoding/json"
+	"context"
 	"fmt"
 	"strings"
 	"time"
@@ -18,7 +18,7 @@ func serverList(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	doc, err := serverStatusDoc(rc, s)
+	doc, err := serverStatusDoc(rc.Ctx, s)
 	if err != nil {
 		return nil, err
 	}
@@ -32,7 +32,7 @@ func serverStatus(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	doc, err := serverStatusDoc(rc, s)
+	doc, err := serverStatusDoc(rc.Ctx, s)
 	if err != nil {
 		return nil, err
 	}
@@ -44,47 +44,37 @@ func serverMetrics(rc *plugin.RequestContext, client plugin.ClientStream) error 
 	if err != nil {
 		return err
 	}
-	enc := json.NewEncoder(client)
-	ticker := time.NewTicker(mongoMetricsInterval)
-	defer ticker.Stop()
-
-	var prev plugin.TableRow
-	var prevAt time.Time
-	for {
-		doc, err := serverStatusDoc(rc, s)
+	var rates plugin.CounterRates
+	return plugin.ServeMetrics(rc, client, mongoMetricsInterval, func(ctx context.Context, at time.Time) (map[string]any, error) {
+		doc, err := serverStatusDoc(ctx, s)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		frame := serverMetricsFrame(doc)
-		now := time.Now()
-		if prev != nil {
-			dt := now.Sub(prevAt).Seconds()
-			addMongoRate(frame, prev, "networkBytesIn", "networkInRate", dt)
-			addMongoRate(frame, prev, "networkBytesOut", "networkOutRate", dt)
-			for _, key := range []string{"insert", "query", "update", "delete", "getmore", "command"} {
-				addMongoRate(frame, prev, "ops_"+key, "ops_"+key+"Rate", dt)
-			}
-		}
-		prev, prevAt = frame, now
-		if err := enc.Encode(frame); err != nil {
-			return nil
-		}
-		select {
-		case <-client.Context().Done():
-			return nil
-		case <-rc.Ctx.Done():
-			return nil
-		case <-ticker.C:
-		}
-	}
+		rates.Apply(frame, at, mongoRates...)
+		return frame, nil
+	})
 }
+
+// mongoRates derives per-second traffic and operation rates from serverStatus
+// counters.
+var mongoRates = func() []plugin.RatePair {
+	pairs := []plugin.RatePair{
+		{Counter: "networkBytesIn", Rate: "networkInRate"},
+		{Counter: "networkBytesOut", Rate: "networkOutRate"},
+	}
+	for _, key := range []string{"insert", "query", "update", "delete", "getmore", "command"} {
+		pairs = append(pairs, plugin.RatePair{Counter: "ops_" + key, Rate: "ops_" + key + "Rate"})
+	}
+	return pairs
+}()
 
 func healthList(rc *plugin.RequestContext) (any, error) {
 	s, err := mongoSession(rc)
 	if err != nil {
 		return nil, err
 	}
-	status, err := serverStatusDoc(rc, s)
+	status, err := serverStatusDoc(rc.Ctx, s)
 	if err != nil {
 		return nil, err
 	}
@@ -120,8 +110,8 @@ func listCurrentOps(rc *plugin.RequestContext) (any, error) {
 	return pageRows(rc, rows)
 }
 
-func serverStatusDoc(rc *plugin.RequestContext, s *Session) (bson.M, error) {
-	ctx, cancel := commandContext(rc.Ctx, s)
+func serverStatusDoc(ctx context.Context, s *Session) (bson.M, error) {
+	ctx, cancel := commandContext(ctx, s)
 	defer cancel()
 	var doc bson.M
 	if err := s.client.Database("admin").RunCommand(ctx, bson.D{{Key: "serverStatus", Value: 1}}).Decode(&doc); err != nil {
@@ -276,17 +266,6 @@ func nonPrimaryIndexCount(rows []plugin.TableRow) int {
 	return count
 }
 
-func addMongoRate(frame, prev plugin.TableRow, cumKey, rateKey string, dt float64) {
-	if dt <= 0 {
-		return
-	}
-	cur, ok1 := floatValue(frame[cumKey])
-	old, ok2 := floatValue(prev[cumKey])
-	if ok1 && ok2 && cur >= old {
-		frame[rateKey] = (cur - old) / dt
-	}
-}
-
 func mapValue(value any) map[string]any {
 	return anyMap(value)
 }
@@ -322,23 +301,6 @@ func strValue(value any) string {
 		return ""
 	}
 	return strings.TrimSpace(fmt.Sprint(value))
-}
-
-func floatValue(value any) (float64, bool) {
-	switch n := value.(type) {
-	case int:
-		return float64(n), true
-	case int32:
-		return float64(n), true
-	case int64:
-		return float64(n), true
-	case float32:
-		return float64(n), true
-	case float64:
-		return n, true
-	default:
-		return 0, false
-	}
 }
 
 func intPtr(v int) *int {

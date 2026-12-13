@@ -1,36 +1,47 @@
 <script setup lang="ts">
-import {
-  computed,
-  nextTick,
-  onActivated,
-  onUnmounted,
-  reactive,
-  ref,
-} from "vue";
+import { computed, reactive, ref, watch } from "vue";
+import { useLocalStorage } from "@vueuse/core";
 import Button from "primevue/button";
-import InputText from "primevue/inputtext";
 import Select from "primevue/select";
-import VirtualScroller from "primevue/virtualscroller";
 import { useStream } from "@/composables/useStream";
+import { useNotify } from "@/composables/useNotify";
 import PanelLoader from "@/components/PanelLoader.vue";
 import type { DataSource, LogStreamConfig } from "@/types/projection";
 import type { PanelProps } from "../core/types";
 import StreamStatusBar from "./StreamStatusBar.vue";
 import { useStreamControls } from "../shared/useStreamControls";
-import { useLogBuffer, type LogLine } from "./useLogBuffer";
+import { useLogBuffer } from "./useLogBuffer";
+import { buildMatcher } from "./logview/logMatcher";
+import type { LogLevel } from "./logview/logLevel";
+import { useLogView } from "./logview/useLogView";
+import { MAX_DROPS, useLogResume } from "./logview/useLogResume";
+import { resumePoint } from "./logview/resumePoint";
+import { createFrameIntake } from "./logview/frameIntake";
+import type { LogLine } from "./logview/logLine";
+import LogLineDialog from "./logview/LogLineDialog.vue";
+import { logFileName, logFileText, saveText } from "./logview/logDownload";
+import LogToolbar from "./logview/LogToolbar.vue";
+import LogViewport from "./logview/LogViewport.vue";
+import LogRangePicker from "./logview/LogRangePicker.vue";
 
 const props = defineProps<PanelProps>();
 
-const MAX = 1000;
-// Wrapped lines have no fixed height, so virtualization past this threshold
-// only applies to the single-line mode.
-const VIRTUAL_THRESHOLD = 200;
-const LINE_HEIGHT = 18;
-const follow = ref(true);
-const wrap = ref(true);
-const filterText = ref("");
-const viewport = ref<HTMLElement | null>(null);
-const scroller = ref<InstanceType<typeof VirtualScroller> | null>(null);
+const MAX_LINES = 10_000;
+const REPLAY_FRAMES = 256;
+// One budget for the tab: parsed lines plus the frames kept for re-attaching.
+const LINE_BYTES = 40 * 1024 * 1024;
+const REPLAY_BYTES = 8 * 1024 * 1024;
+
+const notify = useNotify();
+const following = ref(true);
+const wrap = useLocalStorage("shellcn.logs.wrap", false);
+const timestamps = useLocalStorage("shellcn.logs.timestamps", true);
+const query = reactive({
+  text: "",
+  regex: false,
+  caseSensitive: false,
+  levels: [] as LogLevel[],
+});
 const reconnecting = ref(false);
 
 const cfg = computed(() => props.config as LogStreamConfig | undefined);
@@ -47,50 +58,156 @@ const {
   record: props.record,
 });
 
-// A reactive copy of the source: changing a control mutates its params and
-// reconnects, so the stream re-parameterizes (e.g. filter logs to one container).
+// A reactive copy of the source: a control or range change rewrites its params
+// and reconnects, so the stream re-parameterizes without remounting the panel.
 const liveSource = reactive<DataSource>({
   routeId: props.source?.routeId ?? "",
   method: props.source?.method,
   params: { ...(props.source?.params ?? {}) },
 });
 const streamSource = props.source ? liveSource : undefined;
-
-function scrollToBottom(): void {
-  if (!follow.value) return;
-  if (virtualized.value) {
-    scroller.value?.scrollToIndex(visibleLines.value.length - 1);
-    return;
-  }
-  if (viewport.value) {
-    viewport.value.scrollTop = viewport.value.scrollHeight;
-  }
-}
+const since = ref(liveSource.params?.since || "all");
+const tail = ref(liveSource.params?.tail ?? "");
 
 const {
   lines,
-  append: appendLine,
-  clear: clearLines,
-} = useLogBuffer(MAX, () => void nextTick(scrollToBottom));
+  parse,
+  push,
+  snapshot,
+  clear: clearBuffer,
+} = useLogBuffer(MAX_LINES, { maxBytes: LINE_BYTES });
+const sawTimestamp = ref(false);
+const expanded = ref<LogLine | null>(null);
 
-function append(frame: string): void {
-  let text = frame;
-  try {
-    const parsed = JSON.parse(frame) as { ts?: string; line?: string };
-    if (parsed.line) text = `${parsed.ts ? `${parsed.ts} ` : ""}${parsed.line}`;
-  } catch {
-    /* plain text frame */
-  }
-  appendLine(text);
+// Set while a resumed stream may replay lines the viewer already has.
+const intake = createFrameIntake();
+// Assigned once the stream status exists; frames can only arrive after that.
+let markProgress = (): void => {};
+
+function onFrame(frame: string): void {
+  const { lines: admitted, progressed } = intake.admit(parse(frame));
+  push(admitted);
+  if (progressed) markProgress();
 }
 
-const { status, error, reconnect } = useStream(
+const { status, error, closeCode, failureStatus, reconnect } = useStream(
   props.connectionId,
   streamSource,
   { resource: props.resource, record: props.record },
-  append,
-  { replayLimit: MAX },
+  onFrame,
+  { replayLimit: REPLAY_FRAMES, replayBytes: REPLAY_BYTES },
 );
+
+// A source that sends its backlog on every (re)open repeats lines unless it
+// honors `since` and the view has a timestamped line to resume from; one
+// without a backlog (a live feed) only ever sends new lines.
+function canResume(): boolean {
+  if (!cfg.value?.since && !cfg.value?.tail) return true;
+  if (!cfg.value?.since) return false;
+  // With nothing logged yet there is nothing to repeat: keep waiting.
+  const shown = snapshot();
+  return resumePoint(shown) !== null || shown.every((line) => line.system);
+}
+
+// Resumes from the last shown line's time; the boundary drops whatever the
+// runtime replays at or before it, so the view neither repeats nor skips
+// lines. The tail stays bounded because some runtimes (podman's k8s-file)
+// scan the whole log for `since` alone, and nothing past the buffer would be
+// kept anyway.
+async function resume(): Promise<void> {
+  if (!props.source) return;
+  const boundary = cfg.value?.since ? resumePoint(snapshot()) : null;
+  intake.resumeFrom(
+    boundary,
+    snapshot().some((line) => !line.system),
+  );
+  if (boundary) {
+    liveSource.params = {
+      ...liveSource.params,
+      since: boundary.since,
+      ...(cfg.value?.tail ? { tail: String(MAX_LINES) } : {}),
+    };
+  }
+  await onReconnect();
+}
+
+// Synchronous, so the boundary is current before the first replayed frame.
+watch(
+  status,
+  (next) => {
+    if (next === "open") intake.reopened(() => resumePoint(snapshot()));
+  },
+  { flush: "sync" },
+);
+
+const autoResume = useLogResume({
+  status,
+  closeCode,
+  failureStatus,
+  enabled: () => Boolean(props.source) && liveSource.params?.follow !== "false",
+  canResume,
+  resume,
+});
+markProgress = autoResume.progressed;
+const resumePhase = autoResume.phase;
+const resumeWaiting = computed(
+  () => autoResume.waiting.value && resumePhase.value === "retrying",
+);
+
+// The source stopped rather than the path failing: say so plainly.
+const settled = computed(() =>
+  ["restarting", "ended", "exhausted"].includes(resumePhase.value),
+);
+const statusNote = computed(() => {
+  switch (resumePhase.value) {
+    case "restarting":
+      return "Log ended — waiting for the source to restart";
+    case "ended":
+      return "Log ended";
+    case "exhausted":
+      return `Stopped after ${MAX_DROPS} attempts`;
+    default:
+      return undefined;
+  }
+});
+// A resumed stream that only replays known lines opens briefly while the
+// source is down; keep the ended state on screen instead of flickering.
+const barStatus = computed(() =>
+  settled.value && status.value === "open" ? "closed" : status.value,
+);
+
+function clearLines(): void {
+  intake.reset();
+  clearBuffer();
+}
+
+const matcher = computed(() =>
+  buildMatcher({
+    text: query.text,
+    regex: query.regex,
+    caseSensitive: query.caseSensitive,
+    levels: query.levels,
+  }),
+);
+const { visible, newLines } = useLogView(lines, matcher, following);
+watch(lines, (all) => {
+  if (
+    !sawTimestamp.value &&
+    all.length &&
+    all[all.length - 1].ts !== undefined
+  ) {
+    sawTimestamp.value = true;
+  }
+});
+
+async function manualReconnect(): Promise<void> {
+  if (!canResume()) {
+    restream();
+    return;
+  }
+  autoResume.reset();
+  await resume();
+}
 
 async function onReconnect(): Promise<void> {
   reconnecting.value = true;
@@ -101,191 +218,143 @@ async function onReconnect(): Promise<void> {
   }
 }
 
-// Re-stream with the current control selection. Clears the buffer so lines from the
-// previous selection don't interleave with the new one.
+// Re-stream with the current selection. The buffer is cleared so lines from
+// the previous selection don't interleave with the new one.
 function restream(): void {
   if (!props.source) return;
   applyControls(liveSource);
-  if (cfg.value?.allowPrevious) {
-    liveSource.params = {
-      ...liveSource.params,
-      previous: previous.value ? "true" : "false",
-    };
+  const params = { ...liveSource.params };
+  if (cfg.value?.allowPrevious)
+    params.previous = previous.value ? "true" : "false";
+  if (cfg.value?.since) {
+    if (since.value && since.value !== "all") params.since = since.value;
+    else delete params.since;
   }
+  if (cfg.value?.tail && tail.value) params.tail = tail.value;
+  liveSource.params = params;
+  autoResume.reset();
   clearLines();
+  following.value = true;
   void onReconnect();
 }
 
-const visibleLines = computed(() => {
-  const q = filterText.value.trim().toLowerCase();
-  if (!q) return lines.value;
-  return lines.value.filter((line) => line.search.includes(q));
-});
-const virtualized = computed(
-  () => !wrap.value && visibleLines.value.length > VIRTUAL_THRESHOLD,
-);
+function togglePrevious(): void {
+  previous.value = !previous.value;
+  restream();
+}
+
+function download(scope: "all" | "visible"): void {
+  const chosen = scope === "all" ? lines.value : visible.value;
+  if (!chosen.length) {
+    notify.info("Nothing to download", "No log lines are loaded yet.");
+    return;
+  }
+  const name = props.resource?.name ?? props.record?.name;
+  saveText(
+    logFileText(chosen, timestamps.value),
+    logFileName(typeof name === "string" ? name : undefined),
+  );
+}
+
 const hasLines = computed(() => lines.value.length > 0);
 const showInitialLoader = computed(
   () => !hasLines.value && status.value === "connecting",
 );
 const emptyText = computed(() =>
-  status.value === "open" ? "No log frames yet." : "No log frames received.",
+  status.value === "open" ? "Waiting for log lines…" : "No log lines received.",
 );
 
-// Built on demand: serializing the whole buffer on every append would undo the
-// batching. The object URL is released once the download has been handed off.
-let downloadUrl = "";
-function releaseDownload(): void {
-  if (!downloadUrl) return;
-  URL.revokeObjectURL(downloadUrl);
-  downloadUrl = "";
-}
-
-function download(): void {
-  releaseDownload();
-  const blob = new Blob([lines.value.map((line) => line.text).join("\n")], {
-    type: "text/plain;charset=utf-8",
-  });
-  const url = URL.createObjectURL(blob);
-  downloadUrl = url;
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = "logs.txt";
-  link.rel = "noopener";
-  // Some engines abort the transfer for a detached anchor or a URL revoked in
-  // the same tick, so connect the link and keep the blob alive for a moment.
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  setTimeout(() => {
-    if (downloadUrl === url) releaseDownload();
-  }, 1000);
-}
-
 void loadControls();
-onActivated(() => void nextTick(scrollToBottom));
-onUnmounted(releaseDownload);
 </script>
 
 <template>
   <div class="flex h-full flex-col bg-surface-0 dark:bg-surface-950">
     <StreamStatusBar
-      :status="status"
+      :status="barStatus"
       :error="error"
-      :reconnecting="reconnecting"
+      :reconnecting="reconnecting || resumeWaiting"
+      :note="statusNote"
+      :settled="settled"
+      :reconnect-label="
+        resumePhase === 'restarting' ? 'Reconnect now' : 'Reconnect'
+      "
       can-reconnect
-      @reconnect="onReconnect"
+      @reconnect="manualReconnect"
     />
-    <div
-      class="flex flex-wrap items-center gap-2 border-b border-surface-200 bg-surface-0 px-3 py-2 dark:border-surface-800 dark:bg-surface-950"
+    <LogToolbar
+      v-model:text="query.text"
+      v-model:regex="query.regex"
+      v-model:case-sensitive="query.caseSensitive"
+      v-model:levels="query.levels"
+      v-model:timestamps="timestamps"
+      v-model:wrap="wrap"
+      v-model:following="following"
+      :match-count="visible.length"
+      :total-count="lines.length"
+      :filtering="matcher.active"
+      :error="matcher.error"
+      :has-timestamps="sawTimestamp"
+      @clear="clearLines"
+      @download="download"
     >
-      <template v-for="ctrl in controls" :key="ctrl.param">
-        <div v-if="controlVisible(ctrl.param)" class="w-36 max-w-full min-w-0">
-          <Select
-            v-model="controlValues[ctrl.param]"
-            :options="controlOptions[ctrl.param] ?? []"
-            option-label="label"
-            option-value="value"
-            :placeholder="ctrl.label"
-            :aria-label="ctrl.label"
-            size="small"
-            @change="restream"
-          />
-        </div>
+      <template #controls>
+        <template v-for="ctrl in controls" :key="ctrl.param">
+          <div
+            v-if="controlVisible(ctrl.param)"
+            class="w-40 max-w-full min-w-0"
+          >
+            <Select
+              v-model="controlValues[ctrl.param]"
+              :options="controlOptions[ctrl.param] ?? []"
+              option-label="label"
+              option-value="value"
+              :placeholder="ctrl.label"
+              :aria-label="ctrl.label"
+              size="small"
+              @change="restream"
+            />
+          </div>
+        </template>
       </template>
-      <div class="min-w-0 flex-1">
-        <InputText
-          v-model="filterText"
-          size="small"
-          placeholder="Filter logs"
-          aria-label="Filter logs"
-        />
-      </div>
-      <div class="flex shrink-0 items-center gap-2">
-        <Button
-          type="button"
-          size="small"
-          severity="secondary"
-          :label="follow ? 'Following' : 'Follow'"
-          :aria-pressed="follow"
-          @click="follow = !follow"
-        />
-        <Button
-          type="button"
-          size="small"
-          severity="secondary"
-          :label="wrap ? 'Wrap' : 'No wrap'"
-          :aria-pressed="wrap"
-          @click="wrap = !wrap"
+      <template #range>
+        <LogRangePicker
+          v-model:since="since"
+          v-model:tail="tail"
+          :show-since="Boolean(cfg?.since)"
+          :show-tail="Boolean(cfg?.tail)"
+          :keep="MAX_LINES"
+          @change="restream"
         />
         <Button
           v-if="cfg?.allowPrevious"
           type="button"
           size="small"
-          severity="secondary"
+          :severity="previous ? 'primary' : 'secondary'"
           :label="previous ? 'Previous (on)' : 'Previous'"
           :aria-pressed="previous"
           title="Show logs from the previous (crashed) container instance"
-          @click="
-            previous = !previous;
-            restream();
-          "
+          @click="togglePrevious"
         />
-        <Button
-          type="button"
-          size="small"
-          severity="secondary"
-          label="Clear"
-          @click="clearLines"
-        />
-        <Button
-          type="button"
-          size="small"
-          severity="secondary"
-          label="Download"
-          @click="download"
-        />
-      </div>
-    </div>
-    <div
-      ref="viewport"
-      data-test="log-viewport"
-      role="log"
-      aria-live="polite"
-      class="min-h-0 flex-1 p-3 font-mono text-xs leading-relaxed text-surface-700 dark:text-surface-200"
-      :class="virtualized ? 'overflow-hidden' : 'overflow-auto'"
+      </template>
+    </LogToolbar>
+    <LogViewport
+      v-model:following="following"
+      :lines="visible"
+      :wrap="wrap"
+      :timestamps="timestamps"
+      :pattern="matcher.pattern"
+      :new-lines="newLines"
+      :new-lines-limit="MAX_LINES"
+      @expand="expanded = $event"
     >
-      <VirtualScroller
-        :key="virtualized ? 'virtual' : 'plain'"
-        ref="scroller"
-        :items="visibleLines"
-        :item-size="LINE_HEIGHT"
-        :disabled="!virtualized"
-        scroll-height="100%"
-        class="h-full"
-      >
-        <template #content="{ items, styleClass, contentRef, contentStyle }">
-          <div :ref="contentRef" :class="styleClass" :style="contentStyle">
-            <div
-              v-for="line in items as LogLine[]"
-              :key="line.id"
-              :class="
-                wrap ? 'wrap-anywhere whitespace-pre-wrap' : 'whitespace-pre'
-              "
-              :style="virtualized ? { height: `${LINE_HEIGHT}px` } : undefined"
-            >
-              {{ line.text }}
-            </div>
-          </div>
-        </template>
-      </VirtualScroller>
       <PanelLoader v-if="showInitialLoader" />
-      <div v-else-if="!hasLines" class="text-surface-500">
+      <div v-else-if="!hasLines" class="px-3 text-surface-500">
         {{ emptyText }}
       </div>
-      <div v-else-if="!visibleLines.length" class="text-surface-500">
+      <div v-else-if="!visible.length" class="px-3 text-surface-500">
         No matching log lines.
       </div>
-    </div>
+    </LogViewport>
+    <LogLineDialog :line="expanded" @close="expanded = null" />
   </div>
 </template>
