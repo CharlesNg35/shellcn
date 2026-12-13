@@ -63,6 +63,20 @@ export interface FrameStats {
   worstFrameMs: number;
 }
 
+// A streaming view stays usable when no frame freezes long enough to feel
+// stuck and the main thread is mostly free. Raw fps depends on the runner's
+// CPU and GPU (a shared CI runner reads 22-30 fps for a smooth view), so it is
+// logged but not gated.
+export const SMOOTH_WORST_FRAME_MS = 250;
+export const SMOOTH_MAX_BUSY_SHARE = 0.5;
+
+export function smoothness(frames: FrameStats, windowMs: number) {
+  return {
+    ...frames,
+    busyShare: Math.round((frames.longTaskMs / windowMs) * 100) / 100,
+  };
+}
+
 // Samples requestAnimationFrame cadence and long tasks in the page for `ms`.
 export async function measureFrames(
   page: Page,
