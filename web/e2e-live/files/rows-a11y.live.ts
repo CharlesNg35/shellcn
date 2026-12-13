@@ -16,12 +16,21 @@ const protocols: LiveProtocol[] = [
 
 const fileRows = (page: Page) => main(page).locator('[role="row"][data-row]');
 
+// The file panel only: the workspace chrome around it is checked elsewhere.
+// The upload Button is the control; FileUpload's native input behind it only
+// receives the chosen files.
+const PANEL = '[role="tabpanel"]';
+const UPLOAD_INPUT = 'input[type="file"]';
+
 // label-content-name-mismatch is experimental in axe, so it is asked for by
 // name on top of the WCAG rule set.
 async function rowViolations(page: Page): Promise<string[]> {
-  const wcag = await a11yViolations(page, { include: "main" });
+  const wcag = await a11yViolations(page, {
+    include: PANEL,
+    exclude: UPLOAD_INPUT,
+  });
   const naming = await new AxeBuilder({ page })
-    .include("main")
+    .include(PANEL)
     .withRules(["label-content-name-mismatch"])
     .analyze();
   return [
