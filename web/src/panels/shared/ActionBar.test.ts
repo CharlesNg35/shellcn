@@ -9,7 +9,8 @@ import { installFetch } from "@/test/fetchMock";
 import { useDockStore } from "@/stores/dock";
 import ActionBar from "./ActionBar.vue";
 import BulkResultDialog from "./BulkResultDialog.vue";
-import { bulkResult } from "./bulkResult";
+import { bulkResult, lastBulkResult } from "./bulkResult";
+import LastBulkResultButton from "./LastBulkResultButton.vue";
 import { RiskLevel, type Action } from "@/types/projection";
 
 const stop: Action = {
@@ -1051,6 +1052,28 @@ describe("ActionBar", () => {
     dialogButton("Done")!.click();
     await flushPromises();
     expect(bulkResult.value).toBeNull();
+
+    // The toast may have expired: the toolbar entry reopens the same result
+    // until the next action starts.
+    const reopen = mount(LastBulkResultButton, {
+      attachTo: document.body,
+      props: { connectionId: "c1" },
+    });
+    await reopen.find("button").trigger("click");
+    await flushPromises();
+    expect(bulkResult.value?.title).toBe("Delete 5 rows");
+    expect(
+      mount(LastBulkResultButton, { props: { connectionId: "other" } }).html(),
+    ).not.toContain("button");
+    bulkResult.value = null;
+    const next = mount(ActionBar, {
+      props: { connectionId: "c1", actions: [del], records: [records[1]] },
+    });
+    await next.find("button").trigger("click");
+    await flushPromises();
+    expect(lastBulkResult.value).toBeNull();
+    next.unmount();
+    reopen.unmount();
     results.unmount();
   });
 

@@ -22,7 +22,12 @@ import {
   type ActionTarget,
   type ConfirmContext,
 } from "./actionTarget";
-import { showBulkResult, type BulkResult } from "./bulkResult";
+import {
+  forgetBulkResult,
+  keepBulkResult,
+  showBulkResult,
+  type BulkResult,
+} from "./bulkResult";
 import { withAction } from "@/composables/toastAction";
 import type { ConfirmView } from "./ActionConfirmDialog.vue";
 import { runBulk } from "./runBulk";
@@ -330,6 +335,7 @@ export function useActionRunner(opts: ActionRunnerOptions) {
     } else {
       const errors = new Map(failed.map((f) => [f.target, f.error]));
       const result: BulkResult = {
+        connectionId: opts.connectionId(),
         title,
         noun: action.noun ?? ITEM,
         outcomes: list.map((t, i) => {
@@ -349,6 +355,7 @@ export function useActionRunner(opts: ActionRunnerOptions) {
         lines.push(`…and ${failed.length - LISTED_FAILURES} more`);
       }
       error.value = `${failed.length} of ${total} failed.`;
+      keepBulkResult(result);
       toast.add(
         withAction(
           {
@@ -393,6 +400,7 @@ export function useActionRunner(opts: ActionRunnerOptions) {
   }
 
   function run(action: Action, on: ActionTarget[]): void {
+    forgetBulkResult();
     const panel = opts.panel?.() ?? null;
     targets.value = uniqueTargets(
       on.map((t) => ({ ...t, panel: t.panel ?? panel })),

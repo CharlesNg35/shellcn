@@ -106,6 +106,7 @@ import {
   type ColumnLayoutState,
 } from "./columns/useColumnLayout";
 import { MIN_COLUMN_PX } from "./columns/columnSizing";
+import LastBulkResultButton from "../shared/LastBulkResultButton.vue";
 import ColumnChooser from "./columns/ColumnChooser.vue";
 import ColumnHeader from "./columns/ColumnHeader.vue";
 import ColumnResizeHandle from "./columns/ColumnResizeHandle.vue";
@@ -1911,6 +1912,7 @@ onUnmounted(() => {
         @done="onActionDone"
       />
       <div class="ml-auto flex min-w-0 shrink items-center gap-2">
+        <LastBulkResultButton :connection-id="connectionId" />
         <ColumnChooser v-if="columns.length > 1" :layout="layout" />
         <Button
           type="button"

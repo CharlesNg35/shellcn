@@ -301,7 +301,7 @@ onBeforeUnmount(() => {
           type="button"
           variant="link"
           size="small"
-          class="-ml-2"
+          class="mt-1 self-start"
           :label="item.action.label"
           @click="runAction(item)"
         />
