@@ -29,9 +29,23 @@ var (
 // classifyingSentinels prefix a message that already says what went wrong
 // (a driver's or server's own text). The others ("not found", "already
 // exists", "conflict", "not supported") often precede a bare noun such as
-// `protocol "x"` and carry the meaning, so they stay.
+// `protocol "x"` and carry the meaning, so they stay unless the message
+// after them says the same again (namingSentinels).
 var classifyingSentinels = []error{
 	ErrInvalidInput, ErrUnauthorized, ErrForbidden, ErrUnavailable, ErrTooLarge,
+}
+
+// namingSentinels are dropped as a prefix only when the rest of the message
+// repeats what they mean: "not found: collection users not found" reads
+// "collection users not found", while "not found: protocol "x"" stays.
+var namingSentinels = []struct {
+	err   error
+	words []string
+}{
+	{ErrNotFound, []string{"not found", "no such", "does not exist", "doesn't exist", "unknown"}},
+	{ErrAlreadyExists, []string{"already exists", "already exist", "exists"}},
+	{ErrConflict, []string{"conflict", "in use", "already"}},
+	{ErrNotSupported, []string{"not supported", "unsupported", "not implemented"}},
 }
 
 // AgentOfflineMessage is how any failure caused by a lost agent tunnel reads.
@@ -58,12 +72,29 @@ func UserMessage(err error) string {
 				trimmed = true
 			}
 		}
+		for _, s := range namingSentinels {
+			prefix := s.err.Error() + ": "
+			if strings.HasPrefix(msg, prefix) && errors.Is(err, s.err) && repeats(msg[len(prefix):], s.words) {
+				msg = msg[len(prefix):]
+				trimmed = true
+			}
+		}
 	}
 	var explained *explainedError
 	if errors.As(err, &explained) && msg == explained.Error() {
 		return withoutResolver(explained.msg)
 	}
 	return withoutResolver(msg)
+}
+
+func repeats(rest string, words []string) bool {
+	lower := strings.ToLower(rest)
+	for _, w := range words {
+		if strings.Contains(lower, w) {
+			return true
+		}
+	}
+	return false
 }
 
 // A failed Go name lookup names the resolver it asked ("lookup db on

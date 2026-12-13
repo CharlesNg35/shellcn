@@ -112,6 +112,9 @@ const (
 	ColumnBool         ColumnType = "bool"
 	ColumnJSON         ColumnType = "json"
 	ColumnIcon         ColumnType = "icon"
+	// ColumnList shows a list of names (roles, policies, subjects) as chips;
+	// a string reads as one item.
+	ColumnList ColumnType = "list"
 )
 
 // ColumnEditor selects the input used when a table column is explicitly editable.

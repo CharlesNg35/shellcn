@@ -49,6 +49,20 @@ func TestTLSSettingsReadsTheGroupBack(t *testing.T) {
 	}
 }
 
+func TestTLSGroupDefaultMatchesItsReader(t *testing.T) {
+	group := TLSGroupDefault("", "api", plugin.TLSVerifyFull)
+	if group.Fields[0].Default != plugin.TLSVerifyFull {
+		t.Fatalf("mode default = %v", group.Fields[0].Default)
+	}
+	if got := TLSSettingsDefault(plugin.ConnectConfig{}, "api.example", "", plugin.TLSVerifyFull).Mode; got != plugin.TLSVerifyFull {
+		t.Fatalf("unset mode read as %q", got)
+	}
+	cfg := plugin.ConnectConfig{Config: map[string]any{TLSMode: plugin.TLSRequire}}
+	if got := TLSSettingsDefault(cfg, "h", "", plugin.TLSVerifyFull).Mode; got != plugin.TLSRequire {
+		t.Fatalf("a chosen mode must win, got %q", got)
+	}
+}
+
 func TestAuthConditions(t *testing.T) {
 	inline := InlineAuth("password", "credential_id", "auth_cert")
 	stored := StoredAuth("credential", "credential_id")

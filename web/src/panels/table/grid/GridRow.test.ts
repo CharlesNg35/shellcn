@@ -51,14 +51,14 @@ function context(): GridContext {
 const columns: ColumnSpec[] = [{ key: "name", label: "Name" }];
 const row: Row = { id: 1, name: "alpha" };
 
-function mountRow(lite: boolean) {
+function mountRow(lite: boolean, cols = columns, data = row) {
   return mount(
     defineComponent({
       components: { GridRow },
       props: { lite: Boolean },
       setup() {
         provideGrid(context());
-        return { row, columns };
+        return { row: data, columns: cols };
       },
       template: `<table><tbody><GridRow :row="row" rid="1" :position="2" :columns="columns" :selected="false" :menu-open="false" :editing-key="null" :lite="lite" /></tbody></table>`,
     }),
@@ -87,5 +87,23 @@ describe("GridRow", () => {
     const w = mountRow(false);
     await w.setProps({ lite: true });
     expect(w.find(menu).exists()).toBe(true);
+  });
+
+  it("shows a list column as chips, folding the rest into a +N chip", () => {
+    const roles: ColumnSpec[] = [
+      { key: "roles", label: "Roles", type: "list" },
+    ];
+    const w = mountRow(false, roles, {
+      id: 1,
+      roles: ["admin", "reader", "writer", "audit", "ops"],
+    });
+    expect(w.text()).toContain("admin");
+    expect(w.text()).toContain("writer");
+    expect(w.text()).not.toContain("audit");
+    expect(w.text()).toContain("+2");
+    expect(w.find('[aria-label="2 more: audit, ops"]').exists()).toBe(true);
+    expect(w.find("[data-list-chips]").attributes("title")).toBe(
+      "admin, reader, writer, audit, ops",
+    );
   });
 });

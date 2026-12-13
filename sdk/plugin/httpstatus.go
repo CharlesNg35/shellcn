@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 )
 
 // httpStatuses is the one mapping between typed errors and HTTP statuses:
@@ -48,19 +49,30 @@ func HTTPStatusFor(err error) (int, bool) {
 
 // ErrorForHTTPStatus wraps message (the status text when blank) in the typed
 // error an upstream's HTTP status means, so the browser gets the matching
-// status back. overrides add or replace statuses for one upstream. A 2xx and
-// 304 Not Modified are no error. Another 3xx is an unexpected redirect (often
-// to a login page), and an unmapped status is ErrUnavailable naming it; a
-// client that follows redirects never passes a 3xx here.
+// status back. overrides add or replace statuses for one upstream.
+//
+// A 2xx and 304 Not Modified are no error: it returns nil, so a caller may
+// pass every response through it (`if err := ErrorForHTTPStatus(...); err !=
+// nil`). Another 3xx is an unexpected redirect (often to a login page), and
+// an unmapped status is ErrUnavailable naming it; a client that follows
+// redirects never passes a 3xx here. ServiceErrorForHTTPStatus names the
+// service in those messages.
 func ErrorForHTTPStatus(status int, message string, overrides map[int]error) error {
+	return ServiceErrorForHTTPStatus("upstream", status, message, overrides)
+}
+
+// ServiceErrorForHTTPStatus is ErrorForHTTPStatus naming the service that
+// answered ("Vault returned 502: Bad Gateway") instead of "upstream".
+func ServiceErrorForHTTPStatus(service string, status int, message string, overrides map[int]error) error {
 	if (status >= 200 && status < 300) || status == http.StatusNotModified {
 		return nil
 	}
+	service = cmp.Or(strings.TrimSpace(service), "upstream")
 	if status >= 300 && status < 400 {
 		if sentinel := errorForStatus(status, overrides); sentinel != nil {
 			return fmt.Errorf("%w: %s", sentinel, cmp.Or(message, http.StatusText(status)))
 		}
-		return fmt.Errorf("%w: upstream answered with an unexpected redirect (%d)", ErrUnavailable, status)
+		return fmt.Errorf("%w: %s answered with an unexpected redirect (%d)", ErrUnavailable, service, status)
 	}
 	if message == "" {
 		message = http.StatusText(status)
@@ -68,7 +80,7 @@ func ErrorForHTTPStatus(status int, message string, overrides map[int]error) err
 	if sentinel := errorForStatus(status, overrides); sentinel != nil {
 		return fmt.Errorf("%w: %s", sentinel, message)
 	}
-	return fmt.Errorf("%w: upstream returned %d: %s", ErrUnavailable, status, message)
+	return fmt.Errorf("%w: %s returned %d: %s", ErrUnavailable, service, status, message)
 }
 
 func errorForStatus(status int, overrides map[int]error) error {

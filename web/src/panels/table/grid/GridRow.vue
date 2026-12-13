@@ -11,6 +11,8 @@ import {
 } from "@/types/projection";
 import StatusBadge from "../../shared/StatusBadge.vue";
 import BoolValue from "../../shared/BoolValue.vue";
+import ListChips from "../../shared/ListChips.vue";
+import { listItems } from "../../shared/listValue";
 import { boolValue } from "../../specialized/objectDetailFormat";
 import GridCellEditor from "./GridCellEditor.vue";
 import { useGrid } from "./gridContext";
@@ -114,6 +116,11 @@ const CELL = gridClasses.bodyCell;
           :value="row[col.key]"
           :text="g.display(row, col)"
           :severities="col.severities"
+        />
+        <ListChips
+          v-else-if="col.type === ColumnType.List && listItems(row[col.key])"
+          :items="listItems(row[col.key])!"
+          :max="3"
         />
         <BoolValue
           v-else-if="boolValue(row[col.key], col.type) !== null"

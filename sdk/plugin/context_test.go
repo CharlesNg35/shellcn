@@ -164,8 +164,8 @@ func TestValidateSchemaAcceptsMultipartFormValues(t *testing.T) {
 }
 
 func TestParamOrQuery(t *testing.T) {
-	rc := plugin.NewRequestContext(context.Background(), plugin.User{}, nil, map[string]string{"db": "app"}, url.Values{"p.db": {"other"}, "p.schema": {"public"}, "table": {"t"}}, nil)
-	for name, want := range map[string]string{"db": "app", "schema": "public", "table": ""} {
+	rc := plugin.NewRequestContext(context.Background(), plugin.User{}, nil, map[string]string{"db": "app", "blank": "  "}, url.Values{"p.db": {"other"}, "p.schema": {" public\n"}, "table": {"t"}, "p.blank": {" fallback "}}, nil)
+	for name, want := range map[string]string{"db": "app", "schema": "public", "table": "", "blank": "fallback"} {
 		if got := rc.ParamOrQuery(name); got != want {
 			t.Errorf("ParamOrQuery(%s) = %q, want %q", name, got, want)
 		}

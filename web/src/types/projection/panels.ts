@@ -58,6 +58,7 @@ export const ColumnType = {
   Bool: "bool",
   Json: "json",
   Icon: "icon",
+  List: "list",
 } as const;
 export type ColumnType = (typeof ColumnType)[keyof typeof ColumnType];
 

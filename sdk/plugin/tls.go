@@ -13,6 +13,9 @@ import (
 //   - verify-ca verifies the certificate chain against the CA (the system pool
 //     when none is given) but not the host name;
 //   - verify-full verifies the chain and that the certificate names Host.
+//
+// Every mode sends Host as the server name (SNI); only verify-full checks the
+// certificate against it.
 const (
 	TLSDisable    = "disable"
 	TLSRequire    = "require"
@@ -23,11 +26,24 @@ const (
 // TLSSettings are a connection's TLS choices: the mode, the host verify-full
 // checks the certificate against, a PEM CA bundle, and a client certificate
 // as one PEM holding the certificate and its private key.
+//
+// A client that dials several servers (a cluster's seed list) sets MultiHost
+// and leaves Host blank: the server name stays empty for the client to set
+// per dialled host, as tls.Dial and most cluster drivers do, or the plugin
+// calls ConfigFor(host) for each dial. Go refuses a verifying handshake with
+// no server name, so verify-full never passes unchecked.
 type TLSSettings struct {
 	Mode              string
 	Host              string
+	MultiHost         bool
 	CACertificate     string
 	ClientCertificate string
+}
+
+// ConfigFor is Config for one dialled host of a MultiHost client.
+func (s TLSSettings) ConfigFor(host string) (*tls.Config, error) {
+	s.Host, s.MultiHost = host, false
+	return s.Config()
 }
 
 // Config is the client tls.Config for the settings, nil when TLS is disabled.
@@ -47,12 +63,12 @@ func (s TLSSettings) Config() (*tls.Config, error) {
 		}
 		cfg.RootCAs = pool
 	}
+	cfg.ServerName = s.Host
 	switch {
 	case s.Mode == TLSVerifyFull:
-		if s.Host == "" {
+		if s.Host == "" && !s.MultiHost {
 			return nil, fmt.Errorf("%w: verify-full needs the server host name to check", ErrInvalidInput)
 		}
-		cfg.ServerName = s.Host
 	case s.Mode == TLSVerifyCA || cfg.RootCAs != nil:
 		// Go verifies the host name with the chain; verify-ca checks the chain
 		// alone, so the built-in check is replaced, not skipped.

@@ -221,6 +221,35 @@ test("docker depth: image pull streams progress to a done state", async ({
   ).not.toBe("");
 });
 
+test("docker depth: an image's tags read as chips", async ({
+  page,
+  connectLive,
+}) => {
+  docker(
+    "exec",
+    engine,
+    "docker",
+    "image",
+    "tag",
+    "alpine:3.20",
+    "alpine:live-chip",
+  );
+  await connectLive("docker");
+  await openTreeItem(page, "Images");
+  await expectRow(page, "alpine");
+  await row(page, "alpine")
+    .first()
+    .getByRole("button", { name: "Row actions" })
+    .click();
+  await page.getByRole("menuitem", { name: "Open" }).click();
+  const chips = main(page).locator("[data-list-chips]").first();
+  await expect(chips).toBeVisible({ timeout: 20_000 });
+  await expect(chips).toContainText("alpine:3.20");
+  await expect(chips).toContainText("alpine:live-chip");
+  await snap(page, "image-tags-chips");
+  docker("exec", engine, "docker", "image", "rm", "alpine:live-chip");
+});
+
 test("swarm depth: secrets and configs with their services, one-click node availability", async ({
   page,
   connectLive,

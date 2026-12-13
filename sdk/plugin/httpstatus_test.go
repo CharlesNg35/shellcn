@@ -71,3 +71,21 @@ func TestHTTPStatusFor(t *testing.T) {
 		t.Error("an untyped error has no status")
 	}
 }
+
+func TestServiceErrorForHTTPStatusNamesTheService(t *testing.T) {
+	if err := ServiceErrorForHTTPStatus("Vault", http.StatusNoContent, "", nil); err != nil {
+		t.Fatalf("204 = %v, want no error", err)
+	}
+	for status, want := range map[int]string{
+		http.StatusBadGateway: "unavailable: Vault returned 502: Bad Gateway",
+		http.StatusFound:      "unavailable: Vault answered with an unexpected redirect (302)",
+		http.StatusNotFound:   "not found: Not Found",
+	} {
+		if err := ServiceErrorForHTTPStatus("Vault", status, "", nil); err == nil || err.Error() != want {
+			t.Errorf("%d: got %v, want %q", status, err, want)
+		}
+	}
+	if err := ServiceErrorForHTTPStatus(" ", http.StatusBadGateway, "x", nil); err.Error() != "unavailable: upstream returned 502: x" {
+		t.Errorf("blank service: %v", err)
+	}
+}

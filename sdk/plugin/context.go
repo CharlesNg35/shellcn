@@ -269,12 +269,12 @@ func (rc *RequestContext) Param(name string) string {
 
 // ParamOrQuery reads a route value from the path param name or, when the
 // route template does not declare it, the "p.<name>" query value generic
-// panels send.
+// panels send. Surrounding space is trimmed; a value of only space is "".
 func (rc *RequestContext) ParamOrQuery(name string) string {
-	if v := rc.Param(name); v != "" {
+	if v := strings.TrimSpace(rc.Param(name)); v != "" {
 		return v
 	}
-	return rc.Query().Get("p." + name)
+	return strings.TrimSpace(rc.Query().Get("p." + name))
 }
 
 // ParamList splits a param that carries several values joined by sep — e.g. a

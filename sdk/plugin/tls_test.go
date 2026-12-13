@@ -45,8 +45,20 @@ func TestTLSSettingsConfig(t *testing.T) {
 		}
 	}
 	req, err := TLSSettings{Mode: TLSRequire, Host: "db"}.Config()
-	if err != nil || !req.InsecureSkipVerify || req.ServerName != "" {
-		t.Errorf("require = %+v, %v", req, err)
+	if err != nil || !req.InsecureSkipVerify || req.ServerName != "db" {
+		t.Errorf("require = %+v, %v; want SNI db without verifying", req, err)
+	}
+	ca, err := TLSSettings{Mode: TLSVerifyCA, Host: "db", CACertificate: cert}.Config()
+	if err != nil || ca.ServerName != "db" || ca.VerifyConnection == nil {
+		t.Errorf("verify-ca = %+v, %v; want SNI db and the chain check", ca, err)
+	}
+	multi, err := TLSSettings{Mode: TLSVerifyFull, MultiHost: true, CACertificate: cert}.Config()
+	if err != nil || multi.InsecureSkipVerify || multi.ServerName != "" {
+		t.Errorf("multi-host verify-full = %+v, %v; want the server name left to each dial", multi, err)
+	}
+	one, err := TLSSettings{Mode: TLSVerifyFull, MultiHost: true, CACertificate: cert}.ConfigFor("n2.cluster")
+	if err != nil || one.InsecureSkipVerify || one.ServerName != "n2.cluster" {
+		t.Errorf("ConfigFor = %+v, %v", one, err)
 	}
 	full, err := TLSSettings{Mode: TLSVerifyFull, Host: "db.internal", CACertificate: cert, ClientCertificate: cert + key}.Config()
 	if err != nil || full.InsecureSkipVerify || full.ServerName != "db.internal" || full.RootCAs == nil || len(full.Certificates) != 1 {

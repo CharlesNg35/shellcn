@@ -18,11 +18,13 @@ func (c ConnectConfig) StringOr(key, def string) string {
 }
 
 // IntIn returns the number at key (12 or "12") clamped to [low, high], or def
-// when it is absent or not a number. A fraction is truncated. Both bounds are
+// when it is absent or not a number. A fraction is truncated. While low is
+// positive, zero or a negative number reads as unset and is def too, so a
+// cleared form field does not turn into the minimum. Both bounds are
 // required; pick a real ceiling for counts such as pool sizes.
 func (c ConnectConfig) IntIn(key string, def, low, high int) int {
 	n, ok := numberOrText(c.Config[key])
-	if !ok || math.IsNaN(n) {
+	if !ok || math.IsNaN(n) || low > 0 && n <= 0 {
 		return def
 	}
 	return int(max(float64(low), min(float64(high), math.Trunc(n))))
