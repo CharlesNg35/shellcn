@@ -1,6 +1,10 @@
 package server
 
-import "net/http"
+import (
+	"net/http"
+
+	"github.com/charlesng35/shellcn/internal/weborigin"
+)
 
 // secureRequest reports whether browsers reach the app over HTTPS. A
 // configured public URL is authoritative; otherwise the request decides,
@@ -34,5 +38,9 @@ func (s *Server) publicOrigins() []string {
 	if s.deps.PublicURL == nil {
 		return nil
 	}
-	return []string{s.deps.PublicURL.Scheme + "://" + s.deps.PublicURL.Host}
+	o, ok := weborigin.From(s.deps.PublicURL.Scheme, s.deps.PublicURL.Host)
+	if !ok {
+		return nil
+	}
+	return []string{o.Serialized()}
 }

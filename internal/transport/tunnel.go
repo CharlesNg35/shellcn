@@ -157,17 +157,43 @@ type AgentConnectResponse struct {
 	Proxy     AgentProxyTarget `json:"proxy,omitzero"`
 }
 
+// DefaultTunnelMessageLimit caps one websocket message on an agent tunnel.
+const DefaultTunnelMessageLimit int64 = 1 << 20
+
+// MinTunnelMessageLimit is the largest message yamux sends: a frame body is at
+// most one stream window (256 KiB) and its header is written on its own.
+const MinTunnelMessageLimit int64 = 256 << 10
+
+// TunnelMessageLimit is limit, or the default when it is not positive, raised
+// to the floor so a configured value can never break the tunnel.
+func TunnelMessageLimit(limit int64) int64 {
+	if limit <= 0 {
+		return DefaultTunnelMessageLimit
+	}
+	return max(limit, MinTunnelMessageLimit)
+}
+
+// TunnelConn adapts a tunnel websocket to a byte stream. NetConn lifts the
+// read limit, so it is set again: a peer must not make the other side buffer
+// an arbitrarily large message.
+func TunnelConn(ctx context.Context, c *websocket.Conn, limit int64) net.Conn {
+	nc := websocket.NetConn(ctx, c, websocket.MessageBinary)
+	c.SetReadLimit(TunnelMessageLimit(limit))
+	return nc
+}
+
 // ServeGatewayTunnel runs the gateway side of an agent tunnel over an already
 // authenticated WebSocket. The gateway is the yamux *client* (it opens a stream
 // per upstream dial); the in-target agent is the yamux *server* (it accepts each
 // stream and proxies it to the declared target). The connection's dialer is
-// registered for the lifetime of the tunnel and removed when it closes.
+// registered for the lifetime of the tunnel and removed when it closes. limit
+// caps one incoming websocket message (see TunnelMessageLimit).
 //
 // It blocks until the tunnel is torn down. onRegistered runs after the dialer is
 // registered and before the function starts waiting for tunnel teardown. The
 // bool return is true when this tunnel was still the active registration at
 // close; false means it had already been replaced by a newer tunnel.
-func ServeGatewayTunnel(ctx context.Context, c *websocket.Conn, connectionID string, reg *Registry, forward bool, onRegistered func() error) (bool, error) {
+func ServeGatewayTunnel(ctx context.Context, c *websocket.Conn, connectionID string, reg *Registry, forward bool, limit int64, onRegistered func() error) (bool, error) {
 	tunnelCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	go func() {
@@ -177,7 +203,7 @@ func ServeGatewayTunnel(ctx context.Context, c *websocket.Conn, connectionID str
 		}
 	}()
 
-	nc := websocket.NetConn(tunnelCtx, c, websocket.MessageBinary)
+	nc := TunnelConn(tunnelCtx, c, limit)
 
 	cfg := yamux.DefaultConfig()
 	cfg.EnableKeepAlive = true

@@ -767,7 +767,7 @@ func networkRowFromInspect(res dockerclient.NetworkInspectResult) Row {
 		"internal":   n.Internal,
 		"attachable": n.Attachable,
 		"ingress":    n.Ingress,
-		"createdAt":  n.Created.String(),
+		"createdAt":  rfc3339(n.Created),
 		"compose":    n.Labels[ComposeProjectLabel],
 		"ref":        plugin.ResourceIdentity{Kind: "network", Name: n.Name, UID: n.ID},
 	}

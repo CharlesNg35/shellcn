@@ -1027,7 +1027,7 @@ func NetworkRows(items []network.Summary) []Row {
 			"internal":   n.Internal,
 			"attachable": n.Attachable,
 			"ingress":    n.Ingress,
-			"createdAt":  n.Created.String(),
+			"createdAt":  rfc3339(n.Created),
 			"compose":    n.Labels[ComposeProjectLabel],
 			"ref":        plugin.ResourceIdentity{Kind: "network", Name: n.Name, UID: n.ID},
 		})
@@ -1584,6 +1584,13 @@ func shortID(id string) string {
 		return id[:12]
 	}
 	return id
+}
+
+func rfc3339(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	return t.UTC().Format(time.RFC3339)
 }
 
 func unixTime(sec int64) string {

@@ -764,6 +764,9 @@ Every stream caps a single incoming message at `server.stream_message_limit`
 (default 4 MiB). A larger message closes the stream with status 1009 (message
 too big) before a plugin sees it. The limit is per message, not per stream:
 the terminal sends a large paste in pieces of at most 256 Ki characters.
+Agent tunnels cap a message the same way at `server.tunnel_message_limit`
+(default 1 MiB, never below the 256 KiB yamux frame the tunnel sends); the
+agent applies the default to what the gateway sends.
 
 ### 7.5 Stream failures carry a meaningful reason
 
