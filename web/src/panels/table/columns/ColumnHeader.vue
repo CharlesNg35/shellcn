@@ -118,7 +118,7 @@ const title = computed(() =>
       v-if="sortable && !sorted"
       :icon="{ type: 'lucide', value: 'arrow-up-down' }"
       :size="12"
-      class="mx-0.5 text-surface-400 @max-[8rem]/th:hidden"
+      class="mx-0.5 text-muted-color @max-[8rem]/th:hidden"
       aria-hidden="true"
       data-test="sort-hint"
     />

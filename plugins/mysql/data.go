@@ -98,7 +98,7 @@ func rowsWhere(req plugin.PageRequest, cols, patterns []string) (string, []any, 
 }
 
 // foreignKeys maps each FK column to the referenced table's ref, attached under
-// the generic "_links" field the grid renders as links.
+// the row's plugin.RowLinks entry, which the grid renders as links.
 func foreignKeys(ctx context.Context, s *Session, database, table string) (map[string]plugin.ResourceIdentity, error) {
 	rows, err := queryRows(ctx, s, `
 SELECT COLUMN_NAME AS col, REFERENCED_TABLE_SCHEMA AS ref_schema, REFERENCED_TABLE_NAME AS ref_table
