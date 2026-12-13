@@ -41,7 +41,7 @@ const linkNote = computed(() => {
     aria-label="Span details"
   >
     <div class="flex items-start justify-between gap-2">
-      <p class="text-xs text-surface-400 uppercase">{{ service }}</p>
+      <p class="text-xs text-muted-color uppercase">{{ service }}</p>
       <Button
         type="button"
         severity="secondary"
@@ -71,25 +71,25 @@ const linkNote = computed(() => {
     </p>
     <dl class="mt-4 space-y-2 text-sm">
       <div>
-        <dt class="text-surface-400">Span ID</dt>
+        <dt class="text-muted-color">Span ID</dt>
         <dd class="font-mono text-xs wrap-break-word">{{ row.span.id }}</dd>
       </div>
       <div v-if="row.span.parentId">
-        <dt class="text-surface-400">Parent</dt>
+        <dt class="text-muted-color">Parent</dt>
         <dd class="font-mono text-xs wrap-break-word">
           {{ row.span.parentId }}
         </dd>
       </div>
       <div>
-        <dt class="text-surface-400">Start</dt>
+        <dt class="text-muted-color">Start</dt>
         <dd>+{{ formatSpanMs(row.start - traceStart) }}</dd>
       </div>
       <div>
-        <dt class="text-surface-400">Duration</dt>
+        <dt class="text-muted-color">Duration</dt>
         <dd>{{ formatSpanMs(row.duration) }}</dd>
       </div>
       <div v-if="row.childCount">
-        <dt class="text-surface-400">Child spans</dt>
+        <dt class="text-muted-color">Child spans</dt>
         <dd>{{ row.childCount }}</dd>
       </div>
     </dl>

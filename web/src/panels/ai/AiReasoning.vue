@@ -21,7 +21,7 @@ const preview = computed(() => {
       text
       severity="secondary"
       size="small"
-      class="flex items-center gap-1 text-xs text-surface-400 hover:text-surface-600 dark:hover:text-surface-200"
+      class="flex items-center gap-1 text-xs text-muted-color hover:text-surface-600 dark:hover:text-surface-200"
       :aria-expanded="expanded"
       @click="expanded = !expanded"
     >

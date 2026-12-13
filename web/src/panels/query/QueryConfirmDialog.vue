@@ -9,7 +9,7 @@ const emit = defineEmits<{ confirm: [] }>();
 
 <template>
   <Dialog v-model:visible="visible" modal header="Confirm execution">
-    <p class="mb-4 text-sm text-surface-500" role="alert">
+    <p class="mb-4 text-sm text-muted-color" role="alert">
       {{ message }}
     </p>
     <div class="flex justify-end gap-2">

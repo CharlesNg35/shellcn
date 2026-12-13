@@ -200,7 +200,7 @@ function onFilterEnter(): void {
       </Button>
       <span
         v-if="blockedReason"
-        class="inline-flex min-w-0 items-center gap-1 text-xs text-surface-500 dark:text-surface-400"
+        class="inline-flex min-w-0 items-center gap-1 text-xs text-muted-color"
         role="note"
         :title="blockedReason"
       >
@@ -286,7 +286,7 @@ function onFilterEnter(): void {
             severity="secondary"
             size="small"
             :pt="{
-              root: 'absolute top-1/2 right-1.5 h-7 w-7 -translate-y-1/2 p-0 text-surface-400',
+              root: 'absolute top-1/2 right-1.5 h-7 w-7 -translate-y-1/2 p-0 text-muted-color',
             }"
             @click="filter = ''"
           >
@@ -438,7 +438,7 @@ function onFilterEnter(): void {
 
     <p
       v-if="statusLabel"
-      class="mt-2 truncate text-xs text-surface-500 dark:text-surface-400"
+      class="mt-2 truncate text-xs text-muted-color"
       role="status"
       aria-live="polite"
     >

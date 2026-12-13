@@ -107,7 +107,7 @@ function shareTitle(c: ConnectionSummary): string {
       v-if="collapsed"
       v-tooltip.right="connection.name"
       type="button"
-      class="relative flex h-9 w-9 items-center justify-center rounded-full text-surface-500 transition-colors"
+      class="relative flex h-9 w-9 items-center justify-center rounded-full text-muted-color transition-colors"
       :class="[
         !dragging &&
           !active &&
@@ -132,7 +132,7 @@ function shareTitle(c: ConnectionSummary): string {
     </button>
 
     <template v-else>
-      <span class="shrink-0 rounded p-0.5 text-surface-500" aria-hidden="true">
+      <span class="shrink-0 rounded p-0.5 text-muted-color" aria-hidden="true">
         <AppIcon :icon="connection.icon" :size="16" />
       </span>
       <button
@@ -150,7 +150,7 @@ function shareTitle(c: ConnectionSummary): string {
           {{ connection.name }}
         </span>
         <span
-          class="block max-w-full truncate text-xs text-surface-400"
+          class="block max-w-full truncate text-xs text-muted-color"
           :title="connection.protocol"
         >
           {{ connection.protocol }}
@@ -163,7 +163,7 @@ function shareTitle(c: ConnectionSummary): string {
           value: connection.sharedWithMe ? 'users' : 'share-2',
         }"
         :size="14"
-        class="shrink-0 text-surface-400"
+        class="shrink-0 text-muted-color"
         :title="shareTitle(connection)"
       />
       <span

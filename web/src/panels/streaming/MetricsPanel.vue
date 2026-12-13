@@ -237,7 +237,7 @@ async function onReconnect(): Promise<void> {
       </section>
       <div
         v-if="!hasMetrics"
-        class="flex h-full items-center justify-center text-sm text-surface-400"
+        class="flex h-full items-center justify-center text-sm text-muted-color"
       >
         No metrics configured.
       </div>

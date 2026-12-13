@@ -98,7 +98,7 @@ onMounted(() => panelEl.value?.focus());
       <AppIcon
         :icon="{ type: 'lucide', value: 'messages-square' }"
         :size="16"
-        class="shrink-0 text-surface-500 dark:text-surface-400"
+        class="shrink-0 text-muted-color"
       />
       <span
         class="min-w-0 flex-1 truncate text-sm font-semibold text-surface-800 dark:text-surface-100"
@@ -134,7 +134,7 @@ onMounted(() => panelEl.value?.focus());
     <div class="min-h-0 flex-1 overflow-y-auto px-2 py-2">
       <template v-for="group in groups" :key="group.key">
         <h3
-          class="sticky top-0 z-10 bg-surface-0/95 px-2 py-1.5 text-[11px] font-semibold tracking-wide text-surface-400 uppercase backdrop-blur dark:bg-surface-950/95 dark:text-surface-500"
+          class="sticky top-0 z-10 bg-surface-0/95 px-2 py-1.5 text-[11px] font-semibold tracking-wide text-muted-color uppercase backdrop-blur dark:bg-surface-950/95 dark:text-surface-400"
         >
           {{ group.label }}
         </h3>
@@ -169,7 +169,7 @@ onMounted(() => panelEl.value?.focus());
                 :class="
                   c.id === activeId
                     ? 'text-primary-600 dark:text-primary-300'
-                    : 'text-surface-400'
+                    : 'text-muted-color'
                 "
               >
                 <AppIcon
@@ -191,7 +191,7 @@ onMounted(() => panelEl.value?.focus());
                 </span>
                 <span
                   v-if="timeLabel(c)"
-                  class="truncate text-[11px] text-surface-400 dark:text-surface-500"
+                  class="truncate text-[11px] text-muted-color"
                 >
                   {{ timeLabel(c) }}
                 </span>
@@ -208,7 +208,7 @@ onMounted(() => panelEl.value?.focus());
                 rounded
                 severity="secondary"
                 size="small"
-                class="text-surface-400 hover:text-surface-700 dark:hover:text-surface-100"
+                class="text-muted-color hover:text-surface-700 dark:hover:text-surface-100"
                 aria-label="Rename"
                 @click.stop="startRename(c)"
               >
@@ -223,7 +223,7 @@ onMounted(() => panelEl.value?.focus());
                 rounded
                 severity="danger"
                 size="small"
-                class="text-surface-400 hover:text-red-500"
+                class="text-muted-color hover:text-red-500"
                 aria-label="Delete"
                 @click.stop="remove(c)"
               >
@@ -281,7 +281,7 @@ onMounted(() => panelEl.value?.focus());
 
       <div
         v-if="conversations.length === 0"
-        class="mt-6 grid gap-2 px-3 text-center text-xs text-surface-400"
+        class="mt-6 grid gap-2 px-3 text-center text-xs text-muted-color"
       >
         <AppIcon
           :icon="{ type: 'lucide', value: 'message-circle' }"
@@ -289,9 +289,7 @@ onMounted(() => panelEl.value?.focus());
           class="mx-auto text-surface-300 dark:text-surface-600"
         />
         <span>No conversations yet.</span>
-        <span class="text-surface-400 dark:text-surface-500">
-          Start a new chat to see it here.
-        </span>
+        <span class="text-muted-color"> Start a new chat to see it here. </span>
       </div>
     </div>
   </section>

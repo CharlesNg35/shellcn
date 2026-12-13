@@ -205,19 +205,19 @@ function formatDate(iso: string): string {
       <TabPanels>
         <TabPanel value="overview" class="flex flex-col gap-5 pt-2">
           <dl class="grid grid-cols-[8rem_1fr] gap-y-3 text-sm">
-            <dt class="text-surface-400">Username</dt>
+            <dt class="text-muted-color">Username</dt>
             <dd class="text-surface-800 dark:text-surface-100">
               {{ user.username }}
             </dd>
-            <dt class="text-surface-400">Email</dt>
+            <dt class="text-muted-color">Email</dt>
             <dd class="text-surface-800 dark:text-surface-100">
               {{ user.email || "—" }}
             </dd>
-            <dt class="text-surface-400">Role</dt>
+            <dt class="text-muted-color">Role</dt>
             <dd class="text-surface-800 capitalize dark:text-surface-100">
               {{ user.roles.join(", ") }}
             </dd>
-            <dt class="text-surface-400">Status</dt>
+            <dt class="text-muted-color">Status</dt>
             <dd
               :class="
                 user.disabled
@@ -227,12 +227,12 @@ function formatDate(iso: string): string {
             >
               {{ user.disabled ? "Deactivated" : "Active" }}
             </dd>
-            <dt class="text-surface-400">Two-factor</dt>
+            <dt class="text-muted-color">Two-factor</dt>
             <dd
               :class="
                 user.twoFactorEnabled
                   ? 'text-emerald-700 dark:text-emerald-400'
-                  : 'text-surface-500 dark:text-surface-400'
+                  : 'text-muted-color'
               "
             >
               {{ user.twoFactorEnabled ? "Enabled" : "Disabled" }}
@@ -279,7 +279,7 @@ function formatDate(iso: string): string {
                   <AppIcon
                     :icon="(data as UserConnectionSummary).icon"
                     :size="16"
-                    class="text-surface-400"
+                    class="text-muted-color"
                   />
                   {{ (data as UserConnectionSummary).name }}
                 </span>

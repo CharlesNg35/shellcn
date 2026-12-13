@@ -158,7 +158,7 @@ async function revoke(grant: ShareGrant): Promise<void> {
     }"
     @update:visible="emit('update:visible', $event)"
   >
-    <p v-if="loading" class="py-6 text-center text-sm text-surface-400">
+    <p v-if="loading" class="py-6 text-center text-sm text-muted-color">
       Loading…
     </p>
 
@@ -166,9 +166,7 @@ async function revoke(grant: ShareGrant): Promise<void> {
       <!-- Add a subject -->
       <div class="flex items-end gap-2">
         <div class="min-w-0 flex-1">
-          <label
-            class="mb-1 block text-xs font-medium text-surface-500 dark:text-surface-400"
-          >
+          <label class="mb-1 block text-xs font-medium text-muted-color">
             {{ auth.isAdmin ? "User" : "Email" }}
           </label>
           <AutoComplete
@@ -193,9 +191,7 @@ async function revoke(grant: ShareGrant): Promise<void> {
           />
         </div>
         <div v-if="allowManage" class="w-36">
-          <label
-            class="mb-1 block text-xs font-medium text-surface-500 dark:text-surface-400"
-          >
+          <label class="mb-1 block text-xs font-medium text-muted-color">
             Access
           </label>
           <Select
@@ -229,7 +225,7 @@ async function revoke(grant: ShareGrant): Promise<void> {
           <AppIcon
             :icon="{ type: 'lucide', value: 'user' }"
             :size="15"
-            class="text-surface-400"
+            class="text-muted-color"
           />
           <span
             class="min-w-0 flex-1 truncate text-sm text-surface-700 dark:text-surface-200"
@@ -237,7 +233,7 @@ async function revoke(grant: ShareGrant): Promise<void> {
             {{ g.username || g.subjectId }}
           </span>
           <span
-            class="rounded bg-surface-100 px-1.5 py-0.5 text-xs text-surface-500 capitalize dark:bg-surface-800"
+            class="rounded bg-surface-100 px-1.5 py-0.5 text-xs text-muted-color capitalize dark:bg-surface-800"
           >
             {{ g.access }}
           </span>
@@ -254,7 +250,7 @@ async function revoke(grant: ShareGrant): Promise<void> {
           </Button>
         </li>
       </ul>
-      <p v-else class="text-sm text-surface-400">Not shared with anyone yet.</p>
+      <p v-else class="text-sm text-muted-color">Not shared with anyone yet.</p>
     </div>
   </Dialog>
 </template>

@@ -88,7 +88,7 @@ const title = computed(() =>
       <span class="min-w-[2ch] truncate">{{ col.label }}</span>
       <span
         v-if="col.dataType"
-        class="min-w-0 shrink-[4] truncate text-[10px] font-normal text-surface-400"
+        class="min-w-0 shrink-[4] truncate text-[10px] font-normal text-muted-color"
         >{{ col.dataType }}</span
       >
     </span>
@@ -96,7 +96,7 @@ const title = computed(() =>
       v-if="pinned"
       :icon="{ type: 'lucide', value: 'pin' }"
       :size="11"
-      class="shrink-0 text-surface-400"
+      class="shrink-0 text-muted-color"
       aria-label="Pinned"
     />
     <Button

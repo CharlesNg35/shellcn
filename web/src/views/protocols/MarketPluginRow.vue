@@ -32,7 +32,7 @@ function toggleDetails(event: Event): void {
   >
     <div class="flex min-w-0 gap-3">
       <span
-        class="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-surface-100 text-surface-500 dark:bg-surface-800 dark:text-surface-300"
+        class="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-surface-100 text-surface-600 dark:bg-surface-800 dark:text-surface-300"
       >
         <AppIcon
           v-if="props.entry.latest"
@@ -72,7 +72,7 @@ function toggleDetails(event: Event): void {
         </p>
 
         <div
-          class="mt-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-surface-400"
+          class="mt-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-color"
         >
           <span>{{ props.entry.name }}</span>
           <span

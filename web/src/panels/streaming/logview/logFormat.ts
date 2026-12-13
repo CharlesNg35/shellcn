@@ -38,14 +38,14 @@ export const levelRowClass: Record<LogLevel, string> = {
     "border-l-red-500 bg-red-500/5 text-red-700 dark:bg-red-500/10 dark:text-red-300",
   warn: "border-l-amber-500 bg-amber-500/5 text-amber-800 dark:bg-amber-500/10 dark:text-amber-200",
   info: "border-l-sky-500/60",
-  debug: "border-l-surface-300 text-surface-500 dark:border-l-surface-600",
+  debug: "border-l-surface-300 text-muted-color dark:border-l-surface-600",
 };
 
 export const levelBadgeClass: Record<LogLevel, string> = {
   error: "text-red-600 dark:text-red-400",
   warn: "text-amber-600 dark:text-amber-400",
   info: "text-sky-600 dark:text-sky-400",
-  debug: "text-surface-400",
+  debug: "text-muted-color",
 };
 
 const SOURCE_COLORS = [

@@ -333,7 +333,7 @@ onUnmounted(stopWatches);
         v-if="f.icon"
         :icon="f.icon"
         :size="15"
-        class="shrink-0 text-surface-400"
+        class="shrink-0 text-muted-color"
       />
 
       <label
@@ -375,7 +375,7 @@ onUnmounted(stopWatches);
           @update:model-value="setMembers(f, $event)"
         >
           <template v-if="truncated[f.param]" #footer>
-            <p class="px-3 py-2 text-xs text-surface-400">
+            <p class="px-3 py-2 text-xs text-muted-color">
               Showing first {{ MAX_OPTIONS }} — type to search
             </p>
           </template>
@@ -398,7 +398,7 @@ onUnmounted(stopWatches);
           @update:model-value="setAutoCompleteValue(f, $event)"
         >
           <template v-if="truncated[f.param]" #footer>
-            <p class="px-3 py-2 text-xs text-surface-400">
+            <p class="px-3 py-2 text-xs text-muted-color">
               Showing first {{ MAX_OPTIONS }} — type to search
             </p>
           </template>
@@ -421,7 +421,7 @@ onUnmounted(stopWatches);
           @update:model-value="set(f, $event ?? '')"
         >
           <template v-if="truncated[f.param]" #footer>
-            <p class="px-3 py-2 text-xs text-surface-400">
+            <p class="px-3 py-2 text-xs text-muted-color">
               Showing first {{ MAX_OPTIONS }} — type to search
             </p>
           </template>

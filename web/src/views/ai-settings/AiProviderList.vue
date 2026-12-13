@@ -27,7 +27,7 @@ const emit = defineEmits<{
         >
           Provider configuration
         </h2>
-        <p class="text-sm text-surface-500 dark:text-surface-400">
+        <p class="text-sm text-muted-color">
           Manage personal providers and model allow-lists.
         </p>
       </div>
@@ -54,7 +54,7 @@ const emit = defineEmits<{
         :size="28"
         class="text-surface-300"
       />
-      <p class="text-sm text-surface-500 dark:text-surface-400">
+      <p class="text-sm text-muted-color">
         No personal providers yet. Add one to use the assistant with your own
         key.
       </p>
@@ -70,7 +70,7 @@ const emit = defineEmits<{
         class="flex items-center gap-3 rounded-md border border-surface-200 px-4 py-3 dark:border-surface-800"
       >
         <div
-          class="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-surface-100 text-surface-500 dark:bg-surface-800 dark:text-surface-300"
+          class="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-surface-100 text-surface-600 dark:bg-surface-800 dark:text-surface-300"
         >
           <AppIcon :icon="{ type: 'lucide', value: 'sparkles' }" :size="17" />
         </div>
@@ -87,7 +87,7 @@ const emit = defineEmits<{
               class="shrink-0"
             />
           </div>
-          <p class="truncate text-xs text-surface-500 dark:text-surface-400">
+          <p class="truncate text-xs text-muted-color">
             {{ p.model }}{{ p.hasKey ? "" : " · no key" }}
           </p>
         </div>

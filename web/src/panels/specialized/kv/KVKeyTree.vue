@@ -73,7 +73,7 @@ function isSelected(row: KVRow): boolean {
                 value: isExpanded(row) ? 'chevron-down' : 'chevron-right',
               }"
               :size="14"
-              class="shrink-0 text-surface-400"
+              class="shrink-0 text-muted-color"
               :class="{ invisible: !row.folder }"
             />
             <AppIcon
@@ -86,17 +86,17 @@ function isSelected(row: KVRow): boolean {
               v-else
               :icon="{ type: 'lucide', value: 'key-round' }"
               :size="13"
-              class="shrink-0 text-surface-400"
+              class="shrink-0 text-muted-color"
             />
             <span class="min-w-0 flex-1 truncate">{{ row.label }}</span>
             <span
               v-if="row.folder"
-              class="shrink-0 text-xs text-surface-400 tabular-nums"
+              class="shrink-0 text-xs text-muted-color tabular-nums"
               >{{ row.folder.count }}</span
             >
             <span
               v-else-if="row.entry?.type"
-              class="shrink-0 rounded bg-surface-100 px-1 py-0.5 text-[10px] font-medium tracking-wide text-surface-500 uppercase dark:bg-surface-800 dark:text-surface-400"
+              class="shrink-0 rounded bg-surface-100 px-1 py-0.5 text-[10px] font-medium tracking-wide text-surface-600 uppercase dark:bg-surface-800 dark:text-surface-400"
               >{{ row.entry.type }}</span
             >
           </button>

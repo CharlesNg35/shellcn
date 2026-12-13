@@ -96,7 +96,7 @@ function riskBadge(
               class="block font-medium text-surface-800 dark:text-surface-100"
               >{{ (data as ProtocolAdminItem).title }}</span
             >
-            <span class="block text-xs text-surface-400">{{
+            <span class="block text-xs text-muted-color">{{
               (data as ProtocolAdminItem).name
             }}</span>
           </span>
@@ -105,7 +105,7 @@ function riskBadge(
     </Column>
     <Column v-if="props.showStatus" field="version" header="Version">
       <template #body="{ data }">
-        <span class="text-sm text-surface-500">{{
+        <span class="text-sm text-muted-color">{{
           (data as ProtocolAdminItem).version || "—"
         }}</span>
       </template>
@@ -134,7 +134,7 @@ function riskBadge(
     </Column>
     <Column v-if="!props.showStatus" header="Transports">
       <template #body="{ data }">
-        <span class="text-sm text-surface-500">{{
+        <span class="text-sm text-muted-color">{{
           transportLabel(data as ProtocolAdminItem)
         }}</span>
       </template>
@@ -150,7 +150,7 @@ function riskBadge(
           >
           <span
             v-if="capabilitySummary(data as ProtocolAdminItem).hidden.length"
-            class="rounded bg-surface-100 px-1.5 py-0.5 text-xs text-surface-500 dark:bg-surface-800 dark:text-surface-400"
+            class="rounded bg-surface-100 px-1.5 py-0.5 text-xs text-surface-600 dark:bg-surface-800 dark:text-surface-400"
             :title="
               capabilitySummary(data as ProtocolAdminItem)
                 .hidden.map(labelize)
@@ -162,7 +162,7 @@ function riskBadge(
           >
           <span
             v-if="(data as ProtocolAdminItem).recording?.length"
-            class="inline-flex items-center gap-1 rounded bg-surface-100 px-1.5 py-0.5 text-xs text-surface-500 dark:bg-surface-800 dark:text-surface-400"
+            class="inline-flex items-center gap-1 rounded bg-surface-100 px-1.5 py-0.5 text-xs text-surface-600 dark:bg-surface-800 dark:text-surface-400"
             :title="`Sessions can be recorded (${(data as ProtocolAdminItem).recording!.map(labelize).join(', ')})`"
           >
             <AppIcon :icon="{ type: 'lucide', value: 'video' }" :size="12" />
@@ -173,7 +173,7 @@ function riskBadge(
               !(data as ProtocolAdminItem).capabilities?.length &&
               !(data as ProtocolAdminItem).recording?.length
             "
-            class="text-sm text-surface-400"
+            class="text-sm text-muted-color"
             >—</span
           >
         </div>
@@ -187,7 +187,7 @@ function riskBadge(
           :severity="riskBadge(data as ProtocolAdminItem)!.severity"
           :title="riskBadge(data as ProtocolAdminItem)!.title"
         />
-        <span v-else class="text-sm text-surface-400">—</span>
+        <span v-else class="text-sm text-muted-color">—</span>
       </template>
     </Column>
     <Column header="Availability" :pt="{ bodyCell: 'w-44' }">

@@ -122,7 +122,7 @@ const paneShortcuts = computed(() =>
       <div class="flex items-start justify-between gap-3">
         <label :for="readerId" class="text-surface-700 dark:text-surface-200">
           Screen reader mode
-          <span class="block text-xs text-surface-500 dark:text-surface-400">
+          <span class="block text-xs text-muted-color">
             Announces output to assistive tech. Some emoji pickers and input
             methods do not work while it is on.
           </span>
@@ -191,7 +191,7 @@ const paneShortcuts = computed(() =>
         </div>
         <p
           :id="scrollbackHintId"
-          class="mt-1 text-xs text-surface-500 dark:text-surface-400"
+          class="mt-1 text-xs text-muted-color"
           data-test="scrollback-memory"
         >
           {{ scrollbackHint }}
@@ -215,7 +215,7 @@ const paneShortcuts = computed(() =>
             <dt class="text-surface-600 dark:text-surface-300">
               {{ item.label }}
             </dt>
-            <dd class="font-mono text-surface-500 dark:text-surface-400">
+            <dd class="font-mono text-muted-color">
               {{ item.keys }}
             </dd>
           </div>

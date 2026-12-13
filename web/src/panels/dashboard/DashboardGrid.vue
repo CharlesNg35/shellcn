@@ -95,7 +95,7 @@ function onCardAction(action: Action, result?: Record<string, unknown>): void {
     </div>
     <div
       v-else
-      class="flex h-full items-center justify-center text-sm text-surface-400"
+      class="flex h-full items-center justify-center text-sm text-muted-color"
     >
       {{ props.emptyText }}
     </div>

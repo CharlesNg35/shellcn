@@ -23,8 +23,8 @@ defineProps<{ text: string; canUpload?: boolean }>();
       :size="28"
       class="text-surface-300 dark:text-surface-600"
     />
-    <p class="text-sm text-surface-500 dark:text-surface-400">{{ text }}</p>
-    <p v-if="canUpload" class="text-xs text-surface-400 dark:text-surface-500">
+    <p class="text-sm text-muted-color">{{ text }}</p>
+    <p v-if="canUpload" class="text-xs text-muted-color">
       Drop files here or use Upload to add some.
     </p>
   </div>

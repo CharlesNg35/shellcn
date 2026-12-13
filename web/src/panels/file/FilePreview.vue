@@ -112,7 +112,7 @@ const src = computed(() => props.streamSrc || props.content?.url || "");
         <p class="text-surface-600 dark:text-surface-300">
           No inline preview for this file.
         </p>
-        <p class="text-sm text-surface-400">
+        <p class="text-sm text-muted-color">
           {{ name }} · {{ formatBytes(content.size) }}
         </p>
         <Button
@@ -129,7 +129,7 @@ const src = computed(() => props.streamSrc || props.content?.url || "");
       v-else
       role="status"
       aria-live="polite"
-      class="flex h-full items-center justify-center p-6 text-sm text-surface-400"
+      class="flex h-full items-center justify-center p-6 text-sm text-muted-color"
     >
       Select a file to preview.
     </div>

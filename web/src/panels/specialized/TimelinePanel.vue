@@ -229,7 +229,7 @@ vueWatch(
           retryable
           @retry="load"
         />
-        <div v-if="!rows.length" class="text-sm text-surface-500">
+        <div v-if="!rows.length" class="text-sm text-muted-color">
           {{ emptyText }}
         </div>
         <Timeline v-else :value="rows">
@@ -264,7 +264,7 @@ vueWatch(
               </div>
               <p
                 v-if="resourceText(item as Row)"
-                class="mt-0.5 truncate font-mono text-xs text-surface-500 dark:text-surface-400"
+                class="mt-0.5 truncate font-mono text-xs text-muted-color"
                 data-test="timeline-resource"
               >
                 {{ resourceText(item as Row) }}

@@ -668,7 +668,7 @@ onUnmounted(() => {
         />
         <div
           v-if="!entries.length"
-          class="min-h-0 flex-1 px-4 py-8 text-center text-sm text-surface-400"
+          class="min-h-0 flex-1 px-4 py-8 text-center text-sm text-muted-color"
         >
           <p>No keys.</p>
           <p v-if="!filterActive" class="mt-1 text-xs">
@@ -705,7 +705,7 @@ onUnmounted(() => {
 
         <div
           v-if="entries.length || hasMore"
-          class="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-surface-200 px-3 py-1.5 text-xs text-surface-400 dark:border-surface-800"
+          class="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-surface-200 px-3 py-1.5 text-xs text-muted-color dark:border-surface-800"
         >
           <span class="tabular-nums">{{ countLabel }}</span>
           <span v-if="capped && hasMore" class="min-w-0 truncate"
@@ -733,7 +733,7 @@ onUnmounted(() => {
           <p class="truncate font-medium text-surface-900 dark:text-surface-0">
             {{ selected ? keyLabel(selected) : "No key selected" }}
           </p>
-          <p v-if="selected && detail" class="text-xs text-surface-400">
+          <p v-if="selected && detail" class="text-xs text-muted-color">
             {{ detail.type || "string" }}
             <span v-if="detail.ttl != null && detail.ttl > 0">
               · expires in {{ formatDurationSeconds(detail.ttl) }}</span
@@ -816,13 +816,13 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <div v-if="!selected" class="p-6 text-sm text-surface-400">
+      <div v-if="!selected" class="p-6 text-sm text-muted-color">
         Select a key to inspect its value.
       </div>
       <div v-else class="flex min-h-0 flex-1 flex-col gap-3 p-4">
         <div class="flex flex-wrap items-end gap-3">
           <div v-if="hasTypes && editable && !showsMembers" class="w-40">
-            <label class="mb-1 block text-xs text-surface-400">Type</label>
+            <label class="mb-1 block text-xs text-muted-color">Type</label>
             <Select
               v-model="type"
               :options="typeOptions"

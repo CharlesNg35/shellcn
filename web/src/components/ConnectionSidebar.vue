@@ -463,7 +463,7 @@ function go(connection: ConnectionSummary): void {
       v-if="!collapsed"
       class="flex items-center justify-between px-2 pt-3 pb-1"
     >
-      <p class="text-xs font-medium tracking-wide text-surface-400 uppercase">
+      <p class="text-xs font-medium tracking-wide text-muted-color uppercase">
         Connections
       </p>
       <div class="flex items-center gap-0.5">
@@ -556,7 +556,7 @@ function go(connection: ConnectionSummary): void {
         </div>
         <p
           v-else-if="emptyFiltered && !collapsed"
-          class="px-2 py-6 text-center text-sm text-surface-400"
+          class="px-2 py-6 text-center text-sm text-muted-color"
         >
           {{
             query.trim()
@@ -569,14 +569,14 @@ function go(connection: ConnectionSummary): void {
           class="flex flex-col items-center gap-1.5 px-4 py-10 text-center"
         >
           <span
-            class="mb-1 flex h-10 w-10 items-center justify-center rounded-full bg-surface-100 text-surface-400 dark:bg-surface-800"
+            class="mb-1 flex h-10 w-10 items-center justify-center rounded-full bg-surface-100 text-muted-color dark:bg-surface-800"
           >
             <AppIcon :icon="{ type: 'lucide', value: 'server' }" :size="18" />
           </span>
           <p class="text-sm font-medium text-surface-600 dark:text-surface-300">
             No connections yet
           </p>
-          <p class="text-xs text-surface-400">
+          <p class="text-xs text-muted-color">
             Use the + above to add your first one.
           </p>
         </div>

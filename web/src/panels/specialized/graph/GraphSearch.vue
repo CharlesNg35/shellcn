@@ -61,7 +61,7 @@ function select(event: AutoCompleteOptionSelectEvent): void {
     <template #option="{ option }">
       <div class="flex min-w-0 items-center justify-between gap-3">
         <span class="truncate">{{ option.label }}</span>
-        <span v-if="option.group" class="shrink-0 text-xs text-surface-400">{{
+        <span v-if="option.group" class="shrink-0 text-xs text-muted-color">{{
           option.group
         }}</span>
       </div>

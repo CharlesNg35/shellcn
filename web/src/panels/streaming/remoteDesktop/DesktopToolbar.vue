@@ -103,7 +103,7 @@ function focusFirst(): void {
       <template #start>
         <span
           v-if="readout"
-          class="truncate font-mono text-[11px] text-surface-400 tabular-nums"
+          class="truncate font-mono text-[11px] text-muted-color tabular-nums"
           data-testid="desktop-readout"
           >{{ readout }}</span
         >
@@ -219,7 +219,7 @@ function focusFirst(): void {
                   <span>{{ option.label }}</span>
                 </template>
               </SelectButton>
-              <p v-if="!canResize" class="text-xs text-surface-500">
+              <p v-if="!canResize" class="text-xs text-muted-color">
                 This protocol keeps the remote screen size fixed.
               </p>
             </div>

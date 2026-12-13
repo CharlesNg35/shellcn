@@ -150,7 +150,7 @@ function backToPassword(): void {
           >
             {{ step === "otp" ? "Two-factor authentication" : "Welcome back" }}
           </h1>
-          <p class="mt-1.5 text-sm text-surface-500 dark:text-surface-400">
+          <p class="mt-1.5 text-sm text-muted-color">
             {{
               step === "otp"
                 ? "Enter the code from your authenticator app, or a recovery code."

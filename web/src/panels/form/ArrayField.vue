@@ -73,7 +73,7 @@ function setScalar(index: number, value: unknown): void {
     :aria-labelledby="labelledBy"
     class="@container flex min-w-0 flex-col gap-2"
   >
-    <p v-if="!items.length" class="text-xs text-surface-500">
+    <p v-if="!items.length" class="text-xs text-muted-color">
       No {{ rowLabel.toLowerCase() }}s yet.
     </p>
 

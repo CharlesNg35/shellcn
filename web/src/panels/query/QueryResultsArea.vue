@@ -138,7 +138,7 @@ const exportItems = computed(() => [
     <div
       v-if="current?.kind === 'result' && current.result"
       data-test="query-result-toolbar"
-      class="flex shrink-0 items-center gap-2 border-b border-surface-200 px-3 py-1.5 text-xs text-surface-500 dark:border-surface-800"
+      class="flex shrink-0 items-center gap-2 border-b border-surface-200 px-3 py-1.5 text-xs text-muted-color dark:border-surface-800"
     >
       <span data-test="query-result-summary">
         {{ resultSummary(current.result) }}
@@ -220,7 +220,7 @@ const exportItems = computed(() => [
       data-test="query-running"
       class="flex flex-1 flex-col gap-2 p-4"
     >
-      <span class="text-xs text-surface-500">Running… {{ runningFor }}</span>
+      <span class="text-xs text-muted-color">Running… {{ runningFor }}</span>
       <div
         v-for="i in 4"
         :key="i"
@@ -233,7 +233,7 @@ const exportItems = computed(() => [
       class="flex flex-1 flex-col items-center justify-center gap-1 p-6 text-center"
       data-test="query-empty"
     >
-      <p class="text-sm text-surface-400">{{ emptyText }}</p>
+      <p class="text-sm text-muted-color">{{ emptyText }}</p>
       <slot name="empty-hint" />
     </div>
   </div>

@@ -114,7 +114,7 @@ const quickStarts = [
       :size="32"
       class="text-surface-300"
     />
-    <p class="text-sm text-surface-500 dark:text-surface-400">
+    <p class="text-sm text-muted-color">
       Ask the assistant about this connection.
     </p>
     <div class="flex flex-col gap-2">

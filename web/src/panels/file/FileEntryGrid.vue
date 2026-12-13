@@ -225,7 +225,7 @@ function activate(entry: FileEntry): void {
                 :class="
                   entry.isDir
                     ? 'text-amber-500 dark:text-amber-400'
-                    : 'text-surface-400'
+                    : 'text-muted-color'
                 "
               />
               <span
@@ -234,12 +234,12 @@ function activate(entry: FileEntry): void {
               >
                 {{ entry.name }}
               </span>
-              <span class="mt-1 block truncate text-xs text-surface-400">
+              <span class="mt-1 block truncate text-xs text-muted-color">
                 {{ entry.isDir ? "Folder" : formatBytes(entry.size) }}
               </span>
               <span
                 v-if="entry.modTime"
-                class="mt-0.5 block truncate text-xs text-surface-400/80 tabular-nums"
+                class="text-muted-color/80 mt-0.5 block truncate text-xs tabular-nums"
               >
                 {{ formatDate(entry.modTime) }}
               </span>

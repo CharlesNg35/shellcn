@@ -223,7 +223,7 @@ function updateFiles(event: FileUploadSelectEvent): void {
       @update:model-value="update"
     >
       <template v-if="optionsTruncated" #footer>
-        <p class="px-3 py-2 text-xs text-surface-400">
+        <p class="px-3 py-2 text-xs text-muted-color">
           Showing first {{ OPTION_PAGE_LIMIT }} — type to search
         </p>
       </template>
@@ -249,7 +249,7 @@ function updateFiles(event: FileUploadSelectEvent): void {
       @update:model-value="update"
     >
       <template v-if="optionsTruncated" #footer>
-        <p class="px-3 py-2 text-xs text-surface-400">
+        <p class="px-3 py-2 text-xs text-muted-color">
           Showing first {{ OPTION_PAGE_LIMIT }} — type to search
         </p>
       </template>

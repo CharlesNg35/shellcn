@@ -113,7 +113,7 @@ async function copy(): Promise<void> {
     >
       <span
         v-if="subtitle"
-        class="min-w-0 flex-1 truncate text-xs text-surface-500 dark:text-surface-400"
+        class="min-w-0 flex-1 truncate text-xs text-muted-color"
         >{{ subtitle }}</span
       >
       <Button
@@ -150,7 +150,7 @@ async function copy(): Promise<void> {
                 <span class="text-primary-700 dark:text-primary-300">{{
                   node.label
                 }}</span>
-                <span class="text-surface-400">: </span>
+                <span class="text-muted-color">: </span>
                 <span class="text-surface-700 dark:text-surface-200">{{
                   node.data
                 }}</span>
@@ -166,10 +166,7 @@ async function copy(): Promise<void> {
       </TabPanels>
     </Tabs>
     <div v-else class="min-h-0 flex-1 overflow-auto p-4">
-      <p
-        v-if="text !== rawText"
-        class="mb-2 text-xs text-surface-500 dark:text-surface-400"
-      >
+      <p v-if="text !== rawText" class="mb-2 text-xs text-muted-color">
         {{ text }}
       </p>
       <pre

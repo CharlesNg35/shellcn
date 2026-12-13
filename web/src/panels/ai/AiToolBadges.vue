@@ -47,7 +47,7 @@ function statusColor(status: AiToolCall["status"]): string {
       <AppIcon
         :icon="{ type: 'lucide', value: 'wrench' }"
         :size="13"
-        class="text-surface-400"
+        class="text-muted-color"
       />
       <span class="flex-1 text-left">{{ summary }}</span>
       <AppIcon
@@ -56,7 +56,7 @@ function statusColor(status: AiToolCall["status"]): string {
           value: expanded ? 'chevron-up' : 'chevron-down',
         }"
         :size="14"
-        class="text-surface-400"
+        class="text-muted-color"
       />
     </Button>
     <ul

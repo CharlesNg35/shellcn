@@ -92,7 +92,7 @@ async function savePassword(): Promise<void> {
         >
           {{ auth.user?.username }}
         </div>
-        <p class="text-xs text-surface-400">Your username can’t be changed.</p>
+        <p class="text-xs text-muted-color">Your username can’t be changed.</p>
       </div>
 
       <div class="flex min-w-0 flex-col gap-1.5">

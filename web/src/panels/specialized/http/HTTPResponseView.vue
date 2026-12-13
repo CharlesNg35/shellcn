@@ -74,25 +74,17 @@ const durationMs = computed(
     >
       <template v-if="result && !loading">
         <Tag :severity="statusSeverity(status)" :value="statusLabel" />
-        <span
-          v-if="durationMs != null"
-          class="text-xs text-surface-500 dark:text-surface-400"
-        >
+        <span v-if="durationMs != null" class="text-xs text-muted-color">
           {{ durationMs.toFixed(0) }} ms
         </span>
-        <span class="text-xs text-surface-500 dark:text-surface-400">
+        <span class="text-xs text-muted-color">
           {{ formatBytes(body.bytes) }}
         </span>
       </template>
-      <span
-        v-else-if="loading"
-        class="text-xs text-surface-500 dark:text-surface-400"
-      >
+      <span v-else-if="loading" class="text-xs text-muted-color">
         Sending…
       </span>
-      <span v-else class="text-xs text-surface-500 dark:text-surface-400">
-        Response
-      </span>
+      <span v-else class="text-xs text-muted-color"> Response </span>
     </div>
 
     <SkeletonList v-if="loading" :rows="6" />
@@ -107,14 +99,14 @@ const durationMs = computed(
       class="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-6 py-10 text-center"
     >
       <span
-        class="flex h-11 w-11 items-center justify-center rounded-full bg-surface-100 text-surface-400 dark:bg-surface-800 dark:text-surface-500"
+        class="flex h-11 w-11 items-center justify-center rounded-full bg-surface-100 text-muted-color dark:bg-surface-800 dark:text-surface-400"
       >
         <AppIcon
           :icon="{ type: 'lucide', value: cancelled ? 'circle-slash' : 'send' }"
           :size="20"
         />
       </span>
-      <p class="max-w-xs text-sm text-surface-500 dark:text-surface-400">
+      <p class="max-w-xs text-sm text-muted-color">
         {{
           cancelled
             ? "Request cancelled."
@@ -145,10 +137,7 @@ const durationMs = computed(
             {{ formatBytes(body.text.length) }} of
             {{ formatBytes(body.bytes) }}.
           </Message>
-          <p
-            v-if="!body.text"
-            class="p-4 text-sm text-surface-500 dark:text-surface-400"
-          >
+          <p v-if="!body.text" class="p-4 text-sm text-muted-color">
             Empty body.
           </p>
           <CodeTextEditor

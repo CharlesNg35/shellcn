@@ -63,7 +63,7 @@ const preview = computed(() => {
         >
           {{ name }}:
         </span>
-        <span class="break-words text-surface-400">{{ preview }}</span>
+        <span class="break-words text-muted-color">{{ preview }}</span>
       </summary>
       <div
         v-if="renderChildren"

@@ -103,7 +103,7 @@ function currentWorkspaceContext(): { query: string } | undefined {
         </span>
         <span
           v-if="statusLabel"
-          class="truncate text-xs text-surface-400"
+          class="truncate text-xs text-muted-color"
           aria-live="polite"
         >
           {{ statusLabel }}

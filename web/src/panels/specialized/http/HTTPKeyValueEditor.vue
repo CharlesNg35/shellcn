@@ -34,12 +34,7 @@ function add(): void {
 
 <template>
   <div class="space-y-2">
-    <p
-      v-if="!rows.length"
-      class="text-sm text-surface-500 dark:text-surface-400"
-    >
-      No {{ noun }}s.
-    </p>
+    <p v-if="!rows.length" class="text-sm text-muted-color">No {{ noun }}s.</p>
     <div
       v-for="(row, index) in rows"
       :key="row.id"

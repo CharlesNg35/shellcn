@@ -220,13 +220,13 @@ function onEnd(event: unknown): void {
               <span class="block max-w-full truncate" :title="item.name">
                 {{ item.name }}
               </span>
-              <span class="block max-w-full truncate text-xs text-surface-400">
+              <span class="block max-w-full truncate text-xs text-muted-color">
                 Folder
               </span>
             </button>
 
             <span
-              class="min-w-5 shrink-0 text-right text-xs text-surface-400"
+              class="min-w-5 shrink-0 text-right text-xs text-muted-color"
               aria-hidden="true"
             >
               {{ totalConnections(item) }}
@@ -277,7 +277,7 @@ function onEnd(event: unknown): void {
 
     <p
       v-if="hiddenCount > 0 && !collapsed"
-      class="px-3 py-1.5 text-xs text-surface-400"
+      class="px-3 py-1.5 text-xs text-muted-color"
     >
       {{ hiddenCount }} more — search to narrow
     </p>

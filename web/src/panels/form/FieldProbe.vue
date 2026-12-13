@@ -95,7 +95,7 @@ function confirm(): void {
           />
         </template>
       </Button>
-      <span v-if="missing.length" class="text-xs text-surface-500">
+      <span v-if="missing.length" class="text-xs text-muted-color">
         Fill in {{ missing.join(", ") }} first.
       </span>
     </div>
@@ -123,7 +123,7 @@ function confirm(): void {
           class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 rounded-md border border-surface-200 bg-surface-50 p-3 dark:border-surface-800 dark:bg-surface-900/60"
         >
           <template v-for="d in result.details ?? []" :key="d.label">
-            <dt class="text-surface-500 dark:text-surface-400">
+            <dt class="text-muted-color">
               {{ d.label }}
             </dt>
             <dd

@@ -37,16 +37,15 @@ onMounted(() => load());
     <AppIcon
       :icon="{ type: 'lucide', value: 'package' }"
       :size="18"
-      class="text-surface-400"
+      class="text-muted-color"
     />
     <p
       class="min-w-0 flex-1 font-medium text-surface-800 dark:text-surface-100"
     >
       ShellCN
-      <span
-        class="ml-1 font-mono text-sm text-surface-500 dark:text-surface-400"
-        >{{ version?.current ?? "—" }}</span
-      >
+      <span class="ml-1 font-mono text-sm text-muted-color">{{
+        version?.current ?? "—"
+      }}</span>
     </p>
 
     <a

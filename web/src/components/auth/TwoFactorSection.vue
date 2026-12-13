@@ -54,7 +54,7 @@ function onRegenerated(): void {
         >
           Two-factor authentication
         </h2>
-        <p class="mt-1 text-sm text-surface-500 dark:text-surface-400">
+        <p class="mt-1 text-sm text-muted-color">
           Protect your account with a time-based code from an authenticator app.
         </p>
       </div>

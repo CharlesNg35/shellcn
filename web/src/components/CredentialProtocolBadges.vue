@@ -39,13 +39,13 @@ const overflowTitle = computed(() => overflow.value.map(label).join(", "));
     </span>
     <span
       v-if="overflow.length"
-      class="inline-flex shrink-0 cursor-default items-center rounded-full border border-surface-200 bg-surface-100 px-2 py-0.5 text-xs font-medium text-surface-500 dark:border-surface-700 dark:bg-surface-800 dark:text-surface-400"
+      class="inline-flex shrink-0 cursor-default items-center rounded-full border border-surface-200 bg-surface-100 px-2 py-0.5 text-xs font-medium text-surface-600 dark:border-surface-700 dark:bg-surface-800 dark:text-surface-400"
       :title="overflowTitle"
     >
       +{{ overflow.length }}
     </span>
   </div>
-  <span v-else class="text-sm text-surface-400">
+  <span v-else class="text-sm text-muted-color">
     {{ emptyLabel ?? "No compatible protocols" }}
   </span>
 </template>

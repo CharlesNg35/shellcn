@@ -48,7 +48,7 @@ function submit(): void {
 
     <button
       type="button"
-      class="text-sm text-surface-500 transition-colors hover:text-surface-800 dark:hover:text-surface-200"
+      class="text-sm text-muted-color transition-colors hover:text-surface-800 dark:hover:text-surface-200"
       @click="emit('back')"
     >
       Back to sign in

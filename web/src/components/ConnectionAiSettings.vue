@@ -33,10 +33,7 @@ const aiModeChoices = [
       <AppIcon :icon="{ type: 'lucide', value: 'sparkles' }" :size="14" />
       AI assistant
     </legend>
-    <p
-      v-if="!configured"
-      class="text-xs text-surface-500 dark:text-surface-400"
-    >
+    <p v-if="!configured" class="text-xs text-muted-color">
       Configure an AI provider in
       <RouterLink
         :to="{ name: 'ai-settings' }"
@@ -95,7 +92,7 @@ const aiModeChoices = [
           <span class="text-surface-700 dark:text-surface-200"
             >Auto-approve assistant actions</span
           >
-          <span class="text-xs text-surface-500 dark:text-surface-400">
+          <span class="text-xs text-muted-color">
             Run allowed write and destructive actions without asking for
             approval each time.
           </span>

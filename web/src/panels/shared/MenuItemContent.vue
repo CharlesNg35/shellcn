@@ -23,14 +23,14 @@ defineProps<{
     }}</span>
     <kbd
       v-if="item.shortcut"
-      class="ml-4 shrink-0 font-sans text-[11px] text-surface-400"
+      class="ml-4 shrink-0 font-sans text-[11px] text-muted-color"
       >{{ item.shortcut }}</kbd
     >
     <AppIcon
       v-if="hasSubmenu"
       :icon="{ type: 'lucide', value: 'chevron-right' }"
       :size="14"
-      class="shrink-0 text-surface-400"
+      class="shrink-0 text-muted-color"
     />
   </a>
 </template>

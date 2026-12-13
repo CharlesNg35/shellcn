@@ -320,9 +320,7 @@ watch(
         <div class="font-medium text-surface-900 dark:text-surface-50">
           {{ itemLabel }}
         </div>
-        <div
-          class="mt-2 max-h-28 space-y-1 overflow-auto text-surface-500 dark:text-surface-400"
-        >
+        <div class="mt-2 max-h-28 space-y-1 overflow-auto text-muted-color">
           <div v-for="path in paths" :key="path" class="truncate">
             {{ path }}
           </div>
@@ -380,16 +378,13 @@ watch(
           >
             <template #nodeicon>
               <AppIcon
-                class="h-4 w-4 shrink-0 text-surface-400"
+                class="h-4 w-4 shrink-0 text-muted-color"
                 :icon="{ type: 'lucide', value: 'folder' }"
                 :size="16"
               />
             </template>
           </Tree>
-          <div
-            v-if="folderLoading"
-            class="text-xs text-surface-500 dark:text-surface-400"
-          >
+          <div v-if="folderLoading" class="text-xs text-muted-color">
             Loading folders...
           </div>
           <div
@@ -410,16 +405,14 @@ watch(
         </div>
 
         <label class="block space-y-1">
-          <span class="text-xs text-surface-500 dark:text-surface-400">
-            Selected path
-          </span>
+          <span class="text-xs text-muted-color"> Selected path </span>
           <InputText
             v-model="destination"
             class="w-full"
             aria-label="Operation destination"
             :disabled="active"
           />
-          <span class="block text-xs text-surface-500 dark:text-surface-400">
+          <span class="block text-xs text-muted-color">
             Select a folder above or type a destination path. Each item keeps
             its current name.
           </span>

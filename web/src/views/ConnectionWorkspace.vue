@@ -325,7 +325,7 @@ const tabPanelId = `${useId()}-tabpanel`;
         <AppIcon
           :icon="connection?.icon ?? projection?.icon"
           :size="20"
-          class="shrink-0 text-surface-500"
+          class="shrink-0 text-muted-color"
         />
         <div class="min-w-0">
           <h1
@@ -335,7 +335,7 @@ const tabPanelId = `${useId()}-tabpanel`;
             {{ connection?.name ?? id }}
           </h1>
           <p
-            class="truncate text-xs text-surface-400"
+            class="truncate text-xs text-muted-color"
             :title="connectionSubtitle"
           >
             {{ projection?.title ?? connection?.protocol }} ·
@@ -430,7 +430,7 @@ const tabPanelId = `${useId()}-tabpanel`;
     <div class="min-h-0 flex-1">
       <div
         v-if="loading"
-        class="flex h-full items-center justify-center p-6 text-sm text-surface-400"
+        class="flex h-full items-center justify-center p-6 text-sm text-muted-color"
         role="status"
       >
         Loading workspace…

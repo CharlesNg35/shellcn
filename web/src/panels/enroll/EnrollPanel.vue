@@ -177,8 +177,8 @@ onUnmounted(clearCopiedTimer);
       </h2>
     </div>
 
-    <p v-if="guidance" class="text-sm text-surface-500">{{ guidance }}</p>
-    <p v-if="showAgentDownload" class="text-sm text-surface-500">
+    <p v-if="guidance" class="text-sm text-muted-color">{{ guidance }}</p>
+    <p v-if="showAgentDownload" class="text-sm text-muted-color">
       Don't have the agent yet?
       <a
         :href="enrollment?.downloadUrl"
@@ -189,7 +189,7 @@ onUnmounted(clearCopiedTimer);
         Download the latest release</a
       >.
     </p>
-    <p v-if="message" class="text-sm text-surface-400">{{ message }}</p>
+    <p v-if="message" class="text-sm text-muted-color">{{ message }}</p>
     <p v-if="error" class="text-sm text-red-500">{{ error }}</p>
 
     <Button

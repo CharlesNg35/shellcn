@@ -184,7 +184,7 @@ async function save(): Promise<void> {
           :disabled="protectedUser"
           @update:model-value="role = $event"
         />
-        <p class="text-xs text-surface-400">{{ roleHint }}</p>
+        <p class="text-xs text-muted-color">{{ roleHint }}</p>
       </div>
 
       <div v-if="!isEdit" class="flex min-w-0 flex-col gap-1.5">
@@ -218,7 +218,7 @@ async function save(): Promise<void> {
         />
       </label>
 
-      <p v-if="protectedUser" class="text-xs text-surface-400">
+      <p v-if="protectedUser" class="text-xs text-muted-color">
         The root admin must remain an enabled admin.
       </p>
     </div>

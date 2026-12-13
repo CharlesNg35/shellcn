@@ -19,9 +19,7 @@ withDefaults(
     :data-value="value"
     class="inline-flex items-center gap-1.5"
     :class="
-      value
-        ? 'text-emerald-700 dark:text-emerald-400'
-        : 'text-surface-500 dark:text-surface-400'
+      value ? 'text-emerald-700 dark:text-emerald-400' : 'text-muted-color'
     "
   >
     <AppIcon

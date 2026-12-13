@@ -757,7 +757,7 @@ const baseCellClass = computed(() => {
 });
 const EDITED_CELL =
   " bg-amber-100 font-medium text-amber-900 dark:bg-amber-500/20 dark:text-amber-100";
-const NULL_CELL = " text-xs text-surface-400 italic dark:text-surface-500";
+const NULL_CELL = " text-xs text-muted-color italic dark:text-surface-400";
 
 function cellClass(row: Row, col: ColumnSpec): string {
   const base = baseCellClass.value.get(col.key) ?? "";
@@ -1858,7 +1858,7 @@ onUnmounted(() => {
       </div>
       <span
         v-if="total != null"
-        class="text-xs text-surface-400 tabular-nums"
+        class="text-xs text-muted-color tabular-nums"
         data-test="table-total"
         >{{ total }} total</span
       >
@@ -1950,7 +1950,7 @@ onUnmounted(() => {
       <AppIcon
         :icon="{ type: 'lucide', value: 'filter' }"
         :size="13"
-        class="text-surface-400"
+        class="text-muted-color"
       />
       <span
         v-for="f in where"
@@ -2000,7 +2000,7 @@ onUnmounted(() => {
       v-if="rowActions.length && selection.length"
       class="flex flex-wrap items-center gap-2 border-b border-surface-200 px-4 py-2 dark:border-surface-800"
     >
-      <span class="text-xs text-surface-400"
+      <span class="text-xs text-muted-color"
         >{{ selection.length }} selected</span
       >
       <ActionBar
@@ -2421,7 +2421,7 @@ onUnmounted(() => {
             v-if="item.icon"
             :icon="{ type: 'lucide', value: item.icon as string }"
             :size="14"
-            class="text-surface-400"
+            class="text-muted-color"
           />
           <span>{{ item.label }}</span>
         </a>

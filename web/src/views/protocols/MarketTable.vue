@@ -101,7 +101,7 @@ const sections = computed(() =>
         <p class="text-sm font-medium text-surface-800 dark:text-surface-100">
           Marketplace
         </p>
-        <p class="text-xs text-surface-500 dark:text-surface-400">
+        <p class="text-xs text-muted-color">
           Install plugins from the registry into this gateway.
         </p>
       </div>
@@ -177,7 +177,7 @@ const sections = computed(() =>
             {{ section.label }}
           </h3>
           <span
-            class="rounded-full bg-surface-100 px-1.5 text-xs leading-5 text-surface-500 dark:bg-surface-800 dark:text-surface-400"
+            class="rounded-full bg-surface-100 px-1.5 text-xs leading-5 text-surface-600 dark:bg-surface-800 dark:text-surface-400"
           >
             {{ section.entries.length }}
           </span>
@@ -213,7 +213,7 @@ const sections = computed(() =>
         :size="24"
         class="text-surface-300"
       />
-      <p class="text-sm text-surface-500">
+      <p class="text-sm text-muted-color">
         {{
           query.trim()
             ? "No marketplace plugins match your search."

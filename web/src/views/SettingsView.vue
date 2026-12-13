@@ -46,7 +46,7 @@ const linkClass =
       <AppIcon
         :icon="{ type: 'lucide', value: 'palette' }"
         :size="18"
-        class="text-surface-400"
+        class="text-muted-color"
       />
       <p
         class="min-w-0 flex-1 font-medium text-surface-800 dark:text-surface-100"
@@ -64,7 +64,7 @@ const linkClass =
       <AppIcon
         :icon="{ type: 'lucide', value: 'activity' }"
         :size="18"
-        class="text-surface-400"
+        class="text-muted-color"
       />
       <div class="min-w-0 flex-1">
         <label
@@ -73,10 +73,7 @@ const linkClass =
         >
           Live sessions kept connected
         </label>
-        <p
-          id="live-session-budget-help"
-          class="text-xs text-surface-500 dark:text-surface-400"
-        >
+        <p id="live-session-budget-help" class="text-xs text-muted-color">
           Hidden tabs stay connected up to this limit; beyond it the least
           recently used unpinned tab is disconnected. {{ liveBudget.count }}
           live now.
@@ -112,7 +109,7 @@ const linkClass =
       <AppIcon
         :icon="{ type: 'lucide', value: 'user' }"
         :size="18"
-        class="text-surface-400"
+        class="text-muted-color"
       />
       <span
         class="min-w-0 flex-1 font-medium text-surface-800 dark:text-surface-100"
@@ -130,7 +127,7 @@ const linkClass =
       <AppIcon
         :icon="{ type: 'lucide', value: 'scroll-text' }"
         :size="18"
-        class="text-surface-400"
+        class="text-muted-color"
       />
       <span
         class="min-w-0 flex-1 font-medium text-surface-800 dark:text-surface-100"
@@ -148,7 +145,7 @@ const linkClass =
       <AppIcon
         :icon="{ type: 'lucide', value: 'sparkles' }"
         :size="18"
-        class="text-surface-400"
+        class="text-muted-color"
       />
       <span
         class="min-w-0 flex-1 font-medium text-surface-800 dark:text-surface-100"
@@ -167,7 +164,7 @@ const linkClass =
         <AppIcon
           :icon="{ type: 'lucide', value: 'users' }"
           :size="18"
-          class="text-surface-400"
+          class="text-muted-color"
         />
         <span
           class="min-w-0 flex-1 font-medium text-surface-800 dark:text-surface-100"
@@ -185,7 +182,7 @@ const linkClass =
         <AppIcon
           :icon="{ type: 'lucide', value: 'blocks' }"
           :size="18"
-          class="text-surface-400"
+          class="text-muted-color"
         />
         <span
           class="min-w-0 flex-1 font-medium text-surface-800 dark:text-surface-100"
@@ -205,7 +202,7 @@ const linkClass =
         <AppIcon
           :icon="{ type: 'lucide', value: 'mail' }"
           :size="18"
-          class="text-surface-400"
+          class="text-muted-color"
         />
         <p
           class="min-w-0 flex-1 font-medium text-surface-800 dark:text-surface-100"

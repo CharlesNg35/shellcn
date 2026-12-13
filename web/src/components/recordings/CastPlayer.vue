@@ -49,7 +49,7 @@ onBeforeUnmount(dispose);
 <template>
   <div class="overflow-hidden rounded-lg bg-[#0b0f17]">
     <SkeletonList v-if="loading" :rows="8" />
-    <p v-if="failed" class="p-4 text-sm text-surface-400">
+    <p v-if="failed" class="p-4 text-sm text-muted-color">
       Playback unavailable in this environment.
     </p>
     <div ref="container" />

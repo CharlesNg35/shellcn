@@ -45,6 +45,6 @@ describe("ObjectDetailFieldRow", () => {
     );
     const dd = w.get("dd span");
     expect(dd.text()).toBe("None running");
-    expect(dd.classes()).toContain("text-surface-500");
+    expect(dd.classes()).toContain("text-muted-color");
   });
 });

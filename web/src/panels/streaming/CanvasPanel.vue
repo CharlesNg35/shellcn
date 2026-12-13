@@ -348,7 +348,7 @@ watch(theme, () => {
       <PanelLoader v-if="showInitialLoader" class="absolute inset-0" />
       <div
         v-else-if="showEmptyState"
-        class="pointer-events-none absolute inset-0 grid place-items-center p-4 text-sm text-surface-500"
+        class="pointer-events-none absolute inset-0 grid place-items-center p-4 text-sm text-muted-color"
       >
         No canvas frames yet.
       </div>
@@ -356,7 +356,7 @@ watch(theme, () => {
         v-else-if="frameError"
         role="alert"
         aria-live="assertive"
-        class="pointer-events-none absolute inset-0 grid place-items-center p-4 text-sm text-surface-500"
+        class="pointer-events-none absolute inset-0 grid place-items-center p-4 text-sm text-muted-color"
       >
         {{ frameError }}
       </div>

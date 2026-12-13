@@ -130,7 +130,7 @@ function liveTone(status: string): "assertive" | "polite" {
         size="small"
         title="Why did it fail?"
         aria-label="Show error details"
-        class="h-7 px-1.5 py-0 text-surface-400"
+        class="h-7 px-1.5 py-0 text-muted-color"
         @click="showError"
       >
         <AppIcon :icon="{ type: 'lucide', value: 'info' }" :size="14" />
@@ -154,7 +154,7 @@ function liveTone(status: string): "assertive" | "polite" {
           />
           {{ label(status) }}
         </p>
-        <p class="text-xs text-surface-500 dark:text-surface-400">
+        <p class="text-xs text-muted-color">
           {{ error }}
         </p>
       </div>

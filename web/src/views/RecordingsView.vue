@@ -78,7 +78,7 @@ watch(filters, reload);
       <h1 class="text-2xl font-semibold text-surface-900 dark:text-surface-0">
         My Recordings
       </h1>
-      <span v-if="hasItems" class="text-sm text-surface-400 tabular-nums">
+      <span v-if="hasItems" class="text-sm text-muted-color tabular-nums">
         {{ countLabel }}
       </span>
     </div>
@@ -93,16 +93,16 @@ watch(filters, reload);
       <AppIcon
         :icon="{ type: 'lucide', value: 'video' }"
         :size="28"
-        class="text-surface-400"
+        class="text-muted-color"
       />
-      <p class="text-surface-500 dark:text-surface-400">No recordings yet.</p>
+      <p class="text-muted-color">No recordings yet.</p>
     </div>
 
     <template v-else>
       <RecordingsTable :items="items" @changed="load" />
       <div
         v-if="canLoadMore || truncated"
-        class="flex items-center gap-3 text-xs text-surface-400"
+        class="flex items-center gap-3 text-xs text-muted-color"
       >
         <Button
           v-if="canLoadMore"

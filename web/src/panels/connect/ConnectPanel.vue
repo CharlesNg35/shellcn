@@ -92,7 +92,7 @@ onDeactivated(() => {
       class="m-auto flex w-full max-w-md flex-col items-center gap-5 text-center"
     >
       <span
-        class="flex h-16 w-16 items-center justify-center rounded-2xl bg-surface-100 text-surface-500 dark:bg-surface-800 dark:text-surface-400"
+        class="flex h-16 w-16 items-center justify-center rounded-2xl bg-surface-100 text-surface-600 dark:bg-surface-800 dark:text-surface-400"
       >
         <AppIcon :icon="connection?.icon" :size="28" />
       </span>
@@ -101,9 +101,7 @@ onDeactivated(() => {
         <h2 class="text-lg font-semibold text-surface-900 dark:text-surface-0">
           Not connected
         </h2>
-        <p
-          class="text-sm wrap-break-word text-surface-500 dark:text-surface-400"
-        >
+        <p class="text-sm wrap-break-word text-muted-color">
           {{ connection?.name ?? connectionId }} · {{ connection?.protocol }}
         </p>
       </div>
@@ -151,7 +149,7 @@ onDeactivated(() => {
         {{ connectionError }}
       </AppAlert>
 
-      <p v-if="gated" class="text-xs text-surface-400">
+      <p v-if="gated" class="text-xs text-muted-color">
         Connect becomes available once the agent is online.
       </p>
     </div>

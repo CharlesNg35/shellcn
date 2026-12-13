@@ -44,7 +44,7 @@ function value(row: unknown, j: number): unknown {
 // Local pass-through replaces the preset's cell classes, so the borders and
 // colours are restated here around the denser padding.
 const HEADER_CELL =
-  "relative border-r border-b border-surface-200 px-3 py-1.5 text-left text-xs font-medium whitespace-nowrap text-surface-500 shadow-[inset_0_-1px_0_var(--p-surface-200)] dark:border-surface-800 dark:shadow-[inset_0_-1px_0_var(--p-surface-800)]";
+  "relative border-r border-b border-surface-200 px-3 py-1.5 text-left text-xs font-medium whitespace-nowrap text-muted-color shadow-[inset_0_-1px_0_var(--p-surface-200)] dark:border-surface-800 dark:shadow-[inset_0_-1px_0_var(--p-surface-800)]";
 const BODY_CELL =
   "border-r border-b border-surface-100 px-3 py-1 whitespace-nowrap text-surface-700 dark:border-surface-800/60 dark:text-surface-200";
 
@@ -92,7 +92,7 @@ function cellPt(j: number) {
       v-else-if="capped"
       role="status"
       data-test="query-result-truncated"
-      class="shrink-0 border-b border-surface-200 px-3 py-1.5 text-xs text-surface-500 dark:border-surface-800"
+      class="shrink-0 border-b border-surface-200 px-3 py-1.5 text-xs text-muted-color dark:border-surface-800"
     >
       Showing the first {{ MAX_RESULT_ROWS }} of {{ rows.length }} rows.
     </p>
@@ -121,7 +121,7 @@ function cellPt(j: number) {
             <span
               v-if="result.columnTypes?.[j]"
               data-test="query-column-type"
-              class="truncate text-[10px] font-normal text-surface-400"
+              class="truncate text-[10px] font-normal text-muted-color"
               >{{ result.columnTypes[j] }}</span
             >
           </span>
@@ -130,7 +130,7 @@ function cellPt(j: number) {
           <span
             v-if="value(data, j) === null || value(data, j) === undefined"
             data-test="query-cell-null"
-            class="rounded bg-surface-100 px-1 text-[10px] text-surface-500 italic dark:bg-surface-800 dark:text-surface-400"
+            class="rounded bg-surface-100 px-1 text-[10px] text-surface-600 italic dark:bg-surface-800 dark:text-surface-400"
             title="NULL"
             >NULL</span
           >

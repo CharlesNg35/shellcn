@@ -533,7 +533,7 @@ onBeforeUnmount(() => {
             :class="
               v.id === view.activeViewId
                 ? 'bg-surface-0 text-surface-900 shadow-sm dark:bg-surface-800 dark:text-surface-0'
-                : 'text-surface-500 hover:text-surface-800 dark:hover:text-surface-200'
+                : 'text-muted-color hover:text-surface-800 dark:hover:text-surface-200'
             "
           >
             <button
@@ -555,7 +555,7 @@ onBeforeUnmount(() => {
                 >
                 <span
                   v-if="v.subtitle"
-                  class="truncate text-[10px] text-surface-400"
+                  class="truncate text-[10px] text-muted-color"
                 >
                   {{ v.subtitle }}
                 </span>
@@ -634,7 +634,7 @@ onBeforeUnmount(() => {
         </LiveKeepAlive>
         <div
           v-if="!activeView"
-          class="flex h-full items-center justify-center text-sm text-surface-400"
+          class="flex h-full items-center justify-center text-sm text-muted-color"
         >
           Select an item from the tree.
         </div>

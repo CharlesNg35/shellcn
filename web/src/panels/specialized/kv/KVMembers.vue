@@ -135,7 +135,7 @@ function confirmRemove(m: KVMember): void {
         class="min-w-0 flex-1 basis-48"
       />
       <span
-        class="text-xs text-surface-400 tabular-nums"
+        class="text-xs text-muted-color tabular-nums"
         :class="canMatch ? '' : 'flex-1'"
         aria-live="polite"
         >{{ countLabel }}</span
