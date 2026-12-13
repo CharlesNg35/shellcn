@@ -2,6 +2,7 @@ package plugin_test
 
 import (
 	"context"
+	"errors"
 	"io"
 	"testing"
 
@@ -55,7 +56,7 @@ func TestTerminalBridgeSplitsControlFrames(t *testing.T) {
 	}}
 
 	bridge := plugin.NewTerminalBridge(client, resizeOf(ch))
-	if err := bridge.CopyInput(ch); err != io.EOF {
+	if err := bridge.CopyInput(ch); !errors.Is(err, io.EOF) {
 		t.Fatalf("copy: %v", err)
 	}
 	if got := bridge.InputReceived(); got != 3 {

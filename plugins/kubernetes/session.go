@@ -77,20 +77,20 @@ func Connect(ctx context.Context, cfg plugin.ConnectConfig) (plugin.Session, err
 
 	clientset, err := kubeclient.NewForConfig(restCfg)
 	if err != nil {
-		return nil, fmt.Errorf("%w: kubernetes client: %v", plugin.ErrUnavailable, err)
+		return nil, fmt.Errorf("%w: kubernetes client: %w", plugin.ErrUnavailable, err)
 	}
 	dyn, err := dynamic.NewForConfig(restCfg)
 	if err != nil {
-		return nil, fmt.Errorf("%w: dynamic client: %v", plugin.ErrUnavailable, err)
+		return nil, fmt.Errorf("%w: dynamic client: %w", plugin.ErrUnavailable, err)
 	}
 	discoClient, err := discovery.NewDiscoveryClientForConfig(restCfg)
 	if err != nil {
-		return nil, fmt.Errorf("%w: discovery client: %v", plugin.ErrUnavailable, err)
+		return nil, fmt.Errorf("%w: discovery client: %w", plugin.ErrUnavailable, err)
 	}
 	cached := memory.NewMemCacheClient(discoClient)
 	metricsClient, err := metricsclient.NewForConfig(restCfg)
 	if err != nil {
-		return nil, fmt.Errorf("%w: metrics client: %v", plugin.ErrUnavailable, err)
+		return nil, fmt.Errorf("%w: metrics client: %w", plugin.ErrUnavailable, err)
 	}
 
 	s := &Session{

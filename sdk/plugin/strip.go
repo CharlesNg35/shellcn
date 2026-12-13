@@ -81,7 +81,7 @@ func (rc *RequestContext) stripHiddenInput(schema *Schema) error {
 		dec := json.NewDecoder(bytes.NewReader(rc.body))
 		dec.UseNumber()
 		if err := dec.Decode(&values); err != nil {
-			return fmt.Errorf("%w: %v", ErrInvalidInput, err)
+			return fmt.Errorf("%w: %w", ErrInvalidInput, err)
 		}
 		if values == nil {
 			values = map[string]any{}
@@ -94,7 +94,7 @@ func (rc *RequestContext) stripHiddenInput(schema *Schema) error {
 	}
 	body, err := json.Marshal(values)
 	if err != nil {
-		return fmt.Errorf("%w: %v", ErrInvalidInput, err)
+		return fmt.Errorf("%w: %w", ErrInvalidInput, err)
 	}
 	rc.body = body
 	return nil

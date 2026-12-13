@@ -28,7 +28,7 @@ func ResolveMasterKey(key, file string) ([]byte, error) {
 	if file != "" {
 		data, err := os.ReadFile(file)
 		if err != nil {
-			return nil, fmt.Errorf("%w: read key file: %v", ErrMasterKey, err)
+			return nil, fmt.Errorf("%w: read key file: %w", ErrMasterKey, err)
 		}
 		return decodeKey(data)
 	}

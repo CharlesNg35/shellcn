@@ -127,7 +127,7 @@ func startSFTP(sshSess *ssh.Session) (*sftp.Client, error) {
 		return nil, err
 	}
 	if err := sshSess.RequestSubsystem("sftp"); err != nil {
-		return nil, fmt.Errorf("the server has no SFTP subsystem: %v", err)
+		return nil, fmt.Errorf("the server has no SFTP subsystem: %w", err)
 	}
 	return sftp.NewClientPipe(stdout, stdin)
 }

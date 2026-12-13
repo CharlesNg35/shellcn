@@ -70,7 +70,7 @@ func (s *Service) Entries(ctx context.Context) ([]Entry, error) {
 		}
 	}
 	if len(merged) == 0 && len(errs) > 0 {
-		return nil, fmt.Errorf("%w: market index unavailable: %v", plugin.ErrUnavailable, errs[0])
+		return nil, fmt.Errorf("%w: market index unavailable: %w", plugin.ErrUnavailable, errs[0])
 	}
 	s.merged, s.fetched = merged, time.Now()
 	return merged, nil
