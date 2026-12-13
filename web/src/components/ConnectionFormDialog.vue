@@ -39,7 +39,11 @@ import type {
   Transport,
 } from "../types/projection";
 
-const props = defineProps<{ visible: boolean; connectionId?: string | null }>();
+const props = defineProps<{
+  visible: boolean;
+  connectionId?: string | null;
+  protocol?: string | null;
+}>();
 const emit = defineEmits<{
   "update:visible": [value: boolean];
   saved: [payload: { id: string; created: boolean }];
@@ -221,6 +225,8 @@ watch(
     reset();
     void aiProviders.load().catch(() => {});
     if (props.connectionId) void loadForEdit(props.connectionId);
+    else if (props.protocol)
+      void selectPlugin(props.protocol).catch(clearProtocol);
   },
   { immediate: true },
 );
