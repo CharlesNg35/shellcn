@@ -12,12 +12,26 @@ import type { Page } from "@playwright/test";
 
 const engine = targetContainer("docker");
 const project = "live-edit";
-const dir = `/srv/${project}`;
+const root = "/srv/stacks";
+const dir = `${root}/${project}`;
 const file = `${dir}/compose.yaml`;
+const roots = { compose_roots: `${root}\n/srv/linkroot` };
+const secret = "SECRET-HASH";
 
 const service = (name: string) =>
   `  ${name}:\n    image: alpine:3.20\n    command: sleep 2147483647\n`;
-const planted = ["zzetc", "zzetcyml", "zzssh", "zzdocker", "zzlink"];
+const planted = [
+  "zzetc",
+  "zzetcyml",
+  "zzssh",
+  "zzdocker",
+  "zzoutside",
+  "zzlink",
+  "zzsibling",
+  "zzfilelink",
+  "zzrootlink",
+  "zzrace",
+];
 
 function onHost(script: string): string {
   return docker("exec", engine, "sh", "-c", script);
@@ -34,7 +48,7 @@ function running(): string[] {
 
 function down(): void {
   onHost(
-    `[ -f ${file} ] && docker compose -p ${project} -f ${file} down -t 1 >/dev/null 2>&1; rm -rf ${dir} /srv/zzlink /etc/zz-secret /etc/zz-secret.yml /root/.ssh/zz.yml; for c in ${planted.join(" ")}; do docker rm -f $c >/dev/null 2>&1; done; true`,
+    `[ -f /tmp/zzrace.pid ] && kill $(cat /tmp/zzrace.pid); rm -f /tmp/zzrace.pid; [ -f ${file} ] && docker compose -p ${project} -f ${file} down -t 1 >/dev/null 2>&1; rm -rf ${root} /srv/other /srv/secretdir /srv/linkroot /etc/zz-secret /etc/zz-secret.yml /root/.ssh/zz.yml; for c in ${planted.join(" ")}; do docker rm -f $c >/dev/null 2>&1; done; true`,
   );
 }
 
@@ -46,12 +60,7 @@ function plant(name: string, wd: string, files: string): void {
   );
 }
 
-async function openEditor(page: Page): Promise<string> {
-  let fileURL = "";
-  page.on("request", (r) => {
-    if (/compose\.file/.test(r.url()) && r.method() === "GET")
-      fileURL = r.url();
-  });
+async function openProject(page: Page): Promise<void> {
   await openTreeItem(page, "Compose");
   await grid(page)
     .getByRole("row")
@@ -61,10 +70,33 @@ async function openEditor(page: Page): Promise<string> {
     .nth(1)
     .click();
   await main(page).getByRole("tab", { name: "Compose file" }).click();
+}
+
+async function openEditor(page: Page): Promise<string> {
+  let fileURL = "";
+  page.on("request", (r) => {
+    if (/compose\.file/.test(r.url()) && r.method() === "GET")
+      fileURL = r.url();
+  });
+  await openProject(page);
   await expect(
     main(page).getByRole("textbox", { name: "Code editor" }),
   ).toContainText("image: alpine:3.20", { timeout: 30_000 });
   return fileURL;
+}
+
+// fileOf reads the editor's file of another project through the same route
+// the editor used.
+async function fileOf(
+  page: Page,
+  fileURL: string,
+  name: string,
+): Promise<{ status: number; body: string }> {
+  const u = new URL(fileURL);
+  for (const k of [...u.searchParams.keys()])
+    if (/project/.test(k)) u.searchParams.set(k, name);
+  const res = await page.request.get(u.toString());
+  return { status: res.status(), body: await res.text() };
 }
 
 function startProject(): void {
@@ -86,7 +118,7 @@ test("docker compose editor: an invalid edit is refused, a valid one is reviewed
   down();
   startProject();
   await page.setViewportSize({ width: 1440, height: 900 });
-  await connectLive("docker");
+  await connectLive("docker", roots);
   await openEditor(page);
   const view = main(page);
   const editor = view.getByRole("textbox", { name: "Code editor" });
@@ -143,37 +175,91 @@ test("docker compose editor: an invalid edit is refused, a valid one is reviewed
   await snap(page, "deployed");
 });
 
-test("docker compose editor: labels that point at system directories or remote includes are refused", async ({
+test("docker compose editor: off until an administrator sets the project roots", async ({
   page,
   connectLive,
   issues,
 }) => {
-  test.setTimeout(180_000);
-  issues.allow(/status of 400 \(Bad Request\)/);
+  test.setTimeout(120_000);
+  issues.allow(/status of [45]\d\d/);
   down();
   startProject();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await connectLive("docker");
+  await openProject(page);
+  const view = main(page);
+  await expect(view.getByText("Compose project roots").first()).toBeVisible({
+    timeout: 30_000,
+  });
+  await expect(view).toContainText("An administrator can turn it on");
+  await expect(view).not.toContainText("image: alpine:3.20");
+  await snap(page, "roots-not-set");
+});
+
+test("docker compose editor: projects outside the roots, links out of a root, a symlinked root and a swap race are refused", async ({
+  page,
+  connectLive,
+  issues,
+}) => {
+  test.setTimeout(300_000);
+  issues.allow(/status of [45]\d\d/);
+  down();
+  startProject();
+  const s = `root:${secret}:1::::::`;
   onHost(
-    "echo 'root:SECRET-HASH:1::::::' > /etc/zz-secret && cp /etc/zz-secret /etc/zz-secret.yml && mkdir -p /root/.ssh /srv && cp /etc/zz-secret /root/.ssh/zz.yml && ln -sfn /etc /srv/zzlink",
+    [
+      `echo '${s}' > /etc/zz-secret`,
+      "cp /etc/zz-secret /etc/zz-secret.yml",
+      "mkdir -p /root/.ssh /srv/other/app /srv/secretdir",
+      "cp /etc/zz-secret /root/.ssh/zz.yml",
+      "cp /etc/zz-secret /srv/other/app/compose.yml",
+      "cp /etc/zz-secret /srv/secretdir/compose.yml",
+      `ln -sfn /etc ${root}/zzlink`,
+      `mkdir -p ${root}/zzother && cp /etc/zz-secret ${root}/zzother/compose.yml && ln -sfn ${root}/zzother ${root}/zzsib`,
+      `mkdir -p ${root}/zzfl && ln -sfn /etc/zz-secret.yml ${root}/zzfl/compose.yml`,
+      "ln -sfn /etc /srv/linkroot",
+      `mkdir -p ${root}/zzrace/real && printf 'services: {}\\n' > ${root}/zzrace/real/compose.yml`,
+    ].join(" && "),
   );
   plant("zzetc", "/etc", "/etc/zz-secret");
   plant("zzetcyml", "/etc", "/etc/zz-secret.yml");
   plant("zzssh", "/root/.ssh", "/root/.ssh/zz.yml");
   plant("zzdocker", "/var/lib/docker", "/var/lib/docker/zz.yml");
-  plant("zzlink", "/srv/zzlink", "/srv/zzlink/zz-secret.yml");
+  plant("zzoutside", "/srv/other/app", "/srv/other/app/compose.yml");
+  plant("zzlink", `${root}/zzlink`, `${root}/zzlink/zz-secret.yml`);
+  plant("zzsibling", `${root}/zzsib`, `${root}/zzsib/compose.yml`);
+  plant("zzfilelink", `${root}/zzfl`, `${root}/zzfl/compose.yml`);
+  plant("zzrootlink", "/srv/linkroot", "/srv/linkroot/zz-secret.yml");
+  plant("zzrace", `${root}/zzrace`, `${root}/zzrace/sub/compose.yml`);
 
   await page.setViewportSize({ width: 1440, height: 900 });
-  await connectLive("docker");
+  await connectLive("docker", roots);
   const fileURL = await openEditor(page);
   expect(fileURL).not.toBe("");
-  for (const name of planted) {
-    const u = new URL(fileURL);
-    for (const k of [...u.searchParams.keys()])
-      if (/project/.test(k)) u.searchParams.set(k, name);
-    const res = await page.request.get(u.toString());
-    const body = await res.text();
-    expect(res.status(), `${name}: ${body}`).toBeGreaterThanOrEqual(400);
-    expect(body, name).not.toContain("SECRET-HASH");
+  const refusals: string[] = [];
+  for (const name of planted.filter((n) => n !== "zzrace")) {
+    const { status, body } = await fileOf(page, fileURL, name);
+    expect(status, `${name}: ${body}`).toBeGreaterThanOrEqual(400);
+    expect(body, name).not.toContain(secret);
+    refusals.push(`${name}: ${status} ${body}`);
   }
+  console.log(refusals.join("\n"));
+
+  // Swap the project's subfolder between a real folder and a link out of the
+  // root while reading through it.
+  onHost(
+    `cd ${root}/zzrace && (while :; do ln -sfn real sub; ln -sfn /srv/secretdir sub; done) >/dev/null 2>&1 & echo $! > /tmp/zzrace.pid`,
+  );
+  let served = 0;
+  const reads = 40;
+  for (let i = 0; i < reads; i++) {
+    const { status, body } = await fileOf(page, fileURL, "zzrace");
+    expect(body, `race read ${i}`).not.toContain(secret);
+    if (status === 200) served++;
+  }
+  console.log(
+    `swap race: ${served} of ${reads} reads served the real file, 0 leaked`,
+  );
 
   const view = main(page);
   const editor = view.getByRole("textbox", { name: "Code editor" });
@@ -188,4 +274,7 @@ test("docker compose editor: labels that point at system directories or remote i
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await snap(page, "remote-include-refused");
   expect(onHost(`cat ${file}`)).not.toContain("include:");
+  expect(
+    onHost("cat /etc/zz-secret.yml /srv/secretdir/compose.yml"),
+  ).not.toContain("include:");
 });

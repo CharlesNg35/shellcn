@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, reactive, ref, useId, watch } from "vue";
+import { computed, nextTick, reactive, ref, toRef, useId, watch } from "vue";
 import Button from "primevue/button";
 import type {
   CredentialRefState,
@@ -31,6 +31,7 @@ const props = defineProps<{
   record?: Row | null;
   probeTransport?: string;
   probeConnectionId?: string | null;
+  adminOnlyLocked?: boolean;
 }>();
 const emit = defineEmits<{
   "update:modelValue": [value: Record<string, unknown>];
@@ -53,6 +54,7 @@ const optionLabels: Record<string, string> = {};
 provideFormContext({
   id: useId(),
   submitted,
+  adminOnlyLocked: toRef(() => Boolean(props.adminOnlyLocked)),
   errorFor: (path) => errors.value[path],
   clearError: (path) => {
     if (path in errors.value) {

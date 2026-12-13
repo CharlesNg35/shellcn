@@ -78,10 +78,18 @@ const describedBy = computed(
 );
 const ariaInvalid = computed(() => (shownError.value ? true : undefined));
 const ariaRequired = computed(() => (props.field.required ? true : undefined));
+const locked = computed(
+  () => Boolean(props.field.adminOnly) && Boolean(form?.adminOnlyLocked?.value),
+);
+const lockedId = computed(() => `${controlId.value}-locked`);
 const a11y = computed(() => ({
   "aria-invalid": ariaInvalid.value,
-  "aria-describedby": describedBy.value,
+  "aria-describedby":
+    [describedBy.value, locked.value ? lockedId.value : ""]
+      .filter(Boolean)
+      .join(" ") || undefined,
   "aria-required": ariaRequired.value,
+  readonly: locked.value || undefined,
 }));
 const isComposite = computed(
   () =>
@@ -541,6 +549,14 @@ function updateFiles(event: FileUploadSelectEvent): void {
 
     <p v-if="field.help" :id="helpId" :class="compact ? 'sr-only' : fieldHelp">
       {{ field.help }}
+    </p>
+    <p
+      v-if="locked"
+      :id="lockedId"
+      data-test="admin-only"
+      :class="compact ? 'sr-only' : fieldHelp"
+    >
+      Only an administrator can change this setting.
     </p>
     <p v-if="shownError" :id="errorId" :class="fieldError">
       <AppIcon

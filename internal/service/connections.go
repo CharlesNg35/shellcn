@@ -37,6 +37,8 @@ type ConnectionInput struct {
 	Transport string
 	Config    map[string]any
 	ActorID   string
+	// ActorIsAdmin lets the actor set or change admin-only settings.
+	ActorIsAdmin bool
 	// PreserveCredentials names credential_ref fields whose existing stored
 	// credential ID must be kept because the editor cannot read that credential.
 	PreserveCredentials []string
@@ -180,6 +182,9 @@ func (s *ConnectionService) draftNew(ctx context.Context, ownerID string, in Con
 		return models.Connection{}, err
 	}
 	visibleConfig := m.Config.VisibleValues(configWithDefaults, context)
+	if err := checkAdminOnly(m.Config, nil, visibleConfig, in.ActorIsAdmin); err != nil {
+		return models.Connection{}, err
+	}
 	if err := s.checkPluginConfig(ctx, m.Name, visibleConfig); err != nil {
 		return models.Connection{}, err
 	}
@@ -272,6 +277,9 @@ func (s *ConnectionService) draftUpdate(ctx context.Context, existing models.Con
 		return models.Connection{}, err
 	}
 	visibleConfig := m.Config.VisibleValues(mergedConfig, context)
+	if err := checkAdminOnly(m.Config, existing.Config, visibleConfig, in.ActorIsAdmin); err != nil {
+		return models.Connection{}, err
+	}
 	if err := s.checkPluginConfig(ctx, m.Name, visibleConfig); err != nil {
 		return models.Connection{}, err
 	}

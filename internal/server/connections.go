@@ -119,6 +119,29 @@ func (s *Server) auditConnEvent(ctx context.Context, user models.User, connID, e
 	})
 }
 
+// auditConnChange records an allowed connection write; a change to an
+// admin-only setting is recorded with its old and new value, at the
+// privileged risk level, since it widens what the connection reaches.
+func (s *Server) auditConnChange(ctx context.Context, user models.User, connID, event string, adminOnly []string) {
+	ev := audit.Event{
+		User: user, Event: event, ConnectionID: connID, RouteID: event,
+		Risk: string(plugin.RiskWrite), Result: models.AuditAllowed,
+	}
+	if len(adminOnly) > 0 {
+		ev.Risk = string(plugin.RiskPrivileged)
+		ev.Params = map[string]string{"admin_only_changes": strings.Join(adminOnly, "; ")}
+	}
+	s.deps.Audit.Record(ctx, ev)
+}
+
+func (s *Server) adminOnlyChanges(protocol string, before, after map[string]any) []string {
+	m, ok := s.deps.Plugins.Manifest(protocol)
+	if !ok {
+		return nil
+	}
+	return service.AdminOnlyChanges(m.Config, before, after)
+}
+
 func (s *Server) handleCreateConnection(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	user, _ := userFrom(ctx)
@@ -140,8 +163,9 @@ func (s *Server) handleCreateConnection(w http.ResponseWriter, r *http.Request) 
 	}
 	conn, err := s.deps.Connections.Create(ctx, user.ID, service.ConnectionInput{
 		Name: req.Name, Protocol: req.Protocol, Transport: req.Transport,
-		Config: req.Config, ActorID: user.ID, Recording: req.Recording,
-		AIMode: req.AIMode, AIAllowDestructive: req.AIAllowDestructive,
+		Config: req.Config, ActorID: user.ID, ActorIsAdmin: user.HasRole(models.RoleAdmin),
+		Recording: req.Recording,
+		AIMode:    req.AIMode, AIAllowDestructive: req.AIAllowDestructive,
 		AIAutoApprove: req.AIAutoApprove, Environment: req.Environment,
 	})
 	if err != nil {
@@ -149,7 +173,7 @@ func (s *Server) handleCreateConnection(w http.ResponseWriter, r *http.Request) 
 		writeError(w, s.deps.Logger, err)
 		return
 	}
-	s.auditConnEvent(ctx, user, conn.ID, connCreateEvent, plugin.RiskWrite, models.AuditAllowed, nil)
+	s.auditConnChange(ctx, user, conn.ID, connCreateEvent, s.adminOnlyChanges(conn.Protocol, nil, conn.Config))
 	writeJSON(w, http.StatusCreated, s.connectionSummary(ctx, user, conn))
 }
 
@@ -189,9 +213,10 @@ func (s *Server) handleUpdateConnection(w http.ResponseWriter, r *http.Request) 
 	}
 	updated, err := s.deps.Connections.Update(ctx, conn, service.ConnectionInput{
 		Name: req.Name, Transport: req.Transport, Config: req.Config,
-		ActorID: user.ID, PreserveCredentials: req.PreserveCredentials,
-		Recording: req.Recording,
-		AIMode:    req.AIMode, AIAllowDestructive: req.AIAllowDestructive,
+		ActorID: user.ID, ActorIsAdmin: user.HasRole(models.RoleAdmin),
+		PreserveCredentials: req.PreserveCredentials,
+		Recording:           req.Recording,
+		AIMode:              req.AIMode, AIAllowDestructive: req.AIAllowDestructive,
 		AIAutoApprove: req.AIAutoApprove, Environment: req.Environment,
 	})
 	if err != nil {
@@ -200,7 +225,7 @@ func (s *Server) handleUpdateConnection(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	s.deps.Sessions.CloseConnection(conn.ID)
-	s.auditConnEvent(ctx, user, conn.ID, connUpdateEvent, plugin.RiskWrite, models.AuditAllowed, nil)
+	s.auditConnChange(ctx, user, conn.ID, connUpdateEvent, s.adminOnlyChanges(conn.Protocol, conn.Config, updated.Config))
 	writeJSON(w, http.StatusOK, s.deps.Connections.Detail(ctx, user.ID, updated))
 }
 

@@ -22,6 +22,7 @@ import AppIcon from "./AppIcon.vue";
 import SkeletonList from "./SkeletonList.vue";
 import ConnectionAiSettings from "./ConnectionAiSettings.vue";
 import RoleGate from "./RoleGate.vue";
+import { useAuthStore } from "../stores/auth";
 import { useDirtyGuard } from "../panels/shared/useDirtyGuard";
 import {
   dialogRoot,
@@ -50,6 +51,7 @@ const emit = defineEmits<{
 }>();
 
 const conns = useConnectionsStore();
+const auth = useAuthStore();
 const notify = useNotify();
 const router = useRouter();
 const vTooltip = Tooltip;
@@ -512,6 +514,7 @@ async function onConfig(
           :protocol="protocol"
           :probe-transport="transport"
           :probe-connection-id="connectionId"
+          :admin-only-locked="!auth.isAdmin"
           @update:model-value="configModel = $event"
           @submit="onConfig"
         />

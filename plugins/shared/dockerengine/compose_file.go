@@ -45,6 +45,7 @@ const (
 
 // Exit codes of the helper scripts.
 const (
+	composeExitMount    = 9
 	composeExitSystem   = 8
 	composeExitOutside  = 7
 	composeExitConflict = 6
@@ -54,48 +55,52 @@ const (
 )
 
 // hostSystemTrees are host directories a Compose project never lives in. The
-// project's paths come from container labels, which any image can set, so a
-// label pointing the editor at one of these is refused.
+// project's paths come from container labels, which any image can set; the
+// project roots an administrator configures are the authority, and these
+// trees are refused on top of them.
 var hostSystemTrees = []string{
 	"/etc", "/root", "/proc", "/sys", "/dev", "/boot", "/usr", "/bin", "/sbin",
 	"/var/lib/docker", "/var/run", "/run",
 }
 
-// composeHostRoot is where the helper sees the host's root, read-only. Paths
-// are resolved there, not through the project mount: Docker resolves a
-// symlinked mount source on the host, so inside the container a project
-// directory that links to /etc looks like a plain directory.
-const composeHostRoot = "/shellcn-host"
+// composeRootMount is where the helper sees the project's Compose root,
+// read-only. The kernel's record of that mount and of the project directory's
+// mount (/proc/self/mountinfo) proves the project directory is the folder its
+// path names under the root: Docker follows symlinks in a bind-mount source,
+// so a path check alone cannot tell.
+const composeRootMount = "/shellcn-root"
 
-// composeConfine resolves the project directory and the edited file on the
-// host, following each symlink by hand under composeHostRoot, and stops unless
-// the file is a YAML file inside the directory and neither lies in a system
-// tree: the same rules as composePathsConfined, after symlinks. It leaves the
-// file to read in $f (the host view) and the path to write it in $w (through
-// the project mount).
-var composeConfine = `set -f
-resolve() {
-  r= rest=$1 n=0
-  while [ -n "$rest" ]; do
-    c=${rest%%/*}; if [ "$c" = "$rest" ]; then rest=; else rest=${rest#*/}; fi
-    case $c in ''|.) continue ;; ..) r=${r%/*}; continue ;; esac
-    if [ -L "` + composeHostRoot + `$r/$c" ]; then
-      n=$((n+1)); [ $n -gt 40 ] && return 1
-      t=$(readlink "` + composeHostRoot + `$r/$c") || return 1
-      case $t in /*) r= ;; esac
-      rest=$t/$rest
-    else
-      r=$r/$c
-    fi
-  done
-  echo "${r:-/}"
-}
-root=$(resolve "$wd") && hf=$(resolve "$main") || exit 7
-case "$hf" in "$root"/*) ;; *) exit 7 ;; esac
-for x in "$root" "$hf"; do case "$x" in ` + systemTreePatterns() + `) exit 8 ;; esac; done
-case "$hf" in *.yml|*.yaml) ;; *) exit 7 ;; esac
-f=` + composeHostRoot + `$hf w=$wd${hf#"$root"}
-[ -f "$f" ] || exit 7
+// composeMountInfo is the kernel's list of the helper's mounts.
+const composeMountInfo = "/proc/self/mountinfo"
+
+// composeVerifyMounts takes $root (the configured root) and $wd. It stops
+// unless the root is mounted read-only from the folder its configured path
+// names (a root that is a symlink to another folder is refused), and the
+// project mount is the directory root/rel on the same filesystem.
+var composeVerifyMounts = `set -f
+rel=${wd#"$root"}; rel=${rel#/}
+r=$(awk -v m=` + composeRootMount + ` '$5==m {print $3, $4, $6}' ` + composeMountInfo + `)
+w=$(awk -v m="$wd" '$5==m {print $3, $4}' ` + composeMountInfo + `)
+[ -n "$r" ] && [ -n "$w" ] || exit 9
+set -- $r; rdev=$1 rroot=$2 ropts=$3
+case ",$ropts," in *,ro,*) ;; *) exit 9 ;; esac
+case "$rroot" in /|*"$root") ;; *) case "$root" in *"$rroot") ;; *) exit 9 ;; esac ;; esac
+case $rroot in /) want=/$rel ;; *) want=$rroot${rel:+/$rel} ;; esac
+[ "$w" = "$rdev $want" ] || exit 9
+`
+
+// composeOpen opens $main and only then checks what was opened: the path the
+// kernel reports for the open file must be a YAML file inside the project
+// directory, a regular file with one link, so swapping a directory for a
+// symlink after any earlier check cannot redirect the read or the write.
+// Everything after reads or writes that file through fd 3.
+var composeOpen = `[ -f "$main" ] || exit 7
+exec 3<"$main" || exit 7
+o=$(readlink /proc/self/fd/3) || exit 7
+case "$o" in "$wd"/*) ;; *) exit 7 ;; esac
+case "$o" in ` + systemTreePatterns() + `) exit 8 ;; esac
+case "$o" in *.yml|*.yaml) ;; *) exit 7 ;; esac
+[ -f /proc/self/fd/3 ] && [ "$(stat -L -c %h /proc/self/fd/3)" = 1 ] || exit 7
 `
 
 func systemTreePatterns() string {
@@ -131,31 +136,40 @@ func isYAMLName(p string) bool {
 	return ext == ".yml" || ext == ".yaml"
 }
 
-// composeReadScript takes the project dir and the file to read.
-var composeReadScript = `wd=$1 main=$2
-` + composeConfine + `cat "$f"`
+// composeReadScript takes the project's root, the project dir and the file to
+// read.
+var composeReadScript = `root=$1 wd=$2 main=$3
+` + composeVerifyMounts + composeOpen + `cat <&3`
 
-// composeApplyScript takes: project, project dir, edited file, dry ("1"),
-// force ("1"), then the project's other Compose files. The edit is validated
-// with every file of the project, written in place (so the file keeps its
-// owner and mode) and deployed.
-var composeApplyScript = `p=$1 wd=$2 main=$3 dry=$4 force=$5; shift 5
+// composeApplyScript takes: project, project root, project dir,
+// edited file, dry ("1"), force ("1"), then the project's other Compose
+// files. The edit is validated with every file of the project, written in
+// place by reopening the verified descriptor (so the file keeps its owner and
+// mode) and deployed.
+var composeApplyScript = `p=$1 root=$2 wd=$3 main=$4 dry=$5 force=$6; shift 6
 for f do set -- "$@" -f "$f"; shift; done
-` + composeConfine + `if [ "$force" != 1 ] && ! cmp -s ` + composeOriginal + ` "$f"; then exit 6; fi
+files="$*"
+` + composeVerifyMounts + `set -- $files
+` + composeOpen + `if [ "$force" != 1 ] && ! cmp -s ` + composeOriginal + ` /proc/self/fd/3; then exit 6; fi
 docker compose -p "$p" --project-directory "$wd" -f ` + composeCandidate + ` "$@" config -q || exit 3
 [ "$dry" = 1 ] && exit 0
-echo "` + composeBeforeMarker + `$(sha256sum < "$f" | cut -d' ' -f1)"
-cat ` + composeCandidate + ` > "$w" || exit 4
+echo "` + composeBeforeMarker + `$(sha256sum < /proc/self/fd/3 | cut -d' ' -f1)"
+cat ` + composeCandidate + ` > /proc/self/fd/3 || exit 4
 docker compose -p "$p" --project-directory "$wd" -f "$main" "$@" up -d || exit 5`
 
-// composeProject is where a project was started from on the Docker host.
+// composeProject is where a project was started from on the Docker host, and
+// the configured Compose root it lies in.
 type composeProject struct {
 	name    string
+	root    string
 	workdir string
 	files   []string
 }
 
 func (s *Session) composeProjectFor(ctx context.Context, project string) (composeProject, error) {
+	if len(s.composeRoots) == 0 {
+		return composeProject{}, plugin.Explain(plugin.ErrNotSupported, "%s", composeRootsUnsetMessage)
+	}
 	row, err := composeRowForProject(ctx, s, strings.TrimSpace(project))
 	if err != nil {
 		return composeProject{}, err
@@ -172,7 +186,24 @@ func (s *Session) composeProjectFor(ctx context.Context, project string) (compos
 	if err := composePathsConfined(p); err != nil {
 		return composeProject{}, err
 	}
+	if p.root = rootFor(s.composeRoots, p.workdir); p.root == "" {
+		return composeProject{}, plugin.Explain(plugin.ErrForbidden, "Project %s lives in %s, outside this connection's Compose project roots (%s). An administrator can add its folder under Compose project roots in the connection settings.", p.name, p.workdir, strings.Join(s.composeRoots, ", "))
+	}
 	return p, nil
+}
+
+// composeRootsUnsetMessage is what the editor says while no root is set.
+const composeRootsUnsetMessage = "Compose file editing is off for this connection. An administrator can turn it on by listing the host folders that hold your Compose projects under Compose project roots in the connection settings; the editor then opens and deploys files only inside those folders."
+
+// rootFor is the longest configured root that is dir or contains it.
+func rootFor(roots []string, dir string) string {
+	best := ""
+	for _, r := range roots {
+		if (dir == r || strings.HasPrefix(dir, r+"/")) && len(r) > len(best) {
+			best = r
+		}
+	}
+	return best
 }
 
 // composePathsConfined keeps the editor to YAML files in the project's own
@@ -181,14 +212,14 @@ func (s *Session) composeProjectFor(ctx context.Context, project string) (compos
 // crafted label must not open an arbitrary host file.
 func composePathsConfined(p composeProject) error {
 	wd := path.Clean(p.workdir)
-	if !path.IsAbs(wd) || wd == "/" || wd != p.workdir {
+	if !path.IsAbs(wd) || wd == "/" || wd != p.workdir || !plainPath(wd) {
 		return fmt.Errorf("%w: project %q has no usable working directory", plugin.ErrNotSupported, p.name)
 	}
-	if inSystemTree(wd) {
+	if inSystemTree(wd) || shadowsHelper(wd) {
 		return fmt.Errorf("%w: project %q claims a system directory (%s) as its working directory", plugin.ErrForbidden, p.name, wd)
 	}
 	for _, f := range p.files {
-		if !path.IsAbs(f) || path.Clean(f) != f || !strings.HasPrefix(f, wd+"/") {
+		if !path.IsAbs(f) || path.Clean(f) != f || !strings.HasPrefix(f, wd+"/") || !plainPath(f) {
 			return fmt.Errorf("%w: project %q names Compose files outside its working directory", plugin.ErrNotSupported, p.name)
 		}
 		if !isYAMLName(f) {
@@ -201,6 +232,25 @@ func composePathsConfined(p composeProject) error {
 	return nil
 }
 
+// helperPaths are paths of the helper container itself, which a project
+// directory mounted on top would shadow.
+var helperPaths = []string{"/tmp", composeRootMount}
+
+func shadowsHelper(p string) bool {
+	for _, h := range helperPaths {
+		if p == h || strings.HasPrefix(p, h+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+// plainPath refuses whitespace and backslashes, which the kernel escapes in
+// mountinfo and the helper would have to unescape to compare.
+func plainPath(p string) bool {
+	return !strings.ContainsAny(p, " \t\n\r\\")
+}
+
 type helperRun struct {
 	script string
 	args   []string
@@ -210,8 +260,14 @@ type helperRun struct {
 	files    map[string][]byte
 }
 
-func (run helperRun) projectMount(dir string) mount.Mount {
-	return mount.Mount{Type: mount.TypeBind, Source: dir, Target: dir, ReadOnly: !run.writable}
+// mounts are the project's configured root, read-only at composeRootMount
+// for the helper to check the project mount against, and the project
+// directory at its own path; nothing else of the host.
+func (run helperRun) mounts(p composeProject) []mount.Mount {
+	return []mount.Mount{
+		{Type: mount.TypeBind, Source: p.root, Target: composeRootMount, ReadOnly: true},
+		{Type: mount.TypeBind, Source: p.workdir, Target: p.workdir, ReadOnly: !run.writable},
+	}
 }
 
 // helperResult is how a helper run ended: its exit code, its stdout and its
@@ -243,11 +299,8 @@ func (s *Session) runComposeHelper(ctx context.Context, p composeProject, run he
 			AttachStderr: true,
 		},
 		HostConfig: &container.HostConfig{
-			Binds: binds,
-			Mounts: []mount.Mount{
-				run.projectMount(p.workdir),
-				{Type: mount.TypeBind, Source: "/", Target: composeHostRoot, ReadOnly: true},
-			},
+			Binds:  binds,
+			Mounts: run.mounts(p),
 		},
 	})
 	if err != nil {
@@ -343,11 +396,11 @@ func ComposeFile(rc *plugin.RequestContext) (any, error) {
 		return nil, err
 	}
 	rc.AuditDetail("file", p.files[0])
-	res, err := s.runComposeHelper(rc.Ctx, p, helperRun{script: composeReadScript, args: []string{p.workdir, p.files[0]}})
+	res, err := s.runComposeHelper(rc.Ctx, p, helperRun{script: composeReadScript, args: []string{p.root, p.workdir, p.files[0]}})
 	if err != nil {
 		return nil, err
 	}
-	if res.code == composeExitOutside || res.code == composeExitSystem {
+	if res.code == composeExitOutside || res.code == composeExitSystem || res.code == composeExitMount {
 		return nil, composeApplyError(res.code, "", p.files[0])
 	}
 	if res.code != 0 {
@@ -400,7 +453,7 @@ func ComposeApply(rc *plugin.RequestContext) (any, error) {
 	rc.AuditDetail("after_sha256", sha256Hex(req.Content))
 	rc.AuditDetail("lines_added", strconv.Itoa(added))
 	rc.AuditDetail("lines_removed", strconv.Itoa(removed))
-	args := append([]string{p.name, p.workdir, p.files[0], flag(req.DryRun), flag(req.Force)}, p.files[1:]...)
+	args := append([]string{p.name, p.root, p.workdir, p.files[0], flag(req.DryRun), flag(req.Force)}, p.files[1:]...)
 	res, err := s.runComposeHelper(rc.Ctx, p, helperRun{
 		script:   composeApplyScript,
 		args:     args,
@@ -435,6 +488,8 @@ func composeApplyError(code int, out, file string) error {
 		return fmt.Errorf("%w: %s is missing, is not a YAML file, or resolves outside the project directory", plugin.ErrNotSupported, file)
 	case composeExitSystem:
 		return fmt.Errorf("%w: %s resolves into a system directory of the host", plugin.ErrForbidden, file)
+	case composeExitMount:
+		return fmt.Errorf("%w: the project directory of %s is not the folder its path names under the Compose project root (a symlink or a moved folder)", plugin.ErrForbidden, file)
 	case composeExitConflict:
 		return fmt.Errorf("%w: %s changed on the host since it was loaded", plugin.ErrConflict, file)
 	case composeExitInvalid:

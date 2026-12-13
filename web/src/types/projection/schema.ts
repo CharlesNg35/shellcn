@@ -106,6 +106,8 @@ export interface Field {
   optionLabel?: string;
   probe?: FieldProbe;
   credential?: CredentialSelector;
+  // adminOnly: only a platform administrator may set or change this setting.
+  adminOnly?: boolean;
   visibleWhen?: Condition;
   validators?: Validator[];
   step?: number;
