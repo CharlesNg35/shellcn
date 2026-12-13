@@ -11,6 +11,8 @@ import AppToast from "./components/AppToast.vue";
 import { bulkResult } from "./panels/shared/bulkResult";
 import AppIcon from "./components/AppIcon.vue";
 import AppRouteLoader from "./components/AppRouteLoader.vue";
+import ChunkLoadError from "./components/ChunkLoadError.vue";
+import { chunkError } from "./lib/chunkErrors";
 import WasmStage from "./panels/wasm/WasmStage.vue";
 import WebProxyStage from "./panels/web/WebProxyStage.vue";
 import { encodeRedirectTarget } from "./router/redirect";
@@ -130,6 +132,7 @@ onUnmounted(() => {
       <AppRouteLoader v-if="routeLoading" label="Loading view" />
     </Transition>
   </template>
+  <ChunkLoadError v-if="chunkError" />
   <AppToast />
   <BulkResultDialog v-if="bulkResult" />
   <WasmStage />

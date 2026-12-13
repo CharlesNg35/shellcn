@@ -1,0 +1,62 @@
+import { expect, test } from "../smoke";
+import { snap } from "../snap";
+
+// A chunk that fails to download, at boot or on a later navigation, must end
+// in a clear error with a retry, never in a loader that spins for good.
+const CHUNK_FAILURE =
+  /Failed to (load resource|fetch dynamically imported module)|ERR_INTERNET_DISCONNECTED|404/;
+
+test("a chunk that fails at boot shows an error and Retry recovers", async ({
+  page,
+  issues,
+}) => {
+  issues.allow(CHUNK_FAILURE);
+  let blocked = 0;
+  await page.route(/\/assets\/HomeView-[^/]+\.js$/, (route) => {
+    blocked += 1;
+    return route.abort("internetdisconnected");
+  });
+  await page.goto("/");
+  const error = page.locator('[data-test="chunk-load-error"]');
+  await expect(error).toBeVisible({ timeout: 30_000 });
+  await expect(
+    error.getByRole("heading", { name: "ShellCN could not finish loading" }),
+  ).toBeVisible();
+  // One automatic reload, then the error instead of a loop.
+  expect(blocked).toBe(2);
+  await snap(page, "chunk-error-boot");
+
+  await page.unroute(/\/assets\/HomeView-[^/]+\.js$/);
+  await error.getByRole("button", { name: "Retry" }).click();
+  await expect(
+    page.getByRole("heading", { name: /^Welcome back/ }),
+  ).toBeVisible({
+    timeout: 30_000,
+  });
+  await expect(error).toBeHidden();
+});
+
+test("a chunk a deploy removed reloads once onto the page asked for", async ({
+  page,
+  issues,
+}) => {
+  issues.allow(CHUNK_FAILURE);
+  await page.goto("/");
+  await expect(
+    page.getByRole("heading", { name: /^Welcome back/ }),
+  ).toBeVisible();
+  let served404 = 0;
+  await page.route(/\/assets\/RecordingsView-[^/]+\.js$/, (route) => {
+    served404 += 1;
+    return served404 === 1
+      ? route.fulfill({ status: 404, body: "gone" })
+      : route.continue();
+  });
+  await page.getByRole("link", { name: /^recordings$/i }).click();
+  await expect(page).toHaveURL(/\/recordings$/, { timeout: 30_000 });
+  await expect(
+    page.getByRole("heading", { name: "My Recordings" }),
+  ).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('[data-test="chunk-load-error"]')).toHaveCount(0);
+  expect(served404).toBe(2);
+});
