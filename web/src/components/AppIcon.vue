@@ -118,7 +118,12 @@ watch(
       safeSvg.value = "";
       return;
     }
-    const clean = await sanitizeSvg(v);
+    let clean = "";
+    try {
+      clean = await sanitizeSvg(v);
+    } catch {
+      // The sanitizer chunk failed to load; the fallback glyph stays.
+    }
     if (svgSource.value === v) safeSvg.value = clean;
   },
   { immediate: true },
