@@ -17,11 +17,11 @@ func (c ConnectConfig) StringOr(key, def string) string {
 	return def
 }
 
-// IntIn returns the number at key clamped to [low, high], or def when it is
-// absent or not a number. A fraction is truncated. Both bounds are required;
-// pick a real ceiling for counts such as pool sizes.
+// IntIn returns the number at key (12 or "12") clamped to [low, high], or def
+// when it is absent or not a number. A fraction is truncated. Both bounds are
+// required; pick a real ceiling for counts such as pool sizes.
 func (c ConnectConfig) IntIn(key string, def, low, high int) int {
-	n, ok := numberValue(c.Config[key])
+	n, ok := numberOrText(c.Config[key])
 	if !ok || math.IsNaN(n) {
 		return def
 	}
@@ -35,19 +35,15 @@ const MaxConfigDuration = 365 * 24 * time.Hour
 // Duration reads a Go duration ("30s", "5m") or a number of seconds (10 or
 // "10") at key, clamped to MaxConfigDuration. It returns def when the value is
 // absent, unreadable (including a duration string too large to represent), or
-// not positive, so it never returns a negative or zero duration.
+// not positive, so it never returns a negative or zero duration; a positive
+// value under a nanosecond reads as one nanosecond.
 func (c ConnectConfig) Duration(key string, def time.Duration) time.Duration {
-	var seconds float64
-	switch v := c.Config[key].(type) {
-	case string:
-		raw := strings.TrimSpace(v)
-		if d, err := time.ParseDuration(raw); err == nil {
+	v := c.Config[key]
+	seconds, _ := numberOrText(v)
+	if s, ok := v.(string); ok {
+		if d, err := time.ParseDuration(strings.TrimSpace(s)); err == nil {
 			seconds = d.Seconds()
-		} else if n, err := strconv.ParseFloat(raw, 64); err == nil {
-			seconds = n
 		}
-	default:
-		seconds, _ = numberValue(v)
 	}
 	if math.IsNaN(seconds) || seconds <= 0 {
 		return def
@@ -55,7 +51,15 @@ func (c ConnectConfig) Duration(key string, def time.Duration) time.Duration {
 	if seconds >= MaxConfigDuration.Seconds() {
 		return MaxConfigDuration
 	}
-	return time.Duration(seconds * float64(time.Second))
+	return max(time.Duration(seconds*float64(time.Second)), time.Nanosecond)
+}
+
+func numberOrText(v any) (float64, bool) {
+	if s, ok := v.(string); ok {
+		n, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
+		return n, err == nil
+	}
+	return numberValue(v)
 }
 
 // List splits the string at key into its entries (see SplitList).

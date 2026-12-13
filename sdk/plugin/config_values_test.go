@@ -14,6 +14,7 @@ func TestConnectConfigReaders(t *testing.T) {
 		"timeout": "45s", "secs": float64(15), "fraction": 1.5, "badd": "soon", "negd": "-3s",
 		"hosts":    "a:1, b:2\n\n c:3\t",
 		"enormous": 1e19, "tiny": -1e19, "overflow": 1e12, "longstr": "99999999h", "year": "9000h",
+		"subns": 1e-10, "subnstext": "1e-10", "hugetext": " 9000 ",
 	}}
 	if got := cfg.StringOr("name", "x"); got != "primary" {
 		t.Errorf("StringOr trims: %q", got)
@@ -25,7 +26,7 @@ func TestConnectConfigReaders(t *testing.T) {
 	}
 	ints := map[string]int{
 		"limit": 250, "huge": 500, "zero": 1, "neg": 1, "enormous": 500, "tiny": 1,
-		"fraction": 1, "text": 50, "missing": 50, "name": 50,
+		"fraction": 1, "text": 12, "hugetext": 500, "missing": 50, "name": 50, "timeout": 50,
 	}
 	for key, want := range ints {
 		if got := cfg.IntIn(key, 50, 1, 500); got != want {
@@ -37,6 +38,7 @@ func TestConnectConfigReaders(t *testing.T) {
 		"text": 12 * time.Second, "overflow": MaxConfigDuration, "year": MaxConfigDuration,
 		"badd": time.Minute, "negd": time.Minute, "zero": time.Minute, "neg": time.Minute,
 		"tiny": time.Minute, "longstr": time.Minute, "missing": time.Minute,
+		"subns": time.Nanosecond, "subnstext": time.Nanosecond,
 	}
 	for key, want := range durations {
 		if got := cfg.Duration(key, time.Minute); got != want {
