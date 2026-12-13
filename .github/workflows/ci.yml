@@ -76,4 +76,5 @@ jobs:
       - run: pnpm -C web test:unit
       - run: pnpm -C web exec playwright install --with-deps chromium
       - run: pnpm -C web build
+      - run: pnpm -C web size
       - run: pnpm -C web test:e2e

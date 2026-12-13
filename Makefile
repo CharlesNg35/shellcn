@@ -40,7 +40,7 @@ build: build-web build-go
 build-web:
 	@echo "Building frontend..."
 	@if [ ! -d "$(WEB_DIR)/node_modules" ]; then cd $(WEB_DIR) && pnpm install --frozen-lockfile; fi
-	@cd $(WEB_DIR) && pnpm build
+	@cd $(WEB_DIR) && pnpm build && pnpm size
 	@echo "✓ Frontend built at $(WEB_DIST)"
 
 ensure-web-dist:

@@ -1,7 +1,12 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { mount, flushPromises } from "@vue/test-utils";
 import AppIcon from "./AppIcon.vue";
-import { iconExists, toPascalCase } from "./lucideIconRegistry";
+import {
+  cachedLucideIcon,
+  iconExists,
+  loadLucideIcon,
+  toPascalCase,
+} from "./lucideIconRegistry";
 
 describe("lucideIconRegistry", () => {
   it("normalizes any separator/casing to Lucide PascalCase", () => {
@@ -17,10 +22,25 @@ describe("lucideIconRegistry", () => {
     expect(toPascalCase("trash-2")).toBe("Trash2");
   });
 
-  it("knows real Lucide names and rejects unknown ones", () => {
-    expect(iconExists("ellipsis-vertical")).toBe(true);
-    expect(iconExists("Terminal")).toBe(true);
-    expect(iconExists("no-such-glyph")).toBe(false);
+  it("knows real Lucide names and rejects unknown ones", async () => {
+    expect(await iconExists("ellipsis-vertical")).toBe(true);
+    expect(await iconExists("Terminal")).toBe(true);
+    expect(await iconExists("no-such-glyph")).toBe(false);
+  });
+
+  it("bundles core icons and fetches any other icon on demand", async () => {
+    expect(cachedLucideIcon("terminal")).toBeDefined();
+    expect(cachedLucideIcon("rocket")).toBeUndefined();
+    const rocket = await loadLucideIcon("rocket");
+    expect(rocket).toBeDefined();
+    expect(cachedLucideIcon("Rocket")).toBe(rocket);
+  });
+
+  it("resolves renamed and suffixed names through Lucide's aliases", async () => {
+    const pen = await loadLucideIcon("square-pen");
+    expect(pen).toBeDefined();
+    expect(await loadLucideIcon("edit")).toBe(pen);
+    expect(await loadLucideIcon("SquarePenIcon")).toBe(pen);
   });
 });
 
@@ -37,6 +57,28 @@ describe("AppIcon", () => {
       const w = mount(AppIcon, { props: { icon: { type: "lucide", value } } });
       expect(w.find("svg").exists()).toBe(true);
     }
+  });
+
+  it("holds the box with the fallback glyph while a lazy icon loads", async () => {
+    const w = mount(AppIcon, {
+      props: { icon: { type: "lucide", value: "anchor" }, size: 20 },
+    });
+    expect(w.attributes("style")).toContain("width: 20px");
+    expect(w.find("svg").classes()).toContain("opacity-30");
+    await vi.waitFor(() =>
+      expect(w.find("svg").classes()).toContain("lucide-anchor"),
+    );
+    expect(w.find("svg").classes()).not.toContain("opacity-30");
+  });
+
+  it("settles an unknown name on the fallback glyph", async () => {
+    const w = mount(AppIcon, {
+      props: { icon: { type: "lucide", value: "no-such-glyph-2" } },
+    });
+    await vi.waitFor(() =>
+      expect(w.find("svg").classes()).not.toContain("opacity-30"),
+    );
+    expect(w.find("svg").classes()).toContain("lucide-circle");
   });
 
   it("renders emoji as text", () => {

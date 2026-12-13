@@ -1,10 +1,28 @@
 import type { Component } from "vue";
-import * as lucide from "@lucide/vue";
+import * as coreIcons from "./lucideCoreIcons";
 
 export const FALLBACK_ICON = "circle";
 
-const components = lucide as unknown as Record<string, Component | undefined>;
-const resolved = new Map<string, Component>();
+type Loader = () => Promise<Component>;
+
+// One lazy chunk per Lucide icon, so a manifest can name any icon without the
+// whole set landing in the initial bundle.
+const iconModules = import.meta.glob<Component>(
+  "/node_modules/@lucide/vue/dist/esm/icons/*.mjs",
+  { import: "default" },
+);
+
+const loaders = new Map<string, Loader>();
+for (const [path, load] of Object.entries(iconModules)) {
+  const file = path.slice(path.lastIndexOf("/") + 1, -".mjs".length);
+  if (file !== "index") loaders.set(toPascalCase(file), load);
+}
+
+const resolved = new Map<string, Component>(
+  Object.entries(coreIcons as Record<string, Component>),
+);
+const pending = new Map<string, Promise<Component | undefined>>();
+let aliases: Promise<Map<string, string>> | undefined;
 
 // Any non-alphanumeric separator splits segments; numeric suffixes are kept
 // (e.g. "trash-2" → "Trash2"), and an already-PascalCase name passes through.
@@ -16,16 +34,64 @@ export function toPascalCase(name: string): string {
     .join("");
 }
 
-export function iconExists(name: string): boolean {
-  return typeof components[toPascalCase(name)] === "function";
+// Renamed and suffixed names ("Edit", "TerminalIcon") resolve through Lucide's
+// own export table, fetched only the first time a name misses.
+function loadAliases(): Promise<Map<string, string>> {
+  aliases ??= import("@lucide/vue/dist/esm/lucide-vue.mjs?raw").then(
+    ({ default: source }) => {
+      const table = new Map<string, string>();
+      for (const [, names, file] of source.matchAll(
+        /export \{([^}]*)\} from '\.\/icons\/([a-z0-9-]+)\.mjs'/g,
+      )) {
+        for (const [, name] of names.matchAll(/default as (\w+)/g)) {
+          table.set(name, toPascalCase(file));
+        }
+      }
+      return table;
+    },
+  );
+  return aliases;
 }
 
-export function resolveLucideIcon(name?: string | null): Component {
-  const key = (name ?? "").trim();
-  const cached = resolved.get(key);
-  if (cached) return cached;
-  const component =
-    components[toPascalCase(key)] ?? components[toPascalCase(FALLBACK_ICON)]!;
-  resolved.set(key, component);
-  return component;
+async function findLoader(key: string): Promise<Loader | undefined> {
+  const direct = loaders.get(key);
+  if (direct) return direct;
+  const canonical = (await loadAliases()).get(key);
+  return canonical ? loaders.get(canonical) : undefined;
 }
+
+// Returns the icon when it is bundled or already fetched, without waiting.
+export function cachedLucideIcon(name?: string | null): Component | undefined {
+  return resolved.get(toPascalCase((name ?? "").trim()));
+}
+
+// Fetches an icon by any-cased Lucide name; undefined for an unknown name.
+export function loadLucideIcon(
+  name?: string | null,
+): Promise<Component | undefined> {
+  const key = toPascalCase((name ?? "").trim());
+  const hit = resolved.get(key);
+  if (hit) return Promise.resolve(hit);
+  if (!key) return Promise.resolve(undefined);
+  let request = pending.get(key);
+  if (!request) {
+    request = findLoader(key)
+      .then((load) => load?.())
+      .then((component) => {
+        if (component) resolved.set(key, component);
+        return component;
+      })
+      .catch(() => undefined)
+      .finally(() => pending.delete(key));
+    pending.set(key, request);
+  }
+  return request;
+}
+
+export async function iconExists(name: string): Promise<boolean> {
+  return (await loadLucideIcon(name)) !== undefined;
+}
+
+export const fallbackIcon: Component = resolved.get(
+  toPascalCase(FALLBACK_ICON),
+)!;

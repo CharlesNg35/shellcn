@@ -1,7 +1,20 @@
 <script setup lang="ts">
-import { computed, ref, useAttrs, watchEffect } from "vue";
+import {
+  computed,
+  ref,
+  shallowRef,
+  useAttrs,
+  watch,
+  watchEffect,
+  type Component,
+} from "vue";
 import DOMPurify from "dompurify";
-import { FALLBACK_ICON, resolveLucideIcon } from "./lucideIconRegistry";
+import {
+  FALLBACK_ICON,
+  cachedLucideIcon,
+  fallbackIcon,
+  loadLucideIcon,
+} from "./lucideIconRegistry";
 import type { Icon } from "../types/projection";
 
 defineOptions({ inheritAttrs: false });
@@ -43,14 +56,40 @@ const kind = computed(() => {
   return "glyph";
 });
 
-// A glyph's value is a Lucide name. resolveLucideIcon falls back to a
-// placeholder for an empty or unknown name.
-const glyphComponent = computed(() =>
-  resolveLucideIcon(
-    resolvedIcon.value?.type === "lucide"
-      ? resolvedIcon.value.value
-      : props.fallback,
-  ),
+// A glyph's value is a Lucide name. Icons outside the core set are fetched on
+// demand; until then the fallback glyph holds the same box, so nothing shifts.
+const glyphName = computed(() =>
+  resolvedIcon.value?.type === "lucide"
+    ? resolvedIcon.value.value
+    : props.fallback,
+);
+
+const fallbackGlyph = (): Component =>
+  cachedLucideIcon(props.fallback) ?? fallbackIcon;
+
+const glyphComponent = shallowRef<Component>(
+  cachedLucideIcon(glyphName.value) ?? fallbackGlyph(),
+);
+const glyphLoading = ref(false);
+
+watch(
+  glyphName,
+  async (name) => {
+    const cached = cachedLucideIcon(name);
+    if (cached) {
+      glyphComponent.value = cached;
+      glyphLoading.value = false;
+      return;
+    }
+    glyphComponent.value = fallbackGlyph();
+    glyphLoading.value = true;
+    const loaded =
+      (await loadLucideIcon(name)) ?? (await loadLucideIcon(props.fallback));
+    if (name !== glyphName.value) return;
+    glyphComponent.value = loaded ?? fallbackIcon;
+    glyphLoading.value = false;
+  },
+  { immediate: true },
 );
 
 // Sanitize raw inline SVG (svg profile only — no HTML/MathML, scripts and event
@@ -95,7 +134,7 @@ watchEffect(
       v-if="kind === 'glyph'"
       :size="size"
       :stroke-width="2"
-      :class="{ 'animate-spin': loading }"
+      :class="{ 'animate-spin': loading, 'opacity-30': glyphLoading }"
       aria-hidden="true"
     />
     <span

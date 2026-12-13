@@ -10,6 +10,7 @@
     "preview": "vite preview",
     "type-check": "vue-tsc -b",
     "lint": "eslint .",
+    "size": "node scripts/bundle-budget.mjs",
     "lint:dup": "jscpd src || (jscpd src --reporters ai && exit 1)",
     "format": "prettier --write \"**/*.{ts,tsx,js,mjs,cjs,vue,json,jsonc,css,html,md,yml,yaml}\"",
     "format:check": "prettier --check \"**/*.{ts,tsx,js,mjs,cjs,vue,json,jsonc,css,html,md,yml,yaml}\"",

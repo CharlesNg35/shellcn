@@ -24,6 +24,22 @@ export default defineConfig(({ mode }) => {
     },
     build: {
       outDir: "dist",
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: [
+              // Icons the core imports statically are also reachable through
+              // their own lazy entry; keep them in one chunk instead of one
+              // preloaded file each, and leave the rest as per-icon chunks.
+              {
+                name: "lucide-core",
+                test: /[\\/]@lucide[\\/]vue[\\/]dist[\\/]esm[\\/]icons[\\/]/,
+                minShareCount: 2,
+              },
+            ],
+          },
+        },
+      },
     },
     server: useMock
       ? {}
