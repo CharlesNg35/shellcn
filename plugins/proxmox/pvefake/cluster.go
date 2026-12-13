@@ -74,7 +74,7 @@ func (s *Server) routes() {
 	h := func(pattern string, fn http.HandlerFunc) { s.defaults.HandleFunc(prefixed(pattern), fn) }
 
 	h("GET /version", JSON(`{"data":{"version":"8.1.0","release":"8","repoid":"fake"}}`))
-	h("POST /access/ticket", JSON(`{"data":{"ticket":"PVE:root@pam:FAKE::ticket","CSRFPreventionToken":"fake-csrf","username":"root@pam"}}`))
+	h("POST /access/ticket", JSON(`{"data":{"ticket":"`+authTicket+`","CSRFPreventionToken":"fake-csrf","username":"root@pam"}}`))
 	h("GET /cluster/resources", s.clusterResources)
 	h("GET /cluster/tasks", func(w http.ResponseWriter, _ *http.Request) { Write(w, s.tasks()) })
 	h("GET /nodes", s.nodes)

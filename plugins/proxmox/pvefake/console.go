@@ -26,37 +26,53 @@ import (
 const (
 	consoleWidth  = 1024
 	consoleHeight = 640
-	vncPort       = 5900
+	authTicket    = "PVE:root@pam:FAKE::ticket"
 )
 
-// tickets are the vncproxy tickets not yet used, per guest.
-type tickets struct {
-	mu   sync.Mutex
-	open map[string]string
+// consoleProxy is one vncproxy grant: PVE starts a proxy on its own port per
+// request, so a client must echo the port it was handed.
+type consoleProxy struct {
+	vmid, port string
 }
 
-func (t *tickets) issue(vmid string) string {
-	b := make([]byte, 12)
+// tickets are the vncproxy tickets not yet used.
+type tickets struct {
+	mu   sync.Mutex
+	open map[string]consoleProxy
+}
+
+func (t *tickets) issue(vmid string) (ticket, port string) {
+	b := make([]byte, 13)
 	_, _ = rand.Read(b)
-	ticket := fmt.Sprintf("PVEVNC:%X::%x", b[:4], b[4:])
+	ticket = fmt.Sprintf("PVEVNC:%X::%x", b[:4], b[4:12])
+	port = itoa(5900 + int(b[12])%100)
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.open == nil {
-		t.open = map[string]string{}
+		t.open = map[string]consoleProxy{}
 	}
-	t.open[ticket] = vmid
-	return ticket
+	t.open[ticket] = consoleProxy{vmid: vmid, port: port}
+	return ticket, port
 }
 
-// take spends a ticket for vmid; a ticket opens one console only.
-func (t *tickets) take(ticket, vmid string) bool {
+// take spends a ticket for its guest and port; a ticket opens one console only.
+func (t *tickets) take(ticket, vmid, port string) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.open[ticket] != vmid {
+	if t.open[ticket] != (consoleProxy{vmid: vmid, port: port}) {
 		return false
 	}
 	delete(t.open, ticket)
 	return true
+}
+
+// authenticated reports whether a request carries API credentials: the
+// ticket cookie that /access/ticket hands out, or an API token header.
+func authenticated(r *http.Request) bool {
+	if c, err := r.Cookie("PVEAuthCookie"); err == nil && c.Value == authTicket {
+		return true
+	}
+	return strings.HasPrefix(r.Header.Get("Authorization"), "PVEAPIToken=")
 }
 
 func (s *Server) vncProxy(w http.ResponseWriter, r *http.Request) {
@@ -65,16 +81,20 @@ func (s *Server) vncProxy(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"data":null,"message":"VM is not running"}`, http.StatusInternalServerError)
 		return
 	}
+	ticket, port := s.consoles.issue(itoa(g.vmid))
 	Write(w, map[string]any{
-		"port": itoa(vncPort), "ticket": s.consoles.issue(itoa(g.vmid)),
+		"port": port, "ticket": ticket,
 		"user": "root@pam", "cert": "", "upid": UPID,
 	})
 }
 
 func (s *Server) vncWebsocket(w http.ResponseWriter, r *http.Request) {
-	vmid := r.PathValue("vmid")
+	if !authenticated(r) {
+		http.Error(w, `{"data":null,"message":"authentication failure"}`, http.StatusUnauthorized)
+		return
+	}
 	ticket := r.URL.Query().Get("vncticket")
-	if r.URL.Query().Get("port") != itoa(vncPort) || !s.consoles.take(ticket, vmid) {
+	if !s.consoles.take(ticket, r.PathValue("vmid"), r.URL.Query().Get("port")) {
 		http.Error(w, `{"data":null,"message":"invalid vnc ticket"}`, http.StatusUnauthorized)
 		return
 	}
@@ -161,7 +181,9 @@ func vncAuthHandshake(c io.ReadWriter, password string) error {
 }
 
 // vncResponse is the challenge encrypted with DES under the password's first
-// eight bytes, each bit-reversed, as VNC authentication defines it.
+// eight bytes, each bit-reversed, as VNC authentication defines it. It is
+// written apart from the rfb client's own on purpose: an independent oracle,
+// so one shared bug cannot make both sides agree.
 func vncResponse(password string, challenge []byte) []byte {
 	key := make([]byte, 8)
 	copy(key, password)
