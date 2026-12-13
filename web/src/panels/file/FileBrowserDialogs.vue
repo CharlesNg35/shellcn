@@ -96,8 +96,7 @@ const renameTaken = computed(() =>
       inside it? This cannot be undone.
     </template>
     <template v-else>
-      Delete <strong>{{ selected?.name }}</strong
-      >? This cannot be undone.
+      Delete <strong>{{ selected?.name }}</strong>? This cannot be undone.
     </template>
   </FileConfirmDialog>
 

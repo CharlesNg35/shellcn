@@ -4,12 +4,7 @@ import type { FileEntry } from "@/types/projection";
 import type { FileSortKey } from "../fileTypes";
 
 export type FileColumnKey =
-  | "name"
-  | "kind"
-  | "mode"
-  | "owner"
-  | "modified"
-  | "size";
+  "name" | "kind" | "mode" | "owner" | "modified" | "size";
 
 export interface FileColumn {
   key: FileColumnKey;

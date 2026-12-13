@@ -37,8 +37,7 @@ const deleteFailures = defineModel<BulkDeleteFailure[]>("deleteFailures", {
       <p>The items that could not be deleted are still selected.</p>
       <ul class="mt-1 list-disc pl-5">
         <li v-for="failure in deleteFailures" :key="failure.entry.path">
-          <span class="font-medium">{{ failure.entry.name }}</span
-          >:
+          <span class="font-medium">{{ failure.entry.name }}</span>:
           {{ failure.message }}
         </li>
       </ul>

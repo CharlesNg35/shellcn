@@ -256,12 +256,7 @@ export function formatDate(iso?: string): string {
 }
 
 export type FileSortKey =
-  | "name"
-  | "kind"
-  | "size"
-  | "modified"
-  | "mode"
-  | "owner";
+  "name" | "kind" | "size" | "modified" | "mode" | "owner";
 
 function permissionBits(mode?: string): string {
   return mode?.slice(-9) ?? "";
