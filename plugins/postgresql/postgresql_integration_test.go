@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"maps"
 	"net/url"
 	"os"
 	"os/exec"
@@ -11,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/charlesng35/shellcn/plugins/shared/sqldb"
 	"github.com/charlesng35/shellcn/sdk/plugin"
@@ -60,7 +63,9 @@ INSERT INTO public.shellcn_people (name, password) VALUES ('alice', 'secret-pass
 		_, _ = pool.Exec(cleanupCtx, `DROP TABLE IF EXISTS public.shellcn_people`)
 	})
 
-	rc := plugin.NewRequestContext(ctx, plugin.User{ID: "u1", Username: "admin"}, s, nil, nil, nil)
+	// A shared slot database holds many more tables than one page, so the list
+	// is searched by name rather than read from the first page.
+	rc := plugin.NewRequestContext(ctx, plugin.User{ID: "u1", Username: "admin"}, s, nil, url.Values{"filter": {"shellcn_"}}, nil)
 	list, err := listTables(rc)
 	if err != nil {
 		t.Fatalf("list tables: %v", err)
@@ -164,6 +169,8 @@ INSERT INTO public.shellcn_people (name, password) VALUES ('alice', 'secret-pass
 	if key := graphFieldKey(payload, "public.shellcn_people", "id"); key != "pk" {
 		t.Fatalf("people.id key = %q, want pk", key)
 	}
+
+	assertColumnPrivilegesLimitTheGraph(ctx, t, cfg, pool)
 
 	// Cover the table structure + catalog routes the UI drives.
 	structRoutes := map[string]func(*plugin.RequestContext) (any, error){
@@ -551,6 +558,40 @@ func hasEdge(g sqldb.GraphPayload, source, target string) bool {
 		}
 	}
 	return false
+}
+
+// A role granted SELECT on only some columns sees only those columns in the
+// relation graph, never the names of the columns it cannot read.
+func assertColumnPrivilegesLimitTheGraph(ctx context.Context, t *testing.T, cfg map[string]any, pool *pgxpool.Pool) {
+	t.Helper()
+	const role = "shellcn_colpriv"
+	if _, err := pool.Exec(ctx, `DROP ROLE IF EXISTS `+role+`; CREATE ROLE `+role+` LOGIN PASSWORD 'colpriv';
+GRANT SELECT (id, name) ON public.shellcn_people TO `+role); err != nil {
+		t.Fatalf("create column-privileged role: %v", err)
+	}
+	t.Cleanup(func() {
+		cctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_, _ = pool.Exec(cctx, `REVOKE ALL ON public.shellcn_people FROM `+role+`; DROP ROLE IF EXISTS `+role)
+	})
+	limited := maps.Clone(cfg)
+	limited["username"], limited["password"] = role, "colpriv"
+	sess, err := connect(ctx, plugin.ConnectConfig{Config: limited, Net: plugintest.DirectTransport()})
+	if err != nil {
+		t.Fatalf("connect as %s: %v", role, err)
+	}
+	defer func() { _ = sess.Close() }()
+	graph, err := relationGraph(plugin.NewRequestContext(ctx, plugin.User{}, sess.(*Session), nil, url.Values{"p.schema": {"public"}}, nil))
+	if err != nil {
+		t.Fatalf("relation graph as %s: %v", role, err)
+	}
+	payload := graph.(sqldb.GraphPayload)
+	if key := graphFieldKey(payload, "public.shellcn_people", "name"); key == "<missing>" {
+		t.Fatalf("a granted column must stay in the graph: %#v", payload)
+	}
+	if key := graphFieldKey(payload, "public.shellcn_people", "password"); key != "<missing>" {
+		t.Fatalf("a column without SELECT must not be listed, got key %q", key)
+	}
 }
 
 func graphFieldKey(g sqldb.GraphPayload, node, field string) string {
