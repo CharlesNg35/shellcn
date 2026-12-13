@@ -194,3 +194,49 @@ func FuzzPointerTap(f *testing.F) {
 		tap.RecvFastPath(0, stream)
 	})
 }
+
+func TestPointerCacheStaysWithinItsByteBudget(t *testing.T) {
+	cursors := &cursorRecorder{}
+	tap := newPointerTap(&fastPathRecorder{}, cursors.set)
+	large := func(index int) []byte {
+		const side = maxPointerSide
+		xor := bytes.Repeat([]byte{1, 2, 3, 255}, side*side)
+		and := make([]byte, (side+15)/16*2*side)
+		b := binary.LittleEndian.AppendUint16(nil, 32)
+		for _, v := range []int{index, 0, 0, side, side} {
+			b = binary.LittleEndian.AppendUint16(b, uint16(v))
+		}
+		b = binary.LittleEndian.AppendUint32(b, uint32(len(and)))
+		b = binary.LittleEndian.AppendUint32(b, uint32(len(xor)))
+		b = append(b, xor...)
+		return append(b, and...)
+	}
+	for i := range maxPointerCache {
+		payload := large(i)
+		tap.pointer(fpUpdateLargePointer, payload)
+	}
+	if tap.cached > pointerCacheBytes {
+		t.Fatalf("cache holds %d bytes, budget %d", tap.cached, pointerCacheBytes)
+	}
+	if len(tap.cache) == maxPointerCache {
+		t.Fatal("no pointer was evicted")
+	}
+	if _, ok := tap.cache[0]; ok {
+		t.Fatal("the oldest pointer should go first")
+	}
+	if _, ok := tap.cache[maxPointerCache-1]; !ok {
+		t.Fatal("the newest pointer must stay cached")
+	}
+	sum := 0
+	for _, c := range tap.cache {
+		sum += len(c.RGBA)
+	}
+	if sum != tap.cached || len(tap.order) != len(tap.cache) {
+		t.Fatalf("bookkeeping drifted: %d bytes in %d entries, counted %d bytes, %d in order", sum, len(tap.cache), tap.cached, len(tap.order))
+	}
+	n := len(cursors.seen)
+	tap.pointer(fpUpdateCachedPtr, []byte{maxPointerCache - 1, 0})
+	if len(cursors.seen) != n+1 {
+		t.Fatal("a cached pointer within the budget was not reused")
+	}
+}

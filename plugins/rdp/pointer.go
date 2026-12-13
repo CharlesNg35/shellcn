@@ -26,6 +26,8 @@ const (
 
 	maxPointerSide  = 384
 	maxPointerCache = 64
+	// A host fills the cache, so its pixels are bounded by bytes, not slots.
+	pointerCacheBytes = 4 << 20
 )
 
 // pointerTap reads pointer updates off the fast-path output stream and passes
@@ -37,6 +39,8 @@ type pointerTap struct {
 	frag   bytes.Buffer
 	fragOn bool
 	cache  map[uint16]*rfb.Cursor
+	order  []uint16
+	cached int
 }
 
 func newPointerTap(next core.FastPathListener, cursor func(*rfb.Cursor)) *pointerTap {
@@ -127,9 +131,35 @@ func (t *pointerTap) shape(index uint16, c *rfb.Cursor) {
 		return
 	}
 	if index < maxPointerCache {
-		t.cache[index] = c
+		t.remember(index, c)
 	}
 	t.cursor(c)
+}
+
+// remember caches a pointer and evicts the oldest ones beyond the byte budget.
+func (t *pointerTap) remember(index uint16, c *rfb.Cursor) {
+	t.forget(index)
+	t.cache[index] = c
+	t.order = append(t.order, index)
+	t.cached += len(c.RGBA)
+	for t.cached > pointerCacheBytes && len(t.order) > 1 {
+		t.forget(t.order[0])
+	}
+}
+
+func (t *pointerTap) forget(index uint16) {
+	old, ok := t.cache[index]
+	if !ok {
+		return
+	}
+	delete(t.cache, index)
+	t.cached -= len(old.RGBA)
+	for i, v := range t.order {
+		if v == index {
+			t.order = append(t.order[:i], t.order[i+1:]...)
+			break
+		}
+	}
 }
 
 // parsePointer decodes TS_COLORPOINTERATTRIBUTE (or TS_LARGEPOINTERATTRIBUTE):
