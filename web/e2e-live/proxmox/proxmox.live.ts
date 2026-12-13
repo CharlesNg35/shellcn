@@ -1,7 +1,15 @@
 import type { APIRequestContext, Page } from "@playwright/test";
 import { live } from "../env";
 import { snapAtWidths, snapOverlay } from "../snap";
-import { expandTree, expect, grid, main, openTreeItem, test } from "../smoke";
+import {
+  expandTree,
+  expect,
+  expectPaintedCanvas,
+  grid,
+  main,
+  openTreeItem,
+  test,
+} from "../smoke";
 
 const WIDTHS = [1440, 1024] as const;
 
@@ -97,6 +105,19 @@ test.describe("proxmox (fake PVE API)", () => {
     }
     expect(times[times.length - 1]).toBeGreaterThan(opened);
     await snapAtWidths(page, "guest-metrics-1h");
+  });
+
+  test("a running VM's console opens through the VNC proxy and shows the guest's screen", async ({
+    page,
+    connectLive,
+  }) => {
+    await connectLive("proxmox");
+    await openGuest(page, "web");
+    await tab(page, "Console");
+    await expectPaintedCanvas(page);
+    await expect(main(page)).not.toContainText("open vnc proxy");
+    await expect(page.locator('.shell-toast[role="alert"]')).toHaveCount(0);
+    await snapAtWidths(page, "vm-console");
   });
 
   test("snapshot rollback asks for the snapshot's name, then rolls back that snapshot", async ({

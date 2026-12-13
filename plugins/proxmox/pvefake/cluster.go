@@ -93,6 +93,8 @@ func (s *Server) routes() {
 	h("GET /nodes/{node}/{kind}/{vmid}/config", s.guestConfig)
 	h("GET /nodes/{node}/{kind}/{vmid}/snapshot", s.guestSnapshots)
 	h("GET /nodes/{node}/{kind}/{vmid}/rrddata", s.guestRRD)
+	h("POST /nodes/{node}/qemu/{vmid}/vncproxy", s.vncProxy)
+	h("GET /nodes/{node}/qemu/{vmid}/vncwebsocket", s.vncWebsocket)
 }
 
 func (s *Server) clusterResources(w http.ResponseWriter, r *http.Request) {
