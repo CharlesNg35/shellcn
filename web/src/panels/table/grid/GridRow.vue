@@ -103,7 +103,7 @@ const CELL = gridClasses.bodyCell;
           :pt="LINK_PT"
           @click.stop="g.openLink(g.linkRef(row, col)!)"
         >
-          <span class="truncate" data-cell-text>{{ g.display(row, col) }}</span>
+          <span class="truncate" data-cell-text>{{ g.fitText(row, col) }}</span>
           <AppIcon
             :icon="{ type: 'lucide', value: 'arrow-up-right' }"
             :size="12"
@@ -127,7 +127,7 @@ const CELL = gridClasses.bodyCell;
           :size="16"
         />
         <span v-else class="min-w-0 truncate" data-cell-text>{{
-          g.display(row, col)
+          g.fitText(row, col)
         }}</span>
         <Button
           v-if="!bare && g.canJsonEditCell(col) && !g.linkRef(row, col)"

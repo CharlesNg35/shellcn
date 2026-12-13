@@ -65,6 +65,15 @@ const hiddenCount = computed(
           size="small"
           variant="text"
           severity="secondary"
+          label="Autofit all columns"
+          data-test="column-autofit-all"
+          @click="layout.autoFitAll()"
+        />
+        <Button
+          type="button"
+          size="small"
+          variant="text"
+          severity="secondary"
           label="Reset layout"
           :disabled="!layout.customized.value"
           data-test="column-layout-reset"

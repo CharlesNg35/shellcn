@@ -57,8 +57,10 @@ import {
   ColumnType,
   FieldType,
   RowClickAction,
+  TruncateMode,
 } from "@/types/projection";
 import type { PanelProps } from "../core/types";
+import { useEmbedded } from "../core/embedded";
 import { dialogRoot, gridClasses, inputClass } from "@/primevue/preset";
 import { cn } from "@/utils/cn";
 import { insertMutation, updateMutation, type RowMutation } from "./mutation";
@@ -98,7 +100,11 @@ import {
   useColumnLayout,
   type ColumnLayoutState,
 } from "./columns/useColumnLayout";
-import { MIN_COLUMN_PX } from "./columns/columnSizing";
+import {
+  CELL_PADDING_PX,
+  middleEllipsis,
+  MIN_COLUMN_PX,
+} from "./columns/columnSizing";
 import LastBulkResultButton from "../shared/LastBulkResultButton.vue";
 import ColumnChooser from "./columns/ColumnChooser.vue";
 import ColumnHeader from "./columns/ColumnHeader.vue";
@@ -332,9 +338,15 @@ function display(row: Row, col: ColumnSpec): string {
   return cellText(row, col, relativeNow.value);
 }
 
+// The grid's own width, so column widths fit the space a panel really has.
+const gridWidth = ref(0);
 const layout = useColumnLayout({
   columns,
   rows,
+  available: () =>
+    gridWidth.value ? gridWidth.value - bindings.extraWidth.value - 2 : 0,
+  // A link cell draws an arrow icon after its text.
+  chrome: (row, col) => (linkRef(row, col) ? 16 : 0),
   render: (row, col) => cellText(row, col, Date.now()),
   state: () => columnState.value,
   save: (next) => {
@@ -710,6 +722,14 @@ async function submitInsert(): Promise<void> {
   }
 }
 
+function fitText(row: Row, col: ColumnSpec): string {
+  const text = display(row, col);
+  if (col.truncate !== TruncateMode.Middle) return text;
+  const room =
+    layout.widthOf(col.key) - CELL_PADDING_PX - (linkRef(row, col) ? 16 : 0);
+  return middleEllipsis(text, room);
+}
+
 function linkRef(row: Row, col: ColumnSpec): ResourceIdentity | null {
   const ref = rowLinks(row)?.[col.key];
   return ref && row[col.key] != null && row[col.key] !== "" ? ref : null;
@@ -906,6 +926,7 @@ provideGrid({
   rowClass,
   cellClass,
   display,
+  fitText,
   iconCell,
   linkRef,
   openLink,
@@ -955,6 +976,8 @@ const scroller = useTemplateRef<HTMLElement>("scroller");
 const gridBody = useTemplateRef<InstanceType<typeof GridBody>>("gridBody");
 const scrollLeft = ref(false);
 const scrollRight = ref(false);
+// Data columns whose middle lies past the right edge of the viewport.
+const hiddenRight = ref(0);
 
 function scrollElement(): HTMLElement | null {
   return scroller.value ?? null;
@@ -963,10 +986,21 @@ function measureScroll(): void {
   const el = scrollElement();
   if (!el) {
     scrollLeft.value = scrollRight.value = false;
+    hiddenRight.value = 0;
     return;
   }
   scrollLeft.value = el.scrollLeft > 1;
-  scrollRight.value = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+  const viewEnd = el.scrollLeft + el.clientWidth;
+  scrollRight.value = viewEnd < el.scrollWidth - 1;
+  let past = 0;
+  if (scrollRight.value) {
+    for (const th of el.querySelectorAll<HTMLElement>(
+      "thead th[data-col-head]",
+    )) {
+      if (th.offsetLeft + th.offsetWidth / 2 > viewEnd) past++;
+    }
+  }
+  hiddenRight.value = past;
 }
 // A scroll event is read at once, in the capture phase: layout is still clean
 // there, while a read after the virtual window patches the rows would force a
@@ -982,7 +1016,10 @@ function scheduleMeasure(): void {
     measureScroll();
   });
 }
-useResizeObserver(gridRoot, scheduleMeasure);
+useResizeObserver(gridRoot, (entries) => {
+  gridWidth.value = Math.round(entries[0]?.contentRect.width ?? 0);
+  scheduleMeasure();
+});
 vueWatch([layout.cssVars, () => rows.value.length], () =>
   nextTick(scheduleMeasure),
 );
@@ -1183,6 +1220,28 @@ function onPage(e: PageState): void {
     await load(e.first);
   });
 }
+
+// A compact table drops the grid chrome (filter, columns, density, refresh,
+// export) and the pager while every row fits one page: declared by the
+// manifest, or automatic for a table inside a card or dialog.
+const embedded = useEmbedded();
+const fitsOnePage = computed(
+  () =>
+    first.value === 0 &&
+    !hasMore.value &&
+    !where.value.length &&
+    !filterText.value &&
+    (total.value ?? rows.value.length) <= pageSize.value,
+);
+const compact = computed(
+  () => (Boolean(tableConfig.value?.compact) || embedded) && fitsOnePage.value,
+);
+const toolbarNeeded = computed(
+  () =>
+    !compact.value ||
+    globalActions.value.length > 0 ||
+    Boolean(editable.value && insertSource.value),
+);
 
 const totalRecords = computed(
   () =>
@@ -1938,9 +1997,11 @@ onUnmounted(() => {
 <template>
   <div class="flex h-full flex-col">
     <div
+      v-if="toolbarNeeded"
       class="@container flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-surface-200 px-4 py-2 dark:border-surface-800"
+      :data-compact="compact || undefined"
     >
-      <div class="min-w-0 flex-1 basis-44 sm:w-56 sm:flex-none">
+      <div v-if="!compact" class="min-w-0 flex-1 basis-44 sm:w-56 sm:flex-none">
         <InputText
           v-model="filterText"
           type="search"
@@ -1951,7 +2012,7 @@ onUnmounted(() => {
         />
       </div>
       <span
-        v-if="total != null"
+        v-if="total != null && !compact"
         class="text-xs text-muted-color tabular-nums"
         data-test="table-total"
         >{{ total }} total</span
@@ -1981,7 +2042,10 @@ onUnmounted(() => {
         :scope="source?.params"
         @done="onActionDone"
       />
-      <div class="ml-auto flex min-w-0 shrink items-center gap-2">
+      <div
+        v-if="!compact"
+        class="ml-auto flex min-w-0 shrink items-center gap-2"
+      >
         <LastBulkResultButton :connection-id="connectionId" />
         <ColumnChooser v-if="columns.length > 1" :layout="layout" />
         <Button
@@ -2248,6 +2312,7 @@ onUnmounted(() => {
           </table>
         </div>
         <Paginator
+          v-if="!compact"
           :first="first"
           :rows="pageSize"
           :total-records="totalRecords"
@@ -2260,7 +2325,14 @@ onUnmounted(() => {
       <div
         v-if="scrollLeft"
         aria-hidden="true"
-        class="pointer-events-none absolute top-0 bottom-12 left-0 z-[3] w-4 bg-gradient-to-r from-surface-950/10 to-transparent dark:from-black/40"
+        class="pointer-events-none absolute top-0 left-0 z-[3] w-4 bg-gradient-to-r from-surface-950/10 to-transparent dark:from-black/40"
+        :class="compact ? 'bottom-0' : 'bottom-12'"
+      />
+      <div
+        v-if="scrollRight"
+        aria-hidden="true"
+        class="pointer-events-none absolute top-0 right-0 z-[3] w-6 bg-gradient-to-l from-surface-950/15 to-transparent dark:from-black/50"
+        :class="compact ? 'bottom-0' : 'bottom-12'"
       />
       <Button
         v-if="scrollRight"
@@ -2268,18 +2340,24 @@ onUnmounted(() => {
         size="small"
         severity="secondary"
         rounded
-        aria-label="Scroll right to see more columns"
+        :aria-label="
+          hiddenRight
+            ? `Scroll right to see ${hiddenRight} more column${hiddenRight === 1 ? '' : 's'}`
+            : 'Scroll right to see more columns'
+        "
         title="More columns →"
         data-test="scroll-hint"
         :pt="{
           root: cn(
-            'absolute right-2 z-20 border border-surface-200 bg-surface-0/90 p-1.5 shadow-md backdrop-blur hover:bg-surface-50 dark:border-surface-700 dark:bg-surface-900/90 motion-safe:transition-opacity',
-            // Over the row-menu column's empty header, else clear of headers.
-            showMenuColumn ? 'top-1' : 'bottom-14',
+            compact ? 'bottom-2' : 'bottom-14',
+            'absolute right-3 z-20 flex items-center gap-1 border border-surface-200 bg-surface-0/90 px-2.5 py-1 text-xs font-medium text-surface-600 shadow-md backdrop-blur hover:bg-surface-50 dark:border-surface-700 dark:bg-surface-900/90 dark:text-surface-300 motion-safe:transition-opacity',
           ),
         }"
         @click="scrollByPage(1)"
       >
+        <span v-if="hiddenRight" class="tabular-nums"
+          >{{ hiddenRight }} more</span
+        >
         <AppIcon
           :icon="{ type: 'lucide', value: 'chevrons-right' }"
           :size="14"

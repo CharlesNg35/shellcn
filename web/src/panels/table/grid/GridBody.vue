@@ -24,12 +24,14 @@ const g = useGrid();
 
 // Only this component re-renders as the window moves; rows whose props are
 // unchanged are skipped, so a scroll step mounts just the rows coming in.
-const { visible, padTop, padBottom, scrolling, scrollToIndex } = useVirtualRows({
-  scroller: props.scroller,
-  count: computed(() => props.rows.length),
-  rowHeight: computed(() => props.rowHeight),
-  enabled: computed(() => props.virtual),
-});
+const { visible, padTop, padBottom, scrolling, scrollToIndex } = useVirtualRows(
+  {
+    scroller: props.scroller,
+    count: computed(() => props.rows.length),
+    rowHeight: computed(() => props.rowHeight),
+    enabled: computed(() => props.virtual),
+  },
+);
 
 const editing = computed(() => g.editor.editing.value);
 

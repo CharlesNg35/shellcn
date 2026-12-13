@@ -99,7 +99,18 @@ export interface Column {
   primaryKey?: boolean;
   foreignKey?: string;
   redacted?: boolean;
+  minWidth?: string;
+  maxWidth?: string;
+  priority?: ColumnPriority;
+  truncate?: TruncateMode;
 }
+
+export const ColumnPriority = { High: "high", Low: "low" } as const;
+export type ColumnPriority =
+  (typeof ColumnPriority)[keyof typeof ColumnPriority];
+
+export const TruncateMode = { End: "end", Middle: "middle" } as const;
+export type TruncateMode = (typeof TruncateMode)[keyof typeof TruncateMode];
 
 export const FilterOp = {
   Eq: "eq",
@@ -159,6 +170,7 @@ export interface TablePanelConfig {
   hiddenColumns?: string[];
   exportable?: boolean;
   rowClick?: RowClickAction;
+  compact?: boolean;
 }
 
 export interface FileBrowserConfig {

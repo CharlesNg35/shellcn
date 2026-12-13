@@ -24,6 +24,7 @@ function context(): GridContext {
     rowClass: () => "",
     cellClass: () => "",
     display: (row, col) => String(row[col.key]),
+    fitText: (row, col) => String(row[col.key]),
     iconCell: () => null,
     linkRef: () => null,
     openLink: () => {},

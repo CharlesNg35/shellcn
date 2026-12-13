@@ -33,6 +33,8 @@ export interface GridContext {
   rowClass: (row: Row) => string;
   cellClass: (row: Row, col: ColumnSpec) => string;
   display: (row: Row, col: ColumnSpec) => string;
+  // The text a cell shows at its current width (middle-truncated if asked).
+  fitText: (row: Row, col: ColumnSpec) => string;
   iconCell: (row: Row, col: ColumnSpec) => Icon | null;
   linkRef: (row: Row, col: ColumnSpec) => ResourceIdentity | null;
   openLink: (ref: ResourceIdentity) => void;

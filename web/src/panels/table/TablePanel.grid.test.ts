@@ -5,7 +5,9 @@ import { createPinia, setActivePinia } from "pinia";
 import { installFetch } from "@/test/fetchMock";
 import { seedConnection } from "@/test/seedConnection";
 import { RiskLevel, type Action, type Column } from "@/types/projection";
+import { defineComponent } from "vue";
 import TablePanel from "./TablePanel.vue";
+import { provideEmbedded } from "../core/embedded";
 import ColumnFilterPopover from "./filters/ColumnFilterPopover.vue";
 
 const columns: Column[] = [
@@ -312,5 +314,37 @@ describe("TablePanel grid", () => {
     await w.get('[data-test="table-density"]').trigger("click");
     expect(grid.attributes("data-density")).not.toBe(before);
     w.unmount();
+  });
+
+  it("drops the chrome and pager of a compact table that fits one page, keeping sorting", async () => {
+    const w = mountGrid({ compact: true });
+    await flushPromises();
+    expect(w.find('input[aria-label="Filter rows"]').exists()).toBe(false);
+    expect(w.find('[data-test="column-chooser"]').exists()).toBe(false);
+    expect(w.find('[data-pc-name="paginator"]').exists()).toBe(false);
+    expect(w.findAll("tbody tr[data-rid]")).toHaveLength(2);
+    await w.get('thead th[data-col-head="name"]').trigger("click");
+    await flushPromises();
+    expect(urls.at(-1)).toContain("sort=name");
+  });
+
+  it("is compact on its own inside a card, and keeps the pager when rows overflow", async () => {
+    const host = defineComponent({
+      components: { TablePanel },
+      setup() {
+        provideEmbedded();
+        return { columns };
+      },
+      template: `<TablePanel connection-id="c1" :source="{ routeId: 'c.list' }" :config="{ columns }" />`,
+    });
+    const w = mount(host, { attachTo: document.body });
+    await flushPromises();
+    expect(w.find('input[aria-label="Filter rows"]').exists()).toBe(false);
+
+    installFetch(() => ({ body: { items, nextCursor: "", total: 400 } }));
+    const big = mount(host, { attachTo: document.body });
+    await flushPromises();
+    expect(big.find('[data-pc-name="paginator"]').exists()).toBe(true);
+    expect(big.find('input[aria-label="Filter rows"]').exists()).toBe(true);
   });
 });

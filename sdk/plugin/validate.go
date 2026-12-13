@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -1157,6 +1158,47 @@ func validateTableColumn(ctx string, col Column, add func(string, ...any)) {
 			add("%s column %q has invalid filter operator %q", ctx, col.Key, op)
 		}
 	}
+	validateColumnSizing(ctx, col, add)
+}
+
+var cssLength = regexp.MustCompile(`^\d+(\.\d+)?(rem|px)$`)
+
+func validateColumnSizing(ctx string, col Column, add func(string, ...any)) {
+	px := map[string]float64{}
+	for name, v := range map[string]string{"width": col.Width, "minWidth": col.MinWidth, "maxWidth": col.MaxWidth} {
+		if v == "" {
+			continue
+		}
+		if !cssLength.MatchString(v) {
+			add("%s column %q %s %q must be a rem or px length", ctx, col.Key, name, v)
+			continue
+		}
+		px[name] = lengthPx(v)
+	}
+	if lo, ok := px["minWidth"]; ok {
+		if hi, ok := px["maxWidth"]; ok && lo > hi {
+			add("%s column %q minWidth is wider than maxWidth", ctx, col.Key)
+		}
+	}
+	switch col.Priority {
+	case "", ColumnPriorityHigh, ColumnPriorityLow:
+	default:
+		add("%s column %q has invalid priority %q", ctx, col.Key, col.Priority)
+	}
+	switch col.Truncate {
+	case "", TruncateEnd, TruncateMiddle:
+	default:
+		add("%s column %q has invalid truncate %q", ctx, col.Key, col.Truncate)
+	}
+}
+
+func lengthPx(v string) float64 {
+	if n, ok := strings.CutSuffix(v, "px"); ok {
+		f, _ := strconv.ParseFloat(n, 64)
+		return f
+	}
+	f, _ := strconv.ParseFloat(strings.TrimSuffix(v, "rem"), 64)
+	return f * 16
 }
 
 func checkUsageThresholds(ctx string, fields []ObjectDetailField, add func(string, ...any)) {

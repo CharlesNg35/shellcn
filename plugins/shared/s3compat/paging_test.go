@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"sync"
 	"testing"
 
@@ -123,7 +124,7 @@ func TestReadDirPageClampsLimit(t *testing.T) {
 	if _, _, err := c.ReadDirPage(context.Background(), "/dir", "", plugin.MaxPageLimit*10); err != nil {
 		t.Fatalf("ReadDirPage: %v", err)
 	}
-	if got := fake.calls()[0].Get("max-keys"); got != "500" {
+	if got := fake.calls()[0].Get("max-keys"); got != strconv.Itoa(plugin.MaxPageLimit) {
 		t.Fatalf("max-keys = %q, want the clamped %d", got, plugin.MaxPageLimit)
 	}
 	if _, _, err := c.ReadDirPage(context.Background(), "/dir", "", 0); err != nil {
@@ -208,7 +209,7 @@ func TestReadDirWalksEveryPage(t *testing.T) {
 	if len(fake.calls()) != 2 {
 		t.Fatalf("ReadDir made %d calls, want one per page", len(fake.calls()))
 	}
-	if got := fake.calls()[0].Get("max-keys"); got != "500" {
+	if got := fake.calls()[0].Get("max-keys"); got != strconv.Itoa(plugin.MaxPageLimit) {
 		t.Fatalf("walk page size = %q, want the max page limit", got)
 	}
 	names := make([]string, 0, len(infos))

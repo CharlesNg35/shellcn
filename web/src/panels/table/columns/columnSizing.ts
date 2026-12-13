@@ -1,18 +1,21 @@
 import type { Column as ColumnSpec, Row } from "@/types/projection";
-import { ColumnType } from "@/types/projection";
+import { ColumnType, type ColumnPriority } from "@/types/projection";
 
 export const MIN_COLUMN_PX = 56;
 export const MAX_AUTO_COLUMN_PX = 420;
-const CELL_PADDING_PX = 32;
-// Cell padding, sort icon, a key icon and gaps around the header label.
-const HEADER_CHROME_PX = 84;
+export const CELL_PADDING_PX = 32;
+// Cell padding, a sort indicator, a key icon and gaps around the header label.
+const HEADER_CHROME_PX = 64;
+// A column whose sampled text runs past this is long text (SQL, messages,
+// paths): it yields width to the short columns and takes any spare width.
+const LONG_TEXT_PX = 220;
+// Long text never shrinks below this to make room for other columns.
+export const FLEX_MIN_PX = 180;
 const SAMPLE_ROWS = 60;
 
 const FIXED_PX: Partial<Record<NonNullable<ColumnSpec["type"]>, number>> = {
   [ColumnType.Icon]: 44,
   [ColumnType.Bool]: 84,
-  [ColumnType.RelativeTime]: 84,
-  [ColumnType.DateTime]: 196,
 };
 
 let measureCtx: CanvasRenderingContext2D | null | undefined;
@@ -49,20 +52,49 @@ export function textWidth(text: string): number {
   return width;
 }
 
+export interface AutoWidth {
+  px: number;
+  // Long text that flexes to the space the grid has; short columns keep px.
+  flex: boolean;
+  min: number;
+  max: number;
+  priority: ColumnPriority | "normal";
+}
+
 // autoColumnWidth sizes a column to its header and a sample of its rendered
-// values, clamped so one long value can't push the rest off-screen.
+// values (plus any per-cell chrome such as a link icon), within the column's
+// declared bounds, so one long value can't push the rest off-screen.
 export function autoColumnWidth(
   col: ColumnSpec,
   rows: readonly Row[],
   render: (row: Row, col: ColumnSpec) => string,
-): number {
-  const fixed = FIXED_PX[col.type ?? ColumnType.Text];
+  chrome: (row: Row, col: ColumnSpec) => number = () => 0,
+): AutoWidth {
+  const type = col.type ?? ColumnType.Text;
+  const fixed = FIXED_PX[type];
+  const min = Math.max(
+    Math.min(MIN_COLUMN_PX, fixed ?? MIN_COLUMN_PX),
+    declaredWidthPx(col.minWidth) ?? 0,
+  );
+  // max bounds growth into spare width; content alone never sizes a column
+  // past MAX_AUTO_COLUMN_PX.
+  const max = Math.max(min, declaredWidthPx(col.maxWidth) ?? Infinity);
+  const clamp = (n: number) =>
+    Math.round(Math.min(max, MAX_AUTO_COLUMN_PX, Math.max(min, n)));
+  const priority = col.priority ?? "normal";
   const header = !col.label
     ? 0
     : textWidth(col.label) +
       (col.dataType ? textWidth(col.dataType) * 0.75 + 6 : 0) +
       HEADER_CHROME_PX;
-  if (fixed) return Math.max(fixed, Math.min(header, MAX_AUTO_COLUMN_PX));
+  if (fixed)
+    return {
+      px: clamp(Math.max(fixed, header)),
+      flex: false,
+      min,
+      max,
+      priority,
+    };
   let widest = 0;
   const n = Math.min(rows.length, SAMPLE_ROWS);
   for (let i = 0; i < n; i++) {
@@ -71,15 +103,102 @@ export function autoColumnWidth(
       widest = MAX_AUTO_COLUMN_PX;
       break;
     }
-    widest = Math.max(widest, textWidth(text));
+    widest = Math.max(widest, textWidth(text) + chrome(rows[i], col));
   }
-  const badge = col.type === ColumnType.Badge ? 20 : 0;
-  return Math.round(
-    Math.min(
-      MAX_AUTO_COLUMN_PX,
-      Math.max(MIN_COLUMN_PX, header, widest + CELL_PADDING_PX + badge),
-    ),
-  );
+  const badge = type === ColumnType.Badge ? 20 : 0;
+  const declared = declaredWidthPx(col.width);
+  const textual = type === ColumnType.Text || type === ColumnType.Json;
+  const long = Math.max(widest, declared ?? 0) > LONG_TEXT_PX;
+  return {
+    px:
+      declared !== null
+        ? Math.round(Math.min(max, Math.max(min, declared)))
+        : clamp(Math.max(header, widest + CELL_PADDING_PX + badge)),
+    flex: textual && long && max > min,
+    min,
+    max,
+    priority,
+  };
+}
+
+export interface FitColumn extends AutoWidth {
+  key: string;
+  // A width the user set; fitting never changes it.
+  locked: boolean;
+}
+
+// fitColumns makes the natural widths fit the space the grid has, the way a
+// desktop SQL client does. When they overflow, low-priority columns give up
+// width first (down to their minimum), then long text (not below FLEX_MIN_PX),
+// so the short columns after them stay on screen; high-priority columns keep
+// their width. When there is room, long-text columns take it, up to their
+// maximum. With no width measured yet, natural widths stand.
+export function fitColumns(
+  cols: readonly FitColumn[],
+  available: number,
+): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const c of cols) out[c.key] = c.px;
+  if (available <= 0) return out;
+  const total = () => cols.reduce((sum, c) => sum + out[c.key], 0);
+  const free = (c: FitColumn) => !c.locked && c.priority !== "high";
+
+  if (total() > available) {
+    const stages: [FitColumn[], (c: FitColumn) => number][] = [
+      [
+        cols.filter((c) => free(c) && c.priority === "low"),
+        (c) => (c.flex ? Math.max(c.min, FLEX_MIN_PX / 2) : c.min),
+      ],
+      [
+        cols.filter((c) => free(c) && c.flex),
+        (c) => Math.min(c.px, Math.max(c.min, FLEX_MIN_PX)),
+      ],
+    ];
+    for (const [group, floor] of stages) {
+      shrink(group, floor, total() - available, out);
+      if (total() <= available) break;
+    }
+    return out;
+  }
+
+  const growers = cols.filter((c) => c.flex && !c.locked);
+  let spare = available - total();
+  // Hand out the spare width in proportion, re-sharing what a capped column
+  // cannot take.
+  for (let round = 0; round < 4 && spare > 1; round++) {
+    const open = growers.filter((c) => out[c.key] < c.max);
+    const weight = open.reduce((sum, c) => sum + c.px, 0);
+    if (!weight) break;
+    let given = 0;
+    for (const c of open) {
+      const add = Math.min(
+        c.max - out[c.key],
+        Math.floor((c.px / weight) * spare),
+      );
+      out[c.key] += add;
+      given += add;
+    }
+    spare -= given;
+    if (!given) break;
+  }
+  return out;
+}
+
+// shrink takes up to `excess` pixels from a group in proportion to what each
+// column can give above its floor.
+function shrink(
+  group: readonly FitColumn[],
+  floor: (c: FitColumn) => number,
+  excess: number,
+  out: Record<string, number>,
+): void {
+  const room = group.map((c) => Math.max(0, out[c.key] - floor(c)));
+  const total = room.reduce((a, b) => a + b, 0);
+  if (!total || excess <= 0) return;
+  const take = Math.min(1, excess / total);
+  group.forEach((c, i) => {
+    out[c.key] = Math.round(out[c.key] - room[i] * take);
+  });
 }
 
 // declaredWidthPx reads a manifest width ("12rem", "160px") as pixels.
@@ -89,4 +208,22 @@ export function declaredWidthPx(width: string | undefined): number | null {
   if (!m) return null;
   const n = Number(m[1]);
   return m[2] === "px" ? n : n * 16;
+}
+
+// middleEllipsis keeps the head and tail of a value that is wider than px,
+// for hashes, image references and paths whose ends carry the meaning.
+export function middleEllipsis(text: string, px: number): string {
+  if (px <= 0 || textWidth(text) <= px) return text;
+  let lo = 0;
+  let hi = text.length;
+  const cut = (keep: number) =>
+    text.slice(0, Math.ceil(keep / 2)) +
+    "…" +
+    text.slice(text.length - Math.floor(keep / 2));
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (textWidth(cut(mid)) <= px) lo = mid;
+    else hi = mid - 1;
+  }
+  return cut(lo);
 }

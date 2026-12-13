@@ -2,8 +2,9 @@ import { computed, ref, shallowRef, watch, type Ref } from "vue";
 import type { Column as ColumnSpec, Row } from "@/types/projection";
 import {
   autoColumnWidth,
-  declaredWidthPx,
+  fitColumns,
   MIN_COLUMN_PX,
+  type AutoWidth,
 } from "./columnSizing";
 
 // ColumnLayoutState is the user's view of a table's columns, kept per table.
@@ -21,11 +22,16 @@ export interface ColumnLayoutOptions {
   render: (row: Row, col: ColumnSpec) => string;
   state: () => ColumnLayoutState;
   save: (state: ColumnLayoutState) => void;
+  // The width the data columns can fill (the grid's width less its fixed
+  // checkbox and action columns); 0 while unknown.
+  available?: () => number;
+  // Extra pixels a cell draws next to its text (e.g. a link icon).
+  chrome?: (row: Row, col: ColumnSpec) => number;
 }
 
 export function useColumnLayout(opts: ColumnLayoutOptions) {
   const layout = ref<ColumnLayoutState>({ ...opts.state() });
-  const autoWidths = shallowRef<Record<string, number>>({});
+  const autoWidths = shallowRef<Record<string, AutoWidth>>({});
   let measuredFor = "";
 
   function commit(next: ColumnLayoutState): void {
@@ -40,6 +46,15 @@ export function useColumnLayout(opts: ColumnLayoutOptions) {
 
   const keys = computed(() => opts.columns.value.map((c) => c.key));
 
+  function measure(col: ColumnSpec): AutoWidth {
+    return autoColumnWidth(col, opts.rows.value, opts.render, opts.chrome);
+  }
+  function measureAll(): Record<string, AutoWidth> {
+    return Object.fromEntries(
+      opts.columns.value.map((col) => [col.key, measure(col)]),
+    );
+  }
+
   // Widths are measured once per column set when data first arrives, so a live
   // refresh never makes the grid jump under the reader.
   watch(
@@ -48,13 +63,7 @@ export function useColumnLayout(opts: ColumnLayoutOptions) {
       const sig = `${k.join("\u0000")}|${hasRows}`;
       if (sig === measuredFor) return;
       measuredFor = sig;
-      const out: Record<string, number> = {};
-      for (const col of opts.columns.value) {
-        out[col.key] =
-          declaredWidthPx(col.width) ??
-          autoColumnWidth(col, opts.rows.value, opts.render);
-      }
-      autoWidths.value = out;
+      autoWidths.value = measureAll();
     },
     { immediate: true },
   );
@@ -94,9 +103,37 @@ export function useColumnLayout(opts: ColumnLayoutOptions) {
     return pinnedKeys.value.includes(key);
   }
 
+  const fitted = computed(() => {
+    const user = layout.value.widths ?? {};
+    const pinned = new Set(pinnedKeys.value);
+    return fitColumns(
+      visible.value.map((c) => {
+        const auto = autoWidths.value[c.key] ?? {
+          px: MIN_COLUMN_PX * 2,
+          flex: false,
+          min: MIN_COLUMN_PX,
+          max: MIN_COLUMN_PX * 2,
+          priority: "normal" as const,
+        };
+        return {
+          ...auto,
+          key: c.key,
+          px: user[c.key] ?? auto.px,
+          // The pinned column names the row; it keeps its width.
+          priority: pinned.has(c.key) ? "high" : auto.priority,
+          locked: user[c.key] !== undefined,
+        };
+      }),
+      opts.available?.() ?? 0,
+    );
+  });
+
   function widthOf(key: string): number {
     return (
-      layout.value.widths?.[key] ?? autoWidths.value[key] ?? MIN_COLUMN_PX * 2
+      layout.value.widths?.[key] ??
+      fitted.value[key] ??
+      autoWidths.value[key]?.px ??
+      MIN_COLUMN_PX * 2
     );
   }
 
@@ -155,23 +192,23 @@ export function useColumnLayout(opts: ColumnLayoutOptions) {
     if (!col) return;
     const widths = { ...layout.value.widths };
     delete widths[key];
-    autoWidths.value = {
-      ...autoWidths.value,
-      [key]: autoColumnWidth(col, opts.rows.value, opts.render),
-    };
+    autoWidths.value = { ...autoWidths.value, [key]: measure(col) };
     commit({ ...layout.value, widths });
+  }
+
+  // autoFitAll drops every width the user set and sizes all columns to the
+  // rows on screen now.
+  function autoFitAll(): void {
+    const next = { ...layout.value };
+    delete next.widths;
+    autoWidths.value = measureAll();
+    commit(next);
   }
 
   function reset(): void {
     measuredFor = "";
     commit({});
-    autoWidths.value = Object.fromEntries(
-      opts.columns.value.map((col) => [
-        col.key,
-        declaredWidthPx(col.width) ??
-          autoColumnWidth(col, opts.rows.value, opts.render),
-      ]),
-    );
+    autoWidths.value = measureAll();
   }
 
   // Widths live in CSS custom properties on the grid root: resizing rewrites
@@ -224,6 +261,7 @@ export function useColumnLayout(opts: ColumnLayoutOptions) {
     togglePin,
     setWidth,
     autoFit,
+    autoFitAll,
     reset,
     reload,
   };
