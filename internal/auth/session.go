@@ -63,8 +63,15 @@ type SessionManager struct {
 	key     []byte
 	ttl     time.Duration
 	mu      sync.Mutex
-	revoked map[string]time.Time
+	revoked map[string]revocation
 	store   RevocationStore
+}
+
+type revocation struct {
+	until time.Time
+	// persisted means the store holds it, so a repeat sign-out of the same
+	// token writes nothing.
+	persisted bool
 }
 
 // UseRevocationStore makes sign-outs outlive this process and reach every
@@ -93,7 +100,7 @@ func NewSessionManagerWithKey(ttl time.Duration, key []byte) *SessionManager {
 	if len(key) < 32 {
 		panic("auth: JWT signing key must be at least 32 bytes")
 	}
-	return &SessionManager{key: append([]byte(nil), key...), ttl: ttl, revoked: map[string]time.Time{}}
+	return &SessionManager{key: append([]byte(nil), key...), ttl: ttl, revoked: map[string]revocation{}}
 }
 
 func randomToken() string {
@@ -215,19 +222,28 @@ func (m *SessionManager) Destroy(tokenString string) error {
 		return nil
 	}
 	digest := SessionDigest(tokenString)
-	until := m.expiryOf(tokenString)
 	m.mu.Lock()
-	m.revoked[digest] = until
+	known, ok := m.revoked[digest]
 	store := m.store
+	if !ok {
+		known = revocation{until: m.expiryOf(tokenString)}
+		m.revoked[digest] = known
+	}
 	m.mu.Unlock()
-	if store == nil {
+	if store == nil || known.persisted {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), revocationLookupTimeout)
 	defer cancel()
-	if err := store.Revoke(ctx, digest, until); err != nil {
+	if err := store.Revoke(ctx, digest, known.until); err != nil {
 		return fmt.Errorf("persist sign-out: %w", err)
 	}
+	m.mu.Lock()
+	if r, ok := m.revoked[digest]; ok {
+		r.persisted = true
+		m.revoked[digest] = r
+	}
+	m.mu.Unlock()
 	return nil
 }
 
@@ -243,38 +259,42 @@ func (m *SessionManager) expiryOf(tokenString string) time.Time {
 }
 
 // RevokedDigest reports whether the session with this digest was destroyed,
-// here or on any instance sharing the store. When the store cannot answer the
-// session counts as revoked: a sign-out must not be undone by an outage.
-func (m *SessionManager) RevokedDigest(digest string) bool {
+// here or on any instance sharing the store. The error means the store could
+// not answer; each caller decides what that means for it, and a request must
+// treat it as revoked so an outage cannot undo a sign-out.
+func (m *SessionManager) RevokedDigest(ctx context.Context, digest string) (bool, error) {
 	now := time.Now()
 	m.mu.Lock()
-	exp, ok := m.revoked[digest]
+	known, ok := m.revoked[digest]
 	store := m.store
 	m.mu.Unlock()
-	if ok && now.Before(exp) {
-		return true
+	if ok && now.Before(known.until) {
+		return true, nil
 	}
 	if store == nil {
-		return false
+		return false, nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), revocationLookupTimeout)
+	ctx, cancel := context.WithTimeout(ctx, revocationLookupTimeout)
 	defer cancel()
-	revoked, err := store.Revoked(ctx, digest, now)
-	if err != nil {
-		return true
-	}
-	return revoked
+	return store.Revoked(ctx, digest, now)
+}
+
+// RevokedForRequest is RevokedDigest for a request: a store that cannot answer
+// refuses the session.
+func (m *SessionManager) RevokedForRequest(ctx context.Context, digest string) bool {
+	revoked, err := m.RevokedDigest(ctx, digest)
+	return revoked || err != nil
 }
 
 func (m *SessionManager) isRevoked(tokenString string) bool {
-	return m.RevokedDigest(SessionDigest(tokenString))
+	return m.RevokedForRequest(context.Background(), SessionDigest(tokenString))
 }
 
 // Prune drops expired sign-outs, from memory and from the store.
 func (m *SessionManager) Prune(ctx context.Context, now time.Time) error {
 	m.mu.Lock()
-	for digest, exp := range m.revoked {
-		if !now.Before(exp) {
+	for digest, r := range m.revoked {
+		if !now.Before(r.until) {
 			delete(m.revoked, digest)
 		}
 	}

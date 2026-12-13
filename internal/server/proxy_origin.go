@@ -140,7 +140,7 @@ func (s *Server) requireProxySession(next http.Handler) http.Handler {
 // proxyGrantUser re-checks the app session behind a proxy credential, so a
 // logout, a disabled account or a revoked session ends proxy access too.
 func (s *Server) proxyGrantUser(ctx context.Context, g auth.ProxyGrant) (models.User, error) {
-	if s.deps.SessionMgr.RevokedDigest(g.SessionDigest) {
+	if s.deps.SessionMgr.RevokedForRequest(ctx, g.SessionDigest) {
 		return models.User{}, plugin.ErrUnauthorized
 	}
 	user, err := s.deps.Store.Users.GetByID(ctx, g.UserID)

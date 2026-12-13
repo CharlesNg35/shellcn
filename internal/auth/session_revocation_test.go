@@ -64,6 +64,9 @@ func TestASignOutTheStoreCannotConfirmIsNotTrusted(t *testing.T) {
 	if _, ok := mgr.Get(sess.ID); ok {
 		t.Fatal("a session was accepted while the revocation store could not answer")
 	}
+	if _, err := mgr.RevokedDigest(context.Background(), auth.SessionDigest(sess.ID)); err == nil {
+		t.Fatal("a store that cannot answer was reported as an answer")
+	}
 	if err := mgr.Destroy(sess.ID); err == nil {
 		t.Fatal("a sign-out the store did not keep reported success")
 	}
@@ -88,5 +91,32 @@ func TestPruneDropsOnlyExpiredSignOuts(t *testing.T) {
 	}
 	if ok, _ := st.RevokedSessions.Revoked(context.Background(), auth.SessionDigest(sess.ID), time.Now().Add(-time.Minute)); ok {
 		t.Fatal("pruning kept an expired sign-out in the store")
+	}
+}
+
+type countingRevocations struct {
+	auth.RevocationStore
+	writes int
+}
+
+func (c *countingRevocations) Revoke(ctx context.Context, digest string, until time.Time) error {
+	c.writes++
+	return c.RevocationStore.Revoke(ctx, digest, until)
+}
+
+// A stale cookie is revoked again on every request that carries it; only the
+// first may cost a store write.
+func TestRevokingTheSameSessionAgainWritesNothing(t *testing.T) {
+	counting := &countingRevocations{RevocationStore: store.NewMemory().RevokedSessions}
+	mgr := auth.NewSessionManagerWithKey(time.Hour, revocationKey)
+	mgr.UseRevocationStore(counting)
+	sess := mgr.Create("u")
+	for range 5 {
+		if err := mgr.Destroy(sess.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if counting.writes != 1 {
+		t.Fatalf("%d store writes for one sign-out, want 1", counting.writes)
 	}
 }

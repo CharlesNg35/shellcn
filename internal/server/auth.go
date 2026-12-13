@@ -165,12 +165,13 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	}
 	auth.ClearSessionCookie(w, s.secureRequest(r))
 	if revokeErr != nil {
-		// This instance refuses the token; others and a restart would not.
-		s.deps.Logger.Error("sign-out not persisted", "err", revokeErr)
+		// This instance refuses the token, but another instance or a restart
+		// would not, so the user is told the sign-out did not take everywhere.
 		s.auditAuth(ctx, user, logoutEvent, models.AuditError, revokeErr)
-	} else {
-		s.auditAuth(ctx, user, logoutEvent, models.AuditAllowed, nil)
+		writeError(w, s.deps.Logger, revokeErr)
+		return
 	}
+	s.auditAuth(ctx, user, logoutEvent, models.AuditAllowed, nil)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
