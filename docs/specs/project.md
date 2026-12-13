@@ -420,6 +420,16 @@ in-process vs out — so the core and frontend cannot tell them apart.
   keyboard-accessible row list (`MinItems`/`MaxItems`, `+ Add`) whose element is
   another `Field` — so "Create table columns" is a form-builder, not a blob. The
   submitted body is the nested value, so `any`-binding handlers are unchanged.
+  An array of objects may set `Layout: FieldLayoutTable` ("table"): each item
+  is one row with its fields as columns (header labels for sight, a hidden
+  label per control for assistive tech, errors under the cell), the way a
+  database tool edits columns. Validation rejects it unless every item field
+  is single-line (text-like, number, select, toggle, autocomplete, duration).
+  The default add label is sentence case ("Add column").
+  In a table each control's accessible name adds its row ("Nullable, column
+  2"), since the visible label is the shared header. Placeholders are hints:
+  in dark theme they sit a step below muted text so an empty field never
+  reads as filled.
 - **Route-sourced choices:** a `select`/`radio`/`multiselect` may set
   `OptionsSource` (a route) instead of static `Options`; params interpolate from
   the form context (`${resource.*}`, `${record.*}`). Keeps "name an existing
@@ -739,6 +749,13 @@ identically — the data differs, the renderer does not.
   a relative age with the absolute time on hover (only Go's zero time `0001-01-01T00:00:00Z` reads "—"; the Unix epoch and old dates are real data, and data grids always show dates as stored), and
   links a field to a related resource when the record carries `_links[key]`
   (k8s "Controlled by" and node, a container's image and compose project).
+  Every plain value (not empty, a badge, a boolean, a usage bar or a secret)
+  has a copy button right after the value. It shows while the row is hovered
+  or holds focus, and always on touch screens. The rule is the same for every
+  field; `Copy` no longer changes it. A value holding a long unbroken token
+  (25+ characters: an image reference, digest or path) spans both columns
+  rather than breaking inside the identifier; it wraps only as a last resort
+  (`overflow-wrap: anywhere`), never at each punctuation mark.
 
 ### 6.4 File browser (generic, reused by every fs plugin)
 

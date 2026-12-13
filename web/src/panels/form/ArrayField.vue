@@ -2,7 +2,9 @@
 import { computed } from "vue";
 import Button from "primevue/button";
 import type { Field, ResourceIdentity, Row } from "@/types/projection";
+import ArrayTable from "./ArrayTable.vue";
 import FieldGroup from "./FieldGroup.vue";
+import { midSentence } from "./layout";
 import FormField from "./FormField.vue";
 import AppIcon from "@/components/AppIcon.vue";
 import { defaultForField } from "./defaults";
@@ -27,6 +29,13 @@ const rows = useRowKeys(computed(() => items.value.length));
 const item = computed(() => props.field.item);
 const isObjectItem = computed(() => item.value?.type === "object");
 const rowLabel = computed(() => props.field.itemLabel ?? "Item");
+const tabular = computed(
+  () => props.field.layout === "table" && isObjectItem.value,
+);
+const addLabel = computed(() => {
+  if (props.field.addLabel) return props.field.addLabel;
+  return `Add ${midSentence(rowLabel.value)}`;
+});
 const atMax = computed(
   () =>
     Boolean(props.field.maxItems) &&
@@ -77,8 +86,23 @@ function setScalar(index: number, value: unknown): void {
       No {{ rowLabel.toLowerCase() }}s yet.
     </p>
 
+    <ArrayTable
+      v-if="tabular && items.length"
+      :fields="item?.fields ?? []"
+      :items="items"
+      :keys="rows.keys.value"
+      :path="path"
+      :row-label="rowLabel"
+      :can-remove="!atMin"
+      :connection-id="connectionId"
+      :resource="resource"
+      :record="record"
+      @update="setObject"
+      @remove="removeAt"
+    />
+
     <div
-      v-for="(row, index) in items"
+      v-for="(row, index) in tabular ? [] : items"
       :key="rows.keys.value[index]"
       class="flex min-w-0 items-start gap-2 rounded-md border border-surface-200 p-2 motion-safe:transition-colors @md:p-3 dark:border-surface-800"
     >
@@ -131,7 +155,7 @@ function setScalar(index: number, value: unknown): void {
         size="small"
         class="max-w-full whitespace-normal!"
         :disabled="atMax"
-        :label="field.addLabel ?? `Add ${rowLabel}`"
+        :label="addLabel"
         @click="add"
       >
         <template #icon>

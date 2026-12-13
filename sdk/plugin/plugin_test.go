@@ -255,6 +255,15 @@ func TestValidateRejectsBadManifests(t *testing.T) {
 		{"remote desktop source must be stream", "invalid stream method", func(m *plugin.Manifest, _ *[]plugin.Route) {
 			m.Tabs = []plugin.Panel{{Key: "desktop", Label: "Desktop", Type: plugin.PanelRemoteDesktop, Source: &plugin.DataSource{RouteID: "x.list"}, Config: plugin.RemoteDesktopConfig{}}}
 		}},
+		{"table layout on scalar items", "table layout on \"g.columns\" needs object items", func(m *plugin.Manifest, _ *[]plugin.Route) {
+			m.Config = plugin.Schema{Groups: []plugin.Group{{Name: "g", Fields: []plugin.Field{{Key: "columns", Label: "C", Type: plugin.FieldArray, Layout: plugin.FieldLayoutTable, Item: &plugin.Field{Type: plugin.FieldText}}}}}}
+		}},
+		{"table layout with a multi-line cell", "cannot show \"textarea\" field \"note\" in a cell", func(m *plugin.Manifest, _ *[]plugin.Route) {
+			m.Config = plugin.Schema{Groups: []plugin.Group{{Name: "g", Fields: []plugin.Field{{Key: "columns", Label: "C", Type: plugin.FieldArray, Layout: plugin.FieldLayoutTable, Item: &plugin.Field{Type: plugin.FieldObject, Fields: []plugin.Field{{Key: "note", Label: "N", Type: plugin.FieldTextarea}}}}}}}}
+		}},
+		{"unknown field layout", "has unknown layout \"grid\"", func(m *plugin.Manifest, _ *[]plugin.Route) {
+			m.Config = plugin.Schema{Groups: []plugin.Group{{Name: "g", Fields: []plugin.Field{{Key: "columns", Label: "C", Type: plugin.FieldArray, Layout: "grid", Item: &plugin.Field{Type: plugin.FieldText}}}}}}
+		}},
 		{"action without a label", "action \"a\" is missing a Label", func(m *plugin.Manifest, _ *[]plugin.Route) {
 			m.Actions = []plugin.Action{{ID: "a", RouteID: "x.list", IconOnly: true}}
 		}},
