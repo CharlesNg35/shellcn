@@ -18,7 +18,7 @@ withDefaults(
         ? 'fixed inset-0 z-50 bg-surface-50/60 backdrop-blur-[2px] dark:bg-surface-950/60'
         : 'h-full bg-surface-50 dark:bg-surface-950'
     "
-    class="flex flex-col items-center justify-center gap-4.5 text-surface-500 dark:text-surface-400"
+    class="flex flex-col items-center justify-center gap-4.5 text-muted-color"
     role="status"
     :aria-label="label"
   >

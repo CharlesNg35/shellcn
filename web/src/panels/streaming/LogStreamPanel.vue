@@ -348,10 +348,10 @@ void loadControls();
       @expand="expanded = $event"
     >
       <PanelLoader v-if="showInitialLoader" />
-      <div v-else-if="!hasLines" class="px-3 text-surface-500">
+      <div v-else-if="!hasLines" class="px-3 text-muted-color">
         {{ emptyText }}
       </div>
-      <div v-else-if="!visible.length" class="px-3 text-surface-500">
+      <div v-else-if="!visible.length" class="px-3 text-muted-color">
         No matching log lines.
       </div>
     </LogViewport>

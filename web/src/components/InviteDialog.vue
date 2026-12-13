@@ -122,7 +122,7 @@ onUnmounted(clearCopiedTimer);
           option-value="value"
           @update:model-value="role = $event"
         />
-        <p class="text-xs text-surface-400">{{ roleHint }}</p>
+        <p class="text-xs text-muted-color">{{ roleHint }}</p>
       </div>
       <p v-if="error" class="text-xs text-red-500">{{ error }}</p>
     </div>
@@ -151,7 +151,7 @@ onUnmounted(clearCopiedTimer);
           {{ copied ? "Copied" : "Copy" }}
         </Button>
       </div>
-      <p class="text-xs text-surface-400">
+      <p class="text-xs text-muted-color">
         The link expires
         {{ new Date(result.invitation.expiresAt).toLocaleString() }}.
       </p>

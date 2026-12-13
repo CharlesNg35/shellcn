@@ -72,9 +72,7 @@ defineExpose({ focus });
     <span
       :class="[
         'w-24 shrink-0 truncate px-1 text-center text-[11px] tabular-nums',
-        error
-          ? 'text-red-600 dark:text-red-400'
-          : 'text-surface-500 dark:text-surface-400',
+        error ? 'text-red-600 dark:text-red-400' : 'text-muted-color',
       ]"
       role="status"
       aria-live="polite"

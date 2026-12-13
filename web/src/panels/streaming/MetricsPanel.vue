@@ -23,7 +23,7 @@ import StatCard from "./metrics/StatCard.vue";
 import GaugeChart from "./metrics/GaugeChart.vue";
 import SeriesChart from "./metrics/SeriesChart.vue";
 import UsageRows from "./metrics/UsageRows.vue";
-import { opsStatGrid } from "@/primevue/preset";
+import { opsStatGrid, segmentTextOption } from "@/primevue/preset";
 
 const props = defineProps<PanelProps>();
 const cfg = computed(
@@ -206,7 +206,7 @@ async function onReconnect(): Promise<void> {
       >
         <div class="flex items-center justify-between gap-2">
           <h3
-            class="text-xs font-medium tracking-wide text-surface-500 uppercase"
+            class="text-xs font-medium tracking-wide text-surface-500 uppercase dark:text-surface-400"
           >
             History
           </h3>
@@ -220,7 +220,7 @@ async function onReconnect(): Promise<void> {
             data-test="metrics-range"
             :pt="{
               pcToggleButton: {
-                root: { class: 'w-auto px-2 text-xs font-medium' },
+                root: { class: segmentTextOption() },
               },
             }"
           >
@@ -237,7 +237,7 @@ async function onReconnect(): Promise<void> {
       </section>
       <div
         v-if="!hasMetrics"
-        class="flex h-full items-center justify-center text-sm text-surface-400"
+        class="flex h-full items-center justify-center text-sm text-muted-color"
       >
         No metrics configured.
       </div>

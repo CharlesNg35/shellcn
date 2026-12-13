@@ -87,7 +87,7 @@ function pickProvider(value: string): void {
         label:
           'flex h-full min-w-0 flex-1 items-center truncate px-2.5 text-left text-xs leading-none text-surface-700 dark:text-surface-100',
         dropdown:
-          'flex h-full w-7 shrink-0 items-center justify-center text-surface-400',
+          'flex h-full w-7 shrink-0 items-center justify-center text-muted-color',
         option: optionPt,
       }"
       @update:model-value="pickProvider"

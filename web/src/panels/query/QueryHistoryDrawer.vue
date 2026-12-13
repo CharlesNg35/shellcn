@@ -92,7 +92,7 @@ function use(query: string): void {
           data-test="query-history-search"
         />
       </IconField>
-      <label class="flex items-center gap-2 text-xs text-surface-500">
+      <label class="flex items-center gap-2 text-xs text-muted-color">
         <ToggleSwitch v-model="onlyHere" input-id="query-history-here" />
         <span>Only this console's database</span>
       </label>
@@ -102,7 +102,7 @@ function use(query: string): void {
         <Tab value="history" data-test="query-history-tab">History</Tab>
         <Tab value="saved" data-test="query-saved-tab">
           Saved
-          <span v-if="saved.length" class="ml-1 text-surface-400">{{
+          <span v-if="saved.length" class="ml-1 text-muted-color">{{
             saved.length
           }}</span>
         </Tab>
@@ -118,7 +118,7 @@ function use(query: string): void {
           />
           <p
             v-else-if="!history.length"
-            class="px-4 py-8 text-center text-sm text-surface-400"
+            class="px-4 py-8 text-center text-sm text-muted-color"
           >
             {{
               search
@@ -150,7 +150,7 @@ function use(query: string): void {
                     >{{ item.query }}</code
                   >
                   <span
-                    class="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-surface-500"
+                    class="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted-color"
                   >
                     <Tag
                       :severity="statusSeverity(item.status)"
@@ -230,7 +230,7 @@ function use(query: string): void {
         <TabPanel value="saved">
           <p
             v-if="!saved.length"
-            class="px-4 py-8 text-center text-sm text-surface-400"
+            class="px-4 py-8 text-center text-sm text-muted-color"
           >
             {{
               search
@@ -262,7 +262,7 @@ function use(query: string): void {
                     >{{ item.name }}</span
                   >
                   <code
-                    class="line-clamp-2 w-full font-mono text-xs break-all whitespace-pre-wrap text-surface-500"
+                    class="line-clamp-2 w-full font-mono text-xs break-all whitespace-pre-wrap text-muted-color"
                     >{{ item.query }}</code
                   >
                 </span>

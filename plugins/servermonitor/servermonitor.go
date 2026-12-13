@@ -323,7 +323,7 @@ func cpuColumns() []plugin.Column {
 		{Key: "vendor", Label: "Vendor", Sortable: true, Filterable: true},
 		{Key: "mhz", Label: "MHz", Type: plugin.ColumnNumber, Sortable: true, Filterable: true},
 		{Key: "cores", Label: "Cores", Type: plugin.ColumnNumber, Sortable: true, Filterable: true},
-		{Key: "cacheSize", Label: "Cache", Type: plugin.ColumnNumber, Sortable: true, Filterable: true},
+		{Key: "cacheSize", Label: "Cache (KiB)", Type: plugin.ColumnNumber, Sortable: true, Filterable: true},
 		{Key: "flags", Label: "Flags"},
 	}
 }

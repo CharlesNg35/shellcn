@@ -302,7 +302,7 @@ async function onConfig(
             class="text-sm font-medium text-surface-700 dark:text-surface-200"
           >
             Protocol
-            <span class="font-normal text-surface-400"
+            <span class="font-normal text-muted-color"
               >({{ conns.plugins.length }})</span
             >
             <span class="text-red-500">*</span>
@@ -345,7 +345,7 @@ async function onConfig(
             <Button v-if="!isEdit" link @click="clearProtocol">
               Protocols
             </Button>
-            <span v-if="!isEdit" class="text-surface-400" aria-hidden="true"
+            <span v-if="!isEdit" class="text-muted-color" aria-hidden="true"
               >/</span
             >
             <span

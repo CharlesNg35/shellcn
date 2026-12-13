@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, ref, useId, watch } from "vue";
 import { useRouter } from "vue-router";
 import Tabs from "primevue/tabs";
 import TabList from "primevue/tablist";
@@ -309,6 +309,8 @@ async function onActionDone(
 ): Promise<void> {
   await actionSuccess.run(action, result);
 }
+// Tab content renders through KeepAlive, so every tab points at this container.
+const tabPanelId = `${useId()}-tabpanel`;
 </script>
 
 <template>
@@ -324,7 +326,7 @@ async function onActionDone(
         <AppIcon
           :icon="connection?.icon ?? projection?.icon"
           :size="20"
-          class="shrink-0 text-surface-500"
+          class="shrink-0 text-muted-color"
         />
         <div class="min-w-0">
           <h1
@@ -334,7 +336,7 @@ async function onActionDone(
             {{ connection?.name ?? id }}
           </h1>
           <p
-            class="truncate text-xs text-surface-400"
+            class="truncate text-xs text-muted-color"
             :title="connectionSubtitle"
           >
             {{ projection?.title ?? connection?.protocol }} ·
@@ -429,7 +431,7 @@ async function onActionDone(
     <div class="min-h-0 flex-1">
       <div
         v-if="loading"
-        class="flex h-full items-center justify-center p-6 text-sm text-surface-400"
+        class="flex h-full items-center justify-center p-6 text-sm text-muted-color"
         role="status"
       >
         Loading workspace…
@@ -470,13 +472,24 @@ async function onActionDone(
               @update:value="ws.setActiveTab(id, String($event))"
             >
               <TabList>
-                <Tab v-for="t in visibleTabs" :key="t.key" :value="t.key">
+                <Tab
+                  v-for="t in visibleTabs"
+                  :key="t.key"
+                  :value="t.key"
+                  :pt="{ root: { 'aria-controls': tabPanelId } }"
+                  :pt-options="{ mergeProps: true }"
+                >
                   <AppIcon :icon="t.icon" :size="15" />
                   {{ t.label }}
                 </Tab>
               </TabList>
             </Tabs>
-            <div class="min-h-0 flex-1 overflow-hidden">
+            <div
+              :id="tabPanelId"
+              role="tabpanel"
+              :aria-label="activeTab?.label"
+              class="min-h-0 flex-1 overflow-hidden"
+            >
               <LiveKeepAlive
                 :active-key="activeTab ? `${id}:${activeTab.key}` : null"
                 :keys="tabCacheKeys"

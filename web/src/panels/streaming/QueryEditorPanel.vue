@@ -343,7 +343,7 @@ watch(
       role="status"
       aria-live="polite"
       data-test="query-draining"
-      class="shrink-0 border-b border-surface-200 px-3 py-1 text-xs text-surface-500 dark:border-surface-800"
+      class="shrink-0 border-b border-surface-200 px-3 py-1 text-xs text-muted-color dark:border-surface-800"
     >
       {{ drainStatus }}
     </p>
@@ -362,7 +362,7 @@ watch(
       @export="runExport"
     >
       <template #empty-hint>
-        <p class="text-xs text-surface-400">
+        <p class="text-xs text-muted-color">
           <kbd class="font-sans">{{ shortcutLabel("run") }}</kbd>
           {{
             runAtCursor ? "runs the statement at the cursor" : "runs the query"

@@ -59,6 +59,38 @@ describe("DetailView", () => {
     expect(wrapper.get('[data-test="panel"]').text()).toBe("code_editor");
   });
 
+  it("points every tab at the rendered tab panel", () => {
+    wrapper = mount(DetailView, {
+      props: {
+        connectionId: "c1",
+        row: { name: "doc-1" },
+        actions: [],
+        detail: {
+          header: { title: "${resource.name}" },
+          tabs: [
+            { key: "document", label: "Document", panel: "document" },
+            { key: "editor", label: "Editor", panel: "code_editor" },
+          ],
+        },
+      },
+      global: {
+        stubs: {
+          PanelHost: { template: '<div data-test="panel" />' },
+          AppIcon: true,
+        },
+      },
+    });
+
+    const panel = wrapper.get('[role="tabpanel"]');
+    const tabs = wrapper.findAll('[role="tab"]');
+    expect(tabs).toHaveLength(2);
+    for (const tab of tabs) {
+      expect(tab.attributes("aria-controls")).toBe(panel.attributes("id"));
+      expect(tab.classes()).toContain("cursor-pointer");
+    }
+    expect(panel.attributes("aria-label")).toBe("Document");
+  });
+
   it("hides tabs whose visibleWhen fails against the active row", () => {
     wrapper = mount(DetailView, {
       props: {

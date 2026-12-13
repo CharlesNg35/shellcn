@@ -199,12 +199,17 @@ describe("ConnectionSidebar", () => {
       '[data-connection-id="c-prod"] button',
     );
     expect(connectionButton.attributes("title")).toBe("Prod DB");
-    expect(connectionButton.attributes("aria-label")).toBe("Open Prod DB");
+    // The accessible name is the visible text behind a screen-reader "Open".
+    expect(connectionButton.attributes("aria-label")).toBeUndefined();
+    expect(connectionButton.get(".sr-only").text()).toBe("Open");
+    expect(connectionButton.text()).toContain("Prod DB");
     const statusId = connectionButton.attributes("aria-describedby")!;
     expect(wrapper.get(`[id="${statusId}"]`).classes()).toContain("sr-only");
     expect(wrapper.get(`[id="${statusId}"]`).text()).not.toBe("");
     expect(
-      wrapper.get('[data-connection-id="c-prod"] button span').classes(),
+      wrapper
+        .get('[data-connection-id="c-prod"] button span:not(.sr-only)')
+        .classes(),
     ).toEqual(expect.arrayContaining(["block", "max-w-full", "truncate"]));
     expect(wrapper.get('[data-connection-id="c-prod"]').classes()).toEqual(
       expect.arrayContaining([

@@ -50,7 +50,7 @@ defineExpose({ reset });
   >
     <div class="flex flex-col gap-4">
       <div>
-        <label class="mb-1 block text-xs text-surface-400">Key</label>
+        <label class="mb-1 block text-xs text-muted-color">Key</label>
         <InputText
           v-model="keyName"
           class="w-full"
@@ -59,7 +59,7 @@ defineExpose({ reset });
         />
       </div>
       <div v-if="typeOptions.length" class="w-44">
-        <label class="mb-1 block text-xs text-surface-400">Type</label>
+        <label class="mb-1 block text-xs text-muted-color">Type</label>
         <Select
           v-model="type"
           :options="typeOptions"
@@ -69,7 +69,7 @@ defineExpose({ reset });
         />
       </div>
       <div class="h-56">
-        <label class="mb-1 block text-xs text-surface-400">Value</label>
+        <label class="mb-1 block text-xs text-muted-color">Value</label>
         <CodeTextEditor
           v-model:value="value"
           class="h-full"

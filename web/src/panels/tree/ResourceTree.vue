@@ -534,12 +534,12 @@ onMounted(loadBadges);
         <AppIcon
           :icon="(node as PVNode).data.icon"
           :size="15"
-          class="text-surface-400"
+          class="text-muted-color"
         />
         <span class="flex-1 truncate">{{ node.label }}</span>
         <span
           v-if="badges[node.key] !== undefined"
-          class="rounded-full bg-surface-200 px-1.5 text-xs text-surface-500 dark:bg-surface-700"
+          class="rounded-full bg-surface-200 px-1.5 text-xs text-surface-600 dark:bg-surface-700 dark:text-surface-300"
           >{{ badges[node.key] }}</span
         >
       </span>

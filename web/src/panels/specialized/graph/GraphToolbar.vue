@@ -60,7 +60,7 @@ const countLabel = computed(() =>
     class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-surface-200 px-3 py-2 dark:border-surface-800"
   >
     <div
-      class="flex min-w-0 flex-[1_1_22rem] items-center gap-2 text-sm text-surface-500"
+      class="flex min-w-0 flex-[1_1_22rem] items-center gap-2 text-sm text-muted-color"
     >
       <AppIcon :icon="{ type: 'lucide', value: 'workflow' }" :size="16" />
       <span

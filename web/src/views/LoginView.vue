@@ -17,7 +17,7 @@ const step = ref<"password" | "otp">("password");
 const error = ref<string | null>(null);
 const busy = ref(false);
 
-const highlights = ["Self-hosted", "39+ protocols"];
+const highlights = ["Self-hosted", "Every session audited"];
 
 // After a completed sign-in, send users who haven't enabled 2FA to the nudge
 // page; everyone else continues to their original destination.
@@ -150,7 +150,7 @@ function backToPassword(): void {
           >
             {{ step === "otp" ? "Two-factor authentication" : "Welcome back" }}
           </h1>
-          <p class="mt-1.5 text-sm text-surface-500 dark:text-surface-400">
+          <p class="mt-1.5 text-sm text-muted-color">
             {{
               step === "otp"
                 ? "Enter the code from your authenticator app, or a recovery code."

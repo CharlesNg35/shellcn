@@ -8,7 +8,17 @@ import TabList from "primevue/tablist";
 import Tab from "primevue/tab";
 import Tree from "primevue/tree";
 import Select from "primevue/select";
+import Password from "primevue/password";
 import { opsUsageCaption, opsUsageRow, primeVuePassthrough } from "./preset";
+
+const treeToggle = (o: object = {}) =>
+  String(
+    (
+      primeVuePassthrough.tree.nodeToggleButton as (o: object) => {
+        class: string;
+      }
+    )(o).class,
+  );
 
 describe("primeVuePassthrough", () => {
   it("styles checked toggles using the state emitted on the slider", () => {
@@ -107,8 +117,8 @@ describe("primeVuePassthrough", () => {
     expect(primeVuePassthrough.tree.nodeContent).toContain("gap-1.5");
     expect(primeVuePassthrough.tree.nodeContent).toContain("px-2");
     expect(primeVuePassthrough.tree.nodeContent).toContain("py-1.5");
-    expect(primeVuePassthrough.tree.nodeToggleButton).toContain("h-5");
-    expect(primeVuePassthrough.tree.nodeToggleButton).toContain("w-5");
+    expect(treeToggle()).toContain("h-5");
+    expect(treeToggle()).toContain("w-5");
     expect(primeVuePassthrough.tree.nodeChildren).toBe("pl-3");
     expect(primeVuePassthrough.tree.nodeChildren).not.toContain("ml-4");
     expect(primeVuePassthrough.tree.nodeChildren).not.toContain("border-l");
@@ -116,9 +126,7 @@ describe("primeVuePassthrough", () => {
   });
 
   it("keeps tree leaf toggles hidden without adding fallback icon spacing", () => {
-    expect(primeVuePassthrough.tree.nodeToggleButton).toContain(
-      "data-[p-leaf=true]:invisible",
-    );
+    expect(treeToggle()).toContain("data-[p-leaf=true]:invisible");
     expect(primeVuePassthrough.tree).not.toHaveProperty("nodeIcon");
 
     const wrapper = mount(Tree, {
@@ -136,6 +144,8 @@ describe("primeVuePassthrough", () => {
     const toggles = wrapper.findAll('[data-pc-section="nodetogglebutton"]');
     expect(toggles[0].attributes("data-p-leaf")).toBe("false");
     expect(toggles[1].attributes("data-p-leaf")).toBe("true");
+    expect(toggles[0].attributes("aria-label")).toBe("Expand Branch");
+    expect(toggles[1].attributes("aria-hidden")).toBe("true");
 
     const fallbackIcon = wrapper.get('[data-pc-section="nodeicon"]');
     expect(fallbackIcon.classes()).toEqual([]);
@@ -403,5 +413,40 @@ describe("primeVuePassthrough", () => {
     } as Parameters<typeof primeVuePassthrough.button.root>[0]);
     expect(rounded).toContain("rounded-full");
     expect(rounded).not.toContain("rounded-md");
+  });
+
+  it("keeps popup ARIA off password inputs without a strength overlay", () => {
+    const wrapper = mount(Password, {
+      props: { feedback: false, inputId: "pw" },
+    });
+    const input = wrapper.find("input#pw");
+    expect(input.attributes("aria-expanded")).toBeUndefined();
+    expect(input.attributes("aria-haspopup")).toBeUndefined();
+    expect(input.classes()).toContain("pr-9");
+
+    const withMeter = mount(Password, { props: { inputId: "pw2" } });
+    expect(withMeter.find("input#pw2").attributes("aria-expanded")).toBe(
+      "false",
+    );
+  });
+
+  it("makes the password reveal toggle a keyboard button that keeps focus", async () => {
+    const wrapper = mount(Password, {
+      props: { feedback: false, toggleMask: true, inputId: "pw3" },
+      attachTo: document.body,
+    });
+    const show = wrapper.get('[data-pc-section="unmaskicon"]');
+    expect(show.attributes("role")).toBe("button");
+    expect(show.attributes("tabindex")).toBe("0");
+    expect(show.attributes("aria-label")).toBe("Show password");
+    expect(show.attributes("aria-hidden")).toBe("false");
+
+    await show.trigger("keydown", { key: "Enter" });
+    await new Promise((r) => requestAnimationFrame(() => r(null)));
+    expect(wrapper.find("input#pw3").attributes("type")).toBe("text");
+    const hide = wrapper.get('[data-pc-section="maskicon"]');
+    expect(hide.attributes("aria-label")).toBe("Hide password");
+    expect(document.activeElement).toBe(hide.element);
+    wrapper.unmount();
   });
 });

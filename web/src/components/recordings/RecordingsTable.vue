@@ -75,7 +75,7 @@ const statusSeverity: Record<RecordingStatus, string> = {
   [RecordingStatus.Active]: "text-sky-600 dark:text-sky-400",
   [RecordingStatus.Pending]: "text-amber-600 dark:text-amber-400",
   [RecordingStatus.Failed]: "text-rose-600 dark:text-rose-300",
-  [RecordingStatus.Discarded]: "text-surface-400",
+  [RecordingStatus.Discarded]: "text-muted-color",
 };
 
 function classLabel(c: RecordingClass): string {
@@ -110,7 +110,7 @@ function formatTime(iso: string): string {
           (data as RecordingSummary).connectionName ||
           (data as RecordingSummary).connectionId
         }}</span>
-        <span class="block text-xs text-surface-400">{{
+        <span class="block text-xs text-muted-color">{{
           (data as RecordingSummary).protocol
         }}</span>
       </template>

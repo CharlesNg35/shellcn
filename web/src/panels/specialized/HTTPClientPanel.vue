@@ -117,11 +117,7 @@ function onKeydown(event: KeyboardEvent): void {
       class="grid grid-cols-1 items-end gap-2 border-b border-surface-200 p-3 @md:grid-cols-[7.5rem_minmax(0,1fr)_auto] dark:border-surface-800"
     >
       <label class="flex min-w-0 flex-col gap-1">
-        <span
-          class="text-xs font-medium text-surface-500 dark:text-surface-400"
-        >
-          Method
-        </span>
+        <span class="text-xs font-medium text-muted-color"> Method </span>
         <Select
           v-model="method"
           :options="methodOptions"
@@ -132,11 +128,7 @@ function onKeydown(event: KeyboardEvent): void {
         />
       </label>
       <label class="flex min-w-0 flex-col gap-1">
-        <span
-          class="text-xs font-medium text-surface-500 dark:text-surface-400"
-        >
-          Request URL
-        </span>
+        <span class="text-xs font-medium text-muted-color"> Request URL </span>
         <InputText
           :model-value="url"
           placeholder="/api/health or https://example.com"
@@ -212,10 +204,7 @@ function onKeydown(event: KeyboardEvent): void {
               />
             </TabPanel>
             <TabPanel value="body" class="flex h-full min-h-0 flex-col">
-              <p
-                v-if="!hasBody"
-                class="mb-2 text-xs text-surface-500 dark:text-surface-400"
-              >
+              <p v-if="!hasBody" class="mb-2 text-xs text-muted-color">
                 {{ method }} requests are sent without a body.
               </p>
               <CodeTextEditor

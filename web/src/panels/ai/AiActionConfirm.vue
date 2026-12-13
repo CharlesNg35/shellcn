@@ -103,7 +103,7 @@ function approve(): void {
           text
           severity="secondary"
           size="small"
-          class="ml-auto shrink-0 gap-1 px-1.5 py-0.5 text-xs text-surface-500 dark:text-surface-400"
+          class="ml-auto shrink-0 gap-1 px-1.5 py-0.5 text-xs text-muted-color"
           :aria-expanded="showDetails"
           @click="showDetails = !showDetails"
         >
@@ -128,7 +128,7 @@ function approve(): void {
         "
       >
         <template v-for="row in rows" :key="row.key">
-          <dt class="font-medium text-surface-500 dark:text-surface-400">
+          <dt class="font-medium text-muted-color">
             {{ row.key }}
           </dt>
           <dd

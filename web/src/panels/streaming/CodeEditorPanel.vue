@@ -428,7 +428,7 @@ onUnmounted(() => {
       v-if="editable"
       class="flex items-center justify-between gap-2 border-b border-surface-200 px-3 py-2 dark:border-surface-800"
     >
-      <span class="min-w-0 truncate text-xs text-surface-400">{{
+      <span class="min-w-0 truncate text-xs text-muted-color">{{
         language
       }}</span>
       <div class="flex min-w-0 flex-1 items-center justify-end gap-2">

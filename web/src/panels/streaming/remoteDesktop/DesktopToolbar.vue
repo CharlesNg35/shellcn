@@ -7,6 +7,7 @@ import Select from "primevue/select";
 import SelectButton from "primevue/selectbutton";
 import Toolbar from "primevue/toolbar";
 import AppIcon from "@/components/AppIcon.vue";
+import { segmentTextOption } from "@/primevue/preset";
 import DesktopClipboardPanel from "./DesktopClipboardPanel.vue";
 import { KEY_COMBOS, type KeyCombo } from "./keys";
 import { formatRate, type ConnectionRate } from "./useConnectionRate";
@@ -87,7 +88,9 @@ function focusFirst(): void {
 </script>
 
 <template>
-  <div ref="root">
+  <!-- The bar is dark in both themes, so its controls use their dark styles;
+       popovers teleport out and keep following the app theme. -->
+  <div ref="root" class="dark">
     <Toolbar
       :pt="{
         root: 'flex min-h-9 flex-nowrap items-center justify-between gap-2 border-b border-white/5 bg-surface-950 px-2 py-0.5 text-xs text-surface-300',
@@ -100,7 +103,7 @@ function focusFirst(): void {
       <template #start>
         <span
           v-if="readout"
-          class="truncate font-mono text-[11px] text-surface-400 tabular-nums"
+          class="truncate font-mono text-[11px] text-muted-color tabular-nums"
           data-testid="desktop-readout"
           >{{ readout }}</span
         >
@@ -206,8 +209,17 @@ function focusFirst(): void {
                 :allow-empty="false"
                 size="small"
                 :aria-labelledby="scaleLabelId"
-              />
-              <p v-if="!canResize" class="text-xs text-surface-500">
+                :pt="{
+                  pcToggleButton: {
+                    root: { class: segmentTextOption('flex-1') },
+                  },
+                }"
+              >
+                <template #option="{ option }">
+                  <span>{{ option.label }}</span>
+                </template>
+              </SelectButton>
+              <p v-if="!canResize" class="text-xs text-muted-color">
                 This protocol keeps the remote screen size fixed.
               </p>
             </div>

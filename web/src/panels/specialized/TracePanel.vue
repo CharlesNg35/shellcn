@@ -177,7 +177,7 @@ watch(
         aria-label="Filter spans"
         class="w-56"
       />
-      <span class="text-xs text-surface-400" data-test="trace-count">
+      <span class="text-xs text-muted-color" data-test="trace-count">
         {{ totalSpans }} spans
         <template v-if="totalSpans">
           · {{ formatSpanMs(traceDuration) }}</template
@@ -231,7 +231,7 @@ watch(
 
     <ul
       v-if="services.length > 1"
-      class="flex shrink-0 flex-wrap items-center gap-3 border-b border-surface-200 px-3 py-1.5 text-xs text-surface-500 dark:border-surface-800"
+      class="flex shrink-0 flex-wrap items-center gap-3 border-b border-surface-200 px-3 py-1.5 text-xs text-muted-color dark:border-surface-800"
       aria-label="Services"
       data-test="trace-legend"
     >
@@ -311,7 +311,7 @@ watch(
                   <div class="truncate text-sm">
                     {{ (data as SpanRow).span.name }}
                   </div>
-                  <div class="truncate text-xs text-surface-400">
+                  <div class="truncate text-xs text-muted-color">
                     {{ spanService(data as SpanRow) }}
                     <template
                       v-if="collapsed.has((data as SpanRow).key) && !filtering"

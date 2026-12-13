@@ -473,7 +473,7 @@ useConnectionInvalidationRefresh({
       />
       <div
         v-else-if="!hasNodes"
-        class="flex h-full items-center justify-center p-6 text-sm text-surface-500"
+        class="flex h-full items-center justify-center p-6 text-sm text-muted-color"
       >
         No graph data.
       </div>
@@ -524,7 +524,7 @@ useConnectionInvalidationRefresh({
       </VueFlow>
       <p
         v-if="canExpand && view === 'diagram' && hasNodes"
-        class="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 rounded bg-surface-0/80 px-2 py-0.5 text-xs text-surface-500 dark:bg-surface-900/80"
+        class="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 rounded bg-surface-0/80 px-2 py-0.5 text-xs text-muted-color dark:bg-surface-900/80"
       >
         Double-click a node to expand it
       </p>

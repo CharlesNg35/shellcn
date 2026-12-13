@@ -90,7 +90,7 @@ const groups = computed<PluginGroup[]>(() => {
           class="flex items-center gap-1.5 py-1 text-xs font-semibold tracking-wide text-surface-500 uppercase dark:text-surface-400"
         >
           <span>{{ group.category.label }}</span>
-          <span class="font-normal text-surface-400">{{
+          <span class="font-normal text-muted-color">{{
             group.plugins.length
           }}</span>
         </header>
@@ -115,7 +115,7 @@ const groups = computed<PluginGroup[]>(() => {
               :class="
                 modelValue === p.name
                   ? 'bg-primary-100 text-primary-700 dark:bg-primary-100 dark:text-primary-700'
-                  : 'bg-surface-100 text-surface-500 group-hover:bg-primary-50 group-hover:text-primary-600 dark:bg-surface-100 dark:text-surface-700 dark:group-hover:bg-primary-50 dark:group-hover:text-primary-700'
+                  : 'bg-surface-100 text-surface-600 group-hover:bg-primary-50 group-hover:text-primary-600 dark:bg-surface-100 dark:text-surface-700 dark:group-hover:bg-primary-50 dark:group-hover:text-primary-700'
               "
             >
               <AppIcon :icon="p.icon" :size="18" />
@@ -127,7 +127,7 @@ const groups = computed<PluginGroup[]>(() => {
               >
               <span
                 v-if="p.description"
-                class="line-clamp-2 text-xs text-surface-500 dark:text-surface-400"
+                class="line-clamp-2 text-xs text-muted-color"
                 >{{ p.description }}</span
               >
             </span>
@@ -137,7 +137,7 @@ const groups = computed<PluginGroup[]>(() => {
 
       <p
         v-if="!groups.length"
-        class="py-6 text-center text-sm text-surface-400"
+        class="py-6 text-center text-sm text-muted-color"
       >
         No protocols match “{{ query }}”.
       </p>

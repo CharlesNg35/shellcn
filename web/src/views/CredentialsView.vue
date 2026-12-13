@@ -143,9 +143,9 @@ const hasItems = computed(() => items.value.length > 0);
       <AppIcon
         :icon="{ type: 'lucide', value: 'key' }"
         :size="28"
-        class="text-surface-400"
+        class="text-muted-color"
       />
-      <p class="text-surface-500">
+      <p class="text-muted-color">
         {{
           auth.canCreate
             ? "No credentials yet."
@@ -227,7 +227,7 @@ const hasItems = computed(() => items.value.length > 0);
           </div>
           <span
             v-else
-            class="inline-flex items-center gap-1.5 rounded-full bg-surface-100 px-2 py-0.5 text-xs text-surface-500 dark:bg-surface-800 dark:text-surface-400"
+            class="inline-flex items-center gap-1.5 rounded-full bg-surface-100 px-2 py-0.5 text-xs text-surface-600 dark:bg-surface-800 dark:text-surface-400"
             :title="`Shared by ${(data as CredentialSummary).ownerName || 'another user'}`"
           >
             <AppIcon :icon="{ type: 'lucide', value: 'users' }" :size="12" />

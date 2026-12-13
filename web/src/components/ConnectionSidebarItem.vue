@@ -107,7 +107,7 @@ function shareTitle(c: ConnectionSummary): string {
       v-if="collapsed"
       v-tooltip.right="connection.name"
       type="button"
-      class="relative flex h-9 w-9 items-center justify-center rounded-full text-surface-500 transition-colors"
+      class="relative flex h-9 w-9 items-center justify-center rounded-full text-muted-color transition-colors"
       :class="[
         !dragging &&
           !active &&
@@ -132,17 +132,18 @@ function shareTitle(c: ConnectionSummary): string {
     </button>
 
     <template v-else>
-      <span class="shrink-0 rounded p-0.5 text-surface-500" aria-hidden="true">
+      <span class="shrink-0 rounded p-0.5 text-muted-color" aria-hidden="true">
         <AppIcon :icon="connection.icon" :size="16" />
       </span>
       <button
         type="button"
         class="flex min-w-0 flex-1 flex-col overflow-hidden text-left"
         :title="connection.name"
-        :aria-label="`Open ${connection.name}`"
         :aria-describedby="statusId"
         @click="emit('open', connection)"
       >
+        <!-- The name comes from the visible text, so it always contains it. -->
+        <span class="sr-only">Open </span>
         <span
           class="block max-w-full truncate text-surface-800 dark:text-surface-100"
           :title="connection.name"
@@ -150,7 +151,12 @@ function shareTitle(c: ConnectionSummary): string {
           {{ connection.name }}
         </span>
         <span
-          class="block max-w-full truncate text-xs text-surface-400"
+          class="block max-w-full truncate text-xs"
+          :class="
+            active
+              ? 'text-primary-700 dark:text-primary-300'
+              : 'text-muted-color'
+          "
           :title="connection.protocol"
         >
           {{ connection.protocol }}
@@ -163,7 +169,7 @@ function shareTitle(c: ConnectionSummary): string {
           value: connection.sharedWithMe ? 'users' : 'share-2',
         }"
         :size="14"
-        class="shrink-0 text-surface-400"
+        class="shrink-0 text-muted-color"
         :title="shareTitle(connection)"
       />
       <span

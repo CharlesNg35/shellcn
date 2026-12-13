@@ -40,9 +40,9 @@ function resume(): void {
     <AppIcon
       :icon="{ type: 'lucide', value: 'plug-zap' }"
       :size="20"
-      class="text-surface-400"
+      class="text-muted-color"
     />
-    <p class="max-w-md text-sm text-surface-500 dark:text-surface-400">
+    <p class="max-w-md text-sm text-muted-color">
       {{ message }}
     </p>
     <div

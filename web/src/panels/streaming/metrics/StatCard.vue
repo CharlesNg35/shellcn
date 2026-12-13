@@ -26,7 +26,7 @@ const display = computed(() => formatMetric(props.value, props.unit));
         {{ display.value }}
         <span
           v-if="display.unit"
-          class="text-base font-normal text-surface-500 dark:text-surface-400"
+          class="text-base font-normal text-muted-color"
           >{{ display.unit }}</span
         >
       </template>

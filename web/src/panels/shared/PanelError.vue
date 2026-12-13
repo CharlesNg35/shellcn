@@ -18,7 +18,7 @@ const emit = defineEmits<{ retry: [] }>();
     >
       <AppIcon :icon="{ type: 'lucide', value: 'triangle-alert' }" :size="20" />
     </span>
-    <p class="max-w-sm text-sm text-surface-500 dark:text-surface-400">
+    <p class="max-w-sm text-sm text-muted-color">
       {{ message }}
     </p>
     <Button

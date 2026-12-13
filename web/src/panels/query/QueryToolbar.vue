@@ -114,11 +114,9 @@ const shownControls = computed(() =>
         :key="ctrl.param"
         class="flex min-w-0 items-center gap-1.5"
       >
-        <span
-          class="shrink-0 text-xs text-surface-500 dark:text-surface-400"
-          aria-hidden="true"
-          >{{ ctrl.label }}</span
-        >
+        <span class="shrink-0 text-xs text-muted-color" aria-hidden="true">{{
+          ctrl.label
+        }}</span>
         <Select
           :model-value="values[ctrl.param]"
           :options="optionsFor(ctrl)"
@@ -272,7 +270,7 @@ const shownControls = computed(() =>
               <span>{{ item.label }}</span>
               <kbd
                 v-if="item.shortcut"
-                class="text-[10px] text-surface-400"
+                class="text-[10px] text-muted-color"
                 aria-hidden="true"
                 >{{ item.shortcut }}</kbd
               >

@@ -85,7 +85,7 @@ onBeforeUnmount(onResizeEnd);
           :class="
             item.id === state.activeId
               ? 'bg-surface-0 text-surface-900 shadow-sm dark:bg-surface-800 dark:text-surface-0'
-              : 'text-surface-500 hover:text-surface-800 dark:hover:text-surface-200'
+              : 'text-muted-color hover:text-surface-800 dark:hover:text-surface-200'
           "
         >
           <button

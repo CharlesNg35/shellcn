@@ -6,7 +6,7 @@ withDefaults(defineProps<{ label?: string }>(), { label: "Loading" });
 
 <template>
   <div
-    class="flex h-full min-h-0 flex-col items-center justify-center gap-3 p-4 text-surface-400"
+    class="flex h-full min-h-0 flex-col items-center justify-center gap-3 p-4 text-muted-color"
     role="status"
     aria-live="polite"
     data-test="panel-loader"

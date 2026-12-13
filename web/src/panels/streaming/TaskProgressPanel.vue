@@ -230,7 +230,7 @@ const emptyText = computed(() =>
             {{ cfg.title || "Task progress" }}
           </h2>
           <p
-            class="text-xs text-surface-500 dark:text-surface-400"
+            class="text-xs text-muted-color"
             role="status"
             aria-live="polite"
             data-test="task-status"
@@ -321,7 +321,7 @@ const emptyText = computed(() =>
       :new-lines="0"
     >
       <PanelLoader v-if="showInitialLoader" />
-      <div v-else-if="!lines.length" class="px-3 text-surface-500">
+      <div v-else-if="!lines.length" class="px-3 text-muted-color">
         {{ emptyText }}
       </div>
     </LogViewport>

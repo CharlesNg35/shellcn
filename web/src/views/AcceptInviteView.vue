@@ -67,12 +67,12 @@ async function onSubmit(): Promise<void> {
         >
           Accept your invitation
         </h1>
-        <p v-if="email" class="text-sm text-surface-500">
+        <p v-if="email" class="text-sm text-muted-color">
           Set up the account for <span class="font-medium">{{ email }}</span>
         </p>
       </div>
 
-      <p v-if="loading" class="text-center text-sm text-surface-400">
+      <p v-if="loading" class="text-center text-sm text-muted-color">
         Loading…
       </p>
 

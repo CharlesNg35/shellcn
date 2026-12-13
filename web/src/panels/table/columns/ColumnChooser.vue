@@ -38,7 +38,7 @@ const hiddenCount = computed(
       root: 'inline-flex h-8 w-auto items-center rounded-md border border-surface-300 bg-surface-0 text-sm hover:border-surface-400 dark:border-surface-700 dark:bg-surface-950',
       label:
         'flex items-center gap-1.5 px-2 text-xs font-medium text-surface-600 dark:text-surface-300',
-      dropdown: 'shrink-0 pr-2 text-surface-400',
+      dropdown: 'shrink-0 pr-2 text-muted-color',
     }"
   >
     <template #value>
@@ -46,7 +46,7 @@ const hiddenCount = computed(
       <span class="@max-md:hidden">Columns</span>
       <span
         v-if="hiddenCount"
-        class="rounded bg-surface-100 px-1 text-[11px] text-surface-500 tabular-nums dark:bg-surface-800"
+        class="rounded bg-surface-100 px-1 text-[11px] text-muted-color tabular-nums dark:bg-surface-800"
         >{{ selected.length }}/{{ options.length }}</span
       >
     </template>
@@ -57,7 +57,7 @@ const hiddenCount = computed(
       <div
         class="flex items-center justify-between gap-2 border-t border-surface-200 px-2 py-1.5 dark:border-surface-800"
       >
-        <span class="text-[11px] text-surface-400"
+        <span class="text-[11px] text-muted-color"
           >Drag headers to reorder</span
         >
         <Button

@@ -19,7 +19,7 @@ const props = defineProps<{
 const emit = defineEmits<{ retry: [] }>();
 const isUser = () => props.message.role === "user";
 const cornerButton =
-  "size-7 p-0 text-surface-400 hover:text-surface-700 dark:hover:text-surface-100";
+  "size-7 p-0 text-muted-color hover:text-surface-700 dark:hover:text-surface-100";
 // A failed or stopped answer offers Retry next to its notice instead.
 const canRegenerate = computed(
   () =>
@@ -75,7 +75,7 @@ async function copy(): Promise<void> {
         />
         <span
           v-if="streaming && !message.content"
-          class="inline-flex items-center gap-1 text-xs text-surface-400"
+          class="inline-flex items-center gap-1 text-xs text-muted-color"
           aria-live="polite"
         >
           <span
@@ -91,7 +91,7 @@ async function copy(): Promise<void> {
         </p>
         <p
           v-if="message.stopped && !streaming"
-          class="mt-1 flex items-center gap-2 text-xs text-surface-500 dark:text-surface-400"
+          class="mt-1 flex items-center gap-2 text-xs text-muted-color"
         >
           Stopped before the answer finished.
           <Button

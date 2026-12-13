@@ -25,7 +25,7 @@ const status = computed(() => {
       <h2 class="text-base font-semibold text-surface-900 dark:text-surface-0">
         Shared AI
       </h2>
-      <p class="text-sm text-surface-500 dark:text-surface-400">
+      <p class="text-sm text-muted-color">
         Operator-managed provider from server configuration.
       </p>
     </div>
@@ -35,7 +35,7 @@ const status = computed(() => {
     >
       <div class="flex items-start gap-3">
         <div
-          class="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-surface-100 text-surface-500 dark:bg-surface-800 dark:text-surface-300"
+          class="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-surface-100 text-surface-600 dark:bg-surface-800 dark:text-surface-300"
         >
           <AppIcon :icon="{ type: 'lucide', value: 'bot' }" :size="18" />
         </div>
@@ -46,7 +46,7 @@ const status = computed(() => {
             </p>
             <Tag :value="status.label" :severity="status.severity" />
           </div>
-          <p class="mt-1 text-sm text-surface-500 dark:text-surface-400">
+          <p class="mt-1 text-sm text-muted-color">
             <template v-if="configured">
               {{ providerKindLabel(global?.kind || "") }} · {{ global?.model }}
             </template>

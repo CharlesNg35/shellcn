@@ -384,7 +384,7 @@ async function save(): Promise<void> {
           @update:model-value="form.model = String($event ?? '')"
           @dropdown-click="fetchModels"
         />
-        <p class="text-xs text-surface-400">
+        <p class="text-xs text-muted-color">
           This model is required and will be used by conversations that select
           this provider.
         </p>
@@ -416,7 +416,7 @@ async function save(): Promise<void> {
             class="truncate text-xs"
             :class="
               footerStatus.ok === null
-                ? 'text-surface-500 dark:text-surface-400'
+                ? 'text-muted-color'
                 : footerStatus.ok
                   ? 'text-emerald-600 dark:text-emerald-400'
                   : 'text-red-500'

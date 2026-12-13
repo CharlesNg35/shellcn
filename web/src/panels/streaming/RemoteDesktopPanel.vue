@@ -466,7 +466,7 @@ onUnmounted(() => {
       </p>
       <p
         v-else-if="status === 'missing-route'"
-        class="p-4 text-sm text-surface-400"
+        class="p-4 text-sm text-muted-color"
       >
         Remote desktop session is waiting for a stream route.
       </p>

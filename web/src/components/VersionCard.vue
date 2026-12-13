@@ -37,16 +37,15 @@ onMounted(() => load());
     <AppIcon
       :icon="{ type: 'lucide', value: 'package' }"
       :size="18"
-      class="text-surface-400"
+      class="text-muted-color"
     />
     <p
       class="min-w-0 flex-1 font-medium text-surface-800 dark:text-surface-100"
     >
       ShellCN
-      <span
-        class="ml-1 font-mono text-sm text-surface-500 dark:text-surface-400"
-        >{{ version?.current ?? "—" }}</span
-      >
+      <span class="ml-1 font-mono text-sm text-muted-color">{{
+        version?.current ?? "—"
+      }}</span>
     </p>
 
     <a
@@ -66,7 +65,7 @@ onMounted(() => load());
     </a>
     <span
       v-else-if="version?.dev || version?.checkDisabled"
-      class="shrink-0 rounded-full bg-surface-100 px-2.5 py-1 text-xs font-medium text-surface-500 dark:bg-surface-800 dark:text-surface-400"
+      class="shrink-0 rounded-full bg-surface-100 px-2.5 py-1 text-xs font-medium text-surface-600 dark:bg-surface-800 dark:text-surface-300"
     >
       {{ version?.dev ? "Development build" : "Updates disabled" }}
     </span>

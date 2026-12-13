@@ -68,7 +68,7 @@ const shownRelations = computed(() => relations.value.slice(0, MAX_RELATIONS));
         <p class="truncate font-semibold text-surface-900 dark:text-surface-0">
           {{ nodeLabel(node) }}
         </p>
-        <p v-if="node.summary" class="mt-0.5 text-surface-500">
+        <p v-if="node.summary" class="mt-0.5 text-muted-color">
           {{ node.summary }}
         </p>
       </div>
@@ -117,14 +117,14 @@ const shownRelations = computed(() => relations.value.slice(0, MAX_RELATIONS));
       class="mt-2 grid grid-cols-[minmax(min-content,max-content)_minmax(0,1fr)] gap-x-4 gap-y-1 @max-sm:grid-cols-1"
     >
       <template v-for="p in properties" :key="p.key">
-        <dt class="text-surface-500">{{ p.key }}</dt>
+        <dt class="text-muted-color">{{ p.key }}</dt>
         <dd class="min-w-0 break-words text-surface-700 dark:text-surface-300">
           {{ p.value }}
         </dd>
       </template>
     </dl>
     <div v-if="relations.length" class="mt-2">
-      <p class="text-xs font-medium text-surface-500">
+      <p class="text-xs font-medium text-muted-color">
         {{ relations.length }}
         {{ relations.length === 1 ? "relation" : "relations" }}
       </p>
@@ -145,7 +145,7 @@ const shownRelations = computed(() => relations.value.slice(0, MAX_RELATIONS));
               :size="12"
             />
             {{ r.otherLabel }}
-            <span v-if="r.via" class="text-surface-400">· {{ r.via }}</span>
+            <span v-if="r.via" class="text-muted-color">· {{ r.via }}</span>
           </Button>
         </li>
       </ul>

@@ -48,7 +48,7 @@ async function onEnabled(): Promise<void> {
       >
         Secure your account
       </h1>
-      <p class="max-w-md text-sm text-surface-500 dark:text-surface-400">
+      <p class="max-w-md text-sm text-muted-color">
         Add two-factor authentication so a password alone can't get into your
         account. It only takes a minute with an authenticator app.
       </p>

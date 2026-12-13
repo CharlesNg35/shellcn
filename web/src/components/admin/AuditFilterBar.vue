@@ -173,7 +173,7 @@ watch(
       <div class="grid gap-1.5">
         <label
           for="audit-date-range"
-          class="text-xs font-medium text-surface-500 dark:text-surface-400"
+          class="text-xs font-medium text-muted-color"
         >
           Date range
         </label>
@@ -192,7 +192,7 @@ watch(
       <div class="grid gap-1.5">
         <label
           for="audit-source-ip"
-          class="text-xs font-medium text-surface-500 dark:text-surface-400"
+          class="text-xs font-medium text-muted-color"
         >
           Source IP
         </label>

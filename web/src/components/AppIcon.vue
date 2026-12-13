@@ -20,6 +20,14 @@ import type { Icon } from "../types/projection";
 defineOptions({ inheritAttrs: false });
 
 const attrs = useAttrs();
+// aria-label is only allowed on a span that has a role.
+const role = computed(() =>
+  typeof attrs.role === "string"
+    ? attrs.role
+    : attrs["aria-label"]
+      ? "img"
+      : undefined,
+);
 
 const props = withDefaults(
   defineProps<{
@@ -126,6 +134,7 @@ watchEffect(
 <template>
   <span
     v-bind="attrs"
+    :role="role"
     class="inline-flex shrink-0 items-center justify-center"
     :style="{ width: `${size}px`, height: `${size}px` }"
   >

@@ -13,7 +13,7 @@ defineProps<{ panel: string }>();
         >{{ panel }}</code
       >
     </p>
-    <p class="max-w-sm text-sm text-surface-400">
+    <p class="max-w-sm text-sm text-muted-color">
       This panel type isn't available yet. It lands with the plugin that needs
       it.
     </p>

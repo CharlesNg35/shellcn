@@ -45,7 +45,7 @@ const AiChatPanel = defineAsyncComponent({
         "div",
         {
           class:
-            "flex h-full items-center justify-center text-sm text-surface-400",
+            "flex h-full items-center justify-center text-sm text-muted-color",
         },
         [
           h("span", {
@@ -64,7 +64,7 @@ const AiChatPanel = defineAsyncComponent({
           "div",
           {
             class:
-              "flex h-full flex-col items-center justify-center gap-3 text-sm text-surface-500",
+              "flex h-full flex-col items-center justify-center gap-3 text-sm text-muted-color",
           },
           [
             h("span", "Failed to load the assistant."),

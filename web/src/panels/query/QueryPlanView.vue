@@ -37,7 +37,7 @@ function share(row: PlanRow): number {
 <template>
   <div class="flex min-h-0 flex-1 flex-col" data-test="query-plan">
     <div
-      class="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b border-surface-200 px-3 py-1.5 text-xs text-surface-500 dark:border-surface-800"
+      class="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b border-surface-200 px-3 py-1.5 text-xs text-muted-color dark:border-surface-800"
     >
       <span class="font-medium text-surface-700 dark:text-surface-200">{{
         plan.analyze ? "Measured plan (EXPLAIN ANALYZE)" : "Estimated plan"
@@ -116,7 +116,7 @@ function share(row: PlanRow): number {
               <span
                 v-for="(d, i) in (data as PlanRow).node.detail ?? []"
                 :key="i"
-                class="block font-mono text-[11px] break-all text-surface-500"
+                class="block font-mono text-[11px] break-all text-muted-color"
                 >{{ d }}</span
               >
             </span>

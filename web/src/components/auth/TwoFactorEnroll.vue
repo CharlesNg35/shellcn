@@ -64,7 +64,7 @@ function finish(): void {
 
 <template>
   <div class="flex min-w-0 flex-col gap-4">
-    <p v-if="step === 'loading'" class="text-sm text-surface-400">
+    <p v-if="step === 'loading'" class="text-sm text-muted-color">
       Preparing your authenticator…
     </p>
 
@@ -93,7 +93,7 @@ function finish(): void {
           class="h-40 w-40 shrink-0 rounded-lg border border-surface-200 bg-white p-2 dark:border-surface-700"
         />
         <div class="flex min-w-0 flex-1 flex-col gap-1.5">
-          <span class="text-xs font-medium text-surface-500">
+          <span class="text-xs font-medium text-muted-color">
             Manual entry key
           </span>
           <code

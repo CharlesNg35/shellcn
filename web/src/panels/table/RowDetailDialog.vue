@@ -33,7 +33,7 @@ defineEmits<{ "update:visible": [value: boolean] }>();
       class="grid max-h-[60vh] grid-cols-1 gap-y-1 overflow-auto p-1 text-sm sm:grid-cols-[minmax(7rem,14rem)_minmax(0,1fr)] sm:gap-x-4 sm:gap-y-2"
     >
       <template v-for="item in items" :key="item.key">
-        <dt class="min-w-0 wrap-break-word text-surface-400">
+        <dt class="min-w-0 wrap-break-word text-muted-color">
           {{ item.label }}
         </dt>
         <dd

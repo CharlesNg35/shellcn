@@ -116,7 +116,7 @@ const wide = computed(() => isWideField(props.field, value.value));
       >
       <span
         v-else-if="field.redacted"
-        class="inline-flex items-center gap-2 font-mono text-surface-400"
+        class="inline-flex items-center gap-2 font-mono text-muted-color"
         ><span aria-label="Hidden value">********</span>
         <Button
           v-if="field.reveal"
@@ -149,11 +149,9 @@ const wide = computed(() => isWideField(props.field, value.value));
           :size="12"
         />
       </Button>
-      <span
-        v-else-if="unset && field.emptyText"
-        class="text-surface-500 dark:text-surface-400"
-        >{{ field.emptyText }}</span
-      >
+      <span v-else-if="unset && field.emptyText" class="text-muted-color">{{
+        field.emptyText
+      }}</span>
       <EmptyValue v-else-if="unset" />
       <time
         v-else-if="time"

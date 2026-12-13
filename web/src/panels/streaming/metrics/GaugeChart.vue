@@ -100,7 +100,7 @@ const display = computed(() => {
           class="text-xl font-semibold text-surface-900 dark:text-surface-0"
           >{{ display.value }}</span
         >
-        <span class="text-xs text-surface-400">{{ display.unit }}</span>
+        <span class="text-xs text-muted-color">{{ display.unit }}</span>
       </div>
     </div>
     <p class="mt-2 text-sm font-medium text-surface-600 dark:text-surface-300">

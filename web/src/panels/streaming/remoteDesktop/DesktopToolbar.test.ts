@@ -1,0 +1,58 @@
+import { describe, expect, it } from "vitest";
+import { flushPromises, mount } from "@vue/test-utils";
+import DesktopToolbar from "./DesktopToolbar.vue";
+
+describe("DesktopToolbar", () => {
+  it("styles its controls for its always-dark surface in either theme", () => {
+    const wrapper = mount(DesktopToolbar, {
+      props: {
+        ready: true,
+        canResize: false,
+        syncsClipboard: false,
+        rate: null,
+        remoteText: "",
+        clipboardError: null,
+        fullscreen: false,
+        scaleMode: "fit",
+        quality: "balanced",
+        viewOnly: false,
+      },
+    });
+    const toolbar = wrapper.get('[aria-label="Remote desktop controls"]');
+    expect(toolbar.element.closest(".dark")).not.toBeNull();
+    wrapper.unmount();
+  });
+
+  it("shows the scaling choices as readable labels", async () => {
+    const wrapper = mount(DesktopToolbar, {
+      attachTo: document.body,
+      props: {
+        ready: true,
+        canResize: true,
+        syncsClipboard: false,
+        rate: null,
+        remoteText: "",
+        clipboardError: null,
+        fullscreen: false,
+        scaleMode: "fit",
+        quality: "balanced",
+        viewOnly: false,
+      },
+    });
+    await wrapper.get('[aria-label="Display settings"]').trigger("click");
+    await flushPromises();
+    const labels = [
+      ...document.body.querySelectorAll(
+        '[data-pc-name="pctogglebutton"] [data-pc-section="content"]',
+      ),
+    ].map((el) => el.textContent?.trim());
+    expect(labels).toContain("Actual size");
+    const checked = document.body.querySelector(
+      '[data-pc-name="pctogglebutton"][data-p-checked="true"]',
+    );
+    expect(checked?.className).toContain(
+      "data-[p-checked=true]:bg-surface-100",
+    );
+    wrapper.unmount();
+  });
+});

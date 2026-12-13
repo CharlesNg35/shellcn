@@ -66,7 +66,7 @@ function main(field: ObjectDetailField): string {
         />
         <span
           v-else-if="field.emptyText && isEmptyValue(mainValue(field))"
-          class="text-base font-normal text-surface-500 dark:text-surface-400"
+          class="text-base font-normal text-muted-color"
           >{{ field.emptyText }}</span
         >
         <template v-else>{{ main(field) }}</template>

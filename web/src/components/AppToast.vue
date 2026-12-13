@@ -276,17 +276,14 @@ onBeforeUnmount(() => {
         >
           {{ item.summary }}
         </p>
-        <p
-          v-if="item.detail"
-          class="mt-0.5 wrap-break-word text-surface-500 dark:text-surface-400"
-        >
+        <p v-if="item.detail" class="mt-0.5 wrap-break-word text-muted-color">
           {{ item.detail }}
         </p>
       </div>
       <button
         type="button"
         aria-label="Dismiss"
-        class="-mt-1 -mr-1 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-surface-400 transition-colors outline-none hover:bg-surface-100 hover:text-surface-700 focus-visible:ring-2 focus-visible:ring-primary-500/40 dark:hover:bg-surface-800 dark:hover:text-surface-100"
+        class="-mt-1 -mr-1 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-muted-color transition-colors outline-none hover:bg-surface-100 hover:text-surface-700 focus-visible:ring-2 focus-visible:ring-primary-500/40 dark:hover:bg-surface-800 dark:hover:text-surface-100"
         @click="dismiss(item.id)"
       >
         <AppIcon :icon="{ type: 'lucide', value: 'x' }" :size="14" />

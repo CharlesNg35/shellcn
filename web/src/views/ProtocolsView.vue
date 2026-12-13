@@ -129,7 +129,7 @@ onMounted(() => {
         <h1 class="text-2xl font-semibold text-surface-900 dark:text-surface-0">
           Protocols
         </h1>
-        <p class="text-sm text-surface-500 dark:text-surface-400">
+        <p class="text-sm text-muted-color">
           Control built-in protocols, installed plugins, and Marketplace
           installs from one place. Admins-only protocols are hidden from
           everyone else; disabled protocols cannot open a session.
@@ -150,12 +150,12 @@ onMounted(() => {
           <Tab value="builtin">
             <AppIcon :icon="{ type: 'lucide', value: 'box' }" :size="14" />
             Built-in
-            <span class="text-surface-400">({{ builtIn.length }})</span>
+            <span class="text-muted-color">({{ builtIn.length }})</span>
           </Tab>
           <Tab value="external">
             <AppIcon :icon="{ type: 'lucide', value: 'puzzle' }" :size="14" />
             Installed plugins
-            <span class="text-surface-400">({{ external.length }})</span>
+            <span class="text-muted-color">({{ external.length }})</span>
             <span
               v-if="failed.length"
               class="inline-flex text-amber-500"
@@ -173,7 +173,7 @@ onMounted(() => {
           <Tab value="market">
             <AppIcon :icon="{ type: 'lucide', value: 'store' }" :size="14" />
             Marketplace
-            <span class="text-surface-400">({{ marketEntries.length }})</span>
+            <span class="text-muted-color">({{ marketEntries.length }})</span>
           </Tab>
         </TabList>
         <TabPanels>
@@ -203,10 +203,7 @@ onMounted(() => {
               <p class="font-medium text-surface-700 dark:text-surface-200">
                 No plugin protocols installed
               </p>
-              <p
-                v-if="pluginsDir"
-                class="max-w-sm text-sm text-surface-500 dark:text-surface-400"
-              >
+              <p v-if="pluginsDir" class="max-w-sm text-sm text-muted-color">
                 Install a plugin from the Marketplace, or drop a private plugin
                 binary into
                 <code
@@ -215,10 +212,7 @@ onMounted(() => {
                 >
                 on the server and restart the gateway.
               </p>
-              <p
-                v-else
-                class="max-w-sm text-sm text-surface-500 dark:text-surface-400"
-              >
+              <p v-else class="max-w-sm text-sm text-muted-color">
                 Plugin loading is disabled on this server.
               </p>
             </div>
@@ -247,9 +241,7 @@ onMounted(() => {
               <p class="font-medium text-surface-700 dark:text-surface-200">
                 Marketplace unavailable
               </p>
-              <p
-                class="max-w-sm text-sm text-surface-500 dark:text-surface-400"
-              >
+              <p class="max-w-sm text-sm text-muted-color">
                 The plugin registry is disabled or unreachable. Configure
                 <code
                   class="rounded bg-surface-100 px-1 py-0.5 dark:bg-surface-800"

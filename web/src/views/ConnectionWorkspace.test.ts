@@ -934,13 +934,18 @@ describe("ConnectionWorkspace", () => {
     const r = router();
     await r.push("/?v=keys&vc=c1");
 
-    mount(ConnectionWorkspace, {
+    const w = mount(ConnectionWorkspace, {
       props: { id: "c1" },
       global: { plugins: [r], stubs: { AppIcon: true, PanelHost: true } },
     });
     await flushPromises();
     // Deep link restored the Keys tab, not the default first tab.
     expect(ws.view("c1").activeTab).toBe("keys");
+    // Every tab points at the one rendered (KeepAlive) tab panel.
+    const panel = w.get('[role="tabpanel"]');
+    for (const tab of w.findAll('[role="tab"]')) {
+      expect(tab.attributes("aria-controls")).toBe(panel.attributes("id"));
+    }
 
     ws.setActiveTab("c1", "overview");
     await flushPromises();

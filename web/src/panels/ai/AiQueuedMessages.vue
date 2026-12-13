@@ -16,7 +16,7 @@ const emit = defineEmits<{ remove: [index: number] }>();
       <AppIcon
         :icon="{ type: 'lucide', value: 'clock' }"
         :size="12"
-        class="shrink-0 text-surface-400"
+        class="shrink-0 text-muted-color"
       />
       <span class="min-w-0 flex-1 truncate">{{ message }}</span>
       <Button
@@ -25,7 +25,7 @@ const emit = defineEmits<{ remove: [index: number] }>();
         rounded
         severity="secondary"
         size="small"
-        class="text-surface-400 hover:text-surface-700 dark:hover:text-surface-100"
+        class="text-muted-color hover:text-surface-700 dark:hover:text-surface-100"
         aria-label="Remove queued message"
         @click="emit('remove', index)"
       >

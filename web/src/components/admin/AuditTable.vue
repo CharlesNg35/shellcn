@@ -78,14 +78,14 @@ function formatTime(iso: string): string {
       </Column>
       <Column header="Risk">
         <template #body="{ data }">
-          <span class="text-surface-500 capitalize">
+          <span class="text-muted-color capitalize">
             {{ (data as AuditEntry).risk || "—" }}
           </span>
         </template>
       </Column>
       <Column header="From">
         <template #body="{ data }">
-          <span class="text-surface-500 tabular-nums">
+          <span class="text-muted-color tabular-nums">
             {{ (data as AuditEntry).remoteAddr || "—" }}
           </span>
         </template>

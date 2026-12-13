@@ -328,7 +328,7 @@ function onCheckClick(event: MouseEvent, index: number): void {
                     :class="
                       entry.isDir
                         ? 'text-amber-500 dark:text-amber-400'
-                        : 'text-surface-400 group-hover:text-surface-600 dark:group-hover:text-surface-300'
+                        : 'text-muted-color group-hover:text-surface-600 dark:group-hover:text-surface-300'
                     "
                   />
                   <span
@@ -340,24 +340,24 @@ function onCheckClick(event: MouseEvent, index: number): void {
                   </span>
                   <span
                     v-if="showMode"
-                    class="w-24 shrink-0 truncate font-mono text-xs text-surface-400 @max-2xl:hidden"
+                    class="w-24 shrink-0 truncate font-mono text-xs text-muted-color @max-2xl:hidden"
                   >
                     {{ entry.mode ?? "" }}
                   </span>
                   <span
                     v-if="showOwner"
-                    class="w-28 shrink-0 truncate text-xs text-surface-400 @max-2xl:hidden"
+                    class="w-28 shrink-0 truncate text-xs text-muted-color @max-2xl:hidden"
                     :title="ownerLabel(entry)"
                   >
                     {{ ownerLabel(entry) }}
                   </span>
                   <span
-                    class="w-32 shrink-0 text-right text-xs whitespace-nowrap text-surface-400 tabular-nums @max-sm:hidden"
+                    class="w-32 shrink-0 text-right text-xs whitespace-nowrap text-muted-color tabular-nums @max-sm:hidden"
                   >
                     {{ entry.modTime ? formatDate(entry.modTime) : "" }}
                   </span>
                   <span
-                    class="w-16 shrink-0 text-right text-xs whitespace-nowrap text-surface-400 tabular-nums"
+                    class="w-16 shrink-0 text-right text-xs whitespace-nowrap text-muted-color tabular-nums"
                   >
                     {{ entry.isDir ? "" : formatBytes(entry.size) }}
                   </span>

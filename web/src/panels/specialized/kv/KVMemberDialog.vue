@@ -72,7 +72,7 @@ function submit(): void {
   >
     <form class="flex flex-col gap-4" @submit.prevent="submit">
       <div>
-        <label class="mb-1 block text-xs text-surface-400">{{
+        <label class="mb-1 block text-xs text-muted-color">{{
           nameLabel
         }}</label>
         <Textarea
@@ -92,7 +92,7 @@ function submit(): void {
         />
       </div>
       <div v-if="hasValue">
-        <label class="mb-1 block text-xs text-surface-400">Value</label>
+        <label class="mb-1 block text-xs text-muted-color">Value</label>
         <Textarea
           v-model="value"
           class="w-full font-mono text-sm"
@@ -102,7 +102,7 @@ function submit(): void {
         />
       </div>
       <div v-if="hasScore" class="w-44">
-        <label class="mb-1 block text-xs text-surface-400">Score</label>
+        <label class="mb-1 block text-xs text-muted-color">Score</label>
         <InputText
           v-model="score"
           class="w-full font-mono text-sm"
@@ -110,7 +110,7 @@ function submit(): void {
           aria-label="Score"
           aria-describedby="kv-score-hint"
         />
-        <small id="kv-score-hint" class="mt-1 block text-xs text-surface-400"
+        <small id="kv-score-hint" class="mt-1 block text-xs text-muted-color"
           >A number, inf or -inf</small
         >
       </div>

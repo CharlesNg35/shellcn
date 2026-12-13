@@ -73,7 +73,7 @@ function deliver(kind: "clipboard" | "typed"): void {
           @click="deliver('clipboard')"
         />
       </div>
-      <p class="text-xs text-surface-500" role="status" aria-live="polite">
+      <p class="text-xs text-muted-color" role="status" aria-live="polite">
         <template v-if="sent === 'clipboard'"
           >Sent. Paste it on the remote side (usually Ctrl+V).</template
         >
@@ -109,7 +109,7 @@ function deliver(kind: "clipboard" | "typed"): void {
       <div class="mt-1 flex items-start justify-between gap-3">
         <label :for="autoSyncId" class="text-surface-700 dark:text-surface-200">
           Sync clipboard automatically
-          <span class="block text-xs text-surface-500 dark:text-surface-400">
+          <span class="block text-xs text-muted-color">
             Remote copies go straight to this computer's clipboard, and yours is
             sent when you return to the desktop. Only for desktops you trust.
           </span>

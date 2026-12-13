@@ -33,7 +33,7 @@ const emit = defineEmits<{ cancel: []; confirm: [] }>();
         <p class="text-sm font-medium text-surface-900 dark:text-surface-50">
           Delete this row?
         </p>
-        <p class="mt-1 text-sm text-surface-500 dark:text-surface-400">
+        <p class="mt-1 text-sm text-muted-color">
           This change is permanent and cannot be undone.
         </p>
         <p

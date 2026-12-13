@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, ref, useId, watch } from "vue";
 import Tabs from "primevue/tabs";
 import TabList from "primevue/tablist";
 import Tab from "primevue/tab";
@@ -81,6 +81,9 @@ const status = computed(() => {
   const f = props.detail.header.statusField;
   return f ? props.row[f] : undefined;
 });
+
+// Tab panels render through KeepAlive, so the tabs point at this container.
+const tabPanelId = `${useId()}-tabpanel`;
 
 const current = computed(() =>
   visibleTabs.value.find((t) => t.key === activeTab.value),
@@ -169,7 +172,13 @@ async function onActionDone(
       @update:value="activeTab = String($event)"
     >
       <TabList>
-        <Tab v-for="tab in visibleTabs" :key="tab.key" :value="tab.key">
+        <Tab
+          v-for="tab in visibleTabs"
+          :key="tab.key"
+          :value="tab.key"
+          :pt="{ root: { 'aria-controls': tabPanelId } }"
+          :pt-options="{ mergeProps: true }"
+        >
           <AppIcon :icon="tab.icon" :size="14" />
           {{ tab.label }}
         </Tab>
@@ -178,7 +187,12 @@ async function onActionDone(
 
     <!-- KeepAlive (not lazy TabPanels) so a resource's console/logs stay alive
          when switching between its detail tabs. -->
-    <div class="min-h-0 flex-1 overflow-hidden">
+    <div
+      :id="tabPanelId"
+      class="min-h-0 flex-1 overflow-hidden"
+      :role="visibleTabs.length > 1 ? 'tabpanel' : undefined"
+      :aria-label="visibleTabs.length > 1 ? current?.label : undefined"
+    >
       <LiveKeepAlive :active-key="activeTabCacheKey" :keys="tabCacheKeys">
         <PanelHost
           v-if="current && activeTabCacheKey"

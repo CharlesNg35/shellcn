@@ -24,6 +24,19 @@ describe("FormField accessibility", () => {
     w.unmount();
   });
 
+  it.each(["number", "stepper"] as const)(
+    "describes and flags a %s field on its input",
+    (type) => {
+      const w = mountField({ key: "port", label: "Port", type }, "required");
+      const input = w.find('input[role="spinbutton"]');
+      const id = input.attributes("id")!;
+      expect(input.attributes("aria-describedby")).toBe(`${id}-error`);
+      expect(input.attributes("aria-invalid")).toBe("true");
+      expect(input.classes()).toContain("border");
+      w.unmount();
+    },
+  );
+
   it("gives nested fields unique ids so each label names its own control", () => {
     const w = mount(
       {

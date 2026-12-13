@@ -158,7 +158,7 @@ defineExpose({
         <li v-for="(name, i) in listedTargets" :key="i" class="truncate">
           {{ name }}
         </li>
-        <li v-if="moreTargets" class="text-surface-500 dark:text-surface-400">
+        <li v-if="moreTargets" class="text-muted-color">
           and {{ moreTargets }} more
         </li>
       </ul>

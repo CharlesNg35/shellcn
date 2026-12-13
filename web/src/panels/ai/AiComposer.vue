@@ -54,7 +54,7 @@ function onKeydown(e: KeyboardEvent): void {
       <div class="flex min-w-0 items-center justify-between gap-2 px-1 pt-1">
         <span
           v-if="disabledReason"
-          class="min-w-0 truncate text-xs text-surface-400"
+          class="min-w-0 truncate text-xs text-muted-color"
         >
           {{ disabledReason }}
         </span>

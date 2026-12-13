@@ -137,7 +137,7 @@ watch(() => [props.selector, requestProtocol.value], load, { immediate: true });
       </span>
       <p
         v-else-if="!loading && !options.length"
-        class="min-w-0 text-xs text-surface-400"
+        class="min-w-0 text-xs text-muted-color"
       >
         No matching credentials yet.
       </p>

@@ -159,7 +159,7 @@ function removeAt(index: number): void {
     :aria-labelledby="labelledBy"
     class="@container flex min-w-0 flex-col gap-2"
   >
-    <p v-if="!rows.length" class="text-xs text-surface-500">No entries yet.</p>
+    <p v-if="!rows.length" class="text-xs text-muted-color">No entries yet.</p>
 
     <div
       v-for="(row, index) in rows"

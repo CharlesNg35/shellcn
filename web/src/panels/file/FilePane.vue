@@ -51,7 +51,7 @@ const emit = defineEmits<{
       <AppIcon
         :icon="{ type: 'lucide', value: 'file' }"
         :size="15"
-        class="shrink-0 text-surface-400"
+        class="shrink-0 text-muted-color"
       />
       <div class="min-w-0 flex-1">
         <p
@@ -60,7 +60,7 @@ const emit = defineEmits<{
         >
           {{ selected.name }}
         </p>
-        <p class="truncate text-xs text-surface-400">
+        <p class="truncate text-xs text-muted-color">
           {{ formatBytes(selected.size) }}
           <span v-if="selected.modTime">
             · {{ formatDate(selected.modTime) }}</span

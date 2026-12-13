@@ -229,15 +229,20 @@ async function onConnectionSaved(payload: {
       </nav>
 
       <div class="relative border-t border-surface-200 dark:border-surface-800">
-        <button
-          type="button"
-          class="absolute top-0 left-1/2 z-10 flex h-5 w-5 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-surface-200 bg-surface-50 text-surface-400 shadow-sm transition hover:border-surface-300 hover:text-surface-600 dark:border-surface-700 dark:bg-surface-900 dark:text-surface-500 dark:hover:border-surface-600 dark:hover:text-surface-300"
+        <Button
+          :pt="{
+            root: {
+              class:
+                'absolute top-0 left-1/2 z-10 flex h-6 w-6 -translate-x-1/2 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full border border-surface-200 bg-surface-50 text-muted-color shadow-sm transition hover:border-surface-300 hover:text-surface-700 dark:border-surface-700 dark:bg-surface-900 dark:hover:border-surface-600 dark:hover:text-surface-200',
+            },
+          }"
           :title="sidebarMenuOpen ? 'Hide menu' : 'Show menu'"
           :aria-label="
             sidebarMenuOpen ? 'Hide sidebar menu' : 'Show sidebar menu'
           "
           :aria-expanded="sidebarMenuOpen"
           aria-controls="sidebar-utility-menu"
+          data-test="sidebar-menu-toggle"
           @click="sidebarMenuOpen = !sidebarMenuOpen"
         >
           <AppIcon
@@ -245,9 +250,9 @@ async function onConnectionSaved(payload: {
               type: 'lucide',
               value: sidebarMenuOpen ? 'chevron-down' : 'chevron-up',
             }"
-            :size="12"
+            :size="14"
           />
-        </button>
+        </Button>
 
         <Transition
           enter-active-class="overflow-hidden transition-[height,opacity] duration-200 ease-out"

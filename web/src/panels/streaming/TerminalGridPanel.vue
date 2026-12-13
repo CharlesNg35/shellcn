@@ -369,7 +369,7 @@ watch(
       <div class="flex min-w-0 flex-1 items-center gap-2">
         <div class="truncate text-xs font-medium">{{ activePaneLabel }}</div>
         <div
-          class="shrink-0 text-xs text-surface-500 dark:text-surface-400"
+          class="shrink-0 text-xs text-muted-color"
           role="status"
           aria-live="polite"
         >
