@@ -12,7 +12,8 @@ const props = defineProps<{
   foreignKey?: string;
   filter?: ColumnFilter;
   filterable: boolean;
-  pinned: boolean;
+  sortable?: boolean;
+  sorted?: boolean;
 }>();
 const emit = defineEmits<{
   filter: [event: Event];
@@ -92,13 +93,6 @@ const title = computed(() =>
         >{{ col.dataType }}</span
       >
     </span>
-    <AppIcon
-      v-if="pinned"
-      :icon="{ type: 'lucide', value: 'pin' }"
-      :size="11"
-      class="shrink-0 text-muted-color"
-      aria-label="Pinned"
-    />
     <Button
       v-if="filter"
       type="button"
@@ -119,6 +113,14 @@ const title = computed(() =>
     class="pointer-events-none absolute inset-y-0 flex items-center gap-0.5 bg-surface-50 px-1 opacity-0 transition-opacity group-focus-within/th:pointer-events-auto group-focus-within/th:opacity-100 group-hover/th:pointer-events-auto group-hover/th:opacity-100 dark:bg-surface-900"
     :class="numeric ? 'left-1' : 'right-2'"
   >
+    <AppIcon
+      v-if="sortable && !sorted"
+      :icon="{ type: 'lucide', value: 'arrow-up-down' }"
+      :size="12"
+      class="mx-0.5 text-surface-400"
+      aria-hidden="true"
+      data-test="sort-hint"
+    />
     <Button
       v-if="filterable && !filter"
       type="button"

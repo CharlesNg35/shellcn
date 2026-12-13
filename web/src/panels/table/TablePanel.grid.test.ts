@@ -347,4 +347,31 @@ describe("TablePanel grid", () => {
     expect(big.find('[data-pc-name="paginator"]').exists()).toBe(true);
     expect(big.find('input[aria-label="Filter rows"]').exists()).toBe(true);
   });
+
+  it("keeps header chrome out of the layout: arrow only when sorted, order only for multi-sort, no pin icon", async () => {
+    const w = mountGrid({
+      columns: columns.map((c) => ({ ...c, sortable: true })),
+    });
+    await flushPromises();
+    const head = (key: string) => w.get(`thead th[data-col-head="${key}"]`);
+    expect(head("name").find('[data-test="sort-indicator"]').exists()).toBe(
+      false,
+    );
+    expect(head("name").find('[data-test="sort-hint"]').exists()).toBe(true);
+    expect(head("name").text()).not.toMatch(/pin/i);
+
+    await head("name").trigger("click");
+    await flushPromises();
+    expect(head("name").attributes("aria-sort")).toBe("ascending");
+    expect(head("name").get('[data-test="sort-indicator"]').text()).toBe("");
+    expect(head("name").find('[data-test="sort-hint"]').exists()).toBe(false);
+    expect(head("state").find('[data-test="sort-indicator"]').exists()).toBe(
+      false,
+    );
+
+    await head("state").trigger("click", { ctrlKey: true });
+    await flushPromises();
+    expect(head("name").get('[data-test="sort-indicator"]').text()).toBe("1");
+    expect(head("state").get('[data-test="sort-indicator"]').text()).toBe("2");
+  });
 });

@@ -75,13 +75,30 @@ describe("formatDateTimeCell", () => {
     expect(formatDateTimeCell("infinity")).toBe("infinity");
   });
 
-  it("shows zoned timestamps with an explicit offset", () => {
+  it("shows a zoned timestamp in the reader's zone without a zone name", () => {
     const text = formatDateTimeCell("2026-03-29 01:30:00+00");
-    expect(text).toMatch(/GMT|UTC|[+-]\d/);
+    expect(text).not.toMatch(/GMT|[+-]\d{2}:?\d{2}$/);
     expect(text).not.toBe("2026-03-29 01:30:00+00");
-    expect(formatDateTimeCell("2026-03-29T01:30:00Z", "utc")).toContain(
-      "01:30:00",
+    const utc = formatDateTimeCell("2026-03-29T01:30:00Z", { mode: "utc" });
+    expect(utc).toContain("01:30:00");
+    expect(utc.endsWith(" UTC")).toBe(true);
+  });
+
+  it("reads recent instants as relative and older ones as a short date", () => {
+    const now = Date.parse("2026-12-13T12:00:00Z");
+    expect(formatDateTimeCell("2026-12-13T10:00:00Z", { now })).toBe(
+      "2 hours ago",
     );
+    const thisYear = formatDateTimeCell("2026-03-04T09:15:00Z", {
+      now,
+      mode: "utc",
+    });
+    expect(thisYear).toMatch(/Mar/);
+    expect(thisYear).toContain("09:15");
+    expect(thisYear).not.toMatch(/2026|:00 /);
+    const older = formatDateTimeCell("2024-03-04T09:15:00Z", { now });
+    expect(older).toMatch(/2024/);
+    expect(older).not.toContain(":");
   });
 
   it("uses the time zone chosen in Preferences", () => {

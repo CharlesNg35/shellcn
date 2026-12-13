@@ -81,7 +81,7 @@ export function useLiveSessionLifecycle(): void {
         storage()?.getItem(workspaceStorageKey(userId)) ?? null,
       );
       if (!snapshot) return;
-      ws.hydrate(snapshot.views, snapshot.layouts);
+      ws.hydrate(snapshot.views, snapshot.layouts, snapshot.tableColumns);
       dock.hydrate(snapshot.dock);
     },
     { immediate: true },
@@ -94,6 +94,7 @@ export function useLiveSessionLifecycle(): void {
       views: ws.views,
       layouts: ws.layouts,
       dock: dock.states,
+      tables: ws.tableStates,
     });
     try {
       storage()?.setItem(workspaceStorageKey(userId), JSON.stringify(snapshot));
@@ -102,10 +103,11 @@ export function useLiveSessionLifecycle(): void {
     }
   }
 
-  watchDebounced(() => [ws.views, ws.layouts, dock.states], save, {
-    deep: true,
-    debounce: SAVE_DEBOUNCE_MS,
-  });
+  watchDebounced(
+    () => [ws.views, ws.layouts, dock.states, ws.tableStates],
+    save,
+    { deep: true, debounce: SAVE_DEBOUNCE_MS },
+  );
   // A reload inside the debounce window must not lose the latest tabs.
   useEventListener(window, "pagehide", save);
 }

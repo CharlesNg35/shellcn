@@ -76,6 +76,41 @@ describe("workspace snapshot lifecycle", () => {
     expect(raw).toContain('"namespace":"prod"');
   });
 
+  it("keeps each table's column layout across a reload, but not its filters", async () => {
+    mountLifecycle();
+    signIn("u1");
+    await flushPromises();
+    useWorkspaceStore().setTableState("c1|pg.rows|{}|", {
+      filterText: "secret-value",
+      sort: [],
+      where: [{ field: "email", op: "eq", value: "a@b.c" }],
+      first: 0,
+      pageSize: 50,
+      columns: { widths: { email: 320 }, hidden: ["notes"] },
+    });
+    window.dispatchEvent(new Event("pagehide"));
+    const raw = localStorage.getItem(workspaceStorageKey("u1"))!;
+    expect(raw).not.toContain("secret-value");
+    expect(raw).not.toContain("a@b.c");
+
+    mountLifecycle();
+    signIn("u1");
+    await flushPromises();
+    const state = useWorkspaceStore().tableState("c1|pg.rows|{}|", {
+      filterText: "",
+      sort: [{ field: "id", desc: true }],
+      where: [],
+      first: 0,
+      pageSize: 50,
+    });
+    expect(state.columns).toEqual({
+      widths: { email: 320 },
+      hidden: ["notes"],
+    });
+    expect(state.sort).toEqual([{ field: "id", desc: true }]);
+    expect(state.filterText).toBe("");
+  });
+
   it("removes the saved workspace on sign-out", async () => {
     localStorage.setItem(workspaceStorageKey("u1"), saved);
     mountLifecycle();

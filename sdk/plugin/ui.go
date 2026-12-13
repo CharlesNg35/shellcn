@@ -168,8 +168,8 @@ type Column struct {
 	Truncate TruncateMode `json:"truncate,omitempty"`
 }
 
-// ColumnPriority: low columns shrink first, high ones keep their content
-// width; empty is normal.
+// ColumnPriority orders which columns give up width: low ones shrink first,
+// high ones keep their content width, empty is normal.
 type ColumnPriority string
 
 const (
@@ -177,8 +177,9 @@ const (
 	ColumnPriorityLow  ColumnPriority = "low"
 )
 
-// TruncateMode: end (the default) cuts the tail; middle keeps the head and
-// tail, for hashes, image references, paths and generated names.
+// TruncateMode picks where a long value is cut: end (the default) cuts the
+// tail; middle keeps the head and tail, for hashes, image references, paths
+// and generated names.
 type TruncateMode string
 
 const (

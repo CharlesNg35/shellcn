@@ -165,6 +165,7 @@ func PanelConfigSchemas() PanelConfigSchemaMap {
 				prop("hiddenColumns", array(stringProp())),
 				prop("exportable", boolProp()),
 				prop("rowClick", enum("navigate", "detail", "select", "none")),
+				prop("compact", boolProp()),
 			),
 		},
 		PanelFileBrowser: {
@@ -581,6 +582,10 @@ func columnObject() PanelConfigProperty {
 			prop("dataType", stringProp()),
 			prop("primaryKey", boolProp()),
 			prop("foreignKey", stringProp()),
+			prop("minWidth", stringProp()),
+			prop("maxWidth", stringProp()),
+			prop("priority", enum("high", "low")),
+			prop("truncate", enum("end", "middle")),
 		),
 		Required: []string{"key", "label"},
 	}

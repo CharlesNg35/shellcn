@@ -125,6 +125,11 @@ test("column sizing: postgresql sessions and a wide table", async ({
   await drag();
   const dragged = await width();
   await page.reload();
+  await main(page)
+    .getByRole("button", { name: "Connect", exact: true })
+    .click();
+  await expandTree(page, ["Databases", "shop", "public"]);
+  await openTreeItem(page, "wide_table");
   await expectRow(page, "value 1");
   await expect.poll(width).toBe(dragged);
   await handle.dblclick();

@@ -222,3 +222,22 @@ describe("middleEllipsis", () => {
     expect(middleEllipsis("alpine:3.20", 400)).toBe("alpine:3.20");
   });
 });
+
+describe("datetime columns", () => {
+  it("are as wide as their content and never shrink below it", () => {
+    const col: ColumnSpec = {
+      key: "created",
+      label: "Created",
+      type: ColumnType.DateTime,
+    };
+    const sample: Row[] = [{ created: "Mar 4, 2024, 09:15:00" }];
+    const w = autoColumnWidth(col, sample, text);
+    expect(w.px).toBeGreaterThanOrEqual(textWidth("Mar 4, 2024, 09:15:00"));
+    expect(w.min).toBe(w.px);
+    const fit = fitColumns(
+      [{ key: "created", ...w, priority: "low", locked: false }],
+      50,
+    );
+    expect(fit.created).toBe(w.px);
+  });
+});

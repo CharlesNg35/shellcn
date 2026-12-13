@@ -874,7 +874,6 @@ const bindings = useColumnBindings({
   showMenu: showMenuColumn,
 });
 const {
-  pinnedSet,
   selectBinding,
   deleteBinding,
   detailBinding,
@@ -2282,7 +2281,8 @@ onUnmounted(() => {
                   :foreign-key="foreignKeys.get(col.key)"
                   :filter="filterByField.get(col.key)"
                   :filterable="Boolean(col.filterable)"
-                  :pinned="pinnedSet.has(col.key) && visibleColumns.length > 1"
+                  :sortable="Boolean(col.sortable)"
+                  :sorted="sort.some((k) => k.field === col.key)"
                   @filter="openFilter($event, col)"
                   @menu="openHeaderMenu($event, col)"
                   @reorder="(from) => layout.move(from, col.key)"

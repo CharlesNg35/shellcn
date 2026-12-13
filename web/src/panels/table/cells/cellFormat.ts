@@ -134,7 +134,10 @@ export function cellText(row: Row, col: ColumnSpec, now: number): string {
       if (typeof v === "string") return formatRelativeTime(v, now);
       break;
     case ColumnType.DateTime:
-      if (typeof v === "string") return formatDateTimeCell(v);
+      // A backend-typed column is table data and keeps full precision; a
+      // resource list reads better as "2 hours ago" / "Mar 4, 09:15".
+      if (typeof v === "string")
+        return formatDateTimeCell(v, { now: col.dataType ? undefined : now });
       break;
   }
   if (isStructuredValue(v)) return structuredPreview(v);
@@ -147,12 +150,13 @@ export function cellFullText(row: Row, col: ColumnSpec, now: number): string {
   if (v === null) return nullCellText(col);
   if (v === "" && col.nullable !== undefined) return "Empty string";
   if (v === undefined || v === "") return "—";
-  if (col.type === ColumnType.RelativeTime && typeof v === "string") {
-    return formatDateTimeCell(v);
-  }
-  if (col.type === ColumnType.DateTime && typeof v === "string") {
-    const shown = cellText(row, col, now);
-    return shown === v ? v : `${shown} (${v})`;
+  // The hover shows a timestamp exactly as sent (ISO 8601, with its zone).
+  if (
+    (col.type === ColumnType.RelativeTime ||
+      col.type === ColumnType.DateTime) &&
+    typeof v === "string"
+  ) {
+    return v;
   }
   return isStructuredValue(v) ? fullCellText(v) : cellText(row, col, now);
 }

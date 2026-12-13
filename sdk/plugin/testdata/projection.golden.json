@@ -1681,6 +1681,12 @@
               "label": {
                 "type": "string"
               },
+              "maxWidth": {
+                "type": "string"
+              },
+              "minWidth": {
+                "type": "string"
+              },
               "nullable": {
                 "type": "boolean"
               },
@@ -1708,6 +1714,13 @@
               "primaryKey": {
                 "type": "boolean"
               },
+              "priority": {
+                "type": "string",
+                "enum": [
+                  "high",
+                  "low"
+                ]
+              },
               "readOnly": {
                 "type": "boolean"
               },
@@ -1728,6 +1741,13 @@
               },
               "sortable": {
                 "type": "boolean"
+              },
+              "truncate": {
+                "type": "string",
+                "enum": [
+                  "end",
+                  "middle"
+                ]
               },
               "type": {
                 "type": "string",
@@ -1784,6 +1804,9 @@
           "required": [
             "routeId"
           ]
+        },
+        "compact": {
+          "type": "boolean"
         },
         "defaultSort": {
           "type": "object",

@@ -4,8 +4,10 @@ import { ColumnType, type ColumnPriority } from "@/types/projection";
 export const MIN_COLUMN_PX = 56;
 export const MAX_AUTO_COLUMN_PX = 420;
 export const CELL_PADDING_PX = 32;
-// Cell padding, a sort indicator, a key icon and gaps around the header label.
-const HEADER_CHROME_PX = 64;
+// Header padding plus room for the sort arrow a sorted column shows; the
+// hover tools overlay the label and take no width.
+const HEADER_CHROME_PX = 48;
+const KEY_ICON_PX = 16;
 // A column whose sampled text runs past this is long text (SQL, messages,
 // paths): it yields width to the short columns and takes any spare width.
 const LONG_TEXT_PX = 220;
@@ -86,6 +88,7 @@ export function autoColumnWidth(
     ? 0
     : textWidth(col.label) +
       (col.dataType ? textWidth(col.dataType) * 0.75 + 6 : 0) +
+      (col.primaryKey || col.foreignKey ? KEY_ICON_PX : 0) +
       HEADER_CHROME_PX;
   if (fixed)
     return {
@@ -109,13 +112,18 @@ export function autoColumnWidth(
   const declared = declaredWidthPx(col.width);
   const textual = type === ColumnType.Text || type === ColumnType.Json;
   const long = Math.max(widest, declared ?? 0) > LONG_TEXT_PX;
+  const px =
+    declared !== null
+      ? Math.round(Math.min(max, Math.max(min, declared)))
+      : clamp(Math.max(header, widest + CELL_PADDING_PX + badge));
+  // A timestamp cut short reads as a different time; unless the manifest
+  // says otherwise it never gets narrower than its content.
+  const timeLike =
+    type === ColumnType.DateTime || type === ColumnType.RelativeTime;
   return {
-    px:
-      declared !== null
-        ? Math.round(Math.min(max, Math.max(min, declared)))
-        : clamp(Math.max(header, widest + CELL_PADDING_PX + badge)),
+    px,
     flex: textual && long && max > min,
-    min,
+    min: timeLike && !col.minWidth ? px : min,
     max,
     priority,
   };

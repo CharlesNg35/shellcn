@@ -13,6 +13,7 @@ import type {
   SortKey,
 } from "../types/projection";
 import type { ColumnLayoutState } from "../panels/table/columns/useColumnLayout";
+import { columnLayout } from "./workspacePersistence";
 
 export interface OpenView {
   id: string;
@@ -72,6 +73,9 @@ export const useWorkspaceStore = defineStore("workspace", () => {
   const views = ref<Record<string, ConnectionView>>({});
   const layouts = ref<Record<string, ConnectionLayout>>({});
   const tableStates = ref<Record<string, TableViewState>>({});
+  // Column layouts restored from the last session, applied when a table first
+  // asks for its state in this one.
+  let savedColumns: Record<string, ColumnLayoutState> = {};
   const connected = ref<Record<string, boolean>>({});
   const connectedOrder = ref<string[]>([]);
   let activationClock = 0;
@@ -252,7 +256,12 @@ export const useWorkspaceStore = defineStore("workspace", () => {
   }
 
   function tableState(key: string, defaults: TableViewState): TableViewState {
-    if (!tableStates.value[key]) tableStates.value[key] = { ...defaults };
+    if (!tableStates.value[key]) {
+      const columns = savedColumns[key];
+      tableStates.value[key] = columns
+        ? { ...defaults, columns }
+        : { ...defaults };
+    }
     return tableStates.value[key];
   }
 
@@ -263,7 +272,13 @@ export const useWorkspaceStore = defineStore("workspace", () => {
   function hydrate(
     nextViews: Record<string, ConnectionView>,
     nextLayouts: Record<string, ConnectionLayout>,
+    nextTableColumns: Record<string, unknown> = {},
   ): void {
+    savedColumns = {};
+    for (const [key, value] of Object.entries(nextTableColumns)) {
+      const layout = columnLayout(value);
+      if (layout) savedColumns[key] = layout;
+    }
     for (const [id, c] of Object.entries(nextViews)) {
       if (views.value[id]?.views.length) continue;
       const restored = (c.views ?? [])
@@ -306,6 +321,7 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     views.value = {};
     layouts.value = {};
     tableStates.value = {};
+    savedColumns = {};
     connected.value = {};
     connectedOrder.value = [];
   }

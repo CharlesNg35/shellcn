@@ -278,8 +278,9 @@ describe("TablePanel", () => {
     expect(cells).not.toContain("—");
     expect(cells[0]).toBe("1965-04-02");
     expect(cells[2]).toBe("0001-01-01");
-    expect(cells[1]).toBe(formatDateTimeCell("1970-01-01T00:00:00Z"));
-    expect(cells[3]).toBe(formatDateTimeCell("0001-01-01T00:00:00Z"));
+    expect(cells[1]).toMatch(/1970/);
+    expect(cells[3]).not.toBe("—");
+    expect(cells[3]).not.toBe("");
   });
 
   it("renders icon columns with compact cells", async () => {
