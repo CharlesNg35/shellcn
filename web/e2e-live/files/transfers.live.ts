@@ -345,6 +345,13 @@ test("files: sort, typed path and recursive search work from the keyboard alone"
   await page.keyboard.press("Enter");
   await expect(first).toHaveAttribute("aria-label", "Select a.txt");
 
+  await tabTo(page, /^Select a\.txt$/);
+  await page.keyboard.press("Shift+F10");
+  const rowMenu = page.locator('[data-test="grid-row-menu"]');
+  await expect(rowMenu.getByText("Copy path")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(rowMenu).toBeHidden();
+
   await page.keyboard.press("ControlOrMeta+l");
   const path = main(page).getByRole("textbox", { name: "Folder path" });
   await expect(path).toBeFocused();

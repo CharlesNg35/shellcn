@@ -1,16 +1,22 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { defineComponent, h, nextTick, useTemplateRef } from "vue";
+import {
+  defineComponent,
+  effectScope,
+  h,
+  nextTick,
+  useTemplateRef,
+  type PropType,
+} from "vue";
 import { mount } from "@vue/test-utils";
 import { useToastClearance, useToastLift } from "./useToastClearance";
 
 function rect(top: number, left: number, right: number): DOMRect {
-  const height = 900 - top;
   return {
     top,
     left,
     right,
     bottom: 900,
-    height,
+    height: 900 - top,
     width: right - left,
     x: left,
     y: top,
@@ -18,26 +24,17 @@ function rect(top: number, left: number, right: number): DOMRect {
   };
 }
 
-function region(box: DOMRect) {
-  return defineComponent({
-    setup() {
-      const el = useTemplateRef<HTMLElement>("el");
-      useToastClearance(el);
-      return () =>
-        h("div", {
-          ref: "el",
-          onVnodeMounted: (v) => {
-            (v.el as HTMLElement).getBoundingClientRect = () => box;
-          },
-        });
-    },
-  });
-}
-
-const Toaster = defineComponent({
-  setup() {
-    const lift = useToastLift(372);
-    return () => h("output", String(lift.value));
+const Region = defineComponent({
+  props: { box: { type: Object as PropType<DOMRect>, required: true } },
+  setup(props) {
+    useToastClearance(useTemplateRef<HTMLElement>("el"));
+    return () =>
+      h("div", {
+        ref: "el",
+        onVnodeMounted: (v) => {
+          (v.el as HTMLElement).getBoundingClientRect = () => props.box;
+        },
+      });
   },
 });
 
@@ -55,22 +52,30 @@ async function settle(): Promise<void> {
 
 describe("toast clearance", () => {
   it("lifts the toaster above a region docked under it and drops it when the region goes", async () => {
-    const toaster = mount(Toaster, { attachTo: document.body });
-    const tray = mount(region(rect(700, 260, 1280)), {
+    const scope = effectScope();
+    const lift = scope.run(() => useToastLift(372))!;
+    const tray = mount(Region, {
+      props: { box: rect(700, 260, 1280) },
       attachTo: document.body,
     });
     await settle();
-    expect(toaster.text()).toBe("200");
+    expect(lift.value).toBe(200);
 
     tray.unmount();
     await nextTick();
-    expect(toaster.text()).toBe("0");
+    expect(lift.value).toBe(0);
+    scope.stop();
   });
 
   it("ignores a region that does not reach the toaster's column", async () => {
-    const toaster = mount(Toaster, { attachTo: document.body });
-    mount(region(rect(700, 0, 600)), { attachTo: document.body });
+    const scope = effectScope();
+    const lift = scope.run(() => useToastLift(372))!;
+    mount(Region, {
+      props: { box: rect(700, 0, 600) },
+      attachTo: document.body,
+    });
     await settle();
-    expect(toaster.text()).toBe("0");
+    expect(lift.value).toBe(0);
+    scope.stop();
   });
 });
