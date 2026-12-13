@@ -32,6 +32,7 @@ import { lookupDetailRow, refetchDetailRow } from "./detailRowRefresh";
 import { detailGateFields } from "./detailGateFields";
 import { useConnectionInvalidationRefresh } from "../shared/useConnectionInvalidationRefresh";
 import { useCloseConfirm } from "../core/closeGuard";
+import { invalidatesWorkspace } from "../core/actionSuccess";
 import {
   MAX_HIDDEN_STATEFUL_TABS,
   useKeptTabNotices,
@@ -458,7 +459,8 @@ function onListActionDone(): void {
 }
 
 function onDetailActionDone(action: Action): void {
-  refreshTree();
+  // A changing action already invalidated the workspace, which refreshes the tree.
+  if (!invalidatesWorkspace(action)) refreshTree();
   if (action.onSuccess?.navigate !== "list") return;
   const v = activeView.value;
   if (v?.kind !== "detail" || !v.ref) return;

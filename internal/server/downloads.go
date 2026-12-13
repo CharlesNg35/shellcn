@@ -91,7 +91,8 @@ func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
 	}
 	rc := plugin.NewRequestContext(ctx, toPluginUser(user), handle, res.params, nil, ticket.Body).
 		WithStorage(s.pluginStorage(res)).
-		WithProxyPrefix(connProxyPrefix(res.conn.ID))
+		WithProxyPrefix(connProxyPrefix(res.conn.ID)).
+		WithPermissionCheck(s.permissionCheck(res))
 	result, err := s.invoke(ctx, res, rc)
 	if err != nil {
 		writeError(w, s.deps.Logger, err)
