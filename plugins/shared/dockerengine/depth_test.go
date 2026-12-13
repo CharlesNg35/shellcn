@@ -675,3 +675,38 @@ func TestPrunePreviewPagesOverEqualSizesNeverRepeatAnItem(t *testing.T) {
 		t.Fatalf("two pages listed %d unique volumes (next %q), want 1000 and more to come", len(seen), cursor)
 	}
 }
+
+func TestPrunePreviewListsEqualSizesInNaturalNameOrder(t *testing.T) {
+	volumes := []map[string]any{}
+	for _, n := range []string{"rv-orphan-10", "rv-orphan-2", "rv-orphan-1", "rv-orphan-02"} {
+		volumes = append(volumes, map[string]any{"Name": n, "Driver": "local"})
+	}
+	_, s := newCountingDaemon(t, map[string]any{
+		"/volumes":         map[string]any{"Volumes": volumes},
+		"/system/df":       map[string]any{"VolumeUsage": map[string]any{"Items": []any{}}},
+		"/containers/json": []any{},
+	})
+	res, err := PrunableVolumes(rcFor(s, nil))
+	got := strings.Join(previewIDs(t, res, err), ",")
+	if got != "rv-orphan-1,rv-orphan-02,rv-orphan-2,rv-orphan-10" {
+		t.Fatalf("preview order = %s, want natural order", got)
+	}
+}
+
+func TestNaturalCompareReadsDigitRunsAsNumbers(t *testing.T) {
+	for _, tc := range []struct {
+		a, b string
+		want int
+	}{
+		{"bulk-2", "bulk-10", -1},
+		{"bulk-100", "bulk-20", 1},
+		{"a", "a1", -1},
+		{"img7b", "img7a", 1},
+		{"x02", "x2", -1},
+		{"same", "same", 0},
+	} {
+		if got := naturalCompare(tc.a, tc.b); got != tc.want {
+			t.Fatalf("naturalCompare(%q, %q) = %d, want %d", tc.a, tc.b, got, tc.want)
+		}
+	}
+}
