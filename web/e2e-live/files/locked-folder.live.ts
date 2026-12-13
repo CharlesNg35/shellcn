@@ -2,7 +2,9 @@ import { docker, targetContainer } from "../docker";
 import { uniqueName } from "../fixtures";
 import type { LiveProtocol } from "../connections";
 import { expect, main, test } from "../smoke";
-import { openFolder } from "./browser";
+import { keepPreviewOpen, openFolder } from "./browser";
+
+test.beforeEach(({ page }) => keepPreviewOpen(page));
 
 function sh(service: string, script: string): string {
   return docker("exec", targetContainer(service), "sh", "-c", script).trim();
@@ -31,7 +33,9 @@ for (const [protocol, { service, root, start }] of Object.entries(targets)) {
     await connectLive(protocol as LiveProtocol);
     if (start) await openFolder(page, start);
     await openFolder(page, work);
-    await main(page).getByRole("button", { name: "Select app.conf" }).click();
+    await main(page)
+      .getByRole("row", { name: "app.conf", exact: true })
+      .click();
     const editor = main(page).locator(".cm-content").last();
     await expect(editor).toContainText("old");
     await editor.click();

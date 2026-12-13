@@ -20,7 +20,7 @@ function render(props: Record<string, unknown> = {}) {
 describe("FileEntryList keyboard", () => {
   it("moves focus with arrows and opens with Enter", async () => {
     const w = render();
-    const rows = w.findAll("button[data-row]");
+    const rows = w.findAll('[role="row"][data-row]');
     (rows[0].element as HTMLElement).focus();
     await rows[0].trigger("keydown", { key: "ArrowDown" });
     await nextTick();
@@ -32,7 +32,7 @@ describe("FileEntryList keyboard", () => {
 
   it("goes up with Backspace, toggles with Space and selects ranges", async () => {
     const w = render();
-    const rows = w.findAll("button[data-row]");
+    const rows = w.findAll('[role="row"][data-row]');
     await rows[0].trigger("keydown", { key: "Backspace" });
     expect(w.emitted("up")).toHaveLength(1);
     await rows[0].trigger("keydown", { key: " " });
@@ -41,6 +41,53 @@ describe("FileEntryList keyboard", () => {
     expect(w.emitted("select-range")?.[0]).toEqual([["/docs", "/a.txt"]]);
     await rows[0].trigger("keydown", { key: "a", ctrlKey: true });
     expect(w.emitted("select-all")).toHaveLength(1);
+    w.unmount();
+  });
+
+  it("names each row by its file and acts on the row from any cell", async () => {
+    const w = render();
+    const row = w.findAll('[role="row"][data-row]')[1]!;
+    expect(row.attributes("aria-label")).toBe("a.txt");
+    const cells = row.findAll('[role="gridcell"]');
+    expect(cells.length).toBeGreaterThan(1);
+    await cells.at(-1)!.trigger("click");
+    expect(w.emitted("select")?.[0]).toEqual([entries[1]]);
+    w.unmount();
+  });
+
+  it("a click on the size cell focuses its row, so ArrowDown moves on from it", async () => {
+    const w = render();
+    const rows = w.findAll('[role="row"][data-row]');
+    const size = rows[1]!.findAll('[role="gridcell"]').at(-1)!;
+    // A real click focuses the nearest focusable ancestor: the row.
+    (rows[1]!.element as HTMLElement).focus();
+    await size.trigger("click");
+    expect(document.activeElement).toBe(rows[1]!.element);
+    expect(w.emitted("select")?.at(-1)).toEqual([entries[1]]);
+    await rows[1]!.trigger("keydown", { key: "ArrowDown" });
+    await nextTick();
+    expect(document.activeElement).toBe(rows[2]!.element);
+    expect(w.emitted("select")?.at(-1)).toEqual([entries[2]]);
+    w.unmount();
+  });
+
+  it("never makes the scroller a tab stop of its own", () => {
+    const many = Array.from({ length: 150 }, (_, i) => ({
+      name: `f${i}.txt`,
+      path: `/f${i}.txt`,
+      isDir: false,
+    }));
+    const w = render({ entries: many });
+    const scroller = w.find('[data-pc-name="virtualscroller"]');
+    expect(scroller.exists()).toBe(true);
+    expect(scroller.attributes("tabindex")).toBe("-1");
+    w.unmount();
+  });
+
+  it("holds focus on the list when a folder is empty, for the pane's keys", () => {
+    const w = render({ entries: [] });
+    (w.vm as unknown as { focusActive: () => void }).focusActive();
+    expect(document.activeElement).toBe(w.element);
     w.unmount();
   });
 
@@ -67,7 +114,7 @@ describe("FileEntryList keyboard", () => {
     expect(w.find('[role="option"]').exists()).toBe(false);
     const stops = () =>
       w
-        .findAll("button[data-row]")
+        .findAll('[role="row"][data-row]')
         .filter((b) => b.attributes("tabindex") === "0");
     expect(stops()).toHaveLength(1);
     expect(
@@ -75,7 +122,7 @@ describe("FileEntryList keyboard", () => {
         .findAll("[data-check] input")
         .every((c) => c.attributes("tabindex") === "-1"),
     ).toBe(true);
-    const rows = w.findAll("button[data-row]");
+    const rows = w.findAll('[role="row"][data-row]');
     (rows[0].element as HTMLElement).focus();
     await rows[0].trigger("keydown", { key: "ArrowDown" });
     await nextTick();
@@ -86,7 +133,7 @@ describe("FileEntryList keyboard", () => {
 
   it("renames with F2 and deletes with Delete", async () => {
     const w = render();
-    const rows = w.findAll("button[data-row]");
+    const rows = w.findAll('[role="row"][data-row]');
     await rows[1].trigger("keydown", { key: "F2" });
     expect(w.emitted("rename")?.[0]).toEqual([entries[1]]);
     await rows[1].trigger("keydown", { key: "Delete" });
@@ -98,9 +145,9 @@ describe("FileEntryList keyboard", () => {
     const w = render();
     const stop = () =>
       w
-        .findAll("button[data-row]")
+        .findAll('[role="row"][data-row]')
         .filter((b) => b.attributes("tabindex") === "0");
-    const rows = w.findAll("button[data-row]");
+    const rows = w.findAll('[role="row"][data-row]');
     (rows[0].element as HTMLElement).focus();
     await rows[0].trigger("keydown", { key: "ArrowDown" });
     await rows[1].trigger("keydown", { key: "ArrowDown" });
@@ -108,16 +155,12 @@ describe("FileEntryList keyboard", () => {
     await w.setProps({
       entries: [{ name: "aaa", path: "/aaa", isDir: true }, ...entries],
     });
-    expect(stop().map((b) => b.attributes("aria-label"))).toEqual([
-      "Select b.txt",
-    ]);
+    expect(stop().map((b) => b.attributes("aria-label"))).toEqual(["b.txt"]);
     await w.setProps({ entries: entries.slice(0, 2) });
     (document.activeElement as HTMLElement | null)?.blur();
     (w.vm as unknown as { focusActive: () => void }).focusActive();
     await nextTick();
-    expect(document.activeElement?.getAttribute("aria-label")).toBe(
-      "Select a.txt",
-    );
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("a.txt");
     expect(stop()).toHaveLength(1);
     w.unmount();
   });
@@ -150,7 +193,7 @@ describe("FileEntryList keyboard", () => {
       global: { stubs: { VirtualScroller: WindowedScroller } },
     });
     await nextTick();
-    const rendered = w.findAll("button[data-row]");
+    const rendered = w.findAll('[role="row"][data-row]');
     expect(rendered.length).toBeLessThan(300);
     expect(
       rendered.filter((b) => b.attributes("tabindex") === "0"),

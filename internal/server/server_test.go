@@ -148,6 +148,15 @@ func (testPlugin) Routes() []plugin.Route {
 			Handle: func(rc *plugin.RequestContext) (any, error) { return map[string]string{"name": rc.Param("name")}, nil },
 		},
 		{
+			ID: "tester.detail", Method: plugin.MethodPost, Permission: "tester.write", Risk: plugin.RiskWrite, AuditEvent: "tester.detail",
+			Path: "/detail/{name}",
+			Handle: func(rc *plugin.RequestContext) (any, error) {
+				rc.AuditDetail("target", "/srv/a.txt")
+				rc.AuditDetail("name", "spoofed")
+				return nil, plugin.ErrConflict
+			},
+		},
+		{
 			ID: "tester.redact", Method: plugin.MethodGet, Permission: "tester.read", Risk: plugin.RiskSafe, AuditEvent: "tester.redact",
 			Path: "/redact/{password}",
 			Input: &plugin.Schema{Groups: []plugin.Group{{Name: "Params", Fields: []plugin.Field{

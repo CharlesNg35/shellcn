@@ -94,6 +94,7 @@ func filesTab() plugin.Panel {
 				Move:     "sftp.sftp.move",
 				Copy:     "sftp.sftp.copy",
 				Chmod:    "sftp.sftp.chmod",
+				Chown:    "sftp.sftp.chown",
 				Archive:  "sftp.sftp.archive",
 				Search:   "sftp.sftp.search",
 			},

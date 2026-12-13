@@ -94,11 +94,10 @@ test("ssh: the file browser names owners and groups", async ({
   await main(page).getByRole("button", { name: "Edit path" }).click();
   await main(page).getByRole("textbox", { name: "Folder path" }).fill("/etc");
   await page.keyboard.press("Enter");
-  const passwd = main(page).getByRole("button", {
-    name: "Select passwd",
-    exact: true,
-  });
+  const passwd = main(page).getByRole("row", { name: "passwd", exact: true });
   await expect(passwd).toBeVisible({ timeout: 20_000 });
   // Owner and group are both root, which the column shows once.
-  await expect(passwd).toContainText(/r--root\d/);
+  await expect(
+    passwd.getByRole("gridcell").filter({ hasText: /^\s*root\s*$/ }),
+  ).toHaveCount(1);
 });

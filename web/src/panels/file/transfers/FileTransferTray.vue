@@ -8,6 +8,7 @@ import FileTransferRow from "./FileTransferRow.vue";
 import { useTransferStore } from "./useTransferStore";
 import { useToastClearance } from "@/composables/useToastClearance";
 import { isActive, TransferState, type Transfer } from "./types";
+import { useTransferRate } from "./useTransferRate";
 
 const ROW_HEIGHT = 44;
 
@@ -57,43 +58,43 @@ const summary = computed(() => {
   return parts.join(" · ");
 });
 
-const overall = computed(() => {
-  let size = 0;
-  let loaded = 0;
-  for (const t of items.value) {
-    if (!isActive(t)) continue;
-    size += t.size;
-    loaded += Math.min(t.loaded, t.size);
-  }
-  return size > 0 ? Math.round((loaded / size) * 100) : 0;
-});
+const rate = useTransferRate(items);
+const live = computed(() =>
+  counts.value.active
+    ? [
+        rate.percent.value ? `${rate.percent.value}%` : "",
+        rate.speed.value,
+        rate.eta.value,
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    : "",
+);
 </script>
 
 <template>
   <section
     v-if="items.length"
     ref="tray"
-    class="shrink-0 border-t border-surface-200 bg-surface-0 dark:border-surface-800 dark:bg-surface-900"
+    :class="
+      expanded
+        ? 'shrink-0 border-t border-surface-200 bg-surface-0 dark:border-surface-800 dark:bg-surface-900'
+        : 'shrink-0'
+    "
     aria-label="Transfers"
   >
-    <header class="flex items-center gap-2 px-3 py-1.5">
+    <header v-if="expanded" class="flex items-center gap-2 px-3 py-1.5">
       <Button
         type="button"
         text
         severity="secondary"
         size="small"
-        :aria-expanded="expanded"
+        aria-expanded="true"
         aria-controls="file-transfer-list"
-        :aria-label="expanded ? 'Hide transfers' : 'Show transfers'"
-        @click="expanded = !expanded"
+        aria-label="Hide transfers"
+        @click="expanded = false"
       >
-        <AppIcon
-          :icon="{
-            type: 'lucide',
-            value: expanded ? 'chevron-down' : 'chevron-up',
-          }"
-          :size="15"
-        />
+        <AppIcon :icon="{ type: 'lucide', value: 'chevron-down' }" :size="15" />
       </Button>
       <AppIcon
         :icon="{ type: 'lucide', value: 'arrow-up-down' }"
@@ -109,9 +110,7 @@ const overall = computed(() => {
         aria-live="polite"
       >
         {{ summary }}
-        <span v-if="counts.active && overall" class="tabular-nums">
-          · {{ overall }}%</span
-        >
+        <span v-if="live" class="tabular-nums"> · {{ live }}</span>
       </p>
       <Button
         v-if="counts.conflicts"
@@ -141,6 +140,33 @@ const overall = computed(() => {
         @click="store.clearFinished(connectionId)"
       />
     </header>
+    <div v-else class="flex justify-end px-3 py-1">
+      <Button
+        type="button"
+        size="small"
+        severity="secondary"
+        rounded
+        aria-expanded="false"
+        aria-controls="file-transfer-list"
+        :aria-label="`Show transfers: ${summary}${live ? ` · ${live}` : ''}`"
+        :pt="{ root: 'gap-1.5 px-3 py-1 text-xs' }"
+        @click="expanded = true"
+      >
+        <AppIcon
+          :icon="{
+            type: 'lucide',
+            value: counts.active ? 'loader-circle' : 'arrow-up-down',
+          }"
+          :size="13"
+          :class="
+            counts.active ? 'animate-spin motion-reduce:animate-none' : ''
+          "
+        />
+        <span class="tabular-nums" role="status" aria-live="polite">
+          {{ live || summary }}
+        </span>
+      </Button>
+    </div>
     <div
       v-show="expanded"
       id="file-transfer-list"

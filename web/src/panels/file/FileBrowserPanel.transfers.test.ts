@@ -5,6 +5,7 @@ import { installFetch } from "@/test/fetchMock";
 import { SlowXHR } from "@/test/slowXhr";
 import type { FileBrowserConfig } from "@/types/projection";
 import FileBrowserPanel from "./FileBrowserPanel.vue";
+import FileBrowserPane from "./FileBrowserPane.vue";
 import FileToolbar from "./FileToolbar.vue";
 import { MAX_CONCURRENT_TRANSFERS } from "./transfers/useTransferStore";
 
@@ -48,6 +49,7 @@ function button(w: ReturnType<typeof mount>, label: string) {
 }
 
 beforeEach(() => {
+  localStorage.setItem("shellcn.files.preview", "true");
   setActivePinia(createPinia());
   SlowXHR.reset();
 });
@@ -141,7 +143,7 @@ describe("FileBrowserPanel transfers", () => {
     Object.defineProperty(file, "webkitRelativePath", {
       value: "photos/2024/a.txt",
     });
-    const panel = w.findComponent(FileBrowserPanel).vm as unknown as {
+    const panel = w.findComponent(FileBrowserPane).vm as unknown as {
       $: {
         setupState: { transfers: { uploadPickedFolder: (f: File[]) => void } };
       };

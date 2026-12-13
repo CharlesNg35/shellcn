@@ -2,6 +2,7 @@ import { uniqueName } from "../fixtures";
 import type { LiveProtocol } from "../connections";
 import { expect, main, test } from "../smoke";
 import {
+  keepPreviewOpen,
   newFolder,
   openFolder,
   selectionAction,
@@ -10,6 +11,8 @@ import {
   zipEntries,
   zipText,
 } from "./browser";
+
+test.beforeEach(({ page }) => keepPreviewOpen(page));
 
 // Where each target lets the test user write.
 const backends: Partial<Record<LiveProtocol, string | null>> = {
@@ -36,7 +39,7 @@ for (const [protocol, start] of Object.entries(backends)) {
 
     await uploadText(page, "notes.txt", "first");
     await expect(
-      main(page).getByRole("button", { name: "Select notes.txt" }),
+      main(page).getByRole("row", { name: "notes.txt", exact: true }),
     ).toBeVisible();
     await uploadText(page, "notes.txt", "second");
     const replace = page.getByRole("dialog", {
@@ -50,7 +53,7 @@ for (const [protocol, start] of Object.entries(backends)) {
     await openFolder(page, "box");
     await uploadText(page, "inner.txt", "inner");
     await expect(
-      main(page).getByRole("button", { name: "Select inner.txt" }),
+      main(page).getByRole("row", { name: "inner.txt", exact: true }),
     ).toBeVisible();
     await main(page)
       .getByRole("navigation")
@@ -101,15 +104,15 @@ for (const [protocol, start] of Object.entries(backends)) {
       // Samba shows links as folders, so only empty folders delete there.
       await expect(page.getByText(/empty it first/).last()).toBeVisible();
       await expect(
-        main(page).getByRole("button", { name: "Open box", exact: true }),
+        main(page).getByRole("row", { name: "box", exact: true }),
       ).toBeVisible();
       return;
     }
     await expect(
-      main(page).getByRole("button", { name: "Open box", exact: true }),
+      main(page).getByRole("row", { name: "box", exact: true }),
     ).toHaveCount(0);
     await expect(
-      main(page).getByRole("button", { name: "Select notes.txt" }),
+      main(page).getByRole("row", { name: "notes.txt", exact: true }),
     ).toBeVisible();
   });
 }

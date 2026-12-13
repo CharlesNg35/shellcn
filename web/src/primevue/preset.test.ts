@@ -9,6 +9,7 @@ import Tab from "primevue/tab";
 import Tree from "primevue/tree";
 import Select from "primevue/select";
 import Password from "primevue/password";
+import InputText from "primevue/inputtext";
 import { opsUsageCaption, opsUsageRow, primeVuePassthrough } from "./preset";
 
 const treeToggle = (o: object = {}) =>
@@ -21,6 +22,13 @@ const treeToggle = (o: object = {}) =>
   );
 
 describe("primeVuePassthrough", () => {
+  it("hides the native clear button of search inputs", () => {
+    const wrapper = mount(InputText, { attrs: { type: "search" } });
+    expect(wrapper.find("input").classes()).toContain(
+      "[&::-webkit-search-cancel-button]:appearance-none",
+    );
+  });
+
   it("styles checked toggles using the state emitted on the slider", () => {
     const wrapper = mount(ToggleSwitch, { props: { modelValue: true } });
 

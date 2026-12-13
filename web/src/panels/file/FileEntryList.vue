@@ -1,21 +1,17 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, toRef, watch } from "vue";
-import Checkbox from "primevue/checkbox";
+import { useElementSize } from "@vueuse/core";
 import VirtualScroller from "primevue/virtualscroller";
-import AppIcon from "@/components/AppIcon.vue";
 import SkeletonList from "@/components/SkeletonList.vue";
 import PanelError from "../shared/PanelError.vue";
 import type { FileEntry } from "@/types/projection";
-import {
-  formatBytes,
-  formatDate,
-  iconFor,
-  ownerLabel,
-  type FileSortKey,
-} from "./fileTypes";
+import type { FileSortKey } from "./fileTypes";
+import FileEntryRow from "./FileEntryRow.vue";
 import FileListHeader from "./FileListHeader.vue";
 import FileEmptyState from "./FileEmptyState.vue";
 import { useListKeyboard } from "./composables/useListKeyboard";
+import { useFileColumns } from "./composables/useFileColumns";
+import { useFileDrag } from "./composables/useFileDrag";
 
 const VIRTUAL_THRESHOLD = 100;
 const ROW_HEIGHT = 36;
@@ -37,6 +33,11 @@ const props = withDefaults(
     sortDir?: "asc" | "desc";
     allSelected?: boolean;
     someSelected?: boolean;
+    // Where a file downloads from, for dragging it out to the desktop.
+    downloadUrl?: (entry: FileEntry) => string | undefined;
+    // Whether entries dropped on a folder row move into it.
+    canMove?: boolean;
+    dragScope?: string;
   }>(),
   {
     selectedPath: undefined,
@@ -50,6 +51,9 @@ const props = withDefaults(
     sortDir: "asc",
     allSelected: false,
     someSelected: false,
+    downloadUrl: undefined,
+    canMove: false,
+    dragScope: "",
   },
 );
 const emit = defineEmits<{
@@ -66,11 +70,8 @@ const emit = defineEmits<{
   sort: [key: FileSortKey];
   "toggle-all": [];
   context: [event: Event, entry: FileEntry];
+  "move-into": [paths: string[], folder: FileEntry];
 }>();
-
-// Permission and owner columns appear only when the backend reports them.
-const showMode = computed(() => props.entries.some((e) => Boolean(e.mode)));
-const showOwner = computed(() => props.entries.some((e) => Boolean(e.owner)));
 
 const virtualized = computed(() => props.entries.length > VIRTUAL_THRESHOLD);
 
@@ -87,6 +88,15 @@ function rowIndex(entry: FileEntry): number {
 }
 
 const root = ref<HTMLElement | null>(null);
+const { width: listWidth } = useElementSize(root);
+const cols = useFileColumns(toRef(props, "entries"), listWidth);
+const drag = useFileDrag({
+  scope: () => props.dragScope,
+  selectedPaths: () => props.selectedPaths,
+  downloadUrl: (e) => props.downloadUrl?.(e),
+  canMove: () => props.canMove,
+  moveInto: (paths, folder) => emit("move-into", paths, folder),
+});
 const scroller = ref<InstanceType<typeof VirtualScroller> | null>(null);
 const keyboard = useListKeyboard(toRef(props, "entries"));
 
@@ -137,7 +147,9 @@ function tabStop(rows: FileEntry[]): number {
 }
 
 function rowButton(index: number): HTMLElement | null | undefined {
-  return root.value?.querySelector<HTMLElement>(`button[data-row="${index}"]`);
+  return root.value?.querySelector<HTMLElement>(
+    `[role="row"][data-row="${index}"]`,
+  );
 }
 
 // A row outside the rendered window is scrolled in first; focusing a rendered
@@ -161,9 +173,15 @@ function onKeydown(event: KeyboardEvent, index: number): void {
   if (!action) return;
   event.preventDefault();
   switch (action.kind) {
-    case "focus":
+    case "focus": {
       void focusRow(action.index);
+      // The current file follows the arrows; a folder only takes focus, as
+      // selecting one would open it.
+      const entry = props.entries[action.index];
+      if (entry && !entry.isDir && entry.path !== props.selectedPath)
+        emit("select", entry);
       break;
+    }
     case "open": {
       const entry = props.entries[action.index];
       emit("open", entry);
@@ -192,8 +210,13 @@ function onKeydown(event: KeyboardEvent, index: number): void {
 }
 
 // After navigating, focus lands on the folder just left, or on the first row.
+// With no rows, focus holds on the list itself so the pane's keys (Alt+←,
+// F7, …) keep working instead of falling to the page.
 function focusEntry(path?: string): void {
-  if (!props.entries.length) return;
+  if (!props.entries.length) {
+    root.value?.focus({ preventScroll: true });
+    return;
+  }
   void focusRow(path ? (indexOf.value.get(path) ?? 0) : 0);
 }
 
@@ -201,9 +224,26 @@ function focusEntry(path?: string): void {
 // (the next one when the row it was opened on is gone).
 function focusActive(): void {
   if (props.entries.length) void focusRow(active.value);
+  else root.value?.focus({ preventScroll: true });
 }
 
 defineExpose({ focusEntry, focusActive });
+
+function onRowClick(event: MouseEvent, entry: FileEntry): void {
+  const index = rowIndex(entry);
+  if (props.selectable && (event.ctrlKey || event.metaKey)) {
+    emit("toggle", entry);
+    return;
+  }
+  if (props.selectable && event.shiftKey) {
+    emit("select-range", keyboard.rangeTo(index));
+    return;
+  }
+  // A plain click anchors the next Shift-click range, as Space does.
+  keyboard.handle(new KeyboardEvent("keydown", { key: " " }), index);
+  if (entry.isDir) emit("open", entry);
+  else emit("select", entry);
+}
 
 // Shift-click on a checkbox selects everything from the last one clicked.
 function onCheckClick(event: MouseEvent, index: number): void {
@@ -218,7 +258,12 @@ function onCheckClick(event: MouseEvent, index: number): void {
 </script>
 
 <template>
-  <div ref="root" class="@container flex h-full min-h-0 flex-col">
+  <div
+    ref="root"
+    tabindex="-1"
+    class="flex h-full min-h-0 flex-col outline-none"
+    :style="{ '--file-cols': cols.template.value }"
+  >
     <SkeletonList v-if="loading" />
     <PanelError
       v-else-if="error"
@@ -231,142 +276,73 @@ function onCheckClick(event: MouseEvent, index: number): void {
       :text="emptyText"
       :can-upload="canUpload"
     />
-    <template v-else>
+    <div
+      v-else
+      role="grid"
+      aria-label="Files"
+      :aria-rowcount="entries.length + 1"
+      :aria-multiselectable="selectable || undefined"
+      class="flex min-h-0 flex-1 flex-col overflow-x-auto"
+    >
       <FileListHeader
+        :columns="cols.columns.value"
         :sort-key="sortKey"
         :sort-dir="sortDir"
         :selectable="selectable"
         :all-selected="allSelected"
         :some-selected="someSelected"
-        :show-mode="showMode"
-        :show-owner="showOwner"
         @sort="emit('sort', $event)"
         @toggle-all="emit('toggle-all')"
+        @resize="cols.resize"
+        @move="cols.move"
       />
-      <div class="min-h-0 flex-1 overflow-y-auto">
-        <VirtualScroller
-          ref="scroller"
-          :items="entries"
-          :item-size="ROW_HEIGHT"
-          :disabled="!virtualized"
-          scroll-height="100%"
-          class="h-full"
-          @scroll-index-change="onScrollIndexChange"
+      <VirtualScroller
+        ref="scroller"
+        :items="entries"
+        :item-size="ROW_HEIGHT"
+        :disabled="!virtualized"
+        :tabindex="-1"
+        scroll-height="100%"
+        class="min-h-0 flex-1"
+        @scroll-index-change="onScrollIndexChange"
+      >
+        <template
+          #content="{ items: rows, styleClass, contentRef, contentStyle }"
         >
-          <template
-            #content="{ items: rows, styleClass, contentRef, contentStyle }"
+          <div
+            :ref="contentRef"
+            role="rowgroup"
+            :class="styleClass"
+            :style="contentStyle"
           >
-            <ul
-              :ref="contentRef"
-              :class="[
-                styleClass,
-                'divide-y divide-surface-100 dark:divide-surface-800/70',
-              ]"
-              :style="contentStyle"
-              aria-label="Files"
-            >
-              <li
-                v-for="entry in rows as FileEntry[]"
-                :key="entry.path"
-                class="group flex items-center transition-colors hover:bg-surface-100 dark:hover:bg-surface-800"
-                :class="
-                  selectedPath === entry.path
-                    ? 'bg-primary-50 dark:bg-primary-500/10'
-                    : ''
-                "
-                :style="virtualized ? { height: `${ROW_HEIGHT}px` } : undefined"
-                @contextmenu.prevent="emit('context', $event, entry)"
-              >
-                <span
-                  v-if="selectable"
-                  data-check
-                  class="flex shrink-0 items-center pl-3"
-                  @click.capture="onCheckClick($event, rowIndex(entry))"
-                  @click.stop
-                >
-                  <Checkbox
-                    :model-value="selectedPaths.has(entry.path)"
-                    binary
-                    :tabindex="-1"
-                    :aria-label="`Select ${entry.name}`"
-                    @update:model-value="emit('toggle', entry)"
-                  />
-                </span>
-                <button
-                  type="button"
-                  :data-row="rowIndex(entry)"
-                  :tabindex="
-                    rowIndex(entry) === tabStop(rows as FileEntry[]) ? 0 : -1
-                  "
-                  :aria-current="
-                    selectedPath === entry.path ? 'true' : undefined
-                  "
-                  class="flex w-full min-w-0 items-center gap-2 px-3 py-2 text-left text-sm transition-colors focus-visible:ring-2 focus-visible:ring-primary-500/35 focus-visible:outline-none focus-visible:ring-inset"
-                  :class="
-                    selectedPath === entry.path
-                      ? 'text-primary-700 dark:text-primary-200'
-                      : ''
-                  "
-                  :aria-label="
-                    entry.isDir ? `Open ${entry.name}` : `Select ${entry.name}`
-                  "
-                  :title="entry.path"
-                  @click="
-                    entry.isDir ? emit('open', entry) : emit('select', entry)
-                  "
-                  @dblclick="emit('open', entry)"
-                  @focus="setActive(rowIndex(entry))"
-                  @keydown="onKeydown($event, rowIndex(entry))"
-                >
-                  <AppIcon
-                    :icon="{
-                      type: 'lucide',
-                      value: iconFor(entry.name, entry.isDir),
-                    }"
-                    :size="16"
-                    class="shrink-0"
-                    :class="
-                      entry.isDir
-                        ? 'text-amber-500 dark:text-amber-400'
-                        : 'text-muted-color group-hover:text-surface-600 dark:group-hover:text-surface-300'
-                    "
-                  />
-                  <span
-                    class="min-w-0 flex-1 truncate text-surface-700 dark:text-surface-200"
-                    :class="entry.name.startsWith('.') ? 'opacity-70' : ''"
-                    :title="entry.name"
-                  >
-                    {{ entry.name }}
-                  </span>
-                  <span
-                    v-if="showMode"
-                    class="w-24 shrink-0 truncate font-mono text-xs text-muted-color @max-2xl:hidden"
-                  >
-                    {{ entry.mode ?? "" }}
-                  </span>
-                  <span
-                    v-if="showOwner"
-                    class="w-28 shrink-0 truncate text-xs text-muted-color @max-2xl:hidden"
-                    :title="ownerLabel(entry)"
-                  >
-                    {{ ownerLabel(entry) }}
-                  </span>
-                  <span
-                    class="w-32 shrink-0 text-right text-xs whitespace-nowrap text-muted-color tabular-nums @max-sm:hidden"
-                  >
-                    {{ entry.modTime ? formatDate(entry.modTime) : "" }}
-                  </span>
-                  <span
-                    class="w-16 shrink-0 text-right text-xs whitespace-nowrap text-muted-color tabular-nums"
-                  >
-                    {{ entry.isDir ? "" : formatBytes(entry.size) }}
-                  </span>
-                </button>
-              </li>
-            </ul>
-          </template>
-        </VirtualScroller>
-      </div>
-    </template>
+            <FileEntryRow
+              v-for="entry in rows as FileEntry[]"
+              :key="entry.path"
+              :entry="entry"
+              :index="rowIndex(entry)"
+              :columns="cols.columns.value"
+              :active="rowIndex(entry) === tabStop(rows as FileEntry[])"
+              :current="selectedPath === entry.path"
+              :checked="selectedPaths.has(entry.path)"
+              :selectable="selectable"
+              :drop-target="drag.over.value === entry.path"
+              :draggable="drag.draggable(entry)"
+              :height="virtualized ? ROW_HEIGHT : undefined"
+              @activate="onRowClick($event, entry)"
+              @open="emit('open', entry)"
+              @focus="setActive(rowIndex(entry))"
+              @keydown="onKeydown($event, rowIndex(entry))"
+              @context="emit('context', $event, entry)"
+              @check="onCheckClick($event, rowIndex(entry))"
+              @toggle="emit('toggle', entry)"
+              @dragstart="drag.start($event, entry)"
+              @dragover="drag.enter($event, entry)"
+              @dragleave="drag.leave(entry)"
+              @drop="drag.drop($event, entry)"
+            />
+          </div>
+        </template>
+      </VirtualScroller>
+    </div>
   </div>
 </template>

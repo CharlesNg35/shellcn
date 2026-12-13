@@ -16,6 +16,7 @@ export interface FileRoutes {
   move: ComputedRef<string | undefined>;
   copy: ComputedRef<string | undefined>;
   chmod: ComputedRef<string | undefined>;
+  chown: ComputedRef<string | undefined>;
   archive: ComputedRef<string | undefined>;
   search: ComputedRef<string | undefined>;
   writable: ComputedRef<boolean>;
@@ -27,6 +28,7 @@ export interface FileRoutes {
   canMove: ComputedRef<boolean>;
   canCopy: ComputedRef<boolean>;
   canChmod: ComputedRef<boolean>;
+  canChown: ComputedRef<boolean>;
   canArchive: ComputedRef<boolean>;
   canSearch: ComputedRef<boolean>;
   blockedReason: ComputedRef<string | undefined>;
@@ -61,6 +63,7 @@ export function useFileRoutes(
   const move = route("move");
   const copy = route("copy");
   const chmod = route("chmod");
+  const chown = route("chown");
   const archive = route("archive");
   const search = route("search");
   const upload = computed(() => config.value?.upload?.routeId);
@@ -81,6 +84,7 @@ export function useFileRoutes(
   const canMove = writableRoute(move);
   const canCopy = writableRoute(copy);
   const canChmod = writableRoute(chmod);
+  const canChown = writableRoute(chown);
   const canArchive = computed(() => Boolean(archive.value));
   const canSearch = computed(() => Boolean(search.value));
   const selectable = computed(
@@ -89,6 +93,7 @@ export function useFileRoutes(
       canMove.value ||
       canCopy.value ||
       canChmod.value ||
+      canChown.value ||
       canArchive.value,
   );
 
@@ -118,6 +123,7 @@ export function useFileRoutes(
     move,
     copy,
     chmod,
+    chown,
     archive,
     search,
     writable,
@@ -129,6 +135,7 @@ export function useFileRoutes(
     canMove,
     canCopy,
     canChmod,
+    canChown,
     canArchive,
     canSearch,
     blockedReason,

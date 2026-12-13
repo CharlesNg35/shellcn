@@ -6,14 +6,16 @@ import { uniqueName } from "../fixtures";
 import { startPerf } from "../perf";
 import { snap } from "../snap";
 import { expect, main, test } from "../smoke";
-import { openFolder } from "./browser";
+import { keepPreviewOpen, openFolder } from "./browser";
+
+test.beforeEach(({ page }) => keepPreviewOpen(page));
 
 function sh(script: string): string {
   return docker("exec", targetContainer("sftp"), "sh", "-c", script);
 }
 
 function row(page: Page, label: string) {
-  return main(page).getByRole("button", { name: label, exact: true });
+  return main(page).getByRole("row", { name: label, exact: true });
 }
 
 // A toast is up and hovered (which pauses it) while the user reaches for a
@@ -106,7 +108,7 @@ test("transfers: several files upload with their own progress, cancel and retry"
   await tray(page)
     .getByRole("button", { name: "Retry upload of two.bin" })
     .click();
-  await expect(row(page, "Select two.bin")).toBeVisible({ timeout: 60_000 });
+  await expect(row(page, "two.bin")).toBeVisible({ timeout: 60_000 });
   expect(sh(`stat -c %s ${dir}/two.bin`).trim()).toBe(String(2 << 20));
 });
 
@@ -157,7 +159,7 @@ test("transfers: a dropped folder keeps its tree, empty folders included", async
   await expect(page.getByText("Uploaded 2 files.").last()).toBeVisible({
     timeout: 30_000,
   });
-  await expect(row(page, "Open album")).toBeVisible();
+  await expect(row(page, "album")).toBeVisible();
   expect(sh(`cat ${dir}/album/2024/summer/beach.txt`)).toBe("sand");
   expect(sh(`cat ${dir}/album/cover.txt`)).toBe("cover");
   await expect(tray(page)).toContainText("album/2024/summer/beach.txt");
@@ -172,7 +174,7 @@ test("transfers: a download shows its progress and saves the exact bytes", async
   sh(`head -c 3145728 /dev/urandom > ${dir}/blob.bin`);
   const expected = sh(`sha256sum ${dir}/blob.bin`).split(" ")[0];
   await main(page).getByRole("button", { name: "Refresh folder" }).click();
-  await row(page, "Select blob.bin").click();
+  await row(page, "blob.bin").click();
 
   const download = page.waitForEvent("download");
   await main(page)
@@ -210,13 +212,13 @@ test("files: recursive search finds names in subfolders and shows a hit in place
   await snap(page, "search results");
 
   await results
-    .getByRole("button", { name: `Show /data/${work}/a/b/c/Target.conf` })
+    .getByRole("option", { name: `/data/${work}/a/b/c/Target.conf` })
     .click();
   await expect(results).toBeHidden();
   await expect(
     main(page).getByRole("navigation", { name: "Breadcrumb" }),
   ).toContainText("c");
-  await expect(row(page, "Select Target.conf")).toHaveAttribute(
+  await expect(row(page, "Target.conf")).toHaveAttribute(
     "aria-current",
     "true",
   );
@@ -234,27 +236,22 @@ test("files: hidden files, sortable columns and a typed path", async ({
   );
   await main(page).getByRole("button", { name: "Refresh folder" }).click();
 
-  await expect(row(page, "Select file2.txt")).toBeVisible();
-  await expect(row(page, "Select .secret")).toHaveCount(0);
+  await expect(row(page, "file2.txt")).toBeVisible();
+  await expect(row(page, ".secret")).toHaveCount(0);
   await expect(main(page).getByText("1 hidden")).toBeVisible();
   await main(page).getByRole("button", { name: "Show hidden files" }).click();
-  await expect(row(page, "Select .secret")).toBeVisible();
+  await expect(row(page, ".secret")).toBeVisible();
 
   const order = () =>
     main(page)
-      .locator("button[data-row]")
+      .locator('[role="row"][data-row]')
       .evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")));
-  expect(await order()).toEqual([
-    "Open deep",
-    "Select .secret",
-    "Select file2.txt",
-    "Select file10.txt",
-  ]);
+  expect(await order()).toEqual(["deep", ".secret", "file2.txt", "file10.txt"]);
   await main(page).getByRole("button", { name: "Sort by size" }).click();
   expect((await order()).slice(1)).toEqual([
-    "Select file2.txt",
-    "Select file10.txt",
-    "Select .secret",
+    "file2.txt",
+    "file10.txt",
+    ".secret",
   ]);
   // The fixture chroots SFTP, so the account files are out of reach and the
   // owner falls back to its id; shell/ssh.live.ts covers named owners.
@@ -266,7 +263,7 @@ test("files: hidden files, sortable columns and a typed path", async ({
   await expect(main(page).getByText(/^-rw/).first()).toBeVisible();
   await snap(page, "columns and hidden");
 
-  await row(page, "Select file2.txt").focus();
+  await row(page, "file2.txt").focus();
   await page.keyboard.press("ControlOrMeta+l");
   const path = main(page).getByRole("textbox", { name: "Folder path" });
   await expect(path).toBeFocused();
@@ -309,7 +306,7 @@ test("files: a 5000-entry folder sorts and filters without jank", async ({
   await main(page)
     .getByRole("searchbox", { name: "Filter files" })
     .fill("f4999");
-  await expect(row(page, "Select f4999.txt")).toBeVisible();
+  await expect(row(page, "f4999.txt")).toBeVisible();
   const perf = await stop();
   test.info().annotations.push({
     type: "perf",
@@ -342,25 +339,25 @@ test("files: sort, typed path and recursive search work from the keyboard alone"
   );
   await main(page).getByRole("button", { name: "Refresh folder" }).focus();
   await page.keyboard.press("Enter");
-  await expect(row(page, "Select a.txt")).toBeVisible();
+  await expect(row(page, "a.txt")).toBeVisible();
 
   await tabTo(page, /^Sort by size/);
   await page.keyboard.press("Enter");
-  const first = main(page).locator("button[data-row]").nth(1);
-  await expect(first).toHaveAttribute("aria-label", "Select b.txt");
+  const first = main(page).locator('[role="row"][data-row]').nth(1);
+  await expect(first).toHaveAttribute("aria-label", "b.txt");
   await page.keyboard.press("Enter");
-  await expect(first).toHaveAttribute("aria-label", "Select a.txt");
+  await expect(first).toHaveAttribute("aria-label", "a.txt");
 
   // The list is one tab stop; arrows move between rows.
-  await tabTo(page, /^(Open|Select) /);
+  await tabTo(page, /^(sub|a\.txt|b\.txt)$/);
   await page.keyboard.press("ArrowDown");
-  await expect(row(page, "Select a.txt")).toBeFocused();
+  await expect(row(page, "a.txt")).toBeFocused();
   await page.keyboard.press("Shift+F10");
   const rowMenu = page.locator('[data-test="grid-row-menu"]');
   await expect(rowMenu.getByText("Copy path")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(rowMenu).toBeHidden();
-  await expect(row(page, "Select a.txt")).toBeFocused();
+  await expect(row(page, "a.txt")).toBeFocused();
 
   await page.keyboard.press("ControlOrMeta+l");
   const path = main(page).getByRole("textbox", { name: "Folder path" });

@@ -8,6 +8,7 @@ export type FilePanelOperation =
   | "rename"
   | "delete"
   | "chmod"
+  | "chown"
   | "move"
   | "copy"
   | "archive"

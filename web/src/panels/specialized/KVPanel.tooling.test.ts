@@ -126,8 +126,11 @@ describe("KVPanel tooling", () => {
     const forced = calls.filter((c) => c.url.includes("kv.write")).at(-1)!;
     expect(forced.body?.force).toBe(true);
     expect(
-      (w.vm as unknown as { $: { setupState: { conflictOpen: boolean } } }).$
-        .setupState.conflictOpen,
+      (
+        w.vm as unknown as {
+          $: { setupState: { writes: { conflictOpen: { value: boolean } } } };
+        }
+      ).$.setupState.writes.conflictOpen.value,
     ).toBe(false);
     w.unmount();
   });
