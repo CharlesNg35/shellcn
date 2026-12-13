@@ -1,3 +1,4 @@
+import { liveShot } from "../screens";
 import { expect, test } from "../smoke";
 
 test("Tab from a tab lands on its panel's first control, or on the panel when text leads", async ({
@@ -17,6 +18,10 @@ test("Tab from a tab lands on its panel's first control, or on the panel when te
   await page.keyboard.press("Tab");
   const panel = page.getByRole("tabpanel");
   await expect(panel).toBeFocused();
-  const ring = await panel.evaluate((el) => getComputedStyle(el).boxShadow);
+  const ring = await panel.evaluate((el) => getComputedStyle(el).outlineStyle);
   expect(ring).not.toBe("none");
+  await liveShot(page, "tabpanel-focus-ring", async () => {
+    await overview.focus();
+    await page.keyboard.press("Tab");
+  });
 });

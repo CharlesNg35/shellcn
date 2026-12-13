@@ -1078,11 +1078,12 @@ export const primeVuePassthrough = {
   tab: {
     root: "-mb-px flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap border-b-2 border-transparent px-3 py-2 text-sm font-medium text-surface-500 transition-colors dark:text-surface-400 hover:text-surface-800 data-[p-active=true]:border-primary-500 data-[p-active=true]:text-surface-900 dark:hover:text-surface-200 dark:data-[p-active=true]:text-surface-0",
   },
-  tabpanels: { root: "min-h-0 flex-1 overflow-auto pt-4" },
+  // The inner band leaves room for a panel's focus outline inside the scroll
+  // box, clear of the panel's text.
+  tabpanels: { root: "min-h-0 flex-1 overflow-auto px-1.5 pt-4 pb-1.5" },
   tabpanel: {
     root: {
-      class:
-        "h-full rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-inset",
+      class: "h-full",
       onFocus: onTabPanelFocus,
     },
   },
