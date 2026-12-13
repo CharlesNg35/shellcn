@@ -1,4 +1,4 @@
-import { computed, watch, type Ref } from "vue";
+import { computed, onScopeDispose, watch, type Ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useWorkspaceStore } from "../stores/workspace";
 import { parseView, serializeView } from "../stores/workspaceUrl";
@@ -15,6 +15,25 @@ export function useWorkspaceUrlSync({ connectionId, projection }: Options) {
   const route = useRoute();
   const router = useRouter();
   const ws = useWorkspaceStore();
+
+  // A workspace is kept alive per path, so it only owns the URL while its own
+  // path is current and no navigation away is in flight: a query-only replace
+  // issued then would cancel that navigation or land on another page.
+  const ownPath = route.path;
+  let leaving = false;
+  const offBefore = router.beforeEach((to, from) => {
+    if (from.path === ownPath && to.path !== ownPath) leaving = true;
+  });
+  const offAfter = router.afterEach(() => {
+    leaving = false;
+  });
+  onScopeDispose(() => {
+    offBefore();
+    offAfter();
+  });
+  function ownsUrl(): boolean {
+    return !leaving && router.currentRoute.value.path === ownPath;
+  }
 
   const activeLocator = computed<string | undefined>(() => {
     const proj = projection.value;
@@ -60,7 +79,7 @@ export function useWorkspaceUrlSync({ connectionId, projection }: Options) {
 
   watch(activeLocator, (loc) => {
     const proj = projection.value;
-    if (!proj) return;
+    if (!proj || !ownsUrl()) return;
 
     const id = connectionId();
     const currentOwner =
@@ -97,6 +116,7 @@ export function useWorkspaceUrlSync({ connectionId, projection }: Options) {
   watch(
     () => route.query.v,
     (raw) => {
+      if (!ownsUrl()) return;
       const v = typeof raw === "string" ? raw : undefined;
       const owner =
         typeof route.query.vc === "string" ? route.query.vc : undefined;

@@ -133,4 +133,64 @@ describe("useWorkspaceUrlSync", () => {
 
     expect(useWorkspaceStore().activeView("c1")).toBeUndefined();
   });
+
+  it("does not cancel a navigation away by writing its view to the URL", async () => {
+    let finishLoading: () => void = () => {};
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: "/", component: { template: "<div />" } },
+        {
+          path: "/home",
+          component: () =>
+            new Promise((resolve) => {
+              finishLoading = () => resolve({ template: "<div />" });
+            }),
+        },
+      ],
+    });
+    await router.push("/");
+    const wrapper = mountSync(router);
+    await flushPromises();
+
+    const leaving = router.push("/home");
+    await flushPromises();
+    useWorkspaceStore().openView("c1", {
+      id: "group:containers",
+      title: "Containers",
+      kind: "list",
+      groupKey: "containers",
+    });
+    await flushPromises();
+    finishLoading();
+    await leaving;
+
+    expect(router.currentRoute.value.path).toBe("/home");
+    expect(router.currentRoute.value.query.v).toBeUndefined();
+    wrapper.unmount();
+  });
+
+  it("leaves another page's URL alone while kept alive in the background", async () => {
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: "/", component: { template: "<div />" } },
+        { path: "/other", component: { template: "<div />" } },
+      ],
+    });
+    await router.push("/");
+    const wrapper = mountSync(router);
+    await router.push("/other");
+
+    useWorkspaceStore().openView("c1", {
+      id: "group:containers",
+      title: "Containers",
+      kind: "list",
+      groupKey: "containers",
+    });
+    await flushPromises();
+
+    expect(router.currentRoute.value.fullPath).toBe("/other");
+    wrapper.unmount();
+  });
 });
