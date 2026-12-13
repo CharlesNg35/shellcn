@@ -187,16 +187,17 @@ func sessionDetailConfig() plugin.ObjectDetailConfig {
 func activitySummaryConfig() plugin.ObjectDetailConfig {
 	return plugin.ObjectDetailConfig{
 		Sections: []plugin.ObjectDetailSection{
-			{Title: "Connections", Fields: []plugin.ObjectDetailField{
-				{Key: "total", Label: "Client sessions", Type: plugin.ColumnNumber},
-				{Key: "max_connections", Label: "Max connections", Type: plugin.ColumnNumber},
-				{Key: "usage", Label: "Usage", Type: plugin.ColumnPercent},
+			{Title: "Connections", Layout: plugin.SectionStats, Fields: []plugin.ObjectDetailField{
+				{Key: "usage", Label: "Client sessions", Type: plugin.ColumnPercent, Usage: &plugin.UsageSpec{
+					UsedKey: "total", TotalKey: "max_connections",
+					UsedType: plugin.ColumnNumber, TotalType: plugin.ColumnNumber, WarnAt: 80, CriticalAt: 95,
+				}},
 				{Key: "active", Label: "Active", Type: plugin.ColumnNumber},
 				{Key: "idle", Label: "Idle", Type: plugin.ColumnNumber},
 				{Key: "idle_in_transaction", Label: "Idle in transaction", Type: plugin.ColumnNumber},
 				{Key: "waiting_on_locks", Label: "Waiting on locks", Type: plugin.ColumnNumber},
 			}},
-			{Title: "Longest running", Fields: []plugin.ObjectDetailField{
+			{Title: "Longest running", Layout: plugin.SectionStats, Fields: []plugin.ObjectDetailField{
 				{Key: "longest_query_seconds", Label: "Query", Type: plugin.ColumnDuration},
 				{Key: "longest_xact_seconds", Label: "Transaction", Type: plugin.ColumnDuration},
 			}},

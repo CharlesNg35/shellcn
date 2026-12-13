@@ -58,7 +58,7 @@ test("a truncated text preview is read-only and never saved back", async ({
 
   await expect(page.getByText(/too large to edit inline/)).toBeVisible();
   await expect(
-    page.getByText(/Showing the first 1024\.0 KB of 1\.9 MB/),
+    page.getByText(/Showing the first 1024\.0 KiB of 1\.9 MiB/),
   ).toBeVisible();
   await expect(page.getByRole("button", { name: "Save" })).toHaveCount(0);
   await expect(

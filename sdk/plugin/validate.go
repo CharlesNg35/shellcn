@@ -888,6 +888,18 @@ func checkPanelConfigRoutes(
 		if c.Watch != nil {
 			checkStreamSource(ctx+" watch", c.Watch)
 		}
+		for i, sec := range c.Sections {
+			switch sec.Layout {
+			case "", SectionList, SectionStats:
+			default:
+				add("%s section[%d] layout %q is not list or stats", ctx, i, sec.Layout)
+			}
+			for _, f := range sec.Fields {
+				if f.Precision != nil && (*f.Precision < 0 || *f.Precision > 6) {
+					add("%s field %q precision %d is outside 0..6", ctx, f.Key, *f.Precision)
+				}
+			}
+		}
 	case TimelineConfig:
 		if c.Watch != nil {
 			checkStreamSource(ctx+" watch", c.Watch)

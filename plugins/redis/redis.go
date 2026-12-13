@@ -104,10 +104,12 @@ func overviewDetailConfig() plugin.ObjectDetailConfig {
 				{Key: "database", Label: "Database", Type: plugin.ColumnNumber},
 				{Key: "readOnly", Label: "Read only", Type: plugin.ColumnBool},
 			}},
-			{Title: "Activity", Fields: []plugin.ObjectDetailField{
+			{Title: "Activity", Layout: plugin.SectionStats, Fields: []plugin.ObjectDetailField{
 				{Key: "role", Label: "Role", Type: plugin.ColumnBadge},
 				{Key: "connected_clients", Label: "Clients", Type: plugin.ColumnNumber},
-				{Key: "instantaneous_ops_per_sec", Label: "Ops/sec", Type: plugin.ColumnNumber},
+				{Key: "instantaneous_ops_per_sec", Label: "Throughput", Type: plugin.ColumnNumber, Unit: "ops/s"},
+				{Key: "used_memory", Label: "Memory", Type: plugin.ColumnBytes},
+				{Key: "total_commands_processed", Label: "Commands", Type: plugin.ColumnNumber},
 			}},
 		},
 	}

@@ -1,3 +1,4 @@
+import { formatBytes as formatSize } from "@/lib/format";
 import { watch, type Ref } from "vue";
 import { useNotify } from "@/composables/useNotify";
 
@@ -32,15 +33,4 @@ export function useRecordingFeedback(
         "The desktop recording could not be saved.",
       );
   });
-}
-
-function formatSize(bytes: number): string {
-  const units = ["B", "KB", "MB", "GB", "TB"];
-  let v = bytes;
-  let u = 0;
-  while (v >= 1024 && u < units.length - 1) {
-    v /= 1024;
-    u++;
-  }
-  return `${v.toFixed(u === 0 ? 0 : 1)} ${units[u]}`;
 }

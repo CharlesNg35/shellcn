@@ -190,6 +190,17 @@ func TestValidateRejectsBadManifests(t *testing.T) {
 				Insert:   &plugin.DataSource{RouteID: "x.list"},
 			}}}
 		}},
+		{"object detail section layout must be known", "layout \"grid\" is not list or stats", func(m *plugin.Manifest, _ *[]plugin.Route) {
+			m.Tabs = []plugin.Panel{{Key: "d", Label: "D", Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "x.list"}, Config: plugin.ObjectDetailConfig{
+				Sections: []plugin.ObjectDetailSection{{Layout: "grid"}},
+			}}}
+		}},
+		{"object detail precision must be bounded", "precision 9 is outside 0..6", func(m *plugin.Manifest, _ *[]plugin.Route) {
+			nine := 9
+			m.Tabs = []plugin.Panel{{Key: "d", Label: "D", Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "x.list"}, Config: plugin.ObjectDetailConfig{
+				Sections: []plugin.ObjectDetailSection{{Fields: []plugin.ObjectDetailField{{Key: "n", Precision: &nine}}}},
+			}}}
+		}},
 		{"table watch source must be stream", "invalid stream method", func(m *plugin.Manifest, _ *[]plugin.Route) {
 			m.Tabs = []plugin.Panel{{Key: "table", Label: "Table", Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "x.list"}, Config: plugin.TableConfig{
 				Watch: &plugin.DataSource{RouteID: "x.list"},

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatBytes, formatDurationMs } from "@/lib/format";
 import { computed, ref } from "vue";
 import DataTable from "primevue/datatable";
 import Column from "primevue/column";
@@ -81,23 +82,12 @@ function classLabel(c: RecordingClass): string {
   return c === RecordingClass.Desktop ? "Desktop" : "Terminal";
 }
 
-function formatBytes(n: number): string {
-  if (!n) return "—";
-  const units = ["B", "KB", "MB", "GB"];
-  let v = n;
-  let u = 0;
-  while (v >= 1024 && u < units.length - 1) {
-    v /= 1024;
-    u++;
-  }
-  return `${v.toFixed(u === 0 ? 0 : 1)} ${units[u]}`;
+function sizeText(n: number): string {
+  return n ? formatBytes(n) : "—";
 }
 
-function formatDuration(ms: number): string {
-  if (!ms) return "—";
-  const s = Math.round(ms / 1000);
-  const m = Math.floor(s / 60);
-  return m > 0 ? `${m}m ${s % 60}s` : `${s}s`;
+function durationText(ms: number): string {
+  return ms ? formatDurationMs(ms) : "—";
 }
 
 function formatTime(iso: string): string {
@@ -153,12 +143,12 @@ function formatTime(iso: string): string {
     </Column>
     <Column header="Duration">
       <template #body="{ data }">
-        {{ formatDuration((data as RecordingSummary).durationMs) }}
+        {{ durationText((data as RecordingSummary).durationMs) }}
       </template>
     </Column>
     <Column header="Size">
       <template #body="{ data }">
-        {{ formatBytes((data as RecordingSummary).size) }}
+        {{ sizeText((data as RecordingSummary).size) }}
       </template>
     </Column>
     <Column header="Status">

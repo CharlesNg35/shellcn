@@ -381,6 +381,8 @@ export interface ObjectDetailField {
   type?: ColumnType;
   usage?: UsageSpec;
   copy?: boolean;
+  unit?: string;
+  precision?: number;
   redacted?: boolean;
   reveal?: string;
   severities?: Record<string, Severity>;
@@ -400,8 +402,15 @@ export interface UsageSpec {
 
 export type MetricUsage = ObjectDetailField;
 
+export const SectionLayout = {
+  List: "list",
+  Stats: "stats",
+} as const;
+export type SectionLayout = (typeof SectionLayout)[keyof typeof SectionLayout];
+
 export interface ObjectDetailSection {
   title?: string;
+  layout?: SectionLayout;
   fields?: ObjectDetailField[];
 }
 

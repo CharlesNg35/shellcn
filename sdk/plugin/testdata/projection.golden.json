@@ -1119,6 +1119,9 @@
               "label": {
                 "type": "string"
               },
+              "precision": {
+                "type": "number"
+              },
               "redacted": {
                 "type": "boolean"
               },
@@ -1134,6 +1137,9 @@
                 }
               },
               "type": {
+                "type": "string"
+              },
+              "unit": {
                 "type": "string"
               },
               "usage": {
@@ -1201,6 +1207,9 @@
                     "label": {
                       "type": "string"
                     },
+                    "precision": {
+                      "type": "number"
+                    },
                     "redacted": {
                       "type": "boolean"
                     },
@@ -1216,6 +1225,9 @@
                       }
                     },
                     "type": {
+                      "type": "string"
+                    },
+                    "unit": {
                       "type": "string"
                     },
                     "usage": {
@@ -1255,6 +1267,13 @@
                     "key"
                   ]
                 }
+              },
+              "layout": {
+                "type": "string",
+                "enum": [
+                  "list",
+                  "stats"
+                ]
               },
               "title": {
                 "type": "string"

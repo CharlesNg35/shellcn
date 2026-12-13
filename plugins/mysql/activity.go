@@ -175,10 +175,11 @@ func threadDetailConfig() plugin.ObjectDetailConfig {
 func activitySummaryConfig() plugin.ObjectDetailConfig {
 	return plugin.ObjectDetailConfig{
 		Sections: []plugin.ObjectDetailSection{
-			{Title: "Connections", Fields: []plugin.ObjectDetailField{
-				{Key: "threads_connected", Label: "Connected", Type: plugin.ColumnNumber},
-				{Key: "max_connections", Label: "Max connections", Type: plugin.ColumnNumber},
-				{Key: "usage", Label: "Usage", Type: plugin.ColumnPercent},
+			{Title: "Connections", Layout: plugin.SectionStats, Fields: []plugin.ObjectDetailField{
+				{Key: "usage", Label: "Connected", Type: plugin.ColumnPercent, Usage: &plugin.UsageSpec{
+					UsedKey: "threads_connected", TotalKey: "max_connections",
+					UsedType: plugin.ColumnNumber, TotalType: plugin.ColumnNumber, WarnAt: 80, CriticalAt: 95,
+				}},
 				{Key: "threads_running", Label: "Running", Type: plugin.ColumnNumber},
 				{Key: "max_used_connections", Label: "Peak connected", Type: plugin.ColumnNumber},
 				{Key: "aborted_connects", Label: "Aborted connects", Type: plugin.ColumnNumber},
