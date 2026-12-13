@@ -15,7 +15,8 @@ import (
 type StreamClient struct {
 	t      testing.TB
 	in     *io.PipeWriter
-	out    *bufio.Scanner
+	frames chan []byte
+	outErr error
 	cancel context.CancelFunc
 	done   chan error
 	err    error
@@ -37,8 +38,19 @@ func OpenStream(t testing.TB, rc *plugin.RequestContext, handler func(*plugin.Re
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
 	ctx, cancel := context.WithCancel(rc.Ctx)
-	c := &StreamClient{t: t, in: inW, out: bufio.NewScanner(outR), cancel: cancel, done: make(chan error, 1)}
-	c.out.Buffer(make([]byte, 0, 64*1024), 64<<20)
+	c := &StreamClient{t: t, in: inW, frames: make(chan []byte, 1024), cancel: cancel, done: make(chan error, 1)}
+	// Reading the handler's frames ahead keeps a handler that writes before it
+	// reads (a greeting frame) from deadlocking against Send.
+	go func() {
+		out := bufio.NewScanner(outR)
+		out.Buffer(make([]byte, 0, 64*1024), 64<<20)
+		for out.Scan() {
+			c.frames <- append([]byte(nil), out.Bytes()...)
+		}
+		c.outErr = out.Err()
+		close(c.frames)
+		_, _ = io.Copy(io.Discard, outR)
+	}()
 	go func() {
 		err := handler(rc, &pipeStream{Reader: inR, w: outW, ctx: ctx})
 		_ = outW.Close()
@@ -61,11 +73,12 @@ func (c *StreamClient) Send(frame any) {
 
 func (c *StreamClient) Next() map[string]any {
 	c.t.Helper()
-	if !c.out.Scan() {
-		c.t.Fatalf("stream closed without a frame: %v", c.out.Err())
+	raw, ok := <-c.frames
+	if !ok {
+		c.t.Fatalf("stream closed without a frame: %v", c.outErr)
 	}
 	var frame map[string]any
-	if err := json.Unmarshal(c.out.Bytes(), &frame); err != nil {
+	if err := json.Unmarshal(raw, &frame); err != nil {
 		c.t.Fatalf("stream frame is not JSON: %v", err)
 	}
 	return frame

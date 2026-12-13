@@ -27,12 +27,7 @@ func ResourceOverview(rc *plugin.RequestContext) (any, error) {
 }
 
 func overviewRecord(k kind, o obj) Row {
-	row := commonRow(o)
-	if k.extra != nil {
-		for key, val := range k.extra(o) {
-			row[key] = val
-		}
-	}
+	row := kindRow(k, o)
 	out := Row{
 		"apiVersion":      str(o, "apiVersion"),
 		"kind":            str(o, "kind"),

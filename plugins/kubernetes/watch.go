@@ -162,12 +162,7 @@ func watchFrame(k kind, ev watch.Event) *plugin.ResourceEvent {
 		return nil
 	}
 	o := u.UnstructuredContent()
-	row := commonRow(o)
-	if k.extra != nil {
-		for key, val := range k.extra(o) {
-			row[key] = val
-		}
-	}
+	row := kindRow(k, o)
 	return &plugin.ResourceEvent{
 		Type: resourceEventType(ev.Type),
 		Ref: plugin.ResourceIdentity{

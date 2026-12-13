@@ -1,6 +1,7 @@
 package mongodb
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -90,5 +91,32 @@ func TestCommandNameKeepsTheUsersFirstKey(t *testing.T) {
 	}
 	if isReadOnlyCommand(command) {
 		t.Fatal("createIndexes is a write")
+	}
+}
+
+func TestCreateBodyKeepsBigIntegersAndExtendedJSON(t *testing.T) {
+	for name, body := range map[string]string{
+		"inline object": `{"n": 9007199254740993, "at": {"$date": "2026-01-02T03:04:05Z"}}`,
+		"text":          `"{\"n\": 9007199254740993, \"at\": {\"$date\": \"2026-01-02T03:04:05Z\"}}"`,
+	} {
+		text, err := documentText(json.RawMessage(body))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		doc, err := parseDocument(text)
+		if err != nil {
+			t.Fatalf("%s: parse: %v", name, err)
+		}
+		if got := lookup(doc, "n"); got != int64(9007199254740993) {
+			t.Errorf("%s: n = %#v, want int64 9007199254740993", name, got)
+		}
+		if _, ok := lookup(doc, "at").(bson.DateTime); !ok {
+			t.Errorf("%s: at = %#v, want a BSON date", name, lookup(doc, "at"))
+		}
+	}
+	for _, body := range []string{``, `null`, `""`} {
+		if _, err := documentText(json.RawMessage(body)); err == nil {
+			t.Errorf("document %q must be refused", body)
+		}
 	}
 }

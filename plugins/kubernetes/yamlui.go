@@ -1,6 +1,10 @@
 package kubernetes
 
-import "github.com/charlesng35/shellcn/sdk/plugin"
+import (
+	"strings"
+
+	"github.com/charlesng35/shellcn/sdk/plugin"
+)
 
 // yamlEditorConfig is the code_editor config that saves edits via server-side
 // apply (POST). RefreshField resets the editor to the canonical applied object;
@@ -94,13 +98,29 @@ func eventTimelineConfig(watch *plugin.DataSource) plugin.TimelineConfig {
 func createAction(k kind) plugin.Action {
 	cfg := yamlEditorConfig(nil)
 	cfg.OriginalKey = ""
-	cfg.SaveToast = &plugin.SaveToast{Summary: "Created " + k.title}
+	one := singularTitle(k.title)
+	cfg.SaveToast = &plugin.SaveToast{Summary: "Created " + one}
 	cfg.SaveDismiss = plugin.SaveDismissClose
 	return plugin.Action{
-		ID: "kubernetes.create." + k.name, Label: "Create " + k.title, Icon: plugin.Lucide("plus"),
+		ID: "kubernetes.create." + k.name, Label: "Create " + one, Icon: plugin.Lucide("plus"),
 		RouteID: "kubernetes.resource.template", Open: plugin.OpenDialog, Panel: plugin.PanelCodeEditor,
 		Params: map[string]string{"kind": k.name},
 		Config: cfg,
+	}
+}
+
+// singularTitle names one object of a kind from its plural list title
+// ("Network Policies" → "Network Policy"). Endpoints is its own singular.
+func singularTitle(title string) string {
+	switch {
+	case strings.HasSuffix(title, "Endpoints"):
+		return title
+	case strings.HasSuffix(title, "ies"):
+		return strings.TrimSuffix(title, "ies") + "y"
+	case strings.HasSuffix(title, "sses"):
+		return strings.TrimSuffix(title, "es")
+	default:
+		return strings.TrimSuffix(title, "s")
 	}
 }
 

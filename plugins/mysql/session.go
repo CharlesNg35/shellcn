@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"sync"
 	"time"
 
 	mysqldriver "github.com/go-sql-driver/mysql"
@@ -18,6 +19,9 @@ type Session struct {
 	opts     options
 	net      plugin.NetTransport
 	requests *sqldb.RequestRegistry
+
+	statusMu sync.Mutex
+	status   *userStatusSQL
 }
 
 func connect(ctx context.Context, cfg plugin.ConnectConfig) (plugin.Session, error) {

@@ -1,6 +1,7 @@
 package mongodb
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -235,18 +236,14 @@ func createDocument(rc *plugin.RequestContext) (any, error) {
 		return nil, err
 	}
 	var req struct {
-		Document any `json:"document" validate:"required"`
+		Document json.RawMessage `json:"document"`
 	}
 	if err := rc.Bind(&req); err != nil {
 		return nil, err
 	}
-	text, ok := req.Document.(string)
-	if !ok {
-		raw, err := json.Marshal(req.Document)
-		if err != nil {
-			return nil, fmt.Errorf("%w: document must be JSON", plugin.ErrInvalidInput)
-		}
-		text = string(raw)
+	text, err := documentText(req.Document)
+	if err != nil {
+		return nil, err
 	}
 	doc, err := parseDocument(text)
 	if err != nil {
@@ -259,6 +256,27 @@ func createDocument(rc *plugin.RequestContext) (any, error) {
 		return nil, mongoErr(err)
 	}
 	return map[string]any{"ok": true, "id": fmt.Sprint(res.InsertedID)}, nil
+}
+
+// documentText takes a create body's document either as Extended JSON text or
+// as an inline object, keeping the object's original bytes so big integers and
+// Extended JSON wrappers are not rounded through float64.
+func documentText(raw json.RawMessage) (string, error) {
+	raw = bytes.TrimSpace(raw)
+	if len(raw) == 0 || bytes.Equal(raw, []byte("null")) {
+		return "", fmt.Errorf("%w: document is required", plugin.ErrInvalidInput)
+	}
+	if raw[0] != '"' {
+		return string(raw), nil
+	}
+	var text string
+	if err := json.Unmarshal(raw, &text); err != nil {
+		return "", fmt.Errorf("%w: document must be JSON", plugin.ErrInvalidInput)
+	}
+	if strings.TrimSpace(text) == "" {
+		return "", fmt.Errorf("%w: document is required", plugin.ErrInvalidInput)
+	}
+	return text, nil
 }
 
 func updateDocument(rc *plugin.RequestContext) (any, error) {

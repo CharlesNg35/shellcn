@@ -58,6 +58,10 @@ func TestSessionActivityIntegration(t *testing.T) {
 	victimPID := victim.PgConn().PID()
 	waiterPID := waiter.PgConn().PID()
 
+	var serverVersion int
+	if err := victim.QueryRow(ctx, `SELECT current_setting('server_version_num')::int`).Scan(&serverVersion); err != nil {
+		t.Fatalf("server version: %v", err)
+	}
 	victimTx, err := victim.Begin(ctx)
 	if err != nil {
 		t.Fatalf("begin: %v", err)
@@ -70,16 +74,19 @@ func TestSessionActivityIntegration(t *testing.T) {
 		_, err := victimTx.Exec(ctx, `SELECT pg_sleep(30)`)
 		sleepDone <- err
 	}()
+	// The waiter is busy for 2 s before it queues on the lock, so its wait is
+	// measured from the lock request (waitstart), not from the statement start.
+	waiterStarted := time.Now()
 	waitDone := make(chan error, 1)
 	go func() {
-		_, err := waiter.Exec(ctx, `SELECT count(*) FROM shellcn_activity_lock`)
+		_, err := waiter.Exec(ctx, `DO $$ BEGIN PERFORM pg_sleep(2); PERFORM count(*) FROM shellcn_activity_lock; END $$`)
 		waitDone <- err
 	}()
 	second := dial(ctx, t, dsn)
 	secondPID := second.PgConn().PID()
 	secondDone := make(chan error, 1)
 	go func() {
-		_, err := second.Exec(ctx, `SELECT count(*) FROM shellcn_activity_lock`)
+		_, err := second.Exec(ctx, `DO $$ BEGIN PERFORM pg_sleep(2); PERFORM count(*) FROM shellcn_activity_lock; END $$`)
 		secondDone <- err
 	}()
 
@@ -114,6 +121,15 @@ func TestSessionActivityIntegration(t *testing.T) {
 	}
 	if got := blockerRows[0]; intValue(got["waiting"]) != 2 || got["waiting_pids"] != fmt.Sprintf("%d, %d", min(waiterPID, secondPID), max(waiterPID, secondPID)) {
 		t.Fatalf("blocker row should aggregate waiters %d and %d: %#v", waiterPID, secondPID, got)
+	}
+	// pg_locks.waitstart arrived in PG 14; older servers fall back to the
+	// waiter's last state change, which includes its busy time.
+	waited, sinceStart := floatValue(blockerRows[0]["waiting_seconds"]), time.Since(waiterStarted).Seconds()
+	if waited <= 0 || waited > sinceStart+1 {
+		t.Fatalf("waiting_seconds %.2f is not a wait time (statement started %.2f s ago)", waited, sinceStart)
+	}
+	if serverVersion >= 140000 && waited > sinceStart-1.5 {
+		t.Fatalf("waiting_seconds %.2f counts the waiter's busy time (statement started %.2f s ago)", waited, sinceStart)
 	}
 	victimDetail, err := call(rw, sessionDetail, map[string]string{"pid": fmt.Sprint(victimPID)})
 	if err != nil || intValue(victimDetail.(plugin.TableRow)["blocking"]) != 2 {
@@ -318,4 +334,11 @@ func TestSessionSignalsFollowServerRules(t *testing.T) {
 	if err := <-superDone; !errors.As(err, &pgErr) || pgErr.Code != "57014" {
 		t.Fatalf("superuser query = %v, want it running until the admin cancels it", err)
 	}
+}
+
+func floatValue(v any) float64 {
+	if f, ok := v.(float64); ok {
+		return f
+	}
+	return float64(intValue(v))
 }
