@@ -1,4 +1,5 @@
 import {
+  computed,
   onBeforeUnmount,
   readonly,
   ref,
@@ -95,7 +96,22 @@ export function useDockedBand(
       subtree: true,
     },
   );
-  useResizeObserver(docks, measure);
+  // A dock can move without resizing: when a strip below it collapses, some
+  // box between it and the root grows and the dock slides down. Watching that
+  // chain catches the move without measuring on scroll.
+  const observed = computed(() => {
+    const root = unrefElement(target);
+    const els = new Set<HTMLElement>();
+    for (const dock of docks.value)
+      for (
+        let el: HTMLElement | null = dock;
+        el && el !== root && !els.has(el);
+        el = el.parentElement
+      )
+        els.add(el);
+    return [...els];
+  });
+  useResizeObserver(observed, measure);
   watch(bottom, measure);
   watch(() => unrefElement(target), collect, {
     immediate: true,

@@ -37,21 +37,24 @@ function boxed(box: Box) {
 const Shell = defineComponent({
   props: {
     docks: { type: Array as PropType<Box[]>, default: () => [] },
+    nested: Boolean,
   },
   setup(props, { expose }) {
     const band = useDockedBand(useTemplateRef<HTMLElement>("content"), 48);
     expose({ band });
+    const docks = () =>
+      props.docks.map((box, i) =>
+        h("div", {
+          key: i,
+          [BOTTOM_DOCK_ATTR]: "",
+          onVnodeMounted: boxed(box),
+        }),
+      );
     return () =>
       h(
         "main",
         { ref: "content", onVnodeMounted: boxed({ top: 60, bottom: 900 }) },
-        props.docks.map((box, i) =>
-          h("div", {
-            key: i,
-            [BOTTOM_DOCK_ATTR]: "",
-            onVnodeMounted: boxed(box),
-          }),
-        ),
+        props.nested ? [h("section", docks())] : docks(),
       );
   },
 });
@@ -121,5 +124,54 @@ describe("docked band", () => {
     for (let i = 0; i < 5; i++) root.appendChild(document.createElement("tr"));
     await new Promise((r) => setTimeout(r, 50));
     expect(scan).not.toHaveBeenCalled();
+  });
+
+  it("re-measures when a dock moves because the strip below it collapsed", async () => {
+    const observers: { cb: ResizeObserverCallback; els: Set<Element> }[] = [];
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        private o: { cb: ResizeObserverCallback; els: Set<Element> };
+        constructor(cb: ResizeObserverCallback) {
+          this.o = { cb, els: new Set() };
+          observers.push(this.o);
+        }
+        observe(el: Element) {
+          this.o.els.add(el);
+        }
+        unobserve(el: Element) {
+          this.o.els.delete(el);
+        }
+        disconnect() {
+          this.o.els.clear();
+        }
+      },
+    );
+    // Only observers of el hear that it resized.
+    const resized = (el: Element) => {
+      for (const o of observers)
+        if (o.els.has(el)) o.cb([], {} as ResizeObserver);
+    };
+    try {
+      // The pager sits above an open bottom strip, out of the band.
+      const shell = mount(Shell, {
+        props: { docks: [{ top: 500, bottom: 560 }], nested: true },
+        attachTo: document.body,
+      });
+      await nextTick();
+      expect(bandOf(shell)).toBe(48);
+      const dock = shell.element.querySelector(`[${BOTTOM_DOCK_ATTR}]`)!;
+
+      // The strip collapses: the panel grows and the pager slides to the
+      // bottom edge without changing size.
+      (dock as HTMLElement).getBoundingClientRect = () =>
+        rect({ top: 780, bottom: 900 });
+      resized(dock.parentElement!);
+      await nextTick();
+      expect(bandOf(shell)).toBe(120);
+      shell.unmount();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

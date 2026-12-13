@@ -102,3 +102,62 @@ test("toast band: the files Load more bar at 200% zoom stays clear", async ({
   await expectToastClearsDock(toast, dock);
   await shot(page, "files-load-more-200");
 });
+
+// The toaster's bottom offset against the top of the lowest visible docked
+// bar, both measured from the viewport's bottom edge.
+async function toasterClearance(page: Page) {
+  return page.evaluate(() => {
+    const toaster = document.querySelector<HTMLElement>(".shell-toaster")!;
+    const dock = [
+      ...document.querySelectorAll<HTMLElement>("main [data-bottom-dock]"),
+    ]
+      .filter((e) => e.getBoundingClientRect().height)
+      .pop()!;
+    return {
+      toaster: parseFloat(getComputedStyle(toaster).bottom),
+      dockTop: Math.round(
+        window.innerHeight - dock.getBoundingClientRect().top,
+      ),
+    };
+  });
+}
+
+test("toast band: a paginator that drops when the bottom dock collapses stays clear", async ({
+  page,
+  connectLive,
+}) => {
+  await connectLive("docker");
+  await main(page)
+    .getByRole("button", { name: /Docker shell/i })
+    .first()
+    .click();
+  await page
+    .getByRole("dialog", { name: "Docker shell" })
+    .getByRole("button", { name: "Docker shell" })
+    .click();
+  const collapse = page.getByRole("button", { name: "Collapse dock" });
+  await expect(collapse).toBeVisible({ timeout: 30_000 });
+  await openTreeItem(page, "Containers");
+  await expect(main(page).locator("tbody tr[data-rid]").first()).toBeVisible({
+    timeout: 30_000,
+  });
+
+  // With the strip open the pager sits above it, clear of the toasts.
+  const open = await toasterClearance(page);
+  expect(open.dockTop).toBeGreaterThan(open.toaster);
+
+  await collapse.click();
+  await expect(page.getByRole("button", { name: "Expand dock" })).toBeVisible();
+  await expect
+    .poll(async () => {
+      const c = await toasterClearance(page);
+      return c.toaster - c.dockTop;
+    })
+    .toBeGreaterThanOrEqual(0);
+  await shot(page, "dock-collapsed");
+
+  await page.getByRole("button", { name: "Expand dock" }).click();
+  await expect
+    .poll(async () => (await toasterClearance(page)).toaster)
+    .toBe(open.toaster);
+});
