@@ -9,6 +9,8 @@ import (
 	"io"
 	"slices"
 	"time"
+
+	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
 const (
@@ -90,7 +92,7 @@ func dialVNC(conn io.ReadWriter, password string) ([]byte, error) {
 			if minor >= 8 {
 				reason = readReason(conn)
 			}
-			return nil, fmt.Errorf("vnc authentication failed: %s", reason)
+			return nil, fmt.Errorf("%w: the VNC server rejected the password: %s", plugin.ErrUnauthorized, reason)
 		}
 	}
 
@@ -136,7 +138,7 @@ func negotiateSecurity(conn io.ReadWriter, minor int, password string) (byte, er
 			return 0, fmt.Errorf("vnc server rejected connection: %s", readReason(conn))
 		case secNone, secVNCAuth:
 			if t == secVNCAuth && password == "" {
-				return 0, fmt.Errorf("vnc server requires a password")
+				return 0, fmt.Errorf("%w: the VNC server requires a password", plugin.ErrUnauthorized)
 			}
 			return byte(t), nil
 		default:
@@ -188,7 +190,7 @@ func chooseSecurity(types []byte, password string) (byte, error) {
 		return secNone, nil
 	}
 	if has(secVNCAuth) {
-		return 0, fmt.Errorf("vnc server requires a password")
+		return 0, fmt.Errorf("%w: the VNC server requires a password", plugin.ErrUnauthorized)
 	}
 	return 0, fmt.Errorf("vnc server offered no supported security type (offered %v; supported: None, VNC password)", types)
 }

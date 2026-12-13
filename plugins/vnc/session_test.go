@@ -152,3 +152,60 @@ func TestManifestEnablesVNCResizeAndClipboard(t *testing.T) {
 		t.Fatalf("vnc remote desktop config = %#v, want clipboard enabled", cfg)
 	}
 }
+
+func TestOnlyTheConnectHealthCheckKeepsItsConnection(t *testing.T) {
+	var closed []chan struct{}
+	s := &Session{
+		net: fakeNetTransport{dial: func(context.Context, string, string) (net.Conn, error) {
+			srv, cli := net.Pipe()
+			done := make(chan struct{})
+			closed = append(closed, done)
+			go serveVNCNoAuth(t, srv, done)
+			return cli, nil
+		}},
+		addr: "127.0.0.1:5900",
+	}
+	for range 2 {
+		if err := s.HealthCheck(context.Background()); err != nil {
+			t.Fatalf("health check: %v", err)
+		}
+	}
+	select {
+	case <-closed[1]:
+	case <-time.After(10 * time.Second):
+		t.Fatal("a background health check must close its connection")
+	}
+	select {
+	case <-closed[0]:
+		t.Fatal("the connect's health check connection should wait for the desktop")
+	default:
+	}
+	_ = s.Close()
+}
+
+func TestWrongPasswordIsUnauthorizedNotUnavailable(t *testing.T) {
+	srv, cli := net.Pipe()
+	go func() {
+		defer func() { _ = srv.Close() }()
+		_, _ = srv.Write([]byte("RFB 003.008\n"))
+		_, _ = io.ReadFull(srv, make([]byte, 12))
+		_, _ = srv.Write([]byte{1, 2})
+		_, _ = io.ReadFull(srv, make([]byte, 1))
+		_, _ = srv.Write(make([]byte, 16))
+		_, _ = io.ReadFull(srv, make([]byte, 16))
+		reason := "password check failed!"
+		msg := []byte{0, 0, 0, 1, 0, 0, 0, byte(len(reason))}
+		_, _ = srv.Write(append(msg, reason...))
+	}()
+	s := &Session{
+		net: fakeNetTransport{dial: func(context.Context, string, string) (net.Conn, error) {
+			return cli, nil
+		}},
+		addr:     "127.0.0.1:5900",
+		password: "wrong",
+	}
+	err := s.HealthCheck(context.Background())
+	if !errors.Is(err, plugin.ErrUnauthorized) || errors.Is(err, plugin.ErrUnavailable) {
+		t.Fatalf("err = %v, want unauthorized only", err)
+	}
+}

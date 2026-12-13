@@ -12,8 +12,13 @@ import (
 )
 
 // resizeSettle is how long the panel size must stay put before the desktop is
-// redialed at the new size; every redial is a fresh RDP logon.
-const resizeSettle = 600 * time.Millisecond
+// redialed (noVNC already waits for its resize observer to settle), and
+// resizeGap the least time between two redials: each one is a full logon on
+// the target.
+const (
+	resizeSettle = time.Second
+	resizeGap    = 3 * time.Second
+)
 
 type rdpDialer func(ctx context.Context, o rdpOptions, h rdpHandlers) (inputClient, error)
 
@@ -36,6 +41,10 @@ type desktop struct {
 	dial     rdpDialer
 	upstream chan error
 	settle   time.Duration
+	gap      time.Duration
+	// onRedial reports each resize logon, for the audit log.
+	onRedial func(width, height int, err error)
+	lastDial time.Time
 
 	mu       sync.Mutex
 	client   inputClient
@@ -45,6 +54,8 @@ type desktop struct {
 	want     [2]int
 	timer    *time.Timer
 	closed   bool
+	// Lock keys (TS_SYNC_*) the user toggled, carried to a resize logon.
+	locks uint32
 	// The redial in flight: its generation, its size, and whether its first
 	// picture already switched the framebuffer to that size.
 	pendingGen  uint64
@@ -59,7 +70,7 @@ type inputClient interface {
 }
 
 func newDesktop(ctx context.Context, opts rdpOptions, fb *rfb.FramebufferServer, dial rdpDialer) *desktop {
-	return &desktop{ctx: ctx, opts: opts, fb: fb, dial: dial, upstream: make(chan error, 1), settle: resizeSettle}
+	return &desktop{ctx: ctx, opts: opts, fb: fb, dial: dial, upstream: make(chan error, 1), settle: resizeSettle, gap: resizeGap}
 }
 
 // start dials the first connection at the configured size.
@@ -68,7 +79,7 @@ func (d *desktop) start() error {
 	if err != nil {
 		return err
 	}
-	resetKeyboard(c)
+	resetKeyboard(c, 0)
 	d.mu.Lock()
 	d.client, d.gen = c, 1
 	d.mu.Unlock()
@@ -122,6 +133,11 @@ func (d *desktop) lost(gen uint64, e error) {
 
 func (d *desktop) send(kind uint16, events ...pdu.InputEventsInterface) {
 	d.mu.Lock()
+	for _, ev := range events {
+		if key, ok := ev.(*pdu.ScancodeKeyEvent); ok {
+			d.locks ^= lockFlag(key)
+		}
+	}
 	c := d.client
 	d.mu.Unlock()
 	if c != nil {
@@ -155,6 +171,11 @@ func (d *desktop) applyResize() {
 		d.mu.Unlock()
 		return
 	}
+	if wait := d.gap - time.Since(d.lastDial); wait > 0 {
+		d.timer.Reset(wait)
+		d.mu.Unlock()
+		return
+	}
 	w, h := d.want[0], d.want[1]
 	cw, ch := d.fb.Size()
 	if cw == w && ch == h {
@@ -163,6 +184,7 @@ func (d *desktop) applyResize() {
 		return
 	}
 	d.resizing = true
+	d.lastDial = time.Now()
 	gen := d.gen + 1
 	d.pendingGen, d.pendingSize, d.switched = gen, [2]int{w, h}, false
 	d.mu.Unlock()
@@ -170,6 +192,9 @@ func (d *desktop) applyResize() {
 	opts := d.opts
 	opts.width, opts.height = sessionSize(w, h)
 	c, err := d.dial(d.ctx, opts, d.handlers(gen))
+	if d.onRedial != nil {
+		d.onRedial(opts.width, opts.height, err)
+	}
 
 	d.mu.Lock()
 	d.resizing = false
@@ -192,8 +217,10 @@ func (d *desktop) applyResize() {
 	}
 	old := d.client
 	d.client, d.gen = c, gen
+	locks := d.locks
 	d.mu.Unlock()
-	resetKeyboard(c)
+	// The new logon keeps the lock keys the user had on.
+	resetKeyboard(c, locks)
 	if old != nil {
 		old.Close()
 	}
@@ -221,7 +248,7 @@ func (d *desktop) close() {
 	d.gen++
 	d.mu.Unlock()
 	if c != nil {
-		resetKeyboard(c)
+		resetKeyboard(c, 0)
 		c.Close()
 	}
 }

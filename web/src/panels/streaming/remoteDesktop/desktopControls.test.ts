@@ -394,9 +394,11 @@ describe("remote desktop panel toolbar", () => {
     }
   });
 
-  it("marks keyboard capture once and shows no rate before it is measured", async () => {
+  it("marks keyboard capture once and shows no rate while nothing is measured", async () => {
     const { w } = await mountPanel();
-    expect(w.get('[data-testid="desktop-readout"]').text()).toContain("— B/s");
+    expect(w.get('[data-testid="desktop-toolbar-dock"]').text()).not.toContain(
+      "B/s",
+    );
     const viewport = w.get('[role="application"]');
     expect(viewport.classes()).toContain("focus-within:outline-2");
     (viewport.element as HTMLElement).focus();

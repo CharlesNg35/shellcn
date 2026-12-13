@@ -2,6 +2,7 @@ package vnc
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -12,8 +13,8 @@ import (
 	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
-// How long an authenticated health-check connection waits to become the
-// next desktop channel. Opening a desktop checks health first, and VNC
+// How long the connect's authenticated health-check connection waits to become
+// the first desktop channel. Opening a desktop checks health first, and VNC
 // servers are slow to greet a new client (x11vnc: 0.2 s, over 1 s right
 // after another viewer left), so reusing it saves a whole handshake.
 const spareTTL = 5 * time.Second
@@ -26,8 +27,9 @@ type Session struct {
 	password string
 	viewOnly bool
 
-	mu    sync.Mutex
-	spare *authedConn
+	mu      sync.Mutex
+	spare   *authedConn
+	checked bool
 }
 
 type authedConn struct {
@@ -42,6 +44,10 @@ func (s *Session) dial(ctx context.Context) (*authedConn, error) {
 		return nil, fmt.Errorf("%w: dial vnc target: %v", plugin.ErrUnavailable, err)
 	}
 	serverInit, err := rfb.DialVNC(ctx, conn, s.password)
+	if errors.Is(err, plugin.ErrUnauthorized) {
+		_ = conn.Close()
+		return nil, err
+	}
 	if err != nil {
 		_ = conn.Close()
 		return nil, fmt.Errorf("%w: %v", plugin.ErrUnavailable, err)
@@ -56,7 +62,13 @@ func (s *Session) HealthCheck(ctx context.Context) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.dropSpareLocked()
+	// Only the connect's check precedes a desktop; the background probes
+	// close at once rather than holding a viewer on the target.
+	if s.checked {
+		_ = c.conn.Close()
+		return nil
+	}
+	s.checked = true
 	s.spare = c
 	c.timer = time.AfterFunc(spareTTL, func() {
 		s.mu.Lock()

@@ -37,7 +37,8 @@ async function copy(): Promise<void> {
     <pre
       class="max-h-[60vh] overflow-auto rounded-md bg-surface-50 p-3 font-mono text-xs break-all whitespace-pre-wrap text-surface-800 dark:bg-surface-900 dark:text-surface-100"
       data-test="log-full-line"
-      >{{ text }}</pre>
+      >{{ text }}</pre
+    >
     <template #footer>
       <Button
         type="button"

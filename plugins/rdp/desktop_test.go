@@ -3,6 +3,8 @@ package rdp
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -17,11 +19,17 @@ type fakeClient struct {
 	size   [2]int
 	sent   int
 	closed bool
+	syncs  []uint32
 }
 
-func (f *fakeClient) send(uint16, ...pdu.InputEventsInterface) {
+func (f *fakeClient) send(_ uint16, events ...pdu.InputEventsInterface) {
 	f.mu.Lock()
 	f.sent++
+	for _, ev := range events {
+		if sync, ok := ev.(*pdu.SynchronizeEvent); ok {
+			f.syncs = append(f.syncs, sync.ToggleFlags)
+		}
+	}
 	f.mu.Unlock()
 }
 
@@ -87,6 +95,7 @@ func newTestDesktop(t *testing.T) (*desktop, *fakeDialer, *rfb.FramebufferServer
 	dialer := &fakeDialer{}
 	d := newDesktop(context.Background(), rdpOptions{width: 1280, height: 800}, fb, dialer.dial)
 	d.settle = 10 * time.Millisecond
+	d.gap = 0
 	if err := d.start(); err != nil {
 		t.Fatal(err)
 	}
@@ -214,5 +223,48 @@ func TestRedialTakesOverWithItsFirstPicture(t *testing.T) {
 	eventually(t, func() bool { d.mu.Lock(); defer d.mu.Unlock(); return d.gen == 2 })
 	if !d.paints(2) {
 		t.Fatal("the new connection must paint")
+	}
+}
+
+func TestRedialsAreSpacedAndEachIsAudited(t *testing.T) {
+	d, dialer, fb := newTestDesktop(t)
+	var mu sync.Mutex
+	var audited []string
+	d.onRedial = func(w, h int, err error) {
+		mu.Lock()
+		audited = append(audited, fmt.Sprintf("%dx%d %v", w, h, err))
+		mu.Unlock()
+	}
+	d.gap = 300 * time.Millisecond
+	start := time.Now()
+	d.RequestResize(1000, 700)
+	eventually(t, func() bool { w, _ := fb.Size(); return w == 1000 })
+	d.RequestResize(1100, 700)
+	eventually(t, func() bool { w, _ := fb.Size(); return w == 1100 })
+	if elapsed := time.Since(start); elapsed < d.gap {
+		t.Fatalf("second redial after %v, want at least %v after the first", elapsed, d.gap)
+	}
+	if n := dialer.count(); n != 3 {
+		t.Fatalf("dials = %d, want the connect plus two redials", n)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if want := []string{"1000x700 <nil>", "1100x700 <nil>"}; !slices.Equal(audited, want) {
+		t.Fatalf("audited = %v, want %v", audited, want)
+	}
+}
+
+func TestRedialKeepsTheLockKeysTheUserTurnedOn(t *testing.T) {
+	d, dialer, fb := newTestDesktop(t)
+	d.send(pdu.INPUT_EVENT_SCANCODE, &pdu.ScancodeKeyEvent{KeyCode: 0x3a})
+	d.send(pdu.INPUT_EVENT_SCANCODE, &pdu.ScancodeKeyEvent{KeyCode: 0x3a, KeyboardFlags: pdu.KBDFLAGS_RELEASE})
+	d.send(pdu.INPUT_EVENT_SCANCODE, &pdu.ScancodeKeyEvent{KeyCode: 0x45})
+	d.RequestResize(1000, 700)
+	eventually(t, func() bool { w, _ := fb.Size(); return w == 1000 })
+	second, _ := dialer.client(1)
+	second.mu.Lock()
+	defer second.mu.Unlock()
+	if len(second.syncs) == 0 || second.syncs[0] != syncCapsLock|syncNumLock {
+		t.Fatalf("syncs = %v, want Caps Lock and Num Lock kept on", second.syncs)
 	}
 }

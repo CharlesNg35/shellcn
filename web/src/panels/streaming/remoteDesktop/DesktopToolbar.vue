@@ -93,10 +93,10 @@ const readout = computed(() => {
     props.rate.width && props.rate.height
       ? `${props.rate.width}×${props.rate.height}`
       : "";
+  // The rate is shown only while the desktop is sending: an idle desktop
+  // says nothing rather than a permanent "0 B/s".
   const rate = props.rate.bytesPerSecond;
-  return [size, rate === null ? "— B/s" : formatRate(rate)]
-    .filter(Boolean)
-    .join(" · ");
+  return [size, rate ? formatRate(rate) : ""].filter(Boolean).join(" · ");
 });
 
 defineExpose({ focusFirst });

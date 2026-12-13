@@ -189,7 +189,7 @@ func TestTypedCapitalWhileShiftIsHeldAddsNoShift(t *testing.T) {
 
 func TestResetKeyboardSyncsAndReleasesModifiers(t *testing.T) {
 	out := &fakeSender{}
-	resetKeyboard(out)
+	resetKeyboard(out, 0)
 	if out.events[0] != (sentEvent{pdu.INPUT_EVENT_SYNC, 0, 0}) {
 		t.Fatalf("first event = %+v, want a synchronize event", out.events[0])
 	}

@@ -76,6 +76,7 @@ func desktopStream(rc *plugin.RequestContext, client plugin.ClientStream) error 
 	}
 	fb := rfb.NewFramebufferServer(client, sess.opts.width, sess.opts.height)
 	d := newDesktop(client.Context(), sess.opts, fb, dialClient)
+	d.onRedial = func(width, height int, err error) { auditResize(rc, width, height, err) }
 	if err := d.start(); err != nil {
 		return err
 	}
@@ -88,6 +89,17 @@ func desktopStream(rc *plugin.RequestContext, client plugin.ClientStream) error 
 	served := make(chan error, 1)
 	go func() { served <- fb.Serve(sink) }()
 	return d.wait(served)
+}
+
+// auditResize records a resize logon: the target logs each one, so the
+// gateway's audit does too.
+func auditResize(rc *plugin.RequestContext, width, height int, err error) {
+	params := map[string]string{"operation": "resize-logon", "size": fmt.Sprintf("%dx%d", width, height)}
+	if err != nil {
+		rc.Audit(plugin.AuditError, params, err)
+		return
+	}
+	rc.Audit(plugin.AuditAllowed, params, nil)
 }
 
 // desktopSink is the browser's input path: keys and pointer through the

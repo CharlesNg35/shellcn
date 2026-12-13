@@ -77,7 +77,7 @@ func configSchema(protocol string) plugin.Schema {
 			{Key: fieldKeyboard, Label: "Remote keyboard layout", Type: plugin.FieldSelect, Default: keyboardUS, Options: []plugin.Option{
 				{Label: "English (US)", Value: keyboardUS},
 				{Label: "Other layout (type characters as Unicode)", Value: keyboardUnicode},
-			}, Help: "How text pasted with Type it reaches the remote. US keys work with every RDP server; Unicode suits other layouts but some servers (FreeRDP, xrdp) drop characters they cannot map. Physical keys always use your own layout."},
+			}, Help: "How typed characters reach the remote: text sent with Type it, and input from an IME or a phone keyboard. US keys work with every RDP server but put characters at US key positions on a remote set to another layout (AZERTY, QWERTZ); Unicode types them exactly but some servers (FreeRDP, xrdp) drop characters they cannot map. Physical keys always follow your own layout."},
 			{Key: "view_only", Label: "View only", Type: plugin.FieldToggle, Default: false, Help: "The gateway drops keyboard, mouse, clipboard and resize input, so nobody can act on this desktop through ShellCN."},
 		}},
 	}}

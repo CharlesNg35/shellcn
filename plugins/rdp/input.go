@@ -130,10 +130,33 @@ func keyEvent(down bool, key scancode) *pdu.ScancodeKeyEvent {
 	return ev
 }
 
-// resetKeyboard synchronizes the lock keys to off and releases every
+// Synchronize event toggle flags (TS_SYNC_*_LOCK).
+const (
+	syncScrollLock uint32 = 1 << iota
+	syncNumLock
+	syncCapsLock
+)
+
+// lockFlag reports the lock a key press toggles.
+func lockFlag(ev *pdu.ScancodeKeyEvent) uint32 {
+	if ev.KeyboardFlags&(pdu.KBDFLAGS_RELEASE|pdu.KBDFLAGS_EXTENDED) != 0 {
+		return 0
+	}
+	switch ev.KeyCode {
+	case 0x3a:
+		return syncCapsLock
+	case 0x45:
+		return syncNumLock
+	case 0x46:
+		return syncScrollLock
+	}
+	return 0
+}
+
+// resetKeyboard synchronizes the lock keys to locks and releases every
 // modifier, so the remote starts from a known keyboard state.
-func resetKeyboard(out inputSender) {
-	out.send(pdu.INPUT_EVENT_SYNC, &pdu.SynchronizeEvent{})
+func resetKeyboard(out inputSender, locks uint32) {
+	out.send(pdu.INPUT_EVENT_SYNC, &pdu.SynchronizeEvent{ToggleFlags: locks})
 	events := make([]pdu.InputEventsInterface, 0, len(modifierKeys))
 	for _, key := range modifierKeys {
 		events = append(events, keyEvent(false, key))

@@ -700,7 +700,12 @@ lazy-loads noVNC — no plugin-declared browser engine. `RemoteDesktopConfig.res
 lets the panel's "Match panel size" mode send RFB `SetDesktopSize`; the shared
 `rfb.FramebufferServer` answers it through a `DesktopResizer` sink, and the RDP
 plugin, whose library has no display-control channel, reconnects at the new size
-once the panel settles (the "reconnect" resize method). The panel reconnects on
+once the panel settles (the "reconnect" resize method): at most one logon every
+3 s, each audited as a `resize-logon` operation of the desktop route, with the
+user's Caps/Num/Scroll Lock state carried over. The RDP "Remote keyboard layout"
+setting defaults to US key positions for characters without a physical key
+(Type it, IME and phone keyboards); a remote with another layout should use
+Unicode. The panel reconnects on
 its own, with backoff, after a network drop (1006), a server restart (1001/1012)
 or an upstream failure (1011); a normal close (1000) means the remote ended the
 session and waits for the user.

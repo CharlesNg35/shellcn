@@ -3,6 +3,7 @@ import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Page } from "@playwright/test";
 import { createLiveConnection, type LiveProtocol } from "../connections";
+import { a11yViolations } from "../a11y";
 import { openConnection } from "../fixtures";
 import { live } from "../env";
 import { expect, expectPaintedCanvas, main, test } from "../smoke";
@@ -197,4 +198,20 @@ test("desktop: the full-screen toolbar hides, reveals at the top edge and can be
     .poll(() => page.evaluate(() => !!document.fullscreenElement))
     .toBe(false);
   await expect(dock).toBeInViewport();
+});
+
+test("desktop: the toolbar reads clearly in the light and dark themes", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  for (const theme of ["light", "dark"]) {
+    await page.goto("/");
+    await page.evaluate((t) => localStorage.setItem("shellcn.theme", t), theme);
+    await connect(page, "vnc");
+    await expect(
+      a11yViolations(page, { include: '[role="toolbar"]' }),
+    ).resolves.toEqual([]);
+    await shot(page, `vnc-toolbar-${theme}`);
+  }
+  await page.evaluate(() => localStorage.removeItem("shellcn.theme"));
 });
