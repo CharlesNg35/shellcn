@@ -146,7 +146,11 @@ const exportItems = computed(() => [
     </Tabs>
 
     <div
-      v-if="current?.kind === 'result' && current.result"
+      v-if="
+        current?.kind === 'result' &&
+        current.result &&
+        current.result.columns.length > 0
+      "
       data-test="query-result-toolbar"
       class="flex shrink-0 items-center gap-2 border-b border-surface-200 px-3 py-1.5 text-xs text-muted-color dark:border-surface-800"
     >
@@ -248,6 +252,28 @@ const exportItems = computed(() => [
       :result="current.result"
       :label="label"
     />
+    <p
+      v-else-if="
+        current?.kind === 'result' &&
+        current.result &&
+        current.result.columns.length === 0
+      "
+      role="status"
+      data-test="query-result-done"
+      class="flex items-center gap-1.5 px-3 py-2 text-xs text-muted-color"
+    >
+      <AppIcon
+        :icon="{ type: 'lucide', value: 'check' }"
+        :size="14"
+        class="shrink-0 text-green-700 dark:text-green-400"
+      />
+      <span data-test="query-result-summary">
+        {{ resultSummary(current.result) }}
+        <span v-if="current.result.elapsedMs != null">
+          · {{ elapsedLabel(current.result.elapsedMs) }}</span
+        >
+      </span>
+    </p>
     <QueryResultGrid
       v-else-if="current?.kind === 'result' && current.result"
       :key="current.key"

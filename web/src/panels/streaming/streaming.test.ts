@@ -3591,6 +3591,29 @@ describe("streaming stub panels", () => {
     w.unmount();
   });
 
+  it("shows a statement without a result set as its summary, not an empty grid", async () => {
+    const w = mount(QueryEditorPanel, { props });
+    await flushPromises();
+
+    FakeWS.instances[0].emit("open");
+    FakeWS.instances[0].emit("message", {
+      data: JSON.stringify({
+        columns: [],
+        rows: [],
+        commandTag: "INSERT 0 1",
+        elapsedMs: 3,
+      }),
+    });
+    await flushPromises();
+
+    const done = w.get('[data-test="query-result-done"]');
+    expect(done.attributes("role")).toBe("status");
+    expect(done.text().replace(/\s+/g, " ")).toBe("1 row inserted · 3 ms");
+    expect(w.find('[data-test="query-result-toolbar"]').exists()).toBe(false);
+    expect(w.text()).not.toContain("No rows.");
+    w.unmount();
+  });
+
   it("shows the result summary and export in the result toolbar", async () => {
     const w = mount(QueryEditorPanel, {
       props: { ...props, config: { exportable: true } },
