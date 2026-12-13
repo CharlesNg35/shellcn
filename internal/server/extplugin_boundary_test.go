@@ -302,6 +302,10 @@ func TestExternalPluginBoundary(t *testing.T) {
 			if admin := auditRowWithRef(t, h, "/api/admin/users/op/audit", "admin", "boundary.crash", ref); !strings.Contains(admin.Error, "10.0.4.7") {
 				t.Fatalf("the admin audit view lost the error: %s", admin.raw)
 			}
+			prompt := strings.Join(h.srv.RecentAuditLines(context.Background(), "op", "c-bnd"), "\n")
+			if strings.Contains(prompt, "10.0.4.7") || !strings.Contains(prompt, "error boundary.crash (ref "+ref+")") {
+				t.Fatalf("the AI prompt's recent operations show the internal error, or lost its ref:\n%s", prompt)
+			}
 			return
 		}
 	})
