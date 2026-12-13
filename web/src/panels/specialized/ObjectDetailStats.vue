@@ -13,6 +13,7 @@ import {
   usageCaption,
   usagePercent,
   usagePercentText,
+  usageLevelText,
   usageToneClass,
   valueFor,
 } from "./objectDetailFormat";
@@ -83,7 +84,15 @@ function main(field: ObjectDetailField): string {
           class="mt-1 flex justify-between gap-2 text-xs text-surface-500 tabular-nums dark:text-surface-400"
         >
           <span class="truncate">{{ usageCaption(record, field) }}</span>
-          <span>{{ usagePercentText(record, field) }}</span>
+          <span>
+            <span
+              v-if="usageLevelText(record, field)"
+              :class="['font-medium', usageLevelText(record, field)!.class]"
+              data-test="usage-level"
+              >{{ usageLevelText(record, field)!.label }}</span
+            >
+            {{ usagePercentText(record, field) }}
+          </span>
         </p>
       </dd>
     </div>

@@ -33,6 +33,7 @@ import {
   usageMainText,
   usagePercent,
   usagePercentText,
+  usageLevelText,
   usageToneClass,
   valueFor,
 } from "./objectDetailFormat";
@@ -100,11 +101,20 @@ const wide = computed(() => isWideField(props.field, value.value));
           class="h-2 w-full"
         />
       </div>
-      <div v-if="usageCaption(record, field)" :class="opsUsageCaption">
+      <div
+        v-if="usageCaption(record, field) || usageLevelText(record, field)"
+        :class="opsUsageCaption"
+      >
         <span>{{ usageCaption(record, field) }}</span>
-        <span :class="opsUsageValue">{{
-          usagePercentText(record, field)
-        }}</span>
+        <span :class="opsUsageValue">
+          <span
+            v-if="usageLevelText(record, field)"
+            :class="['font-medium', usageLevelText(record, field)!.class]"
+            data-test="usage-level"
+            >{{ usageLevelText(record, field)!.label }}</span
+          >
+          {{ usagePercentText(record, field) }}
+        </span>
       </div>
     </dd>
 

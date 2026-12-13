@@ -5,6 +5,7 @@ import {
   formatFieldValue,
   formatValue,
   usageCaption,
+  usageLevelText,
   usageMainText,
   usageToneClass,
 } from "./objectDetailFormat";
@@ -81,5 +82,22 @@ describe("objectDetailFormat", () => {
       usage: { percentKey: "used", warnAt: 80, criticalAt: 95 },
     };
     expect(usageToneClass({ used: 96 }, used)).toContain("bg-rose-500");
+  });
+
+  it("names a reached level in words, so a critical bar at 0% still reads", () => {
+    const zero = {
+      key: "used",
+      usage: { percentKey: "used", criticalAt: 0 },
+    };
+    expect(usageLevelText({ used: 0 }, zero)).toEqual({
+      label: "Critical",
+      class: "text-red-600 dark:text-red-400",
+    });
+    const free = {
+      key: "free",
+      usage: { percentKey: "free", warnAt: 20, lowerIsWorse: true },
+    };
+    expect(usageLevelText({ free: 10 }, free)?.label).toBe("Low");
+    expect(usageLevelText({ free: 60 }, free)).toBeNull();
   });
 });

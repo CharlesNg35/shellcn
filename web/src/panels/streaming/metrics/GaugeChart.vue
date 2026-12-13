@@ -10,7 +10,9 @@ import {
   hasThreshold,
   healthyColor,
   thresholdColor,
+  thresholdLabel,
   thresholdLevel,
+  thresholdTextClass,
 } from "./units";
 
 const props = withDefaults(
@@ -126,14 +128,10 @@ const display = computed(() => {
     <p
       v-if="level !== 'ok'"
       class="mt-0.5 text-xs font-medium"
-      :class="
-        level === 'critical'
-          ? 'text-red-600 dark:text-red-400'
-          : 'text-amber-600 dark:text-amber-400'
-      "
+      :class="thresholdTextClass[level]"
       data-test="gauge-level"
     >
-      {{ level === "critical" ? "Critical" : lowerIsWorse ? "Low" : "High" }}
+      {{ thresholdLabel(level, lowerIsWorse) }}
     </p>
   </div>
 </template>

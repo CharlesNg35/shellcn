@@ -97,6 +97,23 @@ export function thresholdLevel(
   return "ok";
 }
 
+// thresholdLabel names a reached level in words, so it reads even where its
+// colour cannot be seen (an empty bar, a value at 0).
+export function thresholdLabel(
+  level: ThresholdLevel,
+  lowerIsWorse = false,
+): string {
+  if (level === "critical") return "Critical";
+  if (level === "warn") return lowerIsWorse ? "Low" : "High";
+  return "";
+}
+
+export const thresholdTextClass: Record<ThresholdLevel, string> = {
+  ok: "",
+  warn: "text-amber-600 dark:text-amber-400",
+  critical: "text-red-600 dark:text-red-400",
+};
+
 export const thresholdColor: Record<ThresholdLevel, string | null> = {
   ok: null,
   warn: "#f59e0b",

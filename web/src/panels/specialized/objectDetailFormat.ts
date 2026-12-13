@@ -12,7 +12,12 @@ import {
   type ObjectDetailField,
   type Row,
 } from "@/types/projection";
-import { thresholdLevel } from "../streaming/metrics/units";
+import {
+  thresholdLabel,
+  thresholdLevel,
+  thresholdTextClass,
+  type ThresholdLevel,
+} from "../streaming/metrics/units";
 
 export function humanize(key: string): string {
   const spaced = key
@@ -184,14 +189,35 @@ export function usageCaption(record: Row, field: ObjectDetailField): string {
   return `${used} ${usage.totalLabel || "of"} ${total}`;
 }
 
-export function usageToneClass(record: Row, field: ObjectDetailField): string {
+function usageLevel(record: Row, field: ObjectDetailField): ThresholdLevel {
   const percent = usagePercent(record, field);
   const usage = field.usage;
+  if (percent == null || !usage) return "ok";
+  return thresholdLevel(
+    percent,
+    usage.warnAt,
+    usage.criticalAt,
+    usage.lowerIsWorse,
+  );
+}
+
+// usageLevelText labels a usage past its thresholds in words and tone, since
+// a bar near 0% shows no colour.
+export function usageLevelText(
+  record: Row,
+  field: ObjectDetailField,
+): { label: string; class: string } | null {
+  const level = usageLevel(record, field);
+  if (level === "ok") return null;
+  return {
+    label: thresholdLabel(level, field.usage?.lowerIsWorse),
+    class: thresholdTextClass[level],
+  };
+}
+
+export function usageToneClass(record: Row, field: ObjectDetailField): string {
   const base = "h-full rounded-full transition-[width] duration-150";
-  if (percent == null || !usage) return `${base} bg-primary-500`;
-  switch (
-    thresholdLevel(percent, usage.warnAt, usage.criticalAt, usage.lowerIsWorse)
-  ) {
+  switch (usageLevel(record, field)) {
     case "critical":
       return `${base} bg-rose-500`;
     case "warn":
