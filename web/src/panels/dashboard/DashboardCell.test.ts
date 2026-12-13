@@ -68,9 +68,9 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-function mountGrid() {
+function mountGrid(list: DashboardCell[] = cells) {
   return mount(DashboardGrid, {
-    props: { connectionId: "c1", cells },
+    props: { connectionId: "c1", cells: list },
     global: { stubs: { AppIcon: true, PanelHost: PanelHostStub } },
     attachTo: document.body,
   });
@@ -111,6 +111,30 @@ describe("DashboardGrid lazy cells", () => {
     expect(w.findAll(".panel-host")).toHaveLength(2);
     // The remounted panel is told to open a fresh stream, not reattach.
     expect(reloadsSeen).toEqual([0, 0, 1]);
+    w.unmount();
+  });
+
+  it("sizes content-height cards to their content and gives the card the only reload", async () => {
+    const w = mountGrid([
+      { key: "env", label: "Environment", panel: "metrics" },
+      { key: "engine", label: "Engine", panel: "object_detail" },
+      { key: "disk", label: "Disk", panel: "table" },
+    ]);
+    await flushPromises();
+    reveal(0);
+    reveal(1);
+    reveal(2);
+    await flushPromises();
+    const bodies = w.findAll('[data-test="dashboard-cell-body"]');
+    expect(bodies.map((b) => b.classes().includes("min-h-80"))).toEqual([
+      false,
+      false,
+      true,
+    ]);
+    const reloads = w
+      .findAll('[data-test="dashboard-cell"]')
+      .map((c) => c.find('[data-test="dashboard-cell-reload"]').exists());
+    expect(reloads).toEqual([true, true, false]);
     w.unmount();
   });
 });
