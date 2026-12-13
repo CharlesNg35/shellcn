@@ -1105,14 +1105,20 @@ OIDC interface is present from day one.
 
 **Behind a reverse proxy.** `Forwarded` and `X-Forwarded-For/Host/Proto` are
 believed only from `server.trusted_proxies` (addresses or CIDRs). The default is
-loopback, private (10/8, 172.16/12, 192.168/16, fc00::/7) and link-local
-networks. That means **any client on those networks is trusted**: it can claim
-another client IP (dodging the per-IP login limit and skewing audit addresses) or
-another host. Narrow the list to your proxy, e.g. `["127.0.0.1/32"]`, when users
-reach ShellCN directly over a LAN, or set `["none"]` to believe no forwarded
-headers at all. Add your proxy's network when it connects from
-a public or CGNAT address (Cloudflare, cloud load balancers, Tailscale
-`100.64.0.0/10`), or ShellCN will see plain HTTP: the session cookie loses
+**loopback only**: a trusted peer can claim any client IP and host, so trusting
+private networks would let any LAN or container-bridge client dodge the per-IP
+login limit and skew audit addresses. List your proxy explicitly when it runs
+anywhere but this host (another container, a LAN load balancer, Cloudflare,
+Tailscale `100.64.0.0/10`), or set `["none"]` to believe no forwarded headers at
+all. The client address is read from the one header `server.client_ip_header`
+names (`x-forwarded-for` by default, `forwarded` for HAProxy, `x-real-ip` for an
+nginx that only sets that), walking its chain from the right past trusted
+proxies to the first untrusted hop; a chain of only trusted hops gives the
+deepest one, the LAN client. Other forwarding headers are ignored, because a
+proxy only rewrites the header it is configured for and passes the rest from
+the client. Logins are also limited per connecting peer, with a budget a whole
+proxied office can share, so a trust list that is too wide never leaves them
+unlimited. Without its proxy listed, ShellCN will see plain HTTP: the session cookie loses
 `Secure` and `__Host-`, and agent commands and invitation links use `ws://` and
 `http://`. `server.public_url` (e.g. `https://shellcn.example.com`), when set, is
 read as browsers send it (an IDN host becomes punycode; a trailing dot is refused
@@ -1220,7 +1226,11 @@ Deployment settings (`proxy.*`, env `SHELLCN_PROXY_*`):
   none is served as its owner (login-CSRF style: requests run with the
   planter's identity and rights, not the victim's). Binding the code exchange
   to a per-browser nonce would close this and needs a cookie on the shared
-  parent domain.
+  parent domain. A signed-out victim is exposed the same way in every mode: with
+  no app session cookie to compare against, a proxy grant tossed into their
+  browser by a same-site page is served as the planter's. The long-term fix is a
+  separate site per connection (its own registrable domain), where no other page
+  can set its cookies.
 
 ### 9.2 Authorization & action risk
 
@@ -1318,7 +1328,9 @@ structured logs (JSON for production, colorized console only for interactive
 local); Prometheus metrics (sessions/channels open, action latency, WS
 connections, failed authorizations, secret-access counts) on `/metrics`. The
 dedicated metrics listener (`server.metrics_addr`, default `127.0.0.1` on the
-server port + 2, empty to turn off) serves it to this host without credentials;
+server port + 2, skipped with a warning when that port is taken; empty to turn
+off) serves it to this host without credentials, and asks for the token when
+bound to a non-loopback address (with a startup warning if there is none);
 the main listener serves it only to a request bearing `server.metrics_token`
 (set by `SHELLCN_SERVER_METRICS_TOKEN` or `server.metrics_token_file`), and
 never by address, since forwarding headers can be written by the client;

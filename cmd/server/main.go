@@ -341,6 +341,11 @@ func run(logger *slog.Logger, cfg *config.Config, dev bool) error {
 		return err
 	}
 	webproxy.SetTrustedProxies(trustedProxies)
+	clientIPHeader, err := cfg.Server.ParsedClientIPHeader()
+	if err != nil {
+		return err
+	}
+	webproxy.SetClientIPHeader(clientIPHeader)
 	publicURL, err := cfg.Server.ParsedPublicURL()
 	if err != nil {
 		return err
@@ -425,7 +430,11 @@ func run(logger *slog.Logger, cfg *config.Config, dev bool) error {
 		Handler:           srv.ProxyHandler(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
-	metricsServer, err := startMetricsListener(logger, cfg.Server, srv.MetricsHandler())
+	metricsPlan, err := cfg.MetricsListener()
+	if err != nil {
+		return err
+	}
+	metricsServer, err := startMetricsListener(logger, metricsPlan, srv.MetricsHandler(metricsPlan.RequireToken))
 	if err != nil {
 		return err
 	}
@@ -527,20 +536,27 @@ func bootstrapAdmin(ctx context.Context, logger *slog.Logger, st *store.Store, c
 	return nil
 }
 
-// startMetricsListener serves /metrics on its own listener, loopback unless
-// configured otherwise, so no reverse proxy route reaches it.
-func startMetricsListener(logger *slog.Logger, cfg config.ServerConfig, handler http.Handler) (*http.Server, error) {
-	addr, err := cfg.MetricsListenAddr()
-	if err != nil || addr == "" || handler == nil {
-		return nil, err
+// startMetricsListener serves /metrics on its own listener. A derived address
+// that is already taken only skips the listener, so a busy port never stops
+// the server; an address the admin set must bind.
+func startMetricsListener(logger *slog.Logger, plan config.MetricsListener, handler http.Handler) (*http.Server, error) {
+	for _, w := range plan.Warnings {
+		logger.Warn(w)
 	}
-	ln, err := net.Listen("tcp", addr)
+	if plan.Addr == "" || handler == nil {
+		return nil, nil
+	}
+	ln, err := net.Listen("tcp", plan.Addr)
 	if err != nil {
-		return nil, fmt.Errorf("listen metrics %s: %w", addr, err)
+		if plan.Auto {
+			logger.Warn("metrics listener skipped: its derived address is in use; set server.metrics_addr", "addr", plan.Addr, "err", err)
+			return nil, nil
+		}
+		return nil, fmt.Errorf("listen metrics %s: %w", plan.Addr, err)
 	}
 	server := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
 	go func() {
-		logger.Info("serving metrics", "addr", ln.Addr().String())
+		logger.Info("serving metrics", "addr", ln.Addr().String(), "token", plan.RequireToken)
 		if err := server.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			logger.Error("metrics listen", "err", err)
 		}

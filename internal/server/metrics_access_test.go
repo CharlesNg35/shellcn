@@ -58,7 +58,7 @@ func TestMetricsWithoutATokenRefuseEveryBearer(t *testing.T) {
 
 func TestMetricsListenerServesScrapesWithoutAToken(t *testing.T) {
 	h := newHarness(t, func(d *server.Deps) { d.Metrics = telemetry.NewMetrics() })
-	srv := httptest.NewServer(h.srv.MetricsHandler())
+	srv := httptest.NewServer(h.srv.MetricsHandler(false))
 	defer srv.Close()
 	resp, err := http.Get(srv.URL + "/metrics")
 	if err != nil {
@@ -80,7 +80,30 @@ func TestMetricsListenerServesScrapesWithoutAToken(t *testing.T) {
 
 func TestMetricsListenerIsOffWithoutMetrics(t *testing.T) {
 	h := newHarness(t)
-	if h.srv.MetricsHandler() != nil {
+	if h.srv.MetricsHandler(false) != nil {
 		t.Fatal("no metrics registry means no metrics listener")
+	}
+}
+
+func TestExposedMetricsListenerAsksForTheToken(t *testing.T) {
+	h := newHarness(t, func(d *server.Deps) {
+		d.Metrics = telemetry.NewMetrics()
+		d.MetricsToken = "scrape-secret"
+	})
+	handler := h.srv.MetricsHandler(true)
+	for _, c := range []struct {
+		auth string
+		want int
+	}{{"", http.StatusUnauthorized}, {"Bearer nope", http.StatusUnauthorized}, {"Bearer scrape-secret", http.StatusOK}} {
+		req := httptest.NewRequest(http.MethodGet, "/metrics", nil)
+		req.RemoteAddr = "10.0.0.8:5000"
+		if c.auth != "" {
+			req.Header.Set("Authorization", c.auth)
+		}
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != c.want {
+			t.Errorf("Authorization %q: want %d, got %d", c.auth, c.want, rec.Code)
+		}
 	}
 }

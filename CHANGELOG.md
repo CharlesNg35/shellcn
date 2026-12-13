@@ -19,8 +19,26 @@ changelog in `sdk/CHANGELOG.md`.
     `authorization: { type: Bearer, credentials_file: /path/to/token }` to the
     scrape job against the main listener.
   - Set `server.metrics_addr: ""` to turn the listener off, or a `host:port` to
-    bind elsewhere.
+    bind elsewhere. When the derived port is taken (or is `proxy.addr`'s), the
+    listener is skipped with a warning; an explicit address must bind. A
+    non-loopback listener asks for the token when one is set.
+- **Only a proxy on this host is trusted by default.** `server.trusted_proxies`
+  used to default to loopback plus every private and link-local network, so any
+  LAN or docker-bridge client could set the address it was logged and rate
+  limited under. The default is now loopback only. **If your reverse proxy runs
+  in another container or on another machine, list it**, e.g.
+  `trusted_proxies: ["172.18.0.0/16"]`; otherwise ShellCN treats requests as
+  plain HTTP from the proxy (cookies lose `Secure`, links use `http://`) and
+  every user shares the proxy's address.
 - **Client addresses behind proxies.** The address recorded in audit entries
-  and used by the login rate limit is now the first untrusted hop counted from
-  the right of `X-Forwarded-For` (then `Forwarded`, then `X-Real-IP`), not the
-  leftmost one, which the client can write.
+  and used by the login rate limit comes from one header,
+  `server.client_ip_header` (`x-forwarded-for` by default, `forwarded` or
+  `x-real-ip`), walked from the right to the first untrusted hop; a chain of
+  only trusted hops gives the deepest one. It used to take the leftmost value,
+  which the client can write, and fell back across headers, so an nginx that
+  only sets `X-Real-IP` passed a client's own `X-Forwarded-For` through.
+  Behind HAProxy's `option forwarded`, set `client_ip_header: forwarded`.
+  IPv4-mapped IPv6 addresses are now recorded as IPv4.
+- **Login limit per peer.** Logins are also limited per connecting address,
+  with a budget shared by everyone behind one proxy (60 attempts, refilling one
+  a second).

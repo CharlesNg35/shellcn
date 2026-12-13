@@ -28,13 +28,18 @@ func (s *Server) metricsTokenMatches(r *http.Request) bool {
 }
 
 // MetricsHandler serves /metrics alone, for the dedicated metrics listener,
-// which binds loopback by default so no proxy route reaches it. It is nil when
-// metrics are off.
-func (s *Server) MetricsHandler() http.Handler {
+// which binds loopback by default so no proxy route reaches it. A listener on
+// another address asks for the scrape token like the main listener. It is nil
+// when metrics are off.
+func (s *Server) MetricsHandler(requireToken bool) http.Handler {
 	if s.deps.Metrics == nil {
 		return nil
 	}
+	h := s.deps.Metrics.Handler()
+	if requireToken {
+		h = s.requireMetricsToken(h)
+	}
 	mux := http.NewServeMux()
-	mux.Handle("GET /metrics", s.deps.Metrics.Handler())
+	mux.Handle("GET /metrics", h)
 	return mux
 }
