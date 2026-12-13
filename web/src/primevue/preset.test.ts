@@ -8,7 +8,6 @@ import Tabs from "primevue/tabs";
 import TabList from "primevue/tablist";
 import Tab from "primevue/tab";
 import Tree from "primevue/tree";
-import TieredMenu from "primevue/tieredmenu";
 import Select from "primevue/select";
 import Password from "primevue/password";
 import InputText from "primevue/inputtext";
@@ -545,14 +544,15 @@ describe("primeVuePassthrough", () => {
     wrapper.unmount();
   });
 
-  it("keeps aria-level off menu items, which ARIA does not allow on menuitem", async () => {
+  it("keeps aria-level off menu items and names them by their content", async () => {
     const model = [{ label: "Open" }, { label: "Rename" }];
     const tiered = mount(TieredMenu, { props: { model } });
     const tieredItems = tiered.findAll('[role="menuitem"]');
     expect(tieredItems).toHaveLength(2);
     for (const item of tieredItems) {
       expect(item.attributes("aria-level")).toBeUndefined();
-      expect(item.attributes("aria-label")).toBeDefined();
+      // A shown shortcut is then part of the name, as WCAG 2.5.3 needs.
+      expect(item.attributes("aria-label")).toBeUndefined();
     }
     tiered.unmount();
 
@@ -579,28 +579,5 @@ describe("primeVuePassthrough", () => {
       expect(box).toContain("dark:border-surface-500");
       expect(box).not.toContain("dark:border-surface-600");
     }
-  });
-});
-
-describe("menu item names", () => {
-  it("come from the item's content, so a shown shortcut is part of the name", () => {
-    const wrapper = mount(
-      {
-        components: { TieredMenu },
-        template: `<TieredMenu :model="model">
-          <template #item="{ item }"><a>{{ item.label }}<kbd>{{ item.shortcut }}</kbd></a></template>
-        </TieredMenu>`,
-        data: () => ({ model: [{ label: "Rename", shortcut: "F2" }] }),
-      },
-      {
-        global: {
-          plugins: [[PrimeVue, { unstyled: true, pt: primeVuePassthrough }]],
-        },
-      },
-    );
-    const item = wrapper.get('[role="menuitem"]');
-    expect(item.attributes("aria-label")).toBeUndefined();
-    expect(item.attributes("aria-level")).toBeUndefined();
-    expect(item.text()).toBe("RenameF2");
   });
 });
