@@ -80,8 +80,8 @@ func Routes() []plugin.Route {
 		// Clone / restore / destroy / resize.
 		{ID: "proxmox.qemu.clone", Method: plugin.MethodPost, Path: "/nodes/{node}/qemu/{vmid}/clone", Permission: "proxmox.qemu.write", Risk: plugin.RiskWrite, AuditEvent: "proxmox.qemu.clone", Input: cloneSchema("qemu"), Handle: guestClone("qemu")},
 		{ID: "proxmox.lxc.clone", Method: plugin.MethodPost, Path: "/nodes/{node}/lxc/{vmid}/clone", Permission: "proxmox.lxc.write", Risk: plugin.RiskWrite, AuditEvent: "proxmox.lxc.clone", Input: cloneSchema("lxc"), Handle: guestClone("lxc")},
-		{ID: "proxmox.qemu.restore", Method: plugin.MethodPost, Path: "/nodes/{node}/qemu", Permission: "proxmox.qemu.write", Risk: plugin.RiskWrite, AuditEvent: "proxmox.qemu.restore", Input: restoreSchema("qemu"), Handle: guestRestore("qemu")},
-		{ID: "proxmox.lxc.restore", Method: plugin.MethodPost, Path: "/nodes/{node}/lxc", Permission: "proxmox.lxc.write", Risk: plugin.RiskWrite, AuditEvent: "proxmox.lxc.restore", Input: restoreSchema("lxc"), Handle: guestRestore("lxc")},
+		{ID: "proxmox.qemu.restore", Method: plugin.MethodPost, Path: "/nodes/{node}/qemu", Permission: "proxmox.qemu.write", Risk: plugin.RiskDestructive, CriticalWhen: overwrites(), AuditEvent: "proxmox.qemu.restore", Input: restoreSchema("qemu"), Handle: guestRestore("qemu")},
+		{ID: "proxmox.lxc.restore", Method: plugin.MethodPost, Path: "/nodes/{node}/lxc", Permission: "proxmox.lxc.write", Risk: plugin.RiskDestructive, CriticalWhen: overwrites(), AuditEvent: "proxmox.lxc.restore", Input: restoreSchema("lxc"), Handle: guestRestore("lxc")},
 		{ID: "proxmox.qemu.destroy", Method: plugin.MethodDelete, Path: "/nodes/{node}/qemu/{vmid}", Permission: "proxmox.qemu.write", Risk: plugin.RiskDestructive, Critical: true, AuditEvent: "proxmox.qemu.destroy", Handle: guestDestroy("qemu")},
 		{ID: "proxmox.lxc.destroy", Method: plugin.MethodDelete, Path: "/nodes/{node}/lxc/{vmid}", Permission: "proxmox.lxc.write", Risk: plugin.RiskDestructive, Critical: true, AuditEvent: "proxmox.lxc.destroy", Handle: guestDestroy("lxc")},
 		{ID: "proxmox.qemu.resize", Method: plugin.MethodPut, Path: "/nodes/{node}/qemu/{vmid}/resize", Permission: "proxmox.qemu.write", Risk: plugin.RiskWrite, AuditEvent: "proxmox.qemu.resize", Input: resizeSchema(), Handle: qemuResize},
@@ -128,6 +128,11 @@ func statusRoute(kind, action string, risk plugin.RiskLevel, _ bool) plugin.Rout
 		AuditEvent: fmt.Sprintf("proxmox.%s.%s", kind, action),
 		Handle:     guestStatus(kind, action),
 	}
+}
+
+// overwrites marks a restore that replaces an existing guest's disks.
+func overwrites() *plugin.Condition {
+	return &plugin.Condition{AllOf: []plugin.Rule{{Field: "force", Op: plugin.OpEq, Value: true}}}
 }
 
 func snapshotRoutes(kind string) []plugin.Route {

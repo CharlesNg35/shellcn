@@ -78,7 +78,15 @@ func (s *Server) Body(method, path string) (json.RawMessage, bool) {
 	return nil, false
 }
 
+// CallsPath lists the recorded calls, for a test that drives the fake from
+// outside its process (the live harness). It is outside the PVE API.
+const CallsPath = "/_fake/calls"
+
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == CallsPath {
+		s.writeCalls(w)
+		return
+	}
 	if r.Method != http.MethodGet && r.URL.Path != api+"/access/ticket" {
 		body, _ := io.ReadAll(r.Body)
 		s.mu.Lock()
@@ -133,3 +141,14 @@ func counter(t time.Time, mid, amp float64, p time.Duration) int64 {
 }
 
 func seconds(t time.Time) float64 { return float64(t.UnixNano()) / 1e9 }
+
+func (s *Server) writeCalls(w http.ResponseWriter) {
+	type call struct{ Method, Path, Body string }
+	calls := s.Calls()
+	out := make([]call, 0, len(calls))
+	for _, c := range calls {
+		out = append(out, call{Method: c.Method, Path: c.Path, Body: string(c.Body)})
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(out)
+}
