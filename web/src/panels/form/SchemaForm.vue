@@ -50,11 +50,13 @@ const submitted = ref(false);
 const snapshot = ref("");
 const checks = new Map<symbol, () => FieldError[]>();
 const optionLabels: Record<string, string> = {};
+const probeRequest = ref<{ key: string; at: number } | null>(null);
 
 provideFormContext({
   id: useId(),
   submitted,
   adminOnlyLocked: toRef(() => Boolean(props.adminOnlyLocked)),
+  probeRequest,
   errorFor: (path) => errors.value[path],
   clearError: (path) => {
     if (path in errors.value) {
@@ -247,6 +249,27 @@ function showErrors(list: FieldError[]): void {
   void nextTick(() => focusFirstInvalid(formEl.value));
 }
 
+// runProbeFor starts the probe that fills the refused fields, when every
+// refused field is one that only its probe fills and the user may run it.
+// It reports whether it did; the caller then skips its error report, the
+// probe's review being the next step.
+function runProbeFor(list: FieldError[]): boolean {
+  if (!list.length || !probeContext.value) return false;
+  const fields = list.map((e) =>
+    allFields.value.find((f) => f.key === e.field),
+  );
+  if (
+    fields.some(
+      (f) =>
+        !f?.probe?.exclusive || (f.adminOnly && Boolean(props.adminOnlyLocked)),
+    )
+  ) {
+    return false;
+  }
+  probeRequest.value = { key: fields[0]!.key, at: Date.now() };
+  return true;
+}
+
 function isDirty(): boolean {
   return JSON.stringify(values) !== snapshot.value;
 }
@@ -276,6 +299,7 @@ defineExpose({
   collect,
   validate,
   showErrors,
+  runProbeFor,
   isDirty,
   markClean,
 });

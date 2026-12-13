@@ -122,6 +122,9 @@ export interface ConnectionDetail {
   environment?: ConnectionEnvironment;
   version?: number;
   adminSettingsOnly?: boolean;
+  // adminSettingsCleared names the admin-only settings a save cleared
+  // because the connection now reaches a different target.
+  adminSettingsCleared?: string[];
 }
 
 export interface CredentialRefState {

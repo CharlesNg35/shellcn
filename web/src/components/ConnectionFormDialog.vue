@@ -100,6 +100,7 @@ const formRef = ref<{
   } | null;
   validate: () => boolean;
   showErrors: (fields: ApiError["fields"]) => void;
+  runProbeFor: (fields: ApiError["fields"]) => boolean;
   isDirty: () => boolean;
 } | null>(null);
 const nameInput = ref<{ $el: HTMLInputElement } | null>(null);
@@ -193,7 +194,15 @@ function clearProtocol(): void {
   nameError.value = null;
 }
 
-const version = ref<number | undefined>();
+const version = ref(0);
+// The save failed over a newer version; reloading drops what was typed.
+const { confirmBeforeDiscard: confirmReload } = useDirtyGuard({
+  isDirty: () => true,
+  header: "Reload the latest?",
+  message:
+    "Reloading shows the connection as it is saved now and discards the edits you made here.",
+  acceptLabel: "Discard and reload",
+});
 
 // isStale: the server refused the save because the connection changed since
 // this form loaded it.
@@ -205,7 +214,7 @@ async function loadForEdit(id: string): Promise<void> {
   loading.value = true;
   try {
     const detail = await connectionsApi.get(id);
-    version.value = detail.version;
+    version.value = detail.version ?? 0;
     name.value = detail.name;
     initialName.value = detail.name;
     transport.value = detail.transport;
@@ -332,6 +341,12 @@ async function onConfig(
         version: version.value,
       });
       notify.success("Connection updated", updated.name);
+      if (updated.adminSettingsCleared?.length) {
+        notify.warn(
+          "Admin settings cleared",
+          `${updated.adminSettingsCleared.join(", ")} were set for the connection's previous target. An administrator sets them again for the new one.`,
+        );
+      }
       emit("saved", { id: props.connectionId, created: false });
     } else {
       const created = await conns.createConnection({
@@ -353,12 +368,14 @@ async function onConfig(
   } catch (e) {
     if (isEdit.value && isStale(e)) {
       notify.stale("Could not save connection", e.message, () => {
-        if (props.connectionId) void loadForEdit(props.connectionId);
+        const id = props.connectionId;
+        if (id) void confirmReload(() => loadForEdit(id));
       });
       return;
     }
     if (e instanceof ApiError && (e.status === 400 || e.status === 409)) {
       if (e.fields.length) formRef.value?.showErrors(e.fields);
+      if (formRef.value?.runProbeFor(e.fields)) return;
       notify.error(
         "Could not save connection",
         e.fields.length

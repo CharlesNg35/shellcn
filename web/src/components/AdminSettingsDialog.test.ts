@@ -7,6 +7,11 @@ import { Layout } from "../types/projection";
 import AdminSettingsDialog from "./AdminSettingsDialog.vue";
 
 const addToast = vi.hoisted(() => vi.fn());
+const confirmRequire = vi.fn();
+vi.mock("primevue/useconfirm", () => ({
+  useConfirm: () => ({ require: confirmRequire }),
+}));
+
 vi.mock("primevue/usetoast", () => ({
   useToast: () => ({ add: addToast, removeGroup: vi.fn() }),
 }));
@@ -160,7 +165,11 @@ describe("AdminSettingsDialog", () => {
     expect(stale?.summary).toBe("Could not save admin settings");
 
     roots = "/srv/owner";
+    confirmRequire.mockClear();
     stale.action.run();
+    await flushPromises();
+    expect(confirmRequire).toHaveBeenCalledOnce();
+    confirmRequire.mock.calls[0]![0].accept();
     await flushPromises();
     expect(document.querySelector("textarea")!.value).toBe("/srv/owner");
     wrapper.unmount();

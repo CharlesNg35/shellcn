@@ -139,7 +139,24 @@ func (s *Server) handleCreateEnrollment(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	s.auditAgentEvent(ctx, user, conn.ID, agentEnrollEvent, models.AuditAllowed, nil)
+	s.clearAdminSettingsForNewAgent(r, user, conn)
 	writeJSON(w, http.StatusCreated, enr)
+}
+
+// clearAdminSettingsForNewAgent drops the admin-only settings vetted on the
+// previous agent's host: a new agent may run on another one.
+func (s *Server) clearAdminSettingsForNewAgent(r *http.Request, user models.User, conn models.Connection) {
+	ctx := r.Context()
+	updated, cleared, err := s.deps.Connections.ClearAdminOnly(ctx, conn)
+	if err != nil {
+		s.deps.Logger.Warn("clear admin-only settings for a new agent", "connection", conn.ID, "err", err)
+		return
+	}
+	if len(cleared) == 0 {
+		return
+	}
+	s.deps.Sessions.CloseConnection(conn.ID)
+	s.auditConnChange(ctx, user, conn.ID, connUpdateEvent, s.adminOnlyChanges(conn.Protocol, conn.Config, updated.Config), "reason", "agent enrolled")
 }
 
 func (s *Server) handleAgentState(w http.ResponseWriter, r *http.Request) {

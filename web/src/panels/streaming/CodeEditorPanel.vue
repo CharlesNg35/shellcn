@@ -7,6 +7,7 @@ import { ApiError } from "@/api/client";
 import type { CodeEditorConfig, ResourceEvent } from "@/types/projection";
 import type { PanelProps } from "../core/types";
 import PanelError from "../shared/PanelError.vue";
+import AdminSettingsLink from "../shared/AdminSettingsLink.vue";
 import SkeletonList from "@/components/SkeletonList.vue";
 import { useTheme } from "@/composables/useTheme";
 import type { CodeMirrorEditor } from "@/codemirror";
@@ -37,6 +38,9 @@ function fillResponse(
 const text = ref("");
 const loading = ref(true);
 const error = ref<string | null>(null);
+// off: the connection cannot serve this document until it is configured (501),
+// which retrying does not change.
+const off = ref(false);
 const container = ref<HTMLElement | null>(null);
 const useFallback = ref(false);
 const saving = ref(false);
@@ -134,6 +138,7 @@ async function load(): Promise<void> {
     return;
   }
   error.value = null;
+  off.value = false;
   try {
     // A load failure is shown in the panel with a retry, not as a toast.
     const doc = await fetchDoc(
@@ -148,6 +153,7 @@ async function load(): Promise<void> {
   } catch (e) {
     if (request !== loadRequest) return;
     error.value = (e as Error).message;
+    off.value = e instanceof ApiError && e.status === 501;
     loading.value = false;
     return;
   }
@@ -502,16 +508,19 @@ onUnmounted(() => {
 <template>
   <div class="flex h-full flex-col">
     <div
-      v-if="editable"
+      v-if="editable && !off"
       class="flex items-center justify-between gap-2 border-b border-surface-200 px-3 py-2 dark:border-surface-800"
     >
-      <span class="min-w-0 truncate text-xs text-muted-color">{{
-        language
-      }}</span>
+      <span
+        class="min-w-0 truncate rounded bg-surface-100 px-1.5 py-0.5 font-mono text-[11px] font-medium tracking-wide text-surface-600 uppercase dark:bg-surface-800 dark:text-surface-300"
+        :title="`Language: ${language}`"
+        >{{ language }}</span
+      >
       <div class="flex min-w-0 flex-1 items-center justify-end gap-2">
         <span
           v-if="saved && !changed && !saveError"
-          class="min-w-0 truncate text-xs text-emerald-500"
+          role="status"
+          class="min-w-0 truncate text-xs font-medium text-green-700 dark:text-green-400"
           >{{ editorConfig?.saveToast?.summary ?? "Saved" }}</span
         >
         <Button
@@ -638,9 +647,12 @@ onUnmounted(() => {
     <PanelError
       v-else-if="error"
       :message="error"
+      :tone="off ? 'info' : 'error'"
       retryable
       @retry="guardedLoad"
-    />
+    >
+      <AdminSettingsLink v-if="off" :connection-id="connectionId" />
+    </PanelError>
     <textarea
       v-else-if="useFallback && editable"
       v-model="text"

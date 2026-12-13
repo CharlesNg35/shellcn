@@ -351,8 +351,7 @@ func TestConnectionEnvironmentIsValidated(t *testing.T) {
 	if resp.Status != http.StatusBadRequest {
 		t.Fatalf("invalid environment: want 400, got %d (%s)", resp.Status, resp.Body)
 	}
-	resp = h.do(t, http.MethodPut, "/api/connections/c-op", "op",
-		strings.NewReader(`{"name":"op","transport":"direct","environment":"staging","config":{"host":"h"}}`))
+	resp = h.saveConn(t, "/api/connections/c-op", "op", `{"name":"op","transport":"direct","environment":"staging","config":{"host":"h"}}`)
 	if resp.Status != http.StatusOK || !strings.Contains(string(resp.Body), `"environment":"staging"`) {
 		t.Fatalf("update environment: %d (%s)", resp.Status, resp.Body)
 	}

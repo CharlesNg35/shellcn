@@ -1,10 +1,29 @@
 package server_test
 
 import (
+	"context"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
 )
+
+// saveConn PUTs a connection save made from its current stored version, the
+// way the form sends it, unless the body names a version itself.
+func (h *harness) saveConn(t *testing.T, path, userID, body string) apiResp {
+	t.Helper()
+	if !strings.Contains(body, `"version"`) && strings.HasPrefix(body, "{") {
+		conn, err := h.store.Connections.Get(context.Background(), strings.TrimPrefix(path, "/api/connections/"))
+		if err == nil {
+			sep := ","
+			if strings.TrimSpace(body[1:]) == "}" {
+				sep = ""
+			}
+			body = fmt.Sprintf(`{"version":%d%s%s`, conn.Version, sep, body[1:])
+		}
+	}
+	return h.do(t, http.MethodPut, path, userID, strings.NewReader(body))
+}
 
 func (h *harness) conditionalGet(t *testing.T, path, userID, etag string) apiResp {
 	t.Helper()
@@ -62,7 +81,7 @@ func TestCatalogETagMovesWithEachChange(t *testing.T) {
 
 	var grantID string
 	expectChange("rename", "op", func() {
-		ok(h.do(t, http.MethodPut, "/api/connections/c-op", "op", strings.NewReader(`{"name":"renamed","config":{"host":"h"}}`)), http.StatusOK)
+		ok(h.saveConn(t, "/api/connections/c-op", "op", `{"name":"renamed","config":{"host":"h"}}`), http.StatusOK)
 	})
 	expectChange("share", "viewer", func() {
 		resp := h.do(t, http.MethodPost, "/api/connections/c-op/grants", "op", strings.NewReader(`{"subjectId":"viewer","access":"view"}`))

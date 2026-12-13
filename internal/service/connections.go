@@ -127,6 +127,9 @@ type ConnectionDetail struct {
 	// AdminSettingsOnly marks an administrator's view of another user's
 	// connection: Config holds only its admin-only settings.
 	AdminSettingsOnly bool `json:"adminSettingsOnly,omitempty"`
+	// AdminSettingsCleared names the admin-only settings an update cleared
+	// because the connection now reaches a different target.
+	AdminSettingsCleared []string `json:"adminSettingsCleared,omitempty"`
 }
 
 type CredentialRefState struct {
@@ -291,6 +294,9 @@ func (s *ConnectionService) draftUpdate(ctx context.Context, existing models.Con
 	visibleConfig := m.Config.VisibleValues(mergedConfig, context)
 	if err := checkAdminOnly(m.Config, existing.Config, visibleConfig, in.ActorIsAdmin); err != nil {
 		return models.Connection{}, err
+	}
+	if targetChanged(m.Config, existing, transport, visibleConfig) {
+		clearStaleAdminOnly(m.Config, existing.Config, visibleConfig)
 	}
 	if err := s.checkPluginConfig(ctx, m.Name, visibleConfig); err != nil {
 		return models.Connection{}, err
