@@ -8,8 +8,14 @@ import (
 
 // answerSettle is how long after a confirmation prompt is shown input still
 // counts as typed ahead: keys already on their way when the prompt was
-// written, which no one could have typed in answer to it.
-var answerSettle = 300 * time.Millisecond
+// written, which no one could have typed in answer to it. Short enough that
+// no one reading the prompt answers within it.
+var answerSettle = 100 * time.Millisecond
+
+// maxPastedLine caps a pasted line as x/term caps a typed one (4096), which
+// it does not do inside a bracketed paste: a huge paste would otherwise be
+// echoed back in full.
+const maxPastedLine = 4096
 
 // inputFence sits between the terminal bridge and the line editor. fence drops
 // every byte the bridge had received when it was called, whatever arrives in
@@ -30,6 +36,10 @@ type inputFence struct {
 	markerEarly bool
 	// pasted records a paste delivered since the last fence.
 	pasted bool
+	// pastedLine counts the bytes of the current pasted line; clipping drops
+	// the rest of a line past maxPastedLine.
+	pastedLine int
+	clipping   bool
 }
 
 func (f *inputFence) fence(received int64) {
@@ -46,6 +56,21 @@ func (f *inputFence) fence(received int64) {
 	if f.marker.n > 0 {
 		f.markerEarly = true
 	}
+}
+
+// clip reports whether a pasted byte falls past the line cap; the cap cuts at
+// a rune boundary and lifts at the next line.
+func (f *inputFence) clip(b byte) bool {
+	switch {
+	case b == '\r' || b == '\n':
+		f.pastedLine, f.clipping = 0, false
+	case f.clipping:
+	case f.pastedLine >= maxPastedLine && b&0xC0 != 0x80:
+		f.clipping = true
+	default:
+		f.pastedLine++
+	}
+	return f.clipping
 }
 
 // pastedSinceFence reports a paste delivered after the last fence, even one
@@ -73,6 +98,7 @@ func (f *inputFence) Write(p []byte) (int, error) {
 		switch mark {
 		case pasteStartMark:
 			f.inPaste = true
+			f.pastedLine, f.clipping = 0, false
 			if f.markerEarly {
 				f.draining, drop = true, true
 			} else {
@@ -86,6 +112,9 @@ func (f *inputFence) Write(p []byte) (int, error) {
 		}
 		if early && f.inPaste {
 			f.draining = true
+		}
+		if !drop && f.inPaste && f.marker.n == 0 && mark == 0 {
+			drop = f.clip(b)
 		}
 		switch {
 		case drop && keep == nil:

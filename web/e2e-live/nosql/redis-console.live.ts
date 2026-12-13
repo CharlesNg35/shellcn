@@ -299,6 +299,10 @@ test("asks before writes and makes dangerous commands typed-confirm by name", as
   await terminal(page).click();
   await page.keyboard.type("DEL console:confirmed");
   await page.keyboard.press("Enter");
+  // The answer counts only once the question is on screen, never typed ahead.
+  await expect.poll(() => matchCount(page, "Run it? [y/N]")).toBe(2);
+  await closeFind(page);
+  await terminal(page).click();
   await page.keyboard.type("y");
   await page.keyboard.press("Enter");
   await expect.poll(() => matchCount(page, "(integer) 1")).toBe(1);

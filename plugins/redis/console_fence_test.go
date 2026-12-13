@@ -70,3 +70,16 @@ func TestInputFenceDropsInputArrivingWhileThePromptSettles(t *testing.T) {
 		t.Fatalf("forwarded %q", got.String())
 	}
 }
+
+func TestInputFenceCapsPastedLinesLikeTypedOnes(t *testing.T) {
+	var got bytes.Buffer
+	f := &inputFence{w: &got}
+	long := bytes.Repeat([]byte("é"), maxPastedLine)
+	_, _ = f.Write([]byte("\x1b[200~"))
+	_, _ = f.Write(long)
+	_, _ = f.Write([]byte("\rok\x1b[201~tail"))
+	want := "\x1b[200~" + string(long[:maxPastedLine]) + "\rok\x1b[201~tail"
+	if got.String() != want {
+		t.Fatalf("forwarded %d bytes, want %d", got.Len(), len(want))
+	}
+}
