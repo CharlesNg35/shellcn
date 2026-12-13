@@ -14,17 +14,100 @@ import (
 	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
+// maxOverflowClients bounds the extra SSH connections opened when the server
+// refuses more sessions on one connection (OpenSSH's MaxSessions defaults to 10).
+const maxOverflowClients = 4
+
 // Session holds all mutable per-connection SSH state.
 type Session struct {
 	client *ssh.Client
 	mu     sync.Mutex
 	sftp   *sftp.Client
 	names  filesystem.IDNames
+	// redial opens another authenticated connection to the same host.
+	redial   func(context.Context) (*ssh.Client, error)
+	poolMu   sync.Mutex
+	overflow []*overflowClient
+}
+
+type overflowClient struct {
+	client    *ssh.Client
+	terminals int
 }
 
 // NewSession wraps an authenticated SSH client.
 func NewSession(client *ssh.Client) *Session {
 	return &Session{client: client}
+}
+
+func channelRefused(err error) bool {
+	var refused *ssh.OpenChannelError
+	if !errors.As(err, &refused) {
+		return false
+	}
+	// OpenSSH refuses a session past MaxSessions as ConnectionFailed.
+	switch refused.Reason {
+	case ssh.ConnectionFailed, ssh.Prohibited, ssh.ResourceShortage:
+		return true
+	}
+	return false
+}
+
+// newShellSession opens an SSH session for a terminal. When the server refuses
+// another session on the shared connection, the terminal gets one on an extra
+// connection, closed again with its last terminal.
+func (s *Session) newShellSession(ctx context.Context) (*ssh.Session, func(), error) {
+	sshSess, err := s.client.NewSession()
+	if err == nil {
+		return sshSess, func() {}, nil
+	}
+	if !channelRefused(err) || s.redial == nil {
+		return nil, nil, err
+	}
+	s.poolMu.Lock()
+	defer s.poolMu.Unlock()
+	for _, extra := range s.overflow {
+		if sshSess, err := extra.client.NewSession(); err == nil {
+			extra.terminals++
+			return sshSess, s.releaseOverflow(extra), nil
+		}
+	}
+	if len(s.overflow) >= maxOverflowClients {
+		return nil, nil, err
+	}
+	client, dialErr := s.redial(ctx)
+	if dialErr != nil {
+		return nil, nil, dialErr
+	}
+	sshSess, err = client.NewSession()
+	if err != nil {
+		_ = client.Close()
+		return nil, nil, err
+	}
+	extra := &overflowClient{client: client, terminals: 1}
+	s.overflow = append(s.overflow, extra)
+	return sshSess, s.releaseOverflow(extra), nil
+}
+
+func (s *Session) releaseOverflow(extra *overflowClient) func() {
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			s.poolMu.Lock()
+			defer s.poolMu.Unlock()
+			extra.terminals--
+			if extra.terminals > 0 {
+				return
+			}
+			for i, c := range s.overflow {
+				if c == extra {
+					s.overflow = append(s.overflow[:i], s.overflow[i+1:]...)
+					break
+				}
+			}
+			_ = extra.client.Close()
+		})
+	}
 }
 
 // Unwrap returns the shared SSH/SFTP session from the core session handle.
@@ -81,6 +164,13 @@ func (s *Session) Close() error {
 	if fs != nil {
 		err = fs.Close()
 	}
+	s.poolMu.Lock()
+	overflow := s.overflow
+	s.overflow = nil
+	s.poolMu.Unlock()
+	for _, extra := range overflow {
+		_ = extra.client.Close()
+	}
 	if cerr := s.client.Close(); cerr != nil && err == nil {
 		err = cerr
 	}
@@ -88,23 +178,31 @@ func (s *Session) Close() error {
 }
 
 func (s *Session) openTerminal(ctx context.Context, params map[string]string) (plugin.Channel, error) {
-	sshSess, err := s.client.NewSession()
+	sshSess, release, err := s.newShellSession(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("%w: open terminal: %v", plugin.ErrUnavailable, err)
 	}
-	stdin, err := sshSess.StdinPipe()
+	ch, err := startShell(ctx, sshSess, params)
 	if err != nil {
 		_ = sshSess.Close()
+		release()
+		return nil, err
+	}
+	ch.release = release
+	return ch, nil
+}
+
+func startShell(ctx context.Context, sshSess *ssh.Session, params map[string]string) (*terminalChannel, error) {
+	stdin, err := sshSess.StdinPipe()
+	if err != nil {
 		return nil, err
 	}
 	stdout, err := sshSess.StdoutPipe()
 	if err != nil {
-		_ = sshSess.Close()
 		return nil, err
 	}
 	stderr, err := sshSess.StderrPipe()
 	if err != nil {
-		_ = sshSess.Close()
 		return nil, err
 	}
 	cols, rows := terminalSize(params)
@@ -114,11 +212,9 @@ func (s *Session) openTerminal(ctx context.Context, params map[string]string) (p
 		ssh.TTY_OP_OSPEED: 14400,
 	}
 	if err := sshSess.RequestPty("xterm-256color", rows, cols, modes); err != nil {
-		_ = sshSess.Close()
 		return nil, fmt.Errorf("%w: request pty: %v", plugin.ErrUnavailable, err)
 	}
 	if err := sshSess.Shell(); err != nil {
-		_ = sshSess.Close()
 		return nil, fmt.Errorf("%w: start shell: %v", plugin.ErrUnavailable, err)
 	}
 	outR, outW := io.Pipe()
@@ -156,6 +252,7 @@ type terminalChannel struct {
 	outW    *io.PipeWriter
 	done    chan struct{}
 	once    sync.Once
+	release func()
 }
 
 func (c *terminalChannel) Kind() plugin.StreamKind { return plugin.StreamTerminal }
@@ -182,6 +279,9 @@ func (c *terminalChannel) Close() error {
 		_ = c.session.Close()
 		err = c.out.Close()
 		<-c.done
+		if c.release != nil {
+			c.release()
+		}
 	})
 	return err
 }

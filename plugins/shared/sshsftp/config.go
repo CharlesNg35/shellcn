@@ -55,7 +55,7 @@ func Connect(ctx context.Context, cfg plugin.ConnectConfig) (plugin.Session, err
 	}
 	for _, algorithms := range sets {
 		var matched ssh.PublicKey
-		client, err := dialSSH(ctx, cfg.Net, addr, &ssh.ClientConfig{
+		clientConfig := &ssh.ClientConfig{
 			User:              opts.User,
 			Auth:              auth,
 			HostKeyAlgorithms: algorithms,
@@ -67,10 +67,17 @@ func Connect(ctx context.Context, cfg plugin.ConnectConfig) (plugin.Session, err
 				return nil
 			},
 			Timeout: 15 * time.Second,
-		})
+		}
+		client, err := dialSSH(ctx, cfg.Net, addr, clientConfig)
 		if err == nil {
 			rememberHostKey(ctx, cfg.Storage, pin, matched)
-			return NewSession(client), nil
+			sess := NewSession(client)
+			sess.redial = func(ctx context.Context) (*ssh.Client, error) {
+				ctx, cancel := context.WithTimeout(ctx, clientConfig.Timeout)
+				defer cancel()
+				return dialSSH(ctx, cfg.Net, addr, clientConfig)
+			}
+			return sess, nil
 		}
 		var mismatch *hostKeyChangedError
 		switch {

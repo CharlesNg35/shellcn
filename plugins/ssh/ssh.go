@@ -90,23 +90,11 @@ func terminalTab() plugin.Panel {
 			Method:  plugin.MethodWS,
 			Params:  map[string]string{"cols": "80", "rows": "24"},
 		},
-		Config: plugin.TerminalConfig{Zoom: true, Search: true},
-		Variants: []plugin.PanelVariant{{
-			Type: plugin.PanelTerminalGrid,
-			Config: plugin.TerminalGridConfig{
-				MaxPanes:     6,
-				DefaultPanes: 1,
-				Zoom:         true,
-				Search:       true,
-			},
-			VisibleWhen: &plugin.Condition{
-				AllOf: []plugin.Rule{{
-					Field: "terminal_layout",
-					Op:    plugin.OpEq,
-					Value: "grid",
-				}},
-			},
-		}},
+		Config: plugin.TerminalConfig{
+			Zoom:     true,
+			Search:   true,
+			Snippets: &plugin.TerminalSnippets{ListRouteID: "ssh.snippet.list", RunRouteID: "ssh.snippet.run"},
+		},
 	}
 }
 
@@ -170,12 +158,6 @@ func configSchema(protocol string) plugin.Schema {
 			{Key: "password", Label: "Password", Type: plugin.FieldPassword, Required: true, Secret: true, VisibleWhen: &plugin.Condition{AllOf: []plugin.Rule{{Field: "auth", Op: plugin.OpEq, Value: "password"}}}},
 			{Key: "private_key", Label: "Private key", Type: plugin.FieldTextarea, Required: true, Secret: true, Help: "PEM-encoded private key.", VisibleWhen: &plugin.Condition{AllOf: []plugin.Rule{{Field: "auth", Op: plugin.OpEq, Value: "private_key"}}}},
 			{Key: "passphrase", Label: "Key passphrase", Type: plugin.FieldPassword, Secret: true, VisibleWhen: &plugin.Condition{AllOf: []plugin.Rule{{Field: "auth", Op: plugin.OpEq, Value: "private_key"}}}},
-		}},
-		{Name: "Terminal", Fields: []plugin.Field{
-			{Key: "terminal_layout", Label: "Terminal layout", Type: plugin.FieldSelect, Required: true, Default: "single", Options: []plugin.Option{
-				{Label: "Single terminal", Value: "single"},
-				{Label: "Terminal grid", Value: "grid"},
-			}, Help: "Use a single terminal by default. Enable grid only when you need multiple concurrent terminal sessions."},
 		}},
 	}}
 }

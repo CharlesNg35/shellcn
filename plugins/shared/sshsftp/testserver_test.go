@@ -25,6 +25,9 @@ type sshTestServer struct {
 	done         chan struct{}
 	once         sync.Once
 	handshakes   atomic.Int64
+	// maxSessions, when set, refuses more open sessions per connection, as
+	// OpenSSH's MaxSessions does.
+	maxSessions int64
 }
 
 func newSSHServer(t *testing.T, extraHostKeys ...ssh.Signer) *sshTestServer {
@@ -91,16 +94,25 @@ func (s *sshTestServer) handleConn(conn net.Conn) {
 		<-s.done
 		_ = sc.Close()
 	}()
+	var open atomic.Int64
 	for ch := range chans {
 		if ch.ChannelType() != "session" {
 			_ = ch.Reject(ssh.UnknownChannelType, "session only")
+			continue
+		}
+		if s.maxSessions > 0 && open.Load() >= s.maxSessions {
+			_ = ch.Reject(ssh.ConnectionFailed, "open failed")
 			continue
 		}
 		channel, requests, err := ch.Accept()
 		if err != nil {
 			continue
 		}
-		go s.handleSession(channel, requests)
+		open.Add(1)
+		go func() {
+			defer open.Add(-1)
+			s.handleSession(channel, requests)
+		}()
 	}
 }
 

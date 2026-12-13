@@ -105,3 +105,45 @@ func TestResolveRemotePathUsesSFTPHome(t *testing.T) {
 		t.Fatalf("home path = %q, want /", got)
 	}
 }
+
+func TestTerminalsOverflowToExtraConnectionsWhenSessionsAreCapped(t *testing.T) {
+	srv := newSSHServer(t)
+	srv.maxSessions = 2
+	defer srv.Close()
+
+	sess, err := Connect(context.Background(), plugin.ConnectConfig{Config: srv.config(), Net: pluginNet{}})
+	if err != nil {
+		t.Fatalf("Connect: %v", err)
+	}
+	defer func() { _ = sess.Close() }()
+	sshSess := sess.(*Session)
+	connected := srv.handshakes.Load()
+
+	var channels []plugin.Channel
+	for i := 0; i < 5; i++ {
+		ch, err := sshSess.OpenChannel(context.Background(), plugin.ChannelRequest{Kind: plugin.StreamTerminal})
+		if err != nil {
+			t.Fatalf("terminal %d: %v", i+1, err)
+		}
+		buf := make([]byte, 6)
+		if _, err := ch.Read(buf); err != nil || string(buf) != "ready\n" {
+			t.Fatalf("terminal %d read %q: %v", i+1, buf, err)
+		}
+		channels = append(channels, ch)
+	}
+	if got := srv.handshakes.Load() - connected; got != 2 {
+		t.Fatalf("extra handshakes = %d, want 2 overflow connections", got)
+	}
+	for _, ch := range channels[2:] {
+		_ = ch.Close()
+	}
+	sshSess.poolMu.Lock()
+	left := len(sshSess.overflow)
+	sshSess.poolMu.Unlock()
+	if left != 0 {
+		t.Fatalf("overflow connections still open after their terminals closed: %d", left)
+	}
+	for _, ch := range channels[:2] {
+		_ = ch.Close()
+	}
+}

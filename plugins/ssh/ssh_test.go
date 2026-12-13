@@ -25,11 +25,8 @@ func TestManifestExposesTerminalAndFiles(t *testing.T) {
 	if cfg, ok := m.Tabs[0].Config.(plugin.TerminalConfig); !ok || !cfg.Zoom || !cfg.Search {
 		t.Fatalf("terminal config missing search/zoom support: %#v", m.Tabs[0].Config)
 	}
-	if len(m.Tabs[0].Variants) != 1 || m.Tabs[0].Variants[0].Type != plugin.PanelTerminalGrid || m.Tabs[0].Variants[0].VisibleWhen == nil {
-		t.Fatalf("terminal grid variant not conditionally wired: %+v", m.Tabs[0].Variants)
-	}
-	if cfg, ok := m.Tabs[0].Variants[0].Config.(plugin.TerminalGridConfig); !ok || cfg.MaxPanes != 6 || !cfg.Zoom || !cfg.Search {
-		t.Fatalf("terminal grid config missing split/search/zoom support: %#v", m.Tabs[0].Variants[0].Config)
+	if cfg := m.Tabs[0].Config.(plugin.TerminalConfig); cfg.Snippets == nil || cfg.Snippets.ListRouteID != "ssh.snippet.list" || cfg.Snippets.RunRouteID != "ssh.snippet.run" {
+		t.Fatalf("terminal snippet palette not wired to the snippet routes: %#v", cfg.Snippets)
 	}
 	files := m.Tabs[1]
 	if files.Type != plugin.PanelFileBrowser {
