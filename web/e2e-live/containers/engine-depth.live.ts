@@ -1,6 +1,7 @@
 import { docker, targetContainer } from "../docker";
 import { expect, expectRow, grid, main, openTreeItem, test } from "../smoke";
 import { snap, snapCurrent } from "../snap";
+import { typeInTerminal, waitConnected } from "../terminal-helpers";
 
 const engine = targetContainer("docker");
 
@@ -254,4 +255,27 @@ test("swarm depth: secrets and configs with their services, one-click node avail
     "-c",
     "docker node update --availability active $(docker node ls -q) >/dev/null",
   );
+});
+
+test("docker depth: closing an exec terminal leaves no shell running in the container", async ({
+  page,
+  connectLive,
+}) => {
+  const top = () =>
+    docker("exec", engine, "docker", "top", "live-idle", "-o", "pid,args")
+      .trim()
+      .split("\n")
+      .slice(1);
+  const marker = `sleep ${7000 + Math.floor(Math.random() * 999)}`;
+  const before = top().length;
+  await connectLive("docker");
+  await openTreeItem(page, "Containers");
+  await row(page, "live-idle").getByRole("gridcell").nth(1).click();
+  await main(page).getByRole("tab", { name: "Exec" }).click();
+  await waitConnected(page);
+  await typeInTerminal(page, marker);
+  await expect.poll(() => top().join("\n")).toContain(marker);
+  await page.getByRole("button", { name: /^Close .*live-idle/ }).click();
+  await expect.poll(() => top(), { timeout: 15_000 }).toHaveLength(before);
+  expect(top().join("\n")).not.toContain(marker);
 });

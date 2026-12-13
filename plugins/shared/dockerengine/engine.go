@@ -805,7 +805,10 @@ func (s *Session) openExec(ctx context.Context, params map[string]string) (plugi
 }
 
 func (s *Session) openExecCommand(ctx context.Context, id string, cmd []string, cols, rows uint, workdir string) (plugin.Channel, error) {
-	created, err := s.cli.ExecCreate(ctx, id, execCreateOptions(cmd, cols, rows, workdir))
+	marker := newExecMarker()
+	opts := execCreateOptions(cmd, cols, rows, workdir)
+	opts.Env = []string{execMarkerEnv + "=" + marker}
+	created, err := s.cli.ExecCreate(ctx, id, opts)
 	if err != nil {
 		return nil, DockerErr(err)
 	}
@@ -816,7 +819,7 @@ func (s *Session) openExecCommand(ctx context.Context, id string, cmd []string, 
 	if err != nil {
 		return nil, DockerErr(err)
 	}
-	return &execChannel{cli: s.cli, execID: created.ID, resp: resp.HijackedResponse}, nil
+	return &execChannel{cli: s.cli, containerID: id, execID: created.ID, marker: marker, resp: resp.HijackedResponse}, nil
 }
 
 func execCreateOptions(cmd []string, cols, rows uint, workdir string) dockerclient.ExecCreateOptions {

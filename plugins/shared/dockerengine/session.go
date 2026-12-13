@@ -185,10 +185,12 @@ func (c *logsChannel) Close() error {
 }
 
 type execChannel struct {
-	cli    *dockerclient.Client
-	execID string
-	resp   dockerclient.HijackedResponse
-	once   sync.Once
+	cli         *dockerclient.Client
+	containerID string
+	execID      string
+	marker      string
+	resp        dockerclient.HijackedResponse
+	once        sync.Once
 }
 
 func (c *execChannel) Kind() plugin.StreamKind { return plugin.StreamTerminal }
@@ -213,6 +215,9 @@ func (c *execChannel) Resize(cols, rows int) error {
 }
 
 func (c *execChannel) Close() error {
-	c.once.Do(func() { c.resp.Close() })
+	c.once.Do(func() {
+		c.resp.Close()
+		reapExec(c.cli, c.containerID, c.execID, c.marker)
+	})
 	return nil
 }
