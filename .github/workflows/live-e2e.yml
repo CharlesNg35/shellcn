@@ -105,7 +105,7 @@ jobs:
       # The pull keeps running in the background while the browser installs.
       - name: Start pulling target images
         run: |
-          (test/live/registry-mirror.sh pull "${{ matrix.profile }}"; echo $? > "$RUNNER_TEMP/pull.rc") > "$RUNNER_TEMP/pull.log" 2>&1 &
+          (test/live/registry-mirror.sh pull "${{ matrix.profile }}"; echo $? > "$RUNNER_TEMP/pull.rc.tmp"; mv "$RUNNER_TEMP/pull.rc.tmp" "$RUNNER_TEMP/pull.rc") > "$RUNNER_TEMP/pull.log" 2>&1 &
       - uses: ./.github/actions/playwright
       # A pull the runner killed never writes pull.rc; don't wait out the job.
       - name: Wait for target images

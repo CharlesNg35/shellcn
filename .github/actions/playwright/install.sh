@@ -16,7 +16,10 @@ parked=()
 
 restore() {
   local f
-  for f in "${parked[@]}"; do sudo mv "$f.parked" "$f"; done
+  for f in "${parked[@]}"; do
+    sudo mv "$f.parked" "$f"
+    echo "apt: restored $f"
+  done
 }
 trap restore EXIT
 
@@ -25,7 +28,7 @@ trap restore EXIT
 ubuntu_only() {
   ! grep -Ev '^[[:space:]]*#' "$1" |
     grep -Eo '(mirror\+file|https?)://?[^[:space:]]+' |
-    grep -Evq '^(mirror\+file:|https?://([a-z0-9-]+\.)*ubuntu\.com(/|$))'
+    grep -Ev '^(mirror\+file:|https?://([a-z0-9-]+\.)*ubuntu\.com(/|$))' >/dev/null
 }
 
 for f in "$sources"/*.list "$sources"/*.sources; do
