@@ -102,6 +102,14 @@ const auto = useAutoReconnect({
   busy: reconnecting,
   reconnect: connectRemote,
 });
+// When the desktop on screen first showed, and how long it lasted once it ended.
+let shownAt: number | null = null;
+const lastedMs = ref<number>();
+function endShown(): void {
+  if (shownAt === null) return;
+  lastedMs.value = Date.now() - shownAt;
+  shownAt = null;
+}
 const stateInput = computed(() => ({
   status: status.value,
   phase: auto.phase.value,
@@ -109,6 +117,7 @@ const stateInput = computed(() => ({
   secondsLeft: auto.secondsLeft.value,
   online: auto.online.value,
   error: error.value,
+  lastedMs: lastedMs.value,
 }));
 const notice = computed(() => desktopNotice(stateInput.value));
 const toolbarStatus = computed(() => statusLabel(stateInput.value));
@@ -236,6 +245,7 @@ function disconnectRemote(): void {
 }
 
 function evictRemote(): void {
+  endShown();
   auto.cancel();
   disconnectRemote();
   loaded.value = false;
@@ -276,6 +286,8 @@ async function handleEngineStatus(
 ): Promise<void> {
   if (run !== activeRun) return;
   if (nextStatus === "ready") {
+    shownAt ??= Date.now();
+    lastedMs.value = undefined;
     controls.apply();
     status.value = "ready";
     loaded.value = true;
@@ -295,6 +307,7 @@ async function handleEngineStatus(
   }
 
   if (nextStatus !== "connecting") budget.unregister(budgetKey);
+  endShown();
   if (recorder.recording.value) resumeRecording.value = true;
   void recorder.stop();
   loaded.value = false;

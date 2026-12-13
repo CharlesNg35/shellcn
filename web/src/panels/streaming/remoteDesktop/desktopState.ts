@@ -1,4 +1,5 @@
 import type { ChannelStatus } from "@/stores/streamChannels";
+import { formatDurationMs } from "@/lib/format";
 import {
   RECONNECT_MAX_ATTEMPTS,
   type ReconnectPhase,
@@ -65,6 +66,23 @@ export interface DesktopStateInput {
   secondsLeft: number;
   online: boolean;
   error: string | null;
+  // How long the last session was on screen, once it has ended.
+  lastedMs?: number;
+}
+
+function withDuration(
+  detail: string | undefined,
+  lastedMs: number | undefined,
+): string | undefined {
+  if (lastedMs === undefined) return detail;
+  const lasted =
+    lastedMs < 1000
+      ? "Connected for under a second."
+      : `Connected for ${formatDurationMs(lastedMs)}.`;
+  if (!detail) return lasted;
+  return /[.!?…]$/.test(detail.trimEnd())
+    ? `${detail.trimEnd()} ${lasted}`
+    : `${detail.trimEnd()}. ${lasted}`;
 }
 
 // The notice shown over the viewport, or null while the desktop is live or
@@ -91,10 +109,12 @@ export function desktopNotice(input: DesktopStateInput): DesktopNotice | null {
       };
     return {
       title: "Connection lost",
-      detail:
+      detail: withDuration(
         input.secondsLeft > 0
-          ? `Reconnecting in ${input.secondsLeft}s`
+          ? `Reconnecting in ${input.secondsLeft}s.`
           : "Reconnecting…",
+        input.lastedMs,
+      ),
       tone: "pending",
       action: "waiting",
     };
@@ -102,7 +122,10 @@ export function desktopNotice(input: DesktopStateInput): DesktopNotice | null {
   if (phase === "exhausted")
     return {
       title: "Connection lost",
-      detail: `Could not reconnect after ${RECONNECT_MAX_ATTEMPTS} attempts.${reason ? ` ${reason}` : ""}`,
+      detail: withDuration(
+        `Could not reconnect after ${RECONNECT_MAX_ATTEMPTS} attempts.${reason ? ` ${reason}` : ""}`,
+        input.lastedMs,
+      ),
       tone: "down",
       action: "reconnect",
     };
@@ -146,14 +169,20 @@ export function desktopNotice(input: DesktopStateInput): DesktopNotice | null {
     case "evicted":
       return {
         title: "Disconnected to save resources",
-        detail: "Too many live sessions were open in the background.",
+        detail: withDuration(
+          "Too many live sessions were open in the background.",
+          input.lastedMs,
+        ),
         tone: "info",
         action: "reconnect",
       };
     case "disconnected":
       return {
         title: "Session ended",
-        detail: reason ?? "The remote desktop closed the session.",
+        detail: withDuration(
+          reason ?? "The remote desktop closed the session.",
+          input.lastedMs,
+        ),
         tone: "info",
         action: "reconnect",
       };
@@ -167,7 +196,7 @@ export function desktopNotice(input: DesktopStateInput): DesktopNotice | null {
     case "connection-lost":
       return {
         title: "Connection lost",
-        detail: reason,
+        detail: withDuration(reason, input.lastedMs),
         tone: "down",
         action: "reconnect",
       };

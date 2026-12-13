@@ -91,9 +91,11 @@ test("desktop: a session the remote ends stays closed with a clear notice", asyn
   test.setTimeout(120_000);
   issues.allow(/WebSocket|ERR_|Failed to load resource/);
   await connect(page, "vnc");
+  await page.waitForTimeout(3_000);
   await restartTarget("vnc", 5900);
   const notice = main(page).locator('[data-test="desktop-notice"]');
   await expect(notice).toContainText("Session ended", { timeout: 30_000 });
+  await expect(notice).toContainText(/Connected for \d+s\./);
   await shot(page, "vnc-session-ended");
   await notice.getByRole("button", { name: "Reconnect" }).click();
   await expectPaintedCanvas(page);
