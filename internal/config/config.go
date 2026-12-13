@@ -17,6 +17,7 @@ import (
 
 	"github.com/charlesng35/shellcn/internal/app"
 	"github.com/charlesng35/shellcn/internal/secrets"
+	"github.com/charlesng35/shellcn/sdk/plugin/webproxy"
 )
 
 type Config struct {
@@ -49,9 +50,11 @@ type ServerConfig struct {
 	// AccessLog logs one line per API request. On by default.
 	AccessLog bool `mapstructure:"access_log"`
 	// TrustedProxies are the addresses or CIDRs whose Forwarded and
-	// X-Forwarded-* headers are believed. Empty means loopback, private and
-	// link-local networks.
+	// X-Forwarded-* headers are believed. Empty means loopback only.
 	TrustedProxies []string `mapstructure:"trusted_proxies"`
+	// ClientIPHeader is the one header the trusted proxy writes the client
+	// address to: x-forwarded-for (default), forwarded or x-real-ip.
+	ClientIPHeader string `mapstructure:"client_ip_header"`
 	// PublicURL, such as https://shellcn.example.com, is the scheme and host
 	// browsers use. When set it decides cookie security and the links ShellCN
 	// generates, whatever the request says.
@@ -245,6 +248,9 @@ func Load(paths ...string) (*Config, error) {
 	if _, err := cfg.Server.ParsedTrustedProxies(); err != nil {
 		return nil, err
 	}
+	if _, err := cfg.Server.ParsedClientIPHeader(); err != nil {
+		return nil, err
+	}
 	if err := cfg.checkPublicURLApart(); err != nil {
 		return nil, err
 	}
@@ -260,6 +266,7 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("server.log_file", "")
 	v.SetDefault("server.access_log", false)
 	v.SetDefault("server.trusted_proxies", []string{})
+	v.SetDefault("server.client_ip_header", string(webproxy.HeaderXForwardedFor))
 	v.SetDefault("server.public_url", "")
 	v.SetDefault("server.stream_message_limit", 0)
 	v.SetDefault("server.tunnel_message_limit", 0)
