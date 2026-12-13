@@ -543,7 +543,7 @@ func (h handlers) upload(rc *plugin.RequestContext) (any, error) {
 			return nil, partial("uploaded", i, len(files), "", false, mapClientError(fs, err))
 		}
 	}
-	return map[string]bool{"ok": true}, nil
+	return withKeepBoth(fs, map[string]any{"ok": true}), nil
 }
 
 type writeRequest struct {

@@ -203,6 +203,16 @@ export const useTransferStore = defineStore("fileTransfers", () => {
     }
   }
 
+  // Connections whose server turned out not to create exclusively: their
+  // keep both is a checked create, and the conflict prompt says so.
+  const checkedOnly = new Set<string>();
+
+  function keepBothChecked(connectionId: string): void {
+    checkedOnly.add(connectionId);
+    for (const t of forConnection(connectionId))
+      if (t.keepBoth === "exclusive") t.keepBoth = "checked";
+  }
+
   function uploadJob(
     target: UploadTarget,
     file: File,
@@ -238,6 +248,8 @@ export const useTransferStore = defineStore("fileTransfers", () => {
             },
           },
         );
+        if ((result as { keepBoth?: unknown }).keepBoth === "checked")
+          keepBothChecked(target.connectionId);
         const used = (result as { names?: unknown }).names;
         const name = Array.isArray(used) ? used[0] : undefined;
         if (typeof name === "string" && name !== file.name)
@@ -275,7 +287,11 @@ export const useTransferStore = defineStore("fileTransfers", () => {
         state: tooLarge ? TransferState.Failed : TransferState.Queued,
         error: tooLarge,
         fatal: Boolean(tooLarge),
-        keepBoth: target.keepBoth,
+        keepBoth:
+          target.keepBoth === "exclusive" &&
+          checkedOnly.has(target.connectionId)
+            ? "checked"
+            : target.keepBoth,
       },
       uploadJob(target, file, dir, ensureDir, changed),
     );
@@ -488,10 +504,12 @@ export const useTransferStore = defineStore("fileTransfers", () => {
 
   function dropConnection(connectionId: string): void {
     for (const t of forConnection(connectionId)) remove(t.id);
+    checkedOnly.delete(connectionId);
   }
 
   function reset(): void {
     for (const t of [...transfers.value]) remove(t.id);
+    checkedOnly.clear();
     lastChange.value = null;
   }
 

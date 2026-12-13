@@ -14,6 +14,7 @@ import (
 	"path"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -77,6 +78,8 @@ type Client struct {
 	region   string
 	bucket   string
 	prefix   string
+	// checkedOnly records that the endpoint rejects If-None-Match.
+	checkedOnly atomic.Bool
 }
 
 func Connect(_ context.Context, cfg plugin.ConnectConfig, opts Options) (plugin.Session, error) {
@@ -340,6 +343,53 @@ func (c *Client) Write(ctx context.Context, p string, r io.Reader) error {
 	_, err := c.uploader.UploadObject(ctx, &transfermanager.UploadObjectInput{Bucket: aws.String(c.bucket), Key: aws.String(c.key(p)), Body: r})
 	return err
 }
+
+// WriteNew creates the object only when no object has the key yet
+// (If-None-Match: *), so two uploads can never land on the same key. The
+// condition rides on the single PUT or on the multipart completion, so large
+// bodies still upload in parts. An endpoint that rejects the condition is
+// remembered for this connection; from then on the key is checked just before
+// a plain write.
+func (c *Client) WriteNew(ctx context.Context, p string, r io.Reader) error {
+	if c.checkedOnly.Load() {
+		return c.writeChecked(ctx, p, r)
+	}
+	_, err := c.uploader.UploadObject(ctx, &transfermanager.UploadObjectInput{
+		Bucket:      aws.String(c.bucket),
+		Key:         aws.String(c.key(p)),
+		Body:        r,
+		IfNoneMatch: aws.String("*"),
+	})
+	var api smithy.APIError
+	if !errors.As(err, &api) {
+		return err
+	}
+	switch api.ErrorCode() {
+	case "PreconditionFailed":
+		return fmt.Errorf("create %s: %w", p, os.ErrExist)
+	case "ConditionalRequestConflict":
+		// A concurrent write or delete of the key won; the name is not
+		// known to be free, so it counts as taken.
+		return fmt.Errorf("create %s: %w", p, os.ErrExist)
+	case "NotImplemented", "InvalidArgument":
+		c.checkedOnly.Store(true)
+		return fmt.Errorf("create %s: %w", p, filesystem.ErrCreateNotExclusive)
+	}
+	return err
+}
+
+func (c *Client) writeChecked(ctx context.Context, p string, r io.Reader) error {
+	if _, err := c.Stat(ctx, p); err == nil {
+		return fmt.Errorf("create %s: %w", p, os.ErrExist)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return c.Write(ctx, p, r)
+}
+
+// CreatesExclusively is false once the endpoint has rejected a conditional
+// create on this connection.
+func (c *Client) CreatesExclusively() bool { return !c.checkedOnly.Load() }
 
 // WritesAtomically is true: an object is replaced only when its upload
 // completes.
