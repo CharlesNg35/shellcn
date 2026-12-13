@@ -6,6 +6,7 @@ import Button from "primevue/button";
 import { ApiError } from "../api/client";
 import { credentialsApi } from "../api/credentials";
 import { useAuthStore } from "../stores/auth";
+import { useDefaultPageSize } from "../stores/preferences";
 import { useNotify } from "../composables/useNotify";
 import AppIcon from "../components/AppIcon.vue";
 import AppPage from "../components/AppPage.vue";
@@ -24,10 +25,10 @@ const notify = useNotify();
 
 // The endpoint returns the caller's whole credential set, so pagination is what
 // bounds the mounted rows.
-const PAGE_SIZE = 50;
+const pageSize = useDefaultPageSize();
 
 const items = ref<CredentialSummary[]>([]);
-const paginated = computed(() => items.value.length > PAGE_SIZE);
+const paginated = computed(() => items.value.length > pageSize.value);
 const kinds = ref<CredentialKindInfo[]>([]);
 const loading = ref(false);
 const error = ref<string | null>(null);
@@ -161,7 +162,7 @@ const hasItems = computed(() => items.value.length > 0);
       v-else
       :value="items"
       :paginator="paginated"
-      :rows="PAGE_SIZE"
+      :rows="pageSize"
       :rows-per-page-options="[25, 50, 100]"
       scrollable
       scroll-height="flex"

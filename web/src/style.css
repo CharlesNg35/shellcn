@@ -61,6 +61,13 @@
   --shell-scrollbar-thumb-hover: rgb(100 116 139 / 0.95);
 }
 
+/* Compact density for every grid; cells read these through the preset. */
+[data-density="compact"] {
+  --grid-py: 2px;
+  --grid-px: 0.625rem;
+  --grid-head-py: 0.3125rem;
+}
+
 html,
 body,
 #app {

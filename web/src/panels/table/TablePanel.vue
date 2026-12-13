@@ -948,21 +948,15 @@ const tableStyle = computed(() => ({
   width: `calc(var(--grid-cols-w) + ${bindings.extraWidth.value}px)`,
   minWidth: "100%",
 }));
-const DENSITY_VARS = {
-  comfortable: {
-    "--grid-py": "0.5rem",
-    "--grid-px": "0.875rem",
-    "--grid-head-py": "0.5rem",
-  },
-  compact: {
-    "--grid-py": "2px",
-    "--grid-px": "0.625rem",
-    "--grid-head-py": "0.3125rem",
-  },
+// Compact padding comes from the data-density rule in style.css.
+const COMFORTABLE_VARS = {
+  "--grid-py": "0.5rem",
+  "--grid-px": "0.875rem",
+  "--grid-head-py": "0.5rem",
 };
 const gridStyle = computed(() => ({
   ...layout.cssVars.value,
-  ...DENSITY_VARS[density.value],
+  ...(density.value === "comfortable" ? COMFORTABLE_VARS : {}),
 }));
 
 // Rows render as plain elements and only rows entering the window mount, so

@@ -1,4 +1,4 @@
-import { computed, type WritableComputedRef } from "vue";
+import { computed, watchEffect, type WritableComputedRef } from "vue";
 import { defineStore } from "pinia";
 import { createGlobalState, useLocalStorage } from "@vueuse/core";
 import { useTheme, type ThemeMode } from "../composables/useTheme";
@@ -117,6 +117,24 @@ export const usePreferencesState = createGlobalState(() => {
       stored.value = { ...DEFAULT_PREFERENCES };
     },
   };
+});
+
+export function useDefaultPageSize() {
+  const state = usePreferencesState();
+  return computed(() => state.values.value.defaultPageSize);
+}
+
+// Every grid reads its cell padding from variables keyed off data-density, so
+// the preference reaches tables the app renders with PrimeVue's DataTable too.
+export const useDensityAttribute = createGlobalState(() => {
+  const state = usePreferencesState();
+  watchEffect(
+    () => {
+      if (typeof document === "undefined") return;
+      document.documentElement.dataset.density = state.values.value.density;
+    },
+    { flush: "sync" },
+  );
 });
 
 function field<K extends keyof StoredPreferences>(
