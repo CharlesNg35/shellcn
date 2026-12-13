@@ -1,6 +1,7 @@
 package kubernetes
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -103,5 +104,63 @@ func TestBuildRESTConfigAcceptsAnInlineKubeconfig(t *testing.T) {
 	if cfg.Host != "https://attacker.example:6443" || cfg.BearerToken != "inline-token" ||
 		string(cfg.CAData) != "ca" || string(cfg.CertData) != "cert" || string(cfg.KeyData) != "key" {
 		t.Fatalf("rest config = %+v", cfg)
+	}
+}
+
+const tokenMarker = "tok-MARKER-9f3a"
+
+// client-go prints whole entries in some errors; none of that may reach the
+// message, which the client, the log and the audit trail all see.
+func TestKubeconfigErrorsNeverCarryEntryContent(t *testing.T) {
+	duplicate := kubeconfigWith("", "    token: "+tokenMarker+"\n    client-key-data: a2V5LU1BUktFUg==\n") + `- name: admin
+  user:
+    token: ` + tokenMarker + `
+`
+	badYAML := kubeconfigWith("", "    token: "+tokenMarker+"\n") + "  bad: [unclosed " + tokenMarker + "\n"
+	noCluster := strings.Replace(kubeconfigWith("", "    token: "+tokenMarker+"\n"), "cluster: prod, user", "cluster: missing, user", 1)
+	cases := []struct{ name, kubeconfig, want string }{
+		{"duplicate user", duplicate, `name "admin" more than once`},
+		{"bad yaml", badYAML, "not valid YAML"},
+		{"context names a missing cluster", noCluster, "incomplete"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := buildRESTConfig(plugin.ConnectConfig{Transport: plugin.TransportDirect, Config: map[string]any{"kubeconfig": tc.kubeconfig}})
+			if !errors.Is(err, plugin.ErrInvalidInput) || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("err = %v, want an invalid-input error saying %q", err, tc.want)
+			}
+			for _, secret := range []string{tokenMarker, "a2V5LU1BUktFUg"} {
+				if strings.Contains(err.Error(), secret) {
+					t.Fatalf("error leaks entry content %q: %v", secret, err)
+				}
+			}
+		})
+	}
+}
+
+func TestCheckConfigRefusesABadKubeconfigOnSave(t *testing.T) {
+	p := New()
+	fields, err := p.CheckConfig(context.Background(), map[string]any{
+		"kubeconfig": kubeconfigWith("", "    tokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token\n"),
+	})
+	if err != nil || len(fields) != 1 || fields[0].Field != "kubeconfig" || !strings.Contains(fields[0].Message, "tokenFile") {
+		t.Fatalf("fields = %+v, err = %v; want one kubeconfig field error naming tokenFile", fields, err)
+	}
+
+	fields, _ = p.CheckConfig(context.Background(), map[string]any{
+		"kubeconfig": kubeconfigWith("", "    token: "+tokenMarker+"\n"), "context": "staging",
+	})
+	if len(fields) != 1 || fields[0].Field != "context" || strings.Contains(fields[0].Message, tokenMarker) {
+		t.Fatalf("fields = %+v; want the context field flagged", fields)
+	}
+
+	for _, ok := range []map[string]any{
+		{"kubeconfig": kubeconfigWith("", "    token: inline\n")},
+		{"kubeconfig": ""},
+		{},
+	} {
+		if fields, err := p.CheckConfig(context.Background(), ok); err != nil || len(fields) != 0 {
+			t.Fatalf("CheckConfig(%v) = %+v, %v; want accepted", ok, fields, err)
+		}
 	}
 }

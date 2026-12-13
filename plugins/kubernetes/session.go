@@ -16,7 +16,6 @@ import (
 	kubeclient "k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/restmapper"
-	"k8s.io/client-go/tools/clientcmd"
 	"k8s.io/client-go/tools/remotecommand"
 	metricsclient "k8s.io/metrics/pkg/client/clientset/versioned"
 
@@ -142,28 +141,7 @@ func buildRESTConfig(cfg plugin.ConnectConfig) (*rest.Config, error) {
 	if raw == "" {
 		return nil, fmt.Errorf("%w: kubeconfig is required for direct transport", plugin.ErrInvalidInput)
 	}
-	apiCfg, err := clientcmd.Load([]byte(raw))
-	if err != nil {
-		return nil, fmt.Errorf("%w: parse kubeconfig: %v", plugin.ErrInvalidInput, err)
-	}
-	if err := checkKubeconfig(apiCfg); err != nil {
-		return nil, err
-	}
-	overrides := &clientcmd.ConfigOverrides{}
-	if ctxName := strings.TrimSpace(cfg.String("context")); ctxName != "" {
-		overrides.CurrentContext = ctxName
-	}
-	restCfg, err := clientcmd.NewDefaultClientConfig(*apiCfg, overrides).ClientConfig()
-	if err != nil {
-		return nil, fmt.Errorf("%w: build kubeconfig: %v", plugin.ErrInvalidInput, err)
-	}
-	// Belt and braces over checkKubeconfig: nothing the gateway would read or
-	// run may survive into the client config.
-	if restCfg.ExecProvider != nil || restCfg.AuthProvider != nil || restCfg.BearerTokenFile != "" ||
-		restCfg.CertFile != "" || restCfg.KeyFile != "" || restCfg.CAFile != "" || restCfg.Proxy != nil {
-		return nil, fmt.Errorf("%w: kubeconfig refers to gateway files, programs or proxies; paste a self-contained kubeconfig with inline *-data fields", plugin.ErrInvalidInput)
-	}
-	return restCfg, nil
+	return kubeconfigRESTConfig(raw, strings.TrimSpace(cfg.String("context")))
 }
 
 // HealthCheck probes connectivity and auth with a context-bound /version call
