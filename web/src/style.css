@@ -48,6 +48,10 @@
      (theme.contrast.test.ts). Use text-muted-color, never a raw surface shade. */
   --p-text-muted-color: #5b6779;
   --p-text-hover-muted-color: var(--p-surface-700);
+  /* The Knob's default stroke and text colors read these. */
+  --p-knob-value-background: var(--p-primary-color);
+  --p-knob-range-background: var(--p-surface-200);
+  --p-knob-text-color: var(--p-surface-900);
 
   --shell-scrollbar-thumb: rgb(148 163 184 / 0.45);
   --shell-scrollbar-thumb-hover: rgb(100 116 139 / 0.8);
@@ -57,6 +61,8 @@
   --p-primary-color: var(--p-primary-400);
   --p-text-muted-color: #a3b0c2;
   --p-text-hover-muted-color: var(--p-surface-200);
+  --p-knob-range-background: var(--p-surface-700);
+  --p-knob-text-color: var(--p-surface-0);
   --shell-scrollbar-thumb: rgb(71 85 105 / 0.6);
   --shell-scrollbar-thumb-hover: rgb(100 116 139 / 0.95);
 }

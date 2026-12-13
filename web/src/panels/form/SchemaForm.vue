@@ -179,7 +179,28 @@ function seed(): void {
   }
   Object.assign(values, next);
   snapshot.value = JSON.stringify(values);
+  openCustomizedGroups();
   emit("update:modelValue", { ...values });
+}
+
+// A folded group whose saved values differ from its defaults opens, so an
+// edit never hides settings that were changed.
+function openCustomizedGroups(): void {
+  const opened = { ...openedGroups.value };
+  for (const group of groups.value) {
+    if (group.collapsed && (group.fields ?? []).some(customized))
+      opened[group.name] = true;
+  }
+  openedGroups.value = opened;
+}
+
+function customized(field: Field): boolean {
+  const incoming = props.modelValue?.[field.key];
+  if (incoming === undefined || field.secret) return false;
+  if (!isVisible(field.visibleWhen, conditionValues.value)) return false;
+  const fallback = fieldDefault(field);
+  if (isEmpty(incoming) && isEmpty(fallback)) return false;
+  return JSON.stringify(incoming) !== JSON.stringify(fallback);
 }
 
 function modelMatchesValues(model?: Record<string, unknown>): boolean {

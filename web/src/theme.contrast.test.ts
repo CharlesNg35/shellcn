@@ -62,3 +62,16 @@ describe("muted text token", () => {
     },
   );
 });
+
+describe("inline link colour", () => {
+  it.each([
+    ["light", primary(600), [surface(0), surface(50)]],
+    ["dark", primary(400), [surface(900), surface(950)]],
+  ] as const)("keeps 4.5:1 on %s panels", (_, link, grounds) => {
+    for (const ground of grounds) {
+      expect(
+        contrast(parse(link).rgb, parse(ground).rgb),
+      ).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+});

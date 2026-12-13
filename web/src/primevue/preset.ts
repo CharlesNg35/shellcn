@@ -1002,9 +1002,6 @@ export const primeVuePassthrough = {
       enterFromClass: "opacity-0",
       enterActiveClass:
         "transition-opacity duration-150 ease-out motion-reduce:transition-none",
-      leaveActiveClass:
-        "transition-opacity duration-100 ease-in motion-reduce:transition-none",
-      leaveToClass: "opacity-0",
     },
   },
 
@@ -1019,6 +1016,13 @@ export const primeVuePassthrough = {
     root: "my-3 flex items-center border-0 text-xs font-medium text-muted-color before:h-px before:flex-1 before:bg-surface-200 after:h-px after:flex-1 after:bg-surface-200 dark:before:bg-surface-800 dark:after:bg-surface-800",
     content:
       "mx-3 inline-flex shrink-0 items-center gap-1 bg-surface-0 px-1 dark:bg-surface-950",
+  },
+
+  knob: {
+    root: "inline-flex",
+    range: "fill-none",
+    value: "fill-none",
+    text: "text-[1.3rem] font-semibold",
   },
 
   skeleton: {
