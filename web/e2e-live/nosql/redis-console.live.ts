@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { createLiveConnection } from "../connections";
 import { live } from "../env";
+import { snap } from "../snap";
 import {
   createConnection,
   expect,
@@ -180,6 +181,8 @@ test("completes commands on Tab, explains them and prints replies like redis-cli
   await closeFind(page);
 
   await terminal(page).click();
+  await snap(page, "redis-console-help-and-replies");
+  await terminal(page).click();
   await page.keyboard.type("SET console:blocked 1");
   await page.keyboard.press("Enter");
   await expect
@@ -208,6 +211,7 @@ test("asks before writes and makes dangerous commands typed-confirm by name", as
   await page.keyboard.press("Enter");
   await expect.poll(() => matchCount(page, "Type FLUSHDB to run it")).toBe(1);
   await closeFind(page);
+  await snap(page, "redis-console-typed-confirmation");
   await terminal(page).click();
   await page.keyboard.type("y");
   await page.keyboard.press("Enter");

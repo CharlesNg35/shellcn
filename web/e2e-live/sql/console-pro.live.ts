@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { docker, targetContainer } from "../docker";
 import { live } from "../env";
-import { snap } from "../snap";
+import { snap, snapCurrent } from "../snap";
 import { openSqlTab, sqlRunButton } from "../lifecycle-helpers";
 import {
   createConnection,
@@ -43,7 +43,8 @@ function editor(page: Page) {
 async function write(page: Page, text: string): Promise<void> {
   await editor(page).click({ position: { x: 8, y: 8 } });
   await page.keyboard.press("ControlOrMeta+a");
-  await page.keyboard.insertText(text);
+  await page.keyboard.press("Backspace");
+  if (text) await page.keyboard.insertText(text);
   await page.keyboard.press("Escape");
 }
 
@@ -93,7 +94,8 @@ test("completes columns with their types and shows a function's signature", asyn
   await expect(popup).toBeVisible();
   await expect(popup.getByText("email", { exact: true })).toBeVisible();
   await expect(popup).toContainText(/text|character varying/);
-  await snap(page, "completion-typed-columns");
+  // A theme switch would close the popup, so this state is shot as it is.
+  await snapCurrent(page, "completion-typed-columns");
   await page.keyboard.press("Escape");
 
   await write(page, "");
@@ -132,6 +134,9 @@ test("manual commit keeps changes until commit or rollback", async ({
   await expect(controls).toBeVisible();
   expect(psql(`SELECT count(*) FROM ${TABLE}`)).toBe("0");
   await snap(page, "manual-commit-open-transaction");
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await snap(page, "manual-commit-open-transaction-1024");
+  await page.setViewportSize({ width: 1440, height: 900 });
   await controls.getByRole("button", { name: "Roll back" }).click();
   await expect(controls).toBeHidden();
   expect(psql(`SELECT count(*) FROM ${TABLE}`)).toBe("0");
@@ -155,6 +160,9 @@ test("shows a result as JSON with folding", async ({ page }) => {
   await expect(json).toContainText('"doc"');
   await expect(json.locator(".cm-foldGutter")).toBeVisible();
   await snap(page, "result-json-view");
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await snap(page, "result-json-view-1024");
+  await page.setViewportSize({ width: 1440, height: 900 });
   await views.getByRole("button", { name: "Grid view" }).click();
   await expect(json).toBeHidden();
 });
