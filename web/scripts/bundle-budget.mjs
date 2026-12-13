@@ -4,7 +4,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 
-const BUDGET_KIB = 200;
+// Raised from 200 for the global Escape and focus handling of dialogs, drawers
+// and popovers, which must be in place before the first overlay opens.
+const BUDGET_KIB = 202;
 
 const dist = new URL("../dist/", import.meta.url).pathname;
 const html = readFileSync(join(dist, "index.html"), "utf8");
