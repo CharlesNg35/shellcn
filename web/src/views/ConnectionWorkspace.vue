@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, ref, useId, watch } from "vue";
 import { useRouter } from "vue-router";
 import Tabs from "primevue/tabs";
 import TabList from "primevue/tablist";
@@ -308,6 +308,8 @@ async function onActionDone(
 ): Promise<void> {
   await actionSuccess.run(action, result);
 }
+// Tab content renders through KeepAlive, so every tab points at this container.
+const tabPanelId = `${useId()}-tabpanel`;
 </script>
 
 <template>
@@ -469,13 +471,24 @@ async function onActionDone(
               @update:value="ws.setActiveTab(id, String($event))"
             >
               <TabList>
-                <Tab v-for="t in visibleTabs" :key="t.key" :value="t.key">
+                <Tab
+                  v-for="t in visibleTabs"
+                  :key="t.key"
+                  :value="t.key"
+                  :pt="{ root: { 'aria-controls': tabPanelId } }"
+                  :pt-options="{ mergeProps: true }"
+                >
                   <AppIcon :icon="t.icon" :size="15" />
                   {{ t.label }}
                 </Tab>
               </TabList>
             </Tabs>
-            <div class="min-h-0 flex-1 overflow-hidden">
+            <div
+              :id="tabPanelId"
+              role="tabpanel"
+              :aria-label="activeTab?.label"
+              class="min-h-0 flex-1 overflow-hidden"
+            >
               <LiveKeepAlive
                 :active-key="activeTab ? `${id}:${activeTab.key}` : null"
                 :keys="tabCacheKeys"
