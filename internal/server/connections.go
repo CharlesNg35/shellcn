@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -299,7 +300,7 @@ func (s *Server) recordHealth(ctx context.Context, userID string, snap session.S
 	default:
 		return
 	}
-	key := userID + "\x00" + snap.Key.ConnectionID
+	key := healthKey(snap.Key.ConnectionID, userID)
 	mark := health + "\x00" + string(cause)
 	if prev, ok := s.health.Load(key); ok && prev == mark {
 		return
@@ -309,6 +310,21 @@ func (s *Server) recordHealth(ctx context.Context, userID string, snap session.S
 		return
 	}
 	s.health.Store(key, mark)
+}
+
+func healthKey(connectionID, userID string) string {
+	return connectionID + "\x00" + userID
+}
+
+// forgetHealth drops a deleted connection from the write-dedupe cache.
+func (s *Server) forgetHealth(connectionID string) {
+	prefix := healthKey(connectionID, "")
+	s.health.Range(func(key, _ any) bool {
+		if strings.HasPrefix(key.(string), prefix) {
+			s.health.Delete(key)
+		}
+		return true
+	})
 }
 
 func (s *Server) connectionSessionDTO(snap session.Snapshot) connectionSessionDTO {
@@ -360,6 +376,7 @@ func (s *Server) handleDisconnectConnectionSession(w http.ResponseWriter, r *htt
 // Best-effort — the connection is already gone, so failures are logged not fatal.
 func (s *Server) cleanupConnectionDependents(ctx context.Context, connID string) {
 	s.deps.Sessions.CloseConnection(connID)
+	s.forgetHealth(connID)
 	if s.deps.Tunnels != nil {
 		s.deps.Tunnels.Remove(connID)
 	}
