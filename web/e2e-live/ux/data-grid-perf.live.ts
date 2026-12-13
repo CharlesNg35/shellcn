@@ -61,7 +61,9 @@ async function setPageSize(page: Page, size: number): Promise<number | null> {
   const start = Date.now();
   await option.click();
   await expect(
-    main(page).getByText(new RegExp(`^1(–| to )${size}\\b`)).last(),
+    main(page)
+      .getByText(new RegExp(`^1(–| to )${size}\\b`))
+      .last(),
   ).toContainText(new RegExp(`1(–| to )${size}\\b`));
   await page.evaluate(
     () => new Promise((r) => requestAnimationFrame(() => setTimeout(r))),

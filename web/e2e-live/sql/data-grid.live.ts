@@ -165,10 +165,7 @@ test("data grid: column chooser, pin and width persist per table", async ({
     .getByRole("button", { name: "Column options for email" })
     .click();
   await page.getByRole("menuitem", { name: "Pin column" }).click();
-  await expect(header(page, "email")).toHaveAttribute(
-    "data-p-frozen-column",
-    "true",
-  );
+  await expect(header(page, "email")).toHaveAttribute("data-sticky", "left");
 
   const handle = header(page, "email").locator(
     '[data-test="column-resize-handle"]',
@@ -185,10 +182,7 @@ test("data grid: column chooser, pin and width persist per table", async ({
   await openTreeItem(page, "customers");
   await expectRow(page, "user1@example.test");
   await expect(header(page, "full_name")).toHaveCount(0);
-  await expect(header(page, "email")).toHaveAttribute(
-    "data-p-frozen-column",
-    "true",
-  );
+  await expect(header(page, "email")).toHaveAttribute("data-sticky", "left");
   expect((await header(page, "email").boundingBox())!.width).toBeGreaterThan(
     before + 40,
   );
@@ -236,4 +230,21 @@ test("data grid: keyboard only", async ({ page, connectLive }) => {
   await expect(editor).toHaveValue("user2@example.test");
   await page.keyboard.press("Escape");
   await expect(editor).toHaveCount(0);
+});
+
+test("data grid: export all rows pages past the loaded page", async ({
+  page,
+  connectLive,
+}) => {
+  await connectLive("postgresql");
+  await openCustomers(page);
+  await main(page).locator('[data-test="table-export"]').click();
+  const menu = page.locator('[data-test="table-export-menu"]');
+  await expect(menu.getByText("All rows in this view")).toBeVisible();
+  const download = page.waitForEvent("download");
+  await menu.getByRole("menuitem", { name: "Export all rows as CSV" }).click();
+  const chunks = await (await (await download).createReadStream()).toArray();
+  const lines = Buffer.concat(chunks).toString("utf8").trim().split("\n");
+  expect(lines.length - 1).toBeGreaterThan(50);
+  await expect(page.getByText(/^Exported [\d,]+ rows$/)).toBeVisible();
 });

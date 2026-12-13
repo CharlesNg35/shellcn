@@ -369,7 +369,7 @@ test.describe("PostgreSQL", () => {
     await expect(flag).toHaveText("NULL");
     await expect(page.getByText(/\d+ unsaved/)).toHaveCount(0);
 
-    await row.getByRole("cell", { name: LABEL.trim() }).click();
+    await row.getByRole("cell", { name: LABEL.trim(), exact: true }).dblclick();
     const input = row.getByRole("textbox");
     await input.fill("edited-exact");
     await input.press("Enter");
@@ -414,7 +414,7 @@ test.describe("unsaved edits", () => {
       .getByRole("table")
       .getByRole("row")
       .filter({ hasText: EXACT_ID });
-    await row.getByRole("cell", { name: LABEL.trim() }).click();
+    await row.getByRole("cell", { name: LABEL.trim(), exact: true }).dblclick();
     const input = row.getByRole("textbox");
     await input.fill("staged-only");
     await input.press("Enter");

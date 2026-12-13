@@ -24,16 +24,19 @@ test("data grid: kubernetes pods show every declared column with a scroll hint",
     expect.arrayContaining(["restarts", "node", "podIP", "age"]),
   );
   const name = grid(page).locator("thead th[data-col-head]").first();
-  await expect(name).toHaveAttribute("data-p-frozen-column", "true");
+  await expect(name).toHaveAttribute("data-sticky", "left");
   await snap(page, "pods-1280");
 
   const status = grid(page)
     .locator("tbody tr")
     .filter({ hasText: "live-web" })
     .first()
-    .locator('td[data-col="status"] [data-cell-text]');
+    .locator('td[data-col="status"] [data-pc-name="tag"]');
   const clipped = await status.evaluate(
-    (el) => el.scrollWidth > el.clientWidth,
+    (el) =>
+      el.scrollWidth > el.clientWidth ||
+      el.getBoundingClientRect().right >
+        el.closest("td")!.getBoundingClientRect().right,
   );
   expect(clipped).toBe(false);
 

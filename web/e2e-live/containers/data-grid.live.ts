@@ -26,10 +26,13 @@ test("data grid: docker containers have per-row lifecycle actions", async ({
   await expect(rowMenu.getByRole("menuitem", { name: /^Start/ })).toBeVisible();
   await page.keyboard.press("Escape");
 
-  const status = row.locator('td[data-col="status"] [data-cell-text]');
+  const status = row.locator('td[data-col="status"] [data-pc-name="tag"]');
   if (await status.count()) {
     const clipped = await status.evaluate(
-      (el) => el.scrollWidth > el.clientWidth,
+      (el) =>
+        el.scrollWidth > el.clientWidth ||
+        el.getBoundingClientRect().right >
+          el.closest("td")!.getBoundingClientRect().right,
     );
     expect(clipped).toBe(false);
   }
