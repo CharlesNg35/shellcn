@@ -45,6 +45,7 @@ type Service struct {
 	mem       *memory.Store
 	models    *modelreg.Registry
 	factory   ProviderFactory
+	turns     conversationLocks
 }
 
 func New(providers *aiconfig.Service, global config.AIConfig, routes tools.RouteSource, invoker tools.Invoker, mem *memory.Store, models *modelreg.Registry) *Service {
@@ -81,9 +82,12 @@ type RunInput struct {
 	ConversationID   string // when set (with memory wired), history is persisted
 	History          []engine.Message
 	UserMessage      string
-	WorkspaceQuery   string
-	RecentOps        []string
-	Confirm          tools.Confirmer
+	// Regenerate answers the conversation's last prompt again, replacing the
+	// previous answer instead of appending UserMessage.
+	Regenerate     bool
+	WorkspaceQuery string
+	RecentOps      []string
+	Confirm        tools.Confirmer
 }
 
 // Run executes one turn and relays every event to sink. The caller cancels ctx
@@ -142,8 +146,23 @@ func (s *Service) Run(ctx context.Context, in RunInput, sink func(engine.StreamE
 
 	var msgs []engine.Message
 	persist := s.mem != nil && in.ConversationID != ""
+	if in.Regenerate && !persist {
+		return memory.ErrNothingToRegenerate
+	}
 	if persist {
-		if err := s.mem.AppendUser(ctx, in.ConversationID, in.UserMessage); err != nil {
+		// A stopped turn still persists its partial answer after the client
+		// moves on; turns on one conversation run in order so a regenerate
+		// never interleaves with it.
+		unlock, err := s.turns.lock(ctx, in.ConversationID)
+		if err != nil {
+			return err
+		}
+		defer unlock()
+		if in.Regenerate {
+			if _, err := s.mem.RewindToLastUser(ctx, in.ConversationID); err != nil {
+				return err
+			}
+		} else if err := s.mem.AppendUser(ctx, in.ConversationID, in.UserMessage); err != nil {
 			return err
 		}
 		if system, msgs, maxOut, err = s.assembleHistory(ctx, in.ConversationID, system, limits, toolTokens); err != nil {

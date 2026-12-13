@@ -342,3 +342,64 @@ func itoa(n int) string {
 	}
 	return string(b)
 }
+
+func TestRewindToLastUserDropsTheAnswerAndKeepsThePrompt(t *testing.T) {
+	m := newStore()
+	ctx := context.Background()
+	c, _ := m.Create(ctx, "u1", "c1", "", "m")
+	_ = m.AppendUser(ctx, c.ID, "first")
+	_ = m.AppendAssistant(ctx, c.ID, "one", "", nil, false)
+	_ = m.AppendUser(ctx, c.ID, "second")
+	_ = m.AppendAssistant(ctx, c.ID, "partial", "", []models.AIToolCallRecord{{ID: "t1", Name: "list"}}, false)
+
+	prompt, err := m.RewindToLastUser(ctx, c.ID)
+	if err != nil || prompt != "second" {
+		t.Fatalf("RewindToLastUser = %q, %v; want the last prompt", prompt, err)
+	}
+	msgs, _ := m.Messages(ctx, "u1", c.ID)
+	if len(msgs) != 3 || msgs[2].Role != "user" || msgs[2].Content != "second" {
+		t.Fatalf("history after rewind = %+v, want it to end at the last prompt", msgs)
+	}
+	_ = m.AppendAssistant(ctx, c.ID, "again", "", nil, false)
+	msgs, _ = m.Messages(ctx, "u1", c.ID)
+	if len(msgs) != 4 || msgs[3].Seq != 3 {
+		t.Fatalf("the new answer does not take the old answer's place: %+v", msgs)
+	}
+}
+
+func TestRewindToLastUserKeepsAPromptWhoseAnswerFailed(t *testing.T) {
+	m := newStore()
+	ctx := context.Background()
+	c, _ := m.Create(ctx, "u1", "c1", "", "m")
+	_ = m.AppendUser(ctx, c.ID, "only")
+	prompt, err := m.RewindToLastUser(ctx, c.ID)
+	if err != nil || prompt != "only" {
+		t.Fatalf("RewindToLastUser = %q, %v", prompt, err)
+	}
+	if msgs, _ := m.Messages(ctx, "u1", c.ID); len(msgs) != 1 {
+		t.Fatalf("prompt was dropped: %+v", msgs)
+	}
+}
+
+func TestRewindToLastUserWithoutPromptFails(t *testing.T) {
+	m := newStore()
+	ctx := context.Background()
+	c, _ := m.Create(ctx, "u1", "c1", "", "m")
+	if _, err := m.RewindToLastUser(ctx, c.ID); !errors.Is(err, memory.ErrNothingToRegenerate) {
+		t.Fatalf("err = %v, want ErrNothingToRegenerate", err)
+	}
+}
+
+func TestRewindToLastUserFindsAPromptBeyondTheLoadedWindow(t *testing.T) {
+	m := newStore()
+	ctx := context.Background()
+	c, _ := m.Create(ctx, "u1", "c1", "", "m")
+	_ = m.AppendUser(ctx, c.ID, "long task")
+	for i := range 60 { // beyond the 40 messages a turn loads
+		_ = m.AppendAssistant(ctx, c.ID, "step "+itoa(i), "", []models.AIToolCallRecord{{ID: "t" + itoa(i), Name: "list"}}, false)
+	}
+	prompt, err := m.RewindToLastUser(ctx, c.ID)
+	if err != nil || prompt != "long task" {
+		t.Fatalf("RewindToLastUser = %q, %v; want the prompt before the long tool chain", prompt, err)
+	}
+}

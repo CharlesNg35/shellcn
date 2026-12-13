@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { setActivePinia, createPinia } from "pinia";
-import { computed, nextTick } from "vue";
+import { computed, nextTick, watch } from "vue";
+import { nextAnimationFrame } from "../test/animationFrame";
 import type {
   AiGlobalStatus,
   AiTurnRequest,
@@ -109,7 +110,7 @@ const conversation = (id: string, title = "New conversation") => ({
 });
 
 describe("aiChat store", () => {
-  it("creates user + assistant messages on send and streams text", () => {
+  it("creates user + assistant messages on send and streams text", async () => {
     const store = useAiChatStore();
     store.send(CONN, "list resources");
     const st = store.state(CONN);
@@ -122,8 +123,42 @@ describe("aiChat store", () => {
 
     streamCalls[0].options.onEvent({ type: "text_delta", text: "Hello " });
     streamCalls[0].options.onEvent({ type: "text_delta", text: "world" });
+    await nextAnimationFrame();
     expect(st.messages[1].content).toBe("Hello world");
     expect(st.runState).toBe("streaming");
+  });
+
+  it("applies a burst of text deltas once per animation frame", async () => {
+    const store = useAiChatStore();
+    store.send(CONN, "go");
+    const st = store.state(CONN);
+    const writes: string[] = [];
+    const stop = watch(
+      () => st.messages[1]?.content,
+      (v) => writes.push(v ?? ""),
+      { flush: "sync" },
+    );
+    for (const ch of "abcdefgh") {
+      streamCalls[0].options.onEvent({ type: "text_delta", text: ch });
+    }
+    await nextAnimationFrame();
+    stop();
+    expect(writes).toEqual(["abcdefgh"]);
+  });
+
+  it("flushes buffered text before a tool call or the end of the turn", () => {
+    const store = useAiChatStore();
+    store.send(CONN, "go");
+    const st = store.state(CONN);
+    const { onEvent } = streamCalls[0].options;
+    onEvent({ type: "text_delta", text: "before " });
+    onEvent({ type: "tool_call", toolId: "t1", toolName: "list" });
+    expect(st.messages[1].content).toBe("before ");
+    onEvent({ type: "tool_result", toolId: "t1" });
+    onEvent({ type: "text_delta", text: "after" });
+    onEvent({ type: "done" });
+    expect(st.messages[1].content).toBe("before after");
+    expect(st.runState).toBe("idle");
   });
 
   it("sends workspace context with the turn payload", () => {
@@ -499,17 +534,16 @@ describe("aiChat store", () => {
     store.send(CONN, "first", first);
     store.send(CONN, "second", second);
     store.apply(CONN, { type: "error", err: "boom" });
-    store.apply(CONN, { type: "done" });
     expect(streamCalls[1].body).toMatchObject({
       content: "second",
       workspaceContext: second,
     });
 
-    store.apply(CONN, { type: "done" });
-    store.retry(CONN, st.messages[1].id);
+    store.apply(CONN, { type: "error", err: "boom" });
+    store.retry(CONN, st.messages[3].id);
     expect(streamCalls.at(-1)?.body).toMatchObject({
-      content: "first",
-      workspaceContext: first,
+      content: "second",
+      workspaceContext: second,
     });
   });
 
@@ -804,6 +838,50 @@ describe("aiChat store", () => {
     store.retry(CONN, st.messages[1].id);
     expect(streamCalls).toHaveLength(2);
     expect(streamCalls[1].body.content).toBe("slow question");
+    expect(st.messages.filter((m) => m.role === "user")).toHaveLength(1);
+  });
+
+  it("regenerates the last answer in place on a saved conversation", () => {
+    const store = useAiChatStore();
+    const st = store.state(CONN);
+    store.send(CONN, "why?");
+    const { onEvent } = streamCalls[0].options;
+    onEvent({ type: "conversation", conversationId: "cv-1" });
+    onEvent({ type: "text_delta", text: "because" });
+    onEvent({ type: "done" });
+    const oldAnswer = st.messages[1].id;
+
+    store.retry(CONN, oldAnswer);
+    expect(streamCalls).toHaveLength(2);
+    expect(streamCalls[1].body).toMatchObject({
+      conversationId: "cv-1",
+      regenerate: true,
+      content: "",
+    });
+    expect(st.messages).toHaveLength(2);
+    expect(st.messages[0]).toMatchObject({ role: "user", content: "why?" });
+    expect(st.messages[1].id).not.toBe(oldAnswer);
+    expect(st.messages[1].content).toBe("");
+    expect(st.runState).toBe("starting");
+  });
+
+  it("regenerates only the last answer", () => {
+    const store = useAiChatStore();
+    const st = store.state(CONN);
+    store.send(CONN, "one");
+    streamCalls[0].options.onEvent({
+      type: "conversation",
+      conversationId: "cv",
+    });
+    streamCalls[0].options.onEvent({ type: "text_delta", text: "1" });
+    streamCalls[0].options.onEvent({ type: "done" });
+    store.send(CONN, "two");
+    streamCalls[1].options.onEvent({ type: "text_delta", text: "2" });
+    streamCalls[1].options.onEvent({ type: "done" });
+
+    store.retry(CONN, st.messages[1].id);
+    expect(streamCalls).toHaveLength(2);
+    expect(st.messages).toHaveLength(4);
   });
 
   it("expects silence while a tool runs or a confirmation is pending", () => {

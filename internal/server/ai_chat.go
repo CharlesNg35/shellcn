@@ -139,6 +139,16 @@ type aiTurnRequest struct {
 	ProviderID       string             `json:"providerId"`
 	ConversationID   string             `json:"conversationId"`
 	WorkspaceContext aiWorkspaceContext `json:"workspaceContext"`
+	// Regenerate answers the conversation's last prompt again in place of
+	// its previous answer; Content is then ignored.
+	Regenerate bool `json:"regenerate"`
+}
+
+func (r aiTurnRequest) valid() bool {
+	if r.Regenerate {
+		return r.ConversationID != ""
+	}
+	return strings.TrimSpace(r.Content) != ""
 }
 
 type aiWorkspaceContext struct {
@@ -251,7 +261,7 @@ func (s *Server) handleAITurn(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req aiTurnRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.Content) == "" {
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || !req.valid() {
 		writeError(w, s.deps.Logger, plugin.ErrInvalidInput)
 		return
 	}
@@ -306,11 +316,15 @@ func (s *Server) handleAITurn(w http.ResponseWriter, r *http.Request) {
 		Scope:            ai.Scope{ProviderID: req.ProviderID},
 		ConversationID:   convID,
 		UserMessage:      req.Content,
+		Regenerate:       req.Regenerate,
 		WorkspaceQuery:   cleanWorkspaceQuery(req.WorkspaceContext.Query),
 		RecentOps:        s.recentAuditLines(turnCtx, user.ID, conn.ID),
 		Confirm:          confirmer,
 	}
 	if err := s.chat.Run(audit.WithSource(turnCtx, audit.SourceAI, turnID), in, func(ev engine.StreamEvent) {
+		if ev.Type == engine.EventError && ev.Detail != "" {
+			s.deps.Logger.Warn("ai provider error", "connection", conn.ID, "turn", turnID, "detail", ev.Detail)
+		}
 		writeFrame(ev)
 	}); err != nil {
 		writeFrame(engine.StreamEvent{Type: engine.EventError, Err: err.Error()})

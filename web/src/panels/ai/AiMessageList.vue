@@ -166,6 +166,7 @@ const quickStarts = [
             :message="m"
             :streaming="streaming && m.id === currentId"
             :can-retry="!streaming && m.id === lastId"
+            :latest="m.id === lastId"
             @retry="emit('retry', m.id)"
           />
         </TransitionGroup>

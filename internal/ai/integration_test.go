@@ -326,3 +326,78 @@ func TestProviderStreamErrorDoesNotPersistEmptyAssistant(t *testing.T) {
 		t.Fatalf("failed turn should persist only the user message, got %+v", msgs)
 	}
 }
+
+func TestRegenerateReplacesTheLastAnswerWithoutRepeatingThePrompt(t *testing.T) {
+	key, _ := secrets.GenerateMasterKey()
+	vault, _ := secrets.NewVault(key)
+	st := store.NewMemory()
+	global := config.AIConfig{Kind: "openai", Name: "Shared", APIKey: "k", Model: "gpt-4o"}
+	providers := aiconfig.New(st.AIProviders, vault, global)
+	mem := memory.New(st.AIConversations, st.AIMessages)
+	reg := pluginregistry.New()
+	reg.MustRegister(demoPlugin{})
+
+	var failing bool
+	var lastRequest engine.ChatRequest
+	svc := ai.New(providers, global, reg, &recordingInvoker{}, mem, modelreg.New(modelreg.WithoutRegistryFetch())).WithProviderFactory(
+		func(context.Context, models.AIProviderKind, string, string, string) (engine.Provider, error) {
+			if failing {
+				return errorProvider{}, nil
+			}
+			return providerFunc(func(req engine.ChatRequest) { lastRequest = req }), nil
+		},
+	)
+	ctx := context.Background()
+	conv, _ := mem.Create(ctx, "u1", "c1", "", "gpt-4o")
+	in := ai.RunInput{User: models.User{ID: "u1"}, ConnID: "c1", Protocol: "demo", AIMode: models.AIModeReadOnly, ConversationID: conv.ID}
+
+	in.UserMessage = "what is up"
+	if err := svc.Run(ctx, in, func(engine.StreamEvent) {}); err != nil {
+		t.Fatal(err)
+	}
+	in.UserMessage = ""
+	in.Regenerate = true
+	if err := svc.Run(ctx, in, func(engine.StreamEvent) {}); err != nil {
+		t.Fatal(err)
+	}
+	msgs, _ := mem.Messages(ctx, "u1", conv.ID)
+	if len(msgs) != 2 || msgs[0].Content != "what is up" || msgs[1].Role != "assistant" {
+		t.Fatalf("history after regenerate = %+v, want one prompt and one answer", msgs)
+	}
+	var users int
+	for _, m := range lastRequest.Messages {
+		if m.Role == engine.RoleUser {
+			users++
+		}
+		if m.Role == engine.RoleAssistant {
+			t.Fatalf("the replaced answer was sent back to the model: %+v", lastRequest.Messages)
+		}
+	}
+	if users != 1 {
+		t.Fatalf("model saw %d prompts, want 1", users)
+	}
+
+	failing = true
+	if err := svc.Run(ctx, in, func(engine.StreamEvent) {}); err != nil {
+		t.Fatal(err)
+	}
+	failing = false
+	if err := svc.Run(ctx, in, func(engine.StreamEvent) {}); err != nil {
+		t.Fatal(err)
+	}
+	msgs, _ = mem.Messages(ctx, "u1", conv.ID)
+	if len(msgs) != 2 {
+		t.Fatalf("regenerating after a failed answer changed the history: %+v", msgs)
+	}
+}
+
+type providerFunc func(engine.ChatRequest)
+
+func (f providerFunc) Stream(_ context.Context, req engine.ChatRequest, _ engine.ToolExecutor) (<-chan engine.StreamEvent, error) {
+	f(req)
+	out := make(chan engine.StreamEvent, 2)
+	out <- engine.StreamEvent{Type: engine.EventTextDelta, Text: "answer"}
+	out <- engine.StreamEvent{Type: engine.EventDone}
+	close(out)
+	return out, nil
+}
