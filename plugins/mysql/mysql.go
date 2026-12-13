@@ -35,7 +35,9 @@ func (p *Plugin) Manifest() plugin.Manifest {
 	}
 }
 
-func (p *Plugin) Routes() []plugin.Route { return append(routes(), activityRoutes()...) }
+func (p *Plugin) Routes() []plugin.Route {
+	return append(append(routes(), activityRoutes()...), consoleRoutes()...)
+}
 
 func (p *Plugin) Connect(ctx context.Context, cfg plugin.ConnectConfig) (plugin.Session, error) {
 	return connect(ctx, cfg)
@@ -130,7 +132,7 @@ func tableResource() plugin.ResourceType {
 				{Key: "columns", Label: "Columns", Icon: icon("columns-3"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mysql.table.columns", Params: tableParams()}, Config: columnsTableConfig([]string{"mysql.column.add"}, []string{"mysql.column.alter", "mysql.column.drop"})},
 				{Key: "indexes", Label: "Indexes", Icon: icon("key-round"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mysql.table.indexes", Params: tableParams()}, Config: indexesTableConfig([]string{"mysql.index.create"}, []string{"mysql.index.drop"})},
 				{Key: "constraints", Label: "Constraints", Icon: icon("shield-check"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mysql.table.constraints", Params: tableParams()}, Config: constraintsTableConfig([]string{"mysql.constraint.add"}, []string{"mysql.constraint.drop"})},
-				{Key: "ddl", Label: "DDL", Icon: icon("code"), Type: plugin.PanelDocument, Source: &plugin.DataSource{RouteID: "mysql.table.ddl", Params: tableParams()}},
+				{Key: "ddl", Label: "DDL", Icon: icon("code"), Type: plugin.PanelDocument, Source: &plugin.DataSource{RouteID: "mysql.table.ddl", Params: tableParams()}, Config: sqlDocument()},
 				{Key: "query", Label: "SQL", Icon: icon("square-terminal"), Type: plugin.PanelQueryEditor, Source: &plugin.DataSource{RouteID: "mysql.query", Method: plugin.MethodWS, Params: map[string]string{"database": "${resource.namespace}"}}, Config: queryConfig("SELECT * FROM `${resource.namespace}`.`${resource.name}` LIMIT 100;", map[string]string{"database": "${resource.namespace}"})},
 			},
 		},
@@ -147,7 +149,7 @@ func viewResource() plugin.ResourceType {
 		},
 		Detail: plugin.DetailView{Header: plugin.HeaderSpec{Title: "${resource.namespace}.${resource.name}"}, Tabs: []plugin.Panel{
 			{Key: "data", Label: "Data", Icon: icon("table-properties"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "mysql.view.rows", Params: tableParams()}, Config: plugin.TableConfig{Exportable: true, EmptyText: "No rows returned."}},
-			{Key: "definition", Label: "Definition", Icon: icon("code"), Type: plugin.PanelDocument, Source: &plugin.DataSource{RouteID: "mysql.view.definition", Params: tableParams()}},
+			{Key: "definition", Label: "Definition", Icon: icon("code"), Type: plugin.PanelDocument, Source: &plugin.DataSource{RouteID: "mysql.view.definition", Params: tableParams()}, Config: sqlDocument()},
 			{Key: "query", Label: "SQL", Icon: icon("square-terminal"), Type: plugin.PanelQueryEditor, Source: &plugin.DataSource{RouteID: "mysql.query", Method: plugin.MethodWS, Params: map[string]string{"database": "${resource.namespace}"}}, Config: queryConfig("SELECT * FROM `${resource.namespace}`.`${resource.name}` LIMIT 100;", map[string]string{"database": "${resource.namespace}"})},
 		}},
 	}
@@ -158,7 +160,7 @@ func routineResource() plugin.ResourceType {
 		Kind: "routine", Title: "Routines",
 		List: plugin.DataSource{RouteID: "mysql.routines.list"}, Columns: routineColumns(),
 		Detail: plugin.DetailView{Header: plugin.HeaderSpec{Title: "${resource.namespace}.${resource.name}"}, Tabs: []plugin.Panel{
-			{Key: "definition", Label: "Definition", Icon: icon("code"), Type: plugin.PanelDocument, Source: &plugin.DataSource{RouteID: "mysql.routine.definition", Params: map[string]string{"id": "${resource.uid}"}}},
+			{Key: "definition", Label: "Definition", Icon: icon("code"), Type: plugin.PanelDocument, Source: &plugin.DataSource{RouteID: "mysql.routine.definition", Params: map[string]string{"id": "${resource.uid}"}}, Config: sqlDocument()},
 		}},
 	}
 }
@@ -243,6 +245,9 @@ func dataGridConfig() plugin.TableConfig {
 
 func queryConfig(initial string, params ...map[string]string) plugin.QueryEditorConfig {
 	cfg := plugin.QueryEditorConfig{
+		Controls:          consoleControls(),
+		RunAtCursor:       true,
+		Explain:           true,
 		Language:          "mysql",
 		Label:             "SQL",
 		ExecuteLabel:      "Run query",

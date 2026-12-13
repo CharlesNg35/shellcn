@@ -81,6 +81,10 @@ func queryStream(rc *plugin.RequestContext, client plugin.ClientStream) error {
 		return err
 	}
 	database := paramOf(rc, "database")
+	schema, err := pgIdent.Optional(paramOf(rc, "schema"))
+	if err != nil {
+		return err
+	}
 	return sqldb.QueryStream{
 		Syntax:         sqldb.PostgresSyntax,
 		ReadOnly:       s.opts.ReadOnly,
@@ -90,8 +94,10 @@ func queryStream(rc *plugin.RequestContext, client plugin.ClientStream) error {
 		RowLimit:       s.opts.RowLimit,
 		RedactPatterns: s.opts.RedactPatterns,
 		Requests:       s.requests,
+		Locate:         locateError,
+		Explainer:      explainer{},
 		Open: func(ctx context.Context) (sqldb.QueryConn, error) {
-			return s.openQueryConn(ctx, database)
+			return s.openQueryConn(ctx, database, schema)
 		},
 	}.Serve(rc, client)
 }
@@ -105,7 +111,9 @@ type queryConn struct {
 	ownTx bool
 }
 
-func (s *Session) openQueryConn(ctx context.Context, database string) (*queryConn, error) {
+// openQueryConn connects to database with schema first on the search path,
+// so a console opened on a schema resolves its unqualified names there.
+func (s *Session) openQueryConn(ctx context.Context, database, schema string) (*queryConn, error) {
 	cfg, err := s.connConfig(database)
 	if err != nil {
 		return nil, err
@@ -113,6 +121,12 @@ func (s *Session) openQueryConn(ctx context.Context, database string) (*queryCon
 	conn, err := pgx.ConnectConfig(ctx, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("%w: open PostgreSQL query connection: %v", plugin.ErrUnavailable, err)
+	}
+	if schema != "" {
+		if _, err := conn.Exec(ctx, "SELECT set_config('search_path', format('%I', $1::text) || ', public', false)", schema); err != nil {
+			_ = conn.Close(ctx)
+			return nil, pgErr(err)
+		}
 	}
 	return &queryConn{conn: conn}, nil
 }

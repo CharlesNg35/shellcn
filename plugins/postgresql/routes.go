@@ -156,9 +156,9 @@ func pgErr(err error) error {
 		return plugin.ErrNotFound
 	}
 	if deniedByServer(err) {
-		return fmt.Errorf("%w: %v", plugin.ErrForbidden, err)
+		return fmt.Errorf("%w: %w", plugin.ErrForbidden, err)
 	}
-	return fmt.Errorf("%w: %v", plugin.ErrUnavailable, err)
+	return fmt.Errorf("%w: %w", plugin.ErrUnavailable, err)
 }
 
 func tableIdent(rc *plugin.RequestContext) (string, string, error) {

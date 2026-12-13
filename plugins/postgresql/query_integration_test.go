@@ -233,7 +233,7 @@ INSERT INTO public.%[1]s VALUES
 		if !strings.Contains(fmt.Sprint(frame["error"]), "read-only") {
 			t.Fatalf("frame = %#v", frame)
 		}
-		conn, err := ro.openQueryConn(ctx, "")
+		conn, err := ro.openQueryConn(ctx, "", "")
 		if err != nil {
 			t.Fatal(err)
 		}

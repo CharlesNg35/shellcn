@@ -100,6 +100,8 @@ func queryStream(rc *plugin.RequestContext, client plugin.ClientStream) error {
 		RowLimit:       s.opts.RowLimit,
 		RedactPatterns: s.opts.RedactPatterns,
 		Requests:       s.requests,
+		Locate:         locateError,
+		Explainer:      explainer{},
 		Open: func(ctx context.Context) (sqldb.QueryConn, error) {
 			return s.openQueryConn(ctx, database)
 		},
