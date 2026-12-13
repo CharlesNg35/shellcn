@@ -378,21 +378,19 @@ func shellQuote(value string) string {
 	return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'"
 }
 
-// Redemption is an accepted agent handshake: the connection the token binds
-// to, the target the agent proxies, and whether this first use of a new
-// enrollment revoked older ones (their tunnels should be dropped).
+// Redemption is an accepted agent token: the enrollment and connection it
+// binds to and the target the agent proxies.
 type Redemption struct {
+	EnrollmentID string
 	ConnectionID string
 	Proxy        plugin.ProxyTarget
-	Rotated      bool
 }
 
 // Redeem validates an agent-presented token and returns the connection it binds
 // to plus the target the agent should proxy. An unused pending token must still
 // be within its install window; an already-enrolled agent may reconnect with the
-// same token until that enrollment is revoked. The first use of a new token is a
-// rotation: every other enrollment of the connection is revoked, so issuing a
-// new install command is how a leaked or retired agent token is cut off. It
+// same token until that enrollment is revoked. Redeeming revokes nothing: once
+// the agent's tunnel is up, Supersede retires the older enrollments. It
 // returns ErrEnrollmentInvalid / ErrNoAgentSupport only for genuine rejections;
 // transient store errors are returned as-is so callers can retry instead of
 // giving up.
@@ -422,26 +420,28 @@ func (s *EnrollmentService) Redeem(ctx context.Context, token, agentVersion stri
 	if !consumed {
 		return Redemption{}, ErrEnrollmentInvalid
 	}
-	out := Redemption{ConnectionID: conn.ID, Proxy: m.Agent.Proxy}
-	if enr.Status == models.EnrollmentPending {
-		revoked, err := s.revokeOthers(ctx, conn.ID, enr.ID)
-		if err != nil {
-			return Redemption{}, err
-		}
-		out.Rotated = revoked > 0
-	}
-	return out, nil
+	return Redemption{EnrollmentID: enr.ID, ConnectionID: conn.ID, Proxy: m.Agent.Proxy}, nil
 }
 
-// revokeOthers revokes every enrollment of a connection except keep.
-func (s *EnrollmentService) revokeOthers(ctx context.Context, connectionID, keep string) (int, error) {
+// Supersede revokes the connection's enrollments older than the one whose
+// agent just proved itself with a working tunnel, so issuing a new install
+// command is how a leaked or retired agent token is cut off. It runs only
+// after the new tunnel's handshake, so a new agent that fails to connect
+// never locks the old one out, and it never touches a newer enrollment, so an
+// old agent reconnecting cannot revoke its replacement. It returns how many
+// it revoked (their tunnels should be dropped).
+func (s *EnrollmentService) Supersede(ctx context.Context, connectionID, enrollmentID string) (int, error) {
+	current, err := s.store.Get(ctx, enrollmentID)
+	if err != nil {
+		return 0, err
+	}
 	enrollments, err := s.store.ListByConnection(ctx, connectionID)
 	if err != nil {
 		return 0, err
 	}
 	n := 0
 	for _, e := range enrollments {
-		if e.ID == keep || e.Status == models.EnrollmentRevoked {
+		if e.ID == current.ID || e.Status == models.EnrollmentRevoked || e.CreatedAt.After(current.CreatedAt) {
 			continue
 		}
 		if err := s.store.UpdateStatus(ctx, e.ID, models.EnrollmentRevoked); err != nil {
@@ -450,6 +450,20 @@ func (s *EnrollmentService) revokeOthers(ctx context.Context, connectionID, keep
 		n++
 	}
 	return n, nil
+}
+
+// Revoked reports whether an enrollment no longer authorizes its agent: a
+// tunnel held by another gateway learns this from the store, not from the
+// gateway that revoked it.
+func (s *EnrollmentService) Revoked(ctx context.Context, enrollmentID string) (bool, error) {
+	e, err := s.store.Get(ctx, enrollmentID)
+	if errors.Is(err, store.ErrNotFound) {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return e.Status == models.EnrollmentRevoked, nil
 }
 
 // agentVersionLabel keeps a reported version to a short printable label: it

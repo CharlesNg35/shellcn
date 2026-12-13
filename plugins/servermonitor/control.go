@@ -23,11 +23,11 @@ const (
 
 func controlRoutes() []plugin.Route {
 	return []plugin.Route{
-		{ID: "server_monitor.process.signal", Method: plugin.MethodPost, Path: "/processes/{pid}/signal", Permission: permSignal, Risk: plugin.RiskDestructive, AuditEvent: "server_monitor.process.signal", Handle: SignalProcess},
-		{ID: "server_monitor.process.send_signal", Method: plugin.MethodPost, Path: "/processes/{pid}/send-signal", Permission: permSignal, Risk: plugin.RiskDestructive, AuditEvent: "server_monitor.process.signal", Input: signalSchema(), Handle: SignalProcess},
+		{ID: "server_monitor.process.signal", Method: plugin.MethodPost, Path: "/processes/{pid}/signal/{signal}", Permission: permSignal, Risk: plugin.RiskPrivileged, AuditEvent: "server_monitor.process.signal", Input: plugin.NoInput(), Handle: SignalProcess},
+		{ID: "server_monitor.process.send_signal", Method: plugin.MethodPost, Path: "/processes/{pid}/send-signal", Permission: permSignal, Risk: plugin.RiskPrivileged, AuditEvent: "server_monitor.process.signal", Input: signalSchema(), Handle: SignalProcess},
 		{ID: "server_monitor.process.renice", Method: plugin.MethodPost, Path: "/processes/{pid}/renice", Permission: permRenice, Risk: plugin.RiskWrite, AuditEvent: "server_monitor.process.renice", Input: reniceSchema(), Handle: ReniceProcess},
 		{ID: "server_monitor.service.change", Method: plugin.MethodPost, Path: "/services/change", Permission: permService, Risk: plugin.RiskWrite, AuditEvent: "server_monitor.service.control", Handle: serviceControl(hostmonitor.ServiceStartActions)},
-		{ID: "server_monitor.service.interrupt", Method: plugin.MethodPost, Path: "/services/interrupt", Permission: permService, Risk: plugin.RiskDestructive, AuditEvent: "server_monitor.service.control", Handle: serviceControl(hostmonitor.ServiceStopActions)},
+		{ID: "server_monitor.service.interrupt", Method: plugin.MethodPost, Path: "/services/interrupt", Permission: permService, Risk: plugin.RiskPrivileged, AuditEvent: "server_monitor.service.control", Handle: serviceControl(hostmonitor.ServiceStopActions)},
 		{ID: "server_monitor.service.journal", Method: plugin.MethodWS, Path: "/services/journal", Permission: permLogs, Risk: plugin.RiskSafe, AuditEvent: "server_monitor.service.journal", Stream: ServiceJournal},
 	}
 }
@@ -81,7 +81,11 @@ func processTarget(rc *plugin.RequestContext) (hostmonitor.ProcessTarget, error)
 	if err != nil || pid <= 0 {
 		return hostmonitor.ProcessTarget{}, plugin.Explain(plugin.ErrInvalidInput, "pid must be a positive number")
 	}
-	return hostmonitor.ProcessTarget{PID: int32(pid), StartedAt: strings.TrimSpace(rc.ParamOrQuery("startedAt"))}, nil
+	started := strings.TrimSpace(rc.ParamOrQuery("startedAt"))
+	if started == "" {
+		return hostmonitor.ProcessTarget{}, plugin.Explain(plugin.ErrInvalidInput, "Process %d has no known start time, so a reused PID could not be told apart; nothing was sent.", pid)
+	}
+	return hostmonitor.ProcessTarget{PID: int32(pid), StartedAt: started}, nil
 }
 
 func SignalProcess(rc *plugin.RequestContext) (any, error) {
@@ -93,13 +97,19 @@ func SignalProcess(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	var body struct {
-		Signal string `json:"signal"`
+	// The fixed-signal route (terminate, kill) names it in the path; the
+	// send-signal route takes the user's pick in the body.
+	signal := strings.TrimSpace(rc.Param("signal"))
+	if signal == "" {
+		var body struct {
+			Signal string `json:"signal"`
+		}
+		if err := rc.Bind(&body); err != nil {
+			return nil, err
+		}
+		signal = body.Signal
 	}
-	if err := rc.Bind(&body); err != nil {
-		return nil, err
-	}
-	if err := c.SignalProcess(rc.Ctx, hostmonitor.ProcessSignal{ProcessTarget: target, Signal: body.Signal}); err != nil {
+	if err := c.SignalProcess(rc.Ctx, hostmonitor.ProcessSignal{ProcessTarget: target, Signal: signal}); err != nil {
 		return nil, hostErr(err)
 	}
 	return plugin.TableRow{"ok": true}, nil

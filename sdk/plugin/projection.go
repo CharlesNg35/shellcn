@@ -176,7 +176,11 @@ func BuildProjection(m Manifest, routes map[string]Route) Projection {
 				}
 				pa.Critical = rt.Critical
 				pa.CriticalWhen = rt.CriticalWhen
-				pa.Input = rt.Input
+				// A route declaring an input without fields takes no body: the core
+				// rejects any, and the renderer shows no form.
+				if rt.Input.HasFields() {
+					pa.Input = rt.Input
+				}
 			}
 			p.Actions = append(p.Actions, pa)
 		}

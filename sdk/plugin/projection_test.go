@@ -1,7 +1,9 @@
 package plugin_test
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -306,5 +308,26 @@ func TestProjectionMatchesContract(t *testing.T) {
 	}
 	if _, leaked := rec["StreamIDs"]; leaked {
 		t.Error("recording StreamIDs (server-only) leaked into projection")
+	}
+}
+
+func TestActionsOverARouteWithoutBodyFieldsShowNoForm(t *testing.T) {
+	noop := func(*plugin.RequestContext) (any, error) { return nil, nil }
+	routes := map[string]plugin.Route{
+		"x.kill":   {ID: "x.kill", Method: plugin.MethodPost, Permission: "x.kill", Risk: plugin.RiskPrivileged, Input: plugin.NoInput(), Handle: noop},
+		"x.rename": {ID: "x.rename", Method: plugin.MethodPost, Permission: "x.write", Risk: plugin.RiskWrite, Input: &plugin.Schema{Groups: []plugin.Group{{Name: "N", Fields: []plugin.Field{{Key: "name", Label: "Name", Type: plugin.FieldText}}}}}, Handle: noop},
+	}
+	m := plugin.Manifest{Name: "x", Actions: []plugin.Action{{ID: "kill", RouteID: "x.kill"}, {ID: "rename", RouteID: "x.rename"}}}
+	proj := plugin.BuildProjection(m, routes)
+	if proj.Actions[0].Input != nil || proj.Actions[1].Input == nil {
+		t.Fatalf("inputs = %+v, %+v", proj.Actions[0].Input, proj.Actions[1].Input)
+	}
+	rc := plugin.NewRequestContext(context.Background(), plugin.User{}, nil, nil, nil, []byte(`{"anything":1}`))
+	if err := rc.ValidateSchema(plugin.NoInput()); !errors.Is(err, plugin.ErrInvalidInput) {
+		t.Fatalf("a body field on a no-input route = %v, want rejected", err)
+	}
+	empty := plugin.NewRequestContext(context.Background(), plugin.User{}, nil, nil, nil, nil)
+	if err := empty.ValidateSchema(plugin.NoInput()); err != nil {
+		t.Fatalf("no body = %v", err)
 	}
 }

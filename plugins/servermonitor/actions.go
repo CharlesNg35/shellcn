@@ -34,25 +34,32 @@ func processActions() []plugin.Action {
 	// The start time travels with the PID, so a process that exited and whose
 	// PID was reused is never the one signalled.
 	params := map[string]string{"pid": "${record.pid}", "startedAt": "${record.createdAt}"}
+	withSignal := func(signal string) map[string]string {
+		out := map[string]string{"signal": signal}
+		for k, v := range params {
+			out[k] = v
+		}
+		return out
+	}
 	target := "${record.name} (PID ${record.pid})"
 	return []plugin.Action{
 		{
 			ID: actTerminate, Label: "Terminate", Icon: plugin.Lucide("square"), RouteID: "server_monitor.process.signal",
-			Params: params, Body: map[string]any{"signal": "TERM"}, Target: target,
+			Params: withSignal("TERM"), Target: target, ConfirmPhrase: "${record.pid}",
 			Confirm: true, ConfirmText: "Each process is sent SIGTERM and may save its work before it exits.",
 			ConfirmTextOne: "The process is sent SIGTERM and may save its work before it exits.",
 			Bulk:           true, Noun: processNoun, EnabledWhen: when(controllable),
 		},
 		{
 			ID: actKill, Label: "Kill", Icon: plugin.Lucide("octagon-x"), RouteID: "server_monitor.process.signal",
-			Params: params, Body: map[string]any{"signal": "KILL"}, Target: target,
+			Params: withSignal("KILL"), Target: target, ConfirmPhrase: "${record.pid}",
 			Confirm: true, ConfirmText: "Each process is sent SIGKILL and ends at once, without saving its work or cleaning up.",
 			ConfirmTextOne: "The process is sent SIGKILL and ends at once, without saving its work or cleaning up.",
 			Bulk:           true, Noun: processNoun, EnabledWhen: when(controllable),
 		},
 		{
 			ID: actSendSignal, Label: "Send signal", Icon: plugin.Lucide("radio"), RouteID: "server_monitor.process.send_signal",
-			Params: params, Target: target, EnabledWhen: when(controllable),
+			Params: params, Target: target, ConfirmPhrase: "${record.pid}", EnabledWhen: when(controllable),
 			Confirm: true, ConfirmText: "Most signals end or pause the process; check what it does with the one you pick.",
 		},
 		{
@@ -72,7 +79,7 @@ func serviceActions() []plugin.Action {
 	control := func(id, label, icon, route, action string, enabled *plugin.Condition) plugin.Action {
 		return plugin.Action{
 			ID: id, Label: label, Icon: plugin.Lucide(icon), RouteID: route,
-			Params: params, Body: map[string]any{"action": action}, Target: target,
+			Params: params, Body: map[string]any{"action": action}, Target: target, ConfirmPhrase: target,
 			Noun: serviceNoun, EnabledWhen: enabled,
 		}
 	}

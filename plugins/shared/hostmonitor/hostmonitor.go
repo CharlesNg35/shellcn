@@ -234,11 +234,13 @@ func (l *Local) Processes(ctx context.Context) ([]Row, error) {
 		memPct, _ := p.MemoryPercentWithContext(ctx)
 		cpuPct, _ := p.CPUPercentWithContext(ctx)
 		rows = append(rows, Row{
-			"_id":          strconv.Itoa(int(p.Pid)),
-			"pid":          p.Pid,
-			"ppid":         ppid,
-			"nice":         nice,
-			"controllable": !l.opts.ReadOnly,
+			"_id":  strconv.Itoa(int(p.Pid)),
+			"pid":  p.Pid,
+			"ppid": ppid,
+			"nice": nice,
+			// Without a start time a reused PID cannot be told apart, so
+			// the process is not offered for signals.
+			"controllable": !l.opts.ReadOnly && created > 0,
 			"name":         name,
 			"status":       strings.Join(status, ","),
 			"user":         user,

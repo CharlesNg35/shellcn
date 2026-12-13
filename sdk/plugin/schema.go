@@ -188,6 +188,23 @@ type Schema struct {
 	Groups []Group `json:"groups"`
 }
 
+// NoInput is the Input of a route that takes no body: with it declared the
+// core rejects any body field, where a route without Input accepts them.
+func NoInput() *Schema { return &Schema{Groups: []Group{}} }
+
+// HasFields reports whether the schema declares any field.
+func (s *Schema) HasFields() bool {
+	if s == nil {
+		return false
+	}
+	for _, g := range s.Groups {
+		if len(g.Fields) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // Defaults returns the manifest-declared default values keyed by field.
 func (s Schema) Defaults() map[string]any {
 	out := map[string]any{}

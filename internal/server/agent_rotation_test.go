@@ -11,6 +11,8 @@ import (
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 
+	"github.com/charlesng35/shellcn/internal/models"
+	"github.com/charlesng35/shellcn/internal/server"
 	"github.com/charlesng35/shellcn/internal/transport"
 )
 
@@ -40,6 +42,32 @@ func TestNewAgentEnrollmentCutsOffTheOldAgent(t *testing.T) {
 
 	if resp := agentHello(t, h, oldToken); resp.OK || resp.Retryable {
 		t.Fatalf("old token after rotation: %+v; want a final rejection", resp)
+	}
+}
+
+// A tunnel learns its enrollment was revoked from the store, as one held by
+// another gateway must, and closes itself.
+func TestAgentTunnelClosesWhenItsEnrollmentIsRevokedElsewhere(t *testing.T) {
+	h := newHarness(t, func(d *server.Deps) { d.AgentRevocationCheck = 50 * time.Millisecond })
+	resp := h.do(t, http.MethodPost, "/api/connections/c-op/agent/enrollments", "op", nil)
+	if resp.Status != http.StatusCreated {
+		t.Fatalf("create enrollment: want 201, got %d (%s)", resp.Status, resp.Body)
+	}
+	agent := dialAgentTunnel(t, h, extractAgentToken(t, resp.Body), "agent")
+	defer agent.close()
+	waitForCurrentTunnel(t, h, "c-op", "agent")
+
+	enrollments, err := h.store.Enrollments.ListByConnection(context.Background(), "c-op")
+	if err != nil || len(enrollments) != 1 {
+		t.Fatalf("enrollments = %v, %v", enrollments, err)
+	}
+	if err := h.store.Enrollments.UpdateStatus(context.Background(), enrollments[0].ID, models.EnrollmentRevoked); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-agent.sess.CloseChan():
+	case <-time.After(5 * time.Second):
+		t.Fatal("the tunnel stayed open after its enrollment was revoked in the store")
 	}
 }
 

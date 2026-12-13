@@ -111,6 +111,36 @@ func TestTerminateSignalsTheListedProcess(t *testing.T) {
 	}
 }
 
+func TestKillNamesItsSignalInThePathAndTakesNoBody(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("posix signals")
+	}
+	var route plugin.Route
+	for _, r := range Routes() {
+		if r.ID == "server_monitor.process.signal" {
+			route = r
+		}
+	}
+	if route.Input == nil || route.Input.HasFields() {
+		t.Fatalf("the fixed-signal route must declare an input without fields: %+v", route.Input)
+	}
+	smuggled := plugin.NewRequestContext(context.Background(), plugin.User{}, nil, map[string]string{"pid": "1", "signal": "TERM"}, nil, []byte(`{"signal":"KILL"}`))
+	if err := smuggled.ValidateSchema(route.Input); !errors.Is(err, plugin.ErrInvalidInput) {
+		t.Fatalf("a body on the fixed-signal route = %v, want rejected", err)
+	}
+	sess := agentSession(t, hostmonitor.Options{ProcessLimit: 5000})
+	cmd := startHelper(t)
+	pid := cmd.Process.Pid
+	_, err := call(sess, SignalProcess, map[string]string{"pid": strconv.Itoa(pid), "signal": "KILL"},
+		url.Values{"p.startedAt": {startedAt(t, pid)}}, "")
+	if err != nil {
+		t.Fatalf("kill: %v", err)
+	}
+	if sig, ok := exited(cmd); !ok || sig != syscall.SIGKILL {
+		t.Fatalf("helper after kill: exited=%v signal=%v, want killed by SIGKILL", ok, sig)
+	}
+}
+
 func TestSignalLeavesAProcessThatReusedThePID(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("posix signals")
@@ -127,13 +157,35 @@ func TestSignalLeavesAProcessThatReusedThePID(t *testing.T) {
 	}
 }
 
+func TestSignalWithoutAStartTimeIsRefused(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("posix signals")
+	}
+	sess := agentSession(t, hostmonitor.Options{ProcessLimit: 5000})
+	cmd := startHelper(t)
+	pid := cmd.Process.Pid
+	_, err := call(sess, SignalProcess, map[string]string{"pid": strconv.Itoa(pid)}, nil, `{"signal":"KILL"}`)
+	if !errors.Is(err, plugin.ErrInvalidInput) || !strings.Contains(err.Error(), "start time") {
+		t.Fatalf("signal without startedAt = %v, want refused", err)
+	}
+	local := hostmonitor.NewLocal(hostmonitor.Options{})
+	err = local.SignalProcess(context.Background(), hostmonitor.ProcessSignal{ProcessTarget: hostmonitor.ProcessTarget{PID: int32(pid)}, Signal: "KILL"})
+	if !errors.Is(err, hostmonitor.ErrInvalid) {
+		t.Fatalf("host-side signal without a start time = %v, want refused", err)
+	}
+	if err := cmd.Process.Signal(syscall.Signal(0)); err != nil {
+		t.Fatalf("the process was signalled without a start time: %v", err)
+	}
+}
+
 func TestReadOnlyAgentRefusesSignals(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("posix signals")
 	}
 	sess := agentSession(t, hostmonitor.Options{ProcessLimit: 5000, ReadOnly: true})
 	cmd := startHelper(t)
-	_, err := call(sess, SignalProcess, map[string]string{"pid": strconv.Itoa(cmd.Process.Pid)}, nil, `{"signal":"KILL"}`)
+	_, err := call(sess, SignalProcess, map[string]string{"pid": strconv.Itoa(cmd.Process.Pid)},
+		url.Values{"p.startedAt": {startedAt(t, cmd.Process.Pid)}}, `{"signal":"KILL"}`)
 	if !errors.Is(err, plugin.ErrForbidden) || !strings.Contains(err.Error(), "read-only") {
 		t.Fatalf("signal on a read-only agent = %v, want forbidden", err)
 	}
@@ -189,8 +241,8 @@ func TestServiceRoutesOnlyAcceptTheirOwnRiskClass(t *testing.T) {
 				t.Fatalf("change risk = %s", r.Risk)
 			}
 		case "server_monitor.service.interrupt", "server_monitor.process.signal", "server_monitor.process.send_signal":
-			if r.Risk != plugin.RiskDestructive {
-				t.Fatalf("%s risk = %s, want destructive", r.ID, r.Risk)
+			if r.Risk != plugin.RiskPrivileged {
+				t.Fatalf("%s risk = %s, want privileged, as killing a database session is", r.ID, r.Risk)
 			}
 		}
 		if r.Permission == "" || r.AuditEvent == "" || r.Risk == "" {
@@ -208,7 +260,7 @@ func TestOldAgentWithoutControlAsksForAnUpgrade(t *testing.T) {
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
-	_, err = call(sess, SignalProcess, map[string]string{"pid": "4242"}, nil, `{"signal":"TERM"}`)
+	_, err = call(sess, SignalProcess, map[string]string{"pid": "4242"}, url.Values{"p.startedAt": {"2026-01-01T00:00:00Z"}}, `{"signal":"TERM"}`)
 	if !errors.Is(err, plugin.ErrNotSupported) || !strings.Contains(err.Error(), "upgrade the agent") {
 		t.Fatalf("signal on an old agent = %v, want an upgrade hint", err)
 	}

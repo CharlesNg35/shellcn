@@ -356,26 +356,46 @@ func enrollToken(ctx context.Context, t *testing.T, svc *service.EnrollmentServi
 	return extractToken(t, enr.Artifacts[0].Command)
 }
 
-func TestRedeemNewEnrollmentRevokesTheOldAgentToken(t *testing.T) {
+func TestSupersedeRetiresOnlyOlderEnrollmentsOnceTheNewAgentIsUp(t *testing.T) {
 	svc, ctx := newAgentService(t)
 	old := enrollToken(ctx, t, svc)
-	if r, err := svc.Redeem(ctx, old, "v1"); err != nil || r.Rotated {
-		t.Fatalf("first agent: %+v, %v; want accepted, nothing to revoke", r, err)
+	first, err := svc.Redeem(ctx, old, "v1")
+	if err != nil {
+		t.Fatalf("first agent: %v", err)
+	}
+	if n, err := svc.Supersede(ctx, first.ConnectionID, first.EnrollmentID); err != nil || n != 0 {
+		t.Fatalf("first agent supersede = %d, %v; want nothing to revoke", n, err)
 	}
 
 	fresh := enrollToken(ctx, t, svc)
-	if _, err := svc.Redeem(ctx, old, "v1"); err != nil {
-		t.Fatalf("an unused new install command must not cut off the running agent: %v", err)
+	second, err := svc.Redeem(ctx, fresh, "v2")
+	if err != nil {
+		t.Fatalf("new agent: %v", err)
 	}
-	r, err := svc.Redeem(ctx, fresh, "v2")
-	if err != nil || !r.Rotated {
-		t.Fatalf("new agent: %+v, %v; want accepted and the old token revoked", r, err)
+	// The new agent redeemed its token but its tunnel never came up: the
+	// running agent must still be able to reconnect.
+	if _, err := svc.Redeem(ctx, old, "v1"); err != nil {
+		t.Fatalf("old agent before the new tunnel is up = %v; want still accepted", err)
+	}
+	// An old agent reconnecting never revokes its replacement.
+	if n, err := svc.Supersede(ctx, first.ConnectionID, first.EnrollmentID); err != nil || n != 0 {
+		t.Fatalf("old agent supersede = %d, %v; want nothing revoked", n, err)
+	}
+	if revoked, _ := svc.Revoked(ctx, second.EnrollmentID); revoked {
+		t.Fatal("the new enrollment was revoked by the old agent")
+	}
+
+	if n, err := svc.Supersede(ctx, second.ConnectionID, second.EnrollmentID); err != nil || n != 1 {
+		t.Fatalf("new agent supersede = %d, %v; want the old enrollment revoked", n, err)
 	}
 	if _, err := svc.Redeem(ctx, old, "v1"); !errors.Is(err, service.ErrEnrollmentInvalid) {
 		t.Fatalf("old token after rotation = %v; want ErrEnrollmentInvalid", err)
 	}
-	if r, err := svc.Redeem(ctx, fresh, "v2"); err != nil || r.Rotated {
-		t.Fatalf("new agent reconnect: %+v, %v; want accepted without another rotation", r, err)
+	if revoked, _ := svc.Revoked(ctx, first.EnrollmentID); !revoked {
+		t.Fatal("Revoked must report the retired enrollment")
+	}
+	if n, _ := svc.Supersede(ctx, second.ConnectionID, second.EnrollmentID); n != 0 {
+		t.Fatalf("a reconnect of the new agent revoked %d more", n)
 	}
 }
 

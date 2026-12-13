@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { docker, slotLabel } from "../docker";
-import { expect, grid, main, test } from "../smoke";
+import { confirmTypedName, expect, grid, main, test } from "../smoke";
 import { snapAtWidths, snapOverlay } from "../snap";
 
 // The agent the fixture enrolled for this test: its container is the host the
@@ -78,8 +78,10 @@ test("server monitor: terminate and renice a process the user sees, verified on 
   await rowMenu.getByRole("menuitem", { name: "Terminate" }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("SIGTERM");
+  // Ending someone else's process is privileged: the user types its PID.
+  await expect(dialog.locator("label strong")).toHaveText(victim!);
   await snapOverlay(page, "terminate-confirm");
-  await dialog.getByRole("button", { name: "Terminate", exact: true }).click();
+  await confirmTypedName(page);
   await expect(page.getByText(/succeeded/).first()).toBeVisible();
   await expect
     .poll(() => hostPid(container, "sleep 7771"), { timeout: 10_000 })

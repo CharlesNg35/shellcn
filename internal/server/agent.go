@@ -275,17 +275,25 @@ func (s *Server) handleAgentConnect(w http.ResponseWriter, r *http.Request) {
 	}
 	agentUser := models.User{ID: "agent", Username: app.AgentUsername}
 	connected := false
+	watchCtx, stopWatch := context.WithCancel(r.Context())
+	defer stopWatch()
 	releasedActive, tunnelErr := transport.ServeGatewayTunnel(r.Context(), c, connID, s.deps.Tunnels, forward, s.deps.TunnelMessageLimit, func() error {
 		if err := wsjson.Write(handshakeCtx, c, resp); err != nil {
 			_ = c.Close(websocket.StatusInternalError, "handshake failed")
 			return err
 		}
 		connected = true
-		if redeemed.Rotated {
+		// Only a new agent with a working tunnel retires the older ones.
+		rotated, err := s.deps.Enrollments.Supersede(r.Context(), connID, redeemed.EnrollmentID)
+		if err != nil {
+			s.deps.Logger.Warn("agent rotation: could not revoke older enrollments", "connection", connID, "error", err)
+		}
+		if rotated > 0 {
 			s.deps.Tunnels.CloseSuperseded(connID)
 		}
+		go s.closeWhenRevoked(watchCtx, c, connID, redeemed.EnrollmentID)
 		s.auditAgentEvent(r.Context(), agentUser, connID, agentConnectEvent, models.AuditAllowed, nil)
-		s.deps.Logger.Info("agent tunnel online", "connection", connID, "mode", proxy.Mode, "agent_version", hello.Version, "rotated", redeemed.Rotated)
+		s.deps.Logger.Info("agent tunnel online", "connection", connID, "mode", proxy.Mode, "agent_version", hello.Version, "rotated", rotated > 0)
 		return nil
 	})
 	teardownCtx, teardownCancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
@@ -302,4 +310,32 @@ func (s *Server) handleAgentConnect(w http.ResponseWriter, r *http.Request) {
 	}
 	s.auditAgentEvent(teardownCtx, agentUser, connID, agentDisconnectEvent, result, tunnelErr)
 	s.deps.Logger.Info("agent tunnel offline", "connection", connID)
+}
+
+const defaultAgentRevocationCheck = 30 * time.Second
+
+// closeWhenRevoked ends an agent tunnel once its enrollment is revoked, however
+// the revocation happened: a rotation completed on another gateway, or a
+// revoke through the API.
+func (s *Server) closeWhenRevoked(ctx context.Context, c *websocket.Conn, connID, enrollmentID string) {
+	every := s.deps.AgentRevocationCheck
+	if every <= 0 {
+		every = defaultAgentRevocationCheck
+	}
+	tick := time.NewTicker(every)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			revoked, err := s.deps.Enrollments.Revoked(ctx, enrollmentID)
+			if err != nil || !revoked {
+				continue
+			}
+			s.deps.Logger.Info("agent tunnel closed: enrollment revoked", "connection", connID)
+			_ = c.Close(websocket.StatusPolicyViolation, "enrollment revoked")
+			return
+		}
+	}
 }

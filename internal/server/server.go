@@ -93,6 +93,10 @@ type Deps struct {
 	// TunnelMessageLimit caps one message from an agent tunnel; see
 	// transport.TunnelMessageLimit for the default and floor.
 	TunnelMessageLimit int64
+	// AgentRevocationCheck is how often a live agent tunnel re-reads its
+	// enrollment and closes itself once revoked (default 30 s). It covers the
+	// tunnels other gateways hold, which a local rotation cannot reach.
+	AgentRevocationCheck time.Duration
 
 	// ProxyAuth signs the proxy origin's one-time codes and sessions.
 	ProxyAuth *auth.ProxyAuth

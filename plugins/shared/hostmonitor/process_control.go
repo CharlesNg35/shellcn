@@ -44,8 +44,9 @@ func (l *Local) writable() error {
 	return nil
 }
 
-// target resolves the process a request names, refusing the agent itself and a
-// PID that now belongs to a process started after the one the user saw.
+// target resolves the process a request names, refusing the agent itself, a
+// request without the start time the user saw, and a PID that now belongs to a
+// process started after that one.
 func (l *Local) target(ctx context.Context, t ProcessTarget) (*process.Process, error) {
 	if int(t.PID) == os.Getpid() {
 		return nil, failure(ErrInvalid, "process %d is the agent itself", t.PID)
@@ -55,7 +56,7 @@ func (l *Local) target(ctx context.Context, t ProcessTarget) (*process.Process, 
 		return nil, failure(ErrGone, "process %d is no longer running", t.PID)
 	}
 	if t.StartedAt == "" {
-		return p, nil
+		return nil, failure(ErrInvalid, "process %d was named without its start time, so a reused PID could not be told apart", t.PID)
 	}
 	created, err := p.CreateTimeWithContext(ctx)
 	if err != nil || unixMillis(created) != t.StartedAt {
