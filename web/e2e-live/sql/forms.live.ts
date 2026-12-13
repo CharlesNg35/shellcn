@@ -5,8 +5,17 @@ import {
   uniqueName,
 } from "../fixtures";
 import { connectionSpecs } from "../connections";
+import { docker, targetContainer } from "../docker";
 import { pluginManifest } from "../manifest";
-import { expandTree, expect, main, openTreeItem, test } from "../smoke";
+import { liveShot } from "../screens";
+import {
+  expandTree,
+  expect,
+  main,
+  openTreeItem,
+  sqlClient,
+  test,
+} from "../smoke";
 
 test("postgresql table form validates nested columns and drop needs the typed name", async ({
   page,
@@ -50,8 +59,51 @@ test("postgresql table form validates nested columns and drop needs the typed na
   const typeControl = await fieldControl(form, "columns[0].type");
   await typeControl.pressSequentially("int");
   await page.getByRole("option", { name: "integer", exact: true }).click();
+
+  // Column order is the table's order: rows move with Alt+Arrow or their row
+  // actions, focus stays with the moved row, and the result reaches Postgres.
+  const add = form.getByRole("button", { name: /^Add column$/i });
+  for (const [i, col] of ["email", "created"].entries()) {
+    await add.click();
+    await (await fieldControl(form, `columns[${i + 1}].name`)).fill(col);
+    const type = await fieldControl(form, `columns[${i + 1}].type`);
+    await type.pressSequentially("tex");
+    await page.getByRole("option", { name: "text", exact: true }).click();
+  }
+  const email = form.getByRole("textbox", {
+    name: "Name, column 2",
+    exact: true,
+  });
+  await email.focus();
+  await page.keyboard.press("Alt+ArrowUp");
+  const moved = form.getByRole("textbox", {
+    name: "Name, column 1",
+    exact: true,
+  });
+  await expect(moved).toHaveValue("email");
+  await expect(moved).toBeFocused();
+  await expect(
+    form.getByText("Column 2 moved to position 1 of 3."),
+  ).toBeAttached();
+  await form.getByRole("button", { name: "Move Column 3 up" }).click();
+  await expect(
+    form.getByRole("textbox", { name: "Name, column 2", exact: true }),
+  ).toHaveValue("created");
+  await expect(
+    form.getByRole("button", { name: "Move Column 2 up" }),
+  ).toBeFocused();
+  await liveShot(page, "pg-create-table-reordered");
   await form.getByRole("button", { name: "Create table", exact: true }).click();
   await expect(form).toBeHidden({ timeout: 20_000 });
+  const order = docker(
+    "exec",
+    targetContainer("postgres"),
+    ...sqlClient(
+      "postgres",
+      `SELECT string_agg(column_name, '|' ORDER BY ordinal_position) AS cols FROM information_schema.columns WHERE table_name = '${table}'`,
+    ),
+  );
+  expect(order).toContain("email|created|id");
 
   const row = main(page).getByRole("row").filter({ hasText: table }).first();
   await expect(row).toBeVisible({ timeout: 20_000 });

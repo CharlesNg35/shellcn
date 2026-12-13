@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { nextTick } from "vue";
 import { mount } from "@vue/test-utils";
 import ArrayField from "./ArrayField.vue";
 import type { Field } from "@/types/projection";
@@ -160,5 +161,99 @@ describe("ArrayField table layout", () => {
       props: { path: "f", field: ssh, modelValue: [] },
     });
     expect(w.text()).toContain("Add SSH key");
+  });
+
+  describe("reordering", () => {
+    function mountTable(names: string[]) {
+      const w = mount(ArrayField, {
+        attachTo: document.body,
+        props: {
+          path: "columns",
+          field: table,
+          modelValue: names.map((name) => ({ name })),
+          "onUpdate:modelValue": (v: unknown[]) =>
+            w.setProps({ modelValue: v }),
+        },
+      });
+      return w;
+    }
+    const button = (w: ReturnType<typeof mount>, label: string) =>
+      w.find(`button[aria-label="${label}"]`);
+    const order = (w: ReturnType<typeof mountTable>) =>
+      (w.props("modelValue") as { name: string }[]).map((r) => r.name);
+    const settle = async () => {
+      await nextTick();
+      await nextTick();
+    };
+
+    it("moves a row with its row actions and disables the ends", async () => {
+      const w = mountTable(["id", "email", "created"]);
+      expect(
+        button(w, "Move Column 1 up").attributes("disabled"),
+      ).toBeDefined();
+      expect(
+        button(w, "Move Column 3 down").attributes("disabled"),
+      ).toBeDefined();
+      await button(w, "Move Column 1 down").trigger("click");
+      await settle();
+      expect(order(w)).toEqual(["email", "id", "created"]);
+      expect(document.activeElement?.getAttribute("aria-label")).toBe(
+        "Move Column 2 down",
+      );
+      expect(w.find("[aria-live=polite]").text()).toBe(
+        "Column 1 moved to position 2 of 3.",
+      );
+      await button(w, "Move Column 3 up").trigger("click");
+      await settle();
+      expect(order(w)).toEqual(["email", "created", "id"]);
+      w.unmount();
+    });
+
+    it("hands focus to the other move button when a row reaches an end", async () => {
+      const w = mountTable(["id", "email"]);
+      await button(w, "Move Column 1 down").trigger("click");
+      await settle();
+      expect(document.activeElement?.getAttribute("aria-label")).toBe(
+        "Move Column 2 up",
+      );
+      w.unmount();
+    });
+
+    it("moves with Alt+Arrow keys and keeps focus in the moved row's cell", async () => {
+      const w = mountTable(["id", "email", "created"]);
+      const first = w.findAll('[data-test="array-table-row"]')[0];
+      const input = first.find("input[type=text], input:not([type])");
+      (input.element as HTMLInputElement).focus();
+      await input.trigger("keydown", { key: "ArrowDown", altKey: true });
+      await settle();
+      expect(order(w)).toEqual(["email", "id", "created"]);
+      const focused = document.activeElement as HTMLInputElement;
+      expect(focused).toBe(input.element);
+      expect(focused.value).toBe("id");
+      expect(
+        focused
+          .closest('[data-test="array-table-row"]')
+          ?.getAttribute("aria-label"),
+      ).toBe("Column 2");
+      await input.trigger("keydown", { key: "ArrowUp", altKey: true });
+      await settle();
+      expect(order(w)).toEqual(["id", "email", "created"]);
+      await input.trigger("keydown", { key: "ArrowUp", altKey: true });
+      await settle();
+      expect(order(w)).toEqual(["id", "email", "created"]);
+      w.unmount();
+    });
+
+    it("leaves Alt+Arrow to comboboxes and plain arrows to the control", async () => {
+      const w = mountTable(["id", "email"]);
+      const input = w.find("input[type=text], input:not([type])");
+      input.element.setAttribute("role", "combobox");
+      await input.trigger("keydown", { key: "ArrowDown", altKey: true });
+      input.element.removeAttribute("role");
+      await input.trigger("keydown", { key: "ArrowDown" });
+      await settle();
+      expect(order(w)).toEqual(["id", "email"]);
+      w.unmount();
+    });
   });
 });

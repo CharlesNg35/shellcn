@@ -28,5 +28,12 @@ export function useRowKeys(length: Ref<number>) {
     keys.value = keys.value.filter((_, i) => i !== index);
   }
 
-  return { keys, append, removeAt };
+  // move keeps each row's key with its row, so its nested state moves too.
+  function move(from: number, to: number): void {
+    const next = keys.value.slice();
+    next.splice(to, 0, ...next.splice(from, 1));
+    keys.value = next;
+  }
+
+  return { keys, append, removeAt, move };
 }
