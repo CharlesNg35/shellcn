@@ -990,6 +990,10 @@ type Action struct {
 	// ConfirmTextOne is the consequence for a single target when ConfirmText
 	// reads in the plural ("The backend is killed." vs "Backends are killed.").
 	ConfirmTextOne string `json:"confirmTextOne,omitempty"`
+	// PromptInput makes a panel-opening action (Open dock/dialog) ask for its
+	// route's Input first and pass the answers to the panel source as params,
+	// e.g. the image reference of a pull that streams its progress.
+	PromptInput bool `json:"promptInput,omitempty"`
 }
 
 // Noun is a thing's singular and plural form, chosen by count.

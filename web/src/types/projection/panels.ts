@@ -696,6 +696,7 @@ export interface Action {
   noun?: Noun;
   verb?: string;
   confirmTextOne?: string;
+  promptInput?: boolean;
 }
 
 export interface Noun {

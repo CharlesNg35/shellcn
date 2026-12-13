@@ -207,6 +207,58 @@ describe("ActionBar", () => {
     w.unmount();
   });
 
+  it("asks for a prompt-input panel's form and passes it as source params", async () => {
+    const pull: Action = {
+      id: "image.pull",
+      label: "Pull image",
+      routeId: "engine.image.pull",
+      method: "WS",
+      risk: RiskLevel.Write,
+      requiresConfirm: false,
+      open: "dock",
+      panel: "task_progress",
+      promptInput: true,
+      input: {
+        groups: [
+          {
+            name: "Image",
+            fields: [
+              { key: "image", label: "Image", type: "text", required: true },
+            ],
+          },
+        ],
+      },
+    };
+    const w = mount(ActionBar, {
+      attachTo: document.body,
+      props: { connectionId: "c1", actions: [pull] },
+    });
+    const dock = useDockStore();
+    await w.find("button").trigger("click");
+    await flushPromises();
+    expect(dock.state("c1").items).toHaveLength(0);
+    const input = document.body.querySelector(
+      '[role="dialog"] input',
+    ) as HTMLInputElement;
+    input.value = "alpine:3.20";
+    input.dispatchEvent(new Event("input"));
+    await flushPromises();
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Enter",
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    await flushPromises();
+    const items = dock.state("c1").items;
+    expect(items).toHaveLength(1);
+    expect(items[0].panel).toBe("task_progress");
+    expect(items[0].source.params).toMatchObject({ image: "alpine:3.20" });
+    expect(posted).toHaveLength(0);
+    w.unmount();
+  });
+
   it("asks before opening a confirm-gated dock panel", async () => {
     const shell: Action = {
       id: "engine.shell",

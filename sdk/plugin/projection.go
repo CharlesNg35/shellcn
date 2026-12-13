@@ -47,6 +47,7 @@ type ProjectedAction struct {
 	Noun            *Noun             `json:"noun,omitempty"`
 	Verb            string            `json:"verb,omitempty"`
 	ConfirmTextOne  string            `json:"confirmTextOne,omitempty"`
+	PromptInput     bool              `json:"promptInput,omitempty"`
 }
 
 // ProjectedRecording tells the browser which recording options a plugin offers
@@ -163,6 +164,7 @@ func BuildProjection(m Manifest, routes map[string]Route) Projection {
 				Noun:            a.Noun,
 				Verb:            a.Verb,
 				ConfirmTextOne:  a.ConfirmTextOne,
+				PromptInput:     a.PromptInput,
 			}
 			if rt, ok := routes[a.RouteID]; ok {
 				pa.Method = rt.Method

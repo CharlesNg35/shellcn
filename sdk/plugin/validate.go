@@ -355,6 +355,13 @@ func validateActions(m Manifest, routes map[string]Route, tabs map[string]bool, 
 		if (a.Open == OpenDock || a.Open == OpenDialog) && a.Panel == "" {
 			add("action %q opens a panel (%s) but declares no panel type", a.ID, a.Open)
 		}
+		if a.PromptInput {
+			if a.Open != OpenDock && a.Open != OpenDialog {
+				add("action %q prompts for input but opens no panel", a.ID)
+			} else if rt, ok := routes[a.RouteID]; ok && rt.Input == nil {
+				add("action %q prompts for input but route %q declares none", a.ID, a.RouteID)
+			}
+		}
 	}
 	return ids
 }

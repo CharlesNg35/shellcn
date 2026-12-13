@@ -126,6 +126,36 @@ func TestDockActionRequiresPanel(t *testing.T) {
 	}
 }
 
+func TestPromptInputActionNeedsPanelAndRouteInput(t *testing.T) {
+	stream := func(*plugin.RequestContext, plugin.ClientStream) error { return nil }
+	input := &plugin.Schema{Groups: []plugin.Group{{Name: "Image", Fields: []plugin.Field{{Key: "image", Label: "Image", Type: plugin.FieldText, Required: true}}}}}
+	routes := []plugin.Route{
+		{ID: "x.pull", Method: plugin.MethodWS, Permission: "x.write", Risk: plugin.RiskWrite, Input: input, Stream: stream},
+		{ID: "x.tail", Method: plugin.MethodWS, Permission: "x.read", Risk: plugin.RiskSafe, Stream: stream},
+	}
+	base := plugin.Manifest{
+		APIVersion: plugin.CurrentAPIVersion, Name: "x", Title: "X",
+		Category: plugin.CategoryOther, Layout: plugin.LayoutTabs,
+		SupportedTransports: []plugin.Transport{plugin.TransportDirect},
+	}
+	cases := map[string]plugin.Action{
+		"no panel": {ID: "a", Label: "Pull", RouteID: "x.pull", PromptInput: true},
+		"no input": {ID: "a", Label: "Tail", RouteID: "x.tail", Open: plugin.OpenDock, Panel: plugin.PanelLogStream, PromptInput: true},
+	}
+	for name, a := range cases {
+		m := base
+		m.Actions = []plugin.Action{a}
+		if err := plugin.Validate(m, routes); err == nil {
+			t.Errorf("%s: prompt-input action should be rejected", name)
+		}
+	}
+	ok := base
+	ok.Actions = []plugin.Action{{ID: "a", Label: "Pull", RouteID: "x.pull", Open: plugin.OpenDock, Panel: plugin.PanelTaskProgress, PromptInput: true}}
+	if err := plugin.Validate(ok, routes); err != nil {
+		t.Fatalf("prompt-input dock action should validate: %v", err)
+	}
+}
+
 func TestValidateRejectsBadManifests(t *testing.T) {
 	noop := func(_ *plugin.RequestContext) (any, error) { return nil, nil }
 	base := func() (plugin.Manifest, []plugin.Route) {

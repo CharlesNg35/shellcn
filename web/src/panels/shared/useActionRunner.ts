@@ -209,18 +209,23 @@ export function useActionRunner(opts: ActionRunnerOptions) {
     return name ? `${name} · ${action.label}` : action.label;
   }
 
-  function dockItem(action: Action): DockItem {
+  function dockItem(action: Action, form?: Record<string, unknown>): DockItem {
     const t = first.value;
     const ref = t.resource;
+    const inputs = action.promptInput ? formParams(form) : {};
+    const inputKey = Object.keys(inputs)
+      .sort()
+      .map((k) => `${k}=${inputs[k]}`)
+      .join("&");
     return {
-      id: `${action.id}:${dockKey(action)}`,
+      id: `${action.id}:${dockKey(action)}${inputKey ? `?${inputKey}` : ""}`,
       title: panelTitle(action, t),
       icon: action.icon,
       panel: action.panel as string,
       source: {
         routeId: action.routeId,
         method: action.method,
-        params: params(action, t),
+        params: { ...params(action, t), ...inputs },
       },
       config: action.config,
       resource: ref,
@@ -230,10 +235,10 @@ export function useActionRunner(opts: ActionRunnerOptions) {
     };
   }
 
-  function openPanel(action: Action): void {
+  function openPanel(action: Action, form?: Record<string, unknown>): void {
     if (action.open === "dialog")
-      void openDialog(opts.connectionId(), dockItem(action));
-    else dock.open(opts.connectionId(), dockItem(action));
+      void openDialog(opts.connectionId(), dockItem(action, form));
+    else dock.open(opts.connectionId(), dockItem(action, form));
   }
 
   function runOne(
@@ -409,7 +414,12 @@ export function useActionRunner(opts: ActionRunnerOptions) {
     form.value = {};
     error.value = null;
     if (opensPanel(action)) {
-      if (action.requiresConfirm || action.critical) pending.value = action;
+      if (
+        (action.promptInput && action.input) ||
+        action.requiresConfirm ||
+        action.critical
+      )
+        pending.value = action;
       else openPanel(action);
       return;
     }
@@ -426,7 +436,7 @@ export function useActionRunner(opts: ActionRunnerOptions) {
     if (!action) return;
     if (opensPanel(action)) {
       pending.value = null;
-      openPanel(action);
+      openPanel(action, form);
     } else if (action.open === "url") void openURL(action, form);
     else void execute(action, form);
   }
