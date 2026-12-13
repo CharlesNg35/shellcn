@@ -2,6 +2,12 @@ import type { ButtonPassThroughMethodOptions } from "primevue/button";
 import { cn } from "../utils/cn";
 import { BOTTOM_DOCK_ATTR } from "../composables/useDockedBand";
 import { onTreeKeydownCapture } from "./treeKeyboard";
+import { onTabPanelFocus } from "./tabPanelFocus";
+import {
+  focusIntoPopover,
+  rememberDrawerOpener,
+  returnDrawerFocus,
+} from "./overlayFocus";
 
 const invalidSurface =
   "aria-invalid:border-rose-500 aria-invalid:hover:border-rose-600 aria-invalid:focus:ring-rose-500/30 has-[[aria-invalid=true]]:border-rose-500 dark:aria-invalid:border-rose-500 dark:has-[[aria-invalid=true]]:border-rose-500";
@@ -321,6 +327,13 @@ const dialogContent = {
 };
 const dialogFooter =
   "flex shrink-0 items-center justify-end gap-2 border-t border-surface-200 px-5 py-3.5 dark:border-surface-800";
+// A form dialog opens on its first field; any other dialog opens on its
+// content region, never on Close.
+const DIALOG_FIELD = [
+  "input:not([disabled]):not([type=hidden]):not([readonly])",
+  "textarea:not([disabled]):not([readonly])",
+  '[role="combobox"]:not([aria-disabled="true"])',
+].join(",");
 function focusDialogContentWhenHeaderIconFocused(el: Element): void {
   const active = document.activeElement as HTMLElement | null;
   if (
@@ -330,9 +343,9 @@ function focusDialogContentWhenHeaderIconFocused(el: Element): void {
   ) {
     return;
   }
-  el.querySelector<HTMLElement>("[data-shell-dialog-content]")?.focus({
-    preventScroll: true,
-  });
+  const content = el.querySelector<HTMLElement>("[data-shell-dialog-content]");
+  const field = content?.querySelector<HTMLElement>(DIALOG_FIELD);
+  (field ?? content)?.focus({ preventScroll: true });
 }
 const dialogTransition = {
   onBeforeEnter(el: Element) {
@@ -358,12 +371,21 @@ const dialogTransition = {
   leaveActiveClass: "shell-dialog-leave-active",
 };
 
+// The native input of a checkbox, radio or switch is transparent over its
+// drawn box, so the box shows the keyboard focus ring.
+const peerFocusRing =
+  "peer-focus-visible:ring-2 peer-focus-visible:ring-primary-500 peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-surface-0 dark:peer-focus-visible:ring-offset-surface-900";
+
 // PrimeVue sets aria-level on every menu item, which ARIA does not allow on
-// menuitem; the pass-through runs after it, so undefined drops it.
+// menuitem, and names it by aria-label, its label alone, though an item can
+// also show its shortcut and the name must hold all the visible text. The
+// pass-through runs after both, so undefined drops them and the item is named
+// by its content.
 const menuItem = {
   class:
     "relative data-[p-disabled=true]:pointer-events-none data-[p-disabled=true]:opacity-40 [&[data-p-focused=true]>div]:bg-surface-100 dark:[&[data-p-focused=true]>div]:bg-surface-800",
   "aria-level": undefined,
+  "aria-label": undefined,
 };
 
 // PrimeVue marks a partly checked box on its root only (data-p-indeterminate),
@@ -371,15 +393,21 @@ const menuItem = {
 // which clears 3:1 against the surface in both themes.
 export const checkbox = {
   root: "group/checkbox relative inline-flex h-4 w-4 shrink-0",
-  input: "absolute inset-0 cursor-pointer opacity-0",
-  box: "flex h-4 w-4 items-center justify-center rounded border border-surface-300 bg-surface-0 transition-colors hover:border-surface-400 dark:border-surface-500 dark:bg-surface-950 dark:hover:border-surface-400 data-[p~=checked]:border-primary-500 data-[p~=checked]:bg-primary-500 data-[p~=checked]:text-white data-[p~=checked]:hover:border-primary-600 data-[p~=checked]:hover:bg-primary-600 dark:data-[p~=checked]:border-primary-500 dark:data-[p~=checked]:bg-primary-500 dark:data-[p~=checked]:hover:border-primary-600 dark:data-[p~=checked]:hover:bg-primary-600 group-data-[p-indeterminate=true]/checkbox:border-primary-500 group-data-[p-indeterminate=true]/checkbox:bg-primary-500 group-data-[p-indeterminate=true]/checkbox:hover:border-primary-600 group-data-[p-indeterminate=true]/checkbox:hover:bg-primary-600",
+  input: "peer absolute inset-0 cursor-pointer opacity-0",
+  box: cn(
+    peerFocusRing,
+    "flex h-4 w-4 items-center justify-center rounded border border-surface-500 bg-surface-0 transition-colors hover:border-surface-600 dark:border-surface-500 dark:bg-surface-950 dark:hover:border-surface-400 data-[p~=checked]:border-primary-500 data-[p~=checked]:bg-primary-500 data-[p~=checked]:text-white data-[p~=checked]:hover:border-primary-600 data-[p~=checked]:hover:bg-primary-600 dark:data-[p~=checked]:border-primary-500 dark:data-[p~=checked]:bg-primary-500 dark:data-[p~=checked]:hover:border-primary-600 dark:data-[p~=checked]:hover:bg-primary-600 group-data-[p-indeterminate=true]/checkbox:border-primary-500 group-data-[p-indeterminate=true]/checkbox:bg-primary-500 group-data-[p-indeterminate=true]/checkbox:hover:border-primary-600 group-data-[p-indeterminate=true]/checkbox:hover:bg-primary-600",
+  ),
   icon: "h-3 w-3 text-white",
 };
 
 const radioButton = {
   root: "relative inline-flex h-4 w-4 shrink-0",
-  input: "absolute inset-0 cursor-pointer opacity-0",
-  box: "flex h-4 w-4 items-center justify-center rounded-full border border-surface-300 bg-surface-0 transition-colors hover:border-surface-400 dark:border-surface-500 dark:bg-surface-950 dark:hover:border-surface-400 data-[p~=checked]:border-primary-500 data-[p~=checked]:bg-primary-500 data-[p~=checked]:hover:border-primary-600 data-[p~=checked]:hover:bg-primary-600 dark:data-[p~=checked]:border-primary-500 dark:data-[p~=checked]:bg-primary-500 dark:data-[p~=checked]:hover:border-primary-600 dark:data-[p~=checked]:hover:bg-primary-600",
+  input: "peer absolute inset-0 cursor-pointer opacity-0",
+  box: cn(
+    peerFocusRing,
+    "flex h-4 w-4 items-center justify-center rounded-full border border-surface-500 bg-surface-0 transition-colors hover:border-surface-600 dark:border-surface-500 dark:bg-surface-950 dark:hover:border-surface-400 data-[p~=checked]:border-primary-500 data-[p~=checked]:bg-primary-500 data-[p~=checked]:hover:border-primary-600 data-[p~=checked]:hover:bg-primary-600 dark:data-[p~=checked]:border-primary-500 dark:data-[p~=checked]:bg-primary-500 dark:data-[p~=checked]:hover:border-primary-600 dark:data-[p~=checked]:hover:bg-primary-600",
+  ),
   icon: "h-2 w-2 rounded-full bg-white",
 };
 
@@ -777,9 +805,11 @@ export const primeVuePassthrough = {
 
   toggleswitch: {
     root: "relative inline-flex h-5 w-9 cursor-pointer",
-    input: "absolute inset-0 z-10 cursor-pointer opacity-0",
-    slider:
+    input: "peer absolute inset-0 z-10 cursor-pointer opacity-0",
+    slider: cn(
+      peerFocusRing,
       "absolute inset-0 rounded-full bg-surface-300 transition-colors before:absolute before:left-0.5 before:top-0.5 before:h-4 before:w-4 before:rounded-full before:bg-white before:transition-transform hover:bg-surface-400 data-[p~=checked]:bg-primary-500 data-[p~=checked]:before:translate-x-4 data-[p~=checked]:hover:bg-primary-600 dark:bg-surface-700 dark:hover:bg-surface-600 dark:data-[p~=checked]:bg-primary-500 dark:data-[p~=checked]:hover:bg-primary-600",
+    ),
   },
 
   button: {
@@ -898,6 +928,8 @@ export const primeVuePassthrough = {
       leaveFromClass: "translate-x-0",
       leaveActiveClass: "transition-transform duration-150 ease-in",
       leaveToClass: "translate-x-full",
+      onBeforeEnter: rememberDrawerOpener,
+      onAfterLeave: returnDrawerFocus,
     },
   },
 
@@ -916,7 +948,7 @@ export const primeVuePassthrough = {
     // Taller content scrolls inside: the page scrolling or the window
     // resizing would close the popover.
     content: "max-h-[calc(100dvh-6rem)] overflow-y-auto overscroll-contain p-3",
-    transition: overlayTransition,
+    transition: { ...overlayTransition, onAfterEnter: focusIntoPopover },
   },
 
   card: {
@@ -945,6 +977,25 @@ export const primeVuePassthrough = {
     content: "text-sm",
     footer: "border-t border-surface-200 px-4 py-3 dark:border-surface-800",
     transition: overlayTransition,
+  },
+
+  fieldset: {
+    root: "flex min-w-0 flex-col",
+    legend:
+      "mb-1 text-xs font-semibold tracking-wide text-surface-500 uppercase dark:text-surface-400",
+    toggleButton:
+      "-mx-1 inline-flex cursor-pointer items-center gap-1.5 rounded-md px-1 py-0.5 uppercase hover:text-surface-800 focus-visible:ring-2 focus-visible:ring-primary-500/40 focus-visible:outline-none dark:hover:text-surface-100",
+    toggleIcon: "h-3 w-3",
+    contentContainer: "min-w-0",
+    content: "flex min-w-0 flex-col gap-4 pt-3",
+    transition: {
+      enterFromClass: "opacity-0",
+      enterActiveClass:
+        "transition-opacity duration-150 ease-out motion-reduce:transition-none",
+      leaveActiveClass:
+        "transition-opacity duration-100 ease-in motion-reduce:transition-none",
+      leaveToClass: "opacity-0",
+    },
   },
 
   toolbar: {
@@ -1050,8 +1101,18 @@ export const primeVuePassthrough = {
   tab: {
     root: "-mb-px flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap border-b-2 border-transparent px-3 py-2 text-sm font-medium text-surface-500 transition-colors dark:text-surface-400 hover:text-surface-800 data-[p-active=true]:border-primary-500 data-[p-active=true]:text-surface-900 dark:hover:text-surface-200 dark:data-[p-active=true]:text-surface-0",
   },
-  tabpanels: { root: "min-h-0 flex-1 overflow-auto pt-4" },
-  tabpanel: { root: "h-full focus-visible:outline-none" },
+  // The inner band leaves room for a panel's focus outline inside the scroll
+  // box, clear of the panel's text; the negative margin keeps the text in line
+  // with the tab strip.
+  tabpanels: {
+    root: "-mx-1.5 min-h-0 flex-1 overflow-auto px-1.5 pt-4 pb-1.5",
+  },
+  tabpanel: {
+    root: {
+      class: "h-full",
+      onFocus: onTabPanelFocus,
+    },
+  },
 
   datatable: {
     root: gridClasses.root,

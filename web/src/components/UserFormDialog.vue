@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, ref, useId, watch } from "vue";
 import Dialog from "primevue/dialog";
 import Select from "primevue/select";
 import InputText from "primevue/inputtext";
@@ -12,6 +12,8 @@ import { useNotify } from "../composables/useNotify";
 import { dialogRoot, btnPrimary, btnGhost } from "../primevue/preset";
 import { Role, ROLE_OPTIONS, roleDescription } from "../constants/roles";
 import type { AdminUser } from "../types/projection";
+
+const roleLabelId = useId();
 
 const props = defineProps<{ visible: boolean; user?: AdminUser | null }>();
 const emit = defineEmits<{
@@ -172,11 +174,13 @@ async function save(): Promise<void> {
 
       <div class="flex min-w-0 flex-col gap-1.5">
         <label
+          :id="roleLabelId"
           class="text-sm font-medium text-surface-700 dark:text-surface-200"
         >
           Role
         </label>
         <Select
+          :aria-labelledby="roleLabelId"
           :model-value="role"
           :options="roleOptions"
           option-label="label"

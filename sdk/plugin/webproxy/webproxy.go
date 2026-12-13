@@ -6,7 +6,10 @@ package webproxy
 
 import (
 	"compress/gzip"
+	"context"
 	"errors"
+	"fmt"
+	"html"
 	"io"
 	"net"
 	"net/http"
@@ -18,6 +21,8 @@ import (
 	"strings"
 
 	"github.com/andybalholm/brotli"
+
+	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
 // SWFile is the in-scope service worker that re-routes the app's root-absolute
@@ -108,6 +113,7 @@ func Serve(w http.ResponseWriter, r *http.Request, o Options) {
 		FlushInterval: -1,
 		//nolint:bodyclose // body is read+closed in the HTML branch; otherwise the ReverseProxy owns it.
 		ModifyResponse: rewriteResponse(o.Base, o.SourcePrefix, o.PublicPrefix, r.Host, prefixMarker),
+		ErrorHandler:   writeUpstreamError,
 	}
 	proxy.ServeHTTP(w, r)
 }
@@ -122,6 +128,30 @@ func setForwardedFor(out, in *http.Request) {
 	if len(chain) > 0 {
 		out.Header.Set("X-Forwarded-For", strings.Join(chain, ", "))
 	}
+}
+
+const upstreamErrorPage = `<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Could not reach the service</title>
+<style>body{font:15px/1.5 system-ui,sans-serif;max-width:40rem;margin:4rem auto;padding:0 1rem;color:#1f2937}
+@media (prefers-color-scheme:dark){body{background:#0b0f19;color:#e5e7eb}}h1{font-size:1.25rem}p{word-break:break-word}</style>
+</head><body><h1>Could not reach the service</h1><p>%s</p></body></html>`
+
+// writeUpstreamError answers a failed upstream request with the reason, as a
+// page when a browser navigated here, instead of an empty 502.
+func writeUpstreamError(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, context.Canceled) {
+		return
+	}
+	msg := plugin.UserMessage(err)
+	w.Header().Set("Cache-Control", "no-store")
+	if strings.Contains(r.Header.Get("Accept"), "text/html") {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(http.StatusBadGateway)
+		_, _ = fmt.Fprintf(w, upstreamErrorPage, html.EscapeString(msg))
+		return
+	}
+	http.Error(w, msg, http.StatusBadGateway)
 }
 
 func applyWebSocketOptions(req *http.Request, opts WebSocketOptions) {

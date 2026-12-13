@@ -20,16 +20,64 @@ export interface BrowserIssues {
   allow: (pattern: RegExp) => void;
 }
 
+// What the page was showing when a test failed: a page that never booted (the
+// splash, a chunk error, or an empty #app) reads differently from a slow panel.
+async function bootState(page: Page): Promise<string> {
+  return page
+    .evaluate(() => {
+      const app = document.getElementById("app");
+      if (document.getElementById("boot-splash")) {
+        return document
+          .getElementById("boot-splash")!
+          .hasAttribute("data-failed")
+          ? "boot error shown"
+          : "boot splash still up";
+      }
+      if (document.querySelector('[data-test="chunk-load-error"]'))
+        return "chunk error shown";
+      return app && !app.textContent?.trim() ? "empty #app" : "app mounted";
+    })
+    .catch((err: Error) => `unreadable: ${err.message}`);
+}
+
 export const test = base.extend<{ issues: BrowserIssues }>({
   issues: [
-    async ({ page }, use) => {
+    async ({ page }, use, testInfo) => {
       const errors: string[] = [];
       const allowed: RegExp[] = [...IGNORED_CONSOLE];
+      // Every failure is kept, allowed or not, so a flake leaves evidence:
+      // ERR_NETWORK_CHANGED lines line up with other slots' docker churn.
+      const trail: string[] = [];
+      const at = () => new Date().toISOString().slice(11, 23);
       page.on("console", (msg) => {
-        if (msg.type() === "error") errors.push(`console: ${msg.text()}`);
+        if (msg.type() !== "error") return;
+        errors.push(`console: ${msg.text()}`);
+        trail.push(`${at()} console: ${msg.text()}`);
       });
-      page.on("pageerror", (err) => errors.push(`pageerror: ${err.message}`));
+      page.on("pageerror", (err) => {
+        errors.push(`pageerror: ${err.message}`);
+        trail.push(`${at()} pageerror: ${err.message}`);
+      });
+      page.on("requestfailed", (req) =>
+        trail.push(
+          `${at()} requestfailed: ${req.method()} ${req.url()} ${req.failure()?.errorText ?? ""}`,
+        ),
+      );
       await use({ errors, allow: (pattern) => allowed.push(pattern) });
+      if (testInfo.status !== testInfo.expectedStatus) {
+        const state = await bootState(page);
+        const body = [`url: ${page.url()}`, `state: ${state}`, ...trail].join(
+          "\n",
+        );
+        await testInfo.attach("browser-diagnostics", {
+          body,
+          contentType: "text/plain",
+        });
+        const network = trail.filter((t) => t.includes("requestfailed"));
+        console.log(
+          `LIVE-DIAG ${testInfo.title} | ${state} | ${network.length} failed requests${network.length ? `: ${network.slice(0, 3).join(" ; ")}` : ""}`,
+        );
+      }
       const unexpected = errors.filter(
         (e) => !allowed.some((pattern) => pattern.test(e)),
       );
@@ -52,7 +100,14 @@ export async function fieldControl(
   scope: Locator,
   key: string,
 ): Promise<Locator> {
-  const wrapper = scope.locator(`[data-field-path="${key}"]`).first();
+  const field = `[data-field-path="${key}"]`;
+  const wrapper = scope.locator(field).first();
+  // A field in a collapsed group ("Advanced") is reached by opening the group.
+  const folded = scope
+    .locator("fieldset", { has: scope.page().locator(field) })
+    .locator('legend button[aria-expanded="false"]');
+  if (!(await wrapper.isVisible()) && (await folded.count()))
+    await folded.first().click();
   const id = await wrapper.locator("label[for]").first().getAttribute("for");
   const byId = id ? scope.locator(`[id="${id}"]`) : null;
   if (byId && (await byId.count())) return byId;

@@ -1,13 +1,13 @@
 import type { Locator, Page } from "@playwright/test";
-import { live } from "./env";
-import { snap } from "./snap";
+import { live } from "../env";
+import { snap } from "../snap";
 import {
   createConnection,
   expect,
   openConnection,
   test,
   uniqueName,
-} from "./fixtures";
+} from "../fixtures";
 
 test.describe.configure({ mode: "serial" });
 

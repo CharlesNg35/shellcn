@@ -12,17 +12,24 @@ function cell(value: unknown): string {
   return String(value);
 }
 
-const FORMULA_START = /^[=+\-@\t\r]/;
+const FORMULA_SIGN = /^[=+\-@\uFF1D\uFF0B\uFF0D\uFF20]/;
 
 // Spreadsheets execute a cell that starts like a formula, so exported data
-// (which may come from anyone) is prefixed with a quote to stay text. Plain
-// numbers such as -5 cannot be formulas and are left as numbers.
-function csvField(value: unknown): string {
-  let s = cell(value);
+// (which may come from anyone) is prefixed with a quote to stay text. Some
+// skip leading whitespace (NBSP included) and read full-width signs, so those
+// count too. Plain numbers such as -5 cannot be formulas and stay numbers.
+// The server's exporter applies the same rule (internal/export/write.go).
+export function looksLikeFormula(s: string): boolean {
   // The raw text decides: "\t-5" or "\r+1" is not a plain number once the
   // leading control character is seen.
-  const plainNumber = s === s.trim() && isNumericText(s);
-  if (FORMULA_START.test(s) && !plainNumber) s = `'${s}`;
+  if (s === s.trim() && isNumericText(s)) return false;
+  if (s.startsWith("\t") || s.startsWith("\r")) return true;
+  return FORMULA_SIGN.test(s.replace(/^\s+/u, ""));
+}
+
+function csvField(value: unknown): string {
+  let s = cell(value);
+  if (looksLikeFormula(s)) s = `'${s}`;
   return /[",\n\r\t]/.test(s) || s.startsWith("'")
     ? `"${s.replace(/"/g, '""')}"`
     : s;

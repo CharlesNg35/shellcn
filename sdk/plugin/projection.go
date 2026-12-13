@@ -47,6 +47,7 @@ type ProjectedAction struct {
 	Noun            *Noun             `json:"noun,omitempty"`
 	Verb            string            `json:"verb,omitempty"`
 	ConfirmTextOne  string            `json:"confirmTextOne,omitempty"`
+	SuccessText     string            `json:"successText,omitempty"`
 	PromptInput     bool              `json:"promptInput,omitempty"`
 	Preview         *ActionPreview    `json:"preview,omitempty"`
 }
@@ -170,6 +171,7 @@ func BuildProjection(m Manifest, routes map[string]Route) Projection {
 				Noun:            a.Noun,
 				Verb:            a.Verb,
 				ConfirmTextOne:  a.ConfirmTextOne,
+				SuccessText:     a.SuccessText,
 				PromptInput:     a.PromptInput,
 				Preview:         a.Preview,
 			}

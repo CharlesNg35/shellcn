@@ -474,6 +474,10 @@ in-process vs out — so the core and frontend cannot tell them apart.
   shared evaluator** runs identically in Go (server-side `VisibleWhen`) and the
   browser. Convention: absent predicate **fails open** for `EnabledWhen`, so an
   action the user might be able to perform is never hidden.
+- **Collapsed groups.** A `Group` with `Collapsed` renders folded under its
+  name (a toggleable fieldset) for optional settings most connections leave
+  alone, such as timeouts and limits under "Advanced". Its fields stay in the
+  form and are submitted as usual; a validation error inside opens it.
 - **Hidden means absent for the handler.** The request's own values decide what
   `VisibleWhen` hides, so the route gate type- and key-checks a hidden field's
   value and then strips it: a handler only ever reads fields the form would
@@ -790,7 +794,10 @@ A panel whose stream must also survive live-budget eviction passes `keepLive` to
 `Source`): read-only route-backed `Assets`, an `Entry`, and a `Bridge` naming
 allowed non-WS routes and WS streams; the browser runs it in a sandboxed iframe
 with no same-origin privilege, all data access flowing through the bridge the
-parent enforces. `remote_desktop` exposes an RFB/VNC byte stream (VNC streams raw
+parent enforces. Keyboard and pointer input always reach the frame;
+`WasmCapabilities` adds `audio` (autoplay), `fullscreen`, `gamepad` and
+`pointerLock`. `plugin.StaticApp` is a whole plugin for such an app: it serves
+the declared asset files and nothing else, and holds no connection. `remote_desktop` exposes an RFB/VNC byte stream (VNC streams raw
 RFB; RDP is decoded by `grdp` into a synthetic RFB stream) and the browser
 lazy-loads noVNC — no plugin-declared browser engine. `RemoteDesktopConfig.resize`
 lets the panel's "Match panel size" mode send RFB `SetDesktopSize`; the shared
@@ -884,6 +891,46 @@ component** reused unchanged by `sftp`, the SSH Files tab, `ftp`/`ftps`, `webdav
   `X-Content-Type-Options: nosniff` + `Content-Security-Policy: sandbox`; ranges
   are clamped; path traversal is validated server-side; every read/download is
   audited.
+- **Streamed export:** a table's "all rows" export runs on the server
+  (`internal/export`), never in the tab. The grid posts its list request
+  (route id + query string) with a format (CSV, NDJSON or a JSON array), its
+  columns and a row cap to `POST /api/connections/{id}/exports`. The core checks
+  that request like the list request it repeats: only `GET`, `safe`-risk,
+  non-stream routes that don't reveal secrets. It answers with a single-use link
+  that lives 60 s and is bound to the user, the connection and the browser
+  session; the request itself (filters included) stays on the server with the
+  job, so the link carries only its id. The mint runs on the instance holding
+  the connection's session (it opens one if none is held), so the download,
+  status and cancel meet the same job. The browser downloads from that link, so the file streams to disk.
+  - The core pages through the route itself: it follows the cursor, falls back
+    to offsets only for a route that never gives one but gives a total, and
+    takes a route that returns everything at once in one call. Pages are paced
+    at ten per second.
+  - An empty page that still carries a cursor does not end the export (sparse
+    SCANs and filtered windows return those); 50 in a row fail it. A cursor
+    seen before, or an offset route that returns the same page again, fails it
+    too, so a misbehaving route never yields a silently wrong file.
+  - Offset paging reads a moving target: rows written during the export can be
+    skipped or repeated. When the source's total moves, the export's status
+    says so and the finishing toast warns.
+  - Each page is masked through the same path as the list response. Row
+    envelope keys are dropped. CSV keeps exact numbers and quotes cells that
+    would read as formulas.
+  - Exports stop at the row cap (100 000 by default, 1 000 000 at most); one
+    is truncated only if a row remains past the cap. A file known to be cut
+    when it starts (the source's total exceeds the cap) is named
+    `…-truncated-…`, and a truncated NDJSON file ends with a
+    `{"$export":{"truncated":true,"rows":N}}` line. The outcome reaches a toast
+    and the notification history even after the user leaves the view.
+  - Authorization runs again when the download starts, then every 50 pages or
+    60 s. If access is lost, the response is aborted so the browser marks the
+    file failed.
+  - A user runs at most two exports per instance (`429`). Each export has a
+    status (`GET …/exports/{exportId}`) and can be cancelled
+    (`DELETE …/exports/{exportId}`).
+  - One `data.export` audit event records the route, format, row count and
+    outcome (complete, truncated, aborted or failed).
+  - Core lists, such as the audit log, call `export.Serve` with their own pager.
 
 ---
 
@@ -978,12 +1025,18 @@ has ended."), which viewers treat as final (no Reconnect; the connection shows
 as disconnected once the server confirms), and leaves exactly one denied audit
 row however many checks reach that verdict. The plugin sessions its user may no
 longer use are closed too. Signing out ends the streams that browser session
-opened; the same user's other devices keep theirs.
+opened; the same user's other devices keep theirs. The check itself treats a
+signed-out browser session as ended, so a stream that registers just after the
+sign-out still ends at its first check.
 
 When the store cannot answer, the two kinds of check differ on purpose. The
 periodic check fails open, so a database failover does not cut every terminal,
 but ends the stream after 5 failed checks in a row. A check an admin action
 triggered fails closed: that action has just changed who may use what.
+
+Each recheck has a deadline (`LiveRecheckTimeout`, 10 s per sweep or triggered
+check; a third of it per store read), and a read that runs out counts as a
+failed read, so one stuck read cannot stall the checks of other users' streams.
 
 Every stream caps a single incoming message at `server.stream_message_limit`
 (default 4 MiB). A larger message closes the stream with status 1009 (message
@@ -1069,7 +1122,16 @@ stream/health UI, so "disconnected" is never reasonless.
   line it shows, which the source must include) and `tail`; it drops the lines
   it already has. `plugin.ParseLogWindow` reads both. A source with no follow
   mode is served by `plugin.FollowLogs`, which polls from the newest time sent
-  and never repeats a line already written at that time.
+  and never repeats a line already written at that time. A change feed with its
+  own position (a sequence, a revision) sends it with `plugin.WriteLogCursor`; the
+  viewer keeps the newest, never shows it, and sends it back as `cursor` on a
+  resume (`LogWindow.Cursor`). `plugin.FollowLogsFrom` polls such a feed. The core
+  guard keeps a source from forging a cursor line as it does a notice.
+- **Partial metrics samples.** A metrics sampler that read only some of its
+  sources returns what it has with `plugin.PartialSample(cause)`; the frame is
+  sent with `metricsPartial: true` and the cause as `message`, and the panel
+  charts it with a note naming what is missing. A sample with no values stays
+  `metricsAvailable: false`.
 - **Concurrency:** plugin structs are stateless singletons; all mutable
   per-connection state lives in the `Session`, and lazily-opened sub-clients (SFTP
   over an existing SSH client) are mutex-guarded.
@@ -1415,6 +1477,11 @@ NOTIFY/COPY), `gorm.io/driver/mysql`. `casbin` (RBAC/ABAC), `embed` (frontend),
 VueUse, **PrimeVue in unstyled / pass-through mode** + Tailwind (DataTable virtual
 scroll, Tree, Tabs, Splitter), xterm.js (terminal), noVNC (remote desktop),
 CodeMirror (code/SQL/YAML).
+
+**PrimeVue stays on 4.5.x.** 4.5.x is the last MIT-licensed line; PrimeVue 5 is
+proprietary and incompatible with the project's licence, so the frontend does
+not upgrade to it. Revisit only for an MIT fork or another headless kit behind
+the same pass-through preset.
 
 **Build:** `vite build` → `web/dist` → embedded via `web/embed.go` → `go build`
 → one binary.

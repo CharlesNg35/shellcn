@@ -212,6 +212,7 @@ function updateFiles(event: FileUploadSelectEvent): void {
       :model-value="(modelValue as string) ?? ''"
       :state="credentialState"
       :input-id="controlId"
+      :labelled-by="labelId"
       :invalid="Boolean(shownError)"
       :described-by="describedBy"
       @update:model-value="update"

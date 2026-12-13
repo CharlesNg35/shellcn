@@ -1,0 +1,4 @@
+project: sdk
+kind: Added
+body: '**Shared building blocks.** `plugin.Form(group, fields...)` is a one-group schema. `plugin.LeafNodes(rows, kind, keyPrefix, icon)` makes one tree leaf per row named by its `name` cell. `plugin.Running[V]` tracks in-flight work so a cancel route or `Close` can cancel it all (`Begin`, `BeginWith`, `CancelAll`, `Len`). `plugin.SessionRead(resolve, read)` and `plugin.SessionMetrics(resolve, interval, frame)` are a route handler and a metrics stream handler that resolve the typed session first. Embed `plugin.NoChannels` in a session that opens no channels. `plugin.StaticApp` is a complete plugin for an app that runs in the browser as a wasm panel and serves only its declared asset files; `plugin.AssetMIME(name)` is the type it serves them with.'
+time: 2026-12-14T00:10:04.000000000Z

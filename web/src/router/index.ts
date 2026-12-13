@@ -98,6 +98,9 @@ const publicRoutes = new Set(["login", "accept-invite"]);
 router.beforeEach(async (to) => {
   const auth = useAuthStore();
   await auth.ensureReady();
+  // The app shows a retry; sending a possibly signed-in user to the login
+  // page would read as being signed out.
+  if (auth.unreachable) return false;
   if (!publicRoutes.has(String(to.name)) && !auth.isAuthenticated) {
     const redirect =
       to.fullPath !== "/"

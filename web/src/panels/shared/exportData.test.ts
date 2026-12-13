@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { toCSV, toJSON } from "./exportData";
+import { looksLikeFormula, toCSV, toJSON } from "./exportData";
 
 describe("exportData", () => {
   it("escapes CSV fields with commas, quotes, and newlines", () => {
@@ -66,5 +66,20 @@ describe("exportData", () => {
   it("maps matrix rows to keyed JSON objects", () => {
     const json = JSON.parse(toJSON(["id", "name"], [[1, "alice"]]));
     expect(json).toEqual([{ id: 1, name: "alice" }]);
+  });
+
+  it("guards formulas behind whitespace, NBSP or a full-width sign, as the server does", () => {
+    for (const s of [
+      "=1+1",
+      " =1",
+      "\u00a0=1",
+      "\uFF1D1",
+      "\t=1",
+      "@SUM",
+      " -5",
+    ])
+      expect(looksLikeFormula(s), JSON.stringify(s)).toBe(true);
+    for (const s of ["-1", "+1", "1e5", "plain", ""])
+      expect(looksLikeFormula(s), JSON.stringify(s)).toBe(false);
   });
 });

@@ -129,6 +129,15 @@ function onHeadKey(e: KeyboardEvent, col: ColumnSpec): void {
         <span class="sr-only">Details</span>
       </th>
       <th
+        v-if="g.showMenu.value && g.inlineActions.value.length"
+        v-bind="g.inlineBinding.value.head"
+        :class="gridClasses.headerCell"
+        :style="g.inlineBinding.value.style"
+        scope="col"
+      >
+        <span class="sr-only">Actions</span>
+      </th>
+      <th
         v-if="g.showMenu.value"
         v-bind="g.menuBinding.value.head"
         :class="gridClasses.headerCell"

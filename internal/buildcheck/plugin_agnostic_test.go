@@ -23,7 +23,9 @@ type allowedMention struct {
 
 var allowedMentions = []allowedMention{
 	{"internal/store/db.go", `DriverMySQL    Driver = "mysql"`, "ShellCN's own store driver, not the plugin"},
-	{"internal/store/db.go", "return mysql.Open(cfg.DSN), nil", "ShellCN's own store driver, not the plugin"},
+	{"internal/store/mysql.go", "*mysql.Dialector", "the GORM MySQL dialector of ShellCN's own store, not the plugin"},
+	{"internal/store/mysql.go", "return keyedMySQL{mysql.Open(strict).(*mysql.Dialector)}, nil", "the GORM MySQL dialector of ShellCN's own store, not the plugin"},
+	{"internal/store/mysql.go", "m := d.Dialector.Migrator(db).(mysql.Migrator)", "the GORM MySQL migrator of ShellCN's own store, not the plugin"},
 	{"web/src/codemirror.ts", "MySQL,", "CodeMirror's SQL dialect import"},
 	{"web/src/codemirror.ts", "PostgreSQL,", "CodeMirror's SQL dialect import"},
 	{"web/src/codemirror.ts", "postgres: PostgreSQL,", "SQL dialect a query editor declares as its language"},

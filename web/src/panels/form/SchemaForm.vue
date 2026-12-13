@@ -1,9 +1,18 @@
 <script setup lang="ts">
-import { computed, nextTick, reactive, ref, useId, watch } from "vue";
+import {
+  computed,
+  defineAsyncComponent,
+  nextTick,
+  reactive,
+  ref,
+  useId,
+  watch,
+} from "vue";
 import Button from "primevue/button";
 import type {
   CredentialRefState,
   Field,
+  Group,
   Row,
   ResourceIdentity,
   Schema,
@@ -87,6 +96,41 @@ const visibleGroups = computed(() =>
     .filter((group) => group.fields.length > 0),
 );
 const errorCount = computed(() => Object.keys(errors.value).length);
+// Groups the user opened; a collapsed group with an invalid field opens too,
+// so the error is never hidden.
+const openedGroups = ref<Record<string, boolean>>({});
+// Loaded only for a form that folds a group, keeping it off first paint.
+const Fieldset = defineAsyncComponent(() => import("primevue/fieldset"));
+function groupAttrs(group: Group): Record<string, unknown> {
+  if (!group.collapsed) return { class: "flex min-w-0 flex-col gap-4" };
+  return {
+    legend: group.name,
+    toggleable: true,
+    collapsed: groupCollapsed(group),
+    "onUpdate:collapsed": (value: boolean) => setGroupCollapsed(group, value),
+  };
+}
+function groupCollapsed(group: Group): boolean {
+  return !!group.collapsed && !openedGroups.value[group.name];
+}
+function setGroupCollapsed(group: Group, collapsed: boolean): void {
+  openedGroups.value = { ...openedGroups.value, [group.name]: !collapsed };
+}
+function holdsPath(group: Group, path: string): boolean {
+  return group.fields.some(
+    (f) =>
+      path === f.key ||
+      path.startsWith(`${f.key}.`) ||
+      path.startsWith(`${f.key}[`),
+  );
+}
+watch(errors, (next) => {
+  const paths = Object.keys(next);
+  for (const group of visibleGroups.value) {
+    if (groupCollapsed(group) && paths.some((p) => holdsPath(group, p)))
+      setGroupCollapsed(group, false);
+  }
+});
 const probeContext = computed<ProbeContext | undefined>(() => {
   if (!props.protocol) return undefined;
   const plain: Record<string, unknown> = {};
@@ -298,12 +342,14 @@ defineExpose({
           : `Fix the ${errorCount} highlighted fields to continue.`
       }}
     </p>
-    <fieldset
+    <component
+      :is="group.collapsed ? Fieldset : 'fieldset'"
       v-for="group in visibleGroups"
       :key="group.name"
-      class="flex min-w-0 flex-col gap-4"
+      v-bind="groupAttrs(group)"
     >
       <legend
+        v-if="!group.collapsed"
         class="mb-1 text-xs font-semibold tracking-wide text-surface-500 uppercase dark:text-surface-400"
       >
         {{ group.name }}
@@ -322,7 +368,7 @@ defineExpose({
         :probe="field.probe ? probeContext : undefined"
         @update:model-value="set(field, $event)"
       />
-    </fieldset>
+    </component>
 
     <div v-if="submitLabel" class="flex justify-end">
       <Button

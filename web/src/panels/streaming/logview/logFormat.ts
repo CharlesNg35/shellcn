@@ -43,17 +43,17 @@ export const levelRowClass: Record<LogLevel, string> = {
 
 export const levelBadgeClass: Record<LogLevel, string> = {
   error: "text-red-600 dark:text-red-400",
-  warn: "text-amber-600 dark:text-amber-400",
-  info: "text-sky-600 dark:text-sky-400",
+  warn: "text-amber-700 dark:text-amber-400",
+  info: "text-sky-700 dark:text-sky-400",
   debug: "text-muted-color",
 };
 
 const SOURCE_COLORS = [
   "text-indigo-600 dark:text-indigo-400",
-  "text-emerald-600 dark:text-emerald-400",
+  "text-emerald-700 dark:text-emerald-400",
   "text-fuchsia-600 dark:text-fuchsia-400",
   "text-cyan-700 dark:text-cyan-400",
-  "text-orange-600 dark:text-orange-400",
+  "text-orange-700 dark:text-orange-400",
   "text-violet-600 dark:text-violet-400",
   "text-teal-700 dark:text-teal-400",
   "text-rose-600 dark:text-rose-400",

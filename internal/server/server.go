@@ -41,6 +41,9 @@ type Deps struct {
 	// LiveRecheckInterval overrides how often an open stream re-checks its
 	// user's access (default one minute).
 	LiveRecheckInterval time.Duration
+	// LiveRecheckTimeout overrides how long one access recheck may wait on the
+	// store in all (default 10 s); a single read gets a third of it.
+	LiveRecheckTimeout time.Duration
 
 	Plugins    *pluginregistry.Registry
 	Store      *store.Store
@@ -122,6 +125,7 @@ type Server struct {
 	testLimiter  *rateLimiter
 	chat         *ai.Service
 	aiTurns      *aiTurnRegistry
+	exports      *exportJobs
 	health       sync.Map
 	shuttingDown atomic.Bool
 	live         liveStreams
@@ -144,7 +148,7 @@ func New(d Deps) *Server {
 	}
 	// ~5 login attempts/min per IP with a small burst — generous for humans,
 	// punishing for online password guessing.
-	s := &Server{deps: d, loginLimiter: newRateLimiter(rate.Every(12*time.Second), 5), probeLimiter: newRateLimiter(rate.Every(6*time.Second), 10), testLimiter: newRateLimiter(rate.Every(6*time.Second), 10), aiTurns: newAITurnRegistry()}
+	s := &Server{deps: d, loginLimiter: newRateLimiter(rate.Every(12*time.Second), 5), probeLimiter: newRateLimiter(rate.Every(6*time.Second), 10), testLimiter: newRateLimiter(rate.Every(6*time.Second), 10), aiTurns: newAITurnRegistry(), exports: newExportJobs()}
 
 	// Build chat here because it calls back into the server route invoker.
 	if d.AI != nil {
@@ -333,6 +337,10 @@ func (s *Server) routes() chi.Router {
 			pr.Post("/connections/{id}/tickets", s.handleMintTicket)
 			pr.Post("/connections/{id}/downloads", s.handleMintDownload)
 			pr.Get("/connections/{id}/downloads", s.handleDownload)
+			pr.Post("/connections/{id}/exports", s.handleMintExport)
+			pr.Get("/connections/{id}/exports", s.handleExport)
+			pr.Get("/connections/{id}/exports/{exportID}", s.handleExportStatus)
+			pr.Delete("/connections/{id}/exports/{exportID}", s.handleCancelExport)
 			if s.deps.Enrollments != nil {
 				pr.Post("/connections/{id}/agent/enrollments", s.handleCreateEnrollment)
 				pr.Get("/connections/{id}/agent/state", s.handleAgentState)

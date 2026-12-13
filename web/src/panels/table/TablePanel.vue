@@ -29,15 +29,17 @@ import Menu from "primevue/menu";
 import type { MenuItem } from "primevue/menuitem";
 import { useToast } from "primevue/usetoast";
 import { headerMenuItems } from "./columns/headerMenu";
-import { useColumnBindings } from "./columns/useColumnBindings";
+import { inlineActionPx, useColumnBindings } from "./columns/useColumnBindings";
 import { copyMenuItems, filterMenuItems } from "./selection/rowMenuItems";
 import { useRowFlash } from "./live/useRowFlash";
 import {
   fetchPage,
   interpolate,
   runAction,
+  startStreamedExport,
   watch as watchResource,
   type ResolveContext,
+  type StreamedExportSpec,
 } from "@/api/dataSource";
 import { createDeleteTracker } from "./deletesDuringFetch";
 import type {
@@ -137,6 +139,8 @@ import { badgeClassFor } from "../shared/severity";
 import PanelError from "../shared/PanelError.vue";
 import FormField from "../form/FormField.vue";
 import AppIcon from "@/components/AppIcon.vue";
+import { targetOf } from "../shared/useActionRunner";
+import { recordIdentity } from "../shared/actionTarget";
 import { useDirtyGuard } from "../shared/useDirtyGuard";
 import { useCloseGuard } from "@/panels/core/closeGuard";
 import { useConnectionInvalidationRefresh } from "../shared/useConnectionInvalidationRefresh";
@@ -331,11 +335,23 @@ const menuActions = computed(() => {
   return [
     ...rowActions.value,
     ...resolveActions(tableConfig.value?.menuActionIds ?? []),
+    ...resolveActions(tableConfig.value?.inlineActionIds ?? []),
   ].filter(
     (a) =>
       a.routeId !== builtInDelete && !seen.has(a.id) && Boolean(seen.add(a.id)),
   );
 });
+const inlineActions = computed(() =>
+  resolveActions(tableConfig.value?.inlineActionIds ?? []),
+);
+// The row whose inline button started the running action, so only that row
+// shows it busy.
+const inlineRow = shallowRef<Row | null>(null);
+function sameRecord(a: Row, b: Row): boolean {
+  if (a === b) return true;
+  const id = recordIdentity(a);
+  return id !== null && id === recordIdentity(b);
+}
 const emptyText = computed(() => tableConfig.value?.emptyText ?? "No rows.");
 const note = computed(() => tableConfig.value?.note ?? "");
 
@@ -384,7 +400,22 @@ const layout = useColumnLayout({
 const visibleColumns = layout.visible;
 
 const canExport = computed(() => Boolean(tableConfig.value?.exportable));
-function exportPageFetch(
+function startExport(
+  spec: StreamedExportSpec,
+  onError: (message: string) => void,
+): Promise<string> {
+  const { filter, sort, where } = pageRequest(0);
+  return startStreamedExport(
+    props.connectionId,
+    liveSource.value!,
+    resolveContext(),
+    { filter, sort, where },
+    spec,
+    { onError: (e) => onError(e.message) },
+  );
+}
+
+function viewPageFetch(
   cursor: string,
   limit: number,
   signal: AbortSignal,
@@ -399,7 +430,7 @@ function exportPageFetch(
 }
 
 // "Load all" walks the whole view into the grid instead of one page.
-const loadAll = useLoadAll(exportPageFetch);
+const loadAll = useLoadAll(viewPageFetch);
 const canLoadAll = computed(
   () =>
     first.value > 0 || hasMore.value || (total.value ?? 0) > rows.value.length,
@@ -964,11 +995,17 @@ const bindings = useColumnBindings({
   showDelete: showDeleteColumn,
   showDetail: showDetailColumn,
   showMenu: showMenuColumn,
+  inlineActionWidths: computed(() =>
+    rows.value.length
+      ? inlineActions.value.map((a) => inlineActionPx(a.label, Boolean(a.icon)))
+      : [],
+  ),
 });
 const {
   selectBinding,
   deleteBinding,
   detailBinding,
+  inlineBinding,
   menuBinding,
   columnBindings,
 } = bindings;
@@ -1007,11 +1044,21 @@ provideGrid({
   selectBinding,
   deleteBinding,
   detailBinding,
+  inlineBinding,
   menuBinding,
   selectable,
   showDelete: showDeleteColumn,
   showDetail: showDetailColumn,
   showMenu: showMenuColumn,
+  inlineActions,
+  inlineBusy: (row) =>
+    inlineRow.value && sameRecord(inlineRow.value, row)
+      ? rowMenu.runner.busyAction.value
+      : null,
+  runInline: (action, row) => {
+    inlineRow.value = row;
+    rowMenu.runner.run(action, [targetOf(row)]);
+  },
   staged,
   rid,
   rowClass,
@@ -2212,7 +2259,8 @@ onUnmounted(() => {
         :first="first"
         :total="total"
         :has-more="hasMore"
-        :fetch-page="exportPageFetch"
+        :connection-id="connectionId"
+        :start-export="startExport"
         :auto-refresh="
           autoRefresh.configured.value
             ? {
@@ -2507,6 +2555,7 @@ onUnmounted(() => {
         "
         title="More columns →"
         data-test="scroll-hint"
+        data-bottom-dock
         :style="{ right: `${bindings.stickyRightWidth.value + 12}px` }"
         :pt="{
           root: cn(

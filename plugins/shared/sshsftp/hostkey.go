@@ -22,11 +22,15 @@ const (
 // HostKeyField declares the always-required pinned host key with a
 // trust-on-first-use probe: the form fetches the server key, shows its
 // fingerprint, and pins it once the user confirms.
+//
+// It is required on save by CheckHostKeyConfig rather than the schema: behind
+// a jump host the form cannot reach the server, so its key is trusted on the
+// first connect instead.
 func HostKeyField() plugin.Field {
 	return plugin.Field{
-		Key: hostKeyField, Label: "Host key", Type: plugin.FieldTextarea, Required: true, Pin: true,
+		Key: hostKeyField, Label: "Host key", Type: plugin.FieldTextarea, Pin: true,
 		Placeholder: "ssh-ed25519 AAAA… or SHA256:…",
-		Help:        "The server's key is pinned so a changed or spoofed server is refused. Fetch it and compare the fingerprint with one from a trusted source, or paste an OpenSSH public key, known_hosts line, or SHA256 fingerprint.",
+		Help:        "The server's key is pinned so a changed or spoofed server is refused. Fetch it and compare the fingerprint with one from a trusted source, or paste an OpenSSH public key, known_hosts line, or SHA256 fingerprint. Behind a jump host, leave it empty to review and trust the key on the first connect.",
 		Probe: &plugin.FieldProbe{
 			Label: "Fetch host key", ConfirmLabel: "Trust and pin",
 			Requires: []string{"host"}, Target: []string{"host", "port"},
@@ -39,20 +43,33 @@ var errHostKeySeen = errors.New("host key captured")
 // ProbeHostKey connects to the configured SSH server only far enough to read
 // its host key; no authentication is attempted.
 func ProbeHostKey(ctx context.Context, req plugin.ProbeRequest) (plugin.ProbeResult, error) {
-	if req.Field != hostKeyField {
+	hostField, portField := "host", "port"
+	switch req.Field {
+	case hostKeyField:
+		if jumpEnabled(req.Config) {
+			// Reaching the server needs the jump host's login, which a probe
+			// never carries.
+			return plugin.ProbeResult{}, &plugin.ValidationError{Fields: []plugin.FieldError{{
+				Field: hostKeyField, Path: hostKeyField,
+				Message: "Behind a jump host the server's key can't be fetched here. Paste it, or leave it empty to review and trust it on the first connect.",
+			}}}
+		}
+	case jumpHostKeyField:
+		hostField, portField = jumpHostField, jumpPortField
+	default:
 		return plugin.ProbeResult{}, fmt.Errorf("%w: field %q cannot be probed", plugin.ErrInvalidInput, req.Field)
 	}
-	host, _ := req.Config["host"].(string)
+	host, _ := req.Config[hostField].(string)
 	host = strings.TrimSpace(host)
 	if host == "" {
-		return plugin.ProbeResult{}, &plugin.ValidationError{Fields: []plugin.FieldError{{Field: "host", Path: "host", Message: "Enter the host first."}}}
+		return plugin.ProbeResult{}, &plugin.ValidationError{Fields: []plugin.FieldError{{Field: hostField, Path: hostField, Message: "Enter the host first."}}}
 	}
 	port := defaultPort
-	if n, ok := (plugin.ConnectConfig{Config: req.Config}).Int("port"); ok && n > 0 {
+	if n, ok := (plugin.ConnectConfig{Config: req.Config}).Int(portField); ok && n > 0 {
 		port = n
 	}
 	if port > 65535 {
-		return plugin.ProbeResult{}, &plugin.ValidationError{Fields: []plugin.FieldError{{Field: "port", Path: "port", Message: "Must be at most 65535."}}}
+		return plugin.ProbeResult{}, &plugin.ValidationError{Fields: []plugin.FieldError{{Field: portField, Path: portField, Message: "Must be at most 65535."}}}
 	}
 	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
@@ -61,7 +78,7 @@ func ProbeHostKey(ctx context.Context, req plugin.ProbeRequest) (plugin.ProbeRes
 	if err != nil {
 		return plugin.ProbeResult{}, err
 	}
-	pinned, _ := req.Config[hostKeyField].(string)
+	pinned, _ := req.Config[req.Field].(string)
 	match, offered := matchPinnedHostKeys(pinned, keys)
 	offeredFingerprint := ssh.FingerprintSHA256(offered)
 	details := []plugin.ProbeDetail{{Label: offered.Type(), Value: offeredFingerprint}}
@@ -93,13 +110,14 @@ func presentedHostKeys(ctx context.Context, dialer plugin.NetTransport, addr str
 			keys = append(keys, key)
 			continue
 		}
-		if errors.Is(err, plugin.ErrUnavailable) {
+		var untrusted *plugin.UntrustedError
+		if errors.Is(err, plugin.ErrUnavailable) || errors.As(err, &untrusted) {
 			return nil, err
 		}
 		lastErr = err
 	}
 	if len(keys) == 0 {
-		return nil, fmt.Errorf("%w: %s did not complete an SSH handshake: %v", plugin.ErrUnavailable, addr, lastErr)
+		return nil, fmt.Errorf("%w: %s did not complete an SSH handshake: %v", plugin.ErrUnavailable, addr, lastErr) //nolint:errorlint // no family completing a handshake is unreachable whatever each probe failed with
 	}
 	return keys, nil
 }
@@ -107,6 +125,12 @@ func presentedHostKeys(ctx context.Context, dialer plugin.NetTransport, addr str
 func presentedHostKey(ctx context.Context, dialer plugin.NetTransport, addr string, algorithms []string) (ssh.PublicKey, error) {
 	conn, err := dialer.DialContext(ctx, "tcp", addr)
 	if err != nil {
+		// A jump host whose key does not match is a possible interception,
+		// reported through the trust flow rather than as a connectivity error.
+		var untrusted *plugin.UntrustedError
+		if errors.As(err, &untrusted) {
+			return nil, err
+		}
 		return nil, fmt.Errorf("%w: could not reach %s: %w", plugin.ErrUnavailable, addr, err)
 	}
 	defer func() { _ = conn.Close() }()

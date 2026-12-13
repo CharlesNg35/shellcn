@@ -2,6 +2,7 @@ package rdp
 
 import (
 	"context"
+	"errors"
 	"io"
 	"sync"
 	"time"
@@ -356,7 +357,7 @@ func (d *desktop) wait(served <-chan error) error {
 	case err := <-served:
 		return err
 	case err := <-d.upstream:
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			return nil
 		}
 		return err

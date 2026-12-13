@@ -27,7 +27,8 @@ const props = defineProps<{
   first: number;
   total?: number;
   hasMore: boolean;
-  fetchPage: ExportAllOptions["fetch"];
+  connectionId: string;
+  startExport: ExportAllOptions["start"];
   autoRefresh?: { everyMs: number; choices: number[]; paused: boolean };
 }>();
 
@@ -152,7 +153,8 @@ const moreItems = computed<MenuItem[]>(() => [
       :first="first"
       :total="total"
       :has-more="hasMore"
-      :fetch-page="fetchPage"
+      :connection-id="connectionId"
+      :start-export="startExport"
     />
     <TableAutoRefresh
       v-if="autoRefresh && !folded"

@@ -35,12 +35,23 @@ type cachedIndex struct {
 	index *Index
 }
 
-func New(urls []string) *Service {
-	return &Service{
+type Option func(*Service)
+
+// WithRequestTimeout bounds each index fetch and asset download.
+func WithRequestTimeout(d time.Duration) Option {
+	return func(s *Service) { s.client.Timeout = d }
+}
+
+func New(urls []string, opts ...Option) *Service {
+	s := &Service{
 		urls:   urls,
 		client: &http.Client{Timeout: requestTimeout},
 		cache:  map[string]*cachedIndex{},
 	}
+	for _, opt := range opts {
+		opt(s)
+	}
+	return s
 }
 
 // Entries returns the merged catalog; a URL that fails keeps serving its last
@@ -70,7 +81,7 @@ func (s *Service) Entries(ctx context.Context) ([]Entry, error) {
 		}
 	}
 	if len(merged) == 0 && len(errs) > 0 {
-		return nil, fmt.Errorf("%w: market index unavailable: %v", plugin.ErrUnavailable, errs[0])
+		return nil, fmt.Errorf("%w: market index unavailable: %w", plugin.ErrUnavailable, errs[0])
 	}
 	s.merged, s.fetched = merged, time.Now()
 	return merged, nil

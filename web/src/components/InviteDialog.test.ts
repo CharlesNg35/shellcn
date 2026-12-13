@@ -3,6 +3,7 @@ import { mount, flushPromises } from "@vue/test-utils";
 import { setActivePinia, createPinia } from "pinia";
 import InputText from "primevue/inputtext";
 import Button from "primevue/button";
+import { comboboxesNamedByValue } from "../test/accname";
 import { installFetch } from "../test/fetchMock";
 import InviteDialog from "./InviteDialog.vue";
 
@@ -10,6 +11,24 @@ beforeEach(() => setActivePinia(createPinia()));
 afterEach(() => vi.unstubAllGlobals());
 
 describe("InviteDialog", () => {
+  it("names the role picker by its label, not by the selected role", async () => {
+    installFetch(() => ({ body: {} }));
+    const wrapper = mount(InviteDialog, {
+      props: { visible: true },
+      attachTo: document.body,
+    });
+    await flushPromises();
+    const combo = document.body.querySelector<HTMLElement>(
+      '[role="dialog"] [role="combobox"]',
+    )!;
+    const label = document.getElementById(
+      combo.getAttribute("aria-labelledby") ?? "",
+    );
+    expect(label?.textContent?.trim()).toBe("Role");
+    expect(comboboxesNamedByValue()).toEqual([]);
+    wrapper.unmount();
+  });
+
   it("creates an invitation and reveals the copyable link", async () => {
     installFetch((url, init) => {
       if (url.endsWith("/api/admin/invitations") && init?.method === "POST") {

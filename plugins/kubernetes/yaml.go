@@ -198,7 +198,7 @@ func ApplyYAML(rc *plugin.RequestContext) (any, error) {
 	var originals []map[string]any
 	if req.Original != "" && !req.Force {
 		if originals, err = decodeManifests(req.Original); err != nil {
-			return nil, fmt.Errorf("%w: the loaded manifest could not be read: %v", plugin.ErrInvalidInput, err)
+			return nil, fmt.Errorf("%w: the loaded manifest could not be read: %w", plugin.ErrInvalidInput, err)
 		}
 	}
 	results := make([]map[string]any, 0, len(docs))
@@ -238,7 +238,7 @@ func decodeManifests(content string) ([]map[string]any, error) {
 			if errors.Is(err, io.EOF) {
 				return docs, nil
 			}
-			return nil, fmt.Errorf("%w: parse YAML: %v", plugin.ErrInvalidInput, err)
+			return nil, fmt.Errorf("%w: parse YAML: %w", plugin.ErrInvalidInput, err)
 		}
 		if len(doc) > 0 {
 			docs = append(docs, doc)

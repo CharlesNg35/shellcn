@@ -107,6 +107,21 @@ describe("docked band", () => {
     expect(bandOf(shell)).toBe(48);
   });
 
+  it("stacks a pager resting on an open bottom dock", async () => {
+    const shell = mount(Shell, {
+      props: {
+        docks: [
+          { top: 560, bottom: 600 },
+          { top: 600, bottom: 900 },
+          { top: 200, bottom: 240 },
+        ],
+      },
+      attachTo: document.body,
+    });
+    await nextTick();
+    expect(bandOf(shell)).toBe(340);
+  });
+
   it("picks up a dock the panel renders later and lets go when it leaves", async () => {
     const shell = mount(Shell, { attachTo: document.body });
     await nextTick();
