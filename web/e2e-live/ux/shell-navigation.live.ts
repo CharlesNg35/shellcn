@@ -163,6 +163,13 @@ test("relational and cluster plugins land on their overview", async ({
     main(page).getByRole("treeitem", { name: "Overview", exact: true }),
   ).toBeVisible();
   await snap(page, "kubernetes-landing");
+
+  await connectLive("docker");
+  await expect(tabs.locator('[aria-current="page"]')).toContainText("Overview");
+  await expect(
+    main(page).getByText("Select an item from the tree."),
+  ).toHaveCount(0);
+  await snap(page, "docker-landing");
 });
 
 test("a refused connection explains itself, tests and recovers", async ({
