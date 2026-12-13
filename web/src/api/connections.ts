@@ -15,6 +15,7 @@ export interface ConnectionCreate {
   aiMode?: string;
   aiAllowDestructive?: boolean;
   aiAutoApprove?: boolean;
+  environment?: string;
 }
 
 export interface ConnectionUpdate {
@@ -26,6 +27,22 @@ export interface ConnectionUpdate {
   aiMode?: string;
   aiAllowDestructive?: boolean;
   aiAutoApprove?: boolean;
+  environment?: string;
+}
+
+export interface ConnectionTestInput {
+  protocol: string;
+  transport: string;
+  connectionId?: string;
+  config: Record<string, unknown>;
+  preserveCredentials?: string[];
+}
+
+export interface ConnectionTestResult {
+  ok: boolean;
+  latencyMs?: number;
+  cause?: string;
+  message?: string;
 }
 
 export interface LayoutItem {
@@ -50,6 +67,14 @@ export const connectionsApi = {
   remove: (id: string) => api.del(`/connections/${id}`),
   saveLayout: (items: LayoutItem[], folders: LayoutFolderItem[]) =>
     api.put("/connections/layout", { items, folders }),
+  setFavorite: (id: string, favorite: boolean) =>
+    api.put<{ favorite: boolean }>(`/connections/${id}/favorite`, {
+      favorite,
+    }),
+  duplicate: (id: string) =>
+    api.post<ConnectionSummary>(`/connections/${id}/duplicate`, {}),
+  test: (body: ConnectionTestInput) =>
+    api.post<ConnectionTestResult>("/connections/test", body),
 };
 
 export interface FolderCreate {

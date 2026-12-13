@@ -124,6 +124,28 @@ export const useConnectionsStore = defineStore("connections", () => {
     return updated;
   }
 
+  async function setFavorite(id: string, favorite: boolean): Promise<void> {
+    const apply = (value: boolean) => {
+      connections.value = connections.value.map((c) =>
+        c.id === id ? { ...c, favorite: value } : c,
+      );
+    };
+    apply(favorite);
+    try {
+      const res = await connectionsApi.setFavorite(id, favorite);
+      apply(res.favorite);
+    } catch (e) {
+      apply(!favorite);
+      throw e;
+    }
+  }
+
+  async function duplicateConnection(id: string): Promise<ConnectionSummary> {
+    const created = await connectionsApi.duplicate(id);
+    await refresh();
+    return byId(created.id) ?? created;
+  }
+
   async function deleteFolder(id: string): Promise<void> {
     const deleted = folders.value.find((f) => f.id === id);
     const targetParentId = deleted?.parentId;
@@ -200,6 +222,8 @@ export const useConnectionsStore = defineStore("connections", () => {
     updateFolder,
     deleteFolder,
     saveLayout,
+    setFavorite,
+    duplicateConnection,
     projection,
     byId,
   };
@@ -235,6 +259,9 @@ function mergeConnectionSummary(
     aiAllowDestructive:
       updated.aiAllowDestructive ?? input.aiAllowDestructive ?? false,
     aiAutoApprove: updated.aiAutoApprove ?? input.aiAutoApprove ?? false,
+    environment: (updated.environment ??
+      input.environment ??
+      existing.environment) as ConnectionSummary["environment"],
   };
 }
 

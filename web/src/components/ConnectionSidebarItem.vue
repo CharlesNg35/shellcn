@@ -6,7 +6,9 @@ import {
   ConnLiveState,
   useConnectionStatusStore,
 } from "../stores/connectionStatus";
+import { useConnectionsStore } from "../stores/connections";
 import { ConnectionStatus, type ConnectionSummary } from "../types/projection";
+import EnvironmentTag from "./identity/EnvironmentTag.vue";
 
 const props = defineProps<{
   connection: ConnectionSummary;
@@ -18,7 +20,15 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   open: [connection: ConnectionSummary];
+  menu: [event: MouseEvent, connection: ConnectionSummary];
 }>();
+
+const conns = useConnectionsStore();
+const pluginTitle = computed(
+  () =>
+    conns.plugins.find((p) => p.name === props.connection.protocol)?.title ??
+    props.connection.protocol,
+);
 
 const ws = useWorkspaceStore();
 const live = useConnectionStatusStore();
@@ -90,7 +100,7 @@ function shareTitle(c: ConnectionSummary): string {
     :class="[
       collapsed
         ? 'mx-auto h-10 w-10 justify-center'
-        : 'mx-1 min-h-10 w-[calc(100%-0.5rem)] gap-2.5 overflow-hidden px-2 py-1.5',
+        : 'group mx-1 h-10 w-[calc(100%-0.5rem)] gap-2.5 overflow-hidden px-2',
       !collapsed &&
         !dragging &&
         'hover:bg-surface-100 dark:hover:bg-surface-800',
@@ -102,6 +112,7 @@ function shareTitle(c: ConnectionSummary): string {
         active &&
         'bg-primary-50 font-medium text-primary-700 ring-1 ring-primary-200/70 dark:bg-primary-950/40 dark:text-primary-200 dark:ring-primary-900/60',
     ]"
+    @contextmenu.prevent="emit('menu', $event, connection)"
   >
     <button
       v-if="collapsed"
@@ -137,7 +148,7 @@ function shareTitle(c: ConnectionSummary): string {
       </span>
       <button
         type="button"
-        class="flex min-w-0 flex-1 flex-col overflow-hidden text-left"
+        class="flex min-w-0 flex-1 flex-col overflow-hidden rounded text-left focus-visible:ring-2 focus-visible:ring-primary-500/40 focus-visible:outline-none"
         :title="connection.name"
         :aria-describedby="statusId"
         @click="emit('open', connection)"
@@ -151,17 +162,28 @@ function shareTitle(c: ConnectionSummary): string {
           {{ connection.name }}
         </span>
         <span
-          class="block max-w-full truncate text-xs"
+          class="flex max-w-full min-w-0 items-center gap-1.5 text-xs"
           :class="
             active
               ? 'text-primary-700 dark:text-primary-300'
               : 'text-muted-color'
           "
-          :title="connection.protocol"
         >
-          {{ connection.protocol }}
+          <EnvironmentTag
+            v-if="connection.environment"
+            :environment="connection.environment"
+            size="xs"
+          />
+          <span class="truncate">{{ pluginTitle }}</span>
         </span>
       </button>
+      <AppIcon
+        v-if="connection.favorite"
+        :icon="{ type: 'lucide', value: 'star' }"
+        :size="13"
+        class="shrink-0 fill-amber-400 text-amber-400"
+        title="Favourite"
+      />
       <AppIcon
         v-if="connection.sharedWithMe || connection.sharedByMe"
         :icon="{
