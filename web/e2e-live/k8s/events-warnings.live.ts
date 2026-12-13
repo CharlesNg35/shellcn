@@ -58,6 +58,10 @@ test("Events can show warnings only, on the list and on its live updates", async
   await snap(page, "events-warnings-only");
 
   await page.reload();
+  await main(page)
+    .getByRole("button", { name: "Connect", exact: true })
+    .click();
+  await openTreeItem(page, "Events");
   await expect(
     main(page).getByRole("switch", { name: "Warnings only" }),
   ).toBeChecked({ timeout: 30_000 });
