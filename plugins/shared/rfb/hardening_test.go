@@ -11,6 +11,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
 func pipe(t *testing.T) (net.Conn, net.Conn) {
@@ -325,5 +327,27 @@ func waitFor(t *testing.T, cond func() bool) {
 			t.Fatal("condition not met in time")
 		}
 		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func TestBridgeDesktopReportsAnUpstreamThatHangsUpBeforeAPicture(t *testing.T) {
+	browserSide, browser := pipe(t)
+	upstreamSide, upstream := pipe(t)
+	si := buildServerInit(10, 10, "vm")
+	done := make(chan error, 1)
+	go func() { done <- BridgeDesktop(context.Background(), browserSide, upstreamSide, si, false) }()
+
+	clientHandshake(t, browser)
+	if _, err := io.ReadFull(browser, make([]byte, len(si))); err != nil {
+		t.Fatal(err)
+	}
+	_ = upstream.Close()
+	select {
+	case err := <-done:
+		if !errors.Is(err, ErrClosedBeforePicture) || !errors.Is(err, plugin.ErrUnavailable) {
+			t.Fatalf("err = %v, want a retryable closed-before-picture error", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("bridge did not end")
 	}
 }
