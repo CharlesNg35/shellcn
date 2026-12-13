@@ -1,12 +1,12 @@
-import { connectionSpecs } from "./connections";
-import { pluginManifest } from "./manifest";
+import { connectionSpecs } from "../connections";
+import { pluginManifest } from "../manifest";
 import {
   createConnection,
   expect,
   openConnection,
   test,
   uniqueName,
-} from "./fixtures";
+} from "../fixtures";
 
 const name = uniqueName("live-ssh-grid");
 

@@ -1,14 +1,14 @@
 import { chromium, type Browser, type Page } from "@playwright/test";
-import { createLiveConnection } from "./connections";
-import { live } from "./env";
-import { expect, openConnection, test } from "./fixtures";
+import { createLiveConnection } from "../connections";
+import { live } from "../env";
+import { expect, openConnection, test } from "../fixtures";
 import {
   closeFind,
   terminal,
   terminalFind,
   typeInTerminal,
   waitConnected,
-} from "./terminal-helpers";
+} from "../terminal-helpers";
 
 // 127.0.0.1 counts as a secure context, so the page is served under a plain
 // hostname instead: there the async Clipboard API does not exist, as on any

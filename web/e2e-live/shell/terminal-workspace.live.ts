@@ -1,8 +1,8 @@
 import type { Page } from "@playwright/test";
-import { createLiveConnection } from "./connections";
-import { expect, openConnection, test, uniqueName } from "./fixtures";
-import { measureHeap, megabytes } from "./heap";
-import { snap, snapCurrent } from "./snap";
+import { createLiveConnection } from "../connections";
+import { expect, openConnection, test, uniqueName } from "../fixtures";
+import { measureHeap, megabytes } from "../heap";
+import { snap, snapCurrent } from "../snap";
 import {
   allConnected,
   broadcastLine,
@@ -11,14 +11,14 @@ import {
   panes,
   reset,
   split,
-} from "./terminal-grid-helpers";
+} from "../terminal-grid-helpers";
 import {
   checkPaneSizes,
   domNodes,
   installGridProbe,
   openSockets,
   serverGauges,
-} from "./terminal-grid-probe";
+} from "../terminal-grid-probe";
 
 let name = "";
 

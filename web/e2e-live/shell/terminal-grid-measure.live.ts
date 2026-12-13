@@ -1,16 +1,16 @@
 import { appendFileSync, mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Page } from "@playwright/test";
-import { live } from "./env";
-import { connectionSpecs } from "./connections";
-import { manifestField, pluginManifest } from "./manifest";
+import { live } from "../env";
+import { connectionSpecs } from "../connections";
+import { manifestField, pluginManifest } from "../manifest";
 import {
   createConnection,
   expect,
   openConnection,
   test,
   uniqueName,
-} from "./fixtures";
+} from "../fixtures";
 import {
   checkPaneSizes,
   domNodes,
@@ -23,7 +23,7 @@ import {
   resizeFrames,
   serverGauges,
   startFrames,
-} from "./terminal-grid-probe";
+} from "../terminal-grid-probe";
 import {
   allConnected,
   broadcastLine,
@@ -33,7 +33,7 @@ import {
   reset,
   split,
   statuses,
-} from "./terminal-grid-helpers";
+} from "../terminal-grid-helpers";
 
 // A measurement run, not a regression check: it records numbers for the grid at
 // 1/4/9/16 panes. Run with LIVE_TG_MEASURE=<label>.

@@ -1,16 +1,16 @@
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 import type { Page } from "@playwright/test";
-import { live } from "./env";
-import { measureHeap, megabytes } from "./heap";
-import { probeServer } from "./server";
-import { createLiveConnection } from "./connections";
-import { expect, openConnection, test } from "./fixtures";
+import { live } from "../env";
+import { measureHeap, megabytes } from "../heap";
+import { probeServer } from "../server";
+import { createLiveConnection } from "../connections";
+import { expect, openConnection, test } from "../fixtures";
 import {
   expectShellPrints,
   typeInTerminal,
   waitConnected,
-} from "./terminal-helpers";
+} from "../terminal-helpers";
 
 let name = "";
 
