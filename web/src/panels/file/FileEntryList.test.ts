@@ -20,7 +20,7 @@ function render(props: Record<string, unknown> = {}) {
 describe("FileEntryList keyboard", () => {
   it("moves focus with arrows and opens with Enter", async () => {
     const w = render();
-    const rows = w.findAll("button[data-row]");
+    const rows = w.findAll('[role="row"][data-row]');
     (rows[0].element as HTMLElement).focus();
     await rows[0].trigger("keydown", { key: "ArrowDown" });
     await nextTick();
@@ -32,7 +32,7 @@ describe("FileEntryList keyboard", () => {
 
   it("goes up with Backspace, toggles with Space and selects ranges", async () => {
     const w = render();
-    const rows = w.findAll("button[data-row]");
+    const rows = w.findAll('[role="row"][data-row]');
     await rows[0].trigger("keydown", { key: "Backspace" });
     expect(w.emitted("up")).toHaveLength(1);
     await rows[0].trigger("keydown", { key: " " });
@@ -67,7 +67,7 @@ describe("FileEntryList keyboard", () => {
     expect(w.find('[role="option"]').exists()).toBe(false);
     const stops = () =>
       w
-        .findAll("button[data-row]")
+        .findAll('[role="row"][data-row]')
         .filter((b) => b.attributes("tabindex") === "0");
     expect(stops()).toHaveLength(1);
     expect(
@@ -75,7 +75,7 @@ describe("FileEntryList keyboard", () => {
         .findAll("[data-check] input")
         .every((c) => c.attributes("tabindex") === "-1"),
     ).toBe(true);
-    const rows = w.findAll("button[data-row]");
+    const rows = w.findAll('[role="row"][data-row]');
     (rows[0].element as HTMLElement).focus();
     await rows[0].trigger("keydown", { key: "ArrowDown" });
     await nextTick();
@@ -86,7 +86,7 @@ describe("FileEntryList keyboard", () => {
 
   it("renames with F2 and deletes with Delete", async () => {
     const w = render();
-    const rows = w.findAll("button[data-row]");
+    const rows = w.findAll('[role="row"][data-row]');
     await rows[1].trigger("keydown", { key: "F2" });
     expect(w.emitted("rename")?.[0]).toEqual([entries[1]]);
     await rows[1].trigger("keydown", { key: "Delete" });
@@ -98,9 +98,9 @@ describe("FileEntryList keyboard", () => {
     const w = render();
     const stop = () =>
       w
-        .findAll("button[data-row]")
+        .findAll('[role="row"][data-row]')
         .filter((b) => b.attributes("tabindex") === "0");
-    const rows = w.findAll("button[data-row]");
+    const rows = w.findAll('[role="row"][data-row]');
     (rows[0].element as HTMLElement).focus();
     await rows[0].trigger("keydown", { key: "ArrowDown" });
     await rows[1].trigger("keydown", { key: "ArrowDown" });
@@ -108,16 +108,12 @@ describe("FileEntryList keyboard", () => {
     await w.setProps({
       entries: [{ name: "aaa", path: "/aaa", isDir: true }, ...entries],
     });
-    expect(stop().map((b) => b.attributes("aria-label"))).toEqual([
-      "Select b.txt",
-    ]);
+    expect(stop().map((b) => b.attributes("aria-label"))).toEqual(["b.txt"]);
     await w.setProps({ entries: entries.slice(0, 2) });
     (document.activeElement as HTMLElement | null)?.blur();
     (w.vm as unknown as { focusActive: () => void }).focusActive();
     await nextTick();
-    expect(document.activeElement?.getAttribute("aria-label")).toBe(
-      "Select a.txt",
-    );
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("a.txt");
     expect(stop()).toHaveLength(1);
     w.unmount();
   });
@@ -150,7 +146,7 @@ describe("FileEntryList keyboard", () => {
       global: { stubs: { VirtualScroller: WindowedScroller } },
     });
     await nextTick();
-    const rendered = w.findAll("button[data-row]");
+    const rendered = w.findAll('[role="row"][data-row]');
     expect(rendered.length).toBeLessThan(300);
     expect(
       rendered.filter((b) => b.attributes("tabindex") === "0"),

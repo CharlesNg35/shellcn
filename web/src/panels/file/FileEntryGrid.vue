@@ -8,7 +8,7 @@ import FileEmptyState from "./FileEmptyState.vue";
 import SkeletonList from "@/components/SkeletonList.vue";
 import PanelError from "../shared/PanelError.vue";
 import type { FileEntry } from "@/types/projection";
-import { formatBytes, formatDate, iconFor } from "./fileTypes";
+import { entryIcon, formatBytes, formatDate, viewerFor } from "./fileTypes";
 
 // Below this the responsive auto-fill grid renders in full; above it the cards
 // are chunked into fixed-height rows so VirtualScroller can bound them.
@@ -35,6 +35,7 @@ const props = withDefaults(
     selectedPaths?: Set<string>;
     hasMore?: boolean;
     canUpload?: boolean;
+    thumbnailUrl?: (entry: FileEntry) => string | undefined;
   }>(),
   {
     selectedPath: undefined,
@@ -44,6 +45,7 @@ const props = withDefaults(
     selectedPaths: () => new Set<string>(),
     hasMore: false,
     canUpload: false,
+    thumbnailUrl: undefined,
   },
 );
 const emit = defineEmits<{
@@ -53,6 +55,21 @@ const emit = defineEmits<{
   toggle: [entry: FileEntry];
   "load-more": [];
 }>();
+
+// Thumbnails load the image itself, so very large files keep their icon.
+const THUMBNAIL_MAX_BYTES = 8 << 20;
+const failedThumbs = ref(new Set<string>());
+
+function thumbnail(entry: FileEntry): string | undefined {
+  if (entry.isDir || failedThumbs.value.has(entry.path)) return undefined;
+  if ((entry.size ?? 0) > THUMBNAIL_MAX_BYTES) return undefined;
+  if (viewerFor(entry.name, entry.mime) !== "image") return undefined;
+  return props.thumbnailUrl?.(entry);
+}
+
+function thumbFailed(entry: FileEntry): void {
+  failedThumbs.value = new Set(failedThumbs.value).add(entry.path);
+}
 
 const gridEl = ref<HTMLElement | null>(null);
 const { width } = useElementSize(gridEl);
@@ -215,10 +232,21 @@ function activate(entry: FileEntry): void {
                   @update:model-value="emit('toggle', entry)"
                 />
               </span>
+              <img
+                v-if="thumbnail(entry)"
+                :src="thumbnail(entry)"
+                alt=""
+                loading="lazy"
+                decoding="async"
+                draggable="false"
+                class="mb-2 h-12 w-full rounded object-contain"
+                @error="thumbFailed(entry)"
+              />
               <AppIcon
+                v-else
                 :icon="{
                   type: 'lucide',
-                  value: iconFor(entry.name, entry.isDir),
+                  value: entryIcon(entry),
                 }"
                 :size="28"
                 class="mb-2"

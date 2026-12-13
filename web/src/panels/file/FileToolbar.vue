@@ -24,6 +24,7 @@ const filter = defineModel<string>("filter", { default: "" });
 const sortKey = defineModel<FileSortKey>("sortKey", { default: "name" });
 const sortDir = defineModel<"asc" | "desc">("sortDir", { default: "asc" });
 const showHidden = defineModel<boolean>("showHidden", { default: false });
+const preview = defineModel<boolean>("preview", { default: false });
 
 const props = withDefaults(
   defineProps<{
@@ -45,6 +46,8 @@ const props = withDefaults(
     statusLabel?: string;
     hiddenCount?: number;
     blockedReason?: string;
+    canPreview?: boolean;
+    dual?: boolean;
   }>(),
   {
     canUploadFolder: false,
@@ -54,6 +57,8 @@ const props = withDefaults(
     statusLabel: "",
     hiddenCount: 0,
     blockedReason: "",
+    canPreview: false,
+    dual: false,
   },
 );
 
@@ -67,6 +72,7 @@ const emit = defineEmits<{
   download: [];
   refresh: [];
   search: [term: string];
+  "toggle-dual": [];
 }>();
 
 const sortOptions = [
@@ -132,7 +138,7 @@ const mode = computed({
 });
 
 const viewOptions = [
-  { label: "Split view", value: "split", icon: "panel-left" },
+  { label: "List view", value: "split", icon: "list" },
   { label: "Grid view", value: "grid", icon: "layout-grid" },
 ];
 
@@ -170,10 +176,10 @@ function onFilterEnter(): void {
       </FileUpload>
       <Button
         v-if="canUploadFolder"
+        v-tooltip.bottom="'Upload a folder with everything inside it'"
         type="button"
         severity="secondary"
         size="small"
-        title="Upload a folder with everything inside it"
         aria-label="Upload folder"
         @click="emit('upload-folder')"
       >
@@ -219,12 +225,13 @@ function onFilterEnter(): void {
       />
       <Button
         v-if="canShowRename"
+        v-tooltip.bottom="'Rename (F2)'"
         type="button"
         severity="secondary"
         size="small"
         :disabled="!canRename || mutating"
-        title="Rename selected item"
         aria-label="Rename selected item"
+        aria-keyshortcuts="F2"
         @click="emit('rename')"
       >
         <template #icon>
@@ -233,10 +240,10 @@ function onFilterEnter(): void {
       </Button>
       <Button
         v-if="canDownload"
+        v-tooltip.bottom="'Download, or drag the file to your desktop'"
         type="button"
         severity="secondary"
         size="small"
-        title="Download selected file"
         aria-label="Download selected file"
         @click="emit('download')"
       >
@@ -246,13 +253,14 @@ function onFilterEnter(): void {
       </Button>
       <Button
         v-if="canShowDelete"
+        v-tooltip.bottom="'Delete (Del)'"
         type="button"
         severity="danger"
         outlined
         size="small"
         :disabled="!canDelete || mutating"
-        title="Delete selected item"
         aria-label="Delete selected item"
+        aria-keyshortcuts="Delete"
         @click="emit('delete')"
       >
         <template #icon>
@@ -295,11 +303,11 @@ function onFilterEnter(): void {
         </IconField>
         <Button
           v-if="canSearch"
+          v-tooltip.bottom="'Search this folder and its subfolders (Enter)'"
           type="button"
           severity="secondary"
           size="small"
           :disabled="!filter.trim()"
-          title="Search this folder and its subfolders"
           aria-label="Search subfolders"
           @click="emit('search', filter)"
         >
@@ -346,15 +354,15 @@ function onFilterEnter(): void {
         </div>
 
         <Button
-          type="button"
-          severity="secondary"
-          size="small"
-          class="@max-3xl:hidden"
-          :title="
+          v-tooltip.bottom="
             hiddenCount && !showHidden
               ? `${hiddenLabel} (${hiddenCount} here)`
               : hiddenLabel
           "
+          type="button"
+          severity="secondary"
+          size="small"
+          class="@max-3xl:hidden"
           :aria-label="hiddenLabel"
           :aria-pressed="showHidden"
           @click="showHidden = !showHidden"
@@ -368,11 +376,11 @@ function onFilterEnter(): void {
         </Button>
 
         <Button
+          v-tooltip.bottom="'Refresh folder'"
           type="button"
           severity="secondary"
           size="small"
           class="@max-3xl:hidden"
-          title="Refresh folder"
           aria-label="Refresh folder"
           :disabled="loading || mutating"
           @click="emit('refresh')"
@@ -387,11 +395,11 @@ function onFilterEnter(): void {
         </Button>
 
         <Button
+          v-tooltip.bottom="'Sort, hidden files and refresh'"
           type="button"
           severity="secondary"
           size="small"
           class="@3xl:hidden"
-          title="Sort, hidden files and refresh"
           aria-label="More file actions"
           aria-haspopup="true"
           @click="moreMenu?.toggle($event)"
@@ -415,6 +423,48 @@ function onFilterEnter(): void {
             />
           </template>
         </Menu>
+
+        <Button
+          v-if="canPreview"
+          v-tooltip.bottom="
+            preview ? 'Hide the preview pane' : 'Show a preview pane'
+          "
+          type="button"
+          severity="secondary"
+          size="small"
+          :aria-label="preview ? 'Hide preview pane' : 'Show preview pane'"
+          :aria-pressed="preview"
+          @click="preview = !preview"
+        >
+          <template #icon>
+            <AppIcon
+              :icon="{
+                type: 'lucide',
+                value: preview ? 'panel-right-close' : 'panel-right-open',
+              }"
+              :size="15"
+            />
+          </template>
+        </Button>
+        <Button
+          v-tooltip.bottom="
+            dual ? 'Single pane (F7)' : 'Two panes side by side (F7)'
+          "
+          type="button"
+          severity="secondary"
+          size="small"
+          :aria-label="dual ? 'Close second pane' : 'Open second pane'"
+          :aria-pressed="dual"
+          aria-keyshortcuts="F7"
+          @click="emit('toggle-dual')"
+        >
+          <template #icon>
+            <AppIcon
+              :icon="{ type: 'lucide', value: 'columns-2' }"
+              :size="15"
+            />
+          </template>
+        </Button>
 
         <SelectButton
           v-model="mode"

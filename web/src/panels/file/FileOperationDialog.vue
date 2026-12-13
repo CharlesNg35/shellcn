@@ -424,7 +424,7 @@ watch(
           class="font-medium"
           :class="
             failed
-              ? 'text-danger-600'
+              ? 'text-red-600 dark:text-red-400'
               : 'text-surface-800 dark:text-surface-100'
           "
         >

@@ -13,6 +13,8 @@ defineProps<{
   canArchive: boolean;
   canDelete: boolean;
   busy: boolean;
+  // The other pane's folder in dual-pane mode.
+  peerPath?: string;
 }>();
 
 const emit = defineEmits<{
@@ -20,6 +22,8 @@ const emit = defineEmits<{
   clear: [];
   move: [];
   copy: [];
+  "move-to-peer": [];
+  "copy-to-peer": [];
   chmod: [];
   archive: [];
   delete: [];
@@ -89,6 +93,35 @@ const emit = defineEmits<{
       <AppIcon :icon="{ type: 'lucide', value: 'copy' }" :size="15" />
       Copy
     </Button>
+    <template v-if="peerPath">
+      <Button
+        v-if="canCopy"
+        v-tooltip.bottom="`Copy to ${peerPath}`"
+        type="button"
+        severity="secondary"
+        class="h-9"
+        :disabled="busy"
+        @click="emit('copy-to-peer')"
+      >
+        <AppIcon :icon="{ type: 'lucide', value: 'copy-plus' }" :size="15" />
+        Copy to other pane
+      </Button>
+      <Button
+        v-if="canMove"
+        v-tooltip.bottom="`Move to ${peerPath}`"
+        type="button"
+        severity="secondary"
+        class="h-9"
+        :disabled="busy"
+        @click="emit('move-to-peer')"
+      >
+        <AppIcon
+          :icon="{ type: 'lucide', value: 'arrow-right-left' }"
+          :size="15"
+        />
+        Move to other pane
+      </Button>
+    </template>
     <Button
       v-if="canChmod"
       type="button"

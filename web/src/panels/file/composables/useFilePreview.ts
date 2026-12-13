@@ -73,14 +73,16 @@ export function useFilePreview(options: FilePreviewOptions) {
     error.value = null;
   }
 
-  async function select(entry: FileEntry): Promise<void> {
+  // load=false only marks the entry, for when no preview is on screen; load()
+  // fetches it later if the preview opens.
+  async function select(entry: FileEntry, load = true): Promise<void> {
     const current = ++request;
     selected.value = entry;
     content.value = null;
     loading.value = false;
     error.value = null;
     editContent.value = "";
-    if (entry.isDir) return;
+    if (entry.isDir || !load) return;
     if (STREAMED_VIEWERS.has(viewerFor(entry.name, entry.mime))) {
       content.value = { path: entry.path, mime: entry.mime, size: entry.size };
       return;
@@ -102,6 +104,12 @@ export function useFilePreview(options: FilePreviewOptions) {
     } finally {
       if (current === request) loading.value = false;
     }
+  }
+
+  async function load(): Promise<void> {
+    const entry = selected.value;
+    if (entry && !content.value && !loading.value && !error.value)
+      await select(entry);
   }
 
   async function save(): Promise<void> {
@@ -146,6 +154,8 @@ export function useFilePreview(options: FilePreviewOptions) {
     confirmBeforeDiscard,
     reset,
     select,
+    load,
     save,
+    urlFor: (entry: FileEntry) => entryURL(entry),
   };
 }

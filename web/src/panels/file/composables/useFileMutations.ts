@@ -1,3 +1,4 @@
+import { ApiError } from "@/api/client";
 import { runAction } from "@/api/dataSource";
 import type { FileEntry } from "@/types/projection";
 import { describeFileError, type FileFeedback } from "./useFileFeedback";
@@ -137,5 +138,49 @@ export function useFileMutations(options: FileMutationsOptions) {
     );
   }
 
-  return { mkdir, rename, remove, removeMany, chmod };
+  function chown(
+    paths: string[],
+    owner: string,
+    group: string,
+  ): Promise<boolean> {
+    const routeId = routes.chown.value;
+    if (!routeId || paths.length === 0 || (!owner && !group))
+      return Promise.resolve(false);
+    return feedback.run(
+      "chown",
+      () => action(routeId, { paths, owner, group }, routes.baseParams()),
+      { success: "Ownership updated.", after: options.refresh },
+    );
+  }
+
+  // Moves or copies without asking, as a drag or a pane-to-pane transfer does.
+  // A name already taken at the destination is left for the caller to resolve.
+  async function transfer(
+    kind: "move" | "copy",
+    paths: string[],
+    destination: string,
+  ): Promise<"done" | "conflict" | "failed"> {
+    const routeId = kind === "move" ? routes.move.value : routes.copy.value;
+    if (!routeId || paths.length === 0) return "failed";
+    let conflict = false;
+    const noun = paths.length === 1 ? "item" : `${paths.length} items`;
+    const ok = await feedback.run(
+      kind,
+      () =>
+        action(
+          routeId,
+          { paths, destination, overwrite: false },
+          routes.baseParams(),
+        ),
+      {
+        success: `${kind === "move" ? "Moved" : "Copied"} ${noun} to ${destination}.`,
+        after: options.refresh,
+        quiet: (e) => (conflict = e instanceof ApiError && e.status === 409),
+      },
+    );
+    if (ok) return "done";
+    return conflict ? "conflict" : "failed";
+  }
+
+  return { mkdir, rename, remove, removeMany, chmod, chown, transfer };
 }

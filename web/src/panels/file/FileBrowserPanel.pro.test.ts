@@ -41,10 +41,18 @@ const config: FileBrowserConfig & Record<string, unknown> = {
 
 let urls: string[] = [];
 
-function mountPanel(realTransitions = false) {
+let bodies: unknown[] = [];
+
+function mountPanel(
+  realTransitions = false,
+  extra: Record<string, unknown> = {},
+) {
   urls = [];
-  installFetch((url) => {
+  bodies = [];
+  installFetch((url, init) => {
     urls.push(url);
+    if (init?.body) bodies.push(JSON.parse(String(init.body)));
+    if (url.includes("t.files.copy")) return { body: { ok: true } };
     if (url.includes("t.files.search"))
       return {
         body: {
@@ -86,14 +94,14 @@ function mountPanel(realTransitions = false) {
     props: {
       connectionId: "c1",
       source: { routeId: "t.files.list", params: { path: "/srv" } },
-      config,
+      config: { ...config, ...extra },
     },
   });
 }
 
 function names(w: ReturnType<typeof mountPanel>): string[] {
   return w
-    .findAll("button[data-row]")
+    .findAll('[role="row"][data-row]')
     .map((b) => b.attributes("aria-label")!.replace(/^(Open|Select) /, ""));
 }
 
@@ -142,19 +150,29 @@ describe("FileBrowserPanel browsing", () => {
     expect(w.text()).toContain("root");
   });
 
-  it("keeps the list full width until a file is selected", async () => {
+  it("keeps the preview closed until asked for, then remembers it", async () => {
     const w = mountPanel();
     await flushPromises();
-    const panels = () => w.findAll('[data-pc-name="splitterpanel"]');
+    const panels = () =>
+      w.findAll(
+        '[data-pc-name="splitter"] [data-pc-name="splitter"] > [data-pc-name="splitterpanel"]',
+      );
+    const reads = () => urls.filter((u) => u.includes(".read")).length;
+    await w.get('[role="row"][aria-label="file2.txt"]').trigger("click");
+    await flushPromises();
     expect(panels()[1]!.classes()).toContain("hidden");
+    expect(reads()).toBe(0);
 
-    await w.get('button[aria-label="Select file2.txt"]').trigger("click");
+    await w.get('button[aria-label="Show preview pane"]').trigger("click");
     await flushPromises();
     expect(panels()[1]!.classes()).not.toContain("hidden");
+    expect(reads()).toBe(1);
+    expect(localStorage.getItem("shellcn.files.preview")).toBe("true");
 
     await w.get('button[aria-label="Close preview"]').trigger("click");
     await flushPromises();
     expect(panels()[1]!.classes()).toContain("hidden");
+    expect(localStorage.getItem("shellcn.files.preview")).toBe("false");
   });
 
   it("names the bucket at the root and opens a typed path with Ctrl+L", async () => {
@@ -162,7 +180,9 @@ describe("FileBrowserPanel browsing", () => {
     await flushPromises();
     expect(w.get('nav[aria-label="Breadcrumb"]').text()).toContain("my-bucket");
 
-    await w.trigger("keydown", { key: "l", ctrlKey: true });
+    await w
+      .get('nav[aria-label="Breadcrumb"]')
+      .trigger("keydown", { key: "l", ctrlKey: true });
     await flushPromises();
     const input = w.get('input[aria-label="Folder path"]');
     await input.setValue("/srv/app/");
@@ -188,7 +208,7 @@ describe("FileBrowserPanel browsing", () => {
     await flushPromises();
     expect(w.find('[aria-label="Search results"]').exists()).toBe(false);
     expect(
-      w.get('button[aria-label="Select app.conf"]').attributes("aria-current"),
+      w.get('[role="row"][aria-label="app.conf"]').attributes("aria-current"),
     ).toBe("true");
   });
 
@@ -222,7 +242,7 @@ describe("FileBrowserPanel browsing", () => {
   it("opens the shared row menu by right-click and from the keyboard, and gives focus back on close", async () => {
     const w = mountPanel(true);
     await flushPromises();
-    const row = w.get('button[aria-label="Select file2.txt"]');
+    const row = w.get('[role="row"][aria-label="file2.txt"]');
     await row.trigger("contextmenu");
     await flushPromises();
     const menu = () =>
@@ -242,5 +262,39 @@ describe("FileBrowserPanel browsing", () => {
     await new Promise((r) => setTimeout(r, 50));
     await flushPromises();
     expect(document.activeElement).toBe(row.element);
+  });
+
+  it("splits into two panes with F7 and copies a selection to the other one", async () => {
+    const w = mountPanel(false, {
+      writable: true,
+      routes: { ...config.routes, copy: "t.files.copy" },
+    });
+    await flushPromises();
+    await w
+      .get('nav[aria-label="Breadcrumb"]')
+      .trigger("keydown", { key: "F7" });
+    await flushPromises();
+    const panes = () => w.findAll('[role="region"][aria-label$="pane"]');
+    expect(panes()).toHaveLength(2);
+
+    const right = panes()[1]!;
+    await right.get('[role="row"][aria-label="app"]').trigger("click");
+    await flushPromises();
+    const left = panes()[0]!;
+    await left
+      .findAll('input[type="checkbox"]')
+      .find((c) => c.attributes("aria-label") === "Select file2.txt")!
+      .trigger("change");
+    await flushPromises();
+    const copy = left
+      .findAll("button")
+      .find((b) => b.text().includes("Copy to other pane"))!;
+    await copy.trigger("click");
+    await flushPromises();
+    expect(urls.some((u) => u.includes("t.files.copy"))).toBe(true);
+    expect(bodies.at(-1)).toMatchObject({
+      paths: ["/srv/file2.txt"],
+      destination: "/srv/app",
+    });
   });
 });

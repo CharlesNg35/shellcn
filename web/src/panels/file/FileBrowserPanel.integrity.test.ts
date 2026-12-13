@@ -46,13 +46,14 @@ function mountPanel(handler: MockHandler) {
 
 async function openFile(w: ReturnType<typeof mount>, name: string) {
   await w
-    .findAll("li button")
+    .findAll('[role="row"][data-row]')
     .find((b) => b.text().includes(name))!
     .trigger("click");
   await flushPromises();
 }
 
 beforeEach(() => {
+  localStorage.setItem("shellcn.files.preview", "true");
   setActivePinia(createPinia());
   mockEditors.length = 0;
 });

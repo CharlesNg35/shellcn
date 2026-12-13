@@ -1,0 +1,146 @@
+import { computed, type Ref } from "vue";
+import { useLocalStorage } from "@vueuse/core";
+import type { FileEntry } from "@/types/projection";
+import type { FileSortKey } from "../fileTypes";
+
+export type FileColumnKey =
+  | "name"
+  | "kind"
+  | "mode"
+  | "owner"
+  | "modified"
+  | "size";
+
+export interface FileColumn {
+  key: FileColumnKey;
+  label: string;
+  sort: FileSortKey;
+  width: number;
+  min: number;
+  align?: "end";
+  // Present only when some entry carries the value.
+  when?: (e: FileEntry) => boolean;
+  // Container width below which the column is dropped.
+  hideBelow?: number;
+}
+
+const COLUMNS: Record<FileColumnKey, FileColumn> = {
+  name: { key: "name", label: "Name", sort: "name", width: 320, min: 140 },
+  kind: {
+    key: "kind",
+    label: "Kind",
+    sort: "kind",
+    width: 120,
+    min: 70,
+    hideBelow: 640,
+  },
+  mode: {
+    key: "mode",
+    label: "Permissions",
+    sort: "mode",
+    width: 104,
+    min: 80,
+    when: (e) => Boolean(e.mode),
+    hideBelow: 900,
+  },
+  owner: {
+    key: "owner",
+    label: "Owner",
+    sort: "owner",
+    width: 120,
+    min: 70,
+    when: (e) => Boolean(e.owner),
+    hideBelow: 900,
+  },
+  modified: {
+    key: "modified",
+    label: "Modified",
+    sort: "modified",
+    width: 150,
+    min: 90,
+    align: "end",
+    hideBelow: 480,
+  },
+  size: {
+    key: "size",
+    label: "Size",
+    sort: "size",
+    width: 84,
+    min: 60,
+    align: "end",
+  },
+};
+
+const DEFAULT_ORDER: FileColumnKey[] = [
+  "name",
+  "kind",
+  "mode",
+  "owner",
+  "modified",
+  "size",
+];
+
+// Column order and widths, resizable and reorderable and remembered across
+// sessions. Header and rows share one grid template so they always line up.
+export function useFileColumns(
+  entries: Ref<FileEntry[]>,
+  containerWidth: Ref<number>,
+) {
+  const order = useLocalStorage<FileColumnKey[]>(
+    "shellcn.files.columns.order",
+    [...DEFAULT_ORDER],
+  );
+  const widths = useLocalStorage<Partial<Record<FileColumnKey, number>>>(
+    "shellcn.files.columns.widths",
+    {},
+  );
+
+  const present = computed(() => {
+    const has = new Set<FileColumnKey>();
+    for (const col of Object.values(COLUMNS)) {
+      if (!col.when || entries.value.some(col.when)) has.add(col.key);
+    }
+    return has;
+  });
+
+  const columns = computed<FileColumn[]>(() => {
+    const known = order.value.filter((k) => k in COLUMNS);
+    const missing = DEFAULT_ORDER.filter((k) => !known.includes(k));
+    const width = containerWidth.value;
+    return [...known, ...missing]
+      .map((k) => COLUMNS[k])
+      .filter(
+        (c) =>
+          present.value.has(c.key) &&
+          (!c.hideBelow || !width || width >= c.hideBelow),
+      )
+      .map((c) => ({ ...c, width: widths.value[c.key] ?? c.width }));
+  });
+
+  // Fixed widths, then a filler, so a wide panel leaves its spare room after
+  // the last column instead of between the name and the rest.
+  const template = computed(
+    () =>
+      `${columns.value.map((c) => `${c.width}px`).join(" ")} minmax(0, 1fr)`,
+  );
+
+  function resize(key: FileColumnKey, width: number): void {
+    const min = COLUMNS[key].min;
+    widths.value = { ...widths.value, [key]: Math.max(min, Math.round(width)) };
+  }
+
+  function move(key: FileColumnKey, before: FileColumnKey | null): void {
+    if (key === before) return;
+    const rest = order.value.filter((k) => k !== key);
+    const at = before ? rest.indexOf(before) : -1;
+    order.value =
+      at < 0 ? [...rest, key] : [...rest.slice(0, at), key, ...rest.slice(at)];
+  }
+
+  function reset(): void {
+    order.value = [...DEFAULT_ORDER];
+    widths.value = {};
+  }
+
+  return { columns, template, resize, move, reset };
+}

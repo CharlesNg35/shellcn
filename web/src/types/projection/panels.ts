@@ -180,6 +180,7 @@ export interface FileBrowserRoutes {
   move?: string;
   copy?: string;
   chmod?: string;
+  chown?: string;
   archive?: string;
   search?: string;
 }
