@@ -223,8 +223,10 @@ function confirmDialog(page: Page, command: string) {
 }
 
 // Cancels the confirmation dialogs a pasted script opens, one per held
-// command, until none is left. Cancelling one can open the next at once, so
-// each wait is for the cancelled command's own dialog to go.
+// command, until none is left. Cancelling one opens the next in its place, so
+// every click targets the dialog showing one specific command: if that dialog
+// has already been replaced, the click finds nothing and the loop moves on to
+// the one now showing.
 async function cancelDialogs(page: Page): Promise<number> {
   const dialog = page.getByRole("dialog");
   let cancelled = 0;
@@ -238,14 +240,18 @@ async function cancelDialogs(page: Page): Promise<number> {
     const command = (
       await dialog.first().getByRole("listitem").first().innerText()
     ).trim();
-    await dialog.first().getByRole("button", { name: "Cancel" }).click();
-    await expect(
-      page
-        .getByRole("dialog")
-        .getByRole("listitem")
-        .filter({ hasText: new RegExp(`^\\s*${escapeRegExp(command)}\\s*$`) }),
-    ).toHaveCount(0);
-    cancelled++;
+    const showing = dialog.filter({
+      has: page.getByRole("listitem").filter({
+        hasText: new RegExp(`^\\s*${escapeRegExp(command)}\\s*$`),
+      }),
+    });
+    const clicked = await showing
+      .getByRole("button", { name: "Cancel" })
+      .click({ timeout: 2000 })
+      .then(() => true)
+      .catch(() => false);
+    await expect(showing).toHaveCount(0);
+    if (clicked) cancelled++;
   }
   return cancelled;
 }
