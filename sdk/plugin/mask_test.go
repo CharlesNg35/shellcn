@@ -151,11 +151,15 @@ func TestIsSecretKey(t *testing.T) {
 		// sessions, cookies, OTP
 		"session", "user_session", "auth_session", "browserSession", "session_id", "sessionid", "session_key", "session_token",
 		"session_data", "session_hash", "session_payload", "session_value", "PHPSESSID", "auth_cookie", "otp_seed", "otpSeed",
+		// plurals of strong words
+		"secrets", "helm.secrets", "passwords", "db_passwords", "credentials", "private_keys", "privateKeys", "api_keys", "apiKeys", "apikeys",
+		"access_keys", "access_tokens", "accessTokens", "api_tokens", "apiTokens", "refresh_tokens", "cookies",
 	}
 	plain := []string{
 		"public_key", "publicKey", "SSH_PUBLIC_KEY", "key_id", "keyId", "accessKeyId", "primary_key", "PRIMARY_KEY", "foreign_key", "key",
 		"tokens", "passwords_rotated", "bypass", "bypass_count", "passenger", "compass", "author", "auth_mode", "oauth_state",
 		"session_count", "sessions_total", "email", "name", "pwm_channel", "keyboard", "monkey",
+		"password_changed_at", "secret_ttl", "secret_name", "token_type", "max_tokens", "maxTokens", "tokens_used", "token_count", "public_keys", "publicKeys", "ssh_public_keys", "key_ids", "primary_keys", "keys", "monkeys",
 	}
 	for _, name := range secret {
 		if !IsSecretKey(name) {

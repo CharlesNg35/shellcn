@@ -1,6 +1,7 @@
 package plugin
 
 import (
+	"slices"
 	"strings"
 	"unicode"
 )
@@ -23,18 +24,23 @@ import (
 //   - it is a session name: session, a session id, key, token, data, hash,
 //     payload or value, sessid (PHPSESSID); or an OTP seed.
 //
-// Names that only look similar stay readable: public_key, key_id,
-// primary_key, tokens, bypass, passenger, session_count.
+// The plural of a strong word counts too (secrets, passwords, privateKeys,
+// api_tokens). Names that only look similar stay readable: public_key,
+// key_id, primary_key, tokens, max_tokens, bypass, passenger, session_count,
+// and a word about the secret rather than the secret itself
+// (password_changed_at, token_count, secret_name).
 func IsSecretKey(name string) bool {
-	words := keyWords(name)
+	words := singular(keyWords(name))
 	if len(words) == 0 {
 		return false
 	}
 	joined := strings.Join(words, "")
-	for _, w := range words {
+	for i, w := range words {
 		switch w {
 		case "password", "passwd", "passphrase", "secret", "token", "credential", "credentials", "htpasswd", "cookie":
-			return true
+			if i == len(words)-1 || !slices.Contains(aboutWords, words[i+1]) {
+				return true
+			}
 		}
 		if strings.Contains(w, "sessid") {
 			return true
@@ -61,6 +67,36 @@ func IsSecretKey(name string) bool {
 	}
 	return secretKeyName(name, words, joined)
 }
+
+// singular reads the plural of a strong secret word as the word: a
+// "secrets" map or "privateKeys" list holds secrets too. A plural token or
+// key counts only after a word saying what kind it is (api_tokens,
+// access_keys), so max_tokens, tokens and public_keys stay readable.
+func singular(words []string) []string {
+	out := make([]string, len(words))
+	for i, w := range words {
+		out[i] = w
+		prev := ""
+		if i > 0 {
+			prev = words[i-1]
+		}
+		switch {
+		case w == "secrets" || w == "passwords" || w == "passphrases" || w == "passwds" || w == "cookies":
+			out[i] = strings.TrimSuffix(w, "s")
+		case strings.HasSuffix(w, "keys") && (slices.Contains(secretKeyKinds, strings.TrimSuffix(w, "keys")) || slices.Contains(secretKeyKinds, prev)):
+			out[i] = strings.TrimSuffix(w, "s")
+		case strings.HasSuffix(w, "tokens") && (slices.Contains(tokenKinds, strings.TrimSuffix(w, "tokens")) || slices.Contains(tokenKinds, prev)):
+			out[i] = strings.TrimSuffix(w, "s")
+		}
+	}
+	return out
+}
+
+// aboutWords after a secret word name something about the secret, not the
+// secret itself: password_changed_at, token_count, secret_ttl.
+var aboutWords = []string{"count", "counts", "total", "used", "rotated", "rotation", "changed", "updated", "created", "expires", "expiry", "expired", "expiration", "at", "age", "ttl", "length", "len", "policy", "type", "kind", "mode", "enabled", "required", "set", "limit", "max", "min", "name", "names", "ref", "path", "file"}
+
+var tokenKinds = []string{"api", "access", "auth", "refresh", "bearer", "session", "oauth", "id", "personal", "bot", "client", "secret", "service", "registration", "bootstrap"}
 
 var secretKeyKinds = []string{"api", "access", "secret", "signing", "encryption", "private", "auth", "master", "license", "client"}
 
