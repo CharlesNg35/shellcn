@@ -29,8 +29,8 @@ type LogWindow struct {
 // for defTail.
 func ParseLogWindow(rc *RequestContext, now time.Time, defTail int) (LogWindow, error) {
 	var w LogWindow
-	switch since := strings.TrimSpace(rc.ParamOrQuery("since")); {
-	case since == "" || since == "all":
+	switch since := strings.TrimSpace(rc.ParamOrQuery("since")); since {
+	case "", "all":
 	default:
 		if d, err := time.ParseDuration(since); err == nil && d > 0 {
 			w.Since, w.Ago = now.Add(-d), d
