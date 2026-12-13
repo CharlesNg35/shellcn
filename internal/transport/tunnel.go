@@ -3,6 +3,7 @@ package transport
 import (
 	"context"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -164,6 +165,11 @@ const DefaultTunnelMessageLimit int64 = 1 << 20
 // most one stream window (256 KiB) and its header is written on its own.
 const MinTunnelMessageLimit int64 = 256 << 10
 
+// ErrTunnelMessageTooBig ends a tunnel whose peer sent a message over the
+// read limit; the gateway reports it so the disconnect is audited as a limit
+// violation, not a normal one.
+var ErrTunnelMessageTooBig = errors.New("tunnel message over the read limit")
+
 // TunnelMessageLimit is limit, or the default when it is not positive, raised
 // to the floor so a configured value can never break the tunnel.
 func TunnelMessageLimit(limit int64) int64 {
@@ -171,6 +177,16 @@ func TunnelMessageLimit(limit int64) int64 {
 		return DefaultTunnelMessageLimit
 	}
 	return max(limit, MinTunnelMessageLimit)
+}
+
+// TunnelYamuxConfig is the yamux setup both tunnel ends use. Its stream
+// window bounds the largest websocket message, so MinTunnelMessageLimit must
+// stay at or above it.
+func TunnelYamuxConfig() *yamux.Config {
+	cfg := yamux.DefaultConfig()
+	cfg.EnableKeepAlive = true
+	cfg.LogOutput = io.Discard
+	return cfg
 }
 
 // TunnelConn adapts a tunnel websocket to a byte stream. NetConn lifts the
@@ -203,12 +219,9 @@ func ServeGatewayTunnel(ctx context.Context, c *websocket.Conn, connectionID str
 		}
 	}()
 
-	nc := TunnelConn(tunnelCtx, c, limit)
+	nc := &readErrConn{Conn: TunnelConn(tunnelCtx, c, limit)}
 
-	cfg := yamux.DefaultConfig()
-	cfg.EnableKeepAlive = true
-	cfg.LogOutput = io.Discard
-	sess, err := yamux.Client(nc, cfg)
+	sess, err := yamux.Client(nc, TunnelYamuxConfig())
 	if err != nil {
 		return false, err
 	}
@@ -245,5 +258,35 @@ func ServeGatewayTunnel(ctx context.Context, c *websocket.Conn, connectionID str
 	}
 
 	<-sess.CloseChan()
-	return registration.Release().WasActive, nil
+	wasActive := registration.Release().WasActive
+	if err := nc.readErr(); errors.Is(err, websocket.ErrMessageTooBig) {
+		return wasActive, fmt.Errorf("%w (%d bytes)", ErrTunnelMessageTooBig, TunnelMessageLimit(limit))
+	}
+	return wasActive, nil
+}
+
+// readErrConn remembers why reading stopped: yamux closes its session on a
+// read error without saying which.
+type readErrConn struct {
+	net.Conn
+	mu  sync.Mutex
+	err error
+}
+
+func (c *readErrConn) Read(p []byte) (int, error) {
+	n, err := c.Conn.Read(p)
+	if err != nil {
+		c.mu.Lock()
+		if c.err == nil {
+			c.err = err
+		}
+		c.mu.Unlock()
+	}
+	return n, err
+}
+
+func (c *readErrConn) readErr() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.err
 }

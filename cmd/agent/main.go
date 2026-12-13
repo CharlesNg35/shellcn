@@ -206,11 +206,7 @@ func serve(ctx context.Context, logger *slog.Logger, connectURL, token string, i
 
 	nc := transport.TunnelConn(tunnelCtx, c, transport.DefaultTunnelMessageLimit)
 
-	cfg := yamux.DefaultConfig()
-	cfg.EnableKeepAlive = true
-	cfg.LogOutput = io.Discard
-
-	sess, err := yamux.Server(nc, cfg)
+	sess, err := yamux.Server(nc, transport.TunnelYamuxConfig())
 	if err != nil {
 		return fmt.Errorf("yamux: %w", err)
 	}

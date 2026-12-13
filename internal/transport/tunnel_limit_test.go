@@ -3,6 +3,7 @@ package transport_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -99,9 +100,34 @@ func TestTunnelRejectsOversizedMessage(t *testing.T) {
 	c.CloseRead(ctx)
 	_ = c.Write(ctx, websocket.MessageBinary, make([]byte, transport.MinTunnelMessageLimit+1))
 	select {
-	case <-done:
+	case err := <-done:
+		if !errors.Is(err, transport.ErrTunnelMessageTooBig) {
+			t.Fatalf("teardown error = %v, want ErrTunnelMessageTooBig", err)
+		}
 	case <-ctx.Done():
 		t.Fatal("the gateway kept the tunnel open after an oversized message")
+	}
+}
+
+// A normal disconnect is not reported as a limit violation.
+func TestTunnelClosedByThePeerEndsWithoutError(t *testing.T) {
+	c, _, done := gatewayTunnel(t, transport.MinTunnelMessageLimit)
+	_ = c.Close(websocket.StatusNormalClosure, "bye")
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("teardown error = %v, want nil", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the gateway kept the tunnel open after the peer closed it")
+	}
+}
+
+// The floor must admit the largest message yamux writes: one frame body of a
+// full stream window. Raising the window without the floor breaks tunnels.
+func TestTunnelMessageFloorCoversTheYamuxWindow(t *testing.T) {
+	if window := int64(transport.TunnelYamuxConfig().MaxStreamWindowSize); transport.MinTunnelMessageLimit < window {
+		t.Fatalf("MinTunnelMessageLimit %d < the tunnel's yamux stream window %d", transport.MinTunnelMessageLimit, window)
 	}
 }
 
