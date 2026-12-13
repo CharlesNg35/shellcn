@@ -197,6 +197,7 @@ async function onReconnect(): Promise<void> {
           :unit="g.unit"
           :warn-at="g.warnAt"
           :critical-at="g.criticalAt"
+          :lower-is-worse="g.lowerIsWorse"
           :color-index="i"
         />
       </div>

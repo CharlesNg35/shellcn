@@ -4,6 +4,7 @@ import type { FileContent, FileEntry } from "@/types/projection";
 import { useDirtyGuard } from "../../shared/useDirtyGuard";
 import { useCloseGuard } from "@/panels/core/closeGuard";
 import { languageFor, viewerFor } from "../fileTypes";
+import type { PrivilegedSave } from "../../shared/usePrivilegedSave";
 import type { FileFeedback } from "./useFileFeedback";
 import type { FileRoutes } from "./useFileRoutes";
 
@@ -12,6 +13,9 @@ export interface FilePreviewOptions {
   routes: FileRoutes;
   feedback: FileFeedback;
   afterSave: (entry: FileEntry) => Promise<void>;
+  // privileged asks for the typed name before the first save of each opened
+  // file; editing waits until it knows whether the write route needs it.
+  privileged: Pick<PrivilegedSave, "ready" | "confirm">;
 }
 
 const STREAMED_VIEWERS = new Set(["image", "pdf", "audio", "video"]);
@@ -24,6 +28,7 @@ export function useFilePreview(options: FilePreviewOptions) {
   const loading = ref(false);
   const error = ref<string | null>(null);
   let request = 0;
+  let confirmedPath: string | null = null;
 
   const canEdit = computed(
     () =>
@@ -31,7 +36,8 @@ export function useFilePreview(options: FilePreviewOptions) {
       content.value?.encoding === "utf8" &&
       !content.value.truncated &&
       Boolean(selected.value) &&
-      !selected.value?.isDir,
+      !selected.value?.isDir &&
+      options.privileged.ready.value,
   );
   const dirty = computed(
     () => canEdit.value && editContent.value !== (content.value?.content ?? ""),
@@ -65,6 +71,8 @@ export function useFilePreview(options: FilePreviewOptions) {
     return entryURL(entry, { inline: "1" });
   });
 
+  // A listing reload resets the preview too, so only opening another file
+  // forgets that this one's save was confirmed.
   function reset(): void {
     request += 1;
     selected.value = null;
@@ -77,6 +85,7 @@ export function useFilePreview(options: FilePreviewOptions) {
   // fetches it later if the preview opens.
   async function select(entry: FileEntry, load = true): Promise<void> {
     const current = ++request;
+    if (entry.path !== confirmedPath) confirmedPath = null;
     selected.value = entry;
     content.value = null;
     loading.value = false;
@@ -116,6 +125,10 @@ export function useFilePreview(options: FilePreviewOptions) {
     const routeId = routes.write.value;
     const entry = selected.value;
     if (!routeId || !entry || !dirty.value) return;
+    if (confirmedPath !== entry.path) {
+      if (!(await options.privileged.confirm(routeId))) return;
+      confirmedPath = entry.path;
+    }
     await feedback.run(
       "save",
       async () => {

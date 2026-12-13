@@ -208,32 +208,22 @@ func podLogOptions(rc *plugin.RequestContext) (*corev1.PodLogOptions, error) {
 		Previous:   boolParam(rc, "previous", false),
 		Timestamps: boolParam(rc, "timestamps", false),
 	}
-	if tail := intParam(rc, "tail"); tail > 0 {
-		t := int64(tail)
-		opts.TailLines = &t
-	}
-	if err := applyLogSince(opts, strings.TrimSpace(param(rc, "since"))); err != nil {
+	window, err := plugin.ParseLogWindow(rc, time.Now(), 0)
+	if err != nil {
 		return nil, err
 	}
-	return opts, nil
-}
-
-// applyLogSince accepts a relative duration ("15m", "1h30m") or an RFC 3339
-// time, matching what the Docker-family log routes accept.
-func applyLogSince(opts *corev1.PodLogOptions, since string) error {
-	if since == "" {
-		return nil
+	if window.Tail > 0 {
+		t := int64(window.Tail)
+		opts.TailLines = &t
 	}
-	if d, err := time.ParseDuration(since); err == nil && d > 0 {
-		secs := int64(d.Seconds())
+	switch {
+	case window.Ago > 0:
+		secs := int64(window.Ago.Seconds())
 		opts.SinceSeconds = &secs
-		return nil
+	case !window.Since.IsZero():
+		opts.SinceTime = &metav1.Time{Time: window.Since}
 	}
-	if t, err := time.Parse(time.RFC3339Nano, since); err == nil {
-		opts.SinceTime = &metav1.Time{Time: t}
-		return nil
-	}
-	return fmt.Errorf("%w: since must be a duration such as 15m or an RFC 3339 time", plugin.ErrInvalidInput)
+	return opts, nil
 }
 
 // PodContainers lists a pod's containers (init then app) as options for a stream

@@ -6,6 +6,7 @@ import { useConfirmAction } from "@/composables/useConfirmAction";
 import { formatDurationSeconds } from "@/lib/format";
 import type { KVPanelConfig } from "@/types/projection";
 import { keyLabel, keyParams, structuredValueError } from "../kvValue";
+import type { PrivilegedSave } from "../../shared/usePrivilegedSave";
 import type { KVDetail, KVEntry, KVNewKey } from "./types";
 import type { useKVKeyOps } from "./useKVKeyOps";
 import type { useKVKeys } from "./useKVKeys";
@@ -24,6 +25,9 @@ export interface KVWritesOptions {
   activate: (entry: KVEntry | null) => void;
   notifyError: (summary: string, e: unknown) => void;
   afterCreate: () => void;
+  // privileged asks for the typed name before a write through a privileged
+  // route; a privileged delete asks it instead of the plain delete dialog.
+  privileged: Pick<PrivilegedSave, "confirm" | "privileged">;
 }
 
 // Every change a key panel sends: saving a value, creating, deleting,
@@ -64,6 +68,7 @@ export function useKVWrites(o: KVWritesOptions) {
         value: loaded.value ?? "",
       };
     if (force) body.force = true;
+    if (!(await o.privileged.confirm(routeId))) return;
     saving.value = true;
     try {
       await runFormAction(
@@ -156,6 +161,7 @@ export function useKVWrites(o: KVWritesOptions) {
       o.notifyError("Create failed", invalid);
       return;
     }
+    if (!(await o.privileged.confirm(routeId, "Create"))) return;
     saving.value = true;
     try {
       await runFormAction(
@@ -181,6 +187,7 @@ export function useKVWrites(o: KVWritesOptions) {
   async function remove(entry: KVEntry): Promise<void> {
     const routeId = config.value?.deleteRouteId;
     if (!routeId) return;
+    if (!(await o.privileged.confirm(routeId, "Delete"))) return;
     saving.value = true;
     try {
       await runFormAction(
@@ -206,6 +213,10 @@ export function useKVWrites(o: KVWritesOptions) {
   function confirmRemove(): void {
     const entry = selected.value;
     if (!entry || !config.value?.deleteRouteId) return;
+    if (o.privileged.privileged(config.value.deleteRouteId)) {
+      void remove(entry);
+      return;
+    }
     confirmDanger({
       header: "Delete key?",
       message: `Delete "${keyLabel(entry)}"? This cannot be undone.`,

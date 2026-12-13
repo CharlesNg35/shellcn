@@ -127,6 +127,22 @@ export async function expandTree(page: Page, path: string[]): Promise<void> {
   }
 }
 
+// A privileged save asks for a typed phrase on top of whatever dialog is open.
+export async function confirmTypedName(page: Page): Promise<void> {
+  const dialog = page
+    .getByRole("dialog")
+    .filter({ has: page.locator("label strong") })
+    .last();
+  const phrase = dialog.locator("label strong");
+  await expect(phrase).toBeVisible({ timeout: 20_000 });
+  await dialog
+    .getByRole("textbox")
+    .last()
+    .fill(await phrase.innerText());
+  await page.keyboard.press("Enter");
+  await expect(dialog).toBeHidden({ timeout: 20_000 });
+}
+
 export async function openTreeItem(page: Page, name: string): Promise<void> {
   const item = treeItem(page, name);
   await expect(item).toBeVisible({ timeout: 20_000 });

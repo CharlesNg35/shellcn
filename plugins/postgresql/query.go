@@ -80,8 +80,8 @@ func queryStream(rc *plugin.RequestContext, client plugin.ClientStream) error {
 	if err != nil {
 		return err
 	}
-	database := paramOf(rc, "database")
-	schema, err := pgIdent.Optional(paramOf(rc, "schema"))
+	database := rc.ParamOrQuery("database")
+	schema, err := pgIdent.Optional(rc.ParamOrQuery("schema"))
 	if err != nil {
 		return err
 	}

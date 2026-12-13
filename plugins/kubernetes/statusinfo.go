@@ -140,7 +140,7 @@ func orDefault(v, def string) string {
 
 func podContainersTab() plugin.Panel {
 	return plugin.Panel{
-		Key: "containers", Label: "Containers", Icon: lucide("boxes"), Type: plugin.PanelTable,
+		Key: "containers", Label: "Containers", Icon: plugin.Lucide("boxes"), Type: plugin.PanelTable,
 		Source: &plugin.DataSource{RouteID: "kubernetes.pod.container.status", Params: podRefParams(nil)},
 		Config: plugin.TableConfig{
 			Columns: []plugin.Column{
@@ -204,7 +204,7 @@ func conditionRows(o obj) []Row {
 func nodeConditionsTab() plugin.Panel {
 	rel := func(c *plugin.Column) { c.Type = plugin.ColumnRelativeTime }
 	return plugin.Panel{
-		Key: "conditions", Label: "Conditions", Icon: lucide("heart-pulse"), Type: plugin.PanelTable,
+		Key: "conditions", Label: "Conditions", Icon: plugin.Lucide("heart-pulse"), Type: plugin.PanelTable,
 		Source: &plugin.DataSource{RouteID: "kubernetes.node.conditions", Params: map[string]string{"name": "${resource.name}"}},
 		Config: plugin.TableConfig{
 			Columns: []plugin.Column{

@@ -14,7 +14,8 @@ Requirements: Go 1.26.12 or later; grpc 1.83.
 ### Upgrade checklist
 
 1. `go get github.com/charlesng35/shellcn/sdk@v0.2.0 && go mod tidy`.
-2. Fix the compile errors under "Breaking: Go API" (at most three removals).
+2. Fix the compile errors under "Breaking: Go API" (three removals and two
+   type changes).
 3. Run your manifest test (`plugintest.ValidatePlugin`) and fix what the
    stricter validation reports ("Breaking: manifest validation").
 4. Read "Behaviour changes", then adopt the new APIs where they replace
@@ -73,6 +74,7 @@ to `TerminalDrainGrace` (2 s). For an upstream that is not a `Channel`, use
 | `grpcplugin.ServeConn(broker, srv) uint32` | `ServeConn(broker, srv, owned ...io.Closer) *Served`: use `.ID` for the broker id. The server serves one Pipe and stops itself; `owned` is closed if the peer never opens it. `grpcplugin.Serve` serves any services the same way. Only plugins that broker their own conns call it. |
 | `RemoteDesktopConfig.Audio` | Removed (it was never wired). `ViewOnlyField` names a bool config field that makes the plugin drop input. |
 | `Schema.ValidateValues` returned the first problem as plain text | Returns `*ValidationError` carrying every `FieldError`. Match it with `errors.Is(err, plugin.ErrInvalidInput)` or `plugin.FieldErrorsFrom(err)`, never on the text. |
+| `WarnAt`/`CriticalAt float64` on `UsageSpec`, `MetricGauge` and `MetricSeries`, where 0 meant unset | `*float64`: write `WarnAt: plugin.Threshold(80)`. nil is unset and 0 is a threshold like any other, so "critical at 0 free" can be expressed; the JSON carries `0` when set. |
 
 ### Breaking: manifest validation
 
@@ -109,6 +111,56 @@ manifest, but they are listed with each field.
   except actions that only open a dock or dialog panel, open a URL or type into
   a terminal. The default phrase is the resource name, then the record's
   `ref.name`/`id`/`uid`/`_id`/`name`/`key`.
+- **Privileged panel saves.** A `FormPanelConfig.SubmitRouteID` or
+  `CodeEditorConfig.SaveRouteID` naming a `RiskPrivileged` route now makes the
+  user type the resource name (else the connection name) before the save, as a
+  privileged action does. The projection carries those routes in
+  `privilegedRoutes`.
+- **Bad cursors.** `OffsetCursor` answers `ErrInvalidCursor` ("invalid
+  cursor", still `ErrInvalidInput`) instead of "cursor must be an offset", and
+  ignores surrounding spaces.
+- **Hidden fields are checked and stripped.** The request decides what a
+  `VisibleWhen` hides, so a hidden field's value is now checked for its type
+  and unknown keys (it is never required), and the route gate removes it before
+  the handler runs: `Bind`, `Body` and `Uploads`, and the body an external
+  plugin receives, only carry fields the form would show, at any depth and for
+  JSON and multipart requests alike (`Bind` decodes the stripped values, not
+  the raw form). Numbers keep their exact text in `Body`. The browser never
+  sends hidden fields, so users see no change.
+- **Choices are single values.** A select or radio value must be text, a
+  number or a boolean, and each multi-select item too: `{"$ne": ""}`, `[]` or
+  `{}` are refused. With static `Options` the gateway also checks membership;
+  for an `OptionsSource` it cannot, so check it with `plugin.CheckChoice`.
+  `FieldJSON`, and arrays and maps without an `Item`, stay free-form by design.
+- **Internal stream errors are hidden.** A stream that ends with an error the
+  client may not read (a 5xx other than 503 and 501, as for HTTP) closes with
+  1011 and `Internal Server Error (ref <request id>)`; the error is logged and
+  audited under that ref, also when the stream's session fails to open. Typed
+  errors (`ErrForbidden`, `ErrUnavailable`, ...) still close with their
+  message. This covers built-in and external plugins. Only an admin's view of
+  a user's audit trail shows the error text; a user's own activity
+  (`/api/audit/me`) and the AI assistant's view of recent operations never
+  do, for streams and HTTP alike: they show a failure's ref only.
+- **Console errors follow the same rule.** A query console's failure frame
+  shows a typed error's message, and an untyped one only when
+  `QueryStream.OwnError` says it is the backend's own answer (a syntax error);
+  anything else reads `Internal Server Error (ref …)` and its audit row
+  carries the ref. `QueryStream` with `ReadOnly` or `RequireConfirm` and no
+  `Query` refuses every request instead of running it unchecked.
+- **Privileged saves fail closed.** Form, code editor, file editor, editable
+  table and KV saves are disabled until the connection's projection has
+  loaded. A table insert, update or delete, a KV write, create, delete, expiry,
+  rename, copy or member change, and a file editor save through a
+  `RiskPrivileged` route now ask for the typed name too (once per staged
+  commit, and once per opened file); a privileged delete replaces the plain
+  delete dialog. The file browser's upload, new folder, rename and delete keep
+  their own dialogs without the typed name.
+- **Empty lists and objects for scalar fields.** Schema validation (the route
+  gate and the connection form) now refuses `[]` and `{}` for a toggle, text or
+  number field ("Must be true or false.", "Must be text.") instead of treating
+  them as blank. An empty `[]` for a multi-select is still blank. Input keys
+  must match a field key exactly: `ALL`, `ſelector` or a Kelvin-sign `K` are
+  refused as unknown, although `encoding/json` would bind them to the field.
 
 ### New APIs
 
@@ -117,17 +169,30 @@ manifest, but they are listed with each field.
 | Errors | `ErrTooLarge` (413), `ErrAgentUnavailable` (503, "the agent for this connection is offline"; also `ErrUnavailable`), `UserMessage(err)` for display text, `ValidationError`/`FieldError`/`FieldErrorsFrom`. All of them cross the plugin boundary unchanged. |
 | Critical routes | `Route.Critical: true` makes every request critical: the user types the phrase, and AI tools ask even under auto-approve. Only on `RiskDestructive` routes. |
 | Conditional criticality | `Route{Risk: RiskDestructive, Input: ..., CriticalWhen: &plugin.Condition{AnyOf: []plugin.Rule{{Field: "all", Op: plugin.OpEq, Value: true}}}}`: delete-all is critical, delete-by-ids is not, on one route. It is judged on the values the handler reads (`Schema.RequestValues`: a null, or `""` for a field with a default, counts as absent; then the defaults of shown fields; then an absent toggle as `false`), in the browser and in the AI tools alike; the AI tools send that same body. `Route.IsCritical(input)`, `NeedsTypedConfirm(action, input)` and `Condition.Matches(values)` evaluate it. Not together with `Critical`, and only over `Input` fields. |
+| Action risk | `Action{RouteID: "db.exec", Risk: plugin.RiskDestructive}` confirms that action as destructive although its route is a write; it can only raise the route's risk. It is a presentation hint only: authorization, audit and AI tool exposure all follow the route's risk, so guard an operation with its route. `RiskLevel.Rank()` orders the levels. |
 | Confirm templates | `Action{Target: "${input.ids}", ConfirmPhrase: "${connection.name}", ConfirmText: "Delete ${input.ids} from ${connection.name}?"}`. The tokens are `${record.<field>}`, `${resource.<kind\|scope\|namespace\|name\|uid>}` (the object the action targets: the row's `ref` on a row action), `${panel.<same keys>}` (the resource the hosting panel shows, also usable in params and bodies), `${input.<non-secret Input field>}` and `${connection.<id\|name\|protocol>}`. A token that does not resolve falls back to the default wording. A literal `ConfirmPhrase` (`"flush_all"`) works with no target at all. |
 | Redaction | `Route.Redact: []string{"config.*password*", "auth.token"}` masks values before they leave the gateway (HTTP and AI tools); every segment matches regardless of case, and the last one may be a glob in which `*` spans `/` and `.` (it matches `app/db/password`). For name/value rows use `Route.RedactWhen: []plugin.RedactWhen{{Field: "value", When: plugin.Condition{AnyOf: []plugin.Rule{{Field: "name", Op: plugin.OpContains, Value: "password"}, {Field: "sensitive", Op: plugin.OpEq, Value: true}}}}}`. String comparisons in `When` ignore case, so this masks `DB_PASSWORD` and `Password`. A write that echoes the mask back is refused. `RedactResult(result, rt.Redaction())`, `EchoesRedactedValue(body, plugin.RedactionOf(routes))`. |
 | Secret detail fields | `ObjectDetailField{Redacted: true}` requires an unconditional `Redact` path on the source route; a `RedactWhen` rule does not count. `Reveal` names a `GET`, `RiskPrivileged`, `RevealsSecret` route returning `{"value": ...}`. |
 | Logs lines | `plugin.WriteLogLine(client, plugin.LogLine{Source: pod, At: ts, Text: msg})` writes `[source] <RFC 3339> text` with line breaks escaped, the format the viewer parses. Notices: `plugin.WriteLogNotice(client, "No messages yet")`. `LogStreamConfig{Since: true, Tail: true}` when the source honours `since`/`tail`. |
 | Audit detail | `rc.AuditDetail("paths", "/srv/a.txt")` adds what a route's JSON body asked for (targets, new and previous values) to that route's own audit event, which otherwise records only path parameters; a path parameter keeps its value on a clash, and it is recorded on failures too. External plugins send it back on `InvokeResponse.audit_detail` (or on the error's `ErrorDetail`), and the gateway cleans it again. Keys are `[A-Za-z0-9._-]`, at most 64 characters; at most 32 keys; values lose control and format characters and are cut to 2048 runes (`AuditDetailMaxKeys`/`MaxKey`/`MaxValue`, `CleanAuditDetail`). **Never put secrets in it.** `rc.Audit` stays for operations inside a stream. |
-| Config | `cfg.BoolOr("read_only", true)` for toggles that default to on. |
+| Sessions | `plugin.SessionAs[*Session](rc.Session, missing, checks...)` resolves the plugin's own session through the core's borrowed handle (a plain type assertion fails on it). It never returns a zero session with a nil error: with no match it returns `missing`, or `ErrSessionUnavailable` when that is nil. |
+| Icons | `plugin.Lucide("trash-2")` instead of `plugin.Icon{Type: plugin.IconLucide, Value: "trash-2"}`. |
+| Read-only connections | `plugin.CheckWritable(opts.ReadOnly)` returns `ErrReadOnly` (forbidden, "read-only mode blocks write operations"). |
+| Audit results | `plugin.AuditResultFor(err, plugin.ErrorIs(errNeedsReview), plugin.ErrorAs[confirmErr])`: allowed for nil, denied for a forbidden error or a matching one, error otherwise. |
+| Config | `cfg.BoolOr("read_only", true)`, `cfg.StringOr("tls_mode", "disable")` (trimmed), `cfg.IntIn("row_limit", 100, 1, plugin.MaxPageLimit)` (`100` or `"100"`; clamped to both bounds, which are both required; the default when absent or not a number), `cfg.Duration("timeout", 30*time.Second)` (`"45s"`, or seconds as `10` or `"10"`; clamped to `MaxConfigDuration`, one year; the default when absent, unreadable or not positive, and at least 1ns for a positive value, so never negative or zero), `cfg.List("hosts")` / `SplitList(raw)` (comma, tab or line separated), `ParseOptionalDuration(raw, "retention")` (blank or `0` is none). |
+| Config forms | Package `plugin/fields`: `fields.TLSGroup(clientCertKey, protocol)`, `fields.TLSModeSelect()`, `fields.CACertificateField()`, `fields.ClientCertificateField(key, protocol)`, `fields.TLSSettings(cfg, host, clientPEM)`, `fields.InlineAuth(mode, credentialKeys...)`, `fields.StoredAuth(mode, credentialKey)`, `fields.StoredCredential(key, label, kind, protocol)`, `fields.ReadOnlyToggle(help)`, `fields.Timeout(key, label, def)`, `fields.Limit(key, label, def, max)`, `fields.Equals`, `fields.TLSEnabled()`, `fields.TLSVerified()`. Each returns a plain `Field` or `Condition` to adjust. |
+| TLS | `plugin.TLSSettings{Mode, Host, CACertificate, ClientCertificate}.Config()` builds the client `*tls.Config` with libpq `sslmode` meaning (nil when disabled): `require` encrypts without verifying, or verifies the chain when a CA is given; `verify-ca` verifies the chain against the CA (the system pool without one) but not the host name; `verify-full` verifies both and refuses an empty `Host`. The client certificate is one PEM with its key. |
+| HTTP upstreams | `plugin.ErrorForHTTPStatus(resp.StatusCode, msg, overrides)` turns an upstream status into the typed error the gateway answers with the same status (422 is invalid input, 429 unavailable, an unmapped status unavailable naming it; a 3xx other than 304 is an unexpected redirect, and only 2xx and 304 are no error); `HTTPStatusFor(err)` is the reverse, the table the gateway itself uses. |
+| Route values | `rc.ParamOrQuery("database")` reads the path param or, when the route does not declare it, the `p.database` query value generic panels send. |
+| Query consoles | `plugin.QueryStream[Req]{Policy: plugin.QueryPolicy{ReadOnly, RequireConfirm, ConfirmMessage, Writes, NeedsReview}, Query, Run, OwnError, AuditParams, ErrorFields}.Serve(rc, client)`: one JSON request per frame, checked against the policy, run, audited and answered; an unconfirmed query is answered with `requiresConfirmation` and the message, a frame that is not JSON once with `InvalidQueryRequest` before the stream ends. `ErrNeedsConfirmation`, `QueryPolicy.Check`. The policy fails closed: `ReadOnly` without `Writes` refuses every query, and `RequireConfirm` without `NeedsReview` or `Writes` asks for every one; either flag without `Query` refuses every request. |
+| Public errors | `msg, ref := plugin.PublicError(err, own)` is the text a client may see, by the gateway's rule: a typed error whose status exposes it (`plugin.ExposesStatus`: below 500, 501, 503), a held confirmation, or one `own` reports as the backend's own answer reads as `UserMessage`; anything else is `Internal Server Error (ref …)` with a new ref to audit the real error under. |
 | Config checks | `CheckConfig(ctx, config) ([]FieldError, error)` (`ConfigChecker`) adds per-field errors the schema cannot express at save. |
 | Probes | `Field.Probe` (top-level fields, a label, non-secret `Target` keys) with `ProbeConfig(ctx, req)` (`ConfigProber`): the form fetches a server identity through the gateway for the user to confirm. |
 | Trust on first use | Return `&plugin.UntrustedError{Challenge: plugin.TrustChallenge{Field: "tls_fingerprint", Value: fp, Kind: "certificate"}}` from `HealthCheck`; the user reviews and pins it. `Field.Pin: true` must mark the target field (a top-level, non-secret text field), and the value passes the field's validators. |
-| Metrics | `plugin.ServeMetrics(rc, client, interval, sample)` (stamps `ts` at sample start, backs off on errors), `CounterRates` with `RatePair`. |
-| Table data | `PageRows(rc, rows, defaultSort...)` (filter, multi-sort and page in memory), `QueryRows`, `SliceRows`, `OffsetCursor`, `WhereRows`, `CompareCells`, `ColumnFilter`/`ParseColumnFilter`, `Column.Filterable`, `PageRequest.Where`, `TableConfig.MenuActionIDs`, `TableConfig.SQLCopy`. |
+| Logs windows | `w, err := plugin.ParseLogWindow(rc, time.Now(), 200)` reads the viewer's `since` (a duration, an RFC 3339 resume time, or `all`; `w.Ago` keeps a duration for sources with a relative window) and `tail` (up to `MaxLogTail`, or `all`). For a source read by polling, `plugin.FollowLogs(rc, client, w, 5*time.Second, fetch)` writes the window's last `Tail` lines, then polls `fetch(ctx, since)` from the newest time sent and writes only lines not sent yet, so the source may return lines at exactly `since`. |
+| Metrics | `plugin.ServeMetrics(rc, client, interval, sample)` (stamps `ts` at sample start, backs off on errors), `CounterRates` with `RatePair`. `LowerIsWorse: true` on a `MetricGauge`, `MetricSeries` or `UsageSpec` (free space, hit ratio) warns at or below `WarnAt` and is critical at or below `CriticalAt`; the validator rejects thresholds in the wrong order for their direction. Set a threshold with `plugin.Threshold(v)`; 0 is valid. |
+| Dynamic choices | `plugin.CheckChoice("namespace", value, live)` returns a field `ValidationError` unless the value (each item, for a list) is one of the live options, for fields whose options come from an `OptionsSource`. |
+| Table data | `PageRows(rc, rows, defaultSort...)` (filter, multi-sort and page in memory), `QueryRows`, `SliceRows`, `OffsetCursor`, `TokenCursor{Token, Offset}.Encode()` / `DecodeTokenCursor` (an upstream continuation token plus rows into its page; a bare number is read as an offset), `ScanBudget(rc, limit)` (how far a bounded scan must read to reach the requested page), `ErrInvalidCursor`, `WhereRows`, `CompareCells`, `ColumnFilter`/`ParseColumnFilter`, `Column.Filterable`, `PageRequest.Where`, `TableConfig.MenuActionIDs`, `TableConfig.SQLCopy`. |
 | Panels | `PanelDocument` + `DocumentConfig`, `QueryEditorConfig{Controls, RunAtCursor, Explain}`, `CodeEditorConfig.OriginalKey` (409 on a concurrent change; `force` overrides), `KVConfig.Members*RouteID`, `GraphLayoutLR`/`TB`, `RemoteDesktopConfig.ViewOnlyField`, `Field.OptionValue`/`OptionLabel`. |
 | Terminal | `ServeTerminal(client, ch)`, `NewTerminalBridge`, `TerminalDrainGrace`. |
 | Tests | `plugintest.OpenStream(t, rc, handler)` with `Send`/`Next`/`Request`, instead of hand-written pipes. |
@@ -138,8 +203,5 @@ manifest, but they are listed with each field.
 - Partial-string masking (URL userinfo), `Reveal` for table cells, show-once
   responses for created keys and tokens, and column-pattern masking for query
   results stay plugin-side.
-- `Since` takes a duration or a time only (no cursor), and there is no shared
-  `tail` helper.
-- Metric thresholds assume that higher is worse.
 - The server does not re-check typed confirmation on HTTP requests; it is part
   of the confirm dialog. The AI tools enforce criticality on the server.

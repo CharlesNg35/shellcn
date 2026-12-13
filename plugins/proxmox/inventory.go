@@ -11,7 +11,7 @@ func haResource() plugin.ResourceType {
 		Detail: plugin.DetailView{
 			Header: plugin.HeaderSpec{Title: "${resource.name}", StatusField: "state", Severities: statusSeverities},
 			Tabs: []plugin.Panel{
-				{Key: "detail", Label: "Detail", Icon: icon("shield-check"), Type: plugin.PanelObjectDetail, Config: genericInventoryDetail()},
+				{Key: "detail", Label: "Detail", Icon: plugin.Lucide("shield-check"), Type: plugin.PanelObjectDetail, Config: genericInventoryDetail()},
 			},
 		},
 	}
@@ -26,7 +26,7 @@ func poolResource() plugin.ResourceType {
 		Detail: plugin.DetailView{
 			Header: plugin.HeaderSpec{Title: "${resource.name}"},
 			Tabs: []plugin.Panel{
-				{Key: "detail", Label: "Detail", Icon: icon("folder-kanban"), Type: plugin.PanelObjectDetail, Config: genericInventoryDetail()},
+				{Key: "detail", Label: "Detail", Icon: plugin.Lucide("folder-kanban"), Type: plugin.PanelObjectDetail, Config: genericInventoryDetail()},
 			},
 		},
 	}
@@ -41,7 +41,7 @@ func replicationResource() plugin.ResourceType {
 		Detail: plugin.DetailView{
 			Header: plugin.HeaderSpec{Title: "${resource.name}", StatusField: "state", Severities: statusSeverities},
 			Tabs: []plugin.Panel{
-				{Key: "detail", Label: "Detail", Icon: icon("copy-check"), Type: plugin.PanelObjectDetail, Config: genericInventoryDetail()},
+				{Key: "detail", Label: "Detail", Icon: plugin.Lucide("copy-check"), Type: plugin.PanelObjectDetail, Config: genericInventoryDetail()},
 			},
 		},
 	}
@@ -112,9 +112,9 @@ func nodeStatusConfig() plugin.ObjectDetailConfig {
 				{Key: "uptime", Label: "Uptime", Type: plugin.ColumnDuration},
 			}},
 			{Title: "Runtime", Fields: []plugin.ObjectDetailField{
-				{Key: "cpu", Label: "CPU usage", Type: plugin.ColumnPercent, Usage: &plugin.UsageSpec{PercentKey: "cpu", WarnAt: 75, CriticalAt: 90}},
-				{Key: "mem", Label: "Memory usage", Type: plugin.ColumnPercent, Usage: &plugin.UsageSpec{PercentKey: "memPct", UsedKey: "memUsed", TotalKey: "memTotal", UsedType: plugin.ColumnBytes, TotalType: plugin.ColumnBytes, WarnAt: 80, CriticalAt: 95}},
-				{Key: "rootfs", Label: "Root filesystem", Type: plugin.ColumnPercent, Usage: &plugin.UsageSpec{PercentKey: "rootfsPct", UsedKey: "rootfsUsed", TotalKey: "rootfsTotal", UsedType: plugin.ColumnBytes, TotalType: plugin.ColumnBytes, WarnAt: 80, CriticalAt: 90}},
+				{Key: "cpu", Label: "CPU usage", Type: plugin.ColumnPercent, Usage: &plugin.UsageSpec{PercentKey: "cpu", WarnAt: plugin.Threshold(75), CriticalAt: plugin.Threshold(90)}},
+				{Key: "mem", Label: "Memory usage", Type: plugin.ColumnPercent, Usage: &plugin.UsageSpec{PercentKey: "memPct", UsedKey: "memUsed", TotalKey: "memTotal", UsedType: plugin.ColumnBytes, TotalType: plugin.ColumnBytes, WarnAt: plugin.Threshold(80), CriticalAt: plugin.Threshold(95)}},
+				{Key: "rootfs", Label: "Root filesystem", Type: plugin.ColumnPercent, Usage: &plugin.UsageSpec{PercentKey: "rootfsPct", UsedKey: "rootfsUsed", TotalKey: "rootfsTotal", UsedType: plugin.ColumnBytes, TotalType: plugin.ColumnBytes, WarnAt: plugin.Threshold(80), CriticalAt: plugin.Threshold(90)}},
 			}},
 		},
 		RawToggle: true,

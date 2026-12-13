@@ -4,6 +4,7 @@ import { docker, targetContainer } from "../docker";
 import { fieldControl, uniqueName } from "../fixtures";
 import { snap, snapAtWidths, snapCurrent } from "../snap";
 import {
+  confirmTypedName,
   expandTree,
   expect,
   expectRow,
@@ -315,6 +316,7 @@ test.describe("kubernetes pro", () => {
       await page.keyboard.press("ControlOrMeta+a");
       await page.keyboard.insertText(to);
       await dialog.getByRole("button", { name: "Save" }).click();
+      await confirmTypedName(page);
       await expect(dialog).toBeHidden({ timeout: 20_000 });
       await expect.poll(secretValue, { timeout: 20_000 }).toBe(to);
     }

@@ -51,18 +51,7 @@ func NewSession(client *ssh.Client) *Session {
 
 // Unwrap returns the shared SSH/SFTP session from the core session handle.
 func Unwrap(sess plugin.Session) (*Session, error) {
-	if s, ok := sess.(*Session); ok {
-		return s, nil
-	}
-	type sessionGetter interface {
-		Session() plugin.Session
-	}
-	if h, ok := sess.(sessionGetter); ok {
-		if s, ok := h.Session().(*Session); ok {
-			return s, nil
-		}
-	}
-	return nil, fmt.Errorf("%w: SSH/SFTP session unavailable", plugin.ErrUnavailable)
+	return plugin.SessionAs[*Session](sess, fmt.Errorf("%w: SSH/SFTP session unavailable", plugin.ErrUnavailable))
 }
 
 // Filesystem opens SFTP lazily on a pooled session channel, and again after

@@ -136,18 +136,7 @@ func dockerEndpoint(cfg plugin.ConnectConfig, defaultSocket string) (endpoint, e
 // Unwrap recovers the engine Session from a plugin.Session, transparently
 // looking through a wrapper (e.g. the recording layer) that exposes Session().
 func Unwrap(sess plugin.Session) (*Session, error) {
-	if s, ok := sess.(*Session); ok {
-		return s, nil
-	}
-	type sessionGetter interface {
-		Session() plugin.Session
-	}
-	if h, ok := sess.(sessionGetter); ok {
-		if s, ok := h.Session().(*Session); ok {
-			return s, nil
-		}
-	}
-	return nil, fmt.Errorf("%w: Docker session unavailable", plugin.ErrUnavailable)
+	return plugin.SessionAs[*Session](sess, fmt.Errorf("%w: Docker session unavailable", plugin.ErrUnavailable))
 }
 
 func (s *Session) HealthCheck(ctx context.Context) error {

@@ -5,6 +5,7 @@ import { installFetch } from "@/test/fetchMock";
 import { useConnectionStatusStore } from "@/stores/connectionStatus";
 import { ConnectionSessionState } from "@/api/connectionSession";
 import KVPanel from "./KVPanel.vue";
+import { seedConnection } from "@/test/seedConnection";
 
 interface Call {
   url: string;
@@ -73,6 +74,7 @@ function menuItem(label: string): HTMLElement | undefined {
 
 beforeEach(() => {
   setActivePinia(createPinia());
+  seedConnection();
   calls.length = 0;
   writeStatus = 200;
 });

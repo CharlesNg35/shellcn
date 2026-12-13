@@ -20,7 +20,7 @@ func podDetailTabs() []plugin.Panel {
 	return []plugin.Panel{
 		podContainersTab(),
 		{
-			Key: "metrics", Label: "Metrics", Icon: lucide("activity"), Type: plugin.PanelMetrics,
+			Key: "metrics", Label: "Metrics", Icon: plugin.Lucide("activity"), Type: plugin.PanelMetrics,
 			Source: &plugin.DataSource{
 				RouteID: "kubernetes.pod.metrics", Method: plugin.MethodWS,
 				Params: podRefParams(nil),
@@ -29,7 +29,7 @@ func podDetailTabs() []plugin.Panel {
 			VisibleWhen: runningPod(),
 		},
 		{
-			Key: "logs", Label: "Logs", Icon: lucide("scroll-text"), Type: plugin.PanelLogStream,
+			Key: "logs", Label: "Logs", Icon: plugin.Lucide("scroll-text"), Type: plugin.PanelLogStream,
 			Source: &plugin.DataSource{
 				RouteID: "kubernetes.pod.logs", Method: plugin.MethodWS,
 				Params: podRefParams(map[string]string{"follow": "true", "tail": "500", "timestamps": "true"}),
@@ -45,7 +45,7 @@ func podDetailTabs() []plugin.Panel {
 			},
 		},
 		{
-			Key: "terminal", Label: "Shell", Icon: lucide("terminal"), Type: plugin.PanelTerminal,
+			Key: "terminal", Label: "Shell", Icon: plugin.Lucide("terminal"), Type: plugin.PanelTerminal,
 			Source: &plugin.DataSource{
 				RouteID: "kubernetes.pod.exec", Method: plugin.MethodWS,
 				Params: podRefParams(map[string]string{"tty": "true", "cols": "80", "rows": "24"}),

@@ -5,8 +5,13 @@ import ConfirmDialog from "primevue/confirmdialog";
 import { installFetch } from "@/test/fetchMock";
 import { createPinia, setActivePinia } from "pinia";
 import KVPanel from "./KVPanel.vue";
+import { seedConnection } from "@/test/seedConnection";
+import { useConnectionsStore } from "@/stores/connections";
 
-beforeEach(() => setActivePinia(createPinia()));
+beforeEach(() => {
+  setActivePinia(createPinia());
+  seedConnection();
+});
 
 interface Detail {
   key: string;
@@ -189,6 +194,43 @@ describe("KVPanel data safety", () => {
     await flushPromises();
     expect(writes("DELETE")).toHaveLength(1);
     expect(w.text()).toContain("No keys.");
+  });
+
+  it("asks for the typed name instead of the plain dialog on a privileged delete", async () => {
+    seedConnection({ privilegedRoutes: ["kv.delete"] });
+    install({ "": { items: [{ key: "k" }], nextCursor: "" } }, {});
+    const w = mountPanel();
+    await flushPromises();
+
+    await button(w, "Delete").trigger("click");
+    await flushPromises();
+    expect(document.body.querySelector('[role="alertdialog"]')).toBeNull();
+    const dialog = document.body.querySelector('[role="dialog"]');
+    expect(dialog?.textContent).toContain("Delete prod");
+    const typed = dialog!.querySelector("input") as HTMLInputElement;
+    typed.value = "prod";
+    typed.dispatchEvent(new Event("input"));
+    await flushPromises();
+    typed.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Enter",
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    await flushPromises();
+    expect(writes("DELETE")).toHaveLength(1);
+  });
+
+  it("offers no writes until the connection's projection is known", async () => {
+    useConnectionsStore().projections = {};
+    install({ "": { items: [{ key: "k" }], nextCursor: "" } }, {});
+    const w = mountPanel();
+    await flushPromises();
+    const del = w.findAll("button").find((b) => b.text() === "Delete");
+    expect(del === undefined || del.attributes("disabled") !== undefined).toBe(
+      true,
+    );
   });
 
   it("keeps a saved key selected even when it came from a later page", async () => {

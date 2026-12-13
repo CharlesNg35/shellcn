@@ -146,16 +146,7 @@ func (s *Session) OpenChannel(ctx context.Context, req plugin.ChannelRequest) (p
 // Unwrap recovers the concrete Proxmox session from a (possibly wrapped) plugin
 // session, mirroring the helper the other plugins expose for their route code.
 func Unwrap(sess plugin.Session) (*Session, error) {
-	if s, ok := sess.(*Session); ok {
-		return s, nil
-	}
-	type sessionGetter interface{ Session() plugin.Session }
-	if h, ok := sess.(sessionGetter); ok {
-		if s, ok := h.Session().(*Session); ok {
-			return s, nil
-		}
-	}
-	return nil, fmt.Errorf("%w: Proxmox session unavailable", plugin.ErrUnavailable)
+	return plugin.SessionAs[*Session](sess, fmt.Errorf("%w: Proxmox session unavailable", plugin.ErrUnavailable))
 }
 
 // loginTicket exchanges username/password for a PVE ticket + CSRF token. The

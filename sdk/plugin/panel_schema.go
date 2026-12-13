@@ -676,6 +676,7 @@ func metricItem(withMax, withThresholds bool) PanelConfigProperty {
 	if withThresholds {
 		properties["warnAt"] = number()
 		properties["criticalAt"] = number()
+		properties["lowerIsWorse"] = boolProp()
 	}
 	return PanelConfigProperty{Type: "object", Properties: properties, Required: []string{"key"}}
 }
@@ -724,6 +725,7 @@ func objectDetailUsage() PanelConfigProperty {
 			prop("totalLabel", stringProp()),
 			prop("warnAt", number()),
 			prop("criticalAt", number()),
+			prop("lowerIsWorse", boolProp()),
 		),
 	}
 }

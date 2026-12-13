@@ -137,17 +137,13 @@ func (g *grpcPlugin) bind(r *plugin.Route) {
 	}
 }
 
-// sessionOf unwraps the request session to this plugin's grpcSession. rc.Session
-// is usually the core's borrowed session Handle, which exposes the live session
-// via Session() — the same unwrap convention built-in plugins use.
+// sessionOf unwraps the request session, usually the core's borrowed handle,
+// to this plugin's grpcSession.
 func sessionOf(sess plugin.Session) (*grpcSession, bool) {
-	if h, ok := sess.(interface{ Session() plugin.Session }); ok {
-		sess = h.Session()
-	}
-	switch s := sess.(type) {
-	case *grpcSession:
+	if s, err := plugin.SessionAs[*grpcSession](sess, nil); err == nil {
 		return s, true
-	case *proxySession:
+	}
+	if s, err := plugin.SessionAs[*proxySession](sess, nil); err == nil {
 		return s.grpcSession, true
 	}
 	return nil, false

@@ -4,7 +4,12 @@ import type { ChartData, ChartDataset, ChartOptions } from "chart.js";
 import { useTheme } from "@/composables/useTheme";
 import { seriesColor, fade, axisStyle } from "./chartTheme";
 import { useChart } from "./useChart";
-import { formatMetricText, thresholdColor, unitKind } from "./units";
+import {
+  formatMetricText,
+  hasThreshold,
+  thresholdColor,
+  unitKind,
+} from "./units";
 import type { ChartSeries, SeriesPoint } from "./seriesBuffer";
 
 const props = defineProps<{
@@ -75,8 +80,9 @@ const data = computed<ChartData<"line", SeriesPoint[]>>(() => {
     unit: s.unit,
   }));
   for (const s of props.series) {
-    if (s.warnAt) datasets.push(thresholdDataset(s, s.warnAt, "warn"));
-    if (s.criticalAt)
+    if (hasThreshold(s.warnAt))
+      datasets.push(thresholdDataset(s, s.warnAt, "warn"));
+    if (hasThreshold(s.criticalAt))
       datasets.push(thresholdDataset(s, s.criticalAt, "critical"));
   }
   return { datasets };

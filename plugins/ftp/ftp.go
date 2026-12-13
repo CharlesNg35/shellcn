@@ -22,7 +22,7 @@ func (p *Plugin) Manifest() plugin.Manifest {
 		Version:             "0.1.0",
 		Title:               "FTP",
 		Description:         "File browser for FTP servers.",
-		Icon:                plugin.Icon{Type: plugin.IconLucide, Value: "folder-sync"},
+		Icon:                plugin.Lucide("folder-sync"),
 		Category:            plugin.CategoryFiles,
 		Config:              configSchema(),
 		Capabilities:        []plugin.Capability{"filesystem"},

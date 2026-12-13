@@ -1,7 +1,6 @@
 package kubernetes
 
 import (
-	"fmt"
 	"strconv"
 
 	"github.com/charlesng35/shellcn/sdk/plugin"
@@ -38,12 +37,9 @@ func pageSlice(rc *plugin.RequestContext, rows []Row, complete bool) (plugin.Pag
 	if len(rows) > maxMaterializedRows {
 		rows, complete = rows[:maxMaterializedRows], false
 	}
-	start := 0
-	if page.Cursor != "" {
-		start, err = strconv.Atoi(page.Cursor)
-		if err != nil || start < 0 {
-			return plugin.Page[Row]{}, fmt.Errorf("%w: cursor must be an offset", plugin.ErrInvalidInput)
-		}
+	start, err := plugin.OffsetCursor(page.Cursor)
+	if err != nil {
+		return plugin.Page[Row]{}, err
 	}
 	total := len(rows)
 	if start > total {

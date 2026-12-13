@@ -108,12 +108,12 @@ func configSchema() plugin.Schema {
 
 func tree() []plugin.TreeGroup {
 	return []plugin.TreeGroup{
-		{Key: "overview", Label: "Overview", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "layout-dashboard"}, Ref: dockerengine.OverviewRef()},
-		{Key: "containers", Label: "Containers", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "box"}, ResourceKind: "container"},
-		{Key: "compose", Label: "Compose", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "workflow"}, ResourceKind: "compose"},
-		{Key: "images", Label: "Images", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "layers"}, ResourceKind: "image"},
-		{Key: "volumes", Label: "Volumes", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "database"}, ResourceKind: "volume"},
-		{Key: "networks", Label: "Networks", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "globe"}, ResourceKind: "network"},
+		{Key: "overview", Label: "Overview", Icon: plugin.Lucide("layout-dashboard"), Ref: dockerengine.OverviewRef()},
+		{Key: "containers", Label: "Containers", Icon: plugin.Lucide("box"), ResourceKind: "container"},
+		{Key: "compose", Label: "Compose", Icon: plugin.Lucide("workflow"), ResourceKind: "compose"},
+		{Key: "images", Label: "Images", Icon: plugin.Lucide("layers"), ResourceKind: "image"},
+		{Key: "volumes", Label: "Volumes", Icon: plugin.Lucide("database"), ResourceKind: "volume"},
+		{Key: "networks", Label: "Networks", Icon: plugin.Lucide("globe"), ResourceKind: "network"},
 	}
 }
 
@@ -161,7 +161,7 @@ func overviewResource() plugin.ResourceType {
 		Columns: []plugin.Column{{Key: "name", Label: "Name"}},
 		Detail: plugin.DetailView{
 			Header: plugin.HeaderSpec{Title: "Overview"},
-			Tabs:   []plugin.Panel{{Key: "dashboard", Label: "Overview", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "layout-dashboard"}, Type: plugin.PanelDashboard, Config: dash}},
+			Tabs:   []plugin.Panel{{Key: "dashboard", Label: "Overview", Icon: plugin.Lucide("layout-dashboard"), Type: plugin.PanelDashboard, Config: dash}},
 		},
 	}
 }
@@ -207,15 +207,15 @@ func containerResource() plugin.ResourceType {
 		Detail: plugin.DetailView{
 			Header: plugin.HeaderSpec{Title: "${resource.name}", StatusField: "state", Severities: dockerengine.StateSeverities()},
 			Tabs: []plugin.Panel{
-				{Key: "overview", Label: "Overview", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "info"}, Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "docker.container.overview", Params: map[string]string{"id": "${resource.uid}"}}, Config: watchedObjectConfig(dockerengine.ContainerOverviewDetailConfig(), "container", "${resource.uid}")},
-				{Key: "stats", Label: "Stats", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "activity"}, Type: plugin.PanelMetrics, Source: &plugin.DataSource{RouteID: "docker.container.stats", Method: plugin.MethodWS, Params: map[string]string{"id": "${resource.uid}"}}, Config: dockerengine.ContainerStatsConfig(), VisibleWhen: dockerengine.WhenState("running")},
-				{Key: "processes", Label: "Processes", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "list-tree"}, Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "docker.container.processes", Params: map[string]string{"id": "${resource.uid}"}}, Config: plugin.TableConfig{Columns: dockerengine.ProcessColumns(), EmptyText: "No processes found."}, VisibleWhen: dockerengine.WhenState("running")},
-				{Key: "logs", Label: "Logs", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "scroll-text"}, Type: plugin.PanelLogStream, Source: &plugin.DataSource{RouteID: "docker.container.logs", Method: plugin.MethodWS, Params: map[string]string{"id": "${resource.uid}", "tail": "200", "follow": "true", "timestamps": "true"}}, Config: plugin.LogStreamConfig{Since: true, Tail: true}},
-				{Key: "terminal", Label: "Exec", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "terminal"}, Type: plugin.PanelTerminal, Source: &plugin.DataSource{RouteID: "docker.container.exec", Method: plugin.MethodWS, Params: map[string]string{"id": "${resource.uid}", "cols": "80", "rows": "24"}}, Config: plugin.TerminalConfig{Zoom: true, Search: true}, VisibleWhen: dockerengine.WhenState("running")},
+				{Key: "overview", Label: "Overview", Icon: plugin.Lucide("info"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "docker.container.overview", Params: map[string]string{"id": "${resource.uid}"}}, Config: watchedObjectConfig(dockerengine.ContainerOverviewDetailConfig(), "container", "${resource.uid}")},
+				{Key: "stats", Label: "Stats", Icon: plugin.Lucide("activity"), Type: plugin.PanelMetrics, Source: &plugin.DataSource{RouteID: "docker.container.stats", Method: plugin.MethodWS, Params: map[string]string{"id": "${resource.uid}"}}, Config: dockerengine.ContainerStatsConfig(), VisibleWhen: dockerengine.WhenState("running")},
+				{Key: "processes", Label: "Processes", Icon: plugin.Lucide("list-tree"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "docker.container.processes", Params: map[string]string{"id": "${resource.uid}"}}, Config: plugin.TableConfig{Columns: dockerengine.ProcessColumns(), EmptyText: "No processes found."}, VisibleWhen: dockerengine.WhenState("running")},
+				{Key: "logs", Label: "Logs", Icon: plugin.Lucide("scroll-text"), Type: plugin.PanelLogStream, Source: &plugin.DataSource{RouteID: "docker.container.logs", Method: plugin.MethodWS, Params: map[string]string{"id": "${resource.uid}", "tail": "200", "follow": "true", "timestamps": "true"}}, Config: plugin.LogStreamConfig{Since: true, Tail: true}},
+				{Key: "terminal", Label: "Exec", Icon: plugin.Lucide("terminal"), Type: plugin.PanelTerminal, Source: &plugin.DataSource{RouteID: "docker.container.exec", Method: plugin.MethodWS, Params: map[string]string{"id": "${resource.uid}", "cols": "80", "rows": "24"}}, Config: plugin.TerminalConfig{Zoom: true, Search: true}, VisibleWhen: dockerengine.WhenState("running")},
 				dockerengine.ContainerFilesTab("docker.container"),
-				{Key: "env", Label: "Env", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "list"}, Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "docker.container.env", Params: map[string]string{"id": "${resource.uid}"}}, Config: plugin.TableConfig{Columns: []plugin.Column{{Key: "key", Label: "Key", Sortable: true, Filterable: true}, {Key: "value", Label: "Value"}}, EmptyText: "No environment variables found."}},
-				{Key: "mounts", Label: "Mounts", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "hard-drive"}, Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "docker.container.mounts", Params: map[string]string{"id": "${resource.uid}"}}, Config: plugin.TableConfig{Columns: mountColumns(), EmptyText: "No bind mounts or volumes found."}},
-				{Key: "inspect", Label: "Inspect", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "code"}, Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "docker.container.inspect", Params: map[string]string{"id": "${resource.uid}"}}, Config: inspectDetailConfig()},
+				{Key: "env", Label: "Env", Icon: plugin.Lucide("list"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "docker.container.env", Params: map[string]string{"id": "${resource.uid}"}}, Config: plugin.TableConfig{Columns: []plugin.Column{{Key: "key", Label: "Key", Sortable: true, Filterable: true}, {Key: "value", Label: "Value"}}, EmptyText: "No environment variables found."}},
+				{Key: "mounts", Label: "Mounts", Icon: plugin.Lucide("hard-drive"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "docker.container.mounts", Params: map[string]string{"id": "${resource.uid}"}}, Config: plugin.TableConfig{Columns: mountColumns(), EmptyText: "No bind mounts or volumes found."}},
+				{Key: "inspect", Label: "Inspect", Icon: plugin.Lucide("code"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "docker.container.inspect", Params: map[string]string{"id": "${resource.uid}"}}, Config: inspectDetailConfig()},
 			},
 		},
 	}
@@ -240,9 +240,9 @@ func imageResource() plugin.ResourceType {
 		Detail: plugin.DetailView{
 			Header: plugin.HeaderSpec{Title: "${resource.name}"},
 			Tabs: []plugin.Panel{
-				{Key: "overview", Label: "Overview", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "info"}, Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "docker.image.overview", Params: map[string]string{"id": "${resource.uid}"}}, Config: watchedObjectConfig(dockerengine.ImageOverviewDetailConfig(), "image", "${resource.uid}")},
-				{Key: "history", Label: "History", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "history"}, Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "docker.image.history", Params: map[string]string{"id": "${resource.uid}"}}, Config: plugin.TableConfig{Columns: dockerengine.ImageHistoryColumns(), EmptyText: "No image history found."}},
-				{Key: "inspect", Label: "Inspect", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "code"}, Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "docker.image.inspect", Params: map[string]string{"id": "${resource.uid}"}}, Config: inspectDetailConfig()},
+				{Key: "overview", Label: "Overview", Icon: plugin.Lucide("info"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "docker.image.overview", Params: map[string]string{"id": "${resource.uid}"}}, Config: watchedObjectConfig(dockerengine.ImageOverviewDetailConfig(), "image", "${resource.uid}")},
+				{Key: "history", Label: "History", Icon: plugin.Lucide("history"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "docker.image.history", Params: map[string]string{"id": "${resource.uid}"}}, Config: plugin.TableConfig{Columns: dockerengine.ImageHistoryColumns(), EmptyText: "No image history found."}},
+				{Key: "inspect", Label: "Inspect", Icon: plugin.Lucide("code"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "docker.image.inspect", Params: map[string]string{"id": "${resource.uid}"}}, Config: inspectDetailConfig()},
 			},
 		},
 	}
@@ -268,8 +268,8 @@ func volumeResource() plugin.ResourceType {
 		Detail: plugin.DetailView{
 			Header: plugin.HeaderSpec{Title: "${resource.name}"},
 			Tabs: []plugin.Panel{
-				{Key: "overview", Label: "Overview", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "info"}, Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "docker.volume.overview", Params: map[string]string{"id": "${resource.uid}"}}, Config: watchedObjectConfig(dockerengine.VolumeOverviewDetailConfig(), "volume", "${resource.uid}")},
-				{Key: "inspect", Label: "Inspect", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "code"}, Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "docker.volume.inspect", Params: map[string]string{"id": "${resource.uid}"}}, Config: inspectDetailConfig()},
+				{Key: "overview", Label: "Overview", Icon: plugin.Lucide("info"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "docker.volume.overview", Params: map[string]string{"id": "${resource.uid}"}}, Config: watchedObjectConfig(dockerengine.VolumeOverviewDetailConfig(), "volume", "${resource.uid}")},
+				{Key: "inspect", Label: "Inspect", Icon: plugin.Lucide("code"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "docker.volume.inspect", Params: map[string]string{"id": "${resource.uid}"}}, Config: inspectDetailConfig()},
 			},
 		},
 	}
@@ -296,10 +296,10 @@ func networkResource() plugin.ResourceType {
 		Detail: plugin.DetailView{
 			Header: plugin.HeaderSpec{Title: "${resource.name}"},
 			Tabs: []plugin.Panel{
-				{Key: "overview", Label: "Overview", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "info"}, Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "docker.network.overview", Params: map[string]string{"id": "${resource.uid}"}}, Config: watchedObjectConfig(dockerengine.NetworkOverviewDetailConfig(), "network", "${resource.uid}")},
-				{Key: "ports", Label: "Ports", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "network"}, Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "docker.network.ports", Params: map[string]string{"id": "${resource.uid}"}}, Config: plugin.TableConfig{Columns: dockerengine.NetworkPortColumns(), EmptyText: "No published ports found.", RefreshIntervalMs: 5000}},
-				{Key: "topology", Label: "Topology", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "git-fork"}, Type: plugin.PanelGraph, Source: &plugin.DataSource{RouteID: "docker.network.topology"}, Config: plugin.GraphConfig{Layout: plugin.GraphLayoutGrid, FitView: true}},
-				{Key: "inspect", Label: "Inspect", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "code"}, Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "docker.network.inspect", Params: map[string]string{"id": "${resource.uid}"}}, Config: inspectDetailConfig()},
+				{Key: "overview", Label: "Overview", Icon: plugin.Lucide("info"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "docker.network.overview", Params: map[string]string{"id": "${resource.uid}"}}, Config: watchedObjectConfig(dockerengine.NetworkOverviewDetailConfig(), "network", "${resource.uid}")},
+				{Key: "ports", Label: "Ports", Icon: plugin.Lucide("network"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "docker.network.ports", Params: map[string]string{"id": "${resource.uid}"}}, Config: plugin.TableConfig{Columns: dockerengine.NetworkPortColumns(), EmptyText: "No published ports found.", RefreshIntervalMs: 5000}},
+				{Key: "topology", Label: "Topology", Icon: plugin.Lucide("git-fork"), Type: plugin.PanelGraph, Source: &plugin.DataSource{RouteID: "docker.network.topology"}, Config: plugin.GraphConfig{Layout: plugin.GraphLayoutGrid, FitView: true}},
+				{Key: "inspect", Label: "Inspect", Icon: plugin.Lucide("code"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "docker.network.inspect", Params: map[string]string{"id": "${resource.uid}"}}, Config: inspectDetailConfig()},
 			},
 		},
 	}
@@ -324,9 +324,9 @@ func composeResource() plugin.ResourceType {
 		Detail: plugin.DetailView{
 			Header: plugin.HeaderSpec{Title: "${resource.name}"},
 			Tabs: []plugin.Panel{
-				{Key: "overview", Label: "Overview", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "info"}, Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "docker.compose.overview", Params: map[string]string{"project": "${resource.uid}"}}, Config: watchedObjectConfig(dockerengine.ComposeOverviewDetailConfig(), "compose", "${resource.uid}")},
-				{Key: "containers", Label: "Containers", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "box"}, Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "docker.compose.containers", Params: map[string]string{"project": "${resource.uid}"}}, Config: plugin.TableConfig{Columns: containerColumns(), EmptyText: "No containers found in this project.", RefreshIntervalMs: 5000}},
-				{Key: "services", Label: "Services", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "workflow"}, Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "docker.compose.services", Params: map[string]string{"project": "${resource.uid}"}}, Config: plugin.TableConfig{Columns: serviceColumns(), EmptyText: "No Compose services found in this project.", RefreshIntervalMs: 5000}},
+				{Key: "overview", Label: "Overview", Icon: plugin.Lucide("info"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "docker.compose.overview", Params: map[string]string{"project": "${resource.uid}"}}, Config: watchedObjectConfig(dockerengine.ComposeOverviewDetailConfig(), "compose", "${resource.uid}")},
+				{Key: "containers", Label: "Containers", Icon: plugin.Lucide("box"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "docker.compose.containers", Params: map[string]string{"project": "${resource.uid}"}}, Config: plugin.TableConfig{Columns: containerColumns(), EmptyText: "No containers found in this project.", RefreshIntervalMs: 5000}},
+				{Key: "services", Label: "Services", Icon: plugin.Lucide("workflow"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "docker.compose.services", Params: map[string]string{"project": "${resource.uid}"}}, Config: plugin.TableConfig{Columns: serviceColumns(), EmptyText: "No Compose services found in this project.", RefreshIntervalMs: 5000}},
 			},
 		},
 	}
@@ -334,37 +334,37 @@ func composeResource() plugin.ResourceType {
 
 func actions() []plugin.Action {
 	return []plugin.Action{
-		{ID: "docker.engine.shell", Label: "Docker Shell", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "terminal"}, RouteID: "docker.engine.shell", Open: plugin.OpenDock, Panel: plugin.PanelTerminal, Params: map[string]string{"cols": "80", "rows": "24"}, Config: plugin.TerminalConfig{Zoom: true, Search: true}, Confirm: true, ConfirmText: "Open a Docker shell with access to the Docker daemon?"},
-		{ID: "docker.container.create", Label: "New container", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "plus"}, RouteID: "docker.container.create"},
-		{ID: "docker.container.open", Label: "Open port", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "external-link"}, RouteID: "docker.container.open", Open: plugin.OpenURL, Params: map[string]string{"id": "${resource.uid}"}, EnabledWhen: dockerengine.WhenState("running")},
-		{ID: "docker.container.start", Label: "Start", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "play"}, RouteID: "docker.container.start", Params: map[string]string{"id": "${resource.uid}"}, EnabledWhen: dockerengine.WhenState("created", "exited", "dead"), Group: "Lifecycle"},
-		{ID: "docker.container.stop", Label: "Stop", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "square"}, RouteID: "docker.container.stop", Params: map[string]string{"id": "${resource.uid}"}, Confirm: true, ConfirmText: "Stop this container?", EnabledWhen: dockerengine.WhenState("running", "paused", "restarting"), Group: "Lifecycle"},
-		{ID: "docker.container.restart", Label: "Restart", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "refresh-cw"}, RouteID: "docker.container.restart", Params: map[string]string{"id": "${resource.uid}"}, Confirm: true, ConfirmText: "Restart this container?", EnabledWhen: dockerengine.WhenState("running", "paused"), Group: "Lifecycle"},
-		{ID: "docker.container.pause", Label: "Pause", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "pause"}, RouteID: "docker.container.pause", Params: map[string]string{"id": "${resource.uid}"}, EnabledWhen: dockerengine.WhenState("running"), Group: "Lifecycle"},
-		{ID: "docker.container.unpause", Label: "Unpause", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "play"}, RouteID: "docker.container.unpause", Params: map[string]string{"id": "${resource.uid}"}, EnabledWhen: dockerengine.WhenState("paused"), Group: "Lifecycle"},
-		{ID: "docker.container.kill", Label: "Kill", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "skull"}, RouteID: "docker.container.kill", Params: map[string]string{"id": "${resource.uid}"}, Confirm: true, ConfirmText: "Send a kill signal to this container?", EnabledWhen: dockerengine.WhenState("running", "paused", "restarting"), Group: "Lifecycle"},
-		{ID: "docker.container.rename", Label: "Rename", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "pencil"}, RouteID: "docker.container.rename", Params: map[string]string{"id": "${resource.uid}"}},
-		{ID: "docker.container.commit", Label: "Commit image", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "package-plus"}, RouteID: "docker.container.commit", Params: map[string]string{"id": "${resource.uid}"}, Group: "Image"},
-		{ID: "docker.container.redeploy", Label: "Redeploy", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "refresh-cw"}, RouteID: "docker.container.redeploy", Params: map[string]string{"id": "${resource.uid}"}, Confirm: true, ConfirmText: "Recreate this container from its current configuration? The existing container will be removed first.", Group: "Lifecycle"},
-		{ID: "docker.container.remove", Label: "Remove", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "trash"}, RouteID: "docker.container.remove", Params: map[string]string{"id": "${resource.uid}"}, Confirm: true, ConfirmText: "Anonymous volumes are removed too; named volumes are not.", OnSuccess: &plugin.ActionSuccess{Navigate: plugin.NavigateList}, Bulk: true, Noun: &plugin.Noun{One: "container", Other: "containers"}, Verb: "Force remove"},
-		{ID: "docker.image.build", Label: "Build image", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "hammer"}, RouteID: "docker.image.build"},
-		{ID: "docker.image.tag", Label: "Tag", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "tag"}, RouteID: "docker.image.tag", Params: map[string]string{"id": "${resource.uid}"}},
-		{ID: "docker.image.push", Label: "Push", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "upload"}, RouteID: "docker.image.push", Params: map[string]string{"id": "${resource.uid}"}},
-		{ID: "docker.image.remove", Label: "Remove", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "trash"}, RouteID: "docker.image.remove", Params: map[string]string{"id": "${resource.uid}"}, Confirm: true, ConfirmText: "Untagged child layers are pruned.", OnSuccess: &plugin.ActionSuccess{Navigate: plugin.NavigateList}, Bulk: true, Noun: &plugin.Noun{One: "image", Other: "images"}, Verb: "Force remove"},
-		{ID: "docker.volume.backup", Label: "Backup", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "archive"}, RouteID: "docker.volume.backup.url", Open: plugin.OpenURL, Params: map[string]string{"id": "${resource.uid}"}, Confirm: true, ConfirmText: "Download this volume as a tar archive through a temporary helper container?"},
-		{ID: "docker.volume.remove", Label: "Remove", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "trash"}, RouteID: "docker.volume.remove", Params: map[string]string{"id": "${resource.uid}"}, Confirm: true, ConfirmText: "Volume data is permanently deleted.", OnSuccess: &plugin.ActionSuccess{Navigate: plugin.NavigateList}, Bulk: true, Noun: &plugin.Noun{One: "volume", Other: "volumes"}},
-		{ID: "docker.network.remove", Label: "Remove", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "trash"}, RouteID: "docker.network.remove", Params: map[string]string{"id": "${resource.uid}"}, Confirm: true, OnSuccess: &plugin.ActionSuccess{Navigate: plugin.NavigateList}, Bulk: true, Noun: &plugin.Noun{One: "network", Other: "networks"}},
-		{ID: "docker.image.pull", Label: "Pull image", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "download"}, RouteID: "docker.image.pull"},
-		{ID: "docker.volume.create", Label: "Create volume", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "plus"}, RouteID: "docker.volume.create"},
-		{ID: "docker.network.create", Label: "Create network", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "plus"}, RouteID: "docker.network.create"},
-		{ID: "docker.network.connect", Label: "Connect container", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "link"}, RouteID: "docker.network.connect", Params: map[string]string{"id": "${resource.uid}"}},
-		{ID: "docker.network.disconnect", Label: "Disconnect container", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "unlink"}, RouteID: "docker.network.disconnect", Params: map[string]string{"id": "${resource.uid}"}},
-		{ID: "docker.compose.up", Label: "Start project", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "play"}, RouteID: "docker.compose.up", Params: map[string]string{"project": "${resource.uid}"}, Confirm: true, ConfirmText: "Start every existing container in this Compose project?"},
-		{ID: "docker.compose.down", Label: "Remove project containers", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "trash"}, RouteID: "docker.compose.down", Params: map[string]string{"project": "${resource.uid}"}, Confirm: true, ConfirmText: "Anonymous volumes are removed too; named volumes remain.", OnSuccess: &plugin.ActionSuccess{Navigate: plugin.NavigateList}, Bulk: true, Noun: &plugin.Noun{One: "project", Other: "projects"}, Verb: "Stop and force remove the containers of"},
-		{ID: "docker.containers.prune", Label: "Prune stopped", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "eraser"}, RouteID: "docker.containers.prune", Confirm: true, ConfirmText: "Remove every stopped container on this engine? This cannot be undone."},
-		{ID: "docker.images.prune", Label: "Prune dangling", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "eraser"}, RouteID: "docker.images.prune", Confirm: true, ConfirmText: "Remove every dangling image layer on this engine? This cannot be undone."},
-		{ID: "docker.volumes.prune", Label: "Prune unused", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "eraser"}, RouteID: "docker.volumes.prune", Confirm: true, ConfirmText: "Remove every unused local volume and permanently delete its data? This cannot be undone."},
-		{ID: "docker.networks.prune", Label: "Prune unused", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "eraser"}, RouteID: "docker.networks.prune", Confirm: true, ConfirmText: "Remove every unused custom network on this engine? This cannot be undone."},
+		{ID: "docker.engine.shell", Label: "Docker Shell", Icon: plugin.Lucide("terminal"), RouteID: "docker.engine.shell", Open: plugin.OpenDock, Panel: plugin.PanelTerminal, Params: map[string]string{"cols": "80", "rows": "24"}, Config: plugin.TerminalConfig{Zoom: true, Search: true}, Confirm: true, ConfirmText: "Open a Docker shell with access to the Docker daemon?"},
+		{ID: "docker.container.create", Label: "New container", Icon: plugin.Lucide("plus"), RouteID: "docker.container.create"},
+		{ID: "docker.container.open", Label: "Open port", Icon: plugin.Lucide("external-link"), RouteID: "docker.container.open", Open: plugin.OpenURL, Params: map[string]string{"id": "${resource.uid}"}, EnabledWhen: dockerengine.WhenState("running")},
+		{ID: "docker.container.start", Label: "Start", Icon: plugin.Lucide("play"), RouteID: "docker.container.start", Params: map[string]string{"id": "${resource.uid}"}, EnabledWhen: dockerengine.WhenState("created", "exited", "dead"), Group: "Lifecycle"},
+		{ID: "docker.container.stop", Label: "Stop", Icon: plugin.Lucide("square"), RouteID: "docker.container.stop", Params: map[string]string{"id": "${resource.uid}"}, Confirm: true, ConfirmText: "Stop this container?", EnabledWhen: dockerengine.WhenState("running", "paused", "restarting"), Group: "Lifecycle"},
+		{ID: "docker.container.restart", Label: "Restart", Icon: plugin.Lucide("refresh-cw"), RouteID: "docker.container.restart", Params: map[string]string{"id": "${resource.uid}"}, Confirm: true, ConfirmText: "Restart this container?", EnabledWhen: dockerengine.WhenState("running", "paused"), Group: "Lifecycle"},
+		{ID: "docker.container.pause", Label: "Pause", Icon: plugin.Lucide("pause"), RouteID: "docker.container.pause", Params: map[string]string{"id": "${resource.uid}"}, EnabledWhen: dockerengine.WhenState("running"), Group: "Lifecycle"},
+		{ID: "docker.container.unpause", Label: "Unpause", Icon: plugin.Lucide("play"), RouteID: "docker.container.unpause", Params: map[string]string{"id": "${resource.uid}"}, EnabledWhen: dockerengine.WhenState("paused"), Group: "Lifecycle"},
+		{ID: "docker.container.kill", Label: "Kill", Icon: plugin.Lucide("skull"), RouteID: "docker.container.kill", Params: map[string]string{"id": "${resource.uid}"}, Confirm: true, ConfirmText: "Send a kill signal to this container?", EnabledWhen: dockerengine.WhenState("running", "paused", "restarting"), Group: "Lifecycle"},
+		{ID: "docker.container.rename", Label: "Rename", Icon: plugin.Lucide("pencil"), RouteID: "docker.container.rename", Params: map[string]string{"id": "${resource.uid}"}},
+		{ID: "docker.container.commit", Label: "Commit image", Icon: plugin.Lucide("package-plus"), RouteID: "docker.container.commit", Params: map[string]string{"id": "${resource.uid}"}, Group: "Image"},
+		{ID: "docker.container.redeploy", Label: "Redeploy", Icon: plugin.Lucide("refresh-cw"), RouteID: "docker.container.redeploy", Params: map[string]string{"id": "${resource.uid}"}, Confirm: true, ConfirmText: "Recreate this container from its current configuration? The existing container will be removed first.", Group: "Lifecycle"},
+		{ID: "docker.container.remove", Label: "Remove", Icon: plugin.Lucide("trash"), RouteID: "docker.container.remove", Params: map[string]string{"id": "${resource.uid}"}, Confirm: true, ConfirmText: "Anonymous volumes are removed too; named volumes are not.", OnSuccess: &plugin.ActionSuccess{Navigate: plugin.NavigateList}, Bulk: true, Noun: &plugin.Noun{One: "container", Other: "containers"}, Verb: "Force remove"},
+		{ID: "docker.image.build", Label: "Build image", Icon: plugin.Lucide("hammer"), RouteID: "docker.image.build"},
+		{ID: "docker.image.tag", Label: "Tag", Icon: plugin.Lucide("tag"), RouteID: "docker.image.tag", Params: map[string]string{"id": "${resource.uid}"}},
+		{ID: "docker.image.push", Label: "Push", Icon: plugin.Lucide("upload"), RouteID: "docker.image.push", Params: map[string]string{"id": "${resource.uid}"}},
+		{ID: "docker.image.remove", Label: "Remove", Icon: plugin.Lucide("trash"), RouteID: "docker.image.remove", Params: map[string]string{"id": "${resource.uid}"}, Confirm: true, ConfirmText: "Untagged child layers are pruned.", OnSuccess: &plugin.ActionSuccess{Navigate: plugin.NavigateList}, Bulk: true, Noun: &plugin.Noun{One: "image", Other: "images"}, Verb: "Force remove"},
+		{ID: "docker.volume.backup", Label: "Backup", Icon: plugin.Lucide("archive"), RouteID: "docker.volume.backup.url", Open: plugin.OpenURL, Params: map[string]string{"id": "${resource.uid}"}, Confirm: true, ConfirmText: "Download this volume as a tar archive through a temporary helper container?"},
+		{ID: "docker.volume.remove", Label: "Remove", Icon: plugin.Lucide("trash"), RouteID: "docker.volume.remove", Params: map[string]string{"id": "${resource.uid}"}, Confirm: true, ConfirmText: "Volume data is permanently deleted.", OnSuccess: &plugin.ActionSuccess{Navigate: plugin.NavigateList}, Bulk: true, Noun: &plugin.Noun{One: "volume", Other: "volumes"}},
+		{ID: "docker.network.remove", Label: "Remove", Icon: plugin.Lucide("trash"), RouteID: "docker.network.remove", Params: map[string]string{"id": "${resource.uid}"}, Confirm: true, OnSuccess: &plugin.ActionSuccess{Navigate: plugin.NavigateList}, Bulk: true, Noun: &plugin.Noun{One: "network", Other: "networks"}},
+		{ID: "docker.image.pull", Label: "Pull image", Icon: plugin.Lucide("download"), RouteID: "docker.image.pull"},
+		{ID: "docker.volume.create", Label: "Create volume", Icon: plugin.Lucide("plus"), RouteID: "docker.volume.create"},
+		{ID: "docker.network.create", Label: "Create network", Icon: plugin.Lucide("plus"), RouteID: "docker.network.create"},
+		{ID: "docker.network.connect", Label: "Connect container", Icon: plugin.Lucide("link"), RouteID: "docker.network.connect", Params: map[string]string{"id": "${resource.uid}"}},
+		{ID: "docker.network.disconnect", Label: "Disconnect container", Icon: plugin.Lucide("unlink"), RouteID: "docker.network.disconnect", Params: map[string]string{"id": "${resource.uid}"}},
+		{ID: "docker.compose.up", Label: "Start project", Icon: plugin.Lucide("play"), RouteID: "docker.compose.up", Params: map[string]string{"project": "${resource.uid}"}, Confirm: true, ConfirmText: "Start every existing container in this Compose project?"},
+		{ID: "docker.compose.down", Label: "Remove project containers", Icon: plugin.Lucide("trash"), RouteID: "docker.compose.down", Params: map[string]string{"project": "${resource.uid}"}, Confirm: true, ConfirmText: "Anonymous volumes are removed too; named volumes remain.", OnSuccess: &plugin.ActionSuccess{Navigate: plugin.NavigateList}, Bulk: true, Noun: &plugin.Noun{One: "project", Other: "projects"}, Verb: "Stop and force remove the containers of"},
+		{ID: "docker.containers.prune", Label: "Prune stopped", Icon: plugin.Lucide("eraser"), RouteID: "docker.containers.prune", Confirm: true, ConfirmText: "Remove every stopped container on this engine? This cannot be undone."},
+		{ID: "docker.images.prune", Label: "Prune dangling", Icon: plugin.Lucide("eraser"), RouteID: "docker.images.prune", Confirm: true, ConfirmText: "Remove every dangling image layer on this engine? This cannot be undone."},
+		{ID: "docker.volumes.prune", Label: "Prune unused", Icon: plugin.Lucide("eraser"), RouteID: "docker.volumes.prune", Confirm: true, ConfirmText: "Remove every unused local volume and permanently delete its data? This cannot be undone."},
+		{ID: "docker.networks.prune", Label: "Prune unused", Icon: plugin.Lucide("eraser"), RouteID: "docker.networks.prune", Confirm: true, ConfirmText: "Remove every unused custom network on this engine? This cannot be undone."},
 	}
 }
 

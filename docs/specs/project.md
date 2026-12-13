@@ -303,6 +303,17 @@ Design points the code must honor:
   adds `ConfirmTextOne` for a single target. Results report "n of m succeeded"; the
   details dialog, headed by the noun, marks each target with an icon, its error kind (from the HTTP
   status) and the server's sentence.
+- **An action may raise its route's risk.** `Action.Risk` above the route's
+  risk (a destructive "Drop replica" over a write `exec` route) is the risk
+  the projection carries, so the renderer confirms, colours and asks for the
+  typed phrase by it. The validator rejects one below the route's. The gateway
+  still authorizes, audits and serves the AI tools by the route's risk: the
+  action's risk is a confirmation, not a permission.
+- **Privileged panel saves are typed.** The projection lists the privileged
+  write routes (`privilegedRoutes`); a form panel submit or code editor save
+  through one asks the user to type the resource name (else the connection
+  name) first, in the same dialog a privileged action uses. A preview (dry run)
+  does not ask.
 - **Connection header** keeps the title readable: when showing the header
   actions' labels would squeeze the title, they fold to icons (label kept as
   tooltip and accessible name); the title truncates with an ellipsis.
@@ -411,6 +422,12 @@ in-process vs out — so the core and frontend cannot tell them apart.
   shared evaluator** runs identically in Go (server-side `VisibleWhen`) and the
   browser. Convention: absent predicate **fails open** for `EnabledWhen`, so an
   action the user might be able to perform is never hidden.
+- **Hidden means absent for the handler.** The request's own values decide what
+  `VisibleWhen` hides, so the route gate type- and key-checks a hidden field's
+  value and then strips it: a handler only ever reads fields the form would
+  show. Choice fields take single values only (text, number, boolean); options
+  from an `OptionsSource` are checked for membership by the handler with
+  `CheckChoice`.
 - **Field types map to PrimeVue controls** by the renderer (the numeric widget —
   plain/stepper/slider — is the plugin's choice; `min`/`max` come from validators,
   enforced server-side too). Adding a field type is a renderer concern only.
@@ -944,6 +961,12 @@ stream/health UI, so "disconnected" is never reasonless.
   that format and escapes line breaks inside the text. Notices about the stream
   itself go through `plugin.WriteLogNotice`; the core guard drops a notice mark
   any source line tries to forge.
+- **Logs windows and resume:** with `LogStreamConfig{Since, Tail}` the viewer
+  sends `since` (a duration, or after a reconnect the RFC 3339 time of the last
+  line it shows, which the source must include) and `tail`; it drops the lines
+  it already has. `plugin.ParseLogWindow` reads both. A source with no follow
+  mode is served by `plugin.FollowLogs`, which polls from the newest time sent
+  and never repeats a line already written at that time.
 - **Concurrency:** plugin structs are stateless singletons; all mutable
   per-connection state lives in the `Session`, and lazily-opened sub-clients (SFTP
   over an existing SSH client) are mutex-guarded.

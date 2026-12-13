@@ -231,7 +231,7 @@ func FilesTab(prefix string, opts ...FilesOption) plugin.Panel {
 		opt(&cfg)
 	}
 	return plugin.Panel{
-		Key: "files", Label: "Files", Icon: plugin.Icon{Type: plugin.IconLucide, Value: "folder"},
+		Key: "files", Label: "Files", Icon: plugin.Lucide("folder"),
 		Type:   plugin.PanelFileBrowser,
 		Source: &plugin.DataSource{RouteID: prefix + ".files.list", Params: map[string]string{"path": "."}},
 		Config: cfg,

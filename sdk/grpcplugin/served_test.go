@@ -2,6 +2,8 @@ package grpcplugin
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"net"
 	"testing"
@@ -9,6 +11,8 @@ import (
 
 	goplugin "github.com/hashicorp/go-plugin"
 	"google.golang.org/grpc"
+
+	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
 // brokerPlugin hands both ends' brokers to the test.
@@ -97,5 +101,35 @@ func TestServeConnStopsAConnNobodyOpens(t *testing.T) {
 		case <-time.After(5 * time.Second):
 			t.Fatal("an unopened conn kept its server or its resources")
 		}
+	}
+}
+
+// nopConn is a local side that never ends on its own.
+type nopConn struct{ closed chan struct{} }
+
+func (c *nopConn) Read([]byte) (int, error)    { <-c.closed; return 0, io.EOF }
+func (c *nopConn) Write(p []byte) (int, error) { return len(p), nil }
+func (c *nopConn) Close() error {
+	select {
+	case <-c.closed:
+	default:
+		close(c.closed)
+	}
+	return nil
+}
+
+func TestRelayReturnsThePeerHandlersError(t *testing.T) {
+	serving, dialing := brokers(t)
+	sv := ServeConn(serving, NewPipeServer(func(_ context.Context, conn net.Conn) error {
+		_, _ = conn.Write([]byte("partial"))
+		return fmt.Errorf("%w: quota exhausted", plugin.ErrForbidden)
+	}))
+	conn, err := DialConn(dialing, sv.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := Relay(&nopConn{closed: make(chan struct{})}, conn)
+	if !errors.Is(got, plugin.ErrForbidden) || got.Error() != "forbidden: quota exhausted" {
+		t.Fatalf("Relay = %v, want the handler's forbidden error", got)
 	}
 }

@@ -44,13 +44,9 @@ func (p *Plugin) Connect(ctx context.Context, cfg plugin.ConnectConfig) (plugin.
 	return connect(ctx, cfg)
 }
 
-func icon(name string) plugin.Icon {
-	return plugin.Icon{Type: plugin.IconLucide, Value: name}
-}
-
 func tree() []plugin.TreeGroup {
 	return []plugin.TreeGroup{
-		{Key: "databases", Label: "Databases", Icon: icon("database"), Source: plugin.DataSource{RouteID: "postgresql.tree.databases"}, Ref: &plugin.ResourceIdentity{Kind: "server", Name: "Databases", UID: "server"}},
+		{Key: "databases", Label: "Databases", Icon: plugin.Lucide("database"), Source: plugin.DataSource{RouteID: "postgresql.tree.databases"}, Ref: &plugin.ResourceIdentity{Kind: "server", Name: "Databases", UID: "server"}},
 	}
 }
 
@@ -76,7 +72,7 @@ func serverResource() plugin.ResourceType {
 		Detail: plugin.DetailView{
 			Header: plugin.HeaderSpec{Title: "Databases"},
 			Tabs: []plugin.Panel{
-				{Key: "databases", Label: "Databases", Icon: icon("database"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "postgresql.databases.list"}, Config: databasesTableConfig([]string{"postgresql.database.create"})},
+				{Key: "databases", Label: "Databases", Icon: plugin.Lucide("database"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "postgresql.databases.list"}, Config: databasesTableConfig([]string{"postgresql.database.create"})},
 				sqlTab("console", "SELECT now();", "", ""),
 			},
 		},
@@ -96,10 +92,10 @@ func databaseResource() plugin.ResourceType {
 		Detail: plugin.DetailView{
 			Header: plugin.HeaderSpec{Title: "${resource.name}"},
 			Tabs: []plugin.Panel{
-				{Key: "overview", Label: "Overview", Icon: icon("gauge"), Type: plugin.PanelDashboard, Config: databaseOverviewDashboard()},
-				{Key: "schemas", Label: "Schemas", Icon: icon("folder-tree"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "postgresql.schemas.list", Params: map[string]string{"database": "${resource.uid}"}}, Config: schemasTableConfig([]string{"postgresql.schema.drop"})},
-				{Key: "tables", Label: "Tables", Icon: icon("table-2"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "postgresql.tables.list", Params: map[string]string{"database": "${resource.uid}"}}, Config: tablesTableConfig([]string{"postgresql.table.create.in_database"}, []string{"postgresql.table.truncate", "postgresql.table.drop"})},
-				{Key: "relations", Label: "Relationships", Icon: icon("workflow"), Type: plugin.PanelGraph, Source: &plugin.DataSource{RouteID: "postgresql.relations.graph", Params: map[string]string{"database": "${resource.uid}"}}, Config: plugin.GraphConfig{Layout: plugin.GraphLayoutGrid, FitView: true}},
+				{Key: "overview", Label: "Overview", Icon: plugin.Lucide("gauge"), Type: plugin.PanelDashboard, Config: databaseOverviewDashboard()},
+				{Key: "schemas", Label: "Schemas", Icon: plugin.Lucide("folder-tree"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "postgresql.schemas.list", Params: map[string]string{"database": "${resource.uid}"}}, Config: schemasTableConfig([]string{"postgresql.schema.drop"})},
+				{Key: "tables", Label: "Tables", Icon: plugin.Lucide("table-2"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "postgresql.tables.list", Params: map[string]string{"database": "${resource.uid}"}}, Config: tablesTableConfig([]string{"postgresql.table.create.in_database"}, []string{"postgresql.table.truncate", "postgresql.table.drop"})},
+				{Key: "relations", Label: "Relationships", Icon: plugin.Lucide("workflow"), Type: plugin.PanelGraph, Source: &plugin.DataSource{RouteID: "postgresql.relations.graph", Params: map[string]string{"database": "${resource.uid}"}}, Config: plugin.GraphConfig{Layout: plugin.GraphLayoutGrid, FitView: true}},
 				sqlTab("query", "SELECT now();", "${resource.uid}", ""),
 			},
 		},
@@ -115,11 +111,11 @@ func schemaResource() plugin.ResourceType {
 		Detail: plugin.DetailView{
 			Header: plugin.HeaderSpec{Title: "${resource.name}"},
 			Tabs: []plugin.Panel{
-				{Key: "overview", Label: "Overview", Icon: icon("info"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "postgresql.schema.overview", Params: schemaParams()}, Config: schemaOverviewDetailConfig()},
-				{Key: "tables", Label: "Tables", Icon: icon("table-2"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "postgresql.tables.list", Params: schemaParams()}, Config: tablesTableConfig([]string{"postgresql.table.create"}, []string{"postgresql.table.truncate", "postgresql.table.drop"})},
-				{Key: "views", Label: "Views", Icon: icon("panel-top"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "postgresql.views.list", Params: schemaParams()}, Config: viewsTableConfig([]string{"postgresql.view.drop"})},
-				{Key: "functions", Label: "Functions", Icon: icon("function-square"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "postgresql.functions.list", Params: schemaParams()}, Config: functionsTableConfig()},
-				{Key: "sequences", Label: "Sequences", Icon: icon("list-ordered"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "postgresql.sequences.list", Params: schemaParams()}, Config: sequencesTableConfig()},
+				{Key: "overview", Label: "Overview", Icon: plugin.Lucide("info"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "postgresql.schema.overview", Params: schemaParams()}, Config: schemaOverviewDetailConfig()},
+				{Key: "tables", Label: "Tables", Icon: plugin.Lucide("table-2"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "postgresql.tables.list", Params: schemaParams()}, Config: tablesTableConfig([]string{"postgresql.table.create"}, []string{"postgresql.table.truncate", "postgresql.table.drop"})},
+				{Key: "views", Label: "Views", Icon: plugin.Lucide("panel-top"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "postgresql.views.list", Params: schemaParams()}, Config: viewsTableConfig([]string{"postgresql.view.drop"})},
+				{Key: "functions", Label: "Functions", Icon: plugin.Lucide("function-square"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "postgresql.functions.list", Params: schemaParams()}, Config: functionsTableConfig()},
+				{Key: "sequences", Label: "Sequences", Icon: plugin.Lucide("list-ordered"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "postgresql.sequences.list", Params: schemaParams()}, Config: sequencesTableConfig()},
 				sqlTab("query", "SELECT now();", "${resource.scope}", "${resource.name}"),
 			},
 		},
@@ -138,11 +134,11 @@ func tableResource() plugin.ResourceType {
 		Detail: plugin.DetailView{
 			Header: plugin.HeaderSpec{Title: "${resource.namespace}.${resource.name}"},
 			Tabs: []plugin.Panel{
-				{Key: "data", Label: "Data", Icon: icon("table"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "postgresql.table.rows", Params: tableParams()}, Config: dataGridConfig()},
-				{Key: "columns", Label: "Columns", Icon: icon("columns-3"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "postgresql.table.columns", Params: tableParams()}, Config: columnsTableConfig([]string{"postgresql.column.add"}, []string{"postgresql.column.rename", "postgresql.column.alter", "postgresql.column.drop"})},
-				{Key: "indexes", Label: "Indexes", Icon: icon("key-round"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "postgresql.table.indexes", Params: tableParams()}, Config: indexesTableConfig([]string{"postgresql.index.create"}, []string{"postgresql.index.drop"})},
-				{Key: "constraints", Label: "Constraints", Icon: icon("shield-check"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "postgresql.table.constraints", Params: tableParams()}, Config: constraintsTableConfig([]string{"postgresql.constraint.add"}, []string{"postgresql.constraint.drop"})},
-				{Key: "ddl", Label: "DDL", Icon: icon("code"), Type: plugin.PanelDocument, Source: &plugin.DataSource{RouteID: "postgresql.table.ddl", Params: tableParams()}, Config: sqlDocument()},
+				{Key: "data", Label: "Data", Icon: plugin.Lucide("table"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "postgresql.table.rows", Params: tableParams()}, Config: dataGridConfig()},
+				{Key: "columns", Label: "Columns", Icon: plugin.Lucide("columns-3"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "postgresql.table.columns", Params: tableParams()}, Config: columnsTableConfig([]string{"postgresql.column.add"}, []string{"postgresql.column.rename", "postgresql.column.alter", "postgresql.column.drop"})},
+				{Key: "indexes", Label: "Indexes", Icon: plugin.Lucide("key-round"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "postgresql.table.indexes", Params: tableParams()}, Config: indexesTableConfig([]string{"postgresql.index.create"}, []string{"postgresql.index.drop"})},
+				{Key: "constraints", Label: "Constraints", Icon: plugin.Lucide("shield-check"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "postgresql.table.constraints", Params: tableParams()}, Config: constraintsTableConfig([]string{"postgresql.constraint.add"}, []string{"postgresql.constraint.drop"})},
+				{Key: "ddl", Label: "DDL", Icon: plugin.Lucide("code"), Type: plugin.PanelDocument, Source: &plugin.DataSource{RouteID: "postgresql.table.ddl", Params: tableParams()}, Config: sqlDocument()},
 				sqlTab("query", "SELECT * FROM ${resource.namespace}.${resource.name} LIMIT 100;", "${resource.scope}", "${resource.namespace}"),
 			},
 		},
@@ -158,8 +154,8 @@ func viewResource() plugin.ResourceType {
 			Detail: []string{"postgresql.view.drop"},
 		},
 		Detail: plugin.DetailView{Header: plugin.HeaderSpec{Title: "${resource.namespace}.${resource.name}"}, Tabs: []plugin.Panel{
-			{Key: "data", Label: "Data", Icon: icon("table"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "postgresql.view.rows", Params: tableParams()}, Config: plugin.TableConfig{Exportable: true, EmptyText: "No rows returned."}},
-			{Key: "definition", Label: "Definition", Icon: icon("code"), Type: plugin.PanelDocument, Source: &plugin.DataSource{RouteID: "postgresql.view.definition", Params: tableParams()}, Config: sqlDocument()},
+			{Key: "data", Label: "Data", Icon: plugin.Lucide("table"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "postgresql.view.rows", Params: tableParams()}, Config: plugin.TableConfig{Exportable: true, EmptyText: "No rows returned."}},
+			{Key: "definition", Label: "Definition", Icon: plugin.Lucide("code"), Type: plugin.PanelDocument, Source: &plugin.DataSource{RouteID: "postgresql.view.definition", Params: tableParams()}, Config: sqlDocument()},
 			sqlTab("query", "SELECT * FROM ${resource.namespace}.${resource.name} LIMIT 100;", "${resource.scope}", "${resource.namespace}"),
 		}},
 	}
@@ -170,7 +166,7 @@ func functionResource() plugin.ResourceType {
 		Kind: "function", Title: "Functions",
 		List: plugin.DataSource{RouteID: "postgresql.functions.list"}, Columns: functionColumns(),
 		Detail: plugin.DetailView{Header: plugin.HeaderSpec{Title: "${resource.namespace}.${resource.name}"}, Tabs: []plugin.Panel{
-			{Key: "definition", Label: "Definition", Icon: icon("code"), Type: plugin.PanelDocument, Source: &plugin.DataSource{RouteID: "postgresql.function.definition", Params: map[string]string{"oid": "${resource.uid}", "database": "${resource.scope}"}}, Config: sqlDocument()},
+			{Key: "definition", Label: "Definition", Icon: plugin.Lucide("code"), Type: plugin.PanelDocument, Source: &plugin.DataSource{RouteID: "postgresql.function.definition", Params: map[string]string{"oid": "${resource.uid}", "database": "${resource.scope}"}}, Config: sqlDocument()},
 		}},
 	}
 }
@@ -180,7 +176,7 @@ func sequenceResource() plugin.ResourceType {
 		Kind: "sequence", Title: "Sequences",
 		List: plugin.DataSource{RouteID: "postgresql.sequences.list"}, Columns: sequenceColumns(),
 		Detail: plugin.DetailView{Header: plugin.HeaderSpec{Title: "${resource.namespace}.${resource.name}"}, Tabs: []plugin.Panel{
-			{Key: "overview", Label: "Overview", Icon: icon("info"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "postgresql.sequence.overview", Params: tableParams()}, Config: sequenceOverviewDetailConfig()},
+			{Key: "overview", Label: "Overview", Icon: plugin.Lucide("info"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "postgresql.sequence.overview", Params: tableParams()}, Config: sequenceOverviewDetailConfig()},
 		}},
 	}
 }
@@ -188,7 +184,7 @@ func sequenceResource() plugin.ResourceType {
 func databaseOverviewDashboard() plugin.DashboardConfig {
 	databaseParams := map[string]string{"database": "${resource.uid}"}
 	return plugin.DashboardConfig{Cells: []plugin.Panel{
-		{Key: "summary", Label: "Summary", Icon: icon("info"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "postgresql.database.overview", Params: databaseParams}, Config: databaseOverviewDetailConfig(), Span: 2},
+		{Key: "summary", Label: "Summary", Icon: plugin.Lucide("info"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "postgresql.database.overview", Params: databaseParams}, Config: databaseOverviewDetailConfig(), Span: 2},
 	}}
 }
 
@@ -319,7 +315,7 @@ func sqlTab(key, initial, database, schema string) plugin.Panel {
 		source.Params = params
 		completion["database"] = database
 	}
-	return plugin.Panel{Key: key, Label: "SQL", Icon: icon("square-terminal"), Type: plugin.PanelQueryEditor, Source: source, Config: queryConfig(initial, completion)}
+	return plugin.Panel{Key: key, Label: "SQL", Icon: plugin.Lucide("square-terminal"), Type: plugin.PanelQueryEditor, Source: source, Config: queryConfig(initial, completion)}
 }
 
 func queryConfig(initial string, params map[string]string) plugin.QueryEditorConfig {
@@ -388,24 +384,24 @@ func constraintColumns() []plugin.Column {
 
 func actions() []plugin.Action {
 	return []plugin.Action{
-		{ID: "postgresql.database.create", Label: "Create database", Icon: icon("plus"), RouteID: "postgresql.database.create"},
-		{ID: "postgresql.database.drop", Label: "Drop database", Icon: icon("trash-2"), RouteID: "postgresql.database.drop", Params: map[string]string{"database": "${resource.uid}"}, Confirm: true, ConfirmText: "All schemas and data are permanently deleted.", OnSuccess: &plugin.ActionSuccess{Navigate: plugin.NavigateList}, Bulk: true, Noun: &plugin.Noun{One: "database", Other: "databases"}},
-		{ID: "postgresql.schema.create", Label: "Create schema", Icon: icon("folder-plus"), RouteID: "postgresql.schema.create", Params: map[string]string{"database": "${resource.uid}"}, OnSuccess: &plugin.ActionSuccess{SelectTab: "schemas"}},
-		{ID: "postgresql.schema.drop", Label: "Drop schema", Icon: icon("trash-2"), RouteID: "postgresql.schema.drop", Params: schemaParams(), Confirm: true, ConfirmText: "A schema must be empty to be dropped.", Bulk: true, Noun: &plugin.Noun{One: "schema", Other: "schemas"}},
-		{ID: "postgresql.table.create", Label: "Create table", Icon: icon("plus"), RouteID: "postgresql.table.create", Params: schemaParams(), OnSuccess: &plugin.ActionSuccess{SelectTab: "tables"}},
-		{ID: "postgresql.table.create.in_database", Label: "Create table", Icon: icon("plus"), RouteID: "postgresql.table.create.in_database", Params: map[string]string{"database": "${resource.uid}"}, OnSuccess: &plugin.ActionSuccess{SelectTab: "tables"}},
-		{ID: "postgresql.column.add", Label: "Add column", Icon: icon("columns-3"), RouteID: "postgresql.column.add", Params: tableParams(), OnSuccess: &plugin.ActionSuccess{SelectTab: "columns"}},
-		{ID: "postgresql.column.drop", Label: "Drop column", Icon: icon("trash"), RouteID: "postgresql.column.drop", Params: map[string]string{"schema": "${record.schema}", "table": "${record.table}", "name": "${record.name}"}, Confirm: true, ConfirmText: "Column data is permanently removed.", OnSuccess: &plugin.ActionSuccess{SelectTab: "columns"}, Bulk: true, Noun: &plugin.Noun{One: "column", Other: "columns"}},
-		{ID: "postgresql.column.rename", Label: "Rename column", Icon: icon("pencil"), RouteID: "postgresql.column.rename", Params: map[string]string{"schema": "${record.schema}", "table": "${record.table}", "name": "${record.name}"}, OnSuccess: &plugin.ActionSuccess{SelectTab: "columns"}},
-		{ID: "postgresql.column.alter", Label: "Change type", Icon: icon("replace"), RouteID: "postgresql.column.alter", Params: map[string]string{"schema": "${record.schema}", "table": "${record.table}", "name": "${record.name}"}, OnSuccess: &plugin.ActionSuccess{SelectTab: "columns"}},
-		{ID: "postgresql.constraint.add", Label: "Add constraint", Icon: icon("plus"), RouteID: "postgresql.constraint.add", Params: tableParams(), OnSuccess: &plugin.ActionSuccess{SelectTab: "constraints"}},
-		{ID: "postgresql.constraint.drop", Label: "Drop constraint", Icon: icon("trash"), RouteID: "postgresql.constraint.drop", Params: map[string]string{"schema": "${record.schema}", "table": "${record.table}", "name": "${record.name}"}, Confirm: true, OnSuccess: &plugin.ActionSuccess{SelectTab: "constraints"}, Bulk: true, Noun: &plugin.Noun{One: "constraint", Other: "constraints"}},
-		{ID: "postgresql.table.rename", Label: "Rename table", Icon: icon("pencil"), RouteID: "postgresql.table.rename", Params: tableParams(), OnSuccess: &plugin.ActionSuccess{Navigate: plugin.NavigateList}},
-		{ID: "postgresql.index.create", Label: "Create index", Icon: icon("plus"), RouteID: "postgresql.index.create", Params: tableParams(), OnSuccess: &plugin.ActionSuccess{SelectTab: "indexes"}},
-		{ID: "postgresql.index.drop", Label: "Drop index", Icon: icon("trash"), RouteID: "postgresql.index.drop", Params: map[string]string{"schema": "${record.schema}", "table": "${record.table}", "name": "${record.name}"}, Confirm: true, OnSuccess: &plugin.ActionSuccess{SelectTab: "indexes"}, Bulk: true, Noun: &plugin.Noun{One: "index", Other: "indexes"}},
-		{ID: "postgresql.table.row.delete", Label: "Delete row", Icon: icon("trash"), RouteID: "postgresql.table.row.delete", Params: tableParams(), Body: map[string]any{"key": "${record._key}"}, Confirm: true, ConfirmText: "This cannot be undone.", VisibleWhen: &plugin.Condition{AllOf: []plugin.Rule{{Field: "_key", Op: plugin.OpNotEmpty}}}, Bulk: true, Noun: &plugin.Noun{One: "row", Other: "rows"}},
-		{ID: "postgresql.table.truncate", Label: "Truncate", Icon: icon("eraser"), RouteID: "postgresql.table.truncate", Params: tableParams(), Confirm: true, ConfirmText: "Every row is deleted.", Group: "Danger zone", Bulk: true, Noun: &plugin.Noun{One: "table", Other: "tables"}},
-		{ID: "postgresql.table.drop", Label: "Drop table", Icon: icon("trash-2"), RouteID: "postgresql.table.drop", Params: tableParams(), Confirm: true, ConfirmText: "Table definitions and data are permanently deleted.", OnSuccess: &plugin.ActionSuccess{Navigate: plugin.NavigateList}, Group: "Danger zone", Bulk: true, Noun: &plugin.Noun{One: "table", Other: "tables"}},
-		{ID: "postgresql.view.drop", Label: "Drop view", Icon: icon("trash-2"), RouteID: "postgresql.view.drop", Params: map[string]string{"database": "${resource.scope}", "schema": "${resource.namespace}", "view": "${resource.name}"}, Confirm: true, OnSuccess: &plugin.ActionSuccess{Navigate: plugin.NavigateList}, Bulk: true, Noun: &plugin.Noun{One: "view", Other: "views"}},
+		{ID: "postgresql.database.create", Label: "Create database", Icon: plugin.Lucide("plus"), RouteID: "postgresql.database.create"},
+		{ID: "postgresql.database.drop", Label: "Drop database", Icon: plugin.Lucide("trash-2"), RouteID: "postgresql.database.drop", Params: map[string]string{"database": "${resource.uid}"}, Confirm: true, ConfirmText: "All schemas and data are permanently deleted.", OnSuccess: &plugin.ActionSuccess{Navigate: plugin.NavigateList}, Bulk: true, Noun: &plugin.Noun{One: "database", Other: "databases"}},
+		{ID: "postgresql.schema.create", Label: "Create schema", Icon: plugin.Lucide("folder-plus"), RouteID: "postgresql.schema.create", Params: map[string]string{"database": "${resource.uid}"}, OnSuccess: &plugin.ActionSuccess{SelectTab: "schemas"}},
+		{ID: "postgresql.schema.drop", Label: "Drop schema", Icon: plugin.Lucide("trash-2"), RouteID: "postgresql.schema.drop", Params: schemaParams(), Confirm: true, ConfirmText: "A schema must be empty to be dropped.", Bulk: true, Noun: &plugin.Noun{One: "schema", Other: "schemas"}},
+		{ID: "postgresql.table.create", Label: "Create table", Icon: plugin.Lucide("plus"), RouteID: "postgresql.table.create", Params: schemaParams(), OnSuccess: &plugin.ActionSuccess{SelectTab: "tables"}},
+		{ID: "postgresql.table.create.in_database", Label: "Create table", Icon: plugin.Lucide("plus"), RouteID: "postgresql.table.create.in_database", Params: map[string]string{"database": "${resource.uid}"}, OnSuccess: &plugin.ActionSuccess{SelectTab: "tables"}},
+		{ID: "postgresql.column.add", Label: "Add column", Icon: plugin.Lucide("columns-3"), RouteID: "postgresql.column.add", Params: tableParams(), OnSuccess: &plugin.ActionSuccess{SelectTab: "columns"}},
+		{ID: "postgresql.column.drop", Label: "Drop column", Icon: plugin.Lucide("trash"), RouteID: "postgresql.column.drop", Params: map[string]string{"schema": "${record.schema}", "table": "${record.table}", "name": "${record.name}"}, Confirm: true, ConfirmText: "Column data is permanently removed.", OnSuccess: &plugin.ActionSuccess{SelectTab: "columns"}, Bulk: true, Noun: &plugin.Noun{One: "column", Other: "columns"}},
+		{ID: "postgresql.column.rename", Label: "Rename column", Icon: plugin.Lucide("pencil"), RouteID: "postgresql.column.rename", Params: map[string]string{"schema": "${record.schema}", "table": "${record.table}", "name": "${record.name}"}, OnSuccess: &plugin.ActionSuccess{SelectTab: "columns"}},
+		{ID: "postgresql.column.alter", Label: "Change type", Icon: plugin.Lucide("replace"), RouteID: "postgresql.column.alter", Params: map[string]string{"schema": "${record.schema}", "table": "${record.table}", "name": "${record.name}"}, OnSuccess: &plugin.ActionSuccess{SelectTab: "columns"}},
+		{ID: "postgresql.constraint.add", Label: "Add constraint", Icon: plugin.Lucide("plus"), RouteID: "postgresql.constraint.add", Params: tableParams(), OnSuccess: &plugin.ActionSuccess{SelectTab: "constraints"}},
+		{ID: "postgresql.constraint.drop", Label: "Drop constraint", Icon: plugin.Lucide("trash"), RouteID: "postgresql.constraint.drop", Params: map[string]string{"schema": "${record.schema}", "table": "${record.table}", "name": "${record.name}"}, Confirm: true, OnSuccess: &plugin.ActionSuccess{SelectTab: "constraints"}, Bulk: true, Noun: &plugin.Noun{One: "constraint", Other: "constraints"}},
+		{ID: "postgresql.table.rename", Label: "Rename table", Icon: plugin.Lucide("pencil"), RouteID: "postgresql.table.rename", Params: tableParams(), OnSuccess: &plugin.ActionSuccess{Navigate: plugin.NavigateList}},
+		{ID: "postgresql.index.create", Label: "Create index", Icon: plugin.Lucide("plus"), RouteID: "postgresql.index.create", Params: tableParams(), OnSuccess: &plugin.ActionSuccess{SelectTab: "indexes"}},
+		{ID: "postgresql.index.drop", Label: "Drop index", Icon: plugin.Lucide("trash"), RouteID: "postgresql.index.drop", Params: map[string]string{"schema": "${record.schema}", "table": "${record.table}", "name": "${record.name}"}, Confirm: true, OnSuccess: &plugin.ActionSuccess{SelectTab: "indexes"}, Bulk: true, Noun: &plugin.Noun{One: "index", Other: "indexes"}},
+		{ID: "postgresql.table.row.delete", Label: "Delete row", Icon: plugin.Lucide("trash"), RouteID: "postgresql.table.row.delete", Params: tableParams(), Body: map[string]any{"key": "${record._key}"}, Confirm: true, ConfirmText: "This cannot be undone.", VisibleWhen: &plugin.Condition{AllOf: []plugin.Rule{{Field: "_key", Op: plugin.OpNotEmpty}}}, Bulk: true, Noun: &plugin.Noun{One: "row", Other: "rows"}},
+		{ID: "postgresql.table.truncate", Label: "Truncate", Icon: plugin.Lucide("eraser"), RouteID: "postgresql.table.truncate", Params: tableParams(), Confirm: true, ConfirmText: "Every row is deleted.", Group: "Danger zone", Bulk: true, Noun: &plugin.Noun{One: "table", Other: "tables"}},
+		{ID: "postgresql.table.drop", Label: "Drop table", Icon: plugin.Lucide("trash-2"), RouteID: "postgresql.table.drop", Params: tableParams(), Confirm: true, ConfirmText: "Table definitions and data are permanently deleted.", OnSuccess: &plugin.ActionSuccess{Navigate: plugin.NavigateList}, Group: "Danger zone", Bulk: true, Noun: &plugin.Noun{One: "table", Other: "tables"}},
+		{ID: "postgresql.view.drop", Label: "Drop view", Icon: plugin.Lucide("trash-2"), RouteID: "postgresql.view.drop", Params: map[string]string{"database": "${resource.scope}", "schema": "${resource.namespace}", "view": "${resource.name}"}, Confirm: true, OnSuccess: &plugin.ActionSuccess{Navigate: plugin.NavigateList}, Bulk: true, Noun: &plugin.Noun{One: "view", Other: "views"}},
 	}
 }

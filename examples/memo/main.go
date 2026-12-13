@@ -20,8 +20,6 @@ import (
 
 func main() { sdk.Serve(memo{}) }
 
-func icon(name string) plugin.Icon { return plugin.Icon{Type: plugin.IconLucide, Value: name} }
-
 // memo is the stateless plugin singleton: it declares and connects, holding no
 // per-connection state itself.
 type memo struct{}
@@ -33,12 +31,12 @@ func (memo) Manifest() plugin.Manifest {
 		Version:             "0.1.0",
 		Title:               "Memo",
 		Description:         "In-memory notes — a reference out-of-tree plugin.",
-		Icon:                icon("sticky-note"),
+		Icon:                plugin.Lucide("sticky-note"),
 		Category:            plugin.CategoryDatabases,
 		Layout:              plugin.LayoutTabs,
 		SupportedTransports: []plugin.Transport{plugin.TransportDirect},
 		Tabs: []plugin.Panel{{
-			Key: "notes", Label: "Notes", Icon: icon("list"), Type: plugin.PanelTable,
+			Key: "notes", Label: "Notes", Icon: plugin.Lucide("list"), Type: plugin.PanelTable,
 			Source: &plugin.DataSource{RouteID: "memo.list"},
 			Config: plugin.TableConfig{
 				Columns: []plugin.Column{
@@ -50,9 +48,9 @@ func (memo) Manifest() plugin.Manifest {
 			},
 		}},
 		Actions: []plugin.Action{
-			{ID: "memo.create", Label: "New note", Icon: icon("plus"), RouteID: "memo.create"},
+			{ID: "memo.create", Label: "New note", Icon: plugin.Lucide("plus"), RouteID: "memo.create"},
 			{
-				ID: "memo.delete", Label: "Delete", Icon: icon("trash-2"), RouteID: "memo.delete",
+				ID: "memo.delete", Label: "Delete", Icon: plugin.Lucide("trash-2"), RouteID: "memo.delete",
 				Params: map[string]string{"id": "${resource.uid}"}, Confirm: true, ConfirmText: "Delete this note?",
 			},
 		},

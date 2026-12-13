@@ -996,10 +996,7 @@ func normalizeType(kind string) string {
 }
 
 func ensureWritable(s *Session) error {
-	if s.opts.ReadOnly {
-		return fmt.Errorf("%w: read-only mode blocks write operations", plugin.ErrForbidden)
-	}
-	return nil
+	return plugin.CheckWritable(s.opts.ReadOnly)
 }
 
 func isReadOnlyCommand(args []string) bool {
@@ -1032,17 +1029,7 @@ func isDestructiveCommand(args []string) bool {
 }
 
 func commandAuditResult(err error) plugin.AuditResult {
-	if err == nil {
-		return plugin.AuditAllowed
-	}
-	var confirmErr confirmationError
-	if errors.As(err, &confirmErr) {
-		return plugin.AuditDenied
-	}
-	if errors.Is(err, plugin.ErrForbidden) {
-		return plugin.AuditDenied
-	}
-	return plugin.AuditError
+	return plugin.AuditResultFor(err, plugin.ErrorAs[confirmationError])
 }
 
 func commandAuditParams(command string, result sqldb.QueryResult, err error) map[string]string {

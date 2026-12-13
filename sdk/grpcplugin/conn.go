@@ -9,6 +9,8 @@ import (
 	"time"
 
 	goplugin "github.com/hashicorp/go-plugin"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	"github.com/charlesng35/shellcn/sdk/gen/pluginv1"
 )
@@ -261,8 +263,10 @@ func NewPipeServer(handle func(ctx context.Context, conn net.Conn) error) plugin
 	return &pipeServer{handle: handle}
 }
 
+// Pipe ends the stream with the handler's error, typed through the error map,
+// so the peer can tell the user why a stream that had opened stopped.
 func (p *pipeServer) Pipe(stream pluginv1.Conn_PipeServer) error {
-	return p.handle(stream.Context(), newStreamConn(stream, nil))
+	return StatusFromError(p.handle(stream.Context(), newStreamConn(stream, nil)))
 }
 
 // NewConnBridge serves a real conn over a brokered Conn.Pipe stream.
@@ -287,6 +291,36 @@ func DialConn(broker *goplugin.GRPCBroker, id uint32) (net.Conn, error) {
 		return nil, err
 	}
 	return newStreamConn(stream, func() { cancel(); _ = cc.Close() }), nil
+}
+
+// Relay copies both ways between local and a brokered peer conn until either
+// side ends, and returns the error the peer's handler ended the stream with,
+// decoded (nil when the peer ended cleanly or local ended first). Unlike
+// Bridge it leaves local open, so its owner can close it with that reason; the
+// copy reading local ends when the owner closes it.
+func Relay(local io.ReadWriter, peer net.Conn) error {
+	fromPeer := make(chan error, 1)
+	fromLocal := make(chan error, 1)
+	go func() {
+		_, err := io.Copy(local, peer)
+		fromPeer <- err
+	}()
+	go func() {
+		_, err := io.Copy(peer, local)
+		fromLocal <- err
+	}()
+	select {
+	case err := <-fromPeer:
+		_ = peer.Close()
+		if st, ok := status.FromError(err); !ok || err == nil || st.Code() == codes.Canceled {
+			return nil
+		}
+		return ErrorFromStatus(err)
+	case <-fromLocal:
+		_ = peer.Close()
+		<-fromPeer
+		return nil
+	}
 }
 
 // Bridge copies bytes both ways between two conns until either side ends, then

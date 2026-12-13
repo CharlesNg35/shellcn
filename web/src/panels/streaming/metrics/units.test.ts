@@ -36,6 +36,17 @@ describe("metric units", () => {
     expect(thresholdLevel(99)).toBe("ok");
     expect(thresholdLevel(null, 1, 2)).toBe("ok");
   });
+
+  it("grades a low value as the bad one when lower is worse", () => {
+    expect(thresholdLevel(50, 20, 5, true)).toBe("ok");
+    expect(thresholdLevel(20, 20, 5, true)).toBe("warn");
+    expect(thresholdLevel(3, 20, 5, true)).toBe("critical");
+    expect(thresholdLevel(99, 20, 5, true)).toBe("ok");
+    expect(thresholdLevel(3, 20, undefined, true)).toBe("warn");
+    expect(thresholdLevel(0, 10, 0, true)).toBe("critical");
+    expect(thresholdLevel(1, 10, 0, true)).toBe("warn");
+    expect(thresholdLevel(0, 0)).toBe("warn");
+  });
 });
 
 describe("SeriesBuffer", () => {

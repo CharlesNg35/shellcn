@@ -76,6 +76,11 @@ import { deleteMutation } from "./mutation";
 import RowDetailDialog, { type DetailItem } from "./RowDetailDialog.vue";
 import JsonCellDialog from "./JsonCellDialog.vue";
 import DeleteRowDialog from "./DeleteRowDialog.vue";
+import PrivilegedSaveDialog from "../shared/PrivilegedSaveDialog.vue";
+import {
+  isSaveCancelled,
+  usePrivilegedSave,
+} from "../shared/usePrivilegedSave";
 import ActionOutputDialog from "./ActionOutputDialog.vue";
 import ValueViewerDrawer from "./ValueViewerDrawer.vue";
 import {
@@ -368,9 +373,13 @@ function exportPageFetch(
 const insertSource = computed(() => tableConfig.value?.insert);
 const updateSource = computed(() => tableConfig.value?.update);
 const deleteSource = computed(() => tableConfig.value?.delete);
+const privilegedSave = usePrivilegedSave(props);
+// Editing waits for the projection: until it is known, whether a write needs
+// the typed name is not.
 const editable = computed(
   () =>
     Boolean(tableConfig.value?.editable) &&
+    privilegedSave.ready.value &&
     Boolean(insertSource.value || updateSource.value || deleteSource.value),
 );
 const editableCells = computed(() => editable.value && !!updateSource.value);
@@ -407,7 +416,8 @@ const stagedEdits = useStagedEdits({
     update: updateSource.value,
     delete: deleteSource.value,
   }),
-  mutate,
+  mutate: (src, body, row) => mutate(src, body, row, true),
+  confirm: (routeIds) => privilegedSave.confirmAny(routeIds, "Commit"),
   reload: () => load(first.value),
 });
 const {
@@ -479,11 +489,15 @@ function keyFor(row: Row): Record<string, unknown> | null {
   return null;
 }
 
+// mutate writes one row change, first asking for the typed name when its route
+// is privileged (unless the batch it belongs to already did).
 async function mutate(
   src: DataSource,
   body: RowMutation,
   record?: Row | null,
+  confirmed = false,
 ): Promise<void> {
+  if (!confirmed) await privilegedSave.guard(src.routeId, mutationLabel(body));
   await runAction(
     props.connectionId,
     src.routeId,
@@ -492,6 +506,12 @@ async function mutate(
     src.params ?? {},
     src.method ?? "POST",
   );
+}
+
+function mutationLabel(body: RowMutation): string {
+  if ("values" in body && !("key" in body)) return "Add";
+  if (!("values" in body)) return "Delete";
+  return "Save";
 }
 
 async function onCellEditComplete(
@@ -555,6 +575,7 @@ async function commitCellValue(
     await mutate(src, updateMutation(key, { [field]: value }), data);
   } catch (err) {
     data[field] = prev;
+    if (isSaveCancelled(err)) return false;
     toast.add({
       severity: "error",
       summary: "Update failed",
@@ -569,10 +590,16 @@ async function commitCellValue(
   return true;
 }
 
+// A privileged delete skips the plain dialog: the typed confirmation asks.
+const privilegedDelete = computed(() =>
+  privilegedSave.privileged(deleteSource.value?.routeId ?? ""),
+);
+
 function askDeleteRow(row: Row): void {
   if (!deleteSource.value || !keyFor(row)) return;
   deleteTarget.value = row;
   deleteError.value = null;
+  if (privilegedDelete.value) void confirmDeleteRow();
 }
 
 function closeDeleteDialog(): void {
@@ -606,6 +633,11 @@ async function confirmDeleteRow(): Promise<void> {
     deleteTarget.value = null;
     await load(first.value);
   } catch (err) {
+    if (isSaveCancelled(err)) {
+      if (privilegedDelete.value) deleteTarget.value = null;
+      return;
+    }
+    if (privilegedDelete.value) deleteTarget.value = null;
     deleteError.value = (err as Error).message;
     toast.add({
       severity: "error",
@@ -665,6 +697,7 @@ async function submitInsert(): Promise<void> {
     toast.add({ severity: "success", summary: "Row added", life: 3000 });
     await load(0);
   } catch (err) {
+    if (isSaveCancelled(err)) return;
     toast.add({
       severity: "error",
       summary: "Insert failed",
@@ -2507,8 +2540,15 @@ onUnmounted(() => {
       </template>
     </Dialog>
 
+    <PrivilegedSaveDialog
+      :save="privilegedSave"
+      :connection-id="connectionId"
+      :resource="resource"
+      :record="deleteTarget"
+    />
+
     <DeleteRowDialog
-      :visible="!!deleteTarget"
+      :visible="!!deleteTarget && !privilegedDelete"
       :label="deleteRowLabel"
       :busy="deleteBusy"
       :error="deleteError"

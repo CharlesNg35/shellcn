@@ -53,7 +53,7 @@ func dropDatabase(rc *plugin.RequestContext) (any, error) {
 	if err := ensureWritable(s); err != nil {
 		return nil, err
 	}
-	name, err := pgIdent.Existing(paramOf(rc, "database"))
+	name, err := pgIdent.Existing(rc.ParamOrQuery("database"))
 	if err != nil {
 		return nil, err
 	}
@@ -92,7 +92,7 @@ func createTable(rc *plugin.RequestContext) (any, error) {
 	}
 	// Schema comes from the path when creating within a schema, else from the
 	// body (database-level create, where the form picks the schema).
-	schemaName := paramOf(rc, "schema")
+	schemaName := rc.ParamOrQuery("schema")
 	if schemaName == "" {
 		schemaName = req.Schema
 	}
@@ -383,11 +383,11 @@ func dropTable(rc *plugin.RequestContext) (any, error) {
 }
 
 func dropView(rc *plugin.RequestContext) (any, error) {
-	schema, err := pgIdent.Existing(paramOf(rc, "schema"))
+	schema, err := pgIdent.Existing(rc.ParamOrQuery("schema"))
 	if err != nil {
 		return nil, err
 	}
-	view, err := pgIdent.Existing(paramOf(rc, "view"))
+	view, err := pgIdent.Existing(rc.ParamOrQuery("view"))
 	if err != nil {
 		return nil, err
 	}

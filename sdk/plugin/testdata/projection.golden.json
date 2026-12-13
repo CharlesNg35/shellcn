@@ -1060,6 +1060,9 @@
               "label": {
                 "type": "string"
               },
+              "lowerIsWorse": {
+                "type": "boolean"
+              },
               "max": {
                 "type": "number"
               },
@@ -1091,6 +1094,9 @@
               },
               "label": {
                 "type": "string"
+              },
+              "lowerIsWorse": {
+                "type": "boolean"
               },
               "unit": {
                 "type": "string"
@@ -1169,6 +1175,9 @@
                 "properties": {
                   "criticalAt": {
                     "type": "number"
+                  },
+                  "lowerIsWorse": {
+                    "type": "boolean"
                   },
                   "percentKey": {
                     "type": "string"
@@ -1260,6 +1269,9 @@
                       "properties": {
                         "criticalAt": {
                           "type": "number"
+                        },
+                        "lowerIsWorse": {
+                          "type": "boolean"
                         },
                         "percentKey": {
                           "type": "string"

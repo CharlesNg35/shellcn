@@ -323,8 +323,11 @@ type UsageSpec struct {
 	TotalType  ColumnType `json:"totalType,omitempty"`
 	Unit       string     `json:"unit,omitempty"`
 	TotalLabel string     `json:"totalLabel,omitempty"`
-	WarnAt     float64    `json:"warnAt,omitempty"`
-	CriticalAt float64    `json:"criticalAt,omitempty"`
+	WarnAt     *float64   `json:"warnAt,omitempty"`
+	CriticalAt *float64   `json:"criticalAt,omitempty"`
+	// LowerIsWorse flips the thresholds: at or below WarnAt warns, at or
+	// below CriticalAt is critical (free space, hit ratio, battery).
+	LowerIsWorse bool `json:"lowerIsWorse,omitempty"`
 }
 
 // SectionLayout selects how an object-detail section presents its fields.
@@ -542,22 +545,27 @@ type MetricStat struct {
 // MetricGauge is one radial/doughnut gauge (current value vs Max; Max 0 = 100,
 // i.e. a percentage).
 type MetricGauge struct {
-	Key        string  `json:"key"`
-	Label      string  `json:"label,omitempty"`
-	Unit       string  `json:"unit,omitempty"`
-	Max        float64 `json:"max,omitempty"`
-	WarnAt     float64 `json:"warnAt,omitempty"`
-	CriticalAt float64 `json:"criticalAt,omitempty"`
+	Key        string   `json:"key"`
+	Label      string   `json:"label,omitempty"`
+	Unit       string   `json:"unit,omitempty"`
+	Max        float64  `json:"max,omitempty"`
+	WarnAt     *float64 `json:"warnAt,omitempty"`
+	CriticalAt *float64 `json:"criticalAt,omitempty"`
+	// LowerIsWorse makes a value at or below the thresholds the bad one.
+	LowerIsWorse bool `json:"lowerIsWorse,omitempty"`
 }
 
 // MetricSeries is one line in the metrics time-series chart. WarnAt and
-// CriticalAt draw threshold lines in the series' own unit.
+// CriticalAt draw threshold lines in the series' own unit; nil is unset, and
+// 0 is a threshold like any other.
 type MetricSeries struct {
-	Key        string  `json:"key"`
-	Label      string  `json:"label,omitempty"`
-	Unit       string  `json:"unit,omitempty"`
-	WarnAt     float64 `json:"warnAt,omitempty"`
-	CriticalAt float64 `json:"criticalAt,omitempty"`
+	Key        string   `json:"key"`
+	Label      string   `json:"label,omitempty"`
+	Unit       string   `json:"unit,omitempty"`
+	WarnAt     *float64 `json:"warnAt,omitempty"`
+	CriticalAt *float64 `json:"criticalAt,omitempty"`
+	// LowerIsWorse makes a value at or below the thresholds the bad one.
+	LowerIsWorse bool `json:"lowerIsWorse,omitempty"`
 }
 
 // MetricsConfig selects the stat, usage, gauge, and series keys rendered from
@@ -899,14 +907,21 @@ const (
 
 // Action is a UI affordance over a route.
 type Action struct {
-	ID          string            `json:"id"`
-	Label       string            `json:"label"`
-	Icon        Icon              `json:"icon,omitzero"`
-	RouteID     string            `json:"routeId"`
-	Params      map[string]string `json:"params,omitempty"`
-	Body        map[string]any    `json:"body,omitempty"`
-	Confirm     bool              `json:"confirm,omitempty"`
-	ConfirmText string            `json:"confirmText,omitempty"`
+	ID      string            `json:"id"`
+	Label   string            `json:"label"`
+	Icon    Icon              `json:"icon,omitzero"`
+	RouteID string            `json:"routeId"`
+	Params  map[string]string `json:"params,omitempty"`
+	Body    map[string]any    `json:"body,omitempty"`
+	// Risk is a presentation hint only: it raises the risk the browser shows
+	// and confirms this action with above its route's, e.g. a destructive
+	// "Drop replica" over a write "exec" route, and never lowers it. It is not
+	// a protection: authorization, audit and which routes the AI tools may
+	// call (and whether they ask first) all follow the route's Risk. To guard
+	// an operation, give it a route with the right Risk or CriticalWhen.
+	Risk        RiskLevel `json:"risk,omitempty"`
+	Confirm     bool      `json:"confirm,omitempty"`
+	ConfirmText string    `json:"confirmText,omitempty"`
 	// Target names the row or resource an action applies to in its confirm
 	// dialog and result toasts, e.g. "session ${record.pid} (${record.usename})".
 	// ConfirmPhrase is what the user types to confirm a critical or privileged
@@ -1086,3 +1101,7 @@ type FilterOption struct {
 	Value string `json:"value"`
 	Label string `json:"label,omitempty"`
 }
+
+// Threshold sets an optional WarnAt or CriticalAt; nil leaves it unset, so a
+// threshold of 0 (no free space, no healthy replicas) can be expressed.
+func Threshold(v float64) *float64 { return &v }

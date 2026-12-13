@@ -174,21 +174,11 @@ var grantRiskLevel = map[models.Access]int{
 	models.AccessPrivileged: 4,
 }
 
-var routeRiskLevel = map[plugin.RiskLevel]int{
-	plugin.RiskSafe:        1,
-	plugin.RiskWrite:       2,
-	plugin.RiskDestructive: 3,
-	plugin.RiskPrivileged:  4,
-}
-
 func grantAllows(access models.Access, risk plugin.RiskLevel) bool {
 	grantCeiling, ok := grantRiskLevel[access]
 	if !ok {
 		return false
 	}
-	level, ok := routeRiskLevel[risk]
-	if !ok {
-		return false
-	}
-	return level <= grantCeiling
+	level := risk.Rank()
+	return level > 0 && level <= grantCeiling
 }

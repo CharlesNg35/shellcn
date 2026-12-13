@@ -11,10 +11,6 @@ import (
 // CurrentAPIVersion is the plugin contract version this core supports.
 const CurrentAPIVersion = 2
 
-var validRisks = map[RiskLevel]bool{
-	RiskSafe: true, RiskWrite: true, RiskDestructive: true, RiskPrivileged: true,
-}
-
 var validMethods = map[Method]bool{
 	MethodGet: true, MethodPost: true, MethodPut: true,
 	MethodPatch: true, MethodDelete: true, MethodWS: true,
@@ -264,7 +260,7 @@ func validateRoutes(pluginName string, routes []Route, add func(string, ...any))
 		if rt.Permission == "" {
 			add("route %q is missing a Permission", rt.ID)
 		}
-		if !validRisks[rt.Risk] {
+		if rt.Risk.Rank() == 0 {
 			add("route %q has invalid risk %q", rt.ID, rt.Risk)
 		}
 		if rt.Critical && rt.Risk != RiskDestructive {
@@ -310,8 +306,12 @@ func validateActions(m Manifest, routes map[string]Route, tabs map[string]bool, 
 		}
 		if a.RouteID == "" {
 			add("action %q is missing a RouteID", a.ID)
-		} else if _, ok := routes[a.RouteID]; !ok {
+		} else if rt, ok := routes[a.RouteID]; !ok {
 			add("action %q references unknown route %q", a.ID, a.RouteID)
+		} else if a.Risk != "" && a.Risk.Rank() == 0 {
+			add("action %q has invalid risk %q", a.ID, a.Risk)
+		} else if a.Risk != "" && a.Risk.Rank() < rt.Risk.Rank() {
+			add("action %q risk %q is below its route's %q; an action may only raise the risk", a.ID, a.Risk, rt.Risk)
 		}
 		if a.OnSuccess != nil && a.OnSuccess.SelectTab != "" && !tabs[a.OnSuccess.SelectTab] {
 			add("action %q onSuccess.selectTab references unknown tab %q", a.ID, a.OnSuccess.SelectTab)
@@ -940,12 +940,21 @@ func checkPanelConfigRoutes(
 			default:
 				add("%s section[%d] layout %q is not list or stats", ctx, i, sec.Layout)
 			}
+			checkUsageThresholds(ctx, sec.Fields, add)
 			for _, f := range sec.Fields {
 				if f.Precision != nil && (*f.Precision < 0 || *f.Precision > 6) {
 					add("%s field %q precision %d is outside 0..6", ctx, f.Key, *f.Precision)
 				}
 			}
 		}
+	case MetricsConfig:
+		for _, g := range c.Gauges {
+			checkThresholds(ctx+" gauge "+g.Key, g.WarnAt, g.CriticalAt, g.LowerIsWorse, add)
+		}
+		for _, sr := range c.Series {
+			checkThresholds(ctx+" series "+sr.Key, sr.WarnAt, sr.CriticalAt, sr.LowerIsWorse, add)
+		}
+		checkUsageThresholds(ctx, c.Usage, add)
 	case TimelineConfig:
 		if c.Watch != nil {
 			checkStreamSource(ctx+" watch", c.Watch)
@@ -1147,5 +1156,28 @@ func validateTableColumn(ctx string, col Column, add func(string, ...any)) {
 		if !op.Valid() {
 			add("%s column %q has invalid filter operator %q", ctx, col.Key, op)
 		}
+	}
+}
+
+func checkUsageThresholds(ctx string, fields []ObjectDetailField, add func(string, ...any)) {
+	for _, f := range fields {
+		if f.Usage != nil {
+			checkThresholds(ctx+" usage "+f.Key, f.Usage.WarnAt, f.Usage.CriticalAt, f.Usage.LowerIsWorse, add)
+		}
+	}
+}
+
+// checkThresholds rejects a critical threshold the value reaches before the
+// warning one, which would never show the warning.
+func checkThresholds(ctx string, warn, critical *float64, lowerIsWorse bool, add func(string, ...any)) {
+	if warn == nil || critical == nil {
+		return
+	}
+	w, c := *warn, *critical
+	if lowerIsWorse && c > w {
+		add("%s criticalAt %g is above warnAt %g; with lowerIsWorse the critical threshold is the lower one", ctx, c, w)
+	}
+	if !lowerIsWorse && c < w {
+		add("%s criticalAt %g is below warnAt %g; set lowerIsWorse when a low value is the bad one", ctx, c, w)
 	}
 }

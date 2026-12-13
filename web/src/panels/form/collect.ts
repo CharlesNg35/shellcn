@@ -94,7 +94,11 @@ function collectScalar(
   report: Report,
 ): unknown {
   if (isEmpty(value)) {
-    if (field.required) report(path, requiredMessage(field));
+    // [] and {} count as blank but still reach a handler binding the field.
+    const composite = typeof value === "object" && value !== null;
+    const wrongType = composite ? typeError(field, value) : null;
+    if (wrongType) report(path, wrongType);
+    else if (field.required) report(path, requiredMessage(field));
     return value;
   }
   const msg = scalarError(field, value);
@@ -268,10 +272,26 @@ function typeError(field: Field, value: unknown): string | null {
   if (field.type === FieldType.Toggle && typeof value !== "boolean") {
     return "Must be true or false.";
   }
-  if (field.type === FieldType.MultiSelect && !Array.isArray(value)) {
-    return "Must be a list.";
+  if (
+    (field.type === FieldType.Select || field.type === FieldType.Radio) &&
+    !isScalar(value)
+  ) {
+    return "Must be a single value.";
+  }
+  if (field.type === FieldType.MultiSelect) {
+    if (!Array.isArray(value)) return "Must be a list.";
+    if (!value.every(isScalar)) return "Each choice must be a single value.";
   }
   return null;
+}
+
+// isScalar is what a choice can be: an object such as {"$ne": ""} never is.
+function isScalar(value: unknown): boolean {
+  return (
+    typeof value === "string" ||
+    typeof value === "number" ||
+    typeof value === "boolean"
+  );
 }
 
 function optionsAllow(field: Field, value: unknown): boolean {

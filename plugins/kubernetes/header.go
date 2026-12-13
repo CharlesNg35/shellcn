@@ -11,7 +11,7 @@ func headerActionIDs() []string {
 // clusterShellAction docks a terminal attached to a freshly launched kubectl pod.
 func clusterShellAction() plugin.Action {
 	return plugin.Action{
-		ID: "kubernetes.cluster.shell", Label: "Cluster Shell", Icon: lucide("terminal"),
+		ID: "kubernetes.cluster.shell", Label: "Cluster Shell", Icon: plugin.Lucide("terminal"),
 		RouteID: "kubernetes.cluster.shell", Open: plugin.OpenDock, Panel: plugin.PanelTerminal,
 		Params:      map[string]string{"tty": "true", "cols": "80", "rows": "24"},
 		Config:      plugin.TerminalConfig{Zoom: true, Search: true},
@@ -23,7 +23,7 @@ func clusterShellAction() plugin.Action {
 // applyYAMLAction opens a blank editor whose Save server-side-applies the manifest.
 func applyYAMLAction() plugin.Action {
 	return plugin.Action{
-		ID: "kubernetes.cluster.apply", Label: "Apply YAML", Icon: lucide("file-up"),
+		ID: "kubernetes.cluster.apply", Label: "Apply YAML", Icon: plugin.Lucide("file-up"),
 		RouteID: "kubernetes.resource.apply", Open: plugin.OpenDialog, Panel: plugin.PanelCodeEditor,
 		Config: plugin.CodeEditorConfig{
 			Language:       "yaml",

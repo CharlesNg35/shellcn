@@ -1,6 +1,7 @@
 package mysql
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"net"
@@ -623,7 +624,7 @@ func configFromDSN(t *testing.T, raw string) map[string]any {
 			"database":  cfg.DBName,
 			"username":  cfg.User,
 			"password":  cfg.Passwd,
-			"tls_mode":  stringDefault(cfg.TLSConfig, "disable"),
+			"tls_mode":  cmp.Or(cfg.TLSConfig, "disable"),
 			"read_only": false,
 		}
 	}
@@ -644,7 +645,7 @@ func configFromDSN(t *testing.T, raw string) map[string]any {
 		"database":  strings.TrimPrefix(u.Path, "/"),
 		"username":  u.User.Username(),
 		"password":  password,
-		"tls_mode":  stringDefault(u.Query().Get("tls"), "disable"),
+		"tls_mode":  cmp.Or(u.Query().Get("tls"), "disable"),
 		"read_only": false,
 	}
 }

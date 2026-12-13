@@ -4,6 +4,8 @@ import { h, nextTick } from "vue";
 import { createPinia, setActivePinia } from "pinia";
 import ConfirmDialog from "primevue/confirmdialog";
 import { installFetch } from "@/test/fetchMock";
+import { seedConnection } from "@/test/seedConnection";
+import { useConnectionsStore } from "@/stores/connections";
 import type { FileBrowserConfig } from "@/types/projection";
 import FileBrowserPanel from "./FileBrowserPanel.vue";
 import FileToolbar from "./FileToolbar.vue";
@@ -64,6 +66,7 @@ const rootEntries = [
 beforeEach(() => {
   localStorage.setItem("shellcn.files.preview", "true");
   setActivePinia(createPinia());
+  seedConnection();
   codeMirrorEditors.length = 0;
   installFetch((url) => {
     const u = new URL(url, "http://h");
@@ -920,5 +923,93 @@ describe("FileBrowserPanel", () => {
       'input[aria-label="Operation destination"]',
     ) as HTMLInputElement;
     expect(input.value).toBe("/");
+  });
+
+  it("asks for the typed name once per opened file when its write route is privileged", async () => {
+    seedConnection({ privilegedRoutes: ["ssh.sftp.write"] });
+    const writes: string[] = [];
+    vi.unstubAllGlobals();
+    installFetch((url, init) => {
+      if (url.includes("ssh.sftp.write")) {
+        writes.push(String(init?.body));
+        return { body: { ok: true } };
+      }
+      if (url.includes("sftp.read")) {
+        return {
+          body: {
+            path: "/README.md",
+            mime: "text/plain",
+            encoding: "utf8",
+            content: "# Hello",
+          },
+        };
+      }
+      return { body: { items: rootEntries, nextCursor: "" } };
+    });
+    const w = mount(FileBrowserPanel, {
+      attachTo: document.body,
+      props: {
+        connectionId: "c1",
+        resource: { kind: "container", name: "web", uid: "web" },
+        source: { routeId: "ssh.sftp.list", params: { path: "/" } },
+        config: writableConfig(),
+      },
+    });
+    await flushPromises();
+    const save = async (text: string) => {
+      const editor = codeMirrorEditors.at(-1)!;
+      editor.setValue(text);
+      editor.emitChange();
+      await nextTick();
+      await panelButton(w, "Save").trigger("click");
+      await flushPromises();
+    };
+    const typed = () =>
+      document.body.querySelector('[role="dialog"] input') as HTMLInputElement;
+
+    await dirtyReadme(w);
+    await save("# One");
+    expect(writes).toHaveLength(0);
+    expect(document.body.textContent).toContain("Save web");
+    bodyButton("Cancel")!.click();
+    await flushPromises();
+    expect(writes).toHaveLength(0);
+
+    await panelButton(w, "Save").trigger("click");
+    await flushPromises();
+    typed().value = "web";
+    typed().dispatchEvent(new Event("input"));
+    await flushPromises();
+    typed().dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+    );
+    await flushPromises();
+    expect(writes).toEqual([JSON.stringify({ content: "# One" })]);
+
+    await save("# Two");
+    expect(writes).toHaveLength(2);
+    expect(typed()).toBeNull();
+    w.unmount();
+  });
+
+  it("keeps the editor read-only until the connection's projection is known", async () => {
+    useConnectionsStore().projections = {};
+    const w = mount(FileBrowserPanel, {
+      props: {
+        connectionId: "c1",
+        source: { routeId: "ssh.sftp.list", params: { path: "/" } },
+        config: writableConfig(),
+      },
+    });
+    await flushPromises();
+    await w
+      .findAll('[role="row"][data-row]')
+      .find((b) => b.text().includes("README.md"))!
+      .trigger("click");
+    await flushPromises();
+    await vi.waitFor(() => expect(codeMirrorEditors.length).toBeGreaterThan(0));
+    expect(w.findAll("button").some((b) => b.text().trim() === "Save")).toBe(
+      false,
+    );
   });
 });

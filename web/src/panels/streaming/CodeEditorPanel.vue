@@ -17,6 +17,8 @@ import { useDirtyGuard } from "../shared/useDirtyGuard";
 import { useCloseGuard } from "../core/closeGuard";
 import { useNotify } from "@/composables/useNotify";
 import { useConnectionInvalidationRefresh } from "../shared/useConnectionInvalidationRefresh";
+import PrivilegedSaveDialog from "../shared/PrivilegedSaveDialog.vue";
+import { usePrivilegedSave } from "../shared/usePrivilegedSave";
 
 const props = defineProps<PanelProps>();
 const emit = defineEmits<{ close: [] }>();
@@ -61,6 +63,7 @@ const { isDark } = useTheme();
 
 const language = computed(() => editorConfig.value?.language ?? "plaintext");
 const saveRouteId = computed(() => editorConfig.value?.saveRouteId);
+const privilegedSave = usePrivilegedSave(props);
 const editable = computed(() => Boolean(saveRouteId.value));
 const canPreview = computed(() =>
   Boolean(
@@ -328,6 +331,7 @@ async function reloadAfterConflict(): Promise<void> {
 async function save(force = false): Promise<void> {
   const routeId = saveRouteId.value;
   if (!routeId) return;
+  if (!(await privilegedSave.confirm(routeId))) return;
   syncTextFromEditor();
   saving.value = true;
   saveError.value = null;
@@ -465,7 +469,11 @@ onUnmounted(() => {
           label="Save"
           class="shrink-0"
           :loading="saving"
-          :disabled="saving || (requiresChange && !changed)"
+          :disabled="
+            saving ||
+            !privilegedSave.ready.value ||
+            (requiresChange && !changed)
+          "
           @click="save()"
         />
       </div>
@@ -526,6 +534,7 @@ onUnmounted(() => {
           size="small"
           label="Overwrite"
           :loading="saving"
+          :disabled="!privilegedSave.ready.value"
           @click="save(true)"
         />
       </div>
@@ -577,5 +586,11 @@ onUnmounted(() => {
         />
       </div>
     </Dialog>
+    <PrivilegedSaveDialog
+      :save="privilegedSave"
+      :connection-id="connectionId"
+      :resource="resource"
+      :record="record"
+    />
   </div>
 </template>

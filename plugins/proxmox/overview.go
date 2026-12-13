@@ -27,14 +27,14 @@ func overviewMetricsConfig() plugin.MetricsConfig {
 			{Key: "failedTasks", Label: "Failed tasks"},
 		},
 		Usage: []plugin.MetricUsage{
-			{Key: "cpu", Label: "CPU usage", Type: plugin.ColumnPercent, Usage: &plugin.UsageSpec{PercentKey: "cpu", WarnAt: 75, CriticalAt: 90}},
-			{Key: "mem", Label: "Memory usage", Type: plugin.ColumnPercent, Usage: &plugin.UsageSpec{PercentKey: "mem", UsedKey: "memUsed", TotalKey: "memTotal", UsedType: plugin.ColumnBytes, TotalType: plugin.ColumnBytes, WarnAt: 80, CriticalAt: 95}},
-			{Key: "storage", Label: "Storage usage", Type: plugin.ColumnPercent, Usage: &plugin.UsageSpec{PercentKey: "storage", UsedKey: "storageUsed", TotalKey: "storageTotal", UsedType: plugin.ColumnBytes, TotalType: plugin.ColumnBytes, WarnAt: 80, CriticalAt: 90}},
+			{Key: "cpu", Label: "CPU usage", Type: plugin.ColumnPercent, Usage: &plugin.UsageSpec{PercentKey: "cpu", WarnAt: plugin.Threshold(75), CriticalAt: plugin.Threshold(90)}},
+			{Key: "mem", Label: "Memory usage", Type: plugin.ColumnPercent, Usage: &plugin.UsageSpec{PercentKey: "mem", UsedKey: "memUsed", TotalKey: "memTotal", UsedType: plugin.ColumnBytes, TotalType: plugin.ColumnBytes, WarnAt: plugin.Threshold(80), CriticalAt: plugin.Threshold(95)}},
+			{Key: "storage", Label: "Storage usage", Type: plugin.ColumnPercent, Usage: &plugin.UsageSpec{PercentKey: "storage", UsedKey: "storageUsed", TotalKey: "storageTotal", UsedType: plugin.ColumnBytes, TotalType: plugin.ColumnBytes, WarnAt: plugin.Threshold(80), CriticalAt: plugin.Threshold(90)}},
 		},
 		Series: []plugin.MetricSeries{
-			{Key: "cpu", Label: "CPU", Unit: "%", WarnAt: 75, CriticalAt: 90},
-			{Key: "mem", Label: "Memory", Unit: "%", WarnAt: 80, CriticalAt: 95},
-			{Key: "storage", Label: "Storage", Unit: "%", WarnAt: 80, CriticalAt: 90},
+			{Key: "cpu", Label: "CPU", Unit: "%", WarnAt: plugin.Threshold(75), CriticalAt: plugin.Threshold(90)},
+			{Key: "mem", Label: "Memory", Unit: "%", WarnAt: plugin.Threshold(80), CriticalAt: plugin.Threshold(95)},
+			{Key: "storage", Label: "Storage", Unit: "%", WarnAt: plugin.Threshold(80), CriticalAt: plugin.Threshold(90)},
 		},
 		History: 60,
 	}
@@ -125,7 +125,7 @@ func healthResource() plugin.ResourceType {
 		Detail: plugin.DetailView{
 			Header: plugin.HeaderSpec{Title: "${resource.name}", StatusField: "severity", Severities: map[string]plugin.Severity{"critical": plugin.SeverityDanger, "warning": plugin.SeverityWarn, "info": plugin.SeverityInfo}},
 			Tabs: []plugin.Panel{
-				{Key: "detail", Label: "Detail", Icon: icon("circle-alert"), Type: plugin.PanelObjectDetail, Config: plugin.ObjectDetailConfig{Sections: []plugin.ObjectDetailSection{{Title: "Finding", Fields: []plugin.ObjectDetailField{
+				{Key: "detail", Label: "Detail", Icon: plugin.Lucide("circle-alert"), Type: plugin.PanelObjectDetail, Config: plugin.ObjectDetailConfig{Sections: []plugin.ObjectDetailSection{{Title: "Finding", Fields: []plugin.ObjectDetailField{
 					{Key: "severity", Label: "Severity", Type: plugin.ColumnBadge, Severities: map[string]plugin.Severity{"critical": plugin.SeverityDanger, "warning": plugin.SeverityWarn, "info": plugin.SeverityInfo}},
 					{Key: "title", Label: "Finding"},
 					{Key: "resource", Label: "Resource"},

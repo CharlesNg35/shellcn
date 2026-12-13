@@ -28,8 +28,8 @@ func (p *Plugin) Manifest() plugin.Manifest {
 		Layout:              plugin.LayoutTabs,
 		Scope:               []plugin.ScopeFilter{databaseScope()},
 		Tabs: []plugin.Panel{
-			{Key: "overview", Label: "Overview", Icon: icon("gauge"), Type: plugin.PanelDashboard, Config: overviewDashboard()},
-			{Key: "keys", Label: "Keys", Icon: icon("key-round"), Type: plugin.PanelKV, Source: &plugin.DataSource{RouteID: "redis.keys.list"}, Config: plugin.KVConfig{
+			{Key: "overview", Label: "Overview", Icon: plugin.Lucide("gauge"), Type: plugin.PanelDashboard, Config: overviewDashboard()},
+			{Key: "keys", Label: "Keys", Icon: plugin.Lucide("key-round"), Type: plugin.PanelKV, Source: &plugin.DataSource{RouteID: "redis.keys.list"}, Config: plugin.KVConfig{
 				CreateRouteID: "redis.key.write", ReadRouteID: "redis.key.read", WriteRouteID: "redis.key.write", DeleteRouteID: "redis.key.delete", KeyParam: "key", Writable: true,
 				ValueTypes:     []string{"string", "hash", "list", "set", "zset"},
 				Delimiter:      ":",
@@ -37,14 +37,14 @@ func (p *Plugin) Manifest() plugin.Manifest {
 				ExpireRouteID: "redis.key.expire", RenameRouteID: "redis.key.rename", CopyRouteID: "redis.key.copy",
 				OriginalKey: "original",
 			}},
-			{Key: "console", Label: "Console", Icon: icon("terminal"), Type: plugin.PanelTerminal, Source: &plugin.DataSource{RouteID: "redis.terminal", Method: plugin.MethodWS}, Config: plugin.TerminalConfig{Zoom: true, Search: true}},
-			{Key: "memory", Label: "Memory", Icon: icon("memory-stick"), Type: plugin.PanelDashboard, Config: memoryDashboard()},
-			{Key: "slowlog", Label: "Slow log", Icon: icon("timer"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "redis.slowlog.list"}, Config: slowlogTableConfig()},
-			{Key: "monitor", Label: "Monitor", Icon: icon("activity"), Type: plugin.PanelLogStream, Source: &plugin.DataSource{RouteID: "redis.monitor", Method: plugin.MethodWS}},
-			{Key: "clients", Label: "Clients", Icon: icon("users"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "redis.clients.list"}, Config: clientsTableConfig()},
-			{Key: "channels", Label: "Channels", Icon: icon("radio-tower"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "redis.channels.list"}, Config: channelsTableConfig()},
+			{Key: "console", Label: "Console", Icon: plugin.Lucide("terminal"), Type: plugin.PanelTerminal, Source: &plugin.DataSource{RouteID: "redis.terminal", Method: plugin.MethodWS}, Config: plugin.TerminalConfig{Zoom: true, Search: true}},
+			{Key: "memory", Label: "Memory", Icon: plugin.Lucide("memory-stick"), Type: plugin.PanelDashboard, Config: memoryDashboard()},
+			{Key: "slowlog", Label: "Slow log", Icon: plugin.Lucide("timer"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "redis.slowlog.list"}, Config: slowlogTableConfig()},
+			{Key: "monitor", Label: "Monitor", Icon: plugin.Lucide("activity"), Type: plugin.PanelLogStream, Source: &plugin.DataSource{RouteID: "redis.monitor", Method: plugin.MethodWS}},
+			{Key: "clients", Label: "Clients", Icon: plugin.Lucide("users"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "redis.clients.list"}, Config: clientsTableConfig()},
+			{Key: "channels", Label: "Channels", Icon: plugin.Lucide("radio-tower"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "redis.channels.list"}, Config: channelsTableConfig()},
 			subscribePanel(),
-			{Key: "info", Label: "Info", Icon: icon("file-text"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "redis.info"}, Config: infoDetailConfig()},
+			{Key: "info", Label: "Info", Icon: plugin.Lucide("file-text"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "redis.info"}, Config: infoDetailConfig()},
 		},
 		Actions: clientActions(),
 		Streams: []plugin.Stream{
@@ -57,8 +57,8 @@ func (p *Plugin) Manifest() plugin.Manifest {
 
 func memoryDashboard() plugin.DashboardConfig {
 	return plugin.DashboardConfig{Cells: []plugin.Panel{
-		{Key: "bigkeys", Label: "Biggest keys (sample of up to 10,000 keys)", Icon: icon("key-round"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "redis.memory.keys"}, Config: bigKeysTableConfig(), Span: 2},
-		{Key: "prefixes", Label: "Memory by key prefix", Icon: icon("folder-tree"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "redis.memory.prefixes"}, Config: prefixTableConfig(), Span: 2},
+		{Key: "bigkeys", Label: "Biggest keys (sample of up to 10,000 keys)", Icon: plugin.Lucide("key-round"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "redis.memory.keys"}, Config: bigKeysTableConfig(), Span: 2},
+		{Key: "prefixes", Label: "Memory by key prefix", Icon: plugin.Lucide("folder-tree"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "redis.memory.prefixes"}, Config: prefixTableConfig(), Span: 2},
 	}}
 }
 
@@ -115,10 +115,6 @@ func (p *Plugin) Connect(ctx context.Context, cfg plugin.ConnectConfig) (plugin.
 	return connect(ctx, cfg)
 }
 
-func icon(name string) plugin.Icon {
-	return plugin.Icon{Type: plugin.IconLucide, Value: name}
-}
-
 func infoDetailConfig() plugin.ObjectDetailConfig {
 	return plugin.ObjectDetailConfig{
 		RawToggle: true,
@@ -147,7 +143,7 @@ func databaseScope() plugin.ScopeFilter {
 	return plugin.ScopeFilter{
 		Param:         databaseScopeParam,
 		Label:         "Database",
-		Icon:          icon("database"),
+		Icon:          plugin.Lucide("database"),
 		Control:       plugin.ScopeSelect,
 		DisableSearch: true,
 		OptionsSource: &plugin.DataSource{RouteID: "redis.databases.list"},
@@ -202,7 +198,7 @@ func oneDecimal() *int {
 // and channels are available in their dedicated tabs.
 func overviewDashboard() plugin.DashboardConfig {
 	return plugin.DashboardConfig{Cells: []plugin.Panel{
-		{Key: "server", Label: "Server summary", Icon: icon("info"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "redis.overview"}, Config: overviewDetailConfig(), Span: 2},
+		{Key: "server", Label: "Server summary", Icon: plugin.Lucide("info"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "redis.overview"}, Config: overviewDetailConfig(), Span: 2},
 	}}
 }
 

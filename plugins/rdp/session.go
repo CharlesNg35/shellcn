@@ -55,15 +55,7 @@ func (s *Session) Close() error { return nil }
 // rdpSession recovers the concrete Session from rc.Session, looking through the
 // core's borrowed Handle (which exposes the live session via Session()).
 func rdpSession(sess plugin.Session) (*Session, error) {
-	if s, ok := sess.(*Session); ok {
-		return s, nil
-	}
-	if h, ok := sess.(interface{ Session() plugin.Session }); ok {
-		if s, ok := h.Session().(*Session); ok {
-			return s, nil
-		}
-	}
-	return nil, fmt.Errorf("%w: rdp session unavailable", plugin.ErrUnavailable)
+	return plugin.SessionAs[*Session](sess, fmt.Errorf("%w: rdp session unavailable", plugin.ErrUnavailable))
 }
 
 // desktopStream connects to the RDP host (credentials stay server-side) and

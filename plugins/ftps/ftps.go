@@ -23,7 +23,7 @@ func (p *Plugin) Manifest() plugin.Manifest {
 		Version:             "0.1.0",
 		Title:               "FTPS",
 		Description:         "File browser for FTP servers secured with TLS.",
-		Icon:                plugin.Icon{Type: plugin.IconLucide, Value: "folder-lock"},
+		Icon:                plugin.Lucide("folder-lock"),
 		Category:            plugin.CategoryFiles,
 		Config:              configSchema(),
 		Capabilities:        []plugin.Capability{"filesystem"},

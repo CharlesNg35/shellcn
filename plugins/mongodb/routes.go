@@ -20,6 +20,8 @@ type confirmationError struct {
 
 func (e confirmationError) Error() string { return e.message }
 
+func (confirmationError) Is(target error) bool { return target == plugin.ErrNeedsConfirmation }
+
 const mongoNamePattern = `^[^$/\\\x00][^/\\\x00]*$`
 
 func routes() []plugin.Route {
@@ -88,10 +90,7 @@ func isInternalDatabase(name string) bool {
 }
 
 func ensureWritable(s *Session) error {
-	if s.opts.ReadOnly {
-		return fmt.Errorf("%w: read-only mode blocks write operations", plugin.ErrForbidden)
-	}
-	return nil
+	return plugin.CheckWritable(s.opts.ReadOnly)
 }
 
 func mongoErr(err error) error {

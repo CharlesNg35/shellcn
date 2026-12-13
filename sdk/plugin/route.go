@@ -24,6 +24,22 @@ const (
 	RiskPrivileged  RiskLevel = "privileged"  // shell, exec, raw socket
 )
 
+// Rank orders risk levels from safe (1) to privileged (4); 0 is not a level.
+func (r RiskLevel) Rank() int {
+	switch r {
+	case RiskSafe:
+		return 1
+	case RiskWrite:
+		return 2
+	case RiskDestructive:
+		return 3
+	case RiskPrivileged:
+		return 4
+	default:
+		return 0
+	}
+}
+
 // Handler is a plugin's pure business logic for an HTTP route. It never sees
 // http.ResponseWriter, status codes, headers, cookies, or auth.
 type Handler func(rc *RequestContext) (any, error)

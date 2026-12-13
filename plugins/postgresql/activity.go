@@ -33,8 +33,8 @@ func activityRoutes() []plugin.Route {
 
 func activityTree() []plugin.TreeGroup {
 	return []plugin.TreeGroup{
-		{Key: "activity", Label: "Server activity", Icon: icon("activity"), Ref: &plugin.ResourceIdentity{Kind: activityKind, Name: "Server activity", UID: activityKind}},
-		{Key: "roles", Label: "Roles", Icon: icon("users"), ResourceKind: roleKind},
+		{Key: "activity", Label: "Server activity", Icon: plugin.Lucide("activity"), Ref: &plugin.ResourceIdentity{Kind: activityKind, Name: "Server activity", UID: activityKind}},
+		{Key: "roles", Label: "Roles", Icon: plugin.Lucide("users"), ResourceKind: roleKind},
 	}
 }
 
@@ -43,8 +43,8 @@ func activityActions() []plugin.Action {
 	params := map[string]string{"pid": "${resource.uid}"}
 	sessionTarget := "${record.pid} (${record.user})"
 	return []plugin.Action{
-		{ID: "postgresql.session.cancel", Label: "Cancel query", Icon: icon("circle-stop"), RouteID: "postgresql.session.cancel", Params: params, Target: sessionTarget, Confirm: true, ConfirmText: "Open transactions are rolled back; sessions stay connected.", ConfirmTextOne: "Its open transaction is rolled back; the session stays connected.", VisibleWhen: canSignal, Bulk: true, Noun: &plugin.Noun{One: "session", Other: "sessions"}, Verb: "Cancel the running query of"},
-		{ID: "postgresql.session.terminate", Label: "Terminate session", Icon: icon("unplug"), RouteID: "postgresql.session.terminate", Params: params, Target: sessionTarget, ConfirmPhrase: "${record.pid}", Confirm: true, ConfirmText: "Backends are killed, open transactions are rolled back and clients are disconnected.", ConfirmTextOne: "The backend is killed, its open transaction is rolled back and the client is disconnected.", VisibleWhen: canSignal, Bulk: true, Noun: &plugin.Noun{One: "session", Other: "sessions"}},
+		{ID: "postgresql.session.cancel", Label: "Cancel query", Icon: plugin.Lucide("circle-stop"), RouteID: "postgresql.session.cancel", Params: params, Target: sessionTarget, Confirm: true, ConfirmText: "Open transactions are rolled back; sessions stay connected.", ConfirmTextOne: "Its open transaction is rolled back; the session stays connected.", VisibleWhen: canSignal, Bulk: true, Noun: &plugin.Noun{One: "session", Other: "sessions"}, Verb: "Cancel the running query of"},
+		{ID: "postgresql.session.terminate", Label: "Terminate session", Icon: plugin.Lucide("unplug"), RouteID: "postgresql.session.terminate", Params: params, Target: sessionTarget, ConfirmPhrase: "${record.pid}", Confirm: true, ConfirmText: "Backends are killed, open transactions are rolled back and clients are disconnected.", ConfirmTextOne: "The backend is killed, its open transaction is rolled back and the client is disconnected.", VisibleWhen: canSignal, Bulk: true, Noun: &plugin.Noun{One: "session", Other: "sessions"}},
 	}
 }
 
@@ -64,10 +64,10 @@ func activityResource() plugin.ResourceType {
 		Detail: plugin.DetailView{
 			Header: plugin.HeaderSpec{Title: "Server activity"},
 			Tabs: []plugin.Panel{
-				{Key: "active", Label: "Active sessions", Icon: icon("activity"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "postgresql.activity.sessions", Params: map[string]string{"state": "active"}}, Config: sessionsTableConfig("No active sessions. Idle connections are listed under All sessions.")},
-				{Key: "sessions", Label: "All sessions", Icon: icon("list"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "postgresql.activity.sessions"}, Config: sessionsTableConfig("No sessions visible.")},
-				{Key: "blocking", Label: "Blocking", Icon: icon("lock"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "postgresql.activity.blocking"}, Config: blockingTableConfig()},
-				{Key: "summary", Label: "Summary", Icon: icon("gauge"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "postgresql.activity.summary"}, Config: activitySummaryConfig()},
+				{Key: "active", Label: "Active sessions", Icon: plugin.Lucide("activity"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "postgresql.activity.sessions", Params: map[string]string{"state": "active"}}, Config: sessionsTableConfig("No active sessions. Idle connections are listed under All sessions.")},
+				{Key: "sessions", Label: "All sessions", Icon: plugin.Lucide("list"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "postgresql.activity.sessions"}, Config: sessionsTableConfig("No sessions visible.")},
+				{Key: "blocking", Label: "Blocking", Icon: plugin.Lucide("lock"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "postgresql.activity.blocking"}, Config: blockingTableConfig()},
+				{Key: "summary", Label: "Summary", Icon: plugin.Lucide("gauge"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "postgresql.activity.summary"}, Config: activitySummaryConfig()},
 			},
 		},
 	}
@@ -83,8 +83,8 @@ func sessionResource() plugin.ResourceType {
 		Detail: plugin.DetailView{
 			Header: plugin.HeaderSpec{Title: "Session ${resource.name}"},
 			Tabs: []plugin.Panel{
-				{Key: "overview", Label: "Overview", Icon: icon("info"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "postgresql.activity.session", Params: pid}, Config: sessionDetailConfig()},
-				{Key: "locks", Label: "Locks", Icon: icon("lock"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "postgresql.activity.session.locks", Params: pid}, Config: plugin.TableConfig{Columns: lockColumns(), EmptyText: "This session holds or waits on no locks.", Exportable: true, RefreshIntervalMs: activityRefreshMs}},
+				{Key: "overview", Label: "Overview", Icon: plugin.Lucide("info"), Type: plugin.PanelObjectDetail, Source: &plugin.DataSource{RouteID: "postgresql.activity.session", Params: pid}, Config: sessionDetailConfig()},
+				{Key: "locks", Label: "Locks", Icon: plugin.Lucide("lock"), Type: plugin.PanelTable, Source: &plugin.DataSource{RouteID: "postgresql.activity.session.locks", Params: pid}, Config: plugin.TableConfig{Columns: lockColumns(), EmptyText: "This session holds or waits on no locks.", Exportable: true, RefreshIntervalMs: activityRefreshMs}},
 			},
 		},
 	}
@@ -190,7 +190,7 @@ func activitySummaryConfig() plugin.ObjectDetailConfig {
 			{Title: "Connections", Layout: plugin.SectionStats, Fields: []plugin.ObjectDetailField{
 				{Key: "usage", Label: "Client sessions", Type: plugin.ColumnPercent, Usage: &plugin.UsageSpec{
 					UsedKey: "total", TotalKey: "max_connections", TotalLabel: "sessions, max",
-					UsedType: plugin.ColumnNumber, TotalType: plugin.ColumnNumber, WarnAt: 80, CriticalAt: 95,
+					UsedType: plugin.ColumnNumber, TotalType: plugin.ColumnNumber, WarnAt: plugin.Threshold(80), CriticalAt: plugin.Threshold(95),
 				}},
 				{Key: "active", Label: "Active", Type: plugin.ColumnNumber},
 				{Key: "idle", Label: "Idle", Type: plugin.ColumnNumber},
@@ -241,7 +241,7 @@ func sessionFilter(state string) (string, error) {
 }
 
 func listSessions(rc *plugin.RequestContext) (any, error) {
-	where, err := sessionFilter(paramOf(rc, "state"))
+	where, err := sessionFilter(rc.ParamOrQuery("state"))
 	if err != nil {
 		return nil, err
 	}
@@ -434,7 +434,7 @@ func signalableBackendList() []string {
 }
 
 func pidParam(rc *plugin.RequestContext) (int64, error) {
-	pid, err := strconv.ParseInt(strings.TrimSpace(paramOf(rc, "pid")), 10, 32)
+	pid, err := strconv.ParseInt(strings.TrimSpace(rc.ParamOrQuery("pid")), 10, 32)
 	if err != nil || pid <= 0 {
 		return 0, fmt.Errorf("%w: pid must be a positive backend process id", plugin.ErrInvalidInput)
 	}

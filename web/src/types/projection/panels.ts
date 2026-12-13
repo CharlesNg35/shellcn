@@ -317,6 +317,8 @@ export interface MetricGauge {
   max?: number;
   warnAt?: number;
   criticalAt?: number;
+  // lowerIsWorse makes a value at or below the thresholds the bad one.
+  lowerIsWorse?: boolean;
 }
 
 export interface MetricSeries {
@@ -325,6 +327,8 @@ export interface MetricSeries {
   unit?: string;
   warnAt?: number;
   criticalAt?: number;
+  // lowerIsWorse makes a value at or below the thresholds the bad one.
+  lowerIsWorse?: boolean;
 }
 
 export interface MetricsPanelConfig {
@@ -407,6 +411,8 @@ export interface UsageSpec {
   totalLabel?: string;
   warnAt?: number;
   criticalAt?: number;
+  // lowerIsWorse makes a value at or below the thresholds the bad one.
+  lowerIsWorse?: boolean;
 }
 
 export type MetricUsage = ObjectDetailField;

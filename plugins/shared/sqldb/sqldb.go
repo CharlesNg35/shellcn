@@ -5,8 +5,6 @@ package sqldb
 import (
 	"bytes"
 	"crypto/sha256"
-	"crypto/tls"
-	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -216,13 +214,6 @@ func ColumnsArrayField(opts ColumnsField) plugin.Field {
 		Layout:    plugin.FieldLayoutTable,
 		Item:      &plugin.Field{Type: plugin.FieldObject, Fields: sub},
 	}
-}
-
-type TLSOptions struct {
-	Mode              string
-	Host              string
-	CACertificate     string
-	ClientCertificate string
 }
 
 type CompletionItem struct {
@@ -464,63 +455,6 @@ func FirstKeyword(statement string) string {
 	return Classify(PostgresSyntax, statement).Keyword
 }
 
-func BoolValue(v any, def bool) bool {
-	if b, ok := v.(bool); ok {
-		return b
-	}
-	return def
-}
-
-func DurationValue(v any, def time.Duration) time.Duration {
-	switch t := v.(type) {
-	case string:
-		if d, err := time.ParseDuration(strings.TrimSpace(t)); err == nil && d > 0 {
-			return d
-		}
-	case float64:
-		if t > 0 {
-			return time.Duration(t) * time.Second
-		}
-	case int:
-		if t > 0 {
-			return time.Duration(t) * time.Second
-		}
-	}
-	return def
-}
-
-func TLSConfig(opts TLSOptions) (*tls.Config, error) {
-	switch opts.Mode {
-	case "", "disable":
-		return nil, nil
-	case "require", "verify-ca", "verify-full":
-	default:
-		return nil, fmt.Errorf("%w: unsupported TLS mode %q", plugin.ErrInvalidInput, opts.Mode)
-	}
-	cfg := &tls.Config{MinVersion: tls.VersionTLS12}
-	if opts.Mode == "require" {
-		cfg.InsecureSkipVerify = true //nolint:gosec // matches common SQL sslmode=require semantics.
-	}
-	if opts.Mode == "verify-full" {
-		cfg.ServerName = opts.Host
-	}
-	if opts.CACertificate != "" {
-		pool := x509.NewCertPool()
-		if !pool.AppendCertsFromPEM([]byte(opts.CACertificate)) {
-			return nil, fmt.Errorf("%w: CA certificate is not valid PEM", plugin.ErrInvalidInput)
-		}
-		cfg.RootCAs = pool
-	}
-	if opts.ClientCertificate != "" {
-		cert, err := tls.X509KeyPair([]byte(opts.ClientCertificate), []byte(opts.ClientCertificate))
-		if err != nil {
-			return nil, fmt.Errorf("%w: client certificate credential must contain certificate and private key PEM", plugin.ErrInvalidInput)
-		}
-		cfg.Certificates = []tls.Certificate{cert}
-	}
-	return cfg, nil
-}
-
 func DefaultRedactColumnPatterns() []string {
 	return []string{
 		`(?i)password`,
@@ -542,15 +476,7 @@ func ParsePatterns(raw string, fallback []string) []string {
 	if raw == "" {
 		return append([]string(nil), fallback...)
 	}
-	parts := strings.FieldsFunc(raw, func(r rune) bool {
-		return r == ',' || r == '\n' || r == '\r' || r == '\t'
-	})
-	out := make([]string, 0, len(parts))
-	for _, part := range parts {
-		if part = strings.TrimSpace(part); part != "" {
-			out = append(out, part)
-		}
-	}
+	out := plugin.SplitList(raw)
 	if len(out) == 0 {
 		return append([]string(nil), fallback...)
 	}

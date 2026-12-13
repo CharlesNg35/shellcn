@@ -235,8 +235,14 @@ func (s *Server) recentAuditLines(ctx context.Context, userID, connID string) []
 			continue
 		}
 		line := string(r.Result) + " " + r.Event
-		if r.Result != models.AuditAllowed && r.Error != "" {
+		// A denial's error is the client message it was answered with; a
+		// failure's is the internal text a ref stands for, so the prompt (and
+		// the model provider) gets only that ref.
+		switch {
+		case r.Result == models.AuditDenied && r.Error != "":
 			line += ": " + r.Error
+		case r.Result == models.AuditError && r.Params["ref"] != "":
+			line += " (ref " + r.Params["ref"] + ")"
 		}
 		out = append(out, line)
 	}

@@ -101,17 +101,8 @@ func ldapSession(rc *plugin.RequestContext) (*Session, error) {
 	return s, nil
 }
 
-// paramOf reads a value that may arrive as a path param or as a plain query
-// param (p.name) when the route template does not declare it.
-func paramOf(rc *plugin.RequestContext, name string) string {
-	if v := rc.Param(name); v != "" {
-		return v
-	}
-	return rc.Query().Get("p." + name)
-}
-
 func dnParam(rc *plugin.RequestContext) (string, error) {
-	dn := strings.TrimSpace(paramOf(rc, "dn"))
+	dn := strings.TrimSpace(rc.ParamOrQuery("dn"))
 	if dn == "" {
 		return "", fmt.Errorf("%w: dn is required", plugin.ErrInvalidInput)
 	}
@@ -119,10 +110,7 @@ func dnParam(rc *plugin.RequestContext) (string, error) {
 }
 
 func ensureWritable(s *Session) error {
-	if s.opts.ReadOnly {
-		return fmt.Errorf("%w: read-only mode blocks write operations", plugin.ErrForbidden)
-	}
-	return nil
+	return plugin.CheckWritable(s.opts.ReadOnly)
 }
 
 // --- tree ---------------------------------------------------------------
@@ -173,7 +161,7 @@ func searchEntries(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	base := strings.TrimSpace(paramOf(rc, "base"))
+	base := strings.TrimSpace(rc.ParamOrQuery("base"))
 	if base == "" {
 		base = s.opts.BaseDN
 	}
@@ -224,7 +212,7 @@ func entryOptions(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	base := strings.TrimSpace(paramOf(rc, "base"))
+	base := strings.TrimSpace(rc.ParamOrQuery("base"))
 	if base == "" {
 		base = s.opts.BaseDN
 	}
@@ -414,7 +402,7 @@ func addEntry(rc *plugin.RequestContext) (any, error) {
 	if err := ensureWritable(s); err != nil {
 		return nil, err
 	}
-	parent := strings.TrimSpace(paramOf(rc, "parent"))
+	parent := strings.TrimSpace(rc.ParamOrQuery("parent"))
 	if parent == "" {
 		parent = s.opts.BaseDN
 	}
@@ -647,16 +635,16 @@ func iconForEntry(classes []string) plugin.Icon {
 	for _, class := range classes {
 		switch strings.ToLower(class) {
 		case "organizationalunit", "organization", "domain", "domaindns", "builtindomain", "dcobject", "container":
-			return icon("folder")
+			return plugin.Lucide("folder")
 		case "groupofnames", "groupofuniquenames", "posixgroup", "group":
-			return icon("users")
+			return plugin.Lucide("users")
 		case "person", "inetorgperson", "organizationalperson", "user", "posixaccount", "foreignsecurityprincipal":
-			return icon("user")
+			return plugin.Lucide("user")
 		case "computer", "device":
-			return icon("monitor")
+			return plugin.Lucide("monitor")
 		}
 	}
-	return icon("file")
+	return plugin.Lucide("file")
 }
 
 func entryTypeForEntry(classes []string) string {
