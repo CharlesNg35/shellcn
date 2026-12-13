@@ -170,6 +170,9 @@ func (s *Session) OpenChannel(ctx context.Context, req plugin.ChannelRequest) (p
 }
 
 func (s *Session) Close() error {
+	// Cancelling first aborts dials in flight and keeps a racing Filesystem
+	// from installing a client after the drop below.
+	s.cancel()
 	s.mu.Lock()
 	err := s.dropSFTP()
 	s.mu.Unlock()

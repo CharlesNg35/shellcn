@@ -75,18 +75,9 @@ func (s *Session) openChannel(ctx context.Context) (*ssh.Session, func(), error)
 	redials := 0
 	refused := false
 	for attempt := 0; attempt <= maxOverflowClients+2; attempt++ {
-		primary, candidates, err := s.candidates()
+		primary, primaryUp, candidates, err := s.candidates()
 		if err != nil {
 			return nil, nil, err
-		}
-		if candidates == nil {
-			if redials++; redials > 2 {
-				return nil, nil, errConnectionLost
-			}
-			if err := s.replacePrimary(ctx, primary); err != nil {
-				return nil, nil, err
-			}
-			continue
 		}
 		redialed := false
 		for i, pc := range candidates {
@@ -120,6 +111,17 @@ func (s *Session) openChannel(ctx context.Context) (*ssh.Session, func(), error)
 		if redialed {
 			continue
 		}
+		// Spare extra connections serve first; a dead primary is redialed
+		// only when none of them has room.
+		if !primaryUp {
+			if redials++; redials > 2 {
+				return nil, nil, errConnectionLost
+			}
+			if err := s.replacePrimary(ctx, primary); err != nil {
+				return nil, nil, err
+			}
+			continue
+		}
 		sess, release, err := s.openOnExtraConnection(ctx, len(candidates)-1)
 		if !errors.Is(err, errRetryOpen) {
 			return sess, release, err
@@ -142,12 +144,13 @@ var errPoolBusy = fmt.Errorf("%w: the SSH connections kept changing while openin
 var errRetryOpen = errors.New("retry open")
 
 // candidates reserves a slot on every live connection, primary first, and
-// drops extra connections that have died.
-func (s *Session) candidates() (*pooledClient, []*pooledClient, error) {
+// drops extra connections that have died. primaryUp is false when the primary
+// has died, which leaves it out of the candidates.
+func (s *Session) candidates() (primary *pooledClient, primaryUp bool, all []*pooledClient, err error) {
 	s.poolMu.Lock()
 	defer s.poolMu.Unlock()
-	if s.closed {
-		return nil, nil, errConnectionLost
+	if s.closing() {
+		return nil, false, nil, errConnectionLost
 	}
 	live := s.overflow[:0]
 	for _, extra := range s.overflow {
@@ -158,14 +161,20 @@ func (s *Session) candidates() (*pooledClient, []*pooledClient, error) {
 		}
 	}
 	s.overflow = live
-	if !s.primary.alive() {
-		return s.primary, nil, nil
+	primaryUp = s.primary.alive()
+	if primaryUp {
+		all = append(all, s.primary)
 	}
-	all := append([]*pooledClient{s.primary}, s.overflow...)
+	all = append(all, s.overflow...)
 	for _, pc := range all {
 		pc.open++
 	}
-	return s.primary, all, nil
+	return s.primary, primaryUp, all, nil
+}
+
+// closing reports a session that Close has begun ending. Callers hold s.poolMu.
+func (s *Session) closing() bool {
+	return s.closed || s.ctx.Err() != nil
 }
 
 func (s *Session) unreserveAll(pcs []*pooledClient) {
@@ -228,12 +237,12 @@ func (s *Session) openOnExtraConnection(ctx context.Context, tried int) (sess *s
 			s.dialed = make(chan struct{})
 		}
 		if sess == nil {
-			if err != nil && s.closed {
+			if err != nil && s.closing() {
 				err = errConnectionLost
 			}
 			return
 		}
-		if s.closed {
+		if s.closing() {
 			_ = sess.Close()
 			_ = client.Close()
 			sess, release, err = nil, nil, errConnectionLost
@@ -296,7 +305,7 @@ func (s *Session) replacePrimary(ctx context.Context, dead *pooledClient) error 
 	}
 	d := s.primaryDial
 	if d == nil {
-		if s.redial == nil || s.closed {
+		if s.redial == nil || s.closing() {
 			s.poolMu.Unlock()
 			return errConnectionLost
 		}
@@ -317,10 +326,15 @@ func (s *Session) dialPrimary(d *dialCall, dead *pooledClient) {
 	var client *ssh.Client
 	var err error
 	defer func() {
+		// The dial runs on a goroutine the session owns, where no request
+		// handler can recover: a panic becomes every waiter's error instead.
+		if r := recover(); r != nil {
+			client, err = nil, fmt.Errorf("%w: reconnect to the server failed unexpectedly: %v", plugin.ErrUnavailable, r)
+		}
 		s.poolMu.Lock()
 		s.primaryDial = nil
 		switch {
-		case s.closed:
+		case s.closing():
 			if client != nil {
 				_ = client.Close()
 			}
@@ -409,7 +423,6 @@ func (s *Session) closePool() error {
 	primary, overflow := s.primary, s.overflow
 	s.overflow = nil
 	s.poolMu.Unlock()
-	s.cancel()
 	for _, extra := range overflow {
 		_ = extra.client.Close()
 	}
