@@ -30,6 +30,7 @@ type Session struct {
 	mu      sync.Mutex
 	spare   *authedConn
 	checked bool
+	viewers int
 }
 
 type authedConn struct {
@@ -56,6 +57,15 @@ func (s *Session) dial(ctx context.Context) (*authedConn, error) {
 }
 
 func (s *Session) HealthCheck(ctx context.Context) error {
+	// The session holds no upstream socket of its own, so with nobody viewing
+	// there is nothing to check; probing would log a viewer onto the target
+	// every interval until the session idles out.
+	s.mu.Lock()
+	idle := s.checked && s.viewers == 0
+	s.mu.Unlock()
+	if idle {
+		return nil
+	}
 	c, err := s.dial(ctx)
 	if err != nil {
 		return err
@@ -111,7 +121,16 @@ func (s *Session) OpenChannel(ctx context.Context, req plugin.ChannelRequest) (p
 			return nil, err
 		}
 	}
-	return &desktopChannel{conn: c.conn, serverInit: c.serverInit, viewOnly: s.viewOnly}, nil
+	s.mu.Lock()
+	s.viewers++
+	s.mu.Unlock()
+	return &desktopChannel{conn: c.conn, serverInit: c.serverInit, viewOnly: s.viewOnly, done: s.viewerLeft}, nil
+}
+
+func (s *Session) viewerLeft() {
+	s.mu.Lock()
+	s.viewers--
+	s.mu.Unlock()
 }
 
 func (s *Session) Close() error {
@@ -126,14 +145,21 @@ type desktopChannel struct {
 	conn       io.ReadWriteCloser
 	serverInit []byte
 	viewOnly   bool
+	done       func()
+	closeOnce  sync.Once
 }
 
 func (c *desktopChannel) Kind() plugin.StreamKind     { return plugin.StreamDesktop }
 func (c *desktopChannel) Read(p []byte) (int, error)  { return c.conn.Read(p) }
 func (c *desktopChannel) Write(p []byte) (int, error) { return c.conn.Write(p) }
-func (c *desktopChannel) Close() error                { return c.conn.Close() }
-func (c *desktopChannel) ServerInit() []byte          { return c.serverInit }
-func (c *desktopChannel) ViewOnly() bool              { return c.viewOnly }
+func (c *desktopChannel) Close() error {
+	if c.done != nil {
+		c.closeOnce.Do(c.done)
+	}
+	return c.conn.Close()
+}
+func (c *desktopChannel) ServerInit() []byte { return c.serverInit }
+func (c *desktopChannel) ViewOnly() bool     { return c.viewOnly }
 
 // desktopStream bridges the browser's noVNC client to the authenticated
 // upstream RFB session.

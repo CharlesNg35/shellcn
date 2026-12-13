@@ -88,11 +88,7 @@ func dialVNC(conn io.ReadWriter, password string) ([]byte, error) {
 			return nil, fmt.Errorf("read security result: %w", err)
 		}
 		if binary.BigEndian.Uint32(result) != 0 {
-			reason := "invalid password"
-			if minor >= 8 {
-				reason = readReason(conn)
-			}
-			return nil, fmt.Errorf("%w: the VNC server rejected the password: %s", plugin.ErrUnauthorized, reason)
+			return nil, fmt.Errorf("%w: the VNC server rejected the password", plugin.ErrUnauthorized)
 		}
 	}
 

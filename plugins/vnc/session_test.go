@@ -165,10 +165,15 @@ func TestOnlyTheConnectHealthCheckKeepsItsConnection(t *testing.T) {
 		}},
 		addr: "127.0.0.1:5900",
 	}
-	for range 2 {
-		if err := s.HealthCheck(context.Background()); err != nil {
-			t.Fatalf("health check: %v", err)
-		}
+	if err := s.HealthCheck(context.Background()); err != nil {
+		t.Fatalf("connect check: %v", err)
+	}
+	ch, err := s.OpenChannel(context.Background(), plugin.ChannelRequest{Kind: plugin.StreamDesktop})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.HealthCheck(context.Background()); err != nil {
+		t.Fatalf("background check: %v", err)
 	}
 	select {
 	case <-closed[1]:
@@ -177,9 +182,10 @@ func TestOnlyTheConnectHealthCheckKeepsItsConnection(t *testing.T) {
 	}
 	select {
 	case <-closed[0]:
-		t.Fatal("the connect's health check connection should wait for the desktop")
+		t.Fatal("the connect's connection is the open desktop and must stay up")
 	default:
 	}
+	_ = ch.Close()
 	_ = s.Close()
 }
 
@@ -207,5 +213,34 @@ func TestWrongPasswordIsUnauthorizedNotUnavailable(t *testing.T) {
 	err := s.HealthCheck(context.Background())
 	if !errors.Is(err, plugin.ErrUnauthorized) || errors.Is(err, plugin.ErrUnavailable) {
 		t.Fatalf("err = %v, want unauthorized only", err)
+	}
+}
+
+func TestHealthCheckSkipsASessionNobodyIsViewing(t *testing.T) {
+	dials := 0
+	s := &Session{
+		net: fakeNetTransport{dial: func(context.Context, string, string) (net.Conn, error) {
+			dials++
+			srv, cli := net.Pipe()
+			go serveVNCNoAuth(t, srv, make(chan struct{}))
+			return cli, nil
+		}},
+		addr: "127.0.0.1:5900",
+	}
+	defer func() { _ = s.Close() }()
+	if err := s.HealthCheck(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	ch, err := s.OpenChannel(context.Background(), plugin.ChannelRequest{Kind: plugin.StreamDesktop})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.HealthCheck(context.Background()); err != nil || dials != 2 {
+		t.Fatalf("with a viewer the check must probe the target: dials=%d err=%v", dials, err)
+	}
+	_ = ch.Close()
+	_ = ch.Close()
+	if err := s.HealthCheck(context.Background()); err != nil || dials != 2 {
+		t.Fatalf("without a viewer the check must not dial: dials=%d err=%v", dials, err)
 	}
 }

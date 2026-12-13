@@ -18,6 +18,8 @@ import (
 const (
 	resizeSettle = time.Second
 	resizeGap    = 3 * time.Second
+	// relockWait bounds the wait for a resize logon's first picture.
+	relockWait = 3 * time.Second
 )
 
 type rdpDialer func(ctx context.Context, o rdpOptions, h rdpHandlers) (inputClient, error)
@@ -45,6 +47,7 @@ type desktop struct {
 	// onRedial reports each resize logon, for the audit log.
 	onRedial func(width, height int, err error)
 	lastDial time.Time
+	wantAt   time.Time
 
 	mu       sync.Mutex
 	client   inputClient
@@ -56,6 +59,10 @@ type desktop struct {
 	closed   bool
 	// Lock keys (TS_SYNC_*) the user toggled, carried to a resize logon.
 	locks uint32
+	// pictured closes when the logon of generation pictGen shows its first
+	// picture.
+	pictured chan struct{}
+	pictGen  uint64
 	// The redial in flight: its generation, its size, and whether its first
 	// picture already switched the framebuffer to that size.
 	pendingGen  uint64
@@ -75,13 +82,19 @@ func newDesktop(ctx context.Context, opts rdpOptions, fb *rfb.FramebufferServer,
 
 // start dials the first connection at the configured size.
 func (d *desktop) start() error {
+	// The generation is set before dialling: the server may paint before the
+	// dial returns, and a picture dropped then never comes back from a
+	// server that only sends changes (FreeRDP shadow).
+	d.mu.Lock()
+	d.gen = 1
+	d.mu.Unlock()
 	c, err := d.dial(d.ctx, d.opts, d.handlers(1))
 	if err != nil {
 		return err
 	}
 	resetKeyboard(c, 0)
 	d.mu.Lock()
-	d.client, d.gen = c, 1
+	d.client = c
 	d.mu.Unlock()
 	return nil
 }
@@ -106,6 +119,10 @@ func (d *desktop) handlers(gen uint64) rdpHandlers {
 func (d *desktop) paints(gen uint64) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if gen == d.pictGen && d.pictured != nil {
+		close(d.pictured)
+		d.pictured = nil
+	}
 	if gen != 0 && gen == d.pendingGen {
 		if !d.switched {
 			d.switched = true
@@ -153,6 +170,7 @@ func (d *desktop) RequestResize(width, height int) {
 		return
 	}
 	d.want = [2]int{width, height}
+	d.wantAt = time.Now()
 	if d.timer == nil {
 		d.timer = time.AfterFunc(d.settle, d.applyResize)
 		return
@@ -171,7 +189,9 @@ func (d *desktop) applyResize() {
 		d.mu.Unlock()
 		return
 	}
-	if wait := d.gap - time.Since(d.lastDial); wait > 0 {
+	// Redial only at a size that has held still for the whole settle time,
+	// however the gap wait and the size changes interleave.
+	if wait := max(d.gap-time.Since(d.lastDial), d.settle-time.Since(d.wantAt)); wait > 0 {
 		d.timer.Reset(wait)
 		d.mu.Unlock()
 		return
@@ -187,6 +207,8 @@ func (d *desktop) applyResize() {
 	d.lastDial = time.Now()
 	gen := d.gen + 1
 	d.pendingGen, d.pendingSize, d.switched = gen, [2]int{w, h}, false
+	pictured := make(chan struct{})
+	d.pictured, d.pictGen = pictured, gen
 	d.mu.Unlock()
 
 	opts := d.opts
@@ -219,13 +241,31 @@ func (d *desktop) applyResize() {
 	d.client, d.gen = c, gen
 	locks := d.locks
 	d.mu.Unlock()
-	// The new logon keeps the lock keys the user had on.
 	resetKeyboard(c, locks)
 	if old != nil {
 		old.Close()
 	}
 	if !switched {
 		d.fb.Resize(w, h, true)
+	}
+	go d.relock(c, gen, pictured)
+}
+
+// relock gives the new logon the lock keys the user had on once it shows its
+// desktop: a server still attaching the logon to the session (xrdp) drops a
+// synchronize sent as the connection opens.
+func (d *desktop) relock(c inputClient, gen uint64, pictured <-chan struct{}) {
+	select {
+	case <-pictured:
+	case <-time.After(relockWait):
+	case <-d.ctx.Done():
+		return
+	}
+	d.mu.Lock()
+	current, locks := d.gen == gen && !d.closed, d.locks
+	d.mu.Unlock()
+	if current {
+		c.send(pdu.INPUT_EVENT_SYNC, &pdu.SynchronizeEvent{ToggleFlags: locks})
 	}
 }
 

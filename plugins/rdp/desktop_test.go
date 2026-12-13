@@ -20,11 +20,24 @@ type fakeClient struct {
 	sent   int
 	closed bool
 	syncs  []uint32
+	// deaf models a server still attaching the logon to its session: input
+	// sent before then is lost.
+	deaf bool
+}
+
+func (f *fakeClient) hear() {
+	f.mu.Lock()
+	f.deaf = false
+	f.mu.Unlock()
 }
 
 func (f *fakeClient) send(_ uint16, events ...pdu.InputEventsInterface) {
 	f.mu.Lock()
 	f.sent++
+	if f.deaf {
+		f.mu.Unlock()
+		return
+	}
 	for _, ev := range events {
 		if sync, ok := ev.(*pdu.SynchronizeEvent); ok {
 			f.syncs = append(f.syncs, sync.ToggleFlags)
@@ -51,11 +64,13 @@ type fakeDialer struct {
 	handlers []rdpHandlers
 	fail     error
 	block    chan struct{}
+	// deaf makes new clients deaf until hear.
+	deaf bool
 }
 
 func (f *fakeDialer) dial(_ context.Context, o rdpOptions, h rdpHandlers) (inputClient, error) {
 	f.mu.Lock()
-	block, fail := f.block, f.fail
+	block, fail, deaf := f.block, f.fail, f.deaf
 	f.mu.Unlock()
 	if block != nil {
 		<-block
@@ -63,7 +78,7 @@ func (f *fakeDialer) dial(_ context.Context, o rdpOptions, h rdpHandlers) (input
 	if fail != nil {
 		return nil, fail
 	}
-	c := &fakeClient{size: [2]int{o.width, o.height}}
+	c := &fakeClient{size: [2]int{o.width, o.height}, deaf: deaf}
 	f.mu.Lock()
 	f.clients = append(f.clients, c)
 	f.handlers = append(f.handlers, h)
@@ -254,17 +269,71 @@ func TestRedialsAreSpacedAndEachIsAudited(t *testing.T) {
 	}
 }
 
-func TestRedialKeepsTheLockKeysTheUserTurnedOn(t *testing.T) {
+func TestRedialKeepsTheLockKeysOnceTheLogonShowsItsDesktop(t *testing.T) {
 	d, dialer, fb := newTestDesktop(t)
 	d.send(pdu.INPUT_EVENT_SCANCODE, &pdu.ScancodeKeyEvent{KeyCode: 0x3a})
 	d.send(pdu.INPUT_EVENT_SCANCODE, &pdu.ScancodeKeyEvent{KeyCode: 0x3a, KeyboardFlags: pdu.KBDFLAGS_RELEASE})
 	d.send(pdu.INPUT_EVENT_SCANCODE, &pdu.ScancodeKeyEvent{KeyCode: 0x45})
+	dialer.mu.Lock()
+	dialer.deaf = true
+	dialer.mu.Unlock()
 	d.RequestResize(1000, 700)
 	eventually(t, func() bool { w, _ := fb.Size(); return w == 1000 })
-	second, _ := dialer.client(1)
+	eventually(t, func() bool { d.mu.Lock(); defer d.mu.Unlock(); return d.gen == 2 })
+
+	second, h := dialer.client(1)
+	second.hear()
+	h.bitmap(nil)
+	eventually(t, func() bool {
+		second.mu.Lock()
+		defer second.mu.Unlock()
+		return len(second.syncs) > 0
+	})
 	second.mu.Lock()
 	defer second.mu.Unlock()
-	if len(second.syncs) == 0 || second.syncs[0] != syncCapsLock|syncNumLock {
+	if second.syncs[0] != syncCapsLock|syncNumLock {
 		t.Fatalf("syncs = %v, want Caps Lock and Num Lock kept on", second.syncs)
+	}
+}
+
+func TestAPictureSentBeforeTheDialReturnsIsShown(t *testing.T) {
+	fb := rfb.NewFramebufferServer(nil, 1280, 800)
+	var d *desktop
+	var painted bool
+	d = newDesktop(context.Background(), rdpOptions{width: 1280, height: 800}, fb, func(_ context.Context, o rdpOptions, _ rdpHandlers) (inputClient, error) {
+		// The server paints as soon as the logon is ready, before the
+		// dial has returned to the desktop.
+		painted = d.paints(1)
+		return &fakeClient{size: [2]int{o.width, o.height}}, nil
+	})
+	if err := d.start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(d.close)
+	if !painted {
+		t.Fatal("a picture sent before the dial returned must be shown")
+	}
+}
+
+func TestADragRedialsOnlyAtTheSizeItEndsOn(t *testing.T) {
+	d, dialer, fb := newTestDesktop(t)
+	d.settle = 60 * time.Millisecond
+	d.gap = 150 * time.Millisecond
+	d.RequestResize(1000, 700)
+	eventually(t, func() bool { w, _ := fb.Size(); return w == 1000 })
+	// A drag right after a redial: steps faster than the settle time, ending
+	// while the gap since the last redial is still running.
+	for w := 1010; w <= 1100; w += 10 {
+		d.RequestResize(w, 700)
+		time.Sleep(20 * time.Millisecond)
+	}
+	eventually(t, func() bool { w, _ := fb.Size(); return w == 1100 })
+	time.Sleep(300 * time.Millisecond)
+	if n := dialer.count(); n != 3 {
+		t.Fatalf("dials = %d, want the connect, the first resize and one at the final size", n)
+	}
+	last, _ := dialer.client(2)
+	if last.size != [2]int{1100, 700} {
+		t.Fatalf("last redial at %v, want the size the drag ended on", last.size)
 	}
 }

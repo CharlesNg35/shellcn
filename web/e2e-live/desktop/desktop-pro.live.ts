@@ -98,6 +98,12 @@ test("rdp: match panel size resizes the remote desktop and follows the window", 
   await expectPaintedCanvas(page);
   await shot(page, "rdp-match-panel");
 
+  // Caps Lock turned on before the resize logon stays on after it.
+  await clickRemote(page, 200, 100);
+  await viewport(page).focus();
+  onTarget("rdp", "rm -f /tmp/live-caps-*");
+  await page.keyboard.type("touch /tmp/live-caps-");
+  await page.keyboard.press("CapsLock");
   await page.setViewportSize({ width: 1200, height: 760 });
   await page.waitForTimeout(300);
   const next = await viewport(page).boundingBox();
@@ -108,6 +114,10 @@ test("rdp: match panel size resizes the remote desktop and follows the window", 
   await expectPaintedCanvas(page);
   await clickRemote(page, 200, 100);
   await viewport(page).focus();
+  await page.keyboard.press("q");
+  await page.keyboard.press("CapsLock");
+  await page.keyboard.press("Enter");
+  await expectTargetExists("rdp", "/tmp/live-caps-Q");
   onTarget("rdp", "rm -f /tmp/live-resized");
   await page.keyboard.type("touch /tmp/live-resized\n");
   await expectTargetExists("rdp", "/tmp/live-resized");
@@ -214,4 +224,36 @@ test("desktop: the toolbar reads clearly in the light and dark themes", async ({
     await shot(page, `vnc-toolbar-${theme}`);
   }
   await page.evaluate(() => localStorage.removeItem("shellcn.theme"));
+});
+
+test("rdp: Caps Lock stays on across a resize logon on FreeRDP too", async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  await restartTarget("rdp-nla", 3389);
+  onTarget("rdp-nla", "rm -f /tmp/live-caps-*");
+  await connect(page, "rdpNla");
+  const panel = await openDisplay(page);
+  await panel.getByText("Match panel size").click();
+  await page.keyboard.press("Escape");
+  await expectPaintedCanvas(page);
+  await clickRemote(page, 300, 200);
+  await viewport(page).focus();
+  await page.keyboard.press("Control+U");
+  await page.keyboard.type("touch /tmp/live-caps-");
+  await page.keyboard.press("CapsLock");
+  await page.setViewportSize({ width: 1200, height: 760 });
+  const next = await viewport(page).boundingBox();
+  await expect(readout(page)).toContainText(
+    `${Math.floor(next!.width)}×${Math.floor(next!.height)}`,
+    { timeout: 30_000 },
+  );
+  await expectPaintedCanvas(page);
+  await page.waitForTimeout(500);
+  await viewport(page).focus();
+  await page.keyboard.press("q");
+  await page.keyboard.press("CapsLock");
+  await page.keyboard.press("Enter");
+  await expectTargetExists("rdp-nla", "/tmp/live-caps-Q");
+  await shot(page, "rdp-nla-caps-after-resize");
 });

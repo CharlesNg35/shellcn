@@ -3,6 +3,7 @@ package session_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"sync"
 	"sync/atomic"
@@ -472,5 +473,18 @@ func TestAcquireClaimsExclusiveLease(t *testing.T) {
 	}
 	if _, err := second.Acquire(context.Background(), key, "u1", connector(&fakeSession{}, nil)); !errors.Is(err, livelease.ErrLeaseHeld) {
 		t.Fatalf("second acquire: want ErrLeaseHeld, got %v", err)
+	}
+}
+
+func TestFailureReasonIsTheUserMessage(t *testing.T) {
+	m := session.New(session.Options{})
+	defer m.Shutdown()
+	key := session.Key{ConnectionID: "c1", ActorScope: "u1"}
+	refused := fmt.Errorf("%w: the server rejected the password", plugin.ErrUnauthorized)
+	_, _ = m.Acquire(context.Background(), key, "u1", func(context.Context) (plugin.Session, error) {
+		return nil, refused
+	})
+	if snap, _ := m.Status(key); snap.Reason != "the server rejected the password" {
+		t.Fatalf("reason = %q, want it without the error kind", snap.Reason)
 	}
 }
