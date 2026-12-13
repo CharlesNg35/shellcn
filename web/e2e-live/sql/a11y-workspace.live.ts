@@ -60,9 +60,7 @@ test("a run statement keeps its rail after the cursor moves away", async ({
   await page.keyboard.insertText("SELECT 1;\nSELECT\n  2;\nSELECT 3;");
   await page.keyboard.press("Escape");
   await sql.locator(".cm-line").nth(2).click();
-  await main(page)
-    .getByRole("button", { name: "Run query", exact: true })
-    .click();
+  await page.keyboard.press("ControlOrMeta+Enter");
   const railed = main(page).locator(".cm-line.cm-shellcn-executed-line");
   await expect(railed).toHaveCount(2, { timeout: 20_000 });
   await sql.locator(".cm-line").nth(3).click();
@@ -72,8 +70,7 @@ test("a run statement keeps its rail after the cursor moves away", async ({
       /inset/,
     );
   }
-  await testInfo.attach("executed-light", {
-    body: await main(page).screenshot(),
-    contentType: "image/png",
+  await main(page).screenshot({
+    path: testInfo.outputPath("executed-light.png"),
   });
 });
