@@ -112,4 +112,14 @@ describe("docked band", () => {
     await shell.setProps({ docks: [] });
     await vi.waitFor(() => expect(bandOf(shell)).toBe(48));
   });
+
+  it("does not rescan for children that hold no dock, such as grid rows", async () => {
+    const shell = mount(Shell, { attachTo: document.body });
+    await nextTick();
+    const root = shell.element as HTMLElement;
+    const scan = vi.spyOn(root, "querySelectorAll");
+    for (let i = 0; i < 5; i++) root.appendChild(document.createElement("tr"));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(scan).not.toHaveBeenCalled();
+  });
 });

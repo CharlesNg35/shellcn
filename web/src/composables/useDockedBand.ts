@@ -19,6 +19,22 @@ import {
 // knowing which panel is open.
 export const BOTTOM_DOCK_ATTR = "data-bottom-dock";
 
+const DOCK = `[${BOTTOM_DOCK_ATTR}]`;
+
+function holdsDock(node: Node): boolean {
+  return (
+    node instanceof Element &&
+    (node.matches(DOCK) || !!node.querySelector(DOCK))
+  );
+}
+
+function touchesDock(r: MutationRecord): boolean {
+  return (
+    Array.prototype.some.call(r.addedNodes, holdsDock) ||
+    Array.prototype.some.call(r.removedNodes, holdsDock)
+  );
+}
+
 // useDockedBand returns the height, from target's bottom edge, of the tallest
 // visible bottom-docked control inside it, and never less than fallback. A dock
 // counts when its bottom sits within fallback pixels of target's bottom, so a
@@ -29,7 +45,9 @@ export function useDockedBand(
 ): Readonly<Ref<number>> {
   const band = ref(fallback);
   const docks = shallowRef<HTMLElement[]>([]);
-  const { bottom } = useElementBounding(target);
+  // The shell never scrolls, so the target moves only on resize; listening to
+  // every scroll would force a layout per scroll event inside a grid.
+  const { bottom } = useElementBounding(target, { windowScroll: false });
 
   function measure(): void {
     const root = unrefElement(target);
@@ -55,7 +73,8 @@ export function useDockedBand(
     measure();
   }
 
-  // A busy panel (terminal, grid) mutates constantly; rescan at most once a frame.
+  // A busy panel (terminal, grid) mutates constantly; rescan only when a dock
+  // comes or goes, at most once a frame.
   let frame = 0;
   function scheduleCollect(): void {
     if (frame) return;
@@ -66,10 +85,16 @@ export function useDockedBand(
   }
   onBeforeUnmount(() => cancelAnimationFrame(frame));
 
-  useMutationObserver(target, scheduleCollect, {
-    childList: true,
-    subtree: true,
-  });
+  useMutationObserver(
+    target,
+    (records) => {
+      if (records.some(touchesDock)) scheduleCollect();
+    },
+    {
+      childList: true,
+      subtree: true,
+    },
+  );
   useResizeObserver(docks, measure);
   watch(bottom, measure);
   watch(() => unrefElement(target), collect, {

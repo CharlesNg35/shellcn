@@ -15,7 +15,7 @@ function context(): GridContext {
     deleteBinding: fixed,
     detailBinding: fixed,
     menuBinding: fixed,
-    selectable: ref(false),
+    selectable: ref(true),
     showDelete: ref(false),
     showDetail: ref(false),
     showMenu: ref(true),
@@ -79,8 +79,10 @@ describe("GridRow", () => {
     const w = mountRow(true);
     expect(w.text()).toContain("alpha");
     expect(w.find(menu).exists()).toBe(false);
+    expect(w.find('input[type="checkbox"]').exists()).toBe(false);
     await w.setProps({ lite: false });
     expect(w.find(menu).exists()).toBe(true);
+    expect(w.find('input[type="checkbox"]').exists()).toBe(true);
   });
 
   it("keeps the buttons of a row already on screen when scrolling starts", async () => {
