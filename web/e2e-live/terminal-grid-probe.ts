@@ -14,6 +14,7 @@ interface FrameSampler {
   deltas: number[];
   longTasks: number;
   blockingMs: number;
+  maxLongTaskMs: number;
   stop: () => void;
 }
 
@@ -132,6 +133,7 @@ export interface FrameReport {
   maxFrameMs: number;
   longTasks: number;
   blockingMs: number;
+  maxLongTaskMs: number;
 }
 
 export async function startFrames(
@@ -144,12 +146,14 @@ export async function startFrames(
       deltas: [],
       longTasks: 0,
       blockingMs: 0,
+      maxLongTaskMs: 0,
       stop() {},
     };
     const observer = new PerformanceObserver((list) => {
       for (const e of list.getEntries()) {
         s.longTasks += 1;
         s.blockingMs += Math.max(0, e.duration - 50);
+        s.maxLongTaskMs = Math.max(s.maxLongTaskMs, e.duration);
       }
     });
     observer.observe({ type: "longtask", buffered: false });
@@ -178,6 +182,7 @@ export async function startFrames(
         deltas: f.deltas,
         longTasks: f.longTasks,
         blockingMs: f.blockingMs,
+        maxLongTaskMs: f.maxLongTaskMs,
       };
     });
     const sorted = [...s.deltas].sort((a, b) => a - b);
@@ -192,6 +197,7 @@ export async function startFrames(
       maxFrameMs: Math.round(sorted.at(-1) ?? 0),
       longTasks: s.longTasks,
       blockingMs: Math.round(s.blockingMs),
+      maxLongTaskMs: Math.round(s.maxLongTaskMs),
     };
   };
 }

@@ -67,7 +67,16 @@ test.beforeAll(async ({ browser }) => {
   await page.close();
 });
 
-async function dragGutter(page: Page, ms: number): Promise<number> {
+// "cdp" moves Playwright's mouse every 16 ms, so each step waits on a CDP
+// round trip and pauses under load; "frame" dispatches one move per animation
+// frame inside the page, as a real pointer does.
+type DragMode = "cdp" | "frame";
+
+async function dragGutter(
+  page: Page,
+  ms: number,
+  mode: DragMode = "cdp",
+): Promise<number> {
   const gutter = page.locator('[data-pc-section="gutter"]').first();
   const box = await gutter.boundingBox();
   if (!box) return 0;
@@ -77,16 +86,43 @@ async function dragGutter(page: Page, ms: number): Promise<number> {
   const horizontal = box.height > box.width;
   await page.mouse.move(x, y);
   await page.mouse.down();
-  const steps = Math.round(ms / 16);
-  for (let i = 0; i < steps; i += 1) {
-    const offset = Math.sin((i / steps) * Math.PI * 4) * 120;
-    await page.mouse.move(
-      horizontal ? x + offset : x,
-      horizontal ? y : y + offset,
+  if (mode === "frame") {
+    await page.evaluate(
+      ({ x, y, ms, horizontal }) =>
+        new Promise<void>((done) => {
+          const start = performance.now();
+          const step = (now: number) => {
+            const t = (now - start) / ms;
+            const offset = Math.sin(Math.min(1, t) * Math.PI * 4) * 120;
+            document.dispatchEvent(
+              new MouseEvent("mousemove", {
+                bubbles: true,
+                clientX: horizontal ? x + offset : x,
+                clientY: horizontal ? y : y + offset,
+              }),
+            );
+            if (t < 1) requestAnimationFrame(step);
+            else done();
+          };
+          requestAnimationFrame(step);
+        }),
+      { x, y, ms, horizontal },
     );
-    await page.waitForTimeout(16);
+  } else {
+    const steps = Math.round(ms / 16);
+    for (let i = 0; i < steps; i += 1) {
+      const offset = Math.sin((i / steps) * Math.PI * 4) * 120;
+      await page.mouse.move(
+        horizontal ? x + offset : x,
+        horizontal ? y : y + offset,
+        { steps: 1 },
+      );
+      await page.waitForTimeout(16);
+    }
   }
-  await page.mouse.move(x, y);
+  // Released away from where it started, so every pane it touches must end
+  // up with a new size.
+  await page.mouse.move(horizontal ? x + 60 : x, horizontal ? y : y + 60);
   await page.mouse.up();
   await page.waitForTimeout(600);
   return (await resizeFrames(page)) - before;
@@ -147,11 +183,14 @@ test("grid measurements at 1, 4, 9 and 16 panes", async ({ page }) => {
     const floodFrames = await flood();
     await page.waitForTimeout(Math.max(0, 11000 - (Date.now() - started)));
 
-    let drag = null;
+    const drag: Record<string, unknown> = {};
     if (n > 1) {
-      const sampler = await startFrames(page);
-      const frames = await dragGutter(page, 3000);
-      drag = { ...(await sampler()), resizeFrames: frames };
+      for (const mode of ["frame", "cdp"] as const) {
+        const sampler = await startFrames(page);
+        const frames = await dragGutter(page, 3000, mode);
+        drag[mode] = { ...(await sampler()), ptyResizes: frames };
+        await page.waitForTimeout(500);
+      }
     }
 
     const sizes = await checkPaneSizes(page, panes(page), `n${n}`);
