@@ -20,6 +20,19 @@ func (o Origin) String() string {
 	return o.Scheme + "://" + net.JoinHostPort(o.Host, o.Port)
 }
 
+// Serialized renders the origin the way browsers send it in an Origin header:
+// the scheme's default port is left out.
+func (o Origin) Serialized() string {
+	if (o.Scheme == "https" && o.Port == "443") || (o.Scheme == "http" && o.Port == "80") {
+		host := o.Host
+		if strings.Contains(host, ":") {
+			host = "[" + host + "]"
+		}
+		return o.Scheme + "://" + host
+	}
+	return o.String()
+}
+
 // From normalises a scheme and a host[:port]; ok is false unless the scheme
 // is http or https and the host is non-empty.
 func From(scheme, hostport string) (Origin, bool) {

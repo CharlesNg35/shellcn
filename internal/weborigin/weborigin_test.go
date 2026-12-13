@@ -42,3 +42,19 @@ func TestUnderNeedsTheSameSchemeAndPort(t *testing.T) {
 		}
 	}
 }
+
+func TestSerializedDropsDefaultPorts(t *testing.T) {
+	cases := map[string]string{
+		"https://App.Example.com:443":  "https://app.example.com",
+		"http://app.example.com:80":    "http://app.example.com",
+		"http://app.example.com:443":   "http://app.example.com:443",
+		"https://app.example.com:8443": "https://app.example.com:8443",
+		"https://[::1]:443":            "https://[::1]",
+	}
+	for raw, want := range cases {
+		o, ok := weborigin.Parse(raw)
+		if got := o.Serialized(); !ok || got != want {
+			t.Errorf("Parse(%q).Serialized() = %q, want %q", raw, got, want)
+		}
+	}
+}

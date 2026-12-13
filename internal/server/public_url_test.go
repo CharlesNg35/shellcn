@@ -102,3 +102,15 @@ func TestPublicURLOriginIsTrustedWhenTheProxyRewritesHost(t *testing.T) {
 		t.Fatalf("the public URL's origin could not open a WebSocket: %v", err)
 	}
 }
+
+// Browsers send Origin without a default port and with a lower-case host, so a
+// public URL written as https://Host:443 must still trust it.
+func TestPublicURLWithDefaultPortTrustsBrowserOrigin(t *testing.T) {
+	h := newHarness(t, func(d *server.Deps) { d.PublicURL = &url.URL{Scheme: "https", Host: "ShellCN.example.com:443"} })
+	req, _ := http.NewRequest(http.MethodPost, h.ts.URL+"/api/auth/login", strings.NewReader(`{"username":"nobody","password":"x"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Origin", "https://shellcn.example.com")
+	if got := h.doReq(t, req, "").Status; got == http.StatusForbidden {
+		t.Fatal("the public URL's origin was refused because of its explicit default port")
+	}
+}
