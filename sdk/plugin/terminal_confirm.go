@@ -10,6 +10,7 @@ import (
 	"io"
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	"golang.org/x/text/unicode/norm"
 )
@@ -34,6 +35,28 @@ type TerminalConfirm struct {
 	Danger bool `json:"danger,omitempty"`
 }
 
+// Bounds on what a dialog shows, so a frame stays small: the panel ignores
+// frames over TerminalConfirmMaxFrame bytes.
+const (
+	maxConfirmTitle  = 200
+	maxConfirmText   = 2000
+	maxConfirmPhrase = 200
+	// TerminalConfirmMaxFrame is the largest OSC payload the panel accepts.
+	TerminalConfirmMaxFrame = 16 << 10
+)
+
+// clip shortens s to at most n bytes on a rune boundary, marking the cut.
+func clip(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	cut := n - len("…")
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut] + "…"
+}
+
 type terminalConfirmFrame struct {
 	ID string `json:"id"`
 	*TerminalConfirm
@@ -51,6 +74,13 @@ type terminalConfirmFrame struct {
 // Use it only on a stream whose terminal panel declares TerminalConfig.Confirm;
 // any other panel ignores the request and Confirm waits until ctx ends.
 func (b *TerminalBridge) Confirm(ctx context.Context, req TerminalConfirm) (bool, error) {
+	if len(req.Phrase) > maxConfirmPhrase {
+		return false, fmt.Errorf("%w: confirmation phrase over %d bytes", ErrInvalidInput, maxConfirmPhrase)
+	}
+	req.Title = clip(req.Title, maxConfirmTitle)
+	req.Button = clip(req.Button, maxConfirmTitle)
+	req.Message = clip(req.Message, maxConfirmText)
+	req.Command = clip(req.Command, maxConfirmText)
 	id, err := confirmID()
 	if err != nil {
 		return false, err

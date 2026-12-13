@@ -57,6 +57,8 @@ describe("useTerminalConfirm", () => {
       vi.fn(() => true),
     );
     expect(c.handle("not base64 json")).toBe(true);
+    c.handle(frame({ id: "big", title: "x".repeat(20000) }));
+    expect(c.action.value).toBeNull();
     c.handle(frame({ id: "a1", title: "Run SET?" }));
     c.handle(frame({ id: "other", settled: true }));
     expect(c.view.value?.tone).toBe("warn");

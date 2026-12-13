@@ -5,6 +5,8 @@ import type { ConfirmView } from "../../shared/ActionConfirmDialog.vue";
 // The OSC number a stream writes to open or settle a confirmation dialog; it
 // matches TerminalConfirmOSC in the SDK.
 export const TERMINAL_CONFIRM_OSC = 7787;
+// Frames over this size are ignored (TerminalConfirmMaxFrame in the SDK).
+const MAX_FRAME = 16 << 10;
 
 export interface TerminalConfirmPrompt {
   id: string;
@@ -22,6 +24,7 @@ interface ConfirmFrame extends Partial<TerminalConfirmPrompt> {
 }
 
 function decode(data: string): ConfirmFrame | null {
+  if (data.length > MAX_FRAME) return null;
   try {
     const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
     const frame = JSON.parse(new TextDecoder().decode(bytes)) as ConfirmFrame;

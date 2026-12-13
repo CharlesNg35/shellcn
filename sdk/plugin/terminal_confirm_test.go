@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -164,5 +165,24 @@ func TestConfirmCancelledOrAbandonedIsNo(t *testing.T) {
 	client.cancel()
 	if waitResult(t, result) {
 		t.Fatal("a closed client must not confirm")
+	}
+}
+
+func TestConfirmFramesStaySmall(t *testing.T) {
+	long := strings.Repeat("é", 5000)
+	client, _, result := startConfirm(t, plugin.TerminalConfirm{Title: "Run SET?", Message: long, Command: long})
+	client.mu.Lock()
+	m := confirmOSC.FindSubmatch(client.out)
+	client.mu.Unlock()
+	if m == nil || len(m[1]) > plugin.TerminalConfirmMaxFrame {
+		t.Fatalf("frame is %d bytes, over %d", len(m[1]), plugin.TerminalConfirmMaxFrame)
+	}
+	frames := client.frames(t)
+	client.answer(map[string]any{"type": "confirm", "id": frames[0].ID, "ok": false})
+	waitResult(t, result)
+
+	bridge := plugin.NewTerminalBridge(newPromptClient(), nil)
+	if _, err := bridge.Confirm(context.Background(), plugin.TerminalConfirm{Title: "x", Phrase: strings.Repeat("a", 201)}); err == nil {
+		t.Fatal("an oversized phrase should be refused")
 	}
 }
