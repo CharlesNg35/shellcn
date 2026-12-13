@@ -65,6 +65,23 @@ test("a 16-pane grid survives a flood and window resizes with every shell sized 
   expect(await openSockets(page)).toBe(16);
   await snap(page, "grid-16");
 
+  await focusPane(page, 0);
+  await page.keyboard.press("Control+Shift+B");
+  const banner = page.locator('[data-test="terminal-broadcast-banner"]');
+  await expect(banner).toContainText("Broadcasting to 16 panes");
+  await snap(page, "broadcast-16");
+  await banner.getByRole("button", { name: /Stop broadcasting/ }).click();
+  await expect(banner).toHaveCount(0);
+
+  // The file browser needs its own SSH session while 16 shells hold the rest.
+  await page.getByRole("tab", { name: "Files" }).click();
+  await expect(page.getByText("ssh_host_keys", { exact: true })).toBeVisible({
+    timeout: 30_000,
+  });
+  await expect(page.getByText(/open failed/)).toHaveCount(0);
+  await page.getByRole("tab", { name: "Terminal" }).click();
+  await allConnected(page, 16);
+
   await broadcastLine(
     page,
     "timeout 3 yes 0123456789abcdefghij0123456789; echo flood-done-$((6*7))",
@@ -174,9 +191,10 @@ test("terminal tabs keep their shells, and a pane maximizes and moves", async ({
   await page.keyboard.press("Control+Shift+Z");
   await expect(panes(page)).toHaveCount(1);
   await expect(panes(page).first()).toHaveAttribute("data-pane-id", left!);
+  const hidden = page.locator('[data-test="terminal-hidden-panes"]');
+  await expect(hidden).toHaveText(/\+1 hidden pane$/);
   await snap(page, "maximized-pane");
-  await focusPane(page, 0);
-  await page.getByRole("button", { name: "Restore pane" }).click();
+  await hidden.click();
   await expect(panes(page)).toHaveCount(2);
 
   const handle = panes(page).first().locator("[data-pane-drag-handle]");
