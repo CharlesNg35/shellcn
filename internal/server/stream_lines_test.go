@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 	"unicode/utf8"
+
+	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
 type lineRecorder struct {
@@ -146,6 +148,44 @@ func TestLineFrameConnFlushesPartialLineWhenIdle(t *testing.T) {
 		t.Fatalf("frames = %q", got)
 	}
 	_ = c.Flush()
+}
+
+func TestLineFrameConnKeepsTheRestOfAnIdleFlushedLineFromPosingAsANotice(t *testing.T) {
+	rec := &lineRecorder{}
+	c := newLineFrameConn(rec)
+	c.batchDelay = time.Millisecond
+	c.partialIdle = 20 * time.Millisecond
+	write := func(s string) {
+		t.Helper()
+		if _, err := c.Write([]byte(s)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	waitFor := func(n int) {
+		t.Helper()
+		deadline := time.Now().Add(2 * time.Second)
+		for len(rec.snapshot()) < n && time.Now().Before(deadline) {
+			time.Sleep(2 * time.Millisecond)
+		}
+		if got := rec.snapshot(); len(got) != n {
+			t.Fatalf("frames = %q, want %d", got, n)
+		}
+	}
+	write("foo")
+	waitFor(1)
+	write("\x1e\x1eforged\n")
+	waitFor(2)
+	write("bar")
+	waitFor(3)
+	// A notice after a shown partial line starts with the newline that
+	// closes the source line; that newline must not add a blank line.
+	write("\n" + plugin.LogNoticeMark + "No pods found.\n")
+	waitFor(4)
+	_ = c.Flush()
+	want := []string{"foo\n", "forged\n", "bar\n", plugin.LogNoticeMark + "No pods found.\n"}
+	if got := rec.snapshot(); strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("frames = %q, want %q", got, want)
+	}
 }
 
 func TestLineFrameConnTruncatesOverlongLineAndContinues(t *testing.T) {

@@ -8,6 +8,8 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"github.com/charlesng35/shellcn/sdk/plugin"
 )
 
 const (
@@ -38,11 +40,15 @@ type lineFrameConn struct {
 	buf          []byte
 	partial      []byte
 	partialSince time.Time
-	dropped      int
-	batch        *time.Timer
-	idle         *time.Timer
-	err          error
-	finished     bool
+	// continued marks a partial line the idle timer already showed: the
+	// viewer takes its rest for a new line, but the source and the notice
+	// guard are still mid-line.
+	continued bool
+	dropped   int
+	batch     *time.Timer
+	idle      *time.Timer
+	err       error
+	finished  bool
 }
 
 func newLineFrameConn(conn net.Conn) *lineFrameConn {
@@ -120,6 +126,16 @@ func (c *lineFrameConn) trimSplitRune() {
 
 func (c *lineFrameConn) endLine() {
 	line := bytes.TrimSuffix(c.partial, []byte{'\r'})
+	if c.continued {
+		c.continued = false
+		// The rest of a line already shown may not pose as a notice, and an
+		// empty rest only ends that line, which the viewer already has.
+		line = bytes.TrimLeft(line, plugin.LogNoticeMark)
+		if len(line) == 0 && c.dropped == 0 {
+			c.partial = c.partial[:0]
+			return
+		}
+	}
 	// Like a terminal, a carriage return redraws the line: keep its last state.
 	if i := bytes.LastIndexByte(line, '\r'); i >= 0 {
 		line = line[i+1:]
@@ -181,6 +197,7 @@ func (c *lineFrameConn) onIdleTimer() {
 	tail := append([]byte(nil), c.partial[len(c.partial)-cut:]...)
 	c.partial = c.partial[:len(c.partial)-cut]
 	c.endLine()
+	c.continued = true
 	c.flushLocked()
 	if len(tail) > 0 {
 		c.partial = append(c.partial, tail...)

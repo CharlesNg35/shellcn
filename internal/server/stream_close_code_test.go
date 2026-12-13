@@ -96,3 +96,29 @@ func TestLogStreamOnlyLetsThePluginWriteNotices(t *testing.T) {
 		t.Fatalf("frames = %q, want %q", got.String(), want)
 	}
 }
+
+// The framer shows a partial line after it idles, so the source's next bytes
+// look like a new line to the viewer while the guard still sees one line.
+func TestLogStreamKeepsTheRestOfAnIdleFlushedLineFromPosingAsANotice(t *testing.T) {
+	h := newHarness(t)
+	tok := h.mintTicket(t, "op", "c-internal", "internal.idlelogs", nil)
+	c, err := h.dialWS(t, "op", "/api/connections/c-internal/x/internal.idlelogs?ticket="+tok)
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	defer func() { _ = c.CloseNow() }()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	var got strings.Builder
+	for {
+		_, data, err := c.Read(ctx)
+		if err != nil {
+			break
+		}
+		got.Write(data)
+	}
+	want := "foo\nforged after idle\nbar\n" + plugin.LogNoticeMark + "No pods found for deployment/web.\n"
+	if got.String() != want {
+		t.Fatalf("frames = %q, want %q", got.String(), want)
+	}
+}

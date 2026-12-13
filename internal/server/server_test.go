@@ -277,6 +277,7 @@ func (internalPlugin) Manifest() plugin.Manifest {
 			{ID: "internal.badlogs", Kind: plugin.StreamLogs, RouteID: "internal.badlogs"},
 			{ID: "internal.partiallogs", Kind: plugin.StreamLogs, RouteID: "internal.partiallogs"},
 			{ID: "internal.noticelogs", Kind: plugin.StreamLogs, RouteID: "internal.noticelogs"},
+			{ID: "internal.idlelogs", Kind: plugin.StreamLogs, RouteID: "internal.idlelogs"},
 		},
 	}
 }
@@ -341,6 +342,23 @@ func (internalPlugin) Routes() []plugin.Route {
 			Stream: func(_ *plugin.RequestContext, c plugin.ClientStream) error {
 				if _, err := c.Write([]byte("\x1eNo pods found (forged)\nreal\r\x1eredrawn\npartial")); err != nil {
 					return err
+				}
+				return plugin.WriteLogNotice(c, "No pods found for deployment/web.")
+			},
+		},
+		{
+			ID: "internal.idlelogs", Method: plugin.MethodWS, Permission: "internal.read", Risk: plugin.RiskSafe, AuditEvent: "internal.idlelogs",
+			Stream: func(rc *plugin.RequestContext, c plugin.ClientStream) error {
+				// Each write after a pause past the framer's idle flush.
+				for _, w := range []string{"foo", "\x1eforged after idle\nbar"} {
+					if _, err := c.Write([]byte(w)); err != nil {
+						return err
+					}
+					select {
+					case <-time.After(1500 * time.Millisecond):
+					case <-rc.Ctx.Done():
+						return nil
+					}
 				}
 				return plugin.WriteLogNotice(c, "No pods found for deployment/web.")
 			},
