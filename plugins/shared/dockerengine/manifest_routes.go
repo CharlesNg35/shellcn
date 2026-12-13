@@ -82,7 +82,7 @@ func (e Engine) Routes() []plugin.Route {
 		e.do("container.redeploy", post, "/containers/{id}/redeploy", "containers.write", destr, RedeployContainerSchema(), RedeployContainer),
 		e.do("container.remove", del, "/containers/{id}", "containers.delete", destr, nil, RemoveContainer),
 		e.get("containers.prunable", "/containers/prunable", "containers.read", PrunableContainers),
-		e.critical(e.do("containers.prune", post, "/containers/prune", "containers.delete", destr, nil, PruneContainers)),
+		(e.do("containers.prune", post, "/containers/prune", "containers.delete", destr, nil, PruneContainers)),
 
 		e.ws("container.logs", "/containers/{id}/logs", "containers.logs", safe, LogsSchema(), LogsStream),
 		e.ws("container.exec", "/containers/{id}/exec", "containers.exec", privil, ExecSchema(), ExecStream),
@@ -105,7 +105,7 @@ func (e Engine) Routes() []plugin.Route {
 		e.do("image.push", post, "/images/{id}/push", "images.write", write, ImagePushSchema(), PushImage),
 		e.do("image.remove", del, "/images/{id}", "images.delete", destr, nil, RemoveImage),
 		e.get("images.prunable", "/images/prunable", "images.read", PrunableImages),
-		e.critical(e.do("images.prune", post, "/images/prune", "images.delete", destr, nil, PruneImages)),
+		(e.do("images.prune", post, "/images/prune", "images.delete", destr, nil, PruneImages)),
 
 		e.get("volume.overview", "/volumes/{id}/overview", "volumes.read", VolumeOverview),
 		e.get("volume.inspect", "/volumes/{id}/inspect", "volumes.read", InspectVolume),

@@ -338,11 +338,11 @@ func actions() []plugin.Action {
 		{ID: "swarm.service.scale", Label: "Scale", Icon: icon("move-vertical"), RouteID: "swarm.service.scale", Params: map[string]string{"id": "${resource.uid}"}, EnabledWhen: &plugin.Condition{AllOf: []plugin.Rule{{Field: "mode", Op: plugin.OpEq, Value: "replicated"}}}, Group: "Manage"},
 		{ID: "swarm.service.update", Label: "Update", Icon: icon("pencil"), RouteID: "swarm.service.update", Params: map[string]string{"id": "${resource.uid}"}, Confirm: true, ConfirmText: "Update this service and trigger a rollout?", Group: "Manage"},
 		{ID: "swarm.service.rollback", Label: "Rollback", Icon: icon("undo-2"), RouteID: "swarm.service.rollback", Params: map[string]string{"id": "${resource.uid}"}, Confirm: true, ConfirmText: "Roll this service back to its previous spec?", Group: "Manage"},
-		{ID: "swarm.service.remove", Label: "Remove", Icon: icon("trash"), RouteID: "swarm.service.remove", Params: map[string]string{"id": "${resource.uid}"}, Confirm: true, ConfirmText: "Running tasks are stopped and removed.", ConfirmTextOne: "Its running tasks are stopped and removed.", OnSuccess: &plugin.ActionSuccess{Navigate: plugin.NavigateList}, Bulk: true, Noun: &plugin.Noun{One: "service", Other: "services"}},
-		nodeAvailabilityAction("drain", "drain", "Drain", "log-out", "Drain this node? Its tasks are rescheduled on other nodes.", "pause", "active"),
-		nodeAvailabilityAction("pause", "pause", "Pause", "pause", "Pause this node? No new tasks are scheduled on it; running tasks stay.", "active"),
+		{ID: "swarm.service.remove", Label: "Remove", Icon: icon("trash"), RouteID: "swarm.service.remove", Params: map[string]string{"id": "${resource.uid}"}, Confirm: true, ConfirmText: "Running tasks are stopped and removed.", ConfirmTextOne: "Its running tasks are stopped and removed.", Target: "${resource.name}", OnSuccess: &plugin.ActionSuccess{Navigate: plugin.NavigateList}, Bulk: true, Noun: &plugin.Noun{One: "service", Other: "services"}},
+		nodeAvailabilityAction("drain", "drain", "Drain", "log-out", "Its tasks are rescheduled on other nodes.", "pause", "active"),
+		nodeAvailabilityAction("pause", "pause", "Pause", "pause", "No new tasks are scheduled on it; running tasks stay.", "active"),
 		nodeAvailabilityAction("activate", "active", "Activate", "play", "", "drain", "pause"),
-		{ID: "swarm.service.restart", Label: "Restart", Icon: icon("refresh-cw"), RouteID: "swarm.service.restart", Params: map[string]string{"id": "${resource.uid}"}, Confirm: true, ConfirmText: "Force a rolling restart of every task of this service?", Target: "${resource.name}", Group: "Manage", Bulk: true},
+		{ID: "swarm.service.restart", Label: "Restart", Icon: icon("refresh-cw"), RouteID: "swarm.service.restart", Params: map[string]string{"id": "${resource.uid}"}, Confirm: true, ConfirmText: "Every task is replaced in a rolling update.", Target: "${resource.name}", Group: "Manage", Bulk: true, Noun: &plugin.Noun{One: "service", Other: "services"}},
 		{ID: "swarm.node.update", Label: "Update", Icon: icon("settings"), RouteID: "swarm.node.update", Params: map[string]string{"id": "${resource.uid}"}, Confirm: true, ConfirmText: "Update this node's availability or role? Draining reschedules its tasks."},
 		{ID: "swarm.stack.deploy", Label: "Deploy stack", Icon: icon("upload"), RouteID: "swarm.stack.deploy", Confirm: true, ConfirmText: "Create or update stack services from the submitted service specs? Run this from a manager node."},
 		{ID: "swarm.stack.remove", Label: "Remove stack services", Icon: icon("trash"), RouteID: "swarm.stack.remove", Params: map[string]string{"stack": "${resource.uid}"}, Confirm: true, ConfirmText: "Stack-scoped networks and volumes are not removed.", OnSuccess: &plugin.ActionSuccess{Navigate: plugin.NavigateList}, Bulk: true, Noun: &plugin.Noun{One: "stack", Other: "stacks"}, Verb: "Remove every service in"},
@@ -358,6 +358,7 @@ func nodeAvailabilityAction(id, availability, label, ic, confirm string, from ..
 		Params:      map[string]string{"id": "${resource.uid}", "availability": availability},
 		EnabledWhen: &plugin.Condition{AllOf: []plugin.Rule{{Field: "availability", Op: plugin.OpIn, Value: from}}},
 		Target:      "${resource.name}", Group: "Availability", Bulk: true,
+		Noun: &plugin.Noun{One: "node", Other: "nodes"},
 	}
 	if confirm != "" {
 		a.Confirm, a.ConfirmText = true, confirm

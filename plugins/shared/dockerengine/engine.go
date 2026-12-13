@@ -897,6 +897,17 @@ func StateSeverities() map[string]plugin.Severity {
 	}
 }
 
+// ShortImageRef drops the default registry and library namespace, so
+// "docker.io/library/nginx:latest" reads "nginx:latest" as the docker CLI shows
+// it; other registries stay, and a bare image ID is shortened.
+func ShortImageRef(ref string) string {
+	if digest, ok := strings.CutPrefix(ref, "sha256:"); ok {
+		return shortID(digest)
+	}
+	ref = strings.TrimPrefix(ref, "docker.io/")
+	return strings.TrimPrefix(ref, "library/")
+}
+
 func ContainerRows(items []container.Summary) []Row {
 	rows := make([]Row, 0, len(items))
 	for _, c := range items {
@@ -904,7 +915,8 @@ func ContainerRows(items []container.Summary) []Row {
 		rows = append(rows, Row{
 			"id":             c.ID,
 			"name":           name,
-			"image":          c.Image,
+			"image":          ShortImageRef(c.Image),
+			"imageRef":       c.Image,
 			"state":          string(c.State),
 			"health":         containerHealth(c),
 			"status":         c.Status,

@@ -17,12 +17,12 @@ var engineInfoCache = SessionCache[Row]{TTL: 30 * time.Second}
 
 func DiskUsageColumns() []plugin.Column {
 	return []plugin.Column{
-		{Key: "type", Label: "Type"},
+		{Key: "type", Label: "Type", Priority: plugin.ColumnPriorityHigh},
 		{Key: "total", Label: "Total", Type: plugin.ColumnNumber},
 		{Key: "active", Label: "Active", Type: plugin.ColumnNumber},
 		{Key: "size", Label: "Size", Type: plugin.ColumnBytes},
 		{Key: "reclaimable", Label: "Reclaimable", Type: plugin.ColumnBytes},
-		{Key: "reclaimablePct", Label: "Reclaimable %", Type: plugin.ColumnPercent},
+		{Key: "reclaimablePct", Label: "Reclaimable %", Type: plugin.ColumnPercent, Priority: plugin.ColumnPriorityLow},
 	}
 }
 

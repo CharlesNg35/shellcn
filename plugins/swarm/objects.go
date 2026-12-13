@@ -80,9 +80,9 @@ func configResource() plugin.ResourceType {
 func payloadActions() []plugin.Action {
 	return []plugin.Action{
 		{ID: "swarm.secret.create", Label: "Create secret", Icon: icon("plus"), RouteID: "swarm.secret.create"},
-		{ID: "swarm.secret.remove", Label: "Remove", Icon: icon("trash"), RouteID: "swarm.secret.remove", Params: map[string]string{"id": "${resource.uid}"}, Confirm: true, ConfirmText: "Remove this secret? Services that still use it keep failing to start new tasks until it is recreated.", Target: "${resource.name}", OnSuccess: &plugin.ActionSuccess{Navigate: plugin.NavigateList}, Bulk: true},
+		{ID: "swarm.secret.remove", Label: "Remove", Icon: icon("trash"), RouteID: "swarm.secret.remove", Params: map[string]string{"id": "${resource.uid}"}, Confirm: true, ConfirmText: "Services that still use it cannot start new tasks until it is recreated.", Target: "${resource.name}", OnSuccess: &plugin.ActionSuccess{Navigate: plugin.NavigateList}, Bulk: true, Noun: &plugin.Noun{One: "secret", Other: "secrets"}},
 		{ID: "swarm.config.create", Label: "Create config", Icon: icon("plus"), RouteID: "swarm.config.create"},
-		{ID: "swarm.config.remove", Label: "Remove", Icon: icon("trash"), RouteID: "swarm.config.remove", Params: map[string]string{"id": "${resource.uid}"}, Confirm: true, ConfirmText: "Remove this config?", Target: "${resource.name}", OnSuccess: &plugin.ActionSuccess{Navigate: plugin.NavigateList}, Bulk: true},
+		{ID: "swarm.config.remove", Label: "Remove", Icon: icon("trash"), RouteID: "swarm.config.remove", Params: map[string]string{"id": "${resource.uid}"}, Confirm: true, Target: "${resource.name}", OnSuccess: &plugin.ActionSuccess{Navigate: plugin.NavigateList}, Bulk: true, Noun: &plugin.Noun{One: "config", Other: "configs"}},
 	}
 }
 

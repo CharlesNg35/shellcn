@@ -120,19 +120,17 @@ test("docker depth: prune preview lists exactly what goes, then prunes", async (
     timeout: 20_000,
   });
   await expect(dialog.getByText("live-vol", { exact: true })).toHaveCount(0);
+  await expect(
+    dialog.getByText(/^\d+ volumes?, .+ will be freed$/),
+  ).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Cancel" })).toBeVisible();
+  const phrase = dialog.getByRole("textbox");
+  const count = (await dialog.locator("label strong").textContent())?.trim();
+  await phrase.fill(count ?? "");
   await snapCurrent(page, "volume-prune-preview");
-
-  await dialog.getByRole("button", { name: "Delete volumes" }).click();
-  const confirm = page.getByRole("dialog").last();
-  const phrase = confirm.getByRole("textbox");
-  if (await phrase.isVisible().catch(() => false)) {
-    const want = (
-      await confirm.locator("code, strong").first().textContent()
-    )?.trim();
-    await phrase.fill(want ?? "Delete volumes");
-  }
-  await snapCurrent(page, "volume-prune-confirm");
-  await confirm.getByRole("button", { name: "Delete volumes" }).last().click();
+  await dialog
+    .getByRole("button", { name: new RegExp(`^Delete ${count} volumes?$`) })
+    .click();
   await expect
     .poll(() => docker("exec", engine, "docker", "volume", "ls", "-q"), {
       timeout: 30_000,

@@ -17,16 +17,6 @@ import (
 // space each item holds, so the user sees the blast radius before confirming.
 // Every preview costs a fixed number of daemon calls, never one per item.
 
-// PrunableColumns are the columns of every prune preview table.
-func PrunableColumns() []plugin.Column {
-	return []plugin.Column{
-		{Key: "name", Label: "Name", Sortable: true, Filterable: true},
-		{Key: "detail", Label: "Detail"},
-		{Key: "size", Label: "Size", Type: plugin.ColumnBytes, Sortable: true, Filterable: true},
-		{Key: "createdAt", Label: "Created", Type: plugin.ColumnRelativeTime, Sortable: true, Filterable: true},
-	}
-}
-
 func prunableRow(kind, id, name, detail string, size int64, created string) Row {
 	return Row{
 		"id":        id,

@@ -463,3 +463,17 @@ func TestStatsWithoutMemoryLimitDropTheHostTotal(t *testing.T) {
 		t.Fatalf("limited container frame = %+v, want the limit", f)
 	}
 }
+
+func TestShortImageRefReadsLikeTheCLI(t *testing.T) {
+	for in, want := range map[string]string{
+		"docker.io/library/nginx:latest": "nginx:latest",
+		"docker.io/grafana/grafana:11":   "grafana/grafana:11",
+		"quay.io/podman/hello:latest":    "quay.io/podman/hello:latest",
+		"nginx":                          "nginx",
+		"sha256:0123456789abcdef0123":    "0123456789ab",
+	} {
+		if got := ShortImageRef(in); got != want {
+			t.Errorf("ShortImageRef(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
