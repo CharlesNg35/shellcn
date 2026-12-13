@@ -191,9 +191,7 @@ export function statusLabel(input: DesktopStateInput): {
     return { label: "Reconnecting…", tone: "pending" };
   if (input.phase === "waiting")
     return {
-      label: input.online
-        ? `Reconnecting in ${input.secondsLeft}s`
-        : "Offline",
+      label: input.online ? `Reconnecting in ${input.secondsLeft}s` : "Offline",
       tone: "pending",
     };
   if (input.status === "connecting")

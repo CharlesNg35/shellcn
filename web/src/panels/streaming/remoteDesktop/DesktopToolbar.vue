@@ -331,11 +331,7 @@ function focusFirst(): void {
             :size="15"
           />
         </Button>
-        <Popover
-          ref="helpPopover"
-          @show="overlay(true)"
-          @hide="overlay(false)"
-        >
+        <Popover ref="helpPopover" @show="overlay(true)" @hide="overlay(false)">
           <div class="w-72 space-y-2 text-sm">
             <p class="font-medium">Keyboard</p>
             <p>

@@ -119,10 +119,7 @@ useEventListener(
   root,
   "pointermove",
   (event: PointerEvent) =>
-    reveal.onPointerMove(
-      event,
-      root.value?.getBoundingClientRect().top ?? 0,
-    ),
+    reveal.onPointerMove(event, root.value?.getBoundingClientRect().top ?? 0),
   { capture: true, passive: true },
 );
 

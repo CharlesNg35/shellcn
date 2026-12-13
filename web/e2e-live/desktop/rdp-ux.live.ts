@@ -57,7 +57,7 @@ test("rdp: a wrong password fails the connection with a clear error", async ({
   await shot(page, "rdp-wrong-password");
 });
 
-test("rdp: extended keys, unicode text, shortcuts and the wheel reach the remote", async ({
+test("rdp: extended keys, shortcuts and the wheel reach the remote", async ({
   page,
 }) => {
   test.setTimeout(180_000);
@@ -113,7 +113,7 @@ test("rdp: extended keys, unicode text, shortcuts and the wheel reach the remote
   await expectPaintedCanvas(page);
 });
 
-test("rdp: pasted text is typed as unicode characters, shifted symbols included", async ({
+test("rdp: pasted text is typed as US keys, shifted symbols included", async ({
   page,
 }) => {
   onTarget("rdp", "rm -f /tmp/live-uni");
