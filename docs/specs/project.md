@@ -766,7 +766,9 @@ too big) before a plugin sees it. The limit is per message, not per stream:
 the terminal sends a large paste in pieces of at most 256 Ki characters.
 Agent tunnels cap a message the same way at `server.tunnel_message_limit`
 (default 1 MiB, never below the 256 KiB yamux frame the tunnel sends); the
-agent applies the default to what the gateway sends.
+agent applies the default to what the gateway sends. A tunnel closed for an
+oversized message ends with `ErrTunnelMessageTooBig`, so its disconnect is audited
+as an error.
 
 ### 7.5 Stream failures carry a meaningful reason
 
@@ -962,7 +964,8 @@ a public or CGNAT address (Cloudflare, cloud load balancers, Tailscale
 `100.64.0.0/10`), or ShellCN will see plain HTTP: the session cookie loses
 `Secure` and `__Host-`, and agent commands and invitation links use `ws://` and
 `http://`. `server.public_url` (e.g. `https://shellcn.example.com`), when set, is
-authoritative for the scheme and host of generated links and for cookie security,
+read as browsers send it (an IDN host becomes punycode; a trailing dot is refused
+at startup) and is authoritative for the scheme and host of generated links and for cookie security,
 whatever the request says. An `https` public URL makes the session cookie
 `Secure`, so a browser that reaches the server directly over plain `http` (for
 example by its LAN address) cannot sign in. The public URL's origin is also
