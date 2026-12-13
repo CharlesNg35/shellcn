@@ -29,7 +29,11 @@ export async function pickTheme(page: Page, theme: Theme): Promise<void> {
   await page
     .getByRole("menuitem", { name: new RegExp(`^${theme}`, "i") })
     .click();
-  if (drawer) await page.keyboard.press("Escape");
+  if (!drawer) return;
+  await page.keyboard.press("Escape");
+  await expect(
+    page.getByRole("button", { name: "Open navigation" }),
+  ).toHaveAttribute("aria-expanded", "false");
 }
 
 // Flips the theme through the real toggle, as a user would.

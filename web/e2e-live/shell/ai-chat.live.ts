@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { uniqueName } from "../fixtures";
 import { liveShot } from "../screens";
 import { expect, test } from "../smoke";
-import { FakeProvider } from "./fake-provider";
+import { FakeProvider } from "./ai-fake-provider";
 
 async function csrf(page: Page): Promise<string> {
   const me = await page.request.get("/api/auth/me");
