@@ -1,7 +1,6 @@
 package dockerengine
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -195,44 +194,6 @@ func ListCompose(rc *plugin.RequestContext) (any, error) {
 		return nil, err
 	}
 	return PageRows(rc, rows)
-}
-
-func TreeContainers(rc *plugin.RequestContext) (any, error) {
-	return TreeFromRows(rc, "container", ListContainers)
-}
-
-func TreeImages(rc *plugin.RequestContext) (any, error) { return TreeFromRows(rc, "image", ListImages) }
-
-func TreeVolumes(rc *plugin.RequestContext) (any, error) {
-	return TreeFromRows(rc, "volume", ListVolumes)
-}
-
-func TreeNetworks(rc *plugin.RequestContext) (any, error) {
-	return TreeFromRows(rc, "network", ListNetworks)
-}
-
-func TreeCompose(rc *plugin.RequestContext) (any, error) {
-	rows, err := composeRows(rc)
-	if err != nil {
-		return nil, err
-	}
-	nodes := make([]plugin.TreeNode, 0, len(rows))
-	for _, r := range rows {
-		name, _ := r["name"].(string)
-		if name == "" {
-			continue
-		}
-		nodes = append(nodes, plugin.TreeNode{
-			Key:   "compose:" + name,
-			Label: name,
-			Icon:  plugin.Lucide("workflow"),
-			Ref:   &plugin.ResourceIdentity{Kind: "compose", Name: name, UID: name},
-			Leaf:  true,
-			Badge: &plugin.Badge{Value: r["containers"], Severity: plugin.SeverityInfo},
-			Data:  r,
-		})
-	}
-	return plugin.Page[plugin.TreeNode]{Items: nodes, Total: ptr(len(nodes))}, nil
 }
 
 func ContainerOverview(rc *plugin.RequestContext) (any, error) {
@@ -884,7 +845,7 @@ func (s *Session) openLogs(ctx context.Context, params map[string]string) (plugi
 		Follow:     boolParam(params, "follow", true),
 		Timestamps: boolParam(params, "timestamps", true),
 		Since:      params["since"],
-		Tail:       cmp.Or(params["tail"], "200"),
+		Tail:       stringDefault(params["tail"], "200"),
 	})
 	if err != nil {
 		return nil, DockerErr(err)
@@ -1203,35 +1164,6 @@ func containersForCompose(rc *plugin.RequestContext, project string) ([]Row, err
 	return ContainerRows(filtered), nil
 }
 
-// TreeFromRows turns a list handler's Page[Row] into sidebar tree nodes, using
-// each row's "ref" to build the node. fn is typically one of the List* handlers.
-func TreeFromRows(rc *plugin.RequestContext, kind string, fn func(*plugin.RequestContext) (any, error)) (any, error) {
-	result, err := fn(rc)
-	if err != nil {
-		return nil, err
-	}
-	page, ok := result.(plugin.Page[Row])
-	if !ok {
-		return nil, fmt.Errorf("%w: unexpected tree data", plugin.ErrUnavailable)
-	}
-	nodes := make([]plugin.TreeNode, 0, len(page.Items))
-	for _, r := range page.Items {
-		ref, ok := r[plugin.RowRef].(plugin.ResourceIdentity)
-		if !ok {
-			continue
-		}
-		nodes = append(nodes, plugin.TreeNode{
-			Key:   kind + ":" + ref.UID,
-			Label: ref.Name,
-			Icon:  iconForKind(kind),
-			Ref:   &ref,
-			Leaf:  true,
-			Data:  r,
-		})
-	}
-	return plugin.Page[plugin.TreeNode]{Items: nodes, NextCursor: page.NextCursor, Total: page.Total}, nil
-}
-
 // PageRows serves an engine list: name order unless the grid sorts.
 func PageRows(rc *plugin.RequestContext, rows []Row) (plugin.Page[Row], error) {
 	return plugin.PageRows(rc, rows, plugin.SortKey{Field: "name"})
@@ -1426,21 +1358,6 @@ func mapKeys[V any](m map[string]V) []string {
 	return keys
 }
 
-func iconForKind(kind string) plugin.Icon {
-	switch kind {
-	case "container":
-		return plugin.Lucide("box")
-	case "image":
-		return plugin.Lucide("layers")
-	case "volume":
-		return plugin.Lucide("database")
-	case "network":
-		return plugin.Lucide("globe")
-	default:
-		return plugin.Lucide("box")
-	}
-}
-
 func firstName(names []string, fallback string) string {
 	if len(names) == 0 {
 		return fallback
@@ -1631,6 +1548,13 @@ func portMap(ports network.PortMap) string {
 	}
 	sort.Strings(out)
 	return strings.Join(out, ", ")
+}
+
+func stringDefault(s, fallback string) string {
+	if s == "" {
+		return fallback
+	}
+	return s
 }
 
 func boolParam(params map[string]string, key string, fallback bool) bool {

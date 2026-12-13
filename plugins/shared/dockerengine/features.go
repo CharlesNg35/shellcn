@@ -400,10 +400,6 @@ func VolumeBackup(rc *plugin.RequestContext) (any, error) {
 	}, nil
 }
 
-func VolumeBackupURL(rc *plugin.RequestContext) (any, error) {
-	return volumeBackupURL(rc, "docker.volume.backup")
-}
-
 func VolumeBackupURLFor(routeID string) plugin.Handler {
 	return func(rc *plugin.RequestContext) (any, error) {
 		return volumeBackupURL(rc, routeID)
