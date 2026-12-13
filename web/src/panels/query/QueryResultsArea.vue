@@ -77,8 +77,8 @@ const notify = useNotify();
 type ResultView = "grid" | "json";
 const view = useLocalStorage<ResultView>("shellcn.query.resultView", "grid");
 const viewOptions = [
-  { value: "grid", label: "Grid", icon: "table-2" },
-  { value: "json", label: "JSON", icon: "braces" },
+  { value: "grid", label: "Grid view", icon: "table-2" },
+  { value: "json", label: "JSON view", icon: "braces" },
 ];
 
 async function copyResult(result: StatementResult): Promise<void> {
@@ -169,8 +169,12 @@ const exportItems = computed(() => [
         data-test="query-result-view"
       >
         <template #option="{ option }">
-          <AppIcon :icon="{ type: 'lucide', value: option.icon }" :size="14" />
-          <span>{{ option.label }}</span>
+          <AppIcon
+            :icon="{ type: 'lucide', value: option.icon }"
+            :size="14"
+            :title="option.label"
+          />
+          <span class="sr-only">{{ option.label }}</span>
         </template>
       </SelectButton>
       <Button

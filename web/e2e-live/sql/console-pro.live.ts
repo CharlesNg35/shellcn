@@ -150,11 +150,11 @@ test("shows a result as JSON with folding", async ({ page }) => {
     "SELECT 1 AS id, json_build_object('a', 1, 'b', json_build_array(1, 2)) AS doc",
   );
   const views = main(page).locator('[data-test="query-result-view"]');
-  await views.getByText("JSON", { exact: true }).click();
+  await views.getByRole("button", { name: "JSON view" }).click();
   const json = main(page).locator('[data-test="query-result-json"]');
   await expect(json).toContainText('"doc"');
   await expect(json.locator(".cm-foldGutter")).toBeVisible();
   await snap(page, "result-json-view");
-  await views.getByText("Grid", { exact: true }).click();
+  await views.getByRole("button", { name: "Grid view" }).click();
   await expect(json).toBeHidden();
 });

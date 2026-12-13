@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { loadavg } from "node:os";
 import type { Page } from "@playwright/test";
 import { docker, targetContainer } from "../docker";
 import { live } from "../env";
@@ -198,25 +200,34 @@ test("console perf: open, type, complete, stream, cancel, cycle", async ({
   await page.waitForTimeout(300);
   report("keystroke-5k", quantiles(await keyLatency(page)));
 
-  // 100k-row result.
-  await write(
-    page,
-    "SELECT g AS id, md5(g::text) AS hash FROM generate_series(1, 100000) g",
-  );
+  // 100k-row result, run several times (each with its own first row, so a
+  // previous result never counts) with the machine load recorded.
   const run = main(page).getByRole("button", {
     name: "Run query",
     exact: true,
   });
-  const firstCell = main(page)
-    .getByRole("table")
-    .last()
-    .getByRole("cell", { name: "c4ca4238a0b923820dcc509a6f75849b" });
-  const t0 = Date.now();
-  await page.keyboard.press("ControlOrMeta+Enter");
-  await firstCell.waitFor({ timeout: 60_000 });
-  const firstRow = Date.now() - t0;
-  await expect(run).toBeEnabled({ timeout: 60_000 });
-  const done = Date.now() - t0;
+  const firstRows: number[] = [];
+  const dones: number[] = [];
+  for (let i = 5; i >= 1; i--) {
+    await write(
+      page,
+      `SELECT g AS id, md5(g::text) AS hash FROM generate_series(${i}, ${99_999 + i}) g`,
+    );
+    const firstCell = main(page)
+      .getByRole("table")
+      .last()
+      .getByRole("cell", {
+        name: createHash("md5").update(String(i)).digest("hex"),
+      });
+    const t0 = Date.now();
+    await page.keyboard.press("ControlOrMeta+Enter");
+    await firstCell.waitFor({ timeout: 60_000 });
+    firstRows.push(Date.now() - t0);
+    await expect(run).toBeEnabled({ timeout: 60_000 });
+    dones.push(Date.now() - t0);
+  }
+  const firstRow = quantiles(firstRows);
+  const done = quantiles(dones);
   const rowsShown = await main(page)
     .locator(
       '[data-test="query-result-limited"], [data-test="query-row-count"]',
@@ -224,7 +235,12 @@ test("console perf: open, type, complete, stream, cancel, cycle", async ({
     .first()
     .textContent()
     .catch(() => "");
-  report("stream-100k", { firstRowMs: firstRow, doneMs: done, rowsShown });
+  report("stream-100k", {
+    firstRowMs: firstRow,
+    doneMs: done,
+    load1: loadavg()[0],
+    rowsShown,
+  });
 
   // Cancel a long statement.
   await write(page, "SELECT pg_sleep(30) AS slept");
