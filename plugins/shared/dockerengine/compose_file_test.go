@@ -343,7 +343,7 @@ func TestComposeRootsMustBePlainHostFolders(t *testing.T) {
 			t.Errorf("%q: fields %+v, err %v; want only it refused", raw, fields, err)
 		}
 	}
-	pins := "/srv/stacks 8:1 /srv/stacks\n/opt/compose 8:2 /var/lib/lxc/ct/rootfs/opt/compose"
+	pins := "/srv/stacks 8:1 /srv/stacks\n/opt/compose 8:2 /opt/compose"
 	if fields, err := CheckComposeRoots(t.Context(), map[string]any{ComposeRootsKey: " /srv/stacks \n\n/opt/compose\n", ComposeRootPinsKey: pins}); err != nil || len(fields) != 0 {
 		t.Fatalf("plain pinned roots refused: %+v %v", fields, err)
 	}
@@ -660,6 +660,30 @@ func TestPinRootsNeedsUsableRoots(t *testing.T) {
 		_, err := ProbeComposeRoots(t.Context(), plugin.ProbeRequest{Field: ComposeRootPinsKey, Config: map[string]any{ComposeRootsKey: roots}}, "/var/run/docker.sock")
 		if !errors.Is(err, plugin.ErrInvalidInput) {
 			t.Errorf("roots %q: err = %v, want invalid input before reaching the host", roots, err)
+		}
+	}
+}
+
+func TestRootPinsMatchTheRootExactlyAtPinAndSaveTime(t *testing.T) {
+	for _, tc := range []struct {
+		pins string
+		ok   bool
+	}{
+		{"/srv/st 8:1 /srv/st", true},
+		{"/srv/st 8:1 /etc/srv/st", false},
+		{"/srv/st 8:1 /home/victim/srv/st", false},
+		{"/srv/st 8:1 /var/lib/lxc/ct/rootfs/srv/st", false},
+		{"/srv/st 8:1 /xsrv/st", false},
+		{"/srv/st 8:1 /srv", false},
+		{"/srv/st 8:1 /", false},
+	} {
+		pin := composeRootPins(tc.pins)["/srv/st"]
+		if pin.pins("/srv/st") != tc.ok {
+			t.Errorf("pin %q: pins = %v, want %v", tc.pins, !tc.ok, tc.ok)
+		}
+		errs, _ := CheckComposeRoots(t.Context(), map[string]any{ComposeRootsKey: "/srv/st", ComposeRootPinsKey: tc.pins})
+		if (len(errs) == 0) != tc.ok {
+			t.Errorf("save with pin %q: errors = %v, want accepted=%v", tc.pins, errs, tc.ok)
 		}
 	}
 }

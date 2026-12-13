@@ -128,6 +128,8 @@ export interface FieldProbe {
   confirmLabel?: string;
   requires?: string[];
   target?: string[];
+  // exclusive: only the probe fills the field; the form shows it read-only.
+  exclusive?: boolean;
 }
 
 export interface Group {

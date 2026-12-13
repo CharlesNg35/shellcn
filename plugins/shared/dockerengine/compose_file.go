@@ -201,7 +201,7 @@ func (s *Session) composeProjectFor(ctx context.Context, project string) (compos
 }
 
 // composeRootsUnsetMessage is what the editor says while no root is set.
-const composeRootsUnsetMessage = "Compose file editing is off for this connection. An administrator can turn it on by listing the host folders that hold your Compose projects under Compose project roots in the connection settings; the editor then opens and deploys files only inside those folders."
+const composeRootsUnsetMessage = "Compose file editing is off for this connection. An administrator turns it on in the connection's settings: list the host folders that hold your Compose projects under Compose project roots, then use Pin roots while the Docker host is reachable (its agent online, if it uses one) and save. The editor then opens and deploys files only inside those folders."
 
 // rootFor is the longest configured root that is dir or contains it.
 func rootFor(roots []string, dir string) string {

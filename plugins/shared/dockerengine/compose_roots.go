@@ -44,8 +44,9 @@ const ComposeRootPinsKey = "compose_root_pins"
 func ComposeRootPinsField() plugin.Field {
 	return plugin.Field{
 		Key: ComposeRootPinsKey, Label: "Root pins", Type: plugin.FieldTextarea, AdminOnly: true,
-		Help:  "What each root is on the Docker host, its filesystem and folder, recorded by Pin roots through the connection's agent. The editor refuses a root that no longer matches its pin, such as one replaced by a link. Pin again after changing the roots or moving a root.",
-		Probe: &plugin.FieldProbe{Label: "Pin roots", ConfirmLabel: "Use these pins", Requires: []string{ComposeRootsKey}, Target: []string{ComposeRootsKey}},
+		Help:        "What each root is on the Docker host, its filesystem and folder, recorded by Pin roots through the connection's agent. The editor refuses a root that no longer matches its pin, such as one replaced by a link. Pin again after changing the roots or moving a root.",
+		Placeholder: "Not pinned yet. Use Pin roots.",
+		Probe:       &plugin.FieldProbe{Label: "Pin roots", ConfirmLabel: "Use these pins", Requires: []string{ComposeRootsKey}, Target: []string{ComposeRootsKey}, Exclusive: true},
 	}
 }
 
@@ -62,11 +63,11 @@ func (p rootPin) valid() bool {
 	return pinDevice.MatchString(p.dev) && pinFolder.MatchString(p.folder) && p.folder != "/" && path.Clean(p.folder) == p.folder
 }
 
-// pins reports whether p can pin root: the mount is the root's own folder, or
-// that folder seen through a parent mount (a host path under a container
-// runtime's root). A root that is a symlink mounts its target instead.
+// pins reports whether p can pin root: the host mounts the root from the
+// folder its path names, exactly as the editor checks at open time. A root
+// that is a link mounts its target instead, and is refused.
 func (p rootPin) pins(root string) bool {
-	return p.valid() && (p.folder == root || strings.HasSuffix(p.folder, root))
+	return p.valid() && p.folder == root
 }
 
 func (p rootPin) String() string { return p.dev + " " + p.folder }
@@ -122,7 +123,7 @@ func CheckComposeRoots(_ context.Context, config map[string]any) ([]plugin.Field
 	if len(unpinned) > 0 {
 		out = append(out, plugin.FieldError{
 			Field: ComposeRootPinsKey, Path: ComposeRootPinsKey,
-			Message: fmt.Sprintf("Pin roots to record what %s is on the Docker host before saving.", strings.Join(unpinned, ", ")),
+			Message: fmt.Sprintf("Pin roots to record what %s is on the Docker host before saving, or clear Compose project roots to save the other settings.", strings.Join(unpinned, ", ")),
 		})
 	}
 	return out, nil
@@ -149,7 +150,7 @@ func ProbeComposeRoots(ctx context.Context, req plugin.ProbeRequest, defaultSock
 		return plugin.ProbeResult{}, err
 	}
 	s := sess.(*Session)
-	defer s.Close()
+	defer func() { _ = s.Close() }()
 	var lines []string
 	var details []plugin.ProbeDetail
 	for _, r := range roots {
@@ -169,7 +170,7 @@ func ProbeComposeRoots(ctx context.Context, req plugin.ProbeRequest, defaultSock
 			return plugin.ProbeResult{}, plugin.Explain(plugin.ErrInvalidInput, "%s is the top of its own filesystem, which a symlink to another filesystem would look the same as. Use a folder inside it as the root.", r)
 		}
 		if !pin.pins(r) {
-			return plugin.ProbeResult{}, plugin.Explain(plugin.ErrInvalidInput, "The Docker host mounts %s from %s: it is a link to another folder. Use the folder itself as the root.", r, pin.folder)
+			return plugin.ProbeResult{}, plugin.Explain(plugin.ErrInvalidInput, "The Docker host mounts %s from %s, not from %s itself: it is a link to another folder, or a filesystem of its own. Use a folder whose path on the host is its own as the root.", r, pin.folder, r)
 		}
 		lines = append(lines, r+" "+pin.String())
 		details = append(details, plugin.ProbeDetail{Label: r, Value: "device " + pin.dev + ", folder " + pin.folder})

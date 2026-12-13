@@ -75,13 +75,16 @@ async function pinRoots(page: Page, name: string, shot?: string) {
   await form
     .getByRole("textbox", { name: "Compose project roots" })
     .fill(roots);
+  await expect(
+    form.getByRole("textbox", { name: "Root pins" }),
+    "only Pin roots fills the pins",
+  ).toHaveAttribute("readonly", "");
+  // Saving unpinned roots goes straight to the pin review: it is the next
+  // step, not an error.
   await form.getByRole("button", { name: "Save changes" }).click();
-  await expect(form).toContainText("Pin roots to record what", {
-    timeout: 15_000,
-  });
-  await form.getByRole("button", { name: "Pin roots" }).click();
   const review = page.getByRole("dialog", { name: "Review root pins" });
   await expect(review).toContainText("/srv/linkroot", { timeout: 60_000 });
+  await expect(page.getByText("Could not save connection")).toHaveCount(0);
   if (shot) await snapOverlay(page, shot);
   await review.getByRole("button", { name: "Use these pins" }).click();
   await expect(form.getByRole("textbox", { name: "Root pins" })).toHaveValue(
@@ -239,13 +242,22 @@ test("docker compose editor: off until an administrator sets the project roots",
   await expect(view.getByText("Compose project roots").first()).toBeVisible({
     timeout: 30_000,
   });
-  await expect(view).toContainText("An administrator can turn it on");
+  await expect(view).toContainText("An administrator turns it on");
+  await expect(view).toContainText("Pin roots");
   await expect(view).not.toContainText("image: alpine:3.20");
+  await expect(view.getByRole("button", { name: "Retry" })).toHaveCount(0);
+  await expect(view.locator('[data-test="editor-save"]')).toHaveCount(0);
   // The editor says it inline; no app-wide error toast repeats it, and no
   // owner-only poll adds one.
   await page.waitForTimeout(3_000);
   await expect(page.locator('.shell-toast[role="alert"]')).toHaveCount(0);
   await snap(page, "roots-not-set");
+  await view.getByRole("button", { name: "Open admin settings" }).click();
+  const form = page.getByRole("dialog", { name: "Edit connection" });
+  await expect(
+    form.getByRole("textbox", { name: "Compose project roots" }),
+  ).toBeVisible({ timeout: 15_000 });
+  await snapOverlay(page, "roots-not-set-opens-settings");
 });
 
 test("docker compose editor: projects outside the roots, links out of a root, a symlinked root and a swap race are refused", async ({

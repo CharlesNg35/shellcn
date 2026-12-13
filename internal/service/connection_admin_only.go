@@ -171,6 +171,12 @@ func mergedWith(base, changes map[string]any) map[string]any {
 
 var errConnectionChanged = plugin.Explain(plugin.ErrConflict, "This connection was changed by someone else. Reload to see the latest.")
 
+// CheckVersion refuses a save made from another version of the connection
+// than the stored one.
+func CheckVersion(existing models.Connection, version *int64) error {
+	return checkVersion(existing, version)
+}
+
 func checkVersion(existing models.Connection, version *int64) error {
 	if version != nil && *version != existing.Version {
 		return errConnectionChanged

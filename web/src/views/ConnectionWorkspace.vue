@@ -16,6 +16,7 @@ import { connectionsApi } from "../api/connections";
 import { clearGraphPositions } from "../stores/graphPositions";
 import { trustConnectionIdentity } from "../api/connectionSession";
 import { useConnectionsStore } from "../stores/connections";
+import { useConnectionDialogsStore } from "../stores/connectionDialogs";
 import { useWorkspaceStore } from "../stores/workspace";
 import { useConnectionSessionsStore } from "../stores/connectionSessions";
 import { useConnectionStatusStore } from "../stores/connectionStatus";
@@ -90,6 +91,16 @@ const canManage = computed(() => connection.value?.canManage ?? false);
 const canShare = computed(() => connection.value?.canShare ?? false);
 const canAdminSettings = computed(
   () => connection.value?.canAdminSettings ?? false,
+);
+const dialogs = useConnectionDialogsStore();
+watch(
+  () => dialogs.settingsRequest,
+  (req) => {
+    if (req?.id !== props.id) return;
+    dialogs.settingsRequest = null;
+    if (canAdminSettings.value) showAdminSettings.value = true;
+    else if (canManage.value) showEdit.value = true;
+  },
 );
 
 function askDelete(): void {

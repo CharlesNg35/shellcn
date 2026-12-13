@@ -16,6 +16,11 @@ type FieldProbe struct {
 	// Target lists the non-secret config keys naming the probed endpoint (e.g.
 	// host and port). The core records them in the audit log of every probe.
 	Target []string `json:"target,omitempty"`
+	// Exclusive makes the probe the only way to fill the field: the form shows
+	// the value read-only, so a typo cannot corrupt what the probe recorded.
+	// When a save is refused only over such fields, the form runs the probe as
+	// the next step instead of reporting an error.
+	Exclusive bool `json:"exclusive,omitempty"`
 }
 
 // ProbeMatch is the plugin's verdict on how the probed value relates to the

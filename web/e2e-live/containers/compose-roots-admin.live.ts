@@ -83,7 +83,11 @@ test("docker compose roots: an administrator sets them on an operator's shared c
     await selectConnection(op, name);
     await enrollAgent(op, "docker", "docker", (c) => agents.push(c));
 
+    const loaded = (await (
+      await op.request.get(`/api/connections/${connID}`)
+    ).json()) as { version: number };
     const ownSet = await send(op, "put", `/api/connections/${connID}`, {
+      version: loaded.version,
       name,
       transport: "agent",
       config: { compose_roots: "/srv/stacks" },
@@ -97,6 +101,7 @@ test("docker compose roots: an administrator sets them on an operator's shared c
     expect(shared.status(), await shared.text()).toBe(201);
 
     const widen = await send(page, "put", `/api/connections/${connID}`, {
+      version: loaded.version,
       name,
       config: { compose_roots: "/srv/stacks" },
       aiMode: "read_write",
@@ -116,6 +121,9 @@ test("docker compose roots: an administrator sets them on an operator's shared c
       name: "Compose project roots",
     });
     await roots.fill("/srv/stacks\n/opt/compose");
+    await expect(
+      dialog.getByRole("textbox", { name: "Root pins" }),
+    ).toHaveAttribute("readonly", "");
     await dialog.getByRole("button", { name: "Pin roots" }).click();
     const review = page.getByRole("dialog", { name: "Review root pins" });
     await expect(review).toContainText("/opt/compose", { timeout: 60_000 });
@@ -150,9 +158,10 @@ test("docker compose roots: an administrator sets them on an operator's shared c
     });
     await expect(ownRoots).toHaveValue("/srv/stacks\n/opt/compose");
     await expect(ownRoots).toHaveAttribute("readonly", "");
-    await expect(form).toContainText(
-      "Only an administrator can change this setting.",
-    );
+    await expect(
+      form.getByText("Only an administrator can change this setting."),
+      "the note covers the roots and their pins",
+    ).toHaveCount(2);
     await snapOverlay(op, "owner-sees-roots-read-only");
     await form.getByRole("button", { name: "Save changes" }).click();
     await expect(op.getByText("Connection updated").first()).toBeVisible();

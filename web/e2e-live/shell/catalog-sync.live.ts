@@ -43,9 +43,12 @@ test("the sidebar follows connections created, renamed and deleted elsewhere wit
   });
 
   const renamed = `${name}-renamed`;
+  const { version } = (await (
+    await page.request.get(`/api/connections/${id}`)
+  ).json()) as { version: number };
   const updated = await page.request.put(`/api/connections/${id}`, {
     headers,
-    data: { name: renamed, config },
+    data: { name: renamed, config, version },
   });
   expect(updated.status()).toBe(200);
   await expect(row(page, id)).toContainText(renamed, {

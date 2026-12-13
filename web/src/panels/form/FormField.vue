@@ -82,6 +82,8 @@ const locked = computed(
   () => Boolean(props.field.adminOnly) && Boolean(form?.adminOnlyLocked?.value),
 );
 const lockedId = computed(() => `${controlId.value}-locked`);
+// probeOnly: only the field's probe fills it, so it is never typed into.
+const probeOnly = computed(() => Boolean(props.field.probe?.exclusive));
 const a11y = computed(() => ({
   "aria-invalid": ariaInvalid.value,
   "aria-describedby":
@@ -89,10 +91,12 @@ const a11y = computed(() => ({
       .filter(Boolean)
       .join(" ") || undefined,
   "aria-required": ariaRequired.value,
-  readonly: locked.value || undefined,
+  readonly: locked.value || probeOnly.value || undefined,
   class: locked.value
     ? "cursor-not-allowed bg-surface-100 text-muted-color dark:bg-surface-900"
-    : undefined,
+    : probeOnly.value
+      ? "bg-surface-50 font-mono text-xs dark:bg-surface-900"
+      : undefined,
 }));
 const isComposite = computed(
   () =>

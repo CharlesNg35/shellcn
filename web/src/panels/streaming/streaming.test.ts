@@ -4,6 +4,9 @@ import { defineComponent, h, KeepAlive, nextTick, ref } from "vue";
 import { mount, flushPromises } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { seedConnection } from "@/test/seedConnection";
+import { useAuthStore } from "@/stores/auth";
+import { useConnectionsStore } from "@/stores/connections";
+import { useConnectionDialogsStore } from "@/stores/connectionDialogs";
 import PrimeVue from "primevue/config";
 import Dialog from "primevue/dialog";
 import ConfirmDialog from "primevue/confirmdialog";
@@ -3045,22 +3048,40 @@ describe("streaming stub panels", () => {
     const reported: number[] = [];
     setApiErrorHandler((err) => reported.push(err.status));
 
-    const w = mount(CodeEditorPanel, {
-      props: {
-        connectionId: "c1",
-        source: { routeId: "docker.compose.file" },
-        config: { language: "yaml" },
-      },
-    });
+    const props = {
+      connectionId: "c1",
+      source: { routeId: "docker.compose.file" },
+      config: { language: "yaml", saveRouteId: "docker.compose.deploy" },
+    };
+    const w = mount(CodeEditorPanel, { props, global: { plugins: [pinia] } });
     await flushPromises();
     await flushPromises();
 
-    expect(w.find('[role="alert"]').text()).toContain(
+    const state = w.find('[data-tone="info"]');
+    expect(state.attributes("role")).toBe("status");
+    expect(state.text()).toContain(
       "Compose file editing is off for this connection.",
     );
+    expect(w.text()).not.toContain("Retry");
+    expect(w.find('[data-test="editor-save"]').exists()).toBe(false);
+    expect(w.find('[data-test="open-admin-settings"]').exists()).toBe(false);
     expect(reported).toEqual([]);
-    setApiErrorHandler(null);
     w.unmount();
+
+    useAuthStore().user = { id: "a", username: "a", roles: ["admin"] } as never;
+    useConnectionsStore().connections = [
+      { id: "c1", name: "prod", protocol: "acme", canAdminSettings: true },
+    ] as never;
+    const admin = mount(CodeEditorPanel, {
+      props,
+      global: { plugins: [pinia] },
+    });
+    await flushPromises();
+    await flushPromises();
+    await admin.find('[data-test="open-admin-settings"]').trigger("click");
+    expect(useConnectionDialogsStore().settingsRequest?.id).toBe("c1");
+    setApiErrorHandler(null);
+    admin.unmount();
   });
 
   it("ignores stale code editor document loads after the source changes", async () => {

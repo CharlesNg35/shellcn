@@ -221,13 +221,16 @@ func (s *Server) updateAdminSettings(w http.ResponseWriter, r *http.Request, use
 	}
 	var config map[string]any
 	var version *int64
+	if raw, ok := req["version"]; !ok || json.Unmarshal(raw, &version) != nil || version == nil {
+		writeError(w, s.deps.Logger, errVersionRequired)
+		return
+	}
 	refused := false
 	for key, raw := range req {
 		switch key {
 		case "config":
 			refused = refused || json.Unmarshal(raw, &config) != nil
 		case "version":
-			refused = refused || json.Unmarshal(raw, &version) != nil
 		case "name":
 			var name string
 			refused = refused || json.Unmarshal(raw, &name) != nil || name != conn.Name
@@ -236,6 +239,9 @@ func (s *Server) updateAdminSettings(w http.ResponseWriter, r *http.Request, use
 		}
 	}
 	err := service.ErrOnlyAdminSettings()
+	if staleErr := service.CheckVersion(conn, version); staleErr != nil {
+		refused, err = true, staleErr
+	}
 	updated, changed := conn, false
 	if !refused {
 		updated, changed, err = s.deps.Connections.UpdateAdminSettings(ctx, conn, config, version)
@@ -255,6 +261,10 @@ func (s *Server) updateAdminSettings(w http.ResponseWriter, r *http.Request, use
 	}
 	writeJSON(w, http.StatusOK, s.deps.Connections.AdminSettingsDetail(updated))
 }
+
+// errVersionRequired refuses a save that does not say which version of the
+// connection it was made from, so it can never silently overwrite a newer one.
+var errVersionRequired = plugin.Explain(plugin.ErrInvalidInput, "Send the version of the connection you loaded (its detail's version) with every save.")
 
 func (s *Server) handleUpdateConnection(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
@@ -279,6 +289,10 @@ func (s *Server) handleUpdateConnection(w http.ResponseWriter, r *http.Request) 
 		writeError(w, s.deps.Logger, plugin.ErrInvalidInput)
 		return
 	}
+	if req.Version == nil {
+		writeError(w, s.deps.Logger, errVersionRequired)
+		return
+	}
 	updated, err := s.deps.Connections.Update(ctx, conn, service.ConnectionInput{
 		Name: req.Name, Transport: req.Transport, Config: req.Config,
 		ActorID: user.ID, ActorIsAdmin: user.HasRole(models.RoleAdmin),
@@ -295,7 +309,10 @@ func (s *Server) handleUpdateConnection(w http.ResponseWriter, r *http.Request) 
 	}
 	s.deps.Sessions.CloseConnection(conn.ID)
 	s.auditConnChange(ctx, user, conn.ID, connUpdateEvent, s.adminOnlyChanges(conn.Protocol, conn.Config, updated.Config))
-	writeJSON(w, http.StatusOK, s.deps.Connections.Detail(ctx, user.ID, updated))
+	detail := s.deps.Connections.Detail(ctx, user.ID, updated)
+	cleared := s.deps.Connections.ClearedAdminSettings(conn.Protocol, conn.Config, req.Config, updated.Config)
+	detail.AdminSettingsCleared = s.deps.Connections.AdminSettingLabels(conn.Protocol, cleared)
+	writeJSON(w, http.StatusOK, detail)
 }
 
 func (s *Server) handleDeleteConnection(w http.ResponseWriter, r *http.Request) {

@@ -61,7 +61,7 @@ func TestConnectionCRUDRoundTrip(t *testing.T) {
 
 	// Update omitting the secret keeps the stored ciphertext untouched.
 	upd := `{"name":"db1-renamed","transport":"direct","config":{"host":"db.local"}}`
-	resp = h.do(t, http.MethodPut, "/api/connections/"+id, "op", strings.NewReader(upd))
+	resp = h.saveConn(t, "/api/connections/"+id, "op", upd)
 	if resp.Status != http.StatusOK {
 		t.Fatalf("update(keep secret): want 200, got %d (%s)", resp.Status, resp.Body)
 	}
@@ -75,7 +75,7 @@ func TestConnectionCRUDRoundTrip(t *testing.T) {
 
 	// Update with a new secret replaces the ciphertext.
 	upd2 := `{"name":"db1-renamed","transport":"direct","config":{"host":"db.local","password":"rotated-value"}}`
-	resp = h.do(t, http.MethodPut, "/api/connections/"+id, "op", strings.NewReader(upd2))
+	resp = h.saveConn(t, "/api/connections/"+id, "op", upd2)
 	if resp.Status != http.StatusOK {
 		t.Fatalf("update(replace secret): want 200, got %d (%s)", resp.Status, resp.Body)
 	}
@@ -113,7 +113,7 @@ func TestConnectionConfigVisibilityFollowsTransport(t *testing.T) {
 	}
 
 	update := `{"name":"ctx","transport":"agent","config":{"password":"shared"}}`
-	resp = h.do(t, http.MethodPut, "/api/connections/"+id, "op", strings.NewReader(update))
+	resp = h.saveConn(t, "/api/connections/"+id, "op", update)
 	if resp.Status != http.StatusOK {
 		t.Fatalf("switch to agent: want 200, got %d (%s)", resp.Status, resp.Body)
 	}
@@ -146,8 +146,7 @@ func TestConnectionConfigAppliesManifestDefaults(t *testing.T) {
 		t.Fatalf("detail missing default toggle: status=%d body=%s", resp.Status, resp.Body)
 	}
 
-	resp = h.do(t, http.MethodPut, "/api/connections/"+id, "op",
-		strings.NewReader(`{"name":"defaults","config":{"host":"h","read_only":false}}`))
+	resp = h.saveConn(t, "/api/connections/"+id, "op", `{"name":"defaults","config":{"host":"h","read_only":false}}`)
 	if resp.Status != http.StatusOK {
 		t.Fatalf("update: want 200, got %d (%s)", resp.Status, resp.Body)
 	}
@@ -196,8 +195,7 @@ func TestConnectionRecordingPolicy(t *testing.T) {
 	}
 
 	// Supported class accepts an explicit policy.
-	resp = h.do(t, http.MethodPut, "/api/connections/"+id, "op",
-		strings.NewReader(`{"name":"r1","config":{"host":"h"},"recording":{"terminal":"auto"}}`))
+	resp = h.saveConn(t, "/api/connections/"+id, "op", `{"name":"r1","config":{"host":"h"},"recording":{"terminal":"auto"}}`)
 	if resp.Status != http.StatusOK {
 		t.Fatalf("set terminal=auto: want 200, got %d (%s)", resp.Status, resp.Body)
 	}
@@ -207,8 +205,7 @@ func TestConnectionRecordingPolicy(t *testing.T) {
 	}
 
 	// An update that omits recording preserves the stored policy.
-	resp = h.do(t, http.MethodPut, "/api/connections/"+id, "op",
-		strings.NewReader(`{"name":"r1-renamed","config":{"host":"h"}}`))
+	resp = h.saveConn(t, "/api/connections/"+id, "op", `{"name":"r1-renamed","config":{"host":"h"}}`)
 	if resp.Status != http.StatusOK {
 		t.Fatalf("omit recording: want 200, got %d (%s)", resp.Status, resp.Body)
 	}
@@ -279,8 +276,7 @@ func TestConnectionUpdateAuthz(t *testing.T) {
 	}
 
 	// Admin has no implicit access — it cannot manage another user's connection.
-	resp = h.do(t, http.MethodPut, "/api/connections/"+id, "admin",
-		strings.NewReader(`{"name":"admin-edit","config":{"host":"h"}}`))
+	resp = h.saveConn(t, "/api/connections/"+id, "admin", `{"name":"admin-edit","config":{"host":"h"}}`)
 	if resp.Status != http.StatusForbidden {
 		t.Errorf("admin update of another's connection: want 403, got %d (%s)", resp.Status, resp.Body)
 	}
@@ -297,8 +293,7 @@ func TestAdminOnlySettingsNeedAnAdministratorAndAreAudited(t *testing.T) {
 	}
 	id := createConnID(t, h.do(t, http.MethodPost, "/api/connections", "op",
 		strings.NewReader(`{"name":"op-plain","protocol":"tester","config":{"host":"h"}}`)))
-	resp = h.do(t, http.MethodPut, "/api/connections/"+id, "op",
-		strings.NewReader(`{"name":"op-plain","config":{"host":"h","roots":"/srv"}}`))
+	resp = h.saveConn(t, "/api/connections/"+id, "op", `{"name":"op-plain","config":{"host":"h","roots":"/srv"}}`)
 	if resp.Status != http.StatusForbidden {
 		t.Fatalf("operator update of an admin-only setting: want 403, got %d (%s)", resp.Status, resp.Body)
 	}
@@ -314,15 +309,13 @@ func TestAdminOnlySettingsNeedAnAdministratorAndAreAudited(t *testing.T) {
 		t.Fatalf("admin create: want 201, got %d (%s)", resp.Status, resp.Body)
 	}
 	adminConn := createConnID(t, resp)
-	resp = h.do(t, http.MethodPut, "/api/connections/"+adminConn, "admin",
-		strings.NewReader(`{"name":"admin-roots","config":{"host":"h2","roots":"/srv\n/opt/stacks"}}`))
+	resp = h.saveConn(t, "/api/connections/"+adminConn, "admin", `{"name":"admin-roots","config":{"host":"h2","roots":"/srv\n/opt/stacks"}}`)
 	if resp.Status != http.StatusOK {
 		t.Fatalf("admin update: want 200, got %d (%s)", resp.Status, resp.Body)
 	}
-	resp = h.do(t, http.MethodPut, "/api/connections/"+adminConn, "admin",
-		strings.NewReader(`{"name":"admin-roots-2","config":{"host":"h3","roots":"/srv\n/opt/stacks"}}`))
+	resp = h.saveConn(t, "/api/connections/"+adminConn, "admin", `{"name":"admin-roots-2","config":{"host":"h3","roots":"/srv\n/opt/stacks"}}`)
 	if resp.Status != http.StatusOK {
-		t.Fatalf("admin update without a roots change: want 200, got %d (%s)", resp.Status, resp.Body)
+		t.Fatalf("admin moving the connection to another host: want 200, got %d (%s)", resp.Status, resp.Body)
 	}
 
 	created, _ := h.store.Audit.List(ctx, store.AuditFilter{Event: "connection.create"})
@@ -336,7 +329,7 @@ func TestAdminOnlySettingsNeedAnAdministratorAndAreAudited(t *testing.T) {
 	want := map[string]string{
 		`roots: "" -> "/srv"`:                  "privileged",
 		`roots: "/srv" -> "/srv\n/opt/stacks"`: "privileged",
-		"":                                     "write",
+		`roots: "/srv\n/opt/stacks" -> ""`:     "privileged",
 	}
 	if len(changes) != len(want) {
 		t.Fatalf("audited changes = %#v, want %#v", changes, want)
@@ -355,7 +348,7 @@ func TestAdminChangesOnlyAdminSettingsOfAnotherUsersConnection(t *testing.T) {
 		strings.NewReader(`{"name":"op-docker","protocol":"tester","config":{"host":"h","password":"s3cret-value"}}`)))
 
 	put := func(user, body string) apiResp {
-		return h.do(t, http.MethodPut, "/api/connections/"+id, user, strings.NewReader(body))
+		return h.saveConn(t, "/api/connections/"+id, user, body)
 	}
 	if resp := put("admin", `{"config":{"roots":"/srv"}}`); resp.Status != http.StatusForbidden {
 		t.Fatalf("admin without access: want 403, got %d (%s)", resp.Status, resp.Body)
@@ -418,7 +411,7 @@ func TestAdminChangesOnlyAdminSettingsOfAnotherUsersConnection(t *testing.T) {
 		t.Fatalf("owner editing other settings with roots unchanged: want 200, got %d (%s)", resp.Status, resp.Body)
 	}
 	_ = h.store.Grants.Create(ctx, &models.Grant{ID: "g-op2", ConnectionID: id, SubjectID: "op2", Access: models.AccessView})
-	if resp := h.do(t, http.MethodPut, "/api/connections/"+id, "op2", strings.NewReader(`{"config":{"roots":"/"}}`)); resp.Status != http.StatusForbidden {
+	if resp := h.saveConn(t, "/api/connections/"+id, "op2", `{"config":{"roots":"/"}}`); resp.Status != http.StatusForbidden {
 		t.Fatalf("non-admin grantee: want 403, got %d (%s)", resp.Status, resp.Body)
 	}
 }
@@ -433,18 +426,18 @@ func TestConcurrentOwnerAndAdminSavesNeverLoseAnUpdate(t *testing.T) {
 	for round := 1; round <= 40; round++ {
 		conn, _ := h.store.Connections.Get(ctx, id)
 		roots, _ := conn.Config["roots"].(string)
-		host := fmt.Sprintf("h%d", round)
+		name := fmt.Sprintf("race-%d", round)
 		root := fmt.Sprintf("/srv/r%d", round)
 		bodies := map[string]string{
-			"op":    fmt.Sprintf(`{"name":"race","version":%d,"config":{"host":%q,"roots":%q}}`, conn.Version, host, roots),
-			"admin": fmt.Sprintf(`{"name":"race","version":%d,"config":{"roots":%q}}`, conn.Version, root),
+			"op":    fmt.Sprintf(`{"name":%q,"version":%d,"config":{"host":"h0","roots":%q}}`, name, conn.Version, roots),
+			"admin": fmt.Sprintf(`{"name":%q,"version":%d,"config":{"roots":%q}}`, conn.Name, conn.Version, root),
 		}
 		status := map[string]int{}
 		var mu sync.Mutex
 		var wg sync.WaitGroup
 		for user, body := range bodies {
 			wg.Go(func() {
-				resp := h.do(t, http.MethodPut, "/api/connections/"+id, user, strings.NewReader(body))
+				resp := h.saveConn(t, "/api/connections/"+id, user, body)
 				mu.Lock()
 				status[user] = resp.Status
 				mu.Unlock()
@@ -454,11 +447,11 @@ func TestConcurrentOwnerAndAdminSavesNeverLoseAnUpdate(t *testing.T) {
 		after, _ := h.store.Connections.Get(ctx, id)
 		switch {
 		case status["op"] == http.StatusOK && status["admin"] == http.StatusConflict:
-			if after.Config["host"] != host || str(after.Config["roots"]) != roots {
+			if after.Name != name || str(after.Config["roots"]) != roots {
 				t.Fatalf("round %d: owner won but stored %v", round, after.Config)
 			}
 		case status["admin"] == http.StatusOK && status["op"] == http.StatusConflict:
-			if after.Config["roots"] != root || after.Config["host"] != conn.Config["host"] {
+			if after.Config["roots"] != root || after.Name != conn.Name {
 				t.Fatalf("round %d: admin won but stored %v", round, after.Config)
 			}
 		default:
@@ -470,8 +463,7 @@ func TestConcurrentOwnerAndAdminSavesNeverLoseAnUpdate(t *testing.T) {
 	}
 
 	conn, _ := h.store.Connections.Get(ctx, id)
-	resp := h.do(t, http.MethodPut, "/api/connections/"+id, "op",
-		strings.NewReader(fmt.Sprintf(`{"name":"race","version":%d,"config":{"host":"x"}}`, conn.Version-1)))
+	resp := h.saveConn(t, "/api/connections/"+id, "op", fmt.Sprintf(`{"name":"race","version":%d,"config":{"host":"x"}}`, conn.Version-1))
 	if resp.Status != http.StatusConflict || !strings.Contains(string(resp.Body), "changed by someone else") {
 		t.Fatalf("stale version: want 409 asking to reload, got %d (%s)", resp.Status, resp.Body)
 	}
@@ -490,7 +482,7 @@ func TestAdminSettingsNoOpWritesNothing(t *testing.T) {
 	_ = h.store.Grants.Create(ctx, &models.Grant{ID: "g-noop", ConnectionID: id, SubjectID: "admin", Access: models.AccessView})
 	before, _ := h.store.Connections.Get(ctx, id)
 	for _, body := range []string{`{"config":null}`, `{"config":{}}`, `{"config":{"roots":""}}`, `{"name":"noop","config":{"host":"h"}}`} {
-		if resp := h.do(t, http.MethodPut, "/api/connections/"+id, "admin", strings.NewReader(body)); resp.Status != http.StatusOK {
+		if resp := h.saveConn(t, "/api/connections/"+id, "admin", body); resp.Status != http.StatusOK {
 			t.Fatalf("%s: %d (%s)", body, resp.Status, resp.Body)
 		}
 	}
@@ -718,14 +710,12 @@ func TestSharedGranteeCannotReadOrModifyConnectionCredentials(t *testing.T) {
 		t.Fatalf("shared grantee detail: want 403, got %d (%s)", resp.Status, resp.Body)
 	}
 
-	resp = h.do(t, http.MethodPut, "/api/connections/"+id, "viewer",
-		strings.NewReader(`{"name":"hax","config":{"host":"h2"},"preserveCredentials":["credential_id"]}`))
+	resp = h.saveConn(t, "/api/connections/"+id, "viewer", `{"name":"hax","config":{"host":"h2"},"preserveCredentials":["credential_id"]}`)
 	if resp.Status != http.StatusForbidden {
 		t.Fatalf("shared grantee preserve: want 403, got %d (%s)", resp.Status, resp.Body)
 	}
 
-	resp = h.do(t, http.MethodPut, "/api/connections/"+id, "viewer",
-		strings.NewReader(`{"name":"hax","config":{"host":"h3","credential_id":"cred-viewer"}}`))
+	resp = h.saveConn(t, "/api/connections/"+id, "viewer", `{"name":"hax","config":{"host":"h3","credential_id":"cred-viewer"}}`)
 	if resp.Status != http.StatusForbidden {
 		t.Fatalf("shared grantee replace: want 403, got %d (%s)", resp.Status, resp.Body)
 	}
@@ -735,8 +725,7 @@ func TestSharedGranteeCannotReadOrModifyConnectionCredentials(t *testing.T) {
 		t.Fatalf("shared grantee must not change credential, got %#v", conn.Config["credential_id"])
 	}
 
-	resp = h.do(t, http.MethodPut, "/api/connections/"+id, "op",
-		strings.NewReader(`{"name":"kept","config":{"host":"h4"},"preserveCredentials":["credential_id"]}`))
+	resp = h.saveConn(t, "/api/connections/"+id, "op", `{"name":"kept","config":{"host":"h4"},"preserveCredentials":["credential_id"]}`)
 	if resp.Status != http.StatusOK {
 		t.Fatalf("owner preserve credential: want 200, got %d (%s)", resp.Status, resp.Body)
 	}

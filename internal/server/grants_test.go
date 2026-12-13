@@ -35,8 +35,7 @@ func TestConnectionGrantTiers(t *testing.T) {
 		!strings.Contains(string(resp.Body), `"canShare":true`) {
 		t.Fatalf("owner connection list should mark shared-out state: status=%d body=%s", resp.Status, resp.Body)
 	}
-	if resp := h.do(t, http.MethodPut, "/api/connections/c-op", "viewer",
-		strings.NewReader(`{"name":"hax","config":{"host":"h"}}`)); resp.Status != http.StatusForbidden {
+	if resp := h.saveConn(t, "/api/connections/c-op", "viewer", `{"name":"hax","config":{"host":"h"}}`); resp.Status != http.StatusForbidden {
 		t.Errorf("view grant must not allow edit: got %d", resp.Status)
 	}
 	if resp, _ := h.openProxy(t, "viewer", "c-op", "/app"); resp.Status != http.StatusForbidden {
@@ -71,8 +70,7 @@ func TestConnectionGrantTiers(t *testing.T) {
 		!strings.Contains(string(resp.Body), `"canManage":false`) {
 		t.Fatalf("manage grant should not project connection administration: status=%d body=%s", resp.Status, resp.Body)
 	}
-	if resp := h.do(t, http.MethodPut, "/api/connections/c-op", "viewer",
-		strings.NewReader(`{"name":"managed","config":{"host":"h"}}`)); resp.Status != http.StatusForbidden {
+	if resp := h.saveConn(t, "/api/connections/c-op", "viewer", `{"name":"managed","config":{"host":"h"}}`); resp.Status != http.StatusForbidden {
 		t.Errorf("manage grant must not allow connection edit: got %d (%s)", resp.Status, resp.Body)
 	}
 	// Only the owner may share, never a grantee or admin.
@@ -97,8 +95,7 @@ func TestConnectionGrantTiers(t *testing.T) {
 		!strings.Contains(string(resp.Body), "proxied:/app") {
 		t.Errorf("privileged grant should allow proxy: status=%d body=%s", resp.Status, resp.Body)
 	}
-	if resp := h.do(t, http.MethodPut, "/api/connections/c-op", "viewer",
-		strings.NewReader(`{"name":"privileged","config":{"host":"h"}}`)); resp.Status != http.StatusForbidden {
+	if resp := h.saveConn(t, "/api/connections/c-op", "viewer", `{"name":"privileged","config":{"host":"h"}}`); resp.Status != http.StatusForbidden {
 		t.Errorf("privileged grant must not allow connection edit: got %d (%s)", resp.Status, resp.Body)
 	}
 }

@@ -30,6 +30,7 @@ func (s *ConnectionService) Duplicate(ctx context.Context, ownerID string, src m
 		config = map[string]any{}
 	}
 	s.dropUnusableCredentialRefs(ctx, ownerID, src.Protocol, m.Config, config)
+	withoutAdminOnly(m.Config, config)
 
 	now := time.Now()
 	conn := models.Connection{

@@ -18,6 +18,11 @@ import { Layout } from "../types/projection";
 const routerPush = vi.fn();
 const addToast = vi.hoisted(() => vi.fn());
 
+const confirmRequire = vi.fn();
+vi.mock("primevue/useconfirm", () => ({
+  useConfirm: () => ({ require: confirmRequire }),
+}));
+
 vi.mock("primevue/usetoast", () => ({
   useToast: () => ({ add: addToast, removeGroup: vi.fn() }),
 }));
@@ -707,7 +712,17 @@ describe("ConnectionFormDialog", () => {
 
     version = 5;
     host = "10.0.0.5";
+    confirmRequire.mockClear();
     stale.action.run();
+    await flushPromises();
+    const ask = confirmRequire.mock.calls[0]![0];
+    expect(ask.message).toContain("discards the edits you made here");
+    ask.reject();
+    await flushPromises();
+    expect(wrapper.findComponent(SchemaForm).props("modelValue")).toMatchObject(
+      { host: "10.0.0.1" },
+    );
+    ask.accept();
     await flushPromises();
     expect(wrapper.findComponent(SchemaForm).props("modelValue")).toMatchObject(
       { host: "10.0.0.5" },
@@ -715,6 +730,50 @@ describe("ConnectionFormDialog", () => {
     wrapper.findComponent(SchemaForm).vm.$emit("submit", { host: "10.0.0.9" });
     await flushPromises();
     expect(puts[1]).toMatchObject({ version: 5 });
+  });
+
+  it("says which admin settings a save cleared for the new target", async () => {
+    installFetch((url, init) => {
+      if (url.endsWith("/api/connections/c3") && init?.method === "PUT")
+        return {
+          body: {
+            id: "c3",
+            name: "web",
+            protocol: "tester",
+            transport: "direct",
+            config: { host: "10.0.0.9" },
+            secrets: {},
+            version: 2,
+            adminSettingsCleared: ["Compose project roots", "Root pins"],
+          },
+        };
+      if (url.endsWith("/api/connections/c3"))
+        return {
+          body: {
+            id: "c3",
+            name: "web",
+            protocol: "tester",
+            transport: "direct",
+            config: { host: "10.0.0.1" },
+            secrets: {},
+            version: 1,
+          },
+        };
+      if (url.endsWith("/api/plugins/tester")) return { body: projection };
+      return { body: [] };
+    });
+    const wrapper = mount(ConnectionFormDialog, {
+      props: { visible: true, connectionId: "c3" },
+    });
+    await flushPromises();
+    addToast.mockClear();
+    wrapper.findComponent(SchemaForm).vm.$emit("submit", { host: "10.0.0.9" });
+    await flushPromises();
+    const warned = addToast.mock.calls
+      .map(([m]) => m)
+      .find((m) => m.summary === "Admin settings cleared");
+    expect(warned?.severity).toBe("warn");
+    expect(warned?.detail).toContain("Compose project roots, Root pins");
   });
 
   it("merges manifest defaults into edit config without overwriting stored values", async () => {

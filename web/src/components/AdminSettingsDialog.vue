@@ -6,6 +6,7 @@ import { ApiError } from "../api/client";
 import { connectionsApi } from "../api/connections";
 import { useConnectionsStore } from "../stores/connections";
 import { useNotify } from "../composables/useNotify";
+import { useDirtyGuard } from "../panels/shared/useDirtyGuard";
 import SchemaForm from "../panels/form/SchemaForm.vue";
 import SkeletonList from "./SkeletonList.vue";
 import { dialogRoot } from "../primevue/preset";
@@ -24,7 +25,14 @@ const name = ref("");
 const owner = ref("");
 const protocol = ref("");
 const transport = ref("");
-const version = ref<number | undefined>();
+const version = ref(0);
+const { confirmBeforeDiscard: confirmReload } = useDirtyGuard({
+  isDirty: () => true,
+  header: "Reload the latest?",
+  message:
+    "Reloading shows the settings as they are saved now and discards the edits you made here.",
+  acceptLabel: "Discard and reload",
+});
 const schema = ref<Schema | null>(null);
 const model = ref<Record<string, unknown>>({});
 const formRef = ref<InstanceType<typeof SchemaForm> | null>(null);
@@ -41,7 +49,7 @@ async function load(): Promise<void> {
     name.value = detail.name;
     protocol.value = detail.protocol;
     transport.value = detail.transport;
-    version.value = detail.version;
+    version.value = detail.version ?? 0;
     owner.value =
       conns.connections.find((c) => c.id === props.connectionId)?.ownerName ??
       "";
@@ -84,12 +92,13 @@ async function save(value: Record<string, unknown>): Promise<void> {
       notify.stale(
         "Could not save admin settings",
         e.message,
-        () => void load(),
+        () => void confirmReload(load),
       );
       return;
     }
     if (e instanceof ApiError && e.fields.length) {
       formRef.value?.showErrors(e.fields);
+      if (formRef.value?.runProbeFor(e.fields)) return;
     }
     notify.error("Could not save admin settings", (e as Error).message);
   } finally {
