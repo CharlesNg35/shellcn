@@ -142,6 +142,7 @@ const xterm = useXterm({
   container,
   output,
   fontSize: prefs.fontSize,
+  fontFamily: prefs.fontFamily,
   display: prefs.display,
   dark: isDark,
   screenReaderMode,

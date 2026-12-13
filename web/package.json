@@ -34,6 +34,8 @@
     "@lezer/highlight": "^1.2.5",
     "@lucide/vue": "^1.91.0",
     "@novnc/novnc": "^1.7.0",
+    "@replit/codemirror-emacs": "^6.1.0",
+    "@replit/codemirror-vim": "^6.4.0",
     "@tailwindcss/vite": "^4.3.5",
     "@tanstack/vue-virtual": "^3.13.60",
     "@vue/devtools-api": "^8.2.1",

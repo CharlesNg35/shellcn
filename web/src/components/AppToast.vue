@@ -10,6 +10,7 @@ import {
 import ToastEventBus from "primevue/toasteventbus";
 import AppIcon from "./AppIcon.vue";
 import { useToastLift } from "../composables/useToastClearance";
+import { useNotificationsStore } from "../stores/notifications";
 import type { Icon } from "../types/projection";
 
 // Sonner-style toaster: a collapsed stack that fans out on hover/focus. We
@@ -73,6 +74,9 @@ const LEAVE_MS = 260; // must match the leave transition in style.css
 const DEFAULT_HEIGHT = 64; // fallback until a toast is measured
 const BOTTOM = 16; // px gap to the viewport edge, as right-4/bottom-4
 const COLUMN = 356 + BOTTOM; // w-89 plus the right gutter
+
+// The toaster lives for the whole app, so it starts the history recorder.
+useNotificationsStore();
 
 const items = ref<Item[]>([]); // newest first: index 0 is the front toast
 const expanded = ref(false);

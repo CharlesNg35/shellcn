@@ -61,6 +61,7 @@ import {
   EditorView,
 } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
+import { attachEditorKeymap } from "./codemirrorKeymap";
 import { dockerFile } from "@codemirror/legacy-modes/mode/dockerfile";
 import { http } from "@codemirror/legacy-modes/mode/http";
 import { nginx } from "@codemirror/legacy-modes/mode/nginx";
@@ -76,6 +77,7 @@ import {
 
 export interface CodeMirrorEditor {
   view: EditorView;
+  keymapMode: Compartment;
   language: Compartment;
   readOnly: Compartment;
   theme: Compartment;
@@ -824,9 +826,11 @@ export function createCodeMirrorEditor(
   const readOnly = new Compartment();
   const theme = new Compartment();
   const completions = new Compartment();
+  const keymapMode = new Compartment();
   const state = EditorState.create({
     doc: options.value,
     extensions: [
+      keymapMode.of([]),
       editorSetup,
       EditorView.lineWrapping,
       EditorView.contentAttributes.of({
@@ -851,8 +855,11 @@ export function createCodeMirrorEditor(
         : [],
     ],
   });
+  const view = new EditorView({ state, parent });
+  attachEditorKeymap(view, keymapMode);
   return {
-    view: new EditorView({ state, parent }),
+    view,
+    keymapMode,
     language,
     readOnly,
     theme,

@@ -23,6 +23,9 @@ export function scrollbackMemoryHint(lines: number, columns: number): string {
 
 export interface TerminalPreferences {
   fontSize: number;
+  // Empty means the built-in monospace stack; a custom family is put first and
+  // the stack stays as the fallback.
+  fontFamily: string;
   copyOnSelect: boolean;
   // Off by default: xterm's screen-reader mode drops text inserted without a
   // key press (emoji pickers, mobile keyboards, dictation) and re-sends IME
@@ -42,8 +45,11 @@ export interface TerminalDisplay {
   scrollback: number;
 }
 
+const MAX_FONT_FAMILY_LENGTH = 200;
+
 const defaults: TerminalPreferences = {
   fontSize: DEFAULT_FONT_SIZE,
+  fontFamily: "",
   copyOnSelect: false,
   screenReaderMode: false,
   cursorStyle: "block",
@@ -62,6 +68,10 @@ function sanitize(prefs: TerminalPreferences): TerminalPreferences {
   return {
     ...prefs,
     fontSize: clampFont(prefs.fontSize),
+    fontFamily:
+      typeof prefs.fontFamily === "string"
+        ? prefs.fontFamily.trim().slice(0, MAX_FONT_FAMILY_LENGTH)
+        : defaults.fontFamily,
     cursorStyle: CURSOR_STYLES.includes(prefs.cursorStyle)
       ? prefs.cursorStyle
       : defaults.cursorStyle,
@@ -98,9 +108,13 @@ export const useTerminalPreferences = createGlobalState(() => {
     scrollback: preferences.value.scrollback,
   }));
 
+  const fontFamily = computed(() => preferences.value.fontFamily);
+
   return {
+    defaults,
     preferences,
     fontSize,
+    fontFamily,
     display,
     update,
     toggle: (key: TerminalToggle) => update({ [key]: !preferences.value[key] }),

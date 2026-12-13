@@ -1,8 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
-import Button from "primevue/button";
 import InputNumber from "primevue/inputnumber";
-import { useTheme } from "../composables/useTheme";
 import { useAuthStore } from "../stores/auth";
 import { adminSettingsApi } from "../api/admin";
 import { useLiveBudgetStore } from "../stores/liveBudget";
@@ -14,8 +12,8 @@ import RoleGate from "../components/RoleGate.vue";
 import AppIcon from "../components/AppIcon.vue";
 import AppPage from "../components/AppPage.vue";
 import VersionCard from "../components/VersionCard.vue";
+import PreferencesSettings from "../components/PreferencesSettings.vue";
 
-const { isDark, toggle } = useTheme();
 const auth = useAuthStore();
 const liveBudget = useLiveBudgetStore();
 
@@ -40,23 +38,7 @@ const linkClass =
       Settings
     </h1>
 
-    <div
-      class="flex items-center gap-3 rounded-lg border border-surface-200 px-4 py-3 dark:border-surface-800"
-    >
-      <AppIcon
-        :icon="{ type: 'lucide', value: 'palette' }"
-        :size="18"
-        class="text-muted-color"
-      />
-      <p
-        class="min-w-0 flex-1 font-medium text-surface-800 dark:text-surface-100"
-      >
-        Appearance
-      </p>
-      <Button type="button" severity="secondary" outlined @click="toggle">
-        {{ isDark ? "Dark" : "Light" }}
-      </Button>
-    </div>
+    <PreferencesSettings />
 
     <div
       class="flex flex-wrap items-center gap-3 rounded-lg border border-surface-200 px-4 py-3 dark:border-surface-800"
