@@ -6,6 +6,8 @@ import { userStorageKey } from "@/composables/useUserStorage";
 import { createRouter, createMemoryHistory } from "vue-router";
 import { installFetch } from "../test/fetchMock";
 import { useConnectionsStore } from "../stores/connections";
+import { useAuthStore } from "../stores/auth";
+import { Role } from "../constants/roles";
 import ConnectionSidebar from "./ConnectionSidebar.vue";
 import type { ConnectionSummary } from "../types/projection";
 
@@ -438,5 +440,25 @@ describe("ConnectionSidebar", () => {
     await items[0]!.trigger("keydown", { key: "ArrowLeft" });
     await flushPromises();
     expect(wrapper.findAll('[role="treeitem"]')).toHaveLength(2);
+  });
+
+  it("words its empty state for the user's role", async () => {
+    installFetch(() => ({ body: [] }));
+    const conns = useConnectionsStore();
+    conns.loaded = true;
+    conns.connections = [];
+    const auth = useAuthStore();
+    auth.user = { id: "u", username: "v", roles: [Role.Viewer] } as never;
+    const viewer = mountSidebar({ activeId: null, query: "" });
+    await flushPromises();
+    expect(viewer.text()).toContain("No connections shared with you yet");
+    expect(viewer.text()).not.toContain("Use the + above");
+    viewer.unmount();
+
+    auth.user = { id: "u", username: "o", roles: [Role.Operator] } as never;
+    const operator = mountSidebar({ activeId: null, query: "" });
+    await flushPromises();
+    expect(operator.text()).toContain("Use the + above to add your first one.");
+    operator.unmount();
   });
 });

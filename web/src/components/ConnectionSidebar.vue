@@ -730,10 +730,18 @@ defineExpose({ rows, focusRow });
             <AppIcon :icon="{ type: 'lucide', value: 'server' }" :size="18" />
           </span>
           <p class="text-sm font-medium text-surface-600 dark:text-surface-300">
-            No connections yet
+            {{
+              auth.canCreate
+                ? "No connections yet"
+                : "No connections shared with you yet"
+            }}
           </p>
           <p class="text-xs text-muted-color">
-            Use the + above to add your first one.
+            {{
+              auth.canCreate
+                ? "Use the + above to add your first one."
+                : "Ask an administrator to share one with you."
+            }}
           </p>
         </div>
       </div>
