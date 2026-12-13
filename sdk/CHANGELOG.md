@@ -123,8 +123,10 @@ manifest, but they are listed with each field.
   `VisibleWhen` hides, so a hidden field's value is now checked for its type
   and unknown keys (it is never required), and the route gate removes it before
   the handler runs: `Bind`, `Body` and `Uploads`, and the body an external
-  plugin receives, only carry fields the form would show. Numbers keep their
-  exact text. The browser never sends hidden fields, so users see no change.
+  plugin receives, only carry fields the form would show, at any depth and for
+  JSON and multipart requests alike (`Bind` decodes the stripped values, not
+  the raw form). Numbers keep their exact text in `Body`. The browser never
+  sends hidden fields, so users see no change.
 - **Choices are single values.** A select or radio value must be text, a
   number or a boolean, and each multi-select item too: `{"$ne": ""}`, `[]` or
   `{}` are refused. With static `Options` the gateway also checks membership;
@@ -133,14 +135,25 @@ manifest, but they are listed with each field.
 - **Internal stream errors are hidden.** A stream that ends with an error the
   client may not read (a 5xx other than 503 and 501, as for HTTP) closes with
   1011 and `Internal Server Error (ref <request id>)`; the error is logged and
-  audited under that ref. Typed errors (`ErrForbidden`, `ErrUnavailable`, ...)
-  still close with their message. This covers built-in and external plugins.
-- **Privileged saves fail closed.** Form, code editor, editable table and KV
-  saves are disabled until the connection's projection has loaded. A table
-  insert, update or delete and a KV write, create, delete, expiry, rename, copy
-  or member change through a `RiskPrivileged` route now asks for the typed name
-  too (once per staged commit); a privileged delete replaces the plain delete
-  dialog.
+  audited under that ref, also when the stream's session fails to open. Typed
+  errors (`ErrForbidden`, `ErrUnavailable`, ...) still close with their
+  message. This covers built-in and external plugins. Only an admin's view of
+  a user's audit trail shows the error text; a user's own activity
+  (`/api/audit/me`) never does, for streams and HTTP alike.
+- **Console errors follow the same rule.** A query console's failure frame
+  shows a typed error's message, and an untyped one only when
+  `QueryStream.OwnError` says it is the backend's own answer (a syntax error);
+  anything else reads `Internal Server Error (ref …)` and its audit row
+  carries the ref. `QueryStream` with `ReadOnly` or `RequireConfirm` and no
+  `Query` refuses every request instead of running it unchecked.
+- **Privileged saves fail closed.** Form, code editor, file editor, editable
+  table and KV saves are disabled until the connection's projection has
+  loaded. A table insert, update or delete, a KV write, create, delete, expiry,
+  rename, copy or member change, and a file editor save through a
+  `RiskPrivileged` route now ask for the typed name too (once per staged
+  commit, and once per opened file); a privileged delete replaces the plain
+  delete dialog. The file browser's upload, new folder, rename and delete keep
+  their own dialogs without the typed name.
 - **Empty lists and objects for scalar fields.** Schema validation (the route
   gate and the connection form) now refuses `[]` and `{}` for a toggle, text or
   number field ("Must be true or false.", "Must be text.") instead of treating
@@ -165,12 +178,13 @@ manifest, but they are listed with each field.
 | Icons | `plugin.Lucide("trash-2")` instead of `plugin.Icon{Type: plugin.IconLucide, Value: "trash-2"}`. |
 | Read-only connections | `plugin.CheckWritable(opts.ReadOnly)` returns `ErrReadOnly` (forbidden, "read-only mode blocks write operations"). |
 | Audit results | `plugin.AuditResultFor(err, plugin.ErrorIs(errNeedsReview), plugin.ErrorAs[confirmErr])`: allowed for nil, denied for a forbidden error or a matching one, error otherwise. |
-| Config | `cfg.BoolOr("read_only", true)`, `cfg.StringOr("tls_mode", "disable")` (trimmed), `cfg.IntIn("row_limit", 100, 1, plugin.MaxPageLimit)` (clamped to both bounds, which are both required; the default when absent or not a number), `cfg.Duration("timeout", 30*time.Second)` (`"45s"`, or seconds as `10` or `"10"`; clamped to `MaxConfigDuration`, one year; the default when absent, unreadable or not positive, so never negative), `cfg.List("hosts")` / `SplitList(raw)` (comma, tab or line separated), `ParseOptionalDuration(raw, "retention")` (blank or `0` is none). |
+| Config | `cfg.BoolOr("read_only", true)`, `cfg.StringOr("tls_mode", "disable")` (trimmed), `cfg.IntIn("row_limit", 100, 1, plugin.MaxPageLimit)` (`100` or `"100"`; clamped to both bounds, which are both required; the default when absent or not a number), `cfg.Duration("timeout", 30*time.Second)` (`"45s"`, or seconds as `10` or `"10"`; clamped to `MaxConfigDuration`, one year; the default when absent, unreadable or not positive, and at least 1ns for a positive value, so never negative or zero), `cfg.List("hosts")` / `SplitList(raw)` (comma, tab or line separated), `ParseOptionalDuration(raw, "retention")` (blank or `0` is none). |
 | Config forms | Package `plugin/fields`: `fields.TLSGroup(clientCertKey, protocol)`, `fields.TLSModeSelect()`, `fields.CACertificateField()`, `fields.ClientCertificateField(key, protocol)`, `fields.TLSSettings(cfg, host, clientPEM)`, `fields.InlineAuth(mode, credentialKeys...)`, `fields.StoredAuth(mode, credentialKey)`, `fields.StoredCredential(key, label, kind, protocol)`, `fields.ReadOnlyToggle(help)`, `fields.Timeout(key, label, def)`, `fields.Limit(key, label, def, max)`, `fields.Equals`, `fields.TLSEnabled()`, `fields.TLSVerified()`. Each returns a plain `Field` or `Condition` to adjust. |
 | TLS | `plugin.TLSSettings{Mode, Host, CACertificate, ClientCertificate}.Config()` builds the client `*tls.Config` with libpq `sslmode` meaning (nil when disabled): `require` encrypts without verifying, or verifies the chain when a CA is given; `verify-ca` verifies the chain against the CA (the system pool without one) but not the host name; `verify-full` verifies both and refuses an empty `Host`. The client certificate is one PEM with its key. |
 | HTTP upstreams | `plugin.ErrorForHTTPStatus(resp.StatusCode, msg, overrides)` turns an upstream status into the typed error the gateway answers with the same status (422 is invalid input, 429 unavailable, an unmapped status unavailable naming it; a 3xx other than 304 is an unexpected redirect, and only 2xx and 304 are no error); `HTTPStatusFor(err)` is the reverse, the table the gateway itself uses. |
 | Route values | `rc.ParamOrQuery("database")` reads the path param or, when the route does not declare it, the `p.database` query value generic panels send. |
-| Query consoles | `plugin.QueryStream[Req]{Policy: plugin.QueryPolicy{ReadOnly, RequireConfirm, ConfirmMessage, Writes, NeedsReview}, Query, Run, AuditParams, ErrorFields}.Serve(rc, client)`: one JSON request per frame, checked against the policy, run, audited and answered; an unconfirmed query is answered with `requiresConfirmation` and the message, a frame that is not JSON once with `InvalidQueryRequest` before the stream ends. `ErrNeedsConfirmation`, `QueryPolicy.Check`. The policy fails closed: `ReadOnly` without `Writes` refuses every query, and `RequireConfirm` without `NeedsReview` or `Writes` asks for every one. |
+| Query consoles | `plugin.QueryStream[Req]{Policy: plugin.QueryPolicy{ReadOnly, RequireConfirm, ConfirmMessage, Writes, NeedsReview}, Query, Run, OwnError, AuditParams, ErrorFields}.Serve(rc, client)`: one JSON request per frame, checked against the policy, run, audited and answered; an unconfirmed query is answered with `requiresConfirmation` and the message, a frame that is not JSON once with `InvalidQueryRequest` before the stream ends. `ErrNeedsConfirmation`, `QueryPolicy.Check`. The policy fails closed: `ReadOnly` without `Writes` refuses every query, and `RequireConfirm` without `NeedsReview` or `Writes` asks for every one; either flag without `Query` refuses every request. |
+| Public errors | `msg, ref := plugin.PublicError(err, own)` is the text a client may see, by the gateway's rule: a typed error whose status exposes it (`plugin.ExposesStatus`: below 500, 501, 503), a held confirmation, or one `own` reports as the backend's own answer reads as `UserMessage`; anything else is `Internal Server Error (ref …)` with a new ref to audit the real error under. |
 | Config checks | `CheckConfig(ctx, config) ([]FieldError, error)` (`ConfigChecker`) adds per-field errors the schema cannot express at save. |
 | Probes | `Field.Probe` (top-level fields, a label, non-secret `Target` keys) with `ProbeConfig(ctx, req)` (`ConfigProber`): the form fetches a server identity through the gateway for the user to confirm. |
 | Trust on first use | Return `&plugin.UntrustedError{Challenge: plugin.TrustChallenge{Field: "tls_fingerprint", Value: fp, Kind: "certificate"}}` from `HealthCheck`; the user reviews and pins it. `Field.Pin: true` must mark the target field (a top-level, non-secret text field), and the value passes the field's validators. |
