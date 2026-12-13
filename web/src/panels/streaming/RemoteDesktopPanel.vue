@@ -39,6 +39,7 @@ import DesktopToolbar from "./remoteDesktop/DesktopToolbar.vue";
 import {
   channelStatus,
   desktopNotice,
+  noticeActionLabel,
   statusLabel,
   type DesktopStatus,
 } from "./remoteDesktop/desktopState";
@@ -121,13 +122,9 @@ const stateInput = computed(() => ({
 }));
 const notice = computed(() => desktopNotice(stateInput.value));
 const toolbarStatus = computed(() => statusLabel(stateInput.value));
-const noticeAction = computed(() => {
-  const n = notice.value;
-  if (!n || n.action === "none") return undefined;
-  return n.action === "waiting"
-    ? "Reconnect now"
-    : (n.actionLabel ?? "Reconnect");
-});
+const noticeAction = computed(() =>
+  noticeActionLabel(notice.value, closeCode.value),
+);
 const firstConnect = computed(
   () => status.value === "connecting" && auto.phase.value === "idle",
 );

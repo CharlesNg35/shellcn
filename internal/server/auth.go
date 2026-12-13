@@ -160,6 +160,7 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	user, _ := userFrom(ctx)
 	if sess, ok := sessionFrom(ctx); ok {
 		s.deps.SessionMgr.Destroy(sess.ID)
+		s.endSignedOutStreams(ctx, sess.ID)
 	}
 	auth.ClearSessionCookie(w, s.secureRequest(r))
 	s.auditAuth(ctx, user, logoutEvent, models.AuditAllowed, nil)
@@ -237,6 +238,7 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 	}
 	sess := s.deps.SessionMgr.Create(updated.ID, updated.SessionVersion)
 	auth.SetSessionCookie(w, sess, s.secureRequest(r))
+	s.recheckUser(ctx, updated.ID)
 	s.auditAccountEvent(ctx, user, "account.password.change", models.AuditAllowed, nil)
 	writeJSON(w, http.StatusOK, sessionDTO{User: toUserDTO(updated), CSRFToken: sess.CSRFToken})
 }

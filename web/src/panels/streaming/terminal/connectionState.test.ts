@@ -85,4 +85,16 @@ describe("connectionState", () => {
     expect(at4.announcement).not.toMatch(/\d/);
     expect(connectionState(base).announcement).toBe("Connected");
   });
+
+  it("marks a stream the server refused for good as final", () => {
+    const refused = connectionState({
+      ...base,
+      status: "closed",
+      closeCode: 4403,
+    });
+    expect(refused).toMatchObject({ label: "Disconnected", final: true });
+    expect(
+      connectionState({ ...base, status: "closed", closeCode: 1011 }).final,
+    ).toBe(false);
+  });
 });

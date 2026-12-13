@@ -908,6 +908,35 @@ WS upgrades can't carry `Authorization`. Flow (tickets in `internal/auth`):
 Binding params into the ticket means a ticket minted for `exec into pod-A` can't be
 replayed against `pod-B`.
 
+An open stream does not keep the access it was opened with. The core
+re-authorises it (same check as at open, with the user, connection, grants and
+session version as they are now):
+- once right after it registers, which closes the gap between the check at open
+  and the stream going live;
+- at once when its connection is deleted or edited, when the grant its user held
+  is revoked (only that grantee's streams, off the request), when an admin
+  deactivates or updates its user, or when its user changes their password;
+- about every minute (`LiveRecheckInterval`, with ±10% jitter, store reads batched
+  per user, connection and grant), which covers changes made on another
+  instance or straight in the store.
+
+A stream whose browser session is older than its user's session version (a
+password change ends every other session) fails the check, so a stolen cookie
+loses its open shells too; the browser that changed the password keeps a new
+session and opens new streams.
+
+A stream that fails the check closes with 4403 ("Your access to this connection
+has ended."), which viewers treat as final (no Reconnect; the connection shows
+as disconnected once the server confirms), and leaves exactly one denied audit
+row however many checks reach that verdict. The plugin sessions its user may no
+longer use are closed too. Signing out ends the streams that browser session
+opened; the same user's other devices keep theirs.
+
+When the store cannot answer, the two kinds of check differ on purpose. The
+periodic check fails open, so a database failover does not cut every terminal,
+but ends the stream after 5 failed checks in a row. A check an admin action
+triggered fails closed: that action has just changed who may use what.
+
 Every stream caps a single incoming message at `server.stream_message_limit`
 (default 4 MiB). A larger message closes the stream with status 1009 (message
 too big) before a plugin sees it. The limit is per message, not per stream:
