@@ -714,3 +714,48 @@ test("home keeps connections that need attention across reloads", async ({
   await expect(stat.locator("dd")).not.toHaveText("0");
   await snap(page, "home-attention-after-reload");
 });
+
+test("a palette action runs once and never replays when the workspace comes back", async ({
+  page,
+  connectLive,
+}) => {
+  test.setTimeout(180_000);
+  const conn = await connectLive("docker");
+  const shellDialog = page
+    .getByRole("dialog")
+    .filter({ hasText: "Docker Shell" })
+    .filter({ hasNot: page.locator('[data-test="command-palette"]') });
+
+  await page.keyboard.press("ControlOrMeta+k");
+  const palette = page.locator('[data-test="command-palette"]');
+  await expect(palette).toBeVisible();
+  await page.keyboard.insertText("Docker Shell");
+  await page.keyboard.press("Enter");
+  await expect(shellDialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(shellDialog).toBeHidden();
+
+  await main(page).getByRole("button", { name: "Disconnect" }).click();
+  await expect(
+    main(page).getByRole("button", { name: "Connect", exact: true }),
+  ).toBeVisible({ timeout: 30_000 });
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  await expect(page).toHaveURL(/\/settings/);
+
+  await page
+    .getByRole("searchbox", { name: "Filter connections" })
+    .fill(conn.name);
+  await page
+    .getByRole("navigation", { name: "Connections" })
+    .getByRole("button", { name: `Open ${conn.name}`, exact: true })
+    .click();
+  await main(page)
+    .getByRole("button", { name: "Connect", exact: true })
+    .click();
+  await expect(
+    main(page).getByRole("button", { name: "Disconnect" }),
+  ).toBeVisible({ timeout: 30_000 });
+  await page.waitForTimeout(1500);
+  await expect(shellDialog).toHaveCount(0);
+  await snapCurrent(page, "palette-action-not-replayed");
+});
