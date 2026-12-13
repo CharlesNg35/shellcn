@@ -10,6 +10,7 @@ import {
 import { closeScope, useCloseGuardsStore } from "./closeGuards";
 import { useWorkspaceStore } from "./workspace";
 import { useStreamChannelsStore } from "./streamChannels";
+import { useConnectionStatusStore } from "./connectionStatus";
 
 let requests: Array<{ url: string; init?: RequestInit }>;
 
@@ -179,6 +180,32 @@ describe("connection sessions store", () => {
           (r.init?.method ?? "GET") === "GET",
       ),
     ).toBe(true);
+    // The disconnected view keeps the reason until the next connect.
+    expect(useConnectionStatusStore().get("c1")).toMatchObject({
+      state: "error",
+      reason: "Your access to this connection has ended.",
+      cause: "access_ended",
+    });
+  });
+
+  it("says the session expired when a stream ends for an expired sign-in", async () => {
+    const store = useConnectionSessionsStore();
+    const streams = useStreamChannelsStore();
+    store.start();
+    await store.connect("c1");
+    installFetch(() => ({ body: { state: "idle", channels: 0, streams: 0 } }));
+    const socket = new AccessSocket();
+    streams.ensure("c1:shell", () => socket);
+    socket.emit("open");
+    socket.emit("close", {
+      code: 4401,
+      reason: "Your session has expired. Sign in again to reconnect.",
+    });
+    await vi.waitFor(() =>
+      expect(useConnectionStatusStore().get("c1")?.cause).toBe(
+        "session_expired",
+      ),
+    );
   });
 
   it("leaves the connection alone when a stream ends for another reason", async () => {

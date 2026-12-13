@@ -18,7 +18,8 @@ export const ChannelStatus = {
 export type ChannelStatus = (typeof ChannelStatus)[keyof typeof ChannelStatus];
 
 // 4000 + 401 / 403: the stream's sign-in or its access to the connection ended.
-const ACCESS_LOSS_CODES = new Set([4401, 4403]);
+export const SESSION_EXPIRED_CODE = 4401;
+const ACCESS_LOSS_CODES = new Set([SESSION_EXPIRED_CODE, 4403]);
 
 export const EVICTED_REASON = "Disconnected to save resources.";
 
@@ -115,10 +116,10 @@ export const useStreamChannelsStore = defineStore("streamChannels", () => {
   const closeCodes = reactive<Record<string, number>>({});
   const preferredTerminalTargets = reactive<Record<string, string>>({});
   const budget = useLiveBudgetStore();
-  const accessLossListeners = new Set<(key: string) => void>();
+  const accessLossListeners = new Set<(key: string, code: number) => void>();
 
   // A stream the server ended because its user may no longer open it.
-  function onAccessLoss(fn: (key: string) => void): () => void {
+  function onAccessLoss(fn: (key: string, code: number) => void): () => void {
     accessLossListeners.add(fn);
     return () => accessLossListeners.delete(fn);
   }
@@ -179,7 +180,7 @@ export const useStreamChannelsStore = defineStore("streamChannels", () => {
         "The connection was closed.";
       budget.unregister(key);
       if (ACCESS_LOSS_CODES.has(closeCodes[key])) {
-        for (const fn of accessLossListeners) fn(key);
+        for (const fn of accessLossListeners) fn(key, closeCodes[key]);
       }
     });
     socket.addEventListener("message", (ev) => {
