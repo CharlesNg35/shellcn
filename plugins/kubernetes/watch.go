@@ -25,7 +25,11 @@ func WatchResource(rc *plugin.RequestContext, client plugin.ClientStream) error 
 	if hub == nil {
 		return nil // session closing
 	}
-	key := feedKey{GVR: k.gvr}
+	selector, err := controlSelector(rc, k)
+	if err != nil {
+		return err
+	}
+	key := feedKey{GVR: k.gvr, FieldSelector: selector}
 	if ns := s.listNamespace(rc, k); k.namespaced && ns != "" {
 		key.Namespace = ns
 	}

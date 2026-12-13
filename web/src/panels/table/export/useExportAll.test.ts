@@ -8,7 +8,8 @@ vi.mock("../../shared/exportData", () => ({
   exportRecords: (...args: unknown[]) => exportRecords(...args),
 }));
 
-const { useExportAll, EXPORT_PAGE_SIZE } = await import("./useExportAll");
+const { useExportAll } = await import("./useExportAll");
+const { WALK_PAGE_SIZE } = await import("../stream/pageThrough");
 
 function rowsFrom(start: number, n: number): Row[] {
   return Array.from({ length: n }, (_, i) => ({ id: start + i }));
@@ -23,7 +24,7 @@ describe("useExportAll", () => {
   it("follows cursors until the last page and exports every row", async () => {
     const fetch = vi.fn(
       async (cursor: string, limit: number): Promise<Page<Row>> => {
-        expect(limit).toBe(EXPORT_PAGE_SIZE);
+        expect(limit).toBe(WALK_PAGE_SIZE);
         if (cursor === "") return { items: rowsFrom(0, 2), nextCursor: "c2" };
         return { items: rowsFrom(2, 1), nextCursor: "" };
       },

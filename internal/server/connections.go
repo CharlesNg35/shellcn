@@ -200,7 +200,9 @@ func (s *Server) handleUpdateConnection(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	s.recheckConnection(ctx, conn.ID)
-	s.deps.Sessions.CloseConnection(conn.ID)
+	if s.deps.Connections.ReachChanged(ctx, conn, updated) {
+		s.resetConnectionSessions(conn.ID)
+	}
 	s.auditConnEvent(ctx, user, conn.ID, connUpdateEvent, plugin.RiskWrite, models.AuditAllowed, nil)
 	writeJSON(w, http.StatusOK, s.deps.Connections.Detail(ctx, user.ID, updated))
 }
@@ -378,6 +380,7 @@ func (s *Server) handleDisconnectConnectionSession(w http.ResponseWriter, r *htt
 func (s *Server) cleanupConnectionDependents(ctx context.Context, connID string) {
 	s.recheckConnection(ctx, connID)
 	s.deps.Sessions.CloseConnection(connID)
+	s.settingsGen.Delete(connID)
 	s.forgetHealth(connID)
 	if s.deps.Tunnels != nil {
 		s.deps.Tunnels.Remove(connID)

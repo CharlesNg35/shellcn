@@ -11,6 +11,9 @@ import Tree from "primevue/tree";
 import Select from "primevue/select";
 import Password from "primevue/password";
 import InputText from "primevue/inputtext";
+import ContextMenu from "primevue/contextmenu";
+import TieredMenu from "primevue/tieredmenu";
+import { nextTick } from "vue";
 import { opsUsageCaption, opsUsageRow, primeVuePassthrough } from "./preset";
 
 const treeToggle = () =>
@@ -539,5 +542,41 @@ describe("primeVuePassthrough", () => {
     expect(hide.attributes("aria-label")).toBe("Hide password");
     expect(document.activeElement).toBe(hide.element);
     wrapper.unmount();
+  });
+
+  it("keeps aria-level off menu items, which ARIA does not allow on menuitem", async () => {
+    const model = [{ label: "Open" }, { label: "Rename" }];
+    const tiered = mount(TieredMenu, { props: { model } });
+    const tieredItems = tiered.findAll('[role="menuitem"]');
+    expect(tieredItems).toHaveLength(2);
+    for (const item of tieredItems) {
+      expect(item.attributes("aria-level")).toBeUndefined();
+      expect(item.attributes("aria-label")).toBeDefined();
+    }
+    tiered.unmount();
+
+    const context = mount(ContextMenu, {
+      props: { model },
+      attachTo: document.body,
+    });
+    (context.vm as unknown as { show: (e: MouseEvent) => void }).show(
+      new MouseEvent("contextmenu", { clientX: 10, clientY: 10 }),
+    );
+    await nextTick();
+    const items = document.querySelectorAll('[role="menuitem"]');
+    expect(items).toHaveLength(2);
+    for (const item of items)
+      expect(item.hasAttribute("aria-level")).toBe(false);
+    context.unmount();
+  });
+
+  it("draws unchecked checkbox and radio borders that clear 3:1 on the dark surface", () => {
+    for (const box of [
+      String(primeVuePassthrough.checkbox.box),
+      String(primeVuePassthrough.radiobutton.box),
+    ]) {
+      expect(box).toContain("dark:border-surface-500");
+      expect(box).not.toContain("dark:border-surface-600");
+    }
   });
 });

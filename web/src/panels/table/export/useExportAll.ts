@@ -1,20 +1,20 @@
 import { ref } from "vue";
 import { useToast } from "primevue/usetoast";
-import type { Page, Row } from "@/types/projection";
+import type { Row } from "@/types/projection";
 import { exportRecords, type ExportFormat } from "../../shared/exportData";
+import {
+  pageThrough,
+  WALK_MAX_ROWS,
+  type PageFetch,
+} from "../stream/pageThrough";
 
-export const EXPORT_PAGE_SIZE = 1000;
-export const EXPORT_MAX_ROWS = 100_000;
+export const EXPORT_MAX_ROWS = WALK_MAX_ROWS;
 
 export interface ExportAllOptions {
   name: () => string;
   columns: () => string[];
   // Fetches one page of the current view (same filter, sort and scope).
-  fetch: (
-    cursor: string,
-    limit: number,
-    signal: AbortSignal,
-  ) => Promise<Page<Row>>;
+  fetch: PageFetch;
 }
 
 // useExportAll exports every row of the current view by paging through the
@@ -34,30 +34,26 @@ export function useExportAll(opts: ExportAllOptions) {
     running.value = true;
     fetched.value = 0;
     const out: Row[] = [];
-    let cursor = "";
+    let capped = false;
     try {
-      for (;;) {
-        const page = await opts.fetch(cursor, EXPORT_PAGE_SIZE, ctrl.signal);
-        if (ctrl.signal.aborted) return;
-        out.push(...page.items);
-        fetched.value = out.length;
-        const more =
-          page.nextCursor ||
-          (page.total !== undefined && out.length < page.total
-            ? String(out.length)
-            : "");
-        if (!more || !page.items.length || out.length >= EXPORT_MAX_ROWS) break;
-        cursor = more;
-      }
-      const rows = out.slice(0, EXPORT_MAX_ROWS);
-      exportRecords(opts.name(), opts.columns(), rows, format);
+      await pageThrough(
+        opts.fetch,
+        (page) => {
+          out.push(...page.items);
+          fetched.value = page.count;
+          capped = page.capped;
+        },
+        ctrl.signal,
+        EXPORT_MAX_ROWS,
+      );
+      if (ctrl.signal.aborted) return;
+      exportRecords(opts.name(), opts.columns(), out, format);
       toast.add({
         severity: "success",
-        summary: `Exported ${rows.length.toLocaleString()} rows`,
-        detail:
-          out.length >= EXPORT_MAX_ROWS
-            ? `Stopped at the ${EXPORT_MAX_ROWS.toLocaleString()}-row limit.`
-            : undefined,
+        summary: `Exported ${out.length.toLocaleString()} rows`,
+        detail: capped
+          ? `Stopped at the ${EXPORT_MAX_ROWS.toLocaleString()}-row limit.`
+          : undefined,
         life: 4000,
       });
     } catch (e) {

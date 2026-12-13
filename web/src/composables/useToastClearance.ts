@@ -33,7 +33,11 @@ export function useToastClearance(
   target: MaybeComputedElementRef,
   options: ToastClearanceOptions = {},
 ): void {
-  const { top, bottom, right, height } = useElementBounding(target);
+  // Scrolls inside the shell never move the target; a scroll listener would
+  // force a layout per scroll event.
+  const { top, bottom, right, height } = useElementBounding(target, {
+    windowScroll: false,
+  });
   const band = options.band;
   const region: Region =
     band === undefined

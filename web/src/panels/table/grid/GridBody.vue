@@ -36,31 +36,37 @@ const { visible, padTop, padBottom, scrolling, scrollToIndex } = useVirtualRows(
 const editing = computed(() => g.editor.editing.value);
 
 // When a page longer than a screenful is replaced wholesale (first open, next
-// page, a new sort), rows mount bare and gain their buttons a frame later,
-// splitting one long task in two. A refresh that keeps the first row patches
-// as usual.
-const settling = ref(false);
+// page, a new sort), rows mount bare and gain their buttons a few at a time,
+// a batch per frame, so neither step is a long task. A refresh that keeps the
+// first row patches as usual.
+const SETTLE_BATCH = 12;
+const settled = ref(Infinity);
 let frame = 0;
 let timer: ReturnType<typeof setTimeout> | undefined;
+function stopSettling(): void {
+  cancelAnimationFrame(frame);
+  clearTimeout(timer);
+}
+function settleNext(): void {
+  frame = requestAnimationFrame(() => {
+    timer = setTimeout(() => {
+      settled.value += SETTLE_BATCH;
+      if (settled.value < visible.value.length) settleNext();
+      else settled.value = Infinity;
+    });
+  });
+}
 watch(
   () => (props.rows[0] ? g.rid(props.rows[0]) : ""),
   (head, prev) => {
     if (!head || head === prev || props.rows.length <= FIRST_PAINT_ROWS) return;
-    cancelAnimationFrame(frame);
-    clearTimeout(timer);
-    settling.value = true;
-    frame = requestAnimationFrame(() => {
-      timer = setTimeout(() => {
-        settling.value = false;
-      });
-    });
+    stopSettling();
+    settled.value = 0;
+    settleNext();
   },
   { flush: "sync", immediate: true },
 );
-onBeforeUnmount(() => {
-  cancelAnimationFrame(frame);
-  clearTimeout(timer);
-});
+onBeforeUnmount(stopSettling);
 
 defineExpose({ scrollToIndex });
 </script>
@@ -68,7 +74,7 @@ defineExpose({ scrollToIndex });
 <template>
   <tbody>
     <tr v-if="padTop" aria-hidden="true" :style="{ height: `${padTop}px` }" />
-    <template v-for="v in visible" :key="g.rid(rows[v.index]!)">
+    <template v-for="(v, i) in visible" :key="g.rid(rows[v.index]!)">
       <GridRow
         v-if="rows[v.index]"
         :row="rows[v.index]!"
@@ -81,7 +87,7 @@ defineExpose({ scrollToIndex });
           editing && editing.rid === g.rid(rows[v.index]!) ? editing.key : null
         "
         :height="virtual ? rowHeight : undefined"
-        :lite="scrolling || settling"
+        :lite="scrolling || i >= settled"
       />
     </template>
     <tr
