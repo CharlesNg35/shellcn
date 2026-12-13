@@ -111,7 +111,7 @@ func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
 		WithStorage(s.pluginStorage(res)).
 		WithProxyPrefix(connProxyPrefix(res.conn.ID)).
 		WithPermissionCheck(s.permissionCheck(res))
-	result, err := s.invoke(ctx, res, rc, "")
+	result, params, err := s.execute(ctx, res, rc, "")
 	if err != nil {
 		writeError(w, s.deps.Logger, err)
 		return
@@ -121,5 +121,5 @@ func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
 		writeError(w, s.deps.Logger, fmt.Errorf("%w: %s does not return a file", plugin.ErrInvalidInput, res.route.ID))
 		return
 	}
-	s.writeDownload(w, r, dl)
+	s.serveDownload(ctx, w, r, res, params, dl)
 }

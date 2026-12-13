@@ -3,6 +3,7 @@ package server_test
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -656,6 +657,7 @@ func newHarness(t *testing.T, opts ...func(*server.Deps)) *harness {
 			SigningKey: ticketKey,
 			Leases:     leases,
 			Instance:   instance,
+			Downloads:  st.DownloadTickets,
 		}),
 		Policy:    pol,
 		Connector: connector, Connections: connections, Credentials: creds, Audit: audit.NewWriter(st.Audit),
@@ -976,6 +978,57 @@ func TestStreamedDownloadThatFailsMidwayIsNotDeliveredAsComplete(t *testing.T) {
 	}
 }
 
+func exportAudits(t *testing.T, h *harness) []models.AuditEntry {
+	t.Helper()
+	rows, err := h.store.Audit.List(context.Background(), store.AuditFilter{ConnectionID: "c-op"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []models.AuditEntry
+	for _, row := range rows {
+		if row.RouteID == "tester.export" {
+			out = append(out, row)
+		}
+	}
+	return out
+}
+
+func TestDownloadAuditRecordsHowTheTransferEnded(t *testing.T) {
+	h := newHarness(t)
+	ticket := mintDownload(t, h, "op", `{"routeId":"tester.export","body":{"name":"ok.zip"}}`)
+	if resp := h.do(t, http.MethodGet, "/api/connections/c-op/downloads?ticket="+ticket, "op", nil); resp.Status != http.StatusOK {
+		t.Fatalf("download: %d", resp.Status)
+	}
+	rows := exportAudits(t, h)
+	if len(rows) != 1 || rows[0].Result != models.AuditAllowed {
+		t.Fatalf("a complete download is audited once as allowed: %+v", rows)
+	}
+
+	ticket = mintDownload(t, h, "op", `{"routeId":"tester.export","body":{"name":"broken.zip","fail":true}}`)
+	req, err := http.NewRequest(http.MethodGet, h.ts.URL+"/api/connections/c-op/downloads?ticket="+ticket, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: h.sessions["op"].ID})
+	if resp, err := h.ts.Client().Do(req); err == nil {
+		_, _ = io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+	}
+	rows = exportAudits(t, h)
+	if len(rows) != 2 {
+		t.Fatalf("want one more audit row for the broken download, got %+v", rows)
+	}
+	var broken models.AuditEntry
+	for _, row := range rows {
+		if row.Result != models.AuditAllowed {
+			broken = row
+		}
+	}
+	if broken.Result != models.AuditError || !strings.Contains(broken.Error, "download stopped after 9 bytes") {
+		t.Fatalf("a download that broke part way must be audited as an error with the bytes sent: %+v", rows)
+	}
+}
+
 func mintDownload(t *testing.T, h *harness, userID, body string) string {
 	t.Helper()
 	resp := h.do(t, http.MethodPost, "/api/connections/c-op/downloads", userID, strings.NewReader(body))
@@ -1005,6 +1058,24 @@ func TestTicketedDownloadReplaysAPostRouteAsAGet(t *testing.T) {
 	}
 	if resp := h.do(t, http.MethodGet, url, "op", nil); resp.Status != http.StatusUnauthorized {
 		t.Fatalf("a download ticket is single use: want 401, got %d", resp.Status)
+	}
+}
+
+func TestDownloadTicketIsOpaqueAndKeepsTheBodyOnTheServer(t *testing.T) {
+	h := newHarness(t)
+	name := "bundle-" + strings.Repeat("x", 64<<10) + ".zip"
+	ticket := mintDownload(t, h, "op", `{"routeId":"tester.export","body":{"name":"`+name+`"}}`)
+	if len(ticket) > 64 || strings.Contains(ticket, ".") {
+		t.Fatalf("ticket must be a short opaque id, not a token carrying the invocation: %d bytes", len(ticket))
+	}
+	for _, leak := range []string{"bundle-", base64.RawURLEncoding.EncodeToString([]byte("bundle-")), "tester.export"} {
+		if strings.Contains(ticket, leak) {
+			t.Fatalf("ticket leaks %q", leak)
+		}
+	}
+	resp := h.do(t, http.MethodGet, "/api/connections/c-op/downloads?ticket="+ticket, "op", nil)
+	if resp.Status != http.StatusOK || !strings.Contains(resp.Header.Get("Content-Disposition"), "bundle-x") {
+		t.Fatalf("the stored body must reach the route: %d %q", resp.Status, resp.Header.Get("Content-Disposition"))
 	}
 }
 
