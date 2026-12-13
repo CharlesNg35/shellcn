@@ -559,16 +559,17 @@ func qemuKeyEventUpdate() []byte {
 }
 
 type updateEncoder struct {
-	out        []byte
-	zlibBuf    bytes.Buffer
-	zlibWriter *zlib.Writer
-	zlibLevel  int
-	useZRLE    bool
-	zrle       zrleEncoder
+	out     []byte
+	zlibBuf bytes.Buffer
+	zstream zlibStream
+	useZRLE bool
+	zrle    zrleEncoder
 }
 
 func newUpdateEncoder() *updateEncoder {
-	return &updateEncoder{zlibLevel: zlib.BestSpeed}
+	e := &updateEncoder{}
+	e.zstream.dst = &e.zlibBuf
+	return e
 }
 
 // encodeUpdate builds a FramebufferUpdate of Raw rectangles.
@@ -629,24 +630,8 @@ func slicesGrow(b []byte, n int) []byte {
 }
 
 func (e *updateEncoder) compress(pixels []byte, level int) ([]byte, bool) {
-	if level < zlib.NoCompression || level > zlib.BestCompression {
-		level = zlib.BestSpeed
-	}
-	if e.zlibWriter == nil {
-		e.zlibBuf.Reset()
-		zw, err := zlib.NewWriterLevel(&e.zlibBuf, level)
-		if err != nil {
-			return nil, false
-		}
-		e.zlibWriter = zw
-		e.zlibLevel = level
-	} else {
-		e.zlibBuf.Reset()
-	}
-	if _, err := e.zlibWriter.Write(pixels); err != nil {
-		return nil, false
-	}
-	if err := e.zlibWriter.Flush(); err != nil {
+	e.zlibBuf.Reset()
+	if err := e.zstream.writeFlush(pixels, level); err != nil {
 		return nil, false
 	}
 	return e.zlibBuf.Bytes(), true

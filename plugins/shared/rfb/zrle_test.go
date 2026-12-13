@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"math/rand/v2"
+	"net"
 	"testing"
 )
 
@@ -213,6 +214,38 @@ func fillTile(fb []byte, fbW int, rc Rect, color func(x, y int) uint32) {
 			fb[o], fb[o+1], fb[o+2] = byte(c), byte(c>>8), byte(c>>16)
 		}
 	}
+}
+
+func zrlePipe(t *testing.T) (net.Conn, net.Conn) {
+	t.Helper()
+	srv, cli := net.Pipe()
+	t.Cleanup(func() { _ = srv.Close(); _ = cli.Close() })
+	return srv, cli
+}
+
+func zrleHandshake(t *testing.T, c net.Conn) {
+	t.Helper()
+	steps := []func() error{
+		func() error { _, err := io.ReadFull(c, make([]byte, 12)); return err },
+		func() error { _, err := c.Write([]byte(protocolVersion)); return err },
+		func() error { _, err := io.ReadFull(c, make([]byte, 2)); return err },
+		func() error { _, err := c.Write([]byte{secNone}); return err },
+		func() error { _, err := io.ReadFull(c, make([]byte, 4)); return err },
+		func() error { _, err := c.Write([]byte{1}); return err },
+	}
+	for _, step := range steps {
+		if err := step(); err != nil {
+			t.Fatalf("client handshake: %v", err)
+		}
+	}
+}
+
+func zrleSetEncodings(encs ...int32) []byte {
+	b := []byte{msgSetEncodings, 0, 0, byte(len(encs))}
+	for _, e := range encs {
+		b = binary.BigEndian.AppendUint32(b, uint32(e))
+	}
+	return b
 }
 
 func zrleEncoderFor() *updateEncoder {
@@ -471,4 +504,110 @@ func FuzzZRLERoundTrip(f *testing.F) {
 		}
 		roundTrip(t, fb, fbW, updates)
 	})
+}
+
+// inflateRects reads each rectangle's payload from one inflater, as a client
+// does, and returns the inflated bytes per rectangle.
+func inflateRects(t *testing.T, payloads [][]byte, sizes []int) [][]byte {
+	t.Helper()
+	var src bytes.Buffer
+	var zr io.Reader
+	out := make([][]byte, len(payloads))
+	for i, p := range payloads {
+		src.Write(p)
+		if zr == nil {
+			r, err := zlib.NewReader(&src)
+			if err != nil {
+				t.Fatal(err)
+			}
+			zr = r
+		}
+		out[i] = make([]byte, sizes[i])
+		if _, err := io.ReadFull(zr, out[i]); err != nil {
+			t.Fatalf("rectangle %d: %v", i, err)
+		}
+		if src.Len() != 0 {
+			t.Fatalf("rectangle %d: %d compressed bytes left over", i, src.Len())
+		}
+	}
+	return out
+}
+
+func TestZlibStreamFollowsLevelChangesWithoutRestarting(t *testing.T) {
+	rng := rand.New(rand.NewPCG(5, 6))
+	var sink bytes.Buffer
+	s := zlibStream{dst: &sink}
+	var payloads, want [][]byte
+	var sizes []int
+	sized := map[int]int{}
+	for i, level := range []int{1, 1, 9, 9, 2, 6, 1} {
+		p := make([]byte, 20000)
+		for j := range p {
+			p[j] = byte(rng.IntN(4) + i)
+		}
+		sink.Reset()
+		if err := s.writeFlush(p, level); err != nil {
+			t.Fatal(err)
+		}
+		if s.level != level {
+			t.Fatalf("rectangle %d compressed at level %d, want %d", i, s.level, level)
+		}
+		payloads = append(payloads, bytes.Clone(sink.Bytes()))
+		want = append(want, p)
+		sizes = append(sizes, len(p))
+		sized[level] += sink.Len()
+	}
+	for i, got := range inflateRects(t, payloads, sizes) {
+		if !bytes.Equal(got, want[i]) {
+			t.Fatalf("rectangle %d inflates to different bytes", i)
+		}
+	}
+	if sized[9]/2 >= sized[1]/3 {
+		t.Fatalf("level 9 (%d bytes for 2) does not beat level 1 (%d for 3)", sized[9], sized[1])
+	}
+}
+
+type failingWriter struct{ after int }
+
+func (w *failingWriter) Write(p []byte) (int, error) {
+	if w.after < len(p) {
+		n := max(w.after, 0)
+		w.after = 0
+		return n, errors.New("sink failed")
+	}
+	w.after -= len(p)
+	return len(p), nil
+}
+
+func TestZRLEIsDroppedForTheConnectionAfterAFailedWrite(t *testing.T) {
+	const w, h = 128, 64
+	fb := make([]byte, w*h*4)
+	fillTile(fb, w, Rect{W: w, H: h}, func(x, y int) uint32 { return uint32(x/8+y/4) * 0x030201 })
+	full := Rect{W: w, H: h}
+
+	enc := zrleEncoderFor()
+	enc.zrle.zs.dst = &failingWriter{after: 3}
+	for i := range 3 {
+		msg := enc.encode([]rectSnapshot{snapshot(fb, w, full)}, nativePixelFormat(), nil, true, zlib.BestSpeed)
+		if got := int32(binary.BigEndian.Uint32(msg[4+8:])); got != encZlib {
+			t.Fatalf("update %d sent encoding %d after ZRLE failed, want Zlib", i, got)
+		}
+		n := int(binary.BigEndian.Uint32(msg[16:]))
+		if len(msg) != 20+n {
+			t.Fatalf("update %d: %d trailing bytes", i, len(msg)-20-n)
+		}
+	}
+	if !enc.zrle.zs.broken {
+		t.Fatal("the ZRLE stream should stay abandoned")
+	}
+
+	var sink bytes.Buffer
+	s := zlibStream{dst: &failingWriter{after: 2}}
+	if err := s.writeFlush([]byte("pixels"), 1); err == nil {
+		t.Fatal("want the failed write reported")
+	}
+	s.dst = &sink
+	if err := s.writeFlush([]byte("pixels"), 1); !errors.Is(err, errStreamBroken) || sink.Len() != 0 {
+		t.Fatalf("a broken stream wrote again: err %v, %d bytes", err, sink.Len())
+	}
 }
