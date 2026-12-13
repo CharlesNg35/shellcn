@@ -1396,23 +1396,37 @@ describe("ActionBar privileged confirmation", () => {
     w.unmount();
   });
 
-  it("confirms a previewed action with a summary, the listed items and a counted button", async () => {
+  it("confirms a previewed action with a summary, the listed items and a counted button, posting only the listed ids", async () => {
     installFetch((url, init) => {
       if (url.includes("res.prunable"))
         return {
           body: {
             items: [
-              { name: "cache", detail: "local", size: 1024 },
-              { name: "scratch", detail: "local", size: 2048 },
+              { id: "v1", name: "cache", detail: "local", size: 1024 },
+              { id: "v2", name: "scratch", detail: "local", size: 2048 },
             ],
+            total: 2,
           },
         };
-      posted.push({ url, method: init?.method });
-      return { body: { ok: true } };
+      posted.push({
+        url,
+        method: init?.method,
+        body: init?.body ? JSON.parse(init.body as string) : undefined,
+      });
+      return {
+        body: {
+          ok: true,
+          done: ["cache"],
+          skipped: [{ id: "v2", name: "scratch", reason: "now in use" }],
+        },
+      };
     });
+    const toasts: Record<string, unknown>[] = [];
+    const onAdd = (m: unknown) => toasts.push(m as Record<string, unknown>);
+    ToastEventBus.on("add", onAdd);
     const prune: Action = {
       id: "prune",
-      label: "Delete volumes",
+      label: "Prune unused",
       routeId: "res.prune",
       method: "POST",
       risk: RiskLevel.Destructive,
@@ -1424,6 +1438,7 @@ describe("ActionBar privileged confirmation", () => {
         source: { routeId: "res.prunable" },
         detailField: "detail",
         sizeField: "size",
+        done: "deleted",
       },
     };
     const w = mount(ActionBar, {
@@ -1435,12 +1450,62 @@ describe("ActionBar privileged confirmation", () => {
     const dialog = document.body.querySelector('[role="dialog"]')!;
     expect(dialog.textContent).toContain("2 volumes, 3.0 KiB will be freed");
     expect(dialog.textContent).toContain("scratch");
+    const list = dialog.querySelector('[data-test="preview-list"]')!;
+    expect(list.getAttribute("tabindex")).toBe("0");
+    expect(list.getAttribute("role")).toBe("region");
     expect(dialogButton("Cancel")).toBeTruthy();
     dialogButton("Delete 2 volumes")!.click();
     await flushPromises();
+    ToastEventBus.off("add", onAdd);
     expect(posted.map((p) => new URL(p.url, "http://x").pathname)).toEqual([
       "/api/connections/c1/x/res.prune",
     ]);
+    expect(posted[0].body).toEqual({ ids: ["v1", "v2"] });
+    expect(toasts.at(-1)).toMatchObject({
+      severity: "warn",
+      summary: "Prune unused: 1 deleted, 1 skipped: now in use",
+    });
+    w.unmount();
+  });
+
+  it("says when more match than one confirm lists, and counts the listed ones", async () => {
+    const page = (from: number, n: number) =>
+      Array.from({ length: n }, (_, i) => ({
+        id: `c${from + i}`,
+        name: `c${from + i}`,
+      }));
+    installFetch((url) => {
+      const u = new URL(url, "http://x");
+      const cursor = u.searchParams.get("cursor");
+      return cursor
+        ? { body: { items: page(500, 500), nextCursor: "", total: 1200 } }
+        : { body: { items: page(0, 500), nextCursor: "500", total: 1200 } };
+    });
+    const prune: Action = {
+      id: "prune",
+      label: "Prune stopped",
+      routeId: "res.prune",
+      method: "POST",
+      risk: RiskLevel.Destructive,
+      requiresConfirm: true,
+      critical: true,
+      noun: { one: "container", other: "containers" },
+      verb: "Remove",
+      preview: { source: { routeId: "res.prunable" }, done: "removed" },
+    };
+    const w = mount(ActionBar, {
+      attachTo: document.body,
+      props: { connectionId: "c1", actions: [prune] },
+    });
+    await w.find("button").trigger("click");
+    await flushPromises();
+    const dialog = document.body.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain("1200 containers match");
+    expect(dialog.textContent).toContain(
+      "Only the first 1000 are listed and removed",
+    );
+    expect(dialog.textContent).toContain("Type 1000 to confirm");
+    expect(dialogButton("Remove 1000 containers")).toBeTruthy();
     w.unmount();
   });
 

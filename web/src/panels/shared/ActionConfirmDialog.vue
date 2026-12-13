@@ -12,7 +12,7 @@ import { needsWideDialog } from "../form/layout";
 import { useDirtyGuard } from "./useDirtyGuard";
 import { phraseMatches as matchesPhrase } from "./typedPhrase";
 import ActionPreviewList from "./ActionPreviewList.vue";
-import { useActionPreview } from "./useActionPreview";
+import { PREVIEW_IDS_KEY, useActionPreview } from "./useActionPreview";
 import { actionVerb } from "./actionTarget";
 import { countNoun } from "@/lib/plural";
 
@@ -139,6 +139,8 @@ function onVisible(open: boolean): void {
 function confirm(): void {
   if (props.busy || blocked.value || !phraseMatches.value) return;
   if (props.action?.input) formRef.value?.submit();
+  else if (preview.active.value)
+    emit("submit", { [PREVIEW_IDS_KEY]: preview.ids.value });
   else emit("submit");
 }
 
@@ -193,6 +195,7 @@ defineExpose({
         :loading="preview.loading.value"
         :error="preview.error.value"
         :summary="preview.summary.value"
+        :capped="preview.capped.value"
         :empty-text="preview.emptyText.value"
       />
       <ul

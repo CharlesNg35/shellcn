@@ -32,6 +32,7 @@ import {
 import { withAction } from "@/composables/toastAction";
 import type { ConfirmView } from "./ActionConfirmDialog.vue";
 import { runBulk } from "./runBulk";
+import { previewOutcome } from "./previewOutcome";
 
 export type { ActionTarget };
 
@@ -378,6 +379,28 @@ export function useActionRunner(opts: ActionRunnerOptions) {
     if (succeeded.length) opts.onDone?.(action);
   }
 
+  function reportPreview(action: Action, raw: unknown): void {
+    const report = previewOutcome(action, raw, opts.connectionId());
+    const message = {
+      severity: report.severity,
+      summary: report.summary,
+      detail: report.detail,
+      life: report.result ? 10000 : 4000,
+    };
+    if (!report.result) {
+      toast.add(message);
+      return;
+    }
+    const result = report.result;
+    keepBulkResult(result);
+    toast.add(
+      withAction(message, {
+        label: "View details",
+        run: () => showBulkResult(result),
+      }),
+    );
+  }
+
   async function execute(
     action: Action,
     form?: Record<string, unknown>,
@@ -392,11 +415,13 @@ export function useActionRunner(opts: ActionRunnerOptions) {
       const t = first.value;
       const result = await runOne(action, t, form);
       pending.value = null;
-      toast.add({
-        severity: "success",
-        summary: `${confirmHeader(action, [t])} succeeded.`,
-        life: 4000,
-      });
+      if (action.preview) reportPreview(action, result);
+      else
+        toast.add({
+          severity: "success",
+          summary: `${confirmHeader(action, [t])} succeeded.`,
+          life: 4000,
+        });
       opts.onDone?.(action, result);
     } catch (e) {
       fail(action, e);

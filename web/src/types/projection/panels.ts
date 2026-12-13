@@ -704,10 +704,19 @@ export interface Action {
 // ActionPreview lists what a confirmed action will affect, inside its confirm.
 export interface ActionPreview {
   source: DataSource;
+  idField?: string;
   labelField?: string;
   detailField?: string;
   sizeField?: string;
+  done?: string;
   emptyText?: string;
+}
+
+// PreviewOutcome is a previewed action's per-item report.
+export interface PreviewOutcome {
+  ok: boolean;
+  done: string[];
+  skipped?: { id: string; name?: string; reason: string }[];
 }
 
 export interface Noun {

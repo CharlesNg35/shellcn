@@ -376,6 +376,9 @@ func validateActions(m Manifest, routes map[string]Route, tabs map[string]bool, 
 			if !a.Confirm && !routes[a.RouteID].Critical {
 				add("action %q preview needs a confirm to show it in", a.ID)
 			}
+			if rt, ok := routes[a.RouteID]; ok && (rt.Input != nil || rt.Method == MethodGet) {
+				add("action %q preview posts the listed ids, so route %q must be a non-GET with no input", a.ID, a.RouteID)
+			}
 		}
 	}
 	return ids

@@ -161,6 +161,7 @@ func TestActionPreviewNeedsASafeListANounAndAConfirm(t *testing.T) {
 	routes := []plugin.Route{
 		{ID: "x.prune", Method: plugin.MethodPost, Permission: "x.write", Risk: plugin.RiskDestructive, Handle: noop},
 		{ID: "x.prunable", Method: plugin.MethodGet, Permission: "x.read", Risk: plugin.RiskSafe, Handle: noop},
+		{ID: "x.prune.form", Method: plugin.MethodPost, Permission: "x.write", Risk: plugin.RiskDestructive, Handle: noop, Input: &plugin.Schema{}},
 	}
 	base := plugin.Manifest{
 		APIVersion: plugin.CurrentAPIVersion, Name: "x", Title: "X",
@@ -175,6 +176,7 @@ func TestActionPreviewNeedsASafeListANounAndAConfirm(t *testing.T) {
 		"unsafe list": {ID: "a", Label: "Prune", RouteID: "x.prune", Confirm: true, Noun: noun, Preview: preview("x.prune")},
 		"no noun":     {ID: "a", Label: "Prune", RouteID: "x.prune", Confirm: true, Preview: preview("x.prunable")},
 		"no confirm":  {ID: "a", Label: "Prune", RouteID: "x.prune", Noun: noun, Preview: preview("x.prunable")},
+		"route input": {ID: "a", Label: "Prune", RouteID: "x.prune.form", Confirm: true, Noun: noun, Preview: preview("x.prunable")},
 	}
 	for name, a := range cases {
 		m := base

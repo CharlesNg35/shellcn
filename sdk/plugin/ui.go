@@ -999,18 +999,24 @@ type Action struct {
 	PromptInput bool `json:"promptInput,omitempty"`
 	// Preview lists what a confirmed action will affect before the user agrees,
 	// e.g. the volumes a prune deletes: the confirm dialog loads it and reads
-	// "3 volumes, 1.2 GiB will be freed" above a compact list of the rows.
+	// "3 volumes, 1.2 GiB will be freed" above a compact list of the rows. The
+	// confirm posts exactly the listed ids (see PreviewIDs), so the route acts
+	// on what the user reviewed and nothing that became eligible since.
 	Preview *ActionPreview `json:"preview,omitempty"`
 }
 
 // ActionPreview is the read-only list behind a confirm. Each row shows
 // LabelField (default "name") and DetailField; SizeField, when set, is summed
-// as bytes into the summary.
+// as bytes into the summary. IDField (default "id") is what the confirm posts.
 type ActionPreview struct {
 	Source      DataSource `json:"source"`
+	IDField     string     `json:"idField,omitempty"`
 	LabelField  string     `json:"labelField,omitempty"`
 	DetailField string     `json:"detailField,omitempty"`
 	SizeField   string     `json:"sizeField,omitempty"`
+	// Done is the outcome's past tense, e.g. "removed" in "2 removed,
+	// 1 skipped: now in use"; empty reads "done".
+	Done string `json:"done,omitempty"`
 	// EmptyText replaces the list when nothing would be affected; the confirm
 	// is then disabled.
 	EmptyText string `json:"emptyText,omitempty"`
