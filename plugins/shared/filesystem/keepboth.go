@@ -49,14 +49,14 @@ func uploadKeepingBoth(ctx context.Context, fs Client, dir string, files []plugi
 				return nil, partial("uploaded", i, len(files), "", false, err)
 			}
 			claimed[name] = true
-			err = func() error {
+			err = writeFresh(joinRemote(dir, name), func(p string, _ bool) error {
 				src, err := file.Open()
 				if err != nil {
 					return err
 				}
 				defer func() { _ = src.Close() }()
-				return writeTo(ctx, fs, joinRemote(dir, name), src, true)
-			}()
+				return writeTo(ctx, fs, p, src, true)
+			})
 			if err == nil {
 				used[i] = name
 				break
@@ -67,7 +67,7 @@ func uploadKeepingBoth(ctx context.Context, fs Client, dir string, files []plugi
 			n = next
 		}
 	}
-	return map[string]any{"ok": true, "names": used}, nil
+	return withKeepBoth(fs, map[string]any{"ok": true, "names": used}), nil
 }
 
 // freeName returns the first candidate from index n on that nothing occupies
@@ -90,4 +90,13 @@ func freeName(ctx context.Context, fs Client, dir, name string, n int, claimed m
 		}
 	}
 	return "", 0, fmt.Errorf("%w: %s and its numbered copies up to (%d) already exist in %s", plugin.ErrConflict, name, maxCopyIndex, dir)
+}
+
+// withKeepBoth tells the browser when keep both has fallen back to a checked
+// create on this connection, so its conflict prompt says it is best-effort.
+func withKeepBoth(fs Client, result map[string]any) map[string]any {
+	if !createsExclusively(fs) {
+		result["keepBoth"] = plugin.KeepBothChecked
+	}
+	return result
 }

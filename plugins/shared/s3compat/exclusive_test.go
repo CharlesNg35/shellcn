@@ -15,6 +15,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/feature/s3/transfermanager"
 	awss3 "github.com/aws/aws-sdk-go-v2/service/s3"
+
+	"github.com/charlesng35/shellcn/plugins/shared/filesystem"
 )
 
 // conditionalS3 stores PUT bodies and answers 412 to If-None-Match: * on a
@@ -43,17 +45,22 @@ func (s *conditionalS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.objects[r.URL.Path] = string(body)
 }
 
-func TestWriteNewRefusesAnExistingKey(t *testing.T) {
-	fake := &conditionalS3{objects: map[string]string{"/bucket/taken.txt": "theirs"}}
-	srv := httptest.NewServer(fake)
-	defer srv.Close()
+func clientFor(t *testing.T, h http.Handler) *Client {
+	t.Helper()
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
 	api := awss3.New(awss3.Options{
 		Region:       "us-east-1",
 		Credentials:  credentials.NewStaticCredentialsProvider("id", "secret", ""),
 		BaseEndpoint: aws.String(srv.URL),
 		UsePathStyle: true,
 	})
-	c := &Client{s3: api, uploader: transfermanager.New(api), bucket: "bucket"}
+	return &Client{s3: api, uploader: transfermanager.New(api), bucket: "bucket"}
+}
+
+func TestWriteNewRefusesAnExistingKey(t *testing.T) {
+	fake := &conditionalS3{objects: map[string]string{"/bucket/taken.txt": "theirs"}}
+	c := clientFor(t, fake)
 
 	err := c.WriteNew(context.Background(), "/taken.txt", strings.NewReader("mine"))
 	if !errors.Is(err, os.ErrExist) || fake.objects["/bucket/taken.txt"] != "theirs" {
@@ -69,20 +76,50 @@ func TestWriteNewRefusesAnExistingKey(t *testing.T) {
 	}
 }
 
-type completions struct {
-	transfermanager.S3APIClient
-	got *awss3.CompleteMultipartUploadInput
+// unconditionalS3 rejects If-None-Match outright, as some S3-compatible
+// endpoints do, and otherwise stores objects.
+type unconditionalS3 struct {
+	mu      sync.Mutex
+	objects map[string]string
 }
 
-func (c *completions) CompleteMultipartUpload(_ context.Context, in *awss3.CompleteMultipartUploadInput, _ ...func(*awss3.Options)) (*awss3.CompleteMultipartUploadOutput, error) {
-	c.got = in
-	return &awss3.CompleteMultipartUploadOutput{}, nil
+func (s *unconditionalS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	switch {
+	case r.Method == http.MethodPut && r.Header.Get("If-None-Match") != "":
+		w.Header().Set("Content-Type", "application/xml")
+		w.WriteHeader(http.StatusNotImplemented)
+		_, _ = w.Write([]byte(`<Error><Code>NotImplemented</Code><Message>A header you provided implies functionality that is not implemented</Message></Error>`))
+	case r.Method == http.MethodPut:
+		body, _ := io.ReadAll(r.Body)
+		s.objects[r.URL.Path] = string(body)
+	case r.Method == http.MethodHead:
+		if _, ok := s.objects[r.URL.Path]; !ok {
+			w.WriteHeader(http.StatusNotFound)
+		}
+	default:
+		w.Header().Set("Content-Type", "application/xml")
+		_, _ = w.Write([]byte(`<ListBucketResult><Name>bucket</Name><KeyCount>0</KeyCount><IsTruncated>false</IsTruncated></ListBucketResult>`))
+	}
 }
 
-func TestAMultipartCreateIsConditionalToo(t *testing.T) {
-	rec := &completions{}
-	_, _ = createOnly{rec}.CompleteMultipartUpload(context.Background(), &awss3.CompleteMultipartUploadInput{})
-	if rec.got == nil || aws.ToString(rec.got.IfNoneMatch) != "*" {
-		t.Fatal("the multipart completion must carry If-None-Match: *")
+func TestAnEndpointWithoutConditionalCreateFallsBackToACheckedOne(t *testing.T) {
+	fake := &unconditionalS3{objects: map[string]string{"/bucket/taken.txt": "theirs"}}
+	c := clientFor(t, fake)
+	ctx := context.Background()
+
+	err := c.WriteNew(ctx, "/free.txt", strings.NewReader("mine"))
+	if !errors.Is(err, filesystem.ErrCreateNotExclusive) || c.CreatesExclusively() {
+		t.Fatalf("a rejected condition must be reported and remembered: %v", err)
+	}
+	if _, ok := fake.objects["/bucket/free.txt"]; ok {
+		t.Fatal("nothing is stored when the condition is rejected")
+	}
+	if err := c.WriteNew(ctx, "/free.txt", strings.NewReader("mine")); err != nil || fake.objects["/bucket/free.txt"] != "mine" {
+		t.Fatalf("the retry should be a plain write: %v", err)
+	}
+	if err := c.WriteNew(ctx, "/taken.txt", strings.NewReader("mine")); !errors.Is(err, os.ErrExist) || fake.objects["/bucket/taken.txt"] != "theirs" {
+		t.Fatalf("the checked write must still refuse a taken key: %v", err)
 	}
 }

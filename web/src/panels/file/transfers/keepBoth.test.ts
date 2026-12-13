@@ -73,6 +73,29 @@ describe("keep both", () => {
     ]);
   });
 
+  it("says keep both is best-effort once the server fell back to a checked create", async () => {
+    const inner = server(new Set(["report.pdf"]));
+    answer = (name, params) => ({
+      ...(inner(name, params) as object),
+      keepBoth: "checked",
+    });
+    const store = useTransferStore();
+    store.upload(target, "/srv", [new File(["x"], "fresh.pdf")]);
+    await flushPromises();
+    store.upload(target, "/srv", [new File(["x"], "report.pdf")]);
+    await flushPromises();
+    const conflict = store
+      .forConnection("c1")
+      .find((t) => t.state === TransferState.Conflict);
+    expect(conflict!.keepBoth).toBe("checked");
+
+    store.upload({ ...target, connectionId: "c2" }, "/srv", [
+      new File(["x"], "report.pdf"),
+    ]);
+    await flushPromises();
+    expect(store.forConnection("c2")[0]!.keepBoth).toBe("exclusive");
+  });
+
   it("fails rather than retries when the server still refuses", async () => {
     answer = () => {
       throw new ApiError(409, "report.pdf is locked by another client");

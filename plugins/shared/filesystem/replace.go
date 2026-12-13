@@ -28,6 +28,33 @@ type ExclusiveWriter interface {
 	WriteNew(ctx context.Context, p string, r io.Reader) error
 }
 
+// ErrCreateNotExclusive is what WriteNew returns when the server rejected the
+// exclusive create itself and stored nothing. The body was consumed, so the
+// caller writes again; the backend then falls back to a checked create.
+var ErrCreateNotExclusive = errors.New("the server does not support exclusive create")
+
+// ExclusiveCreator reports whether WriteNew still creates exclusively on this
+// connection, or has fallen back to a checked create.
+type ExclusiveCreator interface {
+	CreatesExclusively() bool
+}
+
+// createsExclusively is false for a backend that fell back to checked creates.
+func createsExclusively(c Client) bool {
+	e, ok := c.(ExclusiveCreator)
+	return !ok || e.CreatesExclusively()
+}
+
+// writeFresh runs a fresh write, once more if the backend just learned that
+// it cannot create exclusively.
+func writeFresh(p string, write func(p string, fresh bool) error) error {
+	err := write(p, true)
+	if errors.Is(err, ErrCreateNotExclusive) {
+		err = write(p, true)
+	}
+	return err
+}
+
 // AtomicWriter marks a backend whose Write swaps the content in only once all
 // of it has arrived (object stores), so replacing needs no temporary copy.
 type AtomicWriter interface {
@@ -39,7 +66,7 @@ type AtomicWriter interface {
 // never truncates the original or writes through a link.
 func putFile(ctx context.Context, c Client, dst string, existing os.FileInfo, write func(p string, fresh bool) error) error {
 	if existing == nil {
-		return write(dst, true)
+		return writeFresh(dst, write)
 	}
 	if a, ok := c.(AtomicWriter); ok && a.WritesAtomically() && !isLink(existing) {
 		return write(dst, false)

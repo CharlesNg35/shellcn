@@ -124,3 +124,38 @@ func TestKeepBothGivesUpPastTheLastCopyNumber(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+// fallbackFS rejects its first exclusive create the way an endpoint without
+// conditional writes does, then creates with a check.
+type fallbackFS struct {
+	racingFS
+	checked bool
+}
+
+func (f *fallbackFS) WriteNew(ctx context.Context, p string, src io.Reader) error {
+	if !f.checked {
+		f.checked = true
+		f.attempts = append(f.attempts, p)
+		_, _ = io.ReadAll(src)
+		return fmt.Errorf("create %s: %w", p, ErrCreateNotExclusive)
+	}
+	return f.racingFS.WriteNew(ctx, p, src)
+}
+
+func (f *fallbackFS) CreatesExclusively() bool { return !f.checked }
+
+func TestKeepBothRetriesOnceWhenTheServerCannotCreateExclusively(t *testing.T) {
+	fs := &fallbackFS{racingFS: racingFS{memFS: newMemFS(), writeNew: func(string) error { return nil }}}
+	fs.dirs["/d"] = true
+	fs.files["/d/a.txt"] = []byte("old")
+	res, err := uploadKeepingBoth(context.Background(), fs, "/d", []plugin.UploadedFile{makeUpload(t, "a.txt", []byte("mine"))}, []string{"a.txt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(fs.attempts, []string{"/d/a (2).txt", "/d/a (2).txt"}) || string(fs.files["/d/a (2).txt"]) != "mine" {
+		t.Fatalf("attempts = %q, copy = %q", fs.attempts, fs.files["/d/a (2).txt"])
+	}
+	if mode := res.(map[string]any)["keepBoth"]; mode != plugin.KeepBothChecked {
+		t.Fatalf("the browser must learn keep both is checked now, got %v", mode)
+	}
+}
