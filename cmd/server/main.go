@@ -450,7 +450,9 @@ func run(logger *slog.Logger, cfg *config.Config, dev bool) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	proxyErr := proxyServer.Shutdown(ctx)
-	return errors.Join(httpServer.Shutdown(ctx), proxyErr)
+	err = errors.Join(httpServer.Shutdown(ctx), proxyErr)
+	srv.FlushAudit()
+	return err
 }
 
 func liveStateLeaseCleanupEvery(leaseTTL time.Duration) time.Duration {

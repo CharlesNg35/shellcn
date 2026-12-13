@@ -134,11 +134,15 @@ type Server struct {
 }
 
 // BeginShutdown marks the server as going away, so streams that end while the
-// process stops tell browsers to reconnect rather than reporting a failure,
-// and writes the pending proxy audit summaries. Register it with
-// http.Server.RegisterOnShutdown.
+// process stops tell browsers to reconnect rather than reporting a failure.
+// Register it with http.Server.RegisterOnShutdown.
 func (s *Server) BeginShutdown() {
 	s.shuttingDown.Store(true)
+}
+
+// FlushAudit writes the pending proxy audit summaries. Call it after the HTTP
+// servers have shut down and before the store closes.
+func (s *Server) FlushAudit() {
 	s.proxyAudit.flushAll()
 }
 
