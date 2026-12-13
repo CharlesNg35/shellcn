@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	pmox "github.com/luthermonson/go-proxmox"
@@ -36,6 +37,10 @@ type Session struct {
 	// password-auth re-login credentials; empty for token auth.
 	username string
 	password string
+
+	// nextIDRefused records that this user may not read /cluster/nextid, so
+	// later suggestions skip the call and the re-login it would cost.
+	nextIDRefused atomic.Bool
 }
 
 func connect(ctx context.Context, cfg plugin.ConnectConfig) (plugin.Session, error) {

@@ -85,6 +85,38 @@ describe("SchemaForm", () => {
     two.unmount();
   });
 
+  it("keeps the heading of a form whose second group is hidden by a condition", async () => {
+    const w = mount(SchemaForm, {
+      props: {
+        schema: {
+          groups: [
+            {
+              name: "Basic",
+              fields: [{ key: "more", label: "More", type: "toggle" }],
+            },
+            {
+              name: "Advanced",
+              fields: [
+                {
+                  key: "b",
+                  label: "B",
+                  type: "text",
+                  visibleWhen: {
+                    allOf: [{ field: "more", op: "eq", value: true }],
+                  },
+                },
+              ],
+            },
+          ],
+        },
+        modelValue: { more: false },
+      },
+    });
+    expect(w.findAll("legend")).toHaveLength(1);
+    expect(w.get("legend").classes()).not.toContain("sr-only");
+    w.unmount();
+  });
+
   it("shows/hides fields by structured condition", async () => {
     const pw = mount(SchemaForm, {
       props: { schema, modelValue: { auth: "password" } },

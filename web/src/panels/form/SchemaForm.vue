@@ -303,10 +303,12 @@ defineExpose({
       :key="group.name"
       class="flex min-w-0 flex-col gap-4"
     >
-      <!-- A lone group's name repeats the dialog title; it stays for screen readers. -->
+      <!-- A lone group's name repeats the dialog title; it stays for screen
+        readers. Counting every group, not only the visible ones, keeps a heading
+        from appearing above the fields when a condition reveals another group. -->
       <legend
         :class="
-          visibleGroups.length === 1
+          groups.length === 1
             ? 'sr-only'
             : 'mb-1 text-xs font-semibold tracking-wide text-surface-500 uppercase dark:text-surface-400'
         "

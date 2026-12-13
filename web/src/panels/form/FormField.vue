@@ -168,6 +168,8 @@ function suggestionLabel(value: string): string {
 // dismissal, or the dropdown button, opens it again. PrimeVue has no API to
 // cancel that pending search, so Escape clears its timer on the instance, and a
 // search that still arrives for the dismissed text ends without opening.
+// PrimeVue keeps the timer's reference after it fires or is cleared, so it is
+// dropped here at both points: a set searchTimeout means a search is pending.
 interface PendingSearch {
   searchTimeout?: ReturnType<typeof setTimeout> | null;
   searching?: boolean;
@@ -189,10 +191,14 @@ function onSuggestionsEscape(event: KeyboardEvent): void {
   }
 }
 function onTyped(value: unknown): void {
+  // PrimeVue cleared its timer before this update and schedules a new one
+  // right after it, unless the text is now empty.
+  if (autoComplete.value) autoComplete.value.searchTimeout = null;
   dismissedQuery = null;
   update(value);
 }
 function onComplete(event: AutoCompleteCompleteEvent): void {
+  if (autoComplete.value) autoComplete.value.searchTimeout = null;
   const fromDropdown = event.originalEvent?.type === "click";
   if (!fromDropdown && event.query === dismissedQuery) {
     if (autoComplete.value) autoComplete.value.searching = false;

@@ -96,6 +96,55 @@ describe("autocomplete field", () => {
     expect(listShown()).toBe(true);
     w.unmount();
   });
+  it("lets the first Escape reach the dialog once a search has run and the list is closed", async () => {
+    const field: Field = {
+      key: "type",
+      label: "Type",
+      type: "autocomplete",
+      options: [
+        { label: "integer", value: "integer" },
+        { label: "text", value: "text" },
+      ],
+    };
+    const w = mount(FormField, {
+      attachTo: document.body,
+      props: {
+        field,
+        modelValue: "",
+        "onUpdate:modelValue": (v: unknown) => w.setProps({ modelValue: v }),
+      },
+      global: {
+        plugins: [[PrimeVue, { unstyled: true, pt: primeVuePassthrough }]],
+        stubs: { transition: false },
+      },
+    });
+    const input = w.find("input");
+    const listShown = () => document.querySelector('[role="listbox"]') !== null;
+    const settle = () => new Promise((r) => setTimeout(r, 400));
+    const reachedDialog = vi.fn();
+    document.addEventListener("keydown", reachedDialog);
+
+    for (const text of ["te", "zz"]) {
+      await input.setValue(text);
+      await settle();
+      // Close the list (or its empty state) the way a click elsewhere does.
+      document.body.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      await settle();
+      expect(listShown()).toBe(false);
+      reachedDialog.mockClear();
+      await input.trigger("keydown", { key: "Escape", code: "Escape" });
+      expect(reachedDialog, `after searching ${text}`).toHaveBeenCalledTimes(1);
+    }
+
+    // Emptying the field schedules no search, so Escape is the dialog's too.
+    await input.setValue("t");
+    await input.setValue("");
+    reachedDialog.mockClear();
+    await input.trigger("keydown", { key: "Escape", code: "Escape" });
+    expect(reachedDialog).toHaveBeenCalledTimes(1);
+    document.removeEventListener("keydown", reachedDialog);
+    w.unmount();
+  });
   it("cancels the pending search on Escape before the list ever opened", async () => {
     const field: Field = {
       key: "vmid",

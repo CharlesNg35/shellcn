@@ -1076,3 +1076,50 @@ func TestRestoreNamesTheGuestItWouldReplace(t *testing.T) {
 		}
 	}
 }
+
+func TestARefusedNextIDCostsOneReloginPerSession(t *testing.T) {
+	var mu sync.Mutex
+	logins, nextids := 0, 0
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api2/json/access/ticket", func(w http.ResponseWriter, _ *http.Request) {
+		mu.Lock()
+		logins++
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":{"ticket":"t","CSRFPreventionToken":"csrf"}}`))
+	})
+	mux.HandleFunc("/api2/json/version", pvefake.JSON(`{"data":{"version":"8.1.0","release":"8"}}`))
+	mux.HandleFunc("/api2/json/cluster/nextid", func(w http.ResponseWriter, _ *http.Request) {
+		mu.Lock()
+		nextids++
+		mu.Unlock()
+		w.WriteHeader(http.StatusForbidden)
+	})
+	srv := httptest.NewTLSServer(mux)
+	defer srv.Close()
+	host, port := splitHostPort(t, srv.URL)
+	sp, err := connect(context.Background(), plugin.ConnectConfig{
+		Net: directNet{},
+		Config: map[string]any{
+			"host": host, "port": atoi(port), "verify_tls": false,
+			"auth": "password", "username": "audit@pve", "password": "secret",
+		},
+	})
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	sess := sp.(*Session)
+	mu.Lock()
+	before := logins
+	mu.Unlock()
+	for range 5 {
+		if id := sess.nextVMID(context.Background()); id != "" {
+			t.Fatalf("nextVMID = %q, want no suggestion when refused", id)
+		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if logins-before != 1 || nextids != 2 {
+		t.Fatalf("5 suggestions cost %d re-logins and %d nextid calls, want 1 and 2 (the refusal and its retry)", logins-before, nextids)
+	}
+}
