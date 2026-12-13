@@ -2,8 +2,6 @@ package servermonitor
 
 import (
 	"context"
-	"fmt"
-	"strings"
 	"time"
 
 	"github.com/charlesng35/shellcn/plugins/shared/hostmonitor"
@@ -106,30 +104,6 @@ var metricRates = []plugin.RatePair{
 	{Counter: "netBytesSent", Rate: "netSentRate"},
 	{Counter: "diskReadBytes", Rate: "diskReadRate"},
 	{Counter: "diskWriteBytes", Rate: "diskWriteRate"},
-}
-
-func compare(a, b any) int {
-	if an, ok := number(a); ok {
-		if bn, ok := number(b); ok {
-			switch {
-			case an < bn:
-				return -1
-			case an > bn:
-				return 1
-			default:
-				return 0
-			}
-		}
-	}
-	as, bs := strings.ToLower(fmt.Sprint(a)), strings.ToLower(fmt.Sprint(b))
-	switch {
-	case as < bs:
-		return -1
-	case as > bs:
-		return 1
-	default:
-		return 0
-	}
 }
 
 func number(v any) (float64, bool) {

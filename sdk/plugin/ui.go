@@ -187,6 +187,10 @@ type TableConfig struct {
 	Watch         *DataSource `json:"watch,omitempty"`
 	ActionIDs     []string    `json:"actionIds,omitempty"`
 	RowActionIDs  []string    `json:"rowActionIds,omitempty"`
+	// MenuActionIDs are single-row actions offered in each row's ⋮ and
+	// right-click menu (with the row as the action's resource), next to the
+	// RowActionIDs.
+	MenuActionIDs []string `json:"menuActionIds,omitempty"`
 	// Selectable makes rows selectable (checkboxes) even without RowActionIDs —
 	// for a browse table where actions live in the detail view, not a row bar.
 	// Declaring RowActionIDs implies it.

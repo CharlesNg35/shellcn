@@ -151,6 +151,7 @@ func PanelConfigSchemas() PanelConfigSchemaMap {
 				prop("defaultSort", sortKey()),
 				prop("actionIds", array(stringProp())),
 				prop("rowActionIds", array(stringProp())),
+				prop("menuActionIds", array(stringProp())),
 				prop("selectable", boolProp()),
 				prop("editable", boolProp()),
 				prop("rowKey", array(stringProp())),

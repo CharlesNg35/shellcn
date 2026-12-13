@@ -1818,6 +1818,12 @@
             "routeId"
           ]
         },
+        "menuActionIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "refreshIntervalMs": {
           "type": "number"
         },

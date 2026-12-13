@@ -831,6 +831,7 @@ func checkPanelConfigRoutes(
 		}
 		checkActionIDs(ctx+" actionIds", c.ActionIDs)
 		checkActionIDs(ctx+" rowActionIds", c.RowActionIDs)
+		checkActionIDs(ctx+" menuActionIds", c.MenuActionIDs)
 	case FileBrowserConfig:
 		checkRouteID(ctx+" routes.read", c.Routes.Read)
 		checkRouteID(ctx+" routes.download", c.Routes.Download)

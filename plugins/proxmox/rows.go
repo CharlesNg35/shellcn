@@ -154,17 +154,4 @@ func numInt(v any) int64 { return int64(numFloat(v)) }
 
 func round1(f float64) float64 { return math.Round(f*10) / 10 }
 
-func asNumber(v any) (float64, bool) {
-	switch t := v.(type) {
-	case float64:
-		return t, true
-	case int64:
-		return float64(t), true
-	case int:
-		return float64(t), true
-	default:
-		return 0, false
-	}
-}
-
 func ptr[T any](v T) *T { return &v }
