@@ -8,6 +8,7 @@ import (
 	"net"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -152,14 +153,21 @@ func TestDialRDPTimeoutDuringStalledTLSHandshake(t *testing.T) {
 	}
 }
 
-func TestClassifyServerClosingAfterCredentialsIsUnauthorized(t *testing.T) {
+func TestClassifyClosedDuringSignIn(t *testing.T) {
 	c := &rdpClient{guard: newCertGuard(nil, nil)}
-	dropped := &core.RDPError{Kind: core.ErrKindNetwork, Message: "read NLA pubkey response", Wrapped: fmt.Errorf("read DER tag: %w", io.EOF)}
-	if err := c.classify(dropped); !errors.Is(err, plugin.ErrUnauthorized) {
-		t.Fatalf("server dropping the NLA exchange: got %v, want ErrUnauthorized", err)
-	}
-	refused := &core.RDPError{Kind: core.ErrKindNetwork, Message: "dial", Wrapped: io.EOF}
-	if err := c.classify(refused); !errors.Is(err, plugin.ErrUnavailable) {
-		t.Fatalf("other network failure: got %v, want ErrUnavailable", err)
+	for _, tc := range []struct {
+		name string
+		err  *core.RDPError
+		want error
+	}{
+		{"orderly close after the credentials", &core.RDPError{Kind: core.ErrKindNetwork, Message: nlaReplyToCredentials, Wrapped: fmt.Errorf("read DER tag: %w", io.EOF)}, plugin.ErrUnauthorized},
+		{"reset after the credentials", &core.RDPError{Kind: core.ErrKindNetwork, Message: nlaReplyToCredentials, Wrapped: fmt.Errorf("read DER tag: %w", syscall.ECONNRESET)}, plugin.ErrUnavailable},
+		{"truncated reply", &core.RDPError{Kind: core.ErrKindNetwork, Message: nlaReplyToCredentials, Wrapped: fmt.Errorf("read DER body: %w", io.ErrUnexpectedEOF)}, plugin.ErrUnavailable},
+		{"close at an earlier step", &core.RDPError{Kind: core.ErrKindNetwork, Message: "read NLA challenge", Wrapped: io.EOF}, plugin.ErrUnavailable},
+		{"credentials rejected with a CredSSP code", &core.RDPError{Kind: core.ErrKindAuth, Message: "STATUS_LOGON_FAILURE"}, plugin.ErrUnauthorized},
+	} {
+		if err := c.classify(tc.err); !errors.Is(err, tc.want) {
+			t.Errorf("%s: got %v, want %v", tc.name, err, tc.want)
+		}
 	}
 }

@@ -495,6 +495,7 @@ useConnectionInvalidationRefresh({
         :edges-reconnectable="false"
         :delete-key-code="null"
         :force-color-mode="isDark ? 'dark' : 'light'"
+        attribution-position="top-right"
         only-render-visible-elements
         class="graph-canvas h-full bg-surface-50 dark:bg-surface-950"
         @node-click="onNodeClick"
@@ -574,6 +575,13 @@ useConnectionInvalidationRefresh({
 }
 .dark .graph-canvas .vue-flow__controls-button:hover {
   background: var(--p-surface-700);
+}
+.graph-canvas .vue-flow__attribution {
+  --xy-attribution-background-color: transparent;
+  opacity: 0.6;
+}
+.graph-canvas .vue-flow__attribution a {
+  color: var(--p-surface-400);
 }
 @media (prefers-reduced-motion: no-preference) {
   .graph-canvas .vue-flow__node,
