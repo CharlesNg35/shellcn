@@ -105,22 +105,3 @@ var metricRates = []plugin.RatePair{
 	{Counter: "diskReadBytes", Rate: "diskReadRate"},
 	{Counter: "diskWriteBytes", Rate: "diskWriteRate"},
 }
-
-func number(v any) (float64, bool) {
-	switch n := v.(type) {
-	case int:
-		return float64(n), true
-	case int32:
-		return float64(n), true
-	case int64:
-		return float64(n), true
-	case uint64:
-		return float64(n), true
-	case float32:
-		return float64(n), true
-	case float64:
-		return n, true
-	default:
-		return 0, false
-	}
-}
