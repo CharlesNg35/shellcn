@@ -101,7 +101,7 @@ const phrase = computed(() =>
 );
 const phraseHelp = computed(() => {
   const noun = props.action?.noun;
-  if (preview.active.value && noun)
+  if (preview.active.value && noun && !props.view?.held)
     return `Enter the number of ${noun.other} listed.`;
   return props.view?.countHelp || "Type it exactly as shown.";
 });
@@ -137,7 +137,8 @@ watch(
 // The typed confirmation phrase is not user data: backing out of a dangerous
 // action must never ask for a second confirmation.
 const { confirmBeforeDiscard } = useDirtyGuard({
-  isDirty: () => !props.busy && Boolean(formRef.value?.isDirty()),
+  isDirty: () =>
+    !props.busy && !props.view?.held && Boolean(formRef.value?.isDirty()),
   header: "Discard this action?",
   message: "The values you entered will be lost.",
 });

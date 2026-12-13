@@ -110,14 +110,9 @@ test("postgresql table form validates nested columns and drop needs the typed na
   await expect(row).toBeVisible({ timeout: 20_000 });
   await row.click();
   await main(page).getByRole("button", { name: "Danger zone" }).first().click();
-  await page.getByRole("menuitem", { name: "Drop table" }).click();
-
-  const confirm = page.getByRole("dialog").filter({ hasText: table }).last();
-  await expect(confirm).toBeVisible();
-  const drop = confirm.getByRole("button", { name: /^Drop/ });
-
-  // The UI computes no phrase: the first call goes without one, the gateway
-  // holds it (428) and names the phrase, and only that phrase runs it.
+  // The UI computes no phrase: choosing the action sends the call without
+  // one, the gateway holds it (428) and names the phrase, and only that
+  // phrase runs it.
   const sent: string[] = [];
   await page.route("**/x/postgresql.table.drop**", async (route) => {
     sent.push(route.request().headers()["x-shellcn-confirm"] ?? "");
@@ -126,8 +121,12 @@ test("postgresql table form validates nested columns and drop needs the typed na
   const held = page.waitForResponse((r) =>
     r.url().includes("/x/postgresql.table.drop"),
   );
-  await drop.click();
+  await page.getByRole("menuitem", { name: "Drop table" }).click();
   expect((await held).status()).toBe(428);
+
+  const confirm = page.getByRole("dialog").filter({ hasText: table }).last();
+  await expect(confirm).toBeVisible();
+  const drop = confirm.getByRole("button", { name: /^Drop/ });
   const typed = confirm.getByRole("textbox").last();
   await expect(typed).toBeFocused();
   await expect(confirm.locator("label strong")).toHaveText(table);

@@ -10,6 +10,9 @@ const IGNORED_CONSOLE = [
   // Live containers add docker bridges mid-run, which Chrome reports as a
   // network change on any request in flight.
   /net::ERR_NETWORK_CHANGED/,
+  // The gateway holds every critical call until it carries the phrase it
+  // names in its 428; the UI then asks for it and resends.
+  /status of 428 \(Precondition Required\)/,
 ];
 
 export interface BrowserIssues {

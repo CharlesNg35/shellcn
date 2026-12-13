@@ -185,7 +185,8 @@ export function useActionRunner(opts: ActionRunnerOptions) {
       countHelp: count ? `Enter the number of targets: ${count}.` : "",
       message: count
         ? `${label} acts on ${count} targets.`
-        : `${label} acts on ${one?.targets?.[0] ?? one?.expected}.`,
+        : confirmMessage(action, list, ctx) ||
+          `${label} acts on ${one?.targets?.[0] ?? one?.expected}.`,
       phrase: one ? one.expected : String(all.length),
       held: true,
       targets: count ? names : [],
@@ -311,15 +312,16 @@ export function useActionRunner(opts: ActionRunnerOptions) {
 
   // askAgain keeps the dialog open on the targets the gateway held, now
   // asking for the gateway's phrase.
+  // The typed step already says what the gateway asks for, so the 428's
+  // message is not repeated as an error.
   function askAgain(
     action: Action,
     prompts: Map<ActionTarget, ConfirmPrompt>,
-    e: unknown,
   ): void {
     targets.value = [...prompts.keys()];
     held.value = prompts;
     pending.value = action;
-    error.value = (e as Error).message;
+    error.value = null;
   }
 
   function fail(action: Action, e: unknown): void {
@@ -469,7 +471,7 @@ export function useActionRunner(opts: ActionRunnerOptions) {
         failed.filter((f) => !prompts.has(f.target)),
       );
     }
-    askAgain(action, prompts, failed.find((f) => prompts.has(f.target))!.error);
+    askAgain(action, prompts);
   }
 
   function reportPreview(action: Action, raw: unknown): void {
@@ -523,7 +525,7 @@ export function useActionRunner(opts: ActionRunnerOptions) {
     } catch (e) {
       const prompt = heldPrompt(e);
       if (prompt && !confirmed)
-        askAgain(action, new Map([[first.value, prompt]]), e);
+        askAgain(action, new Map([[first.value, prompt]]));
       else fail(action, e);
     } finally {
       finish();

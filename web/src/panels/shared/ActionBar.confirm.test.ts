@@ -162,6 +162,10 @@ describe("a critical action confirms with the gateway's phrase", () => {
     dialogButton("Delete 2 volumes")!.click();
     await flushPromises();
     expect(sent).toEqual([null]);
+    expect(document.body.textContent).toContain(
+      "Enter the number of targets: 2.",
+    );
+    expect(document.body.textContent).not.toContain("volumes listed");
     await type("2");
     dialogButton("Delete 2 volumes")!.click();
     await flushPromises();

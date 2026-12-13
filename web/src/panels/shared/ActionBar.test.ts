@@ -1028,6 +1028,56 @@ describe("ActionBar", () => {
     w.unmount();
   });
 
+  it("cancels a held action with filled input without asking to discard it", async () => {
+    const restore: Action = {
+      id: "restore",
+      label: "Restore database",
+      routeId: "pg.database.restore",
+      method: "POST",
+      risk: RiskLevel.Destructive,
+      critical: true,
+      requiresConfirm: true,
+      input: {
+        groups: [
+          {
+            name: "Restore",
+            fields: [{ key: "snapshot", label: "Snapshot", type: "text" }],
+          },
+        ],
+      },
+    };
+    const w = mount(ActionBar, {
+      attachTo: document.body,
+      props: {
+        connectionId: "c1",
+        actions: [restore],
+        resource: { kind: "database", name: "sales", uid: "sales" },
+      },
+    });
+    await w.find("button").trigger("click");
+    await flushPromises();
+    const field = document.body.querySelector(
+      '[role="dialog"] input',
+    ) as HTMLInputElement;
+    field.value = "nightly";
+    field.dispatchEvent(new Event("input"));
+    await flushPromises();
+    dialogButton("Restore database")!.click();
+    await flushPromises();
+    expect(posted.map((p) => p.confirm)).toEqual([null]);
+    const asked: ConfirmationOptions[] = [];
+    const onConfirm = (o: ConfirmationOptions) => void asked.push(o);
+    ConfirmationEventBus.on("confirm", onConfirm);
+    dialogButton("Cancel")!.click();
+    await flushPromises();
+    ConfirmationEventBus.off("confirm", onConfirm);
+    expect(asked).toHaveLength(0);
+    expect(
+      w.findComponent({ name: "ActionConfirmDialog" }).props("action"),
+    ).toBeNull();
+    w.unmount();
+  });
+
   it("reports partial bulk failure and still refreshes", async () => {
     installFetch((url, init) => {
       const body = init?.body ? JSON.parse(init.body as string) : {};
