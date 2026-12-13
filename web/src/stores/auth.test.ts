@@ -90,6 +90,32 @@ describe("auth store", () => {
     expect(localStorage.getItem(scopeStorageKey("u1", "c1"))).toBeNull();
   });
 
+  it.each([
+    [
+      "a 502 during a restart",
+      () => ({ status: 502, body: { error: "bad gateway" } }),
+    ],
+    [
+      "a network failure",
+      () => {
+        throw new TypeError("Failed to fetch");
+      },
+    ],
+  ])(
+    "keeps saved scope filters when bootstrap fails with %s",
+    async (_, reply) => {
+      localStorage.setItem(scopeStorageKey("u1", "c1"), '{"namespace":"prod"}');
+      installFetch(reply);
+      const auth = useAuthStore();
+      await auth.ensureReady();
+      expect(auth.isAuthenticated).toBe(false);
+      expect(localStorage.getItem(scopeStorageKey("u1", "c1"))).toBe(
+        '{"namespace":"prod"}',
+      );
+      localStorage.clear();
+    },
+  );
+
   it("saves scope filters under the signed-in user", async () => {
     installFetch((url) => {
       if (url.endsWith("/api/auth/me")) return { body: session };

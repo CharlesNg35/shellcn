@@ -1,6 +1,6 @@
 import { defineStore } from "pinia";
 import { computed, ref } from "vue";
-import { setCsrfToken } from "../api/client";
+import { ApiError, setCsrfToken } from "../api/client";
 import { authApi, type AuthUser, type SessionDTO } from "../api/auth";
 import { Role } from "../constants/roles";
 import "./graphPositions";
@@ -51,11 +51,12 @@ export const useAuthStore = defineStore("auth", () => {
   async function bootstrap(): Promise<void> {
     try {
       apply(await authApi.me());
-    } catch {
+    } catch (e) {
       clear();
       // A reload with an expired session never reaches logout or the 401
-      // handler, so the saved filters are dropped here too.
-      clearStoredScope();
+      // handler, so the saved filters are dropped here too. Any other failure
+      // (a restart, a network blip) says nothing about the session.
+      if (e instanceof ApiError && e.status === 401) clearStoredScope();
     } finally {
       ready.value = true;
     }
