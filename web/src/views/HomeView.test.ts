@@ -1,4 +1,4 @@
-import { describe, expect, it, beforeEach } from "vitest";
+import { describe, expect, it, beforeEach, afterEach, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { createMemoryHistory, createRouter } from "vue-router";
@@ -35,6 +35,11 @@ beforeEach(() => {
     if (url.includes("/connections")) return { body: served };
     return { body: [] };
   });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 async function mountHome() {
@@ -134,6 +139,42 @@ describe("HomeView", () => {
       expect(
         wrapper.findAll("button").filter((b) => b.text() === "New connection"),
       ).toHaveLength(1);
+    });
+
+    it("shows whole rows of tiles for the grid's column count", async () => {
+      seed([Role.Admin]);
+      useConnectionsStore().plugins = Array.from({ length: 20 }, (_, i) =>
+        plugin(`p${String(i).padStart(2, "0")}`, `cat${i % 5}`, i % 5),
+      );
+      let notify: (() => void) | undefined;
+      vi.stubGlobal(
+        "ResizeObserver",
+        class {
+          constructor(cb: () => void) {
+            notify = cb;
+          }
+          observe() {}
+          unobserve() {}
+          disconnect() {}
+        },
+      );
+      const realStyle = window.getComputedStyle;
+      vi.spyOn(window, "getComputedStyle").mockImplementation((el) => {
+        const style = realStyle(el);
+        if (el instanceof HTMLUListElement)
+          return { ...style, gridTemplateColumns: "208px 208px 208px" };
+        return style;
+      });
+      const wrapper = await mountHome();
+      const tiles = () =>
+        wrapper.findAll('[data-test="home-empty"] ul > li').length;
+      expect(tiles()).toBe(8);
+      notify?.();
+      await flushPromises();
+      expect(tiles()).toBe(9);
+      expect(wrapper.find('[data-test="home-empty"]').text()).toContain(
+        "Browse all 20 protocols",
+      );
     });
 
     it("tells a viewer to ask for access instead", async () => {

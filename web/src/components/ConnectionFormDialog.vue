@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import Dialog from "primevue/dialog";
 import Select from "primevue/select";
 import InputText from "primevue/inputtext";
@@ -226,10 +226,20 @@ watch(
     void aiProviders.load().catch(() => {});
     if (props.connectionId) void loadForEdit(props.connectionId);
     else if (props.presetProtocol)
-      void selectPlugin(props.presetProtocol).catch(clearProtocol);
+      void selectPlugin(props.presetProtocol)
+        .then(focusName)
+        .catch(clearProtocol);
   },
   { immediate: true },
 );
+
+// A preset protocol skips the picker, so the next thing to fill is the name.
+// The dialog also focuses [autofocus] after its enter transition, which covers
+// a protocol that loads before the dialog finishes opening.
+async function focusName(): Promise<void> {
+  await nextTick();
+  nameInput.value?.$el?.focus();
+}
 
 function close(): void {
   emit("update:visible", false);
@@ -444,6 +454,7 @@ async function onConfig(
           <InputText
             id="conn-name"
             ref="nameInput"
+            :autofocus="Boolean(presetProtocol) && !isEdit"
             :model-value="name"
             placeholder="e.g. prod-web-01"
             aria-required="true"
