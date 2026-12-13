@@ -14,6 +14,7 @@ interface FakeAddon {
 }
 
 const addons = vi.hoisted(() => [] as FakeAddon[]);
+const addonShape = vi.hoisted(() => ({ hook: true }));
 
 vi.mock("@xterm/addon-search", () => ({
   SearchAddon: class {
@@ -24,6 +25,9 @@ vi.mock("@xterm/addon-search", () => ({
     ownRefresh = vi.fn();
     _updateMatches = () => this.ownRefresh();
     constructor() {
+      if (!addonShape.hook) {
+        delete (this as { _updateMatches?: unknown })._updateMatches;
+      }
       addons.push(this as unknown as FakeAddon);
     }
   },
@@ -102,6 +106,7 @@ function verdicts(...list: Verdict[]) {
 
 beforeEach(() => {
   addons.length = 0;
+  addonShape.hook = true;
   writeListeners.clear();
   vi.useFakeTimers();
 });
@@ -252,5 +257,30 @@ describe("terminal search", () => {
     outputArrives();
     expect(addons[0].ownRefresh).toHaveBeenCalledTimes(1);
     expect(probe).not.toHaveBeenCalled();
+  });
+
+  it("searches regex undecorated, with one warning, when the addon has no refresh hook", async () => {
+    addonShape.hook = false;
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const probe = verdicts();
+    const { search } = await regexSearch(probe);
+
+    expect(addons[0].findNext).toHaveBeenCalledWith(
+      "x+",
+      expect.objectContaining({ regex: true, decorations: undefined }),
+    );
+    search.options.value = { ...search.options.value, regex: false };
+    search.query.value = "y";
+    await flushPromises();
+    expect(addons[0].findNext).toHaveBeenLastCalledWith(
+      "y",
+      expect.objectContaining({ decorations: expect.any(Object) }),
+    );
+
+    search.hide();
+    addons.length = 0;
+    await regexSearch(probe);
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
   });
 });

@@ -186,3 +186,52 @@ test("broadcast mirrors what the user types, never a terminal's own replies", as
     await pane.getByRole("button", { name: "Close search" }).click();
   }
 });
+
+test("broadcast mirrors Korean IME compositions and the text typed after them", async ({
+  page,
+}) => {
+  await openConnection(page, name);
+  const panes = page.locator("[data-terminal-grid-pane]");
+  const status = page.locator('[data-test="terminal-status"]');
+  await expect(status.first()).toHaveText("Connected", { timeout: 20_000 });
+  if ((await panes.count()) > 1) {
+    await page
+      .getByRole("button", { name: "Reset terminal workspace" })
+      .click();
+    await page.getByRole("button", { name: "Reset", exact: true }).click();
+  }
+  await expect(panes).toHaveCount(1);
+  await expect(status).toHaveText("Connected", { timeout: 20_000 });
+  await page.getByRole("button", { name: "Split active pane right" }).click();
+  await expect(status).toHaveText(["Connected", "Connected"], {
+    timeout: 20_000,
+  });
+  await panes.last().getByRole("application").click();
+  await page.keyboard.press("Control+Shift+B");
+  await expect(page.locator('[data-test="terminal-broadcast"]')).toBeVisible();
+
+  const cdp = await page.context().newCDPSession(page);
+  await page.keyboard.type("echo ime-");
+  for (const text of ["ㅎ", "하", "한"]) {
+    await cdp.send("Input.imeSetComposition", {
+      text,
+      selectionStart: 1,
+      selectionEnd: 1,
+    });
+  }
+  // A plain key ends the composition: xterm sends the composed text from that
+  // keydown, before compositionend announces it.
+  await page.keyboard.type("2-$((3*4))");
+  await page.keyboard.press("Enter");
+
+  for (const pane of [panes.first(), panes.last()]) {
+    await pane.getByRole("button", { name: "Search terminal" }).click();
+    await pane
+      .getByRole("textbox", { name: "Find in terminal", exact: true })
+      .fill("ime-한2-12");
+    await expect(
+      pane.locator('[data-test="terminal-search-count"]'),
+    ).toHaveText(/^1 of 1$/);
+    await pane.getByRole("button", { name: "Close search" }).click();
+  }
+});

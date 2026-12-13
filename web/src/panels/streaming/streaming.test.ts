@@ -37,6 +37,7 @@ const mockTerminal = vi.hoisted(() => ({
   selectionHandlers: [] as Array<() => void>,
   instances: [] as Array<{
     unicode: { activeVersion: string };
+    modes: { bracketedPasteMode: boolean };
     addons: unknown[];
     userTypes(data: string): void;
     answers(data: string): void;
@@ -50,6 +51,7 @@ vi.mock("@xterm/xterm", () => ({
     options = {};
     textarea: HTMLTextAreaElement | undefined;
     unicode = { activeVersion: "6" };
+    modes = { bracketedPasteMode: false };
     buffer = {
       active: {
         get length() {
@@ -96,7 +98,11 @@ vi.mock("@xterm/xterm", () => ({
       for (const fn of this.dataFns) fn(data);
     }
     paste(text: string) {
-      for (const fn of this.dataFns) fn(text);
+      const lines = text.replace(/\r?\n/g, "\r");
+      const data = this.modes.bracketedPasteMode
+        ? `\x1b[200~${lines}\x1b[201~`
+        : lines;
+      for (const fn of this.dataFns) fn(data);
     }
     onKey(fn: (event: { key: string }) => void) {
       this.keyFns.push(fn);
@@ -1535,9 +1541,11 @@ describe("streaming stub panels", () => {
   });
 
   it("asks once before a multi-line paste runs in every broadcast pane", async () => {
-    const { w, toggle, right } = await splitGrid();
+    const { w, toggle, left, right } = await splitGrid();
     const confirm = mount(ConfirmDialog, { attachTo: document.body });
     const [first, second] = streamSockets();
+    right.modes.bracketedPasteMode = true;
+    left.modes.bracketedPasteMode = false;
     await toggle.trigger("click");
     const host = w.findAll(".xterm-host").at(-1)!.element;
     const paste = (text: string) => {
@@ -1549,12 +1557,12 @@ describe("streaming stub panels", () => {
     };
 
     paste("pwd");
-    expect(typed(second)).toEqual(["pwd"]);
+    expect(typed(second)).toEqual(["\x1b[200~pwd\x1b[201~"]);
     expect(typed(first)).toEqual(["pwd"]);
 
     paste("rm a\nrm b\n");
     await flushPromises();
-    expect(typed(second)).toEqual(["pwd"]);
+    expect(typed(second)).toEqual(["\x1b[200~pwd\x1b[201~"]);
     expect(document.body.textContent).toContain(
       "these 2 lines will be pasted into all 2 panes",
     );
@@ -1563,10 +1571,82 @@ describe("streaming stub panels", () => {
     )!;
     accept.click();
     await flushPromises();
-    expect(typed(second)).toEqual(["pwd", "rm a\nrm b\n"]);
-    expect(typed(first)).toEqual(["pwd", "rm a\nrm b\n"]);
-    expect(right).toBeDefined();
+    expect(typed(second)).toEqual([
+      "\x1b[200~pwd\x1b[201~",
+      "\x1b[200~rm a\rrm b\r\x1b[201~",
+    ]);
+    // Each pane frames the paste for its own paste mode.
+    expect(typed(first)).toEqual(["pwd", "rm a\rrm b\r"]);
     confirm.unmount();
+    w.unmount();
+  });
+
+  it("drops broadcast input for a pane whose session dropped instead of replaying it into the next shell", async () => {
+    const { w, toggle, left, right } = await splitGrid();
+    const [first, second] = streamSockets();
+    await toggle.trigger("click");
+    first.emit("close", { code: 1006 });
+    await flushPromises();
+
+    right.userTypes("cd /tmp\r");
+    await flushPromises();
+    expect(w.text()).toContain("Broadcast input not delivered");
+
+    const reconnect = w
+      .findAll("button")
+      .find((button) => button.text().includes("Reconnect"));
+    await reconnect?.trigger("click");
+    await flushPromises();
+    const fresh = streamSockets().filter(
+      (ws) => !ws.closed && ws !== first && ws !== second,
+    );
+    expect(fresh).toHaveLength(1);
+    right.userTypes("echo mirrored\r");
+    // The pane's own typing while it reconnects still reaches the new shell.
+    left.userTypes("echo own\r");
+    fresh[0].emit("open");
+    await flushPromises();
+    expect(typed(fresh[0])).toEqual(["echo own\r"]);
+    expect(w.text()).not.toContain("Broadcast input not delivered");
+
+    right.userTypes("pwd\r");
+    await flushPromises();
+    expect(typed(fresh[0])).toEqual(["echo own\r", "pwd\r"]);
+    w.unmount();
+  });
+
+  it("focuses the neighbouring pane when a pane closes", async () => {
+    const w = mount(TerminalGridPanel, {
+      props: { ...props, config: { maxPanes: 3 } },
+      attachTo: document.body,
+    });
+    await flushPromises();
+    for (let i = 0; i < 2; i += 1) {
+      await w
+        .get('button[aria-label="Split active pane right"]')
+        .trigger("click");
+      await flushPromises();
+    }
+    const focus = mockTerminal.instances.slice(-3).map((instance) => {
+      const spy = vi.fn();
+      (instance as unknown as { focus: () => void }).focus = spy;
+      return spy;
+    });
+    const panes = w.findAll("[data-terminal-grid-pane]");
+    await panes[1].trigger("pointerdown");
+    await flushPromises();
+    focus.forEach((spy) => spy.mockClear());
+
+    await w.get('button[aria-label="Close active pane"]').trigger("click");
+    await flushPromises();
+
+    expect(focus[2]).toHaveBeenCalled();
+    expect(focus[0]).not.toHaveBeenCalled();
+    expect(
+      w
+        .get('[data-terminal-grid-pane][aria-label$="(active)"]')
+        .attributes("data-pane-id"),
+    ).toBe(panes[2].attributes("data-pane-id"));
     w.unmount();
   });
 
