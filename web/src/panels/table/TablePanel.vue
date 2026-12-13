@@ -36,6 +36,8 @@ import ToggleSwitch from "primevue/toggleswitch";
 import type { MenuItem } from "primevue/menuitem";
 import { useToast } from "primevue/usetoast";
 import { exportRecords, type ExportFormat } from "../shared/exportData";
+import { useExportAll } from "./export/useExportAll";
+import { useRowFlash } from "./live/useRowFlash";
 import {
   fetchPage,
   interpolate,
@@ -273,12 +275,19 @@ const globalActions = computed(() =>
 const rowActions = computed(() =>
   resolveActions(tableConfig.value?.rowActionIds ?? []),
 );
+// The grid's own "Delete row" item covers an action on the same route.
 const menuActions = computed(() => {
   const seen = new Set<string>();
+  const builtInDelete = showDeleteColumn.value
+    ? deleteSource.value?.routeId
+    : undefined;
   return [
     ...rowActions.value,
     ...resolveActions(tableConfig.value?.menuActionIds ?? []),
-  ].filter((a) => !seen.has(a.id) && Boolean(seen.add(a.id)));
+  ].filter(
+    (a) =>
+      a.routeId !== builtInDelete && !seen.has(a.id) && Boolean(seen.add(a.id)),
+  );
 });
 const emptyText = computed(() => tableConfig.value?.emptyText ?? "No rows.");
 
@@ -334,16 +343,59 @@ const exportRange = computed(() =>
     ? `rows ${first.value + 1}–${first.value + rows.value.length}`
     : "rows",
 );
-const exportItems = computed(() => [
-  {
-    label: `Export ${exportRange.value} as CSV`,
-    command: () => runExport("csv"),
-  },
-  {
-    label: `Export ${exportRange.value} as JSON`,
-    command: () => runExport("json"),
-  },
-]);
+const exportAll = useExportAll({
+  name: () => props.source?.routeId ?? "export",
+  columns: () => visibleColumns.value.map((c) => c.key),
+  fetch: (cursor, limit) =>
+    fetchPage<Row>(props.connectionId, props.source!, resolveContext(), {
+      ...pageRequest(0),
+      cursor,
+      limit,
+    }),
+});
+// Every row is worth paging for only when the view has more than this page.
+const moreThanLoaded = computed(
+  () =>
+    hasMore.value ||
+    first.value > 0 ||
+    (total.value !== undefined && total.value > rows.value.length),
+);
+const exportItems = computed(() => {
+  if (exportAll.running.value)
+    return [
+      {
+        label: `Cancel export (${exportAll.fetched.value.toLocaleString()} rows read)`,
+        command: exportAll.cancel,
+      },
+    ];
+  const items = [
+    {
+      label: `Export ${exportRange.value} as CSV`,
+      command: () => runExport("csv"),
+    },
+    {
+      label: `Export ${exportRange.value} as JSON`,
+      command: () => runExport("json"),
+    },
+  ];
+  if (!moreThanLoaded.value) return items;
+  return [
+    { label: "This page", items },
+    {
+      label: "All rows in this view",
+      items: [
+        {
+          label: "Export all rows as CSV",
+          command: () => void exportAll.run("csv"),
+        },
+        {
+          label: "Export all rows as JSON",
+          command: () => void exportAll.run("json"),
+        },
+      ],
+    },
+  ];
+});
 
 // --- editing -----------------------------------------------------------------
 
@@ -725,24 +777,34 @@ const numericKeys = computed(
   () => new Set(columns.value.filter(isNumericColumn).map((c) => c.key)),
 );
 
-function cellClass(row: Row, col: ColumnSpec): string {
-  if (col.type === ColumnType.Icon)
-    return "flex h-5 min-w-0 items-center justify-center";
-  const base = cn(
-    "group/cell relative flex h-5 min-w-0 items-center gap-1",
-    numericKeys.value.has(col.key) && "justify-end tabular-nums",
-    canEditCell(col) &&
-      "-mx-1.5 rounded px-1.5 transition-colors hover:bg-primary-50 focus-within:bg-primary-50 dark:hover:bg-primary-500/10 dark:focus-within:bg-primary-500/10",
-  );
-  if (staged.value && isEdited(row, col.key)) {
-    return cn(
-      base,
-      "bg-amber-100 font-medium text-amber-900 dark:bg-amber-500/20 dark:text-amber-100",
+// Built once per column: cellClass runs for every rendered cell.
+const baseCellClass = computed(() => {
+  const out = new Map<string, string>();
+  for (const col of columns.value) {
+    out.set(
+      col.key,
+      col.type === ColumnType.Icon
+        ? "flex h-5 min-w-0 items-center justify-center"
+        : cn(
+            "group/cell relative flex h-5 min-w-0 items-center gap-1",
+            numericKeys.value.has(col.key) && "justify-end tabular-nums",
+            canEditCell(col) &&
+              "-mx-1.5 rounded px-1.5 transition-colors hover:bg-primary-50 focus-within:bg-primary-50 dark:hover:bg-primary-500/10 dark:focus-within:bg-primary-500/10",
+          ),
     );
   }
+  return out;
+});
+const EDITED_CELL =
+  " bg-amber-100 font-medium text-amber-900 dark:bg-amber-500/20 dark:text-amber-100";
+const NULL_CELL = " text-xs text-surface-400 italic dark:text-surface-500";
+
+function cellClass(row: Row, col: ColumnSpec): string {
+  const base = baseCellClass.value.get(col.key) ?? "";
+  if (col.type === ColumnType.Icon) return base;
+  if (staged.value && isEdited(row, col.key)) return base + EDITED_CELL;
   const v = row[col.key];
-  if (isSqlNull(col, v) || v === null)
-    return cn(base, "text-xs text-surface-400 italic dark:text-surface-500");
+  if (isSqlNull(col, v) || v === null) return base + NULL_CELL;
   return base;
 }
 
@@ -817,26 +879,110 @@ const gridStyle = computed(() => ({
   ...DENSITY_VARS[density.value],
 }));
 
-function widthStyle(col: ColumnSpec): Record<string, string> {
-  const w = `var(${layout.widthVar(col.key)})`;
-  return { width: w, minWidth: w, maxWidth: w };
-}
-const fixedStyle = (px: number) => ({
-  width: `${px}px`,
-  minWidth: `${px}px`,
-});
-
-const VIRTUAL_THRESHOLD = 150;
+// Every visible cell re-renders when the virtual range moves, so pages up to
+// 250 rows render in full (smoother to scroll) and larger ones are virtual.
+const VIRTUAL_THRESHOLD = 250;
 const virtual = computed(() => rows.value.length > VIRTUAL_THRESHOLD);
 const rowHeight = computed(() => ROW_HEIGHT[density.value]);
 const virtualOptions = computed(() =>
-  virtual.value ? { itemSize: rowHeight.value } : undefined,
+  virtual.value
+    ? { itemSize: rowHeight.value, numToleratedItems: 30 }
+    : undefined,
 );
 
 const pinnedSet = computed(() => new Set(layout.pinnedKeys.value));
 const anyPinned = computed(() =>
   visibleColumns.value.some((c) => pinnedSet.value.has(c.key)),
 );
+
+// Pinned columns stick at offsets summed from the width variables. PrimeVue's
+// `frozen` measures each frozen cell on every mount and update, which forces a
+// layout per cell and dominated rendering of wide tables.
+interface ColumnBinding {
+  style: Record<string, string>;
+  pt: Record<string, unknown>;
+}
+const STICKY_LEFT = { "data-sticky": "left" };
+const STICKY_RIGHT = { "data-sticky": "right" };
+
+function fixedBinding(
+  px: number,
+  sticky: "left" | "right" | null,
+  pt: Record<string, Record<string, unknown>> = {},
+): ColumnBinding {
+  const style: Record<string, string> = {
+    width: `${px}px`,
+    minWidth: `${px}px`,
+  };
+  if (sticky) style[sticky] = "0px";
+  const mark = sticky === "left" ? STICKY_LEFT : sticky ? STICKY_RIGHT : {};
+  return {
+    style,
+    pt: {
+      headerCell: { ...mark, ...pt.headerCell },
+      bodyCell: { ...mark, ...pt.bodyCell },
+    },
+  };
+}
+
+const selectBinding = computed(() =>
+  fixedBinding(SELECT_COL_PX, anyPinned.value ? "left" : null),
+);
+const fixedColumnBinding = fixedBinding(ACTION_COL_PX, null, {
+  bodyCell: { class: "text-right" },
+});
+const menuColumnBinding = fixedBinding(ACTION_COL_PX, "right", {
+  headerCell: { class: "p-0" },
+  bodyCell: { class: "text-right" },
+});
+
+// Bindings are reused while unchanged: a new style or pt object re-renders
+// every cell of its column.
+let previousBindings = new Map<string, ColumnBinding & { sig: string }>();
+const columnBindings = computed(() => {
+  const out = new Map<string, ColumnBinding & { sig: string }>();
+  const offsets: string[] = selectable.value ? [`${SELECT_COL_PX}px`] : [];
+  for (const col of visibleColumns.value) {
+    const w = `var(${layout.widthVar(col.key)})`;
+    const style: Record<string, string> = {
+      width: w,
+      minWidth: w,
+      maxWidth: w,
+    };
+    const sticky = pinnedSet.value.has(col.key);
+    if (sticky) {
+      style.left = offsets.length ? `calc(${offsets.join(" + ")})` : "0px";
+      offsets.push(w);
+    }
+    const sig = `${w}|${style.left ?? ""}`;
+    const previous = previousBindings.get(col.key);
+    if (previous?.sig === sig) {
+      out.set(col.key, previous);
+      continue;
+    }
+    const mark = sticky ? STICKY_LEFT : {};
+    out.set(col.key, {
+      sig,
+      style,
+      pt: {
+        headerCell: {
+          class: "group/th relative",
+          "data-col-head": col.key,
+          ...mark,
+        },
+        columnHeaderContent: "min-w-0 w-full",
+        bodyCell: {
+          "data-col": col.key,
+          tabindex: -1,
+          class: "overflow-hidden",
+          ...mark,
+        },
+      },
+    });
+  }
+  previousBindings = out;
+  return out;
+});
 
 const gridRoot = useTemplateRef<HTMLElement>("gridRoot");
 const dataTable = useTemplateRef<InstanceType<typeof DataTable>>("dataTable");
@@ -1200,11 +1346,20 @@ function rowClickable(row: Row): boolean {
   return navigates(row) || Boolean(row.ref) || selectable.value;
 }
 
+const flash = useRowFlash((row) => {
+  const id = rid(row);
+  return id.startsWith("k:") ? id : null;
+});
+
 function rowClass(row: Row): string {
   if (staged.value && isDeleted(row)) return "line-through opacity-50";
   if (staged.value && isInserted(row))
     return "bg-emerald-50 dark:bg-emerald-500/10";
-  return rowClickable(row) ? "cursor-pointer" : "cursor-default";
+  const cursor = rowClickable(row) ? "cursor-pointer" : "cursor-default";
+  // Live updates tint changed rows, then fade back.
+  return flash.isFlashing(row)
+    ? `${cursor} bg-amber-50 dark:bg-amber-500/10`
+    : `${cursor} motion-safe:transition-colors motion-safe:duration-1000`;
 }
 
 const rowPT = new WeakMap<Row, Record<string, unknown>>();
@@ -1219,20 +1374,8 @@ function bodyRowPT(options: {
   rowPT.set(row, pt);
   return pt;
 }
-
-const cellPT = new Map<string, Record<string, unknown>>();
-function bodyCellPT(col: ColumnSpec): Record<string, unknown> {
-  let pt = cellPT.get(col.key);
-  if (!pt) {
-    pt = {
-      "data-col": col.key,
-      tabindex: -1,
-      class: "overflow-hidden",
-    };
-    cellPT.set(col.key, pt);
-  }
-  return pt;
-}
+const TABLE_PT = { bodyRow: bodyRowPT };
+const MERGE_PT = { mergeProps: true };
 
 function humanize(key: string): string {
   const spaced = key
@@ -1500,10 +1643,13 @@ function onMenuHide(): void {
   contextMenuSelection.value = null;
   if (!menuFromKeyboard) return;
   menuFromKeyboard = false;
-  void nextTick(() => {
-    const active = document.activeElement;
-    if (!active || active === document.body) refocusCell();
-  });
+  const active = document.activeElement;
+  if (
+    !active ||
+    active === document.body ||
+    active.closest('[data-pc-name="tieredmenu"], [data-pc-name="contextmenu"]')
+  )
+    refocusCell();
 }
 
 const menuModel = computed<MenuItem[]>(() => {
@@ -1700,7 +1846,9 @@ function flushEvents(): void {
     // would invent a row that doesn't belong to this view.
   }
   const kept = removed.size ? next.filter((_, i) => !removed.has(i)) : next;
-  rows.value = additions.size ? [...kept, ...additions.values()] : kept;
+  const updated = additions.size ? [...kept, ...additions.values()] : kept;
+  flash.compare(rows.value, updated);
+  rows.value = updated;
   if (total.value !== undefined && (additions.size || removed.size)) {
     total.value = Math.max(0, total.value + additions.size - removed.size);
   }
@@ -1781,6 +1929,7 @@ async function refresh(): Promise<void> {
     page.items.forEach(assignRid);
     rememberNextCursor(first.value, page);
     const keep = new Set(selection.value.map(rid));
+    flash.compare(rows.value, page.items);
     rows.value = page.items;
     selection.value = keep.size
       ? page.items.filter((r) => keep.has(rid(r)))
@@ -1966,14 +2115,29 @@ onUnmounted(() => {
           size="small"
           severity="secondary"
           :disabled="!rows.length"
-          title="Export loaded rows"
+          title="Export rows"
           aria-haspopup="true"
+          data-test="table-export"
           @click="exportMenu?.toggle($event)"
         >
-          <AppIcon :icon="{ type: 'lucide', value: 'download' }" :size="14" />
-          <span class="@max-md:hidden">Export</span>
+          <AppIcon
+            :icon="{ type: 'lucide', value: 'download' }"
+            :size="14"
+            :loading="exportAll.running.value"
+          />
+          <span class="@max-md:hidden">{{
+            exportAll.running.value
+              ? `Exporting ${exportAll.fetched.value.toLocaleString()}…`
+              : "Export"
+          }}</span>
         </Button>
-        <Menu v-if="canExport" ref="exportMenu" :model="exportItems" popup />
+        <Menu
+          v-if="canExport"
+          ref="exportMenu"
+          :model="exportItems"
+          popup
+          data-test="table-export-menu"
+        />
         <Button
           type="button"
           size="small"
@@ -2148,8 +2312,8 @@ onUnmounted(() => {
         :table-style="tableStyle"
         context-menu
         :row-class="rowClass"
-        :pt="{ bodyRow: bodyRowPT }"
-        :pt-options="{ mergeProps: true }"
+        :pt="TABLE_PT"
+        :pt-options="MERGE_PT"
         @sort="onSort"
         @page="onPage"
         @row-click="onRowClick"
@@ -2161,26 +2325,18 @@ onUnmounted(() => {
         <Column
           v-if="selectable"
           selection-mode="multiple"
-          :frozen="anyPinned"
-          :header-style="fixedStyle(SELECT_COL_PX)"
-          :body-style="fixedStyle(SELECT_COL_PX)"
+          :header-style="selectBinding.style"
+          :body-style="selectBinding.style"
+          :pt="selectBinding.pt"
         />
         <Column
           v-for="col in visibleColumns"
           :key="col.key"
           :field="col.key"
           :sortable="col.sortable"
-          :frozen="pinnedSet.has(col.key)"
-          :header-style="widthStyle(col)"
-          :body-style="widthStyle(col)"
-          :pt="{
-            headerCell: {
-              class: 'group/th relative',
-              'data-col-head': col.key,
-            },
-            columnHeaderContent: 'min-w-0 w-full',
-            bodyCell: bodyCellPT(col),
-          }"
+          :header-style="columnBindings.get(col.key)!.style"
+          :body-style="columnBindings.get(col.key)!.style"
+          :pt="columnBindings.get(col.key)!.pt"
         >
           <template #header>
             <ColumnHeader
@@ -2267,12 +2423,6 @@ onUnmounted(() => {
                   :size="13"
                 />
               </Button>
-              <AppIcon
-                v-else-if="canInlineEditCell(col) && !linkRef(data as Row, col)"
-                class="pointer-events-none absolute top-1/2 right-1 -translate-y-1/2 opacity-0 transition-opacity group-hover/cell:opacity-70"
-                :icon="{ type: 'lucide', value: 'pencil' }"
-                :size="13"
-              />
             </span>
           </template>
           <template v-if="canInlineEditCell(col)" #editor="{ data, field }">
@@ -2332,9 +2482,9 @@ onUnmounted(() => {
         </Column>
         <Column
           v-if="showDeleteColumn"
-          :header-style="fixedStyle(ACTION_COL_PX)"
-          :body-style="fixedStyle(ACTION_COL_PX)"
-          :pt="{ bodyCell: 'text-right' }"
+          :header-style="fixedColumnBinding.style"
+          :body-style="fixedColumnBinding.style"
+          :pt="fixedColumnBinding.pt"
         >
           <template #body="{ data }">
             <Button
@@ -2369,9 +2519,9 @@ onUnmounted(() => {
         </Column>
         <Column
           v-if="showDetailColumn"
-          :header-style="fixedStyle(ACTION_COL_PX)"
-          :body-style="fixedStyle(ACTION_COL_PX)"
-          :pt="{ bodyCell: 'text-right' }"
+          :header-style="fixedColumnBinding.style"
+          :body-style="fixedColumnBinding.style"
+          :pt="fixedColumnBinding.pt"
         >
           <template #body="{ data }">
             <Button
@@ -2394,11 +2544,9 @@ onUnmounted(() => {
         </Column>
         <Column
           v-if="showMenuColumn"
-          frozen
-          align-frozen="right"
-          :header-style="fixedStyle(ACTION_COL_PX)"
-          :body-style="fixedStyle(ACTION_COL_PX)"
-          :pt="{ bodyCell: 'text-right', headerCell: 'p-0' }"
+          :header-style="menuColumnBinding.style"
+          :body-style="menuColumnBinding.style"
+          :pt="menuColumnBinding.pt"
         >
           <template #header>
             <span class="sr-only">Row menu</span>
@@ -2411,8 +2559,8 @@ onUnmounted(() => {
               rounded
               severity="secondary"
               aria-haspopup="menu"
-              :aria-label="`Actions for ${rowTitle(data as Row)}`"
-              title="More"
+              aria-label="Row actions"
+              title="Row actions"
               data-test="row-menu-button"
               :pt="{ root: ROW_ICON_BUTTON }"
               @click.stop="onRowMenuButton($event, data as Row)"
@@ -2441,7 +2589,11 @@ onUnmounted(() => {
         title="More columns →"
         data-test="scroll-hint"
         :pt="{
-          root: 'absolute top-1 right-12 z-20 border border-surface-200 bg-surface-0/90 p-1.5 shadow-md backdrop-blur hover:bg-surface-50 dark:border-surface-700 dark:bg-surface-900/90 motion-safe:transition-opacity',
+          root: cn(
+            'absolute right-2 z-20 border border-surface-200 bg-surface-0/90 p-1.5 shadow-md backdrop-blur hover:bg-surface-50 dark:border-surface-700 dark:bg-surface-900/90 motion-safe:transition-opacity',
+            // Over the row-menu column's empty header, else clear of headers.
+            showMenuColumn ? 'top-1' : 'bottom-14',
+          ),
         }"
         @click="scrollByPage(1)"
       >

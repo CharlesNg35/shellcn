@@ -168,7 +168,7 @@ describe("TablePanel grid", () => {
     await flushPromises();
     const buttons = w.findAll('[data-test="row-menu-button"]');
     expect(buttons).toHaveLength(2);
-    expect(buttons[1].attributes("aria-label")).toBe("Actions for beta");
+    expect(buttons[1].attributes("aria-label")).toBe("Row actions");
     await buttons[1].trigger("click");
     await flushPromises();
     const menu = document.body.querySelector('[data-test="grid-row-menu"]');

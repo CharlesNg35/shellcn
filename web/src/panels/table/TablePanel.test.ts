@@ -275,8 +275,8 @@ describe("TablePanel", () => {
     await flushPromises();
 
     const cells = w.findAll('[data-test="table-cell-value"]');
-    expect(cells[0].find("svg").exists()).toBe(false);
-    expect(cells[1].find("svg").exists()).toBe(true);
+    expect(cells[0].classes()).not.toContain("hover:bg-primary-50");
+    expect(cells[1].classes()).toContain("hover:bg-primary-50");
   });
 
   it("summarizes structured values and opens JSON editing explicitly", async () => {
@@ -1124,6 +1124,40 @@ describe("TablePanel staged edits", () => {
     await vi.advanceTimersByTimeAsync(1000);
     expect(calls).toBe(2);
     expect(w.text()).toContain("alpha-refreshed");
+    w.unmount();
+  });
+
+  it("tints rows a live refresh changed, then fades them back", async () => {
+    vi.useFakeTimers();
+    let calls = 0;
+    installFetch(() => {
+      calls += 1;
+      return {
+        body: {
+          items: [
+            row("a", "alpha", calls === 1 ? "running" : "exited"),
+            row("b", "beta"),
+          ],
+          nextCursor: "",
+          total: 2,
+        },
+      };
+    });
+    const w = mount(TablePanel, {
+      props: {
+        connectionId: "c1",
+        source: { routeId: "server_monitor.processes" },
+        config: { columns, refreshIntervalMs: 1000 },
+      },
+    });
+    await flushPromises();
+    const tinted = () =>
+      w.findAll("tbody tr").map((tr) => tr.classes().includes("bg-amber-50"));
+    expect(tinted()).toEqual([false, false]);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(tinted()).toEqual([true, false]);
+    await vi.advanceTimersByTimeAsync(1700);
+    expect(tinted()).toEqual([false, false]);
     w.unmount();
   });
 

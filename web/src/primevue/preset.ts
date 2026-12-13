@@ -897,11 +897,11 @@ export const primeVuePassthrough = {
       // The inset rule belongs to the sticky cell; a collapsed `border-b` is
       // owned by the table and scrolls away from under a sticky thead.
       // Padding reads grid variables so a grid can switch density without
-      // fighting these classes; frozen cells are sticky and opaque.
+      // fighting these classes; pinned cells (data-sticky) are sticky and opaque.
       headerCell:
-        "border-b border-surface-200 px-[var(--grid-px,1rem)] py-[var(--grid-head-py,0.625rem)] text-left font-medium text-surface-500 shadow-[inset_0_-1px_0_var(--p-surface-200)] data-[p-frozen-column=true]:sticky data-[p-frozen-column=true]:z-[2] data-[p-frozen-column=true]:bg-surface-50 dark:border-surface-800 dark:shadow-[inset_0_-1px_0_var(--p-surface-800)] dark:data-[p-frozen-column=true]:bg-surface-900",
+        "border-b border-surface-200 px-[var(--grid-px,1rem)] py-[var(--grid-head-py,0.625rem)] text-left font-medium text-surface-500 shadow-[inset_0_-1px_0_var(--p-surface-200)] data-[sticky]:sticky data-[sticky]:z-[2] data-[sticky]:bg-surface-50 dark:border-surface-800 dark:shadow-[inset_0_-1px_0_var(--p-surface-800)] dark:data-[sticky]:bg-surface-900",
       bodyCell:
-        "border-b border-surface-100 px-[var(--grid-px,1rem)] py-[var(--grid-py,0.5rem)] text-surface-700 outline-none focus-visible:shadow-[inset_0_0_0_2px_var(--p-primary-500)] data-[in-range=true]:bg-primary-50 data-[p-frozen-column=true]:sticky data-[p-frozen-column=true]:z-[1] data-[p-frozen-column=true]:bg-surface-0 group-hover/row:data-[p-frozen-column=true]:bg-surface-50 dark:border-surface-800/60 dark:text-surface-200 dark:data-[in-range=true]:bg-primary-500/15 dark:data-[p-frozen-column=true]:bg-surface-950 dark:group-hover/row:data-[p-frozen-column=true]:bg-surface-900",
+        "border-b border-surface-100 px-[var(--grid-px,1rem)] py-[var(--grid-py,0.5rem)] text-surface-700 outline-none focus-visible:shadow-[inset_0_0_0_2px_var(--p-primary-500)] data-[in-range=true]:bg-primary-50 data-[sticky]:sticky data-[sticky]:z-[1] data-[sticky]:bg-surface-0 group-hover/row:data-[sticky]:bg-surface-50 dark:border-surface-800/60 dark:text-surface-200 dark:data-[in-range=true]:bg-primary-500/15 dark:data-[sticky]:bg-surface-950 dark:group-hover/row:data-[sticky]:bg-surface-900",
       columnHeaderContent: "flex items-center gap-1",
       sortIcon: "h-3.5 w-3.5 text-surface-400",
     },
