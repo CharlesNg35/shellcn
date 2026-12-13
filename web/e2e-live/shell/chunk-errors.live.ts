@@ -60,3 +60,37 @@ test("a chunk a deploy removed reloads once onto the page asked for", async ({
   await expect(page.locator('[data-test="chunk-load-error"]')).toHaveCount(0);
   expect(served404).toBe(2);
 });
+
+test("an entry chunk that fails to load leaves the splash for an error and Retry recovers", async ({
+  page,
+  issues,
+}) => {
+  issues.allow(CHUNK_FAILURE);
+  const entry = /\/assets\/index-[^/]+\.js$/;
+  let blocked = 0;
+  await page.route(entry, (route) => {
+    blocked += 1;
+    return route.abort("internetdisconnected");
+  });
+  await page.goto("/");
+  const splash = page.locator("#boot-splash");
+  const alert = splash.getByRole("alert");
+  await expect(
+    alert.getByRole("heading", { name: "ShellCN could not load" }),
+  ).toBeVisible({ timeout: 30_000 });
+  // One automatic reload, then the error instead of a loop.
+  expect(blocked).toBe(2);
+  const retry = alert.getByRole("button", { name: "Retry" });
+  await expect(retry).toBeFocused();
+  await expect(splash.getByRole("status")).toBeHidden();
+  await snapCurrent(page, "boot-entry-error");
+  await page.evaluate(() => document.documentElement.classList.add("dark"));
+  await snapCurrent(page, "boot-entry-error");
+
+  await page.unroute(entry);
+  await retry.click();
+  await expect(
+    page.getByRole("heading", { name: /^Welcome back/ }),
+  ).toBeVisible({ timeout: 30_000 });
+  await expect(splash).toHaveCount(0);
+});
