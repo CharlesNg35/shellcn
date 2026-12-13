@@ -1,13 +1,31 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
+import Button from "primevue/button";
+import AppIcon from "../AppIcon.vue";
 import SkeletonList from "../SkeletonList.vue";
+import PlayerBar from "./PlayerBar.vue";
 
-const props = defineProps<{ src: string }>();
+const props = defineProps<{
+  src: string;
+  downloadSrc: string;
+  downloadName: string;
+}>();
+
+interface AsciinemaPlayer {
+  dispose(): void;
+  getCurrentTime(): number;
+  addEventListener(
+    name: "error" | "playing" | "pause" | "ended",
+    handler: () => void,
+  ): void;
+}
 
 const container = ref<HTMLElement | null>(null);
 const loading = ref(true);
 const failed = ref(false);
-let player: { dispose: () => void } | null = null;
+const rate = ref(1);
+let player: AsciinemaPlayer | null = null;
+let playing = false;
 
 function dispose(): void {
   try {
@@ -16,24 +34,39 @@ function dispose(): void {
     /* already disposed */
   }
   player = null;
+  playing = false;
 }
 
-async function mount(): Promise<void> {
-  if (!container.value) {
-    loading.value = false;
-    return;
-  }
+// The player takes its speed only when created, so a new speed recreates it
+// at the same position.
+async function mount(startAt = 0, autoPlay = false): Promise<void> {
   dispose();
+  if (!container.value) return;
   loading.value = true;
   failed.value = false;
   try {
-    const AsciinemaPlayer = await import("asciinema-player");
+    const asciinema = await import("asciinema-player");
     await import("asciinema-player/dist/bundle/asciinema-player.css");
-    player = AsciinemaPlayer.create(props.src, container.value, {
+    if (!container.value) return;
+    const created = asciinema.create(props.src, container.value, {
       fit: "width",
+      // Always shown: keyboard users and reviewers need the time and the
+      // seek bar without hovering first.
+      controls: true,
       idleTimeLimit: 2,
-      speed: 1,
+      preload: true,
+      speed: rate.value,
+      startAt,
+      autoPlay,
+    }) as AsciinemaPlayer;
+    player = created;
+    created.addEventListener("error", () => {
+      if (player === created) failed.value = true;
     });
+    created.addEventListener("playing", () => (playing = true));
+    created.addEventListener("pause", () => (playing = false));
+    created.addEventListener("ended", () => (playing = false));
+    container.value.querySelector<HTMLElement>("[tabindex]")?.focus();
   } catch {
     failed.value = true;
   } finally {
@@ -41,17 +74,46 @@ async function mount(): Promise<void> {
   }
 }
 
-onMounted(mount);
-watch(() => props.src, mount);
+function retry(): void {
+  void mount();
+}
+
+watch(rate, () => {
+  const at = player?.getCurrentTime() ?? 0;
+  void mount(at, playing);
+});
+
+onMounted(() => void mount());
+watch(
+  () => props.src,
+  () => void mount(),
+);
 onBeforeUnmount(dispose);
 </script>
 
 <template>
-  <div class="overflow-hidden rounded-lg bg-[#0b0f17]">
-    <SkeletonList v-if="loading" :rows="8" />
-    <p v-if="failed" class="p-4 text-sm text-muted-color">
-      Playback unavailable in this environment.
-    </p>
-    <div ref="container" />
+  <div
+    class="overflow-hidden rounded-lg border border-surface-200 dark:border-surface-700"
+  >
+    <div class="bg-[#0b0f17]">
+      <SkeletonList v-if="loading" :rows="8" />
+      <div
+        v-if="failed"
+        role="alert"
+        class="flex flex-col items-center gap-3 px-6 py-10 text-center text-sm text-surface-200"
+      >
+        <p>This recording could not be loaded.</p>
+        <Button size="small" severity="secondary" @click="retry">
+          <AppIcon :icon="{ type: 'lucide', value: 'refresh-cw' }" :size="14" />
+          Retry
+        </Button>
+      </div>
+      <div v-show="!failed" ref="container" />
+    </div>
+    <PlayerBar
+      v-model:rate="rate"
+      :download-href="downloadSrc"
+      :download-name="downloadName"
+    />
   </div>
 </template>

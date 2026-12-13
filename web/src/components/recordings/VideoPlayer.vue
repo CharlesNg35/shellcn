@@ -1,66 +1,73 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { ref, watch } from "vue";
 import Button from "primevue/button";
 import AppIcon from "../AppIcon.vue";
+import PlayerBar from "./PlayerBar.vue";
 
 const props = defineProps<{
   src: string;
-  downloadSrc?: string;
-  downloadName?: string;
+  downloadSrc: string;
+  downloadName: string;
 }>();
 const failed = ref(false);
+const attempt = ref(0);
 const video = ref<HTMLVideoElement | null>(null);
-const playbackRate = ref(1);
-const rates = [0.5, 1, 1.25, 1.5, 2];
+const rate = ref(1);
 
-const downloadHref = computed(() => props.downloadSrc || props.src);
+watch(rate, (value) => {
+  if (video.value) video.value.playbackRate = value;
+});
+watch(
+  () => props.src,
+  () => {
+    failed.value = false;
+  },
+);
 
-function setRate(rate: number): void {
-  playbackRate.value = rate;
-  if (video.value) video.value.playbackRate = rate;
+function retry(): void {
+  failed.value = false;
+  attempt.value += 1;
+}
+
+function loaded(): void {
+  if (video.value) video.value.playbackRate = rate.value;
 }
 </script>
 
 <template>
-  <div class="overflow-hidden rounded-lg bg-black">
-    <p v-if="failed" class="p-4 text-sm text-surface-300" role="alert">
-      This recording could not be loaded.
-    </p>
-    <video
-      v-else
-      ref="video"
-      :src="src"
-      controls
-      preload="metadata"
-      class="h-auto w-full"
-      @error="failed = true"
-    >
-      Your browser cannot play this recording.
-    </video>
-    <div
-      class="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 bg-surface-950 px-3 py-2"
-    >
-      <div class="flex items-center gap-1">
-        <Button
-          v-for="rate in rates"
-          :key="rate"
-          type="button"
-          size="small"
-          :severity="playbackRate === rate ? 'primary' : 'secondary'"
-          :outlined="playbackRate !== rate"
-          @click="setRate(rate)"
-        >
-          {{ rate }}x
+  <div
+    class="overflow-hidden rounded-lg border border-surface-200 dark:border-surface-700"
+  >
+    <div class="bg-black">
+      <div
+        v-if="failed"
+        role="alert"
+        class="flex flex-col items-center gap-3 px-6 py-10 text-center text-sm text-surface-200"
+      >
+        <p>This recording could not be loaded.</p>
+        <Button size="small" severity="secondary" @click="retry">
+          <AppIcon :icon="{ type: 'lucide', value: 'refresh-cw' }" :size="14" />
+          Retry
         </Button>
       </div>
-      <a
-        :href="downloadHref"
-        :download="downloadName"
-        class="inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-sm text-surface-200 transition-colors hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-400"
+      <video
+        v-else
+        :key="attempt"
+        ref="video"
+        :src="src"
+        controls
+        preload="metadata"
+        class="h-auto w-full"
+        @loadedmetadata="loaded"
+        @error="failed = true"
       >
-        <AppIcon :icon="{ type: 'lucide', value: 'download' }" :size="15" />
-        Download
-      </a>
+        Your browser cannot play this recording.
+      </video>
     </div>
+    <PlayerBar
+      v-model:rate="rate"
+      :download-href="downloadSrc"
+      :download-name="downloadName"
+    />
   </div>
 </template>
