@@ -202,3 +202,20 @@ func TestAToolCallWithoutAnExecutorEndsTheTurn(t *testing.T) {
 		t.Fatalf("done=%v text=%q", done, text.String())
 	}
 }
+
+// A null delta followed by stop is an empty answer, not a silent end.
+func TestANullDeltaAnswerIsAnEmptyResponse(t *testing.T) {
+	chunk := `{"id":"c","object":"chat.completion.chunk","created":0,"model":"m","choices":[{"index":0,"delta":null,"finish_reason":"stop"}]}`
+	p := failingProviderOf(t, http.StatusOK, "text/event-stream", "data: "+chunk+"\n\ndata: [DONE]\n\n")
+	ch, err := p.Stream(context.Background(), engine.ChatRequest{Model: "m", Messages: []engine.Message{{Role: engine.RoleUser, Content: "hi"}}, MaxSteps: 1}, nil)
+	if err != nil {
+		t.Fatalf("stream: %v", err)
+	}
+	var last engine.StreamEvent
+	for ev := range ch {
+		last = ev
+	}
+	if last.Type != engine.EventError || last.Err != describeProviderError(errEmptyResponse) {
+		t.Fatalf("last event = %+v, want the empty-answer error", last)
+	}
+}

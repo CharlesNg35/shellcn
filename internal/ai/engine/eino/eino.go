@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/cloudwego/eino-ext/components/model/claude"
 	"github.com/cloudwego/eino-ext/components/model/gemini"
@@ -148,6 +149,12 @@ func (p *Provider) runTurn(ctx context.Context, cm model.ToolCallingChatModel, r
 		full, err := schema.ConcatMessages(chunks)
 		if err != nil {
 			out <- errorEvent(err)
+			return
+		}
+		// Chunks that carry nothing (a null delta, then stop) would end the turn
+		// with the user looking at their own message.
+		if step == 0 && strings.TrimSpace(full.Content) == "" && full.ReasoningContent == "" && len(full.ToolCalls) == 0 {
+			out <- errorEvent(errEmptyResponse)
 			return
 		}
 
