@@ -1,5 +1,12 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import {
+  computed,
+  onMounted,
+  onUnmounted,
+  ref,
+  useTemplateRef,
+  watch,
+} from "vue";
 import { RouterLink, RouterView, useRoute, useRouter } from "vue-router";
 import {
   useDocumentVisibility,
@@ -14,6 +21,7 @@ import { useConnectionSessionsStore } from "../stores/connectionSessions";
 import { useConnectionDialogsStore } from "../stores/connectionDialogs";
 import { useWorkspaceStore } from "../stores/workspace";
 import { useLiveSessionLifecycle } from "../composables/useLiveSessionLifecycle";
+import { useToastClearance } from "../composables/useToastClearance";
 import { useRecentConnections } from "../composables/useRecentConnections";
 import { useKeymap } from "../composables/useKeymap";
 import { useTheme } from "../composables/useTheme";
@@ -105,6 +113,10 @@ watch(
 );
 
 const { paletteOpen, shortcutsOpen } = usePaletteState();
+
+// Toasts rise above the bottom row of every page, where pagers, status bars
+// and panel footers sit, so none of them needs to register on its own.
+useToastClearance(useTemplateRef<HTMLElement>("content"), { band: 48 });
 
 useKeymap({
   palette: () => (paletteOpen.value = !paletteOpen.value),
@@ -231,7 +243,7 @@ async function onConnectionSaved(payload: {
       />
     </div>
 
-    <main class="min-h-0 min-w-0 flex-1 overflow-hidden">
+    <main ref="content" class="min-h-0 min-w-0 flex-1 overflow-hidden">
       <RouterView v-slot="{ Component }">
         <LiveKeepAlive
           :active-key="Component ? route.path : null"

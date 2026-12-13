@@ -6,10 +6,15 @@ import {
 } from "@vueuse/core";
 
 interface Region {
-  top: Ref<number>;
-  left: Ref<number>;
-  right: Ref<number>;
-  height: Ref<number>;
+  top: Readonly<Ref<number>>;
+  right: Readonly<Ref<number>>;
+  height: Readonly<Ref<number>>;
+}
+
+export interface ToastClearanceOptions {
+  // Clear only this many pixels up from the element's bottom edge, e.g. the
+  // footer row of a content area, instead of the whole element.
+  band?: number;
 }
 
 const regions = shallowReactive(new Set<Region>());
@@ -17,9 +22,19 @@ const regions = shallowReactive(new Set<Region>());
 // useToastClearance marks an element toasts must never cover, such as a tray
 // docked to the bottom of a panel whose buttons stay clickable while a toast
 // is up (a hovered toast pauses and would otherwise sit over them).
-export function useToastClearance(target: MaybeComputedElementRef): void {
-  const { top, left, right, height } = useElementBounding(target);
-  const region: Region = { top, left, right, height };
+export function useToastClearance(
+  target: MaybeComputedElementRef,
+  options: ToastClearanceOptions = {},
+): void {
+  const { top, bottom, right, height } = useElementBounding(target);
+  const band = options.band;
+  const region: Region = band
+    ? {
+        top: computed(() => bottom.value - Math.min(band, height.value)),
+        right,
+        height: computed(() => Math.min(band, height.value)),
+      }
+    : { top, right, height };
   regions.add(region);
   onBeforeUnmount(() => regions.delete(region));
 }
