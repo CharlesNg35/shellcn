@@ -9,10 +9,10 @@ import {
   ConnLiveState,
   useConnectionStatusStore,
 } from "@/stores/connectionStatus";
-import { ConnectionStatus, type ConnectionSummary } from "@/types/projection";
+import type { ConnectionSummary } from "@/types/projection";
+import { attentionOf } from "./attention";
 
-// A reason marks the card as needing attention and replaces the idle state.
-const props = defineProps<{ connection: ConnectionSummary; reason?: string }>();
+const props = defineProps<{ connection: ConnectionSummary }>();
 const emit = defineEmits<{
   menu: [event: MouseEvent, connection: ConnectionSummary];
 }>();
@@ -25,21 +25,17 @@ const pluginTitle = computed(() =>
   conns.pluginTitle(props.connection.protocol),
 );
 
+// A connection that needs attention says why instead of looking idle.
 const state = computed(() => {
   const c = props.connection;
-  if (props.reason) return { label: props.reason, dot: "bg-rose-400" };
-  if (c.status === ConnectionStatus.Offline) {
-    return { label: "Agent offline", dot: "bg-rose-400" };
-  }
   const s = live.get(c.id);
-  if (s?.state === ConnLiveState.Error) {
-    return { label: "Failed", dot: "bg-rose-400" };
-  }
-  if (ws.isConnected(c.id)) {
+  if (ws.isConnected(c.id) && s?.state !== ConnLiveState.Error) {
     return s?.state === ConnLiveState.Connected
       ? { label: "Connected", dot: "bg-emerald-400" }
       : { label: "Connecting", dot: "bg-amber-400" };
   }
+  const attention = attentionOf(c, s);
+  if (attention) return { label: attention.reason, dot: "bg-rose-400" };
   return { label: "Idle", dot: "bg-surface-300 dark:bg-surface-600" };
 });
 </script>

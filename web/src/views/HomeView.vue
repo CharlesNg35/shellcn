@@ -184,7 +184,6 @@ function openPalette(): void {
             v-for="u in attentionShown"
             :key="u.connection.id"
             :connection="u.connection"
-            :reason="u.attention.reason"
             @menu="openMenu"
           />
           <template v-if="unhealthy.length > MAX_CARDS" #footer>

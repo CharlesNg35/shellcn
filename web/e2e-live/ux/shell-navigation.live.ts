@@ -764,8 +764,9 @@ test("home keeps connections that need attention across reloads", async ({
   await page.goto("/");
   await page.reload();
   const health = page.locator('[data-test="home-health"]');
+  await expect(health.locator("[data-home-connection]").first()).toBeVisible();
   const showAll = health.getByRole("button", { name: /^Show all \d+$/ });
-  if (await showAll.isVisible()) await showAll.click();
+  if (await showAll.count()) await showAll.click();
   const card = health
     .locator("[data-home-connection]")
     .filter({ hasText: name });
