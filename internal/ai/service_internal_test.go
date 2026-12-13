@@ -177,3 +177,17 @@ func TestAutoTitleUsesConversationContextAndRetriesUntilResolved(t *testing.T) {
 		t.Fatalf("title request should use conversation context, got %q", provider.gotContext)
 	}
 }
+
+type panickingProvider struct{}
+
+func (panickingProvider) Stream(context.Context, engine.ChatRequest, engine.ToolExecutor) (<-chan engine.StreamEvent, error) {
+	panic("unexpected shape")
+}
+
+// A provider that panics while titling leaves the conversation untitled
+// instead of taking the server down.
+func TestATitleProviderPanicLeavesNoTitle(t *testing.T) {
+	if got := generateTitle(context.Background(), panickingProvider{}, "m", "user: hi"); got != "" {
+		t.Fatalf("title = %q, want none", got)
+	}
+}

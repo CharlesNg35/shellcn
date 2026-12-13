@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/charlesng35/shellcn/internal/audit"
+	"github.com/charlesng35/shellcn/internal/auth"
 	"github.com/charlesng35/shellcn/internal/models"
 	"github.com/charlesng35/shellcn/internal/store"
 	"github.com/charlesng35/shellcn/sdk/plugin"
@@ -78,5 +79,34 @@ func TestAStuckStoreHoldsAFewReadsPerCheckNotOnePerUser(t *testing.T) {
 	}
 	if n := closes.Load(); n != 12 {
 		t.Fatalf("streams ended = %d, want all 12: a triggered check fails closed", n)
+	}
+}
+
+type fixedUsers struct {
+	store.UserStore
+	user models.User
+}
+
+func (f fixedUsers) GetByID(context.Context, string) (models.User, error) { return f.user, nil }
+
+// The sign-out finds only streams already registered; one that registers just
+// after must still end at its first check.
+func TestAStreamOfASignedOutSessionEndsAtItsFirstCheck(t *testing.T) {
+	sessions := auth.NewSessionManager(time.Hour)
+	sess := sessions.Create("u")
+	s := New(Deps{
+		Audit:      &countingAudit{},
+		Store:      &store.Store{Users: fixedUsers{user: models.User{ID: "u"}}},
+		SessionMgr: sessions,
+	})
+	s.endSignedOutStreams(context.Background(), sess.ID)
+	sessions.Destroy(sess.ID)
+	var closes atomic.Int32
+	ls := &liveStream{authSession: sess.ID, close: func() { closes.Add(1) }}
+	ls.res.user.ID = "u"
+	ls.res.route = plugin.Route{ID: "x.stream"}
+	s.recheckStreams(context.Background(), []*liveStream{ls}, periodicCheck)
+	if closes.Load() != 1 {
+		t.Fatal("a stream of a signed-out browser session stayed open")
 	}
 }

@@ -6,7 +6,7 @@ set -euo pipefail
 slot=${1:?slot number}; profiles=${2:-shell sql}; shift $(( $# > 1 ? 2 : 1 ))
 root=$(cd "$(dirname "$0")/../.." && pwd)
 slotctl="$root/test/live/slot.sh"
-[[ $profiles == all ]] && profiles="shell sql nosql files containers desktop k8s directory proxmox"
+[[ $profiles == all ]] && profiles=$("$root/test/live/select-profiles.sh" --list)
 
 bins=(shellcn shellcn-agent)
 [[ " $profiles " == *" proxmox "* ]] && bins+=(pvefake)

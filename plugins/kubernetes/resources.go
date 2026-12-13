@@ -51,11 +51,12 @@ func resourceType(k kind) plugin.ResourceType {
 	tabs = append(tabs, eventsTab(k))
 
 	return plugin.ResourceType{
-		Kind:    k.name,
-		Title:   k.title,
-		List:    plugin.DataSource{RouteID: "kubernetes.resource.list", Params: map[string]string{"kind": k.name}},
-		Watch:   &plugin.DataSource{RouteID: "kubernetes.resource.watch", Method: plugin.MethodWS, Params: map[string]string{"kind": k.name}, Synced: true},
-		Columns: k.columns,
+		Kind:     k.name,
+		Title:    k.title,
+		List:     plugin.DataSource{RouteID: "kubernetes.resource.list", Params: map[string]string{"kind": k.name}},
+		Watch:    &plugin.DataSource{RouteID: "kubernetes.resource.watch", Method: plugin.MethodWS, Params: map[string]string{"kind": k.name}, Synced: true},
+		Columns:  k.columns,
+		Controls: k.controls,
 		Actions: plugin.ResourceActions{
 			Toolbar: toolbarActions,
 			Row:     rowActions,

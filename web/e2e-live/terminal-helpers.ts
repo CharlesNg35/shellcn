@@ -129,3 +129,32 @@ export async function pasteTextIntoTerminal(
       );
     }, text);
 }
+
+export const SHELL_HOOK = "__shellcn_osc7";
+
+// Turns on "Report the shell's folder" before the app reads its preferences.
+export async function enableShellIntegration(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const key = "shellcn.terminal.preferences";
+    const stored = JSON.parse(localStorage.getItem(key) ?? "{}");
+    localStorage.setItem(
+      key,
+      JSON.stringify({ ...stored, shellIntegration: true }),
+    );
+  });
+}
+
+// Counts the frames the page sends on any socket that carry the shell hook.
+export function watchHookFrames(page: Page): () => number {
+  let count = 0;
+  page.on("websocket", (ws) =>
+    ws.on("framesent", (frame) => {
+      const text =
+        typeof frame.payload === "string"
+          ? frame.payload
+          : frame.payload.toString("utf8");
+      if (text.includes(SHELL_HOOK)) count += 1;
+    }),
+  );
+  return () => count;
+}

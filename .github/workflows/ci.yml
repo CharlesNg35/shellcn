@@ -7,14 +7,18 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.head_ref || github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  # A newer push to a pull request replaces its run; every main commit keeps its own.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   backend:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          # A pull_request checkout is the merge commit; its first parent is the base.
+          fetch-depth: 2
       - uses: pnpm/action-setup@v6
         with:
           version: 12.29.0
@@ -28,6 +32,10 @@ jobs:
           go-version: "1.27.5"
           cache: true
       - run: pnpm -C web install --frozen-lockfile
+      - name: SDK changelog fragments
+        run: |
+          make changelog-preview > /dev/null
+          if [ "${{ github.event_name }}" = pull_request ]; then scripts/check-sdk-fragment.sh HEAD^1 HEAD; fi
       - name: Check formatting
         run: |
           make install-gofumpt

@@ -551,6 +551,35 @@ describe("ActionBar", () => {
     w.unmount();
   });
 
+  it("moves what does not fit its room into the More menu when fitting", async () => {
+    const three: Action[] = ["One", "Two", "Three"].map((label) => ({
+      id: label,
+      label,
+      routeId: `r.${label}`,
+      risk: RiskLevel.Safe,
+      requiresConfirm: false,
+    }));
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+      width: 80,
+    } as DOMRect);
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(40);
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(180);
+    const w = mount(ActionBar, {
+      attachTo: document.body,
+      props: { connectionId: "c1", actions: three, fit: true },
+    });
+    await flushPromises();
+
+    expect(bodyButton("One")).toBeTruthy();
+    expect(bodyButton("Two")).toBeUndefined();
+    expect(
+      document.body.querySelector('[aria-label="More actions"]'),
+    ).toBeTruthy();
+    expect((w.element as HTMLElement).style.flex).toBe("0 1 257px");
+    w.unmount();
+    vi.restoreAllMocks();
+  });
+
   it("honors a tighter inline action limit", () => {
     const actions: Action[] = [
       {

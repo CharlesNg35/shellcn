@@ -8,6 +8,7 @@ import { useAuthStore } from "./stores/auth";
 import { ApiError, reportApiError } from "./api/client";
 import { useDesktopViewport } from "./test/viewport";
 import App from "./App.vue";
+import { chunkError } from "./lib/chunkErrors";
 import { scopeStorageKey } from "./stores/scope";
 
 const addToast = vi.hoisted(() => vi.fn());
@@ -125,6 +126,29 @@ describe("App shell", () => {
       "Loading ShellCN",
     );
     expect(wrapper.findComponent({ name: "AppLogo" }).exists()).toBe(false);
+  });
+
+  it("replaces the endless loader with an error and a retry when a chunk fails", async () => {
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    useAuthStore().ready = false;
+    const router = testRouter();
+    router.push("/");
+    await router.isReady();
+    const wrapper = mount(App, { global: { plugins: [pinia, router] } });
+
+    chunkError.value = new TypeError(
+      "Failed to fetch dynamically imported module: /assets/x.js",
+    );
+    await flushPromises();
+    const alert = wrapper.get('[data-test="chunk-load-error"]');
+    expect(alert.attributes("role")).toBe("alert");
+    const reload = vi.fn();
+    vi.stubGlobal("location", { ...window.location, reload });
+    await alert.get("button").trigger("click");
+    expect(reload).toHaveBeenCalled();
+    chunkError.value = null;
+    wrapper.unmount();
   });
 
   it("renders the shell and the loaded connections", async () => {

@@ -1,5 +1,12 @@
 import type { DataSource, Icon } from "./core";
-import type { Badge, Column, ResourceIdentity, Severity, Tab } from "./panels";
+import type {
+  Badge,
+  Column,
+  ResourceIdentity,
+  Severity,
+  Tab,
+  TableControl,
+} from "./panels";
 
 export interface FilterOption {
   value: string;
@@ -80,6 +87,7 @@ export interface ResourceType {
   watch?: DataSource;
   columns: Column[];
   columnsSource?: DataSource;
+  controls?: TableControl[];
   actions?: ResourceActions;
   detail: DetailView;
 }

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/cloudwego/eino-ext/components/model/claude"
 	"github.com/cloudwego/eino-ext/components/model/gemini"
@@ -96,6 +97,17 @@ func (p *Provider) Stream(ctx context.Context, req engine.ChatRequest, exec engi
 	out := make(chan engine.StreamEvent, 64)
 	go func() {
 		defer close(out)
+		// The model SDKs are third-party; a value shape they did not expect
+		// must end this turn, not the gateway.
+		defer func() {
+			if r := recover(); r != nil {
+				engine.LogPanic(nil, "ai turn", r)
+				select {
+				case out <- engine.InternalErrorEvent():
+				case <-ctx.Done():
+				}
+			}
+		}()
 		p.runTurn(ctx, cm, req, exec, out)
 	}()
 	return out, nil
@@ -130,13 +142,25 @@ func (p *Provider) runTurn(ctx context.Context, cm model.ToolCallingChatModel, r
 			out <- errorEvent(ferr)
 			return
 		}
+		if len(chunks) == 0 {
+			out <- errorEvent(errEmptyResponse)
+			return
+		}
 		full, err := schema.ConcatMessages(chunks)
 		if err != nil {
 			out <- errorEvent(err)
 			return
 		}
+		// Chunks that carry nothing (a null delta, then stop) would end the turn
+		// with the user looking at their own message.
+		if step == 0 && strings.TrimSpace(full.Content) == "" && full.ReasoningContent == "" && len(full.ToolCalls) == 0 {
+			out <- errorEvent(errEmptyResponse)
+			return
+		}
 
-		if len(full.ToolCalls) == 0 {
+		// A model may ask for a tool on a request that offered none (a title,
+		// say); with nothing to run it, the text it gave is the answer.
+		if len(full.ToolCalls) == 0 || exec == nil {
 			truncated := full.ResponseMeta != nil && full.ResponseMeta.FinishReason == "length"
 			out <- engine.StreamEvent{Type: engine.EventDone, Usage: usageOf(full), Truncated: truncated}
 			return

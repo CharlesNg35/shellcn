@@ -21,7 +21,7 @@ const roving = useRovingFocus(root, "[data-edge-label]");
     @focusin="roving.onFocusin"
   >
     <Button
-      v-for="(label, index) in labels"
+      v-for="label in labels"
       :key="label"
       size="small"
       rounded
@@ -29,7 +29,6 @@ const roving = useRovingFocus(root, "[data-edge-label]");
       :variant="hidden.has(label) ? 'outlined' : 'text'"
       :aria-pressed="!hidden.has(label)"
       :class="{ 'opacity-50': hidden.has(label) }"
-      :tabindex="roving.tabindex(index, labels.length)"
       :data-edge-label="label"
       @click="emit('toggle', label)"
     >

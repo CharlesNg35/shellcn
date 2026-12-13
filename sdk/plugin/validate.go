@@ -589,6 +589,9 @@ func validateLayout(m Manifest, routes map[string]Route, actionIDs map[string]bo
 		if ds.Method != "" && ds.Method != rt.Method {
 			add("%s declares method %q but route %q uses %q", ctx, ds.Method, ds.RouteID, rt.Method)
 		}
+		if ds.Synced && rt.Method != MethodWS {
+			add("%s declares Synced but route %q is not a WS stream", ctx, ds.RouteID)
+		}
 		return rt, true
 	}
 	checkReadSource := func(ctx string, ds DataSource) {
@@ -949,6 +952,9 @@ func checkPanelConfigRoutes(
 			if ctrl.OptionsSource != nil {
 				checkReadSource(fmt.Sprintf("%s control[%d] optionsSource", ctx, i), *ctrl.OptionsSource)
 			}
+		}
+		if c.Shell != "" && c.Shell != TerminalShellPOSIX {
+			add("%s shell %q is not %q", ctx, c.Shell, TerminalShellPOSIX)
 		}
 		if c.MaxPanes < 0 || c.MaxPanes > MaxTerminalPanes {
 			add("%s maxPanes must be between 0 and %d", ctx, MaxTerminalPanes)

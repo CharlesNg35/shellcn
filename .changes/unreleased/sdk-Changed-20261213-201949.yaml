@@ -1,0 +1,4 @@
+project: sdk
+kind: Changed
+body: '**A classified cancellation keeps its status.** A `context.Canceled` wrapped in an SDK sentinel takes that sentinel''s status (`ErrUnavailable` → 503); only an unclassified cancellation is 499, the client having gone away.'
+time: 2026-12-13T20:19:49.59659575Z

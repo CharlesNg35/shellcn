@@ -20,6 +20,8 @@ import {
   useResizeObserver,
 } from "@vueuse/core";
 import Paginator, { type PageState } from "primevue/paginator";
+import TableLoadAllBar from "./stream/TableLoadAllBar.vue";
+import { useLoadAll } from "./stream/useLoadAll";
 import Dialog from "primevue/dialog";
 import Button from "primevue/button";
 import InputText from "primevue/inputtext";
@@ -130,6 +132,7 @@ import SkeletonList from "@/components/SkeletonList.vue";
 import ActionBar from "../shared/ActionBar.vue";
 import ResourceContextMenu from "../shared/ResourceContextMenu.vue";
 import { useResourceContextMenu } from "../shared/useResourceContextMenu";
+import { actionsByIds } from "../shared/actionRules";
 import { badgeClassFor } from "../shared/severity";
 import PanelError from "../shared/PanelError.vue";
 import FormField from "../form/FormField.vue";
@@ -155,7 +158,8 @@ function countOf(n: number, word: string): string {
   return `${n} ${word}${n === 1 ? "" : "s"}`;
 }
 const workspace = useWorkspaceStore();
-const { density, defaultPageSize, toggleDensity } = useTablePreferences();
+const { density, densityLocked, defaultPageSize, toggleDensity } =
+  useTablePreferences();
 
 // The grid's own row identity lives in the NUL-prefixed envelope space, so it
 // never shadows a user column.
@@ -308,7 +312,10 @@ function pageRequest(targetFirst: number): PageRequest {
   };
 }
 
-const watchSource = computed(() => tableConfig.value?.watch);
+// A watch streams what the list shows, so it carries the same control params.
+const watchSource = computed(() =>
+  withParams(tableConfig.value?.watch, tableControls.params.value),
+);
 const globalActions = computed(() =>
   resolveActions(tableConfig.value?.actionIds ?? []),
 );
@@ -389,6 +396,58 @@ function exportPageFetch(
     { ...pageRequest(0), cursor, limit },
     signal,
   );
+}
+
+// "Load all" walks the whole view into the grid instead of one page.
+const loadAll = useLoadAll(exportPageFetch);
+const canLoadAll = computed(
+  () =>
+    first.value > 0 || hasMore.value || (total.value ?? 0) > rows.value.length,
+);
+
+async function streamAll(): Promise<void> {
+  loading.value = true;
+  error.value = null;
+  selection.value = [];
+  stagedEdits.clear();
+  const seq = ++loadSeq;
+  try {
+    await loadDynamicColumns();
+    if (seq !== loadSeq) return;
+    first.value = 0;
+    await loadAll.stream((items, replace) => {
+      if (seq !== loadSeq) return loadAll.abort();
+      items.forEach(assignRid);
+      if (replace) {
+        rows.value = items;
+        loading.value = false;
+      } else {
+        rows.value.push(...items);
+      }
+      total.value = loadAll.total.value;
+      hasMore.value = false;
+    });
+  } catch (e) {
+    if (seq === loadSeq) error.value = (e as Error).message;
+  } finally {
+    if (seq === loadSeq) loading.value = false;
+  }
+}
+
+function showAll(): void {
+  void confirmRowReplacement(async () => {
+    loadAll.on.value = true;
+    await load(0);
+  });
+}
+
+function showPages(): void {
+  void confirmRowReplacement(async () => {
+    loadAll.exit();
+    first.value = 0;
+    resetCursors();
+    await load(0);
+  });
 }
 
 // --- editing -----------------------------------------------------------------
@@ -1194,6 +1253,7 @@ const deletes = createDeleteTracker();
 async function load(targetFirst = first.value): Promise<void> {
   if (!props.source) return;
   if (blockPendingRowReplacement()) return;
+  if (loadAll.on.value) return streamAll();
   loading.value = true;
   error.value = null;
   selection.value = [];
@@ -1458,9 +1518,7 @@ const detailTitle = computed(() =>
 );
 
 function resolveActions(ids: string[]): Action[] {
-  return ids
-    .map((id) => props.actions?.find((a) => a.id === id))
-    .filter((a): a is Action => Boolean(a));
+  return actionsByIds(props.actions, ids);
 }
 
 async function onActionDone(
@@ -1890,6 +1948,8 @@ onDeactivated(() => {
 
 function canAutoRefresh(): boolean {
   if (!props.source || loading.value || committing.value) return false;
+  // Re-reading a whole view on a timer would stream it all again.
+  if (loadAll.on.value) return false;
   if (refreshing.value) return false;
   // The edited cell can unmount without a complete/cancel event, so the flag is
   // only meaningful while its row is still on screen.
@@ -1997,6 +2057,7 @@ vueWatch(
 vueWatch(
   () => stateKey.value,
   () => {
+    loadAll.exit();
     resetCursors();
     restoreTableState();
     layout.reload();
@@ -2010,6 +2071,13 @@ vueWatch(
     startWatch();
   },
   { immediate: true },
+);
+
+vueWatch(
+  () => stableStringify(tableControls.params.value),
+  () => {
+    if (stopWatch) startWatch();
+  },
 );
 
 // Pause the live watch while the tab is hidden; on return, re-list to catch up on
@@ -2070,7 +2138,8 @@ onUnmounted(() => {
       v-if="toolbarNeeded"
       ref="toolbar"
       data-test="table-toolbar"
-      class="flex items-center gap-3 border-b border-surface-200 px-4 py-2 dark:border-surface-800"
+      class="flex items-center gap-3 border-b border-surface-200 px-4 dark:border-surface-800"
+      :class="densityLocked ? 'py-1' : 'py-2'"
       :data-compact="compact || undefined"
     >
       <div v-if="!compact" class="max-w-72 min-w-36 flex-1">
@@ -2134,6 +2203,7 @@ onUnmounted(() => {
         :layout="layout"
         :show-columns="columns.length > 1"
         :density="density"
+        :density-locked="densityLocked"
         :loading="loading"
         :exportable="canExport"
         :export-name="source?.routeId ?? 'export'"
@@ -2378,8 +2448,18 @@ onUnmounted(() => {
             />
           </table>
         </div>
+        <TableLoadAllBar
+          v-if="loadAll.on.value"
+          :phase="loadAll.phase.value"
+          :loaded="loadAll.loaded.value"
+          :total="loadAll.total.value"
+          :error="loadAll.error.value"
+          @stop="loadAll.stop()"
+          @reload="guardedLoad(0)"
+          @pages="showPages"
+        />
         <Paginator
-          v-if="!compact"
+          v-else-if="!compact"
           :first="first"
           :rows="pageSize"
           :total-records="totalRecords"
@@ -2387,7 +2467,20 @@ onUnmounted(() => {
           template="RowsPerPageDropdown FirstPageLink PrevPageLink CurrentPageReport NextPageLink"
           :current-page-report-template="pageReport"
           @page="onPage"
-        />
+        >
+          <template v-if="canLoadAll" #end>
+            <Button
+              type="button"
+              size="small"
+              variant="text"
+              severity="secondary"
+              label="Load all"
+              title="Show every row of this view in one scrolling grid"
+              data-test="table-load-all-start"
+              @click="showAll"
+            />
+          </template>
+        </Paginator>
       </div>
       <div
         v-if="scrollLeft"

@@ -1,11 +1,13 @@
 import { useEventListener } from "@vueuse/core";
 import { activeTabHost, cycleTab, nthTab } from "./useTabHost";
 import { KeyCommand, matchKey } from "./keymap";
+import { PanelCommand, runPanelCommand } from "./panelCommands";
 
 export interface KeymapHandlers {
   palette: () => void;
   shortcuts: () => void;
   toggleSidebar: () => void;
+  toggleTree?: () => void;
   modalOpen?: () => boolean;
 }
 
@@ -40,6 +42,11 @@ export function useKeymap(handlers: KeymapHandlers): void {
         e.preventDefault();
         handlers.toggleSidebar();
         return;
+      case KeyCommand.ToggleTree:
+        if (!handlers.toggleTree) return;
+        e.preventDefault();
+        handlers.toggleTree();
+        return;
       case KeyCommand.CloseTab: {
         const id = host?.active();
         if (!host || !id) return;
@@ -52,6 +59,11 @@ export function useKeymap(handlers: KeymapHandlers): void {
         if (!host) return;
         e.preventDefault();
         cycleTab(host, match.command === KeyCommand.NextTab ? 1 : -1);
+        return;
+      case KeyCommand.Location:
+        // Only from a tab; elsewhere the key keeps its browser meaning.
+        if (runPanelCommand(PanelCommand.Location, e.target))
+          e.preventDefault();
         return;
       case KeyCommand.NthTab:
         if (!host) return;

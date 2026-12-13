@@ -67,6 +67,7 @@ import {
   useDisconnectConfirm,
 } from "../panels/core/closeGuard";
 import { closeScope, useCloseGuardsStore } from "../stores/closeGuards";
+import { useShortViewport } from "../composables/useShortViewport";
 
 const props = defineProps<{ id: string }>();
 const conns = useConnectionsStore();
@@ -117,6 +118,8 @@ const connection = computed(() => conns.byId(props.id));
 const connectionConfig = computed<Record<string, unknown>>(
   () => connection.value?.config ?? {},
 );
+const short = useShortViewport();
+
 const connectionSubtitle = computed(() => {
   const title = projection.value?.title ?? connection.value?.protocol;
   return [title, connection.value?.transport].filter(Boolean).join(" · ");
@@ -347,7 +350,8 @@ const tabPanelId = `${useId()}-tabpanel`;
 <template>
   <div class="@container flex h-full flex-col">
     <header
-      class="flex items-center gap-3 border-b border-surface-200 px-5 py-3 dark:border-surface-800"
+      class="flex items-center gap-3 border-b border-surface-200 px-5 dark:border-surface-800"
+      :class="short ? 'py-1' : 'py-3'"
     >
       <div
         ref="titleEl"
@@ -362,11 +366,16 @@ const tabPanelId = `${useId()}-tabpanel`;
         <div class="min-w-0">
           <h1
             class="truncate font-semibold text-surface-900 dark:text-surface-0"
-            :title="connection?.name ?? id"
+            :title="
+              short
+                ? `${connection?.name ?? id} · ${connectionSubtitle}`
+                : (connection?.name ?? id)
+            "
           >
             {{ connection?.name ?? id }}
           </h1>
           <p
+            v-if="!short"
             class="truncate text-xs text-muted-color"
             :title="connectionSubtitle"
           >

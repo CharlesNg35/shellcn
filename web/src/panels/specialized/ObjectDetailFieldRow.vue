@@ -12,6 +12,8 @@ import type {
 import StatusBadge from "../shared/StatusBadge.vue";
 import EmptyValue from "../shared/EmptyValue.vue";
 import BoolValue from "../shared/BoolValue.vue";
+import ListChips from "../shared/ListChips.vue";
+import { listItems } from "../shared/listValue";
 import { isEmptyValue } from "../shared/severity";
 import {
   opsDetailLabel,
@@ -162,6 +164,10 @@ const copyable = computed(
           :value="value"
           :text="text"
           :severities="field.severities"
+        />
+        <ListChips
+          v-else-if="field.type === 'list' && listItems(value)"
+          :items="listItems(value)!"
         />
         <BoolValue v-else-if="bool !== null" :value="bool" />
         <Button

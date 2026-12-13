@@ -4,6 +4,7 @@ import Button from "primevue/button";
 import Tag from "primevue/tag";
 import Tooltip from "primevue/tooltip";
 import AppIcon from "@/components/AppIcon.vue";
+import { useRovingFocus } from "@/composables/useRovingFocus";
 import { shortcutLabel, TerminalCommand } from "./keymap";
 import type { ConnectionState } from "./connectionState";
 
@@ -29,15 +30,15 @@ const emit = defineEmits<{
 }>();
 const vTooltip = Tooltip;
 const root = ref<HTMLElement | null>(null);
+const roving = useRovingFocus(root, "button");
 
 // Focus moved by a shortcut comes from script, which browsers do not treat as
 // :focus-visible, so the ring is forced until the control loses focus.
 const KEYBOARD_FOCUS = ["ring-2", "ring-primary-500", "ring-inset"];
 
 function focus(): void {
-  const el = root.value?.querySelector<HTMLElement>(
-    "button:not([disabled]), [tabindex='0']",
-  );
+  roving.apply();
+  const el = root.value?.querySelector<HTMLElement>("[tabindex='0']");
   if (!el) return;
   el.classList.add(...KEYBOARD_FOCUS);
   el.addEventListener("blur", () => el.classList.remove(...KEYBOARD_FOCUS), {
@@ -78,6 +79,8 @@ function tip(label: string, command?: TerminalCommand) {
         ? 'border-primary-500/60 bg-primary-50/60 dark:border-primary-400/50 dark:bg-primary-950/30'
         : 'border-surface-200 bg-surface-50 dark:border-surface-800 dark:bg-surface-900'
     "
+    @keydown="roving.onKeydown"
+    @focusin="roving.onFocusin"
   >
     <div
       class="flex min-w-0 flex-1 items-center gap-1.5 text-xs"

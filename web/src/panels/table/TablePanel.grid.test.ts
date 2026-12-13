@@ -226,7 +226,7 @@ describe("TablePanel grid", () => {
     w.unmount();
   });
 
-  it("mounts a long page's row buttons a frame after its rows", async () => {
+  it("mounts a long page's row buttons a batch per frame after its rows", async () => {
     const many = Array.from({ length: 40 }, (_, i) => ({
       [ROW_REF]: { kind: "c", name: `n${i}`, uid: `u${i}` },
       name: `n${i}`,
@@ -238,10 +238,17 @@ describe("TablePanel grid", () => {
     // A screenful of rows first, bare; the rest and the buttons a frame later.
     expect(w.findAll("tbody tr[data-rid]")).toHaveLength(25);
     expect(w.findAll('[data-test="row-menu-button"]')).toHaveLength(0);
-    await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 1)));
-    await flushPromises();
+    const frame = async () => {
+      await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 1)));
+      await flushPromises();
+    };
+    await frame();
     expect(w.findAll("tbody tr[data-rid]")).toHaveLength(40);
-    expect(w.findAll('[data-test="row-menu-button"]')).toHaveLength(40);
+    const buttons = () => w.findAll('[data-test="row-menu-button"]').length;
+    expect(buttons()).toBeGreaterThan(0);
+    expect(buttons()).toBeLessThan(40);
+    for (let i = 0; i < 5 && buttons() < 40; i++) await frame();
+    expect(buttons()).toBe(40);
     w.unmount();
   });
 

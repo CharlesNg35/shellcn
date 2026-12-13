@@ -46,8 +46,8 @@ func ImageOverviewDetailConfig() plugin.ObjectDetailConfig {
 		Sections: []plugin.ObjectDetailSection{
 			{Title: "Image", Fields: []plugin.ObjectDetailField{
 				{Key: "Id", Label: "ID", Copy: true},
-				{Key: "RepoTags", Label: "Tags", Type: plugin.ColumnJSON},
-				{Key: "RepoDigests", Label: "Digests", Type: plugin.ColumnJSON},
+				{Key: "RepoTags", Label: "Tags", Type: plugin.ColumnList},
+				{Key: "RepoDigests", Label: "Digests", Type: plugin.ColumnList},
 				{Key: "Created", Label: "Created", Type: plugin.ColumnDateTime},
 				{Key: "Size", Label: "Size", Type: plugin.ColumnBytes},
 				{Key: "VirtualSize", Label: "Virtual size", Type: plugin.ColumnBytes},

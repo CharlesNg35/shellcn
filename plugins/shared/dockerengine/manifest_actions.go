@@ -69,7 +69,7 @@ func (e Engine) Actions() []plugin.Action {
 		e.prune("networks", "", "Prune unused", "Remove", noun("network", "networks"), nil, "", "No unused custom networks."),
 	}
 	if e.EngineShell {
-		out = append(out, plugin.Action{ID: e.id("engine.shell"), Label: e.Title + " shell", Icon: plugin.Lucide("terminal"), RouteID: e.id("engine.shell"), Open: plugin.OpenDock, Panel: plugin.PanelTerminal, Params: map[string]string{"cols": "80", "rows": "24"}, Config: plugin.TerminalConfig{Zoom: true, Search: true}, Confirm: true, ConfirmText: "Open a " + e.Title + " shell with access to the " + e.Title + " daemon?"})
+		out = append(out, plugin.Action{ID: e.id("engine.shell"), Label: e.Title + " shell", Icon: plugin.Lucide("terminal"), RouteID: e.id("engine.shell"), Open: plugin.OpenDock, Panel: plugin.PanelTerminal, Params: map[string]string{"cols": "80", "rows": "24"}, Config: plugin.TerminalConfig{Zoom: true, Search: true, Shell: plugin.TerminalShellPOSIX}, Confirm: true, ConfirmText: "Open a " + e.Title + " shell with access to the " + e.Title + " daemon?"})
 	}
 	return append(out, e.ExtraActions...)
 }

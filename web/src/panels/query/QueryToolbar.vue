@@ -339,6 +339,7 @@ const shownControls = computed(() =>
           severity="secondary"
           :disabled="!canRun"
           class="!hidden @3xl:!inline-flex"
+          aria-label="Explain"
           :aria-keyshortcuts="ariaShortcut('explain')"
           data-test="query-explain-button"
           @click="emit('explain', false)"

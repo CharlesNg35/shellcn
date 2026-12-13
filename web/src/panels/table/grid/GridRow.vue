@@ -3,7 +3,7 @@ import { ref, watch } from "vue";
 import Button from "primevue/button";
 import Checkbox from "primevue/checkbox";
 import AppIcon from "@/components/AppIcon.vue";
-import { gridClasses } from "@/primevue/preset";
+import { checkbox, gridClasses } from "@/primevue/preset";
 import {
   ColumnType,
   type Column as ColumnSpec,
@@ -11,6 +11,8 @@ import {
 } from "@/types/projection";
 import StatusBadge from "../../shared/StatusBadge.vue";
 import BoolValue from "../../shared/BoolValue.vue";
+import ListChips from "../../shared/ListChips.vue";
+import { listItems } from "../../shared/listValue";
 import { boolValue } from "../../specialized/objectDetailFormat";
 import GridCellEditor from "./GridCellEditor.vue";
 import { useGrid } from "./gridContext";
@@ -75,7 +77,16 @@ const CELL = gridClasses.bodyCell;
       :style="g.selectBinding.value.style"
       data-selection-cell
     >
+      <!-- A row mounting mid-scroll draws the box alone; the real checkbox,
+           the costliest part of a row to mount, follows when scrolling pauses. -->
+      <span v-if="bare" aria-hidden="true" :class="checkbox.root">
+        <span
+          :class="checkbox.box"
+          :data-p="selected ? 'checked' : undefined"
+        />
+      </span>
       <Checkbox
+        v-else
         binary
         :model-value="selected"
         aria-label="Select row"
@@ -114,6 +125,11 @@ const CELL = gridClasses.bodyCell;
           :value="row[col.key]"
           :text="g.display(row, col)"
           :severities="col.severities"
+        />
+        <ListChips
+          v-else-if="col.type === ColumnType.List && listItems(row[col.key])"
+          :items="listItems(row[col.key])!"
+          :max="3"
         />
         <BoolValue
           v-else-if="boolValue(row[col.key], col.type) !== null"

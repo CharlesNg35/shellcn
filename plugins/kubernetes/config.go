@@ -28,7 +28,7 @@ func configSchema() plugin.Schema {
 					Key: "kubeconfig", Label: "Kubeconfig", Type: plugin.FieldTextarea,
 					Required: true, Secret: true, VisibleWhen: &direct,
 					Placeholder: "apiVersion: v1\nkind: Config\nclusters: …",
-					Help:        "Paste a kubeconfig. Its server URL, CA, and credentials are used to reach the cluster. Exec credential plugins are not allowed.",
+					Help:        "Paste a self-contained kubeconfig: its server URL, CA and credentials are used to reach the cluster. Use the inline forms (token, certificate-authority-data, client-certificate-data, client-key-data); file paths, exec plugins, auth-providers and proxy-url are rejected. kubectl config view --raw --flatten --minify prints a kubeconfig in this form.",
 				},
 				{
 					Key: "context", Label: "Context", Type: plugin.FieldText, VisibleWhen: &direct,

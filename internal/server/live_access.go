@@ -12,6 +12,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/charlesng35/shellcn/internal/auth"
 	"github.com/charlesng35/shellcn/internal/models"
 	"github.com/charlesng35/shellcn/internal/policy"
 	"github.com/charlesng35/shellcn/internal/session"
@@ -260,6 +261,11 @@ func (a *accessLookup) verdict(ctx context.Context, ls *liveStream) (denied, loo
 		return fmt.Errorf("%w: user gone", plugin.ErrForbidden), nil
 	} else if err != nil {
 		return nil, err
+	}
+	// A stream can register just after its browser session signed out, too late
+	// for the sign-out to find it, so the check itself looks at the session.
+	if ls.authSession != "" && a.s.deps.SessionMgr != nil && a.s.deps.SessionMgr.RevokedDigest(auth.SessionDigest(ls.authSession)) {
+		return fmt.Errorf("%w: signed out", plugin.ErrUnauthorized), nil
 	}
 	if ls.authSession != "" && user.SessionVersion != ls.sessionVersion {
 		return fmt.Errorf("%w: the session that opened this stream has ended", plugin.ErrUnauthorized), nil

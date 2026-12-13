@@ -15,6 +15,8 @@ import { drawerRoot } from "../primevue/preset";
 import { useAiChatStore } from "../stores/aiChat";
 import { useAiProvidersStore } from "../stores/aiProviders";
 import { registerConnectionCleanup } from "../stores/connectionCleanup";
+import { useToast } from "primevue/usetoast";
+import { withAction } from "../composables/toastAction";
 
 const props = defineProps<{
   connectionId: string;
@@ -31,6 +33,53 @@ const visible = computed(
   () => aiProviders.available && props.connected && props.aiMode !== "disabled",
 );
 const chatState = computed(() => aiChat.state(props.connectionId));
+const awaitingApproval = computed(() =>
+  Boolean(chatState.value.pendingConfirm),
+);
+const launcherLabel = computed(() => {
+  if (open.value) return "Close AI assistant";
+  return awaitingApproval.value
+    ? "Open AI assistant, an action is waiting for approval"
+    : "Open AI assistant";
+});
+const launcherTitle = computed(() =>
+  awaitingApproval.value && !open.value ? launcherLabel.value : "AI assistant",
+);
+const panel = ref<{ focusEntry: () => void } | null>(null);
+const toast = useToast();
+
+// A pending action holds the turn until it is answered. Whenever one waits
+// with the drawer closed (it arrived while closed, or the drawer was closed on
+// it), say so once per action and keep a marker on the launcher.
+let announcedToolId = "";
+watch(
+  () =>
+    awaitingApproval.value && !open.value
+      ? (chatState.value.pendingConfirm?.toolId ?? "")
+      : "",
+  (toolId) => {
+    if (!toolId || toolId === announcedToolId) return;
+    announcedToolId = toolId;
+    toast.add(
+      withAction(
+        {
+          severity: "warn",
+          summary: "Assistant action waiting for approval",
+          detail:
+            "The assistant is paused until you approve or reject the action.",
+          life: 10_000,
+        },
+        { label: "Open assistant", run: openAssistant },
+      ),
+    );
+  },
+);
+
+function openAssistant(): void {
+  open.value = true;
+  opened.value = true;
+}
+
 const drawerDismissable = computed(
   () => chatState.value.runState === "idle" && !chatState.value.pendingConfirm,
 );
@@ -115,11 +164,18 @@ watch(visible, (next) => {
     text
     rounded
     severity="secondary"
-    title="AI assistant"
-    :aria-label="open ? 'Close AI assistant' : 'Open AI assistant'"
+    :title="launcherTitle"
+    class="relative"
+    :aria-label="launcherLabel"
     @click="toggle"
   >
     <AppIcon :icon="{ type: 'lucide', value: 'sparkles' }" :size="17" />
+    <span
+      v-if="awaitingApproval && !open"
+      class="absolute top-1 right-1 h-2 w-2 rounded-full bg-amber-500 ring-2 ring-surface-0 dark:ring-surface-900"
+      aria-hidden="true"
+      data-test="ai-awaiting-approval"
+    />
   </Button>
 
   <Drawer
@@ -132,9 +188,11 @@ watch(visible, (next) => {
       header: 'hidden',
       content: 'flex min-h-0 flex-1 flex-col p-0',
     }"
+    @after-show="panel?.focusEntry()"
   >
     <AiChatPanel
       v-if="opened"
+      ref="panel"
       :connection-id="connectionId"
       class="h-full"
       @close="open = false"

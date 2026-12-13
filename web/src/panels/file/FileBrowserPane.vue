@@ -44,10 +44,15 @@ import { useFileStats } from "./composables/useFileStats";
 import { useFileView } from "./composables/useFileView";
 import { useFolderHistory } from "./composables/useFolderHistory";
 import { useFileNavigation } from "./composables/useFileNavigation";
+import { useFollowShell } from "./composables/useFollowShell";
+import FileFollowShell from "./FileFollowShell.vue";
+import FileFollowPaused from "./FileFollowPaused.vue";
+import AppAlert from "@/components/AppAlert.vue";
 import { useFileUploads } from "./composables/useFileUploads";
 import { usePaneDrop } from "./composables/usePaneDrop";
 import { useSearchNavigation } from "./composables/useSearchNavigation";
 import { usePaneKeys } from "./composables/usePaneKeys";
+import { PanelCommand, usePanelCommand } from "@/composables/panelCommands";
 
 export interface PanePeer {
   cwd: string;
@@ -231,11 +236,23 @@ async function openEntry(entry: FileEntry): Promise<void> {
   });
 }
 
+// Nothing in the pane would be lost or interrupted by reloading or moving.
+const idle = () =>
+  !preview.dirty.value && !mutating.value && !actions.anyOpen.value;
+
+const shell = useFollowShell({
+  connectionId: () => props.connectionId,
+  resource: () => props.resource,
+  cwd,
+  go: nav.go,
+  canMove: idle,
+});
+const shellFollowing = shell.following;
+
 useConnectionInvalidationRefresh({
   connectionId: () => props.connectionId,
   refresh,
-  canRefresh: () =>
-    !preview.dirty.value && !mutating.value && !actions.anyOpen.value,
+  canRefresh: idle,
 });
 
 function downloadSelected(): void {
@@ -251,6 +268,12 @@ const crumbs = ref<InstanceType<typeof FileCrumbs> | null>(null);
 function editPath(): void {
   void crumbs.value?.edit();
 }
+
+const locationCommand = usePanelCommand(
+  panelEl,
+  PanelCommand.Location,
+  editPath,
+);
 
 const onPanelKeydown = usePaneKeys({
   editPath,
@@ -354,7 +377,10 @@ defineExpose({
     ref="panelEl"
     class="relative flex h-full min-w-0 flex-col"
     @keydown="onPanelKeydown"
-    @focusin="emit('focus')"
+    @focusin="
+      locationCommand.focused();
+      emit('focus');
+    "
   >
     <FileDropOverlay
       :active="uploads.dropActive.value"
@@ -428,7 +454,32 @@ defineExpose({
       @refresh="nav.go(cwd)"
       @search="searchNav.start"
       @toggle-dual="emit('toggle-dual')"
+    >
+      <FileFollowShell
+        v-if="shell.reported.value"
+        v-model="shellFollowing"
+        :folder="shell.folder.value"
+        :remote-host="shell.remoteHost.value"
+      />
+    </FileToolbar>
+
+    <FileFollowPaused
+      :host="shell.following.value ? shell.remoteHost.value : null"
     />
+
+    <div
+      v-if="shell.hint.value"
+      class="shrink-0 border-b border-surface-200 px-3 py-2 dark:border-surface-800"
+      data-test="follow-shell-hint"
+    >
+      <AppAlert
+        title="The terminal reports its folder"
+        closable
+        @close="shell.dismissHint"
+      >
+        Turn on Follow terminal to keep Files in the same folder as your shell.
+      </AppAlert>
+    </div>
 
     <FileAlerts
       v-model:upload-warning="transfers.warning.value"

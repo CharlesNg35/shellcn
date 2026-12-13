@@ -221,7 +221,9 @@ guarantees the concrete `Session` type per protocol, so
 A handler that performs several kinds of operation in one request (an LDIF
 import that adds, renames, deletes and sets passwords) checks each extra
 permission with `rc.Require(permission, risk)`. The core attaches the same
-connection policy it applied to the route. Without that policy attached,
+connection policy it applied to the route, at no less than the route's own
+risk: a lower risk passed to `Require` is raised to the route's. Without that
+policy attached,
 `Require` refuses (it fails closed). Such a handler validates the whole request
 first and changes nothing when any part is invalid or not permitted.
 
@@ -791,6 +793,9 @@ identically — the data differs, the renderer does not.
   no `Severities` from the resource's list column with the same key. An empty
   badge renders as a plain "—", never an empty pill. `number`/`percent` columns
   set `Precision`.
+- **List columns** (`ColumnList`) show a list of names as chips, in a table the
+  first three and a "+N" chip naming the rest, in object detail all of them,
+  wrapped. Filters, search and copy read the items joined with ", ".
 - **Object detail** lays properties out in two columns on wide panes (JSON,
   usage and long values span both), shows `datetime`/`relative_time` fields as
   a relative age with the absolute time on hover (only Go's zero time `0001-01-01T00:00:00Z` reads "—"; the Unix epoch and old dates are real data, and data grids always show dates as stored), and
@@ -930,7 +935,9 @@ has ended."), which viewers treat as final (no Reconnect; the connection shows
 as disconnected once the server confirms), and leaves exactly one denied audit
 row however many checks reach that verdict. The plugin sessions its user may no
 longer use are closed too. Signing out ends the streams that browser session
-opened; the same user's other devices keep theirs.
+opened; the same user's other devices keep theirs. The check itself treats a
+signed-out browser session as ended, so a stream that registers just after the
+sign-out still ends at its first check.
 
 When the store cannot answer, the two kinds of check differ on purpose. The
 periodic check fails open, so a database failover does not cut every terminal,

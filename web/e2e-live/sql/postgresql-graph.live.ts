@@ -1,5 +1,6 @@
 import { statSync } from "node:fs";
 import type { Page } from "@playwright/test";
+import { expectNoA11yIssues } from "../a11y";
 import { expandTree, expect, main, test } from "../smoke";
 
 async function openRelationships(page: Page, db: string): Promise<void> {
@@ -374,12 +375,33 @@ test("postgresql ER diagram: the selected node is outlined in primary in both th
   await expect(record).toHaveCSS("border-top-color", "rgb(37, 99, 235)");
   await page.evaluate(() => document.documentElement.classList.add("dark"));
   await expect(record).toHaveCSS("border-top-color", "rgb(96, 165, 250)");
+  const background = await main(page)
+    .locator(".graph-canvas")
+    .evaluate((el) => {
+      const probe = document.createElement("div");
+      probe.style.color = "var(--p-surface-950)";
+      el.appendChild(probe);
+      const want = getComputedStyle(probe).color;
+      probe.remove();
+      return { want, got: getComputedStyle(el).backgroundColor };
+    });
+  expect(background.got).toBe(background.want);
   await expect(main(page).locator(".vue-flow__minimap")).not.toHaveCSS(
     "background-color",
     "rgb(255, 255, 255)",
   );
   await main(page).screenshot({
     path: testInfo.outputPath("selected-dark.png"),
+  });
+  await page.evaluate(() => document.documentElement.classList.remove("dark"));
+  const dimmed = main(page)
+    .locator(".vue-flow__node")
+    .filter({
+      has: page.locator(".record-node:not(.record-node-selected)"),
+    });
+  await expect(dimmed.first()).toHaveCSS("opacity", "1");
+  await expectNoA11yIssues(page, "ER diagram with a node selected", {
+    include: ".graph-canvas",
   });
   await page.evaluate(() => document.documentElement.classList.remove("dark"));
   await page.keyboard.press("Escape");

@@ -92,7 +92,11 @@ func TestLosingAccessEndsTheUsersLiveStreams(t *testing.T) {
 		}
 		expectAccessEnded(t, c, "the grantee's stream after the revoke")
 		expectStillOpen(t, owner, "the owner's stream")
-		if _, ok := h.pluginSessions.Status(session.Key{ConnectionID: "c-op", ActorScope: "viewer"}); ok {
+		// The recheck ends the streams first, then closes the sessions they lost.
+		if !waitUntil(t, 3*time.Second, func() bool {
+			_, ok := h.pluginSessions.Status(session.Key{ConnectionID: "c-op", ActorScope: "viewer"})
+			return !ok
+		}) {
 			t.Fatal("the grantee's upstream session outlived the revoked grant")
 		}
 		if _, ok := h.pluginSessions.Status(session.Key{ConnectionID: "c-op", ActorScope: "op"}); !ok {
@@ -113,7 +117,10 @@ func TestLosingAccessEndsTheUsersLiveStreams(t *testing.T) {
 		}
 		expectAccessEnded(t, c, "a deactivated user's stream")
 		expectStillOpen(t, other, "another user's stream")
-		if _, ok := h.pluginSessions.Status(session.Key{ConnectionID: "c-op", ActorScope: "op2"}); ok {
+		if !waitUntil(t, 3*time.Second, func() bool {
+			_, ok := h.pluginSessions.Status(session.Key{ConnectionID: "c-op", ActorScope: "op2"})
+			return !ok
+		}) {
 			t.Fatal("a deactivated user's upstream session stayed open")
 		}
 	})

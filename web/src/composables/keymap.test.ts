@@ -41,6 +41,11 @@ describe("keymap on Windows and Linux", () => {
   it("never takes keys from a terminal, editor or desktop", () => {
     expect(press({ key: "k", ctrlKey: true }, inside("xterm"))).toBeNull();
     expect(press({ key: "k", ctrlKey: true }, inside("cm-editor"))).toBeNull();
+    // ^L clears the shell's screen; the panel's Location command never takes it.
+    expect(press({ key: "l", ctrlKey: true }, inside("xterm"))).toBeNull();
+    expect(press({ key: "l", ctrlKey: true })?.command).toBe(
+      KeyCommand.Location,
+    );
     expect(
       press({ key: "w", code: "KeyW", altKey: true }, inside("x", "canvas")),
     ).toBeNull();
@@ -74,6 +79,9 @@ describe("keymap on Windows and Linux", () => {
     expect(
       press({ key: "]", code: "BracketRight", altKey: true })?.command,
     ).toBe(KeyCommand.NextTab);
+    expect(press({ key: "\\", code: "Backslash", altKey: true })?.command).toBe(
+      KeyCommand.ToggleTree,
+    );
   });
 
   it("leaves Alt chords to text fields, where AltGr types characters", () => {

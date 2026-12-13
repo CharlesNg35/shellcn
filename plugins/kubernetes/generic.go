@@ -110,9 +110,13 @@ func ListResource(rc *plugin.RequestContext) (any, error) {
 		}
 		return pageWindow(rc, rows, continueCursor(next))
 	}
-	opts := metav1.ListOptions{Limit: listPageSize(k, page.Limit), Continue: continueToken(page.Cursor)}
+	selector, err := controlSelector(rc, k)
+	if err != nil {
+		return nil, err
+	}
+	opts := metav1.ListOptions{Limit: listPageSize(k, page.Limit), Continue: continueToken(page.Cursor), FieldSelector: selector}
 	if inMemory {
-		opts = metav1.ListOptions{Limit: listCap(k)}
+		opts = metav1.ListOptions{Limit: listCap(k), FieldSelector: selector}
 	}
 	ri := s.Dynamic().Resource(k.gvr)
 	var list *unstructured.UnstructuredList

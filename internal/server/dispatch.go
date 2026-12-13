@@ -160,9 +160,13 @@ func (s *Server) authorize(ctx context.Context, user models.User, conn models.Co
 }
 
 // permissionCheck lets a handler check a further permission on the same
-// connection, under the same policy as the route itself.
+// connection, under the same policy as the route itself. The risk is never
+// below the route's own, so a handler cannot weaken the check it escalates to.
 func (s *Server) permissionCheck(res resolved) plugin.PermissionCheck {
 	return func(ctx context.Context, permission string, risk plugin.RiskLevel) error {
+		if risk.Rank() < res.route.Risk.Rank() {
+			risk = res.route.Risk
+		}
 		return s.authorize(ctx, res.user, res.conn, plugin.Route{Permission: permission, Risk: risk})
 	}
 }
@@ -321,6 +325,9 @@ func collectSecretKeys(keys map[string]bool, field plugin.Field) {
 // handleRoute runs a plugin route through authz, session resolve, validation,
 // audit, handler execution, and response normalization.
 func (s *Server) handleRoute(w http.ResponseWriter, r *http.Request) {
+	// Read before the connection loads, so a save landing anywhere between the
+	// load and the dial is seen as a change.
+	settings := s.settingsGeneration(chi.URLParam(r, "id"))
 	res, err := s.resolve(r)
 	if err != nil {
 		// A matched-but-rejected route (bad param, authz) is audited and logged so
@@ -339,7 +346,7 @@ func (s *Server) handleRoute(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if res.route.IsStream() {
-		s.serveStream(w, r, res)
+		s.serveStream(w, r, res, settings)
 		return
 	}
 	// HEAD is allowed on GET routes so players/ServeContent can probe range support.
@@ -710,7 +717,7 @@ func (c *activeConn) touch() {
 	c.lastActive.Store(time.Now().UnixNano())
 }
 
-func (s *Server) serveStream(w http.ResponseWriter, r *http.Request, res resolved) {
+func (s *Server) serveStream(w http.ResponseWriter, r *http.Request, res resolved, settings uint64) {
 	ctx, cancel := routeContext(r.Context(), res.route)
 	defer cancel()
 
@@ -771,6 +778,12 @@ func (s *Server) serveStream(w http.ResponseWriter, r *http.Request, res resolve
 		_ = c.Close(code, reason)
 		return
 	}
+	if s.settingsGeneration(res.conn.ID) != settings {
+		// The session may have dialed with the settings the save replaced.
+		s.deps.Sessions.Close(session.Key{ConnectionID: res.conn.ID, ActorScope: res.user.ID})
+		_ = c.Close(websocket.StatusServiceRestart, settingsChangedReason)
+		return
+	}
 	releaseStream := handle.TrackStream()
 	defer releaseStream()
 	s.auditEvent(ctx, res, models.AuditAllowed, nil)
@@ -826,9 +839,8 @@ func (s *Server) serveStream(w http.ResponseWriter, r *http.Request, res resolve
 	flushStreamWire(wire)
 	ref := telemetry.RequestID(ctx)
 	code, reason, internal := streamEndStatus(err, s.shuttingDown.Load(), ref)
-	if accessEnded.Load() {
-		code, reason, internal = accessEndedStatus, accessEndedReason, false
-	}
+	code, reason, internal = overrideStreamEnd(code, reason, internal,
+		s.settingsGeneration(res.conn.ID) != settings, accessEnded.Load())
 	if internal {
 		s.deps.Logger.Error("stream failed", "ref", ref, "route", res.route.ID, "err", err)
 		s.auditEventParams(ctx, res, models.AuditError, withRef(res.params, ref), err)

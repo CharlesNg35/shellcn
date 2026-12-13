@@ -90,7 +90,8 @@ func databaseResource() plugin.ResourceType {
 		},
 		Actions: plugin.ResourceActions{
 			Toolbar: []string{"mongodb.database.create"},
-			Detail:  []string{"mongodb.collection.create"},
+			Row:     []string{"mongodb.database.drop"},
+			Detail:  []string{"mongodb.collection.create", "mongodb.database.drop"},
 		},
 		Detail: plugin.DetailView{
 			Header: plugin.HeaderSpec{Title: "${resource.name}"},
@@ -412,6 +413,7 @@ func statusSeverities() map[string]plugin.Severity {
 func actions() []plugin.Action {
 	return []plugin.Action{
 		{ID: "mongodb.database.create", Label: "Create database", Icon: plugin.Lucide("plus"), RouteID: "mongodb.database.create"},
+		{ID: "mongodb.database.drop", Label: "Drop database", Icon: plugin.Lucide("trash-2"), RouteID: "mongodb.database.drop", Params: map[string]string{"database": "${resource.uid}"}, Target: "${resource.name}", ConfirmPhrase: "${resource.name}", Confirm: true, ConfirmText: "Every collection, document and index in it is permanently deleted.", OnSuccess: &plugin.ActionSuccess{Navigate: plugin.NavigateList}, EnabledWhen: notSystemDatabase()},
 		{ID: "mongodb.collection.create", Label: "Create collection", Icon: plugin.Lucide("plus"), RouteID: "mongodb.collection.create", Params: map[string]string{"database": "${resource.uid}"}, OnSuccess: &plugin.ActionSuccess{SelectTab: "collections"}},
 		{ID: "mongodb.index.create", Label: "Create index", Icon: plugin.Lucide("plus"), RouteID: "mongodb.index.create", Params: collectionParams(), OnSuccess: &plugin.ActionSuccess{SelectTab: "indexes"}},
 		{ID: "mongodb.index.drop", Label: "Drop index", Icon: plugin.Lucide("trash-2"), RouteID: "mongodb.index.drop", Params: map[string]string{"database": "${record.database}", "collection": "${record.collection}", "name": "${record.name}"}, Confirm: true, OnSuccess: &plugin.ActionSuccess{SelectTab: "indexes"}, Bulk: true, Noun: &plugin.Noun{One: "index", Other: "indexes"}},
@@ -419,4 +421,13 @@ func actions() []plugin.Action {
 		{ID: "mongodb.document.create", Label: "Create document", Icon: plugin.Lucide("plus"), RouteID: "mongodb.document.create", Params: collectionParams(), Open: plugin.OpenDialog, Panel: plugin.PanelCodeEditor, Config: plugin.CodeEditorConfig{Language: "json", InitialContent: "{\n  \"name\": \"value\"\n}", SaveRouteID: "mongodb.document.create", SaveMethod: plugin.MethodPost, SaveParams: collectionParams(), SaveBodyKey: "document"}, OnSuccess: &plugin.ActionSuccess{SelectTab: "documents"}},
 		{ID: "mongodb.document.delete", Label: "Delete document", Icon: plugin.Lucide("trash"), RouteID: "mongodb.document.delete", Params: map[string]string{"id": "${resource.uid}"}, Confirm: true, OnSuccess: &plugin.ActionSuccess{Navigate: plugin.NavigateList}, Bulk: true, Noun: &plugin.Noun{One: "document", Other: "documents"}},
 	}
+}
+
+// notSystemDatabase keeps admin, config and local out of reach of a drop.
+func notSystemDatabase() *plugin.Condition {
+	return &plugin.Condition{AllOf: []plugin.Rule{
+		{Field: "name", Op: plugin.OpNeq, Value: "admin"},
+		{Field: "name", Op: plugin.OpNeq, Value: "config"},
+		{Field: "name", Op: plugin.OpNeq, Value: "local"},
+	}}
 }
