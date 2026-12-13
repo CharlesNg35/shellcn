@@ -114,11 +114,45 @@ func parseDocument(raw string) (bson.D, error) {
 	if raw == "" {
 		return nil, fmt.Errorf("%w: document is empty", plugin.ErrInvalidInput)
 	}
+	if err := checkNesting(raw); err != nil {
+		return nil, err
+	}
 	var doc bson.D
 	if err := bson.UnmarshalExtJSON([]byte(raw), false, &doc); err != nil {
 		return nil, fmt.Errorf("%w: invalid MongoDB Extended JSON: %v", plugin.ErrInvalidInput, err)
 	}
 	return doc, nil
+}
+
+// checkNesting refuses JSON nested deeper than BSON allows. The Extended JSON
+// decoder recurses per level, and a deep enough input overflows the stack,
+// which no recover can catch.
+func checkNesting(raw string) error {
+	depth, inString, escaped := 0, false, false
+	for i := 0; i < len(raw); i++ {
+		c := raw[i]
+		switch {
+		case inString:
+			switch {
+			case escaped:
+				escaped = false
+			case c == '\\':
+				escaped = true
+			case c == '"':
+				inString = false
+			}
+		case c == '"':
+			inString = true
+		case c == '{' || c == '[':
+			depth++
+			if depth > maxNesting {
+				return fmt.Errorf("%w: documents and arrays nest deeper than %d levels", plugin.ErrInvalidInput, maxNesting)
+			}
+		case c == '}' || c == ']':
+			depth--
+		}
+	}
+	return nil
 }
 
 // displayDocument converts a document to plain JSON values for read-only views.

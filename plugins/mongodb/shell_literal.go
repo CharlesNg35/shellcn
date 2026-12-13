@@ -27,13 +27,44 @@ func (e *shellError) Error() string { return e.msg }
 
 func (e *shellError) Unwrap() error { return plugin.ErrInvalidInput }
 
+// shellInt is an integer literal as written. Like mongosh, the command sends
+// it as a double unless NumberInt or NumberLong asks for an integer type; the
+// parser keeps it exact until then so those constructors and cursor methods
+// such as limit() can read it.
+type shellInt int64
+
+// plainNumbers turns the integer literals left in a command into doubles.
+// Input nesting is capped by the parser, so the recursion is bounded.
+func plainNumbers(value any) any {
+	switch v := value.(type) {
+	case shellInt:
+		return float64(v)
+	case bson.D:
+		for i := range v {
+			v[i].Value = plainNumbers(v[i].Value)
+		}
+		return v
+	case bson.A:
+		for i := range v {
+			v[i] = plainNumbers(v[i])
+		}
+		return v
+	}
+	return value
+}
+
 // shellParser reads the subset of mongosh the console accepts: a db call
 // chain whose arguments are literals. Nothing is evaluated, so the input can
 // never run code; it only becomes a command document.
 type shellParser struct {
-	src string
-	pos int
+	src   string
+	pos   int
+	depth int
 }
+
+// maxNesting is BSON's own document depth limit; deeper input is refused
+// before the recursive descent can exhaust the stack.
+const maxNesting = 100
 
 func (p *shellParser) fail(at, length int, format string, args ...any) error {
 	if length <= 0 {
@@ -119,6 +150,11 @@ func (p *shellParser) ident() string {
 }
 
 func (p *shellParser) value() (any, error) {
+	if p.depth >= maxNesting {
+		return nil, p.fail(p.pos, 1, "values nest deeper than %d levels", maxNesting)
+	}
+	p.depth++
+	defer func() { p.depth-- }()
 	switch c := p.peek(); {
 	case c == '{':
 		return p.object()
@@ -312,10 +348,7 @@ done:
 	}
 	if !isFloat {
 		if n, err := strconv.ParseInt(text, 10, 64); err == nil {
-			if n >= math.MinInt32 && n <= math.MaxInt32 {
-				return int32(n), nil
-			}
-			return n, nil
+			return shellInt(n), nil
 		}
 	}
 	f, err := strconv.ParseFloat(text, 64)
@@ -435,10 +468,8 @@ func (p *shellParser) constructor(name string, at int) (any, error) {
 				return nil, p.fail(at, span, "%s %q is not an ISO-8601 date", name, v)
 			}
 			return bson.NewDateTimeFromTime(t), nil
-		case int32:
+		case shellInt:
 			return bson.DateTime(int64(v)), nil
-		case int64:
-			return bson.DateTime(v), nil
 		case float64:
 			return bson.DateTime(int64(v)), nil
 		}
@@ -446,10 +477,8 @@ func (p *shellParser) constructor(name string, at int) (any, error) {
 	case "NumberLong":
 		if len(args) == 1 {
 			switch v := args[0].(type) {
-			case int32:
+			case shellInt:
 				return int64(v), nil
-			case int64:
-				return v, nil
 			case string:
 				if n, err := strconv.ParseInt(v, 10, 64); err == nil {
 					return n, nil
@@ -460,8 +489,10 @@ func (p *shellParser) constructor(name string, at int) (any, error) {
 	case "NumberInt":
 		if len(args) == 1 {
 			switch v := args[0].(type) {
-			case int32:
-				return v, nil
+			case shellInt:
+				if v >= math.MinInt32 && v <= math.MaxInt32 {
+					return int32(v), nil
+				}
 			case string:
 				if n, err := strconv.ParseInt(v, 10, 32); err == nil {
 					return int32(n), nil
@@ -490,9 +521,9 @@ func (p *shellParser) constructor(name string, at int) (any, error) {
 		return bson.Binary{Subtype: bson.TypeBinaryUUID, Data: raw}, nil
 	case "Timestamp":
 		if len(args) == 2 {
-			t, ok1 := args[0].(int32)
-			i, ok2 := args[1].(int32)
-			if ok1 && ok2 && t >= 0 && i >= 0 {
+			t, ok1 := args[0].(shellInt)
+			i, ok2 := args[1].(shellInt)
+			if ok1 && ok2 && t >= 0 && i >= 0 && t <= math.MaxUint32 && i <= math.MaxUint32 {
 				return bson.Timestamp{T: uint32(t), I: uint32(i)}, nil
 			}
 		}

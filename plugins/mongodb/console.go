@@ -142,6 +142,9 @@ func runConsole(parent context.Context, s *Session, database string, req sqldb.Q
 		names[i] = name
 	}
 	for i, cmd := range commands {
+		if s.opts.ReadOnly && runsServerJS(cmd.command) {
+			return sqldb.QueryResult{}, names, &consoleError{err: fmt.Errorf("%w: read-only mode blocks server-side JavaScript ($where, $function, $accumulator)", plugin.ErrForbidden), index: i, span: spans[i]}
+		}
 		if isReadOnlyCommand(cmd.command) {
 			continue
 		}

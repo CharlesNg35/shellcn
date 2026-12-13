@@ -111,6 +111,36 @@ func isReadOnlyCommand(command bson.D) bool {
 	return readOnlyCommands[name]
 }
 
+// serverJSOperators run JavaScript on the server. They cannot write, but they
+// can burn the server's CPU, so a read-only connection refuses them.
+var serverJSOperators = map[string]bool{"$where": true, "$function": true, "$accumulator": true}
+
+// runsServerJS reports a server-side JavaScript operator anywhere in value.
+// Input nesting is capped before it gets here, so the recursion is bounded.
+func runsServerJS(value any) bool {
+	switch v := value.(type) {
+	case bson.D:
+		for _, e := range v {
+			if serverJSOperators[e.Key] || runsServerJS(e.Value) {
+				return true
+			}
+		}
+	case bson.M:
+		for k, inner := range v {
+			if serverJSOperators[k] || runsServerJS(inner) {
+				return true
+			}
+		}
+	case bson.A:
+		for _, inner := range v {
+			if runsServerJS(inner) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func lookup(doc bson.D, key string) any {
 	for _, e := range doc {
 		if e.Key == key {

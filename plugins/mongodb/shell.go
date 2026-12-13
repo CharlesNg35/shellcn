@@ -2,6 +2,7 @@ package mongodb
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -39,6 +40,7 @@ func translateShell(statement string) (shellCommand, error) {
 	if !p.eof() {
 		return shellCommand{}, p.fail(p.pos, len(statement)-p.pos, "unexpected text after the statement")
 	}
+	cmd.command = plainNumbers(cmd.command).(bson.D)
 	return cmd, nil
 }
 
@@ -224,6 +226,21 @@ func (p *shellParser) collectionCall(coll string) (shellCommand, error) {
 		return nil
 	}
 	doc := func(i int, what string) (bson.D, error) { return p.docArg(args, argAt, i, what) }
+	// options reads an options document that must not restate what the
+	// method's own arguments already set; the server would only answer with a
+	// cryptic duplicate-field error.
+	options := func(i int, reserved ...string) (bson.D, error) {
+		opts, err := doc(i, "options")
+		if err != nil {
+			return nil, err
+		}
+		for _, e := range opts {
+			if slices.Contains(reserved, e.Key) {
+				return nil, p.fail(argAt[i], 1, "%s options cannot set %q: it comes from the method's arguments", method, e.Key)
+			}
+		}
+		return opts, nil
+	}
 	required := func(i int, what string) (bson.D, error) {
 		if i >= len(args) {
 			return nil, p.fail(at, len(method), "%s needs a %s", method, what)
@@ -265,7 +282,7 @@ func (p *shellParser) collectionCall(coll string) (shellCommand, error) {
 			pipeline = list
 		}
 		cmd := bson.D{{Key: "aggregate", Value: coll}, {Key: "pipeline", Value: pipeline}}
-		opts, err := doc(1, "options")
+		opts, err := options(1, "aggregate", "pipeline")
 		if err != nil {
 			return shellCommand{}, err
 		}
@@ -345,7 +362,7 @@ func (p *shellParser) collectionCall(coll string) (shellCommand, error) {
 		default:
 			return shellCommand{}, p.fail(argAt[1], 1, "the update must be a document or a pipeline")
 		}
-		opts, err := doc(2, "options")
+		opts, err := options(2, "q", "u", "multi")
 		if err != nil {
 			return shellCommand{}, err
 		}
@@ -364,7 +381,7 @@ func (p *shellParser) collectionCall(coll string) (shellCommand, error) {
 		if method == "deleteOne" {
 			limit = 1
 		}
-		opts, err := doc(1, "options")
+		opts, err := options(1, "q", "limit")
 		if err != nil {
 			return shellCommand{}, err
 		}
@@ -378,7 +395,7 @@ func (p *shellParser) collectionCall(coll string) (shellCommand, error) {
 		if err != nil {
 			return shellCommand{}, err
 		}
-		opts, err := doc(1, "options")
+		opts, err := options(1, "key")
 		if err != nil {
 			return shellCommand{}, err
 		}
@@ -489,6 +506,8 @@ func (p *shellParser) noChain(allowed ...string) error {
 
 func wholeNumber(v any) (int64, bool) {
 	switch n := v.(type) {
+	case shellInt:
+		return int64(n), true
 	case int32:
 		return int64(n), true
 	case int64:
