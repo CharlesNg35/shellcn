@@ -459,7 +459,7 @@ describe("ObjectDetailPanel density and detail", () => {
     expect(w.emitted("select")).toEqual([[{ [ROW_REF]: owner }]]);
   });
 
-  it("renders a lone section flat and without its refresh bar inside a dashboard card", async () => {
+  it("renders sections flat and without a refresh bar inside a dashboard card", async () => {
     fetchDoc.mockResolvedValue({ version: "28.5" });
     const config = {
       sections: [
@@ -474,6 +474,7 @@ describe("ObjectDetailPanel density and detail", () => {
       },
     });
     const card = mount(ObjectDetailPanel, opts(true));
+    expect(card.findComponent({ name: "Panel" }).exists()).toBe(false);
     await flushPromises();
     expect(card.find('[data-test="object-detail-flat"]').text()).toContain(
       "28.5",

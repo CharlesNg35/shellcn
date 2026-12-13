@@ -54,10 +54,7 @@ const SELF_REFRESHING = new Set<PanelType>([
   "kv",
   "document",
 ]);
-// A compact table drops its own refresh, so the card header carries it.
-const reloadable = computed(
-  () => !SELF_REFRESHING.has(props.panel) || props.config.compact === true,
-);
+const reloadable = computed(() => !SELF_REFRESHING.has(props.panel));
 // These panels are as tall as their content; the others scroll inside a
 // fixed-height card.
 const CONTENT_SIZED = new Set<PanelType>(["metrics", "object_detail"]);
