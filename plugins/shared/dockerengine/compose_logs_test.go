@@ -31,7 +31,7 @@ func TestComposeSourcesNameByServiceUnlessScaled(t *testing.T) {
 	}
 }
 
-func composeDaemon(t *testing.T) *Session {
+func composeLogsDaemon(t *testing.T) *Session {
 	t.Helper()
 	backlog := map[string][]string{
 		"w1": {"2026-01-01T00:00:01Z web one", "2026-01-01T00:00:03Z web three"},
@@ -120,7 +120,7 @@ func composeDaemon(t *testing.T) *Session {
 }
 
 func TestComposeLogsMergeByTimeAndReattachARestartedService(t *testing.T) {
-	s := composeDaemon(t)
+	s := composeLogsDaemon(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	client := &logCapture{ctx: ctx}
