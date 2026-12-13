@@ -64,7 +64,9 @@ test("docker depth: bulk stop and start over selected containers", async ({
   for (const name of ["live-bulk-1", "live-bulk-2"]) {
     await row(page, name).getByRole("checkbox").check();
   }
-  await main(page).getByRole("button", { name: "Lifecycle" }).click();
+  await main(page)
+    .getByRole("button", { name: "Lifecycle", exact: true })
+    .click();
   await page.getByRole("menuitem", { name: /^Stop/ }).click();
   const confirm = page.getByRole("dialog");
   if (await confirm.isVisible().catch(() => false)) {
@@ -202,7 +204,7 @@ test("swarm depth: secrets and configs with their services, one-click node avail
 
   await openTreeItem(page, "Configs");
   await expectRow(page, "live-conf");
-  await row(page, "live-conf").getByRole("cell").nth(1).click();
+  await row(page, "live-conf").getByRole("gridcell").nth(1).click();
   await main(page).getByRole("tab", { name: "Data" }).click();
   await expect(main(page).getByText("listen 80;")).toBeVisible({
     timeout: 20_000,
@@ -213,7 +215,9 @@ test("swarm depth: secrets and configs with their services, one-click node avail
   await expectRow(page, /ready/i);
   const node = grid(page).getByRole("row").nth(1);
   await node.getByRole("checkbox").check();
-  await main(page).getByRole("button", { name: "Availability" }).click();
+  await main(page)
+    .getByRole("button", { name: "Availability", exact: true })
+    .click();
   await page.getByRole("menuitem", { name: "Drain" }).click();
   const confirm = page.getByRole("dialog");
   const phrase = confirm.getByRole("textbox");
