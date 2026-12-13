@@ -10,7 +10,12 @@ import {
   watch,
 } from "vue";
 import Button from "primevue/button";
-import { useDebounceFn, useElementSize, useTimeoutFn } from "@vueuse/core";
+import {
+  useDebounceFn,
+  useElementSize,
+  useElementVisibility,
+  useTimeoutFn,
+} from "@vueuse/core";
 import ContextMenu from "primevue/contextmenu";
 import Message from "primevue/message";
 import Select from "primevue/select";
@@ -126,12 +131,14 @@ const {
   record: props.record,
 });
 
-const output = new TerminalOutput(sendFlowSignal);
+const output = new TerminalOutput(sendFlowSignal, (bytes) =>
+  sendControl({ type: "ack", bytes }),
+);
 const { status, error, closeCode, failureStatus, send, reconnect } = useStream(
   props.connectionId,
   streamSource,
   { resource: props.resource, record: props.record },
-  (frame) => output.write(frame),
+  (data, frame) => output.write(data, frame),
   { keySuffix: props.streamKeySuffix, replayBytes: TERMINAL_REPLAY_BYTES },
 );
 const input = usePendingInput(status, send);
@@ -149,6 +156,10 @@ const confirm = useTerminalConfirm(
 );
 
 const container = ref<HTMLElement | null>(null);
+// A terminal in a hidden tab or pane keeps its session but takes its output
+// slowly, so it cannot starve the one being watched.
+const onScreen = useElementVisibility(container, { initialValue: true });
+watch(onScreen, (visible) => output.setVisible(visible), { immediate: true });
 // Unlike hadSession, a control switch does not reset this: the pane did reach
 // the server once.
 const everOpened = ref(false);

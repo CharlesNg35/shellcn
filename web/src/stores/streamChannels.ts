@@ -1,6 +1,7 @@
 import { defineStore } from "pinia";
 import { reactive } from "vue";
 import { RingBuffer } from "@/lib/ringBuffer";
+import { utf8Length } from "@/lib/utf8";
 import {
   STREAM_CHANNEL_BUFFER_LIMIT,
   STREAM_CHANNEL_RELEASE_GRACE_MS,
@@ -32,6 +33,11 @@ export interface SocketLike {
 export interface StreamFrame {
   data: string;
   receivedAt: number;
+  // The socket that delivered it, and the UTF-8 bytes that socket had
+  // delivered once this frame was in: what a client acknowledges to the
+  // server's flow control.
+  socket?: number;
+  end?: number;
 }
 
 export interface ChannelOptions {
@@ -42,6 +48,7 @@ export interface ChannelOptions {
 }
 
 const WS_OPEN = 1;
+let socketSeq = 0;
 const DEFAULT_SEND_WAIT_ATTEMPTS = 40;
 const DEFAULT_SEND_WAIT_MS = 50;
 
@@ -59,6 +66,8 @@ interface Channel {
   bufferBytes?: number;
   // UTF-16 code units held in `buffer`.
   buffered: number;
+  // UTF-8 bytes the current socket has delivered.
+  received: number;
   refs: number;
   graceTimer?: ReturnType<typeof setTimeout>;
   title?: string;
@@ -117,6 +126,7 @@ export const useStreamChannelsStore = defineStore("streamChannels", () => {
       buffer: new RingBuffer<StreamFrame>(bufferLimit(options)),
       bufferBytes: options.bufferBytes,
       buffered: 0,
+      received: 0,
       refs: 0,
       title: options.title,
     };
@@ -138,6 +148,8 @@ export const useStreamChannelsStore = defineStore("streamChannels", () => {
     previous?.close();
     const socket = factory();
     channel.socket = socket;
+    channel.received = 0;
+    const socketId = ++socketSeq;
     statuses[key] = ChannelStatus.Connecting;
     delete reasons[key];
     delete closeCodes[key];
@@ -167,9 +179,13 @@ export const useStreamChannelsStore = defineStore("streamChannels", () => {
     });
     socket.addEventListener("message", (ev) => {
       if (!isCurrent(key, channel, socket)) return;
+      const data = frameText(ev);
+      channel.received += utf8Length(data);
       const frame: StreamFrame = {
-        data: frameText(ev),
+        data,
         receivedAt: Date.now(),
+        socket: socketId,
+        end: channel.received,
       };
       remember(channel, frame);
       for (const fn of channel.listeners) fn(frame.data, frame);
