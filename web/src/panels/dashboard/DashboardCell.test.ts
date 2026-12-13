@@ -5,6 +5,12 @@ import { flushPromises, mount } from "@vue/test-utils";
 import DashboardGrid from "./DashboardGrid.vue";
 import type { DashboardCell } from "@/types/projection";
 
+vi.mock("@/api/preferences", () => ({
+  getPreference: vi.fn(async () => undefined),
+  setPreference: vi.fn(async () => ({})),
+  deletePreference: vi.fn(async () => undefined),
+}));
+
 const observers: FakeObserver[] = [];
 class FakeObserver {
   targets: Element[] = [];
@@ -70,7 +76,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 function mountGrid(list: DashboardCell[] = cells) {
   return mount(DashboardGrid, {
-    props: { connectionId: "c1", cells: list },
+    props: { connectionId: "c1", cells: list, layoutKey: "dashboard.test" },
     global: { stubs: { AppIcon: true, PanelHost: PanelHostStub } },
     attachTo: document.body,
   });

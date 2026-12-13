@@ -1,8 +1,14 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { mount } from "@vue/test-utils";
 import DashboardPanel from "./DashboardPanel.vue";
 import PanelHost from "../core/PanelHost.vue";
 import type { DashboardPanelConfig } from "@/types/projection";
+
+vi.mock("@/api/preferences", () => ({
+  getPreference: vi.fn(async () => undefined),
+  setPreference: vi.fn(async () => ({})),
+  deletePreference: vi.fn(async () => undefined),
+}));
 
 const config: DashboardPanelConfig = {
   cells: [

@@ -1,0 +1,4 @@
+project: gateway
+kind: Added
+body: 'Dashboards have an arrange mode: move and resize panels with the mouse or keyboard (with screen-reader announcements), and each user''s layout is saved per connection and can be reset.'
+time: 2026-12-14T00:00:18.653259211Z

@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"hash/fnv"
 	"strings"
 	"sync"
 	"time"
@@ -624,14 +625,23 @@ func (s *gormPreferenceStore) List(ctx context.Context, userID, connectionID, pr
 	return list, err
 }
 
-var preferenceUserLocks sync.Map
+// preferenceLocks serialize a user's preference writes in this process. A
+// fixed set picked by hashing the user id stays bounded however many users
+// write, at the cost of two users now and then sharing one.
+var preferenceLocks [64]sync.Mutex
+
+func preferenceLock(userID string) *sync.Mutex {
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(userID))
+	return &preferenceLocks[h.Sum32()%uint32(len(preferenceLocks))]
+}
 
 func (s *gormPreferenceStore) Put(ctx context.Context, p *models.Preference, limit int) error {
 	// The process lock covers SQLite, which has no row locks; the user row lock
 	// covers other instances on a shared database.
-	mu, _ := preferenceUserLocks.LoadOrStore(p.UserID, &sync.Mutex{})
-	mu.(*sync.Mutex).Lock()
-	defer mu.(*sync.Mutex).Unlock()
+	mu := preferenceLock(p.UserID)
+	mu.Lock()
+	defer mu.Unlock()
 	p.UpdatedAt = time.Now()
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var owner []models.User

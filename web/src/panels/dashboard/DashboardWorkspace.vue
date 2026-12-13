@@ -29,6 +29,7 @@ function resolveCellPanel(cell: DashboardCell): TabDef["panel"] {
   <DashboardGrid
     :connection-id="props.connectionId"
     :cells="props.tabs"
+    layout-key="dashboard.connection"
     :actions="props.actions"
     :resolve-config="resolveCellConfig"
     :resolve-panel="resolveCellPanel"
