@@ -201,6 +201,10 @@ func (s *capturePluginStorage) Delete(context.Context, store.PluginStorageFilter
 	return nil
 }
 
+func (s *capturePluginStorage) DeleteByConnection(context.Context, string) error {
+	return nil
+}
+
 func (s *capturePluginStorage) List(_ context.Context, f store.PluginStorageFilter) ([]models.PluginStorageItem, error) {
 	s.lastFilter = f
 	return []models.PluginStorageItem{s.item}, nil

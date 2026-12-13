@@ -558,9 +558,10 @@ Like mongosh, a plain number is sent as a double; `NumberInt` and `NumberLong`
 ask for integer types. Values nest at most 100 levels deep, in shell syntax and
 in Extended JSON alike, and an options argument cannot restate what the method
 sets itself (`multi`, `limit`, `pipeline`, ...). Read-only mode, confirmation and
-audit see the translated command; read-only mode also refuses server-side
-JavaScript (`$where`, `$function`, `$accumulator`). A `find` without `.limit()`
-returns 50 documents.
+audit see the translated command. Read-only mode also refuses server-side
+JavaScript (`$where`, `$function`, `$accumulator`, at any depth), in the console,
+in the Documents filter and in document reads alike. A `find` without `.limit()` returns 50
+documents.
 
 *Query history and saved queries.* The core keeps each user's query-editor
 history and saved queries per connection (`/api/connections/{id}/query-history`
@@ -573,8 +574,14 @@ write; 500 saved queries; 256 KiB per query). Re-running the newest query of the
 same scope moves it up instead of adding a duplicate. The scope is an opaque key
 the editor chooses (for example the route and database) to filter history. The
 list is paged in the store (`limit`, `before` cursor), and a search decrypts one
-batch at a time until the page is full. Deleting a connection deletes its history
-and saved queries.
+batch at a time until the page is full.
+
+*Deleting a connection* deletes everything users kept on it
+(`Store.DeleteConnectionData`): grants, placements, plugin storage, AI chats and
+their messages, query history and saved queries. Audit entries, recordings and
+revoked agent enrollments stay as the record of what happened. A store test seeds
+every model with a `connection_id` column and fails when a new one is neither
+deleted nor listed as kept with a reason.
 
 *Query console.* `QueryEditorConfig` adds three generic switches. `runAtCursor`
 lets the editor send the whole text plus a UTF-16 `cursor` offset; the server picks

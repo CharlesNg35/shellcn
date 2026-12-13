@@ -1,3 +1,5 @@
+import { resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import type { Locator, Page } from "@playwright/test";
 import { live } from "./env";
 import { snap, snapCurrent } from "./snap";
@@ -463,5 +465,54 @@ test.describe("MongoDB shell", () => {
     if (await reconnect.isVisible()) await reconnect.click();
     await expect(runButton(page, "Run")).toBeEnabled({ timeout: 30_000 });
     await alive();
+  });
+});
+
+// Reads the slot's own control-plane database, read-only, so the check sees
+// rows the API no longer exposes.
+function connectionRows(connectionId: string): Record<string, number> {
+  const db = new DatabaseSync(resolve(live.stateDir, "data/shellcn.db"), {
+    readOnly: true,
+  });
+  try {
+    const counts: Record<string, number> = {};
+    for (const table of [
+      "query_history_entries",
+      "saved_queries",
+      "ai_conversations",
+      "plugin_storage_items",
+      "grants",
+      "connection_placements",
+    ]) {
+      const row = db
+        .prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE connection_id = ?`)
+        .get(connectionId) as { n: number };
+      counts[table] = Number(row.n);
+    }
+    return counts;
+  } finally {
+    db.close();
+  }
+}
+
+test.describe("Deleting a console connection", () => {
+  test("removes its query history and every other connection-scoped row", async ({
+    page,
+  }) => {
+    await openConnection(page, mongoName);
+    const id = new URL(page.url()).pathname.split("/c/")[1]?.split("/")[0];
+    expect(id).toBeTruthy();
+    expect(connectionRows(id!).query_history_entries).toBeGreaterThan(0);
+
+    await main(page).getByRole("button", { name: "Delete connection" }).click();
+    await page
+      .getByRole("alertdialog")
+      .getByRole("button", { name: "Delete", exact: true })
+      .click();
+    await expect(page.getByText("Connection deleted")).toBeVisible();
+
+    await expect
+      .poll(() => Object.values(connectionRows(id!)).every((n) => n === 0))
+      .toBe(true);
   });
 });

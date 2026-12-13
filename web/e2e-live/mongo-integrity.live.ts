@@ -93,6 +93,44 @@ test("read-only mode blocks an aggregate that writes with $out", async ({
   await expect(page.getByRole("main").getByText("No rows.")).toBeVisible();
 });
 
+test("read-only mode refuses server-side JavaScript in the Documents filter", async ({
+  page,
+  issues,
+}) => {
+  // Each refused filter is the server's 403.
+  issues.allow(/status of 403 \(Forbidden\)/);
+  const filter = page.getByRole("main").getByRole("searchbox", {
+    name: "Filter rows",
+  });
+  const refused = page
+    .getByRole("main")
+    .getByText("read-only mode blocks server-side JavaScript");
+
+  await openCollection(page, readOnly, "customers");
+  await expect(
+    page.getByRole("main").getByText("customer1@example.test").first(),
+  ).toBeVisible();
+  for (const js of [
+    '{"$where": "sleep(3000) || true"}',
+    '{"$expr": {"$function": {"body": "function() { return true }", "args": [], "lang": "js"}}}',
+  ]) {
+    await filter.fill(js);
+    await expect(refused.first()).toBeVisible();
+  }
+  await filter.fill('{"email": "customer1@example.test"}');
+  await expect(
+    page.getByRole("main").getByText("customer1@example.test").first(),
+  ).toBeVisible();
+  await expect(refused).toHaveCount(0);
+
+  await openCollection(page, writable, "customers");
+  await filter.fill('{"$where": "this.email == \'customer1@example.test\'"}');
+  await expect(
+    page.getByRole("main").getByText("customer1@example.test").first(),
+  ).toBeVisible();
+  await expect(refused).toHaveCount(0);
+});
+
 test("a find that leaves a cursor open says it is partial", async ({
   page,
 }) => {

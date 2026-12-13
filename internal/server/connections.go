@@ -219,9 +219,6 @@ func (s *Server) handleDeleteConnection(w http.ResponseWriter, r *http.Request) 
 		writeError(w, s.deps.Logger, err)
 		return
 	}
-	if err := s.deps.Store.ConnectionPlacements.DeleteByConnection(ctx, conn.ID); err != nil {
-		s.deps.Logger.Warn("cleanup connection placements failed", "connection", conn.ID, "err", err)
-	}
 	s.cleanupConnectionDependents(ctx, conn.ID)
 	s.auditConnEvent(ctx, user, conn.ID, connDeleteEvent, plugin.RiskDestructive, models.AuditAllowed, nil)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
@@ -331,19 +328,8 @@ func (s *Server) cleanupConnectionDependents(ctx context.Context, connID string)
 	if s.deps.Tunnels != nil {
 		s.deps.Tunnels.Remove(connID)
 	}
-	if grants, err := s.deps.Store.Grants.ListByConnection(ctx, connID); err == nil {
-		for _, g := range grants {
-			if err := s.deps.Store.Grants.Delete(ctx, g.ID); err != nil {
-				s.deps.Logger.Warn("cleanup grant failed", "connection", connID, "grant", g.ID, "err", err)
-			}
-		}
-	}
-	// Query text can carry secrets; it must not outlive the connection.
-	if err := s.deps.Store.QueryHistory.DeleteByConnection(ctx, connID); err != nil {
-		s.deps.Logger.Warn("cleanup query history failed", "connection", connID, "err", err)
-	}
-	if err := s.deps.Store.SavedQueries.DeleteByConnection(ctx, connID); err != nil {
-		s.deps.Logger.Warn("cleanup saved queries failed", "connection", connID, "err", err)
+	if err := s.deps.Store.DeleteConnectionData(ctx, connID); err != nil {
+		s.deps.Logger.Warn("cleanup connection data failed", "connection", connID, "err", err)
 	}
 	if enrs, err := s.deps.Store.Enrollments.ListByConnection(ctx, connID); err == nil {
 		for _, e := range enrs {
