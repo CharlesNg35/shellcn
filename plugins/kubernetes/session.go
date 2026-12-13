@@ -167,7 +167,7 @@ func buildRESTConfig(cfg plugin.ConnectConfig) (*rest.Config, error) {
 // (allowed for every principal, so it never trips on a scoped credential).
 func (s *Session) HealthCheck(ctx context.Context) error {
 	if err := s.clientset.Discovery().RESTClient().Get().AbsPath("/version").Do(ctx).Error(); err != nil {
-		return fmt.Errorf("%w: kubernetes: %v", plugin.ErrUnavailable, err)
+		return fmt.Errorf("%w: kubernetes: %w", plugin.ErrUnavailable, err)
 	}
 	return nil
 }
@@ -220,7 +220,7 @@ func (s *Session) upgradeConfig() (*rest.Config, error) {
 			return s.net.DialContext(ctx, "tcp", agentUpgradeAddr)
 		})
 		if err != nil {
-			return nil, fmt.Errorf("%w: upgrade bridge: %v", plugin.ErrUnavailable, err)
+			return nil, fmt.Errorf("%w: upgrade bridge: %w", plugin.ErrUnavailable, err)
 		}
 		s.bridge = b
 	}

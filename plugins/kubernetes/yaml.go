@@ -134,7 +134,7 @@ func TemplateYAML(rc *plugin.RequestContext) (any, error) {
 	}
 	gvk, err := s.Mapper().KindFor(k.gvr)
 	if err != nil {
-		return nil, fmt.Errorf("%w: resolve kind: %v", plugin.ErrUnavailable, err)
+		return nil, fmt.Errorf("%w: resolve kind: %w", plugin.ErrUnavailable, err)
 	}
 	meta := map[string]any{"name": "example"}
 	if k.namespaced {

@@ -120,7 +120,7 @@ func (s *Session) openQueryConn(ctx context.Context, database, schema string) (*
 	}
 	conn, err := pgx.ConnectConfig(ctx, cfg)
 	if err != nil {
-		return nil, fmt.Errorf("%w: open PostgreSQL query connection: %v", plugin.ErrUnavailable, err)
+		return nil, connectError("open PostgreSQL query connection", err)
 	}
 	if schema != "" {
 		if _, err := conn.Exec(ctx, setSearchPath, schema); err != nil {

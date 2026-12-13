@@ -102,7 +102,7 @@ func (s *server) Connect(ctx context.Context, req *pluginv1.ConnectRequest) (*pl
 	if id := req.GetHostBrokerId(); id != 0 && s.broker != nil {
 		cc, err := s.broker.Dial(id)
 		if err != nil {
-			return nil, StatusFromError(fmt.Errorf("%w: %v", plugin.ErrUnavailable, err))
+			return nil, StatusFromError(fmt.Errorf("%w: %w", plugin.ErrUnavailable, err))
 		}
 		host = pluginv1.NewHostClient(cc)
 		cfg.Net = newBrokerTransport(s.broker, host)

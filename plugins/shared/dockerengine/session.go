@@ -68,7 +68,7 @@ func Connect(ctx context.Context, cfg plugin.ConnectConfig, defaultSocket string
 	var bridge *loopback.Bridge
 	if cfg.Transport == plugin.TransportAgent {
 		if bridge, err = loopback.New(tunnelDial); err != nil {
-			return nil, fmt.Errorf("%w: agent bridge: %v", plugin.ErrUnavailable, err)
+			return nil, fmt.Errorf("%w: agent bridge: %w", plugin.ErrUnavailable, err)
 		}
 		addr := bridge.Addr()
 		dial = func(ctx context.Context, _, _ string) (net.Conn, error) {
@@ -144,7 +144,7 @@ func (s *Session) HealthCheck(ctx context.Context) error {
 	// (notably Podman's older Docker-compat version) fails here with a clear
 	// error instead of lazily on the first request with a raw HTTP 400.
 	if _, err := s.cli.Ping(ctx, dockerclient.PingOptions{NegotiateAPIVersion: true}); err != nil {
-		return fmt.Errorf("%w: docker ping: %v", plugin.ErrUnavailable, err)
+		return fmt.Errorf("%w: docker ping: %w", plugin.ErrUnavailable, err)
 	}
 	return nil
 }

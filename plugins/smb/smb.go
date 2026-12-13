@@ -61,7 +61,7 @@ func (p *Plugin) Connect(ctx context.Context, cfg plugin.ConnectConfig) (plugin.
 	addr := net.JoinHostPort(opts.Host, strconv.Itoa(opts.Port))
 	conn, err := cfg.Net.DialContext(ctx, "tcp", addr)
 	if err != nil {
-		return nil, fmt.Errorf("%w: dial smb target: %v", plugin.ErrUnavailable, err)
+		return nil, fmt.Errorf("%w: dial smb target: %w", plugin.ErrUnavailable, err)
 	}
 	session, err := (&smb2.Dialer{Initiator: &smb2.NTLMInitiator{
 		User:     opts.Username,
@@ -76,7 +76,7 @@ func (p *Plugin) Connect(ctx context.Context, cfg plugin.ConnectConfig) (plugin.
 	if err != nil {
 		_ = session.Logoff()
 		_ = conn.Close()
-		return nil, fmt.Errorf("%w: smb mount failed: %v", plugin.ErrUnavailable, err)
+		return nil, fmt.Errorf("%w: smb mount failed: %w", plugin.ErrUnavailable, err)
 	}
 	return &Session{conn: conn, session: session, fs: &Client{share: share, root: opts.RootPath}}, nil
 }
