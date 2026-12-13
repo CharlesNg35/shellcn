@@ -219,6 +219,9 @@ func (q QueryStream) Serve(rc *plugin.RequestContext, client plugin.ClientStream
 		}), err)
 		if err != nil {
 			frame := q.errorFrame(req.RequestID, err)
+			if frame.RequiresConfirmation && req.Explain == ExplainAnalyze {
+				frame.ConfirmMessage = analyzeConfirmMessage
+			}
 			q.locateError(&frame, req.Query, spans, run, err)
 			frame.InTransaction = conn != nil && inTransaction(conn)
 			frame.TransactionPrepared = conn != nil && transactionPrepared(conn)

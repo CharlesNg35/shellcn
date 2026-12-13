@@ -123,13 +123,19 @@ func (s *Session) openQueryConn(ctx context.Context, database, schema string) (*
 		return nil, fmt.Errorf("%w: open PostgreSQL query connection: %v", plugin.ErrUnavailable, err)
 	}
 	if schema != "" {
-		if _, err := conn.Exec(ctx, "SELECT set_config('search_path', format('%I', $1::text) || ', public', false)", schema); err != nil {
+		if _, err := conn.Exec(ctx, setSearchPath, schema); err != nil {
 			_ = conn.Close(ctx)
 			return nil, pgErr(err)
 		}
 	}
 	return &queryConn{conn: conn}, nil
 }
+
+// setSearchPath puts the chosen schema first and keeps the default path's
+// "$user" and public around it, without naming public twice.
+const setSearchPath = `SELECT set_config('search_path',
+	'"$user", ' || format('%I', $1::text) || CASE WHEN $1::text = 'public' THEN '' ELSE ', public' END,
+	false)`
 
 func (c *queryConn) Broken() bool { return c.conn.IsClosed() }
 

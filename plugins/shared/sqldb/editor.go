@@ -77,7 +77,42 @@ func StatementAt(script string, spans []StatementSpan, cursor int) int {
 	if cursor > sp.End && pick+1 < len(spans) && strings.Contains(script[sp.End:min(cursor, len(script))], "\n") {
 		pick++
 	}
+	if pick > 0 && trailingComment(script, spans[pick-1], spans[pick], cursor) {
+		pick--
+	}
 	return pick
+}
+
+// trailingComment reports a cursor inside a comment that follows the previous
+// statement on its own line (`SELECT 1; -- note|`). The splitter hands that
+// comment to the next statement, but the reader means the one it annotates.
+func trailingComment(script string, prev, next StatementSpan, cursor int) bool {
+	if cursor < next.Start || cursor > len(script) || strings.Contains(script[prev.End:cursor], "\n") {
+		return false
+	}
+	return onlyComments(script[next.Start:cursor])
+}
+
+// onlyComments reports text made of comments and spaces alone, allowing the
+// last comment to be unfinished (the cursor sits inside it).
+func onlyComments(s string) bool {
+	for i := 0; i < len(s); {
+		switch {
+		case s[i] == ' ' || s[i] == '\t' || s[i] == '\r':
+			i++
+		case strings.HasPrefix(s[i:], "--"), strings.HasPrefix(s[i:], "//"):
+			return true
+		case strings.HasPrefix(s[i:], "/*"):
+			end := strings.Index(s[i+2:], "*/")
+			if end < 0 {
+				return true
+			}
+			i += end + 4
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // errorRange maps an error location inside one statement to the editor range

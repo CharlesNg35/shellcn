@@ -46,6 +46,30 @@ func TestStatementAtPicksTheStatementUnderTheCursor(t *testing.T) {
 	}
 }
 
+func TestStatementAtKeepsATrailingCommentWithItsStatement(t *testing.T) {
+	script := "SELECT 1; -- first\nSELECT 2; /* second */ \n-- about three\nSELECT 3"
+	spans := SplitStatementSpans(PostgresSyntax, script)
+	cases := map[int]int{
+		strings.Index(script, "first") + 2:       0,
+		strings.Index(script, "-- first"):        0,
+		strings.Index(script, "second") + 1:      1,
+		strings.Index(script, "*/ ") + 3:         1,
+		strings.Index(script, "about three") + 3: 2,
+		strings.Index(script, "SELECT 3") + 2:    2,
+		strings.Index(script, "SELECT 2") + 2:    1,
+		strings.Index(script, "SELECT 1") + 2:    0,
+	}
+	for cursor, want := range cases {
+		if got := StatementAt(script, spans, cursor); got != want {
+			t.Errorf("cursor %d (%q): got %d want %d", cursor, script[cursor:min(cursor+8, len(script))], got, want)
+		}
+	}
+	inline := "SELECT 1; /* c */ SELECT 2"
+	if got := StatementAt(inline, SplitStatementSpans(PostgresSyntax, inline), len(inline)-2); got != 1 {
+		t.Errorf("a statement after an inline comment: got %d want 1", got)
+	}
+}
+
 func TestUTF16OffsetsCountSurrogatePairs(t *testing.T) {
 	s := "a😀b"
 	if utf16Len(s) != 4 {
@@ -145,6 +169,18 @@ func TestQueryStreamExplainAnalyzeRespectsReadOnlyMode(t *testing.T) {
 	frame = send(t, in, out, QueryRequest{Query: "SELECT 1; SELECT 2", Explain: ExplainPlan})
 	if !strings.Contains(fmt.Sprint(frame["error"]), "one statement") {
 		t.Fatalf("frame = %#v", frame)
+	}
+}
+
+func TestQueryStreamExplainAnalyzeOfAWriteSaysItExecutes(t *testing.T) {
+	conn, in, out, _ := serveFake(t, QueryStream{Syntax: PostgresSyntax, RequireConfirm: true, ConfirmMessage: "review", Explainer: fakeExplainer{}})
+	frame := send(t, in, out, QueryRequest{Query: "DELETE FROM t", Explain: ExplainAnalyze})
+	if frame["requiresConfirmation"] != true || !strings.Contains(fmt.Sprint(frame["confirmMessage"]), "executes the statement") || len(conn.ran) != 0 {
+		t.Fatalf("frame = %#v ran=%v", frame, conn.ran)
+	}
+	frame = send(t, in, out, QueryRequest{Query: "DELETE FROM t"})
+	if frame["confirmMessage"] != "review" {
+		t.Fatalf("plain run confirm = %#v", frame)
 	}
 }
 

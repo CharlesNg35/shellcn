@@ -243,6 +243,23 @@ INSERT INTO public.%[1]s VALUES
 		}
 	})
 
+	t.Run("a console schema keeps $user and public on the search path", func(t *testing.T) {
+		for schema, want := range map[string]string{
+			"public":     `"$user", public`,
+			"Mixed Case": `"$user", "Mixed Case", public`,
+		} {
+			conn, err := s.openQueryConn(ctx, "", schema)
+			if err != nil {
+				t.Fatal(err)
+			}
+			res, err := conn.Run(ctx, "SHOW search_path", 10)
+			_ = conn.Close()
+			if err != nil || len(res.Rows) != 1 || fmt.Sprint(res.Rows[0][0]) != want {
+				t.Fatalf("%s: search_path = %+v, %v; want %s", schema, res.Rows, err, want)
+			}
+		}
+	})
+
 	t.Run("read-only mode cannot be switched off from inside the session", func(t *testing.T) {
 		flip, purge := "it_flip_"+suffix, "it_purge_"+suffix
 		mustRun(t, openEditor(ctx, t, s), fmt.Sprintf(`CREATE FUNCTION public.%s() RETURNS text LANGUAGE sql AS $$ SELECT set_config('default_transaction_read_only', 'off', false) $$;

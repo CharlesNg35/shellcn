@@ -87,10 +87,13 @@ func mysqlErr(err error) error {
 		return plugin.ErrNotFound
 	}
 	var me *mysqldriver.MySQLError
-	if errors.As(err, &me) && deniedByServer(me.Number) {
-		return fmt.Errorf("%w: %w", plugin.ErrForbidden, err)
+	if !errors.As(err, &me) {
+		return sqldb.DriverError(plugin.ErrUnavailable, err, nil)
 	}
-	return fmt.Errorf("%w: %w", plugin.ErrUnavailable, err)
+	if deniedByServer(me.Number) {
+		return sqldb.DriverError(plugin.ErrForbidden, err, me)
+	}
+	return sqldb.DriverError(plugin.ErrUnavailable, err, me)
 }
 
 func tableIdent(rc *plugin.RequestContext) (string, string, error) {

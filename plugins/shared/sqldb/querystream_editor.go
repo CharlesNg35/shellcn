@@ -28,6 +28,10 @@ func (q QueryStream) selectStatements(req QueryRequest) ([]StatementSpan, error)
 	return spans, nil
 }
 
+// analyzeConfirmMessage replaces the usual confirmation text: an EXPLAIN
+// ANALYZE looks like a read but really runs the statement.
+const analyzeConfirmMessage = "EXPLAIN ANALYZE executes the statement, so its changes are applied. Run it?"
+
 func (q QueryStream) explainStatements(statements []string, mode ExplainMode) ([]string, error) {
 	out := make([]string, len(statements))
 	for i, st := range statements {
