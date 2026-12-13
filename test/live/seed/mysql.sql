@@ -7,16 +7,18 @@ CREATE TABLE customers (
   country    CHAR(2),
   is_active  TINYINT(1),
   balance    DECIMAL(14,4) NOT NULL DEFAULT 0,
-  created_at DATETIME(6) NOT NULL
+  created_at DATETIME(6) NOT NULL,
+  api_token  VARCHAR(64)
 ) CHARACTER SET utf8mb4;
 
-INSERT INTO customers (email, full_name, country, is_active, balance, created_at)
+INSERT INTO customers (email, full_name, country, is_active, balance, created_at, api_token)
 WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM seq WHERE n < 100000)
 SELECT CONCAT('user', n, '@example.test'), CONCAT('Customer ', n),
        ELT(1 + n % 6, 'US','FR','DE','JP','BR','CM'),
        IF(n % 10 = 0, NULL, n % 3 <> 0),
        ROUND(MOD(n * 13.37, 100000), 4),
-       TIMESTAMP('2025-01-01') + INTERVAL n MINUTE
+       TIMESTAMP('2025-01-01') + INTERVAL n MINUTE,
+       CONCAT('zq-hidden-', n)
 FROM seq;
 
 CREATE TABLE orders (

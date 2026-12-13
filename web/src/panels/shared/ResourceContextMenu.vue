@@ -76,6 +76,7 @@ const runner = props.menu.runner;
     </template>
   </TieredMenu>
   <ActionConfirmDialog
+    :ref="runner.bindDialog"
     :action="runner.pending.value"
     :busy="runner.busy.value"
     :error="runner.error.value"
@@ -83,7 +84,6 @@ const runner = props.menu.runner;
     :resource="runner.first.value.resource"
     :record="runner.first.value.record"
     :target-count="runner.targets.value.length"
-    :target-name="runner.targetName.value"
     :view="runner.view.value"
     @submit="runner.submit"
     @cancel="runner.cancel"

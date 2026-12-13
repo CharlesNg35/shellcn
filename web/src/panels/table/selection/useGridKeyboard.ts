@@ -22,6 +22,7 @@ export interface GridKeyboardOptions {
   copyText: (range: CellRange) => string;
   onCopied?: (range: CellRange) => void;
   scrollToRow?: (index: number) => void;
+  onRangeChange?: (rows: number, cols: number) => void;
 }
 
 const PAGE_STEP = 10;
@@ -53,6 +54,8 @@ export function useGridKeyboard(opts: GridKeyboardOptions) {
   const focused = shallowRef<CellPos | null>(null);
   const anchor = shallowRef<CellPos | null>(null);
   let marked: HTMLElement[] = [];
+  let selected: HTMLElement[] = [];
+  let announced = "";
   let tabStop: HTMLElement | null = null;
 
   function cellAt(pos: CellPos): HTMLElement | null {
@@ -86,7 +89,21 @@ export function useGridKeyboard(opts: GridKeyboardOptions) {
 
   function clearMarks(): void {
     for (const el of marked) el.removeAttribute("data-in-range");
+    for (const el of selected) el.removeAttribute("aria-selected");
     marked = [];
+    selected = [];
+  }
+
+  function select(el: HTMLElement): void {
+    el.setAttribute("aria-selected", "true");
+    selected.push(el);
+  }
+
+  function announceRange(rows: number, cols: number): void {
+    const key = `${rows}x${cols}`;
+    if (key === announced) return;
+    announced = key;
+    if (rows * cols > 1) opts.onRangeChange?.(rows, cols);
   }
 
   function bounds(): { r0: number; r1: number; c0: number; c1: number } | null {
@@ -104,15 +121,23 @@ export function useGridKeyboard(opts: GridKeyboardOptions) {
   function paintRange(): void {
     clearMarks();
     const b = bounds();
-    if (!b || (b.r0 === b.r1 && b.c0 === b.c1)) return;
+    if (!b || (b.r0 === b.r1 && b.c0 === b.c1)) {
+      const f = focused.value;
+      const cell = f ? cellAt(f) : null;
+      if (cell) select(cell);
+      announceRange(1, 1);
+      return;
+    }
     for (let r = b.r0; r <= b.r1; r++) {
       for (let c = b.c0; c <= b.c1; c++) {
         const el = cellAt({ row: r, col: c });
         if (!el) continue;
         el.setAttribute("data-in-range", "true");
         marked.push(el);
+        select(el);
       }
     }
+    announceRange(b.r1 - b.r0 + 1, b.c1 - b.c0 + 1);
   }
 
   function range(): CellRange {
@@ -270,7 +295,7 @@ export function useGridKeyboard(opts: GridKeyboardOptions) {
         if (marked.length) {
           e.preventDefault();
           anchor.value = f;
-          clearMarks();
+          paintRange();
         }
         return;
       case "ContextMenu":
@@ -340,7 +365,7 @@ export function useGridKeyboard(opts: GridKeyboardOptions) {
     const f = focused.value ?? { row: 0, col: 0 };
     const cell = cellAt(clamp(f));
     if (cell) setTabStop(cell);
-    if (marked.length && !marked[0].isConnected) paintRange();
+    if (selected.length && !selected[0].isConnected) paintRange();
   }
 
   watch(

@@ -96,18 +96,25 @@ func ListResource(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	// CRDs render their own server-side printer columns via the Table API.
-	if isCRD(k) {
-		_, rows, next, err := s.tableList(rc.Ctx, k, s.listNamespace(rc, k), listPageSize(k, page.Limit), continueToken(page.Cursor))
-		if err != nil {
-			return nil, err
-		}
-		return pageWindow(rc, rows, continueCursor(next))
-	}
 	// Newest-first kinds, and any view the grid sorts or filters, must order
 	// across the whole collection, so they fetch the kind's ceiling once and page
 	// that in memory; plain views page on the continue token.
 	inMemory := k.recentFirst || len(page.Sort) > 0 || len(page.Where) > 0 || page.Search() != ""
+	// CRDs render their own server-side printer columns via the Table API.
+	if isCRD(k) {
+		limit, cont := listPageSize(k, page.Limit), continueToken(page.Cursor)
+		if inMemory {
+			limit, cont = listCap(k), ""
+		}
+		_, rows, next, err := s.tableList(rc.Ctx, k, s.listNamespace(rc, k), limit, cont)
+		if err != nil {
+			return nil, err
+		}
+		if inMemory {
+			return pageSlice(rc, rows, next == "")
+		}
+		return pageWindow(rc, rows, continueCursor(next))
+	}
 	opts := metav1.ListOptions{Limit: listPageSize(k, page.Limit), Continue: continueToken(page.Cursor)}
 	if inMemory {
 		opts = metav1.ListOptions{Limit: listCap(k)}

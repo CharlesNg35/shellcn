@@ -59,6 +59,47 @@ describe("useExportAll", () => {
     expect(exportRecords.mock.calls[0][2]).toHaveLength(3);
   });
 
+  it("aborts a cancelled run and never lets it finish a newer one", async () => {
+    const signals: AbortSignal[] = [];
+    const release: (() => void)[] = [];
+    const fetch = vi.fn(
+      (cursor: string, _limit: number, signal: AbortSignal) =>
+        new Promise<Page<Row>>((resolve) => {
+          signals.push(signal);
+          release.push(() =>
+            resolve({
+              items: rowsFrom(0, 1),
+              nextCursor: cursor === "" ? "next" : "",
+            }),
+          );
+        }),
+    );
+    const exp = useExportAll({ name: () => "t", columns: () => ["id"], fetch });
+    const first = exp.run("csv");
+    exp.cancel();
+    expect(signals[0].aborted).toBe(true);
+    expect(exp.running.value).toBe(false);
+
+    const second = exp.run("json");
+    expect(exp.running.value).toBe(true);
+    release[0]();
+    await first;
+    // The old run stopped: no second page, no export, still running the new one.
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(exp.running.value).toBe(true);
+    expect(signals[1].aborted).toBe(false);
+
+    release[1]();
+    await Promise.resolve();
+    await Promise.resolve();
+    release[2]();
+    await second;
+    expect(fetch.mock.calls.map((c) => c[0])).toEqual(["", "", "next"]);
+    expect(exportRecords).toHaveBeenCalledTimes(1);
+    expect(exportRecords.mock.calls[0][3]).toBe("json");
+    expect(exp.running.value).toBe(false);
+  });
+
   it("reports a failure and exports nothing", async () => {
     const exp = useExportAll({
       name: () => "t",

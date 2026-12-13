@@ -152,6 +152,9 @@ type Column struct {
 	DataType   string `json:"dataType,omitempty"`
 	PrimaryKey bool   `json:"primaryKey,omitempty"`
 	ForeignKey string `json:"foreignKey,omitempty"`
+	// Redacted marks a column whose values the backend masks; copies emit no
+	// value for it.
+	Redacted bool `json:"redacted,omitempty"`
 }
 
 // SQLQuote selects how SQLCopy quotes identifiers.

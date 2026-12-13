@@ -163,6 +163,21 @@ func TestInferColumnsUnionsFieldsInOrder(t *testing.T) {
 	}
 }
 
+func TestSortAndWhereRejectOperatorFields(t *testing.T) {
+	for _, field := range []string{"$natural", "$where", "a.$b", "", "a..b"} {
+		if _, err := sortDocument([]plugin.SortKey{{Field: field}}); !errors.Is(err, plugin.ErrInvalidInput) {
+			t.Fatalf("sort %q: err = %v", field, err)
+		}
+		if _, err := whereDocument([]plugin.ColumnFilter{{Field: field, Op: plugin.FilterEq, Value: "1"}}); !errors.Is(err, plugin.ErrInvalidInput) {
+			t.Fatalf("where %q: err = %v", field, err)
+		}
+	}
+	doc, err := sortDocument([]plugin.SortKey{{Field: "address.city", Desc: true}})
+	if err != nil || len(doc) != 2 || doc[0].Key != "address.city" || doc[1].Key != "_id" {
+		t.Fatalf("sort = %v, %v", doc, err)
+	}
+}
+
 func TestInferColumnsLeavesMixedTypesUntyped(t *testing.T) {
 	cols := inferColumns([]bson.D{
 		{{Key: "_id", Value: "a"}, {Key: "value", Value: int32(1)}, {Key: "n", Value: nil}},

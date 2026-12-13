@@ -35,8 +35,10 @@ import Menu from "primevue/menu";
 import ToggleSwitch from "primevue/toggleswitch";
 import type { MenuItem } from "primevue/menuitem";
 import { useToast } from "primevue/usetoast";
-import { exportRecords, type ExportFormat } from "../shared/exportData";
-import { useExportAll } from "./export/useExportAll";
+import ExportMenu from "./export/ExportMenu.vue";
+import { headerMenuItems } from "./columns/headerMenu";
+import { useColumnBindings } from "./columns/useColumnBindings";
+import { copyMenuItems, filterMenuItems } from "./selection/rowMenuItems";
 import { useRowFlash } from "./live/useRowFlash";
 import {
   fetchPage,
@@ -107,7 +109,7 @@ import ColumnHeader from "./columns/ColumnHeader.vue";
 import ColumnResizeHandle from "./columns/ColumnResizeHandle.vue";
 import ColumnFilterPopover from "./filters/ColumnFilterPopover.vue";
 import { describeFilter, valueFilter } from "./filters/filterOps";
-import { toJSONText, toSQLInsert, toTSV } from "./selection/copyFormats";
+import { toSQLInsert, toTSV } from "./selection/copyFormats";
 import { useGridKeyboard, type CellRange } from "./selection/useGridKeyboard";
 import { useStagedEdits } from "./editing/useStagedEdits";
 import { ROW_HEIGHT, useTablePreferences } from "./tablePreferences";
@@ -126,6 +128,7 @@ import AppIcon from "@/components/AppIcon.vue";
 import { useDirtyGuard } from "../shared/useDirtyGuard";
 import { useCloseGuard } from "@/panels/core/closeGuard";
 import { useConnectionInvalidationRefresh } from "../shared/useConnectionInvalidationRefresh";
+import { useAnnouncer } from "./selection/useAnnouncer";
 
 const props = defineProps<PanelProps>();
 const emit = defineEmits<{
@@ -134,6 +137,10 @@ const emit = defineEmits<{
 }>();
 
 const toast = useToast();
+const announcer = useAnnouncer();
+function countOf(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? "" : "s"}`;
+}
 const workspace = useWorkspaceStore();
 const { density, toggleDensity } = useTablePreferences();
 
@@ -211,6 +218,11 @@ function defaultSort(): SortKey[] {
   return ds ? [{ field: ds.field, desc: ds.desc }] : [];
 }
 
+// Larger pages scroll virtually and stutter on wide rows; "Export all" covers
+// reading more than a page at once.
+const PAGE_SIZES = [25, 50, 100, 250];
+const MAX_PAGE_SIZE = PAGE_SIZES[PAGE_SIZES.length - 1];
+
 function restoreTableState(): void {
   const state = workspace.tableState(stateKey.value, {
     filterText: "",
@@ -223,7 +235,7 @@ function restoreTableState(): void {
   sort.value = state.sort;
   where.value = state.where;
   first.value = state.first;
-  pageSize.value = state.pageSize;
+  pageSize.value = Math.min(state.pageSize, MAX_PAGE_SIZE);
   columnState.value = state.columns ?? {};
 }
 
@@ -329,73 +341,19 @@ const layout = useColumnLayout({
 const visibleColumns = layout.visible;
 
 const canExport = computed(() => Boolean(tableConfig.value?.exportable));
-const exportMenu = ref<{ toggle: (event: Event) => void } | null>(null);
-function runExport(format: ExportFormat): void {
-  exportRecords(
-    props.source?.routeId ?? "export",
-    visibleColumns.value.map((c) => c.key),
-    rows.value as Record<string, unknown>[],
-    format,
+function exportPageFetch(
+  cursor: string,
+  limit: number,
+  signal: AbortSignal,
+): Promise<Page<Row>> {
+  return fetchPage<Row>(
+    props.connectionId,
+    props.source!,
+    resolveContext(),
+    { ...pageRequest(0), cursor, limit },
+    signal,
   );
 }
-const exportRange = computed(() =>
-  rows.value.length
-    ? `rows ${first.value + 1}–${first.value + rows.value.length}`
-    : "rows",
-);
-const exportAll = useExportAll({
-  name: () => props.source?.routeId ?? "export",
-  columns: () => visibleColumns.value.map((c) => c.key),
-  fetch: (cursor, limit) =>
-    fetchPage<Row>(props.connectionId, props.source!, resolveContext(), {
-      ...pageRequest(0),
-      cursor,
-      limit,
-    }),
-});
-// Every row is worth paging for only when the view has more than this page.
-const moreThanLoaded = computed(
-  () =>
-    hasMore.value ||
-    first.value > 0 ||
-    (total.value !== undefined && total.value > rows.value.length),
-);
-const exportItems = computed(() => {
-  if (exportAll.running.value)
-    return [
-      {
-        label: `Cancel export (${exportAll.fetched.value.toLocaleString()} rows read)`,
-        command: exportAll.cancel,
-      },
-    ];
-  const items = [
-    {
-      label: `Export ${exportRange.value} as CSV`,
-      command: () => runExport("csv"),
-    },
-    {
-      label: `Export ${exportRange.value} as JSON`,
-      command: () => runExport("json"),
-    },
-  ];
-  if (!moreThanLoaded.value) return items;
-  return [
-    { label: "This page", items },
-    {
-      label: "All rows in this view",
-      items: [
-        {
-          label: "Export all rows as CSV",
-          command: () => void exportAll.run("csv"),
-        },
-        {
-          label: "Export all rows as JSON",
-          command: () => void exportAll.run("json"),
-        },
-      ],
-    },
-  ];
-});
 
 // --- editing -----------------------------------------------------------------
 
@@ -834,8 +792,6 @@ function onCellHover(e: MouseEvent): void {
 
 // --- layout & density --------------------------------------------------------
 
-const SELECT_COL_PX = 44;
-const ACTION_COL_PX = 44;
 // Row buttons stay within the compact row height so virtual scrolling can
 // rely on a fixed row size.
 const ROW_ICON_BUTTON =
@@ -850,16 +806,26 @@ const detailEnabled = computed(
 const showDetailColumn = computed(
   () => detailEnabled.value && !editableCells.value,
 );
-const extraWidth = computed(
-  () =>
-    (selectable.value ? SELECT_COL_PX : 0) +
-    (showDeleteColumn.value ? ACTION_COL_PX : 0) +
-    (showDetailColumn.value ? ACTION_COL_PX : 0) +
-    (showMenuColumn.value ? ACTION_COL_PX : 0),
-);
+const bindings = useColumnBindings({
+  columns: visibleColumns,
+  pinnedKeys: layout.pinnedKeys,
+  widthVar: layout.widthVar,
+  selectable,
+  showDelete: showDeleteColumn,
+  showDetail: showDetailColumn,
+  showMenu: showMenuColumn,
+});
+const {
+  pinnedSet,
+  selectBinding,
+  deleteBinding,
+  detailBinding,
+  menuBinding,
+  columnBindings,
+} = bindings;
 const tableStyle = computed(() => ({
   tableLayout: "fixed",
-  width: `calc(var(--grid-cols-w) + ${extraWidth.value}px)`,
+  width: `calc(var(--grid-cols-w) + ${bindings.extraWidth.value}px)`,
   minWidth: "100%",
 }));
 const DENSITY_VARS = {
@@ -889,100 +855,6 @@ const virtualOptions = computed(() =>
     ? { itemSize: rowHeight.value, numToleratedItems: 30 }
     : undefined,
 );
-
-const pinnedSet = computed(() => new Set(layout.pinnedKeys.value));
-const anyPinned = computed(() =>
-  visibleColumns.value.some((c) => pinnedSet.value.has(c.key)),
-);
-
-// Pinned columns stick at offsets summed from the width variables. PrimeVue's
-// `frozen` measures each frozen cell on every mount and update, which forces a
-// layout per cell and dominated rendering of wide tables.
-interface ColumnBinding {
-  style: Record<string, string>;
-  pt: Record<string, unknown>;
-}
-const STICKY_LEFT = { "data-sticky": "left" };
-const STICKY_RIGHT = { "data-sticky": "right" };
-
-function fixedBinding(
-  px: number,
-  sticky: "left" | "right" | null,
-  pt: Record<string, Record<string, unknown>> = {},
-): ColumnBinding {
-  const style: Record<string, string> = {
-    width: `${px}px`,
-    minWidth: `${px}px`,
-  };
-  if (sticky) style[sticky] = "0px";
-  const mark = sticky === "left" ? STICKY_LEFT : sticky ? STICKY_RIGHT : {};
-  return {
-    style,
-    pt: {
-      headerCell: { ...mark, ...pt.headerCell },
-      bodyCell: { ...mark, ...pt.bodyCell },
-    },
-  };
-}
-
-const selectBinding = computed(() =>
-  fixedBinding(SELECT_COL_PX, anyPinned.value ? "left" : null),
-);
-const fixedColumnBinding = fixedBinding(ACTION_COL_PX, null, {
-  bodyCell: { class: "text-right" },
-});
-const menuColumnBinding = fixedBinding(ACTION_COL_PX, "right", {
-  headerCell: { class: "p-0" },
-  bodyCell: { class: "text-right" },
-});
-
-// Bindings are reused while unchanged: a new style or pt object re-renders
-// every cell of its column.
-let previousBindings = new Map<string, ColumnBinding & { sig: string }>();
-const columnBindings = computed(() => {
-  const out = new Map<string, ColumnBinding & { sig: string }>();
-  const offsets: string[] = selectable.value ? [`${SELECT_COL_PX}px`] : [];
-  for (const col of visibleColumns.value) {
-    const w = `var(${layout.widthVar(col.key)})`;
-    const style: Record<string, string> = {
-      width: w,
-      minWidth: w,
-      maxWidth: w,
-    };
-    const sticky = pinnedSet.value.has(col.key);
-    if (sticky) {
-      style.left = offsets.length ? `calc(${offsets.join(" + ")})` : "0px";
-      offsets.push(w);
-    }
-    const sig = `${w}|${style.left ?? ""}`;
-    const previous = previousBindings.get(col.key);
-    if (previous?.sig === sig) {
-      out.set(col.key, previous);
-      continue;
-    }
-    const mark = sticky ? STICKY_LEFT : {};
-    out.set(col.key, {
-      sig,
-      style,
-      pt: {
-        headerCell: {
-          class: "group/th relative",
-          "data-col-head": col.key,
-          ...mark,
-        },
-        columnHeaderContent: "min-w-0 w-full",
-        bodyCell: {
-          "data-col": col.key,
-          tabindex: -1,
-          class: "overflow-hidden",
-          ...mark,
-        },
-      },
-    });
-  }
-  previousBindings = out;
-  return out;
-});
 
 const gridRoot = useTemplateRef<HTMLElement>("gridRoot");
 const dataTable = useTemplateRef<InstanceType<typeof DataTable>>("dataTable");
@@ -1124,70 +996,14 @@ function openHeaderMenu(event: Event, col: ColumnSpec): void {
 const headerItems = computed<MenuItem[]>(() => {
   const t = headerTarget.value;
   if (!t) return [];
-  const { col, anchor } = t;
-  const current = sortOf(col.key);
-  const items: MenuItem[] = [];
-  if (col.sortable) {
-    items.push(
-      {
-        label: "Sort ascending",
-        icon: "arrow-up-narrow-wide",
-        disabled: current && !current.desc,
-        command: () => setSort(col.key, "asc"),
-      },
-      {
-        label: "Sort descending",
-        icon: "arrow-down-wide-narrow",
-        disabled: current?.desc === true,
-        command: () => setSort(col.key, "desc"),
-      },
-    );
-    if (current)
-      items.push({
-        label: "Clear sort",
-        icon: "x",
-        command: () => setSort(col.key, null),
-      });
-  }
-  if (col.filterable)
-    items.push({
-      label: filterByField.value.has(col.key) ? "Edit filter…" : "Filter…",
-      icon: "filter",
-      command: ({ originalEvent }) => openFilter(originalEvent, col, anchor),
-    });
-  if (items.length) items.push({ separator: true });
-  const index = visibleColumns.value.findIndex((c) => c.key === col.key);
-  items.push(
-    {
-      label: layout.isPinned(col.key) ? "Unpin column" : "Pin column",
-      icon: layout.isPinned(col.key) ? "pin-off" : "pin",
-      command: () => layout.togglePin(col.key),
-    },
-    {
-      label: "Move left",
-      icon: "arrow-left",
-      disabled: index <= 0,
-      command: () => layout.shift(col.key, -1),
-    },
-    {
-      label: "Move right",
-      icon: "arrow-right",
-      disabled: index < 0 || index >= visibleColumns.value.length - 1,
-      command: () => layout.shift(col.key, 1),
-    },
-    {
-      label: "Fit to content",
-      icon: "move-horizontal",
-      command: () => layout.autoFit(col.key),
-    },
-    {
-      label: "Hide column",
-      icon: "eye-off",
-      disabled: visibleColumns.value.length <= 1,
-      command: () => layout.hide(col.key),
-    },
-  );
-  return items;
+  return headerMenuItems(t.col, t.anchor, {
+    sortOf,
+    setSort,
+    filtered: (key) => filterByField.value.has(key),
+    openFilter,
+    visibleKeys: visibleColumns.value.map((c) => c.key),
+    layout,
+  });
 });
 
 // --- loading -----------------------------------------------------------------
@@ -1235,6 +1051,11 @@ async function load(targetFirst = first.value): Promise<void> {
     hasMore.value = Boolean(page.nextCursor);
     total.value = page.total;
     first.value = targetFirst;
+    announcer.announce(
+      page.total === undefined
+        ? `${countOf(page.items.length, "row")} shown`
+        : countOf(page.total, "row"),
+    );
   } catch (e) {
     if (seq === loadSeq) error.value = (e as Error).message;
   } finally {
@@ -1265,6 +1086,15 @@ const totalRecords = computed(
     total.value ??
     first.value + rows.value.length + (hasMore.value ? pageSize.value : 0),
 );
+// The table is an interactive grid: one roving cell focus, cells selectable.
+// An unknown total reports -1, as WAI-ARIA asks.
+const gridProps = computed(() => ({
+  role: "grid",
+  "aria-multiselectable": true,
+  "aria-rowcount": total.value === undefined ? -1 : total.value + 1,
+  "aria-colcount": bindings.colCount.value,
+}));
+
 const pageReport = computed(() =>
   total.value == null ? "{first}–{last}" : "{first}–{last} of {totalRecords}",
 );
@@ -1362,19 +1192,26 @@ function rowClass(row: Row): string {
     : `${cursor} motion-safe:transition-colors motion-safe:duration-1000`;
 }
 
+// aria-rowindex is the row's place in the whole result (the header row is 1),
+// so a virtual or paged window still reports "row 512 of 100000".
 const rowPT = new WeakMap<Row, Record<string, unknown>>();
 function bodyRowPT(options: {
   context?: { index?: number };
 }): Record<string, unknown> {
-  const row = rows.value[options?.context?.index ?? -1];
+  const index = options?.context?.index ?? -1;
+  const row = rows.value[index];
   if (!row) return {};
+  const rowIndex = first.value + index + 2;
   const cached = rowPT.get(row);
-  if (cached) return cached;
-  const pt: Record<string, unknown> = { "data-rid": rid(row) };
+  if (cached?.["aria-rowindex"] === rowIndex) return cached;
+  const pt: Record<string, unknown> = {
+    "data-rid": rid(row),
+    "aria-rowindex": rowIndex,
+  };
   rowPT.set(row, pt);
   return pt;
 }
-const TABLE_PT = { bodyRow: bodyRowPT };
+const TABLE_PT = { bodyRow: bodyRowPT, headerRow: { "aria-rowindex": 1 } };
 const MERGE_PT = { mergeProps: true };
 
 function humanize(key: string): string {
@@ -1483,6 +1320,7 @@ function viewRow(row: Row): void {
 
 async function copy(text: string, what: string): Promise<void> {
   const ok = await writeClipboardText(text);
+  announcer.announce(ok ? `Copied ${what}` : "Copy failed");
   toast.add({
     severity: ok ? "success" : "error",
     summary: ok ? `Copied ${what}` : "Copy failed",
@@ -1499,7 +1337,7 @@ function insertText(targets: Row[]): string {
   return toSQLInsert(
     cfg.table.map((t) => interpolate(t, ctx)),
     cfg.quote,
-    layout.ordered.value.map((c) => c.key),
+    layout.ordered.value,
     targets,
   );
 }
@@ -1511,10 +1349,6 @@ function rangeText(range: CellRange): string {
     range.cols.map((c) => c.key),
     range.rows,
   );
-}
-
-function plural(n: number, word: string): string {
-  return n === 1 ? word : `${n} ${word}s`;
 }
 
 // --- keyboard ----------------------------------------------------------------
@@ -1539,15 +1373,18 @@ const keyboard = useGridKeyboard({
     void nextTick(() => contextMenu.value?.openAt(cell));
   },
   copyText: rangeText,
-  onCopied: (range) =>
-    toast.add({
-      severity: "success",
-      summary:
-        range.rows.length * range.cols.length === 1
-          ? "Copied value"
-          : `Copied ${range.rows.length}×${range.cols.length} cells`,
-      life: 1500,
-    }),
+  onCopied: (range) => {
+    const summary =
+      range.rows.length * range.cols.length === 1
+        ? "Copied value"
+        : `Copied ${range.rows.length}×${range.cols.length} cells`;
+    announcer.announce(summary);
+    toast.add({ severity: "success", summary, life: 1500 });
+  },
+  onRangeChange: (r, c) =>
+    announcer.announce(
+      `${countOf(r, "row")} by ${countOf(c, "column")} selected`,
+    ),
   scrollToRow: (index) => {
     const dt = dataTable.value as unknown as {
       getVirtualScrollerRef?: () => {
@@ -1656,40 +1493,15 @@ const menuModel = computed<MenuItem[]>(() => {
   const t = menuTarget.value;
   if (!t) return [];
   const { row, col, rows: targets } = t;
-  const keys = visibleColumns.value.map((c) => c.key);
   const n = targets.length;
-
-  const copyItems: MenuItem[] = [];
-  if (col)
-    copyItems.push({
-      label: "Value",
-      shortcut: "Ctrl+C",
-      command: () => copy(cellCopyText(row[col.key]), "value"),
-    });
-  copyItems.push(
-    {
-      label: `${n === 1 ? "Row" : `${n} rows`} as TSV`,
-      command: () => copy(toTSV(keys, targets), plural(n, "row")),
-    },
-    {
-      label: "With header",
-      command: () => copy(toTSV(keys, targets, true), plural(n, "row")),
-    },
-    {
-      label: "As JSON",
-      command: () => copy(toJSONText(keys, targets), plural(n, "row")),
-    },
-  );
-  if (sqlCopy.value)
-    copyItems.push({
-      label: "As SQL INSERT",
-      command: () => copy(insertText(targets), plural(n, "INSERT statement")),
-    });
-  if (col)
-    copyItems.push({
-      label: "Column name",
-      command: () => copy(col.key, "column name"),
-    });
+  const copyItems = copyMenuItems({
+    row,
+    col,
+    targets,
+    keys: visibleColumns.value.map((c) => c.key),
+    copy: (text, what) => void copy(text, what),
+    insertText: sqlCopy.value ? insertText : undefined,
+  });
 
   const view: MenuItem[] = [];
   if (rowClickable(row) && (navigates(row) || row.ref))
@@ -1716,23 +1528,11 @@ const menuModel = computed<MenuItem[]>(() => {
     items: copyItems,
   });
 
-  const filter: MenuItem[] = [];
-  if (col?.filterable) {
-    const shown = cellText(row, col, relativeNow.value);
-    const clip = shown.length > 24 ? `${shown.slice(0, 23)}…` : shown;
-    filter.push(
-      {
-        label: `Filter: ${col.label} = ${clip}`,
-        appIcon: { type: "lucide", value: "filter" },
-        command: () => applyFilter(valueFilter(col, row[col.key])),
-      },
-      {
-        label: `Exclude ${clip}`,
-        appIcon: { type: "lucide", value: "filter-x" },
-        command: () => applyFilter(valueFilter(col, row[col.key], true)),
-      },
-    );
-  }
+  const filter = filterMenuItems(
+    col,
+    col ? cellText(row, col, relativeNow.value) : "",
+    (exclude) => col && applyFilter(valueFilter(col, row[col.key], exclude)),
+  );
 
   const edit: MenuItem[] = [];
   if (n === 1 && col && canJsonEditCell(col))
@@ -2109,34 +1909,15 @@ onUnmounted(() => {
             :size="14"
           />
         </Button>
-        <Button
+        <ExportMenu
           v-if="canExport"
-          type="button"
-          size="small"
-          severity="secondary"
-          :disabled="!rows.length"
-          title="Export rows"
-          aria-haspopup="true"
-          data-test="table-export"
-          @click="exportMenu?.toggle($event)"
-        >
-          <AppIcon
-            :icon="{ type: 'lucide', value: 'download' }"
-            :size="14"
-            :loading="exportAll.running.value"
-          />
-          <span class="@max-md:hidden">{{
-            exportAll.running.value
-              ? `Exporting ${exportAll.fetched.value.toLocaleString()}…`
-              : "Export"
-          }}</span>
-        </Button>
-        <Menu
-          v-if="canExport"
-          ref="exportMenu"
-          :model="exportItems"
-          popup
-          data-test="table-export-menu"
+          :name="source?.routeId ?? 'export'"
+          :columns="visibleColumns.map((c) => c.key)"
+          :rows="rows"
+          :first="first"
+          :total="total"
+          :has-more="hasMore"
+          :fetch-page="exportPageFetch"
         />
         <Button
           type="button"
@@ -2263,6 +2044,15 @@ onUnmounted(() => {
     </div>
 
     <div
+      role="status"
+      aria-live="polite"
+      aria-atomic="true"
+      class="sr-only"
+      data-test="grid-announcer"
+    >
+      {{ announcer.message.value }}
+    </div>
+    <div
       ref="gridRoot"
       class="relative flex min-h-0 flex-1 flex-col overflow-hidden"
       :style="gridStyle"
@@ -2300,7 +2090,7 @@ onUnmounted(() => {
         :first="first"
         :rows="pageSize"
         :total-records="totalRecords"
-        :rows-per-page-options="[25, 50, 100, 250, 500, 1000]"
+        :rows-per-page-options="PAGE_SIZES"
         paginator-template="RowsPerPageDropdown FirstPageLink PrevPageLink CurrentPageReport NextPageLink"
         :current-page-report-template="pageReport"
         sort-mode="multiple"
@@ -2310,6 +2100,7 @@ onUnmounted(() => {
         scroll-height="flex"
         :virtual-scroller-options="virtualOptions"
         :table-style="tableStyle"
+        :table-props="gridProps"
         context-menu
         :row-class="rowClass"
         :pt="TABLE_PT"
@@ -2482,9 +2273,9 @@ onUnmounted(() => {
         </Column>
         <Column
           v-if="showDeleteColumn"
-          :header-style="fixedColumnBinding.style"
-          :body-style="fixedColumnBinding.style"
-          :pt="fixedColumnBinding.pt"
+          :header-style="deleteBinding.style"
+          :body-style="deleteBinding.style"
+          :pt="deleteBinding.pt"
         >
           <template #body="{ data }">
             <Button
@@ -2519,9 +2310,9 @@ onUnmounted(() => {
         </Column>
         <Column
           v-if="showDetailColumn"
-          :header-style="fixedColumnBinding.style"
-          :body-style="fixedColumnBinding.style"
-          :pt="fixedColumnBinding.pt"
+          :header-style="detailBinding.style"
+          :body-style="detailBinding.style"
+          :pt="detailBinding.pt"
         >
           <template #body="{ data }">
             <Button
@@ -2544,9 +2335,9 @@ onUnmounted(() => {
         </Column>
         <Column
           v-if="showMenuColumn"
-          :header-style="menuColumnBinding.style"
-          :body-style="menuColumnBinding.style"
-          :pt="menuColumnBinding.pt"
+          :header-style="menuBinding.style"
+          :body-style="menuBinding.style"
+          :pt="menuBinding.pt"
         >
           <template #header>
             <span class="sr-only">Row menu</span>

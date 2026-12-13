@@ -21,20 +21,53 @@ func ExactCountRequested(p plugin.PageRequest) bool {
 	return strings.EqualFold(strings.TrimSpace(p.Filter[CountFilterKey]), CountExact)
 }
 
-// CheckViewColumns rejects sorting or filtering on a redacted column: either
-// would let a reader probe the hidden value one comparison at a time.
-func CheckViewColumns(p plugin.PageRequest, patterns []string) error {
+// CheckViewColumns accepts sort and filter fields only when they name one of
+// the table's real columns (cols) that is not redacted. Any other identifier
+// the database could resolve (a table alias is the whole row) or a redacted
+// column would let a reader probe hidden values one comparison at a time.
+func CheckViewColumns(p plugin.PageRequest, cols, patterns []string) error {
+	known := make(map[string]bool, len(cols))
+	for _, c := range cols {
+		known[c] = true
+	}
+	check := func(field, verb string) error {
+		if !known[field] {
+			return fmt.Errorf("%w: unknown column %q", plugin.ErrInvalidInput, field)
+		}
+		if RedactColumn(field, patterns) {
+			return fmt.Errorf("%w: column %q is redacted and cannot be %s", plugin.ErrInvalidInput, field, verb)
+		}
+		return nil
+	}
 	for _, k := range p.Sort {
-		if RedactColumn(k.Field, patterns) {
-			return fmt.Errorf("%w: column %q is redacted and cannot be sorted", plugin.ErrInvalidInput, k.Field)
+		if err := check(k.Field, "sorted"); err != nil {
+			return err
 		}
 	}
 	for _, f := range p.Where {
-		if RedactColumn(f.Field, patterns) {
-			return fmt.Errorf("%w: column %q is redacted and cannot be filtered", plugin.ErrInvalidInput, f.Field)
+		if err := check(f.Field, "filtered"); err != nil {
+			return err
 		}
 	}
 	return nil
+}
+
+// NeedsViewColumns reports whether serving p requires the table's column list:
+// a free-text search, a sort or a column filter.
+func NeedsViewColumns(p plugin.PageRequest) bool {
+	return p.Search() != "" || len(p.Sort) > 0 || len(p.Where) > 0
+}
+
+// SearchableColumns are the columns a free-text search may match: never a
+// redacted one, whose value would otherwise leak through the match.
+func SearchableColumns(cols, patterns []string) []string {
+	out := make([]string, 0, len(cols))
+	for _, c := range cols {
+		if !RedactColumn(c, patterns) {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 // TieBreak is the key columns a paged query appends to its ORDER BY, so rows

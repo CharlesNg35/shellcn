@@ -99,6 +99,7 @@ export interface Column {
   dataType?: string;
   primaryKey?: boolean;
   foreignKey?: string;
+  redacted?: boolean;
 }
 
 export const FilterOp = {

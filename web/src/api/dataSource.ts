@@ -191,8 +191,8 @@ export function routeURL(
   return withQuery(routePath(connectionId, routeId), queryParams(resolved));
 }
 
-async function getJSON<T>(url: string): Promise<T> {
-  const res = await apiFetch(url);
+async function getJSON<T>(url: string, signal?: AbortSignal): Promise<T> {
+  const res = await apiFetch(url, { signal });
   return (await res.json()) as T;
 }
 
@@ -201,13 +201,14 @@ export async function fetchPage<T = unknown>(
   ds: DataSource,
   ctx: ResolveContext = {},
   page?: PageRequest,
+  signal?: AbortSignal,
 ): Promise<Page<T>> {
   const params = withScope(connectionId, resolveParams(ds.params, ctx));
   const url = withQuery(
     routePath(connectionId, ds.routeId),
     queryParams(params, page),
   );
-  const result = await track(connectionId, getJSON<Page<T>>(url));
+  const result = await track(connectionId, getJSON<Page<T>>(url, signal));
   return { ...result, items: result.items ?? [] };
 }
 

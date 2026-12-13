@@ -3,6 +3,7 @@ package sqldb
 import (
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/charlesng35/shellcn/sdk/plugin"
@@ -49,18 +50,37 @@ func TestOrderByAppendsTieBreak(t *testing.T) {
 	}
 }
 
-func TestCheckViewColumnsBlocksRedactedColumns(t *testing.T) {
+func TestCheckViewColumnsBlocksRedactedAndUnknownColumns(t *testing.T) {
 	patterns := []string{"password"}
-	if err := CheckViewColumns(plugin.PageRequest{Sort: []plugin.SortKey{{Field: "password"}}}, patterns); !errors.Is(err, plugin.ErrInvalidInput) {
-		t.Fatalf("sort on redacted = %v", err)
+	cols := []string{"id", "name", "password"}
+	rejected := []plugin.PageRequest{
+		{Sort: []plugin.SortKey{{Field: "password"}}},
+		{Where: []plugin.ColumnFilter{{Field: "password", Op: plugin.FilterStarts, Value: "a"}}},
+		// A table alias resolves to the whole row, redacted columns included.
+		{Where: []plugin.ColumnFilter{{Field: "t", Op: plugin.FilterContains, Value: "hunter2"}}},
+		{Sort: []plugin.SortKey{{Field: "t", Desc: true}}},
+		{Where: []plugin.ColumnFilter{{Field: "missing", Op: plugin.FilterEq, Value: "1"}}},
 	}
-	if err := CheckViewColumns(plugin.PageRequest{Where: []plugin.ColumnFilter{{Field: "password", Op: plugin.FilterStarts, Value: "a"}}}, patterns); !errors.Is(err, plugin.ErrInvalidInput) {
-		t.Fatalf("filter on redacted = %v", err)
+	for _, req := range rejected {
+		if err := CheckViewColumns(req, cols, patterns); !errors.Is(err, plugin.ErrInvalidInput) {
+			t.Fatalf("%+v: err = %v", req, err)
+		}
 	}
-	if err := CheckViewColumns(plugin.PageRequest{Sort: []plugin.SortKey{{Field: "name"}}}, patterns); err != nil {
-		t.Fatalf("plain sort = %v", err)
+	if err := CheckViewColumns(plugin.PageRequest{Sort: []plugin.SortKey{{Field: "name"}}, Where: []plugin.ColumnFilter{{Field: "id", Op: plugin.FilterEq, Value: "1"}}}, cols, patterns); err != nil {
+		t.Fatalf("plain sort and filter = %v", err)
 	}
 	if TieBreak([]string{"password"}, patterns) != nil || len(TieBreak([]string{"id"}, patterns)) != 1 {
 		t.Fatal("tie-break must skip redacted keys")
+	}
+}
+
+func TestSearchableColumnsSkipRedacted(t *testing.T) {
+	got := SearchableColumns([]string{"id", "password", "api_token", "name"}, []string{"password", "token"})
+	if strings.Join(got, ",") != "id,name" {
+		t.Fatalf("searchable = %v", got)
+	}
+	where, args := testDialect.SearchClause("TEXT", got, "x", 1)
+	if strings.Contains(where, "password") || len(args) != 2 {
+		t.Fatalf("search = %q %v", where, args)
 	}
 }

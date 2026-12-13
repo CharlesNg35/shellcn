@@ -27,18 +27,17 @@ func tableRows(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	filter := req.Search()
 	var cols []string
-	if filter != "" {
+	if sqldb.NeedsViewColumns(req) {
 		cols, err = columnNames(rc.Ctx, s, database, table)
 		if err != nil {
 			return nil, err
 		}
 	}
-	if err := sqldb.CheckViewColumns(req, s.opts.RedactPatterns); err != nil {
+	if err := sqldb.CheckViewColumns(req, cols, s.opts.RedactPatterns); err != nil {
 		return nil, err
 	}
-	searchClause, searchArgs := dialect.SearchClause("CHAR", cols, filter, 1)
+	searchClause, searchArgs := dialect.SearchClause("CHAR", sqldb.SearchableColumns(cols, s.opts.RedactPatterns), req.Search(), 1)
 	colWhere, colArgs, _, err := dialect.WhereClause("CHAR", req.Where, 1)
 	if err != nil {
 		return nil, err
@@ -205,7 +204,7 @@ func keyedRowMutation(rc *plugin.RequestContext, del bool) (any, error) {
 }
 
 // columnNames returns a table's column names in order, for building the data
-// grid's free-text search across every column.
+// grid's search, sort and column filters.
 func columnNames(ctx context.Context, s *Session, database, table string) ([]string, error) {
 	rows, err := queryRows(ctx, s, `
 SELECT COLUMN_NAME AS name

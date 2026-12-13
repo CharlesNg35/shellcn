@@ -20,8 +20,11 @@ const (
 	FilterGte         FilterOp = "gte"
 	FilterLt          FilterOp = "lt"
 	FilterLte         FilterOp = "lte"
-	FilterNull        FilterOp = "null"
-	FilterNotNull     FilterOp = "notnull"
+	// FilterNull ("is empty") matches a cell with no value: SQL NULL, or in a
+	// schemaless store a missing field, null or "" alike. FilterNotNull is its
+	// complement.
+	FilterNull    FilterOp = "null"
+	FilterNotNull FilterOp = "notnull"
 )
 
 // MaxColumnFilters caps how many per-column filters one request may carry.

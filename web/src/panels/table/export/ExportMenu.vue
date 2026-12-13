@@ -1,0 +1,114 @@
+<script setup lang="ts">
+import { computed, useTemplateRef } from "vue";
+import Button from "primevue/button";
+import Menu from "primevue/menu";
+import type { MenuItem } from "primevue/menuitem";
+import type { Row } from "@/types/projection";
+import AppIcon from "@/components/AppIcon.vue";
+import { exportRecords, type ExportFormat } from "../../shared/exportData";
+import { useExportAll, type ExportAllOptions } from "./useExportAll";
+
+const props = defineProps<{
+  name: string;
+  columns: string[];
+  // The loaded page and where it sits in the view.
+  rows: Row[];
+  first: number;
+  total?: number;
+  hasMore: boolean;
+  fetchPage: ExportAllOptions["fetch"];
+}>();
+
+const menu = useTemplateRef<InstanceType<typeof Menu>>("menu");
+
+const exportAll = useExportAll({
+  name: () => props.name,
+  columns: () => props.columns,
+  fetch: (cursor, limit, signal) => props.fetchPage(cursor, limit, signal),
+});
+
+function exportPage(format: ExportFormat): void {
+  exportRecords(
+    props.name,
+    props.columns,
+    props.rows as Record<string, unknown>[],
+    format,
+  );
+}
+
+const range = computed(() =>
+  props.rows.length
+    ? `rows ${props.first + 1}–${props.first + props.rows.length}`
+    : "rows",
+);
+
+// Every row is worth paging for only when the view has more than this page.
+const moreThanLoaded = computed(
+  () =>
+    props.hasMore ||
+    props.first > 0 ||
+    (props.total !== undefined && props.total > props.rows.length),
+);
+
+const items = computed<MenuItem[]>(() => {
+  if (exportAll.running.value)
+    return [
+      {
+        label: `Cancel export (${exportAll.fetched.value.toLocaleString()} rows read)`,
+        command: exportAll.cancel,
+      },
+    ];
+  const page = [
+    {
+      label: `Export ${range.value} as CSV`,
+      command: () => exportPage("csv"),
+    },
+    {
+      label: `Export ${range.value} as JSON`,
+      command: () => exportPage("json"),
+    },
+  ];
+  if (!moreThanLoaded.value) return page;
+  return [
+    { label: "This page", items: page },
+    {
+      label: "All rows in this view",
+      items: [
+        {
+          label: "Export all rows as CSV",
+          command: () => void exportAll.run("csv"),
+        },
+        {
+          label: "Export all rows as JSON",
+          command: () => void exportAll.run("json"),
+        },
+      ],
+    },
+  ];
+});
+</script>
+
+<template>
+  <Button
+    type="button"
+    size="small"
+    severity="secondary"
+    :disabled="!rows.length"
+    title="Export rows"
+    aria-haspopup="true"
+    data-test="table-export"
+    @click="menu?.toggle($event)"
+  >
+    <AppIcon
+      :icon="{ type: 'lucide', value: 'download' }"
+      :size="14"
+      :loading="exportAll.running.value"
+    />
+    <span class="@max-md:hidden">{{
+      exportAll.running.value
+        ? `Exporting ${exportAll.fetched.value.toLocaleString()}…`
+        : "Export"
+    }}</span>
+  </Button>
+  <Menu ref="menu" :model="items" popup data-test="table-export-menu" />
+</template>

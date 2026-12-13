@@ -41,6 +41,53 @@ describe("copyFormats", () => {
     ).toBe("INSERT INTO `db`.`t` (`v`, `ok`) VALUES ('a\\\\b', TRUE);");
   });
 
+  it("writes binary cells as dialect byte literals", () => {
+    const cols = [
+      { key: "blob", dataType: "bytea" },
+      { key: "user_id", dataType: "binary(16)" },
+      { key: "note", dataType: "text" },
+    ];
+    const row = {
+      blob: "0x00ff",
+      user_id: "0102030405060708090a0b0c0d0e0f10",
+      note: "0x00",
+    };
+    expect(toSQLInsert(["t"], "double", cols.slice(0, 1), [row])).toBe(
+      'INSERT INTO "t" ("blob") VALUES (\'\\x00ff\'::bytea);',
+    );
+    expect(
+      toSQLInsert(
+        ["t"],
+        "backtick",
+        [{ key: "blob", dataType: "longblob" }, cols[2]],
+        [{ blob: "hi", note: "0x00" }],
+      ),
+    ).toBe("INSERT INTO `t` (`blob`, `note`) VALUES (X'6869', '0x00');");
+    expect(
+      toSQLInsert(
+        ["t"],
+        "backtick",
+        [cols[1]],
+        [{ user_id: "01020304-0506-0708-090a-0b0c0d0e0f10" }],
+      ),
+    ).toBe(
+      "INSERT INTO `t` (`user_id`) VALUES (X'0102030405060708090a0b0c0d0e0f10');",
+    );
+  });
+
+  it("never writes a redacted mask into a copied INSERT", () => {
+    expect(
+      toSQLInsert(
+        ["t"],
+        "double",
+        ["id", { key: "api_token", redacted: true }],
+        [{ id: 1, api_token: "***" }],
+      ),
+    ).toBe(
+      'INSERT INTO "t" ("id", "api_token") VALUES (1, NULL /* redacted */);',
+    );
+  });
+
   it("keeps numeric strings as quoted literals so exact digits survive", () => {
     expect(
       toSQLInsert(["t"], "double", ["n"], [{ n: "9007199254740993" }]),

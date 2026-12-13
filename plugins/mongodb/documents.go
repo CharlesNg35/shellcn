@@ -38,6 +38,10 @@ func listDocuments(rc *plugin.RequestContext) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	order, err := sortDocument(req.Sort)
+	if err != nil {
+		return nil, err
+	}
 	filter := andFilters(search, where)
 	if err := readOnlyQuery(s, filter); err != nil {
 		return nil, err
@@ -55,7 +59,7 @@ func listDocuments(rc *plugin.RequestContext) (any, error) {
 	if keyset {
 		findOpts.SetSort(bson.D{{Key: "_id", Value: 1}})
 	} else {
-		findOpts.SetSort(sortDocument(req.Sort))
+		findOpts.SetSort(order)
 	}
 	if keyset && strings.HasPrefix(req.Cursor, documentCursorPrefix) {
 		after, err := decodeDocumentCursor(req.Cursor)

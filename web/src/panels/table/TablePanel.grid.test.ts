@@ -148,6 +148,52 @@ describe("TablePanel grid", () => {
     w.unmount();
   });
 
+  it("exposes grid semantics with absolute row and column indexes", async () => {
+    const w = mountGrid();
+    await flushPromises();
+    const table = w.get("table");
+    expect(table.attributes("role")).toBe("grid");
+    expect(table.attributes("aria-rowcount")).toBe("3");
+    // name, state, cpu and the row menu.
+    expect(table.attributes("aria-colcount")).toBe("4");
+    expect(w.get("thead tr").attributes("aria-rowindex")).toBe("1");
+    const beta = w.get('tr[data-rid="k:b"]');
+    expect(beta.attributes("role")).toBe("row");
+    expect(beta.attributes("aria-rowindex")).toBe("3");
+    const cpu = beta.get('td[data-col="cpu"]');
+    expect(cpu.attributes("role")).toBe("gridcell");
+    expect(cpu.attributes("aria-colindex")).toBe("3");
+    expect(w.get('th[data-col-head="state"]').attributes("aria-colindex")).toBe(
+      "2",
+    );
+    w.unmount();
+  });
+
+  it("marks the focused cell and range selected and announces the range", async () => {
+    const w = mountGrid();
+    await flushPromises();
+    const start = w.get('tr[data-rid="k:a"] td[data-col="name"]');
+    (start.element as HTMLElement).focus();
+    await flushPromises();
+    expect(start.attributes("aria-selected")).toBe("true");
+
+    await start.trigger("keydown", { key: "ArrowRight", shiftKey: true });
+    await w
+      .get('tr[data-rid="k:a"] td[data-col="state"]')
+      .trigger("keydown", { key: "ArrowDown", shiftKey: true });
+    await flushPromises();
+    expect(w.findAll('td[aria-selected="true"]')).toHaveLength(4);
+    expect(w.get('[data-test="grid-announcer"]').text()).toBe(
+      "2 rows by 2 columns selected",
+    );
+
+    await w
+      .get('tr[data-rid="k:b"] td[data-col="state"]')
+      .trigger("keydown", { key: "Escape" });
+    expect(w.findAll('td[aria-selected="true"]')).toHaveLength(1);
+    w.unmount();
+  });
+
   it("opens a context menu with copy, view and manifest row actions", async () => {
     const w = mountGrid({ menuActionIds: ["restart"] });
     await flushPromises();

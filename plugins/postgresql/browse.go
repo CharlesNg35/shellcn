@@ -328,6 +328,7 @@ ORDER BY ordinal_position`, []any{schema, table})
 		dbType := fmt.Sprint(rows[i]["type"])
 		readOnly := fmt.Sprint(rows[i]["identity"]) != "" && rows[i]["identity"] != nil
 		sqldb.AnnotateTableColumn(rows[i], dbType, readOnly)
+		sqldb.MarkRedactedColumn(rows[i], s.opts.RedactPatterns)
 	}
 	return plugin.PageRows(rc, rows)
 }

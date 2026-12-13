@@ -2,10 +2,6 @@
 import { computed, ref } from "vue";
 import Button from "primevue/button";
 import Menu from "primevue/menu";
-import { useToast } from "primevue/usetoast";
-import { ApiError } from "@/api/client";
-import { fetchDoc, resolveBody, runFormAction } from "@/api/dataSource";
-import { resolveBrowserURL } from "@/api/proxy";
 import {
   RiskLevel,
   type Action,
@@ -13,31 +9,16 @@ import {
   type Row,
 } from "@/types/projection";
 import AppIcon from "@/components/AppIcon.vue";
-import { useDialogOpener } from "../core/closeGuard";
-import { useDockStore, type DockItem } from "@/stores/dock";
 import ActionConfirmDialog from "./ActionConfirmDialog.vue";
 import {
   actionTone,
-  confirmTone,
   isActionEnabled,
   isActionShown,
-  isDangerous,
-  needsConfirmation,
   primaryActionId,
   riskMenuClass,
 } from "./actionRules";
-import {
-  confirmHeader,
-  confirmMessage,
-  confirmPhrase,
-  recordIdentity,
-  targetLabel,
-  type ActionTarget,
-} from "./actionTarget";
-import { runBulk } from "./runBulk";
-
-const dock = useDockStore();
-const openDialog = useDialogOpener();
+import type { ActionTarget } from "./actionTarget";
+import { useActionRunner } from "./useActionRunner";
 
 const props = withDefaults(
   defineProps<{
@@ -89,19 +70,6 @@ function actionTargets(): ActionTarget[] {
   return [];
 }
 
-function firstTarget(): ActionTarget {
-  return (
-    actionTargets()[0] ?? {
-      resource: props.resource ?? null,
-      record: props.record ?? null,
-    }
-  );
-}
-
-function targetContext(target: ActionTarget) {
-  return { resource: target.resource, record: target.record };
-}
-
 const ruleRecords = computed<Row[]>(() =>
   props.records?.length ? props.records : props.record ? [props.record] : [],
 );
@@ -113,14 +81,12 @@ const emit = defineEmits<{
   done: [action: Action, result?: Record<string, unknown>];
 }>();
 
-const toast = useToast();
-const pending = ref<Action | null>(null);
-const busy = ref(false);
-const busyAction = ref<string | null>(null);
-const error = ref<string | null>(null);
-const confirmDialog = ref<{
-  showErrors: (fields: ApiError["fields"]) => void;
-} | null>(null);
+const runner = useActionRunner({
+  connectionId: () => props.connectionId,
+  scope: () => props.scope,
+  onDone: (action, result) => emit("done", action, result),
+});
+const { busyAction } = runner;
 
 type RenderUnit =
   | { kind: "button"; action: Action }
@@ -224,290 +190,9 @@ function toggleMenu(key: string, event: Event): void {
   menus.value.get(key)?.toggle(event);
 }
 
-function dockKey(action: Action): string {
-  const target = firstTarget();
-  if (target.resource?.uid) return target.resource.uid;
-  const identity = target.record ? recordIdentity(target.record) : null;
-  if (identity) return identity;
-  const params = actionParams(action, target);
-  const sig = Object.keys(params)
-    .sort()
-    .map((k) => `${k}=${params[k]}`)
-    .join("&");
-  return sig || "connection";
-}
-
-function dockItem(action: Action): DockItem {
-  const target = firstTarget();
-  const ref = target.resource;
-  return {
-    id: `${action.id}:${dockKey(action)}`,
-    title: ref?.name ? `${ref.name} · ${action.label}` : action.label,
-    icon: action.icon,
-    panel: action.panel as string,
-    source: {
-      routeId: action.routeId,
-      method: action.method,
-      params: actionParams(action, target),
-    },
-    config: action.config,
-    resource: ref,
-    record: target.record,
-    requiresConfirm: action.requiresConfirm || action.critical || undefined,
-    critical: action.critical || undefined,
-  };
-}
-
-function opensPanel(action: Action): boolean {
-  return Boolean(
-    action.panel && (action.open === "dock" || action.open === "dialog"),
-  );
-}
-
-function openPanel(action: Action): void {
-  if (action.open === "dialog") {
-    void openDialog(props.connectionId, dockItem(action));
-  } else {
-    dock.open(props.connectionId, dockItem(action));
-  }
-}
-
 function trigger(action: Action): void {
-  error.value = null;
-  if (opensPanel(action)) {
-    if (action.requiresConfirm || action.critical) pending.value = action;
-    else openPanel(action);
-    return;
-  }
-  if (action.input || needsConfirmation(action)) {
-    pending.value = action;
-    return;
-  }
-  if (action.open === "url") {
-    void openURL(action);
-    return;
-  }
-  void execute(action);
+  runner.run(action, actionTargets());
 }
-
-function actionParams(
-  action: Action,
-  target: ActionTarget = firstTarget(),
-): Record<string, string> {
-  const base = props.scope ? { ...props.scope } : {};
-  if (action.params) return { ...base, ...action.params };
-  const ref = target.resource;
-  if (!ref) return base;
-  const params: Record<string, string> = {
-    ...base,
-    kind: ref.kind,
-    name: ref.name,
-    uid: ref.uid,
-  };
-  if (ref.namespace) params.namespace = ref.namespace;
-  if (ref.scope) params.scope = ref.scope;
-  return params;
-}
-
-function actionBody(
-  action: Action,
-  target: ActionTarget,
-  formBody?: Record<string, unknown>,
-): Record<string, unknown> {
-  const templated = action.body
-    ? resolveBody(action.body, targetContext(target))
-    : {};
-  return { ...templated, ...(formBody ?? {}) };
-}
-
-function formParams(body?: Record<string, unknown>): Record<string, string> {
-  const params: Record<string, string> = {};
-  for (const [key, value] of Object.entries(body ?? {})) {
-    if (value === undefined || value === null || value === "") continue;
-    if (
-      typeof value === "string" ||
-      typeof value === "number" ||
-      typeof value === "boolean"
-    ) {
-      params[key] = String(value);
-    }
-  }
-  return params;
-}
-
-function fail(action: Action, e: unknown): void {
-  const message = (e as Error).message;
-  error.value = message;
-  if (e instanceof ApiError && e.fields.length) {
-    confirmDialog.value?.showErrors(e.fields);
-  }
-  toast.add({
-    severity: "error",
-    summary: `${action.label} failed`,
-    detail: message,
-    life: 6000,
-  });
-}
-
-async function openURL(
-  action: Action,
-  body?: Record<string, unknown>,
-): Promise<void> {
-  error.value = null;
-  busy.value = true;
-  busyAction.value = action.id;
-  const target = firstTarget();
-  const params = { ...actionParams(action, target), ...formParams(body) };
-  try {
-    const result: unknown =
-      (action.method ?? "GET") === "GET"
-        ? await fetchDoc(
-            props.connectionId,
-            { routeId: action.routeId, params },
-            targetContext(target),
-          )
-        : await runFormAction(
-            props.connectionId,
-            action.routeId,
-            targetContext(target),
-            actionBody(action, target),
-            params,
-            action.method ?? "POST",
-          );
-    const raw =
-      result && typeof result === "object"
-        ? (result as Record<string, unknown>).url
-        : undefined;
-    if (typeof raw === "string" && raw) {
-      window.open(
-        await resolveBrowserURL(raw),
-        "_blank",
-        "noopener,noreferrer",
-      );
-    }
-    pending.value = null;
-  } catch (e) {
-    fail(action, e);
-  } finally {
-    busy.value = false;
-    busyAction.value = null;
-  }
-}
-
-function submitPending(body?: Record<string, unknown>): void {
-  const action = pending.value;
-  if (!action) return;
-  if (opensPanel(action)) {
-    pending.value = null;
-    openPanel(action);
-  } else if (action.open === "url") void openURL(action, body);
-  else void execute(action, body);
-}
-
-function runOne(
-  action: Action,
-  target: ActionTarget,
-  body?: Record<string, unknown>,
-): Promise<Record<string, unknown>> {
-  return runFormAction(
-    props.connectionId,
-    action.routeId,
-    targetContext(target),
-    actionBody(action, target, body),
-    actionParams(action, target),
-    action.method ?? "POST",
-  ) as Promise<Record<string, unknown>>;
-}
-
-async function executeBulk(
-  action: Action,
-  targets: ActionTarget[],
-  body?: Record<string, unknown>,
-): Promise<void> {
-  const { succeeded, failed } = await runBulk(targets, (t) =>
-    runOne(action, t, body),
-  );
-  const total = targets.length;
-  if (failed.length === 0) {
-    pending.value = null;
-    toast.add({
-      severity: "success",
-      summary: `${action.label}: ${total} items succeeded.`,
-      life: 4000,
-    });
-  } else {
-    const names = failed
-      .slice(0, 3)
-      .map(
-        (f) => `${targetLabel(action, f.target) || "item"}: ${f.error.message}`,
-      )
-      .join("\n");
-    const more = failed.length > 3 ? `\n…and ${failed.length - 3} more` : "";
-    error.value = `${failed.length} of ${total} failed.`;
-    toast.add({
-      severity: succeeded.length ? "warn" : "error",
-      summary: `${action.label}: ${succeeded.length} of ${total} succeeded`,
-      detail: names + more,
-      life: 8000,
-    });
-    if (succeeded.length) pending.value = null;
-  }
-  if (succeeded.length) emit("done", action);
-}
-
-async function execute(
-  action: Action,
-  body?: Record<string, unknown>,
-): Promise<void> {
-  busy.value = true;
-  busyAction.value = action.id;
-  error.value = null;
-  const targets = actionTargets();
-  try {
-    if (targets.length > 1) {
-      await executeBulk(action, targets, body);
-      return;
-    }
-    const target = targets[0] ?? firstTarget();
-    const result = await runOne(action, target, body);
-    pending.value = null;
-    toast.add({
-      severity: "success",
-      summary: `${confirmHeader(action, [target])} succeeded.`,
-      life: 4000,
-    });
-    emit("done", action, result);
-  } catch (e) {
-    fail(action, e);
-  } finally {
-    busy.value = false;
-    busyAction.value = null;
-  }
-}
-
-function cancelPending(): void {
-  pending.value = null;
-  error.value = null;
-}
-
-const pendingTarget = computed(() => firstTarget());
-const pendingConfirm = computed(() => {
-  const action = pending.value;
-  if (!action) return null;
-  const targets = actionTargets();
-  const phrase = confirmPhrase(action, targets);
-  return {
-    header: confirmHeader(action, targets),
-    message: confirmMessage(action, targets),
-    phrase,
-    tone: confirmTone(action, phrase),
-    targets:
-      targets.length > 1
-        ? targets.map((t) => targetLabel(action, t)).filter(Boolean)
-        : [],
-    dangerous: isDangerous(action),
-  };
-});
 </script>
 
 <template>
@@ -619,17 +304,17 @@ const pendingConfirm = computed(() => {
     </template>
 
     <ActionConfirmDialog
-      ref="confirmDialog"
-      :action="pending"
-      :busy="busy"
-      :error="error"
+      :ref="runner.bindDialog"
+      :action="runner.pending.value"
+      :busy="runner.busy.value"
+      :error="runner.error.value"
       :connection-id="connectionId"
-      :resource="pendingTarget.resource"
-      :record="pendingTarget.record"
-      :target-count="actionTargets().length"
-      :view="pendingConfirm"
-      @submit="submitPending"
-      @cancel="cancelPending"
+      :resource="runner.first.value.resource"
+      :record="runner.first.value.record"
+      :target-count="runner.targets.value.length"
+      :view="runner.view.value"
+      @submit="runner.submit"
+      @cancel="runner.cancel"
     />
   </div>
 </template>

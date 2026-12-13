@@ -22,8 +22,8 @@ func whereDocument(filters []plugin.ColumnFilter) (bson.M, error) {
 	}
 	clauses := make([]any, 0, len(filters))
 	for _, f := range filters {
-		if strings.HasPrefix(f.Field, "$") {
-			return nil, fmt.Errorf("%w: invalid field %q", plugin.ErrInvalidInput, f.Field)
+		if err := checkField(f.Field); err != nil {
+			return nil, err
 		}
 		clauses = append(clauses, bson.M{f.Field: fieldCondition(f)})
 	}
@@ -50,11 +50,25 @@ func andFilters(docs ...bson.M) bson.M {
 	return bson.M{"$and": parts}
 }
 
+// checkField accepts a document field path; a "$" segment would be read by the
+// server as an operator ($where, $natural) instead of a field.
+func checkField(field string) error {
+	for _, part := range strings.Split(field, ".") {
+		if part == "" || strings.HasPrefix(part, "$") {
+			return fmt.Errorf("%w: invalid field %q", plugin.ErrInvalidInput, field)
+		}
+	}
+	return nil
+}
+
 // sortDocument orders by every sort key, then _id so offset pages are stable.
-func sortDocument(keys []plugin.SortKey) bson.D {
+func sortDocument(keys []plugin.SortKey) (bson.D, error) {
 	out := bson.D{}
 	hasID := false
 	for _, k := range keys {
+		if err := checkField(k.Field); err != nil {
+			return nil, err
+		}
 		dir := int32(1)
 		if k.Desc {
 			dir = -1
@@ -65,12 +79,14 @@ func sortDocument(keys []plugin.SortKey) bson.D {
 	if !hasID {
 		out = append(out, bson.E{Key: "_id", Value: int32(1)})
 	}
-	return out
+	return out, nil
 }
 
 func fieldCondition(f plugin.ColumnFilter) any {
 	typed := typedFilterValue(f.Value)
 	switch f.Op {
+	// "is empty": {$in: [null]} also matches a missing field, and a blank
+	// string reads as empty in a document grid too.
 	case plugin.FilterNull:
 		return bson.M{"$in": bson.A{nil, ""}}
 	case plugin.FilterNotNull:

@@ -69,26 +69,29 @@ const title = computed(() =>
     @dragend="dropping = false"
     @drop="onDrop"
   >
-    <AppIcon
-      v-if="primaryKey"
-      :icon="{ type: 'lucide', value: 'key-round' }"
-      :size="12"
-      class="shrink-0 text-amber-500"
-      aria-label="Primary key"
-    />
-    <AppIcon
-      v-else-if="foreignKey"
-      :icon="{ type: 'lucide', value: 'link-2' }"
-      :size="12"
-      class="shrink-0 text-sky-500"
-      aria-label="Foreign key"
-    />
-    <span class="min-w-[2ch] truncate">{{ col.label }}</span>
-    <span
-      v-if="col.dataType"
-      class="min-w-0 shrink-[4] truncate text-[10px] font-normal text-surface-400"
-      >{{ col.dataType }}</span
-    >
+    <!-- Name and type read in order even when a numeric header is reversed. -->
+    <span class="flex min-w-0 items-center gap-1">
+      <AppIcon
+        v-if="primaryKey"
+        :icon="{ type: 'lucide', value: 'key-round' }"
+        :size="12"
+        class="shrink-0 text-amber-500"
+        aria-label="Primary key"
+      />
+      <AppIcon
+        v-else-if="foreignKey"
+        :icon="{ type: 'lucide', value: 'link-2' }"
+        :size="12"
+        class="shrink-0 text-sky-500"
+        aria-label="Foreign key"
+      />
+      <span class="min-w-[2ch] truncate">{{ col.label }}</span>
+      <span
+        v-if="col.dataType"
+        class="min-w-0 shrink-[4] truncate text-[10px] font-normal text-surface-400"
+        >{{ col.dataType }}</span
+      >
+    </span>
     <AppIcon
       v-if="pinned"
       :icon="{ type: 'lucide', value: 'pin' }"

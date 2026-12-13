@@ -141,6 +141,16 @@ func TableColumnEditor(databaseType string) plugin.ColumnEditor {
 	}
 }
 
+// MarkRedactedColumn turns off sorting and filtering for a column whose values
+// the grid redacts, so the grid never offers a control the server refuses.
+func MarkRedactedColumn(row plugin.TableRow, patterns []string) {
+	if RedactColumn(fmt.Sprint(row["name"]), patterns) {
+		row["sortable"] = false
+		row["filterable"] = false
+		row["redacted"] = true
+	}
+}
+
 func AnnotateTableColumn(row plugin.TableRow, databaseType string, readOnly bool) {
 	readOnly = readOnly || BinaryColumnType(databaseType)
 	row["columnType"] = TableColumnType(databaseType)

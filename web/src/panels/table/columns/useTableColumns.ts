@@ -53,6 +53,7 @@ function dynamicColumn(row: Row, hidden: Set<string>): ColumnSpec | null {
     nullable: r.nullable === true,
     sortable: r.sortable === true,
     filterable: r.filterable === true,
+    redacted: r.redacted === true || undefined,
     dataType:
       typeof r.dataType === "string" && r.dataType ? r.dataType : undefined,
   };
