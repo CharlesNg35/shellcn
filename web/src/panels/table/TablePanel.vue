@@ -36,8 +36,10 @@ import {
   fetchPage,
   interpolate,
   runAction,
+  startStreamedExport,
   watch as watchResource,
   type ResolveContext,
+  type StreamedExportSpec,
 } from "@/api/dataSource";
 import { createDeleteTracker } from "./deletesDuringFetch";
 import type {
@@ -384,7 +386,22 @@ const layout = useColumnLayout({
 const visibleColumns = layout.visible;
 
 const canExport = computed(() => Boolean(tableConfig.value?.exportable));
-function exportPageFetch(
+function startExport(
+  spec: StreamedExportSpec,
+  onError: (message: string) => void,
+): Promise<string> {
+  const { filter, sort, where } = pageRequest(0);
+  return startStreamedExport(
+    props.connectionId,
+    liveSource.value!,
+    resolveContext(),
+    { filter, sort, where },
+    spec,
+    { onError: (e) => onError(e.message) },
+  );
+}
+
+function viewPageFetch(
   cursor: string,
   limit: number,
   signal: AbortSignal,
@@ -399,7 +416,7 @@ function exportPageFetch(
 }
 
 // "Load all" walks the whole view into the grid instead of one page.
-const loadAll = useLoadAll(exportPageFetch);
+const loadAll = useLoadAll(viewPageFetch);
 const canLoadAll = computed(
   () =>
     first.value > 0 || hasMore.value || (total.value ?? 0) > rows.value.length,
@@ -2212,7 +2229,8 @@ onUnmounted(() => {
         :first="first"
         :total="total"
         :has-more="hasMore"
-        :fetch-page="exportPageFetch"
+        :connection-id="connectionId"
+        :start-export="startExport"
         :auto-refresh="
           autoRefresh.configured.value
             ? {
