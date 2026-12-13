@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed } from "vue";
-import { useVirtualRows } from "@/composables/useVirtualRows";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { FIRST_PAINT_ROWS, useVirtualRows } from "@/composables/useVirtualRows";
 import { gridClasses } from "@/primevue/preset";
 import type { Column as ColumnSpec, Row } from "@/types/projection";
 import GridRow from "./GridRow.vue";
@@ -35,6 +35,33 @@ const { visible, padTop, padBottom, scrolling, scrollToIndex } = useVirtualRows(
 
 const editing = computed(() => g.editor.editing.value);
 
+// When a page longer than a screenful is replaced wholesale (first open, next
+// page, a new sort), rows mount bare and gain their buttons a frame later,
+// splitting one long task in two. A refresh that keeps the first row patches
+// as usual.
+const settling = ref(false);
+let frame = 0;
+let timer: ReturnType<typeof setTimeout> | undefined;
+watch(
+  () => (props.rows[0] ? g.rid(props.rows[0]) : ""),
+  (head, prev) => {
+    if (!head || head === prev || props.rows.length <= FIRST_PAINT_ROWS) return;
+    cancelAnimationFrame(frame);
+    clearTimeout(timer);
+    settling.value = true;
+    frame = requestAnimationFrame(() => {
+      timer = setTimeout(() => {
+        settling.value = false;
+      });
+    });
+  },
+  { flush: "sync", immediate: true },
+);
+onBeforeUnmount(() => {
+  cancelAnimationFrame(frame);
+  clearTimeout(timer);
+});
+
 defineExpose({ scrollToIndex });
 </script>
 
@@ -54,7 +81,7 @@ defineExpose({ scrollToIndex });
           editing && editing.rid === g.rid(rows[v.index]!) ? editing.key : null
         "
         :height="virtual ? rowHeight : undefined"
-        :lite="scrolling"
+        :lite="scrolling || settling"
       />
     </template>
     <tr

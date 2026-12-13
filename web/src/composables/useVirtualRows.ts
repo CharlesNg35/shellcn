@@ -9,7 +9,7 @@ export interface VirtualRowsOptions {
   overscan?: number;
 }
 
-const FIRST_PAINT_ROWS = 25;
+export const FIRST_PAINT_ROWS = 25;
 
 export interface VisibleRow {
   index: number;

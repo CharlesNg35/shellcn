@@ -226,6 +226,25 @@ describe("TablePanel grid", () => {
     w.unmount();
   });
 
+  it("mounts a long page's row buttons a frame after its rows", async () => {
+    const many = Array.from({ length: 40 }, (_, i) => ({
+      [ROW_REF]: { kind: "c", name: `n${i}`, uid: `u${i}` },
+      name: `n${i}`,
+      state: "up",
+    }));
+    installFetch(() => ({ body: { items: many, nextCursor: "", total: 40 } }));
+    const w = mountGrid({ menuActionIds: ["restart"] });
+    await flushPromises();
+    // A screenful of rows first, bare; the rest and the buttons a frame later.
+    expect(w.findAll("tbody tr[data-rid]")).toHaveLength(25);
+    expect(w.findAll('[data-test="row-menu-button"]')).toHaveLength(0);
+    await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 1)));
+    await flushPromises();
+    expect(w.findAll("tbody tr[data-rid]")).toHaveLength(40);
+    expect(w.findAll('[data-test="row-menu-button"]')).toHaveLength(40);
+    w.unmount();
+  });
+
   it("selects an editable cell on click and edits it on double-click", async () => {
     const w = mountGrid({
       columns: [
