@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { mount } from "@vue/test-utils";
 import Checkbox from "primevue/checkbox";
+import RadioButton from "primevue/radiobutton";
 import ToggleSwitch from "primevue/toggleswitch";
 import PrimeVue from "primevue/config";
 import Tabs from "primevue/tabs";
@@ -56,6 +57,21 @@ describe("primeVuePassthrough", () => {
     expect(wrapper.find('[data-pc-section="box"]').classes()).toContain(
       "data-[p~=checked]:bg-primary-500",
     );
+  });
+
+  it("rings the drawn box of a checkbox, radio or switch on keyboard focus", () => {
+    for (const [component, drawn] of [
+      [Checkbox, "box"],
+      [RadioButton, "box"],
+      [ToggleSwitch, "slider"],
+    ] as const) {
+      const wrapper = mount(component, { props: { modelValue: false } });
+      expect(wrapper.find("input").classes()).toContain("peer");
+      expect(wrapper.find(`[data-pc-section="${drawn}"]`).classes()).toContain(
+        "peer-focus-visible:ring-2",
+      );
+      wrapper.unmount();
+    }
   });
 
   it("fills a partly checked checkbox like a checked one", () => {
@@ -301,6 +317,25 @@ describe("primeVuePassthrough", () => {
     root.remove();
   });
 
+  it("opens a form dialog on its first field instead of the content region", () => {
+    const root = document.createElement("div");
+    const close = document.createElement("button");
+    const content = document.createElement("div");
+    close.setAttribute("data-pc-group-section", "headericon");
+    content.setAttribute("data-shell-dialog-content", "");
+    content.setAttribute("tabindex", "-1");
+    content.innerHTML =
+      '<button>Help</button><input type="hidden"><input id="name">';
+    root.append(close, content);
+    document.body.append(root);
+
+    close.focus();
+    primeVuePassthrough.dialog.transition.onAfterEnter(root);
+    expect(document.activeElement?.id).toBe("name");
+
+    root.remove();
+  });
+
   it("styles drawers in unstyled mode", () => {
     expect(primeVuePassthrough.drawer.mask).toContain("pointer-events-auto");
     expect(primeVuePassthrough.drawer.mask).toContain("z-50");
@@ -509,14 +544,15 @@ describe("primeVuePassthrough", () => {
     wrapper.unmount();
   });
 
-  it("keeps aria-level off menu items, which ARIA does not allow on menuitem", async () => {
+  it("keeps aria-level off menu items and names them by their content", async () => {
     const model = [{ label: "Open" }, { label: "Rename" }];
     const tiered = mount(TieredMenu, { props: { model } });
     const tieredItems = tiered.findAll('[role="menuitem"]');
     expect(tieredItems).toHaveLength(2);
     for (const item of tieredItems) {
       expect(item.attributes("aria-level")).toBeUndefined();
-      expect(item.attributes("aria-label")).toBeDefined();
+      // A shown shortcut is then part of the name, as WCAG 2.5.3 needs.
+      expect(item.attributes("aria-label")).toBeUndefined();
     }
     tiered.unmount();
 

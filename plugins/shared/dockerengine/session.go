@@ -84,7 +84,7 @@ func Connect(ctx context.Context, cfg plugin.ConnectConfig, defaultSocket string
 		if bridge != nil {
 			_ = bridge.Close()
 		}
-		return nil, fmt.Errorf("%w: create docker client: %v", plugin.ErrUnavailable, err)
+		return nil, fmt.Errorf("%w: create docker client: %w", plugin.ErrUnavailable, err)
 	}
 	s := &Session{
 		cli:      cli,

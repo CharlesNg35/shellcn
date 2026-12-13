@@ -10,7 +10,10 @@ import {
 import ToastEventBus from "primevue/toasteventbus";
 import Button from "primevue/button";
 import AppIcon from "./AppIcon.vue";
-import { useToastLift } from "../composables/useToastClearance";
+import {
+  TOASTER_TOP,
+  useToastPlacement,
+} from "../composables/useToastClearance";
 import { useNotificationsStore } from "../stores/notifications";
 import type { ToastAction } from "../composables/toastAction";
 import type { Icon } from "../types/projection";
@@ -196,31 +199,54 @@ const totalHeight = computed(() => {
 const frontHeight = computed(() =>
   items.value[0] ? heightOf(items.value[0].id) : 0,
 );
-const lift = useToastLift(COLUMN);
+const { lift, flipped } = useToastPlacement(COLUMN, totalHeight, BOTTOM);
+// Cards stack away from the anchored edge: upward at the bottom, downward when
+// the toaster is flipped to the top.
+const away = computed(() => (flipped.value ? 1 : -1));
 const containerStyle = computed(() => ({
   height: `${expanded.value ? totalHeight.value : frontHeight.value}px`,
-  bottom: `${BOTTOM + lift.value}px`,
+  ...(flipped.value
+    ? { top: `${TOASTER_TOP}px` }
+    : { bottom: `${BOTTOM + lift.value}px` }),
 }));
 
 function cardStyle(item: Item, index: number): Record<string, string | number> {
   const zIndex = items.value.length - index;
+  const dir = away.value;
+  const transformOrigin = flipped.value ? "top center" : "bottom center";
   if (!item.mounted) {
-    return { transform: "translateY(28px) scale(0.9)", opacity: 0, zIndex };
+    return {
+      transform: `translateY(${-dir * 28}px) scale(0.9)`,
+      opacity: 0,
+      zIndex,
+      transformOrigin,
+    };
   }
   if (item.removing) {
     const y = expanded.value
-      ? -(offsetBefore(index) + index * GAP)
-      : -(index * PEEK);
-    return { transform: `translateY(${y}px) scale(0.9)`, opacity: 0, zIndex };
+      ? dir * (offsetBefore(index) + index * GAP)
+      : dir * index * PEEK;
+    return {
+      transform: `translateY(${y}px) scale(0.9)`,
+      opacity: 0,
+      zIndex,
+      transformOrigin,
+    };
   }
   if (expanded.value) {
-    const y = -(offsetBefore(index) + index * GAP);
-    return { transform: `translateY(${y}px) scale(1)`, opacity: 1, zIndex };
+    const y = dir * (offsetBefore(index) + index * GAP);
+    return {
+      transform: `translateY(${y}px) scale(1)`,
+      opacity: 1,
+      zIndex,
+      transformOrigin,
+    };
   }
   return {
-    transform: `translateY(${-(index * PEEK)}px) scale(${Math.max(0, 1 - index * SCALE_STEP)})`,
+    transform: `translateY(${dir * index * PEEK}px) scale(${Math.max(0, 1 - index * SCALE_STEP)})`,
     opacity: index < MAX_VISIBLE ? 1 : 0,
     zIndex,
+    transformOrigin,
   };
 }
 
@@ -260,6 +286,7 @@ onBeforeUnmount(() => {
 <template>
   <div
     class="shell-toaster fixed right-4 z-[1200] w-89 max-w-[calc(100vw-2rem)]"
+    :data-placement="flipped ? 'top' : 'bottom'"
     :class="items.length ? 'pointer-events-auto' : 'pointer-events-none'"
     :style="containerStyle"
     @pointerenter="onExpand"
@@ -274,7 +301,8 @@ onBeforeUnmount(() => {
       :data-toast-id="item.id"
       :role="tone(item.severity).role"
       :aria-live="tone(item.severity).role === 'alert' ? 'assertive' : 'polite'"
-      class="shell-toast absolute inset-x-0 bottom-0 flex items-start gap-3 rounded-xl border border-surface-200 bg-surface-0 px-3.5 py-3 text-sm shadow-lg ring-1 ring-surface-950/5 dark:border-surface-700 dark:bg-surface-900 dark:ring-surface-0/5"
+      class="shell-toast absolute inset-x-0 flex items-start gap-3 rounded-xl border border-surface-200 bg-surface-0 px-3.5 py-3 text-sm shadow-lg ring-1 ring-surface-950/5 dark:border-surface-700 dark:bg-surface-900 dark:ring-surface-0/5"
+      :class="flipped ? 'top-0' : 'bottom-0'"
       :style="cardStyle(item, index)"
     >
       <AppIcon

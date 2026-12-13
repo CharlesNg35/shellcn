@@ -2,6 +2,7 @@
 import { onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { watchDebounced } from "@vueuse/core";
+import Button from "primevue/button";
 import Tabs from "primevue/tabs";
 import TabList from "primevue/tablist";
 import Tab from "primevue/tab";
@@ -98,6 +99,7 @@ const {
   enabled: marketEnabled,
   entries: marketEntries,
   loading: marketLoading,
+  loadError: marketError,
   installing,
   uninstalling,
 } = storeToRefs(market);
@@ -251,7 +253,31 @@ onMounted(() => {
 
           <TabPanel value="market">
             <div
-              v-if="!marketLoading && !marketEnabled"
+              v-if="!marketLoading && marketError"
+              role="alert"
+              class="flex min-h-112 flex-col items-center justify-center gap-2 py-12 text-center"
+            >
+              <AppIcon
+                :icon="{ type: 'lucide', value: 'circle-alert' }"
+                :size="28"
+                class="text-surface-300"
+              />
+              <p class="font-medium text-surface-700 dark:text-surface-200">
+                Couldn't load the plugin market
+              </p>
+              <p class="max-w-sm text-sm text-muted-color">
+                {{ marketError }}
+              </p>
+              <Button
+                label="Retry"
+                severity="secondary"
+                outlined
+                size="small"
+                @click="market.load()"
+              />
+            </div>
+            <div
+              v-else-if="!marketLoading && !marketEnabled"
               class="flex min-h-112 flex-col items-center justify-center gap-2 py-12 text-center"
             >
               <AppIcon

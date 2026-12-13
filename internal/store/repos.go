@@ -584,7 +584,7 @@ func applyPluginStorageFilter(q *gorm.DB, f PluginStorageFilter) *gorm.DB {
 		q = q.Where("item_key IN ?", f.Keys)
 	}
 	if f.KeyPrefix != "" {
-		q = q.Where("item_key LIKE ? ESCAPE '\\'", escapeSQLLikePrefix(f.KeyPrefix))
+		q = wherePrefix(q, "item_key", f.KeyPrefix)
 	}
 	if f.ContentType != "" {
 		q = q.Where("content_type = ?", f.ContentType)
@@ -602,10 +602,6 @@ func applyPluginStorageFilter(q *gorm.DB, f PluginStorageFilter) *gorm.DB {
 		q = q.Where("updated_at <= ?", f.UpdatedBefore)
 	}
 	return q
-}
-
-func escapeSQLLikePrefix(prefix string) string {
-	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(prefix) + "%"
 }
 
 type gormPreferenceStore struct{ db *gorm.DB }

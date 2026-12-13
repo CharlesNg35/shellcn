@@ -1,17 +1,17 @@
 import type { Locator, Page } from "@playwright/test";
-import { live } from "./env";
-import { snap, snapCurrent } from "./snap";
+import { live } from "../env";
+import { snap, snapCurrent } from "../snap";
 import {
   activateWorkbenchTab,
   openSqlTab as openWorkbenchSqlTab,
-} from "./lifecycle-helpers";
+} from "../lifecycle-helpers";
 import {
   createConnection,
   expect,
   openConnection,
   test,
   uniqueName,
-} from "./fixtures";
+} from "../fixtures";
 
 // A zone west of UTC makes any browser-side date shift visible.
 test.use({ timezoneId: "America/New_York" });
@@ -197,13 +197,14 @@ test.describe("PostgreSQL", () => {
     await expectSingleValue(page, "0");
   });
 
-  test("a preview tab with an open transaction is kept when another table opens", async ({
+  // A preview tab that starts holding state is pinned at once, so the next
+  // table opens beside it instead of replacing it.
+  test("a tab opened as a preview with an open transaction is kept when another table opens", async ({
     page,
   }) => {
     await openSqlTab(page, writablePg, table);
     const main = page.getByRole("main");
     const openTransaction = main.getByText("Open transaction", { exact: true });
-    await expect(main.locator('[data-preview-tab="true"]')).toHaveCount(1);
     await runSql(
       page,
       "BEGIN; UPDATE edge_types SET label = 'preview-guard' WHERE id = 3",
@@ -394,8 +395,9 @@ test.describe("PostgreSQL", () => {
       `UPDATE edge_types SET label = '${LABEL}' WHERE id = ${EXACT_ID}`,
       true,
     );
+    // A statement without a result set shows its summary, not a grid.
     await expect(
-      page.locator('[data-test="query-result-toolbar"]'),
+      page.locator('[data-test="query-result-summary"]'),
     ).toContainText("1 row updated");
   });
 });
@@ -432,7 +434,7 @@ test.describe("exact inserts", () => {
     await expectSingleValue(page, `${ID}|${EXACT}`);
     await runSql(page, `DELETE FROM edge_types WHERE id = ${ID}`, true);
     await expect(
-      page.locator('[data-test="query-result-toolbar"]'),
+      page.locator('[data-test="query-result-summary"]'),
     ).toContainText("1 row deleted");
   });
 });

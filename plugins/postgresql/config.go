@@ -87,6 +87,8 @@ func configSchema() plugin.Schema {
 		{Name: "Safety", Fields: []plugin.Field{
 			fields.ReadOnlyToggle("Blocks INSERT, UPDATE, DELETE, DDL, TRUNCATE, VACUUM, and other write statements."),
 			{Key: "require_destructive_confirmation", Label: "Confirm destructive statements", Type: plugin.FieldToggle, Default: true, Help: "Requires explicit confirmation before statements such as INSERT, UPDATE, DELETE, DDL, TRUNCATE, VACUUM, GRANT, and REVOKE execute."},
+		}},
+		{Name: "Advanced", Collapsed: true, Fields: []plugin.Field{
 			fields.Timeout("query_timeout", "Query timeout", defaultTimeout),
 			fields.Limit("row_limit", "Row limit", defaultRowLimit, plugin.MaxPageLimit),
 			fields.Limit("max_connections", "Pool size", defaultMaxConns, 20),
@@ -164,7 +166,7 @@ func poolConfig(opts options, netTransport plugin.NetTransport) (*pgxpool.Config
 	u.RawQuery = q.Encode()
 	pc, err := pgxpool.ParseConfig(u.String())
 	if err != nil {
-		return nil, fmt.Errorf("%w: invalid PostgreSQL connection config: %v", plugin.ErrInvalidInput, err)
+		return nil, fmt.Errorf("%w: invalid PostgreSQL connection config: %w", plugin.ErrInvalidInput, err)
 	}
 	pc.ConnConfig.DialFunc = netTransport.DialContext
 	tlsConfig, err := plugin.TLSSettings{

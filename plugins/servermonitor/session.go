@@ -11,6 +11,7 @@ import (
 )
 
 type Session struct {
+	plugin.NoChannels
 	backend  hostmonitor.Backend
 	interval time.Duration
 }
@@ -34,13 +35,9 @@ func Connect(ctx context.Context, cfg plugin.ConnectConfig) (plugin.Session, err
 func (s *Session) HealthCheck(ctx context.Context) error {
 	_, err := s.backend.Overview(ctx)
 	if err != nil {
-		return fmt.Errorf("%w: server monitor: %v", plugin.ErrUnavailable, err)
+		return fmt.Errorf("%w: server monitor: %v", plugin.ErrUnavailable, err) //nolint:errorlint // a failed health check is unreachable whatever the backend classified
 	}
 	return nil
-}
-
-func (s *Session) OpenChannel(context.Context, plugin.ChannelRequest) (plugin.Channel, error) {
-	return nil, plugin.ErrNotSupported
 }
 
 func (s *Session) Close() error { return nil }

@@ -76,6 +76,45 @@ describe("SchemaForm", () => {
     expect(w.text()).toContain("required");
   });
 
+  it("folds a collapsed group under its legend and opens it on an invalid field", async () => {
+    const advanced: Schema = {
+      groups: [
+        {
+          name: "Server",
+          fields: [{ key: "host", label: "Host", type: "text" }],
+        },
+        {
+          name: "Advanced",
+          collapsed: true,
+          fields: [
+            { key: "timeout", label: "Timeout", type: "text", required: true },
+          ],
+        },
+      ],
+    };
+    const w = mount(SchemaForm, {
+      props: { schema: advanced, submitLabel: "Save" },
+      attachTo: document.body,
+    });
+    await vi.dynamicImportSettled();
+    await flushPromises();
+    const toggle = w.get('button[aria-label="Advanced"]');
+    expect(toggle.attributes("aria-expanded")).toBe("false");
+    const region = w.get(`#${toggle.attributes("aria-controls")}`);
+    expect(region.isVisible()).toBe(false);
+    expect(w.findAll("button[aria-expanded]")).toHaveLength(1);
+
+    await w.find("form").trigger("submit");
+    await flushPromises();
+    expect(w.emitted("submit")).toBeUndefined();
+    expect(toggle.attributes("aria-expanded")).toBe("true");
+    expect(region.isVisible()).toBe(true);
+
+    await toggle.trigger("click");
+    expect(toggle.attributes("aria-expanded")).toBe("false");
+    w.unmount();
+  });
+
   it("emits validated values on submit", async () => {
     const w = mount(SchemaForm, { props: { schema, submitLabel: "Save" } });
     await flushPromises();

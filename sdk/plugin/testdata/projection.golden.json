@@ -1123,6 +1123,9 @@
               "lowerIsWorse": {
                 "type": "boolean"
               },
+              "thresholdOf": {
+                "type": "string"
+              },
               "unit": {
                 "type": "string"
               },
@@ -1960,6 +1963,12 @@
             "type": "string"
           }
         },
+        "inlineActionIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "insert": {
           "type": "object",
           "properties": {
@@ -2426,12 +2435,6 @@
               "type": "boolean"
             },
             "gamepad": {
-              "type": "boolean"
-            },
-            "keyboard": {
-              "type": "boolean"
-            },
-            "pointer": {
               "type": "boolean"
             },
             "pointerLock": {

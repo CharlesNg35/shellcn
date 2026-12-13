@@ -15,6 +15,7 @@ import (
 // Session holds the per-connection RDP dial parameters; each desktop stream
 // opens its own RDP connection.
 type Session struct {
+	plugin.NoChannels
 	opts     rdpOptions
 	verified atomic.Bool
 }
@@ -44,10 +45,6 @@ func (s *Session) dial() dialer {
 		return s.opts.dial
 	}
 	return defaultDial
-}
-
-func (s *Session) OpenChannel(context.Context, plugin.ChannelRequest) (plugin.Channel, error) {
-	return nil, plugin.ErrNotSupported
 }
 
 func (s *Session) Close() error { return nil }

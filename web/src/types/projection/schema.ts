@@ -131,6 +131,7 @@ export interface FieldProbe {
 export interface Group {
   name: string;
   fields: Field[];
+  collapsed?: boolean;
 }
 
 export interface Schema {

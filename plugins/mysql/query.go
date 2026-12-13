@@ -93,7 +93,7 @@ func (s *Session) openQueryConn(ctx context.Context, database string) (*queryCon
 	}
 	connector, err := mysqldriver.NewConnector(cfg)
 	if err != nil {
-		return nil, fmt.Errorf("%w: invalid MySQL connection config: %v", plugin.ErrInvalidInput, err)
+		return nil, fmt.Errorf("%w: invalid MySQL connection config: %w", plugin.ErrInvalidInput, err)
 	}
 	db := sql.OpenDB(connector)
 	db.SetMaxOpenConns(1)

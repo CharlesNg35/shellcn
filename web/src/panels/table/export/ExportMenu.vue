@@ -20,7 +20,8 @@ const props = defineProps<{
   first: number;
   total?: number;
   hasMore: boolean;
-  fetchPage: ExportAllOptions["fetch"];
+  connectionId: string;
+  startExport: ExportAllOptions["start"];
 }>();
 
 const menu = useTemplateRef<InstanceType<typeof Menu>>("menu");
@@ -34,7 +35,8 @@ defineExpose({ toggle });
 const exportAll = useExportAll({
   name: () => props.name,
   columns: () => props.columns,
-  fetch: (cursor, limit, signal) => props.fetchPage(cursor, limit, signal),
+  connectionId: () => props.connectionId,
+  start: (spec, onError) => props.startExport(spec, onError),
 });
 
 function exportPage(format: ExportFormat): void {
@@ -61,10 +63,15 @@ const moreThanLoaded = computed(
 );
 
 const items = computed<MenuItem[]>(() => {
+  if (exportAll.phase.value === "preparing")
+    return [
+      { label: "Preparing the export…", disabled: true },
+      { label: "Cancel export", command: exportAll.cancel },
+    ];
   if (exportAll.running.value)
     return [
       {
-        label: `Cancel export (${exportAll.fetched.value.toLocaleString()} rows read)`,
+        label: `Cancel export (${exportAll.fetched.value.toLocaleString()} rows written)`,
         command: exportAll.cancel,
       },
     ];
@@ -92,6 +99,10 @@ const items = computed<MenuItem[]>(() => {
           label: "Export all rows as JSON",
           command: () => void exportAll.run("json"),
         },
+        {
+          label: "Export all rows as NDJSON",
+          command: () => void exportAll.run("ndjson"),
+        },
       ],
     },
   ];
@@ -110,6 +121,7 @@ const items = computed<MenuItem[]>(() => {
     :aria-label="iconOnly ? 'Export rows' : undefined"
     aria-haspopup="true"
     data-test="table-export"
+    :aria-busy="exportAll.running.value"
     @click="menu?.toggle($event)"
   >
     <AppIcon
@@ -118,9 +130,11 @@ const items = computed<MenuItem[]>(() => {
       :loading="exportAll.running.value"
     />
     <span v-if="!iconOnly">{{
-      exportAll.running.value
-        ? `Exporting ${exportAll.fetched.value.toLocaleString()}…`
-        : "Export"
+      exportAll.phase.value === "preparing"
+        ? "Preparing export…"
+        : exportAll.running.value
+          ? `Exporting ${exportAll.fetched.value.toLocaleString()}…`
+          : "Export"
     }}</span>
   </Button>
   <Menu ref="menu" :model="items" popup data-test="table-export-menu" />

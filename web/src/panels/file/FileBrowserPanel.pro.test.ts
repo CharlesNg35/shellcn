@@ -263,10 +263,7 @@ describe("FileBrowserPanel browsing", () => {
 
     (document.activeElement as HTMLElement | null)?.blur();
     w.findComponent(ResourceContextMenu).vm.hide();
-    await flushPromises();
-    await new Promise((r) => setTimeout(r, 50));
-    await flushPromises();
-    expect(document.activeElement).toBe(row.element);
+    await vi.waitFor(() => expect(document.activeElement).toBe(row.element));
   });
 
   it("shares a time-limited link to a file, never to a folder", async () => {

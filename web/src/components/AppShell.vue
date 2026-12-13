@@ -24,6 +24,7 @@ import { useTheme } from "../composables/useTheme";
 import { usePaletteState } from "../composables/usePaletteState";
 import { useCatalogRefresh } from "../composables/useCatalogRefresh";
 import { useConnectionGone } from "../composables/useConnectionGone";
+import { usePreferencesState } from "../stores/preferences";
 import LiveKeepAlive from "../panels/core/LiveKeepAlive";
 import AppIcon from "./AppIcon.vue";
 import AppLogo from "./AppLogo.vue";
@@ -35,6 +36,10 @@ import {
   MAX_HIDDEN_STATEFUL_TABS,
   useKeptTabNotices,
 } from "../panels/core/useKeptTabNotices";
+import {
+  rememberDrawerOpener,
+  returnDrawerFocus,
+} from "@/primevue/overlayFocus";
 
 const conns = useConnectionsStore();
 const connectionSessions = useConnectionSessionsStore();
@@ -75,20 +80,35 @@ const liveWorkspacePaths = computed(() =>
 const workspaceNotices = useKeptTabNotices("connections");
 
 // Wide screens keep the user's choice; below 1280px the sidebar is a rail that
-// opens over the content, and phones get a drawer instead.
+// opens over the content unless the user pinned it open, and phones get a
+// drawer instead.
 const sidebarCollapsed = useStorage("shellcn:sidebar:collapsed", false);
 const compact = useMediaQuery("(max-width: 1279.98px)");
 const mobile = useMediaQuery("(max-width: 767.98px)");
 const overlayOpen = ref(false);
 const drawerOpen = ref(false);
+const preferences = usePreferencesState();
+const pinned = computed(() => preferences.values.value.sidebarPinned);
 
 const railed = computed(() =>
-  compact.value ? !overlayOpen.value : sidebarCollapsed.value,
+  compact.value ? !(pinned.value || overlayOpen.value) : sidebarCollapsed.value,
+);
+const overlaid = computed(
+  () => compact.value && !railed.value && !pinned.value,
 );
 
 function setCollapsed(value: boolean): void {
-  if (compact.value) overlayOpen.value = !value;
-  else sidebarCollapsed.value = value;
+  if (!compact.value) {
+    sidebarCollapsed.value = value;
+    return;
+  }
+  if (value && pinned.value) preferences.update({ sidebarPinned: false });
+  overlayOpen.value = !value;
+}
+
+function setPinned(value: boolean): void {
+  preferences.update({ sidebarPinned: value });
+  overlayOpen.value = false;
 }
 
 function toggleSidebar(): void {
@@ -116,6 +136,10 @@ useKeymap({
   palette: () => (paletteOpen.value = !paletteOpen.value),
   shortcuts: () => (shortcutsOpen.value = true),
   toggleSidebar,
+  toggleTree: () => {
+    if (route.name === "connection")
+      ws.toggleTreeSidebar(String(route.params.id));
+  },
 });
 
 const paletteHooks = {
@@ -191,6 +215,8 @@ async function onConnectionSaved(payload: {
           leaveActiveClass:
             'transition-transform duration-150 ease-in motion-reduce:transition-none',
           leaveToClass: '-translate-x-full',
+          onBeforeEnter: rememberDrawerOpener,
+          onAfterLeave: returnDrawerFocus,
         },
       }"
       aria-label="Navigation"
@@ -211,13 +237,13 @@ async function onConnectionSaved(payload: {
     <div
       v-else
       class="relative w-14 shrink-0"
-      :class="compact ? '' : 'contents'"
+      :class="compact && !pinned ? '' : 'contents'"
     >
       <aside
         class="flex h-full shrink-0 flex-col border-r border-surface-200 bg-surface-50 transition-[width] duration-200 motion-reduce:transition-none dark:border-surface-800 dark:bg-surface-900"
         :class="[
           railed ? 'w-14' : 'w-64',
-          compact && !railed ? 'absolute inset-y-0 left-0 z-40 shadow-2xl' : '',
+          overlaid ? 'absolute inset-y-0 left-0 z-40 shadow-2xl' : '',
         ]"
         aria-label="Sidebar"
         data-test="app-sidebar"
@@ -225,12 +251,15 @@ async function onConnectionSaved(payload: {
         <AppSidebar
           :collapsed="railed"
           :error="error"
+          :pinnable="compact"
+          :pinned="pinned"
           @update:collapsed="setCollapsed"
+          @update:pinned="setPinned"
           @palette="paletteOpen = true"
         />
       </aside>
       <div
-        v-if="compact && !railed"
+        v-if="overlaid"
         class="fixed inset-0 z-30 bg-surface-950/20"
         aria-hidden="true"
         @click="overlayOpen = false"

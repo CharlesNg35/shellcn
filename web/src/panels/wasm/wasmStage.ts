@@ -300,6 +300,7 @@ export function wasmStageSandbox(config: WasmPanelConfig): string {
 
 export function wasmStageAllow(config: WasmPanelConfig): string | undefined {
   const tokens: string[] = [];
+  if (config.capabilities?.audio) tokens.push("autoplay");
   if (config.capabilities?.fullscreen) tokens.push("fullscreen");
   if (config.capabilities?.gamepad) tokens.push("gamepad");
   return tokens.length ? tokens.join("; ") : undefined;

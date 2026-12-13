@@ -279,19 +279,47 @@ test("data grid: keyboard only", async ({ page, connectLive }) => {
   await expect(editor).toHaveCount(0);
 });
 
-test("data grid: export all rows pages past the loaded page", async ({
+test("data grid: export all rows streams from the server, masked", async ({
   page,
   connectLive,
 }) => {
   await connectLive("postgresql");
   await openCustomers(page);
-  await main(page).locator('[data-test="table-export"]').click();
-  const menu = page.locator('[data-test="table-export-menu"]');
-  await expect(menu.getByText("All rows in this view")).toBeVisible();
-  const download = page.waitForEvent("download");
-  await menu.getByRole("menuitem", { name: "Export all rows as CSV" }).click();
-  const chunks = await (await (await download).createReadStream()).toArray();
-  const lines = Buffer.concat(chunks).toString("utf8").trim().split("\n");
+
+  async function exportAll(format: "CSV" | "NDJSON"): Promise<string> {
+    await main(page).locator('[data-test="table-export"]').click();
+    const menu = page.locator('[data-test="table-export-menu"]');
+    await expect(menu.getByText("All rows in this view")).toBeVisible();
+    const download = page.waitForEvent("download");
+    await menu
+      .getByRole("menuitem", { name: `Export all rows as ${format}` })
+      .click();
+    const file = await download;
+    expect(file.suggestedFilename()).toMatch(
+      new RegExp(`\\.${format.toLowerCase()}$`),
+    );
+    const chunks = await (await file.createReadStream()).toArray();
+    await expect(page.getByText(/^Exported [\d,]+ rows$/)).toBeVisible();
+    return Buffer.concat(chunks).toString("utf8");
+  }
+
+  const csv = await exportAll("CSV");
+  await snapOverlay(page, "export-done");
+  const lines = csv.trim().split("\r\n");
+  const columns = lines[0].replace(/^\uFEFF/, "").split(",");
+  expect(columns).toContain("api_token");
   expect(lines.length - 1).toBeGreaterThan(50);
-  await expect(page.getByText(/^Exported [\d,]+ rows$/)).toBeVisible();
+  expect(csv).not.toContain("zq-hidden");
+
+  await page.getByText(/^Exported [\d,]+ rows$/).waitFor({ state: "hidden" });
+  const ndjson = await exportAll("NDJSON");
+  const rows = ndjson
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line) as Record<string, unknown>);
+  expect(rows).toHaveLength(lines.length - 1);
+  expect(ndjson).not.toContain("zq-hidden");
+  expect(Object.keys(rows[0])).toEqual(columns);
+  const masked = (v: unknown) => v === null || /^\*+$/.test(String(v));
+  expect(rows.every((r) => masked(r.api_token))).toBe(true);
 });

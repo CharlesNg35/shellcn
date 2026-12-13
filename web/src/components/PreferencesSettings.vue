@@ -169,12 +169,17 @@ const groupTitleClass =
       <div role="group" aria-labelledby="pref-group-data">
         <p id="pref-group-data" :class="groupTitleClass">Data</p>
         <div :class="rowClass">
-          <label for="pref-page-size" :class="labelClass">
+          <label
+            id="pref-page-size-label"
+            for="pref-page-size"
+            :class="labelClass"
+          >
             Default page size
           </label>
           <Select
             v-model="prefs.defaultPageSize"
             input-id="pref-page-size"
+            aria-labelledby="pref-page-size-label"
             :options="pageSizeOptions"
             option-label="label"
             option-value="value"
@@ -203,10 +208,16 @@ const groupTitleClass =
           />
         </div>
         <div :class="rowClass">
-          <label for="pref-time-zone" :class="labelClass">Time zone</label>
+          <label
+            id="pref-time-zone-label"
+            for="pref-time-zone"
+            :class="labelClass"
+            >Time zone</label
+          >
           <Select
             v-model="prefs.timeZone"
             input-id="pref-time-zone"
+            aria-labelledby="pref-time-zone-label"
             :options="timeZoneOptions"
             option-label="label"
             option-value="value"
@@ -246,17 +257,18 @@ const groupTitleClass =
         </div>
         <div :class="rowClass">
           <label for="pref-terminal-size" :class="labelClass">Font size</label>
-          <InputNumber
-            v-model="prefs.terminalFontSize"
-            input-id="pref-terminal-size"
-            :min="MIN_FONT_SIZE"
-            :max="MAX_FONT_SIZE"
-            :allow-empty="false"
-            suffix=" px"
-            show-buttons
-            :pt="{ pcInputText: { root: 'w-24' } }"
-            data-test="pref-terminal-size"
-          />
+          <div class="w-36">
+            <InputNumber
+              v-model="prefs.terminalFontSize"
+              input-id="pref-terminal-size"
+              :min="MIN_FONT_SIZE"
+              :max="MAX_FONT_SIZE"
+              :allow-empty="false"
+              suffix=" px"
+              show-buttons
+              data-test="pref-terminal-size"
+            />
+          </div>
         </div>
       </div>
 

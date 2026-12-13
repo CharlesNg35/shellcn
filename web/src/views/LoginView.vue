@@ -140,7 +140,9 @@ function backToPassword(): void {
     <main
       class="relative flex w-full flex-col justify-center px-6 py-12 sm:px-12 lg:w-1/2"
     >
-      <ThemeToggle class="absolute top-5 right-5" />
+      <div class="absolute top-5 right-5">
+        <ThemeToggle />
+      </div>
 
       <div class="mx-auto w-full max-w-sm">
         <div class="mb-8">

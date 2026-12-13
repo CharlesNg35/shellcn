@@ -176,6 +176,20 @@ describe("workspace store", () => {
     expect(ws.layout("b").treeSidebarWidth).toBe(DEFAULT_TREE_SIDEBAR_WIDTH);
   });
 
+  it("hides the tree and brings it back at the width it had", () => {
+    const ws = useWorkspaceStore();
+    ws.setTreeSidebarWidth("a", 300);
+
+    ws.toggleTreeSidebar("a");
+    expect(ws.layout("a").treeSidebarWidth).toBe(0);
+    ws.toggleTreeSidebar("a");
+    expect(ws.layout("a").treeSidebarWidth).toBe(300);
+
+    ws.setTreeSidebarWidth("b", 0);
+    ws.toggleTreeSidebar("b");
+    expect(ws.layout("b").treeSidebarWidth).toBe(DEFAULT_TREE_SIDEBAR_WIDTH);
+  });
+
   it("collapses tree sidebar width at the midpoint threshold and clamps the maximum", () => {
     const ws = useWorkspaceStore();
 

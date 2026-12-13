@@ -1,0 +1,4 @@
+project: sdk
+kind: Added
+body: '**Resume cursors for change feeds.** `plugin.WriteLogCursor(client, cursor)` sends a logs stream''s own resume position (a CouchDB `_changes` sequence, an etcd revision). The viewer keeps the newest, never shows it, and sends it back as the `cursor` param on a reconnect; `ParseLogWindow` returns it as `LogWindow.Cursor` (one line, at most `MaxLogCursor` bytes). `plugin.FollowLogsFrom(rc, client, window, interval, page)` polls a `LogPager` from that cursor and sends each new one. `GuardLogStream` drops a cursor mark (`LogCursorMark`) a source line starts with, as it does a notice mark.'
+time: 2026-12-14T00:10:02.000000000Z
