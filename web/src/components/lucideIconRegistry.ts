@@ -5,23 +5,11 @@ export const FALLBACK_ICON = "circle";
 
 type Loader = () => Promise<Component>;
 
-// One lazy chunk per Lucide icon, so a manifest can name any icon without the
-// whole set landing in the initial bundle.
-const iconModules = import.meta.glob<Component>(
-  "/node_modules/@lucide/vue/dist/esm/icons/*.mjs",
-  { import: "default" },
-);
-
-const loaders = new Map<string, Loader>();
-for (const [path, load] of Object.entries(iconModules)) {
-  const file = path.slice(path.lastIndexOf("/") + 1, -".mjs".length);
-  if (file !== "index") loaders.set(toPascalCase(file), load);
-}
-
 const resolved = new Map<string, Component>(
   Object.entries(coreIcons as Record<string, Component>),
 );
 const pending = new Map<string, Promise<Component | undefined>>();
+let loaders: Promise<Map<string, Loader>> | undefined;
 let aliases: Promise<Map<string, string>> | undefined;
 
 // Any non-alphanumeric separator splits segments; numeric suffixes are kept
@@ -53,11 +41,24 @@ function loadAliases(): Promise<Map<string, string>> {
   return aliases;
 }
 
+function loadLoaders(): Promise<Map<string, Loader>> {
+  loaders ??= import("./lucideIconLoaders").then(({ iconModules }) => {
+    const table = new Map<string, Loader>();
+    for (const [path, load] of Object.entries(iconModules)) {
+      const file = path.slice(path.lastIndexOf("/") + 1, -".mjs".length);
+      if (file !== "index") table.set(toPascalCase(file), load);
+    }
+    return table;
+  });
+  return loaders;
+}
+
 async function findLoader(key: string): Promise<Loader | undefined> {
-  const direct = loaders.get(key);
+  const table = await loadLoaders();
+  const direct = table.get(key);
   if (direct) return direct;
   const canonical = (await loadAliases()).get(key);
-  return canonical ? loaders.get(canonical) : undefined;
+  return canonical ? table.get(canonical) : undefined;
 }
 
 // Returns the icon when it is bundled or already fetched, without waiting.

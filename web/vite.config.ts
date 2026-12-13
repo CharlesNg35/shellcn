@@ -24,6 +24,12 @@ export default defineConfig(({ mode }) => {
     },
     build: {
       outDir: "dist",
+      modulePreload: {
+        // An icon chunk only depends on the core icon chunk, which is loaded
+        // already; listing it for every icon would bloat the loader map.
+        resolveDependencies: (_file, deps, { hostId }) =>
+          hostId.includes("lucideIconLoaders") ? [] : deps,
+      },
       rolldownOptions: {
         output: {
           codeSplitting: {
