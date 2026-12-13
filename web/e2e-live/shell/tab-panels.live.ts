@@ -20,6 +20,20 @@ test("Tab from a tab lands on its panel's first control, or on the panel when te
   await expect(panel).toBeFocused();
   const ring = await panel.evaluate((el) => getComputedStyle(el).outlineStyle);
   expect(ring).not.toBe("none");
+  const left = (sel: string) =>
+    page
+      .locator(sel)
+      .first()
+      .evaluate((el) => el.getBoundingClientRect().left);
+  // The band must not shift the panel's text off the tab strip's edge.
+  expect(
+    Math.abs((await left('[role="tablist"]')) - (await left("dl dt"))),
+  ).toBeLessThanOrEqual(1);
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth - innerWidth,
+    ),
+  ).toBeLessThanOrEqual(0);
   await liveShot(page, "tabpanel-focus-ring", async () => {
     await overview.focus();
     await page.keyboard.press("Tab");
