@@ -23,6 +23,11 @@ import KVKeyNameDialog from "./kv/KVKeyNameDialog.vue";
 import KVTtlDialog from "./kv/KVTtlDialog.vue";
 import { useKVKeyOps } from "./kv/useKVKeyOps";
 import { useKVWrites } from "./kv/useKVWrites";
+import PrivilegedSaveDialog from "../shared/PrivilegedSaveDialog.vue";
+import {
+  isSaveCancelled,
+  usePrivilegedSave,
+} from "../shared/usePrivilegedSave";
 import KVKeyPane from "./kv/KVKeyPane.vue";
 import KVValueHeader from "./kv/KVValueHeader.vue";
 import KVValueToolbar from "./kv/KVValueToolbar.vue";
@@ -57,8 +62,14 @@ const readOnlyConnection = computed(() =>
       "")
     : "",
 );
+const privilegedSave = usePrivilegedSave(props);
+// Writes wait for the projection: until it is known, whether one needs the
+// typed name is not.
 const writable = computed(
-  () => configWritable.value && !readOnlyConnection.value,
+  () =>
+    configWritable.value &&
+    !readOnlyConnection.value &&
+    privilegedSave.ready.value,
 );
 const canCreate = computed(
   () => writable.value && blocked.allowed(config.value?.createRouteId),
@@ -158,6 +169,7 @@ function activateEntry(entry: KVEntry | null): void {
 }
 
 function notifyError(summary: string, e: unknown): void {
+  if (isSaveCancelled(e)) return;
   toast.add({
     severity: "error",
     summary,
@@ -301,6 +313,7 @@ const keyOps = useKVKeyOps({
   selected,
   blocked: blocked.reason,
   writable,
+  guard: privilegedSave.guard,
 });
 
 const writes = useKVWrites({
@@ -315,6 +328,7 @@ const writes = useKVWrites({
   loadDetail,
   activate: activateEntry,
   notifyError,
+  privileged: privilegedSave,
   afterCreate: () => {
     createOpen.value = false;
     createDialog.value?.reset();
@@ -418,6 +432,7 @@ onUnmounted(() => {
           :key-params="selectedKeyParams"
           :type="detail?.type ?? ''"
           :writable="writable"
+          :guard="privilegedSave.guard"
           @changed="onMembersChanged"
         />
         <template v-else>
@@ -467,6 +482,12 @@ onUnmounted(() => {
       :busy="writes.saving.value"
       @reload="writes.reloadAfterConflict"
       @overwrite="writes.save(true)"
+    />
+    <PrivilegedSaveDialog
+      :save="privilegedSave"
+      :connection-id="connectionId"
+      :resource="resource"
+      :record="record"
     />
   </div>
 </template>

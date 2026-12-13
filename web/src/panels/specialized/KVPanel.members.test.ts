@@ -5,8 +5,12 @@ import ConfirmDialog from "primevue/confirmdialog";
 import { installFetch } from "@/test/fetchMock";
 import { createPinia, setActivePinia } from "pinia";
 import KVPanel from "./KVPanel.vue";
+import { seedConnection } from "@/test/seedConnection";
 
-beforeEach(() => setActivePinia(createPinia()));
+beforeEach(() => {
+  setActivePinia(createPinia());
+  seedConnection();
+});
 
 interface Call {
   method: string;

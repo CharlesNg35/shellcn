@@ -24,11 +24,10 @@ const submitLabel = computed(
     formConfig.value?.submitLabel ??
     (formConfig.value?.submitRouteId ? "Save" : undefined),
 );
-const privilegedSave = usePrivilegedSave({
-  connectionId: () => props.connectionId,
-  resource: () => props.resource,
-  label: () => submitLabel.value ?? "Save",
-});
+const privilegedSave = usePrivilegedSave(
+  props,
+  () => submitLabel.value ?? "Save",
+);
 const schema = ref<Schema | null>(null);
 const loading = ref(true);
 const submitting = ref(false);
@@ -116,7 +115,7 @@ watch(() => [props.connectionId, props.resource?.uid], load, {
       ref="formRef"
       :schema="schema"
       :submit-label="submitLabel"
-      :busy="submitting"
+      :busy="submitting || !privilegedSave.ready.value"
       :connection-id="connectionId"
       :resource="resource"
       :record="record"

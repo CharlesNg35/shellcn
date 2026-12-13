@@ -3,6 +3,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { defineComponent, h, KeepAlive, nextTick, ref } from "vue";
 import { mount, flushPromises, enableAutoUnmount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
+import { seedConnection } from "@/test/seedConnection";
 import PrimeVue from "primevue/config";
 import Dialog from "primevue/dialog";
 import ConfirmDialog from "primevue/confirmdialog";
@@ -327,6 +328,7 @@ let canvasOps: string[];
 beforeEach(() => {
   pinia = createPinia();
   setActivePinia(pinia);
+  seedConnection();
   useStreamChannelsStore().closeForConnection("c1");
   FakeWS.instances = [];
   mockCodeMirror.value = "";

@@ -1,30 +1,20 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
-import { useConnectionsStore } from "@/stores/connections";
-import { RiskLevel, type PluginProjection } from "@/types/projection";
+import { seedConnection } from "@/test/seedConnection";
+import { RiskLevel } from "@/types/projection";
 import { usePrivilegedSave } from "./usePrivilegedSave";
 
 function setup(resourceName = "") {
-  const store = useConnectionsStore();
-  store.connections = [
+  seedConnection({ name: "prod-db", privilegedRoutes: ["acme.config.save"] });
+  return usePrivilegedSave(
     {
-      id: "c1",
-      name: "prod-db",
-      protocol: "acme",
-      transport: "direct",
-    } as never,
-  ];
-  store.projections = {
-    acme: { privilegedRoutes: ["acme.config.save"] } as PluginProjection,
-  };
-  return usePrivilegedSave({
-    connectionId: () => "c1",
-    resource: () =>
-      resourceName
+      connectionId: "c1",
+      resource: resourceName
         ? { kind: "db", name: resourceName, uid: resourceName }
         : null,
-    label: () => "Apply",
-  });
+    },
+    () => "Apply",
+  );
 }
 
 describe("usePrivilegedSave", () => {

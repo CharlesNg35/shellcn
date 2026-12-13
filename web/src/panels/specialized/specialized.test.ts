@@ -8,9 +8,13 @@ import TracePanel from "./TracePanel.vue";
 import { createPinia, setActivePinia } from "pinia";
 import KVPanel from "./KVPanel.vue";
 
-beforeEach(() => setActivePinia(createPinia()));
+beforeEach(() => {
+  setActivePinia(createPinia());
+  seedConnection();
+});
 import HTTPClientPanel from "./HTTPClientPanel.vue";
 import DiffPanel from "./DiffPanel.vue";
+import { seedConnection } from "@/test/seedConnection";
 
 const mockCodeMirror = vi.hoisted(() => ({
   onChange: null as ((value: string) => void) | null,

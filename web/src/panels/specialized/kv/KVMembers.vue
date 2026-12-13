@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isSaveCancelled } from "../../shared/usePrivilegedSave";
 import { computed, ref, toRef } from "vue";
 import Button from "primevue/button";
 import Column from "primevue/column";
@@ -24,6 +25,7 @@ const props = defineProps<{
   keyParams: Record<string, string>;
   type: string;
   writable: boolean;
+  guard?: (routeId: string) => Promise<void>;
 }>();
 const emit = defineEmits<{ changed: [] }>();
 
@@ -35,6 +37,7 @@ const members = useKVMembers({
   routes: toRef(props, "routes"),
   keyParams: toRef(props, "keyParams"),
   type: toRef(props, "type"),
+  guard: (routeId) => props.guard?.(routeId) ?? Promise.resolve(),
 });
 const { items, loading, loadingMore, error, match, hasMore, countLabel } =
   members;
@@ -80,6 +83,7 @@ function openEdit(m: KVMember | null): void {
 }
 
 function fail(summary: string, e: unknown): void {
+  if (isSaveCancelled(e)) return;
   toast.add({
     severity: "error",
     summary,

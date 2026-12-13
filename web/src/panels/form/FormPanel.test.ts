@@ -2,6 +2,7 @@ import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 import { mount, flushPromises } from "@vue/test-utils";
 import { installFetch } from "@/test/fetchMock";
 import { createPinia, setActivePinia } from "pinia";
+import { seedConnection } from "@/test/seedConnection";
 import FormPanel from "./FormPanel.vue";
 import { closeScopeKey } from "../core/closeGuard";
 import { closeScope, useCloseGuardsStore } from "@/stores/closeGuards";
@@ -9,7 +10,10 @@ import { closeScope, useCloseGuardsStore } from "@/stores/closeGuards";
 afterEach(() => vi.unstubAllGlobals());
 
 describe("FormPanel", () => {
-  beforeEach(() => setActivePinia(createPinia()));
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    seedConnection();
+  });
 
   it("submits schema values through the manifest-declared route", async () => {
     const calls: { url: string; init?: RequestInit }[] = [];
@@ -146,19 +150,7 @@ describe("FormPanel", () => {
   });
 
   it("asks for the typed name before saving through a privileged route", async () => {
-    const { useConnectionsStore } = await import("@/stores/connections");
-    const store = useConnectionsStore();
-    store.connections = [
-      {
-        id: "c1",
-        name: "prod",
-        protocol: "acme",
-        transport: "direct",
-      } as never,
-    ];
-    store.projections = {
-      acme: { privilegedRoutes: ["acme.config.update"] } as never,
-    };
+    seedConnection({ privilegedRoutes: ["acme.config.update"] });
     const submitted: string[] = [];
     installFetch((url) => {
       if (url.includes("acme.config.update")) {

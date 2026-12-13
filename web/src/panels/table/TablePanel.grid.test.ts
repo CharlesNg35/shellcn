@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { installFetch } from "@/test/fetchMock";
+import { seedConnection } from "@/test/seedConnection";
 import { RiskLevel, type Action, type Column } from "@/types/projection";
 import TablePanel from "./TablePanel.vue";
 import ColumnFilterPopover from "./filters/ColumnFilterPopover.vue";
@@ -30,6 +31,7 @@ const items = [
 let urls: string[] = [];
 beforeEach(() => {
   setActivePinia(createPinia());
+  seedConnection();
   urls = [];
   installFetch((url) => {
     urls.push(decodeURIComponent(url));

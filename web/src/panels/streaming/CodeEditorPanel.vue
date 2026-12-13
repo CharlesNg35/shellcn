@@ -63,11 +63,7 @@ const { isDark } = useTheme();
 
 const language = computed(() => editorConfig.value?.language ?? "plaintext");
 const saveRouteId = computed(() => editorConfig.value?.saveRouteId);
-const privilegedSave = usePrivilegedSave({
-  connectionId: () => props.connectionId,
-  resource: () => props.resource,
-  label: () => "Save",
-});
+const privilegedSave = usePrivilegedSave(props);
 const editable = computed(() => Boolean(saveRouteId.value));
 const canPreview = computed(() =>
   Boolean(
@@ -473,7 +469,11 @@ onUnmounted(() => {
           label="Save"
           class="shrink-0"
           :loading="saving"
-          :disabled="saving || (requiresChange && !changed)"
+          :disabled="
+            saving ||
+            !privilegedSave.ready.value ||
+            (requiresChange && !changed)
+          "
           @click="save()"
         />
       </div>
@@ -534,6 +534,7 @@ onUnmounted(() => {
           size="small"
           label="Overwrite"
           :loading="saving"
+          :disabled="!privilegedSave.ready.value"
           @click="save(true)"
         />
       </div>
