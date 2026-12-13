@@ -942,6 +942,9 @@ func TestTicketedDownloadRequiresRoutePermission(t *testing.T) {
 	if resp := h.do(t, http.MethodPost, "/api/connections/c-op/downloads", "op", strings.NewReader(`{"routeId":"tester.ws"}`)); resp.Status != http.StatusBadRequest {
 		t.Fatalf("stream routes cannot be downloads: want 400, got %d", resp.Status)
 	}
+	if resp := h.do(t, http.MethodPost, "/api/connections/c-op/downloads", "op", strings.NewReader(`{"routeId":"tester.upload"}`)); resp.Status != http.StatusBadRequest {
+		t.Fatalf("write routes cannot be downloads: want 400, got %d", resp.Status)
+	}
 	if resp := h.do(t, http.MethodPost, "/api/connections/c-op/downloads", "viewer", strings.NewReader(`{"routeId":"tester.export"}`)); resp.Status < 400 {
 		t.Fatalf("a user without access to the connection must not mint a download: got %d", resp.Status)
 	}
