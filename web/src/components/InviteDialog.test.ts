@@ -3,6 +3,7 @@ import { mount, flushPromises } from "@vue/test-utils";
 import { setActivePinia, createPinia } from "pinia";
 import InputText from "primevue/inputtext";
 import Button from "primevue/button";
+import { comboboxesNamedByValue } from "../test/accname";
 import { installFetch } from "../test/fetchMock";
 import InviteDialog from "./InviteDialog.vue";
 
@@ -24,6 +25,7 @@ describe("InviteDialog", () => {
       combo.getAttribute("aria-labelledby") ?? "",
     );
     expect(label?.textContent?.trim()).toBe("Role");
+    expect(comboboxesNamedByValue()).toEqual([]);
     wrapper.unmount();
   });
 

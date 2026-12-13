@@ -478,11 +478,16 @@ async function onConfig(
         </div>
 
         <div class="flex min-w-0 flex-col gap-1.5">
-          <label for="conn-environment" :class="fieldLabel">
+          <label
+            id="conn-environment-label"
+            for="conn-environment"
+            :class="fieldLabel"
+          >
             Environment
           </label>
           <Select
             input-id="conn-environment"
+            aria-labelledby="conn-environment-label"
             :model-value="environment"
             :options="environmentChoices"
             option-label="label"
