@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -347,6 +348,10 @@ func typeError(field Field, value any) string {
 		if _, ok := numberValue(value); !ok {
 			return "Must be a number."
 		}
+	case FieldDecimal:
+		if !isDecimal(value) {
+			return "Must be a number."
+		}
 	case FieldToggle:
 		if _, ok := value.(bool); !ok {
 			return "Must be true or false."
@@ -404,6 +409,16 @@ func CheckChoice(field string, value any, allowed []any) error {
 		return nil
 	}
 	return &ValidationError{Fields: []FieldError{{Field: field, Path: field, Message: "Invalid choice."}}}
+}
+
+var decimalText = regexp.MustCompile(`^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$`)
+
+func isDecimal(value any) bool {
+	if s, ok := value.(string); ok {
+		return decimalText.MatchString(strings.TrimSpace(s))
+	}
+	_, ok := numberValue(value)
+	return ok
 }
 
 func optionsAllow(field Field, value any) bool {

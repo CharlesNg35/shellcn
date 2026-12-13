@@ -1,4 +1,5 @@
 /* eslint-disable vue/one-component-per-file -- local stubs keep this integration spec readable. */
+import { ROW_REF } from "@/types/projection";
 import { defineComponent, nextTick } from "vue";
 import { mount, flushPromises } from "@vue/test-utils";
 import { createMemoryHistory, createRouter } from "vue-router";
@@ -66,10 +67,20 @@ const projection: PluginProjection = {
 
 const TablePanelStub = defineComponent({
   emits: ["select"],
+  setup: () => ({
+    snapshotRow: {
+      name: "snapshot",
+      [ROW_REF]: { kind: "snapshot", name: "100", uid: "snap1" },
+    },
+    webRow: {
+      name: "web",
+      [ROW_REF]: { kind: "container", name: "web", uid: "abc" },
+    },
+  }),
   template: `
     <div>
-      <button data-test="unknown" @click="$emit('select', { name: 'snapshot', ref: { kind: 'snapshot', name: '100', uid: 'snap1' } })">unknown</button>
-      <button data-test="known" @click="$emit('select', { name: 'web', ref: { kind: 'container', name: 'web', uid: 'abc' } })">known</button>
+      <button data-test="unknown" @click="$emit('select', snapshotRow)">unknown</button>
+      <button data-test="known" @click="$emit('select', webRow)">known</button>
     </div>
   `,
 });

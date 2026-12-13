@@ -1,3 +1,4 @@
+import { ROW_KEY, ROW_REF, rowRef, type Row } from "@/types/projection";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
@@ -15,13 +16,13 @@ const columns: Column[] = [
 
 const items = [
   {
-    ref: { kind: "c", name: "alpha", uid: "a" },
+    [ROW_REF]: { kind: "c", name: "alpha", uid: "a" },
     name: "alpha",
     state: "up",
     cpu: 1,
   },
   {
-    ref: { kind: "c", name: "beta", uid: "b" },
+    [ROW_REF]: { kind: "c", name: "beta", uid: "b" },
     name: "beta",
     state: "down",
     cpu: 22,
@@ -268,6 +269,38 @@ describe("TablePanel grid", () => {
     expect(
       w.get('td[data-col="n"] [data-test="table-cell-value"]').classes(),
     ).toContain("justify-end");
+    w.unmount();
+  });
+
+  it("keeps user fields shaped like the envelope as data next to the row's own ref", async () => {
+    vi.unstubAllGlobals();
+    const userRef = { kind: "user", name: "not-a-link", uid: "u1" };
+    installFetch(() => ({
+      body: {
+        items: [
+          {
+            ref: userRef,
+            _key: "user key",
+            _links: "user links",
+            [ROW_REF]: { kind: "doc", name: "d1", uid: "d1" },
+            [ROW_KEY]: { _id: "d1" },
+          },
+        ],
+        nextCursor: "",
+      },
+    }));
+    const w = mount(TablePanel, {
+      props: { connectionId: "c1", source: { routeId: "m.docs" } },
+    });
+    await flushPromises();
+    expect(
+      w
+        .findAll("thead th[data-col-head]")
+        .map((t) => t.attributes("data-col-head")),
+    ).toEqual(["ref", "_key", "_links"]);
+    expect(w.get('td[data-col="_key"]').text()).toContain("user key");
+    await w.get("tbody tr").trigger("click");
+    expect(rowRef(w.emitted("select")?.[0]?.[0] as Row)?.uid).toBe("d1");
     w.unmount();
   });
 

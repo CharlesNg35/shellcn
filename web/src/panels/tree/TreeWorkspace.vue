@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { ROW_REF } from "@/types/projection";
+import { rowRef, withRowRef } from "@/types/projection";
 import { computed, onBeforeUnmount, ref, watch as vueWatch } from "vue";
 import { watch as watchResource } from "@/api/dataSource";
 import {
@@ -139,7 +141,7 @@ function resourceKey(ref: ResourceIdentity | undefined | null): string {
 }
 
 function mergeLiveDetailRow(row: Row): void {
-  const key = resourceKey(row.ref);
+  const key = resourceKey(rowRef(row));
   if (!key) return;
   liveDetailRows.value = {
     ...liveDetailRows.value,
@@ -150,10 +152,10 @@ function mergeLiveDetailRow(row: Row): void {
 const activeDetailRow = computed(() => {
   const v = activeView.value;
   if (v?.kind !== "detail" || !v.row) return undefined;
-  const key = resourceKey(v.ref ?? v.row.ref);
+  const key = resourceKey(v.ref ?? rowRef(v.row));
   const live = key ? liveDetailRows.value[key] : undefined;
   return live
-    ? { ...v.row, ...live, ref: live.ref ?? v.ref ?? v.row.ref }
+    ? withRowRef({ ...v.row, ...live }, rowRef(live) ?? v.ref ?? rowRef(v.row))
     : v.row;
 });
 
@@ -206,17 +208,18 @@ function openDetail(
   qualifier?: string,
   parentParams?: Record<string, string>,
 ): void {
-  const resource = row.ref ? resourceByKind.value.get(row.ref.kind) : undefined;
-  if (!row.ref || !resource) return;
+  const ref = rowRef(row);
+  const resource = ref ? resourceByKind.value.get(ref.kind) : undefined;
+  if (!ref || !resource) return;
   mergeLiveDetailRow(row);
   const from = activeView.value;
-  const id = "detail:" + row.ref.uid;
+  const id = "detail:" + ref.uid;
   ws.openPreviewView(props.connectionId, {
     id,
-    title: row.ref.name,
-    subtitle: qualifier || refSubtitle(row.ref),
+    title: ref.name,
+    subtitle: qualifier || refSubtitle(ref),
     kind: "detail",
-    ref: row.ref,
+    ref,
     row,
     listParams: from?.kind === "list" ? from.params : parentParams,
   });
@@ -317,7 +320,7 @@ function applyActiveDetailEvent(ev: ResourceEvent): void {
       ...(v.row ?? {}),
       ...(liveDetailRows.value[key] ?? {}),
       ...(ev.resource as Row),
-      ref: ev.ref,
+      [ROW_REF]: ev.ref,
     },
   };
 }

@@ -23,7 +23,7 @@ func serverList(rc *plugin.RequestContext) (any, error) {
 		return nil, err
 	}
 	row := serverStatusRow(doc)
-	row["ref"] = plugin.ResourceIdentity{Kind: "server", Name: "MongoDB", UID: "server"}
+	row[plugin.RowRef] = plugin.ResourceIdentity{Kind: "server", Name: "MongoDB", UID: "server"}
 	return plugin.Page[plugin.TableRow]{Items: []plugin.TableRow{row}, Total: intPtr(1)}, nil
 }
 
@@ -230,7 +230,7 @@ func currentOpRows(rc *plugin.RequestContext, s *Session) ([]plugin.TableRow, er
 			"appName":        strValue(op["appName"]),
 			"waitingForLock": boolField(op["waitingForLock"]),
 			"command":        compactJSON(op["command"]),
-			"ref":            plugin.ResourceIdentity{Kind: "operation", Name: opid, UID: opid},
+			plugin.RowRef:    plugin.ResourceIdentity{Kind: "operation", Name: opid, UID: opid},
 		}
 		if row["namespace"] == "" {
 			row["namespace"] = strValue(op["namespace"])
@@ -251,7 +251,7 @@ func healthRow(status, target, message, recommendation string, ref plugin.Resour
 		"recommendation": recommendation,
 	}
 	if ref.Kind != "" {
-		row["ref"] = ref
+		row[plugin.RowRef] = ref
 	}
 	return row
 }

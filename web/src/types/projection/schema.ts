@@ -6,6 +6,9 @@ export const FieldType = {
   Url: "url",
   Tel: "tel",
   Number: "number",
+  // Decimal holds a number as its exact text, for values a JS number would
+  // round (bigint, numeric); the control is a text input with decimal input.
+  Decimal: "decimal",
   Stepper: "stepper",
   Slider: "slider",
   Password: "password",

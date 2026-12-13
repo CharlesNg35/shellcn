@@ -44,7 +44,7 @@ func treeRelations(rc *plugin.RequestContext) (any, error) {
 	nodes := []plugin.TreeNode{}
 	add := func(res any, iconName string) {
 		for _, r := range res.(plugin.Page[plugin.TableRow]).Items {
-			ref, ok := r["ref"].(plugin.ResourceIdentity)
+			ref, ok := r[plugin.RowRef].(plugin.ResourceIdentity)
 			if !ok || ref.Kind == "" {
 				continue
 			}
@@ -89,7 +89,7 @@ ORDER BY s.SCHEMA_NAME`, nil)
 	}
 	for _, r := range rows {
 		name := fmt.Sprint(r["name"])
-		r["ref"] = plugin.ResourceIdentity{Kind: "database", Name: name, UID: name}
+		r[plugin.RowRef] = plugin.ResourceIdentity{Kind: "database", Name: name, UID: name}
 	}
 	return plugin.PageRows(rc, rows)
 }
@@ -216,7 +216,7 @@ ORDER BY t.TABLE_SCHEMA, t.TABLE_NAME`
 	}
 	for _, r := range rows {
 		name, database := fmt.Sprint(r["name"]), fmt.Sprint(r["database"])
-		r["ref"] = plugin.ResourceIdentity{Kind: refKind, Namespace: database, Name: name, UID: database + "." + name}
+		r[plugin.RowRef] = plugin.ResourceIdentity{Kind: refKind, Namespace: database, Name: name, UID: database + "." + name}
 	}
 	return plugin.PageRows(rc, rows)
 }
@@ -242,7 +242,7 @@ ORDER BY ROUTINE_SCHEMA, ROUTINE_NAME`, []any{database, database})
 	}
 	for _, r := range rows {
 		name, database, routineType := fmt.Sprint(r["name"]), fmt.Sprint(r["database"]), strings.ToUpper(fmt.Sprint(r["type"]))
-		r["ref"] = plugin.ResourceIdentity{Kind: "routine", Namespace: database, Name: name, UID: routineID(database, routineType, name)}
+		r[plugin.RowRef] = plugin.ResourceIdentity{Kind: "routine", Namespace: database, Name: name, UID: routineID(database, routineType, name)}
 	}
 	return plugin.PageRows(rc, rows)
 }
@@ -261,7 +261,7 @@ ORDER BY User, Host`, nil)
 	}
 	for _, r := range rows {
 		user, host := fmt.Sprint(r["user"]), fmt.Sprint(r["host"])
-		r["ref"] = plugin.ResourceIdentity{Kind: "user", Namespace: host, Name: user, UID: user + "@" + host}
+		r[plugin.RowRef] = plugin.ResourceIdentity{Kind: "user", Namespace: host, Name: user, UID: user + "@" + host}
 	}
 	return plugin.PageRows(rc, rows)
 }
@@ -386,7 +386,7 @@ func treeFromPage(rc *plugin.RequestContext, kind string, iconName string, label
 	}
 	nodes := make([]plugin.TreeNode, 0, len(page.Items))
 	for _, r := range page.Items {
-		ref, _ := r["ref"].(plugin.ResourceIdentity)
+		ref, _ := r[plugin.RowRef].(plugin.ResourceIdentity)
 		if ref.Kind == "" {
 			continue
 		}

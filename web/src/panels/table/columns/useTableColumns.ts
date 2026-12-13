@@ -2,38 +2,28 @@ import { computed, ref, type Ref } from "vue";
 import { fetchPage, type ResolveContext } from "@/api/dataSource";
 import type {
   Column as ColumnSpec,
-  ResourceIdentity,
   Row,
   TablePanelConfig,
 } from "@/types/projection";
-import { ColumnType } from "@/types/projection";
+import { ColumnType, isRowMeta, rowKey, rowLinks } from "@/types/projection";
 import { defaultColumnEditor, defaultColumnType } from "../cellEditing";
 import { inferColumnType } from "../cells/cellFormat";
 
-// Envelope keys the panel owns; never renderable as data.
-export const INTERNAL = new Set(["_key", "_links", "__rid"]);
 // Tree vocabulary, hidden only from rows shaped like tree nodes.
 const TREE_KEYS = new Set(["key", "label", "leaf", "childrenSource", "badge"]);
 const COLUMN_TYPES = new Set<string>(Object.values(ColumnType));
 
-function isIdentity(v: unknown): v is ResourceIdentity {
-  return Boolean(
-    v && typeof v === "object" && "uid" in v && "kind" in (v as object),
-  );
-}
-
 // envelopeKey reports keys a row carries for the panel rather than as data:
-// the row's resource ref, and tree-node vocabulary on tree-shaped rows.
+// the framework envelope, and tree-node vocabulary on tree-shaped rows.
 export function envelopeKey(row: Row, key: string): boolean {
-  if (INTERNAL.has(key)) return true;
-  if (key === "ref") return isIdentity(row.ref);
+  if (isRowMeta(key)) return true;
   return TREE_KEYS.has(key) && ("leaf" in row || "childrenSource" in row);
 }
 
 function dynamicColumn(row: Row, hidden: Set<string>): ColumnSpec | null {
   const r = row as Record<string, unknown>;
   const key = String(r.name ?? r.column_name ?? r.column ?? r.key ?? "");
-  if (!key || hidden.has(key) || INTERNAL.has(key)) return null;
+  if (!key || hidden.has(key) || isRowMeta(key)) return null;
   const rawType = r.columnType ?? r.type;
   const type =
     typeof r.columnType === "string" && COLUMN_TYPES.has(r.columnType)
@@ -101,12 +91,12 @@ export function useTableColumns(opts: TableColumnsOptions) {
     return inferred.value;
   });
 
-  // Key and link metadata a page carries in its envelope (SQL rows carry
-  // _key and _links), merged with what the manifest declares.
+  // Key and link metadata a page carries in its row envelope, merged with
+  // what the manifest declares.
   const primaryKeys = computed(() => {
     const keys = new Set<string>();
     for (const c of columns.value) if (c.primaryKey) keys.add(c.key);
-    const sample = opts.rows.value[0]?._key;
+    const sample = rowKey(opts.rows.value[0]);
     if (sample && typeof sample === "object")
       for (const k of Object.keys(sample)) keys.add(k);
     return keys;
@@ -115,7 +105,7 @@ export function useTableColumns(opts: TableColumnsOptions) {
     const out = new Map<string, string>();
     for (const c of columns.value)
       if (c.foreignKey) out.set(c.key, c.foreignKey);
-    const links = opts.rows.value[0]?._links;
+    const links = rowLinks(opts.rows.value[0]);
     if (links)
       for (const [k, ref] of Object.entries(links))
         out.set(k, [ref.namespace, ref.name].filter(Boolean).join("."));

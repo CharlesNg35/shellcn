@@ -52,12 +52,12 @@ func listPods(rc *plugin.RequestContext) (any, error) {
 	rows := make([]dockerengine.Row, 0, len(pods))
 	for _, p := range pods {
 		rows = append(rows, dockerengine.Row{
-			"id":         p.ID,
-			"name":       p.Name,
-			"status":     p.Status,
-			"containers": len(p.Containers),
-			"createdAt":  p.Created,
-			"ref":        plugin.ResourceIdentity{Kind: "pod", Name: p.Name, UID: p.ID},
+			"id":          p.ID,
+			"name":        p.Name,
+			"status":      p.Status,
+			"containers":  len(p.Containers),
+			"createdAt":   p.Created,
+			plugin.RowRef: plugin.ResourceIdentity{Kind: "pod", Name: p.Name, UID: p.ID},
 		})
 	}
 	return dockerengine.PageRows(rc, rows)
@@ -71,7 +71,7 @@ func treePods(rc *plugin.RequestContext) (any, error) {
 	page := res.(plugin.Page[dockerengine.Row])
 	nodes := make([]plugin.TreeNode, 0, len(page.Items))
 	for _, r := range page.Items {
-		ref, ok := r["ref"].(plugin.ResourceIdentity)
+		ref, ok := r[plugin.RowRef].(plugin.ResourceIdentity)
 		if !ok {
 			continue
 		}
@@ -113,10 +113,10 @@ func podContainers(rc *plugin.RequestContext) (any, error) {
 	rows := make([]dockerengine.Row, 0, len(p.Containers))
 	for _, c := range p.Containers {
 		rows = append(rows, dockerengine.Row{
-			"id":    c.ID,
-			"name":  c.Name,
-			"state": c.State,
-			"ref":   plugin.ResourceIdentity{Kind: "container", Name: c.Name, UID: c.ID},
+			"id":          c.ID,
+			"name":        c.Name,
+			"state":       c.State,
+			plugin.RowRef: plugin.ResourceIdentity{Kind: "container", Name: c.Name, UID: c.ID},
 		})
 	}
 	return dockerengine.PageRows(rc, rows)

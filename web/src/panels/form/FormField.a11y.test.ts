@@ -10,6 +10,19 @@ function mountField(field: Field, error?: string) {
   });
 }
 
+describe("FormField decimal", () => {
+  it("emits the exact text of a value a JS number would round", async () => {
+    const w = mountField({ key: "id", label: "ID", type: "decimal" });
+    const input = w.get("input");
+    expect(input.attributes("inputmode")).toBe("decimal");
+    await input.setValue("9007199254740993");
+    expect(w.emitted("update:modelValue")?.at(-1)).toEqual([
+      "9007199254740993",
+    ]);
+    w.unmount();
+  });
+});
+
 describe("FormField accessibility", () => {
   it("labels a toggle through its control id", () => {
     const w = mountField(

@@ -69,7 +69,7 @@ func mongoWatchedRows(rc *plugin.RequestContext, s *Session, kind string) (map[s
 			return nil, err
 		}
 		row := serverStatusRow(doc)
-		row["ref"] = plugin.ResourceIdentity{Kind: "server", Name: "MongoDB", UID: "server"}
+		row[plugin.RowRef] = plugin.ResourceIdentity{Kind: "server", Name: "MongoDB", UID: "server"}
 		rows = []plugin.TableRow{row}
 	case "database":
 		rows, err = databaseRows(rc.Ctx, s)
@@ -106,7 +106,7 @@ func queryParam(rc *plugin.RequestContext, key string) string {
 func indexMongoWatchedRows(rows []plugin.TableRow) map[string]mongoWatchedRow {
 	out := make(map[string]mongoWatchedRow, len(rows))
 	for _, row := range rows {
-		ref, ok := row["ref"].(plugin.ResourceIdentity)
+		ref, ok := row[plugin.RowRef].(plugin.ResourceIdentity)
 		if !ok || ref.Kind == "" || ref.UID == "" {
 			continue
 		}

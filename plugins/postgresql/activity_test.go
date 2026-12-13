@@ -144,7 +144,7 @@ func TestAnnotateSessionsGatesSignalsAndCountsBlockers(t *testing.T) {
 		if want, ok := wantBlocking[pid]; ok && r["blocking"] != want {
 			t.Fatalf("pid %d blocking = %v, want %d", pid, r["blocking"], want)
 		}
-		ref, ok := r["ref"].(plugin.ResourceIdentity)
+		ref, ok := r[plugin.RowRef].(plugin.ResourceIdentity)
 		if !ok || ref.Kind != sessionKind || r["_id"] != ref.UID {
 			t.Fatalf("pid %d should navigate to its session: %#v", pid, r)
 		}

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { rowRef, type ResourceIdentity } from "@/types/projection";
 import { computed, ref, useId, watch } from "vue";
 import { useRouter } from "vue-router";
 import { useConnectionPresence } from "../composables/useConnectionPresence";
@@ -260,18 +261,19 @@ function tabPanel(tab: TabDef) {
   return resolvedPanelType(tab, connectionConfig.value);
 }
 
-function refSubtitle(ref: Row["ref"]): string {
+function refSubtitle(ref: ResourceIdentity | undefined): string {
   return ref?.namespace ? `${ref.kind} / ${ref.namespace}` : (ref?.kind ?? "");
 }
 
 function openDetail(row: Row): void {
-  if (!row.ref || !resourceKinds.value.has(row.ref.kind)) return;
+  const ref = rowRef(row);
+  if (!ref || !resourceKinds.value.has(ref.kind)) return;
   ws.openPreviewView(props.id, {
-    id: "detail:" + row.ref.uid,
-    title: row.ref.name,
-    subtitle: refSubtitle(row.ref),
+    id: "detail:" + ref.uid,
+    title: ref.name,
+    subtitle: refSubtitle(ref),
     kind: "detail",
-    ref: row.ref,
+    ref,
     row,
   });
 }

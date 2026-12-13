@@ -1,3 +1,4 @@
+import { exactNumber, isNumericText } from "@/lib/exactNumber";
 import type {
   Column as ColumnSpec,
   ColumnEditor as ColumnEditorValue,
@@ -65,20 +66,13 @@ export function writableColumns(columns: ColumnSpec[]): ColumnSpec[] {
   return columns.filter(isCellEditable);
 }
 
-const NUMERIC = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
-
 // Numbers stay strings unless a JS number holds them exactly, so a bigint key
 // or a decimal is written back digit for digit.
 function coerceNumber(col: ColumnSpec, prev: unknown, next: unknown): unknown {
   if (next === null || next === "") return col.nullable ? null : prev;
   if (typeof next === "number") return next;
-  const text = String(next).trim();
-  if (!NUMERIC.test(text)) return prev;
-  const n = Number(text);
-  if (Number.isSafeInteger(n) && String(n) === text.replace(/^\+/, ""))
-    return n;
-  if (!Number.isInteger(n) && String(n) === text) return n;
-  return text;
+  const text = String(next);
+  return isNumericText(text) ? exactNumber(text) : prev;
 }
 
 export function coerceCellValue(

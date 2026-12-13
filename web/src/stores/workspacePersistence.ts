@@ -1,3 +1,4 @@
+import { ROW_REF } from "@/types/projection";
 import type { ResourceIdentity, Row } from "../types/projection";
 import { savedDockId, type DockItem } from "./dock";
 import type { OpenView } from "./workspace";
@@ -32,7 +33,7 @@ interface SnapshotSource {
 
 function identityRow(ref: ResourceIdentity): Row {
   return {
-    ref,
+    [ROW_REF]: ref,
     name: ref.name,
     uid: ref.uid,
     namespace: ref.namespace,

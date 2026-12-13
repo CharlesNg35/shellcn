@@ -565,10 +565,10 @@ func serviceEvent(ctx context.Context, cli *dockerclient.Client, msg events.Mess
 	}
 	inspect, err := cli.ServiceInspect(ctx, id, dockerclient.ServiceInspectOptions{})
 	if err != nil {
-		return &plugin.ResourceEvent{Type: evType, Ref: ref, Resource: dockerengine.Row{"id": id, "name": name, "ref": ref}}
+		return &plugin.ResourceEvent{Type: evType, Ref: ref, Resource: dockerengine.Row{"id": id, "name": name, plugin.RowRef: ref}}
 	}
 	row := serviceRows([]swarm.Service{inspect.Service})[0]
-	return &plugin.ResourceEvent{Type: evType, Ref: row["ref"].(plugin.ResourceIdentity), Resource: row}
+	return &plugin.ResourceEvent{Type: evType, Ref: row[plugin.RowRef].(plugin.ResourceIdentity), Resource: row}
 }
 
 func nodeEvent(ctx context.Context, cli *dockerclient.Client, msg events.Message) *plugin.ResourceEvent {
@@ -593,10 +593,10 @@ func nodeEvent(ctx context.Context, cli *dockerclient.Client, msg events.Message
 	}
 	inspect, err := cli.NodeInspect(ctx, id, dockerclient.NodeInspectOptions{})
 	if err != nil {
-		return &plugin.ResourceEvent{Type: evType, Ref: ref, Resource: dockerengine.Row{"id": id, "name": name, "ref": ref}}
+		return &plugin.ResourceEvent{Type: evType, Ref: ref, Resource: dockerengine.Row{"id": id, "name": name, plugin.RowRef: ref}}
 	}
 	row := nodeRows([]swarm.Node{inspect.Node})[0]
-	return &plugin.ResourceEvent{Type: evType, Ref: row["ref"].(plugin.ResourceIdentity), Resource: row}
+	return &plugin.ResourceEvent{Type: evType, Ref: row[plugin.RowRef].(plugin.ResourceIdentity), Resource: row}
 }
 
 func stackEvent(rc *plugin.RequestContext, msg events.Message) *plugin.ResourceEvent {
@@ -607,7 +607,7 @@ func stackEvent(rc *plugin.RequestContext, msg events.Message) *plugin.ResourceE
 	ref := plugin.ResourceIdentity{Kind: "stack", Name: stack, UID: stack}
 	rows, err := stackRows(rc)
 	if err != nil {
-		return &plugin.ResourceEvent{Type: "updated", Ref: ref, Resource: dockerengine.Row{"name": stack, "ref": ref}}
+		return &plugin.ResourceEvent{Type: "updated", Ref: ref, Resource: dockerengine.Row{"name": stack, plugin.RowRef: ref}}
 	}
 	for _, row := range rows {
 		if row["name"] == stack {
@@ -622,15 +622,15 @@ func serviceRows(items []swarm.Service) []dockerengine.Row {
 	for _, s := range items {
 		mode, replicas := serviceMode(s)
 		rows = append(rows, dockerengine.Row{
-			"id":        s.ID,
-			"name":      s.Spec.Name,
-			"mode":      mode,
-			"replicas":  replicas,
-			"image":     cleanImage(specImage(s.Spec.TaskTemplate)),
-			"ports":     servicePorts(s.Endpoint.Ports),
-			"stack":     s.Spec.Labels[stackNamespaceLabel],
-			"createdAt": s.CreatedAt.UTC().Format(time.RFC3339),
-			"ref":       plugin.ResourceIdentity{Kind: "service", Name: s.Spec.Name, UID: s.ID},
+			"id":          s.ID,
+			"name":        s.Spec.Name,
+			"mode":        mode,
+			"replicas":    replicas,
+			"image":       cleanImage(specImage(s.Spec.TaskTemplate)),
+			"ports":       servicePorts(s.Endpoint.Ports),
+			"stack":       s.Spec.Labels[stackNamespaceLabel],
+			"createdAt":   s.CreatedAt.UTC().Format(time.RFC3339),
+			plugin.RowRef: plugin.ResourceIdentity{Kind: "service", Name: s.Spec.Name, UID: s.ID},
 		})
 	}
 	return rows
@@ -653,7 +653,7 @@ func nodeRows(items []swarm.Node) []dockerengine.Row {
 			"leader":       leader,
 			"engine":       n.Description.Engine.EngineVersion,
 			"address":      n.Status.Addr,
-			"ref":          plugin.ResourceIdentity{Kind: "node", Name: name, UID: n.ID},
+			plugin.RowRef:  plugin.ResourceIdentity{Kind: "node", Name: name, UID: n.ID},
 		})
 	}
 	return rows
@@ -674,7 +674,7 @@ func taskRows(items []swarm.Task, svcNames map[string]string) []dockerengine.Row
 			"image":        cleanImage(specImage(t.Spec)),
 			"error":        t.Status.Err,
 			"createdAt":    t.CreatedAt.UTC().Format(time.RFC3339),
-			"ref":          plugin.ResourceIdentity{Kind: "task", Name: name, UID: t.ID},
+			plugin.RowRef:  plugin.ResourceIdentity{Kind: "task", Name: name, UID: t.ID},
 		})
 	}
 	return rows
@@ -701,7 +701,7 @@ func stackRowsFromServices(items []swarm.Service) []dockerengine.Row {
 		}
 		r, ok := stacks[ns]
 		if !ok {
-			r = dockerengine.Row{"name": ns, "services": 0, "ref": plugin.ResourceIdentity{Kind: "stack", Name: ns, UID: ns}}
+			r = dockerengine.Row{"name": ns, "services": 0, plugin.RowRef: plugin.ResourceIdentity{Kind: "stack", Name: ns, UID: ns}}
 			stacks[ns] = r
 		}
 		r["services"] = r["services"].(int) + 1
@@ -752,7 +752,7 @@ func buildTree(rc *plugin.RequestContext, kind string, ic plugin.Icon, list func
 	}
 	nodes := make([]plugin.TreeNode, 0, len(page.Items))
 	for _, r := range page.Items {
-		ref, ok := r["ref"].(plugin.ResourceIdentity)
+		ref, ok := r[plugin.RowRef].(plugin.ResourceIdentity)
 		if !ok {
 			continue
 		}

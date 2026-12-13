@@ -120,7 +120,7 @@ func TestAnnotateThreadsGatesKills(t *testing.T) {
 		if r["canKill"] != want[id] {
 			t.Fatalf("thread %d canKill = %v, want %v", id, r["canKill"], want[id])
 		}
-		if ref, ok := r["ref"].(plugin.ResourceIdentity); !ok || ref.Kind != threadKind || r["_id"] != ref.UID {
+		if ref, ok := r[plugin.RowRef].(plugin.ResourceIdentity); !ok || ref.Kind != threadKind || r["_id"] != ref.UID {
 			t.Fatalf("thread %d should navigate to its detail: %#v", id, r)
 		}
 		if _, leaked := r["own"]; leaked {

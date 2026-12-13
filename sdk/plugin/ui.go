@@ -822,7 +822,7 @@ type Badge struct {
 }
 
 // ResourceIdentity identifies a real, navigable resource exposed by a plugin.
-// Put it in a row's "ref" field only when that row should open a resource
+// Put it under a row's RowRef key only when that row should open a resource
 // detail view or feed ${resource.*} action params. Plain data rows should use
 // their own fields plus ${record.*} instead of fabricating an identity.
 // Scope is an optional outer container for hierarchies deeper than

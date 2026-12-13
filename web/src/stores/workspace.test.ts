@@ -1,3 +1,4 @@
+import { rowRef } from "@/types/projection";
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { setActivePinia, createPinia } from "pinia";
 import { KEEP_ALIVE_WORKBENCH_TABS_MAX } from "./sessionLimits";
@@ -330,7 +331,7 @@ describe("workspace tab lifecycle", () => {
       "detail:x2",
     ]);
     expect(restored.activeView("a")?.id).toBe("detail:x1");
-    expect(restored.activeView("a")?.row?.ref?.uid).toBe("x1");
+    expect(rowRef(restored.activeView("a")?.row)?.uid).toBe("x1");
     expect(restoredDock.state("a").items[0]).toMatchObject({
       id: "term",
       pinned: true,

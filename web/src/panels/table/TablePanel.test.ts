@@ -1,4 +1,5 @@
 /* eslint-disable vue/one-component-per-file */
+import { ROW_KEY, ROW_REF, rowRef } from "@/types/projection";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { defineComponent, h, KeepAlive } from "vue";
 import { mount, flushPromises } from "@vue/test-utils";
@@ -30,7 +31,7 @@ const editableColumns: Column[] = [
 ];
 
 function row(id: string, name: string, state = "running") {
-  return { ref: { kind: "container", name, uid: id }, name, state };
+  return { [ROW_REF]: { kind: "container", name, uid: id }, name, state };
 }
 
 beforeEach(() => {
@@ -350,7 +351,7 @@ describe("TablePanel", () => {
         body: {
           items: [
             {
-              _key: { id: 1 },
+              [ROW_KEY]: { id: 1 },
               id: 1,
               metadata: { labels: { app: "web" }, replicas: 2 },
             },
@@ -536,7 +537,7 @@ describe("TablePanel", () => {
     await w.find("tbody tr").trigger("click");
     const ev = w.emitted("select");
     expect(ev).toBeTruthy();
-    expect((ev?.[0][0] as { ref: { uid: string } }).ref.uid).toBe("a");
+    expect(rowRef(ev?.[0][0] as Row)?.uid).toBe("a");
   });
 
   it("renders declarative table and row actions", async () => {
@@ -718,7 +719,83 @@ describe("TablePanel", () => {
     bodyButton("Add row")!.click();
     await flushPromises();
     expect(w.findComponent({ name: "ToggleSwitch" }).exists()).toBe(true);
-    expect(w.findComponent({ name: "InputNumber" }).exists()).toBe(true);
+    expect(w.findComponent({ name: "InputNumber" }).exists()).toBe(false);
+    expect(
+      document.body.querySelector('input[inputmode="decimal"]'),
+    ).not.toBeNull();
+    w.unmount();
+  });
+
+  it("inserts bigint and numeric values digit for digit and rejects non-numbers", async () => {
+    vi.unstubAllGlobals();
+    const posted: unknown[] = [];
+    installFetch((url, init) => {
+      if (init?.method === "POST") {
+        posted.push(JSON.parse(String(init.body)));
+        return { body: { ok: true } };
+      }
+      if (url.includes("db.table.columns")) {
+        return {
+          body: {
+            items: [
+              { name: "id", columnType: "number", editable: true },
+              { name: "price", columnType: "number", editable: true },
+              { name: "qty", columnType: "number", editable: true },
+            ],
+            nextCursor: "",
+            total: 3,
+          },
+        };
+      }
+      return { body: { items: [], nextCursor: "", total: 0 } };
+    });
+    const w = mount(TablePanel, {
+      attachTo: document.body,
+      props: {
+        connectionId: "c1",
+        source: { routeId: "db.table.rows" },
+        config: {
+          editable: true,
+          insert: { routeId: "db.row.insert", method: "POST" },
+          columnsSource: { routeId: "db.table.columns" },
+        },
+      },
+    });
+    await flushPromises();
+    bodyButton("Add row")!.click();
+    await flushPromises();
+    const inputs = [
+      ...document.body.querySelectorAll<HTMLInputElement>(
+        'input[inputmode="decimal"]',
+      ),
+    ];
+    expect(inputs).toHaveLength(3);
+    const type = async (el: HTMLInputElement, text: string) => {
+      el.value = text;
+      el.dispatchEvent(new Event("input"));
+      await flushPromises();
+    };
+    await type(inputs[0]!, "9007199254740993");
+    await type(inputs[1]!, "12345678901234567890.123456789");
+    await type(inputs[2]!, "12abc");
+    const save = () =>
+      [...document.body.querySelectorAll<HTMLButtonElement>("button")]
+        .filter((b) => b.textContent?.trim() === "Add row")
+        .at(-1)!
+        .click();
+    save();
+    await flushPromises();
+    expect(posted).toHaveLength(0);
+    expect(inputs[2]!.getAttribute("aria-invalid")).toBe("true");
+    expect(document.body.textContent).toContain("Must be a number.");
+
+    await type(inputs[2]!, "7");
+    save();
+    await flushPromises();
+    expect(posted).toHaveLength(1);
+    expect(JSON.stringify(posted[0])).toContain(
+      '"values":{"id":"9007199254740993","price":"12345678901234567890.123456789","qty":7}',
+    );
     w.unmount();
   });
 
@@ -1118,7 +1195,9 @@ describe("TablePanel staged edits", () => {
   it("formats percent columns with fixed precision", async () => {
     installFetch(() => ({
       body: {
-        items: [{ ref: { kind: "p", name: "x", uid: "x" }, cpuPct: 12.3456 }],
+        items: [
+          { [ROW_REF]: { kind: "p", name: "x", uid: "x" }, cpuPct: 12.3456 },
+        ],
         nextCursor: "",
         total: 1,
       },
@@ -1179,7 +1258,7 @@ describe("TablePanel staged edits", () => {
       body: {
         items: [
           {
-            ref: { kind: "qemu", name: "Win11", uid: "100" },
+            [ROW_REF]: { kind: "qemu", name: "Win11", uid: "100" },
             uptime: 3_093_695,
           },
         ],

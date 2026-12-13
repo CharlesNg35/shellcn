@@ -1,3 +1,4 @@
+import { ROW_LINKS, ROW_REF } from "@/types/projection";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 import ObjectDetailPanel from "./ObjectDetailPanel.vue";
@@ -445,12 +446,15 @@ describe("ObjectDetailPanel density and detail", () => {
   it("turns a related object into a link that opens it", async () => {
     const owner = { kind: "replicaset", name: "web-7c9", uid: "rs1" };
     const w = await mountWith(
-      { controlledBy: "ReplicaSet/web-7c9", _links: { controlledBy: owner } },
+      {
+        controlledBy: "ReplicaSet/web-7c9",
+        [ROW_LINKS]: { controlledBy: owner },
+      },
       [{ key: "controlledBy", label: "Controlled by" }],
     );
     const link = row(w, "Controlled by").get("button");
     expect(link.text()).toContain("ReplicaSet/web-7c9");
     await link.trigger("click");
-    expect(w.emitted("select")).toEqual([[{ ref: owner }]]);
+    expect(w.emitted("select")).toEqual([[{ [ROW_REF]: owner }]]);
   });
 });

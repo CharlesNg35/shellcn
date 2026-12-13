@@ -287,20 +287,20 @@ func guestRows(ctx context.Context, s *Session, kind, onlyNode string) ([]plugin
 		vmid := str(g["vmid"])
 		name := guestName(g, guestKind, vmid)
 		rows = append(rows, plugin.TableRow{
-			"kindIcon": guestKindIcon(guestKind),
-			"name":     name,
-			"type":     guestKind,
-			"mode":     guestMode(g),
-			"template": isTemplateValue(g["template"]),
-			"vmid":     numInt(g["vmid"]),
-			"node":     node,
-			"status":   str(g["status"]),
-			"cpu":      round1(numFloat(g["cpu"]) * 100),
-			"mem":      numInt(g["mem"]),
-			"maxmem":   numInt(g["maxmem"]),
-			"uptime":   numInt(g["uptime"]),
-			"tags":     str(g["tags"]),
-			"ref":      plugin.ResourceIdentity{Kind: guestKind, Namespace: node, Name: name, UID: vmid},
+			"kindIcon":    guestKindIcon(guestKind),
+			"name":        name,
+			"type":        guestKind,
+			"mode":        guestMode(g),
+			"template":    isTemplateValue(g["template"]),
+			"vmid":        numInt(g["vmid"]),
+			"node":        node,
+			"status":      str(g["status"]),
+			"cpu":         round1(numFloat(g["cpu"]) * 100),
+			"mem":         numInt(g["mem"]),
+			"maxmem":      numInt(g["maxmem"]),
+			"uptime":      numInt(g["uptime"]),
+			"tags":        str(g["tags"]),
+			plugin.RowRef: plugin.ResourceIdentity{Kind: guestKind, Namespace: node, Name: name, UID: vmid},
 		})
 	}
 	return rows, nil
@@ -350,13 +350,13 @@ func nodeRows(ctx context.Context, s *Session) ([]plugin.TableRow, error) {
 	for _, n := range items {
 		name := str(n["node"])
 		rows = append(rows, plugin.TableRow{
-			"name":   name,
-			"status": str(n["status"]),
-			"cpu":    round1(numFloat(n["cpu"]) * 100),
-			"mem":    numInt(n["mem"]),
-			"maxmem": numInt(n["maxmem"]),
-			"uptime": numInt(n["uptime"]),
-			"ref":    plugin.ResourceIdentity{Kind: "node", Namespace: name, Name: name, UID: name},
+			"name":        name,
+			"status":      str(n["status"]),
+			"cpu":         round1(numFloat(n["cpu"]) * 100),
+			"mem":         numInt(n["mem"]),
+			"maxmem":      numInt(n["maxmem"]),
+			"uptime":      numInt(n["uptime"]),
+			plugin.RowRef: plugin.ResourceIdentity{Kind: "node", Namespace: name, Name: name, UID: name},
 		})
 	}
 	return rows, nil
@@ -516,15 +516,15 @@ func storageRow(node string, st plugin.TableRow) (plugin.TableRow, bool) {
 		total = numInt(st["total"])
 	}
 	return plugin.TableRow{
-		"name":    storage,
-		"node":    node,
-		"type":    typ,
-		"content": str(st["content"]),
-		"usedPct": percent(used, total),
-		"used":    used,
-		"total":   total,
-		"status":  storageStatus(st),
-		"ref":     plugin.ResourceIdentity{Kind: "storage", Namespace: node, Name: storage, UID: storage},
+		"name":        storage,
+		"node":        node,
+		"type":        typ,
+		"content":     str(st["content"]),
+		"usedPct":     percent(used, total),
+		"used":        used,
+		"total":       total,
+		"status":      storageStatus(st),
+		plugin.RowRef: plugin.ResourceIdentity{Kind: "storage", Namespace: node, Name: storage, UID: storage},
 	}, true
 }
 
@@ -600,15 +600,15 @@ func listStorageContent(rc *plugin.RequestContext) (any, error) {
 		volid := str(it["volid"])
 		content := str(it["content"])
 		rows = append(rows, plugin.TableRow{
-			"name":      volid,
-			"content":   content,
-			"guestType": backupGuestType(volid),
-			"format":    str(it["format"]),
-			"protected": rowBool(it["protected"]),
-			"size":      numInt(it["size"]),
-			"vmid":      str(it["vmid"]),
-			"ctime":     rfcTime(it["ctime"]),
-			"ref":       refForVolume("volume", node, storage, volid),
+			"name":        volid,
+			"content":     content,
+			"guestType":   backupGuestType(volid),
+			"format":      str(it["format"]),
+			"protected":   rowBool(it["protected"]),
+			"size":        numInt(it["size"]),
+			"vmid":        str(it["vmid"]),
+			"ctime":       rfcTime(it["ctime"]),
+			plugin.RowRef: refForVolume("volume", node, storage, volid),
 		})
 	}
 	return plugin.PageRows(rc, rows, plugin.SortKey{Field: "name"})
@@ -661,15 +661,15 @@ func taskRows(items []plugin.TableRow) []plugin.TableRow {
 			status = str(t["exitstatus"])
 		}
 		rows = append(rows, plugin.TableRow{
-			"name":       str(t["type"]),
-			"id":         str(t["id"]),
-			"user":       str(t["user"]),
-			"status":     status,
-			"exitstatus": str(t["exitstatus"]),
-			"starttime":  rfcTime(t["starttime"]),
-			"endtime":    rfcTime(t["endtime"]),
-			"_id":        upid,
-			"ref":        plugin.ResourceIdentity{Kind: "task", Namespace: node, Name: node, UID: upid},
+			"name":        str(t["type"]),
+			"id":          str(t["id"]),
+			"user":        str(t["user"]),
+			"status":      status,
+			"exitstatus":  str(t["exitstatus"]),
+			"starttime":   rfcTime(t["starttime"]),
+			"endtime":     rfcTime(t["endtime"]),
+			"_id":         upid,
+			plugin.RowRef: plugin.ResourceIdentity{Kind: "task", Namespace: node, Name: node, UID: upid},
 		})
 	}
 	return rows
@@ -697,7 +697,7 @@ func listSnapshots(kind string) plugin.Handler {
 				"description": str(sn["description"]),
 				"vmstate":     rowBool(sn["vmstate"]),
 				"snaptime":    rfcTime(sn["snaptime"]),
-				"ref":         plugin.ResourceIdentity{Kind: "snapshot", Namespace: node, Name: vmid, UID: name},
+				plugin.RowRef: plugin.ResourceIdentity{Kind: "snapshot", Namespace: node, Name: vmid, UID: name},
 			})
 		}
 		return plugin.PageRows(rc, rows, plugin.SortKey{Field: "name"})
@@ -737,16 +737,16 @@ func listBackups(rc *plugin.RequestContext) (any, error) {
 			volid := str(it["volid"])
 			guestType := backupGuestType(volid)
 			rows = append(rows, plugin.TableRow{
-				"name":      volid,
-				"content":   "backup",
-				"guestType": guestType,
-				"storage":   storage,
-				"protected": rowBool(it["protected"]),
-				"size":      numInt(it["size"]),
-				"format":    str(it["format"]),
-				"notes":     str(it["notes"]),
-				"ctime":     rfcTime(it["ctime"]),
-				"ref":       refForVolume("backup", node, storage, volid),
+				"name":        volid,
+				"content":     "backup",
+				"guestType":   guestType,
+				"storage":     storage,
+				"protected":   rowBool(it["protected"]),
+				"size":        numInt(it["size"]),
+				"format":      str(it["format"]),
+				"notes":       str(it["notes"]),
+				"ctime":       rfcTime(it["ctime"]),
+				plugin.RowRef: refForVolume("backup", node, storage, volid),
 			})
 		}
 	}
@@ -915,11 +915,11 @@ func lxcInterfaces(items []plugin.TableRow) []plugin.TableRow {
 
 func interfaceRow(name, hwaddr, ipv4, ipv6 string) plugin.TableRow {
 	return plugin.TableRow{
-		"name":   name,
-		"hwaddr": hwaddr,
-		"ipv4":   ipv4,
-		"ipv6":   ipv6,
-		"ref":    plugin.ResourceIdentity{Kind: "interface", Name: name, UID: name},
+		"name":        name,
+		"hwaddr":      hwaddr,
+		"ipv4":        ipv4,
+		"ipv6":        ipv6,
+		plugin.RowRef: plugin.ResourceIdentity{Kind: "interface", Name: name, UID: name},
 	}
 }
 

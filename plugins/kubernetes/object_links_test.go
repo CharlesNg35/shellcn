@@ -35,7 +35,7 @@ func TestResourceOverviewLinksOwnerAndNode(t *testing.T) {
 	if row["controlledBy"] != "ReplicaSet/web-7c9" {
 		t.Fatalf("controlledBy = %v", row["controlledBy"])
 	}
-	links, _ := row["_links"].(map[string]plugin.ResourceIdentity)
+	links, _ := row[plugin.RowLinks].(map[string]plugin.ResourceIdentity)
 	want := plugin.ResourceIdentity{Kind: "replicaset", Namespace: "default", Name: "web-7c9", UID: "rs1"}
 	if links["controlledBy"] != want {
 		t.Fatalf("controlledBy link = %+v, want %+v", links["controlledBy"], want)
@@ -55,7 +55,7 @@ func TestResourceOverviewSkipsUnknownNodeLink(t *testing.T) {
 	if err != nil {
 		t.Fatalf("overview: %v", err)
 	}
-	if links, ok := out.(Row)["_links"].(map[string]plugin.ResourceIdentity); ok && links["node"].Name != "" {
+	if links, ok := out.(Row)[plugin.RowLinks].(map[string]plugin.ResourceIdentity); ok && links["node"].Name != "" {
 		t.Fatalf("unexpected node link %+v", links["node"])
 	}
 }

@@ -104,7 +104,7 @@ INSERT INTO public.shellcn_people (name, password) VALUES ('alice', 'secret-pass
 	}
 
 	// Editable data grid: rows carry _key from the primary key.
-	if key, ok := page.Items[0]["_key"].(map[string]any); !ok || key["id"] == nil {
+	if key, ok := page.Items[0][plugin.RowKey].(map[string]any); !ok || key["id"] == nil {
 		t.Fatalf("table rows must carry a _key from the primary key: %#v", page.Items[0])
 	}
 
@@ -148,9 +148,9 @@ INSERT INTO public.shellcn_people (name, password) VALUES ('alice', 'secret-pass
 	if err != nil {
 		t.Fatalf("child table rows: %v", err)
 	}
-	links, ok := orderRows.(plugin.Page[plugin.TableRow]).Items[0]["_links"].(map[string]plugin.ResourceIdentity)
+	links, ok := orderRows.(plugin.Page[plugin.TableRow]).Items[0][plugin.RowLinks].(map[string]plugin.ResourceIdentity)
 	if !ok || links["person_id"].Name != "shellcn_people" {
-		t.Fatalf("expected _links[person_id] -> shellcn_people, got %#v", orderRows.(plugin.Page[plugin.TableRow]).Items[0]["_links"])
+		t.Fatalf("expected _links[person_id] -> shellcn_people, got %#v", orderRows.(plugin.Page[plugin.TableRow]).Items[0][plugin.RowLinks])
 	}
 
 	graph, err := relationGraph(plugin.NewRequestContext(ctx, plugin.User{}, s, nil, url.Values{"p.schema": {"public"}}, nil))

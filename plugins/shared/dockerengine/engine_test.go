@@ -370,7 +370,7 @@ func TestRoutesAgainstFakeDockerDaemon(t *testing.T) {
 	if fmt.Sprint(overview.(Row)["ports"]) != "127.0.0.1:8080->80/tcp" || overview.(Row)["mounts"] != 1 {
 		t.Fatalf("container overview ports/mounts unexpected: %+v", overview)
 	}
-	links, _ := overview.(Row)["_links"].(map[string]plugin.ResourceIdentity)
+	links, _ := overview.(Row)[plugin.RowLinks].(map[string]plugin.ResourceIdentity)
 	if links["image"] != (plugin.ResourceIdentity{Kind: "image", Name: "sha256:img", UID: "sha256:img"}) {
 		t.Fatalf("container overview image link = %+v", links["image"])
 	}

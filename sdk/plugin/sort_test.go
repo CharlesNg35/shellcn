@@ -1,6 +1,9 @@
 package plugin
 
-import "testing"
+import (
+	"reflect"
+	"testing"
+)
 
 func TestSortRows(t *testing.T) {
 	rows := func() []map[string]any {
@@ -38,4 +41,54 @@ func names(rows []map[string]any) []any {
 		out[i] = r["name"]
 	}
 	return out
+}
+
+func sortedField(rows []map[string]any, field string, desc bool) []any {
+	SortRows(rows, []SortKey{{Field: field, Desc: desc}})
+	out := make([]any, len(rows))
+	for i, r := range rows {
+		out[i] = r[field]
+	}
+	return out
+}
+
+func col(field string, vals ...any) []map[string]any {
+	rows := make([]map[string]any, len(vals))
+	for i, v := range vals {
+		rows[i] = map[string]any{field: v}
+	}
+	return rows
+}
+
+func TestSortRowsIsTypeAware(t *testing.T) {
+	cases := []struct {
+		name string
+		in   []any
+		want []any
+	}{
+		{"pids as text", []any{"1001", "120", "98"}, []any{"98", "120", "1001"}},
+		{"bigints past 2^53", []any{"9007199254740993", "9007199254740992", int64(9007199254740994)}, []any{"9007199254740992", "9007199254740993", int64(9007199254740994)}},
+		{"numeric text", []any{"10.50", "9.999999999999999999", "-1", "1e3"}, []any{"-1", "9.999999999999999999", "10.50", "1e3"}},
+		{"timestamps across zones", []any{"2024-01-01T10:00:00+02:00", "2024-01-01T09:00:00Z", "2024-01-01T08:30:00Z"}, []any{"2024-01-01T10:00:00+02:00", "2024-01-01T08:30:00Z", "2024-01-01T09:00:00Z"}},
+		{"empty first, numbers before text", []any{"b", nil, int64(3), "", "a", 2.5}, []any{nil, "", 2.5, int64(3), "a", "b"}},
+	}
+	for _, c := range cases {
+		got := sortedField(col("v", c.in...), "v", false)
+		if !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+func TestCompareCellsIsTransitiveOnMixedColumns(t *testing.T) {
+	vals := []any{"10", "9", "10x", "9a", nil, "", int64(3), 2.5, true, "2024-01-01", "Alpha", "alpha"}
+	for _, a := range vals {
+		for _, b := range vals {
+			for _, c := range vals {
+				if CompareCells(a, b) <= 0 && CompareCells(b, c) <= 0 && CompareCells(a, c) > 0 {
+					t.Fatalf("not transitive: %v <= %v <= %v but %v > %v", a, b, c, a, c)
+				}
+			}
+		}
+	}
 }

@@ -120,7 +120,7 @@ func attachForeignKeys(rows []plugin.TableRow, fks map[string]plugin.ResourceIde
 		return
 	}
 	for _, r := range rows {
-		r["_links"] = fks
+		r[plugin.RowLinks] = fks
 	}
 }
 
@@ -260,6 +260,6 @@ func attachRowKeys(rows []plugin.TableRow, pk, patterns []string) {
 		for _, col := range pk {
 			key[col] = r[col]
 		}
-		r["_key"] = key
+		r[plugin.RowKey] = key
 	}
 }

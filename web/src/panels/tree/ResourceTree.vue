@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { withRowRef } from "@/types/projection";
 import {
   onActivated,
   onDeactivated,
@@ -108,7 +109,7 @@ function toNode(
     data: {
       icon: n.icon,
       ref: n.ref,
-      row: { ...n.data, ref: n.ref },
+      row: withRowRef({ ...n.data }, n.ref),
       source: n.childrenSource,
       resourceKind: n.resourceKind,
       listParams: n.listParams,
@@ -251,7 +252,7 @@ function resetRootNodes(): void {
       icon: g.icon,
       source: g.source,
       ref: g.ref,
-      row: g.ref ? { ref: g.ref } : undefined,
+      row: g.ref ? withRowRef({}, g.ref) : undefined,
     },
   }));
 }

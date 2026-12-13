@@ -1,3 +1,4 @@
+import { rowKey, rowRef } from "@/types/projection";
 import { interpolate, type ConnectionFacts } from "@/api/dataSource";
 import { isVisible } from "../form/condition";
 import { requestValues } from "../form/defaults";
@@ -31,8 +32,10 @@ const NO_TARGET: ActionTarget = { resource: null, record: null };
 // recordIdentity prefers fields that stay the same while a live record's other
 // values change, so re-opening an action reuses its dock tab.
 export function recordIdentity(record: Row): string | null {
-  if (record.ref?.uid) return record.ref.uid;
-  if (record._key) return JSON.stringify(record._key);
+  const ref = rowRef(record);
+  if (ref?.uid) return ref.uid;
+  const key = rowKey(record);
+  if (key) return JSON.stringify(key);
   for (const key of ["id", "uid", "_id", "name", "key"]) {
     const v = record[key];
     if (typeof v === "string" || typeof v === "number") return String(v);
@@ -75,7 +78,7 @@ function fill(
 function fallbackName(target: ActionTarget): string {
   return (
     target.resource?.name ||
-    target.record?.ref?.name ||
+    rowRef(target.record)?.name ||
     (target.record ? recordIdentity(target.record) : null) ||
     ""
   );

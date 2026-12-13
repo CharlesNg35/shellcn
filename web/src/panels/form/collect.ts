@@ -1,3 +1,4 @@
+import { numericError } from "@/lib/exactNumber";
 import {
   FieldType,
   ValidatorType,
@@ -269,6 +270,7 @@ function typeError(field: Field, value: unknown): string | null {
   if (NUMBER_TYPES.has(field.type) && typeof value !== "number") {
     return "Must be a number.";
   }
+  if (field.type === FieldType.Decimal) return numericError(value);
   if (field.type === FieldType.Toggle && typeof value !== "boolean") {
     return "Must be true or false.";
   }

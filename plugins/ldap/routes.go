@@ -623,7 +623,7 @@ func entryRow(entry *ldapv3.Entry, readOnly bool) plugin.TableRow {
 		"hasChildren": hasChildren,
 		"icon":        iconForEntry(classes).Value,
 		"readOnly":    readOnly,
-		"ref":         *ref,
+		plugin.RowRef: *ref,
 	}
 }
 

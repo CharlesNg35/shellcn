@@ -55,7 +55,7 @@ func eventToRow(o obj) Row {
 	for key, val := range eventRow(o) {
 		row[key] = val
 	}
-	row["ref"] = plugin.ResourceIdentity{Kind: "event", Namespace: refNS(o), Name: refName(o), UID: str(o, "metadata", "uid")}
+	row[plugin.RowRef] = plugin.ResourceIdentity{Kind: "event", Namespace: refNS(o), Name: refName(o), UID: str(o, "metadata", "uid")}
 	return row
 }
 

@@ -231,12 +231,12 @@ func TestRoutineIDRoundTrip(t *testing.T) {
 }
 
 func TestRedactRowsMasksConfiguredColumns(t *testing.T) {
-	rows := []plugin.TableRow{{"id": int64(1), "access_token": "plain", "name": "alice", "_key": map[string]any{"id": int64(1)}}}
+	rows := []plugin.TableRow{{"id": int64(1), "access_token": "plain", "name": "alice", plugin.RowKey: map[string]any{"id": int64(1)}}}
 	redactRows(rows, sqldb.DefaultRedactColumnPatterns())
 	if rows[0]["access_token"] != sqldb.RedactedValue || rows[0]["name"] != "alice" {
 		t.Fatalf("unexpected row redaction: %#v", rows)
 	}
-	if _, ok := rows[0]["_key"].(map[string]any); !ok {
+	if _, ok := rows[0][plugin.RowKey].(map[string]any); !ok {
 		t.Fatalf("_key must survive redaction: %#v", rows[0])
 	}
 }
@@ -244,14 +244,14 @@ func TestRedactRowsMasksConfiguredColumns(t *testing.T) {
 func TestAttachRowKeysOnlyWithSafePrimaryKey(t *testing.T) {
 	withPK := []plugin.TableRow{{"id": int64(7), "name": "a"}}
 	attachRowKeys(withPK, []string{"id"}, nil)
-	key, ok := withPK[0]["_key"].(map[string]any)
+	key, ok := withPK[0][plugin.RowKey].(map[string]any)
 	if !ok || key["id"] != int64(7) {
 		t.Fatalf("expected _key from primary key, got %#v", withPK[0])
 	}
 
 	secretPK := []plugin.TableRow{{"access_token": "live", "name": "a"}}
 	attachRowKeys(secretPK, []string{"access_token"}, sqldb.DefaultRedactColumnPatterns())
-	if _, ok := secretPK[0]["_key"]; ok {
+	if _, ok := secretPK[0][plugin.RowKey]; ok {
 		t.Fatal("tables keyed by a sensitive column must stay read-only")
 	}
 }
@@ -287,7 +287,7 @@ func TestTableDataGridIsEditable(t *testing.T) {
 			rowDelete = a
 		}
 	}
-	if rowDelete.Body["key"] != "${record._key}" {
+	if rowDelete.Body["key"] != plugin.RecordField(plugin.RowKey) {
 		t.Fatalf("row delete must send row identity in the request body: %#v", rowDelete)
 	}
 	if !rowDelete.Bulk {

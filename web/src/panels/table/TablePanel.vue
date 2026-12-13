@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { exactNumber, numericError } from "@/lib/exactNumber";
+import { rowKey, rowLinks, rowRef, withRowRef } from "@/types/projection";
 import {
   computed,
   nextTick,
@@ -154,17 +156,20 @@ function countOf(n: number, word: string): string {
 const workspace = useWorkspaceStore();
 const { density, defaultPageSize, toggleDensity } = useTablePreferences();
 
-const RID = "__rid";
+// The grid's own row identity lives in the NUL-prefixed envelope space, so it
+// never shadows a user column.
+const RID = "\u0000rid";
 let ridSeq = 0;
 
 // Row identity must survive a refetch: PrimeVue keys every <tr> (and its editing
 // meta) on it, so a fresh sequence number per fetch would remount the whole grid.
 function rowIdentity(row: Row): string | undefined {
-  if (row.ref?.uid) return row.ref.uid;
+  const ref = rowRef(row);
+  if (ref?.uid) return ref.uid;
   const id = (row as Record<string, unknown>)._id;
   if (id != null && id !== "") return stableStringify(id);
-  if (row._key && Object.keys(row._key).length)
-    return stableStringify(row._key);
+  const key = rowKey(row);
+  if (key && Object.keys(key).length) return stableStringify(key);
   const cols = tableConfig.value?.rowKey;
   if (cols?.length && cols.every((c) => row[c] != null))
     return stableStringify(Object.fromEntries(cols.map((c) => [c, row[c]])));
@@ -469,7 +474,7 @@ function insertValues(
 // An incomplete key must be null, not a partially-filled object: JSON drops the
 // undefined members and the server would see an unfiltered predicate.
 function keyFor(row: Row): Record<string, unknown> | null {
-  const explicit = row._key;
+  const explicit = rowKey(row);
   if (
     explicit &&
     typeof explicit === "object" &&
@@ -611,7 +616,7 @@ function closeDeleteDialog(): void {
 const deleteRowLabel = computed(() => {
   const row = deleteTarget.value;
   if (!row) return "";
-  const raw = row.label ?? row.name ?? row.id ?? row._key;
+  const raw = row.label ?? row.name ?? row.id ?? rowKey(row);
   if (raw == null) return "";
   if (typeof raw === "string" || typeof raw === "number") return String(raw);
   return "";
@@ -659,7 +664,7 @@ const COLUMN_FIELD_TYPE: Partial<
 > = {
   [ColumnEditor.Text]: FieldType.Text,
   [ColumnEditor.Textarea]: FieldType.Textarea,
-  [ColumnEditor.Number]: FieldType.Number,
+  [ColumnEditor.Number]: FieldType.Decimal,
   [ColumnEditor.Toggle]: FieldType.Toggle,
   [ColumnEditor.Select]: FieldType.Select,
   [ColumnEditor.Json]: FieldType.Json,
@@ -674,15 +679,51 @@ const insertFields = computed<Field[]>(() =>
   })),
 );
 
+const insertErrors = ref<Record<string, string>>({});
+
 function openInsert(): void {
   insertDraft.value = {};
+  insertErrors.value = {};
   showInsert.value = true;
+}
+
+function setInsertValue(key: string, value: unknown): void {
+  insertDraft.value[key] = value;
+  if (insertErrors.value[key]) {
+    const rest = { ...insertErrors.value };
+    delete rest[key];
+    insertErrors.value = rest;
+  }
+}
+
+function validateInsert(): boolean {
+  const errors: Record<string, string> = {};
+  for (const f of insertFields.value) {
+    if (f.type !== FieldType.Decimal) continue;
+    const msg = numericError(insertDraft.value[f.key]);
+    if (msg) errors[f.key] = msg;
+  }
+  insertErrors.value = errors;
+  return Object.keys(errors).length === 0;
+}
+
+// Number fields hold the typed text; it is sent as a JS number only when that
+// number is exact, so bigint and numeric values reach the server unrounded.
+function exactInsertDraft(): Row {
+  const out: Row = { ...insertDraft.value };
+  for (const f of insertFields.value) {
+    const v = out[f.key];
+    if (f.type === FieldType.Decimal && typeof v === "string" && v !== "")
+      out[f.key] = exactNumber(v);
+  }
+  return out;
 }
 
 async function submitInsert(): Promise<void> {
   const src = insertSource.value;
   if (!src) return;
-  const values = insertValues(insertDraft.value as Row);
+  if (!validateInsert()) return;
+  const values = insertValues(exactInsertDraft());
   if (staged.value) {
     const row = { ...values } as Row;
     assignRid(row);
@@ -710,11 +751,11 @@ async function submitInsert(): Promise<void> {
 }
 
 function linkRef(row: Row, col: ColumnSpec): ResourceIdentity | null {
-  const ref = row._links?.[col.key];
+  const ref = rowLinks(row)?.[col.key];
   return ref && row[col.key] != null && row[col.key] !== "" ? ref : null;
 }
 function openLink(ref: ResourceIdentity): void {
-  emit("select", { ref } as Row);
+  emit("select", withRowRef({}, ref));
 }
 
 const jsonEdit = ref<{
@@ -1158,7 +1199,8 @@ const rowClickMode = computed(() => tableConfig.value?.rowClick);
 const detailRow = ref<Row | null>(null);
 
 function navigates(row: Row): boolean {
-  return Boolean(row.ref && navigableKinds.value.has(row.ref.kind));
+  const ref = rowRef(row);
+  return Boolean(ref && navigableKinds.value.has(ref.kind));
 }
 
 function toggleSelection(row: Row): void {
@@ -1203,10 +1245,10 @@ function activateRow(row: Row): void {
       toggleSelection(row);
       return;
     case RowClickAction.Navigate:
-      if (row.ref) emit("select", row);
+      if (rowRef(row)) emit("select", row);
       return;
   }
-  if (navigates(row) || (row.ref && !selectable.value)) emit("select", row);
+  if (navigates(row) || (rowRef(row) && !selectable.value)) emit("select", row);
   else if (selectable.value) toggleSelection(row);
 }
 
@@ -1214,7 +1256,7 @@ function rowClickable(row: Row): boolean {
   if (editableCells.value) return false;
   const mode = rowClickMode.value;
   if (mode) return mode !== RowClickAction.None;
-  return navigates(row) || Boolean(row.ref) || selectable.value;
+  return navigates(row) || Boolean(rowRef(row)) || selectable.value;
 }
 
 const flash = useRowFlash((row) => {
@@ -1294,7 +1336,7 @@ const detailItems = computed<DetailItem[]>(() => {
 
 function rowTitle(r: Row): string {
   const raw =
-    r.label ?? r.name ?? r.ref?.name ?? r[columns.value[0]?.key ?? ""];
+    r.label ?? r.name ?? rowRef(r)?.name ?? r[columns.value[0]?.key ?? ""];
   return raw != null && raw !== "" && typeof raw !== "object"
     ? String(raw)
     : "Details";
@@ -1546,7 +1588,7 @@ const menuModel = computed<MenuItem[]>(() => {
   });
 
   const view: MenuItem[] = [];
-  if (rowClickable(row) && (navigates(row) || row.ref))
+  if (rowClickable(row) && (navigates(row) || rowRef(row)))
     view.push({
       label: "Open",
       appIcon: { type: "lucide", value: "arrow-up-right" },
@@ -1648,7 +1690,8 @@ function flushEvents(): void {
   const serverView = hasServerViewState();
   const index = new Map<string, number>();
   rows.value.forEach((r, i) => {
-    if (r.ref?.uid) index.set(r.ref.uid, i);
+    const uid = rowRef(r)?.uid;
+    if (uid) index.set(uid, i);
   });
   const next = rows.value.slice();
   const additions = new Map<string, Row>();
@@ -1679,7 +1722,7 @@ function flushEvents(): void {
       // back to a single debounced refetch rather than guessing.
       if (serverView) refetch = true;
       else {
-        const added = { ...(ev.resource as Row), ref: ev.ref };
+        const added = withRowRef(ev.resource as Row, ev.ref);
         assignRid(added);
         additions.set(uid, added);
       }
@@ -2064,7 +2107,9 @@ onUnmounted(() => {
       <ActionBar
         :connection-id="connectionId"
         :actions="rowActions"
-        :resource="selection.length === 1 ? (selection[0]?.ref ?? null) : null"
+        :resource="
+          selection.length === 1 ? (rowRef(selection[0]) ?? null) : null
+        "
         :record="selection.length === 1 ? selection[0] : null"
         :records="selection"
         :panel="resource"
@@ -2157,7 +2202,7 @@ onUnmounted(() => {
         v-model:selection="selection"
         v-model:context-menu-selection="contextMenuSelection"
         :value="rows"
-        data-key="__rid"
+        :data-key="RID"
         :edit-mode="editableCells ? 'cell' : undefined"
         lazy
         paginator
@@ -2518,7 +2563,8 @@ onUnmounted(() => {
           :key="f.key"
           :field="f"
           :model-value="insertDraft[f.key]"
-          @update:model-value="insertDraft[f.key] = $event"
+          :error="insertErrors[f.key]"
+          @update:model-value="setInsertValue(f.key, $event)"
         />
       </div>
       <template #footer>

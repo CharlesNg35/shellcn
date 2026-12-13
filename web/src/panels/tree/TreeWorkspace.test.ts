@@ -1,3 +1,4 @@
+import { ROW_REF } from "@/types/projection";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mount, flushPromises } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
@@ -479,7 +480,7 @@ describe("TreeWorkspace", () => {
       title: "web",
       kind: "detail",
       ref,
-      row: { ref, state: "running", status: "running" },
+      row: { [ROW_REF]: ref, state: "running", status: "running" },
     });
     await nextTick();
     await flushPromises();
@@ -529,7 +530,7 @@ describe("TreeWorkspace", () => {
               title: "web",
               kind: "detail",
               ref,
-              row: { ref, state: "running" },
+              row: { [ROW_REF]: ref, state: "running" },
               listParams: { all: "true" },
             },
           ],
@@ -576,8 +577,8 @@ describe("TreeWorkspace", () => {
     );
 
     resolvePage([
-      { ref: { ...ref, uid: "other" }, state: "running" },
-      { ref, state: "exited" },
+      { [ROW_REF]: { ...ref, uid: "other" }, state: "running" },
+      { [ROW_REF]: ref, state: "exited" },
     ]);
     await flushPromises();
     expect(wrapper.get("[data-test='detail']").text()).toBe("exited");
@@ -680,7 +681,7 @@ describe("TreeWorkspace", () => {
       title: "shop",
       kind: "detail",
       ref,
-      row: { ref },
+      row: { [ROW_REF]: ref },
     });
     await nextTick();
     await flushPromises();

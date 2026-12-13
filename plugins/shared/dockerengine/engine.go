@@ -411,9 +411,9 @@ func ContainerEnv(rc *plugin.RequestContext) (any, error) {
 		for _, env := range res.Container.Config.Env {
 			key, value, _ := strings.Cut(env, "=")
 			rows = append(rows, Row{
-				"key":   key,
-				"value": value,
-				"ref":   plugin.ResourceIdentity{Kind: "env", Name: key, UID: key},
+				"key":         key,
+				"value":       value,
+				plugin.RowRef: plugin.ResourceIdentity{Kind: "env", Name: key, UID: key},
 			})
 		}
 	}
@@ -445,7 +445,7 @@ func ContainerMounts(rc *plugin.RequestContext) (any, error) {
 			"mode":        m.Mode,
 			"rw":          m.RW,
 			"propagation": string(m.Propagation),
-			"ref":         plugin.ResourceIdentity{Kind: "mount", Name: name, UID: uid},
+			plugin.RowRef: plugin.ResourceIdentity{Kind: "mount", Name: name, UID: uid},
 		})
 	}
 	return PageRows(rc, rows)
@@ -981,7 +981,7 @@ func ContainerRows(items []container.Summary) []Row {
 			"ports":          ports(c.Ports),
 			"compose":        c.Labels[ComposeProjectLabel],
 			"composeService": c.Labels["com.docker.compose.service"],
-			"ref":            plugin.ResourceIdentity{Kind: "container", Name: name, UID: c.ID},
+			plugin.RowRef:    plugin.ResourceIdentity{Kind: "container", Name: name, UID: c.ID},
 		})
 	}
 	return rows
@@ -998,14 +998,14 @@ func ImageRows(items []image.Summary) []Row {
 func imageRow(img image.Summary) Row {
 	name := firstString(img.RepoTags, firstString(img.RepoDigests, shortID(img.ID)))
 	return Row{
-		"id":         img.ID,
-		"name":       name,
-		"tags":       strings.Join(img.RepoTags, ", "),
-		"status":     imageUsageStatus(img.Containers),
-		"size":       img.Size,
-		"containers": img.Containers,
-		"createdAt":  unixTime(img.Created),
-		"ref":        plugin.ResourceIdentity{Kind: "image", Name: name, UID: img.ID},
+		"id":          img.ID,
+		"name":        name,
+		"tags":        strings.Join(img.RepoTags, ", "),
+		"status":      imageUsageStatus(img.Containers),
+		"size":        img.Size,
+		"containers":  img.Containers,
+		"createdAt":   unixTime(img.Created),
+		plugin.RowRef: plugin.ResourceIdentity{Kind: "image", Name: name, UID: img.ID},
 	}
 }
 
@@ -1021,16 +1021,16 @@ func NetworkRows(items []network.Summary) []Row {
 	rows := make([]Row, 0, len(items))
 	for _, n := range items {
 		rows = append(rows, Row{
-			"id":         n.ID,
-			"name":       n.Name,
-			"driver":     n.Driver,
-			"scope":      n.Scope,
-			"internal":   n.Internal,
-			"attachable": n.Attachable,
-			"ingress":    n.Ingress,
-			"createdAt":  rfc3339(n.Created),
-			"compose":    n.Labels[ComposeProjectLabel],
-			"ref":        plugin.ResourceIdentity{Kind: "network", Name: n.Name, UID: n.ID},
+			"id":          n.ID,
+			"name":        n.Name,
+			"driver":      n.Driver,
+			"scope":       n.Scope,
+			"internal":    n.Internal,
+			"attachable":  n.Attachable,
+			"ingress":     n.Ingress,
+			"createdAt":   rfc3339(n.Created),
+			"compose":     n.Labels[ComposeProjectLabel],
+			plugin.RowRef: plugin.ResourceIdentity{Kind: "network", Name: n.Name, UID: n.ID},
 		})
 	}
 	return rows
@@ -1155,17 +1155,17 @@ func volumeOverviewRow(v volume.Volume, refCounts, sizes map[string]int64) Row {
 func volumeRowFromVolume(v volume.Volume, refCounts, sizes map[string]int64) Row {
 	size, refs, status := volumeUsage(v, refCounts, sizes)
 	return Row{
-		"id":         v.Name,
-		"name":       v.Name,
-		"status":     status,
-		"driver":     v.Driver,
-		"scope":      v.Scope,
-		"mountpoint": v.Mountpoint,
-		"size":       size,
-		"refs":       refs,
-		"createdAt":  v.CreatedAt,
-		"compose":    v.Labels[ComposeProjectLabel],
-		"ref":        plugin.ResourceIdentity{Kind: "volume", Name: v.Name, UID: v.Name},
+		"id":          v.Name,
+		"name":        v.Name,
+		"status":      status,
+		"driver":      v.Driver,
+		"scope":       v.Scope,
+		"mountpoint":  v.Mountpoint,
+		"size":        size,
+		"refs":        refs,
+		"createdAt":   v.CreatedAt,
+		"compose":     v.Labels[ComposeProjectLabel],
+		plugin.RowRef: plugin.ResourceIdentity{Kind: "volume", Name: v.Name, UID: v.Name},
 	}
 }
 
@@ -1216,7 +1216,7 @@ func TreeFromRows(rc *plugin.RequestContext, kind string, fn func(*plugin.Reques
 	}
 	nodes := make([]plugin.TreeNode, 0, len(page.Items))
 	for _, r := range page.Items {
-		ref, ok := r["ref"].(plugin.ResourceIdentity)
+		ref, ok := r[plugin.RowRef].(plugin.ResourceIdentity)
 		if !ok {
 			continue
 		}
@@ -1252,10 +1252,10 @@ func resourceEventFromDocker(msg events.Message) *plugin.ResourceEvent {
 	}
 	ref := plugin.ResourceIdentity{Kind: "container", Name: name, UID: id}
 	resource := Row{
-		"id":     id,
-		"name":   name,
-		"status": string(msg.Action),
-		"ref":    ref,
+		"id":          id,
+		"name":        name,
+		"status":      string(msg.Action),
+		plugin.RowRef: ref,
 	}
 	// Patch state only for transitions with a known state, so a merge never
 	// clobbers the live state with an empty or non-state action label.

@@ -25,7 +25,7 @@ func documentRow(database, collection string, doc bson.M) (plugin.TableRow, erro
 	for key, value := range bsonMap(doc) {
 		out[key] = displayValue(key, value)
 	}
-	out["ref"] = plugin.ResourceIdentity{Kind: "document", Name: idLabel(id), UID: encoded}
+	out[plugin.RowRef] = plugin.ResourceIdentity{Kind: "document", Name: idLabel(id), UID: encoded}
 	return out, nil
 }
 

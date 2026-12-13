@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isRowMeta, withRowRef } from "@/types/projection";
 import { usePanelActive } from "@/composables/panelLifecycle";
 import { computed, onUnmounted, ref, watch } from "vue";
 import Panel from "primevue/panel";
@@ -105,7 +106,7 @@ function record(): Row {
 const sections = computed<ObjectDetailSection[]>(() => {
   if (cfg.value.sections?.length) return cfg.value.sections;
   const fields = Object.keys(record())
-    .filter((key) => !key.startsWith("_") && key !== "ref")
+    .filter((key) => !isRowMeta(key))
     .map((key) => ({ key, label: humanize(key) }));
   return [{ fields }];
 });
@@ -129,7 +130,7 @@ const now = useRelativeClock(() =>
 );
 
 function openRelated(ref: ResourceIdentity): void {
-  emit("select", { ref } as Row);
+  emit("select", withRowRef({}, ref));
 }
 
 const pretty = computed(() => JSON.stringify(redactedRawValue(), null, 2));

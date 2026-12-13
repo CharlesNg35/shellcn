@@ -1,3 +1,4 @@
+import { rowRef, withRowRef } from "@/types/projection";
 import { defineStore } from "pinia";
 import { ref } from "vue";
 import { KEEP_ALIVE_WORKBENCH_TABS_MAX } from "./sessionLimits";
@@ -294,7 +295,7 @@ export const useWorkspaceStore = defineStore("workspace", () => {
   ): void {
     const v = views.value[id]?.views.find((x) => x.id === viewId);
     if (!v) return;
-    if (row) v.row = { ...row, ref: row.ref ?? v.ref };
+    if (row) v.row = withRowRef(row, rowRef(row) ?? v.ref);
     if (gateFields) v.gateFields = gateFields;
     v.restored = false;
   }

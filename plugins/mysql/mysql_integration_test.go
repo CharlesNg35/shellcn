@@ -133,7 +133,7 @@ CREATE TABLE IF NOT EXISTS shellcn_people (
 	}
 
 	// Editable data grid: rows carry _key from the primary key.
-	if key, ok := page.Items[0]["_key"].(map[string]any); !ok || key["id"] == nil {
+	if key, ok := page.Items[0][plugin.RowKey].(map[string]any); !ok || key["id"] == nil {
 		t.Fatalf("table rows must carry a _key from the primary key: %#v", page.Items[0])
 	}
 
@@ -354,8 +354,8 @@ CREATE TABLE IF NOT EXISTS shellcn_people (
 	if err != nil {
 		t.Fatalf("child table rows: %v", err)
 	}
-	if links, ok := orderRows.(plugin.Page[plugin.TableRow]).Items[0]["_links"].(map[string]plugin.ResourceIdentity); !ok || links["person_id"].Name != "shellcn_people" {
-		t.Fatalf("expected _links[person_id] -> shellcn_people, got %#v", orderRows.(plugin.Page[plugin.TableRow]).Items[0]["_links"])
+	if links, ok := orderRows.(plugin.Page[plugin.TableRow]).Items[0][plugin.RowLinks].(map[string]plugin.ResourceIdentity); !ok || links["person_id"].Name != "shellcn_people" {
+		t.Fatalf("expected _links[person_id] -> shellcn_people, got %#v", orderRows.(plugin.Page[plugin.TableRow]).Items[0][plugin.RowLinks])
 	}
 
 	// MySQL reports COLUMN_KEY=PRI for a UNIQUE NOT NULL column when a table has

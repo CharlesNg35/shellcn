@@ -136,7 +136,7 @@ func listHAResources(rc *plugin.RequestContext) (any, error) {
 		row := cloneRow(it)
 		row["name"] = sid
 		row["type"] = str(it["type"])
-		row["ref"] = plugin.ResourceIdentity{Kind: "ha", Name: sid, UID: sid}
+		row[plugin.RowRef] = plugin.ResourceIdentity{Kind: "ha", Name: sid, UID: sid}
 		rows = append(rows, row)
 	}
 	return plugin.PageRows(rc, rows, plugin.SortKey{Field: "name"})
@@ -157,7 +157,7 @@ func listPools(rc *plugin.RequestContext) (any, error) {
 		row := cloneRow(it)
 		row["name"] = poolid
 		row["members"] = len(rowSlice(it["members"]))
-		row["ref"] = plugin.ResourceIdentity{Kind: "pool", Name: poolid, UID: poolid}
+		row[plugin.RowRef] = plugin.ResourceIdentity{Kind: "pool", Name: poolid, UID: poolid}
 		rows = append(rows, row)
 	}
 	return plugin.PageRows(rc, rows, plugin.SortKey{Field: "name"})
@@ -178,7 +178,7 @@ func listReplication(rc *plugin.RequestContext) (any, error) {
 		row := cloneRow(it)
 		row["name"] = id
 		row["last_sync"] = rfcTime(it["last_sync"])
-		row["ref"] = plugin.ResourceIdentity{Kind: "replication", Name: id, UID: id}
+		row[plugin.RowRef] = plugin.ResourceIdentity{Kind: "replication", Name: id, UID: id}
 		rows = append(rows, row)
 	}
 	return plugin.PageRows(rc, rows, plugin.SortKey{Field: "name"})
@@ -217,7 +217,7 @@ func nodeUpdates(rc *plugin.RequestContext) (any, error) {
 	for _, item := range items {
 		row := cloneRow(item)
 		name := stringOr(str(item["Package"]), str(item["package"]))
-		row["ref"] = plugin.ResourceIdentity{Kind: "package", Namespace: node, Name: name, UID: name}
+		row[plugin.RowRef] = plugin.ResourceIdentity{Kind: "package", Namespace: node, Name: name, UID: name}
 		rows = append(rows, row)
 	}
 	return plugin.PageRows(rc, rows, plugin.SortKey{Field: "name"})
