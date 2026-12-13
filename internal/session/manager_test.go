@@ -295,7 +295,10 @@ func TestTrackedChannelDoesNotInventOptionalCapabilities(t *testing.T) {
 }
 
 func TestActiveStreamPreventsIdleReclaim(t *testing.T) {
-	m := session.New(session.Options{IdleTimeout: 10 * time.Millisecond, HealthInterval: 5 * time.Millisecond})
+	clock := &fakeClock{t: time.Unix(1_000_000, 0)}
+	// Time moves only by hand, so the gap between Acquire and TrackStream can
+	// never count as idle however slowly the test is scheduled.
+	m := session.NewWithClock(session.Options{IdleTimeout: time.Minute, HealthInterval: time.Hour}, clock.now)
 	defer m.Shutdown()
 	fs := &fakeSession{}
 	key := session.Key{ConnectionID: "c1", ActorScope: "u1"}
@@ -306,7 +309,8 @@ func TestActiveStreamPreventsIdleReclaim(t *testing.T) {
 	release := h.TrackStream()
 	defer release()
 
-	time.Sleep(40 * time.Millisecond)
+	clock.advance(10 * time.Minute)
+	session.Sweep(m)
 	if got := m.Stats().Sessions; got != 1 {
 		t.Fatalf("active stream session was reclaimed: sessions=%d", got)
 	}
@@ -315,13 +319,14 @@ func TestActiveStreamPreventsIdleReclaim(t *testing.T) {
 	}
 
 	release()
-	deadline := time.After(2 * time.Second)
-	for m.Stats().Sessions != 0 {
-		select {
-		case <-deadline:
-			t.Fatal("idle session was not reclaimed after stream release")
-		case <-time.After(5 * time.Millisecond):
-		}
+	session.Sweep(m)
+	if got := m.Stats().Sessions; got != 1 {
+		t.Fatalf("releasing the stream starts the idle timer, not a reclaim: sessions=%d", got)
+	}
+	clock.advance(time.Minute + time.Second)
+	session.Sweep(m)
+	if got := m.Stats().Sessions; got != 0 {
+		t.Fatalf("idle session was not reclaimed after stream release: sessions=%d", got)
 	}
 	if !fs.isClosed() {
 		t.Fatal("session should close after stream release and idle timeout")
