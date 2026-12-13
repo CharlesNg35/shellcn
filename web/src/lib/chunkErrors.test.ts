@@ -91,15 +91,35 @@ describe("chunk load errors", () => {
     uninstall();
   });
 
-  it("clears the reload guard after a navigation succeeds", async () => {
-    sessionStorage.setItem("shellcn:chunk-reload", String(Date.now()));
-    const router = createRouter({
-      history: createMemoryHistory(),
-      routes: [{ path: "/", component: { template: "<div />" } }],
-    });
-    const uninstall = installChunkErrorHandling(router);
+  it("shows the error when a chunk keeps failing after the reloaded page booted", async () => {
+    const assign = vi.fn();
+    vi.stubGlobal("location", { ...window.location, assign });
+    const routes = [
+      { path: "/", component: { template: "<div />" } },
+      { path: "/panel", component: () => Promise.reject(failed()) },
+    ];
+    let router = createRouter({ history: createMemoryHistory(), routes });
+    let uninstall = installChunkErrorHandling(router);
     await router.push("/");
-    expect(sessionStorage.getItem("shellcn:chunk-reload")).toBeNull();
+    await router.push("/panel").catch(() => undefined);
+    expect(assign).toHaveBeenCalledExactlyOnceWith("/panel");
+    expect(chunkError.value).toBeNull();
     uninstall();
+
+    // The reloaded page: a fresh app boots and navigates successfully first.
+    resetChunkErrors();
+    router = createRouter({ history: createMemoryHistory(), routes });
+    uninstall = installChunkErrorHandling(router);
+    await router.push("/");
+    const reload = vi.fn();
+    window.dispatchEvent(
+      Object.assign(new Event("vite:preloadError"), { payload: failed() }),
+    );
+    await vi.waitFor(() => expect(chunkError.value).not.toBeNull());
+    handleChunkError(failed(), reload);
+    expect(reload).not.toHaveBeenCalled();
+    expect(assign).toHaveBeenCalledOnce();
+    uninstall();
+    vi.unstubAllGlobals();
   });
 });
